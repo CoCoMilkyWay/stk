@@ -22,18 +22,6 @@ struct TaskState {
   bool ready() const { return flow == Flow::Ready; }
 
   // ==========================================================================
-  // Settings Task
-  // ==========================================================================
-  struct Settings {
-    enum class Status { None,
-                        Initializing,
-                        Syncing,
-                        Synced };
-    Status status = Status::None;
-    bool initialized = false;
-  } settings;
-
-  // ==========================================================================
   // Database Task
   // ==========================================================================
   struct Database {

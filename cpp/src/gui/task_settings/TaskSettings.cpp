@@ -1,3 +1,6 @@
+// Settings 页: settings.json (shared/Config.hpp) 的编辑面
+//   版式: 四节 (数据 / L2 归档 / 交易成本 / 只读), 节内一行一项: 左列项名 (悬浮看说明), 右列控件; 尺寸按字宽 (em)
+//   生效: 改完 (失焦) 即记脏, 静置 200ms 落盘, 落了盘即进程内重启 (Config::AutoSync); 任务行 syncing = 待落盘
 #include "gui/task_settings/TaskSettings.hpp"
 #include "api/bigquant/client.hpp"
 #include "api/kdl/client.hpp"
@@ -7,623 +10,264 @@
 #include "gui/Tasks.hpp"
 #include "gui/util/Kit.hpp"
 #include "imgui.h"
-#include "misc/cross_platform.hpp"
 #include "shared/SharedData.hpp"
-#include <algorithm>
-#include <cassert>
-#include <charconv>
-#include <ctime>
-#include <filesystem>
-#include <iostream>
-#include <ranges>
+
+#include <cstdio>
+#include <initializer_list>
 #include <string>
-#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace GUI::Tasks {
 namespace {
 
-// Settings task - config management with auto-sync
-class SettingsTask {
-private:
-  // 数值配置上次合法值: 失焦校验越界时回退用 (避免越界值进 cfg/落盘)
-  double last_commission = 0, last_stamp = 0, last_transfer = 0, last_top = 0;
+constexpr float kLabelW = 6.0f, kTextW = 28.0f, kNumW = 6.0f, kDateW = 7.0f; // 字宽: 左列 / 文本框 / 数框 / 日期框
 
-  // Date picker state
-  struct DatePickerState {
-    int year = 2025;
-    int month = 1;
-    int day = 1;
-    bool is_open = false;
-  };
-  DatePickerState start_picker;
+float em(float n) { return ImGui::GetFontSize() * n; }
 
-  // 比率按 "万 X" 显示 / 输入 (万 1 = 0.0001), 存储仍是比率
-  static void InputWan(const char *id, double &ratio) {
-    double wan = ratio * 1e4;
-    if (ImGui::InputDouble(id, &wan, 0.0, 0.0, "%.2f"))
-      ratio = wan / 1e4;
+// 行首项名 (悬浮看 hint); 光标移到右列
+void row(const char *name, const char *hint) {
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(name);
+  if (ImGui::IsItemHovered())
+    GUI::tip("%s", hint);
+  ImGui::SameLine(em(kLabelW));
+}
+
+// 只读值 (次要色)
+void value(const std::string &s) { ImGui::TextColored(theme::kSub, "%s", s.c_str()); }
+
+// 文本项: 编辑中只改草稿, 失焦才交给 v (后台服务读着 cfg, 不让半截串进去); 返回 = 交了改动
+bool text_field(const char *id, std::string &v, float w) {
+  static std::unordered_map<ImGuiID, std::string> drafts;
+  std::string &d = drafts.try_emplace(ImGui::GetID(id), v).first->second;
+  ImGui::SetNextItemWidth(em(w));
+  GUI::input_text(id, d);
+  if (ImGui::IsItemDeactivatedAfterEdit() && d != v) {
+    v = d;
+    return true;
   }
+  if (!ImGui::IsItemActive())
+    d = v;
+  return false;
+}
 
-  // Helper: Draw date picker
-  bool DrawDatePicker(const char *label, const char *popup_id, char *date_buf, size_t buf_size, DatePickerState &state) {
-    bool changed = false;
-
-    // Input field with button
-    ImGui::PushItemWidth(-100);
-    ImGui::InputText(label, date_buf, buf_size, ImGuiInputTextFlags_CharsDecimal);
-    if (ImGui::IsItemDeactivatedAfterEdit()) {
-      changed = true;
-    }
-    ImGui::PopItemWidth();
-
-    ImGui::SameLine();
-    char btn_id[64];
-    snprintf(btn_id, sizeof(btn_id), "\xef\x81\xb3##%s", popup_id); // Nerd Font calendar icon
-    if (ImGui::Button(btn_id)) {
-      // Parse date when opening popup
-      if (strlen(date_buf) >= 10) {
-        auto parts = std::string_view(date_buf) | std::views::split('-');
-        auto it = parts.begin();
-        std::from_chars((*it).data(), (*it).data() + std::ranges::distance(*it), state.year);
-        ++it;
-        std::from_chars((*it).data(), (*it).data() + std::ranges::distance(*it), state.month);
-        ++it;
-        std::from_chars((*it).data(), (*it).data() + std::ranges::distance(*it), state.day);
-      }
-      state.is_open = true;
-      ImGui::OpenPopup(popup_id);
-    }
-
-    // Date picker popup
-    if (ImGui::BeginPopup(popup_id)) {
-      ImGui::Text("选择日期");
-      ImGui::Separator();
-
-      // Year and month selectors
-      ImGui::SetNextItemWidth(100);
-      ImGui::InputInt("年", &state.year, 1, 10);
-      state.year = std::max(2000, std::min(2100, state.year));
-
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(80);
-      ImGui::InputInt("月", &state.month, 1, 1);
-      state.month = std::max(1, std::min(12, state.month));
-
-      ImGui::Separator();
-
-      // Calendar grid
-      const char *weekdays[] = {"日", "一", "二", "三", "四", "五", "六"};
-
-      // Days in month
-      int days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-      bool is_leap = (state.year % 4 == 0 && state.year % 100 != 0) || (state.year % 400 == 0);
-      if (is_leap)
-        days_in_month[1] = 29;
-      int max_days = days_in_month[state.month - 1];
-
-      // Calculate first weekday using Zeller's formula
-      int y = state.year;
-      int m = state.month;
-      if (m < 3) {
-        m += 12;
-        y--;
-      }
-      int K = y % 100;
-      int J = y / 100;
-      int first_weekday = (1 + (13 * (m + 1)) / 5 + K + K / 4 + J / 4 - 2 * J) % 7;
-      first_weekday = (first_weekday + 6) % 7; // Adjust: 0=Sun, 6=Sat
-
-      // Draw weekday headers (use Dummy for spacing)
-      ImGui::PushStyleColor(ImGuiCol_Text, GUI::theme::kDim);
-      for (int i = 0; i < 7; i++) {
-        ImGui::Button(weekdays[i], ImVec2(32, 0));
-        if (i < 6)
-          ImGui::SameLine(0, 2);
-      }
-      ImGui::PopStyleColor();
-
-      ImGui::Separator();
-
-      // Draw calendar
-      int current_day = 1;
-      for (int week = 0; week < 6 && current_day <= max_days; week++) {
-        for (int dow = 0; dow < 7; dow++) {
-          ImGui::PushID(week * 7 + dow);
-
-          if (week == 0 && dow < first_weekday) {
-            ImGui::Dummy(ImVec2(32, 0));
-          } else if (current_day <= max_days) {
-            char btn_label[16];
-            snprintf(btn_label, sizeof(btn_label), "%2d", current_day);
-
-            bool is_selected = (current_day == state.day);
-            if (is_selected) {
-              ImGui::PushStyleColor(ImGuiCol_Button, GUI::theme::kSel);
-              ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GUI::theme::kFrameHi);
-              ImGui::PushStyleColor(ImGuiCol_ButtonActive, GUI::theme::kFrameOn);
-            }
-
-            if (ImGui::Button(btn_label, ImVec2(32, 0))) {
-              state.day = current_day;
-              snprintf(date_buf, buf_size, "%04d-%02d-%02d", state.year, state.month, state.day);
-              changed = true;
-              state.is_open = false;
-              ImGui::CloseCurrentPopup();
-            }
-
-            if (is_selected) {
-              ImGui::PopStyleColor(3);
-            }
-
-            current_day++;
-          } else {
-            ImGui::Dummy(ImVec2(32, 0));
-          }
-
-          ImGui::PopID();
-          if (dow < 6)
-            ImGui::SameLine(0, 2);
-        }
-      }
-
-      ImGui::Separator();
-      if (ImGui::Button("今天", ImVec2(80, 0))) {
-        auto now = std::time(nullptr);
-        std::tm tm_now = safe_localtime(&now);
-        state.year = tm_now.tm_year + 1900;
-        state.month = tm_now.tm_mon + 1;
-        state.day = tm_now.tm_mday;
-        snprintf(date_buf, buf_size, "%04d-%02d-%02d", state.year, state.month, state.day);
-        changed = true;
-        state.is_open = false;
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::SameLine();
-      if (ImGui::Button("关闭", ImVec2(80, 0))) {
-        state.is_open = false;
-        ImGui::CloseCurrentPopup();
-      }
-
-      ImGui::EndPopup();
-    } else {
-      state.is_open = false;
-    }
-
-    return changed;
+// 日期项: YYYY-MM-DD 框 (失焦校验, 不合法回原值) + 日历 (周一起, « ‹ 翻年 / 翻月 › »); 返回 = 改了
+bool date_field(const char *id, misc::Ymd &d) {
+  ImGui::PushID(id);
+  bool changed = false;
+  std::string s = misc::dash(d);
+  if (text_field("##ymd", s, kDateW))
+    if (const misc::Ymd v = misc::parse_ymd(s))
+      d = v, changed = true;
+  ImGui::SameLine();
+  static misc::Ym shown = 0;           // 日历翻到的月
+  if (ImGui::Button("\xef\x81\xb3")) { // Nerd Font 日历
+    shown = misc::ym_of(d);
+    ImGui::OpenPopup("cal");
   }
-
-  void EnsureConfigReady(SharedData &data) {
-    auto &ts = data.task_state.settings;
-    if (ts.initialized) {
-      return;
-    }
-    data.config.log_callback = [](const std::string &msg) {
-      std::cout << msg << std::endl;
+  if (ImGui::BeginPopup("cal")) {
+    const auto nav = [](const char *label, int months) {
+      if (ImGui::SmallButton(label)) {
+        const int k = shown / 100 * 12 + shown % 100 - 1 + months;
+        shown = k / 12 * 100 + k % 12 + 1;
+      }
     };
-    data.config.Initialize();
-    ts.initialized = true;
-    last_commission = data.config.fee.commission;
-    last_stamp = data.config.fee.stamp;
-    last_transfer = data.config.fee.transfer;
-    last_top = data.config.cost.top;
-  }
-
-  // 每帧维护 (无论选中): 状态标签 + 自动落盘 —— 切走 Settings 后 dirty 配置照样落盘
-  void MaintainAutoSync(SharedData &data) {
-    auto &ts = data.task_state.settings;
-    Config &cfg = data.config;
-
-    if (!ts.initialized) {
-      ts.status = TaskState::Settings::Status::Initializing;
-      return;
-    }
-
-    ts.status = cfg.dirty ? TaskState::Settings::Status::Syncing : TaskState::Settings::Status::Synced;
-
-    cfg.AutoSync();
-  }
-
-  bool DrawPeriodSection(Config &cfg) {
-    bool changed = false;
-    if (GUI::fold("回测日历起点 / 联网同步", ImGuiTreeNodeFlags_DefaultOpen)) {
-      if (ImGui::BeginTable("period_table", 2,
-                            ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable |
-                                ImGuiTableFlags_NoSavedSettings)) {
-        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, 150);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
-
-        ImGui::TableNextRow();
+    nav("«", -12);
+    ImGui::SameLine();
+    nav("‹", -1);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(misc::dash_ym(shown).c_str());
+    ImGui::SameLine();
+    nav("›", 1);
+    ImGui::SameLine();
+    nav("»", 12);
+    if (ImGui::BeginTable("grid", 7, ImGuiTableFlags_SizingFixedSame)) {
+      for (const char *w : {"一", "二", "三", "四", "五", "六", "日"}) {
         ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("开始日期");
-        if (ImGui::IsItemHovered()) {
-          GUI::tip("回测日历 (L2 编码 / Lob 库) 起始日 (YYYY-MM-DD).\n"
-                   "末日由数据定: 编码到末个 L2 日, Lob 库到首个待编码日之前, all 库到分钟线与基本面都齐的末日.");
-        }
-        ImGui::TableNextColumn();
-        if (DrawDatePicker("##start", "start_date_picker", cfg.start_date_buf, sizeof(cfg.start_date_buf), start_picker)) {
-          cfg.start_date = misc::parse_ymd(cfg.start_date_buf);
-          assert(cfg.start_date);
-          changed = true;
-        }
-
-        for (std::size_t l = 0; l < fundamental::kLanes; ++l) {
-          const fundamental::LaneDef &d = fundamental::kLaneDef[l];
-          ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImGui::AlignTextToFramePadding();
-          ImGui::Text("同步 %s", d.name);
-          if (ImGui::IsItemHovered())
-            GUI::tip("启动 / Update 时是否联网同步 %s: %s\n"
-                     "关闭 = 不拉这一道; 本地 parquet 照常消费. 全关 = 只本地构建 AssetInfo (零网络), Audit 不可用.",
-                     d.tag, d.desc);
-          ImGui::TableNextColumn();
-          changed |= ImGui::Checkbox((std::string("##sync.") + d.tag).c_str(), &cfg.sync[l]);
-        }
-
-        // 税佣 (比率; 标签是毛收益, 这里只供消费端事后扣)
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("佣金 (双边)");
-        if (ImGui::IsItemHovered())
-          GUI::tip("单位万 (万 1 = 0.0001); 买卖各扣一次. 标签 (LabelBar) 不含税佣, Inspect 图 1 事后扣");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(120);
-        InputWan("万##commission", cfg.fee.commission);
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-          if (cfg.fee.commission >= 0.0 && cfg.fee.commission < 0.01) {
-            last_commission = cfg.fee.commission;
-            changed = true;
-          } else {
-            std::cout << "警告: 佣金越界 (须在 [万 0, 万 100)), 保留旧值" << std::endl;
-            cfg.fee.commission = last_commission;
-          }
-        }
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("印花税 (卖出)");
-        if (ImGui::IsItemHovered())
-          GUI::tip("单位万 (现行万 5); 只卖出单边. 不分日期, 统一按现行标准");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(120);
-        InputWan("万##stamp", cfg.fee.stamp);
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-          if (cfg.fee.stamp >= 0.0 && cfg.fee.stamp < 0.01) {
-            last_stamp = cfg.fee.stamp;
-            changed = true;
-          } else {
-            std::cout << "警告: 印花税越界 (须在 [万 0, 万 100)), 保留旧值" << std::endl;
-            cfg.fee.stamp = last_stamp;
-          }
-        }
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("过户费 (双边)");
-        if (ImGui::IsItemHovered())
-          GUI::tip("单位万 (现行万 0.1); 买卖各扣一次");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(120);
-        InputWan("万##transfer", cfg.fee.transfer);
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-          if (cfg.fee.transfer >= 0.0 && cfg.fee.transfer < 0.01) {
-            last_transfer = cfg.fee.transfer;
-            changed = true;
-          } else {
-            std::cout << "警告: 过户费越界 (须在 [万 0, 万 100)), 保留旧值" << std::endl;
-            cfg.fee.transfer = last_transfer;
-          }
-        }
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("冲击封顶");
-        if (ImGui::IsItemHovered())
-          GUI::tip("单位万 (1%% = 万 100). 成本模型的买 / 卖冲击进账时逐格按此封顶: 深度吃穿 / 涨跌停附近的格可达百分之几,\n"
-                   "会把净线整体砸穿 (过罚); 封顶后最多扣这么多. 两侧同封; 封跌停卖不出的量按它扣. Run / Inspect / 组合下次计算生效");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(120);
-        InputWan("万##cost_top", cfg.cost.top);
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-          if (cfg.cost.top > 0.0 && cfg.cost.top <= 0.2) {
-            last_top = cfg.cost.top;
-            changed = true;
-          } else {
-            std::cout << "警告: 冲击封顶越界 (须在 (万 0, 万 2000]), 保留旧值" << std::endl;
-            cfg.cost.top = last_top;
-          }
-        }
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("成本金额段");
-        if (ImGui::IsItemHovered())
-          GUI::tip("每笔吃单金额: 冲击 = 成本模型 (Alpha → Cost) 在价点吃这么多的两侧冲击 (各层取行末分钟, 撮合价取最近的连续竞价分钟, 日层 = 尾盘).\n"
-                   "Run / Inspect / 组合 / 篮子 / Agent 同一段, 下次计算生效");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(120);
-        if (ImGui::BeginCombo("##cost_amt", amt_name(cfg.cost.amt).c_str())) {
-          for (int a = 0; a < kAmtCount; ++a)
-            if (ImGui::Selectable(amt_name(static_cast<AmtId>(a)).c_str(), cfg.cost.amt == a) && cfg.cost.amt != a) {
-              cfg.cost.amt = static_cast<AmtId>(a);
-              changed = true;
-            }
-          ImGui::EndCombo();
-        }
-
-        ImGui::EndTable();
+        ImGui::TextDisabled("%s", w);
       }
-    }
-    return changed;
-  }
-
-  bool DrawPathSection(Config &cfg) {
-    bool changed = false;
-    if (GUI::fold("路径", ImGuiTreeNodeFlags_DefaultOpen)) {
-      ImGui::TextWrapped("请尽量使用GPT分区 + XFS文件系统 以满足海量小文件的高性能读写需求");
-      ImGui::Spacing();
-
-      if (ImGui::BeginTable("path_table", 2,
-                            ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable |
-                                ImGuiTableFlags_NoSavedSettings)) {
-        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, 150);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
-
-        static const std::string repo = disk::root().string();
-        ImGui::TableNextRow();
+      const misc::Ymd first = misc::first_day(shown);
+      for (int k = misc::weekday_of(first); k > 0; --k)
         ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Repository");
-        if (ImGui::IsItemHovered()) {
-          GUI::tip("仓库根: 其下 output/ 的布局固定 (disk/Disk.hpp), 换盘用符号链接");
-        }
+      for (misc::Ymd x = first; x <= misc::last_day(shown); ++x) {
         ImGui::TableNextColumn();
-        ImGui::PushStyleColor(ImGuiCol_Text, GUI::kHead);
-        ImGui::TextWrapped("%s", repo.c_str());
-        ImGui::PopStyleColor();
-
-        auto draw_path_row = [&](const char *label, const char *tooltip, const char *input_id, char *buffer, size_t size, std::string &target) {
-          ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImGui::AlignTextToFramePadding();
-          ImGui::Text("%s", label);
-          if (ImGui::IsItemHovered()) {
-            GUI::tip("%s", tooltip);
-          }
-          ImGui::TableNextColumn();
-          ImGui::SetNextItemWidth(-1);
-          ImGui::InputText(input_id, buffer, size);
-          if (ImGui::IsItemDeactivatedAfterEdit()) {
-            target = buffer;
-            changed = true;
-          }
-        };
-
-        draw_path_row("Archive Dir",
-                      "L2原始CSV压缩包目录: YYYY/YYYYMM/YYYYMMDD.rar",
-                      "##archive_dir",
-                      cfg.archive_dir_buf,
-                      sizeof(cfg.archive_dir_buf),
-                      cfg.archive_dir);
-
-        ImGui::EndTable();
+        char day[4];
+        std::snprintf(day, sizeof(day), "%2d", x % 100);
+        if (ImGui::Selectable(day, x == d) && x != d)
+          d = x, changed = true;
       }
+      ImGui::EndTable();
     }
-    return changed;
+    ImGui::EndPopup();
   }
+  ImGui::PopID();
+  return changed;
+}
 
-  bool DrawCsvSection(Config &cfg) {
-    bool changed = false;
-    if (GUI::fold("L2原始数据", ImGuiTreeNodeFlags_DefaultOpen)) {
-      if (ImGui::BeginTable("csv_table", 2,
-                            ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable |
-                                ImGuiTableFlags_NoSavedSettings)) {
-        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, 150);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+// 费率行: 项名 | 数框 (比率按万输入, 夹进值域) | 口径; 返回 = 改完 (失焦)
+bool rate_row(const char *name, const char *hint, const char *id, double &ratio, RateRange r, const char *side) {
+  row(name, hint);
+  double wan = ratio * 1e4;
+  ImGui::SetNextItemWidth(em(kNumW));
+  if (ImGui::InputDouble(id, &wan, 0.0, 0.0, "%.2f"))
+    ratio = r.clamp(wan / 1e4);
+  const bool done = ImGui::IsItemDeactivatedAfterEdit();
+  ImGui::SameLine();
+  ImGui::TextDisabled("%s", side);
+  return done;
+}
 
-        auto draw_csv_row = [&](const char *label, const char *tooltip, const char *input_id, char *buffer, size_t size, std::string &target) {
-          ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImGui::AlignTextToFramePadding();
-          ImGui::Text("%s", label);
-          if (ImGui::IsItemHovered()) {
-            GUI::tip("%s", tooltip);
-          }
-          ImGui::TableNextColumn();
-          ImGui::SetNextItemWidth(-1);
-          ImGui::InputText(input_id, buffer, size);
-          if (ImGui::IsItemDeactivatedAfterEdit()) {
-            target = buffer;
-            changed = true;
-          }
-        };
-
-        draw_csv_row("Market Data CSV",
-                     "3秒快照(tick)文件名",
-                     "##csv_market",
-                     cfg.csv_market_data_buf,
-                     sizeof(cfg.csv_market_data_buf),
-                     cfg.csv_market_data);
-        draw_csv_row("Market Trade CSV",
-                     "逐笔成交(trade)文件名",
-                     "##csv_trade",
-                     cfg.csv_market_trade_buf,
-                     sizeof(cfg.csv_market_trade_buf),
-                     cfg.csv_market_trade);
-        draw_csv_row("Market Order CSV",
-                     "逐笔委托(order)文件名",
-                     "##csv_order",
-                     cfg.csv_market_order_buf,
-                     sizeof(cfg.csv_market_order_buf),
-                     cfg.csv_market_order);
-
-        ImGui::EndTable();
-      }
-    }
-    return changed;
-  }
-
-  // 只读一行: 与 draw_xxx_row 同构 (Label/Tooltip/Value 三段), 只是 Value 用
-  // TextDisabled 而不是 InputText —— 这些是编译期常量 (namespace config, 不
-  // 进 settings.json), 标灰即表明"能看不能改".
-  static void draw_readonly_row(const char *label, const char *tooltip, const std::string &value) {
+// 数据源表: 一源一行 (源 | 端点 | 凭据名 | 凭据值), 端点 / 凭据名悬浮看说明
+struct Cred {
+  const char *name, *value, *hint;
+};
+struct Source {
+  const char *name;
+  std::string endpoint, hint;
+  std::vector<Cred> creds;
+};
+const std::vector<Source> &sources() {
+  static const std::vector<Source> s = {
+      {"BigQuant",
+       "grpc+tcp://" + std::string(bigquant::kHost) + ":" + std::to_string(bigquant::kPort),
+       "Arrow Flight: 明文 gRPC + Arrow IPC RecordBatch, 零拷贝\n• gRPC metadata 上限 " + std::to_string(bigquant::kGrpcMaxMetadataSize >> 20) + " MB (SDK 默认 8 KB 会被 JWT 撑爆)",
+       {{"AK", bigquant::kAk, "Flight Basic Token 用户名"},
+        {"SK", bigquant::kSk, "Flight Basic Token 密码 (永不回传)"}}},
+      {"Tushare",
+       "http://" + std::string(tushare::kHost) + ":" + std::to_string(tushare::kPort),
+       "明文 JSON POST: 事件表 + 题材概念快照\n• 走 80, 省掉 SSL 依赖",
+       {{"Token", tushare::kToken, "pro token (*_vip 接口需 5000+ 积分)"}}},
+      {"快代理",
+       "https://" + std::string(kdl::kHost),
+       "私密代理 API: 新浪盘口快照的代理 IP 池由此提取\n• 运行态 output/data/quote/ip_pool.json",
+       {{"SecretId", kdl::kSecretId, "订单 API 密钥 (提 IP)"},
+        {"SecretKey", kdl::kSecretKey, "订单开着密钥明文验证: 即签名 (永不回传)"},
+        {"User", kdl::kUser, "代理鉴权用户名 (经代理的请求带 Proxy-Authorization)"},
+        {"Pass", kdl::kPass, "代理鉴权密码"}}},
+  };
+  return s;
+}
+void sources_table() {
+  if (!ImGui::BeginTable("##sources", 4, GUI::kSheetFlags | ImGuiTableFlags_NoHostExtendX))
+    return;
+  const ImGuiStyle &st = ImGui::GetStyle();
+  ImGui::TableSetupColumn("数据源", ImGuiTableColumnFlags_WidthFixed, em(kLabelW) - st.WindowPadding.x - 2.0f * st.CellPadding.x); // 次列对齐表单右列
+  ImGui::TableSetupColumn("端点");
+  ImGui::TableSetupColumn("凭据");
+  ImGui::TableSetupColumn("");
+  GUI::head_row();
+  for (const Source &s : sources()) {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("%s", label);
-    if (ImGui::IsItemHovered()) {
-      GUI::tip("%s", tooltip);
+    ImGui::TextUnformatted(s.name);
+    ImGui::TableNextColumn();
+    value(s.endpoint);
+    if (ImGui::IsItemHovered())
+      GUI::tip("%s", s.hint.c_str());
+    ImGui::TableNextColumn();
+    for (const Cred &c : s.creds) {
+      ImGui::TextUnformatted(c.name);
+      if (ImGui::IsItemHovered())
+        GUI::tip("%s", c.hint);
     }
     ImGui::TableNextColumn();
-    ImGui::TextDisabled("%s", value.c_str());
+    for (const Cred &c : s.creds)
+      value(c.value);
+  }
+  ImGui::EndTable();
+}
+
+void draw(Config &c) {
+  static const std::string repo = disk::root().string();
+  bool changed = false;
+
+  ImGui::TextDisabled("%s  ·  改完 (失焦) 即落盘, 随即进程内重启生效", c.filepath.c_str());
+
+  GUI::section("数据", "回测日历与联网同步");
+  row("回测起点", "回测日历的首日 (L2 编码 / Lob 库从它起)\n"
+                  "• 末日由数据定: 编码到末个 L2 日, Lob 库到首个待编码日之前, all 库到分钟线与基本面都齐的末日");
+  changed |= date_field("##start", c.start_date);
+  row("联网同步", "启动 / Update 时联网拉哪几道\n"
+                  "• 关 = 不拉这一道, 本地 parquet 照常消费\n"
+                  "• 全关 = 只本地构建 AssetInfo (零网络), Audit 不可用");
+  for (std::size_t l = 0; l < fundamental::kLanes; ++l) {
+    const fundamental::LaneDef &d = fundamental::kLaneDef[l];
+    if (l)
+      ImGui::SameLine(0.0f, em(1.5f));
+    changed |= ImGui::Checkbox(d.name, &c.sync[l]);
+    if (ImGui::IsItemHovered())
+      GUI::tip("%s", d.desc);
   }
 
-  bool DrawDatabaseSection(Config &cfg) {
-    bool changed = false;
-    if (GUI::fold("数据库配置", ImGuiTreeNodeFlags_DefaultOpen)) {
-      ImGui::TextWrapped("encode 始终全市场日频, A 轴来自基本面股票全量 (注册表 output/data/fundamental/asset_axis.json);"
-                         " 特征库在 Beta → Compute (all.bar) 与 Alpha → Compute (all.lob / 各池) 页计算.");
-      ImGui::Spacing();
+  GUI::section("L2 归档", "仓库外的原始逐笔, encode 的输入");
+  row("目录", "归档根: <目录>/YYYY/YYYYMM/YYYYMMDD.rar");
+  changed |= text_field("##archive_dir", c.archive_dir, kTextW);
+  row("快照", "包内 3 秒快照 (tick) 的文件名");
+  changed |= text_field("##csv_market_data", c.csv_market_data, kTextW);
+  row("逐笔成交", "包内逐笔成交 (trade) 的文件名");
+  changed |= text_field("##csv_market_trade", c.csv_market_trade, kTextW);
+  row("逐笔委托", "包内逐笔委托 (order) 的文件名");
+  changed |= text_field("##csv_market_order", c.csv_market_order, kTextW);
 
-      auto readonly_table = [](const char *table_id, auto draw_rows) {
-        if (ImGui::BeginTable(table_id, 2,
-                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable |
-                                  ImGuiTableFlags_NoSavedSettings)) {
-          ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, 150);
-          ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
-          draw_rows();
-          ImGui::EndTable();
-        }
-      };
-
-      // 数据源凭据 (与官方 CLI / 控制台 token 同源, 永不回传)
-      GUI::section("数据源凭据");
-      readonly_table("db_credential_table", [] {
-        draw_readonly_row("BigQuant AK", "Flight Basic Token 用户名", bigquant::kAk);
-        draw_readonly_row("BigQuant SK", "Flight Basic Token 密码 (永不回传)", bigquant::kSk);
-        draw_readonly_row("Tushare Token", "Tushare pro token (*_vip 接口需 5000+ 积分)", tushare::kToken);
-        draw_readonly_row("快代理 SecretId", "私密代理订单 API 密钥 (提 IP)", kdl::kSecretId);
-        draw_readonly_row("快代理 SecretKey", "订单开着密钥明文验证: 即签名 (永不回传)", kdl::kSecretKey);
-        draw_readonly_row("快代理 User", "代理鉴权用户名 (经代理的请求带 Proxy-Authorization)", kdl::kUser);
-        draw_readonly_row("快代理 Pass", "代理鉴权密码", kdl::kPass);
-      });
-
-      // 数据源端点 (host / port / 超时 / 重试)
-      GUI::section("数据源端点");
-      readonly_table("db_endpoint_table", [] {
-        draw_readonly_row("BigQuant Host", "数据面: 明文 gRPC + Arrow IPC RecordBatch, 零拷贝", bigquant::kHost);
-        draw_readonly_row("BigQuant Port", "Arrow Flight (grpc+tcp)", std::to_string(bigquant::kPort));
-        draw_readonly_row("gRPC Max Metadata", "SDK 默认 8KB 会被 JWT 撑爆 [bytes]", std::to_string(bigquant::kGrpcMaxMetadataSize));
-        draw_readonly_row("Tushare Host", "明文 JSON POST, 三张事件表", tushare::kHost);
-        draw_readonly_row("Tushare Port", "走 80, 省掉 SSL 依赖", std::to_string(tushare::kPort));
-        draw_readonly_row("快代理 Host", "私密代理 API (https; 新浪盘口快照的代理 IP 池由此提取, 运行态 output/data/quote/ip_pool.json)", kdl::kHost);
-      });
-
-      // 同步参数 (落地 output/data/fundamental/YYYY-MM/*.parquet)
-      GUI::section("同步参数");
-      readonly_table("db_sync_table", [] {
-        draw_readonly_row("Sync Start", "数据同步起点, 与回测窗口语义不同, 不随其收窄", misc::dash(fundamental::kSyncStart));
-        draw_readonly_row("Lookback Days", "月末仍在窗口内视为开放月 (兜服务端回填修订)", std::to_string(fundamental::kLookbackDays));
-        draw_readonly_row("Dedup Window", "parquet mtime 距今 < 该值则本表跳过 [s]", std::to_string(fundamental::kDedupSeconds));
-      });
-
-      ImGui::Spacing();
-      ImGui::TextDisabled("以上均为编译期常量 (各数据源 client / fundamental/Spec.hpp), 不进 settings.json");
+  GUI::section("交易成本", "单位 万 (万 1 = 0.01%); 标签是毛收益, 消费端事后扣");
+  changed |= rate_row("佣金", "买卖各扣一次", "##commission", c.fee.commission, kFeeRange, "双边");
+  changed |= rate_row("印花税", "只扣卖出 (现行万 5); 不分日期, 统一按现行标准", "##stamp", c.fee.stamp, kFeeRange, "卖出");
+  changed |= rate_row("过户费", "买卖各扣一次 (现行万 0.1)", "##transfer", c.fee.transfer, kFeeRange, "双边");
+  changed |= rate_row("冲击封顶",
+                      "成本模型的买 / 卖冲击进账时逐格按此封顶\n"
+                      "• 深度吃穿 / 涨跌停附近的格可达百分之几, 原值会把净线整体砸穿\n"
+                      "• 两侧同封; 封跌停卖不出的量按它扣",
+                      "##cost_top", c.cost.top, kTopRange, "两侧");
+  row("金额段", "每笔吃单金额: 冲击 = 成本模型 (Alpha → Cost) 在价点吃这么多的两侧冲击\n"
+                "• 各层取行末分钟, 撮合价取最近的连续竞价分钟, 日层 = 尾盘\n"
+                "• Run / Inspect / 组合 / 篮子 / Agent 同一段");
+  ImGui::SetNextItemWidth(em(kNumW));
+  if (ImGui::BeginCombo("##cost_amt", amt_name(c.cost.amt).c_str())) {
+    for (int a = 0; a < kAmtCount; ++a) {
+      const AmtId x = static_cast<AmtId>(a);
+      if (ImGui::Selectable(amt_name(x).c_str(), x == c.cost.amt) && x != c.cost.amt)
+        c.cost.amt = x, changed = true;
     }
-    return changed;
+    ImGui::EndCombo();
   }
+  ImGui::SameLine();
+  ImGui::TextDisabled("每笔");
 
-  void DrawStatusFooter(const Config &cfg) const {
-    ImGui::TextWrapped("File:");
-    ImGui::TextDisabled("%s", cfg.filepath.c_str());
+  GUI::section("只读", "编译期常量与运行环境, 不进 settings.json");
+  row("仓库", "仓库根: 其下 output/ 的布局固定 (disk/Disk.hpp), 换盘用符号链接\n"
+              "• 海量小文件: 宜 GPT 分区 + XFS");
+  value(repo);
+  row("同步口径", "联网同步的起点与节流 (fundamental/Spec.hpp)\n"
+                  "• 起点: 基本面历史为特征表全周期服务, 不随回测起点收窄\n"
+                  "• 回看: 月末仍在窗口内的月视为开放月 (兜服务端回填修订)\n"
+                  "• 去重: parquet mtime 距今小于它则本轮跳过 (连跑零网络)");
+  value("起点 " + misc::dash(fundamental::kSyncStart) + "  ·  回看 " + std::to_string(fundamental::kLookbackDays) + " 天  ·  去重 " +
+        std::to_string(fundamental::kDedupSeconds / 60) + " 分钟");
+  ImGui::Spacing();
+  sources_table();
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    ImGui::Text("Status:");
-    if (cfg.dirty) {
-      ImGui::TextColored(GUI::theme::kWarn, "Pending\nsave...");
-    } else {
-      ImGui::TextColored(GUI::theme::kOk, "Synced");
-    }
-  }
-
-public:
-  const char *GetName() const {
-    return "Settings";
-  }
-
-  // 与 Draw/选中态解耦: 创建后立即落盘配置到内存, 让 Database 等任务的
-  // Init 能在第一帧前拿到真实 backtest range (顺序见 Tasks.cpp::CreateAllTasks).
-  void Init(SharedData &data) {
-    EnsureConfigReady(data);
-  }
-
-  // 每帧 (无论选中): 状态标签 + AutoSync
-  void Update(SharedData &data) {
-    MaintainAutoSync(data);
-  }
-
-  // 任务行状态标签 (子行无)
-  TaskStatus Status(const SharedData &data, int /*idx*/) const {
-    switch (data.task_state.settings.status) {
-    case TaskState::Settings::Status::Initializing:
-      return {TaskStatus::Kind::Muted, "initializing"};
-    case TaskState::Settings::Status::Syncing:
-      return {TaskStatus::Kind::Busy, "syncing"};
-    case TaskState::Settings::Status::Synced:
-      return {TaskStatus::Kind::Ready, "done"};
-    case TaskState::Settings::Status::None:
-      break;
-    }
-    return {};
-  }
-
-  void Draw(SharedData &data, int /*idx*/) {
-    Config &cfg = data.config;
-    bool changed = false;
-
-    // Left side: Config panel
-    ImGui::BeginChild("ConfigPanel", ImVec2(800, 0), false);
-    changed |= DrawPeriodSection(cfg);
-    changed |= DrawPathSection(cfg);
-    changed |= DrawCsvSection(cfg);
-    changed |= DrawDatabaseSection(cfg);
-
-    if (changed) {
-      cfg.MarkDirty();
-    }
-    ImGui::EndChild();
-
-    // Right side: Status bar
-    ImGui::SameLine();
-    ImGui::BeginChild("StatusPanel", ImVec2(200, 0), false);
-    DrawStatusFooter(cfg);
-    ImGui::EndChild();
-  }
-};
+  if (changed)
+    c.MarkDirty();
+}
 
 } // namespace
 
 TaskHandle CreateSettingsTask() {
-  auto instance = std::make_shared<SettingsTask>();
-
-  TaskHandle handle;
-  handle.name = instance->GetName();
-  handle.storage = instance;
-  handle.Init = [instance](SharedData &data) { instance->Init(data); };
-  handle.Update = [instance](SharedData &data) { instance->Update(data); };
-  handle.Status = [instance](const SharedData &data, int idx) { return instance->Status(data, idx); };
-  handle.Draw = [instance](SharedData &data, int idx) { instance->Draw(data, idx); };
-  handle.Destroy = [instance]() mutable { instance.reset(); };
-
-  return handle;
+  TaskHandle h;
+  h.name = "Settings";
+  // 先于其他任务 Init (Tasks.cpp 的 push 序): settings.json 落到内存, Database 等在第一帧前拿到真实配置
+  h.Init = [](SharedData &data) { data.config.Initialize(); };
+  // 每帧 (无论选中): 落了盘即请求进程内重启
+  h.Update = [](SharedData &data) {
+    if (data.config.AutoSync())
+      data.reinit.requested = true;
+  };
+  h.Status = [](const SharedData &data, int) {
+    return data.config.dirty ? TaskStatus{TaskStatus::Kind::Busy, "syncing"} : TaskStatus{TaskStatus::Kind::Ready, "done"};
+  };
+  h.Draw = [](SharedData &data, int) { draw(data.config); };
+  return h;
 }
 
 } // namespace GUI::Tasks

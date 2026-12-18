@@ -326,7 +326,7 @@ stk/
 │   │   │   │                                           #    开盘集合竞价撮合段 (9:15–9:25) 发布竞价的 Day (Day::call: 虚拟匹配价, 无额; 只进 Live, 篮子照合), 首笔成交即由真实的根取代;
 │   │   │   │                                           #    订阅码 (全市场内外皆可, 如 Live 的 ETF / LOF) = 快照的末一批 (订阅批, 同一节拍), 改了即提前醒、取到催发; 其中全市场内的补分钟 K 插队 (仅次于选中);
 │   │   │   │                                           #    插队码 prefer (实盘因子各池的成分) 补分钟 K 再次之: 重开后停机那段的缺口先补它们
-│   │   │   ├── task_settings/TaskSettings.hpp          # 🖥️ 设置: 配置管理
+│   │   │   ├── task_settings/TaskSettings.hpp          # 🖥️ 设置: settings.json 的编辑面 (数据 / L2 归档 / 交易成本 / 只读四节); 改完即落盘, 落了盘即进程内重启
 │   │   │   ├── task_tools/                             # 🖥️ 工具: LaTeX 渲染 / 系统监控
 │   │   │   ├── task_database/                          # 🖥️ 数据库管理
 │   │   │   │   ├── TaskDatabase.hpp                    # 🖥️ 数据库任务主界面

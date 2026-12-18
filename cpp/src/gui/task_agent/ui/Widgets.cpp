@@ -21,10 +21,6 @@ namespace GUI::Agent::ui {
 
 // ---- 版式 ----
 void gap() { ImGui::SameLine(0.0f, em(kGap)); }
-void section(const char *title, const char *when) {
-  ImGui::Dummy(ImVec2(0.0f, em(0.5f)));
-  GUI::section((std::string(title) + "  ·  " + when).c_str());
-}
 void label(const char *name, const char *hint) {
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted(name);
@@ -41,25 +37,6 @@ void filter_bar(ImGuiTextFilter &f, const char *id) {
   ImGui::PushID(id);
   f.Draw("过滤", em(kFilterW));
   ImGui::PopID();
-}
-
-// ---- std::string 输入框 (imgui 缓冲随串扩) ----
-namespace {
-int resize_cb(ImGuiInputTextCallbackData *d) {
-  if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-    auto *s = static_cast<std::string *>(d->UserData);
-    s->resize(static_cast<size_t>(d->BufTextLen));
-    d->Buf = s->data();
-  }
-  return 0;
-}
-} // namespace
-
-bool input_text(const char *id, std::string &s, const char *hint) {
-  return ImGui::InputTextWithHint(id, hint, s.data(), s.capacity() + 1, ImGuiInputTextFlags_CallbackResize, resize_cb, &s);
-}
-bool input_multiline(const char *id, std::string &s, ImVec2 size) {
-  return ImGui::InputTextMultiline(id, s.data(), s.capacity() + 1, size, ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap, resize_cb, &s);
 }
 
 void tip(const char *s) {

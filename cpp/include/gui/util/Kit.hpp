@@ -5,7 +5,9 @@
 //     outline = 白细边描住上一项 (块里被选中的一行)
 //   选中行 (各表 / 列表同一种) = 选中底 + 左缘一道点睛色竖条: accent = 给上一项 (整行的 Selectable) 描竖条, sel_row = 表格的一行 (首列格内调)
 //   表头 head_row = TableHeadersRow, 字用次要色 (同 Sheet.hpp sheet_head)
-//   节 (各页同一种): section = 节标题色小字 + 其后一道淡线 (SeparatorText); fold = 可折叠的节 (节标题色字 + 箭头, 不铺底)
+//   节 (各页同一种): section = 节标题色小字 + 其后一道淡线 (SeparatorText); 带注的 section (表单页) = 上留半行, 标题写 "名  ·  注";
+//     fold = 可折叠的节 (节标题色字 + 箭头, 不铺底)
+//   输入框 input_text / input_multiline 直接编辑 std::string (缓冲随串扩)
 //   按钮两种: primary = 主操作 (点睛色实底, 一页一两个: Run / Search / 执行…), 其余一律 SmallButton
 //   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 分段按钮 seg = 几个 toggle_button 连成一排, 选中的亮底、余者淡;
 //   表格样式 kSheetFlags = 只留淡横线 (无行底色、无竖线); 节标题色 kHead
@@ -17,6 +19,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace GUI {
 
@@ -70,6 +73,10 @@ inline void section(const char *title) {
   ImGui::SeparatorText(title);
   ImGui::PopStyleColor();
 }
+inline void section(const char *title, const char *note) {
+  ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 0.5f));
+  section((std::string(title) + "  ·  " + note).c_str());
+}
 inline bool fold(const char *label, ImGuiTreeNodeFlags flags = 0) {
   ImGui::PushStyleColor(ImGuiCol_Text, kHead);
   ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
@@ -119,6 +126,23 @@ inline int seg(const char *id, std::span<const char *const> labels, int cur, std
   ImGui::PopStyleVar(2);
   ImGui::PopID();
   return hit;
+}
+
+namespace kit_detail {
+inline int resize_cb(ImGuiInputTextCallbackData *d) {
+  if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+    auto *s = static_cast<std::string *>(d->UserData);
+    s->resize(static_cast<size_t>(d->BufTextLen));
+    d->Buf = s->data();
+  }
+  return 0;
+}
+} // namespace kit_detail
+inline bool input_text(const char *id, std::string &s, const char *hint = nullptr) {
+  return ImGui::InputTextWithHint(id, hint, s.data(), s.capacity() + 1, ImGuiInputTextFlags_CallbackResize, kit_detail::resize_cb, &s);
+}
+inline bool input_multiline(const char *id, std::string &s, ImVec2 size) {
+  return ImGui::InputTextMultiline(id, s.data(), s.capacity() + 1, size, ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap, kit_detail::resize_cb, &s);
 }
 
 } // namespace GUI

@@ -332,11 +332,6 @@ int RunGUI() {
   // Initialize shared data (contains everything)
   SharedData data;
 
-  // Setup config reinit callback
-  data.config.reinit_callback = [&data]() {
-    data.reinit.requested = true;
-  };
-
   // Create GUI tasks (Init 在其中按顺序立即触发, 后台检查无需等待手动打开页面;
   // 选中态在 TaskTree 内, 默认选中并展开首个任务)
   auto tree = GUI::CreateAllTasks(data);

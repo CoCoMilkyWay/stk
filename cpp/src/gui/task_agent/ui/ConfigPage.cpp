@@ -3,6 +3,7 @@
 #include "gui/task_agent/Prompt.hpp"
 #include "gui/task_agent/ui/Pages.hpp"
 #include "gui/task_agent/ui/Widgets.hpp"
+#include "gui/util/Kit.hpp"
 
 #include <algorithm>
 #include <string>

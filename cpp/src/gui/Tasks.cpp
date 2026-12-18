@@ -207,12 +207,7 @@ void ReinitAllTasks(TaskTree &tree, SharedData &data) {
   new (&data) SharedData();
   data.reinit = {.online = carry.online, .write = carry.write};
 
-  // Step 3: Restore config reinit callback
-  data.config.reinit_callback = [&data]() {
-    data.reinit.requested = true;
-  };
-
-  // Step 4: Recreate all tasks (Init 按顺序立即触发), 回到原先选中的页 (未就绪的页先显示占位)
+  // Step 3: Recreate all tasks (Init 按顺序立即触发), 回到原先选中的页 (未就绪的页先显示占位)
   tree = CreateAllTasks(data);
   tree.Select(task, tab);
 }

@@ -4,10 +4,8 @@
 #include "misc/date.hpp"
 
 #include <array>
-#include <cassert>
 #include <chrono>
 #include <filesystem>
-#include <functional>
 #include <string>
 
 struct Config {
@@ -33,43 +31,24 @@ struct Config {
   //   冲击封顶 top (深度吃穿 / 涨跌停成交的格冲击可到百分之几, 原值进均值把净线整体砸穿; 封顶后那些格最多扣这么多; 两侧同封; 卖不出的量付它, 默认 1%)
   CostSpec cost;
 
-  // Config file path (output/config/settings/settings.json)
+  // 落盘: 件 output/config/settings/settings.json; dirty = 内存改了未落盘
   std::string filepath;
-
-  // String buffers for GUI (max 512 chars for path)
-  char start_date_buf[64] = "";
-  char archive_dir_buf[512] = "";
-  char csv_market_data_buf[128] = "";
-  char csv_market_trade_buf[128] = "";
-  char csv_market_order_buf[128] = "";
-
-  // Auto-sync state
   bool dirty = false;
   std::chrono::steady_clock::time_point last_modified;
   std::filesystem::file_time_type last_file_time;
 
-  // Log callback
-  std::function<void(const std::string &)> log_callback;
-
-  // Reinit callback (triggered after config save)
-  std::function<void()> reinit_callback;
-
-  // Initialize config (load or create default)
+  // 读盘 (无件 / 读不回 → 按默认值生成)
   void Initialize();
 
-  // Mark config as modified (will auto-save after debounce)
+  // 内存改了 (静置 200ms 后落盘)
   void MarkDirty();
 
-  // Sync string buffers from config
-  void SyncStringBuffers();
-
-  // Auto-sync: check file changes and debounced save
-  void AutoSync();
+  // 每帧: 盘上被外部改了 → 读回; 内存改了且已静置 → 落盘. 返回 = 落了盘 (改动随进程内重启生效)
+  bool AutoSync();
 
 private:
-  // Load config from JSON file
+  // 按字段读回 (缺 / 型不对 / 值域不合 → 默认值)
   bool LoadFromFile();
 
-  // Save config to JSON file
-  bool SaveToFile();
+  void SaveToFile();
 };
