@@ -524,13 +524,13 @@ Mark cell_mark(const RouteCell &c) {
 void route_tip(int r, bool snap) {
   if (snap)
     kit::tip("快照 hq.sinajs.cn: %s, 盘中 %ds 一轮\n• 用途: %s\n• 停滞: 距末次取到超 节拍 + %ds\n• 没取到: 隔 %ds 再问, 不退避 (出口坏了由代理池换); 点刷新即刻再取",
-             r == kRouteStock ? "全市场 800 只一批 (另一批订阅码)" : "此刻在市的品种一批", StockService::kTick,
-             r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockService::kStall, StockService::kAgain);
+             r == kRouteStock ? "全市场 800 只一批 (另一批订阅码)" : "此刻在市的品种一批", StockRoute::kTick,
+             r == kRouteStock ? "合成当日分钟 K + 末快照五档" : "拼此刻所在分钟的暂根", StockRoute::kStall, StockRoute::kAgain);
   else if (r == kRouteStock)
     kit::tip("分钟 K 补根 quotes.sina.cn: 快照没盯住的根逐只补, 一只一请求\n• 已取 / 已取 + 待取\n• 缺: 有缺口的只 (缺口所在根定稿才补)\n• 失败: 末次没取到的只 (至多 %ds 后再排)\n• 等快照: 首轮快照未到, 不排补取\n• 不补: 行情日已入基本面",
-             StockService::kPoll);
+             StockRoute::kPoll);
   else
-    kit::tip("K 线 (新浪各族 host): 到点逐品种取\n• 已取 / 到点\n• 缺: 有断链待补的品种\n• 失败: 末次没取到的品种 (隔 %ds 再试)", ForeignService::kRetry);
+    kit::tip("K 线 (新浪各族 host): 到点逐品种取\n• 已取 / 到点\n• 缺: 有断链待补的品种\n• 失败: 末次没取到的品种 (隔 %ds 再试)", ForeignRoute::kRetry);
 }
 // ---- 盘口快照的出口: 色 = 代理 紫 / 直连 绿 / 提取失败 黄 / 待提 灰 (状态行的底色 / 表下的出口字同一口径;
 //      表里快照列的底色 (色晕) 无出口一律黄, 表下有色例) ----

@@ -1,4 +1,4 @@
-// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignService 对仗, 同一骨架 Route.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (latest();
+// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignRoute 对仗, 同一骨架 Route.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (latest();
 //     只填 A 股的部分: 行情日 / 个股 / 篮子 / 盘口 / 订阅码): 当日有变 (快照 / 补根 / 订阅码 / 交接) 即发; 快照 / 补根线程只改状态、唤醒发布线程, 从不等合成.
 //   个股当日 = 本只的根 (+ 末快照的五档); 篮子当日 = 交接 (PriceLib 每次定下即 bind: BasketHandoff, ⇄ 外盘一路的 ForeignHandoff) 的成员表合成 (Fold, 只合到此刻所在根).
 //   增量合成 (逐成员冻结线, Fold.hpp): 一只的冻结线 = min(定稿线 + 1, 本只待补区间起点), 其前的槽不会再变, 只合一次
@@ -96,8 +96,8 @@ struct TrackRec {
   bool traded() const { return vol > 0 && close > 0; } // 当日有成交
 };
 
-class StockService : public Route<StockService, Live> {
-  friend Route<StockService, Live>;
+class StockRoute : public Route<StockRoute, Live> {
+  friend Route<StockRoute, Live>;
 
 public:
   static constexpr const char *kPubName = "StockPublish";
@@ -110,15 +110,15 @@ public:
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
 
   // ids = 全市场 (全局 id)
-  StockService(const std::vector<uint32_t> &ids, base::Ymd fund_end, std::shared_ptr<const Calendar> cal);
-  ~StockService();
+  StockRoute(const std::vector<uint32_t> &ids, base::Ymd fund_end, std::shared_ptr<const Calendar> cal);
+  ~StockRoute();
 
   bool listed(uint32_t id) const { return id < syms_.size() && !syms_[id].empty(); } // 在全市场 (构造后不变, 任意线程)
   void select(uint32_t id);                                                          // GUI: 选中标的 (全局 id; ~0u = 无)
   void set_fund_end(base::Ymd e);                                                    // GUI: 基本面段末日推进
   void watch(std::vector<std::string> syms);                                         // 任意线程: 订阅码 (新浪码) 整份换上
   void prefer(std::vector<uint32_t> ids);                                            // 任意线程: 插队码 (全局 id) 整份换上
-  void bind(const BasketHandoff &h);                                                 // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ ForeignService::bind)
+  void bind(const BasketHandoff &h);                                                 // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ ForeignRoute::bind)
 
 private:
   enum class Fill : uint8_t { Idle,

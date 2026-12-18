@@ -1065,8 +1065,8 @@ void EventScan::add(data::fundamental::Scan &scan, const Axes &axes) {
             [&axes](const Rows &r, Hits<IndustryEv> &h) {
               const pq::Col ind = r.col("industry"), l1 = r.col("industry_level1_name");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
-                if (ind.str(i) == kSw2021)
-                  h.push({a, {row, sw2021_l1_name_to_id(l1.str(i))}});
+                if (ind.str(i) == data::fundamental::kSw2021)
+                  h.push({a, {row, data::fundamental::sw2021_l1_name_to_id(l1.str(i))}});
               });
             });
   add_event(scan, ind_change, e_ind_change, {"industry", "industry_level", "change_flag", "industry_name"},
@@ -1074,8 +1074,8 @@ void EventScan::add(data::fundamental::Scan &scan, const Axes &axes) {
               const pq::Col ind = r.col("industry"), lvl = r.col("industry_level");
               const pq::Col flag = r.col("change_flag"), name = r.col("industry_name");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
-                if (sw2021_l1_enter(ind.str(i), lvl.i32(i, 0), flag.i32(i, -1)))
-                  h.push({a, {row, sw2021_l1_name_to_id(name.str(i))}});
+                if (data::fundamental::sw2021_l1_enter(ind.str(i), lvl.i32(i, 0), flag.i32(i, -1)))
+                  h.push({a, {row, data::fundamental::sw2021_l1_name_to_id(name.str(i))}});
               });
             });
 
@@ -1428,7 +1428,7 @@ struct State {
   std::size_t lhb_lo = 0;
   // 分红 (按报告期归会计年度): 最新年报年度起近 3 个会计年度 (flt_div / dividend_st) + dy 的分子 (同口径 TTM)
   float div_yr[3] = {}; // 年 k = 会计年度 annual_y − k 的税前分红总额
-  float dy_div = 0.0f;  // fund::div_ttm (锚 annual_y)
+  float dy_div = 0.0f;  // data::fundamental::div_ttm (锚 annual_y)
   // 预亏 / 营收预警 (营收阈值 1 亿 / 3 亿各一)
   Until profit, rev1, rev3;
   // 行业 replay
@@ -1522,7 +1522,7 @@ struct State {
     for (const DividendEv &e : evs)
       if (const int k = annual_y - year_of(e.report_date); k >= 0 && k < 3)
         div_yr[k] += e.pre;
-    dy_div = static_cast<float>(fund::div_ttm(annual_y, [&](const auto &f) {
+    dy_div = static_cast<float>(data::fundamental::div_ttm(annual_y, [&](const auto &f) {
       for (const DividendEv &e : evs)
         f(e.report_date, static_cast<double>(e.pre));
     }));
@@ -1630,7 +1630,7 @@ struct State {
         b.roa = (std::isfinite(na) && std::isfinite(a5) && a5 > 0.0f) ? (na / a5) * 100.0f : NaNF;
       }
     }
-    // -- dy: 税前分红 TTM (fund::div_ttm) / 收盘市值 --
+    // -- dy: 税前分红 TTM (data::fundamental::div_ttm) / 收盘市值 --
     b.dy = (std::isfinite(m) && m > 0.0f) ? std::max(dy_div / m, 0.0f) : NaNF;
     return b;
   }
@@ -1892,12 +1892,12 @@ constexpr int kTrendH = 20;
 constexpr int kTrendAvg = 250, kTrendAvgMin = 120;
 constexpr double kTrendRidge = 1e-4; // 相对岭: 协方差对角 × (1 + λ)
 constexpr int kMonth = 21, kCmraMonths = 12;
-constexpr int kResK = 5;                                 // resvol 暂存项: dastd | cmra | hsigma (= ivol) | beta | log 市值 (非样本格全 NaN)
-constexpr int kResAvg = 250;                             // 相关阵平滑窗
-constexpr double kResClip = 3.0;                         // z 截尾
-constexpr int kCsMinN = 200;                             // 截面最少只数 (trend / resvol)
-constexpr int kMarketBlocks = 16;                        // 截面累加的固定资产块数
-constexpr int kInds = static_cast<int>(SW2021_L1_COUNT); // 日收益截面的槽: 0 = 全市场 (活跃成员行业皆已知, 行业 0 空出给市场), 1.. = 申万一级
+constexpr int kResK = 5;                                                    // resvol 暂存项: dastd | cmra | hsigma (= ivol) | beta | log 市值 (非样本格全 NaN)
+constexpr int kResAvg = 250;                                                // 相关阵平滑窗
+constexpr double kResClip = 3.0;                                            // z 截尾
+constexpr int kCsMinN = 200;                                                // 截面最少只数 (trend / resvol)
+constexpr int kMarketBlocks = 16;                                           // 截面累加的固定资产块数
+constexpr int kInds = static_cast<int>(data::fundamental::SW2021_L1_COUNT); // 日收益截面的槽: 0 = 全市场 (活跃成员行业皆已知, 行业 0 空出给市场), 1.. = 申万一级
 
 // 扩张窗内按比例缩的量 k · w / W: 下取整 (跳过段) / 上取整 (短窗 / 最少样本)
 constexpr int scale_dn(int k, int w, int W) { return k * w / W; }

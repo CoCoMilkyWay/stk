@@ -25,18 +25,18 @@ namespace agent::gui {
 using namespace ui;
 using json = nlohmann::ordered_json;
 
-struct Bench::Impl : Drill {
+struct Bench::Impl : app::Drill {
   // 输入: 每个工具各一份
-  Tool tool = Tool::View;
-  Per<Tool, json> args;
-  Per<Tool, std::optional<Gate>> nudge; // 随机输入带的门槛改写 (finish 的后门): 随它那组参数, 参数一改即清
-  Per<Tool, std::string> raw;
+  agent::app::Tool tool = app::Tool::View;
+  app::Per<agent::app::Tool, json> args;
+  app::Per<agent::app::Tool, std::optional<agent::app::Gate>> nudge; // 随机输入带的门槛改写 (finish 的后门): 随它那组参数, 参数一改即清
+  app::Per<agent::app::Tool, std::string> raw;
   bool json_mode = false;
   std::string json_err;
-  LabLive live; // 工作台的调用一个一步 (在跑的恒是末步的, 同会话)
+  app::LabLive live; // 工作台的调用一个一步 (在跑的恒是末步的, 同会话)
 
   int next() const { return step() + 1; } // 下一个调用的编号
-  Act &act_of(size_t i) { return *timeline[i].act; }
+  app::Act &act_of(size_t i) { return *timeline[i].act; }
 
   void clear() {
     assert(!busy());
@@ -46,11 +46,11 @@ struct Bench::Impl : Drill {
 
   // 本工具随机一个模式的一组输入
   void draft() {
-    std::vector<Mode> ms;
-    for (const Mode m : kVals<Mode>)
-      if (def(m).tool == tool && Sampled(m))
+    std::vector<app::Mode> ms;
+    for (const app::Mode m : agent::app::kVals<app::Mode>)
+      if (app::def(m).tool == tool && Sampled(m))
         ms.push_back(m);
-    const Draw d = sample(ms[std::uniform_int_distribution<size_t>(0, ms.size() - 1)(rng)]);
+    const app::Draw d = sample(ms[std::uniform_int_distribution<size_t>(0, ms.size() - 1)(rng)]);
     args[tool] = d.args, nudge[tool] = d.gate;
     raw[tool] = args[tool].dump(2);
     json_err.clear();
@@ -73,22 +73,22 @@ Bench::Bench() : impl_(std::make_unique<Impl>()) {}
 Bench::~Bench() = default;
 void Bench::update() { impl_->poll(); }
 bool Bench::busy() const { return impl_->busy(); }
-std::optional<Tool> Bench::running() const {
-  const Act *a = impl_->acting();
+std::optional<agent::app::Tool> Bench::running() const {
+  const app::Act *a = impl_->acting();
   return a ? std::optional(a->call.tool) : std::nullopt;
 }
 
 namespace {
 
-bool long_field(Tool t, const ArgDef &a) {
+bool long_field(agent::app::Tool t, const app::ArgDef &a) {
   const std::string_view k = a.key;
-  return def(t).box == Box::Note || k == "note" || k == "expr";
+  return app::def(t).box == app::Box::Note || k == "note" || k == "expr";
 }
 
 // 表单: 参数表逐项一个控件 (缺的按 SeedJson 补上); 返回 = 改了
-bool form(Tool t, json &args) {
+bool form(agent::app::Tool t, json &args) {
   bool changed = false;
-  for (const ArgDef &a : ArgsOfTool(t)) {
+  for (const app::ArgDef &a : app::ArgsOfTool(t)) {
     if (!args.contains(a.key))
       args[a.key] = SeedJson(a);
     json &v = args[a.key];
@@ -98,7 +98,7 @@ bool form(Tool t, json &args) {
     ImGui::SameLine(em(9.0f));
     ImGui::SetNextItemWidth(-1);
     switch (a.type) {
-    case Arg::Str: {
+    case app::Arg::Str: {
       std::string s = v.is_string() ? v.get<std::string>() : std::string();
       if (!a.choices.empty()) {
         if (ImGui::BeginCombo("##v", s.empty() ? "(空)" : s.c_str())) {
@@ -116,40 +116,40 @@ bool form(Tool t, json &args) {
       }
       break;
     }
-    case Arg::Int: {
+    case app::Arg::Int: {
       int x = v.is_number_integer() ? v.get<int>() : a.lo;
       if (ImGui::InputInt("##v", &x))
         v = std::clamp(x, a.lo, a.hi), changed = true;
       break;
     }
-    case Arg::Bool: {
+    case app::Arg::Bool: {
       bool x = v.is_boolean() && v.get<bool>();
       if (ImGui::Checkbox("##v", &x))
         v = x, changed = true;
       break;
     }
-    case Arg::Strs: {
+    case app::Arg::Strs: {
       std::string s;
       if (v.is_array())
         for (const json &x : v)
           s += (s.empty() ? "" : "\n") + (x.is_string() ? x.get<std::string>() : x.dump());
       if (kit::input_multiline("##v", s, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 2.6f))) {
         json arr = json::array();
-        for (const std::string_view line : text::lines(s))
-          if (const std::string_view t = text::trim(line); !t.empty())
+        for (const std::string_view line : app::text::lines(s))
+          if (const std::string_view t = app::text::trim(line); !t.empty())
             arr.push_back(std::string(t));
         v = std::move(arr), changed = true;
       }
       tip("一行一项");
       break;
     }
-    case Arg::Obj:
-    case Arg::Questions: {
+    case app::Arg::Obj:
+    case app::Arg::Questions: {
       std::string s = v.dump(2);
       if (kit::input_multiline("##v", s, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 8.0f)))
         if (const json p = json::parse(s, nullptr, false); !p.is_discarded())
           v = p, changed = true;
-      tip(a.type == Arg::Obj ? "JSON 对象" : "JSON 数组, 每题 {prompt, options, multiple, recommended}");
+      tip(a.type == agent::app::Arg::Obj ? "JSON 对象" : "JSON 数组, 每题 {prompt, options, multiple, recommended}");
       break;
     }
     }
@@ -163,15 +163,15 @@ float fill_lines(float keep) { return std::max(3.0f, ImGui::GetContentRegionAvai
 
 } // namespace
 
-void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, const Gate &gate, bool gpu, bool blocked) {
+void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app::Scope &sc, const agent::app::Gate &gate, bool gpu, bool blocked) {
   Impl &b = *impl_;
   if (b.tool != tool)
     b.tool = tool, b.json_err.clear();
   const bool held = b.busy();
   // ---- 作用域 = Mine 页的那份 (不在这里改; 变了就重绑, 工作台的调用清空); 不能用的只给警告 ----
   const auto warn = [](const std::string &s) { wrapped(color(state::TaskStatus::Kind::Warn), s); };
-  const std::string where = "作用域 (Mine 页) " + catalog::label(sc) + ": ";
-  if (const std::string miss = catalog::hold_miss(data, sc); !miss.empty()) {
+  const std::string where = "作用域 (Mine 页) " + app::catalog::label(sc) + ": ";
+  if (const std::string miss = app::catalog::hold_miss(data, sc); !miss.empty()) {
     warn(where + miss + "; 到 Mine 页改");
     return;
   }
@@ -184,22 +184,22 @@ void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, cons
     warn(where + "与工作台在跑的调用所用的不同, 等它做完或停止");
     return;
   }
-  const Context &ctx = *b.desk.ctx();
+  const agent::app::Context &ctx = *b.desk.ctx();
   if (ctx.days.empty())
     warn(where + "评估期未就绪 (开放的叶与标签库没有共同的落盘日): 观察与回测不能跑");
-  if (const std::string miss = catalog::open_miss(data, sc); !miss.empty())
+  if (const std::string miss = app::catalog::open_miss(data, sc); !miss.empty())
     warn(miss);
 
   // ---- 一行: 工具 (悬浮看说明) · 工作台 (下一个调用的编号 / 门槛) · 清空 ----
-  const ToolMeta &m = def(b.tool);
+  const agent::app::ToolMeta &m = app::def(b.tool);
   label("工具");
   ImGui::TextColored(kColHead, "%s — %s", m.id, m.cn);
   tip_long([&] { return BoxDoc(m.box); });
   ImGui::SameLine();
-  ImGui::TextDisabled("(%s)", def(m.form).cn);
+  ImGui::TextDisabled("(%s)", app::def(m.form).cn);
   gap();
-  ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f 且年换手 < %.0f 倍 (Config 页)", StepTag(b.next()).c_str(), kGateName, gate.min, gate.turn);
-  tip_long([&] { return "作用域 = Mine 页的 " + catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛"; });
+  ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f 且年换手 < %.0f 倍 (Config 页)", agent::app::StepTag(b.next()).c_str(), agent::app::kGateName, gate.min, gate.turn);
+  tip_long([&] { return "作用域 = Mine 页的 " + app::catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛"; });
   ImGui::SameLine();
   ImGui::BeginDisabled(held);
   if (ImGui::Button("清空", btn()))
@@ -212,7 +212,7 @@ void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, cons
   if (in.is_null())
     b.draft();
   std::vector<std::string> errs;
-  Call cur;
+  app::Call cur;
   const bool valid = b.json_err.empty() && CallOf(b.tool, in, "args", cur, errs);
   const size_t n = b.timeline.size();
   std::optional<size_t> hit;
@@ -220,7 +220,7 @@ void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, cons
     hit = n - 1;
   else if (valid)
     for (size_t i = n; i-- > 0 && !hit;)
-      if (const Call &c = b.act_of(i).call; c.tool == b.tool && c.args == cur.args)
+      if (const app::Call &c = b.act_of(i).call; c.tool == b.tool && c.args == cur.args)
         hit = i;
 
   const float top = std::max(ImGui::GetContentRegionAvail().y * 0.4f, ImGui::GetTextLineHeightWithSpacing() * 12.0f);
@@ -259,9 +259,9 @@ void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, cons
     ImGui::ProgressBar(static_cast<float>(b.live.frac), ImVec2(em(kBarW), 0));
   }
   const auto label_of = [&](size_t i) {
-    const Act &a = b.act_of(i);
+    const agent::app::Act &a = b.act_of(i);
     const std::string state = !a.span.ended() ? " · 执行中…" : (a.out.ok ? "" : " · 没做成") + std::string(" · ") + base::dur(a.span.len(a.span.t1));
-    return StepTag(static_cast<int>(i) + 1) + " " + a.call.text() + state;
+    return agent::app::StepTag(static_cast<int>(i) + 1) + " " + a.call.text() + state;
   };
   ImGui::SameLine();
   ImGui::SetNextItemWidth(-1);
@@ -282,7 +282,7 @@ void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, cons
   }
   tip("调用 = 当前输入: 工作台里跑过同样参数的显示它的编号与结局, 原文与展示随之; 下拉选跑过的一次即载入它的参数");
   if (!b.json_err.empty() || !errs.empty())
-    wrapped(color(state::TaskStatus::Kind::Error), b.json_err.empty() ? text::join(errs, "\n") : b.json_err);
+    wrapped(color(state::TaskStatus::Kind::Error), b.json_err.empty() ? app::text::join(errs, "\n") : b.json_err);
   ImGui::BeginChild("##form", ImVec2(0, 0));
   if (b.json_mode) {
     if (kit::input_multiline("##raw", b.raw[b.tool], ImVec2(-1, -1))) {
@@ -303,7 +303,7 @@ void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, cons
   kit::begin_panel("##bench_out", kit::Tone::Mid, ImVec2(0, top));
   ImGui::TextColored(kColHead, "原文 (交给 agent 的)");
   if (hit && b.act_of(*hit).span.ended()) {
-    const Act &a = b.act_of(*hit);
+    const agent::app::Act &a = b.act_of(*hit);
     const std::string title = "## " + CallTitle(a, static_cast<int>(*hit) + 1);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", chars(a.out.text).c_str());
@@ -322,8 +322,8 @@ void Bench::draw(const state::SharedData &data, Tool tool, const Scope &sc, cons
   ImGui::TextColored(kColHead, "展示");
   if (!hit) {
     ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 运行" : "参数不合, 改好再 运行");
-  } else if (Act &a = b.act_of(*hit); b.asking() && *hit + 1 == n) {
-    if (edit_asked(As<Tool::AskHuman>(a)->asked))
+  } else if (agent::app::Act &a = b.act_of(*hit); b.asking() && *hit + 1 == n) {
+    if (edit_asked(As<app::Tool::AskHuman>(a)->asked))
       b.answer_act();
   } else if (!a.span.ended()) {
     ImGui::TextColored(color(state::TaskStatus::Kind::Busy), "执行中… %.0f%%", b.live.frac * 100.0);

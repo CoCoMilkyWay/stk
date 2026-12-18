@@ -9,7 +9,7 @@
 #include "gui/agent/TaskAgent.hpp"
 #include "gui/alpha/TaskAlpha.hpp"
 #include "gui/beta/TaskBeta.hpp"
-#include "gui/data/TaskDatabase.hpp"
+#include "gui/data/TaskData.hpp"
 #include "gui/features/TaskFeatures.hpp"
 #include "gui/kit/Theme.hpp"
 #include "gui/live/TaskLive.hpp"
@@ -57,7 +57,7 @@ TaskTree CreateAllTasks(state::SharedData &data) {
   const auto compute = std::make_shared<compute::app::ComputeHub>();
   const auto engine = std::make_shared<alpha::app::EngineHub>();
   tree.tasks.push_back(settings::gui::CreateSettingsTask());
-  tree.tasks.push_back(data::gui::CreateDatabaseTask(quote));
+  tree.tasks.push_back(data::gui::CreateDataTask(quote));
   tree.tasks.push_back(beta::gui::CreateBetaTask(compute));
   tree.tasks.push_back(alpha::gui::CreateAlphaTask(compute, engine));
   tree.tasks.push_back(market::gui::CreateMarketTask(quote, engine));

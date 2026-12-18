@@ -1,5 +1,6 @@
 // InspectService — 见头文件. include 因子 CPU 后端头 (EvalCpu → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "app/alpha/InspectService.hpp"
+#include "app/state/SharedData.hpp"
 
 #include "alpha/engine/Engine.hpp"
 #include "base/Profiler.hpp"
@@ -65,7 +66,7 @@ bool MakeInspectRequest(const state::SharedData &data, std::shared_ptr<const eng
   req.spec.f.at = ask.pin;
   req.spec.row = ask.row.key;
   req.reload = ask.reload;
-  return engine::MakeFactorScope(data, std::move(ft), pool, years, gpu, req.scope);
+  return engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope);
 }
 
 engine::Rc InspectFactor(const InspectRequest &req, engine::Lease &F, InspectResult &res) {

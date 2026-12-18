@@ -39,7 +39,7 @@
 //   kHardFeed                           TS 是否等预取 (硬源: 预取解码进源格, TS 读格; 软源: 预取只暖 page cache)
 //   kUnit                               时序工作量单位 (仪表盘)
 //   kGroup                              组宽上限 (组 = 相邻 sub 的一段, 组内同日推进; 实际组宽见 TsSchedule::group; 1 = 逐资产)
-//   static source_dates(const SharedData &)                 源日历 (库表规划, 见 ComputeService.hpp)
+//   static source_dates(const SourceCtx &)                  源日历 (库表规划, 见 ComputeService.hpp)
 //   static cell_bytes(num_assets)       一个源格的字节 (日环内存预算; 软源 0)
 //   TierFeed(const PipelineArgs &)      全管线一份 (帧目录 / 源格 / 名单 ...)
 //   void bind(const StoreRing &)        日环建好后接上 (硬源经源格环给日 d 定址源格, 见 StoreRing::feed_cell)

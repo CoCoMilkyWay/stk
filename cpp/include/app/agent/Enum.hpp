@@ -71,31 +71,31 @@ E IdOf(std::string_view id) {
   static_assert(std::size(TABLE) == static_cast<size_t>(E::LAST) + 1, #TABLE " 的行与 " #E " 一一对应")
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
-template <agent::Named E>
+template <agent::app::Named E>
 struct adl_serializer<E> {
   template <class J>
-  static void to_json(J &j, E e) { j = agent::def(e).id; }
+  static void to_json(J &j, E e) { j = agent::app::def(e).id; }
   template <class J>
   static void from_json(const J &j, E &e) {
     const std::string id = j.template get<std::string>();
-    const std::optional<E> v = agent::FindId<E>(id);
+    const std::optional<E> v = agent::app::FindId<E>(id);
     if (!v)
       throw std::out_of_range("表里没有这个 id: " + id); // 抛而不断言: 本机配置件读不回即删件重来 (disk::load_config)
     e = *v;
   }
 };
-template <agent::Named E, class V>
-struct adl_serializer<agent::Per<E, V>> {
+template <agent::app::Named E, class V>
+struct adl_serializer<agent::app::Per<E, V>> {
   template <class J>
-  static void to_json(J &j, const agent::Per<E, V> &p) {
+  static void to_json(J &j, const agent::app::Per<E, V> &p) {
     j = J::object();
-    for (const E e : agent::kVals<E>)
-      j[agent::def(e).id] = p[e];
+    for (const E e : agent::app::kVals<E>)
+      j[agent::app::def(e).id] = p[e];
   }
   template <class J>
-  static void from_json(const J &j, agent::Per<E, V> &p) {
-    for (const E e : agent::kVals<E>)
-      j.at(agent::def(e).id).get_to(p[e]);
+  static void from_json(const J &j, agent::app::Per<E, V> &p) {
+    for (const E e : agent::app::kVals<E>)
+      j.at(agent::app::def(e).id).get_to(p[e]);
   }
 };
 NLOHMANN_JSON_NAMESPACE_END

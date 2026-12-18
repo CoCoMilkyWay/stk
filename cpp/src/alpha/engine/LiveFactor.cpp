@@ -154,19 +154,19 @@ float LiveScore::part(size_t leg, size_t a) const {
   return r < 0 ? kNoScore : pct16(at->r16[static_cast<size_t>(r)][a]);
 }
 
-std::string live_why(const std::vector<app::PortfolioEntry> &es) {
+std::string live_why(const std::vector<engine::PortfolioEntry> &es) {
   if (es.empty())
     return "组合为空";
-  for (const app::PortfolioEntry &e : es)
+  for (const engine::PortfolioEntry &e : es)
     if (e.pool != es.front().pool)
       return "组合跨池 (" + es.front().pool + " / " + e.pool + "): 实盘一组合只许一池";
   return {};
 }
 
-LivePool::LivePool(const Feature &feature, const LiveBar &bar, std::vector<app::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
+LivePool::LivePool(const Feature &feature, const LiveBar &bar, std::vector<engine::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
   assert(std::ranges::is_sorted(items_) && std::ranges::adjacent_find(items_) == items_.end() && "实盘: 条目升序去重");
   [[maybe_unused]] const std::string &pool = pool_def(bar.lib().pool()).name;
-  for (const app::PortfolioItem &it : items_) {
+  for (const engine::PortfolioItem &it : items_) {
     assert(it.e.pool == pool && "实盘: 条目不是本池的");
     legs_.push_back({it});
   }
@@ -234,9 +234,9 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
   return last_ = std::move(out);
 }
 
-std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::vector<app::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const {
+std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::vector<engine::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const {
   auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = pool_def(bar_.lib().pool()).name, .at = std::move(at)});
-  for (const app::PortfolioItem &it : items) {
+  for (const engine::PortfolioItem &it : items) {
     const auto i = std::ranges::lower_bound(items_, it);
     assert(i != items_.end() && *i == it && "实盘: 组合的条目须已登记");
     s->legs.push_back(legs_[static_cast<size_t>(i - items_.begin())]);

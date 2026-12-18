@@ -1,9 +1,92 @@
+#include "alpha/engine/File.hpp"     // ValidFactorName
+#include "alpha/engine/Table.hpp"    // kFactorLevels
+#include "app/agent/Notes.hpp"       // kNoteKinds
+#include "data/fundamental/Spec.hpp" // SPECS
+#include "disk/Disk.hpp"
 #include "disk/Sweep.hpp"
+#include "features/store/FeatureLevels.hpp" // TIER_IDS / has_level
+#include "features/store/FeatureLib.hpp"    // feature_pools
 #include "features/store/FeatureRead.hpp"
 #include "gui/shell/Gui.hpp"
+#include "market/quote/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
+#include "rule/Label.hpp"           // hold_parse
+
+#include <algorithm>
+#include <iterator>
+#include <optional>
+#include <string_view>
+
+// ============================================================================
+// 落盘段的值域: 各段取值在其所属模块的真相表里 (池表 / 档 / 层 / 因子层 / 持有期 / 基本面表 / 因子名 / 记录类 / 外盘级与品种码);
+// disk 在底层不认上层, 入口把这张表接上 (disk::bind_known)
+// ============================================================================
+namespace {
+
+using namespace disk;
+
+std::optional<TierId> tier_of(std::string_view name) {
+  for (const TierId t : TIER_IDS)
+    if (name == tier_name(t))
+      return t;
+  return std::nullopt;
+}
+
+data::fundamental::Shape table_shape(Node n) {
+  switch (n) {
+  case FundShard:
+    return data::fundamental::Shape::Month;
+  case FundDaily:
+    return data::fundamental::Shape::Daily;
+  default:
+    return data::fundamental::Shape::Meta;
+  }
+}
+
+// 段值在各模块的真相表里
+bool known(Node n, const Key &k) {
+  switch (def(n).seg) {
+  case Seg::Pool: {
+    const auto pools = feature_pools();
+    return std::any_of(pools.begin(), pools.end(), [&](const PoolDef &p) { return k.pool == p.name; });
+  }
+  case Seg::Tier:
+    return tier_of(k.tier).has_value();
+  case Seg::Lvl: {
+    const std::optional<TierId> t = tier_of(k.tier);
+    for (size_t l = 0; t && l < LEVEL_COUNT; ++l)
+      if (has_level(*t, l) && k.lvl == level_name(l))
+        return true;
+    return false;
+  }
+  case Seg::Level:
+    return std::any_of(alpha::engine::kFactorLevels.begin(), alpha::engine::kFactorLevels.end(), [&](const auto &l) { return k.level == l.name; });
+  case Seg::Hold: {
+    rule::HoldId h = rule::kHoldT1;
+    return hold_parse(k.hold, h);
+  }
+  case Seg::Table:
+    return std::any_of(data::fundamental::SPECS.begin(), data::fundamental::SPECS.end(), [&](const data::fundamental::Spec &s) {
+      return s.name == k.name && (n == FundAuditSheet ? data::fundamental::audited(s) : s.shape == table_shape(n));
+    });
+  case Seg::Factor:
+  case Seg::Portfolio:
+    return alpha::engine::ValidFactorName(k.name);
+  case Seg::Note:
+    return std::any_of(std::begin(agent::app::kNoteKinds), std::end(agent::app::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
+  case Seg::FgnLvl:
+    return std::any_of(std::begin(market::quote::kLvlName), std::end(market::quote::kLvlName), [&](const char *l) { return k.level == l; });
+  case Seg::FgnCode:
+    return std::any_of(std::begin(market::quote::kForeignDefs), std::end(market::quote::kForeignDefs), [&](const auto &d) { return k.name == d.code; });
+  default:
+    return true;
+  }
+}
+
+} // namespace
 
 int main() {
+  disk::bind_known(&known);
   disk::sweep();
   FeatureRead::sweep_stale();
-  return shell::RunGUI();
+  return shell::gui::RunGUI();
 }

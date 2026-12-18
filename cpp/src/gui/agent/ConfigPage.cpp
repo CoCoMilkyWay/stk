@@ -16,15 +16,15 @@ using namespace ui;
 
 namespace {
 
-std::string model_label(const llm::Model &m) { return m.name == m.id ? m.id : m.name + "  (" + m.id + ")"; }
+std::string model_label(const app::llm::Model &m) { return m.name == m.id ? m.id : m.name + "  (" + m.id + ")"; }
 
 // 枚举表的下拉 (项名 = 表的一列); 返回 = 选了一项
-template <Tabled E, class Row>
+template <agent::app::Tabled E, class Row>
 bool combo(const char *id, E &e, const char *Row::*col) {
   bool picked = false;
-  if (ImGui::BeginCombo(id, def(e).*col)) {
-    for (const E x : kVals<E>)
-      if (ImGui::Selectable(def(x).*col, x == e))
+  if (ImGui::BeginCombo(id, app::def(e).*col)) {
+    for (const E x : agent::app::kVals<E>)
+      if (ImGui::Selectable(app::def(x).*col, x == e))
         e = x, picked = true;
     ImGui::EndCombo();
   }
@@ -57,7 +57,7 @@ void render_config(Ui &s) {
 
   label("后端");
   ImGui::SetNextItemWidth(em(8.0f));
-  if (combo("##backend", o.backend, &BackendDef::name))
+  if (combo("##backend", o.backend, &app::BackendDef::name))
     o.model = first_model(s, o.backend);
   ImGui::SameLine();
   if (has_key(o.backend))
@@ -89,19 +89,19 @@ void render_config(Ui &s) {
   o.proxy_port = std::clamp(o.proxy_port, 1, 65535);
   addr |= ImGui::IsItemDeactivatedAfterEdit();
   if (addr)
-    for (const Backend b : kVals<Backend>)
+    for (const Backend b : agent::app::kVals<Backend>)
       if (o.via_proxy[b])
         sniff(s, b);
   ImGui::EndDisabled();
 
   label("模型", "内置会话继续时换了后端或模型, 对话历史照时间线重开");
-  const std::vector<llm::Model> &ms = s.sniff.got[o.backend].list;
+  const std::vector<app::llm::Model> &ms = s.sniff.got[o.backend].list;
   const std::string &sniff_err = s.sniff.got[o.backend].error;
-  const auto cur = std::find_if(ms.begin(), ms.end(), [&](const llm::Model &m) { return m.id == o.model; });
+  const auto cur = std::find_if(ms.begin(), ms.end(), [&](const app::llm::Model &m) { return m.id == o.model; });
   ImGui::SetNextItemWidth(em(22.0f));
   ImGui::BeginDisabled(ms.empty());
   if (ImGui::BeginCombo("##model", cur == ms.end() ? o.model.c_str() : model_label(*cur).c_str())) {
-    for (const llm::Model &m : ms)
+    for (const app::llm::Model &m : ms)
       if (ImGui::Selectable(model_label(m).c_str(), m.id == o.model))
         o.model = m.id;
     ImGui::EndCombo();
@@ -123,7 +123,7 @@ void render_config(Ui &s) {
   }
 
   label("评估");
-  const bool gpu_ok = catalog::gpu(), gpu = use_gpu(s);
+  const bool gpu_ok = app::catalog::gpu(), gpu = use_gpu(s);
   ImGui::BeginDisabled(!gpu_ok);
   if (ImGui::RadioButton("GPU", gpu))
     o.gpu = true;
@@ -149,7 +149,7 @@ void render_config(Ui &s) {
   kit::section("每会话", "下次开会话生效 (新建 / 外部 agent 的 open)");
 
   label("入库门槛", "agent 提交的候选至少一个权重两条同时达到才进正式因子库");
-  num("##gate_min", std::string(kGateName) + " ≥", o.gate.min, 0.01, 0.1, "%.3f", nullptr,
+  num("##gate_min", std::string(agent::app::kGateName) + " ≥", o.gate.min, 0.01, 0.1, "%.3f", nullptr,
       "全期 mono = 评估期 20 组每期超额均值对组号的 Spearman (Search 的目标是它的滚动窗版: 中位窗 mono)");
   gap();
   num("##gate_turn", "年换手 <", o.gate.turn, 10.0, 100.0, "%.0f", "倍", "年换手 = 两端单边换手的年化倍数 (同一权重; 判优表与 find.tried 的年换手列)");
@@ -166,7 +166,7 @@ void render_config(Ui &s) {
   };
   label("模板");
   ImGui::SetNextItemWidth(em(8.0f));
-  if (combo("##prompt_msg", o.prompt, &MsgDef::id) || !s.prompt_disk)
+  if (combo("##prompt_msg", o.prompt, &agent::app::MsgDef::id) || !s.prompt_disk)
     reload();
   const bool dirty = s.prompt_text != *s.prompt_disk;
   ImGui::SameLine();

@@ -48,7 +48,7 @@ public:
            !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
   }
 
-  std::optional<Move> end() {
+  std::optional<base::Move> end() {
     Press &p = press();
     if (p.list != id_)
       return std::nullopt;
@@ -65,7 +65,7 @@ public:
     if (!drag || to_ < 0)
       return std::nullopt;
     const int at = to_ + (after_ ? 1 : 0), to = at > from ? at - 1 : at;
-    return to == from ? std::nullopt : std::optional<Move>(Move{from, to});
+    return to == from ? std::nullopt : std::optional<base::Move>(base::Move{from, to});
   }
 
 private:

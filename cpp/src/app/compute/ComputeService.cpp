@@ -70,8 +70,9 @@ ComputeService::ComputeService(state::SharedData &data)
 
 PerLib<LibPlan> plan_libs(const state::SharedData &data) {
   PerTier<std::vector<base::Ymd>> source;
+  const SourceCtx src{data.asset, data.asset_info, data.config.start_date};
   for (const TierId t : TIER_IDS)
-    source[t] = tier_ops(t).source_dates(data);
+    source[t] = tier_ops(t).source_dates(src);
   PerLib<LibPlan> out;
   for (const LibId l : lib_order()) {
     LibPlan &p = out[l];
@@ -198,7 +199,8 @@ bool ComputeService::run(ComputeConfig &config) {
     base::log::init(disk::ensure(disk::RunLibLog, lib_key(lib.id)).string());
 
     // 已落盘天数镜像进进度面; 管线自走源 → … → 收尾各步
-    const PipelineArgs args{data_, libs, fund, members, r.dates, r.tail,
+    const SourceCtx src{data_.asset, data_.asset_info, data_.config.start_date};
+    const PipelineArgs args{src, libs, fund, members, r.dates, r.tail,
                             config.pf_cores[tier], config.cs_cores[tier], config.io_cores[tier], cancel_,
                             [this](size_t io_done) { publish(io_done - done.load(std::memory_order_relaxed)); }, round_};
     completed = tier_ops(tier).pipeline(args);

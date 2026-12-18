@@ -1,4 +1,4 @@
-// 账户净值的中枢 (gui/shell/Tasks.cpp 建; 行情的账户一侧当日来处 market::quote::AccountFeed, 与外盘一路 ForeignService 对仗: 输入 ⇄ foreign_in, 当日 ⇄ 其发布线程的 foreign_today)
+// 账户净值的中枢 (gui/shell/Tasks.cpp 建; 行情的账户一侧当日来处 market::quote::AccountFeed, 与外盘一路 ForeignRoute 对仗: 输入 ⇄ foreign_in, 当日 ⇄ 其发布线程的 foreign_today)
 //   进: Live 每帧交快照 (feed); 出: 行情取输入 (账本代 + 券商现价 + 费率 → 价格库回放) 与当日 (同形 market::quote::Live: 账户当日 [{0}] + 专属件 AccountView → Live::extra.account)
 //   拉: 归 Live 的事务道 (LiveHub, live::flows::pull), 与两融条款同形; 落盘即账本代 +1, 价格库随代重放
 //   历史: 价格库按账本在日脊上回放 (market/quote/Account.hpp account_history; PriceView::tape[kAccount] + extra.account); 库轴外的持仓以券商现价为今日的观测点 (spot, 随快照换)

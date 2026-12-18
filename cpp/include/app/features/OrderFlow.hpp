@@ -187,7 +187,7 @@ struct OrderFlow {
   // ==========================================================================
   struct Pick {
     struct Meta {
-      uint8_t industry_l1 = 0; // SW2021 一级行业 ID (0 = 未知), 见 fund::SW2021_L1_NAMES
+      uint8_t industry_l1 = 0; // SW2021 一级行业 ID (0 = 未知), 见 data::fundamental::SW2021_L1_NAMES
       uint8_t risk_warn = 0;   // 0=正常 1=ST 2=*ST 3=退市整理期
       int8_t listing = -1;     // 0=在市 1=已退市 (与 Listed 筛选值同义) −1=未上市
       bool has_data = false;   // 状态可判读 (承接日 L_1day 行有源; false = 其余字段无意义)

@@ -900,11 +900,11 @@ static void RenderAssetFilterBar(state::SharedData &data, app::OrderFlow::UI::Pi
   bool changed = kit::filter::CommonFilters("of", true, f.st, f.listed, f.board);
 
   // 行业维自绘: 这里的键是数字 SW2021 一级 ID (0 = 未知), 与 ASSET 的字符串
-  // 行业码不同源, 表在 fund::SW2021_L1_NAMES
+  // 行业码不同源, 表在 data::fundamental::SW2021_L1_NAMES
   static const std::vector<std::pair<int, std::string>> industry_items = [] {
     std::vector<std::pair<int, std::string>> items;
-    for (size_t i = 0; i < fund::SW2021_L1_COUNT; ++i)
-      items.emplace_back(static_cast<int>(i), std::string(fund::SW2021_L1_NAMES[i]));
+    for (size_t i = 0; i < data::fundamental::SW2021_L1_COUNT; ++i)
+      items.emplace_back(static_cast<int>(i), std::string(data::fundamental::SW2021_L1_NAMES[i]));
     return items;
   }();
   ImGui::SameLine();

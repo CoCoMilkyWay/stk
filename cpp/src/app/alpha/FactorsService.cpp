@@ -667,7 +667,7 @@ engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std
 bool MakeFactorsRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                         FactorsRequest &req) {
   req = FactorsRequest{.spec = std::move(spec)};
-  return engine::MakeFactorScope(data, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
+  return engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
 }
 
 int FactorsService::broken() const {

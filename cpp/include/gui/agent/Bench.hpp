@@ -32,9 +32,9 @@ public:
 
   void update(); // 每帧: 收后台结果
   // sc = Mine 页的作用域; blocked = Mine 页的会话在走 (不能 Run)
-  void draw(const state::SharedData &data, Tool tool, const Scope &sc, const Gate &gate, bool gpu, bool blocked);
-  bool busy() const;                   // 有调用在跑 (含等研究员答)
-  std::optional<Tool> running() const; // 在跑的调用的工具 (主栏该行标 running)
+  void draw(const state::SharedData &data, agent::app::Tool tool, const app::Scope &sc, const app::Gate &gate, bool gpu, bool blocked);
+  bool busy() const;                               // 有调用在跑 (含等研究员答)
+  std::optional<agent::app::Tool> running() const; // 在跑的调用的工具 (主栏该行标 running)
 
 private:
   struct Impl;

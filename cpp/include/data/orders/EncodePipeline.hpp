@@ -1,11 +1,14 @@
 #pragma once
 
+#include "base/Date.hpp"
+
 #include <atomic>
 #include <cstddef>
 #include <functional>
+#include <string>
 
-namespace state {
-struct SharedData;
+namespace data::asset {
+struct Asset;
 }
 
 namespace data::orders {
@@ -37,11 +40,19 @@ namespace data::orders {
 
 // ============================================================================
 // 编码管线入口: EncodeService 备好前置 (回测日历 / 帧目录撤下 / 日志) 后调用, 返回 = 未取消.
-// 1 producer + workers 个 worker 跑回测日历 (data.asset.backtest_dates()); on_day(n) = 已定案天数
+// 1 producer + workers 个 worker 跑回测日历 (asset.backtest_dates()); on_day(n) = 已定案天数
 // (协调线程每 100ms 调, 进度面镜像). 取消 = cancel 置位: 关队列唤醒双方, 在编的天不 commit.
 // ============================================================================
+// L2 原始归档的形 (本机配置): 归档目录 + 包内三份 CSV 名 (下标即 L2::Member: 委托 / 成交 / 行情)
+struct ArchiveSpec {
+  std::string dir;
+  std::string csv_order, csv_trade, csv_quote;
+};
+
 struct EncodeArgs {
-  state::SharedData &data;
+  const asset::Asset &asset;
+  const ArchiveSpec &archive;
+  base::Ymd start_date; // 回测日历起点 (断言资产表的回测日历随之)
   int workers;
   bool skip_existing; // 增量: 新鲜日文件整天跳过, 不齐备的天只编缺的
   const std::atomic<bool> &cancel;

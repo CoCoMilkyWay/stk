@@ -7,7 +7,7 @@
 比对  = 选中文件 云端没有 / 大小不同 / 本地 max(mtime, ctime) 晚于云端上传时刻 → 传; 云端有而选中集没有 → 删
         ctime 任何写入都会刷新 (tar 还原旧 mtime 也逃不掉): 只会多传, 不会漏传
 
-用法: 改顶部 CONFIG 后 python py/r2_sync.py
+用法: 改顶部 CONFIG 后 python py/r2/push.py
 
 拉取 (对端, 换只读令牌; copy 不删本地多出的文件, 本地重算的 features 等保留):
     RCLONE_S3_PROVIDER=Cloudflare RCLONE_S3_ENDPOINT=<ENDPOINT> \\
@@ -75,7 +75,7 @@ FLAGS = [
 # R2 标准存储计价 (流量免费; 请求费在免费额度内, 不计)
 PRICE_GB_MONTH, FREE_GB = 0.015, 10
 
-OUTPUT = Path(__file__).resolve().parent.parent / "output"
+OUTPUT = Path(__file__).resolve().parents[2] / "output"
 # 匿名远端 (:s3:) 的参数全由环境变量给; 不读 rclone.conf
 REMOTE = f":s3:{BUCKET}/{PREFIX}"
 ENV = os.environ | {

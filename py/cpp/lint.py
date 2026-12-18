@@ -20,9 +20,9 @@ Exits 1 if any diagnostic is reported (cached results included); a file clangd
 never reports on within the idle timeout fails the run.
 
 Usage:
-    python py/app/cpp/lint.py              # lint all files
-    python py/app/cpp/lint.py <path>       # lint a single file / dir
-    python py/app/cpp/lint.py --all        # include Error severity too
+    python py/cpp/lint.py              # lint all files
+    python py/cpp/lint.py <path>       # lint a single file / dir
+    python py/cpp/lint.py --all        # include Error severity too
 """
 
 import hashlib

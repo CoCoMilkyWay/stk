@@ -420,7 +420,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
 
   // 底部图标栏
   ImGui::Separator();
-  shell::iconbar::Draw();
+  iconbar::Draw();
 
   ImGui::End();
 

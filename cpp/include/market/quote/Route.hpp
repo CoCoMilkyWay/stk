@@ -1,4 +1,4 @@
-// 当日一路的骨架 Route<Derived, Pub> (A 股 StockService ⇄ 外盘 ForeignService 同一份; 两路见 Quote.hpp RouteId):
+// 当日一路的骨架 Route<Derived, Pub> (A 股 StockRoute ⇄ 外盘 ForeignRoute 同一份; 两路见 Quote.hpp RouteId):
 //   快照: 各批一线程同一节拍 snapping (取一批 → 并入 → 睡到下一拍); 盘口快照一律经代理池 (IpPool.hpp, 两路同一出口):
 //     没取到不退避, 隔 kAgain 再问 (坏出口由池换); kick = 界面手动 / 池换了出口 (start 即登记, halt 即撤): 立即再取;
 //     各批末次取到的时刻在骨架 (状态的 oldest / stall 由此出);

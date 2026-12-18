@@ -282,6 +282,10 @@ std::filesystem::path root(); // 仓库根 (cwd 向上第一个含 .git 的目�
 std::string name(Node n, const Key &k);
 bool parse(Node n, std::string_view name, Key &k);
 // 全路径: 键 → 路径 (路上每一节都按 name) ⇄ 盘 → 键 (n 的全部实例, k 已定的段照用, 未定的逐级展开; 按路径序)
+// 段值域: 某节点的段值是否在其所属模块的真相表里; disk 在底层不认上层, 由进程入口接上 (src/main.cpp)
+using Known = bool (*)(Node, const Key &);
+void bind_known(Known k);
+
 std::filesystem::path path(Node n, const Key &k = {});
 std::vector<Key> list(Node n, const Key &k = {});
 // 当前本地时刻 (Seg::Stamp 的写法)

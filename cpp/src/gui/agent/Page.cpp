@@ -14,7 +14,7 @@ using namespace gui::ui;
 
 namespace {
 
-using text::plain;
+using app::text::plain;
 
 void bullet_draw(const Item &it) {
   ImGui::Bullet();

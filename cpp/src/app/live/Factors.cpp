@@ -143,9 +143,9 @@ bool FactorsService::run(FactorsReq &req) {
   std::erase_if(ports_, [&](const auto &kv) { return std::ranges::find(req.names, kv.first) == req.names.end(); });
   // 组合 → 条目 + 所用的池 (不中途弃: 建好的日内特征库 / 实盘因子跨拍留着, 一拍总是评完)
   std::vector<Pool *> of(req.names.size(), nullptr); // [组合] 所用的池 (不可实时 = 空)
-  std::map<Pool *, std::vector<alpha::app::PortfolioItem>> used;
+  std::map<Pool *, std::vector<alpha::engine::PortfolioItem>> used;
   for (size_t k = 0; k < req.names.size(); ++k) {
-    std::vector<alpha::app::PortfolioEntry> es = alpha::app::LoadPortfolio(req.names[k]);
+    std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::LoadPortfolio(req.names[k]);
     std::string why = alpha::engine::live_why(es);
     Pool *p = why.empty() ? &pool(es.front().pool, live) : nullptr;
     if (p)
@@ -156,7 +156,7 @@ bool FactorsService::run(FactorsReq &req) {
       pt.items.clear();
       pt.s = nullptr;
       if (why.empty())
-        alpha::app::ResolvePortfolio(*req.feature, es, pt.items);
+        alpha::engine::ResolvePortfolio(*req.feature, es, pt.items);
       else
         pt.s = std::make_shared<const alpha::engine::LiveScore>(alpha::engine::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
       pt.es = std::move(es);

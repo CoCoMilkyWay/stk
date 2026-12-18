@@ -11,7 +11,7 @@
 //     另一件排头把下一批各日要读的列交内核预读 (读盘与合成重叠); 分钟根各片匀插在各日之间 (核少 / 盘慢时等盘的件不扎堆)
 //   补段 [L, D) = 库末日之后的交易日; 源分两截, 一日只取其一:
 //     基本面段 [L, L + F) = 至 AssetInfo::quote_end, 源 = FundDay (bar1d 行 + bar1m 分钟根);
-//     新浪段 [L + F, D) = 其后接连有新浪归档 (StockService.hpp) 的日, 源 = SinaDay (末快照 + 分钟根); 基本面盖住的归档随即删
+//     新浪段 [L + F, D) = 其后接连有新浪归档 (StockRoute.hpp) 的日, 源 = SinaDay (末快照 + 分钟根); 基本面盖住的归档随即删
 //     补段逐日认 (日, 截): 库段没长时, 打头 (日, 截) 都不变的日盘上留着 (只重放链), 其后重算
 //   补段的源稠密在资产轴上 ⇒ 库轴外的个股 (新股等) 也有补段的根.
 // 篮子侧 = 个股侧的根 (落盘的 SegDay / 同趟的 BuildDay) × 成员 → Lane (一日一件), 跟着个股侧的日脊补到末日:
@@ -22,7 +22,7 @@
 //   篮子侧只依个股侧 + 篮子表, 一个篮子的全史只依其身份 (BasketTable::key) ⇒ 篮子表一变只重合身份变了的篮子 (refold, 见落盘)
 //   末了留交接 (BasketHandoff): 末个历史日之后那个交易日的成员表 + 各篮子末日点位, A 股一路的篮子当日合成接着它
 // 交接两份对仗 (构造时给的 Binds; 一变即交给当日一路, 在发布之前 ⇒ 读端拿到新库时当日已换上新交接):
-//   篮子 BasketHandoff → A 股一路 (StockService::bind) ⇄ 外盘 ForeignHandoff (各品种全史覆盖到的末日 + 末日收) → 外盘一路 (ForeignService::bind)
+//   篮子 BasketHandoff → A 股一路 (StockRoute::bind) ⇄ 外盘 ForeignHandoff (各品种全史覆盖到的末日 + 末日收) → 外盘一路 (ForeignRoute::bind)
 // 有效价 = 存价 × 因子; 只存有日根的行日 (无根的日不过链: 前收与参考价逐日相消, 跳过不改因子):
 //   个股: 存价 = 原价, 因子 = 后复权 (自首个有根日 1 起, 逢前收 ≠ 参考价乘 参考价 / 前收)
 //   篮子: 存价 = Lane 的比 (前日 = 1), 因子 = 前日点位 (自 kBase 起, 逐日 × 前日比收)
@@ -107,8 +107,8 @@ struct ForeignHandoff {
 };
 // 交接的去处 (worker 线程调)
 struct Binds {
-  std::function<void(const BasketHandoff &)> basket;   // → StockService::bind
-  std::function<void(const ForeignHandoff &)> foreign; // → ForeignService::bind
+  std::function<void(const BasketHandoff &)> basket;   // → StockRoute::bind
+  std::function<void(const ForeignHandoff &)> foreign; // → ForeignRoute::bind
 };
 
 struct PriceStore; // 两侧的段 (映射)

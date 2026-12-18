@@ -3,11 +3,11 @@
 #include "app/agent/Text.hpp"
 
 #include "alpha/engine/Table.hpp"
+#include "app/state/PoolOrder.hpp"
 #include "app/state/SharedData.hpp"
 #include "factor/Expr.hpp"
 #include "factor/GpuRun.hpp"
 #include "features/store/FeatureLib.hpp"
-#include "gui/kit/PoolTip.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -173,7 +173,7 @@ bool gpu() { return factor::gpu::available(); }
 
 bool ready(const state::SharedData &data, const Scope &sc, bool gpu) {
   alpha::engine::FactorScope probe;
-  return alpha::engine::MakeFactorScope(data, table(data, sc.level), sc.pool, sc.years, gpu, probe);
+  return alpha::engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
 }
 std::string hold_miss(const state::SharedData &data, const Scope &sc) {
   const std::vector<Choice> hs = holds(data, sc.level);

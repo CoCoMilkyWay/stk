@@ -2,15 +2,6 @@
 #include "base/Sys.hpp"
 #include "base/TmpFile.hpp"
 
-#include "alpha/engine/File.hpp"            // ValidFactorName
-#include "alpha/engine/Table.hpp"           // kFactorLevels
-#include "app/agent/Notes.hpp"              // kNoteKinds
-#include "data/fundamental/Spec.hpp"        // SPECS
-#include "features/store/FeatureLevels.hpp" // TIER_IDS / has_level
-#include "features/store/FeatureLib.hpp"    // feature_pools
-#include "market/quote/Foreign.hpp"         // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
-#include "rule/Label.hpp"                   // hold_parse
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -194,65 +185,38 @@ bool take(const SegDef &s, std::string_view v, Key &k) {
   return true;
 }
 
-// ---- 值域 ----
+// ---- 值域 (进程入口接上的真相表) ----
 
-std::optional<TierId> tier_of(std::string_view name) {
-  for (const TierId t : TIER_IDS)
-    if (name == tier_name(t))
-      return t;
-  return std::nullopt;
-}
+Known known_ = nullptr;
 
-data::fundamental::Shape table_shape(Node n) {
-  switch (n) {
-  case FundShard:
-    return data::fundamental::Shape::Month;
-  case FundDaily:
-    return data::fundamental::Shape::Daily;
-  default:
-    return data::fundamental::Shape::Meta;
-  }
-}
-
-// 段值在各模块的真相表里
 bool known(Node n, const Key &k) {
+  if (known_)
+    return known_(n, k);
+  // 未接值域 (独立程序 shim 只用不查表的段)
   switch (def(n).seg) {
-  case Seg::Pool: {
-    const auto pools = feature_pools();
-    return std::any_of(pools.begin(), pools.end(), [&](const PoolDef &p) { return k.pool == p.name; });
-  }
+  case Seg::Pool:
   case Seg::Tier:
-    return tier_of(k.tier).has_value();
-  case Seg::Lvl: {
-    const std::optional<TierId> t = tier_of(k.tier);
-    for (size_t l = 0; t && l < LEVEL_COUNT; ++l)
-      if (has_level(*t, l) && k.lvl == level_name(l))
-        return true;
-    return false;
-  }
+  case Seg::Lvl:
   case Seg::Level:
-    return std::any_of(alpha::engine::kFactorLevels.begin(), alpha::engine::kFactorLevels.end(), [&](const auto &l) { return k.level == l.name; });
-  case Seg::Hold: {
-    rule::HoldId h = rule::kHoldT1;
-    return hold_parse(k.hold, h);
-  }
+  case Seg::Hold:
   case Seg::Table:
-    return std::any_of(data::fundamental::SPECS.begin(), data::fundamental::SPECS.end(), [&](const data::fundamental::Spec &s) {
-      return s.name == k.name && (n == FundAuditSheet ? data::fundamental::audited(s) : s.shape == table_shape(n));
-    });
   case Seg::Factor:
   case Seg::Portfolio:
-    return alpha::engine::ValidFactorName(k.name);
   case Seg::Note:
-    return std::any_of(std::begin(agent::kNoteKinds), std::end(agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
   case Seg::FgnLvl:
-    return std::any_of(std::begin(market::quote::kLvlName), std::end(market::quote::kLvlName), [&](const char *l) { return k.level == l; });
   case Seg::FgnCode:
-    return std::any_of(std::begin(market::quote::kForeignDefs), std::end(market::quote::kForeignDefs), [&](const auto &d) { return k.name == d.code; });
+    assert(false && "段值域未接上 (入口 disk::bind_known)");
+    return false;
   default:
     return true;
   }
 }
+
+} // namespace
+
+void bind_known(Known k) { known_ = k; }
+
+namespace {
 
 // ---- 盘 ----
 

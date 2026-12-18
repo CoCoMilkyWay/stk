@@ -111,10 +111,10 @@ void culled(float &h, bool keep, F &&draw) {
 }
 
 // ---- 作用域行 ----
-void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
+void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog::PoolRow> &rows, const app::Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
 
 // ---- ask_human 的逐题点选 (在问它时; 返回按了交答案; 答完的展示 = 结果的版式) ----
-bool edit_asked(Asked &a);
+bool edit_asked(agent::app::Asked &a);
 
 // ---- 工具展示 ----
 void heading(const std::string &s);                               // 节标题

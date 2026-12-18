@@ -1211,7 +1211,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
     }
     // 点了组合条目 → 表里只选该权重 (本池本层才有) 并滚到它
     if (const int pick = alpha::gui::RenderPortfolioBoxes(pui, row, ctx.pool, ctx.lv, cur_hold, best.r, best.n, ctx.fee, ctx.amt); pick >= 0) {
-      const app::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];
+      const engine::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];
       const auto r = std::ranges::find_if(rows, [&](const FactorRow &x) { return e.pool == ctx.pool && e.lv == ctx.lv && x.file == e.file && x.expr == e.expr; });
       if (r != rows.end()) {
         v.anchor = r->key;
@@ -1519,7 +1519,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
     const auto is_picked = [&](const std::string &key) { return contains(v.picked, key); };
     // 当前组合里本池本层的权重: 父行看文件, 其余看 (文件, 具体串)
     const auto in_folio = [&](const FactorRow &r, RowKind kind) {
-      return std::ranges::any_of(pui.entries, [&](const app::PortfolioEntry &e) {
+      return std::ranges::any_of(pui.entries, [&](const engine::PortfolioEntry &e) {
         return e.pool == ctx.pool && e.lv == ctx.lv && e.file == r.file && (kind == RowKind::Parent || e.expr == r.expr);
       });
     };

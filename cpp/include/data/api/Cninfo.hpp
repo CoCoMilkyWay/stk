@@ -32,7 +32,7 @@ namespace data::api::cninfo {
 // 一行 = 一篇 (Ann): 响应原样 (名不改, 值不改), 去掉恒空的 (id / storageTime / important / batchNum / orgName / announcementTypeName /
 //   secNameList / announcementContent), 逐行断言确是如此; 显示用的两列空即取所本列 (Field::orr; 空与等于所本列不分);
 //   唯一解码 announcementTime (UTC 毫秒) → 北京时间 [ns] (与 BigQuant 表的 timestamp 同口径). 两栏由 announcementType 自明
-//   (relation 每段都是 0120xx, 全文一段都不是; 逐行断言). 首次回补 py/cninfo.py 同一套口径, 落盘逐列同形.
+//   (relation 每段都是 0120xx, 全文一段都不是; 逐行断言).
 // 核对: seDate 取整月即回当月总数 (一次请求不翻页) ⇒ count 给 audit 当每栏篇数指纹.
 inline constexpr const char *kHost = "www.cninfo.com.cn";
 inline constexpr int kPort = 80;              // 明文 HTTP
@@ -112,7 +112,7 @@ private:
   std::optional<Firms> firms_;
 };
 
-// 行 → 表 (列名 / 列序 / 列型 = kFields; Time = timestamp[ns], 与 py/cninfo.py 落盘同形)
+// 行 → 表 (列名 / 列序 / 列型 = kFields; Time = timestamp[ns])
 std::shared_ptr<arrow::Table> table(const std::vector<Ann> &rows);
 
 } // namespace data::api::cninfo

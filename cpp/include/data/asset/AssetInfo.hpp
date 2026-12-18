@@ -52,7 +52,7 @@ struct StockInfo {
   float pb_mrq = kNaN;
   float ps_ttm = kNaN;
   float pcf_ttm = kNaN;
-  float dy1y = kNaN; // 1 = 分红 TTM (fund::div_ttm) / mcap; 3 / 5 = 最新年报年度起近 3 / 5 个会计年度分红总额年均 / mcap (上市不足档长的按上市起的会计年度数)
+  float dy1y = kNaN; // 1 = 分红 TTM (data::fundamental::div_ttm) / mcap; 3 / 5 = 最新年报年度起近 3 / 5 个会计年度分红总额年均 / mcap (上市不足档长的按上市起的会计年度数)
   float dy3y = kNaN;
   float dy5y = kNaN;
 };
@@ -82,7 +82,7 @@ struct AssetInfo {
   base::Csr<std::uint32_t> suspended; // [days 下标] → 当日全天停牌的全局 id (升序)
   base::Ymd bar1m_end = 0;            // 末个 bar1m 分片日 (0 = 未同步); 缺日由同步保证不出现
   base::Ymd quote_end = 0;            // 行情的基本面段末日 = bar1d 水位 (末个非空月分片; 0 行月也落文件) ∧ bar1m_end (0 = 未同步)
-  base::Ymd pit_end = 0;              // 基本面齐备的末个库日 (fund::last_day; 0 = 无)
+  base::Ymd pit_end = 0;              // 基本面齐备的末个库日 (fund::last_day, 构建方填; 0 = 无)
 
   // 档案里没有 (!known) → nullptr
   const StockInfo *find(std::size_t id) const {

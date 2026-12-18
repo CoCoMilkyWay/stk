@@ -540,9 +540,9 @@ void build_lines(LinesDerived &d, const LinesDerived &o) {
 }
 
 // 算成的因子 [items 序] 的条目; 其账进 d.books (同序), 计数写进 d, 日并集轴 (各账日的并) 写进 ax
-std::vector<const alpha::app::PortfolioItem *> ready_of(const std::vector<alpha::app::PortfolioItem> &items, const alpha::app::PortfolioResult &res, LinesAxis &ax, LinesDerived &d) {
-  std::vector<const alpha::app::PortfolioItem *> its;
-  for (const alpha::app::PortfolioItem &it : items) {
+std::vector<const alpha::engine::PortfolioItem *> ready_of(const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, LinesAxis &ax, LinesDerived &d) {
+  std::vector<const alpha::engine::PortfolioItem *> its;
+  for (const alpha::engine::PortfolioItem &it : items) {
     if (!it.missing.empty())
       continue;
     const auto b = res.factors.find(it.e.key());
@@ -652,7 +652,7 @@ LinesRow stock_row(const data::asset::StockInfos &infos, uint32_t id, double sha
   return r;
 }
 // 因子条目 it (账 b) 的行
-LinesRow factor_row(const alpha::app::PortfolioItem &it, const alpha::app::PortfolioLedger &b) {
+LinesRow factor_row(const alpha::engine::PortfolioItem &it, const alpha::app::PortfolioLedger &b) {
   LinesRow r;
   r.id = it.e.key();
   r.en = std::filesystem::path(it.e.file).stem().string();
@@ -750,7 +750,7 @@ void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, c
     push_quote(d, kGroupKid, stock_row(infos, id, share, account ? "仓位" : "权占比"));
 }
 // 无行情键的行: 因子 = [算成的条目序] 各自账的线 (键 0); 策略 = 全部因子的线
-void derive_books(const std::vector<const alpha::app::PortfolioItem *> &its, const std::string &name, LinesDerived &d) {
+void derive_books(const std::vector<const alpha::engine::PortfolioItem *> &its, const std::string &name, LinesDerived &d) {
   std::vector<LinesLeg> all;
   for (size_t q = 0; q < its.size(); ++q) {
     const LinesLeg lg = leg_of(d.books[q], 0);
@@ -952,12 +952,12 @@ quote::Ref RowRef(const std::string &id) {
   return it == m.end() ? quote::Ref{} : it->second;
 }
 
-void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::app::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d) {
+void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d) {
   const LinesDerived o = std::move(d);
   d = LinesDerived{};
   d.fee = key.fee;
   LinesAxis ax;
-  const std::vector<const alpha::app::PortfolioItem *> its = ready_of(items, res, ax, d);
+  const std::vector<const alpha::engine::PortfolioItem *> its = ready_of(items, res, ax, d);
   bind_quotes(res, key.view, key.live, ax, d);
   d.axis = o.axis && o.axis->dates == ax.dates && o.axis->quotes == ax.quotes ? o.axis : std::make_shared<const LinesAxis>(std::move(ax));
   d.hold = key.hold;

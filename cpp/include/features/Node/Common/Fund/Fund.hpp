@@ -63,7 +63,7 @@ public:
     is_margin,      // 0/1
     roe_ttm,        // [%]
     roa_ttm,        // [%]
-    dy_ttm,         // [ratio] 税前分红 TTM (fund::div_ttm) / 本日收盘总市值
+    dy_ttm,         // [ratio] 税前分红 TTM (data::fundamental::div_ttm) / 本日收盘总市值
     cf_ocf_ttm_chg, // [-1,1]
     cf_ocf_ttm_yoy, // [ratio] 经营现金流 TTM / 4 季前 TTM − 1 (分母取绝对值)
     rz_bal,         // [亿元] 融资余额 (非资产 → NaN)

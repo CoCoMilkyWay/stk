@@ -28,8 +28,8 @@ void QuoteHub::frame(const state::SharedData &data, int frame_no) {
       if (d.trading)
         cal->days.push_back(d.date);
     cal_ = std::move(cal);
-    stock_ = std::make_unique<quote::StockService>(ids, mark, cal_);
-    foreign_ = std::make_unique<quote::ForeignService>();
+    stock_ = std::make_unique<quote::StockRoute>(ids, mark, cal_);
+    foreign_ = std::make_unique<quote::ForeignRoute>();
     price_ = std::make_unique<quote::PriceLib>(cal_, quote::Binds{[q = stock_.get()](const quote::BasketHandoff &h) { q->bind(h); }, [q = foreign_.get()](const quote::ForeignHandoff &h) { q->bind(h); }});
     mark_ = mark;
   }

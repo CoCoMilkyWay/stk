@@ -120,11 +120,11 @@ def main():
 
     if FORMAT:
         print("\nFormatting...")
-        subprocess.run([sys.executable, "py/app/cpp/format.py"], check=True)
+        subprocess.run([sys.executable, "py/cpp/format.py"], check=True)
 
     if LINT:
         print("\nLinting...")
-        subprocess.run([sys.executable, "py/app/cpp/lint.py"], check=True)
+        subprocess.run([sys.executable, "py/cpp/lint.py"], check=True)
 
     print("\nSyncing remote...")
     # _sync_remote(fetch)

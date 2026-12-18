@@ -86,7 +86,7 @@ struct EncodeState {
   // Encode 支持增量: 归档路径不存在时也能先编已有的部分, 慢慢补. "风险自负"确认解锁该前置条件.
   bool skip_archive_exists_ack = false;
 
-  // 开编码的触发 (UI 置, TaskDatabase 取)
+  // 开编码的触发 (UI 置, TaskData 取)
   bool trigger_start = false;
   double start_time = 0.0; // 确认开跑时刻 (ImGui::GetTime), 全屏进度的耗时起点
 

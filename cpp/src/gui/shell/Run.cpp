@@ -27,10 +27,10 @@ int RunGUI() {
   state::SharedData data;
 
   // 建任务 (Init 在其中按顺序立即触发, 后台检查无需等待手动打开页面; 选中态在 TaskTree 内, 默认选中并展开首个任务)
-  auto tree = shell::CreateAllTasks(data);
+  auto tree = CreateAllTasks(data);
 
   // 建图标栏 (含网络探测)
-  shell::iconbar::Init(backend::kName);
+  iconbar::Init(backend::kName);
 
   // 起 GLFW + 建窗口 (失败的原因由错误回调打出)
   glfwSetErrorCallback([](int error, const char *description) { std::fprintf(stderr, "GLFW Error %d: %s\n", error, description); });
@@ -64,7 +64,7 @@ int RunGUI() {
     // 进程内重启 (配置 / 池表变了 / 就绪后写库): 拆了重建全部任务与状态
     if (data.reinit.requested) {
       std::cout << "=== Reinitializing GUI ===" << std::endl;
-      shell::ReinitAllTasks(tree, data);
+      ReinitAllTasks(tree, data);
       std::cout << "GUI reinitialized successfully" << std::endl;
     }
 
@@ -92,8 +92,8 @@ int RunGUI() {
     ImGui::NewFrame();
 
     // 画界面
-    shell::DrawGUILayout(data, tree);
-    if (std::string t = shell::WindowTitle(tree); t != title) {
+    DrawGUILayout(data, tree);
+    if (std::string t = WindowTitle(tree); t != title) {
       title = std::move(t);
       glfwSetWindowTitle(window, title.c_str());
     }
@@ -111,7 +111,7 @@ int RunGUI() {
   }
 
   // 收尾
-  shell::iconbar::Cleanup();
+  iconbar::Cleanup();
   backend::shutdown(window);
   ImPlot::DestroyContext();
   ImGui::DestroyContext();

@@ -174,7 +174,7 @@ kit::NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? kit:
 //   估值: 财务取当日可见的最新; PB 权益 = total_equity_to_parent_shareholders − other_equity_instruments (永续债 / 优先股不属普通股东), MRQ = max report_date 的最新可见行;
 //     PCF = net_cffoa_ttm (非现金净增加额). 排序 / 名次 / 统计按倒数 (收益率), 负值保留排最差端
 //   退市股简称 = 最后简称; 0 股息 = 所计年度确无分红公告 (非缺失); 逐笔完整 = (应有 − 缺失) / 应有, 应有 = 在市且非全天停牌的交易日, 本不该有数据 (北交所 / 未上市 / 已退市) → -
-//   股息: 一笔分红归其报告期所在会计年度 (中期 / 年末同归一年); 1 年 = 税前分红 TTM / 总市值 (fund::div_ttm, 同特征 dy_ttm);
+//   股息: 一笔分红归其报告期所在会计年度 (中期 / 年末同归一年); 1 年 = 税前分红 TTM / 总市值 (data::fundamental::div_ttm, 同特征 dy_ttm);
 //     3 / 5 年 = 最新年报年度起近 N 个会计年度税前分红总额 / 年数 / 总市值, 上市不足按上市起的会计年度数; 无已披露年报 → -;
 //     每股分红按其除息后已除权的送转折到现股本
 //   总市值 = cn_stock_real_bar1d.close × cn_stock_shares.total_shares (缺一 → -); 估值 / 股息各列的分母

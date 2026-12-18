@@ -737,7 +737,7 @@ bool OrderFlowService::PickLane::run(RowReq &req) {
     meta.risk_warn = (rw >= 0.0f && rw <= 3.0f) ? static_cast<uint8_t>(std::lround(rw)) : 0;
 
     const float ind = static_cast<float>(p.carry(PICK_INDUSTRY, a, 0));
-    meta.industry_l1 = (ind >= 0.0f && ind < static_cast<float>(fund::SW2021_L1_COUNT)) ? static_cast<uint8_t>(std::lround(ind)) : 0;
+    meta.industry_l1 = (ind >= 0.0f && ind < static_cast<float>(data::fundamental::SW2021_L1_COUNT)) ? static_cast<uint8_t>(std::lround(ind)) : 0;
 
     // list_age/delist_age: 非 NaN = 已上市/已退市 (>= 0 日历日), NaN = 未发生
     const bool listed = !std::isnan(static_cast<float>(p.carry(PICK_LIST_AGE, a, 0)));

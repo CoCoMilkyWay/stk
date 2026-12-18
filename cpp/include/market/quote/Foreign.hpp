@@ -1,7 +1,7 @@
 // 行情的外盘一侧 (market::quote::kForeign; 与账户一侧 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 一日的核 (本轴交易日; 历史 / 当日同一核)
 //   + 侧专属件 (全史 = 各品种 24h 收盘序列 ForeignClocks ⇄ 当日 = 原始根 ForeignView; 都逐品种共享) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (外盘一路的发布线程)
 //
-// 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (ForeignService; 一品种一级一文件, 只并不删: 历史越跑越长);
+// 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (ForeignRoute; 一品种一级一文件, 只并不删: 历史越跑越长);
 //   快照的暂根 (此刻所在分钟) 不进 K, 另随发布 (ForeignView::tick), 合成时盖同刻的 1 分钟根.
 // 合成分钟 (一个口径, 本轴的日 / 24h 都只读它): 一品种一北京时间自然日 kMinutes = 1440 槽, 槽 i = 标号 i + 1 分; 各值已换成显示口径 (foreign_conv, 见 Conv);
 //   锚点 = 各级由细到粗合并: 粗根只在较细的级于其前后一个跨度内都无点时才用 (分钟数据覆盖处日 K 不掺进来); 在途的根 (标号在此刻之后) 钉在此刻;
@@ -380,7 +380,7 @@ LvlBar foreign_conv(size_t k, const LvlBar &b);
 // got (t 升序; 同 t 后者盖前者) 并入 (同 t 新的盖旧的; 碰到的块换成新块, 超 kBlock 的切开); 返回变了的根 (got 序; 空 = 没变)
 std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got);
 
-// 外盘的原始根 (ForeignService 每次有变即发, 随外盘一路的当日 = 当日专属件 Live::extra.foreign; ⇄ AccountView; 不可变, 只拷指针; 各级 K / 各日各品种的合成分钟未变的与上一份共享)
+// 外盘的原始根 (ForeignRoute 每次有变即发, 随外盘一路的当日 = 当日专属件 Live::extra.foreign; ⇄ AccountView; 不可变, 只拷指针; 各级 K / 各日各品种的合成分钟未变的与上一份共享)
 struct ForeignView {
   std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
   std::array<LvlBar, kForeigns> tick{};                                     // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根

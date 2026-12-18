@@ -1,4 +1,4 @@
-// 外盘的当日一路 (见 Foreign.hpp; 与 A 股一路 StockService 对仗, 同一骨架 Route.hpp): 品种表全部品种的各级 K, 常驻内存 + 盘上件, 有变即发布一份 Live (latest();
+// 外盘的当日一路 (见 Foreign.hpp; 与 A 股一路 StockRoute 对仗, 同一骨架 Route.hpp): 品种表全部品种的各级 K, 常驻内存 + 盘上件, 有变即发布一份 Live (latest();
 //   只填外盘的部分: days[kForeign] + 原始根 extra.foreign).
 //   取数 (新浪, 一拍一试, 取不到就是这一拍没有; 缺的由下一拍补回); 在不在市一律按时段表 (Session.hpp; 段尾延 kSlack: 段末未全核 / 末根与结算价晚到):
 //     快照线程 (snap; 一批): 每 kTick 一批此刻在市的品种 + 尚无昨收的 (休市的快照不变, 不取) (hq.sinajs.cn, 经代理池 IpPool.hpp, 与 A 股快照共用出口) →
@@ -48,8 +48,8 @@ namespace market::quote {
 
 struct ForeignHandoff;
 
-class ForeignService : public Route<ForeignService, Live> {
-  friend Route<ForeignService, Live>;
+class ForeignRoute : public Route<ForeignRoute, Live> {
+  friend Route<ForeignRoute, Live>;
 
 public:
   static constexpr const char *kPubName = "ForeignPublish";
@@ -61,10 +61,10 @@ public:
   static constexpr int kFillers = 8;   // K 线程数
   static constexpr Lvl kCoarse = kL5m; // 粗级 [kCoarse, kLvls): 同时在取至多 kFillers / 2
 
-  ForeignService(); // 当场读回盘上件并发布首份 (latest 恒非空), 再起线程
-  ~ForeignService();
+  ForeignRoute(); // 当场读回盘上件并发布首份 (latest 恒非空), 再起线程
+  ~ForeignRoute();
 
-  void bind(const ForeignHandoff &h); // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ StockService::bind)
+  void bind(const ForeignHandoff &h); // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ StockRoute::bind)
 
 private:
   struct Hosts; // 外盘各族的 host 各一条连接 (一线程一份)

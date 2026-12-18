@@ -5,7 +5,7 @@
 //     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变);
 //     数据代变了 (同步换进新数据, 不一定续算重启) 即不可实时的池与组合重判, 可实时的不动 (库没变, 临时整日已在内存)
 //   一拍 (GUI 每帧把新浪当日的新一份交来; 新请求覆盖旧的) 三段: 组合 → 所用的池 / 各池推进一次 + 池根秩 eval / 各组合 score → 有一份换了才发布
-//   源 = 新浪当日分钟根 (StockService) → Bar1mDay, 与 bar1m 分片同一写法 put(a, stamp_row(时间戳), bar): 槽 s 的时间戳 = 槽标号;
+//   源 = 新浪当日分钟根 (StockRoute) → Bar1mDay, 与 bar1m 分片同一写法 put(a, stamp_row(时间戳), bar): 槽 s 的时间戳 = 槽标号;
 //     9:25 撮合 (Day::auction) 单出一根, 从首根里扣掉 (没盯住即仍并在首根); 缺口 (未补到) 当无成交, 补到 (或分钟 K 补精确) 即 LiveBar 逐只重放;
 //     池内有缺口的只数随池根秩发布 (LiveRanks::holes, Board 标出: 此刻的分不准); 池成分由 LiveHub 交新浪补分钟 K 插队
 //   调度 = LiveBar::rows_at(Live::low) (各批快照都已走过的 L_1min 行: 其前的根只剩分钟 K 补改); 末行 (收盘集合竞价) 盘中不收
@@ -74,8 +74,8 @@ private:
     bool checked = false;                             // 已盘后对拍
   };
   struct Port {
-    std::vector<alpha::app::PortfolioEntry> es;   // 条目 (变了即重解析)
-    std::vector<alpha::app::PortfolioItem> items; // 条目解析 (ResolvePortfolio; 不可实时 = 空)
+    std::vector<alpha::engine::PortfolioEntry> es;   // 条目 (变了即重解析)
+    std::vector<alpha::engine::PortfolioItem> items; // 条目解析 (ResolvePortfolio; 不可实时 = 空)
     std::shared_ptr<const alpha::engine::LiveScore> s;
   };
   Pool &pool(const std::string &name, const market::quote::Live &live); // 首次用到即建日内特征库 (可否见 LiveBar::why; 子池先建上游 all.bar 的)

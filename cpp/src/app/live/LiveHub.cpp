@@ -136,9 +136,9 @@ V saved_at(const M &m, const std::string &k, V dflt) {
 Fund build(const std::vector<std::string> &order, const Saved &s) {
   Fund f;
   for (const std::string &name : order) {
-    const std::vector<alpha::app::PortfolioEntry> es = alpha::app::LoadPortfolio(name);
+    const std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::LoadPortfolio(name);
     Fund::Strat st{.name = name, .e = saved_at(s.strat, name, 0.0), .why = alpha::engine::live_why(es)};
-    for (const alpha::app::PortfolioEntry &e : es) {
+    for (const alpha::engine::PortfolioEntry &e : es) {
       const std::string key = name + "|" + e.key();
       st.facs.push_back({.e = e, .key = key, .theo = saved_at(s.theo, key, live::rebal::Bal{}), .last = saved_at(s.last, key, std::string{})});
     }
@@ -569,7 +569,7 @@ void repay_task(Core &c, double cap) {
 std::vector<uint32_t> pool_members(const std::vector<std::string> &names) {
   std::vector<uint32_t> ids;
   for (const std::string &n : names) {
-    const std::vector<alpha::app::PortfolioEntry> es = alpha::app::LoadPortfolio(n);
+    const std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::LoadPortfolio(n);
     if (!alpha::engine::live_why(es).empty() || std::ranges::none_of(feature_pools(), [&](const PoolDef &p) { return p.name == es.front().pool; }))
       continue;
     const FeatureLib lib = load_lib(lib_id(pool_id(es.front().pool), TierId::Bar));
@@ -710,7 +710,7 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   c_->in = std::move(in);
   if (const std::vector<std::string> names = live::rebal::lists(); !names.empty())
     set_list(names[0]);
-  const std::vector<std::string> have = alpha::app::ListPortfolios();
+  const std::vector<std::string> have = alpha::engine::ListPortfolios();
   std::erase_if(strats_, [&](const std::string &n) { return std::ranges::find(have, n) == have.end(); });
   edit(*c_, &Core::in, [&](Inputs &x) { x.fund = std::make_shared<const Fund>(build(strats_, saved)); });
   peek();
@@ -778,7 +778,7 @@ void LiveHub::settle_wipe(bool apply) {
 }
 
 void LiveHub::rebuild() {
-  const std::vector<std::string> have = alpha::app::ListPortfolios();
+  const std::vector<std::string> have = alpha::engine::ListPortfolios();
   std::erase_if(strats_, [&](const std::string &n) { return std::ranges::find(have, n) == have.end(); });
   edit_fund([&](Fund &f) { f = build(strats_, saved_of(f)); });
   save_ui();
@@ -869,7 +869,7 @@ void LiveHub::factors(const Feature &feature, market::app::QuoteHub &quote, uint
   info_.update({sig, data}, [&](std::map<std::string, FacInfo> &m) {
     m.clear();
     for (const FacAt &a : fs) {
-      const alpha::app::PortfolioEntry &e = a.fac->e;
+      const alpha::engine::PortfolioEntry &e = a.fac->e;
       FacInfo x{.name = std::filesystem::path(e.file).stem().string()};
       const alpha::engine::FactorDir dir = alpha::engine::factor_dir_of(e.pool, e.lv);
       if (std::filesystem::is_regular_file(dir.path(e.file))) {

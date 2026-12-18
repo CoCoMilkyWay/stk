@@ -1,4 +1,4 @@
-#include "market/quote/StockService.hpp"
+#include "market/quote/StockRoute.hpp"
 
 #include "base/Exec.hpp"
 #include "base/Profiler.hpp"
@@ -89,7 +89,7 @@ Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, 
 
 } // namespace
 
-StockService::StockService(const std::vector<uint32_t> &ids, base::Ymd fund_end, std::shared_ptr<const Calendar> cal)
+StockRoute::StockRoute(const std::vector<uint32_t> &ids, base::Ymd fund_end, std::shared_ptr<const Calendar> cal)
     : cal_(std::move(cal)), syms_(asset_axis().size()), own_(disk::path(disk::QuoteLive).parent_path()), fund_end_(fund_end), tracks_(asset_axis().size()),
       last_(std::make_shared<const Quotes>(asset_axis().size())) {
   assert(!ids.empty() && cal_ && !cal_->days.empty());
@@ -99,7 +99,7 @@ StockService::StockService(const std::vector<uint32_t> &ids, base::Ymd fund_end,
     const std::string &code = asset_axis().code(id);
     syms_[id] = sina_sym(code.substr(0, 6), rule::exch_of(code));
     [[maybe_unused]] const bool fresh = index_.emplace(syms_[id], id).second;
-    assert(fresh && "StockService: 新浪码重复");
+    assert(fresh && "StockRoute: 新浪码重复");
   }
   order_ = ids;
   std::ranges::shuffle(order_, std::mt19937{});
@@ -117,14 +117,14 @@ StockService::StockService(const std::vector<uint32_t> &ids, base::Ymd fund_end,
   start(chunks_.size() + 1);
   snaps_.reserve(chunks_.size() + 1);
   for (size_t k = 0; k < chunks_.size(); ++k)
-    snaps_.emplace_back(&StockService::snap, this, k);
-  snaps_.emplace_back(&StockService::rewatch, this);
+    snaps_.emplace_back(&StockRoute::snap, this, k);
+  snaps_.emplace_back(&StockRoute::rewatch, this);
   fillers_.reserve(kFillers);
   for (int k = 0; k < kFillers; ++k)
-    fillers_.emplace_back(&StockService::fill, this);
+    fillers_.emplace_back(&StockRoute::fill, this);
 }
 
-StockService::~StockService() {
+StockRoute::~StockRoute() {
   halt(cv_);
   for (std::thread &t : snaps_)
     t.join();
@@ -132,14 +132,14 @@ StockService::~StockService() {
     t.join();
 }
 
-void StockService::select(uint32_t id) {
+void StockRoute::select(uint32_t id) {
   edit([&] {
     sel_ = listed(id) ? id : ~0u;
     schedule();
   });
 }
 
-void StockService::set_fund_end(base::Ymd e) {
+void StockRoute::set_fund_end(base::Ymd e) {
   edit([&] {
     if (e == fund_end_)
       return;
@@ -148,7 +148,7 @@ void StockService::set_fund_end(base::Ymd e) {
   });
 }
 
-void StockService::watch(std::vector<std::string> syms) {
+void StockRoute::watch(std::vector<std::string> syms) {
   std::ranges::sort(syms);
   syms.erase(std::ranges::unique(syms).begin(), syms.end());
   assert(syms.size() <= static_cast<size_t>(data::api::sina::kQuoteMax) && "订阅码超出一批");
@@ -166,7 +166,7 @@ void StockService::watch(std::vector<std::string> syms) {
   rest_.notify_all();
 }
 
-void StockService::prefer(std::vector<uint32_t> ids) {
+void StockRoute::prefer(std::vector<uint32_t> ids) {
   std::erase_if(ids, [&](uint32_t id) { return !listed(id); });
   std::ranges::sort(ids);
   ids.erase(std::ranges::unique(ids).begin(), ids.end());
@@ -178,7 +178,7 @@ void StockService::prefer(std::vector<uint32_t> ids) {
   });
 }
 
-void StockService::see(std::vector<data::api::sina::Quote> fresh) {
+void StockRoute::see(std::vector<data::api::sina::Quote> fresh) {
   if (watch_.empty()) // 无订阅码: 末快照照旧
     return;
   std::ranges::sort(fresh, {}, &data::api::sina::Quote::sym);
@@ -198,7 +198,7 @@ void StockService::see(std::vector<data::api::sina::Quote> fresh) {
   seen_ = std::move(seen);
 }
 
-std::chrono::seconds StockService::tick() const {
+std::chrono::seconds StockRoute::tick() const {
   const base::Local c = base::local_now();
   const bool day = cal_->next(cal_->prev(c.date)) == c.date; // 今天是交易日
   const auto [am, pm] = kSnaps;
@@ -215,7 +215,7 @@ std::chrono::seconds StockService::tick() const {
   return std::chrono::seconds(std::min(open - c.sec, kRestCap));
 }
 
-void StockService::state(RouteStatus &s) const {
+void StockRoute::state(RouteStatus &s) const {
   const bool fill = date_ > fund_end_;
   const RouteCell c{.has = true,
                     .n = static_cast<uint32_t>(fetched_ + todo_.size() + inflight_),
@@ -227,11 +227,11 @@ void StockService::state(RouteStatus &s) const {
   s.date = date_, s.sec = sec_, s.rows = {{"A股", {c}}};
 }
 
-void StockService::recount() {
+void StockRoute::recount() {
   holes_ = static_cast<size_t>(std::ranges::count_if(tracks_, [](const Track &t) { return t.bars.hole.any(); }));
 }
 
-void StockService::bind(const BasketHandoff &h) {
+void StockRoute::bind(const BasketHandoff &h) {
   assert(!h.level.empty() && (h.mem.id.empty() || h.mem.id.back() < tracks_.size()));
   edit([&] {
     hand_ = std::make_shared<const BasketHandoff>(h);
@@ -239,7 +239,7 @@ void StockService::bind(const BasketHandoff &h) {
   });
 }
 
-void StockService::publish() {
+void StockRoute::publish() {
   auto y = std::make_shared<Live>();
   auto stocks = std::make_shared<Days>(tracks_.size());
   const std::shared_ptr<const Live> was = latest();
@@ -303,8 +303,8 @@ void StockService::publish() {
   put(std::move(y));
 }
 
-void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze,
-                        std::span<const int> touched) {
+void StockRoute::fold(Live &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze,
+                      std::span<const int> touched) {
   static const Bars kNoBars{};
   const rule::Members &M = h->mem;
   const Quotes &qs = *y.quotes;
@@ -353,13 +353,13 @@ void StockService::fold(Live &y, const Days &stocks, const std::shared_ptr<const
 // ---------------------------------------------------------------------------
 // 快照
 // ---------------------------------------------------------------------------
-void StockService::snap(size_t k) {
+void StockRoute::snap(size_t k) {
   TraceThread("StockSnap");
   data::api::sina::Client c(data::api::sina::kQuoteHost, ip_pool().relay());
   snapping(k, [&] { return c.quotes(chunks_[k]); }, [&](const std::vector<data::api::sina::Quote> &qs) { take(k, qs); });
 }
 
-void StockService::rewatch() {
+void StockRoute::rewatch() {
   TraceThread("StockWatch");
   data::api::sina::Client c(data::api::sina::kQuoteHost, ip_pool().relay());
   bool fresh = false; // 本拍取的是刚换的订阅码: 取到即催发
@@ -382,7 +382,7 @@ void StockService::rewatch() {
       [&] { return rewatch_; });
 }
 
-void StockService::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
+void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
   base::Ymd d = 0;
   for (const data::api::sina::Quote &q : qs)
     d = std::max(d, q.date);
@@ -435,13 +435,13 @@ void StockService::take(size_t k, const std::vector<data::api::sina::Quote> &qs)
   schedule();
 }
 
-void StockService::take(uint32_t i, int lo, int live, const std::vector<data::api::sina::Bar> &bars) {
+void StockRoute::take(uint32_t i, int lo, int live, const std::vector<data::api::sina::Bar> &bars) {
   const int st = settled();
   touch(i, [&](Track &t) { return std::pair(lo, t.merge(lo, st, live, date_, bars)); });
   ++fetched_;
 }
 
-void StockService::Track::hole(int l, int h) {
+void StockRoute::Track::hole(int l, int h) {
   if (l > h)
     return;
   mark(l, h);
@@ -450,14 +450,14 @@ void StockService::Track::hole(int l, int h) {
       bars.hole.set(static_cast<size_t>(s)), bars.has.reset(static_cast<size_t>(s));
 }
 
-bool StockService::Track::holed(int done) const {
+bool StockRoute::Track::holed(int done) const {
   for (int s = lo; s <= std::min(hi, done); ++s)
     if (bars.hole[static_cast<size_t>(s)])
       return true;
   return false;
 }
 
-bool StockService::Track::absorb(const data::api::sina::Quote &q, int gap) {
+bool StockRoute::Track::absorb(const data::api::sina::Quote &q, int gap) {
   const int s = sec_slot(q.sec);
   if (rule::aclock::phase_of(q.sec) == rule::aclock::OpenMatch && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
     auction = cell(q.open, q.open, q.open, q.open, q.amount, q.volume);
@@ -493,7 +493,7 @@ bool StockService::Track::absorb(const data::api::sina::Quote &q, int gap) {
 // ---------------------------------------------------------------------------
 // 分钟 K
 // ---------------------------------------------------------------------------
-int StockService::settled() const {
+int StockRoute::settled() const {
   const base::Local c = base::local_now();
   if (c.date != date_)
     return kSlots - 1;
@@ -503,12 +503,12 @@ int StockService::settled() const {
   return s;
 }
 
-int StockService::live_slot() const {
+int StockRoute::live_slot() const {
   const base::Local c = base::local_now();
   return c.date != date_ ? kSlots - 1 : sec_slot(c.sec);
 }
 
-void StockService::schedule() {
+void StockRoute::schedule() {
   if (!sure_ || date_ <= fund_end_)
     return;
   const int st = settled(), dn = done();
@@ -547,7 +547,7 @@ void StockService::schedule() {
     cv_.notify_all();
 }
 
-void StockService::fill() {
+void StockRoute::fill() {
   TraceThread("StockFill");
   data::api::sina::Client c(data::api::sina::kBarHost);
   while (true) {
@@ -596,7 +596,7 @@ void StockService::fill() {
   }
 }
 
-int StockService::Track::merge(int l, int settled, int live, base::Ymd date, const std::vector<data::api::sina::Bar> &got) {
+int StockRoute::Track::merge(int l, int settled, int live, base::Ymd date, const std::vector<data::api::sina::Bar> &got) {
   const int end = std::max(settled, std::min(hi, live - 1)); // 暂写段 (settled, end]: 待补区间内取时已走完的根 (l > settled = 全段暂写)
   for (int s = l; s <= end; ++s)
     bars.has.reset(static_cast<size_t>(s)), bars.hole.reset(static_cast<size_t>(s));
@@ -620,7 +620,7 @@ int StockService::Track::merge(int l, int settled, int live, base::Ymd date, con
 // ---------------------------------------------------------------------------
 // 落盘
 // ---------------------------------------------------------------------------
-void StockService::store(uint32_t i, int lo, int hi) {
+void StockRoute::store(uint32_t i, int lo, int hi) {
   const Layout g = layout(tracks_.size());
   const Track &t = tracks_[i];
   AssetRec &r = g.row(map_.data(), i);
@@ -634,7 +634,7 @@ void StockService::store(uint32_t i, int lo, int hi) {
   disk_.saved = std::time(nullptr);
 }
 
-void StockService::load() {
+void StockRoute::load() {
   map_ = {};
   const uint32_t n = static_cast<uint32_t>(tracks_.size());
   const std::filesystem::path p = disk::path(disk::QuoteLive);

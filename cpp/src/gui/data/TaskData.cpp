@@ -1,4 +1,4 @@
-#include "gui/data/TaskDatabase.hpp"
+#include "gui/data/TaskData.hpp"
 #include "app/data/EncodeService.hpp"
 #include "app/data/FileCheckService.hpp"
 #include "app/data/ScanService.hpp"
@@ -195,7 +195,7 @@ private:
 
 } // namespace
 
-kit::TaskHandle CreateDatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote) {
+kit::TaskHandle CreateDataTask(std::shared_ptr<const market::app::QuoteHub> quote) {
   auto instance = std::make_shared<DatabaseTask>(std::move(quote));
 
   kit::TaskHandle handle;

@@ -14,7 +14,7 @@
 //   每拍只重走今日有新收行 / LiveBar 重放过且今日已有收行的层; 推进 / 重放 / 缺口都没变 = 上一份 (同一指针)
 #pragma once
 
-#include "app/alpha/PortfolioService.hpp" // PortfolioEntry / PortfolioItem
+#include "alpha/engine/Portfolio.hpp"
 #include "base/Exec.hpp"
 
 #include <cstddef>
@@ -40,8 +40,8 @@ struct LiveRanks {
 
 // 一个权重 (组合条目) 的实盘口径
 struct LiveLeg {
-  app::PortfolioItem it; // missing 空 = 参与打分 (解析的原因之外另补实盘不计的: Lob 叶 / N 元回归)
-  int root = -1;         // 池里的根号 (不计 = −1)
+  engine::PortfolioItem it; // missing 空 = 参与打分 (解析的原因之外另补实盘不计的: Lob 叶 / N 元回归)
+  int root = -1;            // 池里的根号 (不计 = −1)
 };
 
 // 一个组合此刻的打分 (不可变发布)
@@ -59,30 +59,30 @@ struct LiveScore {
 };
 
 // 组合 es 整组合不可实时的原因 (空 / 跨池); 可 → 空
-std::string live_why(const std::vector<app::PortfolioEntry> &es);
+std::string live_why(const std::vector<engine::PortfolioEntry> &es);
 
 // 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval (池根秩) → 各组合 score (打分)
 class LivePool {
 public:
   // items = 本池所选组合的条目之并 (升序去重; 同条目同根); bar = 该池的日内特征库 (活过本对象)
-  LivePool(const Feature &feature, const LiveBar &bar, std::vector<app::PortfolioItem> items);
+  LivePool(const Feature &feature, const LiveBar &bar, std::vector<engine::PortfolioItem> items);
   ~LivePool();
   LivePool(const LivePool &) = delete;
   LivePool &operator=(const LivePool &) = delete;
 
-  const std::vector<app::PortfolioItem> &items() const { return items_; } // 登记的条目 (变了即重建)
+  const std::vector<engine::PortfolioItem> &items() const { return items_; } // 登记的条目 (变了即重建)
   // 按 bar 此刻 (holes = 池内有缺口的只) 重评; 都没变 = 上一份
   std::shared_ptr<const LiveRanks> eval(base::exec::ForkJoin &ex, size_t holes);
   // 一组合 (条目 ⊆ items) 在池根秩 at 上的打分; 无可实时的腿 → why
-  std::shared_ptr<const LiveScore> score(std::string name, const std::vector<app::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const;
+  std::shared_ptr<const LiveScore> score(std::string name, const std::vector<engine::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const;
 
   struct Layer; // 一层一张森林 (实现件, 定义在 .cpp)
 
 private:
   const LiveBar &bar_;
   std::vector<std::unique_ptr<Layer>> layers_;
-  std::vector<app::PortfolioItem> items_; // 登记的条目 (升序去重)
-  std::vector<LiveLeg> legs_;             // [items_] 实盘口径 (根号 / 不计的原因; 登记时一次定)
+  std::vector<engine::PortfolioItem> items_; // 登记的条目 (升序去重)
+  std::vector<LiveLeg> legs_;                // [items_] 实盘口径 (根号 / 不计的原因; 登记时一次定)
   size_t roots_ = 0;
   std::shared_ptr<const LiveRanks> last_;
 };

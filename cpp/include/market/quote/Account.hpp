@@ -6,7 +6,7 @@
 //   各日按 Series 的紧凑形打包 (篮子口径步长), 恒带分钟, 复权 1; 侧专属件 = 回放摘要 Equity (含末日收后持仓、回放各日的历史成交点). 输入 AccountIn 一变整条重放
 // 当日 (account_today, AccountFeed; ⇄ foreign_today): 接在回放末日之后才有: 持仓 (Holdings) × 新浪分钟收, 末槽 = 此刻净资产 (Holdings::now),
 //   外部进出 = 券商持仓时取末日之后账本里的 (回放持仓 = 0); 券商持仓时今日成交按时刻回推 (股与现金腿, 费用按费率估); 全市场外 / 当日无成交的持仓不动
-// 当日的来处 AccountFeed (app/live/AccountHub 实现, GUI 线程: 输入来自券商快照; ⇄ 外盘一路 ForeignService)
+// 当日的来处 AccountFeed (app/live/AccountHub 实现, GUI 线程: 输入来自券商快照; ⇄ 外盘一路 ForeignRoute)
 // 成交 (历史成交 / 今日成交同形) 两用: 日内回推的成交 (trade_of) / 成交点 (mark_of, 一笔一点; 聚合见 rebin)
 #pragma once
 
@@ -164,7 +164,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
 // 回放 (摘要 e, 末日指数 idx0) 之后的当日 y (须接在日脊之后) → out (prev = y.prev): 持仓 h 按 y 的分钟收, 末槽 = h.now; 券商持仓时今日成交 f (可空) 按时刻回推
 void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const rule::Fee &fee, Day &out);
 
-// ---- 当日的来处 (QuoteHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignService: 输入 foreign_in / 当日在其发布线程) ----
+// ---- 当日的来处 (QuoteHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignRoute: 输入 foreign_in / 当日在其发布线程) ----
 //   in = 价格库请求的账户侧输入 (变了 → 价格库重放账户全史);
 //   today = (输入, 本帧历史, A 股一路的当日; 后两者可空) → 账户一侧的当日 (同形 Live, 只填 days[kAccount] / extra.account; 恒非空, 内容不变不换)
 struct AccountFeed {

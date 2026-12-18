@@ -141,7 +141,7 @@ inline constexpr LaneDef kLaneDef[kLanes] = {
     {"bigquant", "BigQuant 日频", "日频表 / 静态表 / 交易日历, 一表一月一条查询 (1 cell)", kTrackBq, false},
     {"bigquant.bar1m", "BigQuant 分钟线", "全市场 1 分钟线 bar1m, 一交易日一文件一条查询 (1 cell / ~100MB)", kTrackBq, true},
     {"tushare", "Tushare", "事件表 + 东财题材概念快照 (不参与 Audit)", kTrackTu, false},
-    {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页; Audit 核每栏篇数 (首次回补走 py/cninfo.py)", kTrackCn, false},
+    {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页; Audit 核每栏篇数", kTrackCn, false},
 };
 
 // 表所属的道 (SPECS 每行恰属一道)

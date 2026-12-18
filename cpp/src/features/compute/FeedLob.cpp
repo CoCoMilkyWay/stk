@@ -1,7 +1,7 @@
 // Lob 档管线 (逐笔 → 订单簿源): 档的源 TierFeed<lob::Tier> + 档入口表 lob_ops. 本 TU fast-math.
 #include "features/compute/Pipeline.hpp"
 
-#include "app/state/SharedData.hpp"
+#include "data/asset/Asset.hpp"
 #include "features/CoreLob.hpp"
 #include "features/book/Replay.hpp"
 
@@ -23,18 +23,18 @@ struct TierFeed<lob::Tier> {
 
   // 源日历: 回测日历 ≤ 末个已编码日, 止于首个待编码日之前 (有归档未编码 ⇒ 数据将至, 不落默认张量;
   //   raw 缺口日 = 无源可编, 在轴内落默认张量)
-  static std::vector<base::Ymd> source_dates(const state::SharedData &data) {
-    assert(data.asset.backtest.start == data.config.start_date && "回测日历与配置起点不符 (改配置后没重算覆盖?)");
+  static std::vector<base::Ymd> source_dates(const SourceCtx &src) {
+    assert(src.asset.backtest.start == src.start_date && "回测日历与配置起点不符 (改配置后没重算覆盖?)");
     std::vector<base::Ymd> dates;
-    for (const data::asset::Asset::BacktestDay &day : data.asset.backtest.days) {
-      if (day.date > data.asset.orders.max_date || day.pending())
+    for (const data::asset::Asset::BacktestDay &day : src.asset.backtest.days) {
+      if (day.date > src.asset.orders.max_date || day.pending())
         break;
       dates.push_back(day.date);
     }
     return dates;
   }
 
-  state::SharedData &data;
+  const data::asset::Asset &asset;
   const PoolAxis &axis;
   std::span<const base::Ymd> dates;
   // 帧目录切成 日期 × 池轴 (行 = dates 下标, 列 = 池轴下标), 持有到全部 worker 退出,
@@ -44,8 +44,8 @@ struct TierFeed<lob::Tier> {
   static size_t cell_bytes(size_t) { return 0; } // 软源无源格
 
   explicit TierFeed(const PipelineArgs &args)
-      : data(args.data), axis(args.libs[TierId::Lob].axis), dates(args.dates),
-        orders(args.data.asset.catalog()->slice(args.dates, axis.ids)) {}
+      : asset(args.src.asset), axis(args.libs[TierId::Lob].axis), dates(args.dates),
+        orders(args.src.asset.catalog()->slice(args.dates, axis.ids)) {}
 
   void bind(const StoreRing &) {}
 
@@ -79,7 +79,7 @@ struct TierFeed<lob::Tier> {
       const base::Ymd date = feed_.dates[d];
 
       LimitOrderBook &lob = rp_.lob;
-      lob.bind(&core, sub, feed_.data.asset.items[feed_.axis.global(sub)].exch); // 工作区换绑本资产 (簿此刻是干净的)
+      lob.bind(&core, sub, feed_.asset.items[feed_.axis.global(sub)].exch); // 工作区换绑本资产 (簿此刻是干净的)
 
       // 帧的位置/条数/价位基准都在扫描灌好的帧目录里, 不读任何头; 同一天的
       // 资产共用 reader 里那一个 fd.

@@ -17,6 +17,7 @@
 #include "data/fundamental/Remote.hpp"
 #include "data/fundamental/Store.hpp"
 #include "data/fundamental/Sync.hpp"
+#include "features/panel/Fund.hpp" // last_day
 
 #include <algorithm>
 #include <atomic>
@@ -218,6 +219,8 @@ SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
     st.to("AssetInfo 构建: " + m);
     say(std::move(m));
   });
+  if (out.ok)
+    out.asset_info.pit_end = fund::last_day(r.cat, r.days); // 基本面齐备的末个库日 = 日频面板 (features/panel/Fund) 所读各表之齐
   std::vector<TableStat> tables = snapshot_tables(*book_, r);
   edit([&](SyncState &s) {
     s.tables = std::move(tables);

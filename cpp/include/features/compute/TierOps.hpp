@@ -10,9 +10,10 @@
 #include <functional>
 #include <vector>
 
-namespace state {
-struct SharedData;
-}
+namespace data::asset {
+struct Asset;
+struct AssetInfo;
+} // namespace data::asset
 class ComputeBoard;
 namespace fund {
 class Panel;
@@ -27,8 +28,15 @@ class Panel;
 // board = 本轮进度面: 管线走源 → 日环 → 尾窗 → 快照读 → 计算 → 快照写各步, 计算步内的实况由采样线程发布 (见 Dashboard.hpp)
 // 跑完 (未取消) 即落本库续算点 (末日 = dates.back(), 见 FeatureSnap.hpp); tail > 0 = 续算, 从 dates[tail − 1] 的续算点接着算
 // ============================================================================
+// 源的上下文 (数据层产物, ComputeService 从进程态取): 资产表 (Lob 逐笔帧目录 / 回测日历) · 资产元数据 (Bar 交易日历 / 源末日) · 回测日历起点
+struct SourceCtx {
+  const data::asset::Asset &asset;
+  const data::asset::AssetInfo &asset_info;
+  base::Ymd start_date;
+};
+
 struct PipelineArgs {
-  state::SharedData &data;
+  const SourceCtx &src;
   const PerTier<FeatureLib> &libs; // 本库 + 同池 CS 旁读档的库 (余档空), 见 StageCtx
   const fund::Panel &fund;         // 日频 PIT 基本面 (全市场, 库日期轴), TS worker 只读共享
   const pool::Panel &members;      // 本库逐日成员 (轴 = 本库 A 轴, 日期轴同 dates), CS worker 只读共享 → CoreCs 的 cs_valid
@@ -47,11 +55,11 @@ struct PipelineArgs {
 // 调用方 (ComputeService / 库表) 不碰档类型与字段表
 // ============================================================================
 struct TierOps {
-  const char *unit;                                                  // 时序工作量单位 (TierFeed::kUnit)
-  size_t pend_days;                                                  // 悬挂日数 = 续算尾窗上限 (CoreTs::kHeldDays: Bar = kPendDays, Lob = 1)
-  std::vector<base::Ymd> (*source_dates)(const state::SharedData &); // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::source_dates)
-  SnapHeader (*snap_header)(const FeatureLib &, base::Ymd);          // 续算点头: 库截到某日可续算的全部前提 (见 FeatureSnap.hpp)
-  bool (*pipeline)(const PipelineArgs &);                            // 管线, 返回 = 未取消
+  const char *unit;                                          // 时序工作量单位 (TierFeed::kUnit)
+  size_t pend_days;                                          // 悬挂日数 = 续算尾窗上限 (CoreTs::kHeldDays: Bar = kPendDays, Lob = 1)
+  std::vector<base::Ymd> (*source_dates)(const SourceCtx &); // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::source_dates)
+  SnapHeader (*snap_header)(const FeatureLib &, base::Ymd);  // 续算点头: 库截到某日可续算的全部前提 (见 FeatureSnap.hpp)
+  bool (*pipeline)(const PipelineArgs &);                    // 管线, 返回 = 未取消
 };
 #define TIER_OPS_DECL(T, ns) extern const TierOps ns##_ops;
 ALL_TIERS(TIER_OPS_DECL)

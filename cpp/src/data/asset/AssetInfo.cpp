@@ -16,7 +16,7 @@
 //     land_events     events    ← 种类表各源表 (data/asset/AssetEvent.hpp): 单点 = 档案 + 涨跌停 + kPoints 逐行; 区间 = 逐日标记按交易日连段
 //     land_suspended  suspended ← cn_stock_status 逐日停牌标记
 //   days ← all_trading_days 全日历; bar1m_end ← bar1m 末个分片日; quote_end ← bar1d 水位 ∧ bar1m_end (行情的基本面段);
-//   pit_end ← fund::last_day (Bar 档源末日 = min(bar1m_end, pit_end))
+//   pit_end ← 构建方按日频面板的口径填 (fund::last_day; Bar 档源末日 = min(bar1m_end, pit_end))
 #include "data/asset/AssetInfo.hpp"
 
 #include "base/Csr.hpp"
@@ -25,9 +25,9 @@
 #include "base/Parquet.hpp"
 #include "base/Progress.hpp"
 #include "data/fundamental/AssetAxis.hpp"
+#include "data/fundamental/Derive.hpp"
 #include "data/fundamental/Scan.hpp"
 #include "data/fundamental/Store.hpp"
-#include "features/panel/Fund.hpp"
 
 #include <algorithm>
 #include <array>
@@ -274,7 +274,7 @@ constexpr PointSrc kPoints[] = {
     {.table = "cn_stock_name_change",                  .kind = EventKind::Rename,   .at = "start_date",                                                                       .text = "name"},
     {.table = "cn_stock_industry_change",              .kind = EventKind::Industry,                                                                                           .text = "industry_name",
      .when = {"industry", "industry_level", "change_flag"},
-     .keep = [](Cols w, std::int64_t i) { return fund::sw2021_l1_enter(w[0].str(i), w[1].i32(i, 0), w[2].i32(i, -1)); }},
+     .keep = [](Cols w, std::int64_t i) { return data::fundamental::sw2021_l1_enter(w[0].str(i), w[1].i32(i, 0), w[2].i32(i, -1)); }},
     {.table = "cn_stock_dividend",                     .kind = EventKind::ExDiv,    .at = "ex_date",                .v = {"cash_before_tax", "bonus_rate", "conversed_rate"}},
     {.table = "cn_stock_allotment",                    .kind = EventKind::Allot,    .at = "exright_date",           .v = {"allotment_price", "allotment_rate"}},
     {.table = "cn_stock_capital",                      .kind = EventKind::Capital,  .at = "change_date",            .v = {"total_shares", "float_a"},                              .text = "reason"},
@@ -388,7 +388,7 @@ void land_status(StockInfos &stocks, const PerId<Latest<Status>> &status) {
 //   口径与 L_5min 估值特征一致: 分子统一为总市值 mcap = close × total_shares
 //   (不复权真价); PE=mcap/归母净利TTM, PB=mcap/归母普通股权益MRQ (扣其他权益工具), PS=mcap/营业总收入TTM
 //   (≤0脏值→空), PCF=mcap/经营现金流净额TTM; 亏损/负权益/烧钱保留负值.
-//   一笔分红归其报告期所在会计年度; DY1 = 税前分红 TTM (fund::div_ttm, 同 dy_ttm) / mcap, DY3/5 = 最新年报年度起近 3/5 个会计年度税前分红总额的年均 / mcap;
+//   一笔分红归其报告期所在会计年度; DY1 = 税前分红 TTM (data::fundamental::div_ttm, 同 dy_ttm) / mcap, DY3/5 = 最新年报年度起近 3/5 个会计年度税前分红总额的年均 / mcap;
 //   静态快照的股本恒为最新快照, 故等价于 Σ每股分红/年数/close; 每股分红按其除息日起 (含当日) 至 today 已除权的送转
 //   折到现股本 (÷ Π(1 + 每股送转)); dy 特征用公告日当时股本, 其间有增发 / 配股时会有微差. 无效 → 留 NaN (Table 显示 "-").
 //
@@ -445,7 +445,7 @@ void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc
         if (r->cash > 0.0f)
           f(r->report, cash(*r));
     };
-    s.dy1y = static_cast<float>(fund::div_ttm(ay, each) / close * 100.0); // [%]
+    s.dy1y = static_cast<float>(data::fundamental::div_ttm(ay, each) / close * 100.0); // [%]
     const int listed_years = s.ipo_date ? std::max(ay - base::year_of(s.ipo_date) + 1, 1) : kMaxYears;
     float *avg[] = {&s.dy3y, &s.dy5y};
     for (std::size_t w = 0; w < std::size(kDyAvgYears); ++w) {
@@ -618,7 +618,6 @@ bool AssetInfo::build(const data::fundamental::Round &round, base::Progress &p, 
   for (size_t k = bar1d.size(); k-- > 0 && bar1d_end == 0;)
     bar1d_end = data::fundamental::mark(spec("cn_stock_real_bar1d"), bar1d[k]);
   out.quote_end = std::min(bar1d_end, out.bar1m_end);
-  out.pit_end = fund::last_day(cat, trading);
 
   // ======================== 扫描 (并行) ========================
   // 留 2 核给 io 线程 + GUI 渲染 (实测 8 线程已拿到 96% 的并行收益)

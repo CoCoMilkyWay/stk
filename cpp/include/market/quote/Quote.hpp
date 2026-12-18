@@ -7,7 +7,7 @@
 //   账户     资金流水账本 × 个股的根回放 (market/quote/Account.hpp; 库段 / 补段同一条)                  持仓 (Holdings) × 分钟收 (同一核)
 //   外盘     外盘原始 1 分钟根合成本所轴的日 (market/quote/Foreign.hpp; 挂本轴, 不在日脊上)             近日窗的原始根合到此刻 (同一核)
 //   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (行情两侧 + 账户同一条日脊; 外盘各按本轴交易日), 其 worker 每趟发布一份 PriceView (日脊 + 各侧一 Tape).
-//   当日三处各出本侧, 同一个形 Live (只填本侧): A 股一路 StockService = 个股 / 篮子 (+ 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignService = 外盘 (两路同一骨架 services/Route.hpp,
+//   当日三处各出本侧, 同一个形 Live (只填本侧): A 股一路 StockRoute = 个股 / 篮子 (+ 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignRoute = 外盘 (两路同一骨架 services/Route.hpp,
 //     各在发布线程合成) / 账户 AccountFeed (app/live, GUI 线程; 输入来自券商); QuoteHub 每帧拼成一份 (三份有一份换了才另拼).
 //   篮子 = 成员 × 个股的根过 Fold (历史取个股侧落盘的根), 个股各段只差源 (BasketRow: LibDay / FundDay / SinaDay);
 //   账户 / 外盘 = 派生两侧, 逐件对仗: 侧核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today);
@@ -198,14 +198,14 @@ struct PriceView {
 // 各只的末快照 [全局 id] (nullptr = 不在全市场 / 未到); 一轮只换变了的, 其余与前几份共享
 using Quotes = std::vector<std::shared_ptr<const data::api::sina::Quote>>;
 // 当日的一份 (不可变, 只拷指针; ⇄ PriceView): 三处各出本侧 (同形, 只填本侧) —
-//   A 股一路 StockService = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 ForeignService = 外盘 + 原始根, 账户 AccountFeed = 账户 + 持仓 / 成交点; QuoteHub 拼成一份.
+//   A 股一路 StockRoute = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 ForeignRoute = 外盘 + 原始根, 账户 AccountFeed = 账户 + 持仓 / 成交点; QuoteHub 拼成一份.
 //   各只与前后几份共享; 读处判 "变没变" 一律看所读那份的身份 (days[侧] / quotes / watch 指针换了 = 换了一份)
 struct Live {
   base::Ymd date = 0, prev = 0;                                     // A 股行情日 / 其前一交易日 (0 = 新浪未到)
   int sec = 0, low = 0;                                             // 行情时刻 (秒): 最新 (各批之最晚) / 各批都已到 (各批之最早; 其前的根只剩分钟 K 补改)
   PerSide<std::shared_ptr<const Days>> days;                        // [侧][键]; 空 = 本侧未到 (篮子 = 成员表未交接)
   std::shared_ptr<const Quotes> quotes;                             // 个股: 盘口
-  std::shared_ptr<const std::vector<data::api::sina::Quote>> watch; // 个股: 订阅码 (StockService::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
+  std::shared_ptr<const std::vector<data::api::sina::Quote>> watch; // 个股: 订阅码 (StockRoute::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
   // 账户: 持仓 / 成交点 / 悬停 (空 = 无账户全史) ⇄ 外盘: 原始根 (24h 叠加图; 外盘一路恒有)
   Derives<std::shared_ptr<const AccountView>, std::shared_ptr<const ForeignView>> extra;
   const Day *at(Ref r) const;                             // r 的当日 (只当日); 无 (不在全市场 / 无成交 / 未合成) → nullptr
@@ -250,7 +250,7 @@ struct Source {
   Flow flow_of(base::Ymd d, bool ends) const; // d 日的资金流 (= 该项日根的 flow); 无 → amount 0
 };
 
-// 当日的两路: A 股 StockService (个股 / 篮子) ⇄ 外盘 ForeignService (外盘); 两路同形 (快照 + K 补根 + 盘上缓存 + 发布线程合成本侧当日 + 接价格库的交接), 状态同一型 RouteStatus;
+// 当日的两路: A 股 StockRoute (个股 / 篮子) ⇄ 外盘 ForeignRoute (外盘); 两路同形 (快照 + K 补根 + 盘上缓存 + 发布线程合成本侧当日 + 接价格库的交接), 状态同一型 RouteStatus;
 //   同一骨架 services/Route.hpp (快照节拍 / 取数只并入记脏 / 发布线程合成不持取数锁 / 状态副本)
 enum RouteId : int { kRouteStock,
                      kRouteForeign,
@@ -287,7 +287,7 @@ struct IpStatus {
   bool daily = false;              // left 是今日还能提的 (否 = 整张订单还剩的)
   std::string why;                 // 末次提取失败的原因 (空 = 末次成了)
 };
-// 一路的状态 (StockService ⇄ ForeignService 各出一份副本; 各图状态行 / Sync 页同一画法): 前段骨架填, 后段本路填
+// 一路的状态 (StockRoute ⇄ ForeignRoute 各出一份副本; 各图状态行 / Sync 页同一画法): 前段骨架填, 后段本路填
 struct RouteStatus {
   int stall = 0;                                  // 快照距今超此 [s] 即算停滞 (节拍 + 余量)
   std::chrono::steady_clock::time_point oldest{}; // 快照末次取到 (多批取最早; 未取到过 = 服务起时): 距今即快照停了多久

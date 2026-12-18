@@ -63,7 +63,7 @@ void wrapped(const ImVec4 &c, const std::string &s) {
 }
 void wrapped_dim(const std::string &s) { wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), s); }
 void one_line(const ImVec4 &c, const std::string &s) {
-  const std::string_view l = text::first_line(s);
+  const std::string_view l = app::text::first_line(s);
   ImGui::PushStyleColor(ImGuiCol_Text, c);
   ImGui::TextUnformatted(l.data(), l.data() + l.size());
   ImGui::PopStyleColor();
@@ -168,7 +168,7 @@ bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, co
 
 // ---- 量 ----
 // 字数
-std::string chars(const std::string &s) { return base::count(static_cast<double>(text::chars(s))) + " 字"; }
+std::string chars(const std::string &s) { return base::count(static_cast<double>(app::text::chars(s))) + " 字"; }
 // 状态色; 进行中的随时间明暗呼吸 (一眼看出哪在动)
 ImVec4 color(state::TaskStatus::Kind k) {
   if (k == state::TaskStatus::Kind::None)
@@ -195,33 +195,33 @@ bool begin_table(const char *id, std::initializer_list<const char *> heads, floa
 }
 
 // ---- 作用域行 ----
-void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> &rows, const Desk &desk, bool locked) {
+void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog::PoolRow> &rows, const app::Desk &desk, bool locked) {
   label("作用域", locked ? "有会话 (在走或停着) 或 Tools 页有调用在跑时锁定" : nullptr);
   ImGui::BeginDisabled(locked);
   ImGui::SetNextItemWidth(em(10.0f));
-  if (ImGui::BeginCombo("##pool", catalog::pool_cn(o.pool).c_str())) {
+  if (ImGui::BeginCombo("##pool", app::catalog::pool_cn(o.pool).c_str())) {
     if (ImGui::IsWindowAppearing())
-      rows = catalog::pool_rows(o.level);
+      rows = app::catalog::pool_rows(o.level);
     // 列: 各来源库状态 | 正式库因子数 | 中文名 | 池名 (可能很长, 放末列)
     const float gap = 2.0f * ImGui::GetStyle().ItemSpacing.x;
     float w_n = 0.0f, w_cn = 0.0f;
-    for (const catalog::PoolRow &r : rows) {
+    for (const app::catalog::PoolRow &r : rows) {
       w_n = std::max(w_n, ImGui::CalcTextSize(("(" + std::to_string(r.factors) + ")").c_str()).x);
       w_cn = std::max(w_cn, ImGui::CalcTextSize(r.name_cn.c_str()).x);
     }
     const float x_src = ImGui::GetCursorPosX();
     const float x_n = x_src + ImGui::CalcTextSize("bar lob").x + gap, x_cn = x_n + w_n + gap, x_en = x_cn + w_cn + gap;
     kit::Reorder rd("##pool_order");
-    for (const catalog::PoolRow &r : rows) {
+    for (const app::catalog::PoolRow &r : rows) {
       const bool selected = r.name == o.pool;
       if (ImGui::Selectable(("##" + r.name).c_str(), selected))
         o.pool = r.name;
-      rd.item(r.key, catalog::pool_movable(r.key));
+      rd.item(r.key, app::catalog::pool_movable(r.key));
       if (selected)
         ImGui::SetItemDefaultFocus();
-      for (const Src src : kVals<Src>) {
-        ImGui::SameLine(src == Src::Bar ? x_src : 0.0f);
-        const char *name = def(src).id;
+      for (const app::Src src : agent::app::kVals<app::Src>) {
+        ImGui::SameLine(src == app::Src::Bar ? x_src : 0.0f);
+        const char *name = app::def(src).id;
         if (r.built[src])
           ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "%s", name);
         else
@@ -237,16 +237,16 @@ void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> 
       ImGui::TextDisabled("%s", r.name.c_str());
     }
     if (const std::optional<base::Move> m = rd.end())
-      catalog::move_pool(data, m->from, m->to);
+      app::catalog::move_pool(data, m->from, m->to);
     ImGui::EndCombo();
   }
-  const std::vector<Choice> lvs = catalog::levels();
-  for (const Choice &l : lvs) {
+  const std::vector<app::Choice> lvs = app::catalog::levels();
+  for (const app::Choice &l : lvs) {
     ImGui::SameLine();
     if (ImGui::RadioButton((l.name + "##lv").c_str(), o.level == l.key))
       o.level = l.key;
   }
-  const std::vector<Choice> hs = catalog::holds(data, o.level);
+  const std::vector<app::Choice> hs = app::catalog::holds(data, o.level);
   gap();
   ImGui::TextUnformatted("持有期");
   if (hs.empty()) {
@@ -255,16 +255,16 @@ void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> 
     ImGui::EndDisabled();
     return;
   }
-  catalog::fit(data, o);
-  for (const Choice &h : hs) {
+  app::catalog::fit(data, o);
+  for (const app::Choice &h : hs) {
     ImGui::SameLine();
     if (ImGui::RadioButton((h.name + "##hd").c_str(), o.hold == static_cast<rule::HoldId>(h.key)))
       o.hold = static_cast<rule::HoldId>(h.key);
   }
   cont();
-  ImGui::TextDisabled("%s", catalog::hold_desc(o.hold, o.level).c_str());
+  ImGui::TextDisabled("%s", app::catalog::hold_desc(o.hold, o.level).c_str());
   // 特征来源: bar 恒开放, lob 可选 (本层无 lob 叶或 lob 库未建则不可改) + 开放的合起来的评估期 (候选台绑到此作用域后才有)
-  const Context *c = desk.scope() == o ? desk.ctx().get() : nullptr;
+  const app::Context *c = desk.scope() == o ? desk.ctx().get() : nullptr;
   cont(true);
   ImGui::TextUnformatted("来源");
   ImGui::SameLine();
@@ -287,11 +287,11 @@ void scope_row(state::SharedData &data, Scope &o, std::vector<catalog::PoolRow> 
   ImGui::EndDisabled();
 }
 
-bool edit_asked(Asked &a) {
+bool edit_asked(agent::app::Asked &a) {
   ImGui::TextColored(color(state::TaskStatus::Kind::Warn), "已按推荐预选, 只改不同意的 (可选 \"其他\" 自己写), 改完按 交答案");
   for (size_t i = 0; i < a.qs.size(); ++i) {
-    const Question &q = a.qs[i];
-    Pick &pe = a.picks[i];
+    const app::Question &q = a.qs[i];
+    app::Pick &pe = a.picks[i];
     ImGui::PushID(static_cast<int>(i));
     wrapped(std::to_string(i + 1) + ". " + q.prompt + (q.multiple ? " (可多选)" : ""));
     ImGui::Indent();

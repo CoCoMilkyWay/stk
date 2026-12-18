@@ -87,7 +87,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
         const int a = static_cast<int>(cv.job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.s.A, t0 = cv.t_lo + (u0 - cv.u0);
         assert(a < A && "日段核定时已查过在池轴里");
         const Px px(cv.blk, cv.bm, cfg.bars, env.ctx->open);
-        const alpha::engine::LabelPlanes &lb = *cv.blk.y.labels[0];
+        const factor::stat::LabelPlanes &lb = *cv.blk.y.labels[0];
         pre = px.pre(t0, a), lim_up = px(LimUp, t0, a), lim_dn = px(LimDn, t0, a);
         for (int k = 0; k < seg; ++k) {
           const int t = t0 + k;

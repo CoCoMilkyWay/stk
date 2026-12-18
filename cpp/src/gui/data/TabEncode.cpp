@@ -722,7 +722,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
     if (kit::primary("Confirm and Start", ImVec2(button_width, 40))) {
       state.show_confirm_dialog = false;
       state.show_progress_fullscreen = true;
-      state.trigger_start = true; // Signal TaskDatabase to start encoding
+      state.trigger_start = true; // Signal TaskData to start encoding
       state.start_time = ImGui::GetTime();
     }
     ImGui::EndDisabled();
@@ -801,7 +801,7 @@ void RenderTabEncode(const app::StateManager &sm, app::EncodeService &encode_ser
       ImGui::End();
     }
   } else if (state.show_progress_fullscreen && !is_running && !state.trigger_start) {
-    // Encoding finished (trigger 未消费 = 本帧刚确认, TaskDatabase 在本帧末发请求), close fullscreen view
+    // Encoding finished (trigger 未消费 = 本帧刚确认, TaskData 在本帧末发请求), close fullscreen view
     state.show_progress_fullscreen = false;
   }
 

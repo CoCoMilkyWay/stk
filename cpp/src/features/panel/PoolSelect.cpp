@@ -116,7 +116,7 @@ void fill_row(const FeatureRead::DayColumns &c, Strip &t, size_t r, float *pre, 
     const size_t i = r * A + a;
     const float px = v(kColClose), sh = v(kColShares), mc = px > 0.0f && sh > 0.0f ? px * sh : 0.0f, ind = v(kColInd);
     t.mcap[i] = mc;
-    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(fund::SW2021_L1_COUNT) ? static_cast<uint8_t>(std::lround(ind)) : 0;
+    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(data::fundamental::SW2021_L1_COUNT) ? static_cast<uint8_t>(std::lround(ind)) : 0;
     pre[a] = v(kColPre) > 0.0f ? v(kColPre) : 0.0f;
     const bool gate = fmeta::data_valid(v(kColTs)) && fmeta::data_valid(v(kColCs));
     factor::stat::LabelPlanes &l = t.t1;

@@ -28,11 +28,6 @@ namespace alpha::app {
 
 namespace {
 
-disk::Key portfolio_key(const std::string &name) {
-  assert(engine::ValidFactorName(name) && "组合名: 仅 [A-Za-z0-9_]");
-  return {.name = name};
-}
-
 // 因子所依的库 = 标签库 + 叶所在库 (同评估域)
 LibMask task_libs(const FactorTask &t) { return engine::libs_of(*t.scope.ft, pool_id(t.scope.pool), t.f.expr); }
 
@@ -42,115 +37,18 @@ std::tuple<engine::FactorLevelId, std::string, LibMask, rule::HoldId> group_of(c
 } // namespace
 
 // ============================================================================
-// 组合文件与请求解析
+// 请求解析
 // ============================================================================
 
-std::vector<std::string> ListPortfolios() {
-  std::vector<std::string> names;
-  for (const disk::Key &k : disk::list(disk::PortfolioFile))
-    names.push_back(k.name);
-  return names;
-}
-
-namespace {
-
-// 组合文件 output/market/portfolios/<名>.json = {factors: [条目…]}; 条目的层 / 持有期按名写 (读写同一份清单)
-struct EntryDoc {
-  std::string pool, level, file, hold;
-  int m = 0, n = 0;
-  std::string expr;
-};
-struct PortfolioDoc {
-  std::vector<EntryDoc> factors;
-};
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(EntryDoc, pool, level, file, hold, m, n, expr)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PortfolioDoc, factors)
-
-} // namespace
-
-std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
-  std::vector<PortfolioEntry> es;
-  for (const EntryDoc &d : disk::read_json<PortfolioDoc>(disk::PortfolioFile, portfolio_key(name)).factors) {
-    PortfolioEntry e{.pool = d.pool, .lv = engine::factor_level_of(d.level), .file = d.file, .expr = d.expr, .m = d.m, .n = d.n};
-    [[maybe_unused]] const bool hold_ok = hold_parse(d.hold, e.hold);
-    assert(hold_ok && "组合文件: hold 须是持有期 token (5m / close / t1o / t1 …)");
-    assert(e.m >= 0 && e.m < factor::stat::kBufRowN && e.n >= 0 && e.n < factor::stat::kBufs && "组合文件: 缓冲本 m / n 越界");
-    es.push_back(std::move(e));
-  }
-  return es;
-}
-
-void SavePortfolio(const std::string &name, const std::vector<PortfolioEntry> &es) {
-  PortfolioDoc d;
-  for (const PortfolioEntry &e : es)
-    d.factors.push_back({e.pool, engine::factor_level(e.lv).name, e.file, std::string(hold_token(e.hold)), e.m, e.n, e.expr});
-  disk::write_json(disk::PortfolioFile, portfolio_key(name), d);
-}
-
-bool RenamePortfolio(const std::string &from, const std::string &to) {
-  if (disk::exists(disk::PortfolioFile, portfolio_key(to)))
-    return false;
-  disk::rename(disk::PortfolioFile, portfolio_key(from), portfolio_key(to));
-  return true;
-}
-
-void DeletePortfolio(const std::string &name) { disk::remove(disk::PortfolioFile, portfolio_key(name)); }
-
-void ResolvePortfolio(const Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
-  out.clear();
-  std::map<std::string, engine::Factor> loaded;
-  for (const PortfolioEntry &e : es) {
-    PortfolioItem it;
-    it.e = e;
-    it.name_en = std::filesystem::path(e.file).stem().string();
-    const std::shared_ptr<const engine::FeatureTable> ft = engine::table_of(feature, e.lv);
-    const engine::FactorDir dir = engine::factor_dir_of(e.pool, e.lv);
-    const std::filesystem::path p = dir.path(e.file);
-    const bool exists = std::filesystem::is_regular_file(p);
-    auto [fit, fresh] = loaded.try_emplace(disk::path(dir.weight, dir.of(e.file)).string()); // 基各池共享: 按 (池, 基) = 权重文件分
-    if (fresh && exists)
-      fit->second = engine::LoadFactor(dir, e.file, *ft);
-    const engine::Factor &f = fit->second;
-    if (!exists) {
-      it.missing = "因子基不存在: " + p.string();
-    } else if (std::ranges::none_of(f.holds, [&](const engine::FactorHold &h) { return h.weighted() && h.expr == e.expr; })) {
-      it.missing = "该池权重里没有这个权重 (规范串 (含方向) 已变 / 未搜)";
-    } else {
-      it.name_cn = f.name_cn;
-      it.frame = f.frame;
-      it.ret = f.ret;
-      if (!ft->y.has(e.hold))
-        it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
-      for (const engine::FactorHold &h : f.holds)
-        if (h.weighted() && h.expr == e.expr && h.stat && h.stat->find_hold(e.hold))
-          it.stat = std::make_shared<const engine::EvalStat>(*h.stat);
-    }
-    out.push_back(std::move(it));
-  }
-}
-
-std::optional<float> PortfolioItem::cap() const {
-  const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
-  return hs ? std::optional<float>(stat->buf_of(*hs).hold[e.m][e.n]) : std::nullopt;
-}
-
-std::optional<factor::stat::Pnl> PortfolioItem::pnl(const rule::Fee &fee, rule::AmtId amt) const {
-  const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
-  if (!hs)
-    return std::nullopt;
-  const engine::BufStat &b = stat->buf_of(*hs);
-  return factor::stat::pnl(*hs, factor::stat::per_period(*hs, b.ret[e.m][e.n]), b.flow[e.m][e.n], amt, fee);
-}
-
-void MakePortfolioRequest(const state::SharedData &data, std::vector<PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
+void MakePortfolioRequest(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
   assert(!data.asset.items.empty() && "资产轴未就绪");
   req = PortfolioRequest{};
   req.reload = reload;
-  for (PortfolioItem &it : items) {
+  for (alpha::engine::PortfolioItem &it : items) {
     if (!it.missing.empty())
       continue;
     FactorTask t;
-    if (!engine::MakeFactorScope(data, engine::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
+    if (!engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
       it.missing = "标签库未建";
       continue;
     }
@@ -160,7 +58,7 @@ void MakePortfolioRequest(const state::SharedData &data, std::vector<PortfolioIt
     req.factors.push_back(std::move(t));
   }
   BasketTask b;
-  if (engine::MakeFactorScope(data, engine::table_of(data.feature, kBasketLevel), pool_def(kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
+  if (engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, kBasketLevel), pool_def(kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
     req.baskets = std::move(b);
 }
 

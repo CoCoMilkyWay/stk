@@ -45,7 +45,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
         kit::tip("在 Alpha → Factors 页新建 / 选组合");
     } else {
       size_t n_bad = 0;
-      for (const alpha::app::PortfolioItem &it : pf.items)
+      for (const alpha::engine::PortfolioItem &it : pf.items)
         n_bad += !it.missing.empty();
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
@@ -112,7 +112,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
     kit::tip("%s", pd.tip);
   if (!pd.folio())
     return action;
-  for (const alpha::app::PortfolioItem &it : pf.items) {
+  for (const alpha::engine::PortfolioItem &it : pf.items) {
     const auto f = res.factors.find(it.e.key());
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;

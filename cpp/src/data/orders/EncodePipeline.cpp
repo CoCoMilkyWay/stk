@@ -1,5 +1,5 @@
 #include "data/orders/EncodePipeline.hpp"
-#include "app/state/SharedData.hpp"
+#include "data/asset/Asset.hpp"
 
 #include "base/Affinity.hpp"
 #include "base/Date.hpp"
@@ -153,8 +153,8 @@ constexpr size_t kAssetsPerBatch = 64;
 
 // 包内文件名, 下标即 L2::Member
 using MemberFiles = std::array<const std::string *, L2::kMemberCount>;
-MemberFiles member_files(const state::Config &config) {
-  return {&config.csv_market_order, &config.csv_market_trade, &config.csv_market_data};
+MemberFiles member_files(const ArchiveSpec &a) {
+  return {&a.csv_order, &a.csv_trade, &a.csv_quote};
 }
 
 // 增量新鲜度规则: 日文件存在且不老于归档 → 它的结局可信.
@@ -212,7 +212,7 @@ std::unordered_map<size_t, EncodeTask> group_by_asset(const std::vector<data::ar
 // 空 = 这天秒回即定案: 整天齐备 / 坏包 / 缺源 / 零分母 / 缺的都不在包里了 (换上齐备的日文件).
 std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, const MemberFiles &files, base::Ymd date,
                                  std::vector<EncodeTask> &tasks) {
-  const std::string archive_path = archive_day_path(args.data.config.archive_dir, date);
+  const std::string archive_path = archive_day_path(args.archive.dir, date);
 
   // 上一轮的日文件 (见 data/orders/OrdersDay.hpp), 新鲜才认 (新鲜 ⇒ 存在). 三处用它:
   // 整天快路径看 complete, 下面的逐资产过滤看目录里的帧与墓碑, 新日文件从它
@@ -324,18 +324,18 @@ std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, con
 void encode_producer(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats) {
   TraceNS("EncodeProducer", 5);
 
-  assert(args.data.asset.items.size() == asset_axis().size() &&
+  assert(args.asset.items.size() == asset_axis().size() &&
          "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
   // 空轴下每一天都会退化成"零分母" (包里认不出任何资产), 编出来的只有一堆
   // 空账目 — 与其跑完再排查, 不如开跑前就断在这里
   assert(!asset_axis().empty() && "A 轴为空 (基本面未就绪?), 编码无从进行");
-  const MemberFiles files = member_files(args.data.config);
+  const MemberFiles files = member_files(args.archive);
   const size_t workers = static_cast<size_t>(args.workers);
 
   // 编码日期轴 = 回测日历 (交易日历 ∩ [start_date, 末个 L2 日]), Lob 库日期轴是它的前缀; 进度面总量
   // (EncodeService) 也是它. 归档缺的天在列举处按 Missing 跳过.
-  const std::vector<base::Ymd> dates = args.data.asset.backtest_dates();
-  assert(args.data.asset.backtest.start == args.data.config.start_date && "回测日历与配置起点不符 (改配置后没重算覆盖?)");
+  const std::vector<base::Ymd> dates = args.asset.backtest_dates();
+  assert(args.asset.backtest.start == args.start_date && "回测日历与配置起点不符 (改配置后没重算覆盖?)");
 
   std::vector<EncodeTask> tasks;
   for (size_t idx = 0; idx < dates.size() && !args.cancel.load(); ++idx) {
@@ -397,7 +397,7 @@ struct RarPlan {
 struct BatchPlan {
   std::vector<RarPlan> plans;
 
-  void build(const state::SharedData &data, const EncodeBatch &batch, const MemberFiles &files) {
+  void build(const asset::Asset &assets, const EncodeBatch &batch, const MemberFiles &files) {
     order_.clear();
     for (size_t t = 0; t < batch.tasks.size(); ++t)
       for (size_t m = 0; m < L2::kMemberCount; ++m)
@@ -434,7 +434,7 @@ struct BatchPlan {
     const base::Ymd date = batch.day->date;
     for (const auto &[archive_index, slot] : order_) {
       const EncodeTask &task = batch.tasks[slot.task_idx];
-      const asset::AssetItem &asset = data.asset.items[task.asset_id];
+      const asset::AssetItem &asset = assets.items[task.asset_id];
       // 归档里是当时的代码 (见 kCodeChanges), 变更前的日子要换回老的
       const std::string asset_full = archive_code(asset.code_ex(), date);
       const size_t m = static_cast<size_t>(slot.member);
@@ -482,14 +482,14 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
   TraceValue(worker_id);
   TraceThread(("encode_worker_" + std::to_string(worker_id)).c_str());
 
-  const state::SharedData &data = args.data;
+  const asset::Asset &assets = args.asset;
   const std::atomic<bool> &cancel = args.cancel;
   L2::OrderEncoder encoder(L2::DEFAULT_ENCODER_ORDER_SIZE);
   L2::FrameEncoder framer;
 
   base::log::log("encoding", "[Worker " + std::to_string(worker_id) + "] Started");
 
-  const MemberFiles files = member_files(data.config);
+  const MemberFiles files = member_files(args.archive);
   BatchPlan batch_plan;
 
   EncodeBatch batch;
@@ -499,7 +499,7 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
     TraceTextS(base::dense(day.date).c_str());
     assert(!batch.tasks.empty() && "encode_worker: 空批 (producer 不推空批)");
 
-    batch_plan.build(data, batch, files);
+    batch_plan.build(assets, batch, files);
 
     // 流式消费: 每个文件到达就地解析, 一个资产的几块都喂完就落盘.
     // 一次只持有一个文件的字节 — 批可以开得很大而内存不涨.
@@ -528,7 +528,7 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
         return;
       fed_any = false;
       const EncodeTask &task = batch.tasks[task_idx];
-      const asset::AssetItem &asset = data.asset.items[task.asset_id];
+      const asset::AssetItem &asset = assets.items[task.asset_id];
 
       uint32_t check_flags = 0;
       FrameRef ref{};
@@ -575,7 +575,7 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
               current_task = slot.task_idx;
             }
             if (!fed_any) {
-              encoder.begin(data.asset.items[batch.tasks[slot.task_idx].asset_id].code_ex());
+              encoder.begin(assets.items[batch.tasks[slot.task_idx].asset_id].code_ex());
               fed_any = true;
             }
 
@@ -624,10 +624,10 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
 bool encode_pipeline(const EncodeArgs &args) {
   assert(args.workers > 0 && "encode_pipeline: workers 须 > 0");
   const auto start_time = std::chrono::steady_clock::now();
-  const size_t target_dates = args.data.asset.backtest.days.size();
+  const size_t target_dates = args.asset.backtest.days.size();
 
   std::cout << "\n=== Encoding Started ===\n"
-            << "Workers: " << args.workers << " | Assets: " << args.data.asset.items.size()
+            << "Workers: " << args.workers << " | Assets: " << args.asset.items.size()
             << " | Backtest dates: " << target_dates << "\n"
             << std::endl;
 

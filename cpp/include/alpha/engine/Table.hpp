@@ -27,13 +27,6 @@
 #include <string_view>
 #include <vector>
 
-namespace state {
-struct SharedData;
-}
-namespace state {
-struct Config;
-}
-
 namespace alpha::engine {
 
 // 表的一行 (算子 / 因子) 在本轮里的进度
@@ -251,8 +244,8 @@ struct FactorScope {
   base::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
 };
-// 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 / 后端恒填; 资产轴未就绪 (数据库未扫) / 标签库未建 → false (libs 不可用)
-bool MakeFactorScope(const state::SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
+// 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 (cost) / 后端恒填; 资产轴未就绪 (axis_ready 假: 数据库未扫) / 标签库未建 → false (libs 不可用)
+bool MakeFactorScope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
 // 评估年数上限 (池 × 因子层; 本次运行内只降不升, 线程安全): 整期一块的作业装不下时记下装得下的最多年数, UI 年数随之封顶 (0 = 未触顶)
 void cap_years(const std::string &pool, FactorLevelId lv, int years);
 int year_cap(const std::string &pool, FactorLevelId lv);

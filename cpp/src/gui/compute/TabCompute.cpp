@@ -227,7 +227,7 @@ static const char *busy_reason(const state::SharedData &data) {
 // 状态行: 在算 = 进度条 (当前步 / 落盘日) + Cancel, 否则阶段名; 后接流程段
 static void render_status(compute::app::ComputeService &service, const compute::app::ComputeState &state, const state::SharedData &data, bool is_running) {
   if (is_running)
-    compute::gui::RenderComputeLine(service, state);
+    RenderComputeLine(service, state);
   else
     kit::TextPhase(service.phase.load(std::memory_order_acquire));
   ImGui::SameLine();
@@ -235,9 +235,9 @@ static void render_status(compute::app::ComputeService &service, const compute::
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "写库段: 续算中");
   else
     ImGui::TextDisabled("自动续算: 待数据换进");
-  compute::gui::hover_tip("写库段 (开程序 / 进程内重启后数据层落定即进): 先执行带来的库表操作, 再按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次 Append 可续算且未判废的库;\n"
-                          "一轮收尾即重扫库表接着找, 不重启 (基本面面板 / 选股表沿用); 无可续算 / 取消即就绪, 读库的各页 (Market / Live 实盘因子 / Style / Features / Alpha / Agent) 此时才起.\n"
-                          "就绪后点 Rebuild / Append / Remove, 或同步 / 编码换进数据后有可续算 = 带着它进程内重启, 新一代写库段执行");
+  hover_tip("写库段 (开程序 / 进程内重启后数据层落定即进): 先执行带来的库表操作, 再按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次 Append 可续算且未判废的库;\n"
+            "一轮收尾即重扫库表接着找, 不重启 (基本面面板 / 选股表沿用); 无可续算 / 取消即就绪, 读库的各页 (Market / Live 实盘因子 / Style / Features / Alpha / Agent) 此时才起.\n"
+            "就绪后点 Rebuild / Append / Remove, 或同步 / 编码换进数据后有可续算 = 带着它进程内重启, 新一代写库段执行");
 }
 
 // 档在 TIER_ORDER 中的位次 (档组配色下标)
@@ -269,7 +269,7 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
   }
   if (ImGui::SmallButton("Refresh"))
     state.libs_dirty = true;
-  compute::gui::hover_tip("重扫库清单与落盘日 (进页 / 一轮算完 / 数据换进时自动重扫)");
+  hover_tip("重扫库清单与落盘日 (进页 / 一轮算完 / 数据换进时自动重扫)");
   ImGui::SameLine();
   ImGui::TextDisabled("(?)");
   hover_tip("库 = 池 × 档, 每池两档各一库:\n"
@@ -316,7 +316,7 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
       state.factor_files.push_back(disk::list(disk::WeightFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
   }
   constexpr int kPoolColN = 2;
-  const int n_cols = kPoolColN + compute::gui::kLibColN * static_cast<int>(tiers.size());
+  const int n_cols = kPoolColN + kLibColN * static_cast<int>(tiers.size());
   // 不套滚动子窗: 表随行列全长展开, 宽出页面由页的横向滚动条接
   if (!ImGui::BeginTable("Libraries", n_cols,
                          ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX |
@@ -325,16 +325,16 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
   ImGui::TableSetupColumn("池");
   ImGui::TableSetupColumn("因子");
   for (const TierId t : tiers)
-    for (const char *c : compute::gui::kLibCols)
+    for (const char *c : kLibCols)
       ImGui::TableSetupColumn((std::string(c) + "##" + tier_name(t)).c_str());
   // 组头行: 每档组首列标档名
   ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
   for (int c = 0; c < n_cols; ++c) {
     ImGui::TableSetColumnIndex(c);
     ImGui::PushID(c);
-    if (c >= kPoolColN && (c - kPoolColN) % compute::gui::kLibColN == 0) {
-      const TierId t = tiers[static_cast<size_t>((c - kPoolColN) / compute::gui::kLibColN)];
-      ImGui::PushStyleColor(ImGuiCol_Text, compute::gui::kTierText[order_of(t)]);
+    if (c >= kPoolColN && (c - kPoolColN) % kLibColN == 0) {
+      const TierId t = tiers[static_cast<size_t>((c - kPoolColN) / kLibColN)];
+      ImGui::PushStyleColor(ImGuiCol_Text, kTierText[order_of(t)]);
       ImGui::TableHeader(tier_name(t));
       ImGui::PopStyleColor();
     } else
@@ -353,7 +353,7 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
     const PoolDef &pd = pool_def(p);
     ImGui::TableNextRow();
     if (ImGui::TableGetRowIndex() == hovered_row)
-      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(compute::gui::kHoverRow));
+      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(kHoverRow));
     ImGui::TableNextColumn();
     ImGui::Selectable((pd.name_cn + "##" + pd.name).c_str());
     rd.item(i, p >= kPinnedPools);
@@ -368,12 +368,12 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
     for (const TierId t : tiers) {
       const LibId l = lib_id(p, t);
       const bool computing = is_running && state.config.lib == l;
-      const ImU32 tint = ImGui::GetColorU32(computing ? compute::gui::kBusyTint : compute::gui::kTierTint[order_of(t)]);
+      const ImU32 tint = ImGui::GetColorU32(computing ? kBusyTint : kTierTint[order_of(t)]);
       if (state.libs && compute::app::on_side(side, l)) {
-        compute::gui::lib_cells(state, data, (*state.libs)[l], computing, FeatureRead::lib_stale(l), busy, tint, *board);
+        lib_cells(state, data, (*state.libs)[l], computing, FeatureRead::lib_stale(l), busy, tint, *board);
         continue;
       }
-      for (int c = 0; c < compute::gui::kLibColN; ++c) { // 他页的库 / 库表未扫 (重扫在下一帧)
+      for (int c = 0; c < kLibColN; ++c) { // 他页的库 / 库表未扫 (重扫在下一帧)
         ImGui::TableNextColumn();
         ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint);
         if (c == 0 && !compute::app::on_side(side, l)) {
@@ -444,7 +444,7 @@ static void render_stages(compute::app::ComputeState &state, compute::app::LibSi
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
     for (size_t g = 0; g < tiers.size(); ++g) {
       ImGui::TableSetColumnIndex(static_cast<int>(g));
-      ImGui::PushStyleColor(ImGuiCol_Text, compute::gui::kTierText[order_of(tiers[g])]);
+      ImGui::PushStyleColor(ImGuiCol_Text, kTierText[order_of(tiers[g])]);
       ImGui::TableHeader(tier_name(tiers[g]));
       ImGui::PopStyleColor();
     }
@@ -472,7 +472,7 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
   // 本会话已收尾的各轮 (跨进程内重启): 哪一步慢一眼可见
   if (const std::vector<compute::app::ComputeRound> rounds = compute::app::compute_rounds(); !rounds.empty())
     if (kit::fold(("Rounds (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-      compute::gui::RenderComputeRounds(rounds);
+      RenderComputeRounds(rounds);
 
   // 先配核布局 (按机器定) 再算库
   if (kit::fold("Stages", ImGuiTreeNodeFlags_DefaultOpen))
@@ -761,7 +761,7 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
       return;
     }
     const TierId run_tier = lib_tier(state.config.lib);
-    compute::gui::RenderComputeLive(*service, state, StageLayout::make(topo, state.config.pf_cores[run_tier], state.config.cs_cores[run_tier], state.config.io_cores[run_tier]));
+    RenderComputeLive(*service, state, StageLayout::make(topo, state.config.pf_cores[run_tier], state.config.cs_cores[run_tier], state.config.io_cores[run_tier]));
     ImGui::EndPopup();
   }
 }

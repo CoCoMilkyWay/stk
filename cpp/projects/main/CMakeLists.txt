@@ -372,11 +372,11 @@ set(MATH_PRECISE
     market/quote/BasketRow.cpp
     market/quote/Fold.cpp
     market/quote/Foreign.cpp
-    market/quote/ForeignService.cpp
+    market/quote/ForeignRoute.cpp
     market/quote/IpPool.cpp
     market/quote/PriceLib.cpp
     market/quote/Quote.cpp
-    market/quote/StockService.cpp
+    market/quote/StockRoute.cpp
     # alpha: 因子契约头 (Contract.hpp: isfinite 入口 / 出口) 的消费者; 成本模型 (parquet 缺失值 / 目标不可算 = NaN)
     alpha/cost/Fit.cpp
     alpha/cost/Model.cpp
@@ -386,6 +386,7 @@ set(MATH_PRECISE
     alpha/engine/Ledger.cpp
     alpha/engine/LiveFactor.cpp
     alpha/engine/Load.cpp
+    alpha/engine/Portfolio.cpp
     alpha/engine/Probe.cpp
     alpha/engine/Table.cpp
     # app: 服务壳 (同其引擎); app/agent = 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
@@ -469,7 +470,7 @@ set(MATH_PRECISE
     gui/beta/TabStyle.cpp
     gui/beta/TaskBeta.cpp
     gui/data/TabEncode.cpp
-    gui/data/TaskDatabase.cpp
+    gui/data/TaskData.cpp
     gui/features/Common.cpp
     gui/features/TabCorrelation.cpp
     gui/features/TabDistribution.cpp

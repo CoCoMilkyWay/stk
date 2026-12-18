@@ -27,7 +27,7 @@ bool model_ok(const Ui &s) {
 }
 
 // 回测上 GPU: 本机有且 Config 页选了
-bool use_gpu(const Ui &s) { return catalog::gpu() && s.opt.gpu; }
+bool use_gpu(const Ui &s) { return app::catalog::gpu() && s.opt.gpu; }
 // Tools 页有调用在跑 (含等研究员答)
 bool bench_busy(const Ui &s) { return (s.bench && s.bench->busy()) || (s.output && s.output->busy()); }
 
@@ -37,13 +37,13 @@ namespace {
 enum TabIdx {
   TAB_MINE = 0,
   TAB_TOOL0,
-  TAB_CONFIG = TAB_TOOL0 + static_cast<int>(kNum<Tool>),
+  TAB_CONFIG = TAB_TOOL0 + static_cast<int>(agent::app::kNum<agent::app::Tool>),
   TAB_COUNT
 };
 bool is_tool_tab(int idx) { return idx >= TAB_TOOL0 && idx < TAB_CONFIG; }
-Tool tool_of(int idx) {
+agent::app::Tool tool_of(int idx) {
   assert(is_tool_tab(idx));
-  return static_cast<Tool>(idx - TAB_TOOL0);
+  return static_cast<agent::app::Tool>(idx - TAB_TOOL0);
 }
 // 主栏子行名与各任务同为大驼峰: view_book → ViewBook, find.leaves → Find / Leaves (组工具多一层)
 std::string pascal(std::string_view id) {
@@ -60,11 +60,11 @@ std::string pascal(std::string_view id) {
 
 // 收齐的嗅探结果进表; 嗅探成功而当前后端所选模型不在表里 → 取表首 (失败则留着所选, 重嗅成功再核)
 void poll_sniff(Ui &s) {
-  for (const Backend b : kVals<Backend>) {
+  for (const Backend b : agent::app::kVals<Backend>) {
     if (!s.sniff.poll(b) || b != s.opt.backend || !s.sniff.got[b].error.empty())
       continue;
-    const std::vector<llm::Model> &ms = s.sniff.got[b].list;
-    if (std::none_of(ms.begin(), ms.end(), [&](const llm::Model &m) { return m.id == s.opt.model; }))
+    const std::vector<app::llm::Model> &ms = s.sniff.got[b].list;
+    if (std::none_of(ms.begin(), ms.end(), [&](const app::llm::Model &m) { return m.id == s.opt.model; }))
       s.opt.model = first_model(s, b);
   }
 }
@@ -81,12 +81,12 @@ void save_ui(Ui &s) { disk::save_json(disk::AgentUiFile, s.opt, s.opt_saved); }
 void ensure(Ui &s) {
   if (s.mine)
     return;
-  CheckTexts();
-  s.mine = std::make_unique<Mine>();
-  s.remote = std::make_unique<Remote>();
+  app::CheckTexts();
+  s.mine = std::make_unique<app::Mine>();
+  s.remote = std::make_unique<app::Remote>();
   load_ui(s);
   s.sniff.cancel.store(false, std::memory_order_relaxed);
-  for (const Backend b : kVals<Backend>)
+  for (const Backend b : agent::app::kVals<Backend>)
     sniff(s, b);
 }
 } // namespace
@@ -103,8 +103,8 @@ kit::TaskHandle CreateAgentTask() {
   handle.name = "Agent";
   handle.storage = state;
   handle.tabs = {"Mine"};
-  for (const Tool t : kVals<Tool>)
-    handle.tabs.push_back(std::string("Tools/") + def(def(t).cat()).cn + "/" + (def(t).grouped() ? pascal(def(def(t).box).id) + "/" + pascal(def(t).op()) : pascal(def(t).id)));
+  for (const agent::app::Tool t : agent::app::kVals<agent::app::Tool>)
+    handle.tabs.push_back(std::string("Tools/") + app::def(app::def(t).cat()).cn + "/" + (app::def(t).grouped() ? pascal(app::def(app::def(t).box).id) + "/" + pascal(app::def(t).op()) : pascal(app::def(t).id)));
   handle.tabs.push_back("Config");
 
   // 研究工具读特征库: 整个任务等流程就绪 (TaskState::ready) 才起 (会话台 / MCP 监听随首帧 Update 建)
@@ -116,7 +116,7 @@ kit::TaskHandle CreateAgentTask() {
       return;
     Ui &s = *state;
     ensure(s);
-    catalog::fit(data, s.opt.sc);
+    app::catalog::fit(data, s.opt.sc);
     poll_sniff(s);
     s.mine->update();
     if (s.bench)
@@ -147,7 +147,7 @@ kit::TaskHandle CreateAgentTask() {
       return s.bench && s.bench->running() == tool_of(idx) ? state::TaskStatus{state::TaskStatus::Kind::Busy, "running"} : state::TaskStatus{};
     if (idx != TAB_MINE)
       return {};
-    const Mine &m = *s.mine;
+    const agent::app::Mine &m = *s.mine;
     switch (m.phase()) {
     case Phase::None:
       return {};
@@ -156,7 +156,7 @@ kit::TaskHandle CreateAgentTask() {
     case Phase::Think:
       return {state::TaskStatus::Kind::Busy, m.remote() ? "awaiting" : "asking"};
     case Phase::Act:
-      return {state::TaskStatus::Kind::Busy, StepTag(m.step()) + (m.acting() ? std::string(" ") + def(m.acting()->call.tool).id : std::string())};
+      return {state::TaskStatus::Kind::Busy, agent::app::StepTag(m.step()) + (m.acting() ? std::string(" ") + app::def(m.acting()->call.tool).id : std::string())};
     case Phase::Choose:
       return {state::TaskStatus::Kind::Warn, "unanswered"};
     case Phase::Pause:

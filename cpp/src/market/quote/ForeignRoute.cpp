@@ -1,4 +1,4 @@
-#include "market/quote/ForeignService.hpp"
+#include "market/quote/ForeignRoute.hpp"
 
 #include "base/Mapped.hpp"
 #include "base/Profiler.hpp"
@@ -38,7 +38,7 @@ double wall_of(std::time_t t) {
 // 品种 k 在墙钟 (w0, w1) 碰到开市段 (竞价 / 连续; 段尾延 kSlack)
 bool open_in(size_t k, double w0, double w1) {
   bool on = false;
-  session_each(kForeignDefs[k].sess, w0 - ForeignService::kSlack, w1, true, [&](const SessSeg &g, double, double, int) {
+  session_each(kForeignDefs[k].sess, w0 - ForeignRoute::kSlack, w1, true, [&](const SessSeg &g, double, double, int) {
     on = on || g.kind == SessKind::Call || g.kind == SessKind::Trade;
   });
   return on;
@@ -59,7 +59,7 @@ bool due(size_t k, Lvl l, std::time_t seen, uint32_t gap, std::time_t now) {
     return true;
   const double w0 = wall_of(seen), w1 = wall_of(now);
   if (l == kL1m)
-    return now - seen >= ForeignService::kMinTick && open_in(k, w0 - kSettle / 60.0, w1);
+    return now - seen >= ForeignRoute::kMinTick && open_in(k, w0 - kSettle / 60.0, w1);
   if (l != kL1d)
     return false;
   if (w1 - w0 > 7 * kMinutes)
@@ -68,8 +68,8 @@ bool due(size_t k, Lvl l, std::time_t seen, uint32_t gap, std::time_t now) {
   const long n0 = static_cast<long>(std::floor(w0 / kMinutes)), n1 = static_cast<long>(std::floor(w1 / kMinutes));
   for (long n = n0 - 3; n <= n1; ++n) { // 交易日 n 的收盘落在其后至多 3 日内 (收盘时刻可过 24 时 + 钟差)
     const base::Ymd D = base::from_days(std::chrono::sys_days(std::chrono::days(n)));
-    const double c = wall_abs(D, d.close + tz_shift(d.tz, D)) + ForeignService::kSlack;
-    if (c > w0 && c <= w1 && open_in(k, c - ForeignService::kSlack - kMinutes, c - ForeignService::kSlack))
+    const double c = wall_abs(D, d.close + tz_shift(d.tz, D)) + ForeignRoute::kSlack;
+    if (c > w0 && c <= w1 && open_in(k, c - ForeignRoute::kSlack - kMinutes, c - ForeignRoute::kSlack))
       return true;
   }
   return false;
@@ -185,7 +185,7 @@ const Houses &houses() {
 } // namespace
 
 // 各族的 host 各一条连接, 用到才建 (一线程一份)
-struct ForeignService::Hosts {
+struct ForeignRoute::Hosts {
   std::map<std::string_view, data::api::sina::Client> by;
   data::api::sina::Client &at(const char *host) { return by.try_emplace(host, host).first->second; }
   // 品种 k 级 l (须 foreign_has) 的 K: 分钟 K 走族的 bars host (最近 n 根, 见 Client::fut_bars), 日 K 走 daily host; 没取到 → nullopt
@@ -196,27 +196,27 @@ struct ForeignService::Hosts {
   }
 };
 
-ForeignService::ForeignService() : own_(disk::path(disk::ForeignSeen).parent_path()) {
+ForeignRoute::ForeignRoute() : own_(disk::path(disk::ForeignSeen).parent_path()) {
   {
     std::lock_guard<std::mutex> lock(mu_);
     load();
   }
   publish();
   start(1);
-  snap_ = std::thread(&ForeignService::snap, this);
+  snap_ = std::thread(&ForeignRoute::snap, this);
   fillers_.reserve(kFillers);
   for (int k = 0; k < kFillers; ++k)
-    fillers_.emplace_back(&ForeignService::fill, this);
+    fillers_.emplace_back(&ForeignRoute::fill, this);
 }
 
-ForeignService::~ForeignService() {
+ForeignRoute::~ForeignRoute() {
   halt(cv_);
   snap_.join();
   for (std::thread &t : fillers_)
     t.join();
 }
 
-void ForeignService::state(RouteStatus &s) const {
+void ForeignRoute::state(RouteStatus &s) const {
   const Houses &H = houses();
   s.date = date_, s.sec = sec_;
   s.rows.resize(H.name.size());
@@ -234,7 +234,7 @@ void ForeignService::state(RouteStatus &s) const {
 // ---------------------------------------------------------------------------
 // 并入
 // ---------------------------------------------------------------------------
-void ForeignService::touch(size_t k, Lvl l, std::span<const LvlBar> got) {
+void ForeignRoute::touch(size_t k, Lvl l, std::span<const LvlBar> got) {
   KLine &q = k_[k][static_cast<size_t>(l)];
   const bool fresh = q.empty();
   const std::vector<LvlBar> c = kline_merge(q, got);
@@ -246,7 +246,7 @@ void ForeignService::touch(size_t k, Lvl l, std::span<const LvlBar> got) {
   store(k, l, c, fresh);
 }
 
-void ForeignService::take(const std::vector<data::api::sina::Tick> &ts) {
+void ForeignRoute::take(const std::vector<data::api::sina::Tick> &ts) {
   const base::Local l = base::local_now();
   date_ = l.date, sec_ = l.sec;
   const Wall now{l.date, l.sec / 60};
@@ -276,7 +276,7 @@ void ForeignService::take(const std::vector<data::api::sina::Tick> &ts) {
   }
 }
 
-void ForeignService::take(size_t k, Lvl l, const std::vector<data::api::sina::FutBar> &bars) {
+void ForeignRoute::take(size_t k, Lvl l, const std::vector<data::api::sina::FutBar> &bars) {
   std::vector<LvlBar> got;
   got.reserve(bars.size());
   for (const data::api::sina::FutBar &b : bars)
@@ -294,7 +294,7 @@ void ForeignService::take(size_t k, Lvl l, const std::vector<data::api::sina::Fu
   touch(k, l, got);
 }
 
-void ForeignService::relay(size_t k, Lvl l, uint32_t g) {
+void ForeignRoute::relay(size_t k, Lvl l, uint32_t g) {
   for (int c = l + 1; c < kL1d; ++c)
     if (foreign_has(k, static_cast<Lvl>(c))) {
       uint32_t &x = gap_[k][static_cast<size_t>(c)];
@@ -307,7 +307,7 @@ void ForeignService::relay(size_t k, Lvl l, uint32_t g) {
 // ---------------------------------------------------------------------------
 // 交接 / 发布
 // ---------------------------------------------------------------------------
-void ForeignService::bind(const ForeignHandoff &h) {
+void ForeignRoute::bind(const ForeignHandoff &h) {
   edit([&] {
     if (hand_ && *hand_ == h)
       return;
@@ -316,7 +316,7 @@ void ForeignService::bind(const ForeignHandoff &h) {
   });
 }
 
-void ForeignService::publish() {
+void ForeignRoute::publish() {
   const base::Ymd today = base::today_ymd(), first = base::add_days(today, 1 - kWindow);
   auto v = std::make_shared<ForeignView>();
   const std::shared_ptr<const Live> was = latest();
@@ -373,7 +373,7 @@ void ForeignService::publish() {
 // ---------------------------------------------------------------------------
 // 快照 / K
 // ---------------------------------------------------------------------------
-void ForeignService::snap() {
+void ForeignRoute::snap() {
   TraceThread("ForeignSnap");
   data::api::sina::Client c(data::api::sina::kQuoteHost, ip_pool().relay());
   snapping(
@@ -394,7 +394,7 @@ void ForeignService::snap() {
       [&](const std::vector<data::api::sina::Tick> &ts) { take(ts); });
 }
 
-void ForeignService::scan(std::time_t now) {
+void ForeignRoute::scan(std::time_t now) {
   for (int l = 0; l < kLvls; ++l)
     for (size_t k = 0; k < kForeigns; ++k) {
       const Lvl L = static_cast<Lvl>(l);
@@ -408,7 +408,7 @@ void ForeignService::scan(std::time_t now) {
   cv_.notify_all();
 }
 
-void ForeignService::fill() {
+void ForeignRoute::fill() {
   TraceThread("ForeignFill");
   Hosts h;
   while (true) {
@@ -453,7 +453,7 @@ void ForeignService::fill() {
   }
 }
 
-void ForeignService::stamp(size_t k, Lvl l, std::time_t t) {
+void ForeignRoute::stamp(size_t k, Lvl l, std::time_t t) {
   const size_t j = static_cast<size_t>(l);
   fetched_[k][j] = t, gap_[k][j] = 0;
   SeenRec &r = kSeen.row(map_.data(), k);
@@ -464,7 +464,7 @@ void ForeignService::stamp(size_t k, Lvl l, std::time_t t) {
 // ---------------------------------------------------------------------------
 // 落盘
 // ---------------------------------------------------------------------------
-void ForeignService::load() {
+void ForeignRoute::load() {
   for (size_t k = 0; k < kForeigns; ++k)
     for (int l = 0; l < kLvls; ++l) {
       const disk::Key key = key_of(k, static_cast<Lvl>(l));
@@ -522,7 +522,7 @@ void ForeignService::load() {
   ++disk_.files, disk_.bytes += map_.size();
 }
 
-void ForeignService::store(size_t k, Lvl l, std::span<const LvlBar> changed, bool fresh) {
+void ForeignRoute::store(size_t k, Lvl l, std::span<const LvlBar> changed, bool fresh) {
   const disk::Key key = key_of(k, l);
   const std::string s = fresh ? blob_of(k_[k][static_cast<size_t>(l)]) : bytes_of(changed);
   fresh ? disk::write(disk::ForeignK, key, s) : disk::extend(disk::ForeignK, key, s);

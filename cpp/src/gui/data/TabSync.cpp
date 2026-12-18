@@ -16,8 +16,8 @@
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
-#include "market/quote/ForeignService.hpp"
-#include "market/quote/StockService.hpp"
+#include "market/quote/ForeignRoute.hpp"
+#include "market/quote/StockRoute.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -331,9 +331,9 @@ struct RouteDef {
 };
 constexpr RouteDef kRouteDefs[market::quote::kRoutes] = {
     {"sina.live", "live", "分钟 K 补根", "当日分钟 K (快照合成 + 分钟 K 补根) + 五档, 只存行情日一天, output/data/quote/",
-     market::quote::StockService::kTick, market::quote::StockService::kIdleTick, ", 收完即停到下一段开"},
+     market::quote::StockRoute::kTick, market::quote::StockRoute::kIdleTick, ", 收完即停到下一段开"},
     {"sina.foreign", "foreign", "各级 K", "外盘各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K), 一品种一级一文件, 只并不删, 末次取到记 seen.bin, output/data/foreign/",
-     market::quote::ForeignService::kTick, market::quote::ForeignService::kTick, " (只取在市的); K 按时段表到点才取"},
+     market::quote::ForeignRoute::kTick, market::quote::ForeignRoute::kTick, " (只取在市的); K 按时段表到点才取"},
 };
 
 void route_chip(const RouteDef &d, const market::quote::RouteStatus *q) {

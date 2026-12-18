@@ -9,8 +9,8 @@
 #include "features/store/FeatureLib.hpp"
 #include "features/store/FeatureRead.hpp"
 #include "market/quote/BasketRow.hpp"
-#include "market/quote/Segment.hpp"      // 段 (个股 / 篮子两侧与外盘全史同一套)
-#include "market/quote/StockService.hpp" // 新浪归档
+#include "market/quote/Segment.hpp"    // 段 (个股 / 篮子两侧与外盘全史同一套)
+#include "market/quote/StockRoute.hpp" // 新浪归档
 
 #include <fcntl.h>
 #include <sys/mman.h>

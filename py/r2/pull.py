@@ -1,11 +1,11 @@
-"""Cloudflare R2 → output/ 增量拉取 (r2_sync.py 推送的对端; 纯标准库, 只需 python3)
+"""Cloudflare R2 → output/ 增量拉取 (push.py 推送的对端; 纯标准库, 只需 python3)
 
 云端  = R2 桶 BUCKET 下的 PREFIX, 布局同本地 output/; 凭据见 CONFIG
 比对  = 本地缺 → 新增; 大小不同 / mtime (秒) ≠ 云端 LastModified → 覆盖 (冲突以云端为准)
         落盘后 mtime 置为 LastModified, 下次即跳过; 只增不删, 本地多出的文件 (如重算的 features) 不动
 落盘  = <文件>.tmp 写完校验大小 → 置 mtime → 改名; 中断只留 .tmp, 重跑时该文件整个重下
 
-用法: python py/r2_pull.py
+用法: python py/r2/pull.py
 """
 
 import hashlib
@@ -30,7 +30,7 @@ ACCESS_KEY_ID = "f9ca88fe54ebda60fe3f7dff9682a839"
 SECRET_ACCESS_KEY = "9dd4812308286e5228018da839961829af15b77899613a8aa66bfe1149ca4185"
 BUCKET, PREFIX = "stk", "stk-output"
 
-OUTPUT = Path(__file__).resolve().parent.parent / "output"
+OUTPUT = Path(__file__).resolve().parents[2] / "output"
 WORKERS = 16  # 并发下载文件数
 PREVIEW = 20  # 覆盖清单最多打印条数
 

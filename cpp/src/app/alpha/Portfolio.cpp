@@ -9,19 +9,19 @@
 
 namespace alpha::app {
 
-std::vector<std::string> EntryPools(const std::vector<PortfolioEntry> &es) {
+std::vector<std::string> EntryPools(const std::vector<engine::PortfolioEntry> &es) {
   std::vector<std::string> seen;
-  for (const PortfolioEntry &e : es)
+  for (const engine::PortfolioEntry &e : es)
     if (std::find(seen.begin(), seen.end(), e.pool) == seen.end())
       seen.push_back(e.pool);
   return seen;
 }
 
-std::string EntryName(const PortfolioEntry &e, const std::string &name_cn) { return name_cn.empty() ? std::filesystem::path(e.file).stem().string() : name_cn; }
+std::string EntryName(const engine::PortfolioEntry &e, const std::string &name_cn) { return name_cn.empty() ? std::filesystem::path(e.file).stem().string() : name_cn; }
 
-std::string EntryLabel(const PortfolioEntry &e, const std::string &name_cn) { return EntryName(e, name_cn) + " (" + hold_name(e.hold) + ")"; }
+std::string EntryLabel(const engine::PortfolioEntry &e, const std::string &name_cn) { return EntryName(e, name_cn) + " (" + hold_name(e.hold) + ")"; }
 
-const PortfolioItem *ItemOf(const PortfolioState &ui, size_t i) {
+const engine::PortfolioItem *ItemOf(const PortfolioState &ui, size_t i) {
   return ui.items.size() == ui.entries.size() && ui.items[i].e.key() == ui.entries[i].key() ? &ui.items[i] : nullptr;
 }
 
@@ -31,7 +31,7 @@ int FindPortfolio(const PortfolioState &ui, const std::string &name) {
 }
 
 void LoadCurrent(PortfolioState &ui) {
-  ui.entries = ui.name.empty() ? std::vector<PortfolioEntry>{} : LoadPortfolio(ui.name);
+  ui.entries = ui.name.empty() ? std::vector<engine::PortfolioEntry>{} : engine::LoadPortfolio(ui.name);
   ui.items.clear();
   ++ui.items_gen;
   ui.sel = -1;
@@ -40,8 +40,8 @@ void LoadCurrent(PortfolioState &ui) {
 }
 void RelistPortfolios(PortfolioState &ui, const std::string &want) {
   ui.list.clear();
-  for (const std::string &n : ListPortfolios()) {
-    const std::vector<PortfolioEntry> es = LoadPortfolio(n);
+  for (const std::string &n : engine::ListPortfolios()) {
+    const std::vector<engine::PortfolioEntry> es = engine::LoadPortfolio(n);
     ui.list.push_back({.name = n, .pools = EntryPools(es), .n = es.size()});
   }
   ++ui.list_gen;

@@ -11,6 +11,6 @@ struct QuoteHub;
 
 namespace data::gui {
 
-kit::TaskHandle CreateDatabaseTask(std::shared_ptr<const market::app::QuoteHub> quote);
+kit::TaskHandle CreateDataTask(std::shared_ptr<const market::app::QuoteHub> quote);
 
 } // namespace data::gui

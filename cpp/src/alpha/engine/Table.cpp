@@ -1,7 +1,6 @@
 // Table — 见头文件. include 因子契约头 (rule/Label.hpp: hold_ok / close_entry), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Table.hpp"
 
-#include "app/state/SharedData.hpp"
 #include "base/Date.hpp"
 #include "base/Epoch.hpp"
 #include "features/store/FeatureLib.hpp"
@@ -263,7 +262,7 @@ std::shared_ptr<const FeatureTable> table_of(const Feature &feature, FactorLevel
   return v[lv];
 }
 
-bool MakeFactorScope(const state::SharedData &data, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
+bool MakeFactorScope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
   assert(ft && years >= 0);
   const FactorLevelId lv = ft->lv;
   sc = FactorScope{};
@@ -272,9 +271,9 @@ bool MakeFactorScope(const state::SharedData &data, std::shared_ptr<const Featur
   sc.dir = factor_dir_of(pool, lv);
   sc.ft = std::move(ft);
   sc.years = years;
-  sc.cost = data.config.cost;
+  sc.cost = cost;
   sc.gpu = gpu;
-  if (data.asset.items.empty())
+  if (!axis_ready)
     return false; // 资产轴未就绪 (数据库未扫), 读不了特征库
   sc.libs = factor_libs(pool);
   return sc.libs[label_lib(pool_id(pool))].ready(); // 标签库未建 → false; 叶所在库未建由评估域报 (span_of)

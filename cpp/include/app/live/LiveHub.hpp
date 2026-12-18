@@ -129,8 +129,8 @@ struct Fund {
                         Keep,
                         Out };
   struct Fac {
-    alpha::app::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
-    std::string key;              // 落盘键 = 组合名 + "|" + 条目键
+    alpha::engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
+    std::string key;                 // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
     std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
     double in() const { return e.in(); }   // 进线: 池内前 in

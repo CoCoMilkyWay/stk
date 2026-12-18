@@ -42,7 +42,7 @@ alpha::engine::FactorDir candidates(const Scope &sc, bool test) {
 
 std::optional<alpha::engine::FactorScope> fscope_of(const state::SharedData &data, const std::shared_ptr<const alpha::engine::FeatureTable> &ft, const Scope &sc) {
   alpha::engine::FactorScope fsc;
-  if (!alpha::engine::MakeFactorScope(data, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
+  if (!alpha::engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
     return std::nullopt;
   return fsc;
 }
@@ -288,7 +288,7 @@ struct Desk::Impl {
 
   alpha::engine::FactorScope factor_scope(bool gpu) const {
     alpha::engine::FactorScope fsc;
-    [[maybe_unused]] const bool ok = alpha::engine::MakeFactorScope(*data, ft(), sc.pool, sc.years, gpu, fsc);
+    [[maybe_unused]] const bool ok = alpha::engine::MakeFactorScope(!data->asset.items.empty(), data->config.cost, ft(), sc.pool, sc.years, gpu, fsc);
     assert(ok && "会话内作用域已就绪");
     fsc.dir = dir;
     return fsc;

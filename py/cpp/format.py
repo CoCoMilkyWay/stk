@@ -6,8 +6,8 @@ Uses the same clang-format binary that clangd delegates to, so the result
 matches Cursor's right-click "Format Document" (both read cpp/.clang-format).
 
 Usage:
-    python py/app/cpp/format.py            # format in place
-    python py/app/cpp/format.py --dry-run  # only list files that would change
+    python py/cpp/format.py            # format in place
+    python py/cpp/format.py --dry-run  # only list files that would change
 """
 
 import os

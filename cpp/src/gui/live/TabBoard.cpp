@@ -767,7 +767,7 @@ void sel_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
       for (const live::app::Fund::Pool &p : hub.fund().pools)
         for (const live::app::Fund::Strat &s : p.strats)
           have.insert(s.name);
-      for (const std::string &n : alpha::app::ListPortfolios())
+      for (const std::string &n : alpha::engine::ListPortfolios())
         if (!have.contains(n) && ImGui::Selectable(n.c_str()))
           hub.add_strat(n);
       ImGui::EndCombo();
