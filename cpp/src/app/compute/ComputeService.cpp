@@ -81,7 +81,7 @@ features::PerLib<LibPlan> plan_libs(const state::SharedData &data) {
     if (p.lib.ready()) {
       std::ranges::copy_if(p.lib.dates, std::back_inserter(landed), [&](base::Ymd d) { return features::store::Reader::has_date(l, d); });
       p.done = landed.size();
-      p.resumable = resumable(p.lib);
+      p.resumable = features::compute::resumable(p.lib);
     }
     p.plan = source[p.lib.tier()];
     if (const auto up = features::store::lib_parent(l)) {
@@ -108,7 +108,7 @@ LibRun lib_run(features::LibId id, std::vector<base::Ymd> plan, bool resume) {
   }
   if (resume) {
     r.old = features::store::load_lib(id);
-    assert(resumable(r.old) && "续算: 库没有对得上的续算点 (先全量)");
+    assert(features::compute::resumable(r.old) && "续算: 库没有对得上的续算点 (先全量)");
     assert(r.lib.dates.size() > r.old.dates.size() && std::equal(r.old.dates.begin(), r.old.dates.end(), r.lib.dates.begin()) &&
            "续算: 库日期轴须是规划的真前缀");
     r.tail = std::min(r.old.dates.size(), features::compute::tier_ops(r.lib.tier()).pend_days);

@@ -364,7 +364,7 @@ void drift_day(const PriceStore &st, size_t i, base::Ymd d, base::Ymd next, rule
   for (const RowAt &r : sg->rows())
     if (r.day >> j & 1)
       rel[r.key] = rel_of(sg->day(r, j));
-  drift(tm, d, next, rel);
+  features::pool::drift(tm, d, next, rel);
 }
 
 // 一侧的首日 (只定成员, 无根): 空段
