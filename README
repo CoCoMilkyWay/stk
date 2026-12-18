@@ -559,7 +559,7 @@ stk/
 │   │       │   └── TaskSettings.hpp                    # 🖥️ 设置: settings.json 的编辑面 (数据 / L2 归档 / 交易成本 / 只读四节); 改完即落盘, 落了盘即进程内重启
 │   │       ├── data/                                   # 🖥️ 数据库管理
 │   │       │   ├── TaskData.hpp                        # 🖥️ 数据库任务主界面
-│   │       │   ├── TabSync.hpp                         # 🖥️ 数据源状态与同步入口 (一道一张分表: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯 + 新浪当日两路 内盘 ⇄ 外盘, 同一画法) + 核对
+│   │       │   ├── TabSync.hpp                         # 🖥️ 数据源状态与同步入口: 上 = 同形两卡 Sync ⇄ Audit (状态 · 操作 + 进度 · 读数), 下 = 表清单 (一道一组: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯 + 新浪当日两路 A 股 ⇄ 外盘; 各组同 ID 表联动列宽, 表头一份, 读法挂表头悬停)
 │   │       │   ├── TabEncode.hpp                       # 🖥️ L2 覆盖检查 / 文件核查 / 编码
 │   │       │   └── TabCalendar.hpp                     # 🖥️ 交易日历格: 除权除息 / 节假日 / 回测区间 / L2 覆盖
 │   │       ├── compute/                                # 🖥️ 特征计算 (Beta / Alpha 的 Compute 页同一份)
