@@ -5,14 +5,85 @@
 // =============================================================================
 //   阈值 NB = NFIX + NQ 个, 输出槽序固定 (前 NFIX 固定, 后 NQ 分位); 当日生效阈值合并升序, slot(k) 记升序第 k 个的输出槽.
 //   每笔 bucket(a) = 满足 "a ≥ 阈值" 的个数 0..n(); "≥ 第 k 个阈值" ⇔ 桶 ≥ k+1, 消费方 flush 时按桶做后缀和 / 分派.
-//   分位: 每日一只 KLL (log a), roll() 归档 + 取历史各日分位均值 → 首日无历史, n() = NFIX, q 轴槽消费方归 0.
-//   用法: add(a) 逐样本 (a > 0), flush_batch() 每分钟, roll() 每日 reset. 使用方: TradeSize (单笔成交额), OrderQuad (委托申报额).
+//   分位 (DailyQuantile): 当日一只 Kll (ln a), 归档 = 当日 NQ 个分位 (Kll::quantile) 入日环 (sketch 换新), 阈值 = 前 N_DAYS 日各日分位的均值;
+//     首日无历史 → n() = NFIX, q 轴槽消费方归 0.
+//   用法: add(a) 逐样本 (a > 0), flush_batch() 每分钟入 sketch, roll() 每日 reset. 使用方: TradeSize (单笔成交额), OrderQuad (委托申报额).
+//   续算点 (snap): 当日先归档 (早于次日 roll 归档, 结果相同), 记录只有日环分位 —— sketch 不入快照.
 // =============================================================================
 
-#include "math/distribution/DailyQuantile.hpp"
+#include "math/distribution/Kll.hpp"
+
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <utility>
+#include <vector>
+
+// 前 N_DAYS 日分位 (日更, 节点自持的短周期因果基准)
+template <size_t NQ, size_t N_DAYS>
+class DailyQuantile {
+  static constexpr size_t kK = 128, kRes = 128; // u 网格 1/127, P98 落在网格内插
+
+public:
+  explicit DailyQuantile(const float (&probs)[NQ]) : cur_(kK, kRes) {
+    for (size_t i = 0; i < NQ; ++i)
+      probs_[i] = probs[i];
+    buf_.reserve(1024);
+  }
+
+  inline void add(float x) { buf_.push_back(x); }
+  inline void flush_batch() {
+    cur_.add(buf_);
+    buf_.clear();
+  }
+
+  // 跨日: 归档当日, 阈值 ← 历史各日分位均值 (新 → 老累加); 返回是否有可用阈值
+  bool roll(float (&thr)[NQ]) {
+    archive();
+    if (n_days_ == 0)
+      return false;
+    float sum[NQ] = {};
+    for (size_t i = 0; i < n_days_; ++i) {
+      const float (&q)[NQ] = q_[(write_ + N_DAYS - 1 - i) % N_DAYS];
+      for (size_t j = 0; j < NQ; ++j)
+        sum[j] += q[j];
+    }
+    const float inv = 1.0f / static_cast<float>(n_days_);
+    for (size_t j = 0; j < NQ; ++j)
+      thr[j] = sum[j] * inv;
+    return true;
+  }
+
+  template <class Ar>
+  void snap(Ar &ar) {
+    if constexpr (!Ar::kLoad)
+      archive();
+    assert(cur_.empty() && buf_.empty() && "续算点: 当日 sketch 须已归档");
+    ar(q_);
+    ar(write_);
+    ar(n_days_);
+  }
+
+private:
+  // 当日 sketch (含未入批样本) 折成分位入日环, sketch 换新; 空 sketch 不入
+  void archive() {
+    flush_batch();
+    if (cur_.empty())
+      return;
+    for (size_t j = 0; j < NQ; ++j)
+      q_[write_][j] = cur_.quantile(probs_[j]);
+    cur_ = math::Kll(kK, kRes);
+    write_ = (write_ + 1) % N_DAYS;
+    if (n_days_ < N_DAYS)
+      ++n_days_;
+  }
+
+  float probs_[NQ];
+  math::Kll cur_;
+  float q_[N_DAYS][NQ] = {}; // 日环: 各日 ln 分位 (q_[write_ − 1] = 最近一日)
+  size_t write_ = 0, n_days_ = 0;
+  std::vector<float> buf_;
+};
 
 template <size_t NFIX, size_t NQ, size_t N_DAYS>
 class SizeThresholds {

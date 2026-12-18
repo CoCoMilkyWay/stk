@@ -276,7 +276,7 @@ struct BufStat {
   float hold[factor::stat::kBufRowN][factor::stat::kBufs] = {};
 };
 inline constexpr double kBufMinHold = 5.0; // 日均持仓不足此只数的本不参与比较 (因子表 / Inspect 的名次与最优格, Agent 的缓冲多头最优本)
-// 因子表迷你 PDF: Inspect 同款 KLL PDF (AggPdf) 线性插值到 [lo, hi] 上等距 kMiniPdfPts 点, y 按峰值归一到 [0, 1]; lo == hi → 无 (不画)
+// 因子表迷你 PDF: Inspect 同款 Kll PDF (AggPdf) 线性插值到 [lo, hi] 上等距 kMiniPdfPts 点, y 按峰值归一到 [0, 1]; lo == hi → 无 (不画)
 inline constexpr int kMiniPdfPts = 32;
 struct MiniPdf {
   float lo = 0.f, hi = 0.f;
@@ -302,11 +302,12 @@ inline constexpr int kNavExcess = kNavLayers + kNavLs;
 inline constexpr int layer_tail(int e, int j) { return factor::stat::kGroups + e * kTails + j; }
 // alpha 分布 (Inspect 左下右半图 / Run 落因子表小图, 同一份 Probe alpha_dist): 样本 = 池内有效格 (rx 有效 ∧ alpha 有效), 组号 = grp_of(rx)
 // (与 Stat 同一组); 取值 = 规范串的值 (前导 '-' 即 −alpha, 组随之倒序, 与 oriented 同读法). 与持有期无关
+inline constexpr float kAlphaTail = 0.004f; // 截尾分位: [P0.4, P99.6]
 struct AlphaDist {
   AggPdf pdf;                                         // 截尾 [lo, hi] 内样本的 PDF (255 点全落在主体上, 重尾不压扁); 只画图, 矩不用它
   uint64_t n = 0;                                     // 全体样本数 (不截尾, 下同)
   float mean = 0.f, sd = 0.f, skew = 0.f, kurt = 0.f; // 全体矩
-  float lo = 0.f, hi = 0.f;                           // 截尾范围 = 全体 ICDF 首末内点 (≈ 0.4% / 99.6% 分位)
+  float lo = 0.f, hi = 0.f;                           // 截尾范围 = 全体的 kAlphaTail / 1 − kAlphaTail 分位
   float bound[factor::stat::kGroups - 1] = {};        // G_k | G_{k+1} 边界 = 逐行 (G_k 最大值 + G_{k+1} 最小值) / 2 的行平均 (TS 口径组间交叠, 仅示意)
   float share[factor::stat::kGroups] = {};            // 组占全体比例
   float gmean[factor::stat::kGroups] = {};            // 组均值

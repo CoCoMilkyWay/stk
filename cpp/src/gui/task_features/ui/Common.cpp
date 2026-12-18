@@ -135,7 +135,7 @@ ImVec4 GetNanInfPctColor(float pct) {
   return ImVec4(0.2f, 0.8f, 0.4f, 1.0f);
 }
 
-void RenderIntegrity(const analysis::Integrity &it) {
+void RenderIntegrity(const Integrity &it) {
   auto item = [](const char *name, size_t n, const ImVec4 &color, float pct) {
     ImGui::Text("%s: %zu (", name, n);
     ImGui::SameLine(0, 0);

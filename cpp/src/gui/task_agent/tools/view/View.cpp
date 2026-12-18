@@ -5,8 +5,7 @@
 #include "gui/task_agent/tools/Feed.hpp"
 
 #include "features/Panel/Fund.hpp"
-#include "math/stationary/ADF.hpp"
-#include "math/stationary/KPSS.hpp"
+#include "math/stationary/Verdict.hpp"
 
 namespace GUI::Agent {
 
@@ -59,9 +58,8 @@ double explained(const std::vector<double> &x, const std::vector<int> &g, int G)
 } // namespace
 
 void Acc::merge(const Acc &o) {
-  math::MeanSd::merge(o);
-  in += o.in, inv += o.inv, nan += o.nan, ninf += o.ninf, pinf += o.pinf, zero += o.zero, cage_n += o.cage_n, cage_miss += o.cage_miss;
-  lo = std::min(lo, o.lo), hi = std::max(hi, o.hi), ints = ints && o.ints;
+  merge_from(o);
+  mom.merge(o.mom);
   smp.insert(smp.end(), o.smp.begin(), o.smp.end());
 }
 
@@ -120,7 +118,7 @@ std::vector<ViewRes::Dist> Scan::dists() const {
   std::vector<ViewRes::Dist> v;
   for (const Term &it : items)
     if (!it.leaf && it.err.empty()) {
-      ViewRes::Dist d{it.tag, {}, it.acc.lo, it.acc.hi};
+      ViewRes::Dist d{it.tag, {}, it.acc.val_min, it.acc.val_max};
       std::vector<double> sorted = it.acc.smp;
       std::sort(sorted.begin(), sorted.end());
       d.hist = hist_of(sorted, d.lo, d.hi);
@@ -169,27 +167,14 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
           const size_t k = base + static_cast<size_t>(a);
           if (!gate[k])
             continue;
-          ++q.in;
-          if (!pl->m[k]) {
-            ++q.inv;
+          ++q.n_total;
+          if (!pl->m[k] || !q.add(pl->v[k]))
             continue;
-          }
-          const double v = pl->v[k];
-          if (std::isnan(v)) {
-            ++q.nan;
-            continue;
-          }
-          if (std::isinf(v)) {
-            ++(v > 0 ? q.pinf : q.ninf);
-            continue;
-          }
-          q.add(v), q.zero += v == 0.0, q.lo = std::min(q.lo, v), q.hi = std::max(q.hi, v);
-          q.ints = q.ints && v == std::round(v);
+          const float v = pl->v[k];
           if ((gu + static_cast<size_t>(a)) % stride == 0)
             q.smp.push_back(v);
           if (leaf)
-            if (const double up = px(LimUp, t, a), dn = px(LimDn, t, a); std::isfinite(up) && std::isfinite(dn) && up > 0 && dn > 0)
-              ++q.cage_n, q.cage_miss += v < dn * 0.995 || v > up * 1.005;
+            q.cage(v, static_cast<float>(px(LimDn, t, a)), static_cast<float>(px(LimUp, t, a)));
         }
       }
     });
@@ -225,8 +210,7 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
     std::vector<size_t> t_st(static_cast<size_t>(nt), 0), t_ok(static_cast<size_t>(nt), 0);
     F.S.ex.rows(A, [&](int a0, int a1, int tid) {
       const size_t ut = static_cast<size_t>(tid);
-      math::stationary::ADFWorkspace aw;
-      math::stationary::KPSSWorkspace kw;
+      math::stationary::VerdictWorkspace sw;
       std::vector<float> ys;
       for (int a = a0; a < a1; ++a) {
         const size_t ua = static_cast<size_t>(a);
@@ -267,10 +251,8 @@ void Scan::chunk(const ChunkView &cv, Engine::Lease &F) {
               ys.push_back(pl->v[k]);
           if (ys.size() < static_cast<size_t>(kStatRows))
             continue;
-          const auto ad = math::stationary::adf_test(ys, 4, aw);
-          const auto kp = math::stationary::kpss_test(ys, -1, kw);
-          if (ad.valid && kp.valid)
-            ++t_st[ut], t_ok[ut] += ad.pvalue < 0.05f && kp.pvalue > 0.05f;
+          if (const math::stationary::Verdict v = math::stationary::verdict(ys, sw); v.valid)
+            ++t_st[ut], t_ok[ut] += v.both();
         }
       }
     });
@@ -433,48 +415,40 @@ std::string cat2_of(const Term &it, const Engine::FeatureTable &ft) {
   if (it.leaf) {
     const Engine::FeatCol &c = ft.x.leaves[it.id];
     const FeatureMetadata &m = ft.feature->meta(c.tier).features[c.level][c.col];
-    if (std::string_view(m.cat_l2) != "AUTO")
+    if (cat2_manual(m))
       return m.cat_l2;
     cs = m.data_type == FeatureDataType::CS;
   }
-  if (a.n == 0)
+  if (a.n_valid == 0)
     return "— (无有效值)";
-  if (a.cage_n > 0 && a.cage_miss == 0)
-    return "price";
-  const double mx = std::max(std::fabs(a.lo), std::fabs(a.hi));
-  if (a.ints && mx < 1024.0) {
-    std::vector<double> u = a.smp;
-    std::sort(u.begin(), u.end());
-    u.erase(std::unique(u.begin(), u.end()), u.end());
-    return u.size() <= 20 ? "flag (只有 " + std::to_string(u.size()) + " 种取值)" : std::string("flag");
-  }
-  if (cs && a.lo >= 0.0 && a.hi <= 1.0)
-    return "rank";
-  if (mx <= 100.0)
-    return a.lo >= 0.0 ? "ratio_pos" : a.hi <= 0.0 ? "ratio_neg"
-                                                   : "ratio";
-  return "raw";
+  const Cat2 c = cat2_detect(a, cs);
+  if (c != Cat2::Flag)
+    return kCat2Names[static_cast<size_t>(c)];
+  std::vector<double> u = a.smp;
+  std::sort(u.begin(), u.end());
+  u.erase(std::unique(u.begin(), u.end()), u.end());
+  return u.size() <= 20 ? "flag (只有 " + std::to_string(u.size()) + " 种取值)" : std::string("flag");
 }
 
-std::string stats6(const Acc &a) {
-  if (!a.n)
+std::string stats6(const Acc &a, std::string (*num)(double)) {
+  if (!a.n_valid)
     return "—";
   std::vector<double> v = a.smp;
-  const double m = a.mean(), s = a.sd();
-  return d2(a.lo) + "," + d2(m - s) + "," + d2(m) + "," + d2(math::median(v)) + "," + d2(m + s) + "," + d2(a.hi);
+  const double m = a.mom.mean(), s = a.mom.sd();
+  return num(a.val_min) + "," + num(m - s) + "," + num(m) + "," + num(math::median(v)) + "," + num(m + s) + "," + num(a.val_max);
 }
 
 std::string bad5(const Acc &a) {
-  const double in = static_cast<double>(a.in);
-  return pc0(static_cast<double>(a.inv), in) + "," + pc0(static_cast<double>(a.nan), in) + "," + pc0(static_cast<double>(a.zero), static_cast<double>(a.n)) + "," +
-         pc0(static_cast<double>(a.ninf), in) + "," + pc0(static_cast<double>(a.pinf), in) + "%";
+  const double in = static_cast<double>(a.n_total);
+  return pc0(static_cast<double>(a.n_invalid()), in) + "," + pc0(static_cast<double>(a.n_nan), in) + "," + pc0(static_cast<double>(a.n_zero), static_cast<double>(a.n_valid)) + "," +
+         pc0(static_cast<double>(a.n_neg_inf), in) + "," + pc0(static_cast<double>(a.n_pos_inf), in) + "%";
 }
 
 std::string pdf(const Acc &a, bool centered) {
-  if (!a.n || a.smp.empty())
+  if (!a.n_valid || a.smp.empty())
     return "—";
   const int B = centered ? kPdfBins + 1 : kPdfBins;
-  const double R = std::max(std::fabs(a.lo), std::fabs(a.hi)), lo = centered ? -R : a.lo, hi = centered ? R : a.hi;
+  const double R = std::max(std::fabs(a.val_min), std::fabs(a.val_max)), lo = centered ? -R : a.val_min, hi = centered ? R : a.val_max;
   std::vector<double> h(static_cast<size_t>(B), 0.0);
   for (const double x : a.smp)
     h[static_cast<size_t>(hi > lo ? std::clamp(static_cast<int>((x - lo) / (hi - lo) * B), 0, B - 1) : B / 2)] += 1.0;
@@ -529,7 +503,7 @@ void dist_parts(Page &pg, const Scan &s) {
     const FeatureMetadata &m = ft.feature->meta(c.tier).features[c.level][c.col];
     const std::string_view c1 = m.cat_l1;
     lt.rows.push_back({it.tag, "`" + it.raw + "`", it.used, m.name_cn, m.name_en, m.data_type == FeatureDataType::CS ? "CS" : "TS", std::string(c1.substr(c1.rfind('/') + 1)), cat2_of(it, ft),
-                       bad5(it.acc), stats6(it.acc), pdf(it.acc, false), "$" + std::string(m.formula) + "$"});
+                       bad5(it.acc), stats6(it.acc, d2), pdf(it.acc, false), "$" + std::string(m.formula) + "$"});
   }
   if (lt.rows.empty())
     pg.bullets({"没有算成的表达式, 没有叶可列"});
@@ -550,7 +524,7 @@ void dist_parts(Page &pg, const Scan &s) {
     if (!it.err.empty())
       et.rows.push_back({it.tag, "— (没算成, 原因见表达式)", "—", "—", "—"});
     else
-      et.rows.push_back({it.tag, bad5(it.acc), stats6(it.acc), pdf(it.acc, factor && it.feat == 0), var3(it, seg)});
+      et.rows.push_back({it.tag, bad5(it.acc), stats6(it.acc, d2), pdf(it.acc, factor && it.feat == 0), var3(it, seg)});
   }
   pg.table(std::move(et)).plot(2);
 }
@@ -646,7 +620,7 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
   Tab at{{"表达式", "行业解释度", "市值解释度", "两端常驻", "最偏行业"}, {}};
   for (const size_t i : ex) {
     const Term &it = s.items[i];
-    const double sd = it.acc.sd();
+    const double sd = it.acc.mom.sd();
     struct B {
       int g;
       double z;
@@ -690,7 +664,7 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<misc::Ymd> &date
       continue;
     }
     if (!std::isfinite(acf_of(it, 0))) {
-      mt.rows.push_back({it.tag, it.acc.n == 0 ? "— (无有效值)" : "— (各票自身恒值)", "—", "—", "—"});
+      mt.rows.push_back({it.tag, it.acc.n_valid == 0 ? "— (无有效值)" : "— (各票自身恒值)", "—", "—", "—"});
       continue;
     }
     int half = -1;
@@ -837,8 +811,8 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
     const char *where = !std::isfinite(v.asset) ? "" : v.asset >= v.day && v.asset >= v.intra ? "资产间"
                                                    : v.day >= v.intra                         ? "日间"
                                                                                               : "日内";
-    const double share = std::max({v.asset, v.day, v.intra}), zero = it.acc.n ? static_cast<double>(it.acc.zero) / static_cast<double>(it.acc.n) : 0.0;
-    R.keys.push_back(it.tag + " " + it.raw + ": " + cat2_of(it, *env.fsc.ft) + " · 有效 " + text::pct(it.acc.in ? static_cast<double>(it.acc.n) / static_cast<double>(it.acc.in) : kNaN) +
+    const double share = std::max({v.asset, v.day, v.intra}), zero = it.acc.n_valid ? static_cast<double>(it.acc.n_zero) / static_cast<double>(it.acc.n_valid) : 0.0;
+    R.keys.push_back(it.tag + " " + it.raw + ": " + cat2_of(it, *env.fsc.ft) + " · 有效 " + text::pct(it.acc.n_total ? static_cast<double>(it.acc.n_valid) / static_cast<double>(it.acc.n_total) : kNaN) +
                      (zero >= kZeroNote ? " · 零值 " + fmt("%.1f%%", zero * 100.0) : std::string()) +
                      (std::isfinite(share) ? std::string(" · 方差主要在") + where + " (" + text::pct(share) + ")" : std::string()));
   }

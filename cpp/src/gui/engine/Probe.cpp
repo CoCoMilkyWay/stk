@@ -138,15 +138,15 @@ void alpha_dist(misc::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
   const bool rev = d == factor::stat::kRev;
   const auto ok = [&](size_t i) { return rx[i] != factor::stat::kRankNone && m[i] != 0; };
   const auto val = [&](size_t i) { return rev ? -v[i] : v[i]; };
-  std::vector<KLLcache> kll;
+  std::vector<math::Kll> kll;
   const auto sketch_begin = [&] {
     kll.clear();
     for (int i = 0; i < nt; ++i)
       kll.emplace_back(kAggKllCapacity, kAggKllResolution);
   };
-  const auto sketch_end = [&]() -> KLLcache & {
+  const auto sketch_end = [&]() -> math::Kll & {
     for (int i = 1; i < nt; ++i)
-      kll[0].mergeWith(kll[static_cast<size_t>(i)]);
+      kll[0].merge(kll[static_cast<size_t>(i)]);
     return kll[0];
   };
   struct Acc {
@@ -179,7 +179,7 @@ void alpha_dist(misc::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
         s += x;
         buf.push_back(x);
         if (buf.size() == kBuf) {
-          kll[static_cast<size_t>(tid)].addBatch(buf);
+          kll[static_cast<size_t>(tid)].add(buf);
           buf.clear();
         }
       }
@@ -197,22 +197,19 @@ void alpha_dist(misc::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
       row_mean[static_cast<size_t>(t)] = n > 0 ? static_cast<float>(s / n) : 0.f;
     }
     if (!buf.empty())
-      kll[static_cast<size_t>(tid)].addBatch(buf);
+      kll[static_cast<size_t>(tid)].add(buf);
   });
-  const KLLcache &all = sketch_end();
+  const math::Kll &all = sketch_end();
   o = AlphaDist{};
-  o.n = all.totalCount();
+  o.n = all.count();
   if (o.n < 3)
     return;
-  o.mean = static_cast<float>(all.mean());
-  o.sd = static_cast<float>(std::sqrt(std::max(0.0, static_cast<double>(all.var()))));
-  o.skew = static_cast<float>(all.skew());
-  o.kurt = static_cast<float>(all.kurt());
-  {
-    const auto q = all.exportICDF();
-    assert(q.n >= 4);
-    o.lo = q.y[1], o.hi = q.y[q.n - 2];
-  }
+  const math::Kll::Moments &mo = all.moments();
+  o.mean = static_cast<float>(mo.mean);
+  o.sd = static_cast<float>(std::sqrt(std::max(0.0, mo.var)));
+  o.skew = static_cast<float>(mo.skew);
+  o.kurt = static_cast<float>(mo.kurt);
+  o.lo = all.quantile(kAlphaTail), o.hi = all.quantile(1.0f - kAlphaTail);
   Acc tot;
   for (const Acc &c : acc)
     for (int k = 0; k < K; ++k) {
@@ -243,12 +240,12 @@ void alpha_dist(misc::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
         continue;
       buf.push_back(x);
       if (buf.size() == kBuf) {
-        kll[static_cast<size_t>(tid)].addBatch(buf);
+        kll[static_cast<size_t>(tid)].add(buf);
         buf.clear();
       }
     }
     if (!buf.empty())
-      kll[static_cast<size_t>(tid)].addBatch(buf);
+      kll[static_cast<size_t>(tid)].add(buf);
   });
   o.pdf.fill(sketch_end(), 3);
 }

@@ -12,8 +12,9 @@
 //     连坏 (成过一次即清零) 到第 2 个起, 提下一个前先等 kCool · 2^(n − 2), 至多 kCoolCap (新浪整体不通时不白烧 IP); 提取失败隔 kRetry 再试.
 //   提取一次只一个线程在提 (不持锁), 别的线程等它提完照用. 换了出口即告诉登记过的请求方 (listen), 等着的即刻重试.
 //   当前出口 (IP / 直连) 的请求数 / 其中成功随出口清零, 进状态.
-//   落盘 output/data/quote/ip_pool.json (本机运行态, 不进库): 当前 IP / 其提取与到期时刻 / 其请求数与成功数 / 今日已提 / 其中判坏 / 订单余量;
-//     状态每变即整份原子重写 (只请求计数变至多隔 10s 一写); 构造即读回, 未到期的 IP 照用 (重启不另耗 IP)
+//   落盘 output/data/quote/ip_pool.json (本机运行态, 不进库): 当前 IP / 其提取与到期时刻 / 其请求数与成功数 / 今日已提 / 其中判坏 / 余量及其口径 (订单 / 今日);
+//     状态每变即整份原子重写 (只请求计数变至多隔 10s 一写); 构造即读回, 未到期的 IP 照用 (重启不另耗 IP);
+//     首个请求前向快代理核对一次 (同提取, 不耗 IP): 读回的 IP 的剩余时长 (kdl secs, 以它为准) + 余量 (kdl left; 不必等到提取才知道)
 #pragma once
 
 #include "api/kdl/client.hpp"
@@ -90,7 +91,8 @@ private:
   // 以下 mu_
   mutable std::mutex mu_;
   std::condition_variable cv_; // 提取完 (fetching_ 落下)
-  bool fetching_ = false;      // 有线程在提
+  bool fetching_ = false;      // 有线程在提 / 在核对
+  bool checked_ = false;       // 已核对过 (首个 hop: 盘上读回的 IP 的剩余时长 + 余量)
   Mode mode_ = Mode::Direct;
   std::string addr_;                         // 当前 IP "ip:port" (Mode::Ip; 余态空)
   std::time_t got_ = 0, expire_ = 0;         // 当前出口起用 (IP = 提取) / IP 到期的时刻 (Mode::Ip)
@@ -102,7 +104,8 @@ private:
   std::time_t hold_ = 0;                     // 此前不提 (冷却 / 提取失败)
   misc::Ymd date_ = 0;                       // 今日计数所属日
   int used_ = 0, bad_ = 0;                   // 今日已提 / 其中判坏
-  int left_ = -1;                            // 订单余量
+  int left_ = -1;                            // 余量 (末次提取的回包)
+  bool daily_ = false;                       // 余量是今日的 (否 = 整张订单的)
   std::string why_;                          // 末次提取失败的原因
   mutable std::time_t saved_ = 0;            // 末次落盘
 };

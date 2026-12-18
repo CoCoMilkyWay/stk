@@ -1,6 +1,6 @@
 #pragma once
 
-#include "math/distribution/KLLcache.hpp"
+#include "math/distribution/Kll.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// PDF 发布快照: KLL 导出成品 (矩 + R−1 点折线), UI 零计算只画
+// PDF 发布快照: Kll 导出成品 (矩 + R−1 点折线), UI 零计算只画
 template <size_t R>
 struct PdfSnap {
   uint64_t n = 0; // 累积样本数
@@ -20,18 +20,19 @@ struct PdfSnap {
   float sd() const { return std::sqrt(std::max(0.0f, var)); }
 
   // n > 0 → 矩; n ≥ min_samples → PDF 折线; 否则 n_pts = 0
-  void fill(const KLLcache &kll, size_t min_samples) {
-    n = kll.totalCount();
+  void fill(const math::Kll &kll, size_t min_samples) {
+    n = kll.count();
     n_pts = 0;
     if (n == 0)
       return;
-    mean = static_cast<float>(kll.mean());
-    var = static_cast<float>(kll.var());
-    skew = static_cast<float>(kll.skew());
-    kurt = static_cast<float>(kll.kurt());
+    const math::Kll::Moments &m = kll.moments();
+    mean = static_cast<float>(m.mean);
+    var = static_cast<float>(m.var);
+    skew = static_cast<float>(m.skew);
+    kurt = static_cast<float>(m.kurt);
     if (n < min_samples)
       return;
-    const auto pdf = kll.exportPDF();
+    const math::Kll::Line pdf = kll.pdf();
     assert(pdf.n <= x.size());
     n_pts = static_cast<uint32_t>(pdf.n);
     std::copy_n(pdf.x, pdf.n, x.data());

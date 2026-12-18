@@ -14,14 +14,14 @@
 
 #include "define/CBuffer.hpp"
 #include "features/DataDefine.hpp"
-#include "features/Node/Common/Basic/DayWin.hpp"
+#include "features/Node/Common/Stat/DayWin.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
 class DayRet {
   static constexpr size_t kWin = kDayWinCount;
-  static constexpr size_t kMaxDays = kDayWins[kWin - 1];
   static constexpr double kMinSd = 1e-4; // 偏度 / 峰度的最小总体标准差 (日收益; 低于此 = 收益全同, 矩比无意义)
 
 public:
@@ -55,32 +55,33 @@ public:
       prev_ = p;
     }
     r_.push_back(r);
-    // 第一遍: 各窗有效个数 / 均值; 第二遍: 各窗对自己均值的 2 / 3 / 4 次偏差和 (由新到旧, 第 j 个落在窗长 > j 的各窗)
-    double n[kWin] = {}, u[kWin] = {}, m2[kWin] = {}, m3[kWin] = {}, m4[kWin] = {};
+    // 第一遍回扫: 各窗有效个数 / 均值; 第二遍逐窗: 对本窗均值的 2 / 3 / 4 次偏差和 (由新到旧)
     const size_t len = r_.size();
-    for (size_t j = 0; j < len && j < kMaxDays; ++j)
-      if (const float x = r_[len - 1 - j]; std::isfinite(x))
-        for (size_t w = 0; w < kWin; ++w)
-          if (j < kDayWins[w])
-            n[w] += 1.0, u[w] += x;
-    for (size_t w = 0; w < kWin; ++w)
-      u[w] /= n[w];
-    for (size_t j = 0; j < len && j < kMaxDays; ++j)
-      if (const float x = r_[len - 1 - j]; std::isfinite(x))
-        for (size_t w = 0; w < kWin; ++w)
-          if (j < kDayWins[w]) {
-            const double e = x - u[w], e2 = e * e;
-            m2[w] += e2, m3[w] += e2 * e, m4[w] += e2 * e2;
-          }
+    const auto ret = [&](size_t j) { return r_[len - 1 - j]; };
+    double n[kWin], u[kWin];
+    double cn = 0.0, cs = 0.0;
+    scan_day_wins(
+        len,
+        [&](size_t j) {
+          if (const float x = ret(j); std::isfinite(x))
+            cn += 1.0, cs += x;
+        },
+        [&](size_t w) { n[w] = cn, u[w] = cs / cn; });
     for (size_t w = 0; w < kWin; ++w) {
-      if (2.0 * n[w] < static_cast<double>(kDayWins[w])) {
+      if (!day_win_ok(static_cast<size_t>(n[w]), w)) {
         y[ret_sd_5d + w] = y[ret_skew_5d + w] = y[ret_kurt_5d + w] = kNaN;
         continue;
       }
-      const double v = m2[w] / n[w], sd = std::sqrt(v);
-      y[ret_sd_5d + w] = static_cast<float>(std::sqrt(m2[w] / (n[w] - 1.0)));
-      y[ret_skew_5d + w] = sd >= kMinSd ? static_cast<float>(m3[w] / n[w] / (v * sd)) : kNaN;
-      y[ret_kurt_5d + w] = sd >= kMinSd ? static_cast<float>(m4[w] / n[w] / (v * v) - 3.0) : kNaN;
+      double m2 = 0.0, m3 = 0.0, m4 = 0.0;
+      for (size_t j = 0; j < std::min(len, kDayWins[w]); ++j)
+        if (const float x = ret(j); std::isfinite(x)) {
+          const double e = x - u[w], e2 = e * e;
+          m2 += e2, m3 += e2 * e, m4 += e2 * e2;
+        }
+      const double v = m2 / n[w], sd = std::sqrt(v);
+      y[ret_sd_5d + w] = static_cast<float>(std::sqrt(m2 / (n[w] - 1.0)));
+      y[ret_skew_5d + w] = sd >= kMinSd ? static_cast<float>(m3 / n[w] / (v * sd)) : kNaN;
+      y[ret_kurt_5d + w] = sd >= kMinSd ? static_cast<float>(m4 / n[w] / (v * v) - 3.0) : kNaN;
     }
   }
 
@@ -92,9 +93,9 @@ public:
 
 private:
   const BinData &day_;
-  const Port &close_;          // AdjDay 后复权收盘 (同域 onClose, 拓扑序在前, 即本日值)
-  CBuffer<float, kMaxDays> r_; // 近 250 日对数收益 (无 r = NaN)
-  float prev_ = kNaN;          // 上一有成交日后复权收盘
+  const Port &close_;            // AdjDay 后复权收盘 (同域 onClose, 拓扑序在前, 即本日值)
+  CBuffer<float, kDayWinMax> r_; // 近 250 日对数收益 (无 r = NaN)
+  float prev_ = kNaN;            // 上一有成交日后复权收盘
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 FeaturesDefine.hpp) ----

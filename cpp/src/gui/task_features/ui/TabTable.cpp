@@ -33,53 +33,23 @@
 namespace GUI::Features {
 
 using json = nlohmann::ordered_json; // 保插入序: 键序 = 列序
-using analysis::Integrity;
 using Cell = Preview::Cell;
 
-// ============================================================================
-// Cat2 自动探测 (值域启发, 与 Range 列同口径: 预览抽样 min/max):
-//   字段表 cat_l2 = AUTO (dummy) 的行按值域归类; 写了别的 token = 人类强行赋值,
-//   覆盖探测并绿字显示. 无预览 (非预览档 / 未就绪 / 无有效样本) → "?".
-//   price:     逐日笼内 (Cell::caged): 每个抽样日每资产的有效值都落在该资产当日 [lim_dn, lim_up] 内
-//   flag:      有效值全整数 (Cell::int_only) 且 |min|,|max| < 1024
-//              (f16 格距 < 1 才分得出小数, 再往上什么都是整数, 判定失效); 先于 rank (0/1 的 CS 列不是 rank)
-//   rank:      CS 且值域 ⊆ [0, 1]
-//   ratio_*:   全绿 (|min|,|max| ≤ 100, 同 GetMinMaxColor): ≥0 → ratio_pos, ≤0 → ratio_neg, 跨零 → ratio
-//   raw:       其余
-// ============================================================================
-
-static constexpr const char *kCat2Dummy = "AUTO";
+// Cat2: 人工赋值 / 按预览账目探测 (features/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
 static constexpr const char *kCat2Unknown = "?";
-static constexpr const char *kCat2Classes[7] = {"price", "flag", "rank", "ratio_pos", "ratio_neg", "ratio", "raw"};
-
-static bool cat2_overridden(const FeatureMetadata &f) { return std::strcmp(f.cat_l2, kCat2Dummy) != 0; }
 
 const char *EffectiveCat2(const FeatureMetadata &f, const Cell &cell) {
-  if (cat2_overridden(f))
-    return f.cat_l2;
-  const Integrity &it = cell.integrity;
-  if (it.n_valid == 0)
-    return kCat2Unknown;
-  if (cell.caged)
-    return kCat2Classes[0]; // price
-  const float abs_max = std::max(std::fabs(it.val_min), std::fabs(it.val_max));
-  if (cell.int_only && abs_max < 1024.0f)
-    return kCat2Classes[1]; // flag
-  if (f.data_type == FeatureDataType::CS && it.val_min >= 0.0f && it.val_max <= 1.0f)
-    return kCat2Classes[2]; // rank
-  if (abs_max <= 100.0f)
-    return kCat2Classes[it.val_min >= 0.0f ? 3 : it.val_max <= 0.0f ? 4
-                                                                    : 5]; // ratio_pos / ratio_neg / ratio
-  return kCat2Classes[6];                                                 // raw
+  const char *c = cat2_of(f, cell.integrity);
+  return c ? c : kCat2Unknown;
 }
 
 // Cat2 过滤项 = 探测类 + 字段表人工 token (两档并集; dummy AUTO 不列, 与探测类重名去重)
 static std::span<const char *const> cat2_items() {
   static const std::vector<const char *> v = [] {
-    std::vector<const char *> out(std::begin(kCat2Classes), std::end(kCat2Classes));
+    std::vector<const char *> out(std::begin(kCat2Names), std::end(kCat2Names));
     for (size_t tier = 0; tier < TIER_COUNT; ++tier)
       for (const char *t : feature_meta::categories_l2(static_cast<TierId>(tier)))
-        if (std::strcmp(t, kCat2Dummy) != 0 && std::none_of(out.begin(), out.end(), [&](const char *u) { return std::strcmp(u, t) == 0; }))
+        if (std::strcmp(t, kCat2Auto) != 0 && std::none_of(out.begin(), out.end(), [&](const char *u) { return std::strcmp(u, t) == 0; }))
           out.push_back(t);
     return out;
   }();
@@ -659,7 +629,7 @@ static const Column kColumns[] = {
     {.name = "Type", .tip = "数据类型\n• TS = 时序\n• CS = 截面\n• LB = 标签\n• SH = 共享\n• META = 元数据", .draw = [](const Row &r) { ImGui::TextUnformatted(to_string(r.f.data_type).en); }, .sort = [](const Row &r) -> SheetKey { return r.f.data_type; }, .key = "type", .dump = [](const Row &r) -> json { return to_string(r.f.data_type).en; }},
     {.name = "Cat1", .tip = "一级分类: 特征的类别\n• 同色同组相邻", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.cat_l1); }, .sort = [](const Row &r) -> SheetKey { return r.f.cat_l1; }, .key = "cat_l1", .dump = [](const Row &r) -> json { return r.f.cat_l1; }},
     {.name = "Cat2", .tip = "二级分类: 值域自动探测\n• 取值: price / flag / rank / ratio_pos / ratio_neg / ratio / raw\n• 绿字 = 字段表人工赋值覆盖", .draw = [](const Row &r) {
-       if (cat2_overridden(r.f))
+       if (cat2_manual(r.f))
          ImGui::TextColored(GUI::theme::kOk, "%s", r.cat2);
        else if (r.cat2 == kCat2Unknown)
          ImGui::TextDisabled("%s", r.cat2);

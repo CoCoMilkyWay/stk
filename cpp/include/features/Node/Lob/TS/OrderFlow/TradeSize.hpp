@@ -3,7 +3,7 @@
 // =============================================================================
 // TradeSize - 大小单 · 成交维度 (compute=onTaker, flush=onMinute; feature_list.md 1.3 B 轴 + q 轴)
 // =============================================================================
-//   按单笔成交额分桶, 阈值两组共 9 个 (math/distribution/SizeThresholds.hpp, 与 OrderQuad 同件), 一次分桶:
+//   按单笔成交额分桶, 阈值两组共 9 个 (Node/Common/Stat/SizeThresholds.hpp, 与 OrderQuad 同件), 一次分桶:
 //     B 轴 (固定金额)  4万 / 20万 / 100万 元 (Wind 口径 小/中/大/特大 的三条分界)
 //     q 轴 (本股分位)  本股前 5 个交易日单笔成交额分位 q ∈ {50,80,84,93,95,98}% (P84/P93/P98 ≙ 对数正态 +1.0/1.5/2.0σ);
 //                     每日一只 KLL (log 金额), reset 归档 + 各日 ICDF 分位取均值; 无历史 (首日) q 轴列 0.
@@ -18,7 +18,7 @@
 // =============================================================================
 
 #include "features/DataDefine.hpp"
-#include "math/distribution/SizeThresholds.hpp"
+#include "features/Node/Common/Stat/SizeThresholds.hpp"
 #include "orders/L2DataType.hpp"
 
 // 阈值枚举 (输出槽序): 前 3 = B 轴固定金额, 后 6 = q 轴分位

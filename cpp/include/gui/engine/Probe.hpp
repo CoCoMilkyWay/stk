@@ -14,7 +14,7 @@
 #include "factor/Stat/Fold.hpp"
 #include "factor/Stat/Roll.hpp"          // Day / roll_of
 #include "gui/engine/Load.hpp"           // Block / Job / 期线 Lines
-#include "math/distribution/PdfSnap.hpp" // AggPdf / KLLcache
+#include "math/distribution/PdfSnap.hpp" // AggPdf / Kll
 #include "misc/date.hpp"
 #include "misc/exec.hpp"
 
@@ -416,7 +416,7 @@ struct BufP : ProbeBase {
   }
 };
 
-// 逐行 rIC: 分布 (块内逐行暂存, close 折进 KLL; 末块即释放暂存) + 日内逐时刻 tod (本趟开仓行; 择时那一趟由调用方换成每行一批那一趟的);
+// 逐行 rIC: 分布 (块内逐行暂存, close 折进 Kll; 末块即释放暂存) + 日内逐时刻 tod (本趟开仓行; 择时那一趟由调用方换成每行一批那一趟的);
 //   land → 另把逐行 rIC 落 line [hd][评估期行] (无 ok = NaN; Inspect / Agent 观察的 rIC 时序)
 struct IcPdfP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedRic; }
@@ -424,7 +424,7 @@ struct IcPdfP : ProbeBase {
   bool land = false;             // 调用方给: 落逐行 rIC
   int rows = 0, t_lo = 0, n = 0; // 评估期行数 / 本块统计行
   std::vector<float> got;        // [hd][本块统计行]
-  std::vector<KLLcache> kll;
+  std::vector<math::Kll> kll;
   AggPdf pdf[kHoldCount];
   Tod tod;
   std::vector<float> line; // [hd][评估期行] (land)
@@ -457,7 +457,7 @@ struct IcPdfP : ProbeBase {
         if (!std::isnan(g[static_cast<size_t>(i)]))
           ok.push_back(g[static_cast<size_t>(i)]);
       }
-      kll[static_cast<size_t>(hi)].addBatch(ok);
+      kll[static_cast<size_t>(hi)].add(ok);
     }
     if (c.b.last)
       std::vector<float>().swap(got);
@@ -465,7 +465,7 @@ struct IcPdfP : ProbeBase {
   void finish(const Job &j) {
     for (int i = 0; i < j.hd().n; ++i)
       pdf[i].fill(kll[static_cast<size_t>(i)], 3);
-    std::vector<KLLcache>().swap(kll);
+    std::vector<math::Kll>().swap(kll);
   }
 };
 

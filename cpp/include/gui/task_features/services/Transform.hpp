@@ -169,7 +169,7 @@ struct Transform : Published {
     uint64_t acf_n = 0;                                       // 参与平均的 (资产, 段) 数 (有效样本 ≥ 4×kTfMaxLag)
     AggPdf global;                                            // 全资产全区间链末有限输出
     // 链路账目: 输入 = f16 源 (门控不过 / NaN / ±inf / 有限), 输出 = 链末 (NaN = 缺/预热/常数槽, 不分账)
-    analysis::Integrity in, out;
+    Integrity in, out;
   };
   using Req = reader::Request<Spec>;
   Spec spec;

@@ -283,7 +283,8 @@ struct IpStatus {
   std::time_t got = 0, expire = 0; // 当前出口起用 (IP = 提取) / IP 到期的时刻 (本机钟)
   int sent = 0, ok = 0;            // 当前出口 (IP / 直连) 已发的请求 / 其中成功
   int used = 0, bad = 0;           // 今日已提 / 其中判坏
-  int left = -1;                   // 订单余量 [个] (末次提取的回包; -1 = 未知)
+  int left = -1;                   // 余量 [个] (末次提取的回包; -1 = 未知)
+  bool daily = false;              // left 是今日还能提的 (否 = 整张订单还剩的)
   std::string why;                 // 末次提取失败的原因 (空 = 末次成了)
 };
 // 一路的状态 (StockService ⇄ ForeignService 各出一份副本; 各图状态行 / Sync 页同一画法): 前段骨架填, 后段本路填

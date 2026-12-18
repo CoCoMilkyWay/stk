@@ -56,12 +56,10 @@ const Preview::PsdAxis &Preview::psd_axis(size_t level) {
 // ============================================================================
 
 struct Preview::Acc {
-  KLLcache kll{kKllCapacity, kKllResolution};
+  math::Kll kll{kKllCapacity, kKllResolution};
   Integrity integrity;
   std::array<double, kPsdBins> psd{}; // 桶内每 bin 能量占比之和, 逐 (资产, 段) 累加
   uint32_t psd_n = 0;
-  uint32_t cage_n = 0, cage_miss = 0; // price 笼: 受检 (值有效且当日笼有值) / 笼外
-  bool frac = false;                  // 见过非整数有效值
 
   // 一段谱入账 (Parseval 归一): 除以 [1, N/2] 总功率 (跳 DC) → 每 bin = 方差占比, 特征量纲约掉, 跨特征绝对可比;
   // 每 (资产, 段) 一票, 不按方差加权 (否则高波动段主导谱形). 恒值段 total = 0 谱无定义, 投 "占比全 0" 一票
@@ -83,8 +81,6 @@ struct Preview::Acc {
   void emit(Cell &c, const PsdAxis &ax) const {
     c = Cell{};
     c.integrity = integrity;
-    c.int_only = !frac;
-    c.caged = cage_n > 0 && cage_miss == 0;
     emit_pdf(c);
     emit_psd(c, ax);
   }
@@ -456,7 +452,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r
         acc_i.integrity.n_total += n_rows;
         bool any = false;
         for (size_t t = 0; t < R; ++t) {
-          // 账目与 Distribution 同口径 (按位分账: 门控不过 / NaN / ±inf / 有限); 只有有限值进 sketch / PSD / 整数位 / 笼
+          // 账目与 Distribution 同口径 (按位分账: 门控不过 / NaN / ±inf / 有限); 只有有限值进 sketch / PSD / 笼
           const bool ok = acc_i.integrity.add(v[t]);
           const float x = static_cast<float>(v[t]);
           seg[t] = ok ? x : kNaN; // 缺/门控/±inf 记 NaN, 谱前 ffill
@@ -464,12 +460,8 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r
             continue;
           any = true;
           sh.samples.push_back(x);
-          acc_i.frac |= x != static_cast<float>(static_cast<int32_t>(x)); // f16 值域 ±65504, int32 截断安全; -0.0 == 0
-          const size_t c = t / rpd * n_draw + k;                          // 该资产当日笼 (NaN = 当日无值, 不受检)
-          if (c_dn[c] == c_dn[c] && c_up[c] == c_up[c]) {
-            ++acc_i.cage_n;
-            acc_i.cage_miss += !(x >= c_dn[c] && x <= c_up[c]);
-          }
+          const size_t c = t / rpd * n_draw + k; // 该资产当日笼 (NaN = 当日无值, 不受检)
+          acc_i.integrity.cage(x, c_dn[c], c_up[c]);
         }
         // 有一个有效值就算谱 (ffill 后稠密; 稀疏段 = 阶梯序列, 谱偏红是其真实形态, 不设最少样本门槛 —— 门控只留少数行的特征
         // 否则整列无谱). 绝对方差在 Range 列 sd
@@ -480,8 +472,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const Readers &rd, size_t r
           acc_i.add_psd(*lc.psd, ax);
         }
       }
-      if (!sh.samples.empty())
-        acc_i.kll.addBatch(sh.samples.data(), sh.samples.size());
+      acc_i.kll.add(sh.samples);
       acc_i.emit(sh.cells[i], ax);
     }
   }

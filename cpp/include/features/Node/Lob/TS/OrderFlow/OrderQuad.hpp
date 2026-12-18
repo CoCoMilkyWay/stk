@@ -14,7 +14,7 @@
 //     主动方            = 截止本笔 (含本笔) 的连续累计成交量 (f + v) × 成交价:  Aggressor (沪市, 不入簿) f = ord_rest;
 //                         Resting (深市, 委托记录先到) f = ord_orig − ord_rest.
 //                         因果口径, 系统性低估 (广发 L2-001 原文用该委托全日总成交量, 前视); 深市虽有真实申报量也不用 —— 两所统一, 截面可比优先.
-//   阈值两组共 9 个 (math/distribution/SizeThresholds.hpp, 与 TradeSize 同件; 每笔各侧只落一个桶 = 满足的阈值个数):
+//   阈值两组共 9 个 (Node/Common/Stat/SizeThresholds.hpp, 与 TradeSize 同件; 每笔各侧只落一个桶 = 满足的阈值个数):
 //     B 轴 (固定金额)  4万 / 20万 / 100万 元
 //     q 轴 (本股分位)  本股前 5 个交易日 委托申报额 (MAKER 事件 价×量; 市价单价 0 不入) 分位 q ∈ {50,80,84,93,95,98}%; 首日无阈值, q 轴列 0.
 //   剔除: 任一侧不可信 —— ord_role==None (乱序, 未见挂单) / 占位单 (orig 不是申报量) / 被动方非 Resting / 过度抵扣 (rest > orig) ——
@@ -27,7 +27,7 @@
 // =============================================================================
 
 #include "features/DataDefine.hpp"
-#include "math/distribution/SizeThresholds.hpp"
+#include "features/Node/Common/Stat/SizeThresholds.hpp"
 #include "orders/L2DataType.hpp"
 #include <cstdint>
 

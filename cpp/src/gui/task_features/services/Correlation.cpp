@@ -1,4 +1,6 @@
 #include "gui/task_features/services/Correlation.hpp"
+#include "define/Ord.hpp"          // ord16 (f16 保序键)
+#include "factor/Radix.hpp"        // radix_sort
 #include "features/DataDefine.hpp" // kNaN (全库缺失值口径)
 #include "features/Storage/FeaturePlane.hpp"
 #include "features/Storage/FeatureRead.hpp"
@@ -201,23 +203,22 @@ struct RankPlane {
     std::fill_n(r, Av * kLanes, 0.0f);
     std::fill_n(b, W, uint64_t{0});
     k[g] = 0;
-    // 键 = f16 可排序位型 (高 16) | 资产下标 (低 16): 哨兵 (门控不过 / NaN) 与 ±inf 不进秩
+    // 键 = f16 保序键 (高 16; define/Ord.hpp ord16, ±0 归一: 否则并列段被切开, 零在稀疏订单流列极常见) | 资产下标 (低 16):
+    // 哨兵 (门控不过 / NaN) 与 ±inf 不进秩
     size_t n = 0;
     for (size_t a = 0; a < A; ++a) {
-      uint16_t u = std::bit_cast<uint16_t>(x[a]);
+      const uint16_t u = std::bit_cast<uint16_t>(x[a]);
       if ((u & 0x7C00u) == 0x7C00u)
         continue;
-      if (u == 0x8000u)
-        u = 0; // -0 归正: 位型与 +0 不同, 否则并列段被切开 (零在稀疏订单流列极常见)
-      const uint32_t s = (u & 0x8000u) ? (~u & 0xFFFFu) : (u | 0x8000u);
-      key[n++] = (s << 16) | static_cast<uint32_t>(a);
+      key[n++] = (static_cast<uint32_t>(ord16(u)) << 16) | static_cast<uint32_t>(a);
       b[a >> 6] |= uint64_t{1} << (a & 63);
     }
     if (n < kCorrelationMinAssets) {
       std::fill_n(b, W, uint64_t{0});
       return;
     }
-    const uint32_t *sorted = radix_hi16(key, tmp, n);
+    factor::cpu::radix_sort(key, tmp, static_cast<int>(n), 16, 16); // 稳定: 并列按资产升序
+    const uint32_t *sorted = key;
 
     // 中位秩: 值相等的一段共享该段下标的平均值. 秩用 0 基, 均值恒为 (n-1)/2 (与并列无关)
     const double mean = 0.5 * static_cast<double>(n - 1);
@@ -251,27 +252,6 @@ struct RankPlane {
     }
     k[g] = static_cast<uint32_t>(n);
     hash[g] = h;
-  }
-
-  // 两趟 8 位 LSD 基数排序 (只排高 16 位, 稳定); 全落一个桶的趟是恒等, 跳过. 返回结果所在缓冲
-  static const uint32_t *radix_hi16(uint32_t *key, uint32_t *tmp, size_t n) {
-    for (const unsigned shift : {16u, 24u}) {
-      uint32_t cnt[256] = {};
-      for (size_t i = 0; i < n; ++i)
-        ++cnt[(key[i] >> shift) & 0xFFu];
-      if (cnt[(key[0] >> shift) & 0xFFu] == n)
-        continue;
-      uint32_t off = 0;
-      for (uint32_t &c : cnt) {
-        const uint32_t c0 = c;
-        c = off;
-        off += c0;
-      }
-      for (size_t i = 0; i < n; ++i)
-        tmp[cnt[(key[i] >> shift) & 0xFFu]++] = key[i];
-      std::swap(key, tmp);
-    }
-    return key;
   }
 
   // 掩码等价类 (单线程): 按 (指纹, k) 分组, 组内逐字比对定类 (指纹碰撞也不会错归)

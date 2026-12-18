@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <map>
 #include <string_view>
 
 namespace GUI::Quote {
@@ -17,8 +18,9 @@ struct IpFile {
   int sent = 0, ok = 0;
   misc::Ymd date = 0;
   int used = 0, bad = 0, left = -1;
+  bool daily = false;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(IpFile, ip, got, expire, sent, ok, date, used, bad, left)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(IpFile, ip, got, expire, sent, ok, date, used, bad, left, daily)
 
 constexpr int kSaveGap = 10; // 只是请求计数变了: 至多这么久落一次盘 [s]
 
@@ -43,7 +45,7 @@ IpPool::IpPool() : auth_("Basic " + base64(std::string(kdl::kUser) + ":" + kdl::
   if (!disk::exists(disk::QuoteIpPool))
     return;
   const IpFile f = disk::read_json<IpFile>(disk::QuoteIpPool);
-  addr_ = f.ip, got_ = f.got, expire_ = f.expire, sent_ = f.sent, ok_ = f.ok, date_ = f.date, used_ = f.used, bad_ = f.bad, left_ = f.left;
+  addr_ = f.ip, got_ = f.got, expire_ = f.expire, sent_ = f.sent, ok_ = f.ok, date_ = f.date, used_ = f.used, bad_ = f.bad, left_ = f.left, daily_ = f.daily;
   mode_ = addr_.empty() ? Mode::Direct : Mode::Ip;
   if (const std::time_t now = std::time(nullptr); mode_ == Mode::Ip && !live(now)) // 盘上的 IP 已到期: 起手直连
     turn(Mode::Direct, now);
@@ -62,6 +64,7 @@ IpStatus IpPool::status() const {
           .used = today ? used_ : 0,
           .bad = today ? bad_ : 0,
           .left = left_,
+          .daily = daily_,
           .why = why_};
 }
 
@@ -86,6 +89,21 @@ void IpPool::turn(Mode m, std::time_t now) {
 std::optional<sina::Hop> IpPool::hop() {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait(lock, [&] { return !fetching_; });
+  if (!checked_) { // 首个请求前核对一次 (同提取: 只本线程在用 kdl_, 不持锁); 查不到的项照旧 (盘上的到期 / 末次提取的余量)
+    checked_ = fetching_ = true;
+    const std::string addr = mode_ == Mode::Ip ? addr_ : std::string();
+    lock.unlock();
+    const std::optional<int> n = kdl_.left();
+    const std::optional<std::map<std::string, int>> s = addr.empty() ? std::nullopt : kdl_.secs({addr});
+    lock.lock();
+    fetching_ = false;
+    cv_.notify_all();
+    if (n)
+      left_ = *n;
+    if (s && mode_ == Mode::Ip && addr_ == addr) // 剩余时长以快代理为准 (0 = 已失效 → 下面即回直连)
+      expire_ = std::time(nullptr) + s->at(addr);
+    save();
+  }
   if (const std::time_t now = std::time(nullptr); mode_ == Mode::Ip && !live(now)) // 到期: 换 IP 之前先试直连
     turn(Mode::Direct, now);
   if (mode_ != Mode::Want)
@@ -104,7 +122,7 @@ std::optional<sina::Hop> IpPool::hop() {
     return std::nullopt;
   }
   roll(misc::today_ymd());
-  ++used_, addr_ = g->addr, expire_ = now + g->secs, left_ = g->left, why_.clear();
+  ++used_, addr_ = g->addr, expire_ = now + g->secs, left_ = g->left, daily_ = g->daily, why_.clear();
   turn(Mode::Ip, now);
   const sina::Hop h = out();
   lock.unlock();
@@ -203,7 +221,7 @@ void IpPool::roll(misc::Ymd today) {
 }
 
 void IpPool::save() const {
-  disk::write_json(disk::QuoteIpPool, {}, IpFile{addr_, got_, expire_, sent_, ok_, date_, used_, bad_, left_});
+  disk::write_json(disk::QuoteIpPool, {}, IpFile{addr_, got_, expire_, sent_, ok_, date_, used_, bad_, left_, daily_});
   saved_ = std::time(nullptr);
 }
 

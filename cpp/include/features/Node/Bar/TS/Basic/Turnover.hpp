@@ -12,7 +12,7 @@
 // =============================================================================
 
 #include "features/DataDefine.hpp"
-#include "features/Node/Common/Basic/DayWin.hpp"
+#include "features/Node/Common/Stat/DayWin.hpp"
 
 #include <cstddef>
 

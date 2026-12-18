@@ -11,13 +11,13 @@
 //     lo_age_{N}d   = 当日距 N 日最低点所在日的交易日数
 //     bias_{N}d     = P_D / M − 1           (乖离率: 收盘相对 N 日均线)
 //   与 Intraday 的 pos_intra / rebound_intra / pullback_intra 同式, 区间由当日换成近 N 日.
-//   窗口集 kDayWins (Node/Common/Basic/DayWin.hpp; LiqDay / Turnover / DayRet 同一套); 停牌 / 无成交日占窗不计; 窗内有成交日 < N / 2 → 该窗六列 NaN.
+//   窗口集 kDayWins (Node/Common/Stat/DayWin.hpp; LiqDay / Turnover / DayRet 同一套); 停牌 / 无成交日占窗不计; 窗内有成交日 < N / 2 → 该窗六列 NaN.
 //   本 TU (worker/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
 #include "define/CBuffer.hpp"
 #include "features/DataDefine.hpp"
-#include "features/Node/Common/Basic/DayWin.hpp"
+#include "features/Node/Common/Stat/DayWin.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -25,7 +25,6 @@
 
 class LongWin {
   static constexpr size_t kWin = kDayWinCount;
-  static constexpr size_t kMaxDays = kDayWins[kWin - 1];
   static constexpr float kInf = std::numeric_limits<float>::infinity();
 
 public:
@@ -71,26 +70,25 @@ public:
     hi_.push_back(t ? high_ : kNaN);
     lo_.push_back(t ? low_ : kNaN);
     cl_.push_back(t ? p : kNaN);
-    // 由新到旧扫, 各窗在跨过窗长时结算 (同值取最早: 新到旧用 ≥ / ≤ 覆盖)
-    size_t n = 0, w = 0, ah = 0, al = 0;
+    // 由新到旧回扫 (同值取最早: 新到旧用 ≥ / ≤ 覆盖)
+    size_t n = 0, ah = 0, al = 0;
     float h = -kInf, l = kInf;
     double s = 0.0;
-    for (size_t j = 0; j < hi_.size() && w < kWin; ++j) {
-      const size_t i = hi_.size() - 1 - j;
-      const float x = hi_[i], z = lo_[i];
-      if (std::isfinite(x)) {
-        ++n;
-        s += cl_[i];
-        if (x >= h)
-          h = x, ah = j;
-        if (z <= l)
-          l = z, al = j;
-      }
-      for (; w < kWin && j + 1 == kDayWins[w]; ++w)
-        put(w, n, p, h, l, ah, al, s);
-    }
-    for (; w < kWin; ++w)
-      put(w, n, p, h, l, ah, al, s);
+    scan_day_wins(
+        hi_.size(),
+        [&](size_t j) {
+          const size_t i = hi_.size() - 1 - j;
+          const float x = hi_[i], z = lo_[i];
+          if (!std::isfinite(x))
+            return;
+          ++n;
+          s += cl_[i];
+          if (x >= h)
+            h = x, ah = j;
+          if (z <= l)
+            l = z, al = j;
+        },
+        [&](size_t w) { put(w, n, p, h, l, ah, al, s); });
   }
 
   template <class Ar>
@@ -103,7 +101,7 @@ public:
 private:
   // 窗 w 结算: n = 窗内有成交日数, s = 窗内有成交日后复权收盘之和
   inline void put(size_t w, size_t n, float p, float h, float l, size_t ah, size_t al, double s) {
-    const bool ok = 2 * n >= kDayWins[w];
+    const bool ok = day_win_ok(n, w);
     y[pos_5d + w] = ok && h - l > kPxEps ? (p - l) / (h - l) : kNaN;
     y[rebound_5d + w] = ok ? p / l - 1.0f : kNaN;
     y[pullback_5d + w] = ok ? p / h - 1.0f : kNaN;
@@ -113,8 +111,8 @@ private:
   }
 
   const BinData &day_;
-  const Port &high_, &low_, &close_;      // AdjDay 后复权 高 / 低 / 收 (同域 onClose, 拓扑序在前, 即本日值)
-  CBuffer<float, kMaxDays> hi_, lo_, cl_; // 近 250 日后复权高 / 低 / 收 (无成交 = NaN)
+  const Port &high_, &low_, &close_;        // AdjDay 后复权 高 / 低 / 收 (同域 onClose, 拓扑序在前, 即本日值)
+  CBuffer<float, kDayWinMax> hi_, lo_, cl_; // 近 250 日后复权高 / 低 / 收 (无成交 = NaN)
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 FeaturesDefine.hpp) ----

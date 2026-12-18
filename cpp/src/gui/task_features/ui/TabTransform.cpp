@@ -70,7 +70,7 @@ static void RenderControl(TransformService &service, SharedData &data, Transform
 }
 
 // 链路账目 (输入 → 链末输出), 与 Common 的值账目 RenderIntegrity 语义不同
-static void RenderChainIntegrity(const analysis::Integrity &in, const analysis::Integrity &out) {
+static void RenderChainIntegrity(const Integrity &in, const Integrity &out) {
   if (in.n_total == 0) {
     ImGui::TextDisabled("完整性: --");
     return;

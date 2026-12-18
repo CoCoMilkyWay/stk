@@ -22,38 +22,26 @@ struct W2Ref {
   bool valid = false;
 };
 
-// 分位查询: exportICDF 的 u 网格等距 → 直接定址 + 线性插值 (免二分)
-float quantile_at(const KLLcache::LinePtr &icdf, double q) {
-  assert(icdf.n >= 2);
-  const double u0 = icdf.x[0], u1 = icdf.x[icdf.n - 1];
-  if (q <= u0)
-    return icdf.y[0];
-  if (q >= u1)
-    return icdf.y[icdf.n - 1];
-  const double f = (q - u0) / (u1 - u0) * static_cast<double>(icdf.n - 1);
-  const size_t lo = static_cast<size_t>(f);
-  const double t = f - static_cast<double>(lo);
-  return static_cast<float>(icdf.y[lo] + t * (icdf.y[lo + 1] - icdf.y[lo]));
-}
+// 分位档 d 的概率 (5% … 95%)
+float w2_p(int d) { return 0.05f * static_cast<float>(d + 1); }
 
 // 全局样本够 kMinSamples 才作参考
-W2Ref w2_ref_of(const KLLcache &global) {
+W2Ref w2_ref_of(const math::Kll &global) {
   W2Ref ref;
-  if (global.totalCount() < kMinSamples)
+  if (global.count() < kMinSamples)
     return ref;
-  const auto icdf = global.exportICDF();
   for (int d = 0; d < kW2Deciles; ++d)
-    ref.q[d] = quantile_at(icdf, 0.05 * (d + 1));
-  ref.mean = static_cast<float>(global.mean());
+    ref.q[d] = global.quantile(w2_p(d));
+  ref.mean = static_cast<float>(global.moments().mean);
   ref.valid = true;
   return ref;
 }
 
-float compute_w2(const KLLcache::LinePtr &icdf, float mean, const W2Ref &ref) {
+float compute_w2(const math::Kll &kll, float mean, const W2Ref &ref) {
   const float shift = mean - ref.mean;
   float sum_sq = 0.0f;
   for (int d = 0; d < kW2Deciles; ++d) {
-    const float qi = quantile_at(icdf, 0.05 * (d + 1));
+    const float qi = kll.quantile(w2_p(d));
     const float diff = (qi - shift) - ref.q[d];
     sum_sq += diff * diff;
   }
@@ -88,13 +76,13 @@ struct Distribution::Runtime {
     std::vector<DayGroup> day_groups;
     std::vector<TodRun> tod_runs;
     std::array<Sketches, kAggDims> agg; // [维][agg_slots]
-    KLLcache global{kAggKllCapacity, kAggKllResolution};
+    math::Kll global{kAggKllCapacity, kAggKllResolution};
     Integrity integrity;
 
     void merge_from(const Shard &o) {
       for (size_t d = 0; d < kAggDims; ++d)
         agg[d].merge_from(o.agg[d]);
-      global.mergeWith(o.global);
+      global.merge(o.global);
       integrity.merge_from(o.integrity);
     }
     void clear() {
@@ -250,7 +238,7 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
       // 聚合槽: 私有副本吃切片 (零拷贝)
       if (!sh.agg_samples.empty()) {
         const float *s = sh.agg_samples.data();
-        sh.global.addBatch(s, sh.agg_samples.size());
+        sh.global.add({s, sh.agg_samples.size()});
         for (const auto &g : sh.day_groups) {
           sh.agg[kMonth].add(g.month, s + g.begin, g.end - g.begin);
           sh.agg[kWeekday].add(g.weekday, s + g.begin, g.end - g.begin);
@@ -269,12 +257,12 @@ bool Distribution::run(Req req, const PerLib<const FeatureRead *> &fr, const std
     reduce_tree(ex, rt.shards);
 
     // ------------------------------------------------------------------
-    // W2: 参考 = 本批末全局分位 (单线程定), 资产相每资产一次 exportICDF
+    // W2: 参考 = 本批末全局分位 (单线程定), 资产相每资产各取分位
     // ------------------------------------------------------------------
     const W2Ref ref = w2_ref_of(acc.global);
     run_assets(ex, A, cancel, [&](size_t a, size_t) {
       AssetLine &ln = rt.pub.lines[a];
-      ln.w2 = ln.n_pts > 0 && ref.valid ? compute_w2(rt.assets[a].exportICDF(), ln.mean, ref) : -1.0f;
+      ln.w2 = ln.n_pts > 0 && ref.valid ? compute_w2(rt.assets[a], ln.mean, ref) : -1.0f;
     });
   };
 

@@ -150,7 +150,7 @@ axis_pick(GPU_BACKEND SRC LINK)
 find_package(${GUI_BACKEND} REQUIRED)
 
 # ============================================================================
-# 全局编译参数: 只出自模式表 + 下方数学档, 构建类型自带的 flag 一律清空 (含 CUDA 的 -O3 -DNDEBUG)
+# 全局编译参数: 只出自模式表 + 下方数学档 / 警告档, 构建类型自带的 flag 一律清空 (含 CUDA 的 -O3 -DNDEBUG)
 # ============================================================================
 get_property(BUILD_LANGS GLOBAL PROPERTY ENABLED_LANGUAGES)
 foreach(lang ${BUILD_LANGS})
@@ -332,8 +332,10 @@ set(MATH_PRECISE
     cost/Fit.cpp
     cost/Model.cpp
     cost/Sample.cpp
-    # worker: compute 的 Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); live 实盘 Bar 档的时序一侧 (同 FeedBar)
+    # worker: compute 的 Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); 节点用时件 (nlohmann 消费者, 两档管线共用);
+    #         live 实盘 Bar 档的时序一侧 (同 FeedBar)
     worker/compute/FeedBar.cpp
+    worker/compute/NodeTime.cpp
     worker/live/LiveBar.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无)
     live/Attrib.cpp
@@ -515,6 +517,14 @@ foreach(math FAST PRECISE)
     list(TRANSFORM math_files PREPEND ${SRC_ROOT}/)
     set_source_files_properties(${math_files} PROPERTIES COMPILE_OPTIONS "${math_opts}")
 endforeach()
+
+# 警告档: src/ 全量的 C / C++ (.cu 经 nvcc 给 g++ 宿主, 口径不同不加); vendor 目标不加 (三方代码不归本仓清理)
+set(WARN_FLAGS -Wall -Wextra)
+list(TRANSFORM WARN_FLAGS PREPEND "$<$<COMPILE_LANGUAGE:C,CXX>:")
+list(TRANSFORM WARN_FLAGS APPEND ">")
+set(warn_files ${SRC_ALL})
+list(TRANSFORM warn_files PREPEND ${SRC_ROOT}/)
+set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 
 # ============================================================================
 # 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 FeaturesDefine.hpp TIER_LEVELS):

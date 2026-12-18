@@ -64,6 +64,9 @@ inline std::uint8_t sw2021_l1_name_to_id(std::string_view name) {
       return i;
   return 0;
 }
+// 申万源行口径 (Panel 行业链 ⇄ AssetInfo 行业变更事件同一判据): 成分表取 sw2021 的行; 变更表取 sw2021 一级的进入行 (change_flag = 1)
+inline constexpr std::string_view kSw2021 = "sw2021";
+inline bool sw2021_l1_enter(std::string_view industry, int level, int change_flag) { return industry == kSw2021 && level == 1 && change_flag == 1; }
 
 // 次新股: 上市龄 < kNewListDays 日历日 (过滤表列 flt_new; 不进活跃判定 ⇒ all 库 cs_valid 含次新, 子池过滤维 nonew 剔).
 // 覆盖上市初期连板炒作与 6 / 12 个月限售解禁窗口

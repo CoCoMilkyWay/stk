@@ -4,14 +4,14 @@
 // RealizedMid - 盘口更新中间价变化率的分钟幂和 (compute=onDepth, flush=onMinute; feature_list.md 1.0 智臾 中间价变化率族)
 // =============================================================================
 //   每次有效盘口更新 (两侧一档皆有价, 与 Book 同判) 一个 r_j = 1e4·ln(mid_j / mid_{j-1}) (基点), 分钟内累计:
-//     {rv, rv_up, rv_dn, rm3, rm4, r_max, r_min}_mid   口序 = RetMoments (math/distribution/RetMoments.hpp), 与 Realized 的 Δ 网格族对仗
+//     {rv, rv_up, rv_dn, rm3, rm4, r_max, r_min}_mid   口序 = RetMoments (Node/Common/Stat/RetMoments.hpp), 与 Realized 的 Δ 网格族对仗
 //   事件型 (非网格): 无 bpv / tpv / 大跳跃 (那三项依赖等距格). 无盘口更新的分钟 → 全 0 = 无变动 (不延续: 延续会凭空造出波动).
 //   mid_prev 跨分钟连续, 跨日清零 (除权会造假跳变).
 //   fp16 落盘: 幂和 Log Tf; 极值原值.
 // =============================================================================
 
 #include "features/DataDefine.hpp"
-#include "math/distribution/RetMoments.hpp"
+#include "features/Node/Common/Stat/RetMoments.hpp"
 #include <cmath>
 
 class RealizedMid {

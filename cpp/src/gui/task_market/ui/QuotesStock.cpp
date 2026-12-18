@@ -534,7 +534,7 @@ void route_tip(int r, bool snap) {
 }
 // ---- 盘口快照的出口: 色 = 代理 紫 / 直连 绿 / 提取失败 黄 / 待提 灰 (状态行的底色 / 表下的出口字同一口径;
 //      表里快照列的底色 (色晕) 无出口一律黄, 表下有色例) ----
-constexpr int kLowLeft = 100; // 订单余量低于此标红 (快代理后台的默认预警线)
+constexpr int kLowLeft = 100; // 余量低于此标红 (快代理后台的默认预警线)
 // 出口: 色 + 名 (代理不带地址)
 Mark ip_head(const IpStatus &ip) {
   if (!ip.addr.empty())
@@ -562,7 +562,7 @@ void ip_tip() {
       IpPool::kWindow, IpPool::kMargin);
 }
 // 代理池 (表下, 两行, 只重点着色; 状态行只出 出口 + 已用, 余下的详情都在这里):
-//   ① 出口 (IP 带地址) · 已用 / IP 可用时长 · 成功 / 请求 (有败 = 黄) ② 今日已提 · 判坏 (有 = 黄) · 订单余量 (低 = 红) · 提取失败的原因 (黄)
+//   ① 出口 (IP 带地址) · 已用 / IP 可用时长 · 成功 / 请求 (有败 = 黄) ② 今日已提 · 判坏 (有 = 黄) · 订单余 / 今日余 (低 = 红) · 提取失败的原因 (黄)
 void ip_line(const IpStatus &ip) {
   bool lead = true;
   const auto put = [&](TaskStatus::Kind k, const std::string &s) { // 接着上一段写 (lead = 新起一行)
@@ -585,7 +585,7 @@ void ip_line(const IpStatus &ip) {
   put(M, "今日已提 " + std::to_string(ip.used) + " 个 · 判坏 ");
   put(ip.bad ? TaskStatus::Kind::Warn : M, std::to_string(ip.bad));
   if (ip.left >= 0) {
-    put(M, " · 余 ");
+    put(M, ip.daily ? " · 今日余 " : " · 订单余 ");
     put(ip.left < kLowLeft ? TaskStatus::Kind::Error : M, std::to_string(ip.left));
   }
   if (!ip.why.empty()) {

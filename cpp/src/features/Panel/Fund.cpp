@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -434,6 +435,116 @@ static_assert(Fund::pl_npp_q_sue == Fund::pl_rev_q_yoy + 2 * std::size(kQInc) - 
 static_assert(Fund::cf_ocf_q_sue == Fund::cf_ocf_q_yoy + 2 * std::size(kQCf) - 1, "现金流量表单季同比项序须与 Fund::Out 一致");
 static_assert(Fund::pl_eps_g5y == Fund::pl_rev_g5y + 1, "5 年增长两项 {营收, EPS} 须与 Fund::Out 同序");
 
+// 三表取值表 (StmtEv 同形, 一张表一份 add_stmt): 直取项 direct (项 ← 一列) + 分项列 parts (下标 = 槽) → compose 由分项与直取项算合成项.
+//   合成: sum_nan0 = 分项缺失视为 0, 全缺 → NaN; first_finite = 首选缺失 → 回退; 直加 = 任一缺 → NaN. 每项恰被写一次 (add_stmt 断言)
+struct ItemCol {
+  std::size_t k; // 直取: 项; 分项: 槽
+  std::string_view col;
+};
+template <std::size_t N>
+struct StmtSrc {
+  EvTable t;
+  std::span<const ItemCol> direct, parts;
+  void (*compose)(const float *p, float *x);
+};
+template <std::size_t N>
+constexpr bool slots_ok(const ItemCol (&parts)[N]) {
+  for (std::size_t i = 0; i < N; ++i)
+    if (parts[i].k != i)
+      return false;
+  return true;
+}
+
+constexpr ItemCol kBsDirect[] = {
+    {bs_ta, "total_assets"}, {bs_tl, "total_liabilities"}, {bs_ncl, "total_noncurr_liabilities"}, {bs_ca, "total_current_assets"}, {bs_cl, "total_current_liabilities"}, {bs_cash, "moneytary_assets"}, {bs_inv, "inventories"}, {bs_ar, "accounts_receivable"}, {bs_ap, "accounts_payable"}, {bs_intang, "intangible_assets"}, {bs_minority, "minority_interests"}, {bs_prepay, "prepayments"}, {bs_ctr_a, "contract_assets"}, {bs_lt_eqi, "longterm_equity_investments"}, {bs_inv_re, "investment_property"}, {bs_gw, "goodwill"}, {bs_dev, "development_costs"}, {bs_rou, "right_of_use_assets"}, {bs_np, "notes_payable"}, {bs_emp, "employee_benefits_payable"}, {bs_tax, "taxes_and_levies_payable"}, {bs_stb, "shortterm_borrowings"}, {bs_ncl1y, "noncurr_liabilities_due_within_1y"}, {bs_ltb, "longterm_borrowings"}, {bs_bond, "bonds_payable"}, {bs_lease, "lease_liabilities"}, {bs_share, "share_capital"}, {bs_capr, "capital_reserves"}, {bs_treas, "treasury_shares"}};
+enum BsPart : std::size_t { bp_tep,
+                            bp_oei,
+                            bp_fa,
+                            bp_fa_sum,
+                            bp_cip,
+                            bp_cip_sum,
+                            bp_nr,
+                            bp_rf,
+                            bp_oar,
+                            bp_oar_sum,
+                            bp_tfa,
+                            bp_afs,
+                            bp_htm,
+                            bp_dinv,
+                            bp_odinv,
+                            bp_oeinv,
+                            bp_oncfa,
+                            bp_adv,
+                            bp_ctr_l,
+                            bp_oap,
+                            bp_oap_sum,
+                            bp_sr,
+                            bp_up };
+constexpr ItemCol kBsParts[] = {
+    {bp_tep, "total_equity_to_parent_shareholders"}, {bp_oei, "other_equity_instruments"},
+    // 2018 报表格式后 fixed_assets / construction_in_progress 半数为空, 值在 *_sum (固定资产合计 / 在建工程合计); 旧年份反之
+    {bp_fa, "fixed_assets"},
+    {bp_fa_sum, "fixed_assets_sum"},
+    {bp_cip, "construction_in_progress"},
+    {bp_cip_sum, "construction_in_progress_sum"},
+    {bp_nr, "notes_receivable"},
+    {bp_rf, "receivables_financing"},
+    {bp_oar, "other_receivables"},
+    {bp_oar_sum, "other_receivables_sum"},
+    {bp_tfa, "tradable_fin_assets"},
+    {bp_afs, "available_for_sale_fin_assets"},
+    {bp_htm, "held_to_maturity_invesments"},
+    {bp_dinv, "debt_investments"},
+    {bp_odinv, "other_debt_investments"},
+    {bp_oeinv, "other_equity_investments"},
+    {bp_oncfa, "other_noncurr_fin_assets"},
+    {bp_adv, "advances"},
+    {bp_ctr_l, "contract_liabilities"},
+    {bp_oap, "other_payables"},
+    {bp_oap_sum, "other_payables_sum"},
+    {bp_sr, "surplus_reserve"},
+    {bp_up, "undistributed_profit"}};
+static_assert(slots_ok(kBsParts) && std::size(kBsDirect) + 9 == BS_COUNT);
+constexpr StmtSrc<BS_COUNT> kBalance{e_balance, kBsDirect, kBsParts, [](const float *p, float *x) {
+                                       x[bs_ibd] = sum_nan0({x[bs_stb], x[bs_ncl1y], x[bs_ltb], x[bs_bond]});
+                                       x[bs_fa_cip] = sum_nan0({first_finite(p[bp_fa_sum], p[bp_fa]), first_finite(p[bp_cip_sum], p[bp_cip])});
+                                       x[bs_eq] = p[bp_tep] - first_finite(p[bp_oei], 0.0f);
+                                       x[bs_nr] = sum_nan0({p[bp_nr], p[bp_rf]});
+                                       x[bs_oar] = first_finite(p[bp_oar_sum], p[bp_oar]);
+                                       x[bs_fin_a] = sum_nan0({p[bp_tfa], p[bp_afs], p[bp_htm], p[bp_dinv], p[bp_odinv], p[bp_oeinv], p[bp_oncfa]});
+                                       x[bs_adv] = sum_nan0({p[bp_adv], p[bp_ctr_l]});
+                                       x[bs_oap] = first_finite(p[bp_oap_sum], p[bp_oap]);
+                                       x[bs_re] = sum_nan0({p[bp_sr], p[bp_up]});
+                                     }};
+
+constexpr ItemCol kIncDirect[] = {
+    {inc_rev, "total_operating_revenue"}, {inc_cogs, "operating_costs"}, {inc_cost, "total_operating_costs"}, {inc_op, "operating_profit"}, {inc_tax, "income_tax_expense"}, {inc_np, "net_profit"}, {inc_np_parent, "net_profit_to_parent_shareholders"}, {inc_eps, "eps_basic"}, {inc_sell, "selling_epense"}, {inc_admin, "administrative_expense"}, {inc_rd, "research_and_development_expense"}, {inc_finexp, "finance_expense"}, {inc_levy, "taxes_and_levies"}, {inc_invest, "invest_income"}, {inc_fv, "fair_value_chg_gain"}, {inc_oinc, "other_income"}};
+enum IncPart : std::size_t { ip_tp,
+                             ip_fie,
+                             ip_ail,
+                             ip_cil,
+                             ip_noi,
+                             ip_noc };
+constexpr ItemCol kIncParts[] = {{ip_tp, "total_profit"}, {ip_fie, "fin_interest_expense"}, {ip_ail, "asset_impairment_loss"}, {ip_cil, "credit_impairment_loss"}, {ip_noi, "nonoperating_income"}, {ip_noc, "nonoperating_costs"}};
+static_assert(slots_ok(kIncParts) && std::size(kIncDirect) + 4 == INC_COUNT);
+constexpr StmtSrc<INC_COUNT> kIncome{e_income, kIncDirect, kIncParts, [](const float *p, float *x) {
+                                       x[inc_int] = first_finite(p[ip_fie], x[inc_finexp]);
+                                       x[inc_ebit] = p[ip_tp] + x[inc_int];
+                                       x[inc_impair] = sum_nan0({p[ip_ail], p[ip_cil]});
+                                       x[inc_nonop] = sum_nan0({p[ip_noi], -p[ip_noc]});
+                                     }};
+
+constexpr ItemCol kCfDirect[] = {
+    {cf_ocf, "net_cffoa"}, {cf_icf, "net_cffia"}, {cf_fin, "net_cfffa"}, {cf_net, "netinc_in_cce"}, {cf_capex, "cash_paid_for_filt_assets"}, {cf_div, "cash_paid_for_dividends_profits_interests"}, {cf_sales, "cash_received_from_sales_and_services"}, {cf_goods, "cash_paid_for_goods_and_services"}, {cf_emp, "cash_paid_for_employees"}, {cf_inv_paid, "cash_paid_for_investments"}, {cf_acq, "cash_paid_by_acquiring_subsidiaries"}, {cf_disp, "net_cash_received_from_disposal_filt_assets"}, {cf_equity, "capital_contributions_received"}, {cf_borrow, "cash_received_from_borrowings"}, {cf_repay, "cash_paid_for_debt_repayment"}};
+enum CfPart : std::size_t { cp_dep,
+                            cp_am_ia,
+                            cp_am_ld };
+constexpr ItemCol kCfParts[] = {{cp_dep, "depreciation_of_fa_oga_pba"}, {cp_am_ia, "amorization_of_intangible_assets"}, {cp_am_ld, "amortization_of_longterm_deferred_expenses"}};
+static_assert(slots_ok(kCfParts) && std::size(kCfDirect) + 1 == CF_COUNT);
+constexpr StmtSrc<CF_COUNT> kCashflow{e_cashflow, kCfDirect, kCfParts, [](const float *p, float *x) {
+                                        x[cf_da] = sum_nan0({p[cp_dep], p[cp_am_ia], p[cp_am_ld]});
+                                      }};
+
 struct NonrecurEv { // notes_shift 主记录: 非经常性损益 (归母口径) 于报告期 R 的 TTM / 单季 + 公告内上年年报 (R 为年报即 R) 的年度值
   std::int32_t v;
   std::int32_t report_date;
@@ -787,6 +898,41 @@ void add_event(fundamental::Scan &scan, Part<Hits<Ev>> &out, EvTable t, std::vec
   scan.add(out, fundamental::spec(kEventTables[t]), std::move(cols), Hits<Ev>{}, fold);
 }
 
+// 三表一行 → StmtEv: 直取项照列, 分项进槽后 compose 出合成项
+template <std::size_t N>
+void add_stmt(fundamental::Scan &scan, Part<Hits<StmtEv<N>>> &out, const Axes &axes, const StmtSrc<N> &src) {
+  static constexpr std::uint32_t kUnset = 0x7FDEAD00u; // 未写项的 NaN 记号 (每项须恰被写一次)
+  std::vector<std::string> cols{"report_date"};
+  for (const std::span<const ItemCol> t : {src.direct, src.parts})
+    for (const ItemCol &c : t)
+      cols.emplace_back(c.col);
+  add_event(scan, out, src.t, std::move(cols), [&axes, src](const Rows &r, Hits<StmtEv<N>> &h) {
+    const pq::Col rd = r.col("report_date");
+    std::vector<pq::Col> dc, pc;
+    for (const ItemCol &c : src.direct)
+      dc.push_back(r.col(c.col));
+    for (const ItemCol &c : src.parts)
+      pc.push_back(r.col(c.col));
+    std::vector<float> pv(pc.size());
+    each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
+      const Ymd p = report_period(rd, i, d);
+      if (!p)
+        return;
+      StmtEv<N> ev;
+      ev.v = row;
+      ev.report_date = p;
+      std::fill_n(ev.x, N, std::bit_cast<float>(kUnset));
+      for (std::size_t j = 0; j < dc.size(); ++j)
+        ev.x[src.direct[j].k] = dc[j].f32(i);
+      for (std::size_t j = 0; j < pc.size(); ++j)
+        pv[j] = pc[j].f32(i);
+      src.compose(pv.data(), ev.x);
+      assert(std::none_of(ev.x, ev.x + N, [](float v) { return std::bit_cast<std::uint32_t>(v) == kUnset; }) && "三表取值表漏项");
+      h.push({a, ev});
+    });
+  });
+}
+
 void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
   // ---- ttm_shift (主记录 = 一次公告的最新报告期, 配同一公告里去年同期 (报告期 − 1 年) 的经营现金流 TTM) ----
   add_event(scan, ttm, e_ttm,
@@ -815,192 +961,10 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
               });
             });
 
-  // ---- balance (全报告期入) ----
-  add_event(scan, balance, e_balance,
-            {"report_date", "total_equity_to_parent_shareholders", "other_equity_instruments", "total_assets", "total_liabilities",
-             "total_noncurr_liabilities", "shortterm_borrowings", "noncurr_liabilities_due_within_1y",
-             "longterm_borrowings", "bonds_payable", "total_current_assets", "total_current_liabilities",
-             "moneytary_assets", "inventories", "accounts_receivable", "accounts_payable", "fixed_assets",
-             "fixed_assets_sum", "construction_in_progress", "construction_in_progress_sum", "intangible_assets",
-             "goodwill", "minority_interests", "notes_receivable", "receivables_financing", "prepayments",
-             "other_receivables", "other_receivables_sum", "contract_assets", "tradable_fin_assets",
-             "available_for_sale_fin_assets", "held_to_maturity_invesments", "debt_investments", "other_debt_investments",
-             "other_equity_investments", "other_noncurr_fin_assets", "longterm_equity_investments", "investment_property",
-             "development_costs", "right_of_use_assets", "notes_payable", "advances", "contract_liabilities",
-             "employee_benefits_payable", "taxes_and_levies_payable", "other_payables", "other_payables_sum",
-             "lease_liabilities", "share_capital", "capital_reserves", "surplus_reserve", "undistributed_profit",
-             "treasury_shares"},
-            [&axes](const Rows &r, Hits<BalanceEv> &h) {
-              const pq::Col rd = r.col("report_date");
-              const pq::Col tep = r.col("total_equity_to_parent_shareholders"), oei = r.col("other_equity_instruments");
-              const pq::Col ta = r.col("total_assets");
-              const pq::Col tl = r.col("total_liabilities"), ncl = r.col("total_noncurr_liabilities");
-              const pq::Col stb = r.col("shortterm_borrowings"), ncl1y = r.col("noncurr_liabilities_due_within_1y");
-              const pq::Col ltb = r.col("longterm_borrowings"), bonds = r.col("bonds_payable");
-              const pq::Col ca = r.col("total_current_assets"), cl = r.col("total_current_liabilities");
-              const pq::Col cash = r.col("moneytary_assets"), inv = r.col("inventories");
-              const pq::Col ar = r.col("accounts_receivable"), ap = r.col("accounts_payable");
-              // 2018 报表格式后 fixed_assets / construction_in_progress 半数为空, 值在 *_sum (固定资产合计 / 在建工程合计); 旧年份反之
-              const pq::Col fa = r.col("fixed_assets"), fa_sum = r.col("fixed_assets_sum");
-              const pq::Col cip = r.col("construction_in_progress"), cip_sum = r.col("construction_in_progress_sum");
-              const pq::Col ia = r.col("intangible_assets"), gw = r.col("goodwill");
-              const pq::Col mi = r.col("minority_interests");
-              const pq::Col nr = r.col("notes_receivable"), rf = r.col("receivables_financing"), pre = r.col("prepayments");
-              const pq::Col oar = r.col("other_receivables"), oar_sum = r.col("other_receivables_sum"), ctr_a = r.col("contract_assets");
-              const pq::Col tfa = r.col("tradable_fin_assets"), afs = r.col("available_for_sale_fin_assets"), htm = r.col("held_to_maturity_invesments");
-              const pq::Col dinv = r.col("debt_investments"), odinv = r.col("other_debt_investments"), oeinv = r.col("other_equity_investments");
-              const pq::Col oncfa = r.col("other_noncurr_fin_assets"), lteq = r.col("longterm_equity_investments"), ip = r.col("investment_property");
-              const pq::Col dev = r.col("development_costs"), rou = r.col("right_of_use_assets"), np = r.col("notes_payable");
-              const pq::Col adv = r.col("advances"), ctr_l = r.col("contract_liabilities"), emp = r.col("employee_benefits_payable");
-              const pq::Col tax = r.col("taxes_and_levies_payable"), oap = r.col("other_payables"), oap_sum = r.col("other_payables_sum");
-              const pq::Col lease = r.col("lease_liabilities"), share = r.col("share_capital"), capr = r.col("capital_reserves");
-              const pq::Col sr = r.col("surplus_reserve"), up = r.col("undistributed_profit"), treas = r.col("treasury_shares");
-              each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
-                const Ymd p = report_period(rd, i, d);
-                if (!p)
-                  return;
-                BalanceEv ev;
-                ev.v = row;
-                ev.report_date = p;
-                ev.x[bs_ta] = ta.f32(i);
-                ev.x[bs_tl] = tl.f32(i);
-                ev.x[bs_ncl] = ncl.f32(i);
-                ev.x[bs_ibd] = sum_nan0({stb.f32(i), ncl1y.f32(i), ltb.f32(i), bonds.f32(i)});
-                ev.x[bs_ca] = ca.f32(i);
-                ev.x[bs_cl] = cl.f32(i);
-                ev.x[bs_cash] = cash.f32(i);
-                ev.x[bs_inv] = inv.f32(i);
-                ev.x[bs_ar] = ar.f32(i);
-                ev.x[bs_ap] = ap.f32(i);
-                ev.x[bs_fa_cip] = sum_nan0({first_finite(fa_sum.f32(i), fa.f32(i)), first_finite(cip_sum.f32(i), cip.f32(i))});
-                ev.x[bs_intang] = ia.f32(i);
-                ev.x[bs_eq] = tep.f32(i) - first_finite(oei.f32(i), 0.0f);
-                ev.x[bs_minority] = mi.f32(i);
-                ev.x[bs_nr] = sum_nan0({nr.f32(i), rf.f32(i)});
-                ev.x[bs_prepay] = pre.f32(i);
-                ev.x[bs_oar] = first_finite(oar_sum.f32(i), oar.f32(i));
-                ev.x[bs_ctr_a] = ctr_a.f32(i);
-                ev.x[bs_fin_a] = sum_nan0({tfa.f32(i), afs.f32(i), htm.f32(i), dinv.f32(i), odinv.f32(i), oeinv.f32(i), oncfa.f32(i)});
-                ev.x[bs_lt_eqi] = lteq.f32(i);
-                ev.x[bs_inv_re] = ip.f32(i);
-                ev.x[bs_gw] = gw.f32(i);
-                ev.x[bs_dev] = dev.f32(i);
-                ev.x[bs_rou] = rou.f32(i);
-                ev.x[bs_np] = np.f32(i);
-                ev.x[bs_adv] = sum_nan0({adv.f32(i), ctr_l.f32(i)});
-                ev.x[bs_emp] = emp.f32(i);
-                ev.x[bs_tax] = tax.f32(i);
-                ev.x[bs_oap] = first_finite(oap_sum.f32(i), oap.f32(i));
-                ev.x[bs_stb] = stb.f32(i);
-                ev.x[bs_ncl1y] = ncl1y.f32(i);
-                ev.x[bs_ltb] = ltb.f32(i);
-                ev.x[bs_bond] = bonds.f32(i);
-                ev.x[bs_lease] = lease.f32(i);
-                ev.x[bs_share] = share.f32(i);
-                ev.x[bs_capr] = capr.f32(i);
-                ev.x[bs_re] = sum_nan0({sr.f32(i), up.f32(i)});
-                ev.x[bs_treas] = treas.f32(i);
-                h.push({a, ev});
-              });
-            });
-
-  // ---- income (全报告期 YTD 链; 年报行兼作会计年度表 / 预亏终止) ----
-  add_event(scan, income, e_income,
-            {"report_date", "net_profit_to_parent_shareholders", "total_operating_revenue",
-             "operating_costs", "total_operating_costs", "operating_profit", "total_profit", "fin_interest_expense",
-             "finance_expense", "income_tax_expense", "net_profit", "eps_basic", "selling_epense", "administrative_expense",
-             "research_and_development_expense", "taxes_and_levies", "asset_impairment_loss", "credit_impairment_loss",
-             "invest_income", "fair_value_chg_gain", "other_income", "nonoperating_income", "nonoperating_costs"},
-            [&axes](const Rows &r, Hits<IncomeEv> &h) {
-              const pq::Col rd = r.col("report_date");
-              const pq::Col np = r.col("net_profit_to_parent_shareholders");
-              const pq::Col rev = r.col("total_operating_revenue"), cogs = r.col("operating_costs");
-              const pq::Col cost = r.col("total_operating_costs"), op = r.col("operating_profit");
-              const pq::Col tp = r.col("total_profit"), fie = r.col("fin_interest_expense"), fe = r.col("finance_expense");
-              const pq::Col tax = r.col("income_tax_expense"), npa = r.col("net_profit"), eps = r.col("eps_basic");
-              const pq::Col sell = r.col("selling_epense"), admin = r.col("administrative_expense"), rnd = r.col("research_and_development_expense");
-              const pq::Col levy = r.col("taxes_and_levies"), ail = r.col("asset_impairment_loss"), cil = r.col("credit_impairment_loss");
-              const pq::Col inv = r.col("invest_income"), fv = r.col("fair_value_chg_gain"), oinc = r.col("other_income");
-              const pq::Col noi = r.col("nonoperating_income"), noc = r.col("nonoperating_costs");
-              each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
-                const Ymd p = report_period(rd, i, d);
-                if (!p)
-                  return;
-                IncomeEv ev;
-                ev.v = row;
-                ev.report_date = p;
-                const float interest = first_finite(fie.f32(i), fe.f32(i));
-                ev.x[inc_rev] = rev.f32(i);
-                ev.x[inc_cogs] = cogs.f32(i);
-                ev.x[inc_cost] = cost.f32(i);
-                ev.x[inc_op] = op.f32(i);
-                ev.x[inc_ebit] = tp.f32(i) + interest; // 任一缺 → NaN
-                ev.x[inc_int] = interest;
-                ev.x[inc_tax] = tax.f32(i);
-                ev.x[inc_np] = npa.f32(i);
-                ev.x[inc_np_parent] = np.f32(i);
-                ev.x[inc_eps] = eps.f32(i);
-                ev.x[inc_sell] = sell.f32(i);
-                ev.x[inc_admin] = admin.f32(i);
-                ev.x[inc_rd] = rnd.f32(i);
-                ev.x[inc_finexp] = fe.f32(i);
-                ev.x[inc_levy] = levy.f32(i);
-                ev.x[inc_impair] = sum_nan0({ail.f32(i), cil.f32(i)});
-                ev.x[inc_invest] = inv.f32(i);
-                ev.x[inc_fv] = fv.f32(i);
-                ev.x[inc_oinc] = oinc.f32(i);
-                ev.x[inc_nonop] = sum_nan0({noi.f32(i), -noc.f32(i)});
-                h.push({a, ev});
-              });
-            });
-
-  // ---- cashflow (全报告期 YTD 链) ----
-  add_event(scan, cashflow, e_cashflow,
-            {"report_date", "net_cffoa", "net_cffia", "net_cfffa", "netinc_in_cce", "cash_paid_for_filt_assets",
-             "cash_paid_for_dividends_profits_interests", "depreciation_of_fa_oga_pba",
-             "amorization_of_intangible_assets", "amortization_of_longterm_deferred_expenses",
-             "cash_received_from_sales_and_services", "cash_paid_for_goods_and_services", "cash_paid_for_employees",
-             "cash_paid_for_investments",
-             "cash_paid_by_acquiring_subsidiaries", "net_cash_received_from_disposal_filt_assets",
-             "capital_contributions_received", "cash_received_from_borrowings", "cash_paid_for_debt_repayment"},
-            [&axes](const Rows &r, Hits<CashflowEv> &h) {
-              const pq::Col rd = r.col("report_date");
-              const pq::Col ocf = r.col("net_cffoa"), icf = r.col("net_cffia"), fcf = r.col("net_cfffa");
-              const pq::Col net = r.col("netinc_in_cce"), capex = r.col("cash_paid_for_filt_assets");
-              const pq::Col div = r.col("cash_paid_for_dividends_profits_interests");
-              const pq::Col dep = r.col("depreciation_of_fa_oga_pba"), am_ia = r.col("amorization_of_intangible_assets");
-              const pq::Col am_ld = r.col("amortization_of_longterm_deferred_expenses");
-              const pq::Col sales = r.col("cash_received_from_sales_and_services"), goods = r.col("cash_paid_for_goods_and_services");
-              const pq::Col emp = r.col("cash_paid_for_employees"), inv_paid = r.col("cash_paid_for_investments");
-              const pq::Col acq = r.col("cash_paid_by_acquiring_subsidiaries"), disp = r.col("net_cash_received_from_disposal_filt_assets");
-              const pq::Col equity = r.col("capital_contributions_received"), borrow = r.col("cash_received_from_borrowings");
-              const pq::Col repay = r.col("cash_paid_for_debt_repayment");
-              each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
-                const Ymd p = report_period(rd, i, d);
-                if (!p)
-                  return;
-                CashflowEv ev;
-                ev.v = row;
-                ev.report_date = p;
-                ev.x[cf_ocf] = ocf.f32(i);
-                ev.x[cf_icf] = icf.f32(i);
-                ev.x[cf_fin] = fcf.f32(i);
-                ev.x[cf_net] = net.f32(i);
-                ev.x[cf_capex] = capex.f32(i);
-                ev.x[cf_div] = div.f32(i);
-                ev.x[cf_da] = sum_nan0({dep.f32(i), am_ia.f32(i), am_ld.f32(i)});
-                ev.x[cf_sales] = sales.f32(i);
-                ev.x[cf_goods] = goods.f32(i);
-                ev.x[cf_emp] = emp.f32(i);
-                ev.x[cf_inv_paid] = inv_paid.f32(i);
-                ev.x[cf_acq] = acq.f32(i);
-                ev.x[cf_disp] = disp.f32(i);
-                ev.x[cf_equity] = equity.f32(i);
-                ev.x[cf_borrow] = borrow.f32(i);
-                ev.x[cf_repay] = repay.f32(i);
-                h.push({a, ev});
-              });
-            });
+  // ---- 三表 (全报告期入; 利润表 / 现金流量表为 YTD 链, 利润表年报行兼作会计年度表 / 预亏终止) ----
+  add_stmt(scan, balance, axes, kBalance);
+  add_stmt(scan, income, axes, kIncome);
+  add_stmt(scan, cashflow, axes, kCashflow);
 
   // ---- notes_shift (主记录 = 一次公告的最新报告期 R: 非经常性损益 TTM / 单季 (_mrq); 配同一公告里 ≤ R 的最近年报的年度值 (_lf = 年初至今)) ----
   //   事件与 ttm_shift 一一对齐, 无附注数据的事件该列为 null: 丢弃, 否则顶掉同报告期的有效值
@@ -1098,7 +1062,7 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
             [&axes](const Rows &r, Hits<IndustryEv> &h) {
               const pq::Col ind = r.col("industry"), l1 = r.col("industry_level1_name");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
-                if (ind.str(i) == "sw2021")
+                if (ind.str(i) == kSw2021)
                   h.push({a, {row, sw2021_l1_name_to_id(l1.str(i))}});
               });
             });
@@ -1107,7 +1071,7 @@ void EventScan::add(fundamental::Scan &scan, const Axes &axes) {
               const pq::Col ind = r.col("industry"), lvl = r.col("industry_level");
               const pq::Col flag = r.col("change_flag"), name = r.col("industry_name");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
-                if (ind.str(i) == "sw2021" && lvl.i32(i, 0) == 1 && flag.i32(i, -1) == 1)
+                if (sw2021_l1_enter(ind.str(i), lvl.i32(i, 0), flag.i32(i, -1)))
                   h.push({a, {row, sw2021_l1_name_to_id(name.str(i))}});
               });
             });

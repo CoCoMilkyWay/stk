@@ -15,7 +15,7 @@
 
 #include "define/CBuffer.hpp"
 #include "features/DataDefine.hpp"
-#include "features/Node/Common/Basic/DayWin.hpp"
+#include "features/Node/Common/Stat/DayWin.hpp"
 
 #include <cmath>
 #include <cstddef>

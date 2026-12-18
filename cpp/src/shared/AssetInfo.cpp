@@ -272,7 +272,7 @@ constexpr PointSrc kPoints[] = {
     {.table = "cn_stock_name_change",                  .kind = EventKind::Rename,   .at = "start_date",                                                                       .text = "name"},
     {.table = "cn_stock_industry_change",              .kind = EventKind::Industry,                                                                                           .text = "industry_name",
      .when = {"industry", "industry_level", "change_flag"},
-     .keep = [](Cols w, std::int64_t i) { return w[0].str(i) == "sw2021" && w[1].i32(i, 0) == 1 && w[2].i32(i, -1) == 1; }},
+     .keep = [](Cols w, std::int64_t i) { return fund::sw2021_l1_enter(w[0].str(i), w[1].i32(i, 0), w[2].i32(i, -1)); }},
     {.table = "cn_stock_dividend",                     .kind = EventKind::ExDiv,    .at = "ex_date",                .v = {"cash_before_tax", "bonus_rate", "conversed_rate"}},
     {.table = "cn_stock_allotment",                    .kind = EventKind::Allot,    .at = "exright_date",           .v = {"allotment_price", "allotment_rate"}},
     {.table = "cn_stock_capital",                      .kind = EventKind::Capital,  .at = "change_date",            .v = {"total_shares", "float_a"},                              .text = "reason"},

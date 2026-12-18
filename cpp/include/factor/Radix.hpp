@@ -1,20 +1,23 @@
 #pragma once
 
-// CPU 后端的行内排序核 (CS 序统计族与 Stat 秩同一份; 只在 CPU 后端内共享, 不跨后端):
-//   稳定 LSD 基数排序 k[0, n) 按位段 [lo, lo + bits) (8 位一趟, 各趟直方图一遍扫齐; 全同字节的趟跳过); tmp = n 个 u64 暂存.
+// 宿主侧行内排序核 (CS 序统计族 / Stat 秩 / 选池次序 / Features 截面秩同一份; GPU 侧另有片上排序核, 不跨后端):
+//   稳定 LSD 基数排序 k[0, n) 按位段 [lo, lo + bits) (8 位一趟, 各趟直方图一遍扫齐; 全同字节的趟跳过); 键 u32 / u64, tmp = n 个同型暂存.
 //   稳定 ⇒ 位段相等者保持入序: 调用方按资产升序装键 (低位 = 资产 / 在池位), 结果与整键 std::sort 逐位同序.
 //   一行几百个键时比比较排序省一个量级 (无分支误预测, 每趟两遍线性扫)
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 
 namespace factor::cpu {
 
-inline void radix_sort(uint64_t *k, uint64_t *tmp, int n, int lo, int bits) {
-  constexpr int kMaxPass = 8;
+template <class K>
+void radix_sort(K *k, K *tmp, int n, int lo, int bits) {
+  static_assert(std::is_same_v<K, uint32_t> || std::is_same_v<K, uint64_t>);
+  constexpr int kMaxPass = static_cast<int>(sizeof(K));
   const int P = (bits + 7) / 8;
-  assert(lo >= 0 && bits >= 1 && lo + bits <= 64 && P <= kMaxPass);
+  assert(lo >= 0 && bits >= 1 && lo + bits <= 8 * kMaxPass && P <= kMaxPass);
   if (n <= 1)
     return;
   int cnt[kMaxPass][256];
@@ -22,7 +25,7 @@ inline void radix_sort(uint64_t *k, uint64_t *tmp, int n, int lo, int bits) {
   for (int i = 0; i < n; ++i)
     for (int p = 0; p < P; ++p)
       ++cnt[p][(k[i] >> (lo + 8 * p)) & 0xffu];
-  uint64_t *src = k, *dst = tmp;
+  K *src = k, *dst = tmp;
   for (int p = 0; p < P; ++p) {
     const int sh = lo + 8 * p;
     int *c = cnt[p];

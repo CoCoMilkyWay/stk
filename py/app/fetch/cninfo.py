@@ -1,13 +1,21 @@
-"""巨潮资讯公告首次回补 (本地跑, 一次性): hisAnnouncement 全市场逐日 → output/data/fundamental/<yyyy>-<mm>/announcement.parquet.
+"""巨潮资讯公告首次回补 (本地跑, 一次性): hisAnnouncement 全市场逐日 → data/fundamental/<yyyy>-<mm>/announcement.parquet (本脚本同目录).
 
-落盘 = 日常 sync 的 Month 分片 (fundamental Store 同形; 增量由 SPECS 的 announcement 一行接管):
-    一月一个 parquet, 单 row group, zstd 3, .tmp + rename (中断不留半文件).
-    只拉已关月 (月末 < 今天 − LOOKBACK): 写盘日 ≥ 月末 + LOOKBACK ⇒ 落地即 Frozen; 开放月交给 sync.
-    已有分片的月跳过 (= 断点续跑); 一月各日都拉齐才落盘, 中断只丢在途的月.
+落盘 = 日常 sync 的 Month 分片 (fundamental Store 同形), 先落暂存区 (同 fetch.py 的 data/):
+    data/fundamental/<yyyy>-<mm>/announcement.parquet, 一月一个, 单 row group, zstd 3.
+    SPECS 有了 announcement 一行之后 INSTALL = True 再跑一次: 逐分片 rename 进 output/data/fundamental, 增量由 sync 接管;
+    在那之前不进 output/: 不在 SPECS 的表名开机整理会逐组问删. data/ 在 .gitignore 里 (run.py 只问删未忽略的).
+    只拉已关月 (月末 < 今天 − LOOKBACK): 写盘日 ≥ 月末 + LOOKBACK ⇒ 搬进去即 Frozen; 开放月交给 sync.
 列 = 响应原样 (名不改), 去掉恒空的 (DROP_NULL / announcementContent) 与和别列相同的 (DROP_SAME), 逐行断言确是如此; 两处解码:
     secCode          → "<码>.<交易所>" (交易所 = pageColumn 前两位): 资产键列 (同 Bq instrument / Tu ts_code)
     announcementTime → timestamp[ns] 北京时间 (响应为 UTC 毫秒): vd, 按它归日 / 归月 (与 Bq 表的 timestamp 同口径)
     行序 = (announcementTime, secCode, announcementId).
+
+完整与原子:
+    分片在 = 该月完整: 一月各日都拉齐 (每日去重后恰等于该日总数) 才写; 写 .tmp → fsync → 读回核对 (schema / 行数 / vd 统计) → rename → fsync 目录.
+    任何断言 / 异常 / Ctrl-C / kill 都只丢在途的月, 已落的分片不动; 重跑跳过已有分片的月 (起手核对其 schema, 清掉本表的 .tmp 残留).
+    单实例 (data/cninfo.lock).
+    每页的响应先核对 (总数与第 1 页同 / 条数恰为该页应有 / 行的日 = 所查日 / 按公司拉时行的 orgId 在该批内) 再收:
+    网络 / 非 200 / 非 JSON = 出口坏 (换出口重发); 内容不符 = 同一请求重发, 连续 CHECKS 次仍不符即断言 (远端口径变了, 不换出口烧 IP).
 
 远端口径 (实测):
     POST /new/hisAnnouncement/query, seDate = 一日 (column=szse 即沪深京全市场); 每页恒 30 条, 翻页序稳定;
@@ -15,8 +23,9 @@
     stock = "码,orgId;…" (公司表 szse_stock.json 含退市, 按 orgId 去重: A / B 股共一个 orgId; 列表超 ~1000 字整个被忽略 ⇒ 一批 ≤ STOCK_CHARS 字),
     各批 ≤ 3000 条翻页. 一日的行按 (announcementId, secCode) 去重后须恰等于该日总数 (断言).
     单 IP 4 路并发 ~8 req/s 不封, 8 路 ~13 req/s 即 403 (不到 1 分钟解封).
-出口: 直连 + 快代理私密代理 (凭据读 cpp/include/api/kdl/client.hpp), 每出口 CONNS 条连接共享 GAP 节拍;
-    请求失败 (网络 / 非 200 / 非 JSON) 即判出口坏: 直连冷却 COOL 秒, 代理弃掉另提; 代理到期前 MARGIN 秒弃; 提不出 (余量用完) 即只剩直连.
+出口: 直连 + 快代理私密代理 (Kdl ⇄ C++ kdl::Client, 凭据读 cpp/include/api/kdl/client.hpp), 每出口 CONNS 条连接共享 GAP 节拍;
+    出口坏: 直连冷却 COOL 秒, 代理弃掉另提; 代理到期前 MARGIN 秒弃; 提取失败隔 RETRY 再提 (余量用完即只剩直连).
+    出口池 (Pool ⇄ C++ IpPool): 在用的代理 IP 与余量落 data/cninfo_ips.json, 重启读回、经快代理核对剩余时长后接着用; 余量起手即查 (不耗 IP).
 
 配置见 CONFIG 区块, 直接改变量, 不走命令行.
 """
@@ -24,6 +33,7 @@
 import base64
 import calendar
 import datetime as dt
+import fcntl
 import http.client
 import json
 import math
@@ -50,14 +60,21 @@ COOL = 60  # 直连判坏后的冷却 [s]
 MARGIN = 15  # 代理到期前这么久即弃 [s]
 RETRY = 10  # 代理提取失败后隔这么久再提 [s]
 TRIES = 30  # 一次请求至多换几次出口
+CHECKS = 3  # 一次请求的内容连续不符几次即断言
 START = (2015, 1)  # 同 fundamental::kSyncStart
 LOOKBACK = 7  # 同 fundamental::kLookbackDays
+# True = 只搬迁不拉: 已关月须全齐且 SPECS 已有 announcement 一行; 各分片核对后 rename 进 output/data/fundamental (同一文件系统: 原子, mtime 不变)
+INSTALL = False
 
 # ============================================================================
 # 落盘口径
 # ============================================================================
 NAME = "announcement"
-ROOT = Path(__file__).resolve().parents[3]
+HERE = Path(__file__).resolve().parent
+DATA = HERE / "data"
+STAGE = DATA / "fundamental"
+IPS = DATA / "cninfo_ips.json"  # 出口池的盘上件 (见 Pool)
+ROOT = HERE.parents[2]
 FUND = ROOT / "output" / "data" / "fundamental"
 KDL = ROOT / "cpp" / "include" / "api" / "kdl" / "client.hpp"
 
@@ -78,6 +95,7 @@ SCHEMA = pa.schema(
         ("associateAnnouncement", pa.string()),
     ]
 )
+VD = "announcementTime"
 DROP_NULL = ("id", "storageTime", "important", "batchNum", "orgName", "announcementTypeName", "secNameList")
 DROP_SAME = {"tileSecName": "secName", "shortTitle": "announcementTitle"}
 FIELDS = set(SCHEMA.names) | set(DROP_NULL) | set(DROP_SAME) | {"announcementContent"}
@@ -112,12 +130,72 @@ def kdl():
     return tuple(re.search(rf'{k} = "([^"]+)"', src).group(1) for k in ("kSecretId", "kSecretKey", "kUser", "kPass"))
 
 
+def day_of(ms):
+    """响应的 announcementTime (UTC 毫秒) → 北京时间的日 'YYYY-MM-DD'"""
+    return dt.datetime.fromtimestamp((ms + BEIJING) / 1000, dt.UTC).strftime("%Y-%m-%d")
+
+
 # ============================================================================
 # 出口: 直连 / 一个代理 IP; 每出口至多 CONNS 条连接租用, 共享 GAP 节拍
 # ============================================================================
+class Kdl:
+    """快代理私密代理 API — 与 C++ kdl::Client 对仗: 提取 extract ⇄ 不耗 IP 的查询 left / secs; 一次一试不重试, 失败 → None, 原因记进 why"""
+
+    HOST = "dps.kdlapi.com"
+
+    def __init__(self):
+        self.id, self.key, user, pw = kdl()
+        self.auth = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()  # 经代理的请求带的 Proxy-Authorization
+        self.why = ""
+
+    def call(self, api, args=""):
+        """GET https://HOST/api/<api>/?secret_id&signature<args>; 回包 {"code": 0, "data": …} → data, code ≠ 0 = 失败 (msg 是原因)"""
+        try:
+            j = json.load(urllib.request.urlopen(f"https://{self.HOST}/api/{api}/?secret_id={self.id}&signature={self.key}{args}", timeout=10))
+        except (OSError, ValueError) as e:
+            self.why = f"{api}: {e!r}"
+            return None
+        assert isinstance(j, dict) and "code" in j, f"kdl: {api} 回包不是 {{code, …}}: {j}"
+        if j["code"] != 0:
+            self.why = f"{api} code {j['code']}: {j.get('msg')}"
+            return None
+        return j["data"]
+
+    def extract(self):
+        """getdps: 提一个 → (出口 "ip:port", 自提取起可用 [s], 余量 [个] (-1 = 该型订单不报), 余量是今日的 (包月集中提取; 否 = 整张订单的, 按IP付费))"""
+        d = self.call("getdps", "&num=1&format=json&f_et=1")
+        if d is None:
+            return None
+        assert len(d["proxy_list"]) == 1, f"kdl: getdps 提一个却回了 {d['proxy_list']}"
+        addr, secs = d["proxy_list"][0].split(",")
+        assert int(secs) > 0, d
+        daily = "order_left_count" not in d and "today_left_count" in d
+        return addr, int(secs), d.get("today_left_count" if daily else "order_left_count", -1), daily
+
+    def left(self):
+        """getipbalance: 余量 [个] (口径同 extract 的余量: 订单 / 今日), 不耗 IP"""
+        d = self.call("getipbalance")
+        if d is None:
+            return None
+        assert d["balance"] >= 0, d
+        return d["balance"]
+
+    def secs(self, addrs):
+        """getdpsvalidtime: {"ip:port": 还可用 [s]} (不认识 / 已过期 = 0), 不耗 IP"""
+        assert addrs
+        d = self.call("getdpsvalidtime", "&proxy=" + ",".join(addrs))
+        if d is None:
+            return None
+        assert all(d[a] >= 0 for a in addrs), d
+        return {a: d[a] for a in addrs}
+
+
 class Exit:
-    def __init__(self, proxy=None, expire=math.inf):
-        self.proxy, self.expire = proxy, expire  # proxy = (host, port) | None = 直连
+    """直连 (addr = None) / 一个代理 IP ("ip:port"); 时刻一律墙钟 (到期要落盘, 重启接着用)"""
+
+    def __init__(self, addr=None, expire=math.inf):
+        self.addr, self.expire = addr, expire
+        self.proxy = None if addr is None else (addr.rsplit(":", 1)[0], int(addr.rsplit(":", 1)[1]))
         self.leases, self.hold, self.dead = 0, 0.0, False
         self.next, self.lock = 0.0, threading.Lock()
 
@@ -126,36 +204,59 @@ class Exit:
 
     def pace(self):
         with self.lock:
-            now = time.monotonic()
+            now = time.time()
             t = max(now, self.next)
             self.next = t + GAP
         time.sleep(t - now)
 
 
 class Pool:
+    """出口池 — 与 C++ IpPool 对仗: 在用的代理 IP / 余量及其口径落盘 IPS (每变即整份原子重写); 起手读回, 向快代理核对剩余时长 (以它为准) 再接着用, 重启不另耗 IP;
+    余量起手即查 (不耗 IP); 提取失败隔 RETRY 再提 (余量用完时只剩直连在跑)"""
+
     def __init__(self):
-        self.id, self.key, user, pw = kdl()
-        self.auth = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
+        self.kdl = Kdl()
         self.cv = threading.Condition()
         self.direct, self.proxies = Exit(), []
-        self.dry, self.wait_until = PROXIES == 0, 0.0  # 提不出了 (此后只直连) / 提取失败后的冷却
-        self.used, self.left, self.why = 0, -1, ""
+        self.wait_until = 0.0  # 提取失败后此前不提
+        self.used, self.left, self.daily = 0, -1, False
         self.sent = self.ok = 0
+        if IPS.exists():
+            f = json.loads(IPS.read_text())
+            self.left, self.daily = f["left"], f["daily"]
+            if f["ips"] and (s := self.kdl.secs(list(f["ips"]))) is not None:
+                now = time.time()
+                live = sorted((a for a in s if s[a] > MARGIN), key=lambda a: -s[a])[:PROXIES]
+                self.proxies = [Exit(a, now + s[a]) for a in live]
+        if (n := self.kdl.left()) is not None:
+            self.left = n
+        with self.cv:
+            self.save()
+
+    def save(self):
+        """整份原子重写 IPS (持 cv 调用): 在用的代理 IP (未判坏 ∧ 未到期) 的到期时刻 + 余量及其口径"""
+        now = time.time()
+        f = {"ips": {e.addr: e.expire for e in self.proxies if e.up(now)}, "left": self.left, "daily": self.daily}
+        tmp = IPS.with_name(IPS.name + ".tmp")
+        tmp.write_text(json.dumps(f, indent=2) + "\n")
+        os.replace(tmp, IPS)
 
     def lease(self):
         with self.cv:
             while True:
-                now = time.monotonic()
+                now = time.time()
+                n = len(self.proxies)
                 self.proxies = [e for e in self.proxies if e.up(now) or e.leases]
+                if len(self.proxies) != n:
+                    self.save()
                 for e in (self.direct, *self.proxies):
                     if e.up(now) and e.leases < CONNS:
                         e.leases += 1
                         return e
-                if not self.dry and now >= self.wait_until and sum(e.up(now) for e in self.proxies) < PROXIES:
+                if now >= self.wait_until and sum(e.up(now) for e in self.proxies) < PROXIES:
                     e = self.extract()
                     if e:
                         e.leases += 1
-                        self.proxies.append(e)
                         return e
                 self.cv.wait(1.0)
 
@@ -169,28 +270,23 @@ class Pool:
             e.leases -= 1
             if not ok and e.proxy:
                 e.dead = True
+                self.save()
             elif not ok:
-                e.hold = time.monotonic() + COOL
+                e.hold = time.time() + COOL
             self.cv.notify_all()
 
     def extract(self):
-        """提一个代理 IP (持 cv 调用); 失败 → None (余量用完等 code ≠ 0 → 此后不再提)"""
-        url = f"https://dps.kdlapi.com/api/getdps/?secret_id={self.id}&signature={self.key}&num=1&format=json&f_et=1"
-        try:
-            j = json.load(urllib.request.urlopen(url, timeout=10))
-        except (OSError, ValueError) as e:
-            self.why, self.wait_until = repr(e), time.monotonic() + RETRY
+        """提一个代理 IP 入池 (持 cv 调用); 失败 → None, 隔 RETRY 再提"""
+        g = self.kdl.extract()
+        if g is None:
+            self.wait_until = time.time() + RETRY
             return None
-        if j["code"] != 0:
-            self.why, self.dry = f"getdps code {j['code']}: {j.get('msg')}", True
-            print(f"\n[kdl] {self.why} → 此后只直连", flush=True)
-            return None
-        d = j["data"]
-        addr, secs = d["proxy_list"][0].split(",")
-        host, port = addr.split(":")
+        addr, secs, self.left, self.daily = g
         self.used += 1
-        self.left = d.get("order_left_count", d.get("today_left_count", -1))
-        return Exit((host, int(port)), time.monotonic() + int(secs))
+        e = Exit(addr, time.time() + secs)
+        self.proxies.append(e)
+        self.save()
+        return e
 
 
 class Link:
@@ -199,27 +295,33 @@ class Link:
     def __init__(self, pool):
         self.pool, self.e, self.c = pool, None, None
 
-    def post(self, f):
-        body = urllib.parse.urlencode(f)
+    def post(self, f, check):
+        """发 f 直到回包 j 过 check(j): 传输失败换出口 (至多 TRIES 次), 内容不符同出口重发 (至多 CHECKS 次)"""
+        body, bad = urllib.parse.urlencode(f), 0
         for _ in range(TRIES):
-            if self.e and not self.e.up(time.monotonic()):
+            if self.e and not self.e.up(time.time()):
                 self.drop(True)
             if not self.e:
                 self.e = self.pool.lease()
                 self.c = http.client.HTTPConnection(*(self.e.proxy or (HOST, 80)), timeout=20)
             self.e.pace()
-            hdr = HDR | {"Proxy-Authorization": self.pool.auth} if self.e.proxy else HDR
+            hdr = HDR | {"Proxy-Authorization": self.pool.kdl.auth} if self.e.proxy else HDR
             try:
                 self.c.request("POST", f"http://{HOST}{QUERY}" if self.e.proxy else QUERY, body, hdr)
                 r = self.c.getresponse()
                 raw = r.read()
-                if r.status == 200 and "totalAnnouncement" in (j := json.loads(raw)):
-                    self.pool.count(True)
-                    return j
+                j = json.loads(raw) if r.status == 200 else None
             except (OSError, http.client.HTTPException, ValueError):
-                pass
-            self.pool.count(False)
-            self.drop(False)
+                j = None
+            if not isinstance(j, dict) or not isinstance(j.get("totalAnnouncement"), int):
+                self.pool.count(False)
+                self.drop(False)
+                continue
+            self.pool.count(True)
+            if check(j):
+                return j
+            bad += 1
+            assert bad < CHECKS, f"回包内容连续 {CHECKS} 次不符: {f}"
         assert False, f"请求 {TRIES} 次都没成: {f}"
 
     def drop(self, ok):
@@ -231,30 +333,37 @@ class Link:
 # ============================================================================
 # 一日: 全市场 ≤ 3000 条直接翻页, 否则按公司批翻页; 去重后须等于总数
 # ============================================================================
-def pages(link, day, stock, first):
+def fits(j, n, p, day, orgs):
+    """第 p 页的回包: 总数 = n, 条数恰为该页应有 (超翻页上限的查询只看第 1 页: 满 30), 行的日 = day, 行的 orgId 在 orgs 内 (None = 全市场)"""
+    want = PAGE if n > PAGE * DEPTH else min(PAGE, n - (p - 1) * PAGE)
+    a = j["announcements"] or []
+    return (j["totalAnnouncement"] == n and len(a) == want and
+            all(isinstance(r.get(VD), int) and day_of(r[VD]) == day and (orgs is None or r.get("orgId") in orgs) for r in a))
+
+
+def query(link, day, stock="", orgs=None):
+    """一次查询的全部行; 超翻页上限 → (None, 总数)"""
+    first = link.post(form(day, 1, stock), lambda j: fits(j, j["totalAnnouncement"], 1, day, orgs))
     n = first["totalAnnouncement"]
-    assert n <= PAGE * DEPTH, f"{day}: 一次查询 {n} 条, 超翻页上限 (stock={stock[:60]}…)"
+    if n > PAGE * DEPTH:
+        return None, n
     rows = list(first["announcements"] or [])
     for p in range(2, math.ceil(n / PAGE) + 1):
-        rows += link.post(form(day, p, stock))["announcements"] or []
-    return rows
+        rows += link.post(form(day, p, stock), lambda j, p=p: fits(j, n, p, day, orgs))["announcements"]
+    return rows, n
 
 
 def day_rows(link, day, batches):
-    for _ in range(3):
-        first = link.post(form(day, 1))
-        n = first["totalAnnouncement"]
-        if n <= PAGE * DEPTH:
-            rows = pages(link, day, "", first)
-        else:
-            rows = []
-            for b in batches:
-                rows += pages(link, day, b, link.post(form(day, 1, b)))
-        uniq = {(r["announcementId"], r["secCode"]): r for r in rows}
-        if len(uniq) == n:
-            return [convert(r, day) for r in uniq.values()]
-        print(f"\n[{day}] 去重后 {len(uniq)} 条 ≠ 总数 {n}, 重拉", flush=True)
-    assert False, f"{day}: 三次都对不上总数"
+    rows, n = query(link, day)
+    if rows is None:
+        rows = []
+        for stock, orgs in batches:
+            part, m = query(link, day, stock, orgs)
+            assert part is not None, f"{day}: 一批公司 {m} 条, 超翻页上限 (调小 STOCK_CHARS)"
+            rows += part
+    uniq = {(r["announcementId"], r["secCode"]): r for r in rows}
+    assert len(uniq) == n, f"{day}: 去重后 {len(uniq)} 条 ≠ 该日总数 {n} (公司表不全?)"
+    return [convert(r, day) for r in uniq.values()]
 
 
 def convert(r, day):
@@ -266,8 +375,7 @@ def convert(r, day):
         assert r[k] == r[same], (k, r)
     code, ex = r["secCode"], (r["pageColumn"] or "")[:2]
     assert re.fullmatch(r"\d{6}", code) and ex in EXCHS, r
-    ms = r["announcementTime"] + BEIJING
-    assert dt.datetime.fromtimestamp(ms / 1000, dt.UTC).strftime("%Y-%m-%d") == day, r
+    assert day_of(r[VD]) == day, r
     s = lambda k: None if r[k] is None else str(r[k])
     return {
         "secCode": f"{code}.{ex}",
@@ -275,7 +383,7 @@ def convert(r, day):
         "orgId": s("orgId"),
         "announcementId": s("announcementId"),
         "announcementTitle": s("announcementTitle"),
-        "announcementTime": ms * 1_000_000,
+        VD: (r[VD] + BEIJING) * 1_000_000,
         "adjunctUrl": s("adjunctUrl"),
         "adjunctSize": None if r["adjunctSize"] is None else int(r["adjunctSize"]),
         "adjunctType": s("adjunctType"),
@@ -287,20 +395,47 @@ def convert(r, day):
 
 
 # ============================================================================
-# 月: 分片路径 / 落盘
+# 月: 分片 / 核对 / 原子落盘
 # ============================================================================
-def shard(ym):
-    return FUND / f"{ym[0]:04d}-{ym[1]:02d}" / f"{NAME}.parquet"
+def month_dir(ym):
+    return f"{ym[0]:04d}-{ym[1]:02d}"
+
+
+def shards(ym):
+    """该月分片可能在的两处: 暂存区 / 已搬进的 output"""
+    return [root / month_dir(ym) / f"{NAME}.parquet" for root in (STAGE, FUND)]
+
+
+def verify(p, rows=None):
+    """分片可放心用: schema 恰为 SCHEMA, 单 row group, 有行, vd 有 min/max 统计 (C++ mark 读它); rows 给了即核行数"""
+    f = pq.ParquetFile(p)
+    md = f.metadata
+    assert f.schema_arrow.equals(SCHEMA), f"{p}: schema 不符\n{f.schema_arrow}"
+    assert md.num_row_groups == 1 and md.num_rows > 0, f"{p}: row group {md.num_row_groups} / 行 {md.num_rows}"
+    assert rows is None or md.num_rows == rows, f"{p}: 行数 {md.num_rows} ≠ {rows}"
+    st = md.row_group(0).column(SCHEMA.get_field_index(VD)).statistics
+    assert st is not None and st.has_min_max, f"{p}: {VD} 无统计"
+
+
+def fsync_dir(d):
+    fd = os.open(d, os.O_RDONLY)
+    os.fsync(fd)
+    os.close(fd)
 
 
 def save(ym, rows):
-    rows.sort(key=lambda r: (r["announcementTime"], r["secCode"], r["announcementId"]))
+    rows.sort(key=lambda r: (r[VD], r["secCode"], r["announcementId"]))
     t = pa.Table.from_pylist(rows, SCHEMA)
-    p = shard(ym)
+    p = shards(ym)[0]
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    pq.write_table(t, tmp, compression="zstd", compression_level=3, row_group_size=max(t.num_rows, 1))
+    with open(tmp, "wb") as f:
+        pq.write_table(t, f, compression="zstd", compression_level=3, row_group_size=t.num_rows)
+        f.flush()
+        os.fsync(f.fileno())
+    verify(tmp, t.num_rows)
     os.replace(tmp, p)
+    fsync_dir(p.parent)
     return t.num_rows, p.stat().st_size
 
 
@@ -315,18 +450,20 @@ def closed_months(today):
 
 
 def stock_batches():
+    """公司表 → [(stock 参数, 该批 orgId 集)], 每批 ≤ STOCK_CHARS 字"""
     req = urllib.request.Request(f"http://{HOST}{STOCKS}", headers={"User-Agent": HDR["User-Agent"]})
-    seen, out, cur = set(), [], ""
+    seen, out, cur, orgs = set(), [], "", set()
     for x in json.load(urllib.request.urlopen(req, timeout=30))["stockList"]:
         if x["orgId"] in seen:
             continue
         seen.add(x["orgId"])
         item = f"{x['code']},{x['orgId']}"
         if cur and len(cur) + 1 + len(item) > STOCK_CHARS:
-            out.append(cur)
-            cur = ""
+            out.append((cur, frozenset(orgs)))
+            cur, orgs = "", set()
         cur = f"{cur};{item}" if cur else item
-    out.append(cur)
+        orgs.add(x["orgId"])
+    out.append((cur, frozenset(orgs)))
     return out, len(seen)
 
 
@@ -335,17 +472,36 @@ def stock_batches():
 # ============================================================================
 def main():
     assert FUND.is_dir(), f"{FUND} 缺失"
-    months = [ym for ym in closed_months(dt.date.today()) if not shard(ym).exists()]
+    STAGE.mkdir(parents=True, exist_ok=True)
+    lock = open(DATA / "cninfo.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        assert False, "另一个回补进程在跑"
+    for tmp in STAGE.glob(f"*/{NAME}.parquet.tmp"):
+        print(f"清残留 {tmp}")
+        tmp.unlink()
+
+    all_months = closed_months(dt.date.today())
+    have = {ym: [p for p in shards(ym) if p.exists()] for ym in all_months}
+    for ym, ps in have.items():
+        assert len(ps) <= 1, f"{month_dir(ym)}: 暂存区与 output 各有一份"
+        for p in ps:
+            verify(p)
+    months = [ym for ym in all_months if not have[ym]]
     days = deque(f"{y:04d}-{m:02d}-{d:02d}" for y, m in months for d in range(1, calendar.monthrange(y, m)[1] + 1))
     total_days = len(days)
-    print(f"巨潮公告回补 → {FUND}/<yyyy>-<mm>/{NAME}.parquet  待拉 {len(months)} 个月 / {total_days} 日"
+    print(f"巨潮公告回补 → {STAGE}/<yyyy>-<mm>/{NAME}.parquet  已有 {len(all_months) - len(months)} 个月 (已核对), 待拉 {len(months)} 个月 / {total_days} 日"
           f"  (出口: 直连 + 代理 {PROXIES} 个, 每出口 {CONNS} 连接, 节拍 {GAP}s)")
     if not months:
         return
     batches, n_org = stock_batches()
     print(f"公司表 {n_org} 家 → {len(batches)} 批 (一日超 {PAGE * DEPTH} 条时按批拉)")
 
-    pool, lock = Pool(), threading.Lock()
+    pool, mu = Pool(), threading.Lock()
+    side = "今日余" if pool.daily else "订单余"
+    print(f"出口池: 接着用上次的代理 {len(pool.proxies)} 个 (快代理核对过剩余时长) · {side} {pool.left}"
+          + (f" · 末次快代理失败: {pool.kdl.why}" if pool.kdl.why else ""))
     left = {ym: calendar.monthrange(*ym)[1] for ym in months}
     got = {ym: [] for ym in months}
     done = {"days": 0, "months": 0, "rows": 0}
@@ -355,25 +511,26 @@ def main():
         try:
             link = Link(pool)
             while True:
-                with lock:
+                with mu:
                     if not days:
                         return
                     day = days.popleft()
                 rows = day_rows(link, day, batches)
                 ym = (int(day[:4]), int(day[5:7]))
-                with lock:
+                with mu:
                     got[ym] += rows
                     left[ym] -= 1
                     done["days"] += 1
                     full = got.pop(ym) if left[ym] == 0 else None
                 if full is not None:
                     n, size = save(ym, full)
-                    with lock:
+                    with mu:
                         done["months"] += 1
                         done["rows"] += n
-                    print(f"\r\033[K  {ym[0]:04d}-{ym[1]:02d}  {n:>7} 行  {size / 2**20:6.1f} MB", flush=True)
+                    print(f"\r\033[K  {month_dir(ym)}  {n:>7} 行  {size / 2**20:6.1f} MB", flush=True)
         except BaseException:
             traceback.print_exc()
+            print("\n异常退出: 已落的分片完整可用, 在途的月未落盘; 查明后重跑即续", flush=True)
             os._exit(1)
 
     def show():
@@ -381,10 +538,11 @@ def main():
             time.sleep(2)
             el = time.monotonic() - t0
             with pool.cv:
-                now = time.monotonic()
+                now = time.time()
                 n_px = sum(e.up(now) for e in pool.proxies)
                 direct = "直连" if pool.direct.up(now) else "直连冷却"
-                st = f"请求 {pool.sent} (失败 {pool.sent - pool.ok}) {pool.sent / el:.1f}/s · {direct} + 代理 {n_px} · 已提 IP {pool.used} (余 {pool.left})"
+                st = (f"请求 {pool.sent} (失败 {pool.sent - pool.ok}) {pool.sent / el:.1f}/s · {direct} + 代理 {n_px} · 已提 IP {pool.used}"
+                      f" ({'今日余' if pool.daily else '订单余'} {pool.left})" + (" · 提取失败" if now < pool.wait_until else ""))
             print(f"\r\033[K月 {done['months']}/{len(months)} · 日 {done['days']}/{total_days} · {st} · {el / 60:.0f} 分", end="", flush=True)
 
     threading.Thread(target=show, daemon=True).start()
@@ -395,10 +553,33 @@ def main():
         while any(t.is_alive() for t in ts):
             time.sleep(0.5)
     except KeyboardInterrupt:
-        print("\n中断: 已落盘的月保留, 重跑即续", flush=True)
+        print("\n中断: 已落的分片完整可用, 在途的月未落盘; 重跑即续", flush=True)
         os._exit(130)
-    print(f"\n完成: {done['months']} 个月 {done['rows']} 行, 请求 {pool.sent} 次, 用 IP {pool.used} 个, {(time.monotonic() - t0) / 60:.0f} 分钟")
+    missing = [month_dir(ym) for ym in all_months if not any(p.exists() for p in shards(ym))]
+    assert not missing, f"跑完仍缺: {missing}"
+    print(f"\n完成: 本次 {done['months']} 个月 {done['rows']} 行, 请求 {pool.sent} 次, 用 IP {pool.used} 个, {(time.monotonic() - t0) / 60:.0f} 分钟;"
+          f" 全部 {len(all_months)} 个已关月齐. SPECS 有了 {NAME} 后 INSTALL = True 再跑一次")
+
+
+def install():
+    """暂存区 → output/data/fundamental: 先全部核对 (已关月全齐 / 两处不重 / 每片可用), 再逐片 rename (原子, mtime 不变 ⇒ 搬进去即 Frozen)"""
+    assert f'{{"{NAME}",' in (ROOT / "cpp" / "src" / "fundamental" / "Spec.cpp").read_text(), \
+        f"SPECS 还没有 {NAME} 一行: 现在搬进 output 会被开机整理问删"
+    assert os.stat(STAGE).st_dev == os.stat(FUND).st_dev, "暂存区与 output 不在同一文件系统, rename 不原子"
+    moves = []
+    for ym in closed_months(dt.date.today()):
+        src, dst = shards(ym)
+        assert src.exists() != dst.exists(), f"{month_dir(ym)}: {'两处都有' if src.exists() else '两处都没有'}"
+        if src.exists():
+            verify(src)
+            moves.append((src, dst))
+    for src, dst in moves:
+        dst.parent.mkdir(exist_ok=True)
+        os.replace(src, dst)
+        fsync_dir(dst.parent)
+        print(f"  {src.parent.name}/{NAME}.parquet → output")
+    print(f"搬迁 {len(moves)} 个分片")
 
 
 if __name__ == "__main__":
-    main()
+    install() if INSTALL else main()

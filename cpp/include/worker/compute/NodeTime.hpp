@@ -1,10 +1,11 @@
 #pragma once
 
-// 节点用时件 output/run/features/<池>/<档>/node_time.json (本轮, 覆盖上一轮): 管线 write_node_time 写 ⇄ Features → Node Time 读, 同一份成员清单
+// 节点用时件 output/run/features/<池>/<档>/node_time.json (本轮, 覆盖上一轮): 管线 write_node_time 写 ⇄ Features → Node Time read_node_time 读
 //   时序 / 截面两段各自成 100% (不同 worker, 不互比):
 //   ts = 抽样 asset-day 的 samples / total / label / write + 逐节点 {node, file, cycles}
 //   cs = 全部截面日的 days / total + 本档各层 CS 列 {level, code, cycles}
-#include "nlohmann/json.hpp"
+// 成员清单与读写在 NodeTime.cpp (PRECISE): 本头被 fast-math 档 TU (FeedLob) 包含, 不能带 nlohmann
+#include "features/Storage/FeatureLevels.hpp" // LibId
 
 #include <cstddef>
 #include <cstdint>
@@ -32,8 +33,6 @@ struct NodeTime {
   Ts ts;
   Cs cs;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Node, node, file, cycles)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Col, level, code, cycles)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Ts, samples, total, label, write, nodes)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime::Cs, days, total, cols)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime, ts, cs)
+
+void write_node_time(LibId lib, const NodeTime &o);
+NodeTime read_node_time(LibId lib);

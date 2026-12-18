@@ -192,7 +192,7 @@ struct ADFWorkspace {
 //
 // ============================================================================
 
-inline ADFResult adf_test(std::span<const float> y, int /*max_lag*/, ADFWorkspace &ws) {
+inline ADFResult adf_test(std::span<const float> y, ADFWorkspace &ws) {
   ADFResult result;
   const size_t n = y.size();
   if (n < 20)

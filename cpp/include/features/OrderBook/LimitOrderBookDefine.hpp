@@ -247,7 +247,7 @@ constexpr bool is_real_level(Price index) { return index > L2::LOB_DEPTH && inde
 // visible_price_bitmap_: 逐笔全局位图(逐笔): price → next/prev_visible(net_quantity!=0)_price index 映射
 // LOB_feature_.depth_buffer_[2N]: (订单+时间):
 //    CBuffer: [0]:卖N, [N-1]:卖1, [N]:买1, ..., [2N-1]:买N, 价格单调下降
-//    数据单元: {Level* level_ptr}, 支持ring_buffer/dequeue通用API: pop, push, insert, erase, etc.
+//    数据单元: {Level* level_ptr}; 两端 push (重建) + 中间 insert / erase (逐笔增删价位)
 //    index -> price/volume(Level) 映射
 //
 // 更新流程:

@@ -5,6 +5,7 @@
 
 #include "factor/Expr.hpp"
 #include "factor/Stat/Roll.hpp"
+#include "features/Integrity.hpp" // cat2_manual
 #include "features/Storage/FeatureLevels.hpp"
 #include "fundamental/AssetAxis.hpp"
 #include "gui/engine/File.hpp"
@@ -427,7 +428,7 @@ void Desk::bind(const SharedData &data, const Scope &sc, bool test) {
            .desc = m.description,
            .name_en = m.name_en,
            .kind = m.data_type == FeatureDataType::CS ? "CS" : "TS",
-           .cat2 = std::string_view(m.cat_l2) == "AUTO" ? std::string() : std::string(m.cat_l2),
+           .cat2 = cat2_manual(m) ? std::string(m.cat_l2) : std::string(),
            .tf = m.ts_tf == ts::TfId::None ? "" : ts::TF_NAMES[static_cast<size_t>(m.ts_tf)],
            .family = FamilyOf(m),
            .src = src};

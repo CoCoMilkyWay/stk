@@ -2,6 +2,19 @@ CompileFlags:
   Add:
     - -std=c++23
     - /std:c++latest
+Diagnostics:
+  MissingIncludes: Strict
+  # bugprone 全开, 去掉与本仓写法冲突的噪音: 同型参数相邻 / 窄化与乘法结果加宽 (size_t ⇄ int 下标运算满屏) /
+  # 宏参数加括号 (X-macro 表) / switch 缺 default (枚举全覆盖由 -Wswitch 管) / optional 未检查 (断言前置, 且慢)
+  ClangTidy:
+    Add: [bugprone-*]
+    Remove:
+      - bugprone-easily-swappable-parameters
+      - bugprone-narrowing-conversions
+      - bugprone-implicit-widening-of-multiplication-result
+      - bugprone-macro-parentheses
+      - bugprone-switch-missing-default-case
+      - bugprone-unchecked-optional-access
 
 ---
 # .cu/.cuh 在 compile_commands 里是 nvcc 命令行, clangd 只认 clang flag:

@@ -19,7 +19,7 @@ namespace GUI::Features {
 // Preview (特征表内联预览: 每特征 账目 + 平均分布 + 平均单段频谱, 轮训抽样流式;
 //                 公共骨架见 gui/task_features/services/Analysis.hpp)
 // ============================================================================
-// 目的: Table 页每行 Stat / Range / Dist / PSD 四列 + Cat2 探测, 全表一眼对比形态.
+// 目的: Table 页每行 Stat / Range / Dist / PSD 四列 + Cat2 探测 (features/Integrity.hpp), 全表一眼对比形态.
 // 与 Distribution/Transform 维度反转 —— 那边单特征全数据, 这边全特征抽样数据:
 //
 //   每层一份 (网格 = 该层, 段 = 日内层 1 天 / L_1day 连续 255 天); 轮 = 一个抽样段 (plan_segs Shuffle 取前 kRounds 个);
@@ -61,12 +61,10 @@ struct Preview : Published {
 
   // 一格成品 (槽位 = (层, 该层 metadata 下标); 非预览列 (META 类) 恒空): worker 导出即可画, UI 零计算
   struct Cell {
-    analysis::Integrity integrity; // 抽样格子账目 (门控 / NaN / ±inf / 零 / 极值)
-    uint64_t n = 0;                // sketch 样本数
-    float mean = 0.0f, sd = 0.0f;  // sketch 矩
-    bool int_only = true;          // 有效值全整数 (flag 判据; 只在 f16 分得出小数的量级有意义, 界限在 cat2_of)
-    bool caged = false;            // 受检样本全落当日 [lim_dn, lim_up] (price 判据; 带 f16 量化 + kPxEps 容差)
-    uint32_t pdf_n = 0;            // PDF 折线点数 (0 = 样本不足): 分位截尾 [P0.5, P99.5] 且含住 0 (全表同口径)
+    Integrity integrity;          // 抽样格子账目 (门控 / NaN / ±inf / 零 / 极值 / 全整数 / 价格笼; cat2 由它探测)
+    uint64_t n = 0;               // sketch 样本数
+    float mean = 0.0f, sd = 0.0f; // sketch 矩
+    uint32_t pdf_n = 0;           // PDF 折线点数 (0 = 样本不足): 分位截尾 [P0.5, P99.5] 且含住 0 (全表同口径)
     std::array<float, kKllResolution> pdf_x{}, pdf_y{};
     uint32_t psd_n = 0;                // 参与谱平均的 (资产, 段) 数 (含恒值段: 投占比全 0 的一票)
     float psd_mid = 0.0f;              // 谱重心 log10 周期 (log 周期轴下的面积中位); 0 = 无 (全恒值)

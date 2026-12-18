@@ -1,7 +1,9 @@
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace kdl {
 
@@ -14,10 +16,12 @@ inline constexpr const char *kPass = "r2bg1z4p";
 inline constexpr const char *kHost = "dps.kdlapi.com"; // 私密代理 API (只认 https)
 inline constexpr int kTimeoutSeconds = 10;             // 一次请求的限时 (misc/http)
 
-// 一次提取: 出口 "ip:port" / 自提取起可用 [s] (f_et: 该 IP 的实际时长, 不论订单是固定还是浮动时长) / 余量 [个] (-1 = 该型订单不报)
+// 一次提取: 出口 "ip:port" / 自提取起可用 [s] (f_et: 该 IP 的实际时长, 不论订单是固定还是浮动时长) / 余量 [个] (-1 = 该型订单不报) /
+//   余量的口径 (daily = 今日还能提的, 包月集中提取; 否 = 整张订单还剩的, 按IP付费)
 struct Got {
   std::string addr;
   int secs = 0, left = -1;
+  bool daily = false;
 };
 
 // 快代理 API 客户端 — 与 bigquant / tushare::Client 对仗: 纯传输, 不知落盘.
@@ -29,8 +33,10 @@ public:
   // 显式指定 (测试 / 换订单)
   Client(std::string id, std::string key);
 
-  std::optional<Got> extract();                   // getdps: 提一个
-  const std::string &why() const { return why_; } // 末次失败的原因
+  std::optional<Got> extract();                                                          // getdps: 提一个
+  std::optional<int> left();                                                             // getipbalance: 余量 [个] (口径同 Got::left: 订单 / 今日), 不耗 IP
+  std::optional<std::map<std::string, int>> secs(const std::vector<std::string> &addrs); // getdpsvalidtime: 各 "ip:port" 还可用 [s] (不认识 / 已过期 = 0), 不耗 IP
+  const std::string &why() const { return why_; }                                        // 末次失败的原因
 
 private:
   std::nullopt_t fail(std::string why); // 记一行 → 空

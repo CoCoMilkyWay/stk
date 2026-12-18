@@ -62,8 +62,8 @@ stk/
 │       ├── cpp/                                        # 🐍 cpp/ format · lint (clang-format / clangd)
 │       ├── fetch/fetch.py                              # 🐍 BigQuant 历史全量下载 (在 BigQuant AI Studio 上跑, 与本地 sync 同口径): 逐月逐表拉 parquet (分钟表逐日) → 每表每年一个 tar;
 │       │                                               #    传回解到 output/data/ 即覆盖本地分片, 之后本地增量 sync
-│       └── fetch/cninfo.py                             # 🐍 巨潮公告首次回补 (本地跑): 全市场逐日 (一日超 3000 条按公司批) → 已关月的 announcement Month 分片 (同 sync 落盘, 落地即 Frozen);
-│                                                       #    直连 + 快代理多出口并发, 已有分片的月跳过 (断点续跑)
+│       └── fetch/cninfo.py                             # 🐍 巨潮公告首次回补 (本地跑): 全市场逐日 (一日超 3000 条按公司批) → 已关月的 announcement Month 分片 (同 sync 落盘), 先落暂存区 fetch/data/;
+│                                                       #    分片在 = 该月完整 (逐页核对 + 逐日对总数 + 原子落盘), 断点续跑; 直连 + 快代理多出口并发 (出口池同 IpPool: 在用 IP 落盘, 重启核对剩余时长接着用); INSTALL 模式整体 rename 进 output (须 SPECS 已有该表)
 ├── cpp/
 │   ├── include/
 │   │   ├── shared/                                     # 📦 跨模块数据层 (GUI 任务与 worker 共享的状态)
@@ -101,8 +101,8 @@ stk/
 │   │   │   │                                           #    特征估值史 (fund::Panel <口>_pct5y / _lo_curv) ⇄ Market VAL / MARGIN band 与当日分位 ⇄ CTA PB band 同一个核 (扩张期有序窗 / 满窗期树状数组)
 │   │   │   ├── Bench.hpp                               # 🔷 等权基准一步 BenchStep (门控过的资产 c / b − 1 的等权均值): Inspect K 线池等权指数 / Agent view 超额步长同一式 (fund 市场收益 m_T 同式)
 │   │   │   ├── HostDev.hpp                             # 🔷 主机 / 设备两用函数标注 FACTOR_HD
-│   │   │   ├── Ord.hpp                                 # 🔷 保序键 ord (float → 无符号, 宿主唯一一份; Stat 两后端 / CS CPU / 选池同用)
-│   │   │   ├── CBuffer.hpp                             # 🔷 循环缓冲区
+│   │   │   ├── Ord.hpp                                 # 🔷 保序键 ord (float → u32) ⇄ ord16 (f16 位型 → u16), 宿主唯一一份; Stat 两后端 / CS CPU / 选池 / Features 截面秩同用
+│   │   │   ├── CBuffer.hpp                             # 🔷 定长环形缓冲: 两端进 + 中间插删, 满则挤掉另一端 (特征节点回看窗 / 订单簿 N 档深度); 平凡可拷贝, 快照原样字节
 │   │   │   ├── Csr.hpp                                 # 🔷 压缩行 (off + v) + 计数排序分桶
 │   │   │   ├── Members.hpp                             # 🔷 成员表 (一日的持仓, 资产主序稀疏 CSR: 资产 → (键 = 篮子, 权)): 合 scatter + scale 过日 (随价漂移); 行情价格指数 / 篮子画像用
 │   │   │   └── FastBitmap.hpp                          # 🔷 位图
@@ -140,6 +140,7 @@ stk/
 │   │   │   ├── Bar1mDay.hpp                            # 🧮 bar1m 日分片 → 稠密 [A][255] 分钟 K (Bar 档 TS 输入); 两源同一写法 reset → put(a, stamp_row(时间戳), bar) (bar1m 分片 ⇄ 实盘新浪当日)
 │   │   │   ├── CoreCs.hpp                              # 🧮 截面 (按档模板): 每拍 (Lob L_sec / Bar L_1min) 对收行的各层算截面列; 源行 = level_asof; 旁读档经读端同一 Source
 │   │   │   ├── MetaFlag.hpp                            # 🧮 元列 (_meta) 编解码
+│   │   │   ├── Integrity.hpp                           # 🧮 特征值体检: 值账目 Integrity (门控 / NaN / ±inf / 零 / 极值 / 全整数 / 价格笼, 可合并) → 二级分类探测 cat2 (人工赋值优先); Features 看板 ⇄ Agent view 同一份
 │   │   │   ├── FeatureMeta.hpp                         # 🧮 字段表元数据 (各档各层的列 / 分类 / 依赖), 唯一 TU src/features/FeatureMeta.cpp (增删特征 GUI 不重编)
 │   │   │   ├── OrderBook/                              # 🧮 限价订单簿引擎: LimitOrderBook (买卖盘维护 + 撮合; 全簿两读法 walk_levels 净量剖面 ⇄ walk_sides 两侧挂单) / LimitOrderBookDefine (订单 / 价位结构; 节流盘口 quote_px / quote_amt) /
 │   │   │   │                                           #    Replay (逐笔重放工作区 BookReplay = 解码器 + 订单簿 + 盘口写出口; 回测 Lob 管线 / OrderFlow 秒序列 / Agent view_book / 成本样本同一份: replay(帧, upto 结算早于本笔的时刻, took 本笔进簿后)) /
@@ -147,7 +148,7 @@ stk/
 │   │   │   ├── Sample/                                 # 🧮 重采样: 逐笔 / bar1m → 稠密分钟 K (Tick2Min / Bar2Min) → 本层 bar (Min2Bin); run bar
 │   │   │   ├── Node/Lob/TS/<分类>/                     # 🧮 Lob 档节点: 节点类 + NODE_ / FIELDS_ 宏
 │   │   │   ├── Node/Bar/{TS,CS}/<分类>/                # 🧮 Bar 档节点: TS 同上; CS = 截面列 (只有 FIELDS_ 行)
-│   │   │   ├── Node/Common/<分类>/                     # 🧮 两档共用节点类 (只许 class + helper 宏, 不许 NODE_ / FIELDS_)
+│   │   │   ├── Node/Common/<分类>/                     # 🧮 两档共用节点类 (只许 class + helper 宏, 不许 NODE_ / FIELDS_); Stat/ = 节点统计件: 日频长窗 DayWin (窗口集 + 成窗判据 + 增量 / 回扫两种走法) · 收益幂和 RetMoments · 大小单分桶阈值 SizeThresholds (前 N 日 Kll 分位)
 │   │   │   ├── Method/                                 # 🧮 TS.hpp / CS.hpp 时序 / 截面归一方法 (字段表 SRC 列引用)
 │   │   │   ├── Panel/                                  # 🧮 日频面板 (TS / CS 的日频数据源, 两者对仗)
 │   │   │   │   ├── Fund.hpp                            # 🧮 fund::Panel 日频 PIT 基本面 (全市场): 全交易日历 × 全局 A 轴 + 逐资产事件链; 市场收益 / 长窗量 / 估值史 (5 年分位 + 底档曲度) 预计算;
@@ -322,7 +323,7 @@ stk/
 │   │   │   │   │                                       #    一日合成件 Lane<源> (成员见 shared/Basket.hpp members ⇄ drift; 篮子源 = 个股侧的段); 普查 census (只数 / 权 / 成分 / 重合)
 │   │   │   │   └── services/
 │   │   │   │       ├── IpPool.hpp                      # 🖥️ 盘口快照的出口 = 代理 IP 池 (进程内一份 ip_pool(); A 股 / 外盘快照 / 实盘取价共用, 分钟 K / 外盘 K 直连): 直连 → 判坏 → 提 IP (api/kdl) → 到期 / 判坏 → 先再试直连 …;
-│   │   │   │       │                                   #    判坏 = 新浪 403 / 代理不认此 IP / 窗内反复网络错; 连坏指数退避; 换了出口即通知各路重试; 状态 IpStatus 进行情状态行; 落 output/data/quote/ip_pool.json (重启沿用未到期的 IP)
+│   │   │   │       │                                   #    判坏 = 新浪 403 / 代理不认此 IP / 窗内反复网络错; 连坏指数退避; 换了出口即通知各路重试; 状态 IpStatus 进行情状态行; 落 output/data/quote/ip_pool.json (重启沿用未到期的 IP; 首个请求前经快代理核对其剩余时长 + 查余量, 不耗 IP)
 │   │   │   │       ├── Route.hpp                       # 🖥️ 当日一路的骨架 Route<Derived, Pub> (StockService ⇄ ForeignService 同一份): 快照各批同一节拍 snapping (取一批 → 并入 → 睡到下一拍, 可提前醒);
 │   │   │   │       │                                   #    取数线程只经 edit 持锁并入记脏 → 发布线程有变即合成 (不持取数锁, ≥ 1 秒一趟, 催发 rush_ 不等; publish 只在它, 跨轮合成状态归它独占) 换上末份;
 │   │   │   │       │                                   #    状态副本 RouteStatus = 骨架段 (停滞判据 kStall / 各批快照末次取到 / 盘上缓存 RouteDisk) + 本路段 (快照时刻 / 各所 × 各级的更新格 RouteRow: 已取 · 缺; 状态行进度 / 悬停表 / Sync 页同读),
@@ -409,7 +410,7 @@ stk/
 │   │   │   ├── task_features/                          # 🖥️ 特征面板与调试工具
 │   │   │   │   ├── TaskFeatures.hpp                    # 🖥️ 特征任务主界面; 各页读库, 流程就绪才可进
 │   │   │   │   ├── services/
-│   │   │   │   │   ├── Analysis.hpp                               # 🖥️ 流式分析公共骨架 (目标形状 = kName + Spec + Snap + request (GUI) / run (worker) / clear) + 相 (run_phase / 资产相 run_assets / reduce_tree) + 批 IO / 发布 (seg_loader / publish_swap) + 可合并累加器 (Integrity / Sketches / MeanAcc, 同一组动词 add / merge_from / clear)
+│   │   │   │   │   ├── Analysis.hpp                               # 🖥️ 流式分析公共骨架 (目标形状 = kName + Spec + Snap + request (GUI) / run (worker) / clear) + 相 (run_phase / 资产相 run_assets / reduce_tree) + 批 IO / 发布 (seg_loader / publish_swap) + 可合并累加器 (Integrity (features/Integrity.hpp) / Sketches / MeanAcc, 同一组动词 add / merge_from / clear)
 │   │   │   │   │   ├── StreamService.hpp                          # 🖥️ StreamService<Target>: 流式分析单 worker 编排 (目标即全部配置, 不派生; 常驻读端); 各目标 request 的实现集中在 src 同目录 Requests.cpp
 │   │   │   │   │   ├── Preview.hpp                                # 🖥️ Table 页内联预览: 每 (层, 特征) 一格成品 (账目 + PDF + PSD + 谱重心, 导出即可画); 成品留到进程结束, Compute 落盘作废
 │   │   │   │   │   ├── Distribution.hpp                           # 🖥️ 分布分析: 月 / 周 / 日内 (聚合维 agg[维]) / 资产 四维
@@ -418,7 +419,7 @@ stk/
 │   │   │   │   │   └── OrderFlow.hpp / OrderFlowService.hpp       # 🖥️ 订单流: 主库 + 两图 overlay (任意库任意层 ColRef, 尾部对齐); 三 worker (Min / Sec / Pick) 同一读请求 (尾部行 RowPlane), 各建各的发布物 (Min 前缀 PrefixPub / Sec · Pick 整件 Latest)
 │   │   │   │   └── ui/
 │   │   │   │       ├── Common.hpp                      # 🖥️ 流式 tab 公共件
-│   │   │   │       ├── TabTable.hpp                    # 🖥️ Table 页: 池 / 档 / 层 + 跨库跨层多选; 列表一行一列 (表头 / 绘制 / 排序 / features.json 同一份); Cat2 / Stat / Range / Dist / PSD 列 = Preview 成品
+│   │   │   │       ├── TabTable.hpp                    # 🖥️ Table 页: 池 / 档 / 层 + 跨库跨层多选; 列表一行一列 (表头 / 绘制 / 排序 / features.json 同一份); Cat2 (features/Integrity.hpp 探测) / Stat / Range / Dist / PSD 列 = Preview 成品
 │   │   │   │       ├── TabDistribution.hpp             # 🖥️ 分布 PDF
 │   │   │   │       ├── TabTransform.hpp                # 🖥️ 变换链 + 平稳性诊断
 │   │   │   │       ├── TabCorrelation.hpp              # 🖥️ 相关矩阵热图 + lead-lag
@@ -487,7 +488,7 @@ stk/
 │   │   │   ├── EvalGpu.hpp                             # 🧬 DAG 的 GPU evaluator + 设备槽池 (中间量不落宿主)
 │   │   │   ├── GpuRun.hpp                              # 🧬 GPU 宿主接口 (POD 指针); CUDA 实现 GpuRun.cu (GPU_BACKEND=CUDA 时入链), 未开 CUDA 为 stub
 │   │   │   ├── Check.hpp                               # 🧬 TS / CS 对拍公共件
-│   │   │   ├── Radix.hpp                               # 🧬 CPU 后端的行内稳定基数排序 (CS 序统计族 / Stat 秩 / 选池次序同一份; GPU 侧 Stat 秩用 CS 的片上排序核)
+│   │   │   ├── Radix.hpp                               # 🧬 宿主侧行内稳定基数排序 (键 u32 / u64; CS 序统计族 / Stat 秩 / 选池次序 / Features 截面秩同一份; GPU 侧 Stat 秩用 CS 的片上排序核)
 │   │   │   ├── {TS,CS}/                                # 🧬 时序 / 截面算子三后端 (同名 struct, 缺一编译错): Stream.hpp 实盘流式 / Cpu.hpp 挖掘批算 / Gpu.cuh CUDA
 │   │   │   ├── Stat/                                   # 🧬 因子评估器 (无流式后端): 因子 + 标签 → 三级出口 Row[H][T] (IC / 分组 / 尾部 / 多空) · 逐日 Sum[H][D] (唯一累加) · HoldStat
 │   │   │   │   │                                       #    一条链每环一头: rank (Contract) → pos (Pos) → row (Host / Dev 行核) ⇄ book (Book) → fold (Fold) → roll (Roll); 持有期几何与协议表在 define/Label.hpp
@@ -519,15 +520,15 @@ stk/
 │   │   │   ├── Stat.hpp                                # 📐 宿主侧描述统计 (全仓唯一): 矩 MeanSd / 分位 quantile (线性插值, 就地) · median · quantile_sorted / 秩 Ranker (并列均秩, spearman) / 相关 pearson; 热路径各有定制核
 │   │   │   ├── Step.hpp                                # 📐 变换步元数据 / 定义 (编译期注册)
 │   │   │   ├── Pchip.hpp                               # 📐 单调三次 Hermite 稠密采样 (节点少的折线圆滑)
-│   │   │   ├── distribution/                           # 📐 分位 / 矩: DailyQuantile · KLLcache · RetMoments · SizeThresholds · PdfSnap (KLL 成品快照) · PdfFit (PDF 光滑类高斯重拟合)
+│   │   │   ├── distribution/                           # 📐 分布: Kll (可合并流式草图 → 矩 / PDF / ICDF; 分位 quantile 全仓唯一) · PdfSnap (Kll 成品快照) · PdfFit (PDF 光滑类高斯重拟合)
 │   │   │   ├── normalize/                              # 📐 expanding / rolling 归一: Normalize
-│   │   │   ├── stationary/                             # 📐 平稳化与诊断: ADF · KPSS · FracDiff · IntDiff · MADetrend · TodProfile
+│   │   │   ├── stationary/                             # 📐 平稳化与诊断: ADF · KPSS → Verdict (一段的双检判定: Transform ⇄ Agent view 同一份) · FracDiff · IntDiff · MADetrend · TodProfile
 │   │   │   ├── spectral/                               # 📐 谱: DayPSD · IIRBandpass
 │   │   │   └── timeseries/                             # 📐 ACF / PACF
 │   │   ├── api/                                        # 🌐 数据源 API: 纯传输, 不知 Spec / 资产轴; HTTP 一律经 misc/http, 客户端只写协议
 │   │   │   ├── bigquant/client.hpp                     # 🌐 BigQuant DAI: query → arrow::Table / quota
 │   │   │   ├── tushare/client.hpp                      # 🌐 Tushare HTTP: query → arrow::Table
-│   │   │   ├── kdl/client.hpp                          # 🌐 快代理私密代理 API: 提取一个出口 IP (地址 / 可用时长 / 订单余量), 一次一试不重试; 凭据 / 端点编译期常量 (用法见 gui/quote/services/IpPool.hpp)
+│   │   │   ├── kdl/client.hpp                          # 🌐 快代理私密代理 API: 提取一个出口 IP (地址 / 可用时长 / 余量: 订单或今日) ⇄ 不耗 IP 的查询 (余量 / 给定 IP 的剩余时长), 一次一试不重试; 凭据 / 端点编译期常量 (用法见 gui/quote/services/IpPool.hpp)
 │   │   │   └── sina/                                   # 🌐 新浪行情
 │   │   │       ├── client.hpp                          # 🌐 批量快照 (含五档) / 1 分钟 K / 日 K; 外盘快照 / 分钟 K fut_bars ⇄ 日 K fut_daily (按接口族取)
 │   │   │       └── fut.hpp                             # 🌐 外盘接口族表 kFuts (一族一行: 码前缀 / 快照字段位 / 分钟 K 与日 K 的 host / 有的分钟 K 级; 现有 hf_ 外盘期货 / nf_ 国内期货 / znb_ 全球指数)

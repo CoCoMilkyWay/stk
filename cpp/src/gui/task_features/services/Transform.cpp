@@ -2,8 +2,7 @@
 #include "features/Storage/FeaturePlane.hpp"
 #include "features/Storage/FeatureRead.hpp"
 #include "math/spectral/DayPSD.hpp"
-#include "math/stationary/ADF.hpp"
-#include "math/stationary/KPSS.hpp"
+#include "math/stationary/Verdict.hpp"
 #include "math/timeseries/AutoCorrelation.hpp"
 #include "misc/profiler.hpp"
 
@@ -53,20 +52,19 @@ struct Transform::Runtime {
     std::vector<float> logmc;    // A: NeutralRank 上下文
     std::vector<float> industry; // A
     std::vector<float> samples;  // 批段 × R: 单资产本批全量有限输出 → sketch
-    math::stationary::ADFWorkspace adf_ws;
-    math::stationary::KPSSWorkspace kpss_ws;
+    math::stationary::VerdictWorkspace st_ws;
     math::timeseries::ACFWorkspace acf_ws;
     std::optional<math::spectral::DayPSD> seg_psd; // 段长 R 的谱工作区
 
     MeanAcc psd, acf, pacf; // [n_freqs] / [kTfMaxLag + 1] ×2
-    KLLcache global{kAggKllCapacity, kAggKllResolution};
+    math::Kll global{kAggKllCapacity, kAggKllResolution};
     Integrity in, out;
 
     void merge_from(const Shard &o) {
       psd.merge_from(o.psd);
       acf.merge_from(o.acf);
       pacf.merge_from(o.pacf);
-      global.mergeWith(o.global);
+      global.merge(o.global);
       in.merge_from(o.in);
       out.merge_from(o.out);
     }
@@ -275,7 +273,7 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
       for (size_t j = 0; j < bd; ++j) {
         const float *row = out_row(a, j);
         for (size_t t = 0; t < R; ++t)
-          if (sh.out.add(row[t])) // NaN (缺 / 预热 / 常数槽) 不分账, ±inf 分账
+          if (row[t] == row[t] && sh.out.add(row[t])) // NaN (缺 / 预热 / 常数槽) 不分账 (记作门控不过), ±inf 分账
             sh.samples.push_back(row[t]);
 
         // 焦点资产: 序列快照写进全程缓冲 (段偏移 = 批首 + 批内段; 未发布段, 锁外写)
@@ -292,18 +290,15 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
         for (size_t t = 0; t < R; ++t)
           if (row[t] == row[t])
             sh.y[n++] = row[t];
-        if (n >= kTfMinStatSamples) {
-          const auto adf = math::stationary::adf_test({sh.y.data(), n}, 4, sh.adf_ws);
-          const auto kpss = math::stationary::kpss_test({sh.y.data(), n}, -1, sh.kpss_ws);
-          if (adf.valid && kpss.valid) {
+        if (n >= kTfMinStatSamples)
+          if (const math::stationary::Verdict v = math::stationary::verdict({sh.y.data(), n}, sh.st_ws); v.valid) {
             StatLine &st = rt.stats[a];
             ++st.n_days;
-            st.adf_pass += adf.pvalue < 0.05f;
-            st.kpss_pass += kpss.pvalue > 0.05f;
-            st.adf_sum += adf.statistic;
-            st.kpss_sum += kpss.statistic;
+            st.adf_pass += v.adf;
+            st.kpss_pass += v.kpss;
+            st.adf_sum += v.adf_stat;
+            st.kpss_sum += v.kpss_stat;
           }
-        }
         // 逐天 ACF / PACF (同一份压实输出; 样本够 4×lag 才算, 保证滞后数满)
         if (n >= 4 * kTfMaxLag) {
           const auto ac = math::timeseries::compute_acf_pacf({sh.y.data(), n}, static_cast<int>(kTfMaxLag), sh.acf_ws);
@@ -329,8 +324,7 @@ bool Transform::run(Req req, const PerLib<const FeatureRead *> &fr, const std::a
 
       // 每资产: 累积 sketch + 导出整条线到 staging (每资产单线程 → 无锁)
       rt.pub.lines[a].fill(rt.assets.add(a, sh.samples.data(), sh.samples.size()), kMinAssetSamples);
-      if (!sh.samples.empty())
-        sh.global.addBatch(sh.samples.data(), sh.samples.size());
+      sh.global.add(sh.samples);
     };
 
     if (!do_cs) {

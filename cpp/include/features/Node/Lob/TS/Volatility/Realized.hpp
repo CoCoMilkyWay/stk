@@ -6,7 +6,7 @@
 //   Δ 网格 (3s / 15s) 上按"前一笔价" (previous-tick) 采样成交价, 格收益 r_c = 1e4·ln(P_c / P_{c-1}) (基点);
 //   无成交的格收益 = 0 (固定网格口径, 零收益进和式, 也打断 BPV/TPV 滞后链). 网格与分钟边界对齐 (60 | Δ).
 //   分钟内可加统计量 (日级 = 因子层按行求和, 精确). 每个 Δ 同一口序 (RetMoments 7 口 + 网格独有 4 口):
-//     rv / rv_up / rv_dn / rm3 / rm4 / r_max / r_min   收益幂和 + 极值 (math/distribution/RetMoments.hpp; 偏度 = rm3 / rv^{3/2}, 峰度 = rm4 / rv², 因子层做)
+//     rv / rv_up / rv_dn / rm3 / rm4 / r_max / r_min   收益幂和 + 极值 (Node/Common/Stat/RetMoments.hpp; 偏度 = rm3 / rv^{3/2}, 峰度 = rm4 / rv², 因子层做)
 //     bpv     = Σ |r_c||r_{c-1}|                    tpv = Σ (|r_c||r_{c-1}||r_{c-2}|)^{2/3}   (滞后链跨分钟连续)
 //     rv_bigup / rv_bigdn = Σ_{r>θ} r² / Σ_{r<-θ} r²,  θ = α·σ_Δ,  σ_Δ² = (π/2)·Σ_{前一日} bpv_Δ / N_Δ  (α = 4, N_Δ = 14400/Δ)
 //               (原文用当日 IV 定阈, 非因果; 这里用前一日, 首日 θ 未定 → 大跳跃列落 0)
@@ -18,8 +18,8 @@
 // =============================================================================
 
 #include "features/DataDefine.hpp"
+#include "features/Node/Common/Stat/RetMoments.hpp"
 #include "features/TimeIndex.hpp"
-#include "math/distribution/RetMoments.hpp"
 #include <cmath>
 #include <cstdint>
 

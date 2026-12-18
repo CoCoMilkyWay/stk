@@ -1105,13 +1105,10 @@ private:
     // Binary search to find insert position
     size_t idx = depth_binary_search(level->price);
 
-    if (add) {
-      // Just insert, CBuffer will auto-pop front when full
-      LOB_feature_ref().depth_buffer.insert(idx, level);
-    } else {
-      // Just remove, CBuffer will auto-pop back when empty
+    if (add)
+      LOB_feature_ref().depth_buffer.insert(idx, level); // 满则挤掉 back (买 N 档外)
+    else
       LOB_feature_ref().depth_buffer.erase(idx);
-    }
   }
 
   //======================================================================================

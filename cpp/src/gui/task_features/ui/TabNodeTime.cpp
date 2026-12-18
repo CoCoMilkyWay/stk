@@ -1,5 +1,4 @@
 #include "gui/task_features/ui/TabNodeTime.hpp"
-#include "disk/Json.hpp"
 #include "features/Storage/FeatureLib.hpp" // lib_key / lib_name
 #include "gui/task_features/ui/Common.hpp" // 作用域条
 #include "shared/Feature.hpp"
@@ -50,7 +49,7 @@ static void load_node_time(NodeTimeFile &nt, LibId lib) {
   const std::filesystem::file_time_type mtime = std::filesystem::last_write_time(path);
   if (same && nt.ok && mtime == nt.mtime)
     return;
-  nt.t = disk::read_json<NodeTime>(disk::RunLibNodeTime, lib_key(lib));
+  nt.t = read_node_time(lib);
   nt.mtime = mtime;
   nt.ok = true;
 }

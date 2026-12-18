@@ -16,6 +16,9 @@ diagnostic counts are cached under a hash of exactly that; unchanged files are
 skipped. Each result is saved as soon as it lands, so an interrupted run keeps
 its progress.
 
+Exits 1 if any diagnostic is reported (cached results included); a file clangd
+never reports on within the idle timeout fails the run.
+
 Usage:
     python py/app/cpp/lint.py              # lint all files
     python py/app/cpp/lint.py <path>       # lint a single file / dir
@@ -67,8 +70,8 @@ SEV_COUNT = 4
 # Seconds to wait for the shutdown reply, then for the process to exit, before killing clangd.
 SHUTDOWN_TIMEOUT_S = 5.0
 
-# Give up on the still-pending files once clangd reports nothing new for this long
-# (it may stay silent on headers it can't build a TU for).
+# Fail on the still-pending files once clangd reports nothing new for this long
+# (it stays silent on headers it can't build a TU for).
 IDLE_TIMEOUT_S = 30.0
 
 
@@ -356,8 +359,9 @@ def lint_all(client: LspClient, paths: list):
         progress()
 
     clear_status()
-    for uri in pending:
-        client.notify("textDocument/didClose", {"textDocument": {"uri": uri}})
+    assert not pending, f"clangd reported nothing for {len(pending)} file(s): " + ", ".join(
+        sorted(rel_str(uri_to_path[u]) for u in pending)
+    )
 
 
 # ============================================================================
@@ -417,6 +421,7 @@ def main():
         f"{checked}/{len(todo)} checked.",
         flush=True,
     )
+    sys.exit(1 if total else 0)
 
 
 if __name__ == "__main__":

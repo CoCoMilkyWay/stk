@@ -52,7 +52,7 @@ ImVec4 GetMinMaxColor(float val);    // |val| > 100 红
 ImVec4 GetZeroPctColor(float pct);   // ≥10% 红, ≥5% 黄
 ImVec4 GetNanInfPctColor(float pct); // ≥1% 红, >0 黄
 // 一行账目: Zero/NaN/±Inf (计数 + 着色百分比) + Min/Max
-void RenderIntegrity(const analysis::Integrity &it);
+void RenderIntegrity(const Integrity &it);
 
 // ---- 绘图 ----
 // 高亮线 (焦点/hover 置顶): 白描边 + cyan

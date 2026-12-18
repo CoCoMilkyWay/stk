@@ -7,6 +7,8 @@
 #include "gui/task_agent/tools/Stream.hpp"
 #include "gui/task_agent/tools/view/View.hpp"
 
+#include "features/Integrity.hpp"
+
 #include <map>
 #include <string>
 #include <vector>
@@ -29,12 +31,16 @@ inline constexpr int kEndMin = 50;        // 因子模式: 每端每行平均只
 // 平稳段一段几日 (日内层并到至少 kStatRows 行; 日层 kStatRows 日)
 inline int stat_days(int seg) { return seg > 1 ? std::max(1, (kStatRows + seg - 1) / seg) : kStatRows; }
 
-// 一个平面的分布账目 (与看板 Integrity 同口径: 在池格里 无效 / NaN / ±inf / 零 / 有效; 有效值的矩在基类)
-struct Acc : math::MeanSd {
-  size_t in = 0, inv = 0, nan = 0, ninf = 0, pinf = 0, zero = 0, cage_n = 0, cage_miss = 0;
-  double lo = INFINITY, hi = -INFINITY;
-  bool ints = true;
+// 一个平面的分布账目: 值账目 (features/Integrity.hpp, 与看板 Table / Distribution 同一份; n_total = 在池格) + 有效值的矩 + 抽样
+struct Acc : Integrity {
+  math::MeanSd mom;
   std::vector<double> smp;
+  bool add(float v) {
+    if (!Integrity::add(v))
+      return false;
+    mom.add(v);
+    return true;
+  }
   void merge(const Acc &o);
 };
 
@@ -93,7 +99,7 @@ struct Scan {
 
 void tensor_part(Page &pg, const std::vector<misc::Ymd> &dates, const Engine::Job &job, const Scan &s, const std::string &cut); // 评估张量; cut = 截取用的参数 (from / to / from / to; 空 = 不截)
 std::string cat2_of(const Term &it, const Engine::FeatureTable &ft);
-std::string stats6(const Acc &a);
+std::string stats6(const Acc &a, std::string (*num)(double)); // min,-1std,mean,median,+1std,max
 std::string bad5(const Acc &a);
 std::string pdf(const Acc &a, bool centered);
 std::string var3(const Term &it, int seg);

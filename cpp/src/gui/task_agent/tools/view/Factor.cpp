@@ -140,9 +140,11 @@ Engine::Rc eval_of(Engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, 
   ev.ls.assign(ls, ls + nav.P);
   const int T = job.rows();
   const float *rr = q.at<Engine::IcPdfP>().line.data() + static_cast<size_t>(ev.H - ev.est.hold) * static_cast<size_t>(T); // [hd][评估期行]
-  for (int t = 0; t < T; ++t)
-    if (const double v = rr[t]; std::isfinite(v))
-      ++ev.ric.in, ev.ric.add(v), ev.ric.lo = std::min(ev.ric.lo, v), ev.ric.hi = std::max(ev.ric.hi, v), ev.ric.smp.push_back(v);
+  for (int t = 0; t < T; ++t) {
+    ++ev.ric.n_total;
+    if (ev.ric.add(rr[t]))
+      ev.ric.smp.push_back(rr[t]);
+  }
   const Fee &fee = env.ctx->fee;
   const AmtId amt = env.ctx->cost.amt;
   for (int h = 0; h < kHoldCount; ++h) {
@@ -620,13 +622,7 @@ void FactorScan::overview(ViewRes &R) const {
     notes.emplace_back("成本: 成本吃掉毛多空的 " + text::pct(ls.cost / ls.gross) + " (收益 · 期限)");
   if (notes.empty())
     notes.emplace_back("无");
-  const Acc &ra = ev.ric;
-  std::string ric6 = "—";
-  if (ra.n) {
-    std::vector<double> v = ra.smp;
-    const double m = ra.mean(), sd = ra.sd();
-    ric6 = text::fmt("%.3f", ra.lo) + "," + text::fmt("%.3f", m - sd) + "," + text::fmt("%.3f", m) + "," + text::fmt("%.3f", math::median(v)) + "," + text::fmt("%.3f", m + sd) + "," + text::fmt("%.3f", ra.hi);
-  }
+  const std::string ric6 = stats6(ev.ric, text::r3);
   R.pg.h3("总览")
       .bullets({How({"每期 = 一行建的那批仓从开仓到平仓", "超额 = 减同一行的池内均值, 毛多空 = (G20 − G1) / 2", "有值 = 有值格 / 在池格, 可秩 = 可秩格 / 有值格 (并列不超一组)",
                      "触发 = 有仓行 / 可评行, 利用 = 每端只数 / 满仓只数", "要点只列过门槛的现象, 每条指向出处",
@@ -639,7 +635,7 @@ void FactorScan::overview(ViewRes &R) const {
                     cum3(*std::ranges::max_element(mcum)) + "] · 最大回撤 " + text::fmt("%.1f%%", (std::exp(dd) - 1.0) * 100.0) +
                     (dd < 0 ? " (" + misc::dash(ev.dates[static_cast<size_t>(dd0)]) + " ~ " + misc::dash(ev.dates[static_cast<size_t>(dd1)]) + ")" : std::string()),
                 "成本按金额段 (每期): " + costs, Sub("要点", std::move(notes))})
-      .table({{"分布", "min,-1std,mean,median,+1std,max", "dist(pdf)"}, {{"逐行 rIC", ric6, pdf(ra, false)}}})
+      .table({{"分布", "min,-1std,mean,median,+1std,max", "dist(pdf)"}, {{"逐行 rIC", ric6, pdf(ev.ric, false)}}})
       .plot(0)
       .plot(1);
 }

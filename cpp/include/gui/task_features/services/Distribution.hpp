@@ -90,7 +90,6 @@ static constexpr size_t kAggTargetSamples = size_t(32) << 20; // 32M
 
 struct Distribution : Published {
   static constexpr const char *kName = "DistributionWorker";
-  using Integrity = analysis::Integrity;
 
   // 聚合维 (与资产截面并列的三维; 槽表 agg[维][槽])
   enum AggDim : size_t { kMonth = 0,

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/MetaFlag.hpp" // fmeta::kNaNBits
+#include "features/Integrity.hpp"
 #include "features/TimeIndex.hpp"
 #include "math/distribution/PdfSnap.hpp"
 #include "misc/exec.hpp"
@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <cassert>
 #include <cstdint>
 #include <utility>
@@ -34,7 +33,7 @@ struct SharedData;
 //   ReadScope 是 worker 的事 (Runtime 自持), 不进发布面; UI 要的身份 (主库 / 网格层 / 列) 都在 Spec
 // 同一条流水线, 只是配置不同:  段序 (SegPlan) + 读计划 (ReadPlan) → IO + 门控 + as-of 投影 (平面, features/Storage/FeaturePlane.hpp)
 //   → 相 (phase: 一次 dispatch, 返回即栅栏; 资产相 run_assets = 资产独占写) → 可合并累加器
-//   (Integrity / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
+//   (Integrity (features/Integrity.hpp) / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
 //   → 导出 staging Snap → publish_swap 短锁换新
 //   - A 轴 = ReadScope::axis (主库轴; 槽位 = 主库轴下标, 查 items 经 global_ids)
 //   - 网格 = 分析的行轴层 (Spec 里的 level, 盘中): 列是任意 (库, 层) 的 ColRef, 一律按 level_asof 投影到网格
@@ -55,75 +54,6 @@ inline constexpr size_t kAssetKllResolution = 128;                          // �
 
 // 一批段数: 每 (资产, 列) ≤ kBatchRows 行 (L_sec 1 段, 其余 kDaysPerBatch 段)
 inline constexpr size_t batch_segs(size_t lvl) { return std::clamp<size_t>(kBatchRows / seg_rows(lvl), 1, kDaysPerBatch); }
-
-// ---- 值账目 (Distribution 完整性条 / Transform 链路账目 / Table 页账目列 共用) ----
-struct Integrity {
-  size_t n_total = 0;
-  size_t n_valid = 0;
-  size_t n_zero = 0;
-  size_t n_nan = 0;
-  size_t n_pos_inf = 0;
-  size_t n_neg_inf = 0;
-  // 无有效样本时恒为 ±inf: 空账目可与任意账目无条件合并 (UI 层 n_valid == 0 时显示 "--").
-  // bit 模式构造 / 判定: 本头会被 fast-math TU 包含, 不能碰 numeric_limits::infinity() / isinf;
-  // ±inf 的比较只发生在 precise-math TU
-  float val_min = std::bit_cast<float>(0x7F800000u);
-  float val_max = std::bit_cast<float>(0xFF800000u);
-
-  // 两种格入账 (n_total 由调用方按格数记; 返回 true = 有限值, 调用方收样本):
-  //   f16 平面格: 哨兵口径见 features/Storage/FeaturePlane.hpp, 门控不过 / NaN / ±inf 按位分账
-  //   float 链末值: NaN (缺 / 预热 / 常数槽) 不分账, ±inf 分账
-  bool add(_Float16 x) {
-    const uint16_t u = std::bit_cast<uint16_t>(x);
-    if ((u & 0x7C00u) != 0x7C00u)
-      return add_finite(static_cast<float>(x));
-    if ((u & 0x03FFu) == 0)
-      ++((u >> 15) ? n_neg_inf : n_pos_inf);
-    else
-      n_nan += (u == fmeta::kNaNBits);
-    return false;
-  }
-  bool add(float v) {
-    const uint32_t u = std::bit_cast<uint32_t>(v);
-    if ((u & 0x7F800000u) != 0x7F800000u)
-      return add_finite(v);
-    if ((u & 0x007FFFFFu) == 0)
-      ++((u >> 31) ? n_neg_inf : n_pos_inf);
-    return false;
-  }
-  void merge_from(const Integrity &o) {
-    n_total += o.n_total;
-    n_valid += o.n_valid;
-    n_zero += o.n_zero;
-    n_nan += o.n_nan;
-    n_pos_inf += o.n_pos_inf;
-    n_neg_inf += o.n_neg_inf;
-    val_min = std::min(val_min, o.val_min);
-    val_max = std::max(val_max, o.val_max);
-  }
-  void clear() { *this = Integrity{}; }
-
-  // 门控不过的格子 (ts_valid 按 valid_type 判否): 两个账目源 (Preview / Distribution) 都只把门控过的格子分到
-  // valid / nan / ±inf, 其余即门控不过, 推导得出不另设计数器. 特征应稠密: 这一项比 nan 更要紧
-  size_t n_invalid() const {
-    assert(n_total >= n_valid + n_nan + n_pos_inf + n_neg_inf);
-    return n_total - n_valid - n_nan - n_pos_inf - n_neg_inf;
-  }
-  float valid_pct() const { return n_total > 0 ? 100.0f * n_valid / n_total : 0.0f; }
-  float invalid_pct() const { return n_total > 0 ? 100.0f * n_invalid() / n_total : 0.0f; }
-  float zero_pct() const { return n_valid > 0 ? 100.0f * n_zero / n_valid : 0.0f; }
-  float nan_pct() const { return n_total > 0 ? 100.0f * n_nan / n_total : 0.0f; }
-  float inf_pct() const { return n_total > 0 ? 100.0f * (n_pos_inf + n_neg_inf) / n_total : 0.0f; }
-
-private:
-  bool add_finite(float v) {
-    ++n_valid;
-    n_zero += (v == 0.0f);
-    val_min = std::min(val_min, v);
-    val_max = std::max(val_max, v);
-    return true;
-  }
-};
 
 using AssetPdf = PdfSnap<kAssetKllResolution>;
 
@@ -219,7 +149,7 @@ void publish_swap(Published &p, Snap &snap, Snap &staging, size_t n) {
 
 // [n] 个同档 sketch: 资产槽 (Distribution / Transform 每资产一个, 资产独占) / 聚合槽 (月 / 星期 / 日内, shard 归约) 同一件
 struct Sketches {
-  std::vector<KLLcache> kll;
+  std::vector<math::Kll> kll;
 
   // 幂等: 槽数对得上就只 clear (保留 buffer 容量), 对不上才重建
   void prepare(size_t n, size_t capacity, size_t resolution) {
@@ -230,19 +160,18 @@ struct Sketches {
     for (size_t i = 0; i < n; ++i)
       kll.emplace_back(capacity, resolution);
   }
-  const KLLcache &operator[](size_t i) const { return kll[i]; }
-  const KLLcache &add(size_t i, const float *x, size_t n) {
-    if (n > 0)
-      kll[i].addBatch(x, n);
+  const math::Kll &operator[](size_t i) const { return kll[i]; }
+  const math::Kll &add(size_t i, const float *x, size_t n) {
+    kll[i].add({x, n});
     return kll[i];
   }
   void merge_from(const Sketches &o) {
     assert(kll.size() == o.kll.size());
     for (size_t i = 0; i < kll.size(); ++i)
-      kll[i].mergeWith(o.kll[i]);
+      kll[i].merge(o.kll[i]);
   }
   void clear() {
-    for (KLLcache &k : kll)
+    for (math::Kll &k : kll)
       k.clear();
   }
   template <size_t Res>
