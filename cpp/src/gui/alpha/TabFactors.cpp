@@ -188,7 +188,7 @@ constexpr ColInfo kCols[kColN] = {
      "• CS: 每期截面排序分 20 组, 多空对冲; 日内层按日内 rIC 最高的时刻调仓 (择时, 见 tod~)\n"
      "• TS: 按自身时序分位分 20 组",
      true},
-    {Period, "period", "评估期长度 (= 所用特征库落盘日交集的最近 N 年, N 见页顶 Period); 红 = 按别的年数算的 (照常可用, 重跑即换)", true},
+    {Period, "period", "评估期长度 (= 所用特征库落盘日交集的最近 N 年, N 见页顶评估期); 红 = 按别的年数算的 (照常可用, 重跑即换)", true},
     {Status, "sts",
      "状态 (status)\n"
      "• BROKEN: 因子基有错, 悬停看原因\n"
@@ -503,7 +503,7 @@ bool spark_visible(const ImVec2 &size) {
   ImGui::Dummy(size);
   return false;
 }
-ImVec2 spark_size() { return ImVec2(kSparkWidth * 2.f / 3.f, ImGui::GetTextLineHeight()); } // 因子表迷你图收窄 (列多)
+ImVec2 spark_size() { return ImVec2(spark_width() * 2.f / 3.f, ImGui::GetTextLineHeight()); } // 因子表迷你图收窄 (列多)
 
 // 分布小图一格 (ic~ / alpha~ 列): 点列两端补到含 0 (全表同口径; center = 补到 ±max|x|, 0 居中), 以 0 为界红绿; 悬停 ImPlot 放大 (同 Features Dist 列)
 void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
@@ -527,20 +527,20 @@ void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
   if (p->hi < hi)
     xs.push_back(hi), ys.push_back(0.f);
   const int n = static_cast<int>(xs.size());
-  if (!sparkline(xs.data(), ys.data(), n, size, kSparkPosColor, &kSparkNegColor))
+  if (!sparkline(xs.data(), ys.data(), n, size, kit::kUp, &kit::kDn))
     return;
   ImGui::BeginTooltip();
   ImGui::TextUnformatted(title);
-  if (ImPlot::BeginPlot("##mini_pdf", ImVec2(360, 200), ImPlotFlags_NoLegend)) {
+  if (ImPlot::BeginPlot("##mini_pdf", spark_tip_size(), ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(nullptr, "pdf / 峰", 0, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisLimits(ImAxis_X1, xs.front(), xs.back(), ImPlotCond_Always);
     const int k = static_cast<int>(std::lower_bound(xs.begin(), xs.end(), 0.f) - xs.begin());
     if (k > 0) {
-      ImPlot::SetNextLineStyle(kSparkNegColor, 2.0f);
+      ImPlot::SetNextLineStyle(kit::kDn, 2.0f);
       ImPlot::PlotLine("##neg", xs.data(), ys.data(), std::min(k + 1, n));
     }
     if (k < n) {
-      ImPlot::SetNextLineStyle(kSparkPosColor, 2.0f);
+      ImPlot::SetNextLineStyle(kit::kUp, 2.0f);
       ImPlot::PlotLine("##pos", xs.data() + k, ys.data() + k, n - k);
     }
     ImPlot::EndPlot();
@@ -568,7 +568,7 @@ void tod_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsU
     const kit::TodSpan sp = kit::kTodMin.span(g, i * w, std::min(S, (i + 1) * w) - 1);
     x1[i] = sp.b, x0[i] = sp.b - std::min(sp.b - sp.a, cap);
   }
-  if (!sparkspans(x0, x1, t->y, t->n, lo, hi, size, kSparkPosColor, kSparkNegColor, best, kBest))
+  if (!sparkspans(x0, x1, t->y, t->n, lo, hi, size, kit::kUp, kit::kDn, best, kBest))
     return;
   const std::vector<std::string> clk = row_clocks(ctx.ft->lv);
   ImGui::BeginTooltip();
@@ -576,7 +576,7 @@ void tod_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsU
   if (best >= 0)
     ImGui::TextColored(kBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", clk[static_cast<size_t>(row >= 0 ? row : std::min(S, (best + 1) * w) - 1)].c_str(),
                        static_cast<double>(t->y[best]));
-  if (ImPlot::BeginPlot("##tod", ImVec2(360, 180), ImPlotFlags_NoLegend)) {
+  if (ImPlot::BeginPlot("##tod", spark_tip_size(), ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisLimits(ImAxis_X1, lo - 5.0, hi + 5.0, ImPlotCond_Always);
     kit::kTodMin.marks(ImAxis_X1);
@@ -585,8 +585,8 @@ void tod_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsU
         continue;
       const double bw = x1[i] - x0[i], xc = x1[i] - 0.5 * bw, v = t->y[i];
       ImGui::PushID(i);
-      ImPlot::SetNextFillStyle(i == best ? kBest : v > 0.0 ? kSparkPosColor
-                                                           : kSparkNegColor);
+      ImPlot::SetNextFillStyle(i == best ? kBest : v > 0.0 ? kit::kUp
+                                                           : kit::kDn);
       ImPlot::PlotBars("##b", &xc, &v, 1, bw);
       ImGui::PopID();
     }
@@ -631,7 +631,7 @@ void layers_cell(const HS *h, rule::HoldId hold) {
     return;
   }
   const ImVec2 size = spark_size();
-  if (!spark_visible(size) || !sparkbars(h->grp, factor::stat::kGroups, size, kSparkPosColor, kSparkNegColor))
+  if (!spark_visible(size) || !sparkbars(h->grp, factor::stat::kGroups, size, kit::kUp, kit::kDn))
     return;
   constexpr int K = factor::stat::kGroups;
   double xs[K], up[K], down[K];
@@ -641,11 +641,11 @@ void layers_cell(const HS *h, rule::HoldId hold) {
   }
   ImGui::BeginTooltip();
   ImGui::Text("终期分层 (%s, G1 → G20 每期超额均值; mono %+.3f)", hold_name(hold).c_str(), h->mono);
-  if (ImPlot::BeginPlot("##layers", ImVec2(360, 200), ImPlotFlags_NoLegend)) {
+  if (ImPlot::BeginPlot("##layers", spark_tip_size(), ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes("组", "bp / 期", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-    ImPlot::SetNextFillStyle(kSparkPosColor);
+    ImPlot::SetNextFillStyle(kit::kUp);
     ImPlot::PlotBars("##up", xs, up, K, 0.7);
-    ImPlot::SetNextFillStyle(kSparkNegColor);
+    ImPlot::SetNextFillStyle(kit::kDn);
     ImPlot::PlotBars("##down", xs, down, K, 0.7);
     ImPlot::EndPlot();
   }
@@ -705,7 +705,7 @@ bool unsearched_tag(const FactorRow &r, const FactorsUIContext &ctx, bool same_l
     std::string s;
     for (int i = 0; i < miss.n; ++i)
       s += " " + hold_name(miss.k[i]);
-    kit::tip("未搜:%s\n本层能评的持有期 (Hold (?) 卡片) 里这些还没 Search 过 (如 agent 只写了会话那一档): Search selected 补齐", s.c_str());
+    kit::tip("未搜:%s\n本层能评的持有期 (Hold (?) 卡片) 里这些还没 Search 过 (如 agent 只写了会话那一档): Search 选中补齐", s.c_str());
   }
   return true;
 }
@@ -949,10 +949,10 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   const rule::HoldId cur_hold = v.hold(ft);
 
   // ==========================================================================
-  // 1. 作用域 + 后端 / Hold + Cancel / Rescan + 状态 / 开清仓规则 / 三组批量 (Run / Search / Delete); 右侧 组合两小框 (TabLines)
+  // 1. 作用域 + 后端 / Hold + 停止 / 重扫 + 状态 / 开清仓规则 / 三组批量 (Run / Search / 删除); 右侧 组合两小框 (TabLines)
   // ==========================================================================
   ImGui::BeginGroup();
-  ImGui::TextColored(kColHead, "1. Scope:");
+  ImGui::TextColored(kit::theme::kAcc, "1. 范围");
   ImGui::SameLine();
   ImGui::Text("%s  级别 %s", ctx.pool.c_str(), factor_level(ctx.lv).name);
   // 作用域 = 池 × 因子层 (所用特征的最细层; 叶写全名 档.层.列); 评估期按因子定 = 所用特征库落盘日交集; 门控 / 标签在因子池的 Bar 库 (截面 = 该库 cs_valid)
@@ -963,7 +963,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   ImGui::SameLine();
   ImGui::TextDisabled("Backend");
   ImGui::SameLine(0.f, 4.f);
-  ImGui::SetNextItemWidth(70);
+  ImGui::SetNextItemWidth(kit::em(4.5f));
   {
     const char *items[] = {"CPU", "GPU"};
     if (ImGui::BeginCombo("##backend", items[backend])) {
@@ -1037,20 +1037,20 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   const bool can_eval = !busy && ctx.axis_ready && ft.y.holds.n > 0; // 可发评估作业
 
   ImGui::BeginDisabled(!busy);
-  if (ImGui::Button("Cancel", ImVec2(60, 0)))
+  if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
     svc.RequestCancel();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     kit::tip("取消整个请求 (已写回的文件保留)");
   ImGui::SameLine();
   ImGui::BeginDisabled(busy);
-  if (ImGui::Button("Rescan", ImVec2(60, 0)))
+  if (ImGui::Button("重扫", kit::btn_size()))
     act = app::FactorsSpec{};
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered())
     kit::tip("重新读取目录 (不评估)");
 
-  // 状态 (接在 Rescan 后) = 一排定宽格 (字截到格宽补 …, 余下补空; 悬停看全文): 整排恒宽, 右侧组合框不被顶动.
+  // 状态 (接在重扫后) = 一排定宽格 (字截到格宽补 …, 余下补空; 悬停看全文): 整排恒宽, 右侧组合框不被顶动.
   // 不常变的在前 (BROKEN 数 / 有消息的 !), 常变的在后 (阶段或在做的一步 / 哪个因子), 进度最末 (第 i / 共 n 个 + 本单位块进度 %)
   {
     const auto slot = [](float em, const ImVec4 &c, const std::string &text) {
@@ -1121,22 +1121,22 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   if (ft.y.holds.n > 0)
     hold_points_line(hold_points(cur_hold, ft.lv));
 
-  // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作> selected = 选中行所在文件 ⇄ <动作> all = 过了过滤的全部文件 (暗灰段不算);
+  // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作>选中 = 选中行所在文件 ⇄ <动作>全部 = 过了过滤的全部文件 (暗灰段不算);
   //      一对只差对象; 都按表的显示序; 六钮同宽 ----
   //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat
   //   Search 逐个搜模板的全部参数 × 本层全部标签档 (stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
   //          现权重 + n_init(P, 力度) 个低差异点一趟评完, 各档最高的一个写成该档权重, 同分留现权重); 力度 = 拖动条; 每个文件搜完即只 Run 它
-  //   Delete 删因子基 (连同各池权重), 弹窗确认
+  //   删除   删因子基 (连同各池权重), 弹窗确认; 红钮
   {
-    const float bw = ImGui::CalcTextSize("Search selected").x + 2.f * ImGui::GetStyle().FramePadding.x;
-    const auto button = [&](const char *label, bool enabled) {
+    const float bw = ImGui::CalcTextSize("Search 全部").x + 2.f * ImGui::GetStyle().FramePadding.x;
+    const auto button = [&](const char *label, bool enabled, bool danger = false) {
       ImGui::BeginDisabled(!enabled);
-      const bool hit = ImGui::Button(label, ImVec2(bw, 0));
+      const bool hit = danger ? kit::tone(label, kit::theme::kBad, ImVec2(bw, 0)) : ImGui::Button(label, ImVec2(bw, 0));
       ImGui::EndDisabled();
       return hit;
     };
     const auto hovered = [] { return ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled); };
-    // selected 的提示: 不可用的原因, 否则 head + 对象 + tail
+    // 选中的提示: 不可用的原因, 否则 head + 对象 + tail
     const auto pick_tip = [&](const std::vector<std::string> &ok, const char *none, const char *head, const char *tail) {
       if (!ctx.axis_ready)
         kit::tip("资产轴未就绪: 先在 Database 页扫描");
@@ -1147,12 +1147,12 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       else
         kit::tip("%s%s%s", head, picked_text(ok).c_str(), tail);
     };
-    if (button("Run selected", can_eval && !run_pick.empty()))
+    if (button("Run 选中", can_eval && !run_pick.empty()))
       act = jobs(run_pick, false);
     if (hovered())
       pick_tip(run_pick, "无可评权重 (BROKEN / 未搜索)", "评估 ", " (全部持有期), 结果写回文件");
     ImGui::SameLine(0.f, 2.f);
-    if (button("Run all", can_eval && !run_all.empty()))
+    if (button("Run 全部", can_eval && !run_all.empty()))
       act = jobs(run_all, false);
     if (hovered())
       kit::tip("评估过了过滤的全部因子 (%d 个, 按表序; 未搜索的跳过), 结果写回文件", static_cast<int>(run_all.size()));
@@ -1166,12 +1166,12 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
                "• 同一模板力度大的点集包含力度小的; 同分留现权重, 重搜不退: 先低力度扫全表, 再对好的勾选后调高力度细搜",
                factor::search::kInit);
     ImGui::SameLine(0.f, 2.f);
-    if (button("Search selected", can_eval && !search_pick.empty()))
+    if (button("Search 选中", can_eval && !search_pick.empty()))
       act = jobs(search_pick, true);
     if (hovered())
       pick_tip(search_pick, "BROKEN, 不能搜", "逐个搜 ", (" × 本层全部持有期 (" + holds_desc + ") 的全部参数 (力度 " + std::to_string(ui.search_pts) + "); 每个搜完立刻只 Run 它").c_str());
     ImGui::SameLine(0.f, 2.f);
-    if (button("Search all", can_eval && !search_all.empty()))
+    if (button("Search 全部", can_eval && !search_all.empty()))
       act = jobs(search_all, true);
     if (hovered())
       kit::tip("逐个搜过了过滤的全部模板 (%d 个, 按表序) × 本层全部持有期 (%s, 各档同一组候选一趟评完), 力度 %d; 每个搜完立刻只 Run 它\n"
@@ -1179,7 +1179,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
                static_cast<int>(search_all.size()), holds_desc.c_str(), ui.search_pts, factor::stat::kTargetName, factor::stat::kRollParts, factor::stat::kTargetName);
 
     ImGui::SameLine();
-    if (button("Delete selected", !busy && !pick_files.empty())) {
+    if (button("删除选中", !busy && !pick_files.empty(), true)) {
       ui.del_files = pick_files;
       ui.popup = Popup::Delete;
     }
@@ -1190,7 +1190,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
         kit::tip("删除 %s (连同各池权重), 弹窗确认", picked_text(pick_files).c_str());
     }
     ImGui::SameLine(0.f, 2.f);
-    if (button("Delete all", !busy && !all_files.empty())) {
+    if (button("删除全部", !busy && !all_files.empty(), true)) {
       ui.del_files = all_files;
       ui.popup = Popup::Delete;
     }
@@ -1366,7 +1366,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       };
       ImGui::BeginDisabled(busy || canon.empty() || !ValidFactorName(ui.name_buf) || !ValidFactorNameCn(ui.name_cn_buf));
       if (edit_row) {
-        if (kit::primary("Save", ImVec2(60, 0)) && !refused()) {
+        if (kit::primary("保存", kit::btn_size()) && !refused()) {
           // 确认弹窗正文: 列出改动
           std::string &msg = ui.popup_msg;
           msg.clear();
@@ -1383,7 +1383,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
           else
             ui.popup = Popup::Save;
         }
-      } else if (ImGui::Button("Add", ImVec2(60, 0)) && !refused()) {
+      } else if (kit::primary("添加", kit::btn_size()) && !refused()) {
         std::string add_err;
         const std::string file = AddFactorFile(ctx.dir, ft, ui.name_buf, ui.name_cn_buf, canon, ui.note_buf, add_err);
         if (file.empty()) { // 查重已过仍失败 = 目录被外部改了 (agent 加文件), 重扫即可
@@ -1399,7 +1399,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
       if (edit_row) {
         ImGui::SameLine();
         ImGui::BeginDisabled(busy);
-        if (ImGui::Button("删除", ImVec2(60, 0))) {
+        if (kit::tone("删除", kit::theme::kBad, kit::btn_size())) {
           ui.del_files = {ui.edit_file};
           ui.popup = Popup::Delete;
         }
@@ -1423,12 +1423,12 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   // ==========================================================================
   const int n_weights = static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const FactorRow &r) { return r.hold_src >= 0; }));
   ImGui::AlignTextToFramePadding(); // 同行有过滤的下拉 / 输入框
-  ImGui::TextColored(kColHead, "3. Factors:");
+  ImGui::TextColored(kit::theme::kAcc, "3. 因子");
   ImGui::SameLine();
   ImGui::Text("%d 因子 / %d 权重 (%d BROKEN)", n_files, n_weights, broken);
   if (ImGui::IsItemHovered())
     kit::tip("一行一权重; 多权重因子折成一行 (= 在自身 *h 下最好的权重), ▸ 展开\n"
-             "• 点行选中 → selected 批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
+             "• 点行选中 → 选中批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
              "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
              "• 悬停名字 = 表达式卡片; 名字紫 = 在当前组合里 (父行 = 有权重在)\n"
              "• cover%% 后的 … 按钮看全部持有期; Stat 列字色 = 本页截面最差红 → 最好绿");
@@ -1447,9 +1447,9 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
     if (ImGui::IsItemHovered())
       kit::tip("全部条件都过的权重行在前, 其余暗灰排在后面 (值取当前 Hold, 无值的行不过; 两段各自按排序); 一条一个气泡, 点气泡删掉\n"
                "• 多权重因子: 过的权重和过滤掉的权重各在一段折一行, 展开只列本段的\n"
-               "• Run / Search / Delete all 只对过了的; selected 照选中, 不看过滤; 都按表的显示序做");
+               "• Run / Search / 删除 全部 只对过了的; 选中 照选中, 不看过滤; 都按表的显示序做");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(80);
+    ImGui::SetNextItemWidth(kit::em(5.0f));
     if (ImGui::BeginCombo("##filter_field", d.field.c_str())) {
       for (const FilterField &f : kFilterFields) {
         if (ImGui::Selectable(f.name, d.field == f.name))
@@ -1463,7 +1463,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
     if (ImGui::Button(d.ge ? "≥##filter_op" : "≤##filter_op", ImVec2(ImGui::GetFrameHeight(), 0)))
       d.ge = !d.ge;
     ImGui::SameLine(0.f, 2.f);
-    ImGui::SetNextItemWidth(70);
+    ImGui::SetNextItemWidth(kit::em(4.5f));
     ImGui::InputDouble("##filter_v", &d.v, 0.0, 0.0, "%g"); // InputScalar 不收 EnterReturnsTrue: 回车 = 本帧因回车失活
     const bool enter = ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
     ImGui::SameLine(0.f, 2.f);
@@ -1474,7 +1474,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
     if (ImGui::IsItemHovered())
       kit::tip("加这一条 (值框里回车同)");
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.30f, 0.50f, 0.85f, 0.35f));
+    ImGui::PushStyleColor(ImGuiCol_Button, kit::theme::fade(kit::theme::kGrab, 0.35f));
     for (size_t i = 0; i < ui.filters.size(); ++i) {
       const FactorFilter &x = ui.filters[i];
       char label[64];
@@ -1642,25 +1642,25 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
   ImGui::PopStyleVar();
 
   // ==========================================================================
-  // 弹窗: Save 确认 / 删除确认 / 不能加 / 换收益口径确认. 成功 → 重扫
+  // 弹窗: 保存确认 / 删除确认 / 不能加 / 换收益口径确认. 成功 → 重扫
   // ==========================================================================
   if (ui.popup != Popup::None)
     ImGui::OpenPopup(kPopupTitles[static_cast<size_t>(ui.popup)]);
   ui.popup = Popup::None;
-  // 弹窗一个: 正文 + [确认] [取消] (确认空 = 只有 OK)
+  // 弹窗一个: 正文 + [确认] [取消] (不能添加 = 只有 [知道了])
   const auto modal = [](Popup p, auto &&body, const char *ok, bool ok_enabled, auto &&on_ok) {
     if (!ImGui::BeginPopupModal(kPopupTitles[static_cast<size_t>(p)], nullptr, ImGuiWindowFlags_AlwaysAutoResize))
       return;
     body();
     ImGui::BeginDisabled(!ok_enabled);
-    if (kit::primary(ok, ImVec2(80, 0))) {
+    if (kit::primary(ok, kit::btn_size())) {
       on_ok();
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
     if (p != Popup::Refuse) {
       ImGui::SameLine();
-      if (ImGui::Button("取消", ImVec2(80, 0)))
+      if (ImGui::Button("取消", kit::btn_size()))
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -1719,7 +1719,7 @@ std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, Facto
         act = app::FactorsSpec{};
       });
   modal(
-      Popup::Refuse, [&] { ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str()); }, "OK", true, [] {});
+      Popup::Refuse, [&] { ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", ui.popup_msg.c_str()); }, "知道了", true, [] {});
   return act;
 }
 

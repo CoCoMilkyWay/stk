@@ -1,6 +1,7 @@
 #pragma once
 
-// 图表与表格的色 (各页同一份): 涨跌色 (涨红 / 跌绿 / 平灰) · 强调色 · 名次色 (好绿 → 差红, 表格只铺两头) + 截面名次 rank_by · 行色环 (OKLCH)
+// 图表与表格的数据色 (各页同一份; 界面色见 Theme.hpp): 涨跌色 (涨红 / 跌绿 / 平灰) · 强调色 · 光标色 · 参照线色 · 名次色 (好绿 → 差红, 表格只铺两头) + 截面名次 rank_by
+//   · 行色环 (OKLCH; 系列色 ring = 环上均分, ImPlot 缺省色表同取它)
 
 #include "imgui.h"
 #include "math/Rank.hpp"
@@ -20,6 +21,9 @@ inline ImVec4 tint(double v, double ref) { return v > ref ? kUp : v < ref ? kDn
                                                                           : kFlat; }
 
 inline constexpr ImVec4 kStratCol(1.0f, 0.55f, 0.15f, 1.0f); // 强调 (策略线 / 新选)
+inline constexpr ImVec4 kCursor(1.0f, 0.5f, 0.0f, 1.0f);     // 光标 / 锚线 (可拖竖线 + 其标注; 光标所在段的淡底 = 其 kCursorBandA)
+inline constexpr float kCursorBandA = 0.11f;
+inline constexpr ImVec4 kRefLine(0.6f, 0.6f, 0.6f, 0.8f); // 参照线 (零线 / 基准 / 噪声底, 1 px)
 
 // 好 → 差色: u ∈ [0, 1] (0 = 最便宜 / 名次最好 绿 → 1 = 最贵 / 最差 红) 按色相渐变 (VAL band / 各右表名次底色同一份)
 inline ImVec4 band_col(double u, float a) {
@@ -54,5 +58,10 @@ inline ImVec4 oklch(float L, float C, float hue) {
           gamma(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s), 1.0f};
 }
 inline constexpr float kRowL = 0.75f, kRowC = 0.125f; // 行色的 OKLCH 亮度 / 艳度: 该亮度下整环都在 sRGB 色域内的艳度上限附近 (环不被截变形)
+// 系列色: 第 i 条线 = 行色环上按黄金角步进的一点 (起于暖橙; 前几条彼此最远, 条数不限也不重色)
+inline ImVec4 ring(int i) {
+  constexpr float kStart = 0.15f, kGolden = 0.6180339887f;
+  return oklch(kRowL, kRowC, std::fmod(kStart + kGolden * static_cast<float>(i), 1.0f));
+}
 
 } // namespace kit

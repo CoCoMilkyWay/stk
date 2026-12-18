@@ -1,4 +1,4 @@
-// Tab Compute - 特征计算面板: 库表 (一行一池, 每池各档一库) + 核布局 + Rebuild / Append / 删除 + 进度 (Prefetch + TS + CS + IO workers)
+// Tab Compute - 特征计算面板: 库表 (一行一池, 每池各档一库) + 核布局 + 重建 / 续算 / 删库 + 进度 (Prefetch + TS + CS + IO workers)
 #pragma once
 
 #include "app/compute/ComputeHub.hpp"

@@ -3,7 +3,7 @@
 #include "base/Format.hpp"
 #include "factor/Expr.hpp"       // kOps / op_index (表达式着色)
 #include "gui/kit/Columns.hpp"   // head_row
-#include "gui/kit/Sparkline.hpp" // kSparkPosColor / kSparkNegColor (热力图色)
+#include "gui/kit/Sparkline.hpp" // spark_hover; 经 Palette.hpp: kUp / kDn (热力图色)
 #include "gui/kit/Task.hpp"      // StatusColor
 #include "gui/kit/Tip.hpp"
 #include "imgui_internal.h" // ImRect / ImLerp
@@ -263,9 +263,9 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
     if (!buf_ok(c))
       return ImGui::GetColorU32(ImVec4(0.14f, 0.14f, 0.14f, 1.f));
     if (!sym)
-      return ImGui::GetColorU32(ImLerp(mid, kSparkPosColor, top > 0.0 ? static_cast<float>(val(c) / top) : 0.f));
+      return ImGui::GetColorU32(ImLerp(mid, kit::kUp, top > 0.0 ? static_cast<float>(val(c) / top) : 0.f));
     const double x = std::clamp(val(c) / kBufColorSpan, -1.0, 1.0);
-    return ImGui::GetColorU32(x < 0 ? ImLerp(mid, kSparkNegColor, static_cast<float>(-x)) : ImLerp(mid, kSparkPosColor, static_cast<float>(x)));
+    return ImGui::GetColorU32(x < 0 ? ImLerp(mid, kit::kDn, static_cast<float>(-x)) : ImLerp(mid, kit::kUp, static_cast<float>(x)));
   };
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
   const bool hov = spark_hover(size);
@@ -411,7 +411,7 @@ void hold_help(const FeatureTable &ft, rule::HoldId cur) {
   ImGui::TextDisabled("(?)");
   if (!ImGui::IsItemHovered())
     return;
-  const auto tint = [](float a) { return ImGui::GetColorU32(ImVec4(kColHead.x, kColHead.y, kColHead.z, a)); };
+  const auto tint = [](float a) { return ImGui::GetColorU32(ImVec4(kit::theme::kAcc.x, kit::theme::kAcc.y, kit::theme::kAcc.z, a)); };
   const auto center = [](const char *s) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(s).x) * 0.5f); };
   static constexpr const char *kOn = "✓", *kOff = "—"; // 同 Market 状态行的路由表
   const auto mark = [](bool ok) { ImGui::TextColored(kit::StatusColor(ok ? state::TaskStatus::Kind::Ready : state::TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
@@ -430,7 +430,7 @@ void hold_help(const FeatureTable &ft, rule::HoldId cur) {
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
       if (row)
-        ImGui::TextColored(kColHead, "%s", l.name);
+        ImGui::TextColored(kit::theme::kAcc, "%s", l.name);
       else
         ImGui::TextUnformatted(l.name);
       for (int h = 0; h < rule::kHoldCount; ++h) {

@@ -5,6 +5,7 @@
 #include "gui/kit/Task.hpp"       // StatusColor
 
 #include "gui/kit/Columns.hpp" // head_row
+#include "gui/kit/Kit.hpp"     // em
 #include "gui/kit/Tip.hpp"
 #include "imgui.h"
 #include "imgui_internal.h" // ImLerp
@@ -26,10 +27,8 @@ constexpr int kWait = -1; // 段号: 开跑前的等待
 constexpr const char *kStageNames[] = {"预取", "时序", "截面", "落盘"};
 constexpr features::compute::Stage kStageKinds[] = {features::compute::Stage::Prefetch, features::compute::Stage::TS, features::compute::Stage::CS, features::compute::Stage::IO};
 constexpr float kIdleBusy = 0.05f;                  // 忙碌低于它 = 基本全在干等
-constexpr ImVec4 kLibColor{0.4f, 0.8f, 1.0f, 1.0f}; // 库名
-constexpr ImU32 kInk = IM_COL32(20, 20, 24, 255);   // 色块上的字
 
-float em(float n) { return ImGui::GetFontSize() * n; }
+using kit::em;
 
 // 段 g 的工作量写法: 预取 / 落盘 = 字节, 时序 = 源条数 (unit), 截面 = 拍格
 std::string amount(size_t g, double v, const char *unit) {
@@ -57,7 +56,6 @@ ImVec4 busy_rgb(float t) {
   constexpr ImVec4 lo{0.30f, 0.72f, 0.88f, 1.0f}, mid{1.0f, 0.72f, 0.25f, 1.0f}, hi{1.0f, 0.32f, 0.28f, 1.0f};
   return t < 0.5f ? ImLerp(lo, mid, t * 2.0f) : ImLerp(mid, hi, t * 2.0f - 1.0f);
 }
-constexpr ImVec4 kDoneRgb{0.25f, 0.86f, 0.38f, 1.0f};
 
 const char *seg_name(int s) { return s == kWait ? "启动前置" : features::compute::kStepDefs[s].name; }
 const char *seg_desc(int s) { return s == kWait ? "点下 (手动 / 自动续算) → 本轮开跑: 弹窗首帧 + 服务线程接单" : features::compute::kStepDefs[s].desc; }
@@ -109,7 +107,7 @@ void seg_bar(const char *id, std::span<const Seg> segs, double scale, ImVec2 siz
                        : ImGui::CalcTextSize(seg_name(s.step)).x + 6.0f <= x1 - x ? seg_name(s.step)
                                                                                   : nullptr;
     if (text && size.y >= th)
-      dl->AddText(ImVec2(x + 3.0f, y0 + 0.5f * (size.y - th)), kInk, text);
+      dl->AddText(ImVec2(x + 3.0f, y0 + 0.5f * (size.y - th)), ImGui::GetColorU32(kit::theme::kInk), text);
     if (hovered && mx >= x && mx < x1)
       hot = static_cast<int>(i);
     if (i + 1 < segs.size())
@@ -201,9 +199,9 @@ void core_cells(size_t g, const features::compute::PipeView::Stage *st, int thre
       continue;
     const features::compute::PipeView::Core &c = st->cores[static_cast<size_t>(i)];
     if (c.done)
-      dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(ImVec4(kDoneRgb.x, kDoneRgb.y, kDoneRgb.z, 0.35f)), 1.0f);
+      dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(kit::theme::fade(kit::theme::kOk, 0.35f)), 1.0f);
     else if (c.busy < kIdleBusy)
-      dl->AddRectFilled(ImVec2(x, p0.y + h - 2.0f), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(kDoneRgb));
+      dl->AddRectFilled(ImVec2(x, p0.y + h - 2.0f), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(kit::theme::kOk));
     else
       dl->AddRectFilled(ImVec2(x, p0.y + h * (1.0f - c.busy)), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(busy_rgb(c.busy)), 1.0f);
   }
@@ -217,7 +215,7 @@ void core_cells(size_t g, const features::compute::PipeView::Stage *st, int thre
   ImGui::Text("%s #%d", kStageNames[g], i);
   ImGui::SameLine();
   if (c.done)
-    ImGui::TextColored(kDoneRgb, "已完成");
+    ImGui::TextColored(kit::theme::kOk, "已完成");
   else
     ImGui::TextColored(busy_rgb(c.busy), "忙 %.0f%%", c.busy * 100.0f);
   ImGui::TextDisabled("速率 %s/s · 累计 %s", amount(g, c.rate, v->unit).c_str(), amount(g, static_cast<double>(c.work), v->unit).c_str());
@@ -247,7 +245,7 @@ void stage_table(const std::optional<features::compute::PipeView> &v, const feat
     else
       ImGui::Text("%s ×%d", kStageNames[g], ls.threads);
     if (ImGui::IsItemHovered())
-      wrapped_tip(ls.name, kLibColor, "物理核 " + features::compute::Layout::core_text(ls) + (busiest ? " · 最忙段 (瓶颈)" : ""), ls.desc);
+      wrapped_tip(ls.name, kit::theme::kAcc, "物理核 " + features::compute::Layout::core_text(ls) + (busiest ? " · 最忙段 (瓶颈)" : ""), ls.desc);
     // 各核
     ImGui::TableNextColumn();
     core_cells(g, st, st ? static_cast<int>(st->cores.size()) : ls.threads, v ? &*v : nullptr);
@@ -262,7 +260,7 @@ void stage_table(const std::optional<features::compute::PipeView> &v, const feat
     // 忙
     ImGui::TableNextColumn();
     if (all_done)
-      ImGui::TextColored(kDoneRgb, "完成");
+      ImGui::TextColored(kit::theme::kOk, "完成");
     else if (st->cores.size() == 1)
       ImGui::TextColored(busy_rgb(st->mean), "%.0f%%", st->mean * 100.0f);
     else
@@ -321,7 +319,7 @@ std::string overlay(const app::ComputeService &service) {
 void cancel_button(app::ComputeService &service) {
   const bool cancelling = service.cancelling();
   ImGui::BeginDisabled(cancelling || !service.busy());
-  if (ImGui::Button(cancelling ? "Cancelling..." : "Cancel"))
+  if (kit::tone(cancelling ? "停止中…###cancel" : "停止###cancel", kit::theme::kBad, kit::btn_size()))
     service.RequestCancel();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -344,7 +342,7 @@ void RenderComputeLive(app::ComputeService &service, const app::ComputeState &st
 
   // ---- 标题: 库 · 模式 · 日期段 | 自动续算第几轮 ----
   const app::ComputeConfig &cfg = state.config;
-  ImGui::TextColored(kLibColor, "%s", features::store::lib_cn(cfg.lib).c_str());
+  ImGui::TextColored(kit::theme::kAcc, "%s", features::store::lib_cn(cfg.lib).c_str());
   if (ImGui::IsItemHovered())
     kit::tip("%s", features::store::lib_name(cfg.lib).c_str());
   ImGui::SameLine();
@@ -371,11 +369,11 @@ void RenderComputeLive(app::ComputeService &service, const app::ComputeState &st
   seg_bar("##live_bar", segs, 0.0, ImVec2(W, ImGui::GetFrameHeight() * 1.25f));
   step_chips(b, W);
 
-  // ---- 落盘进度 + Cancel ----
+  // ---- 落盘进度 + 停止 ----
   ImGui::Spacing();
   ImGui::Separator();
   ImGui::Spacing();
-  const float cancel_w = ImGui::CalcTextSize("Cancelling...").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+  const float cancel_w = kit::em(kit::kBtnEm);
   ImGui::ProgressBar(progress_frac(service), ImVec2(W - cancel_w - ImGui::GetStyle().ItemSpacing.x, 0.0f), overlay(service).c_str());
   ImGui::SameLine();
   cancel_button(service);
@@ -427,7 +425,7 @@ void RenderComputeRounds(const std::vector<app::ComputeRound> &rounds) {
     ImGui::TableNextColumn();
     ImGui::TextDisabled("%zu", i + 1);
     ImGui::TableNextColumn();
-    ImGui::TextColored(kLibColor, "%s", r.cn.c_str());
+    ImGui::TextColored(kit::theme::kAcc, "%s", r.cn.c_str());
     if (ImGui::IsItemHovered())
       kit::tip("%s", r.lib.c_str());
     ImGui::TableNextColumn();

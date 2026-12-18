@@ -1,6 +1,7 @@
 #include "gui/shell/Gui.hpp"
 #include "app/state/SharedData.hpp"
-#include "gui/kit/Kit.hpp" // accent / tip
+#include "gui/kit/Chart.hpp" // kPlotTint / kGridAlpha; 经 Palette.hpp: ring
+#include "gui/kit/Kit.hpp"   // accent / tip / em
 #include "gui/kit/Theme.hpp"
 #include "gui/shell/IconBar.hpp"
 #include "gui/shell/Tasks.hpp"
@@ -20,6 +21,8 @@
 #include <vector>
 
 namespace shell::gui {
+
+constexpr float kSideEm = 12.5f; // 左栏宽 [字宽]
 
 // 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸 (进度看右下角的气泡); 悬停点看状态字
 static void DrawStatus(const state::TaskStatus &s) {
@@ -228,8 +231,8 @@ void ApplyTheme(float dpi_scale) {
   c[ImGuiCol_MenuBarBg] = kPanel[1];
   c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_ScrollbarGrab] = rgb(0x2a2f3a);
-  c[ImGuiCol_ScrollbarGrabHovered] = rgb(0x353b47);
-  c[ImGuiCol_ScrollbarGrabActive] = rgb(0x404756);
+  c[ImGuiCol_ScrollbarGrabHovered] = rgb(0x363c49);
+  c[ImGuiCol_ScrollbarGrabActive] = rgb(0x424a5a);
   c[ImGuiCol_CheckMark] = kGrab;
   c[ImGuiCol_SliderGrab] = kGrab;
   c[ImGuiCol_SliderGrabActive] = rgb(0x7aa3f2);
@@ -245,7 +248,7 @@ void ApplyTheme(float dpi_scale) {
   c[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_ResizeGripHovered] = rgb(0x3a4150);
   c[ImGuiCol_ResizeGripActive] = kGrab;
-  // 标签页 = 分段按钮的样子 (无底线 / 顶线): 未选透明, 选中亮底
+  // 标签页 = 档位按钮条的样子 (无底线 / 顶线): 未选透明, 选中亮底
   c[ImGuiCol_Tab] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TabHovered] = kFrameHi;
   c[ImGuiCol_TabSelected] = kFrameOn;
@@ -253,31 +256,66 @@ void ApplyTheme(float dpi_scale) {
   c[ImGuiCol_TabDimmed] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TabDimmedSelected] = kFrame;
   c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0, 0, 0, 0);
-  c[ImGuiCol_TableHeaderBg] = kFrame;
+  // 表头 = 一层薄底 + 下沿实线 (列名次要色, 见 kit/Columns.hpp)
+  c[ImGuiCol_TableHeaderBg] = rgb(0x171a20);
   c[ImGuiCol_TableBorderStrong] = rgb(0x363c48); // 表头下沿 / 表格外沿
   c[ImGuiCol_TableBorderLight] = kLineFaint;
   c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TableRowBgAlt] = ImVec4(1.f, 1.f, 1.f, 0.015f);
   c[ImGuiCol_TextSelectedBg] = rgb(0x2e4470);
   c[ImGuiCol_NavCursor] = kGrab;
+  c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.55f);
+  // 尺寸 (逻辑像素, 末了整体乘 dpi_scale): 比 ImGui 缺省略松 (控件内边距 / 行距 / 格内边距), 滚动条细, 节标题的线 1 px 且字靠左
+  s.WindowPadding = ImVec2(10, 8);
+  s.FramePadding = ImVec2(6, 3);
+  s.ItemSpacing = ImVec2(8, 5);
+  s.ItemInnerSpacing = ImVec2(5, 4);
+  s.CellPadding = ImVec2(6, 3);
+  s.ScrollbarSize = 10;
+  s.GrabMinSize = 10;
+  s.SeparatorTextBorderSize = 1;
+  s.SeparatorTextPadding = ImVec2(0, 3);
   s.WindowRounding = 0;
-  s.ChildRounding = 4 * dpi_scale;
-  s.PopupRounding = 4 * dpi_scale;
-  s.FrameRounding = 3 * dpi_scale;
-  s.GrabRounding = 3 * dpi_scale;
-  s.TabRounding = 3 * dpi_scale;
-  s.ScrollbarRounding = 6 * dpi_scale;
+  s.ChildRounding = 5;
+  s.PopupRounding = 5;
+  s.FrameRounding = 4;
+  s.GrabRounding = 4;
+  s.TabRounding = 4;
+  s.ScrollbarRounding = 6;
   s.WindowBorderSize = 1;
   s.ChildBorderSize = 1;
   s.PopupBorderSize = 1;
   s.FrameBorderSize = 0;
   s.TabBarBorderSize = 0;
   s.TabBarOverlineSize = 0;
-  // ImPlot: 各色默认随 ImGui (轴字 / 网格 / 边), 只把图框与图底改透明, 轴字用次要色 (网格 = 其 25%)
+  s.ScaleAllSizes(dpi_scale);
+  // ImPlot: 图框透明, 绘图区一层极淡的底 + 淡网格 (数据为主), 轴字次要色; 图例 = 悬停卡的底与边; 框选同滑杆色; 缺省色表 = 行色环 (kit::ring, 前几条彼此最远)
   ImPlotStyle &p = ImPlot::GetStyle();
   p.Colors[ImPlotCol_FrameBg] = ImVec4(0, 0, 0, 0);
-  p.Colors[ImPlotCol_PlotBg] = ImVec4(0, 0, 0, 0);
+  p.Colors[ImPlotCol_PlotBg] = ImVec4(1, 1, 1, kit::kPlotTint);
+  p.Colors[ImPlotCol_PlotBorder] = kLine;
   p.Colors[ImPlotCol_AxisText] = kSub;
+  p.Colors[ImPlotCol_AxisGrid] = fade(kText, kit::kGridAlpha);
+  p.Colors[ImPlotCol_AxisBgHovered] = kHover;
+  p.Colors[ImPlotCol_AxisBgActive] = kPress;
+  p.Colors[ImPlotCol_LegendBg] = kPopup;
+  p.Colors[ImPlotCol_LegendBorder] = kLine;
+  p.Colors[ImPlotCol_LegendText] = kText;
+  p.Colors[ImPlotCol_TitleText] = kText;
+  p.Colors[ImPlotCol_InlayText] = kSub;
+  p.Colors[ImPlotCol_Crosshairs] = fade(kText, 0.5f);
+  p.Colors[ImPlotCol_Selection] = kGrab;
+  p.LegendPadding = ImVec2(6 * dpi_scale, 4 * dpi_scale);
+  p.LegendInnerPadding = ImVec2(4 * dpi_scale, 2 * dpi_scale);
+  constexpr const char *kRing = "stk.ring";
+  constexpr int kRingN = 10;
+  if (ImPlot::GetColormapIndex(kRing) < 0) {
+    ImVec4 ring[kRingN];
+    for (int i = 0; i < kRingN; ++i)
+      ring[i] = kit::ring(i);
+    ImPlot::AddColormap(kRing, ring, kRingN, true);
+  }
+  p.Colormap = ImPlot::GetColormapIndex(kRing);
 }
 
 std::string WindowTitle(const TaskTree &tree) {
@@ -299,10 +337,24 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
   int display_w = (int)ImGui::GetIO().DisplaySize.x;
   int display_h = (int)ImGui::GetIO().DisplaySize.y;
 
+  // 两主窗无边框 (边框宽在 Begin 时定, 随即弹回: 页里开的弹窗照常有边); 左栏宽按字宽 (随 DPI), 底深一层, 右缘一道分隔线
+  constexpr ImGuiWindowFlags kMainFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus;
+  const float side_w = std::round(kit::em(kSideEm));
+
   // Left panel: 多层选择栏 (任务树, 叶子=可选项; 纯渲染, 不认识任何具体任务)
   ImGui::SetNextWindowPos(ImVec2(0, 0));
-  ImGui::SetNextWindowSize(ImVec2(200, display_h));
-  ImGui::Begin("Tasks", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
+  ImGui::SetNextWindowSize(ImVec2(side_w, display_h));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, kit::theme::kPanel[0]);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  ImGui::Begin("Tasks", nullptr, kMainFlags);
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor();
+  {
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->PushClipRectFullScreen();
+    dl->AddLine(ImVec2(side_w - 0.5f, 0), ImVec2(side_w - 0.5f, static_cast<float>(display_h)), ImGui::GetColorU32(kit::theme::kLine));
+    dl->PopClipRect();
+  }
 
   // Task tree (leave minimal space for compact icon bar)
   ImGui::BeginChild("TaskList", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing() * 1.2f), false);
@@ -400,7 +452,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
           any = true;
           if (!enabled) {
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-              kit::tip("Tab not ready");
+              kit::tip("未就绪");
             ImGui::EndDisabled();
           }
           DrawRowStatus(data, t, j);
@@ -425,9 +477,11 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
   ImGui::End();
 
   // Right panel: Selected leaf content (full height)
-  ImGui::SetNextWindowPos(ImVec2(200, 0));
-  ImGui::SetNextWindowSize(ImVec2(display_w - 200, display_h));
-  ImGui::Begin("Panel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
+  ImGui::SetNextWindowPos(ImVec2(side_w, 0));
+  ImGui::SetNextWindowSize(ImVec2(display_w - side_w, display_h));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  ImGui::Begin("Panel", nullptr, kMainFlags);
+  ImGui::PopStyleVar();
 
   if (tree.selected >= 0 && tree.selected < (int)tree.tasks.size()) {
     kit::TaskHandle &t = tree.tasks[tree.selected];
@@ -436,7 +490,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
       idx = 0;
     assert(t.Draw && "task must provide Draw");
     if (t.Enabled && !t.Enabled(data, idx)) // 选中后才变不可用 (进程内重启回到原页, 输入 / 流程还没就绪)
-      ImGui::TextDisabled("Tab not ready");
+      ImGui::TextDisabled("未就绪");
     else
       t.Draw(data, idx);
   }

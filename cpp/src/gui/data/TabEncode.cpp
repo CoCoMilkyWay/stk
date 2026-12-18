@@ -1,4 +1,4 @@
-// Tab Encode Implementation
+// Tab Encode — L2 逐笔编码: 归档核验 ⇄ 修复 / 逐笔覆盖 / 编码 (确认弹窗 + 全屏进度) / 资产覆盖 (按资产 · 按日期)
 #include "gui/data/TabEncode.hpp"
 #include "app/data/ArchiveService.hpp"
 #include "app/data/DataHub.hpp"
@@ -11,6 +11,7 @@
 #include "gui/kit/Task.hpp"
 #include "imgui.h"
 
+#include <algorithm>
 #include <cassert>
 #include <string>
 #include <utility>
@@ -19,6 +20,8 @@
 namespace data::gui {
 
 namespace {
+
+namespace theme = kit::theme;
 
 // Board 列表头的说明: 板块表逐行 (名 + 代码前缀)
 const std::string &board_tip() {
@@ -31,8 +34,6 @@ const std::string &board_tip() {
   return tip;
 }
 
-const ImVec4 kPrereqOk(0.3f, 0.95f, 0.4f, 1.0f);
-const ImVec4 kPrereqBad(0.95f, 0.3f, 0.3f, 1.0f);
 
 // Confirm 弹窗里三条前置条件共用的一行: 标签 + 状态 + (不满足时) 同行一个
 // "风险自负"勾选. 勾上就地转绿 —— can_encode 立刻跟着放行, 不需要额外提示.
@@ -44,8 +45,8 @@ void render_prereq_row(const char *name, bool ok, const char *status_label, bool
   // 让 bullet/文字与它同一基线, 不然这一行看起来比别的行多出一截间距.
   ImGui::AlignTextToFramePadding();
   ImGui::BulletText("%s", name);
-  ImGui::SameLine(220);
-  ImGui::TextColored((ok || bypassed) ? kPrereqOk : kPrereqBad, "%s", status_label);
+  ImGui::SameLine(kit::em(10.0f));
+  ImGui::TextColored((ok || bypassed) ? theme::kOk : theme::kBad, "%s", status_label);
 
   if (!ok && ack) {
     ImGui::SameLine();
@@ -94,7 +95,7 @@ void sync_table_view(AssetTableView &view, const asset::Asset &asset, const Miss
   rebuild_table_view(view, asset, dim);
 }
 
-// 两个页签共用的缺失表. what = "archive" / "orders", 只用于文案.
+// 两个页签共用的缺失表. what = "归档" / "逐笔", 只用于文案.
 void render_missing_table(const char *table_id, const asset::Asset &asset, AssetTableView &view,
                           const MissingDim &dim, const char *what) {
   size_t assets_affected = 0;
@@ -107,15 +108,14 @@ void render_missing_table(const char *table_id, const asset::Asset &asset, Asset
     }
   }
 
-  ImGui::Text("Missing:");
+  ImGui::Text("缺失:");
   ImGui::SameLine();
   if (assets_affected == 0) {
-    ImGui::TextColored(kit::theme::kOk, "none — every listed asset has %s for all its trading days", what);
+    ImGui::TextColored(theme::kOk, "无 — 在市资产的每个交易日都有%s", what);
     return;
   }
-  ImGui::TextColored(kit::theme::kWarn, "%zu assets, %zu asset-days",
-                     assets_affected, asset_days_missing);
-  ImGui::TextDisabled("Trading days the asset was listed and not suspended, but has no %s", what);
+  ImGui::TextColored(theme::kWarn, "%zu 只资产, %zu 资产日", assets_affected, asset_days_missing);
+  ImGui::TextDisabled("已上市、未停牌的交易日里没有%s的", what);
 
   ImGui::Spacing();
 
@@ -123,20 +123,20 @@ void render_missing_table(const char *table_id, const asset::Asset &asset, Asset
                         ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY |
                             ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit |
                             ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings,
-                        ImVec2(0, 400))) {
-    ImGui::TableSetupColumn("Asset");
-    ImGui::TableSetupColumn("Name");
-    ImGui::TableSetupColumn("Board");
-    ImGui::TableSetupColumn("Missing", ImGuiTableColumnFlags_DefaultSort |
-                                           ImGuiTableColumnFlags_PreferSortDescending);
-    ImGui::TableSetupColumn("Dates", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_WidthStretch);
+                        ImVec2(0, kit::em(25.0f)))) {
+    ImGui::TableSetupColumn("资产");
+    ImGui::TableSetupColumn("简称");
+    ImGui::TableSetupColumn("板块");
+    ImGui::TableSetupColumn("缺失", ImGuiTableColumnFlags_DefaultSort |
+                                        ImGuiTableColumnFlags_PreferSortDescending);
+    ImGui::TableSetupColumn("日期", ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupScrollFreeze(1, 1);
 
-    const kit::Head heads[] = {{"Asset", "资产代码\n格式: 代码.交易所 (如 600000.SH)"},
-                               {"Name", "公司简称\n来源: 基本面 (cn_stock_instruments); 查不到就留空"},
-                               {"Board", board_tip().c_str()},
-                               {"Missing", "回测区间内缺失的交易日数\n分母是该资产已上市未退市且未停牌的交易日"},
-                               {"Dates", "缺失日期 (只列前若干个)"}};
+    const kit::Head heads[] = {{"资产", "资产代码\n格式: 代码.交易所 (如 600000.SH)"},
+                               {"简称", "公司简称\n来源: 基本面 (cn_stock_instruments); 查不到就留空"},
+                               {"板块", board_tip().c_str()},
+                               {"缺失", "回测区间内缺失的交易日数\n分母是该资产已上市未退市且未停牌的交易日"},
+                               {"日期", "缺失日期 (只列前若干个)"}};
     kit::head_row(5, [&](int c) { return heads[c]; });
 
     sync_table_view(view, asset, dim);
@@ -161,7 +161,7 @@ void render_missing_table(const char *table_id, const asset::Asset &asset, Asset
       ImGui::TextUnformatted(rule::kBoardDefs[rule::board_of(item.asset_code)].name);
 
       ImGui::TableNextColumn();
-      ImGui::TextColored(kit::theme::kWarn, "%zu / %zu", missing, stats.expected_days);
+      ImGui::TextColored(theme::kWarn, "%zu / %zu", missing, stats.expected_days);
 
       ImGui::TableNextColumn();
       std::string dates;
@@ -171,7 +171,7 @@ void render_missing_table(const char *table_id, const asset::Asset &asset, Asset
         dates += base::dense(d);
       }
       if (missing > sample.size())
-        dates += "  +" + std::to_string(missing - sample.size()) + " more";
+        dates += "  另 " + std::to_string(missing - sample.size()) + " 天";
       ImGui::TextUnformatted(dates.c_str());
     }
 
@@ -328,14 +328,13 @@ void render_date_table(const char *table_id, const asset::Asset &asset, DateTabl
   for (const size_t bidx : view.rows)
     asset_days += make_date_row(*orders, asset, bidx, dim).missing;
 
-  ImGui::Text("Days with gaps:");
+  ImGui::Text("有缺口的日子:");
   ImGui::SameLine();
   if (view.rows.empty()) {
-    ImGui::TextColored(kit::theme::kOk, "none — every trading day has %s for every listed asset", what);
+    ImGui::TextColored(theme::kOk, "无 — 每个交易日在市资产都有%s", what);
     return;
   }
-  ImGui::TextColored(kit::theme::kWarn, "%zu days, %zu asset-days",
-                     view.rows.size(), asset_days);
+  ImGui::TextColored(theme::kWarn, "%zu 天, %zu 资产日", view.rows.size(), asset_days);
 
   const std::vector<DateColumnSpec> columns = build_date_columns(view);
   const int column_count = 2 + static_cast<int>(columns.size());
@@ -344,21 +343,21 @@ void render_date_table(const char *table_id, const asset::Asset &asset, DateTabl
                          ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY |
                              ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit |
                              ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings,
-                         ImVec2(0, 320)))
+                         ImVec2(0, kit::em(20.0f))))
     return;
 
-  // 默认排序只给 Miss, 且降序 —— 出事最多的那天排最前. 两列都标 DefaultSort
-  // 的话 ImGui 首帧会挑列号小的那个 (Date 升序), 把默认顺序顶掉.
-  ImGui::TableSetupColumn("Date", ImGuiTableColumnFlags_PreferSortAscending);
-  ImGui::TableSetupColumn("Miss", ImGuiTableColumnFlags_DefaultSort |
+  // 默认排序只给 缺口, 且降序 —— 出事最多的那天排最前. 两列都标 DefaultSort
+  // 的话 ImGui 首帧会挑列号小的那个 (日期升序), 把默认顺序顶掉.
+  ImGui::TableSetupColumn("日期", ImGuiTableColumnFlags_PreferSortAscending);
+  ImGui::TableSetupColumn("缺口", ImGuiTableColumnFlags_DefaultSort |
                                       ImGuiTableColumnFlags_PreferSortDescending);
   for (const auto &spec : columns)
     ImGui::TableSetupColumn(spec.abbr, ImGuiTableColumnFlags_NoSort);
   ImGui::TableSetupScrollFreeze(1, 1);
 
   kit::head_row(column_count, [&](int c) {
-    return c == 0   ? kit::Head{"Date", "交易日 (YYYYMMDD)"}
-           : c == 1 ? kit::Head{"Miss", "当天的缺口 / 当天本该有产物的资产数\n分母是已上市未退市、当日未停牌的资产 (北交所不计)"}
+    return c == 0   ? kit::Head{"日期", "交易日 (YYYYMMDD)"}
+           : c == 1 ? kit::Head{"缺口", "当天的缺口 / 当天本该有产物的资产数\n分母是已上市未退市、当日未停牌的资产 (北交所不计)"}
                     : kit::Head{columns[c - 2].abbr, columns[c - 2].desc};
   });
 
@@ -376,7 +375,7 @@ void render_date_table(const char *table_id, const asset::Asset &asset, DateTabl
     ImGui::TextUnformatted(base::dense(row.date).c_str());
 
     ImGui::TableNextColumn();
-    ImGui::TextColored(kit::theme::kWarn, "%zu / %zu", row.missing, row.expected);
+    ImGui::TextColored(theme::kWarn, "%zu / %zu", row.missing, row.expected);
 
     for (const auto &spec : columns) {
       ImGui::TableNextColumn();
@@ -440,32 +439,32 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
   const size_t repairable = file_check_result.repairable();
 
   // ========================================================================
-  // File Check (Archive Validation ⇄ Repair)
+  // 归档核验 (格式 / 结构 / 完整性 ⇄ 重打包修复)
   // ========================================================================
 
   // 结论直接写进折叠头 —— 这一节是一次性动作, 平时不需要展开占地方
-  std::string file_check_label = "File Check: ";
+  std::string file_check_label = "归档核验  ·  ";
   if (file_repair_running)
-    file_check_label += "repairing...";
+    file_check_label += "修复中…";
   else if (file_check_running)
-    file_check_label += "checking...";
+    file_check_label += "核验中…";
   else if (!file_check_result.ran)
-    file_check_label += "not run";
+    file_check_label += "未核验";
   else if (!file_check_result.dir_exists)
-    file_check_label += "no archive dir (using existing orders)";
+    file_check_label += "无归档目录 (沿用已有逐笔)";
   else if (!file_check_result.tools_ok)
-    file_check_label += "missing commands (unrar, 7z, rar)";
+    file_check_label += "缺命令 (unrar / 7z / rar)";
   else if (file_check_result.passed())
-    file_check_label += "pass — " + std::to_string(file_check_result.valid) + " archives";
+    file_check_label += "通过 — " + std::to_string(file_check_result.valid) + " 个归档";
   else
-    file_check_label += "FAILED";
+    file_check_label += "未通过";
   file_check_label += "###FileCheck";
 
   if (kit::fold(file_check_label.c_str())) {
     ImGui::Indent();
 
     if (file_check_running) {
-      ImGui::TextDisabled("Running in background, see Terminal for progress");
+      ImGui::TextDisabled("后台运行中, 进度见终端");
     } else if (!file_check_result.findings.empty()) {
       for (size_t i = 0; i < archive::check::kIssueCount; ++i) {
         const auto issue = static_cast<archive::check::Issue>(i);
@@ -473,32 +472,32 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
         if (const size_t n = file_check_result.count(issue))
           ImGui::BulletText("%s: %zu (%s) — %s", m.name, n, m.desc, m.fix);
       }
-      ImGui::TextDisabled("(详细错误信息见下方 Terminal)");
+      ImGui::TextDisabled("(详细错误见终端)");
     }
 
     ImGui::BeginDisabled(file_check_running);
-    if (kit::primary(file_check_running && !file_repair_running ? "Checking..." : "Run File Check", ImVec2(150, 0)))
+    if (kit::primary(file_check_running && !file_repair_running ? "核验中…" : "核验", kit::btn_size()))
       file_check_service.Request({app::ArchiveOp::Check, asset.archive.path, {}});
     ImGui::SameLine();
     ImGui::BeginDisabled(repairable == 0);
-    const std::string repair_label = file_repair_running ? "Repairing..." : "Repair " + std::to_string(repairable);
-    if (ImGui::Button((repair_label + "###FileRepair").c_str(), ImVec2(150, 0)))
+    const std::string repair_label = file_repair_running ? "修复中…" : "修复 " + std::to_string(repairable);
+    if (kit::tone((repair_label + "###FileRepair").c_str(), theme::kWarn, kit::btn_size()))
       file_check_service.Request({app::ArchiveOp::Repair, asset.archive.path, file_check_result.findings});
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       kit::tip("重打包 Container / Solid / Structure 类归档: 非固实 RAR, 原地原子替换, 修完自动重核");
     ImGui::SameLine();
-    ImGui::TextDisabled("Check ⇄ repair archive format, structure and integrity");
+    ImGui::TextDisabled("核验 ⇄ 修复 归档的格式、结构与完整性");
 
     ImGui::Unindent();
   }
 
   // ========================================================================
-  // Database Coverage Check
+  // 逐笔覆盖
   // ========================================================================
 
-  if (kit::fold("Database Coverage Check", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (kit::fold("逐笔覆盖", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Indent();
 
     // 状态一行说完, 解释挂在 hover 上 —— 这些说明每次都一样, 常驻会把
@@ -509,13 +508,13 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
       const char *hint = "";
       switch (check_result.status) {
       case app::CoverageStatus::Unchecked:
-        hint = "Coverage check runs automatically after fundamental sync";
+        hint = "基本面同步后自动核覆盖";
         break;
       case app::CoverageStatus::Pending:
-        hint = "Some days have archives but are not encoded yet — run encoding";
+        hint = "有些天有归档但还没编码 — 跑一遍编码";
         break;
       case app::CoverageStatus::Done:
-        hint = "Every day with an archive is encoded; raw gaps (no archive) cannot be filled by encoding";
+        hint = "有归档的天都已编码; 无归档的缺口编码补不了";
         break;
       case app::CoverageStatus::NoData:
         hint = check_result.error_message.c_str();
@@ -529,26 +528,27 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
         ImGui::TextColored(kit::StatusColor(status.kind), "— %s", check_result.error_message.c_str());
       }
 
-      // orders 有缺的天就给覆盖进度与明细: 待编码 (黄) 与 raw 缺口 (灰, 只提示)
+      // orders 有缺的天就给覆盖进度与明细: 待编 (黄) 与无源缺口 (灰, 只提示)
       if (!check_result.pending.empty() || !check_result.gaps.empty()) {
-        ImGui::SameLine(0.0f, 24.0f);
-        ImGui::Text("Covered %zu / %zu days (%.1f%%)",
+        ImGui::SameLine(0.0f, kit::em(1.5f));
+        ImGui::Text("已覆盖 %zu / %zu 天 (%.1f%%)",
                     check_result.orders_coverage,
                     check_result.required_dates,
                     100.0 * check_result.orders_coverage / check_result.required_dates);
-        ImGui::SameLine(0.0f, 24.0f);
-        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%zu pending", check_result.pending.size());
-        ImGui::SameLine(0.0f, 12.0f);
-        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "%zu raw gaps", check_result.gaps.size());
+        ImGui::SameLine(0.0f, kit::em(1.5f));
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "待编 %zu 天", check_result.pending.size());
+        ImGui::SameLine(0.0f, kit::em(0.75f));
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "无源 %zu 天", check_result.gaps.size());
 
-        ImGui::SameLine(0.0f, 24.0f);
-        ImGui::Checkbox("dates", &state.show_missing_details);
+        ImGui::SameLine(0.0f, kit::em(1.5f));
+        if (kit::toggle_button("日期", state.show_missing_details))
+          state.show_missing_details = !state.show_missing_details;
         if (state.show_missing_details) {
-          kit::begin_panel("MissingDates", kit::Tone::Mid, ImVec2(0, 100));
+          kit::begin_panel("MissingDates", kit::Tone::Mid, ImVec2(0, kit::em(6.0f)));
           for (const auto &date : check_result.pending)
-            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s  (pending)", base::dense(date).c_str());
+            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s  (待编)", base::dense(date).c_str());
           for (const auto &date : check_result.gaps)
-            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "%s  (no raw)", base::dense(date).c_str());
+            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "%s  (无源)", base::dense(date).c_str());
           kit::end_panel();
         }
       }
@@ -558,36 +558,35 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
   }
 
   // ========================================================================
-  // Control Panel
+  // 编码 (参数 + 开始 / 停止)
   // ========================================================================
 
-  if (kit::fold("Control Panel", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (kit::fold("编码", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Indent();
 
     // 参数与启动挤在一行 — 平时只是看一眼, 不值得占三行
     const int max_workers = base::exec::hw();
-    ImGui::SetNextItemWidth(200);
-    ImGui::SliderInt("workers", &state.num_workers, 1, max_workers);
+    ImGui::SetNextItemWidth(kit::em(12.0f));
+    ImGui::SliderInt("线程", &state.num_workers, 1, max_workers);
     if (ImGui::IsItemHovered())
-      kit::tip("Worker threads (max: %d)", max_workers);
+      kit::tip("编码线程数\n上限 %d (本机逻辑核)", max_workers);
 
-    ImGui::SameLine(0.0f, 16.0f);
-    ImGui::Checkbox("Skip existing", &state.skip_existing);
-    ImGui::SameLine(0.0f, 16.0f);
+    ImGui::SameLine(0.0f, kit::em(1.0f));
+    ImGui::Checkbox("跳过已编", &state.skip_existing);
+    ImGui::SameLine(0.0f, kit::em(1.0f));
 
-    // Start/Stop button
     if (is_running) {
       const bool cancelling = encode_service.cancelling();
       ImGui::BeginDisabled(cancelling);
-      if (ImGui::Button(cancelling ? "Cancelling..." : "Stop Encoding", ImVec2(150, 0)))
+      if (kit::tone(cancelling ? "停止中…" : "停止", theme::kBad, kit::btn_size()))
         encode_service.RequestCancel();
       ImGui::EndDisabled();
       ImGui::SameLine();
-      ImGui::TextColored(kit::theme::kWarn, "Encoding in progress...");
+      ImGui::TextColored(theme::kWarn, "编码中…");
     } else {
-      // File Check 不硬性挡住入口 — 未通过时在确认弹窗里要求"风险自负"勾选
+      // 归档核验不硬性挡住入口 — 未通过时在确认弹窗里要求"风险自负"勾选
       ImGui::BeginDisabled(start_blocked);
-      if (kit::primary("Start Encoding", ImVec2(150, 0))) {
+      if (kit::primary("开始", kit::btn_size())) {
         // 每次打开弹窗都要重新勾 —— 风险自负不跨会话累积
         state.skip_file_check_ack = false;
         state.skip_archive_exists_ack = false;
@@ -598,18 +597,17 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
         kit::tip("基本面同步 / 覆盖扫描 / 特征计算进行中");
 
       ImGui::SameLine();
-      if (!file_check_result.ran) {
-        ImGui::TextColored(kit::theme::kWarn, "[!] File Check Not Run");
-      } else if (!file_check_result.dir_exists) {
-        ImGui::TextColored(kit::theme::kDim, "[✓] No Archive");
-      } else if (!file_check_result.passed()) {
-        ImGui::TextColored(kit::theme::kBad, "[✗] File Check Failed");
-      } else {
-        ImGui::TextColored(kit::theme::kOk, "[✓] File Check Passed");
-      }
+      if (!file_check_result.ran)
+        ImGui::TextColored(theme::kWarn, "归档未核验");
+      else if (!file_check_result.dir_exists)
+        ImGui::TextColored(theme::kDim, "无归档");
+      else if (!file_check_result.passed())
+        ImGui::TextColored(theme::kBad, "归档核验未通过");
+      else
+        ImGui::TextColored(theme::kOk, "归档核验通过");
 
       ImGui::SameLine();
-      ImGui::TextDisabled("|");
+      ImGui::TextDisabled("·");
       ImGui::SameLine();
 
       kit::TextPhase(encode_service.phase.load(std::memory_order_acquire));
@@ -619,324 +617,206 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
   }
 
   // ========================================================================
-  // Confirmation Dialog (Fullscreen Modal)
+  // 确认弹窗
   // ========================================================================
 
   if (state.show_confirm_dialog) {
-    ImGui::OpenPopup("Confirm Encoding");
+    ImGui::OpenPopup("确认编码");
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(600, 400));
+    ImGui::SetNextWindowSize(ImVec2(kit::em(38.0f), 0.0f));
   }
 
-  if (ImGui::BeginPopupModal("Confirm Encoding", &state.show_confirm_dialog, ImGuiWindowFlags_NoResize)) {
-    ImGui::TextColored(kit::theme::kBad, "WARNING");
-    ImGui::Separator();
-    ImGui::Spacing();
+  if (ImGui::BeginPopupModal("确认编码", &state.show_confirm_dialog, ImGuiWindowFlags_NoResize)) {
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(theme::kWarn, "编码可能覆盖或损坏已有的库文件, 开始前最好把库备份到别处; 编码耗时很长, 请做好准备.");
+    ImGui::PopTextWrapPos();
 
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 0.0f, 1.0f));
-    ImGui::TextWrapped("Encoding may overwrite or corrupt existing database files. Please consider moving your database to a backup location before proceeding.");
-    ImGui::Spacing();
-    ImGui::TextWrapped("Encoding process takes a long time and cannot be interrupted once started. Please be ready.");
-    ImGui::PopStyleColor();
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    // Encode 按天增量, 只编 archive 有的天 (raw 缺口照常跳过) —— 两条
+    // Encode 按天增量, 只编 archive 有的天 (无源缺口照常跳过) —— 两条
     // 硬性前置条件都留一个"风险自负"的旁路, 不是全有全无.
     bool can_encode = (asset.archive.exists || state.skip_archive_exists_ack) &&
                       (file_check_result.passed() || state.skip_file_check_ack);
 
-    ImGui::Text("Prerequisites:");
-    ImGui::Spacing();
-
+    kit::section("前置条件");
     if (!file_check_result.ran) {
-      render_prereq_row("File Check:", false, "Not Run",
-                        &state.skip_file_check_ack, "风险自负##skip_fc");
+      render_prereq_row("归档核验", false, "未核验", &state.skip_file_check_ack, "风险自负##skip_fc");
     } else if (!file_check_result.dir_exists) {
-      render_prereq_row("File Check:", true, "N/A (no archive)", nullptr, nullptr);
+      render_prereq_row("归档核验", true, "不适用 (无归档)", nullptr, nullptr);
     } else if (file_check_result.passed()) {
-      render_prereq_row("File Check:", true, "Passed", nullptr, nullptr);
+      render_prereq_row("归档核验", true, "通过", nullptr, nullptr);
     } else {
-      const std::string failed = "Failed (" + std::to_string(file_check_result.findings.size()) + " findings)";
-      render_prereq_row("File Check:", false, failed.c_str(),
-                        &state.skip_file_check_ack, "风险自负##skip_fc");
+      const std::string failed = "未通过 (" + std::to_string(file_check_result.findings.size()) + " 项)";
+      render_prereq_row("归档核验", false, failed.c_str(), &state.skip_file_check_ack, "风险自负##skip_fc");
     }
+    render_prereq_row("归档路径", asset.archive.exists, asset.archive.exists ? "存在" : "不存在", &state.skip_archive_exists_ack, "风险自负##skip_archive_exists");
+    if (!can_encode)
+      ImGui::TextColored(theme::kBad, "前置条件未满足, 不能编码");
 
-    render_prereq_row("Archive Path Exists:", asset.archive.exists, asset.archive.exists ? "Yes" : "No",
-                      &state.skip_archive_exists_ack, "风险自负##skip_archive_exists");
+    kit::section("参数");
+    ImGui::BulletText("线程: %d", state.num_workers);
+    ImGui::BulletText("跳过已编: %s", state.skip_existing ? "是" : "否");
 
-    if (!can_encode) {
-      ImGui::Spacing();
-      ImGui::TextColored(kit::theme::kBad, "Cannot encode: Prerequisites not met!");
-    }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    ImGui::Text("Encoding Parameters:");
-    ImGui::Spacing();
-    ImGui::BulletText("Worker Threads: %d", state.num_workers);
-    ImGui::BulletText("Skip Existing: %s", state.skip_existing ? "Yes" : "No");
-
-    ImGui::Spacing();
-    ImGui::Text("Paths:");
-    ImGui::Spacing();
-    ImGui::BulletText("Archive Path:");
+    kit::section("路径");
+    ImGui::BulletText("归档:");
     ImGui::SameLine();
-    ImGui::TextColored(kit::theme::kWarn, "%s", asset.archive.path.c_str());
-
-    ImGui::BulletText("Orders Path:");
+    ImGui::TextColored(theme::kSub, "%s", asset.archive.path.c_str());
+    ImGui::BulletText("逐笔:");
     ImGui::SameLine();
-    ImGui::TextColored(kit::theme::kWarn, "%s", asset.orders.path.c_str());
+    ImGui::TextColored(theme::kSub, "%s", asset.orders.path.c_str());
 
-    ImGui::Spacing();
-    ImGui::Text("Date Ranges:");
-    ImGui::Spacing();
-    ImGui::BulletText("Backtest Range: %s ~ %s",
-                      base::dense(asset.backtest.start).c_str(), base::dense(asset.backtest.end).c_str());
-    if (asset.archive.exists) {
-      ImGui::BulletText("Archive Range: %s ~ %s",
-                        base::dense(asset.archive.min_date).c_str(), base::dense(asset.archive.max_date).c_str());
-    }
-    if (asset.orders.exists) {
-      ImGui::BulletText("Orders Range: %s ~ %s",
-                        base::dense(asset.orders.min_date).c_str(), base::dense(asset.orders.max_date).c_str());
-    }
+    kit::section("区间");
+    ImGui::BulletText("回测: %s ~ %s", base::dense(asset.backtest.start).c_str(), base::dense(asset.backtest.end).c_str());
+    if (asset.archive.exists)
+      ImGui::BulletText("归档: %s ~ %s", base::dense(asset.archive.min_date).c_str(), base::dense(asset.archive.max_date).c_str());
+    if (asset.orders.exists)
+      ImGui::BulletText("逐笔: %s ~ %s", base::dense(asset.orders.min_date).c_str(), base::dense(asset.orders.max_date).c_str());
 
-    ImGui::Spacing();
+    // 底栏: [开始] [取消] 靠右
     ImGui::Separator();
-    ImGui::Spacing();
-
-    float button_width = 120;
-    float spacing = ImGui::GetStyle().ItemSpacing.x;
-    float total_width = button_width * 2 + spacing;
-    float offset = (ImGui::GetContentRegionAvail().x - total_width) * 0.5f;
-
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
-
+    const float bar_w = 2.0f * kit::em(kit::kBtnEm) + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - bar_w));
     ImGui::BeginDisabled(!can_encode || start_blocked);
-    if (kit::primary("Confirm and Start", ImVec2(button_width, 40))) {
+    if (kit::primary("开始", kit::btn_size())) {
       state.show_confirm_dialog = false;
       state.show_progress_fullscreen = true;
-      state.trigger_start = true; // Signal TaskData to start encoding
+      state.trigger_start = true; // 交 TaskData 发起编码
       state.start_time = ImGui::GetTime();
     }
     ImGui::EndDisabled();
-
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(button_width, 40))) {
+    if (ImGui::Button("取消", kit::btn_size()))
       state.show_confirm_dialog = false;
-    }
 
     ImGui::EndPopup();
   }
 
   // ========================================================================
-  // Fullscreen Progress View (when encoding is running)
+  // 全屏进度 (编码在飞时)
   // ========================================================================
 
   if (state.show_progress_fullscreen && is_running) {
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-    if (ImGui::Begin("Encoding Progress", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("编码进度", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse)) {
+      // 居中一栏 (宽 kit::em(26)): 标题 · 交易日进度条 · 读数卡 · 停止
+      const ImVec2 window_size = ImGui::GetWindowSize();
+      const float col_w = kit::em(26.0f), col_x = (window_size.x - col_w) * 0.5f;
+      const auto line = [&] { ImGui::SetCursorPosX(col_x); };
+      ImGui::SetCursorPosY(window_size.y * 0.5f - kit::em(6.0f));
 
-      ImVec2 window_size = ImGui::GetWindowSize();
-      float center_x = window_size.x * 0.5f;
-      float center_y = window_size.y * 0.5f;
+      line();
+      ImGui::TextColored(theme::kAcc, "编码中…");
 
-      ImGui::SetCursorPosY(center_y - 150);
-
-      // Title
-      ImGui::SetCursorPosX(center_x - 100);
-      ImGui::TextColored(kit::kHead, "Encoding in Progress...");
-
-      ImGui::Spacing();
-      ImGui::Spacing();
-
-      // Dates Progress (进度面: 已定案天数, 含秒回的天)
+      // 交易日进度 (进度面: 已定案天数, 含秒回的天)
       const size_t days_done = encode_service.done.load(std::memory_order_relaxed);
       const size_t days_total = encode_service.total.load(std::memory_order_relaxed);
-      float dates_progress = days_total > 0 ? (float)days_done / days_total : 0.0f;
-      ImGui::SetCursorPosX(center_x - 200);
-      ImGui::Text("Trading Days: %zu / %zu (%.1f%%)",
-                  days_done, days_total,
-                  dates_progress * 100.0f);
-      ImGui::SetCursorPosX(center_x - 200);
-      ImGui::ProgressBar(dates_progress, ImVec2(400, 30));
+      const float dates_progress = days_total > 0 ? (float)days_done / days_total : 0.0f;
+      line();
+      ImGui::Text("交易日 %zu / %zu (%.1f%%)", days_done, days_total, dates_progress * 100.0f);
+      line();
+      ImGui::ProgressBar(dates_progress, ImVec2(col_w, 0.0f), "");
 
-      ImGui::Spacing();
-      ImGui::Spacing();
-      ImGui::Spacing();
-
-      // Statistics
+      ImGui::Dummy(ImVec2(0.0f, kit::em(0.5f)));
       // 条数只有跑过明细扫描才有值 (见 asset::Asset::orders), 没有就不占一行
-      if (asset.orders.backtest_orders > 0) {
-        ImGui::SetCursorPosX(center_x - 150);
-        ImGui::Text("Total Orders: %zu", asset.orders.backtest_orders);
-      }
-
       const double elapsed = ImGui::GetTime() - state.start_time;
-      ImGui::SetCursorPosX(center_x - 150);
-      ImGui::Text("Elapsed Time: %.1f s", elapsed);
+      if (asset.orders.backtest_orders > 0) {
+        line();
+        ImGui::TextDisabled("逐笔条数");
+        ImGui::SameLine(col_x + kit::em(6.0f));
+        ImGui::Text("%s", base::count(static_cast<double>(asset.orders.backtest_orders)).c_str());
+      }
+      line();
+      ImGui::TextDisabled("用时");
+      ImGui::SameLine(col_x + kit::em(6.0f));
+      ImGui::Text("%s", base::dur(elapsed).c_str());
+      line();
+      ImGui::TextDisabled("速度");
+      ImGui::SameLine(col_x + kit::em(6.0f));
+      ImGui::Text("%.2f 天/秒", elapsed > 0.0 ? days_done / elapsed : 0.0);
 
-      ImGui::SetCursorPosX(center_x - 150);
-      ImGui::Text("Encoding Rate: %.2f days/s", elapsed > 0.0 ? days_done / elapsed : 0.0);
-
-      ImGui::Spacing();
-      ImGui::Spacing();
-      ImGui::Spacing();
-
-      // Stop button
-      ImGui::SetCursorPosX(center_x - 75);
+      ImGui::Dummy(ImVec2(0.0f, kit::em(0.5f)));
+      ImGui::SetCursorPosX(col_x + (col_w - kit::em(kit::kBtnEm)) * 0.5f);
       const bool cancelling = encode_service.cancelling();
       ImGui::BeginDisabled(cancelling);
-      if (ImGui::Button(cancelling ? "Cancelling..." : "Stop Encoding", ImVec2(150, 40)))
+      if (kit::tone(cancelling ? "停止中…" : "停止", theme::kBad, kit::btn_size()))
         encode_service.RequestCancel();
       ImGui::EndDisabled();
 
       ImGui::End();
     }
   } else if (state.show_progress_fullscreen && !is_running && !state.trigger_start) {
-    // Encoding finished (trigger 未消费 = 本帧刚确认, TaskData 在本帧末发请求), close fullscreen view
+    // 编码结束 (trigger 未消费 = 本帧刚确认, TaskData 在本帧末发请求): 收起全屏进度
     state.show_progress_fullscreen = false;
   }
 
-  // Only show Asset Summary when not in fullscreen progress mode
+  // 全屏进度时不画资产覆盖
   if (!state.show_progress_fullscreen) {
 
     // ========================================================================
-    // Asset Summary
+    // 资产覆盖 (归档 / 逐笔 按资产 · 按日期)
     // ========================================================================
 
-    if (kit::fold("Asset Summary", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (kit::fold("资产覆盖", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::Indent();
 
       // 统计由扫描的覆盖统计一次算好 (见 ScanService::run)
       const bool stats_ready = asset.asset_stats.size() == asset.items.size() && !asset.items.empty();
 
-      ImGui::Spacing();
-
       if (!stats_ready) {
-        ImGui::TextDisabled("Waiting for database scan...");
+        ImGui::TextDisabled("等扫描…");
       } else if (ImGui::BeginTabBar("AssetSummaryTabs", ImGuiTabBarFlags_None)) {
 
         // 分母都是回测区间内的交易日 (日历为准), 不是各自库扫出来的天数 ——
         // 后者做分母的话, 缺的那些天连同分母一起消失, 永远是 100%.
         const size_t required_days = asset.backtest.days.size();
 
-        // ========================================================================
-        // Archives Tab
-        // ========================================================================
-        if (ImGui::BeginTabItem("Archives")) {
-          ImGui::Spacing();
+        // 一个库的抬头: 库路径 · 回测区间 (覆盖天数) · 已扫区间 [lo, hi] (scanned = 规模串, 空 = 库不存在)
+        const auto header = [&](const std::string &path, size_t days_in_backtest, const std::string &scanned, base::Ymd lo, base::Ymd hi) {
+          ImGui::TextDisabled("库路径");
+          ImGui::SameLine(kit::em(5.0f));
+          ImGui::TextColored(theme::kSub, "%s", path.c_str());
+          ImGui::TextDisabled("回测区间");
+          ImGui::SameLine(kit::em(5.0f));
+          if (required_days > 0)
+            ImGui::TextColored(theme::kAcc, "%s ~ %s (%zu / %zu 交易日, %.1f%%)", base::dense(asset.backtest.start).c_str(), base::dense(asset.backtest.end).c_str(),
+                               days_in_backtest, required_days, 100.0 * days_in_backtest / required_days);
+          else
+            ImGui::TextDisabled("未配置");
+          if (scanned.empty())
+            return;
+          ImGui::TextDisabled("已扫区间");
+          ImGui::SameLine(kit::em(5.0f));
+          ImGui::TextColored(theme::kAcc, "%s ~ %s (%s)", base::dense(lo).c_str(), base::dense(hi).c_str(), scanned.c_str());
+          ImGui::Separator();
+        };
 
+        if (ImGui::BeginTabItem("归档")) {
           const size_t archive_days_in_backtest = asset.backtest.count([](const asset::Asset::BacktestDay &d) { return d.archive; });
-
-          ImGui::Text("Database Path:");
-          ImGui::SameLine();
-          ImGui::TextColored(kit::theme::kOk, "%s", asset.archive.path.c_str());
-
-          ImGui::Text("Backtest Range (Target):");
-          ImGui::SameLine();
-          if (required_days > 0) {
-            ImGui::TextColored(kit::kHead, "%s ~ %s (%zu/%zu trading days, %.1f%%)",
-                               base::dense(asset.backtest.start).c_str(), base::dense(asset.backtest.end).c_str(),
-                               archive_days_in_backtest, required_days,
-                               100.0 * archive_days_in_backtest / required_days);
-          } else {
-            ImGui::TextDisabled("Not configured");
-          }
-
-          ImGui::Spacing();
-          ImGui::Separator();
-          ImGui::Spacing();
-
-          if (asset.archive.exists) {
-            ImGui::Text("Range (Scanned):");
-            ImGui::SameLine();
-            ImGui::TextColored(kit::kHead, "%s ~ %s (%zu files, %.2f GB)",
-                               base::dense(asset.archive.min_date).c_str(), base::dense(asset.archive.max_date).c_str(),
-                               asset.archive.total_files, asset.archive.total_size_gb);
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            render_missing_table("archive_missing_table", asset, state.archive_view, kArchiveDim, "archive");
-          } else {
-            ImGui::TextColored(kit::theme::kDim, "No archive database found");
-          }
-
+          header(asset.archive.path, archive_days_in_backtest,
+                 asset.archive.exists ? base::strf("%zu 个文件, %.2f GB", asset.archive.total_files, asset.archive.total_size_gb) : std::string(), asset.archive.min_date, asset.archive.max_date);
+          if (asset.archive.exists)
+            render_missing_table("archive_missing_table", asset, state.archive_view, kArchiveDim, "归档");
+          else
+            ImGui::TextColored(theme::kDim, "没有归档库");
           ImGui::EndTabItem();
         }
 
-        // ========================================================================
-        // Orders Tab
-        // ========================================================================
-        if (ImGui::BeginTabItem("Orders")) {
-          ImGui::Spacing();
-
-          const size_t order_days_in_backtest = asset.orders.backtest_order_days;
-
-          ImGui::Text("Database Path:");
-          ImGui::SameLine();
-          ImGui::TextColored(kit::theme::kOk, "%s", asset.orders.path.c_str());
-
-          ImGui::Text("Backtest Range (Target):");
-          ImGui::SameLine();
-          if (required_days > 0) {
-            ImGui::TextColored(kit::kHead, "%s ~ %s (%zu/%zu trading days, %.1f%%)",
-                               base::dense(asset.backtest.start).c_str(), base::dense(asset.backtest.end).c_str(),
-                               order_days_in_backtest, required_days,
-                               100.0 * order_days_in_backtest / required_days);
-          } else {
-            ImGui::TextDisabled("Not configured");
-          }
-
-          ImGui::Spacing();
-          ImGui::Separator();
-          ImGui::Spacing();
-
-          if (asset.orders.exists) {
-            ImGui::Text("Range (Scanned):");
-            ImGui::SameLine();
-            ImGui::TextColored(kit::kHead, "%s ~ %s (%zu assets, %.2f GB)",
-                               base::dense(asset.orders.min_date).c_str(), base::dense(asset.orders.max_date).c_str(),
-                               asset.orders.encoded_assets, asset.orders.orders_size_gb);
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            render_missing_table("order_missing_table", asset, state.order_view, kOrderDim, "orders");
-          } else {
-            ImGui::TextColored(kit::theme::kDim, "No orders found");
-          }
-
+        if (ImGui::BeginTabItem("逐笔")) {
+          header(asset.orders.path, asset.orders.backtest_order_days,
+                 asset.orders.exists ? base::strf("%zu 只资产, %.2f GB", asset.orders.encoded_assets, asset.orders.orders_size_gb) : std::string(), asset.orders.min_date, asset.orders.max_date);
+          if (asset.orders.exists)
+            render_missing_table("order_missing_table", asset, state.order_view, kOrderDim, "逐笔");
+          else
+            ImGui::TextColored(theme::kDim, "没有逐笔库");
           ImGui::EndTabItem();
         }
 
-        // ========================================================================
-        // By Date Tab — 同一批缺口按日期归堆, 再按原因拆开
-        // ========================================================================
-        if (ImGui::BeginTabItem("By Date")) {
-          ImGui::Spacing();
-
-          if (kit::fold("Orders")) {
-            render_date_table("order_date_table", asset, state.order_date_view,
-                              DateDim::Orders, "orders");
-          }
-
-          ImGui::Spacing();
-          if (kit::fold("Archives")) {
-            render_date_table("archive_date_table", asset, state.archive_date_view,
-                              DateDim::Archive, "archives");
-          }
-
+        // 按日期 — 同一批缺口按日期归堆, 再按原因拆开
+        if (ImGui::BeginTabItem("按日期")) {
+          if (kit::fold("逐笔"))
+            render_date_table("order_date_table", asset, state.order_date_view, DateDim::Orders, "逐笔");
+          if (kit::fold("归档"))
+            render_date_table("archive_date_table", asset, state.archive_date_view, DateDim::Archive, "归档");
           ImGui::EndTabItem();
         }
 
@@ -945,8 +825,7 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
 
       ImGui::Unindent();
     }
-
-  } // End: if (!state.show_progress_fullscreen)
+  }
 }
 
 } // namespace data::gui

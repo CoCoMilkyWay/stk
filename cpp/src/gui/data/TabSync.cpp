@@ -2,7 +2,7 @@
 // 数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/<表>/YYYY-MM-DD.parquet (Daily)
 //          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
-// 版式: 上 = 一对同形的卡 Sync ⇄ Audit (标题 [状态] 注 · 操作行 = 按钮 + 进度条 · 3 × 2 读数), 下 = 表清单.
+// 版式: 上 = 一对同形的卡 同步 ⇄ 核对 (标题 [状态] 注 · 操作行 = 按钮 + 进度条 · 3 × 2 读数), 下 = 表清单.
 // 表清单一道一组 (fundamental::kLaneDef: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪两路各一组 (A 股 ⇄ 外盘), 组头同形 = 名 [状态] 本轮 @ 时刻 · 说明;
 //   各组的表同一 ID (ImGui 同 ID 的表联动列宽) → 全页列对齐, 表头只在最上一份, 按 定义 / 落盘 / 核对 分组铺底色, 列的读法挂在表头悬停
 //   (各道 = SyncState::lanes: Update 各道并行 / 修复只走该表的道; 新浪当日两路 = 各一份 RouteStatus, 常驻轮询).
@@ -39,7 +39,7 @@ namespace {
 
 namespace theme = kit::theme;
 
-float em(float k) { return ImGui::GetFontSize() * k; }
+using kit::em;
 ImVec4 ink() { return ImGui::GetStyleColorVec4(ImGuiCol_Text); }
 ImVec4 dim() { return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled); }
 void na() { ImGui::TextDisabled("%s", base::kNa); }
@@ -73,7 +73,7 @@ struct Ctx {
   PendingAct &act;
 };
 
-// 全部已核表的合计 (Audit 卡的读数)
+// 全部已核表的合计 (核对卡的读数)
 struct AuditSum {
   std::size_t pend = 0, audited = 0, bad = 0, audited_m = 0, frozen_m = 0;
   std::int64_t repair = 0, full = 0;
@@ -161,12 +161,12 @@ void progress_bar(std::size_t done, std::size_t total, const char *overlay) {
   ImGui::PopStyleColor(2);
 }
 
-// ---- 上: Sync ⇄ Audit 两张卡 ----
+// ---- 上: 同步 ⇄ 核对 两张卡 ----
 
 // 操作行的钮宽: 两卡同一把尺 (宽钮 = 最长的钮名; 窄钮两个并排恰等于一个宽钮 → 两卡的进度条同一起点)
 float btn_w(bool wide) {
   const ImGuiStyle &st = ImGui::GetStyle();
-  const float w = ImGui::CalcTextSize("Update (sync + rebuild)").x + 2.0f * st.FramePadding.x + em(1.0f);
+  const float w = ImGui::CalcTextSize("更新 (同步 + 重建)").x + 2.0f * st.FramePadding.x + em(1.0f);
   return wide ? w : (w - st.ItemSpacing.x) * 0.5f;
 }
 
@@ -183,7 +183,7 @@ void card(const char *id, state::TaskStatus::Kind k, const Body &body) {
 
 // 卡的标题行: 名 (节标题色) [状态] 注 (淡; 悬停 = tip_text)
 void card_title(const char *name, const state::TaskStatus &st, const char *note, const char *tip_text) {
-  ImGui::TextColored(kit::kHead, "%s", name);
+  ImGui::TextColored(kit::theme::kAcc, "%s", name);
   ImGui::SameLine(0.0f, em(0.8f));
   chip(st);
   ImGui::SameLine(0.0f, em(0.8f));
@@ -213,12 +213,12 @@ void kv_grid(const char *id, const char *const (&keys)[6], const Val &val) {
 
 void sync_card(const Ctx &cx, const state::TaskStatus &status) {
   const app::SyncState &s = cx.state;
-  const bool own = !s.message.empty() && !cx.rv.audit_busy; // message 此刻归 Sync (核对 / 修复时归 Audit 卡)
+  const bool own = !s.message.empty() && !cx.rv.audit_busy; // message 此刻归同步卡 (核对 / 修复时归核对卡)
   const char *msg = own ? s.message.c_str() : "联网同步 → 重建 asset::Info";
-  card_title("Sync", status, msg, own ? msg : "");
+  card_title("同步", status, msg, own ? msg : "");
 
   if (cx.rv.sync_busy) {
-    if (kit::tone("Cancel sync", theme::kBad, ImVec2(btn_w(true), 0.0f)))
+    if (kit::tone("停止同步", theme::kBad, ImVec2(btn_w(true), 0.0f)))
       cx.act = {Act::Cancel, {}};
     if (ImGui::IsItemHovered())
       kit::tip("当前查询跑完即停, 余下同步任务跳过, 照常重建 asset::Info");
@@ -226,7 +226,7 @@ void sync_card(const Ctx &cx, const state::TaskStatus &status) {
     progress_bar(cx.rv.done, cx.rv.total, PhaseName(cx.rv.phase));
   } else {
     ImGui::BeginDisabled(cx.disable_update);
-    if (kit::tone("Update (sync + rebuild)", theme::kAcc, ImVec2(btn_w(true), 0.0f)))
+    if (kit::primary("更新 (同步 + 重建)", ImVec2(btn_w(true), 0.0f)))
       cx.act = {Act::Update, {}};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -275,7 +275,7 @@ void sync_card(const Ctx &cx, const state::TaskStatus &status) {
   });
 }
 
-// Audit 卡的状态 (与 SyncStatus 对仗: 进行中 / 未扫 / 未核 / 有差异 / 一致)
+// 核对卡的状态 (与 SyncStatus 对仗: 进行中 / 未扫 / 未核 / 有差异 / 一致)
 state::TaskStatus audit_status(const Ctx &cx, const AuditSum &a) {
   using K = state::TaskStatus::Kind;
   return cx.rv.audit_busy ? state::TaskStatus{K::Busy, cx.state.op == app::SyncOp::Repair ? "repairing" : "auditing"}
@@ -291,14 +291,14 @@ void audit_card(const Ctx &cx, const AuditSum &a, const state::TaskStatus &st) {
   static const std::string kTip = "远端 vs 本地冻结月: BigQuant 逐列指纹 · 巨潮每栏篇数\n逐表状态 <表>.json (逐月核对时刻 / 清点 + 不一致格原值)\n" +
                                   disk::path(disk::FundAudit).string();
   const char *note = rv.audit_busy && !s.message.empty() ? s.message.c_str() : "远端 vs 本地冻结月";
-  card_title("Audit", st, note, rv.audit_busy ? note : kTip.c_str());
+  card_title("核对", st, note, rv.audit_busy ? note : kTip.c_str());
 
   if (rv.audit_busy && s.op == app::SyncOp::Audit) {
-    if (kit::tone("Cancel audit", theme::kBad, ImVec2(btn_w(true), 0.0f)))
+    if (kit::tone("停止核对", theme::kBad, ImVec2(btn_w(true), 0.0f)))
       cx.act = {Act::Cancel, {}};
   } else {
     ImGui::BeginDisabled(cx.disable_audit);
-    if (kit::tone("Audit all", theme::kGrab, ImVec2(btn_w(false), 0.0f)))
+    if (kit::tone("全量核对", theme::kGrab, ImVec2(btn_w(false), 0.0f)))
       cx.act = {Act::AuditAll, {}};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -308,18 +308,18 @@ void audit_card(const Ctx &cx, const AuditSum &a, const state::TaskStatus &st) {
                "单表核对见清单 \"操作\" 列; 同步 / 修复进行中 / 未开联网不可用");
     ImGui::SameLine();
     ImGui::BeginDisabled(cx.disable_audit || a.pend == 0);
-    if (kit::tone("Audit incr", theme::kGrab, ImVec2(btn_w(false), 0.0f)))
+    if (kit::tone("增量核对", theme::kGrab, ImVec2(btn_w(false), 0.0f)))
       cx.act = {Act::AuditIncr, {}};
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       kit::tip("增量: 跳过状态里已核的月, 只核新冻结 / 上次没跑完的\n"
                "待核\t%zu 表·月\n"
-               "已核月的远端晚到回填测不出, 需要时用 Audit all 或单表 audit",
+               "已核月的远端晚到回填测不出, 需要时用全量核对或单表核对",
                a.pend);
   }
   if (rv.audit_busy) {
     ImGui::SameLine();
-    const std::string o = rv.total == 0 ? "规划中 ..." : base::strf("%s %s%s  %zu / %zu", s.op == app::SyncOp::Repair ? "修复" : "核对", s.table.empty() ? "全部表" : s.table.c_str(), s.incremental ? " (增量)" : "", rv.done, rv.total);
+    const std::string o = rv.total == 0 ? "规划中…" : base::strf("%s %s%s  %zu / %zu", s.op == app::SyncOp::Repair ? "修复" : "核对", s.table.empty() ? "全部表" : s.table.c_str(), s.incremental ? " (增量)" : "", rv.done, rv.total);
     progress_bar(rv.done, rv.total, o.c_str());
   }
 
@@ -390,8 +390,8 @@ constexpr Col kCols[] = {
     {"行差", "行差占比 (按本地总行数) · 远端比本地多 (+, 晚到回填) / 少 (−, 删除)", 2},
     {"修复流量", "重拉不一致分片的 BigQuant cells · 占周配额\n• 1 cell / 条查询: 月表每差异月整月覆盖一条, 分钟线每差异日一条; 巨潮不计配额", 2},
     {"全表流量", "重拉全部已核月的 BigQuant cells · 占周配额", 2},
-    {"操作", "单表核对 / 修复\n• audit = 只核该表全部冻结月 (月级扫描 + 日级定位), 覆盖该表状态; 不改盘\n"
-             "• repair = 重拉不一致分片 → 复核这些月 → 重建 asset::Info; 不可取消\n• 同步 / 核对 / 修复进行中或未开联网不可用",
+    {"操作", "单表核对 / 修复\n• 核对 = 只核该表全部冻结月 (月级扫描 + 日级定位), 覆盖该表状态; 不改盘\n"
+             "• 修复 = 重拉不一致分片 → 复核这些月 → 重建 asset::Info; 不可取消\n• 同步 / 核对 / 修复进行中或未开联网不可用",
      2},
     {"内容", "", 3},
 };
@@ -459,7 +459,7 @@ void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx
     return;
   }
   ImGui::BeginDisabled(cx.disable_audit);
-  if (kit::tone(("audit##" + name).c_str(), theme::kGrab, ImVec2(0, 0), true))
+  if (kit::tone(("核对##" + name).c_str(), theme::kGrab, ImVec2(0, 0), true))
     cx.act = {Act::AuditOne, name};
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -469,7 +469,7 @@ void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx
     return;
   ImGui::SameLine();
   ImGui::BeginDisabled(cx.disable_audit);
-  if (kit::tone(("repair##" + name).c_str(), theme::kWarn, ImVec2(0, 0), true))
+  if (kit::tone(("修复##" + name).c_str(), theme::kWarn, ImVec2(0, 0), true))
     cx.act = {Act::RepairOne, name};
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -501,7 +501,7 @@ void table_row(const RowMeta &m, const app::TableStat *stat, bool busy, const ap
   if (!stat)
     text_right(kTplShards, dim(), "...");
   else if (!present)
-    text_right(kTplShards, theme::kBad, "missing");
+    text_right(kTplShards, theme::kBad, "缺");
   else if (m.meta_single)
     text_right(kTplShards, dim(), "_meta");
   else
@@ -533,7 +533,7 @@ void group_head(const char *name, float x, const state::TaskStatus &st, const st
   const ImVec2 p = ImGui::GetCursorScreenPos();
   stripe(p, ImVec2(p.x + em(kStripeEm), p.y + ImGui::GetTextLineHeight()), st.kind);
   ImGui::SetCursorScreenPos(ImVec2(p.x + em(kGroupIndentEm), p.y));
-  ImGui::TextColored(kit::kHead, "%s", name);
+  ImGui::TextColored(kit::theme::kAcc, "%s", name);
   ImGui::SameLine(x);
   chip(st);
   if (!round.empty()) {
@@ -571,7 +571,7 @@ void lane_group(const app::SyncState &state, fundamental::Lane l, float x) {
   }
   std::string round;
   if (s.run != app::LaneRun::Idle)
-    round = s.total == 0 ? "已到水位" : base::strf("%zu / %zu · %s rows", s.done, s.total, base::count(static_cast<double>(s.rows)).c_str());
+    round = s.total == 0 ? "已到水位" : base::strf("%zu / %zu · %s 行", s.done, s.total, base::count(static_cast<double>(s.rows)).c_str());
   group_head(fundamental::kLaneDef[l].name, x, st, round, s.time, fundamental::kLaneDef[l].desc);
 }
 
@@ -591,7 +591,7 @@ constexpr RouteDef kRouteDefs[market::quote::kRoutes] = {
     {"新浪 外盘", "foreign", "各级 K", "外盘各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K), 一品种一级一文件, 只并不删, 末次取到记 seen.bin, output/data/foreign/",
      market::quote::ForeignRoute::kTick, market::quote::ForeignRoute::kTick, " (只取在市的); K 按时段表到点才取"},
 };
-constexpr const char *kRouteNote = "Market 任务起后常驻轮询; 不在 Update 内, 不参与 Audit";
+constexpr const char *kRouteNote = "Market 任务起后常驻轮询; 不在更新内, 不参与核对";
 
 void route_group(const RouteDef &d, const market::quote::RouteStatus *q, float x) {
   if (!q) {
@@ -677,7 +677,7 @@ void RenderTabSync(
         act,
     };
 
-    kit::section("Data Sources", "BigQuant DAI · Tushare · 巨潮 · 新浪");
+    kit::section("数据源", "BigQuant DAI · Tushare · 巨潮 · 新浪");
     if (ImGui::BeginTable("##cards", 2, ImGuiTableFlags_SizingStretchSame)) {
       ImGui::TableNextColumn();
       card("##sync_card", status.kind, [&] { sync_card(cx, status); });
@@ -710,12 +710,12 @@ void RenderTabSync(
           ++present;
           total_bytes += t.bytes;
         }
-      kit::section("Tables", base::strf("已落盘 %zu / %zu 表  ·  %s", present, listed, base::bytes(static_cast<double>(total_bytes)).c_str()).c_str());
+      kit::section("表", base::strf("已落盘 %zu / %zu 表  ·  %s", present, listed, base::bytes(static_cast<double>(total_bytes)).c_str()).c_str());
     } else {
-      kit::section("Tables", base::strf("在册 %zu 表  ·  落盘状态待首轮扫描", listed).c_str());
+      kit::section("表", base::strf("在册 %zu 表  ·  落盘状态待首轮扫描", listed).c_str());
     }
     if (ImGui::IsItemHovered())
-      kit::tip("output/data/fundamental/\n• 随每轮 Update / Repair 重扫");
+      kit::tip("output/data/fundamental/\n• 随每轮更新 / 修复重扫");
 
     if (begin_table(fit)) {
       kit::head_row(kNCols, [](int c) { return kit::Head{kCols[c].name, kCols[c].tip, grp_bg(kCols[c].grp)}; });

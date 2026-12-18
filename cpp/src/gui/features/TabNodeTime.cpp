@@ -165,7 +165,7 @@ static void render_node_time_bar(const char *id, std::vector<NodeTimeRow> &rows,
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float y0 = p0.y, y1 = p0.y + H;
   dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + W, y1), ImGui::GetColorU32(ImGuiCol_FrameBg));
-  const ImU32 ink = IM_COL32(20, 20, 20, 255), gap = ImGui::GetColorU32(ImGuiCol_WindowBg);
+  const ImU32 ink = ImGui::GetColorU32(kit::theme::kInk), gap = ImGui::GetColorU32(ImGuiCol_WindowBg);
   for (const Seg &s : segs) {
     const bool dim = lit >= 0 && static_cast<int>(s.r) != lit;
     dl->AddRectFilled(ImVec2(s.x0, y0), ImVec2(s.x1, y1), color(s.r, s.j, dim ? 0.25f : 1.0f));
@@ -233,7 +233,7 @@ static void render_node_time(const Feature &feature) {
   const LibId lib = feature.selection.lib();
   load_node_time(s_nt, lib);
   if (!s_nt.ok) {
-    ImGui::TextDisabled("%s 尚无用时: Rebuild / Append 跑完即有", store::lib_name(lib).c_str());
+    ImGui::TextDisabled("%s 尚无用时: 重建 / 续算跑完即有", store::lib_name(lib).c_str());
     return;
   }
   const auto &meta = feature.meta().features;

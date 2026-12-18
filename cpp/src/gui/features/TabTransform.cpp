@@ -7,6 +7,7 @@
 #include "gui/features/Common.hpp"
 
 #include "gui/kit/Kit.hpp"
+#include "gui/kit/Palette.hpp" // kRefLine
 #include "imgui.h"
 #include "implot.h"
 
@@ -45,7 +46,7 @@ static bool RenderKnobs(app::Transform::Params &p) {
   for (size_t i = 0; i < app::Transform::kKnobs && d.knobs[i].name; ++i) {
     const app::Transform::Knob &k = d.knobs[i];
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90);
+    ImGui::SetNextItemWidth(kit::em(5.5f));
     changed |= ImGui::SliderFloat(base::strf("%s##st%zu", k.name, i).c_str(), &p.st[i], k.lo, k.hi, "%.2f");
   }
   return changed;
@@ -79,7 +80,7 @@ static void RenderChainIntegrity(const Integrity &in, const Integrity &out) {
   const float nan_pct = in.nan_pct();
   ImGui::Text("完整性: 输入有效 %.1f%%  输出有效 %.1f%%  ", in.valid_pct(), out.valid_pct());
   ImGui::SameLine(0, 0);
-  ImGui::TextColored(nan_pct > 0.0f ? ImVec4(1.0f, 0.9f, 0.3f, 1.0f) : ImVec4(0.2f, 0.8f, 0.4f, 1.0f),
+  ImGui::TextColored(nan_pct > 0.0f ? kit::theme::kWarn : kit::theme::kOk,
                      "NaN %.2f%%", nan_pct);
   if (ImGui::IsItemHovered())
     kit::tip("输出有效 < 输入有效 的差, 来源:\n"
@@ -118,7 +119,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   ImGui::Text("季节");
   ImGui::SameLine();
   ImGui::BeginDisabled(level == L_1day);
-  changed |= EnumCombo("##season", p.season, math::stationary::TodProfile::MODE_NAMES, 110);
+  changed |= EnumCombo("##season", p.season, math::stationary::TodProfile::MODE_NAMES, kit::em(7.0f));
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered())
     kit::tip("日内轮廓去季节\n"
@@ -131,7 +132,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   ImGui::SameLine(0, 16);
   ImGui::Text("平稳化");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(110);
+  ImGui::SetNextItemWidth(kit::em(7.0f));
   if (ImGui::BeginCombo("##st", app::Transform::kStationary[static_cast<size_t>(p.stationary)].name)) {
     for (size_t i = 0; i < std::size(app::Transform::kStationary); ++i) {
       const auto m = static_cast<app::Transform::Stationary>(i);
@@ -159,9 +160,9 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
              p.bp_lo_period, p.bp_hi_period, unit);
   if (p.bandpass) {
     ImGui::SameLine();
-    changed |= EnumCombo("##iir", p.iir_type, app::Transform::IIR_TYPE_NAMES, 110);
+    changed |= EnumCombo("##iir", p.iir_type, app::Transform::IIR_TYPE_NAMES, kit::em(7.0f));
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(70);
+    ImGui::SetNextItemWidth(kit::em(4.5f));
     changed |= ImGui::SliderInt("阶##iir", &p.iir_order, 1, 8);
     ImGui::SameLine();
     ImGui::TextDisabled("[%.0f-%.0f %s]", p.bp_lo_period, p.bp_hi_period, unit);
@@ -171,7 +172,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   ImGui::SameLine(0, 16);
   ImGui::Text("TS");
   ImGui::SameLine();
-  changed |= EnumCombo("##tstf", p.ts_tf, ts::TF_NAMES, 70);
+  changed |= EnumCombo("##tstf", p.ts_tf, ts::TF_NAMES, kit::em(4.5f));
   if (ImGui::IsItemHovered())
     kit::tip("TS: 元素预变换 Tf\n"
              "• 与字段表 TS(node, port, Tf) 同一份代码 (features/ts/Method.hpp)\n"
@@ -181,9 +182,9 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   ImGui::SameLine(0, 16);
   ImGui::Text("截面");
   ImGui::SameLine();
-  changed |= EnumCombo("##cstf", p.cs_tf, cs::TF_NAMES, 70);
+  changed |= EnumCombo("##cstf", p.cs_tf, cs::TF_NAMES, kit::em(4.5f));
   ImGui::SameLine();
-  changed |= EnumCombo("##csm", p.cs_method, cs::METHOD_NAMES, 110);
+  changed |= EnumCombo("##csm", p.cs_method, cs::METHOD_NAMES, kit::em(7.0f));
   if (ImGui::IsItemHovered())
     kit::tip("截面: 每 (天, 分钟) 一个截面\n"
              "• 流程: Tf 元素预变换 → Method\n"
@@ -201,7 +202,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
     for (size_t i = 0; i < 4; ++i)
       if (p.max_days == kDays[i])
         cur = i;
-    ImGui::SetNextItemWidth(70);
+    ImGui::SetNextItemWidth(kit::em(4.5f));
     if (ImGui::BeginCombo("##days", kDayNames[cur])) {
       for (size_t i = 0; i < 4; ++i)
         if (ImGui::Selectable(kDayNames[i], cur == i) && cur != i) {
@@ -259,8 +260,8 @@ static void RenderFocusAndHeatmap(const app::Transform &tf, const data::asset::A
   ImDrawList *draw = ImGui::GetWindowDrawList();
   const ImVec2 pos = ImGui::GetCursorScreenPos();
   const float x0 = pos.x + label_w;
-  draw->AddText(ImVec2(pos.x, pos.y), IM_COL32(180, 180, 180, 255), "ADF");
-  draw->AddText(ImVec2(pos.x, pos.y + cell_h + 2), IM_COL32(180, 180, 180, 255), "KPSS");
+  draw->AddText(ImVec2(pos.x, pos.y), ImGui::GetColorU32(kit::theme::kSub), "ADF");
+  draw->AddText(ImVec2(pos.x, pos.y + cell_h + 2), ImGui::GetColorU32(kit::theme::kSub), "KPSS");
   for (size_t s = 0; s < n; ++s) {
     const auto &st = tf.snap.stat_lines[s];
     const float x = x0 + s * cell_w;
@@ -561,9 +562,9 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
         ++acf_drawn;
         ImPlot::SetupAxes(lag_label, ylabel);
         ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(NL) + 1.0, ImGuiCond_Once);
-        ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+        ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
         ImPlot::PlotInfLines("##cbp", &cb, 1, ImPlotInfLinesFlags_Horizontal);
-        ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+        ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
         ImPlot::PlotInfLines("##cbn", &cb_neg, 1, ImPlotInfLinesFlags_Horizontal);
         if (tf.snap.acf_n > 0) {
           ImPlot::SetNextFillStyle(color);

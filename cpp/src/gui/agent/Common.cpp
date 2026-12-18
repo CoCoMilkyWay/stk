@@ -242,9 +242,10 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
     ImGui::EndCombo();
   }
   const std::vector<app::Choice> lvs = app::catalog::levels();
-  for (const app::Choice &l : lvs) {
-    ImGui::SameLine();
-    if (ImGui::RadioButton((l.name + "##lv").c_str(), o.level == l.key))
+  for (size_t i = 0; i < lvs.size(); ++i) {
+    const app::Choice &l = lvs[i];
+    ImGui::SameLine(0, i ? 2.0f : -1.0f);
+    if (kit::toggle_button((l.name + "##lv").c_str(), o.level == l.key))
       o.level = l.key;
   }
   const std::vector<app::Choice> hs = app::catalog::holds(data, o.level);
@@ -257,9 +258,10 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
     return;
   }
   app::catalog::fit(data, o);
-  for (const app::Choice &h : hs) {
-    ImGui::SameLine();
-    if (ImGui::RadioButton((h.name + "##hd").c_str(), o.hold == static_cast<rule::HoldId>(h.key)))
+  for (size_t i = 0; i < hs.size(); ++i) {
+    const app::Choice &h = hs[i];
+    ImGui::SameLine(0, i ? 2.0f : -1.0f);
+    if (kit::toggle_button((h.name + "##hd").c_str(), o.hold == static_cast<rule::HoldId>(h.key)))
       o.hold = static_cast<rule::HoldId>(h.key);
   }
   cont();
@@ -341,13 +343,13 @@ bool edit_asked(agent::app::Asked &a) {
   }
   ImGui::TextDisabled("附言 (可空)");
   kit::input_multiline("##note", a.note, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 4));
-  return kit::primary("交答案", btn());
+  return kit::primary("交答案", btn_size());
 }
 
 // ---- 工具展示 ----
 void heading(const std::string &s) {
   ImGui::Spacing();
-  ImGui::TextColored(kColHead, "%s", s.c_str());
+  ImGui::TextColored(kit::theme::kAcc, "%s", s.c_str());
 }
 
 bool grid(const char *id, const std::vector<std::string> &heads) {

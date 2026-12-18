@@ -145,7 +145,7 @@ inline bool present(feature_storage_t g) { return std::bit_cast<uint16_t>(g) != 
 struct RowRead {
   store::LibReaders libs;
   store::Readers rd; // ids 指向 scope.to: scope 须活过本代 (lane 存在 cur_ 里)
-  Stream<store::RowPlane> stream;
+  store::Stream<store::RowPlane> stream;
 
   // 换代: 按范围开库 (新请求 = 重读库; 判废拉起 abort), 按计划 × 批段数备容量
   void reset(const store::ReadScope &scope, const store::ReadPlan &plan, size_t segs, std::atomic<bool> *abort) {
@@ -179,7 +179,7 @@ bool any_lib(const store::ReadScope &scope) {
 // overlay 线: 平面列 [k0, n) → 线 i = c − k0 (资产槽 0, 批内段 j). X = x0 + 网格行 Source::at[r] (尾部对齐; 网格 = plan.level);
 // 开盘承接值先落在 x0 (粗层开盘时的已知值; 不承接 = 哨兵). 哨兵 (门控不过 / 无源 / NaN) 跳过
 void emit_rows(const store::ReadPlan &plan, const store::RowPlane &p, size_t j, size_t k0, double x0, uint32_t ts_price, OrderFlow::Overlay &ov) {
-  for (const Source &s : plan.srcs) {
+  for (const store::Source &s : plan.srcs) {
     for (const uint32_t c : s.slot) {
       if (c < k0)
         continue;

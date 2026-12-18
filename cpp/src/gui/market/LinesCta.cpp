@@ -28,7 +28,7 @@ namespace {
 
 constexpr double kMinBars = 5;                                                                                       // 视野至少几根 (框选 / 滚轮); 有效根的 t = 日脊下标 · kSlots + 槽 (同多日横轴)
 constexpr float kPriceFrac = 0.55f, kDdFrac = 0.15f;                                                                 // 价格图 / 回撤图占三图高的比例 (余 = 净值图)
-constexpr ImVec4 kMidCol(1.0f, 0.6f, 0.2f, 1.0f), kHoldCol(0.6f, 0.6f, 0.6f, 1.0f), kPinCol(1.0f, 0.5f, 0.0f, 1.0f); // kPinCol = 光标 (同 OrderFlow 锚线)
+constexpr ImVec4 kMidCol(1.0f, 0.6f, 0.2f, 1.0f), kHoldCol(0.6f, 0.6f, 0.6f, 1.0f);
 constexpr ImVec4 kFollowSellCol(0.25f, 0.70f, 0.95f, 1.0f);                                                          // 跟随卖出线 (减仓线 = kDn, 跟随买入线 = kUp)
 // 成本带色 (序同 cta::kCosts) + 常态 / 悬停的不透明度
 constexpr ImVec4 kCostCol[] = {{0.35f, 0.60f, 0.95f, 1.0f}, {0.70f, 0.50f, 0.95f, 1.0f}, {0.95f, 0.65f, 0.25f, 1.0f}, {0.30f, 0.80f, 0.75f, 1.0f}, {0.95f, 0.40f, 0.55f, 1.0f}};
@@ -155,7 +155,7 @@ struct CtaFrame {
   // 光标 (同 OrderFlow 锚线): 左键拖动, 松手停住; 视野交互 (光标上不起框选 / 双击)
   void track(int id) {
     bool hov = false, held = false;
-    pinned |= ImPlot::DragLineX(id, &pin, kPinCol, 2.0f, ImPlotDragToolFlags_NoFit, nullptr, &hov, &held);
+    pinned |= ImPlot::DragLineX(id, &pin, kit::kCursor, 2.0f, ImPlotDragToolFlags_NoFit, nullptr, &hov, &held);
     c.view.track(!hov && !held);
   }
 };
@@ -310,7 +310,7 @@ void price_plot(CtaFrame &f, const BandSrc &pb, int years, const Flips &fl, floa
   f.track(0);
   {
     const size_t i = static_cast<size_t>(std::clamp(std::lround(f.pin), 0L, static_cast<long>(f.n - 1)));
-    ImPlot::Annotation(static_cast<double>(i), se.c[i], kPinCol, ImVec2(5, -15), true, "%s", when(f.r, i).c_str());
+    ImPlot::Annotation(static_cast<double>(i), se.c[i], kit::kCursor, ImVec2(5, -15), true, "%s", when(f.r, i).c_str());
   }
   ImPlot::EndPlot();
 }
@@ -414,7 +414,7 @@ void plots(CtaState &c, const app::CtaResult &r, const char *name, const BandSrc
     std::snprintf(gran, sizeof(gran), "逐根, 买 %d 次 / 卖 %d 次", fl.buys, fl.sells);
   else
     std::snprintf(gran, sizeof(gran), fl.daily ? "每点 %zu 根, 买 %d 次 / 卖 %d 次" : "每点 %zu 根 (放大到日刻度才标买卖), 买 %d 次 / 卖 %d 次", f.step, fl.buys, fl.sells);
-  ImGui::TextColored(kit::kHead, "%s", name ? name : "");
+  ImGui::TextColored(kit::theme::kAcc, "%s", name ? name : "");
   ImGui::SameLine();
   ImGui::TextDisabled("%s  ·  窗 %d / %d / %d 年  ·  %s ~ %s  ·  %s", model.c_str(), r.spec.band.win, r.spec.reduce.win, r.spec.follow.win,
                       base::dash(day_of(r, f.first())).c_str(), base::dash(day_of(r, f.last())).c_str(), gran);
@@ -428,7 +428,7 @@ void plots(CtaState &c, const app::CtaResult &r, const char *name, const BandSrc
   dd_plot(f, h3);
   c.view.settle(f.limits());
   if (corner.x >= 0) { // 净值图 y 轴切换: 叠在右上角, 画完光标回图下
-    static const char *const kScale[] = {"log", "绝对"};
+    static const char *const kScale[] = {"对数", "绝对"};
     float bw = 2.0f;
     for (const char *s : kScale)
       bw += ImGui::CalcTextSize(s).x + 2 * st.FramePadding.x;
@@ -656,7 +656,7 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
       }
     if (c.cursor >= 0) {
       const double x = c.cursor;
-      ImPlot::SetNextLineStyle(kPinCol, 2.0f);
+      ImPlot::SetNextLineStyle(kit::kCursor, 2.0f);
       ImPlot::PlotInfLines("##cta_path_pin", &x, 1);
     }
     kit::x_ticks_inside();

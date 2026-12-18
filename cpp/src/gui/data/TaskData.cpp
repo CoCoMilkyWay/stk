@@ -10,6 +10,7 @@
 #include "gui/data/TabCalendar.hpp"
 #include "gui/data/TabEncode.hpp"
 #include "gui/data/TabSync.hpp"
+#include "gui/kit/Kit.hpp"
 #include "gui/kit/Task.hpp"
 #include "imgui.h"
 #include <cassert>
@@ -123,7 +124,7 @@ private:
 
   void RenderUI(int idx) {
     if (!state_mgr_) {
-      ImGui::TextDisabled("Initializing services...");
+      ImGui::TextDisabled("服务启动中…");
       return;
     }
 
@@ -131,7 +132,7 @@ private:
     const CoverageCheck &check_result = state.coverage;
 
     const state::TaskStatus fstatus = data::gui::SyncStatus(*state_mgr_, *sync_svc_);
-    ImGui::Text("Sync: ");
+    ImGui::TextDisabled("同步");
     ImGui::SameLine();
     ImGui::TextColored(kit::StatusColor(fstatus.kind), "[%s]", fstatus.text.c_str());
     if (fstatus.kind == state::TaskStatus::Kind::Warn || fstatus.kind == state::TaskStatus::Kind::Error) {
@@ -140,16 +141,16 @@ private:
       ImGui::TextDisabled("%s", sync_svc_->state.message.c_str());
     }
 
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, kit::em(1.0f));
+    ImGui::TextDisabled("·");
+    ImGui::SameLine(0.0f, kit::em(1.0f));
     const state::TaskStatus estatus = data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
-    ImGui::Text("Orders: ");
+    ImGui::TextDisabled("逐笔");
     ImGui::SameLine();
     ImGui::TextColored(kit::StatusColor(estatus.kind), "[%s]", estatus.text.c_str());
     if (estatus.kind == state::TaskStatus::Kind::Warn) {
       ImGui::SameLine();
-      ImGui::TextDisabled("%zu days pending", check_result.pending.size());
+      ImGui::TextDisabled("待编 %zu 天", check_result.pending.size());
     } else if (estatus.kind == state::TaskStatus::Kind::Error) {
       ImGui::SameLine();
       ImGui::TextDisabled("%s", check_result.error_message.c_str());
@@ -166,13 +167,13 @@ private:
       if (tabs.can_access_encode)
         DrawTabEncode();
       else
-        ImGui::TextDisabled("Sync fundamental data in Sync tab first");
+        ImGui::TextDisabled("先在 Sync 页同步基本面");
       break;
     case 2:
       if (tabs.can_access_calendar)
         DrawTabCalendar();
       else
-        ImGui::TextDisabled("Requires fundamental data ready and at least one coverage scan (Encode tab)");
+        ImGui::TextDisabled("需基本面就绪且做过一次覆盖扫描 (Encode 页)");
       break;
     default:
       break;

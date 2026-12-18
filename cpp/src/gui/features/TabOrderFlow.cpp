@@ -159,7 +159,7 @@ static void SetupOverlayAxes(const app::OrderFlow::Overlay &ov, const std::vecto
   if (has_center) { // 0 轴横线 (灰, 1px)
     const double zero = 0.0;
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y3);
-    ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+    ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
     ImPlot::PlotInfLines("##feat_zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
   }
@@ -195,8 +195,8 @@ struct SideStyle {
   ImVec4 best_col, cum_col;
 };
 static const app::OrderFlow::PerSide<SideStyle> kSideStyle = {{
-    {"Best Bid", "BidΣ", ImVec4(0.3f, 0.8f, 0.3f, 0.7f), ImVec4(0.3f, 0.9f, 0.3f, 0.9f)},
-    {"Best Ask", "AskΣ", ImVec4(0.8f, 0.3f, 0.3f, 0.7f), ImVec4(0.95f, 0.35f, 0.35f, 0.9f)},
+    {"买一", "买Σ", ImVec4(0.3f, 0.8f, 0.3f, 0.7f), ImVec4(0.3f, 0.9f, 0.3f, 0.9f)},
+    {"卖一", "卖Σ", ImVec4(0.8f, 0.3f, 0.3f, 0.7f), ImVec4(0.95f, 0.35f, 0.35f, 0.9f)},
 }};
 static constexpr app::OrderFlow::Side kSides[] = {app::OrderFlow::Bid, app::OrderFlow::Ask};
 
@@ -217,7 +217,7 @@ static void RenderDepthPanel(app::OrderFlow::UI::SecView &v, const app::OrderFlo
   const bool rebuilt = v.profile.update({sc.gen, t}, [&](app::OrderFlow::Profile &p) { p.build(sc, t); });
   const app::OrderFlow::Profile &prof = v.profile.val;
   if (prof.price.empty()) {
-    ImGui::TextDisabled("No book at anchor");
+    ImGui::TextDisabled("锚点处无盘口");
     return;
   }
 
@@ -389,13 +389,13 @@ static void PlotHeat(const app::OrderFlow::Sec &sc, const std::vector<uint32_t> 
 
 static void RenderSecPlot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
   if (!sec) {
-    ImGui::TextDisabled("Waiting for depth replay...");
+    ImGui::TextDisabled("等盘口回放…");
     return;
   }
   const app::OrderFlow::Sec &sc = *sec;
   const app::OrderFlow::Overlay &ov = sc.feat; // 现件实际渲染的列 (换列在途时与旧件数据配对)
   if (sc.x.empty() && ov.size() == 0) {
-    ImGui::TextDisabled("No orders data for this (day, asset)");
+    ImGui::TextDisabled("该 (日, 资产) 无逐笔");
     return;
   }
   static std::vector<FeatCat> cats; // GUI 单线程, 帧内复用
@@ -449,12 +449,12 @@ static void RenderSecPlot(state::SharedData &data, const app::Preview &pv, app::
       }
 
       ImPlot::PushStyleColor(ImPlotCol_Fill, ImVec4(1.0f, 1.0f, 0.0f, 0.6f));
-      ImPlot::PlotShaded("Spread", sc.x.data(), sc.best[app::OrderFlow::Bid].data(), sc.best[app::OrderFlow::Ask].data(), n,
+      ImPlot::PlotShaded("价差", sc.x.data(), sc.best[app::OrderFlow::Bid].data(), sc.best[app::OrderFlow::Ask].data(), n,
                          ImPlotItemFlags_NoFit);
       ImPlot::PopStyleColor();
 
       ImPlot::PushStyleColor(ImPlotCol_Line, ImVec4(1.0f, 1.0f, 1.0f, 0.9f));
-      ImPlot::PlotStairs("Mid Price", sc.x.data(), sc.mid.data(), n, ImPlotItemFlags_NoFit);
+      ImPlot::PlotStairs("中间价", sc.x.data(), sc.mid.data(), n, ImPlotItemFlags_NoFit);
       ImPlot::PopStyleColor();
 
       // 双击复位 = 新资产初始渲染的口径 (X 全天 + Y 带 margin); 否则 ImPlot 默认
@@ -481,7 +481,7 @@ static void RenderSecPlot(state::SharedData &data, const app::Preview &pv, app::
         v.anchor = static_cast<size_t>(sc.x.back()); // 首次: 默认末个有效秒 (收盘)
 
       double anchor_x = static_cast<double>(v.anchor);
-      const bool drag_changed = ImPlot::DragLineX(0, &anchor_x, ImVec4(1, 0.5f, 0, 1), 2.0f);
+      const bool drag_changed = ImPlot::DragLineX(0, &anchor_x, kit::kCursor, 2.0f);
       const bool drag_active = ImGui::IsItemActive();
       if (drag_changed) // 拖动中跟手 (原样), 释放时吸附有效秒
         v.anchor = drag_active ? static_cast<size_t>(std::clamp(anchor_x, 0.0, static_cast<double>(app::orderflow::SEC_CAPACITY - 1)))
@@ -494,7 +494,7 @@ static void RenderSecPlot(state::SharedData &data, const app::Preview &pv, app::
       const size_t row = sc.row_at(static_cast<double>(v.anchor));
       char time_buf[16];
       kit::kTodSec.text(sc.x[row], time_buf, sizeof(time_buf));
-      ImPlot::Annotation(sc.x[row], sc.mid[row], ImVec4(1, 0.5f, 0, 1), ImVec2(5, -15), false, "%s", time_buf);
+      ImPlot::Annotation(sc.x[row], sc.mid[row], kit::kCursor, ImVec2(5, -15), false, "%s", time_buf);
     }
 
     ImPlot::EndPlot();
@@ -751,12 +751,12 @@ static void RenderMinPlot(state::SharedData &data, const app::Preview &pv, app::
   // 换代在途 (拖动资产): 照画空图, 轴与视野原样留着 —— 撤掉整张图会闪.
   // 只有 dates 正在重扫 (库集变了 / 首帧) 时连 X 域和刻度都读不出来, 才出提示
   if (!pre.ready && (v.rescan || v.x_max <= 0.0)) {
-    ImGui::TextDisabled("Preparing K-line stream...");
+    ImGui::TextDisabled("K 线流准备中…");
     return;
   }
   if (pre.ready) {
     if (mn.dates.empty()) {
-      ImGui::TextDisabled("No feature dates found");
+      ImGui::TextDisabled("无特征日期");
       return;
     }
     v.x_max = Min::day_x(mn.dates.size());
@@ -820,7 +820,7 @@ static void RenderMinPlot(state::SharedData &data, const app::Preview &pv, app::
       }
     }
 
-    kit::plot_candles("OHLC", std::span<const double>(mn.x.data(), pre.points), mn.half_width, [&](size_t i) { // 已发布前缀
+    kit::plot_candles("K 线", std::span<const double>(mn.x.data(), pre.points), mn.half_width, [&](size_t i) { // 已发布前缀
       const kit::Ohlc b{mn.ohlc[Min::kOpen][i], mn.ohlc[Min::kHigh][i], mn.ohlc[Min::kLow][i], mn.ohlc[Min::kClose][i]};
       return kit::Stick{b, kit::rise_col(b)};
     });
@@ -850,7 +850,7 @@ static void RenderMinPlot(state::SharedData &data, const app::Preview &pv, app::
         v.anchor_date = mn.date_of(v.anchor_x);
       };
       double anchor_x = v.anchor_x;
-      const bool drag_changed = ImPlot::DragLineX(0, &anchor_x, ImVec4(1, 0.5f, 0, 1), 2.0f);
+      const bool drag_changed = ImPlot::DragLineX(0, &anchor_x, kit::kCursor, 2.0f);
       const bool drag_active = ImGui::IsItemActive();
       if (drag_changed) { // 拖动中跟手, 不动 anchor_date (释放才吸附日起点 → 触发图1 重放)
         if (drag_active)
@@ -880,7 +880,7 @@ static void RenderMinPlot(state::SharedData &data, const app::Preview &pv, app::
         const double anchor_y = it != end ? mn.ohlc[Min::kClose][static_cast<size_t>(it - mn.x.begin())] : 0.0;
         char date_buf[16];
         kit::ymd_text(date_buf, sizeof(date_buf), v.anchor_date);
-        ImPlot::Annotation(v.anchor_x, anchor_y, ImVec4(1, 0.5f, 0, 1), ImVec2(5, -15), false, "%s", date_buf);
+        ImPlot::Annotation(v.anchor_x, anchor_y, kit::kCursor, ImVec2(5, -15), false, "%s", date_buf);
       }
     }
 
@@ -908,7 +908,7 @@ static void RenderAssetFilterBar(state::SharedData &data, app::OrderFlow::UI::Pi
     return items;
   }();
   ImGui::SameLine();
-  changed |= kit::filter::MultiSelectCombo("Industry##ofInd", industry_items, f.industry);
+  changed |= kit::filter::MultiSelectCombo("行业##ofInd", industry_items, f.industry);
 
   if (changed)
     ++f.epoch;
@@ -924,7 +924,7 @@ static void RenderAssetFilterBar(state::SharedData &data, app::OrderFlow::UI::Pi
                "• 日轴首日无前一交易日状态, 不列入",
                base::dash(pick->date).c_str());
   } else {
-    ImGui::TextColored(kit::theme::kWarn, "loading...");
+    ImGui::TextColored(kit::theme::kWarn, "加载中…");
   }
 }
 
@@ -957,7 +957,7 @@ static void RenderAssetSlider(state::SharedData &data, app::OrderFlow::UI &ui, c
 
   ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 4.0f, 160.0f));
   if (!in_candidates)
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.0f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kWarn);
   bool changed = ImGui::SliderInt("##asset", &pos, 0, n - 1, overlay, ImGuiSliderFlags_AlwaysClamp);
   if (!in_candidates)
     ImGui::PopStyleColor();
@@ -989,29 +989,29 @@ static void RenderStatusBar(const app::OrderFlow &of, const app::OrderFlow::Sec 
   ImGui::SameLine();
   if (pre.ready && !mn.dates.empty()) {
     const bool streaming = pre.days < mn.dates.size();
-    ImGui::TextColored(streaming ? ImVec4(1.0f, 0.8f, 0.0f, 1.0f) : ImVec4(0.3f, 0.8f, 0.3f, 1.0f),
-                       "[L_1min: %zu/%zu days, %zu pts]", pre.days, mn.dates.size(), pre.points);
+    ImGui::TextColored(streaming ? kit::theme::kWarn : kit::theme::kOk,
+                       "[L_1min: %zu / %zu 天, %zu 点]", pre.days, mn.dates.size(), pre.points);
     if (ImGui::IsItemHovered())
       kit::tip("K线流式加载 (从前往后逐日)\n"
                "• 已发布日数 / 总日数\n"
                "• 有效分钟数");
   } else {
-    ImGui::TextColored(kit::theme::kWarn, "[L_1min: rebuilding]");
+    ImGui::TextColored(kit::theme::kWarn, "[L_1min: 重建中]");
   }
 
   ImGui::SameLine();
   if (ui.min.anchor_date) {
     char date_buf[16];
     kit::ymd_text(date_buf, sizeof(date_buf), ui.min.anchor_date);
-    ImGui::TextColored(kit::theme::kWarn, "Anchor: %s", date_buf);
+    ImGui::TextColored(kit::theme::kWarn, "锚点 %s", date_buf);
   }
 
   // Sec 重放状态
   ImGui::SameLine();
   if (!sec || sec->gen != ui.sec.want.gen) {
-    ImGui::TextColored(kit::theme::kWarn, "[L_sec: replaying...]");
+    ImGui::TextColored(kit::theme::kWarn, "[L_sec: 回放中…]");
   } else if (!sec->x.empty()) {
-    ImGui::TextColored(kit::kHead, "[L_sec: %zu snaps / %zu rects / %zu orders]",
+    ImGui::TextColored(kit::theme::kAcc, "[L_sec: %zu 快照 / %zu 块 / %zu 笔]",
                        sec->size(), sec->heat.rect_count, sec->order_count);
     if (ImGui::IsItemHovered())
       kit::tip("L_sec 当日盘口重放\n"
@@ -1019,7 +1019,7 @@ static void RenderStatusBar(const app::OrderFlow &of, const app::OrderFlow::Sec 
                "• 热力图合并矩形数\n"
                "• 当日逐笔条数");
   } else {
-    ImGui::TextColored(kit::theme::kDim, "[L_sec: no data]");
+    ImGui::TextColored(kit::theme::kDim, "[L_sec: 无数据]");
   }
 }
 
@@ -1028,15 +1028,15 @@ static void RenderStatusBar(const app::OrderFlow &of, const app::OrderFlow::Sec 
 // ============================================================================
 
 static void RenderHeatmapControls(app::OrderFlow::UI::SecView &v) {
-  ImGui::Checkbox("Heatmap", &v.heat_on);
+  ImGui::Checkbox("热图", &v.heat_on);
 
   if (v.heat_on) {
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(150);
-    ImGui::SliderFloat("Threshold", &v.log_thr, app::orderflow::HEATMAP_LOG_THR_MIN, app::orderflow::HEATMAP_LOG_THR_MAX, "%.1f");
+    ImGui::SetNextItemWidth(kit::em(9.5f));
+    ImGui::SliderFloat("阈值", &v.log_thr, app::orderflow::HEATMAP_LOG_THR_MIN, app::orderflow::HEATMAP_LOG_THR_MAX, "%.1f");
 
     if (ImGui::IsItemHovered()) {
-      ImGui::SetNextWindowSize(ImVec2(350, 0), ImGuiCond_Always);
+      ImGui::SetNextWindowSize(ImVec2(kit::em(22.0f), 0), ImGuiCond_Always);
       ImGui::BeginTooltip();
       ImGui::Text("Log10(金额) 下限阈值");
       ImGui::Separator();
@@ -1090,7 +1090,7 @@ void RenderTabOrderFlow(app::OrderFlowService &service, state::SharedData &data,
   auto &ui = of.ui;
   const size_t num_assets = data.asset.items.size();
   if (num_assets == 0) {
-    ImGui::TextDisabled("No assets");
+    ImGui::TextDisabled("无资产");
     return;
   }
 
@@ -1201,7 +1201,7 @@ void RenderTabOrderFlow(app::OrderFlowService &service, state::SharedData &data,
   if (sec && !sec->x.empty() && ui.sec.anchor != SIZE_MAX)
     RenderDepthPanel(ui.sec, *sec, sec->row_at(static_cast<double>(ui.sec.anchor)));
   else
-    ImGui::TextDisabled("No L_sec data");
+    ImGui::TextDisabled("无 L_sec 数据");
   ImGui::EndChild();
   ImGui::EndChild(); // TopSection
 

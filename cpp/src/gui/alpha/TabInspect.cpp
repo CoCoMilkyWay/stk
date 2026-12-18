@@ -233,7 +233,7 @@ bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, 
   }
   if (pos >= 0 && pos < n) {
     double cx = pos + 0.5;
-    ImPlot::DragLineX(0, &cx, kit::layer::kColCursor, 2.f, ImPlotDragToolFlags_NoFit | ImPlotDragToolFlags_NoInputs);
+    ImPlot::DragLineX(0, &cx, kit::kCursor, 2.f, ImPlotDragToolFlags_NoFit | ImPlotDragToolFlags_NoInputs);
   }
   if (n > 0 && ImPlot::IsPlotHovered()) {
     if (ImGui::IsMouseClicked(0))
@@ -405,7 +405,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
   if (cursor_day >= 1 && cursor_day <= days) { // 光标日竖带 (先画, 不遮蜡烛)
     ImPlot::PushPlotClipRect();
     const ImVec2 p0 = ImPlot::PlotToPixels(static_cast<double>(cursor_day - 1) * S, lim.Y.Max), p1 = ImPlot::PlotToPixels(static_cast<double>(cursor_day) * S, lim.Y.Min);
-    dl->AddRectFilled(p0, p1, IM_COL32(255, 128, 0, 28));
+    dl->AddRectFilled(p0, p1, ImGui::GetColorU32(kit::theme::fade(kit::kCursor, kit::kCursorBandA)));
     ImPlot::PopPlotClipRect();
   }
   // 图例项每帧都提交 (无数据 = 空线; 绝对口径三项, 超额口径只累计 rIC): 换代在途 / 视野内无蜡烛时图例不缺项, 拖资产条连续换资产时不闪
@@ -469,11 +469,11 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
   });
   { // 共享光标 (与左上图同一个 cursor_day, 同色同交互): 锚在日边界, 拖动吸附整日, 双击落点; 底沿标光标日期
     double cx = static_cast<double>(cursor_day) * S;
-    if (ImPlot::DragLineX(0, &cx, kit::layer::kColCursor, 2.f, ImPlotDragToolFlags_NoFit))
+    if (ImPlot::DragLineX(0, &cx, kit::kCursor, 2.f, ImPlotDragToolFlags_NoFit))
       cursor_day = std::clamp(static_cast<int>(std::lround(cx / S)), 0, days);
     else if (ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(0))
       cursor_day = std::clamp(static_cast<int>(std::lround(ImPlot::GetPlotMousePos().x / S)), 0, days);
-    ImPlot::TagX(static_cast<double>(cursor_day) * S, kit::layer::kColCursor, "%s", cursor_day ? base::dense(dates[static_cast<size_t>(cursor_day) - 1]).c_str() : "起点");
+    ImPlot::TagX(static_cast<double>(cursor_day) * S, kit::kCursor, "%s", cursor_day ? base::dense(dates[static_cast<size_t>(cursor_day) - 1]).c_str() : "起点");
   }
   if (ImPlot::IsPlotHovered()) {
     const ImPlotPoint mp = ImPlot::GetPlotMousePos();
@@ -603,7 +603,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
     ImPlot::PlotLine(kFit, px, fit.data(), np);
   }
   const double zero = 0.0;
-  ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+  ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
   ImPlot::PlotInfLines("##zero", &zero, 1);
   ImPlot::SetNextLineStyle(col_mean, 1.5f);
   ImPlot::PlotInfLines(kMean, &v.mean, 1);
@@ -1209,9 +1209,9 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   ImGui::TableSetupColumn("##stat", ImGuiTableColumnFlags_WidthStretch, 1.f);
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
-  ImGui::TextColored(kColHead, "Factor:");
+  ImGui::TextColored(kit::theme::kAcc, "因子");
   ImGui::SameLine();
-  // sel = 锚点行 (◂ ▸ / 自动起算 / Recompute 的对象); row = 显示行 = 现结果的权重 (切换期间整页继续画旧的, 新结果到了一次性换),
+  // sel = 锚点行 (◂ ▸ / 自动起算 / 重算的对象); row = 显示行 = 现结果的权重 (切换期间整页继续画旧的, 新结果到了一次性换),
   // 无结果 (或结果权重已不在表里) 时 = sel
   const FactorRow *sel = v.find(v.anchor);
   if (!sel) {
@@ -1394,7 +1394,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
       kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
                res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
   } else {
-    ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / Recompute)" : "资产轴未就绪, 先在 Database 页扫描"));
+    ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / 重算)" : "资产轴未就绪, 先在 Database 页扫描"));
   }
   ImGui::SameLine(0.f, kCtlGap);
   const bool can_run = !busy && ctx.axis_ready && n_hold > 0 && sel->error.empty();
@@ -1404,7 +1404,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     ui.last_key = key;
   };
   ImGui::BeginDisabled(!can_run);
-  if (kit::primary("Recompute", ImVec2(80, 0)))
+  if (kit::primary("重算", kit::btn_size()))
     ask_sel({.row = *sel, .pin = ui.pin, .reload = true});
   ImGui::EndDisabled();
   // 重读特征库 → eval (CPU) → Stat; 留毛口径一级 Row[H][T] + 二级 + 各金额段组均冲击 (期限结构净线). 换因子自动起算只补缺的特征
@@ -1412,16 +1412,15 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     kit::tip(ctx.axis_ready ? "弃缓存重算 (换因子会自动算, 一般不用点)" : "资产轴未就绪: 先在 Database 页扫描");
   ImGui::SameLine();
   ImGui::BeginDisabled(!busy);
-  if (ImGui::Button("Cancel", ImVec2(60, 0)))
+  if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
     isvc.RequestCancel();
   ImGui::EndDisabled();
-  ImGui::Text("Status:");
-  ImGui::SameLine();
+  ImGui::SameLine(0.f, kCtlGap);
   kit::TextProgress(isvc);
   if (!message.empty()) { // 长消息在左栏内折行, 不伸进右栏
     ImGui::SameLine();
     ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "| %s", message.c_str());
+    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "· %s", message.c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::TableNextColumn();
@@ -1434,7 +1433,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float sp = ImGui::GetStyle().ItemSpacing.x;
   const ImVec2 cell(std::max(100.f, (avail.x - sp) * 0.5f), std::max(100.f, (avail.y - ImGui::GetStyle().ItemSpacing.y) * 0.5f));
-  const char *wait_hint = busy ? "计算中…" : "Recompute 后可见";
+  const char *wait_hint = busy ? "计算中…" : "重算后可见";
 
   HoldDer &der = ui.by_hold.val;
   if (res) {
@@ -1516,7 +1515,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   const EvalStat *ev = res ? static_cast<const EvalStat *>(res) : row.has_stat && row.n_hold == n_hold ? static_cast<const EvalStat *>(&row)
                                                                                                        : nullptr;
   const char *src = res ? "Inspect" : "Factors Run";
-  constexpr const char *kNoStat = "无 stat (Factors 页 Run 或此处 Recompute)";
+  constexpr const char *kNoStat = "无 stat (Factors 页 Run 或此处重算)";
   if (ev)
     plot_buf(*ev, ctx.fee, ctx.amt, sel_hold, ui.buf_metric, half);
   else

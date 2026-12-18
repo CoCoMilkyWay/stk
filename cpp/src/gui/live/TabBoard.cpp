@@ -33,7 +33,7 @@ using base::strf;
 using Bal = live::rebal::Bal;
 using K = app::Focus::Kind;
 
-const ImVec4 kGreen = kit::kDn, kRed = kit::kUp, kHot = kit::kStratCol, kAcc = kit::kHead;
+const ImVec4 kGreen = kit::kDn, kRed = kit::kUp, kHot = kit::kStratCol, kAcc = kit::theme::kAcc;
 inline ImVec4 side_col(int s) { return s > 0 ? kRed : kGreen; } // 买红卖绿
 inline ImVec4 grey() { return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled); }
 inline ImVec4 text() { return ImGui::GetStyleColorVec4(ImGuiCol_Text); }
@@ -564,8 +564,8 @@ void overview(app::LiveHub &hub, BoardState &st, const View &v) {
   const float em = ImGui::GetFontSize();
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(em * 0.4f, em * 0.3f)); // 块与块之间留缝
   constexpr const char *kViews[] = {"现", "调仓后"}, *kViewTips[] = {"各因子按理论持股", "各因子按试算的目标 (范围外的 = 理论)"};
-  if (const int i = kit::seg("##view", kViews, st.exp ? 1 : 0, kViewTips); i >= 0)
-    st.exp = i == 1;
+  if (int view = st.exp ? 1 : 0; kit::button_bar(kViews, view, kViewTips))
+    st.exp = view == 1;
   ImGui::SameLine(0, em);
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
@@ -1107,11 +1107,8 @@ void order_ctl(app::LiveHub &hub, BoardState &st) {
   ImGui::SameLine(0, ImGui::GetFontSize());
   ImGui::TextUnformatted("买入");
   ImGui::SameLine();
-  if (ImGui::RadioButton("普通", !st.fin))
-    st.fin = false;
-  ImGui::SameLine();
-  if (ImGui::RadioButton("融资", st.fin))
-    st.fin = true;
+  if (int fin = st.fin ? 1 : 0; kit::button_bar({"普通", "融资"}, fin))
+    st.fin = fin == 1;
   if (ImGui::IsItemHovered())
     kit::tip("只管持仓行的手动买入 (融资买入 = 手动加杠杆; 调仓只用现金), 卖出一律担保品卖出; 手动买入的进未分配");
 }
@@ -1214,8 +1211,8 @@ void rebal_ctl(app::LiveHub &hub, BoardState &st, const View &v) {
   for (size_t i = 0; i < std::size(live::rebal::kHows); ++i) {
     const How h = static_cast<How>(i);
     if (i)
-      ImGui::SameLine();
-    if (ImGui::RadioButton(strf("%s##how", live::rebal::kHows[i].name).c_str(), cfg.how == h))
+      ImGui::SameLine(0, 2.0f);
+    if (kit::toggle_button(strf("%s##how", live::rebal::kHows[i].name).c_str(), cfg.how == h))
       hub.edit_cfg([h](live::rebal::Cfg &c) { c.how = h; });
     if (ImGui::IsItemHovered())
       kit::tip("%s", live::rebal::kHows[i].hint);

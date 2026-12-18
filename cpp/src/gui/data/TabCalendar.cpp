@@ -1,6 +1,7 @@
 // Tab Calendar — 交易日历格: 一年一行, 一月一格阵 (稠密排布)
 
 #include "gui/data/TabCalendar.hpp"
+#include "base/Format.hpp"
 #include "gui/kit/Kit.hpp"
 #include "imgui.h"
 #include <algorithm>
@@ -12,22 +13,16 @@
 
 namespace data::gui {
 
-// 填色
-constexpr ImVec4 COLOR_YELLOW = ImVec4(1.0f, 0.95f, 0.2f, 1.0f); // 黄: 除权除息
-constexpr ImVec4 COLOR_BLUE = ImVec4(0.3f, 0.7f, 1.0f, 1.0f);    // 蓝: 有 L2
-constexpr ImVec4 COLOR_GREEN = ImVec4(0.3f, 0.95f, 0.4f, 1.0f);  // 绿: 回测交易日
-constexpr ImVec4 COLOR_PURPLE = ImVec4(0.7f, 0.3f, 0.9f, 1.0f);  // 紫: 节假日
-constexpr ImVec4 COLOR_GRAY = ImVec4(0.3f, 0.3f, 0.3f, 1.0f);    // 灰: 其余
-constexpr ImVec4 COLOR_HOVER = ImVec4(1.0f, 0.95f, 0.3f, 1.0f);  // 悬停高亮
+namespace theme = kit::theme;
 
-// 边框色: 完整度
-constexpr ImVec4 BORDER_GREEN = ImVec4(0.2f, 0.9f, 0.3f, 1.0f);   // 100%
-constexpr ImVec4 BORDER_YELLOW = ImVec4(0.95f, 0.9f, 0.2f, 1.0f); // 95-99%
-constexpr ImVec4 BORDER_RED = ImVec4(0.95f, 0.2f, 0.2f, 1.0f);    // <95%
+// 图层色 (主题色): 除权除息 黄 (叠加) / L2 蓝 / 回测交易日 绿 / 节假日 紫; 底 = 工作日亮一档、周末暗一档; 悬停描亮白
+constexpr ImVec4 kDivCol = theme::kWarn, kL2Col = theme::kGrab, kRangeCol = theme::kOk, kHolidayCol = theme::kBusy;
+constexpr ImVec4 kWeekdayBg = theme::kFrameOn, kWeekendBg = theme::kFrame, kHoverCol = theme::kHi;
+// 边框色 = 完整度: 100% 好 / 95–99% 提醒 / < 95% 坏 (库外 = 周末底色)
+constexpr ImVec4 kFullCol = theme::kOk, kNearCol = theme::kWarn, kLackCol = theme::kBad;
 
-constexpr float CELL_SIZE = 12.0f;       // 格边长 (px)
-constexpr float BORDER_THICKNESS = 2.0f; // 边框粗 (px)
-constexpr float MONTH_SPACING = 15.0f;   // 月间距
+// 尺寸 [字宽]: 格边长 / 边框粗 / 月间距 / 年号后间距
+constexpr float kCellEm = 0.75f, kBorderEm = 0.125f, kMonthGapEm = 0.95f, kYearGapEm = 1.25f;
 
 // ============================================================================
 // 日期工具
@@ -158,13 +153,12 @@ void RenderMonthGrid(
     int month,
     const std::map<base::Ymd, DailyStats> &daily_stats,
     CalendarState &state) {
-  const char *month_names[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                               "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  const float CELL_SIZE = kit::em(kCellEm), BORDER_THICKNESS = std::max(1.0f, std::round(kit::em(kBorderEm)));
 
   ImGui::BeginGroup();
 
-  // 月名与星期头同一行
-  ImGui::Text("%s 一...日", month_names[month - 1]);
+  // 月名与星期头同一行 (列序 一 … 日)
+  ImGui::TextDisabled("%2d月 一…日", month);
 
   // 本月 1 日是星期几
   int first_dow = GetDayOfWeek(year * 10000 + month * 100 + 1); // 0 = 周日, 1 = 周一, …, 6 = 周六
@@ -179,16 +173,16 @@ void RenderMonthGrid(
   ImDrawList *draw_list = ImGui::GetWindowDrawList();
 
   // 颜色先转 U32 (免重复转换)
-  const ImU32 color_bg_weekday = ImGui::GetColorU32(COLOR_GRAY);
-  const ImU32 color_bg_weekend = ImGui::GetColorU32(ImVec4(0.15f, 0.15f, 0.15f, 1.0f));
-  const ImU32 color_purple = ImGui::GetColorU32(COLOR_PURPLE);
-  const ImU32 color_green = ImGui::GetColorU32(COLOR_GREEN);
-  const ImU32 color_blue = ImGui::GetColorU32(COLOR_BLUE);
-  const ImU32 color_hover = ImGui::GetColorU32(COLOR_HOVER);
-  const ImU32 color_border_green = ImGui::GetColorU32(BORDER_GREEN);
-  const ImU32 color_border_yellow = ImGui::GetColorU32(BORDER_YELLOW);
-  const ImU32 color_border_red = ImGui::GetColorU32(BORDER_RED);
-  const ImU32 color_border_dark = ImGui::GetColorU32(ImVec4(0.15f, 0.15f, 0.15f, 1.0f));
+  const ImU32 color_bg_weekday = ImGui::GetColorU32(kWeekdayBg);
+  const ImU32 color_bg_weekend = ImGui::GetColorU32(kWeekendBg);
+  const ImU32 color_purple = ImGui::GetColorU32(kHolidayCol);
+  const ImU32 color_green = ImGui::GetColorU32(kRangeCol);
+  const ImU32 color_blue = ImGui::GetColorU32(kL2Col);
+  const ImU32 color_hover = ImGui::GetColorU32(kHoverCol);
+  const ImU32 color_border_green = ImGui::GetColorU32(kFullCol);
+  const ImU32 color_border_yellow = ImGui::GetColorU32(kNearCol);
+  const ImU32 color_border_red = ImGui::GetColorU32(kLackCol);
+  const ImU32 color_border_dark = color_bg_weekend;
 
   // 记最大行号 (算高度)
   int max_row = 0;
@@ -227,7 +221,7 @@ void RenderMonthGrid(
     const float y1 = floorf(cell_pos.y + CELL_SIZE);
 
     // 1. 边框色 (total_assets > 0 才显完整度)
-    ImU32 border_color = color_border_dark; // 缺省深灰
+    ImU32 border_color = color_border_dark; // 缺省 = 周末底色
 
     // 有资产且开完整度的交易日: 绿 / 黄 / 红
     // total_assets == 0 = 该日在库外, 保持灰
@@ -274,7 +268,7 @@ void RenderMonthGrid(
       const float alpha = kDividendAlphaFloor + (1.0f - kDividendAlphaFloor) * t;
       draw_list->AddRectFilled(
           inner_min, inner_max,
-          ImGui::GetColorU32(ImVec4(COLOR_YELLOW.x, COLOR_YELLOW.y, COLOR_YELLOW.z, alpha)));
+          ImGui::GetColorU32(theme::fade(kDivCol, alpha)));
     }
 
     // 6. 悬停与提示
@@ -283,58 +277,24 @@ void RenderMonthGrid(
       state.hover_date = date_key;
       draw_list->AddRect(cell_pos, cell_max, color_hover, 0.0f, 0, 2.0f);
 
-      // 提示
+      // 提示: 日期 · 星期 · 交易日; 回测区间 / L2 覆盖 / 除权除息只数 + 逐只 (代码 简称 → 复权因子比值, >1 = 除权除息, 因子被上调)
       if (stats) {
-        static const char *dow_names[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-        const char *dow_name = (dow >= 0 && dow <= 6) ? dow_names[dow] : "?";
-
-        const float completeness = stats->completeness_orders() * 100.0f;
-
-        ImGui::BeginTooltip();
-        ImGui::Text("Date: %s (%s)%s", base::dash(state.hover_date).c_str(), dow_name,
-                    stats->is_trading_day ? " [Trading Day]" : "");
-        ImGui::Separator();
-        ImGui::Text("Backtest Range: %s", stats->is_in_backtest_range ? "YES" : "NO");
-        ImGui::Separator();
-        ImGui::Text("L2 Data Coverage: (BJ / 当日停牌 不计入分母)");
-        ImGui::Text("  Total Stocks: %zu", stats->total_assets);
-        ImGui::Text("  With Orders: %zu (%.1f%%)", stats->assets_with_orders, completeness);
-        ImGui::Separator();
-        ImGui::Text("Dividend/Split Events: %zu stocks", stats->dividend_events.size());
-        // 明细: 代码 + 简称 + 复权因子比值 (>1 = 除权除息, 因子被上调)
+        static const char *const kDowNames[] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
         constexpr size_t kMaxListed = 30;
+        kit::Card card{base::strf("%s %s%s", base::dash(state.hover_date).c_str(), kDowNames[dow], stats->is_trading_day ? " · 交易日" : "")};
+        card.row("回测区间", stats->is_in_backtest_range ? "是" : "否")
+            .row("L2 覆盖", base::strf("%zu / %zu (%.1f%%)", stats->assets_with_orders, stats->total_assets, stats->completeness_orders() * 100.0f))
+            .row("除权除息", base::strf("%zu 只", stats->dividend_events.size()));
         const size_t listed = std::min(stats->dividend_events.size(), kMaxListed);
-        if (listed > 0) {
-          // 固定列宽, 避免中文简称 3/4 字宽度不同导致错位
-          ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 1.0f));
-          if (ImGui::BeginTable(
-                  "##dividend_events", 3,
-                  ImGuiTableFlags_PadOuterX | ImGuiTableFlags_Resizable |
-                      ImGuiTableFlags_NoSavedSettings)) {
-            ImGui::TableSetupColumn("code", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-            ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-            ImGui::TableSetupColumn("ratio", ImGuiTableColumnFlags_WidthFixed, 80.0f);
-            for (size_t k = 0; k < listed; ++k) {
-              const DividendEvent &ev = stats->dividend_events[k];
-              ImGui::TableNextRow();
-              ImGui::TableSetColumnIndex(0);
-              ImGui::TextUnformatted(ev.code.c_str());
-              ImGui::TableSetColumnIndex(1);
-              ImGui::TextUnformatted(ev.name.empty() ? "-" : ev.name.c_str());
-              ImGui::TableSetColumnIndex(2);
-              ImGui::Text("x%.6f", ev.ratio);
-            }
-            ImGui::EndTable();
-          }
-          ImGui::PopStyleVar();
+        for (size_t k = 0; k < listed; ++k) {
+          const DividendEvent &ev = stats->dividend_events[k];
+          card.row(ev.code + "  " + (ev.name.empty() ? std::string("-") : ev.name), base::strf("×%.6f", ev.ratio));
         }
-        if (stats->dividend_events.size() > listed) {
-          ImGui::TextDisabled("  ... +%zu more",
-                              stats->dividend_events.size() - listed);
-        }
-        ImGui::EndTooltip();
+        if (stats->dividend_events.size() > listed)
+          card.note(base::strf("… 另 %zu 只", stats->dividend_events.size() - listed));
+        card.note("L2 覆盖的分母不计北交所与当日停牌").show();
       } else {
-        kit::tip("%s (No data)", base::dash(state.hover_date).c_str());
+        kit::tip("%s 无数据", base::dash(state.hover_date).c_str());
       }
 
       // 点击
@@ -362,13 +322,13 @@ void RenderYearRow(
     int year,
     const std::map<base::Ymd, DailyStats> &daily_stats,
     CalendarState &state) {
-  ImGui::Text("%d", year);
-  ImGui::SameLine(0, 20);
+  ImGui::TextColored(theme::kAcc, "%d", year);
+  ImGui::SameLine(0, kit::em(kYearGapEm));
 
   ImGui::BeginGroup();
   for (int month = 1; month <= 12; ++month) {
     if (month > 1) {
-      ImGui::SameLine(0, MONTH_SPACING);
+      ImGui::SameLine(0, kit::em(kMonthGapEm));
     }
     RenderMonthGrid(year, month, daily_stats, state);
   }
@@ -391,8 +351,7 @@ void RenderTabCalendar(
   calendar.Build(info.days);
 
   if (calendar.start_year == 0) {
-    ImGui::TextColored(kit::theme::kWarn,
-                       "No trading calendar data available. Please sync fundamental first.");
+    ImGui::TextColored(theme::kWarn, "无交易日历: 先在 Sync 页同步基本面");
     return;
   }
 
@@ -402,59 +361,26 @@ void RenderTabCalendar(
     calendar_state.daily_stats_cache = BuildDailyStats(info, asset_data, backtest_start, backtest_end);
   }
 
-  if (ImGui::Button("Refresh Data")) {
-    calendar_state.daily_stats_cache.clear();
+  // 工具行: 刷新 · 图层开关 (色块 = 该层的填色) · 完整度边框开关
+  if (ImGui::Button("刷新", kit::btn_size()))
     calendar_state.daily_stats_cache = BuildDailyStats(info, asset_data, backtest_start, backtest_end);
-  }
-
-  // 图层开关
-  ImGui::Text("Layers:");
-  ImGui::SameLine();
-
-  // 除权除息层 (黄)
-  ImVec4 yellow_btn = calendar_state.layers.show_dividend_split ? COLOR_YELLOW : ImVec4(0.3f, 0.3f, 0.1f, 1.0f);
-  ImGui::PushStyleColor(ImGuiCol_Button, yellow_btn);
-  if (ImGui::SmallButton("除权除息")) {
-    calendar_state.layers.show_dividend_split = !calendar_state.layers.show_dividend_split;
-  }
-  ImGui::PopStyleColor();
-  ImGui::SameLine();
-
-  // 节假日层 (紫)
-  ImVec4 purple_btn = calendar_state.layers.show_holiday ? COLOR_PURPLE : ImVec4(0.2f, 0.1f, 0.3f, 1.0f);
-  ImGui::PushStyleColor(ImGuiCol_Button, purple_btn);
-  if (ImGui::SmallButton("节假日")) {
-    calendar_state.layers.show_holiday = !calendar_state.layers.show_holiday;
-  }
-  ImGui::PopStyleColor();
-  ImGui::SameLine();
-
-  // 回测区间层 (绿)
-  ImVec4 green_btn = calendar_state.layers.show_backtest_range ? COLOR_GREEN : ImVec4(0.1f, 0.3f, 0.1f, 1.0f);
-  ImGui::PushStyleColor(ImGuiCol_Button, green_btn);
-  if (ImGui::SmallButton("回测区间")) {
-    calendar_state.layers.show_backtest_range = !calendar_state.layers.show_backtest_range;
-  }
-  ImGui::PopStyleColor();
-  ImGui::SameLine();
-
-  // L2 层 (蓝)
-  ImVec4 blue_btn = calendar_state.layers.show_l2_data ? COLOR_BLUE : ImVec4(0.1f, 0.1f, 0.3f, 1.0f);
-  ImGui::PushStyleColor(ImGuiCol_Button, blue_btn);
-  if (ImGui::SmallButton("L2数据")) {
-    calendar_state.layers.show_l2_data = !calendar_state.layers.show_l2_data;
-  }
-  ImGui::PopStyleColor();
-  ImGui::SameLine();
-
-  // 完整度边框开关
-  if (ImGui::SmallButton(calendar_state.layers.show_completeness ? "完整性边框✓" : "完整性边框✗")) {
-    calendar_state.layers.show_completeness = !calendar_state.layers.show_completeness;
-  }
-
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::Spacing();
+  const auto layer = [](const char *label, const ImVec4 &col, bool &on, const char *hint) {
+    ImGui::SameLine(0, kit::em(0.8f));
+    ImGui::TextColored(on ? col : theme::kDim, "■");
+    ImGui::SameLine(0, kit::em(0.25f));
+    if (kit::toggle_button(label, on))
+      on = !on;
+    if (ImGui::IsItemHovered())
+      kit::tip("%s", hint);
+  };
+  LayerVisibility &ly = calendar_state.layers;
+  const std::string div_hint = base::strf("除权除息\n叠加层: 当日事件越多越黄, ≥ %d 只满黄", static_cast<int>(kDividendSaturationCount));
+  layer("除权除息", kDivCol, ly.show_dividend_split, div_hint.c_str());
+  layer("节假日", kHolidayCol, ly.show_holiday, "节假日\n不交易的工作日");
+  layer("回测区间", kRangeCol, ly.show_backtest_range, "回测区间\n区间内的交易日");
+  layer("L2 数据", kL2Col, ly.show_l2_data, "L2 数据\n当日有逐笔的资产 > 0");
+  layer("完整度边框", kFullCol, ly.show_completeness, "完整度边框\n• 绿 = 100%  黄 = 95–99%  红 = < 95%\n• 库外的日子不描");
+  ImGui::TextDisabled("填色优先 节假日 > 回测区间 > L2 数据, 除权除息叠在最上");
 
   // 汇总统计
   int total_trading_days = 0;
@@ -478,64 +404,18 @@ void RenderTabCalendar(
   }
 
   // 汇总条
-  ImGui::Text("[%d-%d] %d trading days | Backtest: [%s to %s] %d days",
-              calendar.start_year, calendar.end_year, total_trading_days,
-              base::dash(backtest_start).c_str(), base::dash(backtest_end).c_str(),
-              backtest_days);
-  ImGui::SameLine();
-  ImGui::TextColored(kit::kHead,
-                     " | Avg Completeness: %.1f%% | Dividend Events: %d",
-                     avg_completeness, total_dividend_events);
-
-  ImGui::Spacing();
-
-  // 图例: 多层 (左 → 右)
-  ImGui::Text("Layers (Left → Right):");
-  ImGui::SameLine();
-  ImGui::TextColored(COLOR_YELLOW, "■");
-  ImGui::SameLine(0, 2);
-  ImGui::Text("除权除息(≥%d只满黄)", static_cast<int>(kDividendSaturationCount));
-  ImGui::SameLine(0, 10);
-  ImGui::TextColored(COLOR_PURPLE, "■");
-  ImGui::SameLine(0, 2);
-  ImGui::Text("节假日");
-  ImGui::SameLine(0, 10);
-  ImGui::TextColored(COLOR_GREEN, "■");
-  ImGui::SameLine(0, 2);
-  ImGui::Text("回测区间");
-  ImGui::SameLine(0, 10);
-  ImGui::TextColored(COLOR_BLUE, "■");
-  ImGui::SameLine(0, 2);
-  ImGui::Text("L2数据");
-
-  // 图例: 边框色
-  ImGui::Text("Border:");
-  ImGui::SameLine();
-  ImGui::TextColored(BORDER_GREEN, "■");
-  ImGui::SameLine(0, 2);
-  ImGui::Text("100%%");
-  ImGui::SameLine(0, 10);
-  ImGui::TextColored(BORDER_YELLOW, "■");
-  ImGui::SameLine(0, 2);
-  ImGui::Text("95-99%%");
-  ImGui::SameLine(0, 10);
-  ImGui::TextColored(BORDER_RED, "■");
-  ImGui::SameLine(0, 2);
-  ImGui::Text("<95%%");
-
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::Spacing();
+  kit::section(base::strf("%d–%d  ·  交易日 %d  ·  回测 %s ~ %s (%d 天)  ·  平均完整度 %.1f%%  ·  除权除息 %d 次", calendar.start_year, calendar.end_year, total_trading_days,
+                          base::dash(backtest_start).c_str(), base::dash(backtest_end).c_str(), backtest_days, avg_completeness, total_dividend_events)
+                   .c_str());
 
   // 日历格阵 (可滚动)
   kit::begin_panel("CalendarScroll", kit::Tone::Mid, ImVec2(0, 0), ImGuiWindowFlags_HorizontalScrollbar);
 
   // 一年一行
   for (int year = calendar.start_year; year <= calendar.end_year; ++year) {
+    if (year > calendar.start_year)
+      ImGui::Separator();
     RenderYearRow(year, calendar_state.daily_stats_cache, calendar_state);
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
   }
 
   kit::end_panel();

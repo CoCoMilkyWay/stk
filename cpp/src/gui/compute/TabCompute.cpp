@@ -12,6 +12,7 @@
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
 #include "gui/compute/BoardView.hpp"
+#include "gui/kit/Chart.hpp" // kThinFont
 #include "gui/kit/Columns.hpp"
 #include "gui/kit/LiveLine.hpp"
 #include "gui/kit/PoolTip.hpp"
@@ -39,7 +40,6 @@ namespace compute::gui {
 constexpr ImVec4 kTierText[] = {{1.0f, 0.75f, 0.3f, 1.0f}, {0.35f, 0.7f, 1.0f, 1.0f}};
 constexpr ImVec4 kTierTint[] = {{1.0f, 0.75f, 0.3f, 0.06f}, {0.35f, 0.7f, 1.0f, 0.06f}};
 static_assert(std::size(kTierText) == features::TIER_COUNT && std::size(kTierTint) == features::TIER_COUNT, "档组配色每档一色");
-constexpr ImVec4 kBusyTint{0.7f, 0.4f, 1.0f, 0.18f};
 constexpr ImVec4 kHoverRow = kit::theme::kHover; // 库表悬停行的行底 (格底色叠其上)
 // 每档同构子列: 状态 | 规划日期轴 (数据初始 / 数据末日 / 天数) | 落盘 (已落盘 / 未落盘) | 临时库 (日内特征库) | 资产轴 (资产 / 轴外) | 操作
 constexpr const char *kLibCols[] = {"状态", "数据初始", "数据末日", "天数", "已落盘", "未落盘", "临时", "资产", "轴外", "操作"};
@@ -75,13 +75,13 @@ static void action_tooltip(const app::LibPlan &s, const char *busy, bool resume)
     kit::tip("全量: %s ~ %s (%zu 日), 按规划重建资产轴从头算",
              base::dash(s.plan.front()).c_str(), base::dash(s.plan.back()).c_str(), s.plan.size());
   else if (!s.lib.ready())
-    kit::tip("库未建: 先 Rebuild");
+    kit::tip("库未建: 先重建");
   else if (!s.complete())
-    kit::tip("库未落盘齐 (%zu / %zu): 只能 Rebuild", s.done, dates.size());
+    kit::tip("库未落盘齐 (%zu / %zu): 只能重建", s.done, dates.size());
   else if (!s.resumable)
-    kit::tip("末日续算点与库清单对不上 (lob 另须资产轴在同池 bar 轴内): 只能 Rebuild");
+    kit::tip("末日续算点与库清单对不上 (lob 另须资产轴在同池 bar 轴内): 只能重建");
   else if (!prefix)
-    kit::tip("库日期轴不是当前规划的前缀 (源日历 / 上游库日期轴变了): 只能 Rebuild");
+    kit::tip("库日期轴不是当前规划的前缀 (源日历 / 上游库日期轴变了): 只能重建");
   else if (s.plan.size() == dates.size())
     kit::tip("无新日: 库已到数据末日 %s", base::dash(dates.back()).c_str());
   else
@@ -95,20 +95,20 @@ static void state_cell(const app::LibPlan &s, bool computing, bool stale, bool r
   const auto put = [](state::TaskStatus::Kind k, const char *text) { ImGui::TextColored(kit::StatusColor(k), "%s", text); };
   if (computing) {
     put(state::TaskStatus::Kind::Busy, "computing");
-    hover_tip("正在%s", resume ? "续算 (Append)" : "全量重建 (Rebuild)");
+    hover_tip("正在%s", resume ? "续算" : "全量重建");
   } else if (stale) {
     put(state::TaskStatus::Kind::Warn, "stale");
-    hover_tip("读端发现库头与当前字段表 / 池轴不符, 已删库: Rebuild 重建");
+    hover_tip("读端发现库头与当前字段表 / 池轴不符, 已删库: 重建");
   } else if (!s.lib.ready()) {
     put(state::TaskStatus::Kind::Muted, "missing");
-    hover_tip("无库清单: Rebuild 建库");
+    hover_tip("无库清单: 重建即建库");
   } else if (!s.complete()) {
     put(state::TaskStatus::Kind::Warn, "partial");
-    hover_tip("已落盘 %zu / %zu 日 (上一轮中断): 只能 Rebuild", s.done, s.lib.dates.size());
+    hover_tip("已落盘 %zu / %zu 日 (上一轮中断): 只能重建", s.done, s.lib.dates.size());
   } else if (!s.plan.empty() && s.plan.back() > s.lib.dates.back()) {
     put(state::TaskStatus::Kind::Warn, "behind");
     hover_tip("库末日 %s, 数据末日 %s: %s", base::dash(s.lib.dates.back()).c_str(), base::dash(s.plan.back()).c_str(),
-              s.appendable() ? "可 Append 续算 (数据换进后自动续)" : "不可续算 (原因见 Append 悬浮)");
+              s.appendable() ? "可续算 (数据换进后自动续)" : "不可续算 (原因见续算悬浮)");
   } else {
     put(state::TaskStatus::Kind::Ready, "done");
     hover_tip("已到数据末日 %s", base::dash(s.lib.dates.back()).c_str());
@@ -163,7 +163,7 @@ static void lib_cells(app::ComputeState &state, state::SharedData &data, const a
   cell();
   if (ready && s.done < lib.dates.size()) {
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%zu", s.done);
-    hover_tip("已落盘 %zu / %zu 日 (上一轮中断): 只能 Rebuild", s.done, lib.dates.size());
+    hover_tip("已落盘 %zu / %zu 日 (上一轮中断): 只能重建", s.done, lib.dates.size());
   } else
     count(s.done);
   cell();
@@ -185,7 +185,7 @@ static void lib_cells(app::ComputeState &state, state::SharedData &data, const a
     none();
   else if (!lib.outside.empty()) {
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%zu", lib.outside.size());
-    hover_tip("沿用的资产轴之外新上市 / 新进池的资产 %zu 个: 要纳入就 Rebuild", lib.outside.size());
+    hover_tip("沿用的资产轴之外新上市 / 新进池的资产 %zu 个: 要纳入就重建", lib.outside.size());
   } else
     ImGui::TextDisabled("0");
   // ---- 操作 ----
@@ -193,19 +193,19 @@ static void lib_cells(app::ComputeState &state, state::SharedData &data, const a
   const std::string id = features::store::lib_name(lib.id);
   const bool blocked = busy || s.plan.empty();
   ImGui::BeginDisabled(blocked);
-  if (ImGui::SmallButton(("Rebuild##" + id).c_str()))
+  if (ImGui::SmallButton(("重建##" + id).c_str()))
     state.confirm = lib.id;
   ImGui::EndDisabled();
   action_tooltip(s, busy, false);
   ImGui::SameLine();
   ImGui::BeginDisabled(blocked || !s.appendable());
-  if (ImGui::SmallButton(("Append##" + id).c_str()))
+  if (ImGui::SmallButton(("续算##" + id).c_str()))
     app::request_write(data, {lib.id, state::LibWrite::Op::Append});
   ImGui::EndDisabled();
   action_tooltip(s, busy, true);
   ImGui::SameLine();
   ImGui::BeginDisabled(busy || !lib.ready());
-  if (ImGui::SmallButton(("Remove##" + id).c_str()))
+  if (kit::tone(("删库##" + id).c_str(), kit::theme::kBad, ImVec2(0, 0), true))
     state.confirm_remove = lib.id;
   ImGui::EndDisabled();
   if (busy)
@@ -227,7 +227,7 @@ static const char *busy_reason(const state::SharedData &data) {
                                                                   : nullptr;
 }
 
-// 状态行: 在算 = 进度条 (当前步 / 落盘日) + Cancel, 否则阶段名; 后接流程段
+// 状态行: 在算 = 进度条 (当前步 / 落盘日) + 停止, 否则阶段名; 后接流程段
 static void render_status(compute::app::ComputeService &service, const compute::app::ComputeState &state, const state::SharedData &data, bool is_running) {
   if (is_running)
     RenderComputeLine(service, state);
@@ -238,9 +238,9 @@ static void render_status(compute::app::ComputeService &service, const compute::
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "写库段: 续算中");
   else
     ImGui::TextDisabled("自动续算: 待数据换进");
-  hover_tip("写库段 (开程序 / 进程内重启后数据层落定即进): 先执行带来的库表操作, 再按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次 Append 可续算且未判废的库;\n"
+  hover_tip("写库段 (开程序 / 进程内重启后数据层落定即进): 先执行带来的库表操作, 再按规划序 (上游在前: all 先于子池, 每池 bar 先于 lob) 依次续算可续且未判废的库;\n"
             "一轮收尾即重扫库表接着找, 不重启 (基本面面板 / 选股表沿用); 无可续算 / 取消即就绪, 读库的各页 (Market / Live 实盘因子 / Style / Features / Alpha / Agent) 此时才起.\n"
-            "就绪后点 Rebuild / Append / Remove, 或同步 / 编码换进数据后有可续算 = 带着它进程内重启, 新一代写库段执行");
+            "就绪后点重建 / 续算 / 删库, 或同步 / 编码换进数据后有可续算 = 带着它进程内重启, 新一代写库段执行");
 }
 
 // 档在 TIER_ORDER 中的位次 (档组配色下标)
@@ -266,11 +266,11 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
   const std::shared_ptr<const features::live::board::Board> board = features::live::board::get();
 
   if (side == compute::app::LibSide::Alpha) {
-    ImGui::SetNextItemWidth(200);
+    ImGui::SetNextItemWidth(kit::em(12.0f));
     ImGui::InputTextWithHint("##pool_filter", "过滤池名 / 中文名", state.pool_filter, sizeof(state.pool_filter));
     ImGui::SameLine();
   }
-  if (ImGui::SmallButton("Refresh"))
+  if (ImGui::SmallButton("刷新"))
     state.libs_dirty = true;
   hover_tip("重扫库清单与落盘日 (进页 / 一轮算完 / 数据换进时自动重扫)");
   ImGui::SameLine();
@@ -287,11 +287,11 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
             "• 临时 = 日内特征库 (实盘, 内存不入库; bar 才有): 库末日之后的临时整日 (bar1m + 基本面, 次日盘前格承接前一日) + 今天 (新浪当日分钟根);\n"
             "  行 D 要 D+1 盘前表, 盘中库末日至多到前第二个交易日, 中间由临时整日补. 随 Live → Board 选中的组合所用的池起建;\n"
             "  格内 = ✗ 不可实时 / 面板 (建实盘面板) / 补 (补临时整日) / 覆盖天数 (临时整日 + 今天已推进占比; 黄 = 有缺口或滞后超 10s); 悬停看详情\n"
-            "• 资产 = 库资产轴 (建库即冻结); 轴外 = 冻结轴之外新上市 / 新进池的资产, 要纳入就 Rebuild\n"
+            "• 资产 = 库资产轴 (建库即冻结); 轴外 = 冻结轴之外新上市 / 新进池的资产, 要纳入就重建\n"
             "\n"
-            "• Rebuild = 全量重建 (清库, 按规划重建资产轴从头算; 先弹窗确认)\n"
-            "• Append = 从库末日续算新日 (沿用库资产轴, 与同轴全量逐位一致)\n"
-            "• Remove = 删库 (清单 / 日文件 / 续算点; 先弹窗确认); 下游库保留, 本库重新落盘齐前不可算\n"
+            "• 重建 = 全量重建 (清库, 按规划重建资产轴从头算; 先弹窗确认)\n"
+            "• 续算 = 从库末日续算新日 (沿用库资产轴, 与同轴全量逐位一致)\n"
+            "• 删库 = 删清单 / 日文件 / 续算点 (先弹窗确认); 下游库保留, 本库重新落盘齐前不可算\n"
             "• 池列左键 / 中键拖动 = 调池表序 (all 钉首; 写 pools.json 即进程内重启, 各页按新序)\n"
             "\n"
             "• Beta 页 = all.bar (全市场根库: Style 调优与 Market 的源); Alpha 页 = all.lob + 子池各档 (因子的张量库)",
@@ -371,7 +371,7 @@ static void render_libraries(compute::app::ComputeState &state, state::SharedDat
     for (const features::TierId t : tiers) {
       const features::LibId l = features::lib_id(p, t);
       const bool computing = is_running && state.config.lib == l;
-      const ImU32 tint = ImGui::GetColorU32(computing ? kBusyTint : kTierTint[order_of(t)]);
+      const ImU32 tint = ImGui::GetColorU32(computing ? kit::theme::fade(kit::theme::kBusy, 0.18f) : kTierTint[order_of(t)]);
       if (state.libs && compute::app::on_side(side, l)) {
         lib_cells(state, data, (*state.libs)[l], computing, features::store::Reader::lib_stale(l), busy, tint, *board);
         continue;
@@ -429,7 +429,7 @@ static void stage_column(compute::app::ComputeState &state, features::TierId tie
     const int others = *stage_cores[(k + 1) % 3] + *stage_cores[(k + 2) % 3];
     ImGui::Text("%s", stage_labels[k]);
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(100);
+    ImGui::SetNextItemWidth(kit::em(6.25f));
     if (ImGui::InputInt((std::string("##") + stage_labels[k]).c_str(), stage_cores[k], 1, 1))
       *stage_cores[k] = std::clamp(*stage_cores[k], 1, phys - 1 - others);
   }
@@ -474,26 +474,26 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
   ImGui::Spacing();
   // 本会话已收尾的各轮 (跨进程内重启): 哪一步慢一眼可见
   if (const std::vector<compute::app::ComputeRound> rounds = compute::app::compute_rounds(); !rounds.empty())
-    if (kit::fold(("Rounds (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+    if (kit::fold(("各轮 (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
       RenderComputeRounds(rounds);
 
   // 先配核布局 (按机器定) 再算库
-  if (kit::fold("Stages", ImGuiTreeNodeFlags_DefaultOpen))
+  if (kit::fold("核布局###Stages", ImGuiTreeNodeFlags_DefaultOpen))
     render_stages(state, side);
-  if (kit::fold("Libraries", ImGuiTreeNodeFlags_DefaultOpen))
+  if (kit::fold("库表###Libraries", ImGuiTreeNodeFlags_DefaultOpen))
     render_libraries(state, data, is_running, side);
 
   // ========================================================================
-  // Architecture (说明, 默认折叠)
+  // 张量布局 (说明, 默认折叠)
   // ========================================================================
-  if (kit::fold("Architecture")) {
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f)); // 灰字
-    ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);                      // 小字号 (有则用)
+  if (kit::fold("张量布局###Architecture")) {
+    ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kSub);                    // 灰字
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kit::kThinFont); // 小一号
 
     ImGui::TextWrapped("按照日期, 切分多频率Tensor: {[T, F, A]_L_sec(tick), [T, F, A]_L_1min(minute)}_dayN");
-    ImGui::Text("T (Time):    max = 100,000  (100K time indices per day (ms/s))");
-    ImGui::Text("A (Asset):   max = 1,000    (1K assets per pool)");
-    ImGui::Text("F (Feature): max = 1,000    (all feature types combined)");
+    ImGui::Text("T (时间): 上限 100,000  (每日 100K 个时间索引, 毫秒 / 秒)");
+    ImGui::Text("A (资产): 上限 1,000    (每池 1K 个资产)");
+    ImGui::Text("F (特征): 上限 1,000    (各类特征合计)");
     ImGui::Text("特征子类型示例: F_TS: (600 时序特征) F_CS (250 截面特征) F_LB (50 标签) F_SH (50 共享中间值) F_META (50 元数据)");
     ImGui::Text("访问模式分析 (优化目标: 最小化总内存访问时间)");
 
@@ -673,7 +673,7 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
     const bool ok = s && !busy && !s->plan.empty();
     if (s) {
       const features::store::Lib &lib = s->lib;
-      ImGui::Text("库 %s (%s): 全量 Rebuild", features::store::lib_name(lib.id).c_str(), features::store::pool_def(features::lib_pool(lib.id)).name_cn.c_str());
+      ImGui::Text("库 %s (%s): 全量重建", features::store::lib_name(lib.id).c_str(), features::store::pool_def(features::lib_pool(lib.id)).name_cn.c_str());
       if (!s->plan.empty())
         ImGui::BulletText("区间 %s ~ %s (%zu 天), 按规划重建资产轴从头算", base::dash(s->plan.front()).c_str(),
                           base::dash(s->plan.back()).c_str(), s->plan.size());
@@ -681,20 +681,20 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
         ImGui::BulletText("现有库 %s ~ %s (%zu 天, %zu 资产, 已落盘 %zu) 开跑即清空", base::dash(lib.dates.front()).c_str(),
                           base::dash(lib.dates.back()).c_str(), lib.dates.size(), lib.axis.size(), s->done);
       if (s->appendable())
-        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "可 Append 续算 %zu 个新日, 不必全量", s->plan.size() - lib.dates.size());
+        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "可续算 %zu 个新日, 不必全量", s->plan.size() - lib.dates.size());
     }
     if (!ok)
       ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", busy ? busy : "当前不可算");
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok);
-    if (kit::primary("Rebuild", ImVec2(120, 0))) {
+    if (kit::primary("重建", kit::btn_size())) {
       compute::app::request_write(data, {s->lib.id, state::LibWrite::Op::Rebuild});
       state.confirm.reset();
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+    if (ImGui::Button("取消", kit::btn_size())) {
       state.confirm.reset();
       ImGui::CloseCurrentPopup();
     }
@@ -712,7 +712,7 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
       ImGui::Text("库 %s (%s): 删除全部特征结果", features::store::lib_name(lib.id).c_str(), features::store::pool_def(features::lib_pool(lib.id)).name_cn.c_str());
       ImGui::BulletText("目录 %s", lib.dir.c_str());
       if (lib.ready())
-        ImGui::BulletText("%s ~ %s (%zu 天, %zu 资产, 已落盘 %zu) 连同续算点, 删后只能 Rebuild 重建", base::dash(lib.dates.front()).c_str(),
+        ImGui::BulletText("%s ~ %s (%zu 天, %zu 资产, 已落盘 %zu) 连同续算点, 删后只能重建 重建", base::dash(lib.dates.front()).c_str(),
                           base::dash(lib.dates.back()).c_str(), lib.dates.size(), lib.axis.size(), s->done);
       const auto below = [&](features::LibId l) { // l 在本库之下 (沿 lib_parent 上溯经过本库)
         for (auto up = features::store::lib_parent(l); up; up = features::store::lib_parent(up->lib))
@@ -728,14 +728,14 @@ void RenderTabCompute(compute::app::ComputeHub &hub, state::SharedData &data, co
       ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", busy ? busy : "库未建: 无可删");
     ImGui::Spacing();
     ImGui::BeginDisabled(!ok);
-    if (ImGui::Button("Remove", ImVec2(120, 0))) {
+    if (kit::tone("删库", kit::theme::kBad, kit::btn_size())) {
       compute::app::request_write(data, {s->lib.id, state::LibWrite::Op::Remove});
       state.confirm_remove.reset();
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+    if (ImGui::Button("取消", kit::btn_size())) {
       state.confirm_remove.reset();
       ImGui::CloseCurrentPopup();
     }

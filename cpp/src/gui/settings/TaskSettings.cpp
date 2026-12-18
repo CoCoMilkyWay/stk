@@ -25,7 +25,7 @@ namespace {
 
 constexpr float kLabelW = 6.0f, kTextW = 28.0f, kNumW = 6.0f, kDateW = 7.0f; // 字宽: 左列 / 文本框 / 数框 / 日期框
 
-float em(float n) { return ImGui::GetFontSize() * n; }
+using kit::em;
 
 // 行首项名 (悬浮看 hint); 光标移到右列
 void row(const char *name, const char *hint) {
@@ -195,9 +195,9 @@ void draw(state::Config &c) {
   row("回测起点", "回测日历的首日 (L2 编码 / Lob 库从它起)\n"
                   "• 末日由数据定: 编码到末个 L2 日, Lob 库到首个待编码日之前, all 库到分钟线与基本面都齐的末日");
   changed |= date_field("##start", c.start_date);
-  row("联网同步", "启动 / Update 时联网拉哪几道\n"
+  row("联网同步", "启动 / 更新时联网拉哪几道\n"
                   "• 关 = 不拉这一道, 本地 parquet 照常消费\n"
-                  "• 全关 = 只本地构建 asset::Info (零网络), Audit 不可用");
+                  "• 全关 = 只本地构建 asset::Info (零网络), 核对不可用");
   for (std::size_t l = 0; l < data::fundamental::kLanes; ++l) {
     const data::fundamental::LaneDef &d = data::fundamental::kLaneDef[l];
     if (l)

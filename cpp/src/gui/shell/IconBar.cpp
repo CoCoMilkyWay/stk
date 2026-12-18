@@ -1,12 +1,15 @@
 #include "gui/shell/IconBar.hpp"
 #include "app/shell/NetworkService.hpp"
+#include "base/Format.hpp"
 #include "base/SysMon.hpp"
 #include "gui/kit/Theme.hpp"
+#include "gui/kit/Tip.hpp"
 #include "gui/shell/Config.hpp"
 #include "imgui.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <string>
 
 // ============================================================================
 // 配置
@@ -128,150 +131,100 @@ private:
     last_update = now;
   }
 
-  static constexpr ImVec4 GREEN = kit::theme::kOk;
-  static constexpr ImVec4 YELLOW = kit::theme::kWarn;
-  static constexpr ImVec4 RED = kit::theme::kBad;
+  // 档色: 好 / 提醒 / 坏 (越低越好的读数按 below 两档阈值分)
+  static ImVec4 grade(float value, float ok_below, float warn_below) { return value < ok_below ? kit::theme::kOk : value < warn_below ? kit::theme::kWarn : kit::theme::kBad; }
 
-  // "越低越好"型指标 (CPU / 内存占用) 的统一画法。
-  // 明细行走回调而不是现成的字符串: 不悬停时一个字节都不用格式化。
+  // "越低越好"型指标 (CPU / 内存占用) 的统一画法: 名淡 + 值着档色; 悬停 = 读数卡 (标题 · 明细 · 档位注)
+  // 明细走回调而不是现成的字符串: 不悬停时一个字节都不用格式化。
   template <typename DetailFn>
-  static void DrawUsageIcon(const char *prefix, const char *title, float value,
-                            float green_below, float yellow_below, DetailFn &&detail) {
-    const ImVec4 color = value < green_below ? GREEN : (value < yellow_below ? YELLOW : RED);
-
+  static void DrawUsageIcon(const char *prefix, const char *title, float value, float ok_below, float warn_below, DetailFn &&detail) {
     ImGui::TextDisabled("%s", prefix);
     ImGui::SameLine(0, 0);
-    ImGui::TextColored(color, "%2.0f", std::min(value, 99.0f));
-
+    ImGui::TextColored(grade(value, ok_below, warn_below), "%2.0f", std::min(value, 99.0f));
     if (ImGui::IsItemHovered()) {
-      ImGui::BeginTooltip();
-      ImGui::Text("%s: %.1f%% (2s avg)", title, value);
-      detail();
-      ImGui::Separator();
-      ImGui::TextColored(GREEN, "Green:  < %.0f%%", green_below);
-      ImGui::TextColored(YELLOW, "Yellow: %.0f-%.0f%%", green_below, yellow_below);
-      ImGui::TextColored(RED, "Red:    > %.0f%%", yellow_below);
-      ImGui::EndTooltip();
+      kit::Card card{base::strf("%s %.1f%% (2 秒均)", title, value)};
+      detail(card);
+      card.note(base::strf("绿 < %.0f%%  ·  黄 %.0f–%.0f%%  ·  红 > %.0f%%", ok_below, ok_below, warn_below, warn_below)).show();
     }
   }
 
   void DrawCPUIcon() {
-    DrawUsageIcon("C ", "CPU Usage", cpu.average,
-                  config::thresholds::CPU_GREEN, config::thresholds::CPU_YELLOW, []() {
-                    const sysmon::StaticInfo &info = sysmon::Monitor::instance().info();
-                    ImGui::TextDisabled("%d logical / %d physical", info.logical_cores, info.physical_cores);
-                    ImGui::TextDisabled("%s", info.cpu_model.c_str());
-                  });
+    DrawUsageIcon("C ", "CPU 占用", cpu.average, config::thresholds::CPU_GREEN, config::thresholds::CPU_YELLOW, [](kit::Card &c) {
+      const sysmon::StaticInfo &info = sysmon::Monitor::instance().info();
+      c.row("核数", base::strf("%d 逻辑 / %d 物理", info.logical_cores, info.physical_cores)).row("型号", info.cpu_model);
+    });
   }
 
   void DrawMemoryIcon() {
-    DrawUsageIcon("M ", "Memory Usage", mem.average,
-                  config::thresholds::MEM_GREEN, config::thresholds::MEM_YELLOW, []() {
-                    const sysmon::Monitor &monitor = sysmon::Monitor::instance();
-                    constexpr double GB = 1024.0 * 1024.0 * 1024.0;
-                    ImGui::TextDisabled("%.1f / %.0f GB", monitor.sample().mem_used_bytes / GB,
-                                        monitor.info().ram_total_bytes / GB);
-                  });
+    DrawUsageIcon("M ", "内存占用", mem.average, config::thresholds::MEM_GREEN, config::thresholds::MEM_YELLOW, [](kit::Card &c) {
+      const sysmon::Monitor &monitor = sysmon::Monitor::instance();
+      constexpr double GB = 1024.0 * 1024.0 * 1024.0;
+      c.row("已用", base::strf("%.1f / %.0f GB", monitor.sample().mem_used_bytes / GB, monitor.info().ram_total_bytes / GB));
+    });
   }
 
   void DrawNetworkIcon() {
     const NetworkStatus status = net.status();
-
-    // 按状态取色
-    ImVec4 color;
-    const char *icon;
-
-    switch (status) {
-    case NetworkStatus::Good:
-      color = GREEN;
-      icon = "NET";
-      break;
-    case NetworkStatus::Medium:
-      color = YELLOW;
-      icon = "NET";
-      break;
-    case NetworkStatus::Bad:
-      color = ImVec4(0.93f, 0.48f, 0.23f, 1.0f); // 橙
-      icon = "NET";
-      break;
-    case NetworkStatus::Offline:
-      color = RED;
-      icon = "NET";
-      break;
-    default:
-      color = kit::theme::kDim;
-      icon = "NET";
-      break;
-    }
-
-    ImGui::TextColored(color, "%s", icon);
-
+    ImGui::TextColored(StatusColor(status), "NET");
     if (ImGui::IsItemHovered()) {
-      ImGui::BeginTooltip();
-      ImGui::Text("Network: %s", GetStatusString(status));
-      ImGui::Separator();
-
+      kit::Card card{base::strf("网络 %s", StatusName(status))};
       for (size_t i = 0; i < app::kNetTargets.size(); ++i) {
         const app::NetTarget &t = app::kNetTargets[i];
         const int ping = net.ping[i].load(std::memory_order_relaxed);
-        if (ping >= 0) {
-          ImGui::Text("%s (%s): %d ms", t.name, t.host, ping);
-        } else {
-          ImGui::TextColored(RED, "%s (%s): Timeout", t.name, t.host);
-        }
+        card.row(base::strf("%s (%s)", t.name, t.host), ping >= 0 ? base::strf("%d ms", ping) : std::string("超时"));
       }
-
-      ImGui::Text("Best: %d ms", net.best());
-      ImGui::Separator();
-      ImGui::TextColored(GREEN, "Green:  < %dms", app::NetworkService::kGoodMs);
-      ImGui::TextColored(YELLOW, "Yellow: %d-%dms", app::NetworkService::kGoodMs, app::NetworkService::kMediumMs);
-      ImGui::TextColored(kit::theme::kBad, "Orange: > %dms", app::NetworkService::kMediumMs);
-      ImGui::TextColored(RED, "Red:    Offline");
-      ImGui::EndTooltip();
+      card.row("最快", base::strf("%d ms", net.best()))
+          .note(base::strf("绿 < %d ms  ·  黄 %d–%d ms  ·  橙 > %d ms  ·  红 离线", app::NetworkService::kGoodMs, app::NetworkService::kGoodMs, app::NetworkService::kMediumMs,
+                           app::NetworkService::kMediumMs))
+          .show();
     }
   }
 
   void DrawFPSIcon() {
     using namespace config::thresholds;
-
-    // FPS 与占用率相反: 越高越好, 所以阈值方向反过来
-    const ImVec4 color = fps.average >= FPS_GREEN ? GREEN : (fps.average >= FPS_YELLOW ? YELLOW : RED);
-
+    // FPS 与占用率相反: 越高越好, 档色按负值走同一个 grade
     ImGui::TextDisabled("F ");
     ImGui::SameLine(0, 0);
-    ImGui::TextColored(color, "%2.0f", std::min(fps.average, 99.0f));
-
-    if (ImGui::IsItemHovered()) {
-      ImGui::BeginTooltip();
-      ImGui::Text("FPS: %.1f (2s avg)", fps.average);
-      ImGui::TextDisabled("Window: %.0f x %.0f · %s", ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y, backend);
-      ImGui::Separator();
-      ImGui::TextColored(GREEN, "Green:  >= %.0f", FPS_GREEN);
-      ImGui::TextColored(YELLOW, "Yellow: %.0f-%.0f", FPS_YELLOW, FPS_GREEN);
-      ImGui::TextColored(RED, "Red:    < %.0f", FPS_YELLOW);
-      ImGui::Separator();
-      ImGui::TextDisabled("Configuration:");
-      ImGui::Text("TARGET_FPS:   %.1f", TARGET_FPS);
-      ImGui::Text("HIGH_FPS_ON_EVENTS: %s", HIGH_FPS_ON_EVENTS ? "Enabled" : "Disabled");
-      ImGui::Text("VSYNC_ENABLE:  %s", VSYNC_ENABLE ? "Enabled" : "Disabled");
-      ImGui::Separator();
-      ImGui::TextDisabled("To modify: cpp/include/gui/shell/Config.hpp");
-      ImGui::EndTooltip();
-    }
+    ImGui::TextColored(grade(-fps.average, -FPS_GREEN, -FPS_YELLOW), "%2.0f", std::min(fps.average, 99.0f));
+    if (ImGui::IsItemHovered())
+      kit::Card{base::strf("帧率 %.1f (2 秒均)", fps.average)}
+          .row("窗口", base::strf("%.0f × %.0f · %s", ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y, backend))
+          .row("目标帧率", base::strf("%.1f", TARGET_FPS))
+          .row("事件提帧", HIGH_FPS_ON_EVENTS ? "开" : "关")
+          .row("垂直同步", VSYNC_ENABLE ? "开" : "关")
+          .note(base::strf("绿 ≥ %.0f  ·  黄 %.0f–%.0f  ·  红 < %.0f", FPS_GREEN, FPS_YELLOW, FPS_GREEN, FPS_YELLOW))
+          .note("改配置: cpp/include/gui/shell/Config.hpp")
+          .show();
   }
 
-  const char *GetStatusString(NetworkStatus status) {
+  // 网络档: 好 绿 / 一般 黄 / 差 橙 (提醒与坏的中点) / 离线 红 / 未知 淡
+  static ImVec4 StatusColor(NetworkStatus status) {
+    using namespace kit::theme;
     switch (status) {
     case NetworkStatus::Good:
-      return "Good";
+      return kOk;
     case NetworkStatus::Medium:
-      return "Medium";
+      return kWarn;
     case NetworkStatus::Bad:
-      return "Poor";
+      return ImVec4((kWarn.x + kBad.x) * 0.5f, (kWarn.y + kBad.y) * 0.5f, (kWarn.z + kBad.z) * 0.5f, 1.0f);
     case NetworkStatus::Offline:
-      return "Offline";
+      return kBad;
     default:
-      return "Unknown";
+      return kDim;
+    }
+  }
+  static const char *StatusName(NetworkStatus status) {
+    switch (status) {
+    case NetworkStatus::Good:
+      return "良好";
+    case NetworkStatus::Medium:
+      return "一般";
+    case NetworkStatus::Bad:
+      return "较差";
+    case NetworkStatus::Offline:
+      return "离线";
+    default:
+      return "未知";
     }
   }
 };

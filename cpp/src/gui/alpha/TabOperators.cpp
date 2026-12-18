@@ -184,12 +184,12 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   const bool running = svc.busy();
 
   // ==========================================================================
-  // 1. 张量 [times × assets] + Run / Cancel + 进度
+  // 1. 张量 [times × assets] + 运行 / 停止 + 进度
   // ==========================================================================
-  ImGui::TextColored(kit::kHead, "1. Tensor:");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(80);
-  ImGui::InputInt("Times", &ui.req.times, 0);
+  ImGui::TextColored(kit::theme::kAcc, "1. 张量");
+  ImGui::SameLine(0, kit::em(1.0f));
+  ImGui::SetNextItemWidth(kit::em(5.0f));
+  ImGui::InputInt("时间", &ui.req.times, 0);
   if (ImGui::IsItemHovered())
     kit::tip("时间轴长度 (无单位)\n"
              "• 自动取整到 %d 的倍数\n"
@@ -198,8 +198,8 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   ImGui::SameLine();
   ImGui::Text("×");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(70);
-  ImGui::InputInt("Assets", &ui.req.A, 0);
+  ImGui::SetNextItemWidth(kit::em(4.5f));
+  ImGui::InputInt("资产", &ui.req.A, 0);
   if (ImGui::IsItemHovered())
     kit::tip("资产轴宽度\n"
              "• GPU 后端一线程一资产, 设计点 5000\n"
@@ -227,21 +227,19 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
 
   if (running)
     ImGui::BeginDisabled();
-  if (kit::primary("Run", ImVec2(60, 0)))
+  if (kit::primary("运行", kit::btn_size()))
     action = 1;
   if (running)
     ImGui::EndDisabled();
   ImGui::SameLine();
   if (!running)
     ImGui::BeginDisabled();
-  if (ImGui::Button("Cancel", ImVec2(60, 0)))
+  if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
     action = -1;
   if (!running)
     ImGui::EndDisabled();
 
-  ImGui::SameLine();
-  ImGui::Text("Status:");
-  ImGui::SameLine();
+  ImGui::SameLine(0, kit::em(1.0f));
   const int done = static_cast<int>(svc.done.load(std::memory_order_relaxed)), total = static_cast<int>(svc.total.load(std::memory_order_relaxed)),
             failed = svc.failed();
   switch (st) {
@@ -263,9 +261,9 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   }
   ImGui::SameLine();
   if (const char *gname = factor::gpu::device_name())
-    ImGui::TextDisabled("| GPU: %s", gname);
+    ImGui::TextDisabled("· GPU %s", gname);
   else
-    ImGui::TextDisabled("| GPU: off (无 CUDA 设备或未编译: cmake -DGPU_BACKEND=CUDA)");
+    ImGui::TextDisabled("· GPU 关 (无 CUDA 设备或未编译: cmake -DGPU_BACKEND=CUDA)");
 
   ImGui::Separator();
 
@@ -287,18 +285,18 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
     return (int)std::count_if(s_rows.begin(), s_rows.end(), [a](const app::OperatorRow &r) { return r.classified && r.A == a; });
   };
 
-  ImGui::TextColored(kit::kHead, "2. Operators:");
-  ImGui::SameLine();
+  ImGui::TextColored(kit::theme::kAcc, "2. 算子");
+  ImGui::SameLine(0, kit::em(1.0f));
   const int n_eval = (int)std::count_if(s_rows.begin(), s_rows.end(), [](const app::OperatorRow &r) { return !r.classified; });
   ImGui::Text("%d (SELF %d / ALL %d / GROUP %d + 评估 %d)", n, count_A(factor::A::SELF), count_A(factor::A::ALL), count_A(factor::A::GROUP),
               n_eval);
   if (st != base::Phase::Idle) {
     ImGui::SameLine();
-    ImGui::TextDisabled(from_json ? "(from operators.json: %d × %d)" : "(last run: %d × %d)", cur.times, cur.A);
+    ImGui::TextDisabled(from_json ? "(读自 operators.json: %d × %d)" : "(上次运行: %d × %d)", cur.times, cur.A);
     if (from_json && ImGui::IsItemHovered())
       kit::tip("表内容来自上次跑完落盘的 operators.json\n"
                "• 本进程没算; 静态列已逐行校验过\n"
-               "• 按 Run 才重算, 跑完覆盖该文件");
+               "• 按运行才重算, 跑完覆盖该文件");
   }
 
   // 列宽贴合: 发布代变了 (限速 0.5s) → 连发 2 帧 AutoAll (全行每帧都提交, 测量完整, 不必像 TabTable 那样等 clipper)

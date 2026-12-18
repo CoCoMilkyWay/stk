@@ -141,7 +141,7 @@ void sort_rows(std::vector<size_t> &order, const kit::SheetSort &s, int c0, cons
 //      等 = 成分个股的算术平均, 加 = 整体法 Σ分子 / Σ总市值; 篮子自己的权重 = 名后缀 (按持仓权, 随价漂移) ----
 const kit::SheetCol kWeighHead = {"权", "权 = 本行估值 / 两融按的权重\n"
                                         "• 等 = 等权, 加 = 总市值加权\n"
-                                        "• 按下色 = 已切换, Clear 回默认"};
+                                        "• 按下色 = 已切换, 清空回默认"};
 features::pool::Weight other_weight(features::pool::Weight w) { return w == features::pool::kWeightEq ? features::pool::kWeightCap : features::pool::kWeightEq; }
 // 钮先于行的 Selectable / TreeNode (跨全列) 交, 悬停归它 (同星格)
 void weigh_cell(LinesState &ui, const LinesRow &h) {
@@ -903,7 +903,7 @@ void RenderLinesSheet(const LinesCtx &c) {
   group_bar(pd, ui.cat[c.page]);
   page_tool(pd.tool, ui);
   ImGui::SameLine();
-  ImGui::TextColored(kit::kHead, "%s", kPickMarks[pd.pick]);
+  ImGui::TextColored(kit::theme::kAcc, "%s", kPickMarks[pd.pick]);
   if (ImGui::IsItemHovered())
     kit::tip("%s", pick_tip(c.page).c_str());
   table(c);

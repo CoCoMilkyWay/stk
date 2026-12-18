@@ -22,8 +22,8 @@ namespace features::gui {
 void RenderScope(state::SharedData &data);
 
 // ---- 状态面 (阶段名/颜色走 gui/shell/Tasks.hpp TextPhase) ----
-// Row: Recompute | Cancel | Status: xxx (unit done/total); 输入齐 (can_compute) 且不忙才可 Recompute.
-// 返回值: 1 = Recompute 按下, -1 = Cancel 按下, 0 = 无 (三个流式分析页同一行, 页面自己的主语接在其后)
+// 一行: 重算 | 停止 | 阶段 (unit done/total); 输入齐 (can_compute) 且不忙才可重算, 忙时才可停止.
+// 返回值: 1 = 重算, -1 = 停止, 0 = 无 (三个流式分析页同一行, 页面自己的主语接在其后)
 int RenderStreamControl(const base::Progress &st, bool can_compute, const char *unit);
 // 列名 + (库 层): "code  (lib level)" (列可跨库跨层)
 std::string ColLabel(const state::SharedData &data, const ColRef &c);
@@ -53,11 +53,11 @@ struct AutoFit {
 ImVec4 GetMinMaxColor(float val);    // |val| > 100 红
 ImVec4 GetZeroPctColor(float pct);   // ≥10% 红, ≥5% 黄
 ImVec4 GetNanInfPctColor(float pct); // ≥1% 红, >0 黄
-// 一行账目: Zero/NaN/±Inf (计数 + 着色百分比) + Min/Max
+// 一行账目: 无效 / 零 / NaN / ±Inf (计数 + 着色百分比) + 最小 / 最大
 void RenderIntegrity(const Integrity &it);
 
 // ---- 绘图 ----
-// 高亮线 (焦点/hover 置顶): 白描边 + cyan
+// 高亮线 (焦点/hover 置顶): 亮白描边 + 点睛色
 void PlotHighlightLine(const float *x, const float *y, size_t n);
 template <class Pdf>
 void PlotHighlightLine(const Pdf &p) { PlotHighlightLine(p.x.data(), p.y.data(), p.n_pts); }

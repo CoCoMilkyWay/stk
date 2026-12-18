@@ -32,10 +32,9 @@ namespace market::gui {
 namespace {
 
 constexpr ImVec4 kExchCol[rule::kExchCount] = {{0.0f, 0.6f, 0.5f, 1.0f}, {0.0f, 0.4f, 0.8f, 1.0f}, {0.8f, 0.5f, 0.1f, 1.0f}}; // 交易所色 [Exch]
-constexpr ImVec4 kStCol(0.95f, 0.3f, 0.3f, 1.0f);                                                                             // ST 标
-constexpr ImVec4 kDimCol(0.6f, 0.6f, 0.6f, 1.0f);                                                                             // 退市标
-constexpr ImVec4 kHoverCol(0.3f, 0.3f, 0.4f, 0.3f);                                                                           // 悬停列的格底 (Statistics 页)
-constexpr ImVec4 kSecCol(0.4f, 0.7f, 1.0f, 1.0f);                                                                             // 截面分析的节标题
+constexpr ImVec4 kStCol = kit::theme::kBad;                                                                                   // ST 标
+constexpr ImVec4 kDimCol = kit::theme::kSub;                                                                                  // 退市标
+constexpr ImVec4 kHoverCol = kit::theme::fade(kit::theme::kSel, 0.6f);                                                        // 悬停列的格底 (统计页)
 constexpr float kSplit = 0.65f;                                                                                               // 左右分栏比 (表 : 右栏)
 
 // 在市时长 (ipo_date → out_date 或今天), 分解成 年 / 月 / 日
@@ -408,9 +407,9 @@ const Column kCols[] = {
      [](const Row &, double v) {
        if (std::isnan(v))
          return kit::num_none();
-       const ImVec4 color = v >= 99.9   ? ImVec4(0.3f, 0.95f, 0.4f, 1.0f)
-                            : v >= 95.0 ? ImVec4(1.0f, 1.0f, 0.0f, 1.0f)
-                                        : ImVec4(1.0f, 0.5f, 0.0f, 1.0f);
+       const ImVec4 color = v >= 99.9   ? kit::theme::kOk
+                            : v >= 95.0 ? kit::theme::kWarn
+                                        : kit::theme::kBad;
        return kit::num_cell(color, "%.1f%%", v);
      },
      [](const Row &r) {
@@ -488,7 +487,7 @@ void sync_view(AssetState &state, const data::asset::Asset &asset, const data::a
 
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
 void filter_bar(AssetState &state, const std::vector<data::asset::Item> &assets, const data::asset::StockInfos &stock_info) {
-  ImGui::SetNextItemWidth(250.0f);
+  ImGui::SetNextItemWidth(kit::em(15.5f));
   if (ImGui::InputTextWithHint("##Search", "Search code/name/initials...", state.search_buf.data(), state.search_buf.size()))
     state.filter.search = state.search_buf.data();
 
@@ -509,7 +508,7 @@ void filter_bar(AssetState &state, const std::vector<data::asset::Item> &assets,
       o.emplace_back(code, name.empty() ? code : name);
   });
   ImGui::SameLine();
-  kit::filter::MultiSelectCombo("Industry##IndFilter", state.industries.val, state.filter.industry);
+  kit::filter::MultiSelectCombo("行业##IndFilter", state.industries.val, state.filter.industry);
 
   ImGui::SameLine();
   ImGui::TextDisabled("%zu / %zu", state.cells.val().ids.size(), assets.size());
@@ -662,18 +661,18 @@ void numeric_analysis(const data::asset::Asset &asset_data, const data::asset::S
   }
 
   if (values.empty()) {
-    ImGui::Text("No valid data");
+    ImGui::TextDisabled("无有效数据");
     return;
   }
 
-  ImGui::TextColored(kSecCol, "Board Statistics");
+  kit::section("板块统计");
   if (ImGui::BeginTable("BoardStatsTable", 5,
                         kit::kSheetFlags | ImGuiTableFlags_NoSavedSettings)) {
-    ImGui::TableSetupColumn("Board");
-    ImGui::TableSetupColumn("Mean");
-    ImGui::TableSetupColumn("Median");
-    ImGui::TableSetupColumn("StdDev");
-    ImGui::TableSetupColumn("Count");
+    ImGui::TableSetupColumn("板块");
+    ImGui::TableSetupColumn("均值");
+    ImGui::TableSetupColumn("中位");
+    ImGui::TableSetupColumn("标准差");
+    ImGui::TableSetupColumn("只数");
     kit::head_row();
     for (auto &[board, v] : by_board(codes, values)) {
       std::ranges::sort(v);
@@ -693,9 +692,7 @@ void numeric_analysis(const data::asset::Asset &asset_data, const data::asset::S
     ImGui::EndTable();
   }
 
-  ImGui::Spacing();
-
-  ImGui::TextColored(kSecCol, "Distribution (Outliers Removed)");
+  kit::section("分布  ·  去首尾各 5%");
   std::vector<float> kept = values; // 升序, 去首尾各 5%
   std::ranges::sort(kept);
   if (const size_t cut = kept.size() / 20; kept.size() > 2 * cut + 1)
@@ -721,30 +718,30 @@ void numeric_analysis(const data::asset::Asset &asset_data, const data::asset::S
     }
     const float ymax = std::max(*std::max_element(hy.begin(), hy.end()), *std::max_element(pdf.begin(), pdf.end())) * 1.15f;
 
-    if (ImPlot::BeginPlot("##Distribution", ImVec2(-1, 350))) {
-      ImPlot::SetupAxes("Value", "Density");
+    if (ImPlot::BeginPlot("##Distribution", ImVec2(-1, kit::em(22.0f)))) {
+      ImPlot::SetupAxes("值", "密度");
       ImPlot::SetupAxisLimits(ImAxis_X1, lo, hi, ImPlotCond_Always);
       ImPlot::SetupAxisLimits(ImAxis_Y1, 0, ymax, ImPlotCond_Always);
       ImPlot::SetupAxis(ImAxis_Y2, "CDF", ImPlotAxisFlags_AuxDefault);
       ImPlot::SetupAxisLimits(ImAxis_Y2, 0, 1.05, ImPlotCond_Always);
-      ImPlot::SetNextFillStyle(ImVec4(0.5f, 0.7f, 1.0f, 0.4f));
-      ImPlot::PlotBars("Histogram", hx.data(), hy.data(), kBins, bin * 0.9);
-      ImPlot::SetNextLineStyle(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), 2.5f);
-      ImPlot::PlotLine("Fitted PDF", cx.data(), pdf.data(), kCurve);
+      ImPlot::SetNextFillStyle(kit::theme::fade(kit::theme::kGrab, 0.4f));
+      ImPlot::PlotBars("直方", hx.data(), hy.data(), kBins, bin * 0.9);
+      ImPlot::SetNextLineStyle(kit::kStratCol, 2.0f);
+      ImPlot::PlotLine("拟合正态 PDF", cx.data(), pdf.data(), kCurve);
       ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
-      ImPlot::SetNextLineStyle(ImVec4(0.2f, 0.8f, 0.2f, 1.0f), 2.5f);
-      ImPlot::PlotLine("Empirical CDF", cx.data(), cdf.data(), kCurve);
+      ImPlot::SetNextLineStyle(kit::theme::kAcc, 2.0f);
+      ImPlot::PlotLine("经验 CDF", cx.data(), cdf.data(), kCurve);
       ImPlot::EndPlot();
     }
   }
 
-  ImGui::Spacing();
-  const float half = ImGui::GetContentRegionAvail().x * 0.48f;
+  kit::section("两端");
+  const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
   std::vector<size_t> rank(values.size()); // 值降序
   std::iota(rank.begin(), rank.end(), size_t{0});
   std::ranges::stable_sort(rank, std::greater{}, [&](size_t i) { return values[i]; });
   const auto top = [&](const char *id, const char *title, const ImVec4 &c, bool desc) {
-    begin_panel(id, kit::Tone::Light, ImVec2(half, 250));
+    begin_panel(id, kit::Tone::Light, ImVec2(half, kit::em(15.5f)));
     ImGui::TextColored(c, "%s", title);
     for (size_t k = 0, n = std::min<size_t>(10, rank.size()); k < n; ++k) {
       const size_t i = rank[desc ? k : rank.size() - 1 - k];
@@ -752,9 +749,9 @@ void numeric_analysis(const data::asset::Asset &asset_data, const data::asset::S
     }
     kit::end_panel();
   };
-  top("Top10", "Top 10", ImVec4(0.4f, 1.0f, 0.4f, 1.0f), true);
+  top("Top10", "最高 10", kit::kUp, true);
   ImGui::SameLine();
-  top("Bottom10", "Bottom 10", ImVec4(1.0f, 0.4f, 0.4f, 1.0f), false);
+  top("Bottom10", "最低 10", kit::kDn, false);
 }
 
 // 饼图: 各类的只数
@@ -778,33 +775,32 @@ void category_analysis(const data::asset::Asset &asset_data, const data::asset::
     codes.push_back(r.a.asset_code);
   }
   if (categories.empty()) {
-    ImGui::Text("No valid data");
+    ImGui::TextDisabled("无有效数据");
     return;
   }
 
-  ImGui::TextColored(kSecCol, "Overall Distribution");
-  pie("##OverallPie", counts_of(categories), 250, 0.4);
-  ImGui::Spacing();
+  kit::section("全体");
+  pie("##OverallPie", counts_of(categories), kit::em(15.5f), 0.4);
 
-  ImGui::TextColored(kSecCol, "Board Breakdown");
+  kit::section("分板块");
   constexpr int kPerRow = 2;
-  const float w = ImGui::GetContentRegionAvail().x / kPerRow - 10;
+  const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / kPerRow;
   size_t i = 0;
   for (const auto &[board, cs] : by_board(codes, categories)) {
     if (i % kPerRow != 0)
       ImGui::SameLine();
-    begin_panel(("BoardPie_" + std::to_string(i++)).c_str(), kit::Tone::Light, ImVec2(w, 220));
-    ImGui::Text("%s", board.c_str());
-    pie("##BoardPie", counts_of(cs), 180, 0.35);
+    begin_panel(("BoardPie_" + std::to_string(i++)).c_str(), kit::Tone::Light, ImVec2(w, kit::em(14.0f)));
+    ImGui::TextDisabled("%s", board.c_str());
+    pie("##BoardPie", counts_of(cs), kit::em(11.0f), 0.35);
     kit::end_panel();
   }
 }
 
-// 截面分析: 表格里点中的列 (Statistics 页), 按列的种类分派
+// 截面分析: 表格里点中的列 (统计页), 按列的种类分派
 void cross_section(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, const AssetState &asset_state, const Frame &quotes) {
   const int ci = asset_state.selected_column_idx;
   if (ci < 0) {
-    ImGui::TextWrapped("Click on any cell to view cross-section analysis.");
+    ImGui::TextDisabled("点表里任一格: 看该列的截面分析");
     return;
   }
   assert(ci < kNumCols);
@@ -834,7 +830,7 @@ void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &st
   const std::vector<data::asset::Item> &assets = asset.items;
   // 每资产统计由扫描一次算好 (见 ScanService::run), 这里只等它到位
   if (asset.asset_stats.size() != assets.size()) {
-    ImGui::TextDisabled("Waiting for database scan...");
+    ImGui::TextDisabled("等扫描…");
     return;
   }
   assert(mk.started());
@@ -842,7 +838,7 @@ void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &st
   const std::vector<base::Ymd> days = IntraDays(mk, asset_state.stock.chart.intraday); // 走势列的日轴 = 右栏日内档
   sync_view(asset_state, asset, stock_info, mk, days);                                 // 过滤条的列出数也读它
 
-  // 左 = 过滤条 + 资产表, 右 = Quotes / Statistics
+  // 左 = 过滤条 + 资产表, 右 = 行情 / 统计
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float left = asset_state.show_right_panel ? avail.x * kSplit : avail.x;
   begin_panel("LeftTable", kit::Tone::Mid, ImVec2(left, avail.y), ImGuiWindowFlags_HorizontalScrollbar);
@@ -855,7 +851,7 @@ void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &st
     ImGui::SameLine();
     begin_panel("RightPanel", kit::Tone::Mid, ImVec2(0, avail.y), 0, kit::kPanelPadTight);
     if (ImGui::BeginTabBar("##RightPanel")) {
-      if (ImGui::BeginTabItem("Quotes")) {
+      if (ImGui::BeginTabItem("行情")) {
         asset_state.quotes_page = true;
         // 键 = asset_id (== 全局 id)
         Want(mk, asset_state.stock, asset_state.selected_asset >= 0 ? static_cast<uint32_t>(asset_state.selected_asset) : Ref::kNone);
@@ -869,7 +865,7 @@ void RenderTabAsset(data::asset::Asset &asset, const data::asset::StockInfos &st
         RenderStockPanel(mk, asset_state.stock, title);
         ImGui::EndTabItem();
       }
-      if (ImGui::BeginTabItem("Statistics")) {
+      if (ImGui::BeginTabItem("统计")) {
         asset_state.quotes_page = false;
         cross_section(asset, stock_info, asset_state, quotes);
         ImGui::EndTabItem();

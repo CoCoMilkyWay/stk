@@ -2,6 +2,7 @@
 
 // 表格格内迷你图 (Features 预览 Dist / PSD 列, Factors 因子表 rIC / alpha 分布列 / 分层列, 行情各表走势列共用)
 
+#include "gui/kit/Palette.hpp"
 #include "imgui.h"
 
 #include <algorithm>
@@ -11,9 +12,8 @@
 #include <span>
 #include <vector>
 
-inline constexpr float kSparkWidth = 96.0f;                 // 迷你图列宽 (px)
-inline const ImVec4 kSparkPosColor{1.0f, 0.3f, 0.3f, 1.0f}; // 分布: x > 0 段 / 柱: y > 0 (红)
-inline const ImVec4 kSparkNegColor{0.2f, 0.8f, 0.4f, 1.0f}; // 分布: x < 0 段 / 柱: y < 0 (绿)
+inline float spark_width() { return ImGui::GetFontSize() * 6.0f; }                                                 // 迷你图列宽 (6 字宽)
+inline ImVec2 spark_tip_size() { return ImVec2(ImGui::GetFontSize() * 22.5f, ImGui::GetFontSize() * 12.5f); } // 悬停放大图 (格内迷你图的悬停卡)
 
 // 迷你图占位: 当前光标处 size 大小, 不占交互项 (表格整行 Selectable 的选中 / 悬停高亮照旧); 光标前进 size.
 //   返回是否悬停: 格本身 (行的跨全列项须 AllowOverlap) 或按格的矩形 (裁到当前裁剪区, 滚出可见区的不算)
@@ -88,8 +88,8 @@ inline bool sparkline(const float *xs, const float *ys, int n, ImVec2 size,
 //   base [日] (空 = 全段以 0 为界) = 各日 (seps 切开的段) 红绿的分界值: 每日以当天开盘处为界 (淡横线标出), 高于红 / 低于绿.
 //   悬停 → 鼠标处最近的可算点画淡竖线, 返回其下标 (调用方出提示); 否则 −1
 inline int sparkzero(std::span<const double> xs, std::span<const double> ys, double x0, double x1, std::span<const double> seps, ImVec2 size,
-                     std::span<const uint8_t> gray = {}, std::span<const double> base = {}, const ImVec4 &pos_color = kSparkPosColor,
-                     const ImVec4 &neg_color = kSparkNegColor) {
+                     std::span<const uint8_t> gray = {}, std::span<const double> base = {}, const ImVec4 &pos_color = kit::kUp,
+                     const ImVec4 &neg_color = kit::kDn) {
   assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()) && (base.empty() || base.size() == seps.size() + 1));
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
   const bool hov = spark_hover(size);

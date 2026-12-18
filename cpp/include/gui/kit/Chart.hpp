@@ -3,6 +3,7 @@
 // 图的件 (各页的 ImPlot 图同一份): 线尾小字, 虚线, 现价十字, 刻度区定尺, 蜡烛, 图内提示, 图内刻度字, 细框图 / 小号字; 色见 Palette.hpp, 日轴与 x 视野见 DayAxis.hpp
 
 #include "gui/kit/Palette.hpp"
+#include "gui/kit/Theme.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // ImPlotTicker (刻度区定尺 / 图内刻度字)
@@ -86,7 +87,7 @@ inline void draw_now_cross(const NowCross &c, float scale, float right) {
   const float fs = ImGui::GetFontSize() * scale;
   const ImVec2 pos = ImPlot::GetPlotPos(), psz = ImPlot::GetPlotSize();
   const float top = pos.y, bottom = pos.y + psz.y, px = std::round(c.at.x) + 0.5f, py = std::round(c.at.y) + 0.5f;
-  const ImU32 ink = IM_COL32(17, 17, 17, 255);
+  const ImU32 ink = ImGui::GetColorU32(theme::kInk);
   ImPlot::PushPlotClipRect();
   dash(dl, ImVec2(pos.x, py), ImVec2(pos.x + psz.x, py), c.col);
   dash(dl, ImVec2(px, top), ImVec2(px, bottom), c.col);
@@ -200,25 +201,25 @@ inline void y_ticks_inside(ImAxis ax = ImAxis_Y1, ImU32 col = 0, bool left = fal
                   k.LabelSize);
   ImPlot::PopPlotClipRect();
 }
-// 细框图 (Alpha→Inspect 各图 / 分层图同一身): 刻度在图外 (轴设 kAxisThin: 无轴名), 绘图区 1px 淡描边 (kBorderAlpha) + 底比窗口底略亮 (kCardTint),
-//   网格淡到 kGridAlpha (数据为主), 无外框底色, 窄边距. 构造 push, 析构 pop, 包住 BeginPlot / EndPlot (子图则包住 BeginSubplots / EndSubplots; setup 锁定时才读边距)
+// 图的底子 (全部 ImPlot 图; Gui.cpp ApplyTheme 设为全局缺省): 绘图区比窗口底亮 kPlotTint, 网格淡到 kGridAlpha (数据为主), 图框透明
+inline constexpr float kPlotTint = 0.02f, kGridAlpha = 0.12f;
+// 细框图 (Alpha→Inspect 各图 / 分层图同一身): 刻度在图外 (轴设 kAxisThin: 无轴名), 绘图区 1px 描边 (kBorderAlpha) + 底再亮一档 (kCardTint), 窄边距.
+//   构造 push, 析构 pop, 包住 BeginPlot / EndPlot (子图则包住 BeginSubplots / EndSubplots; setup 锁定时才读边距)
 // 刻度 / 标题 / 图例 / 标注小一号 (kThinFont): ImPlot 在 SetupFinish 量并画刻度 (含标题占位), 在 EndPlot 画标题 / 图例 / 标注 → 两处各包小号字
 //   (thin_setup 替 SetupFinish, 须在首个 item 前显式调; thin_end 替 EndPlot); 其间的图内自绘文字与悬停提示照常字号
 inline constexpr ImPlotAxisFlags kAxisThin = ImPlotAxisFlags_NoLabel;
-inline constexpr float kCardTint = 0.035f, kGridAlpha = 0.125f, kBorderAlpha = 0.25f, kThinFont = 0.8f;
+inline constexpr float kCardTint = 0.035f, kBorderAlpha = 0.25f, kThinFont = 0.8f;
 struct ThinPlot {
   ThinPlot() {
     const ImVec4 txt = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2.0f, 1.0f));
     ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2.0f, 1.0f));
     ImPlot::PushStyleVar(ImPlotStyleVar_PlotBorderSize, 1.0f);
-    ImPlot::PushStyleColor(ImPlotCol_FrameBg, ImVec4(0, 0, 0, 0));
     ImPlot::PushStyleColor(ImPlotCol_PlotBg, ImVec4(1, 1, 1, kCardTint));
     ImPlot::PushStyleColor(ImPlotCol_PlotBorder, ImVec4(txt.x, txt.y, txt.z, kBorderAlpha));
-    ImPlot::PushStyleColor(ImPlotCol_AxisGrid, ImVec4(txt.x, txt.y, txt.z, kGridAlpha));
   }
   ~ThinPlot() {
-    ImPlot::PopStyleColor(4);
+    ImPlot::PopStyleColor(2);
     ImPlot::PopStyleVar(3);
   }
   ThinPlot(const ThinPlot &) = delete;

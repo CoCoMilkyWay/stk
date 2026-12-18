@@ -158,7 +158,7 @@ void session_row(const state::SharedData &data, Ui &s, const app::Scope &active_
       s.message = std::move(err);
   };
   ImGui::BeginDisabled(!can_new);
-  if (ImGui::Button("新建", btn()))
+  if (ImGui::Button("新建", btn_size()))
     begin_session(false);
   ImGui::EndDisabled();
   tip(why_not ? why_not
@@ -166,7 +166,7 @@ void session_row(const state::SharedData &data, Ui &s, const app::Scope &active_
                 "资产轴与标签就绪才开得成; 停着的会话已存盘, 换下也能再载入");
   ImGui::SameLine();
   ImGui::BeginDisabled(!can_new);
-  if (ImGui::Button("自检", btn()))
+  if (ImGui::Button("自检", btn_size()))
     begin_session(true);
   ImGui::EndDisabled();
   tip(why_not ? why_not
@@ -175,7 +175,7 @@ void session_row(const state::SharedData &data, Ui &s, const app::Scope &active_
   ImGui::SameLine();
   const bool can_out = !m.live() && m.idle() && !bench_busy(s) && has_hold && has_leaves && has_ops;
   ImGui::BeginDisabled(!can_out);
-  if (ImGui::Button("样例", btn())) {
+  if (ImGui::Button("样例", btn_size())) {
     if (!s.output)
       s.output = std::make_unique<agent::app::Output>();
     s.output->start(data, active_sc, o.gate, use_gpu(s));
@@ -185,7 +185,7 @@ void session_row(const state::SharedData &data, Ui &s, const app::Scope &active_
       "候选进 agent/test 目录, 不落全局记录, finish 只查门槛; ask_human 自动作答");
   ImGui::SameLine();
   ImGui::BeginDisabled(m.live() || !m.idle() || bench_busy(s));
-  if (ImGui::Button("载入", btn())) {
+  if (ImGui::Button("载入", btn_size())) {
     m.log.flush();
     s.saved = SavedSessions(active_sc);
     ImGui::OpenPopup("##saved");
@@ -202,7 +202,7 @@ void session_row(const state::SharedData &data, Ui &s, const app::Scope &active_
                                          : llm_not;
   const bool can_resume = m.phase() == Phase::Pause && m.idle() && !resume_not;
   ImGui::BeginDisabled(!can_resume);
-  if (ImGui::Button("继续", btn())) {
+  if (ImGui::Button("继续", btn_size())) {
     const bool gpu = use_gpu(s);
     if (!app::catalog::ready(data, m.setup.sc, gpu)) {
       s.message = "资产轴未就绪 (先在 Database 页扫描) 或标签库未建";
@@ -221,19 +221,19 @@ void session_row(const state::SharedData &data, Ui &s, const app::Scope &active_
   });
   ImGui::SameLine();
   ImGui::BeginDisabled(m.phase() != Phase::Choose);
-  if (kit::primary("交答案", btn()))
+  if (kit::primary("交答案", btn_size()))
     m.answer();
   ImGui::EndDisabled();
   tip("agent 用 ask_human 提问时可用: 把选好的答案与附言交给 agent, 接着执行余下的调用");
   ImGui::SameLine();
   ImGui::BeginDisabled(!m.live());
-  if (ImGui::Button("停止", btn()))
+  if (ImGui::Button("停止", btn_size()))
     m.cancel();
   ImGui::EndDisabled();
   tip("立即停下: 在收的回复作废 (继续即重发本条); 在跑的调用作废 (落了文件的回测删掉候选; 在等你答的 ask_human 记为没答); 之后可继续 / 回退");
   ImGui::SameLine();
   ImGui::BeginDisabled(m.phase() != Phase::Pause || !m.idle());
-  if (ImGui::Button("关闭", btn()))
+  if (ImGui::Button("关闭", btn_size()))
     m.close();
   ImGui::EndDisabled();
   tip("放下这段停着的会话 (已存盘, 可再载入); 作用域与特征 / 算子的勾选随之解锁");
@@ -332,7 +332,7 @@ void tools_bar(const app::Tally &c) {
     char label[32];
     std::snprintf(label, sizeof(label), "%s %.0f%%", app::def(k).cn, pct(per[k]));
     if (const float tw = ImGui::CalcTextSize(label).x; tw + 4.0f <= x - k0)
-      dl->AddText(ImVec2((k0 + x - tw) * 0.5f, p0.y), IM_COL32(20, 20, 20, 255), label);
+      dl->AddText(ImVec2((k0 + x - tw) * 0.5f, p0.y), ImGui::GetColorU32(kit::theme::kInk), label);
     if (k0 > p0.x)
       dl->AddLine(ImVec2(k0, p0.y), ImVec2(k0, p0.y + h), ImGui::GetColorU32(ImGuiCol_WindowBg), 2.0f);
   }
@@ -358,7 +358,7 @@ void tools_bar(const app::Tally &c) {
       ImGui::TableNextColumn(), std::snprintf(b, sizeof(b), "%.0f%%", pct(n)), right(col, b);
       ImGui::TableNextColumn(), std::snprintf(b, sizeof(b), "%d", fail), right(fail ? bad : dim, b);
     };
-    row(kColHead, "全部", "", all, c.failed());
+    row(kit::theme::kAcc, "全部", "", all, c.failed());
     for (const agent::app::Cat k : agent::app::kVals<agent::app::Cat>) {
       if (per[k] == 0)
         continue;
@@ -811,7 +811,7 @@ void summary_block(const agent::app::Mine &m, const Frame &fr) {
   const auto row = [&](size_t i) {
     const app::Result &r = *hits[i];
     ImGui::Bullet();
-    ImGui::TextColored(kColHead, "%s  %s", r.name.c_str(), r.name_cn.c_str());
+    ImGui::TextColored(kit::theme::kAcc, "%s  %s", r.name.c_str(), r.name_cn.c_str());
     ImGui::SameLine();
     result_line(in, r);
   };
@@ -1029,7 +1029,7 @@ void results_table(Ui &s, const View &v) {
     const app::Result &r = results[ix[k]];
     ImGui::TableNextColumn();
     if (v.staged.contains(r.file))
-      ImGui::TextColored(kColHead, "●");
+      ImGui::TextColored(kit::theme::kAcc, "●");
     ImGui::TableNextColumn();
     ImGui::PushID(r.file.c_str());
     if (ImGui::Selectable(r.name.c_str(), s.pick == r.file, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
@@ -1072,7 +1072,7 @@ void results_table(Ui &s, const View &v) {
   if (s.pick_log_of != s.pick)
     s.pick_log = v.desk.search_log(r.file), s.pick_log_of = s.pick;
   begin_panel("##pick", kit::Tone::Mid, ImVec2(-1, -1));
-  ImGui::TextColored(kColHead, "%s  %s", r.name.c_str(), r.name_cn.c_str());
+  ImGui::TextColored(kit::theme::kAcc, "%s  %s", r.name.c_str(), r.name_cn.c_str());
   ImGui::SameLine();
   if (ImGui::SmallButton("复制模板"))
     ImGui::SetClipboardText(r.tmpl.c_str());
@@ -1125,7 +1125,7 @@ void notes_table(Ui &s, const View &v, agent::app::NoteKind k) {
     ImGui::TableNextColumn();
     const std::string title = x.title();
     ImGui::BeginGroup();
-    ImGui::TextColored(kColHead, "%s", app::text::flat(title).c_str());
+    ImGui::TextColored(kit::theme::kAcc, "%s", app::text::flat(title).c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("%s", app::text::flat(x.body()).c_str());
     ImGui::EndGroup();
@@ -1146,12 +1146,12 @@ void notes_table(Ui &s, const View &v, agent::app::NoteKind k) {
     return;
   }
   ImGui::Text("删除 %s %s ?", x->id.c_str(), app::text::head(x->title(), 24).c_str());
-  if (ImGui::Button("删除", btn())) {
+  if (ImGui::Button("删除", btn_size())) {
     v.notes.erase(k, s.note_erase);
     ImGui::CloseCurrentPopup();
   }
   ImGui::SameLine();
-  if (ImGui::Button("取消", btn()))
+  if (ImGui::Button("取消", btn_size()))
     ImGui::CloseCurrentPopup();
   ImGui::EndPopup();
 }
@@ -1172,11 +1172,11 @@ void memo_bar(Ui &s, agent::app::Mine &m) {
       s.memo = back + (s.memo.empty() ? "" : "\n\n" + s.memo);
     }
   }
-  kit::input_multiline("##memo", s.memo, ImVec2(-(em(kBtnW) + ImGui::GetStyle().ItemSpacing.x), ImGui::GetTextLineHeightWithSpacing() * 2.6f));
+  kit::input_multiline("##memo", s.memo, ImVec2(-(em(kit::kBtnEm) + ImGui::GetStyle().ItemSpacing.x), ImGui::GetTextLineHeightWithSpacing() * 2.6f));
   ImGui::SameLine();
   const std::string_view text = app::text::trim(s.memo);
   ImGui::BeginDisabled(text.empty());
-  if (ImGui::Button("插话", btn())) {
+  if (ImGui::Button("插话", btn_size())) {
     m.queue(std::string(text));
     s.memo.clear();
   }
@@ -1199,19 +1199,19 @@ void rewind_modal(Ui &s, agent::app::Mine &m) {
   }
   const std::string k = std::to_string(r.k);
   const agent::app::Mine::Loss &l = r.loss;
-  ImGui::TextColored(kColHead, "%s", ("从 " + agent::app::StepTag(r.k) + " 重来").c_str());
+  ImGui::TextColored(kit::theme::kAcc, "%s", ("从 " + agent::app::StepTag(r.k) + " 重来").c_str());
   wrapped_dim("状态回到第 " + k + " 条消息发出时, 按 继续 重发它, agent 重答; 它随附的插话退回排队 (可撤回改写), 要改方向就再插话");
   wrapped(color(state::TaskStatus::Kind::Warn), "将丢弃: " + agent::app::StepTag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
                                                     std::to_string(l.notes) + " 条; 已入正式库的不动; 不可撤销");
   ImGui::BeginDisabled(!m.idle());
-  if (kit::primary("确定", btn())) {
+  if (kit::primary("确定", btn_size())) {
     m.rewind(r.k);
     ImGui::CloseCurrentPopup();
     s.raw.clear(), s.pinned = true;
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
-  if (ImGui::Button("取消", btn()))
+  if (ImGui::Button("取消", btn_size()))
     ImGui::CloseCurrentPopup();
   ImGui::EndPopup();
 }
@@ -1230,7 +1230,7 @@ struct Picker {
     ImGui::BeginDisabled(locked);
     for (const bool on : {true, false}) {
       ImGui::SameLine();
-      if (ImGui::Button(on ? "全选" : "全清", btn()))
+      if (ImGui::Button(on ? "全选" : "全清", btn_size()))
         bulk = on;
       tip(why);
     }

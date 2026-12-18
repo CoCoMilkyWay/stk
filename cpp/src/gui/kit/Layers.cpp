@@ -94,7 +94,7 @@ void plot_section(const LayerDerived &d, const LayerRange &yr, const bool *show,
   const float margin = (v_hi > v_lo ? v_hi - v_lo : 1.f) * 0.03f;
   follow_limits(ImAxis_X1, v_lo - margin, v_hi + margin);
   const double zero = 0.0;
-  ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+  ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
   ImPlot::PlotInfLines("##zero", &zero, 1);
   const double slot = (yr.y_hi - yr.y_lo) / ns; // y 范围均分 ns 槽
   for (int i = 0; i < ns; ++i) {                // 逐线一柱: PlotBars 一次只能一色; 已爆仓的线无柱
@@ -304,7 +304,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         ImPlot::PushPlotClipRect();
         const ImVec2 p0 = ImPlot::PlotToPixels(static_cast<double>(std::max(0, cursor_day - d.win)), lim.Y.Max),
                      p1 = ImPlot::PlotToPixels(static_cast<double>(cursor_day), lim.Y.Min);
-        ImPlot::GetPlotDrawList()->AddRectFilled(p0, p1, IM_COL32(255, 128, 0, 28));
+        ImPlot::GetPlotDrawList()->AddRectFilled(p0, p1, ImGui::GetColorU32(kit::theme::fade(kit::kCursor, kit::kCursorBandA)));
         ImPlot::PopPlotClipRect();
       }
       ImPlot::PushStyleVar(ImPlotStyleVar_LineWeight, 1.2f);
@@ -350,16 +350,16 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
       }
       { // 光标 (对仗 OrderFlow 的锚): 拖动跟手并吸附整日, 双击落点; 标注光标日期 + LS 线在该日的值
         double cx = cursor_day;
-        if (ImPlot::DragLineX(0, &cx, kColCursor, 2.f))
+        if (ImPlot::DragLineX(0, &cx, kit::kCursor, 2.f))
           cursor_day = std::clamp(static_cast<int>(std::lround(cx)), 0, d.days);
         else if (ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(0))
           cursor_day = std::clamp(static_cast<int>(std::lround(ImPlot::GetPlotMousePos().x)), 0, d.days);
         const float ls_c = d.ls_ann[0][static_cast<size_t>(cursor_day)];
         const std::string when = cursor_day ? base::dense(d.dates[static_cast<size_t>(cursor_day) - 1]) : "起点";
         if (std::isnan(ls_c))
-          ImPlot::Annotation(static_cast<double>(cursor_day), yr.y_lo, kColCursor, ImVec2(5, -15), true, "%s  LS 爆仓", when.c_str());
+          ImPlot::Annotation(static_cast<double>(cursor_day), yr.y_lo, kit::kCursor, ImVec2(5, -15), true, "%s  LS 爆仓", when.c_str());
         else
-          ImPlot::Annotation(static_cast<double>(cursor_day), ls_c, kColCursor, ImVec2(5, -15), true, "%s  LS %+.2f", when.c_str(), ls_c);
+          ImPlot::Annotation(static_cast<double>(cursor_day), ls_c, kit::kCursor, ImVec2(5, -15), true, "%s  LS %+.2f", when.c_str(), ls_c);
       }
       thin_end();
     }

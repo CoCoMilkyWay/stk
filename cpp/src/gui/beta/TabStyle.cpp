@@ -94,7 +94,7 @@ Mark mark_of(const StyleUIState &s, const Spec &p) {
 ImVec4 mark_col(Mark m) {
   switch (m) {
   case kMarkKept:
-    return kit::kHead;
+    return kit::theme::kAcc;
   case kMarkNew:
     return kit::kStratCol;
   case kMarkGone:
@@ -393,7 +393,7 @@ bool changes(StyleUIState &s) {
   if (!fits)
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", features::kMaxPools - 1);
   ImGui::BeginDisabled(!fits);
-  const bool landed = kit::primary("写入", ImVec2(90, 0));
+  const bool landed = kit::primary("写入", kit::btn_size());
   if (landed) {
     features::pool::save_pools(s.chosen);
     s.landed = s.chosen, ++s.pick_gen;
@@ -401,7 +401,7 @@ bool changes(StyleUIState &s) {
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
-  if (ImGui::Button("取消", ImVec2(90, 0)))
+  if (ImGui::Button("取消", kit::btn_size()))
     ImGui::CloseCurrentPopup();
   ImGui::EndPopup();
   return landed;

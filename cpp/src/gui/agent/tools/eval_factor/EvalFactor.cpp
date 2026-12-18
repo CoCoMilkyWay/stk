@@ -58,7 +58,7 @@ int sweep_plot(const Sweep &sw, int hot, const ImVec2 &size) {
   kit::DayAxis ax = kit::point_days(sw.dates);
   setup_day_axis(ax);
   const double zero = 0.0;
-  ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+  ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
   ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
   std::vector<size_t> from(n);
   for (size_t i = 0; i < n; ++i)

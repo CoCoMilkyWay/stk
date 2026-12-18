@@ -93,7 +93,7 @@ bool form(agent::app::Tool t, json &args) {
       args[a.key] = SeedJson(a);
     json &v = args[a.key];
     ImGui::PushID(a.key);
-    ImGui::TextColored(!a.required() ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : kColHead, "%s %s", a.key, a.cn);
+    ImGui::TextColored(!a.required() ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : kit::theme::kAcc, "%s %s", a.key, a.cn);
     tip_long([&] { return ArgText(a); });
     ImGui::SameLine(em(9.0f));
     ImGui::SetNextItemWidth(-1);
@@ -193,7 +193,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   // ---- 一行: 工具 (悬浮看说明) · 工作台 (下一个调用的编号 / 门槛) · 清空 ----
   const agent::app::ToolMeta &m = app::def(b.tool);
   label("工具");
-  ImGui::TextColored(kColHead, "%s — %s", m.id, m.cn);
+  ImGui::TextColored(kit::theme::kAcc, "%s — %s", m.id, m.cn);
   tip_long([&] { return BoxDoc(m.box); });
   ImGui::SameLine();
   ImGui::TextDisabled("(%s)", app::def(m.form).cn);
@@ -202,7 +202,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   tip_long([&] { return "作用域 = Mine 页的 " + app::catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛"; });
   ImGui::SameLine();
   ImGui::BeginDisabled(held);
-  if (ImGui::Button("清空", btn()))
+  if (ImGui::Button("清空", btn_size()))
     b.clear();
   ImGui::EndDisabled();
   tip("丢掉工作台的调用, 从 #1 起 (已落的候选文件不动)");
@@ -228,9 +228,9 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   // ---- 输入 (左): 随机 / JSON → 运行 · 停止 · 调用 → 表单 ----
   kit::begin_panel("##bench_in", kit::Tone::Mid, ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, top));
   ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(kColHead, "输入");
+  ImGui::TextColored(kit::theme::kAcc, "输入");
   ImGui::SameLine();
-  if (ImGui::Button("随机", btn()))
+  if (ImGui::Button("随机", btn_size()))
     b.draft();
   tip("按本作用域取材出一组用得上的参数: 开放的叶 / 候选名 (没有就拿本层的叶套开放的归一根) / 本层的行与时段 / 当日有逐笔的票 / "
       "调参的模板过落文件的全部查验 (本层叶 · 开放算子 · 不与已试 / 正式库同式 · 名字未用) / 提交取最好的候选 (入库 / 未入库两种按门槛改写取, 参数一改即不改写); 每次随机取该工具的一个模式");
@@ -241,7 +241,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   const bool needs_scope = m.scope();
   const bool can_run = !held && !blocked && valid && (!needs_scope || !ctx.days.empty());
   ImGui::BeginDisabled(!can_run);
-  if (kit::primary("运行", btn())) {
+  if (kit::primary("运行", btn_size())) {
     b.run(cur, b.nudge[b.tool].value_or(gate), gpu);
   }
   ImGui::EndDisabled();
@@ -251,7 +251,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
                                         : "按参数表校验后执行 (与会话同一条路径)");
   ImGui::SameLine();
   ImGui::BeginDisabled(!held);
-  if (ImGui::Button("停止", btn()))
+  if (ImGui::Button("停止", btn_size()))
     b.abort();
   ImGui::EndDisabled();
   if (b.acting() && !b.asking()) {
@@ -301,7 +301,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   // ---- 原文 (右): 交给 agent 的那段 ----
   ImGui::SameLine();
   kit::begin_panel("##bench_out", kit::Tone::Mid, ImVec2(0, top));
-  ImGui::TextColored(kColHead, "原文 (交给 agent 的)");
+  ImGui::TextColored(kit::theme::kAcc, "原文 (交给 agent 的)");
   if (hit && b.act_of(*hit).span.ended()) {
     const agent::app::Act &a = b.act_of(*hit);
     const std::string title = "## " + CallTitle(a, static_cast<int>(*hit) + 1);
@@ -319,7 +319,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
 
   // ---- 展示 (底, 全宽): 该工具独有的界面 ----
   kit::begin_panel("##bench_show", kit::Tone::Mid, ImVec2(0, -1));
-  ImGui::TextColored(kColHead, "展示");
+  ImGui::TextColored(kit::theme::kAcc, "展示");
   if (!hit) {
     ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 运行" : "参数不合, 改好再 运行");
   } else if (agent::app::Act &a = b.act_of(*hit); b.asking() && *hit + 1 == n) {

@@ -68,10 +68,7 @@ void RenderTabConfig(Ui &s) {
   label("连接", "各后端分别选直连 / 代理, 代理地址共用 (HTTPS 后端 CONNECT, Devin 子进程经 HTTPS_PROXY); 改了即重新嗅探模型");
   ImGui::BeginDisabled(s.sniff.any());
   int via = o.via_proxy[o.backend];
-  bool toggled = ImGui::RadioButton("直连", &via, 0);
-  ImGui::SameLine();
-  toggled |= ImGui::RadioButton("代理", &via, 1);
-  if (toggled && static_cast<bool>(via) != o.via_proxy[o.backend]) {
+  if (kit::button_bar({"直连", "代理"}, via) && static_cast<bool>(via) != o.via_proxy[o.backend]) {
     o.via_proxy[o.backend] = via;
     sniff(s, o.backend);
   }
@@ -111,7 +108,7 @@ void RenderTabConfig(Ui &s) {
   if (s.sniff.busy(o.backend)) {
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "嗅探中");
   } else if (has_key(o.backend)) {
-    if (ImGui::Button("重新嗅探", btn()))
+    if (ImGui::Button("重新嗅探", btn_size()))
       sniff(s, o.backend);
     ImGui::SameLine();
     if (!sniff_err.empty())
@@ -125,11 +122,8 @@ void RenderTabConfig(Ui &s) {
   label("评估");
   const bool gpu_ok = app::catalog::gpu(), gpu = use_gpu(s);
   ImGui::BeginDisabled(!gpu_ok);
-  if (ImGui::RadioButton("GPU", gpu))
-    o.gpu = true;
-  ImGui::SameLine();
-  if (ImGui::RadioButton("CPU", !gpu))
-    o.gpu = false;
+  if (int dev = gpu ? 0 : 1; kit::button_bar({"GPU", "CPU"}, dev))
+    o.gpu = dev == 0;
   ImGui::EndDisabled();
   if (!gpu_ok) {
     ImGui::SameLine();
@@ -170,12 +164,12 @@ void RenderTabConfig(Ui &s) {
     reload();
   const bool dirty = s.prompt_text != *s.prompt_disk;
   ImGui::SameLine();
-  if (ImGui::Button("重读", btn()))
+  if (ImGui::Button("重读", btn_size()))
     reload();
   tip("按盘上原文重读 (丢掉未保存的改动)");
   ImGui::SameLine();
   ImGui::BeginDisabled(!dirty);
-  if (ImGui::Button("保存", btn())) {
+  if (ImGui::Button("保存", btn_size())) {
     SavePrompt(o.prompt, s.prompt_text);
     s.prompt_disk = s.prompt_text;
   }

@@ -115,7 +115,7 @@ enum Dim : int { DIM_MONTH = app::Distribution::kMonth,
 
 static const char *kDimTitles[DistributionUIState::kDims] = {"PDF密度(月度漂移)", "PDF密度(周内偏移)",
                                                              "PDF密度(日内偏移)", "资产截面(分布密度 + 分位数偏移)"};
-static const char *kWeekdayNames[7] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+static const char *kWeekdayNames[7] = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
 
 // 月 YYYYMM → "YYYY/MM"
 static std::string format_month(base::Ym m) { return base::slash(base::first_day(m)).substr(0, 7); }
@@ -137,7 +137,7 @@ static const math::distribution::AggPdf *DimSlot(const app::Distribution::Snap &
   return i < static_cast<int>(dist.agg[dim].size()) ? &dist.agg[dim][i] : nullptr;
 }
 
-// 槽名 (不含样本数): "2024/01" / "Mon" / "09:15" / "000001 平安银行" (资产维 i = 池轴下标)
+// 槽名 (不含样本数): "2024/01" / "周一" / "09:15" / "000001 平安银行" (资产维 i = 池轴下标)
 static std::string DimName(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
   switch (dim) {
   case DIM_MONTH:
@@ -338,7 +338,7 @@ static void RenderPDFByDim(const app::Distribution::Snap &dist, DistributionUISt
 
   const int n_items = DimCount(dist, dim);
   if (n_items == 0 || DimSlot(dist, dim, 0) == nullptr) {
-    ImGui::Text("No data");
+    ImGui::TextDisabled("无数据");
     ImGui::EndChild();
     return;
   }
@@ -458,7 +458,7 @@ static void RenderAssetsPDF(const app::Distribution::Snap &dist, const data::ass
         "• 偏移散点 (强调全局差异)\n"
         "    ◦ 均值校准 (最优中心化) 的 Wasserstein-L2 偏移距离 (积分)\n"
         "    ◦ 相对上一批末的全局分位, 在发布侧算好, 随构建逐批收敛");
-    ImGui::TextColored(kit::kHead,
+    ImGui::TextColored(kit::theme::kAcc,
                        "        W2(F_i, F_μ) = || (Q_i - E[X_i]) - (Q_μ - E[X_μ]) ||_2 = || ΔW2_i ||_2");
     ImGui::TextUnformatted(
         "• 颜色 = 左栏 [染色] 选项 (行业 / 市值 / 估值 / 股息率)\n"
@@ -487,7 +487,7 @@ static void RenderAssetsPDF(const app::Distribution::Snap &dist, const data::ass
   const size_t n_valid = line_indices.size();
 
   if (n_valid == 0) {
-    ImGui::Text("No data (need assets with n >= %zu)", app::analysis::kMinAssetSamples);
+    ImGui::TextDisabled("无数据 (需资产样本 ≥ %zu)", app::analysis::kMinAssetSamples);
     return;
   }
 
@@ -666,7 +666,7 @@ static void RenderAssetInfo(const app::Distribution::Snap &dist, const data::ass
                             const data::asset::Info &asset_info, int hovered_line, int focus_asset) {
   // 占满父区余高
   float remaining_height = ImGui::GetContentRegionAvail().y;
-  kit::begin_panel("AssetInfoPanel", kit::Tone::Mid, ImVec2(350, remaining_height));
+  kit::begin_panel("AssetInfoPanel", kit::Tone::Mid, ImVec2(kit::em(22.0f), remaining_height));
 
   ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);
   ImGui::TextUnformatted(hovered_line >= 0 ? "[资产详情: hover]" : "[资产详情: 焦点]");
@@ -681,7 +681,7 @@ static void RenderAssetInfo(const app::Distribution::Snap &dist, const data::ass
   };
   const int line = showable(hovered_line) ? hovered_line : (showable(focus_asset) ? focus_asset : -1);
   if (line < 0) {
-    ImGui::TextDisabled("(hover on PDF/dot, or pick asset with the slider)");
+    ImGui::TextDisabled("(悬停 PDF 线 / 散点, 或用顶部滑条选资产)");
     kit::end_panel();
     return;
   }
@@ -702,7 +702,7 @@ static void RenderAssetInfo(const app::Distribution::Snap &dist, const data::ass
   // 日期区间 + 市值同一行
   const float market_cap = stock_info && std::isfinite(stock_info->mcap) ? stock_info->mcap : 0.0f;
   if (stock_info && stock_info->ipo_date) {
-    std::string end_str = stock_info->out_date ? base::slash(stock_info->out_date) : "now";
+    std::string end_str = stock_info->out_date ? base::slash(stock_info->out_date) : "至今";
     ImGui::Text("%s-%s  %.1f亿", base::slash(stock_info->ipo_date).c_str(), end_str.c_str(), market_cap);
   } else {
     ImGui::Text("市值: %.1f亿", market_cap);
@@ -722,8 +722,8 @@ static void RenderAssetInfo(const app::Distribution::Snap &dist, const data::ass
   if (ImGui::BeginTable("StatsTable", 2,
                         ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable |
                             ImGuiTableFlags_NoSavedSettings)) {
-    ImGui::TableSetupColumn("Col1", ImGuiTableColumnFlags_WidthFixed, 160);
-    ImGui::TableSetupColumn("Col2", ImGuiTableColumnFlags_WidthFixed, 160);
+    ImGui::TableSetupColumn("Col1", ImGuiTableColumnFlags_WidthFixed, kit::em(10.0f));
+    ImGui::TableSetupColumn("Col2", ImGuiTableColumnFlags_WidthFixed, kit::em(10.0f));
 
     // 第 1 行: n | PE
     ImGui::TableNextRow();

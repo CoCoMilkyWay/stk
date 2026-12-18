@@ -6,6 +6,7 @@
 #include "gui/kit/Task.hpp" // TextPhase
 
 #include "gui/kit/Kit.hpp"
+#include "gui/kit/Palette.hpp" // kRefLine
 #include "imgui.h"
 #include "implot.h"
 
@@ -208,7 +209,7 @@ static void render_pair_panel(state::SharedData &data, const app::Correlation &c
   const bool matched = pair.spec.n() == 2 && pair.spec.col(0) == ca && pair.spec.col(1) == cb &&
                        pair.spec.level() == corr.spec.level() && pair.spec.main == corr.spec.main;
   const base::Phase st = pair.phase.load(std::memory_order_acquire);
-  ImGui::Text("Lead-Lag: ");
+  ImGui::Text("领先-滞后: ");
   ImGui::SameLine(0, 0);
   if (matched) {
     kit::TextPhase(st);
@@ -237,7 +238,7 @@ static void render_pair_panel(state::SharedData &data, const app::Correlation &c
     ImPlot::SetupAxisLimits(ImAxis_X1, -(double)app::kCorrelationMaxLag, (double)app::kCorrelationMaxLag,
                             ImPlotCond_Always);
     const float zero = 0.0f;
-    ImPlot::SetNextLineStyle(ImVec4(0.6f, 0.6f, 0.6f, 0.8f), 1.0f);
+    ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
     ImPlot::PlotInfLines("##zero", &zero, 1, 0);
     if (xs.size() >= 2) {
       ImPlot::SetNextLineStyle(ImVec4(0.2f, 0.9f, 0.9f, 1.0f), 2.0f);
@@ -312,19 +313,14 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
              "• 勾上: 只看强度 (单极色标)\n"
              "• 关掉: 带符号 (红正蓝负)");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(160);
+  ImGui::SetNextItemWidth(kit::em(10.0f));
   ImGui::SliderFloat("阈值", &ui.threshold, 0.0f, 0.95f, "%.2f");
   if (ImGui::IsItemHovered())
     kit::tip("|rho| 低于此值的格子按 0 画\n"
              "• 压掉噪声, 露出块结构");
   ImGui::SameLine();
-  ImGui::RadioButton("表格序", &ui.order_mode, 0);
-  ImGui::SameLine();
-  ImGui::RadioButton("聚类序", &ui.order_mode, 1);
-  if (ImGui::IsItemHovered())
-    kit::tip("聚类序\n"
-             "• 按 1-|rho| 做平均链接聚类重排\n"
-             "• 热图出块对角");
+  constexpr const char *kOrders[] = {"表格序", "聚类序"}, *kOrderTips[] = {"表格序\n• 与 Table 页同序, 便于对照", "聚类序\n• 按 1-|rho| 做平均链接聚类重排\n• 热图出块对角"};
+  kit::button_bar(kOrders, ui.order_mode, kOrderTips);
   if (ui.order_mode == 1) {
     // 自动聚类: 边长变了立刻算; 构建中基于早期快照先画 (不跟着每天发布重算 O(n³)),
     // Done 后按终版补算一次

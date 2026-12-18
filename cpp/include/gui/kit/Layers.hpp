@@ -19,7 +19,6 @@ inline constexpr int kLayerLines = alpha::engine::kNavLayers;
 inline constexpr int kLsLines = alpha::engine::kNavLs;
 
 inline constexpr ImVec4 kColBottom(0.00f, 0.20f, 0.70f, 1.f), kColTop(0.85f, 0.15f, 0.10f, 1.f), kColLS(1.f, 1.f, 1.f, 1.f);
-inline constexpr ImVec4 kColCursor(1.f, 0.5f, 0.f, 1.f); // 光标 (分层时序 / K 线 / 资产轴), 对仗 OrderFlow 的锚
 inline constexpr double kCursorPad = 0.02;               // 时序图默认 x 视野右侧留白 (占全段): 默认末日光标不贴边
 inline constexpr float kHiScale = 2.f;                   // 图例 hover 高亮倍数 (同 ImPlot 线宽 ITEM_HIGHLIGHT_LINE_SCALE; 线以外的件自己乘)
 

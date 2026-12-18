@@ -1,16 +1,19 @@
 #pragma once
 
 // 界面小件 (各页同一套, 色取 Theme.hpp; 悬停卡见 Tip.hpp):
+//   尺寸一律按字宽 em (随字号 / DPI 缩放), 不写像素
 //   面板 = 圆角淡底 + 很浅的边, 层级靠底色深浅 (外层深 → 内层浅): begin_panel = 定尺 / 撑满 (尺寸同 BeginChild), begin_box = 高随内容的块 (可选中, 选中描白细边);
 //     outline = 白细边描住上一项 (块里被选中的一行)
 //   选中行 (各表 / 列表同一种) = 选中底 + 左缘一道点睛色竖条: accent = 给上一项 (整行的 Selectable) 描竖条, sel_row = 表格的一行 (首列格内调)
-//   节 (各页同一种): section = 节标题色小字 + 其后一道淡线 (SeparatorText); 带注的 section (表单页) = 上留半行, 标题写 "名  ·  注";
-//     fold = 可折叠的节 (节标题色字 + 箭头, 不铺底)
+//   节 (各页同一种): section = 点睛色小字 + 其后一道淡线 (SeparatorText); 带注的 section (表单页) = 上留半行, 标题写 "名  ·  注";
+//     fold = 可折叠的节 (点睛色字 + 箭头, 不铺底)
 //   输入框 input_text / input_multiline 直接编辑 std::string (缓冲随串扩)
-//   按钮三种: primary = 主操作 (点睛色实底, 一页一两个: Run / Search / 执行…); tone = 带语义色的操作 (同色淡底 + 细边 + 提亮字: 核对 / 修复 / 取消…,
-//     在同色系的面板上也立得住); 其余一律 SmallButton
-//   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 分段按钮 seg = 几个 toggle_button 连成一排, 选中的亮底、余者淡; 档位按钮条 button_bar (单选, 返回换了没);
-//   表格的列 (表头 head_row / 自适应表 Fit / 表格样式 kSheetFlags) 见 Columns.hpp; 节标题色 kHead
+//   按钮: 一排控件里的 = Button 定宽 btn_size (容四字; 字多的 btn_size(n)), 嵌在文字行 / 表格行里的 = SmallButton; 着色三种:
+//     primary = 主操作 (点睛色实底, 一页一两个: 运行 / 开始 / 确定…); tone = 带语义色的操作 (同色淡底 + 细边 + 提亮字: 停止 / 删除 = kBad, 核对 / 修复…,
+//     在同色系的面板上也立得住); 其余 (弹窗的取消 / 刷新…) 不着色
+//   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 档位按钮条 button_bar = 几个 toggle_button 连成一排单选 (选中的亮底、余者淡; 可带逐项悬停说明), 返回换了没;
+//     档位 / 模式的单选一律用它; 长选项的列表 (一项一行, 如问答的选项) 才用 RadioButton, 与多选的 Checkbox 对仗
+//   表格的列 (表头 head_row / 自适应表 Fit / 表格样式 kSheetFlags) 见 Columns.hpp
 //   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
 
 #include "gui/kit/Theme.hpp"
@@ -25,7 +28,9 @@
 
 namespace kit {
 
-inline constexpr ImVec4 kHead(0.4f, 0.8f, 1.0f, 1.0f); // 节标题
+inline float em(float n) { return ImGui::GetFontSize() * n; }
+inline constexpr float kBtnEm = 5.0f; // 定宽按钮 [字宽] (容四字)
+inline ImVec2 btn_size(float n = kBtnEm) { return ImVec2(em(n), 0.0f); }
 
 enum class Tone : uint8_t { Deep,  // 最外层 (如账户块)
                             Mid,   // 中层 (池 / 侧栏 / 一页的主面板)
@@ -65,7 +70,7 @@ inline void sel_row() {
                                             ImGui::GetColorU32(theme::kAcc));
 }
 inline void section(const char *title) {
-  ImGui::PushStyleColor(ImGuiCol_Text, kHead);
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::kAcc);
   ImGui::SeparatorText(title);
   ImGui::PopStyleColor();
 }
@@ -74,7 +79,7 @@ inline void section(const char *title, const char *note) {
   section((std::string(title) + "  ·  " + note).c_str());
 }
 inline bool fold(const char *label, ImGuiTreeNodeFlags flags = 0) {
-  ImGui::PushStyleColor(ImGuiCol_Text, kHead);
+  ImGui::PushStyleColor(ImGuiCol_Text, theme::kAcc);
   ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_HeaderHovered, theme::kHover);
   ImGui::PushStyleColor(ImGuiCol_HeaderActive, theme::kPress);
@@ -118,9 +123,10 @@ inline bool toggle_button(const char *label, bool on) {
   ImGui::PopStyleColor(4);
   return hit;
 }
-// 一排小按钮单选 (toggle_button, 选中的开): 点 = cur 换成它; 返回是否换了. 项 = 名 (const char *) 或定义表的项 (按钮名取 .name)
+// 档位按钮条 (单选): 一排 toggle_button, 选中的开; 点 = cur 换成它; 返回是否换了. 项 = 名 (const char *) 或定义表的项 (按钮名取 .name);
+//   tips 空 = 不悬停, 否则与 items 同长
 template <class T>
-bool button_bar(std::span<const T> items, int &cur) {
+bool button_bar(std::span<const T> items, int &cur, std::span<const char *const> tips = {}) {
   bool changed = false;
   for (int i = 0; i < static_cast<int>(items.size()); ++i) {
     if (i)
@@ -135,32 +141,14 @@ bool button_bar(std::span<const T> items, int &cur) {
       cur = i;
       changed = true;
     }
+    if (!tips.empty() && ImGui::IsItemHovered())
+      tip("%s", tips[static_cast<size_t>(i)]);
   }
   return changed;
 }
 template <class T, size_t N>
-bool button_bar(const T (&items)[N], int &cur) { return button_bar(std::span<const T>(items), cur); }
+bool button_bar(const T (&items)[N], int &cur, std::span<const char *const> tips = {}) { return button_bar(std::span<const T>(items), cur, tips); }
 inline bool button_bar(const char *const names[], int n, int &cur) { return button_bar(std::span<const char *const>(names, static_cast<size_t>(n)), cur); }
-
-// 分段按钮: 返回点了的下标 (−1 = 没点); tips 空 = 不悬停, 否则与 labels 同长
-inline int seg(const char *id, std::span<const char *const> labels, int cur, std::span<const char *const> tips = {}) {
-  const float em = ImGui::GetFontSize();
-  int hit = -1;
-  ImGui::PushID(id);
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(1.f, 0));
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, em * 0.2f);
-  for (size_t i = 0; i < labels.size(); ++i) {
-    if (i)
-      ImGui::SameLine();
-    if (toggle_button(labels[i], static_cast<int>(i) == cur))
-      hit = static_cast<int>(i);
-    if (!tips.empty() && ImGui::IsItemHovered())
-      tip("%s", tips[i]);
-  }
-  ImGui::PopStyleVar(2);
-  ImGui::PopID();
-  return hit;
-}
 
 namespace kit_detail {
 inline int resize_cb(ImGuiInputTextCallbackData *d) {

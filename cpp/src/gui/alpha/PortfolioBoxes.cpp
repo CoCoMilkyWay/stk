@@ -50,7 +50,7 @@ void header_row() {
 void head_title(const std::string &title, const char *tip_text) {
   ImGui::TableSetColumnIndex(0);
   const ImVec2 p = ImGui::GetCursorScreenPos();
-  ImGui::PushStyleColor(ImGuiCol_Text, kit::kHead);
+  ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kAcc);
   ImGui::TableHeader((title + "###title").c_str());
   ImGui::PopStyleColor();
   if (ImGui::IsItemHovered())
@@ -79,20 +79,20 @@ void portfolio_box(app::PortfolioState &ui) {
     ImGui::TableSetColumnIndex(0);
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
     ImGui::SameLine();
-    if (ImGui::SmallButton("Yes")) {
+    if (kit::tone("删除", kit::theme::kBad, ImVec2(0, 0), true)) {
       engine::DeletePortfolio(ui.del_name);
       app::RelistPortfolios(ui, ui.del_name == ui.name ? std::string{} : ui.name);
       ui.del_name.clear();
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("No"))
+    if (ImGui::SmallButton("取消"))
       ui.del_name.clear();
   } else {
     // 组合内容 = output/market/portfolios/<name>.json, 改了即存; 选哪个只在内存
     head_title("组合 (" + std::to_string(ui.list.size()) + ")",
                "组合 (改动即存盘; Market → NAV 画当前组合的曲线)\n• 点行 = 选为当前组合; 右键 = 改名 / 删除\n• 点表头排序");
     ImGui::BeginDisabled(ui.edit >= 0);
-    if (ImGui::SmallButton("New")) {
+    if (ImGui::SmallButton("新建")) {
       ui.edit = static_cast<int>(ui.list.size());
       ui.name_buf[0] = '\0';
       ui.edit_focus = true;
@@ -252,7 +252,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
   const engine::PortfolioEntry add = row_ok ? engine::PortfolioEntry{pool, lv, view_row->file, view_row->expr, hold, m, n} : engine::PortfolioEntry{};
   const bool dup = row_ok && std::ranges::any_of(ui.entries, [&](const engine::PortfolioEntry &x) { return x.key() == add.key(); });
   ImGui::BeginDisabled(ui.name.empty() || !row_ok || hold <= 0 || m < 0 || dup);
-  if (ImGui::SmallButton("Add")) {
+  if (ImGui::SmallButton("加入")) {
     ui.entries.push_back(add);
     app::SaveCurrent(ui);
     ui.sel = static_cast<int>(ui.entries.size()) - 1;
