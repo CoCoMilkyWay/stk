@@ -25,7 +25,7 @@ inline Verdict verdict(std::span<const float> y) {
   const KPSSResult k = kpss_test(y);
   if (!a.valid || !k.valid)
     return {};
-  return {.valid = true, .adf = a.pvalue<kAlpha, .kpss = k.pvalue> kAlpha, .adf_stat = a.statistic, .kpss_stat = k.statistic};
+  return {.valid = true, .adf = (a.pvalue < kAlpha), .kpss = (k.pvalue > kAlpha), .adf_stat = a.statistic, .kpss_stat = k.statistic};
 }
 
 } // namespace math::stationary

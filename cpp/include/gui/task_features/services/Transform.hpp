@@ -5,7 +5,6 @@
 #include "features/Method/TS.hpp"
 #include "gui/task_features/services/Analysis.hpp"
 #include "math/spectral/IIRBandpass.hpp"
-#include "math/stationary/Detrend.hpp"
 #include "math/stationary/TodProfile.hpp"
 #include "shared/Progress.hpp"
 
@@ -72,9 +71,9 @@ struct Transform : Published {
                                     IntDiff,
                                     FracDiff };
   static constexpr size_t kKnobs = 2;
-  struct Knob {
-    const char *name = nullptr;
-    float init = 0.0f, lo = 0.0f, hi = 0.0f;
+  struct Knob { // 空位 (缺省初始化) name = nullptr
+    const char *name;
+    float init, lo, hi;
   };
   struct StationaryDef {
     const char *name;

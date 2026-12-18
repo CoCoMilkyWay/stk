@@ -2,6 +2,7 @@
 #include "features/Storage/FeaturePlane.hpp"
 #include "features/Storage/FeatureRead.hpp"
 #include "math/spectral/DayPSD.hpp"
+#include "math/stationary/Detrend.hpp"
 #include "math/stationary/Verdict.hpp"
 #include "math/timeseries/AutoCorrelation.hpp"
 #include "misc/profiler.hpp"
