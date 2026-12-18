@@ -59,11 +59,7 @@ stk/
 │   ├── r2_sync.py                                      # 🐍 output/ → Cloudflare R2 选择性镜像 (本地为准; 按组选, 只依赖 rclone; 先列改动与月费, 有删除逐条确认, 先传后删)
 │   ├── r2_pull.py                                      # 🐍 R2 → output/ 增量拉取 (r2_sync.py 的对端, 纯标准库): 缺 / 大小或 mtime 不同即下 (云端为准), 只增不删
 │   └── app/                                            # 🐍 辅助脚本
-│       ├── cpp/                                        # 🐍 cpp/ format · lint (clang-format / clangd)
-│       ├── fetch/fetch.py                              # 🐍 BigQuant 历史全量下载 (在 BigQuant AI Studio 上跑, 与本地 sync 同口径): 逐月逐表拉 parquet (分钟表逐日) → 每表每年一个 tar;
-│       │                                               #    传回解到 output/data/ 即覆盖本地分片, 之后本地增量 sync
-│       └── fetch/cninfo.py                             # 🐍 巨潮公告首次回补 (本地跑): 全市场逐日 (一日超 3000 条按公司批) → 已关月的 announcement Month 分片 (同 sync 落盘), 先落暂存区 fetch/data/;
-│                                                       #    分片在 = 该月完整 (逐页核对 + 逐日对总数 + 原子落盘), 断点续跑; 直连 + 快代理多出口并发 (出口池同 IpPool: 在用 IP 落盘, 重启核对剩余时长接着用); INSTALL 模式整体 rename 进 output (须 SPECS 已有该表)
+│       └── cpp/                                        # 🐍 cpp/ format · lint (clang-format / clangd)
 ├── cpp/
 │   ├── include/
 │   │   ├── shared/                                     # 📦 跨模块数据层 (GUI 任务与 worker 共享的状态)
