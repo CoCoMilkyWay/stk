@@ -32,7 +32,7 @@ namespace market::gui {
 
 namespace {
 
-// 有行情键的行 id 的各侧前缀 (见 row_id) + 篮子的权重后缀 [Weight]
+// 有行情键的行 id 的各类前缀 (见 row_id) + 篮子的权重后缀 [Weight]
 constexpr const char *kWeightId[features::pool::kWeights] = {"", "_cap"};
 constexpr std::string_view kBasketId = "pf_", kStockId = "stk_", kForeignId = "fx_", kAccountId = "account";
 
@@ -564,8 +564,8 @@ std::vector<const alpha::engine::PortfolioItem *> ready_of(const std::vector<alp
   return its;
 }
 
-// 行情两侧的账 (同有同无, 同日轴; 没算成 → 空) → ax, 价格库的发布 + 当日 → d;
-// 日轴并入账日与日脊 (两侧同一条), 当日 (接得上日脊才给) 再并其日; 日轴 → 两侧账的行 (val_at)
+// 行情两类的账 (同有同无, 同日轴; 没算成 → 空) → ax, 价格库的发布 + 当日 → d;
+// 日轴并入账日与日脊 (两类同一条), 当日 (接得上日脊才给) 再并其日; 日轴 → 两类账的行 (val_at)
 void bind_quotes(const alpha::app::PortfolioResult &res, const std::shared_ptr<const quote::PriceView> &view, base::Ymd live, LinesAxis &ax, LinesDerived &d) {
   const alpha::app::PortfolioLedger *s = res.quotes[quote::kStock].get(), *b = res.quotes[quote::kBasket].get();
   assert(!s == !b && (!b || (s->error == b->error && s->dates == b->dates)));
@@ -695,11 +695,11 @@ LinesRow account_row(const std::string &hover) {
   return r;
 }
 
-// 有行情键的行 r (已取名) 进组 g: 腿 / 估值腿 = 该侧账的键线; 可成交 = 腿集合成 (恒净); 理想 = 该侧的价格全史 (篮子 = 价格指数 / 个股 = 后复权;
-//   未就绪 → 空线); 账户 / 外盘 = 只有价格 (该侧全史), 可成交位放主线 (同理想); 两条都带该键的日内形 (全史连分钟才有)
+// 有行情键的行 r (已取名) 进组 g: 腿 / 估值腿 = 该类账的键线; 可成交 = 腿集合成 (恒净); 理想 = 该类的价格全史 (篮子 = 价格指数 / 个股 = 后复权;
+//   未就绪 → 空线); 账户 / 外盘 = 只有价格 (该类全史), 可成交位放主线 (同理想); 两条都带该键的日内形 (全史连分钟才有)
 void push_quote(LinesDerived &d, int g, LinesRow r) {
-  if (r.ref.side < quote::kMarkets) {
-    r.val = leg_of(d.axis->quotes[r.ref.side], r.ref.key);
+  if (r.ref.kind < quote::kMarkets) {
+    r.val = leg_of(d.axis->quotes[r.ref.kind], r.ref.key);
     r.src[kTrade].legs = legs_of(r.val);
   }
   if (d.view) {
@@ -709,7 +709,7 @@ void push_quote(LinesDerived &d, int g, LinesRow r) {
       for (LineSrc &s : r.src)
         s.minutes = se;
   }
-  if (r.ref.side >= quote::kMarkets)
+  if (r.ref.kind >= quote::kMarkets)
     r.src[kTrade] = r.src[kIdeal];
   push(d, g, std::move(r));
 }
@@ -915,7 +915,7 @@ std::array<double, kMarginNums> margin_at(const LinesDerived &d, const LinesLeg 
 struct RowRefs {
   std::map<std::string, quote::Ref> of;
   RowRefs() {
-    const auto put = [&](quote::Side s, size_t n) {
+    const auto put = [&](quote::Kind s, size_t n) {
       for (uint32_t k = 0; k < n; ++k)
         of.emplace(row_id({s, k}), quote::Ref{s, k});
     };
@@ -928,7 +928,7 @@ struct RowRefs {
 
 std::string row_id(quote::Ref r) {
   assert(r.ok());
-  switch (r.side) {
+  switch (r.kind) {
   case quote::kBasket:
     return std::string(kBasketId) + features::pool::basket_table().code(r.key) + kWeightId[features::pool::basket_table().weight(r.key)];
   case quote::kStock:
@@ -938,7 +938,7 @@ std::string row_id(quote::Ref r) {
   case quote::kAccount:
     return std::string(kAccountId);
   }
-  assert(false && "未知行情侧");
+  assert(false && "未知行情类");
   return {};
 }
 quote::Ref row_ref(const std::string &id) {
@@ -982,7 +982,7 @@ void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const Lines
   assert(key.src.size() == d.rows.size() && f.today() == d.live && f.view == d.view);
   t.tail.assign(d.rows.size(), {});
   const quote::Equity *eq = d.view ? d.view->extra.account.get() : nullptr;
-  t.acct_now = eq ? eq->nav : 0.0;
+  t.account_now = eq ? eq->nav : 0.0;
   if (!d.live)
     return;
   const std::vector<base::Ymd> &dates = d.dates();
@@ -1000,7 +1000,7 @@ void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const Lines
   const int a = d.account();
   const bool joined = a >= 0 && t.tail[static_cast<size_t>(a)].k >= 0; // 账户线接上当日
   if (eq)
-    t.acct_now = eq->now(d.hold.get(), joined ? f.live.get() : nullptr);
+    t.account_now = eq->now(d.hold.get(), joined ? f.live.get() : nullptr);
 }
 
 void make_lines_roll(const LinesRollKey &key, LinesRolls &r) {
@@ -1047,14 +1047,14 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   }
 
   // ---- 账户线的读数 (与账户理想线切片逐点对仗, 从此刻净资产往前推; 起点 = 首日前收, 前收即该点) ----
-  v.acct.clear();
+  v.account.clear();
   if (const int a = d.account(); a >= 0 && d.view) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
-    std::optional<quote::EquityWalk> w = quote::equity_walk(d.view->extra.account.get(), d.hold.get(), t.acct_now, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
+    std::optional<quote::EquityWalk> w = quote::equity_walk(d.view->extra.account.get(), d.hold.get(), t.account_now, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
     for (size_t j = sl.j0; w && j < sl.j1; ++j) {
       const double idx = sl.c.y(j);
       const int k = j == 0 ? sl.c.c->f : sl.c.day(j);
-      v.acct.push_back(w->step(d.dates()[static_cast<size_t>(k)], idx, j == 0 ? idx : sl.c.c->end(k)));
+      v.account.push_back(w->step(d.dates()[static_cast<size_t>(k)], idx, j == 0 ? idx : sl.c.c->end(k)));
     }
   }
 

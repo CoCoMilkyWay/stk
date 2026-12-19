@@ -47,7 +47,7 @@ public:
   }
 
   // CPU 核数
-  static unsigned int core_count() {
+  static unsigned int n_cores() {
     unsigned int count = std::thread::hardware_concurrency();
     return count > 0 ? count : 1;
   }
@@ -63,7 +63,7 @@ private:
   static bool validate_cores(const std::vector<unsigned int> &cores) {
     if (cores.empty())
       return false;
-    unsigned int max_cores = core_count();
+    unsigned int max_cores = n_cores();
     for (unsigned int core : cores) {
       if (core >= max_cores)
         return false;
@@ -82,7 +82,7 @@ private:
   }
 
   static std::vector<std::vector<unsigned int>> scan_physical_cores() {
-    const unsigned int n = core_count();
+    const unsigned int n = n_cores();
     std::vector<std::vector<unsigned int>> cores;
     for (unsigned int cpu = 0; cpu < n; ++cpu) {
       std::vector<unsigned int> siblings;

@@ -25,8 +25,8 @@ namespace {
 constexpr int kDims = 1 + cost::kInputs; // 维 0 = 吃单金额, 维 1 + i = 输入 i
 constexpr int kTodDim = 1 + cost::kTod;
 constexpr int kHeat = 40; // 热力图每边格数
-constexpr const char *kSideName[rule::kSides] = {"买", "卖"};
-constexpr const char *kSideLong[rule::kSides] = {"买入", "卖出"};
+constexpr const char *kSideName[rule::kSideCount] = {"买", "卖"};
+constexpr const char *kSideLong[rule::kSideCount] = {"买入", "卖出"};
 ImVec4 side_col(int s) { return s == rule::kBuy ? kit::kUp : kit::kDn; }
 
 double amt_of(int k) { return cost::kWan[k] * 1e4; } // 网格档 k 的金额 (元)
@@ -38,7 +38,7 @@ enum Pos : int { kP1,
                  kP99,
                  kPos };
 constexpr const char *kPosName[kPos] = {"1%", "中位", "均值", "99%"};
-constexpr int kGroups = 1 + rule::kSides; // 组 0 = 自变量, 1 + s = 侧 s
+constexpr int kGroups = 1 + rule::kSideCount; // 组 0 = 自变量, 1 + s = 侧 s
 constexpr int kColN = 1 + kGroups * kPos;
 constexpr const char *kGroupName[kGroups] = {"自变量", "买入 (bp)", "卖出 (bp)"};
 constexpr const char *kGroupTip[kGroups] = {
@@ -71,7 +71,7 @@ Axis axis_of(const cost::Model &m, int d) {
 }
 
 // 基点 (输入在样本中位; 金额 = 网格档 k) 上把各维 dims[j] 置为原值 vs[j] → 两侧成本 (bp)
-using Bp = std::array<double, rule::kSides>;
+using Bp = std::array<double, rule::kSideCount>;
 Bp cost_bp(const cost::Model &m, int k, std::span<const int> dims, std::span<const double> vs) {
   cost::Inputs in;
   for (int i = 0; i < cost::kInputs; ++i)
@@ -86,7 +86,7 @@ Bp cost_bp(const cost::Model &m, int k, int d, double v) { return cost_bp(m, k, 
 
 // 一维的表行 (当前档 k): 自变量取值点 (金额无均值 = NaN) + 两侧模型成本
 struct Row {
-  double xv[kPos], cv[rule::kSides][kPos];
+  double xv[kPos], cv[rule::kSideCount][kPos];
 };
 Row row_of(const cost::Model &m, int k, int d) {
   Row r;
@@ -100,7 +100,7 @@ Row row_of(const cost::Model &m, int k, int d) {
   }
   for (int p = 0; p < kPos; ++p) {
     const Bp c = std::isfinite(r.xv[p]) ? cost_bp(m, k, d, r.xv[p]) : Bp{NAN, NAN};
-    for (int s = 0; s < rule::kSides; ++s)
+    for (int s = 0; s < rule::kSideCount; ++s)
       r.cv[s][p] = c[static_cast<size_t>(s)];
   }
   return r;
@@ -108,14 +108,14 @@ Row row_of(const cost::Model &m, int k, int d) {
 
 // 一维一档的图线 (x 原值, y bp): 分箱均值 (金额维: 网格各档) 的实测 ⇄ 模型 (同一批观测的逐条预测)
 struct Line {
-  std::vector<double> px, py[rule::kSides], pf[rule::kSides];
+  std::vector<double> px, py[rule::kSideCount], pf[rule::kSideCount];
 };
 Line line_of(const cost::Model &m, const Axis &ax, int d, int k) {
   Line l;
   if (d == 0) {
     for (int g = 0; g < cost::kAmts; ++g) {
       l.px.push_back(amt_of(g));
-      for (int s = 0; s < rule::kSides; ++s)
+      for (int s = 0; s < rule::kSideCount; ++s)
         l.py[s].push_back(m.amt_act[s][g] * 1e4), l.pf[s].push_back(m.amt_fit[s][g] * 1e4);
     }
     return l;
@@ -125,7 +125,7 @@ Line line_of(const cost::Model &m, const Axis &ax, int d, int k) {
     if (std::isfinite(m.rel[i].act[rule::kBuy][k][b])) {
       const double e0 = cost::hist_edge(m.q[i], i, b), e1 = cost::hist_edge(m.q[i], i, b + 1);
       l.px.push_back(ax.log ? std::sqrt(e0 * e1) : 0.5 * (e0 + e1));
-      for (int s = 0; s < rule::kSides; ++s)
+      for (int s = 0; s < rule::kSideCount; ++s)
         l.py[s].push_back(m.rel[i].act[s][k][b] * 1e4), l.pf[s].push_back(m.rel[i].fit[s][k][b] * 1e4);
     }
   return l;
@@ -172,7 +172,7 @@ void plot_dims(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
     std::vector<double> px(l.px.size());
     for (size_t j = 0; j < px.size(); ++j)
       px[j] = l.px[j] * ax.scale;
-    for (int s = 0; s < rule::kSides; ++s) {
+    for (int s = 0; s < rule::kSideCount; ++s) {
       ImPlot::SetNextLineStyle(side_col(s), 2.f);
       ImPlot::PlotLine(kSideName[s], px.data(), l.pf[s].data(), static_cast<int>(px.size()));
       ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, side_col(s), 0.f);
@@ -185,7 +185,7 @@ void plot_dims(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
 
 // 联立热力图 (模型, 当前档): 两维各走过取值轴, 其余维在中位; 买 | 卖 两张同一色阶
 void plot_heat(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
-  static std::array<double, kHeat * kHeat> z[rule::kSides];
+  static std::array<double, kHeat * kHeat> z[rule::kSideCount];
   const int dims[2] = {ui.picked[0], ui.picked[1]}, k = ui.amt;
   const Axis ax = axis_of(m, dims[0]), ay = axis_of(m, dims[1]);
   double zmin = 1e30, zmax = -1e30;
@@ -193,7 +193,7 @@ void plot_heat(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
     for (int c = 0; c < kHeat; ++c) {
       const double vs[2] = {ax.at((c + 0.5) / kHeat), ay.at(1.0 - (r + 0.5) / kHeat)};
       const Bp v = cost_bp(m, k, dims, vs);
-      for (int s = 0; s < rule::kSides; ++s) {
+      for (int s = 0; s < rule::kSideCount; ++s) {
         z[s][static_cast<size_t>(r * kHeat + c)] = v[static_cast<size_t>(s)];
         zmin = std::min(zmin, v[static_cast<size_t>(s)]), zmax = std::max(zmax, v[static_cast<size_t>(s)]);
       }
@@ -208,9 +208,9 @@ void plot_heat(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
   char xl[96], yl[96];
   std::snprintf(xl, sizeof(xl), "%s (%s)", dim_label(dims[0]), dim_unit(dims[0]));
   std::snprintf(yl, sizeof(yl), "%s (%s)", dim_label(dims[1]), dim_unit(dims[1]));
-  const float scale_w = ImGui::GetFontSize() * 5, w = (size.x - scale_w) / rule::kSides - ImGui::GetStyle().ItemSpacing.x;
+  const float scale_w = ImGui::GetFontSize() * 5, w = (size.x - scale_w) / rule::kSideCount - ImGui::GetStyle().ItemSpacing.x;
   ImPlot::PushColormap(ImPlotColormap_Viridis);
-  for (int s = 0; s < rule::kSides; ++s) {
+  for (int s = 0; s < rule::kSideCount; ++s) {
     if (s)
       ImGui::SameLine();
     char id[48];
@@ -270,7 +270,7 @@ void dim_table(const cost::Model &m, TabCostState &ui) {
       kit::tip("吃 %d 万的成本 (半价差 + 走簿, 相对中间价) 在训练样本全部观测上的分布: %s", cost::kWan[k], f == 0 ? "逐笔还原盘口的实测" : "逐条观测的模型预测");
     for (int p = 0; p < kPos; ++p)
       cell(1 + p, NAN);
-    for (int s = 0; s < rule::kSides; ++s) {
+    for (int s = 0; s < rule::kSideCount; ++s) {
       const double (&q)[cost::kNQ] = f == 0 ? m.amt_q[s][k] : m.amt_fq[s][k];
       const double v[kPos] = {q[0], q[cost::kQMid], f == 0 ? m.amt_act[s][k] : m.amt_fit[s][k], q[cost::kNQ - 1]};
       for (int p = 0; p < kPos; ++p)
@@ -299,7 +299,7 @@ void dim_table(const cost::Model &m, TabCostState &ui) {
     const double sc = d == 0 ? 1e-4 : cost::kInputDefs[d - 1].scale;
     for (int p = 0; p < kPos; ++p)
       cell(1 + p, r.xv[p] * sc, d);
-    for (int s = 0; s < rule::kSides; ++s)
+    for (int s = 0; s < rule::kSideCount; ++s)
       for (int p = 0; p < kPos; ++p)
         cell(1 + (1 + s) * kPos + p, r.cv[s][p]);
     ImGui::PopID();

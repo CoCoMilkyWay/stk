@@ -44,7 +44,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   std::vector<quote::Want> &ws = want_.wants;
   if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
     ws = sent_->wants;
-  std::ranges::sort(ws, {}, [](const quote::Want &w) { return std::tuple(w.ref.side, w.ref.key, !w.minute); });
+  std::ranges::sort(ws, {}, [](const quote::Want &w) { return std::tuple(w.ref.kind, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &quote::Want::ref).begin(), ws.end());
   const std::shared_ptr<const quote::Today> y = stock_->latest(), x = foreign_->latest();
   want_.mark = mark;
@@ -64,7 +64,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   if (parts == parts_)
     return;
   parts_ = parts;
-  // 三处各出本侧: A 股一路 = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 = 外盘 + 原始根, 账户 = 账户 + 持仓 / 成交点
+  // 三处各出本类: A 股一路 = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 = 外盘 + 原始根, 账户 = 账户 + 持仓 / 成交点
   auto j = std::make_shared<quote::Today>(y ? *y : quote::Today{});
   j->days[quote::kForeign] = x->days[quote::kForeign], j->extra.foreign = x->extra.foreign;
   j->days[quote::kAccount] = a->days[quote::kAccount], j->extra.account = a->extra.account;
@@ -73,7 +73,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
 
 bool MarketHub::want(quote::Ref r, bool minute) {
   assert(r.ok());
-  if (r.side < quote::kMarkets && (minute || r.side == quote::kStock))
+  if (r.kind < quote::kMarkets && (minute || r.kind == quote::kStock))
     want_.wants.push_back({r, minute});
   return now_.covers(r, minute);
 }

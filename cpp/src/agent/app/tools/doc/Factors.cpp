@@ -33,9 +33,9 @@ ResPtr run_doc_factors(const Call &c, Bay &) {
   std::vector<bool> row(P, false), col(P, false);
   for (const size_t i : hit) {
     const docs::Factor &fa = L.factors[i];
-    const size_t h = period_ix(fa.horizon);
+    const size_t h = period_index(fa.horizon);
     for (const std::string &p : fa.period) {
-      const size_t r = period_ix(p);
+      const size_t r = period_index(p);
       ++m[r * P + h], row[r] = col[h] = true;
     }
   }

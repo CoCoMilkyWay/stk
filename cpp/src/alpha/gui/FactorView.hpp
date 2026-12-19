@@ -88,13 +88,13 @@ enum class Group : uint8_t { Cover,
                              RAC,
                              Turn,
                              Sample,
-                             kCount };
+                             Count };
 struct GroupInfo {
   const char *name, *desc;
   ImVec4 bg; // 组底色 (淡)
   bool card; // 进卡片 + 带底色; false = 只在因子表显示
 };
-extern const GroupInfo kGroupInfo[static_cast<size_t>(Group::kCount)];
+extern const GroupInfo kGroupInfo[static_cast<size_t>(Group::Count)];
 inline const GroupInfo &group_info(Group g) { return kGroupInfo[static_cast<size_t>(g)]; }
 ImU32 group_bg(Group g);
 struct Grade {
@@ -129,8 +129,8 @@ enum class MetricId : uint8_t { Val,
                                 Turn,
                                 N,
                                 NRac,
-                                kCount };
-inline constexpr int kMetricN = static_cast<int>(MetricId::kCount);
+                                Count };
+inline constexpr int kMetricN = static_cast<int>(MetricId::Count);
 struct Metric {
   MetricId id; // 须 = 下标 (static_assert)
   Group group;

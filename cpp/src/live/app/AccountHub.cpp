@@ -21,9 +21,9 @@ using base::strf;
 // 持仓 (见 market::quote::Holdings): 快照 s 的信用账户有净资产 → 券商持仓 (计价 = 券商现价) + 今日成交; 否则回放末日 (末日净值 ≤ 0 → 空)
 std::shared_ptr<const market::quote::Holdings> holdings_of(const market::quote::Equity &e, const live::Snapshot *s) {
   auto h = std::make_shared<market::quote::Holdings>();
-  if (s && s->acct.net > 0) {
-    h->broker = true, h->net = s->acct.net;
-    for (const live::Position &p : s->pos.list)
+  if (s && s->account.net > 0) {
+    h->broker = true, h->net = s->account.net;
+    for (const live::Position &p : s->positions.list)
       if (p.balance != 0)
         h->list.push_back(market::quote::holding({p.code, static_cast<double>(p.balance), p.price}));
     for (const live::Traded &x : s->fills.by_code.list)
@@ -60,7 +60,7 @@ std::string note_of(const market::quote::Series &se, const market::quote::Equity
 nav::Spot spot_of(const live::Snapshot &s) {
   nav::Spot o{.date = base::today_ymd()};
   const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
-  for (const live::Position &p : s.pos.list)
+  for (const live::Position &p : s.positions.list)
     if (ax.find(code_ex(p.code, p.exch)) >= ax.size())
       o.px[p.code] = p.price;
   return o;

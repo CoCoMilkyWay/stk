@@ -38,7 +38,7 @@ std::string setup_field(const Doc &d, const char *key) {
 size_t sec_chars(const docs::Text &t, size_t k) { return text::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k])); }
 // 目录里列的节: 第 0 节 (节前的引子) 空着不列
 bool listed(const docs::Text &t, size_t k) { return k > 0 || sec_chars(t, k) > 0; }
-size_t sec_count(const docs::Text &t) {
+size_t n_secs(const docs::Text &t) {
   size_t n = 0;
   for (size_t k = 0; k < t.at.size(); ++k)
     n += listed(t, k);
@@ -79,7 +79,7 @@ ResPtr run_doc_read(const Call &c, Bay &) {
     if (skip == 0) {
       R.pg.h4("元信息").table({{"机构", "日期", "价值", "股票池", "数据", "全文"},
                                {{d.broker, base::dash(std::stoi(d.id.substr(0, 8))), value_cn(d.value), setup_field(d, "universe"), setup_field(d, "data"),
-                                 base::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}}});
+                                 base::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(n_secs(t)) + " 节"}}});
       std::vector<Item> st;
       for (const auto &[k, v] : d.tag.at("pipe").items()) {
         std::vector<std::string> aps;
@@ -128,13 +128,13 @@ ResPtr run_doc_read(const Call &c, Bay &) {
     return res;
   }
   if (part == "outline") {
-    R.list(Mode::DocOutline, "目录 " + std::to_string(sec_count(t)) + " 节");
+    R.list(Mode::DocOutline, "目录 " + std::to_string(n_secs(t)) + " 节");
     Tab o{{"节", "标题", "字数"}, {}};
     for (size_t k = 0; k < t.at.size(); ++k) {
       if (listed(t, k))
         o.rows.push_back({std::to_string(k), sec_title(t, k), base::thou(static_cast<double>(sec_chars(t, k)))});
     }
-    R.pg.h3("目录").bullets({how_of({"每节一行: 节号 · 标题 · 字数", "读原文用 part=text sec=节号"}), "全文 " + base::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}).table(std::move(o));
+    R.pg.h3("目录").bullets({how_of({"每节一行: 节号 · 标题 · 字数", "读原文用 part=text sec=节号"}), "全文 " + base::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(n_secs(t)) + " 节"}).table(std::move(o));
     return res;
   }
   if (sec >= t.at.size())

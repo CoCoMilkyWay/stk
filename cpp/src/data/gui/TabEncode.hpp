@@ -66,7 +66,7 @@ struct DateTableView {
 };
 
 struct TabEncodeState {
-  int num_workers = 0; // 0 means auto-detect (use max cores)
+  int n_workers = 0; // 0 means auto-detect (use max cores)
   bool skip_existing = true;
   bool show_missing_details = false;
 

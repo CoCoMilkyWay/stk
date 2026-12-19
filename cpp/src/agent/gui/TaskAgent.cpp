@@ -31,7 +31,7 @@ bool model_ok(const TaskAgentState &s) {
 // 回测上 GPU: 本机有且 Config 页选了
 bool use_gpu(const TaskAgentState &s) { return app::catalog::gpu() && s.opt.gpu; }
 // Tools 页有调用在跑 (含等研究员答)
-bool bench_busy(const TaskAgentState &s) { return (s.bench && s.bench->busy()) || (s.output && s.output->busy()); }
+bool tools_busy(const TaskAgentState &s) { return (s.tools_state && s.tools_state->busy()) || (s.output && s.output->busy()); }
 
 namespace {
 
@@ -116,11 +116,11 @@ kit::TaskHandle create_agent_task() {
     app::catalog::fit(data, s.opt.sc);
     poll_sniff(s);
     s.mine->update();
-    if (s.bench)
-      s.bench->update();
+    if (s.tools_state)
+      s.tools_state->update();
     if (s.output)
       s.output->update();
-    s.remote->update(data, *s.mine, setup_of(s.opt), leg_of(s.opt, use_gpu(s)), bench_busy(s));
+    s.remote->update(data, *s.mine, setup_of(s.opt), leg_of(s.opt, use_gpu(s)), tools_busy(s));
     follow(s);
     save_ui(s);
   };
@@ -141,7 +141,7 @@ kit::TaskHandle create_agent_task() {
       return s.opt.model.empty() ? state::TaskStatus{state::TaskStatus::Kind::Warn, "no model"} : state::TaskStatus{};
     }
     if (is_tool_tab(idx))
-      return s.bench && s.bench->running() == tool_of(idx) ? state::TaskStatus{state::TaskStatus::Kind::Busy, "running"} : state::TaskStatus{};
+      return s.tools_state && s.tools_state->running() == tool_of(idx) ? state::TaskStatus{state::TaskStatus::Kind::Busy, "running"} : state::TaskStatus{};
     if (idx != kTabMine)
       return {};
     const agent::app::Mine &m = *s.mine;
@@ -177,9 +177,9 @@ kit::TaskHandle create_agent_task() {
       render_tab_config(s);
       break;
     default:
-      if (!s.bench)
-        s.bench = std::make_unique<Bench>();
-      s.bench->draw(data, tool_of(idx), s.mine->held() ? s.mine->setup.sc : s.opt.sc, s.opt.gate, use_gpu(s), s.mine->live() || !s.mine->idle());
+      if (!s.tools_state)
+        s.tools_state = std::make_unique<TabToolsState>();
+      render_tab_tools(*s.tools_state, data, tool_of(idx), s.mine->held() ? s.mine->setup.sc : s.opt.sc, s.opt.gate, use_gpu(s), s.mine->live() || !s.mine->idle());
       break;
     }
     ImGui::EndChild();
@@ -190,7 +190,7 @@ kit::TaskHandle create_agent_task() {
     TaskAgentState &s = *state;
     s.sniff.quit();
     s.remote.reset(); // 析构: 停网络线程, 未答的请求随连接关掉
-    s.bench.reset();
+    s.tools_state.reset();
     s.output.reset();
     s.mine.reset(); // 析构: 对话线程取消并 join, 评估 worker stop
     s.seen_phase = Phase::None;

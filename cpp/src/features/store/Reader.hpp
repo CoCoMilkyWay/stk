@@ -20,7 +20,7 @@ namespace features::store {
 // ============================================================================
 // FEATURE READER — 特征库 (目录 + 池轴期望 + 判废), 单日读委托 store::DayFile::read
 // ============================================================================
-// 时间轴: 落盘形状恒为满 (rows / field_count), 消费端时间轴一律 level_valid_rows(lvl).
+// 时间轴: 落盘形状恒为满 (rows / n_fields), 消费端时间轴一律 level_valid_rows(lvl).
 // A / axis_hash = 池 A 轴大小 / 指纹 (PoolAxis, 来自库清单, 见 store/Lib.hpp):
 //   读端构造时带期望池轴 (A + hash), 逐文件精确比对, 不做兼容展宽.
 // 头不符分两类:

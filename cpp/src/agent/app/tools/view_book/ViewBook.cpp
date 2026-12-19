@@ -433,13 +433,13 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
     B.life[e] = math::median(life[e]);
   B.events = events.size();
 
-  std::vector<size_t> ix(events.size());
-  std::iota(ix.begin(), ix.end(), size_t{0});
-  const size_t m = std::min(ix.size(), kTopEvents);
-  std::partial_sort(ix.begin(), ix.begin() + static_cast<std::ptrdiff_t>(m), ix.end(), [&](size_t x, size_t y) { return events[x].amount > events[y].amount; });
-  ix.resize(m);
-  std::sort(ix.begin(), ix.end());
-  for (const size_t i : ix) {
+  std::vector<size_t> order(events.size());
+  std::iota(order.begin(), order.end(), size_t{0});
+  const size_t m = std::min(order.size(), kTopEvents);
+  std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(m), order.end(), [&](size_t x, size_t y) { return events[x].amount > events[y].amount; });
+  order.resize(m);
+  std::sort(order.begin(), order.end());
+  for (const size_t i : order) {
     const BookEvent &e = events[i];
     B.top.push_back({e.clock, e.cs, e.kind, e.side, e.levels, e.price, e.first, e.amount, e.life, e.best});
   }

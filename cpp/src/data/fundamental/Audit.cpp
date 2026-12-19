@@ -34,7 +34,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Sheet, months, rows)
 
 namespace {
 
-namespace pq = base::pq;
+namespace pq = base::parquet;
 using i128 = __int128;
 
 enum class Kind { Real,

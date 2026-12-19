@@ -82,7 +82,7 @@ void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &
   static const data::fundamental::Spec &kDaily = data::fundamental::spec(kBar1d);
   static const std::vector<std::string> kCols = {"open", "high", "low", "close", "amount", "pre_close"};
   const data::fundamental::Rows r = xs.open(sh, kDaily, kCols, ids);
-  base::pq::Col c[6];
+  base::parquet::Col c[6];
   for (size_t j = 0; j < kCols.size(); ++j)
     c[j] = r.col(kCols[j]);
   r.each([&](std::int64_t i, std::uint32_t id, base::Ymd d) {

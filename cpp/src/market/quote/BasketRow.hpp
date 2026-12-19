@@ -2,8 +2,8 @@
 //   个股源 (每只一日的 Leg) 三种对仗: LibDay  = all.bar L_1day 日行 (基准 = D−1 行 pre_close) + L_1min 分钟根
 //                                     FundDay = 基本面 bar1d 行 (基准 = 当行 pre_close) + bar1m 分钟根
 //                                     SinaDay = 新浪归档的末快照 (基准 = 昨收) + 分钟根
-//   篮子的源 = 价格库个股侧的一日 (落盘的段 / 库段同趟时内存里的件; 同一个形: date / size / id / leg; leg 另带槽段 [lo, hi),
-//     只解这段的分钟根) ⇒ 篮子不碰个股源, 个股侧一份根两侧共用;
+//   篮子的源 = 价格库个股类的一日 (落盘的段 / 库段同趟时内存里的件; 同一个形: date / size / id / leg; leg 另带槽段 [lo, hi),
+//     只解这段的分钟根) ⇒ 篮子不碰个股源, 个股类一份根两类共用;
 //   当日 (新浪快照) 的增量合成在 StockRoute (Fold 增量).
 //   资产一律全局 id (成员表 / 源 / 漂移比同一下标): 库源逐库轴行给其全局 id, 补段源稠密在资产轴上.
 #pragma once
@@ -58,7 +58,7 @@ private:
   std::array<Bars, kWidth> bars_;
 };
 
-// 基本面源 (补段两侧同一读法): 日根 = bar1d 行 (ref = pre_close), 分钟根 = bar1m 行按 row_slot 并根; 基本面段末日 = asset::Info::quote_end
+// 基本面源 (补段两类同一读法): 日根 = bar1d 行 (ref = pre_close), 分钟根 = bar1m 行按 row_slot 并根; 基本面段末日 = asset::Info::quote_end
 inline constexpr const char *kBar1d = "cn_stock_real_bar1d";
 // bar1d 一张月分片逐行 f(id, 日根): ref = pre_close; 无成交的行照给 (traded 判)
 void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &sh, const data::fundamental::Ids &ids,

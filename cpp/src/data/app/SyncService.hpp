@@ -109,9 +109,9 @@ struct SyncState {
   std::string quota_time;        // 读数时刻 "YYYY-MM-DD HH:MM:SS"; 空 = 从未取到
 
   // asset::Info 构建结果统计
-  std::size_t stock_count = 0;
-  std::size_t factor_stock_count = 0;
-  std::size_t trading_days_count = 0;
+  std::size_t n_stocks = 0;
+  std::size_t n_factor_stocks = 0;
+  std::size_t n_trading_days = 0;
   base::Ymd date_range_start = 0;
   base::Ymd date_range_end = 0;
 

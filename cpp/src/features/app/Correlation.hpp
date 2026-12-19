@@ -67,14 +67,14 @@ namespace features::app {
 //   切走 tab → 只中断 (矩阵留在内存, 切回不重算); 切出 Features 任务 → clear() 释放.
 // ============================================================================
 
-static constexpr size_t kCorrelationDays = 32;                   // 抽样日上限 (流式单位 = 天, 逐步发布收敛)
-static constexpr size_t kCorrelationSliceMinutes = 10;           // 日内切片间隔 (分钟; L_sec 自动换算成秒步长, 分钟箱层换算成箱步长, 不足一箱取 1)
-static constexpr size_t kCorrelationStepCells = size_t(8) << 20; // 单步 (天批) 切片格子预算 天×S×F×A: 列少 (Pair) 一步读多天, IO 按天并行
-static constexpr size_t kCorrelationMinAssets = 20;              // 单 (切片, 特征) 最少有效资产, 否则该切片该列作废
-static constexpr size_t kCorrelationMinPairN = 2000;             // 单对累计样本下限, 否则 ρ = NaN (UI 画空格)
-static constexpr size_t kCorrelationMaxLag = 10;                 // lead-lag 半宽 (层行数: L_1min = 分钟, L_sec = 秒, 分钟箱层 = 箱)
-static constexpr size_t kCorrelationLags = 2 * kCorrelationMaxLag + 1;
-static constexpr size_t kCorrelationLagWindow = kCorrelationLags; // CorrelationLag 每日连续窗长 (行数): 每个 lag 至少 kCorrelationMaxLag+1 对切片
+inline constexpr size_t kCorrelationDays = 32;                   // 抽样日上限 (流式单位 = 天, 逐步发布收敛)
+inline constexpr size_t kCorrelationSliceMinutes = 10;           // 日内切片间隔 (分钟; L_sec 自动换算成秒步长, 分钟箱层换算成箱步长, 不足一箱取 1)
+inline constexpr size_t kCorrelationStepCells = size_t(8) << 20; // 单步 (天批) 切片格子预算 天×S×F×A: 列少 (Pair) 一步读多天, IO 按天并行
+inline constexpr size_t kCorrelationMinAssets = 20;              // 单 (切片, 特征) 最少有效资产, 否则该切片该列作废
+inline constexpr size_t kCorrelationMinPairN = 2000;             // 单对累计样本下限, 否则 ρ = NaN (UI 画空格)
+inline constexpr size_t kCorrelationMaxLag = 10;                 // lead-lag 半宽 (层行数: L_1min = 分钟, L_sec = 秒, 分钟箱层 = 箱)
+inline constexpr size_t kCorrelationLags = 2 * kCorrelationMaxLag + 1;
+inline constexpr size_t kCorrelationLagWindow = kCorrelationLags; // CorrelationLag 每日连续窗长 (行数): 每个 lag 至少 kCorrelationMaxLag+1 对切片
 
 // lag 下标 k ∈ [0, kCorrelationLags) ↔ lag ∈ [-kCorrelationMaxLag, kCorrelationMaxLag]
 inline int corr_lag(size_t k) { return static_cast<int>(k) - static_cast<int>(kCorrelationMaxLag); }

@@ -66,11 +66,11 @@ std::string doing_text(const Act &a, double frac); // 在跑的调用此刻在�
 std::string result_text(const Act &a, int step);   // 一个调用的结果原文 (标题 = 调用编号 + 调用; result 消息的结果节)
 
 // ---- 消息组装与上下文纯函数 ----
-std::string system_message(const Context &c, const Gate &g, bool ask);
-std::string first_message(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left); // 已试候选 / 正式库的规模取候选台的
-std::string test_message(bool ask, const std::string &remark);
-std::string result_message(const Act &a, int step, bool test, const std::string &left);
-std::string retry_message(const std::string &error, int step); // 上一条回复不合协议的重交要求 (error 一行一处; step = 它占的调用编号)
+std::string system_msg(const Context &c, const Gate &g, bool ask);
+std::string first_msg(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left); // 已试候选 / 正式库的规模取候选台的
+std::string test_msg(bool ask, const std::string &remark);
+std::string result_msg(const Act &a, int step, bool test, const std::string &left);
+std::string retry_msg(const std::string &error, int step); // 上一条回复不合协议的重交要求 (error 一行一处; step = 它占的调用编号)
 std::string memo_text(const std::string &memo);
 std::string text_of(const Step &sp);
 llm::Turns turns_of(Steps ss); // 完整对话 (内置无状态后端每步用; 有状态的大脑只在新开一段对话时用, 其后只收本条)

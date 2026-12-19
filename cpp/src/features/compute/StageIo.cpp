@@ -29,7 +29,7 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
 
   const size_t total_dates = dates.size();
   const size_t lane_dates = total_dates > lane ? (total_dates - lane + lanes - 1) / lanes : 0;
-  size_t flush_count = 0;
+  size_t n_flushes = 0;
 
   base::log::log("worker_" + std::to_string(worker_id), "Started: " + std::to_string(lane_dates) + " dates to flush");
 
@@ -64,16 +64,16 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
       store.io_close(day);
     }
 
-    ++flush_count;
+    ++n_flushes;
     cumulative_bytes += flushed_bytes;
     stat.work.store(cumulative_bytes, std::memory_order_relaxed);
-    base::log::log("worker_" + std::to_string(worker_id), "Flushed: " + std::to_string(flush_count) + "/" + std::to_string(lane_dates));
+    base::log::log("worker_" + std::to_string(worker_id), "Flushed: " + std::to_string(n_flushes) + "/" + std::to_string(lane_dates));
 
     TRACE_FRAME;
   }
 
-  if (flush_count < lane_dates)
-    base::log::log("worker_" + std::to_string(worker_id), "Cancelled after " + std::to_string(flush_count) + " dates");
+  if (n_flushes < lane_dates)
+    base::log::log("worker_" + std::to_string(worker_id), "Cancelled after " + std::to_string(n_flushes) + " dates");
   else
     base::log::log("worker_" + std::to_string(worker_id), "Completed: " + std::to_string(lane_dates) + " dates flushed");
 }

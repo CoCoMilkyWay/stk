@@ -14,7 +14,7 @@ namespace data::orders {
 //
 // 交易所委托号是通道内递增的稠密序号, 直接取低位会让同一批订单挤在相邻槽里,
 // 所以用 Fibonacci 散列取高位.
-static constexpr uint64_t kHashMultiplier = base::hash::kGolden;
+constexpr uint64_t kHashMultiplier = base::hash::kGolden;
 
 void Validator::reset(size_t expected_makers) {
   // 负载因子上限 2/3 —— 线性探测在这个水位平均探测长度还在 2 附近, 再往下压
@@ -64,20 +64,22 @@ Validator::Slot *Validator::insert(uint64_t id, bool &existed) {
 // 判定
 // ============================================================================
 
+namespace {
+
 // 撤单编码: 委托表里是"委托类型 D", 成交表里是"成交代码 C". 两种编码互斥 ——
 // 上报 D 的数据源成交代码恒为 '0', 上报 C 的数据源委托类型里没有 D —— 所以
 // 按记录自身判断就够, 不需要知道是哪个交易所.
-static inline bool is_cancel_order(char order_type) {
+inline bool is_cancel_order(char order_type) {
   return order_type == 'D' || order_type == 'd';
 }
 
-static inline bool is_cancel_trade(char trade_code) {
+inline bool is_cancel_trade(char trade_code) {
   return trade_code == 'C' || trade_code == 'c';
 }
 
 // 时间字段能否原样装进 Order. 比位宽更严: 位宽只挡得住 hour>31, 而 25:00:00
 // 这种同样是坏数据, 且装进 5bit 后看不出异常.
-static inline bool clock_invalid(uint32_t time_int) {
+inline bool clock_invalid(uint32_t time_int) {
   const uint32_t sec = (time_int / 1000) % 100;
   const uint32_t min = (time_int / 100000) % 100;
   const uint32_t hour = time_int / 10000000;
@@ -86,8 +88,8 @@ static inline bool clock_invalid(uint32_t time_int) {
 
 // delta 是否落在 uint32 回绕周期的整数倍附近 (容差 tolerance 以内). 成交额/
 // 成交量两个字段共用这一条, 差别只在 wrap_unit 与 tolerance 的换算.
-static inline bool delta_is_uint32_wrap_multiple(int64_t delta, int64_t wrap_unit,
-                                                 int64_t tolerance) {
+inline bool delta_is_uint32_wrap_multiple(int64_t delta, int64_t wrap_unit,
+                                          int64_t tolerance) {
   assert(wrap_unit > tolerance && "uint32 回绕周期必须大于容差");
   const int64_t abs_delta = delta < 0 ? -delta : delta;
   if (abs_delta <= tolerance)
@@ -97,16 +99,18 @@ static inline bool delta_is_uint32_wrap_multiple(int64_t delta, int64_t wrap_uni
   return rem <= tolerance || wrap_unit - rem <= tolerance;
 }
 
-static inline bool turnover_delta_is_uint32_wrap(int64_t delta_fen) {
+inline bool turnover_delta_is_uint32_wrap(int64_t delta_fen) {
   constexpr int64_t wrap_fen = static_cast<int64_t>(kUint32WrapCount) * 100;
   return delta_is_uint32_wrap_multiple(delta_fen, wrap_fen, kTurnoverToleranceFen);
 }
 
 // 成交量是纯整数股, 不像成交额那样有取整残差, 容差取 0 —— 只放行回绕本身.
-static inline bool volume_delta_is_uint32_wrap(int64_t delta_shares) {
+inline bool volume_delta_is_uint32_wrap(int64_t delta_shares) {
   constexpr int64_t wrap_shares = static_cast<int64_t>(kUint32WrapCount);
   return delta_is_uint32_wrap_multiple(delta_shares, wrap_shares, 0);
 }
+
+} // namespace
 
 void Validator::run(const std::vector<CSVOrder> &orders,
                     const std::vector<CSVTrade> &trades,
@@ -179,7 +183,7 @@ void Validator::run(const std::vector<CSVOrder> &orders,
   uint64_t cum_turnover_fen = 0;
   uint32_t high = 0;
   uint32_t low = 0;
-  size_t trade_count = 0;
+  size_t n_trades = 0;
 
   for (const CSVTrade &trade : trades) {
     if (trade.price == 0 && trade.volume == 0)
@@ -229,7 +233,7 @@ void Validator::run(const std::vector<CSVOrder> &orders,
       high = trade.price;
     if (low == 0 || trade.price < low)
       low = trade.price;
-    ++trade_count;
+    ++n_trades;
   }
 
   // ---- 委托流完不完整 ----
@@ -237,9 +241,9 @@ void Validator::run(const std::vector<CSVOrder> &orders,
   // 无成交的一天推断不出上游有没有省略主动单, 一律按不完整处理 —— 宁可少判
   // 几条, 不能凭空拦下好数据.
   out.strict_ledger =
-      trade_count > 0 &&
+      n_trades > 0 &&
       static_cast<int64_t>(out.trade_side_missing) * 100 <=
-          static_cast<int64_t>(trade_count) * kStrictLedgerRatioPct;
+          static_cast<int64_t>(n_trades) * kStrictLedgerRatioPct;
 
   // ---- 超额扣减 ----
   for (const Slot &slot : table_) {
@@ -312,7 +316,7 @@ void Validator::run(const std::vector<CSVOrder> &orders,
   if (!turnover_unreliable && !turnover_delta_is_uint32_wrap(out.turnover_delta))
     out.flags |= kTurnoverMismatch;
 
-  if (trade_count > 0 && (high != market.high || low != market.low))
+  if (n_trades > 0 && (high != market.high || low != market.low))
     out.flags |= kPriceMismatch;
 }
 
@@ -320,7 +324,7 @@ void Validator::run(const std::vector<CSVOrder> &orders,
 // 判据位的名字
 // ============================================================================
 
-static constexpr CheckMeta kCheckMeta[kCheckBitCount] = {
+constexpr CheckMeta kCheckMeta[kCheckBitCount] = {
     {"dup", "dup_maker", "同一挂单 id 在委托表里出现两次"},
     {"cancel", "cancel_unresolved", "撤单引用了不存在的挂单\n沪市走委托表 D 记录, 深市走成交表 C 记录"},
     {"both", "trade_both_missing", "一笔成交的买卖双方 id 都查不到\n与委托流完不完整无关的硬不变量"},

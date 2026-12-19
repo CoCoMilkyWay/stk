@@ -494,7 +494,7 @@ void filter_bar(TabAssetState &state, const std::vector<data::asset::Item> &asse
   // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (kit/AssetFilter.hpp).
   // ST 只有 0..2 (st_level 口径, 无退市整理期一级); Listed 看 out_date 是否为 0
   ImGui::SameLine();
-  kit::asset_filter::common_filters("Assets", false, state.filter.st, state.filter.listed, state.filter.board);
+  kit::assetfilter::common_filters("Assets", false, state.filter.st, state.filter.listed, state.filter.board);
 
   // 行业维自绘: 这里的键是字符串行业码 ind_code, 与 OrderFlow 的数字 SW2021 ID
   // 不同源, 且选项要从当前 stock_info 动态扫出来
@@ -508,7 +508,7 @@ void filter_bar(TabAssetState &state, const std::vector<data::asset::Item> &asse
       o.emplace_back(code, name.empty() ? code : name);
   });
   ImGui::SameLine();
-  kit::asset_filter::multi_select_combo("行业##IndFilter", state.industries.val, state.filter.industry);
+  kit::assetfilter::multi_select_combo("行业##IndFilter", state.industries.val, state.filter.industry);
 
   ImGui::SameLine();
   ImGui::TextDisabled("%zu / %zu", state.cells.val().ids.size(), assets.size());

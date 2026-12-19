@@ -19,9 +19,11 @@ namespace features::gui {
 // 工具
 // ============================================================================
 
+namespace {
+
 // 点到线段的距离 (归一化坐标)
-static double point_to_segment_dist_sq(double px, double py, double x1, double y1,
-                                       double x2, double y2) {
+double point_to_segment_dist_sq(double px, double py, double x1, double y1,
+                                double x2, double y2) {
   double dx = x2 - x1;
   double dy = y2 - y1;
   double len_sq = dx * dx + dy * dy;
@@ -41,8 +43,8 @@ constexpr double kHoverDistSq = 0.001;
 // 折线到鼠资产最近段距离平方 (归一化坐标).
 // PDF 的 x 网格等距 → x 方向超出命中半径的段不可能入选, 只扫鼠标 x 窗口内的段
 // (资产截面 5000 条线 × 127 段, 逐段全扫每帧 ~64 万次, 裁剪后 ~2 段/线)
-static double nearest_seg_dist_sq(const float *x, const float *y, size_t n,
-                                  const ImPlotPoint &mouse, const ImPlotRect &limits) {
+double nearest_seg_dist_sq(const float *x, const float *y, size_t n,
+                           const ImPlotPoint &mouse, const ImPlotRect &limits) {
   if (n < 2)
     return 1e9;
   const double x_range = limits.X.Max - limits.X.Min;
@@ -77,7 +79,7 @@ static double nearest_seg_dist_sq(const float *x, const float *y, size_t n,
 // 行业色: 一个行业一个颜色 (资产表静态, 缓存一次; 基本面未就绪时下帧重试)
 // ============================================================================
 
-static void ensure_industry_cache(TabDistributionState &ui, const data::asset::Asset &asset, const data::asset::Info &asset_info) {
+void ensure_industry_cache(TabDistributionState &ui, const data::asset::Asset &asset, const data::asset::Info &asset_info) {
   if (ui.industry_idx.size() == asset.items.size() && !ui.industry_names.empty())
     return;
   ui.industry_idx.assign(asset.items.size(), -1);
@@ -94,7 +96,7 @@ static void ensure_industry_cache(TabDistributionState &ui, const data::asset::A
   }
 }
 
-static ImVec4 industry_color(const TabDistributionState &ui, size_t asset_idx) {
+ImVec4 industry_color(const TabDistributionState &ui, size_t asset_idx) {
   const int idx = asset_idx < ui.industry_idx.size() ? ui.industry_idx[asset_idx] : -1;
   if (idx < 0)
     return ImVec4(0.5f, 0.5f, 0.5f, 1.0f); // 未知行业: 灰
@@ -113,32 +115,32 @@ enum Dim : int { kDimMonth = app::Distribution::kMonth,
                  kDimTod = app::Distribution::kTod,
                  kDimAssets = app::Distribution::kAggDims };
 
-static const char *kDimTitles[TabDistributionState::kDims] = {"PDF密度(月度漂移)", "PDF密度(周内偏移)",
-                                                              "PDF密度(日内偏移)", "资产截面(分布密度 + 分位数偏移)"};
-static const char *kWeekdayNames[7] = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+const char *kDimTitles[TabDistributionState::kDims] = {"PDF密度(月度漂移)", "PDF密度(周内偏移)",
+                                                       "PDF密度(日内偏移)", "资产截面(分布密度 + 分位数偏移)"};
+const char *kWeekdayNames[7] = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
 
 // 月 YYYYMM → "YYYY/MM"
-static std::string format_month(base::Ym m) { return base::slash(base::first_day(m)).substr(0, 7); }
+std::string format_month(base::Ym m) { return base::slash(base::first_day(m)).substr(0, 7); }
 
 // 槽数 (滑条范围): 聚合维取槽表, 资产取池轴 (dist.lines); 都在 run 起手定, 首次构建前为空 → 滑条不显示
-static int dim_count(const app::Distribution::Snap &dist, int dim) {
+int n_dims(const app::Distribution::Snap &dist, int dim) {
   return static_cast<int>(dim == kDimAssets ? dist.lines.size() : dist.agg[dim].size());
 }
 
 // 资产维焦点槽 = lines 下标 (池轴下标); 越界 (构建前 / 池轴变小) 返回 -1.
 // 全局资产 (items 查询) 用 lines[槽].asset.
-static int focus_asset_of(const app::Distribution::Snap &dist, int focus) {
+int focus_asset_of(const app::Distribution::Snap &dist, int focus) {
   return focus >= 0 && static_cast<size_t>(focus) < dist.lines.size() ? focus : -1;
 }
 
 // 聚合维度 (0-2) 的槽快照; 数据未就绪 (槽表还没建) 返回 nullptr. 资产维度走 lines 快照
-static const math::distribution::AggPdf *dim_slot(const app::Distribution::Snap &dist, int dim, int i) {
+const math::distribution::AggPdf *dim_slot(const app::Distribution::Snap &dist, int dim, int i) {
   assert(dim != kDimAssets);
   return i < static_cast<int>(dist.agg[dim].size()) ? &dist.agg[dim][i] : nullptr;
 }
 
 // 槽名 (不含样本数): "2024/01" / "周一" / "09:15" / "000001 平安银行" (资产维 i = 池轴下标)
-static std::string dim_name(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
+std::string dim_name(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
   switch (dim) {
   case kDimMonth:
     return format_month(dist.month_keys[i]);
@@ -157,7 +159,7 @@ static std::string dim_name(const app::Distribution::Snap &dist, const data::ass
 }
 
 // 槽样本数 (0 = 尚无数据; 资产维 i = 池轴下标)
-static uint64_t dim_samples(const app::Distribution::Snap &dist, int dim, int i) {
+uint64_t dim_samples(const app::Distribution::Snap &dist, int dim, int i) {
   if (dim == kDimAssets) {
     const int s = focus_asset_of(dist, i);
     return s >= 0 ? dist.lines[s].n : 0;
@@ -167,7 +169,7 @@ static uint64_t dim_samples(const app::Distribution::Snap &dist, int dim, int i)
 }
 
 // 滑条标签: "槽名 (n)" / "槽名"
-static std::string dim_label(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
+std::string dim_label(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
   std::string label = dim_name(dist, asset, dim, i);
   const uint64_t n = dim_samples(dist, dim, i);
   if (n > 0)
@@ -181,7 +183,7 @@ static std::string dim_label(const app::Distribution::Snap &dist, const data::as
 // 第 2 行: 通用焦点滑条: 作用于 selected_dimension, 各维度焦点独立记忆
 // ============================================================================
 
-static void render_window_control(app::DistributionService &service, state::SharedData &data, TabDistributionState &ui) {
+void render_window_control(app::DistributionService &service, state::SharedData &data, TabDistributionState &ui) {
   const app::Distribution &dist = service.target;
 
   // 第 1 行: 计算 | 取消 | 状态 (天是唯一流式维度: 每批扫全部资产, 全资产逐批收敛) | 特征
@@ -198,7 +200,7 @@ static void render_window_control(app::DistributionService &service, state::Shar
 
   // 第 2 行: 焦点滑条
   const int dim = ui.selected_dimension;
-  const int n = dim_count(dist.snap, dim);
+  const int n = n_dims(dist.snap, dim);
   if (n > 0) {
     int &focus = ui.focus[dim];
     focus = std::clamp(focus, 0, n - 1);
@@ -218,7 +220,7 @@ static void render_window_control(app::DistributionService &service, state::Shar
 constexpr float kDimAlpha = 0.1f;
 
 // 该维度是否处于"滑条拖动高亮"模式
-static bool focus_highlighting(const TabDistributionState &ui, int dim) {
+bool focus_highlighting(const TabDistributionState &ui, int dim) {
   return ui.focus_active && ui.selected_dimension == dim;
 }
 
@@ -229,7 +231,7 @@ static bool focus_highlighting(const TabDistributionState &ui, int dim) {
 // ============================================================================
 
 // 取连续值字段; 缺失 → NaN
-static float asset_color_value(const data::asset::StockInfo &si, int mode) {
+float asset_color_value(const data::asset::StockInfo &si, int mode) {
   switch (mode) {
   case 1:
     return si.mcap;
@@ -249,7 +251,7 @@ static float asset_color_value(const data::asset::StockInfo &si, int mode) {
 }
 
 // 构建连续值缓存 (资产表静态, 每模式一次): [A] + 5/95 分位范围
-static void ensure_color_cache(TabDistributionState &ui, const data::asset::Asset &asset, const data::asset::Info &asset_info) {
+void ensure_color_cache(TabDistributionState &ui, const data::asset::Asset &asset, const data::asset::Info &asset_info) {
   if (ui.color_cache_mode == ui.color_mode && !ui.color_values.empty())
     return;
   ui.color_cache_mode = ui.color_mode;
@@ -277,7 +279,7 @@ static void ensure_color_cache(TabDistributionState &ui, const data::asset::Asse
 }
 
 // 统一取色: 行业 → Jet; 连续值 → Viridis (5/95 winsorize)
-static ImVec4 asset_color(const TabDistributionState &ui, size_t asset_idx) {
+ImVec4 asset_color(const TabDistributionState &ui, size_t asset_idx) {
   if (ui.color_mode == 0)
     return industry_color(ui, asset_idx);
   if (asset_idx >= ui.color_values.size())
@@ -295,11 +297,11 @@ static ImVec4 asset_color(const TabDistributionState &ui, size_t asset_idx) {
 // 着色模式选择 (左栏, 悬停详情上方)
 // ============================================================================
 
-static const char *kColorModeNames[] = {"行业", "市值", "PE", "PB",
-                                        "PS", "PCF", "股息率"};
+const char *kColorModeNames[] = {"行业", "市值", "PE", "PB",
+                                 "PS", "PCF", "股息率"};
 
-static void render_color_mode_selector(TabDistributionState &ui, const data::asset::Asset &asset,
-                                       const data::asset::Info &asset_info) {
+void render_color_mode_selector(TabDistributionState &ui, const data::asset::Asset &asset,
+                                const data::asset::Info &asset_info) {
   ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);
   ImGui::TextUnformatted("[染色]");
   ImGui::PopFont();
@@ -319,15 +321,15 @@ static void render_color_mode_selector(TabDistributionState &ui, const data::ass
 // ============================================================================
 
 // 选中维度的边框高亮 (四图共用)
-static void draw_selected_border() {
+void draw_selected_border() {
   ImDrawList *draw = ImGui::GetWindowDrawList();
   draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(0, 255, 255, 255), 0.0f, 0, 3.0f);
 }
 
 // 聚合维度 (月/周/日内) PDF 面板: 每槽一条线, 离焦点越近越亮 (Hot colormap), 焦点线加粗置顶.
 // 消费 AggPdf 发布快照 (worker 批末导出成品), 零计算只画. 点击图 → 选中该维度 (滑条切过去).
-static void render_pdf_by_dim(const app::Distribution::Snap &dist, TabDistributionState &ui, const data::asset::Asset &asset, int dim,
-                              int &clicked_dimension) {
+void render_pdf_by_dim(const app::Distribution::Snap &dist, TabDistributionState &ui, const data::asset::Asset &asset, int dim,
+                       int &clicked_dimension) {
   char child_id[16];
   snprintf(child_id, sizeof(child_id), "PDFDim%d", dim);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2, 2));
@@ -336,7 +338,7 @@ static void render_pdf_by_dim(const app::Distribution::Snap &dist, TabDistributi
   ImGui::TextUnformatted(kDimTitles[dim]);
   ImGui::Separator();
 
-  const int n_items = dim_count(dist, dim);
+  const int n_items = n_dims(dist, dim);
   if (n_items == 0 || dim_slot(dist, dim, 0) == nullptr) {
     ImGui::TextDisabled("无数据");
     ImGui::EndChild();
@@ -440,8 +442,8 @@ static void render_pdf_by_dim(const app::Distribution::Snap &dist, TabDistributi
 // 资产截面: 高亮模式 = hover 到线/点, 或滑条按住中 (焦点 = ui.focus[kDimAssets]); 高亮线置顶,
 // 其余线全资产压暗作背景; 松手/移开即恢复常态. 输出 hovered_line_out (无 hover → -1,
 // 详情面板回落到焦点资产)
-static void render_assets_pdf(const app::Distribution::Snap &dist, const data::asset::Asset &asset, const data::asset::Info &asset_info,
-                              TabDistributionState &ui, int &clicked_dimension, int &hovered_line_out) {
+void render_assets_pdf(const app::Distribution::Snap &dist, const data::asset::Asset &asset, const data::asset::Info &asset_info,
+                       TabDistributionState &ui, int &clicked_dimension, int &hovered_line_out) {
   // 标题 + 提示
   ImGui::TextUnformatted(kDimTitles[kDimAssets]);
   ImGui::SameLine();
@@ -662,8 +664,8 @@ static void render_assets_pdf(const app::Distribution::Snap &dist, const data::a
 // Asset Info Panel (left column): hover 优先, 否则焦点资产 (滑条)
 // ============================================================================
 
-static void render_asset_info(const app::Distribution::Snap &dist, const data::asset::Asset &asset,
-                              const data::asset::Info &asset_info, int hovered_line, int focus_asset) {
+void render_asset_info(const app::Distribution::Snap &dist, const data::asset::Asset &asset,
+                       const data::asset::Info &asset_info, int hovered_line, int focus_asset) {
   // 占满父区余高
   float remaining_height = ImGui::GetContentRegionAvail().y;
   kit::begin_panel("AssetInfoPanel", kit::Tone::Mid, ImVec2(kit::em(22.0f), remaining_height));
@@ -766,6 +768,8 @@ static void render_asset_info(const app::Distribution::Snap &dist, const data::a
 
   ImGui::EndChild();
 }
+
+} // namespace
 
 // ============================================================================
 // 页入口

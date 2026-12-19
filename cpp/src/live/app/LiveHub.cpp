@@ -195,7 +195,7 @@ Trial trial_of(const Inputs &in) {
     live::rebal::Fac r{.share = a.share(), .theo = x.theo};
     if (const auto b = in.books.find(x.key); b != in.books.end())
       r.cap = b->second.cap, r.members = b->second.members;
-    r.on = f.kind == K::Acct || f.kind == K::Stock || (f.kind == K::Pool && a.pool->name == f.id) || (f.kind == K::Strat && a.strat->name == f.id) ||
+    r.on = f.kind == K::Account || f.kind == K::Stock || (f.kind == K::Pool && a.pool->name == f.id) || (f.kind == K::Strat && a.strat->name == f.id) ||
            (f.kind == K::Fac && x.key == f.id);
     t.keys.push_back(x.key);
     t.facs.push_back(std::move(r));
@@ -427,12 +427,12 @@ std::shared_ptr<const live::Snapshot> sync(Core &c) {
   c.broker->sync();
   auto snap = c.broker->snapshot();
   assert(snap);
-  const live::Account &a = snap->acct;
+  const live::Account &a = snap->account;
   nlohmann::json debts = nlohmann::json::object();
   for (const live::Debt &d : snap->debts.list)
     debts[d.code] = {d.qty, d.amount};
-  live::trace::note("acct", strf("账户: 现金 %s · 可用保证金 %s · 负债 %s", wan(a.cash).c_str(), wan(a.avail).c_str(), wan(a.debt).c_str()),
-                    {{"acct", {{"at", base::hms(snap->at)}, {"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}, {"debts", debts}}}});
+  live::trace::note("account", strf("账户: 现金 %s · 可用保证金 %s · 负债 %s", wan(a.cash).c_str(), wan(a.avail).c_str(), wan(a.debt).c_str()),
+                    {{"account", {{"at", base::hms(snap->at)}, {"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}, {"debts", debts}}}});
   return snap;
 }
 
@@ -462,7 +462,7 @@ Done plan_now(Core &c, data::api::sina::Client &cl, const live::Snapshot &snap, 
 // 按成交回写 (live/Attrib.hpp): 动的各只 bal0 → bal1 的变动分给范围内的因子 (按键找; 其间资金改了结构, 找不到的不计); 不限代码即记上次调仓; 随即落盘
 void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Snapshot &s1) {
   const auto bal = [](const live::Snapshot &s, const std::string &code) {
-    const live::Position *h = s.pos.find(code);
+    const live::Position *h = s.positions.find(code);
     return h ? h->balance : int64_t{0};
   };
   const std::string stamp = strf("%s %s", base::dash(base::today_ymd()).substr(5).c_str(), base::hm(live::sec_now() / 60).c_str());
@@ -505,11 +505,11 @@ void rebal_task(Core &c) {
   const auto snap = sync(c);
   const std::string doubt = live::attrib::whole(*snap);
   live::need(doubt.empty(), "持仓不全, 不调仓 (免得按读漏的持仓买回): %s", doubt.c_str());
-  if (!snap->pends.list.empty()) {
+  if (!snap->pendings.list.empty()) {
     std::string s;
-    for (const live::Pending &r : snap->pends.list)
+    for (const live::Pending &r : snap->pendings.list)
       s += strf("%s%s %s %lld股", s.empty() ? "" : "、", r.code.c_str(), r.name.c_str(), static_cast<long long>(r.qty - r.filled));
-    live::fail(strf("还有 %zu 笔未成交委托 (%s), 撤掉或等成交后再调仓", snap->pends.list.size(), s.c_str()));
+    live::fail(strf("还有 %zu 笔未成交委托 (%s), 撤掉或等成交后再调仓", snap->pendings.list.size(), s.c_str()));
   }
   const live::PxMode mode = inputs(c)->cfg.px;
   const Done done = plan_now(c, cl, *snap, snap);
@@ -552,7 +552,7 @@ void repay_task(Core &c, double cap) {
   for (const live::Debt *d : live::orphans(*snap))
     codes.push_back(d->code), owe += d->amount;
   live::need(!codes.empty(), "没有已清仓仍负债的");
-  live::need(snap->acct.cash >= 0.01, "现金 %s, 还不了", wan(snap->acct.cash).c_str());
+  live::need(snap->account.cash >= 0.01, "现金 %s, 还不了", wan(snap->account.cash).c_str());
   const bool full = std::isinf(cap);
   live::trace::note("repay", strf("已清仓仍负债 %zu 只共 %s, 现金还%s", codes.size(), wan(owe).c_str(), full ? "清" : ("至多 " + wan(cap)).c_str()),
                     {{"codes", codes}, {"owe", owe}, {"full", full}});
@@ -650,7 +650,7 @@ const PullSpec &spec(Pull p) { return def(p); }
 bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const Fund::Fac &a) {
   using K = Focus::Kind;
   switch (f.kind) {
-  case K::Acct:
+  case K::Account:
     return true;
   case K::Pool:
     return p.name == f.id;
@@ -743,7 +743,7 @@ void LiveHub::edit_fund(const std::function<void(Fund &)> &f) {
 // 一次要清掉 kWipe 只以上的全部归属 (且没确认过) 即只记下待确认, 一样不动; 否则对上, 锁仓里已不在持仓的一并清掉
 void LiveHub::reconcile(const std::shared_ptr<const live::Snapshot> &s, bool force) {
   live::rebal::Bal bal;
-  for (const live::Position &h : s->pos.list)
+  for (const live::Position &h : s->positions.list)
     if (h.balance > 0)
       bal[h.code] = h.balance;
   auto f = std::make_shared<Fund>(*in_->fund);
@@ -1079,7 +1079,7 @@ void LiveHub::attribute(const Focus &f) {
   const Inputs &in = *in_;
   const std::vector<FacAt> fs = flat(*in.fund);
   const live::attrib::Split sp = live::attrib::split(*snap_, theos(fs), in.cfg.lock);
-  const double assets = sp.acct.assets;
+  const double assets = sp.account.assets;
   std::vector<std::pair<std::string, live::attrib::Claim>> got; // (因子键, 认领)
   for (const Fund::Pool &p : in.fund->pools) {
     live::rebal::Bal free;
@@ -1144,7 +1144,7 @@ bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && dou
 void LiveHub::set_lock(const std::string &code, bool on) {
   assert(snap_);
   const double assets = live::rebal::now_of(*snap_).assets;
-  const live::Position *h = snap_->pos.find(code);
+  const live::Position *h = snap_->positions.find(code);
   assert(h && assets > 0);
   edit(*c_, &Core::in, [&](Inputs &x) {
     if (on) {
@@ -1185,7 +1185,7 @@ LiveHub::FacInfo LiveHub::info(const Fund::Fac &f) const {
 
 void LiveHub::submit(const std::string &code, int side, double size, live::Credit credit) {
   assert(size > 0);
-  const live::Sec *sec = snap_ ? snap_->pos.find(code) : nullptr;
+  const live::Sec *sec = snap_ ? snap_->positions.find(code) : nullptr;
   if (!sec && snap_)
     sec = snap_->fills.by_code.find(code);
   live::Sec buy;

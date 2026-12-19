@@ -58,8 +58,8 @@ void Bar1mDay::load(const data::fundamental::Catalog &cat, const data::fundament
   reset(d, ids.size());
 
   [[maybe_unused]] const bool present = data::fundamental::daily(cat, ids, kSpec, d, kCols, x, [&](const data::fundamental::Rows &r) {
-    const base::pq::Col c_date = r.col("date"), c_open = r.col("open"), c_high = r.col("high"), c_low = r.col("low"),
-                        c_close = r.col("close"), c_vol = r.col("volume"), c_amt = r.col("amount");
+    const base::parquet::Col c_date = r.col("date"), c_open = r.col("open"), c_high = r.col("high"), c_low = r.col("low"),
+                             c_close = r.col("close"), c_vol = r.col("volume"), c_amt = r.col("amount");
     std::int64_t hit = 0;
     r.each([&](std::int64_t i, std::uint32_t id, base::Ymd day) {
       const data::fundamental::At at{.d = d, .code = ids.code(id)};

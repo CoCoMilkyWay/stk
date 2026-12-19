@@ -78,18 +78,18 @@ struct TsSchedule {
   // core 构造/状态写入构成 happens-before). 大小 = TS worker 数.
   std::vector<std::atomic<uint32_t>> frontier;
 
-  TsSchedule(size_t num_assets, size_t num_workers, size_t first, size_t max_group)
-      : group(std::clamp<size_t>(num_assets / (num_workers * kGroupsPerWorker), 1, max_group)),
-        owner(num_assets), claimed(num_assets), done(num_assets),
-        weight(num_assets, 0), frontier(num_workers) {
-    assert(max_group >= 1 && num_workers >= 1);
+  TsSchedule(size_t n_assets, size_t n_workers, size_t first, size_t max_group)
+      : group(std::clamp<size_t>(n_assets / (n_workers * kGroupsPerWorker), 1, max_group)),
+        owner(n_assets), claimed(n_assets), done(n_assets),
+        weight(n_assets, 0), frontier(n_workers) {
+    assert(max_group >= 1 && n_workers >= 1);
     const int32_t before = static_cast<int32_t>(first) - 1;
-    for (size_t i = 0; i < num_assets; ++i) {
+    for (size_t i = 0; i < n_assets; ++i) {
       owner[i].store(-1, std::memory_order_relaxed);
       claimed[i].store(before, std::memory_order_relaxed);
       done[i].store(before, std::memory_order_relaxed);
     }
-    for (size_t w = 0; w < num_workers; ++w)
+    for (size_t w = 0; w < n_workers; ++w)
       frontier[w].store(0, std::memory_order_relaxed);
   }
 };

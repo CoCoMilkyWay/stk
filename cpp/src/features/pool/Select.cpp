@@ -516,7 +516,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
 }
 
 size_t Picks::src(PoolId p, base::Ymd d) const {
-  assert(p != kAllPool && p < pool_count() && rows.size() + 1 == pool_count() && "选股表: 不是子池");
+  assert(p != kAllPool && p < n_pools() && rows.size() + 1 == n_pools() && "选股表: 不是子池");
   return src_of(store::pool_def(p).spec.rebal(), strip->dates, d);
 }
 
@@ -544,7 +544,7 @@ std::shared_ptr<const Picks> picks(const store::Lib &lib, const Cancel *cancel, 
   if (cur && cur->strip == t)
     return cur;
   const bool keep = cur && cur->strip->line == t->line;
-  const size_t lo = keep ? cur->strip->days() : 0, R = t->days(), NP = pool_count();
+  const size_t lo = keep ? cur->strip->days() : 0, R = t->days(), NP = n_pools();
   auto pk = keep ? std::make_shared<Picks>(*cur) : std::make_shared<Picks>(Picks{{}, std::vector<base::Csr<Aid>>(NP - 1)});
   pk->strip = t;
 
@@ -577,7 +577,7 @@ std::shared_ptr<const Picks> picks(const store::Lib &lib, const Cancel *cancel, 
 }
 
 std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Temp &temp) {
-  assert(lib.id == kAllBar && lib.ready() && p != kAllPool && p < pool_count() && "选股: all.bar 库上的子池");
+  assert(lib.id == kAllBar && lib.ready() && p != kAllPool && p < n_pools() && "选股: all.bar 库上的子池");
   std::vector<base::Ymd> rows = landed(lib);
   assert((temp.dates.empty() || rows.empty() || rows.back() < temp.dates.front()) && "临时日须接在已落盘日之后");
   rows.insert(rows.end(), temp.dates.begin(), temp.dates.end());

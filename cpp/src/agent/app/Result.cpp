@@ -109,13 +109,13 @@ const Weight *gate_weight(const Gate &g, const Result &r) {
 }
 
 Perf Perf::of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmtId amt, const rule::Fee &fee) {
-  namespace fs = factor::stat;
-  const fs::Pnl p = fs::pnl(h, fs::ls_period(h), f, amt, fee);
+  namespace st = factor::stat;
+  const st::Pnl p = st::pnl(h, st::ls_period(h), f, amt, fee);
   return {.score = score,
           .ric = h.ric.mean,
           .mono = h.mono,
-          .lng = fs::end_period(h, fs::kTop),
-          .sht = -fs::end_period(h, fs::kBot),
+          .lng = st::end_period(h, st::kTop),
+          .sht = -st::end_period(h, st::kBot),
           .gross = p.gross,
           .net = p.net(),
           .cost = p.cost,

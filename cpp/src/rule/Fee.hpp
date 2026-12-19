@@ -13,7 +13,7 @@ namespace rule {
 //   价点卖不出 (封跌停) 的卖出量按封顶 top 计入各段 (另记 stuck 量); 不装冲击平面的账 (篮子 / 选池) 冲击字段恒 0
 enum Side : int { kBuy = 0,
                   kSell = 1 };
-inline constexpr int kSides = 2;
+inline constexpr int kSideCount = 2;
 
 // 成本分项 (下标; CTA 净值图叠放序同此)
 enum CostPart : int { kCostTax,
@@ -34,10 +34,10 @@ struct CostParts {
 enum FlowField : int { kFlowBuy,   // = kFlowBuy + kBuy
                        kFlowSell,  // = kFlowBuy + kSell
                        kFlowStuck, // 卖不出的量
-                       kFlowImp }; // 金额段 a 侧 s 的冲击和 = kFlowImp + a · kSides + s
-inline constexpr int kFlowFields = kFlowImp + kAmtCount * kSides;
+                       kFlowImp }; // 金额段 a 侧 s 的冲击和 = kFlowImp + a · kSideCount + s
+inline constexpr int kFlowFields = kFlowImp + kAmtCount * kSideCount;
 inline constexpr int flow_vol(Side s) { return static_cast<int>(kFlowBuy) + static_cast<int>(s); }
-inline constexpr int flow_imp(AmtId a, Side s) { return static_cast<int>(kFlowImp) + static_cast<int>(a) * kSides + static_cast<int>(s); }
+inline constexpr int flow_imp(AmtId a, Side s) { return static_cast<int>(kFlowImp) + static_cast<int>(a) * kSideCount + static_cast<int>(s); }
 inline constexpr int flow_fields(bool imp) { return imp ? kFlowFields : kFlowImp; } // 有量的字段 [0, 它): 量字段恒有, 冲击字段随装不装冲击平面
 struct TurnFlow {
   double v[kFlowFields] = {};

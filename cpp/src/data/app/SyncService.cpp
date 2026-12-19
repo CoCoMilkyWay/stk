@@ -2,7 +2,7 @@
 //   Sync  : 两相 (交易日历 → 其余表: 后相的 Round 才有完整日历排 bar1m 与快照表), 相内纯本地 plan 各道 → 各道并行 lane → 构建 asset::Info
 //   Audit : 纯本地规划冻结月单元 (道内表间轮转) → 各道并行 audit: 逐单元指纹扫描 + 日级定位 (BigQuant 逐列指纹, 一道共用远端 schema 缓存 / 巨潮每栏篇数) → 写核对账本
 //   Repair: 差异组键 → 分片槽 Replace 任务进该表的道 (与 Sync 同一条 lane) → 复核涉及月份 (与 Audit 同一条 audit) → 构建 asset::Info
-//   lane ⇄ audit 同一副骨架 ways: 道内 sync_ways ⇄ audit_ways 路 (kLaneDef), 一路一份 Clients, 各路按序领下一件; 取消 = 各路做完手上那件即停
+//   lane ⇄ audit 同一副骨架 ways: 道内 sync_ways ⇄ audit_ways 路 (kLaneDefs), 一路一份 Clients, 各路按序领下一件; 取消 = 各路做完手上那件即停
 //   Task 两个来源 sync::plan ⇄ audit::repair, 落盘同一条: queue (计数) → lane (BigQuant 道前后各读一次配额)
 #include "data/app/SyncService.hpp"
 
@@ -47,7 +47,7 @@ using fundamental::Clients;
 using fundamental::Grain;
 using fundamental::grain_of;
 using fundamental::group_of;
-using fundamental::kLaneDef;
+using fundamental::kLaneDefs;
 using fundamental::kLanes;
 using fundamental::kPeer;
 using fundamental::kTrackBq;
@@ -162,7 +162,7 @@ std::vector<Unit> interleave(const std::vector<std::vector<Unit>> &tables) {
   return out;
 }
 
-// 做 n 件的路数 (ways = kLaneDef 的 sync_ways / audit_ways; 有件则须 > 0)
+// 做 n 件的路数 (ways = kLaneDefs 的 sync_ways / audit_ways; 有件则须 > 0)
 std::size_t width(int ways, std::size_t n) {
   assert((n == 0 || ways > 0) && "该道不参与此操作却有件");
   return std::min(static_cast<std::size_t>(ways), n);
@@ -256,11 +256,11 @@ SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
       return;
     }
     const asset::Info &a = out.asset_info;
-    s.stock_count = static_cast<std::size_t>(std::ranges::count_if(a.stocks, &asset::StockInfo::known));
-    s.factor_stock_count = 0;
+    s.n_stocks = static_cast<std::size_t>(std::ranges::count_if(a.stocks, &asset::StockInfo::known));
+    s.n_factor_stocks = 0;
     for (std::size_t id = 0; id < a.factors.size(); ++id)
-      s.factor_stock_count += !a.factors[id].empty();
-    s.trading_days_count = static_cast<std::size_t>(std::ranges::count_if(a.days, &asset::CalendarDay::trading));
+      s.n_factor_stocks += !a.factors[id].empty();
+    s.n_trading_days = static_cast<std::size_t>(std::ranges::count_if(a.days, &asset::CalendarDay::trading));
     s.date_range_start = a.days.front().date;
     s.date_range_end = a.days.back().date;
     s.last_update = stamp(std::time(nullptr), kSec);
@@ -288,9 +288,9 @@ std::size_t SyncService::queue(const std::vector<Task> (&tasks)[kLanes]) {
 bool SyncService::lane(Lane l, const std::vector<Task> &tasks) {
   if (tasks.empty())
     return true;
-  const std::string tag = kLaneDef[l].tag;
-  const bool metered = kLaneDef[l].track == kTrackBq;
-  const std::size_t w = width(kLaneDef[l].sync_ways, tasks.size());
+  const std::string tag = kLaneDefs[l].tag;
+  const bool metered = kLaneDefs[l].track == kTrackBq;
+  const std::size_t w = width(kLaneDefs[l].sync_ways, tasks.size());
   api::bigquant::Client meter; // 道前后各读一次配额
   if (metered)
     quota(meter);
@@ -387,9 +387,9 @@ void SyncService::snap(const Round &r, std::size_t n) {
 bool SyncService::audit(Lane l, const std::vector<Unit> &units, std::string_view tag, const Round &r) {
   if (units.empty())
     return true;
-  const std::string lt = std::string(tag) + "." + kLaneDef[l].tag;
-  const bool metered = kLaneDef[l].track == kTrackBq;
-  const std::size_t w = width(kLaneDef[l].audit_ways, units.size());
+  const std::string lt = std::string(tag) + "." + kLaneDefs[l].tag;
+  const bool metered = kLaneDefs[l].track == kTrackBq;
+  const std::size_t w = width(kLaneDefs[l].audit_ways, units.size());
   log_line(lt, std::to_string(units.size()) + " item(s) · " + std::to_string(w) + " 路");
   const bool done = ways(w, units.size(), cancel_, [&](Clients &c, std::size_t i, std::size_t) {
     const Unit &u = units[i];
@@ -426,7 +426,7 @@ bool SyncService::run_audit(const SyncRequest &req) {
   for (std::size_t l = 0; l < kLanes; ++l) {
     units[l] = interleave(tables[l]);
     n += units[l].size();
-    metered |= kLaneDef[l].track == kTrackBq && !units[l].empty();
+    metered |= kLaneDefs[l].track == kTrackBq && !units[l].empty();
   }
   if (metered) {
     api::bigquant::Client meter;

@@ -59,8 +59,8 @@ public:
   bool can_audit() const { return can_sync() && online(); }
   bool can_encode() const { return can_sync() && !frozen(); }
 
-  const AggregatedState &get_state() const { return state_; }
-  const TabAccessState &get_tab_access() const { return state_.tabs; }
+  const AggregatedState &state() const { return state_; }
+  const TabAccessState &tab_access() const { return state_.tabs; }
 
 private:
   struct Channel {

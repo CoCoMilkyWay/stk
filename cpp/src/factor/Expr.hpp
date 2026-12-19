@@ -360,9 +360,9 @@ inline constexpr uint8_t free_bit(std::string_view key) { return key == "d" ? kF
                                                                                                   : kFreeW; }
 
 // 可绑定的自由参数键 → Node::tag 下标; 其余键 → -1
-constexpr int tag_ix(std::string_view key) { return key == "d" ? 0 : key == "k" ? 1
-                                                                 : key == "w"   ? 2
-                                                                                : -1; }
+constexpr int tag_index(std::string_view key) { return key == "d" ? 0 : key == "k" ? 1
+                                                                    : key == "w"   ? 2
+                                                                                   : -1; }
 inline std::string tag_text(const std::string &t) { return t.empty() ? std::string() : ":" + t; }
 
 struct Node {
@@ -373,7 +373,7 @@ struct Node {
   int n_args = 0;      // 子节点数 (定元 = arity; N 元 = 特征元数, 回归另加 1 个目标叶 (h 自由时无))
   Param p;             // 本节点参数 (只有 OpTable 声明的字段有意义; 自由参数处是占位值)
   uint8_t free = 0;    // 自由参数位 (kFreeD / kFreeK / kFreeK2 / kFreeH / kFreeW); 非 0 ⇒ 模板
-  std::string tag[3];  // 自由 d / k / w 的绑定名 (tag_ix 下标; 空 = 独立)
+  std::string tag[3];  // 自由 d / k / w 的绑定名 (tag_index 下标; 空 = 独立)
   Node() { std::fill(args, args + kMaxIn, -1); }
 };
 
@@ -821,7 +821,7 @@ private:
   }
   // 绑定名 (键:名) 展开后须 ≥ 2 处共用 (只一处 = 裸键)
   bool tags_ok() {
-    static constexpr const char *kKey[3] = {"d", "k", "w"}; // tag_ix 下标
+    static constexpr const char *kKey[3] = {"d", "k", "w"}; // tag_index 下标
     std::map<std::string, int> cnt;
     for (const Node &n : e_.nodes)
       for (int t = 0; t < 3; ++t)
@@ -1041,11 +1041,11 @@ private:
           got = true;
           if (eat(':')) { // 带名裸键 = 绑定的自由参数
             std::string_view nm;
-            if (tag_ix(key) < 0 || !ident(nm))
+            if (tag_index(key) < 0 || !ident(nm))
               return fail(pos, "绑定写成 键:名 (只 d / k / w, 如 d:fast); 同键同名的各处是同一个搜索维");
             free |= free_bit(key);
             free_value(o, key, p, seg_);
-            tag[tag_ix(key)] = std::string(nm);
+            tag[tag_index(key)] = std::string(nm);
           } else if (!eat('=')) { // 裸键名 = 自由参数
             free |= free_bit(key);
             free_value(o, key, p, seg_);

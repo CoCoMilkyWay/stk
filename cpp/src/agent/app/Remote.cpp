@@ -29,8 +29,8 @@ namespace agent::app {
 namespace {
 
 namespace beast = boost::beast;
-namespace http = boost::beast::http;
-namespace net = boost::asio;
+namespace bh = boost::beast::http;
+namespace asio = boost::asio;
 using tcp = boost::asio::ip::tcp;
 using json = nlohmann::ordered_json;
 using Clock = std::chrono::steady_clock;
@@ -123,7 +123,7 @@ public:
   Conn(tcp::socket s, Server &srv) : s_(std::move(s)), srv_(srv) {}
   void read() {
     req_ = {};
-    http::async_read(s_, buf_, req_, [self = shared_from_this()](beast::error_code ec, size_t) {
+    bh::async_read(s_, buf_, req_, [self = shared_from_this()](beast::error_code ec, size_t) {
       if (!ec)
         self->handle();
     });
@@ -131,21 +131,21 @@ public:
 
 private:
   void handle();
-  void result(const json &id, json r) { send(http::status::ok, json{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(r)}}.dump()); }
+  void result(const json &id, json r) { send(bh::status::ok, json{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(r)}}.dump()); }
   void error(const json &id, int code, std::string msg) {
-    send(http::status::ok, json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", std::move(msg)}}}}.dump());
+    send(bh::status::ok, json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", std::move(msg)}}}}.dump());
   }
-  void send(http::status st, std::string body) {
-    auto res = std::make_shared<http::response<http::string_body>>(st, req_.version());
+  void send(bh::status st, std::string body) {
+    auto res = std::make_shared<bh::response<bh::string_body>>(st, req_.version());
     res->keep_alive(req_.keep_alive());
-    if (st == http::status::method_not_allowed)
-      res->set(http::field::allow, "POST");
+    if (st == bh::status::method_not_allowed)
+      res->set(bh::field::allow, "POST");
     if (!body.empty())
-      res->set(http::field::content_type, "application/json");
+      res->set(bh::field::content_type, "application/json");
     res->body() = std::move(body);
     res->prepare_payload();
     // 写完: keep-alive 接着读下一个请求; 否则不再挂读, 连接随最后一个 shared_ptr 析构关掉
-    http::async_write(s_, *res, [self = shared_from_this(), res](beast::error_code ec, size_t) {
+    bh::async_write(s_, *res, [self = shared_from_this(), res](beast::error_code ec, size_t) {
       if (!ec && res->keep_alive())
         self->read();
     });
@@ -154,19 +154,19 @@ private:
   tcp::socket s_;
   Server &srv_;
   beast::flat_buffer buf_;
-  http::request<http::string_body> req_;
+  bh::request<bh::string_body> req_;
 };
 
 class Server {
 public:
   explicit Server(std::function<void(Ask)> on)
       : addr_(std::string("http://") + kRemoteHost + ":" + std::to_string(kRemotePort) + kRemotePath), tools_(tools_list()), on_(std::move(on)) {
-    const tcp::endpoint ep(net::ip::make_address(kRemoteHost), static_cast<unsigned short>(kRemotePort));
+    const tcp::endpoint ep(asio::ip::make_address(kRemoteHost), static_cast<unsigned short>(kRemotePort));
     // 抛异常的重载: 端口被占 (另一个实例占着 kRemotePort) 即终止
     acc_.open(ep.protocol());
-    acc_.set_option(net::socket_base::reuse_address(true));
+    acc_.set_option(asio::socket_base::reuse_address(true));
     acc_.bind(ep);
-    acc_.listen(net::socket_base::max_listen_connections);
+    acc_.listen(asio::socket_base::max_listen_connections);
     accept();
     th_ = std::thread([this] { ioc_.run(); });
   }
@@ -181,13 +181,13 @@ public:
   const std::string &listen() const { return addr_; }
   const json &tools() const { return tools_; }
   // GUI 线程投回答复: 在网络线程上写出
-  void post(std::function<void()> f) { net::post(ioc_, std::move(f)); }
+  void post(std::function<void()> f) { asio::post(ioc_, std::move(f)); }
   void call(Ask a) { on_(std::move(a)); }
 
 private:
   void accept() {
     acc_.async_accept([this](beast::error_code ec, tcp::socket s) {
-      if (ec == net::error::operation_aborted)
+      if (ec == asio::error::operation_aborted)
         return;
       if (!ec)
         std::make_shared<Conn>(std::move(s), *this)->read();
@@ -198,25 +198,25 @@ private:
   std::string addr_;
   const json tools_; // 建好即只读 (网络线程读)
   std::function<void(Ask)> on_;
-  net::io_context ioc_{1};
+  asio::io_context ioc_{1};
   tcp::acceptor acc_{ioc_};
   std::thread th_;
 };
 
 void Conn::handle() {
   if (std::string_view(req_.target().data(), req_.target().size()) != kRemotePath)
-    return send(http::status::not_found, {});
-  if (const auto o = req_.find(http::field::origin); o != req_.end() && !local_origin(std::string_view(o->value().data(), o->value().size())))
-    return send(http::status::forbidden, {});
-  if (req_.method() != http::verb::post)
-    return send(http::status::method_not_allowed, {});
+    return send(bh::status::not_found, {});
+  if (const auto o = req_.find(bh::field::origin); o != req_.end() && !local_origin(std::string_view(o->value().data(), o->value().size())))
+    return send(bh::status::forbidden, {});
+  if (req_.method() != bh::verb::post)
+    return send(bh::status::method_not_allowed, {});
   const json m = json::parse(req_.body(), nullptr, false);
   if (m.is_discarded())
     return error(nullptr, -32700, "不是合法的 JSON");
   if (!m.is_object() || m.value("jsonrpc", std::string()) != "2.0")
     return error(nullptr, -32600, "须是一条 JSON-RPC 2.0 消息 (不收批量)");
   if (!m.contains("id") || !m.contains("method"))
-    return send(http::status::accepted, {}); // 通知 / 应答: 这里不发请求, 收下即可
+    return send(bh::status::accepted, {}); // 通知 / 应答: 这里不发请求, 收下即可
   const json &id = m["id"];
   if (!m["method"].is_string())
     return error(id, -32600, "method 须是字符串");

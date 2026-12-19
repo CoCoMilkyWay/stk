@@ -30,7 +30,7 @@ void ComputeState::begin(const LibPlan &s, bool resume) {
   config.resume = resume;
   config.asked = std::chrono::steady_clock::now();
   ui_state = ComputeUIState::ShowingPopup;
-  popup_frame_count = 0;
+  n_popup_frames = 0;
 }
 
 void request_write(state::SharedData &data, state::LibWrite w) {
@@ -52,7 +52,7 @@ void tick_compute(FeaturesHub &hub, state::SharedData &data) {
     break;
   case ComputeUIState::ShowingPopup:
     // 弹窗至少画过一帧再开跑 (开跑即低刷新)
-    if (++state.popup_frame_count >= 2) {
+    if (++state.n_popup_frames >= 2) {
       hub.service->request(state.config);
       state.ui_state = ComputeUIState::WaitingStart;
     }

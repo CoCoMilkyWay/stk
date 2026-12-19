@@ -36,15 +36,17 @@ using json = nlohmann::ordered_json; // 保插入序: 键序 = 列序
 using Cell = app::Preview::Cell;
 
 // Cat2: 人工赋值 / 按预览账目探测 (features/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
-static constexpr const char *kCat2Unknown = "?";
+constexpr const char *kCat2Unknown = "?";
 
 const char *effective_cat2(const ColMeta &f, const Cell &cell) {
   const char *c = cat2_of(f, cell.integrity);
   return c ? c : kCat2Unknown;
 }
 
+namespace {
+
 // Cat2 过滤项 = 探测类 + 字段表人工 token (两档并集; dummy AUTO 不列, 与探测类重名去重)
-static std::span<const char *const> cat2_items() {
+std::span<const char *const> cat2_items() {
   static const std::vector<const char *> v = [] {
     std::vector<const char *> out(std::begin(kCat2Names), std::end(kCat2Names));
     for (size_t tier = 0; tier < kTierCount; ++tier)
@@ -56,21 +58,25 @@ static std::span<const char *const> cat2_items() {
   return v;
 }
 
+} // namespace
+
 // ============================================================================
 // 过滤: 每维一个集合 (空 = 不限)
 // ============================================================================
 
-template <class K, class V>
-static bool admits(const std::set<K> &s, const V &v) { return s.empty() || s.contains(v); }
+namespace {
 
-static bool passes(const Feature::Selection &sel, const ColMeta &f, const char *cat2) {
+template <class K, class V>
+bool admits(const std::set<K> &s, const V &v) { return s.empty() || s.contains(v); }
+
+bool passes(const Feature::Selection &sel, const ColMeta &f, const char *cat2) {
   return admits(sel.filter_data_type, f.data_type) && admits(sel.filter_cat_l1, std::string_view(f.cat_l1)) &&
          admits(sel.filter_cat_l2, std::string_view(cat2)) && admits(sel.filter_ts_tf, f.ts_tf) &&
          admits(sel.filter_cs_method, f.cs_method); // CS Tf 不参与过滤
 }
 
 // (需持 preview 锁) 当前层过滤后的行集
-static void filter_rows(const Feature &feature, const app::Preview &pv, std::vector<int> &out) {
+void filter_rows(const Feature &feature, const app::Preview &pv, std::vector<int> &out) {
   const Feature::Selection &sel = feature.selection;
   const auto &features = feature.meta().features[sel.selected_level];
   out.clear();
@@ -79,14 +85,18 @@ static void filter_rows(const Feature &feature, const app::Preview &pv, std::vec
       out.push_back(static_cast<int>(i));
 }
 
+} // namespace
+
 void filtered_feature_indices(const Feature &feature, const app::Preview &pv, std::vector<int> &out) {
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   filter_rows(feature, pv, out);
 }
 
+namespace {
+
 // 多选过滤下拉: 按钮 (全部 / 已选数) → 弹窗逐项勾选; text(v) = 项的显示名
 template <class Set, class Items, class Text>
-static void render_filter(const char *label, Set &selected, const Items &items, Text &&text) {
+void render_filter(const char *label, Set &selected, const Items &items, Text &&text) {
   ImGui::PushID(label);
   ImGui::TextDisabled("%s", label);
   ImGui::SameLine();
@@ -112,11 +122,11 @@ static void render_filter(const char *label, Set &selected, const Items &items, 
   }
   ImGui::PopID();
 }
-static std::string enum_text(auto v) {
+std::string enum_text(auto v) {
   const EnumStr s = to_string(v);
   return std::string(s.en) + " (" + s.cn + ")";
 }
-static std::string str_text(const char *v) { return v; }
+std::string str_text(const char *v) { return v; }
 
 // ============================================================================
 // Within-group ordering: 拓扑依赖序 + 名字相似度聚类.
@@ -127,7 +137,7 @@ static std::string str_text(const char *v) { return v; }
 // ============================================================================
 
 // 按 sep 切分 (空段丢弃)
-static std::vector<std::string> split(std::string_view s, char sep) {
+std::vector<std::string> split(std::string_view s, char sep) {
   std::vector<std::string> out;
   for (size_t start = 0; start <= s.size();) {
     const size_t e = std::min(s.find(sep, start), s.size());
@@ -137,14 +147,14 @@ static std::vector<std::string> split(std::string_view s, char sep) {
   }
   return out;
 }
-static std::vector<std::string> sorted_set(std::vector<std::string> v) {
+std::vector<std::string> sorted_set(std::vector<std::string> v) {
   std::sort(v.begin(), v.end());
   v.erase(std::unique(v.begin(), v.end()), v.end());
   return v;
 }
 
 // 去掉全部数字字符, 再去掉首尾 '_'
-static std::string strip_digits(std::string_view s) {
+std::string strip_digits(std::string_view s) {
   std::string out;
   for (const char c : s)
     if (!std::isdigit(static_cast<unsigned char>(c)))
@@ -153,8 +163,8 @@ static std::string strip_digits(std::string_view s) {
   return b == std::string::npos ? std::string() : out.substr(b, e - b + 1);
 }
 // token 集合 (按 '_' 切, 聚类主信号: mcap / mcap_cs 共享 "mcap") / bigram 集合 (次信号: mcap ↔ fmcap 靠此靠近)
-static std::vector<std::string> token_set(const std::string &s) { return sorted_set(split(s, '_')); }
-static std::vector<std::string> bigram_set(const std::string &s) {
+std::vector<std::string> token_set(const std::string &s) { return sorted_set(split(s, '_')); }
+std::vector<std::string> bigram_set(const std::string &s) {
   std::vector<std::string> out;
   for (size_t i = 0; i + 1 < s.size(); ++i)
     out.push_back(s.substr(i, 2));
@@ -162,7 +172,7 @@ static std::vector<std::string> bigram_set(const std::string &s) {
 }
 
 // Jaccard 相似度 (两侧已排序去重)
-static double jaccard(const std::vector<std::string> &a, const std::vector<std::string> &b) {
+double jaccard(const std::vector<std::string> &a, const std::vector<std::string> &b) {
   if (a.empty() || b.empty())
     return 0.0;
   size_t i = 0, j = 0, inter = 0;
@@ -178,7 +188,7 @@ static double jaccard(const std::vector<std::string> &a, const std::vector<std::
 }
 
 // 自然序比较: 字母段按字典序, 数字段按数值. "cost_buy_1" < "cost_buy_5" < "cost_buy_10"
-static int natural_compare(std::string_view a, std::string_view b) {
+int natural_compare(std::string_view a, std::string_view b) {
   const auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
   size_t i = 0, j = 0;
   while (i < a.size() && j < b.size()) {
@@ -215,8 +225,8 @@ static int natural_compare(std::string_view a, std::string_view b) {
 //   2. 平均链接凝聚聚类, 平局取 (簇代表自然序名次) 最小对 (确定性); 簇代表 = 自然序最小成员
 //   3. 聚类树线性化: 依赖定向 (被依赖侧在前), 无依赖按代表自然序
 //   4. 粘性 Kahn 拓扑修复: 优先取上一节点的提议后继 (保簇邻接), 否则取提议序最靠前的就绪节点; 无就绪节点 = 依赖成环 (assert)
-static std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::vector<ColMeta> &features,
-                                           const std::vector<std::string> &deps_list) {
+std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::vector<ColMeta> &features,
+                                    const std::vector<std::string> &deps_list) {
   const int n = static_cast<int>(group.size());
   if (n <= 1)
     return group;
@@ -362,8 +372,8 @@ static std::vector<int> topo_cluster_group(const std::vector<int> &group, const 
 }
 
 // 基序: cat_l1 升序分组 (同组相邻), 组内拓扑聚类
-static std::vector<int> base_order(std::vector<int> rows, const std::vector<ColMeta> &features,
-                                   const std::vector<std::string> &deps_list) {
+std::vector<int> base_order(std::vector<int> rows, const std::vector<ColMeta> &features,
+                            const std::vector<std::string> &deps_list) {
   const auto cat = [&](int i) { return std::string_view(features[i].cat_l1); };
   std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) { return cat(a) < cat(b); });
   for (auto it = rows.begin(), g_end = it; it != rows.end(); it = g_end) {
@@ -378,7 +388,6 @@ static std::vector<int> base_order(std::vector<int> rows, const std::vector<ColM
 // 列表: 一行一列 —— 表头 / 提示 / 定宽 / 绘制 / 排序 / 落地 JSON 同一份
 // ============================================================================
 
-namespace {
 // 一行的全部输入 (列各函数只读它; sel 仅表格绘制时非空)
 struct Row {
   ColRef ref;
@@ -397,10 +406,9 @@ struct Column {
   const char *key = nullptr;                    // JSON 键 (nullptr = 不落)
   json (*dump)(const Row &) = nullptr;          // JSON 值 (null = 该行不落键)
 };
-} // namespace
 
 // (需持 preview 锁)
-static Row make_row(const Feature &feature, const app::Preview &pv, ColRef ref, Feature::Selection *sel) {
+Row make_row(const Feature &feature, const app::Preview &pv, ColRef ref, Feature::Selection *sel) {
   const Feature::Metadata &m = feature.meta(ref.tier());
   assert(ref.col < m.features[ref.level].size() && m.deps[ref.level].size() == m.features[ref.level].size());
   const ColMeta &f = m.features[ref.level][ref.col];
@@ -408,13 +416,13 @@ static Row make_row(const Feature &feature, const app::Preview &pv, ColRef ref, 
   return {ref, f, m.deps[ref.level][ref.col], cell, effective_cat2(f, cell), sel};
 }
 
-static void text_tip(const char *text, const char *tip) {
+void text_tip(const char *text, const char *tip) {
   ImGui::TextUnformatted(text);
   if (ImGui::IsItemHovered())
     kit::tip("%s", tip);
 }
 // 归一化单元: Method 名 (None → "-"), 悬停给中文
-static void norm_cell(EnumStr m, bool none) {
+void norm_cell(EnumStr m, bool none) {
   if (none)
     ImGui::TextDisabled("%s", base::kNa);
   else
@@ -425,17 +433,17 @@ static void norm_cell(EnumStr m, bool none) {
 //   Stat:  invalid / nan / zero / -inf / +inf 五个占比, 每个恰 3 字符 (invalid/nan/inf 相对全部格子, zero 相对有效值);
 //          invalid = ts_valid 门控不过 (特征应稠密, 排最前)
 //   Range: min -1sd +1sd max 四个数, 每个恰 4 字符 (sd 来自 sketch 矩)
-static constexpr const char *kStatKeys[5] = {"invalid%", "nan%", "zero%", "-inf%", "+inf%"};
-static constexpr const char *kRangeKeys[4] = {"min", "-1sd", "+1sd", "max"};
-static std::array<float, 5> stat_of(const Integrity &it) {
+constexpr const char *kStatKeys[5] = {"invalid%", "nan%", "zero%", "-inf%", "+inf%"};
+constexpr const char *kRangeKeys[4] = {"min", "-1sd", "+1sd", "max"};
+std::array<float, 5> stat_of(const Integrity &it) {
   const float n = static_cast<float>(it.n_total);
   return {it.invalid_pct(), it.nan_pct(), it.zero_pct(), 100.0f * it.n_neg_inf / n, 100.0f * it.n_pos_inf / n};
 }
-static std::array<float, 4> range_of(const Cell &c) {
+std::array<float, 4> range_of(const Cell &c) {
   return {c.integrity.val_min, c.mean - c.sd, c.mean + c.sd, c.integrity.val_max};
 }
 
-static void draw_stat(const Row &r) {
+void draw_stat(const Row &r) {
   const Integrity &it = r.cell.integrity;
   if (it.n_total == 0) {
     ImGui::TextDisabled("—");
@@ -459,7 +467,7 @@ static void draw_stat(const Row &r) {
              it.n_invalid(), it.n_nan, it.n_zero, it.n_neg_inf, it.n_pos_inf, it.n_total, it.n_valid);
 }
 
-static void draw_range(const Row &r) {
+void draw_range(const Row &r) {
   const Cell &c = r.cell;
   if (c.integrity.n_valid == 0) {
     ImGui::TextDisabled("—");
@@ -476,7 +484,7 @@ static void draw_range(const Row &r) {
 }
 
 // 迷你图格: 视野外行 (列宽贴合帧全行提交) 占位即可, 不画
-static bool spark_visible(ImVec2 size) {
+bool spark_visible(ImVec2 size) {
   if (ImGui::IsRectVisible(size))
     return true;
   ImGui::Dummy(size);
@@ -484,7 +492,7 @@ static bool spark_visible(ImVec2 size) {
 }
 
 // Dist 列: PDF 迷你图 (worker 已截尾并含住 0, 全表同口径可比; 以 0 为界 x > 0 红 / x < 0 绿) + hover 放大
-static void draw_dist(const Row &r) {
+void draw_dist(const Row &r) {
   const Cell &c = r.cell;
   const ImVec2 size(kit::spark_width(), ImGui::GetTextLineHeight());
   if (c.pdf_n < 2) {
@@ -518,20 +526,20 @@ static void draw_dist(const Row &r) {
 }
 
 // PSD 列: log10 谱迷你图 (x = 该层谱桶轴 log10 周期升序, 与 TabTransform 的 PSD 周期轴同向; 同层全表同轴绝对可比)
-static const ImVec4 kSparkPsdColor{1.0f, 0.8f, 0.2f, 1.0f};
-static constexpr ImU32 kPsdCutColor = IM_COL32(80, 200, 255, 255); // 谱重心竖刀 (亮青, 与黄谱线 / 灰白噪声参照区分)
+const ImVec4 kSparkPsdColor{1.0f, 0.8f, 0.2f, 1.0f};
+constexpr ImU32 kPsdCutColor = IM_COL32(80, 200, 255, 255); // 谱重心竖刀 (亮青, 与黄谱线 / 灰白噪声参照区分)
 // 白噪声参照: 桶内每 bin 占比 × N/2 = 1 (Parseval 归一后全层恒定), 高于线 = 超白噪声份额
-static constexpr float kPsdWhiteRef = 0.0f;
+constexpr float kPsdWhiteRef = 0.0f;
 // y 固定域 (全表同尺: 按数据铺满会把均值的抽样残差 ±1/√n 铺满格高): 白噪声之下半个数量级 ~ 之上 1.5 个数量级;
 // 峰超过上界 (能量集中单 bin) 只放宽上界不裁
-static constexpr float kPsdYLo = kPsdWhiteRef - 0.5f, kPsdYHi = kPsdWhiteRef + 1.5f;
+constexpr float kPsdYLo = kPsdWhiteRef - 0.5f, kPsdYHi = kPsdWhiteRef + 1.5f;
 // 桶密度染色 (锚在白噪声): 低 1 个数量级 → 纯绿, 高 2 个数量级 → 纯红, 中间渐进 (黄 = kSparkPsdColor)
-static ImU32 psd_color(float v) {
+ImU32 psd_color(float v) {
   const float t = std::clamp((v - (kPsdWhiteRef - 1.0f)) / 3.0f, 0.0f, 1.0f);
   return ImGui::GetColorU32(t < 0.5f ? ImVec4(0.2f + 1.6f * t, 0.8f, 0.2f, 1.0f) : ImVec4(1.0f, 0.8f - 1.2f * (t - 0.5f), 0.2f, 1.0f));
 }
 
-static void draw_psd(const Row &r) {
+void draw_psd(const Row &r) {
   const Cell &c = r.cell;
   const ImVec2 size(kit::spark_width(), ImGui::GetTextLineHeight());
   if (c.psd_n == 0) {
@@ -585,9 +593,9 @@ static void draw_psd(const Row &r) {
   ImGui::EndTooltip();
 }
 
-static float text_width(const char *s) { return ImGui::CalcTextSize(s).x; }
+float text_width(const char *s) { return ImGui::CalcTextSize(s).x; }
 
-static const Column kColumns[] = {
+const Column kColumns[] = {
     {.name = "选",
      .tip = "多选: 选择多个特征进行对比\n• 首个作为主特征",
      .draw = [](const Row &r) {
@@ -668,10 +676,10 @@ static const Column kColumns[] = {
        else
          text_tip(r.deps.c_str(), r.deps.c_str()); }, .sort = [](const Row &r) -> kit::SheetKey { return r.deps; }, .key = "deps", .dump = [](const Row &r) -> json { return split(r.deps, ';'); }},
 };
-static constexpr int kNumCols = static_cast<int>(std::size(kColumns));
+constexpr int kNumCols = static_cast<int>(std::size(kColumns));
 
 // 行底色 = cat_l1 哈希色 (同色同组)
-static ImU32 category_color(std::string_view cat) {
+ImU32 category_color(std::string_view cat) {
   uint32_t h = 2166136261u;
   for (const char c : cat)
     h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
@@ -679,6 +687,8 @@ static ImU32 category_color(std::string_view cat) {
   ImGui::ColorConvertHSVtoRGB(static_cast<float>(h % 360u) / 360.0f, 0.45f, 0.95f, r, g, b);
   return ImGui::GetColorU32(ImVec4(r, g, b, 0.15f));
 }
+
+} // namespace
 
 // ============================================================================
 // Main Render Function

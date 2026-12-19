@@ -17,7 +17,7 @@ struct DayFileHeader {
 
   uint32_t magic;
   uint32_t header_size; // = sizeof(DayFileHeader)
-  uint32_t entry_count;
+  uint32_t n_entries;
   DayRecord rec;
 };
 static_assert(sizeof(DayFileHeader) == 4 * 3 + sizeof(DayRecord), "日文件头必须定宽无填充");
@@ -114,11 +114,11 @@ const DayIndex &DayReader::index() {
   assert(head.magic == DayFileHeader::kMagic && "不是 orders 日文件 (magic 不符)");
   assert(head.header_size == sizeof(DayFileHeader) && "日文件头长不符 (结局数 / 判据列数变了?)");
 
-  const uint64_t refs_bytes = uint64_t(head.entry_count) * sizeof(FrameRef);
+  const uint64_t refs_bytes = uint64_t(head.n_entries) * sizeof(FrameRef);
   assert(size >= sizeof(head) + refs_bytes && "日文件目录越界 (截断?)");
   const uint64_t refs_offset = size - refs_bytes;
 
-  index_.refs.resize(head.entry_count);
+  index_.refs.resize(head.n_entries);
   const size_t refs_got = base::file_pread(fd_, index_.refs.data(), refs_bytes, refs_offset);
   assert(refs_got == refs_bytes && "日文件目录读不全");
   (void)refs_got;
@@ -223,7 +223,7 @@ void DayWriter::commit(DayIndex index) {
   DayFileHeader head{};
   head.magic = DayFileHeader::kMagic;
   head.header_size = sizeof(DayFileHeader);
-  head.entry_count = static_cast<uint32_t>(refs.size());
+  head.n_entries = static_cast<uint32_t>(refs.size());
   head.rec = index.rec;
   out_.pwrite(&head, sizeof(head), 0);
   out_.done();

@@ -284,7 +284,7 @@ void check_texts() {
     box_doc(b);
 }
 
-std::string system_message(const Context &c, const Gate &g, bool ask) {
+std::string system_msg(const Context &c, const Gate &g, bool ask) {
   text::Table ops({"算子", "中文名", "签名 (元与参数的值域)", "输出域", "定义", "说明"});
   for (const Op &o : c.ops)
     ops.add({o.name, o.name_cn, "$" + o.sig + "$", o.out, "$" + o.tex + "$", o.note});
@@ -313,7 +313,7 @@ std::string system_message(const Context &c, const Gate &g, bool ask) {
                             {"ops", ops.str()}});
 }
 
-std::string first_message(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left) {
+std::string first_msg(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left) {
   return fill(Msg::First, {{"hold", hold_name(d.ctx()->hold)},
                            {"remark", remark_text(remark)},
                            {"budget", left.empty() ? "不限" : left + " (用完会话即停下, 收手前留出 finish 的一步)"},
@@ -324,17 +324,17 @@ std::string first_message(const Desk &d, const std::string &notes, bool ask, con
                                          : "自己定下要做的那一个因子 (新起, 或从已试候选 / 正式库里挑) 和方向"}});
 }
 
-std::string test_message(bool ask, const std::string &remark) {
+std::string test_msg(bool ask, const std::string &remark) {
   return fill(Msg::Test, {{"tools", tool_names(ask)},
                           {"remark", remark_text(remark)},
                           {"ask", ask ? "ask_human 也要测: 问 1 道题 (例: 先测哪类工具), 研究员答完再接着测" : "本会话没有 ask_human, 不测它"}});
 }
 
-std::string result_message(const Act &a, int step, bool test, const std::string &left) {
+std::string result_msg(const Act &a, int step, bool test, const std::string &left) {
   return fill(Msg::Result, {{"result", result_text(a, step)}, {"next", next_step(a, test, left)}});
 }
 
-std::string retry_message(const std::string &error, int step) { return fill(Msg::Retry, {{"step", step_tag(step)}, {"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
+std::string retry_msg(const std::string &error, int step) { return fill(Msg::Retry, {{"step", step_tag(step)}, {"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
 
 std::string memo_text(const std::string &memo) {
   return "\n# 研究员插话\n\n" + memo + "\n\n这是研究员在会话中途给的意见: 与上文的做法冲突处以它为准, 调用协议照旧.\n";

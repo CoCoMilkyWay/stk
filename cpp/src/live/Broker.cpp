@@ -13,10 +13,10 @@ bool synced(const Position &h, const Traded *f) { return h.balance <= 0 || h.tra
 
 std::vector<const Sec *> held(const Snapshot &s) {
   std::vector<const Sec *> out;
-  for (const Position &p : s.pos.list)
+  for (const Position &p : s.positions.list)
     out.push_back(&p);
   for (const Debt &d : s.debts.list)
-    if (!s.pos.find(d.code))
+    if (!s.positions.find(d.code))
       out.push_back(&d);
   return out;
 }
@@ -24,7 +24,7 @@ std::vector<const Sec *> held(const Snapshot &s) {
 std::vector<const Debt *> orphans(const Snapshot &s) {
   std::vector<const Debt *> out;
   for (const Debt &d : s.debts.list)
-    if (const Position *p = s.pos.find(d.code); d.amount > 0 && (!p || p->balance == 0))
+    if (const Position *p = s.positions.find(d.code); d.amount > 0 && (!p || p->balance == 0))
       out.push_back(&d);
   std::ranges::stable_sort(out, {}, &Debt::amount);
   return out;
@@ -134,7 +134,7 @@ struct Broker::Core : base::Detached {
         trace::Span sp("读");
         s = d->read();
       }
-      const bool ok = std::all_of(s.pos.list.begin(), s.pos.list.end(), [&](const Position &h) { return synced(h, s.fills.by_code.find(h.code)); });
+      const bool ok = std::all_of(s.positions.list.begin(), s.positions.list.end(), [&](const Position &h) { return synced(h, s.fills.by_code.find(h.code)); });
       if (!ok)
         trace::ev("unsynced", {{"try", i}});
       if (ok || i == kSyncTries)

@@ -20,10 +20,12 @@
 
 namespace features::gui {
 
+namespace {
+
 // 带符号模式的色标: ImPlot 内建 RdBu 低端是红 (ρ = -1 会画成红), 与"红 = 正相关"的
 // 惯例相反 → 注册一份倒序的 (蓝 → 白 → 红), 直接配 [-1, 1] 用, 不玩反向量程.
 // 按名字查而非缓存下标: ImPlot 上下文重建 (Reinit) 后自动重新注册
-static ImPlotColormap signed_colormap() {
+ImPlotColormap signed_colormap() {
   static const char *kName = "CorrelationBuRd";
   const ImPlotColormap found = ImPlot::GetColormapIndex(kName);
   if (found >= 0)
@@ -42,7 +44,7 @@ static ImPlotColormap signed_colormap() {
 // 目的只有一个: 把相关的列挪到一起, 热图出块对角, 冗余族一眼可见.
 // 用 |ρ| 而非 ρ: 一个特征和它的相反数是同一份信息, 该抱团.
 // O(n³), n 可到几百 → 选聚类序时自动算, 但构建中不跟着每天的发布重算 (Done 后补一次).
-static std::vector<int> cluster_order(const std::vector<float> &rho, size_t n) {
+std::vector<int> cluster_order(const std::vector<float> &rho, size_t n) {
   assert(n >= 2 && rho.size() == n * n);
   const size_t total = 2 * n - 1;              // 簇 id: 0..n-1 叶, n..2n-2 内部节点
   std::vector<double> sum(total * total, 0.0); // 簇间相似度和 (|ρ|)
@@ -115,7 +117,7 @@ static std::vector<int> cluster_order(const std::vector<float> &rho, size_t n) {
 // 只填下三角 (r >= c): 矩阵对称, 上三角是镜像, 画出来只占地方; 绘制侧按行画 r+1 格.
 // lag 图 (lag != nullptr): 值 = |ρ| 最大的 lag (0 中性色); |ρ_best| < 阈值 的对按 0 画 ——
 //   弱相关对的 argmax 是噪声, 不压掉整张图就是雪花.
-static void rebuild_disp(const app::Correlation &corr, const app::CorrelationLag *lag, TabCorrelationState &ui) {
+void rebuild_disp(const app::Correlation &corr, const app::CorrelationLag *lag, TabCorrelationState &ui) {
   const size_t n = corr.spec.n();
   ui.disp.assign(n * n, 0.0f);
   ui.n_blank = 0;
@@ -148,11 +150,11 @@ static void rebuild_disp(const app::Correlation &corr, const app::CorrelationLag
 }
 
 // lag 快照能否与矩阵按同一下标读: 同主库同层同列集 (列集变了未算完之前不匹配, UI 画空)
-static bool lag_matches(const app::CorrelationLag &lag, const app::Correlation &corr) {
+bool lag_matches(const app::CorrelationLag &lag, const app::Correlation &corr) {
   return lag.spec.same(corr.spec) && lag.snap.rho_best.size() == corr.snap.rho.size();
 }
 
-static uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag *lag, const TabCorrelationState &ui) {
+uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag *lag, const TabCorrelationState &ui) {
   uint64_t k = corr.epoch.load(std::memory_order_acquire);
   k = k * 1099511628211ull + corr.spec.n();
   k = k * 1099511628211ull + static_cast<uint64_t>(ui.order_mode);
@@ -168,15 +170,15 @@ static uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag
 // lead-lag 面板 (选中对): CorrelationPair 快照, UI 零计算只画
 // ============================================================================
 
-static const ImVec4 kColorA{0.4f, 0.8f, 1.0f, 1.0f}, kColorB{1.0f, 0.8f, 0.3f, 1.0f}; // 对的前者 / 后者
+const ImVec4 kColorA{0.4f, 0.8f, 1.0f, 1.0f}, kColorB{1.0f, 0.8f, 0.3f, 1.0f}; // 对的前者 / 后者
 
 // 列名 + (库 层): 列集可跨库跨层
-static void text_col(state::SharedData &data, const ImVec4 &color, const ColRef &c) {
+void text_col(state::SharedData &data, const ImVec4 &color, const ColRef &c) {
   ImGui::TextColored(color, "%s", col_label(data, c).c_str());
 }
 
-static void render_pair_panel(state::SharedData &data, const app::Correlation &corr, const app::CorrelationPair &pair, const app::CorrelationLag *lag,
-                              TabCorrelationState &ui) {
+void render_pair_panel(state::SharedData &data, const app::Correlation &corr, const app::CorrelationPair &pair, const app::CorrelationLag *lag,
+                       TabCorrelationState &ui) {
   const size_t n = corr.spec.n();
   if (ui.sel_i < 0 || ui.sel_j < 0 || (size_t)ui.sel_i >= n || (size_t)ui.sel_j >= n) {
     ImGui::TextDisabled("悬停热图任一格子: 自动算该对的 lead-lag 曲线");
@@ -249,6 +251,8 @@ static void render_pair_panel(state::SharedData &data, const app::Correlation &c
   if (ready && xs.size() < 2)
     ImGui::TextDisabled("曲线: 样本不足");
 }
+
+} // namespace
 
 // ============================================================================
 // Main Render

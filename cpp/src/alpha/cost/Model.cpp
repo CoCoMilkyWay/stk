@@ -74,7 +74,7 @@ Curve row_c(const Model &m, const double (&z)[kForms], const Inputs &in, int n) 
   const auto mu = [&](int f) { return std::exp(std::clamp(z[f] + dot(m.coef[f], x, kRow), -50.0, 30.0)); };
   Curve c;
   c.h = std::min(kTick / (2.0 * in[kPx]) * (1.0 + mu(0)), kCap);
-  for (int s = 0; s < rule::kSides; ++s)
+  for (int s = 0; s < rule::kSideCount; ++s)
     for (int k = 0; k < n; ++k)
       c.c[s][k] = std::max(k ? c.c[s][k - 1] : 0.0, c.h + std::min(mu(form(s, k)), kCap));
   return c;
@@ -118,7 +118,7 @@ std::optional<Impact> Model::impact(const Day &d, const float (&c)[kRowN], std::
   const Curve cv = row_c(*this, d.z, in, kAmtTop);
   Impact o;
   for (int a = 0; a < rule::kAmtCount; ++a)
-    for (int s = 0; s < rule::kSides; ++s)
+    for (int s = 0; s < rule::kSideCount; ++s)
       o[a][s] = cv.c[s][kAmtGrid[a]];
   return o;
 }

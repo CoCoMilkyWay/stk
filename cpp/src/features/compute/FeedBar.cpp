@@ -49,7 +49,7 @@ struct TierFeed<bar::Tier> {
   const store::Ring *store = nullptr;                // bind 后: 日 → 源格号
   std::vector<std::unique_ptr<bar::Bar1mDay>> cells; // [源格数 F] 当日分片 (预取线程建 / 写, TS 经 pf_close / pf_ready 的 release/acquire 读)
 
-  static size_t cell_bytes(size_t num_assets) { return num_assets * (kTradeMinutesPerDay * sizeof(bar::Bar1m) + 1); }
+  static size_t cell_bytes(size_t n_assets) { return n_assets * (kTradeMinutesPerDay * sizeof(bar::Bar1m) + 1); }
 
   explicit TierFeed(const PipelineArgs &args)
       : axis(args.libs[TierId::Bar].axis), members(args.members), dates(args.dates),

@@ -28,9 +28,9 @@ Dashboard::Dashboard(const store::Ring &store, const TsSchedule &sched, const St
   assert(!dates_.empty() && "日期轴为空, 不应启动采样");
   assert(stats_.ts.size() == sched_.frontier.size() && "stats 槽位数与 TS worker 数不符");
 
-  const size_t num_cores = stats_.prefetch.size() + stats_.ts.size() + stats_.cs.size() + stats_.io.size(); // [预取..., ts..., 截面..., 落盘...]
-  hist_work_.assign(num_cores * kWindow, 0);
-  hist_idle_.assign(num_cores * kWindow, 0);
+  const size_t n_cores = stats_.prefetch.size() + stats_.ts.size() + stats_.cs.size() + stats_.io.size(); // [预取..., ts..., 截面..., 落盘...]
+  hist_work_.assign(n_cores * kWindow, 0);
+  hist_idle_.assign(n_cores * kWindow, 0);
   hist_ms_.assign(kWindow, 0);
 
   refresh_thread_ = std::thread([this] {
@@ -64,9 +64,9 @@ void Dashboard::sample() {
   const size_t pf_days = store_.query_pf_done();
   const size_t cs_days = store_.query_cs_done();
   const size_t io_days = store_.query_io_done();
-  const size_t num_ts = sched_.frontier.size();
-  std::vector<size_t> frontier(num_ts);
-  for (size_t w = 0; w < num_ts; ++w)
+  const size_t n_ts = sched_.frontier.size();
+  std::vector<size_t> frontier(n_ts);
+  for (size_t w = 0; w < n_ts; ++w)
     frontier[w] = sched_.frontier[w].load(std::memory_order_acquire);
   const size_t lead = *std::max_element(frontier.begin(), frontier.end());
   const size_t lag = *std::min_element(frontier.begin(), frontier.end());

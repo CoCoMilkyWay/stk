@@ -42,7 +42,7 @@ namespace features::compute {
 //   kUnit                               时序工作量单位 (仪表盘)
 //   kGroup                              组宽上限 (组 = 相邻 sub 的一段, 组内同日推进; 实际组宽见 TsSchedule::group; 1 = 逐资产)
 //   static source_dates(const SourceCtx &)                  源日历 (库表规划, 见 ComputeService.hpp)
-//   static cell_bytes(num_assets)       一个源格的字节 (日环内存预算; 软源 0)
+//   static cell_bytes(n_assets)       一个源格的字节 (日环内存预算; 软源 0)
 //   TierFeed(const PipelineArgs &)      全管线一份 (帧目录 / 源格 / 名单 ...)
 //   void bind(const store::Ring &)        日环建好后接上 (硬源经源格环给日 d 定址源格, 见 store::Ring::feed_cell)
 //   size_t weight(sub, d) const         (资产, 日) 的负载 —— 初始分配 / 领养择重的单位
@@ -295,7 +295,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
 
     for (const auto &[victim_days, victim] : laggers) {
       // victim 手里最重的组 (组内 victim 持有资产的权重和; 顺便数持仓; 至少给它留 1 个资产; 零负载的不搬)
-      size_t victim_count = 0, pick = SIZE_MAX, pick_count = 0;
+      size_t n_victims = 0, pick = SIZE_MAX, n_picks = 0;
       int64_t pick_weight = 0;
       for (size_t g0 = 0; g0 < sched.owner.size(); g0 += sched.group) {
         const size_t g1 = std::min(sched.owner.size(), g0 + sched.group);
@@ -306,14 +306,14 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
             ++count;
             gw += sched.weight[i];
           }
-        victim_count += count;
+        n_victims += count;
         if (gw > pick_weight) {
           pick_weight = gw;
           pick = g0 / sched.group;
-          pick_count = count;
+          n_picks = count;
         }
       }
-      if (victim_count <= pick_count || pick == SIZE_MAX || pick_weight == 0)
+      if (n_victims <= n_picks || pick == SIZE_MAX || pick_weight == 0)
         continue;
 
       // 处置权 CAS (组内 victim 持有的逐个): 路标改指本 worker, victim 下一天起直接跳过它们.
@@ -471,35 +471,35 @@ bool pipeline(const PipelineArgs &args) {
   const Layout L = Layout::make(base::Affinity::physical_cores(), args.pf_cores, args.cs_cores, args.io_cores);
   const std::vector<base::Ymd> &dates = args.dates;
   const store::Lib &lib = args.libs[T::kId];
-  const size_t num_assets = lib.axis.size();
-  const size_t num_pf = static_cast<size_t>(L.num_pf);
-  const size_t num_ts = static_cast<size_t>(L.num_ts);
-  const size_t num_cs = static_cast<size_t>(L.num_cs);
-  const size_t num_io = static_cast<size_t>(L.num_io);
+  const size_t n_assets = lib.axis.size();
+  const size_t n_pf = static_cast<size_t>(L.n_pf);
+  const size_t n_ts = static_cast<size_t>(L.n_ts);
+  const size_t n_cs = static_cast<size_t>(L.n_cs);
+  const size_t n_io = static_cast<size_t>(L.n_io);
   const size_t tail = args.tail;
-  assert(!dates.empty() && num_assets >= 1);
+  assert(!dates.empty() && n_assets >= 1);
   assert(tail < dates.size() && tail <= CoreOf<T>::kHeldDays && "续算: 尾窗之后须有新日, 且不超过悬挂日数");
   assert(args.members.axis().hash == lib.axis.hash && std::ranges::equal(args.members.dates(), dates) && "池面板须是本库 A 轴 × 管线日期轴");
 
   TierFeed<T> feed(args);
 
-  // 初始分配: A 轴按组 (sched.group) 切 num_ts 个连续段, 各段权重和均衡 (组归其权重中点所在的那一份; 权重 = 待算日的负载和).
+  // 初始分配: A 轴按组 (sched.group) 切 n_ts 个连续段, 各段权重和均衡 (组归其权重中点所在的那一份; 权重 = 待算日的负载和).
   // 张量 [T][F][A] 的一条缓存行 = 相邻 32 个资产的同一 (t, f): 连续段同核写, 核间只在段界共一行;
   // 交错分配则每次写都跨核 (跨插槽) 抢行, TS 退化为缓存一致性流量. 段界落在组界: 组内同 owner 才能同组推进.
   // 运行期差距由 worker 间的处置权转移收敛 (见 ts_loop 的 try_adopt, 同样整组搬), 这里只求起点均衡.
-  TsSchedule sched(num_assets, num_ts, tail, TierFeed<T>::kGroup);
+  TsSchedule sched(n_assets, n_ts, tail, TierFeed<T>::kGroup);
   {
     int64_t total = 0;
-    for (size_t sub = 0; sub < num_assets; ++sub) {
+    for (size_t sub = 0; sub < n_assets; ++sub) {
       for (size_t d = tail; d < dates.size(); ++d)
         sched.weight[sub] += static_cast<int64_t>(feed.weight(sub, d));
       total += sched.weight[sub];
     }
     assert(total > 0 && "初始分配: 全轴权重为 0");
-    const int64_t n = static_cast<int64_t>(num_ts);
+    const int64_t n = static_cast<int64_t>(n_ts);
     int64_t acc = 0;
-    for (size_t g0 = 0; g0 < num_assets; g0 += sched.group) {
-      const size_t g1 = std::min(num_assets, g0 + sched.group);
+    for (size_t g0 = 0; g0 < n_assets; g0 += sched.group) {
+      const size_t g1 = std::min(n_assets, g0 + sched.group);
       int64_t gw = 0;
       for (size_t sub = g0; sub < g1; ++sub)
         gw += sched.weight[sub];
@@ -515,19 +515,19 @@ bool pipeline(const PipelineArgs &args) {
   //   下限 = kMinRingSlots (标签悬挂 + 时序下一日 + 截面跨日) + 截面/落盘在飞核数 + 1, 不足死锁;
   //   预算不到下限则按下限开 (余量让给下限, 只要实际可用内存装得下);
   //   日期轴整根装得下 (P = 天数, 格不复用) 则无需下限 (如续算短轴)
-  const size_t per_slot = store::Store<T>::Slot::bytes(num_assets) + TierFeed<T>::cell_bytes(num_assets);
-  const size_t fixed_bytes = num_assets * sizeof(CoreOf<T>) + (store::Ring::kPrefetchLead + 1) * TierFeed<T>::cell_bytes(num_assets);
+  const size_t per_slot = store::Store<T>::Slot::bytes(n_assets) + TierFeed<T>::cell_bytes(n_assets);
+  const size_t fixed_bytes = n_assets * sizeof(CoreOf<T>) + (store::Ring::kPrefetchLead + 1) * TierFeed<T>::cell_bytes(n_assets);
   const base::MemoryUsage mu = base::memory_usage();
   const double mem_budget = static_cast<double>(mu.total_bytes) * (1.0 - kRingMemMargin) - static_cast<double>(mu.used_bytes + fixed_bytes);
   const size_t mem_slots = static_cast<size_t>(std::max(0.0, mem_budget)) / per_slot;
-  const size_t floor_slots = CoreOf<T>::kMinRingSlots + num_cs + num_io + 1;
+  const size_t floor_slots = CoreOf<T>::kMinRingSlots + n_cs + n_io + 1;
   const size_t cap_slots = std::max(floor_slots, kMaxRingSlots);
   const size_t slots = std::min(dates.size(), std::max(floor_slots, std::min(mem_slots, cap_slots)));
   const double avail = static_cast<double>(mu.total_bytes) - static_cast<double>(mu.used_bytes + fixed_bytes);
   constexpr double kGB = 1024.0 * 1024.0 * 1024.0;
   std::cout << "\n=== Compute (" << tier_name(T::kId) << ") ===\n"
             << L.summary() << "\n"
-            << "Assets: " << num_assets << " (组宽 " << sched.group << ")"
+            << "Assets: " << n_assets << " (组宽 " << sched.group << ")"
             << " | Ring: " << slots << " slots (内存预算 " << mem_slots << ", 下限 " << floor_slots << ")"
             << " | Dates: " << dates.size() << " (" << dates.front() << " - " << dates.back() << ")"
             << " | Tail: " << tail << "\n"
@@ -538,7 +538,7 @@ bool pipeline(const PipelineArgs &args) {
   assert((slots <= mem_slots || static_cast<double>(slots * per_slot) <= avail) && slots > tail && "内存不够: 实际可用内存装不下日环下限, 会死锁");
 
   board.enter(Step::Ring);
-  store::Store<T> store(num_assets, lib.axis.hash, lib.id, slots);
+  store::Store<T> store(n_assets, lib.axis.hash, lib.id, slots);
   feed.bind(store);
 
   // 续算: 尾窗日张量读回日环 + 续算点整读 (头须对上尾窗末日 / 本库轴 / 状态指纹), 尾窗日句柄给 TS 接回
@@ -552,21 +552,21 @@ bool pipeline(const PipelineArgs &args) {
     for (size_t d = 0; d < tail; ++d)
       tail_days.push_back(store.ts_try_open(d));
   }
-  std::vector<std::vector<std::byte>> snap_out(num_assets);
+  std::vector<std::vector<std::byte>> snap_out(n_assets);
 
-  std::vector<std::unique_ptr<CoreOf<T>>> cores(num_assets);
+  std::vector<std::unique_ptr<CoreOf<T>>> cores(n_assets);
   // 节点用时: 本轮约 kClockTarget 个 asset-day 计时 (小轮次全计)
   constexpr size_t kClockTarget = 4096;
-  const size_t clock_every = std::max<size_t>(1, num_assets * (dates.size() - tail) / kClockTarget);
-  std::vector<core::NodeClock> clocks(num_ts);
-  std::vector<CsClock> cs_clocks(num_cs);
-  std::vector<double> init_s(num_ts, 0.0);
+  const size_t clock_every = std::max<size_t>(1, n_assets * (dates.size() - tail) / kClockTarget);
+  std::vector<core::NodeClock> clocks(n_ts);
+  std::vector<CsClock> cs_clocks(n_cs);
+  std::vector<double> init_s(n_ts, 0.0);
   TsRole<T> role{feed, args.fund, args.members.axis(), sched, cores, snap_in ? &*snap_in : nullptr, tail_days, snap_out, clock_every, clocks, init_s};
 
   // 统一 launch(worker_id, name, cpus, fn): 线程名 name (compute::Layout::thread_name), pin 到 cpus (compute::Layout::cpus_of), worker_id 与 CPU 号无关.
   // 进度 = 仪表盘自行采样 store/sched/stats (拉取式), 发布到进度面.
   board.enter(Step::Run);
-  Stats stats(num_pf, num_ts, num_cs, num_io);
+  Stats stats(n_pf, n_ts, n_cs, n_io);
   Dashboard dashboard(store, sched, stats, dates, TierFeed<T>::kUnit, board);
   auto ctx = [&](int worker_id, Stats::Core &stat) {
     return StageCtx<T>{worker_id, store, args.libs, dates, tail, args.members, args.cancel, stat};
@@ -587,16 +587,16 @@ bool pipeline(const PipelineArgs &args) {
       std::string name = Layout::thread_name(s, i);
       switch (s.kind) {
       case Stage::Prefetch:
-        launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { prefetch_loop<T>(ctx(w, stats.prefetch[lane]), feed, lane, num_pf); });
+        launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { prefetch_loop<T>(ctx(w, stats.prefetch[lane]), feed, lane, n_pf); });
         break;
       case Stage::TS:
         launch(id, std::move(name), L.cpus_of(s, i), [&](int w) { ts_loop<T>(ctx(w, stats.ts[static_cast<size_t>(w)]), role); });
         break;
       case Stage::CS:
-        launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { cs_loop<T>(ctx(w, stats.cs[lane]), lane, num_cs, cs_clocks[lane]); });
+        launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { cs_loop<T>(ctx(w, stats.cs[lane]), lane, n_cs, cs_clocks[lane]); });
         break;
       case Stage::IO:
-        launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { io_loop<T>(ctx(w, stats.io[lane]), lane, num_io); });
+        launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { io_loop<T>(ctx(w, stats.io[lane]), lane, n_io); });
         break;
       }
     }

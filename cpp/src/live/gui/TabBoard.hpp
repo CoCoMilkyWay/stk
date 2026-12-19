@@ -81,8 +81,8 @@ struct TabBoardState {
   std::optional<std::pair<std::string, float>> drag; // 拖着的份额滑杆 (标识, 值 [%]): 松手才交中枢
   std::map<std::string, std::string> pools;          // 池名 → 显示名 (子池表的别名; 头一回用到即查)
   market::gui::StockState stock;
-  float split = 0.66f;                  // 左右分栏比
-  kit::Fit pos_fit, acct_fit, plan_fit; // 持仓 / 账户 / 试算表
+  float split = 0.66f;                     // 左右分栏比
+  kit::Fit pos_fit, account_fit, plan_fit; // 持仓 / 账户 / 试算表
 };
 
 void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, TabBoardState &st);

@@ -27,7 +27,7 @@ namespace agent::gui {
 namespace {
 
 // 作用域 (含开放的叶 / 算子; Mine 与 Tools 页共用一份) 锁着: Mine 页有会话, 或 Tools 页有调用在跑
-bool scope_locked(const TaskAgentState &s) { return s.mine->held() || bench_busy(s); }
+bool scope_locked(const TaskAgentState &s) { return s.mine->held() || tools_busy(s); }
 
 // 思考在想什么: 末个独占一行的 **小标题** / # 标题; 没有则 (live) 末个非空行的开头
 constexpr size_t kTopicChars = 48;
@@ -137,7 +137,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
   const bool keyed = has_key(o.backend);
   const bool bound = m.desk.scope() == active_sc;
   const bool has_leaves = bound && !m.desk.ctx()->leaves.empty(), has_ops = bound && !m.desk.ctx()->ops.empty();
-  const char *llm_not = bench_busy(s)  ? "Tools 页的调用在跑 (不并跑, 等它做完或停止)"
+  const char *llm_not = tools_busy(s)  ? "Tools 页的调用在跑 (不并跑, 等它做完或停止)"
                         : !keyed       ? "所选后端的 key 未填 (output/config/agent/keys.json)"
                         : !model_ok(s) ? "模型未就绪 (Config 页: 嗅探中 / 嗅探失败 / 无可用模型)"
                                        : nullptr;
@@ -172,7 +172,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
               : "开一段自检会话: 同样的系统提示, 首条换成 test 模板, 让 agent 把每个工具都调一遍, 问题记 note.issue, 末了总评\n"
                 "候选 / 日志 / 全局记录进 agent/test 目录, finish 的提交只查门槛不拷进正式库");
   ImGui::SameLine();
-  const bool can_out = !m.live() && m.idle() && !bench_busy(s) && has_hold && has_leaves && has_ops;
+  const bool can_out = !m.live() && m.idle() && !tools_busy(s) && has_hold && has_leaves && has_ops;
   ImGui::BeginDisabled(!can_out);
   if (ImGui::Button("样例", btn_size())) {
     if (!s.output)
@@ -183,7 +183,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
   tip("输出样例: 用 Tools 页的随机输入把每个工具的每个模式各调一次, 原文落到 output/run/agent/tools/ (逐工具 / 逐模式一份, 每次整体重写)\n"
       "候选进 agent/test 目录, 不落全局记录, finish 只查门槛; ask_human 自动作答");
   ImGui::SameLine();
-  ImGui::BeginDisabled(m.live() || !m.idle() || bench_busy(s));
+  ImGui::BeginDisabled(m.live() || !m.idle() || tools_busy(s));
   if (ImGui::Button("载入", btn_size())) {
     m.log.flush();
     s.saved = saved_sessions(active_sc);
@@ -196,7 +196,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
     ImGui::EndPopup();
   }
   gap();
-  const char *resume_not = bench_busy(s) ? "Tools 页的调用在跑 (不并跑, 等它做完或停止)"
+  const char *resume_not = tools_busy(s) ? "Tools 页的调用在跑 (不并跑, 等它做完或停止)"
                            : m.remote()  ? nullptr
                                          : llm_not;
   const bool can_resume = m.phase() == Phase::Pause && m.idle() && !resume_not;
@@ -996,12 +996,12 @@ void results_table(TaskAgentState &s, const View &v) {
   ImGui::TableSetupColumn("模板", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoSort);
   kit::head_row();
   // 统计列: 最佳权重 (score + 每期毛 / 净多空 + 年换手)
-  std::vector<size_t> ix;
+  std::vector<size_t> order;
   for (size_t i = 0; i < results.size(); ++i)
     if (const app::Result &r = results[i]; passes(s.cand_filter, [&] { return r.name + ' ' + r.name_cn + ' ' + r.tmpl + ' ' + r.note; }))
-      ix.push_back(i);
+      order.push_back(i);
   const kit::SheetSort so = kit::sheet_sort();
-  sheet_order(ix, so, [&](size_t i) -> kit::SheetKey {
+  sheet_order(order, so, [&](size_t i) -> kit::SheetKey {
     const app::Result &r = results[i];
     const app::Weight *w = r.best();
     switch (so.col) {
@@ -1024,8 +1024,8 @@ void results_table(TaskAgentState &s, const View &v) {
       return r.note;
     }
   });
-  rows(ix.size(), [&](size_t k) {
-    const app::Result &r = results[ix[k]];
+  rows(order.size(), [&](size_t k) {
+    const app::Result &r = results[order[k]];
     ImGui::TableNextColumn();
     if (v.staged.contains(r.file))
       ImGui::TextColored(kit::theme::kAcc, "●");

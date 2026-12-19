@@ -176,7 +176,7 @@ ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, 
   for (size_t c = 0; c < p.cols.size(); ++c) {
     const ColRef &r = p.cols[c];
     const LevelInfo &li = level_info(r.tier(), r.level);
-    assert(r.col < li.field_count);
+    assert(r.col < li.n_fields);
     groups[{r.lib, r.level, li.fields[r.col].settle || std::ranges::contains(prior, static_cast<uint32_t>(c))}].push_back(static_cast<uint32_t>(c));
   }
   for (auto &[key, slot] : groups) {

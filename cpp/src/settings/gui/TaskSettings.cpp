@@ -199,7 +199,7 @@ void draw(state::Config &c) {
                   "• 关 = 不拉这一道, 本地 parquet 照常消费\n"
                   "• 全关 = 只本地构建 asset::Info (零网络), 核对不可用");
   for (std::size_t l = 0; l < data::fundamental::kLanes; ++l) {
-    const data::fundamental::LaneDef &d = data::fundamental::kLaneDef[l];
+    const data::fundamental::LaneDef &d = data::fundamental::kLaneDefs[l];
     if (l)
       ImGui::SameLine(0.0f, em(1.5f));
     changed |= ImGui::Checkbox(d.name, &c.sync[l]);

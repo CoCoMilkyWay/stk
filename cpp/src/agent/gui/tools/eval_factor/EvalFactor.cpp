@@ -129,12 +129,12 @@ int sweep_table(const Sweep &sw, int plot_hot, float h) {
     ImGui::TableSetupColumn(s.c_str());
   ImGui::TableSetupColumn(factor::stat::kScoreName, ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending);
   kit::head_row();
-  std::vector<size_t> ord(n);
-  std::iota(ord.begin(), ord.end(), size_t{0});
+  std::vector<size_t> order(n);
+  std::iota(order.begin(), order.end(), size_t{0});
   const kit::SheetSort so = kit::sheet_sort();
-  sheet_order(ord, so, [&](size_t i) { return so.col < static_cast<int>(P) ? sw.pts[i].v[static_cast<size_t>(so.col)] : sw.pts[i].score; });
+  sheet_order(order, so, [&](size_t i) { return so.col < static_cast<int>(P) ? sw.pts[i].v[static_cast<size_t>(so.col)] : sw.pts[i].score; });
   int hot = -1;
-  for (const size_t i : ord) {
+  for (const size_t i : order) {
     const Point &p = sw.pts[i];
     ImGui::TableNextRow();
     if (static_cast<int>(i) == plot_hot)

@@ -3,7 +3,7 @@
 #include "base/Hash.hpp"
 #include "base/Snap.hpp"
 #include "disk/Disk.hpp"
-#include "market/quote/Segment.hpp" // 全史的盘上段 (与价格库个股 / 篮子两侧同一套)
+#include "market/quote/Segment.hpp" // 全史的盘上段 (与价格库个股 / 篮子两类同一套)
 
 #include <algorithm>
 #include <array>

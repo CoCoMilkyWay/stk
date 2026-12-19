@@ -156,7 +156,7 @@ constexpr uint32_t kTraceLime = 0x32CD32;
  *
  * 示例:
  *   TRACE_N("ProcessBatch");
- *   TRACE_VALUE(order_count);  // 显示订单数
+ *   TRACE_VALUE(n_orders);  // 显示订单数
  *
  * 适用: feature/indicator 统计
  */

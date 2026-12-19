@@ -21,7 +21,7 @@ namespace alpha::cost {
 // 每线程常驻的工作区: 重放工作区 + 一次快照的整侧价位
 struct Sampler::Lane {
   features::lob::book::Replay rp;
-  std::vector<float> lpx[rule::kSides], lq[rule::kSides];
+  std::vector<float> lpx[rule::kSideCount], lq[rule::kSideCount];
   std::vector<int32_t> grid;
   std::vector<Record> out;
 };
@@ -50,7 +50,7 @@ void snapshot(Lane &L, base::Ymd date, uint32_t asset, int32_t T) {
   constexpr rule::Side kOf[2] = {rule::kSell, rule::kBuy};
   Record r{};
   r.date = date, r.asset = asset, r.clock = T;
-  for (int s = 0; s < rule::kSides; ++s)
+  for (int s = 0; s < rule::kSideCount; ++s)
     L.lpx[s].clear(), L.lq[s].clear();
   if (L.rp.lob.walk_sides([&](int b, float p, int32_t q) {
         L.lpx[kOf[b]].push_back(p);
@@ -63,7 +63,7 @@ void snapshot(Lane &L, base::Ymd date, uint32_t asset, int32_t T) {
   r.mid = b && a ? 0.5f * (r.bid1 + r.ask1) : b ? r.bid1
                                           : a   ? r.ask1
                                                 : kNaN;
-  for (int s = 0; s < rule::kSides && r.flags; ++s) {
+  for (int s = 0; s < rule::kSideCount && r.flags; ++s) {
     const std::vector<float> &px = L.lpx[s], &q = L.lq[s];
     for (int k = 0; k < kAmts; ++k) {
       const rule::Swept w = rule::sweep(static_cast<int>(px.size()), [&](int i, double &p, double &v) { p = px[i], v = q[i]; }, kWan[k] * 1e4);

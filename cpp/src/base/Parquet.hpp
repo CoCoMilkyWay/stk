@@ -31,7 +31,7 @@
 //   yyyymmdd_all(out): 整列一次转 (千万行量级的批量扫描走这条)
 // 列名缺失 / 类型不符 → assert (fail fast).
 // ============================================================================
-namespace base::pq {
+namespace base::parquet {
 
 // columns 空 = 全列; 非空 = 只读这些列 (列名缺失 → assert).
 // dict_columns 里的列以 dictionary<string,int32> 落地 (须是 BYTE_ARRAY 物理类型).
@@ -147,4 +147,4 @@ private:
   std::shared_ptr<arrow::Table> t_;
 };
 
-} // namespace base::pq
+} // namespace base::parquet

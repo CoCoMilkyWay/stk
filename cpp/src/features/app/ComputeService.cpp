@@ -212,7 +212,7 @@ bool ComputeService::run(ComputeRequest &config) {
     if (completed && config.resume)
       features::store::save_lib(lib);
   }
-  base::pq::release_unused_memory();
+  base::parquet::release_unused_memory();
   round_.close();
 
   ComputeRound done_round{.lib = features::store::lib_name(config.lib), .cn = features::store::lib_cn(config.lib), .resume = config.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(), .wait = wait, .init = round_.init()};

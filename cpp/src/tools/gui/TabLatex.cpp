@@ -11,10 +11,14 @@ namespace tools::gui {
 TabLatexState::TabLatexState() = default;
 TabLatexState::~TabLatexState() = default;
 
-static std::wstring utf8ToWide(std::string_view s) {
+namespace {
+
+std::wstring utf8ToWide(std::string_view s) {
   auto u16 = utf8::utf8to16(s);
   return {u16.begin(), u16.end()};
 }
+
+} // namespace
 
 void render_tab_latex(TabLatexState &state) {
   // 有新字体则重建字图集

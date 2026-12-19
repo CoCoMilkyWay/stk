@@ -117,8 +117,8 @@ TIER_LEVELS(CS_LEVEL_TRAITS)
 template <class T>
 constexpr bool owns_neutral_ctx() {
   constexpr size_t kMcapLvl = NEUTRAL_RANK_MCAP_LEVEL, kIndLvl = NEUTRAL_RANK_INDUSTRY_LEVEL;
-  return T::has(kMcapLvl) && T::has(kIndLvl) && field_of<T>(kMcapLvl, CS_STR(NEUTRAL_RANK_MCAP)) < T::kLevels[kMcapLvl].field_count &&
-         field_of<T>(kIndLvl, CS_STR(NEUTRAL_RANK_INDUSTRY)) < T::kLevels[kIndLvl].field_count;
+  return T::has(kMcapLvl) && T::has(kIndLvl) && field_of<T>(kMcapLvl, CS_STR(NEUTRAL_RANK_MCAP)) < T::kLevels[kMcapLvl].n_fields &&
+         field_of<T>(kIndLvl, CS_STR(NEUTRAL_RANK_INDUSTRY)) < T::kLevels[kIndLvl].n_fields;
 }
 // 档 T 的 G 层截面读旁读档 S 源层 SL 的列 → m; 读到且源列晚于读它的行 (as-of 可落到前一交易日) → prev
 template <class T, class S, size_t SL, size_t G, size_t F>
@@ -152,7 +152,7 @@ struct CsSide {
 template <class T, size_t SL, class S>
   requires(!std::is_void_v<S>)
 struct CsSide<T, SL, S> {
-  static constexpr size_t F = S::kLevels[SL].field_count; // 旁读档缺该层 = 0 (还要旁读 → 下标越界, 编译错误)
+  static constexpr size_t F = S::kLevels[SL].n_fields; // 旁读档缺该层 = 0 (还要旁读 → 下标越界, 编译错误)
   static constexpr std::pair<std::array<bool, F>, bool> kScan = [] {
     std::array<bool, F> m{};
     bool prev = false;
@@ -215,7 +215,7 @@ public:
     }
     for (size_t l = 0; l < kLevelCount; ++l)
       if (T::has(l))
-        col_cycles_[l].assign(T::kLevels[l].field_count, 0);
+        col_cycles_[l].assign(T::kLevels[l].n_fields, 0);
   }
 
   // 截面列用时 (特征面板 Node Time): [层][列] = 该列 run_one 累计 TSC 周期, 每列每拍都计 (一次 run_one 是整列 O(A) 运算, 两次 rdtsc 可略)
@@ -285,7 +285,7 @@ private:
       // 截面只看 cs_valid (= 当日在池, 整日常量, 不与 ts_valid 相与, 见 Meta.hpp); 池外资产的 TS 列照常算, 只是不进任何截面.
       // 虽是整日常量仍逐行读第 t 行: CS 在 t 的输入只许来自张量第 t 行 (行自足), 实盘逐秒推进时也成立 —— 别挪成每日向量
       constexpr size_t kValid = MetaOf<T, LVL>::cs_valid;
-      static_assert(kValid < T::kLevels[LVL].field_count, "有 CS 行的层必须有 cs_valid 列");
+      static_assert(kValid < T::kLevels[LVL].n_fields, "有 CS 行的层必须有 cs_valid 列");
       const _Float16 *valid_flags = store::cs_col<LVL>(day_, t, kValid);
       valid_indices_.clear();
       for (size_t a = 0; a < A_; ++a)
@@ -313,7 +313,7 @@ private:
   void write_cs_valid_() {
     if constexpr (T::has(LVL)) {
       constexpr size_t F = MetaOf<T, LVL>::cs_valid;
-      static_assert(F < T::kLevels[LVL].field_count, "档的每层都必须有 cs_valid 列");
+      static_assert(F < T::kLevels[LVL].n_fields, "档的每层都必须有 cs_valid 列");
       for (size_t t = 0; t < T::kLevels[LVL].rows; ++t)
         std::copy_n(member_row_.data(), A_, store::cs_col<LVL>(day_, t, F));
     }
@@ -363,7 +363,7 @@ private:
     constexpr size_t kMcapLvl = NEUTRAL_RANK_MCAP_LEVEL, kIndLvl = NEUTRAL_RANK_INDUSTRY_LEVEL;
     constexpr size_t kMcap = field_of<NS>(kMcapLvl, CS_STR(NEUTRAL_RANK_MCAP));
     constexpr size_t kIndustry = field_of<NS>(kIndLvl, CS_STR(NEUTRAL_RANK_INDUSTRY));
-    static_assert(kMcap < NS::kLevels[kMcapLvl].field_count && kIndustry < NS::kLevels[kIndLvl].field_count,
+    static_assert(kMcap < NS::kLevels[kMcapLvl].n_fields && kIndustry < NS::kLevels[kIndLvl].n_fields,
                   "NeutralRank 上下文档须有 NEUTRAL_RANK_MCAP / NEUTRAL_RANK_INDUSTRY 源列 (各在其声明层)");
     if (neutral_at_ != int{SETTLE}) {
       const feature_storage_t *mc = src_col_<NS, kMcapLvl, kMcap, LVL, SETTLE>(t), *ind = src_col_<NS, kIndLvl, kIndustry, LVL, SETTLE>(t);

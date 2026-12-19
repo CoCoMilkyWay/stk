@@ -37,7 +37,7 @@ Bal free_of(const Bal &bal, std::span<const Bal *const> theo, const std::set<std
 
 // 归属的一帧 (见文件头)
 struct Split {
-  rebal::Sheet acct;                 // 账户 (rebal::now_of)
+  rebal::Sheet account;              // 账户 (rebal::now_of)
   Prices px;                         // 持仓各只的现价
   std::map<std::string, double> fin; // 持仓里融资部分 (min(负债数量, 持仓)) 的占比; 只存 > 0 的
   Bal free;                          // 未分配 (free_of)

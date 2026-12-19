@@ -25,8 +25,10 @@ namespace features::gui {
 // Helpers
 // ============================================================================
 
+namespace {
+
 // 通过率 → 颜色: 红 (0) → 黄 (0.5) → 绿 (1); < 0 = 无数据 (灰)
-static ImU32 rate_color(float r) {
+ImU32 rate_color(float r) {
   if (r < 0.0f)
     return IM_COL32(70, 70, 70, 255);
   const float g = std::min(1.0f, 2.0f * r);
@@ -34,13 +36,13 @@ static ImU32 rate_color(float r) {
   return IM_COL32(static_cast<int>(200 * rd + 40), static_cast<int>(200 * g + 40), 60, 255);
 }
 
-static ImVec4 asset_color(size_t idx, size_t total) {
+ImVec4 asset_color(size_t idx, size_t total) {
   const float t = total > 1 ? static_cast<float>(idx) / static_cast<float>(total - 1) : 0.0f;
   return ImPlot::SampleColormap(t, ImPlotColormap_Spectral);
 }
 
 // 平稳化参数滑条 (Transform::kStationary 该行驱动)
-static bool render_knobs(app::Transform::Params &p) {
+bool render_knobs(app::Transform::Params &p) {
   bool changed = false;
   const app::Transform::StationaryDef &d = app::Transform::kStationary[static_cast<size_t>(p.stationary)];
   for (size_t i = 0; i < app::Transform::kKnobs && d.knobs[i].name; ++i) {
@@ -56,7 +58,7 @@ static bool render_knobs(app::Transform::Params &p) {
 // Row 1: Recompute | Cancel | Status | 特征 | 完整性
 // ============================================================================
 
-static void render_control(app::TransformService &service, state::SharedData &data, TabTransformState &ui) {
+void render_control(app::TransformService &service, state::SharedData &data, TabTransformState &ui) {
   const ColRef *feat = data.feature.selection.primary();
   const int action = render_stream_control(service.target, feat != nullptr, "天");
   if (action > 0)
@@ -71,7 +73,7 @@ static void render_control(app::TransformService &service, state::SharedData &da
 }
 
 // 链路账目 (输入 → 链末输出), 与 Common 的值账目 render_integrity 语义不同
-static void render_chain_integrity(const Integrity &in, const Integrity &out) {
+void render_chain_integrity(const Integrity &in, const Integrity &out) {
   if (in.n_total == 0) {
     ImGui::TextDisabled("完整性: --");
     return;
@@ -89,12 +91,16 @@ static void render_chain_integrity(const Integrity &in, const Integrity &out) {
              "• 常数槽");
 }
 
+} // namespace
+
 // ============================================================================
 // Row 2: 变换链参数 (顺序 == 计算顺序). 返回 true = 有改动
 // ============================================================================
 
+namespace {
+
 template <class E, size_t N>
-static bool enum_combo(const char *id, E &v, const char *const (&names)[N], float width) {
+bool enum_combo(const char *id, E &v, const char *const (&names)[N], float width) {
   bool changed = false;
   ImGui::SetNextItemWidth(width);
   if (ImGui::BeginCombo(id, names[static_cast<size_t>(v)])) {
@@ -110,7 +116,7 @@ static bool enum_combo(const char *id, E &v, const char *const (&names)[N], floa
   return changed;
 }
 
-static bool render_pipeline(app::Transform::Params &p, size_t level) {
+bool render_pipeline(app::Transform::Params &p, size_t level) {
   TRACE_N("UI:Pipeline");
   bool changed = false;
   const char *unit = level_unit(level);
@@ -225,7 +231,7 @@ static bool render_pipeline(app::Transform::Params &p, size_t level) {
 // Row 3: 统计子集焦点滑条 + ADF/KPSS 通过率热力条
 // ============================================================================
 
-static void render_focus_and_heatmap(const app::Transform &tf, const data::asset::Asset &asset, TabTransformState &ui) {
+void render_focus_and_heatmap(const app::Transform &tf, const data::asset::Asset &asset, TabTransformState &ui) {
   TRACE_N("UI:Heatmap");
   const size_t n = tf.snap.stat_lines.size(); // 全资产 (槽位 == 池轴下标, 与 lines 同轴: 资产身份查 lines)
   assert(tf.snap.lines.size() == n);
@@ -309,7 +315,7 @@ static void render_focus_and_heatmap(const app::Transform &tf, const data::asset
 // autofit 不能各图各 fit —— 手动求 原始/TOD/输出 数据并集写进链接值, 两图同视野
 // ============================================================================
 
-static void render_series(const app::Transform &tf, const data::asset::Asset &asset, TabTransformState &ui, float height) {
+void render_series(const app::Transform &tf, const data::asset::Asset &asset, TabTransformState &ui, float height) {
   TRACE_N("UI:Series");
   const auto &sn = tf.series;
   const bool has = sn.n_segs > 0;
@@ -407,7 +413,7 @@ static void render_series(const app::Transform &tf, const data::asset::Asset &as
 // 输出分布 (全局 + 绘制子集 + 焦点) | 单日 PSD 均值 (周期轴 + 带通光标) | 单日 ACF/PACF 均值
 // ============================================================================
 
-static void render_dist_and_psd(const app::Transform &tf, TabTransformState &ui, float height, bool &bp_changed) {
+void render_dist_and_psd(const app::Transform &tf, TabTransformState &ui, float height, bool &bp_changed) {
   TRACE_N("UI:DistributionPSD");
   const float col_w = ImGui::GetContentRegionAvail().x / 3.0f;
   const size_t A = tf.snap.lines.size();
@@ -580,6 +586,8 @@ static void render_dist_and_psd(const app::Transform &tf, TabTransformState &ui,
   }
   kit::end_panel();
 }
+
+} // namespace
 
 // ============================================================================
 // Main

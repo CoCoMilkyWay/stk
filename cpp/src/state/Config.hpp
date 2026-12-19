@@ -23,7 +23,7 @@ struct Config {
   std::string csv_market_trade = "逐笔成交.csv";
   std::string csv_market_order = "逐笔委托.csv";
 
-  // 联网同步开关 [道] (fundamental::kLaneDef; 各道独立, 全关 = 只本地构建 asset::Info, 零网络): 本地 parquet 照常消费
+  // 联网同步开关 [道] (fundamental::kLaneDefs; 各道独立, 全关 = 只本地构建 asset::Info, 零网络): 本地 parquet 照常消费
   std::array<bool, data::fundamental::kLanes> sync = [] {
     std::array<bool, data::fundamental::kLanes> on;
     on.fill(true);

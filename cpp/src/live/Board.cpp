@@ -15,13 +15,13 @@ struct Pair {
 };
 
 // 持仓 (余额 > 0) 在前、今日清仓在后; 两表市场须一致 (否则 Fail)
-std::vector<Pair> join(const Keyed<Position> &pos, const Fills &fills) {
+std::vector<Pair> join(const Keyed<Position> &positions, const Fills &fills) {
   std::vector<Pair> out;
-  for (const Position &h : pos.list)
+  for (const Position &h : positions.list)
     if (h.balance > 0)
       out.push_back({&h, fills.by_code.find(h.code)});
   for (const Traded &f : fills.by_code.list) {
-    const Position *h = pos.find(f.code);
+    const Position *h = positions.find(f.code);
     if (!h || h->balance <= 0)
       out.push_back({nullptr, &f});
   }
@@ -83,15 +83,15 @@ void depth(Row &r, const Quote &q) {
 }
 
 // 券商口径的资产: 持仓表的 市值 / 仓位 反推, 再随总市值 mv 平移; 持仓表无仓位 → 无
-std::optional<double> asset(const Keyed<Position> &pos, double mv) {
+std::optional<double> asset(const Keyed<Position> &positions, double mv) {
   const Position *top = nullptr;
-  for (const Position &h : pos.list)
+  for (const Position &h : positions.list)
     if (!top || h.position_pct.value_or(0) > top->position_pct.value_or(0))
       top = &h;
   if (!top || !top->position_pct.value_or(0))
     return std::nullopt;
   double held = 0;
-  for (const Position &h : pos.list)
+  for (const Position &h : positions.list)
     held += h.market_value;
   return top->market_value / *top->position_pct * 100 + mv - held;
 }
@@ -118,7 +118,7 @@ double cents(double x) { return std::round(x * 100) / 100; }
 } // namespace
 
 std::optional<Frame> view(const Snapshot &s, const Quotes &quotes) {
-  const std::vector<Pair> ps = join(s.pos, s.fills);
+  const std::vector<Pair> ps = join(s.positions, s.fills);
   if (!std::all_of(ps.begin(), ps.end(), [&](const Pair &p) { return quotes.contains(p.sec().code); }))
     return std::nullopt;
   Frame fr;
@@ -136,7 +136,7 @@ std::optional<Frame> view(const Snapshot &s, const Quotes &quotes) {
     fr.synced = fr.synced && p.synced();
     fr.rows.push_back(std::move(r));
   }
-  const std::optional<double> base = asset(s.pos, mv);
+  const std::optional<double> base = asset(s.positions, mv);
   for (Row &r : fr.rows) {
     r.position_pct = pct(r.market_value, base);
     r.weight = pct(r.market_value, mv);

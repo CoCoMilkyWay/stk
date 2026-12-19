@@ -147,8 +147,9 @@ def globs(paths):
     items = [([{s} for s in d.split("/") if s] + [{m.rpartition("/")[2]
               for m in ms}], ms) for (d, _), ms in by.items()]
 
-    def fixed(ms): return 0 if group(
-        ms[0]) == OTHER else group(ms[0]).count("/") + 1
+    def fixed(ms):
+        return 0 if group(ms[0]) == OTHER else group(ms[0]).count("/") + 1
+
     changed = True
     while changed:
         changed = False
@@ -271,7 +272,7 @@ def get(key):
     return urllib.request.urlopen(req, timeout=TIMEOUT)
 
 
-def list_objects():
+def list_remote():
     """云端 PREFIX 下全部对象 {相对路径: (字节, ETag)}.
     ListObjectsV2 每页 1000, 单连接复用; 状态行逐阶段: 连接 → TLS 握手 → 第 n 页 等响应 → 第 n 页 收包."""
     with Status("列云端") as st:

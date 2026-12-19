@@ -92,12 +92,12 @@ const Series *Tape::line(uint32_t key) const {
 
 const Series *PriceView::series(Ref r) const {
   assert(r.ok() && lack.empty());
-  return tape[r.side]->line(r.key);
+  return tape[r.kind]->line(r.key);
 }
 
 const Day *Today::at(Ref r) const {
   assert(r.ok());
-  const Days *x = days[r.side].get();
+  const Days *x = days[r.kind].get();
   return x && r.key < x->size() ? (*x)[r.key].get() : nullptr;
 }
 
@@ -127,7 +127,7 @@ bool Frame::covers(Ref r, bool minute) const {
   assert(r.ok());
   if (!view)
     return !lack.empty();
-  const Tape &t = *view->tape[r.side];
+  const Tape &t = *view->tape[r.kind];
   const size_t k = t.find(r.key);
   return k < t.keys.size() && (!t.list[k] || !minute || t.list[k]->minute);
 }
@@ -135,16 +135,16 @@ bool Frame::covers(Ref r, bool minute) const {
 Source Frame::of(Ref r) const {
   assert(r.ok());
   Source o{.ref = r};
-  if (const Days *x = live ? live->days[r.side].get() : nullptr; x && r.key < x->size())
+  if (const Days *x = live ? live->days[r.kind].get() : nullptr; x && r.key < x->size())
     o.today = (*x)[r.key];
   base::Ymd through = 0; // 日线所覆盖的末日
   if (view) {
-    const Tape &t = *view->tape[r.side];
+    const Tape &t = *view->tape[r.kind];
     if (const size_t k = t.find(r.key); k < t.keys.size() && t.list[k])
       o.se = t.list[k], o.daily = o.se->daily, through = o.se->through;
-    if (const Tails *tl = r.side < kMarkets ? view->tails[r.side].get() : nullptr)
+    if (const Tails *tl = r.kind < kMarkets ? view->tails[r.kind].get() : nullptr)
       if (const size_t k = tl->find(r.key); k < tl->ids.size()) {
-        o.tails = view->tails[r.side];
+        o.tails = view->tails[r.kind];
         if (!o.se)
           o.daily = tl->daily[k], through = tl->through;
         o.tail = tl->mins[k];

@@ -45,13 +45,13 @@ enum class ProgLevel : uint8_t { Group,  // 一组 (因子 Search: 落 h 后模�
                                  Chunk,  // 一块 (块循环 run_job)
                                  Read,   // 块内一趟读盘 (钉块: 标签侧 / 叶侧各自 begin)
                                  Forest, // 块内一张森林 (森林批逐张评估, 各张评估各自 begin)
-                                 kCount };
+                                 Count };
 
 struct Progress {
   std::atomic<Phase> phase{Phase::Idle};
   std::atomic<size_t> done{0}, total{0};
   std::atomic<uint64_t> epoch{0};
-  std::array<std::atomic<uint32_t>, static_cast<size_t>(ProgLevel::kCount)> at_i{}, at_n{}; // [层] 外层计数
+  std::array<std::atomic<uint32_t>, static_cast<size_t>(ProgLevel::Count)> at_i{}, at_n{}; // [层] 外层计数
 
   void at(ProgLevel l, size_t i, size_t n) {
     assert(i <= n);
@@ -62,7 +62,7 @@ struct Progress {
     return {at_i[static_cast<size_t>(l)].load(std::memory_order_relaxed), at_n[static_cast<size_t>(l)].load(std::memory_order_relaxed)};
   }
   void clear_at() {
-    for (size_t l = 0; l < static_cast<size_t>(ProgLevel::kCount); ++l)
+    for (size_t l = 0; l < static_cast<size_t>(ProgLevel::Count); ++l)
       at(static_cast<ProgLevel>(l), 0, 0);
   }
 

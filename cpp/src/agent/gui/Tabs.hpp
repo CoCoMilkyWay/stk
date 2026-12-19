@@ -99,7 +99,7 @@ struct Sniffer {
 
 struct TaskAgentState {
   std::unique_ptr<app::Mine> mine;            // 首帧建 (destroy 释放: 对话线程 / 评估 worker 与常驻块)
-  std::unique_ptr<Bench> bench;               // Tools 页的工作台 (首次进 Tools 页建)
+  std::unique_ptr<TabToolsState> tools_state; // Tools 页的工作台 (首次进 Tools 页建)
   std::unique_ptr<agent::app::Output> output; // Mine 页 样例 按钮的输出样例 (首次按下建)
   std::unique_ptr<app::Remote> remote;        // 首帧建即监听: 外部 agent 经 MCP 当会话 mine 的大脑
   Options opt;
@@ -157,6 +157,6 @@ std::string first_model(const TaskAgentState &s, Backend b);
 void sniff(TaskAgentState &s, Backend b);
 bool model_ok(const TaskAgentState &s);
 bool use_gpu(const TaskAgentState &s);
-bool bench_busy(const TaskAgentState &s);
+bool tools_busy(const TaskAgentState &s);
 
 } // namespace agent::gui

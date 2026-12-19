@@ -193,8 +193,8 @@ enum class Bar : uint8_t { Open,
                            LimDn,
                            Ind,
                            Shares,
-                           kCount };
-inline constexpr int kBars = static_cast<int>(Bar::kCount);
+                           Count };
+inline constexpr int kBars = static_cast<int>(Bar::Count);
 struct BarCol : Col {
   LeafId leaf = kNoCol;                             // X 叶 (可作因子输入的才有)
   features::ts::TfId tf = features::ts::TfId::None; // 落盘元素变换

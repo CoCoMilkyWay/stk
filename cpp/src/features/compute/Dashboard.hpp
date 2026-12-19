@@ -56,7 +56,7 @@ struct Stats {
   std::vector<Core> ts;
   std::vector<Core> cs;
   std::vector<Core> io;
-  Stats(size_t num_pf, size_t num_ts, size_t num_cs, size_t num_io) : prefetch(num_pf), ts(num_ts), cs(num_cs), io(num_io) {}
+  Stats(size_t n_pf, size_t n_ts, size_t n_cs, size_t n_io) : prefetch(n_pf), ts(n_ts), cs(n_cs), io(n_io) {}
 };
 
 enum class Step : uint8_t { Plan,

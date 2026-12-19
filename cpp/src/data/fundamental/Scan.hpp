@@ -162,7 +162,7 @@ std::vector<std::string> keys(const Catalog &cat, const Spec &s);
 class Rows {
 public:
   std::int64_t size() const { return n_; } // 分片行数 (含 each 跳过的行)
-  base::pq::Col col(std::string_view c) const { return t_->col(c); }
+  base::parquet::Col col(std::string_view c) const { return t_->col(c); }
   const Spec &spec() const { return *s_; } // fold 内 expect 用
 
   // 逐行 fn(i, id, d): i = col(..) 的行下标, id ∈ Ids, d = vd (null / vd 空 → 0).
@@ -180,7 +180,7 @@ public:
 private:
   friend class Scratch;
   const Spec *s_ = nullptr;
-  const base::pq::TableView *t_ = nullptr;
+  const base::parquet::TableView *t_ = nullptr;
   std::int64_t n_ = 0;
   const std::int32_t *key_ = nullptr;
   const std::uint32_t *dict_ids_ = nullptr;
@@ -192,7 +192,7 @@ private:
 // 财报期次: 唯一依据是报告期 (report_date 列); 源的期次标签 (fs_quarter_index / shift) 不可信, 不读
 // ---------------------------------------------------------------------------
 // 报告期; 不早于公告日 d → 0 (源脏行: 财报不会在期末前公告, 调用方跳过)
-inline Ymd report_period(const base::pq::Col &rd, std::int64_t i, Ymd d) {
+inline Ymd report_period(const base::parquet::Col &rd, std::int64_t i, Ymd d) {
   const Ymd p = rd.yyyymmdd(i);
   return p < d ? p : 0;
 }
@@ -200,7 +200,7 @@ inline Ymd report_period(const base::pq::Col &rd, std::int64_t i, Ymd d) {
 // shift 表 (ttm_shift / notes_shift) 的公告分组: 一次公告 = 同 (公告日, 资产) 的一组行, 一行一个报告期; 主记录 = 组内最新报告期
 class Announces {
 public:
-  Announces(const Rows &r, const base::pq::Col &rd) {
+  Announces(const Rows &r, const base::parquet::Col &rd) {
     top_.reserve(static_cast<std::size_t>(r.size()) / 32 + 1);
     r.each([&](std::int64_t i, std::uint32_t id, Ymd d) {
       if (const Ymd p = report_period(rd, i, d)) {
@@ -230,8 +230,8 @@ public:
   void release();
 
 private:
-  std::unique_ptr<base::pq::TableView> t_;
-  base::pq::DictCol key_;
+  std::unique_ptr<base::parquet::TableView> t_;
+  base::parquet::DictCol key_;
   std::vector<std::uint32_t> dict_ids_;
   std::vector<Ymd> dates_;
 };

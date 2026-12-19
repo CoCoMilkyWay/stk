@@ -45,8 +45,8 @@ public:
     const lob::book::LOB_Feature &lob = tick_data_.lob;
     const auto &depth = lob.depth_buffer;
     const float lim_up = lim_up_, lim_dn = lim_dn_;
-    const float limit_up = lim_up + kPxEps;
-    const float limit_down = lim_dn - kPxEps;
+    const float lim_up_eps = lim_up + kPxEps;
+    const float lim_dn_eps = lim_dn - kPxEps;
 
     for (size_t i = 0; i < N_LEVELS; ++i) {
       const lob::book::Level *bid_level = depth[data::orders::kLobDepth + i];     // 买 i+1 价位
@@ -57,15 +57,15 @@ public:
       float bq = std::max(static_cast<float>(bid_level->net_quantity), 0.0f);
       float aq = std::min(static_cast<float>(ask_level->net_quantity), 0.0f); // 负值
 
-      if (bp > limit_up) [[unlikely]] {
+      if (bp > lim_up_eps) [[unlikely]] {
         bp = lim_up, bq = kLimitQty;
-      } else if (bp < limit_down) [[unlikely]] {
+      } else if (bp < lim_dn_eps) [[unlikely]] {
         bp = lim_dn, bq = kLimitQty;
       }
 
-      if (ap > limit_up) [[unlikely]] {
+      if (ap > lim_up_eps) [[unlikely]] {
         ap = lim_up, aq = -kLimitQty;
-      } else if (ap < limit_down) [[unlikely]] {
+      } else if (ap < lim_dn_eps) [[unlikely]] {
         ap = lim_dn, aq = -kLimitQty;
       }
 

@@ -101,7 +101,7 @@ Rc BasketPass::init(Lease &F, const Job &j) {
   pk_ = features::pool::picks(dm.rs.libs[features::kAllBar], &F.cancel);
   if (!pk_)
     return F.S.fail();
-  assert(features::pool_count() <= static_cast<size_t>(features::kPoolBits));
+  assert(features::n_pools() <= static_cast<size_t>(features::kPoolBits));
   std::copy(j.n.x.begin(), j.n.x.end(), val_);
   warm_ = dm.warm, ds_ = dm.stat_days(), n_ = j.P.chunks.size();
   const features::pool::Strip &s = *pk_->strip;

@@ -23,11 +23,11 @@ std::unordered_set<std::string> margin_codes() {
   const std::vector<disk::Key> ks = disk::list(disk::FundShard, {.name = kMarginTable});
   for (auto k = ks.rbegin(); k != ks.rend(); ++k) {
     const std::filesystem::path p = disk::path(disk::FundShard, *k);
-    const base::Ymd last = base::pq::max_yyyymmdd(p, "date");
+    const base::Ymd last = base::parquet::max_yyyymmdd(p, "date");
     if (!last)
       continue;
-    const base::pq::TableView t(base::pq::read_table(p, {"date", "instrument"}));
-    const base::pq::Col d = t.col("date"), ins = t.col("instrument");
+    const base::parquet::TableView t(base::parquet::read_table(p, {"date", "instrument"}));
+    const base::parquet::Col d = t.col("date"), ins = t.col("instrument");
     std::unordered_set<std::string> out;
     for (std::int64_t i = 0; i < t.rows(); ++i)
       if (d.yyyymmdd(i) == last)

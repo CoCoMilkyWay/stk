@@ -106,7 +106,7 @@ stk/
 │   │   │   │                                           #    段扫 runs + 均秩 mid ⇄ 分位 pct 两条路径同一份
 │   │   │   ├── Stat.hpp                                # 📐 宿主侧描述统计 (全仓唯一): 矩 MeanSd / 成对矩 PairSums (可合并 / 前缀相减即窗 → 中心化 / 相关; Features 截面秩相关 ⇄ Agent view 池内自相关 ⇄ fund::Panel β / ivol 同一份) /
 │   │   │   │                                           #    分位 quantile (线性插值, 就地) · median · quantile_sorted / 秩 ranks (并列均秩) · spearman (核 = math/Rank.hpp) / 相关 pearson
-│   │   │   ├── Lsq.hpp                                 # 📐 最小二乘的线性代数核 (全仓唯一, 主机 / 设备两用): 上三角矩 tri_ix / 岭 ridge / Cholesky chol ⇄ chol_solve;
+│   │   │   ├── Lsq.hpp                                 # 📐 最小二乘的线性代数核 (全仓唯一, 主机 / 设备两用): 上三角矩 tri_index / 岭 ridge / Cholesky chol ⇄ chol_solve;
 │   │   │   │                                           #    N 元回归 lr_solve (三后端) / fund::Panel 趋势与曲度 / CTA 岭回归曲面 / 成本模型 PPML / Agent 剥参照 / ADF 同用
 │   │   │   ├── Pchip.hpp                               # 📐 单调三次 Hermite 稠密采样 (节点少的折线圆滑)
 │   │   │   ├── Median.hpp                              # 📐 累计中位 RunMedian<T> (双堆, 逐个 push 随时取中位): Beta 选池的累计中位夏普 / Search 的中位窗目标
@@ -181,7 +181,7 @@ stk/
 │   │   │   │   └── SinaFut.hpp                         # 📊 外盘接口族表 kFuts (一族一行: 码前缀 / 快照字段位 / 分钟 K 与日 K 的 host / 有的分钟 K 级; 现有 hf_ 外盘期货 / nf_ 国内期货 / znb_ 全球指数)
 │   │   │   ├── fundamental/                            # 📊 日频基本面数据集: 三数据源同一套; 只单向依赖 api
 │   │   │   │   ├── Spec.hpp                            # 📊 表定义 kSpecs: Shape × Snap × src (Bq / Tu / Cn) + Task / Write; 组键 = 分片键同构 Ymd (YYYYMM00 / YYYYMMDD, 分片 / 槽 / 指纹组 / 核对差异 / 账本同一个)
-│   │   │   │   │                                       #    · 轨 Track = 数据源 (对端 / 配额, track_of) ⊃ 道 Lane (lane_of) = 数据源 × 形类 = 并行单位 (kLaneDef: 道内并发路数 sync_ways ⇄ audit_ways (实测定) / 同步开关 Config::sync / 进度 / Sync 页分节同一张表)
+│   │   │   │   │                                       #    · 轨 Track = 数据源 (对端 / 配额, track_of) ⊃ 道 Lane (lane_of) = 数据源 × 形类 = 并行单位 (kLaneDefs: 道内并发路数 sync_ways ⇄ audit_ways (实测定) / 同步开关 Config::sync / 进度 / Sync 页分节同一张表)
 │   │   │   │   ├── Axis.hpp                            # 📊 A 轴 append-only 注册表 (列序 = asset_id) + 池轴 PoolAxis (全局 id 子集); 码表链 axis_chain (注册表 / 池轴 / 概念成分同一条)
 │   │   │   │   ├── Store.hpp                           # 📊 本地: Catalog + Round + 分片槽 slots / frozen + read / put
 │   │   │   │   ├── Remote.hpp                          # 📊 远端: Clients (一路一份) + fetch(clients, task) + schema 缓存 Schemas (一道各路共用) + 各轨对端 kPeer
@@ -392,53 +392,53 @@ stk/
 │   │   │   │   │                                       #    池表 = 池 → 日内特征库 intraday::Bar + 实盘因子 LivePool; 一拍三段 组合 → 池 / 各池推进到各批齐处 (新浪当日 → Bar1mDay, 与 bar1m 分片同一写法 put(stamp_row); 9:25 撮合单出一根) + 池根秩 eval /
 │   │   │   │   │                                       #    各组合在池根秩上打分 (LivePool::score), 有一份换了才发布; LiveHub 据此 (score(k), 不进 Inputs) 出因子名单 (各组合缓冲本 live_book 的成员之并, 前一批 = 此刻持有) 与无分持仓 → 名单来源「因子」(卖超配时无分的不动)
 │   │   │   │   ├── QuoteFeed.hpp                       # 🧩 行情取法 (订阅 / 试算现取 / 下单盘口三处同一个: 新浪分批、有界) + 下单盘口 QuoteFeed (批量 = 后台连续流, 过期或缺即现取; 单笔 = 现取)
-│   │   │   │   └── AccountHub.hpp                      # 🧩 账户净值中枢 = 行情账户一侧的当日来处 market::quote::AccountFeed (Live 交快照, MarketHub 每帧取; 与外盘一路 ForeignRoute 对仗): in = 账本代 + 券商现价 + 费率 (价格库随之重放, 拉归 LiveHub 事务道) / today = 当日 (quote/Account.hpp account_today = 持仓 × 新浪分钟收) + 专属件 AccountView (持仓: 券商实时持仓优先, 否则回放末日, Market 账户行的成分 / 当日四列; 成交点两档: 回放的历史成交 + 券商今日成交, 5 / 30 分钟一档; 悬停; 出一份同形 Today = 账户当日 + 专属件 → Today::extra.account, Market 只经行情的帧读); 四级 Stage: 快照 → (回放, 快照) → (专属件, 新浪个股当日) → 一份 Today
+│   │   │   │   └── AccountHub.hpp                      # 🧩 账户净值中枢 = 行情账户一类的当日来处 market::quote::AccountFeed (Live 交快照, MarketHub 每帧取; 与外盘一路 ForeignRoute 对仗): in = 账本代 + 券商现价 + 费率 (价格库随之重放, 拉归 LiveHub 事务道) / today = 当日 (quote/Account.hpp account_today = 持仓 × 新浪分钟收) + 专属件 AccountView (持仓: 券商实时持仓优先, 否则回放末日, Market 账户行的成分 / 当日四列; 成交点两档: 回放的历史成交 + 券商今日成交, 5 / 30 分钟一档; 悬停; 出一份同形 Today = 账户当日 + 专属件 → Today::extra.account, Market 只经行情的帧读); 四级 Stage: 快照 → (回放, 快照) → (专属件, 新浪个股当日) → 一份 Today
 │   │   │   └── gui/                                    # 🖥️ Live 任务 (实盘): 中枢券商无关, 客户端适配在 live/
 │   │   │       ├── TaskLive.hpp                        # 🖥️ Live 任务主界面: Board / Client (未连接时两页同一个连接面板); 每帧中枢 update (取快照 + 该拉了即拉) + factors (实盘因子)、交账户中枢快照 (持仓 / 成交 / 负债 / 信用账户同一轮); Board 可见另 tick
 │   │   │       ├── TabBoard.hpp                        # 🖥️ 持仓 · 调仓页: 数据 (刷新 / 定时 / 两样拉取同形的按钮 + 拉于) / 下单 / 调仓 (卖 / 买两行同形 列对齐: 方式 (卖 手拖 / 按比例 / 卖超配, 买恒等权补齐) · 部分 (自有 / 融资) · 范围 (全部 / 融资标的 / 非融资标的) · 比例 (卖出总 bar 三段分色: 可拖 | T+1 未解禁 | 没有仓位; 与各只卖出滑杆双向同步 ⇄ 行使比例); 试算表) / 因子 (选组合 · 缓冲本 持仓率 M × 缓冲率 N · 满仓 / 入场线内只数 · 状态; 持仓表末各组合一列池内分位, 可排序; 名单来源「因子」) / 账户 现 · 调仓后 · 变动% (好红坏绿, 超 ±1000% 截写) + 现金还款一行 (已清仓仍负债 只数 · 合计 · 还款比例 bar (100% = 全部还清) · 按钮, 欠款少的先还, 先确认); 各表随栏宽收格距贴合 + 持仓表 (表头排序; 仓位 / 市值字色按截面仓位轻重由灰淡到亮; 行内闪电下单, 买卖镜像的按钮即滑点色块; 卖出滑杆; 调仓名单并入: 名单里未持有的列在表末, 金额列 现金买,融资买/卖 W 买红卖绿; 合计行窄写不撑列, 当日净资产收益率落在当日% 列) + 进度行 (刷新 / 事务的段栈逐段用时) + 日志 + 右栏行情图
 │   │   │       └── TabClient.hpp                       # 🖥️ 客户端窗口复现页: 经 live::Mirror 后台收 gdiwatch 推流与窗口树变化, 实时渲染窗口树 + GDI 绘制层 (色块 / 文字) + 标准控件子项; 检查器 / 鼠键透传 (默认关); 有事务在跑即停拉、停透传
-│   │   ├── market/                                     # ④ 行情: quote (价格库 + 当日两路 A 股 ⇄ 外盘 + 账户 / 外盘两侧) · cta (单资产 band 分层择时)
+│   │   ├── market/                                     # ④ 行情: quote (价格库 + 当日两路 A 股 ⇄ 外盘 + 账户 / 外盘两类) · cta (单资产 band 分层择时)
 │   │   │   ├── quote/                                  # 📈 行情: Market 各页 / Live 持仓页 / Database Sync 页共用
 │   │   │   │   ├── Bars.hpp                            # 📈 行情的根: 槽代数 (一日 240 槽) + 多日横轴 slot_x / day_at / slot_at (行情各图 / Lines / CTA 同一编码) + 定稿延迟 kSettle (新浪 / 外盘同一个) / Cell (开高低收 + 额 + 量; 量只个股当日有) / Candle (日根带 DayFlow) / 一日分钟根 Bars / 一日 Day (日根 + 分钟根 + 个股 9:25 撮合一笔) / 分钟涨跌法资金流;
 │   │   │   │   │                                       #    · 紧凑形 Packed (一槽 12 字节: u16 价格 + 额 + 净流入; 个股 f16 口径逐位还原): 价格库落盘 / 全史 Series 的分钟同一格式 (pack / unpack)
 │   │   │   │   ├── Fold.hpp                            # 📈 篮子合成核 (历史 / 当日同一份): 成员表 (CSR) → 点位 + 分钟净流入; 历史一日按槽分块 (累加格常驻缓存); 当日逐成员冻结线, 只重算各成员改到的槽
-│   │   │   │   ├── Account.hpp                         # 📈 行情的账户一侧 (与 Foreign.hpp 逐件对仗): 输入 AccountIn (账本代 + 券商现价 + 费率) + 持仓 Holdings / 成交点 Trades (两档 rebin) + 侧专属件 (全史 Equity 回放摘要 ⇄ 当日 AccountView 持仓 + 成交点 + 悬停)
+│   │   │   │   ├── Account.hpp                         # 📈 行情的账户一类 (与 Foreign.hpp 逐件对仗): 输入 AccountIn (账本代 + 券商现价 + 费率) + 持仓 Holdings / 成交点 Trades (两档 rebin) + 类专属件 (全史 Equity 回放摘要 ⇄ 当日 AccountView 持仓 + 成交点 + 悬停)
 │   │   │   │   │                                       #    · 一日 day_of (持仓 × 分钟收, 按成交时刻回推 → 时间加权指数的逐槽点位 → 一日): 全史 account_history (账本在日脊上回放, 价格库 worker) / 当日 account_today 同一核
 │   │   │   │   │                                       #    · 账户线读数 EquityWalk (锚 equity_walk = 此刻净资产 ↔ 线末指数; 前复权净资产 + 复权 / 真正回撤; 真实盈亏 Equity::pnl, 资金基数 fund_base 回放 / 当日同一式): NAV 主图 / 日内栏同一核
 │   │   │   │   ├── Axis.hpp                            # 📈 时段轴 + 各所本地钟: 钟 Tz (标准时偏移 + 四种夏令规则, tz_shift) / 轴 = 本地钟 + 交易段 → 每交易日 N 槽 (A股 240 / 中金债 / 内商 / 亚太各所 / 欧 / 巴 / 美 / 全天 × 四切点);
 │   │   │   │   │                                       #    · 槽标号 = bar 终点; 夜盘段归次一工作日 (周一的 = 上周五晚起); 段首之前那一分 (竞价) 并入段首槽; 槽 → 墙钟 axis_wall
 │   │   │   │   ├── Session.hpp                         # 📈 交易时段表: 一组交易时间相同的品种一行 (A 股一行由 rule/AClock.hpp 直出), 段带类型 (竞价 / 连续 / 盘前盘后 / 休), 按星期 / 夜盘归日同轴;
 │   │   │   │   │                                       #    · 时段竖条 / 横条、横轴折叠 (Clock24 各套铺其所盖时段之并)、合成分钟的休市灰都从它出; 品种的连续段须落在所挂轴的窗内 (编译期核)
-│   │   │   │   ├── Foreign.hpp                         # 📈 行情的外盘一侧 (与 Account.hpp 逐件对仗): 品种表 (收录规则 / 简称 / 形与复权 / 表序见其注释; 一品种挂一条轴 + 一行时段; 接口族见 data/api/SinaFut.hpp)
+│   │   │   │   ├── Foreign.hpp                         # 📈 行情的外盘一类 (与 Account.hpp 逐件对仗): 品种表 (收录规则 / 简称 / 形与复权 / 表序见其注释; 一品种挂一条轴 + 一行时段; 接口族见 data/api/SinaFut.hpp)
 │   │   │   │   │                                       #    · 各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K; 盘上件一品种一级一文件, 只并不删, 归 ForeignRoute) → 合成分钟 (北京时间自然日 × 1440 槽: 1 分钟原根, 否则锚点间线性插值;
 │   │   │   │   │                                       #      现货市场的日 K 收 = 收盘竞价终值钉在收盘时刻; 休市灰按时段表) — 本轴的日 / 24h 同一口径
-│   │   │   │   │                                       #    · 一日 = 本轴的交易日 foreign_day (所挂轴的窗内各槽取合成分钟; 日根 + 分钟根与 A 股各侧同形): 全史 foreign_history (价格库 worker; 早于近日窗的日落盘 ForeignStore = output/run/market/foreign/ (段同价格库两侧, 段尾附件 = 24h 收盘序列; 头记品种表 + 各品种原始根指纹, 对不上即清空), 重开只合近日; 逐品种同值沿用) / 当日 foreign_today (外盘一路的发布线程; 接外盘交接) 同一核;
+│   │   │   │   │                                       #    · 一日 = 本轴的交易日 foreign_day (所挂轴的窗内各槽取合成分钟; 日根 + 分钟根与 A 股各类同形): 全史 foreign_history (价格库 worker; 早于近日窗的日落盘 ForeignStore = output/run/market/foreign/ (段同价格库两类, 段尾附件 = 24h 收盘序列; 头记品种表 + 各品种原始根指纹, 对不上即清空), 重开只合近日; 逐品种同值沿用) / 当日 foreign_today (外盘一路的发布线程; 接外盘交接) 同一核;
 │   │   │   │   │                                       #      输入 ForeignIn = foreign_in(外盘一路的原始根) = 原始根 + 各品种窗已过完的末日 (往日值变的次数 / 今天 / 末日都同 = 同一输入)
-│   │   │   │   │                                       #    · 侧专属件 (全史 ForeignClocks 各品种 24h 收盘序列 ⇄ 当日 ForeignView 原始根; 都逐品种共享, Source 只取本品种的) + 24h 显示: Clock24 = A 股钟 ⇄ 墙钟 ⇄ 显示轴 (按套折叠) 的分段线性映射作 ImPlot 横轴变换;
-│   │   │   │   │                                       #      24h 线一个形 Line24 (点 + 每点前一段灰否), 两个来处: A 股各侧 / 无行情键的线 hold24 (休市 / 隔夜处持平) ⇄ 外盘 raw24 (原始根); 灰段只经 gray24 出; 主图 / 叠加图 / 走势列同一份
-│   │   │   │   ├── Quote.hpp                           # 📈 行情公共件: 个股 / 篮子 / 账户 / 外盘四侧 × 全史 (Series) / 当日 (Day) 同一套类型 (Tape / Today)
-│   │   │   │   │                                       #    · 四侧的 Tape 同形 (键集 → 全史); 侧专属件各一型挂在 PriceView ⇄ Today (同形 shared_ptr): 个股 Tails ⇄ 盘口 / 订阅码, 篮子 Tails / Census (普查), 账户 Equity ⇄ AccountView, 外盘 ForeignClocks ⇄ ForeignView
-│   │   │   │   │                                       #    · 派生两侧 (账户 / 外盘) 同形: 全史 Derived<输入, 专属件> (价格库按输入整条重算, 不落盘) ⇄ 当日 = Today 的本侧 (账户 AccountFeed::today ⇄ 外盘一路的发布线程);
-│   │   │   │   │                                       #      各级两侧成对放进同一个形 Derives (账户 ⇄ 外盘): 请求的输入 PriceRequest::in / 全史专属件 PriceView::extra / 当日专属件 Today::extra (不等新浪) / 本键的两件 Source::past · now
-│   │   │   │   │                                       #    · 三段 × 三侧同一个形: 库段 (all.bar) + 补段 (基本面 → 新浪归档) = 日脊; 逐键共享: 全史 / 当日一律逐键不可变, 内容不变不换指针 (各路当日按 keep_day 沿用上一份)
+│   │   │   │   │                                       #    · 类专属件 (全史 ForeignClocks 各品种 24h 收盘序列 ⇄ 当日 ForeignView 原始根; 都逐品种共享, Source 只取本品种的) + 24h 显示: Clock24 = A 股钟 ⇄ 墙钟 ⇄ 显示轴 (按套折叠) 的分段线性映射作 ImPlot 横轴变换;
+│   │   │   │   │                                       #      24h 线一个形 Line24 (点 + 每点前一段灰否), 两个来处: A 股各类 / 无行情键的线 hold24 (休市 / 隔夜处持平) ⇄ 外盘 raw24 (原始根); 灰段只经 gray24 出; 主图 / 叠加图 / 走势列同一份
+│   │   │   │   ├── Quote.hpp                           # 📈 行情公共件: 个股 / 篮子 / 账户 / 外盘四类 × 全史 (Series) / 当日 (Day) 同一套类型 (Tape / Today)
+│   │   │   │   │                                       #    · 四类的 Tape 同形 (键集 → 全史); 类专属件各一型挂在 PriceView ⇄ Today (同形 shared_ptr): 个股 Tails ⇄ 盘口 / 订阅码, 篮子 Tails / Census (普查), 账户 Equity ⇄ AccountView, 外盘 ForeignClocks ⇄ ForeignView
+│   │   │   │   │                                       #    · 派生两类 (账户 / 外盘) 同形: 全史 Derived<输入, 专属件> (价格库按输入整条重算, 不落盘) ⇄ 当日 = Today 的本类 (账户 AccountFeed::today ⇄ 外盘一路的发布线程);
+│   │   │   │   │                                       #      各级两类成对放进同一个形 Derives (账户 ⇄ 外盘): 请求的输入 PriceRequest::in / 全史专属件 PriceView::extra / 当日专属件 Today::extra (不等新浪) / 本键的两件 Source::past · now
+│   │   │   │   │                                       #    · 三段 × 三类同一个形: 库段 (all.bar) + 补段 (基本面 → 新浪归档) = 日脊; 逐键共享: 全史 / 当日一律逐键不可变, 内容不变不换指针 (各路当日按 keep_day 沿用上一份)
 │   │   │   │   │                                       #    · 键: 个股 = 全局 id (历史 / 当日 / 快照同一个下标), 篮子 = 篮子下标, 账户 = 0, 外盘 = 品种表下标
 │   │   │   │   │                                       #    · Series = 日根 (带资金流摘要; 大范围按日算) + 分钟全史 (只读要的; 展示一律分钟频; = 紧凑根的视图: 指进价格库段的映射, 读时解码, 不拷)
 │   │   │   │   │                                       #    · 一帧 = Frame (各路状态 + PriceView + 当日 Today), 一个标的 = Source (日序列 = 日线 + 接得上的当日; 下标 / 分钟根 / 复权 adj 同一口径; 全史不带分钟 → 末 5 日落到日脊末段):
-│   │   │   │   │                                       #      读到当日的各处只经 Frame::of, 接续只在 Frame 判 (of: 当日的 Day::prev = 所读历史覆盖到的末日 Series / Tails::through, 四侧同一判据, 差异只在数据; today: A 股整帧); 只随历史的派生读 PriceView::series ⇄ 只读当日的读 Today::at;
-│   │   │   │   │                                       #      Source 只持本键所读的存储 (全史 / 日脊末段 / 当日 + 派生两侧本键的专属件: 外盘 24h 线同经它), 渲染缓存以它为键即持有, 别的键跳动不连累; 整侧的读 (ASSET 表 / 账户当日 / 订阅码) 同看所读那份的指针, 无版本号; 按日轴取根只经 Source::each_day;
+│   │   │   │   │                                       #      读到当日的各处只经 Frame::of, 接续只在 Frame 判 (of: 当日的 Day::prev = 所读历史覆盖到的末日 Series / Tails::through, 四类同一判据, 差异只在数据; today: A 股整帧); 只随历史的派生读 PriceView::series ⇄ 只读当日的读 Today::at;
+│   │   │   │   │                                       #      Source 只持本键所读的存储 (全史 / 日脊末段 / 当日 + 派生两类本键的专属件: 外盘 24h 线同经它), 渲染缓存以它为键即持有, 别的键跳动不连累; 整类的读 (ASSET 表 / 账户当日 / 订阅码) 同看所读那份的指针, 无版本号; 按日轴取根只经 Source::each_day;
 │   │   │   │   │                                       #      其上近况 recent_of (最新涨幅 / Δ5日线; ASSET 表 / Lines 右表同一核)
-│   │   │   │   ├── PriceLib.hpp                        # 📈 历史价格库 (自带 worker): 两侧 (资产轴全部个股 / 篮子表全部) × 日根 (带资金流摘要) / 分钟根, 一趟合成落盘, 水位 / 归档一变自动续算 (只补新日);
-│   │   │   │   │                                       #    · 个股库段 = 库存 f16 原价 (与特征 / 标签逐位一致) × 后复权因子; 篮子 = 个股侧落盘的根过 Lane 的比 × 前日点位 (篮子表一变只重合身份变了的篮子, 其余搬旧行)
+│   │   │   │   ├── PriceLib.hpp                        # 📈 历史价格库 (自带 worker): 两类 (资产轴全部个股 / 篮子表全部) × 日根 (带资金流摘要) / 分钟根, 一趟合成落盘, 水位 / 归档一变自动续算 (只补新日);
+│   │   │   │   │                                       #    · 个股库段 = 库存 f16 原价 (与特征 / 标签逐位一致) × 后复权因子; 篮子 = 个股类落盘的根过 Lane 的比 × 前日点位 (篮子表一变只重合身份变了的篮子, 其余搬旧行)
 │   │   │   │   │                                       #    · 稀疏段落盘: 只存有根的行日, 分钟 = 紧凑形 (Bars.hpp); 库段整 64 日直写成块 (篮子同趟合成, 不回读), 零头的单日段满 64 日并一块; 段 = 只读映射, 与读出的全史共持; 截断 / 写坏的段当作缺 (重建)
-│   │   │   │   │                                       #    · 发布 PriceView (库戳 + 日脊 + 四侧 Tape: 篮子全部, 个股 = 要过的全史, 账户 = 回放, 外盘 = 投影 + 四侧专属件: 两侧全部行末 5 日 Tails (日根 + 分钟根视图, 指进段的映射) / 交接的普查 Census /
-│   │   │   │   │                                       #      回放摘要 Equity / 各品种 24h 收盘序列 ForeignClocks); 内容不变不重发; 派生两侧要重算即先发一份 (篮子 / 个股不等账户回放与合外盘); 进度一趟一次定总量 (库段 + 补段 + 篮子侧合成天)
-│   │   │   │   │                                       #    · 派生两侧 (同形 Derived; 输入变才重算; 账户不落盘 ⇄ 外盘不再变的日落盘 ForeignStore; 账户依日脊, 换戳也重放 ⇄ 外盘跨戳沿用): 账户 = 账本 × 日脊个股连分钟的全史回放 (account_history) ⇄ 外盘 = 原始根 (近日窗 + 往日归档) 合本轴的日 (foreign_history, 逐品种同值沿用)
+│   │   │   │   │                                       #    · 发布 PriceView (库戳 + 日脊 + 四类 Tape: 篮子全部, 个股 = 要过的全史, 账户 = 回放, 外盘 = 投影 + 四类专属件: 两类全部行末 5 日 Tails (日根 + 分钟根视图, 指进段的映射) / 交接的普查 Census /
+│   │   │   │   │                                       #      回放摘要 Equity / 各品种 24h 收盘序列 ForeignClocks); 内容不变不重发; 派生两类要重算即先发一份 (篮子 / 个股不等账户回放与合外盘); 进度一趟一次定总量 (库段 + 补段 + 篮子类合成天)
+│   │   │   │   │                                       #    · 派生两类 (同形 Derived; 输入变才重算; 账户不落盘 ⇄ 外盘不再变的日落盘 ForeignStore; 账户依日脊, 换戳也重放 ⇄ 外盘跨戳沿用): 账户 = 账本 × 日脊个股连分钟的全史回放 (account_history) ⇄ 外盘 = 原始根 (近日窗 + 往日归档) 合本轴的日 (foreign_history, 逐品种同值沿用)
 │   │   │   │   │                                       #    · 库只 worker 碰, 外面 (行情各页 / CTA) 只读发布; 交接两份对仗 (Binds, 一变即直交当日一路, 先于发布): 篮子 BasketHandoff (下一交易日成员表 + 末日点位) → StockRoute::bind ⇄ 外盘 ForeignHandoff (各品种覆盖到的末日 + 末日收) → ForeignRoute::bind;
 │   │   │   │   │                                       #      篮子交接连同所对的戳落 hand.bin: 库与补段都没变 (重开程序) 即直接交, 不读选股表
-│   │   │   │   ├── Segment.hpp                         # 📈 价格库的落盘段 (个股 / 篮子两侧与外盘全史同一套): 头 + 行表 + 日根 + 分钟根 (行宽 = 段形: A股轴 240 槽 ⇄ 外盘各品种本轴) [+ 附件];
+│   │   │   │   ├── Segment.hpp                         # 📈 价格库的落盘段 (个股 / 篮子两类与外盘全史同一套): 头 + 行表 + 日根 + 分钟根 (行宽 = 段形: A股轴 240 槽 ⇄ 外盘各品种本轴) [+ 附件];
 │   │   │   │   │                                       #    tmp → fsync → rename; 完整 = 头 / 行表 / 附件长与件长对得上; 只读映射; 单日段并块 seal_block
 │   │   │   │   ├── BasketRow.hpp                       # 📈 价格库合成件: 个股源 LibDay (all.bar 日行 + L_1min) / FundDay (bar1d + bar1m) / SinaDay (新浪归档);
-│   │   │   │   │                                       #    一日合成件 Lane<源> (成员见 features/pool/Basket.hpp members ⇄ drift; 篮子源 = 个股侧的段); 普查 census (只数 / 权 / 成分 / 重合)
+│   │   │   │   │                                       #    一日合成件 Lane<源> (成员见 features/pool/Basket.hpp members ⇄ drift; 篮子源 = 个股类的段); 普查 census (只数 / 权 / 成分 / 重合)
 │   │   │   │   ├── IpPool.hpp                          # 📈 盘口快照的出口 = 代理 IP 池 (进程内一份 ip_pool(); A 股 / 外盘快照 / 实盘取价共用, 分钟 K / 外盘 K 直连): 直连 → 判坏 → 提 IP (data/api/Kdl) → 到期 / 判坏 → 先再试直连 …;
 │   │   │   │   │                                       #    判坏 = 新浪 403 / 代理不认此 IP / 窗内反复网络错; 连坏指数退避; 换了出口即通知各路重试; 状态 IpStatus 进行情状态行; 落 output/data/quote/ip_pool.json (重启沿用未到期的 IP; 首个请求前经快代理核对其剩余时长 + 查余量, 不耗 IP)
 │   │   │   │   ├── Route.hpp                           # 📈 当日一路的骨架 Route<Derived, Pub> (StockRoute ⇄ ForeignRoute 同一份): 快照各批同一节拍 snapping (取一批 → 并入 → 睡到下一拍, 可提前醒);
@@ -473,10 +473,10 @@ stk/
 │   │   │   ├── app/                                    # 🧩 行情的服务: 中枢 MarketHub (Market / Live / Database Sync 页共用) + CtaService
 │   │   │   │   ├── MarketHub.hpp                       # 🧩 当日两路 StockRoute ⇄ ForeignRoute + PriceLib 一份 + 交易日历一份; asset::Info 就绪即起 (Market / Live 任务级 update, 不等点开页面); 读 ⇄ 登记两分
 │   │   │   │   │                                       #    · 读 = 一帧一份 Frame (frame 换上, now 取: 新浪状态 / 历史 PriceView / 当日 Today; 价格库用不了的发布不进帧, 只转述 lack)
-│   │   │   │   │                                       #    · 登记 = 各处每帧 want(标的, 连不连分钟) (当场答本帧是否已有结论), 下帧并成一个价格库请求 (连同基本面段末日 asset::Info::quote_end + 行情日 + 派生两侧的输入), 变了才发; GUI 从不等锁
+│   │   │   │   │                                       #    · 登记 = 各处每帧 want(标的, 连不连分钟) (当场答本帧是否已有结论), 下帧并成一个价格库请求 (连同基本面段末日 asset::Info::quote_end + 行情日 + 派生两类的输入), 变了才发; GUI 从不等锁
 │   │   │   │   │                                       #    · 状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::route [A 股 ⇄ 外盘] (RouteStatus; Sync 页 / 任务状态同读帧); 未就绪提示 wait (含价格库此刻在做): 各图同一写法
-│   │   │   │   │                                       #    · 当日三处各出本侧 (同形 Today, 只填本侧; 三份有一份换了才另拼, 外盘 / 账户不等新浪): A 股一路 StockRoute (个股 / 篮子 + 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignRoute (外盘 + 原始根)
-│   │   │   │   │                                       #      (本对象持有, 同起同拆; 各在发布线程合成) / 账户 market::quote::AccountFeed (外面给: AccountHub, Live 交快照); 派生两侧的输入 AccountFeed::in ⇄ foreign_in 进价格库请求
+│   │   │   │   │                                       #    · 当日三处各出本类 (同形 Today, 只填本类; 三份有一份换了才另拼, 外盘 / 账户不等新浪): A 股一路 StockRoute (个股 / 篮子 + 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignRoute (外盘 + 原始根)
+│   │   │   │   │                                       #      (本对象持有, 同起同拆; 各在发布线程合成) / 账户 market::quote::AccountFeed (外面给: AccountHub, Live 交快照); 派生两类的输入 AccountFeed::in ⇄ foreign_in 进价格库请求
 │   │   │   │   └── CtaService.hpp                      # 🧩 CTA: 一个标的 → 1 分钟后复权价 (价格库发布的连分钟全史) → market/cta/Trace 滚动调参轨迹 (band + 减仓 + 跟随)
 │   │   │   └── gui/                                    # 🖥️ Market 任务 (行情)
 │   │   │       │                                       #    · ASSET = 个股表 + 行情; NAV / VAL / MARGIN / FLOW / CTA = 篮子 (池指数 / 行业 / 概念) + 因子组合 + 个股的 净值 / 估值 / 两融 / 资金流 / 择时
@@ -487,7 +487,7 @@ stk/
 │   │   │       │                                       #    · 横轴 = 槽 (日 × 240 + 分钟槽; 集合竞价并入首槽): 日线 / 分钟线同一轴
 │   │   │       ├── lines/                              # 🖥️ 行情页的件 (TabLines 一头多件): 纯计算层 View + 内部件 Common; 实现分 View.cpp / Plot.cpp (主图) / Sheet.cpp (右表) / Cta.cpp (CTA 页)
 │   │   │       │   ├── View.hpp                        # 🖥️ 行情页纯计算层 (无 ImGui): 账 → 线 (腿集合成 mix: 日内求和 · 跨日复利, 与 Realize 同约 / 价格指数) → 日并集轴 → 当日尾 / 估值分位 → 视图; 行一种 LinesRow (扁平行表 + 组行号表, 下游各级按行号; 线按线源缓存)
-│   │   │       │   │                                   #    · 各级键 = 它读的东西: 上级整份以 gen 代表, 上级的部分以身份代表 (日轴 + 两侧账 LinesAxis / 估值行 LinesVals / 线: 内容不变即沿用上一份的指针, 键持着它)
+│   │   │       │   │                                   #    · 各级键 = 它读的东西: 上级整份以 gen 代表, 上级的部分以身份代表 (日轴 + 两类账 LinesAxis / 估值行 LinesVals / 线: 内容不变即沿用上一份的指针, 键持着它)
 │   │   │       │   │                                   #    · 估值 band 一个源 BandSrc (轴日 → 各档对价格的倍数 / 两融占比档) + 一个形 BandLines: VAL / MARGIN 主图 / CTA PB Band 与估值线同一份, 同一画法 plot_band_lines
 │   │   │       │   └── Common.hpp                      # 🖥️ 行情页内部件
 │   │   │       │                                       #    · 页表 kPageDefs = 页的一切差异: 右表段 (走势恒首段 + 近况 / 当日 / 数值 / 估值分位 / 两融 / 资金流) / 页件 / 布局 / 区间档; 估值口集 / 叠加图 / 头 / 状态的 worker / 选中说明由它推出
@@ -602,7 +602,7 @@ stk/
 │   │   │   │   ├── prompt/                             # 🧩 提示词原文 (运行时现读, Config 页可改可存): <名>.md 消息模板 (system / first / result / test / retry) · rows.md 日内层的行与开清仓时刻 (例表 + {{layer}} 填本层) · families.md 特征族卡
 │   │   │   │   └── entry/                              # 🧩 外部 agent 挖因子的入口, 两种接法一份一个, 逐节对仗 (接入 / 会话怎么走 / 守的规矩), 各只写自己那条:
 │   │   │   │                                           #    agent_mcp.md MCP 接法 = initialize 的 instructions (每次现读) / agent_cli.md 命令行接法 = python py/agent.py 不带参数打印的
-│   │   │   └── gui/                                    # 🖥️ 版式的展示 tools/Page.cpp + 有图的工具 tools/<工具>/<工具>.cpp (Res::plot, Mine 与 Tools 同源; 与 agent/app/tools/ 对仗) + 三页: TabMine (自检 旁 样例 = 输出样例) / TabTools 工作台 Bench (主栏按类别 → 工具一页) / TabConfig + 共享台面 Tabs.hpp (TaskAgentState) + 控件与版式 Common (三页同一套表单列宽 / 按钮 / 字宽尺寸)
+│   │   │   └── gui/                                    # 🖥️ 版式的展示 tools/Page.cpp + 有图的工具 tools/<工具>/<工具>.cpp (Res::plot, Mine 与 Tools 同源; 与 agent/app/tools/ 对仗) + 三页: TabMine (自检 旁 样例 = 输出样例) / TabTools 工作台 TabToolsState (主栏按类别 → 工具一页) / TabConfig + 共享台面 Tabs.hpp (TaskAgentState) + 控件与版式 Common (三页同一套表单列宽 / 按钮 / 字宽尺寸)
 │   │   │       │                                       #    · 看不见不算 (Common 一套): 悬浮全文悬停时才成文 / 过滤的检索面有过滤词才成串 / 列表一律等高行 (长文只画首行) 只填视野内的 / 过程页一步一块, 视野外按上帧的高占位;
 │   │   │       │                                       #      Mine 页帧首把时间线折一次 (账本 / 入库 / 本会话落的候选 / 在收那步), 各处只读
 │   │   │       └── TaskAgent.hpp                       # 🖥️ Agent 任务界面外壳 (页签 / 每帧推进 / 选项落盘): Mine (作用域 / 会话控制 / 调用流 (一步一行, 调用为主体, 大脑那一侧折在里面) / 因子 / 全局记录 / 开放的特征与算子; 两种大脑同一个页) / Tools / Config, 各页 Tab<页>.cpp

@@ -74,7 +74,7 @@ struct flag { // 沪深标志 0 深 / 1 沪 / 60 北
 struct side { // 买入 / 卖出
   static int get(const char *tab, const Cells &f, int c);
 };
-struct sides_i { // 列 c / c+1 = 今买 / 今卖 [股]
+struct sides { // 列 c / c+1 = 今买 / 今卖 [股]
   static Sides<int64_t> get(const char *tab, const Cells &f, int c);
 };
 struct groups { // 自列 c 起三组「名称|数值|」

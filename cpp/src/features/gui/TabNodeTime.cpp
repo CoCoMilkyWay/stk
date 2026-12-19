@@ -35,7 +35,9 @@ struct NodeTimeFile {
   compute::NodeTime t;
 };
 
-static void load_node_time(NodeTimeFile &nt, LibId lib) {
+namespace {
+
+void load_node_time(NodeTimeFile &nt, LibId lib) {
   const std::string path = disk::path(disk::RunLibNodeTime, store::lib_key(lib)).string();
   const double now = ImGui::GetTime();
   if (nt.path == path && now - nt.checked < 1.0)
@@ -63,7 +65,7 @@ struct NodeTimeRow {
   std::vector<std::pair<std::string, uint64_t>> items;
 };
 
-static NodeTimeRow &node_time_row(std::vector<NodeTimeRow> &rows, std::string_view file) {
+NodeTimeRow &node_time_row(std::vector<NodeTimeRow> &rows, std::string_view file) {
   for (NodeTimeRow &r : rows)
     if (!r.file.empty() && r.file == file)
       return r;
@@ -73,7 +75,7 @@ static NodeTimeRow &node_time_row(std::vector<NodeTimeRow> &rows, std::string_vi
 // 一段一条通栏堆叠条 + 图例: 色块宽 = 周期 / total (只看本层时余下留空), 行与 items 按周期降序.
 //   一个文件一个色系 (文件行按序取黄金角色相, 非节点行灰), 文件内节点 / 列由亮到暗; 色块放得下就写名字 (+ 占比).
 //   悬停色块 / 图例 → 该文件高亮 (其余变暗) + 明细浮窗; 图例画在条之后, 条用上一帧的图例悬停
-static void render_node_time_bar(const char *id, std::vector<NodeTimeRow> &rows, uint64_t total) {
+void render_node_time_bar(const char *id, std::vector<NodeTimeRow> &rows, uint64_t total) {
   for (NodeTimeRow &r : rows)
     std::sort(r.items.begin(), r.items.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
   std::stable_sort(rows.begin(), rows.end(), [](const NodeTimeRow &a, const NodeTimeRow &b) { return a.cycles > b.cycles; });
@@ -218,7 +220,7 @@ static void render_node_time_bar(const char *id, std::vector<NodeTimeRow> &rows,
 
 // 两段 (时序 / 截面) 各一条堆叠条, 各自成 100%. 全部 = 全档文件 + 非节点行 (合计 100%);
 // 只看本层 = 只留本层字段所在文件 / 本层截面列, 去掉非节点行 (占比仍按本段全量, 节点可能同时服务别的层, 各层视图不互斥)
-static void render_node_time(const Feature &feature) {
+void render_node_time(const Feature &feature) {
   static NodeTimeFile s_nt;
   static bool s_level_only = false;
   const LibId lib = feature.selection.lib();
@@ -306,6 +308,8 @@ static void render_node_time(const Feature &feature) {
   kit::section(title);
   render_node_time_bar("##node_time_cs", cs_rows, s_nt.t.cs.total);
 }
+
+} // namespace
 
 void render_tab_node_time(state::SharedData &data) {
   render_scope(data);

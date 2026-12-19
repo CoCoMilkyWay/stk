@@ -24,8 +24,10 @@ namespace shell::gui {
 
 constexpr float kSideEm = 12.5f; // 左栏宽 [字宽]
 
+namespace {
+
 // 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸 (进度看右下角的气泡); 悬停点看状态字
-static void draw_status(const state::TaskStatus &s) {
+void draw_status(const state::TaskStatus &s) {
   if (s.kind == state::TaskStatus::Kind::None || s.text.empty())
     return;
   const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -45,7 +47,6 @@ static void draw_status(const state::TaskStatus &s) {
 //   自下往上叠, 至多 kToastMax 枚, 余者合一枚「还有 n 项」; 一段在跑持续满 kToastDelay 秒才弹 (一闪而过的不弹; 开机与平时同一规矩),
 //     一段只弹一次 (点 × 收起后不再弹, 停了再跑才算新的一段); 灰的后台常态不算在跑;
 //   状态标了 quiet 的 (随交互的短读) 不弹
-namespace {
 constexpr double kToastDelay = 1.5, kToastLinger = 2.0, kToastFade = 0.5;
 constexpr size_t kToastMax = 4;
 struct Toast {
@@ -182,10 +183,11 @@ void draw_toasts(TaskTree &tree) {
   if (drop >= 0)
     g.list.erase(g.list.begin() + drop);
 }
-} // namespace
 
 // idx == -1 任务行, >= 0 子行
-static void draw_row_status(const state::SharedData &data, const kit::TaskHandle &t, int idx) { draw_status(row_status(data, t, idx)); }
+void draw_row_status(const state::SharedData &data, const kit::TaskHandle &t, int idx) { draw_status(row_status(data, t, idx)); }
+
+} // namespace
 
 void load_fonts(float dpi_scale) {
   const char *main_path = "fonts/MapleMonoNormal-NF-CN-Regular.ttf";

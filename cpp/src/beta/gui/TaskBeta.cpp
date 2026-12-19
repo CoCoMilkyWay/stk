@@ -26,7 +26,7 @@ enum TabIdx {
 struct TaskBetaState {
   std::shared_ptr<features::app::FeaturesHub> compute;
   std::unique_ptr<app::StyleService> style_service;
-  beta::gui::TabStyleState style_ui;
+  beta::gui::TabStyleState style_state;
 };
 
 kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> compute) {
@@ -56,10 +56,10 @@ kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> com
     if (idx == kTabCompute) {
       features::gui::render_tab_compute(*state->compute, data, features::app::LibSide::Beta);
     } else {
-      beta::gui::sync_style_pools(state->style_ui);
+      beta::gui::sync_style_pools(state->style_state);
       if (!state->style_service)
         state->style_service = std::make_unique<app::StyleService>();
-      if (beta::gui::render_tab_style(*state->style_service, state->style_ui, data.config.fee))
+      if (beta::gui::render_tab_style(*state->style_service, state->style_state, data.config.fee))
         data.reinit = {.requested = true, .online = false}; // 池表变了: 进程内重启, 库表 / 各页按新池表重建
     }
     ImGui::EndChild();

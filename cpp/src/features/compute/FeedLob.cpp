@@ -92,25 +92,25 @@ struct TierFeed<lob::Tier> {
           reader_.emplace(date);
         view = rp_.frame(*reader_, ref);
       }
-      const size_t order_num = view.head.count;
+      const size_t n_orders = view.head.count;
 
       // Batch processing: zero-overhead inlined loop (process_impl inlined into run_frame)
-      size_t order_invalid_cnt = 0;
+      size_t order_invalid = 0;
       {
         TRACE_N("ProcessLobs");
-        TRACE_VALUE(order_num);
-        order_invalid_cnt = lob.run_frame(view);
+        TRACE_VALUE(n_orders);
+        order_invalid = lob.run_frame(view);
       }
 
       // 编码期准入校验 (data::orders::kLobUnusable) 已拦下订单簿抵扣不动的记录, 走到这里即校验漏判
-      assert(order_invalid_cnt <= 100 && "Lob TS: 订单簿无效条数超阈值 (准入校验漏判?)");
+      assert(order_invalid <= 100 && "Lob TS: 订单簿无效条数超阈值 (准入校验漏判?)");
 
-      diag_.order_invalid += order_invalid_cnt;
-      diag_.tob_invalid += lob.get_tob_invalid_count();
-      diag_.tob_refresh += lob.get_tob_refresh_count();
-      diag_.depth_crossed += lob.get_depth_crossed_count();
-      diag_.depth_seen += lob.get_depth_seen_count();
-      return order_num;
+      diag_.order_invalid += order_invalid;
+      diag_.tob_invalid += lob.tob_invalid();
+      diag_.tob_refresh += lob.tob_refresh();
+      diag_.depth_crossed += lob.depth_crossed();
+      diag_.depth_seen += lob.depth_seen();
+      return n_orders;
     }
 
     // core 收盘之后归还干净工作区 (下一个资产的 bind 断言未绑定; 收盘结算还读簿, 见 LimitOrderBook::bind)

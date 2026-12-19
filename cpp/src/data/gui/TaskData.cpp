@@ -30,7 +30,7 @@ enum TabIdx {
   kTabCount
 };
 
-class DatabaseTask {
+class TaskDataState {
 private:
   std::unique_ptr<SyncService> sync_svc_;
   std::unique_ptr<ScanService> scan_svc_;
@@ -48,7 +48,7 @@ private:
   state::SharedData *data_ = nullptr;
 
 public:
-  explicit DatabaseTask(std::shared_ptr<const market::app::MarketHub> quote) : quote_(std::move(quote)) {}
+  explicit TaskDataState(std::shared_ptr<const market::app::MarketHub> quote) : quote_(std::move(quote)) {}
 
   void init(state::SharedData &data) {
     if (initialized_)
@@ -72,7 +72,7 @@ public:
       return true;
     if (!hub_)
       return false;
-    const auto &tabs = hub_->get_state().tabs;
+    const auto &tabs = hub_->state().tabs;
     switch (idx) {
     case kTabEncode:
       return tabs.can_access_encode;
@@ -91,7 +91,7 @@ public:
     case kTabEncode:
       return data::gui::encode_status(*hub_, *encode_svc_, *scan_svc_);
     case kTabCalendar:
-      return calendar_status(data, hub_->get_state().tabs.can_access_calendar);
+      return calendar_status(data, hub_->state().tabs.can_access_calendar);
     }
     assert(false && "Database 子行越界");
     return {};
@@ -103,7 +103,7 @@ public:
 
     if (encode_state_.trigger_start) {
       encode_state_.trigger_start = false;
-      const int workers = encode_state_.num_workers > 0 ? encode_state_.num_workers : base::exec::hw();
+      const int workers = encode_state_.n_workers > 0 ? encode_state_.n_workers : base::exec::hw();
       hub_->encode(workers, encode_state_.skip_existing);
     }
   }
@@ -133,7 +133,7 @@ private:
       return;
     }
 
-    const auto &state = hub_->get_state();
+    const auto &state = hub_->state();
     const CoverageCheck &check_result = state.coverage;
 
     const state::TaskStatus fstatus = data::gui::sync_status(*hub_, *sync_svc_);
@@ -202,7 +202,7 @@ private:
 } // namespace
 
 kit::TaskHandle create_data_task(std::shared_ptr<const market::app::MarketHub> quote) {
-  auto instance = std::make_shared<DatabaseTask>(std::move(quote));
+  auto instance = std::make_shared<TaskDataState>(std::move(quote));
 
   kit::TaskHandle handle;
   handle.name = "Database";

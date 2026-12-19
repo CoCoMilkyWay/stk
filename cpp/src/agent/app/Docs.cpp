@@ -190,7 +190,7 @@ static_assert(std::size(kPeriods) == std::size(kPeriodCn));
 } // namespace
 
 Choices periods() { return kPeriods; }
-std::string period_cn(const std::string &p) { return kPeriodCn[period_ix(p)]; }
+std::string period_cn(const std::string &p) { return kPeriodCn[period_index(p)]; }
 std::string value_cn(const std::string &v) { return v == "high" ? "高" : v == "medium" ? "中"
                                                                      : v == "low"      ? "低"
                                                                                        : v; }
@@ -217,7 +217,7 @@ std::string universe_cn(const std::string &u) { return cn_of(kUniverses, u); }
 std::string source_cn(const std::string &s) { return cn_of(kSources, s); }
 std::string freq_cn(const std::string &f) { return cn_of(kFreqs, f); }
 
-size_t period_ix(const std::string &p) {
+size_t period_index(const std::string &p) {
   const Choices ps = periods();
   const auto it = std::ranges::find(ps, std::string_view(p));
   assert(it != ps.end() && "未知周期");

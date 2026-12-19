@@ -22,7 +22,7 @@ namespace data::orders {
 //
 // 一天一个文件: 当天每个 (资产, 当天) 一个独立的 zstd 帧, 加上当天的账目与目录.
 //
-//   [DayFileHeader][帧][帧]...[FrameRef × entry_count]
+//   [DayFileHeader][帧][帧]...[FrameRef × n_entries]
 //
 //   头: 定宽, 全 uint32 无填充 —— magic / 头长 / 目录条数 / 账目 (DayRecord 整块
 //       原样落盘). 头长即 sizeof, 结局数 (kOutcomeCount) 或判据列数

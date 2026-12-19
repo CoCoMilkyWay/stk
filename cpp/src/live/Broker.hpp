@@ -2,7 +2,7 @@
 //   类型按 读 (Snapshot 五样) / 拉 (两融条款 / 账本) / 写 (请求 → 回报) 分节, 末了接口
 //   Driver (一个客户端一份): 同步, 调用线程跑完; 刷新线程与事务线程会同时调, 自身线程安全
 //     接: connect 接上客户端 (换了进程即重接, 接上即可读) → 是谁
-//     读: read 一问读齐 Snapshot 的五样 (fills / pos / pends / debts / acct; 适配可让几张表同时在途, 一趟往返)
+//     读: read 一问读齐 Snapshot 的五样 (fills / positions / pendings / debts / account; 适配可让几张表同时在途, 一趟往返)
 //     事务: 两样拉 terms / ledger (慢) 与两样写 place (一张限价单, 各步见 steps) / repay (现金还款) 同形; 进度 (段 / 实时一行) 与记一条统一经 live::trace
 //     画面: mirror 可选, 给 GUI 复现客户端窗口 (live/Mirror.hpp)
 //   Broker (券商无关, 只此一份): 包一个 Driver + 刷新线程; 读由刷新线程发布, 事务由调用线程跑 (段 + 接上 + Driver), 两类同一个接入
@@ -114,10 +114,10 @@ struct Account {
 // 客户端读到的一份: 五样同一轮读齐才整份发布 (见文件头); 负债、信用账户与持仓同轮, 可用保证金按读时校准即以这一份为准
 struct Snapshot {
   Fills fills;
-  Keyed<Position> pos;
-  Keyed<Pending> pends;
+  Keyed<Position> positions;
+  Keyed<Pending> pendings;
   Keyed<Debt> debts; // 按代码
-  Account acct;
+  Account account;
   int at = -1; // 本轮读完于 (当日秒); Driver::read 不填, Broker 填
 };
 

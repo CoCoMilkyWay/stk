@@ -45,7 +45,7 @@ struct PlotBars {
 // 叠加的一条 (线): x = 日轴第 k 日 · kSlots + 槽, y = 本图口径的值 (涨跌幅 = 收对本条在日轴内首日前收的 [%], 各条同一零点, 跨日接续; 资金流 = 累计净流入);
 //   缺口处一点 y = NaN, 线断开; est = 估值点 (缺口的估价, 与 x 逐点; 空 = 无), 挨着估值点的段淡色画. cross = 带现价十字 (只一条时): chg = 当日涨跌幅 [%] (定色), now = 末个有根的槽 x;
 //   dots = 线上的成交点 (m 指进 OverlayPick::trades, 缓存键里的 picks 保活);
-//   acct = 账户线的读数 (与 x / y 逐点对应, 窗 = 日轴; 非账户空)
+//   account = 账户线的读数 (与 x / y 逐点对应, 窗 = 日轴; 非账户空)
 struct Overlay {
   size_t pick = 0; // picks 下标
   std::string name;
@@ -56,7 +56,7 @@ struct Overlay {
   double chg = 0;
   double now = 0;
   std::vector<TradeDot> dots;
-  std::vector<EquityPt> acct;
+  std::vector<EquityPt> account;
   std::vector<double> open;  // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
   std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段本标的不交易 (Line24::gray, 灰画; A 股钟空)
   // 画法的段 (segs 一次定, 每帧只画): ey = 挨着估值点的段 (其余 NaN, 淡画; 无估值点空) / path = 彩 (估值点断开, 只连两个真点) ⇄ 灰 (split24)

@@ -56,13 +56,15 @@ __attribute__((format(printf, 1, 2))) static void hover_tip(const char *fmt, ...
   kit::tip("%s", s.c_str());
 }
 
+namespace {
+
 // 规划日期轴为空的原因 (库表按钮 / 规划日期轴格同一份)
-static std::string empty_plan_reason(const app::LibPlan &s) {
+std::string empty_plan_reason(const app::LibPlan &s) {
   return s.blocked ? "上游库 " + features::store::lib_name(*s.blocked) + " 未落盘齐: 先把它算完" : "源日历在上游库日期轴上无可算日 (子池另须晚于 all.bar 首日)";
 }
 
 // 库行操作按钮悬浮: 禁用 (灰) 时给原因, 可用时给将要算的日期段
-static void action_tooltip(const app::LibPlan &s, const char *busy, bool resume) {
+void action_tooltip(const app::LibPlan &s, const char *busy, bool resume) {
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     return;
   const std::vector<base::Ymd> &dates = s.lib.dates;
@@ -91,7 +93,7 @@ static void action_tooltip(const app::LibPlan &s, const char *busy, bool resume)
 }
 
 // 状态列: 文字 / 色 / 悬浮说明同一条判定链
-static void state_cell(const app::LibPlan &s, bool computing, bool stale, bool resume) {
+void state_cell(const app::LibPlan &s, bool computing, bool stale, bool resume) {
   const auto put = [](state::TaskStatus::Kind k, const char *text) { ImGui::TextColored(kit::status_color(k), "%s", text); };
   if (computing) {
     put(state::TaskStatus::Kind::Busy, "computing");
@@ -116,7 +118,7 @@ static void state_cell(const app::LibPlan &s, bool computing, bool stale, bool r
 }
 
 // 临时列: 本库的日内特征库此刻 (intraday::status 一句话, 悬停 = 链日逐日的源与进度); lob / 未起 = "-"
-static void temp_cell(features::LibId l, const features::intraday::status::Libs &libs) {
+void temp_cell(features::LibId l, const features::intraday::status::Libs &libs) {
   if (features::lib_tier(l) != features::TierId::Bar) {
     ImGui::TextDisabled("%s", base::kNa);
     hover_tip("实盘无逐笔: lob 不建临时库");
@@ -132,7 +134,7 @@ static void temp_cell(features::LibId l, const features::intraday::status::Libs 
 }
 
 // 一库的同构子列 (kLibCols 序), 格底色 tint
-static void lib_cells(app::ComputeState &state, state::SharedData &data, const app::LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint, const features::intraday::status::Libs &libs) {
+void lib_cells(app::ComputeState &state, state::SharedData &data, const app::LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint, const features::intraday::status::Libs &libs) {
   const auto cell = [tint] {
     ImGui::TableNextColumn();
     ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint);
@@ -218,7 +220,7 @@ static void lib_cells(app::ComputeState &state, state::SharedData &data, const a
 }
 
 // 不可发写库请求的原因 (库表按钮 / 全量确认 / 删库确认同一份; nullptr = 可发): 只在就绪且数据层不在飞时发 (发即进程内重启, 会打断在飞的同步 / 扫描 / 编码)
-static const char *busy_reason(const state::SharedData &data) {
+const char *busy_reason(const state::SharedData &data) {
   const state::TaskState &ts = data.task_state;
   return ts.flow == state::TaskState::Flow::Write                 ? "写库段进行中: 续算链跑完再操作"
          : ts.flow == state::TaskState::Flow::Data                ? "数据层未落定: 构建 / 同步 / 扫描收尾后再操作"
@@ -228,7 +230,7 @@ static const char *busy_reason(const state::SharedData &data) {
 }
 
 // 状态行: 在算 = 进度条 (当前步 / 落盘日) + 停止, 否则阶段名; 后接流程段
-static void render_status(features::app::ComputeService &service, const features::app::ComputeState &state, const state::SharedData &data, bool is_running) {
+void render_status(features::app::ComputeService &service, const features::app::ComputeState &state, const state::SharedData &data, bool is_running) {
   if (is_running)
     render_compute_line(service, state);
   else
@@ -244,22 +246,22 @@ static void render_status(features::app::ComputeService &service, const features
 }
 
 // 档在 kTierOrder 中的位次 (档组配色下标)
-static size_t order_of(features::TierId t) { return static_cast<size_t>(std::ranges::find(features::kTierOrder, t) - features::kTierOrder.begin()); }
+size_t order_of(features::TierId t) { return static_cast<size_t>(std::ranges::find(features::kTierOrder, t) - features::kTierOrder.begin()); }
 
 // 本页的档组 (kTierOrder 序) / 池行: 含本页库的才列
-static std::vector<features::TierId> side_tiers(features::app::LibSide side) {
+std::vector<features::TierId> side_tiers(features::app::LibSide side) {
   std::vector<features::TierId> v;
   for (const features::TierId t : features::kTierOrder)
     if (std::ranges::any_of(features::pool_ids(), [&](features::PoolId p) { return features::app::on_side(side, features::lib_id(p, t)); }))
       v.push_back(t);
   return v;
 }
-static bool side_pool(features::app::LibSide side, features::PoolId p) {
+bool side_pool(features::app::LibSide side, features::PoolId p) {
   return std::ranges::any_of(features::kTierIds, [&](features::TierId t) { return features::app::on_side(side, features::lib_id(p, t)); });
 }
 
 // 库表: 一行一池, 本页各档一组同构子列 (他页的库格留空)
-static void render_libraries(features::app::ComputeState &state, state::SharedData &data, bool is_running, features::app::LibSide side) {
+void render_libraries(features::app::ComputeState &state, state::SharedData &data, bool is_running, features::app::LibSide side) {
   const state::Config &config = data.config;
   const char *const busy = busy_reason(data);
   const std::vector<features::TierId> tiers = side_tiers(side);
@@ -392,10 +394,10 @@ static void render_libraries(features::app::ComputeState &state, state::SharedDa
 }
 
 // 一档的核布局: 物理核拓扑 + 按档预取 / 截面 / 落盘核数推导, TS worker 数不可配 (见 compute::Layout)
-static void stage_column(features::TierId tier, const features::compute::Layout::Topology &topo, int phys) {
+void stage_column(features::TierId tier, const features::compute::Layout::Topology &topo, int phys) {
   features::app::Cores &cores = features::app::cores();
   const features::compute::Layout layout = features::compute::Layout::make(topo, cores.pf[tier], cores.cs[tier], cores.io[tier]);
-  ImGui::Text("%d 物理核 / %u 逻辑 CPU, 日环自动", layout.total_phys(), base::Affinity::core_count());
+  ImGui::Text("%d 物理核 / %u 逻辑 CPU, 日环自动", layout.total_phys(), base::Affinity::n_cores());
   hover_tip("日环深 = 内存预算 (一格 = 一天张量 + 源格) ∧ 日期轴天数, 至多用到 %.0f%% 内存 (不到死锁下限时按下限开), 启动时一次定死;\n"
             "时序核持续快慢由领跑核在日环边干等时领养最慢者的资产修正 (落后 ≥ 2 天才转移, 永久不归还)",
             (1.0 - features::compute::kRingMemMargin) * 100.0);
@@ -437,7 +439,7 @@ static void stage_column(features::TierId tier, const features::compute::Layout:
 }
 
 // 核布局: 本页各档一栏 (对称)
-static void render_stages(features::app::LibSide side) {
+void render_stages(features::app::LibSide side) {
   const features::compute::Layout::Topology &topo = base::Affinity::physical_cores();
   const int phys = static_cast<int>(topo.size());
   const std::vector<features::TierId> tiers = side_tiers(side);
@@ -463,6 +465,8 @@ static void render_stages(features::app::LibSide side) {
   }
   ImGui::TextDisabled("PF / CS / IO = 预取 / 截面 / 落盘核数: 按日轮转, 每核独占一个物理核, 从时序让出; 看计算弹窗的四段核表哪段忙满就给哪段加核");
 }
+
+} // namespace
 
 void render_tab_compute(features::app::FeaturesHub &hub, state::SharedData &data, features::app::LibSide side) {
   assert(hub.service && "输入就绪才可进 Compute 页");

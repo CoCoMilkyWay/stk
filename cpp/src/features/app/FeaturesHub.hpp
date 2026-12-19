@@ -36,7 +36,7 @@ struct ComputeState {
 
   // State machine
   ComputeUIState ui_state = ComputeUIState::Idle;
-  int popup_frame_count = 0; // 帧计数: 保证弹窗先画出来
+  int n_popup_frames = 0; // 帧计数: 保证弹窗先画出来
 
   std::optional<features::LibId> confirm;        // 待确认全量计算的库 (空 = 无确认弹窗)
   std::optional<features::LibId> confirm_remove; // 待确认删除的库 (空 = 无确认弹窗)

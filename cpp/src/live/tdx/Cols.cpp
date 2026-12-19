@@ -110,7 +110,7 @@ int side::get(const char *tab, const Cells &f, int c) {
   fail(strf("%s买卖方向「%s」不认识", tab, s.c_str()));
 }
 
-Sides<int64_t> sides_i::get(const char *tab, const Cells &f, int c) {
+Sides<int64_t> sides::get(const char *tab, const Cells &f, int c) {
   Sides<int64_t> b;
   b[kBuy] = shares::get(tab, f, c);
   b[kSell] = shares::get(tab, f, c + 1);

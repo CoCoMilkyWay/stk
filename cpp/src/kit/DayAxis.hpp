@@ -51,8 +51,8 @@ struct DayAxis {
   When when(double v) const {
     if (pick)
       return pick(v);
-    const auto ix = std::views::iota(size_t{0}, dates.size());
-    const long d = static_cast<long>(std::ranges::partition_point(ix, [&](size_t k) { return x(k) <= v; }) - ix.begin());
+    const auto idx = std::views::iota(size_t{0}, dates.size());
+    const long d = static_cast<long>(std::ranges::partition_point(idx, [&](size_t k) { return x(k) <= v; }) - idx.begin());
     return when_at(dates, std::max(d - 1, 0L));
   }
   int text(double v, char *buf, int size) const {
@@ -84,10 +84,10 @@ inline float day_label_w(int u) {
 }
 inline DayTicks day_ticks(const DayAxis &a, const ImPlotRange &r, float px) {
   assert(a.xs.empty() || a.xs.size() == a.dates.size());
-  const auto ix = std::views::iota(size_t{0}, a.dates.size());
+  const auto idx = std::views::iota(size_t{0}, a.dates.size());
   DayTicks o;
-  o.d0 = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t d) { return a.x(d) < r.Min; }) - ix.begin());
-  o.d1 = static_cast<size_t>(std::ranges::partition_point(ix, [&](size_t d) { return a.x(d) <= r.Max; }) - ix.begin());
+  o.d0 = static_cast<size_t>(std::ranges::partition_point(idx, [&](size_t d) { return a.x(d) < r.Min; }) - idx.begin());
+  o.d1 = static_cast<size_t>(std::ranges::partition_point(idx, [&](size_t d) { return a.x(d) <= r.Max; }) - idx.begin());
   for (; o.u < kTickYear; ++o.u) {
     size_t n = 0;
     for (size_t d = o.d0; d < o.d1 && n <= kDayTickMax; ++d)
@@ -372,9 +372,9 @@ struct ViewBar : V {
       bar.d0 = bar.d1 = 0;
       return;
     }
-    const auto ix = std::views::iota(0, K + 1);
-    const int a = static_cast<int>(std::ranges::partition_point(ix, [&](int k) { return edge(k) <= this->lo; }) - ix.begin()) - 1;
-    const int b = static_cast<int>(std::ranges::partition_point(ix, [&](int k) { return edge(k) < this->hi; }) - ix.begin());
+    const auto idx = std::views::iota(0, K + 1);
+    const int a = static_cast<int>(std::ranges::partition_point(idx, [&](int k) { return edge(k) <= this->lo; }) - idx.begin()) - 1;
+    const int b = static_cast<int>(std::ranges::partition_point(idx, [&](int k) { return edge(k) < this->hi; }) - idx.begin());
     bar.d0 = std::clamp(a, 0, K - 1), bar.d1 = std::clamp(b, bar.d0 + 1, K);
   }
   // 视野 ← 整日段 [d0, d1)

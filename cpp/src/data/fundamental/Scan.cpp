@@ -5,7 +5,7 @@
 
 namespace data::fundamental {
 
-namespace pq = base::pq;
+namespace pq = base::parquet;
 
 namespace {
 

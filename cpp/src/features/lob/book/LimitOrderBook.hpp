@@ -81,21 +81,21 @@ public:
   }
 
   // TOB 失效次数
-  size_t get_tob_invalid_count() const {
-    return tob_invalid_cnt_;
+  size_t tob_invalid() const {
+    return tob_invalid_;
   }
 
   // TOB 刷新次数
-  size_t get_tob_refresh_count() const {
-    return tob_refresh_cnt_;
+  size_t tob_refresh() const {
+    return tob_refresh_;
   }
 
   // 交叉簿率 = crossed / seen: 定位报单乱序 / TOB 失效的量级
-  size_t get_depth_seen_count() const {
+  size_t depth_seen() const {
     return depth_seen_;
   }
 
-  size_t get_depth_crossed_count() const {
+  size_t depth_crossed() const {
     return depth_crossed_;
   }
 
@@ -111,13 +111,13 @@ public:
   // 整帧喂入 (回测): begin_frame + process_impl 内联进循环, 返回无效条数.
   HOT_INLINE size_t run_frame(const data::orders::FrameView &view) {
     begin_frame(view);
-    size_t invalid_count = 0;
+    size_t n_invalid = 0;
     for (size_t i = 0; i < view.head.count; ++i) {
       if (!process_impl(view.orders[i])) [[unlikely]] {
-        ++invalid_count;
+        ++n_invalid;
       }
     }
-    return invalid_count;
+    return n_invalid;
   }
 
   //======================================================================================
@@ -159,8 +159,8 @@ public:
     visible_price_bitmap_.reset();
     tob_price_ = 0;
     tob_valid_ = false;
-    tob_invalid_cnt_ = 0;
-    tob_refresh_cnt_ = 0;
+    tob_invalid_ = 0;
+    tob_refresh_ = 0;
     depth_seen_ = 0;
     depth_crossed_ = 0;
     best_bid_ = 0;
@@ -172,7 +172,7 @@ public:
     depth_from_auction_ = false;
     was_in_matching_period_ = false;
     prev_tick_ = 0;
-    curr_tick_ = 0;
+    cur_tick_ = 0;
     new_tick_ = false;
     in_call_auction_ = false;
     in_matching_period_ = false;
@@ -282,14 +282,14 @@ private:
   //------------------------------------------------------------------------------------
   // 第 4 层: 逐笔盘口 TOB
   //------------------------------------------------------------------------------------
-  mutable Price tob_price_ = 0;        // 逐笔 (单侧) TOB 价
-  mutable bool tob_valid_ = false;     // 逐笔 TOB 是否有效
-  mutable size_t tob_invalid_cnt_ = 0; // 逐笔 TOB 失效次数
-  mutable size_t tob_refresh_cnt_ = 0; // 逐笔 TOB 刷新次数
-  mutable size_t depth_seen_ = 0;      // 连续竞价段满 2N 价位的盘口更新次数
-  mutable size_t depth_crossed_ = 0;   // 其中买一 ≥ 卖一 被判交叉丢弃的次数
-  mutable Price best_bid_ = 0;         // 逐笔买一 (有可见量的最高买价)
-  mutable Price best_ask_ = 0;         // 逐笔卖一 (有可见量的最低卖价)
+  mutable Price tob_price_ = 0;      // 逐笔 (单侧) TOB 价
+  mutable bool tob_valid_ = false;   // 逐笔 TOB 是否有效
+  mutable size_t tob_invalid_ = 0;   // 逐笔 TOB 失效次数
+  mutable size_t tob_refresh_ = 0;   // 逐笔 TOB 刷新次数
+  mutable size_t depth_seen_ = 0;    // 连续竞价段满 2N 价位的盘口更新次数
+  mutable size_t depth_crossed_ = 0; // 其中买一 ≥ 卖一 被判交叉丢弃的次数
+  mutable Price best_bid_ = 0;       // 逐笔买一 (有可见量的最高买价)
+  mutable Price best_ask_ = 0;       // 逐笔卖一 (有可见量的最低卖价)
 
   //------------------------------------------------------------------------------------
   // 第 5 层: 特征深度 (时间驱动, 低频更新)
@@ -320,7 +320,7 @@ private:
 
   // 行情时刻 (时 | 分 | 秒 | 毫秒)
   uint32_t prev_tick_ = 0; // 上一笔时刻
-  uint32_t curr_tick_ = 0; // 本笔时刻
+  uint32_t cur_tick_ = 0;  // 本笔时刻
   bool new_tick_ = false;  // 进了新时刻
 
   // 交易时段态 (每笔算一次)
@@ -462,7 +462,7 @@ private:
 
   // 按本笔时刻更新时段态 (换时刻时调)
   HOT_NOINLINE void update_trading_session_state() {
-    const uint16_t hhmm = ((curr_tick_ >> 16) & 0xFFFF); // 时 × 256 + 分
+    const uint16_t hhmm = ((cur_tick_ >> 16) & 0xFFFF); // 时 × 256 + 分
     assert(((hhmm >> 8) < 24) && "hour out of range");
     assert(((hhmm & 0xFF) < 60) && "minute out of range");
 
@@ -635,7 +635,7 @@ private:
 
       // 建单时刻始终填: 挂单→成交 / 挂单→撤单 用时只有这一个来源.
       order->qty = quantity_delta;
-      order->timestamp = curr_tick_;
+      order->timestamp = cur_tick_;
       order->orig_qty = static_cast<uint32_t>(std::abs(quantity_delta));
       order->flags = flags;
       order->level = level;
@@ -717,10 +717,10 @@ private:
       tob_valid_ = true;
     } else {
       tob_valid_ = false;
-      tob_invalid_cnt_++;
+      tob_invalid_++;
     }
 
-    tob_refresh_cnt_++;
+    tob_refresh_++;
   }
 
   //======================================================================================
@@ -740,15 +740,15 @@ private:
       return true;
     }
 
-    curr_tick_ = order.tick;
-    new_tick_ = curr_tick_ != prev_tick_;
+    cur_tick_ = order.tick;
+    new_tick_ = cur_tick_ != prev_tick_;
 
     // 换时刻才更新特征时间戳
     if (new_tick_) {
-      LOB_feature_ref().hour = data::orders::tick_hour(curr_tick_);
-      LOB_feature_ref().minute = data::orders::tick_minute(curr_tick_);
-      LOB_feature_ref().second = data::orders::tick_second(curr_tick_);
-      LOB_feature_ref().millisecond = data::orders::tick_millisecond(curr_tick_);
+      LOB_feature_ref().hour = data::orders::tick_hour(cur_tick_);
+      LOB_feature_ref().minute = data::orders::tick_minute(cur_tick_);
+      LOB_feature_ref().second = data::orders::tick_second(cur_tick_);
+      LOB_feature_ref().millisecond = data::orders::tick_millisecond(cur_tick_);
       update_trading_session_state();
     }
 
@@ -787,7 +787,7 @@ private:
     // ==================== 订单簿更新 ==================
     bool result = update_lob(order);
 
-    prev_tick_ = curr_tick_;
+    prev_tick_ = cur_tick_;
 
     return result;
   }
@@ -1008,7 +1008,7 @@ private:
         // 迟到的 MAKER 才带真实申报量与挂单时刻: 占位单建单时记的是首笔成交/撤单量, 这里改正.
         // (改正后 order_upsert 加上 delta_qty_ → qty = 申报量 − 已成交量 = 真实余量)
         loc->orig_qty = static_cast<uint32_t>(std::abs(delta_qty_));
-        loc->timestamp = curr_tick_;
+        loc->timestamp = cur_tick_;
         order_upsert(target_id_, placement_price, delta_qty_, loc, flags);
       } else {
         // 新建
@@ -1119,7 +1119,7 @@ private:
 
   // 节流推进: packed tick add, 跳过所有空 slot (竞价/连续两分支共用)
   HOT_INLINE void depth_advance_throttle() {
-    last_depth_update_tick_ = curr_tick_;
+    last_depth_update_tick_ = cur_tick_;
 
     constexpr uint32_t kInterval10ms = (data::orders::kL2MinTimeIntervalMs / 10) % 100;
     constexpr uint32_t kIntervalS = (data::orders::kL2MinTimeIntervalMs / 10) / 100;
@@ -1141,7 +1141,7 @@ private:
         }
       }
       next_depth_update_tick_ = (next_depth_update_tick_ & 0xFFFF0000) | (s << 8) | ms;
-    } while (next_depth_update_tick_ <= curr_tick_);
+    } while (next_depth_update_tick_ <= cur_tick_);
   }
 
   // ==== 集合竞价 depth 更新 (9:15-9:30 / 14:57-15:00) ====
@@ -1249,7 +1249,7 @@ private:
   HOT_NOINLINE void update_depth() {
     LOB_Feature &lf = LOB_feature_ref();
 
-    if (!(new_tick_ && curr_tick_ >= next_depth_update_tick_)) {
+    if (!(new_tick_ && cur_tick_ >= next_depth_update_tick_)) {
       lf.depth_updated = false;
       return;
     }
@@ -1272,23 +1272,23 @@ private:
 
     // 两侧插入数
     size_t bid_idx = depth_binary_search(best_bid_);
-    size_t ask_count = static_cast<int>(data::orders::kLobDepth) - static_cast<int>(bid_idx);
-    size_t bid_count = static_cast<int>(bid_idx + data::orders::kLobDepth) - static_cast<int>(current_depth);
+    size_t n_asks = static_cast<int>(data::orders::kLobDepth) - static_cast<int>(bid_idx);
+    size_t n_bids = static_cast<int>(bid_idx + data::orders::kLobDepth) - static_cast<int>(current_depth);
 
     // 出竞价首个更新强制重建: 竞价 buffer 可能交叉 (非单调), 增量口径不可续用
-    bool need_rebuild = current_depth <= 2 || ask_count >= data::orders::kLobDepth ||
-                        bid_count >= data::orders::kLobDepth || depth_from_auction_;
+    bool need_rebuild = current_depth <= 2 || n_asks >= data::orders::kLobDepth ||
+                        n_bids >= data::orders::kLobDepth || depth_from_auction_;
     depth_from_auction_ = false;
 
-    ask_count = need_rebuild ? data::orders::kLobDepth : ask_count;
-    bid_count = need_rebuild ? data::orders::kLobDepth : bid_count;
+    n_asks = need_rebuild ? data::orders::kLobDepth : n_asks;
+    n_bids = need_rebuild ? data::orders::kLobDepth : n_bids;
 
     if (need_rebuild)
       lf.depth_buffer.clear();
 
     // 填卖侧 (上半)
     Price price = need_rebuild ? best_ask_ : lf.depth_buffer.front()->price;
-    for (size_t i = 0; i < ask_count && price > 0; ++i) {
+    for (size_t i = 0; i < n_asks && price > 0; ++i) {
       if (!need_rebuild) {
         price = next_ask_above(price);
         if (price == 0)
@@ -1301,7 +1301,7 @@ private:
 
     // 填买侧 (下半)
     price = need_rebuild ? best_bid_ : lf.depth_buffer.back()->price;
-    for (size_t i = 0; i < bid_count && price > 0; ++i) {
+    for (size_t i = 0; i < n_bids && price > 0; ++i) {
       if (!need_rebuild) {
         price = next_bid_below(price);
         if (price == 0)

@@ -324,11 +324,11 @@ struct SecBuild {
       l.off = off;
       off += l.rects.size();
     }
-    s.heat.rect_count = off;
+    s.heat.n_rects = off;
     if (s.x.empty())
       return;
     fit_view(s);
-    s.auto_log_threshold = auto_threshold(s);
+    s.auto_log_thr = auto_thr(s);
   }
 
   // 初始 Y 视野: bid/ask 极值 (bid <= mid <= ask, 不切掉 spread 边缘, 与图1 双击 fit 口径一致); 只统计连续竞价秒 ——
@@ -357,8 +357,8 @@ struct SecBuild {
   // 自动阈值 = 「价位·秒」权重下 log10(净额) 的上分位数:
   //   权重 w = 矩形持续秒数 (价位高恒 1 tick → w ∝ 该价位在图上的着色面积),
   //   自高额 bin 向低累计到总权重的 kAutoInkRatio 即停 → 着色面积 / 有量面积
-  //   恒定, 故不同日/资产的色块浓度观感一致. 只计初始视野内的价位 (双击复位即此视野). 单趟 O(rect_count), 无分配.
-  static float auto_threshold(const Sec &s) {
+  //   恒定, 故不同日/资产的色块浓度观感一致. 只计初始视野内的价位 (双击复位即此视野). 单趟 O(n_rects), 无分配.
+  static float auto_thr(const Sec &s) {
     constexpr float kThrMin = orderflow::kHeatmapLogThrMin, kStep = orderflow::kHeatmapLogThrStep;
     constexpr size_t kNbin = orderflow::kHeatmapLogThrBins;
     const float min_amount = std::pow(10.0f, kThrMin); // 低于滑条下限的价位永远不显示, 不计入总量
@@ -659,7 +659,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
   }
   if (view.head.count == 0)
     return;
-  out.order_count = view.head.count;
+  out.n_orders = view.head.count;
 
   const lob::book::LOB_Feature &lf = res.rp.book();
   SecBuild &b = res.build;

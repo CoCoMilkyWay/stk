@@ -30,7 +30,7 @@ namespace features::store {
 //   A / axis_hash = 池轴 (列 → 资产映射靠池轴顺序, 不在文件里; 读端从同一
 //   config 推导同一池轴, O(1) 比对即确认列序一致); fingerprint = 字段表指纹.
 //   magic (含格式版本) / 池轴 / 指纹 与读端期望不符 = 旧库 → Status 告知, 由库判废.
-//   形状是编译期常量: 写端永远写满 (rows / field_count), 文件头 T/F 只做校验.
+//   形状是编译期常量: 写端永远写满 (rows / n_fields), 文件头 T/F 只做校验.
 //   IO worker 按层序落盘, 最后一层的日文件兼任本日 commit 标记 (store::Reader::has_date).
 //
 // 两端互逆, 共用一个 Scratch (稳态零分配):
@@ -113,7 +113,7 @@ struct DayFile {
   static size_t write(const std::string &path, const LevelInfo &L, const feature_storage_t *layer, size_t A,
                       std::uint64_t axis_hash, Scratch &s) {
     TRACE_N("FeatureDayWrite");
-    const size_t T = L.rows, F = L.field_count;
+    const size_t T = L.rows, F = L.n_fields;
 
     base::TmpFile out(path);
     const size_t words = T * A;
@@ -167,7 +167,7 @@ struct DayFile {
 
     s.order.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      assert(cols[i] < L.field_count && "列越界");
+      assert(cols[i] < L.n_fields && "列越界");
       s.order[i] = static_cast<uint32_t>(i);
     }
     std::sort(s.order.begin(), s.order.end(),
@@ -208,7 +208,7 @@ struct DayFile {
     if (open_(path, L, A, axis_hash, s, fd) != Status::Ok)
       return;
     for (size_t i = 0; i < n; ++i) {
-      assert(cols[i] < L.field_count && "列越界");
+      assert(cols[i] < L.n_fields && "列越界");
       base::file_readahead(fd, s.dir[cols[i]].offset, s.dir[cols[i]].size);
     }
     base::file_close(fd);
@@ -232,7 +232,7 @@ struct DayFile {
   static Status read_layer(const std::string &path, const LevelInfo &L, feature_storage_t *layer, size_t A,
                            std::uint64_t axis_hash, Scratch &s) {
     TRACE_N("FeatureDayReadLayer");
-    const size_t T = L.rows, F = L.field_count, words = T * A;
+    const size_t T = L.rows, F = L.n_fields, words = T * A;
     const size_t group = gather_group_(words);
     s.column.resize(group * words);
     size_t cols[kGatherMaxCols];
@@ -253,7 +253,7 @@ private:
   // 打开日文件, 核对头, 目录读进 s.dir; Ok → fd 开着 (调用方关), 否则已关
   static Status open_(const std::string &path, const LevelInfo &L, size_t A, std::uint64_t axis_hash, Scratch &s, int &fd) {
     TRACE_N("ReadHeader");
-    const size_t F = L.field_count;
+    const size_t F = L.n_fields;
     fd = base::file_open_read(path.c_str());
     if (fd < 0)
       return Status::Missing;
@@ -270,7 +270,7 @@ private:
       fd = -1;
       return st;
     }
-    assert(head.T == L.rows && head.F == F && "形状不符: 落盘形状恒为满 (rows / field_count)");
+    assert(head.T == L.rows && head.F == F && "形状不符: 落盘形状恒为满 (rows / n_fields)");
     s.dir.resize(F);
     const size_t dir_got = base::file_pread(fd, s.dir.data(), F * sizeof(ColSpan), sizeof(head));
     assert(dir_got == F * sizeof(ColSpan) && "特征日文件目录读不全");

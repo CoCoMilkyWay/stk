@@ -193,15 +193,15 @@ private:
     // 加权样本按值升序 + 累积概率
     static thread_local std::vector<float> val, cum, cdf;
     static thread_local std::vector<uint8_t> lvl;
-    static thread_local std::vector<size_t> ix;
+    static thread_local std::vector<size_t> order;
     val.clear(), lvl.clear();
     for (size_t l = 0; l < levels_.size(); ++l)
       for (const float v : levels_[l])
         val.push_back(v), lvl.push_back(static_cast<uint8_t>(l));
     const size_t m = val.size();
-    ix.resize(m);
-    std::iota(ix.begin(), ix.end(), size_t{0});
-    std::sort(ix.begin(), ix.end(), [](size_t a, size_t b) { return val[a] < val[b]; });
+    order.resize(m);
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::sort(order.begin(), order.end(), [](size_t a, size_t b) { return val[a] < val[b]; });
     uint64_t total = 0;
     for (const uint8_t l : lvl)
       total += uint64_t{1} << l;
@@ -209,7 +209,7 @@ private:
     cum.resize(m);
     float c = 0.0f;
     for (size_t i = 0; i < m; ++i)
-      cum[i] = c += static_cast<float>(uint64_t{1} << lvl[ix[i]]) * inv;
+      cum[i] = c += static_cast<float>(uint64_t{1} << lvl[order[i]]) * inv;
     // 矩
     double sw = 0.0, swx = 0.0, m2 = 0.0, m3 = 0.0, m4 = 0.0;
     for (size_t l = 0; l < levels_.size(); ++l)
@@ -245,7 +245,7 @@ private:
       cdf.assign(n + 2 * pad, 0.0f);
       float F = 0.0f;
       for (size_t i = 0, j = 0; i < n; ++i) {
-        for (; j < m && val[ix[j]] <= gx[i]; ++j)
+        for (; j < m && val[order[j]] <= gx[i]; ++j)
           F = cum[j];
         cdf[pad + i] = F;
       }
@@ -263,10 +263,10 @@ private:
     ku.clear(), kq.clear();
     for (size_t i = 0; i < m; ++i) {
       if (!ku.empty() && cum[i] == ku.back()) {
-        kq.back() = val[ix[i]];
+        kq.back() = val[order[i]];
       } else {
         ku.push_back(cum[i]);
-        kq.push_back(val[ix[i]]);
+        kq.push_back(val[order[i]]);
       }
     }
     b_.icdf_u.resize(n), b_.icdf_q.resize(n);

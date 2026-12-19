@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace kit::asset_filter {
+namespace kit::assetfilter {
 
 // ============================================================================
 // 多选筛选胶囊
@@ -126,4 +126,4 @@ inline bool common_filters(const char *id_suffix, bool st_with_delist_period,
   return changed;
 }
 
-} // namespace kit::asset_filter
+} // namespace kit::assetfilter

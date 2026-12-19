@@ -31,7 +31,7 @@ namespace alpha::gui {
 
 namespace {
 
-namespace fe = factor::expr;
+namespace fx = factor::expr;
 using M = MetricId;
 
 template <class T>
@@ -79,9 +79,9 @@ void splice(TabFactorsState &ui, std::string_view head, std::string_view tail, b
 }
 
 // 插入算子: "名(" + [选区] + 余下元位 + 声明的参数 (裸键 = 自由参数, 由 Search 搜; TsConst 的 k 要改成 k=值) + ")". 0 元算子不包选区
-void insert_op(TabFactorsState &ui, const fe::OpInfo &o) {
+void insert_op(TabFactorsState &ui, const fx::OpInfo &o) {
   std::string tail;
-  for (int a = 1; a < (fe::nary(o) ? 2 : o.arity); ++a)
+  for (int a = 1; a < (fx::nary(o) ? 2 : o.arity); ++a)
     tail += ", ";
   for (std::string_view ps = o.params; !ps.empty();) {
     const size_t e = std::min(ps.find(','), ps.size());
@@ -104,9 +104,9 @@ void insert_picker(TabFactorsState &ui, const FeatureTable &ft) {
   const std::string_view f(ui.pick_buf);
   ImGui::Separator();
   ImGui::TextDisabled("算子");
-  for (int i = 0; i < fe::kOpCount; ++i) {
-    const fe::OpInfo &o = fe::kOps[i];
-    if (fe::layer_ok(o, ft.seg) || (!contains_ci(o.name, f) && !contains_ci(o.c_name, f)))
+  for (int i = 0; i < fx::kOpCount; ++i) {
+    const fx::OpInfo &o = fx::kOps[i];
+    if (fx::layer_ok(o, ft.seg) || (!contains_ci(o.name, f) && !contains_ci(o.c_name, f)))
       continue;
     char label[96];
     std::snprintf(label, sizeof(label), "%s  %s", o.name, o.c_name);
@@ -156,8 +156,8 @@ struct ColInfo {
   const char *name; // 列头
   const char *tip;  // 列提示 (只写用户要知道的); Stat 列 nullptr = 由指标拼
   bool sortable;
-  MetricId metric = MetricId::kCount; // Stat 列的指标; kCount = 固定列
-  constexpr bool stat() const { return metric != MetricId::kCount; }
+  MetricId metric = MetricId::Count; // Stat 列的指标; Count = 固定列
+  constexpr bool stat() const { return metric != MetricId::Count; }
 };
 // 列提示的细节:
 //   name_en = 文件名主干 <因子目录>/<name_en>.json; name_cn 缺 / 不合 → BROKEN; 两列整格悬停 = 表达式卡片 (父行 / 未搜索行 = 模板, 自由参数留空;
@@ -343,22 +343,22 @@ constexpr FilterField kFilterFields[] = {
     {"rank%", M::Rank},
     {"trig%", M::Trig},
     {"util%", M::Util},
-    {"buf~", M::kCount, kColBuffer},
-    {"ops", M::kCount, kColOps},
-    {"feats", M::kCount, kColFeats},
-    {"slots", M::kCount, kColSlots},
+    {"buf~", M::Count, kColBuffer},
+    {"ops", M::Count, kColOps},
+    {"feats", M::Count, kColFeats},
+    {"slots", M::Count, kColSlots},
 };
 const FilterField *filter_field(std::string_view name) {
   const auto it = std::find_if(std::begin(kFilterFields), std::end(kFilterFields), [&](const FilterField &f) { return name == f.name; });
   return it == std::end(kFilterFields) ? nullptr : it;
 }
 const char *filter_desc(const FilterField &f) {
-  return f.m != M::kCount ? metric(f.m).desc : f.c == kColBuffer ? "调仓缓冲: 有效本里最优的满仓年化净多头 (%/年)"
-                                                                 : kCols[f.c].tip;
+  return f.m != M::Count ? metric(f.m).desc : f.c == kColBuffer ? "调仓缓冲: 有效本里最优的满仓年化净多头 (%/年)"
+                                                                : kCols[f.c].tip;
 }
 // 该行在持有期 hold 下的字段值; 无值 → nullopt
 std::optional<double> filter_value(const FilterField &f, const FactorRow &r, rule::HoldId hold, const FactorsUIContext &ctx) {
-  if (f.m != M::kCount) {
+  if (f.m != M::Count) {
     const HS *h = hold_of(r, hold);
     return h && has_value(*h, metric(f.m)) ? std::optional<double>(metric(f.m).get(*h, r)) : std::nullopt;
   }
@@ -469,7 +469,7 @@ void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
     ImGui::TableSetupColumn(names[k].c_str());
   }
   kit::head_row();
-  Group cur = Group::kCount;
+  Group cur = Group::Count;
   for (const Metric &m : kMetrics) {
     if (!group_info(m.group).card)
       continue;
@@ -1254,8 +1254,8 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &svc, Fac
   factor::stat::Frame frame = factor::stat::Frame::CS;
   bool is_tmpl = false; // 有自由参数 (Add / Save 后是"未搜索", 要 Search)
   const std::string_view src(ui.expr_buf);
-  const bool blank = std::all_of(src.begin(), src.end(), fe::detail::is_ws);
-  if (fe::Expr e; !blank && fe::parse(src, ft.lookup(), ft.seg, e, err) && fe::tmpl_ok(e, err) && ft.check_grid(e, err) && fe::root_frame(e, ft.seg, frame, err)) {
+  const bool blank = std::all_of(src.begin(), src.end(), fx::detail::is_ws);
+  if (fx::Expr e; !blank && fx::parse(src, ft.lookup(), ft.seg, e, err) && fx::tmpl_ok(e, err) && ft.check_grid(e, err) && fx::root_frame(e, ft.seg, frame, err)) {
     canon = e.canon;
     is_tmpl = e.is_template();
   }

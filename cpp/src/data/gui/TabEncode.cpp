@@ -336,9 +336,9 @@ void render_date_table(const char *table_id, const asset::Asset &asset, DateTabl
   ImGui::TextColored(theme::kWarn, "%zu 天, %zu 资产日", view.rows.size(), asset_days);
 
   const std::vector<DateColumnSpec> columns = build_date_columns(view);
-  const int column_count = 2 + static_cast<int>(columns.size());
+  const int n_columns = 2 + static_cast<int>(columns.size());
 
-  if (!ImGui::BeginTable(table_id, column_count,
+  if (!ImGui::BeginTable(table_id, n_columns,
                          ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY |
                              ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit |
                              ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings,
@@ -354,7 +354,7 @@ void render_date_table(const char *table_id, const asset::Asset &asset, DateTabl
     ImGui::TableSetupColumn(spec.abbr, ImGuiTableColumnFlags_NoSort);
   ImGui::TableSetupScrollFreeze(1, 1);
 
-  kit::head_row(column_count, [&](int c) {
+  kit::head_row(n_columns, [&](int c) {
     return c == 0   ? kit::Head{"日期", "交易日 (YYYYMMDD)"}
            : c == 1 ? kit::Head{"缺口", "当天的缺口 / 当天本该有产物的资产数\n分母是已上市未退市、当日未停牌的资产 (北交所不计)"}
                     : kit::Head{columns[c - 2].abbr, columns[c - 2].desc};
@@ -402,7 +402,7 @@ state::TaskStatus encode_status(const app::DataHub &sm, const app::EncodeService
     return state::progress_status(scan_service, "scanning");
   if (sm.scanning())
     return {state::TaskStatus::Kind::Busy, "scanning"};
-  switch (sm.get_state().coverage.status) {
+  switch (sm.state().coverage.status) {
   case app::CoverageStatus::Unchecked:
     return {state::TaskStatus::Kind::Muted, "waiting"};
   case app::CoverageStatus::Pending:
@@ -422,8 +422,8 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     state.file_check = std::move(*r);
 
   // Auto-detect max cores on first run
-  if (state.num_workers <= 0)
-    state.num_workers = base::exec::hw();
+  if (state.n_workers <= 0)
+    state.n_workers = base::exec::hw();
 
   // 在飞 (请求发出到交接收下), 不是进度面忙: 刚确认开跑那几帧 worker 还没摘请求, 全屏进度不能因此关掉
   const bool is_running = sm.encoding();
@@ -431,7 +431,7 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
   const bool start_blocked = !sm.can_encode();
   // 这两个按引用接 —— 里面的缺失日期/错误文件列表是几千条
   // std::string, 逐帧整份复制就是逐帧几千次分配
-  const auto &check_result = sm.get_state().coverage;
+  const auto &check_result = sm.state().coverage;
   const auto &file_check_result = state.file_check;
   const bool file_check_running = file_check_service.busy();
   const bool file_repair_running = file_check_service.repairing();
@@ -566,7 +566,7 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     // 参数与启动挤在一行 — 平时只是看一眼, 不值得占三行
     const int max_workers = base::exec::hw();
     ImGui::SetNextItemWidth(kit::em(12.0f));
-    ImGui::SliderInt("线程", &state.num_workers, 1, max_workers);
+    ImGui::SliderInt("线程", &state.n_workers, 1, max_workers);
     if (ImGui::IsItemHovered())
       kit::tip("编码线程数\n上限 %d (本机逻辑核)", max_workers);
 
@@ -652,7 +652,7 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
       ImGui::TextColored(theme::kBad, "前置条件未满足, 不能编码");
 
     kit::section("参数");
-    ImGui::BulletText("线程: %d", state.num_workers);
+    ImGui::BulletText("线程: %d", state.n_workers);
     ImGui::BulletText("跳过已编: %s", state.skip_existing ? "是" : "否");
 
     kit::section("路径");

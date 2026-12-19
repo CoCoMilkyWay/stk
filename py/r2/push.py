@@ -59,8 +59,10 @@ def _plan(local, remote):
     want = {p: n for p, n in local.items() if s3.selected(p)}
     same = [p for p, n in want.items() if p in remote and remote[p][0] == n]
     tags = s3.etags([OUTPUT / p for p in same])
-    def stale(
-        p): return p not in remote or remote[p][0] != want[p] or tags[OUTPUT / p] != remote[p][1]
+
+    def stale(p):
+        return p not in remote or remote[p][0] != want[p] or tags[OUTPUT / p] != remote[p][1]
+
     return sorted(filter(stale, want)), sorted(p for p in remote if p not in want)
 
 
@@ -115,8 +117,12 @@ def _stats(local, remote, put, dele):
 
 def _cells(s, fee):
     """一行的 HEAD 各格; 每格若干段, 段各自右对齐."""
-    def one(c): return (s3.size(c[1]) if c[0] else "-",)
-    def two(c): return (f"{c[0]} 个", s3.size(c[1])) if c[0] else ("", "-")
+    def one(c):
+        return (s3.size(c[1]) if c[0] else "-",)
+
+    def two(c):
+        return (f"{c[0]} 个", s3.size(c[1])) if c[0] else ("", "-")
+
     return [
         *map(one, (s["本地"], s["现在"], s["之后"])),
         two(s["上传"]),
@@ -152,9 +158,8 @@ def _print_table(st):
     wc = [max(sum(wp[k]) + len(wp[k]) - 1, _width(HEAD[k])) for k in cols]
     w0 = max(_width(name) for name, _ in rows)
 
-    def cell(k, parts): return _pad(
-        " ".join(_pad(p, w) for p, w in zip(parts, wp[k])), wc[k]
-    )
+    def cell(k, parts):
+        return _pad(" ".join(_pad(p, w) for p, w in zip(parts, wp[k])), wc[k])
 
     print(_pad("", w0) + "".join("  " + _pad(HEAD[k], wc[k]) for k in cols))
     for name, r in rows:
@@ -173,7 +178,7 @@ def main():
     assert OUTPUT.is_dir(), f"{OUTPUT} 缺失"
 
     print(f"{OUTPUT} → {REMOTE}\n")
-    local, remote = s3.list_local(OUTPUT), s3.list_objects()
+    local, remote = s3.list_local(OUTPUT), s3.list_remote()
     put, dele = _plan(local, remote)
     remote = {p: v[0] for p, v in remote.items()}
     print()

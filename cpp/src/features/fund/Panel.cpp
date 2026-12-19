@@ -53,7 +53,7 @@ namespace features::fund {
 
 namespace {
 
-namespace pq = base::pq;
+namespace pq = base::parquet;
 namespace lsq = math::lsq;
 using base::month_of;
 using base::year_of;
@@ -1954,7 +1954,7 @@ bool solve_trend(const double *c, double (&b)[kTrendK]) {
   double C[kTrendK * kTrendK];
   for (int i = 0; i < kTrendK; ++i) {
     for (int j = i; j < kTrendK; ++j)
-      C[j * kTrendK + i] = saa[lsq::tri_ix(i, j, kTrendK)] - sa[i] * sa[j] / n;
+      C[j * kTrendK + i] = saa[lsq::tri_index(i, j, kTrendK)] - sa[i] * sa[j] / n;
     C[i * kTrendK + i] *= 1.0 + kTrendRidge;
     b[i] = say[i] - sa[i] * sy / n;
   }

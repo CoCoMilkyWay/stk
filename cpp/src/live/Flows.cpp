@@ -113,7 +113,7 @@ std::string reconcile(const std::vector<CashFlow> &rows, const Snapshot &s) {
   std::map<std::string, double> want = holdings(rows), got;
   for (const Traded &f : s.fills.by_code.list)
     want[f.code] += static_cast<double>(f.qty[kBuy] - f.qty[kSell]);
-  for (const Position &p : s.pos.list)
+  for (const Position &p : s.positions.list)
     got[p.code] += static_cast<double>(p.balance);
   std::set<std::string> codes;
   for (const auto &[c, n] : want)
@@ -201,7 +201,7 @@ Cache pull(Broker &b) {
   const std::string off = reconcile(l.flows, *s);
   need(off.empty(), "资金流水累计的持仓 + 今日成交对不上券商持仓 (代码 流水/券商): " + off);
   c.pulled = base::today_ymd();
-  c.rate = s->acct.rate;
+  c.rate = s->account.rate;
   trace::note("flows", strf("资金流水账本 %zu 条 (%s起重查 %zu 条), 持仓对上", l.flows.size(), from ? base::dash(from).c_str() : "开户", n),
               {{"rows", l.flows.size()}, {"from", from}, {"fresh", n}});
   save(c);

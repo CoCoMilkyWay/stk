@@ -137,7 +137,7 @@ void save_lib(const Lib &lib) {
       const LevelInfo &L = level_info(lib.tier(), lvl);
       LevelDoc &d = m.levels[L.level_name];
       d.fingerprint = L.fingerprint;
-      for (size_t f = 0; f < L.field_count; ++f)
+      for (size_t f = 0; f < L.n_fields; ++f)
         d.cols.push_back(L.fields[f].code);
     }
   disk::write_json(disk::LibManifest, lib_key(lib.id), m); // 原子替换: 读端要么见旧清单要么见新清单
@@ -147,7 +147,7 @@ void save_lib(const Lib &lib) {
 
 namespace features {
 
-size_t pool_count() { return store::pools().size(); }
+size_t n_pools() { return store::pools().size(); }
 uint64_t pool_hash() { return store::table().hash; }
 
 } // namespace features

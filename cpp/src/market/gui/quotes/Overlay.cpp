@@ -255,9 +255,9 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &d
           ImGui::SameLine();
           ImGui::TextDisabled("估 (缺口待补)");
         }
-        if (!l->acct.empty()) {
+        if (!l->account.empty()) {
           ImGui::Indent();
-          equity_tip(l->acct[j]);
+          equity_tip(l->account[j]);
           ImGui::Unindent();
         }
       }
@@ -321,15 +321,15 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
   }
   const Equity *eq = src.past.account.get();
   std::optional<EquityWalk> w = equity_walk(eq, p.hold.get(), eq ? eq->now(p.hold.get(), src.joined ? cx.f.live.get() : nullptr) : 0.0, src.last() ? src.last()->close : 0.0);
-  const bool acct = w.has_value();
-  if (acct) // 窗首点 = 首日前收
+  const bool account = w.has_value();
+  if (account) // 窗首点 = 首日前收
     w->step(s.bars.front().date, base, base);
   for (size_t i = 0, c = 0; i < s.bars.size(); ++i) {
     const bool cut = c < s.cut.size() && s.cut[c] < s.x[i];
     if (cut && i > 0) {
       l.x.push_back(s.cut[c]), l.y.push_back(kNaN), l.est.push_back(false);
-      if (acct)
-        l.acct.push_back({});
+      if (account)
+        l.account.push_back({});
     }
     while (c < s.cut.size() && s.cut[c] < s.x[i])
       ++c;
@@ -337,8 +337,8 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
     if (const size_t k = static_cast<size_t>(day_at(s.x[i])); std::isnan(l.open[k])) // 该日首根: 当日开盘价
       l.open[k] = pct(b.open);
     l.x.push_back(s.x[i]), l.y.push_back(pct(b.close)), l.est.push_back(s.est[i]);
-    if (acct)
-      l.acct.push_back(w->step(b.date, b.close, b.ref));
+    if (account)
+      l.account.push_back(w->step(b.date, b.close, b.ref));
   }
   return true;
 }
@@ -365,17 +365,17 @@ bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Ove
   return !l.x.empty();
 }
 // ---- 墙钟横轴 (涨跌幅图, OverlayAxis::wall): 横轴按墙钟变换 (Clock24; 按日内横轴折叠), 线照在 A 股钟上 ----
-// 本图的线 → 24h: 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / acct 随源点下标逐点同步)
+// 本图的线 → 24h: 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / account 随源点下标逐点同步)
 void hold_line(const Clock24 &ck, Overlay &l) {
   Line24 h = hold24(ck, l.x, l.y, {}, {}, wall_live());
   std::vector<bool> est;
-  std::vector<EquityPt> acct;
+  std::vector<EquityPt> account;
   for (const size_t j : h.src) {
     est.push_back(!l.est.empty() && l.est[j]);
-    if (!l.acct.empty())
-      acct.push_back(l.acct[j]);
+    if (!l.account.empty())
+      account.push_back(l.account[j]);
   }
-  l.x = std::move(h.x), l.y = std::move(h.y), l.gray = std::move(h.gray), l.est = std::move(est), l.acct = std::move(acct);
+  l.x = std::move(h.x), l.y = std::move(h.y), l.gray = std::move(h.gray), l.est = std::move(est), l.account = std::move(account);
 }
 // 外盘一条 → 24h: 源的原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
 bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overlay &l) {

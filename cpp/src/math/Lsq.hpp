@@ -1,7 +1,7 @@
 #pragma once
 
 // 最小二乘的线性代数核 (全仓唯一; 主机 / 设备两用): 法方程 (XᵀX + 岭) β = Xᵀy 一律走它
-//   矩: 对称阵只存上三角, 按行展开 tri_ix (tri(n) 个); 累加什么 (原矩 / 去均值 / 秩) 归调用方, 解前落成稠密 A [n][n] 的下三角
+//   矩: 对称阵只存上三角, 按行展开 tri_index (tri(n) 个); 累加什么 (原矩 / 去均值 / 秩) 归调用方, 解前落成稠密 A [n][n] 的下三角
 //   岭 ridge: 对角加 k · 平均对角 (迹非正 = 窗内无样本 → false)
 //   解 chol ⇄ chol_solve: 就地 Cholesky 成下三角 L (主元 ≤ tol · 对角 → false = 非正定) → L Lᵀ x = b 就地 (b 带步长: 多右端按列解)
 //   N 元回归 lr_solve (factor/Contract.hpp, 三后端) / fund::Panel 趋势与曲度回归 / CTA 岭回归曲面 / 成本模型 PPML 的 Newton 步 / Agent 剥参照残差 / ADF 同用
@@ -12,13 +12,13 @@
 namespace math::lsq {
 
 HOST_DEV constexpr int tri(int n) { return n * (n + 1) / 2; }
-HOST_DEV constexpr int tri_ix(int i, int j, int n) { return i * n - i * (i - 1) / 2 + j - i; } // 上三角 (i ≤ j) 的下标
+HOST_DEV constexpr int tri_index(int i, int j, int n) { return i * n - i * (i - 1) / 2 + j - i; } // 上三角 (i ≤ j) 的下标
 
 // 上三角 s → A [n][n] 的下三角
 HOST_DEV inline void unpack(const double *s, int n, double *A) {
   for (int i = 0; i < n; ++i)
     for (int j = 0; j <= i; ++j)
-      A[i * n + j] = s[tri_ix(j, i, n)];
+      A[i * n + j] = s[tri_index(j, i, n)];
 }
 
 // 对角加 k · tr / n; tr ≤ 0 → false (不动)

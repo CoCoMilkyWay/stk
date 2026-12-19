@@ -35,7 +35,7 @@ namespace agent::app {
 namespace {
 
 namespace fx = factor::expr;
-namespace fs = factor::stat;
+namespace st = factor::stat;
 
 alpha::engine::FactorDir candidates(const Scope &sc, bool test) {
   return {.file = disk::AgentFactorFile, .weight = disk::AgentWeightFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
@@ -164,19 +164,19 @@ Result result_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, 
     const alpha::engine::EvalStat *st = w.stat ? &*w.stat : nullptr;
     run = run && st;
     fresh = fresh && st && now.same(st->scope.pool, st->scope.start_date, st->scope.end_date, st->scope.days);
-    const fs::Roll *rl = st ? alpha::engine::roll_of(*st, hold) : nullptr;
-    const fs::HoldStat *h = rl ? st->find_hold(hold) : nullptr;
+    const st::Roll *rl = st ? alpha::engine::roll_of(*st, hold) : nullptr;
+    const st::HoldStat *h = rl ? st->find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
-    Weight x{rl ? Perf::of(fs::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, rl != nullptr};
+    Weight x{rl ? Perf::of(st::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, rl != nullptr};
     if (rl) {
-      x.inpool = static_cast<double>(h->cap) * fs::kGroups;
+      x.inpool = static_cast<double>(h->cap) * st::kGroups;
       for (const alpha::engine::YearStat &y : *st->find_years(hold))
         x.years.push_back({y.year, y.ric, y.wins ? y.med : std::numeric_limits<double>::quiet_NaN(), y.turn});
     }
     r.ws.push_back(std::move(x));
   }
   std::stable_sort(r.ws.begin(), r.ws.end(), [](const Weight &a, const Weight &b) { return a.has != b.has ? a.has : a.score > b.score; });
-  const bool seen = opened && r.ret == fs::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
+  const bool seen = opened && r.ret == st::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
   r.visible = fresh && seen;
   r.stale = !fresh && seen && r.error.empty();
   const bool null = r.ws.empty() ? searched : run;
@@ -301,7 +301,7 @@ struct Desk::Impl {
     for (const Result &r : results) {
       CandRef cr;
       if (!r.visible) {
-        cr.error = "候选 `" + r.name + "` 不在当前可见范围 (" + (r.ret != fs::Ret::Excess ? "收益口径是绝对, 本系统只按超额评" : "评估期或开放集不同") + ")";
+        cr.error = "候选 `" + r.name + "` 不在当前可见范围 (" + (r.ret != st::Ret::Excess ? "收益口径是绝对, 本系统只按超额评" : "评估期或开放集不同") + ")";
       } else if (const Weight *w = r.best()) {
         cr.expr = w->expr;
       } else {
@@ -351,7 +351,7 @@ struct Desk::Impl {
   // 式子本身: 解析 / 模板规矩 (tmpl: 参数全交 Search + 长度; 具体根式不查) / 根 / 本层叶 / 开放的叶与算子
   std::string expr_err(const std::string &src, fx::Expr &e, bool tmpl) const {
     const std::shared_ptr<const alpha::engine::FeatureTable> t = ft();
-    fs::Frame frame = fs::Frame::CS;
+    st::Frame frame = st::Frame::CS;
     std::string err;
     if (!fx::parse(src, t->lookup(), t->seg, e, err) || (tmpl && !fx::tmpl_ok(e, err)) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
       return err;

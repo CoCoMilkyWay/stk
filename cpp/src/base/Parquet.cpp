@@ -23,7 +23,7 @@
 #include <cmath>
 #include <string>
 
-namespace base::pq {
+namespace base::parquet {
 
 namespace fs = std::filesystem;
 
@@ -35,28 +35,28 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
                                          const std::vector<std::string> &dict_columns) {
   // mmap 而非 pread: 热 page cache 下省掉一次内核 → 用户态拷贝 (实测 -14%).
   // 写者走 tmp+rename, 旧 inode 不被改写 ⇒ 映射期间不会 SIGBUS.
-  parquet::arrow::FileReaderBuilder builder;
+  ::parquet::arrow::FileReaderBuilder builder;
   arrow::Status opened = builder.OpenFile(path.string(), /*memory_map=*/true);
-  assert(opened.ok() && "pq::read_table: 文件无法打开");
+  assert(opened.ok() && "parquet::read_table: 文件无法打开");
 
   // 扁平 schema: 列名即叶子路径, ColumnIndex 直接可用. dict 下标必须在 Build()
   // 之前定, 而 Build() 会把 raw_reader 移走 —— 自己持一份 metadata 保生命周期.
-  const std::shared_ptr<parquet::FileMetaData> md =
+  const std::shared_ptr<::parquet::FileMetaData> md =
       builder.raw_reader()->metadata();
-  const parquet::SchemaDescriptor *schema = md->schema();
+  const ::parquet::SchemaDescriptor *schema = md->schema();
 
-  parquet::ArrowReaderProperties props;
+  ::parquet::ArrowReaderProperties props;
   for (const std::string &name : dict_columns) {
     int i = schema->ColumnIndex(name);
-    assert(i >= 0 && "pq::read_table: dict_columns 里的列不存在");
+    assert(i >= 0 && "parquet::read_table: dict_columns 里的列不存在");
     props.set_read_dictionary(i, true);
   }
   builder.properties(props);
   builder.memory_pool(arrow::default_memory_pool());
 
   auto reader_res = builder.Build();
-  assert(reader_res.ok() && "pq::read_table: 构造 reader 失败");
-  std::unique_ptr<parquet::arrow::FileReader> reader =
+  assert(reader_res.ok() && "parquet::read_table: 构造 reader 失败");
+  std::unique_ptr<::parquet::arrow::FileReader> reader =
       std::move(reader_res).ValueOrDie();
 
   arrow::Result<std::shared_ptr<arrow::Table>> t_res;
@@ -67,12 +67,12 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
     indices.reserve(columns.size());
     for (const std::string &name : columns) {
       int i = schema->ColumnIndex(name);
-      assert(i >= 0 && "pq::read_table: 请求的列不存在");
+      assert(i >= 0 && "parquet::read_table: 请求的列不存在");
       indices.push_back(i);
     }
     t_res = reader->ReadTable(indices);
   }
-  assert(t_res.ok() && "pq::read_table: ReadTable 失败");
+  assert(t_res.ok() && "parquet::read_table: ReadTable 失败");
   return std::move(t_res).ValueOrDie();
 }
 
@@ -82,19 +82,19 @@ void write_table_atomic(const fs::path &path,
   base::TmpFile f(path); // arrow 另开一个 fd 写同一 tmp, 落实 (fdatasync 按 inode) / 换上归 f
 
   auto out_res = arrow::io::FileOutputStream::Open(f.tmp().string());
-  assert(out_res.ok() && "pq::write_table_atomic: tmp 无法打开");
-  auto props = parquet::WriterProperties::Builder()
+  assert(out_res.ok() && "parquet::write_table_atomic: tmp 无法打开");
+  auto props = ::parquet::WriterProperties::Builder()
                    .compression(arrow::Compression::ZSTD)
                    ->compression_level(3)
                    ->build();
   // chunk_size 须 > 0 (0 行表写 1 个空 row group).
-  auto st = parquet::arrow::WriteTable(*t, arrow::default_memory_pool(),
-                                       out_res.ValueOrDie(),
-                                       std::max<std::int64_t>(t->num_rows(), 1),
-                                       props);
-  assert(st.ok() && "pq::write_table_atomic: WriteTable 失败");
+  auto st = ::parquet::arrow::WriteTable(*t, arrow::default_memory_pool(),
+                                         out_res.ValueOrDie(),
+                                         std::max<std::int64_t>(t->num_rows(), 1),
+                                         props);
+  assert(st.ok() && "parquet::write_table_atomic: WriteTable 失败");
   [[maybe_unused]] const arrow::Status closed = out_res.ValueOrDie()->Close();
-  assert(closed.ok() && "pq::write_table_atomic: tmp 关不上");
+  assert(closed.ok() && "parquet::write_table_atomic: tmp 关不上");
   f.done();
 }
 
@@ -113,7 +113,7 @@ void append_table_atomic(const fs::path &path,
   }
   auto old = read_table(path);
   auto res = arrow::ConcatenateTables({old, t});
-  assert(res.ok() && "pq::append_table_atomic: schema 不一致");
+  assert(res.ok() && "parquet::append_table_atomic: schema 不一致");
   write_table_atomic(path, res.ValueOrDie());
 }
 
@@ -161,37 +161,37 @@ inline std::int32_t sv_to_yyyymmdd(std::string_view s) {
 } // namespace
 
 std::int32_t max_yyyymmdd(const fs::path &path, const std::string &column) {
-  const std::unique_ptr<parquet::ParquetFileReader> r =
-      parquet::ParquetFileReader::OpenFile(path.string(), /*memory_map=*/true);
-  const std::shared_ptr<parquet::FileMetaData> md = r->metadata();
+  const std::unique_ptr<::parquet::ParquetFileReader> r =
+      ::parquet::ParquetFileReader::OpenFile(path.string(), /*memory_map=*/true);
+  const std::shared_ptr<::parquet::FileMetaData> md = r->metadata();
   const int c = md->schema()->ColumnIndex(column);
-  assert(c >= 0 && "pq::max_yyyymmdd: 列不存在");
-  const parquet::ColumnDescriptor *d = md->schema()->Column(c);
-  const bool ts = d->physical_type() == parquet::Type::INT64 && d->logical_type()->is_timestamp();
-  assert((ts || (d->physical_type() == parquet::Type::BYTE_ARRAY && d->logical_type()->is_string())) &&
-         "pq::max_yyyymmdd: 列类型须为 timestamp / string");
-  assert((!ts || static_cast<const parquet::TimestampLogicalType &>(*d->logical_type()).time_unit() ==
-                     parquet::LogicalType::TimeUnit::NANOS) &&
-         "pq::max_yyyymmdd: timestamp 须为 ns");
+  assert(c >= 0 && "parquet::max_yyyymmdd: 列不存在");
+  const ::parquet::ColumnDescriptor *d = md->schema()->Column(c);
+  const bool ts = d->physical_type() == ::parquet::Type::INT64 && d->logical_type()->is_timestamp();
+  assert((ts || (d->physical_type() == ::parquet::Type::BYTE_ARRAY && d->logical_type()->is_string())) &&
+         "parquet::max_yyyymmdd: 列类型须为 timestamp / string");
+  assert((!ts || static_cast<const ::parquet::TimestampLogicalType &>(*d->logical_type()).time_unit() ==
+                     ::parquet::LogicalType::TimeUnit::NANOS) &&
+         "parquet::max_yyyymmdd: timestamp 须为 ns");
   std::int32_t out = 0;
   for (int g = 0; g < md->num_row_groups(); ++g) {
-    const std::unique_ptr<parquet::ColumnChunkMetaData> cc = md->RowGroup(g)->ColumnChunk(c);
+    const std::unique_ptr<::parquet::ColumnChunkMetaData> cc = md->RowGroup(g)->ColumnChunk(c);
     if (cc->num_values() == 0)
       continue;
-    assert(cc->is_stats_set() && "pq::max_yyyymmdd: 缺列统计");
-    const std::shared_ptr<parquet::Statistics> st = cc->statistics();
+    assert(cc->is_stats_set() && "parquet::max_yyyymmdd: 缺列统计");
+    const std::shared_ptr<::parquet::Statistics> st = cc->statistics();
     if (!st->HasMinMax()) {
-      assert(st->null_count() == cc->num_values() && "pq::max_yyyymmdd: 有值却无 min/max");
+      assert(st->null_count() == cc->num_values() && "parquet::max_yyyymmdd: 有值却无 min/max");
       continue;
     }
     std::int32_t m = 0;
     if (ts) {
-      m = ns_to_yyyymmdd(std::static_pointer_cast<parquet::Int64Statistics>(st)->max());
+      m = ns_to_yyyymmdd(std::static_pointer_cast<::parquet::Int64Statistics>(st)->max());
     } else {
-      const parquet::ByteArray &b = std::static_pointer_cast<parquet::ByteArrayStatistics>(st)->max();
+      const ::parquet::ByteArray &b = std::static_pointer_cast<::parquet::ByteArrayStatistics>(st)->max();
       m = sv_to_yyyymmdd(std::string_view(reinterpret_cast<const char *>(b.ptr), b.len));
     }
-    assert(m > 0 && "pq::max_yyyymmdd: 统计 max 非 YYYYMMDD");
+    assert(m > 0 && "parquet::max_yyyymmdd: 统计 max 非 YYYYMMDD");
     out = std::max(out, m);
   }
   return out;
@@ -369,4 +369,4 @@ DictCol TableView::dict_col(std::string_view name) const {
   return DictCol(c->chunk(0));
 }
 
-} // namespace base::pq
+} // namespace base::parquet

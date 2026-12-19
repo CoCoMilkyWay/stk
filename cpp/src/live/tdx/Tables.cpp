@@ -138,7 +138,7 @@ std::vector<Deal> deals(base::Ymd from, base::Ymd end) {
 }
 
 // 信用资产 c → 信用账户
-Account acct_of(const std::map<std::string, std::string> &c) {
+Account account_of(const std::map<std::string, std::string> &c) {
   Account a;
   a.assets = asset_val(c, "担保资产");
   a.debt = asset_val(c, "负债总额");
@@ -146,15 +146,15 @@ Account acct_of(const std::map<std::string, std::string> &c) {
   a.avail = asset_val(c, "可用保证金");
   a.cash = asset_val(c, "现金资产");
   a.rate = asset_val(c, "融资年利率");
-  trace::ev("acct", {{"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}});
+  trace::ev("account", {{"assets", a.assets}, {"debt", a.debt}, {"net", a.net}, {"avail", a.avail}, {"cash", a.cash}});
   return a;
 }
 
 } // namespace
 
 Snapshot reads() {
-  auto [fills, pos, pends, debts, assets] = read(kReads);
-  return {std::move(fills), std::move(pos), std::move(pends), std::move(debts), acct_of(assets)};
+  auto [fills, positions, pendings, debts, assets] = read(kReads);
+  return {std::move(fills), std::move(positions), std::move(pendings), std::move(debts), account_of(assets)};
 }
 
 Terms terms() {

@@ -57,7 +57,7 @@ size_t last_level(TierId tier) {
 
 size_t level_col(TierId tier, size_t lvl, std::string_view code, std::optional<ts::TfId> tf) {
   const LevelInfo &L = level_info(tier, lvl);
-  for (size_t i = 0; i < L.field_count; ++i)
+  for (size_t i = 0; i < L.n_fields; ++i)
     if (code == L.fields[i].code) {
       assert((!tf || L.fields[i].ts_tf == *tf) && "列的落盘变换与读法不符");
       return i;
@@ -101,12 +101,12 @@ struct TierCode {
 constexpr size_t field_total(const TierLevels &L) {
   size_t n = 0;
   for (const LevelInfo &l : L)
-    n += l.fields ? l.field_count : 0;
+    n += l.fields ? l.n_fields : 0;
   return n;
 }
 constexpr void collect(const TierLevels &L, uint8_t tier, TierCode *out, size_t &n) {
   for (const LevelInfo &l : L)
-    for (size_t i = 0; l.fields && i < l.field_count; ++i) {
+    for (size_t i = 0; l.fields && i < l.n_fields; ++i) {
       const FeatureDataType k = l.fields[i].kind;
       out[n++] = {base::hash::fnv(base::hash::kFnv, l.fields[i].code), tier, k == FeatureDataType::TS || k == FeatureDataType::CS, l.fields[i].code};
     }

@@ -31,19 +31,19 @@ namespace features::lob::book {
 //========================================================================================
 
 // 订单簿还原引擎配置
-static constexpr size_t kCacheLineSize = 64;
+inline constexpr size_t kCacheLineSize = 64;
 
 // 基本类型
 using Price = uint16_t;
 using Quantity = int32_t; // 带符号 (抵扣模型要负量)
 using OrderId = uint32_t;
 
-static constexpr uint32_t kPriceRangeSize = static_cast<uint32_t>(UINT16_MAX) + 1; // 0-65535
+inline constexpr uint32_t kPriceRangeSize = static_cast<uint32_t>(UINT16_MAX) + 1; // 0-65535
 
 // 价位下标空间的两端: 低端 [1, kLobDepth] 与高端 [kHighSentinelBegin, kPriceRangeSize-1] 是
 // 构造期哨兵价位 (垫满盘口, 见 init_sentinel_levels) + 编码期停靠价位 (离盘口无穷远的报价, 见
 // orders::Encoder::park_price); 下标 0 是市价单 / 占位价位. 三者都不是真实价位.
-static constexpr Price kHighSentinelBegin = static_cast<Price>(kPriceRangeSize - 1 - data::orders::kLobDepth);
+inline constexpr Price kHighSentinelBegin = static_cast<Price>(kPriceRangeSize - 1 - data::orders::kLobDepth);
 constexpr bool is_real_level(Price index) { return index > data::orders::kLobDepth && index < kHighSentinelBegin; }
 
 // 设计理念: 抵扣模型 + Order迁移机制 + 增量depth维护
@@ -70,7 +70,7 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //
 // 3. Level: 价格价位聚合 (16 字节, 不持有委托队列)
 //    - Quantity net_quantity: 该价位 qty 之和 (正=买压, 负=卖压)
-//    - uint32_t order_count: 该价位委托数
+//    - uint32_t n_orders: 该价位委托数
 //    - operations: attach(q), detach(q), adjust(delta)
 //
 // 4. Order: 委托 (32 字节, 存于 order_table_ 槽内)
@@ -291,22 +291,22 @@ struct alignas(16) Level {
   Price price; // 价位下标 (非绝对价, 见 LOB_Feature::price_base)
   uint16_t padding_ = 0;
   Quantity net_quantity = 0; // 该价位委托 qty 之和 (SIGNED: + 买压, - 卖压; 抵扣模型下可反号)
-  uint32_t order_count = 0;  // 该价位委托数 (涨跌停封板可达十万级, 16 位不够)
+  uint32_t n_orders = 0;     // 该价位委托数 (涨跌停封板可达十万级, 16 位不够)
 
   explicit Level(Price p) : price(p) {}
 
   HOT_INLINE void attach(Quantity q) {
-    ++order_count;
+    ++n_orders;
     net_quantity += q;
   }
   HOT_INLINE void detach(Quantity q) {
-    assert(order_count > 0 && "Level::detach: 空价位");
-    --order_count;
+    assert(n_orders > 0 && "Level::detach: 空价位");
+    --n_orders;
     net_quantity -= q;
   }
   HOT_INLINE void adjust(Quantity delta) { net_quantity += delta; }
 
-  HOT_INLINE bool empty() const { return order_count == 0; }
+  HOT_INLINE bool empty() const { return n_orders == 0; }
   HOT_INLINE bool has_visible_quantity() const { return net_quantity != 0; }
 };
 static_assert(sizeof(Level) == 16, "Level 应为 16 字节 (4 价位一缓存行)");

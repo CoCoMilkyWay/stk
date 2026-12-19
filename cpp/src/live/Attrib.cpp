@@ -30,13 +30,13 @@ void add(Bal &b, const std::string &c, int64_t d) {
 
 std::string whole(const Snapshot &s) {
   double mv = 0;
-  for (const Position &h : s.pos.list) {
+  for (const Position &h : s.positions.list) {
     if (!synced(h, s.fills.by_code.find(h.code)))
       return strf("%s 的今买 / 今卖与当日成交对不上 (两问之间又有成交)", h.code.c_str());
     mv += h.market_value;
   }
-  const double gap = s.acct.cash + mv - s.acct.assets;
-  if (std::abs(gap) > kWhole * std::max(s.acct.assets, 1.0))
+  const double gap = s.account.cash + mv - s.account.assets;
+  if (std::abs(gap) > kWhole * std::max(s.account.assets, 1.0))
     return strf("现金 + 持仓市值与担保资产差 %.0f 元 (疑为持仓读漏)", gap);
   return {};
 }
@@ -61,9 +61,9 @@ double Split::fin_of(const std::string &c) const {
 }
 
 Split split(const Snapshot &s, std::span<const Bal *const> theo, const std::set<std::string> &lock) {
-  Split o{.acct = rebal::now_of(s)};
+  Split o{.account = rebal::now_of(s)};
   Bal bal;
-  for (const Position &h : s.pos.list) {
+  for (const Position &h : s.positions.list) {
     if (h.balance <= 0)
       continue;
     bal[h.code] = h.balance;

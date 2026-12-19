@@ -59,8 +59,8 @@ namespace features::app {
 //   槽位 = 池轴下标; AssetLine.asset 存全局轴下标 (UI 查 items 用; stat_lines 与 lines 同轴, 查 lines).
 // ============================================================================
 
-static constexpr size_t kTfMinStatSamples = 20; // 单段 ADF/KPSS 的最少有效样本
-static constexpr size_t kTfMaxLag = 40;         // 单段 ACF/PACF 最大滞后 (样本 = 网格行); 需有效样本 ≥ 4×lag (段太短的层不出 ACF)
+inline constexpr size_t kTfMinStatSamples = 20; // 单段 ADF/KPSS 的最少有效样本
+inline constexpr size_t kTfMaxLag = 40;         // 单段 ACF/PACF 最大滞后 (样本 = 网格行); 需有效样本 ≥ 4×lag (段太短的层不出 ACF)
 
 struct Transform : base::Published {
   static constexpr const char *kName = "TransformWorker";

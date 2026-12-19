@@ -55,16 +55,16 @@ namespace features::app {
 //             切走 Tab → 只中断, 内存与 worker 保留; 切回 Tab → 自动重算; 切出 Features 任务 → clear() 整体释放.
 // ============================================================================
 
-static constexpr size_t kMinSamples = 1000; // 全局 sketch 达到此样本数才作 W2 参考
-static constexpr int kW2Deciles = 19;       // W2 用的分位点: 5%, 10%, ..., 95%
+inline constexpr size_t kMinSamples = 1000; // 全局 sketch 达到此样本数才作 W2 参考
+inline constexpr int kW2Deciles = 19;       // W2 用的分位点: 5%, 10%, ..., 95%
 
 // 总样本预算: 超出则洗牌后截断天数 (洗牌不锁星期). 分批后平面只存一批,
 // 内存不约束天数 —— 这个预算只是总扫描/IO 时长的旋钮, 5 年 × 5000 资产在预算内全量.
-static constexpr size_t kMaxTotalSamples = size_t(2) << 30;
+inline constexpr size_t kMaxTotalSamples = size_t(2) << 30;
 
 // 日内桶: 按时钟 10 分钟对齐 (09:15-09:19 单独一桶 = 集合竞价; 午休不跨桶), 共 kTodBins 个.
 // 桶键 = 时钟分钟 / 10, 上下午各自连续编号 → 槽位紧凑无空洞.
-static constexpr size_t kTodBinMinutes = 10;
+inline constexpr size_t kTodBinMinutes = 10;
 constexpr size_t tod_bin_of(size_t t_min) {
   const size_t key = static_cast<size_t>(L_1min_to_clock(t_min) / 60) / kTodBinMinutes;
   constexpr size_t key_am0 = rule::aclock::kOpenCall / 60 / kTodBinMinutes;
@@ -72,7 +72,7 @@ constexpr size_t tod_bin_of(size_t t_min) {
   constexpr size_t key_pm0 = rule::aclock::kPmOpen / 60 / kTodBinMinutes;
   return t_min < kMorningMinutes ? key - key_am0 : n_am + key - key_pm0;
 }
-static constexpr size_t kTodBins = tod_bin_of(kTradeMinutesPerDay - 1) + 1;
+inline constexpr size_t kTodBins = tod_bin_of(kTradeMinutesPerDay - 1) + 1;
 static_assert(tod_bin_of(0) == 0 && tod_bin_of(kMorningMinutes) == tod_bin_of(kMorningMinutes - 1) + 1);
 // 桶首分钟 (L_1min 下标) → UI 标签 "HH:MM"
 constexpr std::array<uint16_t, kTodBins> make_tod_bin_start() {
@@ -88,7 +88,7 @@ constexpr size_t tod_bin_of_row(size_t lvl, size_t t) { return tod_bin_of(L_sec_
 // 聚合槽 (月/星期/日内/全局) 的目标样本量. KLL 的分位误差 ε≈1/k 只由容量决定, 与样本数
 // 无关 —— 5 年全市场灌进去的几亿样本, 最终也只存下 k·log2(n/k) ≈ 1 万个点, 早已饱和.
 // 所以按总量自适应 stride 抽到这个量级即可, 图上看不出差别. 每资产的资产槽仍吃全量.
-static constexpr size_t kAggTargetSamples = size_t(32) << 20; // 32M
+inline constexpr size_t kAggTargetSamples = size_t(32) << 20; // 32M
 
 struct Distribution : base::Published {
   static constexpr const char *kName = "DistributionWorker";

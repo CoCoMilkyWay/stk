@@ -69,8 +69,8 @@ namespace features::store {
 
 // 某档某层一天张量字节数 [T][F][A] (档缺的层 F = 0 → 0)
 template <class T>
-constexpr size_t store_level_bytes(size_t lvl, size_t num_assets) {
-  return T::kLevels[lvl].rows * T::kLevels[lvl].field_count * num_assets * sizeof(feature_storage_t);
+constexpr size_t store_level_bytes(size_t lvl, size_t n_assets) {
+  return T::kLevels[lvl].rows * T::kLevels[lvl].n_fields * n_assets * sizeof(feature_storage_t);
 }
 
 // 日 d 的张量 (定占 slots_[d % P]): 三个单调日序号 (单写者) + 资产计数; reset 不动序号
@@ -79,7 +79,7 @@ struct Slot {
   std::atomic<size_t> free_day{0};                  // 本格下一个可服务的日 (init = 格号; io_close 置 d + P)
   std::atomic<size_t> ts_day{SIZE_MAX};             // 本格最近计满全轴的日
   std::atomic<size_t> cs_day{SIZE_MAX};             // 本格最近截面写完的日
-  std::atomic<uint32_t> assets_done{0};             // 本日已写完的资产数 (== num_assets ⇒ 置 ts_day)
+  std::atomic<uint32_t> assets_done{0};             // 本日已写完的资产数 (== n_assets ⇒ 置 ts_day)
   feature_storage_t *data[kLevelCount] = {nullptr}; // 每层 [T][F][A]; 档缺的层 nullptr
 
   // 张量按 2MB 对齐并 madvise(MADV_HUGEPAGE): 透明大页是普通匿名内存,
@@ -90,23 +90,23 @@ struct Slot {
   // 踩 F 个不同页, dTLB 压力大; 2M 页覆盖整列邻域, miss 显著减少.
   static constexpr size_t kHugePage = 2ull * 1024 * 1024;
   // aligned_alloc 要求 size 是 alignment 的整数倍; 每层最多多占 <2MB
-  static size_t level_alloc_bytes(size_t lvl, size_t num_assets) {
-    return (store_level_bytes<T>(lvl, num_assets) + kHugePage - 1) / kHugePage * kHugePage;
+  static size_t level_alloc_bytes(size_t lvl, size_t n_assets) {
+    return (store_level_bytes<T>(lvl, n_assets) + kHugePage - 1) / kHugePage * kHugePage;
   }
   // 一格实占字节 (内存预算按它)
-  static size_t bytes(size_t num_assets) {
+  static size_t bytes(size_t n_assets) {
     size_t s = 0;
     for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       if (T::has(lvl))
-        s += level_alloc_bytes(lvl, num_assets);
+        s += level_alloc_bytes(lvl, n_assets);
     return s;
   }
 
-  void allocate(size_t num_assets) {
+  void allocate(size_t n_assets) {
     for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
       if (!T::has(lvl))
         continue;
-      const size_t aligned_bytes = level_alloc_bytes(lvl, num_assets);
+      const size_t aligned_bytes = level_alloc_bytes(lvl, n_assets);
       data[lvl] = static_cast<feature_storage_t *>(aligned_alloc(kHugePage, aligned_bytes));
 #if defined(__linux__)
       madvise(data[lvl], aligned_bytes, MADV_HUGEPAGE);
@@ -115,19 +115,19 @@ struct Slot {
     }
   }
 
-  void reset(size_t num_assets) {
+  void reset(size_t n_assets) {
     for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       if (T::has(lvl))
-        std::memset(data[lvl], 0, store_level_bytes<T>(lvl, num_assets));
+        std::memset(data[lvl], 0, store_level_bytes<T>(lvl, n_assets));
     assets_done.store(0, std::memory_order_relaxed);
   }
 
   // ← 库 lib 日 d 的日文件 (逐层整层; 续算 seed 的尾窗日 / 实盘的库末日同一份). 读不回 = 库被改过 (清单与日文件不符) → 断言
-  void load(LibId lib, base::Ymd d, size_t num_assets, std::uint64_t axis_hash) {
+  void load(LibId lib, base::Ymd d, size_t n_assets, std::uint64_t axis_hash) {
     DayFile::Scratch s;
     for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       if (T::has(lvl)) {
-        [[maybe_unused]] const DayFile::Status st = DayFile::read_layer(lib_day_file(lib, d, lvl), T::kLevels[lvl], data[lvl], num_assets, axis_hash, s);
+        [[maybe_unused]] const DayFile::Status st = DayFile::read_layer(lib_day_file(lib, d, lvl), T::kLevels[lvl], data[lvl], n_assets, axis_hash, s);
         assert(st == DayFile::Status::Ok && "日文件读不回");
       }
   }
@@ -162,14 +162,14 @@ public:
   static constexpr size_t feed_cells(size_t slots) { return slots + kPrefetchLead + 1; }
   static constexpr size_t kNone = SIZE_MAX; // 序号空值 (未备源 / 未计满 / 未截面)
 
-  Ring(size_t num_assets, size_t slots)
-      : num_assets_(num_assets), P_(slots), F_(feed_cells(slots)), pf_day_(F_) {
+  Ring(size_t n_assets, size_t slots)
+      : n_assets_(n_assets), P_(slots), F_(feed_cells(slots)), pf_day_(F_) {
     for (std::atomic<size_t> &m : pf_day_)
       m.store(kNone, std::memory_order_relaxed);
   }
   virtual ~Ring() = default;
 
-  const size_t num_assets_;                     // A 维 = 档 A 轴大小 (张量/落盘/流控全按它)
+  const size_t n_assets_;                       // A 维 = 档 A 轴大小 (张量/落盘/流控全按它)
   const size_t P_;                              // 张量环深 (启动一次定死)
   const size_t F_;                              // 源格数
   std::vector<std::atomic<size_t>> pf_day_;     // [F] 各源格最近备好的日 (kNone = 未备过; 单写者 = 日 d % F 归第 d % K_pf 个预取核)
@@ -196,7 +196,7 @@ public:
   bool pf_ready(size_t d) const { return pf_day_[feed_cell(d)].load(std::memory_order_acquire) == d; }
 
   // ===== QUERY API (仪表盘) =====
-  size_t query_A() const { return num_assets_; }
+  size_t query_A() const { return n_assets_; }
   size_t query_slots() const { return P_; }
   size_t query_pf_done() const { return pf_done_.load(std::memory_order_relaxed); }
   size_t query_cs_done() const { return cs_done_.load(std::memory_order_relaxed); }
@@ -214,7 +214,7 @@ public:
   using Day = Handle<T>;
 
 private:
-  static constexpr size_t level_bytes(size_t lvl, size_t num_assets) { return store_level_bytes<T>(lvl, num_assets); }
+  static constexpr size_t level_bytes(size_t lvl, size_t n_assets) { return store_level_bytes<T>(lvl, n_assets); }
 
   const std::uint64_t axis_hash_; // A 轴指纹 (PoolAxis::hash), 落进每个特征文件头
   const LibId lib_;
@@ -223,12 +223,12 @@ private:
   std::vector<std::unique_ptr<Slot>> slots_;
 
   Slot &slot(size_t d) const { return *slots_[d % P_]; }
-  Day day_at(size_t d) const { return {&slot(d), num_assets_, d}; }
+  Day day_at(size_t d) const { return {&slot(d), n_assets_, d}; }
 
-  static std::unique_ptr<Slot> make_slot(size_t num_assets) {
+  static std::unique_ptr<Slot> make_slot(size_t n_assets) {
     auto s = std::make_unique<Slot>();
-    s->allocate(num_assets);
-    s->reset(num_assets); // memset 清零 = 坐实物理页 + 空闲态不变量: 拿来即写
+    s->allocate(n_assets);
+    s->reset(n_assets); // memset 清零 = 坐实物理页 + 空闲态不变量: 拿来即写
     return s;
   }
 
@@ -248,18 +248,18 @@ private:
   }
 
 public:
-  // num_assets: 档 A 轴大小; axis_hash: PoolAxis::hash, 写进每个
+  // n_assets: 档 A 轴大小; axis_hash: PoolAxis::hash, 写进每个
   // 特征文件头锁定"列 → 资产"映射 (读端从同一 store::Lib 推导同一轴比对).
   // slots = 环深 P (启动时按内存预算一次定死, 见 features/compute/Pipeline.hpp)
-  Store(size_t num_assets, std::uint64_t axis_hash, LibId lib, size_t slots)
-      : Ring(num_assets, slots),
+  Store(size_t n_assets, std::uint64_t axis_hash, LibId lib, size_t slots)
+      : Ring(n_assets, slots),
         axis_hash_(axis_hash), lib_(lib), slots_(slots) {
-    assert(num_assets_ >= 1 && "A 轴为空");
+    assert(n_assets_ >= 1 && "A 轴为空");
     // 只建目录, 不清库: 清库/重算是调用方的显式决定 (回测全量重算见
     // ComputeService), 构造副作用会让实盘复用 store 时误删历史特征.
     disk::ensure(disk::Lib, lib_key(lib_));
 
-    const size_t bytes_per_day = Slot::bytes(num_assets);
+    const size_t bytes_per_day = Slot::bytes(n_assets);
     std::cout << "\n=== Feature Store Tensor Pool (" << tier_name(T::kId) << ") ===\n";
 
     // 各维明细
@@ -272,7 +272,7 @@ public:
       if (!T::has(lvl))
         continue;
       const auto &L = T::kLevels[lvl];
-      printf("  %-*s [T=%4zu][F=%4zu][A=%5zu] = %7.2f MB\n", name_w, L.level_name, L.rows, L.field_count, num_assets, level_bytes(lvl, num_assets) / (1024.0 * 1024.0));
+      printf("  %-*s [T=%4zu][F=%4zu][A=%5zu] = %7.2f MB\n", name_w, L.level_name, L.rows, L.n_fields, n_assets, level_bytes(lvl, n_assets) / (1024.0 * 1024.0));
     }
 
     printf("\nPer-day tensor: %.2f MB | %zu slots = %.2f GB\n",
@@ -285,7 +285,7 @@ public:
     std::atomic<size_t> progress_counter{0};
     base::exec::ForkJoin ex(base::exec::fit(slots));
     ex.tasks(static_cast<int>(slots), [&](int i, int) {
-      slots_[static_cast<size_t>(i)] = make_slot(num_assets_);
+      slots_[static_cast<size_t>(i)] = make_slot(n_assets_);
       slots_[static_cast<size_t>(i)]->free_day.store(static_cast<size_t>(i), std::memory_order_relaxed); // 格 i 先服务日 i
       const size_t completed = ++progress_counter;
       std::cout << "  " << completed << "/" << slots << " slots\r" << std::flush;
@@ -303,7 +303,7 @@ public:
   void seed(std::span<const base::Ymd> dates) {
     assert(!dates.empty() && dates.size() < P_ && "seed: 只在管线启动前填尾窗");
     base::exec::ForkJoin ex(base::exec::fit(dates.size()));
-    ex.tasks(static_cast<int>(dates.size()), [&](int d, int) { slot(static_cast<size_t>(d)).load(lib_, dates[static_cast<size_t>(d)], num_assets_, axis_hash_); });
+    ex.tasks(static_cast<int>(dates.size()), [&](int d, int) { slot(static_cast<size_t>(d)).load(lib_, dates[static_cast<size_t>(d)], n_assets_, axis_hash_); });
   }
 
   // ===== PF: 源格复用流控 =====
@@ -326,7 +326,7 @@ public:
     Slot &s = slot(d);
     const size_t f = s.free_day.load(std::memory_order_acquire);
     assert(f <= d && "ts_try_open: 日 d 已落盘 (调度侧日序乱)");
-    return f == d ? Day{&s, num_assets_, d} : Day{};
+    return f == d ? Day{&s, n_assets_, d} : Day{};
   }
 
   // 一个 (asset, d) 写完. 计数攒齐全轴 (池轴) 后置 ts_day = d: 放行 CS, 并让源格 d % F
@@ -335,8 +335,8 @@ public:
   void ts_close(const Day &day) {
     assert(day);
     const uint32_t prev = day.slot->assets_done.fetch_add(1, std::memory_order_release);
-    assert(prev < num_assets_ && "ts_close: 计数超过派活资产数 (重复计?)");
-    if (prev + 1 == num_assets_) {
+    assert(prev < n_assets_ && "ts_close: 计数超过派活资产数 (重复计?)");
+    if (prev + 1 == n_assets_) {
       day.slot->ts_day.store(day.d, std::memory_order_release);
       base::log::log("store", "ts_day_done: d=" + std::to_string(day.d));
     }
@@ -353,7 +353,7 @@ public:
     if (t != d)
       return {};
     assert(s.cs_day.load(std::memory_order_relaxed) != d && "cs_try_open: 本日已截面 (日序乱)");
-    return Day{&s, num_assets_, d};
+    return Day{&s, n_assets_, d};
   }
 
   // 截面跨日读 (粗层 as-of 落到前一交易日): 日 d−1 句柄, 只读 TS / 元列 (d−1 的截面 / 标签可能还在写).
@@ -386,7 +386,7 @@ public:
       return {};
     const size_t next = slot(d + 1).cs_day.load(std::memory_order_acquire);
     if (last || (next != kNone && next >= d + 1))
-      return Day{&s, num_assets_, d};
+      return Day{&s, n_assets_, d};
     return {};
   }
 
@@ -394,7 +394,7 @@ public:
   // release 与 ts_try_open 的 acquire 配对 (清零先于复用); 本格下一个服务日固定是 d + P.
   void io_close(const Day &day) {
     assert(day && day.slot->free_day.load(std::memory_order_relaxed) == day.d && "io_close: 日序乱");
-    day.slot->reset(num_assets_);
+    day.slot->reset(n_assets_);
     day.slot->free_day.store(day.d + P_, std::memory_order_release);
     refresh_io_done();
     base::log::log("store", "io_close: d=" + std::to_string(day.d));
@@ -450,12 +450,12 @@ template <size_t LVL, class T>
   assert(d.slot && d.slot->data[LVL] && "ts_row: day not open");
   assert(t < T::kLevels[LVL].rows && "time index out of bounds");
   assert(a < d.A && "asset index out of bounds");
-  return d.slot->data[LVL] + (t * T::kLevels[LVL].field_count) * d.A + a;
+  return d.slot->data[LVL] + (t * T::kLevels[LVL].n_fields) * d.A + a;
 }
 
 template <size_t LVL, class T>
 [[gnu::always_inline]] inline void ts_write(const Handle<T> &d, size_t t, size_t field, size_t a, float value) {
-  assert(field < T::kLevels[LVL].field_count && "field index out of bounds");
+  assert(field < T::kLevels[LVL].n_fields && "field index out of bounds");
   ts_row<LVL>(d, t, a)[field * d.A] = value;
 }
 
@@ -471,8 +471,8 @@ template <size_t LVL, class T>
   static_assert(T::has(LVL), "该档没有这一层");
   assert(d.slot && d.slot->data[LVL] && "cs_col: day not open");
   assert(t < T::kLevels[LVL].rows && "time index out of bounds");
-  assert(field < T::kLevels[LVL].field_count && "field index out of bounds");
-  return d.slot->data[LVL] + (t * T::kLevels[LVL].field_count + field) * d.A;
+  assert(field < T::kLevels[LVL].n_fields && "field index out of bounds");
+  return d.slot->data[LVL] + (t * T::kLevels[LVL].n_fields + field) * d.A;
 }
 
 } // namespace features::store

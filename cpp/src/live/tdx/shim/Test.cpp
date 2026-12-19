@@ -63,9 +63,9 @@ std::string read() {
   const std::map<std::string, std::string> c = read_one<tables::Assets>();
   // 一趟并发直发的五表与逐表直发的行数相同 (应答按序号认问, 不串)
   const Snapshot r = tables::reads();
-  need(r.fills.rows.size() == f.rows.size() && r.pos.list.size() == pos.list.size() && r.pends.list.size() == o.list.size() && r.debts.list.size() == d.list.size(),
-       "并发直发 成交 %zu · 持仓 %zu · 挂单 %zu · 融资负债 %zu, 与逐表的不符", r.fills.rows.size(), r.pos.list.size(), r.pends.list.size(), r.debts.list.size());
-  return strf("成交 %zu · 持仓 %zu · 挂单 %zu · 融资负债 %zu · 信用资产 %zu 项 · 净资产 %.2f", f.rows.size(), pos.list.size(), o.list.size(), d.list.size(), c.size(), r.acct.net);
+  need(r.fills.rows.size() == f.rows.size() && r.positions.list.size() == pos.list.size() && r.pendings.list.size() == o.list.size() && r.debts.list.size() == d.list.size(),
+       "并发直发 成交 %zu · 持仓 %zu · 挂单 %zu · 融资负债 %zu, 与逐表的不符", r.fills.rows.size(), r.positions.list.size(), r.pendings.list.size(), r.debts.list.size());
+  return strf("成交 %zu · 持仓 %zu · 挂单 %zu · 融资负债 %zu · 信用资产 %zu 项 · 净资产 %.2f", f.rows.size(), pos.list.size(), o.list.size(), d.list.size(), c.size(), r.account.net);
 }
 
 // 已清仓仍负债 (现金还款的对象)
@@ -78,7 +78,7 @@ std::string debts() {
     s += strf("\n    %s %s %.2f", d->code.c_str(), d->name.c_str(), d->amount);
     sum += d->amount;
   }
-  return strf("负债 %zu 只 · 持仓 %zu 只 · 现金 %.2f · 负债 %.2f; 已清仓仍负债 %.2f:%s", r.debts.list.size(), r.pos.list.size(), r.acct.cash, r.acct.debt, sum, s.c_str());
+  return strf("负债 %zu 只 · 持仓 %zu 只 · 现金 %.2f · 负债 %.2f; 已清仓仍负债 %.2f:%s", r.debts.list.size(), r.positions.list.size(), r.account.cash, r.account.debt, sum, s.c_str());
 }
 
 // 账本一段 (资金流水与历史成交同窗), 逐 (日, 代码) 对上

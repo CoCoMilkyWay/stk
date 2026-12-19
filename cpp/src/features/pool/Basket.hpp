@@ -11,7 +11,7 @@
 #include "data/asset/Concept.hpp"      // concepts
 #include "data/fundamental/Derive.hpp" // kSw2021L1Count / NAMES
 #include "features/pool/Select.hpp"    // pool::Picks / Strip
-#include "features/store/Lib.hpp"      // pool_count / pool_def / kAllAPool / PoolMask
+#include "features/store/Lib.hpp"      // n_pools / pool_def / kAllAPool / PoolMask
 #include "rule/Members.hpp"
 
 #include <array>
@@ -137,7 +137,7 @@ void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float>
 
 inline BasketTable::BasketTable() {
   const data::asset::ConceptTable &ct = data::asset::concepts();
-  const size_t NP = pool_count() - 1, NC = ct.size();
+  const size_t NP = n_pools() - 1, NC = ct.size();
   lo_ = {0, NP, NP + kIndBaskets, NP + kIndBaskets + NC};
   hash_ = ct.hash ^ pool_hash() * base::hash::kGolden;
   key_.resize(size());

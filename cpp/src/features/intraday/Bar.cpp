@@ -298,7 +298,7 @@ std::string Bar::check() const {
       if (!bar::Tier::has(lvl))
         continue;
       const LevelInfo &L = bar::Tier::kLevels[lvl];
-      const size_t R = now ? closed(lvl) : level_valid_rows(lvl), F = L.field_count;
+      const size_t R = now ? closed(lvl) : level_valid_rows(lvl), F = L.n_fields;
       if (R == 0)
         continue;
       disk.assign(L.rows * F * A, feature_storage_t{});
@@ -344,9 +344,9 @@ std::string Bar::check() const {
 }
 
 const feature_storage_t *Bar::col(size_t lvl, size_t t, size_t f, size_t i) const {
-  assert(bar::Tier::has(lvl) && f < bar::Tier::kLevels[lvl].field_count && t < level_valid_rows(lvl) && i < days_.size());
+  assert(bar::Tier::has(lvl) && f < bar::Tier::kLevels[lvl].n_fields && t < level_valid_rows(lvl) && i < days_.size());
   assert((i + 1 < days_.size() || t < closed(lvl)) && "实盘: 该行今日尚未收");
-  return slots_[1 + i]->data[lvl] + (t * bar::Tier::kLevels[lvl].field_count + f) * A();
+  return slots_[1 + i]->data[lvl] + (t * bar::Tier::kLevels[lvl].n_fields + f) * A();
 }
 
 } // namespace features::intraday

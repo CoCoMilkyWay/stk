@@ -89,7 +89,7 @@ std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
   attach(data);
   const Context &ctx = *desk.ctx();
   assert(!ctx.leaves.empty() && !ctx.ops.empty() && "开会话前已查过有开放的本层叶与算子 (catalog::open_miss)");
-  system = std::make_shared<const std::string>(system_message(ctx, setup.gate, setup.ask));
+  system = std::make_shared<const std::string>(system_msg(ctx, setup.gate, setup.ask));
   disk::Key key = catalog::key(setup.sc, setup.test);
   key.stamp = disk::stamp_now();
   log.open(std::move(key), log_head(*this));
@@ -105,7 +105,7 @@ std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
 }
 
 std::string Mine::opening() const {
-  return setup.test ? test_message(setup.ask, setup.remark) : first_message(desk, notes_brief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
+  return setup.test ? test_msg(setup.ask, setup.remark) : first_msg(desk, notes_brief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
 }
 
 void Mine::load(const state::SharedData &data, const disk::Key &key) {
@@ -313,7 +313,7 @@ void Mine::advance() {
       continue;
     }
     const Budget::Left l = left();
-    post(sp.act ? result_message(*sp.act, step(), setup.test, l.text) : retry_message(sp.error, step()));
+    post(sp.act ? result_msg(*sp.act, step(), setup.test, l.text) : retry_msg(sp.error, step()));
     if (finished(timeline))
       return pause("agent 宣布挖完");
     if (invalid_run(timeline) >= kMaxRetries)

@@ -1,5 +1,5 @@
-// 行情的外盘一侧 (market::quote::kForeign; 与账户一侧 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 一日的核 (本轴交易日; 历史 / 当日同一核)
-//   + 侧专属件 (全史 = 各品种 24h 收盘序列 ForeignClocks ⇄ 当日 = 原始根 ForeignView; 都逐品种共享) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (外盘一路的发布线程)
+// 行情的外盘一类 (market::quote::kForeign; 与账户一类 Account.hpp 逐件对仗): 品种表 + 原始 1 分钟根 + 输入 + 一日的核 (本轴交易日; 历史 / 当日同一核)
+//   + 类专属件 (全史 = 各品种 24h 收盘序列 ForeignClocks ⇄ 当日 = 原始根 ForeignView; 都逐品种共享) + 全史 foreign_history (价格库 worker) ⇄ 当日 foreign_today (外盘一路的发布线程)
 //
 // 各级 K: 一品种一级一条 (1 / 5 / 15 / 30 / 60 分钟 K + 日 K; 新浪各给最近约 1023 根, 指数只给当日分时 + 日 K) = 盘上件 (ForeignRoute; 一品种一级一文件, 只并不删: 历史越跑越长);
 //   快照的暂根 (此刻所在分钟) 不进 K, 另随发布 (ForeignView::tick), 合成时盖同刻的 1 分钟根.
@@ -7,7 +7,7 @@
 //   锚点 = 各级由细到粗合并: 粗根只在较细的级于其前后一个跨度内都无点时才用 (分钟数据覆盖处日 K 不掺进来); 在途的根 (标号在此刻之后) 钉在此刻;
 //   现货市场 (foreign_fin) 的日 K 收 = 收盘竞价终值, 收盘时刻已过即钉在该刻 (同原根; 该刻有 1 分钟原根则只换其收);
 //   各槽: 1 分钟原根 (或快照的暂根) = 原样 (exact), 否则前后两锚点之间按墙钟线性插值; 首锚点之前 / 末锚点 (此刻) 之后无值.
-// 本轴的日 (外盘与 A 股各侧同一个 (日根 + 分钟根) 形, 只差所挂的轴; 行情各处照常读; 墙钟显示另读原始根):
+// 本轴的日 (外盘与 A 股各类同一个 (日根 + 分钟根) 形, 只差所挂的轴; 行情各处照常读; 墙钟显示另读原始根):
 //   品种挂的轴 (ForeignDef::axis) 的交易日 D = 其窗 [首槽起点, 末槽标号] 内的合成分钟: 槽 s = 标号处那一分的合成根 (无值 = 无根),
 //     段首之前那一分不在轴上 (竞价) 的原根并入段首槽;
 //     日根: 开 = 首个有根槽的开, 收 = 末个的收, 高 / 低 = 各根之极, 前收 = 上一个有根交易日的收; 额 0 (外盘不进资金流).
@@ -395,7 +395,7 @@ struct ForeignView {
 // 品种 k 自然日 d 的合成分钟 (见文件头; 无值 = nullptr)
 std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, base::Ymd d);
 
-// ---- 输入 (价格库请求的外盘侧; ⇄ AccountIn) ----
+// ---- 输入 (价格库请求的外盘类; ⇄ AccountIn) ----
 // 原始根 = 外盘一路的末份 (恒非空) + 各品种窗已过完的末个交易日 done; 价格库只认今天之前的根 (今天的随当日) ⇒
 //   往日根变的次数 past / 今天 / done 都相同即同一输入 (done 一日各轴换一次: 那时全史收进刚过完的日; 换日: 24h 收盘序列收进昨天)
 struct ForeignIn {
@@ -414,7 +414,7 @@ using RawOf = std::function<const RawDay *(base::Ymd)>;
 // 品种 k 本轴交易日 D 的日 → out (挂本轴; candle.date 0 = 窗内无根); 槽止于标号不晚于 to (墙钟绝对分; 历史 = 不限); ref = 前收 (0 = 未知)
 void foreign_day(size_t k, base::Ymd D, const RawOf &raw, double to, float ref, Day &out);
 
-// ---- 24h 收盘序列 (侧专属件, PriceView::extra.foreign; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏 / 走势列同一开关, 线一个形 Line24): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
+// ---- 24h 收盘序列 (类专属件, PriceView::extra.foreign; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏 / 走势列同一开关, 线一个形 Line24): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 inline double wall_abs(base::Ymd d, double m) { return static_cast<double>(base::to_days(d).time_since_epoch().count()) * kMinutes + m; }
 // 一品种的 24h 收盘序列 (价格库随全史一并出, 只含今天之前的自然日; 今天的取当日的合成分钟 ForeignView::now): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
@@ -456,7 +456,7 @@ struct Clock24 {
 inline constexpr int kLerpStep = 15;   // 24h 收盘序列里插值段的点距 [分] (< kHoldGap: 点间不补持平, 连成斜线)
 inline constexpr double kHoldGap = 30; // 相邻两点墙钟隔得超过此 [分] (休市 / 隔夜 / 午休): 前一点持平到后一点前一分
 // 24h 轴上的一条线 (叠加图 / NAV 主图 / 走势格同一形; 点仍记 A 股钟, 横轴由 Clock24 变换): 两个来处 —
-//   hold24 = A 股钟上的点列补休市持平 (A 股各侧 / 无行情键的线) ⇄ raw24 = 外盘原始根 (墙钟上本有的点, 再补持平); 灰段只经 gray24 出
+//   hold24 = A 股钟上的点列补休市持平 (A 股各类 / 无行情键的线) ⇄ raw24 = 外盘原始根 (墙钟上本有的点, 再补持平); 灰段只经 gray24 出
 //   点 j: x (A 股钟, 升序) / y; gray[j] = 其前一段该标的不交易 (0 = 交易, 否则灰画: kGrayIdle / kGrayHold); src[j] = 输入点下标 (补的持平点 = 其前一点)
 inline constexpr uint8_t kGrayIdle = 1; // 合成分钟的插值跨休市 (连着的同在一条直线上)
 inline constexpr uint8_t kGrayHold = 2; // 补的休市持平 (各自一段)
@@ -480,7 +480,7 @@ void gray24(std::span<const double> x, std::span<const double> y, std::span<cons
 void live24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::vector<double> &cx, std::vector<double> &cy);
 
 // ---- 全史 (价格库 worker; ⇄ account_history) ----
-// 全史的盘上件 (价格库持有; 段与个股 / 篮子两侧同一套 market/quote/Segment.hpp): output/run/market/foreign/ = head.bin + 段 (b<首日>.bin 封好的块 / d<日>.bin 单日段)
+// 全史的盘上件 (价格库持有; 段与个股 / 篮子两类同一套 market/quote/Segment.hpp): output/run/market/foreign/ = head.bin + 段 (b<首日>.bin 封好的块 / d<日>.bin 单日段)
 //   段日 = 北京自然日, 自 origin (首根 K 所在日的前一日) 起逐日接连; 段的行 = 品种 (键 = 品种表下标), 一格 = 本轴交易日 D 的日根 + 分钟根 (挂本轴, 槽数随品种);
 //   段尾附件 = 各品种各该自然日的 24h 收盘序列. 只存不再变的日 (窗全早于近日窗: D + 2 < 近日窗首日), 其后的日每趟现合;
 //   接续: 新过完的日逐日接一段单日段, 满 kMaxDays 日封块 (块界起且够一块的直写成块)

@@ -736,7 +736,7 @@ __global__ void __launch_bounds__(kCB) lr_mom(const LrArgs a, const uint8_t *gm,
       x[e] = static_cast<double>(pct[j][e]) - 0.5;
     for (int p = 0; p < n; ++p) {
       for (int q = p; q < n; ++q)
-        acc[lsq::tri_ix(p, q, n)] += x[p] * x[q];
+        acc[lsq::tri_index(p, q, n)] += x[p] * x[q];
       acc[lsq::tri(n) + p] += x[p] * x[n];
     }
   }

@@ -20,7 +20,9 @@ using namespace store;
 // 谱桶轴
 // ============================================================================
 
-static Preview::PsdAxis make_psd_axis(size_t level) {
+namespace {
+
+Preview::PsdAxis make_psd_axis(size_t level) {
   const size_t N = math::spectral::next_pow2(store::seg_rows(level)), K = N / 2;
   Preview::PsdAxis ax;
   ax.n = static_cast<uint32_t>(std::min(Preview::kPsdBins, K));
@@ -43,6 +45,8 @@ static Preview::PsdAxis make_psd_axis(size_t level) {
   }
   return ax;
 }
+
+} // namespace
 
 const Preview::PsdAxis &Preview::psd_axis(size_t level) {
   static const auto s = []<size_t... L>(std::index_sequence<L...>) {
@@ -247,10 +251,12 @@ const Preview::Cell &Preview::cell(TierId t, size_t level, size_t col) const {
   return t == spec.tier && level < kLevelCount && col < snap.cells[level].size() ? snap.cells[level][col] : kEmpty;
 }
 
+namespace {
+
 // 段序列缺口前向填充. 填 0 的问题: 水平量 (价格 ~10 元) 固定分钟槽缺 → 一根 −值 尖刺, 能量比特征自身
 // 波动大几个数量级, 平铺全谱盖掉谱形 (全表水平类特征长一个样). ffill 让缺口成平台 (零变动, 对谱中性),
 // 真实跳变仍在; 段首缺口用首个有效值回填. 调用方保证至少一个有效值
-static void ffill_seg(float *s, size_t n) {
+void ffill_seg(float *s, size_t n) {
   size_t t = 0;
   while (s[t] != s[t]) {
     ++t;
@@ -261,6 +267,8 @@ static void ffill_seg(float *s, size_t n) {
     if (s[t] != s[t])
       s[t] = s[t - 1];
 }
+
+} // namespace
 
 // ============================================================================
 // Run / Clear

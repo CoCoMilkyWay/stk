@@ -3,7 +3,7 @@
 //          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
 // 版式: 上 = 一对同形的卡 同步 ⇄ 核对 (标题 [状态] 注 · 操作行 = 按钮 + 进度条 · 3 × 2 读数), 下 = 表清单.
-// 表清单一道一组 (fundamental::kLaneDef: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪两路各一组 (A 股 ⇄ 外盘), 组头同形 = 名 [状态] 本轮 @ 时刻 · 说明;
+// 表清单一道一组 (fundamental::kLaneDefs: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪两路各一组 (A 股 ⇄ 外盘), 组头同形 = 名 [状态] 本轮 @ 时刻 · 说明;
 //   各组的表同一 ID (ImGui 同 ID 的表联动列宽) → 全页列对齐, 表头只在最上一份, 按 定义 / 落盘 / 核对 分组铺底色, 列的读法挂在表头悬停
 //   (各道 = SyncState::lanes: Update 各道并行 / 修复只走该表的道; 新浪当日两路 = 各一份 RouteStatus, 常驻轮询).
 // 静态元描述取自 fundamental::kSpecs, 动态状态取自与 kSpecs 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
@@ -239,13 +239,13 @@ void sync_card(const Ctx &cx, const state::TaskStatus &status) {
   kv_grid("##sync_kv", kKeys, [&](int i) {
     switch (i) {
     case 0:
-      built ? ImGui::Text("%s 只", base::thou(static_cast<double>(s.stock_count)).c_str()) : na();
+      built ? ImGui::Text("%s 只", base::thou(static_cast<double>(s.n_stocks)).c_str()) : na();
       break;
     case 1:
-      built ? ImGui::Text("%s 天", base::thou(static_cast<double>(s.trading_days_count)).c_str()) : na();
+      built ? ImGui::Text("%s 天", base::thou(static_cast<double>(s.n_trading_days)).c_str()) : na();
       break;
     case 2:
-      built ? ImGui::Text("%s 只", base::thou(static_cast<double>(s.factor_stock_count)).c_str()) : na();
+      built ? ImGui::Text("%s 只", base::thou(static_cast<double>(s.n_factor_stocks)).c_str()) : na();
       break;
     case 3:
       (built && s.date_range_start) ? ImGui::Text("%s ~ %s", base::dash(s.date_range_start).c_str(), base::dash(s.date_range_end).c_str()) : na();
@@ -572,7 +572,7 @@ void lane_group(const app::SyncState &state, fundamental::Lane l, float x) {
   std::string round;
   if (s.run != app::LaneRun::Idle)
     round = s.total == 0 ? "已到水位" : base::strf("%zu / %zu · %s 行", s.done, s.total, base::count(static_cast<double>(s.rows)).c_str());
-  group_head(fundamental::kLaneDef[l].name, x, st, round, s.time, fundamental::kLaneDef[l].desc);
+  group_head(fundamental::kLaneDefs[l].name, x, st, round, s.time, fundamental::kLaneDefs[l].desc);
 }
 
 // 当日一路的定义 (A 股 ⇄ 外盘, 下标 = market::quote::RouteId): 组名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外未收完) + 节拍的余话
@@ -622,7 +622,7 @@ void route_group(const RouteDef &d, const market::quote::RouteStatus *q, float x
 // 组头 [状态] 的起点: 竖条 + 各组名最宽 + 1 字
 float group_x() {
   float w = 0.0f;
-  for (const fundamental::LaneDef &d : fundamental::kLaneDef)
+  for (const fundamental::LaneDef &d : fundamental::kLaneDefs)
     w = std::max(w, ImGui::CalcTextSize(d.name).x);
   for (const RouteDef &d : kRouteDefs)
     w = std::max(w, ImGui::CalcTextSize(d.group).x);
@@ -643,9 +643,9 @@ state::TaskStatus sync_status(const app::DataHub &sm, const app::SyncService &sy
   }
   if (sm.syncing())
     return {state::TaskStatus::Kind::Busy, "syncing"};
-  if (sm.get_state().asset_info_ready)
+  if (sm.state().asset_info_ready)
     return {state::TaskStatus::Kind::Ready, "done"};
-  if (sm.get_state().sync_taken)
+  if (sm.state().sync_taken)
     return {state::TaskStatus::Kind::Error, "failed"};
   return {state::TaskStatus::Kind::Muted, "waiting"};
 }

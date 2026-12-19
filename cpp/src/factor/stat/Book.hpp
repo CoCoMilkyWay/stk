@@ -41,7 +41,7 @@ struct Impact {
   float top = 0.f;
   Impact at(size_t i) const { return {p ? p + i : nullptr, n, top}; }
   double of(int k, int s, uint32_t a) const {
-    return std::min(static_cast<double>(cpu::h2f(p[(static_cast<size_t>(k) * rule::kSides + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
+    return std::min(static_cast<double>(cpu::h2f(p[(static_cast<size_t>(k) * rule::kSideCount + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
   }
 };
 

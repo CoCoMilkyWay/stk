@@ -75,9 +75,9 @@ struct PerTier {
 // 池: 池表 feature_pools() 下标 (features/store/Lib.hpp; [0] = all, 其余 = 子池)
 using PoolId = uint8_t;
 inline constexpr PoolId kAllPool = 0;
-size_t pool_count();  // 池表长 (= 1 + 子池表; 定义在 store/Lib.cpp)
+size_t n_pools();     // 池表长 (= 1 + 子池表; 定义在 store/Lib.cpp)
 uint64_t pool_hash(); // 池表指纹 (各池名依序; 按池下标存的缓存以此判废)
-inline auto pool_ids() { return std::views::iota(PoolId{0}, static_cast<PoolId>(pool_count())); }
+inline auto pool_ids() { return std::views::iota(PoolId{0}, static_cast<PoolId>(n_pools())); }
 
 // 库 = 池 × 档 (每池每档一库, 字段表按档, 数据按库): 库号 = 池 × kTierCount + 档
 using LibId = uint8_t;
@@ -85,14 +85,14 @@ inline constexpr LibId lib_id(PoolId pool, TierId tier) { return static_cast<Lib
 inline constexpr PoolId lib_pool(LibId l) { return static_cast<PoolId>(l / kTierCount); }
 inline constexpr TierId lib_tier(LibId l) { return static_cast<TierId>(l % kTierCount); }
 inline constexpr LibId kAllBar = lib_id(kAllPool, TierId::Bar); // 全市场 Bar 库: 选股表 (子池成员) / 池篮子的来源
-inline size_t lib_count() { return pool_count() * kTierCount; }
+inline size_t n_libs() { return n_pools() * kTierCount; }
 // 库表全部下标 (与 kTierIds 对仗, 运行时长)
-inline auto lib_ids() { return std::views::iota(LibId{0}, static_cast<LibId>(lib_count())); }
+inline auto lib_ids() { return std::views::iota(LibId{0}, static_cast<LibId>(n_libs())); }
 
 // 按库号的数组 (与 PerTier 对仗): 一切 "主库 + 列所在库" 成组的东西 (库清单 / reader / 轴映射) 都用它
 template <class X>
 struct PerLib {
-  std::vector<X> v = std::vector<X>(lib_count());
+  std::vector<X> v = std::vector<X>(n_libs());
   X &operator[](LibId l) {
     assert(l < v.size());
     return v[l];
@@ -178,12 +178,12 @@ inline constexpr std::array<TierId, kTierCount> kTierOrder = [] {
   return o;
 }();
 
-// 层表项: 运行时按 (档, 层) 取 rows / field_count / fingerprint; 档缺的层 fields == nullptr (见 has_level)
+// 层表项: 运行时按 (档, 层) 取 rows / n_fields / fingerprint; 档缺的层 fields == nullptr (见 has_level)
 struct LevelInfo {
   const char *level_name;  // "L_sec" / "L_1min" / "L_5min" / .. / "L_1day": 文件名 features_<name>.bin
   size_t rows;             // T
-  size_t field_count;      // F
-  const FieldInfo *fields; // [field_count]
+  size_t n_fields;         // F
+  const FieldInfo *fields; // [n_fields]
   uint64_t fingerprint;    // 字段表指纹
 };
 

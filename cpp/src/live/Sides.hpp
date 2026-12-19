@@ -7,7 +7,7 @@
 namespace live {
 
 inline constexpr int kBuy = 1, kSell = -1;
-inline constexpr int kSides[2] = {rule::kBuy, rule::kSell};
+inline constexpr int kSides[2] = {kBuy, kSell};
 inline const char *side_name(int s) { return s > 0 ? "买入" : "卖出"; }
 inline rule::Side side_of(int s) { return s > 0 ? rule::kBuy : rule::kSell; }
 

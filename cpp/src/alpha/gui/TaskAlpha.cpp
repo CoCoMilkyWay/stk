@@ -62,7 +62,9 @@ struct AlphaUi {
   bool operator==(const AlphaUi &) const = default;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AlphaUi, years, filters)
-static bool ui_ok(const AlphaUi &u) {
+namespace {
+
+bool ui_ok(const AlphaUi &u) {
   return u.years >= 1 && std::ranges::all_of(u.filters, [](const alpha::gui::FactorFilter &f) { return alpha::gui::filter_field_ok(f.field); });
 }
 
@@ -70,13 +72,13 @@ struct TaskAlphaState {
   std::shared_ptr<app::AlphaHub> engine; // 与 Market 共用
 
   std::unique_ptr<app::OperatorsService> operators_service;
-  alpha::gui::TabOperatorsState operators_ui;
+  alpha::gui::TabOperatorsState operators_state;
   bool operators_started = false; // 首次 draw 载入本地 json, 没有才 request 一次
   // 一轮结束检测 (Running → Done / Cancelled 那一帧把算子表落地 operators.json)
   base::Phase prev_operators_phase = base::Phase::Idle;
 
   std::unique_ptr<app::CostService> cost_service; // 首次进 Cost 页建 (构造即载入盘上模型)
-  alpha::gui::TabCostState cost_ui;
+  alpha::gui::TabCostState cost_state;
 
   // 页顶条的选择
   features::PoolId want_pool = features::kAllPool;
@@ -97,14 +99,14 @@ struct TaskAlphaState {
   std::unique_ptr<app::FactorsService> factors_service;
   base::Phase prev_factors_phase = base::Phase::Idle; // update 每帧: 进 Done → AlphaHub::files_gen +1
   alpha::gui::FactorView factors_view;                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
-  alpha::gui::TabFactorsState factors_ui;
+  alpha::gui::TabFactorsState factors_state;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
 
   std::unique_ptr<app::InspectService> inspect_service; // 首次进 Factors / Inspect 页建 (构造即起 worker); 缓存 (标签 + 特征平面) 随它活到任务 destroy
   std::unique_ptr<app::KlineService> kline_service;     // Inspect 右上选中资产的分钟 K 线流 (与 inspect_service 同生灭)
-  alpha::gui::TabInspectState inspect_ui;
+  alpha::gui::TabInspectState inspect_state;
 };
-static void save_ui(TaskAlphaState &s) { disk::save_json(disk::AlphaUiFile, AlphaUi{s.want_years, s.factors_ui.filters}, s.ui_saved); }
+void save_ui(TaskAlphaState &s) { disk::save_json(disk::AlphaUiFile, AlphaUi{s.want_years, s.factors_state.filters}, s.ui_saved); }
 
 enum TabIdx {
   kTabCompute = 0,
@@ -116,23 +118,23 @@ enum TabIdx {
 };
 
 // 本页已生效层的字段表
-static std::shared_ptr<const engine::FeatureTable> level_table(const state::SharedData &data, TaskAlphaState &s) {
+std::shared_ptr<const engine::FeatureTable> level_table(const state::SharedData &data, TaskAlphaState &s) {
   assert(s.lv);
   return engine::table_of(data.feature, *s.lv);
 }
 
 // 换层: 层服务整体重建 (析构 stop() join worker; 下次 draw 按新层建)
-static void reset_level_services(TaskAlphaState &s) {
+void reset_level_services(TaskAlphaState &s) {
   s.factors_service.reset();
   s.prev_factors_phase = base::Phase::Idle;
   s.factors_scanned_dir.clear();
   s.kline_service.reset();
   s.inspect_service.reset();
-  s.inspect_ui = alpha::gui::TabInspectState{};
+  s.inspect_state = alpha::gui::TabInspectState{};
 }
 
 // Factors 子页的作用域 (每帧从 config 取; 池 / 层 / 年数取本页已生效的)
-static alpha::gui::FactorsUIContext factors_context(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years) {
+alpha::gui::FactorsUIContext factors_context(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years) {
   alpha::gui::FactorsUIContext c;
   c.lv = ft->lv;
   c.pool = pool;
@@ -146,6 +148,8 @@ static alpha::gui::FactorsUIContext factors_context(const state::SharedData &dat
   return c;
 }
 
+} // namespace
+
 kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> compute, std::shared_ptr<app::AlphaHub> engine) {
   auto state = std::make_shared<TaskAlphaState>();
   state->engine = std::move(engine);
@@ -154,7 +158,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     if (disk::load_json(disk::AlphaUiFile, u, ui_ok))
       state->ui_saved = u;
     state->want_years = u.years;
-    state->factors_ui.filters = std::move(u.filters);
+    state->factors_state.filters = std::move(u.filters);
   }
 
   kit::TaskHandle handle;
@@ -226,7 +230,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
         state->cost_service = std::make_unique<app::CostService>();
       ImGui::BeginChild("AlphaTab", ImVec2(0, 0), false);
       ImGui::Spacing();
-      alpha::gui::render_tab_cost(*state->cost_service, state->cost_ui);
+      alpha::gui::render_tab_cost(*state->cost_service, state->cost_state);
       ImGui::EndChild();
       return;
     }
@@ -238,8 +242,8 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     // 载入的一轮状态直接是 Done 且不经 Running, update 的落盘判据 (prev == Running) 因此不会触发
     if (!state->operators_started) {
       state->operators_started = true;
-      if (!alpha::gui::load_operator_table_json(svc, state->operators_ui))
-        svc.request(state->operators_ui.req);
+      if (!alpha::gui::load_operator_table_json(svc, state->operators_state))
+        svc.request(state->operators_state.req);
     }
 
     if (idx != kTabOperators)
@@ -249,9 +253,9 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     ImGui::Spacing();
     switch (idx) {
     case kTabOperators: {
-      const int action = alpha::gui::render_tab_operators(svc, state->operators_ui);
+      const int action = alpha::gui::render_tab_operators(svc, state->operators_state);
       if (action == 1)
-        svc.request(state->operators_ui.req);
+        svc.request(state->operators_state.req);
       else if (action == -1)
         svc.request_cancel();
       break;
@@ -438,19 +442,19 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       }
       auto &is = *state->inspect_service;
       alpha::gui::FactorView &view = state->factors_view;
-      alpha::gui::sync_factors(fs, view, state->factors_ui, ctx);
+      alpha::gui::sync_factors(fs, view, state->factors_state, ctx);
       std::optional<app::InspectAsk> ask; // Inspect 起算 (手动 Recompute, 否则自动)
       if (idx == kTabInspect)
-        ask = alpha::gui::render_tab_inspect(is, *state->kline_service, view, state->inspect_ui, ctx);
-      else if (std::optional<app::FactorsSpec> spec = alpha::gui::render_tab_factors(fs, view, state->factors_ui, state->engine->backend, state->engine->portfolio, ctx))
+        ask = alpha::gui::render_tab_inspect(is, *state->kline_service, view, state->inspect_state, ctx);
+      else if (std::optional<app::FactorsSpec> spec = alpha::gui::render_tab_factors(fs, view, state->factors_state, state->engine->backend, state->engine->portfolio, ctx))
         send(std::move(*spec));
-      if (state->factors_ui.filters_dirty) {
-        state->factors_ui.filters_dirty = false;
+      if (state->factors_state.filters_dirty) {
+        state->factors_state.filters_dirty = false;
         save_ui(*state);
       }
       // 自动起算两页都看: Factors 页点行高光即起算, 不等切到 Inspect (左栏 Inspect 状态同步走)
       if (!ask)
-        ask = alpha::gui::auto_inspect(is, view, state->inspect_ui, ctx);
+        ask = alpha::gui::auto_inspect(is, view, state->inspect_state, ctx);
       if (app::InspectRequest req; ask && app::make_inspect_request(data, ft, state->pool, state->years, *ask, state->engine->gpu(), req))
         is.request(req);
       break;
@@ -473,7 +477,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     state->factors_view = alpha::gui::FactorView{}; // 快照随服务作废 (新服务 epoch 从头计)
     state->kline_service.reset();                   // 析构 stop() join worker
     state->inspect_service.reset();                 // 析构 stop() join worker
-    state->inspect_ui = alpha::gui::TabInspectState{};
+    state->inspect_state = alpha::gui::TabInspectState{};
     state->counted_key.clear();
     state->engine->reset();
   };

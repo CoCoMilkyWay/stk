@@ -227,13 +227,13 @@ inline bool sparkspans(const double *x0, const double *x1, const float *ys, int 
   const float mid = p0.y + 0.5f * size.y, half = 0.5f * size.y - 1.0f;
   const auto px = [&](double x) { return p0.x + static_cast<float>((x - lo) / (hi - lo)) * size.x; };
   dl->AddLine(ImVec2(p0.x, mid), ImVec2(p0.x + size.x, mid), ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.0f);
-  const ImU32 up = ImGui::GetColorU32(pos_color), down = ImGui::GetColorU32(neg_color), mk = ImGui::GetColorU32(mark_color);
+  const ImU32 up = ImGui::GetColorU32(pos_color), dn = ImGui::GetColorU32(neg_color), mk = ImGui::GetColorU32(mark_color);
   for (int i = 0; i < n && m > 0.0f; ++i) {
     if (std::isnan(ys[i]))
       continue;
     const float b = px(x1[i]), a = std::min(px(x0[i]), b - 1.0f), y = mid - ys[i] / m * half;
     dl->AddRectFilled(ImVec2(a, std::min(y, mid)), ImVec2(b, std::max(y, mid)), i == mark ? mk : ys[i] > 0.0f ? up
-                                                                                                              : down);
+                                                                                                              : dn);
   }
   return hovered;
 }
@@ -250,10 +250,10 @@ inline bool sparkbars(const float *ys, int n, ImVec2 size, const ImVec4 &pos_col
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float mid = p0.y + 0.5f * size.y, half = 0.5f * size.y - 1.0f, w = size.x / n;
   dl->AddLine(ImVec2(p0.x, mid), ImVec2(p0.x + size.x, mid), ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.0f);
-  const ImU32 up = ImGui::GetColorU32(pos_color), down = ImGui::GetColorU32(neg_color);
+  const ImU32 up = ImGui::GetColorU32(pos_color), dn = ImGui::GetColorU32(neg_color);
   for (int i = 0; i < n && m > 0.0f; ++i) {
     const float x = p0.x + i * w, y = mid - ys[i] / m * half;
-    dl->AddRectFilled(ImVec2(x + 0.5f, std::min(y, mid)), ImVec2(x + w - 0.5f, std::max(y, mid)), ys[i] > 0.0f ? up : down);
+    dl->AddRectFilled(ImVec2(x + 0.5f, std::min(y, mid)), ImVec2(x + w - 0.5f, std::max(y, mid)), ys[i] > 0.0f ? up : dn);
   }
   return hovered;
 }

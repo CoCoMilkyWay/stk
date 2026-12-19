@@ -73,7 +73,7 @@ private:
   Smoothed cpu{0.0f};
   Smoothed mem{0.0f};
   std::chrono::steady_clock::time_point last_update;
-  int frame_count = 0;
+  int n_frames = 0;
 
   using NetworkStatus = app::NetworkService::Status;
   app::NetworkService net{config::kNetInterval};
@@ -111,7 +111,7 @@ public:
 
 private:
   void update_metrics() {
-    ++frame_count;
+    ++n_frames;
 
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update);
@@ -123,11 +123,11 @@ private:
     monitor.poll(sysmon::Scope::Basic, std::chrono::milliseconds(config::kUpdateIntervalMs));
     const sysmon::Sample &sample = monitor.sample();
 
-    fps.push(static_cast<float>(frame_count) * 1000.0f / static_cast<float>(elapsed.count()));
+    fps.push(static_cast<float>(n_frames) * 1000.0f / static_cast<float>(elapsed.count()));
     cpu.push(sample.cpu_total_percent);
     mem.push(sample.mem_used_percent);
 
-    frame_count = 0;
+    n_frames = 0;
     last_update = now;
   }
 
@@ -230,8 +230,12 @@ private:
   }
 };
 
+namespace {
+
 // 进程内一份
-static Panel *g_icon_bar = nullptr;
+Panel *g_icon_bar = nullptr;
+
+} // namespace
 
 } // namespace
 

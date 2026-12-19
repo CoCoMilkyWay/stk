@@ -12,7 +12,7 @@
 namespace data::fundamental {
 
 namespace fs = std::filesystem;
-namespace pq = base::pq;
+namespace pq = base::parquet;
 
 namespace {
 

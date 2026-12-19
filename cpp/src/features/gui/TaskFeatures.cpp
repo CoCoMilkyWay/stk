@@ -57,10 +57,10 @@ struct TaskFeaturesState {
     fn(correlation_pair);
   }
 
-  features::gui::TabTableState table_ui;
-  features::gui::TabDistributionState distribution_ui;
-  features::gui::TabTransformState transform_ui;
-  features::gui::TabCorrelationState correlation_ui;
+  features::gui::TabTableState table_state;
+  features::gui::TabDistributionState distribution_state;
+  features::gui::TabTransformState transform_state;
+  features::gui::TabCorrelationState correlation_state;
 
   int tab = -1; // 上帧画的 tab (-1 = 未进任务 / 切出过)
   bool started = false;
@@ -99,11 +99,11 @@ struct TaskFeaturesState {
       break;
     case kTabTransform:
       if (resumable(transform.target))
-        transform.request_compute(data, transform_ui.params, transform_ui.focus);
+        transform.request_compute(data, transform_state.params, transform_state.focus);
       break;
     case kTabCorrelation: // 请求内容 (过滤行集) 只有 TabCorrelation 算得出 → 清快照, 由它下一帧自发提交
       if (resumable(correlation.target))
-        features::gui::invalidate_correlation_requests(correlation_ui);
+        features::gui::invalidate_correlation_requests(correlation_state);
       break;
     }
   }
@@ -125,7 +125,7 @@ kit::TaskHandle create_features_task(std::shared_ptr<::features::app::FeaturesHu
     state->started = false;
     state->tab = -1;
     state->preview_lib.reset();
-    state->correlation_ui = features::gui::TabCorrelationState{}; // 行集快照也清, 重进必然重算
+    state->correlation_state = features::gui::TabCorrelationState{}; // 行集快照也清, 重进必然重算
   };
 
   // 每帧 (无论选中): 选中态 + 预览落地 —— 左栏标签 / 使能同帧读 (流程已由 Beta 的 update 先推进)
@@ -189,14 +189,14 @@ kit::TaskHandle create_features_task(std::shared_ptr<::features::app::FeaturesHu
     if (state->started && state->preview_lib != lib) {
       state->preview_lib = lib;
       state->preview.request_compute(data);
-      features::gui::invalidate_correlation_requests(state->correlation_ui);
+      features::gui::invalidate_correlation_requests(state->correlation_state);
     }
     // 选中变了 → Distribution / Transform 重算 (选中列绑定池: 切池不改既有选中, 换池即换列; 选了就算, 切进 tab 直接看结果)
     const ColRef *feat = data.feature.selection.primary();
     const std::optional<ColRef> primary = feat ? std::optional<ColRef>(*feat) : std::nullopt;
     if (primary && primary != state->primary) {
       state->distribution.request_compute(data);
-      state->transform.request_compute(data, state->transform_ui.params, state->transform_ui.focus);
+      state->transform.request_compute(data, state->transform_state.params, state->transform_state.focus);
     }
     state->primary = primary;
     if (idx != state->tab) {
@@ -209,17 +209,17 @@ kit::TaskHandle create_features_task(std::shared_ptr<::features::app::FeaturesHu
     ImGui::Spacing();
     switch (idx) {
     case kTabTable:
-      features::gui::render_tab_table(data, state->preview.target, state->table_ui);
+      features::gui::render_tab_table(data, state->preview.target, state->table_state);
       break;
     case kTabDistribution:
-      features::gui::render_tab_distribution(state->distribution, data, state->distribution_ui);
+      features::gui::render_tab_distribution(state->distribution, data, state->distribution_state);
       break;
     case kTabTransform:
-      features::gui::render_tab_transform(state->transform, data, state->transform_ui);
+      features::gui::render_tab_transform(state->transform, data, state->transform_state);
       break;
     case kTabCorrelation:
       features::gui::render_tab_correlation(state->correlation, state->correlation_lag, state->correlation_pair, data,
-                                            state->preview.target, state->correlation_ui);
+                                            state->preview.target, state->correlation_state);
       break;
     case kTabOrderFlow:
       features::gui::render_tab_order_flow(state->orderflow, data, state->preview.target);

@@ -144,7 +144,7 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
     const expr::OpInfo &o = expr::kOps[n.op];
     const bool proj = (n.free & expr::kFreeW) && is_proj(e, static_cast<int>(i));
     const auto add = [&](Key key, int wi = 0) {
-      const int ti = expr::tag_ix(key_name(key));
+      const int ti = expr::tag_index(key_name(key));
       const std::string tg = ti >= 0 ? n.tag[ti] : std::string(); // k2 不可绑定
       if (!tg.empty())
         for (Slot &q : out)
@@ -223,7 +223,7 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
 }
 
 // 模板的可搜槽数 (= slots_of(e, …).size(); 不依赖区间端点, 装库前定采样点数用). 绑定组只计一次
-inline int slot_count(const expr::Expr &e) {
+inline int n_slots(const expr::Expr &e) {
   int c = 0;
   std::vector<std::string> seen; // 已计的绑定组 "键:名:元"
   for (size_t i = 0; i < e.nodes.size(); ++i) {
@@ -232,7 +232,7 @@ inline int slot_count(const expr::Expr &e) {
       continue;
     const bool proj = (n.free & expr::kFreeW) && is_proj(e, static_cast<int>(i));
     const auto one = [&](const char *key, int wi) {
-      const std::string &tg = n.tag[expr::tag_ix(key)];
+      const std::string &tg = n.tag[expr::tag_index(key)];
       if (!tg.empty()) {
         const std::string id = std::string(key) + ":" + tg + ":" + std::to_string(wi);
         if (std::find(seen.begin(), seen.end(), id) != seen.end())

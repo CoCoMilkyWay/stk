@@ -11,9 +11,11 @@ namespace data::orders {
 // 一. 底层工具
 // ============================================================================
 
+namespace {
+
 // 快速整数解析 (免 std::stoul / stoull 的开销)
 template <typename T>
-static inline T fast_parse(std::string_view s) {
+inline T fast_parse(std::string_view s) {
   T val = 0;
   for (char c : s) {
     if (c >= '0' && c <= '9') {
@@ -24,7 +26,7 @@ static inline T fast_parse(std::string_view s) {
 }
 
 // 数值串解析 (容忍空白): 整数部分 / divisor
-static inline uint64_t parse_numeric_field(std::string_view str, uint32_t divisor) {
+inline uint64_t parse_numeric_field(std::string_view str, uint32_t divisor) {
   if (str.empty())
     return 0;
 
@@ -59,7 +61,7 @@ static inline uint64_t parse_numeric_field(std::string_view str, uint32_t diviso
 // 或错误值 —— 这种源数据不该入库, 由 kPriceScientific 拦下.
 // 在 parse_order_line/parse_trade_line 里与 bad_lines 同处一行内计数 (对仗),
 // 不另起独立扫描, 也不进 CSVOrder (不污染下游).
-static inline bool price_is_scientific(std::string_view str) {
+inline bool price_is_scientific(std::string_view str) {
   for (const char c : str)
     if (c == 'e' || c == 'E')
       return true;
@@ -71,24 +73,26 @@ static inline bool price_is_scientific(std::string_view str) {
 // 不成形只可能来自损坏的源数据: unrar 对成员报 CRC 失败时仍会吐出字节, 解出来的
 // 行会整体错位粘连, 代码字段因此不成形. 解析边界拿它与本资产的交易所比对, 不符
 // 的行挑出来计数; 资产自己的代码 (begin) 必须成形, 那里 assert.
-static inline rule::Exch field_exch(std::string_view code) {
+inline rule::Exch field_exch(std::string_view code) {
   return code.size() >= 3 && code[code.size() - 3] == '.' ? rule::exch_named(code.substr(code.size() - 2)) : rule::kExchCount;
 }
 
 // 委托: 深市全是挂单; 沪市 D/d = 撤单, 其余 (A/a) = 挂单
-static inline data::orders::OrderType order_type_of(const CSVOrder &csv, bool szse) {
+inline data::orders::OrderType order_type_of(const CSVOrder &csv, bool szse) {
   return (!szse && (csv.order_type == 'D' || csv.order_type == 'd')) ? data::orders::kCancel : data::orders::kMaker;
 }
 
 // 成交: 深市成交代码 C = 撤单, 其余 = 主动成交
-static inline data::orders::OrderType order_type_of(const CSVTrade &csv, bool szse) {
+inline data::orders::OrderType order_type_of(const CSVTrade &csv, bool szse) {
   return (szse && csv.trade_code == 'C') ? data::orders::kCancel : data::orders::kTaker;
 }
 
 // 方向: false = 买 (B), true = 卖 (S)
-static inline data::orders::OrderDirection dir_of(char side_flag) {
+inline data::orders::OrderDirection dir_of(char side_flag) {
   return (side_flag == 'S' || side_flag == 's') ? data::orders::kAsk : data::orders::kBid;
 }
+
+} // namespace
 
 // ============================================================================
 // 二. CSV 解析 (串 → 中间结构)
@@ -138,6 +142,8 @@ inline uint32_t Encoder::parse_volume(std::string_view str) {
   return static_cast<uint32_t>(parse_numeric_field(str, 1));
 }
 
+namespace {
+
 // Helper: 逐行回调解析内存里的整块 CSV.
 //
 // encode 的 CSV 来自 unrar p 管道, 不落盘 (见 data/archive/Archive.hpp), 所以这里只有
@@ -148,7 +154,7 @@ inline uint32_t Encoder::parse_volume(std::string_view str) {
 //
 // 传给 parse_func 的是 string_view, 零拷贝: 行内容直接指向输入缓冲.
 template <typename ParseFunc>
-static bool parse_csv_buffer(const char *data, size_t len, ParseFunc parse_func) {
+bool parse_csv_buffer(const char *data, size_t len, ParseFunc parse_func) {
   if (data == nullptr || len == 0)
     return false;
 
@@ -187,20 +193,20 @@ static bool parse_csv_buffer(const char *data, size_t len, ParseFunc parse_func)
   if (!next_line(line)) // 表头
     return false;
 
-  size_t line_count = 0;
+  size_t n_lines = 0;
   while (next_line(line)) {
     parse_func(line);
-    line_count++;
+    n_lines++;
   }
 
-  return line_count > 0;
+  return n_lines > 0;
 }
 
 // 逐笔委托单行 → CSVOrder. 坏行只计数不解析 (见 field_exch).
-// sci_count 与 bad_lines 对仗: 同一行内计数"价格字段用了科学计数法"的记录,
+// n_sci 与 bad_lines 对仗: 同一行内计数"价格字段用了科学计数法"的记录,
 // 不另起独立扫描, 也不进 CSVOrder (见 kPriceScientific).
-static void parse_order_line(std::string_view line, bool szse, std::vector<CSVOrder> &orders,
-                             size_t &bad_lines, size_t &sci_count) {
+void parse_order_line(std::string_view line, bool szse, std::vector<CSVOrder> &orders,
+                      size_t &bad_lines, size_t &n_sci) {
   std::string_view fields[Encoder::kCsvFields];
   if (Encoder::split_csv_line(line, fields) < 10) {
     ++bad_lines;
@@ -234,15 +240,15 @@ static void parse_order_line(std::string_view line, bool szse, std::vector<CSVOr
   order.price = Encoder::parse_price_to_fen(fields[8]);
   order.volume = Encoder::parse_volume(fields[9]);
   if (price_is_scientific(fields[8]))
-    ++sci_count;
+    ++n_sci;
 
   orders.push_back(order);
 }
 
 // 逐笔成交单行 → CSVTrade. 坏行只计数不解析 (见 field_exch).
-// sci_count 与 bad_lines 对仗 (见 parse_order_line).
-static void parse_trade_line(std::string_view line, bool szse, std::vector<CSVTrade> &trades,
-                             size_t &bad_lines, size_t &sci_count) {
+// n_sci 与 bad_lines 对仗 (见 parse_order_line).
+void parse_trade_line(std::string_view line, bool szse, std::vector<CSVTrade> &trades,
+                      size_t &bad_lines, size_t &n_sci) {
   std::string_view fields[Encoder::kCsvFields];
   if (Encoder::split_csv_line(line, fields) < 12) {
     ++bad_lines;
@@ -273,13 +279,12 @@ static void parse_trade_line(std::string_view line, bool szse, std::vector<CSVTr
     trade.bs_flag = (trade.bid_order_id != 0) ? 'B' : 'S';
 
   if (price_is_scientific(fields[8]))
-    ++sci_count;
+    ++n_sci;
 
   trades.push_back(trade);
 }
 
 // 行情.csv 的字段布局. 只取校验用得上的.
-namespace {
 // 快照行的最小字段数. 取得比实际读到的列 (最低价, 下标 14) 宽得多 —— 它同时
 // 当作行完整性的门槛: 列数不足说明这行是截断的, 不该拿来当真值.
 constexpr size_t kMarketFieldCount = 61;
@@ -393,14 +398,18 @@ Order Encoder::csv_to_trade(const CSVTrade &csv, uint32_t price_base, bool szse)
 // 键直接从中间结构算, 与 csv_to_order / csv_to_trade 同一套 tick / 类型解法.
 constexpr size_t kFrameKeyIndexBits = 30;
 
+namespace {
+
 template <typename CSV>
-static inline uint64_t frame_key(const CSV &csv, bool szse, size_t idx) {
+inline uint64_t frame_key(const CSV &csv, bool szse, size_t idx) {
   const OrderType type = order_type_of(csv, szse);
   const uint64_t priority = type == kMaker ? 0 : type == kTaker ? 1
                                              : type == kCancel  ? 2
                                                                 : 3;
   return (uint64_t(Encoder::parse_tick(csv.time)) << 32) | (priority << kFrameKeyIndexBits) | idx;
 }
+
+} // namespace
 
 // ============================================================================
 // 五. 对外 (begin → feed … → finish)

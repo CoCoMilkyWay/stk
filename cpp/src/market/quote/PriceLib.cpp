@@ -9,7 +9,7 @@
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
 #include "market/quote/BasketRow.hpp"
-#include "market/quote/Segment.hpp"    // 段 (个股 / 篮子两侧与外盘全史同一套)
+#include "market/quote/Segment.hpp"    // 段 (个股 / 篮子两类与外盘全史同一套)
 #include "market/quote/StockRoute.hpp" // 新浪归档
 
 #include <fcntl.h>
@@ -46,7 +46,7 @@ struct HandHead {
 };
 constexpr size_t kB = PriceLib::kBlock;
 static_assert(kB == kMaxDays, "封块 = 段的日位图满");
-constexpr disk::Node kSideDir[kMarkets] = {disk::LibPriceStock, disk::LibPriceBasket}; // [侧]
+constexpr disk::Node kKindDir[kMarkets] = {disk::LibPriceStock, disk::LibPriceBasket}; // [类]
 constexpr disk::Node kBlockFile[kMarkets] = {disk::LibPriceStockBlock, disk::LibPriceBasketBlock};
 constexpr disk::Node kDayFile[kMarkets] = {disk::LibPriceStockDay, disk::LibPriceBasketDay};
 
@@ -102,9 +102,9 @@ disk::Key at_day(const disk::Key &lib, base::Ymd d) {
   return k;
 }
 
-// 两侧逐个: f.template operator()<侧>()
+// 两类逐个: f.template operator()<类>()
 template <class F>
-void each_side(F &&f) {
+void each_kind(F &&f) {
   f.template operator()<kStock>();
   f.template operator()<kBasket>();
 }
@@ -145,24 +145,24 @@ double step(PriceLib::Link &z, float base, float close, double origin) {
   z.ref = close;
   return z.f;
 }
-template <Side S>
+template <Kind S>
 constexpr double origin() { return S == kStock ? 1.0 : PriceLib::kBase; }
 
 // 一行一日的 收 / 前收: 成员过日的漂移比
 float rel_of(const DayRec &r) { return r.ref > 0 ? r.close / r.ref : 1.f; }
 
 // 存价 → 有效价的倍数: 个股 1 (原价), 篮子 = 因子
-template <Side S>
+template <Kind S>
 double scale_of(const DayRec &r) { return S == kBasket ? r.f : 1.0; }
 
-template <Side S>
+template <Kind S>
 Candle candle_of(const DayRec &r, base::Ymd d) {
   const double a = scale_of<S>(r);
   const auto at = [a](float v) { return static_cast<float>(v * a); };
   return {{at(r.open), at(r.high), at(r.low), at(r.close), r.amount}, d, at(r.ref), r.flow};
 }
 
-// 一只一日 (个股侧存的日根 d + 分钟根 m, nullptr = 无) → 篮子合成的 Leg (基准 = 存的前收, 根 = 存价即原价); 分钟根只解槽 [lo, hi)
+// 一只一日 (个股类存的日根 d + 分钟根 m, nullptr = 无) → 篮子合成的 Leg (基准 = 存的前收, 根 = 存价即原价); 分钟根只解槽 [lo, hi)
 Leg leg_of(const DayRec &d, const Slot *m, Cell &c, Bars &b, int lo, int hi) {
   c = cell(d.open, d.high, d.low, d.close, d.amount);
   if (m)
@@ -172,7 +172,7 @@ Leg leg_of(const DayRec &d, const Slot *m, Cell &c, Bars &b, int lo, int hi) {
   return {d.ref, &c, &b};
 }
 
-// 篮子的源 = 个股侧一段的段内第 j 日 (行 = 全局 id; 该日无根的行 = 无日根无分钟根)
+// 篮子的源 = 个股类一段的段内第 j 日 (行 = 全局 id; 该日无根的行 = 无日根无分钟根)
 struct SegDay {
   base::Ymd date;
   const Seg &sg;
@@ -191,23 +191,23 @@ struct SegDay {
 
 } // namespace
 
-// 两侧的段 (各自日序): 一段 = 首日下标 + 映射 (与读出的全史共持)
+// 两类的段 (各自日序): 一段 = 首日下标 + 映射 (与读出的全史共持)
 struct PriceStore {
   struct Part {
     size_t day = 0;
     std::shared_ptr<const Seg> seg;
   };
-  PerMarket<std::vector<Part>> side;
-  // 一侧日 i 所在的段 + 段内日
-  std::pair<const Seg *, size_t> at(Side s, size_t i) const {
-    const std::vector<Part> &ps = side[s];
+  PerMarket<std::vector<Part>> kind;
+  // 一类日 i 所在的段 + 段内日
+  std::pair<const Seg *, size_t> at(Kind s, size_t i) const {
+    const std::vector<Part> &ps = kind[s];
     const auto it = std::ranges::upper_bound(ps, i, {}, &Part::day);
     assert(it != ps.begin() && i - it[-1].day < it[-1].seg->days());
     return {it[-1].seg.get(), i - it[-1].day};
   }
 };
 
-// 一侧一日的件: 行按键升序追加, 过链后落成单日段
+// 一类一日的件: 行按键升序追加, 过链后落成单日段
 struct DayBuild {
   std::vector<uint32_t> keys;
   std::vector<DayRec> recs;
@@ -229,7 +229,7 @@ struct DayBuild {
     return q < keys.size() ? minute(q) : nullptr;
   }
   // 一行: 日根 c (存价口径) + 前收 ref + 资金流摘要 + 分钟根 b (nullptr / 无根 = 无; 各根净流入 net)
-  template <Side S>
+  template <Kind S>
   void add(uint32_t key, const Cell &c, float ref, const DayFlow &flow, const Bars *b, std::span<const double> net) {
     assert(keys.empty() || keys.back() < key);
     DayRec r{0, c.open, c.high, c.low, c.close, ref, static_cast<float>(c.amount), flow, {}};
@@ -269,7 +269,7 @@ struct DayBuild {
   }
 };
 
-// 篮子侧一趟要落的一段: 首日 + 日数; old = 换掉的旧段 (refold; 空 = 新段, fold); keep = 已是新表的段 (只重放链); block = 落成块 (否则单日段)
+// 篮子类一趟要落的一段: 首日 + 日数; old = 换掉的旧段 (refold; 空 = 新段, fold); keep = 已是新表的段 (只重放链); block = 落成块 (否则单日段)
 struct BasketSeg {
   size_t day = 0, n = 0;
   std::shared_ptr<const Seg> old;
@@ -278,8 +278,8 @@ struct BasketSeg {
 
 namespace {
 
-// 一侧一日的件 b 过链 z (就地推进, 填因子)
-template <Side S>
+// 一类一日的件 b 过链 z (就地推进, 填因子)
+template <Kind S>
 void chain(DayBuild &b, std::vector<PriceLib::Link> &z) {
   for (size_t j = 0; j < b.keys.size(); ++j) {
     DayRec &r = b.recs[j];
@@ -287,7 +287,7 @@ void chain(DayBuild &b, std::vector<PriceLib::Link> &z) {
   }
 }
 
-// 篮子的源 = 个股侧一日的件 (库段同趟, 内存里, keep; 与落盘后的 SegDay 同值: 分钟根 = 件里留的还原, 不逐块再解)
+// 篮子的源 = 个股类一日的件 (库段同趟, 内存里, keep; 与落盘后的 SegDay 同值: 分钟根 = 件里留的还原, 不逐块再解)
 struct BuildDay {
   base::Ymd date;
   const DayBuild &b;
@@ -346,8 +346,8 @@ struct TailWork {
   DayBuild b;
 };
 
-// 一侧盘上第 i 日的根照样过链 z (留着的日: 只重放链, 不动段)
-template <Side S>
+// 一类盘上第 i 日的根照样过链 z (留着的日: 只重放链, 不动段)
+template <Kind S>
 void rechain(const PriceStore &st, size_t i, std::vector<PriceLib::Link> &z) {
   const auto [sg, j] = st.at(S, i);
   for (const RowAt &r : sg->rows())
@@ -357,7 +357,7 @@ void rechain(const PriceStore &st, size_t i, std::vector<PriceLib::Link> &z) {
     }
 }
 
-// 补段的成员 tm 过个股侧第 i 日 (d → 次一交易日 next): 漂移比 = 当日的 收 / 前收 (无日根 1); rel = [全局 id] 暂存
+// 补段的成员 tm 过个股类第 i 日 (d → 次一交易日 next): 漂移比 = 当日的 收 / 前收 (无日根 1); rel = [全局 id] 暂存
 void drift_day(const PriceStore &st, size_t i, base::Ymd d, base::Ymd next, rule::Members &tm, std::vector<float> &rel) {
   std::ranges::fill(rel, 1.f);
   const auto [sg, j] = st.at(kStock, i);
@@ -367,9 +367,9 @@ void drift_day(const PriceStore &st, size_t i, base::Ymd d, base::Ymd next, rule
   features::pool::drift(tm, d, next, rel);
 }
 
-// 一侧的首日 (只定成员, 无根): 空段
-std::shared_ptr<const Seg> first_day(Side s, const disk::Key &lib, base::Ymd d, uint64_t tag) {
-  disk::ensure(kSideDir[s], lib);
+// 一类的首日 (只定成员, 无根): 空段
+std::shared_ptr<const Seg> first_day(Kind s, const disk::Key &lib, base::Ymd d, uint64_t tag) {
+  disk::ensure(kKindDir[s], lib);
   const std::filesystem::path p = disk::path(kDayFile[s], at_day(lib, d));
   DayBuild{}.write(p, tag);
   return std::make_shared<const Seg>(p);
@@ -422,7 +422,7 @@ void PriceLib::hand(Ar &ar) {
 
 PriceStamp PriceLib::stamp() const { return {head_.lib, table_, dates_.back(), dates_.size(), lib_days_, fund_days_}; }
 
-bool PriceLib::open_side(Side s) {
+bool PriceLib::open_kind(Kind s) {
   const size_t D = days(s), B = sealed_[s] * kB;
   std::set<base::Ymd> blocks, singles;
   for (size_t b = 0; b < sealed_[s]; ++b)
@@ -439,7 +439,7 @@ bool PriceLib::open_side(Side s) {
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
     if (!Seg::whole(path(i), i < B ? kB : 1))
       return false;
-  std::vector<PriceStore::Part> &ps = store_->side[s];
+  std::vector<PriceStore::Part> &ps = store_->kind[s];
   ps.clear();
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
     ps.push_back({i, std::make_shared<const Seg>(path(i))});
@@ -452,7 +452,7 @@ void PriceLib::wipe(const std::vector<base::Ymd> &dates) {
   link_[kStock].assign(data::fundamental::asset_axis().size(), Link{});
   prefix_ = data::fundamental::asset_axis().hash_at(rows(kStock));
   disk::remove(disk::LibPrice, lib_);
-  store_->side[kStock].push_back({0, first_day(kStock, lib_, dates_[0], 0)});
+  store_->kind[kStock].push_back({0, first_day(kStock, lib_, dates_[0], 0)});
   wipe_baskets();
 }
 
@@ -460,9 +460,9 @@ void PriceLib::wipe_baskets() {
   const features::pool::BasketTable &bt = features::pool::basket_table();
   table_ = bt.hash(), bkeys_ = bt.keys(), bdays_ = 1, sealed_[kBasket] = 0;
   link_[kBasket].assign(bt.size(), Link{});
-  disk::remove(kSideDir[kBasket], lib_);
-  store_->side[kBasket].clear();
-  store_->side[kBasket].push_back({0, first_day(kBasket, lib_, dates_[0], table_)});
+  disk::remove(kKindDir[kBasket], lib_);
+  store_->kind[kBasket].clear();
+  store_->kind[kBasket].push_back({0, first_day(kBasket, lib_, dates_[0], table_)});
   save_head();
 }
 
@@ -479,16 +479,16 @@ void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Y
       assert(lib_days_ >= 1 && lib_days_ + fund_days_ <= dates_.size() && bdays_ >= 1 && bdays_ <= dates_.size() && "price/head.bin: 段日数越界");
       assert(sealed_[kStock] * kB <= lib_days_ && sealed_[kBasket] * kB <= std::min(bdays_, lib_days_) && "price/head.bin: 封块数越界");
     }
-    if (!(fits() && rows(kStock) <= ax.size() && ax.hash_at(rows(kStock)) == prefix_ && open_side(kStock))) {
+    if (!(fits() && rows(kStock) <= ax.size() && ax.hash_at(rows(kStock)) == prefix_ && open_kind(kStock))) {
       head_ = want;
       wipe(dates);
-    } else if (!open_side(kBasket)) {
+    } else if (!open_kind(kBasket)) {
       wipe_baskets();
     }
   }
-  // 篮子表变了: 留给 refold 按身份重排; 段里混着第三张表的 (换到一半表又变) → 篮子侧从头. 个股侧不动
+  // 篮子表变了: 留给 refold 按身份重排; 段里混着第三张表的 (换到一半表又变) → 篮子类从头. 个股类不动
   if (const uint64_t h = features::pool::basket_table().hash();
-      table_ != h && !std::ranges::all_of(store_->side[kBasket], [&](const PriceStore::Part &p) { return p.seg->tag() == table_ || p.seg->tag() == h; }))
+      table_ != h && !std::ranges::all_of(store_->kind[kBasket], [&](const PriceStore::Part &p) { return p.seg->tag() == table_ || p.seg->tag() == h; }))
     wipe_baskets();
   if (rows(kStock) < ax.size()) { // 资产轴长了: 新行的链自无起
     link_[kStock].resize(ax.size());
@@ -497,7 +497,7 @@ void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Y
   }
 }
 
-template <Side S>
+template <Kind S>
 void PriceLib::commit(base::Ymd d, DayBuild &b, std::vector<Link> &z) {
   const size_t i = days(S);
   assert(S == kStock || (i < dates_.size() && dates_[i] == d));
@@ -505,16 +505,16 @@ void PriceLib::commit(base::Ymd d, DayBuild &b, std::vector<Link> &z) {
   const std::filesystem::path f = disk::path(kDayFile[S], at_day(lib_, d));
   b.write(f, S == kBasket ? table_ : 0);
   b.clear();
-  store_->side[S].push_back({i, std::make_shared<const Seg>(f)});
+  store_->kind[S].push_back({i, std::make_shared<const Seg>(f)});
   if constexpr (S == kStock)
     dates_.push_back(d);
   else
     ++bdays_;
 }
 
-template <Side S>
+template <Kind S>
 void PriceLib::seal() {
-  std::vector<PriceStore::Part> &ps = store_->side[S];
+  std::vector<PriceStore::Part> &ps = store_->kind[S];
   size_t &n = sealed_[S];
   while ((n + 1) * kB <= std::min(days(S), lib_days_)) {
     const size_t i0 = n * kB, at = n; // 块前各段都是块 ⇒ 首个单日段在 ps[n]
@@ -538,7 +538,7 @@ void PriceLib::cut(size_t D) {
   const std::vector<base::Ymd> gone(dates_.begin() + static_cast<ptrdiff_t>(D), dates_.end());
   dates_.resize(D), fund_days_ = std::min(fund_days_, D - lib_days_), bdays_ = std::min(bdays_, D);
   save_head();
-  for (std::vector<PriceStore::Part> &ps : store_->side)
+  for (std::vector<PriceStore::Part> &ps : store_->kind)
     while (ps.back().day >= D)
       ps.pop_back();
   for (const base::Ymd d : gone)
@@ -551,7 +551,7 @@ void PriceLib::cut_baskets(size_t B) {
   const size_t was = bdays_;
   bdays_ = B;
   save_head();
-  std::vector<PriceStore::Part> &ps = store_->side[kBasket];
+  std::vector<PriceStore::Part> &ps = store_->kind[kBasket];
   while (ps.back().day >= B)
     ps.pop_back();
   for (size_t i = B; i < was; ++i)
@@ -570,7 +570,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   const std::vector<base::Ymd> tail(after.begin(), after.end());
   const size_t F = mid - lo;
   const bool grow = lib_days_ < dates.size();
-  const bool rekey = table_ != features::pool::basket_table().hash(); // 篮子表换了: 篮子侧按身份重排 (refold)
+  const bool rekey = table_ != features::pool::basket_table().hash(); // 篮子表换了: 篮子类按身份重排 (refold)
   size_t keep = 0;                                                    // 补段留着的日: 库段没长时, 打头 (日, 截) 都不变的
   if (!grow)
     while (keep < std::min(dates_.size() - lib_days_, tail.size()) && dates_[lib_days_ + keep] == tail[keep] && (keep < fund_days_) == (keep < F))
@@ -591,13 +591,13 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   }
   if (dates_.size() > lib_days_ + keep)
     cut(lib_days_ + keep);
-  if (rekey && bdays_ > lib_days_) // 篮子侧的补段日 (冻结成员) 随后由 fold 重合
+  if (rekey && bdays_ > lib_days_) // 篮子类的补段日 (冻结成员) 随后由 fold 重合
     cut_baskets(lib_days_);
-  // 进度一次定总量: 个股库段新日 + 补段要算的日 + 篮子侧要重排的日 + 要合成的日 (日脊终长 = 库日轴 + 补段)
+  // 进度一次定总量: 个股库段新日 + 补段要算的日 + 篮子类要重排的日 + 要合成的日 (日脊终长 = 库日轴 + 补段)
   doing.store(Step::Sync, std::memory_order_relaxed);
   begin(base::Phase::Loading, (grow ? dates.size() - lib_days_ : 0) + (tail.size() - keep) + (rekey ? bdays_ : 0) + (dates.size() + tail.size() - bdays_));
 
-  // 篮子侧跟得上 (表没换, 日数同个股侧) → 库段新日的篮子同趟合成, 不回读个股段
+  // 篮子类跟得上 (表没换, 日数同个股类) → 库段新日的篮子同趟合成, 不回读个股段
   if (grow && !lib_pass(lib, dates, !rekey && bdays_ == lib_days_ ? pk.get() : nullptr))
     return false;
   if (!fill(data::fundamental::Catalog{}, tail, F, keep) || (rekey && !refold(*pk)) || !fold(*pk))
@@ -646,7 +646,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     }
     publish(pk ? 2 : 1);
   };
-  const auto block_path = [&](Side s, const LibBlock &x) { return disk::path(kBlockFile[s], at_day(lib_, dates[x.i0])); };
+  const auto block_path = [&](Kind s, const LibBlock &x) { return disk::path(kBlockFile[s], at_day(lib_, dates[x.i0])); };
   // 整块 x 备件: 行表 = 库轴行 (全局 id 升序) 在块内有日根的日 (判据同 LibDay) ⇒ 各行的格先定, 映像定长;
   //   映像的各格恰由其日填一次 (合成时断言行表与当日的根相符), 尾补零到 4K
   const auto prepare = [&](LibBlock &x) {
@@ -701,14 +701,14 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     const size_t off = x.head() + c * SegDirect::kChunk;
     x.out->put(x.img.data(), off, std::min(SegDirect::kChunk, SegDirect::span(x.bytes()) - off));
   };
-  // 收尾件都落了: 换上两侧的块, 推进日脊, 落头
+  // 收尾件都落了: 换上两类的块, 推进日脊, 落头
   const auto adopt = [&](LibBlock &x) {
     x.out->done();
-    store_->side[kStock].push_back({x.i0, std::make_shared<const Seg>(block_path(kStock, x))});
+    store_->kind[kStock].push_back({x.i0, std::make_shared<const Seg>(block_path(kStock, x))});
     dates_.insert(dates_.end(), dates.begin() + static_cast<ptrdiff_t>(x.i0), dates.begin() + static_cast<ptrdiff_t>(x.i0 + kB));
     ++sealed_[kStock];
     if (pk) {
-      store_->side[kBasket].push_back({x.i0, std::make_shared<const Seg>(block_path(kBasket, x))});
+      store_->kind[kBasket].push_back({x.i0, std::make_shared<const Seg>(block_path(kBasket, x))});
       bdays_ += kB, ++sealed_[kBasket];
     }
     lib_days_ = dates_.size();
@@ -924,9 +924,9 @@ bool PriceLib::refold(const features::pool::Picks &pk) {
   for (size_t b = 0; b < NB; ++b)
     if (const auto it = std::ranges::lower_bound(was, bt.key(b), {}, &std::pair<uint64_t, uint32_t>::first); it != was.end() && it->first == bt.key(b))
       from[b] = it->second, fresh[b] = 0;
-  // 段 = 篮子侧现有各段 (中断前已换上的只重放链)
+  // 段 = 篮子类现有各段 (中断前已换上的只重放链)
   std::vector<BasketSeg> outs;
-  for (const PriceStore::Part &p : store_->side[kBasket])
+  for (const PriceStore::Part &p : store_->kind[kBasket])
     outs.push_back({p.day, p.seg->days(), p.seg, p.seg->tag() == bt.hash(), p.day < sealed_[kBasket] * kB});
   std::vector<Link> z(NB); // fresh 的链
   if (!basket_pass(pk, fresh, from, nullptr, outs, [&](size_t i, DayBuild *b) { b ? chain<kBasket>(*b, z) : rechain<kBasket>(*store_, i, z); }))
@@ -942,7 +942,7 @@ bool PriceLib::refold(const features::pool::Picks &pk) {
 bool PriceLib::fold(const features::pool::Picks &pk) {
   const size_t D = dates_.size(), L = lib_days_, NB = rows(kBasket);
   assert(bdays_ >= 1 && bdays_ <= D && table_ == features::pool::basket_table().hash());
-  rule::Members tm; // 补段的成员: 库末日之后冻结, 逐日过 drift (漂移比 = 个股侧当日的 收 / 前收; 无日根 1)
+  rule::Members tm; // 补段的成员: 库末日之后冻结, 逐日过 drift (漂移比 = 个股类当日的 收 / 前收; 无日根 1)
   members(pk, cal_->next(dates_[L - 1]), tm, true);
   std::vector<float> rel(rows(kStock));
   std::vector<Link> z = link_[kBasket]; // 补段的链 (库段的链落在 link_)
@@ -1110,9 +1110,9 @@ bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint
     w.run(ms[i - b.i0], SegDay{dates_[i], *sg, d});
     y.put_baskets(w.day);
   };
-  // 批 k 落成的段按段序换上: 旧段原位换掉; 新段接到篮子侧末尾 (单日段满块即并), 落头
+  // 批 k 落成的段按段序换上: 旧段原位换掉; 新段接到篮子类末尾 (单日段满块即并), 落头
   const auto adopt = [&](size_t k) {
-    std::vector<PriceStore::Part> &ps = store_->side[kBasket];
+    std::vector<PriceStore::Part> &ps = store_->kind[kBasket];
     bool grew = false;
     for (size_t q = plan[k].q0; q < plan[k].q1; ++q) {
       const BasketSeg &s = outs[q];
@@ -1179,8 +1179,8 @@ bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint
 
 bool PriceLib::run(PriceRequest &req) {
   assert(req.wants.size() <= kKeep && "请求超出留存");
-  assert(std::ranges::all_of(req.wants, [](const Want &w) { return w.ref.side == kStock || (w.ref.side == kBasket && w.minute); }) &&
-         "账户 / 外盘一侧整条随发布, 篮子日根恒在全表");
+  assert(std::ranges::all_of(req.wants, [](const Want &w) { return w.ref.kind == kStock || (w.ref.kind == kBasket && w.minute); }) &&
+         "账户 / 外盘一类整条随发布, 篮子日根恒在全表");
   const auto to = [&](Step s) { doing.store(s, std::memory_order_relaxed); };
   // 读清单 → 补库 (请求只在流程就绪后发: 与写库 / 全量清库连 cache/price 一起删不同代)
   const features::pool::AllBar ab = features::pool::all_bar("行情历史由 all.bar 特征库合成");
@@ -1197,7 +1197,7 @@ bool PriceLib::run(PriceRequest &req) {
     to(Step::Rebuild);
     rebuild();
   }
-  // 派生一侧 d: 未算 / 输入变了 → 整条重算 (步 s); 有要重算的即先发一份: 篮子 / 个股 / 日脊末段不等账户回放与合外盘 (本戳未算的那侧随后补上)
+  // 派生一类 d: 未算 / 输入变了 → 整条重算 (步 s); 有要重算的即先发一份: 篮子 / 个股 / 日脊末段不等账户回放与合外盘 (本戳未算的那类随后补上)
   const auto stale = [](const auto &d, const auto &in) { return !d.tape || !(d.in == in); };
   if (stale(derived_.account, req.in.account) || stale(derived_.foreign, req.in.foreign))
     offer();
@@ -1239,7 +1239,7 @@ void PriceLib::offer() {
   static const std::shared_ptr<const Tape> none = std::make_shared<const Tape>();
   using Item = std::pair<uint32_t, std::shared_ptr<const Series>>;
   std::vector<Item> ks, bm;
-  kept_.each([&](const Ref &r, const std::shared_ptr<const Series> &s) { (r.side == kStock ? ks : bm).emplace_back(r.key, s); });
+  kept_.each([&](const Ref &r, const std::shared_ptr<const Series> &s) { (r.kind == kStock ? ks : bm).emplace_back(r.key, s); });
   std::ranges::sort(ks, {}, &Item::first);
   auto v = std::make_shared<PriceView>();
   v->stamp = at_;
@@ -1287,7 +1287,7 @@ void PriceLib::rebuild() {
   census_ = std::make_shared<const Census>(census(mem_, rows(kBasket)));
 }
 
-template <Side S>
+template <Kind S>
 std::shared_ptr<const Tails> PriceLib::tails_of() const {
   struct Got {
     Candle c;
@@ -1298,7 +1298,7 @@ std::shared_ptr<const Tails> PriceLib::tails_of() const {
   std::vector<uint8_t> n(N, 0);
   auto t = std::make_shared<Tails>();
   t->through = dates_.back();
-  for (auto p = store_->side[S].rbegin(); p != store_->side[S].rend(); ++p) {
+  for (auto p = store_->kind[S].rbegin(); p != store_->kind[S].rend(); ++p) {
     const Seg &sg = *p->seg;
     bool used = false;
     for (const RowAt &r : sg.rows())
@@ -1326,17 +1326,17 @@ std::shared_ptr<const Tails> PriceLib::tails_of() const {
 }
 
 bool PriceLib::series(Ref ref, bool minute, Series &out, size_t from) const {
-  assert(ref.ok() && ref.side < kMarkets);
-  if (ref.key >= rows(ref.side))
+  assert(ref.ok() && ref.kind < kMarkets);
+  if (ref.key >= rows(ref.kind))
     return false;
   out.through = dates_.back();
   out.minute = minute;
-  each_side([&]<Side S>() {
-    if (S != ref.side)
+  each_kind([&]<Kind S>() {
+    if (S != ref.kind)
       return;
     std::vector<const PriceStore::Part *> on; // 有该行的段 (先一并发出读)
     std::vector<const RowAt *> at;
-    for (const PriceStore::Part &p : store_->side[S])
+    for (const PriceStore::Part &p : store_->kind[S])
       if (p.day + p.seg->days() > from)
         if (const RowAt *r = p.seg->row(ref.key)) {
           p.seg->will(*r, minute);

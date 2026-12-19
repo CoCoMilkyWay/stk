@@ -383,23 +383,23 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *
       at.emplace_back(j, &l);
   std::sort(at.begin(), at.end(), [](const auto &a, const auto &b) { return a.second->s->y(a.first) > b.second->s->y(b.first); });
   const auto [dd, mn] = when_of(x, dates, ck);
-  bool acct = false; // 已列账户读数
-  const auto acct_tip = [&] {
-    if (acct || v.acct.empty())
+  bool account = false; // 已列账户读数
+  const auto account_tip = [&] {
+    if (account || v.account.empty())
       return;
     const LinesSlice &as = v.slice[static_cast<size_t>(d.account())][kIdeal]; // 账户读数按理想线切片点
     const size_t i = slice_asof(as, x);
     if (i == as.size())
       return;
-    assert(i < v.acct.size());
-    acct = true;
-    const double pnl = v.acct[i].pnl - v.acct[0].pnl;
+    assert(i < v.account.size());
+    account = true;
+    const double pnl = v.account[i].pnl - v.account[0].pnl;
     ImGui::SameLine();
     ImGui::TextDisabled("盈亏");
     ImGui::SameLine(0, 4);
     ImGui::TextColored(kit::tint(pnl, 0.0), "%s", base::money(pnl, true).c_str());
     ImGui::Indent();
-    equity_tip(v.acct[i]);
+    equity_tip(v.account[i]);
     ImGui::Unindent();
   };
   ImGui::BeginTooltip();
@@ -416,7 +416,7 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *
     ImGui::SameLine();
     ImGui::TextColored(kit::tint(y, 0.0), "%+.2f%%", 100.0 * y);
     if (l->row->ref.is(quote::kAccount))
-      acct_tip();
+      account_tip();
     ImGui::EndGroup();
     if (l->row->id != hot)
       continue;

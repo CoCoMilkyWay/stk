@@ -44,22 +44,24 @@ constexpr double kToWan = 1e-4;                  // 元 → 万元
 // Formatters
 // ============================================================================
 
+namespace {
+
 // 图1/图2 Y (价格): 刻度区按样板定尺 — 刻度文字宽度决定左侧留白, 换资产时价位数量级一变,
 // plot 区域边界跟着挪 → X 像素映射看起来在抖
-static void setup_price_axis() {
+void setup_price_axis() {
   ImPlot::SetupAxisFormat(ImAxis_Y1, "%.2f");
   kit::pin_axis(ImAxis_Y1, {"0000.00"});
 }
 
 // 图1右 Y (价格) → 相对锚点 mid/参考价的百分比 (user_data = 基准价 double*)
-static int depth_percent_formatter(double value, char *buff, int size, void *user_data) {
+int depth_percent_formatter(double value, char *buff, int size, void *user_data) {
   const double base = *static_cast<const double *>(user_data);
   return std::snprintf(buff, size, "%+.1f%%", (value / base - 1.0) * 100.0);
 }
 
 // 选中特征列 (跨库跨层): 多选集合 (ColRef 序) 中不细于图网格 min_level 的列, 截断 MAX_FEATURES.
 // 各列读自己的库, 资产不在该库轴 / 该库缺这天 = 无点
-static std::vector<ColRef> collect_feats(const Feature::Selection &sel, size_t min_level) {
+std::vector<ColRef> collect_feats(const Feature::Selection &sel, size_t min_level) {
   std::vector<ColRef> v;
   for (const ColRef &c : sel.picked) {
     if (v.size() >= app::orderflow::kMaxFeatures)
@@ -76,7 +78,7 @@ struct FeatCat {
   float val_min = 1.0f, val_max = 0.0f;
 };
 // cols → [i] FeatCat (短锁读 preview cells)
-static void collect_feat_cats(const Feature &feature, const app::Preview &pv, const std::vector<ColRef> &cols, std::vector<FeatCat> &out) {
+void collect_feat_cats(const Feature &feature, const app::Preview &pv, const std::vector<ColRef> &cols, std::vector<FeatCat> &out) {
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   out.resize(cols.size());
   for (size_t i = 0; i < cols.size(); ++i) {
@@ -104,7 +106,7 @@ enum FeatAxisKind { kFeatAxisPrice = 0, // Y1
                     kFeatAxisScale,     // Y3
                     kFeatAxisCenter };  // Y3
 
-static FeatAxisKind feat_axis_of(const FeatCat &cat) {
+FeatAxisKind feat_axis_of(const FeatCat &cat) {
   const char *c = cat.cat2;
   if (std::strcmp(c, "price") == 0)
     return kFeatAxisPrice;
@@ -118,7 +120,7 @@ static FeatAxisKind feat_axis_of(const FeatCat &cat) {
 }
 
 // Setup 阶段 (任何绘制之前): 按在场类别开右轴, Y3 居中则画 0 轴
-static void setup_overlay_axes(const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
+void setup_overlay_axes(const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
   constexpr float kMax = (std::numeric_limits<float>::max)(), kLow = std::numeric_limits<float>::lowest();
   bool has_fixed = false, has_scale = false, has_center = false;
   float fixed_lo = kMax, fixed_hi = kLow, scale_lo = kMax, scale_hi = kLow;
@@ -167,7 +169,7 @@ static void setup_overlay_axes(const app::OrderFlow::Overlay &ov, const std::vec
 
 // 画线: legend = "中文名 (cat2) 库 层" (同列不同库靠库名区分); 线色 = 列在选中集里的序位 (不用 ImPlot 的 item 序 / 线下标:
 // 两图各截各的网格, 同一列才能两图同色), 尾挂列 (未选中, 即 vwap) = 紫; price 类共用主图 Y1, NoFit 保证主图自动 / 双击缩放口径不被特征撑大
-static void plot_overlay(const Feature &feature, const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
+void plot_overlay(const Feature &feature, const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
   const auto &picked = feature.selection.picked;
   for (size_t i = 0; i < cats.size(); ++i) {
     const size_t n = ov.count(i);
@@ -194,11 +196,11 @@ struct SideStyle {
   const char *best, *cum;
   ImVec4 best_col, cum_col;
 };
-static const app::OrderFlow::PerSide<SideStyle> kSideStyle = {{
+const app::OrderFlow::PerSide<SideStyle> kSideStyle = {{
     {"买一", "买Σ", ImVec4(0.3f, 0.8f, 0.3f, 0.7f), ImVec4(0.3f, 0.9f, 0.3f, 0.9f)},
     {"卖一", "卖Σ", ImVec4(0.8f, 0.3f, 0.3f, 0.7f), ImVec4(0.95f, 0.35f, 0.35f, 0.9f)},
 }};
-static constexpr app::OrderFlow::Side kSides[] = {app::OrderFlow::kBid, app::OrderFlow::kAsk};
+constexpr app::OrderFlow::Side kSides[] = {app::OrderFlow::kBid, app::OrderFlow::kAsk};
 
 // ============================================================================
 // Depth Panel Renderer (图1右: 锚点秒纵向深度图, 全簿 = 热力图截面)
@@ -208,7 +210,7 @@ static constexpr app::OrderFlow::Side kSides[] = {app::OrderFlow::kBid, app::Ord
 //   竞价交叉簿三态: 纯买 / 纯卖 / 重合区 (过渡色带), 预撮合参考价横线
 // ============================================================================
 
-static void render_depth_panel(app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec &sc, size_t row) {
+void render_depth_panel(app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec &sc, size_t row) {
   assert(row < sc.size());
   const size_t t = static_cast<size_t>(sc.x[row]);
   const double ref = sc.ref[row];
@@ -328,7 +330,7 @@ static void render_depth_panel(app::OrderFlow::UI::SecView &v, const app::OrderF
 //   hover = 鼠标价 ± 1 tick 内的价位里, 覆盖鼠标秒且矩形价区间含鼠标价的着色矩形
 // ============================================================================
 
-static void plot_heat(const app::OrderFlow::Sec &sc, const std::vector<uint32_t> &color) {
+void plot_heat(const app::OrderFlow::Sec &sc, const std::vector<uint32_t> &color) {
   using Heat = app::OrderFlow::Sec::Heat;
   constexpr double kTick = app::orderflow::kTickSize;
   ImPlot::PushPlotClipRect();
@@ -387,7 +389,7 @@ static void plot_heat(const app::OrderFlow::Sec &sc, const std::vector<uint32_t>
 // L_sec Plot Renderer (图1: 现件)
 // ============================================================================
 
-static void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
+void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
   if (!sec) {
     ImGui::TextDisabled("等盘口回放…");
     return;
@@ -405,7 +407,7 @@ static void render_sec_plot(state::SharedData &data, const app::Preview &pv, app
   const bool fresh = v.shown != sc.gen;
   v.shown = sc.gen;
   if (fresh)
-    v.log_thr = sc.auto_log_threshold;
+    v.log_thr = sc.auto_log_thr;
 
   if (ImPlot::BeginPlot("##SecPrice", ImVec2(-1, -1))) {
     const ImPlotCond cond = fresh ? ImPlotCond_Always : ImPlotCond_Once;
@@ -430,7 +432,7 @@ static void render_sec_plot(state::SharedData &data, const app::Preview &pv, app
     // ------------------------------------------------------------------
     // Heatmap (GUI 侧着色缓存: 件代 + 阈值变了才重建)
     // ------------------------------------------------------------------
-    if (v.heat_on && sc.heat.rect_count > 0) {
+    if (v.heat_on && sc.heat.n_rects > 0) {
       v.heat.update({sc.gen, v.log_thr}, [&](app::OrderFlow::HeatColor &h) { h.build(sc, v.log_thr); });
       plot_heat(sc, v.heat.val.color);
     }
@@ -507,7 +509,7 @@ static void render_sec_plot(state::SharedData &data, const app::Preview &pv, app
 //   区间另在本行画细色带至末日. 同行重叠按重要程度叠画 (kEventRank 大者在上); hover 列出本行鼠标处 (字形 / 色带) 的全部事件
 // ============================================================================
 
-static const ImU32 kEventColor[] = {
+const ImU32 kEventColor[] = {
     IM_COL32(90, 220, 120, 255),              // List
     IM_COL32(200, 90, 90, 255),               // Delist
     IM_COL32(170, 170, 170, 255),             // Suspend
@@ -525,10 +527,12 @@ static const ImU32 kEventColor[] = {
     IM_COL32(180, 255, 100, 255),             // Express
     IM_COL32(255, 170, 140, 255),             // Holder
 };
+
+} // namespace
 static_assert(std::size(kEventColor) == data::asset::kEventKinds, "kEventColor 与 ASSET_EVENT_KINDS 逐行对齐");
 
 // 重要程度: 同行 (同组) 内比较, 大者后画压在上面; 同级按时间序
-static constexpr uint8_t kEventRank[] = {
+constexpr uint8_t kEventRank[] = {
     4, // List
     5, // Delist
     2, // Suspend
@@ -548,16 +552,18 @@ static constexpr uint8_t kEventRank[] = {
 };
 static_assert(std::size(kEventRank) == data::asset::kEventKinds, "kEventRank 与 ASSET_EVENT_KINDS 逐行对齐");
 
-static ImU32 event_color(data::asset::EventKind k) { return kEventColor[static_cast<size_t>(k)]; }
-static uint8_t event_rank(data::asset::EventKind k) { return kEventRank[static_cast<size_t>(k)]; }
+namespace {
+
+ImU32 event_color(data::asset::EventKind k) { return kEventColor[static_cast<size_t>(k)]; }
+uint8_t event_rank(data::asset::EventKind k) { return kEventRank[static_cast<size_t>(k)]; }
 
 // 区间色带: Risk 按等级 v1 分色 (1=ST 2=*ST 3=退市整理期), 其余同种类色
-static constexpr ImU32 kRiskBandColor[] = {
+constexpr ImU32 kRiskBandColor[] = {
     IM_COL32(255, 140, 0, 255), // ST
     IM_COL32(255, 40, 40, 255), // *ST
     IM_COL32(170, 0, 120, 255), // 退市整理期
 };
-static ImU32 event_band_color(const data::asset::Event &e) {
+ImU32 event_band_color(const data::asset::Event &e) {
   if (e.kind != data::asset::EventKind::Risk)
     return event_color(e.kind);
   const size_t level = static_cast<size_t>(e.v[1]);
@@ -567,7 +573,7 @@ static ImU32 event_band_color(const data::asset::Event &e) {
 
 // hover 明细 (日期之后的载荷; 无载荷 = 空串). 源单位 → 展示单位只在这里换
 // evs = 选中资产全部事件 (d0 升序), i = 本事件下标 (改名回溯曾用名用)
-static void event_detail(std::span<const data::asset::Event> evs, size_t i, const data::asset::Events &src, char *buf, size_t n) {
+void event_detail(std::span<const data::asset::Event> evs, size_t i, const data::asset::Events &src, char *buf, size_t n) {
   const data::asset::Event &e = evs[i];
   const auto &v = e.v;
   const char *t = src.texts[e.text].c_str();
@@ -648,7 +654,7 @@ static void event_detail(std::span<const data::asset::Event> evs, size_t i, cons
   assert(false && "event_detail: 未知事件种类");
 }
 
-static void plot_event_lanes(const app::OrderFlow::EventMarks &em, const data::asset::Events &src, unsigned groups) {
+void plot_event_lanes(const app::OrderFlow::EventMarks &em, const data::asset::Events &src, unsigned groups) {
   if (em.events.empty())
     return;
   const std::span<const data::asset::Event> evs = em.events;
@@ -743,7 +749,7 @@ static void plot_event_lanes(const app::OrderFlow::EventMarks &em, const data::a
 // L_1min Plot Renderer (图2: Min 已发布前缀)
 // ============================================================================
 
-static void render_min_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
+void render_min_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
   using Min = app::OrderFlow::Min;
   // 发布代追上请求代 = 数组前缀可读 (未就绪: 计数归零, 旧代计数不可用于本帧)
   const base::PrefixPub::Prefix pre = mn.prefix(v.want.gen);
@@ -892,12 +898,12 @@ static void render_min_plot(state::SharedData &data, const app::Preview &pv, app
 // Asset Filter + Selector (筛选口径同 Market → ASSET, 数据换成锚点日的逐日 PIT)
 // ============================================================================
 
-static void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
+void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
   app::OrderFlow::Filter &f = v.filter;
 
   // ST/Listed/Board 与 Market → ASSET 共用控件 (kit/AssetFilter.hpp);
   // risk_warn 有 3=退市整理期, 所以 ST 要全 4 个价位
-  bool changed = kit::asset_filter::common_filters("of", true, f.st, f.listed, f.board);
+  bool changed = kit::assetfilter::common_filters("of", true, f.st, f.listed, f.board);
 
   // 行业维自绘: 这里的键是数字 SW2021 一级 ID (0 = 未知), 与 ASSET 的字符串
   // 行业码不同源, 表在 data::fundamental::kSw2021L1Names
@@ -908,7 +914,7 @@ static void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI:
     return items;
   }();
   ImGui::SameLine();
-  changed |= kit::asset_filter::multi_select_combo("行业##ofInd", industry_items, f.industry);
+  changed |= kit::assetfilter::multi_select_combo("行业##ofInd", industry_items, f.industry);
 
   if (changed)
     ++f.epoch;
@@ -930,7 +936,7 @@ static void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI:
 
 // 资产选择 = 候选序位拖动条 (无下拉菜单): 条面覆盖显示 "代码-市场-名称[ST] 序位/总数",
 // 与筛选栏同行右侧; 滚轮在条上 ±1 个价位微调 (拖动条一像素可能跨多个资产)
-static void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick) {
+void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick) {
   const std::vector<size_t> &cands = ui.pick.cands.val.idx;
 
   ImGui::SameLine();
@@ -980,7 +986,7 @@ static void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui,
 // Status Bar
 // ============================================================================
 
-static void render_status_bar(const app::OrderFlow &of, const app::OrderFlow::Sec *sec) {
+void render_status_bar(const app::OrderFlow &of, const app::OrderFlow::Sec *sec) {
   const auto &ui = of.ui;
   const auto &mn = of.min;
 
@@ -1012,7 +1018,7 @@ static void render_status_bar(const app::OrderFlow &of, const app::OrderFlow::Se
     ImGui::TextColored(kit::theme::kWarn, "[L_sec: 回放中…]");
   } else if (!sec->x.empty()) {
     ImGui::TextColored(kit::theme::kAcc, "[L_sec: %zu 快照 / %zu 块 / %zu 笔]",
-                       sec->size(), sec->heat.rect_count, sec->order_count);
+                       sec->size(), sec->heat.n_rects, sec->n_orders);
     if (ImGui::IsItemHovered())
       kit::tip("L_sec 当日盘口重放\n"
                "• 秒级盘口快照数 (订单簿逐笔重放)\n"
@@ -1027,7 +1033,7 @@ static void render_status_bar(const app::OrderFlow &of, const app::OrderFlow::Se
 // Heatmap Controls
 // ============================================================================
 
-static void render_heatmap_controls(app::OrderFlow::UI::SecView &v) {
+void render_heatmap_controls(app::OrderFlow::UI::SecView &v) {
   ImGui::Checkbox("热图", &v.heat_on);
 
   if (v.heat_on) {
@@ -1059,7 +1065,7 @@ static void render_heatmap_controls(app::OrderFlow::UI::SecView &v) {
 // Event Controls (图2 事件行开关, 一组一个; hover = 本组字形图例)
 // ============================================================================
 
-static void render_event_controls(app::OrderFlow::UI::MinView &v) {
+void render_event_controls(app::OrderFlow::UI::MinView &v) {
   for (size_t g = 0; g < data::asset::kEventGroups; ++g) {
     char label[32];
     std::snprintf(label, sizeof(label), "%s##ofEv", data::asset::kEventGroupNames[g]);
@@ -1081,6 +1087,8 @@ static void render_event_controls(app::OrderFlow::UI::MinView &v) {
   }
 }
 
+} // namespace
+
 // ============================================================================
 // Main Orchestration
 // ============================================================================
@@ -1088,8 +1096,8 @@ static void render_event_controls(app::OrderFlow::UI::MinView &v) {
 void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &data, const app::Preview &pv) {
   auto &of = service.target;
   auto &ui = of.ui;
-  const size_t num_assets = data.asset.items.size();
-  if (num_assets == 0) {
+  const size_t n_assets = data.asset.items.size();
+  if (n_assets == 0) {
     ImGui::TextDisabled("无资产");
     return;
   }
@@ -1167,8 +1175,8 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   // 候选: 资产表 → 显示序 / 板块 (资产数变才重建); (件代, 筛选版本, 显示序代) 变才重筛
   // ==========================================================================
   auto &pk = ui.pick;
-  pk.roster.update(num_assets, [&](app::OrderFlow::Roster &r) { r.build(data.asset.items); });
-  if (pick && pick->gen == pk.want.gen && pick->meta.size() == num_assets)
+  pk.roster.update(n_assets, [&](app::OrderFlow::Roster &r) { r.build(data.asset.items); });
+  if (pick && pick->gen == pk.want.gen && pick->meta.size() == n_assets)
     pk.cands.update({pick->gen, pk.filter.epoch, pk.roster.gen}, [&](app::OrderFlow::Candidates &c) { c.build(*pick, pk.roster.val, pk.filter); });
 
   // 初始资产: 候选里代码编号最小的 (默认筛选已排除退市/未上市; 仅首次自动选)

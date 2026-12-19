@@ -214,9 +214,9 @@ int render_tab_lines(int page, alpha::app::PortfolioService &svc, app::CtaServic
         if (ref.ok())
           mk.want(ref, true);
   const quote::Frame &f = mk.now();
-  const quote::AccountView *acct = f.live->extra.account.get();
-  const std::shared_ptr<const quote::Holdings> hold = acct ? acct->hold : nullptr;
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, acct ? acct->note : std::string{}, hold};
+  const quote::AccountView *account = f.live->extra.account.get();
+  const std::shared_ptr<const quote::Holdings> hold = account ? account->hold : nullptr;
+  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, account ? account->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::shared_ptr<const LinesAxis> was = dv.axis;
     make_lines_derived(dk, pf.items, res, infos, dv);
@@ -241,7 +241,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &svc, app::CtaServic
 
   const BandSrc pb = band_src(*d.axis, rk.leg, kValBp, ui.roll.val);
   const OverlayAxis ax = overlay_axis_of(pd.spark(), mk, ui.overlay);
-  const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, acct};
+  const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, account};
   int action = 0;
   {
     kit::BarFont font; // 与日内栏首行同一号
@@ -269,7 +269,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &svc, app::CtaServic
     for (const int i : picks(ui, page, d))
       if (const LinesRow &h = d.row(i); h.ref.ok()) {
         const bool a = kind == kOverlayIntra && h.ref.is(quote::kAccount);
-        lines.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && acct ? acct->trades[quote::kBinIntra] : nullptr,
+        lines.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && account ? account->trades[quote::kBinIntra] : nullptr,
                          a ? hold : nullptr});
         ids.push_back(&h.id);
       }

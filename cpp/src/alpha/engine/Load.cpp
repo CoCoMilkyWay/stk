@@ -221,7 +221,7 @@ std::string YSpec::key() const {
 namespace {
 
 using U16 = std::vector<uint16_t>;
-constexpr int kImpPlanes = rule::kAmtCount * rule::kSides; // 冲击平面的片数 [金额段][侧]
+constexpr int kImpPlanes = rule::kAmtCount * rule::kSideCount; // 冲击平面的片数 [金额段][侧]
 template <class T>
 inline constexpr double kCellBytes = 0.0;
 template <>
@@ -434,8 +434,8 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
         float rw[cost::kRowN];
         const std::optional<cost::Impact> c = P[a] && cells_at(w, a, rw) ? model->impact(*P[a], rw, sec) : std::nullopt;
         for (int q = 0; q < rule::kAmtCount; ++q)
-          for (int s = 0; s < rule::kSides; ++s)
-            costs[static_cast<size_t>(q * rule::kSides + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<features::feature_storage_t>((*c)[q][s])) : kInf;
+          for (int s = 0; s < rule::kSideCount; ++s)
+            costs[static_cast<size_t>(q * rule::kSideCount + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<features::feature_storage_t>((*c)[q][s])) : kInf;
       }
     }
   });

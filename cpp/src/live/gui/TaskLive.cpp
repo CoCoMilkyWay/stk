@@ -50,8 +50,8 @@ struct TaskLiveState {
   std::shared_ptr<market::app::MarketHub> quote; // 与 Database / Market 任务共用
   std::shared_ptr<app::AccountHub> account;      // 与 Market 任务共用
   std::unique_ptr<app::LiveHub> hub;
-  live::gui::TabBoardState board;
-  live::gui::TabClientState client;
+  live::gui::TabBoardState board_state;
+  live::gui::TabClientState client_state;
 };
 
 kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, std::shared_ptr<app::AccountHub> account) {
@@ -106,16 +106,16 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
     if (!h.connected())
       connect_panel(h);
     else if (idx == kTabBoard)
-      live::gui::render_tab_board(data, h, *state->quote, state->board);
+      live::gui::render_tab_board(data, h, *state->quote, state->board_state);
     else
-      live::gui::render_tab_client(h, state->client);
+      live::gui::render_tab_client(h, state->client_state);
     ImGui::EndChild();
   };
 
   handle.destroy = [state]() {
-    state->client.stop();
-    state->board = live::gui::TabBoardState{};
-    state->client = live::gui::TabClientState{};
+    state->client_state.stop();
+    state->board_state = live::gui::TabBoardState{};
+    state->client_state = live::gui::TabClientState{};
     state->hub.reset();
   };
 

@@ -547,7 +547,7 @@ HOST_DEV inline int bucket_of(float pct, int k) {
 }
 
 // ---- N 元回归 (CsLinRankRoll; 三后端共用) ----
-//   一行的矩 = 样本格上 x̃ x̃ᵀ 的上三角 (math::lsq::tri_ix 布局) 接 Σ x̃ r̃ (n 个), 共 lr_moms(n) 个 double; 窗内各行矩相加即池化.
+//   一行的矩 = 样本格上 x̃ x̃ᵀ 的上三角 (math::lsq::tri_index 布局) 接 Σ x̃ r̃ (n 个), 共 lr_moms(n) 个 double; 窗内各行矩相加即池化.
 //   岭解 (G + k·(tr G / n)·I) w = b (math/Lsq.hpp); tr G = 0 (窗内无样本) / 非正定 → w = 0
 HOST_DEV constexpr int lr_moms(int n) { return lsq::tri(n) + n; }
 inline constexpr int kLrMoms = lr_moms(kLrN);

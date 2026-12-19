@@ -241,7 +241,7 @@ private:
     const float flag = meta_.flag<LVL>();
     if constexpr (T::has(LVL)) {
       constexpr size_t F = MetaOf<T, LVL>::ts_valid;
-      static_assert(F < T::kLevels[LVL].field_count, "L_1min 及以上每层必须有 ts_valid 列");
+      static_assert(F < T::kLevels[LVL].n_fields, "L_1min 及以上每层必须有 ts_valid 列");
       core::clocked(&core::NodeClock::write, [&] {
         store::ts_write_row<LVL>(day_, r, asset_id_, dag_);
         store::ts_write<LVL>(day_, r, F, asset_id_, flag);
@@ -289,7 +289,7 @@ private:
     for (size_t l = 0; l < kLevelCount; ++l) {
       if (!T::has(l))
         continue;
-      const std::span<const FieldInfo> fs{T::kLevels[l].fields, T::kLevels[l].field_count};
+      const std::span<const FieldInfo> fs{T::kLevels[l].fields, T::kLevels[l].n_fields};
       if (!kind_contiguous(fs, FeatureDataType::LB))
         return false;
       total += count_of_kind(fs, FeatureDataType::LB);

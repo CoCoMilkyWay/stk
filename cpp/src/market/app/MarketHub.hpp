@@ -4,11 +4,11 @@
 //   读 ⇄ 登记两分: 读 = 一帧一份 Frame (任务级 Update 里 frame 换上, 各页 Draw 只 now 取; 各处只读, 读行情只经 Frame::of, 接续判据只此一处; 价格库用不了的发布不进帧, 只转述 lack);
 //     登记 = want (要的全史) / select (选中) / watch (订阅码)
 //   状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::route [A 股 ⇄ 外盘] (RouteStatus); 各图状态行 / Sync 页 / 任务状态同读帧
-//   当日三处各出本侧 (同形 Today): A 股一路 StockRoute ⇄ 外盘一路 ForeignRoute (本对象持有, 同起同拆; 各在发布线程合成本侧) / 账户 AccountFeed (外面给);
-//     派生两侧同一问法 (成对放进 Derives): 每帧各取一次输入 (账户 = AccountFeed::in ⇄ 外盘 = foreign_in(外盘一路的原始根)) 进价格库请求 PriceRequest::in;
+//   当日三处各出本类 (同形 Today): A 股一路 StockRoute ⇄ 外盘一路 ForeignRoute (本对象持有, 同起同拆; 各在发布线程合成本类) / 账户 AccountFeed (外面给);
+//     派生两类同一问法 (成对放进 Derives): 每帧各取一次输入 (账户 = AccountFeed::in ⇄ 外盘 = foreign_in(外盘一路的原始根)) 进价格库请求 PriceRequest::in;
 //     三份有一份换了才另拼一份 Today (外盘 / 账户不等新浪)
 //   每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want, 当场答本帧是否已有结论), 下帧首并成一个价格库请求
-//     (连同基本面段末日 / 行情日 / 两侧输入), 变了才发; 一帧无页登记 = 照旧要;
+//     (连同基本面段末日 / 行情日 / 两类输入), 变了才发; 一帧无页登记 = 照旧要;
 //     价格库发布的是它留着的全部 (不只本帧要的), 切页不闪
 //   交易日历一份 (asset::Info 的交易日), 新浪与价格库共用
 #pragma once
@@ -36,7 +36,7 @@ struct MarketHub {
   explicit MarketHub(std::shared_ptr<quote::AccountFeed> account) : account_(std::move(account)) {}
 
   // 任务级 Update 每帧调 (Market / Live 各调, 同一帧号只首次生效): asset::Info 未建过 (task_state.database.asset_info_ready) 即不起; 首次起全部服务 (全市场 = 在市股), 起了之后每帧照推进;
-  //   上帧登记的要求 + 基本面段末日 + 行情日 + 两侧输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
+  //   上帧登记的要求 + 基本面段末日 + 行情日 + 两类输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
   void frame(const state::SharedData &data, int frame_no);
   const quote::Frame &now() const { return now_; } // 本帧 (GUI 线程)
   // 本帧要 r 的全史 (minute = 连分钟; 账户 / 外盘 / 篮子日根恒随发布, 不进请求); 返回本帧已有其结论 (Frame::covers)

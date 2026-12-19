@@ -48,11 +48,11 @@ const ConceptTable &concepts() {
     o.hash = data::fundamental::kAxisChain0;
     const data::fundamental::Catalog cat;
     if (const data::fundamental::Shard *sh = cat.find("concept", 0)) {
-      const base::pq::TableView v(data::fundamental::read(*sh));
+      const base::parquet::TableView v(data::fundamental::read(*sh));
       assert(v.rows() > 0 && "concept: _meta/concept.parquet 为空");
       o.date = v.col("trade_date").yyyymmdd(0);
       assert(o.date > 0 && "concept: trade_date 非法");
-      const base::pq::Col c_sym = v.col("ts_code"), c_code = v.col("code"), c_name = v.col("name");
+      const base::parquet::Col c_sym = v.col("ts_code"), c_code = v.col("code"), c_name = v.col("name");
       for (std::int64_t i = 0; i < v.rows();) {
         const std::string_view bcode = c_code.str(i), bname = c_name.str(i);
         std::int64_t j = i + 1;

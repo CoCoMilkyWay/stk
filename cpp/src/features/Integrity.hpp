@@ -114,9 +114,9 @@ enum class Cat2 : uint8_t { Price,
                             RatioNeg,
                             Ratio,
                             Raw,
-                            kCount };
+                            Count };
 inline constexpr const char *kCat2Names[] = {"price", "flag", "rank", "ratio_pos", "ratio_neg", "ratio", "raw"};
-static_assert(std::size(kCat2Names) == static_cast<size_t>(Cat2::kCount));
+static_assert(std::size(kCat2Names) == static_cast<size_t>(Cat2::Count));
 inline constexpr const char *kCat2Auto = "AUTO";
 
 // 按账目探测 (须有有效值)

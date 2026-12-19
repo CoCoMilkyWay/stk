@@ -24,7 +24,7 @@ shim（程序）   独立调试程序：命令转发 / 探内存（Heap Image，
 
 每张表一份声明：名称 `kName`、各布局应答它的功能号 `kFuncs`、列（`kCols = tuple{col<&Row::成员, as::转型>("字段名", 各布局列号…)…}`，`kNone` = 该布局没有，成员 `nullptr` = 只核不存）、行级校验 `check`、索引 `Index`、引导页 `kOpen`（`ui::Open{页, 认页的列, 须不含的列}`：开过的页一直留着、人点开过的也算，认页的列须在所有可能开着的页里唯一，如撤单页与「当日委托」页只差「废单原因」）。应答（`req::ask`）恒按出参序排列，`cols::parse` 按功能号认布局、逐列转型、行级校验；`tables::rows<表>(覆盖的入参)` = 直发 + 翻页 + 解析，`tables::read<表>(…)` 再建索引（即 `Snapshot` 各样的形），`tables::read(一组表)` 一趟并发直发各表、各建索引。逐格转型的校验在热路径上（担保品近万行），原因只在不符时才拼。各表按 Driver 的用处分三组 `kReads`（读五样）/ `kTerms`（两融条款）/ `kLedger`（账本: 资金流水与历史成交），引导与 `shim test` 都按组展开。字段名由 `shim test fields` 对协议字典逐列核。
 
-- 转型 `as::*`：`text` `name`（非空）`code` `clock`（→ 当日秒）`ymd` `num` `num_or`（空 = 无）`shares` `shares_or`（整数股数）`flag`（0 深 / 1 沪 / 60 北）`side`（买入 / 卖出 → ±1）`sides_i`（相邻两列今买 / 今卖股数）`groups`（三组「名称|数值|」）`is<"字面">`（只核）。
+- 转型 `as::*`：`text` `name`（非空）`code` `clock`（→ 当日秒）`ymd` `num` `num_or`（空 = 无）`shares` `shares_or`（整数股数）`flag`（0 深 / 1 沪 / 60 北）`side`（买入 / 卖出 → ±1）`sides`（相邻两列今买 / 今卖股数）`groups`（三组「名称|数值|」）`is<"字面">`（只核）。
 - 索引：`Unique<键>` → `Keyed<行>` / `Tally` 成交 → 时间序 + 按代码合计（`Fills`）/ `Pairs` 名称 → 数值原文 / `Plain` 行原序。
 
 | 表                   | 功能号      | 引导页                 | 索引                   | 行级校验                              |
@@ -143,7 +143,7 @@ shim（程序）   独立调试程序：命令转发 / 探内存（Heap Image，
 
 ## 四、Driver（`Tdx.hpp`）与 Broker（`live/Broker.hpp`）
 
-- 分工：Driver 只做同步的「接 / 读（一读五样 `fills` / `pos` / `pends` / `debts` / `acct`，与 `Snapshot` 同名）/ 事务 (拉 `terms` / `ledger`、写 `place` / `repay`；进度与记一条经 `live::trace`) / 可选画面 `mirror`」，调用线程跑完；刷新线程、发布、起因都在券商无关的 Broker，只此一份。
+- 分工：Driver 只做同步的「接 / 读（一读五样 `fills` / `pos` / `pends` / `debts` / `account`，与 `Snapshot` 同名）/ 事务 (拉 `terms` / `ledger`、写 `place` / `repay`；进度与记一条经 `live::trace`) / 可选画面 `mirror`」，调用线程跑完；刷新线程、发布、起因都在券商无关的 Broker，只此一份。
 - 接（`connect`）：进程换了即断开复用的 shim 连接、shim 不在线即注入、请求层钩上，再引导刷新五样的表；接上即可读（画面复现的接入同这一路）。Broker 的刷新与事务都先接一次。
 - 引导：插件在本客户端进程里还没发过的表（`tables::seen_func`），各经其引导页查一次（`ui::query` 等查完、请求层记下入参），末了回持仓页；占界面锁。各页（开过即留着）的表头列名与查询键 / 条数标签头一回见时读一遍记下，此后认页、等空闲不再读（查完大表界面线程还要卡一阵画表，那时的 `detail` 要等它）。客户端换进程后的首次接入会做一次；两融条款 / 资金流水在拉时引导各自的表。
 - 读：成交 / 持仓 / 挂单 / 信用资产 / 融资负债五表一趟直发、同时在途（`tables::reads`，信用资产 + 融资负债合成信用账户）。Broker 一轮：接入 → 读（成交与持仓读的那一刻之间又有成交即对不上，至多读 2 遍）；读进一份局部的 `Snapshot`，轮末整份发布（不可变，指针换了 = 换了一份；上层不见半轮也不见两轮的混合）；一轮失败即不发布、保留上一份。批量下单期间（`Broker::batch`）：只跑要的轮，不自起、不排写后的。一轮的网络往返只等一趟，不动界面，不必避让人手操作。

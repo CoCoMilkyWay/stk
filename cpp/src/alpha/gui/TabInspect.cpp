@@ -1105,7 +1105,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
       ImGui::Spacing();
       // 买 / 卖费率 = 该侧量加权的 (冲击 + 税佣); 年换手 = 单边 Σ Δw⁺ / 全部行 × 每年满仓轮数 (同一时刻交接的只算差额);
       // 均摊成本 = 两侧 Σ 量 × 费率 / 全部行
-      for (int s = 0; s < rule::kSides; ++s) {
+      for (int s = 0; s < rule::kSideCount; ++s) {
         std::snprintf(v, sizeof(v), "%.2f bp", fee.rate(f, amt, static_cast<rule::Side>(s)) * bp);
         row(s == rule::kBuy ? "买入费率" : "卖出费率", v, s == rule::kBuy ? "冲击 + 佣金" : "冲击 + 佣金 + 印花");
       }

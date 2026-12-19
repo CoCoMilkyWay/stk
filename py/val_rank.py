@@ -202,9 +202,9 @@ class History:  # 成分的估值史: 行 = T0 之前的全部落盘日, 列 = �
             for k in HIST_COLS:
                 c[k][r] = x[k][mem]
 
-        def prev(x): return np.vstack([x[:1], x[:-1]]).astype(
-            np.float64
-        )  # 前一行: T ≤ D 的股本 (收盘口) / 复权因子
+        def prev(x):  # 前一行: T ≤ D 的股本 (收盘口) / 复权因子
+            return np.vstack([x[:1], x[:-1]]).astype(np.float64)
+
         sh = prev(c["total_shares"])
         mc = c["close_day"] * sh
         with np.errstate(divide="ignore", invalid="ignore"):

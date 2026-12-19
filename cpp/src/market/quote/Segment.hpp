@@ -1,4 +1,4 @@
-// 价格库的落盘段: 个股 / 篮子两侧 (market/quote/PriceLib.hpp) 与外盘全史 (market/quote/Foreign.hpp ForeignStore) 同一套 (只供两处的 .cpp)
+// 价格库的落盘段: 个股 / 篮子两类 (market/quote/PriceLib.hpp) 与外盘全史 (market/quote/Foreign.hpp ForeignStore) 同一套 (只供两处的 .cpp)
 //   段 = SegHead + RowAt [rows] + DayRec [recs] + Slot [Σ 各行有日根的日数 × 该行一日的槽数] [+ 附件 + 附件字节数 (u64)]
 //     行 = 键 (个股 = 全局 id / 篮子 = 篮子下标 / 外盘 = 品种表下标) 升序; 一行的日根 / 分钟根同自 at 起按日序连续, 分钟根与日根同位 (有日根缺分钟根的占一格空根)
 //     段形 Shape = 各行一日的槽数 (个股 / 篮子 = A股轴 kSlots ⇄ 外盘 = 品种所挂轴的槽数) + 有无附件 (外盘 = 各品种各自然日的 24h 收盘序列)
@@ -40,7 +40,7 @@ struct DayRec {
   DayFlow flow;
   Scale k;
 };
-// tag = 篮子侧所依的篮子表指纹 (个股 / 外盘 0)
+// tag = 篮子类所依的篮子表指纹 (个股 / 外盘 0)
 struct SegHead {
   uint64_t magic, tag;
   uint32_t days, rows;
@@ -85,7 +85,7 @@ inline size_t core_bytes(const SegHead &h, uint64_t slots) { return sizeof(SegHe
 inline size_t seg_bytes(const SegHead &h) { return core_bytes(h, h.recs * kSlots); }
 static_assert(sizeof(Packed) == kSlots * sizeof(Slot), "A股轴一日的紧凑根 = kSlots 槽 (段里逐槽连续)");
 // 行表 rows 在段形 sh 下的分钟根槽总数
-inline uint64_t slot_count(std::span<const RowAt> rows, const Shape &sh) {
+inline uint64_t n_slots(std::span<const RowAt> rows, const Shape &sh) {
   uint64_t n = 0;
   for (const RowAt &r : rows)
     n += static_cast<uint64_t>(std::popcount(r.day)) * static_cast<uint64_t>(sh.width(r.key));
@@ -110,7 +110,7 @@ public:
     if (ok && sh.fixed == 0) {
       std::vector<RowAt> rows(h.rows);
       ok = h.rows == 0 || std::fread(rows.data(), sizeof(RowAt), h.rows, f) == h.rows;
-      slots = ok ? slot_count(rows, sh) : 0;
+      slots = ok ? n_slots(rows, sh) : 0;
     } else if (ok) {
       slots = h.recs * static_cast<uint64_t>(sh.fixed);
     }

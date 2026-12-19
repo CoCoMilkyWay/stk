@@ -37,7 +37,7 @@ struct Positions {
       col<&Row::name, as::name>("长简称", 2, 2),
       col<&Row::balance, as::shares>("证券数量", 3, 3),
       col<&Row::available, as::shares>("可卖数量", 4, 4),
-      col<&Row::traded, as::sides_i>("今买数量", 5, 5),
+      col<&Row::traded, as::sides>("今买数量", 5, 5),
       col<&Row::financed, as::shares_or>("融资数量", 7, kNone),
       col<&Row::cost, as::num>("参考成本价", 8, 7),
       col<&Row::price, as::num>("当前价", 9, 8),

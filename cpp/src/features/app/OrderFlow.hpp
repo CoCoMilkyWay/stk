@@ -148,7 +148,7 @@ struct OrderFlow {
         const Rect *at(size_t t) const; // 覆盖秒 t 的矩形 (无 = nullptr)
       };
       std::vector<Level> levels; // 价升序
-      size_t rect_count = 0;
+      size_t n_rects = 0;
 
       // 价落在 [lo, hi] 的价位下标区间 [first, last) (价升序二分)
       std::pair<size_t, size_t> span(double lo, double hi) const;
@@ -160,7 +160,7 @@ struct OrderFlow {
 
     uint32_t gen = 0; // 请求代
     base::Ymd date = 0;
-    size_t order_count = 0; // 当日逐笔条数
+    size_t n_orders = 0; // 当日逐笔条数
 
     // 秒序列 (秒末终值; 稀疏, 只存重放出有效盘口的秒, x 升序; 各列 1:1, 行 = 下标)
     std::vector<double> x;             // 交易秒下标 [0, 15300)
@@ -172,8 +172,8 @@ struct OrderFlow {
     double y_lo = 0.0, y_hi = 0.0;     // 初始 Y 视野 (连续竞价秒 bid1..ask1 极值 ± 余量; 双击复位同口径)
 
     Heat heat;
-    float auto_log_threshold = orderflow::kHeatmapLogThrDefault; // 当日自动阈值: GUI 换件时取作初值 → 色块浓度跨日/跨资产一致
-    Overlay feat;                                                // 与图2 同源, X = 行末秒 − 1
+    float auto_log_thr = orderflow::kHeatmapLogThrDefault; // 当日自动阈值: GUI 换件时取作初值 → 色块浓度跨日/跨资产一致
+    Overlay feat;                                          // 与图2 同源, X = 行末秒 − 1
 
     size_t size() const { return x.size(); }
     size_t row_at(double gx) const; // 所在秒有快照取之, 否则右邻有效秒 (越末取末行); 空 = SIZE_MAX
@@ -204,7 +204,7 @@ struct OrderFlow {
   // HeatColor — Sec 热力图 + 阈值 → 每矩形颜色 (与矩形拼接序 1:1, 下标 = Level::off + k; 0 = 透明)
   struct HeatColor {
     std::vector<uint32_t> color;
-    void build(const Sec &src, float log_threshold);
+    void build(const Sec &src, float log_thr);
   };
 
   // Profile — 锚点秒的全簿截面 → 纵向深度图 (图1右)
@@ -316,7 +316,7 @@ struct OrderFlow {
       uint32_t shown = UINT32_MAX; // 视图已按此代复位
       double y0 = 0.0, y1 = 0.0;   // 当前 Y 视野 (每帧快照; 深度图同步)
       bool heat_on = true;
-      float log_thr = orderflow::kHeatmapLogThrDefault;          // 区间 [kHeatmapLogThrMin, MAX]; 换件时取该件 auto_log_threshold
+      float log_thr = orderflow::kHeatmapLogThrDefault;          // 区间 [kHeatmapLogThrMin, MAX]; 换件时取该件 auto_log_thr
       base::Stage<std::pair<uint32_t, float>, HeatColor> heat;   // (件代, 阈值)
       base::Stage<std::pair<uint32_t, size_t>, Profile> profile; // (件代, 锚点秒)
     } sec;

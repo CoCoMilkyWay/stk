@@ -9,12 +9,13 @@
 namespace tools::gui {
 
 enum TabIdx { kTabLatex,
-              kTabSystem };
+              kTabSystem,
+              kTabCount };
 
 struct TaskToolsState {
   std::unique_ptr<TabLatexState> latex_state;
   bool latex_engine_initialized = false;
-  TabSystemState system;
+  TabSystemState system_state;
   int shown = -1; // 上一帧画的子页 (-1 = 任务收起): 切进 System 清曲线开采样, 切走停采样
 };
 
@@ -39,28 +40,28 @@ kit::TaskHandle create_tools_task() {
   };
 
   handle.on_collapse = [state]() {
-    state->system.live = false;
+    state->system_state.live = false;
     state->shown = -1;
   };
 
   handle.status = [state](const state::SharedData &, int idx) -> state::TaskStatus {
-    if (idx == kTabSystem && state->system.live)
+    if (idx == kTabSystem && state->system_state.live)
       return {state::TaskStatus::Kind::Muted, "live"};
     return {};
   };
 
   handle.draw = [state](state::SharedData &, int idx) {
     if (idx == kTabSystem && state->shown != kTabSystem)
-      enter_tab_system(state->system);
+      enter_tab_system(state->system_state);
     if (idx != kTabSystem)
-      state->system.live = false;
+      state->system_state.live = false;
     state->shown = idx;
 
     ImGui::BeginChild("ToolsPanel");
     if (idx == kTabLatex && state->latex_state)
       render_tab_latex(*state->latex_state);
     if (idx == kTabSystem)
-      render_tab_system(state->system);
+      render_tab_system(state->system_state);
     ImGui::EndChild();
   };
 

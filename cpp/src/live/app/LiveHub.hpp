@@ -184,14 +184,14 @@ void each(Fund &f, F &&fn) {
 
 // Board 选中的对象 = 本次调仓范围; id = 池名 / 组合名 / 因子键 / 代码 / 归宿池名 (空 = 池外) / 空 (锁仓)
 struct Focus {
-  enum class Kind : uint8_t { Acct,
+  enum class Kind : uint8_t { Account,
                               Pool,
                               Strat,
                               Fac,
                               Stock,
                               Free,
                               Lock };
-  Kind kind = Kind::Acct;
+  Kind kind = Kind::Account;
   std::string id;
   bool operator==(const Focus &) const = default;
 };

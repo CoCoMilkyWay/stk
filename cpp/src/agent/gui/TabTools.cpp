@@ -1,4 +1,4 @@
-// Bench — 见头文件
+// TabTools — 见头文件
 #include "agent/gui/TabTools.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/app/Text.hpp"
@@ -24,7 +24,7 @@ namespace agent::gui {
 
 using json = nlohmann::ordered_json;
 
-struct Bench::Impl : app::Drill {
+struct TabToolsState::Impl : app::Drill {
   // 输入: 每个工具各一份
   agent::app::Tool tool = app::Tool::View;
   app::Per<agent::app::Tool, json> args;
@@ -68,11 +68,11 @@ struct Bench::Impl : app::Drill {
   }
 };
 
-Bench::Bench() : impl_(std::make_unique<Impl>()) {}
-Bench::~Bench() = default;
-void Bench::update() { impl_->poll(); }
-bool Bench::busy() const { return impl_->busy(); }
-std::optional<agent::app::Tool> Bench::running() const {
+TabToolsState::TabToolsState() : impl_(std::make_unique<Impl>()) {}
+TabToolsState::~TabToolsState() = default;
+void TabToolsState::update() { impl_->poll(); }
+bool TabToolsState::busy() const { return impl_->busy(); }
+std::optional<agent::app::Tool> TabToolsState::running() const {
   const app::Act *a = impl_->acting();
   return a ? std::optional(a->call.tool) : std::nullopt;
 }
@@ -162,8 +162,8 @@ float fill_lines(float keep) { return std::max(3.0f, ImGui::GetContentRegionAvai
 
 } // namespace
 
-void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app::Scope &sc, const agent::app::Gate &gate, bool gpu, bool blocked) {
-  Impl &b = *impl_;
+void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::app::Tool tool, const app::Scope &sc, const agent::app::Gate &gate, bool gpu, bool blocked) {
+  TabToolsState::Impl &b = *s.impl_;
   if (b.tool != tool)
     b.tool = tool, b.json_err.clear();
   const bool held = b.busy();
@@ -225,7 +225,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   const float top = std::max(ImGui::GetContentRegionAvail().y * 0.4f, ImGui::GetTextLineHeightWithSpacing() * 12.0f);
 
   // ---- 输入 (左): 随机 / JSON → 运行 · 停止 · 调用 → 表单 ----
-  kit::begin_panel("##bench_in", kit::Tone::Mid, ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, top));
+  kit::begin_panel("##tools_in", kit::Tone::Mid, ImVec2(ImGui::GetContentRegionAvail().x * 0.5f, top));
   ImGui::AlignTextToFramePadding();
   ImGui::TextColored(kit::theme::kAcc, "输入");
   ImGui::SameLine();
@@ -299,7 +299,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
 
   // ---- 原文 (右): 交给 agent 的那段 ----
   ImGui::SameLine();
-  kit::begin_panel("##bench_out", kit::Tone::Mid, ImVec2(0, top));
+  kit::begin_panel("##tools_out", kit::Tone::Mid, ImVec2(0, top));
   ImGui::TextColored(kit::theme::kAcc, "原文 (交给 agent 的)");
   if (hit && b.act_of(*hit).span.ended()) {
     const agent::app::Act &a = b.act_of(*hit);
@@ -317,7 +317,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   kit::end_panel();
 
   // ---- 展示 (底, 全宽): 该工具独有的界面 ----
-  kit::begin_panel("##bench_show", kit::Tone::Mid, ImVec2(0, -1));
+  kit::begin_panel("##tools_show", kit::Tone::Mid, ImVec2(0, -1));
   ImGui::TextColored(kit::theme::kAcc, "展示");
   if (!hit) {
     ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 运行" : "参数不合, 改好再 运行");

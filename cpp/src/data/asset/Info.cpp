@@ -49,7 +49,7 @@ namespace data::asset {
 
 namespace {
 
-namespace pq = base::pq;
+namespace pq = base::parquet;
 using base::Ymd;
 using data::fundamental::Announces;
 using data::fundamental::Append;

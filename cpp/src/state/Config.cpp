@@ -13,7 +13,7 @@ namespace fs = std::filesystem;
 namespace {
 
 // 道 l 的同步开关键 "sync.<tag>"
-std::string sync_key(std::size_t l) { return std::string("sync.") + data::fundamental::kLaneDef[l].tag; }
+std::string sync_key(std::size_t l) { return std::string("sync.") + data::fundamental::kLaneDefs[l].tag; }
 
 // settings.json 的规范形状: 存盘照它写, 读盘按它规范化
 json to_json(const Config &c) {

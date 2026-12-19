@@ -409,19 +409,19 @@ struct BatchPlan {
     constexpr size_t kNone = static_cast<size_t>(-1);
     std::vector<size_t> first_pos(batch.tasks.size(), kNone);
     std::vector<size_t> last_pos(batch.tasks.size(), kNone);
-    std::vector<size_t> slot_count(batch.tasks.size(), 0);
+    std::vector<size_t> n_slots(batch.tasks.size(), 0);
     for (size_t i = 0; i < order_.size(); ++i) {
       const size_t t = order_[i].second.task_idx;
       if (first_pos[t] == kNone)
         first_pos[t] = i;
       last_pos[t] = i;
-      ++slot_count[t];
+      ++n_slots[t];
     }
     size_t n_plans = 1;
     plan_of_.assign(batch.tasks.size(), 0);
     for (size_t t = 0; t < batch.tasks.size(); ++t) {
-      assert(slot_count[t] > 0 && "encode_worker: 任务没有委托成员 (producer 应已滤掉)");
-      if (last_pos[t] - first_pos[t] + 1 != slot_count[t])
+      assert(n_slots[t] > 0 && "encode_worker: 任务没有委托成员 (producer 应已滤掉)");
+      if (last_pos[t] - first_pos[t] + 1 != n_slots[t])
         plan_of_[t] = n_plans++;
     }
 
@@ -641,7 +641,7 @@ bool encode_pipeline(const EncodeArgs &args) {
   for (int i = 0; i < args.workers; ++i)
     workers.push_back(std::async(std::launch::async, [&args, &queue, &stats, i] {
       base::name_thread("encode_" + std::to_string(i));
-      [[maybe_unused]] const bool pinned = base::Affinity::pin_to_core(static_cast<unsigned int>(i) % base::Affinity::core_count());
+      [[maybe_unused]] const bool pinned = base::Affinity::pin_to_core(static_cast<unsigned int>(i) % base::Affinity::n_cores());
       assert(pinned && "worker pin 失败");
       encode_worker(args, queue, stats, i);
     }));

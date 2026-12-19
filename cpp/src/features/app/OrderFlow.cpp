@@ -82,20 +82,22 @@ size_t OrderFlow::Sec::row_at(double gx) const {
 // OrderFlow::HeatColor (GUI)
 // ============================================================================
 
+namespace {
+
 // 日内时段 → 色系 (用户可一眼分辨三段): 0 = 集合竞价 (开盘/收盘, 蓝/品红),
 // 1 = 盘前5分钟 (单色灰, 不分买卖), 2 = 连续竞价 (绿/红, 原色系)
-static int tick_segment(size_t t) {
+int tick_segment(size_t t) {
   if (t < orderflow::kSegAuctionOpenEnd || t >= orderflow::kSegAuctionCloseBegin)
     return 0;
   return t < orderflow::kSegPreopenEnd ? 1 : 2;
 }
 
 // Signed amount → RGBA (ABGR packed), 按时段换色系; log10(|额|) ∈ [阈值, kHeatmapLogThrMax] → 浓度 [0, 1], 阈值下透明
-static uint32_t amount_to_color(int32_t amount_rmb, float log_threshold, int segment) {
+uint32_t amount_to_color(int32_t amount_rmb, float log_thr, int segment) {
   const float a = std::abs(static_cast<float>(amount_rmb));
-  if (a < std::pow(10.0f, log_threshold))
+  if (a < std::pow(10.0f, log_thr))
     return 0;
-  const float intensity = std::clamp((std::log10(a) - log_threshold) / (orderflow::kHeatmapLogThrMax - log_threshold), 0.0f, 1.0f);
+  const float intensity = std::clamp((std::log10(a) - log_thr) / (orderflow::kHeatmapLogThrMax - log_thr), 0.0f, 1.0f);
 
   const uint8_t alpha = static_cast<uint8_t>(intensity * 200 + 55); // [55, 255]
   auto pack = [alpha](uint8_t r, uint8_t g, uint8_t b) {
@@ -121,13 +123,15 @@ static uint32_t amount_to_color(int32_t amount_rmb, float log_threshold, int seg
   return pack(static_cast<uint8_t>(150 + intensity * 105), static_cast<uint8_t>(intensity * 50), 0);
 }
 
+} // namespace
+
 // 矩形已在 worker 按时段边界断开 (不跨段) → 一矩形一色, 无分配
-void OrderFlow::HeatColor::build(const Sec &src, float log_threshold) {
+void OrderFlow::HeatColor::build(const Sec &src, float log_thr) {
   TRACE;
-  color.resize(src.heat.rect_count);
+  color.resize(src.heat.n_rects);
   for (const Sec::Heat::Level &l : src.heat.levels)
     for (size_t k = 0; k < l.rects.size(); ++k)
-      color[l.off + k] = amount_to_color(l.rects[k].amount, log_threshold, tick_segment(l.rects[k].t0));
+      color[l.off + k] = amount_to_color(l.rects[k].amount, log_thr, tick_segment(l.rects[k].t0));
 }
 
 // ============================================================================

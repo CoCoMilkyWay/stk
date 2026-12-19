@@ -76,7 +76,7 @@ using Ranks = std::vector<std::pair<std::string, int>>;
 Ranks ranked(const Count &c);                        // 计数降序 (同数按键序)
 std::string ranked_text(const Ranks &v, size_t top); // "键 数 · …" (超 top 的报另几项)
 Choices periods();                                   // 数据周期 / 预测期的取值 (标注里的写法)
-size_t period_ix(const std::string &p);              // 在 periods() 里的下标
+size_t period_index(const std::string &p);           // 在 periods() 里的下标
 std::string period_cn(const std::string &p);         // 周期的中文名
 std::string value_cn(const std::string &v);          // 价值的中文名 (高 / 中 / 低)
 std::string direction_cn(const std::string &d);      // 因子方向的中文名 (正 / 负 / 非单调 / —)

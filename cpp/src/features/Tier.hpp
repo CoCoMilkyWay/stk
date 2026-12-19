@@ -28,7 +28,7 @@ namespace features {
 //     <tier>::<LVL>_Field::<code>    列下标枚举
 //     <tier>::<LVL>_meta::<port>     META 列下标 (ts_valid / cs_valid, 基建按名取)
 //     <tier>::<LVL>_FINGERPRINT      字段表指纹 (落文件头)
-//   汇总成 <tier>::kLevels[lvl] (LevelInfo, 按语义层号; 档缺的层 fields == nullptr), 编译期/运行时按层取 rows / field_count / fingerprint;
+//   汇总成 <tier>::kLevels[lvl] (LevelInfo, 按语义层号; 档缺的层 fields == nullptr), 编译期/运行时按层取 rows / n_fields / fingerprint;
 //   <tier>::Tier = 写端基建 (store::Store / core::Cs) 的档模板参数; TierSide<T>::type = 旁读档 (TIER_SIDES).
 //   字段格式: X(code, CAT1, cat_l2, name_en, name_cn, desc, formula, SRC)
 // ============================================================================
@@ -137,10 +137,10 @@ TIER_LEVELS(GENERATE_LEVEL_FIELDS)
 // 档缺的层不许有列 (CMake 对每档都生成全部层的表, 未登记的层应为空)
 #define FIELD_COUNT_ONE(...) +1
 #define CELL_FIELD_COUNT(T, ns, LVL) +(TierId::T == tier ? ns::LVL##_FIELD_COUNT : 0)
-constexpr size_t registered_field_count(TierId tier) { return 0 TIER_LEVELS(CELL_FIELD_COUNT); }
+constexpr size_t n_registered_fields(TierId tier) { return 0 TIER_LEVELS(CELL_FIELD_COUNT); }
 #define LEVEL_FIELD_COUNT(name, unit, token, T) T##_##name##_FIELDS(FIELD_COUNT_ONE)
-#define CHECK_TIER_FIELDS(T, ns)                                                         \
-  static_assert(0 ALL_LEVELS(LEVEL_FIELD_COUNT, T) == registered_field_count(TierId::T), \
+#define CHECK_TIER_FIELDS(T, ns)                                                      \
+  static_assert(0 ALL_LEVELS(LEVEL_FIELD_COUNT, T) == n_registered_fields(TierId::T), \
                 "档 " #T " 有未在 TIER_LEVELS 登记的层的 FIELDS_ 行");
 ALL_TIERS(CHECK_TIER_FIELDS)
 #undef CHECK_TIER_FIELDS
@@ -331,14 +331,14 @@ struct TierSide {
 TIER_SIDES(TIER_SIDE_ONE)
 #undef TIER_SIDE_ONE
 
-// 档 T 的 lvl 层里 code 列的下标 (编译期按名定址, 供档模板化的基建取元列 / 方法源列); 找不到 = field_count
+// 档 T 的 lvl 层里 code 列的下标 (编译期按名定址, 供档模板化的基建取元列 / 方法源列); 找不到 = n_fields
 template <class T>
 constexpr size_t field_of(size_t lvl, std::string_view code) {
   const LevelInfo &L = T::kLevels[lvl];
-  for (size_t i = 0; i < L.field_count; ++i)
+  for (size_t i = 0; i < L.n_fields; ++i)
     if (code == L.fields[i].code)
       return i;
-  return L.field_count;
+  return L.n_fields;
 }
 
 static_assert(level_rows(L_sec) - 1 == kTradeSecondsPerDay && level_rows(L_1min) - 1 == kTradeMinutesPerDay &&
