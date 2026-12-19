@@ -49,7 +49,7 @@ Holding holding(live::account::Hold h) {
   return {std::move(h), id < ax.size() ? static_cast<uint32_t>(id) : Ref::kNone};
 }
 
-double Holdings::now(const Live *y) const {
+double Holdings::now(const Today *y) const {
   double v = net;
   if (y)
     for (const Holding &h : list)
@@ -199,7 +199,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   return o;
 }
 
-void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const rule::Fee &fee, Day &out) {
+void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Today &y, const rule::Fee &fee, Day &out) {
   const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
   live::account::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<live::account::Hold>(h.list.begin(), h.list.end())};
   std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)

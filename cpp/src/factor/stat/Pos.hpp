@@ -27,16 +27,16 @@ namespace factor::stat {
 struct Chain {
   rule::Hold hd;
   int t = 0, T = 0, A = 0;
-  FACTOR_HD bool nets(int u) const { // 行 u 的批与行 u − h 的批交接
+  HOST_DEV bool nets(int u) const { // 行 u 的批与行 u − h 的批交接
     return u >= hd.h && u < T && t - (u - hd.h) <= rule::kChainDays * hd.g.S && hd.nets(u);
   }
-  FACTOR_HD Chain back() const { // 前一批 (行 t − h) 的链
+  HOST_DEV Chain back() const { // 前一批 (行 t − h) 的链
     Chain c = *this;
     c.t -= hd.h;
     return c;
   }
 };
-FACTOR_HD inline Chain chain_of(int t, const Span &s, const rule::Hold &hd) { return {hd, t, s.T, s.A}; }
+HOST_DEV inline Chain chain_of(int t, const Span &s, const rule::Hold &hd) { return {hd, t, s.T, s.A}; }
 
 // 一格在行 t 的仓位: held = 真持有的最深层级 (−1 未持有), cont = 下一批续持的最深层级 (−1 不续持), eo_next = 下一批价点码 (续持时)
 struct Pos {
@@ -45,7 +45,7 @@ struct Pos {
 };
 // m / eo 已偏到行 t 的本格 (行 u 的格 = p[(u − t)·A]); in 同偏
 template <class In>
-FACTOR_HD inline Pos walk(const Chain &c, const uint8_t *m, const uint8_t *eo, const In &in) {
+HOST_DEV inline Pos walk(const Chain &c, const uint8_t *m, const uint8_t *eo, const In &in) {
   Pos p;
   int lv = in.level(0);
   if (lv < 0)
@@ -70,13 +70,13 @@ FACTOR_HD inline Pos walk(const Chain &c, const uint8_t *m, const uint8_t *eo, c
   return p;
 }
 // 做多一格的收益: 续持 → 名义价点估值 (下一批价点可卖 → lv 就是名义值; 否则 nv); 不续持 → lv (含平仓顺延). y = {lv, nv}
-FACTOR_HD inline float hold_ret(bool cont, uint8_t eo_next, const float *y) { return !cont || (eo_next & kEoSell) ? y[0] : y[1]; }
+HOST_DEV inline float hold_ret(bool cont, uint8_t eo_next, const float *y) { return !cont || (eo_next & kEoSell) ? y[0] : y[1]; }
 // 层级 j 上的收益
-FACTOR_HD inline float ret_at(const Pos &p, int j, const float *y) { return hold_ret(p.cont >= j, p.eo_next, y); }
+HOST_DEV inline float ret_at(const Pos &p, int j, const float *y) { return hold_ret(p.cont >= j, p.eo_next, y); }
 
 // 一格的唯一出口: lb / eo 已偏到 c 的行首, a = 本行格, in 已偏到本格; 标签无效 → 未持有; 真持有才取两腿 y = {lv, nv}
 template <class In, class H2F>
-FACTOR_HD inline Pos cell(const Chain &c, const Label &lb, const uint8_t *eo, ptrdiff_t a, const In &in, const H2F &h2f, float (&y)[2]) {
+HOST_DEV inline Pos cell(const Chain &c, const Label &lb, const uint8_t *eo, ptrdiff_t a, const In &in, const H2F &h2f, float (&y)[2]) {
   if (!lb.m[a])
     return {};
   const Pos p = walk(c, lb.m + a, eo + a, in);
@@ -90,7 +90,7 @@ FACTOR_HD inline Pos cell(const Chain &c, const Label &lb, const uint8_t *eo, pt
 struct InRank {
   const uint16_t *rx;
   int g;
-  FACTOR_HD int level(ptrdiff_t o) const {
+  HOST_DEV int level(ptrdiff_t o) const {
     const unsigned x = rx[o];
     if (x == kRankNone || grp_of(x) != g)
       return -1;
@@ -108,7 +108,7 @@ template <class In>
 struct InCap {
   In in;
   int top;
-  FACTOR_HD int level(ptrdiff_t o) const {
+  HOST_DEV int level(ptrdiff_t o) const {
     const int l = in.level(o);
     return l < top ? l : top;
   }
@@ -116,7 +116,7 @@ struct InCap {
 // 成员位平面: 非 0 = 成员 (层级 0)
 struct InMask {
   const uint8_t *p;
-  FACTOR_HD int level(ptrdiff_t o) const { return p[o] ? 0 : -1; }
+  HOST_DEV int level(ptrdiff_t o) const { return p[o] ? 0 : -1; }
 };
 // 位集平面含 bit
 template <class M>

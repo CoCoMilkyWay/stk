@@ -239,11 +239,11 @@ SheetToday stock_today(const RowSrc &x) {
 }
 // 账户行 (账户自身口径): 只数 = 持仓只数; 总市值 = 此刻净资产 (Holdings::now, y = 接上的当日; 空 = 计价日);
 // 成交额 = 今日券商成交 (未连券商 = 不可知), 净流入 = 买入 − 卖出
-SheetToday account_today(const quote::Holdings &h, const quote::Live *y) {
+SheetToday account_today(const quote::Holdings &h, const quote::Today *y) {
   return sheet_today(static_cast<double>(h.list.size()), h.now(y) / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
 }
 // 表行的当日: 按行情键 (篮子 = 价格库篮子史的该线 + 当日; 个股 = 档案 + 当日; 账户 = 持仓 hold + 账户的当日接上则 × 当日 y; 外盘 / 无 / 篮子史未到 / 无持仓 = 全不可算)
-SheetToday today_of(const quote::Census *bt, const quote::Holdings *hold, const quote::Live *y, const RowSrc &x) {
+SheetToday today_of(const quote::Census *bt, const quote::Holdings *hold, const quote::Today *y, const RowSrc &x) {
   const quote::Ref q = x.row->ref;
   if (q.is(quote::kBasket))
     return bt ? basket_today(*bt, x) : SheetToday{};

@@ -55,7 +55,7 @@ enum class HoldKind : uint8_t { Min,
 enum HoldId : uint8_t { HOLDS(HOLD_ID_ONE) kHoldCount };
 #undef HOLD_ID_ONE
 
-FACTOR_HD constexpr HoldKind hold_kind(HoldId h) {
+HOST_DEV constexpr HoldKind hold_kind(HoldId h) {
   switch (h) {
 #define HOLD_KIND_CASE(Id, tok, kind, n, ...) \
   case kHold##Id:                             \
@@ -67,7 +67,7 @@ FACTOR_HD constexpr HoldKind hold_kind(HoldId h) {
   }
   return HoldKind::Min;
 }
-FACTOR_HD constexpr int hold_n(HoldId h) {
+HOST_DEV constexpr int hold_n(HoldId h) {
   switch (h) {
 #define HOLD_N_CASE(Id, tok, kind, n, ...) \
   case kHold##Id:                          \
@@ -80,14 +80,14 @@ FACTOR_HD constexpr int hold_n(HoldId h) {
   return 0;
 }
 // 两族: 偏移型 (分钟型 / T+N 同刻: 平仓 = h 行后那一行的建仓价点, 两批恒交接; 落名义收益列) ⇄ 锚点型 (close / T+N 开盘: 固定时点平仓, 从不交接)
-FACTOR_HD constexpr bool hold_offset(HoldId h) { return hold_kind(h) == HoldKind::Min || hold_kind(h) == HoldKind::Same; }
+HOST_DEV constexpr bool hold_offset(HoldId h) { return hold_kind(h) == HoldKind::Min || hold_kind(h) == HoldKind::Same; }
 // 日级型 (跨日平仓: T+N 开盘 / 同刻)
-FACTOR_HD constexpr bool hold_daily(HoldId h) { return hold_kind(h) == HoldKind::Open || hold_kind(h) == HoldKind::Same; }
+HOST_DEV constexpr bool hold_daily(HoldId h) { return hold_kind(h) == HoldKind::Open || hold_kind(h) == HoldKind::Same; }
 // 日级型平仓日偏移 N (分钟型 / close 为 0)
-FACTOR_HD constexpr int hold_days(HoldId h) { return hold_daily(h) ? hold_n(h) : 0; }
+HOST_DEV constexpr int hold_days(HoldId h) { return hold_daily(h) ? hold_n(h) : 0; }
 // 多日型 (HOLDS_MULTI: 只落行长 ≥ kMultiRowMin 分钟的层; 更细的层一日行数太多, 各行预测的多日收益几乎重叠, 只徒增存储)
 inline constexpr int kMultiRowMin = 15;
-FACTOR_HD constexpr bool hold_multi(HoldId h) {
+HOST_DEV constexpr bool hold_multi(HoldId h) {
   switch (h) {
 #define HOLD_MULTI_CASE(Id, tok, kind, n, ...) case kHold##Id:
     HOLDS_MULTI(HOLD_MULTI_CASE)
@@ -166,13 +166,13 @@ struct IdList {
   int n = 0;
   Id k[N] = {};
   // id 的下标; 不在 → −1
-  FACTOR_HD constexpr int at(Id id) const {
+  HOST_DEV constexpr int at(Id id) const {
     for (int i = 0; i < n; ++i)
       if (k[i] == id)
         return i;
     return -1;
   }
-  FACTOR_HD constexpr bool has(Id id) const { return at(id) >= 0; }
+  HOST_DEV constexpr bool has(Id id) const { return at(id) >= 0; }
   // 并入 id (保持升序; 已在 → 不变)
   constexpr IdList with(Id id) const {
     if (has(id))
@@ -257,21 +257,21 @@ static_assert(kPendDays == 26, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 �
 // =============================================================================
 
 // 行号约定: 张量 / 分块恒以段首起 (整日对齐), 行 t 的段内行 = t mod S 与张量从哪一日起无关; 负行 (前一批越过块首) 照取模
-FACTOR_HD constexpr int seg_row(int t, const Geo &g) {
+HOST_DEV constexpr int seg_row(int t, const Geo &g) {
   const int j = t % g.S;
   return j < 0 ? j + g.S : j;
 }
 // 行 t 按收盘价建仓: 行末分钟越过最后可成交锚点, 价点 E 退化为 C(D) (日层每行都是)
-FACTOR_HD constexpr bool close_entry(int t, const Geo &g) { return g.minute(seg_row(t, g)) > kLastAnchorRow; }
+HOST_DEV constexpr bool close_entry(int t, const Geo &g) { return g.minute(seg_row(t, g)) > kLastAnchorRow; }
 // 开盘撮合价 O(D) 所在的段内行: 末分钟不早于 09:25 撮合 bar 的首行 (L_1min = 行 10; 分钟箱 / 日 = 行 0)
-FACTOR_HD constexpr int open_row(const Geo &g) {
+HOST_DEV constexpr int open_row(const Geo &g) {
   int j = 0;
   while (g.minute(j) < kAuctionMin)
     ++j;
   return j;
 }
 // 持有期在层 g 上是否合法: 分钟型 n 是行长 N 的整数倍且首行 minute(0) + n ≤ kLastAnchorRow; close 要求 S > 1; 隔日型各层皆可, 多日型只在行长 N ≥ kMultiRowMin 的层
-FACTOR_HD constexpr bool hold_ok(HoldId h, const Geo &g) {
+HOST_DEV constexpr bool hold_ok(HoldId h, const Geo &g) {
   switch (hold_kind(h)) {
   case HoldKind::Min:
     return hold_n(h) % g.N == 0 && g.minute(0) + hold_n(h) <= kLastAnchorRow;
@@ -289,31 +289,31 @@ struct Hold {
   int row = -1; // 调仓时刻 (段内行): 只此行开仓 (每日一批); −1 = 每行一批
 
   // 行 t 开仓: 在调仓时刻上 (缺省每行), 且非段末尾部 (分钟型 exit 锚点越过最后可成交锚点 (持有期缩短) / 收盘型 entry 越过 (即建即平) → 不开仓; 日级型恒开)
-  FACTOR_HD constexpr bool opens(int t) const {
+  HOST_DEV constexpr bool opens(int t) const {
     const HoldKind k = hold_kind(id);
     return (row < 0 || seg_row(t, g) == row) && !((k == HoldKind::Min || k == HoldKind::Close) && g.minute(seg_row(t, g)) + (k == HoldKind::Min ? hold_n(id) : 0) > kLastAnchorRow);
   }
   // t 值的重叠折算行数 (样本 = 开仓行): 每行一批 = h; 每日一批 = 一批跨过的交易日数 ⌈h / S⌉
-  FACTOR_HD constexpr int lap() const { return row < 0 ? h : (h + g.S - 1) / g.S; }
+  HOST_DEV constexpr int lap() const { return row < 0 ? h : (h + g.S - 1) / g.S; }
   // 交接: 行 t 建仓与行 t − h 平仓是同一价点 (偏移型恒是, 锚点型从不); 行 t − h 在不在块内由调用方 (Stat Chain) 判
-  FACTOR_HD constexpr bool nets(int t) const { return hold_offset(id) && opens(t) && opens(t - h); }
+  HOST_DEV constexpr bool nets(int t) const { return hold_offset(id) && opens(t) && opens(t - h); }
   // 平仓行: 行 t (≥ 0) 这一批的平仓价点所在行 (收益在此实现). 偏移型 = t + h; 收盘型 = 当日末行; T+N 开盘型 = D+N 日 open_row. 顺延不改实现行
-  FACTOR_HD constexpr int exit(int t) const {
+  HOST_DEV constexpr int exit(int t) const {
     if (hold_offset(id))
       return t + h;
     const int d = t / g.S + hold_days(id);
     return hold_kind(id) == HoldKind::Open ? d * g.S + open_row(g) : d * g.S + g.S - 1;
   }
   // 记日一对 (协议表 2【记日】的唯一实现): 排序统计记建仓日 ⇄ 钱记平仓日; 开仓行恒有 平仓日 = 建仓日 + hold_days (编译期表核), 按日的钱线直接平移
-  FACTOR_HD constexpr int stat_day(int t) const { return t / g.S; }
-  FACTOR_HD constexpr int money_day(int t) const { return exit(t) / g.S; }
-  FACTOR_HD constexpr int money_lag() const { return hold_days(id); }
+  HOST_DEV constexpr int stat_day(int t) const { return t / g.S; }
+  HOST_DEV constexpr int money_day(int t) const { return exit(t) / g.S; }
+  HOST_DEV constexpr int money_lag() const { return hold_days(id); }
   // 行 t 这一批的平仓价点是分钟价点 E (连续竞价, 付盘口冲击) 而非撮合价 (收盘 / 开盘, 冲击 0): 偏移型且平仓行不是收盘建仓行
-  FACTOR_HD constexpr bool exit_e(int t) const { return hold_offset(id) && (hold_kind(id) == HoldKind::Min || !close_entry(t, g)); }
+  HOST_DEV constexpr bool exit_e(int t) const { return hold_offset(id) && (hold_kind(id) == HoldKind::Min || !close_entry(t, g)); }
   // 行 s 的标签在哪一行收盘时已实现 (N 元回归的样本行): 撮合价点在平仓行收盘即知; 分钟价点 E 至迟下一行收盘可知 (+1)
-  FACTOR_HD constexpr int known(int s) const { return exit(s) + (exit_e(s) ? 1 : 0); }
+  HOST_DEV constexpr int known(int s) const { return exit(s) + (exit_e(s) ? 1 : 0); }
   // 行 t 可用的最末标签行 (无 → −1)
-  FACTOR_HD constexpr int last(int t) const {
+  HOST_DEV constexpr int last(int t) const {
     int u = t;
     while (u >= 0 && known(u) > t)
       --u;
@@ -324,7 +324,7 @@ struct Hold {
   // 资金口径行数 h̄: 一日各开仓行的在持行数 (建仓行起, exit 止; 尾部行不开仓不计) 之和 / S (每行一批查编译期表, 宿主)
   constexpr double span() const;
 };
-FACTOR_HD constexpr Hold hold_on(HoldId id, const Geo &g, int row = -1) {
+HOST_DEV constexpr Hold hold_on(HoldId id, const Geo &g, int row = -1) {
   const int n = hold_days(id);
   return {id, g, hold_kind(id) == HoldKind::Min ? hold_n(id) / g.N : g.S * (n < 1 ? 1 : n), row};
 }
@@ -333,7 +333,7 @@ FACTOR_HD constexpr Hold hold_on(HoldId id, const Geo &g, int row = -1) {
 struct HoldRows {
   int16_t r[kHoldCount] = {HOLDS(HOLD_ROW_ALL)};
   bool operator==(const HoldRows &) const = default;
-  FACTOR_HD constexpr Hold on(HoldId id, const Geo &g) const { return hold_on(id, g, r[id]); }
+  HOST_DEV constexpr Hold on(HoldId id, const Geo &g) const { return hold_on(id, g, r[id]); }
 };
 #undef HOLD_ROW_ALL
 

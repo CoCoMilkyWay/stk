@@ -218,7 +218,7 @@ constexpr int buf_keep(double M, int n) { return rank_thr((1.0 - M) * (1.0 - buf
 static_assert(buf_keep(0.05, 0) * kGroups >= (kGroups - 1) * (kRankMax + 1) && (buf_keep(0.05, 0) - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
               "持仓率 5% / N = 0 的留仓线 = G20 (grp_of) 的下边界");
 // 价点封板 (涨跌停都不交易: 两侧都不成交)
-FACTOR_HD inline constexpr bool frozen(uint8_t eo) { return !(eo & kEoBuy) || !(eo & kEoSell); }
+HOST_DEV inline constexpr bool frozen(uint8_t eo) { return !(eo & kEoBuy) || !(eo & kEoSell); }
 // 持仓率 M 的满仓只数 = M · 池内标签有效数 (= M · kGroups · Label::cap)
 inline double buf_cap(double M, float cap) { return M * kGroups * static_cast<double>(cap); }
 

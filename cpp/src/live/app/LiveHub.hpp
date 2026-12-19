@@ -16,8 +16,8 @@
 //   实盘因子: 有策略 (ui.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(k), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
 //     按 (打分, 资金) 变了才重算 (base::Stage; alpha::engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
-//   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Live::watch) 换了才取用;
-//     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (live/app/Books.hpp). 盘口列同帧复用其 5 档.
+//   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Today::watch) 换了才取用;
+//     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (live/app/QuoteFeed.hpp). 盘口列同帧复用其 5 档.
 //     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
 //   拉取 Pull: 两融条款 (live/Terms.hpp) 与资金流水账本 (live/Flows.hpp) 同形 — 一件事务里 拉 → 存, 记下拉于; 人点即拉;
 //     读到快照后各每天自动至多一次: 还没拉过、拉过满 PullSpec::age 天, 或另该拉 (只条款: 名单 / 持仓 / 负债里有缓存没有的代码); 失败了等明天或人点
@@ -367,7 +367,7 @@ private:
   base::Stage<std::array<const void *, 3>, BoardView> board_; // (Snapshot, 行情, 本地库个股) → 持仓帧 (名称换本地简称)
   base::Stage<PtrPair, PlanView> plan_;                       // (Snapshot, Inputs) → 试算
   std::vector<std::string> watch_;                            // 订阅给 MarketHub 的码 (变了才交: 交要过服务的锁)
-  std::shared_ptr<const void> seen_;                          // 取用过的订阅码快照 (Live::watch; 指针换了 = 新取到一份)
+  std::shared_ptr<const void> seen_;                          // 取用过的订阅码快照 (Today::watch; 指针换了 = 新取到一份)
   std::unique_ptr<LiveFactorService> factors_;                // 实盘因子 (首次有策略且新浪当日到了即起)
   base::Sent<LiveFactorRequest> fac_sent_;
   base::Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_;                             // 策略 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)

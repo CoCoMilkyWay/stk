@@ -256,9 +256,9 @@ inline constexpr ForeignDef kForeignDefs[] = {
     {"AP0", "郑苹果", "郑商所苹果", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
     {"CJ0", "郑红枣", "郑商所红枣", "ZCE", "郑商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
     {"LH0", "连猪", "大商所生猪", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)},   // 内外价差
-    {"LHC", "芝猪", "CME 瘦肉猪", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
-    {"LE", "芝活牛", "CME 活牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
-    {"GF", "芝肥牛", "CME 育肥牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Live, kHm(13, 5)},
+    {"LHC", "芝猪", "CME 瘦肉猪", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Livestock, kHm(13, 5)},
+    {"LE", "芝活牛", "CME 活牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Livestock, kHm(13, 5)},
+    {"GF", "芝肥牛", "CME 育肥牛", "CME", "芝商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Global, Tz::Chicago, AxisId::FullNy, SessionId::Livestock, kHm(13, 5)},
     {"JD0", "连鸡蛋", "大商所鸡蛋", "DCE", "大商所", "商品", "农产品", "主连", "未复权", kRaw, data::api::sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有
     // ---- 商品.航运 ----
     {"EC0", "沪集运", "集运指数 (欧线)", "INE", "上能所", "商品", "航运", "主连", "未复权", kRaw, data::api::sina::Fut::Commod, Tz::Beijing, AxisId::Inner, SessionId::InnerDay, kHm(15)}, // 国内独有; 外贸 / 运价
@@ -380,7 +380,7 @@ LvlBar foreign_conv(size_t k, const LvlBar &b);
 // got (t 升序; 同 t 后者盖前者) 并入 (同 t 新的盖旧的; 碰到的块换成新块, 超 kBlock 的切开); 返回变了的根 (got 序; 空 = 没变)
 std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got);
 
-// 外盘的原始根 (ForeignRoute 每次有变即发, 随外盘一路的当日 = 当日专属件 Live::extra.foreign; ⇄ AccountView; 不可变, 只拷指针; 各级 K / 各日各品种的合成分钟未变的与上一份共享)
+// 外盘的原始根 (ForeignRoute 每次有变即发, 随外盘一路的当日 = 当日专属件 Today::extra.foreign; ⇄ AccountView; 不可变, 只拷指针; 各级 K / 各日各品种的合成分钟未变的与上一份共享)
 struct ForeignView {
   std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
   std::array<LvlBar, kForeigns> tick{};                                     // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根

@@ -94,8 +94,8 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
 
 market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
 
-std::shared_ptr<const market::quote::Live> AccountHub::today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
-                                                             const std::shared_ptr<const market::quote::Live> &sina) {
+std::shared_ptr<const market::quote::Today> AccountHub::today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
+                                                              const std::shared_ptr<const market::quote::Today> &sina) {
   const std::shared_ptr<const market::quote::Tape> t = view ? view->tape[market::quote::kAccount] : nullptr;
   const market::quote::Series *se = t ? t->line(0) : nullptr;
   const market::quote::Equity *eq = t ? view->extra.account.get() : nullptr;
@@ -124,8 +124,8 @@ std::shared_ptr<const market::quote::Live> AccountHub::today(const market::quote
     if (std::shared_ptr<const market::quote::Day> k = market::quote::keep_day(d ? (*d)[0] : nullptr, y); !d || k != (*d)[0])
       d = std::make_shared<const market::quote::Days>(market::quote::Days{std::move(k)});
   });
-  out_.update({held_.gen, day_.gen}, [&](std::shared_ptr<const market::quote::Live> &y) {
-    auto j = std::make_shared<market::quote::Live>();
+  out_.update({held_.gen, day_.gen}, [&](std::shared_ptr<const market::quote::Today> &y) {
+    auto j = std::make_shared<market::quote::Today>();
     j->days[market::quote::kAccount] = day_.val, j->extra.account = held_.val;
     y = std::move(j);
   });

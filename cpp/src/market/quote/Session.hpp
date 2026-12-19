@@ -62,7 +62,7 @@ enum class SessionId : uint8_t { A,         // A 股 (个股 / 篮子 / 账户)
                                  Us,        // 美股 (纽约钟)
                                  Cme,       // CME / CBOT 金融 / NYMEX / COMEX / CFE 电子盘
                                  Grain,     // CBOT 谷物油籽 (芝加哥钟)
-                                 Live,      // CME 畜牧 (芝加哥钟)
+                                 Livestock, // CME 畜牧 (芝加哥钟)
                                  Sugar,     // ICE 原糖
                                  Coffee,    // ICE 咖啡
                                  Cocoa,     // ICE 可可

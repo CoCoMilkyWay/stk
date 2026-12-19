@@ -58,7 +58,7 @@ struct Holdings {
   std::vector<Holding> list;                                           // 市值 (股 × 计价) 降序
   double amount = 0, buy = 0;                                          // 今日成交额 / 其中买入 [元] (券商成交; 回放 = 0)
   double weight(const Holding &h) const { return h.qty * h.px / net; } // 仓位 = 市值 / 净资产 (融资可合计超 1)
-  double now(const Live *y) const;                                     // 此刻净资产; y 空 = net
+  double now(const Today *y) const;                                    // 此刻净资产; y 空 = net
   bool operator==(const Holdings &) const = default;
 };
 
@@ -92,7 +92,7 @@ live::account::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fe
 // d 日的一笔成交 → 成交点 (一分钟一档)
 TradeMark mark_of(base::Ymd d, const live::Fill &x);
 
-// ---- 当日专属件 (Live::extra.account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
+// ---- 当日专属件 (Today::extra.account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
 struct AccountView {
   std::shared_ptr<const Holdings> hold; // 持仓 (Market 账户行的成分 / 当日四列; 空 = 无; 内容不变不换)
   TradeBins trades;                     // 成交点两档 (日内栏 / 主图; 各空 = 无历史成交也未读到今日成交)
@@ -118,7 +118,7 @@ struct Equity {
   double today_flow(bool broker) const { return broker ? after : 0.0; }
   double today_base(bool broker) const { return fund_base(nav, today_flow(broker)); }
   // 此刻净资产: 当日接上 (y = 接上的当日; 空 = 未接) 且有持仓 = 持仓 × 当日 (Holdings::now), 否则回放末日净值
-  double now(const Holdings *h, const Live *y) const { return h && y ? h->now(y) : nav; }
+  double now(const Holdings *h, const Today *y) const { return h && y ? h->now(y) : nav; }
   // 日 day 指数 idx (该日前收指数 ref) 时的累计真实盈亏 (剔除出入金): 前日末累计 + 当日资金基数 × (idx / ref − 1);
   //   day 在回放日内 = 回放, 之后 = 当日 (基数 today_base(broker)); 基数 / 前收缺 → 当日末 (回放) / 前日末 (当日)
   double pnl(base::Ymd day, double idx, double ref, bool broker) const;
@@ -162,15 +162,15 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
 
 // ---- 当日 (AccountFeed 每帧; ⇄ foreign_today) ----
 // 回放 (摘要 e, 末日指数 idx0) 之后的当日 y (须接在日脊之后) → out (prev = y.prev): 持仓 h 按 y 的分钟收, 末槽 = h.now; 券商持仓时今日成交 f (可空) 按时刻回推
-void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Live &y, const rule::Fee &fee, Day &out);
+void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Today &y, const rule::Fee &fee, Day &out);
 
 // ---- 当日的来处 (MarketHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignRoute: 输入 foreign_in / 当日在其发布线程) ----
 //   in = 价格库请求的账户侧输入 (变了 → 价格库重放账户全史);
-//   today = (输入, 本帧历史, A 股一路的当日; 后两者可空) → 账户一侧的当日 (同形 Live, 只填 days[kAccount] / extra.account; 恒非空, 内容不变不换)
+//   today = (输入, 本帧历史, A 股一路的当日; 后两者可空) → 账户一侧的当日 (同形 Today, 只填 days[kAccount] / extra.account; 恒非空, 内容不变不换)
 struct AccountFeed {
   virtual ~AccountFeed() = default;
   virtual AccountIn in(const state::SharedData &data) = 0;
-  virtual std::shared_ptr<const Live> today(const AccountIn &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Live> &sina) = 0;
+  virtual std::shared_ptr<const Today> today(const AccountIn &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Today> &sina) = 0;
 };
 
 } // namespace market::quote

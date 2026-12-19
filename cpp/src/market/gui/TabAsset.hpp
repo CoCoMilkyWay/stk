@@ -44,7 +44,7 @@ struct AssetCellsKey {
 // 行情列 (近况 / 走势) 的输入 (各源的身份) = 格的部分键: 变 → 只重填近况列 (行与其余列不动; 走势列逐行按源留), 走势排序重排
 struct AssetQuoteKey {
   std::shared_ptr<const Tails> tails;       // 个股的日脊末段 (价格库变才换)
-  std::shared_ptr<const quote::Days> today; // 个股的当日 (Live::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
+  std::shared_ptr<const quote::Days> today; // 个股的当日 (Today::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
   std::vector<base::Ymd> days;              // 走势列的日轴 (右栏日内档)
   bool operator==(const AssetQuoteKey &) const = default;
 };

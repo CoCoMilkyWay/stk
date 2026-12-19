@@ -1,4 +1,4 @@
-// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignRoute 对仗, 同一骨架 Route.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Live (latest();
+// A 股的当日一路 (见 Quote.hpp; 与外盘一路 ForeignRoute 对仗, 同一骨架 Route.hpp): 新浪全市场内存缓存当天, 个股 / 篮子的当日同出于此, 当日有变才发布一份 Today (latest();
 //     只填 A 股的部分: 行情日 / 个股 / 篮子 / 盘口 / 订阅码): 当日有变 (快照 / 补根 / 订阅码 / 交接) 即发; 快照 / 补根线程只改状态、唤醒发布线程, 从不等合成.
 //   个股当日 = 本只的根 (+ 末快照的五档); 篮子当日 = 交接 (PriceLib 每次定下即 bind: BasketHandoff, ⇄ 外盘一路的 ForeignHandoff) 的成员表合成 (Fold, 只合到此刻所在根).
 //   增量合成 (逐成员冻结线, Fold.hpp): 一只的冻结线 = min(定稿线 + 1, 本只待补区间起点), 其前的槽不会再变, 只合一次
@@ -13,7 +13,7 @@
 //   快照 (hq.sinajs.cn 一次 800 只, 全市场 ~8 批): 一批一线程一条连接, 各自盘中 (交易日历的交易日) 每 kTick 一轮 (交易所快照 3s 一档);
 //     盘外未收完 (各批快照未到上一段末 / 有待补) 每 kIdleTick, 收完即睡到下一段开 (盘外的快照不再变; 一睡至多 kRestCap);
 //   取数一律一拍一试 (sina::Client 不重试): 取不到就是这一拍没有, 下一拍再来 (快照没取到的再取间隔见 Route.hpp); 缺下的一律落进待补区间, 有机会即补 —— 没有另设的重试.
-//     一批取不到只误本批, 别批照常; 断档按批判 (本批上次取到的时刻 bsec_), 停住的批回来即按断档补; 各批之最早进发布 (Live::low: 其前的根各只都已收齐).
+//     一批取不到只误本批, 别批照常; 断档按批判 (本批上次取到的时刻 bsec_), 停住的批回来即按断档补; 各批之最早进发布 (Today::low: 其前的根各只都已收齐).
 //     逐只按累计量 / 额差分合成当日分钟 K, 槽 = 该快照时刻所在的根 (竞价并入首根, 午休并入 11:30, 15:01 后的盘后交易不计):
 //     量 / 额 / 收精确 (快照边界上的量可能落到相邻根); 开 = 本根首个成交快照的现价; 高 / 低 = 采样现价, 日内新高 / 新低落在本根时恰为该值.
 //     9:25 撮合另记一笔 (TrackRec::auction = 9:25–9:30 快照的今开 / 累计额 / 累计量, 仍并在首根; 实盘特征拆成撮合行), 撮合段没有快照盯住即无.
@@ -44,7 +44,7 @@
 //   往日归档 output/data/quote/YYYYMMDD.bin: 换日时缓存是更早的行情日且收完了 (收盘后的快照 ∧ 无待补区间 (缺口 ⊂ 待补区间) / 写到一半的只) → 落到盘上 (sync), 原样转作归档,
 //     否则弃; 不可变. PriceLib 读作补段的新浪段 (archived_day), 基本面段盖住即删 (drop_archived).
 //   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina_sym (rule/Sec.hpp); 前一交易日取自交易日历;
-//   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 是快照的末一批 (订阅批: 码随 watch 换, 同一节拍), 末快照进 Live::watch;
+//   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 是快照的末一批 (订阅批: 码随 watch 换, 同一节拍), 末快照进 Today::watch;
 //     换了即提前醒、取到催发 (Board 等的就是它); 各码取较新的那份 (see). 其中全市场内的只补分钟 K 插队 (仅次于选中).
 //   插队码 (prefer; 实盘因子各池的成分 = 日内特征库的源): 只补分钟 K 插队 (次于订阅码): 重开后停机那段的缺口先补它们, 打分早一刻变真.
 //   末快照每批只换变了的只 (Quotes 逐只共享), 发布只拷指针.
@@ -96,8 +96,8 @@ struct TrackRec {
   bool traded() const { return vol > 0 && close > 0; } // 当日有成交
 };
 
-class StockRoute : public Route<StockRoute, Live> {
-  friend Route<StockRoute, Live>;
+class StockRoute : public Route<StockRoute, Today> {
+  friend Route<StockRoute, Today>;
 
 public:
   static constexpr const char *kPubName = "StockPublish";
@@ -154,9 +154,9 @@ private:
   void snap(size_t k); // 快照线程: 第 k 批
   void rewatch();      // 快照线程: 订阅批 (末一批); 订阅码换了即提前醒, 取到催发
   void fill();         // 分钟 K 线程
-  void publish();      // 当日有变 → 一份 Live; 发布线程调
+  void publish();      // 当日有变 → 一份 Today; 发布线程调
   // 篮子当日合成到 y.days[kBasket] (源 = 个股的当日 stocks + 交接 h; 槽 [0, slots); 与上一份 was 同值的篮子沿用其指针); [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
-  void fold(Live &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze, std::span<const int> touched);
+  void fold(Today &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze, std::span<const int> touched);
   // 以下须持 mu_
   bool stale() const { return dirty_ && date_ != 0; }
   void state(RouteStatus &s) const;
@@ -212,7 +212,7 @@ private:
   std::vector<uint32_t> watch_ids_;                                 // 其中全市场内的 (全局 id): 补分钟 K 插队
   std::vector<uint32_t> prefer_;                                    // 插队码 (全局 id 升序, 全市场内的)
   bool rewatch_ = false;                                            // 订阅码换了, 订阅批未取
-  std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_; // 订阅码的末快照 (Live::watch)
+  std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_; // 订阅码的末快照 (Today::watch)
   std::deque<uint32_t> todo_;
   Clock::time_point scan_{}; // 分钟 K 线程下次扫待补的时刻
   uint32_t sel_ = ~0u;

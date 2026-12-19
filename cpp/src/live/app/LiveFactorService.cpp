@@ -80,7 +80,7 @@ std::shared_future<std::shared_ptr<const features::fund::Panel>> LiveFactorServi
   return it->second;
 }
 
-LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, const market::quote::Live &live) {
+LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, const market::quote::Today &live) {
   auto [it, fresh] = pools_.try_emplace(name);
   Pool &p = it->second;
   if (!fresh)
@@ -99,7 +99,7 @@ LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, const 
   return p;
 }
 
-size_t LiveFactorService::feed(Pool &p, const market::quote::Live &live) {
+size_t LiveFactorService::feed(Pool &p, const market::quote::Today &live) {
   features::intraday::Bar &bar = *p.bar;
   src_.reset(live.date, bar.A());
   size_t holes = 0;
@@ -121,7 +121,7 @@ size_t LiveFactorService::feed(Pool &p, const market::quote::Live &live) {
 }
 
 bool LiveFactorService::run(LiveFactorRequest &req) {
-  const market::quote::Live &live = *req.live;
+  const market::quote::Today &live = *req.live;
   assert(live.date != 0 && live.prev != 0 && req.feature);
   if (live.date != date_) {
     ports_.clear(), pools_.clear(), checks_.clear(), funds_.clear();

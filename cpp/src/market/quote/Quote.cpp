@@ -95,13 +95,13 @@ const Series *PriceView::series(Ref r) const {
   return tape[r.side]->line(r.key);
 }
 
-const Day *Live::at(Ref r) const {
+const Day *Today::at(Ref r) const {
   assert(r.ok());
   const Days *x = days[r.side].get();
   return x && r.key < x->size() ? (*x)[r.key].get() : nullptr;
 }
 
-const data::api::sina::Quote *Live::quote(uint32_t id) const { return quotes && id < quotes->size() ? (*quotes)[id].get() : nullptr; }
+const data::api::sina::Quote *Today::quote(uint32_t id) const { return quotes && id < quotes->size() ? (*quotes)[id].get() : nullptr; }
 
 RouteCell RouteStatus::col(int l) const {
   RouteCell o;

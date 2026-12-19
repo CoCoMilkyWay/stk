@@ -39,13 +39,13 @@ struct Moments {
 struct MomAcc {
   int n = 0, npos = 0, nneg = 0;
   double s1 = 0.0, s2 = 0.0, s3 = 0.0, s4 = 0.0;
-  FACTOR_HD void add(float v) {
+  HOST_DEV void add(float v) {
     ++n;
     npos += v > 0.f, nneg += v < 0.f;
     const double x = v, x2 = x * x;
     s1 += x, s2 += x2, s3 += x2 * x, s4 += x2 * x2;
   }
-  FACTOR_HD void merge(const MomAcc &o) {
+  HOST_DEV void merge(const MomAcc &o) {
     n += o.n, npos += o.npos, nneg += o.nneg;
     s1 += o.s1, s2 += o.s2, s3 += o.s3, s4 += o.s4;
   }
@@ -115,11 +115,11 @@ inline double mono_of(const double *g, int K) {
 }
 
 // ---- 可合并字段的逐字段运算 (Sum 字段表 SUM_HEAD_FIELDS / SUM_BODY_FIELDS 逐项展开; 数组逐元素递归) ----
-FACTOR_HD inline void acc(int &a, int b) { a += b; }
-FACTOR_HD inline void acc(double &a, double b) { a += b; }
-FACTOR_HD inline void acc(MomAcc &a, const MomAcc &b) { a.merge(b); }
+HOST_DEV inline void acc(int &a, int b) { a += b; }
+HOST_DEV inline void acc(double &a, double b) { a += b; }
+HOST_DEV inline void acc(MomAcc &a, const MomAcc &b) { a.merge(b); }
 template <class T, size_t N>
-FACTOR_HD inline void acc(T (&a)[N], const T (&b)[N]) {
+HOST_DEV inline void acc(T (&a)[N], const T (&b)[N]) {
   for (size_t i = 0; i < N; ++i)
     acc(a[i], b[i]);
 }
@@ -141,7 +141,7 @@ struct Sum {
     MomAcc ric, rac, ls;
     double smk = 0.0, smk2 = 0.0, slm = 0.0, cap = 0.0;          // mkt 幂和 + ls·mkt 交叉 (beta) / 满仓和
     double tail[kEnds][kTails] = {}, tail_n[kEnds][kTails] = {}; // 两端尾部的持仓收益和 / 真持有只数和
-    FACTOR_HD void add(const Row &r, Ret ret) {
+    HOST_DEV void add(const Row &r, Ret ret) {
       ++rows;
       if (r.ok) {
         ric.add(r.ric);
@@ -157,7 +157,7 @@ struct Sum {
       if (r.ok_rac)
         rac.add(r.rac);
     }
-    FACTOR_HD void merge(const Head &o) {
+    HOST_DEV void merge(const Head &o) {
 #define SUM_ACC(f) acc(f, o.f);
       SUM_HEAD_FIELDS(SUM_ACC)
 #undef SUM_ACC
@@ -167,15 +167,15 @@ struct Sum {
   double grp[kGroups] = {}; // 组持仓收益和 (ok 行; GPU 批核 lane q 攒组 q)
   double cnt[kGroups] = {}; // 组真持有只数和 (ok 行)
 
-  FACTOR_HD void add_grp(int k, float g, unsigned c) { grp[k] += g, cnt[k] += c; }
+  HOST_DEV void add_grp(int k, float g, unsigned c) { grp[k] += g, cnt[k] += c; }
   // 行 r 按收益口径 ret 折进 (组 / 尾部 / 多空经 grp_as / tail_as / ls_row 改读; GPU 核 lane q 同式取组 q)
-  FACTOR_HD void add(const Row &r, Ret ret) {
+  HOST_DEV void add(const Row &r, Ret ret) {
     h.add(r, ret);
     if (r.ok)
       for (int k = 0; k < kGroups; ++k)
         add_grp(k, static_cast<float>(grp_as(r, k, ret)), r.cnt[k]);
   }
-  FACTOR_HD void merge(const Sum &o) {
+  HOST_DEV void merge(const Sum &o) {
     h.merge(o.h);
 #define SUM_ACC(f) acc(f, o.f);
     SUM_BODY_FIELDS(SUM_ACC)

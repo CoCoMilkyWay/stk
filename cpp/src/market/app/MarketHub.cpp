@@ -46,7 +46,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
     ws = sent_->wants;
   std::ranges::sort(ws, {}, [](const quote::Want &w) { return std::tuple(w.ref.side, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &quote::Want::ref).begin(), ws.end());
-  const std::shared_ptr<const quote::Live> y = stock_->latest(), x = foreign_->latest();
+  const std::shared_ptr<const quote::Today> y = stock_->latest(), x = foreign_->latest();
   want_.mark = mark;
   want_.live = f.route[quote::kRouteStock].date;
   want_.in = {account_->in(data), quote::foreign_in(x->extra.foreign)};
@@ -58,14 +58,14 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   const std::shared_ptr<const quote::PriceView> v = base::latest(*price_);
   f.view = v && v->lack.empty() ? v : nullptr;
   f.lack = v ? v->lack : std::string{};
-  const std::shared_ptr<const quote::Live> a = account_->today(want_.in.account, f.view, y);
+  const std::shared_ptr<const quote::Today> a = account_->today(want_.in.account, f.view, y);
   assert(a && "AccountFeed::today 恒非空");
   const std::array parts{y, x, a};
   if (parts == parts_)
     return;
   parts_ = parts;
   // 三处各出本侧: A 股一路 = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 = 外盘 + 原始根, 账户 = 账户 + 持仓 / 成交点
-  auto j = std::make_shared<quote::Live>(y ? *y : quote::Live{});
+  auto j = std::make_shared<quote::Today>(y ? *y : quote::Today{});
   j->days[quote::kForeign] = x->days[quote::kForeign], j->extra.foreign = x->extra.foreign;
   j->days[quote::kAccount] = a->days[quote::kAccount], j->extra.account = a->extra.account;
   f.live = std::move(j);

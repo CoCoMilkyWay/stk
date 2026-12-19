@@ -240,9 +240,9 @@ void StockRoute::bind(const BasketHandoff &h) {
 }
 
 void StockRoute::publish() {
-  auto y = std::make_shared<Live>();
+  auto y = std::make_shared<Today>();
   auto stocks = std::make_shared<Days>(tracks_.size());
-  const std::shared_ptr<const Live> was = latest();
+  const std::shared_ptr<const Today> was = latest();
   std::shared_ptr<const BasketHandoff> b;
   int slots = 0;
   std::vector<int> freeze, touched; // [全局 id]
@@ -303,7 +303,7 @@ void StockRoute::publish() {
   put(std::move(y));
 }
 
-void StockRoute::fold(Live &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze,
+void StockRoute::fold(Today &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze,
                       std::span<const int> touched) {
   static const Bars kNoBars{};
   const rule::Members &M = h->mem;

@@ -45,8 +45,8 @@
 //   公式与券商口径差几千元, 现值按读时校准: X = 读时客户端 X + S(现在) − S(读时); 读时现价 px0 由上层在快照读到后即取.
 #pragma once
 
-#include "live/Book.hpp"
 #include "live/Broker.hpp"
+#include "live/Quote.hpp"
 
 #include "nlohmann/json.hpp"
 

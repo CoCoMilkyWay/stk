@@ -8,7 +8,7 @@
 #include "features/store/Lib.hpp"
 #include "live/Attrib.hpp"
 #include "live/Flows.hpp"
-#include "live/app/Books.hpp"
+#include "live/app/QuoteFeed.hpp"
 #include "market/app/MarketHub.hpp"
 
 #include <algorithm>
@@ -296,11 +296,11 @@ void stage(Core &c, std::string s) {
   edit(c, &Core::task, [&](Task &x) { x.step = std::move(s); });
 }
 
-// 事务里下一单: 「行情」从 books 取盘口记一条、按 mode 定委托价 (yuan > 0 = 按额: 额定价、按委托价折股; 否则按 o.qty 股), 再交 broker 下.
+// 事务里下一单: 「行情」从 feed 取盘口记一条、按 mode 定委托价 (yuan > 0 = 按额: 额定价、按委托价折股; 否则按 o.qty 股), 再交 broker 下.
 // 本单进最近几单之首, 其各步 (段名即步名) 与实时一行经事务线程的 Hooks 同步进本单; 请求与结局各记一条.
 // 成败看 st, 不抛: 本单出的任何错 (含应答畸形抛的) 都收在本单, 批量下单接着下后面的.
 // 名称换成显示名 (本地库简称): 券商表给的可能是全称, 客户端切图表按标题里的简称认
-OrderJob exec(Core &c, Books &books, live::OrderReq o, double yuan, live::PxMode mode, const std::string &at) {
+OrderJob exec(Core &c, QuoteFeed &feed, live::OrderReq o, double yuan, live::PxMode mode, const std::string &at) {
   o.name = local_name(*inputs(c)->terms.local, o.code, o.name);
   const char *px_name = live::kPxModeNames[static_cast<int>(mode)];
   std::string label = yuan > 0 ? strf("%gW", yuan / 1e4) : strf("%lld股", static_cast<long long>(o.qty));
@@ -324,7 +324,7 @@ OrderJob exec(Core &c, Books &books, live::OrderReq o, double yuan, live::PxMode
     live::need(q.empty(), q);
     {
       live::trace::Span sp("行情");
-      const Books::Book b = books.get(o);
+      const QuoteFeed::Snap b = feed.get(o);
       const live::Quote &q = b.q;
       live::trace::note("quote", quote_text(q) + (b.fed ? strf(" · 流 %.1fs 前", b.age) : " · 现取"),
                         {{"quote", quote_json(q)}, {"fed", b.fed}, {"age", std::round(b.age * 100) / 100}});
@@ -516,18 +516,18 @@ void rebal_task(Core &c) {
   const live::rebal::Plan &p = done.p;
   std::vector<std::string> fails; // 没下成的单: 记下接着下后面的, 末了一并报
   c.broker->batch([&] {
-    Books books(std::vector<live::Sec>(p.orders.begin(), p.orders.end()));
+    QuoteFeed feed(std::vector<live::Sec>(p.orders.begin(), p.orders.end()));
     std::vector<live::OrderReq> again; // 末了重下的 (见 redo), 原序
     for (size_t i = 0; i < p.orders.size(); ++i) {
       const live::rebal::Order &o = p.orders[i];
-      const OrderJob j = exec(c, books, o, 0, mode, strf("%s %zu/%zu", live::side_name(o.side), i + 1, p.orders.size()));
+      const OrderJob j = exec(c, feed, o, 0, mode, strf("%s %zu/%zu", live::side_name(o.side), i + 1, p.orders.size()));
       if (std::optional<live::OrderReq> r = redo(c, j))
         again.push_back(std::move(*r));
       else if (j.st != JobSt::Ok)
         fails.push_back(failed(j));
     }
     for (size_t i = 0; i < again.size(); ++i) {
-      const OrderJob j = exec(c, books, again[i], 0, mode, strf("重下 %zu/%zu", i + 1, again.size()));
+      const OrderJob j = exec(c, feed, again[i], 0, mode, strf("重下 %zu/%zu", i + 1, again.size()));
       if (j.st != JobSt::Ok)
         fails.push_back(failed(j));
     }
@@ -850,7 +850,7 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
   std::vector<std::string> names = strat_names(*in_->fund);
   if (prefer_.update(names, [&](std::vector<uint32_t> &ids) { ids = pool_members(names); }))
     quote.prefer(prefer_.val);
-  const std::shared_ptr<const market::quote::Live> &y = quote.now().live;
+  const std::shared_ptr<const market::quote::Today> &y = quote.now().live;
   if (!names.empty() && y && y->date && y->prev) {
     if (!factors_)
       factors_ = std::make_unique<LiveFactorService>();
@@ -914,7 +914,7 @@ void LiveHub::tick(const data::asset::Info &info, market::app::MarketHub &quote)
       syms.push_back(sina_sym(s.code, s.exch));
     if (syms != watch_)
       quote.watch(watch_ = std::move(syms));
-    if (const std::shared_ptr<const market::quote::Live> &y = quote.now().live; y && y->watch && y->watch != seen_) {
+    if (const std::shared_ptr<const market::quote::Today> &y = quote.now().live; y && y->watch && y->watch != seen_) {
       seen_ = y->watch;
       auto q = std::make_shared<live::Quotes>();
       merge(*q, *y->watch);
@@ -1199,8 +1199,8 @@ void LiveHub::submit(const std::string &code, int side, double size, live::Credi
   }
   const live::OrderReq o{*sec, side, credit};
   start(c_, "下单", [o, size, mode = in_->cfg.px](Core &c) {
-    Books books(std::vector<live::Sec>{});
-    const OrderJob j = exec(c, books, o, size, mode, "");
+    QuoteFeed feed(std::vector<live::Sec>{});
+    const OrderJob j = exec(c, feed, o, size, mode, "");
     live::need(j.st == JobSt::Ok, failed(j));
   });
 }

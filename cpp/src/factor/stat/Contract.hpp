@@ -64,7 +64,7 @@
 //   【视图】Plane (因子平面) · Batch (C 个同形候选; 交互 C = 1) · Mode (评估口径, 逐根) ⇄ Labels (持有期 hd 与其标签 l[] + 共用的 eo 同处; 同块各根共用) · Span.
 //     流程 (rank_x / accum / run / stat_eval) 收 Mode: 秩收口径与方向, 行核的持有期几何收调仓时刻, 折进二级收收益口径, 行核不收口径.
 //   【数值】整数和精确 (r16 ≤ 65534, A ≤ kMaxA); 浮点和两后端求和序不同, 走对拍容差. 全程 branchless 无 NaN.
-//   【一份公式】契约公式标 FACTOR_HD (base/HostDev.hpp): CPU / GPU 两后端直接调用这一份, 后端只剩访存与并行.
+//   【一份公式】契约公式标 HOST_DEV (base/HostDev.hpp): CPU / GPU 两后端直接调用这一份, 后端只剩访存与并行.
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
 // =============================================================================
 
@@ -98,12 +98,12 @@ inline constexpr int kEnds = 2;
 enum Dir : int { kFwd = 0,
                  kRev = 1 };
 // 端 e 的组号 (G20 / G1)
-FACTOR_HD inline constexpr int end_group(int e) { return e == kTop ? kGroups - 1 : 0; }
+HOST_DEV inline constexpr int end_group(int e) { return e == kTop ? kGroups - 1 : 0; }
 // 建仓可成交码 (features lb_entry_ok): 价点可买 | 可卖. 做多建仓要可买, 名义平仓要可卖
 inline constexpr uint8_t kEoBuy = 1, kEoSell = 2;
 // 【涨跌停都不交易】因子评估口径: 价点封涨停 (不可买) 或封跌停 (不可卖) → 两侧都不成交 (封涨停不卖, 封跌停不买); 装载时一次改码 (Load eo_cell),
 //   其后各核照读两位. 标签 lv 的平仓顺延按落盘口径 (只顺延卖不出的), 整批平仓恰落在封涨停价点时仍按该价实现
-FACTOR_HD inline constexpr uint8_t eo_no_limit(uint8_t c) { return c == (kEoBuy | kEoSell) ? c : uint8_t{0}; }
+HOST_DEV inline constexpr uint8_t eo_no_limit(uint8_t c) { return c == (kEoBuy | kEoSell) ? c : uint8_t{0}; }
 
 // ---- 口径 ----
 enum class Frame : uint8_t { CS,
@@ -149,13 +149,13 @@ inline int hold_reach(const rule::Holds &hd, int seg) {
 
 // ---- 输入: 一个持有期的标签 = [T][A] 平面的指针 (宿主或设备, 由后端定); 建仓可成交码 eo 各持有期共用, 在 Labels ----
 struct Label {
-  const uint16_t *lv = nullptr;        // 做多收益 fp16 位 (毛, 顺延)
-  const uint16_t *nv = nullptr;        // 名义收益 fp16 位 (只偏移型; 锚点型空)
-  const uint8_t *m = nullptr;          // 有效位
-  const uint16_t *ry = nullptr;        // 做多收益逐行 r16 (后端 prep_label 填; 与因子无关, 常驻期一次)
-  const float *mk = nullptr;           // [T] 池基准 (逐行, 不随格偏; 装载时一次)
-  const float *cap = nullptr;          // [T] 满仓只数 (逐行, 不随格偏; 与 mk 同时算)
-  FACTOR_HD Label at(size_t i) const { // 格平面偏到第 i 格 (行首 = t·A); mk / cap 按行取, 不偏
+  const uint16_t *lv = nullptr;       // 做多收益 fp16 位 (毛, 顺延)
+  const uint16_t *nv = nullptr;       // 名义收益 fp16 位 (只偏移型; 锚点型空)
+  const uint8_t *m = nullptr;         // 有效位
+  const uint16_t *ry = nullptr;       // 做多收益逐行 r16 (后端 prep_label 填; 与因子无关, 常驻期一次)
+  const float *mk = nullptr;          // [T] 池基准 (逐行, 不随格偏; 装载时一次)
+  const float *cap = nullptr;         // [T] 满仓只数 (逐行, 不随格偏; 与 mk 同时算)
+  HOST_DEV Label at(size_t i) const { // 格平面偏到第 i 格 (行首 = t·A); mk / cap 按行取, 不偏
     return {lv + i, nv ? nv + i : nullptr, m + i, ry ? ry + i : nullptr, mk, cap};
   }
 };
@@ -177,7 +177,7 @@ inline Label label_of(const LabelPlanes &p, const uint16_t *ry = nullptr, size_t
 }
 // 本格两侧标签 {lv, nv} (fp16 位 → float; nv 空 = 0)
 template <class H2F>
-FACTOR_HD inline void label_cell(const Label &lb, ptrdiff_t a, const H2F &h2f, float (&y)[2]) {
+HOST_DEV inline void label_cell(const Label &lb, ptrdiff_t a, const H2F &h2f, float (&y)[2]) {
   y[0] = h2f(lb.lv[a]);
   y[1] = lb.nv ? h2f(lb.nv[a]) : 0.f;
 }
@@ -201,9 +201,9 @@ struct Span { // 块形 + 层几何 + 分块流式; 整张量 t_lo = t_back = 0
   int T = 0, A = 0;
   Geo g;
   int t_lo = 0, t_back = 0;
-  FACTOR_HD size_t n() const { return static_cast<size_t>(T) * A; }
-  FACTOR_HD int t_hi() const { return T - t_back; }            // 统计行 [t_lo, t_hi)
-  FACTOR_HD int days() const { return (t_hi() - t_lo) / g.S; } // 统计日数 (二级逐日 Sum 的条数)
+  HOST_DEV size_t n() const { return static_cast<size_t>(T) * A; }
+  HOST_DEV int t_hi() const { return T - t_back; }            // 统计行 [t_lo, t_hi)
+  HOST_DEV int days() const { return (t_hi() - t_lo) / g.S; } // 统计日数 (二级逐日 Sum 的条数)
 };
 
 inline void assert_span(const Span &s) {
@@ -224,17 +224,17 @@ inline void assert_labels(const Labels &L, int seg, bool prepped) {
 inline constexpr int kTails = 3;
 inline constexpr int kLevels = 1 + kTails; // 端组的成员层级: 0 = 整组, 1 + j = 尾部 j
 // 尾部 j 占端组的比例 (j 越大越极端)
-FACTOR_HD inline constexpr float tail_frac(int j) { return j == 0 ? 0.5f : j == 1 ? 0.2f
-                                                                                  : 0.05f; }
+HOST_DEV inline constexpr float tail_frac(int j) { return j == 0 ? 0.5f : j == 1 ? 0.2f
+                                                                                 : 0.05f; }
 // 层级 l 占端组的比例 (满仓 cap · level_frac)
-FACTOR_HD inline constexpr float level_frac(int l) { return l == 0 ? 1.f : tail_frac(l - 1); }
+HOST_DEV inline constexpr float level_frac(int l) { return l == 0 ? 1.f : tail_frac(l - 1); }
 // r16 阈值: 顶端 r ≥ ⌈(1 − q)(kRankMax + 1)⌉, 底端 r < ⌈q (kRankMax + 1)⌉, q = tail_frac / kGroups (与 grp_of 组边界同口径)
-FACTOR_HD inline constexpr int tail_thr(int e, int j) {
+HOST_DEV inline constexpr int tail_thr(int e, int j) {
   const double q = static_cast<double>(tail_frac(j)) / kGroups, span = kRankMax + 1.0, x = (e == kTop ? 1.0 - q : q) * span;
   const int i = static_cast<int>(x);
   return i < x ? i + 1 : i;
 }
-FACTOR_HD inline constexpr bool in_tail(int e, unsigned r, int j) { return e == kTop ? r >= static_cast<unsigned>(tail_thr(kTop, j)) : r < static_cast<unsigned>(tail_thr(kBot, j)); }
+HOST_DEV inline constexpr bool in_tail(int e, unsigned r, int j) { return e == kTop ? r >= static_cast<unsigned>(tail_thr(kTop, j)) : r < static_cast<unsigned>(tail_thr(kBot, j)); }
 
 // ---- 一级输出: 每 (持有期, 时刻) 一行; 布局 rows[h_idx * T + t] ----
 struct Row {
@@ -248,34 +248,34 @@ struct Row {
   uint8_t ok = 0, ok_rac = 0;
 };
 // r16 改读成方向 d: 反向 = kRankMax − x (高 = 做多端), 无效不动
-FACTOR_HD inline uint16_t oriented(uint16_t x, int d) { return x == kRankNone || d == kFwd ? x : static_cast<uint16_t>(kRankMax - x); }
+HOST_DEV inline uint16_t oriented(uint16_t x, int d) { return x == kRankNone || d == kFwd ? x : static_cast<uint16_t>(kRankMax - x); }
 
-// ---- 共享公式 (FACTOR_HD: 两后端同一份) ----
+// ---- 共享公式 (HOST_DEV: 两后端同一份) ----
 
 // float → 保序无符号键 (math/Ord.hpp)
 using math::ord;
 
 // 并列均秩 r16: 段前 less 名、段内 eq 名并列 → 均秩 (0 起) = less + (eq − 1)/2, pct = 均秩 / (n − 1), r16 = round(pct · kRankMax) (全整数);
 //   r16_mid2 收 2 · 均秩 (整数): 已有均秩的子截面 (math/Rank.hpp mid) 直接用它, 与 r16_of 同一式
-FACTOR_HD inline uint16_t r16_mid2(long long m2, int n) {
+HOST_DEV inline uint16_t r16_mid2(long long m2, int n) {
   assert(n >= 2 && m2 >= 0 && m2 <= 2LL * (n - 1));
   const long long num = m2 * kRankMax;
   const long long den = 2LL * (n - 1);
   return static_cast<uint16_t>((2 * num + den) / (2 * den));
 }
-FACTOR_HD inline uint16_t r16_of(int less, int eq, int n) {
+HOST_DEV inline uint16_t r16_of(int less, int eq, int n) {
   assert(n >= 2 && eq >= 1 && less >= 0 && less + eq <= n);
   return r16_mid2(2LL * less + eq - 1, n);
 }
 
 // TS 口径: 分位 x ∈ [0,1] 直接量化 r16 = round(x · kRankMax). double 内精确
-FACTOR_HD inline uint16_t r16_quant(float x) {
+HOST_DEV inline uint16_t r16_quant(float x) {
   assert(x >= 0.f && x <= 1.f && "TS 口径的因子值须是分位 ∈ [0,1] (根 TsRankRoll)");
   return static_cast<uint16_t>(std::lround(static_cast<double>(x) * kRankMax));
 }
 
 // 组号: r16 等分 kGroups 组
-FACTOR_HD inline int grp_of(unsigned r16) {
+HOST_DEV inline int grp_of(unsigned r16) {
   const int g = static_cast<int>(r16 * kGroups / (kRankMax + 1));
   return g < kGroups - 1 ? g : kGroups - 1;
 }
@@ -288,7 +288,7 @@ enum : int { kSn,
              kSyy,
              kSxy,
              kSums };
-FACTOR_HD inline void pair_add(unsigned long long *s, unsigned x, unsigned y, bool ok) {
+HOST_DEV inline void pair_add(unsigned long long *s, unsigned x, unsigned y, bool ok) {
   s[kSn] += ok;
   s[kSx] += ok ? x : 0u;
   s[kSy] += ok ? y : 0u;
@@ -298,7 +298,7 @@ FACTOR_HD inline void pair_add(unsigned long long *s, unsigned x, unsigned y, bo
 }
 
 // 整数五和的 Pearson: 方差 / 协方差全在 64 位整数内精确, 只有最后一步除法/开方是浮点 (两后端逐位一致). ok = n ≥ 2 ∧ vx > 0 ∧ vy > 0
-FACTOR_HD inline float pearson_int(const unsigned long long *s, bool &ok) {
+HOST_DEV inline float pearson_int(const unsigned long long *s, bool &ok) {
   const unsigned long long n = s[kSn];
   if (n < 2) {
     ok = false;
@@ -312,18 +312,18 @@ FACTOR_HD inline float pearson_int(const unsigned long long *s, bool &ok) {
 }
 
 // 持仓分母 = max(只数, cap)
-FACTOR_HD inline double book_den(double n, double cap) { return n > cap ? n : cap; }
+HOST_DEV inline double book_den(double n, double cap) { return n > cap ? n : cap; }
 // 一本 n 只 (满仓 cap) 的绝对持仓收益 v 按口径 r 读 (唯一换算式): 超额 = v − n · mkt / 分母, 绝对 = v
-FACTOR_HD inline double ret_as(double v, double n, double mkt, double cap, Ret r) { return r == Ret::Abs ? v : v - n * mkt / book_den(n, cap); }
+HOST_DEV inline double ret_as(double v, double n, double mkt, double cap, Ret r) { return r == Ret::Abs ? v : v - n * mkt / book_den(n, cap); }
 // 行 r 的第 k 组 / 端 e 尾部 j / 多空 ½ (G20 − G1) 按口径 ret 读 (不 ok 的行字段全 0, 读出 0)
-FACTOR_HD inline double grp_as(const Row &r, int k, Ret ret) { return ret_as(r.grp[k], r.cnt[k], r.mkt, r.cap, ret); }
-FACTOR_HD inline double tail_as(const Row &r, int e, int j, Ret ret) { return ret_as(r.tail[e][j], r.tail_n[e][j], r.mkt, r.cap * tail_frac(j), ret); }
-FACTOR_HD inline double ls_row(const Row &r, Ret ret) { return 0.5 * (grp_as(r, end_group(kTop), ret) - grp_as(r, end_group(kBot), ret)); }
+HOST_DEV inline double grp_as(const Row &r, int k, Ret ret) { return ret_as(r.grp[k], r.cnt[k], r.mkt, r.cap, ret); }
+HOST_DEV inline double tail_as(const Row &r, int e, int j, Ret ret) { return ret_as(r.tail[e][j], r.tail_n[e][j], r.mkt, r.cap * tail_frac(j), ret); }
+HOST_DEV inline double ls_row(const Row &r, Ret ret) { return 0.5 * (grp_as(r, end_group(kTop), ret) - grp_as(r, end_group(kBot), ret)); }
 
 // 一行标签侧的收尾 (两后端同一份): J 上整数五和 s → ric; 组和 gs / gc + 尾部和 ts / tc → grp / cnt / tail / tail_n (绝对); 池基准 mkt / 满仓 cap 照录.
 //   不 ok → r 标签侧字段保持 0
-FACTOR_HD inline void finish_row(const unsigned long long *s, double mkt, const double *gs, const int *gc, const double (*ts)[kTails], const int (*tc)[kTails],
-                                 double cap, Row &r) {
+HOST_DEV inline void finish_row(const unsigned long long *s, double mkt, const double *gs, const int *gc, const double (*ts)[kTails], const int (*tc)[kTails],
+                                double cap, Row &r) {
   bool icok = false;
   const float ric = pearson_int(s, icok);
   if (!icok)

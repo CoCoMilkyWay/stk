@@ -1,4 +1,4 @@
-#include "live/app/Books.hpp"
+#include "live/app/QuoteFeed.hpp"
 #include "base/Detach.hpp"
 #include "market/quote/IpPool.hpp"
 
@@ -38,7 +38,7 @@ std::optional<live::Quotes> quotes_of(data::api::sina::Client &cl, const std::ve
   return q;
 }
 
-struct Books::Feed : base::Detached {
+struct QuoteFeed::Stream : base::Detached {
   struct Got {
     live::Quote q;
     Clock::time_point at; // 收到于
@@ -46,7 +46,7 @@ struct Books::Feed : base::Detached {
   std::unordered_map<std::string, Got> q; // 代码 → 最近收到的
 };
 
-Books::Books(const std::vector<live::Sec> &secs) : feed_(std::make_shared<Feed>()) {
+QuoteFeed::QuoteFeed(const std::vector<live::Sec> &secs) : stream_(std::make_shared<Stream>()) {
   std::vector<live::Sec> uniq;
   std::unordered_set<std::string> seen;
   for (const live::Sec &s : secs)
@@ -54,7 +54,7 @@ Books::Books(const std::vector<live::Sec> &secs) : feed_(std::make_shared<Feed>(
       uniq.push_back(s);
   if (uniq.empty())
     return;
-  base::detach(feed_, [uniq = std::move(uniq)](Feed &f) {
+  base::detach(stream_, [uniq = std::move(uniq)](Stream &f) {
     data::api::sina::Client cl(data::api::sina::kQuoteHost, market::quote::ip_pool().relay());
     std::unique_lock lk(f.mu);
     while (!f.stop) {
@@ -71,13 +71,13 @@ Books::Books(const std::vector<live::Sec> &secs) : feed_(std::make_shared<Feed>(
   });
 }
 
-Books::~Books() { feed_->halt(); }
+QuoteFeed::~QuoteFeed() { stream_->halt(); }
 
-Books::Book Books::get(const live::Sec &s) {
+QuoteFeed::Snap QuoteFeed::get(const live::Sec &s) {
   {
-    std::lock_guard lk(feed_->mu);
-    const auto i = feed_->q.find(s.code);
-    if (i != feed_->q.end())
+    std::lock_guard lk(stream_->mu);
+    const auto i = stream_->q.find(s.code);
+    if (i != stream_->q.end())
       if (const Secs age = Clock::now() - i->second.at; age <= kStale)
         return {i->second.q, age.count(), true};
   }

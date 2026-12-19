@@ -103,7 +103,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include "base/HostDev.hpp" // FACTOR_HD: 两后端共用的契约公式 (stat/Contract.hpp【一份公式】)
+#include "base/HostDev.hpp" // HOST_DEV: 两后端共用的契约公式 (stat/Contract.hpp【一份公式】)
 #include "math/Lsq.hpp"     // N 元回归的岭解 (lr_solve)
 #include "rule/Geo.hpp"
 #include "rule/Label.hpp" // HoldId / Hold (N 元回归的目标持有期)
@@ -536,12 +536,12 @@ inline float probit(double p) {
 //   分桶: bucket_of(pct, k) 作用在精确秩上.
 // 第 ⌈k·n⌉ 名 (1 起, 夹到 [1, n]; k ≤ 0 → 最小, k ≥ 1 → 最大). k·n 须在 double 下取整: k 是 Param 的 float, 先提升再乘
 // (float 乘法会把 1.0000000149 舍成 1.0, 差一名); 上分位的 1 − k 同样先提升再减
-FACTOR_HD inline int q_rank(double k, int n) {
+HOST_DEV inline int q_rank(double k, int n) {
   const double c = ceil(k * n);
   return c < 1.0 ? 1 : (c > n ? n : static_cast<int>(c));
 }
 // floor(pct·k) 夹到 [0, k−1] (pct 已夹到 [0, 1]; pct = 1 落末桶)
-FACTOR_HD inline int bucket_of(float pct, int k) {
+HOST_DEV inline int bucket_of(float pct, int k) {
   const int b = static_cast<int>(floor(static_cast<double>(pct) * k));
   return b < 0 ? 0 : (b >= k ? k - 1 : b);
 }
@@ -549,9 +549,9 @@ FACTOR_HD inline int bucket_of(float pct, int k) {
 // ---- N 元回归 (CsLinRankRoll; 三后端共用) ----
 //   一行的矩 = 样本格上 x̃ x̃ᵀ 的上三角 (math::lsq::tri_ix 布局) 接 Σ x̃ r̃ (n 个), 共 lr_moms(n) 个 double; 窗内各行矩相加即池化.
 //   岭解 (G + k·(tr G / n)·I) w = b (math/Lsq.hpp); tr G = 0 (窗内无样本) / 非正定 → w = 0
-FACTOR_HD constexpr int lr_moms(int n) { return lsq::tri(n) + n; }
+HOST_DEV constexpr int lr_moms(int n) { return lsq::tri(n) + n; }
 inline constexpr int kLrMoms = lr_moms(kLrN);
-FACTOR_HD inline void lr_solve(const double *s, int n, double k, double *w) {
+HOST_DEV inline void lr_solve(const double *s, int n, double k, double *w) {
   double A[kLrN * kLrN];
   lsq::unpack(s, n, A);
   for (int i = 0; i < n; ++i)

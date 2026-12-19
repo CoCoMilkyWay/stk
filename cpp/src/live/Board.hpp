@@ -11,8 +11,8 @@
 //   舍入误差最小, 再随总市值平移), 占比的分母是总市值
 #pragma once
 
-#include "live/Book.hpp"
 #include "live/Broker.hpp"
+#include "live/Quote.hpp"
 
 #include <array>
 #include <optional>

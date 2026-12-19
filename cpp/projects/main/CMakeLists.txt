@@ -338,7 +338,7 @@ set(MATH_PRECISE
     live/Attrib.cpp
     live/Base.cpp
     live/Board.cpp
-    live/Book.cpp
+    live/Quote.cpp
     live/Broker.cpp
     live/Clients.cpp
     live/Flows.cpp
@@ -439,7 +439,7 @@ set(MATH_PRECISE
     features/app/Preview.cpp
     features/app/Transform.cpp
     live/app/AccountHub.cpp
-    live/app/Books.cpp
+    live/app/QuoteFeed.cpp
     live/app/LiveFactorService.cpp
     live/app/LiveHub.cpp
     market/app/CtaService.cpp

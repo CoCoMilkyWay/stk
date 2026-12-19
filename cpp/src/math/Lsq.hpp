@@ -11,18 +11,18 @@
 
 namespace math::lsq {
 
-FACTOR_HD constexpr int tri(int n) { return n * (n + 1) / 2; }
-FACTOR_HD constexpr int tri_ix(int i, int j, int n) { return i * n - i * (i - 1) / 2 + j - i; } // 上三角 (i ≤ j) 的下标
+HOST_DEV constexpr int tri(int n) { return n * (n + 1) / 2; }
+HOST_DEV constexpr int tri_ix(int i, int j, int n) { return i * n - i * (i - 1) / 2 + j - i; } // 上三角 (i ≤ j) 的下标
 
 // 上三角 s → A [n][n] 的下三角
-FACTOR_HD inline void unpack(const double *s, int n, double *A) {
+HOST_DEV inline void unpack(const double *s, int n, double *A) {
   for (int i = 0; i < n; ++i)
     for (int j = 0; j <= i; ++j)
       A[i * n + j] = s[tri_ix(j, i, n)];
 }
 
 // 对角加 k · tr / n; tr ≤ 0 → false (不动)
-FACTOR_HD inline bool ridge(double *A, int n, double k) {
+HOST_DEV inline bool ridge(double *A, int n, double k) {
   double tr = 0.0;
   for (int i = 0; i < n; ++i)
     tr += A[i * n + i];
@@ -35,7 +35,7 @@ FACTOR_HD inline bool ridge(double *A, int n, double k) {
 }
 
 // 就地 Cholesky (只读写下三角): A = L Lᵀ; 主元 d ≤ tol · A_jj → false
-FACTOR_HD inline bool chol(double *A, int n, double tol = 0.0) {
+HOST_DEV inline bool chol(double *A, int n, double tol = 0.0) {
   for (int j = 0; j < n; ++j) {
     double d = A[j * n + j];
     for (int k = 0; k < j; ++k)
@@ -54,7 +54,7 @@ FACTOR_HD inline bool chol(double *A, int n, double tol = 0.0) {
 }
 
 // L Lᵀ x = b 就地: b[i · stride] → x_i
-FACTOR_HD inline void chol_solve(const double *L, int n, double *b, int stride = 1) {
+HOST_DEV inline void chol_solve(const double *L, int n, double *b, int stride = 1) {
   for (int i = 0; i < n; ++i) {
     double v = b[i * stride];
     for (int k = 0; k < i; ++k)

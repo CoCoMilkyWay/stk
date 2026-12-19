@@ -704,7 +704,7 @@ void intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s,
 
 // 来源注 (个股 / 篮子同一行; 只历史, 当日两路的时刻在状态行): all.bar 库末日 · 基本面段末日 · 新浪归档末日;
 //   行情日 (y = 当日; nullptr = 未到) 在日脊之后却接不上 (历史落后) → 注明, 返回 true
-bool coverage(const PriceView &v, const quote::Live *y, char *buf, size_t size) {
+bool coverage(const PriceView &v, const quote::Today *y, char *buf, size_t size) {
   assert(size >= 160);
   const base::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last();
   const auto at = [&] { return static_cast<size_t>(std::strlen(buf)); };
@@ -899,7 +899,7 @@ void RenderStockPanel(app::MarketHub &mk, StockState &st, const std::string &tit
 }
 
 std::vector<base::Ymd> IntraDays(const app::MarketHub &mk, int span) {
-  const quote::Live *y = mk.now().live.get();
+  const quote::Today *y = mk.now().live.get();
   if (!y || !y->date) // 行情日未知 (首轮快照前)
     return {};
   const std::vector<base::Ymd> &trading = mk.calendar().days;

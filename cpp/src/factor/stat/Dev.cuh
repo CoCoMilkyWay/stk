@@ -4,7 +4,7 @@
 // Stat 行核的设备版 (CUDA, sm_75; 契约 factor/stat/Contract.hpp): 一行的 rank 核 / 一 warp 一 (t, hold) 的 Row
 // =============================================================================
 //   stat/Gpu.cuh 与 Search/Gpu.cuh 两个 GPU 算子共用, 与 stat/Host.hpp 对仗 (同一组行核同名同参序, 一边宿主一边设备).
-//   契约公式 (ord / r16 / grp_of / tail / pair_add / pearson_int / finish_row) 是 FACTOR_HD, 设备直接调主机那一份, 这里不复刻;
+//   契约公式 (ord / r16 / grp_of / tail / pair_add / pearson_int / finish_row) 是 HOST_DEV, 设备直接调主机那一份, 这里不复刻;
 //   视图 (Plane / Batch / Labels / Span) 也是契约那一份.
 //
 //   【布局】SoA 行主序 [T][A]; 一行 = 一个截面. 候选批 Batch = C 张 Plane (kernel 参数区, 128 × 16 B = 2 KB);

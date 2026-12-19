@@ -1,6 +1,6 @@
 # 通达信（国金证券版）适配
 
-Wine 里跑通达信客户端 `TdxW.exe`，实现 `live::Driver`（`live/Broker.hpp`；刷新线程与发布在券商无关的 `live::Broker`）：读经注入的 shim 在客户端里直发请求（照交易插件的做法建请求对象、收应答），写（下单）经 shim 驱动界面。上层（`live/gui`）只认 Broker；行情、持仓帧、调仓试算在券商无关的一层（`live/Board.hpp` `live/Book.hpp` `live/Rebal.hpp`）。客户端目录按进程映射里 `TdxW.exe` 所在定位（本机 `~/Desktop/gjzq`）。
+Wine 里跑通达信客户端 `TdxW.exe`，实现 `live::Driver`（`live/Broker.hpp`；刷新线程与发布在券商无关的 `live::Broker`）：读经注入的 shim 在客户端里直发请求（照交易插件的做法建请求对象、收应答），写（下单）经 shim 驱动界面。上层（`live/gui`）只认 Broker；行情、持仓帧、调仓试算在券商无关的一层（`live/Board.hpp` `live/Quote.hpp` `live/Rebal.hpp`）。客户端目录按进程映射里 `TdxW.exe` 所在定位（本机 `~/Desktop/gjzq`）。
 
 ## 架构
 

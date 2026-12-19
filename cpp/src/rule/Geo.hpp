@@ -23,8 +23,8 @@ inline constexpr int kBinMinutes[] = {5, 15, 30, 60};                       // �
 inline constexpr int kBinCount = static_cast<int>(sizeof(kBinMinutes) / sizeof(kBinMinutes[0]));
 
 struct Geo {
-  int S = 0, N = 0, M0 = 0;                                                  // 每段行数 / 每行分钟数 / 行 0 的末分钟
-  FACTOR_HD constexpr int minute(int t_seg) const { return M0 + t_seg * N; } // 行 t_seg 的末分钟 (分钟号)
+  int S = 0, N = 0, M0 = 0;                                                 // 每段行数 / 每行分钟数 / 行 0 的末分钟
+  HOST_DEV constexpr int minute(int t_seg) const { return M0 + t_seg * N; } // 行 t_seg 的末分钟 (分钟号)
   constexpr int begin_clock(int t_seg) const { return aclock::unfold(60 * (t_seg ? minute(t_seg - 1) + 1 : 0), aclock::kOpenCall); }
   constexpr int end_clock(int t_seg) const { return aclock::unfold(60 * minute(t_seg), aclock::kOpenCall) + 60; }
 };
