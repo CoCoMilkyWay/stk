@@ -19,7 +19,7 @@
 #include <string_view>
 #include <unordered_map>
 
-namespace agent::gui::ui {
+namespace agent::gui {
 
 // ---- 版式 ----
 void gap() { ImGui::SameLine(0.0f, em(kGap)); }
@@ -174,7 +174,7 @@ std::string chars(const std::string &s) { return base::count(static_cast<double>
 ImVec4 color(state::TaskStatus::Kind k) {
   if (k == state::TaskStatus::Kind::None)
     return ImGui::GetStyleColorVec4(ImGuiCol_Text);
-  ImVec4 c = kit::StatusColor(k);
+  ImVec4 c = kit::status_color(k);
   if (k == state::TaskStatus::Kind::Busy)
     c.w *= 0.7f + 0.3f * static_cast<float>(std::cos(ImGui::GetTime() * 4.0));
   return c;
@@ -224,7 +224,7 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
         ImGui::SameLine(src == app::Src::Bar ? x_src : 0.0f);
         const char *name = app::def(src).id;
         if (r.built[src])
-          ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "%s", name);
+          ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Ready), "%s", name);
         else
           ImGui::TextDisabled("%s", name);
         tip(r.built[src] ? "库已建" : "库未建");
@@ -452,4 +452,4 @@ void bars_plot(const char *id, const std::vector<std::string> &names, const std:
   ImPlot::EndPlot();
 }
 
-} // namespace agent::gui::ui
+} // namespace agent::gui

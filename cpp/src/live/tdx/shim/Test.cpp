@@ -125,7 +125,7 @@ void fields_of(const Schema &s, int &n, std::string &bad) {
 }
 
 std::string fields() {
-  const int pid = mem::find_pid();
+  const int pid = heap::find_pid();
   need(pid != 0, "找不到 tdxw.exe 进程");
   const Schema s = schema(pid);
   int n = 0;

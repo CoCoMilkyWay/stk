@@ -4,7 +4,7 @@
 
 namespace agent::app {
 
-using namespace gui::ui;
+using namespace gui;
 
 void ViewRes::plot(int i) const {
   if (i == 0 && !groups.empty())

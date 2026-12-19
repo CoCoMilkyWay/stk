@@ -60,11 +60,11 @@ enum class TfId : uint8_t { TS_TFS(TS_ENUM_ONE) kCount };
 #undef TS_ENUM_ONE
 
 #define TS_NAME_ONE(name, label) label,
-inline constexpr const char *TF_NAMES[] = {TS_TFS(TS_NAME_ONE)};
+inline constexpr const char *kTfNames[] = {TS_TFS(TS_NAME_ONE)};
 #undef TS_NAME_ONE
 
 #define TS_TOKEN_ONE(name, label) #name,
-inline constexpr const char *TF_TOKENS[] = {TS_TFS(TS_TOKEN_ONE)};
+inline constexpr const char *kTfTokens[] = {TS_TFS(TS_TOKEN_ONE)};
 #undef TS_TOKEN_ONE
 
 // ---- 运行期两向: 列的 Tf → 原值 x 的落盘值 apply ⇄ 落盘值 y 的原值 raw ----

@@ -12,7 +12,7 @@
 #include <initializer_list>
 #include <vector>
 
-namespace alpha::gui::layer {
+namespace alpha::gui::layers {
 
 // 线表: 簇 i 与 LS 线 i 同号 (簇 0 = 20 组, 簇 1 + j = 第 j 级尾部两端)
 inline constexpr int kLayerLines = alpha::engine::kNavLayers;
@@ -61,4 +61,4 @@ void derive_layers(LayerDerived &d, std::vector<base::Ymd> dates, const float *c
 void roll_layers(LayerDerived &d, int win); // win ∈ [1, days]; 变了才重铺
 void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &size);
 
-} // namespace alpha::gui::layer
+} // namespace alpha::gui::layers

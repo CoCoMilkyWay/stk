@@ -1,7 +1,7 @@
 // Scan Service - orders / L2 归档扫盘 + 回测区间覆盖检查 (单 worker)
 //
 // 线程模型 (base/Service.hpp, 随对象):
-//   - GUI 线程 (DataHub): Request({seq, mode}); 帧首 handoff.take() → asset::Asset::adopt 换进 + 留存覆盖结论
+//   - GUI 线程 (DataHub): request({seq, mode}); 帧首 handoff.take() → asset::Asset::adopt 换进 + 留存覆盖结论
 //   - worker:   run = [扫 orders → 扫 archive] (RescanStorage) → 回测日历 → 覆盖统计 → 判定, 产物整件 post
 //               只读 data_.asset / data_.asset_info (DataHub 保证扫描在飞期间 GUI 不换它们)
 //   - UI:       进度面 = 自身 (Scanning: 扫盘 天 / 月; Running: 覆盖统计 交易日)
@@ -96,8 +96,8 @@ class ScanService : public base::Service<ScanService, ScanRequest>, public base:
 
 public:
   static constexpr const char *kName = "ScanWorker";
-  explicit ScanService(state::SharedData &data); // 末尾 Start
-  ~ScanService() { Stop(); }
+  explicit ScanService(state::SharedData &data); // 末尾 start
+  ~ScanService() { stop(); }
 
   base::Mailbox<ScanResult> handoff; // worker 每轮收尾 post, DataHub 帧首 take
 

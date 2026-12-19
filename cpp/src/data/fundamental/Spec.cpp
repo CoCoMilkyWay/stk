@@ -11,31 +11,31 @@ namespace {
 std::vector<Spec> checked(std::vector<Spec> v) {
   std::set<std::string_view> names;
   for (const Spec &s : v) {
-    assert(!s.name.empty() && names.insert(s.name).second && "SPECS: 表名空或重复");
-    assert(s.avail_hour >= 0 && s.avail_hour <= 24 && "SPECS: avail_hour 越界");
-    assert((!s.vd.empty() || (s.shape == Shape::Meta && s.snap == Snap::All)) && "SPECS: vd 空只允许 Meta·All");
+    assert(!s.name.empty() && names.insert(s.name).second && "kSpecs: 表名空或重复");
+    assert(s.avail_hour >= 0 && s.avail_hour <= 24 && "kSpecs: avail_hour 越界");
+    assert((!s.vd.empty() || (s.shape == Shape::Meta && s.snap == Snap::All)) && "kSpecs: vd 空只允许 Meta·All");
     if (from<Tu>(s)) {
       const Tu &tu = std::get<Tu>(s.src);
       if (tu.mode == TuMode::Concept) {
         assert(s.shape == Shape::Meta && s.snap == Snap::Day && !s.vd.empty() && tu.api.empty() && tu.param.empty() &&
-               tu.num.empty() && "SPECS: Tu{Concept} 须为 Meta·Day 且无 api/param/num");
+               tu.num.empty() && "kSpecs: Tu{Concept} 须为 Meta·Day 且无 api/param/num");
       } else {
         assert(s.shape == Shape::Month && s.snap == Snap::All && !tu.api.empty() &&
-               ((tu.mode == TuMode::Day) == !tu.param.empty()) && "SPECS: Tu{Range|Day} 须为 Month·All");
+               ((tu.mode == TuMode::Day) == !tu.param.empty()) && "kSpecs: Tu{Range|Day} 须为 Month·All");
       }
     }
     if (from<Bq>(s)) {
       const Bq &bq = std::get<Bq>(s.src);
-      assert((bq.prune == Prune::Where || s.vd == "date") && "SPECS: 分区表的 vd 须是 date");
+      assert((bq.prune == Prune::Where || s.vd == "date") && "kSpecs: 分区表的 vd 须是 date");
     }
     if (from<Cn>(s))
       assert(s.shape == Shape::Month && s.snap == Snap::All && s.avail_hour == 24 && !s.vd.empty() && !std::get<Cn>(s.src).tabs.empty() &&
-             "SPECS: Cn 须为 Month·All·avail_hour=24 且有栏");
+             "kSpecs: Cn 须为 Month·All·avail_hour=24 且有栏");
     assert((s.shape != Shape::Daily || (from<Bq>(s) && std::get<Bq>(s.src).prune == Prune::Partition &&
                                         s.snap == Snap::All && s.avail_hour == 24)) &&
-           "SPECS: Daily 只有 Bq{Partition}·All·avail_hour=24");
+           "kSpecs: Daily 只有 Bq{Partition}·All·avail_hour=24");
     for (const std::string &c : s.drop)
-      assert(c != s.vd && c != key_col(s) && "SPECS: drop 不能剥 vd / 键列");
+      assert(c != s.vd && c != key_col(s) && "kSpecs: drop 不能剥 vd / 键列");
     assert(lane_of(s) < kLanes);
   }
   return v;
@@ -48,12 +48,12 @@ using enum Prune;
 } // namespace
 
 // ============================================================================
-// SPECS — BigQuant 段顺序对齐 DAI 表目录; Tushare 段 = 事件表 + 东财概念快照; 巨潮段 = 公告.
+// kSpecs — BigQuant 段顺序对齐 DAI 表目录; Tushare 段 = 事件表 + 东财概念快照; 巨潮段 = 公告.
 // 落盘 = 服务端响应原样 (行结构 / 去重语义信任服务端 PIT).
 // 列: name, vd, Shape, Snap, avail_hour, src, desc[, drop]
 // ============================================================================
 // clang-format off
-const std::vector<Spec> SPECS = checked({
+const std::vector<Spec> kSpecs = checked({
     // ======================== BigQuant DAI ========================
     {"all_trading_days",                        "date",         Month, All, 0,  Bq{Where},
      "A 股交易日历 (节前预排入库) — D 轴唯一来源, 取 market_code='CN'"},
@@ -137,11 +137,11 @@ Lane lane_of(const Spec &s) {
 }
 
 const Spec &spec(std::string_view name) {
-  for (const Spec &s : SPECS)
+  for (const Spec &s : kSpecs)
     if (s.name == name)
       return s;
-  assert(false && "fundamental::spec: 表不在 SPECS");
-  return SPECS.front();
+  assert(false && "fundamental::spec: 表不在 kSpecs");
+  return kSpecs.front();
 }
 
 } // namespace data::fundamental

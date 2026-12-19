@@ -1,6 +1,6 @@
-// File — 因子 (一因子一基 + 每池一份权重) 的读写: 盘 ⇄ 内存一一对应 Factor (基 × 本池权重各档 FactorHold), 唯一的读 LoadFactor ⇄ 唯一的写 SaveFactor;
-// 表的行 RowsOf (Factor → FactorRow, 每档权重一行); 构建器 Add / Update / Delete / SetFactorType; 目录维护 PruneFactorDir.
-// 计算核 (Search ⇄ Run) 不碰盘: 结局直写 Factor, 由作业 Work 经 SaveFactor 落.
+// File — 因子 (一因子一基 + 每池一份权重) 的读写: 盘 ⇄ 内存一一对应 Factor (基 × 本池权重各档 FactorHold), 唯一的读 load_factor ⇄ 唯一的写 save_factor;
+// 表的行 rows_of (Factor → FactorRow, 每档权重一行); 构建器 Add / Update / Delete / set_factor_type; 目录维护 prune_factor_dir.
+// 计算核 (Search ⇄ Run) 不碰盘: 结局直写 Factor, 由作业 run_jobs 经 save_factor 落.
 //
 // 因子基 (FactorDir::file, 各池共享; 人写, 格式破碎也**绝不删**: 表里标 BROKEN + 原因, 人手动处理):
 //   { "type":   "excess",                                     // 必有: 收益口径 (人定, 表里按钮切): excess 超额 | absolute 绝对 (Stat 契约【收益 Ret】)
@@ -25,7 +25,7 @@
 //                "peak": { 同 stat } }, … } }                //   Run 定, 只择时口径 (Table.hpp timed: CS × 日内层): 各持有期只在 stat 的日内 rIC 最高的时刻调仓 (holds 各项带调仓时刻);
 //                                                            //     因子表 / Inspect 读它, Search / Agent 判优 / 组合 / 实盘读 stat
 //   Search 换一档 = 该档整项换掉 (其 stat / peak 随之没了, 随后 Run); Run 一次评完 = 全部有效权重档的 stat / peak 整份换
-//   换模板 / 换 type = 换评估口径: 各池权重一并删掉, 按新口径重新 Search + Run (UpdateFactorFile / SetFactorType); 删基 / 改名同样波及各池权重
+//   换模板 / 换 type = 换评估口径: 各池权重一并删掉, 按新口径重新 Search + Run (update_factor_file / set_factor_type); 删基 / 改名同样波及各池权重
 //   有效 = type 合法 且 name_cn 合法 且 expr 是字串且 parse 过 (算子 / 元数 / 参数值域 / 特征存在且可作输入) 且不带方向
 //   且根是归一算子 (Expr.hpp root_frame → 口径 CS / TS, 决定 Stat 怎么算; stat/Contract.hpp【口径 Frame】).
 //   表里一行 = 一档的权重 (FactorRow::hold_src); 无权重 (没搜过 / 搜过无权重) → 一行文件级 (不评). 模板具体 (无自由参数) 同样经 Search: 只评模板本身定方向.
@@ -76,9 +76,9 @@ struct Factor {
 };
 
 // 唯一的读: 基 + 本池权重 → Factor; 基解析 / 校验失败 → error (基不动), 权重对不上基 → 强删
-Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTable &ft);
+Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTable &ft);
 // 唯一的写: 本池权重整份 (所对的基 + run + holds; 各档 stat 同一作用域)
-void SaveFactor(const FactorDir &dir, const Factor &f);
+void save_factor(const FactorDir &dir, const Factor &f);
 
 // 行身份 (选中 / 锚点): "<file>#<档 token>" (文件级行 "<file>#-")
 inline std::string row_key(std::string_view file, int hold) { return std::string(file) + "#" + std::string(hold < 0 ? "-" : hold_token(static_cast<rule::HoldId>(hold))); }
@@ -98,13 +98,13 @@ struct FactorRow : EvalStat {
   std::string note;
   std::vector<SearchMark> searched; // 各档的 Search 结局 (档序)
   std::string error;                // 非空 = BROKEN (基 / 该档权重 / 该档 Run)
-  std::string lack;                 // 非空 = 本池缺所用的特征库 (LackOf): 不评不搜
+  std::string lack;                 // 非空 = 本池缺所用的特征库 (lack_of): 不评不搜
   std::string dup_of;               // 非空 = 与该文件 (Factor::file) 同一模板 (不看参数 / 方向 / 持有期)
   int n_ops = 0, n_feats = 0, n_slots = 0;
   bool has_stat = false; // EvalStat 有内容
 };
 // 一个因子 → 行追加进 out (每档有效权重一行, 统计 = 择时口径取 peak 否则 stat; 无 → 一行文件级). 缺库 lack / 跨行查重 dup_of 不在这里
-void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out);
+void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out);
 // 有效权重行 = 可 Inspect (有具体串且解析通过, 本池库齐; 文件级"未搜索"行不算)
 inline bool inspectable(const FactorRow &r) { return r.error.empty() && r.lack.empty() && !r.expr.empty(); }
 // 可 Search 行 = 模板解析过且本池库齐 (有自由参数的搜参数; 无自由参数的只评模板本身定方向)
@@ -114,32 +114,32 @@ inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, r.ret
 
 // 因子表的目标 (stat/Roll.hpp, 与 Search 打分同一份 score_of): stat 在持有期 hold 下的滚动窗统计 (中位窗目标 = score).
 // stat 无该持有期 / 无窗 → nullptr
-const factor::stat::Roll *RollOf(const EvalStat &st, rule::HoldId hold);
-inline const factor::stat::Roll *RowRoll(const FactorRow &r, rule::HoldId hold) { return r.has_stat ? RollOf(r, hold) : nullptr; }
+const factor::stat::Roll *roll_of(const EvalStat &st, rule::HoldId hold);
+inline const factor::stat::Roll *row_roll(const FactorRow &r, rule::HoldId hold) { return r.has_stat ? roll_of(r, hold) : nullptr; }
 
 // 行 r 所在基在本池还没搜过的持有期 (hd = 本层全部标签档 ft.y.holds; 不可搜的行 = 空): 因子表 "未搜" 标记
-rule::Holds Unsearched(const FactorRow &r, rule::Holds hd);
+rule::Holds unsearched(const FactorRow &r, rule::Holds hd);
 
 // 英文名 = 文件名主干: 非空, ≤64, 仅 [A-Za-z0-9_]
-bool ValidFactorName(std::string_view name);
+bool valid_factor_name(std::string_view name);
 // 中文名 (文件 name_cn 键): 合法 UTF-8, 每字为汉字 (CJK 统一表意文字 U+4E00..U+9FFF) 或 [A-Za-z0-9#], 1..10 字
-bool ValidFactorNameCn(std::string_view name);
+bool valid_factor_name_cn(std::string_view name);
 
 // 新因子基: 两个名字合法 (调用方保证, 断言) 且模板合法 (parse 过 + 不带方向 + root_frame 过) →
 // <基目录>/<name>.json = {"type": "excess", "name_cn": …, "expr": canon, "note"?}.
 // 返回文件名; 表达式不合法 / 同名已存在 → 空串 + err. GUI 线程调 (随后重扫)
-std::string AddFactorFile(const FactorDir &dir, const FeatureTable &feats, std::string_view name, std::string_view name_cn,
-                          std::string_view expr_src, std::string_view note, std::string &err);
+std::string add_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view name, std::string_view name_cn,
+                            std::string_view expr_src, std::string_view note, std::string &err);
 
 // 编辑已有基 (file = 表格里的文件名, 含 .json): expr 换成 canon (模板规范串变了 → 删各池权重: 都是旧模板的实例), name_cn / note 覆盖
 // (note 空 = 删键), 其他键保留 (BROKEN 非对象文件从空重建, type 不合 → excess); new_name ≠ 主干 → 改名 (各池权重随之改名). 返回新文件名; 表达式不合法 / 改名目标已存在 → "" + err.
 // 删除: 删基 + 各池权重. 换 type: 写新 type, 删各池权重 (旧口径的结果). 三者只在服务空闲时调 (作业会写回权重)
-std::string UpdateFactorFile(const FactorDir &dir, const FeatureTable &feats, std::string_view file, std::string_view new_name,
-                             std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err);
-void DeleteFactorFile(const FactorDir &dir, std::string_view file);
-void SetFactorType(const FactorDir &dir, std::string_view file, factor::stat::Ret ret);
+std::string update_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view file, std::string_view new_name,
+                               std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err);
+void delete_factor_file(const FactorDir &dir, std::string_view file);
+void set_factor_type(const FactorDir &dir, std::string_view file, factor::stat::Ret ret);
 
 // 目录维护 (扫目录前调): 本池没有对应基的权重 / Search 日志全部删掉
-void PruneFactorDir(const FactorDir &dir);
+void prune_factor_dir(const FactorDir &dir);
 
 } // namespace alpha::engine

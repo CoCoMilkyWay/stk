@@ -1,4 +1,4 @@
-// fundamental — 日频基本面数据集: 一张表 = SPECS 一行, 三个数据源 (BigQuant / Tushare / 巨潮) 同一类型
+// fundamental — 日频基本面数据集: 一张表 = kSpecs 一行, 三个数据源 (BigQuant / Tushare / 巨潮) 同一类型
 //
 //   Spec   元描述 (本文件): 落盘形态 Shape × 快照 Snap × 数据源 src, 写读两侧共用
 //          因果安全 (vd / drop) 在 Spec 层; 传输细节 (表名 / 键列 / 参数 / 列型) 在 src 层
@@ -48,7 +48,7 @@ enum class Shape { Month,
 //   All: 全部
 //   Day: 只留一天 —— Month 取最早 (MIN, 月初快照), Meta 取最晚 (MAX, 最新交易日快照); 方向由 Shape 定
 //
-// SPECS 静态初始化期逐行断言:
+// kSpecs 静态初始化期逐行断言:
 //   vd 空 ⇒ Meta·All;  Bq{Partition} ⇒ vd == "date" (服务端分区列)
 //   Tu{Range|Day} ⇒ Month·All;  Tu{Concept} ⇒ Meta·Day
 //   Cn ⇒ Month·All·avail_hour=24 (公告当日发到夜里, 只拉到昨天才保证整日完整)
@@ -153,7 +153,7 @@ inline constexpr LaneDef kLaneDef[kLanes] = {
     {"cninfo", "巨潮资讯", "上市公司公告 (全文 + 投资者关系), 一日一栏全市场翻页; Audit 核每栏篇数", kTrackCn, false, 4, 4},
 };
 
-// 表所属的道 (SPECS 每行恰属一道)
+// 表所属的道 (kSpecs 每行恰属一道)
 Lane lane_of(const Spec &s);
 
 // 一次抓取的 vd 闭区间 [lo, hi]; {0, 0} = 无日期维度 (vd 空)
@@ -190,9 +190,9 @@ struct Task {
   Write how = Write::Replace;
 };
 
-extern const std::vector<Spec> SPECS;
+extern const std::vector<Spec> kSpecs;
 
-// 按表名查; 不在 SPECS → assert
+// 按表名查; 不在 kSpecs → assert
 const Spec &spec(std::string_view name);
 
 } // namespace data::fundamental

@@ -2,7 +2,7 @@
 #include "features/gui/TabCorrelation.hpp"
 #include "features/gui/Common.hpp"
 #include "features/gui/TabTable.hpp"
-#include "kit/Task.hpp" // TextPhase
+#include "kit/Task.hpp" // text_phase
 #include "state/SharedData.hpp"
 
 #include "imgui.h"
@@ -115,7 +115,7 @@ static std::vector<int> cluster_order(const std::vector<float> &rho, size_t n) {
 // 只填下三角 (r >= c): 矩阵对称, 上三角是镜像, 画出来只占地方; 绘制侧按行画 r+1 格.
 // lag 图 (lag != nullptr): 值 = |ρ| 最大的 lag (0 中性色); |ρ_best| < 阈值 的对按 0 画 ——
 //   弱相关对的 argmax 是噪声, 不压掉整张图就是雪花.
-static void rebuild_disp(const app::Correlation &corr, const app::CorrelationLag *lag, CorrelationUIState &ui) {
+static void rebuild_disp(const app::Correlation &corr, const app::CorrelationLag *lag, TabCorrelationState &ui) {
   const size_t n = corr.spec.n();
   ui.disp.assign(n * n, 0.0f);
   ui.n_blank = 0;
@@ -152,7 +152,7 @@ static bool lag_matches(const app::CorrelationLag &lag, const app::Correlation &
   return lag.spec.same(corr.spec) && lag.snap.rho_best.size() == corr.snap.rho.size();
 }
 
-static uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag *lag, const CorrelationUIState &ui) {
+static uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag *lag, const TabCorrelationState &ui) {
   uint64_t k = corr.epoch.load(std::memory_order_acquire);
   k = k * 1099511628211ull + corr.spec.n();
   k = k * 1099511628211ull + static_cast<uint64_t>(ui.order_mode);
@@ -172,11 +172,11 @@ static const ImVec4 kColorA{0.4f, 0.8f, 1.0f, 1.0f}, kColorB{1.0f, 0.8f, 0.3f, 1
 
 // 列名 + (库 层): 列集可跨库跨层
 static void text_col(state::SharedData &data, const ImVec4 &color, const ColRef &c) {
-  ImGui::TextColored(color, "%s", ColLabel(data, c).c_str());
+  ImGui::TextColored(color, "%s", col_label(data, c).c_str());
 }
 
 static void render_pair_panel(state::SharedData &data, const app::Correlation &corr, const app::CorrelationPair &pair, const app::CorrelationLag *lag,
-                              CorrelationUIState &ui) {
+                              TabCorrelationState &ui) {
   const size_t n = corr.spec.n();
   if (ui.sel_i < 0 || ui.sel_j < 0 || (size_t)ui.sel_i >= n || (size_t)ui.sel_j >= n) {
     ImGui::TextDisabled("悬停热图任一格子: 自动算该对的 lead-lag 曲线");
@@ -205,14 +205,14 @@ static void render_pair_panel(state::SharedData &data, const app::Correlation &c
 
   ImGui::Separator();
   std::lock_guard<std::mutex> lock(pair.mutex);
-  // 请求在 RenderTabCorrelation 悬停处已提交; 这里只画. 未匹配 = worker 还没接到新对 (一帧内)
+  // 请求在 render_tab_correlation 悬停处已提交; 这里只画. 未匹配 = worker 还没接到新对 (一帧内)
   const bool matched = pair.spec.n() == 2 && pair.spec.col(0) == ca && pair.spec.col(1) == cb &&
                        pair.spec.level() == corr.spec.level() && pair.spec.main == corr.spec.main;
   const base::Phase st = pair.phase.load(std::memory_order_acquire);
   ImGui::Text("领先-滞后: ");
   ImGui::SameLine(0, 0);
   if (matched) {
-    kit::TextPhase(st);
+    kit::text_phase(st);
     ImGui::SameLine();
     ImGui::TextDisabled("(天 %zu/%zu)", pair.done.load(std::memory_order_relaxed),
                         pair.total.load(std::memory_order_relaxed));
@@ -254,8 +254,8 @@ static void render_pair_panel(state::SharedData &data, const app::Correlation &c
 // Main Render
 // ============================================================================
 
-void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
-                          state::SharedData &data, const app::Preview &pv, CorrelationUIState &ui) {
+void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
+                            state::SharedData &data, const app::Preview &pv, TabCorrelationState &ui) {
   const app::Correlation &corr = corr_svc.target;
   const app::CorrelationLag &lag_target = lag_svc.target;
 
@@ -267,7 +267,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
     cols.assign(sel.picked.begin(), sel.picked.end());
   } else {
     static std::vector<int> rows;
-    FilteredFeatureIndices(data.feature, pv, rows);
+    filtered_feature_indices(data.feature, pv, rows);
     for (const int i : rows)
       cols.push_back(ColRef{sel.lib(), static_cast<uint8_t>(sel.selected_level), static_cast<uint16_t>(i)});
   }
@@ -275,21 +275,21 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
     ui.req_cols = cols;
     ui.sel_i = ui.sel_j = -1;
     ui.cluster_n = 0; // 列集变了, 旧聚类序作废
-    corr_svc.RequestCompute(data, cols);
+    corr_svc.request_compute(data, cols);
   }
   // lag 图跟同一列集, 但只在勾选时算 (重); 勾着且请求快照过期 → 提交
   if (ui.lag_mode && ui.lag_req_cols != cols) {
     ui.lag_req_cols = cols;
-    lag_svc.RequestCompute(data, cols);
+    lag_svc.request_compute(data, cols);
   }
 
   // ---- 1. 状态行 ----
   const bool building = corr.busy();
-  const int action = RenderStreamControl(corr, true, "天");
+  const int action = render_stream_control(corr, true, "天");
   if (action > 0)
-    corr_svc.RequestCompute(data, cols);
+    corr_svc.request_compute(data, cols);
   else if (action < 0)
-    corr_svc.RequestCancel();
+    corr_svc.request_cancel();
 
   std::lock_guard<std::mutex> lock(corr.mutex);
   const size_t n = corr.spec.n();
@@ -339,7 +339,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
   ImGui::SameLine();
   if (ImGui::Checkbox("Lag 图", &ui.lag_mode)) {
     if (!ui.lag_mode) {
-      lag_svc.RequestCancel(); // 关掉即止损; 快照失效, 再勾时重新提交
+      lag_svc.request_cancel(); // 关掉即止损; 快照失效, 再勾时重新提交
       ui.lag_req_cols.reset();
     } else if (lag_matches(lag_target, corr) &&
                lag_target.phase.load(std::memory_order_acquire) == base::Phase::Done) {
@@ -358,7 +358,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
   if (ui.lag_mode) {
     lag_lock.lock();
     ImGui::SameLine();
-    kit::TextPhase(lag_target.phase.load(std::memory_order_acquire));
+    kit::text_phase(lag_target.phase.load(std::memory_order_acquire));
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" (天 %zu/%zu)", lag_target.done.load(std::memory_order_relaxed),
                         lag_target.total.load(std::memory_order_relaxed));
@@ -458,7 +458,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
             ui.sel_i = (int)i;
             ui.sel_j = (int)j;
             if (i != j)
-              pair_svc.RequestCompute(data, corr.spec.main, corr.spec.level(), corr.spec.col(i), corr.spec.col(j));
+              pair_svc.request_compute(data, corr.spec.main, corr.spec.level(), corr.spec.col(i), corr.spec.col(j));
           }
         }
       }
@@ -477,7 +477,7 @@ void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLag
   kit::end_panel();
 }
 
-void InvalidateCorrelationRequests(CorrelationUIState &ui) {
+void invalidate_correlation_requests(TabCorrelationState &ui) {
   ui.req_cols.reset();
   ui.lag_req_cols.reset();
 }

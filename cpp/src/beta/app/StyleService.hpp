@@ -71,8 +71,8 @@ class StyleService : public base::Service<StyleService, StyleRequest>, public ba
 
 public:
   static constexpr const char *kName = "StyleWorker";
-  StyleService() { Start(); }
-  ~StyleService() { Stop(); }
+  StyleService() { start(); }
+  ~StyleService() { stop(); }
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;

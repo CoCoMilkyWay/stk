@@ -134,7 +134,7 @@ void Validator::run(const std::vector<CSVOrder> &orders,
       price_max = std::max(price_max, order.price);
     }
 
-    if (order.volume > VOLUME_BOUND || order.exchange_order_id > ORDER_ID_BOUND ||
+    if (order.volume > kVolumeBound || order.exchange_order_id > kOrderIdBound ||
         clock_invalid(order.time))
       ++out.field_overflow;
 
@@ -190,8 +190,8 @@ void Validator::run(const std::vector<CSVOrder> &orders,
       price_max = std::max(price_max, trade.price);
     }
 
-    if (trade.volume > VOLUME_BOUND || trade.bid_order_id > ORDER_ID_BOUND ||
-        trade.ask_order_id > ORDER_ID_BOUND || clock_invalid(trade.time))
+    if (trade.volume > kVolumeBound || trade.bid_order_id > kOrderIdBound ||
+        trade.ask_order_id > kOrderIdBound || clock_invalid(trade.time))
       ++out.field_overflow;
 
     // 撤单成交只填单侧 id, 所以要求"至少一侧非零"而非"两侧都非零"
@@ -275,45 +275,45 @@ void Validator::run(const std::vector<CSVOrder> &orders,
     // 只承载"无穷远"这一个信息), 但成交价被停靠就是真实盘口被扭曲了. 涨跌停
     // 决定了这不会发生, 唯一的例外是无涨跌幅限制的新股 —— 那种日子宁可拦下.
     if (high != 0 && (low <= out.price_base || high >= out.price_base + kPriceIndexRange))
-      out.flags |= Check::TradeBandUnfit;
+      out.flags |= kTradeBandUnfit;
   }
 
   // ---- 逐笔流自洽性判据 ----
   if (out.field_overflow != 0)
-    out.flags |= Check::FieldOverflow;
+    out.flags |= kFieldOverflow;
   if (out.lob_unusable != 0)
-    out.flags |= Check::LobUnusable;
-  // PriceScientific 不在此处置位: 计数来自 feed 阶段对原始缓冲的独立扫描
+    out.flags |= kLobUnusable;
+  // kPriceScientific 不在此处置位: 计数来自 feed 阶段对原始缓冲的独立扫描
   // (见 orders::Encoder::finish), run() 拿到的 CSVOrder 已无原始字符串.
   if (out.dup_maker != 0)
-    out.flags |= Check::DupMakerId;
+    out.flags |= kDupMakerId;
   if (out.cancel_unresolved != 0)
-    out.flags |= Check::CancelUnresolved;
+    out.flags |= kCancelUnresolved;
   if (out.trade_both_missing != 0)
-    out.flags |= Check::TradeBothMissing;
+    out.flags |= kTradeBothMissing;
   if (out.strict_ledger && out.trade_side_missing != 0)
-    out.flags |= Check::TradeSideMissing;
+    out.flags |= kTradeSideMissing;
   if (out.strict_ledger && out.over_consumed != 0)
-    out.flags |= Check::OverConsumed;
+    out.flags |= kOverConsumed;
 
   // ---- 与快照对拍 ----
   if (!market.valid) {
-    out.flags |= Check::MarketAbsent;
+    out.flags |= kMarketAbsent;
     return;
   }
 
   out.volume_delta = static_cast<int64_t>(cum_volume) - static_cast<int64_t>(market.cum_volume);
   if (!volume_delta_is_uint32_wrap(out.volume_delta))
-    out.flags |= Check::VolumeMismatch;
+    out.flags |= kVolumeMismatch;
 
   out.turnover_delta = static_cast<int64_t>(cum_turnover_fen) -
                        static_cast<int64_t>(market.cum_turnover) * 100;
   const bool turnover_unreliable = market.turnover_capped || market.turnover_broken;
   if (!turnover_unreliable && !turnover_delta_is_uint32_wrap(out.turnover_delta))
-    out.flags |= Check::TurnoverMismatch;
+    out.flags |= kTurnoverMismatch;
 
   if (trade_count > 0 && (high != market.high || low != market.low))
-    out.flags |= Check::PriceMismatch;
+    out.flags |= kPriceMismatch;
 }
 
 // ============================================================================
@@ -358,37 +358,37 @@ std::string ValidationReport::describe() const {
     text += std::to_string(value);
   };
 
-  if (flags & Check::DupMakerId)
+  if (flags & kDupMakerId)
     append("dup_maker", static_cast<int64_t>(dup_maker));
-  if (flags & Check::CancelUnresolved)
+  if (flags & kCancelUnresolved)
     append("cancel_unresolved", static_cast<int64_t>(cancel_unresolved));
-  if (flags & Check::TradeBothMissing)
+  if (flags & kTradeBothMissing)
     append("trade_both_missing", static_cast<int64_t>(trade_both_missing));
-  if (flags & Check::TradeSideMissing)
+  if (flags & kTradeSideMissing)
     append("trade_side_missing", static_cast<int64_t>(trade_side_missing));
-  if (flags & Check::OverConsumed)
+  if (flags & kOverConsumed)
     append("over_consumed", static_cast<int64_t>(over_consumed));
-  if (flags & Check::MarketAbsent) {
+  if (flags & kMarketAbsent) {
     if (!text.empty())
       text += ' ';
     text += "market_absent";
   }
-  if (flags & Check::VolumeMismatch)
+  if (flags & kVolumeMismatch)
     append("volume_delta", volume_delta);
-  if (flags & Check::PriceScientific)
+  if (flags & kPriceScientific)
     append("price_scientific", static_cast<int64_t>(price_scientific));
-  if (flags & Check::FieldOverflow)
+  if (flags & kFieldOverflow)
     append("field_overflow", static_cast<int64_t>(field_overflow));
-  if (flags & Check::LobUnusable)
+  if (flags & kLobUnusable)
     append("lob_unusable", static_cast<int64_t>(lob_unusable));
-  if (flags & Check::TradeBandUnfit) {
+  if (flags & kTradeBandUnfit) {
     append("price_min", price_min);
     append("price_max", price_max);
     append("price_base", price_base);
   }
-  if (flags & Check::TurnoverMismatch)
+  if (flags & kTurnoverMismatch)
     append("turnover_delta_fen", turnover_delta);
-  if (flags & Check::PriceMismatch) {
+  if (flags & kPriceMismatch) {
     if (!text.empty())
       text += ' ';
     text += "price_mismatch";

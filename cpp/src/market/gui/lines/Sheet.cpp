@@ -81,14 +81,14 @@ std::vector<const char *> foreign_subs(const char *top) {
   return o;
 }
 // 外盘组表上的两级标签 (改了 ui.fcat / fsub; 两级各自一个 ID 域: 名可与类别条同名, 如 "行业" / "指数"); 返回: 品种 k 是否在当前标签下
-std::function<bool(size_t)> foreign_bar(LinesState &ui) {
+std::function<bool(size_t)> foreign_bar(TabLinesState &ui) {
   static const std::vector<const char *> tops = foreign_tops();
   ImGui::PushID("##ftop");
   if (kit::button_bar(tops.data(), static_cast<int>(tops.size()), ui.fcat))
     ui.fsub = 0;
   ImGui::PopID();
   if (ui.fcat == 0)
-    return [&ui](size_t k) { return ui.foreign_watch.has(RowId({quote::kForeign, static_cast<uint32_t>(k)})); };
+    return [&ui](size_t k) { return ui.foreign_watch.has(row_id({quote::kForeign, static_cast<uint32_t>(k)})); };
   const char *top = tops[static_cast<size_t>(ui.fcat)];
   const std::vector<const char *> subs = foreign_subs(top);
   ui.fsub = std::min(ui.fsub, static_cast<int>(subs.size()) - 1);
@@ -100,7 +100,7 @@ std::function<bool(size_t)> foreign_bar(LinesState &ui) {
 }
 
 // 页 page 点行: 选中 ↔ 取消 (单选 = 换掉原选中); 多选里带行情键的行满 kQuotedPicks 不再加, 刚选中 → 其线在主图例里回默认显隐 (理想列显, 可成交列隐)
-void pick(LinesState &ui, int page, const LinesRow &r) {
+void pick(TabLinesState &ui, int page, const LinesRow &r) {
   const int m = kPageDefs[page].pick;
   std::map<std::string, quote::Ref> &s = ui.pick.rows[m];
   if (s.erase(r.id)) {
@@ -144,7 +144,7 @@ const kit::SheetCol kWeighHead = {"权", "权 = 本行估值 / 两融按的权�
                                         "• 按下色 = 已切换, 清空回默认"};
 features::pool::Weight other_weight(features::pool::Weight w) { return w == features::pool::kWeightEq ? features::pool::kWeightCap : features::pool::kWeightEq; }
 // 钮先于行的 Selectable / TreeNode (跨全列) 交, 悬停归它 (同星格)
-void weigh_cell(LinesState &ui, const LinesRow &h) {
+void weigh_cell(TabLinesState &ui, const LinesRow &h) {
   if (!h.ref.is(quote::kBasket))
     return;
   const features::pool::Weight own = features::pool::basket_table().weight(h.ref.key);
@@ -367,7 +367,7 @@ struct SegOps {
   bool part; // 格读区间视图 (LinesView) = 其列随视图 gen 重填 (SheetGrid::part)
 };
 // 自选组表上一行: 项数 + 找不到行的自选 id (lost: 概念换快照没了 / 不在资产轴; 点 = 一并移出); 自选全局一份 (disk::WatchFile), 各页共用
-void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
+void watch_bar(TabLinesState &ui, size_t n, const std::vector<std::string> &lost) {
   ImGui::TextDisabled("%zu 项", n);
   if (ImGui::IsItemHovered())
     kit::tip("数值列底色 = 自选之间名次");
@@ -386,7 +386,7 @@ void watch_bar(LinesState &ui, size_t n, const std::vector<std::string> &lost) {
 }
 // 组 g 右表列出的行: 有过滤条的组 (kGroupDefs::filter) = 过过滤条的 ∪ 选中的 (on) ∪ 展开的 (表上画过滤条), 其余组全列 (自选组表上画项数)
 template <class On>
-std::vector<size_t> listing(LinesState &ui, const LinesSheet &ps, const LinesDerived &d, int g, const On &on) {
+std::vector<size_t> listing(TabLinesState &ui, const LinesSheet &ps, const LinesDerived &d, int g, const On &on) {
   const bool filter = kGroupDefs[g].filter;
   std::vector<size_t> o;
   const size_t n = ps.R;
@@ -623,7 +623,7 @@ void fill_row(const LinesCtx &c, const RowSrc &x, size_t t, bool part, LinesShee
 // 表行 = 组内行 + 展开行在本组时其下的成分行 (成分组前 n_cons 行); 逐表行: 源 → 当日 + 各段依次填格;
 // 否则视图变 → 只重填读视图的段. 名次在两块 (组内行 [0, R) / 成分行 [R, n)) 各排
 const LinesSheet &sheet_of(const LinesCtx &c, int g) {
-  LinesState &ui = c.ui;
+  TabLinesState &ui = c.ui;
   const LinesDerived &d = c.d;
   const quote::Frame &f = c.mk.now();
   const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), c.ax.days, c.ax.ends, kit::SheetStyle::now()};
@@ -686,12 +686,12 @@ std::string pick_tip(int page) {
 //   原序 = 指数组按池表待生效序 (pool_order; 全A 两行在首), 其余组按行号 (外盘 = 品种表序, 自选 = 人定序); 只子池 / 自选可在原序下拖动调序 (Reorder):
 //   自选组 = 改 ui.watch 即存, 指数组子池 = 交 ui.pool_move (改池表); 悬停联动 (ui.hover): 图上悬停的行底色亮 + 滚到居中, 本表悬停的行 → ui.hover.row
 void table(const LinesCtx &c) {
-  LinesState &ui = c.ui;
+  TabLinesState &ui = c.ui;
   const LinesDerived &d = c.d;
   const int page = c.page, g = ui.cat[page];
   const LinesSheet &ps = sheet_of(c, g);
   SparkCol &sp = ui.spark[page];
-  SparkBegin(sp, c.mk, c.ax);
+  spark_begin(sp, c.mk, c.ax);
   const size_t nc = ps.nc(), R = ps.R; // 格列 / 组内行
   const bool weigh = c.pd.weigh();
   const int c0 = 2 + (weigh ? 1 : 0); // 格列 0 (走势) 的表列
@@ -734,7 +734,7 @@ void table(const LinesCtx &c) {
   if (weigh)
     ImGui::TableSetupColumn(kWeighHead.name.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
                             ImGui::CalcTextSize("加").x + 2.0f * ImGui::GetStyle().FramePadding.x);
-  SparkColumn(ps.cols[0].name.c_str());
+  spark_column(ps.cols[0].name.c_str());
   for (size_t k = 1; k < nc; ++k)
     ImGui::TableSetupColumn(ps.cols[k].name.c_str());
   kit::head_row(n_cols, [&](int x) {
@@ -747,7 +747,7 @@ void table(const LinesCtx &c) {
     return ps.cols[static_cast<size_t>(x - c0)].head();
   });
   const kit::SheetSort so = kit::sheet_sort();
-  const auto spark = [&](size_t t) { return SparkLast(sp, src_at(t)); };                                     // 走势列的排序键 (排序时全表的线都算)
+  const auto spark = [&](size_t t) { return spark_last(sp, src_at(t)); };                                    // 走势列的排序键 (排序时全表的线都算)
   sort_rows(order, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).hue, row_of(t).cn); }, spark); // 名列: 按色相 (相似的挨着), 同色相 / 未定色 (恒末) 按 cn 字典序
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const bool drag = (g == features::pool::kGroupPool || g == kGroupWatch) && so.col < 0;
@@ -830,7 +830,7 @@ void table(const LinesCtx &c) {
       if (k > 0)
         draw_cell(ps.row(t)[k], ps.cw[k]);
       else if (vis)
-        SparkCell(sp, src_at(t));
+        spark_draw(sp, src_at(t));
     }
     if (hov >= 0) // 悬停格 → 所在段的 tip
       for_segs(page, [&, k = hov](const SegDef &s, int j) mutable {
@@ -868,7 +868,7 @@ void table(const LinesCtx &c) {
 //   日内栏: 主图上方 (日内 : 主图 = 1 : 2) 叠选中行的日内收盘线 (同主图线色; 篮子 = Market 篮子历史, 当日由新浪快照合成); 档位 / 横轴三选一叠在图左上角
 //   交易: 红 ▲ 净买 / 绿 ▼ 净卖, 大小 ∝ 该档买卖总额; 日内栏 5 分钟一档, 主图 30 分钟一档; 成交点 = 账本的历史成交 (Live「更新资金流水」同拉) + 券商今日成交; 成交时刻所在的分钟根 (竞价并入首根), 档内同只多笔合并, 大小按图内最大
 //   Band 滚动窗 (VAL / MARGIN / CTA 同一份): 每日取过去 N 年 (整年) 的收益率 / 两融占比加权分位
-void page_tool(PageTool t, LinesState &ui) {
+void page_tool(PageTool t, TabLinesState &ui) {
   if (t == kToolNone)
     return;
   ImGui::SameLine();
@@ -897,8 +897,8 @@ void page_tool(PageTool t, LinesState &ui) {
 
 } // namespace
 
-void RenderLinesSheet(const LinesCtx &c) {
-  LinesState &ui = c.ui;
+void render_lines_sheet(const LinesCtx &c) {
+  TabLinesState &ui = c.ui;
   const PageDef &pd = c.pd;
   group_bar(pd, ui.cat[c.page]);
   page_tool(pd.tool, ui);

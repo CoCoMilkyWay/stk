@@ -254,7 +254,7 @@ struct TsPlane : SegBatch<TsPlane> {
   }
 
   void prepare(size_t A_, size_t level_, size_t segs_, size_t n_cols_) {
-    TraceN("TsPlanePrepare");
+    TRACE_N("TsPlanePrepare");
     assert(A_ > 0 && segs_ > 0 && n_cols_ > 0);
     A = A_;
     level = level_;
@@ -274,10 +274,10 @@ struct TsPlane : SegBatch<TsPlane> {
         const Source &s = plan.srcs[si];
         IoSlot::Buf &b = sl.src[si];
         {
-          TraceN("LoadDay");
+          TRACE_N("LoadDay");
           load_source(rd, s, day, s.cs.io, b);
         }
-        TraceN("TransposeDay");
+        TRACE_N("TransposeDay");
         const size_t nv = s.cs.n();
         const uint32_t *ids = rd.ids[s.lib];
         for (size_t k = 0; k < nv; ++k) {
@@ -319,7 +319,7 @@ struct CsPlane {
   }
 
   void prepare(size_t A_, size_t level_, size_t segs_, size_t S_, size_t n_cols_) {
-    TraceN("CsPlanePrepare");
+    TRACE_N("CsPlanePrepare");
     assert(A_ > 0 && segs_ > 0 && S_ > 0 && n_cols_ > 0);
     A = A_;
     level = level_;
@@ -334,7 +334,7 @@ struct CsPlane {
   // 一批 [s0, s0 + bs): (段 × 源列块) 一任务 —— 块内逐日读 (只读有切片落点的日, 列块 + 该源门控), 抽行即折叠 (暂存按 io tid)
   void load_batch(base::exec::ForkJoin &io, std::vector<IoSlot> &slots, const Readers &rd, const ReadPlan &plan,
                   const SegPlan &sp, size_t s0, size_t bs, const std::atomic<bool> &cancel) {
-    TraceN("CsPlaneLoad");
+    TRACE_N("CsPlaneLoad");
     assert(bs <= segs && s0 + bs <= sp.size() && plan.n() == n_cols && plan.level == level && sp.days == seg_days(level));
     assert(slots.size() >= static_cast<size_t>(io.threads()));
     struct Blk {
@@ -406,7 +406,7 @@ struct RowPlane : SegBatch<RowPlane> {
   }
 
   void prepare(size_t A_, const ReadPlan &plan, size_t segs_) {
-    TraceN("RowPlanePrepare");
+    TRACE_N("RowPlanePrepare");
     assert(A_ > 0 && segs_ > 0 && plan.n() > 0);
     A = A_;
     segs = segs_;
@@ -432,7 +432,7 @@ struct RowPlane : SegBatch<RowPlane> {
       assert(!s.at.empty() && "RowPlane 只收尾部行源 (Rows::Tail)");
       IoSlot::Buf &b = sl.src[si];
       {
-        TraceN("LoadDay");
+        TRACE_N("LoadDay");
         load_source(rd, s, day, s.cs.io, b);
       }
       const size_t nv = s.cs.n(), R = level_valid_rows(s.level);

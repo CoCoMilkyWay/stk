@@ -123,18 +123,18 @@ struct Orders {
 
 // 原料带: all.bar 全轴 × 已落盘日
 struct Strip {
-  PoolAxis axis;                // all.bar 轴 (全局唯一轴源)
-  std::vector<base::Ymd> dates; // 行 = 已落盘日 (升序)
-  uint64_t line = 0;            // 谱系: 同谱系 = 同轴且日轴互为前缀 (增量补行沿用, 重建换新)
-  std::vector<uint16_t> cls;    // [行 · A] 类号 (不在市 = kOut)
-  std::vector<uint16_t> cnt;    // [行 · kClasses] 类内在市数
-  std::vector<uint8_t> ind;     // [行 · A] 申万一级 (0 = 未知; 在市者已知)
-  std::vector<float> mcap;      // [行 · A] 收盘总市值 = close_day × total_shares (缺 → 0)
-  std::vector<float> grow;      // [行 · A] 累计增长 Π_{0 < k ≤ 行} (1 + 日收益) (首行 1) = 后复权收盘价 (除权除息日不断)
-  std::vector<float> gain;      // [行 · A] 账的累计增长 Π_{0 < k ≤ 行} (1 + 行 k−1 的续持收益) (首行 1; 行 k−1 无标签 → 不变): 账集前一批漂移的同一式
-  factor::stat::LabelPlanes t1; // 行收盘建仓的 T+1 标签 (与评估端标签平面同一型; 解码 metacol::lab_bits, 池基准 pool_mean)
-  std::vector<uint8_t> eo;      // [行 · A] 建仓价点的可成交码 (kEoBuy | kEoSell; 门控外 = 0)
-  std::vector<float> pre;       // [A] 末行前收 (续行的收益)
+  data::fundamental::PoolAxis axis; // all.bar 轴 (全局唯一轴源)
+  std::vector<base::Ymd> dates;     // 行 = 已落盘日 (升序)
+  uint64_t line = 0;                // 谱系: 同谱系 = 同轴且日轴互为前缀 (增量补行沿用, 重建换新)
+  std::vector<uint16_t> cls;        // [行 · A] 类号 (不在市 = kOut)
+  std::vector<uint16_t> cnt;        // [行 · kClasses] 类内在市数
+  std::vector<uint8_t> ind;         // [行 · A] 申万一级 (0 = 未知; 在市者已知)
+  std::vector<float> mcap;          // [行 · A] 收盘总市值 = close_day × total_shares (缺 → 0)
+  std::vector<float> grow;          // [行 · A] 累计增长 Π_{0 < k ≤ 行} (1 + 日收益) (首行 1) = 后复权收盘价 (除权除息日不断)
+  std::vector<float> gain;          // [行 · A] 账的累计增长 Π_{0 < k ≤ 行} (1 + 行 k−1 的续持收益) (首行 1; 行 k−1 无标签 → 不变): 账集前一批漂移的同一式
+  factor::stat::LabelPlanes t1;     // 行收盘建仓的 T+1 标签 (与评估端标签平面同一型; 解码 metacol::lab_bits, 池基准 pool_mean)
+  std::vector<uint8_t> eo;          // [行 · A] 建仓价点的可成交码 (kEoBuy | kEoSell; 门控外 = 0)
+  std::vector<float> pre;           // [A] 末行前收 (续行的收益)
   size_t A() const { return axis.size(); }
   size_t days() const { return dates.size(); }
   size_t row_of(base::Ymd d) const;        // d 的行 (须在)

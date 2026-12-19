@@ -71,7 +71,7 @@ void bars_of(const features::bar::Bar1m *m, Bars &b);
 // all.bar 库源 (行 = 库轴): 基准 = 前一行 prev 的 pre_close, 日根 = 当日行 cur, 分钟根 = mc 的 L_1min (经 mb 按组读)
 struct LibDay {
   base::Ymd date;
-  const PoolAxis &axis;
+  const data::fundamental::PoolAxis &axis;
   const Row &prev, &cur;
   const features::store::Reader::DayColumns &mc;
   MinuteBlock &mb;

@@ -11,12 +11,12 @@
 namespace features::gui {
 
 // 计算弹窗正文: 标题 (库 / 模式 / 日期段 / 自动续算第几轮) + 用时分布条 + 步骤图例 + 落盘进度 (停止) + 速度 / ETA / 接回 / 最忙段 + 四段核表 + 本会话已收尾的各轮
-void RenderComputeLive(app::ComputeService &service, const app::ComputeState &state, const features::compute::Layout &layout);
+void render_compute_live(app::ComputeService &service, const app::ComputeState &state, const features::compute::Layout &layout);
 
 // 本会话已收尾的各轮: 一轮一行 (库 / 模式 / 日 / 结果 / 等待 / 用时 / 用时分布条)
-void RenderComputeRounds(const std::vector<app::ComputeRound> &rounds);
+void render_compute_rounds(const std::vector<app::ComputeRound> &rounds);
 
 // Compute 页顶部一行 (在算时): 进度条 (库 · 当前步 + 用时 · 落盘日 · ETA) + 停止
-void RenderComputeLine(app::ComputeService &service, const app::ComputeState &state);
+void render_compute_line(app::ComputeService &service, const app::ComputeState &state);
 
 } // namespace features::gui

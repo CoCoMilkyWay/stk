@@ -28,7 +28,7 @@ namespace features {
 //     <tier>::<LVL>_Field::<code>    列下标枚举
 //     <tier>::<LVL>_meta::<port>     META 列下标 (ts_valid / cs_valid, 基建按名取)
 //     <tier>::<LVL>_FINGERPRINT      字段表指纹 (落文件头)
-//   汇总成 <tier>::LEVELS[lvl] (LevelInfo, 按语义层号; 档缺的层 fields == nullptr), 编译期/运行时按层取 rows / field_count / fingerprint;
+//   汇总成 <tier>::kLevels[lvl] (LevelInfo, 按语义层号; 档缺的层 fields == nullptr), 编译期/运行时按层取 rows / field_count / fingerprint;
 //   <tier>::Tier = 写端基建 (store::Store / core::Cs) 的档模板参数; TierSide<T>::type = 旁读档 (TIER_SIDES).
 //   字段格式: X(code, CAT1, cat_l2, name_en, name_cn, desc, formula, SRC)
 // ============================================================================
@@ -89,7 +89,7 @@ constexpr bool settle_at(const SettleLink (&t)[N], size_t i) {
 #define SETTLE_LINK_META(code, port) {false, kNoLink},
 #define SETTLE_LINK_ONE(code, c1, c2, en, cn, desc, formula, src) SRC_DISPATCH(SETTLE_LINK, code, src)
 #define FIELD_INFO_ONE(code, c1, c2, en, cn, desc, formula, src) \
-  {#code, SRC_VALID_##src, SRC_KIND_##src, SRC_TS_TF_##src, settle_at(SETTLE, Fld::code)},
+  {#code, SRC_VALID_##src, SRC_KIND_##src, SRC_TS_TF_##src, settle_at(kSettle, Fld::code)},
 
 // 某类型 (LB 等) 列的首下标 / 个数 (标签回填按此定位, 不依赖列名)
 constexpr size_t first_of_kind(std::span<const FieldInfo> f, FeatureDataType k) {
@@ -113,17 +113,17 @@ constexpr bool kind_contiguous(std::span<const FieldInfo> f, FeatureDataType k) 
   return true;
 }
 
-#define GENERATE_LEVEL_FIELDS(T, ns, LVL)                                          \
-  namespace ns::LVL##_info_detail {                                                \
-    constexpr size_t kLevel = LVL; /* SRC_VALID_TS 按层推有效性; 盘后推导 */       \
-    constexpr TierId kTier = TierId::T;                                            \
-    namespace Fld = ns::LVL##_Field;                                               \
-    inline constexpr SettleLink SETTLE[] = {TIER_FIELDS(T, LVL)(SETTLE_LINK_ONE)}; \
-    inline constexpr FieldInfo TABLE[] = {TIER_FIELDS(T, LVL)(FIELD_INFO_ONE)};    \
-  }                                                                                \
-  namespace ns {                                                                   \
-  inline constexpr const auto &LVL##_FIELD_INFO = LVL##_info_detail::TABLE;        \
-  constexpr size_t LVL##_FIELD_COUNT = std::size(LVL##_FIELD_INFO);                \
+#define GENERATE_LEVEL_FIELDS(T, ns, LVL)                                           \
+  namespace ns::LVL##_info_detail {                                                 \
+    constexpr size_t kLevel = LVL; /* SRC_VALID_TS 按层推有效性; 盘后推导 */        \
+    constexpr TierId kTier = TierId::T;                                             \
+    namespace Fld = ns::LVL##_Field;                                                \
+    inline constexpr SettleLink kSettle[] = {TIER_FIELDS(T, LVL)(SETTLE_LINK_ONE)}; \
+    inline constexpr FieldInfo kTable[] = {TIER_FIELDS(T, LVL)(FIELD_INFO_ONE)};    \
+  }                                                                                 \
+  namespace ns {                                                                    \
+  inline constexpr const auto &LVL##_FIELD_INFO = LVL##_info_detail::kTable;        \
+  constexpr size_t LVL##_FIELD_COUNT = std::size(LVL##_FIELD_INFO);                 \
   }
 TIER_LEVELS(GENERATE_LEVEL_FIELDS)
 #undef GENERATE_LEVEL_FIELDS
@@ -172,7 +172,7 @@ TIER_LEVELS(GENERATE_LEVEL_META)
 // ============================================================================
 // 每个字段的"来源" (GUI 特征依赖解析用)
 //   TS(node, port, tf) → 节点名 (如 "Book") + 口名; CS(ns,lvl,src,...) → 源字段 code (TS / CS 列名跨档唯一, 旁读也不加档名); 其余 → ""
-//   口名配合 node_deps::TABLE 的 "Up.port" 项: 下游只引用某一口时, 依赖只算该口的字段
+//   口名配合 node_deps::kTable 的 "Up.port" 项: 下游只引用某一口时, 依赖只算该口的字段
 // ============================================================================
 struct FieldSource {
   const char *code;   // 字段 code
@@ -232,8 +232,8 @@ TIER_LEVELS(GENERATE_FINGERPRINT)
 #undef GENERATE_FINGERPRINT
 
 // ============================================================================
-// 层表: <tier>::LEVELS[lvl] — 编译期版本 (写端定址折叠; LevelInfo 结构体在 features/Levels.hpp)
-//   TIER_LEVELS 平铺成格表, 每档按语义层号筛出定长 LEVEL_COUNT; 档缺的层 = {层名, 行数, 0 列, fields = nullptr}
+// 层表: <tier>::kLevels[lvl] — 编译期版本 (写端定址折叠; LevelInfo 结构体在 features/Levels.hpp)
+//   TIER_LEVELS 平铺成格表, 每档按语义层号筛出定长 kLevelCount; 档缺的层 = {层名, 行数, 0 列, fields = nullptr}
 // 运行时入口 level_info(tier, lvl) 在 features/Meta.cpp 定义, 指向本表.
 // ============================================================================
 struct LevelCell {
@@ -243,57 +243,57 @@ struct LevelCell {
 };
 #define LEVEL_CELL_ONE(T, ns, LVL) \
   LevelCell{TierId::T, LVL, LevelInfo{#LVL, level_rows(LVL), ns::LVL##_FIELD_COUNT, ns::LVL##_FIELD_INFO, ns::LVL##_FINGERPRINT}},
-inline constexpr LevelCell LEVEL_CELLS[] = {TIER_LEVELS(LEVEL_CELL_ONE)};
+inline constexpr LevelCell kLevelCells[] = {TIER_LEVELS(LEVEL_CELL_ONE)};
 #undef LEVEL_CELL_ONE
 
 constexpr bool level_cells_valid() {
-  for (size_t i = 0; i < std::size(LEVEL_CELLS); ++i) {
-    const LevelCell &c = LEVEL_CELLS[i];
-    if (c.index >= LEVEL_COUNT || std::string_view(c.info.level_name) != level_name(c.index))
+  for (size_t i = 0; i < std::size(kLevelCells); ++i) {
+    const LevelCell &c = kLevelCells[i];
+    if (c.index >= kLevelCount || std::string_view(c.info.level_name) != level_name(c.index))
       return false;
     for (size_t j = 0; j < i; ++j)
-      if (LEVEL_CELLS[j].tier == c.tier && LEVEL_CELLS[j].index == c.index)
+      if (kLevelCells[j].tier == c.tier && kLevelCells[j].index == c.index)
         return false;
   }
   return true;
 }
 static_assert(level_cells_valid(), "TIER_LEVELS: 层名须与层号一致 (features/Levels.hpp level_name), 同档层号不许重复");
 
-constexpr std::array<LevelInfo, LEVEL_COUNT> tier_levels(TierId tier) {
-  std::array<LevelInfo, LEVEL_COUNT> l{};
-  for (size_t i = 0; i < LEVEL_COUNT; ++i)
+constexpr std::array<LevelInfo, kLevelCount> tier_levels(TierId tier) {
+  std::array<LevelInfo, kLevelCount> l{};
+  for (size_t i = 0; i < kLevelCount; ++i)
     l[i] = LevelInfo{level_name(i), level_rows(i), 0, nullptr, 0};
-  for (const LevelCell &c : LEVEL_CELLS)
+  for (const LevelCell &c : kLevelCells)
     if (c.tier == tier)
       l[c.index] = c.info;
   return l;
 }
 // 档内首 / 末层 (首层 = 截面节拍层; 末层 = 落盘层序末位, 本日 commit 标记)
-constexpr size_t first_present(const std::array<LevelInfo, LEVEL_COUNT> &l) {
-  for (size_t i = 0; i < LEVEL_COUNT; ++i)
+constexpr size_t first_present(const std::array<LevelInfo, kLevelCount> &l) {
+  for (size_t i = 0; i < kLevelCount; ++i)
     if (l[i].fields)
       return i;
-  return LEVEL_COUNT;
+  return kLevelCount;
 }
-constexpr size_t last_present(const std::array<LevelInfo, LEVEL_COUNT> &l) {
-  for (size_t i = LEVEL_COUNT; i-- > 0;)
+constexpr size_t last_present(const std::array<LevelInfo, kLevelCount> &l) {
+  for (size_t i = kLevelCount; i-- > 0;)
     if (l[i].fields)
       return i;
-  return LEVEL_COUNT;
+  return kLevelCount;
 }
 
-#define GENERATE_TIER(T, ns)                                                           \
-  namespace ns {                                                                       \
-  inline constexpr std::array<LevelInfo, LEVEL_COUNT> LEVELS = tier_levels(TierId::T); \
-  /* 写端基建 (store::Store / core::Cs) 的档模板参数 */                                \
-  struct Tier {                                                                        \
-    static constexpr TierId kId = TierId::T;                                           \
-    static constexpr const std::array<LevelInfo, LEVEL_COUNT> &LEVELS = ns::LEVELS;    \
-    static constexpr bool has(size_t lvl) { return LEVELS[lvl].fields != nullptr; }    \
-    static constexpr size_t kFirstLevel = first_present(ns::LEVELS);                   \
-    static constexpr size_t kLastLevel = last_present(ns::LEVELS);                     \
-  };                                                                                   \
-  static_assert(Tier::kFirstLevel < LEVEL_COUNT, "档 " #T " 未登记任何层");            \
+#define GENERATE_TIER(T, ns)                                                            \
+  namespace ns {                                                                        \
+  inline constexpr std::array<LevelInfo, kLevelCount> kLevels = tier_levels(TierId::T); \
+  /* 写端基建 (store::Store / core::Cs) 的档模板参数 */                                 \
+  struct Tier {                                                                         \
+    static constexpr TierId kId = TierId::T;                                            \
+    static constexpr const std::array<LevelInfo, kLevelCount> &kLevels = ns::kLevels;   \
+    static constexpr bool has(size_t lvl) { return kLevels[lvl].fields != nullptr; }    \
+    static constexpr size_t kFirstLevel = first_present(ns::kLevels);                   \
+    static constexpr size_t kLastLevel = last_present(ns::kLevels);                     \
+  };                                                                                    \
+  static_assert(Tier::kFirstLevel < kLevelCount, "档 " #T " 未登记任何层");             \
   }
 ALL_TIERS(GENERATE_TIER)
 #undef GENERATE_TIER
@@ -334,14 +334,14 @@ TIER_SIDES(TIER_SIDE_ONE)
 // 档 T 的 lvl 层里 code 列的下标 (编译期按名定址, 供档模板化的基建取元列 / 方法源列); 找不到 = field_count
 template <class T>
 constexpr size_t field_of(size_t lvl, std::string_view code) {
-  const LevelInfo &L = T::LEVELS[lvl];
+  const LevelInfo &L = T::kLevels[lvl];
   for (size_t i = 0; i < L.field_count; ++i)
     if (code == L.fields[i].code)
       return i;
   return L.field_count;
 }
 
-static_assert(level_rows(L_sec) - 1 == TRADE_SECONDS_PER_DAY && level_rows(L_1min) - 1 == TRADE_MINUTES_PER_DAY &&
+static_assert(level_rows(L_sec) - 1 == kTradeSecondsPerDay && level_rows(L_1min) - 1 == kTradeMinutesPerDay &&
                   level_rows(L_5min) - 1 == bins_per_day(5) && level_rows(L_60min) - 1 == bins_per_day(60) && level_rows(L_1day) - 1 == 1,
               "每层落盘 T 必须是 有效行数 + 1 哨兵行");
 

@@ -25,13 +25,13 @@ namespace shell::gui {
 constexpr float kSideEm = 12.5f; // 左栏宽 [字宽]
 
 // 行状态: 上一行 (刚交的项) 行尾一个小圆点, 色查全局色表; 进行中呼吸 (进度看右下角的气泡); 悬停点看状态字
-static void DrawStatus(const state::TaskStatus &s) {
+static void draw_status(const state::TaskStatus &s) {
   if (s.kind == state::TaskStatus::Kind::None || s.text.empty())
     return;
   const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
   const float r = ImGui::GetTextLineHeight() * 0.18f;
   const float x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - r * 2.0f, y = (a.y + b.y) * 0.5f;
-  ImVec4 c = kit::StatusColor(s.kind);
+  ImVec4 c = kit::status_color(s.kind);
   if (s.kind == state::TaskStatus::Kind::Busy)
     c.w = 0.55f + 0.45f * static_cast<float>(std::sin(ImGui::GetTime() * 4.0));
   ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(x, y), r, ImGui::GetColorU32(c));
@@ -79,12 +79,12 @@ float toast_frac(const std::string &s) {
   return std::clamp(std::strtof(s.c_str() + (sp == std::string::npos ? 0 : sp + 1), nullptr) / 100.0f, 0.0f, 1.0f);
 }
 
-// 每帧 (任务 Update 之后): 各页状态的变化 → 生成 / 更新 / 收起气泡
+// 每帧 (任务 update 之后): 各页状态的变化 → 生成 / 更新 / 收起气泡
 void update_toasts(const state::SharedData &data, const TaskTree &tree) {
   Toasts &g = g_toasts;
   const double now = ImGui::GetTime();
   const auto visit = [&](int i, int j) {
-    const state::TaskStatus s = RowStatus(data, tree.tasks[static_cast<size_t>(i)], j);
+    const state::TaskStatus s = row_status(data, tree.tasks[static_cast<size_t>(i)], j);
     const std::pair<int, int> k{i, j};
     const auto x = std::ranges::find_if(g.list, [&](const Toast &y) { return y.task == i && y.tab == j; });
     if (s.kind == state::TaskStatus::Kind::Busy) {
@@ -152,7 +152,7 @@ void draw_toasts(TaskTree &tree) {
     if (ImGui::SmallButton("×"))
       drop = static_cast<int>(k);
     ImGui::PopStyleColor();
-    const ImVec4 c = kit::StatusColor(x.st.kind);
+    const ImVec4 c = kit::status_color(x.st.kind);
     ImGui::TextColored(c, "%s", x.st.text.c_str());
     // 细进度条: 在跑 = 按 % (无 % 来回滚), 跑完 = 满条着结果色
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -168,7 +168,7 @@ void draw_toasts(TaskTree &tree) {
     }
     ImGui::Dummy(ImVec2(bw, bh));
     if (drop < 0 && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-      tree.Select(x.task, x.tab);
+      tree.select(x.task, x.tab);
       if (x.done >= 0)
         drop = static_cast<int>(k);
     }
@@ -185,9 +185,9 @@ void draw_toasts(TaskTree &tree) {
 } // namespace
 
 // idx == -1 任务行, >= 0 子行
-static void DrawRowStatus(const state::SharedData &data, const kit::TaskHandle &t, int idx) { DrawStatus(RowStatus(data, t, idx)); }
+static void draw_row_status(const state::SharedData &data, const kit::TaskHandle &t, int idx) { draw_status(row_status(data, t, idx)); }
 
-void LoadFonts(float dpi_scale) {
+void load_fonts(float dpi_scale) {
   const char *main_path = "fonts/MapleMonoNormal-NF-CN-Regular.ttf";
   const char *fallback_path = "fonts/DroidSansFallbackFull.ttf";
   assert(std::ifstream(main_path).good() && "Font file not found!");
@@ -210,7 +210,7 @@ void LoadFonts(float dpi_scale) {
   assert(font);
 }
 
-void ApplyTheme(float dpi_scale) {
+void apply_theme(float dpi_scale) {
   using namespace kit::theme;
   ImGui::StyleColorsDark();
   ImGuiStyle &s = ImGui::GetStyle();
@@ -318,19 +318,19 @@ void ApplyTheme(float dpi_scale) {
   p.Colormap = ImPlot::GetColormapIndex(kRing);
 }
 
-std::string WindowTitle(const TaskTree &tree) {
+std::string window_title(const TaskTree &tree) {
   const kit::TaskHandle &t = tree.tasks[static_cast<size_t>(tree.selected)];
   return std::string(kAppName) + " — " + toast_title(t, t.tabs.empty() ? -1 : std::clamp(t.selected_tab, 0, static_cast<int>(t.tabs.size()) - 1));
 }
 
 // 共享的界面逻辑: 画整页 (OpenGL / Vulkan 两后端同调)
-void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
+void draw_gui_layout(state::SharedData &data, TaskTree &tree) {
 
-  // 帧首: 全部任务 Update (无论选中) —— 状态标签/使能同帧就绪,
+  // 帧首: 全部任务 update (无论选中) —— 状态标签/使能同帧就绪,
   // 左栏不依赖 "打开过页面" 的上一帧缓存
   for (auto &t : tree.tasks)
-    if (t.Update)
-      t.Update(data);
+    if (t.update)
+      t.update(data);
   update_toasts(data, tree);
 
   // 窗口尺寸
@@ -365,7 +365,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
 
     if (t.tabs.empty()) {
       // 无子项: 直接作为叶子
-      bool enabled = t.Enabled ? t.Enabled(data, -1) : true;
+      bool enabled = t.enabled ? t.enabled(data, -1) : true;
       bool is_selected = (tree.selected == i);
       char name_label[256];
       snprintf(name_label, sizeof(name_label), "%s###Task_%d", t.name.c_str(), i);
@@ -375,12 +375,12 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
       ImGui::TreeNodeEx(name_label, ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_SpanAvailWidth |
                                         (is_selected ? ImGuiTreeNodeFlags_Selected : 0));
       if (ImGui::IsItemClicked())
-        tree.Select(i, -1);
+        tree.select(i, -1);
       if (is_selected)
         kit::accent();
       if (!enabled)
         ImGui::EndDisabled();
-      DrawRowStatus(data, t, -1);
+      draw_row_status(data, t, -1);
     } else {
       // 有子项: 父节点可展开 (本身不可选), 子项为叶子 (按 '/' 分组的收进组节点, 组节点同样只折叠不可选)
       char header_label[256];
@@ -389,7 +389,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
       ImGui::PushStyleColor(ImGuiCol_Text, tree.selected == i ? kit::theme::kHi : kit::theme::kText);
       const bool opened = ImGui::TreeNodeEx(header_label, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_SpanAvailWidth);
       ImGui::PopStyleColor();
-      DrawRowStatus(data, t, -1);
+      draw_row_status(data, t, -1);
       if (opened) {
         // 子项的缩进引导线: 自父行箭头正下方起, 到末个子项止
         const ImVec2 g0 = ImGui::GetCursorScreenPos();
@@ -431,21 +431,21 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
               st->SetBool(key, !open);
             ImGui::PopStyleColor();
             any = true;
-            DrawStatus(SpanStatus(data, t, j, hi));
+            draw_status(span_status(data, t, j, hi));
             if (open)
               ImGui::Indent(), ++shown;
           }
           if (shown != path.size())
             continue;
           const std::string_view leaf = name.substr(groups.empty() ? 0 : groups.back().size());
-          bool enabled = t.Enabled ? t.Enabled(data, j) : true;
+          bool enabled = t.enabled ? t.enabled(data, j) : true;
           bool is_selected = (tree.selected == i && t.selected_tab == j);
           char child_label[256];
           snprintf(child_label, sizeof(child_label), "  %.*s###%d_%d", (int)leaf.size(), leaf.data(), i, j);
           if (!enabled)
             ImGui::BeginDisabled();
           if (ImGui::Selectable(child_label, is_selected)) {
-            tree.Select(i, j);
+            tree.select(i, j);
           }
           if (is_selected)
             kit::accent();
@@ -455,7 +455,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
               kit::tip("未就绪");
             ImGui::EndDisabled();
           }
-          DrawRowStatus(data, t, j);
+          draw_row_status(data, t, j);
         }
         for (; shown > 0; --shown)
           ImGui::Unindent();
@@ -472,7 +472,7 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
 
   // 底部图标栏
   ImGui::Separator();
-  iconbar::Draw();
+  iconbar::draw();
 
   ImGui::End();
 
@@ -488,11 +488,11 @@ void DrawGUILayout(state::SharedData &data, TaskTree &tree) {
     int idx = t.selected_tab;
     if (!t.tabs.empty() && (idx < 0 || idx >= (int)t.tabs.size()))
       idx = 0;
-    assert(t.Draw && "task must provide Draw");
-    if (t.Enabled && !t.Enabled(data, idx)) // 选中后才变不可用 (进程内重启回到原页, 输入 / 流程还没就绪)
+    assert(t.draw && "task must provide draw");
+    if (t.enabled && !t.enabled(data, idx)) // 选中后才变不可用 (进程内重启回到原页, 输入 / 流程还没就绪)
       ImGui::TextDisabled("未就绪");
     else
-      t.Draw(data, idx);
+      t.draw(data, idx);
   }
 
   ImGui::End();

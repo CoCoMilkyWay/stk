@@ -4,56 +4,58 @@
 #include <Tracy.hpp>
 
 // ===== 区段标记 =====
-#define Trace ZoneScoped
-#define TraceN(name) ZoneScopedN(name)
-#define TraceS(depth) ZoneScopedS(depth)
-#define TraceNS(name, depth) ZoneScopedNS(name, depth)
+#define TRACE ZoneScoped
+#define TRACE_N(name) ZoneScopedN(name)
+#define TRACE_S(depth) ZoneScopedS(depth)
+#define TRACE_NS(name, depth) ZoneScopedNS(name, depth)
 
 // ===== 区段属性 =====
-#define TraceName(text, size) ZoneName(text, size)
-#define TraceNameS(text) ZoneName(text, strlen(text))
-#define TraceText(text, size) ZoneText(text, size)
-#define TraceTextS(text) ZoneText(text, strlen(text))
-#define TraceValue(value) ZoneValue(value)
-#define TraceColor(color) ZoneColor(color)
+#define TRACE_NAME(text, size) ZoneName(text, size)
+#define TRACE_NAME_S(text) ZoneName(text, strlen(text))
+#define TRACE_TEXT(text, size) ZoneText(text, size)
+#define TRACE_TEXT_S(text) ZoneText(text, strlen(text))
+#define TRACE_VALUE(value) ZoneValue(value)
+#define TRACE_COLOR(color) ZoneColor(color)
 
 // ===== 常用色 (0xRRGGBB) =====
-constexpr uint32_t C_Red = 0xFF0000;
-constexpr uint32_t C_Green = 0x00FF00;
-constexpr uint32_t C_Blue = 0x0000FF;
-constexpr uint32_t C_Yellow = 0xFFFF00;
-constexpr uint32_t C_Magenta = 0xFF00FF;
-constexpr uint32_t C_Cyan = 0x00FFFF;
-constexpr uint32_t C_Orange = 0xFFA500;
-constexpr uint32_t C_Gray = 0x808080;
-constexpr uint32_t C_White = 0xFFFFFF;
-constexpr uint32_t C_LightBlue = 0x87CEEB;
-constexpr uint32_t C_Purple = 0x9370DB;
-constexpr uint32_t C_Pink = 0xFFB6C1;
-constexpr uint32_t C_Brown = 0xA52A2A;
-constexpr uint32_t C_Lime = 0x32CD32;
+namespace base {
+constexpr uint32_t kTraceRed = 0xFF0000;
+constexpr uint32_t kTraceGreen = 0x00FF00;
+constexpr uint32_t kTraceBlue = 0x0000FF;
+constexpr uint32_t kTraceYellow = 0xFFFF00;
+constexpr uint32_t kTraceMagenta = 0xFF00FF;
+constexpr uint32_t kTraceCyan = 0x00FFFF;
+constexpr uint32_t kTraceOrange = 0xFFA500;
+constexpr uint32_t kTraceGray = 0x808080;
+constexpr uint32_t kTraceWhite = 0xFFFFFF;
+constexpr uint32_t kTraceLightBlue = 0x87CEEB;
+constexpr uint32_t kTracePurple = 0x9370DB;
+constexpr uint32_t kTracePink = 0xFFB6C1;
+constexpr uint32_t kTraceBrown = 0xA52A2A;
+constexpr uint32_t kTraceLime = 0x32CD32;
+} // namespace base
 
 // ===== 帧与线程 =====
-#define TraceFrame FrameMark
-#define TraceFrameN(name) FrameMarkNamed(name)
-#define TraceThread(name) tracy::SetThreadName(name)
+#define TRACE_FRAME FrameMark
+#define TRACE_FRAME_N(name) FrameMarkNamed(name)
+#define TRACE_THREAD(name) tracy::SetThreadName(name)
 
 // ===== 消息 =====
-#define TraceMessage(text, size) TracyMessage(text, size)
-#define TraceMessageS(text) TracyMessageS(text, strlen(text))
+#define TRACE_MESSAGE(text, size) TracyMessage(text, size)
+#define TRACE_MESSAGE_S(text) TracyMessageS(text, strlen(text))
 
 // ===== 内存 =====
-#define TraceAlloc(ptr, size) TracyAlloc(ptr, size)
-#define TraceFree(ptr) TracyFree(ptr)
+#define TRACE_ALLOC(ptr, size) TracyAlloc(ptr, size)
+#define TRACE_FREE(ptr) TracyFree(ptr)
 
 // ========================================================================
 // 一、Zone Marking(作用域标记 - 核心功能)
 // ========================================================================
 
 /**
- * Trace - 匿名作用域 zone
+ * TRACE - 匿名作用域 zone
  *
- * 用法: 在函数/block 入口放一行 Trace;
+ * 用法: 在函数/block 入口放一行 TRACE;
  * 效果:
  *   - zone 名字 = 函数名(自动)
  *   - 生命周期 = 作用域(自动 RAII)
@@ -61,7 +63,7 @@ constexpr uint32_t C_Lime = 0x32CD32;
  *
  * 示例:
  *   void my_function() {
- *     Trace;  // zone 名字显示为 "my_function"
+ *     TRACE;  // zone 名字显示为 "my_function"
  *     // ...
  *   }
  *
@@ -69,13 +71,13 @@ constexpr uint32_t C_Lime = 0x32CD32;
  */
 
 /**
- * TraceN(name) - 命名作用域 zone
+ * TRACE_N(name) - 命名作用域 zone
  *
  * 区别: zone 名字由你指定(而不是函数名)
  *
  * 示例:
  *   for (...) {
- *     TraceN("InnerLoop");  // UI 显示 "InnerLoop"
+ *     TRACE_N("InnerLoop");  // UI 显示 "InnerLoop"
  *     // ...
  *   }
  *
@@ -84,7 +86,7 @@ constexpr uint32_t C_Lime = 0x32CD32;
  */
 
 /**
- * TraceS(depth) - 带调用栈采集的 zone
+ * TRACE_S(depth) - 带调用栈采集的 zone
  *
  * ⚠️ 重要: depth 不是"自动往下打 N 层"！
  *
@@ -95,7 +97,7 @@ constexpr uint32_t C_Lime = 0x32CD32;
  *
  * 示例:
  *   void hot_function() {
- *     TraceS(25);  // 采集 25 层调用栈,看谁调用了这个函数
+ *     TRACE_S(25);  // 采集 25 层调用栈,看谁调用了这个函数
  *     // ...
  *   }
  *
@@ -106,12 +108,12 @@ constexpr uint32_t C_Lime = 0x32CD32;
  */
 
 /**
- * TraceNS(name, depth) - 命名 + 调用栈采集
+ * TRACE_NS(name, depth) - 命名 + 调用栈采集
  *
- * = TraceN + TraceS 的组合
+ * = TRACE_N + TRACE_S 的组合
  *
  * 示例:
- *   TraceNS("SequentialWorker", 25);
+ *   TRACE_NS("SequentialWorker", 25);
  *   // zone 名字 = "SequentialWorker"
  *   // 调用栈深度 = 25 层
  *
@@ -124,49 +126,49 @@ constexpr uint32_t C_Lime = 0x32CD32;
 // ⚠️ 必须写在 zone 作用域内部
 
 /**
- * TraceName / TraceNameS - 运行时改名
+ * TRACE_NAME / TRACE_NAME_S - 运行时改名
  *
- * 用法: 在 Trace; 之后调用,动态修改 zone 名字
+ * 用法: 在 TRACE; 之后调用,动态修改 zone 名字
  *
  * 示例:
- *   Trace;
- *   TraceNameS(asset.name.c_str());  // 名字 = 运行时变量
+ *   TRACE;
+ *   TRACE_NAME_S(asset.name.c_str());  // 名字 = 运行时变量
  *
- * 注意: 比 TraceN 慢(需要 runtime copy)
+ * 注意: 比 TRACE_N 慢(需要 runtime copy)
  */
 
 /**
- * TraceText / TraceTextS - 附加说明文本
+ * TRACE_TEXT / TRACE_TEXT_S - 附加说明文本
  *
  * 用法: 给 zone 添加额外信息(UI 右侧显示)
  *
  * 示例:
- *   TraceN("DateLoop");
- *   TraceTextS(date_str.c_str());  // 显示日期
+ *   TRACE_N("DateLoop");
+ *   TRACE_TEXT_S(date_str.c_str());  // 显示日期
  *
  * 适用: 参数、状态、分支说明
  */
 
 /**
- * TraceValue(value) - 附加数值
+ * TRACE_VALUE(value) - 附加数值
  *
  * 用法: 给 zone 附一个 int64/double(Tracy 可画时间序列)
  *
  * 示例:
- *   TraceN("ProcessBatch");
- *   TraceValue(order_count);  // 显示订单数
+ *   TRACE_N("ProcessBatch");
+ *   TRACE_VALUE(order_count);  // 显示订单数
  *
  * 适用: feature/indicator 统计
  */
 
 /**
- * TraceColor(color) - 改显示颜色
+ * TRACE_COLOR(color) - 改显示颜色
  *
  * 用法: 纯 UI,不影响性能统计
  *
  * 示例:
- *   Trace;
- *   TraceColor(0xFF0000);  // 红色(RGB)
+ *   TRACE;
+ *   TRACE_COLOR(0xFF0000);  // 红色(RGB)
  */
 
 // ========================================================================
@@ -174,36 +176,36 @@ constexpr uint32_t C_Lime = 0x32CD32;
 // ========================================================================
 
 /**
- * TraceFrame - 帧标记
+ * TRACE_FRAME - 帧标记
  *
  * 用法: 标记一个逻辑"帧"(Tracy UI 按帧切分时间轴)
  *
  * 示例:
  *   for (int day = 0; day < days; ++day) {
  *     // ... 处理一天数据 ...
- *     TraceFrame;  // 标记一帧结束
+ *     TRACE_FRAME;  // 标记一帧结束
  *   }
  *
  * 适用: tick, bar, batch, epoch(非图形项目也非常有用)
  */
 
 /**
- * TraceFrameN(name) - 命名帧
+ * TRACE_FRAME_N(name) - 命名帧
  *
  * 用法: 多 frame 流(不同子系统独立帧)
  *
  * 示例:
- *   TraceFrameN("Strategy");
- *   TraceFrameN("IO");
+ *   TRACE_FRAME_N("Strategy");
+ *   TRACE_FRAME_N("IO");
  */
 
 /**
- * TraceThread(name) - 线程命名
+ * TRACE_THREAD(name) - 线程命名
  *
  * 用法: 线程入口调用一次
  *
  * 示例:
- *   TraceThread("worker_0");
+ *   TRACE_THREAD("worker_0");
  *
  * 强烈建议: 否则 Windows 下全是 Thread 1234
  */
@@ -213,12 +215,12 @@ constexpr uint32_t C_Lime = 0x32CD32;
 // ========================================================================
 
 /**
- * TraceMessage / TraceMessageS - 即时消息
+ * TRACE_MESSAGE / TRACE_MESSAGE_S - 即时消息
  *
  * 用法: 记录离散事件(不形成层级)
  *
  * 示例:
- *   TraceMessageS("Order rejected");
+ *   TRACE_MESSAGE_S("Order rejected");
  *
  * 适用: 比 printf/log 更好(时间轴可见)
  */
@@ -228,15 +230,15 @@ constexpr uint32_t C_Lime = 0x32CD32;
 // ========================================================================
 
 /**
- * TraceAlloc / TraceFree - 内存分配追踪
+ * TRACE_ALLOC / TRACE_FREE - 内存分配追踪
  *
  * 用法: 显式标记内存操作(Tracy 画内存曲线)
  *
  * 示例:
  *   void* ptr = malloc(size);
- *   TraceAlloc(ptr, size);
+ *   TRACE_ALLOC(ptr, size);
  *   // ...
- *   TraceFree(ptr);
+ *   TRACE_FREE(ptr);
  *   free(ptr);
  *
  * 注意: 如果已 hook allocator,可以不用
@@ -245,27 +247,27 @@ constexpr uint32_t C_Lime = 0x32CD32;
 #else
 
 // ===== 未开剖析时全为空 =====
-#define Trace
-#define TraceN(name)
-#define TraceS(depth)
-#define TraceNS(name, depth)
+#define TRACE
+#define TRACE_N(name)
+#define TRACE_S(depth)
+#define TRACE_NS(name, depth)
 
-#define TraceName(text, size)
-#define TraceNameS(text)
-#define TraceText(text, size)
-#define TraceTextS(text)
-#define TraceValue(value)
-#define TraceColor(color)
+#define TRACE_NAME(text, size)
+#define TRACE_NAME_S(text)
+#define TRACE_TEXT(text, size)
+#define TRACE_TEXT_S(text)
+#define TRACE_VALUE(value)
+#define TRACE_COLOR(color)
 
-#define TraceFrame
-#define TraceFrameN(name)
-#define TraceThread(name)
+#define TRACE_FRAME
+#define TRACE_FRAME_N(name)
+#define TRACE_THREAD(name)
 
-#define TraceMessage(text, size)
-#define TraceMessageS(text)
+#define TRACE_MESSAGE(text, size)
+#define TRACE_MESSAGE_S(text)
 
-#define TraceAlloc(ptr, size)
-#define TraceFree(ptr)
+#define TRACE_ALLOC(ptr, size)
+#define TRACE_FREE(ptr)
 
 #endif
 
@@ -275,18 +277,18 @@ constexpr uint32_t C_Lime = 0x32CD32;
 //
 // 宏                     | 用途                  | 开销  | 自动递归?
 // -----------------------|-----------------------|-------|------------
-// Trace                  | 匿名 zone             | 极低  | ❌
-// TraceN(name)           | 命名 zone             | 极低  | ❌
-// TraceS(depth)          | zone + 调用栈采集     | 高    | ❌
-// TraceNS(name, depth)   | 命名 + 调用栈         | 高    | ❌
-// TraceName* / Text*     | 运行时附加信息        | 低    | —
-// TraceFrame             | 时间轴分帧            | 极低  | —
-// TraceThread            | 线程命名              | 一次  | —
-// TraceMessage           | 离散事件              | 低    | —
+// TRACE                  | 匿名 zone             | 极低  | ❌
+// TRACE_N(name)          | 命名 zone             | 极低  | ❌
+// TRACE_S(depth)         | zone + 调用栈采集     | 高    | ❌
+// TRACE_NS(name, depth)  | 命名 + 调用栈         | 高    | ❌
+// TRACE_NAME* / TEXT*    | 运行时附加信息        | 低    | —
+// TRACE_FRAME             | 时间轴分帧            | 极低  | —
+// TRACE_THREAD            | 线程命名              | 一次  | —
+// TRACE_MESSAGE           | 离散事件              | 低    | —
 //
 // ⚠️ 重要提醒:
 // 1. 所有宏都是"手动打桩",不会自动递归或展开
-// 2. TraceS/TraceNS 的 depth 是"调用栈采集深度",不是"自动插桩深度"
-// 3. 99% 情况只需要 Trace / TraceN,少用 TraceS/TraceNS
+// 2. TRACE_S/TRACE_NS 的 depth 是"调用栈采集深度",不是"自动插桩深度"
+// 3. 99% 情况只需要 TRACE / TRACE_N,少用 TRACE_S/TRACE_NS
 //
 // ============================================================================

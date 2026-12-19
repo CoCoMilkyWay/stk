@@ -40,11 +40,11 @@
 
 namespace agent::app {
 
-namespace look {
+namespace stream {
 
 namespace fx = factor::expr;
 namespace st = factor::stat;
-using factor::cpu::stat::h2f;
+using factor::stat::cpu::h2f;
 using text::bars;
 using text::bp;
 using text::chg;
@@ -395,8 +395,8 @@ inline bool resolve_feats(const std::vector<std::string> &xs, const ViewEnv &env
 }
 
 inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string &code, uint32_t &asset_id, std::string &err) {
-  const AssetAxis &ax = asset_axis();
-  const PoolAxis &pa = env.fsc.libs[alpha::engine::label_lib(features::store::pool_id(env.fsc.pool))].axis;
+  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  const data::fundamental::PoolAxis &pa = env.fsc.libs[alpha::engine::label_lib(features::store::pool_id(env.fsc.pool))].axis;
   std::vector<std::string> cs{arg};
   for (int e = 0; e < rule::kExchCount; ++e)
     cs.push_back(code_ex(arg, static_cast<rule::Exch>(e)));
@@ -523,7 +523,7 @@ struct StreamCfg {
 template <class RangeFn, class ChunkFn>
 alpha::engine::Rc run_stream(const ViewEnv &env, alpha::engine::Lease &F, const StreamCfg &cfg, std::vector<base::Ymd> &stat_dates, alpha::engine::Job &job,
                              std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
-  TraceN("AgentViewStream");
+  TRACE_N("AgentViewStream");
   const alpha::engine::FeatureTable &ft = *env.fsc.ft;
   const alpha::engine::BCols &bm = ft.b;
   alpha::engine::Roots rs;
@@ -625,5 +625,5 @@ inline double cum_step(const std::vector<float> &e, int A, int a, int t0, int to
   return s;
 }
 
-} // namespace look
+} // namespace stream
 } // namespace agent::app

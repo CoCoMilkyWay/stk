@@ -20,9 +20,9 @@
 //   CPU / GPU 具体怎么算 (逐格融合 / scan / van Herk / 直方图 …) 是后端私事, 不进表不进分类.
 //
 //   【三后端】同名 struct, 三处**完全独立**实现, 不共享一行算法代码 (否则对拍空转):
-//     factor::ts::<Name>       factor::cs::<Name>       实盘流式 (逐点因果, O(d) 状态)  TS/Stream.hpp  CS/Stream.hpp
-//     factor::cpu::ts::<Name>  factor::cpu::cs::<Name>  挖掘 CPU (整张量向量化批算)     TS/Cpu.hpp     CS/Cpu.hpp
-//     factor::gpu::ts::<Name>  factor::gpu::cs::<Name>  挖掘 GPU (CUDA, 向量化)         TS/Gpu.cuh     CS/Gpu.cuh
+//     factor::ts::stream::<Name>  factor::cs::stream::<Name>  实盘流式 (逐点因果, O(d) 状态)  ts/Stream.hpp  cs/Stream.hpp
+//     factor::ts::cpu::<Name>     factor::cs::cpu::<Name>     挖掘 CPU (整张量向量化批算)     ts/Cpu.hpp     cs/Cpu.hpp
+//     factor::ts::gpu::<Name>     factor::cs::gpu::<Name>     挖掘 GPU (CUDA, 向量化)         ts/Gpu.cuh     cs/Gpu.cuh
 //   缺任一侧 → op_check 编译错 (分派由 OP_ALL 宏展开).
 //   OpTable 的"T 窗"列是**载荷**: 流式 TS struct 带 kT, op_check static_assert 对表;
 //   A 域 / 核类是纯语义列, 实现侧不带载荷 (后端怎么算不受表约束).

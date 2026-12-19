@@ -95,7 +95,7 @@ Schema schema(int pid) {
     if (!line.empty() && line.back() == '\r')
       line.pop_back();
     std::smatch m;
-    const std::string u = mem::gbk(line);
+    const std::string u = heap::gbk(line);
     if (std::regex_match(u, m, wtgn))
       s.titles.emplace(std::stoi(m[1]), m[2]);
   }
@@ -107,7 +107,7 @@ Schema schema(int pid) {
   for (size_t i = 0; i < nf; ++i, p += kRecord) {
     const std::string_view r = b.substr(p, kRecord);
     const size_t z = r.find('\0', 6);
-    s.fields.emplace(u16(r, 0), mem::gbk(r.substr(6, z == std::string_view::npos ? kRecord - 6 : z - 6)));
+    s.fields.emplace(u16(r, 0), heap::gbk(r.substr(6, z == std::string_view::npos ? kRecord - 6 : z - 6)));
   }
 
   std::vector<int> w;

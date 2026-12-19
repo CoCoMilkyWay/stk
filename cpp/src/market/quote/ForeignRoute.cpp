@@ -374,7 +374,7 @@ void ForeignRoute::publish() {
 // 快照 / K
 // ---------------------------------------------------------------------------
 void ForeignRoute::snap() {
-  TraceThread("ForeignSnap");
+  TRACE_THREAD("ForeignSnap");
   data::api::sina::Client c(data::api::sina::kQuoteHost, ip_pool().relay());
   snapping(
       0,
@@ -409,7 +409,7 @@ void ForeignRoute::scan(std::time_t now) {
 }
 
 void ForeignRoute::fill() {
-  TraceThread("ForeignFill");
+  TRACE_THREAD("ForeignFill");
   Hosts h;
   while (true) {
     size_t k = 0;

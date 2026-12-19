@@ -2,7 +2,7 @@
 #include "alpha/gui/TabInspect.hpp"
 #include "data/asset/Asset.hpp"   // asset::Item (资产代码 / 名称)
 #include "features/store/Lib.hpp" // pool_def: 池显示名
-#include "kit/Task.hpp"           // StatusColor
+#include "kit/Task.hpp"           // status_color
 #include "kit/TodAxis.hpp"
 #include "math/Pchip.hpp"               // pchip_dense (期限结构圆滑)
 #include "math/distribution/PdfFit.hpp" // smooth_fit (分布光滑拟合)
@@ -63,7 +63,7 @@ float r_of(uint16_t r16) {
 ImU32 r_color(float r, bool pooled = true) {
   if (r < 0.f)
     return IM_COL32(70, 70, 70, 255);
-  ImVec4 c = layer::lerp_color(r);
+  ImVec4 c = layers::lerp_color(r);
   c.w = pooled ? 1.f : 0.45f;
   return ImGui::ColorConvertFloat4ToU32(c);
 }
@@ -123,11 +123,11 @@ void derive_hold(const app::InspectResult &res, int hi, bool absolute, HoldDer &
   const int T = res.scope.T, days = res.scope.days, S = factor_level(res.lv).seg;
   assert(hi >= 0 && hi < res.n_hold && T == days * S && days >= 1);
   assert(res.nav.n == res.n_hold * kNavLines && res.nav.P == days);
-  const float *lay[layer::kLayerLines], *ls[layer::kLsLines];
-  float turn[layer::kLsLines];
-  for (int i = 0; i < layer::kLayerLines; ++i)
+  const float *lay[layers::kLayerLines], *ls[layers::kLsLines];
+  float turn[layers::kLsLines];
+  for (int i = 0; i < layers::kLayerLines; ++i)
     lay[i] = res.nav_at(hi, (absolute ? 0 : kNavLayers) + i);
-  for (int i = 0; i < layer::kLsLines; ++i) {
+  for (int i = 0; i < layers::kLsLines; ++i) {
     ls[i] = res.nav_at(hi, 2 * kNavLayers + (absolute ? 0 : kNavLs) + i);
     turn[i] = static_cast<float>(factor::stat::turn_annual(res.hold[hi], res.turn[hi].lv[i]));
   }
@@ -205,7 +205,7 @@ app::KlineRequest kline_request(const app::InspectResult &res, int sub, uint64_t
 // 资产轴 (右上的头行条, 单行高): 一资产一格 x ∈ [i, i+1), 格色 = R 组色 (不足 1px 补到 1px); 定死全部资产, 不缩放 / 平移 / 框选.
 // 光标 = 选中格中线 (pos < 0 = 选中资产当日无值, 不画); 按下即选中所指格, 按住拖动连续换 (ui.ax_scrub, 出条也跟随); 悬停报该格资产.
 // 返回 pos 是否变 (调用方按 by_day.val.gid[pos] 换资产)
-bool plot_asset_axis(InspectUIState &ui, const FactorsUIContext &ctx, int &pos, const ImVec2 &size) {
+bool plot_asset_axis(TabInspectState &ui, const FactorsUIContext &ctx, int &pos, const ImVec2 &size) {
   const DayDer &ax = ui.by_day.val;
   const int n = static_cast<int>(ax.order.size());
   bool changed = false;
@@ -312,7 +312,7 @@ void derive_ref(const app::KlineStream &ks, int seg_rows, int T, size_t pub_days
 // 染淡色竖带. 绝对口径叠加 池等权指数 I (x = t, 与蜡烛同格): 每帧按视野内个股首根蜡烛重锚; 再叠加滚动重锚指数线 (derive_ref, 键变才重算); 超额口径不叠 (按定义恒平).
 // 两条指数线不参与双击 fit (NoFit), 只在显示时进上面的 y 贴合. 累计 rIC ic_cum [T] 走右轴 Y2 (x = t), 右轴每帧贴合当前 x 窗口内这段.
 // 悬停报最近一根的时刻 / OHLC (所画口径) + 原价 / 持仓 R(t−1) / 池等权本根收益 / 两条指数线 / 个股相对滚动重锚线的偏移 / 累计 rIC
-void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::KlineStream &ks, int &cursor_day, const char *title, const ImVec2 &size) {
+void plot_kline(TabInspectState &ui, const app::InspectResult &res, const app::KlineStream &ks, int &cursor_day, const char *title, const ImVec2 &size) {
   const HoldDer &d = ui.by_hold.val;
   const AssetDer &cr = ui.by_asset.val;
   const auto held = [](const std::vector<float> &r, size_t t) { return t >= 1 && t <= r.size() ? r[t - 1] : -1.f; }; // 第 t 根的持仓秩 R(t−1)
@@ -324,7 +324,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
   const size_t pub_days = pre.days, pub_pts = pre.points;
   const int S = factor_level(res.lv).seg, days = res.scope.days, T = res.scope.T;
   assert(ic_cum.size() == static_cast<size_t>(T));
-  const double x_dom = std::max(1, days) * static_cast<double>(S) * (1.0 + layer::kCursorPad);
+  const double x_dom = std::max(1, days) * static_cast<double>(S) * (1.0 + layers::kCursorPad);
   const double *xs = ks.x.data(), *ix = ks.index.data();
   const int n = static_cast<int>(pub_pts), te = static_cast<int>(pub_days) * S; // 已发布: 蜡烛 [0, n) / 指数行 [0, te)
   const auto ix_before = [&](size_t t) { return t > 0 ? ix[t - 1] : 1.0; };     // 行 t 之前的指数点位 (起点前 = 1)
@@ -340,11 +340,11 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
     ui.by_ref.update({kgen, pub_days}, [&](RefLine &r) { derive_ref(ks, S, T, pub_days, pub_pts, r); });
   const RefLine &rf = ui.by_ref.val;
   const bool ref_ok = !excess && ready && ui.by_ref.gen > 0 && std::get<0>(ui.by_ref.key) == kgen && rf.t1 > rf.t0;
-  const bool refit = layer::plot_changed(title, ImHashData(&excess, sizeof(excess), ImHashData(&pub_days, sizeof(pub_days), ImHashData(&kgen, sizeof(kgen)))));
+  const bool refit = layers::plot_changed(title, ImHashData(&excess, sizeof(excess), ImHashData(&pub_days, sizeof(pub_days), ImHashData(&kgen, sizeof(kgen)))));
   kit::ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus))
     return;
-  layer::CompactLegend cl;
+  layers::CompactLegend cl;
   ImPlot::SetupLegend(ImPlotLocation_North, ImPlotLegendFlags_Horizontal); // 上沿居中: 左右两沿是两条竖轴的刻度
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
   kit::DayAxis day_ax{dates, static_cast<double>(S), -0.5, {}, [&](double v) { // 日界 = 日首行前半格; 读数 = 最近一根 (全局行 = 日下标 × seg + 行, 蜡烛在整数 x) 的行末时刻
@@ -508,7 +508,7 @@ void plot_kline(InspectUIState &ui, const app::InspectResult &res, const app::Kl
     std::snprintf(buf, sizeof(buf), "K 线 %zu/%d 天", ready ? pub_days : size_t{0}, days);
     const ImVec2 p = ImPlot::GetPlotPos();
     const float w = ImPlot::GetPlotSize().x - ImGui::CalcTextSize(buf).x - 6.f;
-    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(kit::StatusColor(state::TaskStatus::Kind::Busy)), buf);
+    dl->AddText(ImVec2(p.x + w, p.y + 4.f), ImGui::ColorConvertFloat4ToU32(kit::status_color(state::TaskStatus::Kind::Busy)), buf);
   }
   kit::thin_end();
 }
@@ -528,11 +528,11 @@ struct DistView {
 };
 void plot_dist(const DistView &v, const ImVec2 &size) {
   const ImGuiID key = ImHashData(v.pdf.y.data(), v.pdf.y.size() * sizeof(float), ImHashStr(v.title));
-  layer::fit_on_change(v.title, key, {ImAxis_Y1});
+  layers::fit_on_change(v.title, key, {ImAxis_Y1});
   kit::ThinPlot tp;
   if (!ImPlot::BeginPlot(v.title, size, ImPlotFlags_NoMenus))
     return;
-  layer::CompactLegend cl;
+  layers::CompactLegend cl;
   const math::distribution::AggPdf &p = v.pdf;
   const int np = static_cast<int>(p.n_pts);
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
@@ -540,7 +540,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
     double half = v.x_half;
     if (half <= 0.0 && np > 0)
       half = std::max(std::abs(static_cast<double>(p.x[0])), std::abs(static_cast<double>(p.x[static_cast<size_t>(np) - 1])));
-    layer::follow_centered(ImAxis_X1, half > 0.0 ? half : 1.0); // 无 PDF / 退化在 0 点 → 单位半宽占位
+    layers::follow_centered(ImAxis_X1, half > 0.0 ? half : 1.0); // 无 PDF / 退化在 0 点 → 单位半宽占位
   }
   ImPlot::SetupLegend(ImPlotLocation_NorthWest, ImPlotLegendFlags_None);
   kit::thin_setup();
@@ -555,7 +555,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
   legend(kMean, col_mean);
   legend(v.series_label, col_ser);
   if (v.bands)
-    legend(kBands, layer::group_color(K - 1));
+    legend(kBands, layers::group_color(K - 1));
   if (np > 3) {
     const float *px = p.x.data(), *py = p.y.data();
     const int ns = static_cast<int>(v.series.size());
@@ -591,7 +591,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
           if (px[i] > lo && px[i] < hi)
             sx.push_back(px[i]), sy.push_back(py[i]);
         sx.push_back(hi), sy.push_back(y_at(hi));
-        ImPlot::SetNextFillStyle(layer::group_color(k), 0.6f);
+        ImPlot::SetNextFillStyle(layers::group_color(k), 0.6f);
         ImPlot::PlotShaded(kBands, sx.data(), sy.data(), static_cast<int>(sx.size()), 0.0);
       }
     }
@@ -647,8 +647,8 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   const bool has_occ = !occ.occ_top.empty();
   assert(!has_occ || (occ.occ_top.size() == static_cast<size_t>(S) && occ.occ_bot.size() == static_cast<size_t>(S)));
   const char *title = "日内 rIC###tod";
-  layer::fit_on_change(title, ImHashData(d.tod_ic.data(), sizeof(float) * d.tod_ic.size(), ImHashData(occ.occ_top.data(), sizeof(float) * occ.occ_top.size())),
-                       {ImAxis_Y1, ImAxis_Y2});
+  layers::fit_on_change(title, ImHashData(d.tod_ic.data(), sizeof(float) * d.tod_ic.size(), ImHashData(occ.occ_top.data(), sizeof(float) * occ.occ_top.size())),
+                        {ImAxis_Y1, ImAxis_Y2});
   kit::ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return -1;
@@ -667,7 +667,7 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
   kit::kTodMin.marks(ImAxis_X1);
   ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, x_lo, x_hi);
-  layer::follow_limits(ImAxis_X1, x_lo, x_hi);
+  layers::follow_limits(ImAxis_X1, x_lo, x_hi);
   if (has_occ)
     ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kit::kAxisThin);
   kit::thin_setup();
@@ -696,7 +696,7 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   std::vector<double> bw(static_cast<size_t>(S)), xm(static_cast<size_t>(S)); // 各行柱宽 / 柱中 (轴上)
   for (size_t s = 0; s < static_cast<size_t>(S); ++s)
     bw[s] = std::min(rs[s].b - rs[s].a, cap), xm[s] = rs[s].b - 0.5 * bw[s];
-  const ImVec4 bar_col(layer::kColLS.x, layer::kColLS.y, layer::kColLS.z, 0.6f);
+  const ImVec4 bar_col(layers::kColLS.x, layers::kColLS.y, layers::kColLS.z, 0.6f);
   ImPlot::SetNextFillStyle(bar_col);
   if (ImPlot::BeginItem("rIC", ImPlotItemFlags_None, ImPlotCol_Fill)) {
     if (ImPlot::FitThisFrame()) { // 双击复位 / 数据变: x 回整个交易时段 (不贴柱), y 贴柱 (含 0)
@@ -709,7 +709,7 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
       fit_y(lo, hi);
     }
     ImDrawList *dl = ImPlot::GetPlotDrawList();
-    const ImU32 c = ImGui::GetColorU32(bar_col), c_row = ImGui::GetColorU32(layer::kColTop);
+    const ImU32 c = ImGui::GetColorU32(bar_col), c_row = ImGui::GetColorU32(layers::kColTop);
     for (size_t s = 0; s < static_cast<size_t>(S); ++s) {
       if (std::isnan(d.tod_ic[s]))
         continue;
@@ -745,8 +745,8 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
             hi = std::max(hi, y);
       fit_y(0.0, hi);
     }
-    line("G20 占用", layer::kColTop, lt);
-    line("G1 占用", layer::kColBottom, lb);
+    line("G20 占用", layers::kColTop, lt);
+    line("G1 占用", layers::kColBottom, lb);
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
   }
   if (ImPlot::IsPlotHovered()) {
@@ -767,13 +767,13 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     else
       ImGui::Text("行 %s–%s  rIC %+.4f", t0, t1, d.tod_ic[r]);
     if (static_cast<int>(r) == d.tod_row)
-      ImGui::TextColored(layer::kColTop, "调仓时刻 (择时: 其余各图只在此刻调仓)");
+      ImGui::TextColored(layers::kColTop, "调仓时刻 (择时: 其余各图只在此刻调仓)");
     if (pick && !std::isnan(d.tod_ic[r]))
       ImGui::TextDisabled(static_cast<int>(r) == pin ? "单击 = 解钉, 回日内 rIC 最高的一行 (自动重算)" : "单击 = 钉为调仓时刻 (自动重算)");
     if (has_occ) {
-      ImGui::TextColored(layer::kColTop, "G20 占用 %.1f%%", 100.0 * occ.occ_top[r]);
+      ImGui::TextColored(layers::kColTop, "G20 占用 %.1f%%", 100.0 * occ.occ_top[r]);
       ImGui::SameLine();
-      ImGui::TextColored(layer::kColBottom, "G1 占用 %.1f%%", 100.0 * occ.occ_bot[r]);
+      ImGui::TextColored(layers::kColBottom, "G1 占用 %.1f%%", 100.0 * occ.occ_bot[r]);
     }
     ImGui::EndTooltip();
     const ImGuiIO &io = ImGui::GetIO();
@@ -830,7 +830,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
   kit::ThinPlot tp;
   if (!ImPlot::BeginPlot(title, size, ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
-  layer::CompactLegend cl;
+  layers::CompactLegend cl;
   constexpr int n_tier = rule::kAmtCount + 1; // q = 0 毛, q ≥ 1 = 金额段 q − 1
   std::vector<double> pos(static_cast<size_t>(n_hold));
   std::vector<std::string> names(static_cast<size_t>(n_hold)), tier_names(static_cast<size_t>(n_tier));
@@ -872,7 +872,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
     return x.b.r < 0 ? std::nullopt : std::optional(100.0 * (q ? x.g.at(x.b).net : x.g.at(x.b).gross));
   };
   const char *rows[kIdx + 1] = {"多空", "缓冲多头", "池均"};
-  const ImVec4 cols[kIdx] = {layer::kColLS, kColBuf};
+  const ImVec4 cols[kIdx] = {layers::kColLS, kColBuf};
   const int n_row = pool_ann ? kIdx + 1 : kIdx;
   // 默认只显 缓冲多头 的 无冲击 + 首个金额段, 图例可点开
   const auto shown_default = [&](int c, int q) { return c == kBuf && q <= 1; };
@@ -916,7 +916,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
   ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
   ImPlot::SetupAxisLimits(ImAxis_Y1, -half, half, ImPlotCond_Always); // 0 轴恒居中
   ImPlot::SetupAxisTicks(ImAxis_X1, pos.data(), n_hold, labels.data());
-  layer::follow_limits(ImAxis_X1, -0.6, n_hold - 0.4);
+  layers::follow_limits(ImAxis_X1, -0.6, n_hold - 0.4);
   kit::thin_setup();
   if (sel_hold >= 0 && sel_hold < n_hold) { // 选定 Hold: 淡竖线 (先画, 垫在线下)
     const double xs_sel = sel_hold;
@@ -927,7 +927,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
   for (const Curve &cv : curves) {
     const int c = cv.c, q = cv.q;
     const ImVec4 col = line_col(c, q);
-    const float hl = highlit(c, q) ? layer::kHiScale : 1.f;
+    const float hl = highlit(c, q) ? layers::kHiScale : 1.f;
     char name[64];
     line_name(c, q, name);
     if (!shown_default(c, q))
@@ -1139,7 +1139,7 @@ void plot_buf(const EvalStat &e, const rule::Fee &fee, rule::AmtId amt, int sel_
   BufGrid g;
   if (!buf_grid(e, h, fee, amt, g)) {
     const std::string why = hname + ": 有效行不足 3";
-    layer::empty_plot("调仓缓冲###buf", size, why.c_str());
+    layers::empty_plot("调仓缓冲###buf", size, why.c_str());
     return;
   }
   // 定尺寸子窗: 头行再长也不撑宽本格 (右侧两图不被挤出)
@@ -1174,8 +1174,8 @@ const FactorRow *neighbor(const FactorView &v, int dir) {
   return nullptr;
 }
 
-// 该行在当前作用域下的请求 key (与 MakeInspectRequest 产出的一致, 含钉住的调仓时刻); 锚点行 / 池 / 层换了先清钉住的
-std::string request_key(const FactorRow &row, const FactorsUIContext &ctx, InspectUIState &ui) {
+// 该行在当前作用域下的请求 key (与 make_inspect_request 产出的一致, 含钉住的调仓时刻); 锚点行 / 池 / 层换了先清钉住的
+std::string request_key(const FactorRow &row, const FactorsUIContext &ctx, TabInspectState &ui) {
   if (std::string of = row.key + "|" + row.expr + "|" + ctx.pool + "|" + factor_level(ctx.lv).name; of != ui.pin_of)
     ui.pin = {}, ui.pin_of = std::move(of);
   FactorRef f = factor_ref(row);
@@ -1185,7 +1185,7 @@ std::string request_key(const FactorRow &row, const FactorsUIContext &ctx, Inspe
 
 } // namespace
 
-std::optional<app::InspectAsk> AutoInspect(app::InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
+std::optional<app::InspectAsk> auto_inspect(app::InspectService &isvc, const FactorView &v, TabInspectState &ui, const FactorsUIContext &ctx) {
   const FactorRow *row = v.find(v.anchor);
   if (!row || !inspectable(*row) || !ctx.axis_ready || ctx.ft->y.holds.n == 0 || isvc.busy())
     return std::nullopt;
@@ -1198,7 +1198,7 @@ std::optional<app::InspectAsk> AutoInspect(app::InspectService &isvc, const Fact
   return alpha::app::InspectAsk{.row = *row, .pin = ui.pin};
 }
 
-std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx) {
+std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, TabInspectState &ui, const FactorsUIContext &ctx) {
   std::optional<app::InspectAsk> ask;
   // 左键 = 框选缩放 (K 线 / 分层图手动 zoom), 右键 = 平移 (对仗 OrderFlow); 全局, 但本页与 OrderFlow 同向, 不冲突
   ImPlot::MapInputReverse();
@@ -1216,9 +1216,9 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   const FactorRow *sel = v.find(v.anchor);
   if (!sel) {
     if (v.anchor.empty())
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "(无) 在 Factors 页点一行高光");
     else
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s (重扫中 / 已不在)", v.anchor.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1245,15 +1245,15 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   if (switching) {
     ImGui::SameLine();
     if (sel->error.empty())
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "→ %s  %s (计算中…)", sel->name_cn.c_str(), sel->name_en.c_str());
     else
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "→ %s BROKEN: %s", sel->name_en.c_str(), sel->error.c_str());
   }
   ImGui::SameLine();
   ImGui::TextDisabled("|");
   ImGui::SameLine();
   if (!row.error.empty()) {
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "BROKEN: %s", row.error.c_str());
     ImGui::EndTable();
     return ask;
   }
@@ -1296,7 +1296,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   if (const factor::stat::HoldStat *hs = res ? res->find_hold(cur_hold) : nullptr; hs && hs->row >= 0) {
     ImGui::SameLine(0.f, kCtlGap);
     const bool pinned = ui.pin.r[cur_hold] >= 0;
-    ImGui::TextColored(layer::kColTop, "调仓 %s%s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str(), pinned ? " (手点)" : "");
+    ImGui::TextColored(layers::kColTop, "调仓 %s%s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str(), pinned ? " (手点)" : "");
     if (ImGui::IsItemHovered())
       kit::tip("择时口径 (CS 因子 × 日内层): 每天只在这一行开仓 = 该持有期全部开仓行里日内 rIC 均值最高的一行 (右下日内 rIC 的高亮柱)\n"
                "• 点日内 rIC 的柱 = 钉到那一行 (自动重算), 看别的时刻调仓的样子; 再点钉住的柱 / 「自动」回最高的一行\n"
@@ -1363,7 +1363,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
       ui.cursor_day = res->scope.days;
     const int day = std::max(ui.cursor_day, 1) - 1; // 起点 (0) 也按首日排
     ui.by_day.update({g, day}, [&](DayDer &a) { derive_day(*res, day, a); });
-    const PoolAxis &axis = res->read_scope.axis;
+    const data::fundamental::PoolAxis &axis = res->read_scope.axis;
     size_t sub = axis.sub_of(ui.asset_gid); // 未选 / 不在本池轴内 → 光标日 R 最高者 (光标日无池内资产 → 全区间有效刻最多者), 结果一到就有 K 线
     if (sub >= axis.size()) {
       const int pick = !ui.by_day.val.order.empty() ? ui.by_day.val.order.front() : ui.by_res.val.fallback;
@@ -1375,7 +1375,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     if (sub < axis.size()) {
       k_sub = static_cast<int>(sub);
       if (ui.by_asset.update({g, k_sub}, [&](AssetDer &a) { derive_asset(*res, k_sub, a); })) // 换结果 / 换资产 → 新代从头流
-        ksvc.Request(kline_request(*res, k_sub, ui.by_asset.gen));
+        ksvc.request(kline_request(*res, k_sub, ui.by_asset.gen));
     }
   }
 
@@ -1385,7 +1385,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
   ImGui::AlignTextToFramePadding();
   if (snap && !snap->error.empty()) {
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
     ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", features::store::pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(), base::dash(sc.end_date).c_str(), sc.days,
@@ -1398,7 +1398,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   }
   ImGui::SameLine(0.f, kCtlGap);
   const bool can_run = !busy && ctx.axis_ready && n_hold > 0 && sel->error.empty();
-  // 手动起算 (算的是锚点行): 自动起算在 AutoInspect (两页都每帧调), 记下 key 免它重起
+  // 手动起算 (算的是锚点行): 自动起算在 auto_inspect (两页都每帧调), 记下 key 免它重起
   const auto ask_sel = [&](app::InspectAsk a) {
     ask = std::move(a);
     ui.last_key = key;
@@ -1413,14 +1413,14 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   ImGui::SameLine();
   ImGui::BeginDisabled(!busy);
   if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
-    isvc.RequestCancel();
+    isvc.request_cancel();
   ImGui::EndDisabled();
   ImGui::SameLine(0.f, kCtlGap);
-  kit::TextProgress(isvc);
+  kit::text_progress(isvc);
   if (!message.empty()) { // 长消息在左栏内折行, 不伸进右栏
     ImGui::SameLine();
     ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "· %s", message.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "· %s", message.c_str());
     ImGui::PopTextWrapPos();
   }
   ImGui::TableNextColumn();
@@ -1440,7 +1440,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     roll_layers(der, ui.window > 0 ? std::min(ui.window, der.days) : der.days);
     plot_layers(der, ui.absolute, ui.cursor_day, cell);
   } else
-    layer::empty_plot("分层对数累计###layers", cell, wait_hint);
+    layers::empty_plot("分层对数累计###layers", cell, wait_hint);
   ImGui::SameLine();
   // 右上: 头行 (◂ ▸ 步进 + 资产轴条) + K 线
   if (res && k_sub >= 0) {
@@ -1498,7 +1498,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     plot_kline(ui, *res, ksvc.stream(), ui.cursor_day, title, ImVec2(cell.x, kh));
     ImGui::EndGroup();
   } else {
-    layer::empty_plot("资产 K 线###kline", cell, wait_hint);
+    layers::empty_plot("资产 K 线###kline", cell, wait_hint);
   }
 
   if (res) { // 左下一格分两半: rIC 分布 | 因子分布
@@ -1507,7 +1507,7 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
     ImGui::SameLine();
     plot_alpha(*res, half);
   } else
-    layer::empty_plot("IC 分布###ic", cell, wait_hint);
+    layers::empty_plot("IC 分布###ic", cell, wait_hint);
   ImGui::SameLine();
   // 右下一格分两半: 调仓缓冲热力图 | 期限结构 + 日内 rIC (上下). 缓冲 / 期限结构同一份 stat: Inspect 结果优先 (另带池指数), 否则 Factors 表的
   const ImVec2 half(std::max(50.f, (cell.x - sp) * 0.5f), cell.y);
@@ -1519,19 +1519,19 @@ std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::
   if (ev)
     plot_buf(*ev, ctx.fee, ctx.amt, sel_hold, ui.buf_metric, half);
   else
-    layer::empty_plot("调仓缓冲###buf", half, kNoStat);
+    layers::empty_plot("调仓缓冲###buf", half, kNoStat);
   ImGui::SameLine();
   ImGui::BeginGroup();
   if (ev)
     plot_term(*ev, res ? res->pool_ann : nullptr, ctx.fee, sel_hold, src, half_v);
   else
-    layer::empty_plot("期限结构###term", half_v, kNoStat);
+    layers::empty_plot("期限结构###term", half_v, kNoStat);
   if (res) { // 择时口径: 点柱钉 / 解钉当前 Hold 的调仓时刻 (进请求 key, 自动重算)
     int16_t &pin = ui.pin.r[cur_hold];
     if (const int r = plot_tod(der, ui.by_res.val, timed(res->frame, factor_level(res->lv).seg), pin, half_v); r >= 0)
       pin = static_cast<int16_t>(r == pin ? -1 : r);
   } else
-    layer::empty_plot("日内 rIC###tod", half_v, wait_hint);
+    layers::empty_plot("日内 rIC###tod", half_v, wait_hint);
   ImGui::EndGroup();
   return ask;
 }

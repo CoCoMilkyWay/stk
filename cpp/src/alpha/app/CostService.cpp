@@ -10,7 +10,7 @@ namespace alpha::app {
 CostService::CostService() {
   if (std::optional<cost::Model> m = cost::load())
     post(std::make_shared<const cost::Model>(std::move(*m)));
-  Start();
+  start();
 }
 
 bool CostService::run(CostRequest &) {

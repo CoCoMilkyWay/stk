@@ -14,7 +14,7 @@ using json = nlohmann::ordered_json;
 // =============================================================================
 // 账本: 时间线的纯折叠
 // =============================================================================
-Tally TallyOf(Steps ss, double now) {
+Tally tally_of(Steps ss, double now) {
   Tally t;
   for (const Step &sp : ss) {
     t.llm_s += sp.span.len(now), t.usage += sp.reply.usage;
@@ -40,7 +40,7 @@ std::string Tally::by_cat() const {
   return s;
 }
 
-bool Finished(Steps ss) {
+bool finished(Steps ss) {
   for (size_t i = ss.size(); i-- > 0;) {
     if (const std::optional<Act> &a = ss[i].act; a && a->span.ended() && a->out.fx.finish)
       return true;
@@ -65,11 +65,11 @@ std::set<std::string> effects(Steps ss, F &&f) {
 
 } // namespace
 
-std::set<std::string> AdoptedOf(Steps ss) {
+std::set<std::string> adopted_of(Steps ss) {
   static const std::string kNone;
   return effects(ss, [](const Effect &e) -> const std::string & { return e.adopted ? e.submitted : kNone; });
 }
-std::set<std::string> StagedOf(Steps ss) {
+std::set<std::string> staged_of(Steps ss) {
   return effects(ss, [](const Effect &e) -> const std::string & { return e.staged; });
 }
 
@@ -140,7 +140,7 @@ void seal(Act &a, double t) {
   assert((r.mode || !r.ok) && "做成的结果须给模式");
   static_cast<Outcome &>(o) = r;
   if (!o.mode)
-    o.mode = ModeIn(def(a.call.tool).box, "fail");
+    o.mode = mode_in(def(a.call.tool).box, "fail");
   o.text = r.pg.text(false);
   clip(o.text);
   o.fold = a.call.text() + (r.gist.empty() ? "" : " — " + r.gist);
@@ -157,7 +157,7 @@ Act &last(std::vector<Step> &tl) {
 
 } // namespace
 
-ResPtr Fail(std::string text, std::string why) {
+ResPtr fail(std::string text, std::string why) {
   if (why.empty())
     why = text::why(text);
   auto r = std::make_shared<Res>();
@@ -278,7 +278,7 @@ void Rig::abort_act() {
   if (!a.out.fx.staged.empty())
     doomed.push_back(a.out.fx.staged);
   if (ResPtr &r = a.out.res; !r || !r->abort())
-    r = Fail("研究员取消了这个调用, 没做完", "研究员取消");
+    r = fail("研究员取消了这个调用, 没做完", "研究员取消");
   seal(a, now());
   assert(!a.out.ok && "作废后记没做成");
   flush();

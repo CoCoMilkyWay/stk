@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/Levels.hpp"    // TierId / LEVEL_COUNT
+#include "features/Levels.hpp"    // TierId / kLevelCount
 #include "features/Schema.hpp"    // FeatureDataType / data::orders::ValidType
 #include "features/cs/Method.hpp" // CS 行 Tf / Method
 #include "features/ts/Method.hpp" // TS 行 Tf / Method
@@ -24,7 +24,7 @@ struct ColMeta {
   FeatureDataType data_type;          // TS/CS/LB/META (由 SRC 列推出)
   const char *cat_l1;                 // ts/<dir> or cs/<dir>
   const char *file;                   // 定义该列的节点文件 (src/ 下相对路径, 如 features/bar/node/ts/basic/Kline.hpp)
-  const char *cat_l2;                 // FIELDS row token (AUTO = GUI 值域自动探测; 其他 = 人工覆盖), generated into FeatureCategoryL2_ALL
+  const char *cat_l2;                 // FIELDS row token (AUTO = GUI 值域自动探测; 其他 = 人工覆盖), generated into kFeatureCategoryL2s
   ts::TfId ts_tf;                     // 由 SRC 推出: TS(node, port, Tf) → 时序归一化 (Tf 已落盘套用); 非 TS 行 None
   cs::TfId cs_tf;                     // 由 SRC 推出: CS(ns, lvl, src, Tf, Method) → 截面归一化; 非 CS 行 None
   cs::MethodId cs_method;
@@ -53,7 +53,7 @@ std::span<const char *const> categories_l1(TierId tier);      // <tier>/node/{ts
 std::span<const char *const> categories_l2(TierId tier);      // 字段表二级分类 token (排序)
 // 每层每字段的直接依赖 (字段 code, 分号分隔), 与 features(tier, level) 平行
 //   TS 字段 = 上游节点产出的字段 (单口引用只取该口); CS 字段 = 源字段
-std::array<std::vector<std::string>, LEVEL_COUNT> deps(TierId tier);
+std::array<std::vector<std::string>, kLevelCount> deps(TierId tier);
 } // namespace meta
 
 } // namespace features

@@ -14,6 +14,6 @@ class AccountHub;
 
 namespace live::gui {
 
-kit::TaskHandle CreateLiveTask(std::shared_ptr<market::app::MarketHub> quote, std::shared_ptr<app::AccountHub> account);
+kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, std::shared_ptr<app::AccountHub> account);
 
 } // namespace live::gui

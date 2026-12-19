@@ -87,7 +87,7 @@ std::string Opened::closed_err(const alpha::engine::FeatureTable &ft, const fx::
 // =============================================================================
 // 层与持有期的成文
 // =============================================================================
-std::string HoldRows(rule::HoldId h, int seg) {
+std::string hold_cell(rule::HoldId h, int seg) {
   switch (hold_kind(h)) {
   case rule::HoldKind::Close:
     return "close (至当日收盘)";
@@ -98,7 +98,7 @@ std::string HoldRows(rule::HoldId h, int seg) {
   }
 }
 
-std::string HoldWhere(rule::HoldId h, int seg) {
+std::string hold_where(rule::HoldId h, int seg) {
   const int r = hold_on(h, factor::geo_of(seg)).h;
   switch (hold_kind(h)) {
   case rule::HoldKind::Close:
@@ -113,7 +113,7 @@ std::string HoldWhere(rule::HoldId h, int seg) {
   return hold_name(h) + " (" + std::to_string(r) + " 行后同价点平)";
 }
 
-std::string RowsOf(const std::string &level, int seg, int open) {
+std::string rows_of(const std::string &level, int seg, int open) {
   return level + " 层, " + (seg == 1 ? std::string("每天 1 行 (收盘)") : "竞价 " + std::to_string(open) + " + 连续 " + std::to_string(seg - open));
 }
 
@@ -173,7 +173,7 @@ bool gpu() { return factor::gpu::available(); }
 
 bool ready(const state::SharedData &data, const Scope &sc, bool gpu) {
   alpha::engine::FactorScope probe;
-  return alpha::engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
+  return alpha::engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
 }
 std::string hold_miss(const state::SharedData &data, const Scope &sc) {
   const std::vector<Choice> hs = holds(data, sc.level);

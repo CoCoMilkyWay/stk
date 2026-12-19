@@ -52,7 +52,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   want_.in = {account_->in(data), quote::foreign_in(x->extra.foreign)};
   if (data.task_state.ready() && (!sent_ || !(*sent_ == want_))) {
     sent_ = want_;
-    price_->Request(want_);
+    price_->request(want_);
   }
   ws.clear();
   const std::shared_ptr<const quote::PriceView> v = base::latest(*price_);

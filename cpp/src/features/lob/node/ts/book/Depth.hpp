@@ -24,10 +24,10 @@
 
 namespace features::node {
 
-template <size_t N_LEVELS = data::orders::LOB_DEPTH>
+template <size_t N_LEVELS = data::orders::kLobDepth>
 class Depth {
 public:
-  static constexpr float LIMIT_QTY = 1.0f; // 超限价位数量: 1股
+  static constexpr float kLimitQty = 1.0f; // 超限价位数量: 1股
 
   // 源层节点: 无标量输出口 (kCount = 0), 自持 4 组 N 个价位, 下游按 Depth.bid_qty 等直接引用
   enum Out : size_t { kCount = 0 };
@@ -49,8 +49,8 @@ public:
     const float limit_down = lim_dn - kPxEps;
 
     for (size_t i = 0; i < N_LEVELS; ++i) {
-      const lob::book::Level *bid_level = depth[data::orders::LOB_DEPTH + i];     // 买 i+1 价位
-      const lob::book::Level *ask_level = depth[data::orders::LOB_DEPTH - 1 - i]; // 卖 i+1 价位
+      const lob::book::Level *bid_level = depth[data::orders::kLobDepth + i];     // 买 i+1 价位
+      const lob::book::Level *ask_level = depth[data::orders::kLobDepth - 1 - i]; // 卖 i+1 价位
 
       float bp = lob.price_of(bid_level);
       float ap = lob.price_of(ask_level);
@@ -58,15 +58,15 @@ public:
       float aq = std::min(static_cast<float>(ask_level->net_quantity), 0.0f); // 负值
 
       if (bp > limit_up) [[unlikely]] {
-        bp = lim_up, bq = LIMIT_QTY;
+        bp = lim_up, bq = kLimitQty;
       } else if (bp < limit_down) [[unlikely]] {
-        bp = lim_dn, bq = LIMIT_QTY;
+        bp = lim_dn, bq = kLimitQty;
       }
 
       if (ap > limit_up) [[unlikely]] {
-        ap = lim_up, aq = -LIMIT_QTY;
+        ap = lim_up, aq = -kLimitQty;
       } else if (ap < limit_down) [[unlikely]] {
-        ap = lim_dn, aq = -LIMIT_QTY;
+        ap = lim_dn, aq = -kLimitQty;
       }
 
       bid_price[i] = bp;
@@ -90,6 +90,6 @@ private:
 };
 
 // ---- 节点实例 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
-#define NODE_Depth(N) N(Depth, (Depth<data::orders::LOB_DEPTH>), (tick_data, Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), onDepth)
+#define NODE_Depth(N) N(Depth, (Depth<data::orders::kLobDepth>), (tick_data, Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), onDepth)
 
 } // namespace features::node

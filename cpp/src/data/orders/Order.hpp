@@ -6,18 +6,18 @@
 
 namespace data::orders {
 
-inline constexpr size_t DEFAULT_ENCODER_ORDER_SIZE = 200000; // 逐笔合并(增删改成交), orders::Encoder 中间缓冲初始预留
+inline constexpr size_t kDefaultEncoderOrderSize = 200000; // 逐笔合并(增删改成交), orders::Encoder 中间缓冲初始预留
 
 // LimitOrderBook 委托表 (OrderTable) 初始预留: 槽数 = next_pow2(2 × 本值), 32 B/槽.
 //
 // 订单簿是每 worker 一个的复用工作区 (非每资产常驻, 见 features/compute/FeedLob.cpp), 所以
 // 按"最忙资产的单日逐笔数"奢侈预留 (每 worker 64MB, ×W 而非 ×A). 每日再按当日
 // 事件数 reserve_orders 收窄在用表长; 事件数超过预留时表会在空表状态下扩容 (不截断).
-inline constexpr size_t LOB_ORDER_CAPACITY = 1000000;
+inline constexpr size_t kLobOrderCapacity = 1000000;
 
 // LimitOrderBook
-inline constexpr size_t LOB_DEPTH = 30;                   // 维护的单侧档数
-inline constexpr uint32_t L2_MIN_TIME_INTERVAL_MS = 1000; // 有效 TOB 更新的最短间隔 (毫秒)
+inline constexpr size_t kLobDepth = 30;                // 维护的单侧档数
+inline constexpr uint32_t kL2MinTimeIntervalMs = 1000; // 有效 TOB 更新的最短间隔 (毫秒)
 
 // | Compressor name     | Ratio | Compression | Decompress |
 // |---------------------|-------|-------------|------------|
@@ -33,30 +33,30 @@ inline constexpr uint32_t L2_MIN_TIME_INTERVAL_MS = 1000; // 有效 TOB 更新�
 // | lzf 3.6 -1          | 2.077 | 410 MB/s    | 820 MB/s   |
 
 enum OrderType : uint8_t {
-  MAKER = 0,
-  CANCEL = 1,
-  TAKER = 3,
+  kMaker = 0,
+  kCancel = 1,
+  kTaker = 3,
 };
 
 enum OrderDirection : uint8_t {
-  BID = 0,
-  ASK = 1,
+  kBid = 0,
+  kAsk = 1,
 };
 
 enum MarketState : uint8_t {
-  CLOSED = 0,
-  OPENING_CALL_AUCTION = 1,
-  OPENING_MATCHING_PERIOD = 2,
-  CONTINUOUS_TRADING_MORNING = 3,
-  CONTINUOUS_TRADING_AFTERNOON = 4,
-  CLOSING_CALL_AUCTION = 5,
-  CLOSING_MATCHING_PERIOD = 6,
+  kClosed = 0,
+  kOpeningCallAuction = 1,
+  kOpeningMatchingPeriod = 2,
+  kContinuousTradingMorning = 3,
+  kContinuousTradingAfternoon = 4,
+  kClosingCallAuction = 5,
+  kClosingMatchingPeriod = 6,
 };
 
 enum ValidType : uint8_t {
-  ALL = 0,
-  DATA = 1,
-  DEPTH = 2, // depth valid ⊆ data valid
+  kValidAll = 0,
+  kValidData = 1,
+  kValidDepth = 2, // depth valid ⊆ data valid
 };
 
 // 时刻 tick: hour << 24 | minute << 16 | second << 8 | millisecond (10ms 单位).

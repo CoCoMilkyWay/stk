@@ -56,17 +56,17 @@ struct LaneDef {
   std::vector<ColRef> (*extra)(const Feature &, LibId main);
 };
 
-enum MinCol : size_t { MIN_TS = kKTs,
-                       MIN_OPEN = kKOpen,
-                       MIN_COUNT = kKCols };
+enum MinCol : size_t { kMinTs = kKTs,
+                       kMinOpen = kKOpen,
+                       kMinCount = kKCols };
 static_assert(kKHigh - kKOpen == OrderFlow::Min::kHigh && kKLow - kKOpen == OrderFlow::Min::kLow && kKClose - kKOpen == OrderFlow::Min::kClose, "开高低收: K 线列与 Min::Ohlc 同序");
-enum SecCol : size_t { SEC_TS = 0,
-                       SEC_COUNT };
-enum PickCol : size_t { PICK_RISK_WARN = 0,
-                        PICK_LIST_AGE,
-                        PICK_DELIST_AGE,
-                        PICK_INDUSTRY,
-                        PICK_COUNT };
+enum SecCol : size_t { kSecTs = 0,
+                       kSecCount };
+enum PickCol : size_t { kPickRiskWarn = 0,
+                        kPickListAge,
+                        kPickDelistAge,
+                        kPickIndustry,
+                        kPickCount };
 
 std::vector<ColRef> refs(const Feature &f, LibId lib, size_t level, std::initializer_list<const char *> codes) {
   std::vector<ColRef> out;
@@ -110,12 +110,12 @@ uint32_t ts_price_of(const Feature &feature, const std::vector<ColRef> &lines) {
 // 路表 + 主库 + 选中列 + A 轴 → 请求: 固定列在前, overlay (选中 + 尾挂) 在后; 尾部行 (各列按自己的层, 网格定行末对齐与开盘承接); 日轴 = 库集并集.
 // 库集未建 → false (不提交); 主库未建 → 退回 all 并丢 overlay (主库本就是 all 则不退)
 bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const std::vector<ColRef> &feats, std::vector<uint32_t> assets) {
-  assert(feats.size() <= orderflow::MAX_FEATURES);
+  assert(feats.size() <= orderflow::kMaxFeatures);
   const auto attempt = [&](LibId m, std::vector<ColRef> lines) {
     for (const ColRef &c : def.extra(f, m))
       if (std::ranges::find(lines, c) == lines.end())
         lines.push_back(c);
-    assert(lines.size() <= orderflow::MAX_LINES);
+    assert(lines.size() <= orderflow::kMaxLines);
     std::vector<ColRef> cols = def.fixed(f, m);
     req.spec.k0 = cols.size();
     req.spec.ts_price = ts_price_of(f, lines);
@@ -203,29 +203,29 @@ void emit_rows(const store::ReadPlan &plan, const store::RowPlane &p, size_t j, 
 // Sec 构建 (worker 私有常驻暂存): begin → 重放中逐快照 put (秒内覆盖写) + 逐有效秒 commit (调用方填好 cur) → end
 //   热力图价位下标 = 价位键 − base, 稠密 O(1)
 // ============================================================================
-constexpr float PRICE_SCALE = 100.0f;   // 价 → 价位键 (分)
-constexpr int32_t AMOUNT_ROUND = 1000;  // 热力图额取整 (元)
-constexpr double Y_MARGIN_RATIO = 0.20; // 初始 Y 视野余量 (占极值跨度)
-constexpr float AUTO_INK_RATIO = 0.60f; // 自动阈值目标: 着色价位秒 / 有量价位秒 (越大越密)
+constexpr float kPriceScale = 100.0f;  // 价 → 价位键 (分)
+constexpr int32_t kAmountRound = 1000; // 热力图额取整 (元)
+constexpr double kYMarginRatio = 0.20; // 初始 Y 视野余量 (占极值跨度)
+constexpr float kAutoInkRatio = 0.60f; // 自动阈值目标: 着色价位秒 / 有量价位秒 (越大越密)
 
-int price_key(float price) { return static_cast<int>(std::lround(price * PRICE_SCALE)); }
-int32_t round_amount(float amount) { return static_cast<int32_t>(std::round(amount / static_cast<float>(AMOUNT_ROUND))) * AMOUNT_ROUND; }
+int price_key(float price) { return static_cast<int>(std::lround(price * kPriceScale)); }
+int32_t round_amount(float amount) { return static_cast<int32_t>(std::round(amount / static_cast<float>(kAmountRound))) * kAmountRound; }
 
 struct SecBuild {
   using Sec = OrderFlow::Sec;
   using Heat = Sec::Heat;
   static constexpr uint32_t kNoLevel = UINT32_MAX;
   uint32_t base = 0;                              // 当日价位基准 (key = base + 价位下标)
-  std::vector<uint32_t> level_of;                 // [lob::book::PRICE_RANGE_SIZE] 价位下标 → levels 下标 (只在重放期有效)
+  std::vector<uint32_t> level_of;                 // [lob::book::kPriceRangeSize] 价位下标 → levels 下标 (只在重放期有效)
   std::vector<std::pair<int, int32_t>> prev, cur; // 上一提交秒 / 本秒全簿: (价位键升序, SIGNED 元, 非 0)
   size_t t_prev = 0;                              // 上一提交秒
 
   void begin(Sec &s, uint32_t base_) {
-    constexpr size_t T = orderflow::SEC_CAPACITY;
-    for (std::vector<double> *v : {&s.x, &s.mid, &s.best[OrderFlow::Bid], &s.best[OrderFlow::Ask], &s.ref, &s.matched, &s.imbalance})
+    constexpr size_t T = orderflow::kSecCapacity;
+    for (std::vector<double> *v : {&s.x, &s.mid, &s.best[OrderFlow::kBid], &s.best[OrderFlow::kAsk], &s.ref, &s.matched, &s.imbalance})
       v->reserve(T);
     base = base_;
-    level_of.assign(lob::book::PRICE_RANGE_SIZE, kNoLevel);
+    level_of.assign(lob::book::kPriceRangeSize, kNoLevel);
     prev.clear();
     cur.clear();
     t_prev = 0;
@@ -233,21 +233,21 @@ struct SecBuild {
 
   // 秒内覆盖写: 终值 = 秒末盘口 (分钟语义, 粒度换成秒)
   static void put(Sec &s, size_t t, float bid1, float ask1, float ref_price, float matched_amount, float imbalance_amount) {
-    assert(t < orderflow::SEC_CAPACITY && "秒下标越出日内");
+    assert(t < orderflow::kSecCapacity && "秒下标越出日内");
     const double td = static_cast<double>(t);
     if (s.x.empty() || s.x.back() != td) {
       assert((s.x.empty() || td > s.x.back()) && "秒须升序");
-      for (std::vector<double> *v : {&s.mid, &s.best[OrderFlow::Bid], &s.best[OrderFlow::Ask], &s.ref, &s.matched, &s.imbalance})
+      for (std::vector<double> *v : {&s.mid, &s.best[OrderFlow::kBid], &s.best[OrderFlow::kAsk], &s.ref, &s.matched, &s.imbalance})
         v->push_back(0.0);
       s.x.push_back(td);
     }
     const size_t r = s.size() - 1;
     // 竞价交叉秒: bid/ask/spread 无意义 → NaN 断线不画, mid = 预撮合参考价 (图1 mid 线在竞价段即预撮合曲线)
-    constexpr double NAN_D = std::numeric_limits<double>::quiet_NaN();
+    constexpr double kNanD = std::numeric_limits<double>::quiet_NaN();
     const bool crossed = ref_price > 0.0f;
     s.mid[r] = crossed ? static_cast<double>(ref_price) : 0.5 * (static_cast<double>(bid1) + static_cast<double>(ask1));
-    s.best[OrderFlow::Bid][r] = crossed ? NAN_D : static_cast<double>(bid1);
-    s.best[OrderFlow::Ask][r] = crossed ? NAN_D : static_cast<double>(ask1);
+    s.best[OrderFlow::kBid][r] = crossed ? kNanD : static_cast<double>(bid1);
+    s.best[OrderFlow::kAsk][r] = crossed ? kNanD : static_cast<double>(ask1);
     s.ref[r] = static_cast<double>(ref_price);
     s.matched[r] = static_cast<double>(matched_amount);
     s.imbalance[r] = static_cast<double>(imbalance_amount);
@@ -268,7 +268,7 @@ struct SecBuild {
       uint32_t &li = level_of[i];
       if (li == kNoLevel) {
         li = static_cast<uint32_t>(s.heat.levels.size());
-        s.heat.levels.push_back({static_cast<float>(key) / PRICE_SCALE, 0, {}});
+        s.heat.levels.push_back({static_cast<float>(key) / kPriceScale, 0, {}});
       }
       s.heat.levels[li].rects.push_back({t32, t32 + 1, amount});
     };
@@ -279,7 +279,7 @@ struct SecBuild {
     };
 
     // 时段边界 b ∈ (上一提交秒, t]: 在场价位于 b 断开重开 (段首零宽, 下面归并延长或弃) —— 矩形不跨段, 各段各自色系
-    for (const size_t b : orderflow::SEG_BOUNDS) {
+    for (const size_t b : orderflow::kSegBounds) {
       if (!(t_prev < b && b <= t))
         continue;
       const uint32_t b32 = static_cast<uint32_t>(b);
@@ -334,35 +334,35 @@ struct SecBuild {
   // 初始 Y 视野: bid/ask 极值 (bid <= mid <= ask, 不切掉 spread 边缘, 与图1 双击 fit 口径一致); 只统计连续竞价秒 ——
   // 竞价预撮合价可能摸涨跌停, 不应撑大初始视野 (当日只有竞价段快照才退回全时段)
   static void fit_view(Sec &s) {
-    constexpr double MAX = (std::numeric_limits<double>::max)(), LOW = std::numeric_limits<double>::lowest();
-    double lo_cont = MAX, hi_cont = LOW, lo_all = MAX, hi_all = LOW;
+    constexpr double kMax = (std::numeric_limits<double>::max)(), kLow = std::numeric_limits<double>::lowest();
+    double lo_cont = kMax, hi_cont = kLow, lo_all = kMax, hi_all = kLow;
     for (size_t i = 0; i < s.size(); ++i) {
       const bool crossed = s.ref[i] > 0.0;
-      const double lo = crossed ? s.mid[i] : s.best[OrderFlow::Bid][i];
-      const double hi = crossed ? s.mid[i] : s.best[OrderFlow::Ask][i];
+      const double lo = crossed ? s.mid[i] : s.best[OrderFlow::kBid][i];
+      const double hi = crossed ? s.mid[i] : s.best[OrderFlow::kAsk][i];
       lo_all = std::min(lo_all, lo);
       hi_all = std::max(hi_all, hi);
-      if (s.x[i] >= static_cast<double>(orderflow::SEG_PREOPEN_END) && s.x[i] < static_cast<double>(orderflow::SEG_AUCTION_CLOSE_BEGIN)) {
+      if (s.x[i] >= static_cast<double>(orderflow::kSegPreopenEnd) && s.x[i] < static_cast<double>(orderflow::kSegAuctionCloseBegin)) {
         lo_cont = std::min(lo_cont, lo);
         hi_cont = std::max(hi_cont, hi);
       }
     }
     const bool cont = lo_cont <= hi_cont;
     const double lo = cont ? lo_cont : lo_all, hi = cont ? hi_cont : hi_all;
-    const double margin = std::max((hi - lo) * Y_MARGIN_RATIO, 0.1);
+    const double margin = std::max((hi - lo) * kYMarginRatio, 0.1);
     s.y_lo = lo - margin;
     s.y_hi = hi + margin;
   }
 
   // 自动阈值 = 「价位·秒」权重下 log10(净额) 的上分位数:
   //   权重 w = 矩形持续秒数 (价位高恒 1 tick → w ∝ 该价位在图上的着色面积),
-  //   自高额 bin 向低累计到总权重的 AUTO_INK_RATIO 即停 → 着色面积 / 有量面积
+  //   自高额 bin 向低累计到总权重的 kAutoInkRatio 即停 → 着色面积 / 有量面积
   //   恒定, 故不同日/资产的色块浓度观感一致. 只计初始视野内的价位 (双击复位即此视野). 单趟 O(rect_count), 无分配.
   static float auto_threshold(const Sec &s) {
-    constexpr float THR_MIN = orderflow::HEATMAP_LOG_THR_MIN, STEP = orderflow::HEATMAP_LOG_THR_STEP;
-    constexpr size_t NBIN = orderflow::HEATMAP_LOG_THR_BINS;
-    const float min_amount = std::pow(10.0f, THR_MIN); // 低于滑条下限的价位永远不显示, 不计入总量
-    std::array<double, NBIN> hist{};
+    constexpr float kThrMin = orderflow::kHeatmapLogThrMin, kStep = orderflow::kHeatmapLogThrStep;
+    constexpr size_t kNbin = orderflow::kHeatmapLogThrBins;
+    const float min_amount = std::pow(10.0f, kThrMin); // 低于滑条下限的价位永远不显示, 不计入总量
+    std::array<double, kNbin> hist{};
     double total = 0.0;
     const auto [l0, l1] = s.heat.span(s.y_lo, s.y_hi);
     for (size_t l = l0; l < l1; ++l) {
@@ -370,25 +370,25 @@ struct SecBuild {
         const float a = std::abs(static_cast<float>(r.amount));
         if (a < min_amount)
           continue;
-        const size_t b = std::min(NBIN - 1, static_cast<size_t>((std::log10(a) - THR_MIN) / STEP));
+        const size_t b = std::min(kNbin - 1, static_cast<size_t>((std::log10(a) - kThrMin) / kStep));
         const double w = static_cast<double>(r.t1 - r.t0);
         hist[b] += w;
         total += w;
       }
     }
     if (total <= 0.0)
-      return orderflow::HEATMAP_LOG_THR_DEFAULT;
-    const double target = total * AUTO_INK_RATIO;
+      return orderflow::kHeatmapLogThrDefault;
+    const double target = total * kAutoInkRatio;
     double cum = 0.0;
     size_t bin = 0; // 累计不到目标 (ratio >= 1) 才落在下限
-    for (size_t i = NBIN; i-- > 0;) {
+    for (size_t i = kNbin; i-- > 0;) {
       cum += hist[i];
       if (cum >= target) {
         bin = i;
         break;
       }
     }
-    return THR_MIN + static_cast<float>(bin) * STEP; // 该 bin 下沿
+    return kThrMin + static_cast<float>(bin) * kStep; // 该 bin 下沿
   }
 };
 
@@ -403,8 +403,8 @@ class OrderFlowService::MinLane : public base::Service<MinLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_MinLane";
-  MinLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
-  ~MinLane() { Stop(); }
+  MinLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { start(); }
+  ~MinLane() { stop(); }
 
 private:
   static constexpr base::Phase kStart = base::Phase::Running;
@@ -429,8 +429,8 @@ class OrderFlowService::SecLane : public base::Service<SecLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_SecLane";
-  SecLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
-  ~SecLane() { Stop(); }
+  SecLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { start(); }
+  ~SecLane() { stop(); }
 
 private:
   struct Res {
@@ -454,8 +454,8 @@ class OrderFlowService::PickLane : public base::Service<PickLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_PickLane";
-  PickLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { Start(); }
-  ~PickLane() { Stop(); }
+  PickLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { start(); }
+  ~PickLane() { stop(); }
 
 private:
   static constexpr base::Phase kStart = base::Phase::Running;
@@ -475,10 +475,10 @@ private:
 OrderFlowService::OrderFlowService() = default;
 
 OrderFlowService::~OrderFlowService() {
-  Stop();
+  stop();
 }
 
-void OrderFlowService::Start(state::SharedData &data) {
+void OrderFlowService::start(state::SharedData &data) {
   if (min_)
     return;
   min_ = std::make_unique<MinLane>(data, target);
@@ -486,7 +486,7 @@ void OrderFlowService::Start(state::SharedData &data) {
   pick_ = std::make_unique<PickLane>(data, target);
 }
 
-void OrderFlowService::Stop() { // worker 析构即 Stop (join)
+void OrderFlowService::stop() { // worker 析构即 stop (join)
   min_.reset();
   sec_.reset();
   pick_.reset();
@@ -496,26 +496,26 @@ void OrderFlowService::Stop() { // worker 析构即 Stop (join)
 // Requests (GUI 线程; 最新覆盖旧的). A 轴: Min / Sec = 选中资产, Pick = 主库轴
 // ============================================================================
 
-void OrderFlowService::Request(const state::SharedData &data, uint32_t gen, const OrderFlow::MinKey &key) {
-  assert(min_ && "Request 先于 Start");
+void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::MinKey &key) {
+  assert(min_ && "request 先于 start");
   assert(std::ranges::all_of(key.feats, [](const ColRef &c) { return c.level >= L_1min; }) && "Min 网格 = L_1min, 细层列不进");
   RowReq req{.spec = {.gen = gen}};
   if (make(data.feature, req, kMinDef, kAllBar, key.feats, {static_cast<uint32_t>(key.asset)}))
-    min_->Request(std::move(req));
+    min_->request(std::move(req));
 }
 
-void OrderFlowService::Request(const state::SharedData &data, uint32_t gen, const OrderFlow::SecKey &key) {
-  assert(sec_ && "Request 先于 Start");
+void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::SecKey &key) {
+  assert(sec_ && "request 先于 start");
   RowReq req{.spec = {.gen = gen, .date = key.date}};
   if (make(data.feature, req, kSecDef, key.main, key.feats, {static_cast<uint32_t>(key.asset)}))
-    sec_->Request(std::move(req));
+    sec_->request(std::move(req));
 }
 
-void OrderFlowService::Request(const state::SharedData &data, uint32_t gen, const OrderFlow::PickKey &key) {
-  assert(pick_ && "Request 先于 Start");
+void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::PickKey &key) {
+  assert(pick_ && "request 先于 start");
   RowReq req{.spec = {.gen = gen, .date = key.date}};
   if (make(data.feature, req, kPickDef, key.main, {}, {}))
-    pick_->Request(std::move(req));
+    pick_->request(std::move(req));
 }
 
 // ============================================================================
@@ -523,11 +523,11 @@ void OrderFlowService::Request(const state::SharedData &data, uint32_t gen, cons
 // ============================================================================
 
 bool OrderFlowService::MinLane::run(RowReq &req) {
-  TraceN("OF_MinBegin");
+  TRACE_N("OF_MinBegin");
   OrderFlow::Min &out = of_.min;
   cur_ = std::move(req);
   const RowSpec &sp = cur_.spec;
-  assert(sp.date == 0 && sp.k0 == MIN_COUNT);
+  assert(sp.date == 0 && sp.k0 == kMinCount);
 
   // 此刻 GUI 请求代 == sp.gen, 发布代 == 旧代 → GUI 不读 min, dates / 数组可安全重建.
   // 日轴随库集: 库集变了 (或首次) 才重扫 (GUI 同一判据置 rescan, 期间不读 dates)
@@ -540,7 +540,7 @@ bool OrderFlowService::MinLane::run(RowReq &req) {
   read_.reset(cur_.scope, sp.plan, kDaysPerBatch, &cancel_);
 
   // OHLC 层: 行 m 跨网格行 [上一行末 + 1, 行末] → 画在中点; 半宽按每根跨的分钟数折
-  const size_t bar_lvl = sp.plan.cols[MIN_TS].level, R = level_valid_rows(bar_lvl), G = level_valid_rows(L_1min);
+  const size_t bar_lvl = sp.plan.cols[kMinTs].level, R = level_valid_rows(bar_lvl), G = level_valid_rows(L_1min);
   bar_x_.resize(R);
   for (size_t m = 0, lo = 0; m < R; ++m) {
     const size_t hi = level_row_of_sec(L_1min, level_end_sec(bar_lvl, m) - 1);
@@ -579,20 +579,20 @@ bool OrderFlowService::MinLane::run(RowReq &req) {
 }
 
 void OrderFlowService::MinLane::emit(const store::RowPlane &p, size_t b0, size_t bd) {
-  TraceN("OF_MinBatch");
+  TRACE_N("OF_MinBatch");
   OrderFlow::Min &out = of_.min;
   const RowSpec &sp = cur_.spec;
   for (size_t j = 0; j < bd; ++j) {
     const double x0 = OrderFlow::Min::day_x(b0 + j);
 
-    // OHLC: all Bar 库日 K (缺这天 = 门控哨兵, 无 K 线); 列 MIN_OPEN 起四列与 out.ohlc 同序
-    const feature_storage_t *ts = p.series(MIN_TS, 0, j);
+    // OHLC: all Bar 库日 K (缺这天 = 门控哨兵, 无 K 线); 列 kMinOpen 起四列与 out.ohlc 同序
+    const feature_storage_t *ts = p.series(kMinTs, 0, j);
     for (size_t m = 0; m < bar_x_.size(); ++m) {
       if (!has_data(ts[m]))
         continue;
       out.x.push_back(x0 + bar_x_[m]);
       for (size_t c = 0; c < out.ohlc.size(); ++c)
-        out.ohlc[c].push_back(static_cast<double>(p.series(MIN_OPEN + c, 0, j)[m]));
+        out.ohlc[c].push_back(static_cast<double>(p.series(kMinOpen + c, 0, j)[m]));
     }
 
     // 特征 overlay: X = 日起点 + 行末秒所在分钟 (尾部对齐; 不承接 → 开盘承接值是哨兵, 不落点)
@@ -613,13 +613,13 @@ void OrderFlowService::MinLane::publish(size_t b0, size_t bd) {
 // ============================================================================
 
 bool OrderFlowService::SecLane::run(RowReq &req) {
-  TraceN("OF_SecBuild");
+  TRACE_N("OF_SecBuild");
   if (!res_)
     res_.emplace();
   cur_ = std::move(req);
   const RowSpec &sp = cur_.spec;
   const store::ReadScope &scope = cur_.scope;
-  assert(sp.date != 0 && scope.axis.size() == 1 && sp.k0 == SEC_COUNT);
+  assert(sp.date != 0 && scope.axis.size() == 1 && sp.k0 == kSecCount);
   read_.reset(scope, sp.plan, 1, &cancel_);
 
   auto out = std::make_shared<OrderFlow::Sec>();
@@ -630,7 +630,7 @@ bool OrderFlowService::SecLane::run(RowReq &req) {
   // 特征列 (overlay 含尾挂 VWAP, 与盘口独立: 一次读计划, 与图2 同源; 盘口重放走日文件, 不受库轴约束, 上面照常构建)
   // 承接日 = 日轴上的前一日 (plan_day; 各源库当日已落盘才承接): 粗层开盘时的已知值 = 前日末行
   {
-    TraceN("OF_SecFeats");
+    TRACE_N("OF_SecFeats");
     if (!read_.now(sp.plan, store::plan_day(scope, sp.date), cancel_))
       return false;
   }
@@ -653,7 +653,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
     return;
   data::orders::FrameView view;
   {
-    TraceN("OF_Decode");
+    TRACE_N("OF_Decode");
     data::orders::DayReader rd(date); // 解出来的在工作区解码器缓冲里, fd 随即关掉
     view = res.rp.frame(rd, ref);
   }
@@ -678,12 +678,12 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
     b.commit(out, t);
   };
 
-  TraceN("OF_Replay");
+  TRACE_N("OF_Replay");
   size_t cur_sec = SIZE_MAX, t = 0;
   res.rp.replay(
       view, asset_idx, asset.exch,
       [&](int clock) {
-        t = clock == lob::book::Replay::kEnd ? SIZE_MAX : Clock_to_L_sec(clock); // 钳在 [0, 15300)
+        t = clock == lob::book::Replay::kEnd ? SIZE_MAX : clock_to_L_sec(clock); // 钳在 [0, 15300)
         if (t != cur_sec) {
           if (cur_sec != SIZE_MAX)
             commit(cur_sec); // 上一秒结束 (或收尾): 秒末终值全簿入热力图
@@ -712,10 +712,10 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
 // ============================================================================
 
 bool OrderFlowService::PickLane::run(RowReq &req) {
-  TraceN("OF_PickBuild");
+  TRACE_N("OF_PickBuild");
   cur_ = std::move(req);
   const RowSpec &sp = cur_.spec;
-  assert(sp.date != 0 && sp.k0 == PICK_COUNT && sp.plan.n() == PICK_COUNT);
+  assert(sp.date != 0 && sp.k0 == kPickCount && sp.plan.n() == kPickCount);
   read_.reset(cur_.scope, sp.plan, 1, &cancel_);
   if (!read_.now(sp.plan, store::plan_day(cur_.scope, sp.date), cancel_))
     return false;
@@ -727,22 +727,22 @@ bool OrderFlowService::PickLane::run(RowReq &req) {
   out->meta.assign(data_.asset.items.size(), OrderFlow::Pick::Meta{});
 
   const store::RowPlane &p = read_.stream.front();
-  const PoolAxis &axis = cur_.scope.axis;
+  const data::fundamental::PoolAxis &axis = cur_.scope.axis;
   for (size_t a = 0; a < axis.size(); ++a) {
-    if (!present(p.carry(PICK_LIST_AGE, a, 0)))
+    if (!present(p.carry(kPickListAge, a, 0)))
       continue;
     OrderFlow::Pick::Meta &meta = out->meta[axis.global(a)];
     meta.has_data = true;
 
-    const float rw = static_cast<float>(p.carry(PICK_RISK_WARN, a, 0));
+    const float rw = static_cast<float>(p.carry(kPickRiskWarn, a, 0));
     meta.risk_warn = (rw >= 0.0f && rw <= 3.0f) ? static_cast<uint8_t>(std::lround(rw)) : 0;
 
-    const float ind = static_cast<float>(p.carry(PICK_INDUSTRY, a, 0));
-    meta.industry_l1 = (ind >= 0.0f && ind < static_cast<float>(data::fundamental::SW2021_L1_COUNT)) ? static_cast<uint8_t>(std::lround(ind)) : 0;
+    const float ind = static_cast<float>(p.carry(kPickIndustry, a, 0));
+    meta.industry_l1 = (ind >= 0.0f && ind < static_cast<float>(data::fundamental::kSw2021L1Count)) ? static_cast<uint8_t>(std::lround(ind)) : 0;
 
     // list_age/delist_age: 非 NaN = 已上市/已退市 (>= 0 日历日), NaN = 未发生
-    const bool listed = !std::isnan(static_cast<float>(p.carry(PICK_LIST_AGE, a, 0)));
-    const bool delisted = !std::isnan(static_cast<float>(p.carry(PICK_DELIST_AGE, a, 0)));
+    const bool listed = !std::isnan(static_cast<float>(p.carry(kPickListAge, a, 0)));
+    const bool delisted = !std::isnan(static_cast<float>(p.carry(kPickDelistAge, a, 0)));
     meta.listing = delisted ? 1 : (listed ? 0 : -1);
   }
 

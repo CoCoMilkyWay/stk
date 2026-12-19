@@ -34,7 +34,7 @@
 #include <cmath>
 #include <vector>
 
-namespace factor::ts {
+namespace factor::ts::stream {
 
 // =========================== 节一: POINT (无状态) ===========================
 
@@ -552,4 +552,4 @@ using TsWMeanCum = Expand<core::WMean>;
 using TsWMeanRoll = Roll<core::WMean>;
 using TsLinFix = LinFix;
 
-} // namespace factor::ts
+} // namespace factor::ts::stream

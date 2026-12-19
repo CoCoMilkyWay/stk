@@ -1,6 +1,6 @@
 // LiveFactor — 实盘因子 (Live → Board 各因子缓冲本的来源): 一池所选组合在今日盘中的打分与各权重的调仓名单; 回测因子引擎的同一份件, 只差源与调度
 //   一池一份 LivePool, 池的 Bar 库由日内特征库 intraday::Bar (features/intraday/Bar.hpp) 逐分钟推进; 所选组合在该池的条目全部登记进来:
-//     条目 = ResolvePortfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
+//     条目 = resolve_portfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
 //     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
 //     平面 = 尾窗 W 日 (库日期轴 + 临时整日的末 W 日) + 今日已收行 拼成 [W · seg + 已收][A] (算子因果: 只走到末收行, 今日未收的行不占算力);
 //       W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行)

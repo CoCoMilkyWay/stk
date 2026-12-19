@@ -391,15 +391,15 @@ void render_date_table(const char *table_id, const asset::Asset &asset, DateTabl
 
 } // namespace
 
-state::TaskStatus EncodeStatus(const app::DataHub &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
+state::TaskStatus encode_status(const app::DataHub &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service) {
   if (encode_service.cancelling())
     return {state::TaskStatus::Kind::Busy, "cancelling"};
   if (encode_service.busy())
-    return state::ProgressStatus(encode_service, "encoding");
+    return state::progress_status(encode_service, "encoding");
   if (sm.encoding())
     return {state::TaskStatus::Kind::Busy, "encoding"};
   if (scan_service.busy())
-    return state::ProgressStatus(scan_service, "scanning");
+    return state::progress_status(scan_service, "scanning");
   if (sm.scanning())
     return {state::TaskStatus::Kind::Busy, "scanning"};
   switch (sm.get_state().coverage.status) {
@@ -416,8 +416,8 @@ state::TaskStatus EncodeStatus(const app::DataHub &sm, const app::EncodeService 
   return {};
 }
 
-void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service, app::ArchiveService &file_check_service,
-                     const app::ScanService &scan_service, EncodeState &state, asset::Asset &asset) {
+void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_service, app::ArchiveService &file_check_service,
+                       const app::ScanService &scan_service, TabEncodeState &state, asset::Asset &asset) {
   if (auto r = file_check_service.handoff.take())
     state.file_check = std::move(*r);
 
@@ -476,12 +476,12 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
 
     ImGui::BeginDisabled(file_check_running);
     if (kit::primary(file_check_running && !file_repair_running ? "核验中…" : "核验", kit::btn_size()))
-      file_check_service.Request({app::ArchiveOp::Check, asset.archive.path, {}});
+      file_check_service.request({app::ArchiveOp::Check, asset.archive.path, {}});
     ImGui::SameLine();
     ImGui::BeginDisabled(repairable == 0);
     const std::string repair_label = file_repair_running ? "修复中…" : "修复 " + std::to_string(repairable);
     if (kit::tone((repair_label + "###FileRepair").c_str(), theme::kWarn, kit::btn_size()))
-      file_check_service.Request({app::ArchiveOp::Repair, asset.archive.path, file_check_result.findings});
+      file_check_service.request({app::ArchiveOp::Repair, asset.archive.path, file_check_result.findings});
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -501,8 +501,8 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
 
     // 状态一行说完, 解释挂在 hover 上 —— 这些说明每次都一样, 常驻会把
     // 下面的表挤下去
-    const state::TaskStatus status = EncodeStatus(sm, encode_service, scan_service);
-    ImGui::TextColored(kit::StatusColor(status.kind), "%s", status.text.c_str());
+    const state::TaskStatus status = encode_status(sm, encode_service, scan_service);
+    ImGui::TextColored(kit::status_color(status.kind), "%s", status.text.c_str());
     if (!sm.scanning() && !sm.encoding()) {
       const char *hint = "";
       switch (check_result.status) {
@@ -524,7 +524,7 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
 
       if (check_result.status == app::CoverageStatus::NoData) {
         ImGui::SameLine();
-        ImGui::TextColored(kit::StatusColor(status.kind), "— %s", check_result.error_message.c_str());
+        ImGui::TextColored(kit::status_color(status.kind), "— %s", check_result.error_message.c_str());
       }
 
       // orders 有缺的天就给覆盖进度与明细: 待编 (黄) 与无源缺口 (灰, 只提示)
@@ -535,9 +535,9 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
                     check_result.required_dates,
                     100.0 * check_result.orders_coverage / check_result.required_dates);
         ImGui::SameLine(0.0f, kit::em(1.5f));
-        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "待编 %zu 天", check_result.pending.size());
+        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "待编 %zu 天", check_result.pending.size());
         ImGui::SameLine(0.0f, kit::em(0.75f));
-        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "无源 %zu 天", check_result.gaps.size());
+        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "无源 %zu 天", check_result.gaps.size());
 
         ImGui::SameLine(0.0f, kit::em(1.5f));
         if (kit::toggle_button("日期", state.show_missing_details))
@@ -545,9 +545,9 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
         if (state.show_missing_details) {
           kit::begin_panel("MissingDates", kit::Tone::Mid, ImVec2(0, kit::em(6.0f)));
           for (const auto &date : check_result.pending)
-            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s  (待编)", base::dense(date).c_str());
+            ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s  (待编)", base::dense(date).c_str());
           for (const auto &date : check_result.gaps)
-            ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "%s  (无源)", base::dense(date).c_str());
+            ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "%s  (无源)", base::dense(date).c_str());
           kit::end_panel();
         }
       }
@@ -578,7 +578,7 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
       const bool cancelling = encode_service.cancelling();
       ImGui::BeginDisabled(cancelling);
       if (kit::tone(cancelling ? "停止中…" : "停止", theme::kBad, kit::btn_size()))
-        encode_service.RequestCancel();
+        encode_service.request_cancel();
       ImGui::EndDisabled();
       ImGui::SameLine();
       ImGui::TextColored(theme::kWarn, "编码中…");
@@ -609,7 +609,7 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
       ImGui::TextDisabled("·");
       ImGui::SameLine();
 
-      kit::TextPhase(encode_service.phase.load(std::memory_order_acquire));
+      kit::text_phase(encode_service.phase.load(std::memory_order_acquire));
     }
 
     ImGui::Unindent();
@@ -738,7 +738,7 @@ void RenderTabEncode(const app::DataHub &sm, app::EncodeService &encode_service,
       const bool cancelling = encode_service.cancelling();
       ImGui::BeginDisabled(cancelling);
       if (kit::tone(cancelling ? "停止中…" : "停止", theme::kBad, kit::btn_size()))
-        encode_service.RequestCancel();
+        encode_service.request_cancel();
       ImGui::EndDisabled();
 
       ImGui::End();

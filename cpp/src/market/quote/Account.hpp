@@ -37,19 +37,19 @@ namespace market::quote {
 
 // ---- 输入 (价格库请求的账户侧; ⇄ ForeignIn) ----
 struct AccountIn {
-  uint64_t ledger = 0;      // 账本代 (live::flows::generation)
-  live::account::Spot spot; // 库轴外持仓 (ETF / LOF) 的券商现价, 记于今日
-  rule::Fee fee;            // 税佣费率 (Config::fee)
+  uint64_t ledger = 0;  // 账本代 (live::flows::generation)
+  live::nav::Spot spot; // 库轴外持仓 (ETF / LOF) 的券商现价, 记于今日
+  rule::Fee fee;        // 税佣费率 (Config::fee)
   bool operator==(const AccountIn &) const = default;
 };
 
 // ---- 持仓 ----
 // 一只持仓 = 回放的持仓 (流水代码 / 股 / 计价: 券商现价 / 回放末日收盘) + 全局 id (Ref::kNone = 资产轴外, 如 ETF / LOF)
-struct Holding : live::account::Hold {
+struct Holding : live::nav::Hold {
   uint32_t id = Ref::kNone;
   bool operator==(const Holding &) const = default;
 };
-Holding holding(live::account::Hold h); // 按流水代码在资产轴上查 id
+Holding holding(live::nav::Hold h); // 按流水代码在资产轴上查 id
 // 账户的持仓 (AccountHub 给; 不可变, 持仓 / 成交一变才换): 券商实时持仓 (信用账户读到) 优先, 否则回放末日收后持仓 (Equity::hold);
 //   净资产 net 计于各只的计价 px; 此刻 = net + 资产轴上有当日的各只 股 × (当日收 − px) (行情的账户当日 / Market 账户行同一份)
 struct Holdings {
@@ -88,7 +88,7 @@ static_assert(kSlots / 2 % kBinSlots[kBinDay] == 0 && kBinSlots[kBinDay] % kBinS
 // t 的各点 (任意档) 按 span 槽一档重聚合
 Trades rebin(const Trades &t, int span);
 // 一笔成交 → 日内回推的成交: 槽 = 所在分钟根 (竞价并入首根), 至多到 last (券商时钟领先新浪也算已发生); 税佣按费率 fee 估 (live::fee; = Config::fee)
-live::account::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fee);
+live::nav::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fee);
 // d 日的一笔成交 → 成交点 (一分钟一档)
 TradeMark mark_of(base::Ymd d, const live::Fill &x);
 
@@ -108,13 +108,13 @@ struct EquityDay {
   double base = 0, pnl = 0;
 };
 // 回放末日净值 / 其后账本里的外部进出 / 回放各日外部进出之和 (累计净转入) / 末日收后持仓 / 逐日基数与累计真实盈亏 (非空) / 回放各日的历史成交点;
-//   账户全史 = 时间加权指数 (前收 = 前一日指数, 恒带分钟); 当日 = 末日指数 × growth(nav, 净资产_s, 进出) (account::intraday)
+//   账户全史 = 时间加权指数 (前收 = 前一日指数, 恒带分钟); 当日 = 末日指数 × growth(nav, 净资产_s, 进出) (nav::intraday)
 struct Equity {
   double nav = 0, after = 0, in = 0;
   std::vector<Holding> hold; // 计价 = 末日收盘
   std::vector<EquityDay> days;
   Trades trades; // 一分钟一档
-  // 当日的外部进出 (同 account::growth: 券商持仓计入末日后进出 after, 回放持仓不计) / 资金基数
+  // 当日的外部进出 (同 nav::growth: 券商持仓计入末日后进出 after, 回放持仓不计) / 资金基数
   double today_flow(bool broker) const { return broker ? after : 0.0; }
   double today_base(bool broker) const { return fund_base(nav, today_flow(broker)); }
   // 此刻净资产: 当日接上 (y = 接上的当日; 空 = 未接) 且有持仓 = 持仓 × 当日 (Holdings::now), 否则回放末日净值
@@ -151,8 +151,8 @@ inline std::optional<EquityWalk> equity_walk(const Equity *eq, const Holdings *h
 // 一只当日的根 (日根 ref = 前收 + 分钟根; 指针用到下次调用为止); nullptr = 无 (该只不动)
 using DayOf = std::function<const Day *(const std::string &code)>;
 // 账户一日 d (前一日净值 nav0 / 指数 idx0 = 本日前收) 的槽 [0, n): 持仓 d.hold 按 of 的分钟收计价, 槽晚于 s 的成交 trades 退回,
-//   点位 = idx0 × growth(nav0, nav_s, d.flow) (account::intraday)
-Day day_of(const live::account::Day &d, double nav0, double idx0, std::span<const live::account::Trade> trades, size_t n, const DayOf &of);
+//   点位 = idx0 × growth(nav0, nav_s, d.flow) (nav::intraday)
+Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const live::nav::Trade> trades, size_t n, const DayOf &of);
 
 // ---- 全史 (价格库 worker; ⇄ foreign_history) ----
 // minutes(全局 id, 自日脊第 from 日, out) = 个股连分钟的全史 (价格库给; 无 → false)

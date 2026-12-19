@@ -16,26 +16,26 @@
 // ============================================================================
 namespace shell::gui::iconbar::config {
 // 刷新间隔
-constexpr int UPDATE_INTERVAL_MS = 500; // CPU / 内存刷新间隔
+constexpr int kUpdateIntervalMs = 500; // CPU / 内存刷新间隔
 
 // 平滑
-constexpr int SMOOTHING_WINDOW_MS = 2000; // 2 秒平滑窗 (2s / 500ms = 4 个样本)
-constexpr int HISTORY_SIZE = SMOOTHING_WINDOW_MS / UPDATE_INTERVAL_MS;
-constexpr std::chrono::seconds NET_INTERVAL{5};
+constexpr int kSmoothingWindowMs = 2000; // 2 秒平滑窗 (2s / 500ms = 4 个样本)
+constexpr int kHistorySize = kSmoothingWindowMs / kUpdateIntervalMs;
+constexpr std::chrono::seconds kNetInterval{5};
 
 // 着色阈值
 namespace thresholds {
 // CPU (%)
-constexpr float CPU_GREEN = 50.0f;
-constexpr float CPU_YELLOW = 80.0f;
+constexpr float kCpuGreen = 50.0f;
+constexpr float kCpuYellow = 80.0f;
 
 // 内存 (%)
-constexpr float MEM_GREEN = 70.0f;
-constexpr float MEM_YELLOW = 90.0f;
+constexpr float kMemGreen = 70.0f;
+constexpr float kMemYellow = 90.0f;
 
 // FPS
-constexpr float FPS_GREEN = 55.0f;
-constexpr float FPS_YELLOW = 30.0f;
+constexpr float kFpsGreen = 55.0f;
+constexpr float kFpsYellow = 30.0f;
 } // namespace thresholds
 } // namespace shell::gui::iconbar::config
 
@@ -51,17 +51,17 @@ public:
 
   void push(float value) {
     samples[index] = value;
-    index = (index + 1) % config::HISTORY_SIZE;
+    index = (index + 1) % config::kHistorySize;
     float sum = 0.0f;
     for (float sample : samples)
       sum += sample;
-    average = sum / config::HISTORY_SIZE;
+    average = sum / config::kHistorySize;
   }
 
   float average;
 
 private:
-  std::array<float, config::HISTORY_SIZE> samples = {};
+  std::array<float, config::kHistorySize> samples = {};
   int index = 0;
 };
 
@@ -76,15 +76,15 @@ private:
   int frame_count = 0;
 
   using NetworkStatus = app::NetworkService::Status;
-  app::NetworkService net{config::NET_INTERVAL};
+  app::NetworkService net{config::kNetInterval};
 
 public:
   explicit Panel(const char *backend) : last_update(std::chrono::steady_clock::now()), backend(backend) {}
   const char *backend;
 
   // 一排小胶囊 (网络 / CPU / 内存 / 帧率): 各一枚圆角淡底, 名淡、值按阈值着色; 底画在字下 (两层绘制通道)
-  void Draw() {
-    UpdateMetrics();
+  void draw() {
+    update_metrics();
     ImDrawList *dl = ImGui::GetWindowDrawList();
     dl->ChannelsSplit(2);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
@@ -101,26 +101,26 @@ public:
       dl->ChannelsSetCurrent(0);
       dl->AddRectFilled(ImVec2(a.x - pad, a.y), ImVec2(b.x + pad, b.y), ImGui::GetColorU32(kit::theme::kFrame), (b.y - a.y) * 0.5f);
     };
-    chip(true, [&] { DrawNetworkIcon(); });
-    chip(false, [&] { DrawCPUIcon(); });
-    chip(false, [&] { DrawMemoryIcon(); });
-    chip(false, [&] { DrawFPSIcon(); });
+    chip(true, [&] { draw_network_icon(); });
+    chip(false, [&] { draw_cpu_icon(); });
+    chip(false, [&] { draw_memory_icon(); });
+    chip(false, [&] { draw_fps_icon(); });
     ImGui::PopStyleVar();
     dl->ChannelsMerge();
   }
 
 private:
-  void UpdateMetrics() {
+  void update_metrics() {
     ++frame_count;
 
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update);
-    if (elapsed.count() < config::UPDATE_INTERVAL_MS)
+    if (elapsed.count() < config::kUpdateIntervalMs)
       return;
 
     // 与 Tools → System 页共用同一次采样; 面板开着时它已经按 100ms 刷过了, 这里直接读结果
     sysmon::Monitor &monitor = sysmon::Monitor::instance();
-    monitor.poll(sysmon::Scope::Basic, std::chrono::milliseconds(config::UPDATE_INTERVAL_MS));
+    monitor.poll(sysmon::Scope::Basic, std::chrono::milliseconds(config::kUpdateIntervalMs));
     const sysmon::Sample &sample = monitor.sample();
 
     fps.push(static_cast<float>(frame_count) * 1000.0f / static_cast<float>(elapsed.count()));
@@ -138,7 +138,7 @@ private:
   // "越低越好"型指标 (CPU / 内存占用) 的统一画法: 名淡 + 值着档色; 悬停 = 读数卡 (标题 · 明细 · 档位注)
   // 明细走回调而不是现成的字符串: 不悬停时一个字节都不用格式化。
   template <typename DetailFn>
-  static void DrawUsageIcon(const char *prefix, const char *title, float value, float ok_below, float warn_below, DetailFn &&detail) {
+  static void draw_usage_icon(const char *prefix, const char *title, float value, float ok_below, float warn_below, DetailFn &&detail) {
     ImGui::TextDisabled("%s", prefix);
     ImGui::SameLine(0, 0);
     ImGui::TextColored(grade(value, ok_below, warn_below), "%2.0f", std::min(value, 99.0f));
@@ -149,26 +149,26 @@ private:
     }
   }
 
-  void DrawCPUIcon() {
-    DrawUsageIcon("C ", "CPU 占用", cpu.average, config::thresholds::CPU_GREEN, config::thresholds::CPU_YELLOW, [](kit::Card &c) {
+  void draw_cpu_icon() {
+    draw_usage_icon("C ", "CPU 占用", cpu.average, config::thresholds::kCpuGreen, config::thresholds::kCpuYellow, [](kit::Card &c) {
       const sysmon::StaticInfo &info = sysmon::Monitor::instance().info();
       c.row("核数", base::strf("%d 逻辑 / %d 物理", info.logical_cores, info.physical_cores)).row("型号", info.cpu_model);
     });
   }
 
-  void DrawMemoryIcon() {
-    DrawUsageIcon("M ", "内存占用", mem.average, config::thresholds::MEM_GREEN, config::thresholds::MEM_YELLOW, [](kit::Card &c) {
+  void draw_memory_icon() {
+    draw_usage_icon("M ", "内存占用", mem.average, config::thresholds::kMemGreen, config::thresholds::kMemYellow, [](kit::Card &c) {
       const sysmon::Monitor &monitor = sysmon::Monitor::instance();
-      constexpr double GB = 1024.0 * 1024.0 * 1024.0;
-      c.row("已用", base::strf("%.1f / %.0f GB", monitor.sample().mem_used_bytes / GB, monitor.info().ram_total_bytes / GB));
+      constexpr double kGb = 1024.0 * 1024.0 * 1024.0;
+      c.row("已用", base::strf("%.1f / %.0f kGb", monitor.sample().mem_used_bytes / kGb, monitor.info().ram_total_bytes / kGb));
     });
   }
 
-  void DrawNetworkIcon() {
+  void draw_network_icon() {
     const NetworkStatus status = net.status();
-    ImGui::TextColored(StatusColor(status), "NET");
+    ImGui::TextColored(status_color(status), "NET");
     if (ImGui::IsItemHovered()) {
-      kit::Card card{base::strf("网络 %s", StatusName(status))};
+      kit::Card card{base::strf("网络 %s", status_name(status))};
       for (size_t i = 0; i < app::kNetTargets.size(); ++i) {
         const app::NetTarget &t = app::kNetTargets[i];
         const int ping = net.ping[i].load(std::memory_order_relaxed);
@@ -181,25 +181,25 @@ private:
     }
   }
 
-  void DrawFPSIcon() {
+  void draw_fps_icon() {
     using namespace config::thresholds;
     // FPS 与占用率相反: 越高越好, 档色按负值走同一个 grade
     ImGui::TextDisabled("F ");
     ImGui::SameLine(0, 0);
-    ImGui::TextColored(grade(-fps.average, -FPS_GREEN, -FPS_YELLOW), "%2.0f", std::min(fps.average, 99.0f));
+    ImGui::TextColored(grade(-fps.average, -kFpsGreen, -kFpsYellow), "%2.0f", std::min(fps.average, 99.0f));
     if (ImGui::IsItemHovered())
       kit::Card{base::strf("帧率 %.1f (2 秒均)", fps.average)}
           .row("窗口", base::strf("%.0f × %.0f · %s", ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y, backend))
-          .row("目标帧率", base::strf("%.1f", TARGET_FPS))
-          .row("事件提帧", HIGH_FPS_ON_EVENTS ? "开" : "关")
-          .row("垂直同步", VSYNC_ENABLE ? "开" : "关")
-          .note(base::strf("绿 ≥ %.0f  ·  黄 %.0f–%.0f  ·  红 < %.0f", FPS_GREEN, FPS_YELLOW, FPS_GREEN, FPS_YELLOW))
+          .row("目标帧率", base::strf("%.1f", kTargetFps))
+          .row("事件提帧", kHighFpsOnEvents ? "开" : "关")
+          .row("垂直同步", kVsyncEnable ? "开" : "关")
+          .note(base::strf("绿 ≥ %.0f  ·  黄 %.0f–%.0f  ·  红 < %.0f", kFpsGreen, kFpsYellow, kFpsGreen, kFpsYellow))
           .note("改配置: cpp/src/shell/gui/Frame.hpp")
           .show();
   }
 
   // 网络档: 好 绿 / 一般 黄 / 差 橙 (提醒与坏的中点) / 离线 红 / 未知 淡
-  static ImVec4 StatusColor(NetworkStatus status) {
+  static ImVec4 status_color(NetworkStatus status) {
     using namespace kit::theme;
     switch (status) {
     case NetworkStatus::Good:
@@ -214,7 +214,7 @@ private:
       return kDim;
     }
   }
-  static const char *StatusName(NetworkStatus status) {
+  static const char *status_name(NetworkStatus status) {
     switch (status) {
     case NetworkStatus::Good:
       return "良好";
@@ -235,19 +235,19 @@ static Panel *g_icon_bar = nullptr;
 
 } // namespace
 
-void Init(const char *backend) {
+void init(const char *backend) {
   if (!g_icon_bar) {
     g_icon_bar = new Panel(backend);
   }
 }
 
-void Draw() {
+void draw() {
   if (g_icon_bar) {
-    g_icon_bar->Draw();
+    g_icon_bar->draw();
   }
 }
 
-void Cleanup() {
+void cleanup() {
   if (g_icon_bar) {
     delete g_icon_bar;
     g_icon_bar = nullptr;

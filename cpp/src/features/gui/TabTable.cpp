@@ -38,7 +38,7 @@ using Cell = app::Preview::Cell;
 // Cat2: 人工赋值 / 按预览账目探测 (features/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
 static constexpr const char *kCat2Unknown = "?";
 
-const char *EffectiveCat2(const ColMeta &f, const Cell &cell) {
+const char *effective_cat2(const ColMeta &f, const Cell &cell) {
   const char *c = cat2_of(f, cell.integrity);
   return c ? c : kCat2Unknown;
 }
@@ -47,7 +47,7 @@ const char *EffectiveCat2(const ColMeta &f, const Cell &cell) {
 static std::span<const char *const> cat2_items() {
   static const std::vector<const char *> v = [] {
     std::vector<const char *> out(std::begin(kCat2Names), std::end(kCat2Names));
-    for (size_t tier = 0; tier < TIER_COUNT; ++tier)
+    for (size_t tier = 0; tier < kTierCount; ++tier)
       for (const char *t : meta::categories_l2(static_cast<TierId>(tier)))
         if (std::strcmp(t, kCat2Auto) != 0 && std::none_of(out.begin(), out.end(), [&](const char *u) { return std::strcmp(u, t) == 0; }))
           out.push_back(t);
@@ -75,11 +75,11 @@ static void filter_rows(const Feature &feature, const app::Preview &pv, std::vec
   const auto &features = feature.meta().features[sel.selected_level];
   out.clear();
   for (size_t i = 0; i < features.size(); ++i)
-    if (passes(sel, features[i], EffectiveCat2(features[i], pv.cell(sel.tier, sel.selected_level, i))))
+    if (passes(sel, features[i], effective_cat2(features[i], pv.cell(sel.tier, sel.selected_level, i))))
       out.push_back(static_cast<int>(i));
 }
 
-void FilteredFeatureIndices(const Feature &feature, const app::Preview &pv, std::vector<int> &out) {
+void filtered_feature_indices(const Feature &feature, const app::Preview &pv, std::vector<int> &out) {
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   filter_rows(feature, pv, out);
 }
@@ -405,7 +405,7 @@ static Row make_row(const Feature &feature, const app::Preview &pv, ColRef ref, 
   assert(ref.col < m.features[ref.level].size() && m.deps[ref.level].size() == m.features[ref.level].size());
   const ColMeta &f = m.features[ref.level][ref.col];
   const Cell &cell = pv.cell(ref);
-  return {ref, f, m.deps[ref.level][ref.col], cell, EffectiveCat2(f, cell), sel};
+  return {ref, f, m.deps[ref.level][ref.col], cell, effective_cat2(f, cell), sel};
 }
 
 static void text_tip(const char *text, const char *tip) {
@@ -450,7 +450,7 @@ static void draw_stat(const Row &r) {
       ImGui::SameLine(0, 0);
     }
     base::fmt_width(s, sizeof(s), pct[k], 3, /*fixed_zero_ok=*/true); // 百分比有界 [0,100]: 小量显示 "0.0", 不走 SI
-    ImGui::TextColored(k == 2 ? GetZeroPctColor(pct[k]) : GetNanInfPctColor(pct[k]), "%s", s);
+    ImGui::TextColored(k == 2 ? zero_pct_color(pct[k]) : nan_inf_pct_color(pct[k]), "%s", s);
   }
   ImGui::SameLine(0, 0);
   ImGui::TextUnformatted("%");
@@ -469,7 +469,7 @@ static void draw_range(const Row &r) {
   char s[4][8];
   for (size_t k = 0; k < v.size(); ++k)
     base::fmt_width(s[k], sizeof(s[k]), v[k], 4);
-  ImGui::TextColored(GetMinMaxColor(std::max(std::fabs(v[0]), std::fabs(v[3]))), "%s %s %s %s", s[0], s[1], s[2], s[3]);
+  ImGui::TextColored(min_max_color(std::max(std::fabs(v[0]), std::fabs(v[3]))), "%s %s %s %s", s[0], s[1], s[2], s[3]);
   if (ImGui::IsItemHovered())
     kit::tip("min %.4g  -1sd %.4g  +1sd %.4g  max %.4g\nmean %.4g  sd %.4g  n %llu",
              v[0], v[1], v[2], v[3], c.mean, c.sd, static_cast<unsigned long long>(c.n));
@@ -486,7 +486,7 @@ static bool spark_visible(ImVec2 size) {
 // Dist 列: PDF 迷你图 (worker 已截尾并含住 0, 全表同口径可比; 以 0 为界 x > 0 红 / x < 0 绿) + hover 放大
 static void draw_dist(const Row &r) {
   const Cell &c = r.cell;
-  const ImVec2 size(spark_width(), ImGui::GetTextLineHeight());
+  const ImVec2 size(kit::spark_width(), ImGui::GetTextLineHeight());
   if (c.pdf_n < 2) {
     ImGui::TextDisabled("—");
     return;
@@ -495,11 +495,11 @@ static void draw_dist(const Row &r) {
     return;
   const float *xs = c.pdf_x.data(), *ys = c.pdf_y.data();
   const int n = static_cast<int>(c.pdf_n);
-  if (!sparkline(xs, ys, n, size, kit::kUp, &kit::kDn))
+  if (!kit::sparkline(xs, ys, n, size, kit::kUp, &kit::kDn))
     return;
   ImGui::BeginTooltip();
   ImGui::Text("%s  平均分布 (n = %llu)", r.f.code, static_cast<unsigned long long>(c.n));
-  if (ImPlot::BeginPlot("##pv_pdf", spark_tip_size(), ImPlotFlags_NoLegend)) {
+  if (ImPlot::BeginPlot("##pv_pdf", kit::spark_tip_size(), ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(nullptr, "pdf", 0, ImPlotAxisFlags_AutoFit);           // 点列已裁到域内, y 直接 AutoFit
     ImPlot::SetupAxisLimits(ImAxis_X1, xs[0], xs[n - 1], ImPlotCond_Always); // 与迷你图同域
     // 跨 0 的那段两色各画一次 (重叠一段, 视觉无碍), 与迷你图着色一致
@@ -533,7 +533,7 @@ static ImU32 psd_color(float v) {
 
 static void draw_psd(const Row &r) {
   const Cell &c = r.cell;
-  const ImVec2 size(spark_width(), ImGui::GetTextLineHeight());
+  const ImVec2 size(kit::spark_width(), ImGui::GetTextLineHeight());
   if (c.psd_n == 0) {
     ImGui::TextDisabled("—");
     return;
@@ -550,7 +550,7 @@ static void draw_psd(const Row &r) {
   }
   const float x_dom[2] = {ax.log_period[0], ax.log_period[n - 1]};
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  const bool hovered = sparkline(ax.log_period.data(), c.psd.data(), n, size, kSparkPsdColor, nullptr, cs.data(), x_dom, y_dom);
+  const bool hovered = kit::sparkline(ax.log_period.data(), c.psd.data(), n, size, kSparkPsdColor, nullptr, cs.data(), x_dom, y_dom);
   const bool has_mid = c.psd_mid > 0.0f;
   if (has_mid) {
     const float x = p0.x + (c.psd_mid - x_dom[0]) / (x_dom[1] - x_dom[0]) * size.x;
@@ -565,7 +565,7 @@ static void draw_psd(const Row &r) {
     ImGui::Text("%s  n = %u  重心 %.0f %s", r.f.code, c.psd_n, mid, unit);
   else
     ImGui::Text("%s  n = %u  段内恒值", r.f.code, c.psd_n);
-  if (ImPlot::BeginPlot("##pv_psd", spark_tip_size(), ImPlotFlags_NoLegend)) {
+  if (ImPlot::BeginPlot("##pv_psd", kit::spark_tip_size(), ImPlotFlags_NoLegend)) {
     // y autofit: 迷你图固定尺是为了跨行比, 放大图看的是单行细节
     char xlabel[32];
     std::snprintf(xlabel, sizeof(xlabel), "周期 (%s)", unit);
@@ -610,8 +610,8 @@ static const Column kColumns[] = {
        ImGui::TextColored(kit::theme::kWarn, "%s", r.f.name_en);
        ImGui::Separator();
        ImGui::TextDisabled("公式");
-       if (tex::TeXRender *render = kit::latex::Get(r.f.formula, 32.0f)) // 与 Operators 表共用缓存
-         kit::latex::Draw(render);
+       if (tex::TeXRender *render = kit::latex::get(r.f.formula, 32.0f)) // 与 Operators 表共用缓存
+         kit::latex::draw(render);
        else
          ImGui::TextWrapped("%s", r.f.formula);
        ImGui::Spacing();
@@ -655,8 +655,8 @@ static const Column kColumns[] = {
        j["mean"] = disk::sig4(r.cell.mean);
        j["sd"] = disk::sig4(r.cell.sd);
        return j; }},
-    {.name = "分布", .tip = "平均分布: 抽样 (日 × 资产) 的 PDF", .draw = draw_dist, .width = [] { return spark_width(); }},
-    {.name = "日内频谱", .tip = "日内频谱: 单段 PSD 每 bin 能量占比均值\n• x = 周期 2~256 min\n• 灰线 = 白噪声\n• 青刀 = 谱重心\n• 日频特征 = 地板线", .draw = draw_psd, .width = [] { return spark_width(); }},
+    {.name = "分布", .tip = "平均分布: 抽样 (日 × 资产) 的 PDF", .draw = draw_dist, .width = [] { return kit::spark_width(); }},
+    {.name = "日内频谱", .tip = "日内频谱: 单段 PSD 每 bin 能量占比均值\n• x = 周期 2~256 min\n• 灰线 = 白噪声\n• 青刀 = 谱重心\n• 日频特征 = 地板线", .draw = draw_psd, .width = [] { return kit::spark_width(); }},
     {.name = "文件", .tip = "节点文件: 定义该列 FIELDS_ 行的文件\n• 悬停看完整路径", .draw = [](const Row &r) {
        const char *slash = std::strrchr(r.f.file, '/');
        text_tip(slash ? slash + 1 : r.f.file, r.f.file); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.file; }, .key = "file", .dump = [](const Row &r) -> json { return r.f.file; }},
@@ -684,23 +684,23 @@ static ImU32 category_color(std::string_view cat) {
 // Main Render Function
 // ============================================================================
 
-void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIState &ui) {
+void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableState &ui) {
   Feature &feature = data.feature;
   Feature::Selection &sel = feature.selection;
-  RenderScope(data);
+  render_scope(data);
 
   // ---- 2. 筛选 (各维 = 表的同名列) ----
   ImGui::TextColored(kit::theme::kAcc, "2. 筛选");
   ImGui::SameLine(0, kit::em(1.0f));
-  render_filter("类型", sel.filter_data_type, FeatureDataType_ALL, enum_text<FeatureDataType>);
+  render_filter("类型", sel.filter_data_type, kFeatureDataTypes, enum_text<FeatureDataType>);
   ImGui::SameLine(0, kit::em(1.0f));
   render_filter("一级", sel.filter_cat_l1, meta::categories_l1(sel.tier), str_text);
   ImGui::SameLine(0, kit::em(1.0f));
   render_filter("二级", sel.filter_cat_l2, cat2_items(), str_text);
   ImGui::SameLine(0, kit::em(1.0f));
-  render_filter("时序归一", sel.filter_ts_tf, ts_TfId_ALL, enum_text<ts::TfId>);
+  render_filter("时序归一", sel.filter_ts_tf, kTsTfIds, enum_text<ts::TfId>);
   ImGui::SameLine(0, kit::em(1.0f));
-  render_filter("截面归一", sel.filter_cs_method, cs_MethodId_ALL, enum_text<cs::MethodId>);
+  render_filter("截面归一", sel.filter_cs_method, kCsMethodIds, enum_text<cs::MethodId>);
   ImGui::SameLine(0, kit::em(1.0f));
   if (ImGui::Button("重置", kit::btn_size()))
     sel.clear_filters();
@@ -797,7 +797,7 @@ void RenderTabTable(state::SharedData &data, const app::Preview &pv, TableUIStat
 // 特征表落地 JSON (给人看: 列表的 JSON 列, 一行一特征; 手写外层, 一行一 dump)
 // ============================================================================
 
-void SaveFeatureTableJson(const state::SharedData &data, const app::Preview &pv) {
+void save_feature_table_json(const state::SharedData &data, const app::Preview &pv) {
   const Feature &feature = data.feature;
   const Feature::Metadata &meta = feature.meta();
   const store::Lib lib = store::load_lib(feature.selection.lib());
@@ -813,7 +813,7 @@ void SaveFeatureTableJson(const state::SharedData &data, const app::Preview &pv)
 
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   bool first_level = true;
-  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
+  for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
     if (!has_level(meta.tier, lvl))
       continue;
     const size_t n = meta.features[lvl].size();

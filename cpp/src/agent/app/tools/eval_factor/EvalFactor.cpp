@@ -1,5 +1,5 @@
 // eval_factor — 调参: 核验落盘 (GUI) → Search + Run (Lab) → 入表封存 (GUI 收尾 Commit)
-//   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 ui/eval_factor/EvalFactor.cpp
+//   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 agent/gui/tools/eval_factor/EvalFactor.cpp
 #include "agent/app/tools/eval_factor/EvalFactor.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/tools/Feed.hpp"
@@ -29,7 +29,7 @@ namespace {
 
 namespace fx = factor::expr;
 
-// 搜出的不加窗点 (Fills 的 "<Op>.<键>=<值>" 项): 窗长 1 的 Sum / Mean / Max / Min / Wma / WMean / Quantile 与 k = 1 的 MeanEma 即输入本身
+// 搜出的不加窗点 (fills_of 的 "<Op>.<键>=<值>" 项): 窗长 1 的 Sum / Mean / Max / Min / Wma / WMean / Quantile 与 k = 1 的 MeanEma 即输入本身
 std::vector<std::string> idle_of(const std::string &fills) {
   static constexpr std::string_view kIdle[] = {"TsSumRoll.d=1", "TsMeanRoll.d=1", "TsMaxRoll.d=1", "TsMinRoll.d=1", "TsWmaRoll.d=1", "TsWMeanRoll.d=1", "TsQuantileRoll.d=1", "TsMeanEma.k=1"};
   std::vector<std::string> o;
@@ -102,30 +102,30 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
   };
 }
 
-// 与 Factors 页的一个文件作业同一份 (Work): Search 本层全部档落盘 → 有权重即 Run (顺带会话档的逐日序列) 落盘; 结局按会话的一档读
+// 与 Factors 页的一个文件作业同一份 (run_jobs): Search 本层全部档落盘 → 有权重即 Run (顺带会话档的逐日序列) 落盘; 结局按会话的一档读
 Commit run_eval(const alpha::engine::FactorScope &fsc, const std::string &file, Bay &bay) {
   const rule::HoldId hold = bay.env.ctx->hold;
-  alpha::engine::Factor f = alpha::engine::LoadFactor(fsc.dir, file, *fsc.ft);
+  alpha::engine::Factor f = alpha::engine::load_factor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
   alpha::engine::Rc ran = alpha::engine::Rc::Cancel;
   alpha::app::SearchTrace st; // 没回调 (中断) = 空
   std::vector<DayTrace> days;
   const alpha::app::FileJob job{file, factor::search::kInit};
-  const alpha::engine::Rc rc = alpha::app::Work(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
-                                                {.at = {},
-                                                 .searched =
-                                                     [&](const alpha::engine::Factor &, const alpha::app::SearchTrace &x) {
-                                                       st = x;
-                                                       if (st.at(hold).best())
-                                                         bay.step(LabStep::Run);
-                                                     },
-                                                 .ran =
-                                                     [&](const alpha::engine::Factor &, alpha::engine::Rc r, const alpha::app::RunTrace &x) {
-                                                       ran = r;
-                                                       days = days_of(f, x);
-                                                     },
-                                                 .day = hold});
+  const alpha::engine::Rc rc = alpha::app::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
+                                                    {.at = {},
+                                                     .searched =
+                                                         [&](const alpha::engine::Factor &, const alpha::app::SearchTrace &x) {
+                                                           st = x;
+                                                           if (st.at(hold).best())
+                                                             bay.step(LabStep::Run);
+                                                         },
+                                                     .ran =
+                                                         [&](const alpha::engine::Factor &, alpha::engine::Rc r, const alpha::app::RunTrace &x) {
+                                                           ran = r;
+                                                           days = days_of(f, x);
+                                                         },
+                                                     .day = hold});
   if (bay.cancelled())
     return {};
   if (rc == alpha::engine::Rc::Stale)
@@ -195,7 +195,7 @@ Page TrialRes::page() const {
   const size_t nd = r.daily ? r.daily->dates.size() : cx.days.size();
   const std::string d0 = r.daily && !r.daily->dates.empty() ? base::dash(r.daily->dates.front()) : "", d1 = r.daily && !r.daily->dates.empty() ? base::dash(r.daily->dates.back()) : "";
   p.tensor("评估张量", {{"日", static_cast<double>(nd), (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段"},
-                        {"行", static_cast<double>(cx.seg), RowsOf(cx.level, cx.seg, cx.open) + "; 持有期 " + HoldWhere(cx.hold, cx.seg)},
+                        {"行", static_cast<double>(cx.seg), rows_of(cx.level, cx.seg, cx.open) + "; 持有期 " + hold_where(cx.hold, cx.seg)},
                         {"只", static_cast<double>(cx.codes.size()), "进过池的资产; 每行在池 ≈ " + base::thou(w->inpool)}});
   p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + w->expr + "` (最佳权重" + (fx::negated(w->expr) ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
@@ -203,9 +203,9 @@ Page TrialRes::page() const {
   static const Sweep kNoSweep;
   const Sweep &sw = r.sweep ? *r.sweep : kNoSweep;
   const size_t P = sw.pts.size();
-  const std::string fills = Fills(r.tmpl, w->expr);
+  const std::string fills = fills_of(r.tmpl, w->expr);
   const bool swept = !sw.slots.empty();
-  const std::string gate_line = (GateMiss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + GateCmp(gate, r);
+  const std::string gate_line = (gate_miss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + gate_cmp(gate, r);
   const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });
   const rule::Fee &fee = cx.fee;
   const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), am = amt_name(cx.cost.amt), sp = fmt("%.0fbp", fee.stamp * 1e4);
@@ -216,9 +216,9 @@ Page TrialRes::page() const {
   std::vector<Item> read{"最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感"};
   if (has_w)
     read.emplace_back("本模板有裸 w: w 的区间含正负两号, 平均混进了方向相反的组合, 偏低是常态, 不据它判孤峰");
-  std::vector<Item> head{How(std::move(how))};
+  std::vector<Item> head{how_of(std::move(how))};
   if (swept)
-    head.push_back(Read(std::move(read)));
+    head.push_back(read_of(std::move(read)));
   head.emplace_back(swept ? "Search: " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗" : std::string("Search: 没有自由参数, 只评模板本身这一点"));
   if (const std::vector<std::string> idle = idle_of(fills); !idle.empty())
     head.emplace_back("窗退化: " + text::join(idle, " / ") + " 即输入本身, 这一层没起作用 (去掉它, 或说明为什么要窗)");
@@ -257,15 +257,15 @@ Page TrialRes::page() const {
     }
     const auto [lo, hi] = text::range(v);
     p.h4("累计分层")
-        .bullets({How({"最佳权重, G1 → G20 各组超额在评估期上的对数累计", "每组一字, 上行柱高 ∝ 值 − 最小 (最低组 ▁, 最高组 █), 下行写号"}),
-                  Read({"柱由左到右逐级升高 = 单调 (真因子, 不是过拟合)", "两端差得越大越好 (强度够, 打得赢成本)"}), "[最小 " + fmt("%+.3f", lo) + ", 最大 " + fmt("%+.3f", hi) + "]"})
+        .bullets({how_of({"最佳权重, G1 → G20 各组超额在评估期上的对数累计", "每组一字, 上行柱高 ∝ 值 − 最小 (最低组 ▁, 最高组 █), 下行写号"}),
+                  read_of({"柱由左到右逐级升高 = 单调 (真因子, 不是过拟合)", "两端差得越大越好 (强度够, 打得赢成本)"}), "[最小 " + fmt("%+.3f", lo) + ", 最大 " + fmt("%+.3f", hi) + "]"})
         .lines({text::bars(v, v.size()), text::vbars(v)[1]})
         .plot(0);
   }
   if (!w->years.empty()) {
-    p.h4("分年").bullets({How({"最佳权重; 每年一字 (" + std::to_string(w->years.front().year) + " → " + std::to_string(w->years.back().year) + ")", "上行柱高 ∝ |值|, 下行写号, 标题后接 [最小, 最大]",
-                               "· = 该年算不出 (中位 mono: 该年没有收尾的滚动窗, 如评估期首年只有几周)"}),
-                          Read({"少数年份撑起 = 参数多半是挑出来的", "近年明显衰减 = 信号在失效", "某年换手突高 = 那段信号不稳"})});
+    p.h4("分年").bullets({how_of({"最佳权重; 每年一字 (" + std::to_string(w->years.front().year) + " → " + std::to_string(w->years.back().year) + ")", "上行柱高 ∝ |值|, 下行写号, 标题后接 [最小, 最大]",
+                                  "· = 该年算不出 (中位 mono: 该年没有收尾的滚动窗, 如评估期首年只有几周)"}),
+                          read_of({"少数年份撑起 = 参数多半是挑出来的", "近年明显衰减 = 信号在失效", "某年换手突高 = 那段信号不稳"})});
     const auto block = [&](const std::string &name, double Year::*f, std::string (*fm)(double), const char *unit) {
       std::vector<double> v;
       for (const Year &y : w->years)
@@ -290,7 +290,7 @@ void TrialRes::redo() {
                                                       : Mode::EvalFail;
   ok = mode != Mode::EvalFail;
   pg = page();
-  title = st.cand.name + " " + st.cand.name_cn + " · " + Brief(st.res);
+  title = st.cand.name + " " + st.cand.name_cn + " · " + brief_of(st.res);
   fx = {.staged = st.file, .verdict = v};
   keys.clear();
   const std::string cn = def(*mode).cn;
@@ -303,16 +303,16 @@ void TrialRes::redo() {
                                                                                               : std::string(def(v).cn));
     return;
   }
-  const bool pass = GateMiss(gate, st.res).empty();
+  const bool pass = gate_miss(gate, st.res).empty();
   const double avg = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Perf::score) : NAN;
   gist = cn + (pass ? ", 达门槛" : ", 未达门槛");
   keys = {"最佳 `" + w->expr + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
-          " · " + GateCmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
+          " · " + gate_cmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
 }
 
 bool TrialRes::abort() {
   st.file.clear();
-  st.res = Unstaged(st.cand, "研究员取消了这次调参");
+  st.res = unstaged(st.cand, "研究员取消了这次调参");
   return true;
 }
 
@@ -338,7 +338,7 @@ ResPtr TrialRes::load(const Call &, const json &j, Seat &s) {
   return k;
 }
 
-Prep EvalFactor(const Call &c, Seat &s) {
+Prep run_eval_factor(const Call &c, Seat &s) {
   auto r = fresh(s);
   r->st = s.desk.stage({c.str("name"), c.str("name_cn"), c.str("expr"), c.str("note")});
   if (!r->st.ok())
@@ -395,13 +395,16 @@ json args_of(const Cand &c) { return {{"name", c.name}, {"name_cn", c.name_cn}, 
 
 } // namespace
 
-Draw SampleEvalWeights(Feed &p) { return {.tool = Tool::EvalFactor, .args = args_of(template_of(p))}; }
+template <>
+Draw sample<Mode::EvalWeights>(Feed &p) { return {.tool = Tool::EvalFactor, .args = args_of(template_of(p))}; }
 
 // 无权重只由真数据落出: 取材同有权重的 (本作用域算不出滚动窗时才落到这里, 否则输出样例记 "造不出")
-Draw SampleEvalNoWeights(Feed &p) { return SampleEvalWeights(p); }
+template <>
+Draw sample<Mode::EvalNoWeights>(Feed &p) { return sample<Mode::EvalWeights>(p); }
 
 // 与已试候选同式: 取最好的一个候选的模板, 换一个截面根 (CsRank ⇄ CsNormRank ⇄ CsZ); 没有候选 = 名字不合 (英文名只收 [A-Za-z0-9_])
-Draw SampleEvalFail(Feed &p) {
+template <>
+Draw sample<Mode::EvalFail>(Feed &p) {
   Cand c = template_of(p);
   if (const Result *b = p.best()) {
     std::string e = b->tmpl;

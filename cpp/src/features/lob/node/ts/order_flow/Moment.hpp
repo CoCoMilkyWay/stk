@@ -25,10 +25,10 @@ namespace features::node {
 #define MOMENT_ENUM(e) vol2_##e##_bid, vol2_##e##_ask, vol3_##e##_bid, vol3_##e##_ask, vol4_##e##_bid, vol4_##e##_ask,
 
 class Moment {
-  static constexpr size_t NE = 3, NK = 3; // 事件 {taker, maker, cancel} × 幂 {2, 3, 4}
+  static constexpr size_t kNe = 3, kNk = 3; // 事件 {taker, maker, cancel} × 幂 {2, 3, 4}
 
 public:
-  // 布局: 事件 外层 × 幂 中层 × 侧 内层 —— y[(e·NK + k)·2 + s]; 其后 px1 ×2, px2 ×2, amt2_od ×2
+  // 布局: 事件 外层 × 幂 中层 × 侧 内层 —— y[(e·kNk + k)·2 + s]; 其后 px1 ×2, px2 ×2, amt2_od ×2
   enum Out : size_t { MOMENT_EVENTS(MOMENT_ENUM) px1_maker_bid,
                       px1_maker_ask,
                       px2_maker_bid,
@@ -36,7 +36,7 @@ public:
                       amt2_od_bid,
                       amt2_od_ask,
                       kCount };
-  static_assert(px1_maker_bid == NE * NK * 2 && kCount == NE * NK * 2 + 6);
+  static_assert(px1_maker_bid == kNe * kNk * 2 && kCount == kNe * kNk * 2 + 6);
   float y[kCount] = {};
 
   explicit Moment(const TickData &td) : td_(td) {}
@@ -45,19 +45,19 @@ public:
     const auto &lob = td_.lob;
     size_t e;
     switch (lob.order_type) {
-    case data::orders::OrderType::TAKER:
+    case data::orders::kTaker:
       e = 0;
       break;
-    case data::orders::OrderType::MAKER:
+    case data::orders::kMaker:
       e = 1;
       break;
-    case data::orders::OrderType::CANCEL:
+    case data::orders::kCancel:
       e = 2;
       break;
     default:
       return;
     }
-    const size_t s = lob.order_dir == data::orders::OrderDirection::BID ? 0 : 1;
+    const size_t s = lob.order_dir == data::orders::kBid ? 0 : 1;
     const float v = static_cast<float>(lob.volume);
     const float v2 = v * v;
     acc_[e][0][s] += v2, acc_[e][1][s] += v2 * v, acc_[e][2][s] += v2 * v2;
@@ -73,10 +73,10 @@ public:
   }
 
   inline void flush() {
-    for (size_t e = 0; e < NE; ++e)
-      for (size_t k = 0; k < NK; ++k)
+    for (size_t e = 0; e < kNe; ++e)
+      for (size_t k = 0; k < kNk; ++k)
         for (size_t s = 0; s < 2; ++s)
-          y[(e * NK + k) * 2 + s] = acc_[e][k][s];
+          y[(e * kNk + k) * 2 + s] = acc_[e][k][s];
     y[px1_maker_bid] = px_[0][0], y[px1_maker_ask] = px_[0][1];
     y[px2_maker_bid] = px_[1][0], y[px2_maker_ask] = px_[1][1];
     y[amt2_od_bid] = od2_[0], y[amt2_od_ask] = od2_[1];
@@ -95,9 +95,9 @@ private:
   }
 
   const TickData &td_;
-  float acc_[NE][NK][2] = {}; // [事件][幂-2][侧]
-  float px_[2][2] = {};       // [幂-1][侧] 委托价 ΣP / ΣP²
-  float od2_[2] = {};         // [侧] 委托累计成交额平方增量
+  float acc_[kNe][kNk][2] = {}; // [事件][幂-2][侧]
+  float px_[2][2] = {};         // [幂-1][侧] 委托价 ΣP / ΣP²
+  float od2_[2] = {};           // [侧] 委托累计成交额平方增量
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----

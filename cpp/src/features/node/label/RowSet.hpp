@@ -12,7 +12,7 @@
 namespace features::node {
 
 struct LabelRows {
-  uint64_t w[(TRADE_MINUTES_PER_DAY + 63) / 64] = {};
+  uint64_t w[(kTradeMinutesPerDay + 63) / 64] = {};
   constexpr void set(size_t m) { w[m / 64] |= uint64_t{1} << (m % 64); }
   constexpr bool has(size_t m) const { return w[m / 64] >> (m % 64) & 1u; }
   constexpr bool operator==(const LabelRows &) const = default;

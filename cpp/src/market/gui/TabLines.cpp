@@ -4,7 +4,7 @@
 
 #include "imgui.h"
 #include "kit/Kit.hpp"  // 面板
-#include "kit/Task.hpp" // StatusColor
+#include "kit/Task.hpp" // status_color
 #include "market/gui/lines/Common.hpp"
 
 #include <algorithm>
@@ -34,7 +34,7 @@ namespace {
 int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app::PortfolioState &pf, const alpha::app::PortfolioResult &res, const std::string &message) {
   const PageDef &pd = c.pd;
   const rule::Fee &fee = c.fee;
-  LinesState &ui = c.ui;
+  TabLinesState &ui = c.ui;
   int action = 0;
   if (pd.folio()) {
     ImGui::TextColored(kit::theme::kAcc, "组合");
@@ -50,11 +50,11 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
       if (c.d.n_error > 0) {
-        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
+        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
         ImGui::SameLine(0, 0);
       }
       if (n_bad > 0) {
-        ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
+        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), ", 失效 %zu", n_bad);
         ImGui::SameLine(0, 0);
       }
       ImGui::Text(")");
@@ -88,21 +88,21 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (busy) { // 第几个作业 (因子 / 篮子) 接在阶段前
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
                        svc.jobs_total.load(std::memory_order_relaxed));
     ImGui::SameLine(0, 4);
   }
-  kit::TextProgress(svc);
+  kit::text_progress(svc);
   if (!message.empty()) {
     ImGui::SameLine();
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "· %s", message.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "· %s", message.c_str());
   }
   ImGui::SameLine();
   if (ImGui::SmallButton("清空")) {
     ui.pick = LinesPick{.of = pf.name};
     ui.pick.save();
     for (int p = 0; p < kPages; ++p)
-      ui.range[p] = DefaultLinesRange(p, c.d.dates());
+      ui.range[p] = default_lines_range(p, c.d.dates());
     ui.log_y = false;
     ui.flip.clear();
   }
@@ -117,13 +117,13 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;
     if (!why.empty())
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "  %s  %s", alpha::app::EntryLabel(it.e, it.name_cn).c_str(), why.c_str());
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "  %s  %s", alpha::app::entry_label(it.e, it.name_cn).c_str(), why.c_str());
   }
   return action;
 }
 
 // 首帧: 读选中文件 (读回的行回默认显隐) + 两份列表 (有自选 → 各页右表先停在自选; 外盘自选只收品种表有的, 去重; 有外盘自选 → 外盘组先停在它, 否则停在首个类型)
-void load(LinesState &ui) {
+void load(TabLinesState &ui) {
   ui.pick.load();
   for (const auto &[id, ref] : ui.pick.rows[kPickMany])
     reveal(ui, id);
@@ -135,7 +135,7 @@ void load(LinesState &ui) {
         ui.cat[p] = kGroupWatch;
   std::vector<std::string> o;
   for (const std::string &c : ui.foreign_watch.v)
-    if (RowRef(c).is(quote::kForeign) && std::ranges::find(o, c) == o.end())
+    if (row_ref(c).is(quote::kForeign) && std::ranges::find(o, c) == o.end())
       o.push_back(c);
   ui.foreign_watch.v = std::move(o);
   ui.fcat = ui.foreign_watch.v.empty() ? 1 : 0;
@@ -152,7 +152,7 @@ void LinesPick::load() {
   saved = f;
   of = f.portfolio;
   for (const std::string &id : f.nav)
-    rows[kPickMany].emplace(id, RowRef(id));
+    rows[kPickMany].emplace(id, row_ref(id));
 }
 void LinesPick::save() const {
   PickFile f{.portfolio = of};
@@ -182,8 +182,8 @@ void LinesList::move(const std::string &a, const std::string &b) {
   save();
 }
 
-int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const rule::Fee &fee,
-                   app::MarketHub &mk, const data::asset::StockInfos &infos) {
+int render_tab_lines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee,
+                     app::MarketHub &mk, const data::asset::StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
   alpha::app::PortfolioResult res;
@@ -219,28 +219,28 @@ int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService 
   const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, acct ? acct->note : std::string{}, hold};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::shared_ptr<const LinesAxis> was = dv.axis;
-    MakeLinesDerived(dk, pf.items, res, infos, dv);
+    make_lines_derived(dk, pf.items, res, infos, dv);
     if (!was || (was != dv.axis && was->dates != dv.dates())) // 日轴变 → 各页区间回默认
       for (int p = 0; p < kPages; ++p)
-        ui.range[p] = DefaultLinesRange(p, dv.dates());
+        ui.range[p] = default_lines_range(p, dv.dates());
   });
   LinesLiveKey lk{ui.der.gen};
   for (const LinesRow &w : d.rows)
     lk.src.push_back(w.ref.ok() ? f.of(w.ref) : quote::Source{});
-  ui.live.update(lk, [&](LinesLive &t) { MakeLinesLive(lk, f, d, t); });
+  ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, f, d, t); });
   const std::map<std::string, quote::Ref> &one = ui.pick.rows[kPickOne];
   const int pin = one.empty() ? -1 : d.at(one.begin()->first); // VAL / MARGIN / CTA 标的
   const LinesRollKey rk{d.axis, pin >= 0 ? val_leg(d.row(pin), ui.flip) : LinesLeg{}, ui.band_years};
-  ui.roll.update(rk, [&](LinesRolls &r) { MakeLinesRoll(rk, r); });
+  ui.roll.update(rk, [&](LinesRolls &r) { make_lines_roll(rk, r); });
   LinesRange &rg = ui.range[page];
   rg.cover(static_cast<int>(d.dates().size()), lines_edge);
   const LinesPctKey pk{d.axis, d.vals, d.rows.size(), ui.band_years, rg.bar.d1, ui.flip};
-  ui.pct.update(pk, [&](LinesPcts &p) { MakeLinesPct(pk, d, p); });
+  ui.pct.update(pk, [&](LinesPcts &p) { make_lines_pct(pk, d, p); });
   const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.bar.d0, rg.bar.d1, ui.flip};
-  ui.view.update(vk, [&](LinesView &v) { MakeLinesView(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
+  ui.view.update(vk, [&](LinesView &v) { make_lines_view(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
 
   const BandSrc pb = band_src(*d.axis, rk.leg, kValBp, ui.roll.val);
-  const OverlayAxis ax = OverlayAxisOf(pd.spark(), mk, ui.overlay);
+  const OverlayAxis ax = overlay_axis_of(pd.spark(), mk, ui.overlay);
   const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, acct};
   int action = 0;
   {
@@ -276,7 +276,7 @@ int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService 
     const std::optional<std::string> &hot = ui.hover.hot();
     const auto at = std::ranges::find_if(ids, [&](const std::string *x) { return *x == hot; });
     const int hi = at != ids.end() ? static_cast<int>(at - ids.begin()) : -1;
-    const int near = RenderOverlay(kind, mk, ui.overlay, lines, hi);
+    const int near = render_overlay(kind, mk, ui.overlay, lines, hi);
     if (near >= 0)
       ui.hover.plot = *ids[static_cast<size_t>(near)];
     ImGui::EndChild();
@@ -287,8 +287,8 @@ int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService 
     ImGui::BeginGroup();
     if (ih > 0.0f)
       overlay_child(ImVec2(left, ih));
-    RenderLinesPlot(c, ImVec2(left, ih > 0.0f ? ph - ih - st.ItemSpacing.y : ph)); // fit 只作用于紧接的 BeginPlot: 须在日内栏之后
-    RenderLinesRange(c, ImVec2(left, kRangeH));
+    render_lines_plot(c, ImVec2(left, ih > 0.0f ? ph - ih - st.ItemSpacing.y : ph)); // fit 只作用于紧接的 BeginPlot: 须在日内栏之后
+    render_lines_range(c, ImVec2(left, kRangeH));
     ImGui::EndGroup();
     break;
   case kLayoutOverlay:
@@ -296,14 +296,14 @@ int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService 
     break;
   case kLayoutCta: {
     const float pw = std::floor((lw - st.ItemSpacing.x) / 2.0f);
-    RenderLinesCta(c, ImVec2(left, av.y), ImVec2(pw, av.y));
+    render_lines_cta(c, ImVec2(left, av.y), ImVec2(pw, av.y));
     sw = lw - pw - st.ItemSpacing.x;
     break;
   }
   }
   ImGui::SameLine();
   kit::begin_panel("##pf_flegend", kit::Tone::Mid, ImVec2(sw, av.y));
-  RenderLinesSheet(c);
+  render_lines_sheet(c);
   kit::end_panel();
   return action;
 }

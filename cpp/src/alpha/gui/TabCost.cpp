@@ -4,7 +4,7 @@
 #include "kit/Columns.hpp"
 #include "kit/Kit.hpp"     // tip
 #include "kit/Palette.hpp" // kUp / kDn
-#include "kit/Task.hpp"    // TextPhase
+#include "kit/Task.hpp"    // text_phase
 #include "kit/TodAxis.hpp" // kTodCont (日内时刻维)
 
 #include "imgui.h"
@@ -133,7 +133,7 @@ Line line_of(const cost::Model &m, const Axis &ax, int d, int k) {
 
 // 各维图: 勾选的维各一张 (x = 显示值, 对数维对数轴): 背景 = 样本分布, 点 = 实测分箱均值, 线 = 模型分箱均值 (与点对等: 看校准);
 //   两侧同画, 金额 = 当前档 (金额维: x 即金额, 当前档标竖线)
-void plot_dims(const cost::Model &m, const CostUIState &ui, ImVec2 size) {
+void plot_dims(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
   const int n = static_cast<int>(ui.picked.size()), cols = std::min(n, 3), nrows = (n + cols - 1) / cols;
   if (!ImPlot::BeginSubplots("##cost_dims", nrows, cols, size, ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_ShareItems))
     return;
@@ -184,7 +184,7 @@ void plot_dims(const cost::Model &m, const CostUIState &ui, ImVec2 size) {
 }
 
 // 联立热力图 (模型, 当前档): 两维各走过取值轴, 其余维在中位; 买 | 卖 两张同一色阶
-void plot_heat(const cost::Model &m, const CostUIState &ui, ImVec2 size) {
+void plot_heat(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
   static std::array<double, kHeat * kHeat> z[rule::kSides];
   const int dims[2] = {ui.picked[0], ui.picked[1]}, k = ui.amt;
   const Axis ax = axis_of(m, dims[0]), ay = axis_of(m, dims[1]);
@@ -242,7 +242,7 @@ void cell(int c, double v, int d = -1) {
   ImGui::TextUnformatted(buf);
 }
 
-void dim_table(const cost::Model &m, CostUIState &ui) {
+void dim_table(const cost::Model &m, TabCostState &ui) {
   const int k = ui.amt;
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f, 2.0f));
   if (!ImGui::BeginTable("CostTable", kColN, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_NoSavedSettings)) {
@@ -309,7 +309,7 @@ void dim_table(const cost::Model &m, CostUIState &ui) {
 }
 
 // 金额档拖动条: 停在成本网格各档上 (实测只在网格档有)
-void amt_slider(CostUIState &ui) {
+void amt_slider(TabCostState &ui) {
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("金额档");
   ImGui::SameLine();
@@ -323,13 +323,13 @@ void amt_slider(CostUIState &ui) {
 
 } // namespace
 
-void RenderTabCost(app::CostService &svc, CostUIState &ui) {
+void render_tab_cost(app::CostService &svc, TabCostState &ui) {
   const bool busy = svc.busy();
   if (busy) {
     if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
-      svc.RequestCancel();
+      svc.request_cancel();
   } else if (kit::primary("训练", kit::btn_size())) {
-    svc.Request({});
+    svc.request({});
   }
   if (ImGui::IsItemHovered())
     kit::tip("从本地逐笔日里抽 60 天 × 每天 300 只, 每 60 秒还原一次盘口作目标 (样本缓存在 output/run/alpha/cost, 已采的日直接读回);\n"
@@ -340,7 +340,7 @@ void RenderTabCost(app::CostService &svc, CostUIState &ui) {
     const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
     ImGui::Text("%s %zu / %zu", ph == base::Phase::Loading ? "采样 + 读特征库 (日)" : "拟合", done, total);
   } else if (ph != base::Phase::Idle) {
-    kit::TextPhase(ph);
+    kit::text_phase(ph);
   }
 
   const std::shared_ptr<const cost::Model> m = base::latest(svc);

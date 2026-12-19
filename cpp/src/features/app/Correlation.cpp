@@ -26,8 +26,8 @@ size_t corr_slice_stride(size_t level) {
   if (is_bin_level(level))
     return std::max<size_t>(1, kCorrelationSliceMinutes / level_bin_minutes(level));
   const size_t vr = level_valid_rows(level);
-  assert(vr % TRADE_MINUTES_PER_DAY == 0 && "层有效行数必须是分钟数的整数倍");
-  return kCorrelationSliceMinutes * (vr / TRADE_MINUTES_PER_DAY);
+  assert(vr % kTradeMinutesPerDay == 0 && "层有效行数必须是分钟数的整数倍");
+  return kCorrelationSliceMinutes * (vr / kTradeMinutesPerDay);
 }
 
 namespace {
@@ -177,15 +177,15 @@ struct RankPlane {
     order.reserve(rows);
     reps.reserve(rows);
   }
-  float *Rf(size_t g) { return reinterpret_cast<float *>(R.data() + g * Av); }
-  const float *Rf(size_t g) const { return reinterpret_cast<const float *>(R.data() + g * Av); }
+  float *rf(size_t g) { return reinterpret_cast<float *>(R.data() + g * Av); }
+  const float *rf(size_t g) const { return reinterpret_cast<const float *>(R.data() + g * Av); }
   const uint64_t *bits_of(size_t g) const { return bits.data() + g * W; }
 
   // 单行秩变换: 有限值 → 中位秩 → 标准化 (在它自己的有效资产集上).
   // 并列必须取中位秩: flag 列大片 0/1, 用序号秩会凭空造出排序.
   // 有效资产不足 / 全并列无方差 → 作废 (k = 0, R 与掩码全 0). key / tmp = 调用方 scratch [A]
   void rank_row(size_t g, const feature_storage_t *x, uint32_t *key, uint32_t *tmp) {
-    float *r = Rf(g);
+    float *r = rf(g);
     uint64_t *b = bits.data() + g * W;
     std::fill_n(r, Av * kLanes, 0.0f);
     std::fill_n(b, W, uint64_t{0});
@@ -236,7 +236,7 @@ struct RankPlane {
 
   // 掩码等价类 (单线程): 按 (指纹, k) 分组, 组内逐字比对定类 (指纹碰撞也不会错归)
   void classify(size_t n_rows) {
-    TraceN("CorrelationClassify");
+    TRACE_N("CorrelationClassify");
     order.clear();
     for (size_t g = 0; g < n_rows; ++g)
       if (k[g] > 0)
@@ -283,8 +283,8 @@ struct RankPlane {
     for (size_t w = 0; w < W; ++w)
       n_and += static_cast<uint32_t>(std::popcount(bi[w] & bj[w]));
     s.n += n_and;
-    cross(bi, bj, Rf(gi), ki, n_and, s.x, s.xx);
-    cross(bj, bi, Rf(gj), kj, n_and, s.y, s.yy);
+    cross(bi, bj, rf(gi), ki, n_and, s.x, s.xx);
+    cross(bj, bi, rf(gj), kj, n_and, s.y, s.yy);
   }
   // Σ_{own ∩ other} (R, R²): 交集位少 → 直接累交集; 否则 = 全集 (0, k) − 差集
   void cross(const uint64_t *own, const uint64_t *other, const float *r, uint32_t k_own, uint32_t n_and,
@@ -330,7 +330,7 @@ struct Engine {
   const PairSums &sums(size_t i, size_t j, size_t k) const { return acc[upper_index(i, j, F) * L + k]; }
 
   void prepare(const CorrelationSpec &spec, size_t A_, const PerLib<size_t> &As, const CorrelationPlan &p) {
-    TraceN("CorrelationPrepare");
+    TRACE_N("CorrelationPrepare");
     plan = p;
     F = spec.n();
     A = A_;
@@ -394,7 +394,7 @@ struct Engine {
 
   // 相: 秩 (行一任务, 粒度细尾部不空转) → 等价类 + 对角账 (单线程)
   void rank(const store::CsPlane &pl, size_t bd, const std::atomic<bool> &cancel) {
-    TraceN("CorrelationRank");
+    TRACE_N("CorrelationRank");
     const size_t rows = bd * S * F;
     run_phase(*ex, rows, cancel, [&](size_t g, size_t tid) {
       Scratch &sc = scratch[tid];
@@ -409,7 +409,7 @@ struct Engine {
 
   // 相: 累加 ((宏块对, lag 组) 一任务)
   void accumulate(size_t bd, const std::atomic<bool> &cancel) {
-    TraceN("CorrelationAccum");
+    TRACE_N("CorrelationAccum");
     const size_t n_groups = (L + lag_group - 1) / lag_group;
     run_phase(*ex, tile_pairs.size() * n_groups, cancel, [&](size_t task, size_t) {
       const auto [I, J] = tile_pairs[task / n_groups];
@@ -561,9 +561,9 @@ CorrelationOf<View>::~CorrelationOf() = default;
 
 template <class View>
 bool CorrelationOf<View>::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("Correlation");
+  TRACE_N("Correlation");
   [[maybe_unused]] const Spec &sp = req.spec;
-  assert(sp.level() < LEVEL_COUNT && sp.main == req.scope.main && req.scope.axis.size() > 0 && !req.scope.months.empty());
+  assert(sp.level() < kLevelCount && sp.main == req.scope.main && req.scope.axis.size() > 0 && !req.scope.months.empty());
   if constexpr (std::is_same_v<View, CorrPair>)
     assert(sp.n() == 2 && sp.col(0) != sp.col(1)); // 按序: a 在前
   else

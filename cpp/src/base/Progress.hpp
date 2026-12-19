@@ -33,7 +33,7 @@ enum class Phase : uint8_t { Idle,
                              Done,
                              Cancelled };
 
-inline const char *PhaseName(Phase p) {
+inline const char *phase_name(Phase p) {
   constexpr const char *kNames[] = {"idle", "scanning", "loading", "running", "done", "cancelled"};
   return kNames[static_cast<size_t>(p)];
 }

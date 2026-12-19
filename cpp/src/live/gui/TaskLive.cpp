@@ -25,9 +25,9 @@
 namespace live::gui {
 
 enum TabIdx {
-  TAB_BOARD = 0,
-  TAB_CLIENT = 1,
-  TAB_COUNT
+  kTabBoard = 0,
+  kTabClient = 1,
+  kTabCount
 };
 
 namespace {
@@ -50,11 +50,11 @@ struct TaskLiveState {
   std::shared_ptr<market::app::MarketHub> quote; // 与 Database / Market 任务共用
   std::shared_ptr<app::AccountHub> account;      // 与 Market 任务共用
   std::unique_ptr<app::LiveHub> hub;
-  live::gui::BoardState board;
-  live::gui::ClientState client;
+  live::gui::TabBoardState board;
+  live::gui::TabClientState client;
 };
 
-kit::TaskHandle CreateLiveTask(std::shared_ptr<market::app::MarketHub> quote, std::shared_ptr<app::AccountHub> account) {
+kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, std::shared_ptr<app::AccountHub> account) {
   auto state = std::make_shared<TaskLiveState>();
   state->quote = std::move(quote);
   state->account = std::move(account);
@@ -64,9 +64,9 @@ kit::TaskHandle CreateLiveTask(std::shared_ptr<market::app::MarketHub> quote, st
   handle.storage = state;
   handle.tabs = {"Board", "Client"};
 
-  handle.Init = [state](state::SharedData &) { state->hub = std::make_unique<app::LiveHub>(); };
+  handle.init = [state](state::SharedData &) { state->hub = std::make_unique<app::LiveHub>(); };
 
-  handle.Update = [state](state::SharedData &data) {
+  handle.update = [state](state::SharedData &data) {
     state->hub->update();
     state->account->feed(state->hub->snapshot());
     state->quote->frame(data, ImGui::GetFrameCount());
@@ -74,11 +74,11 @@ kit::TaskHandle CreateLiveTask(std::shared_ptr<market::app::MarketHub> quote, st
       state->hub->factors(data.feature, *state->quote, data.asset.generation);
   };
 
-  handle.Status = [state](const state::SharedData &, [[maybe_unused]] int idx) -> state::TaskStatus {
-    assert(idx >= 0 && idx < TAB_COUNT);
+  handle.status = [state](const state::SharedData &, [[maybe_unused]] int idx) -> state::TaskStatus {
+    assert(idx >= 0 && idx < kTabCount);
     const app::LiveHub &h = *state->hub;
     if (const base::Progress *f = h.factors_progress(); f && f->busy()) // 实盘因子 (不等券商): 建日内特征库 / 打分
-      return state::ProgressStatus(*f, "scoring");
+      return state::progress_status(*f, "scoring");
     if (!h.connected())
       return {};
     const live::Refresh &g = h.refresh();
@@ -96,26 +96,26 @@ kit::TaskHandle CreateLiveTask(std::shared_ptr<market::app::MarketHub> quote, st
     return {state::TaskStatus::Kind::Muted, "live"};
   };
 
-  handle.Draw = [state](state::SharedData &data, int idx) {
-    assert(idx >= 0 && idx < TAB_COUNT);
+  handle.draw = [state](state::SharedData &data, int idx) {
+    assert(idx >= 0 && idx < kTabCount);
     app::LiveHub &h = *state->hub;
     ImGui::BeginChild("LiveTab", ImVec2(0, 0), false);
     ImGui::Spacing();
-    if (idx == TAB_BOARD)
+    if (idx == kTabBoard)
       h.tick(data.asset_info, *state->quote);
     if (!h.connected())
       connect_panel(h);
-    else if (idx == TAB_BOARD)
-      live::gui::RenderTabBoard(data, h, *state->quote, state->board);
+    else if (idx == kTabBoard)
+      live::gui::render_tab_board(data, h, *state->quote, state->board);
     else
-      live::gui::RenderTabClient(h, state->client);
+      live::gui::render_tab_client(h, state->client);
     ImGui::EndChild();
   };
 
-  handle.Destroy = [state]() {
+  handle.destroy = [state]() {
     state->client.stop();
-    state->board = live::gui::BoardState{};
-    state->client = live::gui::ClientState{};
+    state->board = live::gui::TabBoardState{};
+    state->client = live::gui::TabClientState{};
     state->hub.reset();
   };
 

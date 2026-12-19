@@ -34,13 +34,13 @@
 
 namespace features::node {
 
-template <size_t DEPTH_SIZE = data::orders::LOB_DEPTH>
+template <size_t DEPTH_SIZE = data::orders::kLobDepth>
 class Book {
   static_assert(DEPTH_SIZE >= 10, "Book reads 10 levels");
   static constexpr float kBp = 1e4f;
-  static constexpr size_t NCOST = 3;
-  static constexpr float COST_TARGET[NCOST] = {1e5f, 1e6f, 3e6f}; // 元: 10 万 / 100 万 / 300 万 (升序)
-  static constexpr float LIMIT_FILL_QTY = 1e9f;                   // 股: 涨跌停补齐用的"无限量", 任何价位 × 它都盖过最大目标额
+  static constexpr size_t kNcost = 3;
+  static constexpr float kCostTarget[kNcost] = {1e5f, 1e6f, 3e6f}; // 元: 10 万 / 100 万 / 300 万 (升序)
+  static constexpr float kLimitFillQty = 1e9f;                     // 股: 涨跌停补齐用的"无限量", 任何价位 × 它都盖过最大目标额
 
 public:
   // 全部口 = 时间加权量 (与 tw_/tt_/cur_/ok_ 下标一致)
@@ -87,8 +87,8 @@ public:
     mid,
     kCount
   };
-  static constexpr size_t NTW = kCount; // 时间加权口数
-  static_assert(NTW <= 64, "ok_ 位图 uint64_t");
+  static constexpr size_t kNtw = kCount; // 时间加权口数
+  static_assert(kNtw <= 64, "ok_ 位图 uint64_t");
   float y[kCount] = {};
 
   Book(const TickData &td, const MinuteData &md,
@@ -143,21 +143,21 @@ public:
           imbalance(obi_10, qb, qa);
         }
       }
-      if (kb < NCOST)
+      if (kb < kNcost)
         kb = eat(cost_sell_10w, kb, pb, vb, eb_pv, eb_v, mid, false);
-      if (ka < NCOST)
+      if (ka < kNcost)
         ka = eat(cost_buy_10w, ka, pa, va, ea_pv, ea_v, mid, true);
     }
     // 全簿吃不完: 余量假设在涨跌停价成交 (买吃卖盘 → 涨停, 卖吃买盘 → 跌停), 当一个无限量价位再吃一次即补齐剩余目标.
     // 边界 NaN (无限制股 / 缺失) → 比较恒 false → 不补 (与 Depth 同约)
-    if (const float dn = lim_dn_; kb < NCOST && dn > 0.0f)
-      kb = eat(cost_sell_10w, kb, dn, LIMIT_FILL_QTY, eb_pv, eb_v, mid, false);
-    if (const float up = lim_up_; ka < NCOST && up > 0.0f)
-      ka = eat(cost_buy_10w, ka, up, LIMIT_FILL_QTY, ea_pv, ea_v, mid, true);
+    if (const float dn = lim_dn_; kb < kNcost && dn > 0.0f)
+      kb = eat(cost_sell_10w, kb, dn, kLimitFillQty, eb_pv, eb_v, mid, false);
+    if (const float up = lim_up_; ka < kNcost && up > 0.0f)
+      ka = eat(cost_buy_10w, ka, up, kLimitFillQty, ea_pv, ea_v, mid, true);
     // 仍未补齐 (涨跌停价缺失): 该快照该列无定义, 由 flush 延续上一有效值
-    for (size_t k = kb; k < NCOST; ++k)
+    for (size_t k = kb; k < kNcost; ++k)
       ok_ &= ~(1ull << (cost_sell_10w + k));
-    for (size_t k = ka; k < NCOST; ++k)
+    for (size_t k = ka; k < kNcost; ++k)
       ok_ &= ~(1ull << (cost_buy_10w + k));
 
     const float all_b = static_cast<float>(td_.lob.all_bid_volume), all_a = static_cast<float>(td_.lob.all_ask_volume);
@@ -177,7 +177,7 @@ public:
       t_prev_ = t_end;
     }
     // 状态型: 有定义则更新 last_, 无定义则延续它 (跨分钟 / 跨日, last_ 不随 reset 清) → 多日序列无 NaN 无跳变
-    for (size_t i = 0; i < NTW; ++i) {
+    for (size_t i = 0; i < kNtw; ++i) {
       if (tt_[i] > 0.0f)
         last_[i] = tw_[i] / tt_[i];
       y[i] = last_[i];
@@ -197,7 +197,7 @@ public:
     has_state_ = false;
     t_prev_ = 0;
     ok_ = 0;
-    for (size_t i = 0; i < NTW; ++i)
+    for (size_t i = 0; i < kNtw; ++i)
       tw_[i] = tt_[i] = cur_[i] = 0.0f;
   }
 
@@ -207,7 +207,7 @@ public:
 private:
   // 当前状态持有 w ms: 有定义的口累加 值 × 时长 与 时长
   inline void hold(float w) {
-    for (size_t i = 0; i < NTW; ++i)
+    for (size_t i = 0; i < kNtw; ++i)
       if ((ok_ >> i) & 1ull)
         tw_[i] += cur_[i] * w, tt_[i] += w;
   }
@@ -225,8 +225,8 @@ private:
     if (p <= 0.0f || q <= 0.0f)
       return k;
     const float amt = p * q;
-    while (k < NCOST && pv + amt >= COST_TARGET[k]) {
-      const float vwap = COST_TARGET[k] / (v + (COST_TARGET[k] - pv) / p);
+    while (k < kNcost && pv + amt >= kCostTarget[k]) {
+      const float vwap = kCostTarget[k] / (v + (kCostTarget[k] - pv) / p);
       cur_[base + k] = (buy ? vwap / mid - 1.0f : 1.0f - vwap / mid) * kBp;
       ++k;
     }
@@ -242,16 +242,16 @@ private:
   const Port &pre_close_;        // Fund 日频口: 当日前收, 当日无盘口无成交时的价代理
 
   bool has_state_ = false;
-  uint32_t t_prev_ = 0;  // 当前状态起点 (ms)
-  uint64_t ok_ = 0;      // cur_ 各口是否有定义 (位 i ↔ 口 i)
-  float tw_[NTW] = {};   // Σ 值 × 持有时长 (ms), 只计有定义的段
-  float tt_[NTW] = {};   // Σ 持有时长 (ms), 只计有定义的段
-  float cur_[NTW] = {};  // 当前持有状态
-  float last_[NTW] = {}; // 各口最后一个有定义的分钟值 (兜底源; 跨日延续, 不随 reset 清; 全历史首次无定义 → 0)
+  uint32_t t_prev_ = 0;   // 当前状态起点 (ms)
+  uint64_t ok_ = 0;       // cur_ 各口是否有定义 (位 i ↔ 口 i)
+  float tw_[kNtw] = {};   // Σ 值 × 持有时长 (ms), 只计有定义的段
+  float tt_[kNtw] = {};   // Σ 持有时长 (ms), 只计有定义的段
+  float cur_[kNtw] = {};  // 当前持有状态
+  float last_[kNtw] = {}; // 各口最后一个有定义的分钟值 (兜底源; 跨日延续, 不随 reset 清; 全历史首次无定义 → 0)
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
-#define NODE_Book(N) N(Book, (Book<data::orders::LOB_DEPTH>), (tick_data, minute_data, Depth.bid_price, Depth.ask_price, Depth.bid_qty, Depth.ask_qty, MidPrice.out(), MicroPrice.out(), Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn), Fund.out(Fund.pre_close)), onDepth, onMinute)
+#define NODE_Book(N) N(Book, (Book<data::orders::kLobDepth>), (tick_data, minute_data, Depth.bid_price, Depth.ask_price, Depth.bid_qty, Depth.ask_qty, MidPrice.out(), MicroPrice.out(), Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn), Fund.out(Fund.pre_close)), onDepth, onMinute)
 
 // 一侧 (side token, S 公式上标, CN) 的 量深度 4 + 金额深度 4 + 顶部占比 3 行
 #define BOOK_SIDE_ROWS(X, CAT1, side, S, CN)                                                                                                                                                                                                                      \

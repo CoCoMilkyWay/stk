@@ -5,7 +5,7 @@
 #include "imgui_internal.h"  // ImRect / ImLerp
 #include "kit/Columns.hpp"   // head_row
 #include "kit/Sparkline.hpp" // spark_hover; 经 Palette.hpp: kUp / kDn (热力图色)
-#include "kit/Task.hpp"      // StatusColor
+#include "kit/Task.hpp"      // status_color
 #include "kit/Tip.hpp"
 
 #include <algorithm>
@@ -59,8 +59,8 @@ constexpr GroupInfo kGroupInfo[static_cast<size_t>(Group::kCount)] = {
 ImU32 group_bg(Group g) { return ImGui::GetColorU32(group_info(g).bg); }
 
 namespace {
-constexpr Grade line(double bad, double good) { return {Grade::Line, bad, good}; }
-constexpr Grade band(double a, double b) { return {Grade::Band, a, b}; }
+constexpr Grade line(double bad, double good) { return {Grade::kLine, bad, good}; }
+constexpr Grade band(double a, double b) { return {Grade::kBand, a, b}; }
 } // namespace
 
 // 各指标的精确定义 (UI 只写一句话):
@@ -106,7 +106,7 @@ constexpr Metric kMetrics[kMetricN] = {
 constexpr bool metrics_ok() {
   for (int i = 0; i < kMetricN; ++i) {
     const Metric &m = kMetrics[i];
-    if (static_cast<int>(m.id) != i || (m.grade.kind == Grade::Line && m.grade.a == m.grade.b) || (m.grade.kind == Grade::Band && !(m.grade.a < m.grade.b)))
+    if (static_cast<int>(m.id) != i || (m.grade.kind == Grade::kLine && m.grade.a == m.grade.b) || (m.grade.kind == Grade::kBand && !(m.grade.a < m.grade.b)))
       return false;
   }
   return true;
@@ -116,16 +116,16 @@ static_assert(metrics_ok(), "kMetrics 顺序须与 MetricId 一致; 着色区间
 bool has_value(const HS &h, const Metric &m) { return m.group == Group::Sample || (m.lag ? h.n_rac : h.n) >= 3; }
 
 ImVec4 bad_good(float t) {
-  const ImVec4 bad = kit::StatusColor(state::TaskStatus::Kind::Error), mid = ImGui::GetStyleColorVec4(ImGuiCol_Text), good = kit::StatusColor(state::TaskStatus::Kind::Ready);
+  const ImVec4 bad = kit::status_color(state::TaskStatus::Kind::Error), mid = ImGui::GetStyleColorVec4(ImGuiCol_Text), good = kit::status_color(state::TaskStatus::Kind::Ready);
   return t < 0.5f ? ImLerp(bad, mid, t * 2.f) : ImLerp(mid, good, (t - 0.5f) * 2.f);
 }
 
 std::optional<ImVec4> grade_color(const Metric &m, const HS *h, const EvalStat &e) {
-  if (m.grade.kind == Grade::None || !h || !has_value(*h, m))
+  if (m.grade.kind == Grade::kNone || !h || !has_value(*h, m))
     return std::nullopt;
   const Grade &g = m.grade;
   const double v = m.get(*h, e);
-  const double t = g.kind == Grade::Line ? (v - g.a) / (g.b - g.a) : 1.0 - std::fabs(2.0 * v - g.a - g.b) / (g.b - g.a);
+  const double t = g.kind == Grade::kLine ? (v - g.a) / (g.b - g.a) : 1.0 - std::fabs(2.0 * v - g.a - g.b) / (g.b - g.a);
   return bad_good(static_cast<float>(std::clamp(t, 0.0, 1.0)));
 }
 
@@ -268,7 +268,7 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
     return ImGui::GetColorU32(x < 0 ? ImLerp(mid, kit::kDn, static_cast<float>(-x)) : ImLerp(mid, kit::kUp, static_cast<float>(x)));
   };
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  const bool hov = spark_hover(size);
+  const bool hov = kit::spark_hover(size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 前 1% … 下 前 80%); labels: 上一行 = N, 左一列 = 持仓率
   const float lh = ImGui::GetTextLineHeight();
@@ -414,7 +414,7 @@ void hold_help(const FeatureTable &ft, rule::HoldId cur) {
   const auto tint = [](float a) { return ImGui::GetColorU32(ImVec4(kit::theme::kAcc.x, kit::theme::kAcc.y, kit::theme::kAcc.z, a)); };
   const auto center = [](const char *s) { ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(s).x) * 0.5f); };
   static constexpr const char *kOn = "✓", *kOff = "—"; // 同 Market 状态行的路由表
-  const auto mark = [](bool ok) { ImGui::TextColored(kit::StatusColor(ok ? state::TaskStatus::Kind::Ready : state::TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
+  const auto mark = [](bool ok) { ImGui::TextColored(kit::status_color(ok ? state::TaskStatus::Kind::Ready : state::TaskStatus::Kind::Muted), "%s", ok ? kOn : kOff); };
   ImGui::BeginTooltip();
   ImGui::TextUnformatted("信号频率 vs 持有频率");
   if (ImGui::BeginTable("##hold_matrix", 1 + rule::kHoldCount, ImGuiTableFlags_SizingFixedFit)) {
@@ -596,7 +596,7 @@ void ex_neg(ExPen &p) {
 }
 void ex_op(ExPen &p, std::string_view name) {
   const int oi = factor::expr::op_index(name);
-  ImVec4 c = kit::StatusColor(state::TaskStatus::Kind::Error);
+  ImVec4 c = kit::status_color(state::TaskStatus::Kind::Error);
   if (oi >= 0) {
     const factor::expr::OpInfo &o = factor::expr::kOps[oi];
     c = o.a == factor::A::ALL ? kExOpCs : o.a == factor::A::GROUP ? kExOpGroup

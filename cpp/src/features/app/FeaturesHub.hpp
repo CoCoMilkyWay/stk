@@ -58,20 +58,20 @@ struct ComputeState {
   void begin(const LibPlan &s, bool resume);
 };
 
-// CreateAllTasks 建, 三任务各持一个 shared_ptr
+// create_all_tasks 建, 三任务各持一个 shared_ptr
 struct FeaturesHub {
   std::unique_ptr<ComputeService> service; // 输入就绪即建 (写库段不等进页)
   ComputeState state;
-  bool inputs_ready = false; // 数据库扫描完 + 回测日历就绪 (帧首 TickCompute 写)
+  bool inputs_ready = false; // 数据库扫描完 + 回测日历就绪 (帧首 tick_compute 写)
 };
 
 // 每帧 (Beta Update, 不论 Compute 页画没画; Database 已先 tick): 建服务 + 弹窗状态机 + 库表重扫 + 推进流程 (task_state.flow)
-void TickCompute(FeaturesHub &hub, state::SharedData &data);
+void tick_compute(FeaturesHub &hub, state::SharedData &data);
 
 // 就绪后发起写库 (库表 Rebuild / Append / Remove): 带着它进程内重启, 新一代写库段执行
 void request_write(state::SharedData &data, state::LibWrite w);
 
 // 左栏 Compute 子行标签 (本页库集): 有库被读端判废 → pending; 在算 / 刚算完的库在本页 → 进度 (准备 / 收尾各步报步名, 计算步报落盘百分比)
-state::TaskStatus ComputeStatus(const FeaturesHub &hub, LibSide side);
+state::TaskStatus compute_status(const FeaturesHub &hub, LibSide side);
 
 } // namespace features::app

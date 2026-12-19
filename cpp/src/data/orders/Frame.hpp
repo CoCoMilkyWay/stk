@@ -41,7 +41,7 @@ struct Frame {
 };
 
 // Zstandard 压缩级别 (离线编码): 6 在体积与编码速度之间取平衡
-inline constexpr int ZSTD_COMPRESSION_LEVEL = 6;
+inline constexpr int kZstdCompressionLevel = 6;
 
 // 编码侧. 帧内容校验 (xxh64) 压缩时顺手写入 (成本可忽略), 离线核查位腐烂靠它.
 class FrameEncoder {

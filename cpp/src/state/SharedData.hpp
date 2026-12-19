@@ -21,7 +21,7 @@ struct LibWrite {
   Op op;
 };
 
-// 进程内重启 (主循环帧首 shell::ReinitAllTasks): 任务 / 服务 / SharedData / 进程级缓存 (base::Epochal) 全部按盘重建, 流程从 Data 重走.
+// 进程内重启 (主循环帧首 shell::reinit_all_tasks): 任务 / 服务 / SharedData / 进程级缓存 (base::Epochal) 全部按盘重建, 流程从 Data 重走.
 //   起因 = 盘上状态变了 / 要变: 配置保存 / 子池表落地 / 池表调序 / 就绪后要写库. online / write 随重建带过去, 新一代首次用掉即复位
 struct Reinit {
   bool requested = false;

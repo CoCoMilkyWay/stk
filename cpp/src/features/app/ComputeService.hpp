@@ -113,11 +113,11 @@ class ComputeService : public base::Service<ComputeService, ComputeRequest>, pub
 
 public:
   static constexpr const char *kName = "ComputeWorker";
-  explicit ComputeService(state::SharedData &data); // 末尾 Start
-  ~ComputeService() { Stop(); }
+  explicit ComputeService(state::SharedData &data); // 末尾 start
+  ~ComputeService() { stop(); }
 
-  // 核布局由机器核数 + 本档预取 / 截面 / 落盘核数推导 (compute::Layout::make), UI 只交 ComputeRequest; 先断言再转 Service::Request
-  void Request(ComputeRequest config);
+  // 核布局由机器核数 + 本档预取 / 截面 / 落盘核数推导 (compute::Layout::make), UI 只交 ComputeRequest; 先断言再转 Service::request
+  void request(ComputeRequest config);
   bool cancelling() const { return busy() && cancel_.load(std::memory_order_relaxed); }
   const features::compute::Board &round() const { return round_; } // 本轮步骤 + 管线实况 (UI 读)
   void release();                                                  // 写库段收尾 (GUI 线程, 不在算): 放掉复用的基本面面板

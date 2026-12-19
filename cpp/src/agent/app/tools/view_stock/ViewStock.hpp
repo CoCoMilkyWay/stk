@@ -4,7 +4,7 @@
 // view_stock — 看个股: 纯后台 (Pure 形), 读台面 Bay 的观察口径, 一只票在流式观察核上 (tools/Stream.hpp) 取它的列
 // =============================================================================
 //   两种模式 (给不给 date): 一天 = 当日 · 火花线 · 分段 · 逐行 (给 rows) ⇄ 多日 = 火花线 · 逐日; factor 叠因子分位与组, exprs 叠表达式
-//   原文 ⇄ 展示同一份 Page; 展示另画逐行 / 逐日图 (ui/view_stock/ViewStock.cpp); 说明 tools/view_stock/README.md
+//   原文 ⇄ 展示同一份 Page; 展示另画逐行 / 逐日图 (agent/gui/tools/view_stock/ViewStock.cpp); 说明 tools/view_stock/README.md
 // =============================================================================
 
 #include "agent/app/tools/Rig.hpp"

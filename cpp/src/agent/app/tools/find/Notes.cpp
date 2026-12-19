@@ -25,7 +25,7 @@ std::string scope_text(std::string s) {
 
 } // namespace
 
-ResPtr FindNotes(const Call &c, Seat &s) {
+ResPtr run_find_notes(const Call &c, Seat &s) {
   const std::string kind = c.str("kind");
   // 所选各类的记录摊平 (类序, 类内新到旧) 一起过 query, 命中再按类分回
   struct Group {
@@ -91,9 +91,11 @@ ResPtr FindNotes(const Call &c, Seat &s) {
   return res;
 }
 
-Draw SampleFindNotesList(Feed &) { return {.tool = Tool::FindNotes}; }
+template <>
+Draw sample<Mode::FindNotesList>(Feed &) { return {.tool = Tool::FindNotes}; }
 
-Draw SampleFindNotesFull(Feed &p) {
+template <>
+Draw sample<Mode::FindNotesFull>(Feed &p) {
   return {.tool = Tool::FindNotes, .args = {{"kind", def(kVals<NoteKind>[static_cast<size_t>(p.below(static_cast<int>(kNum<NoteKind>)))]).id}}};
 }
 

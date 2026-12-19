@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace kit::filter {
+namespace kit::asset_filter {
 
 // ============================================================================
 // 多选筛选胶囊
@@ -27,7 +27,7 @@ namespace kit::filter {
 // 而不是"什么都不选"). 值: 空 = "全部"; 少量选中 = 逐项列出; 过长 = "已选 N".
 // 返回本帧是否发生变更 (OrderFlow 靠它 bump Filter::epoch).
 template <typename T>
-bool MultiSelectCombo(const char *label, const std::vector<std::pair<T, std::string>> &items, std::set<T> &selected) {
+bool multi_select_combo(const char *label, const std::vector<std::pair<T, std::string>> &items, std::set<T> &selected) {
   std::string preview;
   if (selected.empty()) {
     preview = "全部";
@@ -83,7 +83,7 @@ bool MultiSelectCombo(const char *label, const std::vector<std::pair<T, std::str
 
 // ST. with_delist_period: OrderFlow 的 risk_warn 有 3=退市整理期, 而 ASSET 的
 // GetStLevel 只产 0..2 —— 传 false 免得列出永不命中的选项.
-inline const std::vector<std::pair<int, std::string>> &StItems(bool with_delist_period) {
+inline const std::vector<std::pair<int, std::string>> &st_items(bool with_delist_period) {
   static const std::vector<std::pair<int, std::string>> without = {
       {0, "正常"}, {1, "ST"}, {2, "*ST"}};
   static const std::vector<std::pair<int, std::string>> with = {
@@ -91,13 +91,13 @@ inline const std::vector<std::pair<int, std::string>> &StItems(bool with_delist_
   return with_delist_period ? with : without;
 }
 
-inline const std::vector<std::pair<int, std::string>> &ListedItems() {
+inline const std::vector<std::pair<int, std::string>> &listed_items() {
   static const std::vector<std::pair<int, std::string>> items = {{0, "在市"}, {1, "退市"}};
   return items;
 }
 
 // 板块 = rule/Sec.hpp 板块表逐行
-inline const std::vector<std::pair<rule::Board, std::string>> &BoardItems() {
+inline const std::vector<std::pair<rule::Board, std::string>> &board_items() {
   static const std::vector<std::pair<rule::Board, std::string>> items = [] {
     std::vector<std::pair<rule::Board, std::string>> v;
     for (int b = 0; b < rule::kBoardCount; ++b)
@@ -113,17 +113,17 @@ inline const std::vector<std::pair<rule::Board, std::string>> &BoardItems() {
 // 同一行内画三个下拉. 首个不 SameLine —— 调用方要接在前面内容之后就自己先
 // ImGui::SameLine(); 行业维同理由调用方 SameLine 后自绘.
 // id_suffix 隔离 ImGui ID (两页可能同帧存在).
-inline bool CommonFilters(const char *id_suffix, bool st_with_delist_period,
-                          std::set<int> &st, std::set<int> &listed, std::set<rule::Board> &board) {
+inline bool common_filters(const char *id_suffix, bool st_with_delist_period,
+                           std::set<int> &st, std::set<int> &listed, std::set<rule::Board> &board) {
   const std::string suffix(id_suffix);
   bool changed = false;
 
-  changed |= MultiSelectCombo(("ST##st" + suffix).c_str(), StItems(st_with_delist_period), st);
+  changed |= multi_select_combo(("ST##st" + suffix).c_str(), st_items(st_with_delist_period), st);
   ImGui::SameLine();
-  changed |= MultiSelectCombo(("上市##listed" + suffix).c_str(), ListedItems(), listed);
+  changed |= multi_select_combo(("上市##listed" + suffix).c_str(), listed_items(), listed);
   ImGui::SameLine();
-  changed |= MultiSelectCombo(("板块##board" + suffix).c_str(), BoardItems(), board);
+  changed |= multi_select_combo(("板块##board" + suffix).c_str(), board_items(), board);
   return changed;
 }
 
-} // namespace kit::filter
+} // namespace kit::asset_filter

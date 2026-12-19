@@ -36,7 +36,7 @@ constexpr bool note_kinds_ok() {
   return true;
 }
 static_assert(note_kinds_ok(), "记录的类 id = 提它的 note 组 op");
-NoteKind NoteOf(Tool t);
+NoteKind note_of(Tool t);
 
 struct Note {
   NoteKind kind;
@@ -67,6 +67,6 @@ private:
   Per<NoteKind, std::vector<Note>> notes_;
 };
 
-std::string NotesBrief(const Notes &notes, const std::string &scope);
+std::string notes_brief(const Notes &notes, const std::string &scope);
 
 } // namespace agent::app

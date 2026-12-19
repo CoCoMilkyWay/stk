@@ -83,7 +83,7 @@ struct Transform::Runtime {
 
   // 容量准备 (幂等, 尺寸对得上零分配): 平面 / out / sketch / 统计按池轴, 线程数按扫描块数封顶; 返回计算执行器
   base::exec::ForkJoin &prepare(const Spec &sp) {
-    TraceN("TransformPrepare");
+    TRACE_N("TransformPrepare");
     const Params &p = sp.params;
     const size_t A = scope.axis.size(), level = sp.plan.level, BS = batch_segs(level), n_threads = asset_threads(A);
     R = store::seg_rows(level);
@@ -144,7 +144,7 @@ Transform::~Transform() = default;
 // ============================================================================
 
 bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("Transform");
+  TRACE_N("Transform");
   assert(req.spec.plan.n() == (req.spec.params.cs_neutral() ? 3u : 1u));
   assert(req.spec.plan.level == req.spec.plan.cols[0].level && "网格 = 特征自己的层");
   store::check_axis(req.scope.axis.ids);
@@ -337,7 +337,7 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
         Runtime::Shard &sh = rt.shards[tid];
         const size_t c0 = blk * Runtime::kColBlock;
         const size_t c1 = std::min(c0 + Runtime::kColBlock, n_col);
-        TraceN("CSBlock");
+        TRACE_N("CSBlock");
         for (size_t c = c0; c < c1; ++c) {
           const size_t j = c / R, t = c % R;
           float *base = rt.out.data() + j * R + t; // + a * stride

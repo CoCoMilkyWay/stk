@@ -31,7 +31,7 @@ struct RxAllP : engine::LandCellsP<uint16_t> {
     const factor::stat::Span &s = c.b.s;
     const size_t o = static_cast<size_t>(s.t_lo) * s.A;
     const factor::stat::Plane x{v.x.v + o, v.x.m + o};
-    factor::cpu::stat::rank_x(c.ex, x, x.m, c.m, factor::stat::Span{s.t_hi() - s.t_lo, s.A, s.g}, at(c), *c.w);
+    factor::stat::cpu::rank_x(c.ex, x, x.m, c.m, factor::stat::Span{s.t_hi() - s.t_lo, s.A, s.g}, at(c), *c.w);
   }
 };
 
@@ -58,19 +58,19 @@ using TodProbes = engine::Probes<engine::IcPdfP>;                           // �
 
 } // namespace
 
-bool MakeInspectRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
-                        InspectRequest &req) {
+bool make_inspect_request(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
+                          InspectRequest &req) {
   assert(engine::inspectable(ask.row) && "Inspect 只接有效权重行");
   req = InspectRequest{};
   req.spec.f = engine::factor_ref(ask.row);
   req.spec.f.at = ask.pin;
   req.spec.row = ask.row.key;
   req.reload = ask.reload;
-  return engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope);
+  return engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope);
 }
 
-engine::Rc InspectFactor(const InspectRequest &req, engine::Lease &F, InspectResult &res) {
-  TraceN("InspectEvaluate");
+engine::Rc inspect_factor(const InspectRequest &req, engine::Lease &F, InspectResult &res) {
+  TRACE_N("InspectEvaluate");
   const engine::FactorScope &sc = req.scope;
   const engine::FeatureTable &ft = *sc.ft;
   const rule::Holds &hd = ft.y.holds;
@@ -153,7 +153,7 @@ bool InspectService::run(InspectRequest &req) {
   if (!F)
     return false;
   auto fresh = std::make_shared<InspectResult>();
-  if (!settle(InspectFactor(req, F, *fresh)))
+  if (!settle(inspect_factor(req, F, *fresh)))
     return false;
   fresh->gen = ++gen_;
   post(std::move(fresh));

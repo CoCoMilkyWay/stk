@@ -20,7 +20,7 @@ namespace features::lob::book {
 // 订单簿
 //========================================================================================
 
-static_assert(data::orders::L2_MIN_TIME_INTERVAL_MS < 60000, "interval >= 60s, need minute carry");
+static_assert(data::orders::kL2MinTimeIntervalMs < 60000, "interval >= 60s, need minute carry");
 
 class LimitOrderBook {
 
@@ -194,7 +194,7 @@ public:
   //     f 返回 false 即停该侧, 真实价位走完即止 (一侧全空 = 该侧不回调). 返回 false = TOB 失效 (成交价两侧最近的同号价位都隔着一个以上价位), 不回调
   template <typename F>
   void walk_levels(F &&f) const {
-    for (size_t p = visible_price_bitmap_.find_next(data::orders::LOB_DEPTH); p < kHighSentinelBegin;
+    for (size_t p = visible_price_bitmap_.find_next(data::orders::kLobDepth); p < kHighSentinelBegin;
          p = visible_price_bitmap_.find_next(p)) {
       const Level *level = price_levels_[p];
       assert(level && "walk_levels: visible price without level");
@@ -223,15 +223,15 @@ private:
 
   // 两端哨兵价位: 垫满盘口 (构造期建一次; unbind 重建 —— 编码期停靠价位可能挂过单, 值要归零重设)
   void init_sentinel_levels() {
-    // 低价端 (买侧哨兵): 价位 1 ~ data::orders::LOB_DEPTH, 净量 = +1
-    for (Price p = 1; p <= static_cast<Price>(data::orders::LOB_DEPTH); ++p) {
+    // 低价端 (买侧哨兵): 价位 1 ~ data::orders::kLobDepth, 净量 = +1
+    for (Price p = 1; p <= static_cast<Price>(data::orders::kLobDepth); ++p) {
       Level *level = level_create(p);
       level->net_quantity = 1;
       visibility_mark_visible(p);
     }
 
-    // 高价端 (卖侧哨兵): 价位 kHighSentinelBegin ~ (PRICE_RANGE_SIZE − 2), 净量 = −1
-    for (Price p = kHighSentinelBegin; p <= static_cast<Price>(PRICE_RANGE_SIZE - 2); ++p) {
+    // 高价端 (卖侧哨兵): 价位 kHighSentinelBegin ~ (kPriceRangeSize − 2), 净量 = −1
+    for (Price p = kHighSentinelBegin; p <= static_cast<Price>(kPriceRangeSize - 2); ++p) {
       Level *level = level_create(p);
       level->net_quantity = -1;
       visibility_mark_visible(p);
@@ -249,8 +249,8 @@ private:
   //   深度走扫相邻价位同缓存行, 不再经 deque 跳块. price_levels_ = 存在性指针表
   //   (nullptr = 本日未触碰; 指进 levels_), touched_levels_ = 当日新建价位脏列表
   //   (unbind 只清它们, 哨兵另由 init_sentinel_levels 重建)
-  std::vector<Level> levels_ = std::vector<Level>(PRICE_RANGE_SIZE, Level(0));
-  std::array<Level *, PRICE_RANGE_SIZE> price_levels_{};
+  std::vector<Level> levels_ = std::vector<Level>(kPriceRangeSize, Level(0));
+  std::array<Level *, kPriceRangeSize> price_levels_{};
   std::vector<Price> touched_levels_;
 
   // 当日价位索引基准 (分). 数组按 (绝对价 - 基准) 寻址, 见 price_to_index().
@@ -275,9 +275,9 @@ private:
   //------------------------------------------------------------------------------------
   // 第 3 层: 全局可见性 (逐笔更新)
   //------------------------------------------------------------------------------------
-  base::Bitmap<PRICE_RANGE_SIZE> visible_price_bitmap_; // 位图: 净量 ≠ 0 的价位
-                                                        // 用途: find_next / prev 找相邻价位
-                                                        // 更新: 价位一变即 O(1) 改
+  base::Bitmap<kPriceRangeSize> visible_price_bitmap_; // 位图: 净量 ≠ 0 的价位
+                                                       // 用途: find_next / prev 找相邻价位
+                                                       // 更新: 价位一变即 O(1) 改
 
   //------------------------------------------------------------------------------------
   // 第 4 层: 逐笔盘口 TOB
@@ -363,7 +363,7 @@ private:
     if (price <= price_base_) [[unlikely]]
       return 1;
     const uint32_t index = price - price_base_;
-    return static_cast<Price>(index < PRICE_RANGE_SIZE ? index : PRICE_RANGE_SIZE - 1);
+    return static_cast<Price>(index < kPriceRangeSize ? index : kPriceRangeSize - 1);
   }
 
   HOT_INLINE Level *level_get_or_create(Price price) {
@@ -448,12 +448,12 @@ private:
   // 下一个可见价位 (位图扫)
   HOT_INLINE Price next_ask_above(Price from_price) const {
     size_t next = visible_price_bitmap_.find_next(from_price);
-    return (next < PRICE_RANGE_SIZE) ? static_cast<Price>(next) : 0;
+    return (next < kPriceRangeSize) ? static_cast<Price>(next) : 0;
   }
 
   HOT_INLINE Price next_bid_below(Price from_price) const {
     size_t prev = visible_price_bitmap_.find_prev(from_price);
-    return (prev < PRICE_RANGE_SIZE) ? static_cast<Price>(prev) : 0;
+    return (prev < kPriceRangeSize) ? static_cast<Price>(prev) : 0;
   }
 
   //======================================================================================
@@ -469,13 +469,13 @@ private:
     // 时段查表 (按 hhmm 下标): 时段表 rule/AClock.hpp 逐分钟查段; 午休 / 盘外 CLOSED, 15:00 那一分钟 = 收盘撮合
     // 表长 24 × 256 = 6144 字节 (覆盖全部时:分)
     static constexpr auto state_table = []() {
-      constexpr data::orders::MarketState kOf[rule::aclock::kPhaseCount + 1] = {data::orders::MarketState::OPENING_CALL_AUCTION, data::orders::MarketState::OPENING_MATCHING_PERIOD,
-                                                                                data::orders::MarketState::CONTINUOUS_TRADING_MORNING, data::orders::MarketState::CLOSED,
-                                                                                data::orders::MarketState::CONTINUOUS_TRADING_AFTERNOON, data::orders::MarketState::CLOSING_CALL_AUCTION,
-                                                                                data::orders::MarketState::CLOSED};
+      constexpr data::orders::MarketState kOf[rule::aclock::kPhaseCount + 1] = {data::orders::kOpeningCallAuction, data::orders::kOpeningMatchingPeriod,
+                                                                                data::orders::kContinuousTradingMorning, data::orders::kClosed,
+                                                                                data::orders::kContinuousTradingAfternoon, data::orders::kClosingCallAuction,
+                                                                                data::orders::kClosed};
       std::array<data::orders::MarketState, 24 * 256> table{};
       for (int c = 0; c < 24 * 3600; c += 60)
-        table[(c / 3600) << 8 | (c / 60 % 60)] = c == rule::aclock::kClose ? data::orders::MarketState::CLOSING_MATCHING_PERIOD : kOf[rule::aclock::phase_of(c)];
+        table[(c / 3600) << 8 | (c / 60 % 60)] = c == rule::aclock::kClose ? data::orders::kClosingMatchingPeriod : kOf[rule::aclock::phase_of(c)];
       return table;
     }();
 
@@ -495,8 +495,8 @@ private:
     };
 
     in_matching_period_ = is_matching[LOB_feature_ref().market_state];
-    in_call_auction_ = (LOB_feature_ref().market_state == data::orders::MarketState::OPENING_CALL_AUCTION ||
-                        LOB_feature_ref().market_state == data::orders::MarketState::CLOSING_CALL_AUCTION ||
+    in_call_auction_ = (LOB_feature_ref().market_state == data::orders::kOpeningCallAuction ||
+                        LOB_feature_ref().market_state == data::orders::kClosingCallAuction ||
                         in_matching_period_);
     in_continuous_trading_ = !in_call_auction_;
   }
@@ -753,10 +753,10 @@ private:
     }
 
     // 解析订单元数据 (缓存复用)
-    is_maker_ = (order.order_type == data::orders::OrderType::MAKER);
-    is_taker_ = (order.order_type == data::orders::OrderType::TAKER);
-    is_cancel_ = (order.order_type == data::orders::OrderType::CANCEL);
-    is_bid_ = (order.order_dir == data::orders::OrderDirection::BID);
+    is_maker_ = (order.order_type == data::orders::kMaker);
+    is_taker_ = (order.order_type == data::orders::kTaker);
+    is_cancel_ = (order.order_type == data::orders::kCancel);
+    is_bid_ = (order.order_dir == data::orders::kBid);
 
     // 每笔更新特征的订单元数据
     LOB_feature_ref().order_type = order.order_type;
@@ -1121,20 +1121,20 @@ private:
   HOT_INLINE void depth_advance_throttle() {
     last_depth_update_tick_ = curr_tick_;
 
-    constexpr uint32_t INTERVAL_10MS = (data::orders::L2_MIN_TIME_INTERVAL_MS / 10) % 100;
-    constexpr uint32_t INTERVAL_S = (data::orders::L2_MIN_TIME_INTERVAL_MS / 10) / 100;
+    constexpr uint32_t kInterval10ms = (data::orders::kL2MinTimeIntervalMs / 10) % 100;
+    constexpr uint32_t kIntervalS = (data::orders::kL2MinTimeIntervalMs / 10) / 100;
     do {
       uint32_t ms = next_depth_update_tick_ & 0xFF;
       uint32_t s = (next_depth_update_tick_ >> 8) & 0xFF;
-      if constexpr (INTERVAL_10MS > 0) {
-        ms += INTERVAL_10MS;
+      if constexpr (kInterval10ms > 0) {
+        ms += kInterval10ms;
         if (ms >= 100) {
           ms -= 100;
           s++;
         }
       }
-      if constexpr (INTERVAL_S > 0) {
-        s += INTERVAL_S;
+      if constexpr (kIntervalS > 0) {
+        s += kIntervalS;
         if (s >= 60) {
           s -= 60;
           next_depth_update_tick_ += (1 << 16);
@@ -1154,7 +1154,7 @@ private:
 
     auction_bids_.clear();
     auction_asks_.clear();
-    for (size_t p = visible_price_bitmap_.find_next(data::orders::LOB_DEPTH); p < kHighSentinelBegin;
+    for (size_t p = visible_price_bitmap_.find_next(data::orders::kLobDepth); p < kHighSentinelBegin;
          p = visible_price_bitmap_.find_next(p)) {
       Level *lv = price_levels_[p];
       assert(lv && "auction scan: visible price without level");
@@ -1180,17 +1180,17 @@ private:
     buf.clear();
     {
       // 卖侧升序 push_front → [0]=卖N ... [N-1]=卖1 (对仗连续路径的填法)
-      const size_t n_ask = std::min(auction_asks_.size(), data::orders::LOB_DEPTH);
+      const size_t n_ask = std::min(auction_asks_.size(), data::orders::kLobDepth);
       for (size_t i = 0; i < n_ask; ++i)
         buf.push_front(auction_asks_[i]);
-      for (size_t i = n_ask, p = kHighSentinelBegin; i < data::orders::LOB_DEPTH; ++i, ++p)
+      for (size_t i = n_ask, p = kHighSentinelBegin; i < data::orders::kLobDepth; ++i, ++p)
         buf.push_front(price_levels_[p]);
 
       // 买侧降序 push_back → [N]=买1 ... [2N-1]=买N
-      const size_t n_bid = std::min(auction_bids_.size(), data::orders::LOB_DEPTH);
+      const size_t n_bid = std::min(auction_bids_.size(), data::orders::kLobDepth);
       for (size_t i = 0; i < n_bid; ++i)
         buf.push_back(auction_bids_[auction_bids_.size() - 1 - i]);
-      for (size_t i = n_bid, p = data::orders::LOB_DEPTH; i < data::orders::LOB_DEPTH; ++i, --p)
+      for (size_t i = n_bid, p = data::orders::kLobDepth; i < data::orders::kLobDepth; ++i, --p)
         buf.push_back(price_levels_[p]);
     }
     depth_from_auction_ = true;
@@ -1242,7 +1242,7 @@ private:
       lf.auction_imbalance = static_cast<int32_t>(best_imb);
     }
 
-    lf.depth_updated = buf.size() >= 2 * data::orders::LOB_DEPTH;
+    lf.depth_updated = buf.size() >= 2 * data::orders::kLobDepth;
   }
 
   // TOB 有效时更新深度 (process() 到节拍时调)
@@ -1272,16 +1272,16 @@ private:
 
     // 两侧插入数
     size_t bid_idx = depth_binary_search(best_bid_);
-    size_t ask_count = static_cast<int>(data::orders::LOB_DEPTH) - static_cast<int>(bid_idx);
-    size_t bid_count = static_cast<int>(bid_idx + data::orders::LOB_DEPTH) - static_cast<int>(current_depth);
+    size_t ask_count = static_cast<int>(data::orders::kLobDepth) - static_cast<int>(bid_idx);
+    size_t bid_count = static_cast<int>(bid_idx + data::orders::kLobDepth) - static_cast<int>(current_depth);
 
     // 出竞价首个更新强制重建: 竞价 buffer 可能交叉 (非单调), 增量口径不可续用
-    bool need_rebuild = current_depth <= 2 || ask_count >= data::orders::LOB_DEPTH ||
-                        bid_count >= data::orders::LOB_DEPTH || depth_from_auction_;
+    bool need_rebuild = current_depth <= 2 || ask_count >= data::orders::kLobDepth ||
+                        bid_count >= data::orders::kLobDepth || depth_from_auction_;
     depth_from_auction_ = false;
 
-    ask_count = need_rebuild ? data::orders::LOB_DEPTH : ask_count;
-    bid_count = need_rebuild ? data::orders::LOB_DEPTH : bid_count;
+    ask_count = need_rebuild ? data::orders::kLobDepth : ask_count;
+    bid_count = need_rebuild ? data::orders::kLobDepth : bid_count;
 
     if (need_rebuild)
       lf.depth_buffer.clear();
@@ -1314,7 +1314,7 @@ private:
 
     depth_advance_throttle();
 
-    if (lf.depth_buffer.size() < 2 * data::orders::LOB_DEPTH) {
+    if (lf.depth_buffer.size() < 2 * data::orders::kLobDepth) {
       lf.depth_updated = false;
       return;
     }
@@ -1324,8 +1324,8 @@ private:
     // "每个 onDepth tick 都是一次真盘口" 对下游恒成立.
     // 连续竞价段簿已单调, 两侧最优价位必是真实价位 (不足 2N 已在上面返回), 无需再筛哨兵.
     ++depth_seen_;
-    const Price bid1 = lf.depth_buffer[data::orders::LOB_DEPTH]->price;
-    const Price ask1 = lf.depth_buffer[data::orders::LOB_DEPTH - 1]->price;
+    const Price bid1 = lf.depth_buffer[data::orders::kLobDepth]->price;
+    const Price ask1 = lf.depth_buffer[data::orders::kLobDepth - 1]->price;
     if (bid1 >= ask1) [[unlikely]] {
       ++depth_crossed_;
       lf.depth_updated = false;

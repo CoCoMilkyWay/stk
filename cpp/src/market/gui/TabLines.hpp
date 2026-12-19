@@ -130,7 +130,7 @@ struct LinesSheetKey {
   kit::SheetStyle style;
   bool operator==(const LinesSheetKey &) const = default;
 };
-// 格 (SheetGrid) 的列 = 各段依次的列 (星 / 名 / 权重钮不进格); 首段 = 走势 (同 ASSET 走势列: 格只占位, 线在 LinesState::spark 逐行按源留, 画到 / 排序到才算);
+// 格 (SheetGrid) 的列 = 各段依次的列 (星 / 名 / 权重钮不进格); 首段 = 走势 (同 ASSET 走势列: 格只占位, 线在 TabLinesState::spark 逐行按源留, 画到 / 排序到才算);
 //   部分键 = 视图 gen (读区间视图的段的列重填); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次
 struct LinesSheet : kit::SheetGrid {
   std::vector<int> seg_n;              // [段] 该段的列数 (悬停按段分派)
@@ -144,7 +144,7 @@ struct LinesSheet : kit::SheetGrid {
 inline constexpr size_t kQuotedPicks = quote::PriceLib::kKeep - 4;
 // 行选中 (LinesRow::id → 行情键; 默认空): 属于组合 of, 换组合 → 整份清空; 多选 (NAV / FLOW) = 选中文件, 改了即存
 //   选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
-//   portfolio = of, nav = 多选的行 id (一条目一行; 行情键读时由 RowRef 还原); 单选 / 展开不存
+//   portfolio = of, nav = 多选的行 id (一条目一行; 行情键读时由 row_ref 还原); 单选 / 展开不存
 // 选中文件 ui.json 的形 (disk/Json.hpp): 组合 + 多选行 id; 右表列表的形 { "<field>": [ 行 id … ] }
 struct PickFile {
   std::string portfolio;
@@ -189,7 +189,7 @@ struct LinesList {
 
 struct PlotMemo; // 主图跨帧件: 各线的抽稀点 / 上帧图例矩阵 (lines/Plot.cpp)
 // 行情页 (五页共用) 的 UI 态: 各级缓存 + 选中 / 区间 / 显隐 + 自选 + 叠加图档位 + CTA 设定
-struct LinesState {
+struct TabLinesState {
   base::Stage<LinesDerKey, LinesDerived> der;
   base::Stage<LinesLiveKey, LinesLive> live;  // 理想线的当日尾
   base::Stage<LinesRollKey, LinesRolls> roll; // VAL / MARGIN 标的的滚动分位
@@ -226,6 +226,6 @@ struct LinesState {
 // 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Today::extra.account);
 // infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价).
 // 返回值: 1 = Recompute (弃缓存重算), -1 = Cancel, 0 = 无
-int RenderTabLines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, LinesState &ui, const rule::Fee &fee, app::MarketHub &mk, const data::asset::StockInfos &infos);
+int render_tab_lines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee, app::MarketHub &mk, const data::asset::StockInfos &infos);
 
 } // namespace market::gui

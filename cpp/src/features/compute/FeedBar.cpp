@@ -41,7 +41,7 @@ struct TierFeed<bar::Tier> {
     return dates;
   }
 
-  const PoolAxis &axis;
+  const data::fundamental::PoolAxis &axis;
   const pool::Panel &members;
   std::span<const base::Ymd> dates;
   const data::fundamental::Catalog catalog;
@@ -49,13 +49,13 @@ struct TierFeed<bar::Tier> {
   const store::Ring *store = nullptr;                // bind 后: 日 → 源格号
   std::vector<std::unique_ptr<bar::Bar1mDay>> cells; // [源格数 F] 当日分片 (预取线程建 / 写, TS 经 pf_close / pf_ready 的 release/acquire 读)
 
-  static size_t cell_bytes(size_t num_assets) { return num_assets * (TRADE_MINUTES_PER_DAY * sizeof(bar::Bar1m) + 1); }
+  static size_t cell_bytes(size_t num_assets) { return num_assets * (kTradeMinutesPerDay * sizeof(bar::Bar1m) + 1); }
 
   explicit TierFeed(const PipelineArgs &args)
       : axis(args.libs[TierId::Bar].axis), members(args.members), dates(args.dates),
         ids(args.libs[TierId::Bar].pool() == kAllPool ? data::fundamental::Ids::Cover::Full : data::fundamental::Ids::Cover::Part) {
     for (size_t sub = 0; sub < axis.size(); ++sub)
-      ids.add(asset_axis().code(axis.global(sub)));
+      ids.add(data::fundamental::asset_axis().code(axis.global(sub)));
     assert(std::ranges::all_of(dates, [this](base::Ymd d) { return catalog.find("bar1m", d) != nullptr; }) &&
            "bar1m: 日期轴内缺日 (同步漏日)");
   }
@@ -98,8 +98,8 @@ struct TierFeed<bar::Tier> {
         bars[i] = feed_.cell(subs[i], d);
         fed += bars[i] != nullptr;
       }
-      bar::Core::feed(cores, std::span<const bar::Bar1m *const>(bars.data(), cores.size()), 0, TRADE_MINUTES_PER_DAY);
-      return fed * TRADE_MINUTES_PER_DAY;
+      bar::Core::feed(cores, std::span<const bar::Bar1m *const>(bars.data(), cores.size()), 0, kTradeMinutesPerDay);
+      return fed * kTradeMinutesPerDay;
     }
 
     void release() {}

@@ -98,7 +98,12 @@ inline int hmax(int a, int b) { return a > b ? a : b; }
 } // namespace factor::gpu
 #endif // FACTOR_GPU_COMMON_CUH
 
-namespace factor::gpu::cs {
+namespace factor::cs::gpu {
+
+namespace dev = factor::gpu::dev;
+using factor::gpu::DVal;
+using factor::gpu::hmax;
+using factor::gpu::hmin;
 
 inline constexpr int kCB = 512;           // 一行一 block 的线程数 (见头注释: 每 SM 驻 2 块)
 inline constexpr int kGrpCap = kMaxGroup; // shared 分组槽上限 = 契约的组 id 上限 (三后端同一数). 行业分组约 30;
@@ -840,4 +845,4 @@ struct CsLinRankRoll {
   }
 };
 
-} // namespace factor::gpu::cs
+} // namespace factor::cs::gpu

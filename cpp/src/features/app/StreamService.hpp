@@ -1,15 +1,15 @@
 // StreamService<Target> — Features 页流式分析目标的单 worker 编排 (目标即全部配置, 不派生)
 //
 // 线程模型 (骨架见 base/Service.hpp; 目标形状与发布协议见 features/app/Analysis.hpp):
-//   - GUI 线程: RequestCompute(args...) = Target::request(data, args...) 解析参数快照成 Req = store::Request<Target::Spec>
+//   - GUI 线程: request_compute(args...) = Target::request(data, args...) 解析参数快照成 Req = store::Request<Target::Spec>
 //     (ReadScope: 月份表 + 池轴 + 库目录, worker 不碰 config; Spec: 目标自己的输入) → 覆盖挂起请求 + 取消在跑
 //   - worker 线程: 库集各库 store::Reader (常驻; 清单没变复用) → target.run(req, readers)
 //     (run 内部用 Runtime 常驻 ForkJoin 分批流式, 批末发布; 新请求 / Cancel 置 cancel_, 每个任务开头检查后放弃)
 //   - 目标 (Published 派生) 由服务自持, UI 经 service.target 持 target.mutex 读快照; 进度走原子, 免锁
 //
-// 生命周期 (随任务): 进 Features 任务输入就绪即 Start(); 切走 tab 只 RequestCancel
-//   (内存与 worker 保留, 切回自动重算); 切出 Features 任务 Shutdown() = Stop + 目标 / 读端整体释放.
-//   挂起的请求跨 Stop/Start 存活, 重进自动续算.
+// 生命周期 (随任务): 进 Features 任务输入就绪即 start(); 切走 tab 只 request_cancel
+//   (内存与 worker 保留, 切回自动重算); 切出 Features 任务 shutdown() = stop + 目标 / 读端整体释放.
+//   挂起的请求跨 stop / start 存活, 重进自动续算.
 #pragma once
 
 #include "base/Service.hpp"
@@ -33,23 +33,23 @@ class StreamService : public base::Service<StreamService<Target>, typename Targe
 public:
   static constexpr const char *kName = Target::kName;
 
-  ~StreamService() { this->Stop(); }
+  ~StreamService() { this->stop(); }
 
   // 任务级回收: 停 worker + 释放全部构建内存与读端 (切出 Features 任务时调; 切 tab 不回收)
-  void Shutdown() {
-    this->Stop(); // join 之后无竞争
+  void shutdown() {
+    this->stop(); // join 之后无竞争
     target.clear();
     readers_.reset();
   }
 
   // GUI 线程: 参数快照 + 取消在跑 (Target::request 判空 = 库集未建 / 输入不足, 不提交)
   template <class... Args>
-  void RequestCompute(Args &&...args) {
+  void request_compute(Args &&...args) {
     std::optional<Req> req = Target::request(std::forward<Args>(args)...);
     if (!req)
       return;
     assert(!req->scope.months.empty() && "Target::request 过滤空区间");
-    Base::Request(std::move(*req));
+    Base::request(std::move(*req));
   }
 
   Target target; // GUI 线程持 target.mutex 读快照, worker 批末发布

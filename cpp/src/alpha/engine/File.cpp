@@ -108,7 +108,7 @@ bool parse_template(const FeatureTable &feats, std::string_view src, factor::exp
 // 名字 / 目标
 // ============================================================================
 
-bool ValidFactorName(std::string_view name) {
+bool valid_factor_name(std::string_view name) {
   if (name.empty() || name.size() > 64)
     return false;
   for (char c : name)
@@ -117,7 +117,7 @@ bool ValidFactorName(std::string_view name) {
   return true;
 }
 
-bool ValidFactorNameCn(std::string_view name) {
+bool valid_factor_name_cn(std::string_view name) {
   if (name.empty() || !utf8::is_valid(name.begin(), name.end()))
     return false;
   int n = 0;
@@ -131,7 +131,7 @@ bool ValidFactorNameCn(std::string_view name) {
   return n <= 10;
 }
 
-const factor::stat::Roll *RollOf(const EvalStat &st, rule::HoldId hold) {
+const factor::stat::Roll *roll_of(const EvalStat &st, rule::HoldId hold) {
   const factor::stat::HoldStat *h = st.find_hold(hold);
   if (!h)
     return nullptr;
@@ -139,7 +139,7 @@ const factor::stat::Roll *RollOf(const EvalStat &st, rule::HoldId hold) {
   return x.ok() ? &x : nullptr;
 }
 
-rule::Holds Unsearched(const FactorRow &r, rule::Holds hd) {
+rule::Holds unsearched(const FactorRow &r, rule::Holds hd) {
   rule::Holds out;
   if (!searchable(r))
     return out;
@@ -150,7 +150,7 @@ rule::Holds Unsearched(const FactorRow &r, rule::Holds hd) {
 }
 
 // ============================================================================
-// Factor: 读 LoadFactor ⇄ 写 SaveFactor; 行 RowsOf
+// Factor: 读 load_factor ⇄ 写 save_factor; 行 rows_of
 // ============================================================================
 
 FactorHold *Factor::find(rule::HoldId h) {
@@ -158,7 +158,7 @@ FactorHold *Factor::find(rule::HoldId h) {
   return it != holds.end() ? &*it : nullptr;
 }
 
-Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTable &ft) {
+Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTable &ft) {
   const factor::expr::FeatureLookup fl = ft.lookup();
   Factor f;
   f.file = std::string(file);
@@ -172,7 +172,7 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
     f.note = it->get<std::string>();
   if (const auto it = j.find("name_cn"); it != j.end() && it->is_string())
     f.name_cn = it->get<std::string>();
-  if (!ValidFactorNameCn(f.name_cn)) {
+  if (!valid_factor_name_cn(f.name_cn)) {
     f.error = "缺 name_cn 键或值不合 (汉字 / ASCII 字母数字 / #, 1..10 字)";
     return f;
   }
@@ -230,7 +230,7 @@ Factor LoadFactor(const FactorDir &dir, std::string_view file, const FeatureTabl
   return f;
 }
 
-void SaveFactor(const FactorDir &dir, const Factor &f) {
+void save_factor(const FactorDir &dir, const Factor &f) {
   assert(!f.tmpl.empty() && "只有模板解析过的因子有权重");
   ojson hs = ojson::object(), run;
   for (const FactorHold &h : f.holds) {
@@ -255,7 +255,7 @@ void SaveFactor(const FactorDir &dir, const Factor &f) {
   disk::write(dir.weight, dir.of(f.file), dump(o) + "\n");
 }
 
-void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out) {
+void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out) {
   FactorRow r;
   r.file = f.file, r.name_en = f.name_en, r.name_cn = f.name_cn;
   r.ret = f.ret, r.frame = f.frame;
@@ -290,12 +290,12 @@ void RowsOf(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out
 }
 
 // ============================================================================
-// 写: 构建器 Add / Update / Delete / SetFactorType
+// 写: 构建器 Add / Update / Delete / set_factor_type
 // ============================================================================
 
-std::string AddFactorFile(const FactorDir &dir, const FeatureTable &feats, std::string_view name, std::string_view name_cn,
-                          std::string_view expr_src, std::string_view note, std::string &err) {
-  assert(ValidFactorName(name) && ValidFactorNameCn(name_cn));
+std::string add_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view name, std::string_view name_cn,
+                            std::string_view expr_src, std::string_view note, std::string &err) {
+  assert(valid_factor_name(name) && valid_factor_name_cn(name_cn));
   factor::expr::Expr e;
   if (!parse_template(feats, expr_src, e, err))
     return "";
@@ -314,9 +314,9 @@ std::string AddFactorFile(const FactorDir &dir, const FeatureTable &feats, std::
   return file;
 }
 
-std::string UpdateFactorFile(const FactorDir &dir, const FeatureTable &feats, std::string_view file, std::string_view new_name,
-                             std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err) {
-  assert(ValidFactorName(new_name) && ValidFactorNameCn(name_cn));
+std::string update_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view file, std::string_view new_name,
+                               std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err) {
+  assert(valid_factor_name(new_name) && valid_factor_name_cn(name_cn));
   factor::expr::Expr e;
   if (!parse_template(feats, expr_src, e, err))
     return "";
@@ -360,20 +360,20 @@ std::string UpdateFactorFile(const FactorDir &dir, const FeatureTable &feats, st
   return new_file;
 }
 
-void DeleteFactorFile(const FactorDir &dir, std::string_view file) {
+void delete_factor_file(const FactorDir &dir, std::string_view file) {
   assert(disk::exists(dir.file, dir.of(file)));
   drop_weights(dir, file);
   disk::remove(dir.file, dir.of(file));
 }
 
-void SetFactorType(const FactorDir &dir, std::string_view file, factor::stat::Ret ret) {
+void set_factor_type(const FactorDir &dir, std::string_view file, factor::stat::Ret ret) {
   ojson j = read_json(dir, file);
   j["type"] = factor::stat::ret_token(ret);
   drop_weights(dir, file);
   write_json(dir, file, j);
 }
 
-void PruneFactorDir(const FactorDir &dir) {
+void prune_factor_dir(const FactorDir &dir) {
   for (const disk::Node n : {dir.weight, dir.log})
     for (const disk::Key &k : disk::list(n, dir.key))
       if (!disk::exists(dir.file, k))

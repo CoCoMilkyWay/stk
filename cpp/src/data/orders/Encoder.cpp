@@ -56,7 +56,7 @@ static inline uint64_t parse_numeric_field(std::string_view str, uint32_t diviso
 
 // 价格字段是否用了科学计数法 (如 1.7226e+006 = 1722600).
 // parse_numeric_field 不认 'e', 只读 '.' 之前的整数位就停, 再 /divisor 得到 0
-// 或错误值 —— 这种源数据不该入库, 由 Validator::PriceScientific 拦下.
+// 或错误值 —— 这种源数据不该入库, 由 kPriceScientific 拦下.
 // 在 parse_order_line/parse_trade_line 里与 bad_lines 同处一行内计数 (对仗),
 // 不另起独立扫描, 也不进 CSVOrder (不污染下游).
 static inline bool price_is_scientific(std::string_view str) {
@@ -77,17 +77,17 @@ static inline rule::Exch field_exch(std::string_view code) {
 
 // 委托: 深市全是挂单; 沪市 D/d = 撤单, 其余 (A/a) = 挂单
 static inline data::orders::OrderType order_type_of(const CSVOrder &csv, bool szse) {
-  return (!szse && (csv.order_type == 'D' || csv.order_type == 'd')) ? data::orders::OrderType::CANCEL : data::orders::OrderType::MAKER;
+  return (!szse && (csv.order_type == 'D' || csv.order_type == 'd')) ? data::orders::kCancel : data::orders::kMaker;
 }
 
 // 成交: 深市成交代码 C = 撤单, 其余 = 主动成交
 static inline data::orders::OrderType order_type_of(const CSVTrade &csv, bool szse) {
-  return (szse && csv.trade_code == 'C') ? data::orders::OrderType::CANCEL : data::orders::OrderType::TAKER;
+  return (szse && csv.trade_code == 'C') ? data::orders::kCancel : data::orders::kTaker;
 }
 
 // 方向: false = 买 (B), true = 卖 (S)
 static inline data::orders::OrderDirection dir_of(char side_flag) {
-  return (side_flag == 'S' || side_flag == 's') ? data::orders::OrderDirection::ASK : data::orders::OrderDirection::BID;
+  return (side_flag == 'S' || side_flag == 's') ? data::orders::kAsk : data::orders::kBid;
 }
 
 // ============================================================================
@@ -119,18 +119,18 @@ uint32_t Encoder::parse_tick(uint32_t time_int) {
   const uint32_t min = time_int % 100;
   const uint32_t hour = time_int / 100;
 
-  return make_tick(clamp_to_bound(hour, HOUR_BOUND), clamp_to_bound(min, MINUTE_BOUND),
-                   clamp_to_bound(sec, SECOND_BOUND), clamp_to_bound(ms / 10, MILLISECOND_BOUND));
+  return make_tick(clamp_to_bound(hour, kHourBound), clamp_to_bound(min, kMinuteBound),
+                   clamp_to_bound(sec, kSecondBound), clamp_to_bound(ms / 10, kMillisecondBound));
 }
 
 // 价格字段 (CSV 单位 0.0001 元 → 0.01 元)
 //
-// 先在 64 位里钳到 PRICE_BOUND 再窄化: 委托里存在"不限价"哨兵, 数值可达亿元
+// 先在 64 位里钳到 kPriceBound 再窄化: 委托里存在"不限价"哨兵, 数值可达亿元
 // 量级, 直接窄化成 uint32 会回绕成一个既非真值也非哨兵的数. 钳住至少保住了
 // "要多高有多高"的语义, 而这类价格随后都会被 park_price 折到窗口边缘.
 inline uint32_t Encoder::parse_price_to_fen(std::string_view str) {
   const uint64_t fen = parse_numeric_field(str, 100);
-  return static_cast<uint32_t>(fen > PRICE_BOUND ? PRICE_BOUND : fen);
+  return static_cast<uint32_t>(fen > kPriceBound ? kPriceBound : fen);
 }
 
 // 量字段 (股, 不换算)
@@ -198,7 +198,7 @@ static bool parse_csv_buffer(const char *data, size_t len, ParseFunc parse_func)
 
 // 逐笔委托单行 → CSVOrder. 坏行只计数不解析 (见 field_exch).
 // sci_count 与 bad_lines 对仗: 同一行内计数"价格字段用了科学计数法"的记录,
-// 不另起独立扫描, 也不进 CSVOrder (见 Validator::PriceScientific).
+// 不另起独立扫描, 也不进 CSVOrder (见 kPriceScientific).
 static void parse_order_line(std::string_view line, bool szse, std::vector<CSVOrder> &orders,
                              size_t &bad_lines, size_t &sci_count) {
   std::string_view fields[Encoder::kCsvFields];
@@ -310,7 +310,7 @@ bool Encoder::parse_market_tail(const char *data, size_t len, MarketSummary &sum
   // 等于全天成交量. 所以要一直回扫到累计量非零的那一行.
   //
   // 全程没有非零行时退回末行 (have_fallback): 那是真的一天没有成交, 让它与
-  // Σ逐笔成交量=0 对上, 而不是误报成 MarketAbsent.
+  // Σ逐笔成交量=0 对上, 而不是误报成 kMarketAbsent.
   bool have_fallback = false;
   const char *line_end = data + len;
   while (line_end > data) {
@@ -360,12 +360,12 @@ Order Encoder::csv_to_order(const CSVOrder &csv, uint32_t price_base, bool szse)
   order.order_type = order_type_of(csv, szse);
   order.order_dir = dir_of(csv.order_side);
   order.price = park_price(csv.price, price_base);
-  order.volume = clamp_to_bound(csv.volume, VOLUME_BOUND);
+  order.volume = clamp_to_bound(csv.volume, kVolumeBound);
 
   // 委托只有本方一侧 id
-  const uint32_t id = clamp_to_bound(csv.exchange_order_id, ORDER_ID_BOUND);
-  order.bid_order_id = order.order_dir == data::orders::OrderDirection::BID ? id : 0;
-  order.ask_order_id = order.order_dir == data::orders::OrderDirection::ASK ? id : 0;
+  const uint32_t id = clamp_to_bound(csv.exchange_order_id, kOrderIdBound);
+  order.bid_order_id = order.order_dir == data::orders::kBid ? id : 0;
+  order.ask_order_id = order.order_dir == data::orders::kAsk ? id : 0;
   return order;
 }
 
@@ -375,11 +375,11 @@ Order Encoder::csv_to_trade(const CSVTrade &csv, uint32_t price_base, bool szse)
   order.order_type = order_type_of(csv, szse);
   order.order_dir = dir_of(csv.bs_flag);
   order.price = park_price(csv.price, price_base);
-  order.volume = clamp_to_bound(csv.volume, VOLUME_BOUND);
+  order.volume = clamp_to_bound(csv.volume, kVolumeBound);
 
   // 成交两侧 id 都有
-  order.bid_order_id = clamp_to_bound(csv.bid_order_id, ORDER_ID_BOUND);
-  order.ask_order_id = clamp_to_bound(csv.ask_order_id, ORDER_ID_BOUND);
+  order.bid_order_id = clamp_to_bound(csv.bid_order_id, kOrderIdBound);
+  order.ask_order_id = clamp_to_bound(csv.ask_order_id, kOrderIdBound);
   return order;
 }
 
@@ -396,9 +396,9 @@ constexpr size_t kFrameKeyIndexBits = 30;
 template <typename CSV>
 static inline uint64_t frame_key(const CSV &csv, bool szse, size_t idx) {
   const OrderType type = order_type_of(csv, szse);
-  const uint64_t priority = type == MAKER ? 0 : type == TAKER ? 1
-                                            : type == CANCEL  ? 2
-                                                              : 3;
+  const uint64_t priority = type == kMaker ? 0 : type == kTaker ? 1
+                                             : type == kCancel  ? 2
+                                                                : 3;
   return (uint64_t(Encoder::parse_tick(csv.time)) << 32) | (priority << kFrameKeyIndexBits) | idx;
 }
 
@@ -473,7 +473,7 @@ Outcome Encoder::finish(const std::string &tag) {
   //
   // 与环境错误区分开: 这是"源数据本身为空"的确定性结论, 调用方应写墓碑,
   // 增量重跑时不再对它反复解码. 必须先于校验判定 —— 停牌日的 行情.csv 同样
-  // 只有表头, 走进校验只会被 MarketAbsent 误判成待人工处理的数据问题.
+  // 只有表头, 走进校验只会被 kMarketAbsent 误判成待人工处理的数据问题.
   if (csv_orders_.empty() && csv_trades_.empty()) {
     base::log::log("encoding", "Empty order data: " + tag + " (suspended)");
     return Outcome::Tombstone;
@@ -489,10 +489,10 @@ Outcome Encoder::finish(const std::string &tag) {
 
   // 科学计数法价格在 parse_numeric_field 里被解析成 0, 校验器拿到的 CSVOrder 已无原始
   // 字符串, 无法在 run() 里判 (price=0 与市价单('1'/'U') 不可区分). 这里用 feed 阶段
-  // 独立扫描原始缓冲累计的计数补进 report_, 命中即拦 (见 Validator::PriceScientific).
+  // 独立扫描原始缓冲累计的计数补进 report_, 命中即拦 (见 kPriceScientific).
   if (sci_price_count_ > 0) {
     report_.price_scientific = sci_price_count_;
-    report_.flags |= Check::PriceScientific;
+    report_.flags |= kPriceScientific;
   }
 
   if (report_.blocked()) {

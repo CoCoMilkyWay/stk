@@ -13,17 +13,17 @@ struct TaskTree {
   std::vector<kit::TaskHandle> tasks;
   int selected = 0;
 
-  // 切换选中叶子: 跨任务触发旧 OnCollapse / 新 OnExpand, 同任务内切 tab 不触发
-  void Select(int task_idx, int tab_idx);
+  // 切换选中叶子: 跨任务触发旧 on_collapse / 新 on_expand, 同任务内切 tab 不触发
+  void select(int task_idx, int tab_idx);
 };
 
-// Create task tree (Init 按 push 顺序立即触发一遍, 顺序即依赖: Settings 先落盘配置到内存)
-TaskTree CreateAllTasks(state::SharedData &data);
+// Create task tree (init 按 push 顺序立即触发一遍, 顺序即依赖: Settings 先落盘配置到内存)
+TaskTree create_all_tasks(state::SharedData &data);
 
-// Cleanup tasks
-void CleanupAllTasks(TaskTree &tree);
+// cleanup tasks
+void cleanup_all_tasks(TaskTree &tree);
 
 // 进程内重启: 全部任务 + SharedData + 进程级缓存按盘重建, 留在原选中页 (见 SharedData.hpp Reinit)
-void ReinitAllTasks(TaskTree &tree, state::SharedData &data);
+void reinit_all_tasks(TaskTree &tree, state::SharedData &data);
 
 } // namespace shell::gui

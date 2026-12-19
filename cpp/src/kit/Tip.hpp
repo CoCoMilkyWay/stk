@@ -21,7 +21,7 @@ namespace kit {
 
 inline constexpr float kTipWrapEm = 48.0f;
 
-namespace tip_detail {
+namespace detail {
 // 卡里的一对读数: 名淡, 值在列内右对齐 (两列小表, 列宽随内容)
 inline void kv_row(std::string_view k, std::string_view v) {
   ImGui::TableNextRow();
@@ -74,7 +74,7 @@ inline void render(std::string_view s) {
   if (in_table)
     ImGui::EndTable();
 }
-} // namespace tip_detail
+} // namespace detail
 
 inline void tip(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 inline void tip(const char *fmt, ...) {
@@ -82,9 +82,9 @@ inline void tip(const char *fmt, ...) {
   va_start(args, fmt);
   const std::string s = base::vstrf(fmt, args);
   va_end(args);
-  tip_detail::begin();
-  tip_detail::render(s);
-  tip_detail::end();
+  detail::begin();
+  detail::render(s);
+  detail::end();
 }
 
 // 结构化的卡: 标题 (亮) · 读数 (名淡、值右对齐) · 注 (淡); 链式 row / note, show 画
@@ -101,17 +101,17 @@ struct Card {
     return *this;
   }
   void show() const {
-    tip_detail::begin();
+    detail::begin();
     if (!title.empty())
-      tip_detail::line(theme::kHi, title);
+      detail::line(theme::kHi, title);
     if (!kv.empty() && ImGui::BeginTable("##card", 2, ImGuiTableFlags_SizingFixedFit)) {
       for (const auto &[k, v] : kv)
-        tip_detail::kv_row(k, v);
+        detail::kv_row(k, v);
       ImGui::EndTable();
     }
     for (const std::string &n : notes)
-      tip_detail::line(theme::kDim, n);
-    tip_detail::end();
+      detail::line(theme::kDim, n);
+    detail::end();
   }
 };
 

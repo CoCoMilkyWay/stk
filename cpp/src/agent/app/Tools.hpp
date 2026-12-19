@@ -14,9 +14,9 @@
 //                  种 Normal 正常 / Alt 异常 (没做成 / 无命中 / 无权重) / Fold 折叠 / Help 本组说明; 结局 = 中文名写进调用标题末尾;
 //                  结果落在哪个模式由结果自己给 (Res::mode); 总表 (tools.md) / 工作台随机输入 / 输出样例同按它
 //   校验两层:
-//     协议层 (ParseCall): JSON 结构 / 工具名 / 参数类型与范围 → 不合则不执行, 记成一步错, 下一条 = 重交要求
+//     协议层 (parse_call): JSON 结构 / 工具名 / 参数类型与范围 → 不合则不执行, 记成一步错, 下一条 = 重交要求
 //     数据层 (执行期): 因子 / 特征 / 代码 / 日期 / 研报 id 不成 → 该调用 ok=false, 结果写原因
-//   参数表 ArgDef 同时描述外部 agent 接口工具 (open / run, Remote.cpp) 的参数: 校验 ArgsOf 与 inputSchema SchemaOf 同表出
+//   参数表 ArgDef 同时描述外部 agent 接口工具 (open / run, Remote.cpp) 的参数: 校验 args_of 与 inputSchema schema_of 同表出
 //   这里是协议层 (表 / 参数 / 解析 / 说明), 执行层 (结果 / 产出 / 时间线 / 底座) 在 tools/Rig.hpp
 // =============================================================================
 
@@ -59,7 +59,7 @@ struct CatDef {
 inline constexpr CatDef kCats[] = {{"观察", "研究", true, false}, {"调参", "研究", true, true}, {"个例", "辅助", true, false}, {"查阅", "辅助", false, false}, {"沟通", "辅助", false, false}, {"收尾", "流程", false, false}};
 AGENT_ROWS(Cat, kCats, Close);
 
-// 工具: X(枚举, id, 中文名, 类别); 成不成组由它的调度单元的 id 定 (Grouped)
+// 工具: X(枚举, id, 中文名, 类别); 成不成组由它的调度单元的 id 定 (grouped)
 #define AGENT_BOXES(X)                       \
   X(View, "view", "看表达式", Look)          \
   X(EvalFactor, "eval_factor", "调参", Tune) \
@@ -86,26 +86,26 @@ AGENT_ROWS(Box, kBoxes, Finish);
 // 调度单元: X(枚举, id, 中文名, 形, 所属工具, 实现 (tools/<工具>/*.cpp, 同组可共用一个), 参数表 (Tools.cpp), 结果类型 (tools/<工具>/<工具>.hpp))
 //   组工具里: id = 组.op, 枚举 = 组名 + op 大驼峰; 每组末行是 help
 // clang-format off
-#define AGENT_TOOLS(X)                                                                        \
-  X(View,        "view",         "看表达式",   Pure,  View,       View,        kViewArgs,    ViewRes)  \
-  X(EvalFactor,  "eval_factor",  "调参",       Lab,   EvalFactor, EvalFactor,  kEvalArgs,    TrialRes) \
-  X(ViewStock,   "view_stock",   "看个股",     Pure,  ViewStock,  ViewStock,   kStockArgs,   StockRes) \
-  X(ViewBook,    "view_book",    "看盘口",     Pure,  ViewBook,   ViewBook,    kBookArgs,    BookRes)  \
-  X(FindLeaves,  "find.leaves",  "特征叶",     Sync,  Find,       FindLeaves,  kLeavesArgs,  Res)      \
-  X(FindTried,   "find.tried",   "已试候选",   Sync,  Find,       FindTried,   kListArgs,    Res)      \
-  X(FindLibrary, "find.library", "正式库",     Sync,  Find,       FindLibrary, kListArgs,    Res)      \
-  X(FindNotes,   "find.notes",   "全局记录",   Sync,  Find,       FindNotes,   kNotesArgs,   Res)      \
-  X(FindHelp,    "find.help",    "本组说明",   Sync,  Find,       Help,        kNoArgs,      Res)      \
-  X(DocReports,  "doc.reports",  "查研报",     Pure,  Doc,        DocReports,  kDocListArgs, Res)      \
-  X(DocFactors,  "doc.factors",  "查研报因子", Pure,  Doc,        DocFactors,  kDocListArgs, Res)      \
-  X(DocRead,     "doc.read",     "读研报",     Pure,  Doc,        DocRead,     kReadArgs,    Res)      \
-  X(DocHelp,     "doc.help",     "本组说明",   Sync,  Doc,        Help,        kNoArgs,      Res)      \
-  X(NoteInsight, "note.insight", "发现",       Sync,  Note,       FileNote,    kInsightArgs, Res)      \
-  X(NoteFeature, "note.feature", "特征申请",   Sync,  Note,       FileNote,    kFeatureArgs, Res)      \
-  X(NoteIssue,   "note.issue",   "问题",       Sync,  Note,       FileNote,    kIssueArgs,   Res)      \
-  X(NoteHelp,    "note.help",    "本组说明",   Sync,  Note,       Help,        kNoArgs,      Res)      \
-  X(AskHuman,    "ask_human",    "问研究员",   Human, AskHuman,   AskHuman,    kAskArgs,     AskRes)   \
-  X(Finish,      "finish",       "收尾",       Sync,  Finish,     Finish,      kFinishArgs,  Res)
+#define AGENT_TOOLS(X)                                                                                      \
+  X(View,        "view",         "看表达式",   Pure,  View,       run_view,         kViewArgs,    ViewRes)  \
+  X(EvalFactor,  "eval_factor",  "调参",       Lab,   EvalFactor, run_eval_factor,  kEvalArgs,    TrialRes) \
+  X(ViewStock,   "view_stock",   "看个股",     Pure,  ViewStock,  run_view_stock,   kStockArgs,   StockRes) \
+  X(ViewBook,    "view_book",    "看盘口",     Pure,  ViewBook,   run_view_book,    kBookArgs,    BookRes)  \
+  X(FindLeaves,  "find.leaves",  "特征叶",     Sync,  Find,       run_find_leaves,  kLeavesArgs,  Res)      \
+  X(FindTried,   "find.tried",   "已试候选",   Sync,  Find,       run_find_tried,   kListArgs,    Res)      \
+  X(FindLibrary, "find.library", "正式库",     Sync,  Find,       run_find_library, kListArgs,    Res)      \
+  X(FindNotes,   "find.notes",   "全局记录",   Sync,  Find,       run_find_notes,   kNotesArgs,   Res)      \
+  X(FindHelp,    "find.help",    "本组说明",   Sync,  Find,       run_help,         kNoArgs,      Res)      \
+  X(DocReports,  "doc.reports",  "查研报",     Pure,  Doc,        run_doc_reports,  kDocListArgs, Res)      \
+  X(DocFactors,  "doc.factors",  "查研报因子", Pure,  Doc,        run_doc_factors,  kDocListArgs, Res)      \
+  X(DocRead,     "doc.read",     "读研报",     Pure,  Doc,        run_doc_read,     kReadArgs,    Res)      \
+  X(DocHelp,     "doc.help",     "本组说明",   Sync,  Doc,        run_help,         kNoArgs,      Res)      \
+  X(NoteInsight, "note.insight", "发现",       Sync,  Note,       run_note,         kInsightArgs, Res)      \
+  X(NoteFeature, "note.feature", "特征申请",   Sync,  Note,       run_note,         kFeatureArgs, Res)      \
+  X(NoteIssue,   "note.issue",   "问题",       Sync,  Note,       run_note,         kIssueArgs,   Res)      \
+  X(NoteHelp,    "note.help",    "本组说明",   Sync,  Note,       run_help,         kNoArgs,      Res)      \
+  X(AskHuman,    "ask_human",    "问研究员",   Human, AskHuman,   run_ask_human,    kAskArgs,     AskRes)   \
+  X(Finish,      "finish",       "收尾",       Sync,  Finish,     run_finish,       kFinishArgs,  Res)
 // clang-format on
 
 #define AGENT_TOOL_ID(T, id, cn, F, B, Fn, A, R) T,
@@ -131,7 +131,7 @@ inline constexpr ToolMeta kTools[] = {AGENT_TOOLS(AGENT_TOOL_META)};
 AGENT_ROWS(Tool, kTools, Finish);
 
 // 组工具 = 它的调度单元 id 是 组.op 的 (按首个调度单元)
-constexpr bool Grouped(Box b) {
+constexpr bool grouped(Box b) {
   for (const ToolMeta &m : kTools)
     if (m.box == b)
       return m.grouped();
@@ -145,7 +145,7 @@ constexpr bool tools_ok() {
     if (i > 0 && kTools[i - 1].box > m.box)
       return false;
     const std::string_view id = m.id, b = def(m.box).id;
-    if (m.grouped() != Grouped(m.box))
+    if (m.grouped() != grouped(m.box))
       return false;
     if (!m.grouped()) {
       if (id != b)
@@ -164,9 +164,9 @@ static_assert(tools_ok(), "同工具相邻且按工具序; 组工具: id = 组.o
 
 // 调度单元 t 落在一组 g 里: 它自己 / 它的类 / 全部 (计数与界面的分组同一口径)
 struct AnyTool {};
-constexpr bool In(Tool t, Tool g) { return t == g; }
-constexpr bool In(Tool t, Cat g) { return def(t).cat() == g; }
-constexpr bool In(Tool, AnyTool) { return true; }
+constexpr bool in_group(Tool t, Tool g) { return t == g; }
+constexpr bool in_group(Tool t, Cat g) { return def(t).cat() == g; }
+constexpr bool in_group(Tool, AnyTool) { return true; }
 
 // 模式: X(枚举, 调度单元 (随机输入调哪个; 所属工具 = 它的), id (工具内唯一), 中文名, 种, 结局 (中文名写进调用标题末尾), 进折叠样例, 内容, 必填, 可选)
 //   每个可交 fail 结果的工具有 "fail" 一行 (Fail / 作废的结果不给模式, 收尾时落到它)
@@ -243,7 +243,7 @@ inline constexpr ModeDef kModes[] = {AGENT_MODES(AGENT_MODE_ROW)};
 AGENT_ROWS(Mode, kModes, FinishFail);
 
 // 工具 b 里 id 的模式 (id 只在工具内唯一; 须有)
-constexpr Mode ModeIn(Box b, std::string_view id) {
+constexpr Mode mode_in(Box b, std::string_view id) {
   for (const Mode m : kVals<Mode>)
     if (def(m).box() == b && id == def(m).id)
       return m;
@@ -283,10 +283,10 @@ struct ArgDef {
 };
 using ArgDefs = std::span<const ArgDef>;
 
-ArgDefs ArgsOfTool(Tool t);
-std::string ToolText(std::string_view s); // 填常量占位 {{键}} (Config kConsts)
-std::string ArgText(const ArgDef &a);
-nlohmann::ordered_json SeedJson(const ArgDef &a);
+ArgDefs args_of_tool(Tool t);
+std::string tool_text(std::string_view s); // 填常量占位 {{键}} (Config kConsts)
+std::string arg_text(const ArgDef &a);
+nlohmann::ordered_json seed_json(const ArgDef &a);
 
 // 一个已通过参数表校验的调用 (缺省已补齐, 键按参数表序)
 struct Call {
@@ -299,9 +299,9 @@ struct Call {
 };
 
 // 一组参数按参数表校验并补缺省 (owner = 报错里参数表的属主, path = 参数的前缀; 键按参数表序); 不合的各条进 errs
-bool ArgsOf(ArgDefs spec, std::string_view owner, const nlohmann::ordered_json &args, const std::string &path, nlohmann::ordered_json &out, std::vector<std::string> &errs);
-bool CallOf(Tool t, const nlohmann::ordered_json &args, const std::string &path, Call &out, std::vector<std::string> &errs);
-nlohmann::ordered_json SchemaOf(ArgDefs spec); // 参数表的 JSON Schema (外部 agent 接口的 inputSchema)
+bool args_of(ArgDefs spec, std::string_view owner, const nlohmann::ordered_json &args, const std::string &path, nlohmann::ordered_json &out, std::vector<std::string> &errs);
+bool call_of(Tool t, const nlohmann::ordered_json &args, const std::string &path, Call &out, std::vector<std::string> &errs);
+nlohmann::ordered_json schema_of(ArgDefs spec); // 参数表的 JSON Schema (外部 agent 接口的 inputSchema)
 
 // 大脑的一条回复 → 一个调用 (协议层): 解析 (不合 = error 一行一处); 组工具 {"tool": 组, "args": {"op": …}} 在这里展开成调度单元
 struct CallCheck {
@@ -309,14 +309,14 @@ struct CallCheck {
   std::string error;
   bool ok() const { return error.empty(); }
 };
-CallCheck ParseCall(std::string_view reply, bool ask);
-std::string ToolNames(bool ask); // 对外的工具名: 不成组的各自一个, 成组的写 "组 (op|op|…)"
+CallCheck parse_call(std::string_view reply, bool ask);
+std::string tool_names(bool ask); // 对外的工具名: 不成组的各自一个, 成组的写 "组 (op|op|…)"
 
 // ---- 说明 (tools/<工具>/README.md, 运行时现读) ----
-std::string BoxDocPath(Box b);                  // 相对 cpp/src/agent/app/ 的路径
-std::string BoxDoc(Box b);                      // 说明原文 (占位已填) + 参数节 (参数表成文) = 组工具 op=help 交回的
-std::string ToolsTable(bool ask, bool aligned); // 工具总表 (一模式一行): aligned = 按显示宽对齐 (输出样例 tools.md), 否则紧凑 (系统提示)
-std::string ToolsDoc(bool ask);                 // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
+std::string box_doc_path(Box b);                 // 相对 cpp/src/agent/app/ 的路径
+std::string box_doc(Box b);                      // 说明原文 (占位已填) + 参数节 (参数表成文) = 组工具 op=help 交回的
+std::string tools_table(bool ask, bool aligned); // 工具总表 (一模式一行): aligned = 按显示宽对齐 (输出样例 tools.md), 否则紧凑 (系统提示)
+std::string tools_doc(bool ask);                 // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
 
 // ---- ask_human 的参数 questions (协议层校验; 作答见 tools/ask_human/AskHuman.hpp) ----
 struct Question {
@@ -326,6 +326,6 @@ struct Question {
   bool multiple = false;
 };
 using Questions = std::vector<Question>;
-Questions QuestionsOf(const Call &c);
+Questions questions_of(const Call &c);
 
 } // namespace agent::app

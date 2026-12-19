@@ -9,6 +9,6 @@ struct SharedData;
 
 namespace features::gui {
 
-void RenderTabCompute(app::FeaturesHub &hub, state::SharedData &data, app::LibSide side);
+void render_tab_compute(app::FeaturesHub &hub, state::SharedData &data, app::LibSide side);
 
 } // namespace features::gui

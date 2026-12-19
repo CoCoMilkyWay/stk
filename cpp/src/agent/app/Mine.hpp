@@ -8,7 +8,7 @@
 //     末步未发出 → 交大脑; 在等回复 / 在跑的调用 (后台 Lab 或等研究员答的 ask_human) → 等;
 //     调用未做 → 启动它; 做完 → 下一条入时间线 (它的结果; 不合协议 = 重交要求), finish / 连续不合 / 预算到了即停
 //   大脑两形同接口 (agent/app/Llm.hpp): 内置大模型 Chat / 外部 agent 的信箱 Inbox (经 MCP, agent/app/Remote.hpp); 只在 mind() 一处按 Setup::remote 选其一,
-//     发出 / 收到 / 作废一律同一条路. 游标 told_ 记大脑连着收到第几步: 连着的只给本条, 否则 (首次 / 载入 / 回退 / 作废过) 给整份 TurnsOf
+//     发出 / 收到 / 作废一律同一条路. 游标 told_ 记大脑连着收到第几步: 连着的只给本条, 否则 (首次 / 载入 / 回退 / 作废过) 给整份 turns_of
 //   不合协议的回复照收成一步 (无调用, Step::error = 原因), 下一条即重交要求
 //   停下只有 Cancel (在收的回复 / 在跑的调用作废) 与系统停 (finish / 预算 / 连续不合 / 回复失败); 继续 = 接着 advance
 //   调用执行统一走 Rig (open_act → pump_act / answer_act, abort_act; 与工作台 Bench 同一底座); 账本即时间线的纯折叠 (tools/Rig.hpp)

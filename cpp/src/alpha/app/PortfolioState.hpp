@@ -13,16 +13,16 @@ struct PortfolioBrief {           // 组合小表的一行
   std::string name;               // 组合名 (主干)
   std::vector<std::string> pools; // 条目的池名 (去重, 首现序)
   size_t n = 0;                   // 条目数
-  double cap = 0;                 // 总容量 = 各条目容量之和 (只, 不去重; SyncPortfolio 按因子文件算, 没统计的条目不计)
+  double cap = 0;                 // 总容量 = 各条目容量之和 (只, 不去重; sync_portfolio 按因子文件算, 没统计的条目不计)
   size_t lack = 0;                // 没统计的条目数
 };
 struct PortfolioState {
   bool listed = false;                         // 列过组合目录
   std::vector<PortfolioBrief> list;            // 目录下的组合 (名序)
-  uint64_t list_gen = 0;                       // 目录或任一组合内容变 +1 (SyncPortfolio 据此重算总容量)
+  uint64_t list_gen = 0;                       // 目录或任一组合内容变 +1 (sync_portfolio 据此重算总容量)
   std::string name;                            // 当前组合; 空 = 无
   std::vector<engine::PortfolioEntry> entries; // 当前组合内容 (= 文件)
-  std::vector<engine::PortfolioItem> items;    // 解析结果 (SyncPortfolio 在内容变 / 因子重扫后重解析; 与 entries 同序, 可能落后一帧)
+  std::vector<engine::PortfolioItem> items;    // 解析结果 (sync_portfolio 在内容变 / 因子重扫后重解析; 与 entries 同序, 可能落后一帧)
   uint64_t content_gen = 0;                    // 换组合 / 改内容 +1
   uint64_t items_gen = 0;                      // items 每改一次 +1 (解析 / 建请求时标失效)
   int sel = -1;                                // 小框 2 选中条目
@@ -34,20 +34,20 @@ struct PortfolioState {
 };
 
 // 条目的因子名: 中文名; 空 (未解析 / 失效) → 文件名主干
-std::string EntryName(const engine::PortfolioEntry &e, const std::string &name_cn);
+std::string entry_name(const engine::PortfolioEntry &e, const std::string &name_cn);
 // 条目标签 "中文名 (持有期)"
-std::string EntryLabel(const engine::PortfolioEntry &e, const std::string &name_cn);
+std::string entry_label(const engine::PortfolioEntry &e, const std::string &name_cn);
 // 条目的池名: 去重 (首现序)
-std::vector<std::string> EntryPools(const std::vector<engine::PortfolioEntry> &es);
+std::vector<std::string> entry_pools(const std::vector<engine::PortfolioEntry> &es);
 // 第 i 条的解析结果 (items 落后于 entries → nullptr)
-const engine::PortfolioItem *ItemOf(const PortfolioState &ui, size_t i);
+const engine::PortfolioItem *item_of(const PortfolioState &ui, size_t i);
 // 组合名在列表中的下标 (−1 = 无)
-int FindPortfolio(const PortfolioState &ui, const std::string &name);
+int find_portfolio(const PortfolioState &ui, const std::string &name);
 // GUI 线程每帧 (Alpha / Market 都调): 首次列组合目录, 选第一个 (载入内容, content_gen +1)
-void SyncPortfolioList(PortfolioState &ui);
+void sync_portfolio_list(PortfolioState &ui);
 // 重列目录, 选 want (不在 → 第一个 / 无) 并载入 ⇄ 载入当前组合 ⇄ 写回当前组合 (列表行 / 内容代随之)
-void RelistPortfolios(PortfolioState &ui, const std::string &want);
-void LoadCurrent(PortfolioState &ui);
-void SaveCurrent(PortfolioState &ui);
+void relist_portfolios(PortfolioState &ui, const std::string &want);
+void load_current(PortfolioState &ui);
+void save_current(PortfolioState &ui);
 
 } // namespace alpha::app

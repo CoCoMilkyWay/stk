@@ -307,8 +307,8 @@ static void render_node_time(const Feature &feature) {
   render_node_time_bar("##node_time_cs", cs_rows, s_nt.t.cs.total);
 }
 
-void RenderTabNodeTime(state::SharedData &data) {
-  RenderScope(data);
+void render_tab_node_time(state::SharedData &data) {
+  render_scope(data);
   render_node_time(data.feature);
 }
 

@@ -174,7 +174,7 @@ private:
   template <class Ps, class Step>
   void roots(const Forest &F, const std::vector<int> &ks, std::span<Ps> ps, Step &on_step) {
     const factor::stat::Labels L = labels();
-    factor::cpu::stat::Workspace *w = self().work();
+    factor::stat::cpu::Workspace *w = self().work();
     const uint8_t need = Ps::need(block().last);
     for (const int k : ks) {
       Ps &p = ps[static_cast<size_t>(k)];
@@ -203,7 +203,7 @@ public:
   void bind(const Block &c) { c_ = &c; }
   void drop() {
     hp_ = factor::cpu::HostPool{};
-    w_ = factor::cpu::stat::Workspace{};
+    w_ = factor::stat::cpu::Workspace{};
     std::vector<factor::check::Arena>().swap(sc_);
     std::vector<const factor::check::Plane *>().swap(in_);
     std::vector<uint16_t>().swap(rx_);
@@ -232,7 +232,7 @@ public:
   const factor::check::Plane *plane(int i) const { return factor::cpu::plane_at(*d_, in_, hp_, i); }
 
 private:
-  factor::cpu::stat::Workspace *work() {
+  factor::stat::cpu::Workspace *work() {
     w_.ensure(block().s.A, ex_.threads());
     return &w_;
   }
@@ -246,10 +246,10 @@ private:
     RootView v;
     if constexpr (Ps::kStat) {
       day_.resize(static_cast<size_t>(cx.L.hd.n) * s.days());
-      factor::cpu::stat::run(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, cx.L, rx_.data(), w_, day_.data(), p);
+      factor::stat::cpu::run(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, cx.L, rx_.data(), w_, day_.data(), p);
       v.day = day_.data();
     } else {
-      factor::cpu::stat::rank_x(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, rx_.data(), w_);
+      factor::stat::cpu::rank_x(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, rx_.data(), w_);
     }
     v.x = {(need & kNeedX) != 0 ? rp->v.data() : nullptr, (need & kNeedMask) != 0 ? rp->m.data() : nullptr};
     v.rx = (need & kNeedRx) != 0 ? rx_.data() : nullptr;
@@ -263,7 +263,7 @@ private:
   std::vector<const factor::check::Plane *> in_;
   factor::cpu::HostPool hp_;
   std::vector<factor::check::Arena> sc_;
-  factor::cpu::stat::Workspace w_;
+  factor::stat::cpu::Workspace w_;
   std::vector<uint16_t> rx_;
   std::vector<factor::stat::Sum> day_; // [H][D]
 };
@@ -304,7 +304,7 @@ public:
     }
   }
   void drop() {
-    w_ = factor::cpu::stat::Workspace{};
+    w_ = factor::stat::cpu::Workspace{};
     std::vector<factor::stat::Sum>().swap(day_);
     std::vector<factor::stat::Row>().swap(rows_);
     std::vector<float>().swap(ric_);
@@ -460,7 +460,7 @@ private:
   }
 
   // 逐根的会话 + 宿主工作区
-  factor::cpu::stat::Workspace *work() {
+  factor::stat::cpu::Workspace *work() {
     session();
     w_.ensure(block().s.A, ex_.threads());
     return &w_;
@@ -539,7 +539,7 @@ private:
   rule::Holds st_hd_{};
   uint64_t st_gen_ = 0;
 
-  factor::cpu::stat::Workspace w_;
+  factor::stat::cpu::Workspace w_;
   std::vector<factor::stat::Sum> day_; // [H][D]
   std::vector<factor::stat::Row> rows_;
   std::vector<float> ric_;

@@ -56,7 +56,7 @@ inline constexpr BoardDef kBoardDefs[kBoardCount] = {
 
 } // namespace rule
 
-namespace rule::sec_detail {
+namespace rule::detail {
 template <class F>
 constexpr void each_pre(std::string_view pre, F &&f) {
   for (std::size_t i = 0; i < pre.size();) {
@@ -87,16 +87,15 @@ constexpr std::string_view digits(std::string_view code) {
   assert((code.size() == 6 || (code.size() == 9 && code[6] == '.')) && "证券代码: 6 位码或轴码");
   return code.substr(0, 6);
 }
-} // namespace rule::sec_detail
-namespace rule {
+} // namespace rule::detail
 
-// namespace rule::sec_detail
+namespace rule {
 
 static_assert([] {
   bool ok = true;
   for (int b = kBoardNone + 1; b < kBoardCount; ++b)
-    sec_detail::each_pre(kBoardDefs[b].pre, [&](std::string_view p) {
-      ok = ok && std::string_view(kBoardDefs[b].abbr).starts_with(kExchDefs[sec_detail::match(kExchDefs, p)].name);
+    detail::each_pre(kBoardDefs[b].pre, [&](std::string_view p) {
+      ok = ok && std::string_view(kBoardDefs[b].abbr).starts_with(kExchDefs[detail::match(kExchDefs, p)].name);
     });
   return ok;
 }(),
@@ -104,11 +103,11 @@ static_assert([] {
 
 // code = 6 位码 / 轴码 (轴码的后缀须与前缀所定相符)
 constexpr Exch exch_of(std::string_view code) {
-  const Exch e = static_cast<Exch>(sec_detail::match(kExchDefs, sec_detail::digits(code)));
+  const Exch e = static_cast<Exch>(detail::match(kExchDefs, detail::digits(code)));
   assert((code.size() == 6 || code.substr(7) == kExchDefs[e].name) && "轴码后缀与代码前缀不符");
   return e;
 }
-constexpr Board board_of(std::string_view code) { return static_cast<Board>(sec_detail::match(kBoardDefs, sec_detail::digits(code))); }
+constexpr Board board_of(std::string_view code) { return static_cast<Board>(detail::match(kBoardDefs, detail::digits(code))); }
 
 // 交易所名 (不分大小写: 逐笔 CSV 的代码列) → 交易所; 不认识 = kExchCount
 constexpr Exch exch_named(std::string_view s) {

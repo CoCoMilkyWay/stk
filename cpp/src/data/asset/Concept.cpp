@@ -42,10 +42,10 @@ bool concept_theme(std::string_view name) {
 const ConceptTable &concepts() {
   static const auto load = [] {
     ConceptTable o;
-    AssetAxis &ax = asset_axis();
+    data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
     const std::size_t G = ax.size();
     std::vector<std::vector<std::uint16_t>> by(G);
-    o.hash = kAxisChain0;
+    o.hash = data::fundamental::kAxisChain0;
     const data::fundamental::Catalog cat;
     if (const data::fundamental::Shard *sh = cat.find("concept", 0)) {
       const base::pq::TableView v(data::fundamental::read(*sh));
@@ -63,15 +63,15 @@ const ConceptTable &concepts() {
           assert(k < UINT16_MAX && (k == 0 || o.code.back() < bcode));
           o.code.emplace_back(bcode);
           o.name.emplace_back(bname);
-          o.hash = axis_chain(o.hash, bcode);
-          std::uint64_t s = axis_chain(kAxisChain0, bcode);
+          o.hash = data::fundamental::axis_chain(o.hash, bcode);
+          std::uint64_t s = data::fundamental::axis_chain(data::fundamental::kAxisChain0, bcode);
           for (std::int64_t r = i; r < j; ++r) {
             const std::string_view sym = c_sym.str(r);
             assert(r == i || c_sym.str(r - 1) < sym);
             if (const std::size_t g = ax.find(std::string(sym)); g < G) {
               by[g].push_back(static_cast<std::uint16_t>(k));
-              o.hash = axis_chain(o.hash, std::to_string(g));
-              s = axis_chain(s, std::to_string(g));
+              o.hash = data::fundamental::axis_chain(o.hash, std::to_string(g));
+              s = data::fundamental::axis_chain(s, std::to_string(g));
             }
           }
           o.sig.push_back(s);

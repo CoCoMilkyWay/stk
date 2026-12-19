@@ -13,7 +13,7 @@
 #include "kit/HoverSync.hpp"
 #include "kit/Kit.hpp"
 #include "kit/Sheet.hpp" // rank_by
-#include "kit/Task.hpp"  // StatusColor
+#include "kit/Task.hpp"  // status_color
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -71,7 +71,7 @@ constexpr const char *kStyleTip =
 
 bool has(const std::vector<Spec> &v, const Spec &p) { return std::ranges::find(v, p) != v.end(); }
 // 选中 ↔ 去掉 (点表行 / 图上的线同一份); 全A 两池钉住不动
-void flip(StyleUIState &s, const Spec &p) {
+void flip(TabStyleState &s, const Spec &p) {
   if (p == features::pool::all_a(features::pool::kWeightEq) || p == features::pool::all_a(features::pool::kWeightCap))
     return;
   if (has(s.chosen, p))
@@ -86,7 +86,7 @@ enum Mark : uint8_t { kMarkNone,  // 未选
                       kMarkGone,  // 落地, 已去掉
                       kMarkKept,  // 落地, 仍选
                       kMarkNew }; // 新选
-Mark mark_of(const StyleUIState &s, const Spec &p) {
+Mark mark_of(const TabStyleState &s, const Spec &p) {
   const bool l = has(s.landed, p), c = has(s.chosen, p);
   return l && c ? kMarkKept : c ? kMarkNew
                           : l   ? kMarkGone
@@ -99,7 +99,7 @@ ImVec4 mark_col(Mark m) {
   case kMarkNew:
     return kit::kStratCol;
   case kMarkGone:
-    return kit::StatusColor(state::TaskStatus::Kind::Error);
+    return kit::status_color(state::TaskStatus::Kind::Error);
   default:
     return ImGui::GetStyleColorVec4(ImGuiCol_Text);
   }
@@ -155,8 +155,8 @@ ImVec4 dim_col(uint16_t bits, int v) {
   return k == 2 ? kPairCol[pos] : kit::oklch(kit::kRowL, kit::kRowC, static_cast<float>(pos) / static_cast<float>(k));
 }
 
-// ---- 结果派生 (见 StyleUIState): 名随结果, 列出的线 / 名段宽 / 名次 / 画序随 (结果, 晚起), 选池态随选中 ----
-void derive(StyleUIState &s, const app::StyleResult &r) {
+// ---- 结果派生 (见 TabStyleState): 名随结果, 列出的线 / 名段宽 / 名次 / 画序随 (结果, 晚起), 选池态随选中 ----
+void derive(TabStyleState &s, const app::StyleResult &r) {
   const size_t n = r.lines.size();
   if (s.of_gen != r.gen) {
     s.of_gen = r.gen, s.of_late = -1, s.of_pick = 0;
@@ -197,7 +197,7 @@ void derive(StyleUIState &s, const app::StyleResult &r) {
   }
 }
 // 表序: 有选池态的在前 (组), 各自按表头排序 so (表列 0 = 名, 其后 = 绩效列)
-void sort_lines(StyleUIState &s, const app::StyleResult &r, const kit::SheetSort &so) {
+void sort_lines(TabStyleState &s, const app::StyleResult &r, const kit::SheetSort &so) {
   if (s.of_sort == so)
     return;
   s.of_sort = so;
@@ -207,7 +207,7 @@ void sort_lines(StyleUIState &s, const app::StyleResult &r, const kit::SheetSort
 
 // 一维的多选条 (位 i = names[i], toggle_button 开 = 勾): 左键 = 翻转 (单选维至少留一位, 集合维可全不勾), 右键 = 只留它 (已只留它 = 全开); tips 可空;
 // lit = 上帧悬停在这一维 (按钮字色 = 各取值的线色). 返回本帧悬停在这一维; val = 悬停的取值 (不在任一取值上则不动)
-bool toggles(StyleUIState &s, int d, const char *const names[], const char *const tips[], int n, int &val) {
+bool toggles(TabStyleState &s, int d, const char *const names[], const char *const tips[], int n, int &val) {
   uint16_t bits = s.grid.bits[d];
   const uint16_t hue = s.grid.slots(d), all = static_cast<uint16_t>((1u << n) - 1);
   const bool lit = s.dim == d;
@@ -242,7 +242,7 @@ bool toggles(StyleUIState &s, int d, const char *const names[], const char *cons
 }
 
 // 过滤维的下拉多选 (一项一个勾选框, 可全不勾; 点 = 翻转, 不收起); 框内 = 勾选的项以 + 连 (都不勾 = none_cn); lit / 返回值 / val 同 toggles
-bool dropdown(StyleUIState &s, int d, int &val) {
+bool dropdown(TabStyleState &s, int d, int &val) {
   assert(features::pool::kDimDefs[d].kind == features::pool::kKindFilter);
   const std::span<const features::pool::DimValue> vs = features::pool::kDimDefs[d].values;
   uint16_t bits = s.grid.bits[d];
@@ -287,7 +287,7 @@ bool dropdown(StyleUIState &s, int d, int &val) {
 }
 
 // 网格条: 端 / 只数 / 周期 / 权重 / 融资 一行, ST / 板块 / 过滤 (下拉) 一行; 悬停的维 / 取值 → s.dim / s.val (本帧图起按它着色 / 提亮)
-void grid_bar(StyleUIState &s) {
+void grid_bar(TabStyleState &s) {
   int hov = -1, val = -1;
   // 维表的一维 (取值名 = pool::value_cn, 端名随打开的风格)
   const auto dim = [&](int d) {
@@ -321,17 +321,17 @@ void grid_bar(StyleUIState &s) {
 }
 
 // 状态: 进度 / 算不了的原因 / 结果跨度
-void status(const app::StyleService &svc, const StyleUIState &s, const app::StyleResult *r, bool fresh) {
+void status(const app::StyleService &svc, const TabStyleState &s, const app::StyleResult *r, bool fresh) {
   const base::Phase ph = svc.phase.load(std::memory_order_acquire);
   const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
   if (s.open < 0)
     ImGui::TextDisabled("右表点开一个风格");
   else if (ph == base::Phase::Loading)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "读 all.bar %zu/%zu 日", done, total);
   else if (ph == base::Phase::Running)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "回测 %zu/%zu 组", done, total);
   else if (r && !r->lack.empty())
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
   else if (r && fresh) {
     ImGui::TextDisabled("%s ~ %s  ·  %zu 线  ·  %zu 组空", base::dash(r->dates.front()).c_str(), base::dash(r->dates.back()).c_str(), r->lines.size(),
                         r->empty);
@@ -344,7 +344,7 @@ void status(const app::StyleService &svc, const StyleUIState &s, const app::Styl
 }
 
 // 改动: +新 / −去 [确认…] (弹窗列出改动, 写 pools.json) [撤销]; 返回 本帧落地了新池表
-bool changes(StyleUIState &s) {
+bool changes(TabStyleState &s) {
   std::vector<Spec> add, del;
   for (const Spec &p : s.chosen)
     if (!has(s.landed, p))
@@ -361,7 +361,7 @@ bool changes(StyleUIState &s) {
   } else {
     ImGui::TextColored(kit::kStratCol, "+%zu", add.size());
     ImGui::SameLine();
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "−%zu", del.size());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "−%zu", del.size());
     ImGui::SameLine();
     if (ImGui::SmallButton("确认…"))
       ImGui::OpenPopup(kModal);
@@ -385,14 +385,14 @@ bool changes(StyleUIState &s) {
       features::gui::pool_tip(p, alias(s.chosen, now, p) + "  " + features::pool::code(p));
   }
   for (const Spec &p : del) {
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), features::pool::code(p).c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), features::pool::code(p).c_str());
     if (ImGui::IsItemHovered())
       features::gui::pool_tip(p, alias(s.landed, was, p) + "  " + features::pool::code(p));
   }
   kit::end_panel();
   const bool fits = s.chosen.size() + 1 <= features::kMaxPools;
   if (!fits)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", features::kMaxPools - 1);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "子池至多 %zu 个 (库号 = 池 × 档 是 8 位)", features::kMaxPools - 1);
   ImGui::BeginDisabled(!fits);
   const bool landed = kit::primary("写入", kit::btn_size());
   if (landed) {
@@ -430,14 +430,14 @@ void name_text(const app::StyleLine &l, const ImVec4 &col, const std::array<floa
 }
 
 // 一条线的提示: 简称 / 池名 / 选池态 + 逐维拆解
-void line_tip(const StyleUIState &s, const app::StyleResult &r, size_t i) {
+void line_tip(const TabStyleState &s, const app::StyleResult &r, size_t i) {
   const Spec &p = r.lines[i].spec;
   features::gui::pool_tip(p, features::pool::short_cn(p) + "  " + features::pool::code(p) + "  · " + kMarkName[s.marks[i]]);
 }
 
 // 累计中位夏普图 (回测区间内, 各线自首个满一年的窗起): 全A 灰; 线色 = 中位夏普名次 (悬停网格维 = 该维取值色, 悬停到取值 = 只亮该取值的线),
 // 未选细线 (合计点数超上限按步长抽点), 有选池态的粗线, 悬停白粗线; 点悬停的线 = 选中 ↔ 去掉; 图上悬停的线 → s.sync.plot
-void plot(StyleUIState &s, const app::StyleResult &r, const ImVec2 &size) {
+void plot(TabStyleState &s, const app::StyleResult &r, const ImVec2 &size) {
   const size_t E = r.d1, n = r.lines.size(); // E = 区间末日 + 1
   if (s.fit_gen != r.gen)
     ImPlot::SetNextAxesToFit();
@@ -523,7 +523,7 @@ void plot(StyleUIState &s, const app::StyleResult &r, const ImVec2 &size) {
 }
 
 // 区间条 (range_bar): 底线 = 全A 等权全程净值 (log); 选段 = 回测区间 → s.lo / s.hi (全段 = 0 不限)
-void range(StyleUIState &s, const app::StyleResult &r, const ImVec2 &size) {
+void range(TabStyleState &s, const app::StyleResult &r, const ImVec2 &size) {
   const int D = static_cast<int>(r.dates.size());
   kit::DayRange &rg = s.range;
   rg.d0 = static_cast<int>(base::lower(r.dates, s.lo));
@@ -546,7 +546,7 @@ void range(StyleUIState &s, const app::StyleResult &r, const ImVec2 &size) {
 
 // 右表: 风格行 (点 = 打开 / 收起) + 打开的风格之下 全A 两行 + 各线 (点行 = 选中 ↔ 去掉, 选中的行底色亮; 有选池态的在前; 底色 = 组内名次; 缺省夏普分位降序);
 // 各列逐帧按可见行的内容定宽 (不拉满, 超宽横滚), 行高 = 字高; 只画可见行. 悬停的线 → s.sync.row
-void sheet(StyleUIState &s, const app::StyleResult *r) {
+void sheet(TabStyleState &s, const app::StyleResult *r) {
   constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings;
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetStyle().CellPadding.x, 1.0f));
   const bool began = ImGui::BeginTable("##pf_style_tbl", kColBase + kStyleCols, kFlags);
@@ -680,7 +680,7 @@ void sheet(StyleUIState &s, const app::StyleResult *r) {
 
 } // namespace
 
-void SyncStylePools(StyleUIState &ui) {
+void sync_style_pools(TabStyleState &ui) {
   if (ui.loaded)
     return;
   ui.loaded = true;
@@ -688,7 +688,7 @@ void SyncStylePools(StyleUIState &ui) {
   ++ui.pick_gen;
 }
 
-bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const rule::Fee &fee) {
+bool render_tab_style(app::StyleService &svc, TabStyleState &s, const rule::Fee &fee) {
   const ImVec2 av = ImGui::GetContentRegionAvail();
   const float right = kit::sheet_width(av.x), left = av.x - right - ImGui::GetStyle().ItemSpacing.x, h = av.y;
   if (s.open >= 0)

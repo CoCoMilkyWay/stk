@@ -15,13 +15,13 @@ namespace features::store {
 
 void map_axis(ReadScope &s, std::vector<uint32_t> assets) {
   const bool own = assets.empty();
-  s.axis = own ? s.lib().axis : PoolAxis{.ids = std::move(assets)};
+  s.axis = own ? s.lib().axis : data::fundamental::PoolAxis{.ids = std::move(assets)};
   check_axis(s.axis.ids);
   for (const LibId l : lib_ids()) {
     s.to[l].clear();
     if (!s.has(l) || (own && l == s.main))
       continue;
-    const PoolAxis &side = s.libs[l].axis;
+    const data::fundamental::PoolAxis &side = s.libs[l].axis;
     s.to[l].resize(s.axis.size());
     for (size_t a = 0; a < s.axis.size(); ++a) {
       const size_t x = side.sub_of(s.axis.global(a));
@@ -126,7 +126,7 @@ metacol::ColumnSet column_set(const Feature &feature, TierId tier, size_t level,
   for (const size_t c : cols) {
     assert(c < list.size());
     cs.vts.push_back(list[c].valid_type);
-    gated |= list[c].valid_type != data::orders::ValidType::ALL;
+    gated |= list[c].valid_type != data::orders::kValidAll;
   }
   cs.io = std::move(cols);
   if (gated)
@@ -135,7 +135,7 @@ metacol::ColumnSet column_set(const Feature &feature, TierId tier, size_t level,
 }
 
 DateList enumerate_dates(const ReadScope &s) {
-  TraceN("EnumDates"); // 首帧账目: 日轴库每 (库, 日) 一次 stat
+  TRACE_N("EnumDates"); // 首帧账目: 日轴库每 (库, 日) 一次 stat
   assert(!s.months.empty());
   const base::Ymd lo = base::first_day(s.months.front()), hi = base::last_day(s.months.back());
   std::vector<std::pair<base::Ymd, LibMask>> axis; // (日, 落了盘的日轴库)
@@ -165,7 +165,7 @@ DateList enumerate_dates(const ReadScope &s) {
 
 // 同 (库, 层, 盘后) 的列并成一个源 (槽 = 请求序; prior 列按盘后归组), 源行由 rows 定
 ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, std::vector<ColRef> cols, std::span<const uint32_t> prior) {
-  assert(!cols.empty() && level < LEVEL_COUNT);
+  assert(!cols.empty() && level < kLevelCount);
   assert((rows == Rows::Tail || carry) && "网格行恒承接 (as-of 投影到 -1 即前日末行)");
   assert((rows == Rows::AsOf || prior.empty()) && "按前一交易日读只给网格行");
   const size_t rpd = level_valid_rows(level);

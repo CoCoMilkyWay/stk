@@ -199,7 +199,7 @@ enum U : std::size_t {
   u_margin,
   u_live,
   u_ind,
-  U_COUNT
+  kUCount
 };
 enum class Clean : std::uint8_t { Raw,
                                   Pos,
@@ -254,7 +254,7 @@ struct ByteCol {
   std::uint8_t (*of)(int x0, int x1);
   std::size_t out;
 };
-constexpr ByteCol kByteCols[U_COUNT] = {
+constexpr ByteCol kByteCols[kUCount] = {
     // status CUTOFF=0, 4 态: st 1/2 优先; 否则 risk_warning=1 → 3 (退市整理期)
     {"cn_stock_status", "st_status", "is_risk_warning", 0, [](int st, int rw) -> std::uint8_t { return st == 1 ? 1 : st == 2 ? 2
                                                                                                                  : rw != 0   ? 3
@@ -672,7 +672,7 @@ enum MarketItem : std::size_t {
 };
 static_assert(node::Fund::ind_ret_250d == node::Fund::ret_12_1 + std::size_t{mk_ind_ret_250d} && node::Fund::ret_250d == node::Fund::ret_12_1 + std::size_t{mk_ret_250d},
               "行情派生项序须与 node::Fund::Out 一致");
-//   估值史七口: 网格 [k] = <口>_pct5y, [HV_COUNT + k] = <口>_lo_curv, 与 node::Fund::pe_pct5y.. 同序直出; fp16 存 (落盘同精度, 逐位不变)
+//   估值史七口: 网格 [k] = <口>_pct5y, [kHvCount + k] = <口>_lo_curv, 与 node::Fund::pe_pct5y.. 同序直出; fp16 存 (落盘同精度, 逐位不变)
 enum HistVal : std::size_t {
   hv_pe,
   hv_pb,
@@ -681,9 +681,9 @@ enum HistVal : std::size_t {
   hv_dy,
   hv_roe, // 质量口起 (键 = 值本身, 最低档不换价格线)
   hv_roa,
-  HV_COUNT
+  kHvCount
 };
-static_assert(node::Fund::pe_lo_curv == node::Fund::pe_pct5y + std::size_t{HV_COUNT} && node::Fund::roa_lo_curv == node::Fund::pe_pct5y + 2 * std::size_t{HV_COUNT} - 1,
+static_assert(node::Fund::pe_lo_curv == node::Fund::pe_pct5y + std::size_t{kHvCount} && node::Fund::roa_lo_curv == node::Fund::pe_pct5y + 2 * std::size_t{kHvCount} - 1,
               "估值史七口序须与 node::Fund::Out 一致");
 
 } // namespace
@@ -695,10 +695,10 @@ struct Data {
   Axes axes;
   Meta meta;
   Grid<float, F_COUNT> f;        // 源浮点网格
-  Grid<std::uint8_t, U_COUNT> u; // 源字节网格 + 资产态
+  Grid<std::uint8_t, kUCount> u; // 源字节网格 + 资产态
   Events ev;
   Grid<float, MK_COUNT> market;      // 行情派生
-  Grid<_Float16, 2 * HV_COUNT> hist; // 估值史
+  Grid<_Float16, 2 * kHvCount> hist; // 估值史
 };
 
 namespace {
@@ -776,7 +776,7 @@ void GridScan::add(data::fundamental::Scan &scan, Data &D) {
     for (std::size_t c = 0; c < F_COUNT; ++c)
       if (kGridCols[c].table == tables[t].first)
         fs.push_back(c), need(kGridCols[c].col);
-    for (std::size_t c = 0; c < U_COUNT; ++c)
+    for (std::size_t c = 0; c < kUCount; ++c)
       if (kByteCols[c].table == tables[t].first)
         us.push_back(c), need(kByteCols[c].c0), need(kByteCols[c].c1);
     scan.add(parts[t], data::fundamental::spec(tables[t].first), std::move(cols), Sink{}, [&axes, &D, fs, us](const Rows &r, Sink &) {
@@ -1379,7 +1379,7 @@ struct State {
   enum FyItem : std::size_t { fy_rev, // 营业总收入
                               fy_eps, // 基本 EPS
                               fy_np,  // 归母净利
-                              FY_COUNT };
+                              kFyCount };
 
   const Data &D;
   const int a;
@@ -1416,7 +1416,7 @@ struct State {
   YtdState<CF_COUNT> ytd_cf;
   int annual_y = 0; // 最新已披露年报的会计年度 (0 = 无)
   // 会计年度 → 年报项 FyItem (按报告期归年, 与公告先后无关; 同年后到行 (更正 / 重述 / 重发) 逐项覆盖, NaN 不盖有效值)
-  std::map<int, std::array<float, FY_COUNT>> fy;
+  std::map<int, std::array<float, kFyCount>> fy;
   // 股本结构: 最新一次变更的境外上市股 (无变更记录 → NaN); 限售 / 流通齐全的最新变更 last_cap; 最近一次解禁 = 相邻变更对 unlock_from → unlock_to (限售减 ∧ A 股流通增)
   float foreign = NaNF;
   const CapitalEv *last_cap = nullptr, *unlock_from = nullptr, *unlock_to = nullptr;
@@ -1506,7 +1506,7 @@ struct State {
   // 年报 → 会计年度表 (5 年增长 / 分红预警)
   void annual(const IncomeEv &e) {
     annual_y = std::max(annual_y, year_of(e.report_date));
-    std::array<float, FY_COUNT> &g = fy.try_emplace(year_of(e.report_date), std::array<float, FY_COUNT>{NaNF, NaNF, NaNF}).first->second;
+    std::array<float, kFyCount> &g = fy.try_emplace(year_of(e.report_date), std::array<float, kFyCount>{NaNF, NaNF, NaNF}).first->second;
     g[fy_rev] = first_finite(e.x[inc_rev], g[fy_rev]);
     g[fy_eps] = first_finite(e.x[inc_eps], g[fy_eps]);
     g[fy_np] = first_finite(e.x[inc_np_parent], g[fy_np]);
@@ -1648,7 +1648,7 @@ struct State {
         const float x = D.f(c, a, d);
         out[g.out] = g.clean == Clean::Pos ? pos(x) * g.unit : sat(x * g.unit);
       }
-    for (std::size_t c = 0; c < U_COUNT; ++c)
+    for (std::size_t c = 0; c < kUCount; ++c)
       out[kByteCols[c].out] = static_cast<float>(D.u(c, a, d));
     out[node::Fund::adj_ratio] = out[node::Fund::adj_factor] / adj0; // 锚 = 过去的固定日, PIT
     // A+B 股本 = 总股本 − 境外上市股; 无股本结构记录 (多年无变更, A 股早已全流通) → A 股流通股本
@@ -1808,7 +1808,7 @@ struct State {
     for (std::size_t c = 0; c <= mk_ind_ret_250d; ++c)
       out[node::Fund::ret_12_1 + c] = sat(D.market(c, a, d));
     out[node::Fund::shares_yoy] = sat(D.market(mk_shares_yoy, a, d));
-    for (std::size_t c = 0; c < 2 * HV_COUNT; ++c)
+    for (std::size_t c = 0; c < 2 * kHvCount; ++c)
       out[node::Fund::pe_pct5y + c] = static_cast<float>(D.hist(c, a, d));
   }
 };
@@ -1894,12 +1894,12 @@ constexpr int kTrendH = 20;
 constexpr int kTrendAvg = 250, kTrendAvgMin = 120;
 constexpr double kTrendRidge = 1e-4; // 相对岭: 协方差对角 × (1 + λ)
 constexpr int kMonth = 21, kCmraMonths = 12;
-constexpr int kResK = 5;                                                    // resvol 暂存项: dastd | cmra | hsigma (= ivol) | beta | log 市值 (非样本格全 NaN)
-constexpr int kResAvg = 250;                                                // 相关阵平滑窗
-constexpr double kResClip = 3.0;                                            // z 截尾
-constexpr int kCsMinN = 200;                                                // 截面最少只数 (trend / resvol)
-constexpr int kMarketBlocks = 16;                                           // 截面累加的固定资产块数
-constexpr int kInds = static_cast<int>(data::fundamental::SW2021_L1_COUNT); // 日收益截面的槽: 0 = 全市场 (活跃成员行业皆已知, 行业 0 空出给市场), 1.. = 申万一级
+constexpr int kResK = 5;                                                   // resvol 暂存项: dastd | cmra | hsigma (= ivol) | beta | log 市值 (非样本格全 NaN)
+constexpr int kResAvg = 250;                                               // 相关阵平滑窗
+constexpr double kResClip = 3.0;                                           // z 截尾
+constexpr int kCsMinN = 200;                                               // 截面最少只数 (trend / resvol)
+constexpr int kMarketBlocks = 16;                                          // 截面累加的固定资产块数
+constexpr int kInds = static_cast<int>(data::fundamental::kSw2021L1Count); // 日收益截面的槽: 0 = 全市场 (活跃成员行业皆已知, 行业 0 空出给市场), 1.. = 申万一级
 
 // 扩张窗内按比例缩的量 k · w / W: 下取整 (跳过段) / 上取整 (短窗 / 最少样本)
 constexpr int scale_dn(int k, int w, int W) { return k * w / W; }
@@ -2375,14 +2375,14 @@ void build_hist(base::exec::ForkJoin &pool, Data &D, int g0) {
   for (int d = 0; d < n_d; ++d)
     lo3[sz(d)] = axes.upper(rule::valroll::years_before(axes.dates[sz(d)], kCurvYears));
 
-  Grid<_Float16, 2 * HV_COUNT> &h = D.hist;
+  Grid<_Float16, 2 * kHvCount> &h = D.hist;
   h.alloc(n_a, g0, n_g, static_cast<_Float16>(NaNF));
   const auto put = [&](std::size_t c, int a, int d, double x) {
     h.g[c][h.at(a, d)] = static_cast<_Float16>(std::isfinite(x) && std::fabs(x) < kFp16Max ? x : NaND);
   };
 
   strips(pool, n_a, [&](int a0, int a1, int) {
-    std::vector<float> v[HV_COUNT];
+    std::vector<float> v[kHvCount];
     for (auto &x : v)
       x.resize(sz(n_d));
     std::vector<float> key(sz(n_d));
@@ -2411,7 +2411,7 @@ void build_hist(base::exec::ForkJoin &pool, Data &D, int g0) {
         px[sz(d)] = d > 0 ? static_cast<double>(close[d]) * static_cast<double>(adj[d - 1]) : NaND;
       }
 
-      for (std::size_t k = 0; k < HV_COUNT; ++k) {
+      for (std::size_t k = 0; k < kHvCount; ++k) {
         const float *x = v[k].data();
         const bool up = k >= hv_roe;
         for (int d = 0; d < n_d; ++d)
@@ -2464,7 +2464,7 @@ void build_hist(base::exec::ForkJoin &pool, Data &D, int g0) {
             continue;
           lsq::chol_solve(G, 3, z);
           const double q = z[2];
-          put(HV_COUNT + k, a, d, up ? 2.0 * q : 2.0 * q / (S[8] / n));
+          put(kHvCount + k, a, d, up ? 2.0 * q : 2.0 * q / (S[8] / n));
         }
       }
     }
@@ -2511,7 +2511,7 @@ void Panel::build(const std::vector<Ymd> &dates) { build_(dates, false); }
 void Panel::build_live(const std::vector<Ymd> &dates) { build_(dates, true); }
 
 void Panel::build_(const std::vector<Ymd> &dates, bool live) {
-  const AssetAxis &table = asset_axis();
+  const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
   assert(!table.empty() && "AssetAxis 为空");
   assert(!dates.empty() && "回测日为空");
 

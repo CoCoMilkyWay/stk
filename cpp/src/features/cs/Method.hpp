@@ -111,19 +111,19 @@ enum class MethodId : uint8_t { CS_METHODS(CS_ENUM_ONE) kCount };
 #undef CS_ENUM_ONE
 
 #define CS_NAME_ONE(name, label) label,
-inline constexpr const char *TF_NAMES[] = {CS_TFS(CS_NAME_ONE)};
-inline constexpr const char *METHOD_NAMES[] = {CS_METHODS(CS_NAME_ONE)};
+inline constexpr const char *kTfNames[] = {CS_TFS(CS_NAME_ONE)};
+inline constexpr const char *kMethodNames[] = {CS_METHODS(CS_NAME_ONE)};
 #undef CS_NAME_ONE
 
 #define CS_TOKEN_ONE(name, label) #name,
-inline constexpr const char *TF_TOKENS[] = {CS_TFS(CS_TOKEN_ONE)};
-inline constexpr const char *METHOD_TOKENS[] = {CS_METHODS(CS_TOKEN_ONE)};
+inline constexpr const char *kTfTokens[] = {CS_TFS(CS_TOKEN_ONE)};
+inline constexpr const char *kMethodTokens[] = {CS_METHODS(CS_TOKEN_ONE)};
 #undef CS_TOKEN_ONE
 
 #define CS_NEUTRAL_ONE(name, label) name::kNeutral,
-inline constexpr bool METHOD_NEUTRAL[] = {CS_METHODS(CS_NEUTRAL_ONE)};
+inline constexpr bool kMethodNeutral[] = {CS_METHODS(CS_NEUTRAL_ONE)};
 #undef CS_NEUTRAL_ONE
-constexpr bool method_neutral(MethodId m) { return METHOD_NEUTRAL[static_cast<std::size_t>(m)]; }
+constexpr bool method_neutral(MethodId m) { return kMethodNeutral[static_cast<std::size_t>(m)]; }
 
 // 一列: dense 有效子集 y[n] 原地 → Tf::apply → Method::apply. ctx 只在 method_neutral(m) 时读 (否则可传 nullptr).
 // 表 [TfId][MethodId] 由 cs/Method.cpp 用 run<Tf, Method> 全组合实例化, 取一次指针, 逐列调用.

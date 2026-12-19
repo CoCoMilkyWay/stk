@@ -18,10 +18,10 @@ namespace base {
 // ============================================================================
 // Service — GUI 后台单线程的骨架: 一个槽, 新件覆盖未摘的旧件 (全部 GUI 服务 / Agent 两翼 Async / 会话落盘同一份)
 // ============================================================================
-//   GUI 线程:  Request(r)       覆盖挂起件 + 取消在跑 (不起线程)
-//              RequestCancel()  只中断在跑, 不丢挂起
-//              Drain()          等到槽空且不在跑 (挂起的跑完)
-//              Start() / Stop() 起 / 停线程 (幂等); 挂起件跨 Stop 存活, 下次 Start 续跑
+//   GUI 线程:  request(r)       覆盖挂起件 + 取消在跑 (不起线程)
+//              request_cancel() 只中断在跑, 不丢挂起
+//              drain()          等到槽空且不在跑 (挂起的跑完)
+//              start() / stop() 起 / 停线程 (幂等); 挂起件跨 stop 存活, 下次 start 续跑
 //   worker:    摘最新件 → run(件); 有进度面的由骨架报 board().begin(kStart) …… board().end(完成?)
 //
 // Derived 提供:
@@ -29,25 +29,25 @@ namespace base {
 //   run(Req &req)                         有进度面: bool (false = 取消: 在抢任务处查 cancel_ 放弃) ⇄ 无进度面: void
 //   Progress &board();                    进度面 (流式分析 = 自持的目标; 其余服务 = 自身); 无进度面的 (Agent 两翼 / 会话落盘) 不写
 //   static constexpr Phase kStart;        起始阶段 (随进度面)
-//   ~Derived() { Stop(); }                先停线程再拆成员 (worker 正用着它们)
-// 生命周期二选一: 随对象 (ctor Start / dtor Stop) 或随任务 (UI 输入就绪 Start(), 流式分析)
+//   ~Derived() { stop(); }                先停线程再拆成员 (worker 正用着它们)
+// 生命周期二选一: 随对象 (ctor start / dtor stop) 或随任务 (UI 输入就绪 start(), 流式分析)
 // worker 私有常驻件 (reader / 缓冲 / 线程池) 是 Derived 的成员, 只 worker 线程碰.
 // ============================================================================
 template <class Derived, class Req>
 class Service {
 public:
   Service() = default;
-  ~Service() { assert(!thread_.joinable() && "Derived 析构须先 Stop: worker 还在用派生类成员"); }
+  ~Service() { assert(!thread_.joinable() && "Derived 析构须先 stop: worker 还在用派生类成员"); }
   Service(const Service &) = delete;
   Service &operator=(const Service &) = delete;
 
-  void Start() {
+  void start() {
     if (thread_.joinable())
       return;
     stop_ = false;
     thread_ = std::thread(&Service::loop, this);
   }
-  void Stop() {
+  void stop() {
     if (!thread_.joinable())
       return;
     {
@@ -59,7 +59,7 @@ public:
     thread_.join();
   }
 
-  void Request(Req req) {
+  void request(Req req) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       pending_ = std::move(req);
@@ -67,9 +67,9 @@ public:
     }
     cv_.notify_all();
   }
-  void RequestCancel() { cancel_.store(true, std::memory_order_relaxed); }
-  void Drain() {
-    assert(thread_.joinable() && "Drain 须在线程起着时");
+  void request_cancel() { cancel_.store(true, std::memory_order_relaxed); }
+  void drain() {
+    assert(thread_.joinable() && "drain 须在线程起着时");
     std::unique_lock<std::mutex> lock(mutex_);
     cv_.wait(lock, [&] { return !pending_ && !running_; });
   }
@@ -81,7 +81,7 @@ protected:
 
 private:
   void loop() {
-    TraceThread(Derived::kName);
+    TRACE_THREAD(Derived::kName);
     Derived &d = static_cast<Derived &>(*this);
     while (true) {
       std::optional<Req> req;
@@ -112,7 +112,7 @@ private:
 
   std::thread thread_;
   std::mutex mutex_;
-  std::condition_variable cv_; // worker: 有件 / 停 ⇄ Drain: 槽空且不在跑
+  std::condition_variable cv_; // worker: 有件 / 停 ⇄ drain: 槽空且不在跑
   std::optional<Req> pending_;
   bool running_ = false, stop_ = false;
 };
@@ -144,7 +144,7 @@ struct Sent {
       return;
     r.gen = req.gen + 1;
     req = r;
-    svc.Request(std::move(r));
+    svc.request(std::move(r));
   }
 };
 

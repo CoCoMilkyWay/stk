@@ -9,7 +9,7 @@
 #include <optional>
 #include <set>
 
-namespace live::account {
+namespace live::nav {
 
 namespace {
 
@@ -165,4 +165,4 @@ double flow_after(const std::vector<CashFlow> &rows, base::Ymd d) {
   return f;
 }
 
-} // namespace live::account
+} // namespace live::nav

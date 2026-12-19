@@ -6,7 +6,7 @@
 // 表清单一道一组 (fundamental::kLaneDef: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪两路各一组 (A 股 ⇄ 外盘), 组头同形 = 名 [状态] 本轮 @ 时刻 · 说明;
 //   各组的表同一 ID (ImGui 同 ID 的表联动列宽) → 全页列对齐, 表头只在最上一份, 按 定义 / 落盘 / 核对 分组铺底色, 列的读法挂在表头悬停
 //   (各道 = SyncState::lanes: Update 各道并行 / 修复只走该表的道; 新浪当日两路 = 各一份 RouteStatus, 常驻轮询).
-// 静态元描述取自 fundamental::SPECS, 动态状态取自与 SPECS 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
+// 静态元描述取自 fundamental::kSpecs, 动态状态取自与 kSpecs 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "data/gui/TabSync.hpp"
 
 #include "base/Date.hpp"
@@ -82,8 +82,8 @@ struct AuditSum {
 
 AuditSum audit_sum(const app::SyncState &state) {
   AuditSum s;
-  for (std::size_t i = 0; i < fundamental::SPECS.size(); ++i) {
-    if (!fundamental::audited(fundamental::SPECS[i]))
+  for (std::size_t i = 0; i < fundamental::kSpecs.size(); ++i) {
+    if (!fundamental::audited(fundamental::kSpecs[i]))
       continue;
     const app::AuditStat &t = state.tables[i].audit;
     s.pend += t.frozen_months - std::min(t.audited_months, t.frozen_months);
@@ -134,11 +134,11 @@ void chip(const state::TaskStatus &st) {
   if (st.kind == state::TaskStatus::Kind::None)
     ImGui::TextDisabled("[-]");
   else
-    ImGui::TextColored(kit::StatusColor(st.kind), "[%s]", st.text.c_str());
+    ImGui::TextColored(kit::status_color(st.kind), "[%s]", st.text.c_str());
 }
 
 // 状态的标记色 (None = 淡)
-ImVec4 status_ink(state::TaskStatus::Kind k) { return k == state::TaskStatus::Kind::None ? theme::kDim : kit::StatusColor(k); }
+ImVec4 status_ink(state::TaskStatus::Kind k) { return k == state::TaskStatus::Kind::None ? theme::kDim : kit::status_color(k); }
 
 // 状态竖条 (卡左缘 / 组头之前同一种标记): [a, b] 屏幕坐标, 不占位, 不受窗口内边距裁剪
 constexpr float kStripeEm = 0.2f;
@@ -153,7 +153,7 @@ void stripe(ImVec2 a, ImVec2 b, state::TaskStatus::Kind k) {
 void progress_bar(std::size_t done, std::size_t total, const char *overlay) {
   const float frac = total > 0 ? static_cast<float>(done) / static_cast<float>(total)
                                : -1.0f * static_cast<float>(ImGui::GetTime());
-  ImVec4 c = kit::StatusColor(state::TaskStatus::Kind::Busy);
+  ImVec4 c = kit::status_color(state::TaskStatus::Kind::Busy);
   c.w = 0.55f;
   ImGui::PushStyleColor(ImGuiCol_PlotHistogram, c);
   ImGui::PushStyleColor(ImGuiCol_Text, theme::kHi);
@@ -223,7 +223,7 @@ void sync_card(const Ctx &cx, const state::TaskStatus &status) {
     if (ImGui::IsItemHovered())
       kit::tip("当前查询跑完即停, 余下同步任务跳过, 照常重建 asset::Info");
     ImGui::SameLine();
-    progress_bar(cx.rv.done, cx.rv.total, PhaseName(cx.rv.phase));
+    progress_bar(cx.rv.done, cx.rv.total, phase_name(cx.rv.phase));
   } else {
     ImGui::BeginDisabled(cx.disable_update);
     if (kit::primary("更新 (同步 + 重建)", ImVec2(btn_w(true), 0.0f)))
@@ -275,7 +275,7 @@ void sync_card(const Ctx &cx, const state::TaskStatus &status) {
   });
 }
 
-// 核对卡的状态 (与 SyncStatus 对仗: 进行中 / 未扫 / 未核 / 有差异 / 一致)
+// 核对卡的状态 (与 sync_status 对仗: 进行中 / 未扫 / 未核 / 有差异 / 一致)
 state::TaskStatus audit_status(const Ctx &cx, const AuditSum &a) {
   using K = state::TaskStatus::Kind;
   return cx.rv.audit_busy ? state::TaskStatus{K::Busy, cx.state.op == app::SyncOp::Repair ? "repairing" : "auditing"}
@@ -455,7 +455,7 @@ void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx
 
   ImGui::TableSetColumnIndex(kColOps);
   if (cx.rv.audit_busy && s.table == name) {
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "%s %zu / %zu", s.op == app::SyncOp::Repair ? "修复中" : "核对中", cx.rv.done, cx.rv.total);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "%s %zu / %zu", s.op == app::SyncOp::Repair ? "修复中" : "核对中", cx.rv.done, cx.rv.total);
     return;
   }
   ImGui::BeginDisabled(cx.disable_audit);
@@ -482,7 +482,7 @@ void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx
 void table_row(const RowMeta &m, const app::TableStat *stat, bool busy, const app::AuditStat *audit, const Ctx &cx) {
   ImGui::TableNextRow();
   if (busy) {
-    ImVec4 c = kit::StatusColor(state::TaskStatus::Kind::Busy);
+    ImVec4 c = kit::status_color(state::TaskStatus::Kind::Busy);
     c.w = 0.25f;
     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(c));
   }
@@ -631,15 +631,15 @@ float group_x() {
 
 } // namespace
 
-state::TaskStatus SyncStatus(const app::DataHub &sm, const app::SyncService &sync_service) {
+state::TaskStatus sync_status(const app::DataHub &sm, const app::SyncService &sync_service) {
   if (sync_service.busy()) {
     app::SyncOp op = app::SyncOp::Sync;
     {
       std::lock_guard lk(sync_service.mutex);
       op = sync_service.state.op;
     }
-    return state::ProgressStatus(sync_service, op == app::SyncOp::Audit ? "auditing" : op == app::SyncOp::Repair ? "repairing"
-                                                                                                                 : "syncing");
+    return state::progress_status(sync_service, op == app::SyncOp::Audit ? "auditing" : op == app::SyncOp::Repair ? "repairing"
+                                                                                                                  : "syncing");
   }
   if (sm.syncing())
     return {state::TaskStatus::Kind::Busy, "syncing"};
@@ -650,12 +650,12 @@ state::TaskStatus SyncStatus(const app::DataHub &sm, const app::SyncService &syn
   return {state::TaskStatus::Kind::Muted, "waiting"};
 }
 
-void RenderTabSync(
+void render_tab_sync(
     app::DataHub &sm,
     app::SyncService &sync_service,
     const market::quote::PerRoute<market::quote::RouteStatus> *routes,
-    SyncTabState &ui) {
-  const state::TaskStatus status = SyncStatus(sm, sync_service);
+    TabSyncState &ui) {
+  const state::TaskStatus status = sync_status(sm, sync_service);
   PendingAct act;
 
   {
@@ -671,7 +671,7 @@ void RenderTabSync(
             sync_service.done.load(std::memory_order_relaxed),
             sync_service.total.load(std::memory_order_relaxed),
         },
-        state.tables.size() == fundamental::SPECS.size(),
+        state.tables.size() == fundamental::kSpecs.size(),
         !sm.can_sync(),
         !sm.can_audit(),
         act,
@@ -701,7 +701,7 @@ void RenderTabSync(
     if (fit)
       --ui.fit_frames;
 
-    const std::size_t listed = fundamental::SPECS.size();
+    const std::size_t listed = fundamental::kSpecs.size();
     std::size_t present = 0;
     std::uint64_t total_bytes = 0;
     if (cx.scanned) {
@@ -731,8 +731,8 @@ void RenderTabSync(
       lane_group(state, l, gx);
       if (!begin_table(fit))
         continue;
-      for (std::size_t i = 0; i < fundamental::SPECS.size(); ++i) {
-        const fundamental::Spec &spec = fundamental::SPECS[i];
+      for (std::size_t i = 0; i < fundamental::kSpecs.size(); ++i) {
+        const fundamental::Spec &spec = fundamental::kSpecs[i];
         if (fundamental::lane_of(spec) != l)
           continue;
         const app::TableStat *st = cx.scanned ? &state.tables[i] : nullptr;
@@ -764,7 +764,7 @@ void RenderTabSync(
   case Act::None:
     break;
   case Act::Cancel:
-    sync_service.RequestCancel();
+    sync_service.request_cancel();
     break;
   case Act::Update:
     if (sm.can_sync())

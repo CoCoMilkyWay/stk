@@ -171,7 +171,7 @@ private:
   int done() const { return std::max(settled(), live_slot() - 1); } // 已走完的末根 (分钟 K 取得到)
   // 开盘集合竞价段的虚拟匹配价 (买一 = 卖一); 不在该段 / 有成交 / 未撮合 → 0
   float call_px(const data::api::sina::Quote *q) const {
-    return q && q->date == date_ && q->volume == 0 && rule::aclock::phase_of(q->sec) == rule::aclock::OpenCall && q->bid[0] > 0 && q->bid[0] == q->ask[0] ? q->bid[0] : 0.f;
+    return q && q->date == date_ && q->volume == 0 && rule::aclock::phase_of(q->sec) == rule::aclock::kPhaseOpenCall && q->bid[0] > 0 && q->bid[0] == q->ask[0] ? q->bid[0] : 0.f;
   }
   // 改 tracks_[i] 的唯一入口 (⇄ 外盘的 touch): f(Track &) → 改到的根 [lo, hi] (lo > hi = 根没变); 缺口计数跟上, 这几格 + 状态一并落盘;
   //   根有变 → 作废其当日快照, 记改写过的最早槽, 记脏

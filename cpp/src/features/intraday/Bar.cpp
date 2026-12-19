@@ -43,7 +43,7 @@ void Bar::TsDel::operator()(Ts *p) const { delete p; }
 size_t Bar::rows_at(int sec) {
   size_t n = 0;
   for (; n < kRows; ++n)
-    if (L_1min_end_Clock(n) > sec)
+    if (L_1min_end_clock(n) > sec)
       break;
   return n;
 }
@@ -105,7 +105,7 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
   const data::fundamental::Catalog cat;
   data::fundamental::Ids ids(lib_.pool() == kAllPool ? data::fundamental::Ids::Cover::Full : data::fundamental::Ids::Cover::Part);
   for (size_t a = 0; a < A; ++a)
-    ids.add(asset_axis().code(lib_.axis.global(a)));
+    ids.add(data::fundamental::asset_axis().code(lib_.axis.global(a)));
   slots_.resize(S);
   std::vector<bar::Bar1mDay> src(K);
   std::optional<store::Snap> snap;
@@ -165,7 +165,7 @@ Bar::~Bar() = default;
 
 status::State Bar::state(bool feed, size_t holes) const {
   size_t tensor = 0;
-  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+  for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
     if (bar::Tier::has(lvl))
       tensor += store::store_level_bytes<bar::Tier>(lvl, A());
   return {.phase = status::Phase::Today,
@@ -216,7 +216,7 @@ void Bar::whole(const bar::Bar1mDay &src, size_t i) {
       cores[j] = ts_->cores[a0 + j].get(), bars[j] = src.asset(a0 + j);
       cores[j]->begin_day(days_[i], d);
     }
-    bar::Core::feed(std::span<bar::Core *const>(cores.data(), k), std::span<const bar::Bar1m *const>(bars.data(), k), 0, TRADE_MINUTES_PER_DAY);
+    bar::Core::feed(std::span<bar::Core *const>(cores.data(), k), std::span<const bar::Bar1m *const>(bars.data(), k), 0, kTradeMinutesPerDay);
     for (size_t j = 0; j < k; ++j)
       cores[j]->end_day();
   });
@@ -294,10 +294,10 @@ std::string Bar::check() const {
     out += "## " + store::lib_name(lib_.id) + " " + std::to_string(days_[i]) +
            (now ? " (今天)\n\n实盘推进到 L_1min 行 " + std::to_string(n_) + " · 重放 " + std::to_string(replays_) + " 次" : " (临时整日)") +
            "\n\n| 层 | 已收行 | 列 | 格 | 不同格 | 不同列 |\n|---|---|---|---|---|---|\n";
-    for (size_t lvl = L_1min; lvl < LEVEL_COUNT; ++lvl) {
+    for (size_t lvl = L_1min; lvl < kLevelCount; ++lvl) {
       if (!bar::Tier::has(lvl))
         continue;
-      const LevelInfo &L = bar::Tier::LEVELS[lvl];
+      const LevelInfo &L = bar::Tier::kLevels[lvl];
       const size_t R = now ? closed(lvl) : level_valid_rows(lvl), F = L.field_count;
       if (R == 0)
         continue;
@@ -336,7 +336,7 @@ std::string Bar::check() const {
       const Bad &b = bad[k];
       char buf[64];
       std::snprintf(buf, sizeof(buf), "%.2f%% | %.4g", 100.0 * static_cast<double>(b.diff) / static_cast<double>(b.n), b.max);
-      out += "| " + std::string(level_name(b.lvl)) + " | " + bar::Tier::LEVELS[b.lvl].fields[b.f].code + " | " + buf + " |\n";
+      out += "| " + std::string(level_name(b.lvl)) + " | " + bar::Tier::kLevels[b.lvl].fields[b.f].code + " | " + buf + " |\n";
     }
     out += "\n";
   }
@@ -344,9 +344,9 @@ std::string Bar::check() const {
 }
 
 const feature_storage_t *Bar::col(size_t lvl, size_t t, size_t f, size_t i) const {
-  assert(bar::Tier::has(lvl) && f < bar::Tier::LEVELS[lvl].field_count && t < level_valid_rows(lvl) && i < days_.size());
+  assert(bar::Tier::has(lvl) && f < bar::Tier::kLevels[lvl].field_count && t < level_valid_rows(lvl) && i < days_.size());
   assert((i + 1 < days_.size() || t < closed(lvl)) && "实盘: 该行今日尚未收");
-  return slots_[1 + i]->data[lvl] + (t * bar::Tier::LEVELS[lvl].field_count + f) * A();
+  return slots_[1 + i]->data[lvl] + (t * bar::Tier::kLevels[lvl].field_count + f) * A();
 }
 
 } // namespace features::intraday

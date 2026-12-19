@@ -11,6 +11,6 @@ struct MarketHub;
 
 namespace data::gui {
 
-kit::TaskHandle CreateDataTask(std::shared_ptr<const market::app::MarketHub> quote);
+kit::TaskHandle create_data_task(std::shared_ptr<const market::app::MarketHub> quote);
 
 } // namespace data::gui

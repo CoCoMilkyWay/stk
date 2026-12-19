@@ -15,7 +15,7 @@
 
 namespace agent::app::view {
 
-using namespace look;
+using namespace stream;
 
 inline constexpr int kLags = 40;          // 记忆 / 相关扫到的行数
 inline constexpr int kAnchors = 120;      // 相关的锚行数

@@ -46,8 +46,8 @@ static Preview::PsdAxis make_psd_axis(size_t level) {
 
 const Preview::PsdAxis &Preview::psd_axis(size_t level) {
   static const auto s = []<size_t... L>(std::index_sequence<L...>) {
-    return std::array<PsdAxis, LEVEL_COUNT>{make_psd_axis(L)...};
-  }(std::make_index_sequence<LEVEL_COUNT>{});
+    return std::array<PsdAxis, kLevelCount>{make_psd_axis(L)...};
+  }(std::make_index_sequence<kLevelCount>{});
   return s[level];
 }
 
@@ -183,7 +183,7 @@ struct Preview::Level {
   // 预览列 = 主库该层 (Preview::run 核对), 按盘后分源; 各源按列切块
   Level(size_t lvl, const store::ReadScope &scope, const store::ReadPlan &pv, size_t n_draw, size_t n_threads)
       : level(lvl), rpd(level_valid_rows(lvl)), days(store::seg_days(lvl)), R(store::seg_rows(lvl)),
-        blk(std::clamp<size_t>(kBlockCols * TRADE_MINUTES_PER_DAY / R, 1, kBlockCols)),
+        blk(std::clamp<size_t>(kBlockCols * kTradeMinutesPerDay / R, 1, kBlockCols)),
         plan(store::plan_segs(scope, lvl, store::DayOrder::Shuffle, kRounds)), acc(pv.n()), loc(n_threads) {
     dn.resize(plan.size() * days * n_draw);
     up.resize(plan.size() * days * n_draw);
@@ -226,7 +226,7 @@ struct Preview::Level {
 
 struct Preview::Runtime {
   store::ReadScope scope;                           // 本次读取范围 (run 起手换入)
-  std::array<std::optional<Level>, LEVEL_COUNT> lv; // 空 = 该层不跑
+  std::array<std::optional<Level>, kLevelCount> lv; // 空 = 该层不跑
   size_t n_draw = 0;
   std::vector<uint32_t> pick, pick_bar; // [轮][n_draw] 抽样资产: 主库轴 / all Bar 库轴下标 (洗牌序第 r 片)
   Source cage;                          // all Bar 库 L_1day {lim_dn, lim_up}
@@ -244,7 +244,7 @@ Preview::~Preview() = default;
 
 const Preview::Cell &Preview::cell(TierId t, size_t level, size_t col) const {
   static const Cell kEmpty{};
-  return t == spec.tier && level < LEVEL_COUNT && col < snap.cells[level].size() ? snap.cells[level][col] : kEmpty;
+  return t == spec.tier && level < kLevelCount && col < snap.cells[level].size() ? snap.cells[level][col] : kEmpty;
 }
 
 // 段序列缺口前向填充. 填 0 的问题: 水平量 (价格 ~10 元) 固定分钟槽缺 → 一根 −值 尖刺, 能量比特征自身
@@ -267,8 +267,8 @@ static void ffill_seg(float *s, size_t n) {
 // ============================================================================
 
 bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("Preview");
-  for (size_t l = 0; l < LEVEL_COUNT; ++l) {
+  TRACE_N("Preview");
+  for (size_t l = 0; l < kLevelCount; ++l) {
     const store::ReadPlan &p = req.spec.plans[l];
     if (p.n() == 0)
       continue;
@@ -286,7 +286,7 @@ bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::a
     if (kept)
       snap = it->second;
     else
-      for (size_t l = 0; l < LEVEL_COUNT; ++l)
+      for (size_t l = 0; l < kLevelCount; ++l)
         snap.cells[l].assign(spec.n_features[l], Cell{});
   });
   if (kept)
@@ -314,7 +314,7 @@ bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::a
   cg = Source{.lib = kAllBar, .level = L_1day, .settle = bar_day[spec.cage[0]].settle};
   assert(bar_day[spec.cage[1]].settle == cg.settle && "笼两列同盘后性 (同一源)");
   cg.cs.io.assign(spec.cage.begin(), spec.cage.end());
-  cg.cs.vts.assign(2, data::orders::ValidType::ALL);
+  cg.cs.vts.assign(2, data::orders::kValidAll);
   cg.slot = {0, 1};
   store::project_rows(cg, L_1day, level_valid_rows(L_1day));
 
@@ -331,7 +331,7 @@ bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::a
   }
   rt.shards.resize(n_threads);
   for (Runtime::Shard &sh : rt.shards) {
-    sh.samples.reserve(rt.n_draw * TRADE_MINUTES_PER_DAY);
+    sh.samples.reserve(rt.n_draw * kTradeMinutesPerDay);
     if (cg.cur)
       sh.cage.cur.preallocate(As[kAllBar], L_1day, 2);
     if (cg.carry)
@@ -339,7 +339,7 @@ bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::a
   }
 
   size_t n_rounds = 0;
-  for (size_t l = 0; l < LEVEL_COUNT; ++l) {
+  for (size_t l = 0; l < kLevelCount; ++l) {
     rt.lv[l].reset();
     if (spec.plans[l].n() == 0)
       continue;
@@ -348,7 +348,7 @@ bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::a
   }
 
   // 任务表: 轮优先 (抢单按下标序 → 收敛序逐轮), 轮内各层交错 (L_1min 先: 特征最多, 再粗层, L_sec 最重最后)
-  constexpr std::array<size_t, LEVEL_COUNT> kOrder{L_1min, L_5min, L_15min, L_30min, L_60min, L_1day, L_sec};
+  constexpr std::array<size_t, kLevelCount> kOrder{L_1min, L_5min, L_15min, L_30min, L_60min, L_1day, L_sec};
   struct Job {
     size_t l, r, b; // 层, 轮, 块 (笼相不分块)
   };
@@ -395,7 +395,7 @@ void Preview::Level::cage(Runtime &rt, const store::Readers &rd, size_t r, size_
   // 笼外扩容差 (存笼时做, 热循环保持严格比较): 贴板成交价与 lim 两列来源不同 (整数分换算 vs 解析/计算),
   // 原始 float 差 ≤ kPxEps, 落 f16 后可差 1 ulp (≈ 值/1024); 严格比较会把涨跌停分钟误判笼外 (一字板整天 close == lim_up).
   // NaN 经算术照传
-  TraceN("PreviewCage");
+  TRACE_N("PreviewCage");
   constexpr float kF16Rel = 1.0f / 1024.0f; // f16 尾数 10 bit → 1 ulp ≤ |值|/1024
   const size_t n_draw = rt.n_draw;
   const uint32_t *ids = rt.pick_bar.data() + r * n_draw;
@@ -426,7 +426,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const store::Readers &rd, s
 
   // 块 IO: nb 值列 + 该层 ts_valid (各列按自己的 vt 折哨兵); 平面 A = n_draw, 主库映射换成 抽样下标 k → 主库轴下标
   {
-    TraceN("PreviewIO");
+    TRACE_N("PreviewIO");
     store::Readers sub = rd;
     sub.ids[bk.plan.srcs[0].lib] = rt.pick.data() + r * n_draw;
     lc.plane.prepare(n_draw, level, 1, nb);
@@ -443,7 +443,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const store::Readers &rd, s
 
   std::lock_guard<std::mutex> fold(bk.mu);
   {
-    TraceN("PreviewScan");
+    TRACE_N("PreviewScan");
     for (size_t i = 0; i < nb; ++i) {
       Acc &acc_i = acc[bk.col[i]];
       sh.samples.clear();
@@ -477,7 +477,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const store::Readers &rd, s
     }
   }
   {
-    TraceN("PreviewPublish");
+    TRACE_N("PreviewPublish");
     const store::ReadPlan &pv_plan = pv.spec.plans[level];
     std::lock_guard<std::mutex> lock(pv.mutex);
     for (size_t i = 0; i < nb; ++i)

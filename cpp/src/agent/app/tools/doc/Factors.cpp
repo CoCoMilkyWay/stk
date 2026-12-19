@@ -10,7 +10,7 @@ namespace agent::app {
 
 using namespace docs;
 
-ResPtr DocFactors(const Call &c, Bay &) {
+ResPtr run_doc_factors(const Call &c, Bay &) {
   const Lib &L = lib();
   List ls(c, Mode::DocFactors, "个", L.factors);
   std::vector<size_t> hit = ls.mt.hits;
@@ -52,7 +52,7 @@ ResPtr DocFactors(const Call &c, Bay &) {
         v.emplace_back(m[r * P + h] ? std::to_string(m[r * P + h]) : std::string("·"));
     grid.rows.push_back(std::move(v));
   }
-  R.pg.h4("数据周期 × 预测期").bullets({How({"格 = 因子数; · = 没有"})}).table(std::move(grid));
+  R.pg.h4("数据周期 × 预测期").bullets({how_of({"格 = 因子数; · = 没有"})}).table(std::move(grid));
 
   const auto key = [](const docs::Factor &fa) { return std::fabs(std::isfinite(fa.stats[1]) ? fa.stats[1] : fa.stats[0]); };
   std::stable_sort(hit.begin(), hit.end(), [&](size_t a, size_t b) {
@@ -76,7 +76,8 @@ ResPtr DocFactors(const Call &c, Bay &) {
   return res;
 }
 
-Draw SampleDocFactors(Feed &p) {
+template <>
+Draw sample<Mode::DocFactors>(Feed &p) {
   static const char *kWords[] = {"主动买", "反转", "动量", "流动性", "大单", "波动"};
   return {.tool = Tool::DocFactors, .args = {{"query", kWords[p.below(6)]}, {"n", 3 + p.below(5)}}};
 }

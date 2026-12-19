@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// TS 算子的挖掘 CPU 后端 (factor::cpu::ts, 62 个, 对应 OpTable 的 OP_TS0..3 + OP_TSN)
+// TS 算子的挖掘 CPU 后端 (factor::ts::cpu, 62 个, 对应 OpTable 的 OP_TS0..3 + OP_TSN)
 // =============================================================================
 //   定位: 因子挖掘无 GPU 时的 fallback —— 整张量批量直算, 不逐点因果推进, 吞吐必须 ≥ stream.
 //   语义与流式一致 (掩码逐位相等, 值在对拍容差内); 独立第二实现, **不得** include 任何
@@ -45,7 +45,9 @@ namespace factor::cpu {
 inline constexpr int kTileA = 128; // TS 有状态算子的资产列块宽 (状态容量; evaluator 的 TS 任务宽以它为上限)
 } // namespace factor::cpu
 
-namespace factor::cpu::ts {
+namespace factor::ts::cpu {
+
+using factor::cpu::kTileA;
 
 // -----------------------------------------------------------------------------
 // detail: 列块 / 输出 / 幂和→中心矩 / 滑窗全并列判据 / 滑窗极值 (van Herk)
@@ -1494,4 +1496,4 @@ using TsResidRoll = RollPair<detail::Pair::RESID>;
 #undef CP_SCRATCH
 #undef CP_RUN
 
-} // namespace factor::cpu::ts
+} // namespace factor::ts::cpu

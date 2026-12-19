@@ -10,7 +10,7 @@ namespace features {
 // ============================================================================
 Feature::Feature() {
   // Initialize metadata from compile-time arrays on construction (每档一份)
-  for (size_t t = 0; t < TIER_COUNT; ++t)
+  for (size_t t = 0; t < kTierCount; ++t)
     metadata[t].init_from_compile_time(static_cast<TierId>(t));
 }
 
@@ -20,7 +20,7 @@ Feature::Feature() {
 
 void Feature::Metadata::init_from_compile_time(TierId t) {
   tier = t;
-  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
+  for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
     const auto f = meta::features(t, lvl); // 档缺的层为空
     features[lvl].assign(f.begin(), f.end());
   }

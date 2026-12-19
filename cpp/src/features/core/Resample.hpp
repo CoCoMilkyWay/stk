@@ -89,7 +89,7 @@ public:
   ResamplerTick2Min(TickData &input, MinuteData &output) : input_(input), output_(output) {}
 
   // 分钟翻转: min_end 之前仍有未出 bar 的分钟 → emit 其中最早的一根, 返回 true (调用方循环至 false)
-  // min_end = 本笔所在分钟 (本笔尚未 accumulate) / TRADE_MINUTES_PER_DAY (收盘补齐到末分钟含)
+  // min_end = 本笔所在分钟 (本笔尚未 accumulate) / kTradeMinutesPerDay (收盘补齐到末分钟含)
   bool roll(size_t min_end) noexcept {
     if (next_min_ >= min_end) [[likely]]
       return false;
@@ -106,12 +106,12 @@ public:
 
   // 本笔累积到当前分钟 bar (roll 之后调); 零价成交沿用日内最近成交价 (尚无 → 0, 只贡献量额)
   void accumulate() noexcept {
-    if (input_.lob.order_type != data::orders::OrderType::TAKER)
+    if (input_.lob.order_type != data::orders::kTaker)
       return;
     const float price = input_.lob.price > 0.0f ? input_.lob.price : last_price_;
     const uint32_t volume = input_.lob.volume;
     const float amount = price * static_cast<float>(volume);
-    if (input_.lob.order_dir == data::orders::OrderDirection::BID)
+    if (input_.lob.order_dir == data::orders::kBid)
       acc_.add(price, price, price, price, volume, 0, amount, 0.0f);
     else
       acc_.add(price, price, price, price, 0, volume, 0.0f, amount);

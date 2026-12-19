@@ -14,7 +14,7 @@
 
 namespace market::gui {
 
-void SparkBegin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
+void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
   c.mk = &mk;
   const Clock24 *ck = ax.wall() ? c.clock.of(ax.days, ax.fold()) : nullptr;
   c.update(ax, [&](SparkData &d) {
@@ -35,7 +35,7 @@ namespace {
 // 行的线 (src = 该行本帧的源): 源换了 / 未算 → 算; 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
 const Spark &spark_of(SparkCol &c, const Source &src) {
   static const Spark kNone{};
-  assert(c.mk && "SparkBegin 未调");
+  assert(c.mk && "spark_begin 未调");
   if (!c.mk->now().view || !src.ref.ok() || c.key.days.empty())
     return kNone;
   const Frame &f = c.mk->now();
@@ -60,7 +60,7 @@ const Spark &spark_of(SparkCol &c, const Source &src) {
 
 } // namespace
 
-double SparkLast(SparkCol &c, const Source &src) {
+double spark_last(SparkCol &c, const Source &src) {
   const Spark &s = spark_of(c, src);
   for (size_t j = s.y.size(); j-- > 0;)
     if (std::isfinite(s.y[j]))
@@ -68,7 +68,7 @@ double SparkLast(SparkCol &c, const Source &src) {
   return kNaN;
 }
 
-void SparkCell(SparkCol &c, const Source &src) {
+void spark_draw(SparkCol &c, const Source &src) {
   const Spark &s = spark_of(c, src);
   const SparkData &d = c.val;
   const Clock24 *ck = c.ck();
@@ -79,7 +79,7 @@ void SparkCell(SparkCol &c, const Source &src) {
     ImGui::Dummy(size);
     return;
   }
-  const int i = sparkzero(s.x, s.y, d.x0, d.x1, d.seps, size, s.gray, s.open);
+  const int i = kit::sparkzero(s.x, s.y, d.x0, d.x1, d.seps, size, s.gray, s.open);
   if (i < 0)
     return;
   // 悬停 (同 Alpha 因子表的迷你图): 提示里放大画整条线 (日界 / 0 轴 / 未开市段灰 / 光标所在点), 标题 = 该点的时刻 + 读数 (同叠加图口径)
@@ -100,7 +100,7 @@ void SparkCell(SparkCol &c, const Source &src) {
   std::vector<const char *> tp;
   for (const std::string &t : ts)
     tp.push_back(t.c_str());
-  if (ImPlot::BeginPlot("##spark_tip", spark_tip_size(), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoInputs)) {
+  if (ImPlot::BeginPlot("##spark_tip", kit::spark_tip_size(), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoInputs)) {
     ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisLimits(ImAxis_X1, d.x0, d.x1, ImPlotCond_Always);
     ImPlot::SetupAxisTicks(ImAxis_X1, tx.data(), static_cast<int>(tx.size()), tp.data());
@@ -112,7 +112,7 @@ void SparkCell(SparkCol &c, const Source &src) {
     const double zero = 0;
     ImPlot::SetNextLineStyle(kRule, 1.f);
     ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotInfLinesFlags_Horizontal);
-    PlotPath24("##l", split24(s.x, s.y, s.gray), kCross, 1.5f); // 未开市段灰画, 彩线让开 (同日内栏)
+    plot_path24("##l", split24(s.x, s.y, s.gray), kCross, 1.5f); // 未开市段灰画, 彩线让开 (同日内栏)
     ImPlot::SetNextLineStyle(kCrossLine, 1.f);
     ImPlot::PlotInfLines("##cur", &s.x[j], 1);
     ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.5f, kit::tint(s.y[j], 0), IMPLOT_AUTO, kit::tint(s.y[j], 0));
@@ -121,7 +121,7 @@ void SparkCell(SparkCol &c, const Source &src) {
     ImPlot::EndPlot();
     if (ck) { // 图下方本行所属时段的横条 (同日内栏; 横轴同上: 墙钟显示轴)
       SessSet lane{};
-      lane[static_cast<size_t>(SessionOf(src.ref))] = true;
+      lane[static_cast<size_t>(session_of(src.ref))] = true;
       session_lanes(*ck, day_edge(0), day_edge(days.size()), ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(std::ranges::count(lane, true)) * lane_h()));
     }

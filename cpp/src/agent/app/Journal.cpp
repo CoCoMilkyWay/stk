@@ -32,7 +32,7 @@ void from_json(const json &j, Act &a) {
   a = Act{.call = {j.at("tool").get<Tool>(), j.at("args")}, .span = j.at("span").get<Span>(), .laps = j.at("laps").get<std::vector<Lap>>()};
   ToolOut &o = a.out;
   if (const json &m = j.at("mode"); !m.is_null())
-    o.mode = ModeIn(def(a.call.tool).box, m.get<std::string>());
+    o.mode = mode_in(def(a.call.tool).box, m.get<std::string>());
   j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("fx").get_to(o.fx);
   j.at("out").get_to(o.text), j.at("fold").get_to(o.fold);
 }
@@ -68,7 +68,7 @@ std::string quote_md(const std::string &s) {
 std::string fmt_step_send(Steps ss, size_t i) {
   const Step &sp = ss[i];
   const int n = static_cast<int>(i) + 1;
-  std::string s = "\n---\n\n## 第 " + std::to_string(n) + " 步 · " + def(KindOf(ss, i)).cn + "\n\n";
+  std::string s = "\n---\n\n## 第 " + std::to_string(n) + " 步 · " + def(msg_of(ss, i)).cn + "\n\n";
   if (n == 1)
     s += sp.user + (sp.user.ends_with('\n') ? "\n" : "\n\n");
   if (!sp.memo.empty())
@@ -79,7 +79,7 @@ std::string fmt_step_send(Steps ss, size_t i) {
 std::string fmt_act_done(int n, const Act &a) {
   if (!a.span.ended())
     return {};
-  std::string s = "#### [" + StepTag(n) + "] `" + a.call.text() + "` (" + text::fmt("%.1fs", a.span.len(a.span.t1)) + (a.out.tag().empty() ? "" : " · " + std::string(a.out.tag())) + ")\n\n" + a.out.text;
+  std::string s = "#### [" + step_tag(n) + "] `" + a.call.text() + "` (" + text::fmt("%.1fs", a.span.len(a.span.t1)) + (a.out.tag().empty() ? "" : " · " + std::string(a.out.tag())) + ")\n\n" + a.out.text;
   if (!s.ends_with('\n'))
     s += '\n';
   return s + "\n";
@@ -87,7 +87,7 @@ std::string fmt_act_done(int n, const Act &a) {
 
 // 第 n 步的一条回复: 用时 / 用量 · 思考 · 不合协议的原因与原文 (error 非空 = 无调用)
 std::string reply_log(int n, const llm::Reply &r, const std::string &error) {
-  std::string s = "### " + StepTag(n) + " Agent 回复 (" + text::fmt("%.1fs", r.seconds);
+  std::string s = "### " + step_tag(n) + " Agent 回复 (" + text::fmt("%.1fs", r.seconds);
   if (r.usage.prompt > 0)
     s += " · 输入 " + std::to_string(r.usage.prompt) + " [缓存 " + std::to_string(r.usage.cached) + "] / 输出 " + std::to_string(r.usage.completion);
   s += ")\n\n";
@@ -106,7 +106,7 @@ std::string fmt_marks(int n, const Step &sp, LogAt at) {
   std::string s;
   for (const LogMark &m : sp.marks)
     if (m.at == at)
-      s += MarkLog(n, m);
+      s += mark_log(n, m);
   return s;
 }
 
@@ -127,7 +127,7 @@ std::string fmt_step(Steps timeline, size_t i) {
 
 } // namespace
 
-std::string MarkLog(int n, const LogMark &m) {
+std::string mark_log(int n, const LogMark &m) {
   switch (m.kind) {
   case Beat::Pause:
     return "---\n\n**停下 (" + m.clock + ")**: " + m.line + "\n\n";
@@ -140,7 +140,7 @@ std::string MarkLog(int n, const LogMark &m) {
   return {};
 }
 
-std::string LogHead(const Mine &m) {
+std::string log_head(const Mine &m) {
   const Mine::Setup &st = m.setup;
   const Context &c = *m.desk.ctx();
   std::string h = "# 会话日志 · " + catalog::label(st.sc) + " (近 " + std::to_string(st.sc.years) + " 年)\n\n";
@@ -152,7 +152,7 @@ std::string LogHead(const Mine &m) {
   return h;
 }
 
-std::string StopReport(const Mine &m) {
+std::string stop_report(const Mine &m) {
   const Tally c = m.tally();
   const bool test = m.setup.test;
   std::string r = std::string(test ? "# 自检报告\n\n- 自检会话: 候选 / 日志 / 全局记录在 agent/test 目录, 提交只查门槛不拷进正式库" : "# 停下报告\n") +
@@ -162,7 +162,7 @@ std::string StopReport(const Mine &m) {
   for (size_t i = 0; i < m.timeline.size(); ++i)
     if (const std::optional<Act> &a = m.timeline[i].act; a && a->span.ended() && !a->out.fx.submitted.empty()) {
       const bool adopted = a->out.fx.adopted;
-      (adopted ? in : out) += "- " + StepTag(static_cast<int>(i) + 1) + " " + a->out.fx.submitted + (adopted ? "" : " — " + std::string(text::first_line(a->out.text))) + "\n";
+      (adopted ? in : out) += "- " + step_tag(static_cast<int>(i) + 1) + " " + a->out.fx.submitted + (adopted ? "" : " — " + std::string(text::first_line(a->out.text))) + "\n";
     }
   r += std::string(test ? "## 达门槛 (" : "## 入库 (") + std::to_string(c.adopted) + ")\n\n" + (in.empty() ? "(无)\n" : in) + "\n";
   r += "## 未入库的提交 (" + std::to_string(c.submitted - c.adopted) + ")\n\n" + (out.empty() ? "(无)\n" : out);
@@ -173,7 +173,7 @@ std::string StopReport(const Mine &m) {
     for (const Note *x : filed)
       if (x->kind == k) {
         ++n;
-        s += "\n### " + x->id + " " + x->title() + " (" + StepTag(x->step) + (x->ref.empty() ? "" : ", 附议 " + x->ref) + ")\n\n" + x->body();
+        s += "\n### " + x->id + " " + x->title() + " (" + step_tag(x->step) + (x->ref.empty() ? "" : ", 附议 " + x->ref) + ")\n\n" + x->body();
       }
     r += "\n## " + std::string(def(k).cn()) + " (" + std::to_string(n) + ")\n" + (s.empty() ? "\n(无)\n" : s);
   }
@@ -216,10 +216,10 @@ void write_draft(Draft &d) {
 // 落盘线程 (base/Service.hpp): 槽里只留最新一份, 写完一份再取下一份; 析构时槽里的照写完再退
 struct Journal::Writer : base::Service<Writer, Draft> {
   static constexpr const char *kName = "AgentJournal";
-  Writer() { Start(); }
+  Writer() { start(); }
   ~Writer() {
-    Drain();
-    Stop();
+    drain();
+    stop();
   }
   void run(Draft &d) { write_draft(d); }
 };
@@ -241,14 +241,14 @@ void Journal::save(json session, Summary brief, Steps timeline) {
   for (Step &sp : tl)
     if (sp.act && sp.act->out.res)
       sp.act->out.res = std::make_shared<Kept>(sp.act->out.res->save());
-  writer_->Request({key_, head_, std::move(session), std::move(brief), std::move(tl)});
+  writer_->request({key_, head_, std::move(session), std::move(brief), std::move(tl)});
 }
 
-void Journal::flush() { writer_->Drain(); }
+void Journal::flush() { writer_->drain(); }
 
-json SessionOf(const disk::Key &key) { return disk::read_json<json>(disk::AgentChatSession, key); }
+json session_of(const disk::Key &key) { return disk::read_json<json>(disk::AgentChatSession, key); }
 
-std::vector<Saved> SavedSessions(const Scope &sc) {
+std::vector<Saved> saved_sessions(const Scope &sc) {
   std::vector<Saved> out;
   for (const bool test : {false, true})
     for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) {

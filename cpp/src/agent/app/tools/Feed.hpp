@@ -63,16 +63,20 @@ struct Feed {
 };
 
 // 每个模式一个随机输入 (折叠模式没有: 由前面各模式的结果折成; 本组说明由表给)
-#define AGENT_SAMPLE_DECL_Normal(M) Draw Sample##M(Feed &);
-#define AGENT_SAMPLE_DECL_Alt(M) Draw Sample##M(Feed &);
+template <Mode M>
+Draw sample(Feed &);
+#define AGENT_SAMPLE_DECL_Normal(M) \
+  template <>                       \
+  Draw sample<Mode::M>(Feed &);
+#define AGENT_SAMPLE_DECL_Alt(M) AGENT_SAMPLE_DECL_Normal(M)
 #define AGENT_SAMPLE_DECL_Help(M)
 #define AGENT_SAMPLE_DECL_Fold(M)
 #define AGENT_SAMPLE_DECL(M, T, id, cn, K, e, f, what, req, opt) AGENT_SAMPLE_DECL_##K(M)
 AGENT_MODES(AGENT_SAMPLE_DECL)
 #undef AGENT_SAMPLE_DECL
 
-bool Sampled(Mode m);           // 有随机输入 (非折叠)
-Draw SampleOf(Mode m, Feed &p); // 须 Sampled(m)
+bool sampled(Mode m);            // 有随机输入 (非折叠)
+Draw sample_of(Mode m, Feed &p); // 须 sampled(m)
 
 // 工作台 / 输出样例的底座
 struct Drill : Rig {

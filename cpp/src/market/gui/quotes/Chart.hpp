@@ -91,15 +91,15 @@ struct Path24 {
 // 点列 (x, y; gray = Line24::gray, 空 = 全交易) 的两种段; live = 彩段取的 y (估值点断开; 空 = y)
 Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live = {});
 // 当前图画一条: 彩 = item label (col, 宽 w, flags) + 灰 = kShut (不进图例 / fit)
-void PlotPath24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags = 0);
+void plot_path24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags = 0);
 
 // ---- 24h 轴的时段 (日内栏 / NAV 主图 / 走势格同一份; 北京时间): 交易时段表 (Session.hpp) 各行的段 (竞价 / 连续 / 盘前盘后 / 休; 夏令自动换算; 按星期, 周末休市)
 //      两种画法: 竖条底色 (只涂色, 无边框, 色同横条; 竞价 / 休 + 标常规时段的行的连续段, 各时段一钮开关, 默认关) / 图下方各时段一条时段横条 (同 OrderFlow 的事件横条) ----
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
 // 当前图 (横轴已按 ck 变换) 视野内开着的时段 (on) 的竖条底色; 在线之前画 (压在线下)
-void PlotSessions24(const Clock24 &ck, const SessSet &on);
+void plot_sessions24(const Clock24 &ck, const SessSet &on);
 // 标的所属的时段: 个股 / 篮子 / 账户 = A 股, 外盘 = 品种表的 ForeignDef::sess
-SessionId SessionOf(Ref r);
+SessionId session_of(Ref r);
 
 // 线上的一个成交点 (日内栏 / NAV 主图的账户线同一核): 线上的位置 + 所在的档 (调用方保活)
 struct TradeDot {
@@ -109,7 +109,7 @@ struct TradeDot {
 // t 的各档落到线上 (日内栏 / NAV 主图同一核): 档的日在日轴 days (升序) 第 k 日 → x = k · kSlots + 档中间;
 //   y = 线 (n 点, x 升序, pt(i) = 第 i 点; 横轴同 x) 在该处的值 (相邻点插值; 越过末点而同日 = 末点值); 首点前 / 落空 / 不可算 = 不画
 template <class Pt>
-std::vector<TradeDot> TradeDots(const Trades &t, std::span<const base::Ymd> days, size_t n, const Pt &pt) {
+std::vector<TradeDot> trade_dots(const Trades &t, std::span<const base::Ymd> days, size_t n, const Pt &pt) {
   std::vector<TradeDot> out;
   if (n == 0)
     return out;
@@ -127,10 +127,10 @@ std::vector<TradeDot> TradeDots(const Trades &t, std::span<const base::Ymd> days
 }
 // 当前图里画成交点: 日内栏 = 小三角, 净买红 ▲ / 净卖绿 ▼, 大小随买卖总额 (0 → dots 里最大, 按平方根);
 //   tiny (NAV 主图, 点密) = 定大的小圆点, 净买红 / 净卖绿; 返回鼠标近的一点 (图悬停且 kNearPx 内; 无 = nullptr)
-const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny);
+const TradeDot *plot_trade_dots(std::span<const TradeDot> dots, bool tiny);
 // 悬停提示里一档成交: 日 时段 · 买 / 卖合计, 再逐只
-void TradeTip(const TradeMark &m);
+void trade_tip(const TradeMark &m);
 // 悬停提示里账户线一点的读数 (NAV 主图 / 日内栏同一份): 复权净资产 / 复权回撤 (比 + 金额) / 真正回撤
-void EquityTip(const EquityPt &p);
+void equity_tip(const EquityPt &p);
 
 } // namespace market::gui

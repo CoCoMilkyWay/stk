@@ -3,7 +3,7 @@
 //   色 = 红 不可实时 / 紫 在建 / 黄 有缺口或滞后超 kLagWarn / 绿; 悬停 = 详情
 #include "base/Date.hpp"
 #include "features/intraday/Status.hpp"
-#include "kit/Task.hpp" // StatusColor
+#include "kit/Task.hpp" // status_color
 #include "kit/Tip.hpp"
 
 #include "imgui.h"
@@ -28,7 +28,7 @@ inline void intraday_line(LibId l, const intraday::status::State &s, const std::
     ImGui::TextDisabled("%s", lead.c_str());
     ImGui::SameLine(0, 4);
   }
-  ImGui::TextColored(kit::StatusColor(intraday_kind(s, now)), "%s", (tight ? intraday::status::tag(s) : intraday::status::brief(s, now)).c_str());
+  ImGui::TextColored(kit::status_color(intraday_kind(s, now)), "%s", (tight ? intraday::status::tag(s) : intraday::status::brief(s, now)).c_str());
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     kit::tip("%s", intraday::status::detail(l, s, now).c_str());

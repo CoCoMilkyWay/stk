@@ -38,7 +38,7 @@ std::string text(const std::string &h) {
   for (const char c : raw)
     if (static_cast<unsigned char>(c) < 0x20)
       return "";
-  const std::string u = mem::gbk(raw);
+  const std::string u = heap::gbk(raw);
   return u.find("\xEF\xBF\xBD") == std::string::npos ? u : "";
 }
 
@@ -51,18 +51,18 @@ struct Call {
 
 int vt(double secs, const std::vector<std::string> &targets) {
   need(!targets.empty(), "用法: shim vt <秒> <类名 | 0x虚表>[=槽,槽…]…");
-  const Image img(mem::attach());
+  const Image img(heap::attach());
   std::map<uint32_t, std::string> cls, rets; // 虚表 → 类名 / 记返回的槽
   for (const std::string &arg : targets) {
     const size_t eq = arg.find('=');
     const std::string t = arg.substr(0, eq), ret = eq == std::string::npos ? "" : arg.substr(eq + 1);
-    std::vector<mem::Addr> vs;
+    std::vector<heap::Addr> vs;
     if (t.starts_with("0x"))
       vs = {std::stoull(t, nullptr, 16)};
     else
       vs = img.vtables(t);
     need(!vs.empty(), "没找到类 " + t + " 的虚表");
-    for (const mem::Addr v : vs) {
+    for (const heap::Addr v : vs) {
       cls[static_cast<uint32_t>(v)] = t.starts_with("0x") ? img.rtti(v).value_or(t) : t;
       rets[static_cast<uint32_t>(v)] = ret;
     }

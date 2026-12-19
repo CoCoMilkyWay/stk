@@ -29,20 +29,20 @@ constexpr float kCellEm = 0.75f, kBorderEm = 0.125f, kMonthGapEm = 0.95f, kYearG
 // ============================================================================
 
 // 星期几 (0 = 周日, 1 = 周一, …, 6 = 周六)
-int GetDayOfWeek(base::Ymd date) { return (base::weekday_of(date) + 1) % 7; }
+int day_of_week(base::Ymd date) { return (base::weekday_of(date) + 1) % 7; }
 
-bool IsLeapYear(int year) {
+bool is_leap_year(int year) {
   return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
 }
 
-int DaysInMonth(int year, int month) {
+int days_in_month(int year, int month) {
   assert(month >= 1 && month <= 12);
 
   static constexpr int days_by_month[] = {
       31, 28, 31, 30, 31, 30,
       31, 31, 30, 31, 30, 31};
 
-  if (month == 2 && IsLeapYear(year)) {
+  if (month == 2 && is_leap_year(year)) {
     return 29;
   }
 
@@ -53,7 +53,7 @@ int DaysInMonth(int year, int month) {
 // 汇各数据源的逐日统计
 // ============================================================================
 
-std::map<base::Ymd, DailyStats> BuildDailyStats(
+std::map<base::Ymd, DailyStats> build_daily_stats(
     const asset::Info &info,
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
@@ -70,7 +70,7 @@ std::map<base::Ymd, DailyStats> BuildDailyStats(
     stats.is_trading_day = day.trading;
 
     // 节假日: 不交易的工作日 (周一至周五)
-    int dow = GetDayOfWeek(date);
+    int dow = day_of_week(date);
     if (!stats.is_trading_day && dow >= 1 && dow <= 5) {
       stats.is_holiday = true;
     }
@@ -117,7 +117,7 @@ struct CalendarData {
   int start_year = 0;
   int end_year = 0;
 
-  void Build(const std::vector<asset::CalendarDay> &days) {
+  void build(const std::vector<asset::CalendarDay> &days) {
     trading_days.clear();
 
     for (const asset::CalendarDay &day : days)
@@ -131,7 +131,7 @@ struct CalendarData {
     }
   }
 
-  bool IsTradingDay(int year, int month, int day) const {
+  bool is_trading_day(int year, int month, int day) const {
     auto year_it = trading_days.find(year);
     if (year_it == trading_days.end())
       return false;
@@ -148,12 +148,12 @@ struct CalendarData {
 // 画一个月的格阵
 // ============================================================================
 
-void RenderMonthGrid(
+void render_month_grid(
     int year,
     int month,
     const std::map<base::Ymd, DailyStats> &daily_stats,
-    CalendarState &state) {
-  const float CELL_SIZE = kit::em(kCellEm), BORDER_THICKNESS = std::max(1.0f, std::round(kit::em(kBorderEm)));
+    TabCalendarState &state) {
+  const float cell_size = kit::em(kCellEm), border = std::max(1.0f, std::round(kit::em(kBorderEm)));
 
   ImGui::BeginGroup();
 
@@ -161,7 +161,7 @@ void RenderMonthGrid(
   ImGui::TextDisabled("%2d月 一…日", month);
 
   // 本月 1 日是星期几
-  int first_dow = GetDayOfWeek(year * 10000 + month * 100 + 1); // 0 = 周日, 1 = 周一, …, 6 = 周六
+  int first_dow = day_of_week(year * 10000 + month * 100 + 1); // 0 = 周日, 1 = 周一, …, 6 = 周六
 
   // 换成周一 = 0: 周日 = 6, 周一 = 0
   int first_col = (first_dow + 6) % 7;
@@ -187,13 +187,13 @@ void RenderMonthGrid(
   // 记最大行号 (算高度)
   int max_row = 0;
 
-  const int days_in_month = DaysInMonth(year, month);
+  const int n_days = days_in_month(year, month);
 
   // 日格 (只本月有效日, 每行 7 格, 按星期对齐)
-  for (int day = 1; day <= days_in_month; ++day) {
+  for (int day = 1; day <= n_days; ++day) {
     const base::Ymd date_key = year * 10000 + month * 100 + day;
 
-    int dow = GetDayOfWeek(date_key);
+    int dow = day_of_week(date_key);
 
     // 格位
     int total_offset = first_col + day - 1;
@@ -208,8 +208,8 @@ void RenderMonthGrid(
 
     // 稠密排布的坐标
     ImVec2 cell_pos = ImVec2(
-        grid_start.x + col * CELL_SIZE,
-        grid_start.y + row * CELL_SIZE);
+        grid_start.x + col * cell_size,
+        grid_start.y + row * cell_size);
 
     // 底色: 周末 / 工作日
     const ImU32 bg_color = (dow == 0 || dow == 6) ? color_bg_weekend : color_bg_weekday;
@@ -217,8 +217,8 @@ void RenderMonthGrid(
     // 像素对齐的坐标 (复用)
     const float x0 = floorf(cell_pos.x);
     const float y0 = floorf(cell_pos.y);
-    const float x1 = floorf(cell_pos.x + CELL_SIZE);
-    const float y1 = floorf(cell_pos.y + CELL_SIZE);
+    const float x1 = floorf(cell_pos.x + cell_size);
+    const float y1 = floorf(cell_pos.y + cell_size);
 
     // 1. 边框色 (total_assets > 0 才显完整度)
     ImU32 border_color = color_border_dark; // 缺省 = 周末底色
@@ -255,9 +255,9 @@ void RenderMonthGrid(
       }
     }
 
-    // 4. 画内填 (四边各缩 BORDER_THICKNESS)
-    const ImVec2 inner_min(x0 + BORDER_THICKNESS, y0 + BORDER_THICKNESS);
-    const ImVec2 inner_max(x1 - BORDER_THICKNESS, y1 - BORDER_THICKNESS);
+    // 4. 画内填 (四边各缩 border)
+    const ImVec2 inner_min(x0 + border, y0 + border);
+    const ImVec2 inner_max(x1 - border, y1 - border);
     draw_list->AddRectFilled(inner_min, inner_max, fill_color);
 
     // 5. 除权除息叠一层黄, alpha 按当日事件数给 (见 kDividendSaturationCount).
@@ -307,9 +307,9 @@ void RenderMonthGrid(
   }
 
   // 为格阵占位
-  float total_height = (max_row + 1) * CELL_SIZE;
+  float total_height = (max_row + 1) * cell_size;
   ImGui::SetCursorScreenPos(ImVec2(grid_start.x, grid_start.y + total_height));
-  ImGui::Dummy(ImVec2(7 * CELL_SIZE, 0));
+  ImGui::Dummy(ImVec2(7 * cell_size, 0));
 
   ImGui::EndGroup();
 }
@@ -318,10 +318,10 @@ void RenderMonthGrid(
 // 画一年 (12 个月)
 // ============================================================================
 
-void RenderYearRow(
+void render_year_row(
     int year,
     const std::map<base::Ymd, DailyStats> &daily_stats,
-    CalendarState &state) {
+    TabCalendarState &state) {
   ImGui::TextColored(theme::kAcc, "%d", year);
   ImGui::SameLine(0, kit::em(kYearGapEm));
 
@@ -330,7 +330,7 @@ void RenderYearRow(
     if (month > 1) {
       ImGui::SameLine(0, kit::em(kMonthGapEm));
     }
-    RenderMonthGrid(year, month, daily_stats, state);
+    render_month_grid(year, month, daily_stats, state);
   }
   ImGui::EndGroup();
 }
@@ -339,16 +339,16 @@ void RenderYearRow(
 // Calendar 页入口
 // ============================================================================
 
-void RenderTabCalendar(
+void render_tab_calendar(
     const asset::Info &info,
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,
-    CalendarState &calendar_state) {
+    TabCalendarState &calendar_state) {
 
   // 由 info.days 建日历
   CalendarData calendar;
-  calendar.Build(info.days);
+  calendar.build(info.days);
 
   if (calendar.start_year == 0) {
     ImGui::TextColored(theme::kWarn, "无交易日历: 先在 Sync 页同步基本面");
@@ -358,12 +358,12 @@ void RenderTabCalendar(
   // 逐日统计: 建或复用缓存
   if (calendar_state.generation != asset_data.generation) {
     calendar_state.generation = asset_data.generation;
-    calendar_state.daily_stats_cache = BuildDailyStats(info, asset_data, backtest_start, backtest_end);
+    calendar_state.daily_stats_cache = build_daily_stats(info, asset_data, backtest_start, backtest_end);
   }
 
   // 工具行: 刷新 · 图层开关 (色块 = 该层的填色) · 完整度边框开关
   if (ImGui::Button("刷新", kit::btn_size()))
-    calendar_state.daily_stats_cache = BuildDailyStats(info, asset_data, backtest_start, backtest_end);
+    calendar_state.daily_stats_cache = build_daily_stats(info, asset_data, backtest_start, backtest_end);
   const auto layer = [](const char *label, const ImVec4 &col, bool &on, const char *hint) {
     ImGui::SameLine(0, kit::em(0.8f));
     ImGui::TextColored(on ? col : theme::kDim, "■");
@@ -415,7 +415,7 @@ void RenderTabCalendar(
   for (int year = calendar.start_year; year <= calendar.end_year; ++year) {
     if (year > calendar.start_year)
       ImGui::Separator();
-    RenderYearRow(year, calendar_state.daily_stats_cache, calendar_state);
+    render_year_row(year, calendar_state.daily_stats_cache, calendar_state);
   }
 
   kit::end_panel();

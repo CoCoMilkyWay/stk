@@ -85,7 +85,7 @@ public:
       const auto d = std::find_if(lib.dates.rbegin(), lib.dates.rend(), [&](base::Ymd x) { return has_date(l, x); });
       if (d == lib.dates.rend())
         continue;
-      for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
+      for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
         if (!has_level(lib.tier(), lvl))
           continue;
         const DayFile::Status st = DayFile::probe(lib_day_file(l, *d, lvl), level_info(lib.tier(), lvl));

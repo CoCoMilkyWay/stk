@@ -27,8 +27,8 @@ class ArchiveService : public base::Service<ArchiveService, ArchiveRequest>, pub
 
 public:
   static constexpr const char *kName = "ArchiveWorker";
-  ArchiveService() { Start(); }
-  ~ArchiveService() { Stop(); }
+  ArchiveService() { start(); }
+  ~ArchiveService() { stop(); }
 
   bool repairing() const { return phase.load(std::memory_order_acquire) == base::Phase::Running; }
 

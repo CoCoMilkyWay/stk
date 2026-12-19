@@ -1,6 +1,6 @@
 // Settings 页: settings.json (state/Config.hpp) 的编辑面
 //   版式: 四节 (数据 / L2 归档 / 交易成本 / 只读), 节内一行一项: 左列项名 (悬浮看说明), 右列控件; 尺寸按字宽 (em)
-//   生效: 改完 (失焦) 即记脏, 静置 200ms 落盘, 落了盘即进程内重启 (Config::AutoSync); 任务行 syncing = 待落盘
+//   生效: 改完 (失焦) 即记脏, 静置 200ms 落盘, 落了盘即进程内重启 (Config::auto_sync); 任务行 syncing = 待落盘
 #include "settings/gui/TaskSettings.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/api/Cninfo.hpp"
@@ -255,25 +255,25 @@ void draw(state::Config &c) {
   sources_table();
 
   if (changed)
-    c.MarkDirty();
+    c.mark_dirty();
 }
 
 } // namespace
 
-kit::TaskHandle CreateSettingsTask() {
+kit::TaskHandle create_settings_task() {
   kit::TaskHandle h;
   h.name = "Settings";
-  // 先于其他任务 Init (Tasks.cpp 的 push 序): settings.json 落到内存, Database 等在第一帧前拿到真实配置
-  h.Init = [](state::SharedData &data) { data.config.Initialize(); };
+  // 先于其他任务 init (Tasks.cpp 的 push 序): settings.json 落到内存, Database 等在第一帧前拿到真实配置
+  h.init = [](state::SharedData &data) { data.config.init(); };
   // 每帧 (无论选中): 落了盘即请求进程内重启
-  h.Update = [](state::SharedData &data) {
-    if (data.config.AutoSync())
+  h.update = [](state::SharedData &data) {
+    if (data.config.auto_sync())
       data.reinit.requested = true;
   };
-  h.Status = [](const state::SharedData &data, int) {
+  h.status = [](const state::SharedData &data, int) {
     return data.config.dirty ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"} : state::TaskStatus{state::TaskStatus::Kind::Ready, "done"};
   };
-  h.Draw = [](state::SharedData &data, int) { draw(data.config); };
+  h.draw = [](state::SharedData &data, int) { draw(data.config); };
   return h;
 }
 

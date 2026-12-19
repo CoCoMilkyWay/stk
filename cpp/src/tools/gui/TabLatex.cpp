@@ -8,15 +8,15 @@
 
 namespace tools::gui {
 
-LatexEditorState::LatexEditorState() = default;
-LatexEditorState::~LatexEditorState() = default;
+TabLatexState::TabLatexState() = default;
+TabLatexState::~TabLatexState() = default;
 
 static std::wstring utf8ToWide(std::string_view s) {
   auto u16 = utf8::utf8to16(s);
   return {u16.begin(), u16.end()};
 }
 
-void DrawLatexEditor(LatexEditorState &state) {
+void render_tab_latex(TabLatexState &state) {
   // 有新字体则重建字图集
   tex::Font_imgui::rebuildFontAtlasIfNeeded();
 

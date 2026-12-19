@@ -293,8 +293,8 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
         continue;
       std::vector<int> ig(n);
       for (size_t q = 0; q < n; ++q)
-        ig[q] = std::clamp(ind[q], 0, static_cast<int>(data::fundamental::SW2021_L1_COUNT) - 1);
-      if (const double e = explained(xs, ig, static_cast<int>(data::fundamental::SW2021_L1_COUNT)); std::isfinite(e))
+        ig[q] = std::clamp(ind[q], 0, static_cast<int>(data::fundamental::kSw2021L1Count) - 1);
+      if (const double e = explained(xs, ig, static_cast<int>(data::fundamental::kSw2021L1Count)); std::isfinite(e))
         it.ind += e, ++it.ind_n;
       std::vector<double> mcv;
       std::vector<double> mx;
@@ -394,7 +394,7 @@ void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::eng
   pg.tensor("评估张量", {{"日", static_cast<double>(dates.size()),
                           base::dash(dates.front()) + " ~ " + base::dash(dates.back()) + "; " +
                               (cut.empty() ? std::string("评估期全段") : cut + " 截取, 全段 " + base::thou(static_cast<double>(env.ctx->days.size())) + " 日, 只与同段比")},
-                         {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open) + (s.has_daily_leaf() ? "; 日层叶按可见时点投到每行" : "")},
+                         {"行", static_cast<double>(seg), rows_of(env.ctx->level, seg, env.ctx->open) + (s.has_daily_leaf() ? "; 日层叶按可见时点投到每行" : "")},
                          {"只", static_cast<double>(job.dm.rs.axis.size()), "进过池的资产; 每行在池 ≈ " + base::thou(static_cast<double>(s.gate_cells) / std::max(1, s.w_rows))}});
 }
 
@@ -482,8 +482,8 @@ std::string var3(const Term &it, int seg) {
 void dist_parts(Page &pg, const Scan &s) {
   const alpha::engine::FeatureTable &ft = *s.env.fsc.ft;
   const bool factor = s.factor;
-  pg.h3("分布").h4("叶").bullets({How({factor ? "根的输入与 exprs 用到的全部特征叶" : "表达式里用到的全部特征叶", "统计在因子层的行上算 (与表达式表同口径)"}),
-                                  Read({"Cat2 不同的叶不能直接加减", "dist 双峰 = 混了两类状态"})});
+  pg.h3("分布").h4("叶").bullets({how_of({factor ? "根的输入与 exprs 用到的全部特征叶" : "表达式里用到的全部特征叶", "统计在因子层的行上算 (与表达式表同口径)"}),
+                                  read_of({"Cat2 不同的叶不能直接加减", "dist 双峰 = 混了两类状态"})});
   Tab lt{{"", "叶", "用在", "中文名", "英文名", "TS / CS", "Cat1", "Cat2", "invld,nan,zero,-inf,+inf", "min,-1std,mean,median,+1std,max", "dist(pdf)", "公式"}, {}};
   for (const Term &it : s.items) {
     if (!it.leaf)
@@ -504,7 +504,7 @@ void dist_parts(Page &pg, const Scan &s) {
   std::vector<Item> r1{"±1std ≪ min / max = 厚尾", "mean ≠ median = 偏态", "方差来自 = 资产间 / 日间 / 日内的嵌套分解 (和 100): 资产间高 = 选股 / 风格, 日内高 = 快变量"};
   if (factor)
     r1.emplace_back("根只排序, 根的输入平移 / 缩放不改分组; 一格独高 = 大片同值并列, 分不出 20 组; 根的输入是 \"信号 × 条件权\" 时峰不在中格 = 信号没以 0 居中");
-  pg.h4("表达式").bullets({How(std::move(h1)), Read(std::move(r1))});
+  pg.h4("表达式").bullets({how_of(std::move(h1)), read_of(std::move(r1))});
   const int seg = ft.seg;
   Tab et{{"表达式", "invld,nan,zero,-inf,+inf", "min,-1std,mean,median,+1std,max", "dist(pdf)", seg > 1 ? "方差来自 资产间,日间,日内" : "方差来自 资产间,日间"}, {}};
   for (const Term &it : s.items) {
@@ -567,7 +567,7 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
   assert(R.keys.size() == ex.size() && "折叠行与表达式一一对应");
   // 时间
   const std::string m0 = base::dash_ym(dates.front() / 100), m1 = base::dash_ym(dates.back() / 100);
-  pg.h3("结构").h4("时间").bullets({How({"每格 = 各切片截面中位数的火花线 [最低, 最高]", "日内刻度按行末时刻"}), Read({"按月有台阶 = 换了行情", "日内摆幅大 = 共同日内形状"})});
+  pg.h3("结构").h4("时间").bullets({how_of({"每格 = 各切片截面中位数的火花线 [最低, 最高]", "日内刻度按行末时刻"}), read_of({"按月有台阶 = 换了行情", "日内摆幅大 = 共同日内形状"})});
   Tab tt{{"表达式", "按月 (" + m0 + " → " + m1 + ")", "按星期 (周一 → 周五)", "按日内 (竞价行 → 收盘行)"}, {}};
   for (size_t k = 0; k < ex.size(); ++k) {
     const Term &it = s.items[ex[k]];
@@ -601,12 +601,12 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
   }
   pg.table(std::move(tt));
   // 资产
-  pg.h4("资产").bullets({How({"排序是不是被固定的一类 / 一批票解释掉", "随机离群看分布 · 表达式",
-                              Sub("行业 / 市值解释度", {"每行组均值解释的截面方差占比 (申万一级 / 当行五分组), 对行取均值",
-                                                        "已扣空白基准: 纯噪声按 G 组分也解释 (G − 1) / (只数 − 1), 折成 (占比 − 基准) / (1 − 基准), 0 = 不比噪声多"}),
-                              Sub("两端常驻", {"两端 5% 的票 " + std::to_string(kResident) + " 日 (同一行) 后仍在同端的比例"}),
-                              Sub("最偏行业", {"截面中位数 − 全体中位数, σ (该式全局标准差) 为单位", "|差| ≥ 0.25σ、≥ 30 只、≥ 80% 月同号才写, 每侧 ≤ 2, 否则 —"})}),
-                         Read({"解释度高 = 行业 / 市值的影子", "常驻高 = 总是同一批票"})});
+  pg.h4("资产").bullets({how_of({"排序是不是被固定的一类 / 一批票解释掉", "随机离群看分布 · 表达式",
+                                 nest("行业 / 市值解释度", {"每行组均值解释的截面方差占比 (申万一级 / 当行五分组), 对行取均值",
+                                                            "已扣空白基准: 纯噪声按 G 组分也解释 (G − 1) / (只数 − 1), 折成 (占比 − 基准) / (1 − 基准), 0 = 不比噪声多"}),
+                                 nest("两端常驻", {"两端 5% 的票 " + std::to_string(kResident) + " 日 (同一行) 后仍在同端的比例"}),
+                                 nest("最偏行业", {"截面中位数 − 全体中位数, σ (该式全局标准差) 为单位", "|差| ≥ 0.25σ、≥ 30 只、≥ 80% 月同号才写, 每侧 ≤ 2, 否则 —"})}),
+                         read_of({"解释度高 = 行业 / 市值的影子", "常驻高 = 总是同一批票"})});
   Tab at{{"表达式", "行业解释度", "市值解释度", "两端常驻", "最偏行业"}, {}};
   for (const size_t i : ex) {
     const Term &it = s.items[i];
@@ -630,10 +630,10 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
     std::string bias;
     for (size_t k = 0, up = 0; k < bs.size(); ++k)
       if (bs[k].z > 0 && up++ < 2)
-        bias += (bias.empty() ? "" : " / ") + std::string(data::fundamental::SW2021_L1_NAMES[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
+        bias += (bias.empty() ? "" : " / ") + std::string(data::fundamental::kSw2021L1Names[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
     for (size_t k = bs.size(), dn = 0; k-- > 0;)
       if (bs[k].z < 0 && dn++ < 2)
-        bias += (bias.empty() ? "" : " / ") + std::string(data::fundamental::SW2021_L1_NAMES[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
+        bias += (bias.empty() ? "" : " / ") + std::string(data::fundamental::kSw2021L1Names[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
     at.rows.push_back({it.tag, it.ind_n ? text::pct(it.ind / static_cast<double>(it.ind_n)) : "—", it.mcap_n ? text::pct(it.mcap / static_cast<double>(it.mcap_n)) : "—",
                        it.res_n ? text::pct(it.res_hit / static_cast<double>(it.res_n)) : "—", bias.empty() ? "—" : bias});
   }
@@ -641,11 +641,11 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
   // 记忆
   const std::string near = seg > 1 ? "隔 " + row_time(1, seg, env.ctx->open) : "隔 1 日", far = seg > 1 ? "隔 1 日" : "隔 5 日";
   const int g_days = stat_days(seg);
-  pg.h4("记忆").bullets({How({"信号能记多久, 对照持有期 " + HoldRows(env.ctx->hold, seg) + " 看要不要平滑", "去资产均值后算",
-                              Sub("半衰期", {"ACF 首次跌破 0.5 的滞后 (扫到 " + std::to_string(kLags) + " 行)"}),
-                              Sub("ACF " + near + " / " + far, {"0 (无记忆) ~ 1 (不变)"}),
-                              Sub("平稳段占比", {"逐 (资产, " + (g_days == 1 ? std::string("日") : std::to_string(g_days) + " 日") + ") 一段, ADF 拒单位根且 KPSS 不拒平稳的段占比"})}),
-                         Read({"半衰期 ≪ 持有期 = 要平滑, ≫ 持有期 = 换手低", "ACF " + far + " 高 = " + (seg > 1 ? "隔夜还记得" : "跨周还记得"), "平稳段占比低 = 有趋势, 时序根 / TsZ 慎用"})});
+  pg.h4("记忆").bullets({how_of({"信号能记多久, 对照持有期 " + hold_cell(env.ctx->hold, seg) + " 看要不要平滑", "去资产均值后算",
+                                 nest("半衰期", {"ACF 首次跌破 0.5 的滞后 (扫到 " + std::to_string(kLags) + " 行)"}),
+                                 nest("ACF " + near + " / " + far, {"0 (无记忆) ~ 1 (不变)"}),
+                                 nest("平稳段占比", {"逐 (资产, " + (g_days == 1 ? std::string("日") : std::to_string(g_days) + " 日") + ") 一段, ADF 拒单位根且 KPSS 不拒平稳的段占比"})}),
+                         read_of({"半衰期 ≪ 持有期 = 要平滑, ≫ 持有期 = 换手低", "ACF " + far + " 高 = " + (seg > 1 ? "隔夜还记得" : "跨周还记得"), "平稳段占比低 = 有趋势, 时序根 / TsZ 慎用"})});
   Tab mt{{"表达式", "半衰期", "ACF " + near + (seg > 1 ? " (1 行)" : ""), "ACF " + far, "平稳段占比"}, {}};
   for (size_t k = 0; k < ex.size(); ++k) {
     const Term &it = s.items[ex[k]];
@@ -671,9 +671,9 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
   }
   pg.table(std::move(mt));
   // 相关
-  pg.h4("相关").bullets({How({"两个表达式是不是同一份信息, 谁领先谁", "逐行截面 Spearman 的均值",
-                              "每格 ρ@±n = ±" + std::to_string(kLags) + " 行内 |ρ| 最大的错位 (+n = 行落后列 n 行); 比 @0 高不到 0.05 记 @0"}),
-                         Read({"|ρ| ≥ 0.7 = 大半重合, ≈ 1 = 同一份信息 (单调变换)"})});
+  pg.h4("相关").bullets({how_of({"两个表达式是不是同一份信息, 谁领先谁", "逐行截面 Spearman 的均值",
+                                 "每格 ρ@±n = ±" + std::to_string(kLags) + " 行内 |ρ| 最大的错位 (+n = 行落后列 n 行); 比 @0 高不到 0.05 记 @0"}),
+                         read_of({"|ρ| ≥ 0.7 = 大半重合, ≈ 1 = 同一份信息 (单调变换)"})});
   const size_t E = ex.size(), W = static_cast<size_t>(kLags + 1);
   if (E < 2 || s.corr.empty()) {
     pg.bullets({"只给了一个表达式, 没有可比的"});
@@ -722,7 +722,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
     std::string e;
     for (size_t i = 0; i < s.feats.size(); ++i)
       e += (i ? "; " : "") + ("exprs[" + std::to_string(i) + "]: " + s.feats[i].err);
-    return Fail(e, s.feats.front().err);
+    return fail(e, s.feats.front().err);
   }
   std::vector<base::Ymd> dates;
   alpha::engine::Job job;
@@ -770,7 +770,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
         const int u = cv.u0 + t - cv.t_lo;
         picks.put({.key = key,
                    .u = u,
-                   .head = "`" + asset_axis().code(cv.job.dm.rs.axis.global(static_cast<size_t>(a))) + "` " + when_of(cv, env, u) + " · 选点 E" + std::to_string(i + 1) + " = " + text::num(pl.v[k]),
+                   .head = "`" + data::fundamental::asset_axis().code(cv.job.dm.rs.axis.global(static_cast<size_t>(a))) + "` " + when_of(cv, env, u) + " · 选点 E" + std::to_string(i + 1) + " = " + text::num(pl.v[k]),
                    .lines = L.done()});
         break;
       }
@@ -783,7 +783,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
         s.chunk(cv, F);
         sample(cv);
       }) != alpha::engine::Rc::Ok)
-    return Fail(err);
+    return fail(err);
   s.settle();
   auto res = std::make_shared<ViewRes>();
   ViewRes &R = *res;
@@ -809,12 +809,12 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
   R.dists = s.dists();
   dist_parts(R.pg, s);
   structure_parts(R.pg, s, dates, R);
-  R.pg.h4("例图").bullets({How({"随机抽 " + std::to_string(kCharts) + " 格 (在池且有值; 每格先随机挑一个表达式, 即头行的 选点; 同一组表达式恒抽同一批, 换了式子换一批), 按时间排; 只供对着盘面看表达式在刻画什么, 不代表整体",
-                                "窗口 = 选点前 h + 后 2h 行 (h = 本会话持有期的行数, 至少 " + std::to_string(kChartCols / 3) + " 行), 选点在窗口 1/3 处; 至多 " + std::to_string(kChartCols) +
-                                    " 列, 宽了每列并几行 (价取列末, 成交额求和, 表达式取列内均值)",
-                                price_rule("选点行"), "细线一列一字: 成交额 ▁ → █ = 窗口内秩 · 各表达式 ▁ → █ = 窗口内 min ~ max (写在右侧)",
-                                seg > 1 ? "代码 / 日期交 view_stock {code, date} 看那一天" : "代码 / 日期交 view_stock {code, from, to}"}),
-                           Read({"选点前后价 / 成交额的共同形态 = 表达式在刻画的行为", "表达式线跟着价同步拐 = 价的影子", "选点处表达式线孤峰 = 一过性的事件"})});
+  R.pg.h4("例图").bullets({how_of({"随机抽 " + std::to_string(kCharts) + " 格 (在池且有值; 每格先随机挑一个表达式, 即头行的 选点; 同一组表达式恒抽同一批, 换了式子换一批), 按时间排; 只供对着盘面看表达式在刻画什么, 不代表整体",
+                                   "窗口 = 选点前 h + 后 2h 行 (h = 本会话持有期的行数, 至少 " + std::to_string(kChartCols / 3) + " 行), 选点在窗口 1/3 处; 至多 " + std::to_string(kChartCols) +
+                                       " 列, 宽了每列并几行 (价取列末, 成交额求和, 表达式取列内均值)",
+                                   price_rule("选点行"), "细线一列一字: 成交额 ▁ → █ = 窗口内秩 · 各表达式 ▁ → █ = 窗口内 min ~ max (写在右侧)",
+                                   seg > 1 ? "代码 / 日期交 view_stock {code, date} 看那一天" : "代码 / 日期交 view_stock {code, from, to}"}),
+                           read_of({"选点前后价 / 成交额的共同形态 = 表达式在刻画的行为", "表达式线跟着价同步拐 = 价的影子", "选点处表达式线孤峰 = 一过性的事件"})});
   const std::vector<Chart> cs = picks.by_time();
   if (cs.empty())
     R.pg.line("没有可画的格 (在池有值的格窗口都出了评估期)");
@@ -831,25 +831,26 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
 
 } // namespace view
 
-ResPtr View(const Call &c, Bay &bay) {
+ResPtr run_view(const Call &c, Bay &bay) {
   std::string err;
-  look::Window win;
-  if (!look::window_of(c, win, err))
-    return Fail(err, "from / to 写法不对");
+  stream::Window win;
+  if (!stream::window_of(c, win, err))
+    return fail(err, "from / to 写法不对");
   if (std::ranges::none_of(bay.env.ctx->days, [&](int d) { return d >= win.ymd0 && d <= win.ymd1; }))
-    return Fail("from / to: " + win.text() + " 里没有评估期 (" + base::dash(bay.env.ctx->first) + " ~ " + base::dash(bay.env.ctx->last) + ") 的交易日; 在评估期里取一段", "from / to 不在评估期里");
+    return fail("from / to: " + win.text() + " 里没有评估期 (" + base::dash(bay.env.ctx->first) + " ~ " + base::dash(bay.env.ctx->last) + ") 的交易日; 在评估期里取一段", "from / to 不在评估期里");
   ViewEnv env = bay.env;
   env.fsc.clip0 = win.ymd0, env.fsc.clip1 = win.ymd1;
   Bay in{env, bay.flow, bay.pipe};
   if (c.str("factor").empty()) {
     if (c.strs("exprs").empty())
-      return Fail("exprs: 特征模式 (不给 factor) 须给 1~4 个表达式", "特征模式没给 exprs");
+      return fail("exprs: 特征模式 (不给 factor) 须给 1~4 个表达式", "特征模式没给 exprs");
     return view::view_feature(c, in, win.given());
   }
   return view::view_factor(c, in, win.given());
 }
 
-Draw SampleViewFeature(Feed &p) {
+template <>
+Draw sample<Mode::ViewFeature>(Feed &p) {
   std::vector<std::string> xs = p.grid();
   json ex = json::array({xs.empty() ? p.leaf() : p.one(xs), p.sub()});
   if (const std::string d = p.coarse(); !d.empty())
@@ -860,7 +861,8 @@ Draw SampleViewFeature(Feed &p) {
   return {.tool = Tool::View, .args = std::move(j)};
 }
 
-Draw SampleViewFactor(Feed &p) {
+template <>
+Draw sample<Mode::ViewFactor>(Feed &p) {
   json ex = json::array();
   for (const std::string &x : p.leaves(1))
     ex.push_back(x);
@@ -872,6 +874,7 @@ Draw SampleViewFactor(Feed &p) {
   return {.tool = Tool::View, .args = std::move(j)};
 }
 
-Draw SampleViewFail(Feed &p) { return {.tool = Tool::View, .args = {{"factor", "CsRank(bar." + p.ctx.grid + ".nonexist)"}}}; }
+template <>
+Draw sample<Mode::ViewFail>(Feed &p) { return {.tool = Tool::View, .args = {{"factor", "CsRank(bar." + p.ctx.grid + ".nonexist)"}}}; }
 
 } // namespace agent::app

@@ -38,7 +38,7 @@ enum class Tone : uint8_t { Deep,  // 最外层 (如账户块)
 };
 // wf = 窗口旗 (如横滚); pad = 内边距 [字号倍] (图为主体的面板压窄); 两者都配 end_panel
 inline constexpr ImVec2 kPanelPad(0.4f, 0.25f), kPanelPadTight(0.15f, 0.15f);
-namespace kit_detail {
+namespace detail {
 inline void begin(const char *id, Tone t, bool sel, ImVec2 size, ImGuiChildFlags cf, ImGuiWindowFlags wf, ImVec2 pad) {
   const float em = ImGui::GetFontSize();
   ImGui::PushStyleColor(ImGuiCol_ChildBg, theme::kPanel[static_cast<int>(t)]);
@@ -50,13 +50,13 @@ inline void begin(const char *id, Tone t, bool sel, ImVec2 size, ImGuiChildFlags
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor(2);
 }
-} // namespace kit_detail
+} // namespace detail
 // 定尺 / 撑满的面板: size 同 BeginChild (0 = 撑满余下, 负 = 留出该数)
 inline void begin_panel(const char *id, Tone t, ImVec2 size, ImGuiWindowFlags wf = 0, ImVec2 pad = kPanelPad) {
-  kit_detail::begin(id, t, false, size, ImGuiChildFlags_None, wf, pad);
+  detail::begin(id, t, false, size, ImGuiChildFlags_None, wf, pad);
 }
 // 高随内容的块 (宽撑满); sel = 选中 (白细边)
-inline void begin_box(const char *id, Tone t, bool sel = false) { kit_detail::begin(id, t, sel, ImVec2(0, 0), ImGuiChildFlags_AutoResizeY, 0, kPanelPad); }
+inline void begin_box(const char *id, Tone t, bool sel = false) { detail::begin(id, t, sel, ImVec2(0, 0), ImGuiChildFlags_AutoResizeY, 0, kPanelPad); }
 inline void end_panel() { ImGui::EndChild(); }
 
 inline void accent() {
@@ -150,7 +150,7 @@ template <class T, size_t N>
 bool button_bar(const T (&items)[N], int &cur, std::span<const char *const> tips = {}) { return button_bar(std::span<const T>(items), cur, tips); }
 inline bool button_bar(const char *const names[], int n, int &cur) { return button_bar(std::span<const char *const>(names, static_cast<size_t>(n)), cur); }
 
-namespace kit_detail {
+namespace detail {
 inline int resize_cb(ImGuiInputTextCallbackData *d) {
   if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) {
     auto *s = static_cast<std::string *>(d->UserData);
@@ -159,12 +159,12 @@ inline int resize_cb(ImGuiInputTextCallbackData *d) {
   }
   return 0;
 }
-} // namespace kit_detail
+} // namespace detail
 inline bool input_text(const char *id, std::string &s, const char *hint = nullptr) {
-  return ImGui::InputTextWithHint(id, hint, s.data(), s.capacity() + 1, ImGuiInputTextFlags_CallbackResize, kit_detail::resize_cb, &s);
+  return ImGui::InputTextWithHint(id, hint, s.data(), s.capacity() + 1, ImGuiInputTextFlags_CallbackResize, detail::resize_cb, &s);
 }
 inline bool input_multiline(const char *id, std::string &s, ImVec2 size) {
-  return ImGui::InputTextMultiline(id, s.data(), s.capacity() + 1, size, ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap, kit_detail::resize_cb, &s);
+  return ImGui::InputTextMultiline(id, s.data(), s.capacity() + 1, size, ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_WordWrap, detail::resize_cb, &s);
 }
 
 } // namespace kit

@@ -44,7 +44,7 @@ public:
   KlineService(); // 两者都在 .cpp: Impl 不完整
   ~KlineService();
 
-  void Request(KlineRequest req); // GUI 线程: 断言后转 Service::Request
+  void request(KlineRequest req); // GUI 线程: 断言后转 Service::request
 
   const KlineStream &stream() const { return s_; }
 

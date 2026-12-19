@@ -1,9 +1,9 @@
 #pragma once
 
 // =============================================================================
-// All — 工具全表的类型面: 各工具的头 (tools/<工具>/<工具>.hpp) 齐 + 清单的结果类型列 (自有类型的才另立, 其余 = Res) → ResOf<T> / As<T>
+// All — 工具全表的类型面: 各工具的头 (tools/<工具>/<工具>.hpp) 齐 + 清单的结果类型列 (自有类型的才另立, 其余 = Res) → ResOf<T> / as<T>
 // =============================================================================
-//   As<T>(act)  一步的调用是 T 时它的结构化结果 (别的工具 / 还没有结果 = 空); 只给展示与工具自己用, 底座 (Rig / 账本) 不认具体工具
+//   as<T>(act)  一步的调用是 T 时它的结构化结果 (别的工具 / 还没有结果 = 空); 只给展示与工具自己用, 底座 (Rig / 账本) 不认具体工具
 // =============================================================================
 
 #include "agent/app/tools/ask_human/AskHuman.hpp"     // IWYU pragma: export
@@ -32,11 +32,11 @@ template <Tool T>
 using ResOf = typename ResFor<T>::type;
 
 template <Tool T>
-ResOf<T> *As(Act &a) {
+ResOf<T> *as(Act &a) {
   return a.call.tool == T ? static_cast<ResOf<T> *>(a.out.res.get()) : nullptr;
 }
 template <Tool T>
-const ResOf<T> *As(const Act &a) {
+const ResOf<T> *as(const Act &a) {
   return a.call.tool == T ? static_cast<const ResOf<T> *>(a.out.res.get()) : nullptr;
 }
 

@@ -48,8 +48,8 @@ class CtaService : public base::Service<CtaService, CtaRequest>, public base::La
 
 public:
   static constexpr const char *kName = "CtaWorker";
-  CtaService() { Start(); }
-  ~CtaService() { Stop(); }
+  CtaService() { start(); }
+  ~CtaService() { stop(); }
 
 private:
   static constexpr base::Phase kStart = base::Phase::Running;

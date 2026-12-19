@@ -124,11 +124,11 @@ AuditStat audit_stat_of(const Spec &s, const Book &book, const Round &r) {
   return st;
 }
 
-// 全表统一快照 (与 SPECS 等长同序): 本地分片统计 + 核对统计同源产出
+// 全表统一快照 (与 kSpecs 等长同序): 本地分片统计 + 核对统计同源产出
 std::vector<TableStat> snapshot_tables(const Book &book, const Round &r) {
   std::vector<TableStat> out;
-  out.reserve(fundamental::SPECS.size());
-  for (const Spec &s : fundamental::SPECS) {
+  out.reserve(fundamental::kSpecs.size());
+  for (const Spec &s : fundamental::kSpecs) {
     TableStat st;
     const std::vector<Shard> &shards = r.cat.shards(s.name);
     if (!shards.empty()) {
@@ -197,9 +197,9 @@ bool ways(std::size_t w, std::size_t n, const std::atomic<bool> &cancel, const W
 
 std::string short_time(std::time_t t) { return stamp(t, "%m-%d %H:%M"); }
 
-SyncService::SyncService() { Start(); }
+SyncService::SyncService() { start(); }
 
-SyncService::~SyncService() { Stop(); }
+SyncService::~SyncService() { stop(); }
 
 bool SyncService::run(SyncRequest &req) {
   static constexpr const char *kOpName[] = {"sync", "audit", "repair"};
@@ -337,7 +337,7 @@ std::size_t SyncService::pass(const Lanes &on, bool calendar) {
   const Round r;
   const Spec &cal = fundamental::spec("all_trading_days");
   std::vector<Task> tasks[kLanes];
-  for (const Spec &s : fundamental::SPECS)
+  for (const Spec &s : fundamental::kSpecs)
     if (const Lane l = fundamental::lane_of(s); on[l] && (&s == &cal) == calendar)
       std::ranges::copy(fundamental::sync::plan(s, r), std::back_inserter(tasks[l]));
   const std::size_t n = queue(tasks);
@@ -413,7 +413,7 @@ bool SyncService::audit(Lane l, const std::vector<Unit> &units, std::string_view
 bool SyncService::run_audit(const SyncRequest &req) {
   const Round r;
   std::vector<std::vector<Unit>> tables[kLanes];
-  for (const Spec &s : fundamental::SPECS) {
+  for (const Spec &s : fundamental::kSpecs) {
     if (!fundamental::audited(s) || (!req.table.empty() && s.name != req.table))
       continue;
     const Sheet done = req.incremental ? book_->sheet(s, r) : Sheet{};

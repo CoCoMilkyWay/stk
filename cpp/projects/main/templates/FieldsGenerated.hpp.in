@@ -21,10 +21,10 @@
 
 // 分类表 (一级 = {ts,cs}/<分类> 目录, 二级 = 字段表 cat_l2 token; 排序去重)
 namespace features::@DAG_NS@ {
-inline constexpr std::array<const char *, @DAG_CATEGORIES_N@> FeatureCategoryL1_ALL = {
+inline constexpr std::array<const char *, @DAG_CATEGORIES_N@> kFeatureCategoryL1s = {
 @DAG_GEN_CATEGORIES@};
 
-inline constexpr std::array<const char *, @DAG_CAT2S_N@> FeatureCategoryL2_ALL = {
+inline constexpr std::array<const char *, @DAG_CAT2S_N@> kFeatureCategoryL2s = {
 @DAG_GEN_CAT2S@};
 } // namespace features::@DAG_NS@
 

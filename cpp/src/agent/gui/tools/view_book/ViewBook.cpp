@@ -6,7 +6,7 @@
 
 namespace agent::app {
 
-using namespace gui::ui;
+using namespace gui;
 
 void BookRes::plot(int i) const {
   if (i == 0) {

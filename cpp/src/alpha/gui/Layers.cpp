@@ -15,7 +15,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace alpha::gui::layer {
+namespace alpha::gui::layers {
 
 namespace {
 
@@ -370,4 +370,4 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
   ImPlot::PopStyleVar();
 }
 
-} // namespace alpha::gui::layer
+} // namespace alpha::gui::layers

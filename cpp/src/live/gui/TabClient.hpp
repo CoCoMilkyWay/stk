@@ -9,7 +9,7 @@
 
 namespace live::gui {
 
-struct ClientState {
+struct TabClientState {
   struct Impl;
   std::shared_ptr<Impl> impl;
 
@@ -27,13 +27,13 @@ struct ClientState {
   char filter[64] = {};    // 窗口树过滤词
   float split = 0.72f;     // 左右分栏比
 
-  ClientState();
-  ~ClientState();
-  ClientState(ClientState &&) noexcept;
-  ClientState &operator=(ClientState &&) noexcept;
+  TabClientState();
+  ~TabClientState();
+  TabClientState(TabClientState &&) noexcept;
+  TabClientState &operator=(TabClientState &&) noexcept;
   void stop();
 };
 
-void RenderTabClient(app::LiveHub &hub, ClientState &st);
+void render_tab_client(app::LiveHub &hub, TabClientState &st);
 
 } // namespace live::gui

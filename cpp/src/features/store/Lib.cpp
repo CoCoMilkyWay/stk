@@ -90,7 +90,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Manifest, tier, dates, codes, ou
 
 // 代码 → 全局 id (须在 A 轴上)
 std::vector<uint32_t> ids_of(const std::vector<std::string> &codes) {
-  const AssetAxis &table = asset_axis();
+  const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
   std::vector<uint32_t> ids;
   ids.reserve(codes.size());
   for (const std::string &c : codes) {
@@ -102,7 +102,7 @@ std::vector<uint32_t> ids_of(const std::vector<std::string> &codes) {
 }
 // 全局 id → 代码
 std::vector<std::string> codes_of(std::span<const uint32_t> ids) {
-  const AssetAxis &table = asset_axis();
+  const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
   std::vector<std::string> codes;
   codes.reserve(ids.size());
   for (const uint32_t a : ids)
@@ -123,7 +123,7 @@ Lib load_lib(LibId id) {
   assert(m.tier == tier_name(lib.tier()) && "库清单的档与目录不符");
   lib.dates = m.dates;
   assert(!lib.dates.empty() && std::is_sorted(lib.dates.begin(), lib.dates.end()) && "库清单日期轴为空 / 非升序");
-  lib.axis = pool_axis(ids_of(m.codes));
+  lib.axis = data::fundamental::pool_axis(ids_of(m.codes));
   lib.outside = ids_of(m.outside);
   assert(std::is_sorted(lib.outside.begin(), lib.outside.end()) && "库清单轴外须按全局 id 升序");
   return lib;
@@ -132,7 +132,7 @@ Lib load_lib(LibId id) {
 void save_lib(const Lib &lib) {
   assert(lib.ready() && !lib.dates.empty() && "空库不落清单");
   Manifest m{.tier = tier_name(lib.tier()), .dates = lib.dates, .codes = codes_of(lib.axis.ids), .outside = codes_of(lib.outside)};
-  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+  for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
     if (has_level(lib.tier(), lvl)) {
       const LevelInfo &L = level_info(lib.tier(), lvl);
       LevelDoc &d = m.levels[L.level_name];

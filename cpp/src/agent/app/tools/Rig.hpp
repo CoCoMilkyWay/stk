@@ -6,7 +6,7 @@
 //   时间线与账本:
 //     Step / Act      全会话唯一真相: 一步 = 发给大脑的一条消息 → 它交来的一个调用 → 执行 (调用编号 #<步>); Act = Call + Span + 分段 Lap + ToolOut
 //     ToolOut         一个调用的封存 = 结论 Outcome (做成与否 / 一行 / 账本作用 / 模式, 与结果 Res 同一份) + 收尾时成文的原文 / 折叠 (随存档) + 结果本身
-//     Tally           时间线的纯折叠 TallyOf(Steps, now) (在跑的补到 now); Finished / AdoptedOf / StagedOf 同为纯函数; 账本只读 Effect, 不认具体工具
+//     Tally           时间线的纯折叠 tally_of(Steps, now) (在跑的补到 now); finished / adopted_of / staged_of 同为纯函数; 账本只读 Effect, 不认具体工具
 //   工具契约: 一律 Call 进 → 结果 Res 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形声明各行实现列的函数 (同组可共用一个; 签名不合即编译错):
 //     Sync   SyncSig   (Call, Seat) → ResPtr      当场做完
 //     Human  HumanSig  (Call, Seat) → ResPtr      同 Sync 形; 交出问卷 → 人点选 → 交答案即成文
@@ -112,7 +112,7 @@ struct Res : Outcome {
 using ResPtr = std::shared_ptr<Res>;
 
 // 没做成: 原文一行原因 (含参数名与怎么改), 不给模式 (落本工具的 fail), 折叠后 "没做成: why" (不给 why = 原因的开头)
-ResPtr Fail(std::string text, std::string why = {});
+ResPtr fail(std::string text, std::string why = {});
 
 // 调用的封存 = 结论 + 原文 + 折叠: 结果 res 开拍即在 (纯后台的收尾才到), 账本作用 fx 开拍即取; 其余收尾 (seal) 时由结果成文; 载入的会话只有封存 (结果另经 load 复原)
 struct ToolOut : Outcome {
@@ -136,7 +136,7 @@ struct Act {
   ToolOut out;
 };
 
-inline std::string StepTag(int step) { return "#" + std::to_string(step); } // 调用编号 = 它所在的步
+inline std::string step_tag(int step) { return "#" + std::to_string(step); } // 调用编号 = 它所在的步
 
 // 会话流程的一笔 (停下 / 继续 / 作废的回复), 记在这一步走到的位置之后; 只记事实, 成文在 Journal (可读日志), 界面上与调用同列
 enum class LogAt : uint8_t { Sent,    // 发出之后 (回复收成之前)
@@ -177,7 +177,7 @@ struct Tally {
   double llm_s = 0.0, act_s = 0.0;
   llm::Usage usage;
 
-  // 调用数 n ⇄ 失败数 failed 同一组口径 g (Tools.hpp In): 一个调度单元 / 一类 / 全部 (不给)
+  // 调用数 n ⇄ 失败数 failed 同一组口径 g (Tools.hpp in_group): 一个调度单元 / 一类 / 全部 (不给)
   template <class G = AnyTool>
   int n(G g = {}) const { return sum(calls, g); }
   template <class G = AnyTool>
@@ -191,15 +191,15 @@ private:
   static int sum(const Per<Tool, int> &v, G g) {
     int s = 0;
     for (const Tool t : kVals<Tool>)
-      s += In(t, g) ? v[t] : 0;
+      s += in_group(t, g) ? v[t] : 0;
     return s;
   }
 };
 
-Tally TallyOf(Steps ss, double now);       // 发出的回复与开始的调用 (在跑的计到 now; 失败 / 结局 / 提交 / 入库只计做完的)
-bool Finished(Steps ss);                   // 末个发出的一步之前 finish 已做完且收了尾: 会话结束 (再发出一条即作罢)
-std::set<std::string> AdoptedOf(Steps ss); // 做成的入库的英文名
-std::set<std::string> StagedOf(Steps ss);  // 开拍了的调用落下的候选文件 (回测备料即落, 在跑的也算)
+Tally tally_of(Steps ss, double now);       // 发出的回复与开始的调用 (在跑的计到 now; 失败 / 结局 / 提交 / 入库只计做完的)
+bool finished(Steps ss);                    // 末个发出的一步之前 finish 已做完且收了尾: 会话结束 (再发出一条即作罢)
+std::set<std::string> adopted_of(Steps ss); // 做成的入库的英文名
+std::set<std::string> staged_of(Steps ss);  // 开拍了的调用落下的候选文件 (回测备料即落, 在跑的也算)
 
 // ---- 台面与四形 ----
 struct Seat {
@@ -239,7 +239,7 @@ struct Rig {
 
   double now() const { return watch.now(); }
   int step() const { return static_cast<int>(timeline.size()); }
-  Tally tally() const { return TallyOf(timeline, now()); }
+  Tally tally() const { return tally_of(timeline, now()); }
   const Act *acting() const; // 末步在跑或待做的调用 (没有 = 空)
   bool asking() const;       // 末步的调用在等研究员答 (问卷已交出, 未收尾)
   bool busy() const { return acting() || lab.busy(); }

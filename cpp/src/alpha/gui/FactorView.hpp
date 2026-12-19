@@ -1,6 +1,6 @@
 // FactorView — Alpha→Factors / Inspect 两页的公共件 (两页只依赖它, 互不依赖):
 //   · 作用域 FactorsUIContext (GUI 线程每帧从 SharedData 取)
-//   · 共看态 FactorView = 服务行快照 + 选中 (锚点 / 多选) + 持有期 + 显示序: TabFactors SyncFactors 每帧先写, 两页读同一份
+//   · 共看态 FactorView = 服务行快照 + 选中 (锚点 / 多选) + 持有期 + 显示序: TabFactors sync_factors 每帧先写, 两页读同一份
 //   · 指标表 kMetrics: 因子表 Stat 列 / 持有期对比卡片 / Inspect stat 面板同一份 (定义 / 格式 / 着色区间)
 //   · 调仓缓冲本 BufGrid: 因子表 buf~ / Inspect 热力图 / 期限结构的缓冲多头同一份
 //   · 持有期控件 (cycler / hold_cycler / hold_points_line / hold_help)
@@ -98,9 +98,9 @@ extern const GroupInfo kGroupInfo[static_cast<size_t>(Group::kCount)];
 inline const GroupInfo &group_info(Group g) { return kGroupInfo[static_cast<size_t>(g)]; }
 ImU32 group_bg(Group g);
 struct Grade {
-  enum Kind : uint8_t { None,
-                        Line,
-                        Band } kind = None;
+  enum Kind : uint8_t { kNone,
+                        kLine,
+                        kBand } kind = kNone;
   double a = 0.0, b = 0.0; // Line: a 差端, b 好端; Band: 两端 (a < b)
 };
 enum class MetricId : uint8_t { Val,

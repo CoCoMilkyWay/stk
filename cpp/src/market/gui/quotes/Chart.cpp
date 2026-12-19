@@ -23,7 +23,7 @@ namespace market::gui {
 
 namespace {
 
-// ---- 24h 轴的时段 (见 PlotSessions24): 交易时段表各行的段, 时刻按其本地钟; 段外 = 休市 ----
+// ---- 24h 轴的时段 (见 plot_sessions24): 交易时段表各行的段, 时刻按其本地钟; 段外 = 休市 ----
 // 段色 [SessKind] (时段横条; 竖条底色同色淡画): 竞价 / 连续 / 盘前盘后 / 休
 constexpr ImU32 kKindCol[] = {IM_COL32(232, 163, 58, 150), IM_COL32(63, 160, 150, 90), IM_COL32(90, 141, 238, 60), IM_COL32(120, 126, 138, 90)};
 constexpr uint32_t kShadeA = 40; // 竖条底色的 alpha (色同横条)
@@ -108,7 +108,7 @@ SessSet sessions_now() {
   return in;
 }
 
-SessionId SessionOf(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].sess : SessionId::A; }
+SessionId session_of(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].sess : SessionId::A; }
 
 Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live) {
   Path24 p;
@@ -116,7 +116,7 @@ Path24 split24(std::span<const double> x, std::span<const double> y, std::span<c
   live24(x, live.empty() ? y : live, gray, p.cx, p.cy);
   return p;
 }
-void PlotPath24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags) {
+void plot_path24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags) {
   ImPlot::SetNextLineStyle(col, w);
   ImPlot::PlotLine(label, p.cx.data(), p.cy.data(), static_cast<int>(p.cx.size()), flags);
   if (p.gx.empty())
@@ -125,7 +125,7 @@ void PlotPath24(const char *label, const Path24 &p, const ImVec4 &col, float w, 
   ImPlot::PlotLine((std::string(label) + "_idle").c_str(), p.gx.data(), p.gy.data(), static_cast<int>(p.gx.size()), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit);
 }
 
-void PlotSessions24(const Clock24 &ck, const SessSet &on) {
+void plot_sessions24(const Clock24 &ck, const SessSet &on) {
   const ImPlotRect lim = ImPlot::GetPlotLimits();
   const double w0 = ck.wall(lim.X.Min), w1 = ck.wall(lim.X.Max);
   if (w1 - w0 > static_cast<double>(kSessionDays) * kMinutes)
@@ -146,7 +146,7 @@ void PlotSessions24(const Clock24 &ck, const SessSet &on) {
 
 constexpr float kDotMin = 2.5f, kDotMax = 4.5f; // 成交点三角的半边长 [px]: 买卖总额 0 → 图内最大 (按平方根)
 constexpr float kDotTiny = 2.3f;                // 主图成交点的圆点半径 [px]
-const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny) {
+const TradeDot *plot_trade_dots(std::span<const TradeDot> dots, bool tiny) {
   double top = 0;
   for (const TradeDot &d : dots)
     top = std::max(top, d.m->amount[live::kBuy] + d.m->amount[live::kSell]);
@@ -175,7 +175,7 @@ const TradeDot *PlotTradeDots(std::span<const TradeDot> dots, bool tiny) {
   return near;
 }
 
-void TradeTip(const TradeMark &m) {
+void trade_tip(const TradeMark &m) {
   ImGui::Text("成交 %s–%s · 买 %s / 卖 %s", md_hm(m.date, slot_label(m.slot) - 1).c_str(), hm(slot_label(m.slot + m.span - 1)).c_str(),
               base::money(m.amount[live::kBuy]).c_str(), base::money(m.amount[live::kSell]).c_str());
   for (const TradeSec &x : m.secs)
@@ -184,7 +184,7 @@ void TradeTip(const TradeMark &m) {
         ImGui::TextColored(side > 0 ? kit::kUp : kit::kDn, "%s %s %s %s (%.0f股)", side > 0 ? "买" : "卖", x.code.c_str(), x.name.c_str(), base::money(a).c_str(), x.qty[side]);
 }
 
-void EquityTip(const EquityPt &p) {
+void equity_tip(const EquityPt &p) {
   ImGui::Text("复权净资产 %s", base::money(p.adj).c_str());
   ImGui::TextColored(p.dd_adj < -0.5 ? kit::kDn : kit::kFlat, "复权回撤 %.2f%% (%s)", 100.0 * p.dd_pct, base::money(p.dd_adj).c_str());
   ImGui::TextColored(p.dd_real < -0.5 ? kit::kDn : kit::kFlat, "真正回撤 %s", base::money(p.dd_real).c_str());

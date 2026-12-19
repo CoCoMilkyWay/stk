@@ -7,7 +7,7 @@
 //   全仓只做多; 一个持有期组 = 做多收益列 lb_<h> (平仓顺延) + 偏移型另有名义收益列 lb_nom_<h> (名义价点即平, 不顺延: 续持者的估值).
 //   可成交性全在标签里定 (消费端只读标签, 不另读可成交列):
 //     行 m 的 entry 价点 (push_entry): 行末分钟 m 之后首个价点 (有成交连续竞价分钟; 再无 → 收盘价点).
-//     【建仓可成交码】ENTRY_COL (lb_entry_ok) = entry 价点 可买 1 | 可卖 2 (封涨停只可卖, 封跌停只可买). 收益照写 (不作废):
+//     【建仓可成交码】kEntryCol (lb_entry_ok) = entry 价点 可买 1 | 可卖 2 (封涨停只可卖, 封跌停只可买). 收益照写 (不作废):
 //       该行能否真建仓 / 已持仓能否续持 由消费端按持仓判 (Stat 仓位感知 (factor/stat/Pos.hpp)). 价点上不可能两向都堵 (无价点 = 无行).
 //     名义平仓价点: Min = 行 m+n 的 entry 价点 (越过收盘 → 收盘价点); Close = 当日收盘; Open = T+n 开盘; Same = T+n 日行 m 的 entry 价点.
 //     【平仓顺延】做多腿: 名义价点卖不出 (封跌停) 或名义日无成交 (停牌) → 该 (行, 组) 进等待, 之后首个可卖价点平仓
@@ -25,7 +25,7 @@
 //   release(days_ago) = 该日全部组已写完, 写句柄可归还.
 //   组 / 腿一律编译期展开 (unroll): 族 / 天数 / 列号都是常量, 逐分钟的 push_entry 是直线代码, 列定址编译期折叠;
 //   一组各腿只差平仓价点能否卖出 —— 同一价点上平得了的腿同一收益, 一次写出相邻各列.
-//   LB 块布局: 按 HOLDS 序每组 [lb_<h>, (偏移型) lb_nom_<h>], 之后 lb_entry_ok (ENTRY_COL); 字段表 LB(port) 直连 enum Out 定址.
+//   LB 块布局: 按 HOLDS 序每组 [lb_<h>, (偏移型) lb_nom_<h>], 之后 lb_entry_ok (kEntryCol); 字段表 LB(port) 直连 enum Out 定址.
 // =============================================================================
 
 #include "features/Input.hpp"
@@ -58,11 +58,11 @@ inline constexpr std::array<size_t, rule::kHoldCount + 1> kLabelCol = [] {
 
 class LabelHold {
 public:
-  static constexpr size_t LEG_MAX = 2; // [做多, 名义]
+  static constexpr size_t kLegMax = 2; // [做多, 名义]
   static constexpr size_t legs(size_t h) { return kLabelCol[h + 1] - kLabelCol[h]; }
   static constexpr size_t hold_col(size_t h) { return kLabelCol[h]; }
-  static constexpr size_t ENTRY_COL = kLabelCol[rule::kHoldCount]; // lb_entry_ok (建仓可成交码)
-  static constexpr size_t MIN_LABEL_COUNT = ENTRY_COL + 1;         // LB 块总列数
+  static constexpr size_t kEntryCol = kLabelCol[rule::kHoldCount]; // lb_entry_ok (建仓可成交码)
+  static constexpr size_t kMinLabelCount = kEntryCol + 1;          // LB 块总列数
 
 // LB 块输出口 (字段表 LB(port) 的 port): 枚举值 = LB 块偏移 (组序 = HOLDS 序, 组内 [ret, nom], 末位 entry_ok)
 #define LABEL_OUT_NOM_Min(tok) nom_##tok,
@@ -76,7 +76,7 @@ public:
 #undef LABEL_OUT_NOM_Close
 #undef LABEL_OUT_NOM_Open
 #undef LABEL_OUT_NOM_Same
-  static_assert(Out::entry_ok == ENTRY_COL);
+  static_assert(Out::entry_ok == kEntryCol);
   static_assert(rule::kHoldCount <= 32, "日级组排期位图用 uint32_t");
   static_assert([] {
     for (size_t h = 0; h < rule::kHoldCount; ++h)
@@ -145,13 +145,13 @@ protected:
   template <class Writer>
   inline void push_entry(const LabelPx &e, Writer &&writer) {
     Pend &p = pend_[cur_];
-    assert(p.n_entry < TRADE_MINUTES_PER_DAY);
+    assert(p.n_entry < kTradeMinutesPerDay);
     assert((e.buy || e.sell) && "价点不可能两向都不可成交");
     const size_t r = p.n_entry++;
     p.entry[r] = e;
-    if (writer.template rows<ENTRY_COL>().has(r)) {
+    if (writer.template rows<kEntryCol>().has(r)) {
       const float code = e.code();
-      writer.template put<ENTRY_COL, 1>(r, &code, 0);
+      writer.template put<kEntryCol, 1>(r, &code, 0);
     }
     unroll<rule::kHoldCount>([&]<size_t H>() {
       if constexpr (kind_of(H) == rule::HoldKind::Min) {
@@ -212,15 +212,15 @@ protected:
     if (traded) {
       last_close_ = close.px;
       has_last_ = true;
-      while (p.n_entry < TRADE_MINUTES_PER_DAY)
+      while (p.n_entry < kTradeMinutesPerDay)
         push_entry(close, writer);
       unroll<rule::kHoldCount>([&]<size_t H>() {
         if constexpr (kind_of(H) == rule::HoldKind::Same) { // 名义今日的同刻型: 全部行已在 push_entry 平 (或进等待)
           for (size_t age = n_of(H); age < rule::kPendDays; ++age)
             at(age).sched &= ~(1u << H);
         } else if constexpr (kind_of(H) == rule::HoldKind::Min) {
-          constexpr size_t n = std::min(n_of(H), TRADE_MINUTES_PER_DAY);
-          for (size_t m = TRADE_MINUTES_PER_DAY - n; m < TRADE_MINUTES_PER_DAY; ++m)
+          constexpr size_t n = std::min(n_of(H), kTradeMinutesPerDay);
+          for (size_t m = kTradeMinutesPerDay - n; m < kTradeMinutesPerDay; ++m)
             if (writer.template rows<hold_col(H)>().has(m))
               exit_row<H>(p, 0, m, close, writer);
         } else if constexpr (kind_of(H) == rule::HoldKind::Close) {
@@ -259,8 +259,8 @@ private:
     bool held = false;                         // 写句柄未归还
     uint32_t sched = 0;                        // 名义平仓未到的日级组 (位 = h)
     size_t n_entry = 0;                        // 已定 entry 的行数
-    LabelPx entry[TRADE_MINUTES_PER_DAY];      // 各行 entry 价点
-    LabelRows wait[rule::kHoldCount][LEG_MAX]; // 名义价点平不了, 等之后首个该腿可平价点 (名义腿只在名义日停牌时等)
+    LabelPx entry[kTradeMinutesPerDay];        // 各行 entry 价点
+    LabelRows wait[rule::kHoldCount][kLegMax]; // 名义价点平不了, 等之后首个该腿可平价点 (名义腿只在名义日停牌时等)
     bool busy() const {
       if (sched)
         return true;
@@ -319,7 +319,7 @@ private:
   // 价点 x 喂等待: 该腿可平 → 全部在等的 (日, 组, 行) 该腿按 x 平仓
   template <class Writer>
   inline void resolve(const LabelPx &x, Writer &&writer) {
-    unroll<LEG_MAX>([&]<size_t S>() {
+    unroll<kLegMax>([&]<size_t S>() {
       if (n_wait_[S] && x.exits(S))
         drain_leg<S>(x, writer);
     });
@@ -375,7 +375,7 @@ private:
   // 跨日状态 (reset 不清)
   std::array<Pend, rule::kPendDays> pend_; // 悬挂日环, pend_[cur_] = 当日; 日 D 的槽 = (cur_ − age) mod kPendDays
   size_t cur_ = rule::kPendDays - 1;       // 首个 day_begin 推到 0
-  size_t n_wait_[LEG_MAX] = {};            // 各腿等待中的 (日, 组, 行) 数 (0 → resolve 跳过)
+  size_t n_wait_[kLegMax] = {};            // 各腿等待中的 (日, 组, 行) 数 (0 → resolve 跳过)
   float last_close_ = 0.0f;                // 最近一次收盘价 (后复权), 环满 / 区间末的估值价
   bool has_last_ = false;
 };

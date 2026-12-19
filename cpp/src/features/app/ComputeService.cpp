@@ -70,13 +70,13 @@ std::vector<ComputeRound> compute_rounds() {
 
 ComputeService::ComputeService(state::SharedData &data)
     : data_(data) {
-  Start();
+  start();
 }
 
 features::PerLib<LibPlan> plan_libs(const state::SharedData &data) {
   features::PerTier<std::vector<base::Ymd>> source;
   const features::compute::SourceCtx src{data.asset, data.asset_info, data.config.start_date};
-  for (const features::TierId t : features::TIER_IDS)
+  for (const features::TierId t : features::kTierIds)
     source[t] = features::compute::tier_ops(t).source_dates(src);
   features::PerLib<LibPlan> out;
   for (const features::LibId l : features::store::lib_order()) {
@@ -131,11 +131,11 @@ void remove_lib(features::LibId id) {
   disk::prune(disk::RunFeatures);
 }
 
-void ComputeService::Request(ComputeRequest config) {
-  for (const features::TierId t : features::TIER_IDS)
+void ComputeService::request(ComputeRequest config) {
+  for (const features::TierId t : features::kTierIds)
     assert(config.cores.pf[t] >= 1 && config.cores.cs[t] >= 1 && config.cores.io[t] >= 1 && "预取 / 截面 / 落盘各至少 1 核");
   assert(!config.dates.empty() && std::is_sorted(config.dates.begin(), config.dates.end()) && "日期轴为空 / 非升序");
-  Service::Request(config);
+  Service::request(config);
 }
 
 void ComputeService::release() {
@@ -180,12 +180,12 @@ bool ComputeService::run(ComputeRequest &config) {
     r.lib.axis = members.axis();
     r.lib.outside = members.outside();
     features::PerTier<features::store::Lib> libs;
-    for (const features::TierId s : features::TIER_IDS)
+    for (const features::TierId s : features::kTierIds)
       if (features::tier_side(tier, s))
         libs[s] = features::store::load_lib(features::lib_id(pool, s));
     features::store::Lib &lib = libs[tier] = std::move(r.lib);
     std::cout << "Lib " << features::store::lib_name(lib.id) << ": " << lib.dir << " → " << lib.axis.size() << " / "
-              << asset_axis().size() << " assets (轴外 " << lib.outside.size() << ")"
+              << data::fundamental::asset_axis().size() << " assets (轴外 " << lib.outside.size() << ")"
               << (config.resume ? " | 续算 " + std::to_string(r.dates.size() - r.tail) + " 日 + 尾窗 " + std::to_string(r.tail) + " 日" : "") << "\n"
               << std::endl;
 

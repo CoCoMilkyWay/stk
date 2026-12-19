@@ -37,9 +37,9 @@
 namespace features::node {
 
 class Auction {
-  static constexpr uint32_t PHASE_SEC = Clock_to_L_sec(rule::aclock::at(9, 20)); // 𝒯₂ 起点
-  static constexpr uint32_t END_SEC = Clock_to_L_sec(rule::aclock::kOpenMatch);  // 竞价结束, 之后状态冻结
-  static_assert(PHASE_SEC == 300 && END_SEC == 600);
+  static constexpr uint32_t kPhaseSec = clock_to_L_sec(rule::aclock::at(9, 20)); // 𝒯₂ 起点
+  static constexpr uint32_t kEndSec = clock_to_L_sec(rule::aclock::kOpenMatch);  // 竞价结束, 之后状态冻结
+  static_assert(kPhaseSec == 300 && kEndSec == 600);
 
 public:
   // 布局: 同口两阶段相邻 (auc1, auc2); 分侧口内层 (bid, ask) —— y[base + k·2 + s]; 单口 y[base + k]
@@ -82,18 +82,18 @@ public:
 
   inline void compute() {
     const uint32_t t_sec = td_.sec_index;
-    if (t_sec >= END_SEC) [[likely]]
+    if (t_sec >= kEndSec) [[likely]]
       return;                                    // 09:25 起冻结 (收盘竞价 14:57-15:00 映射到哨兵秒, 亦在此外)
-    const size_t k = t_sec >= PHASE_SEC ? 1 : 0; // 阶段下标
+    const size_t k = t_sec >= kPhaseSec ? 1 : 0; // 阶段下标
     const auto &lob = td_.lob;
-    const size_t s = lob.order_dir == data::orders::OrderDirection::BID ? 0 : 1;
+    const size_t s = lob.order_dir == data::orders::kBid ? 0 : 1;
     const float v = static_cast<float>(lob.volume);
 
     switch (lob.order_type) {
-    case data::orders::OrderType::MAKER:
+    case data::orders::kMaker:
       maker_vol_[k][s] += v, maker_n_[k][s] += 1.0f;
       break;
-    case data::orders::OrderType::CANCEL:
+    case data::orders::kCancel:
       if (k == 0) // 𝒯₂ 交易所不接受撤单申报
         cancel_vol_[s] += v, cancel_n_[s] += 1.0f;
       break;
@@ -116,7 +116,7 @@ public:
         imb_ = static_cast<float>(lob.auction_imbalance);
       } else { // 双边未交叉: 中间价 (depth_buffer [N-1]=卖1 [N]=买1)
         const auto &d = lob.depth_buffer;
-        px_ = (lob.price_of(d[data::orders::LOB_DEPTH - 1]) + lob.price_of(d[data::orders::LOB_DEPTH])) * 0.5f;
+        px_ = (lob.price_of(d[data::orders::kLobDepth - 1]) + lob.price_of(d[data::orders::kLobDepth])) * 0.5f;
       }
       book_px_ = true;
     } else if (!book_px_ && lob.price > 0.0f) { // 单边簿 / 首个重建前 (订单簿不出 depth): 最近事件价 (深市撤单 price=0 不取)

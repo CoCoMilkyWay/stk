@@ -38,7 +38,7 @@ std::unordered_map<Key, tex::TeXRender *, KeyHash> s_cache;
 
 } // namespace
 
-tex::TeXRender *Get(const char *formula, float text_size) {
+tex::TeXRender *get(const char *formula, float text_size) {
   const Key key{formula, text_size};
   auto it = s_cache.find(key);
   if (it != s_cache.end())
@@ -56,7 +56,7 @@ tex::TeXRender *Get(const char *formula, float text_size) {
   return render;
 }
 
-void Draw(tex::TeXRender *render, float min_height) {
+void draw(tex::TeXRender *render, float min_height) {
   assert(render);
   // 解析可能加了新字形, 字体图集失效则重建
   tex::Font_imgui::rebuildFontAtlasIfNeeded();

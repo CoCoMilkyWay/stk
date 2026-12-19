@@ -1,5 +1,5 @@
 // CostService — Alpha→Cost 的单 worker: 训练成本模型 (alpha/cost/Fit.hpp: 本地逐笔日抽样 → 拟合) → 落盘 output/alpha/cost.json → 整件发布.
-// 构造即载入盘上模型 (有则发布) 并起线程; 训练只经 Request 手动触发, 新请求覆盖旧的 (base/Service.hpp).
+// 构造即载入盘上模型 (有则发布) 并起线程; 训练只经 request 手动触发, 新请求覆盖旧的 (base/Service.hpp).
 #pragma once
 
 #include "alpha/cost/Model.hpp"
@@ -15,7 +15,7 @@ class CostService : public base::Service<CostService, CostRequest>, public base:
 public:
   static constexpr const char *kName = "CostWorker";
   CostService();
-  ~CostService() { Stop(); }
+  ~CostService() { stop(); }
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;

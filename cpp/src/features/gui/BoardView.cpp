@@ -2,7 +2,7 @@
 #include "base/Date.hpp"
 #include "base/Format.hpp"
 #include "features/store/Lib.hpp" // lib_name / lib_cn
-#include "kit/Task.hpp"           // StatusColor
+#include "kit/Task.hpp"           // status_color
 
 #include "imgui.h"
 #include "imgui_internal.h" // ImLerp
@@ -168,7 +168,7 @@ void step_chips(const features::compute::Board &b, float width) {
     ImGui::Dummy(ImVec2(sq, ImGui::GetTextLineHeight()));
     ImGui::SameLine(0.0f, st.ItemInnerSpacing.x);
     if (now)
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "%s", text.c_str());
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "%s", text.c_str());
     else if (t >= 0.0f)
       ImGui::TextUnformatted(text.c_str());
     else
@@ -320,7 +320,7 @@ void cancel_button(app::ComputeService &service) {
   const bool cancelling = service.cancelling();
   ImGui::BeginDisabled(cancelling || !service.busy());
   if (kit::tone(cancelling ? "停止中…###cancel" : "停止###cancel", kit::theme::kBad, kit::btn_size()))
-    service.RequestCancel();
+    service.request_cancel();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     kit::tip("%s", cancelling ? "在日边界停下" : "在日边界停下; 已落盘日保留, 之后可续算");
@@ -333,7 +333,7 @@ float progress_frac(const app::ComputeService &service) {
 
 } // namespace
 
-void RenderComputeLive(app::ComputeService &service, const app::ComputeState &state, const features::compute::Layout &layout) {
+void render_compute_live(app::ComputeService &service, const app::ComputeState &state, const features::compute::Layout &layout) {
   const features::compute::Board &b = service.round();
   const std::vector<app::ComputeRound> rounds = app::compute_rounds();
   const std::optional<features::compute::PipeView> v = b.pipe();
@@ -358,7 +358,7 @@ void RenderComputeLive(app::ComputeService &service, const app::ComputeState &st
     std::snprintf(t, sizeof(t), "写库段 · 第 %zu 轮", rounds.size() + (b.step() == features::compute::Board::kClosed ? 0 : 1)); // 收尾即已进轮次表
     const float right = ImGui::GetCursorStartPos().x + W - ImGui::CalcTextSize(t).x;                                            // 贴右 (窗口内坐标)
     ImGui::SameLine(std::max(right, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + em(1.0f)));
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "%s", t);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "%s", t);
     if (ImGui::IsItemHovered())
       kit::tip("先执行带来的库表操作, 再按规划序 (上游先) 依次续算可续的库, 一轮收尾即重扫库表接着找 (不重启); 已收尾的各轮见下表 (轮数含本进程此前各代)");
   }
@@ -404,11 +404,11 @@ void RenderComputeLive(app::ComputeService &service, const app::ComputeState &st
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextDisabled("本会话已收尾 %zu 轮", rounds.size());
-    RenderComputeRounds(rounds);
+    render_compute_rounds(rounds);
   }
 }
 
-void RenderComputeRounds(const std::vector<app::ComputeRound> &rounds) {
+void render_compute_rounds(const std::vector<app::ComputeRound> &rounds) {
   double scale = 0.0;
   for (const app::ComputeRound &r : rounds)
     scale = std::max(scale, static_cast<double>(r.wait + r.total()));
@@ -434,9 +434,9 @@ void RenderComputeRounds(const std::vector<app::ComputeRound> &rounds) {
     r.resume ? ImGui::Text("%zu + 尾窗 %zu", r.days, r.tail) : ImGui::Text("%zu", r.days);
     ImGui::TableNextColumn();
     if (r.completed)
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "完成");
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Ready), "完成");
     else
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "取消");
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "取消");
     ImGui::TableNextColumn();
     ImGui::TextDisabled("%s", base::dur(r.wait).c_str());
     if (ImGui::IsItemHovered())
@@ -453,7 +453,7 @@ void RenderComputeRounds(const std::vector<app::ComputeRound> &rounds) {
   ImGui::EndTable();
 }
 
-void RenderComputeLine(app::ComputeService &service, const app::ComputeState &state) {
+void render_compute_line(app::ComputeService &service, const app::ComputeState &state) {
   const std::string o = features::store::lib_cn(state.config.lib) + "  " + overlay(service);
   ImGui::ProgressBar(progress_frac(service), ImVec2(em(30), 0.0f), o.c_str());
   if (ImGui::IsItemHovered())

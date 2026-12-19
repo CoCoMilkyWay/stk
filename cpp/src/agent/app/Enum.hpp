@@ -3,7 +3,7 @@
 // =============================================================================
 // Enum — 枚举的表 (唯一真相): 枚举值 = 表的下标; 一个枚举一行 AGENT_ROWS 挂上它的表
 // =============================================================================
-//   def(e) 取行 / kNum<E> 个数 / FindId<E>(id) / IdOf<E>(id) 按行的 id 反查
+//   def(e) 取行 / kNum<E> 个数 / find_id<E>(id) / id_of<E>(id) 按行的 id 反查
 //   行带 id 的枚举 (Named), JSON 里一律写 id: 会话存档 / 全局记录 / 界面选项同一种写法; 其定长表 Per<E, V> 写成 {id: 值}
 // =============================================================================
 
@@ -50,15 +50,15 @@ template <Tabled E>
 constexpr const auto &def(E e) { return enum_rows(E{})[static_cast<size_t>(e)]; }
 
 template <Named E>
-constexpr std::optional<E> FindId(std::string_view id) {
+constexpr std::optional<E> find_id(std::string_view id) {
   const auto &t = enum_rows(E{});
   const auto it = std::find_if(std::begin(t), std::end(t), [&](const auto &r) { return id == r.id; });
   return it == std::end(t) ? std::nullopt : std::optional<E>(static_cast<E>(it - std::begin(t)));
 }
 
 template <Named E>
-E IdOf(std::string_view id) {
-  const std::optional<E> e = FindId<E>(id);
+E id_of(std::string_view id) {
+  const std::optional<E> e = find_id<E>(id);
   assert(e.has_value() && "表里没有这个 id");
   return *e;
 }
@@ -78,7 +78,7 @@ struct adl_serializer<E> {
   template <class J>
   static void from_json(const J &j, E &e) {
     const std::string id = j.template get<std::string>();
-    const std::optional<E> v = agent::app::FindId<E>(id);
+    const std::optional<E> v = agent::app::find_id<E>(id);
     if (!v)
       throw std::out_of_range("表里没有这个 id: " + id); // 抛而不断言: 本机配置件读不回即删件重来 (disk::load_config)
     e = *v;

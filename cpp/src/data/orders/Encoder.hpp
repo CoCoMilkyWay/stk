@@ -66,15 +66,15 @@ constexpr T clamp_to_bound(uint64_t value, T bound_val) {
 //
 // 价格 / 类型 / 方向直接写死成 Order 位域的宽度 —— 位宽的真相只应该有一处, 就是
 // Order 的定义本身. tick 的各段钳在一个字节以内, 整数序 = 时间序 (见 make_tick).
-constexpr uint32_t HOUR_BOUND = 31;
-constexpr uint32_t MINUTE_BOUND = 63;
-constexpr uint32_t SECOND_BOUND = 63;
-constexpr uint32_t MILLISECOND_BOUND = 127;      // 10ms 单位
-constexpr uint32_t ORDER_TYPE_BOUND = 3;         // 2bit
-constexpr uint32_t ORDER_DIR_BOUND = 1;          // 1bit
-constexpr uint32_t PRICE_BOUND = (1u << 29) - 1; // 29bit, 上限 536 万元
-constexpr uint32_t VOLUME_BOUND = UINT32_MAX;    // 满宽
-constexpr uint64_t ORDER_ID_BOUND = UINT32_MAX;  // 32bit
+constexpr uint32_t kHourBound = 31;
+constexpr uint32_t kMinuteBound = 63;
+constexpr uint32_t kSecondBound = 63;
+constexpr uint32_t kMillisecondBound = 127;      // 10ms 单位
+constexpr uint32_t kOrderTypeBound = 3;          // 2bit
+constexpr uint32_t kOrderDirBound = 1;           // 1bit
+constexpr uint32_t kPriceBound = (1u << 29) - 1; // 29bit, 上限 536 万元
+constexpr uint32_t kVolumeBound = UINT32_MAX;    // 满宽
+constexpr uint64_t kOrderIdBound = UINT32_MAX;   // 32bit
 
 // ============================================================================
 // orders::Encoder — 一个 (资产, 当天) 的三个 CSV → 排好序的逐笔
@@ -85,7 +85,7 @@ constexpr uint64_t ORDER_ID_BOUND = UINT32_MAX;  // 32bit
 
 class Encoder {
 public:
-  explicit Encoder(size_t estimated_orders = DEFAULT_ENCODER_ORDER_SIZE);
+  explicit Encoder(size_t estimated_orders = kDefaultEncoderOrderSize);
 
   // ------------------------------------------------------------
   // 流式: begin → feed... → finish
@@ -178,7 +178,7 @@ private:
   // 判定源损坏, finish 报 Corrupt 并带上行数, 方便定位到具体资产.
   size_t bad_line_count_ = 0;
 
-  // 当前资产累计的"价格字段用了科学计数法"的记录数 (见 Validator::PriceScientific).
+  // 当前资产累计的"价格字段用了科学计数法"的记录数 (见 kPriceScientific).
   // parse_numeric_field 不认 'e', 这种价格会被解析成 0 — 高价股整天的逐笔价格失真.
   // 在 parse_order_line/parse_trade_line 里与 bad_lines 同一行内计数 (对仗),
   // 不另起独立扫描, 也不进 CSVOrder (不污染下游).

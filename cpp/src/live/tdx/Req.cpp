@@ -81,7 +81,7 @@ std::string hex_gbk(const json &j) {
   raw.reserve(h.size() / 2);
   for (size_t i = 0; i + 1 < h.size(); i += 2)
     raw += static_cast<char>(std::stoi(h.substr(i, 2), nullptr, 16));
-  return mem::gbk(raw);
+  return heap::gbk(raw);
 }
 
 // 一个请求: job 上自首个入参起, 到下一个请求的首个入参前

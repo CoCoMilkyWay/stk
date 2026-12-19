@@ -55,9 +55,9 @@ std::string lib_cn(LibId lib);                  // "<显示名>.<档>" (UI 正�
 
 struct Lib {
   LibId id = kAllBar;
-  std::string dir;              // 库目录 (日文件落在其下)
-  PoolAxis axis;                // A 轴: 张量列 / 文件列序 / 头指纹 (空 = 未建库)
-  std::vector<base::Ymd> dates; // 日期轴 (升序; 已落盘的是其子集, 见 store::Reader::has_date)
+  std::string dir;                  // 库目录 (日文件落在其下)
+  data::fundamental::PoolAxis axis; // A 轴: 张量列 / 文件列序 / 头指纹 (空 = 未建库)
+  std::vector<base::Ymd> dates;     // 日期轴 (升序; 已落盘的是其子集, 见 store::Reader::has_date)
   // 轴外 (全局 id 升序): 本库自然轴里不在本库轴上的资产 (冻结轴之后的新上市 / 新进池) 不进库, 记在这里供 UI 提示;
   // 全量重算本库即并入轴
   std::vector<uint32_t> outside;
@@ -85,11 +85,11 @@ inline bool parent_covers(std::span<const base::Ymd> up, bool prev, base::Ymd d)
   const size_t i = base::index(up, d);
   return i < up.size() && (!prev || i > 0);
 }
-// 规划序 (上游在前): 池序 (all 先) × 档的依赖序 (TIER_ORDER); 规划 / 库表行 / 自动续算同序
+// 规划序 (上游在前): 池序 (all 先) × 档的依赖序 (kTierOrder); 规划 / 库表行 / 自动续算同序
 inline std::vector<LibId> lib_order() {
   std::vector<LibId> o;
   for (const PoolId p : pool_ids())
-    for (const TierId t : TIER_ORDER)
+    for (const TierId t : kTierOrder)
       o.push_back(lib_id(p, t));
   return o;
 }

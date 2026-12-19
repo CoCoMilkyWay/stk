@@ -18,13 +18,13 @@ namespace live::tdx {
 // 模块 = 头页的址起、映像头 SizeOfImage 那么长
 struct Image {
   struct Mod {
-    mem::Addr base, size;
+    heap::Addr base, size;
     std::string name;
   };
-  mem::HeapP heap;
+  heap::HeapP heap;
   std::vector<Mod> mods;
 
-  explicit Image(mem::HeapP h) : heap(std::move(h)) {
+  explicit Image(heap::HeapP h) : heap(std::move(h)) {
     std::ifstream in("/proc/" + std::to_string(heap->pid()) + "/maps");
     for (std::string line; std::getline(in, line);) {
       std::istringstream f(line);
@@ -32,7 +32,7 @@ struct Image {
       f >> range >> perms >> off >> dev >> inode >> path;
       if (path.empty() || std::stoull(off, nullptr, 16) != 0)
         continue;
-      const mem::Addr base = std::stoull(range.substr(0, range.find('-')), nullptr, 16);
+      const heap::Addr base = std::stoull(range.substr(0, range.find('-')), nullptr, 16);
       const std::optional<uint32_t> mz = heap->u16(base), nt = heap->u32(base + 0x3c), sig = nt ? heap->u32(base + *nt) : std::nullopt,
                                     size = sig == 0x4550 ? heap->u32(base + *nt + 0x50) : std::nullopt;
       if (mz == 0x5a4d && size)
@@ -40,18 +40,18 @@ struct Image {
     }
   }
 
-  const Mod *mod(mem::Addr a) const {
+  const Mod *mod(heap::Addr a) const {
     for (const Mod &m : mods)
       if (m.base <= a && a < m.base + m.size)
         return &m;
     return nullptr;
   }
-  std::string at(mem::Addr a) const {
+  std::string at(heap::Addr a) const {
     const Mod *m = mod(a);
     return m ? strf("%s+0x%llx", m->name.c_str(), static_cast<unsigned long long>(a - m->base)) : strf("0x%08llx", static_cast<unsigned long long>(a));
   }
   // MSVC RTTI: vtable[-1] → CompleteObjectLocator {sig, off, cd, pTypeDescriptor, …}, TypeDescriptor {pVFTable, spare, ".?AV名@@"}
-  std::optional<std::string> rtti(mem::Addr vt) const {
+  std::optional<std::string> rtti(heap::Addr vt) const {
     const std::optional<uint32_t> col = heap->u32(vt - 4), td = col ? heap->u32(*col + 12) : std::nullopt;
     if (!td || !mod(*col) || !mod(*td))
       return std::nullopt;
@@ -65,8 +65,8 @@ struct Image {
     return name;
   }
   // 类 cls (RTTI 名, 嵌套类写 内@外, 如 CTcJob@CTcComm) 的各张主虚表 (COL 的 off = 0): TypeDescriptor → 引它的 COL → 引 COL 的那格之后即虚表
-  std::vector<mem::Addr> vtables(const std::string &cls) const {
-    std::vector<mem::Addr> out;
+  std::vector<heap::Addr> vtables(const std::string &cls) const {
+    std::vector<heap::Addr> out;
     for (const Mod &m : mods) {
       const std::string d = heap->bytes(m.base, m.size);
       const auto word = [&](size_t i) {

@@ -39,10 +39,10 @@
 //
 // 另有一类数据源占位行: 2025 年起沪深两市的逐笔委托与逐笔成交各有一条
 // 自然日=0、时间=9:26:00、价量与 id 全为 0 的记录. 不跳过的话
-// TradeBothMissing 会把 2025 年整个市场判死. 识别规则直接沿用 LimitOrderBook
+// kTradeBothMissing 会把 2025 年整个市场判死. 识别规则直接沿用 LimitOrderBook
 // 已验证过的那条 —— 价与量同时为 0. 不能放宽成"量为 0 就跳过": 市价单('1')
 // 与本方最优单('U') 是 price=0 而 volume>0 的正常记录 (订单簿的 SPECIAL_MAKER),
-// 反过来 volume=0 而 price≠0 则是订单簿抵扣不动的坏记录, 该由 LobUnusable 抓.
+// 反过来 volume=0 而 price≠0 则是订单簿抵扣不动的坏记录, 该由 kLobUnusable 抓.
 //
 // ----------------------------------------------------------------------------
 // 成本
@@ -93,7 +93,7 @@ constexpr bool settled(Outcome o) {
 // 与 CSVTrade::price 同单位; 成交量/挂单量单位为股.
 struct MarketSummary {
   bool valid = false;           // 末行解析成功 (行情.csv 存在且有数据行)
-  uint32_t last_price = 0;      // 分 — 收盘价 (未必等于最后一笔成交价, 见 PriceMismatch)
+  uint32_t last_price = 0;      // 分 — 收盘价 (未必等于最后一笔成交价, 见 kPriceMismatch)
   uint32_t high = 0;            // 分 — 最高价
   uint32_t low = 0;             // 分 — 最低价
   uint64_t cum_volume = 0;      // 股 — 当日累计成交量
@@ -117,38 +117,38 @@ struct MarketSummary {
 // 问题, 值得拦; 要么就不该存在.
 enum Check : uint32_t {
   // 同一挂单 id 在委托表里出现两次. 实测 0/6.
-  DupMakerId = 1u << 0,
+  kDupMakerId = 1u << 0,
   // 撤单引用了不存在的挂单 (沪市走委托表 D 记录, 深市走成交表 C 记录).
   // 实测 0/6, 含沪市 —— 沪市虽然大量成交引用查不到, 撤单却 100% 命中.
-  CancelUnresolved = 1u << 1,
+  kCancelUnresolved = 1u << 1,
   // 一笔成交的买卖双方 id 都查不到. 与委托流完不完整无关的硬不变量, 实测 0/108664.
-  TradeBothMissing = 1u << 2,
+  kTradeBothMissing = 1u << 2,
   // 成交任一侧查不到. 只在委托流完整时判 (见 kStrictLedgerRatioPct).
-  TradeSideMissing = 1u << 3,
+  kTradeSideMissing = 1u << 3,
   // 某挂单被扣减的量超过它挂出的量. 只在委托流完整时判 —— 否则主动单不入表会误报.
-  OverConsumed = 1u << 4,
+  kOverConsumed = 1u << 4,
   // 行情.csv 缺失或末行解析不出来 —— 没有对照真值, 下面所有对拍类判据无从判断.
-  MarketAbsent = 1u << 5,
+  kMarketAbsent = 1u << 5,
   // Σ逐笔成交量 ≠ 快照当日累计成交量 (允许 uint32 回绕造成的整数倍偏差, 见
   // kUint32WrapCount). 这条是成交流完整性的判决书, 逐笔成交文件整体缺失也由它兜住.
-  VolumeMismatch = 1u << 6,
+  kVolumeMismatch = 1u << 6,
   // 价格字段用了科学计数法 (如 1.7226e+006). parse_numeric_field 不认 'e',
   // 只读 '.' 之前的整数位再 /divisor, 静默得到 0 或错误值 —— 高价股 (≥100 元,
   // 即 0.0001 RMB 单位下 ≥1e6) 整天的逐笔价格会被解析成 0, 盘口与特征全部失真.
   // 实测 20240206 沪深逐笔委托命中, 相邻日期均为普通整数. 这种源数据不该入库.
-  PriceScientific = 1u << 7,
+  kPriceScientific = 1u << 7,
   // 源数据字段超出 Order 的位宽, 落盘时会被 clamp_to_bound 静默截断.
   // 放在这里而不是放在 csv_to_order/csv_to_trade 里: 那两处只能默默截断, 事后
   // 无从分辨一个值究竟是原样还是被削过. 价格不在此列 —— 它有 park_price 兜着,
   // 折进窗口是有意为之而非丢失.
-  FieldOverflow = 1u << 8,
+  kFieldOverflow = 1u << 8,
   // LimitOrderBook 无法处理的记录: 数量为 0 (抵扣不动簿) 或定位 id 为 0
   // (找不到要抵扣的挂单). 判据与 LimitOrderBook 内部那两条一致.
   //
   // 在编码期就拦下, 是为了让 Lob 管线 (features/compute/FeedLob.cpp) 里 order_invalid_cnt 超阈值就
   // exit(1) 那条路永远走不到: 编码期跳掉一个资产, 好过特征计算跑到一半整个
   // 进程退出.
-  LobUnusable = 1u << 9,
+  kLobUnusable = 1u << 9,
   // 当日成交带装不进订单簿价位窗口 (kPriceIndexRange).
   //
   // 落在窗口外的委托被停靠到边缘是无损的: 它们离盘口极远, 不可能成交, 只承载
@@ -157,18 +157,18 @@ enum Check : uint32_t {
   //
   // 涨跌停把单日成交带限制得远窄于窗口, 因此这条只可能在无涨跌幅限制的新股上
   // 命中. 日志给出 price_min/price_max 供判断.
-  TradeBandUnfit = 1u << 10,
+  kTradeBandUnfit = 1u << 10,
   // Σ(成交价×成交量) 与快照当日成交额之差超出取整残差 (见 kTurnoverToleranceFen),
   // 且不属于已知的 int32 溢出形态 (封顶/卡死/回绕, 见 MarketSummary::turnover_capped
   // / turnover_broken 与 kUint32WrapCount).
-  TurnoverMismatch = 1u << 11,
+  kTurnoverMismatch = 1u << 11,
   // 最高/最低价与快照不符.
   //
   // 只比极值, 不比末笔价: 快照的"最新价"在收盘那一刻会跳到收盘价, 而收盘价按
   // 集合竞价或末分钟成交量加权均价定出, 不产生成交记录 —— 该行的当日累计成交量
   // 与上一行分毫不差. 拿它去比逐笔的最后一笔成交价, 比的是两个规则上就不必相等
   // 的量. 极值则完全由成交记录决定, 两边语义严格一致.
-  PriceMismatch = 1u << 12,
+  kPriceMismatch = 1u << 12,
 };
 
 // 判据位的元信息 — 下标即 Check 的移位量.
@@ -178,7 +178,7 @@ enum Check : uint32_t {
 // 条判据只改这一处.
 //
 // key 与 describe() 的键名一致, 日志和界面说的是同一件事. 两个例外是
-// VolumeMismatch / TurnoverMismatch —— describe() 那里打的是偏差量而不是
+// kVolumeMismatch / kTurnoverMismatch —— describe() 那里打的是偏差量而不是
 // 命中数, 键名相应叫 volume_delta / turnover_delta_fen.
 struct CheckMeta {
   const char *abbr; // 表格列头 (窄)
@@ -205,13 +205,13 @@ inline constexpr uint32_t kAuctionCloseTime = 150100000;
 inline constexpr int64_t kTurnoverToleranceFen = 100;
 
 // 部分 2023 行情 CSV 的"当日成交额"来自 int32 字段, 高成交额资产会封顶到
-// 2147483647 (INT32_MAX). 这个值不是可对拍真值, 只跳过 TurnoverMismatch, 其它
+// 2147483647 (INT32_MAX). 这个值不是可对拍真值, 只跳过 kTurnoverMismatch, 其它
 // 校验照常跑.
 inline constexpr uint64_t kMarketTurnoverCapYuan = 2147483647ull;
 
 // 另一批次的"当日成交额"越过 int32 上限后不是封顶, 而是溢出卡死在
 // -2147483648 (INT32_MIN), 此后整天都读到这个哨兵值. 同样不是可对拍真值,
-// 只跳过 TurnoverMismatch, 其它校验照常跑.
+// 只跳过 kTurnoverMismatch, 其它校验照常跑.
 inline constexpr int64_t kMarketTurnoverBrokenYuan = -2147483648ll;
 
 // 成交额 (元) / 成交量 (股) 两个累计字段在部分批次里都会按 uint32 回绕 ——

@@ -18,10 +18,10 @@ namespace {
 
 namespace sysmon = base::sysmon;
 
-constexpr int HISTORY_SAMPLES = 100;
-constexpr auto UPDATE_INTERVAL = std::chrono::milliseconds(100); // 曲线窗口 = 100 × 100ms = 10s
-constexpr float PLOT_LABEL_X = 40.0f;
-constexpr float PLOT_LABEL_Y = 95.0f;
+constexpr int kHistorySamples = 100;
+constexpr auto kUpdateInterval = std::chrono::milliseconds(100); // 曲线窗口 = 100 × 100ms = 10s
+constexpr float kPlotLabelX = 40.0f;
+constexpr float kPlotLabelY = 95.0f;
 
 namespace theme = kit::theme;
 
@@ -30,12 +30,12 @@ constexpr ImVec4 kLabelCol = theme::kSub, kValueCol = theme::kHi, kDimCol = them
 constexpr ImVec4 kHaveCol = theme::kOk, kLackCol = theme::fade(theme::kDim, 0.5f);
 
 // 占用 → 色: 闲 绿 → 满 红 (名次色同一条色相坡)
-ImVec4 UsageColor(float percent) { return kit::band_col(percent * 0.01, 1.0f); }
+ImVec4 usage_color(float percent) { return kit::band_col(percent * 0.01, 1.0f); }
 
-float GiB(std::size_t bytes) { return static_cast<float>(bytes) / (1024.0f * 1024.0f * 1024.0f); }
+float gib(std::size_t bytes) { return static_cast<float>(bytes) / (1024.0f * 1024.0f * 1024.0f); }
 
 // 环形历史: 写指针全局共用一个, 所有曲线共享同一条时间轴
-using History = std::array<float, HISTORY_SAMPLES>;
+using History = std::array<float, kHistorySamples>;
 
 struct Series {
   const char *name = nullptr;
@@ -46,7 +46,7 @@ struct Series {
 
 } // namespace
 
-struct SystemState::Panel {
+struct TabSystemState::Panel {
   Panel() {
     const sysmon::StaticInfo &info = sysmon::Monitor::instance().info();
     cores_.resize(static_cast<std::size_t>(info.logical_cores));
@@ -61,26 +61,26 @@ struct SystemState::Panel {
     }
   }
 
-  void Draw() {
+  void draw() {
     sysmon::Monitor &monitor = sysmon::Monitor::instance();
     const auto now = std::chrono::steady_clock::now();
-    if (now - last_update_ >= UPDATE_INTERVAL) {
-      monitor.poll(sysmon::Scope::Full, UPDATE_INTERVAL);
-      Record(monitor.sample());
+    if (now - last_update_ >= kUpdateInterval) {
+      monitor.poll(sysmon::Scope::Full, kUpdateInterval);
+      record(monitor.sample());
       last_update_ = now;
     }
 
-    RenderHardware(monitor.info());
+    render_hardware(monitor.info());
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
-    RenderMonitoring(monitor.info(), monitor.sample());
+    render_monitoring(monitor.info(), monitor.sample());
   }
 
   // ==========================================================================
   // 历史数据
   // ==========================================================================
-  void Reset() {
+  void reset() {
     for (History &h : cores_)
       h.fill(0.0f);
     for (History *h : {&mem_, &gpu_, &vram_, &net_rx_, &net_tx_, &disk_read_, &disk_write_, &disk_busy_})
@@ -88,7 +88,7 @@ struct SystemState::Panel {
     write_ = 0;
   }
 
-  void Record(const sysmon::Sample &s) {
+  void record(const sysmon::Sample &s) {
     for (std::size_t i = 0; i < cores_.size(); ++i)
       cores_[i][write_] = s.cpu_core_percent[i];
     mem_[write_] = s.mem_used_percent;
@@ -99,33 +99,33 @@ struct SystemState::Panel {
     disk_read_[write_] = s.disk_read_percent;
     disk_write_[write_] = s.disk_write_percent;
     disk_busy_[write_] = s.disk_busy_percent;
-    write_ = (write_ + 1) % HISTORY_SAMPLES;
+    write_ = (write_ + 1) % kHistorySamples;
   }
 
   // ==========================================================================
   // 静态硬件信息
   // ==========================================================================
-  static void Divider() {
+  static void divider() {
     ImGui::SameLine(0, kit::em(0.5f));
     ImGui::TextColored(kDimCol, "·");
     ImGui::SameLine(0, kit::em(0.5f));
   }
 
-  static void Labeled(const char *label, const std::string &value) {
+  static void labeled(const char *label, const std::string &value) {
     ImGui::TextColored(kLabelCol, "%s", label);
     ImGui::SameLine(0, kit::em(0.4f));
     ImGui::TextColored(kValueCol, "%s", value.c_str());
   }
 
-  void RenderHardware(const sysmon::StaticInfo &info) {
+  void render_hardware(const sysmon::StaticInfo &info) {
     ImGui::BeginGroup();
 
     // 第一行: OS / 主机名 / CPU 型号
-    Labeled("系统", info.os_name + " " + info.kernel_version);
-    Divider();
-    Labeled("主机", info.hostname);
-    Divider();
-    Labeled("CPU", info.cpu_model.empty() ? std::string("未知") : info.cpu_model);
+    labeled("系统", info.os_name + " " + info.kernel_version);
+    divider();
+    labeled("主机", info.hostname);
+    divider();
+    labeled("CPU", info.cpu_model.empty() ? std::string("未知") : info.cpu_model);
 
     // 第二行: 核数 / 缓存 / 内存
     ImGui::TextColored(kLabelCol, "核数");
@@ -134,21 +134,21 @@ struct SystemState::Panel {
                        info.arch_name.c_str(), info.cpu_vendor.c_str(),
                        info.logical_cores, info.physical_cores);
     if (info.cache_l1d_kb > 0 || info.cache_l2_kb > 0 || info.cache_l3_kb > 0) {
-      Divider();
+      divider();
       char cache[96];
       snprintf(cache, sizeof(cache), "L1d:%ldK L2:%ldK L3:%ldK",
                info.cache_l1d_kb, info.cache_l2_kb, info.cache_l3_kb);
-      Labeled("缓存", cache);
+      labeled("缓存", cache);
     }
-    Divider();
+    divider();
     char ram[32];
-    snprintf(ram, sizeof(ram), "%.0fGB", GiB(info.ram_total_bytes));
-    Labeled("内存", ram);
+    snprintf(ram, sizeof(ram), "%.0fGB", gib(info.ram_total_bytes));
+    labeled("内存", ram);
 
     // 第三行: GPU
     ImGui::TextColored(kLabelCol, "GPU");
     ImGui::SameLine(0, kit::em(0.4f));
-    RenderGpuIdentity(info);
+    render_gpu_identity(info);
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -157,12 +157,12 @@ struct SystemState::Panel {
     ImGui::TextColored(kLabelCol, "指令集");
     ImGui::SameLine(0, kit::em(0.4f));
     ImGui::TextColored(kDimCol, "x64 与 AArch64 两套, 本机架构的亮");
-    RenderIsa(info);
+    render_isa(info);
 
     ImGui::EndGroup();
   }
 
-  static void RenderGpuIdentity(const sysmon::StaticInfo &info) {
+  static void render_gpu_identity(const sysmon::StaticInfo &info) {
     if (!info.gpu_probed) {
       ImGui::TextColored(kDimCol, "探测中…");
       return;
@@ -195,7 +195,7 @@ struct SystemState::Panel {
     ImGui::TextColored(kValueCol, "%s", info.gpu_name.c_str());
     if (info.vram_available) {
       ImGui::SameLine(0, kit::em(0.25f));
-      ImGui::TextColored(kInfoCol, "(%.1fGB)", GiB(info.vram_total_bytes));
+      ImGui::TextColored(kInfoCol, "(%.1fGB)", gib(info.vram_total_bytes));
     }
     if (!info.gpu_usage_available) {
       ImGui::SameLine(0, kit::em(0.5f));
@@ -203,11 +203,11 @@ struct SystemState::Panel {
     }
   }
 
-  static void RenderIsa(const sysmon::StaticInfo &info) {
-    const float CATEGORY_WIDTH = kit::em(4.5f);
-    const float COMMENT_WIDTH = kit::em(12.5f);
-    const float X64_POS = CATEGORY_WIDTH + COMMENT_WIDTH;
-    const float ARM_POS = X64_POS + kit::em(19.0f);
+  static void render_isa(const sysmon::StaticInfo &info) {
+    const float category_w = kit::em(4.5f);
+    const float comment_w = kit::em(12.5f);
+    const float x64_x = category_w + comment_w;
+    const float arm_x = x64_x + kit::em(19.0f);
 
     const bool is_x64 = info.arch == sysmon::CpuArch::X86_64;
     const bool is_arm = info.arch == sysmon::CpuArch::AArch64;
@@ -225,15 +225,15 @@ struct SystemState::Panel {
     for (const sysmon::IsaRow &row : info.isa) {
       const float start_x = ImGui::GetCursorPosX();
       ImGui::TextColored(kLabelCol, "%s", row.category);
-      ImGui::SameLine(start_x + CATEGORY_WIDTH);
+      ImGui::SameLine(start_x + category_w);
       ImGui::TextColored(kDimCol, "%s", row.comment);
 
-      ImGui::SameLine(start_x + X64_POS);
+      ImGui::SameLine(start_x + x64_x);
       ImGui::TextColored(kLabelCol, "x64");
       ImGui::SameLine(0, kit::em(0.4f));
       features(row.x64, is_x64);
 
-      ImGui::SameLine(start_x + ARM_POS);
+      ImGui::SameLine(start_x + arm_x);
       ImGui::TextColored(kLabelCol, "AArch64");
       ImGui::SameLine(0, kit::em(0.4f));
       features(row.arm, is_arm);
@@ -243,19 +243,19 @@ struct SystemState::Panel {
   // ==========================================================================
   // 动态监控
   // ==========================================================================
-  void RenderMonitoring(const sysmon::StaticInfo &info, const sysmon::Sample &s) {
+  void render_monitoring(const sysmon::StaticInfo &info, const sysmon::Sample &s) {
     ImGui::Columns(2, "MonitorLayout", true);
     ImGui::SetColumnWidth(0, kit::em(17.5f));
-    RenderStats(info, s);
+    render_stats(info, s);
     ImGui::NextColumn();
-    RenderPlots(info, s);
+    render_plots(info, s);
     ImGui::Columns(1);
   }
 
-  static void StatRow(const char *name, bool available, float percent, const char *value) {
+  static void stat_row(const char *name, bool available, float percent, const char *value) {
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
-    ImGui::TextColored(available ? UsageColor(percent) : kDimCol, "%s", name);
+    ImGui::TextColored(available ? usage_color(percent) : kDimCol, "%s", name);
     ImGui::TableSetColumnIndex(1);
     if (available) {
       char label[16];
@@ -268,7 +268,7 @@ struct SystemState::Panel {
     ImGui::Text("%s", value);
   }
 
-  void RenderStats(const sysmon::StaticInfo &info, const sysmon::Sample &s) {
+  void render_stats(const sysmon::StaticInfo &info, const sysmon::Sample &s) {
     const float height = ImGui::GetContentRegionAvail().y;
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
@@ -283,26 +283,26 @@ struct SystemState::Panel {
       kit::head_row();
 
       char value[32];
-      StatRow("CPU", true, s.cpu_total_percent, "全部核");
+      stat_row("CPU", true, s.cpu_total_percent, "全部核");
       for (std::size_t i = 0; i < cores_.size(); ++i)
-        StatRow(core_labels_[i].c_str(), true, s.cpu_core_percent[i], "-");
+        stat_row(core_labels_[i].c_str(), true, s.cpu_core_percent[i], "-");
 
-      snprintf(value, sizeof(value), "%.1f/%.0fGB", GiB(s.mem_used_bytes), GiB(info.ram_total_bytes));
-      StatRow("内存", true, s.mem_used_percent, value);
+      snprintf(value, sizeof(value), "%.1f/%.0fGB", gib(s.mem_used_bytes), gib(info.ram_total_bytes));
+      stat_row("内存", true, s.mem_used_percent, value);
 
       if (info.gpu_vendor != sysmon::GpuVendor::None) {
-        StatRow("GPU", info.gpu_usage_available, s.gpu_percent, "-");
-        snprintf(value, sizeof(value), "%.1f/%.1fGB", GiB(s.vram_used_bytes), GiB(info.vram_total_bytes));
-        StatRow("显存", info.vram_available, s.vram_percent, info.vram_available ? value : "-");
+        stat_row("GPU", info.gpu_usage_available, s.gpu_percent, "-");
+        snprintf(value, sizeof(value), "%.1f/%.1fGB", gib(s.vram_used_bytes), gib(info.vram_total_bytes));
+        stat_row("显存", info.vram_available, s.vram_percent, info.vram_available ? value : "-");
       }
 
       snprintf(value, sizeof(value), "%.1f Mb/s", s.net_rx_mbps);
-      StatRow("下行", info.net_available, s.net_rx_percent, value);
+      stat_row("下行", info.net_available, s.net_rx_percent, value);
       snprintf(value, sizeof(value), "%.1f Mb/s", s.net_tx_mbps);
-      StatRow("上行", info.net_available, s.net_tx_percent, value);
+      stat_row("上行", info.net_available, s.net_tx_percent, value);
 
       snprintf(value, sizeof(value), "读 %.0f 写 %.0f", s.disk_read_mbps, s.disk_write_mbps);
-      StatRow("磁盘", info.disk_available, s.disk_busy_percent, info.disk_available ? value : "-");
+      stat_row("磁盘", info.disk_available, s.disk_busy_percent, info.disk_available ? value : "-");
 
       ImGui::EndTable();
     }
@@ -310,65 +310,65 @@ struct SystemState::Panel {
   }
 
   // 所有曲线统一是 0..100 的百分比, 角标写清楚 100% 对应的物理量
-  void RenderPlot(const char *id, ImVec2 size, const char *corner, std::span<const Series> series) const {
+  void render_plot(const char *id, ImVec2 size, const char *corner, std::span<const Series> series) const {
     if (!ImPlot::BeginPlot(id, size))
       return;
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations, ImPlotAxisFlags_NoDecorations);
-    ImPlot::SetupAxisLimits(ImAxis_X1, 0, HISTORY_SAMPLES, ImGuiCond_Always);
+    ImPlot::SetupAxisLimits(ImAxis_X1, 0, kHistorySamples, ImGuiCond_Always);
     ImPlot::SetupAxisLimits(ImAxis_Y1, 0, 100, ImGuiCond_Always);
     ImPlot::SetupLegend(ImPlotLocation_NorthWest, ImPlotLegendFlags_None);
 
     for (const Series &s : series) {
       if (s.shaded) {
         ImPlot::PushStyleColor(ImPlotCol_Fill, ImVec4(s.color.x, s.color.y, s.color.z, 0.3f));
-        ImPlot::PlotShaded(s.name, s.data, HISTORY_SAMPLES, 0.0, 1.0, 0.0, 0, write_);
+        ImPlot::PlotShaded(s.name, s.data, kHistorySamples, 0.0, 1.0, 0.0, 0, write_);
         ImPlot::PopStyleColor();
       }
       ImPlot::PushStyleColor(ImPlotCol_Line, s.color);
-      ImPlot::PlotLine(s.name, s.data, HISTORY_SAMPLES, 1.0, 0.0, 0, write_);
+      ImPlot::PlotLine(s.name, s.data, kHistorySamples, 1.0, 0.0, 0, write_);
       ImPlot::PopStyleColor();
     }
 
-    ImPlot::PlotText(corner, PLOT_LABEL_X, PLOT_LABEL_Y);
+    ImPlot::PlotText(corner, kPlotLabelX, kPlotLabelY);
     ImPlot::EndPlot();
   }
 
-  void RenderPlots(const sysmon::StaticInfo &info, const sysmon::Sample &s) const {
+  void render_plots(const sysmon::StaticInfo &info, const sysmon::Sample &s) const {
     const float width = ImGui::GetContentRegionAvail().x;
     const float height = ImGui::GetContentRegionAvail().y;
-    const float MARGIN = kit::em(0.2f);
+    const float margin = kit::em(0.2f);
 
-    RenderPlot("##CPUCores", ImVec2(width, height * 0.5f - MARGIN), "100%", core_series_);
+    render_plot("##CPUCores", ImVec2(width, height * 0.5f - margin), "100%", core_series_);
 
     const bool show_gpu = info.gpu_usage_available;
     const bool show_vram = info.vram_available;
     const int count = 1 + (show_gpu ? 1 : 0) + (show_vram ? 1 : 0) +
                       (info.net_available ? 1 : 0) + (info.disk_available ? 1 : 0);
-    const float small_w = (width - MARGIN * static_cast<float>(count - 1)) / static_cast<float>(count);
-    const ImVec2 small(small_w, height * 0.5f - MARGIN);
+    const float small_w = (width - margin * static_cast<float>(count - 1)) / static_cast<float>(count);
+    const ImVec2 small(small_w, height * 0.5f - margin);
 
     char corner[32];
     const Series ram[] = {{"内存", mem_.data(), kit::ring(0), true}};
-    snprintf(corner, sizeof(corner), "%.0fGB", GiB(info.ram_total_bytes));
-    RenderPlot("##RAM", small, corner, ram);
+    snprintf(corner, sizeof(corner), "%.0fGB", gib(info.ram_total_bytes));
+    render_plot("##RAM", small, corner, ram);
 
     if (show_gpu) {
       ImGui::SameLine();
       const Series gpu[] = {{"GPU", gpu_.data(), kit::ring(1), true}};
-      RenderPlot("##GPU", small, "100%", gpu);
+      render_plot("##GPU", small, "100%", gpu);
     }
     if (show_vram) {
       ImGui::SameLine();
       const Series vram[] = {{"显存", vram_.data(), kit::ring(2), true}};
-      snprintf(corner, sizeof(corner), "%.1fGB", GiB(info.vram_total_bytes));
-      RenderPlot("##VRAM", small, corner, vram);
+      snprintf(corner, sizeof(corner), "%.1fGB", gib(info.vram_total_bytes));
+      render_plot("##VRAM", small, corner, vram);
     }
     if (info.net_available) {
       ImGui::SameLine();
       const Series net[] = {{"下行", net_rx_.data(), kit::ring(3), false},
                             {"上行", net_tx_.data(), kit::ring(4), false}};
       snprintf(corner, sizeof(corner), "%.0fMb/s", s.net_scale_mbps);
-      RenderPlot("##Network", small, corner, net);
+      render_plot("##Network", small, corner, net);
     }
     if (info.disk_available) {
       ImGui::SameLine();
@@ -376,7 +376,7 @@ struct SystemState::Panel {
                              {"读", disk_read_.data(), kit::ring(6), false},
                              {"写", disk_write_.data(), kit::ring(7), false}};
       snprintf(corner, sizeof(corner), "%.0fMB/s", s.disk_scale_mbps);
-      RenderPlot("##DiskIO", small, corner, disk);
+      render_plot("##DiskIO", small, corner, disk);
     }
   }
 
@@ -391,14 +391,14 @@ struct SystemState::Panel {
   std::chrono::steady_clock::time_point last_update_{};
 };
 
-SystemState::SystemState() : panel(std::make_unique<Panel>()) {}
-SystemState::~SystemState() = default;
+TabSystemState::TabSystemState() : panel(std::make_unique<Panel>()) {}
+TabSystemState::~TabSystemState() = default;
 
-void ShowSystem(SystemState &s) {
-  s.panel->Reset();
+void enter_tab_system(TabSystemState &s) {
+  s.panel->reset();
   s.live = true;
 }
 
-void DrawSystem(SystemState &s) { s.panel->Draw(); }
+void render_tab_system(TabSystemState &s) { s.panel->draw(); }
 
 } // namespace tools::gui

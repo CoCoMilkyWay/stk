@@ -22,7 +22,7 @@ struct Ctx {
 // 建: 窗口的上下文设为当前 + 垂直同步 + 底色
 void open(GLFWwindow *window) {
   glfwMakeContextCurrent(window);
-  glfwSwapInterval(VSYNC_ENABLE ? 1 : 0);
+  glfwSwapInterval(kVsyncEnable ? 1 : 0);
   glClearColor(kClear[0], kClear[1], kClear[2], kClear[3]);
 }
 // 拆: 放下当前上下文 (上下文本身随窗口拆)

@@ -31,20 +31,20 @@ namespace features::lob::book {
 //========================================================================================
 
 // 订单簿还原引擎配置
-static constexpr size_t CACHE_LINE_SIZE = 64;
+static constexpr size_t kCacheLineSize = 64;
 
 // 基本类型
 using Price = uint16_t;
 using Quantity = int32_t; // 带符号 (抵扣模型要负量)
 using OrderId = uint32_t;
 
-static constexpr uint32_t PRICE_RANGE_SIZE = static_cast<uint32_t>(UINT16_MAX) + 1; // 0-65535
+static constexpr uint32_t kPriceRangeSize = static_cast<uint32_t>(UINT16_MAX) + 1; // 0-65535
 
-// 价位下标空间的两端: 低端 [1, LOB_DEPTH] 与高端 [kHighSentinelBegin, PRICE_RANGE_SIZE-1] 是
+// 价位下标空间的两端: 低端 [1, kLobDepth] 与高端 [kHighSentinelBegin, kPriceRangeSize-1] 是
 // 构造期哨兵价位 (垫满盘口, 见 init_sentinel_levels) + 编码期停靠价位 (离盘口无穷远的报价, 见
 // orders::Encoder::park_price); 下标 0 是市价单 / 占位价位. 三者都不是真实价位.
-static constexpr Price kHighSentinelBegin = static_cast<Price>(PRICE_RANGE_SIZE - 1 - data::orders::LOB_DEPTH);
-constexpr bool is_real_level(Price index) { return index > data::orders::LOB_DEPTH && index < kHighSentinelBegin; }
+static constexpr Price kHighSentinelBegin = static_cast<Price>(kPriceRangeSize - 1 - data::orders::kLobDepth);
+constexpr bool is_real_level(Price index) { return index > data::orders::kLobDepth && index < kHighSentinelBegin; }
 
 // 设计理念: 抵扣模型 + Order迁移机制 + 增量depth维护
 // --------------------------------------------------------------------------------
@@ -63,7 +63,7 @@ constexpr bool is_real_level(Price index) { return index > data::orders::LOB_DEP
 //    - 委托本体就在槽里, 查到 id 即查到委托; Order* 整日稳定
 //    - 表长按当日事件数 reserve, 换日只清用过的前缀
 //
-// 2. levels_ + price_levels_: vector<Level>(PRICE_RANGE_SIZE) + array<Level*, PRICE_RANGE_SIZE>
+// 2. levels_ + price_levels_: vector<Level>(kPriceRangeSize) + array<Level*, kPriceRangeSize>
 //    - 价位表扁平常驻, 价位下标即数组下标; price_levels_ 只标存在性 (nullptr = 当日未触碰)
 //    - 当日新建价位记 touched_levels_, unbind 只清它们, 不扫 512KB 指针表
 //    - Level[0]是特殊价位, 存放price=0的订单
@@ -342,7 +342,7 @@ public:
   static constexpr size_t kMinSlots = 1024;
 
   explicit OrderTable(size_t capacity_orders) { grow(slots_for(capacity_orders)); }
-  ~OrderTable() { operator delete[](slots_, std::align_val_t{CACHE_LINE_SIZE}); }
+  ~OrderTable() { operator delete[](slots_, std::align_val_t{kCacheLineSize}); }
   OrderTable(const OrderTable &) = delete;
   OrderTable &operator=(const OrderTable &) = delete;
 
@@ -433,8 +433,8 @@ private:
 
   void grow(size_t n) {
     assert(occupied_ == 0 && "OrderTable::grow: 只能在空表时扩容");
-    operator delete[](slots_, std::align_val_t{CACHE_LINE_SIZE});
-    slots_ = static_cast<Order *>(operator new[](n * sizeof(Order), std::align_val_t{CACHE_LINE_SIZE}));
+    operator delete[](slots_, std::align_val_t{kCacheLineSize});
+    slots_ = static_cast<Order *>(operator new[](n * sizeof(Order), std::align_val_t{kCacheLineSize}));
     std::memset(static_cast<void *>(slots_), 0, n * sizeof(Order));
     alloc_ = n;
     mask_ = n - 1;
@@ -457,9 +457,9 @@ struct LOB_Feature {
   uint8_t millisecond = 0; // 7bit (in 10ms)
 
   // 当前市场状态,订单类型和方向
-  data::orders::MarketState market_state = data::orders::MarketState::CLOSED;
-  data::orders::OrderType order_type = data::orders::OrderType::MAKER;
-  data::orders::OrderDirection order_dir = data::orders::OrderDirection::BID;
+  data::orders::MarketState market_state = data::orders::kClosed;
+  data::orders::OrderType order_type = data::orders::kMaker;
+  data::orders::OrderDirection order_dir = data::orders::kBid;
 
   // 当前订单的价格和数量
   float price = 0.0;   // 元, 绝对价 (已还原, 消费方直接用)
@@ -475,7 +475,7 @@ struct LOB_Feature {
   float price_of(const Level *level) const { return price_of(level->price); }
   static bool is_real(const Level *level) { return is_real_level(level->price); }
   // 盘口第 i 档 (0 = 最优; side 0 = 买, 1 = 卖) 的价 (元) / 挂单额 (元); 哨兵档 = 0
-  const Level *quote(int side, size_t i) const { return depth_buffer[side == 0 ? data::orders::LOB_DEPTH + i : data::orders::LOB_DEPTH - 1 - i]; }
+  const Level *quote(int side, size_t i) const { return depth_buffer[side == 0 ? data::orders::kLobDepth + i : data::orders::kLobDepth - 1 - i]; }
   float quote_px(int side, size_t i) const {
     const Level *l = quote(side, i);
     return is_real(l) ? price_of(l) : 0.0f;
@@ -524,8 +524,8 @@ struct LOB_Feature {
   // =================================================================================================
   // =========================================[低频定时更新]===========================================
 
-  // 时间驱动(低频): 新订单满足时间间隔(L2_MIN_TIME_INTERVAL_MS)时批量重建
-  base::Ring<Level *, 2 * data::orders::LOB_DEPTH> depth_buffer; // Ring: [0]:卖N, [N-1]:卖1, [N]:买1, ..., [2N-1]:买N, 价格单调下降
+  // 时间驱动(低频): 新订单满足时间间隔(kL2MinTimeIntervalMs)时批量重建
+  base::Ring<Level *, 2 * data::orders::kLobDepth> depth_buffer; // Ring: [0]:卖N, [N-1]:卖1, [N]:买1, ..., [2N-1]:买N, 价格单调下降
   bool depth_updated = false;                                    // 标志位, depth_buffer已更新时为true, 用来采样depth_buffer
 };
 

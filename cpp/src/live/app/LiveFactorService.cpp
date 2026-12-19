@@ -52,18 +52,18 @@ std::optional<features::LibId> bar_lib(const std::string &name) {
 } // namespace
 
 size_t index_of(const alpha::engine::LiveScore &s, const std::string &code) {
-  const size_t g = asset_axis().find(code_ex(code, rule::exch_of(code)));
-  return g < asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
+  const size_t g = data::fundamental::asset_axis().find(code_ex(code, rule::exch_of(code)));
+  return g < data::fundamental::asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
 }
 
 std::string code_of(const alpha::engine::LiveScore &s, size_t a) {
-  const std::string &sym = asset_axis().code(s.at->ids[a]);
+  const std::string &sym = data::fundamental::asset_axis().code(s.at->ids[a]);
   return sym.substr(0, sym.find('.'));
 }
 
-LiveFactorService::LiveFactorService() { Start(); }
+LiveFactorService::LiveFactorService() { start(); }
 LiveFactorService::~LiveFactorService() {
-  Stop();
+  stop();
   features::intraday::status::clear();
 }
 
@@ -145,7 +145,7 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
   std::vector<Pool *> of(req.names.size(), nullptr); // [组合] 所用的池 (不可实时 = 空)
   std::map<Pool *, std::vector<alpha::engine::PortfolioItem>> used;
   for (size_t k = 0; k < req.names.size(); ++k) {
-    std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::LoadPortfolio(req.names[k]);
+    std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::load_portfolio(req.names[k]);
     std::string why = alpha::engine::live_why(es);
     Pool *p = why.empty() ? &pool(es.front().pool, live) : nullptr;
     if (p)
@@ -156,7 +156,7 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
       pt.items.clear();
       pt.s = nullptr;
       if (why.empty())
-        alpha::engine::ResolvePortfolio(*req.feature, es, pt.items);
+        alpha::engine::resolve_portfolio(*req.feature, es, pt.items);
       else
         pt.s = std::make_shared<const alpha::engine::LiveScore>(alpha::engine::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
       pt.es = std::move(es);

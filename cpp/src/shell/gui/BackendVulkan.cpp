@@ -141,7 +141,7 @@ void make_window(GLFWwindow *window) {
   assert(wsi == VK_TRUE && "物理设备不支持 WSI");
   const VkFormat formats[] = {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8_UNORM, VK_FORMAT_R8G8B8_UNORM};
   g.wd.SurfaceFormat = ImGui_ImplVulkanH_SelectSurfaceFormat(g.gpu, g.wd.Surface, formats, IM_ARRAYSIZE(formats), VK_COLORSPACE_SRGB_NONLINEAR_KHR);
-  const VkPresentModeKHR modes[] = {VSYNC_ENABLE ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR};
+  const VkPresentModeKHR modes[] = {kVsyncEnable ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR};
   g.wd.PresentMode = ImGui_ImplVulkanH_SelectPresentMode(g.gpu, g.wd.Surface, modes, IM_ARRAYSIZE(modes));
   int w, h;
   glfwGetFramebufferSize(window, &w, &h);

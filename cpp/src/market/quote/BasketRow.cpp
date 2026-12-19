@@ -94,7 +94,7 @@ void bars_of(const features::bar::Bar1m *m, Bars &b) {
   b.has.reset();
   if (!m)
     return;
-  for (size_t t = 0; t < features::TRADE_MINUTES_PER_DAY; ++t)
+  for (size_t t = 0; t < features::kTradeMinutesPerDay; ++t)
     if (const Cell c = cell(m[t].open, m[t].high, m[t].low, m[t].close, m[t].amount); traded(c))
       b.add(row_slot(t), c);
 }

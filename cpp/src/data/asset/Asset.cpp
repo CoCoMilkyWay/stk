@@ -38,7 +38,7 @@ void Asset::materialize(const Info &info) {
   // items[i].asset_id == i 不变
   items.clear();
 
-  AssetAxis &axis = asset_axis(); // 首次访问即 load + 自校验
+  data::fundamental::AssetAxis &axis = data::fundamental::asset_axis(); // 首次访问即 load + 自校验
 
   // 码表 = 构建时的轴 + 档案新见代码 (追加在尾) ⇒ 逐个 intern 恰好落在自己的下标上
   for (std::size_t i = 0; i < info.codes.size(); ++i) {
@@ -100,7 +100,7 @@ void Asset::scan_orders(Scan &out, base::exec::ForkJoin &ex, base::Progress &p) 
   // 1. 行 = 全部日文件 (升序), 列 = items; 整块一次定形, 之后各天的任务只往
   //    自己那一行写 (不同天 = 不相交的连续段, 免锁免合并).
   // ------------------------------------------------------------------
-  assert(items.size() == asset_axis().size() && "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
+  assert(items.size() == data::fundamental::asset_axis().size() && "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
   auto cat = std::make_shared<orders::Catalog>(orders::orders_days(), items.size());
   const size_t n_days = cat->days.size();
 

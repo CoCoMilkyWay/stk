@@ -51,7 +51,7 @@ struct Ask {
 
 using sv = std::string_view;
 
-// 接口工具的参数表 (同研究工具的 ArgDef: 校验 ArgsOf 与 inputSchema SchemaOf 同表出); 作用域不给 = 研究员在 GUI 里选的
+// 接口工具的参数表 (同研究工具的 ArgDef: 校验 args_of 与 inputSchema schema_of 同表出); 作用域不给 = 研究员在 GUI 里选的
 constexpr ArgDef kOpenArgs[] = {
     {"pool", "池", Arg::Str, Unset{}, 0, 0, {}, "池名 (all 或子池)"},
     {"level", "层", Arg::Str, Unset{}, 0, 0, {}, "层: min / 5min / 15min / 30min / 60min / day"},
@@ -70,7 +70,7 @@ enum class Api : uint8_t { Open,
                            Run };
 struct ApiDef {
   const char *id;
-  const char *desc; // {{键}} 占位同研究工具说明 (ToolText)
+  const char *desc; // {{键}} 占位同研究工具说明 (tool_text)
   ArgDefs args;
 };
 constexpr ApiDef kApis[] = {
@@ -91,7 +91,7 @@ AGENT_ROWS(Api, kApis, Run);
 json tools_list() {
   json ts = json::array();
   for (const Api a : kVals<Api>)
-    ts.push_back({{"name", def(a).id}, {"description", ToolText(def(a).desc)}, {"inputSchema", SchemaOf(def(a).args)}});
+    ts.push_back({{"name", def(a).id}, {"description", tool_text(def(a).desc)}, {"inputSchema", schema_of(def(a).args)}});
   return {{"tools", std::move(ts)}};
 }
 
@@ -103,7 +103,7 @@ json initialize(const json &p) {
   return {{"protocolVersion", std::ranges::contains(kProtocols, std::string_view(want)) ? want : std::string(kProtocols[0])},
           {"capabilities", std::move(caps)},
           {"serverInfo", {{"name", "stk-agent"}, {"version", "1"}}},
-          {"instructions", LoadText("entry/agent_mcp.md")}};
+          {"instructions", load_text("entry/agent_mcp.md")}};
 }
 
 // 本机的 Origin (scheme://host[:port]): 127.0.0.1 / localhost / [::1]
@@ -257,11 +257,11 @@ std::string progress(const Mine &m) {
   assert(a);
   LabLive ll;
   m.lab.live(ll);
-  return "还在跑: " + CallTitle(*a, m.step()) + " (" + DoingText(*a, ll.frac) + "). 做完即交回结果; 调无参 run 续等";
+  return "还在跑: " + call_title(*a, m.step()) + " (" + doing_text(*a, ll.frac) + "). 做完即交回结果; 调无参 run 续等";
 }
 
 Content choosing(const Mine &m) {
-  return {false, StepTag(m.step()) + " 的 ask_human 已发到 GUI, 请研究员在 Mine 页点选并按 交答案. 答完后再调无参 run 获取答案与下一条消息."};
+  return {false, step_tag(m.step()) + " 的 ask_human 已发到 GUI, 请研究员在 Mine 页点选并按 交答案. 答完后再调无参 run 获取答案与下一条消息."};
 }
 
 } // namespace
@@ -278,11 +278,11 @@ struct Remote::Impl {
 
   // 停着的交回: 停下原因; finish 结束时附 finish 那一步的结果 (末步是待发的下一条, finish 在它前一步)
   Content halted(const Mine &m) {
-    if (!Finished(m.timeline))
+    if (!finished(m.timeline))
       return {false, "会话停下: " + m.reason + ". 等研究员在 GUI 处理 (继续 / 回退 / 关闭) 后再调无参 run 接着做."};
     const int n = m.step() - 1;
     assert(n >= 1 && m.timeline[static_cast<size_t>(n) - 1].act);
-    return {false, ResultText(*m.timeline[static_cast<size_t>(n) - 1].act, n) + "会话结束: " + m.reason + ". 要再挖就 open 开新会话."};
+    return {false, result_text(*m.timeline[static_cast<size_t>(n) - 1].act, n) + "会话结束: " + m.reason + ". 要再挖就 open 开新会话."};
   }
 
   // 外部会话此刻交给外部 agent 的: 等交调用 → 信箱里的本条 (连着只给本条, 否则完整上下文); ask_human → 等人提示; 执行中 → 进度; 停着 → 停下原因
@@ -390,11 +390,11 @@ struct Remote::Impl {
 
   void handle(state::SharedData &data, Mine &m, const Mine::Setup &base, const Mine::Leg &leg, bool bench, Ask a) {
     const auto fail = [&](std::string why) { a.answer({true, std::move(why)}); };
-    const std::optional<Api> api = FindId<Api>(a.tool);
+    const std::optional<Api> api = find_id<Api>(a.tool);
     if (!api)
       return fail("没有工具 " + a.tool + " (只有 " + text::join(kApis, " / ", &ApiDef::id) + "; 研究工具经 run 的 tool / args 交)");
     json x;
-    if (std::vector<std::string> errs; !ArgsOf(def(*api).args, a.tool, a.args, a.tool, x, errs))
+    if (std::vector<std::string> errs; !args_of(def(*api).args, a.tool, a.args, a.tool, x, errs))
       return fail(a.tool + " 的参数不合: " + text::join(errs, "; "));
     if (*api == Api::Open)
       return open(data, m, base, leg, bench, x, a.answer);

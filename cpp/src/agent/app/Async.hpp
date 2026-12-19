@@ -42,8 +42,8 @@ public:
   };
   using RunFn = std::function<Out(Req &, const Pipe &)>;
 
-  explicit Async(RunFn fn) : fn_(std::move(fn)) { this->Start(); }
-  ~Async() { this->Stop(); }
+  explicit Async(RunFn fn) : fn_(std::move(fn)) { this->start(); }
+  ~Async() { this->stop(); }
 
   void send(Req req) {
     assert(!busy() && "worker 正忙, 先等收尾");
@@ -52,10 +52,10 @@ public:
       std::lock_guard<std::mutex> lock(tick_mu_);
       ticks_.clear(); // 上一件已被放下的残留作废
     }
-    this->Request(std::move(req));
+    this->request(std::move(req));
   }
 
-  void cancel() { this->RequestCancel(); }
+  void cancel() { this->request_cancel(); }
   bool busy() const { return busy_.load(std::memory_order_acquire); }
 
   std::optional<Tick> poll() {

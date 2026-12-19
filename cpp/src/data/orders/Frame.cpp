@@ -17,7 +17,7 @@ namespace data::orders {
 FrameEncoder::FrameEncoder() {
   ctx_ = ZSTD_createCCtx();
   assert(ctx_ && "Failed to create ZSTD CCtx");
-  ZSTD_CCtx_setParameter(ctx_, ZSTD_c_compressionLevel, ZSTD_COMPRESSION_LEVEL);
+  ZSTD_CCtx_setParameter(ctx_, ZSTD_c_compressionLevel, kZstdCompressionLevel);
   ZSTD_CCtx_setParameter(ctx_, ZSTD_c_checksumFlag, 1);
 }
 
@@ -35,7 +35,7 @@ Frame FrameEncoder::encode(const FrameView &view) {
 
   size_t size;
   {
-    TraceN("ZstdCompress");
+    TRACE_N("ZstdCompress");
     size = ZSTD_compress2(ctx_, frame_.data(), bound, view.orders, raw_size);
   }
   assert(!ZSTD_isError(size) && "encode: 帧压缩失败");
@@ -73,7 +73,7 @@ FrameView FrameDecoder::decode(const Frame &frame) {
 
   size_t size;
   {
-    TraceN("ZstdDecompress");
+    TRACE_N("ZstdDecompress");
     size = ZSTD_decompressDCtx(ctx_, orders_.data(), raw_size, frame.data, frame.size);
   }
   assert(!ZSTD_isError(size) && size == raw_size && "decode: 帧解压失败或条数与目录不符");

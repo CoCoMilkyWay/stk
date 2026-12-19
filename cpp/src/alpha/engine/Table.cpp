@@ -63,14 +63,14 @@ std::string FeatureTable::label_leaf(rule::HoldId hold) const {
 
 bool FeatureTable::check_grid(const factor::expr::Expr &e, std::string &err) const {
   const FactorLevel &l = factor_level(lv);
-  size_t finest = features::LEVEL_COUNT;
+  size_t finest = features::kLevelCount;
   for (const factor::expr::Node &n : e.nodes)
     if (n.op < 0 && !n.target) {
       const FeatCol *c = x.find(n.feat);
       assert(c && "parse 过的叶须在字段表里");
       finest = std::min(finest, c->level);
     }
-  if (finest == features::LEVEL_COUNT || finest == l.lvl) // 无特征叶 (纯生成算子) 随目录层
+  if (finest == features::kLevelCount || finest == l.lvl) // 无特征叶 (纯生成算子) 随目录层
     return true;
   assert(finest > l.lvl);
   err = std::string("最细的特征层是 ") + features::kLevelToken[finest] + ", 比因子层 " + l.name + " 粗: 因子层 = 所用特征的最细层, 放到对应层目录";
@@ -158,21 +158,21 @@ FactorDir factor_dir_of(const std::string &pool, FactorLevelId lv) { return {.ke
 
 features::PerLib<features::store::Lib> factor_libs(const std::string &pool) {
   features::PerLib<features::store::Lib> libs;
-  for (const features::TierId t : features::TIER_IDS) {
+  for (const features::TierId t : features::kTierIds) {
     const features::LibId l = features::lib_id(features::store::pool_id(pool), t);
     libs[l] = features::store::load_lib(l);
   }
   return libs;
 }
 
-FeatureTable BuildFeatureTable(const features::Feature &feature, FactorLevelId id) {
+FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId id) {
   const FactorLevel &lv = factor_level(id);
   FeatureTable t;
   t.lv = id;
   t.seg = lv.seg;
   t.feature = &feature;
   for (const features::TierId tier : {features::TierId::Lob, features::TierId::Bar}) {
-    for (size_t l = lv.lvl; l < features::LEVEL_COUNT; ++l) {
+    for (size_t l = lv.lvl; l < features::kLevelCount; ++l) {
       if (!features::has_level(tier, l))
         continue;
       const auto &list = feature.meta(tier).features[l];
@@ -258,11 +258,11 @@ std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, F
   auto &[mu, v] = shelf.get();
   std::lock_guard<std::mutex> lock(mu);
   if (!v[lv])
-    v[lv] = std::make_shared<FeatureTable>(BuildFeatureTable(feature, lv));
+    v[lv] = std::make_shared<FeatureTable>(build_feature_table(feature, lv));
   return v[lv];
 }
 
-bool MakeFactorScope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
+bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
   assert(ft && years >= 0);
   const FactorLevelId lv = ft->lv;
   sc = FactorScope{};

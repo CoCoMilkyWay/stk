@@ -85,7 +85,7 @@ struct AuditStat {
   }
 };
 
-// 单表完整状态 = 本地分片统计 + 核对统计; SyncState::tables 与 fundamental::SPECS 等长同序 (O(1) 下标对齐)
+// 单表完整状态 = 本地分片统计 + 核对统计; SyncState::tables 与 fundamental::kSpecs 等长同序 (O(1) 下标对齐)
 struct TableStat {
   bool present = false;
   std::size_t shards = 0; // Month: 月分片数; Daily: 日文件数; Meta: 1
@@ -115,7 +115,7 @@ struct SyncState {
   base::Ymd date_range_start = 0;
   base::Ymd date_range_end = 0;
 
-  std::vector<TableStat> tables; // 空 = 首轮尚未扫完; 非空则长度 == SPECS.size()
+  std::vector<TableStat> tables; // 空 = 首轮尚未扫完; 非空则长度 == kSpecs.size()
   LaneStat lanes[fundamental::kLanes];
 };
 

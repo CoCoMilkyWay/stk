@@ -16,12 +16,12 @@ namespace rule::aclock {
 
 constexpr int at(int h, int m, int s = 0) { return h * 3600 + m * 60 + s; }
 
-enum Phase : uint8_t { OpenCall,
-                       OpenMatch,
-                       Am,
-                       Lunch,
-                       Pm,
-                       CloseCall,
+enum Phase : uint8_t { kPhaseOpenCall,
+                       kPhaseOpenMatch,
+                       kPhaseAm,
+                       kPhaseLunch,
+                       kPhasePm,
+                       kPhaseCloseCall,
                        kPhaseCount };
 inline constexpr int kEdges[kPhaseCount + 1] = {at(9, 15), at(9, 25), at(9, 30), at(11, 30), at(13, 0), at(14, 57), at(15, 0)};
 inline constexpr const char *kPhaseNames[kPhaseCount] = {"开盘集合竞价", "开盘撮合", "连续竞价", "午休", "连续竞价", "收盘集合竞价"};
@@ -29,8 +29,8 @@ constexpr int begin_of(Phase p) { return kEdges[p]; }
 constexpr int end_of(Phase p) { return kEdges[p + 1]; }
 
 // 各界: 开盘竞价 / 撮合 ⇄ 收盘竞价 / 收盘, 上午开 / 收 ⇄ 下午开
-inline constexpr int kOpenCall = begin_of(OpenCall), kOpenMatch = begin_of(OpenMatch), kCloseCall = begin_of(CloseCall), kClose = end_of(CloseCall);
-inline constexpr int kAmOpen = begin_of(Am), kAmClose = end_of(Am), kPmOpen = begin_of(Pm);
+inline constexpr int kOpenCall = begin_of(kPhaseOpenCall), kOpenMatch = begin_of(kPhaseOpenMatch), kCloseCall = begin_of(kPhaseCloseCall), kClose = end_of(kPhaseCloseCall);
+inline constexpr int kAmOpen = begin_of(kPhaseAm), kAmClose = end_of(kPhaseAm), kPmOpen = begin_of(kPhasePm);
 
 // 时刻 sec 所在段; [kOpenCall, kClose) 外 → kPhaseCount
 constexpr Phase phase_of(int sec) {
@@ -56,7 +56,7 @@ constexpr int span(int origin) { return fold(kClose, origin); }
 constexpr int unfold(int t, int origin) { return t < kAmClose - origin ? origin + t : kPmOpen + t - (kAmClose - origin); }
 
 static_assert(span(kOpenCall) == 15300 && span(kAmOpen) == 14400, "A 股: 含开盘竞价 255 分钟 / 连续竞价起 240 分钟");
-static_assert(phase_of(kOpenMatch) == OpenMatch && phase_of(kAmClose) == Lunch && phase_of(kClose - 1) == CloseCall && phase_of(kClose) == kPhaseCount);
+static_assert(phase_of(kOpenMatch) == kPhaseOpenMatch && phase_of(kAmClose) == kPhaseLunch && phase_of(kClose - 1) == kPhaseCloseCall && phase_of(kClose) == kPhaseCount);
 static_assert(fold(kAmClose, kOpenCall) == fold(kPmOpen, kOpenCall) && fold(at(12, 0), kAmOpen) == fold(kPmOpen, kAmOpen), "午休压成一点");
 static_assert(unfold(fold(at(10, 0), kOpenCall), kOpenCall) == at(10, 0) && unfold(fold(at(13, 30), kAmOpen), kAmOpen) == at(13, 30) &&
                   unfold(fold(kAmClose, kOpenCall), kOpenCall) == kPmOpen && unfold(span(kOpenCall), kOpenCall) == kClose,

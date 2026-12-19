@@ -109,7 +109,12 @@ inline int hmax(int a, int b) { return a > b ? a : b; }
 } // namespace factor::gpu
 #endif // FACTOR_GPU_COMMON_CUH
 
-namespace factor::gpu::ts {
+namespace factor::ts::gpu {
+
+namespace dev = factor::gpu::dev;
+using factor::gpu::DVal;
+using factor::gpu::hmax;
+using factor::gpu::hmin;
 
 // 线程块尺寸: 逐点 / 一线程一资产 都用 256 (20 个 block 覆盖 A=5000, 合并访存 1KB/warp-row);
 // ORDER 的 block 尺寸随容量走, 见第 6 节
@@ -972,16 +977,16 @@ __device__ inline int build_bits(BitRank<NCAP> &br, const uint16_t *seq, int N, 
 // 块内集体: 在 seq (原地划分, 用后即毁) 上建 wavelet matrix
 template <int NCAP, int NT>
 __device__ inline void build_wm(WMat<NCAP> &wm, uint16_t *seq, int N, typename cub::BlockScan<int, NT>::TempStorage &scan) {
-  constexpr int IPT = NCAP / NT;
+  constexpr int kIpt = NCAP / NT;
   for (int lv = WMat<NCAP>::L - 1; lv >= 0; --lv) {
     BitRank<NCAP> &br = wm.b[lv];
     const int z = N - build_bits<NCAP, NT>(br, seq, N, lv, 0, scan);
     if (threadIdx.x == 0)
       wm.z[lv] = z;
-    int pos[IPT], val[IPT];
+    int pos[kIpt], val[kIpt];
 #pragma unroll
-    for (int j = 0; j < IPT; ++j) { // 稳定划分: 0 → 前面第 rank0(i) 位, 1 → z + rank1(i)
-      const int i = threadIdx.x * IPT + j;
+    for (int j = 0; j < kIpt; ++j) { // 稳定划分: 0 → 前面第 rank0(i) 位, 1 → z + rank1(i)
+      const int i = threadIdx.x * kIpt + j;
       const int v = i < N ? seq[i] : 0;
       const int r1 = i < N ? br.rank1(i) : 0;
       val[j] = v;
@@ -989,8 +994,8 @@ __device__ inline void build_wm(WMat<NCAP> &wm, uint16_t *seq, int N, typename c
     }
     __syncthreads(); // 全部读完再原地散写
 #pragma unroll
-    for (int j = 0; j < IPT; ++j) {
-      const int i = threadIdx.x * IPT + j;
+    for (int j = 0; j < kIpt; ++j) {
+      const int i = threadIdx.x * kIpt + j;
       if (i < N)
         seq[pos[j]] = static_cast<uint16_t>(val[j]);
     }
@@ -1046,9 +1051,9 @@ struct OrderSh {      // 建完后的常驻结构 (与排序暂存共用一段 s
 // MODE 0 = EXPAND (块 = 一段, 窗 = [段首, t]), 1 = ROLL (块长 C = NCAP − d + 1; 窗 = [max(0, t−d+1), t], 未满窗即前缀)
 template <int MODE, int NCAP, int NT, class Op>
 __global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))) order(const float *xv, const uint8_t *xm, float *ov, uint8_t *om, int T, int A, int d, int C, Param p) {
-  constexpr int IPT = NCAP / NT;
+  constexpr int kIpt = NCAP / NT;
   static_assert(NCAP % NT == 0 && NCAP <= 65536, "块容量须为线程数整数倍, 且名次放得进 uint16");
-  using Sort = cub::BlockRadixSort<uint32_t, NT, IPT, uint16_t>;
+  using Sort = cub::BlockRadixSort<uint32_t, NT, kIpt, uint16_t>;
   using Scan = cub::BlockScan<int, NT>;
   __shared__ union {
     typename Sort::TempStorage sort;
@@ -1068,11 +1073,11 @@ __global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))
   const int tid = threadIdx.x;
 
   // ---- 1. 读 + 排序 (键, 时间位); 读不合并 (一列), 相邻 block 是相邻资产 → 同一行的 128B 线在 L2 里共享 ----
-  uint32_t key[IPT];
-  uint16_t idx[IPT];
+  uint32_t key[kIpt];
+  uint16_t idx[kIpt];
 #pragma unroll
-  for (int j = 0; j < IPT; ++j) {
-    const int i = tid * IPT + j;
+  for (int j = 0; j < kIpt; ++j) {
+    const int i = tid * kIpt + j;
     uint32_t kk = kBadKey;
     if (i < N) {
       const int g = (base0 + i) * A + a;
@@ -1082,13 +1087,13 @@ __global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))
     key[j] = kk;
     idx[j] = static_cast<uint16_t>(i);
   }
-  Sort(sh.sort).Sort(key, idx); // 输出仍是 blocked 排布: 线程 tid 持有位置 tid·IPT + j
+  Sort(sh.sort).Sort(key, idx); // 输出仍是 blocked 排布: 线程 tid 持有位置 tid·kIpt + j
   __syncthreads();              // 排序暂存让位给 h
   if (tid == 0)
     s_nvalid = N;
 #pragma unroll
-  for (int j = 0; j < IPT; ++j) {
-    const int pos = tid * IPT + j;
+  for (int j = 0; j < kIpt; ++j) {
+    const int pos = tid * kIpt + j;
     sorted[pos] = key[j];
     if (idx[j] < N) { // 补位项 (i ≥ N) 不进序列; 无效样本名次 ≥ nvalid 即可, 不必 < N
       sh.h.rk[idx[j]] = static_cast<uint16_t>(pos);
@@ -1097,8 +1102,8 @@ __global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))
   }
   __syncthreads();
 #pragma unroll
-  for (int j = 0; j < IPT; ++j) { // nvalid = 首个无效键的位置 (边界唯一); 全有效 → N
-    const int pos = tid * IPT + j;
+  for (int j = 0; j < kIpt; ++j) { // nvalid = 首个无效键的位置 (边界唯一); 全有效 → N
+    const int pos = tid * kIpt + j;
     if (key[j] == kBadKey && (pos == 0 || sorted[pos - 1] != kBadKey))
       s_nvalid = pos;
   }
@@ -1387,4 +1392,4 @@ struct TsMeanEma {
   }
 };
 
-} // namespace factor::gpu::ts
+} // namespace factor::ts::gpu

@@ -14,6 +14,6 @@ struct AlphaHub;
 
 namespace market::gui {
 
-kit::TaskHandle CreateMarketTask(std::shared_ptr<app::MarketHub> quote, std::shared_ptr<alpha::app::AlphaHub> engine);
+kit::TaskHandle create_market_task(std::shared_ptr<app::MarketHub> quote, std::shared_ptr<alpha::app::AlphaHub> engine);
 
 } // namespace market::gui

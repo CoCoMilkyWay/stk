@@ -11,9 +11,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace agent::gui::tabs {
-
-using namespace ui;
+namespace agent::gui {
 
 namespace {
 
@@ -50,7 +48,7 @@ void num(const char *id, const std::string &pre, T &v, T step, T fast, const cha
 
 } // namespace
 
-void RenderTabConfig(Ui &s) {
+void render_tab_config(TaskAgentState &s) {
   Options &o = s.opt;
 
   // ---- 每段 ----
@@ -62,9 +60,9 @@ void RenderTabConfig(Ui &s) {
     o.model = first_model(s, o.backend);
   ImGui::SameLine();
   if (has_key(o.backend))
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "key 已填");
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Ready), "key 已填");
   else
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "key 未填 (output/config/agent/keys.json)");
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "key 未填 (output/config/agent/keys.json)");
 
   label("连接", "各后端分别选直连 / 代理, 代理地址共用 (HTTPS 后端 CONNECT, Devin 子进程经 HTTPS_PROXY); 改了即重新嗅探模型");
   ImGui::BeginDisabled(s.sniff.any());
@@ -107,15 +105,15 @@ void RenderTabConfig(Ui &s) {
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (s.sniff.busy(o.backend)) {
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "嗅探中");
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "嗅探中");
   } else if (has_key(o.backend)) {
     if (ImGui::Button("重新嗅探", btn_size()))
       sniff(s, o.backend);
     ImGui::SameLine();
     if (!sniff_err.empty())
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "嗅探失败: %s", sniff_err.c_str());
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "嗅探失败: %s", sniff_err.c_str());
     else if (ms.empty())
-      ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "该后端无可用模型");
+      ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "该后端无可用模型");
     else
       ImGui::TextDisabled("%zu 个可用", ms.size());
   }
@@ -156,7 +154,7 @@ void RenderTabConfig(Ui &s) {
   kit::section("提示词", "保存后下次组消息生效; {{键}} 占位");
 
   const auto reload = [&] {
-    s.prompt_text = LoadPrompt(o.prompt);
+    s.prompt_text = load_prompt(o.prompt);
     s.prompt_disk = s.prompt_text;
   };
   label("模板");
@@ -171,18 +169,18 @@ void RenderTabConfig(Ui &s) {
   ImGui::SameLine();
   ImGui::BeginDisabled(!dirty);
   if (ImGui::Button("保存", btn_size())) {
-    SavePrompt(o.prompt, s.prompt_text);
+    save_prompt(o.prompt, s.prompt_text);
     s.prompt_disk = s.prompt_text;
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (dirty)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "未保存");
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "未保存");
   else
     ImGui::TextDisabled("已保存");
   gap();
-  ImGui::TextDisabled("%s", PromptPath(o.prompt).c_str());
+  ImGui::TextDisabled("%s", prompt_path(o.prompt).c_str());
   kit::input_multiline("##prompt_text", s.prompt_text, ImVec2(-1, -1));
 }
 
-} // namespace agent::gui::tabs
+} // namespace agent::gui

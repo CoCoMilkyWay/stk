@@ -80,13 +80,13 @@ void replay(Lane &L, data::orders::DayReader &rd, const data::orders::FrameRef &
   std::mt19937_64 rng(base::hash::mix(base::hash::mix(kSeed, static_cast<uint64_t>(d)), ref.asset_id));
   const int32_t phase = static_cast<int32_t>(rng() % static_cast<uint64_t>(kSampleStep));
   L.grid.clear();
-  for (const rule::aclock::Phase p : {rule::aclock::Am, rule::aclock::Pm})
+  for (const rule::aclock::Phase p : {rule::aclock::kPhaseAm, rule::aclock::kPhasePm})
     for (int32_t c = rule::aclock::begin_of(p) + phase; c < rule::aclock::end_of(p); c += kSampleStep)
       L.grid.push_back(c);
   size_t k = 0;
   int prev = -1;
   L.rp.replay(
-      v, ref.asset_id, rule::exch_of(asset_axis().code(ref.asset_id)),
+      v, ref.asset_id, rule::exch_of(data::fundamental::asset_axis().code(ref.asset_id)),
       [&](int c) { // 网格点 T < c: 时刻 ≤ T 的逐笔已全部处理
         assert(c >= prev && "帧内逐笔须按时刻升序");
         prev = c;
@@ -118,7 +118,7 @@ std::vector<Record> Sampler::day(base::Ymd d) {
   data::orders::DayReader idx(d);
   std::vector<data::orders::FrameRef> pick;
   for (const data::orders::FrameRef &r : idx.index().refs)
-    if (r.size > 0 && r.asset_id < asset_axis().size())
+    if (r.size > 0 && r.asset_id < data::fundamental::asset_axis().size())
       pick.push_back(r);
   std::shuffle(pick.begin(), pick.end(), std::mt19937_64(base::hash::mix(kSeed, static_cast<uint64_t>(d))));
   pick.resize(std::min(pick.size(), static_cast<size_t>(kSampleStocks)));

@@ -13,7 +13,7 @@
 
 #include "data/orders/Order.hpp"  // data::orders::ValidType (FieldInfo.valid)
 #include "features/Schema.hpp"    // FeatureDataType / ALL_TIERS
-#include "features/TimeIndex.hpp" // L_SEC_ROWS / L_1MIN_ROWS / bin_rows / L_1DAY_ROWS
+#include "features/TimeIndex.hpp" // kLSecRows / kL1minRows / bin_rows / kL1dayRows
 #include "features/ts/Method.hpp" // ts::TfId (FieldInfo.ts_tf)
 #include <array>
 #include <bit>
@@ -49,7 +49,7 @@ struct FieldInfo {
 enum class TierId : uint8_t { ALL_TIERS(TIER_ID_ONE) };
 #undef TIER_ID_ONE
 #define TIER_COUNT_ONE(...) +1
-inline constexpr size_t TIER_COUNT = 0 ALL_TIERS(TIER_COUNT_ONE);
+inline constexpr size_t kTierCount = 0 ALL_TIERS(TIER_COUNT_ONE);
 #undef TIER_COUNT_ONE
 inline constexpr const char *tier_name(TierId t) {
 #define TIER_NAME_ONE(T, ns) \
@@ -60,13 +60,13 @@ inline constexpr const char *tier_name(TierId t) {
   return "?";
 }
 #define TIER_ID_LIST(T, ns) TierId::T,
-inline constexpr std::array<TierId, TIER_COUNT> TIER_IDS{ALL_TIERS(TIER_ID_LIST)};
+inline constexpr std::array<TierId, kTierCount> kTierIds{ALL_TIERS(TIER_ID_LIST)};
 #undef TIER_ID_LIST
 
 // 按档下标的数组: 一切 "本档 + 旁读档" 成对的东西 (池 / reader / 轴映射 / 按档配置) 都用它, 不设具名槽
 template <class X>
 struct PerTier {
-  std::array<X, TIER_COUNT> v{};
+  std::array<X, kTierCount> v{};
   constexpr X &operator[](TierId t) { return v[static_cast<size_t>(t)]; }
   constexpr const X &operator[](TierId t) const { return v[static_cast<size_t>(t)]; }
   bool operator==(const PerTier &) const = default;
@@ -79,14 +79,14 @@ size_t pool_count();  // 池表长 (= 1 + 子池表; 定义在 store/Lib.cpp)
 uint64_t pool_hash(); // 池表指纹 (各池名依序; 按池下标存的缓存以此判废)
 inline auto pool_ids() { return std::views::iota(PoolId{0}, static_cast<PoolId>(pool_count())); }
 
-// 库 = 池 × 档 (每池每档一库, 字段表按档, 数据按库): 库号 = 池 × TIER_COUNT + 档
+// 库 = 池 × 档 (每池每档一库, 字段表按档, 数据按库): 库号 = 池 × kTierCount + 档
 using LibId = uint8_t;
-inline constexpr LibId lib_id(PoolId pool, TierId tier) { return static_cast<LibId>(pool * TIER_COUNT + static_cast<size_t>(tier)); }
-inline constexpr PoolId lib_pool(LibId l) { return static_cast<PoolId>(l / TIER_COUNT); }
-inline constexpr TierId lib_tier(LibId l) { return static_cast<TierId>(l % TIER_COUNT); }
+inline constexpr LibId lib_id(PoolId pool, TierId tier) { return static_cast<LibId>(pool * kTierCount + static_cast<size_t>(tier)); }
+inline constexpr PoolId lib_pool(LibId l) { return static_cast<PoolId>(l / kTierCount); }
+inline constexpr TierId lib_tier(LibId l) { return static_cast<TierId>(l % kTierCount); }
 inline constexpr LibId kAllBar = lib_id(kAllPool, TierId::Bar); // 全市场 Bar 库: 选股表 (子池成员) / 池篮子的来源
-inline size_t lib_count() { return pool_count() * TIER_COUNT; }
-// 库表全部下标 (与 TIER_IDS 对仗, 运行时长)
+inline size_t lib_count() { return pool_count() * kTierCount; }
+// 库表全部下标 (与 kTierIds 对仗, 运行时长)
 inline auto lib_ids() { return std::views::iota(LibId{0}, static_cast<LibId>(lib_count())); }
 
 // 按库号的数组 (与 PerTier 对仗): 一切 "主库 + 列所在库" 成组的东西 (库清单 / reader / 轴映射) 都用它
@@ -108,8 +108,8 @@ struct PerLib {
 inline constexpr int kLibBits = 256;
 using LibMask = unsigned _BitInt(kLibBits);
 // 池表上限 (含 all): 库号 LibId 与库集位宽都要装得下
-inline constexpr size_t kMaxPools = UINT8_MAX / TIER_COUNT;
-static_assert(kMaxPools * TIER_COUNT <= static_cast<size_t>(kLibBits));
+inline constexpr size_t kMaxPools = UINT8_MAX / kTierCount;
+static_assert(kMaxPools * kTierCount <= static_cast<size_t>(kLibBits));
 inline constexpr LibMask lib_bit(LibId l) { return LibMask{1} << l; }
 inline constexpr int lib_popcount(LibMask m) {
   int n = 0;
@@ -125,7 +125,7 @@ inline constexpr LibId lib_first(LibMask m) { // 最低位的库
   return static_cast<LibId>(w + std::countr_zero(static_cast<uint64_t>(m >> w)));
 }
 // 池集位 (位 = PoolId; 与库集位对仗): 一格当日所在的池 (篮子成员判据 features/pool/Basket.hpp BasketTable::each); 位宽 = 库集位宽 / 档数
-inline constexpr int kPoolBits = kLibBits / static_cast<int>(TIER_COUNT);
+inline constexpr int kPoolBits = kLibBits / static_cast<int>(kTierCount);
 using PoolMask = unsigned _BitInt(kPoolBits);
 inline constexpr PoolMask pool_bit(PoolId p) {
   assert(p < kPoolBits && "池表超出 PoolMask 位宽");
@@ -155,24 +155,24 @@ inline constexpr bool tier_side(TierId main, TierId side) {
 }
 // 定轴档: 池的 A 轴由不旁读别档的那档定, 同池别档的轴是它的子集 (旁读档 = 它旁读的那档; 不旁读 = 自身)
 inline constexpr TierId tier_base(TierId t) {
-  for (const TierId s : TIER_IDS)
+  for (const TierId s : kTierIds)
     if (tier_side(t, s))
       return s;
   return t;
 }
 static_assert([] {
-  for (const TierId t : TIER_IDS)
+  for (const TierId t : kTierIds)
     if (tier_base(tier_base(t)) != tier_base(t))
       return false;
   return true;
 }(),
               "旁读档不再旁读: 定轴档自己不旁读");
 // 档的依赖序: 定轴档在前 (随轴档的轴与成员取自它); 规划 / 库表两组列 / 核布局两栏同序
-inline constexpr std::array<TierId, TIER_COUNT> TIER_ORDER = [] {
-  std::array<TierId, TIER_COUNT> o{};
+inline constexpr std::array<TierId, kTierCount> kTierOrder = [] {
+  std::array<TierId, kTierCount> o{};
   size_t n = 0;
   for (const bool base : {true, false})
-    for (const TierId t : TIER_IDS)
+    for (const TierId t : kTierIds)
       if ((tier_base(t) == t) == base)
         o[n++] = t;
   return o;
@@ -189,36 +189,36 @@ struct LevelInfo {
 
 // 语义层数 (FeatureLevel: L_sec 秒 / L_1min 分钟 / L_5min .. L_60min 分钟箱 / L_1day 日, 见 features/Schema.hpp ALL_LEVELS), 与档无关; 档可以缺层
 #define LEVEL_COUNT_ONE(...) +1
-inline constexpr size_t LEVEL_COUNT = 0 ALL_LEVELS(LEVEL_COUNT_ONE);
+inline constexpr size_t kLevelCount = 0 ALL_LEVELS(LEVEL_COUNT_ONE);
 #undef LEVEL_COUNT_ONE
 // 分钟箱层的箱长 (分钟)
 inline constexpr size_t level_bin_minutes(size_t lvl) {
   assert(is_bin_level(lvl));
-  return BIN_MINUTES[lvl - L_5min];
+  return kBinLens[lvl - L_5min];
 }
 #define LEVEL_NAME_ONE(name, unit, token) #name,
 #define LEVEL_UNIT_ONE(name, unit, token) unit,
 #define LEVEL_TOKEN_ONE(name, unit, token) token,
-inline constexpr const char *kLevelName[LEVEL_COUNT] = {ALL_LEVELS(LEVEL_NAME_ONE)};
-inline constexpr const char *kLevelUnit[LEVEL_COUNT] = {ALL_LEVELS(LEVEL_UNIT_ONE)};
-inline constexpr const char *kLevelToken[LEVEL_COUNT] = {ALL_LEVELS(LEVEL_TOKEN_ONE)}; // 因子表达式叶名的层标 (bar.5m.x)
+inline constexpr const char *kLevelName[kLevelCount] = {ALL_LEVELS(LEVEL_NAME_ONE)};
+inline constexpr const char *kLevelUnit[kLevelCount] = {ALL_LEVELS(LEVEL_UNIT_ONE)};
+inline constexpr const char *kLevelToken[kLevelCount] = {ALL_LEVELS(LEVEL_TOKEN_ONE)}; // 因子表达式叶名的层标 (bar.5m.x)
 #undef LEVEL_NAME_ONE
 #undef LEVEL_UNIT_ONE
 #undef LEVEL_TOKEN_ONE
 inline constexpr const char *level_name(size_t lvl) {
-  assert(lvl < LEVEL_COUNT);
+  assert(lvl < kLevelCount);
   return kLevelName[lvl];
 }
 // 一网格行的时间单位 (UI 周期 / 滞后轴标注)
 inline constexpr const char *level_unit(size_t lvl) {
-  assert(lvl < LEVEL_COUNT);
+  assert(lvl < kLevelCount);
   return kLevelUnit[lvl];
 }
 inline constexpr size_t level_rows(size_t lvl) {
-  assert(lvl < LEVEL_COUNT);
-  return lvl == L_sec ? L_SEC_ROWS : lvl == L_1min ? L_1MIN_ROWS
-                                 : lvl == L_1day   ? L_1DAY_ROWS
-                                                   : bin_rows(level_bin_minutes(lvl));
+  assert(lvl < kLevelCount);
+  return lvl == L_sec ? kLSecRows : lvl == L_1min ? kL1minRows
+                                : lvl == L_1day   ? kL1dayRows
+                                                  : bin_rows(level_bin_minutes(lvl));
 }
 
 // 运行时层表访问 (定义在 src/features/Meta.cpp — 唯一依赖字段表的元数据 TU)
@@ -247,7 +247,7 @@ std::vector<size_t> kline_cols(size_t lvl);             // Bar 档 lvl 层 [KCol
 // 有效行数 = 落盘行数 - 1: 末行是哨兵 (label lookahead 的落点, 不是真实时间).
 // rows 用于缓冲区 / stride; 消费端迭代时间轴一律用本函数, 不要用 rows.
 inline constexpr size_t level_valid_rows(size_t lvl) {
-  assert(lvl < LEVEL_COUNT);
+  assert(lvl < kLevelCount);
   return level_rows(lvl) - 1;
 }
 
@@ -257,12 +257,12 @@ inline constexpr size_t level_valid_rows(size_t lvl) {
 inline constexpr size_t level_end_sec(size_t lvl, size_t t) {
   assert(t < level_valid_rows(lvl));
   return lvl == L_sec ? t + 1 : lvl == L_1min ? L_1min_to_L_sec(t) + 60
-                            : lvl == L_1day   ? TRADE_SECONDS_PER_DAY
+                            : lvl == L_1day   ? kTradeSecondsPerDay
                                               : L_1min_to_L_sec(bin_last_min(level_bin_minutes(lvl), t)) + 60;
 }
 // 交易秒 s 所在行
 inline constexpr size_t level_row_of_sec(size_t lvl, size_t s) {
-  assert(lvl < LEVEL_COUNT && s < TRADE_SECONDS_PER_DAY);
+  assert(lvl < kLevelCount && s < kTradeSecondsPerDay);
   return lvl == L_sec ? s : lvl == L_1min ? L_sec_to_L_1min(s)
                         : lvl == L_1day   ? 0
                                           : L_1min_to_bin(level_bin_minutes(lvl), L_sec_to_L_1min(s));
@@ -281,21 +281,21 @@ inline constexpr ptrdiff_t level_asof(size_t src, bool src_settle, size_t dst, b
 // 收行 (哪层在哪刻收行的唯一判据): 层 lvl 在交易秒 s 末收行 ⇔ s 所在行的末秒 = s
 inline constexpr bool level_closes(size_t lvl, size_t s) { return level_end_sec(lvl, level_row_of_sec(lvl, s)) == s + 1; }
 static_assert(level_closes(L_sec, 0) && !level_closes(L_1min, 58) && level_closes(L_1min, 59) && !level_closes(L_5min, 59) &&
-                  level_closes(L_5min, OPEN_BIN_MINUTES * 60 - 1) && !level_closes(L_1day, TRADE_SECONDS_PER_DAY - 2) &&
-                  level_closes(L_1day, TRADE_SECONDS_PER_DAY - 1) && level_closes(L_60min, TRADE_SECONDS_PER_DAY - 1),
+                  level_closes(L_5min, kOpenBinMinutes * 60 - 1) && !level_closes(L_1day, kTradeSecondsPerDay - 2) &&
+                  level_closes(L_1day, kTradeSecondsPerDay - 1) && level_closes(L_60min, kTradeSecondsPerDay - 1),
               "收行: 每秒收 L_sec, 分钟末秒收 L_1min, 箱末分钟末秒收箱层, 收盘末秒全层收行");
 
 // 分钟收行表: L_1min 及以上只在分钟末秒收行, 收哪些层 / 各层第几行只随分钟 m 变 (level_closes 判据逐分钟展开)
 struct MinuteClose {
   uint8_t mask = 0;                       // 位 lvl = 层 lvl 在分钟 m 末收行
-  std::array<uint8_t, LEVEL_COUNT> row{}; // 收行层的行
+  std::array<uint8_t, kLevelCount> row{}; // 收行层的行
 };
-inline constexpr std::array<MinuteClose, TRADE_MINUTES_PER_DAY> MINUTE_CLOSE = [] {
-  static_assert(L_1MIN_ROWS <= 256 && LEVEL_COUNT <= 8, "MinuteClose: 行 / 层位宽 uint8_t");
-  std::array<MinuteClose, TRADE_MINUTES_PER_DAY> table{};
-  for (size_t m = 0; m < TRADE_MINUTES_PER_DAY; ++m) {
+inline constexpr std::array<MinuteClose, kTradeMinutesPerDay> kMinuteClose = [] {
+  static_assert(kL1minRows <= 256 && kLevelCount <= 8, "MinuteClose: 行 / 层位宽 uint8_t");
+  std::array<MinuteClose, kTradeMinutesPerDay> table{};
+  for (size_t m = 0; m < kTradeMinutesPerDay; ++m) {
     const size_t s = level_end_sec(L_1min, m) - 1;
-    for (size_t lvl = L_1min; lvl < LEVEL_COUNT; ++lvl)
+    for (size_t lvl = L_1min; lvl < kLevelCount; ++lvl)
       if (level_closes(lvl, s)) {
         table[m].mask = static_cast<uint8_t>(table[m].mask | 1u << lvl);
         table[m].row[lvl] = static_cast<uint8_t>(level_row_of_sec(lvl, s));
@@ -305,16 +305,16 @@ inline constexpr std::array<MinuteClose, TRADE_MINUTES_PER_DAY> MINUTE_CLOSE = [
 }();
 // L_1min 行 [0, n) 走完时层 lvl (≥ L_1min) 已收的行数 (日内特征库推进到 n ⇄ 实盘因子取的末收行同一判据)
 inline constexpr size_t level_closed(size_t lvl, size_t n) {
-  assert(lvl >= L_1min && lvl < LEVEL_COUNT && n <= TRADE_MINUTES_PER_DAY);
+  assert(lvl >= L_1min && lvl < kLevelCount && n <= kTradeMinutesPerDay);
   size_t c = 0;
   for (size_t m = 0; m < n; ++m)
-    if (MINUTE_CLOSE[m].mask >> lvl & 1u)
-      c = MINUTE_CLOSE[m].row[lvl] + size_t{1};
+    if (kMinuteClose[m].mask >> lvl & 1u)
+      c = kMinuteClose[m].row[lvl] + size_t{1};
   return c;
 }
 
 // 层 From (节拍层: L_sec / L_1min) 行 t 末收行的层 (层号 ≥ From), 细 → 粗逐层 f.template operator()<LVL>(该层行);
-// L_1min 及以上查分钟收行表 MINUTE_CLOSE
+// L_1min 及以上查分钟收行表 kMinuteClose
 template <size_t From, class F>
 [[gnu::always_inline]] inline void for_each_close(size_t t, F &&f) {
   static_assert(From == L_sec || From == L_1min, "节拍层只有 L_sec / L_1min");
@@ -326,10 +326,10 @@ template <size_t From, class F>
       return;
     m = L_sec_to_L_1min(t);
   }
-  const MinuteClose &c = MINUTE_CLOSE[m];
+  const MinuteClose &c = kMinuteClose[m];
   [&]<size_t... L>(std::index_sequence<L...>) {
     (((c.mask >> (L_1min + L) & 1u) ? f.template operator()<L_1min + L>(c.row[L_1min + L]) : void()), ...);
-  }(std::make_index_sequence<LEVEL_COUNT - L_1min>{});
+  }(std::make_index_sequence<kLevelCount - L_1min>{});
 }
 
 // 一列特征的全局身份 (库 × 层 × 存储列; 列下标 = 该 (档, 层) 字段表行号): GUI 跨库跨层选择 / 分析请求的列单位.

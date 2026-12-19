@@ -1,10 +1,10 @@
-// Config 页 — 版式见 agent/gui/TaskAgent.hpp; 共享台面 Ui 见 Tabs.hpp
+// Config 页 — 版式见 agent/gui/TaskAgent.hpp; 共享台面 TaskAgentState 见 Tabs.hpp
 #pragma once
 
-namespace agent::gui::tabs {
+namespace agent::gui {
 
-struct Ui;
+struct TaskAgentState;
 
-void RenderTabConfig(Ui &s);
+void render_tab_config(TaskAgentState &s);
 
-} // namespace agent::gui::tabs
+} // namespace agent::gui

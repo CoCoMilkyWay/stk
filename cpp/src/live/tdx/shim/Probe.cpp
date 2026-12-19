@@ -118,7 +118,7 @@ std::string utf8_utf16(const std::string &s) {
 // 解码后不可打印的单字节字符 (C0 / DEL / C1 / NBSP / 软连字符) 转 \xNN
 std::string esc(std::string_view raw, bool utf16 = false) {
   std::string out;
-  for (const uint32_t cp : cps_of(utf16 ? utf16_utf8(raw) : mem::gbk(raw)))
+  for (const uint32_t cp : cps_of(utf16 ? utf16_utf8(raw) : heap::gbk(raw)))
     if (cp < 0x20 || (cp >= 0x7F && cp <= 0xA0) || cp == 0xAD)
       out += strf("\\x%02x", cp);
     else
@@ -157,15 +157,15 @@ std::optional<std::vector<std::string_view>> table_at(std::string_view d, size_t
 }
 
 struct Table {
-  mem::Addr addr;
+  heap::Addr addr;
   long n = 1;
   std::vector<std::string> lines;
 };
 
-std::string tables(const mem::Heap &h) {
+std::string tables(const heap::Heap &h) {
   std::vector<Table> seen;
   std::map<std::pair<std::string, std::string>, size_t> at;
-  h.each([&](mem::Addr lo, std::string_view d) {
+  h.each([&](heap::Addr lo, std::string_view d) {
     for (size_t p = d.find("0|"); p != std::string_view::npos;) {
       size_t end = 0;
       const auto lines = table_at(d, p, end);
@@ -212,7 +212,7 @@ std::string tables(const mem::Heap &h) {
 
 // ---------- 文本 ----------
 
-std::string texts(const mem::Heap &h, const std::vector<std::string> &words) {
+std::string texts(const heap::Heap &h, const std::vector<std::string> &words) {
   struct Pat {
     std::string word;
     bool utf16;
@@ -224,7 +224,7 @@ std::string texts(const mem::Heap &h, const std::vector<std::string> &words) {
     pats.push_back({w, true, utf8_utf16(w)});
   }
   std::string out;
-  h.each([&](mem::Addr lo, std::string_view d) {
+  h.each([&](heap::Addr lo, std::string_view d) {
     for (const Pat &p : pats)
       for (size_t i = d.find(p.bytes); i != std::string_view::npos; i = d.find(p.bytes, i + 1)) {
         const size_t a = std::max(i % 2, i < kContext ? 0 : i - kContext), b = std::min(d.size(), i + p.bytes.size() + kContext);
@@ -252,7 +252,7 @@ std::string where(const Image &p, uint32_t v) {
 }
 
 // 对象 addr 起 n 个字 (4 字节), 每字标去处; 首字是 vtable 时另列其前 slots 个槽
-std::string object(const Image &p, mem::Addr addr, size_t n, size_t slots) {
+std::string object(const Image &p, heap::Addr addr, size_t n, size_t slots) {
   std::string out;
   const std::optional<uint32_t> vt = p.heap->u32(addr);
   need(vt.has_value(), "%#llx 读不到", static_cast<unsigned long long>(addr));
@@ -270,10 +270,10 @@ std::string object(const Image &p, mem::Addr addr, size_t n, size_t slots) {
 
 // 32 位进程堆 (4G 以下) 里存着值 v 的各处: 往前至多 back 字节找首个「落在模块里、有 RTTI 的 vtable」即所在对象,
 // 逐处报 址 / 对象址 / 类 / 字段偏移; 认不出所在对象的只计数
-std::string refs(const mem::Heap &h, const Image &p, uint32_t v, size_t back) {
+std::string refs(const heap::Heap &h, const Image &p, uint32_t v, size_t back) {
   std::string out;
   size_t n = 0, bare = 0;
-  h.each([&](mem::Addr lo, std::string_view d) {
+  h.each([&](heap::Addr lo, std::string_view d) {
     if (lo >= (1ull << 32))
       return;
     for (size_t i = 0; i + 4 <= d.size(); i += 4) {
@@ -311,7 +311,7 @@ int probe(const std::vector<std::string> &a) {
   if (a[0] == "schema") {
     if (!shim::online())
       win::attach();
-    const int pid = mem::find_pid();
+    const int pid = heap::find_pid();
     need(pid != 0, "找不到 tdxw.exe 进程");
     const Schema s = schema(pid);
     std::printf("%s: 字段 %zu · 功能 %zu\n", s.file.c_str(), s.fields.size(), s.funcs.size());
@@ -329,10 +329,10 @@ int probe(const std::vector<std::string> &a) {
     }
     return 0;
   }
-  const mem::HeapP h = mem::attach();
+  const heap::HeapP h = heap::attach();
   if (a[0] == "class") {
     const Image p(h);
-    for (const mem::Addr vt : p.vtables(a[1]))
+    for (const heap::Addr vt : p.vtables(a[1]))
       std::printf("0x%08llx  %s\n", static_cast<unsigned long long>(vt), p.at(vt).c_str());
     return 0;
   }

@@ -318,7 +318,7 @@ void add_points(data::fundamental::Scan &scan, Part<EventAcc> &out, const PointS
 
 // id 空间 = A 轴 + cn_stock_basic_info 里新见的代码 (升序追加在尾)
 std::vector<std::string> codes_of(const Catalog &cat) {
-  const AssetAxis &axis = asset_axis();
+  const data::fundamental::AssetAxis &axis = data::fundamental::asset_axis();
   std::vector<std::string> codes;
   codes.reserve(axis.size());
   for (std::size_t g = 0; g < axis.size(); ++g)

@@ -46,13 +46,13 @@ struct SharedData;
 namespace features::app::analysis {
 
 // ---- 共用常量 ----
-inline constexpr size_t kDaysPerBatch = 8;                                  // 段是流式维度: 首帧 = 一批的 IO + 计算
-inline constexpr size_t kBatchRows = kDaysPerBatch * TRADE_MINUTES_PER_DAY; // 一批每 (资产, 列) 行预算
-inline constexpr size_t kAssetBlock = 64;                                   // 资产抢块粒度
-inline constexpr size_t kDrawAssets = 512;                                  // PDF 折线绘制子集 (纯 UI 顶点预算, 计算恒为全资产)
-inline constexpr size_t kMinAssetSamples = 100;                             // 资产 PDF 成线的最少样本
-inline constexpr size_t kAssetKllCapacity = 256;                            // 每资产 sketch (精度换内存)
-inline constexpr size_t kAssetKllResolution = 128;                          // 资产 PDF 网格 (细线 128 点足够)
+inline constexpr size_t kDaysPerBatch = 8;                                // 段是流式维度: 首帧 = 一批的 IO + 计算
+inline constexpr size_t kBatchRows = kDaysPerBatch * kTradeMinutesPerDay; // 一批每 (资产, 列) 行预算
+inline constexpr size_t kAssetBlock = 64;                                 // 资产抢块粒度
+inline constexpr size_t kDrawAssets = 512;                                // PDF 折线绘制子集 (纯 UI 顶点预算, 计算恒为全资产)
+inline constexpr size_t kMinAssetSamples = 100;                           // 资产 PDF 成线的最少样本
+inline constexpr size_t kAssetKllCapacity = 256;                          // 每资产 sketch (精度换内存)
+inline constexpr size_t kAssetKllResolution = 128;                        // 资产 PDF 网格 (细线 128 点足够)
 
 // 一批段数: 每 (资产, 列) ≤ kBatchRows 行 (L_sec 1 段, 其余 kDaysPerBatch 段)
 inline constexpr size_t batch_segs(size_t lvl) { return std::clamp<size_t>(kBatchRows / store::seg_rows(lvl), 1, kDaysPerBatch); }
@@ -99,7 +99,7 @@ inline size_t asset_threads(size_t A) { return threads_for(n_asset_blocks(A)); }
 template <class Fn>
 void run_assets(base::exec::ForkJoin &ex, size_t A, const std::atomic<bool> &cancel, Fn &&fn) {
   run_phase(ex, n_asset_blocks(A), cancel, [&](size_t blk, size_t tid) {
-    TraceN("AssetBlock");
+    TRACE_N("AssetBlock");
     for (size_t a = blk * kAssetBlock, a1 = std::min(a + kAssetBlock, A); a < a1; ++a)
       fn(a, tid);
   });
@@ -112,7 +112,7 @@ void reduce_tree(base::exec::ForkJoin &ex, std::vector<Shard> &shards) {
   for (size_t step = 1; step < n; step <<= 1) {
     const size_t pairs = (n - step + 2 * step - 1) / (2 * step); // dst = 0, 2·step, 4·step, … 且 dst + step < n
     ex.tasks(static_cast<int>(pairs), [&](int k, int) {
-      TraceN("Reduce");
+      TRACE_N("Reduce");
       Shard &dst = shards[2 * step * static_cast<size_t>(k)];
       Shard &src = shards[2 * step * static_cast<size_t>(k) + step];
       dst.merge_from(src);
@@ -134,7 +134,7 @@ auto seg_loader(const store::Readers &rd, const store::ReadPlan &rp, const store
 // staging 与快照短锁整体互换 (中间没有空态; 换回来的上一份下批整体覆写), in_lock() 在同一锁内补写; 再推进度 n
 template <class Snap, class Fn>
 void publish_swap(base::Published &p, Snap &snap, Snap &staging, size_t n, Fn &&in_lock) {
-  TraceN("Publish");
+  TRACE_N("Publish");
   p.edit(
       [&] {
         std::swap(snap, staging);

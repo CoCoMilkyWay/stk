@@ -9,7 +9,7 @@
 #include "base/Epoch.hpp"
 #include "base/Hash.hpp"
 #include "data/asset/Concept.hpp"      // concepts
-#include "data/fundamental/Derive.hpp" // SW2021_L1_COUNT / NAMES
+#include "data/fundamental/Derive.hpp" // kSw2021L1Count / NAMES
 #include "features/pool/Select.hpp"    // pool::Picks / Strip
 #include "features/store/Lib.hpp"      // pool_count / pool_def / kAllAPool / PoolMask
 #include "rule/Members.hpp"
@@ -32,8 +32,8 @@ enum BasketGroup : int { kGroupPool,
                          kGroupInd,
                          kGroupConcept };
 inline constexpr int kBasketGroups = 3;
-inline constexpr size_t kIndBaskets = data::fundamental::SW2021_L1_COUNT - 1; // ind_l1 1..; 0 = 未知 (不在市)
-inline constexpr PoolId kBasketBase = store::kAllAPool[kWeightEq];            // 行业 / 概念篮子的母集
+inline constexpr size_t kIndBaskets = data::fundamental::kSw2021L1Count - 1; // ind_l1 1..; 0 = 未知 (不在市)
+inline constexpr PoolId kBasketBase = store::kAllAPool[kWeightEq];           // 行业 / 概念篮子的母集
 
 class BasketTable {
 public:
@@ -160,7 +160,7 @@ inline BasketTable::BasketTable() {
     std::snprintf(s, sizeof(s), "sw%02zu", k + 1);
     const size_t b = at(kGroupInd, k);
     key_[b] = fnv(base, s);
-    code_[b] = s, stem_[b] = data::fundamental::SW2021_L1_NAMES[k + 1];
+    code_[b] = s, stem_[b] = data::fundamental::kSw2021L1Names[k + 1];
   }
   for (size_t k = 0; k < NC; ++k) {
     const size_t b = at(kGroupConcept, k);

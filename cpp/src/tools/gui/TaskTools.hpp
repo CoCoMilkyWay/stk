@@ -4,5 +4,5 @@ struct TaskHandle;
 }
 
 namespace tools::gui {
-kit::TaskHandle CreateToolsTask();
+kit::TaskHandle create_tools_task();
 }

@@ -9,7 +9,7 @@ namespace agent::app {
 
 using namespace docs;
 
-ResPtr DocReports(const Call &c, Bay &) {
+ResPtr run_doc_reports(const Call &c, Bay &) {
   const Lib &L = lib();
   List ls(c, Mode::DocReports, "篇", L.docs);
   std::vector<size_t> hit = ls.mt.hits;
@@ -44,7 +44,7 @@ ResPtr DocReports(const Call &c, Bay &) {
   for (const char *v : {"高", "中", "低"})
     if (value.count(v))
       vs += (vs.empty() ? "" : " · ") + std::string(v) + " " + std::to_string(value[v]);
-  R.pg.h3("版图").h4("阶段 → 流派").bullets({How({"篇数; 一篇可落多处"})}).table(std::move(tree));
+  R.pg.h3("版图").h4("阶段 → 流派").bullets({how_of({"篇数; 一篇可落多处"})}).table(std::move(tree));
   R.pg.h4("分布").table({{"维度", "分布"}, {{"机构", ranked_text(ranked(broker), 3)}, {"年份", ys}, {"价值", vs}}});
 
   std::stable_sort(hit.begin(), hit.end(), [&](size_t a, size_t b) {
@@ -67,12 +67,14 @@ ResPtr DocReports(const Call &c, Bay &) {
   return res;
 }
 
-Draw SampleDocReports(Feed &p) {
+template <>
+Draw sample<Mode::DocReports>(Feed &p) {
   static const char *kWords[] = {"订单流", "反转", "动量", "流动性", "高频", "分钟", "撤单"};
   return {.tool = Tool::DocReports, .args = {{"query", kWords[p.below(7)]}, {"n", 3 + p.below(5)}}};
 }
 
 // 各条件都不在研报里 (放宽也零命中)
-Draw SampleDocNone(Feed &) { return {.tool = Tool::DocReports, .args = {{"query", "生存分析 寿命 量子退火"}}}; }
+template <>
+Draw sample<Mode::DocNone>(Feed &) { return {.tool = Tool::DocReports, .args = {{"query", "生存分析 寿命 量子退火"}}}; }
 
 } // namespace agent::app

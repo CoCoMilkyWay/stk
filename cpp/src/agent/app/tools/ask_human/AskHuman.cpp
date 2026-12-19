@@ -61,16 +61,16 @@ void AskRes::redo() {
 json AskRes::save() const { return {{"picks", asked.picks}, {"note", asked.note}}; }
 
 ResPtr AskRes::load(const Call &c, const json &j, Seat &) {
-  auto q = std::make_shared<AskRes>(QuestionsOf(c));
+  auto q = std::make_shared<AskRes>(questions_of(c));
   j.at("picks").get_to(q->asked.picks);
   j.at("note").get_to(q->asked.note);
   assert(q->asked.picks.size() == q->asked.qs.size());
   return q;
 }
 
-ResPtr AskHuman(const Call &c, Seat &) { return std::make_shared<AskRes>(QuestionsOf(c)); }
+ResPtr run_ask_human(const Call &c, Seat &) { return std::make_shared<AskRes>(questions_of(c)); }
 
-void AutoAnswer(Asked &a) {
+void auto_answer(Asked &a) {
   for (size_t i = 0; i < a.qs.size(); ++i) {
     const Question &q = a.qs[i];
     Pick &p = a.picks[i];
@@ -86,7 +86,8 @@ void AutoAnswer(Asked &a) {
   a.note = "先把已试最好的候选弄清楚, 再考虑新方向";
 }
 
-Draw SampleAskAnswered(Feed &p) {
+template <>
+Draw sample<Mode::AskAnswered>(Feed &p) {
   return {.tool = Tool::AskHuman,
           .args = {{"questions",
                     json::array({{{"prompt", "从哪个方向起步?"}, {"options", json::array({"接着做已试最好的候选", "新起一个 " + p.leaf() + " 方向", "先查研报再定"})}, {"recommended", json::array({0})}},
@@ -94,6 +95,7 @@ Draw SampleAskAnswered(Feed &p) {
 }
 
 // 没做成只由研究员取消落出: 取材同已答 (输出样例自动作答, 记 "造不出")
-Draw SampleAskFail(Feed &p) { return SampleAskAnswered(p); }
+template <>
+Draw sample<Mode::AskFail>(Feed &p) { return sample<Mode::AskAnswered>(p); }
 
 } // namespace agent::app

@@ -4,7 +4,7 @@
 
 namespace agent::app {
 
-ResPtr FindTried(const Call &c, Seat &s) {
+ResPtr run_find_tried(const Call &c, Seat &s) {
   std::vector<const Result *> vis;
   for (const Result &r : s.desk.results())
     if (r.visible)
@@ -22,7 +22,7 @@ ResPtr FindTried(const Call &c, Seat &s) {
   for (const Result *x : ls.page(rows)) {
     const Result &r = *x;
     const Weight *w = r.best();
-    const Weight *g = GateWeight(s.gate, r);
+    const Weight *g = gate_weight(s.gate, r);
     std::vector<std::string> miss;
     if (g && g->mono < s.gate.min)
       miss.emplace_back("全期 mono");
@@ -42,6 +42,7 @@ ResPtr FindTried(const Call &c, Seat &s) {
   return res;
 }
 
-Draw SampleFindTried(Feed &p) { return {.tool = Tool::FindTried, .args = {{"n", 3 + p.below(8)}}}; }
+template <>
+Draw sample<Mode::FindTried>(Feed &p) { return {.tool = Tool::FindTried, .args = {{"n", 3 + p.below(8)}}}; }
 
 } // namespace agent::app

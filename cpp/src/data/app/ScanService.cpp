@@ -16,7 +16,7 @@ constexpr unsigned kScanThreads = 24;
 
 ScanService::ScanService(state::SharedData &data)
     : data_(data) {
-  Start();
+  start();
 }
 
 bool ScanService::run(ScanRequest &req) {

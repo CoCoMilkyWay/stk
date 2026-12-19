@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Stat 评估算子的 CPU 后端 (factor::cpu::stat; 语义契约见 factor/stat/Contract.hpp, 行核见 stat/Host.hpp)
+// Stat 评估算子的 CPU 后端 (factor::stat::cpu; 语义契约见 factor/stat/Contract.hpp, 行核见 stat/Host.hpp)
 // =============================================================================
 //   定位: 无 GPU 时的评估路径, 与 GPU 后端对拍 (无 golden, 两边必须 match). 不 include Gpu.cuh.
 //   【分层】算子 = 行核 (Host.hpp) + 流程 (本文件), 无线程 / 无分配 / 无所有权; 谁出线程由 Exec 定 (base/Exec.hpp).
@@ -27,7 +27,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace factor::cpu::stat {
+namespace factor::stat::cpu {
 
 using factor::stat::Batch;
 using factor::stat::HoldStat;
@@ -157,4 +157,4 @@ inline void run_batch(Exec &ex, const Batch &B, const uint8_t *g, const Mode &m,
     run(ex, B.x[c], g, m, s, L, rx, w, day + c * H * D, DropRows{});
 }
 
-} // namespace factor::cpu::stat
+} // namespace factor::stat::cpu

@@ -24,7 +24,7 @@ int attach() {
   static std::mutex mu;
   static int pid = 0;
   std::lock_guard lk(mu);
-  const int p = mem::find_pid();
+  const int p = heap::find_pid();
   need(p != 0, "找不到 tdxw.exe 进程");
   if (p != pid) {
     shim::reset();

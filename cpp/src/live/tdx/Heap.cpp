@@ -22,7 +22,7 @@
 
 namespace fs = std::filesystem;
 
-namespace live::tdx::mem {
+namespace live::tdx::heap {
 
 namespace {
 
@@ -202,4 +202,4 @@ std::string gbk(std::string_view raw) {
   return out;
 }
 
-} // namespace live::tdx::mem
+} // namespace live::tdx::heap

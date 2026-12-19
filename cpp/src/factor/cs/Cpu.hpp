@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// CS 算子的挖掘 CPU 后端 (factor::cpu::cs, OP_CS* 全 16 个; 语义契约见 factor/Contract.hpp)
+// CS 算子的挖掘 CPU 后端 (factor::cs::cpu, OP_CS* 全 16 个; 语义契约见 factor/Contract.hpp)
 // =============================================================================
 //   定位: 因子挖掘无 GPU 时的 fallback —— 整张量批量直算, 吞吐必须 ≥ stream.
 //   独立第二实现: 除 Contract.hpp (共享数学件: mk/spread/den_ok/pct_of/probit/q_rank/bucket_of) 外
@@ -40,7 +40,7 @@
 #include "math/Rank.hpp"
 #include "rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
 
-namespace factor::cpu::cs {
+namespace factor::cs::cpu {
 
 namespace detail {
 
@@ -484,8 +484,8 @@ struct CsGroupMean { // y = 组 id (行业等); 组均值广播到组员 (无组
     }
   }
   static auto carve(Bump &b, const Call &c) {
-    constexpr size_t GS = kMaxGroup + 1;
-    return std::tuple{b.take<int>(static_cast<size_t>(c.A)), b.take<int>(GS + 1), b.take<double>(GS + 1), b.take<double>(GS)};
+    constexpr size_t kGs = kMaxGroup + 1;
+    return std::tuple{b.take<int>(static_cast<size_t>(c.A)), b.take<int>(kGs + 1), b.take<double>(kGs + 1), b.take<double>(kGs)};
   }
   CP_SCRATCH
   CP_SIG {
@@ -495,21 +495,21 @@ struct CsGroupMean { // y = 组 id (行业等); 组均值广播到组员 (无组
     for (int t = rg.lo; t < rg.hi; ++t) {
       const size_t r = static_cast<size_t>(t) * A;
       const int G = detail::scan_gid(yv + r, ym + r, A, gq);
-      const size_t GS = static_cast<size_t>(G) + 1; // 槽 G = 无组
-      std::fill_n(s, GS + 1, 0.0);                  // 末位 = 不参与者的汇集槽, 让散加无分支 (散加本身天然标量)
-      std::fill_n(cn, GS + 1, 0);
+      const size_t kGs = static_cast<size_t>(G) + 1; // 槽 G = 无组
+      std::fill_n(s, kGs + 1, 0.0);                  // 末位 = 不参与者的汇集槽, 让散加无分支 (散加本身天然标量)
+      std::fill_n(cn, kGs + 1, 0);
       for (int a = 0; a < A; ++a) {
         const bool ok = gq[a] != -1 && xm[r + a] && g[r + a];
-        const int q = ok ? detail::slot(gq[a], G) : static_cast<int>(GS);
+        const int q = ok ? detail::slot(gq[a], G) : static_cast<int>(kGs);
         s[q] += ok ? static_cast<double>(xv[r + a]) : 0.0;
         cn[q] += ok;
       }
       double sa = 0.0; // 全池 (回退; 含无组槽)
       int na = 0;
-      for (size_t q = 0; q < GS; ++q)
+      for (size_t q = 0; q < kGs; ++q)
         sa += s[q], na += cn[q];
-      const double ma = sa / std::max(na, 1);     // 全池也空 → 0
-      FACTOR_COLS for (size_t q = 0; q < GS; ++q) // 除法按组做 G 次, 不按资产做 A 次; 无组槽恒 = 全池
+      const double ma = sa / std::max(na, 1);      // 全池也空 → 0
+      FACTOR_COLS for (size_t q = 0; q < kGs; ++q) // 除法按组做 G 次, 不按资产做 A 次; 无组槽恒 = 全池
           mean[q] = q < static_cast<size_t>(G) && cn[q] >= 1 ? s[q] / cn[q] : ma;
       gather(gq, mean, xm + r, ov + r, om + r, A, G);
     }
@@ -597,10 +597,10 @@ struct CsGroupResid { // FWL: 按 z 分组, x/y 组内 demean 后 x 对 y 回归
     sxy = axy, syy = ayy, n = an;
   }
   static auto carve(Bump &b, const Call &c) {
-    constexpr size_t GS = kMaxGroup + 1;
+    constexpr size_t kGs = kMaxGroup + 1;
     const size_t A = static_cast<size_t>(c.A);
-    return std::tuple{b.take<int>(A), b.take<int>(GS), b.take<double>(GS), b.take<double>(GS), b.take<double>(GS), b.take<double>(GS),
-                      b.take<double>(A), b.take<double>(A), b.take<float>(GS), b.take<float>(GS)};
+    return std::tuple{b.take<int>(A), b.take<int>(kGs), b.take<double>(kGs), b.take<double>(kGs), b.take<double>(kGs), b.take<double>(kGs),
+                      b.take<double>(A), b.take<double>(A), b.take<float>(kGs), b.take<float>(kGs)};
   }
   CP_SCRATCH
   CP_SIG {
@@ -610,12 +610,12 @@ struct CsGroupResid { // FWL: 按 z 分组, x/y 组内 demean 后 x 对 y 回归
     for (int t = rg.lo; t < rg.hi; ++t) {
       const size_t r = static_cast<size_t>(t) * A;
       const int G = detail::scan_gid(zv + r, zm + r, A, gq);
-      const size_t GS = static_cast<size_t>(G) + 1; // 槽 G = 无组
-      std::fill_n(sx, GS, 0.0);
-      std::fill_n(sy, GS, 0.0);
-      std::fill_n(cn, GS, 0);
-      std::fill_n(lo, GS, 0.f);
-      std::fill_n(hi, GS, 0.f);
+      const size_t kGs = static_cast<size_t>(G) + 1; // 槽 G = 无组
+      std::fill_n(sx, kGs, 0.0);
+      std::fill_n(sy, kGs, 0.0);
+      std::fill_n(cn, kGs, 0);
+      std::fill_n(lo, kGs, 0.f);
+      std::fill_n(hi, kGs, 0.f);
       double sxa = 0.0, sya = 0.0; // 全池 (回退; 含无组槽)
       int na = 0;
       for (int a = 0; a < A; ++a) { // 参与 = xm && ym && 组 id 格有效; gq 改写成槽号, 不参与者置 −1; 只有池内参与者进槽统计 (散加, 天然标量)
@@ -638,7 +638,7 @@ struct CsGroupResid { // FWL: 按 z 分组, x/y 组内 demean 后 x 对 y 回归
       }
       bool any_spread = false;
       const double mxa = sxa / std::max(na, 1), mya = sya / std::max(na, 1);
-      for (size_t q = 0; q < GS; ++q) { // 组均值按组算 G 次, 不逐元素除; 无组槽恒 = 全池
+      for (size_t q = 0; q < kGs; ++q) { // 组均值按组算 G 次, 不逐元素除; 无组槽恒 = 全池
         any_spread = any_spread || (cn[q] >= 1 && spread(lo[q], hi[q]));
         const bool own = q < static_cast<size_t>(G) && cn[q] >= 1;
         mx[q] = own ? sx[q] / cn[q] : mxa;
@@ -779,4 +779,4 @@ struct CsLinRankRoll { // xs[0..n) 特征元, xs[n] = h 持有期做多标签 (C
 #undef CP_SCRATCH
 #undef CP_SIG
 
-} // namespace factor::cpu::cs
+} // namespace factor::cs::cpu

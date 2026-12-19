@@ -3,7 +3,7 @@
 #include "base/Exec.hpp"
 #include "base/Hash.hpp"
 #include "data/fundamental/Axis.hpp"
-#include "features/TimeIndex.hpp" // Clock_to_L_sec
+#include "features/TimeIndex.hpp" // clock_to_L_sec
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
 #include "math/Lsq.hpp"
@@ -48,7 +48,7 @@ struct Bar {
   features::store::Reader::DayColumns dc, rc; // 直读: kDayCols + kLimCols ⇄ kRowCols
   double mret = kNaN;
 
-  explicit Bar(const features::store::Lib &l) : lib(l), rd(l), sub(asset_axis().size(), ~0u) {
+  explicit Bar(const features::store::Lib &l) : lib(l), rd(l), sub(data::fundamental::asset_axis().size(), ~0u) {
     for (size_t s = 0; s < lib.axis.size(); ++s)
       sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
     std::vector<size_t> day_f = features::level_cols(features::TierId::Bar, features::L_1day, kDayCols);
@@ -90,7 +90,7 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || a == ~0u)
     return std::nullopt;
   const double mid = r.mid, n_tick = std::rint((r.ask1 - r.bid1) / kTick), h = (r.ask1 - r.bid1) / (2.0 * mid);
-  const size_t s = features::Clock_to_L_sec(r.clock), t = row_at(s);
+  const size_t s = features::clock_to_L_sec(r.clock), t = row_at(s);
   float dy[kDayN], rw[kRowN];
   for (size_t i = 0; i < kDayN; ++i)
     dy[i] = b.dc.at(0, i, a);

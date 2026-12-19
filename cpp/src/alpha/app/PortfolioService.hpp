@@ -1,5 +1,5 @@
 // PortfolioService — 因子组合回测与行情两侧 (篮子 + 个股) 账本:
-//   纯计算核: EvalPortfolioGroup (同域因子共享森林出 G20 多头账) ↔ EvalBasketLedgers (all 日层一趟出篮子账 + 个股账)
+//   纯计算核: eval_portfolio_group (同域因子共享森林出 G20 多头账) ↔ eval_basket_ledgers (all 日层一趟出篮子账 + 个股账)
 //   薄线程壳: PortfolioService (FactorWorker<PortfolioService, PortfolioRequest>): 内存留存 (Lru) → 盘上缓存 (<库>/cache/ledger/, 戳对得上即读, 见 .cpp) → 余下的才算, 算成即落盘;
 //     重开程序 / 进程内重启后 NAV 的账线读盘即得 (库没续算、成本模型没重训时不重算); Recompute (reload) 不读盘
 #pragma once
@@ -50,7 +50,7 @@ struct PortfolioRequest {
   bool reload = false;
   std::string sig() const;
 };
-void MakePortfolioRequest(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
+void make_portfolio_request(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
 
 // ---- 账与结果 (账列与核 Ledger 见 alpha/engine/Ledger.hpp) ----
 struct PortfolioLedger : engine::Ledger {
@@ -94,17 +94,17 @@ struct PortfolioResult {
 };
 
 // 纯计算核: 同评估域因子共享一张森林 ↔ 行情两侧账一趟算出
-engine::Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, engine::Lease &F,
-                              const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
-engine::Rc EvalBasketLedgers(const BasketTask &t, engine::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
+engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::Lease &F,
+                                const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
+engine::Rc eval_basket_ledgers(const BasketTask &t, engine::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
 
 class PortfolioService : public FactorWorker<PortfolioService, PortfolioRequest> {
   friend base::Service<PortfolioService, PortfolioRequest>;
 
 public:
   static constexpr const char *kName = "PortfolioWorker";
-  PortfolioService() : FactorWorker(engine::Prio::Interactive) { Start(); }
-  ~PortfolioService() { Stop(); }
+  PortfolioService() : FactorWorker(engine::Prio::Interactive) { start(); }
+  ~PortfolioService() { stop(); }
 
   PortfolioResult result;
   uint64_t result_gen = 0;

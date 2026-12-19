@@ -29,11 +29,11 @@ struct PortfolioEntry {
   double out() const { return 1 - (1 - in()) * (1 - factor::stat::buf_n(n) / 2); } // 实盘出线: 池内前 out
   auto operator<=>(const PortfolioEntry &) const = default;
 };
-std::vector<std::string> ListPortfolios();
-std::vector<PortfolioEntry> LoadPortfolio(const std::string &name);
-void SavePortfolio(const std::string &name, const std::vector<PortfolioEntry> &es);
-bool RenamePortfolio(const std::string &from, const std::string &to);
-void DeletePortfolio(const std::string &name);
+std::vector<std::string> list_portfolios();
+std::vector<PortfolioEntry> load_portfolio(const std::string &name);
+void save_portfolio(const std::string &name, const std::vector<PortfolioEntry> &es);
+bool rename_portfolio(const std::string &from, const std::string &to);
+void delete_portfolio(const std::string &name);
 
 // ---- 解析与请求 ----
 struct PortfolioItem {
@@ -50,6 +50,6 @@ struct PortfolioItem {
   auto operator<=>(const PortfolioItem &) const = default;
 };
 // 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); stat 取该权重 Run 的统计
-void ResolvePortfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
+void resolve_portfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
 
 } // namespace alpha::engine

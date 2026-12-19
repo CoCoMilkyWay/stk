@@ -36,7 +36,7 @@ const Weight *Result::best() const {
                                                                : &ws.front();
 }
 
-std::string Fills(const std::string &tmpl_canon, const std::string &expr_canon) {
+std::string fills_of(const std::string &tmpl_canon, const std::string &expr_canon) {
   const std::string whole = "`" + expr_canon + "`";
   const std::string tmpl = factor::expr::expand_text(tmpl_canon), expr = factor::expr::expand_text(expr_canon); // 复用的各处展开, 参数逐处对齐
   std::string s;
@@ -78,32 +78,32 @@ std::string Fills(const std::string &tmpl_canon, const std::string &expr_canon) 
   return s.empty() ? "(即模板)" : s;
 }
 
-std::string SignLine(const Result &r) {
+std::string sign_line(const Result &r) {
   const Weight *w = r.best();
   return w ? std::string("符号: ") + sign_cn(*w) : std::string();
 }
 
-std::string Brief(const Result &r) {
+std::string brief_of(const Result &r) {
   if (r.verdict == Verdict::Weights)
     return std::to_string(r.ws.size()) + " 个权重, 最佳 " + weight_line(*r.best());
   return std::string(def(r.verdict).cn) + (r.error.empty() ? "" : ": " + r.error);
 }
 
-std::string Detail(const Result &r) {
+std::string detail_of(const Result &r) {
   if (!r.visible && r.verdict != Verdict::Unstaged && r.verdict != Verdict::Broken)
     return "- 统计不在当前评估期上 (不可比), 不作数\n";
   if (r.verdict == Verdict::Null)
     return "- Search 无权重 (没有一个参数点算得出该持有期的滚动窗)\n";
   if (r.verdict != Verdict::Weights)
-    return "- " + Brief(r) + "\n";
+    return "- " + brief_of(r) + "\n";
   const bool neg = factor::expr::negated(r.best()->expr);
-  std::string s = "- " + SignLine(r) + "\n";
+  std::string s = "- " + sign_line(r) + "\n";
   for (const Weight &w : r.ws)
-    s += "- 权重 " + Fills(r.tmpl, w.expr) + (factor::expr::negated(w.expr) == neg ? "" : std::string(" (符号 ") + sign_cn(w) + ")") + ": " + weight_line(w) + "\n";
+    s += "- 权重 " + fills_of(r.tmpl, w.expr) + (factor::expr::negated(w.expr) == neg ? "" : std::string(" (符号 ") + sign_cn(w) + ")") + ": " + weight_line(w) + "\n";
   return s;
 }
 
-const Weight *GateWeight(const Gate &g, const Result &r) {
+const Weight *gate_weight(const Gate &g, const Result &r) {
   const auto it = std::ranges::find_if(r.ws, [&](const Weight &w) { return g.pass(w); });
   return it != r.ws.end() ? &*it : r.best();
 }
@@ -138,21 +138,21 @@ double Sweep::mean(double Perf::*f) const {
   return pts.empty() ? NAN : s / static_cast<double>(pts.size());
 }
 
-std::string GateCmp(const Gate &g, const Result &r) {
-  const Weight *w = GateWeight(g, r);
+std::string gate_cmp(const Gate &g, const Result &r) {
+  const Weight *w = gate_weight(g, r);
   if (!w)
     return "本持有期无权重";
   return std::string(kGateName) + " " + text::r3(w->mono) + (w->mono >= g.min ? " ≥ " : " < ") + "门槛 " + text::num(g.min) + " · 年换手 " + text::fmt("%.0f", w->turn) + " 倍" +
          (w->turn < g.turn ? " < " : " ≥ ") + "上限 " + text::num(g.turn);
 }
 
-std::string GateMiss(const Gate &g, const Result &r) {
+std::string gate_miss(const Gate &g, const Result &r) {
   if (r.verdict == Verdict::Broken)
     return std::string(def(r.verdict).cn) + ": " + r.error;
-  const Weight *w = GateWeight(g, r);
+  const Weight *w = gate_weight(g, r);
   if (w && g.pass(*w))
     return {};
-  return w ? "未达入库门槛: " + GateCmp(g, r) : "本持有期无权重";
+  return w ? "未达入库门槛: " + gate_cmp(g, r) : "本持有期无权重";
 }
 
 } // namespace agent::app

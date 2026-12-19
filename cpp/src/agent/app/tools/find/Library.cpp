@@ -4,7 +4,7 @@
 
 namespace agent::app {
 
-ResPtr FindLibrary(const Call &c, Seat &s) {
+ResPtr run_find_library(const Call &c, Seat &s) {
   std::vector<const Result *> vis;
   for (const Result &r : s.desk.library())
     if (r.visible)
@@ -31,6 +31,7 @@ ResPtr FindLibrary(const Call &c, Seat &s) {
   return res;
 }
 
-Draw SampleFindLibrary(Feed &p) { return {.tool = Tool::FindLibrary, .args = {{"n", 2 + p.below(8)}}}; }
+template <>
+Draw sample<Mode::FindLibrary>(Feed &p) { return {.tool = Tool::FindLibrary, .args = {{"n", 2 + p.below(8)}}}; }
 
 } // namespace agent::app

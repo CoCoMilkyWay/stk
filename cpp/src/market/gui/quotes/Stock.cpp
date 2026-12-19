@@ -6,7 +6,7 @@
 #include "kit/Columns.hpp"
 #include "kit/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
 #include "kit/Kit.hpp"     // 面板 / 表格样式 / button_bar
-#include "kit/Task.hpp"    // StatusColor (状态行进度条 / 更新格)
+#include "kit/Task.hpp"    // status_color (状态行进度条 / 更新格)
 #include "market/gui/quotes/Common.hpp"
 
 #include "imgui.h"
@@ -496,7 +496,7 @@ void header(const char *title, const Source &src, const char *note) {
 // ---- 状态行 (个股图 / 叠加图同一条): 此刻 (本机时刻) + 进度条 (各路在取的与价格库在做的合计) + 盘口快照的出口 (直连 / 代理 + 已用);
 //      悬停 = 一张表: 行 = 交易所 (A 股一行, 外盘按所名), 列 = 快照 + 各级 K; 表下另列价格库 (在做 / 用不了) 与日内特征库 (features/intraday/Status.hpp);
 //      点击 = 同一张表常驻 (点外面即收; 格上悬停 = 该格的来源与读法), 表上一个刷新 = 两路快照即刻重试;
-//      色一律全局色表 (StatusColor), 表格 / 进度条同一口径: 绿 = 齐 / 紫 = 在取 / 黄 = 缺 / 红 = 失败 · 停滞 / 灰 = 不取 · 无此级 · 未到 ----
+//      色一律全局色表 (status_color), 表格 / 进度条同一口径: 绿 = 齐 / 紫 = 在取 / 黄 = 缺 / 红 = 失败 · 停滞 / 灰 = 不取 · 无此级 · 未到 ----
 constexpr const char *kRouteColName[kRouteCols] = {"1分", "5分", "15分", "30分", "60分", "日"};
 // 一格的状态: 色 + 字
 struct Mark {
@@ -555,7 +555,7 @@ Mark ip_mark(const IpStatus &ip) {
 }
 // 表格一格的底色 (色晕): 色淡铺
 void cell_bg(state::TaskStatus::Kind k) {
-  const ImVec4 c = kit::StatusColor(k);
+  const ImVec4 c = kit::status_color(k);
   ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.22f)));
 }
 void ip_tip() {
@@ -572,7 +572,7 @@ void ip_line(const IpStatus &ip) {
     if (k == state::TaskStatus::Kind::Muted)
       ImGui::TextDisabled("%s", s.c_str());
     else
-      ImGui::TextColored(kit::StatusColor(k), "%s", s.c_str());
+      ImGui::TextColored(kit::status_color(k), "%s", s.c_str());
   };
   constexpr state::TaskStatus::Kind M = state::TaskStatus::Kind::Muted;
   ImGui::BeginGroup();
@@ -604,7 +604,7 @@ void ip_legend() {
   for (const auto &[k, name] : {std::pair(state::TaskStatus::Kind::Busy, "代理"), std::pair(state::TaskStatus::Kind::Ready, "直连"), std::pair(state::TaskStatus::Kind::Warn, "无出口")}) {
     ImGui::SameLine(0, 8);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec4 c = kit::StatusColor(k);
+    const ImVec4 c = kit::status_color(k);
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x, p.y + h * 0.15f), ImVec2(p.x + h * 0.7f, p.y + h * 0.85f), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.5f)), 2.f);
     ImGui::Dummy(ImVec2(h * 0.7f, h));
     ImGui::SameLine(0, 4);
@@ -632,7 +632,7 @@ void route_table(const Frame &f) {
     kit::head_row();
     const auto cell = [](const Mark &m) { // 居中一格
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(m.text.c_str()).x) * 0.5f);
-      ImGui::TextColored(kit::StatusColor(m.kind), "%s", m.text.c_str());
+      ImGui::TextColored(kit::status_color(m.kind), "%s", m.text.c_str());
     };
     for (int r = 0; r < kRoutes; ++r) {
       const RouteStatus &s = f.route[static_cast<size_t>(r)];
@@ -659,9 +659,9 @@ void route_table(const Frame &f) {
   }
   ip_legend();
   if (!f.lack.empty())
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "价格库用不了: %s", f.lack.c_str());
   else if (!f.lib.idle || !f.view)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "%s", f.lib.idle ? "价格库待发布…" : f.lib.text().c_str());
   live_lines();
   ip_line(f.ip); // 出网 (最下): 代理池
 }
@@ -737,13 +737,13 @@ void status_line(app::MarketHub &mk, bool after) {
   if (!f.lib.idle && f.lib.total)
     done += static_cast<double>(f.lib.done), total += static_cast<double>(f.lib.total);
   ImGui::BeginGroup();
-  ImGui::TextColored(kit::StatusColor(bad ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Muted), "%s", base::hms(base::local_now().sec).c_str());
+  ImGui::TextColored(kit::status_color(bad ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Muted), "%s", base::hms(base::local_now().sec).c_str());
   ImGui::SameLine(0, 6);
   const float h = ImGui::GetTextLineHeight(), w = ImGui::CalcTextSize("00:00:00").x, bh = std::floor(h * 0.4f);
   const ImVec2 p = ImGui::GetCursorScreenPos(), p0(p.x, p.y + std::floor((h - bh) * 0.5f));
-  const ImVec4 k = kit::StatusColor(bad ? state::TaskStatus::Kind::Error : lack    ? state::TaskStatus::Kind::Warn
-                                                                       : total > 0 ? state::TaskStatus::Kind::Busy
-                                                                                   : state::TaskStatus::Kind::Ready);
+  const ImVec4 k = kit::status_color(bad ? state::TaskStatus::Kind::Error : lack    ? state::TaskStatus::Kind::Warn
+                                                                        : total > 0 ? state::TaskStatus::Kind::Busy
+                                                                                    : state::TaskStatus::Kind::Ready);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.15f)), bh * 0.5f);
   dl->AddRectFilled(p0, ImVec2(p0.x + w * static_cast<float>(total > 0 ? done / total : 1.0), p0.y + bh), ImGui::GetColorU32(ImVec4(k.x, k.y, k.z, 0.75f)), bh * 0.5f);
@@ -752,7 +752,7 @@ void status_line(app::MarketHub &mk, bool after) {
     const IpStatus &ip = f.ip;
     ImGui::SameLine(0, 8);
     const Mark m = ip_mark(ip);
-    const ImVec4 c = kit::StatusColor(m.kind);
+    const ImVec4 c = kit::status_color(m.kind);
     const ImVec2 at = ImGui::GetCursorScreenPos(), sz = ImGui::CalcTextSize(m.text.c_str()), pad(6.f, 1.f);
     dl->AddRectFilled(ImVec2(at.x, at.y - pad.y), ImVec2(at.x + sz.x + 2 * pad.x, at.y + sz.y + pad.y), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.3f)), 3.f);
     ImGui::SetCursorScreenPos(ImVec2(at.x + pad.x, at.y));
@@ -849,7 +849,7 @@ void charts(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
 
 } // namespace
 
-void Want(app::MarketHub &mk, StockState &st, uint32_t id) {
+void want(app::MarketHub &mk, StockState &st, uint32_t id) {
   if (id != st.want) {
     st.want = id;
     mk.select(id);
@@ -860,7 +860,7 @@ void Want(app::MarketHub &mk, StockState &st, uint32_t id) {
     st.shown = id;
 }
 
-void RenderStockPanel(app::MarketHub &mk, StockState &st, const std::string &title) {
+void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &title) {
   const Frame &f = mk.now();
   if (st.shown == Ref::kNone) {
     const Ref r{kStock, st.want};
@@ -873,7 +873,7 @@ void RenderStockPanel(app::MarketHub &mk, StockState &st, const std::string &tit
   }
   const uint32_t id = st.shown;
   const Source src = f.of({kStock, id});
-  const std::vector<base::Ymd> days = IntraDays(mk, st.chart.intraday);
+  const std::vector<base::Ymd> days = intra_days(mk, st.chart.intraday);
   if (!st.series)
     st.series = std::make_shared<StockSeries>();
   st.series->update({src, days}, [&](StockData &d) {
@@ -883,7 +883,7 @@ void RenderStockPanel(app::MarketHub &mk, StockState &st, const std::string &tit
 
   char note[256];
   if (st.want != id)
-    std::snprintf(note, sizeof(note), "读取 %s 历史…", asset_axis().code(st.want).c_str());
+    std::snprintf(note, sizeof(note), "读取 %s 历史…", data::fundamental::asset_axis().code(st.want).c_str());
   else if (!f.view)
     std::snprintf(note, sizeof(note), "只画当日 · %s", f.lack.c_str());
   else {
@@ -898,7 +898,7 @@ void RenderStockPanel(app::MarketHub &mk, StockState &st, const std::string &tit
   charts("stock", *st.series, id, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0);
 }
 
-std::vector<base::Ymd> IntraDays(const app::MarketHub &mk, int span) {
+std::vector<base::Ymd> intra_days(const app::MarketHub &mk, int span) {
   const quote::Today *y = mk.now().live.get();
   if (!y || !y->date) // 行情日未知 (首轮快照前)
     return {};

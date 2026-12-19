@@ -295,19 +295,19 @@ inline void run_cpu(const Data &d, Result &r, int threads) {
   const Span s = d.span();
   const int H = d.hd.n;
   base::exec::ForkJoin ex(threads);
-  factor::cpu::stat::Workspace w;
+  factor::stat::cpu::Workspace w;
   w.ensure(d.A, ex.threads());
   std::vector<std::vector<uint16_t>> ry(static_cast<size_t>(H), std::vector<uint16_t>(s.n()));
   r.rx.assign(s.n(), 0);
   Clock::time_point t0 = Clock::now();
   for (int i = 0; i < H; ++i)
-    factor::cpu::stat::prep_label(ex, label_at(d, i, nullptr), s, ry[static_cast<size_t>(i)].data(), w);
+    factor::stat::cpu::prep_label(ex, label_at(d, i, nullptr), s, ry[static_cast<size_t>(i)].data(), w);
   r.prep_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
   r.rows.assign(static_cast<size_t>(H) * d.T, Row{});
   r.day.assign(static_cast<size_t>(H) * s.days(), Sum{});
   t0 = Clock::now();
-  factor::cpu::stat::run(ex, factor::stat::Plane{d.x.v.data(), d.x.m.data()}, d.g.m.data(), d.m, s, labels_of(d, ry), r.rx.data(), w, r.day.data(),
-                         factor::cpu::stat::LandRows{r.rows.data(), d.T});
+  factor::stat::cpu::run(ex, factor::stat::Plane{d.x.v.data(), d.x.m.data()}, d.g.m.data(), d.m, s, labels_of(d, ry), r.rx.data(), w, r.day.data(),
+                         factor::stat::cpu::LandRows{r.rows.data(), d.T});
   r.stat = stats_of(d, r.day.data(), s.days());
   r.eval_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 }
@@ -343,11 +343,11 @@ inline void run_batch_cpu(const Data &d, int threads, Block &b, double *eval_ms 
   const int H = d.hd.n;
   const Span all = d.span(), s = b.span(d);
   base::exec::ForkJoin ex(threads);
-  factor::cpu::stat::Workspace w;
+  factor::stat::cpu::Workspace w;
   w.ensure(d.A, ex.threads());
   std::vector<std::vector<uint16_t>> ry(static_cast<size_t>(H), std::vector<uint16_t>(all.n()));
   for (int i = 0; i < H; ++i)
-    factor::cpu::stat::prep_label(ex, label_at(d, i, nullptr), all, ry[static_cast<size_t>(i)].data(), w);
+    factor::stat::cpu::prep_label(ex, label_at(d, i, nullptr), all, ry[static_cast<size_t>(i)].data(), w);
   const size_t off = static_cast<size_t>(b.row0) * d.A;
   Batch B;
   B.C = kCands;
@@ -356,7 +356,7 @@ inline void run_batch_cpu(const Data &d, int threads, Block &b, double *eval_ms 
   std::vector<uint16_t> rx(s.n());
   b.day.assign(static_cast<size_t>(kCands) * H * s.days(), Sum{});
   const auto t0 = std::chrono::steady_clock::now();
-  factor::cpu::stat::run_batch(ex, B, d.g.m.data() + off, d.m, s, labels_of(d, ry, static_cast<size_t>(b.row0)), rx.data(), w, b.day.data());
+  factor::stat::cpu::run_batch(ex, B, d.g.m.data() + off, d.m, s, labels_of(d, ry, static_cast<size_t>(b.row0)), rx.data(), w, b.day.data());
   if (eval_ms)
     *eval_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }

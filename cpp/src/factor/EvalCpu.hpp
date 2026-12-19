@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// 因子 DAG 的 CPU evaluator: 按 Dag 的槽计划跑 factor::cpu::{ts,cs} 算子 (整张量批算)
+// 因子 DAG 的 CPU evaluator: 按 Dag 的槽计划跑 factor::{ts,cs}::cpu 算子 (整张量批算)
 // =============================================================================
 //   HostPool      按 n_slots 预分配的宿主平面 (跨因子复用, 只 ensure 不清: 契约是后端写满每格)
 //   kernel        算子下标 → {scratch, run} (OP_ALL 展开; Contract【调用形状】)
@@ -41,8 +41,8 @@ struct Kernel {
 
 // 算子分派表 (下标 = expr::kOps 下标): A 域 token 粘贴选命名空间 (SELF → ts, ALL / GROUP → cs)
 inline const Kernel &kernel(int op) {
-#define FACTOR_CPU_SELF(Name) Kernel{&factor::cpu::ts::Name::scratch, &factor::cpu::ts::Name::run}
-#define FACTOR_CPU_ALL(Name) Kernel{&factor::cpu::cs::Name::scratch, &factor::cpu::cs::Name::run}
+#define FACTOR_CPU_SELF(Name) Kernel{&factor::ts::cpu::Name::scratch, &factor::ts::cpu::Name::run}
+#define FACTOR_CPU_ALL(Name) Kernel{&factor::cs::cpu::Name::scratch, &factor::cs::cpu::Name::run}
 #define FACTOR_CPU_GROUP FACTOR_CPU_ALL
 #define FACTOR_CPU_ROW(Name, c_name, ar, t, a, kern, kdom, in, out, opx, note) FACTOR_CPU_##a(Name),
   static constexpr Kernel tbl[] = {OP_ALL(FACTOR_CPU_ROW)};

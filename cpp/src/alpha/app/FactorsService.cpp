@@ -61,11 +61,11 @@ void mark_dups(std::vector<engine::FactorRow> &rows) {
   }
 }
 
-// 一个因子的行追加进 out, 带本池缺库 (LackOf)
+// 一个因子的行追加进 out, 带本池缺库 (lack_of)
 void rows_of(const engine::FactorScope &sc, const engine::Factor &f, std::vector<engine::FactorRow> &out) {
   const size_t b = out.size();
-  RowsOf(f, *sc.ft, out);
-  const std::string lack = LackOf(sc, f);
+  engine::rows_of(f, *sc.ft, out);
+  const std::string lack = lack_of(sc, f);
   for (size_t i = b; i < out.size(); ++i)
     out[i].lack = lack;
 }
@@ -562,7 +562,7 @@ engine::Rc run_with(const engine::FactorScope &sc, engine::Lease &F, engine::Fac
 // 计算核: Search ⇄ Run
 // ============================================================================
 
-std::string LackOf(const engine::FactorScope &sc, const engine::Factor &f) {
+std::string lack_of(const engine::FactorScope &sc, const engine::Factor &f) {
   const features::PoolId pool = features::store::pool_id(sc.pool);
   if (!f.searchable() || !sc.libs[engine::label_lib(pool)].ready()) // 作用域没建成 (资产轴 / 标签库): 整表本就不可评, 不逐个标
     return {};
@@ -573,8 +573,8 @@ std::string LackOf(const engine::FactorScope &sc, const engine::Factor &f) {
   return {};
 }
 
-engine::Rc Search(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, int pts, SearchTrace &tr) {
-  TraceN("Search");
+engine::Rc search_factor(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, int pts, SearchTrace &tr) {
+  TRACE_N("Search");
   assert(f.searchable() && "Search 只接模板解析过的因子");
   const rule::Holds hd = sc.ft->y.holds;
   assert(hd.n > 0 && "本层无标签档, 不能搜");
@@ -599,23 +599,23 @@ engine::Rc Search(const engine::FactorScope &sc, engine::Lease &F, engine::Facto
   return engine::Rc::Ok;
 }
 
-engine::Rc Run(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, RunTrace &tr) {
-  TraceN("Run");
+engine::Rc run_factor(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, RunTrace &tr) {
+  TRACE_N("Run");
   return tr.day ? run_with<engine::DayProbes>(sc, F, f, tr) : run_with<engine::RunProbes>(sc, F, f, tr);
 }
 
 // ============================================================================
-// 作业: Work
+// 作业: run_jobs
 // ============================================================================
 
-engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std::span<engine::Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h) {
+engine::Rc run_jobs(const engine::FactorScope &sc, const engine::FactorFlow &fl, std::span<engine::Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h) {
   const auto at = [&](const std::string &what, const std::string &file, size_t i, size_t n) {
     if (h.at)
       h.at(what, file, i, n);
   };
   const auto land = [&](const engine::Factor &f) {
     if (save)
-      engine::SaveFactor(sc.dir, f);
+      engine::save_factor(sc.dir, f);
   };
   for (size_t ji = 0; ji < jobs.size(); ++ji) {
     fl.prog.clear_at(); // 外层计数逐文件重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
@@ -625,13 +625,13 @@ engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std
       continue;
     engine::Factor &f = *it;
     if (job.pts > 0) {
-      if (!f.searchable() || !LackOf(sc, f).empty()) // 外部改坏了 / 缺库: 不搜
+      if (!f.searchable() || !lack_of(sc, f).empty()) // 外部改坏了 / 缺库: 不搜
         continue;
       at("Search", f.file, ji + 1, jobs.size());
       SearchTrace tr;
       engine::Rc rc = engine::Rc::Cancel;
       if (engine::Lease F(fl); F)
-        rc = Search(sc, F, f, job.pts, tr);
+        rc = search_factor(sc, F, f, job.pts, tr);
       const bool dirty = std::ranges::any_of(tr.holds, [](const SearchHold &x) { return x.rc == engine::Rc::Ok; }); // 中断前已搜完的作业也落
       if (dirty)
         land(f);
@@ -642,14 +642,14 @@ engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std
       if (!dirty)
         continue;
     }
-    if (!std::ranges::any_of(f.holds, &engine::FactorHold::weighted) || !LackOf(sc, f).empty()) // 无有效权重 / 缺库: 不评
+    if (!std::ranges::any_of(f.holds, &engine::FactorHold::weighted) || !lack_of(sc, f).empty()) // 无有效权重 / 缺库: 不评
       continue;
     fl.prog.clear_at();
     at("Run", f.file, ji + 1, jobs.size());
     RunTrace tr{.day = h.day};
     engine::Rc rc = engine::Rc::Cancel;
     if (engine::Lease F(fl); F)
-      rc = Run(sc, F, f, tr);
+      rc = run_factor(sc, F, f, tr);
     if (engine::aborted(rc))
       return rc;
     if (rc == engine::Rc::Ok)
@@ -664,10 +664,10 @@ engine::Rc Work(const engine::FactorScope &sc, const engine::FactorFlow &fl, std
 // 线程壳
 // ============================================================================
 
-bool MakeFactorsRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
-                        FactorsRequest &req) {
+bool make_factors_request(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
+                          FactorsRequest &req) {
   req = FactorsRequest{.spec = std::move(spec)};
-  return engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
+  return engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
 }
 
 int FactorsService::broken() const {
@@ -675,13 +675,13 @@ int FactorsService::broken() const {
   return static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const engine::FactorRow &r) { return !r.error.empty(); }));
 }
 
-// 扫描 → Work; fs 是 worker 的底稿 (work = 其行, 一个因子的行连续), rows 是它的发布: 每个单位做完即换上该因子的行重发
+// 扫描 → run_jobs; fs 是 worker 的底稿 (work = 其行, 一个因子的行连续), rows 是它的发布: 每个单位做完即换上该因子的行重发
 bool FactorsService::run(FactorsRequest &req) {
   const engine::FactorScope &sc = req.scope;
-  engine::PruneFactorDir(sc.dir);
+  engine::prune_factor_dir(sc.dir);
   std::vector<engine::Factor> fs;
   for (const std::string &file : sc.dir.files())
-    fs.push_back(engine::LoadFactor(sc.dir, file, *sc.ft));
+    fs.push_back(engine::load_factor(sc.dir, file, *sc.ft));
   std::vector<engine::FactorRow> work;
   for (const engine::Factor &f : fs)
     rows_of(sc, f, work);
@@ -703,30 +703,30 @@ bool FactorsService::run(FactorsRequest &req) {
     step.clear(), step_file.clear(), step_i = step_n = 0;
   }
   sync();
-  const engine::Rc rc = Work(sc, flow(), fs, req.spec.jobs, /*save=*/true,
-                             {.at =
-                                  [&](const std::string &what, const std::string &file, size_t i, size_t n) {
-                                    edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
-                                  },
-                              .searched =
-                                  [&](const engine::Factor &f, const SearchTrace &tr) {
-                                    std::string why;
-                                    for (const SearchHold &x : tr.holds)
-                                      if (!x.why.empty())
-                                        why += (why.empty() ? "" : "; ") + hold_name(x.hold) + ": " + x.why;
-                                    if (!why.empty()) {
-                                      std::lock_guard<std::mutex> lock(mutex);
-                                      message = f.file + " " + why;
-                                    }
-                                    refresh(f);
-                                    sync();
-                                  },
-                              .ran =
-                                  [&](const engine::Factor &f, engine::Rc, const RunTrace &) {
-                                    refresh(f);
-                                    sync();
-                                  },
-                              .day = {}});
+  const engine::Rc rc = run_jobs(sc, flow(), fs, req.spec.jobs, /*save=*/true,
+                                 {.at =
+                                      [&](const std::string &what, const std::string &file, size_t i, size_t n) {
+                                        edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
+                                      },
+                                  .searched =
+                                      [&](const engine::Factor &f, const SearchTrace &tr) {
+                                        std::string why;
+                                        for (const SearchHold &x : tr.holds)
+                                          if (!x.why.empty())
+                                            why += (why.empty() ? "" : "; ") + hold_name(x.hold) + ": " + x.why;
+                                        if (!why.empty()) {
+                                          std::lock_guard<std::mutex> lock(mutex);
+                                          message = f.file + " " + why;
+                                        }
+                                        refresh(f);
+                                        sync();
+                                      },
+                                  .ran =
+                                      [&](const engine::Factor &f, engine::Rc, const RunTrace &) {
+                                        refresh(f);
+                                        sync();
+                                      },
+                                  .day = {}});
   {
     std::lock_guard<std::mutex> lock(mutex);
     step.clear(), step_file.clear(), step_i = step_n = 0;

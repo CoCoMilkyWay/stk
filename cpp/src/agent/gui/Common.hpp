@@ -34,7 +34,7 @@ namespace agent::app {
 struct Asked;
 }
 
-namespace agent::gui::ui {
+namespace agent::gui {
 
 inline constexpr ImVec4 kColExpr(0.9f, 0.8f, 0.55f, 1.0f);
 inline constexpr float kThinkLines = 12.0f, kBoxLines = 20.0f; // 思考 / 在收正文框 · 其余文本框的最大行高
@@ -127,4 +127,4 @@ void index_ticks(const std::vector<std::string> &ticks); // 当前图 X1 = 点�
 void hist_plot(const char *id, const std::vector<double> &hist, double lo, double hi, float h);
 void bars_plot(const char *id, const std::vector<std::string> &names, const std::vector<double> &vals, float h); // 横条 (名 → 值)
 
-} // namespace agent::gui::ui
+} // namespace agent::gui

@@ -38,7 +38,7 @@ void request_write(state::SharedData &data, state::LibWrite w) {
   data.reinit = {.requested = true, .online = false, .write = w};
 }
 
-void TickCompute(FeaturesHub &hub, state::SharedData &data) {
+void tick_compute(FeaturesHub &hub, state::SharedData &data) {
   const state::TaskState::Database &db = data.task_state.database;
   hub.inputs_ready = db.asset_info_ready && db.scanned && data.asset.orders.exists && !data.asset.backtest.days.empty() && !db.scan_inflight;
   if (hub.inputs_ready && !hub.service)
@@ -53,7 +53,7 @@ void TickCompute(FeaturesHub &hub, state::SharedData &data) {
   case ComputeUIState::ShowingPopup:
     // 弹窗至少画过一帧再开跑 (开跑即低刷新)
     if (++state.popup_frame_count >= 2) {
-      hub.service->Request(state.config);
+      hub.service->request(state.config);
       state.ui_state = ComputeUIState::WaitingStart;
     }
     break;
@@ -141,7 +141,7 @@ void TickCompute(FeaturesHub &hub, state::SharedData &data) {
   }
 }
 
-state::TaskStatus ComputeStatus(const FeaturesHub &hub, LibSide side) {
+state::TaskStatus compute_status(const FeaturesHub &hub, LibSide side) {
   if (!hub.inputs_ready)
     return {state::TaskStatus::Kind::Muted, "waiting"};
   const ComputeService *const service = hub.service.get();
@@ -156,10 +156,10 @@ state::TaskStatus ComputeStatus(const FeaturesHub &hub, LibSide side) {
     return {state::TaskStatus::Kind::Busy, "cancelling"};
   const int s = service->round().step();
   if (!running || s < 0 || s >= features::compute::Board::kClosed)
-    return state::ProgressStatus(*service);
+    return state::progress_status(*service);
   // 计算步之外 (准备 / 收尾) 报步名, 计算步报落盘进度
   const char *tag = features::compute::kStepDefs[s].tag;
-  return s == static_cast<int>(features::compute::Step::Run) ? state::ProgressStatus(*service, tag) : state::TaskStatus{state::TaskStatus::Kind::Busy, tag};
+  return s == static_cast<int>(features::compute::Step::Run) ? state::progress_status(*service, tag) : state::TaskStatus{state::TaskStatus::Kind::Busy, tag};
 }
 
 } // namespace features::app

@@ -120,7 +120,7 @@ bool object_of(std::string_view text, json &j, std::string &error) {
 
 std::string at(const std::string &k, size_t i) { return k + "[" + std::to_string(i) + "]"; }
 
-bool questions_of(const json &v, const std::string &path, Questions &out, std::string &error) {
+bool parse_questions(const json &v, const std::string &path, Questions &out, std::string &error) {
   out.clear();
   for (size_t i = 0; i < v.size(); ++i) {
     const std::string p = at(path, i);
@@ -209,7 +209,7 @@ bool check(const ArgDef &a, const json &v, const std::string &path, std::string 
     if (!v.is_array() || v.size() < static_cast<size_t>(a.lo) || v.size() > static_cast<size_t>(a.hi))
       return fail("须是 " + std::to_string(a.lo) + ".." + std::to_string(a.hi) + " 个问题的数组");
     Questions qs;
-    return questions_of(v, path, qs, error);
+    return parse_questions(v, path, qs, error);
   }
   }
   return true;
@@ -267,7 +267,7 @@ std::string value_text(const ArgDef &a, const json &v) {
 // 组工具名 → 它的工具 (不是组名 = 空)
 std::optional<Box> group_named(std::string_view name) {
   for (const Box b : kVals<Box>)
-    if (Grouped(b) && name == def(b).id)
+    if (grouped(b) && name == def(b).id)
       return b;
   return std::nullopt;
 }
@@ -298,11 +298,11 @@ std::string args_doc(Box b) {
   for (const Tool t : kVals<Tool>) {
     if (def(t).box != b || def(t).op() == "help")
       continue;
-    s += Grouped(b) ? "\n### `op: \"" + std::string(def(t).op()) + "\"` " + def(t).cn + "\n" : "\n";
-    if (ArgsOfTool(t).empty())
+    s += grouped(b) ? "\n### `op: \"" + std::string(def(t).op()) + "\"` " + def(t).cn + "\n" : "\n";
+    if (args_of_tool(t).empty())
       s += "- 无\n";
-    for (const ArgDef &a : ArgsOfTool(t))
-      s += "- " + ArgText(a) + "\n";
+    for (const ArgDef &a : args_of_tool(t))
+      s += "- " + arg_text(a) + "\n";
   }
   return s;
 }
@@ -320,9 +320,9 @@ std::string head_part(const std::string &s) {
 
 } // namespace
 
-ArgDefs ArgsOfTool(Tool t) { return kArgs[static_cast<size_t>(t)]; }
+ArgDefs args_of_tool(Tool t) { return kArgs[static_cast<size_t>(t)]; }
 
-std::string ToolText(std::string_view s) {
+std::string tool_text(std::string_view s) {
   return text::fill(s, [](std::string_view key) {
     const ConstDef *c = const_of(key);
     assert(c && "工具说明的占位须是常量 (Config kConsts)");
@@ -330,13 +330,13 @@ std::string ToolText(std::string_view s) {
   });
 }
 
-std::string ArgText(const ArgDef &a) {
+std::string arg_text(const ArgDef &a) {
   return "`" + std::string(a.key) + "` (" + arg_type(a) + (a.required() ? std::string(", 必填") : a.unset() ? std::string(", 可不给")
                                                                                                             : ", 缺省 " + default_json(a).dump()) +
-         "): " + ToolText(a.desc);
+         "): " + tool_text(a.desc);
 }
 
-json SeedJson(const ArgDef &a) {
+json seed_json(const ArgDef &a) {
   if (!a.required() && !a.unset())
     return default_json(a);
   switch (a.type) {
@@ -362,7 +362,7 @@ std::vector<std::string> Call::strs(const char *k) const { return args.at(k).get
 std::string Call::text() const {
   std::string s;
   bool hid = false;
-  for (const ArgDef &a : ArgsOfTool(tool)) {
+  for (const ArgDef &a : args_of_tool(tool)) {
     if (!args.contains(a.key))
       continue;
     const json &v = args.at(a.key);
@@ -381,7 +381,7 @@ std::string Call::text() const {
   return std::string(def(tool).id) + "(" + (hid ? s + (s.empty() ? "…" : ", …") : s) + ")";
 }
 
-bool ArgsOf(ArgDefs spec, std::string_view owner, const json &args, const std::string &path, json &out, std::vector<std::string> &errs) {
+bool args_of(ArgDefs spec, std::string_view owner, const json &args, const std::string &path, json &out, std::vector<std::string> &errs) {
   const size_t n0 = errs.size();
   for (const auto &[k, v] : args.items())
     if (std::none_of(spec.begin(), spec.end(), [&](const ArgDef &a) { return k == a.key; }))
@@ -403,15 +403,15 @@ bool ArgsOf(ArgDefs spec, std::string_view owner, const json &args, const std::s
   return errs.size() == n0;
 }
 
-bool CallOf(Tool t, const json &args, const std::string &path, Call &out, std::vector<std::string> &errs) {
+bool call_of(Tool t, const json &args, const std::string &path, Call &out, std::vector<std::string> &errs) {
   out.tool = t;
-  return ArgsOf(ArgsOfTool(t), def(t).id, args, path, out.args, errs);
+  return args_of(args_of_tool(t), def(t).id, args, path, out.args, errs);
 }
 
-json SchemaOf(ArgDefs spec) {
+json schema_of(ArgDefs spec) {
   json props = json::object(), req = json::array();
   for (const ArgDef &a : spec) {
-    json p = {{"description", ToolText(a.desc)}};
+    json p = {{"description", tool_text(a.desc)}};
     switch (a.type) {
     case Arg::Str:
       p["type"] = "string";
@@ -451,7 +451,7 @@ json SchemaOf(ArgDefs spec) {
   return s;
 }
 
-CallCheck ParseCall(std::string_view reply, bool ask) {
+CallCheck parse_call(std::string_view reply, bool ask) {
   CallCheck out;
   json j;
   if (!object_of(reply, j, out.error))
@@ -472,43 +472,43 @@ CallCheck ParseCall(std::string_view reply, bool ask) {
       out.error = "缺参数 args.op (" + name + " 的子操作: " + ops_of(*g) + ")";
       return out;
     }
-    tid = FindId<Tool>(name + "." + args["op"].get<std::string>());
+    tid = find_id<Tool>(name + "." + args["op"].get<std::string>());
     if (!tid) {
       out.error = "args.op: " + name + " 没有子操作 " + args["op"].get<std::string>() + " (只有 " + ops_of(*g) + ")";
       return out;
     }
     args.erase("op");
   } else {
-    tid = FindId<Tool>(name);
+    tid = find_id<Tool>(name);
     if (!tid || def(*tid).grouped() || (*tid == Tool::AskHuman && !ask)) {
-      out.error = "tool: " + (tid && *tid == Tool::AskHuman ? std::string("ask_human 本会话不可用 (研究员没开提问)") : "没有工具 " + name + " (只有 " + ToolNames(ask) + ")");
+      out.error = "tool: " + (tid && *tid == Tool::AskHuman ? std::string("ask_human 本会话不可用 (研究员没开提问)") : "没有工具 " + name + " (只有 " + tool_names(ask) + ")");
       return out;
     }
   }
   std::vector<std::string> errs;
-  if (!CallOf(*tid, args, "args", out.call, errs))
+  if (!call_of(*tid, args, "args", out.call, errs))
     out.error = text::join(errs, "\n");
   return out;
 }
 
-std::string ToolNames(bool ask) {
+std::string tool_names(bool ask) {
   std::string s;
   for (const Box b : kVals<Box>)
     if (shown(b, ask))
-      s += (s.empty() ? "" : ", ") + (Grouped(b) ? std::string(def(b).id) + " (" + ops_of(b) + ")" : std::string(def(b).id));
+      s += (s.empty() ? "" : ", ") + (grouped(b) ? std::string(def(b).id) + " (" + ops_of(b) + ")" : std::string(def(b).id));
   return s;
 }
 
-std::string BoxDocPath(Box b) { return std::string("tools/") + def(b).id + "/README.md"; }
+std::string box_doc_path(Box b) { return std::string("tools/") + def(b).id + "/README.md"; }
 
-std::string BoxDoc(Box b) {
-  std::string s = ToolText(LoadText(BoxDocPath(b)));
+std::string box_doc(Box b) {
+  std::string s = tool_text(load_text(box_doc_path(b)));
   while (s.ends_with('\n'))
     s.pop_back();
   return s + "\n" + args_doc(b);
 }
 
-std::string ToolsTable(bool ask, bool aligned) {
+std::string tools_table(bool ask, bool aligned) {
   text::Table t({"层", "类别", "工具", "模式", "异常 / 辅助", "内容", "必填", "可选"});
   std::optional<Cat> cat;
   for (const Box b : kVals<Box>) {
@@ -522,8 +522,8 @@ std::string ToolsTable(bool ask, bool aligned) {
       const ModeDef &m = def(ms[i]);
       const Cat c = def(b).cat;
       const bool new_layer = !cat || std::string_view(def(*cat).layer) != def(c).layer;
-      const bool op = Grouped(b) && (m.kind == Kind::Normal || m.kind == Kind::Help);
-      const std::string label = !Grouped(b) ? "`" + std::string(m.id) + "` " + m.cn : op ? "`" + std::string(def(m.tool).op()) + "` " + m.cn
+      const bool op = grouped(b) && (m.kind == Kind::Normal || m.kind == Kind::Help);
+      const std::string label = !grouped(b) ? "`" + std::string(m.id) + "` " + m.cn : op ? "`" + std::string(def(m.tool).op()) + "` " + m.cn
                                                                                          : std::string(m.cn);
       t.add({new_layer ? def(c).layer : "", cat != c ? def(c).cn : "", i == 0 ? "`" + std::string(def(b).id) + "` " + def(b).cn : "",
              std::string(i + 1 < ms.size() ? "├" : "└") + " " + label, m.kind == Kind::Normal ? "" : "✗", m.what, m.req, m.opt});
@@ -533,24 +533,24 @@ std::string ToolsTable(bool ask, bool aligned) {
   return aligned ? t.pretty() : t.str();
 }
 
-std::string ToolsDoc(bool ask) {
-  std::string s = "## 总览\n\n" + ToolsTable(ask, false);
+std::string tools_doc(bool ask) {
+  std::string s = "## 总览\n\n" + tools_table(ask, false);
   for (const Box b : kVals<Box>) {
     if (!shown(b, ask))
       continue;
-    const std::string doc = BoxDoc(b);
-    s += "\n" + demoted(Grouped(b) ? head_part(doc) + "\n完整说明 (各 op 的参数、返回与版式) 用 `{\"tool\": \"" + std::string(def(b).id) +
+    const std::string doc = box_doc(b);
+    s += "\n" + demoted(grouped(b) ? head_part(doc) + "\n完整说明 (各 op 的参数、返回与版式) 用 `{\"tool\": \"" + std::string(def(b).id) +
                                          "\", \"args\": {\"op\": \"help\"}}` 取 (一组取一次即可, 折叠后仍留原文)\n"
                                    : doc);
   }
   return s;
 }
 
-Questions QuestionsOf(const Call &c) {
+Questions questions_of(const Call &c) {
   assert(c.tool == Tool::AskHuman);
   Questions qs;
   std::string error;
-  [[maybe_unused]] const bool ok = questions_of(c.args.at("questions"), "questions", qs, error);
+  [[maybe_unused]] const bool ok = parse_questions(c.args.at("questions"), "questions", qs, error);
   assert(ok && "解析时已校验");
   return qs;
 }

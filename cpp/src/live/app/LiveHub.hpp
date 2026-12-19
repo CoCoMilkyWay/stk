@@ -127,9 +127,9 @@ struct Task : Job {
 //   池序 = 其策略首次出现处, 策略序 = 加入序; 摊平 (左池 › 上策略 › 上因子) 即优先级
 struct Fund {
   // 池内秩 r (r16; kRankNone = 无分) 落在因子的哪: 进线内 (未持有可新进) / 缓冲带 (持有可留) / 出线外 (持有即清)
-  enum Band : uint8_t { In,
-                        Keep,
-                        Out };
+  enum Band : uint8_t { kIn,
+                        kKeep,
+                        kOut };
   struct Fac {
     alpha::engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
     std::string key;                 // 落盘键 = 组合名 + "|" + 条目键
@@ -139,9 +139,9 @@ struct Fund {
     double out() const { return e.out(); } // 出线: 池内前 out
     Band band(uint16_t r) const {
       namespace st = factor::stat;
-      return r == st::kRankNone ? Out : r >= st::buf_keep(in(), 0) ? In
-                                    : r >= st::buf_keep(in(), e.n) ? Keep
-                                                                   : Out;
+      return r == st::kRankNone ? kOut : r >= st::buf_keep(in(), 0) ? kIn
+                                     : r >= st::buf_keep(in(), e.n) ? kKeep
+                                                                    : kOut;
     }
   };
   struct Strat {

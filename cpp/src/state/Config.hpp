@@ -44,19 +44,19 @@ struct Config {
   std::filesystem::file_time_type last_file_time;
 
   // 读盘 (无件 / 读不回 → 按默认值生成)
-  void Initialize();
+  void init();
 
   // 内存改了 (静置 200ms 后落盘)
-  void MarkDirty();
+  void mark_dirty();
 
   // 每帧: 盘上被外部改了 → 读回; 内存改了且已静置 → 落盘. 返回 = 落了盘 (改动随进程内重启生效)
-  bool AutoSync();
+  bool auto_sync();
 
 private:
   // 按字段读回 (缺 / 型不对 / 值域不合 → 默认值)
-  bool LoadFromFile();
+  bool load();
 
-  void SaveToFile();
+  void save();
 };
 
 } // namespace state

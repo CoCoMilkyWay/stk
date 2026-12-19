@@ -11,7 +11,7 @@ namespace features {
 // 分层数据定义
 //========================================================================================
 // 特征计算各层共用的数据结构:
-// 逐笔 (LOB_Feature) → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ BIN_MINUTES)
+// 逐笔 (LOB_Feature) → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ kBinLens)
 //
 // 设计:
 // - 源层只持末根 (平铺字段): 重采样写入, 节点在本层节拍读
@@ -51,7 +51,7 @@ inline constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 using Port = float;
 template <size_t K>
 using Ports = std::array<Port, K>;
-using DepthPorts = Ports<data::orders::LOB_DEPTH>;
+using DepthPorts = Ports<data::orders::kLobDepth>;
 
 // 价格比较容差 (元): 价位价 / 委托价 / 成交价由整数分换算成 float, 与解析的涨跌停价可能差 1 ulp.
 // 涨跌停判定 (Depth 钳价位 / Flow 彩票委托 / Valuation 触板标记) 统一用它, 不各写一个.

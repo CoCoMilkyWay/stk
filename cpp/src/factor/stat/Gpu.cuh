@@ -20,7 +20,7 @@
 #include <cstdint>
 #include <cuda_runtime.h>
 
-namespace factor::gpu::stat {
+namespace factor::stat::gpu {
 
 using factor::stat::Labels;
 using factor::stat::Mode;
@@ -106,4 +106,4 @@ inline void accum(const Span &s, const uint16_t *rx, int C, const Labels &L, con
   FACTOR_CUDA_OK(cudaGetLastError());
 }
 
-} // namespace factor::gpu::stat
+} // namespace factor::stat::gpu

@@ -26,7 +26,7 @@
 
 namespace agent::app {
 
-// 载入菜单的一行 brief.json (写 Mine::save ⇄ 读 SavedSessions 同一结构)
+// 载入菜单的一行 brief.json (写 Mine::save ⇄ 读 saved_sessions 同一结构)
 struct Summary {
   Scope sc;
   bool test = false;
@@ -43,9 +43,9 @@ void to_json(nlohmann::ordered_json &j, const Step &sp);
 void from_json(const nlohmann::ordered_json &j, Step &sp);
 
 class Mine;
-std::string LogHead(const Mine &m);           // log.md 的头: 作用域 · 模式 / 大脑 / 评估 / 门槛 / 提问 · 来源 / 开放 / 评估期 · 本会话要求
-std::string MarkLog(int n, const LogMark &m); // 第 n 步的一笔在 log.md 里的一节: 停下 / 继续 / 作废的回复 (同回复一节的写法)
-std::string StopReport(const Mine &m);        // 停下报告 report.md: 停下原因 · 步数 / 调用 · 入库与未入库的提交 · 本会话提的全局记录
+std::string log_head(const Mine &m);           // log.md 的头: 作用域 · 模式 / 大脑 / 评估 / 门槛 / 提问 · 来源 / 开放 / 评估期 · 本会话要求
+std::string mark_log(int n, const LogMark &m); // 第 n 步的一笔在 log.md 里的一节: 停下 / 继续 / 作废的回复 (同回复一节的写法)
+std::string stop_report(const Mine &m);        // 停下报告 report.md: 停下原因 · 步数 / 调用 · 入库与未入库的提交 · 本会话提的全局记录
 
 class Journal {
 public:
@@ -71,13 +71,13 @@ private:
   std::unique_ptr<Writer> writer_;
 };
 
-nlohmann::ordered_json SessionOf(const disk::Key &key); // 存过的会话的整份存档
+nlohmann::ordered_json session_of(const disk::Key &key); // 存过的会话的整份存档
 
 struct Saved {
   disk::Key key; // 含时刻 stamp 与模式 test
   std::string dir;
   Summary brief;
 };
-std::vector<Saved> SavedSessions(const Scope &sc);
+std::vector<Saved> saved_sessions(const Scope &sc);
 
 } // namespace agent::app

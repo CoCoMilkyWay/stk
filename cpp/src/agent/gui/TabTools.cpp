@@ -22,7 +22,6 @@
 
 namespace agent::gui {
 
-using namespace ui;
 using json = nlohmann::ordered_json;
 
 struct Bench::Impl : app::Drill {
@@ -48,7 +47,7 @@ struct Bench::Impl : app::Drill {
   void draft() {
     std::vector<app::Mode> ms;
     for (const app::Mode m : agent::app::kVals<app::Mode>)
-      if (app::def(m).tool == tool && Sampled(m))
+      if (app::def(m).tool == tool && sampled(m))
         ms.push_back(m);
     const app::Draw d = sample(ms[std::uniform_int_distribution<size_t>(0, ms.size() - 1)(rng)]);
     args[tool] = d.args, nudge[tool] = d.gate;
@@ -85,16 +84,16 @@ bool long_field(agent::app::Tool t, const app::ArgDef &a) {
   return app::def(t).box == app::Box::Note || k == "note" || k == "expr";
 }
 
-// 表单: 参数表逐项一个控件 (缺的按 SeedJson 补上); 返回 = 改了
+// 表单: 参数表逐项一个控件 (缺的按 seed_json 补上); 返回 = 改了
 bool form(agent::app::Tool t, json &args) {
   bool changed = false;
-  for (const app::ArgDef &a : app::ArgsOfTool(t)) {
+  for (const app::ArgDef &a : app::args_of_tool(t)) {
     if (!args.contains(a.key))
-      args[a.key] = SeedJson(a);
+      args[a.key] = seed_json(a);
     json &v = args[a.key];
     ImGui::PushID(a.key);
     ImGui::TextColored(!a.required() ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : kit::theme::kAcc, "%s %s", a.key, a.cn);
-    tip_long([&] { return ArgText(a); });
+    tip_long([&] { return arg_text(a); });
     ImGui::SameLine(em(9.0f));
     ImGui::SetNextItemWidth(-1);
     switch (a.type) {
@@ -194,11 +193,11 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   const agent::app::ToolMeta &m = app::def(b.tool);
   label("工具");
   ImGui::TextColored(kit::theme::kAcc, "%s — %s", m.id, m.cn);
-  tip_long([&] { return BoxDoc(m.box); });
+  tip_long([&] { return box_doc(m.box); });
   ImGui::SameLine();
   ImGui::TextDisabled("(%s)", app::def(m.form).cn);
   gap();
-  ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f 且年换手 < %.0f 倍 (Config 页)", agent::app::StepTag(b.next()).c_str(), agent::app::kGateName, gate.min, gate.turn);
+  ImGui::TextDisabled("下一个 %s · 门槛 %s ≥ %.3f 且年换手 < %.0f 倍 (Config 页)", agent::app::step_tag(b.next()).c_str(), agent::app::kGateName, gate.min, gate.turn);
   tip_long([&] { return "作用域 = Mine 页的 " + app::catalog::label(sc) + " · 评估期 " + ctx.window + "\n会话类工具 (提交 / 记录) 只在内存: 全局记录只给编号不落盘, 提交只查门槛"; });
   ImGui::SameLine();
   ImGui::BeginDisabled(held);
@@ -213,7 +212,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
     b.draft();
   std::vector<std::string> errs;
   app::Call cur;
-  const bool valid = b.json_err.empty() && CallOf(b.tool, in, "args", cur, errs);
+  const bool valid = b.json_err.empty() && call_of(b.tool, in, "args", cur, errs);
   const size_t n = b.timeline.size();
   std::optional<size_t> hit;
   if (b.asking() && b.acting()->call.tool == b.tool)
@@ -261,7 +260,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   const auto label_of = [&](size_t i) {
     const agent::app::Act &a = b.act_of(i);
     const std::string state = !a.span.ended() ? " · 执行中…" : (a.out.ok ? "" : " · 没做成") + std::string(" · ") + base::dur(a.span.len(a.span.t1));
-    return agent::app::StepTag(static_cast<int>(i) + 1) + " " + a.call.text() + state;
+    return agent::app::step_tag(static_cast<int>(i) + 1) + " " + a.call.text() + state;
   };
   ImGui::SameLine();
   ImGui::SetNextItemWidth(-1);
@@ -304,13 +303,13 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   ImGui::TextColored(kit::theme::kAcc, "原文 (交给 agent 的)");
   if (hit && b.act_of(*hit).span.ended()) {
     const agent::app::Act &a = b.act_of(*hit);
-    const std::string title = "## " + CallTitle(a, static_cast<int>(*hit) + 1);
+    const std::string title = "## " + call_title(a, static_cast<int>(*hit) + 1);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", chars(a.out.text).c_str());
     copy_button("复制##out", title + "\n\n" + a.out.text);
     wrapped_dim(title);
     if (!a.out.fold.empty())
-      wrapped(color(state::TaskStatus::Kind::Ready), "折叠后: " + FoldText(a, static_cast<int>(*hit) + 1));
+      wrapped(color(state::TaskStatus::Kind::Ready), "折叠后: " + fold_text(a, static_cast<int>(*hit) + 1));
     box(a.out.text, false, fill_lines(0.5f), false);
   } else {
     ImGui::TextDisabled("%s", hit ? "执行中…" : "这组参数还没跑");
@@ -323,7 +322,7 @@ void Bench::draw(const state::SharedData &data, agent::app::Tool tool, const app
   if (!hit) {
     ImGui::TextDisabled("%s", valid ? "这组参数还没跑: 按 运行" : "参数不合, 改好再 运行");
   } else if (agent::app::Act &a = b.act_of(*hit); b.asking() && *hit + 1 == n) {
-    if (edit_asked(As<app::Tool::AskHuman>(a)->asked))
+    if (edit_asked(as<app::Tool::AskHuman>(a)->asked))
       b.answer_act();
   } else if (!a.span.ended()) {
     ImGui::TextColored(color(state::TaskStatus::Kind::Busy), "执行中… %.0f%%", b.live.frac * 100.0);

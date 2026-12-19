@@ -32,7 +32,7 @@ namespace market::gui {
 
 namespace {
 
-// 有行情键的行 id 的各侧前缀 (见 RowId) + 篮子的权重后缀 [Weight]
+// 有行情键的行 id 的各侧前缀 (见 row_id) + 篮子的权重后缀 [Weight]
 constexpr const char *kWeightId[features::pool::kWeights] = {"", "_cap"};
 constexpr std::string_view kBasketId = "pf_", kStockId = "stk_", kForeignId = "fx_", kAccountId = "account";
 
@@ -600,7 +600,7 @@ LinesRow basket_row(size_t b) {
   const std::string suf = features::pool::weight_suffix(bt.weight(b));
   LinesRow r;
   r.ref = {quote::kBasket, static_cast<uint32_t>(b)};
-  r.id = RowId(r.ref);
+  r.id = row_id(r.ref);
   r.en = bt.code(b);
   r.hover = r.en + "  " + bt.name(b);
   if (bt.group(b) == features::pool::kGroupPool)
@@ -613,7 +613,7 @@ LinesRow basket_row(size_t b) {
 std::string stock_name(const data::asset::StockInfos &infos, uint32_t id) {
   if (id < infos.size() && infos[id].known && !infos[id].name.empty())
     return infos[id].name;
-  return asset_axis().code(id);
+  return data::fundamental::asset_axis().code(id);
 }
 // 成分行的悬停: 名 + 代码 / 权占比 (share, 名 label: 篮子 = 权占比, 账户 = 仓位; NaN = 不在展开行里) / 行业 / 估值
 std::string stock_hover(const data::asset::StockInfos &infos, uint32_t id, double share, const char *label) {
@@ -625,7 +625,7 @@ std::string stock_hover(const data::asset::StockInfos &infos, uint32_t id, doubl
       std::snprintf(s, sizeof(s), "%s -", label);
     return std::string(s);
   };
-  std::string h = stock_name(infos, id) + " " + asset_axis().code(id) + "\n• " + num(label, 100.0 * share, "%s %.2f%%");
+  std::string h = stock_name(infos, id) + " " + data::fundamental::asset_axis().code(id) + "\n• " + num(label, 100.0 * share, "%s %.2f%%");
   if (id < infos.size() && infos[id].known) {
     const data::asset::StockInfo &s = infos[id];
     h += "\n• 行业 " + (s.ind_name.empty() ? std::string("-") : s.ind_name) + (s.st ? " · ST" : "");
@@ -643,8 +643,8 @@ float golden(size_t k, double from) {
 LinesRow stock_row(const data::asset::StockInfos &infos, uint32_t id, double share, const char *label) {
   LinesRow r;
   r.ref = {quote::kStock, id};
-  r.id = RowId(r.ref);
-  r.en = asset_axis().code(id);
+  r.id = row_id(r.ref);
+  r.en = data::fundamental::asset_axis().code(id);
   r.tag = stock_name(infos, id);
   r.cn = clip_name(r.tag);
   r.hover = stock_hover(infos, id, share, label);
@@ -675,7 +675,7 @@ LinesRow foreign_row(size_t k) {
   const quote::ForeignDef &f = quote::kForeignDefs[k];
   LinesRow r;
   r.ref = {quote::kForeign, static_cast<uint32_t>(k)};
-  r.id = RowId(r.ref);
+  r.id = row_id(r.ref);
   r.en = f.code;
   r.cn = r.tag = f.cn;
   r.hover = std::string(f.cn) + " " + f.code + "\n• " + f.full + "\n• " + f.top + "." + f.sub + " · " + f.house + " (" + f.exch + ") · " + f.form + " · " + f.adj;
@@ -688,7 +688,7 @@ constexpr float kAccountHue = 0.15f;
 LinesRow account_row(const std::string &hover) {
   LinesRow r;
   r.ref = {quote::kAccount, 0};
-  r.id = RowId(r.ref);
+  r.id = row_id(r.ref);
   r.en = "account", r.cn = r.tag = "账户";
   r.hover = hover;
   r.hue = kAccountHue;
@@ -727,7 +727,7 @@ void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, c
     for (const size_t b : features::pool::basket_table().of(static_cast<features::pool::BasketGroup>(g)))
       push_quote(d, g, basket_row(b));
   std::vector<std::pair<uint32_t, double>> ks; // (全局 id, 权占比)
-  const bool account = RowRef(open).is(quote::kAccount);
+  const bool account = row_ref(open).is(quote::kAccount);
   if (const int o = d.at(open); o >= 0 && d.census()) {
     assert(d.row(o).g < features::pool::kBasketGroups);
     const quote::Census &bt = *d.census();
@@ -764,7 +764,7 @@ void derive_books(const std::vector<const alpha::engine::PortfolioItem *> &its, 
 std::vector<uint32_t> watch_stocks(const std::vector<std::string> &watch) {
   std::vector<uint32_t> o;
   for (const std::string &w : watch)
-    if (const quote::Ref r = RowRef(w); r.is(quote::kStock))
+    if (const quote::Ref r = row_ref(w); r.is(quote::kStock))
       o.push_back(r.key);
   return o;
 }
@@ -911,13 +911,13 @@ std::array<double, kMarginNums> margin_at(const LinesDerived &d, const LinesLeg 
   return o;
 }
 
-// 篮子 / 外盘行的 id → 行情键 (RowId 逐个反查一次; 随篮子表换代, 见 basket_table)
+// 篮子 / 外盘行的 id → 行情键 (row_id 逐个反查一次; 随篮子表换代, 见 basket_table)
 struct RowRefs {
   std::map<std::string, quote::Ref> of;
   RowRefs() {
     const auto put = [&](quote::Side s, size_t n) {
       for (uint32_t k = 0; k < n; ++k)
-        of.emplace(RowId({s, k}), quote::Ref{s, k});
+        of.emplace(row_id({s, k}), quote::Ref{s, k});
     };
     put(quote::kBasket, features::pool::basket_table().size());
     put(quote::kForeign, quote::kForeigns);
@@ -926,7 +926,7 @@ struct RowRefs {
 
 } // namespace
 
-std::string RowId(quote::Ref r) {
+std::string row_id(quote::Ref r) {
   assert(r.ok());
   switch (r.side) {
   case quote::kBasket:
@@ -941,7 +941,7 @@ std::string RowId(quote::Ref r) {
   assert(false && "未知行情侧");
   return {};
 }
-quote::Ref RowRef(const std::string &id) {
+quote::Ref row_ref(const std::string &id) {
   if (id == kAccountId)
     return {quote::kAccount, 0};
   if (id.starts_with(kStockId))
@@ -952,7 +952,7 @@ quote::Ref RowRef(const std::string &id) {
   return it == m.end() ? quote::Ref{} : it->second;
 }
 
-void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d) {
+void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d) {
   const LinesDerived o = std::move(d);
   d = LinesDerived{};
   d.fee = key.fee;
@@ -978,7 +978,7 @@ void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::engine::P
   d.vals = o.vals && *o.vals == vals ? o.vals : std::make_shared<const LinesVals>(std::move(vals));
 }
 
-void MakeLinesLive(const LinesLiveKey &key, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
+void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
   assert(key.src.size() == d.rows.size() && f.today() == d.live && f.view == d.view);
   t.tail.assign(d.rows.size(), {});
   const quote::Equity *eq = d.view ? d.view->extra.account.get() : nullptr;
@@ -1003,7 +1003,7 @@ void MakeLinesLive(const LinesLiveKey &key, const quote::Frame &f, const LinesDe
     t.acct_now = eq->now(d.hold.get(), joined ? f.live.get() : nullptr);
 }
 
-void MakeLinesRoll(const LinesRollKey &key, LinesRolls &r) {
+void make_lines_roll(const LinesRollKey &key, LinesRolls &r) {
   r = {};
   if (!key.leg.b)
     return;
@@ -1014,7 +1014,7 @@ void MakeLinesRoll(const LinesRollKey &key, LinesRolls &r) {
   }
 }
 
-void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p) {
+void make_lines_pct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p) {
   p.assign(d.rows.size(), {});
   if (key.vals->empty())
     return;
@@ -1028,7 +1028,7 @@ void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p) {
   }
 }
 
-void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &roll, const LinesPcts &p, LinesView &v) {
+void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &roll, const LinesPcts &p, LinesView &v) {
   // ---- 逐行同一套: 各线切片 (NAV 数值列随之, 见 nav_num) + VAL / MARGIN 各口区间内末个可算日的估值分位 (= 区间末之前的末个可算日落在区间内, 含区间起点的前收日)
   //      + MARGIN 区间末数 ----
   const size_t n = d.rows.size();

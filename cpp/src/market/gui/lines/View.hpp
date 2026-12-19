@@ -119,7 +119,7 @@ struct LineSrc {
 // 一行 = 一对线, 全段 (右表一行). 主图例列 = cn | 口径 | 区间年化 | 区间夏普 | 年换手 (补空格对齐);
 // NAV 右表 = cn | 近况两列 + 当日四列 | 两条年化 | 可成交列夏普 | 年换手; en 只在悬停时显示; 排版 / 近况 / 年化 / 夏普在渲染时拼
 struct LinesRow {
-  std::string id;                                                                  // 行的唯一键 (选中 / 展开 / 自选同用; 有行情键的行 = RowId); 线的 ImGui ID = id + 线后缀
+  std::string id;                                                                  // 行的唯一键 (选中 / 展开 / 自选同用; 有行情键的行 = row_id); 线的 ImGui ID = id + 线后缀
   int g = -1;                                                                      // 所在组 (RowGroup; 自选组只引行号, 不是哪行的组)
   std::string en, cn;                                                              // 名 / 中文名 (超长截断)
   std::string tag;                                                                 // 线尾小字 (主图口径后缀另拼; 日内栏 / FLOW 图线名同此)
@@ -321,7 +321,7 @@ enum MarginNum : int { kMarCap,
                        kMarBal,
                        kMarPct = kMarBal + kMarginVals };
 inline constexpr int kMarginNums = kMarPct + kMarginVals;
-// 一口 band 的档线 (VAL / MARGIN 主图 / CTA 价格图同一形同一画法 PlotBand): y[j] 逐点升序 (下 → 上; NaN = 断开),
+// 一口 band 的档线 (VAL / MARGIN 主图 / CTA 价格图同一形同一画法 plot_band_lines): y[j] 逐点升序 (下 → 上; NaN = 断开),
 // segs = y 全有限的连续段 [i0, i1) (填色按段画: PlotShaded 不跳 NaN)
 struct BandLines {
   std::vector<double> y[rule::valroll::kBandQ];
@@ -391,7 +391,7 @@ struct BandSrc {
     return o;
   }
 };
-// 日轴 ax 上估值腿 lg (空 = 无) 第 b 口的 band 源; r = 该腿的滚动分位 (MakeLinesRoll)
+// 日轴 ax 上估值腿 lg (空 = 无) 第 b 口的 band 源; r = 该腿的滚动分位 (make_lines_roll)
 inline BandSrc band_src(const LinesAxis &ax, const LinesLeg &lg, int b, const LinesRolls &r) {
   return {ax.dates, ax.val_at, lg.b ? leg_val(lg, b) : nullptr, r[static_cast<size_t>(b)], margin_val(b)};
 }
@@ -466,18 +466,18 @@ struct LinesViewKey {
 };
 
 // 一级: items = 当前组合的条目 (键的 items 代), res = 组合 / 行情两侧的账 (键的 gen 代), infos = 基本面档案 (键的 infos 数); d = 上一份 (按线源沿用) → 本份
-void MakeLinesDerived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
+void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
 // 行情键 ⇄ 有行情键的行的 id (互逆; 落盘的选中 / 自选同用): 篮子 = pf_ + 切片代码 + 权重后缀 (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id → 无
-std::string RowId(quote::Ref r);
-quote::Ref RowRef(const std::string &id);
+std::string row_id(quote::Ref r);
+quote::Ref row_ref(const std::string &id);
 // 旁支: 各行理想线的当日尾; f = 键所取的帧
-void MakeLinesLive(const LinesLiveKey &key, const quote::Frame &f, const LinesDerived &d, LinesLive &t);
+void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const LinesDerived &d, LinesLive &t);
 // 二级: 标的估值腿各口 [PoolVal] 的滚动分位 (只读键)
-void MakeLinesRoll(const LinesRollKey &key, LinesRolls &r);
+void make_lines_roll(const LinesRollKey &key, LinesRolls &r);
 // 二级: 区间末之前各估值行各口的末个可算日; d = 行 (估值换权重按行 id)
-void MakeLinesPct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p);
+void make_lines_pct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p);
 // 三级: 区间视图; t = 当日尾, r / p = 二级的
-void MakeLinesView(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &r, const LinesPcts &p, LinesView &v);
+void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &r, const LinesPcts &p, LinesView &v);
 
 } // namespace market::gui

@@ -104,9 +104,9 @@ unsigned vk_of(ImGuiKey k) {
 }
 
 struct InputEv {
-  enum Kind : uint8_t { Mouse,
-                        Key,
-                        Char } kind = Mouse;
+  enum Kind : uint8_t { kMouse,
+                        kKey,
+                        kChar } kind = kMouse;
   const char *m_kind = nullptr;
   int x = 0, y = 0, delta = 0;
   unsigned mk = 0, code = 0;
@@ -143,7 +143,7 @@ bool icontains(std::string_view hay, std::string_view ndl) {
 } // namespace
 
 // 两条脱离线程 (base/Detach.hpp): 画面拉取 (mu / cv) ⇄ 鼠键透传 (in_mu / in_cv)
-struct ClientState::Impl : base::Detached {
+struct TabClientState::Impl : base::Detached {
   std::unique_ptr<Mirror> mirror;
 
   std::shared_ptr<const MirrorFrame> frame;
@@ -213,9 +213,9 @@ struct ClientState::Impl : base::Detached {
           continue; // 有事务在跑: 透传的输入丢掉, 不去动客户端界面
       }
       std::ignore = live::guard([&] {
-        if (ev.kind == InputEv::Mouse)
+        if (ev.kind == InputEv::kMouse)
           mirror->mouse(ev.m_kind, ev.x, ev.y, ev.mk, ev.delta);
-        else if (ev.kind == InputEv::Key)
+        else if (ev.kind == InputEv::kKey)
           mirror->key(ev.code);
         else
           mirror->ch(ev.code);
@@ -312,12 +312,12 @@ struct ClientState::Impl : base::Detached {
   }
 };
 
-ClientState::ClientState() : impl(std::make_shared<Impl>()) { impl->shared_self = impl; }
-ClientState::~ClientState() { stop(); }
-ClientState::ClientState(ClientState &&) noexcept = default;
-ClientState &ClientState::operator=(ClientState &&) noexcept = default;
+TabClientState::TabClientState() : impl(std::make_shared<Impl>()) { impl->shared_self = impl; }
+TabClientState::~TabClientState() { stop(); }
+TabClientState::TabClientState(TabClientState &&) noexcept = default;
+TabClientState &TabClientState::operator=(TabClientState &&) noexcept = default;
 
-void ClientState::stop() {
+void TabClientState::stop() {
   if (!impl)
     return;
   impl->halt();
@@ -330,7 +330,7 @@ namespace {
 struct PaintCtx {
   const MirrorFrame &fr;
   const TreeView &tv;
-  const ClientState &st;
+  const TabClientState &st;
   ImDrawList *dl = nullptr;
   ImVec2 origin{};
   int bx = 0, by = 0; // 客户端包围盒左上 (屏幕坐标)
@@ -434,7 +434,7 @@ struct PaintCtx {
   }
 };
 
-void draw_tree_node(const MirrorFrame &fr, const TreeView &tv, size_t idx, ClientState &st, std::string_view filt) {
+void draw_tree_node(const MirrorFrame &fr, const TreeView &tv, size_t idx, TabClientState &st, std::string_view filt) {
   const WinNode &n = fr.nodes[idx];
   if (st.only_vis && !n.vis)
     return;
@@ -485,9 +485,9 @@ void draw_tree_node(const MirrorFrame &fr, const TreeView &tv, size_t idx, Clien
 
 } // namespace
 
-void RenderTabClient(app::LiveHub &hub, ClientState &st) {
+void render_tab_client(app::LiveHub &hub, TabClientState &st) {
   assert(hub.connected());
-  ClientState::Impl &im = *st.impl;
+  TabClientState::Impl &im = *st.impl;
   if (!im.mirror) {
     std::unique_ptr<Mirror> m = hub.mirror();
     if (!m) {
@@ -646,19 +646,19 @@ void RenderTabClient(app::LiveHub &hub, ClientState &st) {
       if (io.KeyCtrl)
         mk |= 0x0008;
       if (ImGui::IsMouseDoubleClicked(0))
-        im.push_input({InputEv::Mouse, "ldbl", sx, sy, 0, mk | 0x0001, 0});
+        im.push_input({InputEv::kMouse, "ldbl", sx, sy, 0, mk | 0x0001, 0});
       else if (ImGui::IsMouseClicked(0))
-        im.push_input({InputEv::Mouse, "ldown", sx, sy, 0, mk | 0x0001, 0});
+        im.push_input({InputEv::kMouse, "ldown", sx, sy, 0, mk | 0x0001, 0});
       if (ImGui::IsMouseReleased(0))
-        im.push_input({InputEv::Mouse, "lup", sx, sy, 0, mk, 0});
+        im.push_input({InputEv::kMouse, "lup", sx, sy, 0, mk, 0});
       if (ImGui::IsMouseDoubleClicked(1))
-        im.push_input({InputEv::Mouse, "rdbl", sx, sy, 0, mk | 0x0002, 0});
+        im.push_input({InputEv::kMouse, "rdbl", sx, sy, 0, mk | 0x0002, 0});
       else if (ImGui::IsMouseClicked(1))
-        im.push_input({InputEv::Mouse, "rdown", sx, sy, 0, mk | 0x0002, 0});
+        im.push_input({InputEv::kMouse, "rdown", sx, sy, 0, mk | 0x0002, 0});
       if (ImGui::IsMouseReleased(1))
-        im.push_input({InputEv::Mouse, "rup", sx, sy, 0, mk, 0});
+        im.push_input({InputEv::kMouse, "rup", sx, sy, 0, mk, 0});
       if (io.MouseWheel != 0)
-        im.push_input({InputEv::Mouse, "wheel", sx, sy, static_cast<int>(io.MouseWheel * 120), mk, 0});
+        im.push_input({InputEv::kMouse, "wheel", sx, sy, static_cast<int>(io.MouseWheel * 120), mk, 0});
     } else if (ImGui::IsMouseClicked(0) && !ctx.hover_hwnd.empty()) {
       st.sel_hwnd = ctx.hover_hwnd;
     }
@@ -677,11 +677,11 @@ void RenderTabClient(app::LiveHub &hub, ClientState &st) {
     for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
       const unsigned vk = vk_of(static_cast<ImGuiKey>(k));
       if (vk && ImGui::IsKeyPressed(static_cast<ImGuiKey>(k)))
-        im.push_input({InputEv::Key, nullptr, 0, 0, 0, 0, vk});
+        im.push_input({InputEv::kKey, nullptr, 0, 0, 0, 0, vk});
     }
     for (const ImWchar cp : io.InputQueueCharacters)
       if (cp >= 0x20)
-        im.push_input({InputEv::Char, nullptr, 0, 0, 0, 0, static_cast<unsigned>(cp)});
+        im.push_input({InputEv::kChar, nullptr, 0, 0, 0, 0, static_cast<unsigned>(cp)});
   }
   kit::end_panel();
 

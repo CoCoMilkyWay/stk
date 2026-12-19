@@ -15,7 +15,7 @@
 
 namespace agent::app::view {
 
-using namespace look;
+using namespace stream;
 
 inline constexpr int kCharts = 10;         // 例图张数 (因子模式两端各半)
 inline constexpr int kChartCols = 36;      // 至多几列 (窗口宽了每列并几行)

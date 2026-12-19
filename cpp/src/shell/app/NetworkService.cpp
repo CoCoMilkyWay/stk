@@ -41,8 +41,8 @@ struct Probe {
 NetworkService::NetworkService(milliseconds interval) {
   for (std::atomic<int> &p : ping)
     p.store(-1, std::memory_order_relaxed);
-  Start();
-  Request({interval});
+  start();
+  request({interval});
 }
 
 bool NetworkService::run(NetworkRequest &req) {

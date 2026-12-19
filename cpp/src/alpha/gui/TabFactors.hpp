@@ -3,7 +3,7 @@
 // 源串手写 + 插入算子 / 特征, 即时解析成着色树卡片; 关了即清空) + 过滤 (字段 ≥ / ≤ 值, 一条一个气泡); 下面 = 表 (一行一权重, 多权重因子折成父行 + 可展开的子行: BROKEN 红 + 原因,
 // 名字悬停 = 表达式卡片 / 结构规模 / 选定持有期的 Stat 列 / 耗时; 点行选中 (Ctrl 多选 / Shift 片选) → Run / Search 批量的对象, 锚点给 Inspect 页;
 // 双击行 = 编辑该因子基, 右键 = 编辑 / 复制为新因子 / 删除).
-// 表的模型 (快照 / 默认 / 选中修剪 / 显示序) 由 SyncFactors 每帧写进 FactorView, 两页读同一份
+// 表的模型 (快照 / 默认 / 选中修剪 / 显示序) 由 sync_factors 每帧写进 FactorView, 两页读同一份
 #pragma once
 
 #include "alpha/app/FactorsService.hpp"
@@ -24,32 +24,32 @@ struct PortfolioState; // alpha/app/PortfolioState.hpp
 namespace alpha::gui {
 
 // 表的列, 显示序 = 枚举序 (列表 kCols 一行一列): 固定列与 Stat 列 (指标表里的一项) 穿插
-enum Col : int { Type,
-                 NameEn,
-                 NameCn,
-                 HoldSrc,
-                 Frame,
-                 Period,
-                 Status,
-                 Time,
-                 Cover,
-                 HoldCmp,
-                 Mono, // ---- Stat 列 ----
-                 LsAnn,
-                 LsSr,
-                 Ric,
-                 RicIr,
-                 RicPos,
-                 Rac,
-                 Turn, // ---- Stat 列 ----
-                 Tod,
-                 Layers,
-                 Buffer,
-                 IcPdf,
-                 AlphaPdf,
-                 Ops,
-                 Feats,
-                 Slots,
+enum Col : int { kColType,
+                 kColNameEn,
+                 kColNameCn,
+                 kColHoldSrc,
+                 kColFrame,
+                 kColPeriod,
+                 kColStatus,
+                 kColTime,
+                 kColCover,
+                 kColHoldCmp,
+                 kColMono, // ---- Stat 列 ----
+                 kColLsAnn,
+                 kColLsSr,
+                 kColRic,
+                 kColRicIr,
+                 kColRicPos,
+                 kColRac,
+                 kColTurn, // ---- Stat 列 ----
+                 kColTod,
+                 kColLayers,
+                 kColBuffer,
+                 kColIcPdf,
+                 kColAlphaPdf,
+                 kColOps,
+                 kColFeats,
+                 kColSlots,
                  kColN };
 
 // 本帧要开的弹窗 (表格 / 编辑器里置, EndTable 后开): Save 确认 / 删除确认 / 不能加 / 换收益口径确认
@@ -62,14 +62,14 @@ enum class Popup : uint8_t { None,
 // 表的过滤条件一条 (一个气泡; 多条 = 且): 字段 ≥ / ≤ 值, 值取当前 Hold, 无值的行不过.
 // 落盘 output/config/alpha/ui.json "filters" = [{"field", "op": ">=" | "<=", "v"}…] (任务载入 / 改了即写)
 struct FactorFilter {
-  std::string field; // 字段名 (FilterFieldOk)
+  std::string field; // 字段名 (filter_field_ok)
   bool ge = true;    // ≥ (否则 ≤)
   double v = 0.0;
   bool operator==(const FactorFilter &) const = default;
 };
-bool FilterFieldOk(std::string_view field);
+bool filter_field_ok(std::string_view field);
 
-struct FactorsUIState {
+struct TabFactorsState {
   // ---- 编辑器 (浮动窗口, 关了即清空): 源串手写 (空白随意, 可多行缩进), 每帧解析 → 着色树卡片 / 错误; 插入 ▾ = 选算子 / 特征插到光标 (有选区 = 新算子包住选区) ----
   bool editor_open = false;
   char expr_buf[8192] = "";  // 表达式源串 (模板: 参数一律写裸键 = 自由参数)
@@ -91,7 +91,7 @@ struct FactorsUIState {
   int search_pts = factor::search::kInit;                 // Search 力度 (单槽采样点数, 拖动条; Search selected / all 共用)
   // ---- 表 ----
   std::vector<std::string> expanded;            // 展开的多权重因子文件
-  kit::SheetSort sort{Mono, true};              // 表头排序 (列 = Col); 默认 mono 降序 (分层是因子最要紧的)
+  kit::SheetSort sort{kColMono, true};          // 表头排序 (列 = Col); 默认 mono 降序 (分层是因子最要紧的)
   std::vector<FactorFilter> filters;            // 过滤条件 (气泡序)
   bool filters_dirty = false;                   // 本帧增删了过滤条件 (任务落盘后清)
   FactorFilter filter_draft{"mono", true, 0.9}; // 过滤行编辑中的一条
@@ -100,14 +100,14 @@ struct FactorsUIState {
 
 // 每帧两页之前调: 服务 epoch 变才拷行快照 → 换作用域即作废选中, Hold 回 T+1 → 本作用域的表扫完后定一次默认锚点 (当前 Hold 下
 // rIC 最高的有效权重, 都无该 Hold 的 stat → 表序第一个) → 修剪重扫后没了的选中 (忙时 rows 可能还是旧的, 不判) → 显示序 (过滤后; 按文件分组, 代表行 = 在自身 *h 下 score 最高的有效权重, 与 Hold 无关; 组按代表行排, 展开组的子行紧随按同一键排)
-void SyncFactors(app::FactorsService &svc, FactorView &v, const FactorsUIState &ui, const FactorsUIContext &ctx);
+void sync_factors(app::FactorsService &svc, FactorView &v, const TabFactorsState &ui, const FactorsUIContext &ctx);
 
-// 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.RequestCancel().
+// 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 svc.request_cancel().
 // 作业 (因子级, 与当前 Hold 无关; 各按表的显示序; selected = 选中行所在文件, all = 过了过滤的全部文件 (暗灰段不算), 一对只差对象):
 //   · Run selected    选中的可评文件 × 不搜                               · Run all    过滤后的可评文件 × 不搜
 //   · Search selected 选中的可搜文件 × 本层全部持有期 × 拖动条的力度       · Search all 过滤后的可搜文件 × 同左
 //   · 换收益口径 该文件 × 本层全部持有期 × 拖动条的力度  (Delete selected / all 不发作业: 删完重扫)
-// backend = AlphaHub::backend (首帧按 GPU 可用性定); pui: 1. 区右侧组合两小框 (PortfolioBoxes RenderPortfolioBoxes)
-std::optional<app::FactorsSpec> RenderTabFactors(app::FactorsService &svc, FactorView &v, FactorsUIState &ui, int &backend, app::PortfolioState &pui, const FactorsUIContext &ctx);
+// backend = AlphaHub::backend (首帧按 GPU 可用性定); pui: 1. 区右侧组合两小框 (PortfolioBoxes render_portfolio_boxes)
+std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &svc, FactorView &v, TabFactorsState &ui, int &backend, app::PortfolioState &pui, const FactorsUIContext &ctx);
 
 } // namespace alpha::gui

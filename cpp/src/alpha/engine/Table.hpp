@@ -134,7 +134,7 @@ struct Col {
 };
 struct FeatCol : Col {
   std::string code; // 叶名 档.层.列
-  data::orders::ValidType vt = data::orders::ValidType::ALL;
+  data::orders::ValidType vt = data::orders::kValidAll;
   bool allowed = false; // 可作因子输入 (TS / CS 特征); 标签 / ts_valid / cs_valid 不许 (前视)
   bool target = false;  // N 元回归的目标叶 (网格层本层的做多标签列, y.labels 收的持有期; 不可写进表达式, 由 h 推出)
 };
@@ -222,7 +222,7 @@ struct FeatureTable {
   factor::expr::Expr reparse_at(std::string_view canon, rule::HoldId hold) const;
 };
 // LB 列按协议表 (rule/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok
-FeatureTable BuildFeatureTable(const features::Feature &feature, FactorLevelId lv);
+FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId lv);
 // 按层缓存的字段表 (每进程代一份, Alpha / Market / Agent 线程安全共享): 首次用到该层时建
 std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, FactorLevelId lv);
 
@@ -245,7 +245,7 @@ struct FactorScope {
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
 };
 // 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 (cost) / 后端恒填; 资产轴未就绪 (axis_ready 假: 数据库未扫) / 标签库未建 → false (libs 不可用)
-bool MakeFactorScope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
+bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
 // 评估年数上限 (池 × 因子层; 本次运行内只降不升, 线程安全): 整期一块的作业装不下时记下装得下的最多年数, UI 年数随之封顶 (0 = 未触顶)
 void cap_years(const std::string &pool, FactorLevelId lv, int years);
 int year_cap(const std::string &pool, FactorLevelId lv);

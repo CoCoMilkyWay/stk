@@ -16,7 +16,7 @@
 //               CS 本就该在平稳可比的信息上算, 池内资产在有效行上理应全部有值 (Fund 族 PIT 列除外) —— 因子层对喂 CS 的叶
 //               assert 掩码 ⊇ cs_valid, 不满足就是数据脏或用法错 (拿 CS 套 PIT 事件), 让人 think again
 
-#include "features/Levels.hpp"  // LEVEL_COUNT / L_sec_to_L_1min
+#include "features/Levels.hpp"  // kLevelCount / L_sec_to_L_1min
 #include "features/MetaCol.hpp" // metacol:: 编码/解码 (稳定头, 消费端直接用它, 不依赖本节点文件)
 #include <array>
 #include <cassert>
@@ -60,7 +60,7 @@ public:
   // 每分钟结算一次 (close_minute, 收行之前; 跨分钟那笔尚未 on_tick): 刚完结分钟的成交 / depth 位 OR 进 L_1min 及以上各层的当前行
   // (depth 只随有成交分钟并入: 无事件分钟不会 on_tick, min_depth_ 是更早分钟的残值)
   void on_minute(bool traded) {
-    for (size_t l = L_1min; l < LEVEL_COUNT; ++l) {
+    for (size_t l = L_1min; l < kLevelCount; ++l) {
       traded_[l] |= traded;
       depth_[l] |= traded && min_depth_;
     }
@@ -88,7 +88,7 @@ public:
 private:
   size_t sec_ = SIZE_MAX, min_ = SIZE_MAX;
   bool sec_depth_ = false, min_depth_ = false;
-  std::array<bool, LEVEL_COUNT> traded_{}, depth_{}; // [lvl] L_1min 及以上各层当前行 (close_minute 逐分钟 OR, flag 取走即清; L_sec 位不用)
+  std::array<bool, kLevelCount> traded_{}, depth_{}; // [lvl] L_1min 及以上各层当前行 (close_minute 逐分钟 OR, flag 取走即清; L_sec 位不用)
   bool book_priced_ = false;                         // 日内是否已有盘口价 (之前幅值退化为事件价)
   float price_ = 0.0f;                               // 最近价 (元, 日内): 盘口 micro price, 竞价阶段为事件价
 };

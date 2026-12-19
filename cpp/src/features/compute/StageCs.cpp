@@ -19,9 +19,9 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
   const std::span<const base::Ymd> dates = ctx.dates;
   const std::atomic<bool> &cancel_requested = ctx.cancel;
   Stats::Core &stat = ctx.stat;
-  TraceNS("CSWorker", 5);
-  TraceValue(worker_id);
-  TraceThread(("cs_worker_" + std::to_string(worker_id)).c_str());
+  TRACE_NS("CSWorker", 5);
+  TRACE_VALUE(worker_id);
+  TRACE_THREAD(("cs_worker_" + std::to_string(worker_id)).c_str());
 
   const size_t total_dates = dates.size();
   size_t completed_dates = 0;
@@ -37,9 +37,9 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
   for (size_t date_idx = lane; date_idx < total_dates; date_idx += lanes) {
     if (cancel_requested.load(std::memory_order_relaxed))
       break;
-    TraceN("DateLoop");
+    TRACE_N("DateLoop");
     const base::Ymd date = dates[date_idx];
-    TraceTextS(base::dense(date).c_str());
+    TRACE_TEXT_S(base::dense(date).c_str());
 
     // 按日流控: 等全部 TS 写完本日, 返回后本档各层张量整体可读.
     // 数值一致性由输入契约锚定 (CS 只读秒网格张量行, 见 core/Cs.hpp),
@@ -47,8 +47,8 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
     // Cancel 即退 (循环顶): 取消后的截面是弃子, 多算是浪费, 更不能拿退出条件去赌 TS 侧计数的时序.
     typename store::Store<T>::Day day;
     {
-      TraceN("WaitSync");
-      TraceColor(C_Orange);
+      TRACE_N("WaitSync");
+      TRACE_COLOR(base::kTraceOrange);
       day = wait_open(cancel_requested, stat, [&] { return store.cs_try_open(date_idx); });
     }
     if (!day)
@@ -66,8 +66,8 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
     core.begin_day(day, store.cs_prev(day), date, date_idx > 0 ? dates[date_idx - 1] : base::Ymd{0});
     const size_t beats = level_valid_rows(Core::kBeatLevel);
     for (size_t t = 0; t < beats; ++t) {
-      TraceN("TimeslotLoop");
-      TraceValue(t);
+      TRACE_N("TimeslotLoop");
+      TRACE_VALUE(t);
       core.compute_and_store(t);
       stat.work.store(++timeslots_done, std::memory_order_relaxed); // 秒格计数 (带宽标定用)
     }
@@ -82,7 +82,7 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
 
     base::log::log("worker_" + std::to_string(worker_id), std::to_string(date) + " completed: " + std::to_string(beats) + " timeslots");
 
-    TraceFrame;
+    TRACE_FRAME;
   }
 
   clock.cols = core.col_cycles();

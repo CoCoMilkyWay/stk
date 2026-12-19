@@ -31,7 +31,7 @@ class Core : public core::Ts<Core, Tier, DAG> {
   friend Base;
 
 public:
-  Core(const fund::Panel &fund, const PoolAxis &axis, size_t sub)
+  Core(const fund::Panel &fund, const data::fundamental::PoolAxis &axis, size_t sub)
       : Base(fund, axis, sub), tick2min_(dag_.tick_data, dag_.minute_data) {
     dag_.tick_data.asset_id = static_cast<uint32_t>(sub);
   }
@@ -41,10 +41,10 @@ public:
 
   // 每笔一调 (L_sec 节拍): 先把时钟推进到本笔所在分钟 (本笔尚未进任何节点 / meta_), 再让本笔进 DAG
   void compute_and_store() noexcept {
-    TraceN("TS");
-    TraceColor(C_Cyan);
+    TRACE_N("TS");
+    TRACE_COLOR(base::kTraceCyan);
 
-    const size_t t = Clock_to_L_sec(rule::aclock::at(dag_.tick_data.lob.hour, dag_.tick_data.lob.minute, dag_.tick_data.lob.second));
+    const size_t t = clock_to_L_sec(rule::aclock::at(dag_.tick_data.lob.hour, dag_.tick_data.lob.minute, dag_.tick_data.lob.second));
     dag_.tick_data.sec_index = static_cast<uint32_t>(t);
     advance(L_sec_to_L_1min(t));
     run<L_sec>(t);
@@ -61,17 +61,17 @@ private:
   template <size_t LVL>
   inline void run(size_t t) {
     static_assert(LVL == L_sec);
-    TraceN("TS_Tick");
+    TRACE_N("TS_Tick");
     const auto &lob = dag_.tick_data.lob;
 
     switch (lob.order_type) {
-    case data::orders::OrderType::TAKER:
+    case data::orders::kTaker:
       dag_.run<Trigger::onTaker>();
       break;
-    case data::orders::OrderType::MAKER:
+    case data::orders::kMaker:
       dag_.run<Trigger::onMaker>();
       break;
-    case data::orders::OrderType::CANCEL:
+    case data::orders::kCancel:
       dag_.run<Trigger::onCancel>();
       break;
     default:

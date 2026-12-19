@@ -5,7 +5,7 @@
 // =============================================================================
 //   三后端由驱动表 kDrivers 分派, 同一签名 models(net, cancel) / send(link, opt, system, turns, fresh, on_delta, cancel):
 //     Zhipu   无状态: chat/completions 每次带 system + 全部 Turns 作 messages (只追加, 前缀命中平台缓存); stream=true, JSON 模式 + 思考
-//     Cursor  有状态: Cloud Agents API 一段对话一个无仓库 agent: 新开 = POST /v1/agents (prompt = system + Flat(Turns)), 其后 POST /v1/agents/{id}/runs 只发本条;
+//     Cursor  有状态: Cloud Agents API 一段对话一个无仓库 agent: 新开 = POST /v1/agents (prompt = system + flat(Turns)), 其后 POST /v1/agents/{id}/runs 只发本条;
 //             SSE 流支持断线按 Last-Event-ID 续传
 //     Devin   有状态: 本机 devin acp 子进程一段对话一个会话: 新开 = authenticate (key) → session/new → 选模型 → session/prompt (同 Cursor), 其后 session/prompt 只发本条;
 //             思考 / 正文分片流式, 工具权限一律拒; 换会话时删旧会话
@@ -82,7 +82,7 @@ struct Turn {
   std::string text;
 };
 using Turns = std::vector<Turn>;
-std::string Flat(const Turns &t);
+std::string flat(const Turns &t);
 
 struct Usage {
   int prompt = 0, cached = 0, completion = 0;

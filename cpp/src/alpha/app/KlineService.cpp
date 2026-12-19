@@ -38,14 +38,14 @@ struct KlineService::Impl {
   }
 };
 
-KlineService::KlineService() { Start(); }
-KlineService::~KlineService() { Stop(); }
+KlineService::KlineService() { start(); }
+KlineService::~KlineService() { stop(); }
 
-void KlineService::Request(KlineRequest req) {
+void KlineService::request(KlineRequest req) {
   assert(req.sub >= 0 && static_cast<size_t>(req.sub) < req.scope.axis.size() && !req.dates.empty());
   const std::vector<uint32_t> &to = req.scope.to[req.scope.main];
   assert((to.empty() || to[static_cast<size_t>(req.sub)] != features::store::kAbsent) && "A 轴资产须在主池轴上");
-  Service::Request(std::move(req));
+  Service::request(std::move(req));
 }
 
 bool KlineService::run(KlineRequest &req) {
@@ -62,7 +62,7 @@ bool KlineService::run(KlineRequest &req) {
 }
 
 void KlineService::reset(KlineRequest &&req) {
-  TraceN("KlineBegin");
+  TRACE_N("KlineBegin");
   // 此刻 GUI 请求代 == req.gen ≠ 发布代 → GUI 不读前缀, 数组可整体重建
   if (!impl_)
     impl_ = std::make_unique<Impl>();
@@ -87,7 +87,7 @@ void KlineService::reset(KlineRequest &&req) {
 }
 
 bool KlineService::step(size_t d) {
-  TraceN("KlineDay");
+  TRACE_N("KlineDay");
   assert(d < cur_.dates.size());
   Impl &m = *impl_;
   features::store::Reader &reader = *m.reader;

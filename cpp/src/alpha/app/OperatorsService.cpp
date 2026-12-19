@@ -377,8 +377,8 @@ OperatorsService::OperatorsService() {
   }
   // 静态列直接抄 OpTable 三维分类列, 跑手按 A 域 token 粘贴选后端命名空间
   // (SELF → ts, ALL/GROUP → cs; 缺任一后端同名 struct → 此处编译错)
-#define RUN_SELF(Name) (&run_op<factor::ts::Name, factor::cpu::ts::Name, false>)
-#define RUN_ALL(Name) (&run_op<factor::cs::Name, factor::cpu::cs::Name, true>)
+#define RUN_SELF(Name) (&run_op<factor::ts::stream::Name, factor::ts::cpu::Name, false>)
+#define RUN_ALL(Name) (&run_op<factor::cs::stream::Name, factor::cs::cpu::Name, true>)
 #define RUN_GROUP RUN_ALL
 #define ROW(Name, c_name, ar, t, a, kern, kdom, in, out, op, note)                                                           \
   rows.push_back({#Name, c_name, ar, factor::T::t, factor::A::a, factor::Kern::kern, factor::KDom::kdom,                     \
@@ -401,17 +401,17 @@ OperatorsService::OperatorsService() {
   // 未跑之前也显示每算子默认参数, 表一打开 Operands 列就有实际值
   for (OperatorRow &r : rows)
     r.param = param_of(r);
-  Start();
+  start();
 }
 
-void OperatorsService::Request(OperatorsRequest req) {
+void OperatorsService::request(OperatorsRequest req) {
   assert(req.times >= 2 * factor::kSegMax && req.times % factor::kSegMax == 0 && req.A >= 2);
   // 时间戳做种子: 不做复现, 同一轮内所有算子共享同一张量 (run_op 都从 req.seed 造数)
   req.seed = static_cast<unsigned>(std::chrono::system_clock::now().time_since_epoch().count());
-  Service::Request(std::move(req));
+  Service::request(std::move(req));
 }
 
-void OperatorsService::AdoptSnapshot(const OperatorsRequest &req, std::vector<OperatorRow> &&snap, int failed) {
+void OperatorsService::adopt_snapshot(const OperatorsRequest &req, std::vector<OperatorRow> &&snap, int failed) {
   assert(phase.load() == base::Phase::Idle && "载入只在一轮都没跑过时做");
   assert(snap.size() == rows.size());
   {

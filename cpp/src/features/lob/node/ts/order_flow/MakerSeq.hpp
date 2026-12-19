@@ -17,9 +17,9 @@
 namespace features::node {
 
 class MakerSeq {
-  static constexpr size_t NK = 3;
-  static constexpr size_t LAGS[NK] = {1, 5, 20};
-  static constexpr size_t RING = 32; // ≥ max lag + 1, 2 的幂
+  static constexpr size_t kNk = 3;
+  static constexpr size_t kLags[kNk] = {1, 5, 20};
+  static constexpr size_t kRing = 32; // ≥ max lag + 1, 2 的幂
 
 public:
   enum Out : size_t { dir_acf_maker_1,
@@ -33,15 +33,15 @@ public:
   explicit MakerSeq(const TickData &td) : td_(td) {}
 
   inline void compute() {
-    const int8_t d = td_.lob.order_dir == data::orders::OrderDirection::BID ? 1 : -1;
-    for (size_t j = 0; j < NK; ++j) {
-      const size_t k = LAGS[j];
+    const int8_t d = td_.lob.order_dir == data::orders::kBid ? 1 : -1;
+    for (size_t j = 0; j < kNk; ++j) {
+      const size_t k = kLags[j];
       if (n_seen_ >= k) {
-        s_[j] += static_cast<float>(d * ring_[(head_ - k) & (RING - 1)]);
+        s_[j] += static_cast<float>(d * ring_[(head_ - k) & (kRing - 1)]);
         n_[j] += 1.0f;
       }
     }
-    ring_[head_ & (RING - 1)] = d;
+    ring_[head_ & (kRing - 1)] = d;
     ++head_;
     ++n_seen_;
 
@@ -57,7 +57,7 @@ public:
   }
 
   inline void flush() {
-    for (size_t j = 0; j < NK; ++j) {
+    for (size_t j = 0; j < kNk; ++j) {
       y[dir_acf_maker_1 + j] = n_[j] > 0.0f ? s_[j] / n_[j] : 0.0f; // 分钟内无配对 (含日初 n_seen_ < k): 中性 = 无自相关
       s_[j] = n_[j] = 0.0f;
     }
@@ -71,7 +71,7 @@ public:
   }
 
   void reset() { // run_last_ 刻意不清: 兜底源需跨日延续
-    for (size_t j = 0; j < NK; ++j)
+    for (size_t j = 0; j < kNk; ++j)
       s_[j] = n_[j] = 0.0f;
     head_ = n_seen_ = 0;
     run_dir_ = 0, run_len_ = 0;
@@ -83,9 +83,9 @@ public:
 
 private:
   const TickData &td_;
-  int8_t ring_[RING] = {};
+  int8_t ring_[kRing] = {};
   size_t head_ = 0, n_seen_ = 0;
-  float s_[NK] = {}, n_[NK] = {};
+  float s_[kNk] = {}, n_[kNk] = {};
   int8_t run_dir_ = 0;
   uint32_t run_len_ = 0;
   float run_sum_[2] = {}, run_n_[2] = {};

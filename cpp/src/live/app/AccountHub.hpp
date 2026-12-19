@@ -32,7 +32,7 @@ public:
 private:
   struct Fed {
     std::shared_ptr<const live::Snapshot> snap;
-    account::Spot spot;
+    nav::Spot spot;
   };
   base::Stage<const void *, Fed> fed_;                                                                                                       // 快照 →
   base::Stage<std::pair<std::shared_ptr<const market::quote::Tape>, uint64_t>, std::shared_ptr<const market::quote::AccountView>> held_;     // (回放, fed_ 的 gen) →

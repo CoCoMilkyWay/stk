@@ -61,39 +61,39 @@ T field(const json &j, const char *key, T def) {
 
 } // namespace
 
-void Config::Initialize() {
+void Config::init() {
   filepath = disk::path(disk::SettingsFile).string();
-  if (!fs::exists(filepath) || !LoadFromFile()) {
+  if (!fs::exists(filepath) || !load()) {
     std::cout << "Config file not found, creating with default values: " << filepath << std::endl;
-    SaveToFile();
+    save();
   }
   last_file_time = fs::last_write_time(filepath);
 }
 
-void Config::MarkDirty() {
+void Config::mark_dirty() {
   dirty = true;
   last_modified = std::chrono::steady_clock::now();
 }
 
-bool Config::AutoSync() {
+bool Config::auto_sync() {
   if (fs::exists(filepath) && fs::last_write_time(filepath) != last_file_time) {
     std::cout << "Config file changed externally, reloading..." << std::endl;
-    if (!LoadFromFile()) // 读不回已删件: 按内存里的现值重新生成
-      SaveToFile();
+    if (!load()) // 读不回已删件: 按内存里的现值重新生成
+      save();
     last_file_time = fs::last_write_time(filepath); // 读回时可能已按规范形状重写
     dirty = false;
     return false;
   }
   if (!dirty || std::chrono::steady_clock::now() - last_modified < std::chrono::milliseconds(200))
     return false;
-  SaveToFile();
+  save();
   last_file_time = fs::last_write_time(filepath);
   dirty = false;
   return true;
 }
 
 // 与规范形状不符 (多余字段 / 换成了默认值) → 按规范形状重写
-bool Config::LoadFromFile() {
+bool Config::load() {
   return disk::load_config(disk::SettingsFile, [&](const std::string &text) {
     const json j = json::parse(text);
     const Config d{}; // 默认值
@@ -121,7 +121,7 @@ bool Config::LoadFromFile() {
   });
 }
 
-void Config::SaveToFile() {
+void Config::save() {
   disk::write(disk::SettingsFile, {}, to_json(*this).dump(2));
   std::cout << "Config auto-saved to: " << filepath << std::endl;
 }

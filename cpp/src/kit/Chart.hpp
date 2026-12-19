@@ -201,7 +201,7 @@ inline void y_ticks_inside(ImAxis ax = ImAxis_Y1, ImU32 col = 0, bool left = fal
                   k.LabelSize);
   ImPlot::PopPlotClipRect();
 }
-// 图的底子 (全部 ImPlot 图; Gui.cpp ApplyTheme 设为全局缺省): 绘图区比窗口底亮 kPlotTint, 网格淡到 kGridAlpha (数据为主), 图框透明
+// 图的底子 (全部 ImPlot 图; Gui.cpp apply_theme 设为全局缺省): 绘图区比窗口底亮 kPlotTint, 网格淡到 kGridAlpha (数据为主), 图框透明
 inline constexpr float kPlotTint = 0.02f, kGridAlpha = 0.12f;
 // 细框图 (Alpha→Inspect 各图 / 分层图同一身): 刻度在图外 (轴设 kAxisThin: 无轴名), 绘图区 1px 描边 (kBorderAlpha) + 底再亮一档 (kCardTint), 窄边距.
 //   构造 push, 析构 pop, 包住 BeginPlot / EndPlot (子图则包住 BeginSubplots / EndSubplots; setup 锁定时才读边距)

@@ -53,19 +53,19 @@ std::string sec_title(const docs::Text &t, size_t k) {
 
 } // namespace
 
-ResPtr DocRead(const Call &c, Bay &) {
+ResPtr run_doc_read(const Call &c, Bay &) {
   const Lib &L = lib();
   std::string error;
   const std::optional<size_t> di = doc_index(L, c.str("id"), error);
   if (!di)
-    return Fail("id: " + error, "没有研报 " + c.str("id"));
+    return fail("id: " + error, "没有研报 " + c.str("id"));
   const docs::Doc &d = L.docs[*di];
   const std::string part = c.str("part");
   const size_t sec = static_cast<size_t>(c.num("sec")), skip = static_cast<size_t>(c.num("skip"));
   if (part != "text" && sec > 0)
-    return Fail("sec: 只在 part=text 时用 (读第几节原文)", "sec 只在 part=text 时用");
+    return fail("sec: 只在 part=text 时用 (读第几节原文)", "sec 只在 part=text 时用");
   if (part == "outline" && skip > 0)
-    return Fail("skip: 只在 part=card / text 时用 (outline 一次给全)", "skip 不用于 outline");
+    return fail("skip: 只在 part=card / text 时用 (outline 一次给全)", "skip 不用于 outline");
   auto res = std::make_shared<Res>();
   Res &R = *res;
   const docs::Text &t = L.text_at(*di);
@@ -73,7 +73,7 @@ ResPtr DocRead(const Call &c, Bay &) {
   if (part == "card") {
     const size_t nf = d.factors.size();
     if (skip >= nf && skip > 0)
-      return Fail("skip: " + std::to_string(skip) + " 超出, 本篇标注卡共 " + std::to_string(nf) + " 个因子", "skip 超出因子数");
+      return fail("skip: " + std::to_string(skip) + " 超出, 本篇标注卡共 " + std::to_string(nf) + " 个因子", "skip 超出因子数");
     R.list(Mode::DocCard, "标注卡: " + std::to_string(d.findings.size()) + " 条结论 · " + std::to_string(nf) + " 个因子");
     R.pg.h3("卡片");
     if (skip == 0) {
@@ -122,7 +122,7 @@ ResPtr DocRead(const Call &c, Bay &) {
       used += add;
       ft.rows.push_back({std::to_string(k + 1), fa.name, fm, ev});
     }
-    R.pg.bullets({How({"统计是原文在其股票池与预测期上的数, 只看机制"})}).table(std::move(ft));
+    R.pg.bullets({how_of({"统计是原文在其股票池与预测期上的数, 只看机制"})}).table(std::move(ft));
     if (k < nf)
       R.pg.bullets({"没读完: 共 " + std::to_string(nf) + " 个因子, 接着读 part=card skip=" + std::to_string(k)});
     return res;
@@ -134,14 +134,14 @@ ResPtr DocRead(const Call &c, Bay &) {
       if (listed(t, k))
         o.rows.push_back({std::to_string(k), sec_title(t, k), base::thou(static_cast<double>(sec_chars(t, k)))});
     }
-    R.pg.h3("目录").bullets({How({"每节一行: 节号 · 标题 · 字数", "读原文用 part=text sec=节号"}), "全文 " + base::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}).table(std::move(o));
+    R.pg.h3("目录").bullets({how_of({"每节一行: 节号 · 标题 · 字数", "读原文用 part=text sec=节号"}), "全文 " + base::thou(static_cast<double>(chars)) + " 字 · " + std::to_string(sec_count(t)) + " 节"}).table(std::move(o));
     return res;
   }
   if (sec >= t.at.size())
-    return Fail("sec: " + std::to_string(sec) + " 超出, 本篇共 " + std::to_string(t.at.size()) + " 节 (0.." + std::to_string(t.at.size() - 1) + ")", "sec 超出节数");
+    return fail("sec: " + std::to_string(sec) + " 超出, 本篇共 " + std::to_string(t.at.size()) + " 节 (0.." + std::to_string(t.at.size() - 1) + ")", "sec 超出节数");
   const size_t p = text::fwd(t.body, t.at[sec], skip), e = t.end(sec);
   if (skip > 0 && p >= e)
-    return Fail("skip: " + std::to_string(skip) + " 超出, 第 " + std::to_string(sec) + " 节共 " + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], e - t.at[sec]))) + " 字",
+    return fail("skip: " + std::to_string(skip) + " 超出, 第 " + std::to_string(sec) + " 节共 " + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], e - t.at[sec]))) + " 字",
                 "skip 超出本节字数");
   size_t q = std::min(e, text::fwd(t.body, p, static_cast<size_t>(kOutChars) - kReadTail));
   if (q < e)
@@ -157,7 +157,7 @@ ResPtr DocRead(const Call &c, Bay &) {
   if (!body.empty())
     body.pop_back();
   R.list(Mode::DocText, "第 " + std::to_string(sec) + " 节原文");
-  R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({How({"原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"})});
+  R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({how_of({"原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"})});
   R.pg.lines(body.empty() ? std::vector<std::string>{"(本节无正文)"} : std::move(body));
   if (q < e)
     R.pg.bullets({"没读完: 接着读 sec=" + std::to_string(sec) + " skip=" + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], q - t.at[sec])))});
@@ -172,14 +172,18 @@ std::string some_id(Feed &p) {
 }
 } // namespace
 
-Draw SampleDocCard(Feed &p) { return {.tool = Tool::DocRead, .args = {{"id", some_id(p)}}}; }
-Draw SampleDocOutline(Feed &p) { return {.tool = Tool::DocRead, .args = {{"id", some_id(p)}, {"part", "outline"}}}; }
-Draw SampleDocText(Feed &p) {
+template <>
+Draw sample<Mode::DocCard>(Feed &p) { return {.tool = Tool::DocRead, .args = {{"id", some_id(p)}}}; }
+template <>
+Draw sample<Mode::DocOutline>(Feed &p) { return {.tool = Tool::DocRead, .args = {{"id", some_id(p)}, {"part", "outline"}}}; }
+template <>
+Draw sample<Mode::DocText>(Feed &p) {
   const std::string id = some_id(p);
   const Lib &L = lib();
   const size_t n = L.text_at(L.by_id.at(id)).at.size();
   return {.tool = Tool::DocRead, .args = {{"id", id}, {"part", "text"}, {"sec", n > 1 ? 1 + p.below(static_cast<int>(n - 1)) : 0}}};
 }
-Draw SampleDocFail(Feed &) { return {.tool = Tool::DocRead, .args = {{"id", "00000000_nonexist"}}}; }
+template <>
+Draw sample<Mode::DocFail>(Feed &) { return {.tool = Tool::DocRead, .args = {{"id", "00000000_nonexist"}}}; }
 
 } // namespace agent::app

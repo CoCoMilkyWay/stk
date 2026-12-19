@@ -9,7 +9,7 @@
 //   三路同一判据 = 发布代追上请求代 (Min: prefix(gen).ready / Sec · Pick: result->gen == gen); 未追上时 Sec / Pick 旧件照画
 // overlay 两图同构 (Overlay): 点 = 尾部对齐 (行 emit 时刻), x = 日起点 + 网格行 (行末秒 − 1)
 //   (细于网格的源每格留最后一个有效行). 各源按自己的 (库, 层) 读、按 column_set 门控 (与分析页同一 IO 契约)
-// UI = GUI 线程私有, 按图分组 min / sec / pick: 期望态 Want (键变 → gen++ → Request) + 视图态 + 渲染缓存 Stage (键变才重建)
+// UI = GUI 线程私有, 按图分组 min / sec / pick: 期望态 Want (键变 → gen++ → request) + 视图态 + 渲染缓存 Stage (键变才重建)
 // 买卖对仗 = 下标 Side (Bid / Ask), 不写两份: 一档价 best[s] / 深度累计 cum[s] / 内沿 edge[s]
 #pragma once
 
@@ -19,7 +19,7 @@
 #include "base/Stage.hpp"
 #include "data/asset/Event.hpp"   // EventMarks
 #include "features/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
-#include "features/TimeIndex.hpp" // L_SEC_ROWS / L_1MIN_ROWS (稳定形状常量, 不依赖字段表)
+#include "features/TimeIndex.hpp" // kLSecRows / kL1minRows (稳定形状常量, 不依赖字段表)
 #include "rule/Sec.hpp"
 
 #include <array>
@@ -39,29 +39,29 @@ struct Item;
 namespace features::app {
 
 namespace orderflow {
-constexpr size_t SEC_CAPACITY = L_SEC_ROWS;    // ~15300 秒/日 (图1 X 跨度)
-constexpr size_t MIN_CAPACITY = L_1MIN_ROWS;   // ~255 分钟/日 (图2 每日 X 跨度)
-constexpr size_t MAX_FEATURES = 8;             // overlay 特征多选上限 (两图同限)
-constexpr size_t MAX_LINES = MAX_FEATURES + 1; // overlay 线上限 (选中 + 图1 尾挂 vwap)
-constexpr float TICK_SIZE = 0.01f;             // 最小价位 (元)
+constexpr size_t kSecCapacity = kLSecRows;     // ~15300 秒/日 (图1 X 跨度)
+constexpr size_t kMinCapacity = kL1minRows;    // ~255 分钟/日 (图2 每日 X 跨度)
+constexpr size_t kMaxFeatures = 8;             // overlay 特征多选上限 (两图同限)
+constexpr size_t kMaxLines = kMaxFeatures + 1; // overlay 线上限 (选中 + 图1 尾挂 vwap)
+constexpr float kTickSize = 0.01f;             // 最小价位 (元)
 
 // 热力图阈值 (log10 元): 滑条区间 / 显示精度 (= 自动阈值直方图分辨率) / 无数据兜底
-constexpr float HEATMAP_LOG_THR_MIN = 3.0f; // 1千元
-constexpr float HEATMAP_LOG_THR_MAX = 7.0f; // 1千万元 (满色)
-constexpr int HEATMAP_LOG_THR_BINS = 40;
-constexpr float HEATMAP_LOG_THR_STEP = (HEATMAP_LOG_THR_MAX - HEATMAP_LOG_THR_MIN) / HEATMAP_LOG_THR_BINS; // 0.1
-constexpr float HEATMAP_LOG_THR_DEFAULT = 5.0f;                                                            // 10万元
+constexpr float kHeatmapLogThrMin = 3.0f; // 1千元
+constexpr float kHeatmapLogThrMax = 7.0f; // 1千万元 (满色)
+constexpr int kHeatmapLogThrBins = 40;
+constexpr float kHeatmapLogThrStep = (kHeatmapLogThrMax - kHeatmapLogThrMin) / kHeatmapLogThrBins; // 0.1
+constexpr float kHeatmapLogThrDefault = 5.0f;                                                      // 10万元
 
 // 日内时段边界 (L_sec 秒下标): 开盘竞价 [0,600) / 盘前5分钟 [600,900)
 // / 连续竞价 [900,15120) / 收盘竞价 [15120,15300)
-constexpr size_t SEG_AUCTION_OPEN_END = rule::aclock::fold(rule::aclock::kOpenMatch, rule::aclock::kOpenCall);    // 600
-constexpr size_t SEG_PREOPEN_END = rule::aclock::fold(rule::aclock::kAmOpen, rule::aclock::kOpenCall);            // 900
-constexpr size_t SEG_AUCTION_CLOSE_BEGIN = rule::aclock::fold(rule::aclock::kCloseCall, rule::aclock::kOpenCall); // 15120
-static_assert(SEG_AUCTION_OPEN_END == 600 && SEG_PREOPEN_END == 900 && SEG_AUCTION_CLOSE_BEGIN == 15120);
-constexpr std::array<size_t, 3> SEG_BOUNDS = {SEG_AUCTION_OPEN_END, SEG_PREOPEN_END, SEG_AUCTION_CLOSE_BEGIN};
+constexpr size_t kSegAuctionOpenEnd = rule::aclock::fold(rule::aclock::kOpenMatch, rule::aclock::kOpenCall);    // 600
+constexpr size_t kSegPreopenEnd = rule::aclock::fold(rule::aclock::kAmOpen, rule::aclock::kOpenCall);           // 900
+constexpr size_t kSegAuctionCloseBegin = rule::aclock::fold(rule::aclock::kCloseCall, rule::aclock::kOpenCall); // 15120
+static_assert(kSegAuctionOpenEnd == 600 && kSegPreopenEnd == 900 && kSegAuctionCloseBegin == 15120);
+constexpr std::array<size_t, 3> kSegBounds = {kSegAuctionOpenEnd, kSegPreopenEnd, kSegAuctionCloseBegin};
 } // namespace orderflow
 
-// Want — 期望态 → 请求代: 键变 (或未发过) → gen++, 调用方随即 Request; 发布面以 gen 配对
+// Want — 期望态 → 请求代: 键变 (或未发过) → gen++, 调用方随即 request; 发布面以 gen 配对
 template <class K>
 struct Want {
   std::optional<K> key;
@@ -77,8 +77,8 @@ struct Want {
 
 struct OrderFlow {
   // 两侧下标 (买卖对仗)
-  enum Side : size_t { Bid = 0,
-                       Ask = 1 };
+  enum Side : size_t { kBid = 0,
+                       kAsk = 1 };
   template <class T>
   using PerSide = std::array<T, 2>;
 
@@ -95,7 +95,7 @@ struct OrderFlow {
       std::atomic<float> pub_lo{0.0f}, pub_hi{0.0f};
     };
     std::vector<ColRef> refs; // [size()] 各线的列 (legend / 轴分流 / 配色按此取)
-    std::array<Line, orderflow::MAX_LINES> line;
+    std::array<Line, orderflow::kMaxLines> line;
 
     size_t size() const { return refs.size(); }
     size_t count(size_t i) const { return line[i].n.load(std::memory_order_acquire); }
@@ -123,8 +123,8 @@ struct OrderFlow {
     Overlay feat;                            // 与 K线同 X 网格
 
     // 坐标换算 (纯算术; dates 读取需发布代配对)
-    static size_t day_of(double gx) { return static_cast<size_t>(gx) / orderflow::MIN_CAPACITY; }
-    static double day_x(size_t d) { return static_cast<double>(d * orderflow::MIN_CAPACITY); }
+    static size_t day_of(double gx) { return static_cast<size_t>(gx) / orderflow::kMinCapacity; }
+    static double day_x(size_t d) { return static_cast<double>(d * orderflow::kMinCapacity); }
     base::Ymd date_of(double gx) const {
       const size_t d = day_of(gx);
       return d < dates.size() ? dates[d] : 0;
@@ -153,7 +153,7 @@ struct OrderFlow {
       // 价落在 [lo, hi] 的价位下标区间 [first, last) (价升序二分)
       std::pair<size_t, size_t> span(double lo, double hi) const;
       static std::pair<double, double> rect_y(float price, int32_t amount) { // 矩形价区间 [y0, y1]
-        const double p = static_cast<double>(price), tick = static_cast<double>(orderflow::TICK_SIZE);
+        const double p = static_cast<double>(price), tick = static_cast<double>(orderflow::kTickSize);
         return amount > 0 ? std::pair{p - tick, p} : std::pair{p, p + tick};
       }
     };
@@ -172,8 +172,8 @@ struct OrderFlow {
     double y_lo = 0.0, y_hi = 0.0;     // 初始 Y 视野 (连续竞价秒 bid1..ask1 极值 ± 余量; 双击复位同口径)
 
     Heat heat;
-    float auto_log_threshold = orderflow::HEATMAP_LOG_THR_DEFAULT; // 当日自动阈值: GUI 换件时取作初值 → 色块浓度跨日/跨资产一致
-    Overlay feat;                                                  // 与图2 同源, X = 行末秒 − 1
+    float auto_log_threshold = orderflow::kHeatmapLogThrDefault; // 当日自动阈值: GUI 换件时取作初值 → 色块浓度跨日/跨资产一致
+    Overlay feat;                                                // 与图2 同源, X = 行末秒 − 1
 
     size_t size() const { return x.size(); }
     size_t row_at(double gx) const; // 所在秒有快照取之, 否则右邻有效秒 (越末取末行); 空 = SIZE_MAX
@@ -187,7 +187,7 @@ struct OrderFlow {
   // ==========================================================================
   struct Pick {
     struct Meta {
-      uint8_t industry_l1 = 0; // SW2021 一级行业 ID (0 = 未知), 见 data::fundamental::SW2021_L1_NAMES
+      uint8_t industry_l1 = 0; // SW2021 一级行业 ID (0 = 未知), 见 data::fundamental::kSw2021L1Names
       uint8_t risk_warn = 0;   // 0=正常 1=ST 2=*ST 3=退市整理期
       int8_t listing = -1;     // 0=在市 1=已退市 (与 Listed 筛选值同义) −1=未上市
       bool has_data = false;   // 状态可判读 (承接日 L_1day 行有源; false = 其余字段无意义)
@@ -264,7 +264,7 @@ struct OrderFlow {
 
   // ==========================================================================
   // 三路期望态键 (GUI 快照, 服务按键发请求; 键变 → 换代)
-  //   feats = 同一组选中列各截到图的网格 (图2 ≥ L_1min / 图1 ≥ L_sec; 截断 MAX_FEATURES)
+  //   feats = 同一组选中列各截到图的网格 (图2 ≥ L_1min / 图1 ≥ L_sec; 截断 kMaxFeatures)
   //   main  = 主库 (选中列所在的唯一库, 无选中 = all Bar): 图1 VWAP / 候选轴
   // ==========================================================================
   struct MinKey {
@@ -299,7 +299,7 @@ struct OrderFlow {
       base::Ymd anchor_date = 0;               // GUI 自持副本 (dates 重建期间仍可用; 0 = 未设)
       double click_x = 0.0, click_time = -1.0; // 待定单击: 释放处 X + 释放时刻 (< 0 = 无); 过了双击判定窗才落为锚点
       bool rescan = false;                     // 日轴重扫在途 (库集变了 / 首次): 期间 dates 不可读
-      // X 域 (= 日数 × MIN_CAPACITY): 自持副本, 换代在途时照画空图不撤轴; 只在域本身变了 (重扫日期) 才复位视野
+      // X 域 (= 日数 × kMinCapacity): 自持副本, 换代在途时照画空图不撤轴; 只在域本身变了 (重扫日期) 才复位视野
       double x_max = 0.0, x_applied = 0.0;
       // Y1 = 可见 X 区间内 K 线贴合 (RangeFit): 发布变了 / X 视野变了 → 重贴; 只动 Y 轴不重贴 (手动 Y 缩放保留)
       size_t fit_days = SIZE_MAX;                                    // 上次贴合 Y1 时的已发布日数
@@ -316,7 +316,7 @@ struct OrderFlow {
       uint32_t shown = UINT32_MAX; // 视图已按此代复位
       double y0 = 0.0, y1 = 0.0;   // 当前 Y 视野 (每帧快照; 深度图同步)
       bool heat_on = true;
-      float log_thr = orderflow::HEATMAP_LOG_THR_DEFAULT;        // 区间 [HEATMAP_LOG_THR_MIN, MAX]; 换件时取该件 auto_log_threshold
+      float log_thr = orderflow::kHeatmapLogThrDefault;          // 区间 [kHeatmapLogThrMin, MAX]; 换件时取该件 auto_log_threshold
       base::Stage<std::pair<uint32_t, float>, HeatColor> heat;   // (件代, 阈值)
       base::Stage<std::pair<uint32_t, size_t>, Profile> profile; // (件代, 锚点秒)
     } sec;

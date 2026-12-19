@@ -481,13 +481,13 @@ int main(int argc, char **argv) {
   // 分派: 表里每一行展开成一个用例组, 按 A 域列 token 粘贴选后端命名空间 (SELF → ts, ALL/GROUP → cs);
   // 缺任一后端的同名 struct → 编译错; 流式 TS kT 与表的 T 窗列不符 → 编译错.
   // 枚举 factor::T / factor::A 必须全限定: 本函数局部 int T / int A 遮蔽了不限定名
-#define CK_SELF(Name, t)                                                                        \
-  static_assert(factor::ts::Name::kT == factor::T::t, #Name ": 流式 kT 与 OpTable T 窗列不符"); \
-  if (only.empty() || only == #Name)                                                            \
-    check<factor::ts::Name, factor::cpu::ts::Name, false>(factor::expr::op_index(#Name), A, seed, rep);
+#define CK_SELF(Name, t)                                                                                \
+  static_assert(factor::ts::stream::Name::kT == factor::T::t, #Name ": 流式 kT 与 OpTable T 窗列不符"); \
+  if (only.empty() || only == #Name)                                                                    \
+    check<factor::ts::stream::Name, factor::ts::cpu::Name, false>(factor::expr::op_index(#Name), A, seed, rep);
 #define CK_ALL(Name, t)              \
   if (only.empty() || only == #Name) \
-    check<factor::cs::Name, factor::cpu::cs::Name, true>(factor::expr::op_index(#Name), A, seed, rep);
+    check<factor::cs::stream::Name, factor::cs::cpu::Name, true>(factor::expr::op_index(#Name), A, seed, rep);
 #define CK_GROUP CK_ALL
 #define CK(Name, c_name, ar, t, a, kern, kdom, in, out, op, note) CK_##a(Name, t)
   OP_ALL(CK)

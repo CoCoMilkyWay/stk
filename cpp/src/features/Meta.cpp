@@ -32,27 +32,27 @@ namespace features {
 // 运行时层表入口 (features/Levels.hpp 声明)
 // ============================================================================
 namespace {
-#define TIER_LEVELS_PTR(T, ns) &ns::LEVELS,
-constexpr const std::array<LevelInfo, LEVEL_COUNT> *TIER_LEVEL_TABLE[TIER_COUNT] = {ALL_TIERS(TIER_LEVELS_PTR)};
+#define TIER_LEVELS_PTR(T, ns) &ns::kLevels,
+constexpr const std::array<LevelInfo, kLevelCount> *kTierLevelTables[kTierCount] = {ALL_TIERS(TIER_LEVELS_PTR)};
 #undef TIER_LEVELS_PTR
 #define TIER_LAST_LEVEL(T, ns) ns::Tier::kLastLevel,
-constexpr size_t TIER_LAST[TIER_COUNT] = {ALL_TIERS(TIER_LAST_LEVEL)};
+constexpr size_t kTierLast[kTierCount] = {ALL_TIERS(TIER_LAST_LEVEL)};
 #undef TIER_LAST_LEVEL
 } // namespace
 
 bool has_level(TierId tier, size_t lvl) {
-  assert(static_cast<size_t>(tier) < TIER_COUNT && lvl < LEVEL_COUNT);
-  return (*TIER_LEVEL_TABLE[static_cast<size_t>(tier)])[lvl].fields != nullptr;
+  assert(static_cast<size_t>(tier) < kTierCount && lvl < kLevelCount);
+  return (*kTierLevelTables[static_cast<size_t>(tier)])[lvl].fields != nullptr;
 }
 
 const LevelInfo &level_info(TierId tier, size_t lvl) {
   assert(has_level(tier, lvl));
-  return (*TIER_LEVEL_TABLE[static_cast<size_t>(tier)])[lvl];
+  return (*kTierLevelTables[static_cast<size_t>(tier)])[lvl];
 }
 
 size_t last_level(TierId tier) {
-  assert(static_cast<size_t>(tier) < TIER_COUNT);
-  return TIER_LAST[static_cast<size_t>(tier)];
+  assert(static_cast<size_t>(tier) < kTierCount);
+  return kTierLast[static_cast<size_t>(tier)];
 }
 
 size_t level_col(TierId tier, size_t lvl, std::string_view code, std::optional<ts::TfId> tf) {
@@ -91,7 +91,7 @@ std::vector<size_t> kline_cols(size_t lvl) {
 // ============================================================================
 // 两档全部列按名 hash 排序后查同 hash 段 (两两比较 O(Fa·Fb·len) 会撞 constexpr 步数上限)
 namespace {
-using TierLevels = std::array<LevelInfo, LEVEL_COUNT>;
+using TierLevels = std::array<LevelInfo, kLevelCount>;
 struct TierCode {
   uint64_t h;
   uint8_t tier;
@@ -112,12 +112,12 @@ constexpr void collect(const TierLevels &L, uint8_t tier, TierCode *out, size_t 
     }
 }
 constexpr bool tiers_unique() {
-#define TIER_FIELD_TOTAL(T, ns) +field_total(ns::LEVELS)
+#define TIER_FIELD_TOTAL(T, ns) +field_total(ns::kLevels)
   constexpr size_t N = 0 ALL_TIERS(TIER_FIELD_TOTAL);
 #undef TIER_FIELD_TOTAL
   std::array<TierCode, N> v{};
   size_t n = 0;
-#define TIER_COLLECT(T, ns) collect(ns::LEVELS, static_cast<uint8_t>(TierId::T), v.data(), n);
+#define TIER_COLLECT(T, ns) collect(ns::kLevels, static_cast<uint8_t>(TierId::T), v.data(), n);
   ALL_TIERS(TIER_COLLECT)
 #undef TIER_COLLECT
   std::sort(v.begin(), v.end(), [](const TierCode &a, const TierCode &b) { return a.h < b.h; });
@@ -143,53 +143,53 @@ static_assert(tiers_unique(), "跨档 TS / CS 列名重复 (因子层按名拼�
 #define GENERATE_METADATA(code, cat_l1, cat_l2, name_en, name_cn, description, formula, src)                           \
   {#code, SRC_VALID_##src, SRC_KIND_##src, CAT_CAT cat_l1, CAT_FILE cat_l1, #cat_l2, SRC_TS_TF_##src, SRC_CS_TF_##src, \
    SRC_CS_METHOD_##src, formula, name_en, name_cn, description, kLevel},
-#define GENERATE_METADATA_TABLE(T, ns, LVL)                                      \
-  namespace ns::LVL##_meta_detail {                                              \
-    constexpr uint8_t kLevel = LVL;                                              \
-    inline constexpr ColMeta TABLE[] = {TIER_FIELDS(T, LVL)(GENERATE_METADATA)}; \
+#define GENERATE_METADATA_TABLE(T, ns, LVL)                                       \
+  namespace ns::LVL##_meta_detail {                                               \
+    constexpr uint8_t kLevel = LVL;                                               \
+    inline constexpr ColMeta kTable[] = {TIER_FIELDS(T, LVL)(GENERATE_METADATA)}; \
   }
 TIER_LEVELS(GENERATE_METADATA_TABLE)
 
-// 格表 (与 LEVEL_CELLS 同序) → 每档 META[lvl] / SOURCES[lvl] (档缺的层为空 span) + 依赖表 / 分类表
+// 格表 (与 kLevelCells 同序) → 每档 kMeta[lvl] / kSources[lvl] (档缺的层为空 span) + 依赖表 / 分类表
 struct MetaCell {
   TierId tier;
   size_t index;
   std::span<const ColMeta> meta;
   std::span<const FieldSource> sources;
 };
-#define META_CELL_ONE(T, ns, LVL) MetaCell{TierId::T, LVL, ns::LVL##_meta_detail::TABLE, ns::LVL##_FIELD_SOURCE},
-constexpr MetaCell META_CELLS[] = {TIER_LEVELS(META_CELL_ONE)};
+#define META_CELL_ONE(T, ns, LVL) MetaCell{TierId::T, LVL, ns::LVL##_meta_detail::kTable, ns::LVL##_FIELD_SOURCE},
+constexpr MetaCell kMetaCells[] = {TIER_LEVELS(META_CELL_ONE)};
 #undef META_CELL_ONE
 template <class V>
-constexpr std::array<V, LEVEL_COUNT> tier_spans(TierId tier, V MetaCell::*field) {
-  std::array<V, LEVEL_COUNT> out{};
-  for (const MetaCell &c : META_CELLS)
+constexpr std::array<V, kLevelCount> tier_spans(TierId tier, V MetaCell::*field) {
+  std::array<V, kLevelCount> out{};
+  for (const MetaCell &c : kMetaCells)
     if (c.tier == tier)
       out[c.index] = c.*field;
   return out;
 }
-#define GENERATE_TIER_META(T, ns)                                                                                      \
-  namespace ns {                                                                                                       \
-  constexpr std::array<std::span<const ColMeta>, LEVEL_COUNT> META = tier_spans(TierId::T, &MetaCell::meta);           \
-  constexpr std::array<std::span<const FieldSource>, LEVEL_COUNT> SOURCES = tier_spans(TierId::T, &MetaCell::sources); \
-  constexpr std::span<const char *const> CAT1{FeatureCategoryL1_ALL.data(), FeatureCategoryL1_ALL.size()};             \
-  constexpr std::span<const char *const> CAT2{FeatureCategoryL2_ALL.data(), FeatureCategoryL2_ALL.size()};             \
+#define GENERATE_TIER_META(T, ns)                                                                                       \
+  namespace ns {                                                                                                        \
+  constexpr std::array<std::span<const ColMeta>, kLevelCount> kMeta = tier_spans(TierId::T, &MetaCell::meta);           \
+  constexpr std::array<std::span<const FieldSource>, kLevelCount> kSources = tier_spans(TierId::T, &MetaCell::sources); \
+  constexpr std::span<const char *const> kCat1{kFeatureCategoryL1s.data(), kFeatureCategoryL1s.size()};                 \
+  constexpr std::span<const char *const> kCat2{kFeatureCategoryL2s.data(), kFeatureCategoryL2s.size()};                 \
   }
 ALL_TIERS(GENERATE_TIER_META)
 
 namespace {
 struct TierMeta {
-  const std::array<std::span<const ColMeta>, LEVEL_COUNT> *meta;
-  const std::array<std::span<const FieldSource>, LEVEL_COUNT> *sources;
+  const std::array<std::span<const ColMeta>, kLevelCount> *meta;
+  const std::array<std::span<const FieldSource>, kLevelCount> *sources;
   std::span<const char *const> cat1, cat2;
 };
-#define TIER_META_ONE(T, ns) {&ns::META, &ns::SOURCES, ns::CAT1, ns::CAT2},
-const TierMeta TIER_META[TIER_COUNT] = {ALL_TIERS(TIER_META_ONE)};
+#define TIER_META_ONE(T, ns) {&ns::kMeta, &ns::kSources, ns::kCat1, ns::kCat2},
+const TierMeta kTierMetas[kTierCount] = {ALL_TIERS(TIER_META_ONE)};
 #undef TIER_META_ONE
 
 const TierMeta &tier_meta(TierId tier) {
-  assert(static_cast<size_t>(tier) < TIER_COUNT);
-  return TIER_META[static_cast<size_t>(tier)];
+  assert(static_cast<size_t>(tier) < kTierCount);
+  return kTierMetas[static_cast<size_t>(tier)];
 }
 } // namespace
 
@@ -200,7 +200,7 @@ const TierMeta &tier_meta(TierId tier) {
 namespace meta {
 
 std::span<const ColMeta> features(TierId tier, size_t level) {
-  assert(level < LEVEL_COUNT);
+  assert(level < kLevelCount);
   return (*tier_meta(tier).meta)[level];
 }
 
@@ -208,9 +208,9 @@ std::span<const char *const> categories_l1(TierId tier) { return tier_meta(tier)
 
 std::span<const char *const> categories_l2(TierId tier) { return tier_meta(tier).cat2; }
 
-std::array<std::vector<std::string>, LEVEL_COUNT> deps(TierId t) {
+std::array<std::vector<std::string>, kLevelCount> deps(TierId t) {
   const TierMeta &tm = tier_meta(t);
-  // 1. 节点上游依赖表: node name → 直接依赖项 (来自 CMake 生成的 <tier>::node_deps::TABLE)
+  // 1. 节点上游依赖表: node name → 直接依赖项 (来自 CMake 生成的 <tier>::node_deps::kTable)
   //    项 = "Up" (整节点: Up.out() / Up.member) 或 "Up.port" (单口: Up.out(Up.port) / Up.y[Up.port])
   std::unordered_map<std::string, std::vector<std::string>> node_deps_map;
   auto load_deps = [&](const auto &table) {
@@ -219,7 +219,7 @@ std::array<std::vector<std::string>, LEVEL_COUNT> deps(TierId t) {
   };
 #define TIER_DEPS_ONE(T, ns) \
   if (t == TierId::T)        \
-    load_deps(ns::node_deps::TABLE);
+    load_deps(ns::node_deps::kTable);
   ALL_TIERS(TIER_DEPS_ONE)
 #undef TIER_DEPS_ONE
 
@@ -236,7 +236,7 @@ std::array<std::vector<std::string>, LEVEL_COUNT> deps(TierId t) {
         node_fields[std::string(s)].push_back({srcs[i].code, srcs[i].port});
     }
   };
-  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+  for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
     add_node_fields((*tm.sources)[lvl]);
 
   // 3. 逐字段解析直接依赖 (字段 code, 分号分隔)
@@ -271,8 +271,8 @@ std::array<std::vector<std::string>, LEVEL_COUNT> deps(TierId t) {
       }
     }
   };
-  std::array<std::vector<std::string>, LEVEL_COUNT> out;
-  for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+  std::array<std::vector<std::string>, kLevelCount> out;
+  for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
     resolve_level((*tm.sources)[lvl], out[lvl]);
   return out;
 }

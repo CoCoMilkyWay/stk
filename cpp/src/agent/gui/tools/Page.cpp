@@ -10,7 +10,7 @@
 
 namespace agent::app {
 
-using namespace gui::ui;
+using namespace gui;
 
 namespace {
 

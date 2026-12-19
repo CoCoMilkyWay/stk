@@ -5,7 +5,7 @@
 #include "base/Snap.hpp"
 #include "data/fundamental/Axis.hpp" // PoolAxis
 #include "features/Input.hpp"
-#include "features/core/Graph.hpp" // core::BIN_DATA (分钟箱层 + L_1day 输入)
+#include "features/core/Graph.hpp" // core::kBinData (分钟箱层 + L_1day 输入)
 #include "features/core/Resample.hpp"
 #include "features/fund/Panel.hpp"        // fund::Panel
 #include "features/node/label/RowSet.hpp" // LabelRows (标签列落盘行)
@@ -31,7 +31,7 @@ template <class T, size_t LVL>
 struct LabCols {
   template <class Label>
   static constexpr auto get() { // 档缺的层: 全 kNoCol
-    std::array<size_t, Label::MIN_LABEL_COUNT> m{};
+    std::array<size_t, Label::kMinLabelCount> m{};
     m.fill(kNoCol);
     return m;
   }
@@ -43,16 +43,16 @@ struct LabCols {
 #define CORE_LAB_CS(...)
 #define CORE_LAB_META(code, port)
 #define CORE_LAB_ONE(code, c1, c2, en, cn, desc, formula, src) SRC_DISPATCH(CORE_LAB, code, src)
-#define CORE_LAB_COLS(T, ns, LVL)                     \
-  template <>                                         \
-  struct LabCols<ns::Tier, LVL> {                     \
-    template <class Label>                            \
-    static constexpr auto get() {                     \
-      namespace FO = ns::LVL##_Field;                 \
-      std::array<size_t, Label::MIN_LABEL_COUNT> m{}; \
-      m.fill(kNoCol);                                 \
-      TIER_FIELDS(T, LVL)(CORE_LAB_ONE) return m;     \
-    }                                                 \
+#define CORE_LAB_COLS(T, ns, LVL)                    \
+  template <>                                        \
+  struct LabCols<ns::Tier, LVL> {                    \
+    template <class Label>                           \
+    static constexpr auto get() {                    \
+      namespace FO = ns::LVL##_Field;                \
+      std::array<size_t, Label::kMinLabelCount> m{}; \
+      m.fill(kNoCol);                                \
+      TIER_FIELDS(T, LVL)(CORE_LAB_ONE) return m;    \
+    }                                                \
   };
 TIER_LEVELS(CORE_LAB_COLS)
 #undef CORE_LAB_COLS
@@ -91,7 +91,7 @@ public:
   using Graph = Dag;
   using Label = decltype(Dag::label);
   // 悬挂日数 (同时未结清的日上限 = 续算尾窗上限): 落标签的档 (Bar) = kPendDays (日级型 / 平仓顺延回填旧日), 不落 (Lob) = 1 (收盘即归还)
-  static constexpr size_t kHeldDays = Label::MIN_LABEL_COUNT > 0 ? static_cast<size_t>(rule::kPendDays) : 1;
+  static constexpr size_t kHeldDays = Label::kMinLabelCount > 0 ? static_cast<size_t>(rule::kPendDays) : 1;
   // store::Store 日环下限: 悬挂日全 BUSY 时同日的 TS 还要 1 个 slot 才能推进; 再 +1: IO(d) 等 CS(d+1) close (截面跨日读 d−1 槽位,
   //   见 store::Store::io_try_open), d 的 slot 要多持到 d+1 结清 (其余 CS / IO 阶段的 slot 另算, 只影响吞吐不致死锁)
   static constexpr size_t kMinRingSlots = kHeldDays + 2;
@@ -124,7 +124,7 @@ public:
   //   结算时刻不影响值 (onMinute 域只读 MinuteData / 分钟边界), 两种触发写出同一行.
   void advance(size_t m) noexcept {
     while (self().resampler().roll(m)) {
-      TraceN("TS_Minute");
+      TRACE_N("TS_Minute");
       close_minute(dag_.minute_data.index);
     }
   }
@@ -164,8 +164,8 @@ public:
 
 protected:
   // sub = 本库 A 轴下标 (张量列); axis 给全局 id (dag 的 fund_panel 行)
-  Ts(const fund::Panel &fund, const PoolAxis &axis, size_t sub)
-      : asset_id_(sub), dag_(fund, axis.global(sub)), min2bin_(make_min2bin(dag_, std::make_index_sequence<std::size(core::BIN_DATA)>{})) {}
+  Ts(const fund::Panel &fund, const data::fundamental::PoolAxis &axis, size_t sub)
+      : asset_id_(sub), dag_(fund, axis.global(sub)), min2bin_(make_min2bin(dag_, std::make_index_sequence<std::size(core::kBinData)>{})) {}
 
   // 标签落盘口 (标签类的 writer): put<col, n> = write_label; rows<col> = LB 块偏移 col 的落盘行 (kLabRows)
   struct LabelWriter {
@@ -176,7 +176,7 @@ protected:
     }
     template <size_t COL>
     static constexpr const node::LabelRows &rows() {
-      static_assert(COL < Label::MIN_LABEL_COUNT);
+      static_assert(COL < Label::kMinLabelCount);
       return kLabRows[COL];
     }
   };
@@ -190,30 +190,30 @@ protected:
   size_t asset_id_;
   Dag dag_;
   node::MetaTracker meta_; // ts_valid 元列状态机 (begin_day 重置; Lob 档每笔另喂 on_tick)
-  // minute_data → 层 L_5min + i 的 bar (core::BIN_DATA[i], 分钟箱层 + L_1day; 两档共用, 档钩子 resampler() 只管源 → 分钟)
-  std::array<core::ResamplerMin2Bin, std::size(core::BIN_DATA)> min2bin_;
+  // minute_data → 层 L_5min + i 的 bar (core::kBinData[i], 分钟箱层 + L_1day; 两档共用, 档钩子 resampler() 只管源 → 分钟)
+  std::array<core::ResamplerMin2Bin, std::size(core::kBinData)> min2bin_;
 
 private:
   Derived &self() { return static_cast<Derived &>(*this); }
 
   template <class Release>
   void close_day(Release &&release) {
-    advance(TRADE_MINUTES_PER_DAY);
+    advance(kTradeMinutesPerDay);
     core::clocked(&core::NodeClock::label, [&] { dag_.label.day_end(writer(), release); });
     dag_.minute_data.clear();
-    for (BinData core::Root::*b : core::BIN_DATA)
+    for (BinData core::Root::*b : core::kBinData)
       (dag_.*b).clear();
   }
 
   template <size_t... I>
-  static std::array<core::ResamplerMin2Bin, std::size(core::BIN_DATA)> make_min2bin(Dag &d, std::index_sequence<I...>) {
-    return {core::ResamplerMin2Bin(d.minute_data, d.*core::BIN_DATA[I], L_5min + I)...};
+  static std::array<core::ResamplerMin2Bin, std::size(core::kBinData)> make_min2bin(Dag &d, std::index_sequence<I...>) {
+    return {core::ResamplerMin2Bin(d.minute_data, d.*core::kBinData[I], L_5min + I)...};
   }
 
   // 分钟箱重采样只跑本档落盘的层 (档缺的层无人读 BinData; 节点引 min<N>_data / day_data 须其层在 TIER_LEVELS 登记)
-  static constexpr std::array<bool, std::size(core::BIN_DATA)> kBinUsed = []<size_t... I>(std::index_sequence<I...>) {
+  static constexpr std::array<bool, std::size(core::kBinData)> kBinUsed = []<size_t... I>(std::index_sequence<I...>) {
     return std::array{T::has(L_5min + I)...};
-  }(std::make_index_sequence<std::size(core::BIN_DATA)>{});
+  }(std::make_index_sequence<std::size(core::kBinData)>{});
 
   // 分钟 m 结算 (MinuteData 末 bar = 分钟 m): 分钟 bar + 成交位并入 L_1min 以上各层当前行 → 分钟 m 末秒收行的层逐层 close_row (细 → 粗)
   // → 有成交则标签 (只读 MinuteData, 写标签列; 与各层行无关)
@@ -241,7 +241,7 @@ private:
     const float flag = meta_.flag<LVL>();
     if constexpr (T::has(LVL)) {
       constexpr size_t F = MetaOf<T, LVL>::ts_valid;
-      static_assert(F < T::LEVELS[LVL].field_count, "L_1min 及以上每层必须有 ts_valid 列");
+      static_assert(F < T::kLevels[LVL].field_count, "L_1min 及以上每层必须有 ts_valid 列");
       core::clocked(&core::NodeClock::write, [&] {
         store::ts_write_row<LVL>(day_, r, asset_id_, dag_);
         store::ts_write<LVL>(day_, r, F, asset_id_, flag);
@@ -268,7 +268,7 @@ private:
   // 层里没有的列 (该层滤掉的持有期组) 不写; 层 × 列编译期定, 每格只剩一次定址存储
   template <size_t COL, size_t N>
   void write_label(size_t label_min, const float *values, size_t days_ago) {
-    static_assert(N >= 1 && COL + N <= Label::MIN_LABEL_COUNT);
+    static_assert(N >= 1 && COL + N <= Label::kMinLabelCount);
     const Day &d = days_ago == 0 ? day_ : day_at(days_ago);
     for_each_close<L_1min>(label_min, [&]<size_t LVL>(size_t r) {
       [&]<size_t... I>(std::index_sequence<I...>) { (write_cell<LVL, COL + I>(d, r, values[I]), ...); }(std::make_index_sequence<N>{});
@@ -281,30 +281,30 @@ private:
   }
 
   // 标签列定址: [层][LB 块偏移] → 列下标 (本层没有 = kNoCol). 由字段表 LB(port) 行直连标签类 enum Out 生成 (LabCols)
-  static constexpr std::array<std::array<size_t, Label::MIN_LABEL_COUNT>, LEVEL_COUNT> kLabCol = []<size_t... L>(std::index_sequence<L...>) {
+  static constexpr std::array<std::array<size_t, Label::kMinLabelCount>, kLevelCount> kLabCol = []<size_t... L>(std::index_sequence<L...>) {
     return std::array{LabCols<T, L>::template get<Label>()...};
-  }(std::make_index_sequence<LEVEL_COUNT>{});
+  }(std::make_index_sequence<kLevelCount>{});
   static_assert([] {
     size_t total = 0;
-    for (size_t l = 0; l < LEVEL_COUNT; ++l) {
+    for (size_t l = 0; l < kLevelCount; ++l) {
       if (!T::has(l))
         continue;
-      const std::span<const FieldInfo> fs{T::LEVELS[l].fields, T::LEVELS[l].field_count};
+      const std::span<const FieldInfo> fs{T::kLevels[l].fields, T::kLevels[l].field_count};
       if (!kind_contiguous(fs, FeatureDataType::LB))
         return false;
       total += count_of_kind(fs, FeatureDataType::LB);
     }
-    return (total > 0) == (Label::MIN_LABEL_COUNT > 0);
+    return (total > 0) == (Label::kMinLabelCount > 0);
   }(),
                 "各层 LB 列须连续; 落不落标签: 字段表 LB 列与标签类须一致");
 
   // 标签列落盘行: LB 块偏移 c → 以 m 为行末分钟的层里有 c 列的 m 集 (LabelHold 只结算这些行)
-  static constexpr std::array<node::LabelRows, Label::MIN_LABEL_COUNT> kLabRows = [] {
-    std::array<node::LabelRows, Label::MIN_LABEL_COUNT> rows{};
-    for (size_t m = 0; m < TRADE_MINUTES_PER_DAY; ++m)
-      for (size_t l = L_1min; l < LEVEL_COUNT; ++l)
-        if (MINUTE_CLOSE[m].mask >> l & 1u)
-          for (size_t c = 0; c < Label::MIN_LABEL_COUNT; ++c)
+  static constexpr std::array<node::LabelRows, Label::kMinLabelCount> kLabRows = [] {
+    std::array<node::LabelRows, Label::kMinLabelCount> rows{};
+    for (size_t m = 0; m < kTradeMinutesPerDay; ++m)
+      for (size_t l = L_1min; l < kLevelCount; ++l)
+        if (kMinuteClose[m].mask >> l & 1u)
+          for (size_t c = 0; c < Label::kMinLabelCount; ++c)
             if (kLabCol[l][c] != kNoCol)
               rows[c].set(m);
     return rows;

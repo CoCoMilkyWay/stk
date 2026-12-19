@@ -11,6 +11,6 @@ struct FeaturesHub;
 
 namespace beta::gui {
 
-kit::TaskHandle CreateBetaTask(std::shared_ptr<features::app::FeaturesHub> compute);
+kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> compute);
 
 } // namespace beta::gui

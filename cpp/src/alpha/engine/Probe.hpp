@@ -87,7 +87,7 @@ struct Ctx {
   base::exec::ForkJoin &ex;
   const Block &b;
   const factor::stat::Labels &L;
-  factor::cpu::stat::Workspace *w = nullptr;
+  factor::stat::cpu::Workspace *w = nullptr;
   factor::stat::Mode m;
 };
 

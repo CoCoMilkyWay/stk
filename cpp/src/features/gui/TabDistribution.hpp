@@ -30,7 +30,7 @@ namespace features::gui {
 // UI State
 // ============================================================================
 
-struct DistributionUIState {
+struct TabDistributionState {
   static constexpr int kDims = 4;
 
   // Selected dimension: 0=MONTH, 1=WEEKDAY, 2=TOD, 3=ASSETS (滑条作用于该维度)
@@ -68,6 +68,6 @@ struct DistributionUIState {
 // API
 // ============================================================================
 
-void RenderTabDistribution(app::DistributionService &service, state::SharedData &data, DistributionUIState &ui);
+void render_tab_distribution(app::DistributionService &service, state::SharedData &data, TabDistributionState &ui);
 
 } // namespace features::gui

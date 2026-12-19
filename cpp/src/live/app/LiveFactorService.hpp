@@ -81,7 +81,7 @@ private:
   };
   struct Port {
     std::vector<alpha::engine::PortfolioEntry> es;   // 条目 (变了即重解析)
-    std::vector<alpha::engine::PortfolioItem> items; // 条目解析 (ResolvePortfolio; 不可实时 = 空)
+    std::vector<alpha::engine::PortfolioItem> items; // 条目解析 (resolve_portfolio; 不可实时 = 空)
     std::shared_ptr<const alpha::engine::LiveScore> s;
   };
   Pool &pool(const std::string &name, const market::quote::Today &live); // 首次用到即建日内特征库 (可否见 intraday::Bar::why; 子池先建上游 all.bar 的)

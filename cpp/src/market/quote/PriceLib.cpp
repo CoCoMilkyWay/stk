@@ -385,11 +385,11 @@ int PriceLib::threads() {
 
 PriceLib::PriceLib(std::shared_ptr<const Calendar> cal, Binds binds) : cal_(std::move(cal)), binds_(std::move(binds)) {
   assert(cal_ && !cal_->days.empty() && binds_.basket && binds_.foreign);
-  Start();
+  start();
 }
 PriceLib::~PriceLib() {
   quit_.store(true, std::memory_order_relaxed);
-  Stop();
+  stop();
 }
 
 template <class Ar>
@@ -449,8 +449,8 @@ bool PriceLib::open_side(Side s) {
 void PriceLib::wipe(const std::vector<base::Ymd> &dates) {
   store_ = std::make_unique<PriceStore>();
   dates_ = {dates.front()}, lib_days_ = 1, fund_days_ = 0, sealed_[kStock] = 0;
-  link_[kStock].assign(asset_axis().size(), Link{});
-  prefix_ = asset_axis().hash_at(rows(kStock));
+  link_[kStock].assign(data::fundamental::asset_axis().size(), Link{});
+  prefix_ = data::fundamental::asset_axis().hash_at(rows(kStock));
   disk::remove(disk::LibPrice, lib_);
   store_->side[kStock].push_back({0, first_day(kStock, lib_, dates_[0], 0)});
   wipe_baskets();
@@ -468,7 +468,7 @@ void PriceLib::wipe_baskets() {
 
 void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Ymd> &dates) {
   lib_ = features::store::lib_key(lib.id);
-  const AssetAxis &ax = asset_axis();
+  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
   const Head want{kMagic, lib.axis.hash, dates.front()};
   const auto fits = [&] { return head_ == want && features::pool::extends(std::span(dates_).first(lib_days_), dates); };
   if (!(store_ && fits())) {
@@ -611,7 +611,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
 
 bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, const features::pool::Picks *pk) {
   features::store::Reader rd(lib, &quit_);
-  const PoolAxis &ax = lib.axis;
+  const data::fundamental::PoolAxis &ax = lib.axis;
   const size_t A = ax.size(), N = dates.size(), T = static_cast<size_t>(pool_.threads()), NB = pk ? rows(kBasket) : 0;
   assert(lib_days_ >= 1 && dates_.size() == lib_days_ && (!pk || bdays_ == lib_days_));
   std::vector<std::unique_ptr<LibWork>> works;
@@ -863,7 +863,7 @@ bool PriceLib::fill(const data::fundamental::Catalog &cat, const std::vector<bas
   if (keep < T) {
     data::fundamental::Ids ids(data::fundamental::Ids::Cover::Part); // 资产轴前 N 条, 下标 = 全局 id
     for (size_t a = 0; a < N; ++a)
-      ids.add(asset_axis().code(a));
+      ids.add(data::fundamental::asset_axis().code(a));
     // 基本面段要算的日的日根: bar1d 行 [日 − keep][全局 id] (无行 → 收 0)
     std::vector<Candle> px(F > keep ? (F - keep) * N : 0);
     if (F > keep) {

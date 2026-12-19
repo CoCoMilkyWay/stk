@@ -58,7 +58,7 @@ std::optional<Preview::Req> Preview::request(const state::SharedData &data) {
   if (req.scope.months.empty())
     return std::nullopt;
   req.spec.tier = tier;
-  for (size_t l = 0; l < LEVEL_COUNT; ++l) {
+  for (size_t l = 0; l < kLevelCount; ++l) {
     const auto &meta_list = meta.features[l];
     req.spec.n_features[l] = meta_list.size();
     std::vector<ColRef> cols;

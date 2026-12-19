@@ -152,7 +152,7 @@ protected:
 private:
   const Derived &self() const { return static_cast<const Derived &>(*this); }
   void publisher() {
-    TraceThread(Derived::kPubName);
+    TRACE_THREAD(Derived::kPubName);
     Derived &d = static_cast<Derived &>(*this);
     Clock::time_point next = Clock::now(); // 下一次可发布的最早时刻
     while (true) {

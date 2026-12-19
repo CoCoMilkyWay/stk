@@ -56,7 +56,7 @@ inline constexpr float kDividendSaturationCount = 50.0f;
 inline constexpr float kDividendAlphaFloor = 0.15f;
 
 // 页面态
-struct CalendarState {
+struct TabCalendarState {
   int selected_year = -1;
   int selected_month = -1;
   int selected_day = -1;
@@ -67,11 +67,11 @@ struct CalendarState {
 };
 
 // Calendar 页: 日历格阵
-void RenderTabCalendar(
+void render_tab_calendar(
     const asset::Info &info,
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,
-    CalendarState &dates_state);
+    TabCalendarState &dates_state);
 
 } // namespace data::gui

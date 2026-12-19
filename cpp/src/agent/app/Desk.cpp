@@ -1,4 +1,4 @@
-// Desk — 见头文件. 评估路径调 Work (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
+// Desk — 见头文件. 评估路径调 run_jobs (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
 #include "agent/app/Desk.hpp"
 #include "agent/app/Lab.hpp"
 #include "agent/app/Text.hpp"
@@ -43,7 +43,7 @@ alpha::engine::FactorDir candidates(const Scope &sc, bool test) {
 
 std::optional<alpha::engine::FactorScope> fscope_of(const state::SharedData &data, const std::shared_ptr<const alpha::engine::FeatureTable> &ft, const Scope &sc) {
   alpha::engine::FactorScope fsc;
-  if (!alpha::engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
+  if (!alpha::engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
     return std::nullopt;
   return fsc;
 }
@@ -132,7 +132,7 @@ bool same_weights(const alpha::engine::Factor &a, const alpha::engine::Factor &b
 // fee / cost = Config 费率与成本口径 (净多空扣口径那一段的冲击 + 税佣); mem = 盘上权重对得上就替掉盘上统计的重算
 Result result_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::engine::FactorDir &dir, const std::string &file, rule::HoldId hold,
                  const rule::Fee &fee, const rule::CostSpec &cost, const Fails &fails, const Recalced *mem = nullptr) {
-  alpha::engine::Factor f = alpha::engine::LoadFactor(dir, file, ft);
+  alpha::engine::Factor f = alpha::engine::load_factor(dir, file, ft);
   if (mem)
     if (const auto it = mem->find(file); it != mem->end() && same_weights(it->second, f))
       f = it->second;
@@ -164,7 +164,7 @@ Result result_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, 
     const alpha::engine::EvalStat *st = w.stat ? &*w.stat : nullptr;
     run = run && st;
     fresh = fresh && st && now.same(st->scope.pool, st->scope.start_date, st->scope.end_date, st->scope.days);
-    const fs::Roll *rl = st ? alpha::engine::RollOf(*st, hold) : nullptr;
+    const fs::Roll *rl = st ? alpha::engine::roll_of(*st, hold) : nullptr;
     const fs::HoldStat *h = rl ? st->find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
     Weight x{rl ? Perf::of(fs::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, rl != nullptr};
@@ -196,7 +196,7 @@ void sort_results(std::vector<Result> &v) {
 std::vector<Result> scan(const alpha::engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::engine::FactorDir &dir, rule::HoldId hold, const rule::Fee &fee, const rule::CostSpec &cost,
                          const Fails &fails, const Recalced *mem = nullptr) {
   std::vector<Result> out;
-  alpha::engine::PruneFactorDir(dir);
+  alpha::engine::prune_factor_dir(dir);
   for (const std::string &file : dir.files())
     out.push_back(result_of(ft, spans, open, dir, file, hold, fee, cost, fails, mem));
   sort_results(out);
@@ -204,7 +204,7 @@ std::vector<Result> scan(const alpha::engine::FeatureTable &ft, const SpanCache 
 }
 
 std::string leaf_kin(const std::string &code) {
-  const auto [g, ws] = LeafWords(code);
+  const auto [g, ws] = leaf_words(code);
   std::string s = g + ".";
   for (size_t k = 0; k < ws.size(); ++k)
     s += (k ? "_" : "") + (measure_word(ws[k]) ? std::string("*") : ws[k]);
@@ -216,7 +216,7 @@ std::string leaf_kin(const std::string &code) {
 // =============================================================================
 // 叶词
 // =============================================================================
-std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &code) {
+std::pair<std::string, std::vector<std::string>> leaf_words(const std::string &code) {
   const size_t dot = code.find('.', code.find('.') + 1);
   assert(dot != std::string::npos && "叶名 = 档.层.列");
   std::vector<std::string> ws;
@@ -227,9 +227,9 @@ std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &co
   return {code.substr(0, dot), ws};
 }
 
-std::string LeafCol(const std::string &code) { return code.substr(code.find('.', code.find('.') + 1) + 1); }
+std::string leaf_col(const std::string &code) { return code.substr(code.find('.', code.find('.') + 1) + 1); }
 
-std::vector<std::vector<const Leaf *>> KinGroups(const std::vector<const Leaf *> &ls) {
+std::vector<std::vector<const Leaf *>> kin_groups(const std::vector<const Leaf *> &ls) {
   std::vector<std::vector<const Leaf *>> gs;
   std::unordered_map<std::string_view, size_t> at;
   for (const Leaf *l : ls)
@@ -240,11 +240,11 @@ std::vector<std::vector<const Leaf *>> KinGroups(const std::vector<const Leaf *>
   return gs;
 }
 
-std::string KinName(const std::vector<const Leaf *> &g) {
-  const size_t W = LeafWords(g.front()->code).second.size();
+std::string kin_name(const std::vector<const Leaf *> &g) {
+  const size_t W = leaf_words(g.front()->code).second.size();
   std::vector<std::vector<std::string>> at(W);
   for (const Leaf *l : g) {
-    const std::vector<std::string> ws = LeafWords(l->code).second;
+    const std::vector<std::string> ws = leaf_words(l->code).second;
     assert(ws.size() == W && "同组叶词数相同");
     for (size_t k = 0; k < W; ++k)
       if (std::find(at[k].begin(), at[k].end(), ws[k]) == at[k].end())
@@ -254,7 +254,7 @@ std::string KinName(const std::vector<const Leaf *> &g) {
   for (const std::vector<std::string> &v : at)
     all *= v.size();
   if (all != g.size())
-    return text::join(g, ", ", [](const Leaf *l) { return LeafCol(l->code); });
+    return text::join(g, ", ", [](const Leaf *l) { return leaf_col(l->code); });
   return text::join(at, "_", [](const std::vector<std::string> &v) { return v.size() > 1 ? "{" + text::join(v, ",") + "}" : v.front(); });
 }
 
@@ -283,7 +283,7 @@ struct Desk::Impl {
 
   alpha::engine::FactorScope factor_scope(bool gpu) const {
     alpha::engine::FactorScope fsc;
-    [[maybe_unused]] const bool ok = alpha::engine::MakeFactorScope(!data->asset.items.empty(), data->config.cost, ft(), sc.pool, sc.years, gpu, fsc);
+    [[maybe_unused]] const bool ok = alpha::engine::make_factor_scope(!data->asset.items.empty(), data->config.cost, ft(), sc.pool, sc.years, gpu, fsc);
     assert(ok && "会话内作用域已就绪");
     fsc.dir = dir;
     return fsc;
@@ -360,9 +360,9 @@ struct Desk::Impl {
 
   // 名字与式子各查两处: 已试候选 ⇄ 正式库
   std::string vet(const Cand &c, fx::Expr &e) const {
-    if (!alpha::engine::ValidFactorName(c.name))
+    if (!alpha::engine::valid_factor_name(c.name))
       return "英文名不合规则: 仅 [A-Za-z0-9_], ≤ 64";
-    if (!alpha::engine::ValidFactorNameCn(c.name_cn))
+    if (!alpha::engine::valid_factor_name_cn(c.name_cn))
       return "中文名不合规则: 1..10 字, 每字为汉字或 ASCII 字母数字 / #";
     struct Shelf {
       const std::vector<Result> &rs;
@@ -424,7 +424,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
            .name_en = m.name_en,
            .kind = m.data_type == features::FeatureDataType::CS ? "CS" : "TS",
            .cat2 = features::cat2_manual(m) ? std::string(m.cat_l2) : std::string(),
-           .tf = m.ts_tf == features::ts::TfId::None ? "" : features::ts::TF_NAMES[static_cast<size_t>(m.ts_tf)],
+           .tf = m.ts_tf == features::ts::TfId::None ? "" : features::ts::kTfNames[static_cast<size_t>(m.ts_tf)],
            .family = features::node_family(m.file),
            .src = src};
     x.kin = leaf_kin(x.code) + "|" + x.tf;
@@ -446,7 +446,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     const std::vector<base::Ymd> ds = dm.stat_dates();
     for (const base::Ymd d : ds)
       c.days.push_back(static_cast<int>(d));
-    const AssetAxis &ax = asset_axis();
+    const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
     const size_t n = dm.rs.axis.size();
     for (size_t i = 0; i < n; ++i)
       c.codes.push_back(ax.code(dm.rs.axis.global(i)));
@@ -510,23 +510,23 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
     return {};
   return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
     const alpha::engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库另按 formal 读, 只读重算)
-    // 一组文件逐个 Run (Work 只 Run); save = 回写; done(因子) = Run Ok 的
+    // 一组文件逐个 Run (run_jobs 只 Run); save = 回写; done(因子) = Run Ok 的
     const auto run = [&](const alpha::engine::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(const alpha::engine::Factor &)> &done) {
       std::vector<alpha::engine::Factor> fs;
       std::vector<alpha::app::FileJob> jobs;
       for (const std::string &f : files) {
-        fs.push_back(alpha::engine::LoadFactor(dir, f, *fsc.ft));
+        fs.push_back(alpha::engine::load_factor(dir, f, *fsc.ft));
         jobs.push_back({.file = f, .pts = 0});
       }
-      return alpha::app::Work(fsc, b.flow, fs, jobs, save,
-                              {.at = {},
-                               .searched = {},
-                               .ran =
-                                   [&](const alpha::engine::Factor &f, alpha::engine::Rc rc, const alpha::app::RunTrace &) {
-                                     if (rc == alpha::engine::Rc::Ok && done)
-                                       done(f);
-                                   },
-                               .day = {}});
+      return alpha::app::run_jobs(fsc, b.flow, fs, jobs, save,
+                                  {.at = {},
+                                   .searched = {},
+                                   .ran =
+                                       [&](const alpha::engine::Factor &f, alpha::engine::Rc rc, const alpha::app::RunTrace &) {
+                                         if (rc == alpha::engine::Rc::Ok && done)
+                                           done(f);
+                                       },
+                                   .day = {}});
     };
     if (alpha::engine::aborted(run(fsc.dir, tried, /*save=*/true, {})))
       return {};
@@ -567,21 +567,21 @@ std::string Desk::vet_root(const std::string &x) const {
   return e.is_template() ? "含自由参数" : std::string();
 }
 
-Result Unstaged(const Cand &c, std::string why) {
+Result unstaged(const Cand &c, std::string why) {
   return {.name = c.name, .name_cn = c.name_cn, .tmpl = c.expr, .note = c.note, .error = std::move(why), .verdict = Verdict::Unstaged, .visible = false};
 }
 
 Staged Desk::stage(Cand c) {
   assert(impl_->data);
   const auto bad = [&](std::string why) {
-    Result r = Unstaged(c, std::move(why));
+    Result r = unstaged(c, std::move(why));
     return Staged{.cand = std::move(c), .res = std::move(r)};
   };
   fx::Expr e;
   if (std::string why = impl_->vet(c, e); !why.empty())
     return bad(std::move(why));
   std::string err;
-  const std::string file = alpha::engine::AddFactorFile(impl_->dir, *impl_->ft(), c.name, c.name_cn, e.canon, c.note, err);
+  const std::string file = alpha::engine::add_factor_file(impl_->dir, *impl_->ft(), c.name, c.name_cn, e.canon, c.note, err);
   if (file.empty())
     return bad(std::move(err));
   impl_->fails.erase(file);
@@ -619,7 +619,7 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
     for (const Result &l : impl_->library)
       if (!l.twin.empty() && l.twin == r->twin)
         return {.is = Adopt::Twin, .why = "与正式库因子 `" + l.name + "` 同式" + (l.visible ? "" : " (不在本作用域的可见范围, 列表里不列)"), .r = r};
-  if (std::string why = GateMiss(g, *r); !why.empty())
+  if (std::string why = gate_miss(g, *r); !why.empty())
     return {.is = Adopt::Missed, .why = std::move(why), .r = r};
   if (!copy)
     return {.is = Adopt::Passed, .r = r};
@@ -632,7 +632,7 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
 
 void Desk::discard(const std::string &file) {
   assert(impl_->data && !file.empty());
-  alpha::engine::DeleteFactorFile(impl_->dir, file);
+  alpha::engine::delete_factor_file(impl_->dir, file);
   disk::remove(impl_->dir.log, impl_->dir.of(file));
   impl_->fails.erase(file), impl_->sweeps.erase(file), impl_->days.erase(file);
   std::erase_if(impl_->results, [&](const Result &r) { return r.file == file; });

@@ -148,7 +148,7 @@ std::vector<std::string> Feed::refs(int n) {
   std::vector<std::string> out;
   for (size_t i = timeline.size(); i-- > 0 && static_cast<int>(out.size()) < n;)
     if (const std::optional<Act> &a = timeline[i].act; a && a->span.ended() && a->out.ok)
-      out.push_back(StepTag(static_cast<int>(i) + 1));
+      out.push_back(step_tag(static_cast<int>(i) + 1));
   return out;
 }
 
@@ -159,8 +159,8 @@ template <Tool T>
 Draw bare(Feed &) {
   return {.tool = T};
 }
-#define AGENT_SAMPLE_PTR_Normal(M, T) &Sample##M
-#define AGENT_SAMPLE_PTR_Alt(M, T) &Sample##M
+#define AGENT_SAMPLE_PTR_Normal(M, T) &sample<Mode::M>
+#define AGENT_SAMPLE_PTR_Alt(M, T) &sample<Mode::M>
 #define AGENT_SAMPLE_PTR_Help(M, T) &bare<Tool::T>
 #define AGENT_SAMPLE_PTR_Fold(M, T) nullptr
 #define AGENT_SAMPLE_PTR(M, T, id, cn, K, e, f, what, req, opt) AGENT_SAMPLE_PTR_##K(M, T),
@@ -168,10 +168,10 @@ constexpr Per<Mode, SampleFn> kSamples{{{AGENT_MODES(AGENT_SAMPLE_PTR)}}};
 #undef AGENT_SAMPLE_PTR
 } // namespace
 
-bool Sampled(Mode m) { return kSamples[m] != nullptr; }
+bool sampled(Mode m) { return kSamples[m] != nullptr; }
 
-Draw SampleOf(Mode m, Feed &p) {
-  assert(Sampled(m));
+Draw sample_of(Mode m, Feed &p) {
+  assert(sampled(m));
   Draw d = kSamples[m](p);
   assert(def(d.tool).box == def(m).box());
   return d;
@@ -179,7 +179,7 @@ Draw SampleOf(Mode m, Feed &p) {
 
 Draw Drill::sample(Mode m) {
   Feed f(*this, rng);
-  return SampleOf(m, f);
+  return sample_of(m, f);
 }
 
 void Drill::run(Call c, const Gate &gate, bool gpu) {

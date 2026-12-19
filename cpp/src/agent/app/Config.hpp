@@ -54,7 +54,7 @@ inline constexpr int kStockDays = 60;   // view_stock 多日一次至多看几�
 inline constexpr int kStockRows = 40;   // view_stock 一天的逐行时段一次至多几行 (逐行表要装进 kOutChars)
 inline constexpr int kBookMins = 30;    // view_book 一次重放的窗口至多几分钟 (交易时段内)
 inline constexpr int kMaxRetries = 5;   // 连续这么多步不合协议即停下, 等研究员 (多半是模型或提示词出了问题; 提示词 {{max_retries}})
-// 上下文折叠 (agent/app/Prompt.hpp TurnsOf): 原样留着的近处超 kCtxChars 字, 即把更早的结果整块折成结论; 折叠点按 kFoldSteps 步一跳 (其间前缀不变, 命中平台缓存)
+// 上下文折叠 (agent/app/Prompt.hpp turns_of): 原样留着的近处超 kCtxChars 字, 即把更早的结果整块折成结论; 折叠点按 kFoldSteps 步一跳 (其间前缀不变, 命中平台缓存)
 inline constexpr int kCtxChars = 60000;
 inline constexpr int kFoldSteps = 10;
 

@@ -57,9 +57,9 @@ std::string note_of(const market::quote::Series &se, const market::quote::Equity
 }
 
 // 快照里库轴外持仓 (ETF / LOF) 的券商现价, 记于今日
-account::Spot spot_of(const live::Snapshot &s) {
-  account::Spot o{.date = base::today_ymd()};
-  const AssetAxis &ax = asset_axis();
+nav::Spot spot_of(const live::Snapshot &s) {
+  nav::Spot o{.date = base::today_ymd()};
+  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
   for (const live::Position &p : s.pos.list)
     if (ax.find(code_ex(p.code, p.exch)) >= ax.size())
       o.px[p.code] = p.price;
@@ -89,7 +89,7 @@ market::quote::TradeBins trades_of(const market::quote::Trades *h, const live::F
 } // namespace
 
 void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
-  fed_.update(snap.get(), [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : account::Spot{}}; });
+  fed_.update(snap.get(), [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : nav::Spot{}}; });
 }
 
 market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }

@@ -89,7 +89,7 @@ struct CsLevel;
     static constexpr auto kRefs = [] {                                                                                \
       namespace FO = ns::LVL##_Field;                                                                                 \
       [[maybe_unused]] constexpr const auto &kInfo = ns::LVL##_FIELD_INFO;                                            \
-      return std::array{CsRef{static_cast<TierId>(TIER_COUNT), 0, 0, false, false}, TIER_FIELDS(T, LVL)(CS_REF_ONE)}; \
+      return std::array{CsRef{static_cast<TierId>(kTierCount), 0, 0, false, false}, TIER_FIELDS(T, LVL)(CS_REF_ONE)}; \
     }();                                                                                                              \
     template <class Core>                                                                                             \
     [[gnu::always_inline]] static inline void run([[maybe_unused]] Core &core, [[maybe_unused]] size_t t) {           \
@@ -116,9 +116,9 @@ TIER_LEVELS(CS_LEVEL_TRAITS)
 // 档 T 有没有 NeutralRank 上下文列 (cs/Method.hpp 声明的 (层, code)); 没有 → 从旁读档取
 template <class T>
 constexpr bool owns_neutral_ctx() {
-  constexpr size_t ML = NEUTRAL_RANK_MCAP_LEVEL, IL = NEUTRAL_RANK_INDUSTRY_LEVEL;
-  return T::has(ML) && T::has(IL) && field_of<T>(ML, CS_STR(NEUTRAL_RANK_MCAP)) < T::LEVELS[ML].field_count &&
-         field_of<T>(IL, CS_STR(NEUTRAL_RANK_INDUSTRY)) < T::LEVELS[IL].field_count;
+  constexpr size_t kMcapLvl = NEUTRAL_RANK_MCAP_LEVEL, kIndLvl = NEUTRAL_RANK_INDUSTRY_LEVEL;
+  return T::has(kMcapLvl) && T::has(kIndLvl) && field_of<T>(kMcapLvl, CS_STR(NEUTRAL_RANK_MCAP)) < T::kLevels[kMcapLvl].field_count &&
+         field_of<T>(kIndLvl, CS_STR(NEUTRAL_RANK_INDUSTRY)) < T::kLevels[kIndLvl].field_count;
 }
 // 档 T 的 G 层截面读旁读档 S 源层 SL 的列 → m; 读到且源列晚于读它的行 (as-of 可落到前一交易日) → prev
 template <class T, class S, size_t SL, size_t G, size_t F>
@@ -156,7 +156,7 @@ struct CsSide<T, SL, S> {
   static constexpr std::pair<std::array<bool, F>, bool> kScan = [] {
     std::array<bool, F> m{};
     bool prev = false;
-    [&]<size_t... G>(std::index_sequence<G...>) { (side_scan<T, S, SL, G>(m, prev), ...); }(std::make_index_sequence<LEVEL_COUNT>{});
+    [&]<size_t... G>(std::index_sequence<G...>) { (side_scan<T, S, SL, G>(m, prev), ...); }(std::make_index_sequence<kLevelCount>{});
     return std::pair{m, prev};
   }();
   static constexpr std::array<bool, F> kMask = kScan.first;
@@ -191,7 +191,7 @@ public:
   // 节拍层: 有 L_sec 的档逐秒 (实盘 feed 按墙钟逐秒驱动), 无 L_sec 的档 (Bar, 分钟 K 源) 逐分钟
   static constexpr size_t kBeatLevel = T::kFirstLevel;
   // 任一层有旁读列
-  static constexpr bool kSides = []<size_t... L>(std::index_sequence<L...>) { return ((Side<L>::N > 0) || ...); }(std::make_index_sequence<LEVEL_COUNT>{});
+  static constexpr bool kSides = []<size_t... L>(std::index_sequence<L...>) { return ((Side<L>::N > 0) || ...); }(std::make_index_sequence<kLevelCount>{});
 
   // A = 本库 A 轴长 (张量列数); libs[T::kId] = 本库 (轴 sub → global); libs[旁读档] = 同池旁读档的库 (无旁读列时不读); members = 本库逐日成员 (cs_valid)
   Cs(size_t A, const pool::Panel &members, [[maybe_unused]] const PerTier<store::Lib> &libs)
@@ -202,7 +202,7 @@ public:
       using S = typename TierSide<T>::type;
       const store::Lib &side = libs[S::kId], &self = libs[T::kId];
       assert(side.tier() == S::kId && self.axis.size() == A_);
-      assert(axis_within(self.axis, side.axis) && "本库轴须 ⊆ 旁读库轴 (见 features/pool/Panel.hpp)");
+      assert(data::fundamental::axis_within(self.axis, side.axis) && "本库轴须 ⊆ 旁读库轴 (见 features/pool/Panel.hpp)");
       side_rd_.emplace(side);
       side_readers_.rd[side.id] = &*side_rd_;
       if (side.axis.hash != self.axis.hash) {
@@ -211,15 +211,15 @@ public:
           side_ids_[a] = static_cast<uint32_t>(side.axis.sub_of(self.axis.global(a)));
         side_readers_.ids[side.id] = side_ids_.data();
       }
-      [&]<size_t... L>(std::index_sequence<L...>) { (init_side_<L>(side.id, side.axis.size()), ...); }(std::make_index_sequence<LEVEL_COUNT>{});
+      [&]<size_t... L>(std::index_sequence<L...>) { (init_side_<L>(side.id, side.axis.size()), ...); }(std::make_index_sequence<kLevelCount>{});
     }
-    for (size_t l = 0; l < LEVEL_COUNT; ++l)
+    for (size_t l = 0; l < kLevelCount; ++l)
       if (T::has(l))
-        col_cycles_[l].assign(T::LEVELS[l].field_count, 0);
+        col_cycles_[l].assign(T::kLevels[l].field_count, 0);
   }
 
   // 截面列用时 (特征面板 Node Time): [层][列] = 该列 run_one 累计 TSC 周期, 每列每拍都计 (一次 run_one 是整列 O(A) 运算, 两次 rdtsc 可略)
-  const std::array<std::vector<uint64_t>, LEVEL_COUNT> &col_cycles() const { return col_cycles_; }
+  const std::array<std::vector<uint64_t>, kLevelCount> &col_cycles() const { return col_cycles_; }
 
   // day = 本日读写句柄 (store.cs_try_open, 已按日流控: 各层张量整体就绪); prev = 日期轴前一日句柄 (store.cs_prev, 只读 TS 列;
   // 区间首日为空); prev_date = 前一日日期 (旁读承接日; 区间首日 0). end_day 交还.
@@ -230,7 +230,7 @@ public:
     day_ = day;
     prev_ = prev;
     write_cs_valid_(date);
-    [&]<size_t... L>(std::index_sequence<L...>) { (load_side_<L>(date, prev_date), ...); }(std::make_index_sequence<LEVEL_COUNT>{});
+    [&]<size_t... L>(std::index_sequence<L...>) { (load_side_<L>(date, prev_date), ...); }(std::make_index_sequence<kLevelCount>{});
   }
   void end_day() {
     assert(day_ && "begin_day / end_day 须成对");
@@ -242,8 +242,8 @@ public:
   // 回测按日流控后逐拍重放同一个调用.
   // 不要改成"整日一次批量扫" —— 那样回测和实盘就成了两条代码路径, 逐值一致无从保证.
   void compute_and_store(size_t t) noexcept {
-    TraceN("CS");
-    TraceColor(C_Magenta);
+    TRACE_N("CS");
+    TRACE_COLOR(base::kTraceMagenta);
     assert(day_ && "compute_and_store: 本日未 begin_day");
     // 节拍行 t 末秒收行的各层逐层截面 (细 → 粗, 与 core::Ts::close_minute 同一 for_each_close). 读层 LVL 行 r 的前提 = 全部资产已收该行:
     // 回测由按日流控保证; 实盘须先对全部资产 core::Ts::advance(m + 1) (L_1min 及以上在分钟 m 末收行, L_1day 随末分钟收)
@@ -254,7 +254,7 @@ public:
   template <size_t LVL, class S, size_t SRC_LVL, size_t SRC, size_t DST, class Tf, class Method>
   [[gnu::always_inline]] inline void run_one(size_t t) {
     static_assert(!Method::kNeutral || LVL != L_sec, "NeutralRank needs L_1min / bin / L_1day context (mcap / industry)");
-    constexpr bool kSettle = T::LEVELS[LVL].fields[DST].settle;
+    constexpr bool kSettle = T::kLevels[LVL].fields[DST].settle;
 
     const uint64_t t0 = __builtin_ia32_rdtsc();
     const size_t n = valid_indices_.size();
@@ -281,12 +281,12 @@ private:
     } else if constexpr (CsLevel<T, LVL>::kEmpty) { // 层内暂无 CS 行 (L_sec 目前如此, 预留层): 节拍照走, 有效集也不必扫
       return;
     } else {
-      TraceN(level_name(LVL));
+      TRACE_N(level_name(LVL));
       // 截面只看 cs_valid (= 当日在池, 整日常量, 不与 ts_valid 相与, 见 Meta.hpp); 池外资产的 TS 列照常算, 只是不进任何截面.
       // 虽是整日常量仍逐行读第 t 行: CS 在 t 的输入只许来自张量第 t 行 (行自足), 实盘逐秒推进时也成立 —— 别挪成每日向量
-      constexpr size_t VALID = MetaOf<T, LVL>::cs_valid;
-      static_assert(VALID < T::LEVELS[LVL].field_count, "有 CS 行的层必须有 cs_valid 列");
-      const _Float16 *valid_flags = store::cs_col<LVL>(day_, t, VALID);
+      constexpr size_t kValid = MetaOf<T, LVL>::cs_valid;
+      static_assert(kValid < T::kLevels[LVL].field_count, "有 CS 行的层必须有 cs_valid 列");
+      const _Float16 *valid_flags = store::cs_col<LVL>(day_, t, kValid);
       valid_indices_.clear();
       for (size_t a = 0; a < A_; ++a)
         if (metacol::data_valid(static_cast<float>(valid_flags[a])))
@@ -307,14 +307,14 @@ private:
   void write_cs_valid_(base::Ymd date) {
     for (size_t a = 0; a < A_; ++a)
       member_row_[a] = static_cast<feature_storage_t>(members_.in_pool(a, date) ? 1.0f : 0.0f);
-    [&]<size_t... L>(std::index_sequence<L...>) { (write_cs_valid_<L>(), ...); }(std::make_index_sequence<LEVEL_COUNT>{});
+    [&]<size_t... L>(std::index_sequence<L...>) { (write_cs_valid_<L>(), ...); }(std::make_index_sequence<kLevelCount>{});
   }
   template <size_t LVL>
   void write_cs_valid_() {
     if constexpr (T::has(LVL)) {
       constexpr size_t F = MetaOf<T, LVL>::cs_valid;
-      static_assert(F < T::LEVELS[LVL].field_count, "档的每层都必须有 cs_valid 列");
-      for (size_t t = 0; t < T::LEVELS[LVL].rows; ++t)
+      static_assert(F < T::kLevels[LVL].field_count, "档的每层都必须有 cs_valid 列");
+      for (size_t t = 0; t < T::kLevels[LVL].rows; ++t)
         std::copy_n(member_row_.data(), A_, store::cs_col<LVL>(day_, t, F));
     }
   }
@@ -360,13 +360,13 @@ private:
   const cs::NeutralRank::Ctx *neutral_(size_t t) {
     using NS = std::conditional_t<owns_neutral_ctx<T>(), T, typename TierSide<T>::type>;
     static_assert(!std::is_void_v<NS>, "用 NeutralRank 须有 NEUTRAL_RANK_MCAP / NEUTRAL_RANK_INDUSTRY 源列 (本档或旁读档)");
-    constexpr size_t ML = NEUTRAL_RANK_MCAP_LEVEL, IL = NEUTRAL_RANK_INDUSTRY_LEVEL;
-    constexpr size_t MCAP = field_of<NS>(ML, CS_STR(NEUTRAL_RANK_MCAP));
-    constexpr size_t INDUSTRY = field_of<NS>(IL, CS_STR(NEUTRAL_RANK_INDUSTRY));
-    static_assert(MCAP < NS::LEVELS[ML].field_count && INDUSTRY < NS::LEVELS[IL].field_count,
+    constexpr size_t kMcapLvl = NEUTRAL_RANK_MCAP_LEVEL, kIndLvl = NEUTRAL_RANK_INDUSTRY_LEVEL;
+    constexpr size_t kMcap = field_of<NS>(kMcapLvl, CS_STR(NEUTRAL_RANK_MCAP));
+    constexpr size_t kIndustry = field_of<NS>(kIndLvl, CS_STR(NEUTRAL_RANK_INDUSTRY));
+    static_assert(kMcap < NS::kLevels[kMcapLvl].field_count && kIndustry < NS::kLevels[kIndLvl].field_count,
                   "NeutralRank 上下文档须有 NEUTRAL_RANK_MCAP / NEUTRAL_RANK_INDUSTRY 源列 (各在其声明层)");
     if (neutral_at_ != int{SETTLE}) {
-      const feature_storage_t *mc = src_col_<NS, ML, MCAP, LVL, SETTLE>(t), *ind = src_col_<NS, IL, INDUSTRY, LVL, SETTLE>(t);
+      const feature_storage_t *mc = src_col_<NS, kMcapLvl, kMcap, LVL, SETTLE>(t), *ind = src_col_<NS, kIndLvl, kIndustry, LVL, SETTLE>(t);
       neutral_ok_ = mc && ind;
       if (neutral_ok_) {
         const size_t *idx = src_idx_<NS>();
@@ -388,7 +388,7 @@ private:
       s.lib = lib;
       s.level = SL;
       s.cs.io.assign(Side<SL>::kFields.begin(), Side<SL>::kFields.end());
-      s.cs.vts.assign(Side<SL>::N, data::orders::ValidType::ALL);
+      s.cs.vts.assign(Side<SL>::N, data::orders::kValidAll);
       s.cur = true;
       s.carry = Side<SL>::kPrev;
       side_buf_[SL].cur.preallocate(As, SL, Side<SL>::N);
@@ -438,8 +438,8 @@ private:
   store::Readers side_readers_;                            // rd[旁读档] = side_rd_, ids[旁读档] = side_ids_ (同轴空)
   std::vector<uint32_t> side_ids_;                         // 本库 a → 旁读库轴下标 (同轴空)
   std::vector<size_t> side_idx_;                           // 有效子集的旁读轴下标 (同轴不用)
-  std::array<store::Source, LEVEL_COUNT> side_src_{};      // [源层] 旁读源 (无旁读列的层空)
-  std::array<store::IoSlot::Buf, LEVEL_COUNT> side_buf_{}; // [源层] 本日 (+ 承接日) 旁读张量 (旁读库轴)
+  std::array<store::Source, kLevelCount> side_src_{};      // [源层] 旁读源 (无旁读列的层空)
+  std::array<store::IoSlot::Buf, kLevelCount> side_buf_{}; // [源层] 本日 (+ 承接日) 旁读张量 (旁读库轴)
 
   std::vector<feature_storage_t> member_row_; // 当日成员位行 (cs_valid 整层写; fp16 0/1)
   std::vector<size_t> valid_indices_;         // 本 t 有效资产 (dense 下标 → asset id)
@@ -449,7 +449,7 @@ private:
   int neutral_at_ = -1;                                                                 // 本拍已备上下文的目标盘后性 (-1 = 未备)
   bool neutral_ok_ = false;                                                             // 本拍上下文齐 (无前日 → false)
   const cs::NeutralRank::Ctx neutral_ctx_{logmc_dense_.data(), industry_dense_.data()}; // 向量在 ctor 定长, 指针稳定
-  std::array<std::vector<uint64_t>, LEVEL_COUNT> col_cycles_;                           // [层][列] 截面列用时 (档缺的层空)
+  std::array<std::vector<uint64_t>, kLevelCount> col_cycles_;                           // [层][列] 截面列用时 (档缺的层空)
 };
 
 #undef CS_STR

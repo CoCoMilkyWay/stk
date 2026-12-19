@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace live::tdx::mem {
+namespace live::tdx::heap {
 
 using Addr = uint64_t;
 
@@ -39,4 +39,4 @@ HeapP attach(); // 定位进程、确保有读权限、开堆; 找不到 → Fai
 
 std::string gbk(std::string_view raw); // GBK → UTF-8, 非法字节换 U+FFFD (0x80 即 €)
 
-} // namespace live::tdx::mem
+} // namespace live::tdx::heap

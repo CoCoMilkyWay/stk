@@ -1,10 +1,10 @@
 #include "agent/app/Notes.hpp"       // kNoteKinds
-#include "alpha/engine/File.hpp"     // ValidFactorName
+#include "alpha/engine/File.hpp"     // valid_factor_name
 #include "alpha/engine/Table.hpp"    // kFactorLevels
-#include "data/fundamental/Spec.hpp" // SPECS
+#include "data/fundamental/Spec.hpp" // kSpecs
 #include "disk/Disk.hpp"
 #include "disk/Tidy.hpp"
-#include "features/Levels.hpp"    // TIER_IDS / has_level
+#include "features/Levels.hpp"    // kTierIds / has_level
 #include "features/store/Lib.hpp" // feature_pools
 #include "features/store/Reader.hpp"
 #include "market/quote/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
@@ -25,7 +25,7 @@ namespace {
 using namespace disk;
 
 std::optional<features::TierId> tier_of(std::string_view name) {
-  for (const features::TierId t : features::TIER_IDS)
+  for (const features::TierId t : features::kTierIds)
     if (name == features::tier_name(t))
       return t;
   return std::nullopt;
@@ -53,7 +53,7 @@ bool known(Node n, const Key &k) {
     return tier_of(k.tier).has_value();
   case Seg::Lvl: {
     const std::optional<features::TierId> t = tier_of(k.tier);
-    for (size_t l = 0; t && l < features::LEVEL_COUNT; ++l)
+    for (size_t l = 0; t && l < features::kLevelCount; ++l)
       if (features::has_level(*t, l) && k.lvl == features::level_name(l))
         return true;
     return false;
@@ -65,12 +65,12 @@ bool known(Node n, const Key &k) {
     return hold_parse(k.hold, h);
   }
   case Seg::Table:
-    return std::any_of(data::fundamental::SPECS.begin(), data::fundamental::SPECS.end(), [&](const data::fundamental::Spec &s) {
+    return std::any_of(data::fundamental::kSpecs.begin(), data::fundamental::kSpecs.end(), [&](const data::fundamental::Spec &s) {
       return s.name == k.name && (n == FundAuditSheet ? data::fundamental::audited(s) : s.shape == table_shape(n));
     });
   case Seg::Factor:
   case Seg::Portfolio:
-    return alpha::engine::ValidFactorName(k.name);
+    return alpha::engine::valid_factor_name(k.name);
   case Seg::Note:
     return std::any_of(std::begin(agent::app::kNoteKinds), std::end(agent::app::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
   case Seg::FgnLvl:
@@ -88,5 +88,5 @@ int main() {
   disk::bind_known(&known);
   disk::tidy();
   features::store::Reader::sweep_stale();
-  return shell::gui::RunGUI();
+  return shell::gui::run_gui();
 }

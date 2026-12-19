@@ -26,7 +26,7 @@ struct TodProfile {
   enum class Mode : uint8_t { None = 0,
                               Sub,
                               Z };
-  static constexpr const char *MODE_NAMES[] = {"无", "TOD 减均值", "TOD Z"};
+  static constexpr const char *kModeNames[] = {"无", "TOD 减均值", "TOD Z"};
   static constexpr uint32_t kMinDays = 2;
 
   struct Slot {

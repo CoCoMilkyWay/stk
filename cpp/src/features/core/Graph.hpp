@@ -99,7 +99,7 @@ inline void snap(Ar &ar, N &node) {
 }
 
 // 节点用时采样 (特征面板 Node Time): 时序 worker 对抽中的 asset-day 把本线程的钟挂到 node_clock, run<>() 逐节点累计 TSC 周期
-// (下标 = DAG 节点下标 = node_deps::TABLE 行), core::Ts 的标签 / 写张量经 clocked 记进 label / write, 整个 asset-day 记进 total
+// (下标 = DAG 节点下标 = node_deps::kTable 行), core::Ts 的标签 / 写张量经 clocked 记进 label / write, 整个 asset-day 记进 total
 // (total − 其余 = 源与调度: 解码 / 订单簿 / 重采样 / 日句柄 ...); 不挂 = 原路径, 每处只多一个分支. 只计时, 不碰特征值
 struct NodeClock {
   static constexpr size_t kMaxNodes = 64;
@@ -134,12 +134,12 @@ struct Root {
   Root(const fund::Panel &panel, size_t global_id) : fund_panel(panel), global_id_(global_id) {}
 };
 // 层 L_5min + i 的输入 (分钟箱层 + L_1day 整日箱)
-inline constexpr BinData Root::*BIN_DATA[] = {&Root::min5_data, &Root::min15_data, &Root::min30_data, &Root::min60_data, &Root::day_data};
-static_assert(L_5min + std::size(BIN_DATA) == L_1day + 1);
+inline constexpr BinData Root::*kBinData[] = {&Root::min5_data, &Root::min15_data, &Root::min30_data, &Root::min60_data, &Root::day_data};
+static_assert(L_5min + std::size(kBinData) == L_1day + 1);
 
 // 不落标签的档 (Lob) 的标签成员: 无 LB 列, 收盘即归还当日句柄; 契约同标签类 (调用在 core::Ts)
 struct NoLabel {
-  static constexpr size_t MIN_LABEL_COUNT = 0;
+  static constexpr size_t kMinLabelCount = 0;
   template <class Rows>
   static constexpr bool rows_ok(const Rows &) { return true; }
   void day_begin() {}
@@ -168,7 +168,7 @@ struct NoLabel {
 //           是编译错误, 构造序 (基类先) 与 run<>() 执行序 (NODES 行序) 因此一定一致. 空基类无运行时开销.
 //   class DAG  声明链末端 + 标签成员 label (回填别的时间行, 不在节点表; 调用在 core::Ts) + 触发域调度:
 //     run<trig>()        对表里 compute/flush 触发域 == trig 的节点, 按行序调 compute()/flush(); 本线程挂了 core::node_clock 则逐节点计时
-//     kNode_<name>       节点下标 (NODES 行序 = node_deps::TABLE 行序); kNodes = node_deps::TABLE (名 / 文件)
+//     kNode_<name>       节点下标 (NODES 行序 = node_deps::kTable 行序); kNodes = node_deps::kTable (名 / 文件)
 //     at_day_start(date) 设日期 → 日内节点 reset / 日频节点 carry (按行序) → 标签 reset
 //     snap(ar)           续算点: 各节点 core::snap (按行序) → 标签 snap; 与 at_day_start 同表同序
 // ============================================================================
@@ -201,7 +201,7 @@ struct NoLabel {
   public:                                                                                       \
     LabelType label{__VA_ARGS__};                                                               \
     enum NodeId : size_t { DAG_CAT(DAG_TIER, _NODES)(DAG_NODE_ID) kNodeCount };                 \
-    static constexpr const auto &kNodes = node_deps::TABLE;                                     \
+    static constexpr const auto &kNodes = node_deps::kTable;                                    \
     static_assert(std::size(kNodes) == kNodeCount && kNodeCount <= core::NodeClock::kMaxNodes); \
     template <class... Args>                                                                    \
     explicit DAG(Args &&...args) : DAG_CAT(DAG_TIER, _DAG_LAST)(std::forward<Args>(args)...) {} \

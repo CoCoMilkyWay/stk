@@ -41,7 +41,7 @@ struct Impact {
   float top = 0.f;
   Impact at(size_t i) const { return {p ? p + i : nullptr, n, top}; }
   double of(int k, int s, uint32_t a) const {
-    return std::min(static_cast<double>(cpu::stat::h2f(p[(static_cast<size_t>(k) * rule::kSides + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
+    return std::min(static_cast<double>(cpu::h2f(p[(static_cast<size_t>(k) * rule::kSides + static_cast<size_t>(s)) * n + a])), static_cast<double>(top));
   }
 };
 
@@ -68,14 +68,14 @@ inline void book_slots(const Bk &bk, const Chain &c, const Label &lb, const uint
   for (uint32_t a = 0; a < static_cast<uint32_t>(c.A); ++a) {
     bk.each(c.t, a, [&](uint32_t b0, float wt, const auto &in) {
       float y[2];
-      const Pos p = cell(c, lr, er, a, in, cpu::stat::H2F{}, y);
+      const Pos p = cell(c, lr, er, a, in, cpu::H2F{}, y);
       for (int l = 0; l <= p.held; ++l)
         w.cur.push_back({a, b0 + static_cast<uint32_t>(l), wt, ret_at(p, l, y)});
     });
     if (net)
       bk.each(pc.t, a, [&](uint32_t b0, float wt, const auto &in) {
         float y[2];
-        const Pos p = cell(pc, lp, ep, a, in, cpu::stat::H2F{}, y);
+        const Pos p = cell(pc, lp, ep, a, in, cpu::H2F{}, y);
         for (int l = 0; l <= p.held; ++l)
           w.pre.push_back({a, b0 + static_cast<uint32_t>(l), wt, hold_ret(true, er[a], y)});
       });
@@ -357,7 +357,7 @@ inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label 
           for (const uint32_t a : mem)
             if (inr[a] & bit) {
               float y[2];
-              const Pos p = cell(cc, lr, er, a, InBit<uint8_t>{inr + a, bit}, cpu::stat::H2F{}, y);
+              const Pos p = cell(cc, lr, er, a, InBit<uint8_t>{inr + a, bit}, cpu::H2F{}, y);
               assert(p.held >= 0 && "缓冲成员须真持有");
               ry[a] = ret_at(p, 0, y);
               cur.push_back(a);
@@ -368,7 +368,7 @@ inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label 
             for (const auto &[a, w] : P) {
               assert(lp.m[a] && "前一批成员须有标签");
               float y[2];
-              label_cell(lp, a, cpu::stat::H2F{}, y);
+              label_cell(lp, a, cpu::H2F{}, y);
               wt[a] = hold_ret(true, er[a], y);
               PV += w * wt[a];
             }
@@ -458,7 +458,7 @@ inline void pool_mean(Exec &ex, LabelPlanes &p, const uint8_t *eo, const rule::H
           continue;
         ++n;
         float y[2];
-        const Pos q = cell(c, lr, eo + o, a, InMask{lr.m + a}, cpu::stat::H2F{}, y);
+        const Pos q = cell(c, lr, eo + o, a, InMask{lr.m + a}, cpu::H2F{}, y);
         if (q.held >= 0)
           s += ret_at(q, 0, y), ++held;
       }

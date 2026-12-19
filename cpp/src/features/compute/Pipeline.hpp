@@ -68,8 +68,8 @@ using CoreOf = typename TierFeed<T>::Core;
 template <class T>
 struct TsRole {
   TierFeed<T> &feed;
-  const fund::Panel &fund; // Core 构造 (日频 PIT)
-  const PoolAxis &axis;    // Core 构造 (本库 A 轴 = 池面板轴)
+  const fund::Panel &fund;                 // Core 构造 (日频 PIT)
+  const data::fundamental::PoolAxis &axis; // Core 构造 (本库 A 轴 = 池面板轴)
   TsSchedule &sched;
   std::vector<std::unique_ptr<CoreOf<T>>> &cores;
   const store::Snap *snap_in;                          // 全量 = nullptr
@@ -92,10 +92,10 @@ NodeTime node_time_of(const core::NodeClock &ts, const CsClock &cs) {
   NodeTime o{.ts = {.samples = ts.samples, .total = ts.total, .label = ts.label, .write = ts.write}, .cs = {.days = cs.days, .total = cs.total}};
   for (size_t i = 0; i < Dag::kNodeCount; ++i)
     o.ts.nodes.push_back({Dag::kNodes[i].node, Dag::kNodes[i].file, ts.cycles[i]});
-  for (size_t l = 0; l < LEVEL_COUNT; ++l)
+  for (size_t l = 0; l < kLevelCount; ++l)
     for (size_t i = 0; i < cs.cols[l].size(); ++i)
-      if (T::LEVELS[l].fields[i].kind == FeatureDataType::CS)
-        o.cs.cols.push_back({l, T::LEVELS[l].fields[i].code, cs.cols[l][i]});
+      if (T::kLevels[l].fields[i].kind == FeatureDataType::CS)
+        o.cs.cols.push_back({l, T::kLevels[l].fields[i].code, cs.cols[l][i]});
   return o;
 }
 
@@ -103,7 +103,7 @@ NodeTime node_time_of(const core::NodeClock &ts, const CsClock &cs) {
 template <class T>
 store::SnapHeader snap_header(const store::Lib &lib, base::Ymd date) {
   uint64_t state = base::hash::fnv_u64(base::hash::kFnv, store::kSnapSemver);
-  for (const LevelInfo &L : T::LEVELS)
+  for (const LevelInfo &L : T::kLevels)
     state = base::hash::fnv_u64(state, L.fingerprint);
   state = base::hash::fnv_u64(state, sizeof(CoreOf<T>));
   return {store::SnapHeader::kMagic, static_cast<uint64_t>(T::kId), static_cast<uint64_t>(date), lib.axis.size(), lib.axis.hash, state};
@@ -120,9 +120,9 @@ void prefetch_loop(const StageCtx<T> &ctx, TierFeed<T> &feed, size_t lane, size_
   // 本核发布槽 (单写者): work = 累计备源字节, idle_us = 累计流控干等微秒
   Stats::Core &stat = ctx.stat;
 
-  TraceNS("PrefetchWorker", 5);
-  TraceValue(worker_id);
-  TraceThread(("prefetch_worker_" + std::to_string(worker_id)).c_str());
+  TRACE_NS("PrefetchWorker", 5);
+  TRACE_VALUE(worker_id);
+  TRACE_THREAD(("prefetch_worker_" + std::to_string(worker_id)).c_str());
 
   const size_t total_dates = ctx.dates.size();
 
@@ -135,20 +135,20 @@ void prefetch_loop(const StageCtx<T> &ctx, TierFeed<T> &feed, size_t lane, size_
     if (cancel_requested.load(std::memory_order_relaxed))
       break;
 
-    TraceN("DateLoop");
-    TraceTextS(base::dense(ctx.dates[date_idx]).c_str());
+    TRACE_N("DateLoop");
+    TRACE_TEXT_S(base::dense(ctx.dates[date_idx]).c_str());
 
     bool open;
     {
-      TraceN("GateWait");
-      TraceColor(C_Orange);
+      TRACE_N("GateWait");
+      TRACE_COLOR(base::kTraceOrange);
       open = wait_open(cancel_requested, stat, [&] { return store.pf_try_open(date_idx); });
     }
     if (!open)
       break;
 
     if (date_idx >= ctx.tail) { // 尾窗日只 close (TS 不读其源)
-      TraceN("ReadFiles");
+      TRACE_N("ReadFiles");
       cumulative_bytes += feed.prefetch(date_idx);
       stat.work.store(cumulative_bytes, std::memory_order_relaxed);
     }
@@ -156,7 +156,7 @@ void prefetch_loop(const StageCtx<T> &ctx, TierFeed<T> &feed, size_t lane, size_
     store.pf_close(date_idx, TierFeed<T>::kHardFeed);
     ++completed_dates;
 
-    TraceFrame;
+    TRACE_FRAME;
   }
 
   const bool cancelled = cancel_requested.load(std::memory_order_relaxed);
@@ -185,9 +185,9 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   // 前沿/持仓在 store/sched 里, 渲染线程 / 协调线程自取
   Stats::Core &stat = ctx.stat;
 
-  TraceNS("TSWorker", 5);
-  TraceValue(worker_id);
-  TraceThread(("ts_worker_" + std::to_string(worker_id)).c_str());
+  TRACE_NS("TSWorker", 5);
+  TRACE_VALUE(worker_id);
+  TRACE_THREAD(("ts_worker_" + std::to_string(worker_id)).c_str());
 
   const size_t total_dates = ctx.dates.size();
 
@@ -212,7 +212,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   // 初始 owner 在本核构造 (first-touch); 处置权转移时对象不动, 只换驱动它的工作区.
   // 续算: 构造后读回续算点 (尾窗末日收盘态), 再把尾窗日句柄接回 (已结清的尾窗日即刻 ts_close)
   {
-    TraceN("InitCores");
+    TRACE_N("InitCores");
     const auto t0 = std::chrono::steady_clock::now();
     // asset_id = 本库 A 轴下标 (张量列); fund_panel 的行 = 其全局 id (Core 内经 members.axis() 映射)
     for (const size_t asset_id : my_asset_ids) {
@@ -348,7 +348,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
       for (int32_t d = from; d <= upto; ++d) {
         if (cancel_requested.load(std::memory_order_relaxed))
           return;
-        TraceN("AdoptBackfill");
+        TRACE_N("AdoptBackfill");
         size_t n = 0;
         for (const size_t a : unit) {
           // 处置权可能被更快的 leader 再领养 (本 worker 转做 victim): 剩余回填归新 owner
@@ -384,9 +384,9 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
     if (cancel_requested.load(std::memory_order_relaxed))
       break;
 
-    TraceN("DateLoop");
+    TRACE_N("DateLoop");
     const base::Ymd date = ctx.dates[date_idx];
-    TraceTextS(base::dense(date).c_str());
+    TRACE_TEXT_S(base::dense(date).c_str());
     date_work = 0;
     date_assets_processed = 0;
 
@@ -396,8 +396,8 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
     // 只有 sleep 算干等 (领养回填是干活, 见 wait_open); 源已就绪的那部分是日环边干等.
     Day day;
     {
-      TraceN("PoolWait");
-      TraceColor(C_Orange);
+      TRACE_N("PoolWait");
+      TRACE_COLOR(base::kTraceOrange);
       day = wait_open(
           cancel_requested, stat, [&] { return feed_ready(date_idx) ? store.ts_try_open(date_idx) : Day{}; },
           [&] {
@@ -452,7 +452,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
 
     completed_dates = date_idx + 1;
 
-    TraceFrame; // 时间线上的帧边界
+    TRACE_FRAME; // 时间线上的帧边界
   }
 
   if (cancel_requested.load(std::memory_order_relaxed)) {
@@ -635,7 +635,7 @@ bool pipeline(const PipelineArgs &args) {
   for (const CsClock &c : cs_clocks) {
     cs_sum.total += c.total;
     cs_sum.days += c.days;
-    for (size_t l = 0; l < LEVEL_COUNT; ++l) {
+    for (size_t l = 0; l < kLevelCount; ++l) {
       cs_sum.cols[l].resize(std::max(cs_sum.cols[l].size(), c.cols[l].size()), 0);
       for (size_t i = 0; i < c.cols[l].size(); ++i)
         cs_sum.cols[l][i] += c.cols[l][i];

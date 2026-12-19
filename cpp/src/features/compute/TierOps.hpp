@@ -92,7 +92,7 @@ inline const TierOps &tier_ops(TierId t) {
 inline bool resumable(const store::Lib &lib) {
   if (!lib.ready())
     return false;
-  if (store::axis_lib(lib.id) != lib.id && !axis_within(lib.axis, store::load_lib(store::axis_lib(lib.id)).axis))
+  if (store::axis_lib(lib.id) != lib.id && !data::fundamental::axis_within(lib.axis, store::load_lib(store::axis_lib(lib.id)).axis))
     return false;
   return store::Snap::head(store::lib_snap_file(lib.id)) == tier_ops(lib.tier()).snap_header(lib, lib.dates.back());
 }

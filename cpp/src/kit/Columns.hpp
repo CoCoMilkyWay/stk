@@ -77,9 +77,9 @@ inline std::string fit_name(const char *h, bool wrap) {
     s.replace(i, 1, wrap ? "\n" : "");
   return s;
 }
-namespace columns_detail {
+namespace detail {
 inline float name_w(const char *h, bool wrap) { return ImGui::CalcTextSize(fit_name(h, wrap).c_str(), nullptr, true).x; }
-} // namespace columns_detail
+} // namespace detail
 // 开自适应表 (heads = 各列名, '|' = 可折处): 量的是各列内容宽, 不是表宽 (放不下时表已被挤窄, 格里出 ..., 量表宽收不动); 开了配 end_fit
 inline bool begin_fit(const char *id, std::span<const char *const> heads, ImGuiTableFlags flags, Fit &f) {
   const int n = static_cast<int>(heads.size());
@@ -90,7 +90,7 @@ inline bool begin_fit(const char *id, std::span<const char *const> heads, ImGuiT
     const auto need = [&](bool wrap) {
       float w = n + 1.0f; // 竖线与外沿
       for (int c = 0; c < n; ++c)
-        w += std::max(f.body[c], f.extra[c] + columns_detail::name_w(heads[c], wrap));
+        w += std::max(f.body[c], f.extra[c] + detail::name_w(heads[c], wrap));
       return w;
     };
     f.wrap = avail - need(false) < 2 * n;
@@ -109,7 +109,7 @@ inline void end_fit(std::span<const char *const> heads, Fit &f) {
   for (size_t c = 0; c < heads.size(); ++c) {
     const ImGuiTableColumn &col = t->Columns[static_cast<int>(c)];
     f.body[c] = std::max(col.ContentMaxXFrozen, col.ContentMaxXUnfrozen) - col.WorkMinX;
-    f.extra[c] = std::max(0.0f, col.ContentMaxXHeadersIdeal - col.WorkMinX - columns_detail::name_w(heads[c], f.wrap));
+    f.extra[c] = std::max(0.0f, col.ContentMaxXHeadersIdeal - col.WorkMinX - detail::name_w(heads[c], f.wrap));
   }
 }
 

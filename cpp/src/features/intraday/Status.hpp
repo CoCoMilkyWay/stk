@@ -74,15 +74,15 @@ inline std::string md(base::Ymd d) {
   return b;
 }
 // 推进到的时刻 (行 rows 之前的末根的墙钟末)
-inline std::string hm(size_t rows) { return rows == 0 ? "开盘前" : base::hm(L_1min_end_Clock(rows - 1) / 60); }
+inline std::string hm(size_t rows) { return rows == 0 ? "开盘前" : base::hm(L_1min_end_clock(rows - 1) / 60); }
 
 // 覆盖 [天] = 临时整日数 + 今天已推进的分钟占比
-inline double cover(const State &s) { return static_cast<double>(s.days.size() - 2) + static_cast<double>(s.rows) / TRADE_MINUTES_PER_DAY; }
+inline double cover(const State &s) { return static_cast<double>(s.days.size() - 2) + static_cast<double>(s.rows) / kTradeMinutesPerDay; }
 // 滞后 [s] (now = 本机此刻): 下一根 (行 rows) 墙钟已到末而未推进的时长; 不在推进 / 盘中末行 (收盘) 已到 / 行情日不是今天 = 0
 inline int lag(const State &s, base::Local now) {
-  if (s.phase != Phase::Today || !s.feed || s.rows + 1 >= TRADE_MINUTES_PER_DAY || s.days.back() != now.date)
+  if (s.phase != Phase::Today || !s.feed || s.rows + 1 >= kTradeMinutesPerDay || s.days.back() != now.date)
     return 0;
-  return std::max(0, now.sec - L_1min_end_Clock(s.rows));
+  return std::max(0, now.sec - L_1min_end_clock(s.rows));
 }
 
 // 一句话: ✗ / 建面板 / 补 MM-DD / 覆盖 · 截至 · 滞后

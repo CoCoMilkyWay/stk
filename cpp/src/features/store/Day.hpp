@@ -112,7 +112,7 @@ struct DayFile {
   // 载荷与逐列抽取逐字节相同, 分组只改 layer 的读序.
   static size_t write(const std::string &path, const LevelInfo &L, const feature_storage_t *layer, size_t A,
                       std::uint64_t axis_hash, Scratch &s) {
-    TraceN("FeatureDayWrite");
+    TRACE_N("FeatureDayWrite");
     const size_t T = L.rows, F = L.field_count;
 
     base::TmpFile out(path);
@@ -159,7 +159,7 @@ struct DayFile {
   // 一层一天: 读 cols[0..n) 到 dst [n][T][A] (第 i 槽 = 列 cols[i]). 非 Ok 时 dst 不动.
   static Status read(const std::string &path, const LevelInfo &L, const size_t *cols, size_t n, feature_storage_t *dst, size_t A,
                      std::uint64_t axis_hash, Scratch &s) {
-    TraceN("FeatureDayRead");
+    TRACE_N("FeatureDayRead");
     const size_t T = L.rows;
     int fd = -1;
     if (const Status st = open_(path, L, A, axis_hash, s, fd); st != Status::Ok)
@@ -182,7 +182,7 @@ struct DayFile {
         end += s.dir[cols[s.order[j++]]].size;
 
       {
-        TraceN("ReadRun");
+        TRACE_N("ReadRun");
         const size_t len = static_cast<size_t>(end - begin);
         if (s.buf.size() < len)
           s.buf.resize(len);
@@ -191,7 +191,7 @@ struct DayFile {
         (void)got;
       }
 
-      TraceN("CodecDecode");
+      TRACE_N("CodecDecode");
       for (; i < j; ++i) {
         const size_t slot = s.order[i];
         const ColSpan &ref = s.dir[cols[slot]];
@@ -231,7 +231,7 @@ struct DayFile {
   // 一层一天整层读回 layer [T][F][A] (write 的逆): 按 write 的同一列组, 一组 read 进 s.column 再散回 layer. 非 Ok 时 layer 不动.
   static Status read_layer(const std::string &path, const LevelInfo &L, feature_storage_t *layer, size_t A,
                            std::uint64_t axis_hash, Scratch &s) {
-    TraceN("FeatureDayReadLayer");
+    TRACE_N("FeatureDayReadLayer");
     const size_t T = L.rows, F = L.field_count, words = T * A;
     const size_t group = gather_group_(words);
     s.column.resize(group * words);
@@ -252,7 +252,7 @@ struct DayFile {
 private:
   // 打开日文件, 核对头, 目录读进 s.dir; Ok → fd 开着 (调用方关), 否则已关
   static Status open_(const std::string &path, const LevelInfo &L, size_t A, std::uint64_t axis_hash, Scratch &s, int &fd) {
-    TraceN("ReadHeader");
+    TRACE_N("ReadHeader");
     const size_t F = L.field_count;
     fd = base::file_open_read(path.c_str());
     if (fd < 0)

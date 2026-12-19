@@ -65,13 +65,13 @@ struct Key {
   X(Ym,         Date,    "YYYY-MM",           nullptr)       /* -                                   */  \
   X(Stamp,      Shape,   "########-######",   &Key::stamp)   /* 本地时刻 stamp_now                   */  \
   X(Pool,       Dotted,  "",                  &Key::pool)    /* 池表 feature_pools                   */  \
-  X(Tier,       Word,    "",                  &Key::tier)    /* 档 TIER_IDS                          */  \
+  X(Tier,       Word,    "",                  &Key::tier)    /* 档 kTierIds                          */  \
   X(Lvl,        Word,    "",                  &Key::lvl)     /* 特征层 (该档有的层)                   */  \
   X(Level,      Word,    "",                  &Key::level)   /* 因子层 kFactorLevels                 */  \
   X(Hold,       Word,    "",                  &Key::hold)    /* 持有期 hold_token                    */  \
-  X(Table,      Word,    "",                  &Key::name)    /* 基本面表 SPECS (形态合所在目录)       */  \
-  X(Factor,     Word,    "",                  &Key::name)    /* 因子名 ValidFactorName               */  \
-  X(Portfolio,  Word,    "",                  &Key::name)    /* 组合名 ValidFactorName               */  \
+  X(Table,      Word,    "",                  &Key::name)    /* 基本面表 kSpecs (形态合所在目录)       */  \
+  X(Factor,     Word,    "",                  &Key::name)    /* 因子名 valid_factor_name               */  \
+  X(Portfolio,  Word,    "",                  &Key::name)    /* 组合名 valid_factor_name               */  \
   X(Note,       Word,    "",                  &Key::name)    /* Agent 记录类 kNoteKinds              */  \
   X(Log,        Word,    "",                  &Key::name)    /* -                                   */  \
   X(List,       Word,    "",                  &Key::name)    /* -                                   */  \

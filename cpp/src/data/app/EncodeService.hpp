@@ -25,8 +25,8 @@ class EncodeService : public base::Service<EncodeService, EncodeRequest>, public
 
 public:
   static constexpr const char *kName = "EncodeWorker";
-  explicit EncodeService(state::SharedData &data); // 末尾 Start
-  ~EncodeService() { Stop(); }
+  explicit EncodeService(state::SharedData &data); // 末尾 start
+  ~EncodeService() { stop(); }
 
   bool cancelling() const { return busy() && cancel_.load(std::memory_order_relaxed); }
 

@@ -177,7 +177,7 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
 }
 
 bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {
-  TraceN("Domain");
+  TRACE_N("Domain");
   if (!span_of(ft, sc, leaves, dm, why))
     return false;
   dm.rs.main = label_lib(dm.pool);
@@ -309,7 +309,7 @@ double cell_bytes(const Need &n) {
 }
 
 bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
-  TraceN("FactorsLoadX");
+  TRACE_N("FactorsLoadX");
   const FeatureTable &ft = j.ft();
   const Span sh = shape_of(j, k);
   const size_t A = static_cast<size_t>(sh.A), n = sh.n(), VR = static_cast<size_t>(ft.seg), nf = ids.size();
@@ -343,7 +343,7 @@ bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
 
 // imp = 装冲击平面 (全部金额段一张 [金额段][侧][n]; 成本模型逐格现算: 日半 cost::Day = 前一交易日列一资产一日一份 ⇄ 行半 = 本层行的 as-of 列 + 行末时刻 → 冲击金额段格点; 门控外 0, 输入不可用 +inf)
 bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &core, const rule::Holds &hd, bool imp, std::vector<LabelPlanes> &labels, U16 &costs) {
-  TraceN("FactorsLoadY");
+  TRACE_N("FactorsLoadY");
   constexpr size_t kNone = SIZE_MAX;
   const FeatureTable &ft = j.ft();
   const Span sh = shape_of(j, k);
@@ -576,7 +576,7 @@ Rc Store::fail() {
 }
 
 Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
-  TraceN("FactorsPin");
+  TRACE_N("FactorsPin");
   own();
   assert(&F.S == this && ki < j.P.chunks.size());
   const Chunk &k = j.P.chunks[ki];
@@ -659,11 +659,11 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
       land(c, key('x', mx[i]), std::move(xs[i]), n, set_leaf(mx[i]));
   }
   if (!mr.empty()) {
-    factor::cpu::stat::Workspace w;
+    factor::stat::cpu::Workspace w;
     w.ensure(sh.A, ex.threads());
     for (const int i : mr) {
       U16 r(sh.n());
-      factor::cpu::stat::prep_label(ex, factor::stat::label_of(*y.labels[i]), sh, r.data(), w);
+      factor::stat::cpu::prep_label(ex, factor::stat::label_of(*y.labels[i]), sh, r.data(), w);
       land(c, key('r', y.hd.k[i]), std::move(r), n, set_rank(i));
     }
   }

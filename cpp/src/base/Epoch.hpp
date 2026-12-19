@@ -5,7 +5,7 @@
 #include <memory>
 #include <mutex>
 
-// 进程代 (epoch): 进程内重启 (shell::ReinitAllTasks) 前移一代. 读盘派生的进程级缓存一律是 Epochal<T>:
+// 进程代 (epoch): 进程内重启 (shell::reinit_all_tasks) 前移一代. 读盘派生的进程级缓存一律是 Epochal<T>:
 // 每代首次 get() 现建 (默认构造 = 读盘), 代内共享一份 → 盘上状态变了, 换一代即全部按盘重读. 业务无关.
 namespace base {
 

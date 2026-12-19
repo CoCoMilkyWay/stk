@@ -17,7 +17,7 @@ namespace features::app {
 // ============================================================================
 
 void OrderFlow::Overlay::begin(std::vector<ColRef> cols) {
-  assert(cols.size() <= orderflow::MAX_LINES);
+  assert(cols.size() <= orderflow::kMaxLines);
   for (Line &l : line) {
     l.n.store(0, std::memory_order_release);
     l.pub_lo.store(0.0f, std::memory_order_relaxed);
@@ -85,17 +85,17 @@ size_t OrderFlow::Sec::row_at(double gx) const {
 // 日内时段 → 色系 (用户可一眼分辨三段): 0 = 集合竞价 (开盘/收盘, 蓝/品红),
 // 1 = 盘前5分钟 (单色灰, 不分买卖), 2 = 连续竞价 (绿/红, 原色系)
 static int tick_segment(size_t t) {
-  if (t < orderflow::SEG_AUCTION_OPEN_END || t >= orderflow::SEG_AUCTION_CLOSE_BEGIN)
+  if (t < orderflow::kSegAuctionOpenEnd || t >= orderflow::kSegAuctionCloseBegin)
     return 0;
-  return t < orderflow::SEG_PREOPEN_END ? 1 : 2;
+  return t < orderflow::kSegPreopenEnd ? 1 : 2;
 }
 
-// Signed amount → RGBA (ABGR packed), 按时段换色系; log10(|额|) ∈ [阈值, HEATMAP_LOG_THR_MAX] → 浓度 [0, 1], 阈值下透明
+// Signed amount → RGBA (ABGR packed), 按时段换色系; log10(|额|) ∈ [阈值, kHeatmapLogThrMax] → 浓度 [0, 1], 阈值下透明
 static uint32_t amount_to_color(int32_t amount_rmb, float log_threshold, int segment) {
   const float a = std::abs(static_cast<float>(amount_rmb));
   if (a < std::pow(10.0f, log_threshold))
     return 0;
-  const float intensity = std::clamp((std::log10(a) - log_threshold) / (orderflow::HEATMAP_LOG_THR_MAX - log_threshold), 0.0f, 1.0f);
+  const float intensity = std::clamp((std::log10(a) - log_threshold) / (orderflow::kHeatmapLogThrMax - log_threshold), 0.0f, 1.0f);
 
   const uint8_t alpha = static_cast<uint8_t>(intensity * 200 + 55); // [55, 255]
   auto pack = [alpha](uint8_t r, uint8_t g, uint8_t b) {
@@ -160,12 +160,12 @@ void OrderFlow::Profile::build(const Sec &src, size_t t) {
   }
 
   // 累计曲线 (万元): 自内沿向外 —— Bid 价降序, Ask 价升序
-  constexpr double TO_WAN = 1e-4;
+  constexpr double kToWan = 1e-4;
   PerSide<double> sum{0.0, 0.0};
   const auto add = [&](Side s, size_t k) {
     if ((amount[k] > 0) != (s == Bid))
       return;
-    sum[s] += std::abs(amount[k]) * TO_WAN;
+    sum[s] += std::abs(amount[k]) * kToWan;
     cum[s].x.push_back(sum[s]);
     cum[s].y.push_back(price[k]);
   };

@@ -37,7 +37,7 @@ struct TierFeed<lob::Tier> {
   }
 
   const data::asset::Asset &asset;
-  const PoolAxis &axis;
+  const data::fundamental::PoolAxis &axis;
   std::span<const base::Ymd> dates;
   // 帧目录切成 日期 × 池轴 (行 = dates 下标, 列 = 池轴下标), 持有到全部 worker 退出,
   // 不碰 Asset 上随重扫描换代的那一份; orders.at(date_idx, sub) 直接定址.
@@ -87,7 +87,7 @@ struct TierFeed<lob::Tier> {
       // 资产共用 reader 里那一个 fd.
       data::orders::FrameView view;
       {
-        TraceN("DecodeOrders");
+        TRACE_N("DecodeOrders");
         if (!reader_ || reader_->date() != date)
           reader_.emplace(date);
         view = rp_.frame(*reader_, ref);
@@ -97,12 +97,12 @@ struct TierFeed<lob::Tier> {
       // Batch processing: zero-overhead inlined loop (process_impl inlined into run_frame)
       size_t order_invalid_cnt = 0;
       {
-        TraceN("ProcessLobs");
-        TraceValue(order_num);
+        TRACE_N("ProcessLobs");
+        TRACE_VALUE(order_num);
         order_invalid_cnt = lob.run_frame(view);
       }
 
-      // 编码期准入校验 (data::orders::LobUnusable) 已拦下订单簿抵扣不动的记录, 走到这里即校验漏判
+      // 编码期准入校验 (data::orders::kLobUnusable) 已拦下订单簿抵扣不动的记录, 走到这里即校验漏判
       assert(order_invalid_cnt <= 100 && "Lob TS: 订单簿无效条数超阈值 (准入校验漏判?)");
 
       diag_.order_invalid += order_invalid_cnt;
@@ -136,7 +136,7 @@ struct TierFeed<lob::Tier> {
     // 重放工作区 (订单簿 + 解码器): 每 worker 一个 (非每资产). 簿状态全部日内瞬态 (每个 asset-day bind…unbind),
     // worker 内资产串行, 复用同一套页面 —— 跨资产 cache/TLB 常驻, 稳态零扩容;
     // per-asset 常驻簿的 ~3MB/资产地板 (价位数组 + 池块粒度 + 桶表) 由此消失.
-    // 容量按最忙资产奢侈预留 (见 data::orders::LOB_ORDER_CAPACITY 注释). 解码结果在下一次 frame 前已被
+    // 容量按最忙资产奢侈预留 (见 data::orders::kLobOrderCapacity 注释). 解码结果在下一次 frame 前已被
     // run_frame 消费完, 零拷贝契约天然满足; 缓冲自动长到本 worker 最忙资产的单日条数后稳定 (零分配稳态).
     lob::book::Replay rp_;
     // 当天日文件的 fd, 换天才重建 (领养回填会切到旧日, 回来再切回)

@@ -8,7 +8,7 @@
 #include "kit/DayAxis.hpp"   // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
 #include "kit/Kit.hpp"       // 面板 / 表格样式 / button_bar
 #include "kit/Legend.hpp"    // 参数轨迹图例矩阵
-#include "kit/Task.hpp"      // StatusColor
+#include "kit/Task.hpp"      // status_color
 
 #include <algorithm>
 #include <cassert>
@@ -207,7 +207,7 @@ void price_plot(CtaFrame &f, const BandSrc &pb, int years, const Flips &fl, floa
   ImPlot::SetupAxis(ImAxis_Y1, nullptr, ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit | ImPlotAxisFlags_NoTickLabels);
   ImPlot::SetupLegend(ImPlotLocation_NorthWest, ImPlotLegendFlags_Horizontal);
   ImPlot::HideNextItem(true, ImPlotCond_Once);
-  PlotBand(pb_lb, band, bx.data());
+  plot_band_lines(pb_lb, band, bx.data());
   { // 档线 (Cuts::rungs_at) = 生效的线: 一份一条连续线 (恒为份数条), 段色按段末的类别: 减仓线绿 / 跟随买入线红 / 跟随卖出线蓝 (同一不透明度);
     //   图例: 实际减仓线 (持有的: 生效的预期卖出线 / 锁定的减仓线 = 绿 + 跟随卖出线 = 蓝) / 跟随买入线 (红) / 预期减仓线 (未生效的预期卖出线)
     //   悬停: 鼠标处离它最近的那份 (kRungHit px 内) 的线 (各段) 一起高亮, 提示该份
@@ -718,11 +718,11 @@ void panel(const app::CtaService &svc, const base::Progress &lib, CtaState &c, c
   const size_t lib_total = lib.total.load(std::memory_order_relaxed);
   const bool syncing = lib.phase.load(std::memory_order_acquire) == base::Phase::Loading && lib_total > 0;
   if (syncing)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "合成价格 %zu/%zu 日", lib.done.load(std::memory_order_relaxed), lib_total);
   else if (ph == base::Phase::Running)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "滚动选参 %zu/%zu 日", done, total);
   else if (!lack.empty())
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "%s", lack.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s", lack.c_str());
   else if (r) {
     const size_t n = r->se->c.size();
     ImGui::TextDisabled("%s ~ %s  ·  %zu 根", base::dash(day_of(*r, 0)).c_str(), base::dash(day_of(*r, n - 1)).c_str(), n);
@@ -875,10 +875,10 @@ void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::ve
 
 } // namespace
 
-void RenderLinesCta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &panel_size) {
+void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &panel_size) {
   app::CtaService &svc = x.cta;
   const app::MarketHub &mk = x.mk;
-  LinesState &ui = x.ui;
+  TabLinesState &ui = x.ui;
   CtaState &c = ui.cta;
   const LinesDerived &d = x.d;
   const rule::Fee &fee = x.fee;

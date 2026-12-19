@@ -170,8 +170,8 @@ inline std::complex<float> biquad_response(const Biquad &bq, float f) {
 // ============================================================================
 
 struct IIRCoeffs {
-  static constexpr size_t MAX_SECTIONS = 16;
-  std::array<Biquad, MAX_SECTIONS> sections;
+  static constexpr size_t kMaxSections = 16;
+  std::array<Biquad, kMaxSections> sections;
   size_t n_sections = 0;
 
   float f_lo_ = -1.0f;
@@ -284,8 +284,8 @@ private:
 // ============================================================================
 
 struct IIRState {
-  static constexpr size_t MAX_SECTIONS = IIRCoeffs::MAX_SECTIONS;
-  std::array<BiquadState, MAX_SECTIONS> states;
+  static constexpr size_t kMaxSections = IIRCoeffs::kMaxSections;
+  std::array<BiquadState, kMaxSections> states;
   size_t n_sections = 0;
 
   void reset() {

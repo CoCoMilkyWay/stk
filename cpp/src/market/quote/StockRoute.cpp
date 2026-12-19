@@ -65,7 +65,7 @@ public:
   base::Ymd date() const { return f_.date; }
   int sec() const { return f_.sec; }
   uint32_t size() const { return f_.n; }
-  bool on_axis() const { return f_.n <= asset_axis().size() && f_.hash == asset_axis().hash_at(f_.n); } // 条目与资产轴对得上
+  bool on_axis() const { return f_.n <= data::fundamental::asset_axis().size() && f_.hash == data::fundamental::asset_axis().hash_at(f_.n); } // 条目与资产轴对得上
   AssetRec asset(uint32_t k) const { return base::load<AssetRec>(blob_, g_.row_at(k)); }
   SlotRec slot(uint32_t k, int s) const { return base::load<SlotRec>(blob_, g_.cell_at(cell_of(f_.n, k, s))); }
   // 收完了: 收盘后的快照 ∧ 各只无待补区间 (缺口 ⊂ 待补区间) ∧ 无写到一半的只
@@ -90,13 +90,13 @@ Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, 
 } // namespace
 
 StockRoute::StockRoute(const std::vector<uint32_t> &ids, base::Ymd fund_end, std::shared_ptr<const Calendar> cal)
-    : cal_(std::move(cal)), syms_(asset_axis().size()), own_(disk::path(disk::QuoteLive).parent_path()), fund_end_(fund_end), tracks_(asset_axis().size()),
-      last_(std::make_shared<const Quotes>(asset_axis().size())) {
+    : cal_(std::move(cal)), syms_(data::fundamental::asset_axis().size()), own_(disk::path(disk::QuoteLive).parent_path()), fund_end_(fund_end), tracks_(data::fundamental::asset_axis().size()),
+      last_(std::make_shared<const Quotes>(data::fundamental::asset_axis().size())) {
   assert(!ids.empty() && cal_ && !cal_->days.empty());
   index_.reserve(ids.size());
   for (const uint32_t id : ids) {
     assert(id < syms_.size() && syms_[id].empty());
-    const std::string &code = asset_axis().code(id);
+    const std::string &code = data::fundamental::asset_axis().code(id);
     syms_[id] = sina_sym(code.substr(0, 6), rule::exch_of(code));
     [[maybe_unused]] const bool fresh = index_.emplace(syms_[id], id).second;
     assert(fresh && "StockRoute: 新浪码重复");
@@ -354,13 +354,13 @@ void StockRoute::fold(Today &y, const Days &stocks, const std::shared_ptr<const 
 // 快照
 // ---------------------------------------------------------------------------
 void StockRoute::snap(size_t k) {
-  TraceThread("StockSnap");
+  TRACE_THREAD("StockSnap");
   data::api::sina::Client c(data::api::sina::kQuoteHost, ip_pool().relay());
   snapping(k, [&] { return c.quotes(chunks_[k]); }, [&](const std::vector<data::api::sina::Quote> &qs) { take(k, qs); });
 }
 
 void StockRoute::rewatch() {
-  TraceThread("StockWatch");
+  TRACE_THREAD("StockWatch");
   data::api::sina::Client c(data::api::sina::kQuoteHost, ip_pool().relay());
   bool fresh = false; // 本拍取的是刚换的订阅码: 取到即催发
   snapping(
@@ -459,7 +459,7 @@ bool StockRoute::Track::holed(int done) const {
 
 bool StockRoute::Track::absorb(const data::api::sina::Quote &q, int gap) {
   const int s = sec_slot(q.sec);
-  if (rule::aclock::phase_of(q.sec) == rule::aclock::OpenMatch && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
+  if (rule::aclock::phase_of(q.sec) == rule::aclock::kPhaseOpenMatch && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
     auction = cell(q.open, q.open, q.open, q.open, q.amount, q.volume);
   if (vol < 0) { // 首快照: 基线. 已有成交 ⇒ 所在根以前快照没盯住 (缺口); 所在根暂写现价 (量 0)
     vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
@@ -548,7 +548,7 @@ void StockRoute::schedule() {
 }
 
 void StockRoute::fill() {
-  TraceThread("StockFill");
+  TRACE_THREAD("StockFill");
   data::api::sina::Client c(data::api::sina::kBarHost);
   while (true) {
     uint32_t i;
@@ -679,7 +679,7 @@ void StockRoute::load() {
       store(i, 0, kSlots - 1);
   } else { // 重写成本次布局 (base::Mapped: 写满再换上正式名; 新文件全零 = 空格: 格全空的只只写状态)
     map_ = base::Mapped(p, layout(n).bytes());
-    Layout::head(map_.data()) = {kMagic, date_, sec_, n, asset_axis().hash_at(n)};
+    Layout::head(map_.data()) = {kMagic, date_, sec_, n, data::fundamental::asset_axis().hash_at(n)};
     for (uint32_t i = 0; i < n; ++i) {
       const Track &t = tracks_[i];
       t.bars.has.any() || t.bars.hole.any() || t.exact.any() ? store(i, 0, kSlots - 1) : store(i, 1, 0);

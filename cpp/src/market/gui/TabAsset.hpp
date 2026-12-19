@@ -60,7 +60,7 @@ struct AssetOrderKey {
   bool operator==(const AssetOrderKey &) const = default;
 };
 
-struct AssetState {
+struct TabAssetState {
   AssetFilter filter;
   std::array<char, 256> search_buf{};                                               // 搜索框
   base::Stage<size_t, std::vector<std::pair<std::string, std::string>>> industries; // 行业下拉 (ind_code, 名): stock_info.size() → 扫出 (基本面晚到 → 重扫)
@@ -79,10 +79,10 @@ struct AssetState {
   base::Stage<AssetOrderKey, std::vector<size_t>> order;           // [显示位] 行 (cells 的行下标)
 };
 
-void RenderTabAsset(
+void render_tab_asset(
     data::asset::Asset &asset,
     const data::asset::StockInfos &stock_info,
-    AssetState &asset_state,
+    TabAssetState &asset_state,
     app::MarketHub &mk);
 
 } // namespace market::gui

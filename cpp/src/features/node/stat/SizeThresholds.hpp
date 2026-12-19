@@ -3,7 +3,7 @@
 // =============================================================================
 // SizeThresholds - 大小单分桶阈值: 固定金额 B 轴 + 本股前 N_DAYS 日分位 q 轴, 合并升序一次分桶
 // =============================================================================
-//   阈值 NB = NFIX + NQ 个, 输出槽序固定 (前 NFIX 固定, 后 NQ 分位); 当日生效阈值合并升序, slot(k) 记升序第 k 个的输出槽.
+//   阈值 kNb = NFIX + NQ 个, 输出槽序固定 (前 NFIX 固定, 后 NQ 分位); 当日生效阈值合并升序, slot(k) 记升序第 k 个的输出槽.
 //   每笔 bucket(a) = 满足 "a ≥ 阈值" 的个数 0..n(); "≥ 第 k 个阈值" ⇔ 桶 ≥ k+1, 消费方 flush 时按桶做后缀和 / 分派.
 //   分位 (DailyQuantile): 当日一只 Kll (ln a), 归档 = 当日 NQ 个分位 (Kll::quantile) 入日环 (sketch 换新), 阈值 = 前 N_DAYS 日各日分位的均值;
 //     首日无历史 → n() = NFIX, q 轴槽消费方归 0.
@@ -90,7 +90,7 @@ private:
 template <size_t NFIX, size_t NQ, size_t N_DAYS>
 class SizeThresholds {
 public:
-  static constexpr size_t NB = NFIX + NQ;
+  static constexpr size_t kNb = NFIX + NQ;
 
   SizeThresholds(const float (&fix)[NFIX], const float (&probs)[NQ]) : dq_(probs) {
     for (size_t k = 0; k < NFIX; ++k)
@@ -126,7 +126,7 @@ public:
   bool has_q() const { return has_q_; }
 
 private:
-  // 固定 + 分位 阈值合并升序 (插入排序, NB 个), slot_ 记每个阈值的输出槽 (0..NFIX-1 固定, NFIX.. 分位)
+  // 固定 + 分位 阈值合并升序 (插入排序, kNb 个), slot_ 记每个阈值的输出槽 (0..NFIX-1 固定, NFIX.. 分位)
   void rebuild() {
     n_ = NFIX + (has_q_ ? NQ : 0);
     for (size_t k = 0; k < n_; ++k)
@@ -140,8 +140,8 @@ private:
   float fix_[NFIX] = {}; // 元, 升序
   float thr_q_[NQ] = {}; // 元, 升序 (分位单调)
   bool has_q_ = false;
-  float thr_[NB] = {};   // 当日生效阈值, 升序
-  size_t slot_[NB] = {}; // thr_[k] 对应的输出槽
+  float thr_[kNb] = {};   // 当日生效阈值, 升序
+  size_t slot_[kNb] = {}; // thr_[k] 对应的输出槽
   size_t n_ = 0;
 };
 

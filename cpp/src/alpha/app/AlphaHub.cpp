@@ -9,18 +9,18 @@ namespace alpha::app {
 
 void AlphaHub::reset() { *this = AlphaHub{}; }
 
-void EnsurePortfolio(AlphaHub &e) {
+void ensure_portfolio(AlphaHub &e) {
   if (!e.portfolio_service)
     e.portfolio_service = std::make_unique<PortfolioService>();
-  SyncPortfolioList(e.portfolio);
+  sync_portfolio_list(e.portfolio);
 }
 
-void SyncPortfolio(const state::SharedData &data, AlphaHub &e, bool reload) {
+void sync_portfolio(const state::SharedData &data, AlphaHub &e, bool reload) {
   app::PortfolioState &pui = e.portfolio;
   if (pui.content_gen != e.portfolio_gen || e.files_gen != e.portfolio_files) {
     e.portfolio_gen = pui.content_gen;
     e.portfolio_files = e.files_gen;
-    ResolvePortfolio(data.feature, pui.entries, pui.items);
+    resolve_portfolio(data.feature, pui.entries, pui.items);
     ++pui.items_gen;
     e.portfolio_dirty = true;
   }
@@ -32,7 +32,7 @@ void SyncPortfolio(const state::SharedData &data, AlphaHub &e, bool reload) {
       if (b.name == pui.name)
         items = pui.items;
       else
-        ResolvePortfolio(data.feature, engine::LoadPortfolio(b.name), items);
+        resolve_portfolio(data.feature, engine::load_portfolio(b.name), items);
       b.cap = 0, b.lack = 0;
       for (const engine::PortfolioItem &it : items)
         if (const std::optional<float> c = it.cap())
@@ -46,13 +46,13 @@ void SyncPortfolio(const state::SharedData &data, AlphaHub &e, bool reload) {
   if ((e.portfolio_dirty || reload || cost_changed) && !data.asset.items.empty()) {
     e.portfolio_dirty = false;
     PortfolioRequest req;
-    MakePortfolioRequest(data, pui.items, reload, e.gpu(), req);
+    make_portfolio_request(data, pui.items, reload, e.gpu(), req);
     ++pui.items_gen; // 作用域建不成的条目在这里标失效
     std::string sig = req.sig();
     if (reload || cost_changed || sig != e.portfolio_sig) {
       e.portfolio_sig = std::move(sig);
       e.portfolio_cost = cost_gen;
-      e.portfolio_service->Request(std::move(req));
+      e.portfolio_service->request(std::move(req));
     }
   }
 }

@@ -1,7 +1,7 @@
 // 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
 //   一个标的的源 Source 只经本帧 Frame::of 取 (app::MarketHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = app::MarketHub::wait
 //   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档) + K 线;
-//   叠加图 (OverlayState; 两种 OverlayKind 同一入口 RenderOverlay, 同一份选中 / 首行工具): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
+//   叠加图 (OverlayState; 两种 OverlayKind 同一入口 render_overlay, 同一份选中 / 首行工具): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
 //     涨跌幅 (NAV 日内栏) = 对首日前收的涨跌幅; 恒画收盘线, 单条另带现价十字 (虚线, 标涨跌幅 / 时刻);
 //       0 轴上叠每分钟净流入 (Bars::net) 半透明红绿柱 (日轴各日, 柱高自成比例), 当日此刻所在根随快照动, 标的 = 只一条时它, 否则全A.等;
@@ -65,7 +65,7 @@ struct StockState {
   std::shared_ptr<StockSeries> series; // 在画的根
 };
 // 每帧: 要画 id (Ref::kNone = 无) → 登记连分钟全史 (app::MarketHub::want, 当场答到没到), 换了即告诉新浪 (选中标的优先补分钟); 到齐才换上, 其间照画旧的
-void Want(app::MarketHub &mk, StockState &st, uint32_t id);
+void want(app::MarketHub &mk, StockState &st, uint32_t id);
 
 // 叠加图两种
 enum OverlayKind : int { kOverlayNone = -1,
@@ -83,7 +83,7 @@ struct OverlayState {
   bool clock_set = false;   // 已按此刻所在时段定过默认横轴 (首次用到时定: A 股时段 → A 股, 美股常规 → 美股, 都不在 → 24h)
   SessSet shade{};          // 墙钟横轴下该时段的竖条底色 (时段下拉里勾, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
   SessSet lane{};           // 另开的时段横条 (横条恒有选中各条所属的时段; 时段下拉里勾)
-  SessSet picked{};         // 上帧涨跌幅图选中各条所属的时段 (RenderOverlay 定)
+  SessSet picked{};         // 上帧涨跌幅图选中各条所属的时段 (render_overlay 定)
   bool foreign = false;     // 上帧涨跌幅图的选中含外盘 (由无到有 → 自动开 24h + 按此刻所在时段开竖条底色)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
@@ -99,12 +99,12 @@ struct OverlayPick {
 };
 
 // title = 在画标的的标题 (简称 + 代码)
-void RenderStockPanel(app::MarketHub &mk, StockState &st, const std::string &title);
+void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &title);
 // 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Today 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
-std::vector<base::Ymd> IntraDays(const app::MarketHub &mk, int span);
+std::vector<base::Ymd> intra_days(const app::MarketHub &mk, int span);
 // 叠加图 / 走势列的口径 (两者同一份; 变了线即重算, 与种类不相干的档位恒归零, 不白重算):
 //   涨跌幅 = 横轴按墙钟变换 (Clock24; 三种横轴 = 三种折叠, 随 OverlayState::clock) ⇄ 资金流 = A 股槽 (随资金流单位 / 开收盘);
-//   日轴 = 档的 IntraDays, 美股 / 24h = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)
+//   日轴 = 档的 intra_days, 美股 / 24h = 同档日数的自然日 (一周 7 天; 过了今天 15:00 末日 = 明天)
 struct OverlayAxis {
   OverlayKind kind = kOverlayIntra;
   std::vector<base::Ymd> days;
@@ -117,21 +117,21 @@ struct OverlayAxis {
   bool operator==(const OverlayAxis &) const = default;
 };
 // kind 叠加图的口径 (st 的档位; 日轴取 mk 本帧的行情日 / 此刻)
-OverlayAxis OverlayAxisOf(OverlayKind kind, const app::MarketHub &mk, const OverlayState &st);
-// picks 各条的 kind 叠加图, 占满当前区域 (口径 = OverlayAxisOf, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴按钮 + 时段下拉 + 状态行, 小一号字单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
+OverlayAxis overlay_axis_of(OverlayKind kind, const app::MarketHub &mk, const OverlayState &st);
+// picks 各条的 kind 叠加图, 占满当前区域 (口径 = overlay_axis_of, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴按钮 + 时段下拉 + 状态行, 小一号字单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
 //   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; kit/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
-int RenderOverlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
+int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
 // 日内栏的时段横条 = 选中各条所属的时段 ∪ 另开的; 竖条底色 = 其中勾了底色的
-SessSet OverlayLanes(const OverlayState &st);
-SessSet OverlayShade(const OverlayState &st);
+SessSet overlay_lanes(const OverlayState &st);
+SessSet overlay_shade(const OverlayState &st);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入), 口径 = OverlayAxis (与叠加图同一份),
 //      0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径).
 //      一列一份 SparkCol: 口径变 → 列的横轴 (墙钟变换 / 域 / 日界) 重建、各行的线清空; 各行的线按所读源的身份留 (源没换不重算), 画到 / 排序到才算 ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
 // 当前表 (表头之前) 设走势列: 定宽 kSparkCellW (格可见才画, 列宽不随画没画变; 表格格里只占位) — Lines 右表 / ASSET 表同一设法
-inline void SparkColumn(const char *name) { ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed, kSparkCellW); }
+inline void spark_column(const char *name) { ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed, kSparkCellW); }
 // 一行的线: 键 = 所读的源 (持着所读的存储; 只持本行的, 不持整帧; 未算 = 空源, 与任何行的源都不等)
 struct Spark {
   Source src;
@@ -148,14 +148,14 @@ struct SparkData {
   std::map<Ref, Spark> rows; // [行情键]
 };
 struct SparkCol : base::Stage<OverlayAxis, SparkData> {
-  const app::MarketHub *mk = nullptr;                                      // 本帧的行情 (SparkBegin 定)
+  const app::MarketHub *mk = nullptr;                                      // 本帧的行情 (spark_begin 定)
   ClockCache clock;                                                        // 墙钟横轴 (涨跌幅)
   const Clock24 *ck() const { return key.wall() ? clock.get() : nullptr; } // 口径的横轴变换; 空 = A 股钟
 };
 // 每帧画列前: 口径 ax 变 → 横轴重建、各行清空
-void SparkBegin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax);
+void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax);
 // 行的走势排序键 (src = 该行本帧的源, Frame::of; 无行情键 = 空源) = 线末个可算点的值 (涨跌幅 = 日轴内累计涨跌; 资金流 = 累计净流入); 无线 = NaN (排序恒末)
-double SparkLast(SparkCol &c, const Source &src);
+double spark_last(SparkCol &c, const Source &src);
 // 行的线画进当前格 (src 同上; 无行情键 / 无线 = 留白)
-void SparkCell(SparkCol &c, const Source &src);
+void spark_draw(SparkCol &c, const Source &src);
 } // namespace market::gui

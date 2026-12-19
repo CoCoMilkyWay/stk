@@ -23,7 +23,7 @@ struct SharedData;
 
 namespace features::gui {
 
-struct TransformUIState {
+struct TabTransformState {
   app::Transform::Params params; // UI 编辑中的参数 (请求时快照)
   bool dirty = false;            // 参数改了但还没发请求
   float last_req_time = -1.0f;   // 上次发请求的 ImGui 时间 (秒), 拖动节流用
@@ -47,6 +47,6 @@ struct TransformUIState {
   double series_y_min = -1.0, series_y_max = 1.0;
 };
 
-void RenderTabTransform(app::TransformService &service, state::SharedData &data, TransformUIState &ui);
+void render_tab_transform(app::TransformService &service, state::SharedData &data, TabTransformState &ui);
 
 } // namespace features::gui

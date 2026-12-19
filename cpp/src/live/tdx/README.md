@@ -45,7 +45,7 @@ shim（程序）   独立调试程序：命令转发 / 探内存（Heap Image，
 - 标的证券 / 担保品分页（约 4300 / 8300 只）；两表跨市场同号（沪市债券与深市基金），以（市场, 代码）为键。
 - 组合查询（`Tables.cpp`）：读五样 = 五表一趟直发、一表一样，信用账户取自信用资产（各项「名称 → 数值」）；两融条款 = 标的证券 × 担保品各翻页到底、按代码归一；账本 = 资金流水与历史成交同一对起止日入参按 30 天一窗直发、各行须在窗内，`from = 0` 即资金流水从昨日往前查到连续 6 窗无流水、历史成交自其首日起。
 - 客户端堆里另驻留各应答的明文（GBK，`|` 分列、行尾多一空列、首行表头只有元数据；信用资产表头的行数比实有少 1），适配不读，`shim probe tables` 可看。
-- 堆（`Heap.hpp` `mem::Heap`）：pid + 常开的 `/proc/<pid>/mem`，按址试读（`u16` / `u32` / 逐页 `bytes`）与堆段逐段读；`attach` 找进程（`comm` / `argv[0]` 为 `tdxw.exe`）、确保读权限（`ptrace_scope ≠ 0` 时用 `output/config/live/.sudo_pass` sudo 关一次，到重启前有效）。只给 `shim probe` 与其进程映像用；实盘路径不读进程堆（找虚表、认字典都经 shim 进程内做，见「请求层」），`find_pid`（扫 `/proc`，不要权限）与 `gbk` 各处共用。
+- 堆（`Heap.hpp` `heap::Heap`）：pid + 常开的 `/proc/<pid>/mem`，按址试读（`u16` / `u32` / 逐页 `bytes`）与堆段逐段读；`attach` 找进程（`comm` / `argv[0]` 为 `tdxw.exe`）、确保读权限（`ptrace_scope ≠ 0` 时用 `output/config/live/.sudo_pass` sudo 关一次，到重启前有效）。只给 `shim probe` 与其进程映像用；实盘路径不读进程堆（找虚表、认字典都经 shim 进程内做，见「请求层」），`find_pid`（扫 `/proc`，不要权限）与 `gbk` 各处共用。
 
 ## 二、消息桥（`Shim.hpp` `Win.hpp`，源码 `src/live/tdx/win32/`）
 

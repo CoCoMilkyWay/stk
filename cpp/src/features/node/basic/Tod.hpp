@@ -10,7 +10,7 @@
 //     amt_todz_{D}d = (amt_t − μ_t) / σ_t      vol_todz_{D}d = (vol_t − μ_t) / σ_t
 //   槽内有效样本 < 3 或 σ = 0 → 0 (z 的中性值 = 与历史均值一致; 不产 NaN, 下游多日序列无缺口).
 //   无成交的分钟 x = 0 照常入样 (每分钟都 flush): 基准含"没成交"这一事实, 竞价空窗槽历史全 0 → σ = 0 → 中性 0.
-//   状态: [SLOTS 槽][D_MAX] 环 + 有效位图 (位 = 该日有数据, 无数据日 / 上市前为缺), 每日 reset 清掉被覆盖的一列; D=5 取环上最近 5 列 (位掩码).
+//   状态: [SLOTS 槽][kDMax] 环 + 有效位图 (位 = 该日有数据, 无数据日 / 上市前为缺), 每日 reset 清掉被覆盖的一列; D=5 取环上最近 5 列 (位掩码).
 //   智臾 调整后成交量相关性 / 日内持续异常交易量; 开源 029 TGD 基准.
 //   两档共用类; 节点实例 / 落盘列见 {lob,bar}/node/ts/basic/Tod.hpp (Lob 列名 lob_*).
 // =============================================================================
@@ -27,10 +27,10 @@ namespace features::node {
 
 template <class Bar, size_t SLOTS>
 class TodT {
-  static constexpr size_t D_MAX = 10;
-  static constexpr size_t D_SHORT = 5;
-  static constexpr uint32_t MIN_N = 3;
-  static_assert(D_MAX <= 16, "valid_ 位图 uint16_t");
+  static constexpr size_t kDMax = 10;
+  static constexpr size_t kDShort = 5;
+  static constexpr uint32_t kMinN = 3;
+  static_assert(kDMax <= 16, "valid_ 位图 uint16_t");
 
 public:
   enum Out : size_t { amt_todz_5d,
@@ -55,9 +55,9 @@ public:
     valid_[slot] |= static_cast<uint16_t>(1u << col_);
   }
 
-  // 跨日: 推进列游标, 清掉即将被覆盖的一列 (D_MAX 日前的样本), 更新最近 D_SHORT 列掩码
+  // 跨日: 推进列游标, 清掉即将被覆盖的一列 (kDMax 日前的样本), 更新最近 kDShort 列掩码
   void reset() {
-    col_ = (col_ + 1) % D_MAX;
+    col_ = (col_ + 1) % kDMax;
     const uint16_t mask = static_cast<uint16_t>(~(1u << col_));
     for (size_t s = 0; s < SLOTS; ++s)
       valid_[s] &= mask;
@@ -74,18 +74,18 @@ public:
   }
 
 private:
-  // 最近 D_SHORT 个已写列 = col_-1 .. col_-D_SHORT (mod D_MAX); 今天的 col_ 在 compute 前尚未写入, 不在掩码内
+  // 最近 kDShort 个已写列 = col_-1 .. col_-kDShort (mod kDMax); 今天的 col_ 在 compute 前尚未写入, 不在掩码内
   void update_short_mask() {
     short_mask_ = 0;
-    for (size_t k = 1; k <= D_SHORT; ++k)
-      short_mask_ |= static_cast<uint16_t>(1u << ((col_ + D_MAX - k) % D_MAX));
+    for (size_t k = 1; k <= kDShort; ++k)
+      short_mask_ |= static_cast<uint16_t>(1u << ((col_ + kDMax - k) % kDMax));
   }
 
-  // 四个 z 一并算: 下标 k = 2·窗 + 序列 (窗 0 = 近 D_SHORT 日 / 1 = 近 D_MAX 日; 序列 0 = 额 / 1 = 量; 即 Out 序).
+  // 四个 z 一并算: 下标 k = 2·窗 + 序列 (窗 0 = 近 kDShort 日 / 1 = 近 kDMax 日; 序列 0 = 额 / 1 = 量; 即 Out 序).
   // 四条累加链逐列交错: 链间并行, 每条链仍按列序累加 (与逐个算同值).
   // 两遍算方差: 成交额 ~1e6..1e7, 单遍 Σx²−nμ² 在 fp32 下抵消到只剩舍入噪声, σ 假小 → z 上万.
   // 缺位按选择取 +0 (非乘掩码: 被清位的列仍留旧值), 累加序不变; 有效位随日轮换, 分支预测不住
-  static inline void zscores(const float (&ra)[D_MAX], const float (&rv)[D_MAX], uint16_t v_short, uint16_t v_all, float xa, float xv, float (&z)[kCount]) {
+  static inline void zscores(const float (&ra)[kDMax], const float (&rv)[kDMax], uint16_t v_short, uint16_t v_all, float xa, float xv, float (&z)[kCount]) {
     static_assert(amt_todz_5d == 0 && vol_todz_5d == 1 && amt_todz_10d == 2 && vol_todz_10d == 3 && kCount == 4);
     const float *ring[2] = {ra, rv};
     const float x[2] = {xa, xv};
@@ -94,17 +94,17 @@ private:
     float nf[2];
     for (size_t w = 0; w < 2; ++w) {
       n[w] = static_cast<uint32_t>(std::popcount(valid[w]));
-      nf[w] = static_cast<float>(std::max(n[w], MIN_N)); // 样本不足的窗下面出 0, 钳到 MIN_N 只为不算 0 / 0
+      nf[w] = static_cast<float>(std::max(n[w], kMinN)); // 样本不足的窗下面出 0, 钳到 kMinN 只为不算 0 / 0
     }
     float s[kCount] = {};
-    for (size_t i = 0; i < D_MAX; ++i)
+    for (size_t i = 0; i < kDMax; ++i)
       for (size_t k = 0; k < kCount; ++k)
         s[k] += (valid[k / 2] >> i & 1u) ? ring[k % 2][i] : 0.0f;
     float mean[kCount];
     for (size_t k = 0; k < kCount; ++k)
       mean[k] = s[k] / nf[k / 2];
     float ss[kCount] = {};
-    for (size_t i = 0; i < D_MAX; ++i)
+    for (size_t i = 0; i < kDMax; ++i)
       for (size_t k = 0; k < kCount; ++k) {
         const float d = ring[k % 2][i] - mean[k];
         ss[k] += (valid[k / 2] >> i & 1u) ? d * d : 0.0f;
@@ -113,18 +113,18 @@ private:
       const float var = ss[k] / (nf[k / 2] - 1.0f);
       // 槽内样本不足 (上市初期 / 稀疏槽): z 的中性值 = 0 (与历史均值一致), 不产 NaN;
       // σ = 0 (历史全同值): 无离散度可归一, 同样落中性 0
-      z[k] = n[k / 2] < MIN_N ? 0.0f : var > 0.0f ? (x[k % 2] - mean[k]) / std::sqrt(var)
+      z[k] = n[k / 2] < kMinN ? 0.0f : var > 0.0f ? (x[k % 2] - mean[k]) / std::sqrt(var)
                                                   : 0.0f;
     }
   }
 
   const Bar &md_;
-  float ring_a_[SLOTS][D_MAX] = {};
-  float ring_v_[SLOTS][D_MAX] = {};
+  float ring_a_[SLOTS][kDMax] = {};
+  float ring_v_[SLOTS][kDMax] = {};
   uint16_t valid_[SLOTS] = {};
   uint16_t short_mask_ = 0;
   size_t col_ = 0;
 };
-using Tod = TodT<MinuteData, TRADE_MINUTES_PER_DAY>;
+using Tod = TodT<MinuteData, kTradeMinutesPerDay>;
 
 } // namespace features::node

@@ -23,18 +23,25 @@ namespace {
 
 using namespace app;
 
+enum TabIdx {
+  kTabSync = 0,
+  kTabEncode,
+  kTabCalendar,
+  kTabCount
+};
+
 class DatabaseTask {
 private:
   std::unique_ptr<SyncService> sync_svc_;
   std::unique_ptr<ScanService> scan_svc_;
   std::unique_ptr<EncodeService> encode_svc_;
-  std::unique_ptr<ArchiveService> filecheck_svc_;
-  std::unique_ptr<DataHub> state_mgr_;
+  std::unique_ptr<ArchiveService> archive_svc_;
+  std::unique_ptr<DataHub> hub_;
   std::shared_ptr<const market::app::MarketHub> quote_;
 
-  SyncTabState sync_state_;
-  EncodeState encode_state_;
-  CalendarState calendar_state_;
+  TabSyncState sync_state_;
+  TabEncodeState encode_state_;
+  TabCalendarState calendar_state_;
 
   bool is_expanded_ = false;
   bool initialized_ = false;
@@ -43,76 +50,74 @@ private:
 public:
   explicit DatabaseTask(std::shared_ptr<const market::app::MarketHub> quote) : quote_(std::move(quote)) {}
 
-  const char *GetName() const { return "Database"; }
-
-  void Init(state::SharedData &data) {
+  void init(state::SharedData &data) {
     if (initialized_)
       return;
     data_ = &data;
-    InitializeServices(data);
+    start_services(data);
     initialized_ = true;
   }
 
-  void OnExpand() { is_expanded_ = true; }
+  void on_expand() { is_expanded_ = true; }
 
-  void OnCollapse() { is_expanded_ = false; }
+  void on_collapse() { is_expanded_ = false; }
 
-  void Update(state::SharedData & /*data*/) {
-    if (state_mgr_)
-      state_mgr_->tick();
+  void update(state::SharedData & /*data*/) {
+    if (hub_)
+      hub_->tick();
   }
 
-  bool Enabled(const state::SharedData & /*data*/, int idx) const {
-    if (idx <= 0)
+  bool enabled(const state::SharedData & /*data*/, int idx) const {
+    if (idx <= kTabSync)
       return true;
-    if (!state_mgr_)
+    if (!hub_)
       return false;
-    const auto &tabs = state_mgr_->get_state().tabs;
+    const auto &tabs = hub_->get_state().tabs;
     switch (idx) {
-    case 1:
+    case kTabEncode:
       return tabs.can_access_encode;
-    case 2:
+    case kTabCalendar:
       return tabs.can_access_calendar;
     }
     return false;
   }
 
-  state::TaskStatus Status(const state::SharedData &data, int idx) const {
-    if (!state_mgr_)
+  state::TaskStatus status(const state::SharedData &data, int idx) const {
+    if (!hub_)
       return {state::TaskStatus::Kind::Muted, "initializing"};
     switch (idx) {
-    case 0:
-      return data::gui::SyncStatus(*state_mgr_, *sync_svc_);
-    case 1:
-      return data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
-    case 2:
-      return BrowseStatus(data, state_mgr_->get_state().tabs.can_access_calendar);
+    case kTabSync:
+      return data::gui::sync_status(*hub_, *sync_svc_);
+    case kTabEncode:
+      return data::gui::encode_status(*hub_, *encode_svc_, *scan_svc_);
+    case kTabCalendar:
+      return calendar_status(data, hub_->get_state().tabs.can_access_calendar);
     }
     assert(false && "Database 子行越界");
     return {};
   }
 
-  void Draw(state::SharedData & /*data*/, int idx) {
-    assert(idx >= 0 && idx < 3);
-    RenderUI(idx);
+  void draw(state::SharedData & /*data*/, int idx) {
+    assert(idx >= 0 && idx < kTabCount);
+    render(idx);
 
     if (encode_state_.trigger_start) {
       encode_state_.trigger_start = false;
       const int workers = encode_state_.num_workers > 0 ? encode_state_.num_workers : base::exec::hw();
-      state_mgr_->encode(workers, encode_state_.skip_existing);
+      hub_->encode(workers, encode_state_.skip_existing);
     }
   }
 
 private:
-  void InitializeServices(state::SharedData &data) {
+  void start_services(state::SharedData &data) {
     sync_svc_ = std::make_unique<SyncService>();
     scan_svc_ = std::make_unique<ScanService>(data);
     encode_svc_ = std::make_unique<EncodeService>(data);
-    filecheck_svc_ = std::make_unique<ArchiveService>();
-    state_mgr_ = std::make_unique<DataHub>(data, *sync_svc_, *scan_svc_, *encode_svc_);
+    archive_svc_ = std::make_unique<ArchiveService>();
+    hub_ = std::make_unique<DataHub>(data, *sync_svc_, *scan_svc_, *encode_svc_);
   }
 
-  state::TaskStatus BrowseStatus(const state::SharedData &data, bool can_access) const {
+  state::TaskStatus calendar_status(const state::SharedData &data, bool can_access) const {
     if (data.task_state.database.sync_inflight)
       return {state::TaskStatus::Kind::Busy, "syncing"};
     if (data.task_state.database.scan_inflight)
@@ -122,19 +127,19 @@ private:
     return {};
   }
 
-  void RenderUI(int idx) {
-    if (!state_mgr_) {
+  void render(int idx) {
+    if (!hub_) {
       ImGui::TextDisabled("服务启动中…");
       return;
     }
 
-    const auto &state = state_mgr_->get_state();
+    const auto &state = hub_->get_state();
     const CoverageCheck &check_result = state.coverage;
 
-    const state::TaskStatus fstatus = data::gui::SyncStatus(*state_mgr_, *sync_svc_);
+    const state::TaskStatus fstatus = data::gui::sync_status(*hub_, *sync_svc_);
     ImGui::TextDisabled("同步");
     ImGui::SameLine();
-    ImGui::TextColored(kit::StatusColor(fstatus.kind), "[%s]", fstatus.text.c_str());
+    ImGui::TextColored(kit::status_color(fstatus.kind), "[%s]", fstatus.text.c_str());
     if (fstatus.kind == state::TaskStatus::Kind::Warn || fstatus.kind == state::TaskStatus::Kind::Error) {
       std::lock_guard lk(sync_svc_->mutex);
       ImGui::SameLine();
@@ -144,10 +149,10 @@ private:
     ImGui::SameLine(0.0f, kit::em(1.0f));
     ImGui::TextDisabled("·");
     ImGui::SameLine(0.0f, kit::em(1.0f));
-    const state::TaskStatus estatus = data::gui::EncodeStatus(*state_mgr_, *encode_svc_, *scan_svc_);
+    const state::TaskStatus estatus = data::gui::encode_status(*hub_, *encode_svc_, *scan_svc_);
     ImGui::TextDisabled("逐笔");
     ImGui::SameLine();
-    ImGui::TextColored(kit::StatusColor(estatus.kind), "[%s]", estatus.text.c_str());
+    ImGui::TextColored(kit::status_color(estatus.kind), "[%s]", estatus.text.c_str());
     if (estatus.kind == state::TaskStatus::Kind::Warn) {
       ImGui::SameLine();
       ImGui::TextDisabled("待编 %zu 天", check_result.pending.size());
@@ -160,18 +165,18 @@ private:
 
     const auto &tabs = state.tabs;
     switch (idx) {
-    case 0:
-      DrawTabSync();
+    case kTabSync:
+      draw_tab_sync();
       break;
-    case 1:
+    case kTabEncode:
       if (tabs.can_access_encode)
-        DrawTabEncode();
+        draw_tab_encode();
       else
         ImGui::TextDisabled("先在 Sync 页同步基本面");
       break;
-    case 2:
+    case kTabCalendar:
       if (tabs.can_access_calendar)
-        DrawTabCalendar();
+        draw_tab_calendar();
       else
         ImGui::TextDisabled("需基本面就绪且做过一次覆盖扫描 (Encode 页)");
       break;
@@ -180,37 +185,37 @@ private:
     }
   }
 
-  void DrawTabSync() {
-    RenderTabSync(*state_mgr_, *sync_svc_, quote_->started() ? &quote_->now().route : nullptr, sync_state_);
+  void draw_tab_sync() {
+    render_tab_sync(*hub_, *sync_svc_, quote_->started() ? &quote_->now().route : nullptr, sync_state_);
   }
 
-  void DrawTabEncode() {
-    RenderTabEncode(*state_mgr_, *encode_svc_, *filecheck_svc_, *scan_svc_, encode_state_, data_->asset);
+  void draw_tab_encode() {
+    render_tab_encode(*hub_, *encode_svc_, *archive_svc_, *scan_svc_, encode_state_, data_->asset);
   }
 
-  void DrawTabCalendar() {
-    RenderTabCalendar(data_->asset_info, data_->asset, data_->asset.backtest.start, data_->asset.backtest.end,
-                      calendar_state_);
+  void draw_tab_calendar() {
+    render_tab_calendar(data_->asset_info, data_->asset, data_->asset.backtest.start, data_->asset.backtest.end,
+                        calendar_state_);
   }
 };
 
 } // namespace
 
-kit::TaskHandle CreateDataTask(std::shared_ptr<const market::app::MarketHub> quote) {
+kit::TaskHandle create_data_task(std::shared_ptr<const market::app::MarketHub> quote) {
   auto instance = std::make_shared<DatabaseTask>(std::move(quote));
 
   kit::TaskHandle handle;
-  handle.name = instance->GetName();
+  handle.name = "Database";
   handle.storage = instance;
   handle.tabs = {"Sync", "Encode", "Calendar"};
-  handle.Init = [instance](state::SharedData &data) { instance->Init(data); };
-  handle.Update = [instance](state::SharedData &data) { instance->Update(data); };
-  handle.OnExpand = [instance]() { instance->OnExpand(); };
-  handle.OnCollapse = [instance]() { instance->OnCollapse(); };
-  handle.Status = [instance](const state::SharedData &data, int idx) { return instance->Status(data, idx); };
-  handle.Enabled = [instance](const state::SharedData &data, int idx) { return instance->Enabled(data, idx); };
-  handle.Draw = [instance](state::SharedData &data, int idx) { instance->Draw(data, idx); };
-  handle.Destroy = [instance]() mutable { instance.reset(); };
+  handle.init = [instance](state::SharedData &data) { instance->init(data); };
+  handle.update = [instance](state::SharedData &data) { instance->update(data); };
+  handle.on_expand = [instance]() { instance->on_expand(); };
+  handle.on_collapse = [instance]() { instance->on_collapse(); };
+  handle.status = [instance](const state::SharedData &data, int idx) { return instance->status(data, idx); };
+  handle.enabled = [instance](const state::SharedData &data, int idx) { return instance->enabled(data, idx); };
+  handle.draw = [instance](state::SharedData &data, int idx) { instance->draw(data, idx); };
+  handle.destroy = [instance]() mutable { instance.reset(); };
 
   return handle;
 }

@@ -120,7 +120,7 @@ struct Leaf : factor::check::Plane {
 struct View {
   const features::feature_storage_t *v = nullptr, *g = nullptr;
   const uint32_t *ids = nullptr;
-  data::orders::ValidType vt = data::orders::ValidType::ALL;
+  data::orders::ValidType vt = data::orders::kValidAll;
   // 格 a (A 轴) → 源格 x (+ 门控值, 不门控 = 1); 无源 / 资产不在该库轴 → false
   bool get(size_t a, features::feature_storage_t &x) const {
     const uint32_t i = !v ? features::store::kAbsent : ids ? ids[a]

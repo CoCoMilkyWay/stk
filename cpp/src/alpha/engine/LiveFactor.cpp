@@ -199,7 +199,7 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
   auto out = last_ ? std::make_shared<LiveRanks>(*last_)
                    : std::make_shared<LiveRanks>(LiveRanks{.ids = bar_.lib().axis.ids, .r16 = std::vector<std::vector<uint16_t>>(roots_, std::vector<uint16_t>(A, st::kRankNone))});
   out->rows = bar_.rows(), out->replays = bar_.replays(), out->holes = holes;
-  factor::cpu::stat::Scratch rs;
+  factor::stat::cpu::Scratch rs;
   rs.reserve(static_cast<int>(A));
   for (const std::unique_ptr<Layer> &lp : layers_) {
     Layer &L = *lp;
@@ -223,7 +223,7 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
                         for (const int k : L.f.at[static_cast<size_t>(i)]) {
                           const factor::check::Plane &p = *at(i);
                           const st::Mode &m = L.f.r[static_cast<size_t>(k)].m;
-                          factor::cpu::stat::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[L.base + static_cast<size_t>(k)].data(), rs);
+                          factor::stat::cpu::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[L.base + static_cast<size_t>(k)].data(), rs);
                         }
                         return true;
                       });
@@ -257,10 +257,10 @@ std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::ve
     if (n > 0)
       s->score[a] = static_cast<float>(sum / n), ok[a] = 1;
   }
-  factor::cpu::stat::Scratch rs;
+  factor::stat::cpu::Scratch rs;
   rs.reserve(static_cast<int>(A));
   s->rank.resize(A);
-  factor::cpu::stat::rank_row(factor::cpu::stat::KeyX{s->score.data(), ok.data(), ok.data()}, static_cast<int>(A), s->rank.data(), rs);
+  factor::stat::cpu::rank_row(factor::stat::cpu::KeyX{s->score.data(), ok.data(), ok.data()}, static_cast<int>(A), s->rank.data(), rs);
   return s;
 }
 

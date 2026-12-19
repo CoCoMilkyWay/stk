@@ -46,7 +46,7 @@ std::string fill_text(std::string_view rel, const std::string &t, std::string_vi
       return it->second;
     const ConstDef *c = const_of(key);
     if (!c)
-      std::fprintf(stderr, "[agent] %s: 未知占位 {{%.*s}}\n", TextPath(rel).c_str(), static_cast<int>(key.size()), key.data());
+      std::fprintf(stderr, "[agent] %s: 未知占位 {{%.*s}}\n", text_path(rel).c_str(), static_cast<int>(key.size()), key.data());
     assert(c && "模板占位键未知");
     return c->str();
   });
@@ -54,7 +54,7 @@ std::string fill_text(std::string_view rel, const std::string &t, std::string_vi
 
 std::string prompt_rel(Msg m) { return std::string("prompt/") + def(m).id + ".md"; }
 
-std::string fill(Msg m, const KV &kv) { return fill_text(prompt_rel(m), LoadPrompt(m), def(m).keys, kv); }
+std::string fill(Msg m, const KV &kv) { return fill_text(prompt_rel(m), load_prompt(m), def(m).keys, kv); }
 
 // 各键填空值 (自检试填)
 KV blank(std::string_view keys) {
@@ -77,7 +77,7 @@ struct Family {
 };
 
 std::vector<Family> families() {
-  std::istringstream f(LoadText(kFamilies));
+  std::istringstream f(load_text(kFamilies));
   std::vector<Family> out;
   for (std::string line; std::getline(f, line);) {
     if (line.starts_with("# ")) {
@@ -100,7 +100,7 @@ std::vector<Family> families() {
 const Family &card_of(const std::vector<Family> &fams, const std::string &k) {
   const auto f = std::find_if(fams.begin(), fams.end(), [&](const Family &x) { return x.key == k; });
   if (f == fams.end())
-    std::fprintf(stderr, "[agent] %s: 族 %s 没有卡\n", TextPath(kFamilies).c_str(), k.c_str());
+    std::fprintf(stderr, "[agent] %s: 族 %s 没有卡\n", text_path(kFamilies).c_str(), k.c_str());
   assert(f != fams.end() && "特征族缺卡");
   return *f;
 }
@@ -120,7 +120,7 @@ std::string leaves_text(const std::vector<Leaf> &leaves) {
       if (l.family != k)
         continue;
       ++n;
-      const std::string g = LeafWords(l.code).first;
+      const std::string g = leaf_words(l.code).first;
       auto it = std::find_if(groups.begin(), groups.end(), [&](const auto &x) { return x.first == g; });
       if (it == groups.end())
         groups.push_back({g, {}}), it = groups.end() - 1;
@@ -129,11 +129,11 @@ std::string leaves_text(const std::vector<Leaf> &leaves) {
     s += (s.empty() ? "## " : "\n## ") + f.title + " (" + std::to_string(n) + " 个)\n\n" + f.card;
     for (const auto &[g, ls] : groups) {
       s += "\n### " + g + ".*\n";
-      for (const std::vector<const Leaf *> &kin : KinGroups(ls)) {
+      for (const std::vector<const Leaf *> &kin : kin_groups(ls)) {
         const Leaf &l = *kin.front();
         s += "- " +
-             (kin.size() == 1 ? LeafCol(l.code) + " " + cell(l.name_cn)
-                              : KinName(kin) + " (" + std::to_string(kin.size()) + " 个; 首个 " + LeafCol(l.code) + " " + cell(l.name_cn) + ")") +
+             (kin.size() == 1 ? leaf_col(l.code) + " " + cell(l.name_cn)
+                              : kin_name(kin) + " (" + std::to_string(kin.size()) + " 个; 首个 " + leaf_col(l.code) + " " + cell(l.name_cn) + ")") +
              (l.tf.empty() ? "" : " [" + l.tf + "]") + "\n";
       }
     }
@@ -156,7 +156,7 @@ std::string rows_of(const Context &c) {
                             (tail.empty() ? ""
                                           : "\n- **不开仓的行**: 持有期 " + hold_name(c.hold) + " 下, 行末 " + tail +
                                                 " 的行持有期越过 14:57 收盘竞价 (持有期被截短或建仓即平), 不开仓: 回测与观察都不统计这些行 (\"有统计\" 的行数因此少于总行数, 时段表里这几行写 —), 因子在这些行上的值不影响结果.");
-  std::string s = fill_text(kRows, LoadText(kRows), kRowsKeys, {{"layer", layer}});
+  std::string s = fill_text(kRows, load_text(kRows), kRowsKeys, {{"layer", layer}});
   while (s.ends_with('\n'))
     s.pop_back();
   return s;
@@ -165,7 +165,7 @@ std::string rows_of(const Context &c) {
 std::string eg_leaf(const Context &c) {
   const auto at = [&](const Leaf &l) { return l.code.find("." + c.grid + ".") != std::string::npos; };
   for (const Leaf &l : c.leaves)
-    if (at(l) && LeafCol(l.code).starts_with("close"))
+    if (at(l) && leaf_col(l.code).starts_with("close"))
       return l.code;
   const auto it = std::find_if(c.leaves.begin(), c.leaves.end(), at);
   assert(it != c.leaves.end() && "开会话前已查过有开放的本层叶 (catalog::open_miss)");
@@ -176,8 +176,8 @@ std::string eg_leaf(const Context &c) {
 // 第 i 条消息 (i ≥ 1) 折成结论: 上一步调用折叠后留的 (或重交要求一句) + 原样的插话
 std::string folded(Steps ss, size_t i) {
   const Step &prev = ss[i - 1];
-  const std::string body = prev.act ? FoldText(*prev.act, static_cast<int>(i)) + "\n" : "[已折叠] [" + StepTag(static_cast<int>(i)) + "] 不合协议, 没执行: " + text::why(prev.error) + "\n";
-  return body + (ss[i].memo.empty() ? "" : MemoText(ss[i].memo));
+  const std::string body = prev.act ? fold_text(*prev.act, static_cast<int>(i)) + "\n" : "[已折叠] [" + step_tag(static_cast<int>(i)) + "] 不合协议, 没执行: " + text::why(prev.error) + "\n";
+  return body + (ss[i].memo.empty() ? "" : memo_text(ss[i].memo));
 }
 
 // result 消息末尾的 "下一步" 提示, 按刚做完的调用给 (left = 本段预算还剩多少, 空 = 不限)
@@ -208,7 +208,7 @@ std::string squeeze(std::string_view msg, int step, std::map<std::string, int, s
     for (size_t k = i + 1; k < j; ++k)
       block += "\n" + std::string(ls[k]);
     if (const auto it = seen.find(block); rule && it != seen.end())
-      out.push_back(std::string(ls[i]) + ": 同 [" + StepTag(it->second) + "]");
+      out.push_back(std::string(ls[i]) + ": 同 [" + step_tag(it->second) + "]");
     else {
       if (rule)
         seen.emplace(block, step);
@@ -227,7 +227,7 @@ size_t fold_of(Steps ss) {
     std::map<std::string, int, std::less<>> seen;
     size_t s = 0;
     for (size_t i = from; i < n; ++i)
-      s += text::chars(squeeze(TextOf(ss[i]), static_cast<int>(i), seen)) + text::chars(ss[i].reply.text);
+      s += text::chars(squeeze(text_of(ss[i]), static_cast<int>(i), seen)) + text::chars(ss[i].reply.text);
     return s;
   };
   constexpr size_t kJump = kFoldSteps;
@@ -242,49 +242,49 @@ size_t fold_of(Steps ss) {
 // =============================================================================
 // 公开函数
 // =============================================================================
-std::string CallTitle(const Act &a, int step) { return "[" + StepTag(step) + "] " + a.call.text() + (a.out.tag().empty() ? "" : " — " + std::string(a.out.tag())); }
+std::string call_title(const Act &a, int step) { return "[" + step_tag(step) + "] " + a.call.text() + (a.out.tag().empty() ? "" : " — " + std::string(a.out.tag())); }
 
-std::string FoldText(const Act &a, int step) { return "[已折叠] [" + StepTag(step) + "] " + a.out.fold; }
+std::string fold_text(const Act &a, int step) { return "[已折叠] [" + step_tag(step) + "] " + a.out.fold; }
 
-std::string DoingText(const Act &a, double frac) {
+std::string doing_text(const Act &a, double frac) {
   const std::string pct = text::fmt(" %.0f%%", frac * 100.0);
   if (!a.laps.empty())
     return def(a.laps.back().step).name + pct;
   return def(a.call.tool).lab() && frac > 0.0 ? "执行中" + pct : std::string("执行中");
 }
 
-std::string ResultText(const Act &a, int step) {
-  std::string s = "## " + CallTitle(a, step) + "\n\n" + a.out.text;
+std::string result_text(const Act &a, int step) {
+  std::string s = "## " + call_title(a, step) + "\n\n" + a.out.text;
   if (!s.ends_with('\n'))
     s += '\n';
   return s + '\n';
 }
 
-std::filesystem::path TextPath(std::string_view rel) { return disk::root() / "cpp/src/agent/app" / rel; }
+std::filesystem::path text_path(std::string_view rel) { return disk::root() / "cpp/src/agent/app" / rel; }
 
-std::string LoadText(std::string_view rel) { return base::file_text(TextPath(rel).c_str()); }
+std::string load_text(std::string_view rel) { return base::file_text(text_path(rel).c_str()); }
 
-std::filesystem::path PromptPath(Msg m) { return TextPath(prompt_rel(m)); }
+std::filesystem::path prompt_path(Msg m) { return text_path(prompt_rel(m)); }
 
-std::string LoadPrompt(Msg m) { return base::file_text(PromptPath(m).c_str()); }
+std::string load_prompt(Msg m) { return base::file_text(prompt_path(m).c_str()); }
 
-void SavePrompt(Msg m, const std::string &text) { text::write_file(PromptPath(m), text); }
+void save_prompt(Msg m, const std::string &text) { text::write_file(prompt_path(m), text); }
 
-void CheckTexts() {
+void check_texts() {
   const std::vector<Family> fams = families();
-  for (const features::TierId t : features::TIER_IDS)
-    for (size_t l = 0; l < features::LEVEL_COUNT; ++l)
+  for (const features::TierId t : features::kTierIds)
+    for (size_t l = 0; l < features::kLevelCount; ++l)
       for (const features::ColMeta &m : features::meta::features(t, l))
         if (m.data_type == features::FeatureDataType::TS || m.data_type == features::FeatureDataType::CS)
           card_of(fams, features::node_family(m.file));
   for (const Msg m : kVals<Msg>)
     fill(m, blank(def(m).keys));
-  fill_text(kRows, LoadText(kRows), kRowsKeys, blank(kRowsKeys));
+  fill_text(kRows, load_text(kRows), kRowsKeys, blank(kRowsKeys));
   for (const Box b : kVals<Box>)
-    BoxDoc(b);
+    box_doc(b);
 }
 
-std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
+std::string system_message(const Context &c, const Gate &g, bool ask) {
   text::Table ops({"算子", "中文名", "签名 (元与参数的值域)", "输出域", "定义", "说明"});
   for (const Op &o : c.ops)
     ops.add({o.name, o.name_cn, "$" + o.sig + "$", o.out, "$" + o.tex + "$", o.note});
@@ -307,13 +307,13 @@ std::string SystemMessage(const Context &c, const Gate &g, bool ask) {
                             {"gate", num(g.min)},
                             {"gate_turn", num(g.turn)},
                             {"ask", ask ? "遇到关键分岔可用 ask_human 问研究员" : "研究员不参与决策, 没有 ask_human; 拿不准的按系统提示自己定, 规则卡住了写 note.issue (idea)"},
-                            {"tools", ToolsDoc(ask)},
+                            {"tools", tools_doc(ask)},
                             {"leaves", leaves_text(c.leaves)},
                             {"eg_leaf", eg_leaf(c)},
                             {"ops", ops.str()}});
 }
 
-std::string FirstMessage(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left) {
+std::string first_message(const Desk &d, const std::string &notes, bool ask, const std::string &remark, const std::string &left) {
   return fill(Msg::First, {{"hold", hold_name(d.ctx()->hold)},
                            {"remark", remark_text(remark)},
                            {"budget", left.empty() ? "不限" : left + " (用完会话即停下, 收手前留出 finish 的一步)"},
@@ -324,31 +324,31 @@ std::string FirstMessage(const Desk &d, const std::string &notes, bool ask, cons
                                          : "自己定下要做的那一个因子 (新起, 或从已试候选 / 正式库里挑) 和方向"}});
 }
 
-std::string TestMessage(bool ask, const std::string &remark) {
-  return fill(Msg::Test, {{"tools", ToolNames(ask)},
+std::string test_message(bool ask, const std::string &remark) {
+  return fill(Msg::Test, {{"tools", tool_names(ask)},
                           {"remark", remark_text(remark)},
                           {"ask", ask ? "ask_human 也要测: 问 1 道题 (例: 先测哪类工具), 研究员答完再接着测" : "本会话没有 ask_human, 不测它"}});
 }
 
-std::string ResultMessage(const Act &a, int step, bool test, const std::string &left) {
-  return fill(Msg::Result, {{"result", ResultText(a, step)}, {"next", next_step(a, test, left)}});
+std::string result_message(const Act &a, int step, bool test, const std::string &left) {
+  return fill(Msg::Result, {{"result", result_text(a, step)}, {"next", next_step(a, test, left)}});
 }
 
-std::string RetryMessage(const std::string &error, int step) { return fill(Msg::Retry, {{"step", StepTag(step)}, {"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
+std::string retry_message(const std::string &error, int step) { return fill(Msg::Retry, {{"step", step_tag(step)}, {"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
 
-std::string MemoText(const std::string &memo) {
+std::string memo_text(const std::string &memo) {
   return "\n# 研究员插话\n\n" + memo + "\n\n这是研究员在会话中途给的意见: 与上文的做法冲突处以它为准, 调用协议照旧.\n";
 }
 
-std::string TextOf(const Step &sp) { return sp.memo.empty() ? sp.user : sp.user + MemoText(sp.memo); }
+std::string text_of(const Step &sp) { return sp.memo.empty() ? sp.user : sp.user + memo_text(sp.memo); }
 
-llm::Turns TurnsOf(Steps ss) {
+llm::Turns turns_of(Steps ss) {
   assert(!ss.empty());
   const size_t fold = fold_of(ss);
   llm::Turns t;
   std::map<std::string, int, std::less<>> seen; // 读数规则块 → 首次交回它的调用编号
   for (size_t i = 0; i < ss.size(); ++i) {
-    t.push_back({true, i > 0 && i < fold ? folded(ss, i) : squeeze(TextOf(ss[i]), static_cast<int>(i), seen)});
+    t.push_back({true, i > 0 && i < fold ? folded(ss, i) : squeeze(text_of(ss[i]), static_cast<int>(i), seen)});
     if (i + 1 == ss.size())
       break;
     assert(ss[i].span.ended() && (ss[i].act || !ss[i].error.empty()) && "此前各步都收成了回复");

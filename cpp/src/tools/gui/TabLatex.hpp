@@ -8,7 +8,7 @@ class TeXRender;
 
 namespace tools::gui {
 
-struct LatexEditorState {
+struct TabLatexState {
 
   char input_buffer[4096] = R"(
 \[
@@ -72,10 +72,10 @@ struct LatexEditorState {
   std::string error_msg;
   bool initialized = false;
 
-  LatexEditorState();
-  ~LatexEditorState();
+  TabLatexState();
+  ~TabLatexState();
 };
 
-void DrawLatexEditor(LatexEditorState &state);
+void render_tab_latex(TabLatexState &state);
 
 } // namespace tools::gui

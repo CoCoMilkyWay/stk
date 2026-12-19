@@ -36,19 +36,19 @@ struct Bar1m {
 };
 
 inline constexpr int kAuctionStamp = rule::aclock::kOpenMatch / 60; // 09:25 撮合 bar 的时间戳 (墙钟分钟)
-// bar 结束时间戳 (墙钟分钟) → L_1min 行; 不在交易时段 → TRADE_MINUTES_PER_DAY
+// bar 结束时间戳 (墙钟分钟) → L_1min 行; 不在交易时段 → kTradeMinutesPerDay
 size_t stamp_row(int stamp);
 
 struct Bar1mDay {
   base::Ymd date = 0;
   size_t A = 0;              // 资产轴前缀长度 (= Bar 档张量 A)
-  std::vector<Bar1m> rows;   // [A][TRADE_MINUTES_PER_DAY]
+  std::vector<Bar1m> rows;   // [A][kTradeMinutesPerDay]
   std::vector<uint8_t> has;  // [A] 本资产当日有任一 bar
   size_t n_assets = 0;       // has 计数 (日志)
   size_t n_skipped_rows = 0; // 不在 ids 的代码的行数 (日志)
 
   // 资产 a 当日 255 行; 无 bar → nullptr (零事件日)
-  const Bar1m *asset(size_t a) const { return has[a] ? rows.data() + a * TRADE_MINUTES_PER_DAY : nullptr; }
+  const Bar1m *asset(size_t a) const { return has[a] ? rows.data() + a * kTradeMinutesPerDay : nullptr; }
   // 资产 a 两日 [0, n) 行首个不同的行 (无 bar = 255 根空 bar); 全同 → n
   size_t diff(const Bar1mDay &o, size_t a, size_t n) const;
 

@@ -6,7 +6,7 @@
 
 namespace agent::app {
 
-using namespace gui::ui;
+using namespace gui;
 
 void StockRes::plot(int) const {
   const int n = static_cast<int>(close.size());

@@ -42,7 +42,7 @@ namespace features::intraday {
 // ============================================================================
 class Bar {
 public:
-  static constexpr size_t kRows = TRADE_MINUTES_PER_DAY - 1;
+  static constexpr size_t kRows = kTradeMinutesPerDay - 1;
   // 行情时刻 sec (当日秒) 已走完的 L_1min 行数: 行 m 的墙钟末 ≤ sec, 至多 kRows
   static size_t rows_at(int sec);
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "features/Levels.hpp"            // PerTier / LEVEL_COUNT
+#include "features/Levels.hpp"            // PerTier / kLevelCount
 #include "features/compute/Dashboard.hpp" // compute::Stats::Core
 
 #include <algorithm>
@@ -168,7 +168,7 @@ auto wait_open(const std::atomic<bool> &cancel, Stats::Core &stat, TryOpen &&try
 // 截面用时 (特征面板 Node Time): 每截面核一份, 跑完由 pipeline 合并落盘.
 //   cols[层][列] = core::Cs::col_cycles; total = 各日 begin_day → end_day 的 TSC 周期 (total − Σ列 = 有效集扫描 / 旁读读入 / 节拍调度)
 struct CsClock {
-  std::array<std::vector<uint64_t>, LEVEL_COUNT> cols;
+  std::array<std::vector<uint64_t>, kLevelCount> cols;
   uint64_t total = 0;
   uint64_t days = 0;
 };

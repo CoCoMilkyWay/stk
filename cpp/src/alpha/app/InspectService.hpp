@@ -1,5 +1,5 @@
 // InspectService — 单因子深度展示:
-//   纯计算核: InspectFactor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权年化 + 日内逐时刻 rIC; 择时口径同一作业两趟: 每行一批定调仓时刻, 各项只在该时刻调仓)
+//   纯计算核: inspect_factor (整期一块: EvalStat + 一级 rIC/秩平面 + 分层/尾部/LS 日净值线 + 池等权年化 + 日内逐时刻 rIC; 择时口径同一作业两趟: 每行一批定调仓时刻, 各项只在该时刻调仓)
 //   薄线程壳: InspectService (FactorWorker<InspectService, InspectRequest, Latest<InspectResult>>): 结果 = 不可变快照整件发布 (换因子期间旧的照留); 请求命中现结果 (同 key, 不 reload) 不重评
 #pragma once
 
@@ -42,8 +42,8 @@ struct InspectAsk {
   rule::HoldRows pin;
   bool reload = false;
 };
-bool MakeInspectRequest(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
-                        InspectRequest &req);
+bool make_inspect_request(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
+                          InspectRequest &req);
 
 // 一次评估的不可变快照 (worker 整体建好发布, UI 持 shared_ptr 无锁读); error 非空 = 算不了, 只有 key / row / lv / frame
 struct InspectResult : engine::EvalStat {
@@ -67,15 +67,15 @@ struct InspectResult : engine::EvalStat {
 };
 
 // 单因子评估纯计算核: 整期一块 → out; 未中断的 Rc ≠ Ok → out.error
-engine::Rc InspectFactor(const InspectRequest &req, engine::Lease &F, InspectResult &out);
+engine::Rc inspect_factor(const InspectRequest &req, engine::Lease &F, InspectResult &out);
 
 class InspectService : public FactorWorker<InspectService, InspectRequest, base::Latest<InspectResult>> {
   friend base::Service<InspectService, InspectRequest>;
 
 public:
   static constexpr const char *kName = "InspectWorker";
-  InspectService() : FactorWorker(engine::Prio::Interactive) { Start(); }
-  ~InspectService() { Stop(); }
+  InspectService() : FactorWorker(engine::Prio::Interactive) { start(); }
+  ~InspectService() { stop(); }
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;

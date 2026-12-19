@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Tabs — Agent 任务界面三页 (TabMine / TabTools / TabConfig) 的共享台面 Ui (选项 / 模型嗅探 / 各页的界面态);
+// Tabs — Agent 任务界面三页 (TabMine / TabTools / TabConfig) 的共享台面 TaskAgentState (选项 / 模型嗅探 / 各页的界面态);
 //         外壳 (页签 / 每帧推进 / 选项落盘) 在 TaskAgent.cpp
 // =============================================================================
 
@@ -29,7 +29,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace agent::gui::tabs {
+namespace agent::gui {
 
 using Phase = app::Mine::Phase;
 using app::llm::Backend;
@@ -97,8 +97,8 @@ struct Sniffer {
   }
 };
 
-struct Ui {
-  std::unique_ptr<app::Mine> mine;            // 首帧建 (Destroy 释放: 对话线程 / 评估 worker 与常驻块)
+struct TaskAgentState {
+  std::unique_ptr<app::Mine> mine;            // 首帧建 (destroy 释放: 对话线程 / 评估 worker 与常驻块)
   std::unique_ptr<Bench> bench;               // Tools 页的工作台 (首次进 Tools 页建)
   std::unique_ptr<agent::app::Output> output; // Mine 页 样例 按钮的输出样例 (首次按下建)
   std::unique_ptr<app::Remote> remote;        // 首帧建即监听: 外部 agent 经 MCP 当会话 mine 的大脑
@@ -153,10 +153,10 @@ struct Ui {
 };
 
 // ---- 嗅探 / 评估后端 / 工作台 (TaskAgent.cpp) ----
-std::string first_model(const Ui &s, Backend b);
-void sniff(Ui &s, Backend b);
-bool model_ok(const Ui &s);
-bool use_gpu(const Ui &s);
-bool bench_busy(const Ui &s);
+std::string first_model(const TaskAgentState &s, Backend b);
+void sniff(TaskAgentState &s, Backend b);
+bool model_ok(const TaskAgentState &s);
+bool use_gpu(const TaskAgentState &s);
+bool bench_busy(const TaskAgentState &s);
 
-} // namespace agent::gui::tabs
+} // namespace agent::gui

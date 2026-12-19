@@ -5,7 +5,7 @@
 
 namespace state {
 
-TaskStatus::Kind PhaseKind(base::Phase p) {
+TaskStatus::Kind phase_kind(base::Phase p) {
   switch (p) {
   case base::Phase::Idle:
   case base::Phase::Cancelled:
@@ -21,13 +21,13 @@ TaskStatus::Kind PhaseKind(base::Phase p) {
   return TaskStatus::Kind::None;
 }
 
-TaskStatus ProgressStatus(const base::Progress &p, const char *verb) {
+TaskStatus progress_status(const base::Progress &p, const char *verb) {
   const base::Phase ph = p.phase.load(std::memory_order_acquire);
   if (ph == base::Phase::Idle)
     return {};
-  const TaskStatus::Kind kind = PhaseKind(ph);
+  const TaskStatus::Kind kind = phase_kind(ph);
   const bool busy = kind == TaskStatus::Kind::Busy;
-  std::string text = busy && verb ? verb : PhaseName(ph);
+  std::string text = busy && verb ? verb : phase_name(ph);
   const size_t total = p.total.load(std::memory_order_relaxed);
   if (busy && total > 0)
     text += " " + std::to_string(100 * p.done.load(std::memory_order_relaxed) / total) + "%";

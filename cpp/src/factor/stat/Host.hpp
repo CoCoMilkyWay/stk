@@ -24,7 +24,7 @@
 #include <cstring>
 #include <vector>
 
-namespace factor::cpu::stat {
+namespace factor::stat::cpu {
 
 using factor::stat::Frame;
 using factor::stat::kEnds;
@@ -166,4 +166,4 @@ inline Row row_stat(const uint16_t *rx, const uint16_t *rlag, const Label &lb, c
   return r;
 }
 
-} // namespace factor::cpu::stat
+} // namespace factor::stat::cpu

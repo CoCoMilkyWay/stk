@@ -31,7 +31,7 @@ std::string hay_in(const json &fields) {
 
 } // namespace
 
-NoteKind NoteOf(Tool t) {
+NoteKind note_of(Tool t) {
   for (const NoteKind k : kVals<NoteKind>)
     if (def(k).tool == t)
       return k;
@@ -42,7 +42,7 @@ NoteKind NoteOf(Tool t) {
 // 正文: 标题之外的各栏 "中文名: 值" 一行一项 (参数表序; 空的不写)
 std::string Note::body() const {
   std::string s;
-  for (const ArgDef &a : ArgsOfTool(def(kind).tool)) {
+  for (const ArgDef &a : args_of_tool(def(kind).tool)) {
     if (std::string_view(a.key) == "title" || !fields.contains(a.key))
       continue;
     if (const std::string &v = fields.at(a.key).get_ref<const std::string &>(); !v.empty())
@@ -89,7 +89,7 @@ std::string Notes::next(NoteKind k) const {
 
 const Note &Notes::add(const Call &c, std::string scope, std::string session, int step) {
   assert(test_ >= 0 && "先 load");
-  const NoteKind k = NoteOf(c.tool);
+  const NoteKind k = note_of(c.tool);
   std::vector<Note> &v = notes_[k];
   Note x{.kind = k,
          .id = next(k),
@@ -141,7 +141,7 @@ void Notes::drop(const std::string &session, int from) {
       rewrite(k);
 }
 
-std::string NotesBrief(const Notes &notes, const std::string &scope) {
+std::string notes_brief(const Notes &notes, const std::string &scope) {
   std::string s;
   bool first = true;
   for (const NoteKind k : kVals<NoteKind>) {

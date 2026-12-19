@@ -23,9 +23,9 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
   Stats::Core &stat = ctx.stat;
   size_t cumulative_bytes = 0;
 
-  TraceNS("IOWorker", 5);
-  TraceValue(worker_id);
-  TraceThread(("io_worker_" + std::to_string(worker_id)).c_str());
+  TRACE_NS("IOWorker", 5);
+  TRACE_VALUE(worker_id);
+  TRACE_THREAD(("io_worker_" + std::to_string(worker_id)).c_str());
 
   const size_t total_dates = dates.size();
   const size_t lane_dates = total_dates > lane ? (total_dates - lane + lanes - 1) / lanes : 0;
@@ -38,13 +38,13 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
   // wait_open 先试后查 cancel, 刷到本核首个未截面 (或次日未截面: 次日截面跨日读本日 slot; 或别核卡住前缀而未轮到 slot) 的日才返回空. 不能拿 cancel 后"TS 不会再计满"当等待条件:
   // CS 按 cancel 即退, 而某个 TS 可能之后才把在飞的一天计满, 等它就是死等.
   for (size_t date_idx = lane; date_idx < total_dates; date_idx += lanes) {
-    TraceN("FlushLoop");
-    TraceValue(date_idx);
+    TRACE_N("FlushLoop");
+    TRACE_VALUE(date_idx);
 
     typename store::Store<T>::Day day;
     {
-      TraceN("WaitForData");
-      TraceColor(C_Orange);
+      TRACE_N("WaitForData");
+      TRACE_COLOR(base::kTraceOrange);
       day = wait_open(cancel, stat, [&] { return store.io_try_open(date_idx, date_idx + 1 == total_dates); });
     }
     if (!day)
@@ -53,14 +53,14 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
     // 按层序落盘 (最后一层 = 本日 commit 标记), 清零交还 slot
     size_t flushed_bytes = 0;
     {
-      TraceN("FlushDay");
-      TraceColor(C_Red);
+      TRACE_N("FlushDay");
+      TRACE_COLOR(base::kTraceRed);
       disk::Key day_key = store::lib_key(store.query_lib());
       day_key.date = dates[date_idx];
       disk::ensure(disk::LibDay, day_key);
-      for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+      for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
         if (T::has(lvl))
-          flushed_bytes += store::DayFile::write(store::lib_day_file(store.query_lib(), dates[date_idx], lvl), T::LEVELS[lvl], day.slot->data[lvl], day.A, store.query_axis_hash(), scratch);
+          flushed_bytes += store::DayFile::write(store::lib_day_file(store.query_lib(), dates[date_idx], lvl), T::kLevels[lvl], day.slot->data[lvl], day.A, store.query_axis_hash(), scratch);
       store.io_close(day);
     }
 
@@ -69,7 +69,7 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
     stat.work.store(cumulative_bytes, std::memory_order_relaxed);
     base::log::log("worker_" + std::to_string(worker_id), "Flushed: " + std::to_string(flush_count) + "/" + std::to_string(lane_dates));
 
-    TraceFrame;
+    TRACE_FRAME;
   }
 
   if (flush_count < lane_dates)

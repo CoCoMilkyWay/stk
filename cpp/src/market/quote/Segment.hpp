@@ -28,7 +28,7 @@
 #include <system_error>
 #include <vector>
 
-namespace market::quote::seg {
+namespace market::quote::segment {
 
 inline constexpr uint64_t kSegMagic = 0x5452415052504B53ULL; // "SKPRPART"
 inline constexpr size_t kMaxDays = 64;                       // 一段至多几日 (行的日位图); 封块 = 满此数
@@ -286,4 +286,4 @@ inline void seal_block(const std::filesystem::path &p, std::span<const Seg *cons
       [&](size_t q, size_t j) -> const Slot * { const RowAt *r = ds[j]->row(keys[q]); return r ? ds[j]->min(*r, 0) : nullptr; }, extra);
 }
 
-} // namespace market::quote::seg
+} // namespace market::quote::segment

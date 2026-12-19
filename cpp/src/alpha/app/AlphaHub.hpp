@@ -1,4 +1,4 @@
-// AlphaHub: 因子引擎的跨任务状态, Alpha (写因子 / 编辑组合) 与 Market (NAV / VAL / FLOW 画组合) 共用一份; CreateAllTasks 建, 两任务各持一个 shared_ptr.
+// AlphaHub: 因子引擎的跨任务状态, Alpha (写因子 / 编辑组合) 与 Market (NAV / VAL / FLOW 画组合) 共用一份; create_all_tasks 建, 两任务各持一个 shared_ptr.
 //   字段表按层建一次 (Factors / Search / Inspect / 组合共享, 换层不重建); 后端选择全部引擎请求同用.
 //   组合 (与层无关): Alpha→Factors 页 1. 区右侧两小框编辑 (portfolio), Market 行情页画; 组合内容变 / 因子文件变后重解析, 有效条目变才发请求
 //   (PortfolioService 只算新增的因子; 篮子账不依赖组合, all 标签库建好即算).
@@ -33,12 +33,12 @@ struct AlphaHub {
   uint64_t brief_files = ~0ull;   // 已算时的 files_gen
 
   bool gpu() const { return backend == 1; }
-  void reset(); // 析构 Stop() join worker, 状态回初值
+  void reset(); // 析构 stop() join worker, 状态回初值
 };
 
 // 组合两端每帧都调 (Alpha 的 Factors / Inspect, Market 的行情页): 建服务 + 首次列组合
-void EnsurePortfolio(AlphaHub &e);
+void ensure_portfolio(AlphaHub &e);
 // 组合: 内容变 / 因子文件变 → 重解析 (目录 / 任一组合内容变 → 组合小表各行总容量重算); 有效条目 / 池集合变 / 成本模型变 (或 reload) 才发请求, 不打断在跑的
-void SyncPortfolio(const state::SharedData &data, AlphaHub &e, bool reload);
+void sync_portfolio(const state::SharedData &data, AlphaHub &e, bool reload);
 
 } // namespace alpha::app

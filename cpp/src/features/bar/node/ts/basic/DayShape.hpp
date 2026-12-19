@@ -24,9 +24,9 @@
 namespace features::node {
 
 class DayShape {
-  static constexpr uint32_t kHeadRow = OPEN_BIN_MINUTES + 30 - 1;      // 09:59 分钟 (收于 10:00): 首半小时末
-  static constexpr uint32_t kAmRow = MORNING_MINUTES - 1;              // 11:29 分钟 (收于 11:30): 上午末
-  static constexpr uint32_t kTailRow = TRADE_MINUTES_PER_DAY - 30 - 1; // 14:29 分钟 (收于 14:30): 尾半小时前
+  static constexpr uint32_t kHeadRow = kOpenBinMinutes + 30 - 1;     // 09:59 分钟 (收于 10:00): 首半小时末
+  static constexpr uint32_t kAmRow = kMorningMinutes - 1;            // 11:29 分钟 (收于 11:30): 上午末
+  static constexpr uint32_t kTailRow = kTradeMinutesPerDay - 30 - 1; // 14:29 分钟 (收于 14:30): 尾半小时前
 
 public:
   enum Out : size_t { flow_net,

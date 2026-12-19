@@ -13,7 +13,7 @@ namespace {
 constexpr const char *kEnd = "会话结束";
 } // namespace
 
-ResPtr Finish(const Call &c, Seat &s) {
+ResPtr run_finish(const Call &c, Seat &s) {
   const std::string name = c.str("name");
   // 模式的中文名即结局与折叠后那句; 结束会话的 (入库 / 未入库 / 不提交) 记提交与入库, 没收尾的不记 (ok=false)
   const auto out = [&](Mode m, std::string line, bool dry = false) {
@@ -40,7 +40,7 @@ ResPtr Finish(const Call &c, Seat &s) {
     return out(Mode::FinishMiss, "`" + name + "` 未入库 (" + a.why + "); 留在会话记录里, " + kEnd);
   case Adopt::Passed:
   case Adopt::Kept:
-    return out(Mode::FinishSubmit, "`" + name + "` 达门槛 (" + GateCmp(s.gate, *a.r) + "), " + (a.is == Adopt::Kept ? "已入正式库; " : "本会话只查门槛, 不拷进正式库; ") + kEnd, a.is == Adopt::Passed);
+    return out(Mode::FinishSubmit, "`" + name + "` 达门槛 (" + gate_cmp(s.gate, *a.r) + "), " + (a.is == Adopt::Kept ? "已入正式库; " : "本会话只查门槛, 不拷进正式库; ") + kEnd, a.is == Adopt::Passed);
   }
   assert(false && "未知提交结局");
   return {};
@@ -57,9 +57,13 @@ Draw submit(Feed &p, double up) {
 }
 } // namespace
 
-Draw SampleFinishSubmit(Feed &p) { return submit(p, 0.0); }
-Draw SampleFinishMiss(Feed &p) { return submit(p, 0.01); }
-Draw SampleFinishNone(Feed &) { return {.tool = Tool::Finish}; }
-Draw SampleFinishFail(Feed &p) { return {.tool = Tool::Finish, .args = {{"name", "nonexist_v" + std::to_string(1 + p.below(99))}}}; }
+template <>
+Draw sample<Mode::FinishSubmit>(Feed &p) { return submit(p, 0.0); }
+template <>
+Draw sample<Mode::FinishMiss>(Feed &p) { return submit(p, 0.01); }
+template <>
+Draw sample<Mode::FinishNone>(Feed &) { return {.tool = Tool::Finish}; }
+template <>
+Draw sample<Mode::FinishFail>(Feed &p) { return {.tool = Tool::Finish, .args = {{"name", "nonexist_v" + std::to_string(1 + p.below(99))}}}; }
 
 } // namespace agent::app

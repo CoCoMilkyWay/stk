@@ -116,7 +116,7 @@ void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre
     const size_t i = r * A + a;
     const float px = v(kColClose), sh = v(kColShares), mc = px > 0.0f && sh > 0.0f ? px * sh : 0.0f, ind = v(kColInd);
     t.mcap[i] = mc;
-    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(data::fundamental::SW2021_L1_COUNT) ? static_cast<uint8_t>(std::lround(ind)) : 0;
+    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(data::fundamental::kSw2021L1Count) ? static_cast<uint8_t>(std::lround(ind)) : 0;
     pre[a] = v(kColPre) > 0.0f ? v(kColPre) : 0.0f;
     const bool gate = metacol::data_valid(v(kColTs)) && metacol::data_valid(v(kColCs));
     factor::stat::LabelPlanes &l = t.t1;
@@ -383,7 +383,7 @@ std::shared_ptr<const Strip> strip(const store::Lib &lib, const Cancel *cancel, 
     const float *g0 = g - A;
     const size_t p = (r - 1) * A;
     for (size_t a = 0; a < A; ++a) {
-      const float y[2] = {factor::cpu::stat::h2f(t->t1.lv[p + a]), factor::cpu::stat::h2f(t->t1.nv[p + a])};
+      const float y[2] = {factor::stat::cpu::h2f(t->t1.lv[p + a]), factor::stat::cpu::h2f(t->t1.nv[p + a])};
       g[a] = t->t1.m[p + a] ? static_cast<float>(static_cast<double>(g0[a]) * (1.0 + factor::stat::hold_ret(true, t->eo[r * A + a], y))) : g0[a];
     }
   }

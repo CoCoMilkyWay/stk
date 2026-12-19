@@ -20,6 +20,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AxisDoc, version, count, hash, assets)
 
 } // namespace
 
+namespace data::fundamental {
+
 void AssetAxis::load() {
   loaded_ = true;
   codes_.clear();
@@ -111,3 +113,5 @@ PoolAxis pool_axis(std::vector<uint32_t> ids) {
     out.hash = axis_chain(out.hash, table.code(a));
   return out;
 }
+
+} // namespace data::fundamental

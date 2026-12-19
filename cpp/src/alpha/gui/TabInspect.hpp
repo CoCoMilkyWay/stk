@@ -53,7 +53,7 @@
 //           框 = 最优本 (净多头); 涨跌停都不交易; 锚点型 Hold 从不交接, 各列同一份; 来源同期限结构
 //        右上 期限结构 (见下), 右下 日内 rIC: 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (只计 ok 行) → 因子一天里哪些时刻有效;
 //           择时口径 (Table.hpp timed: CS × 日内层) 取均值最高的那行作调仓时刻 (高亮), 整页其余各图与 stat 都只在该时刻调仓 (每日一批; 服务一遍算完);
-//           点有值的柱 = 把当前 Hold 的调仓时刻钉到该行 (InspectUIState::pin, 框 = 钉住的柱), 进请求 key 即自动重算; 再点钉住的柱 / 控件行「自动」= 回日内 rIC 最高;
+//           点有值的柱 = 把当前 Hold 的调仓时刻钉到该行 (TabInspectState::pin, 框 = 钉住的柱), 进请求 key 即自动重算; 再点钉住的柱 / 控件行「自动」= 回日内 rIC 最高;
 //           日内 rIC 本身恒看全部开仓行, 不随钉的变;
 //           横轴 = 钟点 (09:15–15:00 连同午休), 底色分出 开盘集合竞价 / 开盘撮合 / 连续竞价 / 午休 / 收盘集合竞价; 一行一柱落在行末时刻 (宽 = 行长, 封顶横轴的 1/40);
 //           TS 口径另叠 G20 / G1 各时刻的平均占用率 (Y2 %): 时序分位的端组随日内时刻挤满 / 挤空, 只看 IC 会漏
@@ -65,7 +65,7 @@
 //        TurnStat[h] = Stat 账集流水 (Book.hpp), 与 Run 同一份 book_rows: 两端按 Δw, 两侧各付成本模型在价点的 <amt>w 冲击及
 //        Config 费率 (冲击 + 税佣), 原值扣, 不被截面去均值吃掉), UI 现算. 毛用 HoldStat:
 //        Inspect 算过用算的, 没算过用 Factors 表里 (stat: 毛 + 换手流水, 同一份 TurnStat) 的, 所以进页即有
-// 触发: 高光因子 (文件 / 规范串 / 作用域) 或钉住的调仓时刻变 且 服务空闲 → 自动起算 (AutoInspect, Factors / Inspect 两页都每帧调: 在 Factors 页点行
+// 触发: 高光因子 (文件 / 规范串 / 作用域) 或钉住的调仓时刻变 且 服务空闲 → 自动起算 (auto_inspect, Factors / Inspect 两页都每帧调: 在 Factors 页点行
 //   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读.
 #pragma once
 
@@ -90,7 +90,7 @@ struct ResDer {
   int fallback = -1;                   // 全区间池内有效刻最多的资产 (池轴下标; −1 = 无一有效格): 光标日无池内资产时的默认
 };
 // 持有期级: 分层 / LS 线 (alpha/gui/Layers.hpp) + K 线叠加 / 日内 rIC
-struct HoldDer : layer::LayerDerived {
+struct HoldDer : layers::LayerDerived {
   std::vector<float> ic_series; // 逐行 rank IC (ok 行, 时序) = ic_agg 的样本; 左下左半背景
   std::vector<float> ic_cum;    // [T] 逐行 rank IC 累计 (非 ok 行持平): 右上 K 线右轴叠加
   std::vector<float> ic_dd;     // [T] ic_cum 距此前最高 (含起点 0) 的回撤 ≥ 0: 累计线着色
@@ -115,7 +115,7 @@ struct RefLine {
   std::vector<float> line; // [T], 定义域外无意义
 };
 
-struct InspectUIState {
+struct TabInspectState {
   bool absolute = false;                 // 口径 (左上分层 + 右上 K 线): 超额 (false) | 绝对 (true)
   int cursor_day = -1;                   // 左上时序的光标日 (0 = 起点 … days = 末日); -1 / 越界 → 末日. 右侧截面柱按它取值
   int window = 0;                        // 左上滚动窗口 (交易日); 0 / ≥ days = 全段
@@ -136,11 +136,11 @@ struct InspectUIState {
 };
 
 // 自动起算 (Factors / Inspect 两页都每帧调, 不管哪页在前: Factors 页点行高光即起算): 锚点是有效权重 且 服务空闲 且 请求 key (因子 / 作用域)
-// 与现结果和上次请求都不同 → 返回该行的起算 (不重读; 调用方 MakeInspectRequest + Request)
-std::optional<app::InspectAsk> AutoInspect(app::InspectService &isvc, const FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
+// 与现结果和上次请求都不同 → 返回该行的起算 (不重读; 调用方 make_inspect_request + request)
+std::optional<app::InspectAsk> auto_inspect(app::InspectService &isvc, const FactorView &v, TabInspectState &ui, const FactorsUIContext &ctx);
 
-// 返回本帧手动发的起算 (Recompute); Cancel 就地 isvc.RequestCancel(). v 非 const: 页内 ◂ ▸ 切锚点, Hold 两页同一个.
-// ksvc: 右上 K 线流 (页内按资产级派生直接 Request, 不经返回值)
-std::optional<app::InspectAsk> RenderTabInspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, InspectUIState &ui, const FactorsUIContext &ctx);
+// 返回本帧手动发的起算 (Recompute); Cancel 就地 isvc.request_cancel(). v 非 const: 页内 ◂ ▸ 切锚点, Hold 两页同一个.
+// ksvc: 右上 K 线流 (页内按资产级派生直接 request, 不经返回值)
+std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, TabInspectState &ui, const FactorsUIContext &ctx);
 
 } // namespace alpha::gui

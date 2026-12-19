@@ -29,17 +29,17 @@ namespace features::node {
 #define TRADESIZE_ENUM_ASK(b) amt_taker_ask_ge_##b, vol_taker_ask_ge_##b, n_taker_ask_ge_##b, dlogp_taker_ask_ge_##b,
 
 class TradeSize {
-  static constexpr size_t NFIX = 3, NQ = 6, NB = NFIX + NQ, N_DAYS = 5, ND = 4;
-  static constexpr float FIX[NFIX] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
-  static constexpr float PROBS[NQ] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
+  static constexpr size_t kNfix = 3, kNq = 6, kNb = kNfix + kNq, kNDays = 5, kNd = 4;
+  static constexpr float kFix[kNfix] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
+  static constexpr float kProbs[kNq] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
 
 public:
-  // 布局: 侧 外层 × 阈值槽 中层 × {amt, vol, n, dlogp} 内层 —— y[(s·NB + j)·ND + d]
+  // 布局: 侧 外层 × 阈值槽 中层 × {amt, vol, n, dlogp} 内层 —— y[(s·kNb + j)·kNd + d]
   enum Out : size_t { TRADESIZE_THRS(TRADESIZE_ENUM_BID) TRADESIZE_THRS(TRADESIZE_ENUM_ASK) kCount };
-  static_assert(kCount == 2 * NB * ND);
+  static_assert(kCount == 2 * kNb * kNd);
   float y[kCount] = {};
 
-  TradeSize(const TickData &td, const Port &taker_dlogp) : td_(td), taker_dlogp_(taker_dlogp), thr_(FIX, PROBS) {}
+  TradeSize(const TickData &td, const Port &taker_dlogp) : td_(td), taker_dlogp_(taker_dlogp), thr_(kFix, kProbs) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -49,8 +49,8 @@ public:
     if (a <= 0.0f) [[unlikely]] // 零价 / 零量: 不是有效成交 (log 也无定义)
       return;
     thr_.add(a);
-    const size_t s = lob.order_dir == data::orders::OrderDirection::BID ? 0 : 1;
-    float (&bk)[ND] = bucket_[s][thr_.bucket(a)];
+    const size_t s = lob.order_dir == data::orders::kBid ? 0 : 1;
+    float (&bk)[kNd] = bucket_[s][thr_.bucket(a)];
     bk[0] += a, bk[1] += v, bk[2] += 1.0f;
     bk[3] += taker_dlogp_; // TakerRet 同域已 flush; 首笔 = 0, 加零无影响
   }
@@ -62,10 +62,10 @@ public:
     for (auto &o : y)
       o = 0.0f;
     for (size_t s = 0; s < 2; ++s) {
-      float run[ND] = {};
+      float run[kNd] = {};
       for (size_t k = n; k >= 1; --k) {
-        float *o = &y[(s * NB + thr_.slot(k - 1)) * ND];
-        for (size_t d = 0; d < ND; ++d)
+        float *o = &y[(s * kNb + thr_.slot(k - 1)) * kNd];
+        for (size_t d = 0; d < kNd; ++d)
           o[d] = run[d] += bucket_[s][k][d];
       }
     }
@@ -90,8 +90,8 @@ private:
 
   const TickData &td_;
   const Port &taker_dlogp_; // TakerRet 输出口 (同域 onTaker, 拓扑序在前, 即本笔值)
-  SizeThresholds<NFIX, NQ, N_DAYS> thr_;
-  float bucket_[2][NB + 1][ND] = {}; // [侧][桶][amt, vol, n, dlogp]
+  SizeThresholds<kNfix, kNq, kNDays> thr_;
+  float bucket_[2][kNb + 1][kNd] = {}; // [侧][桶][amt, vol, n, dlogp]
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----

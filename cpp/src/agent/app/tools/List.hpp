@@ -60,7 +60,7 @@ struct List {
   // 没得列: query 零命中 = 无命中 (各词单独命中数 + more); 否则 = 共 0 + why
   ResPtr nothing(const std::string &why, const std::string &more = {}) const {
     auto r = std::make_shared<Res>();
-    if (const Mode none = ModeIn(def(mode).box(), "none"); !query.empty() && mt.hits.empty())
+    if (const Mode none = mode_in(def(mode).box(), "none"); !query.empty() && mt.hits.empty())
       r->list(none, def(none).cn), r->pg.line(mt.none_line(more));
     else
       r->list(mode, std::string("共 0 ") + unit), r->pg.line(why);
@@ -82,7 +82,7 @@ struct List {
   }
   // ### 列表 → #### 节 + 口径 + 表 → 没列完
   void table(Res &r, const std::string &h4, std::vector<Item> caliber, Tab t) const {
-    r.pg.h3("列表").h4(h4).bullets({How(std::move(caliber))}).table(std::move(t));
+    r.pg.h3("列表").h4(h4).bullets({how_of(std::move(caliber))}).table(std::move(t));
     if (const std::string tl = text::tail(unit, all, skip, shown()); !tl.empty())
       r.pg.bullets({tl});
   }

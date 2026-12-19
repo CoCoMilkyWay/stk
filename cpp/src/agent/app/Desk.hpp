@@ -50,10 +50,10 @@ struct Leaf {
   Src src = Src::Bar;
   std::string kin, hay; // 同组键 (计量词换成 * 的叶名 + "|" + tf) / 小写检索串
 };
-std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &code);
-std::string LeafCol(const std::string &code);                                          // 叶名去掉 档.层. 的列名
-std::vector<std::vector<const Leaf *>> KinGroups(const std::vector<const Leaf *> &ls); // 按同组键分组 (组序 = 首见序)
-std::string KinName(const std::vector<const Leaf *> &g);                               // 一组叶写成花括号式 (不成积的逐个列)
+std::pair<std::string, std::vector<std::string>> leaf_words(const std::string &code);
+std::string leaf_col(const std::string &code);                                          // 叶名去掉 档.层. 的列名
+std::vector<std::vector<const Leaf *>> kin_groups(const std::vector<const Leaf *> &ls); // 按同组键分组 (组序 = 首见序)
+std::string kin_name(const std::vector<const Leaf *> &g);                               // 一组叶写成花括号式 (不成积的逐个列)
 
 struct Op {
   std::string name, name_cn, sig, out, tex, note;
@@ -90,7 +90,7 @@ struct Staged {
   Result res;
   bool ok() const { return !file.empty(); }
 };
-Result Unstaged(const Cand &c, std::string why); // 没落文件的候选 (查验不过 / 落盘失败 / 作废)
+Result unstaged(const Cand &c, std::string why); // 没落文件的候选 (查验不过 / 落盘失败 / 作废)
 // 提交的结局: 不是可见的候选 / 正式库已有同名文件 (前次会话入的) / 与正式库的因子同式 (前两项自检会话 / dry 不查) / 未达门槛 / 达门槛只查不拷 (自检会话 / dry) /
 // 达门槛并拷进正式库
 enum class Adopt : uint8_t { Absent,

@@ -201,7 +201,7 @@ struct PairDef {
 inline constexpr PairDef kPairDefs[kPairLines] = {{"", "净", " 净"}, {"_ideal", "毛", " 毛"}};
 inline std::string line_id(const LinesRow &r, int l) { return r.id + kPairDefs[l].id; }
 // 行 id 的两条线待在主图例里回默认显隐 (行刚选中 / 读回的选中)
-inline void reveal(LinesState &ui, const std::string &id) {
+inline void reveal(TabLinesState &ui, const std::string &id) {
   for (const PairDef &p : kPairDefs)
     ui.reveal.insert(id + p.id);
 }
@@ -230,9 +230,9 @@ inline ImVec4 row_color(const LinesDerived &d, int i, int l) {
 inline std::string yi_text(double y, bool sign = false) { return base::money(1e8 * y, sign); }
 
 // 页 page 的行选中 (按页表的选中方式; NAV / FLOW 同一份)
-inline bool picked(const LinesState &ui, int page, const LinesRow &r) { return ui.pick.rows[kPageDefs[page].pick].contains(r.id); }
+inline bool picked(const TabLinesState &ui, int page, const LinesRow &r) { return ui.pick.rows[kPageDefs[page].pick].contains(r.id); }
 // 页 page 选中的行号, 按画层 (for_each_layer; 主图 / 日内栏 / FLOW 图同一序; 自选组只引别组的行, 不重)
-inline std::vector<int> picks(const LinesState &ui, int page, const LinesDerived &d) {
+inline std::vector<int> picks(const TabLinesState &ui, int page, const LinesDerived &d) {
   std::vector<int> o;
   for_each_layer([&](int g) {
     for (const int i : d.group[g])
@@ -252,7 +252,7 @@ inline void row_tip(const LinesRow &r) {
 
 // ---- 一帧的上下文 (TabLines 每帧建一份; 主图 / 区间条 / CTA / 右表各入口同收它) ----
 struct LinesCtx {
-  LinesState &ui;
+  TabLinesState &ui;
   int page;                             // LinesPage
   const PageDef &pd;                    // = kPageDefs[page]
   const LinesDerived &d;                // = ui.der.val
@@ -270,23 +270,23 @@ struct LinesCtx {
 
 // ---- 图 (lines/Plot.cpp) ----
 // 页 page 的默认区间 = 页表的默认档 (PageDef::span); 日轴空 → 空段
-LinesRange DefaultLinesRange(int page, const std::vector<base::Ymd> &dates);
+LinesRange default_lines_range(int page, const std::vector<base::Ymd> &dates);
 // 主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点), VAL / MARGIN → 标的的理想线 + 页的估值口集 band;
 //   内容 / 显隐变 → 重新 fit; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 (+ 价格库在做);
 //   NAV 横轴为美股 / 24h (ui.overlay.clock, 与日内栏同一份) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk)
-void RenderLinesPlot(const LinesCtx &c, const ImVec2 &size);
+void render_lines_plot(const LinesCtx &c, const ImVec2 &size);
 // 区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]
-void RenderLinesRange(const LinesCtx &c, const ImVec2 &size);
+void render_lines_range(const LinesCtx &c, const ImVec2 &size);
 // 一口 band 进 item lb (当前图当前 y 轴; x = 各点横坐标, 同 bd 点数): 色块 c ∈ [0, valroll::kBandQ]: 0 = 最下档以下 (到图底), valroll::kBandQ = 最上档以上 (到图顶),
 // 其余 = 相邻两档之间 (下绿 → 上红; 填色不进 fit) + valroll::kBandQ 条档线 (中位档加粗; 线宽 × hw). VAL / MARGIN 主图 / CTA 价格图同一画法
-void PlotBand(const char *lb, const BandLines &bd, const double *x, float hw = 1.0f);
+void plot_band_lines(const char *lb, const BandLines &bd, const double *x, float hw = 1.0f);
 
 // ---- CTA 页 (lines/Cta.cpp) ----
 // 标的 (pin) / 设定 / 费率变 → 发请求; 画三图 + 区间条 (plots) + 其右中栏 (panel, 同高: 设定 + 光标处参数 + 指标)
-void RenderLinesCta(const LinesCtx &c, const ImVec2 &plots, const ImVec2 &panel);
+void render_lines_cta(const LinesCtx &c, const ImVec2 &plots, const ImVec2 &panel);
 
 // ---- 右表 (lines/Sheet.cpp) ----
 // 右图例 (各页同一条, 按页表; 占满当前区域): 类别条 + 页件 + 表 (名 + 页的段)
-void RenderLinesSheet(const LinesCtx &c);
+void render_lines_sheet(const LinesCtx &c);
 
 } // namespace market::gui

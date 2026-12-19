@@ -22,7 +22,7 @@ namespace features::gui {
 // 作用域条
 // ============================================================================
 
-void RenderScope(state::SharedData &data) {
+void render_scope(state::SharedData &data) {
   Feature &feature = data.feature;
   Feature::Selection &sel = feature.selection;
   ImGui::TextColored(kit::theme::kAcc, "1. 范围");
@@ -54,7 +54,7 @@ void RenderScope(state::SharedData &data) {
   ImGui::SameLine();
   ImGui::SetNextItemWidth(kit::em(5.0f));
   if (ImGui::BeginCombo("##tier", tier_name(sel.tier))) {
-    for (const TierId t : TIER_ORDER)
+    for (const TierId t : kTierOrder)
       if (ImGui::Selectable(tier_name(t), sel.tier == t) && sel.tier != t) {
         sel.clear_filters(); // 换档 = 换字段表: 过滤作废
         sel.tier = t;
@@ -75,7 +75,7 @@ void RenderScope(state::SharedData &data) {
     return std::string(label);
   };
   if (ImGui::BeginCombo("##level", level_label(static_cast<size_t>(sel.selected_level)).c_str())) {
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
       if (!has_level(sel.tier, lvl))
         continue;
       if (ImGui::Selectable(level_label(lvl).c_str(), sel.selected_level == static_cast<int>(lvl)))
@@ -90,7 +90,7 @@ void RenderScope(state::SharedData &data) {
 // 状态面
 // ============================================================================
 
-int RenderStreamControl(const base::Progress &st, bool can_compute, const char *unit) {
+int render_stream_control(const base::Progress &st, bool can_compute, const char *unit) {
   int action = 0;
   ImGui::BeginDisabled(st.busy() || !can_compute);
   if (kit::primary("重算", kit::btn_size()))
@@ -102,13 +102,13 @@ int RenderStreamControl(const base::Progress &st, bool can_compute, const char *
     action = -1;
   ImGui::EndDisabled();
   ImGui::SameLine(0, kit::em(1.0f));
-  kit::TextPhase(st.phase.load(std::memory_order_acquire));
+  kit::text_phase(st.phase.load(std::memory_order_acquire));
   ImGui::SameLine(0, 0);
   ImGui::Text(" (%s %zu/%zu)", unit, st.done.load(std::memory_order_relaxed), st.total.load(std::memory_order_relaxed));
   return action;
 }
 
-std::string ColLabel(const state::SharedData &data, const ColRef &c) {
+std::string col_label(const state::SharedData &data, const ColRef &c) {
   return std::string(data.feature.meta(c).code) + "  (" + store::lib_name(c.lib) + " " + level_name(c.level) + ")";
 }
 
@@ -116,13 +116,13 @@ std::string ColLabel(const state::SharedData &data, const ColRef &c) {
 // 值账目
 // ============================================================================
 
-ImVec4 GetMinMaxColor(float val) {
+ImVec4 min_max_color(float val) {
   if (val > 100.0f || val < -100.0f)
     return kit::theme::kBad;
   return kit::theme::kOk;
 }
 
-ImVec4 GetZeroPctColor(float pct) {
+ImVec4 zero_pct_color(float pct) {
   if (pct >= 10.0f)
     return kit::theme::kBad;
   if (pct >= 5.0f)
@@ -130,7 +130,7 @@ ImVec4 GetZeroPctColor(float pct) {
   return kit::theme::kOk;
 }
 
-ImVec4 GetNanInfPctColor(float pct) {
+ImVec4 nan_inf_pct_color(float pct) {
   if (pct >= 1.0f)
     return kit::theme::kBad;
   if (pct > 0.0f)
@@ -138,7 +138,7 @@ ImVec4 GetNanInfPctColor(float pct) {
   return kit::theme::kOk;
 }
 
-void RenderIntegrity(const Integrity &it) {
+void render_integrity(const Integrity &it) {
   auto item = [](const char *name, size_t n, const ImVec4 &color, float pct) {
     ImGui::Text("%s: %zu (", name, n);
     ImGui::SameLine(0, 0);
@@ -148,11 +148,11 @@ void RenderIntegrity(const Integrity &it) {
     ImGui::SameLine();
   };
   const float invalid_pct = it.invalid_pct(), zero_pct = it.zero_pct(), nan_pct = it.nan_pct(), inf_pct = it.inf_pct();
-  item("无效", it.n_invalid(), GetNanInfPctColor(invalid_pct), invalid_pct);
-  item("零", it.n_zero, GetZeroPctColor(zero_pct), zero_pct);
-  item("NaN", it.n_nan, GetNanInfPctColor(nan_pct), nan_pct);
-  item("+Inf", it.n_pos_inf, GetNanInfPctColor(inf_pct), inf_pct);
-  item("-Inf", it.n_neg_inf, GetNanInfPctColor(inf_pct), inf_pct);
+  item("无效", it.n_invalid(), nan_inf_pct_color(invalid_pct), invalid_pct);
+  item("零", it.n_zero, zero_pct_color(zero_pct), zero_pct);
+  item("NaN", it.n_nan, nan_inf_pct_color(nan_pct), nan_pct);
+  item("+Inf", it.n_pos_inf, nan_inf_pct_color(inf_pct), inf_pct);
+  item("-Inf", it.n_neg_inf, nan_inf_pct_color(inf_pct), inf_pct);
 
   // 无有效样本时 min/max 恒为 ±inf, 显示 --
   if (it.n_valid == 0) {
@@ -161,18 +161,18 @@ void RenderIntegrity(const Integrity &it) {
   }
   ImGui::Text("最小 ");
   ImGui::SameLine(0, 0);
-  ImGui::TextColored(GetMinMaxColor(it.val_min), "%.2f", it.val_min);
+  ImGui::TextColored(min_max_color(it.val_min), "%.2f", it.val_min);
   ImGui::SameLine();
   ImGui::Text("最大 ");
   ImGui::SameLine(0, 0);
-  ImGui::TextColored(GetMinMaxColor(it.val_max), "%.2f", it.val_max);
+  ImGui::TextColored(min_max_color(it.val_max), "%.2f", it.val_max);
 }
 
 // ============================================================================
 // 绘图
 // ============================================================================
 
-void PlotHighlightLine(const float *x, const float *y, size_t n) {
+void plot_highlight_line(const float *x, const float *y, size_t n) {
   ImPlot::PushStyleVar(ImPlotStyleVar_LineWeight, 5.0f);
   ImPlot::SetNextLineStyle(kit::theme::kHi, 1.0f);
   ImPlot::PlotLine("##hl_outline", x, y, static_cast<int>(n));

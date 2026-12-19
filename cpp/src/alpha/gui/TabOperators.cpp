@@ -5,7 +5,7 @@
 #include "factor/GpuRun.hpp" // device_name: GPU 型号显示
 #include "kit/Latex.hpp"     // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 #include "kit/Sheet.hpp"     // sheet_sort / sheet_order: 表头排序
-#include "kit/Task.hpp"      // StatusColor: 全局色表, 行状态着色不自配颜色
+#include "kit/Task.hpp"      // status_color: 全局色表, 行状态着色不自配颜色
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
@@ -137,7 +137,7 @@ const char *kern_name(factor::Kern k) {
 // chk = nullptr 表示该列无对拍 (stream 列)
 void render_time_cell(const app::OperatorRow &r, double ms, const factor::check::Diff *chk, bool slower) {
   if (r.status != app::RowState::Done) {
-    ImGui::TextColored(kit::StatusColor(r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted),
+    ImGui::TextColored(kit::status_color(r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted),
                        "%s", r.status == app::RowState::Running ? "running" : "…");
     return;
   }
@@ -146,12 +146,12 @@ void render_time_cell(const app::OperatorRow &r, double ms, const factor::check:
     return;
   }
   if (chk && !chk->ok()) {
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "FAIL mask %d val %d/%d Δ=%.2g", chk->mask_bad,
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "FAIL mask %d val %d/%d Δ=%.2g", chk->mask_bad,
                        chk->val_bad, chk->compared, chk->worst);
     return;
   }
   if (slower)
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "%.3f", ms);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "%.3f", ms);
   else
     ImGui::Text("%.3f", ms);
 }
@@ -178,7 +178,7 @@ void row_tooltip(const app::OperatorRow &r) {
 
 } // namespace
 
-int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
+int render_tab_operators(app::OperatorsService &svc, TabOperatorsState &ui) {
   int action = 0;
   const base::Phase st = svc.phase.load(std::memory_order_acquire);
   const bool running = svc.busy();
@@ -246,17 +246,17 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
   case base::Phase::Idle:
   case base::Phase::Scanning:
   case base::Phase::Loading:
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Muted), "idle");
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "idle");
     break;
   case base::Phase::Running:
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Busy), "running %d/%d", done, total);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "running %d/%d", done, total);
     break;
   case base::Phase::Done:
-    ImGui::TextColored(kit::StatusColor(failed ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Ready), "done %d/%d, %d FAIL",
+    ImGui::TextColored(kit::status_color(failed ? state::TaskStatus::Kind::Error : state::TaskStatus::Kind::Ready), "done %d/%d, %d FAIL",
                        done, total, failed);
     break;
   case base::Phase::Cancelled:
-    ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "cancelled %d/%d", done, total);
     break;
   }
   ImGui::SameLine();
@@ -493,10 +493,10 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
       ImGui::TableSetColumnIndex(0);
       ImGui::TextDisabled("%d", idx); // 全局 idx = operators.json 的 idx (评估算子在前, 之后 = OpTable 表序)
       ImGui::TableSetColumnIndex(1);
-      ImGui::TextColored(kit::StatusColor(r.status == app::RowState::Done
-                                              ? ((r.cpu_chk.ok() && (r.gpu_ms < 0 || r.gpu_chk.ok())) ? state::TaskStatus::Kind::Ready
-                                                                                                      : state::TaskStatus::Kind::Error)
-                                              : (r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted)),
+      ImGui::TextColored(kit::status_color(r.status == app::RowState::Done
+                                               ? ((r.cpu_chk.ok() && (r.gpu_ms < 0 || r.gpu_chk.ok())) ? state::TaskStatus::Kind::Ready
+                                                                                                       : state::TaskStatus::Kind::Error)
+                                               : (r.status == app::RowState::Running ? state::TaskStatus::Kind::Busy : state::TaskStatus::Kind::Muted)),
                          "%s", r.e_name);
       if (ImGui::IsItemHovered())
         row_tooltip(r);
@@ -520,20 +520,20 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
       ImGui::TableSetColumnIndex(9);
       render_time_cell(r, r.gpu_ms, &r.gpu_chk, r.gpu_ms > r.cpu_ms);
       ImGui::TableSetColumnIndex(10);
-      if (tex::TeXRender *render = kit::latex::Get(s_operand[idx].c_str(), kFormulaTextSize))
-        kit::latex::Draw(render, ImGui::GetTextLineHeight());
+      if (tex::TeXRender *render = kit::latex::get(s_operand[idx].c_str(), kFormulaTextSize))
+        kit::latex::draw(render, ImGui::GetTextLineHeight());
       else
         ImGui::TextUnformatted(s_operand[idx].c_str()); // 解析失败回退原文
       ImGui::TableSetColumnIndex(11);
-      if (tex::TeXRender *render = kit::latex::Get(factor::dom_tex(r.out), kFormulaTextSize))
-        kit::latex::Draw(render, ImGui::GetTextLineHeight());
+      if (tex::TeXRender *render = kit::latex::get(factor::dom_tex(r.out), kFormulaTextSize))
+        kit::latex::draw(render, ImGui::GetTextLineHeight());
       else
         ImGui::TextUnformatted(factor::dom_name(r.out)); // 解析失败回退枚举名
       if (ImGui::IsItemHovered())
         kit::tip("%s", factor::dom_name(r.out));
       ImGui::TableSetColumnIndex(12);
-      if (tex::TeXRender *render = kit::latex::Get(r.op, kFormulaTextSize))
-        kit::latex::Draw(render, ImGui::GetTextLineHeight());
+      if (tex::TeXRender *render = kit::latex::get(r.op, kFormulaTextSize))
+        kit::latex::draw(render, ImGui::GetTextLineHeight());
       else
         ImGui::TextUnformatted(r.op); // 解析失败回退原文
       ImGui::TableSetColumnIndex(13);
@@ -549,7 +549,7 @@ int RenderTabOperators(app::OperatorsService &svc, OperatorsUIState &ui) {
 }
 
 // ============================================================================
-// 算子表落地 JSON (对仗 TabTable.cpp SaveFeatureTableJson: 手写外层, 一行一算子, ordered_json 保键序 = 列序)
+// 算子表落地 JSON (对仗 TabTable.cpp save_feature_table_json: 手写外层, 一行一算子, ordered_json 保键序 = 列序)
 // ============================================================================
 
 namespace {
@@ -572,7 +572,7 @@ nlohmann::ordered_json diff_json(const factor::check::Diff &d) {
 
 } // namespace
 
-void SaveOperatorTableJson(app::OperatorsService &svc) {
+void save_operator_table_json(app::OperatorsService &svc) {
   using json = nlohmann::json;
 
   std::ostringstream file;
@@ -584,7 +584,7 @@ void SaveOperatorTableJson(app::OperatorsService &svc) {
     file << "{\n";
     file << " \"tensor\": {\"times\": " << cur.times << ", \"assets\": " << cur.A << "},\n";
     file << " \"gpu\": " << (gname ? json(gname).dump() : "false") << ",\n";
-    file << " \"status\": " << json(PhaseName(svc.phase.load())).dump() << ", \"done\": " << svc.done.load()
+    file << " \"status\": " << json(phase_name(svc.phase.load())).dump() << ", \"done\": " << svc.done.load()
          << ", \"total\": " << svc.total.load() << ", \"failed\": " << svc.failed() << ",\n";
     file << " \"tol\": {\"cpu_chk\": \"cpu 对 golden (OpTable 行 = stream; Search = Stat CPU + 分块 ≡ 整块; Stat 无): |Δ| ≤ 1e-5 + 1e-4·max(|a|,|b|), mask / 计数逐位相等\","
             " \"gpu_chk\": \"gpu 对 cpu: OpTable 行 |Δ| ≤ 1e-3 + 1e-3·max (CsNormRank / 三四阶矩单独放宽); 评估算子 |Δ| ≤ 1e-5 + 1e-4·max\"},\n";
@@ -720,7 +720,7 @@ bool load_row(const nlohmann::json &j, app::OperatorRow &dst) {
 
 } // namespace
 
-bool LoadOperatorTableJson(app::OperatorsService &svc, OperatorsUIState &ui) {
+bool load_operator_table_json(app::OperatorsService &svc, TabOperatorsState &ui) {
   assert(svc.phase.load() == base::Phase::Idle && "载入只在进页第一帧 (一轮都没跑过) 做");
   if (!disk::exists(disk::RunOperators))
     return false; // 没落过盘: 无文件可删, 调用方直接起算一轮
@@ -741,7 +741,7 @@ bool LoadOperatorTableJson(app::OperatorsService &svc, OperatorsUIState &ui) {
     const auto tit = j.find("tensor");
     if (tit == j.end() || !tit->is_object() || !disk::json_int(*tit, "times", req.times) || !disk::json_int(*tit, "assets", req.A))
       return false;
-    if (req.times < 2 * factor::kSegMax || req.times % factor::kSegMax != 0 || req.A < 2) // Request 的前置条件
+    if (req.times < 2 * factor::kSegMax || req.times % factor::kSegMax != 0 || req.A < 2) // request 的前置条件
       return false;
     const auto rit = j.find("rows");
     if (rit == j.end() || !rit->is_array() || rit->size() != svc.rows.size())
@@ -759,7 +759,7 @@ bool LoadOperatorTableJson(app::OperatorsService &svc, OperatorsUIState &ui) {
     disk::remove(disk::RunOperators); // 不完整 / 与当前 OpTable 不一致: 删掉, 调用方重算后落新的
     return false;
   }
-  svc.AdoptSnapshot(req, std::move(snap), failed);
+  svc.adopt_snapshot(req, std::move(snap), failed);
   ui.req.times = req.times, ui.req.A = req.A; // 页面参数跟上快照 (Run 默认按同一形状重跑)
   return true;
 }

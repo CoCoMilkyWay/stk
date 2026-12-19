@@ -1,4 +1,4 @@
-// view_stock — 看个股: code / date / from / to / factor / exprs / rows → 一天 (当日 · 火花线 · 分段 · 逐行) / 多日 (火花线 · 逐日) → 版式; 展示的图见 ui/view_stock/ViewStock.cpp
+// view_stock — 看个股: code / date / from / to / factor / exprs / rows → 一天 (当日 · 火花线 · 分段 · 逐行) / 多日 (火花线 · 逐日) → 版式; 展示的图见 agent/gui/tools/view_stock/ViewStock.cpp
 #include "agent/app/tools/view_stock/ViewStock.hpp"
 #include "agent/app/Config.hpp"
 #include "agent/app/tools/Feed.hpp"
@@ -6,7 +6,7 @@
 
 namespace agent::app {
 
-using namespace look;
+using namespace stream;
 using json = nlohmann::ordered_json;
 
 namespace {
@@ -55,7 +55,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
   std::string err;
   int rk0_ = 0, rk1_ = 0;
   if (!c.str("rows").empty() && !rows_in("rows", c.str("rows"), env.ctx->clock, kStockRows, rk0_, rk1_, err))
-    return Fail(err, "rows 不成");
+    return fail(err, "rows 不成");
 
   int target_d = -1;
   const size_t S = static_cast<size_t>(seg);
@@ -105,7 +105,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
         }
       });
   if (rc != alpha::engine::Rc::Ok)
-    return Fail(err);
+    return fail(err);
 
   auto res = std::make_shared<StockRes>();
   StockRes &R = *res;
@@ -121,19 +121,19 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
     last = std::isfinite(close[q]) ? close[q] : last;
   }
   const auto vs = [&](double x) { return text::f2(x) + " (" + text::chg1(x / pre - 1.0) + ")"; };
-  R.pg.tensor("评估张量", {{"日", 1, date}, {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open)}, {"只", 1, code + "; 当日在池 " + std::to_string(in) + " / " + std::to_string(seg) + " 行"}});
+  R.pg.tensor("评估张量", {{"日", 1, date}, {"行", static_cast<double>(seg), rows_of(env.ctx->level, seg, env.ctx->open)}, {"只", 1, code + "; 当日在池 " + std::to_string(in) + " / " + std::to_string(seg) + " 行"}});
   expr_part(R.pg, has_fac, fac, feats);
-  R.pg.h3("走势").h4("当日").bullets({How({"涨跌对昨收", "开 = 首个有成交行的收盘"})});
+  R.pg.h3("走势").h4("当日").bullets({how_of({"涨跌对昨收", "开 = 首个有成交行的收盘"})});
   R.pg.table({{"昨收", "开", "高", "低", "收", "涨停 / 跌停", "成交额 万", "在池行"},
               {{text::f2(pre), first < 0 ? std::string("当日无成交") : vs(close[static_cast<size_t>(first)]) + (first < env.ctx->open ? " @竞价" : " @" + env.ctx->clock[static_cast<size_t>(first)]),
                 first < 0 ? "—" : vs(hi), first < 0 ? "—" : vs(lo), first < 0 ? "—" : vs(last), text::f2(lim_up) + " / " + text::f2(lim_dn), base::thou(asum / 1e4),
                 std::to_string(in) + " / " + std::to_string(seg)}}});
-  Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", close, text::f1), SparkRow("成交量", vol, vol_wan)}};
+  Tab sp{{"线", "火花线", "[最低, 最高]"}, {spark_row("收盘价", close, text::f1), spark_row("成交量", vol, vol_wan)}};
   if (has_fac)
-    sp.rows.push_back(SparkRow("因子分位", rank, rk));
+    sp.rows.push_back(spark_row("因子分位", rank, rk));
   for (size_t i = 0; i < fv.size(); ++i)
-    sp.rows.push_back(SparkRow("E" + str(i + 1), fv[i], text::num));
-  R.pg.h4("火花线").bullets({How({"竞价行 → 收盘行, 每行一字"})}).table(std::move(sp)).plot(0);
+    sp.rows.push_back(spark_row("E" + str(i + 1), fv[i], text::num));
+  R.pg.h4("火花线").bullets({how_of({"竞价行 → 收盘行, 每行一字"})}).table(std::move(sp)).plot(0);
 
   Tab pt{{"时段", "涨跌", "段内高", "段内低", "量占比"}, {}};
   if (has_fac)
@@ -168,7 +168,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
   if (has_fac)
     part_how.emplace_back("多 / 空行 = 段内落在 G20 / G1 的行数");
   part_how.emplace_back("持有期超额 = 段末行开仓到平仓的收益 − 同期池内均值");
-  R.pg.h4("分段").bullets({How(std::move(part_how))}).table(std::move(pt));
+  R.pg.h4("分段").bullets({how_of(std::move(part_how))}).table(std::move(pt));
   if (!c.str("rows").empty()) {
     Tab rt{{"行末", "收", "涨跌", "当日", "量", "额 万"}, {}};
     if (has_fac)
@@ -188,7 +188,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
         row.emplace_back(text::num(f[q]));
       rt.rows.push_back(std::move(row));
     }
-    R.pg.h4("逐行").bullets({How({"各行按行末时刻", "涨跌对上一行收盘, 当日对昨收; 额 万元"}), "时段 " + c.str("rows")}).table(std::move(rt));
+    R.pg.h4("逐行").bullets({how_of({"各行按行末时刻", "涨跌对上一行收盘, 当日对昨收; 额 万元"}), "时段 " + c.str("rows")}).table(std::move(rt));
   }
   R.ticks = env.ctx->clock, R.close = close, R.high = high, R.low = low, R.vol = vol, R.fv = fv;
   if (has_fac)
@@ -289,7 +289,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
         }
       });
   if (rc != alpha::engine::Rc::Ok)
-    return Fail(err);
+    return fail(err);
 
   auto res = std::make_shared<StockRes>();
   StockRes &R = *res;
@@ -307,15 +307,15 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
       se[j].push_back(j < r.fv.size() ? r.fv[j] : kNaN);
   }
   R.pg.tensor("评估张量", {{"日", static_cast<double>(n_days), a0 + " ~ " + a1},
-                           {"行", static_cast<double>(seg), RowsOf(env.ctx->level, seg, env.ctx->open) + "; 下面按日汇总"},
+                           {"行", static_cast<double>(seg), rows_of(env.ctx->level, seg, env.ctx->open) + "; 下面按日汇总"},
                            {"只", 1, code + "; " + (in_days == n_days ? std::to_string(n_days) + " 日都在池" : "在池 " + std::to_string(in_days) + " / " + std::to_string(n_days) + " 日")}});
   expr_part(R.pg, has_fac, fac, feats);
-  Tab sp{{"线", "火花线", "[最低, 最高]"}, {SparkRow("收盘价", sc, text::f1), SparkRow("当日涨跌", sg, text::chg1)}};
+  Tab sp{{"线", "火花线", "[最低, 最高]"}, {spark_row("收盘价", sc, text::f1), spark_row("当日涨跌", sg, text::chg1)}};
   if (has_fac)
-    sp.rows.push_back(SparkRow(seg > 1 ? "因子日均分位" : "因子分位", sf, rk));
+    sp.rows.push_back(spark_row(seg > 1 ? "因子日均分位" : "因子分位", sf, rk));
   for (size_t j = 0; j < se.size(); ++j)
-    sp.rows.push_back(SparkRow("E" + str(j + 1) + " 收盘值", se[j], text::num));
-  R.pg.h3("走势").h4("火花线").bullets({How({"每日一字"})}).table(std::move(sp)).plot(0);
+    sp.rows.push_back(spark_row("E" + str(j + 1) + " 收盘值", se[j], text::num));
+  R.pg.h3("走势").h4("火花线").bullets({how_of({"每日一字"})}).table(std::move(sp)).plot(0);
   Tab t{{"日期", "涨跌", "振幅", "成交额 万", "在池行"}, {}};
   if (has_fac) { // 日层每天一行, 日均分位即收盘分位, 只列一列
     t.head.push_back(seg > 1 ? "因子日均分位" : "因子分位");
@@ -345,7 +345,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
   if (has_fac)
     day_how.emplace_back("多 / 空行 = 当日落在 G20 / G1 的行数");
   day_how.emplace_back("收盘开仓超额 = 收盘行开仓到平仓的收益 − 同期池内均值");
-  R.pg.h4("逐日").bullets({How(std::move(day_how))}).table(std::move(t));
+  R.pg.h4("逐日").bullets({how_of(std::move(day_how))}).table(std::move(t));
   R.close = sc, R.fv = se;
   if (has_fac)
     R.rank = sf;
@@ -376,30 +376,31 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
 } // namespace
 
 // 先定模式 (给不给 date) 并查它的参数, 再取两种模式共用的输入, 最后分派
-ResPtr ViewStock(const Call &c, Bay &bay) {
+ResPtr run_view_stock(const Call &c, Bay &bay) {
   const bool day = !c.str("date").empty();
   if (day && !(c.str("from").empty() && c.str("to").empty()))
-    return Fail("date: 给了 date 看那一天, 不给 from / to (看多日不给 date)", "date 与 from / to 不同给");
+    return fail("date: 给了 date 看那一天, 不给 from / to (看多日不给 date)", "date 与 from / to 不同给");
   if (day && bay.env.fsc.ft->seg == 1)
-    return Fail("date: 日层每天只有一行, 不给 date (看多日)", "日层不看一天");
+    return fail("date: 日层每天只有一行, 不给 date (看多日)", "日层不看一天");
   if (!day && !c.str("rows").empty())
-    return Fail("rows: 只在给了 date 时用 (看那一天的逐行)", "rows 只在一天模式用");
+    return fail("rows: 只在给了 date 时用 (看那一天的逐行)", "rows 只在一天模式用");
   if (!day && (c.str("from").empty() || c.str("to").empty()))
-    return Fail("from / to: 多日模式 (不给 date) 须同给 from 与 to; 看一天给 date", "多日没给全 from / to");
+    return fail("from / to: 多日模式 (不给 date) 须同给 from 与 to; 看一天给 date", "多日没给全 from / to");
   std::string err;
   if (day ? !date_arg_ok(c, "date", err) : !date_arg_ok(c, "from", err) || !date_arg_ok(c, "to", err))
-    return Fail(err, "日期写法不对");
+    return fail(err, "日期写法不对");
   Stock st;
   if (!resolve_code(c.str("code"), bay.env, st.code, st.asset_id, err))
-    return Fail(err, "code " + c.str("code") + " 不在池轴里");
+    return fail(err, "code " + c.str("code") + " 不在池轴里");
   st.has_fac = !c.str("factor").empty();
   if (st.has_fac && !resolve_factor(c.str("factor"), bay.env, st.fac, err))
-    return Fail(err, st.fac.why);
+    return fail(err, st.fac.why);
   resolve_feats(c.strs("exprs"), bay.env, st.feats);
   return day ? st.one_day(c, bay) : st.many_days(c, bay);
 }
 
-Draw SampleStockDay(Feed &p) {
+template <>
+Draw sample<Mode::StockDay>(Feed &p) {
   const Spot s = p.spot(false);
   json j = {{"code", s.code}, {"date", s.day}, {"factor", p.factor()}, {"exprs", p.leaves(1)}};
   if (p.ctx.seg > 1)
@@ -407,11 +408,13 @@ Draw SampleStockDay(Feed &p) {
   return {.tool = Tool::ViewStock, .args = std::move(j)};
 }
 
-Draw SampleStockDays(Feed &p) {
+template <>
+Draw sample<Mode::StockDays>(Feed &p) {
   const auto [a, b] = p.span(8, 12);
   return {.tool = Tool::ViewStock, .args = {{"code", p.code()}, {"from", a}, {"to", b}, {"factor", p.factor()}}};
 }
 
-Draw SampleStockFail(Feed &p) { return {.tool = Tool::ViewStock, .args = {{"code", "000000.SZ"}, {"date", p.day()}}}; }
+template <>
+Draw sample<Mode::StockFail>(Feed &p) { return {.tool = Tool::ViewStock, .args = {{"code", "000000.SZ"}, {"date", p.day()}}}; }
 
 } // namespace agent::app

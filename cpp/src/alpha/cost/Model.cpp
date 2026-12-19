@@ -1,7 +1,7 @@
 #include "alpha/cost/Model.hpp"
 #include "base/Epoch.hpp"
 #include "disk/Json.hpp"
-#include "features/TimeIndex.hpp" // L_sec_to_Clock
+#include "features/TimeIndex.hpp" // L_sec_to_clock
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
 #include "math/Stat.hpp"
@@ -144,7 +144,7 @@ namespace {
 bool pos(double v) { return std::isfinite(v) && v > 0; }
 } // namespace
 
-double tod_of(std::size_t sec) { return std::min(rule::aclock::fold(features::L_sec_to_Clock(sec), rule::aclock::kAmOpen) / 60.0, kTodEnd); }
+double tod_of(std::size_t sec) { return std::min(rule::aclock::fold(features::L_sec_to_clock(sec), rule::aclock::kAmOpen) / 60.0, kTodEnd); }
 
 bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {
   const double amt1 = std::expm1(static_cast<double>(c[0])), adv = std::expm1(static_cast<double>(c[1])), hl = c[2], mcap = static_cast<double>(c[3]) * c[4] * 1e8;

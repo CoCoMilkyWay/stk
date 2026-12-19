@@ -32,7 +32,7 @@ namespace features::cs {
 
 namespace {
 
-constexpr int SW2021_L1_COUNT = 32; // 0=未知 (独立组), 1..31
+constexpr int kSw2021L1Count = 32; // 0=未知 (独立组), 1..31
 
 inline float nanf_() { return std::nanf(""); }
 
@@ -199,8 +199,8 @@ void pct_rank(float *x, std::size_t n) {
 //   y/logmc 任一 NaN, 或 industry 越界 → 该样本不参与, 残差留 NaN (下游均值填充).
 void neutralize(float *y, const float *logmc, const float *industry,
                 std::size_t n) {
-  constexpr int K = SW2021_L1_COUNT;
-  std::array<double, SW2021_L1_COUNT> sy{}, sl{}, cnt{};
+  constexpr int K = kSw2021L1Count;
+  std::array<double, kSw2021L1Count> sy{}, sl{}, cnt{};
   for (std::size_t a = 0; a < n; ++a) {
     if (!std::isfinite(y[a]) || !std::isfinite(logmc[a]))
       continue;
@@ -211,7 +211,7 @@ void neutralize(float *y, const float *logmc, const float *industry,
     sl[static_cast<std::size_t>(id)] += static_cast<double>(logmc[a]);
     cnt[static_cast<std::size_t>(id)] += 1.0;
   }
-  std::array<float, SW2021_L1_COUNT> my{}, ml{};
+  std::array<float, kSw2021L1Count> my{}, ml{};
   for (int i = 0; i < K; ++i) {
     if (cnt[static_cast<std::size_t>(i)] > 0.0) {
       my[static_cast<std::size_t>(i)] = static_cast<float>(sy[static_cast<std::size_t>(i)] / cnt[static_cast<std::size_t>(i)]);
@@ -405,7 +405,7 @@ constexpr Row make_row() { return Row{{CS_METHODS(CS_ROW_ONE)}}; }
 constexpr Row kTable[kNumTf] = {CS_TFS(CS_TABLE_ROW)};
 #undef CS_TABLE_ROW
 
-static_assert(std::size(TF_NAMES) == kNumTf && std::size(METHOD_NAMES) == kNumMethod);
+static_assert(std::size(kTfNames) == kNumTf && std::size(kMethodNames) == kNumMethod);
 
 } // anonymous namespace
 

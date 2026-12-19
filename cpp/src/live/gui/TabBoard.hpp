@@ -67,7 +67,7 @@ namespace live::gui {
 inline constexpr double kSlipOk = 10, kSlipHi = 20; // [万分之一]
 inline constexpr float kFontScale = 0.85f;          // 左栏字号 / 基准字号
 
-struct BoardState {
+struct TabBoardState {
   std::string sel;                                   // 选中的代码 (行情图看它)
   bool fin = false;                                  // 持仓行买入走融资
   bool armed = false;                                // 解锁买卖
@@ -85,6 +85,6 @@ struct BoardState {
   kit::Fit pos_fit, acct_fit, plan_fit; // 持仓 / 账户 / 试算表
 };
 
-void RenderTabBoard(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, BoardState &st);
+void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, TabBoardState &st);
 
 } // namespace live::gui

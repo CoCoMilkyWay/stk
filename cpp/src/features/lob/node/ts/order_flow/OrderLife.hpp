@@ -26,28 +26,28 @@ namespace features::node {
 #define ORDERLIFE_ENUM(e, t) amt_##e##_bid_lt_##t, vol_##e##_bid_lt_##t, n_##e##_bid_lt_##t, amt_##e##_ask_lt_##t, vol_##e##_ask_lt_##t, n_##e##_ask_lt_##t,
 
 class OrderLife {
-  static constexpr size_t NT = 4, ND = 3;
-  static constexpr uint32_t TAU_MS[NT] = {1000u, 10000u, 60000u, 300000u}; // 升序
+  static constexpr size_t kNt = 4, kNd = 3;
+  static constexpr uint32_t kTauMs[kNt] = {1000u, 10000u, 60000u, 300000u}; // 升序
 
 public:
-  // 布局: 事件 (fill, cancel) 外层 × τ 中层 × 侧 × {amt, vol, n} 内层 —— y[((e·NT + k)·2 + s)·ND + d]; 其后 n_marketable ×2
+  // 布局: 事件 (fill, cancel) 外层 × τ 中层 × 侧 × {amt, vol, n} 内层 —— y[((e·kNt + k)·2 + s)·kNd + d]; 其后 n_marketable ×2
   enum Out : size_t { ORDERLIFE_TAUS(ORDERLIFE_ENUM, fill) ORDERLIFE_TAUS(ORDERLIFE_ENUM, cancel) n_marketable_bid,
                       n_marketable_ask,
                       kCount };
-  static_assert(n_marketable_bid == 2 * NT * 2 * ND && kCount == 2 * NT * 2 * ND + 2);
+  static_assert(n_marketable_bid == 2 * kNt * 2 * kNd && kCount == 2 * kNt * 2 * kNd + 2);
   float y[kCount] = {};
 
   explicit OrderLife(const TickData &td) : td_(td) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
-    if (lob.order_type == data::orders::OrderType::MAKER)
+    if (lob.order_type == data::orders::kMaker)
       return;
     const float v = static_cast<float>(lob.volume);
-    const size_t act = lob.order_dir == data::orders::OrderDirection::BID ? 0 : 1; // TAKER: 主动方侧; CANCEL: 被撤委托侧
+    const size_t act = lob.order_dir == data::orders::kBid ? 0 : 1; // TAKER: 主动方侧; CANCEL: 被撤委托侧
     const uint32_t now = ms_of(lob.hour, lob.minute, lob.second, lob.millisecond);
 
-    if (lob.order_type == data::orders::OrderType::TAKER) {
+    if (lob.order_type == data::orders::kTaker) {
       const size_t pas = 1 - act;
       if (ord_reliable(lob, pas))
         hit(bucket_[0][age_bucket(now, lob.ord_tick[pas])][pas], lob.price, v);
@@ -66,7 +66,7 @@ public:
       return;
     }
 
-    if (lob.order_type == data::orders::OrderType::CANCEL && ord_reliable(lob, act))
+    if (lob.order_type == data::orders::kCancel && ord_reliable(lob, act))
       hit(bucket_[1][age_bucket(now, lob.ord_tick[act])][act], lob.ord_price[act], v);
   }
 
@@ -74,10 +74,10 @@ public:
   inline void flush() {
     for (size_t e = 0; e < 2; ++e)
       for (size_t s = 0; s < 2; ++s) {
-        float run[ND] = {};
-        for (size_t k = 0; k < NT; ++k) {
-          float *o = &y[((e * NT + k) * 2 + s) * ND];
-          for (size_t d = 0; d < ND; ++d)
+        float run[kNd] = {};
+        for (size_t k = 0; k < kNt; ++k) {
+          float *o = &y[((e * kNt + k) * 2 + s) * kNd];
+          for (size_t d = 0; d < kNd; ++d)
             o[d] = run[d] += bucket_[e][k][s][d];
         }
       }
@@ -90,14 +90,14 @@ public:
 
 private:
   static inline uint32_t ms_of(uint32_t h, uint32_t m, uint32_t s, uint32_t ms10) { return h * 3600000u + m * 60000u + s * 1000u + ms10 * 10u; }
-  static inline void hit(float (&bk)[ND], float p, float v) { bk[0] += p * v, bk[1] += v, bk[2] += 1.0f; }
+  static inline void hit(float (&bk)[kNd], float p, float v) { bk[0] += p * v, bk[1] += v, bk[2] += 1.0f; }
 
-  // 首个 age < τ_k 的 k; 都不满足 = NT. 挂单时刻晚于事件时刻 (乱序修正后的迟到 MAKER 时间戳) → age 钳 0
+  // 首个 age < τ_k 的 k; 都不满足 = kNt. 挂单时刻晚于事件时刻 (乱序修正后的迟到 MAKER 时间戳) → age 钳 0
   static inline size_t age_bucket(uint32_t now, uint32_t tick) {
     const uint32_t t0 = ms_of(tick >> 24, (tick >> 16) & 0xFFu, (tick >> 8) & 0xFFu, tick & 0xFFu);
     const uint32_t age = now > t0 ? now - t0 : 0u;
     size_t k = 0;
-    while (k < NT && age >= TAU_MS[k])
+    while (k < kNt && age >= kTauMs[k])
       ++k;
     return k;
   }
@@ -111,7 +111,7 @@ private:
   }
 
   const TickData &td_;
-  float bucket_[2][NT + 1][2][ND] = {}; // [事件 fill/cancel][桶][侧][amt, vol, n]
+  float bucket_[2][kNt + 1][2][kNd] = {}; // [事件 fill/cancel][桶][侧][amt, vol, n]
   float mkt_[2] = {};
 };
 

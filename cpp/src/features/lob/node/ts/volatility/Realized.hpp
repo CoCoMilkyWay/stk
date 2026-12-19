@@ -30,20 +30,20 @@ public:
   static constexpr float kBp = 1e4f; // 收益量纲: 基点 (fp16 下 Σr² 在 ratio 量纲会落进次正规区)
 
 private:
-  static constexpr float ALPHA = 4.0f;               // 跳跃阈值倍数
-  static constexpr float BPV_TO_IV = 1.5707963f;     // μ₁⁻² = π/2
-  static constexpr uint32_t CONT_SECONDS = 4 * 3600; // 连续竞价秒数 (阈值归一用)
-  static constexpr uint32_t NO_CELL = 0xFFFFFFFFu;
-  static constexpr size_t NG = RetMoments::kCount + 4; // 每 Δ 口数
+  static constexpr float kAlpha = 4.0f;              // 跳跃阈值倍数
+  static constexpr float kBpvToIv = 1.5707963f;      // μ₁⁻² = π/2
+  static constexpr uint32_t kContSeconds = 4 * 3600; // 连续竞价秒数 (阈值归一用)
+  static constexpr uint32_t kNoCell = 0xFFFFFFFFu;
+  static constexpr size_t kNg = RetMoments::kCount + 4; // 每 Δ 口数
 
   template <uint32_t DELTA>
   struct Grid {
-    static constexpr uint32_t N_DAY = CONT_SECONDS / DELTA;
+    static constexpr uint32_t kNDay = kContSeconds / DELTA;
     // 跨分钟状态
     float p_prev = 0.0f;          // P_{c-1}: 最近已闭合格的收盘价 (0 = 尚无)
     float a1 = 0.0f, a2 = 0.0f;   // |r_{c-1}|, |r_{c-2}|
     float b1 = 0.0f, b2 = 0.0f;   // |r_{c-1}|^{2/3}, |r_{c-2}|^{2/3}
-    uint32_t last_cell = NO_CELL; // 最近已闭合格 (含)
+    uint32_t last_cell = kNoCell; // 最近已闭合格 (含)
     // 跨日: 阈值
     float theta = 0.0f; // 0 = 无前日 IV (首日)
     float day_bpv = 0.0f;
@@ -65,9 +65,9 @@ private:
     }
     // 闭合 (last_cell, upto]: 首格以 px 收 (对 p_prev 记收益), 其余无成交 → 零收益
     inline void close_upto(uint32_t upto, float px) {
-      if (upto == NO_CELL || (last_cell != NO_CELL && upto <= last_cell))
+      if (upto == kNoCell || (last_cell != kNoCell && upto <= last_cell))
         return;
-      const uint32_t first = last_cell == NO_CELL ? upto : last_cell + 1;
+      const uint32_t first = last_cell == kNoCell ? upto : last_cell + 1;
       if (p_prev > 0.0f)
         add(kBp * std::log(px / p_prev));
       p_prev = px;
@@ -83,13 +83,13 @@ private:
     }
     inline void on_trade(uint32_t t_sec, float px_last) {
       const uint32_t k = t_sec / DELTA;
-      if (last_cell == NO_CELL) [[unlikely]]
+      if (last_cell == kNoCell) [[unlikely]]
         last_cell = k > 0 ? k - 1 : 0; // 首笔: 从本格开始待闭合 (k=0 只在盘前钳零的脏数据出现)
       else if (k - 1 > last_cell)
         close_upto(k - 1, px_last);
     }
     inline void flush_minute(uint32_t minute_end_sec, float px_last) {
-      if (last_cell != NO_CELL)
+      if (last_cell != kNoCell)
         close_upto(minute_end_sec / DELTA - 1, px_last);
       day_bpv += bpv;
     }
@@ -99,17 +99,17 @@ private:
     }
     inline void reset_day() {
       // 前一日 IV → 今日跳跃阈值 (基点)
-      theta = day_bpv > 0.0f ? ALPHA * std::sqrt(BPV_TO_IV * day_bpv / static_cast<float>(N_DAY)) : 0.0f;
+      theta = day_bpv > 0.0f ? kAlpha * std::sqrt(kBpvToIv * day_bpv / static_cast<float>(kNDay)) : 0.0f;
       day_bpv = 0.0f;
       p_prev = 0.0f;
       a1 = a2 = b1 = b2 = 0.0f;
-      last_cell = NO_CELL;
+      last_cell = kNoCell;
       clear_minute();
     }
   };
 
 public:
-  // 布局: Δ 外层 × (RetMoments 7 口 + bpv, tpv, rv_bigup, rv_bigdn) 内层 —— y[g·NG + i]; 其后 path_len
+  // 布局: Δ 外层 × (RetMoments 7 口 + bpv, tpv, rv_bigup, rv_bigdn) 内层 —— y[g·kNg + i]; 其后 path_len
   enum Out : size_t {
     rv_3s,
     rv_up_3s,
@@ -136,7 +136,7 @@ public:
     path_len,
     kCount
   };
-  static_assert(rv_15s == NG && path_len == 2 * NG);
+  static_assert(rv_15s == kNg && path_len == 2 * kNg);
   float y[kCount] = {};
 
   Realized(const TickData &td, const MinuteData &md, const Port &taker_dlogp) : td_(td), md_(md), taker_dlogp_(taker_dlogp) {}

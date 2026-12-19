@@ -43,8 +43,8 @@ Day path_day(base::Ymd d, float ref, std::span<const double> v, const SlotBits &
 
 } // namespace
 
-Holding holding(live::account::Hold h) {
-  const AssetAxis &ax = asset_axis();
+Holding holding(live::nav::Hold h) {
+  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
   const size_t id = ax.find(code_ex(h.code, rule::exch_of(h.code)));
   return {std::move(h), id < ax.size() ? static_cast<uint32_t>(id) : Ref::kNone};
 }
@@ -82,7 +82,7 @@ Trades rebin(const Trades &t, int span) {
   return o;
 }
 
-live::account::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fee) {
+live::nav::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fee) {
   return {std::clamp(sec_slot(x.sec), 0, last), x.code, x.side * static_cast<double>(x.qty), x.price, -x.side * x.amount - live::fee(x.amount, x.side, fee)};
 }
 
@@ -105,7 +105,7 @@ double Equity::pnl(base::Ymd day, double idx, double ref, bool broker) const {
   return it != days.begin() && it->base > 0.0 && ref > 0.0 ? std::prev(it)->pnl + it->base * (idx / ref - 1.0) : it->pnl;
 }
 
-Day day_of(const live::account::Day &d, double nav0, double idx0, std::span<const live::account::Trade> trades, size_t n, const DayOf &of) {
+Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const live::nav::Trade> trades, size_t n, const DayOf &of) {
   assert(n >= 1 && n <= static_cast<size_t>(kSlots));
   std::array<float, kSlots> p;
   std::array<double, kSlots> idx;
@@ -120,7 +120,7 @@ Day day_of(const live::account::Day &d, double nav0, double idx0, std::span<cons
     return ps;
   };
   const std::span<double> is = std::span(idx).first(n);
-  live::account::intraday(d, nav0, idx0, trades, path, is);
+  live::nav::intraday(d, nav0, idx0, trades, path, is);
   return path_day(d.date, static_cast<float>(idx0), is, guess);
 }
 
@@ -133,19 +133,19 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   if (i0 == D)
     return o;
   // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)
-  const AssetAxis &ax = asset_axis();
+  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
   std::unordered_map<std::string, Series> held;
-  live::account::Closes px;
-  for (const std::string &s : live::account::securities(l.flows))
+  live::nav::Closes px;
+  for (const std::string &s : live::nav::securities(l.flows))
     if (const size_t id = ax.find(code_ex(s, rule::exch_of(s))); id < ax.size())
       if (Series se; minutes(static_cast<uint32_t>(id), i0, se)) {
         for (const Candle &c : se.daily)
           px[s][c.date] = c.close;
         held.emplace(s, std::move(se));
       }
-  const std::vector<live::account::Day> ds = live::account::replay(l.flows, cache.rate, std::vector<base::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), px, in.spot);
+  const std::vector<live::nav::Day> ds = live::nav::replay(l.flows, cache.rate, std::vector<base::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), px, in.spot);
   assert(ds.size() == D - i0 && "账户回放: 日数与日脊不符");
-  std::map<base::Ymd, std::vector<live::account::Trade>> trades; // 日 → 该日的历史成交 (回推用)
+  std::map<base::Ymd, std::vector<live::nav::Trade>> trades; // 日 → 该日的历史成交 (回推用)
   Trades marks;
   for (const live::Deal &x : l.deals)
     if (x.date >= ds.front().date && x.date <= ds.back().date) {
@@ -160,7 +160,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   std::array<double, kSlots> flat; // 首日: 平于首日指数
   flat.fill(ds.front().index);
   for (size_t k = 0; k < ds.size(); ++k) {
-    const live::account::Day &d = ds[k];
+    const live::nav::Day &d = ds[k];
     const auto of = [&](const std::string &code) -> const Day * {
       const auto it = held.find(code);
       if (it == held.end())
@@ -173,7 +173,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
       return &at;
     };
     const auto t = trades.find(d.date);
-    const std::span<const live::account::Trade> ts = t != trades.end() ? std::span<const live::account::Trade>(t->second) : std::span<const live::account::Trade>{};
+    const std::span<const live::nav::Trade> ts = t != trades.end() ? std::span<const live::nav::Trade>(t->second) : std::span<const live::nav::Trade>{};
     const Day y = k > 0 ? day_of(d, ds[k - 1].nav, ds[k - 1].index, ts, static_cast<size_t>(kSlots), of) : path_day(d.date, 1.f, flat);
     Packed &m = (*block)[k];
     se->daily.push_back(y.candle), se->adj.push_back(1.0);
@@ -181,7 +181,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   }
   se->hold = {block};
   auto eq = std::make_shared<Equity>();
-  eq->nav = ds.back().nav, eq->after = live::account::flow_after(l.flows, ds.back().date);
+  eq->nav = ds.back().nav, eq->after = live::nav::flow_after(l.flows, ds.back().date);
   eq->days.reserve(ds.size());
   double pnl = 0;
   for (size_t k = 0; k < ds.size(); ++k) {
@@ -190,7 +190,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     eq->days.push_back({ds[k].date, k > 0 ? fund_base(ds[k - 1].nav, ds[k].flow) : 0.0, pnl});
     eq->in += ds[k].flow;
   }
-  for (const live::account::Hold &h : ds.back().hold)
+  for (const live::nav::Hold &h : ds.back().hold)
     eq->hold.push_back(holding(h));
   eq->trades = rebin(marks, 1);
   se->through = dates.back();
@@ -201,12 +201,12 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
 
 void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Today &y, const rule::Fee &fee, Day &out) {
   const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
-  live::account::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<live::account::Hold>(h.list.begin(), h.list.end())};
+  live::nav::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<live::nav::Hold>(h.list.begin(), h.list.end())};
   std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)
   for (const Holding &x : h.list)
     if (x.id != Ref::kNone)
       id.emplace(x.code, x.id);
-  std::vector<live::account::Trade> trades; // 今日成交 → 日内回推 (槽至多到此刻的槽)
+  std::vector<live::nav::Trade> trades; // 今日成交 → 日内回推 (槽至多到此刻的槽)
   if (h.broker && f)
     for (const live::Fill &x : f->rows) {
       trades.push_back(trade_of(x, static_cast<int>(n) - 1, fee));

@@ -61,7 +61,7 @@ struct Output::Impl : Drill {
     const Draw d = sample(m);
     Call c;
     std::vector<std::string> errs;
-    [[maybe_unused]] const bool ok = CallOf(d.tool, d.args, "args", c, errs);
+    [[maybe_unused]] const bool ok = call_of(d.tool, d.args, "args", c, errs);
     assert(ok && "随机输入须过参数表");
     args[m] = call_json(d.tool, d.args);
     got[m] = timeline.size();
@@ -71,7 +71,7 @@ struct Output::Impl : Drill {
   void write() {
     const std::filesystem::path root = disk::path(disk::RunAgentTools, {});
     std::filesystem::remove_all(root);
-    text::write_file(root / "tools.md", "# Agent 工具\n\n" + ToolsTable(true, true));
+    text::write_file(root / "tools.md", "# Agent 工具\n\n" + tools_table(true, true));
     for (const Box b : kVals<Box>) {
       const std::filesystem::path dir = root / def(b).id;
       Tab t{{"文件", "模式", "内容"}, {}};
@@ -92,17 +92,17 @@ struct Output::Impl : Drill {
         } else if (const Act &a = *timeline[*i].act; a.out.mode != m) {
           body = "(本作用域造不出这个模式: 随机输入 `" + args[m] + "` 落成了" + def(*a.out.mode).cn + ")\n";
         } else {
-          body = ResultText(a, static_cast<int>(*i) + 1);
+          body = result_text(a, static_cast<int>(*i) + 1);
           body.pop_back(); // 末尾的空行只在消息里隔开下一节
           calls += "- `" + std::string(name) + "`: `" + args[m] + "`\n";
           if (md.fold)
-            fold += (fold.empty() ? "" : "\n") + FoldText(a, static_cast<int>(*i) + 1) + "\n";
+            fold += (fold.empty() ? "" : "\n") + fold_text(a, static_cast<int>(*i) + 1) + "\n";
         }
         text::write_file(dir / name, body);
       }
       Page pg;
       pg.table(std::move(t));
-      text::write_file(dir / "README.md", BoxDoc(b) + "\n## 示例返回\n\n" + pg.text() + "\n调用:\n" + calls);
+      text::write_file(dir / "README.md", box_doc(b) + "\n## 示例返回\n\n" + pg.text() + "\n调用:\n" + calls);
     }
     msg = "已写到 " + root.string();
   }
@@ -121,7 +121,7 @@ void Output::start(const state::SharedData &data, const Scope &sc, const Gate &g
   o.queue.clear();
   for (const bool first : {true, false})
     for (const Mode m : kVals<Mode>)
-      if (Sampled(m) && def(m).kind != Kind::Help && (def(m).box() == Box::EvalFactor) == first)
+      if (sampled(m) && def(m).kind != Kind::Help && (def(m).box() == Box::EvalFactor) == first)
         o.queue.push_back(m);
 }
 
@@ -131,7 +131,7 @@ void Output::update() {
     return;
   o.pump_act();
   if (o.asking()) {
-    AutoAnswer(As<Tool::AskHuman>(*o.timeline.back().act)->asked);
+    auto_answer(as<Tool::AskHuman>(*o.timeline.back().act)->asked);
     o.answer_act();
   }
   if (o.busy())

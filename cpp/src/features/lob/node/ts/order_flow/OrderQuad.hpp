@@ -38,18 +38,18 @@ namespace features::node {
 #define ORDERQUAD_ENUM(aq, b) amt_od_##aq##_##b, vol_od_##aq##_##b, n_od_##aq##_##b,
 
 class OrderQuad {
-  static constexpr size_t NFIX = 3, NQ = 6, NB = NFIX + NQ, N_DAYS = 5, ND = 3;
-  static constexpr float FIX[NFIX] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
-  static constexpr float PROBS[NQ] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
+  static constexpr size_t kNfix = 3, kNq = 6, kNb = kNfix + kNq, kNDays = 5, kNd = 3;
+  static constexpr float kFix[kNfix] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
+  static constexpr float kProbs[kNq] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
 
 public:
-  // 布局: 主动侧 外层 (bid, ask) × 象限 (bb, bs, sb, ss) × 阈值槽 × {amt, vol, n} 内层 —— y[((act·4 + quad)·NB + j)·ND + d]
+  // 布局: 主动侧 外层 (bid, ask) × 象限 (bb, bs, sb, ss) × 阈值槽 × {amt, vol, n} 内层 —— y[((act·4 + quad)·kNb + j)·kNd + d]
   enum Out : size_t { ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_bb) ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_bs) ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_sb) ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_ss)
                           ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_bb) ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_bs) ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_sb) ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_ss) kCount };
-  static_assert(kCount == 2 * 4 * NB * ND);
+  static_assert(kCount == 2 * 4 * kNb * kNd);
   float y[kCount] = {};
 
-  explicit OrderQuad(const TickData &td) : td_(td), thr_(FIX, PROBS) {}
+  explicit OrderQuad(const TickData &td) : td_(td), thr_(kFix, kProbs) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -58,14 +58,14 @@ public:
     const float a = p * v;
     if (a <= 0.0f) [[unlikely]] // 零价 (市价委托 / 深交所零价撤单) / 零量: 无金额可分
       return;
-    if (lob.order_type == data::orders::OrderType::MAKER) {
+    if (lob.order_type == data::orders::kMaker) {
       thr_.add(a); // 委托申报额样本 → 次日起的 q 阈值
       return;
     }
-    if (lob.order_type != data::orders::OrderType::TAKER)
+    if (lob.order_type != data::orders::kTaker)
       return;
 
-    const size_t act = lob.order_dir == data::orders::OrderDirection::BID ? 0 : 1; // 主动方所在侧 (0 = 买方委托, 1 = 卖方委托)
+    const size_t act = lob.order_dir == data::orders::kBid ? 0 : 1; // 主动方所在侧 (0 = 买方委托, 1 = 卖方委托)
     const size_t pas = 1 - act;
     uint32_t f[2]; // 两侧此前累计成交量 (两侧都要可信; 被动方还必须在簿: Aggressor 无申报量)
     if (!ord_filled_before(lob, act, f[act]) || !ord_filled_before(lob, pas, f[pas]) || lob.ord_role[pas] != lob::book::OrderRole::Resting)
@@ -73,7 +73,7 @@ public:
     size_t k[2];
     k[act] = thr_.bucket((static_cast<float>(f[act]) + v) * p);
     k[pas] = thr_.bucket(static_cast<float>(lob.ord_orig[pas]) * lob.ord_price[pas]);
-    float (&bk)[ND] = bucket_[act][k[0]][k[1]];
+    float (&bk)[kNd] = bucket_[act][k[0]][k[1]];
     bk[0] += a, bk[1] += v, bk[2] += 1.0f;
   }
 
@@ -86,13 +86,13 @@ public:
     for (size_t act = 0; act < 2; ++act)
       for (size_t i = 0; i <= n; ++i)
         for (size_t j = 0; j <= n; ++j) {
-          const float (&c)[ND] = bucket_[act][i][j];
+          const float (&c)[kNd] = bucket_[act][i][j];
           if (c[2] == 0.0f)
             continue;
           for (size_t k = 1; k <= n; ++k) {
             const size_t quad = (i >= k ? 0 : 2) + (j >= k ? 0 : 1);
-            float *o = &y[((act * 4 + quad) * NB + thr_.slot(k - 1)) * ND];
-            for (size_t d = 0; d < ND; ++d)
+            float *o = &y[((act * 4 + quad) * kNb + thr_.slot(k - 1)) * kNd];
+            for (size_t d = 0; d < kNd; ++d)
               o[d] += c[d];
           }
         }
@@ -116,8 +116,8 @@ private:
   }
 
   const TickData &td_;
-  SizeThresholds<NFIX, NQ, N_DAYS> thr_;
-  float bucket_[2][NB + 1][NB + 1][ND] = {}; // [主动侧][买桶][卖桶][amt, vol, n]
+  SizeThresholds<kNfix, kNq, kNDays> thr_;
+  float bucket_[2][kNb + 1][kNb + 1][kNd] = {}; // [主动侧][买桶][卖桶][amt, vol, n]
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----

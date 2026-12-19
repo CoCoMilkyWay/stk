@@ -28,7 +28,7 @@ struct SharedData;
 
 namespace features::gui {
 
-struct CorrelationUIState {
+struct TabCorrelationState {
   // ---- 显示选项 ----
   bool abs_mode = true;   // true = |ρ| 单极 (只看强度), false = 带符号双极 (看方向)
   float threshold = 0.0f; // |ρ| < threshold 的格子按 0 画 (压掉噪声, 留出块结构)
@@ -54,10 +54,10 @@ struct CorrelationUIState {
 };
 
 // Render tab (进 tab / 行集变更时自动提交计算请求); 三个服务同序: 矩阵 / Lag / Pair
-void RenderTabCorrelation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
-                          state::SharedData &data, const app::Preview &pv, CorrelationUIState &ui);
+void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
+                            state::SharedData &data, const app::Preview &pv, TabCorrelationState &ui);
 
 // 清掉请求快照 (池 / 区间 / 新库落盘 / 切回 tab): 下一帧按当前行集自发重新提交
-void InvalidateCorrelationRequests(CorrelationUIState &ui);
+void invalidate_correlation_requests(TabCorrelationState &ui);
 
 } // namespace features::gui

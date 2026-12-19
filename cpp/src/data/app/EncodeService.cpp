@@ -14,7 +14,7 @@ namespace data::app {
 
 EncodeService::EncodeService(state::SharedData &data)
     : data_(data) {
-  Start();
+  start();
 }
 
 // 异常不捕获 (fail fast). 取消也 post 交接: 日文件可能已被 rename 换掉, 须重扫

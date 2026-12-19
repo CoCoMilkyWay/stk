@@ -28,7 +28,7 @@ inline constexpr float price(float v) { return v < 0.0f ? -v : v; }
 inline constexpr float pack(bool depth, float mag) { return depth ? -mag : mag; }
 // 某特征列按其 valid_type 的门控判定 (消费端读同层 ts_valid 后调用; cs_valid 是 0/1, 只用 data_valid)
 inline constexpr bool valid(float v, data::orders::ValidType vt) {
-  return vt == data::orders::ValidType::ALL || (vt == data::orders::ValidType::DEPTH ? depth_valid(v) : data_valid(v));
+  return vt == data::orders::kValidAll || (vt == data::orders::kValidDepth ? depth_valid(v) : data_valid(v));
 }
 
 // 落盘 f16 值判定: 按位测, 不走浮点比较 —— -ffast-math TU 里 isnan/isfinite/x!=x 会被折成常量

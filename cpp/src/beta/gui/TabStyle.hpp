@@ -32,7 +32,7 @@
 namespace beta::gui {
 
 // 打开的风格 + 参数网格 (进请求) + 选池的落地 (= pools.json) / 改动中的选中 + 悬停 / 视图 + 结果派生
-struct StyleUIState {
+struct TabStyleState {
   int open = -1;                            // 打开的风格 (pool::Style; −1 = 无)
   features::pool::Grid grid;                // 风格维 = 打开的风格
   base::Sent<app::StyleRequest> sent;       // 上次发出的
@@ -63,9 +63,9 @@ struct StyleUIState {
 };
 
 // GUI 线程每帧: 首次读 output/config/beta/pools.json (落地 = 选中)
-void SyncStylePools(StyleUIState &ui);
+void sync_style_pools(TabStyleState &ui);
 // 整页 (左 = 网格条 / 状态 / 改动 + 累计中位夏普图 + 区间条, 右 = 风格表); 打开的风格 / 网格 / 区间 / 费率 (Config::fee, 篮子线一律净) 变 → 发请求.
 // 返回 本帧写了 pools.json (调用方请求进程内重启)
-bool RenderTabStyle(app::StyleService &svc, StyleUIState &s, const rule::Fee &fee);
+bool render_tab_style(app::StyleService &svc, TabStyleState &s, const rule::Fee &fee);
 
 } // namespace beta::gui

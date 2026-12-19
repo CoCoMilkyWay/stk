@@ -26,7 +26,7 @@ namespace features::gui {
 // ============================================================================
 
 // 通过率 → 颜色: 红 (0) → 黄 (0.5) → 绿 (1); < 0 = 无数据 (灰)
-static ImU32 RateColor(float r) {
+static ImU32 rate_color(float r) {
   if (r < 0.0f)
     return IM_COL32(70, 70, 70, 255);
   const float g = std::min(1.0f, 2.0f * r);
@@ -34,13 +34,13 @@ static ImU32 RateColor(float r) {
   return IM_COL32(static_cast<int>(200 * rd + 40), static_cast<int>(200 * g + 40), 60, 255);
 }
 
-static ImVec4 AssetColor(size_t idx, size_t total) {
+static ImVec4 asset_color(size_t idx, size_t total) {
   const float t = total > 1 ? static_cast<float>(idx) / static_cast<float>(total - 1) : 0.0f;
   return ImPlot::SampleColormap(t, ImPlotColormap_Spectral);
 }
 
 // 平稳化参数滑条 (Transform::kStationary 该行驱动)
-static bool RenderKnobs(app::Transform::Params &p) {
+static bool render_knobs(app::Transform::Params &p) {
   bool changed = false;
   const app::Transform::StationaryDef &d = app::Transform::kStationary[static_cast<size_t>(p.stationary)];
   for (size_t i = 0; i < app::Transform::kKnobs && d.knobs[i].name; ++i) {
@@ -56,22 +56,22 @@ static bool RenderKnobs(app::Transform::Params &p) {
 // Row 1: Recompute | Cancel | Status | 特征 | 完整性
 // ============================================================================
 
-static void RenderControl(app::TransformService &service, state::SharedData &data, TransformUIState &ui) {
+static void render_control(app::TransformService &service, state::SharedData &data, TabTransformState &ui) {
   const ColRef *feat = data.feature.selection.primary();
-  const int action = RenderStreamControl(service.target, feat != nullptr, "天");
+  const int action = render_stream_control(service.target, feat != nullptr, "天");
   if (action > 0)
-    service.RequestCompute(data, ui.params, ui.focus);
+    service.request_compute(data, ui.params, ui.focus);
   else if (action < 0)
-    service.RequestCancel();
+    service.request_cancel();
   ImGui::SameLine(0, 20);
   if (feat)
-    ImGui::Text("%s", ColLabel(data, *feat).c_str());
+    ImGui::Text("%s", col_label(data, *feat).c_str());
   else
     ImGui::TextDisabled("无特征");
 }
 
-// 链路账目 (输入 → 链末输出), 与 Common 的值账目 RenderIntegrity 语义不同
-static void RenderChainIntegrity(const Integrity &in, const Integrity &out) {
+// 链路账目 (输入 → 链末输出), 与 Common 的值账目 render_integrity 语义不同
+static void render_chain_integrity(const Integrity &in, const Integrity &out) {
   if (in.n_total == 0) {
     ImGui::TextDisabled("完整性: --");
     return;
@@ -94,7 +94,7 @@ static void RenderChainIntegrity(const Integrity &in, const Integrity &out) {
 // ============================================================================
 
 template <class E, size_t N>
-static bool EnumCombo(const char *id, E &v, const char *const (&names)[N], float width) {
+static bool enum_combo(const char *id, E &v, const char *const (&names)[N], float width) {
   bool changed = false;
   ImGui::SetNextItemWidth(width);
   if (ImGui::BeginCombo(id, names[static_cast<size_t>(v)])) {
@@ -110,8 +110,8 @@ static bool EnumCombo(const char *id, E &v, const char *const (&names)[N], float
   return changed;
 }
 
-static bool RenderPipeline(app::Transform::Params &p, size_t level) {
-  TraceN("UI:Pipeline");
+static bool render_pipeline(app::Transform::Params &p, size_t level) {
+  TRACE_N("UI:Pipeline");
   bool changed = false;
   const char *unit = level_unit(level);
 
@@ -119,7 +119,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   ImGui::Text("季节");
   ImGui::SameLine();
   ImGui::BeginDisabled(level == L_1day);
-  changed |= EnumCombo("##season", p.season, math::stationary::TodProfile::MODE_NAMES, kit::em(7.0f));
+  changed |= enum_combo("##season", p.season, math::stationary::TodProfile::kModeNames, kit::em(7.0f));
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered())
     kit::tip("日内轮廓去季节\n"
@@ -148,7 +148,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
     kit::tip("平稳化\n"
              "• 按天分段, 天首从零起 (隔夜跳空不进差分 / 滤波)\n"
              "• 差分预热段输出 NaN");
-  changed |= RenderKnobs(p);
+  changed |= render_knobs(p);
 
   // 3. 带通
   ImGui::SameLine(0, 16);
@@ -160,7 +160,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
              p.bp_lo_period, p.bp_hi_period, unit);
   if (p.bandpass) {
     ImGui::SameLine();
-    changed |= EnumCombo("##iir", p.iir_type, app::Transform::IIR_TYPE_NAMES, kit::em(7.0f));
+    changed |= enum_combo("##iir", p.iir_type, app::Transform::kIirTypeNames, kit::em(7.0f));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(kit::em(4.5f));
     changed |= ImGui::SliderInt("阶##iir", &p.iir_order, 1, 8);
@@ -172,7 +172,7 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   ImGui::SameLine(0, 16);
   ImGui::Text("TS");
   ImGui::SameLine();
-  changed |= EnumCombo("##tstf", p.ts_tf, ts::TF_NAMES, kit::em(4.5f));
+  changed |= enum_combo("##tstf", p.ts_tf, ts::kTfNames, kit::em(4.5f));
   if (ImGui::IsItemHovered())
     kit::tip("TS: 元素预变换 Tf\n"
              "• 与字段表 TS(node, port, Tf) 同一份代码 (features/ts/Method.hpp)\n"
@@ -182,9 +182,9 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
   ImGui::SameLine(0, 16);
   ImGui::Text("截面");
   ImGui::SameLine();
-  changed |= EnumCombo("##cstf", p.cs_tf, cs::TF_NAMES, kit::em(4.5f));
+  changed |= enum_combo("##cstf", p.cs_tf, cs::kTfNames, kit::em(4.5f));
   ImGui::SameLine();
-  changed |= EnumCombo("##csm", p.cs_method, cs::METHOD_NAMES, kit::em(7.0f));
+  changed |= enum_combo("##csm", p.cs_method, cs::kMethodNames, kit::em(7.0f));
   if (ImGui::IsItemHovered())
     kit::tip("截面: 每 (天, 分钟) 一个截面\n"
              "• 流程: Tf 元素预变换 → Method\n"
@@ -225,8 +225,8 @@ static bool RenderPipeline(app::Transform::Params &p, size_t level) {
 // Row 3: 统计子集焦点滑条 + ADF/KPSS 通过率热力条
 // ============================================================================
 
-static void RenderFocusAndHeatmap(const app::Transform &tf, const data::asset::Asset &asset, TransformUIState &ui) {
-  TraceN("UI:Heatmap");
+static void render_focus_and_heatmap(const app::Transform &tf, const data::asset::Asset &asset, TabTransformState &ui) {
+  TRACE_N("UI:Heatmap");
   const size_t n = tf.snap.stat_lines.size(); // 全资产 (槽位 == 池轴下标, 与 lines 同轴: 资产身份查 lines)
   assert(tf.snap.lines.size() == n);
   if (n == 0) {
@@ -265,8 +265,8 @@ static void RenderFocusAndHeatmap(const app::Transform &tf, const data::asset::A
   for (size_t s = 0; s < n; ++s) {
     const auto &st = tf.snap.stat_lines[s];
     const float x = x0 + s * cell_w;
-    draw->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cell_w - 1, pos.y + cell_h), RateColor(st.adf_rate()));
-    draw->AddRectFilled(ImVec2(x, pos.y + cell_h + 2), ImVec2(x + cell_w - 1, pos.y + 2 * cell_h + 2), RateColor(st.kpss_rate()));
+    draw->AddRectFilled(ImVec2(x, pos.y), ImVec2(x + cell_w - 1, pos.y + cell_h), rate_color(st.adf_rate()));
+    draw->AddRectFilled(ImVec2(x, pos.y + cell_h + 2), ImVec2(x + cell_w - 1, pos.y + 2 * cell_h + 2), rate_color(st.kpss_rate()));
   }
   // 焦点列描边
   {
@@ -309,8 +309,8 @@ static void RenderFocusAndHeatmap(const app::Transform &tf, const data::asset::A
 // autofit 不能各图各 fit —— 手动求 原始/TOD/输出 数据并集写进链接值, 两图同视野
 // ============================================================================
 
-static void RenderSeries(const app::Transform &tf, const data::asset::Asset &asset, TransformUIState &ui, float height) {
-  TraceN("UI:Series");
+static void render_series(const app::Transform &tf, const data::asset::Asset &asset, TabTransformState &ui, float height) {
+  TRACE_N("UI:Series");
   const auto &sn = tf.series;
   const bool has = sn.n_segs > 0;
   const size_t n_pts = sn.n_segs * sn.R;
@@ -319,7 +319,7 @@ static void RenderSeries(const app::Transform &tf, const data::asset::Asset &ass
   // 有数据才 fit. pending 只在"并集范围真写进了链接值 且 至少一图真画了"那帧消费:
   // 焦点资产首批可能全 NaN (lo > hi, 无可 fit), 或子窗被裁剪 BeginPlot 失败 —— 都留到下帧
   bool fitted = false;
-  if (ui.fit.want(TransformUIState::kFitSeries, has)) {
+  if (ui.fit.want(TabTransformState::kFitSeries, has)) {
     float lo = FLT_MAX, hi = -FLT_MAX;
     auto scan = [&](const float *v, size_t n) {
       for (size_t i = 0; i < n; ++i)
@@ -398,17 +398,17 @@ static void RenderSeries(const app::Transform &tf, const data::asset::Asset &ass
   kit::end_panel();
 
   if (fitted && drawn)
-    ui.fit.done(TransformUIState::kFitSeries);
+    ui.fit.done(TabTransformState::kFitSeries);
   if (dbl_fit) // 本帧 ImPlot 已按单图数据 fit 并推进链接值; 下帧用两图并集覆盖 (与 autofit 同一路径)
-    ui.fit.arm(TransformUIState::kFitSeries);
+    ui.fit.arm(TabTransformState::kFitSeries);
 }
 
 // ============================================================================
 // 输出分布 (全局 + 绘制子集 + 焦点) | 单日 PSD 均值 (周期轴 + 带通光标) | 单日 ACF/PACF 均值
 // ============================================================================
 
-static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, float height, bool &bp_changed) {
-  TraceN("UI:DistributionPSD");
+static void render_dist_and_psd(const app::Transform &tf, TabTransformState &ui, float height, bool &bp_changed) {
+  TRACE_N("UI:DistributionPSD");
   const float col_w = ImGui::GetContentRegionAvail().x / 3.0f;
   const size_t A = tf.snap.lines.size();
   // 焦点槽位 == 池轴下标 (统计无子集, 与 lines 同轴)
@@ -417,10 +417,10 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
   // 有数据才 fit (PDF 画的是总体线 + 绘制子集线, 二者任一就绪即算有). pending 只在 BeginPlot
   // 成功那帧消费: SetNextAxesToFit 在 BeginPlot 失败 (子窗 SkipItems / 被裁剪) 时会被 ImPlot 静默丢弃
   bool pdf_has = tf.snap.global.n_pts > 0;
-  if (ui.fit.armed[TransformUIState::kFitPdf] && !pdf_has)
+  if (ui.fit.armed[TabTransformState::kFitPdf] && !pdf_has)
     pdf_has = std::ranges::any_of(tf.snap.lines, [](const auto &ln) { return ln.draw && ln.n_pts > 0; });
-  const bool fit_pdf = ui.fit.want(TransformUIState::kFitPdf, pdf_has);
-  const bool fit_acf = ui.fit.want(TransformUIState::kFitAcf, tf.snap.acf_n > 0);
+  const bool fit_pdf = ui.fit.want(TabTransformState::kFitPdf, pdf_has);
+  const bool fit_acf = ui.fit.want(TabTransformState::kFitAcf, tf.snap.acf_n > 0);
 
   // 左: 分布 (全局 + 绘制子集 + 焦点; 全部是 PdfSnap 成品, 零计算只画)
   kit::begin_panel("PDFPlot", kit::Tone::Mid, ImVec2(col_w, height));
@@ -434,13 +434,13 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
     ImPlot::SetNextAxesToFit();
   if (ImPlot::BeginPlot("##PDF", ImVec2(-1, -1), ImPlotFlags_NoLegend)) {
     if (fit_pdf)
-      ui.fit.done(TransformUIState::kFitPdf);
+      ui.fit.done(TabTransformState::kFitPdf);
     ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoLabel, ImPlotAxisFlags_NoLabel);
     for (size_t a = 0; a < A; ++a) {
       const auto &ln = tf.snap.lines[a];
       if (!ln.draw || ln.n_pts == 0 || a == focus_asset)
         continue;
-      ImVec4 c = AssetColor(a, A);
+      ImVec4 c = asset_color(a, A);
       c.w = 0.35f;
       ImPlot::SetNextLineStyle(c, 0.8f);
       ImPlot::PlotLine("##a", ln.x.data(), ln.y.data(), static_cast<int>(ln.n_pts));
@@ -450,7 +450,7 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
       ImPlot::PlotLine("##global", tf.snap.global.x.data(), tf.snap.global.y.data(), static_cast<int>(tf.snap.global.n_pts));
     }
     if (focus_asset < A && tf.snap.lines[focus_asset].n_pts > 0)
-      PlotHighlightLine(tf.snap.lines[focus_asset]);
+      plot_highlight_line(tf.snap.lines[focus_asset]);
     ImPlot::EndPlot();
   }
   kit::end_panel();
@@ -477,14 +477,14 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
   // (轴跳光标跟着跳), 所以 x 固定默认视野 [2, N] 只由用户缩放 (N 变 = 换层, 重设一次); y 与其他图同规则 (BeginPlot 成功才消费).
   // 拖动中 (任一控件 active, 与下方请求节流的 released 同判据) 也不 fit y: y 每批 refit → y 刻度
   // 文本宽度变 → PlotRect 左边界横移 → x 刻度/光标像素位置抖 (x 范围其实没变). 松手后再消费 pending.
-  const bool fit_psd = ui.fit.want(TransformUIState::kFitPsd, tf.snap.psd_n > 0) && !ImGui::IsAnyItemActive();
+  const bool fit_psd = ui.fit.want(TabTransformState::kFitPsd, tf.snap.psd_n > 0) && !ImGui::IsAnyItemActive();
   if (fit_psd)
     ImPlot::SetNextAxisToFit(ImAxis_Y1);
   // NoBoxSelect: 左键 (MapInputReverse 后 = box-select) 与带通光标 DragLineX 共用,
   // 释放时会把 X 范围 zoom 到拖动跨度 (与光标共振 → flicker). PSD 是诊断图, 缩放靠光标/滚轮即可.
   if (ImPlot::BeginPlot("##PSD", ImVec2(-1, -1), ImPlotFlags_NoLegend | ImPlotFlags_NoBoxSelect)) {
     if (fit_psd)
-      ui.fit.done(TransformUIState::kFitPsd);
+      ui.fit.done(TabTransformState::kFitPsd);
     char xlabel[32];
     std::snprintf(xlabel, sizeof(xlabel), "周期 (%s)", unit);
     ImPlot::SetupAxes(xlabel, "log10 P");
@@ -540,7 +540,7 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
   // 右: ACF / PACF (上下两图, 跳 lag 0; 参考带 = 单段 Bartlett ±1.96/√R)
   kit::begin_panel("ACFPlot", kit::Tone::Mid, ImVec2(0, height));
   {
-    constexpr int NL = static_cast<int>(app::kTfMaxLag);
+    constexpr int kNl = static_cast<int>(app::kTfMaxLag);
     const size_t R = store::seg_rows(level);
     const float cb = 1.96f / std::sqrt(static_cast<float>(R));
     const float cb_neg = -cb;
@@ -561,14 +561,14 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
       if (ImPlot::BeginPlot(id, ImVec2(-1, sub_h), ImPlotFlags_NoLegend)) {
         ++acf_drawn;
         ImPlot::SetupAxes(lag_label, ylabel);
-        ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(NL) + 1.0, ImGuiCond_Once);
+        ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(kNl) + 1.0, ImGuiCond_Once);
         ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
         ImPlot::PlotInfLines("##cbp", &cb, 1, ImPlotInfLinesFlags_Horizontal);
         ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
         ImPlot::PlotInfLines("##cbn", &cb_neg, 1, ImPlotInfLinesFlags_Horizontal);
         if (tf.snap.acf_n > 0) {
           ImPlot::SetNextFillStyle(color);
-          ImPlot::PlotBars("##v", lags.data(), v.data() + 1, NL, 0.6);
+          ImPlot::PlotBars("##v", lags.data(), v.data() + 1, kNl, 0.6);
         }
         ImPlot::EndPlot();
       }
@@ -576,7 +576,7 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
     plot("##ACF", "ACF", tf.snap.acf_mean, ImVec4(0.3f, 0.7f, 1.0f, 0.9f));
     plot("##PACF", "PACF", tf.snap.pacf_mean, ImVec4(1.0f, 0.6f, 0.3f, 0.9f));
     if (fit_acf && acf_drawn == 2)
-      ui.fit.done(TransformUIState::kFitAcf);
+      ui.fit.done(TabTransformState::kFitAcf);
   }
   kit::end_panel();
 }
@@ -585,14 +585,14 @@ static void RenderDistAndPSD(const app::Transform &tf, TransformUIState &ui, flo
 // Main
 // ============================================================================
 
-void RenderTabTransform(app::TransformService &service, state::SharedData &data, TransformUIState &ui) {
-  TraceN("UI:RenderTabTransform");
+void render_tab_transform(app::TransformService &service, state::SharedData &data, TabTransformState &ui) {
+  TRACE_N("UI:render_tab_transform");
   const app::Transform &tf = service.target;
 
   // 控件 (不持锁)
-  RenderControl(service, data, ui);
+  render_control(service, data, ui);
   const ColRef *feat = data.feature.selection.primary();
-  bool changed = RenderPipeline(ui.params, feat ? feat->level : L_1min);
+  bool changed = render_pipeline(ui.params, feat ? feat->level : L_1min);
 
   // 数据 / 焦点变了 → 各图 autofit. focus 快照必须在渲染前比 (滑条/热力条点选在下面的渲染里改 ui.focus):
   // 若帧末才记, 改动帧就被覆盖, 焦点变化永远检测不到 → 不 autofit 也不触发重算
@@ -606,10 +606,10 @@ void RenderTabTransform(app::TransformService &service, state::SharedData &data,
   bool bp_changed = false;
   {
     std::lock_guard<std::mutex> lock(tf.mutex);
-    RenderChainIntegrity(tf.snap.in, tf.snap.out);
-    RenderFocusAndHeatmap(tf, data.asset, ui);
-    RenderSeries(tf, data.asset, ui, plot_h);
-    RenderDistAndPSD(tf, ui, plot_h, bp_changed);
+    render_chain_integrity(tf.snap.in, tf.snap.out);
+    render_focus_and_heatmap(tf, data.asset, ui);
+    render_series(tf, data.asset, ui, plot_h);
+    render_dist_and_psd(tf, ui, plot_h, bp_changed);
   }
 
   // 参数/焦点改动: 记 dirty, 拖动中按时间 gate 节流发请求, 松手必发 —— 边拖边算
@@ -623,7 +623,7 @@ void RenderTabTransform(app::TransformService &service, state::SharedData &data,
     if (released || due) {
       ui.dirty = false;
       ui.last_req_time = now;
-      service.RequestCompute(data, ui.params, ui.focus);
+      service.request_compute(data, ui.params, ui.focus);
     }
   }
 }

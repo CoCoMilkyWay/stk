@@ -154,8 +154,8 @@ Reply fail_reply(const http::Res &r, const std::string &why) {
   return r.err == http::Err::Cancel ? Reply{.end = End::Cancelled} : Reply{.end = End::Error, .error = why};
 }
 
-// 有状态后端 (Cursor / Devin) 新开一段对话时灌的整份 prompt: system + Flat(Turns)
-std::string agent_prompt(std::string_view system, const Turns &t) { return (system.empty() ? std::string() : std::string(system) + "\n\n---\n\n") + Flat(t); }
+// 有状态后端 (Cursor / Devin) 新开一段对话时灌的整份 prompt: system + flat(Turns)
+std::string agent_prompt(std::string_view system, const Turns &t) { return (system.empty() ? std::string() : std::string(system) + "\n\n---\n\n") + flat(t); }
 
 struct Acp;
 
@@ -673,7 +673,7 @@ Models models(Backend b, const Net &net, const std::atomic<bool> &cancel) {
   return d.models(net, cancel);
 }
 
-std::string Flat(const Turns &t) {
+std::string flat(const Turns &t) {
   assert(!t.empty() && t.front().user && t.back().user);
   if (t.size() == 1)
     return t.front().text;
@@ -744,7 +744,7 @@ void Chat::live(ChatLive &dst) const {
 
 void Inbox::send(ChatReq req) {
   assert(!busy_ && "外部 agent 还没交上一条的调用");
-  letter_ = req.fresh ? llm::Flat(req.turns) : req.turns.back().text;
+  letter_ = req.fresh ? llm::flat(req.turns) : req.turns.back().text;
   t0_ = std::chrono::steady_clock::now();
   tick_.reset();
   busy_ = true;

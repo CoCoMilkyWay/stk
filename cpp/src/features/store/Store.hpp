@@ -63,14 +63,14 @@ namespace features::store {
 // 性能约束: TS / CS 热路径 (逐笔 / 逐秒) 只许指针算术 —— 无锁、无查找、无分配、无
 // 运行时校验 (只 assert); 握手开销全压在每日一次的 open / close 上.
 //
-// 档 T (lob::Tier / bar::Tier, 见 features/Tier.hpp) 是模板参数: 布局常量取 T::LEVELS, 档缺的层不分配
+// 档 T (lob::Tier / bar::Tier, 见 features/Tier.hpp) 是模板参数: 布局常量取 T::kLevels, 档缺的层不分配
 // (data[lvl] == nullptr). Slot / Day 独立成模板, store:: 的写读 API 从句柄推导档.
 // ============================================================================
 
 // 某档某层一天张量字节数 [T][F][A] (档缺的层 F = 0 → 0)
 template <class T>
 constexpr size_t store_level_bytes(size_t lvl, size_t num_assets) {
-  return T::LEVELS[lvl].rows * T::LEVELS[lvl].field_count * num_assets * sizeof(feature_storage_t);
+  return T::kLevels[lvl].rows * T::kLevels[lvl].field_count * num_assets * sizeof(feature_storage_t);
 }
 
 // 日 d 的张量 (定占 slots_[d % P]): 三个单调日序号 (单写者) + 资产计数; reset 不动序号
@@ -80,7 +80,7 @@ struct Slot {
   std::atomic<size_t> ts_day{SIZE_MAX};             // 本格最近计满全轴的日
   std::atomic<size_t> cs_day{SIZE_MAX};             // 本格最近截面写完的日
   std::atomic<uint32_t> assets_done{0};             // 本日已写完的资产数 (== num_assets ⇒ 置 ts_day)
-  feature_storage_t *data[LEVEL_COUNT] = {nullptr}; // 每层 [T][F][A]; 档缺的层 nullptr
+  feature_storage_t *data[kLevelCount] = {nullptr}; // 每层 [T][F][A]; 档缺的层 nullptr
 
   // 张量按 2MB 对齐并 madvise(MADV_HUGEPAGE): 透明大页是普通匿名内存,
   // 进程退出/崩溃由内核自动回收, 不需要 nr_hugepages 静态预留 (那种预留
@@ -96,14 +96,14 @@ struct Slot {
   // 一格实占字节 (内存预算按它)
   static size_t bytes(size_t num_assets) {
     size_t s = 0;
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       if (T::has(lvl))
         s += level_alloc_bytes(lvl, num_assets);
     return s;
   }
 
   void allocate(size_t num_assets) {
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
       if (!T::has(lvl))
         continue;
       const size_t aligned_bytes = level_alloc_bytes(lvl, num_assets);
@@ -116,7 +116,7 @@ struct Slot {
   }
 
   void reset(size_t num_assets) {
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       if (T::has(lvl))
         std::memset(data[lvl], 0, store_level_bytes<T>(lvl, num_assets));
     assets_done.store(0, std::memory_order_relaxed);
@@ -125,15 +125,15 @@ struct Slot {
   // ← 库 lib 日 d 的日文件 (逐层整层; 续算 seed 的尾窗日 / 实盘的库末日同一份). 读不回 = 库被改过 (清单与日文件不符) → 断言
   void load(LibId lib, base::Ymd d, size_t num_assets, std::uint64_t axis_hash) {
     DayFile::Scratch s;
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       if (T::has(lvl)) {
-        [[maybe_unused]] const DayFile::Status st = DayFile::read_layer(lib_day_file(lib, d, lvl), T::LEVELS[lvl], data[lvl], num_assets, axis_hash, s);
+        [[maybe_unused]] const DayFile::Status st = DayFile::read_layer(lib_day_file(lib, d, lvl), T::kLevels[lvl], data[lvl], num_assets, axis_hash, s);
         assert(st == DayFile::Status::Ok && "日文件读不回");
       }
   }
 
   ~Slot() {
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       free(data[lvl]);
   }
 };
@@ -265,13 +265,13 @@ public:
     // 各维明细
     std::cout << "Dimension Details:\n";
     int name_w = 0;
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl)
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
       if (T::has(lvl))
-        name_w = std::max(name_w, static_cast<int>(std::strlen(T::LEVELS[lvl].level_name)));
-    for (size_t lvl = 0; lvl < LEVEL_COUNT; ++lvl) {
+        name_w = std::max(name_w, static_cast<int>(std::strlen(T::kLevels[lvl].level_name)));
+    for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
       if (!T::has(lvl))
         continue;
-      const auto &L = T::LEVELS[lvl];
+      const auto &L = T::kLevels[lvl];
       printf("  %-*s [T=%4zu][F=%4zu][A=%5zu] = %7.2f MB\n", name_w, L.level_name, L.rows, L.field_count, num_assets, level_bytes(lvl, num_assets) / (1024.0 * 1024.0));
     }
 
@@ -407,7 +407,7 @@ public:
 
 // ============================================================================
 // 写回 / 截面读写 API (store 命名空间): 层是模板参数 (FeatureLevel), 档从日句柄推导,
-// 字段用 <tier>::<LVL>_Field 枚举; 布局常量一律取 constexpr T::LEVELS[LVL] (单一事实源),
+// 字段用 <tier>::<LVL>_Field 枚举; 布局常量一律取 constexpr T::kLevels[LVL] (单一事实源),
 // 常量下标下定址照样编译期折叠. 数据面走日句柄 (Day, 由 ts_try_open / cs_try_open
 // 定址一次), 每次调用只剩指针算术.
 //   ts_write<L>(day, t, field, a, value)   单资产单列 (TS: 列间跨步 A)
@@ -448,14 +448,14 @@ template <size_t LVL, class T>
 [[gnu::always_inline]] inline feature_storage_t *ts_row(const Handle<T> &d, size_t t, size_t a) {
   static_assert(T::has(LVL), "该档没有这一层");
   assert(d.slot && d.slot->data[LVL] && "ts_row: day not open");
-  assert(t < T::LEVELS[LVL].rows && "time index out of bounds");
+  assert(t < T::kLevels[LVL].rows && "time index out of bounds");
   assert(a < d.A && "asset index out of bounds");
-  return d.slot->data[LVL] + (t * T::LEVELS[LVL].field_count) * d.A + a;
+  return d.slot->data[LVL] + (t * T::kLevels[LVL].field_count) * d.A + a;
 }
 
 template <size_t LVL, class T>
 [[gnu::always_inline]] inline void ts_write(const Handle<T> &d, size_t t, size_t field, size_t a, float value) {
-  assert(field < T::LEVELS[LVL].field_count && "field index out of bounds");
+  assert(field < T::kLevels[LVL].field_count && "field index out of bounds");
   ts_row<LVL>(d, t, a)[field * d.A] = value;
 }
 
@@ -470,9 +470,9 @@ template <size_t LVL, class T>
 [[gnu::always_inline]] inline feature_storage_t *cs_col(const Handle<T> &d, size_t t, size_t field) {
   static_assert(T::has(LVL), "该档没有这一层");
   assert(d.slot && d.slot->data[LVL] && "cs_col: day not open");
-  assert(t < T::LEVELS[LVL].rows && "time index out of bounds");
-  assert(field < T::LEVELS[LVL].field_count && "field index out of bounds");
-  return d.slot->data[LVL] + (t * T::LEVELS[LVL].field_count + field) * d.A;
+  assert(t < T::kLevels[LVL].rows && "time index out of bounds");
+  assert(field < T::kLevels[LVL].field_count && "field index out of bounds");
+  return d.slot->data[LVL] + (t * T::kLevels[LVL].field_count + field) * d.A;
 }
 
 } // namespace features::store

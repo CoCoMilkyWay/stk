@@ -65,7 +65,7 @@ struct DateTableView {
   bool built = false;
 };
 
-struct EncodeState {
+struct TabEncodeState {
   int num_workers = 0; // 0 means auto-detect (use max cores)
   bool skip_existing = true;
   bool show_missing_details = false;
@@ -99,15 +99,15 @@ struct EncodeState {
 // ============================================================================
 
 // Encode 状态标签 (左栏子行 / 状态头 / Coverage Check 共用): 取消 > 编码 > 扫描 > 覆盖结论
-state::TaskStatus EncodeStatus(const app::DataHub &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
+state::TaskStatus encode_status(const app::DataHub &sm, const app::EncodeService &encode_service, const app::ScanService &scan_service);
 
 // sm: 覆盖结论 + 流水线在飞 (编码 / 扫描 / 同步); 服务: 进度面 + 请求 / 取消
-void RenderTabEncode(
+void render_tab_encode(
     const app::DataHub &sm,
     app::EncodeService &encode_service,
     app::ArchiveService &file_check_service,
     const app::ScanService &scan_service,
-    EncodeState &state,
+    TabEncodeState &state,
     asset::Asset &asset);
 
 } // namespace data::gui

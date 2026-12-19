@@ -11,9 +11,9 @@
 namespace features {
 
 // ts:: / cs:: 归一化枚举的 GUI 适配 (与 features/Schema.hpp 的 to_string / *_ALL 同形, 供 TabTable 过滤下拉 / 两列显示)
-inline constexpr EnumStr to_string(ts::TfId t) { return {ts::TF_TOKENS[static_cast<size_t>(t)], ts::TF_NAMES[static_cast<size_t>(t)]}; }
-inline constexpr EnumStr to_string(cs::TfId t) { return {cs::TF_TOKENS[static_cast<size_t>(t)], cs::TF_NAMES[static_cast<size_t>(t)]}; }
-inline constexpr EnumStr to_string(cs::MethodId m) { return {cs::METHOD_TOKENS[static_cast<size_t>(m)], cs::METHOD_NAMES[static_cast<size_t>(m)]}; }
+inline constexpr EnumStr to_string(ts::TfId t) { return {ts::kTfTokens[static_cast<size_t>(t)], ts::kTfNames[static_cast<size_t>(t)]}; }
+inline constexpr EnumStr to_string(cs::TfId t) { return {cs::kTfTokens[static_cast<size_t>(t)], cs::kTfNames[static_cast<size_t>(t)]}; }
+inline constexpr EnumStr to_string(cs::MethodId m) { return {cs::kMethodTokens[static_cast<size_t>(m)], cs::kMethodNames[static_cast<size_t>(m)]}; }
 template <class E>
 constexpr auto norm_enum_all() {
   std::array<E, static_cast<size_t>(E::kCount)> a{};
@@ -21,8 +21,8 @@ constexpr auto norm_enum_all() {
     a[i] = static_cast<E>(i);
   return a;
 }
-inline constexpr auto ts_TfId_ALL = norm_enum_all<ts::TfId>();
-inline constexpr auto cs_MethodId_ALL = norm_enum_all<cs::MethodId>();
+inline constexpr auto kTsTfIds = norm_enum_all<ts::TfId>();
+inline constexpr auto kCsMethodIds = norm_enum_all<cs::MethodId>();
 
 // ============================================================================
 // 特征数据 (SharedData 内)
@@ -35,11 +35,11 @@ struct Feature {
 
   struct Metadata {
     TierId tier = TierId::Lob;
-    std::vector<ColMeta> features[LEVEL_COUNT]; // [level] (FeatureLevel; 档缺的层为空)
-    std::vector<std::string> deps[LEVEL_COUNT]; // [level][i] = 该特征直接依赖的字段 code (分号分隔), 与 features 平行
+    std::vector<ColMeta> features[kLevelCount]; // [level] (FeatureLevel; 档缺的层为空)
+    std::vector<std::string> deps[kLevelCount]; // [level][i] = 该特征直接依赖的字段 code (分号分隔), 与 features 平行
     void init_from_compile_time(TierId t);      // 字段表拷贝 + 依赖 (meta::)
   };
-  Metadata metadata[TIER_COUNT]; // [tier]
+  Metadata metadata[kTierCount]; // [tier]
 
   // ==========================================================================
   // 用户选择态

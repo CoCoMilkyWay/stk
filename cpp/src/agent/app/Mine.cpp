@@ -89,10 +89,10 @@ std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
   attach(data);
   const Context &ctx = *desk.ctx();
   assert(!ctx.leaves.empty() && !ctx.ops.empty() && "开会话前已查过有开放的本层叶与算子 (catalog::open_miss)");
-  system = std::make_shared<const std::string>(SystemMessage(ctx, setup.gate, setup.ask));
+  system = std::make_shared<const std::string>(system_message(ctx, setup.gate, setup.ask));
   disk::Key key = catalog::key(setup.sc, setup.test);
   key.stamp = disk::stamp_now();
-  log.open(std::move(key), LogHead(*this));
+  log.open(std::move(key), log_head(*this));
   log.system(*system);
   timeline.clear();
   memo.clear(), reason.clear(), report.clear();
@@ -105,12 +105,12 @@ std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
 }
 
 std::string Mine::opening() const {
-  return setup.test ? TestMessage(setup.ask, setup.remark) : FirstMessage(desk, NotesBrief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
+  return setup.test ? test_message(setup.ask, setup.remark) : first_message(desk, notes_brief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
 }
 
 void Mine::load(const state::SharedData &data, const disk::Key &key) {
   log.flush();
-  Archive a = SessionOf(key).get<Archive>();
+  Archive a = session_of(key).get<Archive>();
   setup = std::move(a.setup);
   leg = std::move(a.leg);
   leg.gpu = leg.gpu && catalog::gpu();
@@ -126,7 +126,7 @@ void Mine::load(const state::SharedData &data, const disk::Key &key) {
   watch.hold(a.elapsed);
   held_ = true;
   if (!reason.empty())
-    report = StopReport(*this);
+    report = stop_report(*this);
   else if (asking()) // 没停下就退出了: 在等答的 ask_human 原样接着等, 其余末步作废重来
     halt("上次在等你答问题时退出了");
   else
@@ -192,7 +192,7 @@ void Mine::save() {
                    .steps = sent(),
                    .cands = c.staged(),
                    .weights = c.n(Verdict::Weights),
-                   .adopted = AdoptedOf(timeline),
+                   .adopted = adopted_of(timeline),
                    .reason = reason,
                    .brain = brain(),
                    .remark = setup.remark,
@@ -232,7 +232,7 @@ void Mine::unsend() {
   sp = Step{.user = std::move(sp.user), .memo = std::move(sp.memo), .marks = std::move(sp.marks)};
 }
 
-std::set<std::string> Mine::staged_from(int k) const { return StagedOf(Steps(timeline).subspan(static_cast<size_t>(k) - 1)); }
+std::set<std::string> Mine::staged_from(int k) const { return staged_of(Steps(timeline).subspan(static_cast<size_t>(k) - 1)); }
 
 void Mine::discard(int k) {
   for (const std::string &f : staged_from(k))
@@ -251,7 +251,7 @@ Mine::Phase Mine::phase() const {
                                                                  : Phase::Act;
 }
 
-std::string Mine::hint() const { return phase() != Phase::Pause ? std::string() : hint_of(timeline, Finished(timeline)); }
+std::string Mine::hint() const { return phase() != Phase::Pause ? std::string() : hint_of(timeline, finished(timeline)); }
 
 // =============================================================================
 // 主循环与双翼轮询
@@ -313,8 +313,8 @@ void Mine::advance() {
       continue;
     }
     const Budget::Left l = left();
-    post(sp.act ? ResultMessage(*sp.act, step(), setup.test, l.text) : RetryMessage(sp.error, step()));
-    if (Finished(timeline))
+    post(sp.act ? result_message(*sp.act, step(), setup.test, l.text) : retry_message(sp.error, step()));
+    if (finished(timeline))
       return pause("agent 宣布挖完");
     if (invalid_run(timeline) >= kMaxRetries)
       return pause("连续 " + std::to_string(kMaxRetries) + " 条回复不合协议");
@@ -330,7 +330,7 @@ void Mine::got(llm::Reply r) {
     drop(why, std::move(r));
     return pause(why);
   }
-  CallCheck c = ParseCall(r.text, setup.ask);
+  CallCheck c = parse_call(r.text, setup.ask);
   Step &sp = timeline.back();
   sp.span.end(now());
   sp.reply = std::move(r);
@@ -365,7 +365,7 @@ void Mine::send() {
   }
   sp.span.begin(now());
   const bool f = fresh();
-  mind([&](auto &b) { b.send({leg.llm, system, TurnsOf(timeline), f}); });
+  mind([&](auto &b) { b.send({leg.llm, system, turns_of(timeline), f}); });
   save();
 }
 
@@ -395,7 +395,7 @@ void Mine::pause(std::string why) {
 // 停在 why: 记一笔停下 + 停下报告 + 存档 (停下的唯一出口)
 void Mine::halt(std::string why) {
   reason = std::move(why);
-  report = StopReport(*this);
+  report = stop_report(*this);
   mark(Beat::Pause, reason);
   log.report(report);
   save();

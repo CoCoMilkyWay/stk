@@ -24,7 +24,7 @@ namespace live {
 struct CashFlow;
 }
 
-namespace live::account {
+namespace live::nav {
 
 using live::CashFlow;
 
@@ -67,4 +67,4 @@ std::vector<Day> replay(const std::vector<CashFlow> &rows, double rate, const st
 // 晚于 d 的外部进出 (担保品按入账价; 回放末日之后、今日之前的那段)
 double flow_after(const std::vector<CashFlow> &rows, base::Ymd d);
 
-} // namespace live::account
+} // namespace live::nav

@@ -2,7 +2,7 @@
 
 #include "data/orders/Order.hpp"
 #include "features/Input.hpp"     // Trigger
-#include "features/TimeIndex.hpp" // BIN_MINUTES / BIN_COUNT (分钟箱层)
+#include "features/TimeIndex.hpp" // kBinLens / kBinLevels (分钟箱层)
 #include <array>
 #include <cstdint>
 
@@ -140,7 +140,7 @@ struct EnumStr {
     switch (t) { LIST(ENUM_CASE) }             \
     return {"?", "未知"};                      \
   }                                            \
-  inline constexpr auto E##_ALL = [] {         \
+  inline constexpr auto k##E##s = [] {         \
     using E_t = E;                             \
     return std::array{LIST(ENUM_VALUE)};       \
   }();
@@ -162,11 +162,11 @@ DEFINE_ENUM(FeatureDataType, FEATURE_DATA_TYPES)
 // data::orders::ValidType 定义在 data/orders/Order.hpp, 只补 to_string
 inline constexpr EnumStr to_string(data::orders::ValidType t) {
   switch (t) {
-  case data::orders::ValidType::ALL:
+  case data::orders::kValidAll:
     return {"ALL", "全部"};
-  case data::orders::ValidType::DATA:
+  case data::orders::kValidData:
     return {"DATA", "数据"};
-  case data::orders::ValidType::DEPTH:
+  case data::orders::kValidDepth:
     return {"DEPTH", "深度"};
   }
   return {"?", "未知"};
@@ -181,7 +181,7 @@ inline constexpr EnumStr to_string(data::orders::ValidType t) {
 
 // 层注册表 (唯一事实源): X(LVL, unit, token) —— 层名 = FeatureLevel 枚举名 = 字段表 / CS / 文件层标; 层号细 → 粗.
 //   L_sec 秒: 事件秒才有行 (稀疏)    L_1min 分钟: 每分钟边界一行 (稠密)
-//   L_5min / L_15min / L_30min / L_60min 分钟箱: 每箱末一行 (稠密, 箱长 = BIN_MINUTES, 箱见 TimeIndex.hpp)
+//   L_5min / L_15min / L_30min / L_60min 分钟箱: 每箱末一行 (稠密, 箱长 = kBinLens, 箱见 TimeIndex.hpp)
 //   L_1day 日: 收盘一行
 #define ALL_LEVELS(X, ...)                              \
   X(L_sec, "s", "1s" __VA_OPT__(, ) __VA_ARGS__)        \
@@ -200,10 +200,10 @@ inline constexpr EnumStr to_string(data::orders::ValidType t) {
 #define LEVEL_ENUM_ONE(name, unit, token) name,
 enum FeatureLevel : size_t { ALL_LEVELS(LEVEL_ENUM_ONE) };
 #undef LEVEL_ENUM_ONE
-// 分钟箱层: 层号连续, 第 i 个箱层 (L_5min + i) 的箱长 = BIN_MINUTES[i]
-inline constexpr bool is_bin_level(size_t lvl) { return lvl >= L_5min && lvl < L_5min + BIN_COUNT; }
-static_assert(L_5min + BIN_COUNT == L_1day && BIN_MINUTES[0] == 5 && BIN_MINUTES[1] == 15 && BIN_MINUTES[2] == 30 && BIN_MINUTES[3] == 60,
-              "分钟箱层号须与 BIN_MINUTES 同序连续");
+// 分钟箱层: 层号连续, 第 i 个箱层 (L_5min + i) 的箱长 = kBinLens[i]
+inline constexpr bool is_bin_level(size_t lvl) { return lvl >= L_5min && lvl < L_5min + kBinLevels; }
+static_assert(L_5min + kBinLevels == L_1day && kBinLens[0] == 5 && kBinLens[1] == 15 && kBinLens[2] == 30 && kBinLens[3] == 60,
+              "分钟箱层号须与 kBinLens 同序连续");
 // 层 lvl (L_1min .. L_1day) 的收行节拍: 该层行收行时跑的触发域 (onMinute / on<n>Min / onClose)
 constexpr Trigger beat_of(size_t lvl) { return static_cast<Trigger>(static_cast<size_t>(Trigger::onMinute) + lvl - L_1min); }
 static_assert(beat_of(L_1min) == Trigger::onMinute && beat_of(L_5min) == Trigger::on5Min && beat_of(L_60min) == Trigger::on60Min &&
@@ -214,8 +214,8 @@ static_assert(beat_of(L_1min) == Trigger::onMinute && beat_of(L_5min) == Trigger
 //   L_1min / 分钟箱层 / L_1day 稠密: 每个节拍都写行 (无成交分钟各节点归零 / 延续, 见 Sample / lob::Core) → ALL, 不受 ts_valid 门控;
 //   L_sec 事件稀疏: 只有事件秒有行 → DATA / DEPTH (onDepth 节点) 按 ts_valid 门控
 constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
-  return lvl != L_sec ? data::orders::ValidType::ALL : flush == Trigger::onDepth ? data::orders::ValidType::DEPTH
-                                                                                 : data::orders::ValidType::DATA;
+  return lvl != L_sec ? data::orders::kValidAll : flush == Trigger::onDepth ? data::orders::kValidDepth
+                                                                            : data::orders::kValidData;
 }
 
 // ----------------------------------------------------------------------------
@@ -233,9 +233,9 @@ constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
 #define SRC_KIND_META(port) FeatureDataType::META
 
 #define SRC_VALID_TS(node, port, tf) valid_of(kLevel, node_flush::node)
-#define SRC_VALID_CS(ns, l, ...) (l == L_sec ? data::orders::ValidType::DATA : data::orders::ValidType::ALL) // 截面随源层: L_1min / 分钟箱层 / L_1day 稠密 (门控本就只看 cs_valid)
-#define SRC_VALID_LB(port) data::orders::ValidType::ALL                                                      // 标签全行写 (缺口用可成交时刻顶上, 见 LabelHold), 与 L_1min 特征同稠密
-#define SRC_VALID_META(port) data::orders::ValidType::ALL
+#define SRC_VALID_CS(ns, l, ...) (l == L_sec ? data::orders::kValidData : data::orders::kValidAll) // 截面随源层: L_1min / 分钟箱层 / L_1day 稠密 (门控本就只看 cs_valid)
+#define SRC_VALID_LB(port) data::orders::kValidAll                                                 // 标签全行写 (缺口用可成交时刻顶上, 见 LabelHold), 与 L_1min 特征同稠密
+#define SRC_VALID_META(port) data::orders::kValidAll
 
 #define SRC_TS_TF_TS(node, port, tf) ts::TfId::tf
 #define SRC_TS_TF_CS(...) ts::TfId::None
@@ -273,13 +273,13 @@ constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
   X(Bar, bar)
 
 // 落盘层注册 (档 × 层, 一格一行): X(Tier, ns, LVL); 层号 = 语义层号 (FeatureLevel), 宏名 / 层名 / 行数由层号定 (ALL_LEVELS / level_rows)
-//   L_sec    秒频 (T = L_SEC_ROWS). 预留层: 目前只有 ts_valid / cs_valid 两列, 是"暂时", 不是"无用" ——
+//   L_sec    秒频 (T = kLSecRows). 预留层: 目前只有 ts_valid / cs_valid 两列, 是"暂时", 不是"无用" ——
 //         秒频算力贵 (每笔触发, 每列行数是 L_1min 的 60 倍), 进 L_sec 的特征要精挑细选后才加.
 //         不要删 Lob 的 L_sec, 不要把层系统退化成只有 L_1min, 也不要因 L_sec 暂无特征就删它的写 / CS 节拍 / 落盘 / 读路径.
-//   L_1min    分钟频 (T = L_1MIN_ROWS)
+//   L_1min    分钟频 (T = kL1minRows)
 //   L_5min / L_15min / L_30min / L_60min  分钟箱频 (T = bin_rows(n)): 箱末行 (core::Ts::close_row 写, 箱划分见 TimeIndex.hpp);
 //            on5Min / on15Min / on30Min / on60Min 节点的原生层
-//   L_1day    日频 (T = L_1DAY_ROWS): 收盘行 (= 整日箱, core::Ts::close_row 末分钟写, onSettle 之后); onClose / onSettle 节点的原生层.
+//   L_1day    日频 (T = kL1dayRows): 收盘行 (= 整日箱, core::Ts::close_row 末分钟写, onSettle 之后); onClose / onSettle 节点的原生层.
 //            行 D = D 日收盘后至 D+1 开盘前可知的值, D+1 盘中全程可 act on (高频读它即读前一交易日行).
 //            onSettle 节点的列 (+ 同层继承它的 CS) 是盘后列 (FieldInfo::settle): 含收盘后信息 (次日盘前态), 本层盘中网格
 //            (读端日层 / 非盘后截面) 也读前一交易日行 (= 当日适用), 不必手工 TsDelayRoll; onClose 节点的列本层读当日行

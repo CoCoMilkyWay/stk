@@ -15,13 +15,13 @@ namespace alpha::engine {
 namespace {
 
 disk::Key portfolio_key(const std::string &name) {
-  assert(ValidFactorName(name) && "组合名: 仅 [A-Za-z0-9_]");
+  assert(valid_factor_name(name) && "组合名: 仅 [A-Za-z0-9_]");
   return {.name = name};
 }
 
 } // namespace
 
-std::vector<std::string> ListPortfolios() {
+std::vector<std::string> list_portfolios() {
   std::vector<std::string> names;
   for (const disk::Key &k : disk::list(disk::PortfolioFile))
     names.push_back(k.name);
@@ -44,7 +44,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PortfolioDoc, factors)
 
 } // namespace
 
-std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
+std::vector<PortfolioEntry> load_portfolio(const std::string &name) {
   std::vector<PortfolioEntry> es;
   for (const EntryDoc &d : disk::read_json<PortfolioDoc>(disk::PortfolioFile, portfolio_key(name)).factors) {
     PortfolioEntry e{.pool = d.pool, .lv = factor_level_of(d.level), .file = d.file, .expr = d.expr, .m = d.m, .n = d.n};
@@ -56,23 +56,23 @@ std::vector<PortfolioEntry> LoadPortfolio(const std::string &name) {
   return es;
 }
 
-void SavePortfolio(const std::string &name, const std::vector<PortfolioEntry> &es) {
+void save_portfolio(const std::string &name, const std::vector<PortfolioEntry> &es) {
   PortfolioDoc d;
   for (const PortfolioEntry &e : es)
     d.factors.push_back({e.pool, factor_level(e.lv).name, e.file, std::string(hold_token(e.hold)), e.m, e.n, e.expr});
   disk::write_json(disk::PortfolioFile, portfolio_key(name), d);
 }
 
-bool RenamePortfolio(const std::string &from, const std::string &to) {
+bool rename_portfolio(const std::string &from, const std::string &to) {
   if (disk::exists(disk::PortfolioFile, portfolio_key(to)))
     return false;
   disk::rename(disk::PortfolioFile, portfolio_key(from), portfolio_key(to));
   return true;
 }
 
-void DeletePortfolio(const std::string &name) { disk::remove(disk::PortfolioFile, portfolio_key(name)); }
+void delete_portfolio(const std::string &name) { disk::remove(disk::PortfolioFile, portfolio_key(name)); }
 
-void ResolvePortfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
+void resolve_portfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
   out.clear();
   std::map<std::string, Factor> loaded;
   for (const PortfolioEntry &e : es) {
@@ -85,7 +85,7 @@ void ResolvePortfolio(const features::Feature &feature, const std::vector<Portfo
     const bool exists = std::filesystem::is_regular_file(p);
     auto [fit, fresh] = loaded.try_emplace(disk::path(dir.weight, dir.of(e.file)).string()); // 基各池共享: 按 (池, 基) = 权重文件分
     if (fresh && exists)
-      fit->second = LoadFactor(dir, e.file, *ft);
+      fit->second = load_factor(dir, e.file, *ft);
     const Factor &f = fit->second;
     if (!exists) {
       it.missing = "因子基不存在: " + p.string();

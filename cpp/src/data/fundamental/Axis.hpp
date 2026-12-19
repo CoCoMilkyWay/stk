@@ -27,6 +27,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace data::fundamental {
+
 // 码表链 (见文件头): 起点 kAxisChain0 (落进注册表 / 特征文件头 / 盘上缓存的指纹, 不可改), 逐条码接进 (段间分隔 base::hash::sep);
 //   池轴 / 概念成分表同一条链
 inline constexpr std::uint64_t kAxisChain0 = 1469598103934665603ULL;
@@ -109,3 +111,5 @@ inline bool axis_within(const PoolAxis &sub, const PoolAxis &sup) { return std::
 
 // 池轴: ids 须升序去重且在全局轴内 (assert), hash 按池轴序走码表链
 PoolAxis pool_axis(std::vector<uint32_t> ids);
+
+} // namespace data::fundamental

@@ -26,10 +26,10 @@
 namespace features::node {
 
 class Flow {
-  static constexpr size_t NG = 10; // 累加组: taker {amt, vol, n, dlogp} + maker {amt, vol, n} + cancel {amt, vol, n}
+  static constexpr size_t kNg = 10; // 累加组: taker {amt, vol, n, dlogp} + maker {amt, vol, n} + cancel {amt, vol, n}
 
 public:
-  // 布局: 前 NG 组 × 2 侧 与 acc_ 一致 —— y[amt_taker_bid + g·2 + s]
+  // 布局: 前 kNg 组 × 2 侧 与 acc_ 一致 —— y[amt_taker_bid + g·2 + s]
   enum Out : size_t {
     amt_taker_bid,
     amt_taker_ask,
@@ -58,7 +58,7 @@ public:
     twap,
     kCount
   };
-  static_assert(vol_maker_lim_bid == NG * 2);
+  static_assert(vol_maker_lim_bid == kNg * 2);
   float y[kCount] = {};
 
   Flow(const TickData &td, const MinuteData &md, const Port &taker_dlogp, const Port &lim_up, const Port &lim_dn)
@@ -67,10 +67,10 @@ public:
   inline void compute() {
     const auto &lob = td_.lob;
     const float v = static_cast<float>(lob.volume);
-    const size_t s = lob.order_dir == data::orders::OrderDirection::BID ? 0 : 1;
+    const size_t s = lob.order_dir == data::orders::kBid ? 0 : 1;
 
     switch (lob.order_type) {
-    case data::orders::OrderType::TAKER: {
+    case data::orders::kTaker: {
       const float p = lob.price;
       acc_[0][s] += p * v, acc_[1][s] += v, acc_[2][s] += 1.0f;
       acc_[3][s] += taker_dlogp_; // TakerRet 同 tick 的 onTaker 域已 flush; 无效笔 = 0, 加零无影响
@@ -86,7 +86,7 @@ public:
       }
       break;
     }
-    case data::orders::OrderType::MAKER: {
+    case data::orders::kMaker: {
       acc_[4][s] += lob.price * v, acc_[5][s] += v, acc_[6][s] += 1.0f; // price=0 (市价单) → 额 0
       // 彩票委托: 买单挂跌停价 / 卖单挂涨停价 (边界 NaN → 比较恒 false → 不计)
       if (s == 0) {
@@ -97,7 +97,7 @@ public:
       }
       break;
     }
-    case data::orders::OrderType::CANCEL:
+    case data::orders::kCancel:
       acc_[7][s] += lob.ord_price[s] * v, acc_[8][s] += v, acc_[9][s] += 1.0f; // 额用被撤委托的挂单价 (占位单无价 → 0)
       break;
     default:
@@ -106,7 +106,7 @@ public:
   }
 
   inline void flush() {
-    for (size_t g = 0; g < NG; ++g)
+    for (size_t g = 0; g < kNg; ++g)
       for (size_t s = 0; s < 2; ++s)
         y[amt_taker_bid + g * 2 + s] = acc_[g][s];
     y[vol_maker_lim_bid] = vol_lim_[0];
@@ -155,7 +155,7 @@ private:
   const Port &taker_dlogp_;      // TakerRet 输出口 (onTaker 先于 onTick, 即本笔值)
   const Port &lim_up_, &lim_dn_; // Fund 日频口: 当日涨 / 跌停价 (元)
 
-  float acc_[NG][2] = {}; // [组][侧]: 组序 = enum 前 NG 组; 侧 = {bid, ask}
+  float acc_[kNg][2] = {}; // [组][侧]: 组序 = enum 前 kNg 组; 侧 = {bid, ask}
   float vol_30a_ = 0.0f;
   float vol_lim_[2] = {};
   float vwap_last_ = 0.0f; // 上一有效 VWAP, 跨日保留 (无成交分钟兜底用)

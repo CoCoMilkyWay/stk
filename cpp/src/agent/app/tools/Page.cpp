@@ -1,4 +1,4 @@
-// Page — 见头文件 (原文; 展示见 ui/Page.cpp)
+// Page — 见头文件 (原文; 展示见 agent/gui/tools/Page.cpp)
 #include "agent/app/tools/Page.hpp"
 #include "agent/app/Text.hpp"
 
@@ -63,7 +63,7 @@ Page &Page::plot(int i) {
   return *this;
 }
 
-std::vector<Cell> SparkRow(const std::string &name, const std::vector<double> &v, std::string (*f)(double)) {
+std::vector<Cell> spark_row(const std::string &name, const std::vector<double> &v, std::string (*f)(double)) {
   const auto [lo, hi] = text::range(v);
   if (!(lo <= hi))
     return {name, "— (无值)", "—"};

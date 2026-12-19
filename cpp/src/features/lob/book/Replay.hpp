@@ -25,7 +25,7 @@ class Replay {
 public:
   static constexpr int kEnd = INT_MAX; // 收尾时刻 (晚于任何当日秒)
 
-  Replay() : lob(data::orders::LOB_ORDER_CAPACITY) {}
+  Replay() : lob(data::orders::kLobOrderCapacity) {}
   Replay(const Replay &) = delete;
   Replay &operator=(const Replay &) = delete;
 

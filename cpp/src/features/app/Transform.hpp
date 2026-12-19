@@ -87,7 +87,7 @@ struct Transform : base::Published {
       {"整数差分", {{"阶数", 1, 1, 3}}},
       {"分数差分", {{"d", 0.05f, 0, 1}, {"窗口", 10, 10, 500}}},
   };
-  static constexpr const char *IIR_TYPE_NAMES[] = {"Butterworth", "Chebyshev I", "Chebyshev II"};
+  static constexpr const char *kIirTypeNames[] = {"Butterworth", "Chebyshev I", "Chebyshev II"};
 
   // ==========================================================================
   // 参数 (UI 编辑一份, 请求时快照进 Transform; 任何字段变了都是一次新构建)

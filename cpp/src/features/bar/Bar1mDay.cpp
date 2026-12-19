@@ -14,11 +14,11 @@ namespace features::bar {
 
 size_t stamp_row(int stamp) {
   const int c = (stamp == kAuctionStamp ? stamp : stamp - 1) * 60;
-  return rule::aclock::trading(c) ? static_cast<size_t>(rule::aclock::fold(c, rule::aclock::kOpenCall) / 60) : TRADE_MINUTES_PER_DAY;
+  return rule::aclock::trading(c) ? static_cast<size_t>(rule::aclock::fold(c, rule::aclock::kOpenCall) / 60) : kTradeMinutesPerDay;
 }
 
 size_t Bar1mDay::diff(const Bar1mDay &o, size_t a, size_t n) const {
-  assert(A == o.A && a < A && n <= TRADE_MINUTES_PER_DAY);
+  assert(A == o.A && a < A && n <= kTradeMinutesPerDay);
   static constexpr Bar1m kNone{};
   const Bar1m *x = asset(a), *y = o.asset(a);
   size_t m = 0;
@@ -31,16 +31,16 @@ void Bar1mDay::reset(base::Ymd d, size_t A_) {
   assert(A_ > 0);
   date = d;
   A = A_;
-  rows.resize(A * TRADE_MINUTES_PER_DAY);
+  rows.resize(A * kTradeMinutesPerDay);
   has.assign(A, 0);
   n_assets = 0;
   n_skipped_rows = 0;
 }
 
 void Bar1mDay::put(size_t a, size_t m, Bar1m b) {
-  assert(a < A && m < TRADE_MINUTES_PER_DAY);
+  assert(a < A && m < kTradeMinutesPerDay);
   if (!has[a]) {
-    std::fill_n(rows.data() + a * TRADE_MINUTES_PER_DAY, TRADE_MINUTES_PER_DAY, Bar1m{});
+    std::fill_n(rows.data() + a * kTradeMinutesPerDay, kTradeMinutesPerDay, Bar1m{});
     has[a] = 1;
     ++n_assets;
   }
@@ -49,7 +49,7 @@ void Bar1mDay::put(size_t a, size_t m, Bar1m b) {
     b.amount = static_cast<float>(!(amt >= lo) ? lo : amt > hi ? hi
                                                                : amt);
   }
-  rows[a * TRADE_MINUTES_PER_DAY + m] = b;
+  rows[a * kTradeMinutesPerDay + m] = b;
 }
 
 void Bar1mDay::load(const data::fundamental::Catalog &cat, const data::fundamental::Ids &ids, data::fundamental::Scratch &x, base::Ymd d) {
@@ -67,7 +67,7 @@ void Bar1mDay::load(const data::fundamental::Catalog &cat, const data::fundament
       const float vol = c_vol.f32(i);
       data::fundamental::expect(vol >= 0.0f && vol <= static_cast<float>(std::numeric_limits<uint32_t>::max()), kSpec, at, "volume 越界");
       const size_t m = stamp_row(c_date.minute_of_day(i));
-      data::fundamental::expect(m < TRADE_MINUTES_PER_DAY, kSpec, at, "时间戳不在交易时段");
+      data::fundamental::expect(m < kTradeMinutesPerDay, kSpec, at, "时间戳不在交易时段");
       const Bar1m b{c_open.f32(i), c_high.f32(i), c_low.f32(i), c_close.f32(i), c_amt.f32(i), static_cast<uint32_t>(vol)};
       if (b.volume > 0 && b.close > 0.0f)
         data::fundamental::expect(b.open > 0.0f && b.low > 0.0f && b.high >= b.low, kSpec, at, "有成交 bar 的 open / low 须 > 0 且 high ≥ low");

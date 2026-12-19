@@ -22,22 +22,22 @@
 
 namespace shell::gui {
 
-int RunGUI() {
+int run_gui() {
   // 建共享数据 (全部状态)
   state::SharedData data;
 
-  // 建任务 (Init 在其中按顺序立即触发, 后台检查无需等待手动打开页面; 选中态在 TaskTree 内, 默认选中并展开首个任务)
-  auto tree = CreateAllTasks(data);
+  // 建任务 (init 在其中按顺序立即触发, 后台检查无需等待手动打开页面; 选中态在 TaskTree 内, 默认选中并展开首个任务)
+  auto tree = create_all_tasks(data);
 
   // 建图标栏 (含网络探测)
-  iconbar::Init(backend::kName);
+  iconbar::init(backend::kName);
 
   // 起 GLFW + 建窗口 (失败的原因由错误回调打出)
   glfwSetErrorCallback([](int error, const char *description) { std::fprintf(stderr, "GLFW Error %d: %s\n", error, description); });
   [[maybe_unused]] const int up = glfwInit();
   assert(up && "GLFW 起不来: 查 DISPLAY 与 X Server");
   backend::hint();
-  GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, kAppName, nullptr, nullptr);
+  GLFWwindow *window = glfwCreateWindow(kWindowWidth, kWindowHeight, kAppName, nullptr, nullptr);
   assert(window && "建不了窗口: 查显卡驱动与 X Server");
 
   // 建 ImGui 上下文: 按物理像素 (DisplaySize = 帧缓冲, FramebufferScale = 1), DPI 缩放 = 帧缓冲 / 窗口
@@ -51,24 +51,24 @@ int RunGUI() {
   ImGuiIO &io = ImGui::GetIO();
   io.DisplaySize = ImVec2(static_cast<float>(fb_w), static_cast<float>(fb_h));
   io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
-  LoadFonts(dpi_scale);
-  ApplyTheme(dpi_scale);
+  load_fonts(dpi_scale);
+  apply_theme(dpi_scale);
   backend::init(window);
 
   // 主循环
   std::string title; // 上次设的窗口标题
   while (!glfwWindowShouldClose(window)) {
     double frame_start = 0.0;
-    const double frame_time = data.high_performance_mode ? COMPUTE_FRAME_TIME : FRAME_TIME;
+    const double frame_time = data.high_performance_mode ? kComputeFrameTime : kFrameTime;
 
     // 进程内重启 (配置 / 池表变了 / 就绪后写库): 拆了重建全部任务与状态
     if (data.reinit.requested) {
       std::cout << "=== Reinitializing GUI ===" << std::endl;
-      ReinitAllTasks(tree, data);
+      reinit_all_tasks(tree, data);
       std::cout << "GUI reinitialized successfully" << std::endl;
     }
 
-    if constexpr (HIGH_FPS_ON_EVENTS) {
+    if constexpr (kHighFpsOnEvents) {
       glfwWaitEventsTimeout(frame_time);
     } else {
       frame_start = glfwGetTime();
@@ -92,8 +92,8 @@ int RunGUI() {
     ImGui::NewFrame();
 
     // 画界面
-    DrawGUILayout(data, tree);
-    if (std::string t = WindowTitle(tree); t != title) {
+    draw_gui_layout(data, tree);
+    if (std::string t = window_title(tree); t != title) {
       title = std::move(t);
       glfwSetWindowTitle(window, title.c_str());
     }
@@ -102,8 +102,8 @@ int RunGUI() {
     ImGui::Render();
     backend::present(window, ImGui::GetDrawData());
 
-    // 定帧率 (只在 HIGH_FPS_ON_EVENTS 关时)
-    if constexpr (!HIGH_FPS_ON_EVENTS) {
+    // 定帧率 (只在 kHighFpsOnEvents 关时)
+    if constexpr (!kHighFpsOnEvents) {
       const double elapsed = glfwGetTime() - frame_start;
       if (elapsed < frame_time)
         std::this_thread::sleep_for(std::chrono::duration<double>(frame_time - elapsed));
@@ -111,7 +111,7 @@ int RunGUI() {
   }
 
   // 收尾
-  iconbar::Cleanup();
+  iconbar::cleanup();
   backend::shutdown(window);
   ImPlot::DestroyContext();
   ImGui::DestroyContext();

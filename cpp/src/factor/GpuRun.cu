@@ -27,6 +27,10 @@
 
 namespace factor::gpu {
 
+namespace ts = factor::ts::gpu;
+namespace cs = factor::cs::gpu;
+namespace stat = factor::stat::gpu;
+
 // 显存里一对 (值, 掩码) 平面 (GpuRun.hpp 只前置声明)
 struct DevPlane {
   float *v = nullptr;

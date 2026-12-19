@@ -38,7 +38,7 @@ std::tuple<engine::FactorLevelId, std::string, features::LibMask, rule::HoldId> 
 // 请求解析
 // ============================================================================
 
-void MakePortfolioRequest(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
+void make_portfolio_request(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
   assert(!data.asset.items.empty() && "资产轴未就绪");
   req = PortfolioRequest{};
   req.reload = reload;
@@ -46,7 +46,7 @@ void MakePortfolioRequest(const state::SharedData &data, std::vector<engine::Por
     if (!it.missing.empty())
       continue;
     FactorTask t;
-    if (!engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
+    if (!engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
       it.missing = "标签库未建";
       continue;
     }
@@ -56,7 +56,7 @@ void MakePortfolioRequest(const state::SharedData &data, std::vector<engine::Por
     req.factors.push_back(std::move(t));
   }
   BasketTask b;
-  if (engine::MakeFactorScope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
+  if (engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
     req.baskets = std::move(b);
 }
 
@@ -202,9 +202,9 @@ void save_baskets(uint64_t stamp, const market::quote::PerMarket<std::shared_ptr
 
 } // namespace
 
-engine::Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, engine::Lease &F,
-                              const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book) {
-  TraceN("PortfolioForest");
+engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::Lease &F,
+                                const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book) {
+  TRACE_N("PortfolioForest");
   assert(!ts.empty());
   const engine::FactorScope &sc = ts.front()->scope;
   std::vector<engine::FactorRef> refs;
@@ -236,8 +236,8 @@ engine::Rc EvalPortfolioGroup(std::span<const FactorTask *const> ts, engine::Lea
   return rc;
 }
 
-engine::Rc EvalBasketLedgers(const BasketTask &t, engine::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
-  TraceN("PortfolioBaskets");
+engine::Rc eval_basket_ledgers(const BasketTask &t, engine::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
+  TRACE_N("PortfolioBaskets");
   assert(t.scope.ft->lv == kBasketLevel && "篮子账按日");
   engine::BasketPass p(t.scope);
   engine::Job j;
@@ -342,7 +342,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
   if (req.reload)
     F.S.clear();
   for (const auto &[g, ts] : groups) {
-    const engine::Rc rc = EvalPortfolioGroup(ts, F, [&](size_t e, std::shared_ptr<const PortfolioLedger> b) {
+    const engine::Rc rc = eval_portfolio_group(ts, F, [&](size_t e, std::shared_ptr<const PortfolioLedger> b) {
       const double bytes = static_cast<double>(b->bytes());
       cache_.put(mem_key(*ts[e]), b, bytes);
       put([&](PortfolioResult &r) { r.factors[ts[e]->key] = b; });
@@ -356,7 +356,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
   if (!todo_b)
     return true;
   market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> q;
-  const engine::Rc rc = EvalBasketLedgers(*req.baskets, F, q);
+  const engine::Rc rc = eval_basket_ledgers(*req.baskets, F, q);
   if (!settle(rc))
     return false;
   quotes_sig_ = bsig;

@@ -366,7 +366,7 @@ struct ForeignStore::Impl {
   // 一段: 首日下标 (自 origin) + 映射
   struct Part {
     size_t day = 0;
-    std::shared_ptr<const seg::Seg> sg;
+    std::shared_ptr<const segment::Seg> sg;
   };
   // 头的体 (见 Foreign.hpp ForeignStore)
   struct Body {
@@ -390,7 +390,7 @@ using Store = ForeignStore::Impl;
 
 constexpr uint64_t kStoreMagic = 0x004E474652504B53ULL; // "SKPRFGN" 小端
 constexpr uint64_t kStoreSemver = 1;                    // 合成口径变 (同原始根合出的日 / 24h 收盘序列不同) 时 +1
-constexpr size_t kB = seg::kMaxDays;
+constexpr size_t kB = segment::kMaxDays;
 struct StoreHead {
   uint64_t magic = kStoreMagic, semver = kStoreSemver, table = 0;
   bool operator==(const StoreHead &) const = default;
@@ -398,7 +398,7 @@ struct StoreHead {
 
 // 段形: 行 = 品种, 一日的槽数 = 所挂轴的槽数; 附件 = 24h 收盘序列
 int width_of(uint32_t k) { return axis_def(kForeignDefs[k].axis).slots; }
-constexpr seg::Shape kShape{0, &width_of, true};
+constexpr segment::Shape kShape{0, &width_of, true};
 
 // 品种表里合成所依的各列的指纹 (码 / 形连 '\0' 收尾)
 uint64_t table_print() {
@@ -466,10 +466,10 @@ bool load(Store &s) {
     if (!singles.contains(k.date))
       disk::remove(disk::RunForeignDay, k);
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
-    if (!seg::Seg::whole(seg_path(i < B, day_at(s, i)), i < B ? kB : 1, kShape))
+    if (!segment::Seg::whole(seg_path(i < B, day_at(s, i)), i < B ? kB : 1, kShape))
       return false;
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
-    s.parts.push_back({i, std::make_shared<const seg::Seg>(seg_path(i < B, day_at(s, i)), kShape)});
+    s.parts.push_back({i, std::make_shared<const segment::Seg>(seg_path(i < B, day_at(s, i)), kShape)});
   return true;
 }
 // 首趟 / 原始根近日窗之前的值变过: 盘上件对不上此刻 (品种表 / origin / 各品种指纹) → 清空
@@ -485,7 +485,7 @@ void check(Store &s, const ForeignView &v, base::Ymd origin) {
 
 // 一自然日合成的件: 各品种本轴交易日的日 (紧凑; 落段的一格) + 24h 收盘序列 (落段的附件)
 struct Made {
-  std::array<seg::DayRec, kForeigns> rec{};
+  std::array<segment::DayRec, kForeigns> rec{};
   std::array<uint8_t, kForeigns> has{}; // 有日根
   std::array<size_t, kForeigns> at{};   // 分钟根在 slots 的起位 (本轴槽数个)
   std::vector<Slot> slots;              // Series::mins 指进这里 (现合的日), 由 Series::hold 保活
@@ -525,7 +525,7 @@ void make_night(Made &a, base::Ymd d, const RawOf &raw) {
         }
       }
 }
-Candle candle_of(const seg::DayRec &r, base::Ymd D) { return {{r.open, r.high, r.low, r.close, r.amount}, D, r.ref, r.flow}; }
+Candle candle_of(const segment::DayRec &r, base::Ymd D) { return {{r.open, r.high, r.low, r.close, r.amount}, D, r.ref, r.flow}; }
 
 // 一段 n 日的 24h 收盘序列 night(j) (日 j 的各品种) → 附件: 点数 [品种][日] (u32) + 各品种按日序接连的 时刻 (u32) | 收 (f32) | 休市段 (u8)
 template <class Night>
@@ -557,7 +557,7 @@ std::vector<std::byte> night_blob(size_t n, Night &&night) {
 }
 // 段 sg 的附件 → f(品种 k, 段内日 j, 点 [i0, i1) 在三列里的位置, 三列的首址) (品种主序, 品种内日序)
 template <class F>
-void night_each(const seg::Seg &sg, F &&f) {
+void night_each(const segment::Seg &sg, F &&f) {
   const std::span<const std::byte> x = sg.extra();
   const size_t n = sg.days();
   std::vector<uint32_t> cnt(kForeigns * n);
@@ -590,7 +590,7 @@ void night_append(ForeignClock &o, size_t i0, size_t i1, const std::byte *t, con
 void write_made(const std::filesystem::path &p, std::span<const Made *const> ds) {
   std::array<uint32_t, kForeigns> keys;
   std::iota(keys.begin(), keys.end(), 0u);
-  seg::write_seg(
+  segment::write_seg(
       p, 0, ds.size(), keys, kShape, [&](size_t q, size_t j) { return ds[j]->has[q] ? &ds[j]->rec[q] : nullptr; },
       [&](size_t q, size_t j) { return ds[j]->has[q] ? ds[j]->min(q) : nullptr; },
       night_blob(ds.size(), [&](size_t j) -> const std::array<ForeignClock, kForeigns> & { return ds[j]->night; }));
@@ -602,18 +602,18 @@ void seal(Store &s) {
     return;
   const size_t at = s.b.sealed; // 块前各段都是块 ⇒ 首个单日段在 parts[sealed]
   assert(s.parts[at].day == B && s.parts[at + kB - 1].day == B + kB - 1);
-  std::vector<const seg::Seg *> ds;
+  std::vector<const segment::Seg *> ds;
   std::vector<std::array<ForeignClock, kForeigns>> ns(kB);
   for (size_t j = 0; j < kB; ++j) {
     ds.push_back(s.parts[at + j].sg.get());
     night_each(*ds.back(), [&](size_t k, size_t, size_t i0, size_t i1, const std::byte *t, const std::byte *c, const std::byte *g) { night_append(ns[j][k], i0, i1, t, c, g); });
   }
   const std::filesystem::path f = seg_path(true, day_at(s, B));
-  seg::seal_block(f, ds, kShape, night_blob(kB, [&](size_t j) -> const std::array<ForeignClock, kForeigns> & { return ns[j]; }));
+  segment::seal_block(f, ds, kShape, night_blob(kB, [&](size_t j) -> const std::array<ForeignClock, kForeigns> & { return ns[j]; }));
   ++s.b.sealed;
   save_head(s);
   s.parts.erase(s.parts.begin() + static_cast<ptrdiff_t>(at), s.parts.begin() + static_cast<ptrdiff_t>(at + kB));
-  s.parts.insert(s.parts.begin() + static_cast<ptrdiff_t>(at), Store::Part{B, std::make_shared<const seg::Seg>(f, kShape)});
+  s.parts.insert(s.parts.begin() + static_cast<ptrdiff_t>(at), Store::Part{B, std::make_shared<const segment::Seg>(f, kShape)});
   for (size_t j = 0; j < kB; ++j)
     disk::remove(disk::RunForeignDay, {.date = day_at(s, B + j)});
 }
@@ -685,7 +685,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
         }
         const std::filesystem::path f = seg_path(true, day_at(s, i));
         write_made(f, ps);
-        s.parts.push_back({i, std::make_shared<const seg::Seg>(f, kShape)});
+        s.parts.push_back({i, std::make_shared<const segment::Seg>(f, kShape)});
         s.b.days += kB, ++s.b.sealed, s.b.close = c;
         save_head(s);
         continue;
@@ -697,7 +697,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
       const std::filesystem::path f = seg_path(false, day_at(s, i));
       const Made *one = &a;
       write_made(f, {&one, 1});
-      s.parts.push_back({i, std::make_shared<const seg::Seg>(f, kShape)});
+      s.parts.push_back({i, std::make_shared<const segment::Seg>(f, kShape)});
       ++s.b.days, s.b.close = c;
       seal(s);
     }
@@ -709,14 +709,14 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
     x = std::make_shared<Series>(), x->minute = true;
   std::array<ForeignClock, kForeigns> all;
   for (const Store::Part &p : s.parts) {
-    for (const seg::RowAt &r : p.sg->rows()) {
+    for (const segment::RowAt &r : p.sg->rows()) {
       Series &x = *se[r.key];
       const size_t n = x.daily.size();
-      seg::bits(r.day, [&](size_t j) {
+      segment::bits(r.day, [&](size_t j) {
         const base::Ymd D = day_at(s, p.day + j);
         if (D > in.done[r.key])
           return;
-        const seg::DayRec &d = p.sg->day(r, j);
+        const segment::DayRec &d = p.sg->day(r, j);
         x.daily.push_back(candle_of(d, D));
         x.adj.push_back(1.0);
         x.mins.push_back({p.sg->min(r, j), d.k, 1.0, kForeignDefs[r.key].axis});

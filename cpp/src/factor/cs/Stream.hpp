@@ -24,7 +24,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace factor::cs {
+namespace factor::cs::stream {
 
 namespace detail {
 
@@ -510,4 +510,4 @@ private:
 #undef CS_ROW
 #undef CS_SIG
 
-} // namespace factor::cs
+} // namespace factor::cs::stream

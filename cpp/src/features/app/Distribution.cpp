@@ -102,7 +102,7 @@ struct Distribution::Runtime {
 
   // 容量准备 (幂等, 尺寸对得上零分配), 返回计算执行器
   base::exec::ForkJoin &prepare(const store::ReadPlan &plan, size_t agg_stride) {
-    TraceN("DistributionPrepare"); // 首帧账目: 批平面 + 全资产 sketch + n_threads × 聚合 sketch
+    TRACE_N("DistributionPrepare"); // 首帧账目: 批平面 + 全资产 sketch + n_threads × 聚合 sketch
     const size_t A = scope.axis.size(), n_threads = asset_threads(A);
     const size_t bs = batch_segs(plan.level), days = bs * store::seg_days(plan.level);
     const size_t asset_stride = bs * store::seg_rows(plan.level);
@@ -133,7 +133,7 @@ Distribution::~Distribution() = default;
 // ============================================================================
 
 bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
-  TraceN("Distribution");
+  TRACE_N("Distribution");
   assert(req.spec.plan.n() == 1 && req.spec.plan.level == req.spec.plan.cols[0].level && "Distribution 只接受单列, 网格 = 列自己的层");
   store::check_axis(req.scope.axis.ids);
   if (!rt_)

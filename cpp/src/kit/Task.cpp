@@ -9,7 +9,7 @@
 namespace kit {
 
 // 全局唯一色表: 颜色只由 Kind 决定, 任务只产出 (Kind, text)
-ImVec4 StatusColor(state::TaskStatus::Kind kind) {
+ImVec4 status_color(state::TaskStatus::Kind kind) {
   switch (kind) {
   case state::TaskStatus::Kind::Muted:
     return kit::theme::kDim;
@@ -28,32 +28,32 @@ ImVec4 StatusColor(state::TaskStatus::Kind kind) {
   return {};
 }
 
-void TextPhase(base::Phase p) { ImGui::TextColored(StatusColor(state::PhaseKind(p)), "%s", PhaseName(p)); }
+void text_phase(base::Phase p) { ImGui::TextColored(status_color(state::phase_kind(p)), "%s", phase_name(p)); }
 
-void TextProgress(const base::Progress &p) {
+void text_progress(const base::Progress &p) {
   const base::Phase ph = p.phase.load(std::memory_order_acquire);
   const size_t total = p.total.load(std::memory_order_relaxed);
   if (p.busy() && total > 0)
-    ImGui::TextColored(StatusColor(state::PhaseKind(ph)), "%s %zu/%zu", PhaseName(ph), p.done.load(std::memory_order_relaxed), total);
+    ImGui::TextColored(status_color(state::phase_kind(ph)), "%s %zu/%zu", phase_name(ph), p.done.load(std::memory_order_relaxed), total);
   else
-    TextPhase(ph);
+    text_phase(ph);
 }
 
-state::TaskStatus RowStatus(const state::SharedData &data, const TaskHandle &t, int idx) {
-  if (!t.Status)
+state::TaskStatus row_status(const state::SharedData &data, const TaskHandle &t, int idx) {
+  if (!t.status)
     return {};
   if (idx >= 0 || t.tabs.empty())
-    return t.Status(data, idx);
-  return SpanStatus(data, t, 0, (int)t.tabs.size());
+    return t.status(data, idx);
+  return span_status(data, t, 0, (int)t.tabs.size());
 }
 
-state::TaskStatus SpanStatus(const state::SharedData &data, const TaskHandle &t, int lo, int hi) {
+state::TaskStatus span_status(const state::SharedData &data, const TaskHandle &t, int lo, int hi) {
   assert(0 <= lo && lo <= hi && hi <= (int)t.tabs.size());
-  if (!t.Status)
+  if (!t.status)
     return {};
   state::TaskStatus top;
   for (int j = lo; j < hi; j++) {
-    state::TaskStatus s = t.Status(data, j);
+    state::TaskStatus s = t.status(data, j);
     if (s.kind > top.kind)
       top = std::move(s);
   }

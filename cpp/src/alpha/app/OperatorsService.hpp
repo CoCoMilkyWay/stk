@@ -2,12 +2,12 @@
 // 逐算子跑 cpu (挖掘向量) / stream (实盘流式) / gpu (CUDA, 编了才有), 对拍 + 计时, 算完一行发布一行.
 //
 // 线程模型 (base/Service.hpp, 随对象):
-//   - GUI 线程: Request(req) 覆盖挂起请求 + 取消在跑; RequestCancel 只中断
+//   - GUI 线程: request(req) 覆盖挂起请求 + 取消在跑; request_cancel 只中断
 //   - worker:   run = 全行复位 Pending → 逐算子 Running → 算 → 持锁写回 Done, publish(1)
 //   - UI:       持 mutex 读 rows 快照; 进度走原子, 免锁
 //
-// 默认不自动跑: 进页先由 TabOperators 的 LoadOperatorTableJson 吃本地 operators.json (校验静态列
-// 与整轮完整性, 不过就删文件), 命中的话经 AdoptSnapshot 直接摆成 Done, worker 空等; 只有手动
+// 默认不自动跑: 进页先由 TabOperators 的 load_operator_table_json 吃本地 operators.json (校验静态列
+// 与整轮完整性, 不过就删文件), 命中的话经 adopt_snapshot 直接摆成 Done, worker 空等; 只有手动
 // Run (或本地无有效快照) 才真算, 一轮结束由 TaskAlpha 落盘.
 //
 // 对拍口径与 op_check 完全一致 (同一份 factor/Check.hpp, stat/Check.hpp): PLAIN profile, 配方按算子,
@@ -38,12 +38,12 @@ struct RoundCtx; // 一轮的常驻件 (输入缓存 / 输出缓冲 / GPU 会话
 // 页面参数: 张量形状 [times × A]. times = 时间轴长度 (期 = 分钟), 必须整段
 // (段 = 交易日 = kSegMax 分钟 (L_1min 层), 段界对齐是 EXPAND 的前提, UI 负责取整).
 // 默认 2550 (= 10 段) × 500.
-// d/k 每算子自带默认 (Check.hpp kDParams / kKParams); seed 由 Request() 取时间戳
+// d/k 每算子自带默认 (Check.hpp kDParams / kKParams); seed 由 request() 取时间戳
 // (不做复现, 同一轮内所有算子共享同一张量).
 struct OperatorsRequest {
   int times = 10 * factor::kSegMax;
   int A = 500;
-  unsigned seed = 1; // Request() 时间戳填充, UI 不编辑
+  unsigned seed = 1; // request() 时间戳填充, UI 不编辑
 };
 
 // 一行 = 一个算子: 静态列 + 一个跑手 (RunFn) + 跑手发布的动态列. 所有行同一套: OpTable 算子由宏实例化跑手,
@@ -84,14 +84,14 @@ class OperatorsService : public base::Service<OperatorsService, OperatorsRequest
 
 public:
   static constexpr const char *kName = "OperatorsWorker";
-  OperatorsService(); // 由 OpTable 展开静态行 (顺序 = 表序: TS 逐点 / TS 有窗 / CS), 末尾 Start
-  ~OperatorsService() { Stop(); }
+  OperatorsService(); // 由 OpTable 展开静态行 (顺序 = 表序: TS 逐点 / TS 有窗 / CS), 末尾 start
+  ~OperatorsService() { stop(); }
 
-  // GUI 线程: 填时间戳种子后转 Service::Request
-  void Request(OperatorsRequest req);
+  // GUI 线程: 填时间戳种子后转 Service::request
+  void request(OperatorsRequest req);
   // 直接吃一份落盘快照当"已跑完"(进页载入 operators.json 用, 不算不落盘):
   // snap 由调用方从 rows 拷出后只填动态列 (静态列原样), 校验过了才进来; 仅允许一轮都没跑过时调.
-  void AdoptSnapshot(const OperatorsRequest &req, std::vector<OperatorRow> &&snap, int failed);
+  void adopt_snapshot(const OperatorsRequest &req, std::vector<OperatorRow> &&snap, int failed);
 
   int failed() const { return failed_.load(std::memory_order_relaxed); }
 

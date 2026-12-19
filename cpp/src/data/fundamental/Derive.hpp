@@ -14,17 +14,17 @@ namespace data::fundamental {
 // SW2021 一级行业 (下标即落盘 ID, 顺序不得改动)
 //   落盘列 ind_l1 的取值域: 0 = 未知, 1..31; GUI 行业筛选按此显示中文名
 // ============================================================================
-inline constexpr std::string_view SW2021_L1_NAMES[] = {
+inline constexpr std::string_view kSw2021L1Names[] = {
     "未知", "交通运输", "传媒", "公用事业", "农林牧渔", "医药生物", "商贸零售",
     "国防军工", "基础化工", "家用电器", "建筑材料", "建筑装饰", "房地产",
     "有色金属", "机械设备", "汽车", "煤炭", "环保", "电力设备", "电子",
     "石油石化", "社会服务", "纺织服饰", "综合", "美容护理", "计算机",
     "轻工制造", "通信", "钢铁", "银行", "非银金融", "食品饮料"};
-inline constexpr std::size_t SW2021_L1_COUNT = std::size(SW2021_L1_NAMES);
+inline constexpr std::size_t kSw2021L1Count = std::size(kSw2021L1Names);
 
 inline std::uint8_t sw2021_l1_name_to_id(std::string_view name) {
-  for (std::uint8_t i = 1; i < SW2021_L1_COUNT; ++i)
-    if (SW2021_L1_NAMES[i] == name)
+  for (std::uint8_t i = 1; i < kSw2021L1Count; ++i)
+    if (kSw2021L1Names[i] == name)
       return i;
   return 0;
 }
