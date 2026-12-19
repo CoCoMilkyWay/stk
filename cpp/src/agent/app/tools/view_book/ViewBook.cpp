@@ -5,7 +5,7 @@
 #include "agent/app/tools/Stream.hpp"
 
 #include "features/TimeIndex.hpp"
-#include "features/book/Replay.hpp"
+#include "features/lob/book/Replay.hpp"
 #include "math/Stat.hpp"
 
 #include <limits>
@@ -183,7 +183,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   TraceN("AgentBookReplay");
   const ViewEnv &env = bay.env;
   alpha::engine::FactorFlow &F = bay.flow;
-  thread_local features::book::Replay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
+  thread_local features::lob::book::Replay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
   std::string err, code;
   uint32_t asset_id = 0;
   if (!resolve_code(c.str("code"), env, code, asset_id, err))
@@ -252,7 +252,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   std::vector<BookEvent> events;
   std::vector<std::pair<float, float>> profile;
 
-  const features::book::LOB_Feature &lf = R.book();
+  const features::lob::book::LOB_Feature &lf = R.book();
   const auto sec_at = [&](int t) -> BookSec & { return secs[static_cast<size_t>(t - s0)]; };
 
   BookSec cur;
@@ -304,7 +304,7 @@ ResPtr ViewBook(const Call &c, Bay &bay) {
   size_t seen = 0;
   int t = 0; // 本笔所在交易秒
   const auto upto = [&](int clock) {
-    if (clock == features::book::Replay::kEnd) {
+    if (clock == features::lob::book::Replay::kEnd) {
       close_sweep();
       settle_until(s1);
       return true;

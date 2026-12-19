@@ -1,7 +1,7 @@
 #include "market/quote/BasketRow.hpp"
 
 #include "data/fundamental/Scan.hpp"
-#include "features/core/Bar1mDay.hpp"
+#include "features/bar/Bar1mDay.hpp"
 #include "features/pool/Select.hpp"
 
 #include <algorithm>
@@ -90,7 +90,7 @@ void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &
   });
 }
 
-void bars_of(const features::core::Bar1m *m, Bars &b) {
+void bars_of(const features::bar::Bar1m *m, Bars &b) {
   b.has.reset();
   if (!m)
     return;

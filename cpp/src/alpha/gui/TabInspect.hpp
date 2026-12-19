@@ -72,8 +72,8 @@
 #include "alpha/app/InspectService.hpp"
 #include "alpha/app/KlineService.hpp"
 #include "alpha/gui/FactorView.hpp"
+#include "alpha/gui/Layers.hpp"
 #include "base/Stage.hpp"
-#include "kit/Layers.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -89,8 +89,8 @@ struct ResDer {
   std::vector<float> occ_top, occ_bot; // [S] TS 口径: 各行池内有效格落 G20 / G1 (所评方向) 的占比沿交易日的均值 (无样本 NaN); CS 口径空 (恒 1/20)
   int fallback = -1;                   // 全区间池内有效刻最多的资产 (池轴下标; −1 = 无一有效格): 光标日无池内资产时的默认
 };
-// 持有期级: 分层 / LS 线 (kit/Layers.hpp) + K 线叠加 / 日内 rIC
-struct HoldDer : kit::layer::LayerDerived {
+// 持有期级: 分层 / LS 线 (alpha/gui/Layers.hpp) + K 线叠加 / 日内 rIC
+struct HoldDer : layer::LayerDerived {
   std::vector<float> ic_series; // 逐行 rank IC (ok 行, 时序) = ic_agg 的样本; 左下左半背景
   std::vector<float> ic_cum;    // [T] 逐行 rank IC 累计 (非 ok 行持平): 右上 K 线右轴叠加
   std::vector<float> ic_dd;     // [T] ic_cum 距此前最高 (含起点 0) 的回撤 ≥ 0: 累计线着色

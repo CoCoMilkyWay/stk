@@ -2,8 +2,8 @@
 #include "features/compute/Pipeline.hpp"
 
 #include "data/asset/Asset.hpp"
-#include "features/book/Replay.hpp"
-#include "features/core/Lob.hpp"
+#include "features/lob/Core.hpp"
+#include "features/lob/book/Replay.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -18,7 +18,7 @@ namespace features::compute {
 // 软源: 预取只把当天日文件里本档资产的帧读进 page cache, TS 的 decode 只吃缓存不等磁盘 (TS 不等预取)
 template <>
 struct TierFeed<lob::Tier> {
-  using Core = core::Lob;
+  using Core = lob::Core;
   static constexpr bool kHardFeed = false;
   static constexpr const char *kUnit = "单";
   static constexpr size_t kGroup = 1; // 订单簿工作区每 worker 一份, 资产只能逐个推进
@@ -71,16 +71,16 @@ struct TierFeed<lob::Tier> {
     Runner(TierFeed &f, int) : feed_(f) {}
 
     // 源格的逐笔经订单簿进 core, 返回订单数; 缺源 = 不绑订单簿 (零事件日)
-    size_t feed(std::span<core::Lob *const> cores, std::span<const size_t> subs, size_t d) {
+    size_t feed(std::span<lob::Core *const> cores, std::span<const size_t> subs, size_t d) {
       assert(cores.size() == 1 && subs.size() == 1);
-      core::Lob &core = *cores[0];
+      lob::Core &core = *cores[0];
       const size_t sub = subs[0];
       const data::orders::FrameRef &ref = feed_.cell(sub, d);
       if (ref.empty())
         return 0;
       const base::Ymd date = feed_.dates[d];
 
-      book::LimitOrderBook &lob = rp_.lob;
+      lob::book::LimitOrderBook &lob = rp_.lob;
       lob.bind(&core, sub, feed_.asset.items[feed_.axis.global(sub)].exch); // 工作区换绑本资产 (簿此刻是干净的)
 
       // 帧的位置/条数/价位基准都在扫描灌好的帧目录里, 不读任何头; 同一天的
@@ -138,7 +138,7 @@ struct TierFeed<lob::Tier> {
     // per-asset 常驻簿的 ~3MB/资产地板 (价位数组 + 池块粒度 + 桶表) 由此消失.
     // 容量按最忙资产奢侈预留 (见 data::orders::LOB_ORDER_CAPACITY 注释). 解码结果在下一次 frame 前已被
     // run_frame 消费完, 零拷贝契约天然满足; 缓冲自动长到本 worker 最忙资产的单日条数后稳定 (零分配稳态).
-    book::Replay rp_;
+    lob::book::Replay rp_;
     // 当天日文件的 fd, 换天才重建 (领养回填会切到旧日, 回来再切回)
     std::optional<data::orders::DayReader> reader_;
   };

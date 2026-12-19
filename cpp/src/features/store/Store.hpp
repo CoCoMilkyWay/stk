@@ -56,7 +56,7 @@ namespace features::store {
 //
 // 句柄在有效期内被握手钉住 (TS 未计满不给 CS, CS 未 close 不给 IO, IO 未 close 不复用),
 // 不需要 epoch / 每次访问的验证. 数值一致性与调度形态无关, 由输入契约锚定
-// (见 core/Lob.hpp / core/Cs.hpp), 按日流控只是回测里的因果保证.
+// (见 lob/Core.hpp / core/Cs.hpp), 按日流控只是回测里的因果保证.
 //
 // 布局 [T][F][A] 服务于事件驱动的两个写读姿态: TS 每笔写一行 (t, *, a), CS 每秒
 // 读写 (t, f, *) 一段连续 A. 落盘的列主序只在 store::DayFile 里转换, 不反过来改内存布局.

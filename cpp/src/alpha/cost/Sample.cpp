@@ -4,7 +4,7 @@
 #include "base/Snap.hpp"
 #include "data/fundamental/Axis.hpp"
 #include "disk/Disk.hpp"
-#include "features/book/Replay.hpp"
+#include "features/lob/book/Replay.hpp"
 #include "rule/AClock.hpp"
 #include "rule/Sweep.hpp"
 
@@ -20,7 +20,7 @@ namespace alpha::cost {
 
 // 每线程常驻的工作区: 重放工作区 + 一次快照的整侧价位
 struct Sampler::Lane {
-  features::book::Replay rp;
+  features::lob::book::Replay rp;
   std::vector<float> lpx[rule::kSides], lq[rule::kSides];
   std::vector<int32_t> grid;
   std::vector<Record> out;

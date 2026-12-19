@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/book/Order.hpp" // IWYU pragma: export
+#include "features/lob/book/Order.hpp" // IWYU pragma: export
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -20,7 +20,7 @@ namespace features {
 
 //----------------------------------------------------------------------------------------
 // TRIGGER: 节点 compute()/flush() 的采样域. 每个节点在节点文件末尾的 NODE_ 宏里
-// 声明 (compute 触发, flush 触发), 档的 DAG (graph/Lob.hpp / graph/Bar.hpp) 按 CMake 汇总的 NODES 表展开成直线调度代码.
+// 声明 (compute 触发, flush 触发), 档的 DAG (lob/Graph.hpp / bar/Graph.hpp) 按 CMake 汇总的 NODES 表展开成直线调度代码.
 //----------------------------------------------------------------------------------------
 enum class Trigger : uint8_t {
   onTaker,  // 成交单
@@ -80,7 +80,7 @@ inline constexpr float kPxEps = 1e-4f;
 //----------------------------------------------------------------------------------------
 
 //----------------------------------------------------------------------------------------
-// CS COLUMN CONTRACT (截面列 = node/<tier>/cs/<分类>/<源节点>.hpp 只有 FIELDS_ 行, 无节点; 方法 = cs/Method.hpp, namespace cs)
+// CS COLUMN CONTRACT (截面列 = <tier>/node/cs/<分类>/<源节点>.hpp 只有 FIELDS_ 行, 无节点; 方法 = cs/Method.hpp, namespace cs)
 //----------------------------------------------------------------------------------------
 //   struct <Method> {
 //     static constexpr bool kNeutral;                       // 是否需要中性化上下文 (NeutralRank::Ctx, L_1min / 分钟箱层 / L_1day; L_sec 不可)
@@ -102,25 +102,25 @@ struct TickData {
   uint32_t asset_id{0};  // static: asset identifier
   uint32_t sec_index{0}; // dynamic: current tick index (trading second index 0-?)
 
-  book::LOB_Feature lob;
+  lob::book::LOB_Feature lob;
 };
 
 // 事件时刻: 交易时段毫秒 (sec_index × 1000 + ms; 分钟边界 = 60000 整数倍, 午休不计时). 时间加权节点 (Book / Realized) 共用.
 // 14:57-15:00 全部映射到哨兵秒 15299, ms 每秒回绕 → t 可倒退; 消费方对 uint32 差必须钳零 (t > t_prev ? t - t_prev : 0).
 inline uint32_t tick_ms(const TickData &td) { return td.sec_index * 1000u + td.lob.millisecond * 10u; }
 
-// LOB_Feature::ord_* 解码 (字段语义见 book/Order.hpp; OrderLife / OrderQuad / Moment / Flow 共用, 节点不各写一份):
+// LOB_Feature::ord_* 解码 (字段语义见 lob/book/Order.hpp; OrderLife / OrderQuad / Moment / Flow 共用, 节点不各写一份):
 //   ord_reliable(lob, s)         该侧是可信的在簿委托: Resting 且非占位单 → ord_orig / ord_tick / ord_price 可信
 //   ord_filled_before(lob, s, f) 该侧委托截止本笔之前的累计成交量 f (股); false = 该侧不可信 (无 id / 占位单 / 过度抵扣)
-inline bool ord_reliable(const book::LOB_Feature &lob, size_t s) {
-  return lob.ord_role[s] == book::OrderRole::Resting && lob.ord_flag[s] != book::OrderFlags::OUT_OF_ORDER && lob.ord_flag[s] != book::OrderFlags::ZERO_PRICE;
+inline bool ord_reliable(const lob::book::LOB_Feature &lob, size_t s) {
+  return lob.ord_role[s] == lob::book::OrderRole::Resting && lob.ord_flag[s] != lob::book::OrderFlags::OUT_OF_ORDER && lob.ord_flag[s] != lob::book::OrderFlags::ZERO_PRICE;
 }
-inline bool ord_filled_before(const book::LOB_Feature &lob, size_t s, uint32_t &f) {
+inline bool ord_filled_before(const lob::book::LOB_Feature &lob, size_t s, uint32_t &f) {
   switch (lob.ord_role[s]) {
-  case book::OrderRole::Aggressor:
+  case lob::book::OrderRole::Aggressor:
     f = lob.ord_rest[s];
     return true;
-  case book::OrderRole::Resting:
+  case lob::book::OrderRole::Resting:
     if (!ord_reliable(lob, s) || lob.ord_rest[s] > lob.ord_orig[s])
       return false;
     f = lob.ord_orig[s] - lob.ord_rest[s];

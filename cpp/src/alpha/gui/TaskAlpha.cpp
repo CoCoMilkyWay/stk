@@ -33,8 +33,8 @@
 #include "state/PoolOrder.hpp"
 #include "state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
 
+#include "features/gui/PoolTip.hpp"
 #include "imgui.h"
-#include "kit/PoolTip.hpp"
 #include "kit/Tip.hpp"
 #include "nlohmann/json.hpp"
 
@@ -302,7 +302,7 @@ kit::TaskHandle CreateAlphaTask(std::shared_ptr<features::app::FeaturesHub> comp
               ImGui::PopStyleColor();
             rd.item(i, p >= features::store::kPinnedPools);
             if (ImGui::IsItemHovered())
-              kit::pool_tip(p);
+              features::gui::pool_tip(p);
             ImGui::SameLine(cn_x);
             if (state->pool_files[p] > 0)
               ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "(%zu)", state->pool_files[p]);

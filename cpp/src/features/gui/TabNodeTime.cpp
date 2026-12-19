@@ -1,5 +1,6 @@
 #include "features/gui/TabNodeTime.hpp"
 #include "features/Feature.hpp"
+#include "features/Meta.hpp"
 #include "features/compute/NodeTime.hpp"
 #include "features/gui/Common.hpp" // 作用域条
 #include "features/store/Lib.hpp"  // lib_key / lib_name
@@ -54,16 +55,6 @@ static void load_node_time(NodeTimeFile &nt, LibId lib) {
   nt.ok = true;
 }
 
-// "features/node/bar/ts/basic/Kline.hpp" → "bar/ts/basic/Kline"
-static std::string_view short_node_file(std::string_view f) {
-  constexpr std::string_view pre = "features/node/", ext = ".hpp";
-  if (f.starts_with(pre))
-    f.remove_prefix(pre.size());
-  if (f.ends_with(ext))
-    f.remove_suffix(ext.size());
-  return f;
-}
-
 // 一行 = 一个节点文件 (file 非空) 或一段非节点用时 (file 空, 显示 name); items = 节点 / 截面列 (名, 周期)
 struct NodeTimeRow {
   std::string_view file;
@@ -76,7 +67,7 @@ static NodeTimeRow &node_time_row(std::vector<NodeTimeRow> &rows, std::string_vi
   for (NodeTimeRow &r : rows)
     if (!r.file.empty() && r.file == file)
       return r;
-  return rows.emplace_back(NodeTimeRow{file, std::string(short_node_file(file))});
+  return rows.emplace_back(NodeTimeRow{file, node_family(file)});
 }
 
 // 一段一条通栏堆叠条 + 图例: 色块宽 = 周期 / total (只看本层时余下留空), 行与 items 按周期降序.

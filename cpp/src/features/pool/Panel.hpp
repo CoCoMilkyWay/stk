@@ -12,7 +12,7 @@
 //     (随轴库只看自己的日期段 ⇒ 轴 ⊆ 同池定轴库轴)
 //   axis() = 旧清单轴 (续算冻结) 或自然轴 (全量). 张量列 / 落盘 / 读端都按它; 轴上资产在区间内全程算 TS, 区间内日后进池不用补历史
 //   outside() = 旧清单轴外 ∪ 自然轴 \ axis() (UI 提示; 何时改轴由用户定: 全量重算本库即并入)
-//   in_pool(sub, D) → Core{Lob,Bar}::member → MetaTracker → cs_valid
+//   in_pool(sub, D) → core::Cs 成员行 → MetaTracker → cs_valid
 #include "base/Date.hpp"
 #include "data/fundamental/Axis.hpp" // PoolAxis
 #include "features/Levels.hpp"       // LibId
@@ -39,7 +39,7 @@ class Panel;
 
 namespace features::pool {
 
-// all.bar 的临时日 (实盘日内特征库: 库末日之后已收整日、不入库的交易日, 接在其已落盘日之后; features/live/Bar.hpp):
+// all.bar 的临时日 (实盘日内特征库: 库末日之后已收整日、不入库的交易日, 接在其已落盘日之后; features/intraday/Bar.hpp):
 //   row(日, 列) = 该日 L_1day 行 (唯一有效行) 列 col 的全轴 [A]; 选股 (pool/Select.hpp picks_at) 读源行时与盘上日一视同仁
 struct Temp {
   std::vector<base::Ymd> dates; // 升序
@@ -52,7 +52,7 @@ public:
   // 库 lib 在 dates (管线日期轴; 实盘 = 临时整日 + 今天) 上的面板; old = 旧清单 (续算 / 实盘) 或未建库 (全量). fund 须已 build 覆盖 dates (all 定轴库的成员)
   //   temp = 实盘 (子池定轴库): 上游 all.bar 的临时日 (逐日只读源行, 不建全史选股表; 可无临时日)
   // 上游未就绪 / 随轴库: D 不在上游日期轴或未落盘 / 子池定轴库: D−1 未落盘 (也不是临时日) / 上游判废 → assert; 自然轴为空 → assert; 随轴库的轴不在上游清单轴内 → assert
-  //   (D 在上游日期轴上是回测规划的不变式, 见 lib_run; 实盘的临时日在其外, 由 live::Bar::why 核)
+  //   (D 在上游日期轴上是回测规划的不变式, 见 lib_run; 实盘的临时日在其外, 由 intraday::Bar::why 核)
   static Panel build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd> dates, const store::Lib &old, const Temp *temp = nullptr);
 
   const PoolAxis &axis() const { return axis_; }

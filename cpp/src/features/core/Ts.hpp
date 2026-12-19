@@ -5,11 +5,11 @@
 #include "base/Snap.hpp"
 #include "data/fundamental/Axis.hpp" // PoolAxis
 #include "features/Input.hpp"
-#include "features/fund/Panel.hpp"               // fund::Panel
-#include "features/graph/Node.hpp"               // graph::BIN_DATA (分钟箱层 + L_1day 输入)
-#include "features/node/common/label/RowSet.hpp" // LabelRows (标签列落盘行)
-#include "features/node/common/meta/Meta.hpp"    // MetaTracker (ts_valid)
-#include "features/resample/Resample.hpp"
+#include "features/core/Graph.hpp" // core::BIN_DATA (分钟箱层 + L_1day 输入)
+#include "features/core/Resample.hpp"
+#include "features/fund/Panel.hpp"        // fund::Panel
+#include "features/node/label/RowSet.hpp" // LabelRows (标签列落盘行)
+#include "features/node/meta/Meta.hpp"    // MetaTracker (ts_valid)
 #include "features/store/Store.hpp"
 #include "rule/Label.hpp" // kPendDays (悬挂日环)
 
@@ -63,7 +63,7 @@ TIER_LEVELS(CORE_LAB_COLS)
 #undef CORE_LAB_META
 
 // ============================================================================
-// core::Ts<Derived, T, Dag>: 单资产时序计算的档无关骨架 (CRTP). core::Lob / core::Bar 只写"源单位怎么进 DAG / 重采样器".
+// core::Ts<Derived, T, Dag>: 单资产时序计算的档无关骨架 (CRTP). lob::Core / bar::Core 只写"源单位怎么进 DAG / 重采样器".
 //   本类不认识"池": 截面成员列 cs_valid 由 core::Cs 写 (见 core/Cs.hpp), 这里只持 A 轴列下标 (asset_id_) 与全局 id.
 //   日:   begin_day  句柄进日环 → 日内节点 reset / 日频节点承接 → 元数据 / 重采样器归零 → 标签日历
 //         end_day    advance 到收盘 (末分钟级联收 L_1day 行: onClose → onSettle → 写行) → 标签收盘结算 → 各层末 bar 归零
@@ -73,12 +73,12 @@ TIER_LEVELS(CORE_LAB_COLS)
 //                     → 有成交则标签 minute_closed. L_1min / 分钟箱层 / L_1day 同一路径, 两档同一路径
 //   源:   档的 compute_and_store (Lob 每笔 / Bar 每分钟 bar1m) 先 advance 到本单位所在分钟, 再把本单位收进重采样器
 //   标签: writer.put<col, n>(t_min, values, days_ago) 写 days_ago 天前那日 LB 块内偏移 col 起的 n 列, 落到以 t_min 为行末分钟的各层行
-//         (哪层有哪些标签列由字段表定, 层内直连标签类 enum Out 定址: Bar 收益标签 L_1min 及以上, 每层只留本层及以上的持有期组; Lob 不落标签 = graph::NoLabel);
+//         (哪层有哪些标签列由字段表定, 层内直连标签类 enum Out 定址: Bar 收益标签 L_1min 及以上, 每层只留本层及以上的持有期组; Lob 不落标签 = core::NoLabel);
 //         writer.rows<col>() = 该列落盘的行 (编译期 kLabRows), LabelHold 只结算这些行; 列号进模板参数, 层 × 列的定址编译期折叠;
 //         releaser(days_ago) = 该日标签全部结清, 本资产对该日 ts_close (计数攒齐全轴后 CS 放行).
 //   日句柄环与标签悬挂日环同步前进 (rule/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 收盘即 ts_close.
 //   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮读回快照记录 + 把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径;
-//         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (features/live/Bar.hpp) 只 resume: 临时整日照走 end_day (结清不计),
+//         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (features/intraday/Bar.hpp) 只 resume: 临时整日照走 end_day (结清不计),
 //         今日逐分钟推进, 不 end_day (盘中不收 L_1day 行).
 //   档钩子 (Derived 实现):
 //     auto &resampler()        源 → MinuteData 的重采样器 (Lob tick2min / Bar bar2min: reset / roll / accumulate)
@@ -101,16 +101,16 @@ public:
     dag_.at_day_start(date);
     meta_.reset();
     self().resampler().reset();
-    for (resample::ResamplerMin2Bin &r : min2bin_)
+    for (core::ResamplerMin2Bin &r : min2bin_)
       r.reset();
-    graph::clocked(&graph::NodeClock::label, [&] { dag_.label.day_begin(); });
+    core::clocked(&core::NodeClock::label, [&] { dag_.label.day_begin(); });
   }
 
   // 收盘: 末分钟 (收盘集合竞价 → L_1min 254) 没有后续源单位触发结算, 这里 advance 到收盘 (补齐到 254 含),
   // 末分钟级联写 L_1day 收盘行; 须在标签收盘结算之前 (day_end 可能 ts_close 本日).
   // 无数据日照走 (255 根空 bar 逐分钟级联收行 / 标签日历), 各节点按自身的无成交约定给值 —— 本类不认识"缺数据", 不特判任何特征
   void end_day(Store &store) { close_day(releaser(store)); }
-  // 实盘临时整日 (features/live/Bar.hpp): 同一收盘路径, 结清不计 (临时日不进日流控)
+  // 实盘临时整日 (features/intraday/Bar.hpp): 同一收盘路径, 结清不计 (临时日不进日流控)
   void end_day() {
     close_day([](size_t) {});
   }
@@ -165,7 +165,7 @@ public:
 protected:
   // sub = 本库 A 轴下标 (张量列); axis 给全局 id (dag 的 fund_panel 行)
   Ts(const fund::Panel &fund, const PoolAxis &axis, size_t sub)
-      : asset_id_(sub), dag_(fund, axis.global(sub)), min2bin_(make_min2bin(dag_, std::make_index_sequence<std::size(graph::BIN_DATA)>{})) {}
+      : asset_id_(sub), dag_(fund, axis.global(sub)), min2bin_(make_min2bin(dag_, std::make_index_sequence<std::size(core::BIN_DATA)>{})) {}
 
   // 标签落盘口 (标签类的 writer): put<col, n> = write_label; rows<col> = LB 块偏移 col 的落盘行 (kLabRows)
   struct LabelWriter {
@@ -190,8 +190,8 @@ protected:
   size_t asset_id_;
   Dag dag_;
   node::MetaTracker meta_; // ts_valid 元列状态机 (begin_day 重置; Lob 档每笔另喂 on_tick)
-  // minute_data → 层 L_5min + i 的 bar (graph::BIN_DATA[i], 分钟箱层 + L_1day; 两档共用, 档钩子 resampler() 只管源 → 分钟)
-  std::array<resample::ResamplerMin2Bin, std::size(graph::BIN_DATA)> min2bin_;
+  // minute_data → 层 L_5min + i 的 bar (core::BIN_DATA[i], 分钟箱层 + L_1day; 两档共用, 档钩子 resampler() 只管源 → 分钟)
+  std::array<core::ResamplerMin2Bin, std::size(core::BIN_DATA)> min2bin_;
 
 private:
   Derived &self() { return static_cast<Derived &>(*this); }
@@ -199,21 +199,21 @@ private:
   template <class Release>
   void close_day(Release &&release) {
     advance(TRADE_MINUTES_PER_DAY);
-    graph::clocked(&graph::NodeClock::label, [&] { dag_.label.day_end(writer(), release); });
+    core::clocked(&core::NodeClock::label, [&] { dag_.label.day_end(writer(), release); });
     dag_.minute_data.clear();
-    for (BinData graph::Root::*b : graph::BIN_DATA)
+    for (BinData core::Root::*b : core::BIN_DATA)
       (dag_.*b).clear();
   }
 
   template <size_t... I>
-  static std::array<resample::ResamplerMin2Bin, std::size(graph::BIN_DATA)> make_min2bin(Dag &d, std::index_sequence<I...>) {
-    return {resample::ResamplerMin2Bin(d.minute_data, d.*graph::BIN_DATA[I], L_5min + I)...};
+  static std::array<core::ResamplerMin2Bin, std::size(core::BIN_DATA)> make_min2bin(Dag &d, std::index_sequence<I...>) {
+    return {core::ResamplerMin2Bin(d.minute_data, d.*core::BIN_DATA[I], L_5min + I)...};
   }
 
   // 分钟箱重采样只跑本档落盘的层 (档缺的层无人读 BinData; 节点引 min<N>_data / day_data 须其层在 TIER_LEVELS 登记)
-  static constexpr std::array<bool, std::size(graph::BIN_DATA)> kBinUsed = []<size_t... I>(std::index_sequence<I...>) {
+  static constexpr std::array<bool, std::size(core::BIN_DATA)> kBinUsed = []<size_t... I>(std::index_sequence<I...>) {
     return std::array{T::has(L_5min + I)...};
-  }(std::make_index_sequence<std::size(graph::BIN_DATA)>{});
+  }(std::make_index_sequence<std::size(core::BIN_DATA)>{});
 
   // 分钟 m 结算 (MinuteData 末 bar = 分钟 m): 分钟 bar + 成交位并入 L_1min 以上各层当前行 → 分钟 m 末秒收行的层逐层 close_row (细 → 粗)
   // → 有成交则标签 (只读 MinuteData, 写标签列; 与各层行无关)
@@ -226,7 +226,7 @@ private:
         min2bin_[i].accumulate();
     for_each_close<L_1min>(m, [&]<size_t LVL>(size_t r) { close_row<LVL>(r); });
     if (traded)
-      graph::clocked(&graph::NodeClock::label, [&] { dag_.label.minute_closed(m, writer()); });
+      core::clocked(&core::NodeClock::label, [&] { dag_.label.minute_closed(m, writer()); });
   }
 
   // 层 LVL 收行 r: 出该层 bar (L_1min 的 bar 已由档重采样器出) → 该层节拍域 → 写整行 + ts_valid (每行都写, L_1min 及以上稠密; 有成交 = ts_valid 非零).
@@ -242,7 +242,7 @@ private:
     if constexpr (T::has(LVL)) {
       constexpr size_t F = MetaOf<T, LVL>::ts_valid;
       static_assert(F < T::LEVELS[LVL].field_count, "L_1min 及以上每层必须有 ts_valid 列");
-      graph::clocked(&graph::NodeClock::write, [&] {
+      core::clocked(&core::NodeClock::write, [&] {
         store::ts_write_row<LVL>(day_, r, asset_id_, dag_);
         store::ts_write<LVL>(day_, r, F, asset_id_, flag);
       });

@@ -10,7 +10,7 @@
 //       过滤维: 各项按 all.bar 一列剔掉一部分 (不互斥, 不是划分), 池剔若干项之并
 //       切片 = 各划分维之交 − 各过滤项
 //   在市 = 已上市 ∧ 未退市 ∧ 收盘总市值 > 0 ∧ 次日不停牌 ∧ 申万一级行业已知 (固定, 不进维)
-//   键 / 切片的原料全是 all.bar L_1day 的基础列 (行 D = D+1 盘前态, 见 node/common/fund/Fund.hpp), 成员由 features/pool/Select.hpp 现算 (选股表 Picks)
+//   键 / 切片的原料全是 all.bar L_1day 的基础列 (行 D = D+1 盘前态, 见 node/fund/Fund.hpp), 成员由 features/pool/Select.hpp 现算 (选股表 Picks)
 //   子池表 = output/config/beta/pools.json (Beta → Style 页确认后写; 无文件 = default_pools()); 计算与各页的池表 feature_pools() (features/store/Lib.hpp)
 //     = all + 子池表, 每进程代读一次 (Style 页落地即进程内重启)
 //     子池表恒以全A 等权 / 加权两池 (all_a) 起头: 读 / 写都把它们搬到表首 (缺则补), 各页的基准与行业 / 概念篮子的母集即此

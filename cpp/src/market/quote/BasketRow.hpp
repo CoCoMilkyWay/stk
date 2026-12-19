@@ -21,12 +21,10 @@
 #include <span>
 #include <vector>
 
-namespace features::core {
+namespace features::bar {
 struct Bar1m;
-}
-namespace features::core {
 struct Bar1mDay;
-}
+} // namespace features::bar
 namespace data::fundamental {
 class Ids;
 class Scratch;
@@ -66,7 +64,7 @@ inline constexpr const char *kBar1d = "cn_stock_real_bar1d";
 void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &sh, const data::fundamental::Ids &ids,
                 const std::function<void(uint32_t, const Candle &)> &f);
 // bar1m 一只一日 (Bar1mDay::asset; nullptr = 无 bar) → 分钟根: 无成交的行不收
-void bars_of(const features::core::Bar1m *m, Bars &b);
+void bars_of(const features::bar::Bar1m *m, Bars &b);
 
 // 源 (同形): date = 交易日; size() 行, 行 j 的全局 id = id(j) (升序);
 //   leg(j, c, b) = 一行的 Leg (c / b = 调用方给的格, Leg 可指向它们)
@@ -85,7 +83,7 @@ struct LibDay {
 struct FundDay {
   base::Ymd date;
   std::span<const Candle> px;
-  const features::core::Bar1mDay &bd;
+  const features::bar::Bar1mDay &bd;
   size_t size() const { return px.size(); }
   uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
   Leg leg(size_t j, Cell &c, Bars &b) const;

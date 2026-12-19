@@ -25,7 +25,7 @@
 //   故交易日 T 盘中库末日至多 T 前第二个交易日 (行 T−1 要的 T 盘前表尚未入盘), 其后由实盘临时日补 (live_day / build_live, 不入库).
 //   三表 raw: 利润表 / 现金流量表按 YTD 链差分出 Q 单季 / TTM / LYR, 资产负债表取 MRQ; 定义见 .cpp YtdState.
 //
-// fast-math 契约: 输出行被 -ffast-math TU (Valuation 节点/core::Lob) 盲算消费 — 只做算术 (NaN 硬件透传) 与
+// fast-math 契约: 输出行被 -ffast-math TU (Valuation 节点/lob::Core) 盲算消费 — 只做算术 (NaN 硬件透传) 与
 //   "NaN 恒 false" 语义的比较, 不做 isnan/isfinite. 本文件 .cpp 在 MATH_PRECISE 列表里, 类型细节全在 .cpp.
 #pragma once
 
@@ -71,7 +71,7 @@ public:
   // A 轴 = asset_axis 全轴 (查码表漏收); dates: 库日期轴升序 (决定网格切片起点, 必须全部命中交易日历).
   // 本地 parquet 缺失 → assert (前置条件: 基本面 Sync 已完成).
   void build(const std::vector<base::Ymd> &dates);
-  // 实盘面板 (日内特征库, features/live/Bar.hpp): dates = 库日期轴 + 临时整日 (≤ live_day); 切片同 build (按库首日). 盘前表本地末日之后的格
+  // 实盘面板 (日内特征库, features/intraday/Bar.hpp): dates = 库日期轴 + 临时整日 (≤ live_day); 切片同 build (按库首日). 盘前表本地末日之后的格
   //   (临时整日收盘推进到的次日盘前态) 承接前一行: 前收 = 前一交易日收盘, 涨跌停随前收同比平移, 复权因子 / 股本 / ST / 停牌照抄
   void build_live(const std::vector<base::Ymd> &dates);
   // 网格切片起点 (首个库日前留 15 个交易日): 同数据下面板内容只随它 (与 build / build_live) 变, 起点相同的库共用一份

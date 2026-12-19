@@ -11,7 +11,7 @@
 #include "features/compute/NodeTime.hpp"
 #include "features/compute/Stages.hpp"
 #include "features/compute/TierOps.hpp"
-#include "features/graph/Node.hpp" // graph::NodeClock (节点用时抽样)
+#include "features/core/Graph.hpp" // core::NodeClock (节点用时抽样)
 #include "features/pool/Panel.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Snap.hpp"
@@ -37,7 +37,7 @@ namespace features::compute {
 // ============================================================================
 // 特征管线骨架 pipeline<T> (两档同一份, 只许档 TU include: 实例化要档的 Core 完整类型 + 档的数学模式).
 // 档只写它的源 TierFeed<T> (档 TU 特化), 再定义档入口表 const TierOps <ns>_ops = tier_ops_of<ns::Tier>() (取址即实例化):
-//   using Core                          per-asset 跨日状态 (core::Lob / core::Bar), 构造 Core(fund, members, sub)
+//   using Core                          per-asset 跨日状态 (lob::Core / bar::Core), 构造 Core(fund, members, sub)
 //   kHardFeed                           TS 是否等预取 (硬源: 预取解码进源格, TS 读格; 软源: 预取只暖 page cache)
 //   kUnit                               时序工作量单位 (仪表盘)
 //   kGroup                              组宽上限 (组 = 相邻 sub 的一段, 组内同日推进; 实际组宽见 TsSchedule::group; 1 = 逐资产)
@@ -76,7 +76,7 @@ struct TsRole {
   std::span<const typename store::Store<T>::Day> tail; // 尾窗日句柄 (老 → 新; 全量空)
   std::vector<std::vector<std::byte>> &snap_out;       // [A] 末日记录 (各由处理该资产末日的 worker 写)
   size_t clock_every;                                  // 节点用时: 每 clock_every 个 asset-day 抽一个 (node_clock_pick)
-  std::vector<graph::NodeClock> &clocks;               // [TS worker] 各自累计, 跑完由 pipeline 合并落盘
+  std::vector<core::NodeClock> &clocks;                // [TS worker] 各自累计, 跑完由 pipeline 合并落盘
   std::vector<double> &init_s;                         // [TS worker] 核构造 + 续算接回用时 (秒)
 };
 
@@ -87,7 +87,7 @@ inline bool node_clock_pick(size_t asset_id, size_t date_idx, size_t every) {
 
 // 用时件 (件形见 features/compute/NodeTime.hpp; 特征面板 Node Time 按文件归并)
 template <class T>
-NodeTime node_time_of(const graph::NodeClock &ts, const CsClock &cs) {
+NodeTime node_time_of(const core::NodeClock &ts, const CsClock &cs) {
   using Dag = typename CoreOf<T>::Graph;
   NodeTime o{.ts = {.samples = ts.samples, .total = ts.total, .label = ts.label, .write = ts.write}, .cs = {.days = cs.days, .total = cs.total}};
   for (size_t i = 0; i < Dag::kNodeCount; ++i)
@@ -248,7 +248,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
   // (见 core::Ts / LabelHold 文件头); 最后一日之后由 finish_all 全部结清.
   // 抽中的组日 (按组首资产抽, 计 |组| 个样本) 挂本 worker 的节点钟 (只在本组日内; 领养回填同一路径)
   constexpr size_t kGroup = TierFeed<T>::kGroup;
-  graph::NodeClock &clock = role.clocks[static_cast<size_t>(worker_id)];
+  core::NodeClock &clock = role.clocks[static_cast<size_t>(worker_id)];
   auto process_group = [&](std::span<const size_t> group, size_t date_idx, const Day &day) -> size_t {
     assert(!group.empty() && group.size() <= kGroup);
     date_assets_processed += group.size();
@@ -256,7 +256,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
     const bool timed = node_clock_pick(group.front(), date_idx, role.clock_every);
     uint64_t t0 = 0;
     if (timed) {
-      graph::node_clock = &clock;
+      core::node_clock = &clock;
       clock.samples += group.size();
       t0 = __builtin_ia32_rdtsc();
     }
@@ -270,7 +270,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
     runner.release();
     if (timed) {
       clock.total += __builtin_ia32_rdtsc() - t0;
-      graph::node_clock = nullptr;
+      core::node_clock = nullptr;
     }
     return work;
   };
@@ -558,7 +558,7 @@ bool pipeline(const PipelineArgs &args) {
   // 节点用时: 本轮约 kClockTarget 个 asset-day 计时 (小轮次全计)
   constexpr size_t kClockTarget = 4096;
   const size_t clock_every = std::max<size_t>(1, num_assets * (dates.size() - tail) / kClockTarget);
-  std::vector<graph::NodeClock> clocks(num_ts);
+  std::vector<core::NodeClock> clocks(num_ts);
   std::vector<CsClock> cs_clocks(num_cs);
   std::vector<double> init_s(num_ts, 0.0);
   TsRole<T> role{feed, args.fund, args.members.axis(), sched, cores, snap_in ? &*snap_in : nullptr, tail_days, snap_out, clock_every, clocks, init_s};
@@ -622,13 +622,13 @@ bool pipeline(const PipelineArgs &args) {
     store::Snap::write(store::lib_snap_file(lib.id), snap_header<T>(lib, dates.back()), snap_out);
   }
   board.enter(Step::Finish);
-  graph::NodeClock ts_sum;
-  for (const graph::NodeClock &c : clocks) {
+  core::NodeClock ts_sum;
+  for (const core::NodeClock &c : clocks) {
     ts_sum.samples += c.samples;
     ts_sum.label += c.label;
     ts_sum.write += c.write;
     ts_sum.total += c.total;
-    for (size_t i = 0; i < graph::NodeClock::kMaxNodes; ++i)
+    for (size_t i = 0; i < core::NodeClock::kMaxNodes; ++i)
       ts_sum.cycles[i] += c.cycles[i];
   }
   CsClock cs_sum;

@@ -2,10 +2,10 @@
 //   左栏三图 (各参数点的窗目标线 / 写进的权重的累计 rIC / 分层图, Inspect 同一份) | 右栏参数点表 (缺省 score 降序; 窗目标线图 ↔ 表悬停联动)
 #include "agent/app/tools/eval_factor/EvalFactor.hpp"
 #include "agent/gui/Common.hpp"
+#include "alpha/gui/Layers.hpp"
 #include "kit/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
 #include "kit/HoverSync.hpp" // near_line / hot_row / kHotCol
-#include "kit/Layers.hpp"
-#include "kit/Sheet.hpp" // sheet_sort / sheet_order: 参数点表的表头排序
+#include "kit/Sheet.hpp"     // sheet_sort / sheet_order: 参数点表的表头排序
 
 #include "implot.h"
 
@@ -103,18 +103,18 @@ void cum_plot(const DayTrace &d, size_t n_pts) {
 // 写进的权重的分层图 (与 Inspect 左上同一份, 恒全段): 分层对数累计 / 光标日截面
 void layers_view(const TrialRes &k) {
   const DayTrace &d = *k.st.res.daily;
-  assert(d.lay.size() == size_t{kit::layer::kLayerLines} && d.ls.size() == size_t{kit::layer::kLsLines} && d.turn.size() == size_t{kit::layer::kLsLines});
+  assert(d.lay.size() == size_t{alpha::gui::layer::kLayerLines} && d.ls.size() == size_t{alpha::gui::layer::kLsLines} && d.turn.size() == size_t{alpha::gui::layer::kLsLines});
   if (!k.lay) {
-    const float *lay[kit::layer::kLayerLines], *ls[kit::layer::kLsLines];
-    for (int i = 0; i < kit::layer::kLayerLines; ++i)
+    const float *lay[alpha::gui::layer::kLayerLines], *ls[alpha::gui::layer::kLsLines];
+    for (int i = 0; i < alpha::gui::layer::kLayerLines; ++i)
       lay[i] = d.lay[static_cast<size_t>(i)].data();
-    for (int i = 0; i < kit::layer::kLsLines; ++i)
+    for (int i = 0; i < alpha::gui::layer::kLsLines; ++i)
       ls[i] = d.ls[static_cast<size_t>(i)].data();
-    k.lay = std::make_shared<kit::layer::LayerDerived>();
-    kit::layer::derive_layers(*k.lay, d.dates, lay, ls, d.turn.data());
+    k.lay = std::make_shared<alpha::gui::layer::LayerDerived>();
+    alpha::gui::layer::derive_layers(*k.lay, d.dates, lay, ls, d.turn.data());
   }
   roll_layers(*k.lay, k.lay->days);
-  kit::layer::plot_layers(*k.lay, false, k.cursor, ImVec2(-1, kLayersH));
+  alpha::gui::layer::plot_layers(*k.lay, false, k.cursor, ImVec2(-1, kLayersH));
 }
 
 // 右: 参数点表 (列头点了排序, 缺省 score 降序); plot_hot = 图上悬停的点 (该行底色亮); 返回表上悬停的点 (−1 = 无)

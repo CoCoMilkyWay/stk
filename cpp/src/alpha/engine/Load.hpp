@@ -3,7 +3,7 @@
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
 //     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 冲击平面 [金额段] (成本模型) → YPlanes, load_y)
-//     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 内存 live::Bar 张量 (临时整日 / 今日)
+//     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 内存 intraday::Bar 张量 (临时整日 / 今日)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
 //   作业层 = 需求 Need (X 叶 ⇄ Y 规格 + 前后带 + 每格字节) × 块消费者 Pass: open_job (唯一的作业入口: 定域 → plan_job 排预算与分块; Job = Need + 评估域 + 分块) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
@@ -115,7 +115,7 @@ struct Leaf : factor::check::Plane {
   mutable std::map<factor::Dom, std::string> dom;
 };
 
-// ---- 一日的装载核 (回测块装载 ⇄ 实盘因子同一份): 源只在视图的日源 (盘上 DiskDay ⇄ 内存 live::Bar), 调度只在行段 [t0, t1) (回测整日 ⇄ 实盘逐拍接续) ----
+// ---- 一日的装载核 (回测块装载 ⇄ 实盘因子同一份): 源只在视图的日源 (盘上 DiskDay ⇄ 内存 intraday::Bar), 调度只在行段 [t0, t1) (回测整日 ⇄ 实盘逐拍接续) ----
 // 平面列 c 第 t 行的源视图: 值行 v / 同层门控行 g (nullptr = 不门控) / A → 源库轴 ids (nullptr = 同轴) / 门控语义; v nullptr = 无源
 struct View {
   const features::feature_storage_t *v = nullptr, *g = nullptr;

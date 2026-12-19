@@ -12,7 +12,7 @@
 
 #include <memory>
 
-namespace kit::layer {
+namespace alpha::gui::layer {
 struct LayerDerived;
 }
 
@@ -22,12 +22,12 @@ struct TrialRes final : Res {
   Staged st;
   std::shared_ptr<const Context> ctx; // 作用域上下文 (持有期 / 费率 / 层的行 / 评估期日数 / 池轴只数)
   Gate gate;
-  mutable int hot = -1;                                  // 展示: 上帧悬停的参数点 (Sweep::pts 下标; 图 ↔ 表联动)
-  mutable int cursor = -1;                               // 展示: 分层图的光标日
-  mutable std::shared_ptr<kit::layer::LayerDerived> lay; // 展示: st.res.daily 派生的分层线 (首画时建)
-  const Weight *shown() const;                           // 可展示统计的最佳权重 (有权重且在当前评估期上; 否则空)
-  Page page() const;                                     // 按候选此刻的结局成版
-  void redo() override;                                  // 候选的结局变了 (备料 / 收尾 / 作废 / 复原): 模式 · 做成与否 · 版式 · 一行 · 折叠 (达门槛与否 + 最佳一行) · 账本作用
+  mutable int hot = -1;                                         // 展示: 上帧悬停的参数点 (Sweep::pts 下标; 图 ↔ 表联动)
+  mutable int cursor = -1;                                      // 展示: 分层图的光标日
+  mutable std::shared_ptr<alpha::gui::layer::LayerDerived> lay; // 展示: st.res.daily 派生的分层线 (首画时建)
+  const Weight *shown() const;                                  // 可展示统计的最佳权重 (有权重且在当前评估期上; 否则空)
+  Page page() const;                                            // 按候选此刻的结局成版
+  void redo() override;                                         // 候选的结局变了 (备料 / 收尾 / 作废 / 复原): 模式 · 做成与否 · 版式 · 一行 · 折叠 (达门槛与否 + 最佳一行) · 账本作用
   bool abort() override;
   nlohmann::ordered_json save() const override;
   static ResPtr load(const Call &c, const nlohmann::ordered_json &j, Seat &s); // 候选的结局取候选台此刻的

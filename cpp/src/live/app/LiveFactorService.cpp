@@ -3,8 +3,8 @@
 #include "data/fundamental/Axis.hpp"
 #include "disk/Disk.hpp"
 #include "features/fund/Panel.hpp"
-#include "features/live/Bar.hpp"
-#include "features/live/Status.hpp"
+#include "features/intraday/Bar.hpp"
+#include "features/intraday/Status.hpp"
 #include "features/store/Lib.hpp"
 #include "market/quote/Quote.hpp"
 #include "rule/Sec.hpp"
@@ -21,16 +21,16 @@ namespace live::app {
 
 namespace {
 
-features::core::Bar1m bar_of(const market::quote::Cell &c) {
+features::bar::Bar1m bar_of(const market::quote::Cell &c) {
   return {c.open, c.high, c.low, c.close, static_cast<float>(c.amount), static_cast<uint32_t>(std::llround(c.volume))};
 }
 
 // 一只当日 → src 的资产 a (见文件头): 有成交的根才写
-void put_day(const market::quote::Day &d, size_t a, features::core::Bar1mDay &src) {
+void put_day(const market::quote::Day &d, size_t a, features::bar::Bar1mDay &src) {
   const market::quote::Cell &au = d.auction;
   const bool call = market::quote::traded(au) && au.volume > 0;
   if (call)
-    src.put(a, features::core::stamp_row(features::core::kAuctionStamp), bar_of(au));
+    src.put(a, features::bar::stamp_row(features::bar::kAuctionStamp), bar_of(au));
   for (int s = 0; s < market::quote::kSlots; ++s) {
     if (!d.bars.has[static_cast<size_t>(s)])
       continue;
@@ -38,7 +38,7 @@ void put_day(const market::quote::Day &d, size_t a, features::core::Bar1mDay &sr
     if (s == 0 && call)
       c.volume -= au.volume, c.amount -= au.amount;
     if (c.volume >= 1)
-      src.put(a, features::core::stamp_row(market::quote::slot_label(s)), bar_of(c));
+      src.put(a, features::bar::stamp_row(market::quote::slot_label(s)), bar_of(c));
   }
 }
 
@@ -64,12 +64,12 @@ std::string code_of(const alpha::engine::LiveScore &s, size_t a) {
 LiveFactorService::LiveFactorService() { Start(); }
 LiveFactorService::~LiveFactorService() {
   Stop();
-  features::live::status::clear();
+  features::intraday::status::clear();
 }
 
 std::shared_future<std::shared_ptr<const features::fund::Panel>> LiveFactorService::fund_of(const features::store::Lib &lib) {
   std::vector<base::Ymd> dates = lib.dates;
-  std::ranges::copy(features::live::Bar::temp_days(lib, date_), std::back_inserter(dates));
+  std::ranges::copy(features::intraday::Bar::temp_days(lib, date_), std::back_inserter(dates));
   auto [it, fresh] = funds_.try_emplace(features::fund::Panel::origin(dates));
   if (fresh)
     it->second = std::async(std::launch::async, [dates = std::move(dates)] {
@@ -85,22 +85,22 @@ LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, const 
   Pool &p = it->second;
   if (!fresh)
     return p;
-  if (!(p.why = features::live::Bar::why(name, live.date)).empty()) {
+  if (!(p.why = features::intraday::Bar::why(name, live.date)).empty()) {
     if (const std::optional<features::LibId> l = bar_lib(name))
-      features::live::status::put(*l, {.why = p.why});
+      features::intraday::status::put(*l, {.why = p.why});
     return p;
   }
   const features::store::Lib lib = features::store::load_lib(features::lib_id(features::store::pool_id(name), features::TierId::Bar));
   auto fund = fund_of(lib); // 先起建: 与上游的日内特征库重叠
   const std::optional<features::store::LibParent> up = features::store::lib_parent(lib.id);
-  const features::live::Bar *u = up ? pool(features::store::pool_def(features::lib_pool(up->lib)).name, live).bar.get() : nullptr;
+  const features::intraday::Bar *u = up ? pool(features::store::pool_def(features::lib_pool(up->lib)).name, live).bar.get() : nullptr;
   assert((!up || u) && "上游 all.bar 的日内特征库没建成 (why 已核)");
-  p.bar = std::make_unique<features::live::Bar>(ex_, lib, live.date, std::move(fund), u);
+  p.bar = std::make_unique<features::intraday::Bar>(ex_, lib, live.date, std::move(fund), u);
   return p;
 }
 
 size_t LiveFactorService::feed(Pool &p, const market::quote::Live &live) {
-  features::live::Bar &bar = *p.bar;
+  features::intraday::Bar &bar = *p.bar;
   src_.reset(live.date, bar.A());
   size_t holes = 0;
   if (const market::quote::Days *days = live.days[market::quote::kStock].get())
@@ -109,8 +109,8 @@ size_t LiveFactorService::feed(Pool &p, const market::quote::Live &live) {
         put_day(*(*days)[g], a, src_);
         holes += (*days)[g]->bars.hole.any();
       }
-  bar.feed(src_, features::live::Bar::rows_at(live.low));
-  features::live::status::put(bar.lib().id, bar.state(true, holes));
+  bar.feed(src_, features::intraday::Bar::rows_at(live.low));
+  features::intraday::status::put(bar.lib().id, bar.state(true, holes));
   if (!p.checked)
     if (const std::string r = bar.check(); !r.empty()) {
       p.checked = true;
@@ -125,7 +125,7 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
   assert(live.date != 0 && live.prev != 0 && req.feature);
   if (live.date != date_) {
     ports_.clear(), pools_.clear(), checks_.clear(), funds_.clear();
-    features::live::status::clear();
+    features::intraday::status::clear();
     date_ = live.date;
   }
   if (req.data != data_) {
@@ -135,7 +135,7 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
         ++it;
       else {
         if (const std::optional<features::LibId> l = bar_lib(it->first))
-          features::live::status::drop(*l);
+          features::intraday::status::drop(*l);
         it = pools_.erase(it);
       }
     std::erase_if(ports_, [](const auto &kv) { return kv.second.s && !kv.second.s->why.empty(); });

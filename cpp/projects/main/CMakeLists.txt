@@ -264,7 +264,7 @@ set(MATH_FAST
     features/compute/FeedLob.cpp
     features/compute/StageCs.cpp
     features/compute/StageIo.cpp
-    features/live/BarCs.cpp
+    features/intraday/BarCs.cpp
     # live
     # market
     # alpha
@@ -322,12 +322,12 @@ set(MATH_PRECISE
     data/fundamental/Store.cpp
     data/fundamental/Sync.cpp
     # features: Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); 节点用时件 (nlohmann); 日内特征库的时序一侧 (同 FeedBar); 面板 / 存储
+    features/bar/Bar1mDay.cpp
     features/compute/FeedBar.cpp
     features/compute/NodeTime.cpp
-    features/core/Bar1mDay.cpp
     features/cs/Method.cpp
     features/fund/Panel.cpp
-    features/live/Bar.cpp
+    features/intraday/Bar.cpp
     features/pool/Basket.cpp
     features/pool/Panel.cpp
     features/pool/Select.cpp
@@ -459,6 +459,7 @@ set(MATH_PRECISE
     agent/gui/tools/view_book/ViewBook.cpp
     agent/gui/tools/view_stock/ViewStock.cpp
     alpha/gui/FactorView.cpp
+    alpha/gui/Layers.cpp
     alpha/gui/PortfolioBoxes.cpp
     alpha/gui/TabCost.cpp
     alpha/gui/TabFactors.cpp
@@ -477,7 +478,6 @@ set(MATH_PRECISE
     features/gui/TabTable.cpp
     features/gui/TabTransform.cpp
     kit/Latex.cpp
-    kit/Layers.cpp
     kit/Task.cpp
     live/gui/TabBoard.cpp
     live/gui/TabClient.cpp
@@ -530,9 +530,9 @@ set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 
 # ============================================================================
 # 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 features/Schema.hpp TIER_LEVELS):
-#   Lob  node/lob/{ts,cs}/<分类>/   Level-2 逐笔 → 订单簿还原 (池轴; features/<pool>/)
-#   Bar  node/bar/{ts,cs}/<分类>/   分钟 K (bar1m, 非订单簿还原) + 基本面 (全轴; features/all/)
-#   两档共用的节点类放 node/common/<分类>/ (只许 class, 不许 NODE_ / FIELDS_), 各档节点文件 include 它再各写各的 NODE_ / FIELDS_.
+#   Lob  lob/node/{ts,cs}/<分类>/   Level-2 逐笔 → 订单簿还原 (池轴; features/<pool>/)
+#   Bar  bar/node/{ts,cs}/<分类>/   分钟 K (bar1m, 非订单簿还原) + 基本面 (全轴; features/all/)
+#   两档共用的节点类放 node/<分类>/ (只许 class, 不许 NODE_ / FIELDS_), 各档节点文件 include 它再各写各的 NODE_ / FIELDS_.
 #
 # 每档生成物 (build 目录 generated/features/<tier>/), 切开"字段表消费者"与"节点代码消费者"的编译依赖:
 #   FieldsGenerated.hpp  宏文本汇总, 不 #include 任何节点头 —— NODE_/FIELDS_/helper 宏
@@ -617,18 +617,18 @@ function(dag_read file out)
     set(${out} "${src}" PARENT_SCOPE)
 endfunction()
 
-# common 只放共用 class: 有 NODE_ / FIELDS_ 宏即配置期报错 (实例必须落在某一档).
+# node/ 只放两档共用 class: 有 NODE_ / FIELDS_ 宏即配置期报错 (实例必须落在某一档).
 # 其 #define/#undef 行 (两档共用的 helper 宏, 如 LABEL_GROUPS) 先内联进每档 FieldsGenerated: 字段表宏可引用它们, 而 FieldsGenerated 不 include 节点头.
-# 不进 NodesGenerated 的 #undef 清单: common 头 #pragma once, 若已被 include 过, 撤掉就再也定义不回来;
+# 不进 NodesGenerated 的 #undef 清单: 共用节点头 #pragma once, 若已被 include 过, 撤掉就再也定义不回来;
 # 两处定义同出一源逐字一致, 重复定义合法.
-file(GLOB_RECURSE DAG_COMMON_FILES CONFIGURE_DEPENDS ${DAG_SCAN_ROOT}/node/common/*.hpp)
+file(GLOB_RECURSE DAG_COMMON_FILES CONFIGURE_DEPENDS ${DAG_SCAN_ROOT}/node/*.hpp)
 list(SORT DAG_COMMON_FILES)
 set(DAG_COMMON_MACROS "")
 foreach(common_file ${DAG_COMMON_FILES})
     file(RELATIVE_PATH common_rel ${SRC_ROOT} ${common_file})
     dag_read(${common_file} common_src)
     if(common_src MATCHES "#define (NODE|FIELDS)_")
-        message(FATAL_ERROR "node/common 只放两档共用的 class, NODE_ / FIELDS_ 写到 node/<tier>/ 下: ${common_file}")
+        message(FATAL_ERROR "node/ 只放两档共用的 class, NODE_ / FIELDS_ 写到 <tier>/node/ 下: ${common_file}")
     endif()
     dag_inline_macros("${common_src}" ${common_rel} "" common_text common_names)
     string(APPEND DAG_COMMON_MACROS "${common_text}")
@@ -651,14 +651,14 @@ macro(dag_scan)
     set(DAG_CAT2S "") # 字段表中实际出现过的二级分类 token
     set(DAG_INCLUDES "") # 有 NODE_ / FIELDS_ 的节点文件 (src/ 下相对)
     set(DAG_GEN_MACROS "${DAG_COMMON_MACROS}") # 抽取的 #define/#undef 行 (FieldsGenerated 内联)
-    set(DAG_MACRO_NAMES "") # 抽取宏名 (NodesGenerated 先 #undef; 不含 Common)
+    set(DAG_MACRO_NAMES "") # 抽取宏名 (NodesGenerated 先 #undef; 不含共用节点头)
     foreach(scan_file ${DAG_SCAN_FILES})
         file(RELATIVE_PATH scan_rel ${SRC_ROOT} ${scan_file})
         file(RELATIVE_PATH scan_op_rel ${DAG_TIER_ROOT} ${scan_file})
         string(REPLACE "/" ";" scan_parts "${scan_op_rel}")
         list(LENGTH scan_parts scan_parts_len)
         if(scan_parts_len LESS 3)
-            message(FATAL_ERROR "节点文件必须放在 node/${DAG_NS}/ts/<分类>/ 或 node/${DAG_NS}/cs/<分类>/ 下: ${scan_rel}")
+            message(FATAL_ERROR "节点文件必须放在 ${DAG_NS}/node/ts/<分类>/ 或 ${DAG_NS}/node/cs/<分类>/ 下: ${scan_rel}")
         endif()
         list(GET scan_parts 1 scan_cat)
         list(APPEND DAG_CATEGORIES ${scan_cat})
@@ -827,7 +827,7 @@ macro(dag_emit)
 endmacro()
 
 function(dag_generate DAG_TIER DAG_NS)
-    set(DAG_TIER_ROOT ${DAG_SCAN_ROOT}/node/${DAG_NS})
+    set(DAG_TIER_ROOT ${DAG_SCAN_ROOT}/${DAG_NS}/node)
     set(DAG_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated/features/${DAG_NS})
     dag_scan()
     dag_sort()

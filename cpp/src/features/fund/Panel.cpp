@@ -21,7 +21,7 @@
 #include "data/fundamental/Axis.hpp"
 #include "data/fundamental/Derive.hpp"
 #include "data/fundamental/Scan.hpp"
-#include "features/node/common/fund/Fund.hpp" // node::Fund::Out 输出行布局
+#include "features/node/fund/Fund.hpp" // node::Fund::Out 输出行布局
 #include "math/Lsq.hpp"
 #include "math/Stat.hpp"
 #include "rule/Sec.hpp"

@@ -5,7 +5,7 @@
 #include "base/Service.hpp"
 #include "data/fundamental/Derive.hpp"
 #include "features/app/Analysis.hpp" // threads_for
-#include "features/book/Replay.hpp"
+#include "features/lob/book/Replay.hpp"
 #include "features/store/Plane.hpp" // ReadPlan / RowPlane / Stream
 #include "features/store/Request.hpp"
 #include "state/SharedData.hpp"
@@ -216,7 +216,7 @@ struct SecBuild {
   using Heat = Sec::Heat;
   static constexpr uint32_t kNoLevel = UINT32_MAX;
   uint32_t base = 0;                              // 当日价位基准 (key = base + 价位下标)
-  std::vector<uint32_t> level_of;                 // [book::PRICE_RANGE_SIZE] 价位下标 → levels 下标 (只在重放期有效)
+  std::vector<uint32_t> level_of;                 // [lob::book::PRICE_RANGE_SIZE] 价位下标 → levels 下标 (只在重放期有效)
   std::vector<std::pair<int, int32_t>> prev, cur; // 上一提交秒 / 本秒全簿: (价位键升序, SIGNED 元, 非 0)
   size_t t_prev = 0;                              // 上一提交秒
 
@@ -225,7 +225,7 @@ struct SecBuild {
     for (std::vector<double> *v : {&s.x, &s.mid, &s.best[OrderFlow::Bid], &s.best[OrderFlow::Ask], &s.ref, &s.matched, &s.imbalance})
       v->reserve(T);
     base = base_;
-    level_of.assign(book::PRICE_RANGE_SIZE, kNoLevel);
+    level_of.assign(lob::book::PRICE_RANGE_SIZE, kNoLevel);
     prev.clear();
     cur.clear();
     t_prev = 0;
@@ -434,7 +434,7 @@ public:
 
 private:
   struct Res {
-    book::Replay rp; // 重放工作区, 常驻复用 (日文件 reader 按请求现开)
+    lob::book::Replay rp; // 重放工作区, 常驻复用 (日文件 reader 按请求现开)
     SecBuild build;
   };
   static constexpr base::Phase kStart = base::Phase::Running;
@@ -661,7 +661,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
     return;
   out.order_count = view.head.count;
 
-  const book::LOB_Feature &lf = res.rp.book();
+  const lob::book::LOB_Feature &lf = res.rp.book();
   SecBuild &b = res.build;
   b.begin(out, view.head.price_base); // 当日价位基准 = 帧头
 
@@ -683,7 +683,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
   res.rp.replay(
       view, asset_idx, asset.exch,
       [&](int clock) {
-        t = clock == book::Replay::kEnd ? SIZE_MAX : Clock_to_L_sec(clock); // 钳在 [0, 15300)
+        t = clock == lob::book::Replay::kEnd ? SIZE_MAX : Clock_to_L_sec(clock); // 钳在 [0, 15300)
         if (t != cur_sec) {
           if (cur_sec != SIZE_MAX)
             commit(cur_sec); // 上一秒结束 (或收尾): 秒末终值全簿入热力图

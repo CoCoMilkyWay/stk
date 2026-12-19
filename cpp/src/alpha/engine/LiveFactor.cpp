@@ -4,7 +4,7 @@
 #include "alpha/engine/Engine.hpp" // Roots / Forest / plant_forest
 #include "alpha/engine/Load.hpp"   // disk_day / PlanAt / leaf_day / gate_day
 #include "features/Feature.hpp"
-#include "features/live/Bar.hpp"
+#include "features/intraday/Bar.hpp"
 #include "features/store/Request.hpp"
 
 #include <algorithm>
@@ -41,7 +41,7 @@ std::string leaf_why(const FeatureTable &ft, const factor::expr::Expr &e) {
 
 // 链日 i (临时整日 / 今天) = 日内特征库的内存张量 (与盘上日 DiskDay 同一日源契约): 源 si 读列表第 k 列 = 该层存储列 cs.io[k], 同轴; 承接日 = 前一链日
 struct LiveDay {
-  const features::live::Bar &bar;
+  const features::intraday::Bar &bar;
   const features::store::ReadPlan &plan;
   size_t i;
   const features::feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
@@ -79,9 +79,9 @@ struct LivePool::Layer {
   factor::cpu::HostPool hp;
   std::vector<factor::check::Arena> sc;
   size_t done = 0;  // 今日已装的本层行
-  uint64_t replays; // 今日段装的是 live::Bar 哪一代重放
+  uint64_t replays; // 今日段装的是 intraday::Bar 哪一代重放
 
-  Layer(const features::Feature &feature, const FeatureTable &ft, const features::live::Bar &bar, size_t base, Roots rs)
+  Layer(const features::Feature &feature, const FeatureTable &ft, const features::intraday::Bar &bar, size_t base, Roots rs)
       : lvl(factor_level(ft.lv).lvl), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
         plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
         W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
@@ -114,8 +114,8 @@ struct LivePool::Layer {
     gate_day(view, nf, nf + 1, t0, t1, A, has, gate.data() + off);
   }
 
-  // 尾窗日 → 平面 [0, W): 盘上一日 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 live::Bar (链日)
-  void load_tail(const features::live::Bar &bar) {
+  // 尾窗日 → 平面 [0, W): 盘上一日 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 intraday::Bar (链日)
+  void load_tail(const features::intraday::Bar &bar) {
     const features::store::Lib &lib = bar.lib();
     features::store::Reader reader(lib);
     features::store::Readers rd;
@@ -163,7 +163,7 @@ std::string live_why(const std::vector<engine::PortfolioEntry> &es) {
   return {};
 }
 
-LivePool::LivePool(const features::Feature &feature, const features::live::Bar &bar, std::vector<engine::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
+LivePool::LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<engine::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
   assert(std::ranges::is_sorted(items_) && std::ranges::adjacent_find(items_) == items_.end() && "实盘: 条目升序去重");
   [[maybe_unused]] const std::string &pool = features::store::pool_def(bar.lib().pool()).name;
   for (const engine::PortfolioItem &it : items_) {

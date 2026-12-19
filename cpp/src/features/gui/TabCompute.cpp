@@ -8,12 +8,12 @@
 #include "features/compute/Layout.hpp" // compute::Layout
 #include "features/compute/Stages.hpp" // kRingMemMargin
 #include "features/gui/BoardView.hpp"
+#include "features/gui/IntradayLine.hpp"
+#include "features/gui/PoolTip.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
 #include "kit/Chart.hpp" // kThinFont
 #include "kit/Columns.hpp"
-#include "kit/LiveLine.hpp"
-#include "kit/PoolTip.hpp"
 #include "kit/Reorder.hpp"
 #include "kit/Task.hpp"
 #include "state/PoolOrder.hpp"
@@ -115,8 +115,8 @@ static void state_cell(const app::LibPlan &s, bool computing, bool stale, bool r
   }
 }
 
-// 临时列: 本库的日内特征库此刻 (live::status 一句话, 悬停 = 链日逐日的源与进度); lob / 未起 = "-"
-static void temp_cell(features::LibId l, const features::live::status::Libs &libs) {
+// 临时列: 本库的日内特征库此刻 (intraday::status 一句话, 悬停 = 链日逐日的源与进度); lob / 未起 = "-"
+static void temp_cell(features::LibId l, const features::intraday::status::Libs &libs) {
   if (features::lib_tier(l) != features::TierId::Bar) {
     ImGui::TextDisabled("%s", base::kNa);
     hover_tip("实盘无逐笔: lob 不建临时库");
@@ -128,11 +128,11 @@ static void temp_cell(features::LibId l, const features::live::status::Libs &lib
     hover_tip("未起: 日内特征库随 Live → Board 选中的组合所用的池起建 (子池另带上游 all.bar)");
     return;
   }
-  kit::live_line(l, it->second, {}, true);
+  intraday_line(l, it->second, {}, true);
 }
 
 // 一库的同构子列 (kLibCols 序), 格底色 tint
-static void lib_cells(app::ComputeState &state, state::SharedData &data, const app::LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint, const features::live::status::Libs &libs) {
+static void lib_cells(app::ComputeState &state, state::SharedData &data, const app::LibPlan &s, bool computing, bool stale, const char *busy, ImU32 tint, const features::intraday::status::Libs &libs) {
   const auto cell = [tint] {
     ImGui::TableNextColumn();
     ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, tint);
@@ -263,7 +263,7 @@ static void render_libraries(features::app::ComputeState &state, state::SharedDa
   const state::Config &config = data.config;
   const char *const busy = busy_reason(data);
   const std::vector<features::TierId> tiers = side_tiers(side);
-  const std::shared_ptr<const features::live::status::Libs> libs = features::live::status::get();
+  const std::shared_ptr<const features::intraday::status::Libs> libs = features::intraday::status::get();
 
   if (side == features::app::LibSide::Alpha) {
     ImGui::SetNextItemWidth(kit::em(12.0f));
@@ -361,7 +361,7 @@ static void render_libraries(features::app::ComputeState &state, state::SharedDa
     ImGui::Selectable((pd.name_cn + "##" + pd.name).c_str());
     rd.item(i, p >= features::store::kPinnedPools);
     if (ImGui::IsItemHovered())
-      kit::pool_tip(p);
+      pool_tip(p);
     ImGui::TableNextColumn();
     if (const size_t nf = state.factor_files[p]; nf > 0)
       ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Ready), "%zu", nf);

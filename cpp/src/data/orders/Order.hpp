@@ -121,6 +121,6 @@ inline constexpr uint32_t kPriceIndexGuard = 4096;
 // 帧装在当天全市场的日文件里, 位置 / 条数 / price_base 记在日文件目录 (见
 // data/orders/Day.hpp). price_base 是该资产当天全部非零价格的下界 (分), 向下
 // 对齐; 订单簿用它把绝对价折进 65536 价位的直接索引数组: index = price - price_base.
-// 低价股恒为 0, 只有高价股才非零. 见 book/Order.hpp.
+// 低价股恒为 0, 只有高价股才非零. 见 lob/book/Order.hpp.
 
 } // namespace data::orders

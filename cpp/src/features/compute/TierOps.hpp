@@ -88,7 +88,7 @@ inline const TierOps &tier_ops(TierId t) {
 
 // 可续算: 库清单末日的续算点在, 且对得上清单轴 + 当前状态指纹 (见 store/Snap.hpp); 随轴库另须清单轴 ⊆ 同池定轴库清单轴; 否则只能全量.
 // 续算 ≡ 同清单全量 (逐位一致): 轴随清单冻结 (轴外见 store::Lib::outside), 日频面板按库首日起建, 尾窗日标签此轮结清后重落盘.
-// 回测续算 (ComputeService lib_run) 与实盘接回 (features/live/Bar.hpp) 同一判据
+// 回测续算 (ComputeService lib_run) 与实盘接回 (features/intraday/Bar.hpp) 同一判据
 inline bool resumable(const store::Lib &lib) {
   if (!lib.ready())
     return false;

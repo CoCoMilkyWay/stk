@@ -4,14 +4,14 @@
 #include "base/Date.hpp"
 #include "base/Format.hpp"
 #include "disk/Disk.hpp"
-#include "features/Levels.hpp"    // kMaxPools
+#include "features/Levels.hpp" // kMaxPools
+#include "features/gui/PoolTip.hpp"
 #include "features/store/Lib.hpp" // pool_def / kAllAPool (全A 基准)
 #include "imgui.h"
 #include "implot.h"
 #include "kit/DayAxis.hpp" // range_bar; 经 Chart.hpp: draw_end_tags, 经 Palette.hpp: 色
 #include "kit/HoverSync.hpp"
 #include "kit/Kit.hpp"
-#include "kit/PoolTip.hpp"
 #include "kit/Sheet.hpp" // rank_by
 #include "kit/Task.hpp"  // StatusColor
 #include <algorithm>
@@ -382,12 +382,12 @@ bool changes(StyleUIState &s) {
   for (const Spec &p : add) {
     ImGui::TextColored(kit::kStratCol, "+ %s  %s", alias(s.chosen, now, p).c_str(), features::pool::code(p).c_str());
     if (ImGui::IsItemHovered())
-      kit::pool_tip(p, alias(s.chosen, now, p) + "  " + features::pool::code(p));
+      features::gui::pool_tip(p, alias(s.chosen, now, p) + "  " + features::pool::code(p));
   }
   for (const Spec &p : del) {
     ImGui::TextColored(kit::StatusColor(state::TaskStatus::Kind::Error), "− %s  %s", alias(s.landed, was, p).c_str(), features::pool::code(p).c_str());
     if (ImGui::IsItemHovered())
-      kit::pool_tip(p, alias(s.landed, was, p) + "  " + features::pool::code(p));
+      features::gui::pool_tip(p, alias(s.landed, was, p) + "  " + features::pool::code(p));
   }
   kit::end_panel();
   const bool fits = s.chosen.size() + 1 <= features::kMaxPools;
@@ -432,7 +432,7 @@ void name_text(const app::StyleLine &l, const ImVec4 &col, const std::array<floa
 // 一条线的提示: 简称 / 池名 / 选池态 + 逐维拆解
 void line_tip(const StyleUIState &s, const app::StyleResult &r, size_t i) {
   const Spec &p = r.lines[i].spec;
-  kit::pool_tip(p, features::pool::short_cn(p) + "  " + features::pool::code(p) + "  · " + kMarkName[s.marks[i]]);
+  features::gui::pool_tip(p, features::pool::short_cn(p) + "  " + features::pool::code(p) + "  · " + kMarkName[s.marks[i]]);
 }
 
 // 累计中位夏普图 (回测区间内, 各线自首个满一年的窗起): 全A 灰; 线色 = 中位夏普名次 (悬停网格维 = 该维取值色, 悬停到取值 = 只亮该取值的线),

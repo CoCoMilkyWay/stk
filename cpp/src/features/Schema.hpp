@@ -62,10 +62,10 @@ namespace features {
 //
 
 // ============================================================================
-// 特征定义: 节点文件自带节点实例 + 落盘列 (node/<tier>/{ts,cs}/**/*.hpp 末尾), 没有中心表
+// 特征定义: 节点文件自带节点实例 + 落盘列 (<tier>/node/{ts,cs}/**/*.hpp 末尾), 没有中心表
 // ============================================================================
-// 时序节点文件 (node/<tier>/ts/<分类>/<Name>.hpp) = 节点类 (class, 纯数学) + 文件末尾两种宏 (CMake 扫描汇总, C++ 里不直接展开):
-//   两档都要的节点类: class 放 node/common/<分类>/<Name>.hpp, 各档文件 include 它后只写本档的 NODE_ / FIELDS_.
+// 时序节点文件 (<tier>/node/ts/<分类>/<Name>.hpp) = 节点类 (class, 纯数学) + 文件末尾两种宏 (CMake 扫描汇总, C++ 里不直接展开):
+//   两档都要的节点类: class 放 node/<分类>/<Name>.hpp, 各档文件 include 它后只写本档的 NODE_ / FIELDS_.
 //
 //   #define NODE_<Name>(N)  N(<Name>, (NodeType), (inputs...), trigger[, flush_trigger])
 //     Name     节点名 (DAG 成员名); 同一节点类可有多个实例 (不同模板参数), 目前每个节点类一个节点, 同族列在节点内用口区分
@@ -81,7 +81,7 @@ namespace features {
 //              日型 / 盘后型 = 日频节点: 输出口跨天保留, 盘中下游读到的 = 前一交易日 L_1day 行的值 (当日盘中全程可 act on)
 //     依赖     就是 inputs 里出现的 "Up." — 不需要写别的, 也不需要 #include 上游节点
 //
-// 截面列文件 (node/<tier>/cs/<分类>/<源节点>.hpp) = 只有 FIELDS_ 宏 (方法在 cs/Method.hpp, 契约见 features/Input.hpp); 无 NODE_.
+// 截面列文件 (<tier>/node/cs/<分类>/<源节点>.hpp) = 只有 FIELDS_ 宏 (方法在 cs/Method.hpp, 契约见 features/Input.hpp); 无 NODE_.
 //
 //   #define FIELDS_<LVL>_<Name>(X, CAT1)  X(code, CAT1, cat_l2, name_en, name_cn, description, formula, SRC) ...
 //     LVL ∈ {L_sec, L_1min, L_5min, L_15min, L_30min, L_60min, L_1day}: 落盘层 (见 FeatureLevel). 可无 (纯中间节点), 可多层. 一行 = 一个落盘列.
@@ -100,12 +100,12 @@ namespace features {
 //                                     port = 标签类 enum Out 成员名 = 列 code
 //       META(port)                    基建列 (ts_valid / cs_valid). META; ALL. ts_valid 随各层行写 (core::Ts), cs_valid 盘前整层写满 (core::Cs)
 //     一行 = 一个标量列 (列下标 = 落盘存储列).
-//     非节点列的 <Name> 是任意名字, 放在写它的地方旁边: META → node/<tier>/ts/Meta/Meta.hpp,
-//     LB → node/<tier>/ts/Label/*.hpp, CS → node/<tier>/cs/<分类>/<源节点>.hpp (owner 名 Cs<源节点>, 与 TS 节点名区分).
+//     非节点列的 <Name> 是任意名字, 放在写它的地方旁边: META → <tier>/node/ts/Meta/Meta.hpp,
+//     LB → <tier>/node/ts/Label/*.hpp, CS → <tier>/node/cs/<分类>/<源节点>.hpp (owner 名 Cs<源节点>, 与 TS 节点名区分).
 //
-// CMake (projects/main/CMakeLists.txt) 逐档扫描 features/node/<tier>/{ts,cs}/<分类>/**/*.hpp, 按 inputs 引用
+// CMake (projects/main/CMakeLists.txt) 逐档扫描 features/<tier>/node/{ts,cs}/<分类>/**/*.hpp, 按 inputs 引用
 // 分层拓扑排序, 生成 build/generated/features/<tier>/NodesGenerated.hpp: 本档全部 #include + <Tier>_NODES(N) +
-// <Tier>_FIELDS_<LVL>_<Owner>(X, CAT1) (每文件每落盘层一张) + <Tier>_<LVL>_FIELDS(X) (各层拼接表). 基建 (graph/{Lob,Bar}.hpp / core/* /
+// <Tier>_FIELDS_<LVL>_<Owner>(X, CAT1) (每文件每落盘层一张) + <Tier>_<LVL>_FIELDS(X) (各层拼接表). 基建 ({lob,bar}/{Core,Graph}.hpp / core/* /
 // store::Store / Feature.hpp GUI 元数据) 全部由这几张表展开, 不需要手改. 改动后下次 build 自动重新 configure.
 //
 // 加特征 = 改 (或新建) 一个节点文件. 删特征 = 删几行 / 删文件. 其他地方不动.
@@ -113,7 +113,7 @@ namespace features {
 // 各触发域执行顺序: 盘前 = 日内节点 reset / 日频节点 carry (按行序); 一个 tick 内 onTaker|onMaker|onCancel → onTick → onDepth; 分钟边界 → onMinute;
 // 分钟箱末分钟 (onMinute 之后) → on5Min → on15Min → on30Min → on60Min → (末分钟) onClose → onSettle (细层先结算, 粗层节点可读细层节点当行值).
 // 字段表改动会改变落盘布局: 文件头带表指纹, 读旧文件即断言失败, 需重算.
-// 标签 (Bar LabelBar 收益) 回填别的时间行, 不走节点表, 在 graph/Bar.hpp 手工声明 (TIER_DAG); Lob 档不落标签 (graph/Lob.hpp: graph::NoLabel).
+// 标签 (Bar LabelBar 收益) 回填别的时间行, 不走节点表, 在 bar/Graph.hpp 手工声明 (TIER_DAG); Lob 档不落标签 (lob/Graph.hpp: core::NoLabel).
 //
 // CAT1 二元组拆解 (字段行第二参 ("分类","文件"), 所有消费者共用):
 #define CAT_CAT(cat, file) cat
@@ -211,7 +211,7 @@ static_assert(beat_of(L_1min) == Trigger::onMinute && beat_of(L_5min) == Trigger
               "触发域 onMinute .. onClose 须与层 L_1min .. L_1day 同序连续");
 
 // 层 (+ 节点 flush 域) → TS 列的有效性标志 (不逐列写)
-//   L_1min / 分钟箱层 / L_1day 稠密: 每个节拍都写行 (无成交分钟各节点归零 / 延续, 见 Sample / core::Lob) → ALL, 不受 ts_valid 门控;
+//   L_1min / 分钟箱层 / L_1day 稠密: 每个节拍都写行 (无成交分钟各节点归零 / 延续, 见 Sample / lob::Core) → ALL, 不受 ts_valid 门控;
 //   L_sec 事件稀疏: 只有事件秒有行 → DATA / DEPTH (onDepth 节点) 按 ts_valid 门控
 constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
   return lvl != L_sec ? data::orders::ValidType::ALL : flush == Trigger::onDepth ? data::orders::ValidType::DEPTH
@@ -262,8 +262,8 @@ constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
 
 // ----------------------------------------------------------------------------
 // 特征档 (tier) = 数据源. 一档一套节点表 / 字段表 / 特征库:
-//   Lob  node/lob/   L2 逐笔 → 订单簿还原 (K 线亦由逐笔重采样); 池内算, 池在 features/<pool>/
-//   Bar  node/bar/   分钟 K (bar1m, 非订单簿还原) + 基本面; 全市场算, 池在 features/all/ (池名单也由它产出)
+//   Lob  lob/node/   L2 逐笔 → 订单簿还原 (K 线亦由逐笔重采样); 池内算, 池在 features/<pool>/
+//   Bar  bar/node/   分钟 K (bar1m, 非订单簿还原) + 基本面; 全市场算, 池在 features/all/ (池名单也由它产出)
 //   两档 TS / CS 列名全局唯一 (features/Meta.cpp 断言; 因子层按名拼接), META 元列 / LB 标签列各档同名同语义.
 //   档间只许截面旁读 (TIER_SIDES): 时序是资产内纯函数, 不跨档; 同一列只在一档算 (Lob 要基本面就旁读 Bar, 不重算).
 //

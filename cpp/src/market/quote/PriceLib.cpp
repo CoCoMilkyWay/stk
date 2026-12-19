@@ -3,7 +3,7 @@
 #include "base/Snap.hpp"
 #include "base/Sys.hpp" // memory_usage
 #include "data/fundamental/Scan.hpp"
-#include "features/core/Bar1mDay.hpp"
+#include "features/bar/Bar1mDay.hpp"
 #include "features/pool/Basket.hpp" // basket_table
 #include "features/pool/Select.hpp" // all_bar / picks / extends
 #include "features/store/Lib.hpp"
@@ -339,7 +339,7 @@ struct LibBlock {
 
 // 个股补段一日的件 (逐批复用): 源的读 (基本面段 = bar1m, 新浪段 = 归档的日根 / 分钟根 [全局 id]) + 一日的件
 struct TailWork {
-  features::core::Bar1mDay bd;
+  features::bar::Bar1mDay bd;
   data::fundamental::Scratch xs;
   std::vector<Candle> spx;
   std::vector<Bars> sbars;

@@ -5,9 +5,9 @@
 #pragma once
 
 #include "base/Format.hpp"
+#include "features/gui/PoolTip.hpp"
 #include "imgui.h"
 #include "kit/Palette.hpp" // band_col / oklch / kStratCol
-#include "kit/PoolTip.hpp"
 #include "kit/Tip.hpp"
 #include "market/gui/TabLines.hpp"
 
@@ -245,7 +245,7 @@ inline std::vector<int> picks(const LinesState &ui, int page, const LinesDerived
 // 行的悬停 (右表名格 / 主图例同一份): 子池篮子 = hover 起头 + 逐维拆解, 其余 = hover
 inline void row_tip(const LinesRow &r) {
   if (r.pool != features::kAllPool)
-    kit::pool_tip(features::store::pool_def(r.pool).spec, r.hover);
+    features::gui::pool_tip(features::store::pool_def(r.pool).spec, r.hover);
   else
     kit::tip("%s", r.hover.c_str());
 }

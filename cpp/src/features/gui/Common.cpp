@@ -1,8 +1,8 @@
 #include "features/gui/Common.hpp"
 #include "base/Format.hpp" // kNa
 #include "features/Feature.hpp"
+#include "features/gui/PoolTip.hpp"
 #include "features/store/Lib.hpp" // lib_name / pool_def
-#include "kit/PoolTip.hpp"
 #include "kit/Reorder.hpp"
 #include "kit/Task.hpp"
 #include "state/PoolOrder.hpp"
@@ -41,7 +41,7 @@ void RenderScope(state::SharedData &data) {
         sel.pool = p; // 选中是 ColRef (带库), 切池保留
       rd.item(i, p >= store::kPinnedPools);
       if (ImGui::IsItemHovered())
-        kit::pool_tip(p);
+        pool_tip(p);
       if (selected)
         ImGui::SetItemDefaultFocus();
     }

@@ -276,7 +276,7 @@ void CheckTexts() {
     for (size_t l = 0; l < features::LEVEL_COUNT; ++l)
       for (const features::ColMeta &m : features::meta::features(t, l))
         if (m.data_type == features::FeatureDataType::TS || m.data_type == features::FeatureDataType::CS)
-          card_of(fams, FamilyOf(m));
+          card_of(fams, features::node_family(m.file));
   for (const Msg m : kVals<Msg>)
     fill(m, blank(def(m).keys));
   fill_text(kRows, LoadText(kRows), kRowsKeys, blank(kRowsKeys));

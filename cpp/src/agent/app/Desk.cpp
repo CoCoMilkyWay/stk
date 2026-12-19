@@ -13,6 +13,7 @@
 #include "factor/stat/Roll.hpp"
 #include "features/Integrity.hpp" // cat2_manual
 #include "features/Levels.hpp"
+#include "features/Meta.hpp"
 #include "state/SharedData.hpp"
 
 #include <algorithm>
@@ -228,12 +229,6 @@ std::pair<std::string, std::vector<std::string>> LeafWords(const std::string &co
 
 std::string LeafCol(const std::string &code) { return code.substr(code.find('.', code.find('.') + 1) + 1); }
 
-std::string FamilyOf(const features::ColMeta &m) {
-  const std::string_view f = m.file, pre = "features/node/", ext = ".hpp";
-  assert(f.starts_with(pre) && f.ends_with(ext) && "节点文件在 features/node/ 下");
-  return std::string(f.substr(pre.size(), f.size() - pre.size() - ext.size()));
-}
-
 std::vector<std::vector<const Leaf *>> KinGroups(const std::vector<const Leaf *> &ls) {
   std::vector<std::vector<const Leaf *>> gs;
   std::unordered_map<std::string_view, size_t> at;
@@ -430,7 +425,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
            .kind = m.data_type == features::FeatureDataType::CS ? "CS" : "TS",
            .cat2 = features::cat2_manual(m) ? std::string(m.cat_l2) : std::string(),
            .tf = m.ts_tf == features::ts::TfId::None ? "" : features::ts::TF_NAMES[static_cast<size_t>(m.ts_tf)],
-           .family = FamilyOf(m),
+           .family = features::node_family(m.file),
            .src = src};
     x.kin = leaf_kin(x.code) + "|" + x.tf;
     x.hay = text::lower(x.code + "\n" + x.name_cn + "\n" + x.formula + "\n" + x.desc + "\n" + x.tf + "\n" + x.family);
