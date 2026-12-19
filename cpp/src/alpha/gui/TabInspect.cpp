@@ -28,7 +28,7 @@
 
 namespace alpha::gui {
 
-using namespace layer;
+using namespace layers;
 
 namespace {
 

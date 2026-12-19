@@ -123,7 +123,7 @@ static uint32_t amount_to_color(int32_t amount_rmb, float log_threshold, int seg
 
 // 矩形已在 worker 按时段边界断开 (不跨段) → 一矩形一色, 无分配
 void OrderFlow::HeatColor::build(const Sec &src, float log_threshold) {
-  Trace;
+  TRACE;
   color.resize(src.heat.rect_count);
   for (const Sec::Heat::Level &l : src.heat.levels)
     for (size_t k = 0; k < l.rects.size(); ++k)
@@ -135,7 +135,7 @@ void OrderFlow::HeatColor::build(const Sec &src, float log_threshold) {
 // ============================================================================
 
 void OrderFlow::Profile::build(const Sec &src, size_t t) {
-  Trace;
+  TRACE;
   price.clear();
   amount.clear();
   for (Curve &c : cum) {
@@ -154,26 +154,26 @@ void OrderFlow::Profile::build(const Sec &src, size_t t) {
   const size_t n = price.size();
   for (size_t k = 0; k < n; ++k) {
     if (amount[k] > 0)
-      edge[Bid] = price[k]; // 价升序: 末个买价位 = 最高买价
-    else if (edge[Ask] == 0)
-      edge[Ask] = price[k]; // 首个卖价位 = 最低卖价
+      edge[kBid] = price[k]; // 价升序: 末个买价位 = 最高买价
+    else if (edge[kAsk] == 0)
+      edge[kAsk] = price[k]; // 首个卖价位 = 最低卖价
   }
 
   // 累计曲线 (万元): 自内沿向外 —— Bid 价降序, Ask 价升序
   constexpr double kToWan = 1e-4;
   PerSide<double> sum{0.0, 0.0};
   const auto add = [&](Side s, size_t k) {
-    if ((amount[k] > 0) != (s == Bid))
+    if ((amount[k] > 0) != (s == kBid))
       return;
     sum[s] += std::abs(amount[k]) * kToWan;
     cum[s].x.push_back(sum[s]);
     cum[s].y.push_back(price[k]);
   };
   for (size_t k = n; k-- > 0;)
-    add(Bid, k);
+    add(kBid, k);
   for (size_t k = 0; k < n; ++k)
-    add(Ask, k);
-  cum_max = std::max(sum[Bid], sum[Ask]);
+    add(kAsk, k);
+  cum_max = std::max(sum[kBid], sum[kAsk]);
 }
 
 // ============================================================================

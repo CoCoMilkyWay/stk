@@ -32,7 +32,7 @@
 
 namespace market::quote {
 
-using namespace seg;
+using namespace segment;
 
 namespace {
 

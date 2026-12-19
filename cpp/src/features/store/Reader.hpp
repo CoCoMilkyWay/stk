@@ -152,7 +152,7 @@ public:
   }
   // 直读: 日 date 的 out 所绑列集
   void read(base::Ymd date, DayColumns &out) const {
-    Trace;
+    TRACE;
     assert(date > 0);
     assert(out.A > 0 && "须先 preallocate() / bind()");
     assert(out.A == axis_A_ && "调用方 A 与 reader 期望池轴不一致 (同一库清单, 不该发生)");

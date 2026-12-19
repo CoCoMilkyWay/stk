@@ -695,7 +695,7 @@ macro(dag_scan)
             string(REGEX REPLACE "${port_ref_re}" " " node_rest "${node_line}")
             string(REGEX MATCHALL "[A-Za-z_][A-Za-z0-9_]*\\." node_refs "${node_rest}")
             set(DAG_DEPS_${node_name} "") # 节点名 (拓扑排序用)
-            set(DAG_DEPREFS_${node_name} "") # "Up" / "Up.port" (node_deps::TABLE 用)
+            set(DAG_DEPREFS_${node_name} "") # "Up" / "Up.port" (node_deps::kTable 用)
             foreach(ref ${node_refs})
                 string(REGEX REPLACE "\\.$" "" ref "${ref}")
                 list(APPEND DAG_DEPS_${node_name} ${ref})
@@ -772,7 +772,7 @@ macro(dag_emit)
     set(DAG_LAST ${dag_prev})
 
     # 节点上游依赖 (仅保留指向真实节点的引用, 过滤掉 tick_data 等源; 去重)
-    # 生成 <tier>::node_deps::TABLE: {node, deps[], count, file}, 项 = "Up" (整节点) 或 "Up.port" (单口), 供 GUI 特征依赖解析使用;
+    # 生成 <tier>::node_deps::kTable: {node, deps[], count, file}, 项 = "Up" (整节点) 或 "Up.port" (单口), 供 GUI 特征依赖解析使用;
     # file = 节点所在文件 (src/ 下相对; 节点用时按文件归并). 行序 = 拓扑序 = DAG 节点下标
     set(DAG_GEN_DEP_ARRAYS "")
     set(DAG_GEN_DEP_TABLE "")

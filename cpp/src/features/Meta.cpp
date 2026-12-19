@@ -13,7 +13,7 @@
 // ============================================================================
 
 #include "features/Meta.hpp"
-#include "features/Tier.hpp" // 编译期 <tier>::LEVELS / 字段表 / FieldSource / node_deps / 分类表
+#include "features/Tier.hpp" // 编译期 <tier>::kLevels / 字段表 / FieldSource / node_deps / 分类表
 
 #include <algorithm>
 #include <array>

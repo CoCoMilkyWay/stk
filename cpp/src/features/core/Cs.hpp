@@ -126,7 +126,7 @@ constexpr void side_scan(std::array<bool, F> &m, bool &prev) {
   if constexpr (T::has(G)) {
     const auto see = [&](size_t f, bool dst_settle) {
       m[f] = true;
-      prev |= level_later(SL, S::LEVELS[SL].fields[f].settle, G, dst_settle);
+      prev |= level_later(SL, S::kLevels[SL].fields[f].settle, G, dst_settle);
     };
     for (const CsRef &r : CsLevel<T, G>::kRefs) {
       if (r.tier == S::kId && r.lvl == SL)
@@ -152,7 +152,7 @@ struct CsSide {
 template <class T, size_t SL, class S>
   requires(!std::is_void_v<S>)
 struct CsSide<T, SL, S> {
-  static constexpr size_t F = S::LEVELS[SL].field_count; // 旁读档缺该层 = 0 (还要旁读 → 下标越界, 编译错误)
+  static constexpr size_t F = S::kLevels[SL].field_count; // 旁读档缺该层 = 0 (还要旁读 → 下标越界, 编译错误)
   static constexpr std::pair<std::array<bool, F>, bool> kScan = [] {
     std::array<bool, F> m{};
     bool prev = false;
@@ -333,7 +333,7 @@ private:
   //   v = 源库轴上全部资产连续 (nullptr = 落到前一交易日而无前日); 本档 → 当日张量 / 日环 d−1 槽位; 旁读档 → 旁读张量 (旁读库轴)
   template <class S, size_t SRC_LVL, size_t SRC, size_t LVL, bool SETTLE>
   const feature_storage_t *src_col_(size_t t) {
-    constexpr FieldInfo kSrc = S::LEVELS[SRC_LVL].fields[SRC];
+    constexpr FieldInfo kSrc = S::kLevels[SRC_LVL].fields[SRC];
     const ptrdiff_t x = level_asof(SRC_LVL, kSrc.settle, LVL, SETTLE, t);
     if constexpr (std::is_same_v<S, T>) {
       static_assert(!level_later(SRC_LVL, kSrc.settle, LVL, SETTLE) || kSrc.kind == FeatureDataType::TS || kSrc.kind == FeatureDataType::META,

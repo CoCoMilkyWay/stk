@@ -32,7 +32,7 @@ inline constexpr std::array<const char *, @DAG_CAT2S_N@> kFeatureCategoryL2s = {
 namespace features::@DAG_NS@::node_deps {
   struct NodeDepsEntry { const char* node; const char* const* deps; size_t count; const char* file; };
 @DAG_GEN_DEP_ARRAYS@
-  inline constexpr NodeDepsEntry TABLE[] = {
+  inline constexpr NodeDepsEntry kTable[] = {
 @DAG_GEN_DEP_TABLE@  };
-  inline constexpr size_t COUNT = std::size(TABLE);
+  inline constexpr size_t kCount = std::size(kTable);
 }
