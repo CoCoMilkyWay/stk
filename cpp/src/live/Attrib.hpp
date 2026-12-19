@@ -38,7 +38,7 @@ Bal free_of(const Bal &bal, std::span<const Bal *const> theo, const std::set<std
 // 归属的一帧 (见文件头)
 struct Split {
   rebal::Sheet account;              // 账户 (rebal::now_of)
-  Prices px;                         // 持仓各只的现价
+  Prices prices;                     // 持仓各只的现价
   std::map<std::string, double> fin; // 持仓里融资部分 (min(负债数量, 持仓)) 的占比; 只存 > 0 的
   Bal free;                          // 未分配 (free_of)
   std::vector<std::string> locks;    // 锁仓的 (持仓里的, 持仓序)
@@ -59,11 +59,11 @@ struct Want {
   double per = 0;                 // 每只额 [元]
 };
 struct Claim {
-  size_t fac = 0;
+  size_t factor = 0;
   std::string code;
   int64_t qty = 0;
 };
-// 各因子按序认领未分配 free; px = 各只现价 (没有的不认)
-std::vector<Claim> claim(std::span<const Want> wants, std::span<const Bal *const> theo, Bal free, const Prices &px);
+// 各因子按序认领未分配 free; prices = 各只现价 (没有的不认)
+std::vector<Claim> claim(std::span<const Want> wants, std::span<const Bal *const> theo, Bal free, const Prices &prices);
 
 } // namespace live::attrib

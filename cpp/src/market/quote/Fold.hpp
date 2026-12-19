@@ -44,10 +44,10 @@ class Fold {
 public:
   // 一只的冻结段: 槽 [0, at) 已并入冻结累加; 其后接着合所需的接续
   struct Carry {
-    float base = 0;       // 冻结段所用的基准 (0 = 该只不计)
-    int at = 0;           // 冻结线
-    int dir = 0;          // 冻结段末个有成交根的涨跌方向
-    double c = 1, px = 0; // 冻结段末根的比 (之前无根 = 1) / 末根收盘 (之前无根 = 基准)
+    float base = 0;          // 冻结段所用的基准 (0 = 该只不计)
+    int at = 0;              // 冻结线
+    int dir = 0;             // 冻结段末个有成交根的涨跌方向
+    double c = 1, price = 0; // 冻结段末根的比 (之前无根 = 1) / 末根收盘 (之前无根 = 基准)
   };
 
   explicit Fold(size_t baskets);

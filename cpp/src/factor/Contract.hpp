@@ -128,6 +128,7 @@ struct Param {
 // ---- 常量 ----
 inline constexpr float kRelEps = 1e-6f;               // 相消退化阈值 (den_ok; LogRatio 的饱和比值 ε)
 inline constexpr float kLogCap = 13.815510557964274f; // −ln kRelEps: LogRatio 的饱和上界 (比值夹到 [ε, 1/ε])
+inline constexpr int kNoGroup = -2;                   // 组 id: 有效但为负 (未知行业) = 无组, 以全池为组 (三后端同义)
 inline constexpr int kMaxGroup = 1024;                // 分组列 id 上限 (三后端同一上限; GPU 用作片上槽数)
 
 // ---- 层几何 (见文件头【层几何 Geo】; 定义在 rule/Geo.hpp) ----
@@ -424,12 +425,12 @@ inline float log_ratio(float x, float y) {
   return px && py ? std::clamp(l, -kLogCap, kLogCap) : (py ? -kLogCap : (px ? kLogCap : 0.f));
 }
 
-// ---- 并列均秩的 pct rank: (avg_rank − 1)/(m − 1), m ≤ 1 → 0.5 ----
+// ---- 并列均秩的 pct rank: (mean_rank − 1)/(m − 1), m ≤ 1 → 0.5 ----
 inline float pct_of(int less, int eq, int m) {
   if (m <= 1)
     return 0.5f;
-  const double avg = static_cast<double>(less) + (static_cast<double>(eq) + 1.0) * 0.5;
-  return static_cast<float>((avg - 1.0) / static_cast<double>(m - 1));
+  const double mean = static_cast<double>(less) + (static_cast<double>(eq) + 1.0) * 0.5;
+  return static_cast<float>((mean - 1.0) / static_cast<double>(m - 1));
 }
 
 // ---- 标准正态分位 Φ⁻¹ (Wichura AS241 PPND16, 相对误差 < 1e-15) ----

@@ -15,11 +15,11 @@
 namespace alpha::gui {
 
 struct TabCostState {
-  int amt = cost::kAmtGrid[rule::kAmt30w]; // 当前金额档 (成本网格下标; 拖动条)
-  std::vector<int> picked;                 // 勾选的维 (勾选序; 0 = 吃单金额, 1 + i = 输入 i)
-  bool heat = false;                       // 恰勾两维时画联立热力图
+  int amount = cost::kAmountGrid[rule::kAmt30w]; // 当前金额档 (成本网格下标; 拖动条)
+  std::vector<int> picked;                       // 勾选的维 (勾选序; 0 = 吃单金额, 1 + i = 输入 i)
+  bool heat = false;                             // 恰勾两维时画联立热力图
 };
 
-void render_tab_cost(app::CostService &svc, TabCostState &ui);
+void render_tab_cost(app::CostService &service, TabCostState &ui);
 
 } // namespace alpha::gui

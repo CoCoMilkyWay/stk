@@ -93,7 +93,7 @@ struct ReadSpec {
   std::vector<uint32_t> assets; // 空 = 主库轴
 };
 // 统一请求构建 (= read_scope + read_plan): 库集未建 → false (请求方放弃)
-bool read_request(const Feature &feature, ReadSpec rs, ReadScope &scope, ReadPlan &plan);
+bool read_req(const Feature &feature, ReadSpec rs, ReadScope &scope, ReadPlan &plan);
 
 // ---- 段序 (全部读端唯一一份): 日轴 (enumerate_dates) 按 seg_days(level) 连续成段, 再排段 ----
 //   Shuffle:    固定种子洗牌取前 limit 段 —— 无偏, 首批即覆盖全区间 (Distribution / Preview / Correlation*)

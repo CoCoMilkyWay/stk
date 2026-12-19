@@ -75,11 +75,11 @@ int Fold::row(const Leg &g, float base, int freeze, Carry &k, Row &r, int &end, 
   const double inv = 1.0 / base;
   ratio(g.day, inv, 1, r.data());
   r[6] = g.day != nullptr;
-  double c = k.c, px = k.px;
+  double c = k.c, price = k.price;
   int dir = k.dir;
   for (int s = k.at; s < slots_; ++s) {
     if (s == freeze)
-      k = {base, freeze, dir, c, px};
+      k = {base, freeze, dir, c, price};
     const size_t j = static_cast<size_t>(s);
     const bool gs = g.bars->guess[j];
     const Cell *b = g.bars->has[j] || gs ? &g.bars->cell[j] : nullptr;
@@ -92,12 +92,12 @@ int Fold::row(const Leg &g, float base, int freeze, Carry &k, Row &r, int &end, 
         fend = std::max(fend, s);
     }
     if (b && !gs) {
-      dir = tick_dir(b->close, px, dir);
-      q[5] = dir * b->amount, px = b->close;
+      dir = tick_dir(b->close, price, dir);
+      q[5] = dir * b->amount, price = b->close;
     }
   }
   if (freeze == slots_)
-    k = {base, freeze, dir, c, px};
+    k = {base, freeze, dir, c, price};
   return 1;
 }
 

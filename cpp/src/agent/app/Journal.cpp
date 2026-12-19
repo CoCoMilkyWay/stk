@@ -85,8 +85,8 @@ std::string fmt_act_done(int n, const Act &a) {
   return s + "\n";
 }
 
-// 第 n 步的一条回复: 用时 / 用量 · 思考 · 不合协议的原因与原文 (error 非空 = 无调用)
-std::string reply_log(int n, const llm::Reply &r, const std::string &error) {
+// 第 n 步的一条回复: 用时 / 用量 · 思考 · 不合协议的原因与原文 (err 非空 = 无调用)
+std::string reply_log(int n, const llm::Reply &r, const std::string &err) {
   std::string s = "### " + step_tag(n) + " Agent 回复 (" + text::fmt("%.1fs", r.seconds);
   if (r.usage.prompt > 0)
     s += " · 输入 " + std::to_string(r.usage.prompt) + " [缓存 " + std::to_string(r.usage.cached) + "] / 输出 " + std::to_string(r.usage.completion);
@@ -94,8 +94,8 @@ std::string reply_log(int n, const llm::Reply &r, const std::string &error) {
   if (!r.thinking.empty())
     s += "<details>\n<summary>思考过程 (" + std::to_string(text::chars(r.thinking)) + " 字)</summary>\n\n" + r.thinking +
          (r.thinking.ends_with('\n') ? "" : "\n") + "\n</details>\n\n";
-  if (!error.empty()) {
-    s += "> **未通过**: " + error + "\n\n";
+  if (!err.empty()) {
+    s += "> **未通过**: " + err + "\n\n";
     if (!r.text.empty())
       s += "```json\n" + r.text + (r.text.ends_with('\n') ? "" : "\n") + "```\n\n";
   }

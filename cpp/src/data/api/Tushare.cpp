@@ -32,24 +32,24 @@ static_assert(kPort == 80, "tushare: Conn 走明文 HTTP");
 // 按接口排发送时刻: 相邻两次至少隔 60s / per_min; 进程内全部 Client 共用 (限额按 token × 接口计)
 void pace(std::string_view api, int per_min) {
   assert(per_min > 0);
-  using clock = std::chrono::steady_clock;
+  using Clock = std::chrono::steady_clock;
   static std::mutex mu;
-  static std::map<std::string, clock::time_point, std::less<>> next;
+  static std::map<std::string, Clock::time_point, std::less<>> next;
   const auto gap = std::chrono::microseconds(60'000'000 / per_min);
-  clock::time_point at;
+  Clock::time_point at;
   {
     std::lock_guard lk(mu);
     auto it = next.find(api);
     if (it == next.end())
-      it = next.emplace(std::string(api), clock::time_point{}).first;
-    at = std::max(it->second, clock::now());
+      it = next.emplace(std::string(api), Clock::time_point{}).first;
+    at = std::max(it->second, Clock::now());
     it->second = at + gap;
   }
   std::this_thread::sleep_until(at);
 }
 
 // 一次查询 → 回包的 data; 远端故障 → 置 down, 空 (down 已置 → 不发, 直接空)
-std::optional<json> call(base::http::Conn &c, const std::string &token, const Query &q, std::atomic<bool> &down, int timeout = kTimeoutSeconds) {
+std::optional<json> call(base::http::Conn &c, const std::string &token, const Query &q, std::atomic<bool> &down, int timeout = kTimeoutSecs) {
   json params = json::object();
   for (const auto &[k, v] : q.params)
     params[k] = v;
@@ -81,7 +81,7 @@ std::optional<json> call(base::http::Conn &c, const std::string &token, const Qu
     const std::string msg = j.contains("msg") && j["msg"].is_string() ? j["msg"].get<std::string>() : std::string();
     if (code == 40203) { // 频率超限, 等窗口刷新恢复
       assert(attempt < kRetryMax);
-      base::http::pause("tushare", q.api, "频率超限 " + msg, attempt, kRetryIntervalSeconds);
+      base::http::pause("tushare", q.api, "频率超限 " + msg, attempt, kRetryIntervalSecs);
       continue;
     }
     if (code >= 50000) // 服务端内部错误 (50101 "系统未知错误" / "指定数据不存在" 等)
@@ -161,7 +161,7 @@ Client::Client() : Client(kToken) {}
 bool Client::alive() {
   std::call_once(probed_, [&] {
     base::http::Conn c(kHost, false);
-    call(c, token_, {"trade_cal", {{"start_date", "20200102"}, {"end_date", "20200102"}}, {}}, down_, kProbeSeconds);
+    call(c, token_, {"trade_cal", {{"start_date", "20200102"}, {"end_date", "20200102"}}, {}}, down_, kProbeSecs);
   });
   return !down_.load(std::memory_order_relaxed);
 }

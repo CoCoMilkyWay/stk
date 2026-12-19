@@ -38,7 +38,7 @@ std::tuple<engine::FactorLevelId, std::string, features::LibMask, rule::HoldId> 
 // 请求解析
 // ============================================================================
 
-void make_portfolio_request(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
+void make_portfolio_req(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
   assert(!data.asset.items.empty() && "资产轴未就绪");
   req = PortfolioRequest{};
   req.reload = reload;
@@ -46,7 +46,7 @@ void make_portfolio_request(const state::SharedData &data, std::vector<engine::P
     if (!it.missing.empty())
       continue;
     FactorTask t;
-    if (!engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
+    if (!engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, engine::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
       it.missing = "标签库未建";
       continue;
     }
@@ -56,7 +56,7 @@ void make_portfolio_request(const state::SharedData &data, std::vector<engine::P
     req.factors.push_back(std::move(t));
   }
   BasketTask b;
-  if (engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, engine::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
+  if (engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, engine::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
     req.baskets = std::move(b);
 }
 
@@ -144,7 +144,7 @@ void ledger_io(Ar &ar, PortfolioLedger &b) {
     ledger_io(ar, x);
   base::snap::items(ar, b.dates);
   ar(b.lv);
-  ar(b.amt);
+  ar(b.amount);
   base::snap::items(ar, b.keys);
 }
 
@@ -226,7 +226,7 @@ engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::L
       const int hi = j.hd().at(t.hold);
       assert(hi >= 0);
       b->dates = dates;
-      b->amt = t.scope.cost.amt;
+      b->amount = t.scope.cost.amount;
       b->keys = {0};
       static_cast<engine::BookLines &>(*b) = p.probes(e).at<engine::FlowP>().books(hi);
     }
@@ -271,8 +271,8 @@ template <class Set>
 void PortfolioService::put(Set &&set) {
   jobs_done.fetch_add(1, std::memory_order_relaxed);
   edit([&] {
-    set(result);
-    ++result_gen;
+    set(res);
+    ++res_gen;
   });
 }
 
@@ -282,7 +282,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
   // 内存留存 → 盘上缓存 (Recompute 不读盘) → 余下的才算;
   //   戳在算之前定, 落盘用同一个 (算到一半所依的库又落了新日 → 存下的戳对不上新库, 下次重算; 不会把旧库算的账记成新戳)
   //   因子账依成本模型: 留存键 = 规格 + 本轮所见的成本模型代号 (重训 / 首次训成即不中; 盘上件的戳另含模型件的写时刻)
-  const std::string cost_tag = "#c" + std::to_string(cost::current_gen());
+  const std::string cost_tag = "#c" + std::to_string(cost::cur_gen());
   const auto mem_key = [&](const FactorTask &t) { return t.sig() + cost_tag; };
   std::map<std::string, std::shared_ptr<const PortfolioLedger>> hit;
   std::vector<const FactorTask *> todo_f;
@@ -304,11 +304,11 @@ bool PortfolioService::run(PortfolioRequest &req) {
   const bool keep_b = req.baskets && bsig == quotes_sig_;
   {
     std::lock_guard<std::mutex> lock(mutex);
-    message.clear();
-    result.factors = std::move(hit);
+    msg.clear();
+    res.factors = std::move(hit);
     if (!keep_b)
-      result.quotes = {}, quotes_sig_.clear();
-    ++result_gen;
+      res.quotes = {}, quotes_sig_.clear();
+    ++res_gen;
   }
   cache_.trim([](double c) { return c > kKeepBytes; });
   publish();
@@ -318,8 +318,8 @@ bool PortfolioService::run(PortfolioRequest &req) {
   if (disk_b) {
     quotes_sig_ = bsig;
     edit([&] {
-      result.quotes = std::move(got);
-      ++result_gen;
+      res.quotes = std::move(got);
+      ++res_gen;
     });
   }
 

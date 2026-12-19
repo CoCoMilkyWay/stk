@@ -30,7 +30,7 @@ inline constexpr ImVec4 kCross(0.85f, 0.85f, 0.85f, 1.f), kCrossLine(0.85f, 0.85
 inline constexpr float kTagScale = 0.8f;
 
 // 墙钟轴标的时段 = 交易时段表 (market::quote::kSessions, 一组交易时间相同的品种一行, 时刻按其本地钟); 时段集 [SessionId]
-using SessSet = std::array<bool, kSessionCount>;
+using SessionSet = std::array<bool, kSessionCount>;
 
 // 日内横轴 = 套 (非交易时段折叠; 各套所铺时段见 Clock24::Fold): A 股 = A 股钟 (一交易日 240 分钟) / 内商 / 亚股 / 欧股 / 美股 = 各 24h 天只铺该套时段 / 24h = 北京时间全天
 enum ClockMode : int { kClockA,
@@ -50,7 +50,7 @@ inline constexpr ClockDef kClockDefs[kClocks] = {
     {"内商", Clock24::Fold::Inner},
     {"亚股", Clock24::Fold::Asia},
     {"欧股", Clock24::Fold::Eu},
-    {"美股", Clock24::Fold::US},
+    {"美股", Clock24::Fold::Us},
     {"24h", Clock24::Fold::None},
 };
 // 墙钟横轴的变换 (NAV 主图 / 叠加图 / 走势列同一件, 各持一份): 日轴 / 折叠变才重建 (比对不拷: NAV 主图的日轴是全史日并集轴); 日轴空 → 无
@@ -97,8 +97,8 @@ void plot_path24(const char *label, const Path24 &p, const ImVec4 &col, float w,
 //      两种画法: 竖条底色 (只涂色, 无边框, 色同横条; 竞价 / 休 + 标常规时段的行的连续段, 各时段一钮开关, 默认关) / 图下方各时段一条时段横条 (同 OrderFlow 的事件横条) ----
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
 // 当前图 (横轴已按 ck 变换) 视野内开着的时段 (on) 的竖条底色; 在线之前画 (压在线下)
-void plot_sessions24(const Clock24 &ck, const SessSet &on);
-// 标的所属的时段: 个股 / 篮子 / 账户 = A 股, 外盘 = 品种表的 ForeignDef::sess
+void plot_sessions24(const Clock24 &ck, const SessionSet &on);
+// 标的所属的时段: 个股 / 篮子 / 账户 = A 股, 外盘 = 品种表的 ForeignDef::session
 SessionId session_of(Ref r);
 
 // 线上的一个成交点 (日内栏 / NAV 主图的账户线同一核): 线上的位置 + 所在的档 (调用方保活)

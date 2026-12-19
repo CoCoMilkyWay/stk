@@ -38,8 +38,8 @@ namespace {
 bool valid(const Net &n) { return !n.proxy || (!n.host.empty() && n.port > 0 && n.port < 65536); }
 
 // 一次请求一条 HTTPS 连接 (Bearer key; 经代理 = CONNECT 隧道)
-http::Res request(Backend b, const Net &net, http::Verb verb, const std::string &target, const std::string &body, http::Headers hdrs, const http::Sink &sink,
-                  const std::atomic<bool> *cancel, int timeout = kReadTimeoutSeconds) {
+http::Res req(Backend b, const Net &net, http::Verb verb, const std::string &target, const std::string &body, http::Headers hdrs, const http::Sink &sink,
+              const std::atomic<bool> *cancel, int timeout = kReadTimeoutSecs) {
   const char *host = def(b).host;
   assert(host && "子进程后端不走 HTTPS");
   hdrs.emplace_back("Authorization", "Bearer " + key(b));
@@ -106,7 +106,7 @@ http::Res retried(const char *what, Resend rs, const std::atomic<bool> &cancel, 
     const std::string why = r.ok() ? again(r) : r.why;
     if (r.ok() && why.empty())
       return r;
-    if (!http::pause("agent", what, why, attempt, kRetryIntervalSeconds, &cancel))
+    if (!http::pause("agent", what, why, attempt, kRetryIntervalSecs, &cancel))
       return {.err = http::Err::Cancel};
   }
 }
@@ -163,7 +163,7 @@ struct Acp;
 
 // 有状态后端的那段对话: 开它时的选项 + Cursor 的 agent / Devin 的子进程与会话 (空 = 没有)
 struct Link::Impl {
-  Options opt;
+  Opt opt;
   std::string agent;
   std::unique_ptr<Acp> acp;
   std::string session;
@@ -195,7 +195,7 @@ std::vector<Model> zhipu_models(const json &j) {
   return out;
 }
 
-Reply zhipu_send(Link::Impl &, const Options &o, std::string_view system, const Turns &t, bool, const Delta &on_delta, const std::atomic<bool> &cancel) {
+Reply zhipu_send(Link::Impl &, const Opt &o, std::string_view system, const Turns &t, bool, const Delta &on_delta, const std::atomic<bool> &cancel) {
   json msgs = json::array();
   if (!system.empty())
     msgs.push_back({{"role", "system"}, {"content", system}});
@@ -241,7 +241,7 @@ Reply zhipu_send(Link::Impl &, const Options &o, std::string_view system, const 
           on_delta(ChatStep::Restart, {});
         r = Reply{}, finish.clear();
         Sse sse;
-        return request(Backend::Zhipu, o.net, http::Verb::Post, kZhipuChat, payload, {{"Accept", "text/event-stream"}}, [&](std::string_view chunk) { return sse.feed(chunk, on_event); }, &cancel);
+        return req(Backend::Zhipu, o.net, http::Verb::Post, kZhipuChat, payload, {{"Accept", "text/event-stream"}}, [&](std::string_view chunk) { return sse.feed(chunk, on_event); }, &cancel);
       },
       zhipu_busy);
   std::string why;
@@ -267,7 +267,7 @@ std::vector<Model> cursor_models(const json &j) {
 }
 
 // 连着 = 同一个 agent 追加一个 run (只发本条); 否则新建 agent 灌整份. 没收成即弃这个 agent (下次新开)
-Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel) {
+Reply cursor_send(Link::Impl &l, const Opt &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel) {
   const bool cont = !fresh && !l.agent.empty() && l.opt == o;
   json body;
   body["prompt"]["text"] = cont ? t.back().text : agent_prompt(system, t);
@@ -275,7 +275,7 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
     body["model"]["id"] = o.model;
   const std::string payload = body.dump(), held = std::exchange(l.agent, {}), target = cont ? "/v1/agents/" + held + "/runs" : std::string("/v1/agents");
   const http::Res made = retried(
-      "cursor", Resend::Unsent, cancel, [&](int) { return request(Backend::Cursor, o.net, http::Verb::Post, target, payload, {}, {}, &cancel); }, never);
+      "cursor", Resend::Unsent, cancel, [&](int) { return req(Backend::Cursor, o.net, http::Verb::Post, target, payload, {}, {}, &cancel); }, never);
   std::string why;
   if (!check_2xx("cursor", made, why))
     return fail_reply(made, why);
@@ -286,7 +286,7 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
   const std::string run = "/v1/agents/" + agent + "/runs/" + run_id;
 
   Reply r;
-  std::string last_id, status, error;
+  std::string last_id, status, err;
   bool done = false;
   const auto on_event = [&](const std::string &ev, const std::string &data, const std::string &id) {
     if (!id.empty())
@@ -296,12 +296,12 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
     } else if (ev == "result") {
       const json x = parse_json(data);
       status = str_of(x, "status");
-      if (const std::string txt = str_of(x, "text"); !txt.empty())
-        r.text = txt;
+      if (const std::string text = str_of(x, "text"); !text.empty())
+        r.text = text;
     } else if (ev == "error") {
       const json x = json::parse(data, nullptr, false);
-      error = x.is_object() ? str_of(x, "code") + ": " + str_of(x, "message") : base::netlog::clip(data);
-      base::netlog::fail("agent", "cursor stream", error);
+      err = x.is_object() ? str_of(x, "code") + ": " + str_of(x, "message") : base::netlog::clip(data);
+      base::netlog::fail("agent", "cursor stream", err);
     } else if (ev == "done") {
       done = true;
       return false;
@@ -315,11 +315,11 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
         if (!last_id.empty())
           h.emplace_back("Last-Event-ID", last_id);
         Sse sse;
-        return request(Backend::Cursor, o.net, http::Verb::Get, run + "/stream", "", std::move(h), [&](std::string_view chunk) { return sse.feed(chunk, on_event); }, &cancel);
+        return req(Backend::Cursor, o.net, http::Verb::Get, run + "/stream", "", std::move(h), [&](std::string_view chunk) { return sse.feed(chunk, on_event); }, &cancel);
       },
-      [&](const http::Res &x) { return x.status / 100 == 2 && !done && status.empty() && error.empty() ? std::string("流提前断开") : std::string(); });
+      [&](const http::Res &x) { return x.status / 100 == 2 && !done && status.empty() && err.empty() ? std::string("流提前断开") : std::string(); });
   if (streamed.err == http::Err::Cancel) {
-    const http::Res x = request(Backend::Cursor, o.net, http::Verb::Post, run + "/cancel", "", {}, {}, nullptr, kCancelTimeoutSeconds);
+    const http::Res x = req(Backend::Cursor, o.net, http::Verb::Post, run + "/cancel", "", {}, {}, nullptr, kCancelTimeoutSecs);
     if (x.status != 409) {
       std::string ignore;
       check_2xx("cursor cancel", x, ignore);
@@ -329,8 +329,8 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
   }
   if (!check_2xx("cursor stream", streamed, why))
     return fail_reply(streamed, why);
-  if (!error.empty()) {
-    r.end = End::Error, r.error = error;
+  if (!err.empty()) {
+    r.end = End::Error, r.error = err;
     return r;
   }
   if (status.empty())
@@ -347,7 +347,7 @@ Reply cursor_send(Link::Impl &l, const Options &o, std::string_view system, cons
 // 一段对话一个本机 devin acp 子进程: socketpair 当 stdin / stdout (写带 MSG_NOSIGNAL, 子进程先退也不吃 SIGPIPE), 逐行 JSON-RPC
 struct Rpc {
   End end = End::Ok; // Ok / Error / Cancelled
-  json result;
+  json res;
   std::string why;
   bool ok() const { return end == End::Ok; }
 };
@@ -410,7 +410,7 @@ struct Acp {
     ::close(fd);
     if (pid < 0)
       return;
-    const Clock::time_point end = Clock::now() + std::chrono::seconds(kCancelTimeoutSeconds);
+    const Clock::time_point end = Clock::now() + std::chrono::seconds(kCancelTimeoutSecs);
     while (::waitpid(pid, nullptr, WNOHANG) == 0) {
       if (!cancel || cancel->load(std::memory_order_relaxed) || Clock::now() > end) {
         ::kill(pid, SIGKILL);
@@ -486,7 +486,7 @@ struct Acp {
     push(reply);
   }
 
-  Rpc call(const char *method, json params, int timeout = kReadTimeoutSeconds) {
+  Rpc call(const char *method, json params, int timeout = kReadTimeoutSecs) {
     const int id = next++;
     push({{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", std::move(params)}});
     Rpc r;
@@ -495,7 +495,7 @@ struct Acp {
         serve(m);
       } else if (m.contains("id") && m["id"] == id) {
         if (!m.contains("error")) {
-          r.result = std::move(m["result"]);
+          r.res = std::move(m["result"]);
           return r;
         }
         const std::string what = std::string("devin ") + method, msg = str_of(m["error"], "message");
@@ -506,19 +506,19 @@ struct Acp {
     return r;
   }
 
-  // initialize → authenticate (key 经 stdin 交, 不上命令行 / 环境) → session/new; 成 = session/new 的 result
+  // initialize → authenticate (key 经 stdin 交, 不上命令行 / 环境) → session/new; 成 = session/new 的 res
   Rpc open() {
     Rpc r = call("initialize", {{"protocolVersion", 1}, {"clientCapabilities", json::object()}});
     if (!r.ok())
       return r;
-    assert(r.result.contains("authMethods") && !r.result["authMethods"].empty());
-    r = call("authenticate", {{"methodId", r.result["authMethods"][0]["id"]}, {"_meta", {{"api_key", key(Backend::Devin)}}}});
+    assert(r.res.contains("authMethods") && !r.res["authMethods"].empty());
+    r = call("authenticate", {{"methodId", r.res["authMethods"][0]["id"]}, {"_meta", {{"api_key", key(Backend::Devin)}}}});
     if (!r.ok())
       return r;
     return call("session/new", {{"cwd", cwd}, {"mcpServers", json::array()}});
   }
   // 删掉会话 (devin 会把会话落本机), 限时
-  void drop(const std::string &session) { call("session/delete", {{"sessionId", session}}, kCancelTimeoutSeconds); }
+  void drop(const std::string &session) { call("session/delete", {{"sessionId", session}}, kCancelTimeoutSecs); }
 };
 
 // session/new 给的模型项: configOptions 里 category = model 的那项
@@ -538,7 +538,7 @@ Models devin_models(const Net &net, const std::atomic<bool> &cancel) {
     return {};
   if (!s.ok())
     return {.error = s.why};
-  const json &m = model_option(s.result);
+  const json &m = model_option(s.res);
   Models out;
   const auto add = [&](const json &o) { out.list.push_back({str_of(o, "value"), o.value("name", str_of(o, "value"))}); };
   for (const json &o : m["options"]) {
@@ -550,12 +550,12 @@ Models devin_models(const Net &net, const std::atomic<bool> &cancel) {
       add(x);
   }
   std::stable_partition(out.list.begin(), out.list.end(), [cur = str_of(m, "currentValue")](const Model &x) { return x.id == cur; });
-  a.drop(str_of(s.result, "sessionId"));
+  a.drop(str_of(s.res, "sessionId"));
   return out;
 }
 
 // 新开: 换下旧会话 (删掉) → 起子进程开会话、选模型; 连着: 同一会话接着 prompt (只发本条). 没收成即弃 (下次新开)
-Rpc devin_open(Link::Impl &l, const Options &o, const std::atomic<bool> &cancel) {
+Rpc devin_open(Link::Impl &l, const Opt &o, const std::atomic<bool> &cancel) {
   if (l.acp) {
     l.acp->cancel = &cancel;
     if (l.acp->dead.empty())
@@ -566,14 +566,14 @@ Rpc devin_open(Link::Impl &l, const Options &o, const std::atomic<bool> &cancel)
   Rpc s = l.acp->open();
   if (!s.ok())
     return s;
-  l.session = str_of(s.result, "sessionId");
+  l.session = str_of(s.res, "sessionId");
   assert(!l.session.empty());
-  if (const json &m = model_option(s.result); str_of(m, "currentValue") != o.model)
+  if (const json &m = model_option(s.res); str_of(m, "currentValue") != o.model)
     return l.acp->call("session/set_config_option", {{"sessionId", l.session}, {"configId", m["id"]}, {"value", o.model}});
   return s;
 }
 
-Reply devin_send(Link::Impl &l, const Options &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel) {
+Reply devin_send(Link::Impl &l, const Opt &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel) {
   const bool cont = !fresh && l.acp && l.acp->dead.empty() && l.opt == o;
   if (!cont)
     if (const Rpc s = devin_open(l, o, cancel); !s.ok()) {
@@ -596,7 +596,7 @@ Reply devin_send(Link::Impl &l, const Options &o, std::string_view system, const
   json text = {{"type", "text"}, {"text", cont ? t.back().text : agent_prompt(system, t)}};
   const Rpc p = a.call("session/prompt", {{"sessionId", l.session}, {"prompt", json::array({std::move(text)})}});
   a.on_update = nullptr;
-  const std::string stop = p.ok() ? str_of(p.result, "stopReason") : std::string();
+  const std::string stop = p.ok() ? str_of(p.res, "stopReason") : std::string();
   if (!p.ok())
     r.end = p.end, r.error = p.why;
   else
@@ -623,7 +623,7 @@ template <Backend B, std::vector<Model> (*Parse)(const json &)>
 Models https_models(const Net &net, const std::atomic<bool> &cancel) {
   const char *target = def(B).models;
   const std::string what = std::string(def(B).id) + " models";
-  const http::Res r = retried(what.c_str(), Resend::Any, cancel, [&](int) { return request(B, net, http::Verb::Get, target, "", {}, {}, &cancel); }, never);
+  const http::Res r = retried(what.c_str(), Resend::Any, cancel, [&](int) { return req(B, net, http::Verb::Get, target, "", {}, {}, &cancel); }, never);
   if (r.err == http::Err::Cancel)
     return {};
   Models out;
@@ -634,7 +634,7 @@ Models https_models(const Net &net, const std::atomic<bool> &cancel) {
 
 struct Driver {
   Models (*models)(const Net &, const std::atomic<bool> &);
-  Reply (*send)(Link::Impl &, const Options &, std::string_view, const Turns &, bool, const Delta &, const std::atomic<bool> &);
+  Reply (*send)(Link::Impl &, const Opt &, std::string_view, const Turns &, bool, const Delta &, const std::atomic<bool> &);
 };
 constexpr Driver kDrivers[] = {
     {https_models<Backend::Zhipu, zhipu_models>, zhipu_send},
@@ -686,7 +686,7 @@ std::string flat(const Turns &t) {
 Link::Link() : impl(std::make_unique<Impl>()) {}
 Link::~Link() = default;
 
-Reply send(Link &link, const Options &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel) {
+Reply send(Link &link, const Opt &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel) {
   const Driver &d = kDrivers[static_cast<size_t>(o.backend)];
   assert(d.send && valid(o.net) && !key(o.backend).empty() && !o.model.empty());
   assert(!t.empty() && t.front().user && t.back().user);

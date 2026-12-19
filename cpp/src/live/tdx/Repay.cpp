@@ -32,7 +32,7 @@ constexpr double kFieldWait = 3;  // 页开出后可用金额由客户端另查�
 constexpr double kSettleWait = 5; // 提交后页重查 (可用金额减下来), 至多等几秒
 
 // 本适配开的框: 选择合约框 / 确认框 / 回报框
-const std::vector<std::string> kOurs = {kPickTitle, kConfirmTitle, ui::kResult};
+const std::vector<std::string> kOurs = {kPickTitle, kConfirmTitle, ui::kRes};
 
 // 窗口的中心 (屏幕坐标)
 std::pair<int, int> mid(const Hwnd &h) {
@@ -94,7 +94,7 @@ struct Ctx {
   double left = 0, cash = 0; // 余下额度 / 可用金额
   Repaid r;
   Hwnd box;
-  std::string amt_s;
+  std::string amount_s;
   bool sent = false;
 };
 
@@ -141,7 +141,7 @@ bool choose(Ctx &c) {
   if (const auto n = hit->cell.find(kNameCol); n != hit->cell.end())
     c.r.name = n->second;
   trace::live(strf("合约 %s %s %s", c.r.code.c_str(), c.r.name.c_str(), c.r.contract.c_str()));
-  const Hwnd ask = ui::popup({ui::kResult}, 5, [&] {
+  const Hwnd ask = ui::popup({ui::kRes}, 5, [&] {
     for (const char *k : {"ldown", "lup", "ldbl", "lup"})
       win::mouse(k, hit->x, hit->y);
   });
@@ -161,20 +161,20 @@ bool choose(Ctx &c) {
 
 void fill(Ctx &c) {
   c.r.amount = std::min(c.left, c.r.due);
-  c.amt_s = strf("%.2f", c.r.amount);
+  c.amount_s = strf("%.2f", c.r.amount);
   if (c.r.amount < c.r.due - kCent) {
-    win::settext(c.amount, c.amt_s);
-    until([&] { return "写入「" + c.amt_s + "」后读回「" + win::text(c.amount) + "」"; },
+    win::settext(c.amount, c.amount_s);
+    until([&] { return "写入「" + c.amount_s + "」后读回「" + win::text(c.amount) + "」"; },
           [&] { const std::optional<double> v = parse_num(win::text(c.amount)); return v && std::abs(*v - c.r.amount) < kCent; }, 1);
   }
-  trace::live(strf("%s %s 应还 %.2f 还 %s", c.r.code.c_str(), c.r.contract.c_str(), c.r.due, c.amt_s.c_str()));
+  trace::live(strf("%s %s 应还 %.2f 还 %s", c.r.code.c_str(), c.r.contract.c_str(), c.r.due, c.amount_s.c_str()));
 }
 
 void confirm(Ctx &c) {
   c.box = ui::popup({kConfirmTitle}, 5, [&] { win::command(c.dlg, kOk); });
   const std::string b = ui::body(c.box);
-  const std::optional<double> amt = parse_num(ui::field(b, "还款金额:", true));
-  need(b.find(kKind) != std::string::npos && amt && std::abs(*amt - c.r.amount) < kCent, "确认框 ≠ 预期 (%s %s 元): %s", kKind.c_str(), c.amt_s.c_str(), b.c_str());
+  const std::optional<double> amount = parse_num(ui::field(b, "还款金额:", true));
+  need(b.find(kKind) != std::string::npos && amount && std::abs(*amount - c.r.amount) < kCent, "确认框 ≠ 预期 (%s %s 元): %s", kKind.c_str(), c.amount_s.c_str(), b.c_str());
 }
 
 // 提交、读回报; 等回报框、确认框关了

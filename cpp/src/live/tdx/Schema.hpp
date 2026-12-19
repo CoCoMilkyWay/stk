@@ -14,12 +14,12 @@
 namespace live::tdx {
 
 struct Schema {
-  struct Func {
+  struct Fn {
     std::vector<int> in, out;
   };
   std::string file;
   std::map<int, std::string> fields; // 字段号 → 名称
-  std::map<int, Func> funcs;         // 功能号 → 入参 / 出参
+  std::map<int, Fn> funcs;           // 功能号 → 入参 / 出参
   std::map<int, std::string> titles; // 功能号 → 名称 (WTGN 段只列一部分)
   std::string name(int fid) const;   // 字典里没有 → "?"
 };

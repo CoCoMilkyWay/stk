@@ -24,7 +24,7 @@ namespace data::orders {
 //
 //   [DayFileHeader][帧][帧]...[FrameRef × n_entries]
 //
-//   头: 定宽, 全 uint32 无填充 —— magic / 头长 / 目录条数 / 账目 (DayRecord 整块
+//   头: 定宽, 全 uint32 无填充 —— magic / 头长 / 目录条数 / 账目 (DayRec 整块
 //       原样落盘). 头长即 sizeof, 结局数 (kOutcomeCount) 或判据列数
 //       (kCheckBitCount) 一改头就变长, 对不上当场拒读.
 //   帧: 见 data/orders/Frame.hpp. 解开的字节数与目录项的 head.count 对账.
@@ -86,7 +86,7 @@ inline std::string archive_code(const std::string &code, base::Ymd date) {
 }
 
 // archive_code 的逆向: 归档里读到的目录名 → 现行代码.
-inline std::string current_code(const std::string &archived, base::Ymd date) {
+inline std::string cur_code(const std::string &archived, base::Ymd date) {
   for (const auto &c : kCodeChanges) {
     if (archived == c.former && date < c.until)
       return c.code;
@@ -129,7 +129,7 @@ inline FrameRef make_tombstone(size_t asset_id) {
 }
 
 // 一天的账目 —— 全 uint32, 就是日文件头里的那一块, 读写整块拷贝.
-struct DayRecord {
+struct DayRec {
   // 齐备 (0 / 1) = 当天每个 (资产, 日期) 都有了结局: 落了帧或记了墓碑
   uint32_t complete = 0;
 
@@ -159,7 +159,7 @@ struct DayRecord {
   }
 
   // 没留下结局的对数; 非零则当天不齐备
-  size_t errors() const {
+  size_t errs() const {
     size_t n = 0;
     for (size_t o = 0; o < kOutcomeCount; ++o)
       if (!settled(static_cast<Outcome>(o)))
@@ -167,11 +167,11 @@ struct DayRecord {
     return n;
   }
 };
-static_assert(sizeof(DayRecord) == 4 * (2 + kOutcomeCount + kCheckBitCount), "日文件账目必须定宽无填充");
+static_assert(sizeof(DayRec) == 4 * (2 + kOutcomeCount + kCheckBitCount), "日文件账目必须定宽无填充");
 
 // 一天的账目 + 目录 —— 日文件除帧以外的全部内容.
 struct DayIndex {
-  DayRecord rec;
+  DayRec rec;
   std::vector<FrameRef> refs; // 帧 + 墓碑; 读出来按 asset_id 升序, 写端 commit 时排
 
   // 记一笔结局: 账目计数, 有结局的 (帧 / 墓碑) 同时进目录. 只有 Ok 带帧;
@@ -280,10 +280,10 @@ private:
 //
 // 格子三态 (见 FrameRef): 帧 / 墓碑 / 缺席 —— 与编码器的结局同源, 覆盖统计直接读.
 struct Catalog {
-  std::vector<base::Ymd> days;    // 有日文件的天, 升序
-  std::vector<DayRecord> records; // 每天的账目, 与 days 对齐
-  size_t width = 0;               // 每行格数 = 扫描时的资产数
-  std::vector<FrameRef> frames;   // days.size() × width
+  std::vector<base::Ymd> days;  // 有日文件的天, 升序
+  std::vector<DayRec> recs;     // 每天的账目, 与 days 对齐
+  size_t width = 0;             // 每行格数 = 扫描时的资产数
+  std::vector<FrameRef> frames; // days.size() × width
 
   Catalog() = default;
 

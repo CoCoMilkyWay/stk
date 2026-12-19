@@ -34,7 +34,7 @@ struct Bar::Ts {
   std::vector<std::vector<std::byte>> recs; // [A] 临时续算点 = 末个临时整日收盘态 (无临时整日 = 空)
   size_t recs_bytes = 0;
   std::vector<std::unique_ptr<bar::Core>> cores;
-  std::span<const std::byte> record(size_t a) const { return recs.empty() ? snap->record(a) : std::span<const std::byte>(recs[a]); }
+  std::span<const std::byte> rec(size_t a) const { return recs.empty() ? snap->rec(a) : std::span<const std::byte>(recs[a]); }
   size_t bytes() const { return snap ? snap->bytes() : recs_bytes; }
 };
 
@@ -48,7 +48,7 @@ size_t Bar::rows_at(int sec) {
   return n;
 }
 
-std::vector<base::Ymd> Bar::temp_days(const store::Lib &lib, base::Ymd today) {
+std::vector<base::Ymd> Bar::tmp_days(const store::Lib &lib, base::Ymd today) {
   assert(lib.ready());
   std::vector<base::Ymd> out;
   for (const base::Ymd d : data::fundamental::calendar(data::fundamental::Catalog{}, today))
@@ -70,13 +70,13 @@ std::string Bar::why(const std::string &pool, base::Ymd today) {
     return store::lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 不早于行情日 " + std::to_string(today);
   if (!compute::resumable(lib))
     return store::lib_name(lib.id) + " 续算点对不上 (先续算)";
-  const std::vector<base::Ymd> temp = temp_days(lib, today);
-  if (temp.size() + 1 > rule::kPendDays)
-    return store::lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 落后行情日 " + std::to_string(temp.size() + 1) + " 个交易日 (先同步并续算)";
+  const std::vector<base::Ymd> tmp = tmp_days(lib, today);
+  if (tmp.size() + 1 > rule::kPendDays)
+    return store::lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 落后行情日 " + std::to_string(tmp.size() + 1) + " 个交易日 (先同步并续算)";
   const data::fundamental::Catalog cat;
   const std::vector<data::fundamental::Shard> &bars = cat.shards("bar1m");
   const base::Ymd live = fund::live_day(cat, data::fundamental::calendar(cat, today));
-  for (const base::Ymd d : temp) {
+  for (const base::Ymd d : tmp) {
     if (!cat.find("bar1m", d))
       return store::lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的 bar1m 未同步 (本地至 " + std::to_string(bars.empty() ? 0 : bars.back().at) +
              "; Database → Sync)";
@@ -94,7 +94,7 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
   assert(lib_.dates.back() < today && fund.valid());
   assert(store::lib_parent(lib_.id).has_value() == (up != nullptr) && "实盘: 子池须带上游 all.bar 的日内特征库");
   days_.push_back(lib_.dates.back());
-  std::ranges::copy(temp_days(lib_, today), std::back_inserter(days_));
+  std::ranges::copy(tmp_days(lib_, today), std::back_inserter(days_));
   days_.push_back(today);
   status::put(lib_.id, {.phase = status::Phase::Panel, .days = days_});
   const size_t A = this->A(), K = days_.size() - 2, S = days_.size() + 1;
@@ -147,8 +147,8 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
   }
   open(all_);
   // 截面: 临时整日逐拍 (同 StageCs 的整日), 今天开着等逐拍
-  const pool::Temp up_temp = up ? up->temp() : pool::Temp{};
-  cs_.reset(cs_open(lib_, *fund_, std::span(days_).subspan(1), up ? &up_temp : nullptr));
+  const pool::Tmp up_tmp = up ? up->tmp() : pool::Tmp{};
+  cs_.reset(cs_open(lib_, *fund_, std::span(days_).subspan(1), up ? &up_tmp : nullptr));
   for (size_t i = 1; i < days_.size(); ++i) {
     cs_begin(*cs_, day(i), day(i - 1), days_[i], days_[i - 1]);
     if (i + 1 == days_.size())
@@ -165,9 +165,9 @@ Bar::~Bar() = default;
 
 status::State Bar::state(bool feed, size_t holes) const {
   size_t tensor = 0;
-  for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
-    if (bar::Tier::has(lvl))
-      tensor += store::store_level_bytes<bar::Tier>(lvl, A());
+  for (size_t level = 0; level < kLevelCount; ++level)
+    if (bar::Tier::has(level))
+      tensor += store::store_level_bytes<bar::Tier>(level, A());
   return {.phase = status::Phase::Today,
           .days = days_,
           .feed = feed,
@@ -194,7 +194,7 @@ void Bar::rebuild(std::span<const size_t> as) {
   ex_.tasks(static_cast<int>(as.size()), [&](int i, int) {
     const size_t a = as[static_cast<size_t>(i)];
     auto c = std::make_unique<bar::Core>(*fund_, lib_.axis, a);
-    c->resume(ts_->record(a), tail);
+    c->resume(ts_->rec(a), tail);
     ts_->cores[a] = std::move(c);
   });
 }
@@ -258,7 +258,7 @@ void Bar::feed(bar::Bar1mDay &src, size_t n) {
   std::swap(fed_, src);
 }
 
-pool::Temp Bar::temp() const {
+pool::Tmp Bar::tmp() const {
   assert(lib_.id == kAllBar && "临时日的选股源行只出自 all.bar");
   return {{days_.begin() + 1, days_.end() - 1}, [this](base::Ymd d, size_t c) {
             const size_t k = base::index(days_, d);
@@ -271,7 +271,7 @@ void Bar::tradable(std::vector<uint8_t> &out) const {
   namespace FO = bar::L_5min_Field;
   const size_t c = closed(L_5min), i = days_.size() - (c == 0 ? 2 : 1);
   const size_t r = c == 0 ? level_valid_rows(L_5min) - 1 : c - 1;
-  const feature_storage_t *buy = col(L_5min, r, FO::can_buy_5min, i), *sell = col(L_5min, r, FO::can_sell_5min, i);
+  const FeatureFloat *buy = col(L_5min, r, FO::can_buy_5min, i), *sell = col(L_5min, r, FO::can_sell_5min, i);
   out.resize(A());
   for (size_t a = 0; a < A(); ++a)
     out[a] = static_cast<uint8_t>((static_cast<float>(buy[a]) == 1.f ? 1 : 0) | (static_cast<float>(sell[a]) == 1.f ? 2 : 0));
@@ -280,11 +280,11 @@ void Bar::tradable(std::vector<uint8_t> &out) const {
 std::string Bar::check() const {
   const size_t A = this->A();
   struct Bad {
-    size_t lvl, f, n, diff;
+    size_t level, f, n, diff;
     double max;
   };
   store::DayFile::Scratch sc;
-  std::vector<feature_storage_t> disk;
+  std::vector<FeatureFloat> disk;
   std::string out;
   for (size_t i = 1; i < days_.size(); ++i) {
     if (!store::Reader::has_date(lib_.id, days_[i]))
@@ -294,23 +294,23 @@ std::string Bar::check() const {
     out += "## " + store::lib_name(lib_.id) + " " + std::to_string(days_[i]) +
            (now ? " (今天)\n\n实盘推进到 L_1min 行 " + std::to_string(n_) + " · 重放 " + std::to_string(replays_) + " 次" : " (临时整日)") +
            "\n\n| 层 | 已收行 | 列 | 格 | 不同格 | 不同列 |\n|---|---|---|---|---|---|\n";
-    for (size_t lvl = L_1min; lvl < kLevelCount; ++lvl) {
-      if (!bar::Tier::has(lvl))
+    for (size_t level = L_1min; level < kLevelCount; ++level) {
+      if (!bar::Tier::has(level))
         continue;
-      const LevelInfo &L = bar::Tier::kLevels[lvl];
-      const size_t R = now ? closed(lvl) : level_valid_rows(lvl), F = L.n_fields;
+      const LevelInfo &L = bar::Tier::kLevels[level];
+      const size_t R = now ? closed(level) : level_valid_rows(level), F = L.n_fields;
       if (R == 0)
         continue;
-      disk.assign(L.rows * F * A, feature_storage_t{});
-      [[maybe_unused]] const store::DayFile::Status st = store::DayFile::read_layer(store::lib_day_file(lib_.id, days_[i], lvl), L, disk.data(), A, lib_.axis.hash, sc);
+      disk.assign(L.rows * F * A, FeatureFloat{});
+      [[maybe_unused]] const store::DayFile::Status st = store::DayFile::read_layer(store::lib_day_file(lib_.id, days_[i], level), L, disk.data(), A, lib_.axis.hash, sc);
       assert(st == store::DayFile::Status::Ok && "对拍: 正式库该日日文件读不回");
       size_t cells = 0, diff = 0, cols = 0;
       for (size_t f = 0; f < F; ++f) {
         if (L.fields[f].kind == FeatureDataType::LB) // 标签实盘不结算
           continue;
-        Bad b{lvl, f, 0, 0, 0};
+        Bad b{level, f, 0, 0, 0};
         for (size_t t = 0; t < R; ++t) {
-          const feature_storage_t *x = col(lvl, t, f, i), *y = disk.data() + (t * F + f) * A;
+          const FeatureFloat *x = col(level, t, f, i), *y = disk.data() + (t * F + f) * A;
           for (size_t a = 0; a < A; ++a) {
             ++b.n;
             const bool nx = metacol::nan(x[a]), ny = metacol::nan(y[a]);
@@ -327,7 +327,7 @@ std::string Bar::check() const {
         if (b.diff)
           bad.push_back(b);
       }
-      out += "| " + std::string(level_name(lvl)) + " | " + std::to_string(R) + " | " + std::to_string(F) + " | " + std::to_string(cells) + " | " +
+      out += "| " + std::string(level_name(level)) + " | " + std::to_string(R) + " | " + std::to_string(F) + " | " + std::to_string(cells) + " | " +
              std::to_string(diff) + " | " + std::to_string(cols) + " |\n";
     }
     std::ranges::sort(bad, [](const Bad &x, const Bad &y) { return x.diff * y.n > y.diff * x.n; });
@@ -336,17 +336,17 @@ std::string Bar::check() const {
       const Bad &b = bad[k];
       char buf[64];
       std::snprintf(buf, sizeof(buf), "%.2f%% | %.4g", 100.0 * static_cast<double>(b.diff) / static_cast<double>(b.n), b.max);
-      out += "| " + std::string(level_name(b.lvl)) + " | " + bar::Tier::kLevels[b.lvl].fields[b.f].code + " | " + buf + " |\n";
+      out += "| " + std::string(level_name(b.level)) + " | " + bar::Tier::kLevels[b.level].fields[b.f].code + " | " + buf + " |\n";
     }
     out += "\n";
   }
   return out;
 }
 
-const feature_storage_t *Bar::col(size_t lvl, size_t t, size_t f, size_t i) const {
-  assert(bar::Tier::has(lvl) && f < bar::Tier::kLevels[lvl].n_fields && t < level_valid_rows(lvl) && i < days_.size());
-  assert((i + 1 < days_.size() || t < closed(lvl)) && "实盘: 该行今日尚未收");
-  return slots_[1 + i]->data[lvl] + (t * bar::Tier::kLevels[lvl].n_fields + f) * A();
+const FeatureFloat *Bar::col(size_t level, size_t t, size_t f, size_t i) const {
+  assert(bar::Tier::has(level) && f < bar::Tier::kLevels[level].n_fields && t < level_valid_rows(level) && i < days_.size());
+  assert((i + 1 < days_.size() || t < closed(level)) && "实盘: 该行今日尚未收");
+  return slots_[1 + i]->data[level] + (t * bar::Tier::kLevels[level].n_fields + f) * A();
 }
 
 } // namespace features::intraday

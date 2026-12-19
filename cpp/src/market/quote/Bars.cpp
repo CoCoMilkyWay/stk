@@ -1,6 +1,6 @@
 #include "market/quote/Bars.hpp"
 
-#include "features/Levels.hpp" // feature_storage_t
+#include "features/Levels.hpp" // FeatureFloat
 
 #include <cassert>
 #include <cmath>
@@ -11,10 +11,10 @@ namespace market::quote {
 
 namespace {
 
-constexpr double kQMax = 65534, kAmt = 2048, kNet = 32767;
+constexpr double kQMax = 65534, kAmount = 2048, kNet = 32767;
 
 // 个股存价落成 f16 (库段本就是, 逐位不变) / f16 在 x 处的步长
-float f16(float v) { return static_cast<float>(static_cast<features::feature_storage_t>(v)); }
+float f16(float v) { return static_cast<float>(static_cast<features::FeatureFloat>(v)); }
 float ulp16(float x) {
   int e = 0;
   std::frexp(x, &e);
@@ -26,7 +26,7 @@ double amount_of(uint16_t a) {
   static const std::vector<double> t = [] {
     std::vector<double> v(65536);
     for (size_t q = 0; q < v.size(); ++q)
-      v[q] = std::expm1(static_cast<double>(q) / kAmt);
+      v[q] = std::expm1(static_cast<double>(q) / kAmount);
     return v;
   }();
   return t[a];
@@ -37,23 +37,23 @@ double amount_of(uint16_t a) {
 Scale pack(const Bars &b, std::span<const double> net, bool half, std::span<Slot> m) {
   const size_t N = static_cast<size_t>(b.slots());
   assert(net.size() == N && m.size() == N);
-  const auto px = [half](float v) { return half ? f16(v) : v; };
+  const auto price = [half](float v) { return half ? f16(v) : v; };
   float lo = INFINITY, hi = -INFINITY;
   for (size_t s = 0; s < N; ++s)
     if (b.has[s])
       for (const float v : {b.cell[s].open, b.cell[s].high, b.cell[s].low, b.cell[s].close})
-        lo = std::min(lo, px(v)), hi = std::max(hi, px(v));
+        lo = std::min(lo, price(v)), hi = std::max(hi, price(v));
   float step = half ? ulp16(lo) : static_cast<float>((hi - lo) / kQMax);
   while (half && (hi - lo) / step > kQMax)
     step *= 2;
-  const auto q = [&](float v) { return static_cast<uint16_t>(step > 0 ? std::clamp(std::lround((px(v) - lo) / step), 0L, static_cast<long>(kQMax)) : 0L); };
+  const auto q = [&](float v) { return static_cast<uint16_t>(step > 0 ? std::clamp(std::lround((price(v) - lo) / step), 0L, static_cast<long>(kQMax)) : 0L); };
   for (size_t s = 0; s < N; ++s) {
     if (!b.has[s]) {
       m[s] = {0, 0, 0, kNoBar, 0, 0};
       continue;
     }
     const Cell &c = b.cell[s];
-    const long a = std::lround(std::log1p(std::max(c.amount, 0.0)) * kAmt), n = c.amount > 0 ? std::lround(net[s] / c.amount * kNet) : 0L;
+    const long a = std::lround(std::log1p(std::max(c.amount, 0.0)) * kAmount), n = c.amount > 0 ? std::lround(net[s] / c.amount * kNet) : 0L;
     m[s] = {q(c.open), q(c.high), q(c.low), q(c.close), static_cast<uint16_t>(std::clamp(a, 0L, 65535L)), static_cast<int16_t>(std::clamp(n, -32767L, 32767L))};
   }
   return {lo, step};
@@ -61,8 +61,8 @@ Scale pack(const Bars &b, std::span<const double> net, bool half, std::span<Slot
 
 Cell unpack(const Slot &x, Scale k, double a) {
   assert(x.c != kNoBar);
-  const auto px = [&](uint16_t q) { return static_cast<float>((k.lo + static_cast<float>(q) * k.step) * a); };
-  return {px(x.o), px(x.h), px(x.l), px(x.c), amount_of(x.a)};
+  const auto price = [&](uint16_t q) { return static_cast<float>((k.lo + static_cast<float>(q) * k.step) * a); };
+  return {price(x.o), price(x.h), price(x.l), price(x.c), amount_of(x.a)};
 }
 
 double unpack_net(const Slot &x) {
@@ -118,13 +118,13 @@ void net_flow(const Bars &b, float base, std::span<double> net) {
   std::ranges::fill(net, 0.0);
   if (!(base > 0))
     return;
-  double px = base;
+  double price = base;
   int dir = 0;
   for (size_t s = 0; s < net.size(); ++s)
     if (b.has[s]) {
       const Cell &c = b.cell[s];
-      dir = tick_dir(c.close, px, dir);
-      net[s] = dir * c.amount, px = c.close;
+      dir = tick_dir(c.close, price, dir);
+      net[s] = dir * c.amount, price = c.close;
     }
 }
 

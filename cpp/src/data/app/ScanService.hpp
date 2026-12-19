@@ -58,7 +58,7 @@ struct ArchiveInfo {
 
 struct CoverageCheck {
   CoverageStatus status = CoverageStatus::Unchecked;
-  std::string error_message;
+  std::string err_msg;
 
   // orders
   OrdersInfo orders;

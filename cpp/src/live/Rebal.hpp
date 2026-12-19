@@ -2,14 +2,14 @@
 //
 // 名单: output/config/live/lists/<名>.csv, 每行首列一个 6 位代码 (可有 code 表头), 行序即排名 (首行最高); 按修改时间新在前.
 //   只供 Board 看与手动下单 (买了进未分配), 不进试算.
-// 因子 Fac (Board 的 池 › 策略 › 因子 摊平, 按优先级): 资金 share (占总资产) · 满仓只数 cap · 缓冲本此刻的成员 members (无打分 = 空) · 理论持股 theo · 在不在本次范围 on.
+// 因子 Factor (Board 的 池 › 策略 › 因子 摊平, 按优先级): 资金 share (占总资产) · 满仓只数 cap · 缓冲本此刻的成员 members (无打分 = 空) · 理论持股 theo · 在不在本次范围 on.
 //   因子目标: 范围内且有成员的 = 各成员等权一份 (share × 总资产 / cap, 按参考价取整步长); 否则 = 理论 (不动). 范围另限代码 codes 时只改那些代码.
 //   未分配 free = 实际 − Σ 理论 (对账后 ≥ 0, 见 live/Attrib.hpp): 调仓不动.
 //   锁仓 Cfg::lock: 整只不进试算 — 不算未分配、不进因子目标 (成员里剔掉, 其槽空着), 不卖 (按目标 / 手拖 / 按比例都不动).
 //   账户目标 want = Σ 因子目标 + 未分配; 单票上限 Cfg::cap (占总资产): 超了按比例削范围内因子的目标 (整步长向下), 记 capped.
 //   动哪些: 限代码 = 那些; 因子全在范围且不限代码 = 全部; 否则 = 范围内因子持有 / 要持有的. want 只列动的 (含目标 0 的).
 // 配置 Cfg: 卖的方式 how + 卖一侧 sell (部分 × 范围) + 买的范围 buy, unit 最小调仓单元 (元, 不足即不做)、pct 本次用掉卖后现金的比例 (0–100)、
-//   cap 单票上限、px 委托价、sells {代码: 卖出股数} (整步长、连同零股的整步长, 或全部可卖; 手拖与按比例用)、lock {锁仓的代码}.
+//   cap 单票上限、price 委托价、sells {代码: 卖出股数} (整步长、连同零股的整步长, 或全部可卖; 手拖与按比例用)、lock {锁仓的代码}.
 // 卖一侧 Side = 部分 × 范围:
 //   部分 Parts {own, fin}: 持仓的自有部分 / 融资部分 (融资部分 = min(负债数量, 持仓)); 自有卖了进现金, 融资卖了还负债.
 //   范围 Scope: 全部 / 融资标的 / 非融资标的 (按合并后的两融条款); 卖 = 动哪些持仓, 买 = 补哪些.
@@ -106,7 +106,7 @@ struct Cfg {
   Side sell;
   Scope buy = Scope::All;
   double unit = 5000, pct = 100, cap = 0.08;
-  PxMode px = PxMode::Sweep;
+  PriceMode price = PriceMode::Sweep;
   std::map<std::string, int64_t> sells; // 只存 > 0
   std::set<std::string> lock;           // 锁仓的 (整只不动)
   rule::Fee fee;                        // 费率 (= Config::fee, 不落盘)
@@ -141,7 +141,7 @@ struct Hold {
   //   (只融资 = 融资部分, 只自有 = 有自有部分即持仓, 两部分 = 持仓) ⊇ full = 其中今日卖得满的 (盖住所选部分的可卖股数, 至多可卖).
   //   part − full = T+1 未解禁 (今日买入), span − part = 所选部分里没有仓位; 拖 bar 即各只卖 part 的同一比例, 至多 full
   int64_t span = 0, part = 0, full = 0;
-  double px = 0;
+  double price = 0;
   int64_t lot = 0, step = 0, sell = 0; // sell = 卖出股数 (sells 里的, 或按目标自定的)
   Leg leg;                             // 卖
   std::string stay;                    // 按目标该减而没减的原因 (偏离带内 / 有融资负债待手动卖); 空 = 无
@@ -153,7 +153,7 @@ struct Hold {
 int64_t snap(const Hold &h, double unit, double x, bool down = false, bool by_bar = false);
 
 // 一个因子 (见文件头)
-struct Fac {
+struct Factor {
   double share = 0; // 资金占总资产
   int cap = 0;      // 满仓只数
   std::optional<std::vector<std::string>> members;
@@ -193,7 +193,7 @@ struct Plan {
 };
 
 // codes = 范围另限的代码 (选中一只 / 一份未分配); 行情还没覆盖到 (持仓 / 负债 / 范围内因子的成员) → 无
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Fac> &facs,
+std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Factor> &factors,
                          const std::optional<std::set<std::string>> &codes, const Cfg &cfg);
 // 读时的账户 (与试算的「现」栏同一式, 价 = 快照里的券商现价; 可用保证金 = 客户端的): 试算没出时的「现」栏 / 归属的一帧 (live/Attrib.hpp split)
 Sheet now_of(const Snapshot &s);

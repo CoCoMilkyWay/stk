@@ -33,7 +33,7 @@ std::shared_ptr<const market::quote::Holdings> holdings_of(const market::quote::
   } else {
     return nullptr;
   }
-  std::ranges::stable_sort(h->list, std::greater{}, [](const market::quote::Holding &x) { return x.qty * x.px; });
+  std::ranges::stable_sort(h->list, std::greater{}, [](const market::quote::Holding &x) { return x.qty * x.price; });
   return h;
 }
 
@@ -62,7 +62,7 @@ nav::Spot spot_of(const live::Snapshot &s) {
   const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
   for (const live::Position &p : s.positions.list)
     if (ax.find(code_ex(p.code, p.exch)) >= ax.size())
-      o.px[p.code] = p.price;
+      o.price[p.code] = p.price;
   return o;
 }
 
@@ -92,7 +92,7 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
   fed_.update(snap.get(), [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : nav::Spot{}}; });
 }
 
-market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.config.fee}; }
+market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.cfg.fee}; }
 
 std::shared_ptr<const market::quote::Today> AccountHub::today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
                                                               const std::shared_ptr<const market::quote::Today> &sina) {

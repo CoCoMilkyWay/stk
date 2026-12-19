@@ -32,7 +32,7 @@ enum class ComputeUIState {
 
 struct ComputeState {
   // 本轮请求 (核布局 = 起轮时 cores() 的快照)
-  ComputeRequest config;
+  ComputeRequest cfg;
 
   // State machine
   ComputeUIState ui_state = ComputeUIState::Idle;

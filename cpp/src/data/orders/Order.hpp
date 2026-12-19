@@ -13,7 +13,7 @@ inline constexpr size_t kDefaultEncoderOrderSize = 200000; // 逐笔合并(增�
 // 订单簿是每 worker 一个的复用工作区 (非每资产常驻, 见 features/compute/FeedLob.cpp), 所以
 // 按"最忙资产的单日逐笔数"奢侈预留 (每 worker 64MB, ×W 而非 ×A). 每日再按当日
 // 事件数 reserve_orders 收窄在用表长; 事件数超过预留时表会在空表状态下扩容 (不截断).
-inline constexpr size_t kLobOrderCapacity = 1000000;
+inline constexpr size_t kLobOrderCap = 1000000;
 
 // LimitOrderBook
 inline constexpr size_t kLobDepth = 30;                // 维护的单侧档数

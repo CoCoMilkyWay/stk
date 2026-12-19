@@ -92,7 +92,7 @@ struct InRank {
   int g;
   HOST_DEV int level(ptrdiff_t o) const {
     const unsigned x = rx[o];
-    if (x == kRankNone || grp_of(x) != g)
+    if (x == kRankNone || group_of(x) != g)
       return -1;
     const int e = g == end_group(kTop) ? kTop : g == end_group(kBot) ? kBot
                                                                      : -1;

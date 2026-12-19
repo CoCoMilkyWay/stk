@@ -18,9 +18,9 @@ using cols::need_row;
 // ---------- 行级校验 ----------
 
 void Positions::check(const Row &r) {
-  const double mv = r.market_value, px = r.price, bal = static_cast<double>(r.balance);
-  if (mv && px && bal && !cols::isclose(px * bal, mv, 0.02, 1.0))
-    fail(strf("%s %s 市值 (%.2f) ≠ 现价 × 余额 (%.2f), 数值列疑似错位", kName, r.code.c_str(), mv, px * bal));
+  const double mv = r.market_value, price = r.price, bal = static_cast<double>(r.balance);
+  if (mv && price && bal && !cols::isclose(price * bal, mv, 0.02, 1.0))
+    fail(strf("%s %s 市值 (%.2f) ≠ 现价 × 余额 (%.2f), 数值列疑似错位", kName, r.code.c_str(), mv, price * bal));
 }
 
 void Fills::check(const Row &r) {

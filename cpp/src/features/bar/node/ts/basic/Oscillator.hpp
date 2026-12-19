@@ -101,7 +101,7 @@ public:
         up_ += (std::max(dc, 0.0) - up_) / 14.0, ab_ += (std::fabs(dc) - ab_) / 14.0;
     }
     const double h9 = hi(h_, 9), l9 = lo(l_, 9);
-    const double rsv = h9 - l9 > kPxEps ? (c - l9) / (h9 - l9) * 100.0 : 50.0;
+    const double rsv = h9 - l9 > kPriceEps ? (c - l9) / (h9 - l9) * 100.0 : 50.0;
     k_ += (rsv - k_) / 3.0;
     d_ += (k_ - d_) / 3.0;
 

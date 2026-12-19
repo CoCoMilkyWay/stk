@@ -5,7 +5,7 @@
 #include "kit/Chart.hpp"            // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
 #include "kit/Columns.hpp"
 #include "kit/HoverSync.hpp"
-#include "kit/Kit.hpp" // button_bar
+#include "kit/Kit.hpp" // btn_bar
 #include "kit/Tip.hpp"
 #include "market/gui/quotes/Common.hpp"
 
@@ -80,7 +80,7 @@ NetBars net_bars(const Source &src, std::string name, std::span<const base::Ymd>
 //   hint = 图正中的灰字 (nullptr = 无). 返回图上悬停的条 (pick; −1 = 无)
 //   ck = 24h 横轴变换 (nullptr = A 股钟): 竖网格改每 6 小时一条, x 右端接到各线末点 (收盘后的外盘), 读数 / 吸附按墙钟分;
 //     竖条底色标出开着的时段 (shade) 的竞价 / 休 / 常规段 (plot_sessions24); 图下方另留各时段的时段横条 (session_lanes)
-int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &days, const Clock24 *ck, bool slots, const SessSet &shade, const SessSet &lane,
+int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &days, const Clock24 *ck, bool slots, const SessionSet &shade, const SessionSet &lane,
                  const ImVec2 &size, const char *unit, int hot, const char *hint, const NetBars *net) {
   int near = -1;
   const float rows = static_cast<float>(std::ranges::count(lane, true));
@@ -419,13 +419,13 @@ void intra_tools(OverlayState &st) {
   ImGui::SameLine(0, 8);
   ImGui::BeginGroup();
   ImGui::PushID("##clock");
-  kit::button_bar(kClockDefs, st.clock);
+  kit::btn_bar(kClockDefs, st.clock);
   ImGui::PopID();
   ImGui::EndGroup();
   if (ImGui::IsItemHovered())
     kit::tip("日内横轴按哪套交易时段铺, 其余时段折叠 (默认按此刻所在时段)");
   ImGui::SameLine(0, 6);
-  const SessSet lane = overlay_lanes(st);
+  const SessionSet lane = overlay_lanes(st);
   std::string pv = "时段";
   for (int m = 0; m < kSessionCount; ++m)
     if (lane[static_cast<size_t>(m)])
@@ -534,7 +534,7 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   // 涨跌幅图的横轴默认按此刻所在的时段 (A 股 09:15–15:00 → A 股 / 美股开盘竞价至收盘竞价 → 美股 / 都不在 → 24h): 首次用到时定;
   //   选中由无外盘到有外盘: 横轴还在 A 股 → 换成墙钟系 (美股时段 → 美股, 否则 24h), 竖条底色按此刻所在的时段开; 之后照手动
   if (kind == kOverlayIntra) {
-    const SessSet in = sessions_now();
+    const SessionSet in = sessions_now();
     if (!st.clock_set)
       st.clock = in[static_cast<size_t>(SessionId::A)] ? kClockA : in[static_cast<size_t>(SessionId::Us)] ? kClockUS
                                                                                                           : kClock24,
@@ -593,7 +593,7 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   ImGui::PushID(def.id);
   overlay_head(mk, [&] {
     ImGui::PushID("##span");
-    kit::button_bar(kIntraSpans, st.span[kind]);
+    kit::btn_bar(kIntraSpans, st.span[kind]);
     ImGui::PopID();
     def.tools(st);
   });
@@ -607,14 +607,14 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   return near;
 }
 
-SessSet overlay_lanes(const OverlayState &st) {
-  SessSet o{};
+SessionSet overlay_lanes(const OverlayState &st) {
+  SessionSet o{};
   for (size_t x = 0; x < o.size(); ++x)
     o[x] = st.picked[x] || st.lane[x];
   return o;
 }
-SessSet overlay_shade(const OverlayState &st) {
-  SessSet o = overlay_lanes(st);
+SessionSet overlay_shade(const OverlayState &st) {
+  SessionSet o = overlay_lanes(st);
   for (size_t x = 0; x < o.size(); ++x)
     o[x] = o[x] && st.shade[x];
   return o;

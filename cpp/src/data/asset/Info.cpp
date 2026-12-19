@@ -13,7 +13,7 @@
 //                                                         balance_general_pit) + cn_stock_dividend 近 1/3/5 个会计年度
 //                                                         (锚 = income_general_pit 最新年报年度)
 //     land_factors    factors   ← cn_stock_real_bar1d.adjust_factor 变点
-//     land_events     events    ← 种类表各源表 (data/asset/Event.hpp): 单点 = 档案 + 涨跌停 + kPoints 逐行; 区间 = 逐日标记按交易日连段
+//     land_events     events    ← 种类表各源表 (data/asset/Event.hpp): 单点 = 档案 + 涨跌停 + kPts 逐行; 区间 = 逐日标记按交易日连段
 //     land_suspended  suspended ← cn_stock_status 逐日停牌标记
 //   days ← all_trading_days 全日历; bar1m_end ← bar1m 末个分片日; quote_end ← bar1d 水位 ∧ bar1m_end (行情的基本面段);
 //   pit_end ← 构建方按日频面板的口径填 (fund::last_day; Bar 档源末日 = min(bar1m_end, pit_end))
@@ -147,14 +147,14 @@ struct AdjPoint {
 struct BarAcc {
   explicit BarAcc(std::uint32_t n) : latest(n) {}
   PerId<BarId> latest;
-  Append<AdjPoint> points; // 文件内已压过变点; 段序归约后 = (ym, id, date) 升序
+  Append<AdjPoint> pts; // 文件内已压过变点; 段序归约后 = (ym, id, date) 升序
   // 逐文件复用的临时缓冲 (不参与 merge)
   std::vector<Ymd> days;
   std::vector<float> grid;
   std::vector<std::uint8_t> filled;
   void merge(BarAcc &&o) {
     latest.merge(std::move(o.latest));
-    points.merge(std::move(o.points));
+    pts.merge(std::move(o.pts));
   }
 };
 
@@ -228,11 +228,11 @@ using TtmAcc = PerId<Ttm>;
 using BalAcc = PerId<Latest<float, std::int64_t>>;
 
 // cn_stock_financial_income_general_pit: 最新已披露年报的会计年度 (0 = 无; 股息的年度锚, 同 fund::Panel 的 dy)
-struct AnnualY {
+struct AnnY {
   int y = 0;
-  void merge(AnnualY &&o) { y = std::max(y, o.y); }
+  void merge(AnnY &&o) { y = std::max(y, o.y); }
 };
-using AnnualAcc = PerId<AnnualY>;
+using AnnAcc = PerId<AnnY>;
 
 // cn_stock_dividend: 已公告的原始分红行. 全表才 4 万行, 留到落地里串行
 // 累加 —— 段序归约 ⇒ 求和顺序与逐文件单线程完全一致, dy 结果逐位相同.
@@ -246,8 +246,8 @@ struct DivRow {
 using DivAcc = Append<DivRow>;
 
 // 股息 3 / 5 年的会计年度数 (股息 1 年 = 同口径 TTM)
-constexpr int kDyAvgYears[] = {3, 5};
-constexpr int kMaxYears = kDyAvgYears[std::size(kDyAvgYears) - 1];
+constexpr int kDyMeanYears[] = {3, 5};
+constexpr int kMaxYears = kDyMeanYears[std::size(kDyMeanYears) - 1];
 
 // ---------------------------------------------------------------------------
 // 单点事件表: 一表一种, 每行一条 —— 载荷按列声明, 与 data/asset/Event.hpp 种类表的载荷说明逐项对应
@@ -269,7 +269,7 @@ struct PointSrc {
 };
 
 // clang-format off
-constexpr PointSrc kPoints[] = {
+constexpr PointSrc kPts[] = {
     // 首段 (起始日 ≤ 上市日) = 上市简称, 不是改名: 落地时挂到上市事件 text 后剔除
     {.table = "cn_stock_name_change",                  .kind = EventKind::Rename,   .at = "start_date",                                                                       .text = "name"},
     {.table = "cn_stock_industry_change",              .kind = EventKind::Industry,                                                                                           .text = "industry_name",
@@ -286,7 +286,7 @@ constexpr PointSrc kPoints[] = {
 };
 // clang-format on
 
-void add_points(data::fundamental::Scan &scan, Part<EventAcc> &out, const PointSrc &p) {
+void add_pts(data::fundamental::Scan &scan, Part<EventAcc> &out, const PointSrc &p) {
   std::vector<std::string> cols;
   for (const char *c : {p.at, p.ref, p.v[0], p.v[1], p.v[2], p.text, p.when[0], p.when[1], p.when[2]})
     if (c)
@@ -399,7 +399,7 @@ void land_status(StockInfos &stocks, const PerId<Latest<Status>> &status) {
 //       之外, 源里无任何行) 和上市未满一个报告期的新股 (尚未披露 TTM/权益).
 //   分红只计已公告 (publish_date ≤ today) 的; 锚 = 最新已披露年报年度
 void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc &shares, const TtmAcc &ttm,
-                    const BalAcc &bal, const AnnualAcc &annual, const DivAcc &div, Ymd today) {
+                    const BalAcc &bal, const AnnAcc &ann, const DivAcc &div, Ymd today) {
   // 各股的分红 / 送转行 (段序归约 ⇒ 求和顺序与单线程逐文件累加逐位一致)
   std::vector<std::vector<const DivRow *>> rows(stocks.size());
   for (const DivRow &r : div.v)
@@ -428,7 +428,7 @@ void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc
     // 股息率: Σ每股分红 / 年数 / close (等价于 Σ(分红×股本)/年数/mcap); 无分红是"确知的 0", 不是缺失 → 显式落 0 而非 NaN.
     // 年均的年数取 min(档长, 上市起的会计年度数) (至少 1) — 否则次新股会被档长系统性摊薄.
     // 无已披露年报 → 留 NaN; ipo_date 缺失 ⇒ 视为已满档 (退回固定除数).
-    const int ay = annual[id].y;
+    const int ay = ann[id].y;
     if (!ay)
       continue;
     const std::vector<const DivRow *> &rs = rows[id];
@@ -447,24 +447,24 @@ void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc
     };
     s.dy1y = static_cast<float>(data::fundamental::div_ttm(ay, each) / close * 100.0); // [%]
     const int listed_years = s.ipo_date ? std::max(ay - base::year_of(s.ipo_date) + 1, 1) : kMaxYears;
-    float *avg[] = {&s.dy3y, &s.dy5y};
-    for (std::size_t w = 0; w < std::size(kDyAvgYears); ++w) {
+    float *mean[] = {&s.dy3y, &s.dy5y};
+    for (std::size_t w = 0; w < std::size(kDyMeanYears); ++w) {
       double sum = 0.0;
       each([&](Ymd rd, double x) {
-        if (const int k = ay - base::year_of(rd); k >= 0 && k < kDyAvgYears[w])
+        if (const int k = ay - base::year_of(rd); k >= 0 && k < kDyMeanYears[w])
           sum += x;
       });
-      *avg[w] = static_cast<float>(sum / std::min(kDyAvgYears[w], listed_years) / close * 100.0); // [%]
+      *mean[w] = static_cast<float>(sum / std::min(kDyMeanYears[w], listed_years) / close * 100.0); // [%]
     }
   }
 }
 
-// 复权因子变点: 段按 ym 升序连续切分且按段序归约, 文件内按 (id, date) 升序 ⇒ 每个 id 的点在 points 里
+// 复权因子变点: 段按 ym 升序连续切分且按段序归约, 文件内按 (id, date) 升序 ⇒ 每个 id 的点在 pts 里
 // 已是 date 全局升序 (下面的 assert 兜住这个不变量), 一遍过滤非变点再分桶, 无需排序
-base::Csr<FactorPoint> land_factors(const std::vector<AdjPoint> &points, std::size_t n) {
+base::Csr<FactorPoint> land_factors(const std::vector<AdjPoint> &pts, std::size_t n) {
   std::vector<AdjPoint> last(n, {0, 0, 0.0f}); // 每 id 末个保留点; f == 0 = 尚无
   std::vector<AdjPoint> kept;
-  for (const AdjPoint &p : points) {
+  for (const AdjPoint &p : pts) {
     AdjPoint &l = last[p.id];
     assert(p.date > l.date && "adjust_factor 序列非 date 升序 — 月分片的段序被破坏");
     l.date = p.date;
@@ -508,9 +508,9 @@ void to_spans(const std::vector<DayMark> &marks, EventKind kind, const data::fun
   }
 }
 
-// 事件: 单点 (档案上市 / 退市 + points) 与区间 (halts / risks 连段) 汇总 → 附文本 → 文本入池 → 去重 → 按资产分桶
-//   points = 涨跌停 + kPoints 各表; halts / risks 按 (id, d) 升序; why = 逐日停牌原因
-Events land_events(const StockInfos &stocks, std::vector<EventAcc> points, const std::vector<DayMark> &halts,
+// 事件: 单点 (档案上市 / 退市 + pts) 与区间 (halts / risks 连段) 汇总 → 附文本 → 文本入池 → 去重 → 按资产分桶
+//   pts = 涨跌停 + kPts 各表; halts / risks 按 (id, d) 升序; why = 逐日停牌原因
+Events land_events(const StockInfos &stocks, std::vector<EventAcc> pts, const std::vector<DayMark> &halts,
                    const std::vector<DayMark> &risks, std::vector<DayText> why, const Ids &ids,
                    const std::vector<Ymd> &trading) {
   const std::size_t n = stocks.size();
@@ -524,7 +524,7 @@ Events land_events(const StockInfos &stocks, std::vector<EventAcc> points, const
     if (stocks[id].out_date)
       rows.push_back(point(id, EventKind::Delist, stocks[id].out_date));
   }
-  for (EventAcc &a : points)
+  for (EventAcc &a : pts)
     rows.insert(rows.end(), std::make_move_iterator(a.v.begin()), std::make_move_iterator(a.v.end()));
 
   // 上市简称 = 起始日 ≤ 上市日的末段 → 上市事件 text; 这些段不是改名, 剔除
@@ -652,8 +652,8 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
   scan.add(bar_p, spec("cn_stock_real_bar1d"), {"adjust_factor", "volume", "amount", "turn", "close"}, BarAcc(nid),
            [nid](const Rows &r, BarAcc &a) {
              const pq::Col af = r.col("adjust_factor");
-             const pq::Col vol = r.col("volume");
-             const pq::Col amt = r.col("amount");
+             const pq::Col volume = r.col("volume");
+             const pq::Col amount = r.col("amount");
              const pq::Col turn = r.col("turn");
              const pq::Col close = r.col("close");
 
@@ -692,7 +692,7 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
                if (!close.null(i)) {
                  const float c = close.f32(i);
                  if (c > 0.0f)
-                   b.q.offer(d, {c, vol.null(i) ? 0.0f : vol.f32(i), amt.null(i) ? 0.0f : amt.f32(i),
+                   b.q.offer(d, {c, volume.null(i) ? 0.0f : volume.f32(i), amount.null(i) ? 0.0f : amount.f32(i),
                                  turn.null(i) ? 0.0f : turn.f32(i)});
                }
                const float f = af.f32(i);
@@ -717,7 +717,7 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
                  const float f = a.grid[base + k];
                  if (have && f == prev_f)
                    continue;
-                 a.points.push({id, a.days[k], f});
+                 a.pts.push({id, a.days[k], f});
                  prev_f = f;
                  have = true;
                }
@@ -752,7 +752,7 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
              });
            });
 
-  // ---- 事件: 停牌原因 ← cn_stock_suspend; 单点事件表 kPoints ----
+  // ---- 事件: 停牌原因 ← cn_stock_suspend; 单点事件表 kPts ----
   Part<Append<DayText>> why_p;
   scan.add(why_p, spec("cn_stock_suspend"), {"suspend_reason"}, Append<DayText>{},
            [](const Rows &r, Append<DayText> &a) {
@@ -762,9 +762,9 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
                  a.push({id, d, halfwidth_ascii(why.str(i))});
              });
            });
-  std::array<Part<EventAcc>, std::size(kPoints)> point_p;
+  std::array<Part<EventAcc>, std::size(kPts)> point_p;
   for (std::size_t k = 0; k < point_p.size(); ++k)
-    add_points(scan, point_p[k], kPoints[k]);
+    add_pts(scan, point_p[k], kPts[k]);
 
   // ---- 股本 ← cn_stock_shares 每股最新行 ----
   Part<SharesAcc> shares_p;
@@ -820,8 +820,8 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
            });
 
   // ---- 最新年报年度 ← cn_stock_financial_income_general_pit (报告期 1231 的最新可见行) ----
-  Part<AnnualAcc> annual_p;
-  scan.add(annual_p, spec("cn_stock_financial_income_general_pit"), {"report_date"}, AnnualAcc(nid), [today](const Rows &r, AnnualAcc &a) {
+  Part<AnnAcc> ann_p;
+  scan.add(ann_p, spec("cn_stock_financial_income_general_pit"), {"report_date"}, AnnAcc(nid), [today](const Rows &r, AnnAcc &a) {
     const pq::Col rd = r.col("report_date");
     r.each([&](std::int64_t i, std::uint32_t id, Ymd d) {
       if (const Ymd p = report_period(rd, i, d); p && p % 10000 == 1231 && d <= today)
@@ -857,19 +857,19 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
   StatusAcc status = std::move(status_p).take();
   sort_marks(status.halts.v);
   sort_marks(status.risks.v);
-  std::vector<EventAcc> points;
-  points.push_back(std::move(status.limits));
+  std::vector<EventAcc> pts;
+  pts.push_back(std::move(status.limits));
   for (Part<EventAcc> &part : point_p)
-    points.push_back(std::move(part).take());
+    pts.push_back(std::move(part).take());
 
   out.stocks.assign(nid, {});
   land_basic(out.stocks, basic, pit_name, industry);
   land_quote(out.stocks, bar.latest);
   land_status(out.stocks, status.latest);
   land_valuation(out.stocks, bar.latest, std::move(shares_p).take(), std::move(ttm_p).take(), std::move(bal_p).take(),
-                 std::move(annual_p).take(), std::move(div_p).take(), today);
-  out.factors = land_factors(bar.points.v, nid);
-  out.events = land_events(out.stocks, std::move(points), status.halts.v, status.risks.v, std::move(why_p).take().v, ids, trading);
+                 std::move(ann_p).take(), std::move(div_p).take(), today);
+  out.factors = land_factors(bar.pts.v, nid);
+  out.events = land_events(out.stocks, std::move(pts), status.halts.v, status.risks.v, std::move(why_p).take().v, ids, trading);
   out.suspended = land_suspended(status.halts.v, out.days);
   return true;
 }

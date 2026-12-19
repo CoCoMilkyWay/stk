@@ -47,7 +47,7 @@ int find_portfolio(const PortfolioState &ui, const std::string &name);
 void sync_portfolio_list(PortfolioState &ui);
 // 重列目录, 选 want (不在 → 第一个 / 无) 并载入 ⇄ 载入当前组合 ⇄ 写回当前组合 (列表行 / 内容代随之)
 void relist_portfolios(PortfolioState &ui, const std::string &want);
-void load_current(PortfolioState &ui);
-void save_current(PortfolioState &ui);
+void load_cur(PortfolioState &ui);
+void save_cur(PortfolioState &ui);
 
 } // namespace alpha::app

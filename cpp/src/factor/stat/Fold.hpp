@@ -4,7 +4,7 @@
 // Fold — Stat 的二级 / 三级 (契约 factor/stat/Contract.hpp): 唯一累加单元 Sum → HoldStat + 净值记日 Realize + 派生量
 // =============================================================================
 //   【二级 Sum】一份 Row 的可合并和 (行序累加, 两后端逐位同; 逐统计日一份 = 建仓日 Hold::stat_day): 任一日段 = merge / 前缀相减,
-//     全期 / 分年 / 滚动窗 / 观察分段同一 finish. 头 Head (GPU 核 lane 0 攒) + 组 grp / cnt (lane q 攒组 q). 收益口径在折进时定 (add(r, ret), Row 恒绝对).
+//     全期 / 分年 / 滚动窗 / 观察分段同一 finish. 头 Head (GPU 核 lane 0 攒) + 组 group / n_held (lane q 攒组 q). 收益口径在折进时定 (add(r, ret), Row 恒绝对).
 //   【净值 Realize】协议表 2【净值】【记日】的唯一实现: 行 u 这一批的量 → 期 (实现行 / stride), 每批资金 1/h̄;
 //     实现行 = 平仓行 Hold::exit (收益, 钱按平仓日) | 建仓行 (成本, 即付). 日净值 LS / 账线 / 选池账 / 净值探针同一份.
 //     一期只收一个交易日开的批 (开仓行恒有 平仓日 = 建仓日 + hold_days) ⇒ 按日切线程直落期线无竞争; 按日的线直接平移 (ls_days)
@@ -13,7 +13,7 @@
 //   【三级 HoldStat (每 hold)】只用 ok 行 (n) / ok_rac 行 (n_rac); n_all = 攒过的全部行:
 //     ric / rac / ls  逐行量沿 t 的矩 (MomAcc → Moments): mean / sd (ddof=1) / ir / pos / skew / kurt; t = ir · √(n / Hold::lap) (重叠折算)
 //     每期真实收益 (派生): 不 ok 的行记 0 补满 n_all 行 —— ls_period = Σls / n_all; ann / sharpe = 日净值 LS (Realize) 的复利年化 / Sharpe
-//     beta = ls 对 mkt 的 OLS 斜率; grp[k] = Σ grp / n_all; mono = Spearman(组号, grp[k]); n_trig / end_n 诊断.
+//     beta = ls 对 market 的 OLS 斜率; group[k] = Σ group / n_all; mono = Spearman(组号, group[k]); n_trig / end_n 诊断.
 //     n < 3 → 标签侧全 0; n_rac < 3 → rac 全 0.
 //   Row / HoldStat 全是毛口径; 净多空 / 换手 (账集流水的派生) 在 stat/Book.hpp. 主机 / 设备两用 (Gpu.cuh 引入)
 // =============================================================================
@@ -91,7 +91,7 @@ struct HoldStat {
   float end_n = 0.f;                                                // 平均每触发行一端成员数 (util_of 的分子)
   float cap = 0.f;                                                  // ok 行的平均满仓只数 (契约【持仓口径】; util_of 的分母)
   float ann = 0.f, sharpe = 0.f;                                    // 日净值 LS 的复利年化 / Sharpe (Daily)
-  float grp[kGroups] = {};                                          // 组每行持仓收益的均值 (Σ / n_all)
+  float group[kGroups] = {};                                        // 组每行持仓收益的均值 (Σ / n_all)
   rule::Hold hd() const { return hold_on(hold, geo_of(seg), row); } // 持有期落在因子层上的几何
 };
 
@@ -134,22 +134,22 @@ inline void dif(T (&a)[N], const T (&b)[N]) {
 
 // ---- 二级 Sum: Row 的可合并和 (唯一累加单元); 字段表一份, merge / 前缀差 / 对拍 (Check.hpp) 逐项展开 ----
 #define SUM_HEAD_FIELDS(X) X(rows) X(n_trig) X(ric) X(rac) X(ls) X(smk) X(smk2) X(slm) X(cap) X(tail) X(tail_n)
-#define SUM_BODY_FIELDS(X) X(grp) X(cnt)
+#define SUM_BODY_FIELDS(X) X(group) X(n_held)
 struct Sum {
   struct Head {               // 标量头 (GPU 批核 lane 0 攒)
     int rows = 0, n_trig = 0; // 攒过的全部行 / 触发行
     MomAcc ric, rac, ls;
-    double smk = 0.0, smk2 = 0.0, slm = 0.0, cap = 0.0;          // mkt 幂和 + ls·mkt 交叉 (beta) / 满仓和
+    double smk = 0.0, smk2 = 0.0, slm = 0.0, cap = 0.0;          // market 幂和 + ls·market 交叉 (beta) / 满仓和
     double tail[kEnds][kTails] = {}, tail_n[kEnds][kTails] = {}; // 两端尾部的持仓收益和 / 真持有只数和
     HOST_DEV void add(const Row &r, Ret ret) {
       ++rows;
       if (r.ok) {
         ric.add(r.ric);
         const float v = static_cast<float>(ls_row(r, ret));
-        const double mk = r.mkt;
+        const double mk = r.market;
         ls.add(v);
         smk += mk, smk2 += mk * mk, slm += static_cast<double>(v) * mk, cap += r.cap;
-        n_trig += r.cnt[end_group(kTop)] + r.cnt[end_group(kBot)] > 0;
+        n_trig += r.n[end_group(kTop)] + r.n[end_group(kBot)] > 0;
         for (int e = 0; e < kEnds; ++e)
           for (int j = 0; j < kTails; ++j)
             tail[e][j] += static_cast<float>(tail_as(r, e, j, ret)), tail_n[e][j] += r.tail_n[e][j];
@@ -164,16 +164,16 @@ struct Sum {
     }
   };
   Head h;
-  double grp[kGroups] = {}; // 组持仓收益和 (ok 行; GPU 批核 lane q 攒组 q)
-  double cnt[kGroups] = {}; // 组真持有只数和 (ok 行)
+  double group[kGroups] = {};  // 组持仓收益和 (ok 行; GPU 批核 lane q 攒组 q)
+  double n_held[kGroups] = {}; // 组真持有只数和 (ok 行)
 
-  HOST_DEV void add_grp(int k, float g, unsigned c) { grp[k] += g, cnt[k] += c; }
-  // 行 r 按收益口径 ret 折进 (组 / 尾部 / 多空经 grp_as / tail_as / ls_row 改读; GPU 核 lane q 同式取组 q)
+  HOST_DEV void add_group(int k, float g, unsigned c) { group[k] += g, n_held[k] += c; }
+  // 行 r 按收益口径 ret 折进 (组 / 尾部 / 多空经 group_as / tail_as / ls_row 改读; GPU 核 lane q 同式取组 q)
   HOST_DEV void add(const Row &r, Ret ret) {
     h.add(r, ret);
     if (r.ok)
       for (int k = 0; k < kGroups; ++k)
-        add_grp(k, static_cast<float>(grp_as(r, k, ret)), r.cnt[k]);
+        add_group(k, static_cast<float>(group_as(r, k, ret)), r.n[k]);
   }
   HOST_DEV void merge(const Sum &o) {
     h.merge(o.h);
@@ -198,19 +198,19 @@ struct Sum {
     for (int j = 0; j < kTails; ++j)
       std::swap(w.h.tail[kTop][j], w.h.tail[kBot][j]), std::swap(w.h.tail_n[kTop][j], w.h.tail_n[kBot][j]);
     for (int k = 0; k < kGroups; ++k)
-      w.grp[k] = grp[kGroups - 1 - k], w.cnt[k] = cnt[kGroups - 1 - k];
+      w.group[k] = group[kGroups - 1 - k], w.n_held[k] = n_held[kGroups - 1 - k];
     return w;
   }
 
   // 读法 (每期量与三级同分母: 组 / 尾部 = Σ / 全部行 (不 ok 行记 0), 只数 = Σ / ok 行; 无 ok 行 = NaN)
   static constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
   int ok() const { return h.ric.n; }
-  double grp_of(int k) const { return ok() ? grp[k] / h.rows : kNaN; }
+  double group_of(int k) const { return ok() ? group[k] / h.rows : kNaN; }
   double tail_of(int e, int j) const { return h.rows ? h.tail[e][j] / h.rows : kNaN; }
-  double held(int k) const { return ok() ? cnt[k] / ok() : kNaN; }
+  double held(int k) const { return ok() ? n_held[k] / ok() : kNaN; }
   double tail_held(int e, int j) const { return ok() ? h.tail_n[e][j] / ok() : kNaN; }
-  double ls_of() const { return (grp_of(end_group(kTop)) - grp_of(end_group(kBot))) / 2.0; }
-  double mono() const { return ok() ? mono_of(grp, kGroups) : kNaN; }
+  double ls_of() const { return (group_of(end_group(kTop)) - group_of(end_group(kBot))) / 2.0; }
+  double mono() const { return ok() ? mono_of(group, kGroups) : kNaN; }
   double ric_mean() const { return ok() ? h.ric.mean() : kNaN; }
   double ric_t() const { // mean / sd (ddof 1) · √n
     const int n = ok();
@@ -242,16 +242,16 @@ struct Sum {
     s.sharpe = static_cast<float>(dl.sharpe());
     double g[kGroups];
     for (int k = 0; k < kGroups; ++k)
-      g[k] = grp[k] / static_cast<double>(s.n_all);
+      g[k] = group[k] / static_cast<double>(s.n_all);
     const double nn = s.n, mmk = h.smk / nn;
     s.cap = static_cast<float>(h.cap / nn);
     const double vmk = std::fmax(h.smk2 - nn * mmk * mmk, 0.0);
     if (vmk > 0.0)
       s.beta = static_cast<float>((h.slm - h.ls.s1 * mmk) / vmk);
     for (int k = 0; k < kGroups; ++k)
-      s.grp[k] = static_cast<float>(g[k]);
+      s.group[k] = static_cast<float>(g[k]);
     s.mono = static_cast<float>(mono_of(g, kGroups));
-    const double ne = cnt[end_group(kTop)] + cnt[end_group(kBot)];
+    const double ne = n_held[end_group(kTop)] + n_held[end_group(kBot)];
     s.end_n = s.n_trig > 0 ? static_cast<float>(ne / (2.0 * s.n_trig)) : 0.f;
     return s;
   }
@@ -354,7 +354,7 @@ struct BookLines {
       o[f] = flow[f].n ? flow[f].at(i)[p] : 0.0;
     return o;
   }
-  double net(int i, int p, const rule::Fee &fee, rule::AmtId a) const { return ret.at(i)[p] - fee.cost(flow_at(i, p), a); }
+  double net(int i, int p, const rule::Fee &fee, rule::AmountId a) const { return ret.at(i)[p] - fee.cost(flow_at(i, p), a); }
   size_t bytes() const {
     size_t n = ret.v.size();
     for (const LedgerLines &c : flow)
@@ -431,7 +431,7 @@ inline double span_per_year(const HoldStat &s) { return static_cast<double>(rule
 // LS 每期真实收益
 inline double ls_period(const HoldStat &s) { return s.n_all > 0 ? static_cast<double>(s.ls.mean) * s.n / s.n_all : 0.0; }
 // 端 e 的每期真实收益 (与 ls_period 同分母)
-inline double end_period(const HoldStat &s, int e) { return s.grp[end_group(e)]; }
+inline double end_period(const HoldStat &s, int e) { return s.group[end_group(e)]; }
 // 触发率 = 触发行 / ok 行 (诊断)
 inline double trigger_of(const HoldStat &s) { return s.n > 0 ? static_cast<double>(s.n_trig) / s.n : 0.0; }
 // 两端利用率 = 平均每触发行一端成员数 / 平均满仓, 不封顶 (诊断)

@@ -54,7 +54,7 @@ Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold, const rule::
       continue;
     if (!w)
       w = &c;
-    Point p{Perf::of(c.roll.med, c.stat, c.turn, cost.amt, fee), c.v, c.line};
+    Point p{Perf::of(c.roll.med, c.stat, c.turn, cost.amount, fee), c.v, c.line};
     if (fx::negated(c.expr) != fx::negated(w->expr)) { // 按权重方向读
       p.flip();
       for (float &x : p.line)
@@ -208,7 +208,7 @@ Page TrialRes::page() const {
   const std::string gate_line = (gate_miss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + gate_cmp(gate, r);
   const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });
   const rule::Fee &fee = cx.fee;
-  const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), am = amt_name(cx.cost.amt), sp = fmt("%.0fbp", fee.stamp * 1e4);
+  const std::string c = fmt("%.2gbp", (fee.commission + fee.transfer) * 1e4), am = amount_name(cx.cost.amount), sp = fmt("%.0fbp", fee.stamp * 1e4);
   std::vector<Item> how{"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
                         "成本 = 买 × (模型冲击 " + am + " + 佣金 " + c + ") + 卖 × (模型冲击 " + am + " + 佣金 " + c + " + 印花税 " + sp + ")"};
   if (swept)
@@ -304,9 +304,9 @@ void TrialRes::redo() {
     return;
   }
   const bool pass = gate_miss(gate, st.res).empty();
-  const double avg = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Perf::score) : NAN;
+  const double mean = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Perf::score) : NAN;
   gist = cn + (pass ? ", 达门槛" : ", 未达门槛");
-  keys = {"最佳 `" + w->expr + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(avg) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(avg) + ")" : std::string()) +
+  keys = {"最佳 `" + w->expr + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(mean) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(mean) + ")" : std::string()) +
           " · " + gate_cmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};
 }
 

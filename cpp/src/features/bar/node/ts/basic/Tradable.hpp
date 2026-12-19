@@ -7,7 +7,7 @@
 //   无成交分钟延续上一有成交分钟的状态; 当日首笔成交前 (含全日停牌) 两者皆 0.
 //   无涨跌幅限制 (涨跌停价 NaN): 比较恒 false → 可成交.
 //   各层行取本层行末分钟的值 (本层节拍取输出口最新值); L_1day 行 = 收盘竞价分钟.
-//   LabelBar 的分钟价点直接读本节点 y (标签里的可成交性同源; 开盘 / 收盘价点另按单一价撮合判, 见 LabelHold::auction_px).
+//   LabelBar 的分钟价点直接读本节点 y (标签里的可成交性同源; 开盘 / 收盘价点另按单一价撮合判, 见 LabelHold::auction_price).
 // =============================================================================
 
 #include "features/Input.hpp"
@@ -25,8 +25,8 @@ public:
 
   inline void compute() {
     if (md_.traded()) {
-      y[can_buy] = md_.low >= lim_up_ - kPxEps ? 0.0f : 1.0f;
-      y[can_sell] = md_.high <= lim_dn_ + kPxEps ? 0.0f : 1.0f;
+      y[can_buy] = md_.low >= lim_up_ - kPriceEps ? 0.0f : 1.0f;
+      y[can_sell] = md_.high <= lim_dn_ + kPriceEps ? 0.0f : 1.0f;
     }
   }
 

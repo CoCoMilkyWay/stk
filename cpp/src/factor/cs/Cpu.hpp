@@ -228,7 +228,6 @@ inline float select_rank(float *s, int lo, int n, int r) {
 }
 
 // ---- 组 id: 格无效 → −1 (不参与); 有效但为负 (未知行业) → kNoGroup (无组, 以全池为组, 槽号 = G); 上限断言在 scan_gid ----
-inline constexpr int kNoGroup = -2;
 inline int gid(const float *v, const uint8_t *m, size_t i) {
   if (!m[i])
     return -1;

@@ -118,7 +118,7 @@ void state_cell(const app::LibPlan &s, bool computing, bool stale, bool resume) 
 }
 
 // 临时列: 本库的日内特征库此刻 (intraday::status 一句话, 悬停 = 链日逐日的源与进度); lob / 未起 = "-"
-void temp_cell(features::LibId l, const features::intraday::status::Libs &libs) {
+void tmp_cell(features::LibId l, const features::intraday::status::Libs &libs) {
   if (features::lib_tier(l) != features::TierId::Bar) {
     ImGui::TextDisabled("%s", base::kNa);
     hover_tip("实盘无逐笔: lob 不建临时库");
@@ -145,7 +145,7 @@ void lib_cells(app::ComputeState &state, state::SharedData &data, const app::Lib
   const bool ready = lib.ready();
 
   cell();
-  state_cell(s, computing, stale, state.config.resume);
+  state_cell(s, computing, stale, state.cfg.resume);
   const auto plan_date = [&](base::Ymd d) {
     if (!s.plan.empty())
       ImGui::Text("%s", base::dash(d).c_str());
@@ -178,7 +178,7 @@ void lib_cells(app::ComputeState &state, state::SharedData &data, const app::Lib
   }
   // ---- 临时库 ----
   cell();
-  temp_cell(lib.id, libs);
+  tmp_cell(lib.id, libs);
   // ---- 资产轴 ----
   cell();
   ready ? ImGui::Text("%zu", lib.axis.size()) : none();
@@ -262,7 +262,7 @@ bool side_pool(features::app::LibSide side, features::PoolId p) {
 
 // 库表: 一行一池, 本页各档一组同构子列 (他页的库格留空)
 void render_libraries(features::app::ComputeState &state, state::SharedData &data, bool is_running, features::app::LibSide side) {
-  const state::Config &config = data.config;
+  const state::Config &cfg = data.cfg;
   const char *const busy = busy_reason(data);
   const std::vector<features::TierId> tiers = side_tiers(side);
   const std::shared_ptr<const features::intraday::status::Libs> libs = features::intraday::status::get();
@@ -297,7 +297,7 @@ void render_libraries(features::app::ComputeState &state, state::SharedData &dat
             "• 池列左键 / 中键拖动 = 调池表序 (all 钉首; 写 pools.json 即进程内重启, 各页按新序)\n"
             "\n"
             "• Beta 页 = all.bar (全市场根库: Style 调优与 Market 的源); Alpha 页 = all.lob + 子池各档 (因子的张量库)",
-            base::dash(data::fundamental::kSyncStart).c_str(), base::dash(config.start_date).c_str());
+            base::dash(data::fundamental::kSyncStart).c_str(), base::dash(cfg.start_date).c_str());
 
   const auto shown = [&](features::PoolId p) {
     const features::store::PoolDef &d = features::store::pool_def(p);
@@ -372,7 +372,7 @@ void render_libraries(features::app::ComputeState &state, state::SharedData &dat
     hover_tip("output/alpha/weights/%s/ 下各因子层的权重文件数 (本池有权重的因子基)", pd.name.c_str());
     for (const features::TierId t : tiers) {
       const features::LibId l = features::lib_id(p, t);
-      const bool computing = is_running && state.config.lib == l;
+      const bool computing = is_running && state.cfg.lib == l;
       const ImU32 tint = ImGui::GetColorU32(computing ? kit::theme::fade(kit::theme::kBusy, 0.18f) : kTierTint[order_of(t)]);
       if (state.libs && features::app::on_side(side, l)) {
         lib_cells(state, data, (*state.libs)[l], computing, features::store::Reader::lib_stale(l), busy, tint, *libs);
@@ -768,8 +768,8 @@ void render_tab_compute(features::app::FeaturesHub &hub, state::SharedData &data
       ImGui::EndPopup();
       return;
     }
-    const features::TierId run_tier = features::lib_tier(state.config.lib);
-    const features::app::Cores &run = state.config.cores;
+    const features::TierId run_tier = features::lib_tier(state.cfg.lib);
+    const features::app::Cores &run = state.cfg.cores;
     render_compute_live(*service, state, features::compute::Layout::make(topo, run.pf[run_tier], run.cs[run_tier], run.io[run_tier]));
     ImGui::EndPopup();
   }

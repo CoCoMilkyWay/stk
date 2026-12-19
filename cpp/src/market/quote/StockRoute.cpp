@@ -85,7 +85,7 @@ private:
 };
 
 // 一只末快照的日根
-Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, r.amt); }
+Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, r.amount); }
 
 } // namespace
 
@@ -259,7 +259,7 @@ void StockRoute::publish() {
       const data::api::sina::Quote *q = qs[i].get();
       const Day *d = t.day.get();
       assert(!(t.traded() && d && d->call) && "首笔成交未作废竞价的 Day");
-      if (t.traded() ? !d : call_px(q) > 0 && !(d && d->candle.close == call_px(q)))
+      if (t.traded() ? !d : call_price(q) > 0 && !(d && d->candle.close == call_price(q)))
         redo.push_back(i);
     }
     pool_.tasks(static_cast<int>(redo.size()), [&](int j, int) {
@@ -268,7 +268,7 @@ void StockRoute::publish() {
       auto d = std::make_shared<Day>();
       d->prev = prev_;
       if (const data::api::sina::Quote *q = qs[i].get(); !t.traded()) { // 竞价段
-        const float p = call_px(q);
+        const float p = call_price(q);
         d->candle = {cell(p, p, p, p, 0), date_, q->last_close};
         d->bars.add(0, d->candle);
         d->call = true;
@@ -291,7 +291,7 @@ void StockRoute::publish() {
     freeze.resize(tracks_.size()), touched.resize(tracks_.size());
     for (size_t i = 0; i < tracks_.size(); ++i) {
       Track &t = tracks_[i];
-      if (t.traded() || call_px(qs[i].get()) > 0)
+      if (t.traded() || call_price(qs[i].get()) > 0)
         (*stocks)[i] = t.day;
       freeze[i] = t.gap() && (fill || t.bars.hole.any()) ? std::min(fz, t.lo) : fz;
       touched[i] = std::exchange(t.touched, kSlots);
@@ -420,8 +420,8 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
       continue;
     sec_ = std::max(sec_, q.sec);
     touch(i, [&](Track &t) { // 改到的根: 首快照 / 断档的缺口起, 至所在根
-      const int s = sec_slot(q.sec), from = t.vol < 0 ? 0 : gap >= 0 ? gap
-                                                                     : s;
+      const int s = sec_slot(q.sec), from = t.volume < 0 ? 0 : gap >= 0 ? gap
+                                                                        : s;
       return t.absorb(q, gap) ? std::pair(from, s) : std::pair(1, 0);
     });
   }
@@ -461,8 +461,8 @@ bool StockRoute::Track::absorb(const data::api::sina::Quote &q, int gap) {
   const int s = sec_slot(q.sec);
   if (rule::aclock::phase_of(q.sec) == rule::aclock::kPhaseOpenMatch && q.volume > 0) // 撮合之后、连续竞价之前: 累计即撮合那一笔
     auction = cell(q.open, q.open, q.open, q.open, q.amount, q.volume);
-  if (vol < 0) { // 首快照: 基线. 已有成交 ⇒ 所在根以前快照没盯住 (缺口); 所在根暂写现价 (量 0)
-    vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
+  if (volume < 0) { // 首快照: 基线. 已有成交 ⇒ 所在根以前快照没盯住 (缺口); 所在根暂写现价 (量 0)
+    volume = q.volume, amount = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
     if (q.volume > 0) {
       mark(0, s);
       hole(0, s - 1);
@@ -471,7 +471,7 @@ bool StockRoute::Track::absorb(const data::api::sina::Quote &q, int gap) {
     }
     return true;
   }
-  const double dv = q.volume - vol, da = q.amount - amt;
+  const double dv = q.volume - volume, da = q.amount - amount;
   if (dv > 0 && gap >= 0) {
     mark(gap, s);
     hole(gap + 1, s - 1);
@@ -486,7 +486,7 @@ bool StockRoute::Track::absorb(const data::api::sina::Quote &q, int gap) {
       bars.add(s, {q.price, h, l, q.price, da, dv});
     }
   }
-  vol = q.volume, amt = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
+  volume = q.volume, amount = q.amount, high = q.high, low = q.low, open = q.open, close = q.price, ref = q.last_close;
   return dv != 0;
 }
 
@@ -512,7 +512,7 @@ void StockRoute::schedule() {
   if (!sure_ || date_ <= fund_end_)
     return;
   const int st = settled(), dn = done();
-  if (sel_ != ~0u && tracks_[sel_].vol >= 0) { // 选中: 定稿部分补成精确
+  if (sel_ != ~0u && tracks_[sel_].volume >= 0) { // 选中: 定稿部分补成精确
     const Track &t = tracks_[sel_];
     int s = 0;
     while (s <= st && t.exact[s])
@@ -649,7 +649,7 @@ void StockRoute::load() {
       for (uint32_t k = 0; k < c.size(); ++k) {
         const AssetRec a = c.asset(k);
         if (a.busy || !listed(k)) {
-          if (a.busy || a.vol >= 0 || a.lo <= a.hi)
+          if (a.busy || a.volume >= 0 || a.lo <= a.hi)
             redo.push_back(k);
           continue;
         }
@@ -689,20 +689,20 @@ void StockRoute::load() {
   disk_.files = 1, disk_.bytes = map_.size();
 }
 
-void archived_day(base::Ymd d, size_t N, std::vector<Candle> &px, std::vector<Bars> &bars) {
+void archived_day(base::Ymd d, size_t N, std::vector<Candle> &price, std::vector<Bars> &bars) {
   const std::string blob = disk::read(disk::QuoteDay, {.date = d});
   const Cache c(blob);
   assert(c.date() == d && "新浪归档: 头与文件名不符");
   assert(c.on_axis() && "新浪归档: 条目与资产轴对不上");
-  px.assign(N, Candle{});
+  price.assign(N, Candle{});
   bars.resize(N);
   for (Bars &b : bars)
     b.clear();
   for (uint32_t k = 0; k < std::min<size_t>(c.size(), N); ++k) {
     const AssetRec r = c.asset(k);
-    if (r.vol < 0)
+    if (r.volume < 0)
       continue;
-    px[k] = {candle_of(r), d, r.ref};
+    price[k] = {candle_of(r), d, r.ref};
     Bars &b = bars[k];
     for (int s = 0; s < kSlots; ++s)
       if (const SlotRec x = c.slot(k, s); x.has)

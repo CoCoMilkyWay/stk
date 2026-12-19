@@ -33,7 +33,7 @@ int run_gui() {
   iconbar::init(backend::kName);
 
   // 起 GLFW + 建窗口 (失败的原因由错误回调打出)
-  glfwSetErrorCallback([](int error, const char *description) { std::fprintf(stderr, "GLFW Error %d: %s\n", error, description); });
+  glfwSetErrorCallback([](int err, const char *desc) { std::fprintf(stderr, "GLFW Error %d: %s\n", err, desc); });
   [[maybe_unused]] const int up = glfwInit();
   assert(up && "GLFW 起不来: 查 DISPLAY 与 X Server");
   backend::hint();

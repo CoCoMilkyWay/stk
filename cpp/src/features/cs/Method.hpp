@@ -106,8 +106,8 @@ struct NeutralRank {
 
 // ---- 运行期分派 (Transform 分析) ----
 #define CS_ENUM_ONE(name, label) name,
-enum class TfId : uint8_t { CS_TFS(CS_ENUM_ONE) kCount };
-enum class MethodId : uint8_t { CS_METHODS(CS_ENUM_ONE) kCount };
+enum class TfId : uint8_t { CS_TFS(CS_ENUM_ONE) Count };
+enum class MethodId : uint8_t { CS_METHODS(CS_ENUM_ONE) Count };
 #undef CS_ENUM_ONE
 
 #define CS_NAME_ONE(name, label) label,

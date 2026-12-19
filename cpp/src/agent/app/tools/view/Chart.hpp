@@ -121,15 +121,15 @@ inline std::vector<double> rank01(const std::vector<double> &v) {
   return o;
 }
 
-// 窗口内后复权收盘 (首行 = 1): 参考价链 (rule/Bench.hpp RefPx: 日首换前收 Px::pre, 日内接上一个有价的行); 缺价的行持平
-inline std::vector<double> path_of(const Px &px, const Win &w) {
+// 窗口内后复权收盘 (首行 = 1): 参考价链 (rule/Bench.hpp RefPrice: 日首换前收 Price::pre, 日内接上一个有价的行); 缺价的行持平
+inline std::vector<double> path_of(const Price &price, const Win &w) {
   std::vector<double> p;
   double x = 1.0;
-  rule::RefPx r;
+  rule::RefPrice r;
   for (int t = w.t0; t < w.t1; ++t) {
-    const double c = px(Close, t, w.a);
-    if (t % px.seg == 0)
-      r.day(px.pre(t, w.a));
+    const double c = price(Close, t, w.a);
+    if (t % price.seg == 0)
+      r.day(price.pre(t, w.a));
     if (const double b = r.take(c); t > w.t0 && c > 0.0 && b > 0.0)
       x *= c / b;
     p.push_back(x);
@@ -137,8 +137,8 @@ inline std::vector<double> path_of(const Px &px, const Win &w) {
   return p;
 }
 // 价 kChartRows 行 (列末价按窗口内的秩) + 右侧区间 (相对 ref 行); 返回逐行价 (path_of)
-inline std::vector<double> add_price(Lines &L, const Px &px, const Win &w, int ref) {
-  const std::vector<double> p = path_of(px, w), c = w.fold([&](int t) { return p[static_cast<size_t>(t - w.t0)]; }, 0);
+inline std::vector<double> add_price(Lines &L, const Price &price, const Win &w, int ref) {
+  const std::vector<double> p = path_of(price, w), c = w.fold([&](int t) { return p[static_cast<size_t>(t - w.t0)]; }, 0);
   const double base = p[static_cast<size_t>(ref - w.t0)];
   const auto [lo, hi] = text::range(c);
   const std::vector<std::string> k = text::kline(c, kChartRows);
@@ -147,8 +147,8 @@ inline std::vector<double> add_price(Lines &L, const Px &px, const Win &w, int r
     L.add(k[i]);
   return p;
 }
-inline void add_amount(Lines &L, const Px &px, const Win &w) {
-  const std::vector<double> v = w.fold([&](int t) { return px(Amount, t, w.a); }, 1);
+inline void add_amount(Lines &L, const Price &price, const Win &w) {
+  const std::vector<double> v = w.fold([&](int t) { return price(Amount, t, w.a); }, 1);
   const auto [lo, hi] = text::range(v);
   L.add(text::bars_in(rank01(v), 0.0, 1.0), lo <= hi ? "成交额 (秩) " + base::thou(lo / 1e4) + " ~ " + base::thou(hi / 1e4) + " 万" : std::string("成交额 — (窗口内无成交)"));
 }

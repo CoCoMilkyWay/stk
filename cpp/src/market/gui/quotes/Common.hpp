@@ -87,8 +87,8 @@ bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src,
 // 时段横条一条的高
 float lane_h();
 // 时段横条 (日内栏 / 走势格悬停图的下方): 横轴 = 图的 [x0, x1] 经 ck 的显示轴, 自 p0 起宽 w; on = 画的时段
-void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessSet &on);
+void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessionSet &on);
 // 此刻在其时段内的时段 (竞价 / 连续 / 休都算, 盘前盘后不算)
-SessSet sessions_now();
+SessionSet sessions_now();
 
 } // namespace market::gui

@@ -69,17 +69,17 @@ void render_scope(state::SharedData &data) {
   ImGui::TextDisabled("层");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(kit::em(9.0f));
-  const auto level_label = [&](size_t lvl) {
+  const auto level_label = [&](size_t level) {
     char label[48];
-    std::snprintf(label, sizeof(label), "%s (%zu)", level_name(lvl), feature.meta().features[lvl].size());
+    std::snprintf(label, sizeof(label), "%s (%zu)", level_name(level), feature.meta().features[level].size());
     return std::string(label);
   };
   if (ImGui::BeginCombo("##level", level_label(static_cast<size_t>(sel.selected_level)).c_str())) {
-    for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
-      if (!has_level(sel.tier, lvl))
+    for (size_t level = 0; level < kLevelCount; ++level) {
+      if (!has_level(sel.tier, level))
         continue;
-      if (ImGui::Selectable(level_label(lvl).c_str(), sel.selected_level == static_cast<int>(lvl)))
-        sel.selected_level = static_cast<int>(lvl);
+      if (ImGui::Selectable(level_label(level).c_str(), sel.selected_level == static_cast<int>(level)))
+        sel.selected_level = static_cast<int>(level);
     }
     ImGui::EndCombo();
   }

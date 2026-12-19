@@ -60,7 +60,7 @@ const Preview::PsdAxis &Preview::psd_axis(size_t level) {
 // ============================================================================
 
 struct Preview::Acc {
-  math::distribution::Kll kll{kKllCapacity, kKllResolution};
+  math::distribution::Kll kll{kKllCap, kKllResolution};
   Integrity integrity;
   std::array<double, kPsdBins> psd{}; // 桶内每 bin 能量占比之和, 逐 (资产, 段) 累加
   uint32_t psd_n = 0;
@@ -401,7 +401,7 @@ void Preview::clear() {
 
 void Preview::Level::cage(Runtime &rt, const store::Readers &rd, size_t r, size_t tid) {
   // 笼外扩容差 (存笼时做, 热循环保持严格比较): 贴板成交价与 lim 两列来源不同 (整数分换算 vs 解析/计算),
-  // 原始 float 差 ≤ kPxEps, 落 f16 后可差 1 ulp (≈ 值/1024); 严格比较会把涨跌停分钟误判笼外 (一字板整天 close == lim_up).
+  // 原始 float 差 ≤ kPriceEps, 落 f16 后可差 1 ulp (≈ 值/1024); 严格比较会把涨跌停分钟误判笼外 (一字板整天 close == lim_up).
   // NaN 经算术照传
   TRACE_N("PreviewCage");
   constexpr float kF16Rel = 1.0f / 1024.0f; // f16 尾数 10 bit → 1 ulp ≤ |值|/1024
@@ -409,15 +409,15 @@ void Preview::Level::cage(Runtime &rt, const store::Readers &rd, size_t r, size_
   const uint32_t *ids = rt.pick_bar.data() + r * n_draw;
   store::IoSlot::Buf &cb = rt.shards[tid].cage;
   for (size_t d = 0; d < days; ++d) {
-    store::load_source(rd, rt.cage, plan.day(r * days + d), rt.cage.cs.io, cb);
+    store::load_src(rd, rt.cage, plan.day(r * days + d), rt.cage.cs.io, cb);
     size_t row = 0;
-    const store::Reader::DayColumns *cd = store::source_row(rt.cage, cb, 0, row); // 日常量 (L_1day 网格行 0); 无源 = 笼缺 (NaN)
-    const feature_storage_t *lo = store::col_row(cd, 0, row), *hi = store::col_row(cd, 1, row);
+    const store::Reader::DayColumns *cd = store::src_row(rt.cage, cb, 0, row); // 日常量 (L_1day 网格行 0); 无源 = 笼缺 (NaN)
+    const FeatureFloat *lo = store::col_row(cd, 0, row), *hi = store::col_row(cd, 1, row);
     float *c_dn = dn.data() + (r * days + d) * n_draw, *c_up = up.data() + (r * days + d) * n_draw;
     for (size_t k = 0; k < n_draw; ++k) {
       const float a = cd ? static_cast<float>(lo[ids[k]]) : kNaN, b = cd ? static_cast<float>(hi[ids[k]]) : kNaN;
-      c_dn[k] = a - (std::fabs(a) * kF16Rel + kPxEps);
-      c_up[k] = b + (std::fabs(b) * kF16Rel + kPxEps);
+      c_dn[k] = a - (std::fabs(a) * kF16Rel + kPriceEps);
+      c_up[k] = b + (std::fabs(b) * kF16Rel + kPriceEps);
     }
   }
 }
@@ -456,7 +456,7 @@ void Preview::Level::block(Preview &pv, Runtime &rt, const store::Readers &rd, s
       Acc &acc_i = acc[bk.col[i]];
       sh.samples.clear();
       for (size_t k = 0; k < n_draw; ++k) {
-        const feature_storage_t *v = lc.plane.series(i, k, 0);
+        const FeatureFloat *v = lc.plane.series(i, k, 0);
         acc_i.integrity.n_total += n_rows;
         bool any = false;
         for (size_t t = 0; t < R; ++t) {

@@ -30,7 +30,7 @@ using InspectRequest = engine::Request<InspectSpec>;
 // 结果的身份: 层 / 权重行 / 表达式 / 收益口径 / 池 / 年数 + 成本模型代号 (期限结构净线依它: 重训 / 首次训成即重起算) + 钉住的调仓时刻 (<持有期>@行)
 inline std::string inspect_key(engine::FactorLevelId lv, const std::string &pool, int years, const std::string &row, const engine::FactorRef &f) {
   std::string k = std::string(engine::factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y|c" +
-                  std::to_string(cost::current_gen());
+                  std::to_string(cost::cur_gen());
   for (int h = 0; h < rule::kHoldCount; ++h)
     if (f.at.r[h] >= 0)
       k += "|" + std::string(hold_token(static_cast<rule::HoldId>(h))) + "@" + std::to_string(f.at.r[h]);
@@ -42,15 +42,15 @@ struct InspectAsk {
   rule::HoldRows pin;
   bool reload = false;
 };
-bool make_inspect_request(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
-                          InspectRequest &req);
+bool make_inspect_req(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
+                      InspectRequest &req);
 
 // 一次评估的不可变快照 (worker 整体建好发布, UI 持 shared_ptr 无锁读); error 非空 = 算不了, 只有 key / row / lv / frame
 struct InspectResult : engine::EvalStat {
   uint64_t gen = 0;            // 发布序号 (UI 派生缓存的键)
   std::string key, row, error; // inspect_key / 权重行 key / 算不了的原因
   engine::FactorLevelId lv = 0;
-  factor::stat::Frame frame = factor::stat::Frame::CS;
+  factor::stat::Frame frame = factor::stat::Frame::Cs;
   features::store::ReadScope read_scope;               // 读主池 (K 线)
   std::vector<base::Ymd> dates;                        // [days] 评估期交易日
   std::vector<float> ric;                              // [H][T] 逐行 rIC (无 ok = NaN; 择时口径只调仓时刻那行有)

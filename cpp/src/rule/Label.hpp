@@ -131,30 +131,30 @@ inline bool hold_parse(std::string_view s, HoldId &h) {
   return false;
 }
 
-// ---- 冲击金额段 AmtId (= 每笔吃单金额, 万元升序; 成本口径只选其一): 冲击平面 = 成本模型 (alpha/cost/Model.hpp) 在各价点吃该金额的两侧冲击;
+// ---- 冲击金额段 AmountId (= 每笔吃单金额, 万元升序; 成本口径只选其一): 冲击平面 = 成本模型 (alpha/cost/Model.hpp) 在各价点吃该金额的两侧冲击;
 //   平面 / 流水一律按它索引, 要冲击即全部金额段一起装 (口径段只在读流水时选)
 #define LABEL_AMTS(X, ...) X(5, __VA_ARGS__) X(30, __VA_ARGS__)
 #define AMT_ID_ONE(a, ...) kAmt##a##w,
-enum AmtId : uint8_t { LABEL_AMTS(AMT_ID_ONE) kAmtCount };
+enum AmountId : uint8_t { LABEL_AMTS(AMT_ID_ONE) kAmtCount };
 #undef AMT_ID_ONE
 #define AMT_WAN_ONE(a, ...) a,
-inline constexpr int kAmtWan[] = {LABEL_AMTS(AMT_WAN_ONE)};
+inline constexpr int kAmountWan[] = {LABEL_AMTS(AMT_WAN_ONE)};
 #undef AMT_WAN_ONE
-static_assert(sizeof(kAmtWan) / sizeof(kAmtWan[0]) == kAmtCount);
+static_assert(sizeof(kAmountWan) / sizeof(kAmountWan[0]) == kAmtCount);
 static_assert([] {
   for (int k = 1; k < kAmtCount; ++k)
-    if (kAmtWan[k] <= kAmtWan[k - 1])
+    if (kAmountWan[k] <= kAmountWan[k - 1])
       return false;
   return true;
 }(),
               "LABEL_AMTS 须严格升序");
-constexpr int amt_wan(AmtId a) { return kAmtWan[a]; } // 万元
-inline std::string amt_name(AmtId a) { return std::to_string(amt_wan(a)) + "w"; }
+constexpr int amount_wan(AmountId a) { return kAmountWan[a]; } // 万元
+inline std::string amount_name(AmountId a) { return std::to_string(amount_wan(a)) + "w"; }
 // 万元 → 金额段; 不在表里 → false
-inline bool amt_of_wan(int wan, AmtId &a) {
+inline bool amount_of_wan(int wan, AmountId &a) {
   for (int i = 0; i < kAmtCount; ++i)
-    if (kAmtWan[i] == wan) {
-      a = static_cast<AmtId>(i);
+    if (kAmountWan[i] == wan) {
+      a = static_cast<AmountId>(i);
       return true;
     }
   return false;
@@ -226,7 +226,7 @@ static_assert(kPendDays == 26, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 �
 // =============================================================================
 // 持有期 × 层 = Hold (协议表的一行落在层几何 g 上; 主机 / 设备两用, 构造一次, 热循环只读成员)
 // =============================================================================
-//   【协议表 1: 持有期 → 开仓 / 清仓 / 价】(features 标签 / Stat / 净值 / UI hold_points 同一份; 改口径先改这里, 标签 kLabelSemver +1)
+//   【协议表 1: 持有期 → 开仓 / 清仓 / 价】(features 标签 / Stat / 净值 / UI hold_pts 同一份; 改口径先改这里, 标签 kLabelSemver +1)
 //     价点: E    = 行末分钟价点 = 之后首个有成交连续竞价分钟的 VWAP; 锚点后再无连续竞价 (≥ 14:57) → C(D)
 //           C(D) = D 日收盘集合竞价撮合价 (末笔成交);  O(D) = D 日 09:25 开盘撮合价 (无撮合 → 首个有成交连续竞价 bar 的 open)
 //     | 显示   | token | 适用层            | 开仓                   | 清仓                        | h (rows)  | h̄ (span; J = 日内开仓行数) |

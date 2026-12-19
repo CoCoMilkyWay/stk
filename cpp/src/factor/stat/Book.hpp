@@ -66,18 +66,18 @@ inline void book_slots(const Bk &bk, const Chain &c, const Label &lb, const uint
   const Label lr = lb.at(row), lp = lb.at(prow);
   const uint8_t *er = eo + row, *ep = eo + prow;
   for (uint32_t a = 0; a < static_cast<uint32_t>(c.A); ++a) {
-    bk.each(c.t, a, [&](uint32_t b0, float wt, const auto &in) {
+    bk.each(c.t, a, [&](uint32_t b0, float weight, const auto &in) {
       float y[2];
       const Pos p = cell(c, lr, er, a, in, cpu::H2F{}, y);
       for (int l = 0; l <= p.held; ++l)
-        w.cur.push_back({a, b0 + static_cast<uint32_t>(l), wt, ret_at(p, l, y)});
+        w.cur.push_back({a, b0 + static_cast<uint32_t>(l), weight, ret_at(p, l, y)});
     });
     if (net)
-      bk.each(pc.t, a, [&](uint32_t b0, float wt, const auto &in) {
+      bk.each(pc.t, a, [&](uint32_t b0, float weight, const auto &in) {
         float y[2];
         const Pos p = cell(pc, lp, ep, a, in, cpu::H2F{}, y);
         for (int l = 0; l <= p.held; ++l)
-          w.pre.push_back({a, b0 + static_cast<uint32_t>(l), wt, hold_ret(true, er[a], y)});
+          w.pre.push_back({a, b0 + static_cast<uint32_t>(l), weight, hold_ret(true, er[a], y)});
       });
   }
   const auto key = [](const Slot &s) { return static_cast<uint64_t>(s.a) << 32 | s.b; };
@@ -92,7 +92,7 @@ inline void sell_at(rule::TurnFlow &o, double v, const uint8_t *eo, const Impact
     o[rule::kFlowStuck] += v;
   if (c.p)
     for (int k = 0; k < rule::kAmtCount; ++k)
-      o[flow_imp(static_cast<rule::AmtId>(k), rule::kSell)] += v * (stuck ? static_cast<double>(c.top) : c.of(k, rule::kSell, a));
+      o[flow_imp(static_cast<rule::AmountId>(k), rule::kSell)] += v * (stuck ? static_cast<double>(c.top) : c.of(k, rule::kSell, a));
 }
 
 // 一行: 两列格位 → ret[b] += 本批收益, out[b] += 两侧流水. eo / c = 本行价点 (交接 / 建仓); xe / xc = 整批平仓的 E 价点 (平仓行; 不平仓或撮合价 → xe 空)
@@ -103,26 +103,26 @@ inline void turn_row(Work &w, const uint8_t *eo, const Impact &c, const uint8_t 
     w.W[s.b] += s.w;
   for (const Slot &s : w.pre)
     w.PW[s.b] += s.w;
-  const auto wt = [&](const Slot &s, const std::vector<double> &W) { return s.w / book_den(W[s.b], w.cap[s.b]); };
+  const auto weight = [&](const Slot &s, const std::vector<double> &W) { return s.w / book_den(W[s.b], w.cap[s.b]); };
   for (const Slot &s : w.cur) {
-    const double x = wt(s, w.W) * s.r;
+    const double x = weight(s, w.W) * s.r;
     w.V[s.b] += x, ret[s.b] += x;
   }
   for (const Slot &s : w.pre)
-    w.PV[s.b] += wt(s, w.PW) * s.r;
+    w.PV[s.b] += weight(s, w.PW) * s.r;
   const auto key = [](const Slot &s) { return static_cast<uint64_t>(s.a) << 32 | s.b; };
   for (size_t i = 0, j = 0; i < w.cur.size() || j < w.pre.size();) {
     const bool has_c = i < w.cur.size() && (j == w.pre.size() || key(w.cur[i]) <= key(w.pre[j]));
     const bool has_p = j < w.pre.size() && (i == w.cur.size() || key(w.pre[j]) <= key(w.cur[i]));
     const Slot &s = has_c ? w.cur[i] : w.pre[j];
-    const double x = has_c ? wt(s, w.W) : 0.0, px = has_p ? wt(w.pre[j], w.PW) * (1.0 + w.pre[j].r) / w.PV[s.b] : 0.0;
-    const double d = x - px;
+    const double x = has_c ? weight(s, w.W) : 0.0, price = has_p ? weight(w.pre[j], w.PW) * (1.0 + w.pre[j].r) / w.PV[s.b] : 0.0;
+    const double d = x - price;
     rule::TurnFlow &o = out[s.b];
     if (d > 0.0 && (eo[s.a] & kEoBuy)) {
       o[rule::kFlowBuy] += d;
       if (c.p)
         for (int k = 0; k < rule::kAmtCount; ++k)
-          o[flow_imp(static_cast<rule::AmtId>(k), rule::kBuy)] += d * c.of(k, rule::kBuy, s.a);
+          o[flow_imp(static_cast<rule::AmountId>(k), rule::kBuy)] += d * c.of(k, rule::kBuy, s.a);
     } else if (d < 0.0) {
       o[rule::kFlowSell] -= d;
       sell_at(o, -d, eo, c, s.a);
@@ -183,7 +183,7 @@ struct FactorBooks {
     const size_t i = static_cast<size_t>(t) * A + a;
     if (rx[i] == kRankNone)
       return;
-    const int g = grp_of(rx[i]);
+    const int g = group_of(rx[i]);
     for (int e = 0; e < ends; ++e)
       if (g == end_group(e))
         put(static_cast<uint32_t>(e * levels), 1.f, InCap<InRank>{InRank{rx + i, g}, levels - 1});
@@ -207,7 +207,7 @@ inline constexpr int kBufRowN = static_cast<int>(sizeof(kBufRatios) / sizeof(kBu
 inline constexpr int kBufs = 6;
 static_assert(kBufs >= 2 && kBufs <= 8, "两档起; 一行的成员位集用 uint8_t");
 constexpr double buf_n(int n) { return static_cast<double>(n) / (kBufs - 1); }
-// 秩分位 q → r16 阈 (r ≥ 阈 ⟺ 分位 ≥ q; 与 grp_of / tail_thr 同口径)
+// 秩分位 q → r16 阈 (r ≥ 阈 ⟺ 分位 ≥ q; 与 group_of / tail_thr 同口径)
 constexpr int rank_thr(double q) {
   const double x = q * (kRankMax + 1.0);
   const int i = static_cast<int>(x);
@@ -216,7 +216,7 @@ constexpr int rank_thr(double q) {
 // 持仓率 M 缓冲 n 的留仓线 (r16): 秩 ≥ 它才留; n = 0 即入场线
 constexpr int buf_keep(double M, int n) { return rank_thr((1.0 - M) * (1.0 - buf_n(n) / 2)); }
 static_assert(buf_keep(0.05, 0) * kGroups >= (kGroups - 1) * (kRankMax + 1) && (buf_keep(0.05, 0) - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
-              "持仓率 5% / N = 0 的留仓线 = G20 (grp_of) 的下边界");
+              "持仓率 5% / N = 0 的留仓线 = G20 (group_of) 的下边界");
 // 价点封板 (涨跌停都不交易: 两侧都不成交)
 HOST_DEV inline constexpr bool frozen(uint8_t eo) { return !(eo & kEoBuy) || !(eo & kEoSell); }
 // 持仓率 M 的满仓只数 = M · 池内标签有效数 (= M · kGroups · Label::cap)
@@ -265,12 +265,12 @@ inline int buf_row(std::span<const uint32_t> cand, const uint16_t *x, const uint
   return k;
 }
 
-// 全部持仓率行的成员位平面 in[r] [T][A] (位 n = 缓冲 n 的成员) + 逐行成员只数 cnt [r][T][kBufs]: 行 [t0, T) 逐行定, 行 [0, t0) 由调用方给
+// 全部持仓率行的成员位平面 in[r] [T][A] (位 n = 缓冲 n 的成员) + 逐行成员只数 n [r][T][kBufs]: 行 [t0, T) 逐行定, 行 [0, t0) 由调用方给
 //   (前块带来; 首块 t0 = 0); 不开仓的行 (Hold::opens 假) 空. 成员只依赖同行 t − h 行: (持仓率行, 交接链 t mod h) 互不相干, 一对一线程
 //   (日层 T+1 只一条链, 并行全靠行); rx 已定向 (高 = 做多端), eo 建仓可成交码 (块形, 已改码)
 template <class Exec>
 inline void buf_members(Exec &ex, const Span &s, const rule::Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, int t0, uint8_t *const *in,
-                        uint16_t *cnt) {
+                        uint16_t *n) {
   const int A = s.A, T = s.T, h = hd.h;
   assert(h >= 1 && t0 >= 0 && t0 <= T);
   ex.rows(kBufRowN * h, [&](int j0, int j1, int) {
@@ -285,7 +285,7 @@ inline void buf_members(Exec &ex, const Span &s, const rule::Hold &hd, const Lab
       for (int t = t0 + ((r - t0) % h + h) % h; t < T; t += h) {
         const size_t o = static_cast<size_t>(t) * A;
         uint8_t *row = in[ri] + o;
-        uint16_t *nc = cnt + (static_cast<size_t>(ri) * T + static_cast<size_t>(t)) * kBufs;
+        uint16_t *nc = n + (static_cast<size_t>(ri) * T + static_cast<size_t>(t)) * kBufs;
         std::fill_n(row, A, uint8_t{0});
         std::fill_n(nc, kBufs, uint16_t{0});
         if (!hd.opens(t))
@@ -322,7 +322,7 @@ inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label 
                      BufHeld *held, Sink &&sink) {
   const int A = s.A, h = hd.h;
   ex.rows(kBufRowN * h, [&](int j0, int j1, int tid) {
-    std::vector<double> x(A), wt(A), ry(A);
+    std::vector<double> x(A), weight(A), ry(A);
     std::vector<uint8_t> pre_in(A, 0);
     std::vector<uint32_t> mem, cur;
     for (int j = j0; j < j1; ++j) {
@@ -369,19 +369,19 @@ inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label 
               assert(lp.m[a] && "前一批成员须有标签");
               float y[2];
               label_cell(lp, a, cpu::H2F{}, y);
-              wt[a] = hold_ret(true, er[a], y);
-              PV += w * wt[a];
+              weight[a] = hold_ret(true, er[a], y);
+              PV += w * weight[a];
             }
             for (const auto &[a, w] : P)
-              wt[a] = w * (1.0 + wt[a]) / PV, pre_in[a] = 1;
+              weight[a] = w * (1.0 + weight[a]) / PV, pre_in[a] = 1;
           }
           // 本批实持权: 留仓偏离 ≤ 带 / 封板 → 不动, 超配 → 目标; 欠配补仓与建仓按卖后现金同比缩
           const double tgt = 1.0 / book_den(static_cast<double>(cur.size()), capb);
           double kept = 0.0, ask = 0.0;
           for (const uint32_t a : cur)
             if (pre_in[a]) {
-              const double g = frozen(er[a]) ? 0.0 : tgt - wt[a];
-              x[a] = g < -rule::kRebalBand ? tgt : wt[a];
+              const double g = frozen(er[a]) ? 0.0 : tgt - weight[a];
+              x[a] = g < -rule::kRebalBand ? tgt : weight[a];
               kept += x[a];
               ask += g > rule::kRebalBand ? g : 0.0;
             } else {
@@ -391,20 +391,20 @@ inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label 
           for (const uint32_t a : cur)
             if (!pre_in[a])
               x[a] = tgt * sc;
-            else if (!frozen(er[a]) && tgt - wt[a] > rule::kRebalBand)
-              x[a] = wt[a] + (tgt - wt[a]) * sc;
+            else if (!frozen(er[a]) && tgt - weight[a] > rule::kRebalBand)
+              x[a] = weight[a] + (tgt - weight[a]) * sc;
           // 流水: 两侧 Δ (留仓的补 / 减, 建仓, 清仓) + 整批平仓
           rule::TurnFlow o;
           double v = 0.0, inv = 0.0;
           for (const uint32_t a : cur) {
-            if (!(er[a] & kEoBuy) && x[a] > (pre_in[a] ? wt[a] : 0.0)) // 不可买 (链首批承接的封板成员) → 加不了仓
-              x[a] = pre_in[a] ? wt[a] : 0.0;
-            const double d = x[a] - (pre_in[a] ? wt[a] : 0.0);
+            if (!(er[a] & kEoBuy) && x[a] > (pre_in[a] ? weight[a] : 0.0)) // 不可买 (链首批承接的封板成员) → 加不了仓
+              x[a] = pre_in[a] ? weight[a] : 0.0;
+            const double d = x[a] - (pre_in[a] ? weight[a] : 0.0);
             if (d > 0.0) {
               o[rule::kFlowBuy] += d;
               if (ci.p)
                 for (int k = 0; k < rule::kAmtCount; ++k)
-                  o[flow_imp(static_cast<rule::AmtId>(k), rule::kBuy)] += d * ci.of(k, rule::kBuy, a);
+                  o[flow_imp(static_cast<rule::AmountId>(k), rule::kBuy)] += d * ci.of(k, rule::kBuy, a);
             } else if (d < 0.0) {
               o[rule::kFlowSell] -= d;
               sell_at(o, -d, er, ci, a);
@@ -414,8 +414,8 @@ inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label 
           if (pre)
             for (const auto &[a, w] : P)
               if (!(inr[a] & bit)) {
-                o[rule::kFlowSell] += wt[a];
-                sell_at(o, wt[a], er, ci, a);
+                o[rule::kFlowSell] += weight[a];
+                sell_at(o, weight[a], er, ci, a);
               }
           if (settle)
             for (const uint32_t a : cur) {
@@ -479,10 +479,10 @@ struct Pnl {
   double ann() const { return net() * ppy; }
   double turn() const { return buy * ppy; }
 };
-inline Pnl pnl(const HoldStat &s, double gross, const rule::TurnFlow &f, rule::AmtId a, const rule::Fee &fee) {
-  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.vol(rule::kBuy)), per_period(s, f.vol(rule::kSell)), span_per_year(s)};
+inline Pnl pnl(const HoldStat &s, double gross, const rule::TurnFlow &f, rule::AmountId a, const rule::Fee &fee) {
+  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.volume(rule::kBuy)), per_period(s, f.volume(rule::kSell)), span_per_year(s)};
 }
 // 年化换手 (倍/年, 单边, 每本资金 1; 不涉费率的读者用) = 每期买量 × 每年满仓轮数 (与 Pnl::turn 同式)
-inline double turn_annual(const HoldStat &s, const rule::TurnFlow &f) { return per_period(s, f.vol(rule::kBuy)) * span_per_year(s); }
+inline double turn_ann(const HoldStat &s, const rule::TurnFlow &f) { return per_period(s, f.volume(rule::kBuy)) * span_per_year(s); }
 
 } // namespace factor::stat

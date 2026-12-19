@@ -197,8 +197,8 @@ struct DateRow {
   size_t no_archive = 0;
   size_t corrupt = 0;
   size_t invalid = 0;
-  size_t todo = 0;                        // 缺口里账目解释不掉的部分 = 还没编到
-  const orders::DayRecord *rec = nullptr; // 判据明细 (指进调用方持有的帧目录快照); 没编过这天就是 null
+  size_t todo = 0;                     // 缺口里账目解释不掉的部分 = 还没编到
+  const orders::DayRec *rec = nullptr; // 判据明细 (指进调用方持有的帧目录快照); 没编过这天就是 null
 };
 
 DateRow make_date_row(const orders::Catalog &orders, const asset::Asset &asset, size_t bidx, DateDim dim) {
@@ -217,7 +217,7 @@ DateRow make_date_row(const orders::Catalog &orders, const asset::Asset &asset, 
   row.missing = gap.orders_missing;
   row.no_archive = gap.archive_missing;
   if (const size_t didx = orders.day_idx(date); didx < orders.days.size()) {
-    const orders::DayRecord &rec = orders.records[didx];
+    const orders::DayRec &rec = orders.recs[didx];
     row.rec = &rec;
     row.corrupt = rec.count(orders::Outcome::Corrupt);
     row.invalid = rec.count(orders::Outcome::Invalid);
@@ -431,11 +431,11 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
   const bool start_blocked = !sm.can_encode();
   // 这两个按引用接 —— 里面的缺失日期/错误文件列表是几千条
   // std::string, 逐帧整份复制就是逐帧几千次分配
-  const auto &check_result = sm.state().coverage;
-  const auto &file_check_result = state.file_check;
+  const auto &check_res = sm.state().coverage;
+  const auto &file_check_res = state.file_check;
   const bool file_check_running = file_check_service.busy();
   const bool file_repair_running = file_check_service.repairing();
-  const size_t repairable = file_check_result.repairable();
+  const size_t repairable = file_check_res.repairable();
 
   // ========================================================================
   // 归档核验 (格式 / 结构 / 完整性 ⇄ 重打包修复)
@@ -447,14 +447,14 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     file_check_label += "修复中…";
   else if (file_check_running)
     file_check_label += "核验中…";
-  else if (!file_check_result.ran)
+  else if (!file_check_res.ran)
     file_check_label += "未核验";
-  else if (!file_check_result.dir_exists)
+  else if (!file_check_res.dir_exists)
     file_check_label += "无归档目录 (沿用已有逐笔)";
-  else if (!file_check_result.tools_ok)
+  else if (!file_check_res.tools_ok)
     file_check_label += "缺命令 (unrar / 7z / rar)";
-  else if (file_check_result.passed())
-    file_check_label += "通过 — " + std::to_string(file_check_result.valid) + " 个归档";
+  else if (file_check_res.passed())
+    file_check_label += "通过 — " + std::to_string(file_check_res.valid) + " 个归档";
   else
     file_check_label += "未通过";
   file_check_label += "###FileCheck";
@@ -464,11 +464,11 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
 
     if (file_check_running) {
       ImGui::TextDisabled("后台运行中, 进度见终端");
-    } else if (!file_check_result.findings.empty()) {
+    } else if (!file_check_res.findings.empty()) {
       for (size_t i = 0; i < archive::check::kIssueCount; ++i) {
         const auto issue = static_cast<archive::check::Issue>(i);
         const archive::check::IssueMeta &m = archive::check::meta(issue);
-        if (const size_t n = file_check_result.count(issue))
+        if (const size_t n = file_check_res.count(issue))
           ImGui::BulletText("%s: %zu (%s) — %s", m.name, n, m.desc, m.fix);
       }
       ImGui::TextDisabled("(详细错误见终端)");
@@ -481,7 +481,7 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     ImGui::BeginDisabled(repairable == 0);
     const std::string repair_label = file_repair_running ? "修复中…" : "修复 " + std::to_string(repairable);
     if (kit::tone((repair_label + "###FileRepair").c_str(), theme::kWarn, kit::btn_size()))
-      file_check_service.request({app::ArchiveOp::Repair, asset.archive.path, file_check_result.findings});
+      file_check_service.request({app::ArchiveOp::Repair, asset.archive.path, file_check_res.findings});
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -505,7 +505,7 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     ImGui::TextColored(kit::status_color(status.kind), "%s", status.text.c_str());
     if (!sm.scanning() && !sm.encoding()) {
       const char *hint = "";
-      switch (check_result.status) {
+      switch (check_res.status) {
       case app::CoverageStatus::Unchecked:
         hint = "基本面同步后自动核覆盖";
         break;
@@ -516,37 +516,37 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
         hint = "有归档的天都已编码; 无归档的缺口编码补不了";
         break;
       case app::CoverageStatus::NoData:
-        hint = check_result.error_message.c_str();
+        hint = check_res.err_msg.c_str();
         break;
       }
       if (ImGui::IsItemHovered())
         kit::tip("%s", hint);
 
-      if (check_result.status == app::CoverageStatus::NoData) {
+      if (check_res.status == app::CoverageStatus::NoData) {
         ImGui::SameLine();
-        ImGui::TextColored(kit::status_color(status.kind), "— %s", check_result.error_message.c_str());
+        ImGui::TextColored(kit::status_color(status.kind), "— %s", check_res.err_msg.c_str());
       }
 
       // orders 有缺的天就给覆盖进度与明细: 待编 (黄) 与无源缺口 (灰, 只提示)
-      if (!check_result.pending.empty() || !check_result.gaps.empty()) {
+      if (!check_res.pending.empty() || !check_res.gaps.empty()) {
         ImGui::SameLine(0.0f, kit::em(1.5f));
         ImGui::Text("已覆盖 %zu / %zu 天 (%.1f%%)",
-                    check_result.orders_coverage,
-                    check_result.required_dates,
-                    100.0 * check_result.orders_coverage / check_result.required_dates);
+                    check_res.orders_coverage,
+                    check_res.required_dates,
+                    100.0 * check_res.orders_coverage / check_res.required_dates);
         ImGui::SameLine(0.0f, kit::em(1.5f));
-        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "待编 %zu 天", check_result.pending.size());
+        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "待编 %zu 天", check_res.pending.size());
         ImGui::SameLine(0.0f, kit::em(0.75f));
-        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "无源 %zu 天", check_result.gaps.size());
+        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "无源 %zu 天", check_res.gaps.size());
 
         ImGui::SameLine(0.0f, kit::em(1.5f));
-        if (kit::toggle_button("日期", state.show_missing_details))
+        if (kit::toggle_btn("日期", state.show_missing_details))
           state.show_missing_details = !state.show_missing_details;
         if (state.show_missing_details) {
           kit::begin_panel("MissingDates", kit::Tone::Mid, ImVec2(0, kit::em(6.0f)));
-          for (const auto &date : check_result.pending)
+          for (const auto &date : check_res.pending)
             ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s  (待编)", base::dense(date).c_str());
-          for (const auto &date : check_result.gaps)
+          for (const auto &date : check_res.gaps)
             ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Muted), "%s  (无源)", base::dense(date).c_str());
           kit::end_panel();
         }
@@ -589,18 +589,18 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
         // 每次打开弹窗都要重新勾 —— 风险自负不跨会话累积
         state.skip_file_check_ack = false;
         state.skip_archive_exists_ack = false;
-        state.show_confirm_dialog = true;
+        state.show_confirm_dlg = true;
       }
       ImGui::EndDisabled();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && start_blocked)
         kit::tip("基本面同步 / 覆盖扫描 / 特征计算进行中");
 
       ImGui::SameLine();
-      if (!file_check_result.ran)
+      if (!file_check_res.ran)
         ImGui::TextColored(theme::kWarn, "归档未核验");
-      else if (!file_check_result.dir_exists)
+      else if (!file_check_res.dir_exists)
         ImGui::TextColored(theme::kDim, "无归档");
-      else if (!file_check_result.passed())
+      else if (!file_check_res.passed())
         ImGui::TextColored(theme::kBad, "归档核验未通过");
       else
         ImGui::TextColored(theme::kOk, "归档核验通过");
@@ -619,14 +619,14 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
   // 确认弹窗
   // ========================================================================
 
-  if (state.show_confirm_dialog) {
+  if (state.show_confirm_dlg) {
     ImGui::OpenPopup("确认编码");
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(kit::em(38.0f), 0.0f));
   }
 
-  if (ImGui::BeginPopupModal("确认编码", &state.show_confirm_dialog, ImGuiWindowFlags_NoResize)) {
+  if (ImGui::BeginPopupModal("确认编码", &state.show_confirm_dlg, ImGuiWindowFlags_NoResize)) {
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(theme::kWarn, "编码可能覆盖或损坏已有的库文件, 开始前最好把库备份到别处; 编码耗时很长, 请做好准备.");
     ImGui::PopTextWrapPos();
@@ -634,17 +634,17 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     // Encode 按天增量, 只编 archive 有的天 (无源缺口照常跳过) —— 两条
     // 硬性前置条件都留一个"风险自负"的旁路, 不是全有全无.
     bool can_encode = (asset.archive.exists || state.skip_archive_exists_ack) &&
-                      (file_check_result.passed() || state.skip_file_check_ack);
+                      (file_check_res.passed() || state.skip_file_check_ack);
 
     kit::section("前置条件");
-    if (!file_check_result.ran) {
+    if (!file_check_res.ran) {
       render_prereq_row("归档核验", false, "未核验", &state.skip_file_check_ack, "风险自负##skip_fc");
-    } else if (!file_check_result.dir_exists) {
+    } else if (!file_check_res.dir_exists) {
       render_prereq_row("归档核验", true, "不适用 (无归档)", nullptr, nullptr);
-    } else if (file_check_result.passed()) {
+    } else if (file_check_res.passed()) {
       render_prereq_row("归档核验", true, "通过", nullptr, nullptr);
     } else {
-      const std::string failed = "未通过 (" + std::to_string(file_check_result.findings.size()) + " 项)";
+      const std::string failed = "未通过 (" + std::to_string(file_check_res.findings.size()) + " 项)";
       render_prereq_row("归档核验", false, failed.c_str(), &state.skip_file_check_ack, "风险自负##skip_fc");
     }
     render_prereq_row("归档路径", asset.archive.exists, asset.archive.exists ? "存在" : "不存在", &state.skip_archive_exists_ack, "风险自负##skip_archive_exists");
@@ -676,7 +676,7 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - bar_w));
     ImGui::BeginDisabled(!can_encode || start_blocked);
     if (kit::primary("开始", kit::btn_size())) {
-      state.show_confirm_dialog = false;
+      state.show_confirm_dlg = false;
       state.show_progress_fullscreen = true;
       state.trigger_start = true; // 交 TaskData 发起编码
       state.start_time = ImGui::GetTime();
@@ -684,7 +684,7 @@ void render_tab_encode(const app::DataHub &sm, app::EncodeService &encode_servic
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("取消", kit::btn_size()))
-      state.show_confirm_dialog = false;
+      state.show_confirm_dlg = false;
 
     ImGui::EndPopup();
   }

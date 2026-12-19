@@ -38,8 +38,8 @@ double wall_of(std::time_t t) {
 // 品种 k 在墙钟 (w0, w1) 碰到开市段 (竞价 / 连续; 段尾延 kSlack)
 bool open_in(size_t k, double w0, double w1) {
   bool on = false;
-  session_each(kForeignDefs[k].sess, w0 - ForeignRoute::kSlack, w1, true, [&](const SessSeg &g, double, double, int) {
-    on = on || g.kind == SessKind::Call || g.kind == SessKind::Trade;
+  session_each(kForeignDefs[k].session, w0 - ForeignRoute::kSlack, w1, true, [&](const SessionSeg &g, double, double, int) {
+    on = on || g.kind == SessionKind::Call || g.kind == SessionKind::Trade;
   });
   return on;
 }
@@ -82,7 +82,7 @@ int want(const KLine &q, Lvl l, uint32_t gap, std::time_t now) {
                                                   : gap;
   if (!from)
     return data::api::sina::kFutBars;
-  return static_cast<int>(std::clamp<double>(std::ceil((wall_of(now) - from) / kLvlMin[l]) + 2, 2, data::api::sina::kFutBars));
+  return static_cast<int>(std::clamp<double>(std::ceil((wall_of(now) - from) / kLevelMin[l]) + 2, 2, data::api::sina::kFutBars));
 }
 
 // 根 / 暂根自 t 起变了: 近日窗合成分钟受波及的首日 = t 前一个日 K 跨度之前末个 1 分钟根 (q) 所在日 (见头文件); 无此根 → 0 (全窗)
@@ -92,7 +92,7 @@ base::Ymd touched_from(const KLine &q, uint32_t t) {
   if (b == q.blocks.begin())
     return 0;
   const KLine::Block &k = **std::prev(b);
-  const uint32_t at = std::prev(std::ranges::upper_bound(k, x, {}, &LvlBar::t))->t; // 块首不晚于 x ⇒ 有
+  const uint32_t at = std::prev(std::ranges::upper_bound(k, x, {}, &LevelBar::t))->t; // 块首不晚于 x ⇒ 有
   return base::from_days(std::chrono::sys_days(std::chrono::days(static_cast<int>((at - 1) / kMinutes))));
 }
 
@@ -116,12 +116,12 @@ constexpr uint32_t kMagic = 0x4B465651; // "QVFK"
 struct FileRec {
   uint32_t magic, n;
 };
-static_assert(std::is_trivially_copyable_v<LvlBar>);
+static_assert(std::is_trivially_copyable_v<LevelBar>);
 
-disk::Key key_of(size_t k, Lvl l) { return {.level = kLvlName[l], .name = kForeignDefs[k].code}; }
+disk::Key key_of(size_t k, Lvl l) { return {.level = kLevelName[l], .name = kForeignDefs[k].code}; }
 
 // 一截根 → 追加段
-std::string bytes_of(std::span<const LvlBar> bs) { return {reinterpret_cast<const char *>(bs.data()), bs.size_bytes()}; }
+std::string bytes_of(std::span<const LevelBar> bs) { return {reinterpret_cast<const char *>(bs.data()), bs.size_bytes()}; }
 // 整份 (只基段)
 std::string blob_of(const KLine &q) {
   size_t n = 0;
@@ -129,7 +129,7 @@ std::string blob_of(const KLine &q) {
     n += b->size();
   const FileRec h{kMagic, static_cast<uint32_t>(n)};
   std::string s(reinterpret_cast<const char *>(&h), sizeof(h));
-  s.reserve(sizeof(FileRec) + n * sizeof(LvlBar));
+  s.reserve(sizeof(FileRec) + n * sizeof(LevelBar));
   for (const std::shared_ptr<const KLine::Block> &b : q.blocks)
     s += bytes_of(*b);
   return s;
@@ -142,23 +142,23 @@ KLine kline_of(const std::string &blob, bool &compact) {
   const FileRec h = base::load<FileRec>(blob, 0);
   if (h.magic != kMagic)
     return {};
-  const size_t body = blob.size() - sizeof(FileRec), n = body / sizeof(LvlBar);
+  const size_t body = blob.size() - sizeof(FileRec), n = body / sizeof(LevelBar);
   assert(n >= h.n && "外盘 K: 文件短于基段");
-  std::vector<LvlBar> all(n);
-  std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LvlBar));
-  std::span<LvlBar> tail = std::span(all).subspan(h.n);
-  std::ranges::stable_sort(tail, {}, &LvlBar::t);
+  std::vector<LevelBar> all(n);
+  std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LevelBar));
+  std::span<LevelBar> tail = std::span(all).subspan(h.n);
+  std::ranges::stable_sort(tail, {}, &LevelBar::t);
   KLine o = KLine::of(std::span(all).first(h.n)); // 基段 t 升序不重: 直接切块
   kline_merge(o, tail);
-  compact = body % sizeof(LvlBar) != 0 || tail.size() > std::max<size_t>(h.n / 8, KLine::kBlock);
+  compact = body % sizeof(LevelBar) != 0 || tail.size() > std::max<size_t>(h.n / 8, KLine::kBlock);
   return o;
 }
 
 // 新浪的一根 → 一级的根 (分钟 K: t = 标号, 换成北京时间的终点 (族的钟 / 端见 FutDef::ny / start); 日 K: t = 交易日 + 收盘时刻)
-LvlBar bar_of(size_t k, Lvl l, const data::api::sina::FutBar &b) {
+LevelBar bar_of(size_t k, Lvl l, const data::api::sina::FutBar &b) {
   const ForeignDef &d = kForeignDefs[k];
   const data::api::sina::FutDef &f = data::api::sina::fut_def(d.api);
-  const int m = b.minute + (f.ny ? tz_shift(Tz::NewYork, b.date) : 0) + (f.start ? kLvlMin[l] : 0);
+  const int m = b.minute + (f.ny ? tz_shift(Tz::NewYork, b.date) : 0) + (f.start ? kLevelMin[l] : 0);
   const double t = l == kL1d ? wall_abs(b.date, d.close + tz_shift(d.tz, b.date)) : wall_abs(b.date, m);
   return {static_cast<uint32_t>(t), b.open, b.high, b.low, b.close};
 }
@@ -192,7 +192,7 @@ struct ForeignRoute::Hosts {
   std::optional<std::vector<data::api::sina::FutBar>> bars(size_t k, Lvl l, int n) {
     const ForeignDef &d = kForeignDefs[k];
     const data::api::sina::FutDef &f = data::api::sina::fut_def(d.api);
-    return l == kL1d ? at(f.daily).fut_daily(d.api, d.code) : at(f.bars).fut_bars(d.api, d.code, kLvlMin[l], n);
+    return l == kL1d ? at(f.daily).fut_daily(d.api, d.code) : at(f.bars).fut_bars(d.api, d.code, kLevelMin[l], n);
   }
 };
 
@@ -234,10 +234,10 @@ void ForeignRoute::state(RouteStatus &s) const {
 // ---------------------------------------------------------------------------
 // 并入
 // ---------------------------------------------------------------------------
-void ForeignRoute::touch(size_t k, Lvl l, std::span<const LvlBar> got) {
+void ForeignRoute::touch(size_t k, Lvl l, std::span<const LevelBar> got) {
   KLine &q = k_[k][static_cast<size_t>(l)];
   const bool fresh = q.empty();
-  const std::vector<LvlBar> c = kline_merge(q, got);
+  const std::vector<LevelBar> c = kline_merge(q, got);
   if (c.empty())
     return;
   changed_[k][static_cast<size_t>(l)] = true;
@@ -264,11 +264,11 @@ void ForeignRoute::take(const std::vector<data::api::sina::Tick> &ts) {
       continue;
     const uint32_t at = static_cast<uint32_t>(wall_abs(w.date, w.i + 1)); // 此刻所在分钟的标号
     const float p = t.price;
-    LvlBar &x = tick_[k];
-    const LvlBar was = x;
+    LevelBar &x = tick_[k];
+    const LevelBar was = x;
     if (x.t != at) { // 新的一分钟: 自同刻的 1 分钟根起 (无 → 现价)
-      const LvlBar *b = k_[k][kL1m].find(at);
-      x = b ? *b : LvlBar{at, p, p, p, p};
+      const LevelBar *b = k_[k][kL1m].find(at);
+      x = b ? *b : LevelBar{at, p, p, p, p};
     }
     x.high = std::max(x.high, p), x.low = std::min(x.low, p), x.close = p;
     if (!bit_eq(was, x))
@@ -277,13 +277,13 @@ void ForeignRoute::take(const std::vector<data::api::sina::Tick> &ts) {
 }
 
 void ForeignRoute::take(size_t k, Lvl l, const std::vector<data::api::sina::FutBar> &bars) {
-  std::vector<LvlBar> got;
+  std::vector<LevelBar> got;
   got.reserve(bars.size());
   for (const data::api::sina::FutBar &b : bars)
     if (b.close > 0)
       got.push_back(bar_of(k, l, b));
-  std::ranges::sort(got, {}, &LvlBar::t);
-  if (l == kL1m && std::ranges::binary_search(got, tick_[k].t, {}, &LvlBar::t)) // 1 分钟 K 取到暂根那刻: 撤暂根
+  std::ranges::sort(got, {}, &LevelBar::t);
+  if (l == kL1m && std::ranges::binary_search(got, tick_[k].t, {}, &LevelBar::t)) // 1 分钟 K 取到暂根那刻: 撤暂根
     mark(k, std::exchange(tick_[k], {}).t);
   // 断链待补起点: 1 分钟 K = 回包首根晚于原末根时的原末根; 粗级 = 带着的. 首根晚于它 = 没补上, 交给粗一级 (先于落根: 崩在其间照样交出)
   const KLine &q = k_[k][static_cast<size_t>(l)];
@@ -522,7 +522,7 @@ void ForeignRoute::load() {
   ++disk_.files, disk_.bytes += map_.size();
 }
 
-void ForeignRoute::store(size_t k, Lvl l, std::span<const LvlBar> changed, bool fresh) {
+void ForeignRoute::store(size_t k, Lvl l, std::span<const LevelBar> changed, bool fresh) {
   const disk::Key key = key_of(k, l);
   const std::string s = fresh ? blob_of(k_[k][static_cast<size_t>(l)]) : bytes_of(changed);
   fresh ? disk::write(disk::ForeignK, key, s) : disk::extend(disk::ForeignK, key, s);

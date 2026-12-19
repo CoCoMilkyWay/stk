@@ -3,7 +3,7 @@
 // =============================================================================
 // LimitDay - 日涨跌停标记 + 连板 (compute=onClose; Bar 档日 K 不复权 × Fund 当日适用涨跌停价, 日频节点, 连板数跨天进 snap)
 // =============================================================================
-//   O / H / L / C = 日 K 原价 (day_data), P^up / P^dn = 当日适用涨 / 跌停价 (Fund 的 onSettle 晚于 onClose, 收盘时仍是当日值), 容差 ε = kPxEps:
+//   O / H / L / C = 日 K 原价 (day_data), P^up / P^dn = 当日适用涨 / 跌停价 (Fund 的 onSettle 晚于 onClose, 收盘时仍是当日值), 容差 ε = kPriceEps:
 //     lmt_open_up   = 1[O ≥ P^up − ε]     开盘即涨停          lmt_open_dn   = 1[O ≤ P^dn + ε]
 //     lmt_close_up  = 1[C ≥ P^up − ε]     收盘封涨停          lmt_close_dn  = 1[C ≤ P^dn + ε]
 //     lmt_touch_up  = 1[H ≥ P^up − ε]     盘中触及涨停        lmt_touch_dn  = 1[L ≤ P^dn + ε]
@@ -43,7 +43,7 @@ public:
 
   inline void compute() {
     const bool t = day_.traded();
-    const float up = lim_up_ - kPxEps, dn = lim_dn_ + kPxEps;
+    const float up = lim_up_ - kPriceEps, dn = lim_dn_ + kPriceEps;
     side(0, t, day_.open >= up, day_.close >= up, day_.high >= up, day_.low >= up);
     side(1, t, day_.open <= dn, day_.close <= dn, day_.low <= dn, day_.high <= dn);
   }

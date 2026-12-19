@@ -34,8 +34,8 @@ namespace features::store {
 
 // ---- 段: 平面一个 j. 日内层 1 天, L_1day 连续 kDaySegDays 个交易日 (日频序列成段); 段行数 = 每日有效行 × 段天数 ----
 inline constexpr size_t kDaySegDays = 255;
-inline constexpr size_t seg_days(size_t lvl) { return lvl == L_1day ? kDaySegDays : 1; }
-inline constexpr size_t seg_rows(size_t lvl) { return level_valid_rows(lvl) * seg_days(lvl); }
+inline constexpr size_t seg_days(size_t level) { return level == L_1day ? kDaySegDays : 1; }
+inline constexpr size_t seg_rows(size_t level) { return level_valid_rows(level) * seg_days(level); }
 
 // 日轴一天: 当日 + 承接日 (日轴上前一日, 0 = 轴首) + 两日各自落了盘的库 (日轴规划时一次判定, 装载时 O(1) 查位)
 struct Day {
@@ -161,7 +161,7 @@ struct IoSlot {
 };
 
 // 源一天 (当日 + 承接日) 选列读进暂存; io = 本次读列 (值列子集 [+ 门控列]); 源库这天没落盘 (Day 位) = 无源
-inline void load_source(const Readers &rd, const Source &s, const Day &d, const std::vector<size_t> &io, IoSlot::Buf &b) {
+inline void load_src(const Readers &rd, const Source &s, const Day &d, const std::vector<size_t> &io, IoSlot::Buf &b) {
   const Reader &reader = rd.of(s.lib);
   const LibMask bit = lib_bit(s.lib);
   assert(!(d.has & bit) || d.date != 0);
@@ -176,14 +176,14 @@ inline void load_source(const Readers &rd, const Source &s, const Day &d, const 
 // 读计划一天: 各源 (当日 + 承接日) 全部值列 [+ 门控列] 读进暂存
 inline void load_day(const Readers &rd, const ReadPlan &plan, const Day &d, IoSlot &sl) {
   for (size_t si = 0; si < plan.srcs.size(); ++si)
-    load_source(rd, plan.srcs[si], d, plan.srcs[si].cs.io, sl.src[si]);
+    load_src(rd, plan.srcs[si], d, plan.srcs[si].cs.io, sl.src[si]);
 }
 // 暂存 dc 第 k 列第 r 行首格 (dc nullptr = 无源 → nullptr)
-inline const feature_storage_t *col_row(const Reader::DayColumns *dc, size_t k, size_t r) {
+inline const FeatureFloat *col_row(const Reader::DayColumns *dc, size_t k, size_t r) {
   return dc ? dc->col(k) + r * dc->A : nullptr;
 }
 // 网格行 t → 源暂存 + 源行 r (nullptr = 无源)
-inline const Reader::DayColumns *source_row(const Source &s, const IoSlot::Buf &b, size_t t, size_t &r) {
+inline const Reader::DayColumns *src_row(const Source &s, const IoSlot::Buf &b, size_t t, size_t &r) {
   const int32_t x = s.row[t];
   if (x >= 0) {
     r = static_cast<size_t>(x);
@@ -194,22 +194,22 @@ inline const Reader::DayColumns *source_row(const Source &s, const IoSlot::Buf &
 }
 
 // 一格原值 → 折叠哨兵 (g = 同层门控同一格, nullptr = 不门控)
-inline feature_storage_t fold_cell(feature_storage_t raw, const feature_storage_t *g, data::orders::ValidType vt) {
+inline FeatureFloat fold_cell(FeatureFloat raw, const FeatureFloat *g, data::orders::ValidType vt) {
   if (g && !metacol::valid(static_cast<float>(*g), vt))
-    return std::bit_cast<feature_storage_t>(metacol::kInvalidBits);
-  return metacol::nan(raw) ? std::bit_cast<feature_storage_t>(metacol::kNaNBits) : raw;
+    return std::bit_cast<FeatureFloat>(metacol::kInvalidBits);
+  return metacol::nan(raw) ? std::bit_cast<FeatureFloat>(metacol::kNaNBits) : raw;
 }
 // 源行的第 x 格 (源库轴下标; kAbsent = 资产不在该库轴 → 无源) → 折叠哨兵
-inline feature_storage_t fold_at(const feature_storage_t *src, const feature_storage_t *g, uint32_t x, data::orders::ValidType vt) {
-  return x == kAbsent ? std::bit_cast<feature_storage_t>(metacol::kInvalidBits) : fold_cell(src[x], g ? g + x : nullptr, vt);
+inline FeatureFloat fold_at(const FeatureFloat *src, const FeatureFloat *g, uint32_t x, data::orders::ValidType vt) {
+  return x == kAbsent ? std::bit_cast<FeatureFloat>(metacol::kInvalidBits) : fold_cell(src[x], g ? g + x : nullptr, vt);
 }
 // 折叠核 (三平面同一份, 只差目的步长): 源一行 → 平面 [a0, a1) 格 dst[a · stride] (平面 a ← 源 ids[a], nullptr = 同轴).
 // val nullptr = 无源 (整段哨兵); g = 同行门控 (nullptr = 不门控)
-inline void fold_span(const feature_storage_t *val, const feature_storage_t *g, data::orders::ValidType vt, const uint32_t *ids,
-                      size_t a0, size_t a1, feature_storage_t *dst, size_t stride) {
+inline void fold_span(const FeatureFloat *val, const FeatureFloat *g, data::orders::ValidType vt, const uint32_t *ids,
+                      size_t a0, size_t a1, FeatureFloat *dst, size_t stride) {
   if (!val) {
     for (size_t a = a0; a < a1; ++a)
-      dst[a * stride] = std::bit_cast<feature_storage_t>(metacol::kInvalidBits);
+      dst[a * stride] = std::bit_cast<FeatureFloat>(metacol::kInvalidBits);
     return;
   }
   for (size_t a = a0; a < a1; ++a)
@@ -238,17 +238,17 @@ struct TsPlane : SegBatch<TsPlane> {
   static constexpr size_t kTransposeBlock = 64; // 转置按 64 资产一块: 块内写驻留在 64 条 cache line 上
 
   size_t A = 0, level = 0, R = 0, segs = 0, n_cols = 0;
-  std::vector<feature_storage_t> data; // [n_cols][A][segs][R]
+  std::vector<FeatureFloat> data; // [n_cols][A][segs][R]
 
   size_t asset_stride() const { return segs * R; }
 
   // 资产 a 在平面列 c 的批内第 j 段序列 (R 个)
-  const feature_storage_t *series(size_t c, size_t a, size_t j) const {
+  const FeatureFloat *series(size_t c, size_t a, size_t j) const {
     assert(c < n_cols && a < A && j < segs);
     return data.data() + ((c * A + a) * segs + j) * R;
   }
   // (c, j, t) 截面列首元素; 资产 a 在 + a * asset_stride()
-  const feature_storage_t *column(size_t c, size_t j, size_t t) const {
+  const FeatureFloat *column(size_t c, size_t j, size_t t) const {
     assert(c < n_cols && j < segs && t < R);
     return data.data() + (c * A * segs + j) * R + t;
   }
@@ -275,18 +275,18 @@ struct TsPlane : SegBatch<TsPlane> {
         IoSlot::Buf &b = sl.src[si];
         {
           TRACE_N("LoadDay");
-          load_source(rd, s, day, s.cs.io, b);
+          load_src(rd, s, day, s.cs.io, b);
         }
         TRACE_N("TransposeDay");
         const size_t nv = s.cs.n();
         const uint32_t *ids = rd.ids[s.lib];
         for (size_t k = 0; k < nv; ++k) {
-          feature_storage_t *base = data.data() + (s.slot[k] * A * segs + j) * R + d * rpd; // + a * stride + t
+          FeatureFloat *base = data.data() + (s.slot[k] * A * segs + j) * R + d * rpd; // + a * stride + t
           for (size_t a0 = 0; a0 < A; a0 += kTransposeBlock) {
             const size_t a1 = std::min(a0 + kTransposeBlock, A);
             for (size_t t = 0; t < rpd; ++t) {
               size_t r = 0;
-              const Reader::DayColumns *dc = source_row(s, b, t, r);
+              const Reader::DayColumns *dc = src_row(s, b, t, r);
               fold_span(col_row(dc, k, r), s.cs.gated() ? col_row(dc, nv, r) : nullptr, s.cs.vts[k], ids, a0, a1, base + t, stride);
             }
           }
@@ -297,7 +297,7 @@ struct TsPlane : SegBatch<TsPlane> {
 
   void clear() {
     // 必须 move 赋空容器: `= {}` 走 initializer_list 重载, 只清元素不还内存
-    data = std::vector<feature_storage_t>{};
+    data = std::vector<FeatureFloat>{};
     A = level = R = segs = n_cols = 0;
   }
 };
@@ -310,10 +310,10 @@ struct CsPlane {
   static constexpr size_t kBlockCols = 16; // IO 一任务读的列数 (暂存 16·T·A·2B)
 
   size_t A = 0, level = 0, R = 0, segs = 0, S = 0, n_cols = 0;
-  std::vector<size_t> slice_t;         // [segs][S] 段内行号 (>= R = 越界, 整片作废); 调用方在 load 前填
-  std::vector<feature_storage_t> data; // [segs][S][n_cols][A]
+  std::vector<size_t> slice_t;    // [segs][S] 段内行号 (>= R = 越界, 整片作废); 调用方在 load 前填
+  std::vector<FeatureFloat> data; // [segs][S][n_cols][A]
 
-  const feature_storage_t *slice(size_t j, size_t s, size_t c) const {
+  const FeatureFloat *slice(size_t j, size_t s, size_t c) const {
     assert(j < segs && s < S && c < n_cols);
     return data.data() + ((j * S + s) * n_cols + c) * A;
   }
@@ -344,7 +344,7 @@ struct CsPlane {
     for (size_t si = 0; si < plan.srcs.size(); ++si)
       for (size_t k0 = 0; k0 < plan.srcs[si].cs.n(); k0 += kBlockCols)
         blks.push_back({si, k0, std::min(k0 + kBlockCols, plan.srcs[si].cs.n())});
-    const auto invalid = std::bit_cast<feature_storage_t>(metacol::kInvalidBits);
+    const auto invalid = std::bit_cast<FeatureFloat>(metacol::kInvalidBits);
     const size_t rpd = level_valid_rows(level), n_blk = blks.size();
     io.tasks(static_cast<int>(bs * n_blk), [&](int task, int tid) {
       if (cancel.load(std::memory_order_relaxed))
@@ -365,13 +365,13 @@ struct CsPlane {
       for (size_t d = 0; d < sp.days; ++d) {
         if (std::none_of(st, st + S, [&](size_t t) { return t < R && t / rpd == d; }))
           continue;
-        load_source(rd, src, sp.day((s0 + j) * sp.days + d), sl.cols, b);
+        load_src(rd, src, sp.day((s0 + j) * sp.days + d), sl.cols, b);
         for (size_t s = 0; s < S; ++s) {
           if (st[s] >= R || st[s] / rpd != d)
             continue;
           size_t r = 0;
-          const Reader::DayColumns *dc = source_row(src, b, st[s] % rpd, r);
-          const feature_storage_t *g = src.cs.gated() ? col_row(dc, bk.k1 - bk.k0, r) : nullptr;
+          const Reader::DayColumns *dc = src_row(src, b, st[s] % rpd, r);
+          const FeatureFloat *g = src.cs.gated() ? col_row(dc, bk.k1 - bk.k0, r) : nullptr;
           for (size_t k = bk.k0; k < bk.k1; ++k)
             fold_span(col_row(dc, k - bk.k0, r), g, src.cs.vts[k], rd.ids[src.lib], 0, A,
                       data.data() + ((j * S + s) * n_cols + src.slot[k]) * A, 1);
@@ -382,7 +382,7 @@ struct CsPlane {
 
   void clear() {
     slice_t = std::vector<size_t>{};
-    data = std::vector<feature_storage_t>{};
+    data = std::vector<FeatureFloat>{};
     A = level = R = segs = S = n_cols = 0;
   }
 };
@@ -392,15 +392,15 @@ struct CsPlane {
 // ============================================================================
 struct RowPlane : SegBatch<RowPlane> {
   size_t A = 0, segs = 0, n_cols = 0;
-  std::vector<size_t> rows, off;       // [n_cols] 列 c 的层有效行数 / 在 data 中的起点
-  std::vector<feature_storage_t> data; // 列 c: [A][segs][rows[c]]
-  std::vector<feature_storage_t> open; // [n_cols][A][segs] 开盘承接值 (前日末行; 不承接 = kInvalidBits)
+  std::vector<size_t> rows, off;  // [n_cols] 列 c 的层有效行数 / 在 data 中的起点
+  std::vector<FeatureFloat> data; // 列 c: [A][segs][rows[c]]
+  std::vector<FeatureFloat> open; // [n_cols][A][segs] 开盘承接值 (前日末行; 不承接 = kInvalidBits)
 
-  const feature_storage_t *series(size_t c, size_t a, size_t j) const {
+  const FeatureFloat *series(size_t c, size_t a, size_t j) const {
     assert(c < n_cols && a < A && j < segs);
     return data.data() + off[c] + (a * segs + j) * rows[c];
   }
-  feature_storage_t carry(size_t c, size_t a, size_t j) const {
+  FeatureFloat carry(size_t c, size_t a, size_t j) const {
     assert(c < n_cols && a < A && j < segs);
     return open[(c * A + a) * segs + j];
   }
@@ -433,7 +433,7 @@ struct RowPlane : SegBatch<RowPlane> {
       IoSlot::Buf &b = sl.src[si];
       {
         TRACE_N("LoadDay");
-        load_source(rd, s, day, s.cs.io, b);
+        load_src(rd, s, day, s.cs.io, b);
       }
       const size_t nv = s.cs.n(), R = level_valid_rows(s.level);
       const uint32_t *ids = rd.ids[s.lib];
@@ -441,7 +441,7 @@ struct RowPlane : SegBatch<RowPlane> {
       for (size_t k = 0; k < nv; ++k) {
         const size_t c = s.slot[k];
         const data::orders::ValidType vt = s.cs.vts[k];
-        feature_storage_t *base = data.data() + off[c] + j * R; // + (a * segs) * R + r
+        FeatureFloat *base = data.data() + off[c] + j * R; // + (a * segs) * R + r
         for (size_t r = 0; r < R; ++r)
           fold_span(col_row(cur, k, r), s.cs.gated() ? col_row(cur, nv, r) : nullptr, vt, ids, 0, A, base + r, segs * R);
         fold_span(col_row(prev, k, R - 1), s.cs.gated() ? col_row(prev, nv, R - 1) : nullptr, vt, ids, 0, A,
@@ -452,7 +452,7 @@ struct RowPlane : SegBatch<RowPlane> {
 
   void clear() {
     rows = off = std::vector<size_t>{};
-    data = open = std::vector<feature_storage_t>{};
+    data = open = std::vector<FeatureFloat>{};
     A = segs = n_cols = 0;
   }
 };

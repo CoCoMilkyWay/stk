@@ -20,7 +20,7 @@ namespace features::store {
 // ============================================================================
 // FEATURE READER — 特征库 (目录 + 池轴期望 + 判废), 单日读委托 store::DayFile::read
 // ============================================================================
-// 时间轴: 落盘形状恒为满 (rows / n_fields), 消费端时间轴一律 level_valid_rows(lvl).
+// 时间轴: 落盘形状恒为满 (rows / n_fields), 消费端时间轴一律 level_valid_rows(level).
 // A / axis_hash = 池 A 轴大小 / 指纹 (PoolAxis, 来自库清单, 见 store/Lib.hpp):
 //   读端构造时带期望池轴 (A + hash), 逐文件精确比对, 不做兼容展宽.
 // 头不符分两类:
@@ -85,10 +85,10 @@ public:
       const auto d = std::find_if(lib.dates.rbegin(), lib.dates.rend(), [&](base::Ymd x) { return has_date(l, x); });
       if (d == lib.dates.rend())
         continue;
-      for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
-        if (!has_level(lib.tier(), lvl))
+      for (size_t level = 0; level < kLevelCount; ++level) {
+        if (!has_level(lib.tier(), level))
           continue;
-        const DayFile::Status st = DayFile::probe(lib_day_file(l, *d, lvl), level_info(lib.tier(), lvl));
+        const DayFile::Status st = DayFile::probe(lib_day_file(l, *d, level), level_info(lib.tier(), level));
         if (st == DayFile::Status::Short || st == DayFile::Status::Format || st == DayFile::Status::Fields) {
           Reader(lib).mark_stale(DayFile::why(st), /*wipe=*/true);
           break;
@@ -114,17 +114,17 @@ public:
     size_t T = 0; // = level_rows(level) (含末尾哨兵行)
     size_t A = 0;
     size_t max_features = 0;
-    std::vector<size_t> fields;          // [n] 字段下标
-    std::vector<feature_storage_t> data; // [n × T × A]
+    std::vector<size_t> fields;     // [n] 字段下标
+    std::vector<FeatureFloat> data; // [n × T × A]
     DayFile::Scratch scratch;
 
     // 第 i 列 [T][A]; 时刻 t 的全资产段 = col(i) + t * A
-    const feature_storage_t *col(size_t i) const {
+    const FeatureFloat *col(size_t i) const {
       assert(i < fields.size());
       return data.data() + i * T * A;
     }
 
-    inline feature_storage_t get(size_t t, size_t i, size_t a) const {
+    inline FeatureFloat get(size_t t, size_t i, size_t a) const {
       assert(t < T && i < fields.size() && a < A);
       return data[(i * T + t) * A + a];
     }

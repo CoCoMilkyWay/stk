@@ -19,7 +19,7 @@ class Reorder {
 public:
   explicit Reorder(const char *id) : id_(ImGui::GetID(id)) {
     Press &p = press();
-    if (p.list == id_ && !ImGui::IsMouseDown(p.button) && !ImGui::IsMouseReleased(p.button)) // 松开那帧本列表没画
+    if (p.list == id_ && !ImGui::IsMouseDown(p.btn) && !ImGui::IsMouseReleased(p.btn)) // 松开那帧本列表没画
       p = {};
   }
 
@@ -55,7 +55,7 @@ public:
       if (to_ >= 0)
         ImGui::GetForegroundDrawList()->AddLine(ImVec2(x0_, y_), ImVec2(x1_, y_), ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f);
     }
-    if (ImGui::IsMouseDown(p.button))
+    if (ImGui::IsMouseDown(p.btn))
       return std::nullopt;
     const int from = p.from;
     p = {};
@@ -70,7 +70,7 @@ private:
   struct Press {
     ImGuiID list = 0;
     int from = -1;
-    ImGuiMouseButton button = ImGuiMouseButton_Left;
+    ImGuiMouseButton btn = ImGuiMouseButton_Left;
     bool movable = false, tap = false;
   };
   static Press &press() {
@@ -79,7 +79,7 @@ private:
   }
   bool moving() const {
     const Press &p = press();
-    return p.list == id_ && p.movable && ImGui::IsMouseDragPastThreshold(p.button);
+    return p.list == id_ && p.movable && ImGui::IsMouseDragPastThreshold(p.btn);
   }
 
   ImGuiID id_;

@@ -56,7 +56,7 @@ struct Sqrt {
 
 // ---- 枚举 + 名字表 (元数据 / GUI) ----
 #define TS_ENUM_ONE(name, label) name,
-enum class TfId : uint8_t { TS_TFS(TS_ENUM_ONE) kCount };
+enum class TfId : uint8_t { TS_TFS(TS_ENUM_ONE) Count };
 #undef TS_ENUM_ONE
 
 #define TS_NAME_ONE(name, label) label,
@@ -76,7 +76,7 @@ inline float apply(TfId tf, float x) {
 #define TS_APPLY_ONE(name, label) TS_RUN_ONE(name, label, apply, x)
     TS_TFS(TS_APPLY_ONE)
 #undef TS_APPLY_ONE
-  case TfId::kCount:
+  case TfId::Count:
     break;
   }
   assert(false && "未知 ts::TfId");
@@ -87,7 +87,7 @@ inline float raw(TfId tf, float y) {
 #define TS_RAW_ONE(name, label) TS_RUN_ONE(name, label, raw, y)
     TS_TFS(TS_RAW_ONE)
 #undef TS_RAW_ONE
-  case TfId::kCount:
+  case TfId::Count:
     break;
   }
   assert(false && "未知 ts::TfId");

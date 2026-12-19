@@ -110,12 +110,12 @@ std::optional<float> PortfolioItem::cap() const {
   return hs ? std::optional<float>(stat->buf_of(*hs).hold[e.m][e.n]) : std::nullopt;
 }
 
-std::optional<factor::stat::Pnl> PortfolioItem::pnl(const rule::Fee &fee, rule::AmtId amt) const {
+std::optional<factor::stat::Pnl> PortfolioItem::pnl(const rule::Fee &fee, rule::AmountId amount) const {
   const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
   if (!hs)
     return std::nullopt;
   const BufStat &b = stat->buf_of(*hs);
-  return factor::stat::pnl(*hs, factor::stat::per_period(*hs, b.ret[e.m][e.n]), b.flow[e.m][e.n], amt, fee);
+  return factor::stat::pnl(*hs, factor::stat::per_period(*hs, b.ret[e.m][e.n]), b.flow[e.m][e.n], amount, fee);
 }
 
 } // namespace alpha::engine

@@ -79,19 +79,19 @@ private:
   void scan(std::time_t now);                                                                            // 到点的 (品种, 级) 入队 (不在队 / 在取的), 唤醒 K 线程
   void mark(size_t k, uint32_t t) { since_[k] = since_[k] ? std::min(since_[k], t) : t, dirty_ = true; } // 品种 k 的根 / 暂根自 t 起变了
   // 改 k_[k][l] 的唯一入口 (⇄ A 股的 touch): got (t 升序) 并入; 变了的根落盘, 记变了的级与最早 t, 记脏
-  void touch(size_t k, Lvl l, std::span<const LvlBar> got);
+  void touch(size_t k, Lvl l, std::span<const LevelBar> got);
   void take(const std::vector<data::api::sina::Tick> &ts);                      // 快照并入 (暂根 / 昨收)
   void take(size_t k, Lvl l, const std::vector<data::api::sina::FutBar> &bars); // 品种 k 取到的级 l K 并入 (没补上的断链先交给粗一级)
   void relay(size_t k, Lvl l, uint32_t g);                                      // 断链待补起点 g 交给 k 比 l 粗的下一分钟级 (无则日 K 兜): gap_ + seen.bin 一格
   void stamp(size_t k, Lvl l, std::time_t t);                                   // 记 (k, l) 末次取到 t、清其待补: fetched_ / gap_ + seen.bin 两格 (该次的根落盘之后)
   void load();                                                                  // 盘上件 → k_ / fetched_, seen.bin 码表同本次即就地映射, 否则按本次品种表重写并映射 (构造时)
-  void store(size_t k, Lvl l, std::span<const LvlBar> changed, bool fresh);     // k_[k][l] 变了的根 → 盘上件 (追加; fresh = 并入前为空: 整份写)
+  void store(size_t k, Lvl l, std::span<const LevelBar> changed, bool fresh);   // k_[k][l] 变了的根 → 盘上件 (追加; fresh = 并入前为空: 整份写)
 
   base::DirLock own_; // 盘上目录 (构造即独占)
   // 以下 mu_ (骨架的; dirty_ = 上次发布后以下任一有变)
   std::array<std::array<KLine, kLvls>, kForeigns> k_;               // [品种][级]
   std::array<std::array<bool, kLvls>, kForeigns> changed_{};        // [品种][级] 上次发布后变了
-  std::array<LvlBar, kForeigns> tick_{};                            // ForeignView::tick
+  std::array<LevelBar, kForeigns> tick_{};                          // ForeignView::tick
   std::array<float, kForeigns> ref_{};                              // ForeignView::ref (末快照的昨收; 快照时刻陈旧也记)
   std::array<uint32_t, kForeigns> since_{};                         // [品种] 上次发布后变了的根 / 暂根的最早 t (0 = 没变): 近日窗受波及的日重合
   base::Ymd win_ = 0;                                               // 上次发布的近日窗末日 (换日即待发布)

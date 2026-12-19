@@ -11,16 +11,16 @@ namespace data::orders {
 namespace {
 
 // 全 uint32 排列, 没有填充, 结构体整块读写. 字段顺序即盘上顺序; 账目即
-// DayRecord 原样.
+// DayRec 原样.
 struct DayFileHeader {
   static constexpr uint32_t kMagic = 0x544F324C; // 'L','2','O','T' 小端
 
   uint32_t magic;
   uint32_t header_size; // = sizeof(DayFileHeader)
   uint32_t n_entries;
-  DayRecord rec;
+  DayRec rec;
 };
-static_assert(sizeof(DayFileHeader) == 4 * 3 + sizeof(DayRecord), "日文件头必须定宽无填充");
+static_assert(sizeof(DayFileHeader) == 4 * 3 + sizeof(DayRec), "日文件头必须定宽无填充");
 
 // 偏移首尾相接的一串帧并成一段整块读写, 一段最多这么大
 constexpr size_t kRunCap = size_t(16) << 20;
@@ -131,7 +131,7 @@ const DayIndex &DayReader::index() {
 
 FrameView DayReader::get(const FrameRef &ref, FrameDecoder &dec) {
   assert(!ref.empty() && "DayReader::get: 空格子没有帧");
-  char *const bytes = dec.frame_buffer(ref.size);
+  char *const bytes = dec.frame_buf(ref.size);
   const size_t got = base::file_pread(fd_, bytes, ref.size, ref.offset);
   assert(got == ref.size && "DayReader::get: 帧越过日文件末尾 (目录与文件不符)");
   (void)got;
@@ -234,13 +234,13 @@ void DayWriter::commit(DayIndex index) {
 // ============================================================================
 
 Catalog::Catalog(std::vector<base::Ymd> days_, size_t width_)
-    : days(std::move(days_)), records(days.size()), width(width_), frames(days.size() * width_) {}
+    : days(std::move(days_)), recs(days.size()), width(width_), frames(days.size() * width_) {}
 
 void Catalog::fill_day(size_t didx) {
   assert(didx < days.size() && "Catalog::fill_day: 行越界");
   DayReader reader(days[didx]);
   const DayIndex &index = reader.index();
-  records[didx] = index.rec;
+  recs[didx] = index.rec;
   FrameRef *row = frames.data() + didx * width;
   for (const FrameRef &ref : index.refs) { // 帧与墓碑都进格子; 目录里没有的保持缺席
     assert(ref.asset_id < width && "日文件目录里的 A 轴下标超出帧目录宽度");
@@ -257,7 +257,7 @@ Catalog Catalog::slice(std::span<const base::Ymd> dates_, std::span<const uint32
     const size_t src = day_idx(out.days[d]);
     if (src == days.size())
       continue;
-    out.records[d] = records[src];
+    out.recs[d] = recs[src];
     FrameRef *row = out.frames.data() + d * out.width;
     for (size_t c = 0; c < ids.size(); ++c)
       row[c] = at(src, ids[c]);

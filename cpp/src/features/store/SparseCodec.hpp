@@ -33,8 +33,8 @@ public:
   }
 
   // col 不改写. 返回实际载荷字节数
-  static size_t encode(void *col, size_t T, size_t A, bool delta, void *dst, size_t dst_capacity) {
-    assert(dst_capacity >= bound(T * A));
+  static size_t encode(void *col, size_t T, size_t A, bool delta, void *dst, size_t dst_cap) {
+    assert(dst_cap >= bound(T * A));
     return delta ? encode_<true>(static_cast<const uint16_t *>(col), T * A, A, dst)
                  : encode_<false>(static_cast<const uint16_t *>(col), T * A, A, dst);
   }

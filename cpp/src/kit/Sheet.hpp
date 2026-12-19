@@ -195,22 +195,22 @@ inline SheetKey cell_key(const SheetCell &c) { return {c.key, c.text.s}; }
 struct SheetFlat {
   bool operator()(const auto &) const { return false; }
 };
-// 表头排序 (各表同一入口): order (表行, 元素 t 任意) 先按组 grp(t) 升序 (组序不随表头, 原序下照样分组; 不分组 = SheetFlat),
+// 表头排序 (各表同一入口): order (表行, 元素 t 任意) 先按组 group(t) 升序 (组序不随表头, 原序下照样分组; 不分组 = SheetFlat),
 //   组内按键 key(t) (→ SheetKey) 稳定重排 (原序不取键, 保 order 原有的序); 组与键每行只取一次
-template <class R, class Key, class Grp = SheetFlat>
-void sheet_order(R &order, const SheetSort &s, const Key &key, const Grp &grp = {}) {
+template <class R, class Key, class Group = SheetFlat>
+void sheet_order(R &order, const SheetSort &s, const Key &key, const Group &group = {}) {
   using T = std::ranges::range_value_t<R>;
-  if (s.col < 0 && std::is_same_v<Grp, SheetFlat>)
+  if (s.col < 0 && std::is_same_v<Group, SheetFlat>)
     return;
   struct Item {
-    std::decay_t<std::invoke_result_t<const Grp &, const T &>> g;
+    std::decay_t<std::invoke_result_t<const Group &, const T &>> g;
     SheetKey k;
     T t;
   };
   std::vector<Item> v;
   v.reserve(std::ranges::size(order));
   for (const T &t : order)
-    v.push_back({grp(t), s.col < 0 ? SheetKey(0.0) : SheetKey(key(t)), t});
+    v.push_back({group(t), s.col < 0 ? SheetKey(0.0) : SheetKey(key(t)), t});
   std::ranges::stable_sort(v, [&](const Item &a, const Item &b) { return a.g != b.g ? a.g < b.g : a.k.before(b.k, s.desc); });
   auto it = std::ranges::begin(order);
   for (Item &e : v)

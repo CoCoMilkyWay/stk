@@ -17,33 +17,33 @@ namespace flows = live::flows;
 using flows::kShare;
 using flows::moves;
 
-// 一行 (所动的账 m) 的外部进出: 银证转账 = 发生金额, 担保品划入 = 股 × 计价 px() (只在要时求); 其余 0
-template <class Px>
-double flow_of(const CashFlow &r, uint8_t m, Px &&px) {
-  return (m & flows::kBank) ? r.amount : (m & flows::kPledge) ? r.qty * px()
+// 一行 (所动的账 m) 的外部进出: 银证转账 = 发生金额, 担保品划入 = 股 × 计价 price() (只在要时求); 其余 0
+template <class Price>
+double flow_of(const CashFlow &r, uint8_t m, Price &&price) {
+  return (m & flows::kBank) ? r.amount : (m & flows::kPledge) ? r.qty * price()
                                                               : 0;
 }
 
-std::optional<double> close_on(const Closes &px, const std::string &code, base::Ymd d) {
-  const auto c = px.find(code);
-  if (c == px.end())
+std::optional<double> close_on(const Closes &price, const std::string &code, base::Ymd d) {
+  const auto c = price.find(code);
+  if (c == price.end())
     return std::nullopt;
   const auto it = c->second.find(d);
   return it == c->second.end() ? std::nullopt : std::optional<double>(it->second);
 }
 
-// px 里全无收盘的证券在 days 上的估价: 各日成交按股数加权的均价 + 券商现价为观测点, 相邻两点间按自然日线性插值, 末点之后持平, 首点之前无
-Closes marks(const std::vector<CashFlow> &rows, const std::vector<base::Ymd> &days, const Closes &px, const Spot &spot) {
+// price 里全无收盘的证券在 days 上的估价: 各日成交按股数加权的均价 + 券商现价为观测点, 相邻两点间按自然日线性插值, 末点之后持平, 首点之前无
+Closes marks(const std::vector<CashFlow> &rows, const std::vector<base::Ymd> &days, const Closes &price, const Spot &spot) {
   std::map<std::string, std::map<base::Ymd, std::pair<double, double>>> obs; // 代码 → 日 → (Σ 股 × 价, Σ 股)
   for (const CashFlow &r : rows)
-    if ((moves(r) & flows::kHold) && r.price > 0 && r.qty != 0 && !px.contains(r.code)) {
+    if ((moves(r) & flows::kHold) && r.price > 0 && r.qty != 0 && !price.contains(r.code)) {
       auto &[v, q] = obs[r.code][r.date];
       v += std::fabs(r.qty) * r.price, q += std::fabs(r.qty);
     }
   for (auto &[code, o] : obs)
-    if (const auto it = spot.px.find(code); it != spot.px.end() && it->second > 0 && spot.date > o.rbegin()->first)
+    if (const auto it = spot.price.find(code); it != spot.price.end() && it->second > 0 && spot.date > o.rbegin()->first)
       o[spot.date] = {it->second, 1};
-  const auto avg = [](const auto &o) { return o.second.first / o.second.second; };
+  const auto mean = [](const auto &o) { return o.second.first / o.second.second; };
   Closes out;
   for (const auto &[code, o] : obs) {
     std::map<base::Ymd, double> &m = out[code];
@@ -55,12 +55,12 @@ Closes marks(const std::vector<CashFlow> &rows, const std::vector<base::Ymd> &da
         ++at;
       const auto nx = std::next(at);
       if (nx == o.end()) {
-        m[d] = avg(*at);
+        m[d] = mean(*at);
         continue;
       }
       const double w = static_cast<double>((base::to_days(d) - base::to_days(at->first)).count()) /
                        static_cast<double>((base::to_days(nx->first) - base::to_days(at->first)).count());
-      m[d] = avg(*at) + (avg(*nx) - avg(*at)) * w;
+      m[d] = mean(*at) + (mean(*nx) - mean(*at)) * w;
     }
   }
   return out;
@@ -92,23 +92,23 @@ void intraday(const Day &d, double nav0, double idx0, std::span<const Trade> tra
         out[s] += h.qty * (p[s] - p.back());
     }
   for (const Trade &t : trades) {
-    assert(t.slot >= 0 && t.qty != 0 && t.px > 0);
+    assert(t.slot >= 0 && t.qty != 0 && t.price > 0);
     const std::span<const float> p = path(t.code);
     assert(p.empty() || p.size() == out.size());
     for (size_t s = 0; s < out.size() && static_cast<int>(s) < t.slot; ++s)
-      out[s] -= t.cash + t.qty * (p.empty() ? t.px : p[s]);
+      out[s] -= t.cash + t.qty * (p.empty() ? t.price : p[s]);
   }
   for (double &x : out)
     x = idx0 * growth(nav0, x, d.flow);
 }
 
-std::vector<Day> replay(const std::vector<CashFlow> &rows, double rate, const std::vector<base::Ymd> &days, const Closes &px, const Spot &spot) {
+std::vector<Day> replay(const std::vector<CashFlow> &rows, double rate, const std::vector<base::Ymd> &days, const Closes &price, const Spot &spot) {
   std::vector<Day> out;
   if (rows.empty())
     return out;
-  const Closes mk = marks(rows, days, px, spot);
+  const Closes mk = marks(rows, days, price, spot);
   const auto price_on = [&](const std::string &code, base::Ymd d) {
-    const std::optional<double> c = close_on(px, code, d);
+    const std::optional<double> c = close_on(price, code, d);
     return c ? c : close_on(mk, code, d);
   };
   std::map<std::string, double> hold;

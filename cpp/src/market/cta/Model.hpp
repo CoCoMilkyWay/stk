@@ -458,7 +458,7 @@ struct Ease {
 // 档线快照 (持久, 各根共用): 一组 = 各份 (Cuts::units) 的类别 + 一条档线; 档线变了 / 换类别 / 换状态的根才压一组, 其余根沿用
 //   减仓线: 随预期 = 中线 − 系数 · h + 消化余量 (h 逐根过渡), 锁定 = 记价; 跟随线记价
 struct Rungs {
-  std::vector<float> px;     // [组][份] 系数 (随预期的减仓线) / 价 (锁定的减仓线 / 跟随线)
+  std::vector<float> price;  // [组][份] 系数 (随预期的减仓线) / 价 (锁定的减仓线 / 跟随线)
   std::vector<uint8_t> type; // [组][份] 类别
   std::vector<Ease> ez;      // [组][份] 跳空消化 (随预期的减仓线)
   std::vector<uint8_t> lock; // [组][份] 1 = 减仓线锁定 (记价)
@@ -490,7 +490,7 @@ struct Cuts {
     const size_t U = static_cast<size_t>(units), g = snap[i], b = g * U;
     for (size_t j = 0; j < U; ++j) {
       const uint8_t k = rungs.type[b + j];
-      f(static_cast<int>(j), k == kReduce && !rungs.lock[b + j] ? mid[i] - s * (rungs.px[b + j] * h[i] - static_cast<float>(rungs.ez[b + j].at(i))) : rungs.px[b + j], k);
+      f(static_cast<int>(j), k == kReduce && !rungs.lock[b + j] ? mid[i] - s * (rungs.price[b + j] * h[i] - static_cast<float>(rungs.ez[b + j].at(i))) : rungs.price[b + j], k);
     }
   }
 };
@@ -660,7 +660,7 @@ struct Ladder : Ctx {
     if (moved) {
       for (size_t j = 0; j < U; ++j) {
         const bool rides = type[j] == kReduce && !lk[j]; // 随预期
-        rungs.type.push_back(type[j]), rungs.px.push_back(static_cast<float>(rides ? static_cast<double>(j) : s * b[j])), rungs.ez.push_back(ez[j]), rungs.lock.push_back(!rides);
+        rungs.type.push_back(type[j]), rungs.price.push_back(static_cast<float>(rides ? static_cast<double>(j) : s * b[j])), rungs.ez.push_back(ez[j]), rungs.lock.push_back(!rides);
       }
       cur = static_cast<uint32_t>(rungs.type.size() / U - 1);
     }

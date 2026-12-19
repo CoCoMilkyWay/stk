@@ -32,14 +32,14 @@ alpha::engine::FactorLevelId level_id(int level) {
 // =============================================================================
 // Opened: 作用域在该层开放的叶与算子
 // =============================================================================
-Src src_of(const alpha::engine::FeatCol &c) { return c.tier == features::TierId::Lob ? Src::Lob : Src::Bar; }
+Src src_of(const alpha::engine::FeatureCol &c) { return c.tier == features::TierId::Lob ? Src::Lob : Src::Bar; }
 
 Opened Opened::of(const alpha::engine::FeatureTable &ft, const Scope &sc, bool has_lob) {
   Opened o{.lob_open = sc.lob, .has_lob = has_lob};
   const Open &pick = sc.leaves_of(alpha::engine::factor_level(ft.lv).name);
   o.leaves.assign(ft.x.leaves.size(), 0);
   for (size_t i = 0; i < ft.x.leaves.size(); ++i) {
-    const alpha::engine::FeatCol &l = ft.x.leaves[i];
+    const alpha::engine::FeatureCol &l = ft.x.leaves[i];
     if (l.allowed && sc.has(src_of(l)) && (src_of(l) != Src::Lob || has_lob) && pick.has(l.code))
       o.leaves[i] = 1;
   }
@@ -52,7 +52,7 @@ Opened Opened::of(const alpha::engine::FeatureTable &ft, const Scope &sc, bool h
 bool Opened::has(const alpha::engine::FeatureTable &ft, const fx::Node &n) const {
   if (n.target)
     return true;
-  return n.op >= 0 ? ops[static_cast<size_t>(n.op)] != 0 : leaves[ft.x.index.at(n.feat)] != 0;
+  return n.op >= 0 ? ops[static_cast<size_t>(n.op)] != 0 : leaves[ft.x.index.at(n.feature)] != 0;
 }
 
 bool Opened::all_open(const alpha::engine::FeatureTable &ft, const fx::Expr &e) const {
@@ -65,7 +65,7 @@ std::string Opened::closed_err(const alpha::engine::FeatureTable &ft, const fx::
   for (const fx::Node &x : e.nodes) {
     if (has(ft, x))
       continue;
-    const std::string_view name = x.op >= 0 ? std::string_view(fx::kOps[x.op].name) : std::string_view(x.feat);
+    const std::string_view name = x.op >= 0 ? std::string_view(fx::kOps[x.op].name) : std::string_view(x.feature);
     if (std::ranges::contains(seen, name))
       continue;
     seen.push_back(name);
@@ -173,7 +173,7 @@ bool gpu() { return factor::gpu::available(); }
 
 bool ready(const state::SharedData &data, const Scope &sc, bool gpu) {
   alpha::engine::FactorScope probe;
-  return alpha::engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
+  return alpha::engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
 }
 std::string hold_miss(const state::SharedData &data, const Scope &sc) {
   const std::vector<Choice> hs = holds(data, sc.level);
@@ -186,7 +186,7 @@ std::string hold_miss(const state::SharedData &data, const Scope &sc) {
 std::string open_miss(const state::SharedData &data, const Scope &sc) {
   const std::shared_ptr<const alpha::engine::FeatureTable> ft = table(data, sc.level);
   const Opened o = Opened::of(*ft, sc, false);
-  const size_t grid = alpha::engine::factor_level(ft->lv).lvl;
+  const size_t grid = alpha::engine::factor_level(ft->lv).level;
   bool own = false;
   for (size_t i = 0; i < o.leaves.size(); ++i)
     own = own || (o.leaves[i] && ft->x.leaves[i].level == grid);

@@ -130,7 +130,7 @@ bool stream_archive_files(const std::string &archive_path,
   };
 
   // 单个缓冲复用: 回调就地把字节解析成结构体, 不需要同时持有多个文件
-  std::vector<char> buffer(max_size);
+  std::vector<char> buf(max_size);
 
   for (std::size_t i = 0; i < paths.size(); ++i) {
     if (cancel.load()) {
@@ -140,7 +140,7 @@ bool stream_archive_files(const std::string &archive_path,
     }
     std::size_t got = 0;
     while (got < sizes[i]) {
-      const std::size_t n = std::fread(buffer.data() + got, 1, sizes[i] - got, pipe);
+      const std::size_t n = std::fread(buf.data() + got, 1, sizes[i] - got, pipe);
       if (n == 0)
         break;
       got += n;
@@ -152,7 +152,7 @@ bool stream_archive_files(const std::string &archive_path,
       cleanup_list();
       return false;
     }
-    on_file(i, buffer.data(), got);
+    on_file(i, buf.data(), got);
   }
 
   // 流应当恰好读完 — 多出字节说明尺寸表与实际不符

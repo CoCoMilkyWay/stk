@@ -70,13 +70,13 @@ const Kernel &kernel(int op) {
 #define G_ALL(Name) Kernel{&cs::Name::scratch, &cs::Name::run, true}
 #define G_GROUP G_ALL
 #define G_ROW(Name, c_name, ar, t, a, kern, kdom, in_dom, out_dom, op_tex, note) G_##a(Name),
-  static const Kernel tbl[] = {OP_ALL(G_ROW)};
+  static const Kernel table[] = {OP_ALL(G_ROW)};
 #undef G_ROW
 #undef G_GROUP
 #undef G_ALL
 #undef G_SELF
-  assert(op >= 0 && op < static_cast<int>(sizeof(tbl) / sizeof(tbl[0])));
-  return tbl[op];
+  assert(op >= 0 && op < static_cast<int>(sizeof(table) / sizeof(table[0])));
+  return table[op];
 }
 
 // 只有要计时才夹事件并同步: 搜索路径 (kernel_ms = nullptr) 整条 DAG 异步排队, 不逐算子做 CPU↔GPU 往返

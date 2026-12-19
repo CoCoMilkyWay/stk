@@ -39,13 +39,13 @@ void minute_bind(features::store::Reader::DayColumns &mc, size_t A) { mc.bind(A,
 void read_row(const features::store::Reader &rd, base::Ymd d, features::store::Reader::DayColumns &dc, Row &r) {
   rd.read(d, dc);
   const size_t A = dc.A;
-  for (std::vector<float> &v : r.px)
+  for (std::vector<float> &v : r.price)
     v.resize(A);
   r.amount.resize(A), r.pre.resize(A), r.trade.resize(A);
   for (size_t a = 0; a < A; ++a) {
     r.trade[a] = val(dc, 0, features::pool::kColTs, a) > 0.5f;
     for (size_t j = 0; j < 4; ++j)
-      r.px[j][a] = val(dc, 0, features::pool::kColOpen + j, a);
+      r.price[j][a] = val(dc, 0, features::pool::kColOpen + j, a);
     r.amount[a] = std::expm1(val(dc, 0, features::pool::kColAmount, a));
     r.pre[a] = val(dc, 0, features::pool::kColPre, a);
   }
@@ -59,7 +59,7 @@ const Bars &MinuteBlock::of(const features::store::Reader::DayColumns &mc, size_
     const size_t n = std::min(kWidth, mc.A - a0_);
     for (size_t j = 0; j < n; ++j)
       bars_[j].has.reset();
-    const features::feature_storage_t *col[features::kKCols];
+    const features::FeatureFloat *col[features::kKCols];
     for (size_t i = 0; i < features::kKCols; ++i)
       col[i] = mc.col(i);
     const auto v = [&](size_t i, size_t o) {
@@ -100,19 +100,19 @@ void bars_of(const features::bar::Bar1m *m, Bars &b) {
 }
 
 Leg LibDay::leg(size_t j, Cell &c, Bars &) const {
-  const float x = cur.px[3][j];
-  c = cell(cur.px[0][j], cur.px[1][j], cur.px[2][j], x, cur.amount[j]);
+  const float x = cur.price[3][j];
+  c = cell(cur.price[0][j], cur.price[1][j], cur.price[2][j], x, cur.amount[j]);
   return {prev.pre[j], traded_row(cur, j) ? &c : nullptr, &mb.of(mc, j)};
 }
 
 Leg FundDay::leg(size_t j, Cell &, Bars &b) const {
-  const Candle &c = px[j];
+  const Candle &c = price[j];
   bars_of(bd.asset(j), b);
   return {c.ref, traded(c) ? &c : nullptr, &b};
 }
 
 Leg SinaDay::leg(size_t j, Cell &, Bars &) const {
-  const Candle &c = px[j];
+  const Candle &c = price[j];
   return {c.ref, traded(c) ? &c : nullptr, &bars[j]};
 }
 

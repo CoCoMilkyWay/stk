@@ -138,7 +138,6 @@ inline const std::vector<float> &sorted_of(std::vector<float> &buf, const float 
 }
 
 // 组 id: 格无效 → −1 (不参与); 有效但为负 (未知行业) → kNoGroup (无组, 以全池为组, 槽号 = G)
-inline constexpr int kNoGroup = -2;
 inline int gid(const float *v, const uint8_t *m, int i) {
   if (!m[i])
     return -1;
@@ -323,28 +322,28 @@ struct CsGroupRank { // 组内精确 pct rank (样本 = 本组池成员)
   CS_SIG {
     CS_ROW;
     const int G = detail::max_gid(yv, ym, A) + 1;
-    if (grp_.size() < static_cast<size_t>(G))
-      grp_.resize(static_cast<size_t>(G));
+    if (group_.size() < static_cast<size_t>(G))
+      group_.resize(static_cast<size_t>(G));
     for (int q = 0; q < G; ++q)
-      grp_[q].clear();
+      group_[q].clear();
     for (int i = 0; i < A; ++i) {
       const int q = detail::gid(yv, ym, i);
       if (q >= 0 && xm[i] && g[i])
-        grp_[q].push_back(xv[i]);
+        group_[q].push_back(xv[i]);
     }
     for (int q = 0; q < G; ++q)
-      std::sort(grp_[q].begin(), grp_[q].end());
+      std::sort(group_[q].begin(), group_[q].end());
     const auto &all = detail::sorted_of(buf_, xv, xm, g, A); // 全池 (回退; 含无组的池成员)
     for (int i = 0; i < A; ++i) {                            // 无组 / 组空 → 全池; 全池也空 → 0.5
       const int q = detail::gid(yv, ym, i);
       const bool ok = q != -1 && xm[i];
-      const float v = !ok ? 0.f : detail::exact_pct(q >= 0 && !grp_[q].empty() ? grp_[q] : all, xv[i]);
+      const float v = !ok ? 0.f : detail::exact_pct(q >= 0 && !group_[q].empty() ? group_[q] : all, xv[i]);
       detail::put(ov, om, i, mk(v, ok));
     }
   }
 
 private:
-  std::vector<std::vector<float>> grp_; // [组] 升序的池成员
+  std::vector<std::vector<float>> group_; // [组] 升序的池成员
   std::vector<float> buf_;
 };
 

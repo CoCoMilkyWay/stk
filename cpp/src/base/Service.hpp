@@ -117,34 +117,34 @@ private:
   bool running_ = false, stop_ = false;
 };
 
-// ---- 整件发布 = Published + shared_ptr result (服务自身, 或一服务多路时各路一份 Latest<T>) ----
+// ---- 整件发布 = Published + shared_ptr res (服务自身, 或一服务多路时各路一份 Latest<T>) ----
 template <class T>
 struct Latest : Published {
-  std::shared_ptr<const T> result; // 空 = 未发布; 新的到了整体换, 在途时旧的照留
+  std::shared_ptr<const T> res; // 空 = 未发布; 新的到了整体换, 在途时旧的照留
   void post(std::shared_ptr<const T> r) {
-    edit([&] { result = std::move(r); });
+    edit([&] { res = std::move(r); });
   }
 };
 
 // ---- GUI 侧两件 ----
 // 最新发布: 持锁拷 shared_ptr 即放锁 (不拷内容)
-template <class Svc>
-auto latest(Svc &svc) {
-  std::lock_guard<std::mutex> lock(svc.mutex);
-  return svc.result;
+template <class Service>
+auto latest(Service &service) {
+  std::lock_guard<std::mutex> lock(service.mutex);
+  return service.res;
 }
 // 上次发出的请求: 内容 (除 gen) 变或从未发过才发, gen +1 (结果的 gen 对上 = 是它的)
 template <class Req>
 struct Sent {
   Req req{};
-  template <class Svc>
-  void send(Svc &svc, Req r) {
+  template <class Service>
+  void send(Service &service, Req r) {
     r.gen = req.gen;
     if (req.gen && r == req)
       return;
     r.gen = req.gen + 1;
     req = r;
-    svc.request(std::move(r));
+    service.request(std::move(r));
   }
 };
 

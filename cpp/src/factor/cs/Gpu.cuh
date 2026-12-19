@@ -14,12 +14,12 @@
 //     · 一整行 5000 float = 20 KB, 多趟重扫全部命中 L2 (3 MB), 所以直接重读 global,
 //       不把行缓进 shared: 二元/三元算子缓 x+y+掩码就要 50 KB, 放不下 48 KB.
 //   【归约】cub::BlockReduce (float), 自带 warp shfl.
-//     计数用 float 归约: cnt ≤ 2²⁴ 内 float 表示精确, 省一套 TempStorage.
+//     计数用 float 归约: n ≤ 2²⁴ 内 float 表示精确, 省一套 TempStorage.
 //   【两遍】高阶矩一律两遍: 第一趟求 μ, 第二趟在 (x−μ) 上求 M2/Cxy (不用 Σx² 单遍式).
 //   【序统计】全族精确 (契约【序统计】), 同一套片上排序: 池内保序键 cub::BlockRadixSort (A ≤ kMaxA) →
 //     秩 = 每格二分 less / eq (CsRank / CsNormRank / CsBucket / CsLinRank* 的元), 分位 = 排好的第 q_rank 个键 (CsQuantile / CsWinsor);
 //     组秩 = 再排一次 (组 id, 全池名次) 复合键, 组段内二分 (CsGroupRank).
-//   【GROUP】shared 累加槽 kGrpCap = 1024 组 (行业约 30), 无 global atomic 争用; 组极值用保序整数编码 atomicMin/Max.
+//   【GROUP】shared 累加槽 kGroupCap = 1024 组 (行业约 30), 无 global atomic 争用; 组极值用保序整数编码 atomicMin/Max.
 //   【池 gm】样本集 = gm ∧ 有效 (契约【截面池 g】); 输出 = 池内统计量作用于每个有效 x, 不看 gm.
 //     GROUP: 组无池成员 → 全池统计量 (CsGroupMean 用 bsum 顺手得全池和; CsGroupRank 用首趟排好的全池名次).
 //   退化 → 契约第 6 条中性值 (select 一支); 掩码: 广播型恒真, 相对型 = 该资产输入格有效.
@@ -75,12 +75,12 @@ __device__ __forceinline__ float log_ratio(float x, float y) {
   const float l = logf(fmaxf(x, 1e-30f)) - logf(fmaxf(y, 1e-30f));
   return px && py ? fminf(fmaxf(l, -kLogCap), kLogCap) : (py ? -kLogCap : (px ? kLogCap : 0.f));
 }
-// 并列均秩的 pct rank: (avg_rank − 1)/(m − 1), m ≤ 1 → 0.5
+// 并列均秩的 pct rank: (mean_rank − 1)/(m − 1), m ≤ 1 → 0.5
 __device__ __forceinline__ float pct_of(int less, int eq, int m) {
   if (m <= 1)
     return 0.5f;
-  const double avg = static_cast<double>(less) + (static_cast<double>(eq) + 1.0) * 0.5;
-  return static_cast<float>((avg - 1.0) / static_cast<double>(m - 1));
+  const double mean = static_cast<double>(less) + (static_cast<double>(eq) + 1.0) * 0.5;
+  return static_cast<float>((mean - 1.0) / static_cast<double>(m - 1));
 }
 // 出口 = Contract::mk(): 无效或非有限 (溢出) → {0, 0}
 __device__ __forceinline__ void store(float *ov, uint8_t *om, int i, float v, bool m) {
@@ -105,10 +105,10 @@ using factor::gpu::DVal;
 using factor::gpu::hmax;
 using factor::gpu::hmin;
 
-inline constexpr int kCB = 512;           // 一行一 block 的线程数 (见头注释: 每 SM 驻 2 块)
-inline constexpr int kGrpCap = kMaxGroup; // shared 分组槽上限 = 契约的组 id 上限 (三后端同一数). 行业分组约 30;
-                                          // 超过即 device assert 失败 —— 退化成 global atomic 需要
-                                          // T×G×8B 的 workspace (G=4096 时 629 MB), 不如早炸
+inline constexpr int kCB = 512;             // 一行一 block 的线程数 (见头注释: 每 SM 驻 2 块)
+inline constexpr int kGroupCap = kMaxGroup; // shared 分组槽上限 = 契约的组 id 上限 (三后端同一数). 行业分组约 30;
+                                            // 超过即 device assert 失败 —— 退化成 global atomic 需要
+                                            // T×G×8B 的 workspace (G=4096 时 629 MB), 不如早炸
 
 namespace k {
 
@@ -126,10 +126,10 @@ struct MaxOp {
 // (512 线程 × 2 块/SM = 42 KB ≤ 64 KB, 不构成占用率瓶颈)
 struct Sh {
   typename BR::TempStorage red;
-  float gsx[kGrpCap + 1], gsy[kGrpCap + 1]; // 分组累加槽; 末槽 kGrpCap = 无组 (组 id 有效但为负)
-  int gcn[kGrpCap + 1];
-  int gmn[kGrpCap + 1], gmx[kGrpCap + 1]; // 分组极值 (有序整数编码: GroupResid 的 y)
-  float bc;                               // 广播槽
+  float gsx[kGroupCap + 1], gsy[kGroupCap + 1]; // 分组累加槽; 末槽 kGroupCap = 无组 (组 id 有效但为负)
+  int gcn[kGroupCap + 1];
+  int gmn[kGroupCap + 1], gmx[kGroupCap + 1]; // 分组极值 (有序整数编码: GroupResid 的 y)
+  float bc;                                   // 广播槽
 };
 
 // float → 保序 int 编码 (a < b ⟺ ord(a) < ord(b)); ±0 先归一为 +0, 与 host 的 fmin/fmax 判等一致
@@ -175,7 +175,7 @@ __device__ inline float bmax(SH &sh, float v) {
 
 // ---- 一/二元的截面矩 (两遍: 先 μ 与极值, 再在 (x−μ) 上求 M2 / Cxy); 极值给全并列判据 ----
 struct RowStat {
-  int cnt;
+  int n;
   float mx, my, M2x, M2y, Cxy;
   float lox, hix, loy, hiy;
   __device__ bool sx() const { return dev::spread(lox, hix); }
@@ -198,9 +198,9 @@ __device__ inline void row_stats(Sh &sh, const float *xv, const uint8_t *xm, con
     ly = g ? fminf(ly, y) : ly;
     hy = g ? fmaxf(hy, y) : hy;
   }
-  st.cnt = static_cast<int>(bsum(sh, static_cast<float>(c)));
+  st.n = static_cast<int>(bsum(sh, static_cast<float>(c)));
   const float tx = bsum(sh, sx);
-  const float fn = static_cast<float>(max(st.cnt, 1));
+  const float fn = static_cast<float>(max(st.n, 1));
   st.mx = tx / fn;
   st.lox = bmin(sh, lx);
   st.hix = bmax(sh, hx);
@@ -231,9 +231,8 @@ __device__ inline void row_stats(Sh &sh, const float *xv, const uint8_t *xm, con
 }
 
 // ---- 分组 id ----
-// 组 id: 格无效 → −1 (不参与); 有效但为负 (未知行业) → kNoGroup (无组, 以全池为组, 槽号 = kGrpCap); 与 host 的 gid / slot 同义
-inline constexpr int kNoGroup = -2;
-__device__ __forceinline__ int slot(int g) { return g >= 0 ? g : kGrpCap; } // 调用方保证 g != −1
+// 组 id: 格无效 → −1 (不参与); 有效但为负 (未知行业) → kNoGroup (无组, 以全池为组, 槽号 = kGroupCap); 与 host 的 gid / slot 同义
+__device__ __forceinline__ int slot(int g) { return g >= 0 ? g : kGroupCap; } // 调用方保证 g != −1
 struct GidCol {
   const float *v;
   const uint8_t *m;
@@ -246,8 +245,8 @@ struct GidCol {
   }
 };
 // 组内累加 x (和 y) 到 shared 槽
-__device__ inline void grp_clear(Sh &sh) {
-  for (int g = threadIdx.x; g <= kGrpCap; g += kCB) {
+__device__ inline void group_clear(Sh &sh) {
+  for (int g = threadIdx.x; g <= kGroupCap; g += kCB) {
     sh.gsx[g] = 0.f;
     sh.gsy[g] = 0.f;
     sh.gcn[g] = 0;
@@ -344,7 +343,7 @@ __global__ void __launch_bounds__(kCB) sorted_row(const float *xv, const uint8_t
 //   次趟排复合键 (组 id, 全池名次), 只收有组的池内样本 → 组 g 的段 = [lb(g, 0), lb(g + 1, 0)),
 //   段内 < x / ≤ x 的个数 = 复合键 < (g, rl) / < (g, ru) 的个数 (rl / ru = 全池里 < x / ≤ x 的个数; 同值同名次 ⇒ 判等精确)
 inline constexpr int kRkBits = 14;
-static_assert(factor::stat::kMaxA < (1 << kRkBits) && (static_cast<long long>(kGrpCap) << kRkBits) < static_cast<long long>(kPadKey), "复合键 (组 id, 全池名次) 须放进 32 位且小于补位键");
+static_assert(factor::stat::kMaxA < (1 << kRkBits) && (static_cast<long long>(kGroupCap) << kRkBits) < static_cast<long long>(kPadKey), "复合键 (组 id, 全池名次) 须放进 32 位且小于补位键");
 template <int ITEMS>
 __global__ void __launch_bounds__(kCB) group_rank(const float *xv, const uint8_t *xm, const float *yv, const uint8_t *ym, const uint8_t *gm, float *ov, uint8_t *om, int A) {
   __shared__ SortSh<ITEMS> sh;
@@ -356,7 +355,7 @@ __global__ void __launch_bounds__(kCB) group_rank(const float *xv, const uint8_t
   for (int j = 0; j < ITEMS; ++j) {
     const int a = threadIdx.x + j * kCB;
     gq[j] = a < A ? gi.gid(a) : -1;
-    assert(gq[j] < kGrpCap && "组 id 超出上限");
+    assert(gq[j] < kGroupCap && "组 id 超出上限");
     const uint32_t kx = a < A ? ukey(xv[base + a]) : 0u;
     rl[j] = lower_bound(sh.key, n, kx);
     ru[j] = upper_bound(sh.key, n, kx);
@@ -454,30 +453,30 @@ FACTOR_CS_RED(CsMean, 1, {
 })
 // 截面样本标准差广播 (ddof=1); n < 2 / 全并列 → 0
 FACTOR_CS_RED(CsStd, 1, {
-  v = (s.cnt >= 2 && s.sx()) ? sqrtf(fmaxf(s.M2x, 0.f) / static_cast<float>(max(s.cnt - 1, 1))) : 0.f;
+  v = (s.n >= 2 && s.sx()) ? sqrtf(fmaxf(s.M2x, 0.f) / static_cast<float>(max(s.n - 1, 1))) : 0.f;
   m = true;
 })
 // (x − μ)/σ (相对型); σ 退化 → 0
 FACTOR_CS_RED(CsZ, 1, {
-  const float sd = sqrtf(fmaxf(s.M2x, 0.f) / static_cast<float>(max(s.cnt - 1, 1)));
-  v = (s.cnt >= 2 && s.sx()) ? (x.v - s.mx) / sd : 0.f;
+  const float sd = sqrtf(fmaxf(s.M2x, 0.f) / static_cast<float>(max(s.n - 1, 1)));
+  v = (s.n >= 2 && s.sx()) ? (x.v - s.mx) / sd : 0.f;
   m = x.m;
 })
 // x 对 y 截面 OLS (含截距) 残差 (相对型); y 无离散度 → β = 0, 即 x − μ^x
 FACTOR_CS_RED(CsResid, 2, {
-  const float b = (s.cnt >= 2 && s.sy()) ? s.Cxy / s.M2y : 0.f;
+  const float b = (s.n >= 2 && s.sy()) ? s.Cxy / s.M2y : 0.f;
   v = (x.v - s.mx) - b * (y.v - s.my);
   m = x.m && y.m;
 })
 // OLS 斜率广播; y 无离散度 → 0
 FACTOR_CS_RED(CsBeta, 2, {
-  v = (s.cnt >= 2 && s.sy()) ? s.Cxy / s.M2y : 0.f;
+  v = (s.n >= 2 && s.sy()) ? s.Cxy / s.M2y : 0.f;
   m = true;
 })
 // 截面 Pearson 广播 (按规格不 clamp |ρ| ≤ 1); 任一侧无离散度 → 0
 FACTOR_CS_RED(CsCorr, 2, {
   // 非全并列 ⇒ 两个方差为正, |ρ| 有柯西–施瓦茨上界; 乘积走 double 防下溢
-  v = (s.cnt >= 2 && s.sx() && s.sy())
+  v = (s.n >= 2 && s.sx() && s.sy())
           ? static_cast<float>(static_cast<double>(s.Cxy) / sqrt(fmax(static_cast<double>(s.M2x) * s.M2y, 0.0)))
           : 0.f;
   m = true;
@@ -553,12 +552,12 @@ struct CsGroupMean {
   __device__ static void row(k::Sh &sh, const float *xv, const uint8_t *xm, const float *yv, const uint8_t *ym, const float *, const uint8_t *, const uint8_t *gm, float *ov,
                              uint8_t *om, int base, int A, const Param &) {
     const k::GidCol gi{yv, ym, base};
-    k::grp_clear(sh);
+    k::group_clear(sh);
     float sa = 0.f; // 全池 (回退; 含无组的池成员), 顺手归约
     int na = 0;
     for (int a = threadIdx.x; a < A; a += kCB) {
       const int i = base + a, g = gi.gid(a);
-      assert(g < kGrpCap && "组 id 超出 shared 槽上限");
+      assert(g < kGroupCap && "组 id 超出 shared 槽上限");
       if (g != -1 && xm[i] && gm[i]) {
         atomicAdd(&sh.gsx[k::slot(g)], xv[i]); // shared 槽累加, 不碰 global atomic (无组槽的和不用, 只为无分支)
         atomicAdd(&sh.gcn[k::slot(g)], 1);
@@ -593,12 +592,12 @@ struct CsGroupResid {
   __device__ static void row(k::Sh &sh, const float *xv, const uint8_t *xm, const float *yv, const uint8_t *ym, const float *zv, const uint8_t *zm, const uint8_t *gm, float *ov,
                              uint8_t *om, int base, int A, const Param &) {
     const k::GidCol gi{zv, zm, base};
-    k::grp_clear(sh);
+    k::group_clear(sh);
     float sxa = 0.f, sya = 0.f; // 全池 (回退; 含无组槽), 顺手归约
     int na = 0;
     for (int a = threadIdx.x; a < A; a += kCB) {
       const int i = base + a, g = gi.gid(a);
-      assert(g < kGrpCap && "组 id 超出 shared 槽上限");
+      assert(g < kGroupCap && "组 id 超出 shared 槽上限");
       if (g != -1 && xm[i] && ym[i] && gm[i]) { // 拟合样本 = 参与 (xm && ym && zm) ∧ 池内; 无组进末槽 (只用其 y 极值做并列判据)
         const int s = k::slot(g);
         atomicAdd(&sh.gsx[s], xv[i]);
@@ -631,10 +630,10 @@ struct CsGroupResid {
       c += pl ? 1 : 0;
       sp |= pl && sh.gmx[k::slot(g)] > sh.gmn[k::slot(g)]; // 每个非空槽至少被一个池内参与资产代表 → 逐资产 OR = 逐槽 OR
     }
-    const int cnt = static_cast<int>(k::bsum(sh, static_cast<float>(c)));
+    const int n = static_cast<int>(k::bsum(sh, static_cast<float>(c)));
     const float Sxy = k::bsum(sh, sxy);
     const float Syy = k::bsum(sh, syy);
-    const bool ok2 = cnt >= 2 && k::bmax(sh, sp ? 1.f : 0.f) > 0.f;
+    const bool ok2 = n >= 2 && k::bmax(sh, sp ? 1.f : 0.f) > 0.f;
     const float b = ok2 ? Sxy / Syy : 0.f; // 池内参与样本上的一个标量 β; 退化 → β = 0, 输出 x̃
     for (int a = threadIdx.x; a < A; a += kCB) {
       const int i = base + a, g = gi.gid(a);

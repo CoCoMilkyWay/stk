@@ -49,22 +49,22 @@ constexpr bool all_known(const Row (&t)[N]) {
 // ---- 造数 ----
 //   每个算子按"输入配方"拿到合适的数据: 配方由 OpTable in 列的 Dom 逐元推出 (gen_of), 不按算子名列.
 //   profile 再叠一层边界, 每个专打一类契约分支 (退化分支产中性值而非无效, 对拍照样逐位比掩码 + 比值):
-//     HOLES    15% 缺失 + 某资产整段缺失 (段内 n = 0 → TS 窗无效) + 某时刻**整行缺失** (截面 n = 0 → 中性值)
-//     CONSTCOL 整列常值 (全并列退化, 全程)
-//     CONSTSEG 某资产只在第 1 段常值, 其余段正常 (滑窗跨段进出常值区: 打 GPU 的 Chg 精确追踪);
+//     Holes    15% 缺失 + 某资产整段缺失 (段内 n = 0 → TS 窗无效) + 某时刻**整行缺失** (截面 n = 0 → 中性值)
+//     ConstCol 整列常值 (全并列退化, 全程)
+//     ConstSeg 某资产只在第 1 段常值, 其余段正常 (滑窗跨段进出常值区: 打 GPU 的 Chg 精确追踪);
 //              另一资产全程常值只在一格跳变 (窗含该格才非退化)
-//     HEAVY    t(2.5) 重尾 (极值 / 缩尾 / 分位)
-//     TINY     量级 ×1e−4 (契约无绝对 eps: 小量级下掩码与值都不得变)
-enum class Gen { NORM,
-                 POS,
-                 SMALL,
-                 GROUP };
-enum class Profile { PLAIN,
-                     HOLES,
-                     CONSTCOL,
-                     CONSTSEG,
-                     HEAVY,
-                     TINY };
+//     Heavy    t(2.5) 重尾 (极值 / 缩尾 / 分位)
+//     Tiny     量级 ×1e−4 (契约无绝对 eps: 小量级下掩码与值都不得变)
+enum class Gen { Norm,
+                 Pos,
+                 Small,
+                 Group };
+enum class Profile { Plain,
+                     Holes,
+                     ConstCol,
+                     ConstSeg,
+                     Heavy,
+                     Tiny };
 inline constexpr int kProfiles = 6;
 inline constexpr const char *kProfName[kProfiles] = {"plain", "holes", "const", "cseg", "heavy", "tiny"};
 inline constexpr float kTinyScale = 1e-4f;
@@ -111,39 +111,39 @@ inline void fill_seg(Plane &p, Gen g, Profile pr, int t0, int t1, int A, int S, 
       const size_t i = static_cast<size_t>(t) * A + a;
       float v = 0.f;
       switch (g) {
-      case Gen::NORM:
-        v = pr == Profile::HEAVY ? td(rng) : nd(rng);
+      case Gen::Norm:
+        v = pr == Profile::Heavy ? td(rng) : nd(rng);
         break;
-      case Gen::POS: // 对数正态: 保证 > 0, 给 Dom POS / NONNEG
+      case Gen::Pos: // 对数正态: 保证 > 0, 给 Dom POS / NONNEG
         v = std::exp(nd(rng) * 0.5f) + 0.05f;
         break;
-      case Gen::SMALL: // |x| 小: 保证 1 + x > 0, 给 Dom RET
+      case Gen::Small: // |x| 小: 保证 1 + x > 0, 给 Dom RET
         v = nd(rng) * 0.05f;
         break;
-      case Gen::GROUP: // 整数组 id (行业), 给 Dom INT; 每个资产固定不变; a % 11 == 5 的给 −1 (未知行业 → 以全池为组)
+      case Gen::Group: // 整数组 id (行业), 给 Dom INT; 每个资产固定不变; a % 11 == 5 的给 −1 (未知行业 → 以全池为组)
         v = a % 11 == 5 ? -1.f : static_cast<float>(a % 7);
         break;
       }
-      if (g != Gen::GROUP) {
-        // 常值 (0 号资产给 0: NORM 打 Σ = 0 的相消分支, POS 打 LogRatio 的非正饱和 / Entropy 无正样本; SMALL 保持 |x| 小, 仍像收益)
-        const float c = g == Gen::SMALL ? 0.02f : (a == 0 ? 0.f : 1.5f);
+      if (g != Gen::Group) {
+        // 常值 (0 号资产给 0: Norm 打 Σ = 0 的相消分支, Pos 打 LogRatio 的非正饱和 / Entropy 无正样本; Small 保持 |x| 小, 仍像收益)
+        const float c = g == Gen::Small ? 0.02f : (a == 0 ? 0.f : 1.5f);
         // 常值列: 第 0/1 号资产整列常值 → 全并列退化 (spread 为假)
-        if (pr == Profile::CONSTCOL && a < 2)
+        if (pr == Profile::ConstCol && a < 2)
           v = c;
         // 常值段: 0/1 号资产只在第 1 段常值; 2 号资产全程常值, 仅 t = S + 37 一格跳变
-        if (pr == Profile::CONSTSEG) {
+        if (pr == Profile::ConstSeg) {
           if (a < 2 && t / S == 1)
             v = c;
           if (a == 2)
             v = t == S + 37 ? c + 1.f : c;
         }
-        if (pr == Profile::TINY)
+        if (pr == Profile::Tiny)
           v *= kTinyScale;
       }
       p.v[i] = v;
       p.m[i] = 1;
       // 空洞: 15% 缺失 + 2 号资产整段缺失 (段内 n = 0) + t = S + 5 整行缺失 (截面 n = 0)
-      if (pr == Profile::HOLES && (ud(rng) < 0.15f || (t / S == 1 && a == 2) || t == S + 5))
+      if (pr == Profile::Holes && (ud(rng) < 0.15f || (t / S == 1 && a == 2) || t == S + 5))
         p.v[i] = 0.f, p.m[i] = 0;
     }
 }
@@ -167,7 +167,7 @@ inline void fill(Plane &p, Gen g, Profile pr, int T, int A, int S, std::mt19937 
 }
 
 // 截面池掩码: 每 (段, 资产) 一个常量 (真实池按日增删), 约 60% 在池; v 恒 0 不用.
-//   HOLES 再叠: 3 号资产全程池外 (只做受体); t = S + 9 整行空池 (池内 n = 0 → 广播中性值 / 相对型用空池统计量);
+//   Holes 再叠: 3 号资产全程池外 (只做受体); t = S + 9 整行空池 (池内 n = 0 → 广播中性值 / 相对型用空池统计量);
 //              第 1 段里组 id 6 (Gen::GROUP 的 a % 7 == 6) 整组池外 → 打 GROUP 族的全池回退
 inline void fill_gate(Plane &p, Profile pr, int T, int A, int S, std::mt19937 &rng) {
   assert(is_seg(S) && T % S == 0 && T > S + 9);
@@ -179,14 +179,14 @@ inline void fill_gate(Plane &p, Profile pr, int T, int A, int S, std::mt19937 &r
   for (int s = 0; s < nseg; ++s)
     for (int a = 0; a < A; ++a) {
       bool g = ud(rng) < 0.6f;
-      if (pr == Profile::HOLES && (a == 3 || (s == 1 && a % 7 == 6)))
+      if (pr == Profile::Holes && (a == 3 || (s == 1 && a % 7 == 6)))
         g = false;
       in[static_cast<size_t>(s) * A + a] = g;
     }
   for (int t = 0; t < T; ++t) {
     const uint8_t *row = in.data() + static_cast<size_t>(t / S) * A;
     uint8_t *o = p.m.data() + static_cast<size_t>(t) * A;
-    if (pr == Profile::HOLES && t == S + 9)
+    if (pr == Profile::Holes && t == S + 9)
       std::fill(o, o + A, 0);
     else
       std::copy(row, row + A, o);
@@ -197,14 +197,14 @@ inline void fill_gate(Plane &p, Profile pr, int T, int A, int S, std::mt19937 &r
 inline Gen gen_of(Dom d) {
   switch (d) {
   case Dom::REAL:
-    return Gen::NORM;
+    return Gen::Norm;
   case Dom::NONNEG:
   case Dom::POS:
-    return Gen::POS;
+    return Gen::Pos;
   case Dom::RET:
-    return Gen::SMALL;
+    return Gen::Small;
   case Dom::INT:
-    return Gen::GROUP;
+    return Gen::Group;
   case Dom::UNIT:
   case Dom::SIGNED:
   case Dom::BIN:
@@ -213,7 +213,7 @@ inline Gen gen_of(Dom d) {
     break;
   }
   assert(false && "该 Dom 作输入尚无造数: 在 gen_of 补一支");
-  return Gen::NORM;
+  return Gen::Norm;
 }
 // 对拍里的输入数: 定元 = 元数; N 元 = kNaryIn 个特征元 (+ 回归目标)
 inline constexpr int kNaryIn = 3;
@@ -293,7 +293,7 @@ struct Tol {
   double atol, rtol;
 };
 // GPU 走 fp32 与完全不同的并行序, 容差比 cpu↔stream 宽; 个别算子再单独放宽 (kGpuTols).
-// TINY profile 把 atol 一起按量级缩 (否则 atol 比数据还大, 比较空转); rtol 本来就无量纲.
+// Tiny profile 把 atol 一起按量级缩 (否则 atol 比数据还大, 比较空转); rtol 本来就无量纲.
 struct TolParam {
   const char *e_name;
   Tol t;
@@ -311,7 +311,7 @@ inline Tol tol_of(const std::string &name, bool gpu, Profile pr) {
   for (const TolParam &q : kGpuTols)
     if (gpu && name == q.e_name)
       t = q.t;
-  if (pr == Profile::TINY)
+  if (pr == Profile::Tiny)
     t.atol *= kTinyScale;
   return t;
 }

@@ -10,8 +10,8 @@
 // 与整轮完整性, 不过就删文件), 命中的话经 adopt_snapshot 直接摆成 Done, worker 空等; 只有手动
 // Run (或本地无有效快照) 才真算, 一轮结束由 TaskAlpha 落盘.
 //
-// 对拍口径与 op_check 完全一致 (同一份 factor/Check.hpp, stat/Check.hpp): PLAIN profile, 配方按算子,
-// d/k 按每算子默认表 (kDParams / kKParams), 容差 tol_of(name, gpu, PLAIN). 差别只在
+// 对拍口径与 op_check 完全一致 (同一份 factor/Check.hpp, stat/Check.hpp): Plain profile, 配方按算子,
+// d/k 按每算子默认表 (kDParams / kKParams), 容差 tol_of(name, gpu, Plain). 差别只在
 // op_check 全扫 profile × d, 这里每算子只跑一组默认参数.
 // 计时: cpu / stream = 整段 wall time (steady_clock); gpu = 纯 kernel (cudaEvent, 不含
 // cudaMalloc + H2D/D2H —— 搬运是 GpuRun 对拍接口的成本, 不是算子的), 首次调用前做一次热身.
@@ -95,9 +95,9 @@ public:
 
   int failed() const { return failed_.load(std::memory_order_relaxed); }
 
-  // UI 持 mutex 读; current = 正在跑 / 上次跑完的参数快照
+  // UI 持 mutex 读; cur = 正在跑 / 上次跑完的参数快照
   std::vector<OperatorRow> rows;
-  OperatorsRequest current;
+  OperatorsRequest cur;
   bool from_json = false; // 表内容来自本地 operators.json 载入 (非本进程算的), UI 标注用
 
 private:

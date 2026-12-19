@@ -111,7 +111,7 @@ void span_bar(LinesRange &rg, const std::vector<base::Ymd> &dates) {
     if (&s != kSpanDefs)
       ImGui::SameLine(0, 2);
     const int d0 = D > 0 ? span_d0(dates, s) : 0;
-    if (kit::toggle_button(s.name, D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D))
+    if (kit::toggle_btn(s.name, D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D))
       rg.uncover(d0, D, lines_edge);
     if (D > 0 && ImGui::IsItemHovered())
       kit::tip("%s ~ %s", base::dash(dates[d0]).c_str(), base::dash(dates.back()).c_str());
@@ -163,11 +163,11 @@ void draw_marks(std::vector<kit::EndTag> &marks, float right) {
   ImPlot::PushPlotClipRect();
   float y = -FLT_MAX;
   for (const kit::EndTag &m : marks) {
-    const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, m.text.c_str());
+    const ImVec2 size = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, m.text.c_str());
     const float x0 = std::min(m.at.x + kit::kTagGap, right - marks_width(marks) + kit::kTagGap), x1 = x0 + kMarkTick; // 短横 [x0, x1); 字左缘 = x1 + kTagGap
     dl->AddLine(ImVec2(x0, m.at.y), ImVec2(x1, m.at.y), m.col);
     y = std::max(m.at.y, y + fs);
-    dl->AddText(font, fs, ImVec2(x1 + kit::kTagGap, y - 0.5f * sz.y), m.col, m.text.c_str());
+    dl->AddText(font, fs, ImVec2(x1 + kit::kTagGap, y - 0.5f * size.y), m.col, m.text.c_str());
   }
   ImPlot::PopPlotClipRect();
 }
@@ -473,8 +473,8 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
         on.push_back({x.row, x.s[l], th, x.col[l], x.row->cn + pair_tag(*x.row, l)});
       }
     }
-  const bool hov = ImPlot::IsPlotHovered() && !box.Contains(ImGui::GetMousePos());
-  const int k = hov ? kit::near_path(on.size(), [&](size_t j) { return on[j].path->cx.size(); }, [&](size_t j, size_t i) { return ImPlotPoint(on[j].path->cx[i], on[j].path->cy[i]); }) : -1; // 显示的线 (抽稀后的彩段) 里离鼠标最近的
+  const bool hover = ImPlot::IsPlotHovered() && !box.Contains(ImGui::GetMousePos());
+  const int k = hover ? kit::near_path(on.size(), [&](size_t j) { return on[j].path->cx.size(); }, [&](size_t j, size_t i) { return ImPlotPoint(on[j].path->cx[i], on[j].path->cy[i]); }) : -1; // 显示的线 (抽稀后的彩段) 里离鼠标最近的
   if (k >= 0)
     ui.hover.plot = on[static_cast<size_t>(k)].row->id;
   const std::optional<std::string> &hot = ui.hover.hot();
@@ -490,7 +490,7 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
     dots = trade_dots(*trades, d.dates(), a->s->size(), [&](size_t i) { return slice_pt(*a->s, i); });
     dot = plot_trade_dots(dots, true);
   }
-  if (hov && !on.empty())
+  if (hover && !on.empty())
     nav_cross(d, v, pf.ck, on, hot, dot);
   box = nav_legend(ui, rows);
 }
@@ -515,7 +515,7 @@ kit::LgHover val_legend(const LinesView &v, int years, const ValSet &vs) {
   const kit::LgCol val_cols[] = {{"当前"}, {"倍数"}, {yrs}, {"Band", kLgBand}, {"等值线", kLgContour}};
   const kit::LgCol mg_cols[] = {{"当前"}, {"余额"}, {yrs}, {"Band", kLgBand}};
   const std::span<const kit::LgCol> cols = mg ? std::span<const kit::LgCol>(mg_cols) : std::span<const kit::LgCol>(val_cols);
-  const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+  const ImU32 c_text = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled);
   const ImVec4 contour(kContourCol.x, kContourCol.y, kContourCol.z, 0.8f);
   std::vector<kit::LgRow> lr;
   std::vector<kit::LgCell> cells;
@@ -530,8 +530,8 @@ kit::LgHover val_legend(const LinesView &v, int years, const ValSet &vs) {
         std::snprintf(m, sizeof(m), "%s %.2f", kVal[b].inv, 1.0 / bd.now);
       std::snprintf(p, sizeof(p), "%3.0f%%", bd.pct);
     }
-    const ImU32 ink = bd.ok ? c_txt : c_dis;
-    lr.push_back({kVal[b].name, c_txt});
+    const ImU32 ink = bd.ok ? c_text : c_dis;
+    lr.push_back({kVal[b].name, c_text});
     cells.push_back({a, ink});
     cells.push_back({m, ink});
     cells.push_back({p, bd.ok ? ImGui::ColorConvertFloat4ToU32(kit::band_col(bd.pct / 100.0, 1.0f)) : c_dis});

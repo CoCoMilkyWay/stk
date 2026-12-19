@@ -103,7 +103,7 @@ struct TaskFeaturesState {
       break;
     case kTabCorrelation: // 请求内容 (过滤行集) 只有 TabCorrelation 算得出 → 清快照, 由它下一帧自发提交
       if (resumable(correlation.target))
-        features::gui::invalidate_correlation_requests(correlation_state);
+        features::gui::invalidate_correlation_reqs(correlation_state);
       break;
     }
   }
@@ -189,11 +189,11 @@ kit::TaskHandle create_features_task(std::shared_ptr<::features::app::FeaturesHu
     if (state->started && state->preview_lib != lib) {
       state->preview_lib = lib;
       state->preview.request_compute(data);
-      features::gui::invalidate_correlation_requests(state->correlation_state);
+      features::gui::invalidate_correlation_reqs(state->correlation_state);
     }
     // 选中变了 → Distribution / Transform 重算 (选中列绑定池: 切池不改既有选中, 换池即换列; 选了就算, 切进 tab 直接看结果)
-    const ColRef *feat = data.feature.selection.primary();
-    const std::optional<ColRef> primary = feat ? std::optional<ColRef>(*feat) : std::nullopt;
+    const ColRef *feature = data.feature.selection.primary();
+    const std::optional<ColRef> primary = feature ? std::optional<ColRef>(*feature) : std::nullopt;
     if (primary && primary != state->primary) {
       state->distribution.request_compute(data);
       state->transform.request_compute(data, state->transform_state.params, state->transform_state.focus);

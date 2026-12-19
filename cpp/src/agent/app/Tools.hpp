@@ -321,7 +321,7 @@ std::string tools_doc(bool ask);                 // 系统提示的工具节: �
 // ---- ask_human 的参数 questions (协议层校验; 作答见 tools/ask_human/AskHuman.hpp) ----
 struct Question {
   std::string prompt;
-  std::vector<std::string> options;
+  std::vector<std::string> opt;
   std::vector<bool> recommended;
   bool multiple = false;
 };

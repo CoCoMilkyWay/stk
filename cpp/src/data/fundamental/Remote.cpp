@@ -34,18 +34,18 @@ std::string order(const Spec &s) {
   return s.shape == Shape::Daily ? ident(key_col(s)) + ", " + ident(s.vd) : ident(s.vd);
 }
 
-std::shared_ptr<arrow::Table> strip(const Spec &s, std::shared_ptr<arrow::Table> tbl) {
+std::shared_ptr<arrow::Table> strip(const Spec &s, std::shared_ptr<arrow::Table> table) {
   for (const std::string &c : s.drop) {
-    const int i = tbl->schema()->GetFieldIndex(c);
+    const int i = table->schema()->GetFieldIndex(c);
     assert(i >= 0 && "fetch: drop 声明的列不在响应里");
-    auto r = tbl->RemoveColumn(i);
+    auto r = table->RemoveColumn(i);
     assert(r.ok());
-    tbl = std::move(r).ValueUnsafe();
+    table = std::move(r).ValueUnsafe();
   }
-  return tbl;
+  return table;
 }
 
-std::vector<std::string> strings(const arrow::Table &t, const char *col) {
+std::vector<std::string> strs(const arrow::Table &t, const char *col) {
   const auto c = t.GetColumnByName(col);
   assert(c && c->num_chunks() == 1 && c->null_count() == 0 && "concept: 列缺失或有空值");
   const auto &a = static_cast<const arrow::StringArray &>(*c->chunk(0));
@@ -80,8 +80,8 @@ std::shared_ptr<arrow::Table> fetch_concept(api::tushare::Client &tu, Window w) 
     return std::move(empty).ValueUnsafe();
   }
   assert(boards->num_rows() < kDcRows && "concept: dc_index 被截断");
-  const std::vector<std::string> codes = strings(*boards, "ts_code"), names = strings(*boards, "name");
-  for ([[maybe_unused]] const std::string &x : strings(*boards, "idx_type"))
+  const std::vector<std::string> codes = strs(*boards, "ts_code"), names = strs(*boards, "name");
+  for ([[maybe_unused]] const std::string &x : strs(*boards, "idx_type"))
     assert(x == kDcConcept && "concept: dc_index 混入非概念板块");
   for ([[maybe_unused]] const std::string &x : codes)
     assert(x.ends_with(kDcSuffix) && "concept: ts_code 不是 BKxxxx.DC");
@@ -102,7 +102,7 @@ std::shared_ptr<arrow::Table> fetch_concept(api::tushare::Client &tu, Window w) 
   for (std::size_t i = 0; i < idx.size(); ++i) {
     const std::size_t k = idx[i];
     assert(members[i]->num_rows() < kDcRows && "concept: dc_member 被截断");
-    std::vector<std::string> syms = strings(*members[i], "con_code");
+    std::vector<std::string> syms = strs(*members[i], "con_code");
     std::sort(syms.begin(), syms.end());
     assert(std::adjacent_find(syms.begin(), syms.end()) == syms.end() && "concept: 板块成分重复");
     const std::string_view code(codes[k].data(), codes[k].size() - kDcSuffix.size());
@@ -170,8 +170,8 @@ std::shared_ptr<arrow::Table> fetch(Clients &c, const Task &t) {
          "fetch: Append 只用于 Month·All");
   assert((s.shape != Shape::Daily || (t.how == Write::Replace && t.w.lo == t.at && t.w.hi == t.at)) &&
          "fetch: Daily 一日一任务, 整日 Replace");
-  std::shared_ptr<arrow::Table> tbl = std::visit([&](const auto &src) { return fetch_src(c, s, src, t); }, s.src);
-  return tbl ? strip(s, std::move(tbl)) : nullptr;
+  std::shared_ptr<arrow::Table> table = std::visit([&](const auto &src) { return fetch_src(c, s, src, t); }, s.src);
+  return table ? strip(s, std::move(table)) : nullptr;
 }
 
 std::shared_ptr<arrow::Schema> schema(Clients &c, const Spec &s, Window w) {

@@ -40,10 +40,10 @@ struct Daily {
   Daily operator-(const Daily &a) const { return {n - a.n, s1 - a.s1, s2 - a.s2, dn - a.dn, lg - a.lg}; }
   double mean() const { return n > 0.0 ? s1 / n : 0.0; }
   double sd() const { return n >= 2.0 ? std::sqrt(std::fmax(s2 - s1 * s1 / n, 0.0) / (n - 1.0)) : 0.0; }
-  double dn_sd() const { return n > 0.0 ? std::sqrt(dn / n) : 0.0; }                 // 下行波动 √E[min(r, 0)²]
-  double vol() const { return sd() * std::sqrt(static_cast<double>(kDaysPerYear)); } // 年化波动
-  double log_ann() const { return n > 0.0 ? lg / n * kDaysPerYear : 0.0; }           // 对数年化 (跨窗平均 / 取中位在对数空间)
-  double ann() const { return n > 0.0 ? ann_log(lg, n) : 0.0; }                      // 复利年化
+  double dn_sd() const { return n > 0.0 ? std::sqrt(dn / n) : 0.0; }                    // 下行波动 √E[min(r, 0)²]
+  double volume() const { return sd() * std::sqrt(static_cast<double>(kDaysPerYear)); } // 年化波动
+  double log_ann() const { return n > 0.0 ? lg / n * kDaysPerYear : 0.0; }              // 对数年化 (跨窗平均 / 取中位在对数空间)
+  double ann() const { return n > 0.0 ? ann_log(lg, n) : 0.0; }                         // 复利年化
   double sharpe() const { return ann_ir(mean(), sd()); }
   double sortino() const { return ann_ir(mean(), dn_sd()); }
 };

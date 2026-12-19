@@ -27,9 +27,9 @@ namespace features::compute {
 // ============================================================================
 enum class Stage : size_t {
   Prefetch = 0,
-  TS,
-  CS,
-  IO,
+  Ts,
+  Cs,
+  Io,
 };
 
 struct Layout {
@@ -65,13 +65,13 @@ struct Layout {
     case Stage::Prefetch:
       return {kind, "pf", "预取 Prefetch", "顺日期备源 (Lob: 逐笔帧读进 page cache; Bar: 解码 bar1m 进源格), 领先计满日不超过日环格数 + 2 天; 多核按日轮转",
               n_pf, n_pf, n_ts + n_cs + n_io, pf, pf + n_pf - 1};
-    case Stage::TS:
+    case Stage::Ts:
       return {kind, "ts", "时序 TS", "逐资产喂源 + DAG, 写 L_sec/L_1min 张量; 领跑核自动接手落后核的资产 (处置权转移)",
               n_ts, n_ts_phys, 0, 0, n_ts_phys - 1};
-    case Stage::CS:
+    case Stage::Cs:
       return {kind, "cs", "截面 CS", "本日全部时序核写完后逐拍重放截面 (与实盘同一调用); 多核按日轮转",
               n_cs, n_cs, n_ts, cs, io - 1};
-    case Stage::IO:
+    case Stage::Io:
       return {kind, "io", "落盘 IO", "本日截面写完后逐层落盘, 清零交还 slot; 多核按日轮转",
               n_io, n_io, n_ts + n_cs, io, pf - 1};
     }
@@ -80,13 +80,13 @@ struct Layout {
   }
 
   std::array<Seg, kStageCount> stages() const {
-    return {stage(Stage::Prefetch), stage(Stage::TS), stage(Stage::CS), stage(Stage::IO)};
+    return {stage(Stage::Prefetch), stage(Stage::Ts), stage(Stage::Cs), stage(Stage::Io)};
   }
 
   // stage 内第 i 个 worker pin 的逻辑 CPU: TS 单个逻辑 CPU (物理核序展开), 其余 = 所在物理核 (第 i 个) 全部逻辑 CPU
   std::vector<unsigned int> cpus_of(const Seg &s, int i) const {
     assert(i >= 0 && i < s.threads);
-    if (s.kind != Stage::TS)
+    if (s.kind != Stage::Ts)
       return (*topo)[static_cast<size_t>(s.first_phys + i)];
     for (int p = 0; p < n_ts_phys; ++p) {
       const std::vector<unsigned int> &cpus = (*topo)[static_cast<size_t>(p)];

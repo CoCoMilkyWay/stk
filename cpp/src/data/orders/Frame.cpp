@@ -58,7 +58,7 @@ FrameDecoder::~FrameDecoder() {
   ZSTD_freeDCtx(ctx_);
 }
 
-char *FrameDecoder::frame_buffer(size_t size) {
+char *FrameDecoder::frame_buf(size_t size) {
   if (frame_.size() < size)
     frame_.resize(size);
   return frame_.data();

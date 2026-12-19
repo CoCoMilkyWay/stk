@@ -35,7 +35,7 @@ inline constexpr size_t kCacheLineSize = 64;
 
 // 基本类型
 using Price = uint16_t;
-using Quantity = int32_t; // 带符号 (抵扣模型要负量)
+using Qty = int32_t; // 带符号 (抵扣模型要负量)
 using OrderId = uint32_t;
 
 inline constexpr uint32_t kPriceRangeSize = static_cast<uint32_t>(UINT16_MAX) + 1; // 0-65535
@@ -69,19 +69,19 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //    - Level[0]是特殊价位, 存放price=0的订单
 //
 // 3. Level: 价格价位聚合 (16 字节, 不持有委托队列)
-//    - Quantity net_quantity: 该价位 qty 之和 (正=买压, 负=卖压)
+//    - Qty net_qty: 该价位 qty 之和 (正=买压, 负=卖压)
 //    - uint32_t n_orders: 该价位委托数
 //    - operations: attach(q), detach(q), adjust(delta)
 //
 // 4. Order: 委托 (32 字节, 存于 order_table_ 槽内)
-//    - Quantity qty: 有符号数量 (正=买方增加/卖方减少, 负=买方减少/卖方增加)
+//    - Qty qty: 有符号数量 (正=买方增加/卖方减少, 负=买方减少/卖方增加)
 //    - OrderId id: 订单唯一标识 (即哈希键)
 //    - Level *level: 所在价位
 //    - OrderFlags flags: 订单状态标记
 //
 // Level[0] 特殊价位:
 // --------------------------------------------------------------------------------
-// - 存放price=0的订单: SPECIAL_MAKER, ZERO_PRICE, UNKNOWN等
+// - 存放price=0的订单: SpecialMaker, ZeroPrice, UNKNOWN等
 // - 数量极少(<0.1%总订单数), 通常<10个订单
 // - O(n)遍历开销可忽略
 // - 统一接口: Level[0]和其他Level使用相同的操作(add/remove/move)
@@ -92,12 +92,12 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //
 // 交易所逐笔数据存在多种corner cases (总计~5% orders):
 //
-// 1. OUT_OF_ORDER (乱序到达) - ~2-5% - TAKER/CANCEL先于MAKER到达, 预创建Order后抵扣
-// 2. CALL_AUCTION (集合竞价) - 9:15-9:30, 14:57-15:00 - MAKER挂价≠撮合价, TAKER到达时迁移
-// 3. SPECIAL_MAKER (特殊挂单) - ~1-2% - 市价单('1')/本方最优('U')等price=0订单, 存Level[0]后迁移
+// 1. OutOfOrder (乱序到达) - ~2-5% - TAKER/CANCEL先于MAKER到达, 预创建Order后抵扣
+// 2. CallAuction (集合竞价) - 9:15-9:30, 14:57-15:00 - MAKER挂价≠撮合价, TAKER到达时迁移
+// 3. SpecialMaker (特殊挂单) - ~1-2% - 市价单('1')/本方最优('U')等price=0订单, 存Level[0]后迁移
 // 4. ZERO_PRICE_CANCEL (深交所零价格撤单) - ~5-10% of cancels - 深交所撤单price=0, 存Level[0]待MAKER到达迁移
-// 5. ANOMALY_MATCH (异常撮合) - rare - 连续竞价时MAKER挂价≠TAKER成交价, 按成交价迁移并标记
-// 6. UNKNOWN (信息不足) - temporary - 无法确定订单类型的暂时状态, 等待后续数据澄清
+// 5. AnomalyMatch (异常撮合) - rare - 连续竞价时MAKER挂价≠TAKER成交价, 按成交价迁移并标记
+// 6. Unknown (信息不足) - temporary - 无法确定订单类型的暂时状态, 等待后续数据澄清
 //
 //========================================================================================
 // 逐笔处理流程 (三类委托)
@@ -112,16 +112,16 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //
 // 流程 (99%+):
 //   1. find_or_insert(order_id) → 新槽 (inserted)
-//   2. order_upsert(填 Order, flags=NORMAL, 归属 Level[price])
-//      └─ level->attach(qty) → level.net_quantity += qty
+//   2. order_upsert(填 Order, flags=Normal, 归属 Level[price])
+//      └─ level->attach(qty) → level.net_qty += qty
 //      └─ visibility: if (!bitmap.test(price)) → bitmap.set(price)
 //   3. return
 //
 // 特殊情况 (1%-):
-//   - OUT_OF_ORDER: order已存在 → 迁移价格 + 补充qty
+//   - OutOfOrder: order已存在 → 迁移价格 + 补充qty
 //      └─ order_move_to_price() → 更新 old_level + new_level visibility
-//   - CALL_AUCTION: in_call_auction=true → flags=CALL_AUCTION
-//   - SPECIAL_MAKER: price=0 → 放置在Level[0]
+//   - CallAuction: in_call_auction=true → flags=CallAuction
+//   - SpecialMaker: price=0 → 放置在Level[0]
 //
 // ┌─────────────────────────────────────────────────────────────────────────────────┐
 // │ 2. TAKER FLOW (成交)                                                            │
@@ -149,16 +149,16 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //      不在簿 (乱序) → 只进主动单累计寄存器, 不建占位单 (占位单会原地抵掉被动侧扣减, 成交不耗深度)
 //   2. consumed_passive = process_taker_side(order, passive_id, ±volume, loc[passive])
 //      → order_upsert(抵扣qty) → 返回是否完全消耗
-//      └─ level.net_quantity -= volume
-//      └─ visibility: 检查 level.has_visible_quantity()
+//      └─ level.net_qty -= volume
+//      └─ visibility: 检查 level.has_visible_qty()
 //         - 仍有挂单(≠0): 无操作
 //         - 变空(=0): bitmap.clear(price)
 //   3. update_tob(is_active_bid, consumed_passive, price)
 //
 // 特殊情况 (1%-):
-//   - 价格不匹配 → order_move_to_price() + flags=ANOMALY_MATCH
+//   - 价格不匹配 → order_move_to_price() + flags=AnomalyMatch
 //      └─ 更新 old_level + new_level visibility
-//   - OUT_OF_ORDER (被动方查无) → 预创建Order于Level[0]
+//   - OutOfOrder (被动方查无) → 预创建Order于Level[0]
 //
 // ─────────────────────────────────────────────────────────────────────────────────
 // 2.2 单边撮合
@@ -170,7 +170,7 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //   1. order_extract_params(order) → (target_id, delta_qty, is_bid)
 //   2. consumed = process_taker_side(order, target_id, delta_qty, loc[target])
 //      → order_upsert(抵扣qty) → 返回是否完全消耗
-//      └─ visibility: 检查 level.has_visible_quantity()
+//      └─ visibility: 检查 level.has_visible_qty()
 //         - 仍有挂单(≠0): 无操作
 //         - 变空(=0): bitmap.clear(price)
 //   3. update_tob(is_bid, consumed, price)
@@ -188,8 +188,8 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //   1. order_extract_params(order) → (target_id, delta_qty, is_bid)
 //   2. consumed = process_taker_side(order, target_id, delta_qty, loc[target])
 //      → order_upsert(减少qty) → 返回是否完全消耗
-//      └─ level.net_quantity -= qty
-//      └─ visibility: 检查 level.has_visible_quantity()
+//      └─ level.net_qty -= qty
+//      └─ visibility: 检查 level.has_visible_qty()
 //         - 仍有挂单(≠0): 无操作
 //         - 变空(=0): bitmap.clear(price)
 //   3. return (不更新TOB)
@@ -197,25 +197,25 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 // 特殊情况 (1%-):
 //   - ZERO_PRICE_CANCEL: price=0撤单 → 预创建于Level[0]
 //   - SPECIAL_MAKER撤单: 撤销Level[0]的订单
-//   - OUT_OF_ORDER → 预创建Order于Level[0]
+//   - OutOfOrder → 预创建Order于Level[0]
 //
 //========================================================================================
 // 特殊处理: 集合竞价
 //========================================================================================
 //
 // 9:15-9:25 集合竞价期 (in_call_auction_ = true, in_matching_period_ = false):
-//   - MAKER: 创建到Level[报价], flags=CALL_AUCTION
+//   - MAKER: 创建到Level[报价], flags=CallAuction
 //   - TAKER: 暂无 (集合竞价期不产生成交)
 //
 // 9:25-9:30 集合竞价撮合期 (in_call_auction_ = true, in_matching_period_ = true):
-//   - MAKER: 继续创建到Level[报价], flags=CALL_AUCTION
+//   - MAKER: 继续创建到Level[报价], flags=CallAuction
 //   - TAKER: 按统一撮合价成交
 //     → SSE: 双边撮合 (handle_bilateral_matching)
 //     → 找到对手MAKER, 若价格不匹配则迁移
-//     → 抵扣qty, 更新flags=NORMAL
+//     → 抵扣qty, 更新flags=Normal
 //
 // 9:30:00 连续竞价开始 (in_call_auction_ = false, in_matching_period_ = false):
-//   - flush_call_auction_flags(): 遍历所有Order, 清除flags=CALL_AUCTION
+//   - flush_call_auction_flags(): 遍历所有Order, 清除flags=CallAuction
 //   - 剩余MAKER按原挂单价继续挂牌 (已在Level[挂单价], 无需搬运)
 //
 // 14:57-15:00 收盘集合竞价 (in_call_auction_ = true, in_matching_period_ = true):
@@ -234,11 +234,11 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //
 // 冷路径 (5%- 的委托): 边角情形, 需要迁移或特殊处理
 // --------------------------------------------------------------------------------
-// OUT_OF_ORDER:    1 次哈希 + 可能迁移              → O(1)
-// CALL_AUCTION:    1 次哈希 + 可能迁移              → O(1)
-// SPECIAL_MAKER:   1 次哈希 + 自 Level[0] 迁出      → O(1)
-// ZERO_PRICE:      1 次哈希 + 自 Level[0] 迁出      → O(1)
-// ANOMALY_MATCH:   1 次哈希 + 迁移 + 改标记         → O(1)
+// OutOfOrder:    1 次哈希 + 可能迁移              → O(1)
+// CallAuction:    1 次哈希 + 可能迁移              → O(1)
+// SpecialMaker:   1 次哈希 + 自 Level[0] 迁出      → O(1)
+// ZeroPrice:      1 次哈希 + 自 Level[0] 迁出      → O(1)
+// AnomalyMatch:   1 次哈希 + 迁移 + 改标记         → O(1)
 // Level[0] 扫描:   O(n), n 通常 < 10                → 可忽略
 //
 //========================================================================================
@@ -246,7 +246,7 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 //========================================================================================
 //
 // 订单(逐笔, 高频)+tob更新(时间过滤, 低频)驱动
-// visible_price_bitmap_: 逐笔全局位图(逐笔): price → next/prev_visible(net_quantity!=0)_price index 映射
+// visible_price_bitmap_: 逐笔全局位图(逐笔): price → next/prev_visible(net_qty!=0)_price index 映射
 // LOB_feature_.depth_buffer_[2N]: (订单+时间):
 //    Ring: [0]:卖N, [N-1]:卖1, [N]:买1, ..., [2N-1]:买N, 价格单调下降
 //    数据单元: {Level* level_ptr}; 两端 push (重建) + 中间 insert / erase (逐笔增删价位)
@@ -265,19 +265,19 @@ constexpr bool is_real_level(Price index) { return index > data::orders::kLobDep
 
 // 订单标记: 订单态与边角情形
 enum class OrderFlags : uint8_t {
-  NORMAL,        // 普通 (价与方向都对上, 已确认)
-  UNKNOWN,       // 未知 (信息不足, 暂态)
-  OUT_OF_ORDER,  // 乱序到达 (成交 / 撤单先于挂单)
-  CALL_AUCTION,  // 集合竞价委托 (委托价未必是成交价)
-  SPECIAL_MAKER, // 特殊挂单 (价为 0: 市价等)
-  ZERO_PRICE,    // 零价 (深市撤单价为 0)
-  ANOMALY_MATCH  // 异常匹配 (连续竞价, 价 / 方向对不上)
+  Normal,       // 普通 (价与方向都对上, 已确认)
+  Unknown,      // 未知 (信息不足, 暂态)
+  OutOfOrder,   // 乱序到达 (成交 / 撤单先于挂单)
+  CallAuction,  // 集合竞价委托 (委托价未必是成交价)
+  SpecialMaker, // 特殊挂单 (价为 0: 市价等)
+  ZeroPrice,    // 零价 (深市撤单价为 0)
+  AnomalyMatch  // 异常匹配 (连续竞价, 价 / 方向对不上)
 };
 
-// 本笔事件某一侧的委托角色 (LOB_Feature::ord_role), 委托维度节点的分支判据.
+// 本笔事件某一侧的委托角色 (LobFeature::ord_role), 委托维度节点的分支判据.
 enum class OrderRole : uint8_t {
   None,      // 该侧无 id, 或该侧是查无的被动方 (乱序到达)
-  Resting,   // 在簿委托: ord_orig 是申报量 (flags ∉ {OUT_OF_ORDER, ZERO_PRICE} 才可信), ord_rest 是处理前余量, ord_tick 是挂单时刻
+  Resting,   // 在簿委托: ord_orig 是申报量 (flags ∉ {OutOfOrder, ZeroPrice} 才可信), ord_rest 是处理前余量, ord_tick 是挂单时刻
   Aggressor, // 不在簿的主动方: ord_orig 恒 0 (申报量未知), ord_rest 是本笔之前它连续成交的累计量 (首笔 0), ord_tick 恒 0
 };
 
@@ -288,39 +288,39 @@ enum class OrderRole : uint8_t {
 // 价格价位: 只记聚合量与计数, 不持有委托队列 —— 委托本体在 OrderTable 里, 每条自带 Level*.
 // 抵扣模型不需要队内位置 (无时间优先撮合), 去掉队列后价位就是 16 字节, 相邻价位同缓存行, 深度走扫更省.
 struct alignas(16) Level {
-  Price price; // 价位下标 (非绝对价, 见 LOB_Feature::price_base)
+  Price price; // 价位下标 (非绝对价, 见 LobFeature::price_base)
   uint16_t padding_ = 0;
-  Quantity net_quantity = 0; // 该价位委托 qty 之和 (SIGNED: + 买压, - 卖压; 抵扣模型下可反号)
-  uint32_t n_orders = 0;     // 该价位委托数 (涨跌停封板可达十万级, 16 位不够)
+  Qty net_qty = 0;       // 该价位委托 qty 之和 (SIGNED: + 买压, - 卖压; 抵扣模型下可反号)
+  uint32_t n_orders = 0; // 该价位委托数 (涨跌停封板可达十万级, 16 位不够)
 
   explicit Level(Price p) : price(p) {}
 
-  HOT_INLINE void attach(Quantity q) {
+  HOT_INLINE void attach(Qty q) {
     ++n_orders;
-    net_quantity += q;
+    net_qty += q;
   }
-  HOT_INLINE void detach(Quantity q) {
+  HOT_INLINE void detach(Qty q) {
     assert(n_orders > 0 && "Level::detach: 空价位");
     --n_orders;
-    net_quantity -= q;
+    net_qty -= q;
   }
-  HOT_INLINE void adjust(Quantity delta) { net_quantity += delta; }
+  HOT_INLINE void adjust(Qty delta) { net_qty += delta; }
 
   HOT_INLINE bool empty() const { return n_orders == 0; }
-  HOT_INLINE bool has_visible_quantity() const { return net_quantity != 0; }
+  HOT_INLINE bool has_visible_qty() const { return net_qty != 0; }
 };
 static_assert(sizeof(Level) == 16, "Level 应为 16 字节 (4 价位一缓存行)");
 
 // 委托: 就地存在 OrderTable 的槽里, id 即哈希键. 没有独立的池与位置表 —— 查到 id 就查到了委托本体.
 // orig_qty / timestamp 是委托维度与订单生命周期节点的全部输入 (节点不自建哈希表):
-//   orig_qty  建单时的量 (绝对值, 股). MAKER 建单 = 真实申报量; 占位单 (OUT_OF_ORDER,
-//             乱序到达) = 首笔量, 不是申报量 —— 消费方按 flags 区分, 见 LOB_Feature.
+//   orig_qty  建单时的量 (绝对值, 股). MAKER 建单 = 真实申报量; 占位单 (OutOfOrder,
+//             乱序到达) = 首笔量, 不是申报量 —— 消费方按 flags 区分, 见 LobFeature.
 //   timestamp 建单时刻, 用于挂单→成交 / 挂单→撤单 的用时
 //   level     所在价位 (nullptr = 槽刚被 OrderTable 预留、委托尚未建立)
 // 32 字节: 两条委托一缓存行, 线性探测的下一槽多半已在行内.
 struct alignas(32) Order {
   OrderId id;             // 0 = 空槽, kTomb = 墓碑 (见 OrderTable)
-  Quantity qty;           // SIGNED: + 买, - 卖 (抵扣模型下可反号)
+  Qty qty;                // SIGNED: + 买, - 卖 (抵扣模型下可反号)
   uint32_t timestamp;     // 建单时刻 (时<<24 | 分<<16 | 秒<<8 | 10ms)
   uint32_t orig_qty : 28; // 建单量绝对值 (股; 交易所单笔申报上限 100 万股)
   OrderFlags flags : 4;   // 订单态标记
@@ -341,7 +341,7 @@ public:
   static constexpr OrderId kTomb = ~OrderId{0};
   static constexpr size_t kMinSlots = 1024;
 
-  explicit OrderTable(size_t capacity_orders) { grow(slots_for(capacity_orders)); }
+  explicit OrderTable(size_t cap_orders) { grow(slots_for(cap_orders)); }
   ~OrderTable() { operator delete[](slots_, std::align_val_t{kCacheLineSize}); }
   OrderTable(const OrderTable &) = delete;
   OrderTable &operator=(const OrderTable &) = delete;
@@ -446,7 +446,7 @@ private:
 //========================================================================================
 
 // 订单簿逐笔特征流(用于高频因子计算)
-struct LOB_Feature {
+struct LobFeature {
   // =================================================================================================
   // =========================================[高频逐笔更新]===========================================
 
@@ -465,7 +465,7 @@ struct LOB_Feature {
   float price = 0.0;   // 元, 绝对价 (已还原, 消费方直接用)
   uint32_t volume = 0; // 股
 
-  // depth_buffer 里 Level::price 是价位下标而非绝对价, 还原成分要加上这个基准.
+  // depth_buf 里 Level::price 是价位下标而非绝对价, 还原成分要加上这个基准.
   // 低价股恒为 0. 来源是日文件目录项, 见 orders/Order.hpp 的 kPriceIndexRange.
   uint32_t price_base = 0;
 
@@ -475,21 +475,21 @@ struct LOB_Feature {
   float price_of(const Level *level) const { return price_of(level->price); }
   static bool is_real(const Level *level) { return is_real_level(level->price); }
   // 盘口第 i 档 (0 = 最优; side 0 = 买, 1 = 卖) 的价 (元) / 挂单额 (元); 哨兵档 = 0
-  const Level *quote(int side, size_t i) const { return depth_buffer[side == 0 ? data::orders::kLobDepth + i : data::orders::kLobDepth - 1 - i]; }
-  float quote_px(int side, size_t i) const {
+  const Level *quote(int side, size_t i) const { return depth_buf[side == 0 ? data::orders::kLobDepth + i : data::orders::kLobDepth - 1 - i]; }
+  float quote_price(int side, size_t i) const {
     const Level *l = quote(side, i);
     return is_real(l) ? price_of(l) : 0.0f;
   }
-  float quote_amt(int side, size_t i) const {
+  float quote_amount(int side, size_t i) const {
     const Level *l = quote(side, i);
-    return is_real(l) ? price_of(l) * static_cast<float>(l->net_quantity < 0 ? -l->net_quantity : l->net_quantity) : 0.0f;
+    return is_real(l) ? price_of(l) * static_cast<float>(l->net_qty < 0 ? -l->net_qty : l->net_qty) : 0.0f;
   }
 
   // 全市场挂单量
   uint32_t all_bid_volume = 0; // 22bit: 全部买单量 (股)
   uint32_t all_ask_volume = 0; // 22bit: 全部卖单量 (股)
 
-  // 集合竞价预撮合 (update_depth 竞价分支产出, 与 depth_buffer 同节流频率):
+  // 集合竞价预撮合 (update_depth 竞价分支产出, 与 depth_buf 同节流频率):
   //   ref_price = 最大成交量价位 (元); 仅竞价期且簿交叉 (bid1 ≥ ask1) 时 > 0, 其余恒 0
   //   → 消费方 (MidPrice/MicroPrice/GUI) 单分支 ref > 0 判定, 无 NaN (fast-math 安全)
   float auction_ref_price = 0.0f;  // 元, 预撮合参考价 (0 = 非竞价/未交叉/单边簿)
@@ -498,11 +498,11 @@ struct LOB_Feature {
 
   // 本笔事件两侧的委托状态 (下标 0=bid 1=ask), 委托维度 / 订单生命周期节点的唯一输入面 ——
   // 节点不自建 id 哈希表 (那会把 per-worker 的簿开销变成 per-asset ×5000).
-  // 快照取在订单簿更新 *之前* (与 depth_buffer / price / volume 同相位, 见 process_impl 的调用序),
+  // 快照取在订单簿更新 *之前* (与 depth_buf / price / volume 同相位, 见 process_impl 的调用序),
   // 所以 ord_rest 是本笔处理前的量 —— 要"含本笔"由消费方自己加 volume.
   //   ord_role 该侧角色, 分支判据全看它 (None / Resting / Aggressor, 见 OrderRole)
-  //   ord_orig 申报量 (股; 仅 Resting 有值. ord_flag ∈ {OUT_OF_ORDER, ZERO_PRICE} 的占位单记的是首笔成交/撤单量而非申报量, 不可信;
-  //            迟到的 MAKER 会改正并换 flag, 其余 flag (含 ANOMALY_MATCH / SPECIAL_MAKER) 不动 orig, 可信)
+  //   ord_orig 申报量 (股; 仅 Resting 有值. ord_flag ∈ {OutOfOrder, ZeroPrice} 的占位单记的是首笔成交/撤单量而非申报量, 不可信;
+  //            迟到的 MAKER 会改正并换 flag, 其余 flag (含 AnomalyMatch / SpecialMaker) 不动 orig, 可信)
   //   ord_rest 处理前量 (股; Resting = 未成交余量, Aggressor = 本笔之前连续成交的累计量)
   //   ord_tick 挂单时刻 (仅 Resting; 与本结构 hour/minute/second/millisecond 同编码 h<<24|m<<16|s<<8|ms10)
   //   ord_flag 建单时的 OrderFlags (仅 Resting)
@@ -518,15 +518,15 @@ struct LOB_Feature {
   uint32_t ord_orig[2] = {};
   uint32_t ord_rest[2] = {};
   uint32_t ord_tick[2] = {};
-  OrderFlags ord_flag[2] = {OrderFlags::NORMAL, OrderFlags::NORMAL};
+  OrderFlags ord_flag[2] = {OrderFlags::Normal, OrderFlags::Normal};
   float ord_price[2] = {};
 
   // =================================================================================================
   // =========================================[低频定时更新]===========================================
 
   // 时间驱动(低频): 新订单满足时间间隔(kL2MinTimeIntervalMs)时批量重建
-  base::Ring<Level *, 2 * data::orders::kLobDepth> depth_buffer; // Ring: [0]:卖N, [N-1]:卖1, [N]:买1, ..., [2N-1]:买N, 价格单调下降
-  bool depth_updated = false;                                    // 标志位, depth_buffer已更新时为true, 用来采样depth_buffer
+  base::Ring<Level *, 2 * data::orders::kLobDepth> depth_buf; // Ring: [0]:卖N, [N-1]:卖1, [N]:买1, ..., [2N-1]:买N, 价格单调下降
+  bool depth_updated = false;                                 // 标志位, depth_buffer已更新时为true, 用来采样depth_buffer
 };
 
 } // namespace features::lob::book

@@ -184,7 +184,7 @@ struct RankPlane {
   // 单行秩变换: 有限值 → 中位秩 → 标准化 (在它自己的有效资产集上).
   // 并列必须取中位秩: flag 列大片 0/1, 用序号秩会凭空造出排序.
   // 有效资产不足 / 全并列无方差 → 作废 (k = 0, R 与掩码全 0). key / tmp = 调用方 scratch [A]
-  void rank_row(size_t g, const feature_storage_t *x, uint32_t *key, uint32_t *tmp) {
+  void rank_row(size_t g, const FeatureFloat *x, uint32_t *key, uint32_t *tmp) {
     float *r = rf(g);
     uint64_t *b = bits.data() + g * W;
     std::fill_n(r, Av * kLanes, 0.0f);

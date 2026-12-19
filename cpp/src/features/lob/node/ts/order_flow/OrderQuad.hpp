@@ -9,7 +9,7 @@
 //     广发 L2-001 四象限 (不分向)      = bid + ask
 //     海通 085 大买单主动成交额 (≥thr) = bid_bb + bid_bs;  大卖单主动 = ask_bb + ask_sb
 //     智臾 小买单主动成交额 (<P50)     = bid_sb + bid_ss (p50 槽)
-//   委托大小 Q (元; 输入面 = LOB_Feature::ord_*, 语义见 lob/book/Order.hpp, 解码 ord_reliable / ord_filled_before 见 features/Input.hpp):
+//   委托大小 Q (元; 输入面 = LobFeature::ord_*, 语义见 lob/book/Order.hpp, 解码 ord_reliable / ord_filled_before 见 features/Input.hpp):
 //     被动方 (Resting)  = 申报额 ord_orig × ord_price (与 q 轴样本 MAKER 价×量 同口径)
 //     主动方            = 截止本笔 (含本笔) 的连续累计成交量 (f + v) × 成交价:  Aggressor (沪市, 不入簿) f = ord_rest;
 //                         Resting (深市, 委托记录先到) f = ord_orig − ord_rest.
@@ -38,9 +38,7 @@ namespace features::node {
 #define ORDERQUAD_ENUM(aq, b) amt_od_##aq##_##b, vol_od_##aq##_##b, n_od_##aq##_##b,
 
 class OrderQuad {
-  static constexpr size_t kNfix = 3, kNq = 6, kNb = kNfix + kNq, kNDays = 5, kNd = 3;
-  static constexpr float kFix[kNfix] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
-  static constexpr float kProbs[kNq] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
+  static constexpr size_t kNfix = kSizeFixCount, kNq = kSizeProbCount, kNb = kNfix + kNq, kNDays = kSizeDays, kNd = 3;
 
 public:
   // 布局: 主动侧 外层 (bid, ask) × 象限 (bb, bs, sb, ss) × 阈值槽 × {amt, vol, n} 内层 —— y[((act·4 + quad)·kNb + j)·kNd + d]
@@ -49,7 +47,7 @@ public:
   static_assert(kCount == 2 * 4 * kNb * kNd);
   float y[kCount] = {};
 
-  explicit OrderQuad(const TickData &td) : td_(td), thr_(kFix, kProbs) {}
+  explicit OrderQuad(const TickData &td) : td_(td), thr_(kSizeFix, kSizeProbs) {}
 
   inline void compute() {
     const auto &lob = td_.lob;

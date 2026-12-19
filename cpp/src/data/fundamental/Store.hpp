@@ -124,6 +124,6 @@ std::shared_ptr<arrow::Table> read(const Shard &sh, const std::vector<std::strin
                                    const std::vector<std::string> &dict = {});
 
 // 本地唯一写点: 按 t.how 落 t.at 分片 (见 Write); Task 形状已在 fetch 入口断言
-void put(const Task &t, const std::shared_ptr<arrow::Table> &tbl);
+void put(const Task &t, const std::shared_ptr<arrow::Table> &table);
 
 } // namespace data::fundamental

@@ -17,8 +17,8 @@ namespace alpha::gui {
 // 两框宽 (按字号; 调用方按它右对齐, 框间再隔一个 ItemSpacing)
 float portfolio_box_w(int i);
 // Factors 页 1. 区右侧两框. view_row = Factors 表高光行 (nullptr = 无); (pool, lv, hold) = Factors 页当前池 / 层 / Hold;
-//   (m, n) = 该行在 Hold 下缓冲热力图的最优格 (m < 0 = 无有效本: 加不了); (fee, amt) = Config 费率 / 成本口径段 (条目的净超额).
+//   (m, n) = 该行在 Hold 下缓冲热力图的最优格 (m < 0 = 无有效本: 加不了); (fee, amount) = Config 费率 / 成本口径段 (条目的净超额).
 //   返回本帧点选的条目下标 (−1 = 无): 调用方在表里选中它
-int render_portfolio_boxes(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, rule::HoldId hold, int m, int n, const rule::Fee &fee, rule::AmtId amt);
+int render_portfolio_boxes(app::PortfolioState &ui, const engine::FactorRow *view_row, const std::string &pool, engine::FactorLevelId lv, rule::HoldId hold, int m, int n, const rule::Fee &fee, rule::AmountId amount);
 
 } // namespace alpha::gui

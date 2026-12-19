@@ -27,8 +27,8 @@ enum class CpuArch { Unknown,
                      AArch64 };
 
 enum class GpuVendor { None,
-                       NVIDIA,
-                       AMD,
+                       Nvidia,
+                       Amd,
                        Intel };
 
 // 指令集对照表: 一行一个类别, 左右两列分别是 x64 / AArch64 里对应的扩展。
@@ -39,7 +39,7 @@ struct IsaFeature {
 };
 
 struct IsaRow {
-  const char *category = nullptr;
+  const char *cat = nullptr;
   const char *comment = nullptr;
   std::vector<IsaFeature> x64;
   std::vector<IsaFeature> arm;

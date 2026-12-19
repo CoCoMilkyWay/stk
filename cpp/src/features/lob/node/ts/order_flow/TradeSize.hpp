@@ -29,9 +29,7 @@ namespace features::node {
 #define TRADESIZE_ENUM_ASK(b) amt_taker_ask_ge_##b, vol_taker_ask_ge_##b, n_taker_ask_ge_##b, dlogp_taker_ask_ge_##b,
 
 class TradeSize {
-  static constexpr size_t kNfix = 3, kNq = 6, kNb = kNfix + kNq, kNDays = 5, kNd = 4;
-  static constexpr float kFix[kNfix] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
-  static constexpr float kProbs[kNq] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
+  static constexpr size_t kNfix = kSizeFixCount, kNq = kSizeProbCount, kNb = kNfix + kNq, kNDays = kSizeDays, kNd = 4;
 
 public:
   // 布局: 侧 外层 × 阈值槽 中层 × {amt, vol, n, dlogp} 内层 —— y[(s·kNb + j)·kNd + d]
@@ -39,7 +37,7 @@ public:
   static_assert(kCount == 2 * kNb * kNd);
   float y[kCount] = {};
 
-  TradeSize(const TickData &td, const Port &taker_dlogp) : td_(td), taker_dlogp_(taker_dlogp), thr_(kFix, kProbs) {}
+  TradeSize(const TickData &td, const Port &taker_dlogp) : td_(td), taker_dlogp_(taker_dlogp), thr_(kSizeFix, kSizeProbs) {}
 
   inline void compute() {
     const auto &lob = td_.lob;

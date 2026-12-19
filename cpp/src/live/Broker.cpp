@@ -57,7 +57,7 @@ struct Broker::Core : base::Detached {
   trace::Track track;
 
   std::shared_ptr<const Snapshot> shown;
-  Refresh prog{.every = kEvery};
+  Refresh progress{.every = kEvery};
   bool hushed = false;                   // 批量下单期间, 不自起刷新 (事务一次一件, 不嵌套)
   uint64_t asked = 0, done = 0;          // 要过 / 刷完的轮号
   std::optional<Clock::time_point> last; // 上一轮结束时刻
@@ -88,7 +88,7 @@ struct Broker::Core : base::Detached {
     trace::Span span("接入");
     std::string who = d->connect();
     std::lock_guard lk(mu);
-    prog.who = std::move(who);
+    progress.who = std::move(who);
   }
 
   // 一件事务 (拉 / 写): 段 (name {kw}) + 接上客户端, 当前线程跑 fn
@@ -121,7 +121,7 @@ struct Broker::Core : base::Detached {
     }
     if (!last)
       return "首轮";
-    if (prog.every > 0 && now - *last >= std::chrono::duration<double>(prog.every))
+    if (progress.every > 0 && now - *last >= std::chrono::duration<double>(progress.every))
       return "定时";
     return nullptr;
   }
@@ -166,8 +166,8 @@ struct Broker::Core : base::Detached {
       shown = std::move(next);
     last = Clock::now();
     done = n;
-    prog.down = std::move(down);
-    prog.err = prog.down.empty() ? std::move(msg) : "";
+    progress.down = std::move(down);
+    progress.err = progress.down.empty() ? std::move(msg) : "";
     cv.notify_all();
   }
 };
@@ -191,7 +191,7 @@ Refresh Broker::refresh() const {
   Refresh r;
   {
     std::lock_guard lk(c_->mu);
-    r = c_->prog;
+    r = c_->progress;
   }
   r.at = c_->track.now();
   return r;
@@ -202,22 +202,22 @@ void Broker::touch() {
   c_->touched = Clock::now();
 }
 
-void Broker::request() { c_->want(); }
+void Broker::req() { c_->want(); }
 
 void Broker::sync() {
   const uint64_t n = c_->want();
   std::unique_lock lk(c_->mu);
   c_->cv.wait(lk, [&] { return c_->done >= n || c_->stop; });
   need(!c_->stop, "已断开");
-  need(c_->prog.down.empty(), "接不上客户端: " + c_->prog.down);
-  need(c_->prog.err.empty(), "刷新失败: " + c_->prog.err);
+  need(c_->progress.down.empty(), "接不上客户端: " + c_->progress.down);
+  need(c_->progress.err.empty(), "刷新失败: " + c_->progress.err);
 }
 
 void Broker::every(double s) {
   assert(s >= 0);
   {
     std::lock_guard lk(c_->mu);
-    c_->prog.every = s;
+    c_->progress.every = s;
   }
   c_->cv.notify_all();
 }

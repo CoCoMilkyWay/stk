@@ -106,20 +106,20 @@ const Strip *ForeignView::strip(size_t k, base::Ymd d) const {
 namespace {
 
 // 块 k 里与 b 同 t 的根同值
-bool same(const KLine::Block &k, const LvlBar &b) {
-  const auto it = std::ranges::lower_bound(k, b.t, {}, &LvlBar::t);
+bool same(const KLine::Block &k, const LevelBar &b) {
+  const auto it = std::ranges::lower_bound(k, b.t, {}, &LevelBar::t);
   return it != k.end() && bit_eq(*it, b);
 }
 // b 并入块 k (同 t 盖旧的)
-void put(KLine::Block &k, const LvlBar &b) {
-  const auto it = std::ranges::lower_bound(k, b.t, {}, &LvlBar::t);
+void put(KLine::Block &k, const LevelBar &b) {
+  const auto it = std::ranges::lower_bound(k, b.t, {}, &LevelBar::t);
   if (it != k.end() && it->t == b.t)
     *it = b;
   else
     k.insert(it, b);
 }
 // t 升序的一段根 → 块 (每块至多 kBlock 根), 依次插在 at 处
-void chunk(std::span<const LvlBar> k, std::vector<std::shared_ptr<const KLine::Block>> &bs, size_t at) {
+void chunk(std::span<const LevelBar> k, std::vector<std::shared_ptr<const KLine::Block>> &bs, size_t at) {
   std::vector<std::shared_ptr<const KLine::Block>> nb;
   for (size_t i = 0; i < k.size(); i += KLine::kBlock)
     nb.push_back(std::make_shared<const KLine::Block>(k.begin() + static_cast<ptrdiff_t>(i), k.begin() + static_cast<ptrdiff_t>(std::min(i + KLine::kBlock, k.size()))));
@@ -128,22 +128,22 @@ void chunk(std::span<const LvlBar> k, std::vector<std::shared_ptr<const KLine::B
 
 } // namespace
 
-KLine KLine::of(std::span<const LvlBar> bs) {
-  assert(std::ranges::adjacent_find(bs, std::greater_equal<>{}, &LvlBar::t) == bs.end() && "外盘 K: 切块的根须 t 升序不重");
+KLine KLine::of(std::span<const LevelBar> bs) {
+  assert(std::ranges::adjacent_find(bs, std::greater_equal<>{}, &LevelBar::t) == bs.end() && "外盘 K: 切块的根须 t 升序不重");
   KLine o;
   chunk(bs, o.blocks, 0);
   return o;
 }
 
-const LvlBar *KLine::find(uint32_t t) const {
-  const LvlBar *o = nullptr;
-  each(t, t, [&](const LvlBar &b) { o = &b; });
+const LevelBar *KLine::find(uint32_t t) const {
+  const LevelBar *o = nullptr;
+  each(t, t, [&](const LevelBar &b) { o = &b; });
   return o;
 }
 
-std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got) {
-  assert(std::ranges::is_sorted(got, std::less<>{}, &LvlBar::t) && "外盘 K: 并入的根须 t 升序");
-  std::vector<LvlBar> changed;
+std::vector<LevelBar> kline_merge(KLine &into, std::span<const LevelBar> got) {
+  assert(std::ranges::is_sorted(got, std::less<>{}, &LevelBar::t) && "外盘 K: 并入的根须 t 升序");
+  std::vector<LevelBar> changed;
   std::vector<std::shared_ptr<const KLine::Block>> &bs = into.blocks;
   for (size_t i = 0; i < got.size();) {
     // 落进的块 j = 首个末根不早于 got[i] 的块 (都早于 = 末块, 追加); 本段 [i, e) = got 里同落块 j 的根
@@ -154,12 +154,12 @@ std::vector<LvlBar> kline_merge(KLine &into, std::span<const LvlBar> got) {
     size_t e = i;
     while (e < got.size() && (tail || got[e].t <= bs[j]->back().t))
       ++e;
-    const std::span<const LvlBar> seg = got.subspan(i, e - i);
+    const std::span<const LevelBar> seg = got.subspan(i, e - i);
     i = e;
-    if (j < bs.size() && std::ranges::all_of(seg, [&](const LvlBar &b) { return same(*bs[j], b); }))
+    if (j < bs.size() && std::ranges::all_of(seg, [&](const LevelBar &b) { return same(*bs[j], b); }))
       continue;
     KLine::Block k = j < bs.size() ? *bs[j] : KLine::Block{};
-    for (const LvlBar &b : seg)
+    for (const LevelBar &b : seg)
       if (!same(k, b))
         put(k, b), changed.push_back(b);
     if (j < bs.size())
@@ -185,7 +185,7 @@ double foreign_conv(size_t k, double v) {
   return v;
 }
 
-LvlBar foreign_conv(size_t k, const LvlBar &b) {
+LevelBar foreign_conv(size_t k, const LevelBar &b) {
   if (kForeignDefs[k].conv.kind == ConvKind::Raw)
     return b;
   const auto f = [&](float x) { return static_cast<float>(foreign_conv(k, x)); }; // 换算皆减函数: 高低互换
@@ -203,21 +203,21 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
     return nullptr;
   // 锚点: 各级由细到粗, 粗根只在较细的级于其前后一个跨度内都无点时才用 (前后两日 + 日 K 跨度的余量)
   struct Pt {
-    uint32_t t, len;  // 时刻 / 所在级的跨度 [分]
-    float c;          // 收 (显示口径)
-    const LvlBar *x;  // 1 分钟原根 (原值; nullptr = 粗根)
-    bool fin = false; // 收盘竞价终值 (c = 日 K 收)
+    uint32_t t, len;   // 时刻 / 所在级的跨度 [分]
+    float c;           // 收 (显示口径)
+    const LevelBar *x; // 1 分钟原根 (原值; nullptr = 粗根)
+    bool fin = false;  // 收盘竞价终值 (c = 日 K 收)
   };
   const uint32_t lo = base - 5 * kMinutes, hi = base + 6 * kMinutes;
   std::vector<Pt> pts, add, out;
   for (int l = 0; l < kLvls; ++l) {
     const KLine *q = v.k[k][static_cast<size_t>(l)].get();
-    const LvlBar *tk = l == kL1m && v.tick[k].t >= lo && v.tick[k].t <= hi ? &v.tick[k] : nullptr; // 快照的暂根: 按 t 序插进 1 分钟根, 盖同刻的
+    const LevelBar *tk = l == kL1m && v.tick[k].t >= lo && v.tick[k].t <= hi ? &v.tick[k] : nullptr; // 快照的暂根: 按 t 序插进 1 分钟根, 盖同刻的
     if (!q && !tk)
       continue;
-    const uint32_t len = static_cast<uint32_t>(kLvlMin[l]);
+    const uint32_t len = static_cast<uint32_t>(kLevelMin[l]);
     add.clear();
-    const auto take = [&](const LvlBar &b) {
+    const auto take = [&](const LevelBar &b) {
       const uint32_t t = std::min(b.t, cap);
       if (const auto f = std::ranges::upper_bound(pts, t - len, {}, &Pt::t); f != pts.end() && f->t < t + len)
         return;
@@ -225,7 +225,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
         add.push_back({t, len, static_cast<float>(foreign_conv(k, b.close)), l == kL1m && b.t <= cap ? &b : nullptr});
     };
     if (q)
-      q->each(lo, hi, [&](const LvlBar &b) {
+      q->each(lo, hi, [&](const LevelBar &b) {
         if (tk && tk->t <= b.t) {
           const bool at = tk->t == b.t;
           take(*std::exchange(tk, nullptr));
@@ -242,7 +242,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
   }
   // 收盘竞价终值 (见 foreign_fin): 收盘时刻已过的日 K 收钉在该刻 (该刻已有锚点则换其收)
   if (const KLine *q = foreign_fin(k) ? v.k[k][kL1d].get() : nullptr)
-    q->each(lo, std::min(hi, cap), [&](const LvlBar &b) {
+    q->each(lo, std::min(hi, cap), [&](const LevelBar &b) {
       if (const auto j = std::ranges::lower_bound(pts, b.t, {}, &Pt::t); j != pts.end() && j->t == b.t)
         j->c = static_cast<float>(foreign_conv(k, b.close)), j->fin = true;
       else
@@ -252,7 +252,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
     return nullptr;
   auto s = std::make_shared<Strip>();
   s->date = d;
-  const std::bitset<kMinutes> open = session_open(kForeignDefs[k].sess, d);
+  const std::bitset<kMinutes> open = session_open(kForeignDefs[k].session, d);
   float prev = 0; // 上一槽的值 (本槽的开)
   for (int i = 0; i < kMinutes; ++i) {
     const uint32_t t = base + static_cast<uint32_t>(i) + 1;
@@ -261,7 +261,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
     const auto j = std::ranges::lower_bound(pts, t, {}, &Pt::t);
     const size_t q = static_cast<size_t>(i);
     if (j != pts.end() && j->t == t && (j->x || j->fin)) { // 1 分钟原根 / 收盘竞价终值 (无原根: 开 = 上一槽, 再无 = 收)
-      const LvlBar x = j->x ? foreign_conv(k, *j->x) : LvlBar{};
+      const LevelBar x = j->x ? foreign_conv(k, *j->x) : LevelBar{};
       const float o = j->x ? x.open : prev > 0 ? prev
                                                : j->c,
                   h = j->x ? x.high : o, l = j->x ? x.low : o;
@@ -407,7 +407,7 @@ uint64_t table_print() {
   const auto put = [&](const auto &x) { h = fnv_of(h, x); };
   for (const ForeignDef &d : kForeignDefs) {
     h = fnv(h, std::string_view(d.code, std::strlen(d.code) + 1)), h = fnv(h, std::string_view(d.form, std::strlen(d.form) + 1));
-    put(d.conv.kind), put(d.conv.years), put(d.api), put(d.tz), put(d.axis), put(d.sess), put(d.close);
+    put(d.conv.kind), put(d.conv.years), put(d.api), put(d.tz), put(d.axis), put(d.session), put(d.close);
   }
   return h;
 }
@@ -420,7 +420,7 @@ std::array<uint64_t, kForeigns> prints(const ForeignView &v, base::Ymd fixed) {
     for (int l = 0; l < kLvls; ++l)
       if (const std::shared_ptr<const KLine> &q = v.k[k][static_cast<size_t>(l)]; q && !q->empty() && cut > 0) {
         h = base::hash::fnv_of(h, l);
-        q->each(0, cut - 1, [&](const LvlBar &b) { h = base::hash::fnv_of(h, b); });
+        q->each(0, cut - 1, [&](const LevelBar &b) { h = base::hash::fnv_of(h, b); });
       }
     out[k] = h;
   }
@@ -530,19 +530,19 @@ Candle candle_of(const segment::DayRec &r, base::Ymd D) { return {{r.open, r.hig
 // 一段 n 日的 24h 收盘序列 night(j) (日 j 的各品种) → 附件: 点数 [品种][日] (u32) + 各品种按日序接连的 时刻 (u32) | 收 (f32) | 休市段 (u8)
 template <class Night>
 std::vector<std::byte> night_blob(size_t n, Night &&night) {
-  std::vector<uint32_t> cnt(kForeigns * n);
+  std::vector<uint32_t> n_ticks(kForeigns * n);
   size_t N = 0;
   for (size_t k = 0; k < kForeigns; ++k)
     for (size_t j = 0; j < n; ++j)
-      N += cnt[k * n + j] = static_cast<uint32_t>(night(j)[k].t.size());
-  std::vector<std::byte> out(cnt.size() * sizeof(uint32_t) + N * (sizeof(uint32_t) + sizeof(float) + sizeof(uint8_t)));
+      N += n_ticks[k * n + j] = static_cast<uint32_t>(night(j)[k].t.size());
+  std::vector<std::byte> out(n_ticks.size() * sizeof(uint32_t) + N * (sizeof(uint32_t) + sizeof(float) + sizeof(uint8_t)));
   std::byte *p = out.data();
   const auto put = [&](const void *x, size_t bytes) {
     if (bytes)
       std::memcpy(p, x, bytes);
     p += bytes;
   };
-  put(cnt.data(), cnt.size() * sizeof(uint32_t));
+  put(n_ticks.data(), n_ticks.size() * sizeof(uint32_t));
   for (size_t k = 0; k < kForeigns; ++k)
     for (size_t j = 0; j < n; ++j)
       put(night(j)[k].t.data(), night(j)[k].t.size() * sizeof(uint32_t));
@@ -560,19 +560,19 @@ template <class F>
 void night_each(const segment::Seg &sg, F &&f) {
   const std::span<const std::byte> x = sg.extra();
   const size_t n = sg.days();
-  std::vector<uint32_t> cnt(kForeigns * n);
-  assert(x.size() >= cnt.size() * sizeof(uint32_t) && "外盘全史: 段的附件损坏");
-  std::memcpy(cnt.data(), x.data(), cnt.size() * sizeof(uint32_t));
+  std::vector<uint32_t> n_ticks(kForeigns * n);
+  assert(x.size() >= n_ticks.size() * sizeof(uint32_t) && "外盘全史: 段的附件损坏");
+  std::memcpy(n_ticks.data(), x.data(), n_ticks.size() * sizeof(uint32_t));
   size_t N = 0;
-  for (const uint32_t m : cnt)
+  for (const uint32_t m : n_ticks)
     N += m;
-  const std::byte *t = x.data() + cnt.size() * sizeof(uint32_t), *c = t + N * sizeof(uint32_t), *g = c + N * sizeof(float);
+  const std::byte *t = x.data() + n_ticks.size() * sizeof(uint32_t), *c = t + N * sizeof(uint32_t), *g = c + N * sizeof(float);
   assert(g + N * sizeof(uint8_t) == x.data() + x.size() && "外盘全史: 段的附件损坏");
   size_t at = 0;
   for (size_t k = 0; k < kForeigns; ++k)
     for (size_t j = 0; j < n; ++j) {
-      f(k, j, at, at + cnt[k * n + j], t, c, g);
-      at += cnt[k * n + j];
+      f(k, j, at, at + n_ticks[k * n + j], t, c, g);
+      at += n_ticks[k * n + j];
     }
 }
 // 点 [i0, i1) 接到 o 末
@@ -749,12 +749,12 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
     }
   }
   auto t = std::make_shared<Tape>();
-  const Tape *wt = was.tape.get();
+  const Tape *weight = was.tape.get();
   for (size_t k = 0; k < kForeigns; ++k) {
     std::shared_ptr<const Series> x;
     if (!se[k]->daily.empty()) {
       se[k]->through = in.done[k];
-      const std::shared_ptr<const Series> o = wt ? wt->list[k] : nullptr;
+      const std::shared_ptr<const Series> o = weight ? weight->list[k] : nullptr;
       x = o && same_series(*o, *se[k]) ? o : std::move(se[k]);
     }
     t->keys.push_back(static_cast<uint32_t>(k));
@@ -792,22 +792,22 @@ int tz_shift(Tz z, base::Ymd d) {
 }
 
 namespace {
-constexpr uint64_t sess_bits(std::initializer_list<SessionId> xs) {
+constexpr uint64_t session_bits(std::initializer_list<SessionId> xs) {
   uint64_t o = 0;
   for (const SessionId x : xs)
     o |= uint64_t{1} << static_cast<int>(x);
   return o;
 }
 // 各套所铺的时段 [Clock24::Fold] (位 = SessionId; 0 = 不折叠)
-constexpr uint64_t kFoldSess[] = {
+constexpr uint64_t kFoldSession[] = {
     0,
-    sess_bits({SessionId::A}),
-    sess_bits({SessionId::Inner230}),
-    sess_bits({SessionId::Hk, SessionId::Tw, SessionId::Kr, SessionId::Au, SessionId::In, SessionId::Id}),
-    sess_bits({SessionId::Eu, SessionId::Ld}),
-    sess_bits({SessionId::Us, SessionId::Br}),
+    session_bits({SessionId::A}),
+    session_bits({SessionId::Inner230}),
+    session_bits({SessionId::Hk, SessionId::Tw, SessionId::Kr, SessionId::Au, SessionId::In, SessionId::Id}),
+    session_bits({SessionId::Eu, SessionId::Ld}),
+    session_bits({SessionId::Us, SessionId::Br}),
 };
-static_assert(kSessionCount <= 64 && std::size(kFoldSess) == static_cast<size_t>(Clock24::Fold::US) + 1);
+static_assert(kSessionCount <= 64 && std::size(kFoldSession) == static_cast<size_t>(Clock24::Fold::Us) + 1);
 } // namespace
 
 Clock24::Clock24(std::span<const base::Ymd> days, Fold fold) {
@@ -830,14 +830,14 @@ Clock24::Clock24(std::span<const base::Ymd> days, Fold fold) {
     node(b + kAmSlots, wall_abs(D, slot_label(kAmSlots)));
     node(b + kSlots - 1, wall_abs(D, slot_label(kSlots - 1)));
     // 显示轴: 本日 (p 15:00, D 15:00] 只铺所折叠各时段之并 (休不算, 隔不过 kBridge 分的连成一片; 各片按时长分宽), 其余压成 0 宽
-    if (const uint64_t on = kFoldSess[static_cast<size_t>(fold)]) {
+    if (const uint64_t on = kFoldSession[static_cast<size_t>(fold)]) {
       constexpr double kEps = 1e-3, kBridge = 30;
       const double lo = wall_abs(p, kCloseMin) + 0.5, hi = wall_abs(D, kCloseMin) + 0.5;
       std::vector<std::pair<double, double>> iv, segs; // 墙钟段 / 连成片后 (升序, 落在本日之内)
       for (int s = 0; s < kSessionCount; ++s)
         if (on >> s & 1)
-          session_each(static_cast<SessionId>(s), lo, hi, false, [&](const SessSeg &g, double a, double z, int) {
-            if (g.kind != SessKind::Rest)
+          session_each(static_cast<SessionId>(s), lo, hi, false, [&](const SessionSeg &g, double a, double z, int) {
+            if (g.kind != SessionKind::Rest)
               iv.emplace_back(std::max(a, lo), std::min(z, hi));
           });
       std::ranges::sort(iv);
@@ -881,7 +881,7 @@ double Clock24::undisp(double v) const { return piecewise(u, e, v); }
 Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g, std::span<const size_t> at, double now) {
   assert(x.size() == y.size() && (g.empty() || g.size() == x.size()) && (at.empty() || at.size() == x.size()));
   Line24 o;
-  const auto put = [&](double px, size_t j, uint8_t gray) { o.x.push_back(px), o.y.push_back(y[j]), o.gray.push_back(gray), o.src.push_back(j); };
+  const auto put = [&](double price, size_t j, uint8_t gray) { o.x.push_back(price), o.y.push_back(y[j]), o.gray.push_back(gray), o.src.push_back(j); };
   double was = 0; // 上一点的墙钟
   for (size_t j = 0; j < x.size(); ++j) {
     const double w = ck.wall(x[j]);

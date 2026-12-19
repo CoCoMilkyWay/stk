@@ -8,7 +8,7 @@
 namespace base::log {
 
 // 起一轮: 日志目录 (清掉其中旧的 .log)
-void init(const std::string &temp_base_path);
+void init(const std::string &tmp_base_path);
 
 // 收尾: 关全部件
 void close();
@@ -17,7 +17,7 @@ void close();
 void reg(const std::string &log_name);
 
 // 写一行 (带时刻; 线程安全, 件不在即建)
-void log(const std::string &log_name, const std::string &message);
+void log(const std::string &log_name, const std::string &msg);
 
 // 是否已 init
 bool is_initialized();

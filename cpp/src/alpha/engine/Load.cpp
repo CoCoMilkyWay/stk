@@ -32,7 +32,7 @@ static_assert([] {
     if (l.id != i)
       return false;
     for (int t = 0; t < g.S; ++t)
-      if (static_cast<size_t>(g.minute(t)) != features::L_sec_to_L_1min(features::level_end_sec(l.lvl, static_cast<size_t>(t)) - 1))
+      if (static_cast<size_t>(g.minute(t)) != features::L_sec_to_L_1min(features::level_end_sec(l.level, static_cast<size_t>(t)) - 1))
         return false;
   }
   return true;
@@ -68,7 +68,7 @@ features::LibMask used_libs(const FeatureTable &ft, features::PoolId pool, std::
   assert(ft.y.ts.ref(pool).lib == lab && ft.y.cs.ref(pool).lib == lab && "门控 / 标签 / K 线在标签库");
   features::LibMask m = features::lib_bit(lab);
   for (const LeafId id : leaves) {
-    const FeatCol &c = ft.x.leaves[id];
+    const FeatureCol &c = ft.x.leaves[id];
     assert(c.allowed || c.target);
     m |= features::lib_bit(c.ref(pool).lib);
   }
@@ -76,7 +76,7 @@ features::LibMask used_libs(const FeatureTable &ft, features::PoolId pool, std::
 }
 
 double host_budget() {
-  const base::MemoryUsage mu = base::memory_usage();
+  const base::MemUsage mu = base::mem_usage();
   return kHostFrac * static_cast<double>(mu.total_bytes) - static_cast<double>(mu.used_bytes);
 }
 
@@ -97,11 +97,11 @@ std::string Domain::key() const {
 }
 
 features::LibMask libs_of(const FeatureTable &ft, features::PoolId pool, std::string_view canon) {
-  std::vector<std::string> feats;
+  std::vector<std::string> features;
   for (const factor::expr::Node &n : ft.reparse(canon).nodes)
     if (n.op < 0 && !n.target)
-      feats.push_back(n.feat);
-  return used_libs(ft, pool, ft.x.ids(feats));
+      features.push_back(n.feature);
+  return used_libs(ft, pool, ft.x.ids(features));
 }
 
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {
@@ -196,7 +196,7 @@ StatScope stat_scope(const FactorScope &sc, const Domain &dm, const char *backen
   o.days = static_cast<int>(dm.stat_days()), o.T = o.days * sc.ft->seg, o.A = static_cast<int>(dm.rs.axis.size());
   o.cost_top = sc.cost.top;
   o.backend = backend;
-  o.time = now_string();
+  o.time = now_str();
   return o;
 }
 
@@ -215,7 +215,7 @@ std::string YSpec::key() const {
   std::string k = "h";
   for (int i = 0; i < hd.n; ++i)
     k += "," + std::to_string(hd.k[i]);
-  return imp ? k + "|i" + std::to_string(cost::current_gen()) : k; // 冲击平面随成本模型: 重训即另一份
+  return imp ? k + "|i" + std::to_string(cost::cur_gen()) : k; // 冲击平面随成本模型: 重训即另一份
 }
 
 namespace {
@@ -235,13 +235,13 @@ inline constexpr double kCellBytes<Leaf> = kPlaneBytes;
 
 // 一格建仓可成交码: 落盘码 → 因子评估口径 (涨跌停都不交易, Contract.hpp eo_no_limit)
 uint8_t eo_cell(const View &w, size_t a, bool in) {
-  features::feature_storage_t x = {};
+  features::FeatureFloat x = {};
   const bool got = in && w.get(a, x);
   return factor::stat::eo_no_limit(features::metacol::entry_code(got, x));
 }
 // 一格标签: 做多 (w[0]) 与名义 (w[1], 只偏移型; nom = false 则不读), 解码同原料带 (metacol::lab_bits)
 void lab_cell(const View (&w)[2], bool nom, size_t a, bool in, LabelPlanes &p, size_t i) {
-  features::feature_storage_t x[2] = {};
+  features::FeatureFloat x[2] = {};
   const bool got = w[0].get(a, x[0]) && (!nom || w[1].get(a, x[1]));
   const features::metacol::LabBits b = features::metacol::lab_bits(in && got, x[0], x[1], nom);
   p.lv[i] = b.lv;
@@ -282,8 +282,8 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_
   base::exec::ForkJoin &ex = F.S.ex;
   const size_t n_cols = cols.refs.size();
   assert(n_cols > 0);
-  F.prog.begin(base::Phase::Loading, k.d1 - k.d0);
-  const features::store::ReadPlan plan = features::store::read_plan(*ft.feature, factor_level(ft.lv).lvl, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
+  F.progress.begin(base::Phase::Loading, k.d1 - k.d0);
+  const features::store::ReadPlan plan = features::store::read_plan(*ft.feature, factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
   const PlanAt pa(plan);
   const features::store::Readers rd = dm.rs.readers(lr.ptr);
   std::vector<features::store::IoSlot> slots(static_cast<size_t>(ex.threads()));
@@ -296,7 +296,7 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_
     const size_t d = static_cast<size_t>(di), tid = static_cast<size_t>(ti);
     const features::store::Day &day = dm.days[k.d0 + d];
     if (disk_day(rd, pa, day, slots[tid], [&] { return lr.stale(); }, [&](const auto &view) { on_day(view, day, d, tid); }))
-      F.prog.publish(1);
+      F.progress.publish(1);
   });
   return !F.cancel.load(std::memory_order_relaxed) && !lr.stale();
 }
@@ -316,7 +316,7 @@ bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids,
   ColList cols{j.dm.pool, {}, {}};
   out.assign(nf, Leaf{});
   for (size_t i = 0; i < nf; ++i) {
-    const FeatCol &c = ft.x.leaves[ids[i]];
+    const FeatureCol &c = ft.x.leaves[ids[i]];
     assert(c.allowed || c.target);
     cols.add(c);
     out[i].resize(n);
@@ -334,7 +334,7 @@ template <size_t N>
 bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
   bool on = true;
   for (size_t i = 0; i < N; ++i) {
-    features::feature_storage_t x = {};
+    features::FeatureFloat x = {};
     on = on && w[i].get(a, x);
     o[i] = static_cast<float>(x);
   }
@@ -367,7 +367,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
   std::shared_ptr<const cost::Model> model;
   std::vector<double> mret; // [块内日] 全市场
   if (imp) {
-    model = cost::current();
+    model = cost::cur();
     assert(model && "成本模型在作业开后没了 (open_job 已核过有)");
     day_at = cols.refs.size();
     for (const Col &c : ft.y.cost_day)
@@ -427,7 +427,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
       const std::vector<std::optional<cost::Day>> &P = pri[tid];
       View w[cost::kRowN];
       views_at(view, row_at, t, w);
-      const size_t sec = features::level_end_sec(factor_level(ft.lv).lvl, t) - 1; // 本层行 t 收行的交易秒 (行半的 as-of 时刻)
+      const size_t sec = features::level_end_sec(factor_level(ft.lv).level, t) - 1; // 本层行 t 收行的交易秒 (行半的 as-of 时刻)
       for (size_t a = 0; a < A; ++a) {
         if (!g.gate[row + a])
           continue;
@@ -435,7 +435,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
         const std::optional<cost::Impact> c = P[a] && cells_at(w, a, rw) ? model->impact(*P[a], rw, sec) : std::nullopt;
         for (int q = 0; q < rule::kAmtCount; ++q)
           for (int s = 0; s < rule::kSideCount; ++s)
-            costs[static_cast<size_t>(q * rule::kSideCount + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<features::feature_storage_t>((*c)[q][s])) : kInf;
+            costs[static_cast<size_t>(q * rule::kSideCount + s) * n + row + a] = c ? std::bit_cast<uint16_t>(static_cast<features::FeatureFloat>((*c)[q][s])) : kInf;
       }
     }
   });
@@ -637,7 +637,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
     YCore got;
     std::vector<LabelPlanes> labs;
     U16 cs;
-    F.prog.at(base::ProgLevel::Read, ++i_read, n_reads);
+    F.progress.at(base::ProgressLevel::Read, ++i_read, n_reads);
     if (!load_y(F, j, k, core, got, mh, mi, labs, cs))
       return fail();
     const uint8_t *eo = (core ? *core : got).eo.data();
@@ -652,7 +652,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   }
   if (!mx.empty()) {
     std::vector<Leaf> xs;
-    F.prog.at(base::ProgLevel::Read, ++i_read, n_reads);
+    F.progress.at(base::ProgressLevel::Read, ++i_read, n_reads);
     if (!load_x(F, j, k, mx, xs))
       return fail();
     for (size_t i = 0; i < mx.size(); ++i)
@@ -667,7 +667,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
       land(c, key('r', y.hd.k[i]), std::move(r), n, set_rank(i));
     }
   }
-  F.prog.at(base::ProgLevel::Read, 0, 0);
+  F.progress.at(base::ProgressLevel::Read, 0, 0);
   c.load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return Rc::Ok;
 }
@@ -755,7 +755,7 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
   j = Job{.sc = &sc, .n = std::move(n)};
   if (!domain_of(*sc.ft, sc, j.n.x, j.dm, j.why))
     return Rc::Empty;
-  if (j.imp() && !cost::current()) {
+  if (j.imp() && !cost::cur()) {
     j.why = "成本模型未训练 (Alpha → Cost)";
     return Rc::Empty;
   }

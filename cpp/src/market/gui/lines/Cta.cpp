@@ -6,7 +6,7 @@
 #include "implot.h"
 #include "implot_internal.h" // GetItem (图例显隐)
 #include "kit/DayAxis.hpp"   // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
-#include "kit/Kit.hpp"       // 面板 / 表格样式 / button_bar
+#include "kit/Kit.hpp"       // 面板 / 表格样式 / btn_bar
 #include "kit/Legend.hpp"    // 参数轨迹图例矩阵
 #include "kit/Task.hpp"      // status_color
 
@@ -154,9 +154,9 @@ struct CtaFrame {
   }
   // 光标 (同 OrderFlow 锚线): 左键拖动, 松手停住; 视野交互 (光标上不起框选 / 双击)
   void track(int id) {
-    bool hov = false, held = false;
-    pinned |= ImPlot::DragLineX(id, &pin, kit::kCursor, 2.0f, ImPlotDragToolFlags_NoFit, nullptr, &hov, &held);
-    c.view.track(!hov && !held);
+    bool hover = false, held = false;
+    pinned |= ImPlot::DragLineX(id, &pin, kit::kCursor, 2.0f, ImPlotDragToolFlags_NoFit, nullptr, &hover, &held);
+    c.view.track(!hover && !held);
   }
 };
 
@@ -435,7 +435,7 @@ void plots(CtaState &c, const app::CtaResult &r, const char *name, const BandSrc
     const ImVec2 next = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(ImVec2(corner.x - bw - 4, corner.y + 4));
     int cur = c.nav_log ? 0 : 1;
-    if (kit::button_bar(kScale, 2, cur))
+    if (kit::btn_bar(kScale, 2, cur))
       c.nav_log = cur == 0;
     ImGui::SetCursorScreenPos(next);
   }
@@ -460,7 +460,7 @@ struct StatRow {
 const StatRow kStatRows[] = {
     {"年换手", &cta::Stat::turn, "%.1f", 1, 0, "单边"},
     {"平均仓位", &cta::Stat::expo, "%.2f", 1, 0, "满仓 = 1"},
-    {"年化波动", &cta::Stat::vol, "%.1f%%", 100, -1, ""},
+    {"年化波动", &cta::Stat::volume, "%.1f%%", 100, -1, ""},
     {"夏普", &cta::Stat::sharpe, "%.2f", 1, 1, ""},
     {"索提诺", &cta::Stat::sortino, "%.2f", 1, 1, ""},
     {"年化", &cta::Stat::cagr, "%+.1f%%", 100, 1, ""},
@@ -664,11 +664,11 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
     // 图例矩阵: 行 = 模型, 列 = 参数 (格 = 色块 + 轴名 光标处的值)
     const kit::LgCol cols[] = {{"参数 1", 0}, {"参数 2", 1}};
     static_assert(cta::kAxes == 2, "图例列 = 参数轴数上限");
-    const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImU32 c_text = ImGui::GetColorU32(ImGuiCol_Text);
     std::vector<kit::LgRow> lr;
     std::vector<kit::LgCell> cells;
     for (size_t row = 0; row < kRows; ++row) {
-      lr.push_back({names[row].c_str(), c_txt});
+      lr.push_back({names[row].c_str(), c_text});
       for (size_t a = 0; a < cta::kAxes; ++a)
         if (a < ls[row].size())
           cells.push_back({std::string(ls[row][a].axis) + " " + ls[row][a].now, 0, {color(row, a), color(row, a)}});
@@ -711,10 +711,10 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
   ImPlot::PopStyleVar();
 }
 
-void panel(const app::CtaService &svc, const base::Progress &lib, CtaState &c, const rule::Fee &fee, const app::CtaResult *r, const std::string &lack) {
+void panel(const app::CtaService &service, const base::Progress &lib, CtaState &c, const rule::Fee &fee, const app::CtaResult *r, const std::string &lack) {
   // 状态: 价格库合成 / 进度 / 算不了的原因 / 全期跨度
-  const base::Phase ph = svc.phase.load(std::memory_order_acquire);
-  const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
+  const base::Phase ph = service.phase.load(std::memory_order_acquire);
+  const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
   const size_t lib_total = lib.total.load(std::memory_order_relaxed);
   const bool syncing = lib.phase.load(std::memory_order_acquire) == base::Phase::Loading && lib_total > 0;
   if (syncing)
@@ -848,7 +848,7 @@ void panel(const app::CtaService &svc, const base::Progress &lib, CtaState &c, c
     ImGui::TextUnformatted("方向");
     ImGui::SameLine();
     ImGui::BeginGroup();
-    kit::button_bar(names, nd, sp.dir);
+    kit::btn_bar(names, nd, sp.dir);
     ImGui::EndGroup();
   }
   ImGui::AlignTextToFramePadding();
@@ -876,7 +876,7 @@ void gate_of(CtaState &c, const BandSrc &pb, const std::shared_ptr<const std::ve
 } // namespace
 
 void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 &panel_size) {
-  app::CtaService &svc = x.cta;
+  app::CtaService &service = x.cta;
   const app::MarketHub &mk = x.mk;
   TabLinesState &ui = x.ui;
   CtaState &c = ui.cta;
@@ -891,15 +891,15 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
   if (m)
     gate_of(c, x.pb, f.view->dates, ui.roll.gen);
   if (m && !c.editing)
-    c.sent.send(svc, {.ref = q,
-                      .spec = c.spec,
-                      .rates = fee,
-                      .stamp = f.view->stamp,
-                      .dates = f.view->dates,
-                      .series = m,
-                      .up = c.gate.val.up,
-                      .dn = c.gate.val.dn});
-  const std::shared_ptr<const app::CtaResult> r = base::latest(svc);
+    c.sent.send(service, {.ref = q,
+                          .spec = c.spec,
+                          .rates = fee,
+                          .stamp = f.view->stamp,
+                          .dates = f.view->dates,
+                          .series = m,
+                          .up = c.gate.val.up,
+                          .dn = c.gate.val.dn});
+  const std::shared_ptr<const app::CtaResult> r = base::latest(service);
   const bool mine = q.ok() && r && r->ref == q; // 本标的的 (设定改了时新的还在算, 先显旧的)
   const app::CtaResult *show = mine && r->lack.empty() ? r.get() : nullptr;
 
@@ -921,7 +921,7 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
                            : off           ? "该股不在 all.bar 库轴上 (库建成之后上市 / 进池; 全量重算 all.bar 即并入)."
                            : mine          ? r->lack
                                            : std::string{};
-  panel(svc, mk.progress(), c, fee, show, lack);
+  panel(service, mk.progress(), c, fee, show, lack);
   kit::end_panel();
 }
 

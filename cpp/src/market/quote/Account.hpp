@@ -54,11 +54,11 @@ Holding holding(live::nav::Hold h); // 按流水代码在资产轴上查 id
 //   净资产 net 计于各只的计价 px; 此刻 = net + 资产轴上有当日的各只 股 × (当日收 − px) (行情的账户当日 / Market 账户行同一份)
 struct Holdings {
   bool broker = false;
-  double net = 0;                                                      // > 0
-  std::vector<Holding> list;                                           // 市值 (股 × 计价) 降序
-  double amount = 0, buy = 0;                                          // 今日成交额 / 其中买入 [元] (券商成交; 回放 = 0)
-  double weight(const Holding &h) const { return h.qty * h.px / net; } // 仓位 = 市值 / 净资产 (融资可合计超 1)
-  double now(const Today *y) const;                                    // 此刻净资产; y 空 = net
+  double net = 0;                                                         // > 0
+  std::vector<Holding> list;                                              // 市值 (股 × 计价) 降序
+  double amount = 0, buy = 0;                                             // 今日成交额 / 其中买入 [元] (券商成交; 回放 = 0)
+  double weight(const Holding &h) const { return h.qty * h.price / net; } // 仓位 = 市值 / 净资产 (融资可合计超 1)
+  double now(const Today *y) const;                                       // 此刻净资产; y 空 = net
   bool operator==(const Holdings &) const = default;
 };
 

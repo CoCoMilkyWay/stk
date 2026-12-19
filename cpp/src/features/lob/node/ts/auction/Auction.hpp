@@ -13,12 +13,12 @@
 //     n_snap_auc{1,2}                    盘口更新次数 (活跃秒数代理; 长江 003 "快照数量")
 //     n_snap_{up,dn}_auc{1,2}            参考价较上一次有值更新 上行 / 下行 次数 (跨阶段连续比较)
 //     px_auc{1,2}                        阶段末簿价 (元; 09:20 / 09:25 时刻)
-//     px_{max,min}_auc{1,2}              阶段内簿价极值 (元; 振幅 = max / min − 1, 因子层)
+//     price_{max,min}_auc{1,2}              阶段内簿价极值 (元; 振幅 = max / min − 1, 因子层)
 //     qty_match_auc{1,2}                 阶段末虚拟匹配量 (股)
 //     qty_imb_auc{1,2}                   阶段末未匹配量 (股; 正 = 买剩, 负 = 卖剩)
-//   簿价 / 匹配口 = 运行态 (跨阶段连续, 阶段末取值), 只读 LOB_Feature 现有口, 按簿态兜底, 全程无 NaN:
+//   簿价 / 匹配口 = 运行态 (跨阶段连续, 阶段末取值), 只读 LobFeature 现有口, 按簿态兜底, 全程无 NaN:
 //     交叉 (bid1 > ask1)   簿价 = P^{ref}, 匹配 = 预撮合量, 未匹配 = 参考价位 B − A
-//     双边未交叉           簿价 = (bid1 + ask1) / 2 (depth_buffer), 匹配 0, 未匹配 = 全簿买量 − 卖量 (all_*_volume)
+//     双边未交叉           簿价 = (bid1 + ask1) / 2 (depth_buf), 匹配 0, 未匹配 = 全簿买量 − 卖量 (all_*_volume)
 //     单边簿 / 尚无盘口    订单簿不出 depth → 簿价 = 最近事件价 (限价委托价, 与 Meta 同法), 匹配 0, 未匹配同上
 //     阶段内零事件         二阶段继承一阶段末 (不可撤单, 簿态冻结); 一阶段 (全日至此无委托) 簿价 = pre_close, 量口 0
 //   计数口无事件自然为 0.
@@ -91,11 +91,11 @@ public:
 
     switch (lob.order_type) {
     case data::orders::kMaker:
-      maker_vol_[k][s] += v, maker_n_[k][s] += 1.0f;
+      maker_volume_[k][s] += v, maker_n_[k][s] += 1.0f;
       break;
     case data::orders::kCancel:
       if (k == 0) // 𝒯₂ 交易所不接受撤单申报
-        cancel_vol_[s] += v, cancel_n_[s] += 1.0f;
+        cancel_volume_[s] += v, cancel_n_[s] += 1.0f;
       break;
     default:
       break;
@@ -107,35 +107,35 @@ public:
       const float ref = lob.auction_ref_price;
       crossed_ = ref > 0.0f;
       if (crossed_) {
-        if (px_prev_ > 0.0f) {
-          snap_up_[k] += ref > px_prev_ ? 1.0f : 0.0f;
-          snap_dn_[k] += ref < px_prev_ ? 1.0f : 0.0f;
+        if (price_prev_ > 0.0f) {
+          snap_up_[k] += ref > price_prev_ ? 1.0f : 0.0f;
+          snap_dn_[k] += ref < price_prev_ ? 1.0f : 0.0f;
         }
-        px_prev_ = px_ = ref;
+        price_prev_ = price_ = ref;
         match_ = static_cast<float>(lob.auction_matched_qty);
         imb_ = static_cast<float>(lob.auction_imbalance);
-      } else { // 双边未交叉: 中间价 (depth_buffer [N-1]=卖1 [N]=买1)
-        const auto &d = lob.depth_buffer;
-        px_ = (lob.price_of(d[data::orders::kLobDepth - 1]) + lob.price_of(d[data::orders::kLobDepth])) * 0.5f;
+      } else { // 双边未交叉: 中间价 (depth_buf [N-1]=卖1 [N]=买1)
+        const auto &d = lob.depth_buf;
+        price_ = (lob.price_of(d[data::orders::kLobDepth - 1]) + lob.price_of(d[data::orders::kLobDepth])) * 0.5f;
       }
-      book_px_ = true;
-    } else if (!book_px_ && lob.price > 0.0f) { // 单边簿 / 首个重建前 (订单簿不出 depth): 最近事件价 (深市撤单 price=0 不取)
-      px_ = lob.price;
+      book_price_ = true;
+    } else if (!book_price_ && lob.price > 0.0f) { // 单边簿 / 首个重建前 (订单簿不出 depth): 最近事件价 (深市撤单 price=0 不取)
+      price_ = lob.price;
     }
     if (!crossed_) {
       match_ = 0.0f;
       imb_ = static_cast<float>(lob.all_bid_volume) - static_cast<float>(lob.all_ask_volume);
     }
-    assert(px_ > 0.0f && "竞价首笔必有价: 限价委托 price > 0, 撤单前必有挂单");
+    assert(price_ > 0.0f && "竞价首笔必有价: 限价委托 price > 0, 撤单前必有挂单");
 
-    px_end_[k] = px_;
+    price_end_[k] = price_;
     match_end_[k] = match_;
     imb_end_[k] = imb_;
     if (seen_[k]) {
-      px_max_[k] = std::max(px_max_[k], px_);
-      px_min_[k] = std::min(px_min_[k], px_);
+      price_max_[k] = std::max(price_max_[k], price_);
+      price_min_[k] = std::min(price_min_[k], price_);
     } else {
-      px_max_[k] = px_min_[k] = px_;
+      price_max_[k] = price_min_[k] = price_;
       seen_[k] = true;
     }
   }
@@ -144,20 +144,20 @@ public:
   inline void flush() {
     for (size_t k = 0; k < 2; ++k) {
       for (size_t s = 0; s < 2; ++s) {
-        y[vol_maker_bid_auc1 + k * 2 + s] = maker_vol_[k][s];
+        y[vol_maker_bid_auc1 + k * 2 + s] = maker_volume_[k][s];
         y[n_maker_bid_auc1 + k * 2 + s] = maker_n_[k][s];
       }
       y[n_snap_auc1 + k] = snap_n_[k];
       y[n_snap_up_auc1 + k] = snap_up_[k];
       y[n_snap_dn_auc1 + k] = snap_dn_[k];
       if (seen_[k]) {
-        y[px_auc1 + k] = px_end_[k];
-        y[px_max_auc1 + k] = px_max_[k];
-        y[px_min_auc1 + k] = px_min_[k];
+        y[px_auc1 + k] = price_end_[k];
+        y[px_max_auc1 + k] = price_max_[k];
+        y[px_min_auc1 + k] = price_min_[k];
         y[qty_match_auc1 + k] = match_end_[k];
         y[qty_imb_auc1 + k] = imb_end_[k];
       } else if (k == 1 && seen_[0]) { // 二阶段零事件: 不可撤单, 簿态自一阶段末冻结 → 继承
-        y[px_auc2] = y[px_max_auc2] = y[px_min_auc2] = px_end_[0];
+        y[px_auc2] = y[px_max_auc2] = y[px_min_auc2] = price_end_[0];
         y[qty_match_auc2] = match_end_[0];
         y[qty_imb_auc2] = imb_end_[0];
       } else { // 至此全日无委托: 簿空, 价取前收 (Fund 日频 PIT), 量口 0
@@ -166,39 +166,39 @@ public:
       }
     }
     for (size_t s = 0; s < 2; ++s) {
-      y[vol_cancel_bid_auc1 + s] = cancel_vol_[s];
+      y[vol_cancel_bid_auc1 + s] = cancel_volume_[s];
       y[n_cancel_bid_auc1 + s] = cancel_n_[s];
     }
   }
 
   void reset() {
     for (size_t k = 0; k < 2; ++k) {
-      maker_vol_[k][0] = maker_vol_[k][1] = maker_n_[k][0] = maker_n_[k][1] = 0.0f;
+      maker_volume_[k][0] = maker_volume_[k][1] = maker_n_[k][0] = maker_n_[k][1] = 0.0f;
       snap_n_[k] = snap_up_[k] = snap_dn_[k] = 0.0f;
-      px_end_[k] = px_max_[k] = px_min_[k] = match_end_[k] = imb_end_[k] = 0.0f;
+      price_end_[k] = price_max_[k] = price_min_[k] = match_end_[k] = imb_end_[k] = 0.0f;
       seen_[k] = false;
     }
-    cancel_vol_[0] = cancel_vol_[1] = cancel_n_[0] = cancel_n_[1] = 0.0f;
-    px_ = match_ = imb_ = 0.0f;
-    crossed_ = book_px_ = false;
-    px_prev_ = 0.0f;
+    cancel_volume_[0] = cancel_volume_[1] = cancel_n_[0] = cancel_n_[1] = 0.0f;
+    price_ = match_ = imb_ = 0.0f;
+    crossed_ = book_price_ = false;
+    price_prev_ = 0.0f;
   }
 
 private:
   const TickData &td_;
   const Port &pre_close_; // Fund 日频口: 当日前收 (元); 全日无委托时的簿价兜底
 
-  float maker_vol_[2][2] = {}, maker_n_[2][2] = {}; // [阶段][侧]
-  float cancel_vol_[2] = {}, cancel_n_[2] = {};     // [侧], 仅 𝒯₁
+  float maker_volume_[2][2] = {}, maker_n_[2][2] = {}; // [阶段][侧]
+  float cancel_volume_[2] = {}, cancel_n_[2] = {};     // [侧], 仅 𝒯₁
   float snap_n_[2] = {}, snap_up_[2] = {}, snap_dn_[2] = {};
-  // 运行态 (跨阶段连续): 簿价 / 匹配 / 未匹配; crossed_ = 最近一次重建簿交叉; book_px_ = 日内已有盘口价 (之前退化为事件价)
-  float px_ = 0.0f, match_ = 0.0f, imb_ = 0.0f;
-  bool crossed_ = false, book_px_ = false;
+  // 运行态 (跨阶段连续): 簿价 / 匹配 / 未匹配; crossed_ = 最近一次重建簿交叉; book_price_ = 日内已有盘口价 (之前退化为事件价)
+  float price_ = 0.0f, match_ = 0.0f, imb_ = 0.0f;
+  bool crossed_ = false, book_price_ = false;
   // 阶段末快照 + 阶段内极值; seen_ = 阶段内有事件
-  float px_end_[2] = {}, px_max_[2] = {}, px_min_[2] = {};
+  float price_end_[2] = {}, price_max_[2] = {}, price_min_[2] = {};
   float match_end_[2] = {}, imb_end_[2] = {};
   bool seen_[2] = {};
-  float px_prev_ = 0.0f; // 上一次有值参考价 (跨阶段连续, 供 up / dn 计数)
+  float price_prev_ = 0.0f; // 上一次有值参考价 (跨阶段连续, 供 up / dn 计数)
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----

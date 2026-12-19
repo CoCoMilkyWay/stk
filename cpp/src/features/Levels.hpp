@@ -5,7 +5,7 @@
 // ============================================================================
 // 读端 (store::Reader / GUI / shared) 只需要这里的结构体 + 运行时层表访问, 不 include
 // 字段表 (FieldsGenerated) —— 增删改特征不触发它们重编, 只重编 features/Meta.cpp + 写端.
-//   level_info(tier, lvl)   运行时层表 (定义在 src/features/Meta.cpp, 指向编译期 <tier>::kLevels)
+//   level_info(tier, level)   运行时层表 (定义在 src/features/Meta.cpp, 指向编译期 <tier>::kLevels)
 //   编译期 <tier>::kLevels[] (写端定址折叠用) 在 features/Tier.hpp, 仅写端 include.
 // 层号 / 行数 / 层名 (文件名) 与档无关 (L_sec 秒 / L_1min 分钟 / L_5min .. L_60min 分钟箱 / L_1day 日, 全档同一套), 是这里的常量; 字段数 / 字段表 / 指纹才随档.
 // 日文件格式 / 落盘编码在 store/Day.hpp.
@@ -32,7 +32,7 @@
 namespace features {
 
 // 存储类型: _Float16 (内存/磁盘减半, F16C/AVX-512 FP16/NEON 硬件转换, ±65504, ~3.3 位有效数字)
-using feature_storage_t = _Float16;
+using FeatureFloat = _Float16;
 
 // 每列 {code, valid, kind, ts_tf, settle} (由字段表 SRC 列推出); 列下标 = 存储列
 struct FieldInfo {
@@ -192,9 +192,9 @@ struct LevelInfo {
 inline constexpr size_t kLevelCount = 0 ALL_LEVELS(LEVEL_COUNT_ONE);
 #undef LEVEL_COUNT_ONE
 // 分钟箱层的箱长 (分钟)
-inline constexpr size_t level_bin_minutes(size_t lvl) {
-  assert(is_bin_level(lvl));
-  return kBinLens[lvl - L_5min];
+inline constexpr size_t level_bin_minutes(size_t level) {
+  assert(is_bin_level(level));
+  return kBinLens[level - L_5min];
 }
 #define LEVEL_NAME_ONE(name, unit, token) #name,
 #define LEVEL_UNIT_ONE(name, unit, token) unit,
@@ -205,34 +205,34 @@ inline constexpr const char *kLevelToken[kLevelCount] = {ALL_LEVELS(LEVEL_TOKEN_
 #undef LEVEL_NAME_ONE
 #undef LEVEL_UNIT_ONE
 #undef LEVEL_TOKEN_ONE
-inline constexpr const char *level_name(size_t lvl) {
-  assert(lvl < kLevelCount);
-  return kLevelName[lvl];
+inline constexpr const char *level_name(size_t level) {
+  assert(level < kLevelCount);
+  return kLevelName[level];
 }
 // 一网格行的时间单位 (UI 周期 / 滞后轴标注)
-inline constexpr const char *level_unit(size_t lvl) {
-  assert(lvl < kLevelCount);
-  return kLevelUnit[lvl];
+inline constexpr const char *level_unit(size_t level) {
+  assert(level < kLevelCount);
+  return kLevelUnit[level];
 }
-inline constexpr size_t level_rows(size_t lvl) {
-  assert(lvl < kLevelCount);
-  return lvl == L_sec ? kLSecRows : lvl == L_1min ? kL1minRows
-                                : lvl == L_1day   ? kL1dayRows
-                                                  : bin_rows(level_bin_minutes(lvl));
+inline constexpr size_t level_rows(size_t level) {
+  assert(level < kLevelCount);
+  return level == L_sec ? kLSecRows : level == L_1min ? kL1minRows
+                                  : level == L_1day   ? kL1dayRows
+                                                      : bin_rows(level_bin_minutes(level));
 }
 
 // 运行时层表访问 (定义在 src/features/Meta.cpp — 唯一依赖字段表的元数据 TU)
-bool has_level(TierId tier, size_t lvl);
-const LevelInfo &level_info(TierId tier, size_t lvl); // 档缺该层 → assert
-size_t last_level(TierId tier);                       // 档内最后一层 (落盘层序末位 = 本日 commit 标记)
+bool has_level(TierId tier, size_t level);
+const LevelInfo &level_info(TierId tier, size_t level); // 档缺该层 → assert
+size_t last_level(TierId tier);                         // 档内最后一层 (落盘层序末位 = 本日 commit 标记)
 // 字段 code → 该档该层的列下标 (按名取列的唯一入口); 找不到 = 字段表与消费方脱节, assert. tf 给了即核落盘变换 (直读原值的读者按它解码)
-size_t level_col(TierId tier, size_t lvl, std::string_view code, std::optional<ts::TfId> tf = std::nullopt);
+size_t level_col(TierId tier, size_t level, std::string_view code, std::optional<ts::TfId> tf = std::nullopt);
 // 直读的列集写法 (选池日行 / 价格库 / 成本模型 / K 线同一份): 名 + 落盘变换 (恒核; 读者按它解码原值) → 列下标
 struct ColDef {
   const char *code;
   ts::TfId tf = ts::TfId::None;
 };
-std::vector<size_t> level_cols(TierId tier, size_t lvl, std::span<const ColDef> defs);
+std::vector<size_t> level_cols(TierId tier, size_t level, std::span<const ColDef> defs);
 // Bar 档各层的 K 线列 (全仓一处): 有成交 · 开高低收 (不复权) · 额 (对数落盘); 列名 = 本层式 (L_1min 裸名 / 分钟箱 <f>_<n>min / 日 <f>_day)
 enum KCol : size_t { kKTs,
                      kKOpen,
@@ -241,31 +241,31 @@ enum KCol : size_t { kKTs,
                      kKClose,
                      kKAmount,
                      kKCols };
-std::string kline_code(size_t lvl, std::string_view f); // 本层式化名: close → close_5min
-std::vector<size_t> kline_cols(size_t lvl);             // Bar 档 lvl 层 [KCol] 的列下标
+std::string kline_code(size_t level, std::string_view f); // 本层式化名: close → close_5min
+std::vector<size_t> kline_cols(size_t level);             // Bar 档 level 层 [KCol] 的列下标
 
 // 有效行数 = 落盘行数 - 1: 末行是哨兵 (label lookahead 的落点, 不是真实时间).
 // rows 用于缓冲区 / stride; 消费端迭代时间轴一律用本函数, 不要用 rows.
-inline constexpr size_t level_valid_rows(size_t lvl) {
-  assert(lvl < kLevelCount);
-  return level_rows(lvl) - 1;
+inline constexpr size_t level_valid_rows(size_t level) {
+  assert(level < kLevelCount);
+  return level_rows(level) - 1;
 }
 
 // ---- 行时间代数 (与档无关): 行 t 覆盖交易秒 [., level_end_sec) ----
 // 列 emit 全序 = (行末秒, 层, 盘后): 同刻细层先写 (for_each_close 级联, core::Ts / core::Cs 同一路径); L_1day = 收盘一行,
 // 其盘后列 (FieldInfo::settle) 再晚于同层盘中列 (onClose → onSettle). 读端网格行一律盘中 (settle = false)
-inline constexpr size_t level_end_sec(size_t lvl, size_t t) {
-  assert(t < level_valid_rows(lvl));
-  return lvl == L_sec ? t + 1 : lvl == L_1min ? L_1min_to_L_sec(t) + 60
-                            : lvl == L_1day   ? kTradeSecondsPerDay
-                                              : L_1min_to_L_sec(bin_last_min(level_bin_minutes(lvl), t)) + 60;
+inline constexpr size_t level_end_sec(size_t level, size_t t) {
+  assert(t < level_valid_rows(level));
+  return level == L_sec ? t + 1 : level == L_1min ? L_1min_to_L_sec(t) + 60
+                              : level == L_1day   ? kTradeSecsPerDay
+                                                  : L_1min_to_L_sec(bin_last_min(level_bin_minutes(level), t)) + 60;
 }
 // 交易秒 s 所在行
-inline constexpr size_t level_row_of_sec(size_t lvl, size_t s) {
-  assert(lvl < kLevelCount && s < kTradeSecondsPerDay);
-  return lvl == L_sec ? s : lvl == L_1min ? L_sec_to_L_1min(s)
-                        : lvl == L_1day   ? 0
-                                          : L_1min_to_bin(level_bin_minutes(lvl), L_sec_to_L_1min(s));
+inline constexpr size_t level_row_of_sec(size_t level, size_t s) {
+  assert(level < kLevelCount && s < kTradeSecsPerDay);
+  return level == L_sec ? s : level == L_1min ? L_sec_to_L_1min(s)
+                          : level == L_1day   ? 0
+                                              : L_1min_to_bin(level_bin_minutes(level), L_sec_to_L_1min(s));
 }
 // 同刻次序: src 列 (层, 盘后) 晚于 dst 列 emit
 inline constexpr bool level_later(size_t src, bool src_settle, size_t dst, bool dst_settle) {
@@ -278,16 +278,16 @@ inline constexpr ptrdiff_t level_asof(size_t src, bool src_settle, size_t dst, b
   return level_later(src, src_settle, dst, dst_settle) ? r - 1 : r;
 }
 
-// 收行 (哪层在哪刻收行的唯一判据): 层 lvl 在交易秒 s 末收行 ⇔ s 所在行的末秒 = s
-inline constexpr bool level_closes(size_t lvl, size_t s) { return level_end_sec(lvl, level_row_of_sec(lvl, s)) == s + 1; }
+// 收行 (哪层在哪刻收行的唯一判据): 层 level 在交易秒 s 末收行 ⇔ s 所在行的末秒 = s
+inline constexpr bool level_closes(size_t level, size_t s) { return level_end_sec(level, level_row_of_sec(level, s)) == s + 1; }
 static_assert(level_closes(L_sec, 0) && !level_closes(L_1min, 58) && level_closes(L_1min, 59) && !level_closes(L_5min, 59) &&
-                  level_closes(L_5min, kOpenBinMinutes * 60 - 1) && !level_closes(L_1day, kTradeSecondsPerDay - 2) &&
-                  level_closes(L_1day, kTradeSecondsPerDay - 1) && level_closes(L_60min, kTradeSecondsPerDay - 1),
+                  level_closes(L_5min, kOpenBinMinutes * 60 - 1) && !level_closes(L_1day, kTradeSecsPerDay - 2) &&
+                  level_closes(L_1day, kTradeSecsPerDay - 1) && level_closes(L_60min, kTradeSecsPerDay - 1),
               "收行: 每秒收 L_sec, 分钟末秒收 L_1min, 箱末分钟末秒收箱层, 收盘末秒全层收行");
 
 // 分钟收行表: L_1min 及以上只在分钟末秒收行, 收哪些层 / 各层第几行只随分钟 m 变 (level_closes 判据逐分钟展开)
 struct MinuteClose {
-  uint8_t mask = 0;                       // 位 lvl = 层 lvl 在分钟 m 末收行
+  uint8_t mask = 0;                       // 位 level = 层 level 在分钟 m 末收行
   std::array<uint8_t, kLevelCount> row{}; // 收行层的行
 };
 inline constexpr std::array<MinuteClose, kTradeMinutesPerDay> kMinuteClose = [] {
@@ -295,21 +295,21 @@ inline constexpr std::array<MinuteClose, kTradeMinutesPerDay> kMinuteClose = [] 
   std::array<MinuteClose, kTradeMinutesPerDay> table{};
   for (size_t m = 0; m < kTradeMinutesPerDay; ++m) {
     const size_t s = level_end_sec(L_1min, m) - 1;
-    for (size_t lvl = L_1min; lvl < kLevelCount; ++lvl)
-      if (level_closes(lvl, s)) {
-        table[m].mask = static_cast<uint8_t>(table[m].mask | 1u << lvl);
-        table[m].row[lvl] = static_cast<uint8_t>(level_row_of_sec(lvl, s));
+    for (size_t level = L_1min; level < kLevelCount; ++level)
+      if (level_closes(level, s)) {
+        table[m].mask = static_cast<uint8_t>(table[m].mask | 1u << level);
+        table[m].row[level] = static_cast<uint8_t>(level_row_of_sec(level, s));
       }
   }
   return table;
 }();
-// L_1min 行 [0, n) 走完时层 lvl (≥ L_1min) 已收的行数 (日内特征库推进到 n ⇄ 实盘因子取的末收行同一判据)
-inline constexpr size_t level_closed(size_t lvl, size_t n) {
-  assert(lvl >= L_1min && lvl < kLevelCount && n <= kTradeMinutesPerDay);
+// L_1min 行 [0, n) 走完时层 level (≥ L_1min) 已收的行数 (日内特征库推进到 n ⇄ 实盘因子取的末收行同一判据)
+inline constexpr size_t level_closed(size_t level, size_t n) {
+  assert(level >= L_1min && level < kLevelCount && n <= kTradeMinutesPerDay);
   size_t c = 0;
   for (size_t m = 0; m < n; ++m)
-    if (kMinuteClose[m].mask >> lvl & 1u)
-      c = kMinuteClose[m].row[lvl] + size_t{1};
+    if (kMinuteClose[m].mask >> level & 1u)
+      c = kMinuteClose[m].row[level] + size_t{1};
   return c;
 }
 

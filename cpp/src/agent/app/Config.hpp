@@ -9,7 +9,7 @@
 //     Devin   本机 devin acp 子进程 (Agent Client Protocol, stdio JSON-RPC); key = app.devin.ai Settings → Devin API → PATs 的 cog_ token
 //   模型不写死: 各后端的模型表由嗅探得来 (llm::models: HTTPS 后端 GET models, Devin 读 session/new 的模型项), Config 页从中选
 //   读超时 = 流里两次增量之间的最长静默 (思考期也有思考增量 / 心跳); 重试 = 网络瞬抖 + 智谱限流 (429 1302 / 1305), 不限次数 (Devin 子进程自理)
-//   退出: 任务 Destroy 置取消旗, 全部请求 / 重试等待 1 秒内收手 (Devin 子进程即杀; 只剩 Cursor 远端取消, 限时 kCancelTimeoutSeconds)
+//   退出: 任务 Destroy 置取消旗, 全部请求 / 重试等待 1 秒内收手 (Devin 子进程即杀; 只剩 Cursor 远端取消, 限时 kCancelTimeoutSecs)
 // =============================================================================
 
 #include "factor/stat/Roll.hpp" // kTargetName: Search 目标 (文案)
@@ -37,14 +37,14 @@ inline constexpr BackendDef kBackends[] = {
 };
 inline constexpr const char *kZhipuChat = "/api/paas/v4/chat/completions";
 inline constexpr const char *kZhipuEffort = "high"; // reasoning_effort
-inline constexpr const char *kDevinExe = "devin";   // 按 PATH 找; 工作区 = 系统临时目录下的 stk-devin (仓库外: 只经研究工具见到系统, 不读仓库)
+inline constexpr const char *kDevinExe = "devin";   // 按 PATH 找; 工作区 = 系统临时目录下的 stock-devin (仓库外: 只经研究工具见到系统, 不读仓库)
 
 inline constexpr const char *kProxyHost = "127.0.0.1";
 inline constexpr int kProxyPort = 10808;
 
-inline constexpr int kReadTimeoutSeconds = 600;
-inline constexpr int kRetryIntervalSeconds = 30; // 不限次数, 直到成功或取消
-inline constexpr int kCancelTimeoutSeconds = 5;  // 取消后通知远端停 run (Cursor) 的每步限时: 取消 / 退出时唯一不看取消旗的请求; 也是 Devin 收尾 (删会话 / 等子进程退) 的限时
+inline constexpr int kReadTimeoutSecs = 600;
+inline constexpr int kRetryIntervalSecs = 30; // 不限次数, 直到成功或取消
+inline constexpr int kCancelTimeoutSecs = 5;  // 取消后通知远端停 run (Cursor) 的每步限时: 取消 / 退出时唯一不看取消旗的请求; 也是 Devin 收尾 (删会话 / 等子进程退) 的限时
 
 // ---- 挖掘 ----
 inline constexpr int kListTop = 80;     // find.tried / find.library 一次至多列几个 (只列可见的: 同评估期; 按该持有期 score 降序)

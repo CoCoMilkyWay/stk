@@ -13,7 +13,7 @@ namespace alpha::app {
 template <class D, class Req, class Pub = base::Published> // Pub = 发布面: 各自持锁改的 Published ⇄ 整件发布 Latest<T>
 class FactorWorker : public base::Service<D, Req>, public Pub {
 public:
-  std::string message; // 本轮说明 (UI 持 mutex 读)
+  std::string msg; // 本轮说明 (UI 持 mutex 读)
 
 protected:
   explicit FactorWorker(engine::Prio prio) : prio_(prio) {}
@@ -25,7 +25,7 @@ protected:
       return true;
     if (rc == engine::Rc::Stale) {
       std::lock_guard<std::mutex> lock(this->mutex);
-      message = engine::kStaleMsg;
+      msg = engine::kStaleMsg;
     }
     return false;
   }

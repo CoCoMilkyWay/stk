@@ -29,7 +29,7 @@ constexpr const char *kSideName[rule::kSideCount] = {"买", "卖"};
 constexpr const char *kSideLong[rule::kSideCount] = {"买入", "卖出"};
 ImVec4 side_col(int s) { return s == rule::kBuy ? kit::kUp : kit::kDn; }
 
-double amt_of(int k) { return cost::kWan[k] * 1e4; } // 网格档 k 的金额 (元)
+double amount_of(int k) { return cost::kWan[k] * 1e4; } // 网格档 k 的金额 (元)
 
 // 表的列: 维度 | 三组 (自变量 / 买 / 卖) × 四个取值点
 enum Pos : int { kP1,
@@ -65,7 +65,7 @@ struct Axis {
 };
 Axis axis_of(const cost::Model &m, int d) {
   if (d == 0)
-    return {amt_of(0), amt_of(cost::kAmts - 1), 1e-4, true};
+    return {amount_of(0), amount_of(cost::kAmounts - 1), 1e-4, true};
   const double (&q)[cost::kNQ] = m.q[d - 1];
   return {q[0], q[cost::kNQ - 1], cost::kInputDefs[d - 1].scale, cost::kInputDefs[d - 1].log && q[0] > 0};
 }
@@ -76,7 +76,7 @@ Bp cost_bp(const cost::Model &m, int k, std::span<const int> dims, std::span<con
   cost::Inputs in;
   for (int i = 0; i < cost::kInputs; ++i)
     in[static_cast<size_t>(i)] = m.q[i][cost::kQMid];
-  double q = amt_of(k);
+  double q = amount_of(k);
   for (size_t j = 0; j < dims.size(); ++j)
     (dims[j] == 0 ? q : in[static_cast<size_t>(dims[j] - 1)]) = vs[j];
   const cost::Curve c = m.curve(in);
@@ -91,7 +91,7 @@ struct Row {
 Row row_of(const cost::Model &m, int k, int d) {
   Row r;
   if (d == 0) {
-    const double v[kPos] = {amt_of(0), amt_of(k), NAN, amt_of(cost::kAmts - 1)};
+    const double v[kPos] = {amount_of(0), amount_of(k), NAN, amount_of(cost::kAmounts - 1)};
     std::copy(v, v + kPos, r.xv);
   } else {
     const double (&q)[cost::kNQ] = m.q[d - 1];
@@ -113,10 +113,10 @@ struct Line {
 Line line_of(const cost::Model &m, const Axis &ax, int d, int k) {
   Line l;
   if (d == 0) {
-    for (int g = 0; g < cost::kAmts; ++g) {
-      l.px.push_back(amt_of(g));
+    for (int g = 0; g < cost::kAmounts; ++g) {
+      l.px.push_back(amount_of(g));
       for (int s = 0; s < rule::kSideCount; ++s)
-        l.py[s].push_back(m.amt_act[s][g] * 1e4), l.pf[s].push_back(m.amt_fit[s][g] * 1e4);
+        l.py[s].push_back(m.amount_act[s][g] * 1e4), l.pf[s].push_back(m.amount_fit[s][g] * 1e4);
     }
     return l;
   }
@@ -147,7 +147,7 @@ void plot_dims(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
     if (ax.log)
       ImPlot::SetupAxisScale(ImAxis_X1, ImPlotScale_Log10);
     if (d == kTodDim)
-      kit::kTodCont.format(ImAxis_X1);
+      kit::kTodCont.fmt(ImAxis_X1);
     ImPlot::SetupAxis(ImAxis_Y1, "成本 (bp)", ImPlotAxisFlags_AutoFit);
     const ImVec4 g = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     if (d > 0) {
@@ -164,11 +164,11 @@ void plot_dims(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
       ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
     }
     if (d == 0) {
-      const double v = amt_of(ui.amt) * ax.scale;
+      const double v = amount_of(ui.amount) * ax.scale;
       ImPlot::SetNextLineStyle(g);
       ImPlot::PlotInfLines("##amt", &v, 1);
     }
-    const Line l = line_of(m, ax, d, ui.amt);
+    const Line l = line_of(m, ax, d, ui.amount);
     std::vector<double> px(l.px.size());
     for (size_t j = 0; j < px.size(); ++j)
       px[j] = l.px[j] * ax.scale;
@@ -186,7 +186,7 @@ void plot_dims(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
 // 联立热力图 (模型, 当前档): 两维各走过取值轴, 其余维在中位; 买 | 卖 两张同一色阶
 void plot_heat(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
   static std::array<double, kHeat * kHeat> z[rule::kSideCount];
-  const int dims[2] = {ui.picked[0], ui.picked[1]}, k = ui.amt;
+  const int dims[2] = {ui.picked[0], ui.picked[1]}, k = ui.amount;
   const Axis ax = axis_of(m, dims[0]), ay = axis_of(m, dims[1]);
   double zmin = 1e30, zmax = -1e30;
   for (int r = 0; r < kHeat; ++r)
@@ -201,7 +201,7 @@ void plot_heat(const cost::Model &m, const TabCostState &ui, ImVec2 size) {
   const auto coord = [](const Axis &a, double v) { return a.log ? std::log10(v * a.scale) : v * a.scale; };
   const auto setup = [](ImAxis axis, const Axis &a, int d) {
     if (d == kTodDim)
-      kit::kTodCont.format(axis);
+      kit::kTodCont.fmt(axis);
     else if (a.log)
       ImPlot::SetupAxisFormat(axis, pow10_fmt);
   };
@@ -243,7 +243,7 @@ void cell(int c, double v, int d = -1) {
 }
 
 void dim_table(const cost::Model &m, TabCostState &ui) {
-  const int k = ui.amt;
+  const int k = ui.amount;
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f, 2.0f));
   if (!ImGui::BeginTable("CostTable", kColN, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_NoSavedSettings)) {
     ImGui::PopStyleVar();
@@ -271,8 +271,8 @@ void dim_table(const cost::Model &m, TabCostState &ui) {
     for (int p = 0; p < kPos; ++p)
       cell(1 + p, NAN);
     for (int s = 0; s < rule::kSideCount; ++s) {
-      const double (&q)[cost::kNQ] = f == 0 ? m.amt_q[s][k] : m.amt_fq[s][k];
-      const double v[kPos] = {q[0], q[cost::kQMid], f == 0 ? m.amt_act[s][k] : m.amt_fit[s][k], q[cost::kNQ - 1]};
+      const double (&q)[cost::kNQ] = f == 0 ? m.amount_q[s][k] : m.amount_fq[s][k];
+      const double v[kPos] = {q[0], q[cost::kQMid], f == 0 ? m.amount_act[s][k] : m.amount_fit[s][k], q[cost::kNQ - 1]};
       for (int p = 0; p < kPos; ++p)
         cell(1 + (1 + s) * kPos + p, v[p] * 1e4);
     }
@@ -309,41 +309,41 @@ void dim_table(const cost::Model &m, TabCostState &ui) {
 }
 
 // 金额档拖动条: 停在成本网格各档上 (实测只在网格档有)
-void amt_slider(TabCostState &ui) {
+void amount_slider(TabCostState &ui) {
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("金额档");
   ImGui::SameLine();
   char label[16];
-  std::snprintf(label, sizeof(label), "%d万", cost::kWan[ui.amt]);
+  std::snprintf(label, sizeof(label), "%d万", cost::kWan[ui.amount]);
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16);
-  ImGui::SliderInt("##amt", &ui.amt, 0, cost::kAmts - 1, label, ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
+  ImGui::SliderInt("##amt", &ui.amount, 0, cost::kAmounts - 1, label, ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
   if (ImGui::IsItemHovered())
-    kit::tip("拖动选金额档 (成本网格 %d – %d 万): 表 / 各维图 / 热力图同一口径", cost::kWan[0], cost::kWan[cost::kAmts - 1]);
+    kit::tip("拖动选金额档 (成本网格 %d – %d 万): 表 / 各维图 / 热力图同一口径", cost::kWan[0], cost::kWan[cost::kAmounts - 1]);
 }
 
 } // namespace
 
-void render_tab_cost(app::CostService &svc, TabCostState &ui) {
-  const bool busy = svc.busy();
+void render_tab_cost(app::CostService &service, TabCostState &ui) {
+  const bool busy = service.busy();
   if (busy) {
     if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
-      svc.request_cancel();
+      service.request_cancel();
   } else if (kit::primary("训练", kit::btn_size())) {
-    svc.request({});
+    service.request({});
   }
   if (ImGui::IsItemHovered())
     kit::tip("从本地逐笔日里抽 60 天 × 每天 300 只, 每 60 秒还原一次盘口作目标 (样本缓存在 output/run/alpha/cost, 已采的日直接读回);\n"
              "输入取 all.bar 特征库的列; 留出最后一年报成绩, 再用全部样本拟合, 落盘 output/alpha/cost.json");
   ImGui::SameLine();
-  const base::Phase ph = svc.phase.load(std::memory_order_acquire);
+  const base::Phase ph = service.phase.load(std::memory_order_acquire);
   if (busy) {
-    const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
+    const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
     ImGui::Text("%s %zu / %zu", ph == base::Phase::Loading ? "采样 + 读特征库 (日)" : "拟合", done, total);
   } else if (ph != base::Phase::Idle) {
     kit::text_phase(ph);
   }
 
-  const std::shared_ptr<const cost::Model> m = base::latest(svc);
+  const std::shared_ptr<const cost::Model> m = base::latest(service);
   if (!m) {
     ImGui::TextDisabled("还没有成本模型: 点训练");
     return;
@@ -355,10 +355,10 @@ void render_tab_cost(app::CostService &svc, TabCostState &ui) {
     ImGui::SameLine();
     ImGui::Text("留出 %d 年 (%zu 条): R² %.3f · MAE %.2f bp (固定千 1: %.2f bp)", m->test.year, m->test.rows, m->test.r2, m->test.mae * 1e4, m->test.mae_fixed * 1e4);
     if (ImGui::IsItemHovered())
-      kit::tip("用 %d 年之前的样本拟合, 在 %d 年上测; R² / MAE = 买卖两侧 × %d 个金额档的均值", m->test.year, m->test.year, cost::kAmts);
+      kit::tip("用 %d 年之前的样本拟合, 在 %d 年上测; R² / MAE = 买卖两侧 × %d 个金额档的均值", m->test.year, m->test.year, cost::kAmounts);
   }
 
-  amt_slider(ui);
+  amount_slider(ui);
   if (ui.picked.size() == 2) {
     ImGui::SameLine(0, 2 * ImGui::GetStyle().ItemSpacing.x);
     ImGui::Checkbox("联立热力图", &ui.heat);

@@ -9,7 +9,7 @@
 // =============================================================================
 //   Out = 输出行布局 (一处定义, fund::Stream 按 Fund::<口> 写). 缺失 = NaN.
 //   单位: 股本 [亿股], 金额 [亿元], 价格 [元] — 与 L_1min 特征输出单位直接对齐 (mcap = close × total_shares 即为亿元).
-//   涨跌停比较容差统一用 kPxEps (features/Input.hpp).
+//   涨跌停比较容差统一用 kPriceEps (features/Input.hpp).
 //
 //   逐表对齐 (源表 date = T 的行; Stream 网格行 row = idx − cutoff, 见 fund/Panel.cpp RowOf; L_1day 行 D = Stream 状态 d+1):
 //     表 (字段)                                              更新时点               cutoff   L_1day 行 D 含

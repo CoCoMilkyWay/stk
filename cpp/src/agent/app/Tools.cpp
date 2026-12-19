@@ -104,15 +104,15 @@ constexpr ArgDefs kNoArgs{};
 constexpr ArgDefs kArgs[] = {AGENT_TOOLS(AGENT_TOOL_ARGS)};
 #undef AGENT_TOOL_ARGS
 
-bool object_of(std::string_view text, json &j, std::string &error) {
+bool object_of(std::string_view text, json &j, std::string &err) {
   const size_t a = text.find('{'), b = text.rfind('}');
   if (a == std::string_view::npos || b == std::string_view::npos || b < a) {
-    error = "回复里没有 JSON 对象";
+    err = "回复里没有 JSON 对象";
     return false;
   }
   j = json::parse(text.substr(a, b - a + 1), nullptr, false);
   if (j.is_discarded() || !j.is_object()) {
-    error = "回复不是合法的 JSON 对象";
+    err = "回复不是合法的 JSON 对象";
     return false;
   }
   return true;
@@ -120,49 +120,49 @@ bool object_of(std::string_view text, json &j, std::string &error) {
 
 std::string at(const std::string &k, size_t i) { return k + "[" + std::to_string(i) + "]"; }
 
-bool parse_questions(const json &v, const std::string &path, Questions &out, std::string &error) {
+bool parse_questions(const json &v, const std::string &path, Questions &out, std::string &err) {
   out.clear();
   for (size_t i = 0; i < v.size(); ++i) {
     const std::string p = at(path, i);
     const json &q = v[i];
     if (!q.is_object()) {
-      error = p + " 须是 JSON 对象";
+      err = p + " 须是 JSON 对象";
       return false;
     }
     Question x;
     if (!q.contains("prompt") || !q["prompt"].is_string() || q["prompt"].get_ref<const std::string &>().empty()) {
-      error = p + ".prompt 须是非空字符串";
+      err = p + ".prompt 须是非空字符串";
       return false;
     }
     x.prompt = q["prompt"].get<std::string>();
     if (!q.contains("options") || !q["options"].is_array() || q["options"].size() < 2 || q["options"].size() > 5 ||
         !std::all_of(q["options"].begin(), q["options"].end(), [](const json &o) { return o.is_string() && !o.get_ref<const std::string &>().empty(); })) {
-      error = p + ".options 须是 2..5 个非空字符串的数组 (每项一句话写完这个决定, 不是对象)";
+      err = p + ".options 须是 2..5 个非空字符串的数组 (每项一句话写完这个决定, 不是对象)";
       return false;
     }
     for (const json &o : q["options"])
-      x.options.push_back(o.get<std::string>());
+      x.opt.push_back(o.get<std::string>());
     if (q.contains("multiple")) {
       if (!q["multiple"].is_boolean()) {
-        error = p + ".multiple 须是布尔";
+        err = p + ".multiple 须是布尔";
         return false;
       }
       x.multiple = q["multiple"].get<bool>();
     }
-    x.recommended.assign(x.options.size(), false);
+    x.recommended.assign(x.opt.size(), false);
     bool ok = q.contains("recommended") && q["recommended"].is_array();
     if (ok) {
       const json &r = q["recommended"];
       ok = x.multiple ? !r.empty() : r.size() == 1;
       for (const json &k : r) {
-        ok = ok && k.is_number_integer() && k.get<int64_t>() >= 0 && k.get<int64_t>() < static_cast<int64_t>(x.options.size()) &&
+        ok = ok && k.is_number_integer() && k.get<int64_t>() >= 0 && k.get<int64_t>() < static_cast<int64_t>(x.opt.size()) &&
              !x.recommended[k.get<size_t>()];
         if (ok)
           x.recommended[k.get<size_t>()] = true;
       }
     }
     if (!ok) {
-      error = p + ".recommended 须是选项下标数组 (从 0 起, 不重复; 单选恰 1 个, 多选至少 1 个)";
+      err = p + ".recommended 须是选项下标数组 (从 0 起, 不重复; 单选恰 1 个, 多选至少 1 个)";
       return false;
     }
     out.push_back(std::move(x));
@@ -170,9 +170,9 @@ bool parse_questions(const json &v, const std::string &path, Questions &out, std
   return true;
 }
 
-bool check(const ArgDef &a, const json &v, const std::string &path, std::string &error) {
+bool check(const ArgDef &a, const json &v, const std::string &path, std::string &err) {
   const auto fail = [&](std::string why) {
-    error = path + " " + std::move(why);
+    err = path + " " + std::move(why);
     return false;
   };
   switch (a.type) {
@@ -209,7 +209,7 @@ bool check(const ArgDef &a, const json &v, const std::string &path, std::string 
     if (!v.is_array() || v.size() < static_cast<size_t>(a.lo) || v.size() > static_cast<size_t>(a.hi))
       return fail("须是 " + std::to_string(a.lo) + ".." + std::to_string(a.hi) + " 个问题的数组");
     Questions qs;
-    return parse_questions(v, path, qs, error);
+    return parse_questions(v, path, qs, err);
   }
   }
   return true;
@@ -549,8 +549,8 @@ std::string tools_doc(bool ask) {
 Questions questions_of(const Call &c) {
   assert(c.tool == Tool::AskHuman);
   Questions qs;
-  std::string error;
-  [[maybe_unused]] const bool ok = parse_questions(c.args.at("questions"), "questions", qs, error);
+  std::string err;
+  [[maybe_unused]] const bool ok = parse_questions(c.args.at("questions"), "questions", qs, err);
   assert(ok && "解析时已校验");
   return qs;
 }

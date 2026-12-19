@@ -28,7 +28,7 @@ struct AlphaHub {
   uint64_t portfolio_files = 0;   // 已解析时的 files_gen
   bool portfolio_dirty = false;   // 解析过, 请求还没发 (资产轴未就绪时挂着)
   std::string portfolio_sig;      // 上次请求的内容签名
-  uint64_t portfolio_cost = 0;    // 上次请求时的成本模型代号 (cost::current_gen)
+  uint64_t portfolio_cost = 0;    // 上次请求时的成本模型代号 (cost::cur_gen)
   uint64_t brief_gen = ~0ull;     // 组合小表总容量已算到的 portfolio.list_gen
   uint64_t brief_files = ~0ull;   // 已算时的 files_gen
 

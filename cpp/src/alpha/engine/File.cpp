@@ -2,7 +2,7 @@
 #include "alpha/engine/File.hpp"
 
 #include "alpha/engine/StatJson.hpp"
-#include "factor/Dag.hpp" // build (n_feats / n_slots 列)
+#include "factor/Dag.hpp" // build (n_features / n_slots 列)
 
 #include "nlohmann/json.hpp"
 #include "utfcpp/utf8.hpp"
@@ -91,15 +91,15 @@ void drop_weights(const FactorDir &dir, std::string_view file) {
 constexpr const char *kTmplNeg = "模板不带方向 (前导 -): 方向由 Search 定, 写进权重";
 
 // 模板源串 → 规范串 (parse + 参数全交 Search + 无方向 + 格点 + root_frame 过); 不合法 → false + err
-bool parse_template(const FeatureTable &feats, std::string_view src, factor::expr::Expr &e, std::string &err) {
+bool parse_template(const FeatureTable &features, std::string_view src, factor::expr::Expr &e, std::string &err) {
   factor::stat::Frame fr;
-  if (!factor::expr::parse(src, feats.lookup(), feats.seg, e, err) || !factor::expr::tmpl_ok(e, err))
+  if (!factor::expr::parse(src, features.lookup(), features.seg, e, err) || !factor::expr::tmpl_ok(e, err))
     return false;
   if (e.neg) {
     err = kTmplNeg;
     return false;
   }
-  return feats.check_grid(e, err) && factor::expr::root_frame(e, feats.seg, fr, err);
+  return features.check_grid(e, err) && factor::expr::root_frame(e, features.seg, fr, err);
 }
 
 } // namespace
@@ -279,7 +279,7 @@ void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &ou
       const factor::expr::Expr e = ft.reparse(h.expr);
       const factor::Dag d = factor::build(e);
       w.expr = h.expr;
-      w.n_ops = e.n_ops, w.n_feats = static_cast<int>(d.feats.size()), w.n_slots = d.n_slots;
+      w.n_ops = e.n_ops, w.n_features = static_cast<int>(d.features.size()), w.n_slots = d.n_slots;
       if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat)
         static_cast<EvalStat &>(w) = *st, w.has_stat = true;
     }
@@ -293,11 +293,11 @@ void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &ou
 // 写: 构建器 Add / Update / Delete / set_factor_type
 // ============================================================================
 
-std::string add_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view name, std::string_view name_cn,
+std::string add_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view name, std::string_view name_cn,
                             std::string_view expr_src, std::string_view note, std::string &err) {
   assert(valid_factor_name(name) && valid_factor_name_cn(name_cn));
   factor::expr::Expr e;
-  if (!parse_template(feats, expr_src, e, err))
+  if (!parse_template(features, expr_src, e, err))
     return "";
   const std::string file = std::string(name) + ".json";
   if (disk::exists(dir.file, dir.of(file))) {
@@ -314,11 +314,11 @@ std::string add_factor_file(const FactorDir &dir, const FeatureTable &feats, std
   return file;
 }
 
-std::string update_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view file, std::string_view new_name,
+std::string update_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view file, std::string_view new_name,
                                std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err) {
   assert(valid_factor_name(new_name) && valid_factor_name_cn(name_cn));
   factor::expr::Expr e;
-  if (!parse_template(feats, expr_src, e, err))
+  if (!parse_template(features, expr_src, e, err))
     return "";
   const std::string new_file = std::string(new_name) + ".json";
   assert(disk::exists(dir.file, dir.of(file)));
@@ -337,7 +337,7 @@ std::string update_factor_file(const FactorDir &dir, const FeatureTable &feats, 
   if (const auto old_expr = j.find("expr"); old_expr != j.end() && old_expr->is_string()) {
     factor::expr::Expr old_e;
     std::string old_err;
-    if (factor::expr::parse(old_expr->get<std::string>(), feats.lookup(), feats.seg, old_e, old_err))
+    if (factor::expr::parse(old_expr->get<std::string>(), features.lookup(), features.seg, old_e, old_err))
       expr_changed = old_e.canon != e.canon;
   }
   j["expr"] = e.canon;

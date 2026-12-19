@@ -3,7 +3,7 @@
 // 程序记的 JSON 件 (全仓唯一一处): 一个类型一份成员清单, 读写同一份; 键序 = 清单序 (写一律 ordered_json). 清单两种写法:
 //   结构体 (键 = 成员名): NLOHMANN_DEFINE_TYPE_* 一行
 //     界面态 (config/ 下各任务 ui.json / 自选名单): load_json ⇄ save_json
-//       load_json  件在 ∧ 形状合 ∧ ok → v = 件, true; 无件 → false; 读不回 → 删件, false (disk::load_config)
+//       load_json  件在 ∧ 形状合 ∧ ok → v = 件, true; 无件 → false; 读不回 → 删件, false (disk::load_cfg)
 //       save_json  原子替换; last = 上次读写的那份, 与之相同即不写 (每帧调也只在改了时落盘)
 //     其余 (池表 / 组合 / 密钥 / 实盘认领 / 资产注册表 / 库清单 / IP 池 / 节点用时 / 会话存档 / agent 地址): read_json ⇄ write_json
 //       须在, 读不回即终止 / 原子替换
@@ -37,7 +37,7 @@ namespace disk {
 
 template <class T, class Ok>
 bool load_json(Node n, T &v, Ok &&ok) {
-  return load_config(n, [&](const std::string &text) {
+  return load_cfg(n, [&](const std::string &text) {
     T x = nlohmann::ordered_json::parse(text).get<T>();
     if (!ok(x))
       return false;

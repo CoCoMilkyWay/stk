@@ -240,7 +240,7 @@ struct Searcher {
   engine::Rc qtabs() {
     double a_eff = 0.0;
     engine::ForestPass<HeadProbes> head(sc, hd, engine::Roots{});
-    F.prog.at(base::ProgLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
+    F.progress.at(base::ProgressLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
     if (const engine::Rc rc = engine::run_job(
             F, job, head,
             [&](const engine::Block &c) {
@@ -267,11 +267,11 @@ struct Searcher {
     size_t i_q = 1;
     for (size_t jj = slots.size(); jj-- > 0;)
       if (space::needs_qtab(slots[jj])) {
-        F.prog.at(base::ProgLevel::Prep, ++i_q, 1 + n_q);
+        F.progress.at(base::ProgressLevel::Prep, ++i_q, 1 + n_q);
         if (const engine::Rc rc = qtab(slots[jj]); rc != engine::Rc::Ok)
           return rc;
       }
-    F.prog.at(base::ProgLevel::Prep, 0, 0);
+    F.progress.at(base::ProgressLevel::Prep, 0, 0);
     return engine::Rc::Ok;
   }
 
@@ -280,7 +280,7 @@ struct Searcher {
     const factor::expr::Expr ec = space::neutral(e0, slots, seg);
     const factor::expr::Node &nd = ec.nodes[static_cast<size_t>(sl.node)];
     assert(factor::expr::kOps[nd.op].arity >= 1);
-    const std::string key = factor::expr::to_string(ec, nd.args[0]);
+    const std::string key = factor::expr::to_str(ec, nd.args[0]);
     const factor::expr::Expr in = ft.reparse(key);
     engine::Roots rs;
     const int k = rs.add_plain(in);
@@ -374,7 +374,7 @@ struct Searcher {
     const size_t B = static_cast<size_t>(batch);
     for (size_t b0 = 0; b0 < cands.size(); b0 += B) {
       const size_t b1 = std::min(cands.size(), b0 + B);
-      F.prog.at(base::ProgLevel::Pass, b0 / B + 1, (cands.size() + B - 1) / B);
+      F.progress.at(base::ProgressLevel::Pass, b0 / B + 1, (cands.size() + B - 1) / B);
       std::vector<engine::FactorRef> refs;
       for (size_t k = b0; k < b1; ++k)
         refs.push_back({cands[k].expr, f.frame, f.ret});
@@ -472,7 +472,7 @@ DayLine day_of(const engine::DayProbes &p, const engine::EvalStat &st, rule::Hol
   for (size_t i = 0; i < hp.day[hi].size(); ++i)
     o.ric.push_back(hp.day_ric(hi, i));
   for (int l = 0; l < engine::kNavLs; ++l)
-    o.turn[l] = static_cast<float>(factor::stat::turn_annual(*h, st.turn_of(*h).lv[l]));
+    o.turn[l] = static_cast<float>(factor::stat::turn_ann(*h, st.turn_of(*h).lv[l]));
   return o;
 }
 
@@ -568,7 +568,7 @@ std::string lack_of(const engine::FactorScope &sc, const engine::Factor &f) {
     return {};
   for (const factor::expr::Node &n : sc.ft->reparse(f.tmpl).nodes)
     if (n.op < 0 && !n.target)
-      if (const features::LibId l = features::lib_id(pool, sc.ft->x.find(n.feat)->tier); !sc.libs[l].ready())
+      if (const features::LibId l = features::lib_id(pool, sc.ft->x.find(n.feature)->tier); !sc.libs[l].ready())
         return features::store::lib_name(l) + " 特征库未建";
   return {};
 }
@@ -590,8 +590,8 @@ engine::Rc search_factor(const engine::FactorScope &sc, engine::Lease &F, engine
   }
   RunLog lg = open_log(sc, f, hd, js.size());
   for (size_t g = 0; g < js.size(); ++g) {
-    F.prog.at(base::ProgLevel::Group, g + 1, js.size());
-    F.prog.at(base::ProgLevel::Prep, 0, 0), F.prog.at(base::ProgLevel::Pass, 0, 0); // 定参 / 采样时还没有趟
+    F.progress.at(base::ProgressLevel::Group, g + 1, js.size());
+    F.progress.at(base::ProgressLevel::Prep, 0, 0), F.progress.at(base::ProgressLevel::Pass, 0, 0); // 定参 / 采样时还没有趟
     auto &[e, h] = js[g];
     if (const engine::Rc rc = Searcher(sc, F, f, std::move(e), h, pts, tr, lg).run(); engine::aborted(rc))
       return rc;
@@ -618,7 +618,7 @@ engine::Rc run_jobs(const engine::FactorScope &sc, const engine::FactorFlow &fl,
       engine::save_factor(sc.dir, f);
   };
   for (size_t ji = 0; ji < jobs.size(); ++ji) {
-    fl.prog.clear_at(); // 外层计数逐文件重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
+    fl.progress.clear_at(); // 外层计数逐文件重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
     const FileJob &job = jobs[ji];
     const auto it = std::ranges::find(fs, job.file, &engine::Factor::file);
     if (it == fs.end()) // 扫描后外部删了
@@ -644,7 +644,7 @@ engine::Rc run_jobs(const engine::FactorScope &sc, const engine::FactorFlow &fl,
     }
     if (!std::ranges::any_of(f.holds, &engine::FactorHold::weighted) || !lack_of(sc, f).empty()) // 无有效权重 / 缺库: 不评
       continue;
-    fl.prog.clear_at();
+    fl.progress.clear_at();
     at("Run", f.file, ji + 1, jobs.size());
     RunTrace tr{.day = h.day};
     engine::Rc rc = engine::Rc::Cancel;
@@ -664,10 +664,10 @@ engine::Rc run_jobs(const engine::FactorScope &sc, const engine::FactorFlow &fl,
 // 线程壳
 // ============================================================================
 
-bool make_factors_request(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
-                          FactorsRequest &req) {
+bool make_factors_req(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
+                      FactorsRequest &req) {
   req = FactorsRequest{.spec = std::move(spec)};
-  return engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
+  return engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
 }
 
 int FactorsService::broken() const {
@@ -698,8 +698,8 @@ bool FactorsService::run(FactorsRequest &req) {
   };
   {
     std::lock_guard<std::mutex> lock(mutex);
-    current = req;
-    message.clear();
+    cur = req;
+    msg.clear();
     step.clear(), step_file.clear(), step_i = step_n = 0;
   }
   sync();
@@ -716,7 +716,7 @@ bool FactorsService::run(FactorsRequest &req) {
                                             why += (why.empty() ? "" : "; ") + hold_name(x.hold) + ": " + x.why;
                                         if (!why.empty()) {
                                           std::lock_guard<std::mutex> lock(mutex);
-                                          message = f.file + " " + why;
+                                          msg = f.file + " " + why;
                                         }
                                         refresh(f);
                                         sync();

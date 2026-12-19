@@ -58,15 +58,15 @@ using TodProbes = engine::Probes<engine::IcPdfP>;                           // �
 
 } // namespace
 
-bool make_inspect_request(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
-                          InspectRequest &req) {
+bool make_inspect_req(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
+                      InspectRequest &req) {
   assert(engine::inspectable(ask.row) && "Inspect 只接有效权重行");
   req = InspectRequest{};
   req.spec.f = engine::factor_ref(ask.row);
   req.spec.f.at = ask.pin;
   req.spec.row = ask.row.key;
   req.reload = ask.reload;
-  return engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, std::move(ft), pool, years, gpu, req.scope);
+  return engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, std::move(ft), pool, years, gpu, req.scope);
 }
 
 engine::Rc inspect_factor(const InspectRequest &req, engine::Lease &F, InspectResult &res) {
@@ -145,7 +145,7 @@ engine::Rc inspect_factor(const InspectRequest &req, engine::Lease &F, InspectRe
 }
 
 bool InspectService::run(InspectRequest &req) {
-  edit([&] { message.clear(); });
+  edit([&] { msg.clear(); });
   const engine::FactorScope &sc = req.scope;
   if (const std::shared_ptr<const InspectResult> res = base::latest(*this); !req.reload && res && res->key == inspect_key(sc.lv, sc.pool, sc.years, req.spec.row, req.spec.f))
     return true;

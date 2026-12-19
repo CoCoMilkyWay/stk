@@ -19,8 +19,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr size_t kRecord = 35, kNeedle = 4096; // 认份用字典段开头这么多字节 (各营业部的字段字典开头可能相同, 短了即分不开)
-constexpr int kFuncMark = 0x4bd;
+constexpr size_t kRec = 35, kNeedle = 4096; // 认份用字典段开头这么多字节 (各营业部的字段字典开头可能相同, 短了即分不开)
+constexpr int kFnMark = 0x4bd;
 
 // 客户端目录: 进程映射里 TdxW.exe 所在
 fs::path client_dir(int pid) {
@@ -103,11 +103,11 @@ Schema schema(int pid) {
   size_t p = text_end + 3;
   const size_t nf = u16(b, p);
   p += 2;
-  need(p + nf * kRecord <= b.size(), "字段字典越过文件尾");
-  for (size_t i = 0; i < nf; ++i, p += kRecord) {
-    const std::string_view r = b.substr(p, kRecord);
+  need(p + nf * kRec <= b.size(), "字段字典越过文件尾");
+  for (size_t i = 0; i < nf; ++i, p += kRec) {
+    const std::string_view r = b.substr(p, kRec);
     const size_t z = r.find('\0', 6);
-    s.fields.emplace(u16(r, 0), heap::gbk(r.substr(6, z == std::string_view::npos ? kRecord - 6 : z - 6)));
+    s.fields.emplace(u16(r, 0), heap::gbk(r.substr(6, z == std::string_view::npos ? kRec - 6 : z - 6)));
   }
 
   std::vector<int> w;
@@ -118,11 +118,11 @@ Schema schema(int pid) {
   const auto known = [&](auto lo, auto hi) { return std::all_of(lo, hi, [&](int f) { return s.fields.contains(f); }); };
   for (size_t i = 0; i + 3 < w.size(); ++i) {
     const size_t nin = static_cast<size_t>(w[i + 1]), j = i + 3 + nin;
-    if (w[i] != kFuncMark || j + 1 >= w.size() || w[j + 1] != w[i + 2] + 1 || j + 2 + static_cast<size_t>(w[j]) > w.size())
+    if (w[i] != kFnMark || j + 1 >= w.size() || w[j + 1] != w[i + 2] + 1 || j + 2 + static_cast<size_t>(w[j]) > w.size())
       continue;
     const auto in = w.begin() + static_cast<long>(i) + 3, out = w.begin() + static_cast<long>(j) + 2, end = out + w[j];
     if (known(in, in + static_cast<long>(nin)) && known(out, end))
-      s.funcs.emplace(w[i + 2], Schema::Func{{in, in + static_cast<long>(nin)}, {out, end}});
+      s.funcs.emplace(w[i + 2], Schema::Fn{{in, in + static_cast<long>(nin)}, {out, end}});
   }
   need(!s.fields.empty() && !s.funcs.empty(), "协议字典为空: " + s.file);
   return s;

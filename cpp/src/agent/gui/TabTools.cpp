@@ -306,7 +306,7 @@ void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::ap
     const std::string title = "## " + call_title(a, static_cast<int>(*hit) + 1);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", chars(a.out.text).c_str());
-    copy_button("复制##out", title + "\n\n" + a.out.text);
+    copy_btn("复制##out", title + "\n\n" + a.out.text);
     wrapped_dim(title);
     if (!a.out.fold.empty())
       wrapped(color(state::TaskStatus::Kind::Ready), "折叠后: " + fold_text(a, static_cast<int>(*hit) + 1));

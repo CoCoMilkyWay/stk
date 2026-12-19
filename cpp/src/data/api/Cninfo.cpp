@@ -55,10 +55,10 @@ std::chrono::steady_clock::time_point slot() {
   return at;
 }
 
-// 一次请求失败: 全进程推迟 kRetrySeconds
+// 一次请求失败: 全进程推迟 kRetrySecs
 void hold() {
   std::lock_guard lk(pace_mu);
-  pace_next = std::max(pace_next, std::chrono::steady_clock::now() + std::chrono::seconds(kRetrySeconds));
+  pace_next = std::max(pace_next, std::chrono::steady_clock::now() + std::chrono::seconds(kRetrySecs));
 }
 
 // 一次查询 (翻页之外的全部表单项): 栏 × 日区间 [lo, hi] × 板块 × 公司批 × 序 ("" 默认序 / "asc" / "desc": 按代码)
@@ -259,7 +259,7 @@ std::optional<std::string> Client::send(base::http::Verb m, const char *target, 
     if (down_)
       return std::nullopt;
     std::this_thread::sleep_until(slot());
-    base::http::Res r = conn_.send({.method = m, .target = target, .body = body, .headers = body.empty() ? base::http::Headers{} : kForm, .timeout = kTimeoutSeconds});
+    base::http::Res r = conn_.send({.method = m, .target = target, .body = body, .headers = body.empty() ? base::http::Headers{} : kForm, .timeout = kTimeoutSecs});
     std::string why;
     if (!r.ok())
       why = "网络 " + r.why;
@@ -275,7 +275,7 @@ std::optional<std::string> Client::send(base::http::Verb m, const char *target, 
       return std::nullopt;
     }
     hold();
-    base::http::pause("cninfo", target, why, attempt, kRetrySeconds);
+    base::http::pause("cninfo", target, why, attempt, kRetrySecs);
   }
 }
 

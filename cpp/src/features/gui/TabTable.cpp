@@ -50,7 +50,7 @@ std::span<const char *const> cat2_items() {
   static const std::vector<const char *> v = [] {
     std::vector<const char *> out(std::begin(kCat2Names), std::end(kCat2Names));
     for (size_t tier = 0; tier < kTierCount; ++tier)
-      for (const char *t : meta::categories_l2(static_cast<TierId>(tier)))
+      for (const char *t : meta::cats_l2(static_cast<TierId>(tier)))
         if (std::strcmp(t, kCat2Auto) != 0 && std::none_of(out.begin(), out.end(), [&](const char *u) { return std::strcmp(u, t) == 0; }))
           out.push_back(t);
     return out;
@@ -100,12 +100,12 @@ void render_filter(const char *label, Set &selected, const Items &items, Text &&
   ImGui::PushID(label);
   ImGui::TextDisabled("%s", label);
   ImGui::SameLine();
-  char button[32];
+  char btn[32];
   if (selected.empty())
-    std::snprintf(button, sizeof(button), "全部###button");
+    std::snprintf(btn, sizeof(btn), "全部###button");
   else
-    std::snprintf(button, sizeof(button), "%zu###button", selected.size());
-  if (ImGui::Button(button, kit::btn_size(4.0f)))
+    std::snprintf(btn, sizeof(btn), "%zu###button", selected.size());
+  if (ImGui::Button(btn, kit::btn_size(4.0f)))
     ImGui::OpenPopup("pick");
   ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y), ImGuiCond_Appearing); // 贴按钮下沿
   if (ImGui::BeginPopup("pick")) {
@@ -123,7 +123,7 @@ void render_filter(const char *label, Set &selected, const Items &items, Text &&
   ImGui::PopID();
 }
 std::string enum_text(auto v) {
-  const EnumStr s = to_string(v);
+  const EnumStr s = to_str(v);
   return std::string(s.en) + " (" + s.cn + ")";
 }
 std::string str_text(const char *v) { return v; }
@@ -281,7 +281,7 @@ std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::ve
     }
 
   // ---- 2. 平均链接凝聚聚类 ----
-  std::vector<int> sz(total, 1), rep(total);
+  std::vector<int> size(total, 1), rep(total);
   std::vector<std::array<int, 2>> kids(total, {-1, -1});
   std::vector<std::vector<int>> members(total);
   std::vector<char> active(total, 0);
@@ -298,10 +298,10 @@ std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::ve
       for (int b = a + 1; b < nid; ++b) {
         if (!active[a] || !active[b])
           continue;
-        const double avg = at(a, b) / (static_cast<double>(sz[a]) * sz[b]);
+        const double mean = at(a, b) / (static_cast<double>(size[a]) * size[b]);
         const std::pair<int, int> rp = std::minmax(rep[a], rep[b]);
-        if (avg > best + 1e-12 || (std::fabs(avg - best) <= 1e-12 && rp < best_rep)) {
-          best = avg;
+        if (mean > best + 1e-12 || (std::fabs(mean - best) <= 1e-12 && rp < best_rep)) {
+          best = mean;
           best_rep = rp;
           ba = a;
           bb = b;
@@ -309,7 +309,7 @@ std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::ve
       }
     assert(ba >= 0 && bb >= 0);
     kids[nid] = {ba, bb};
-    sz[nid] = sz[ba] + sz[bb];
+    size[nid] = size[ba] + size[bb];
     rep[nid] = std::min(rep[ba], rep[bb]);
     members[nid] = members[ba];
     members[nid].insert(members[nid].end(), members[bb].begin(), members[bb].end());
@@ -483,14 +483,6 @@ void draw_range(const Row &r) {
              v[0], v[1], v[2], v[3], c.mean, c.sd, static_cast<unsigned long long>(c.n));
 }
 
-// 迷你图格: 视野外行 (列宽贴合帧全行提交) 占位即可, 不画
-bool spark_visible(ImVec2 size) {
-  if (ImGui::IsRectVisible(size))
-    return true;
-  ImGui::Dummy(size);
-  return false;
-}
-
 // Dist 列: PDF 迷你图 (worker 已截尾并含住 0, 全表同口径可比; 以 0 为界 x > 0 红 / x < 0 绿) + hover 放大
 void draw_dist(const Row &r) {
   const Cell &c = r.cell;
@@ -499,7 +491,7 @@ void draw_dist(const Row &r) {
     ImGui::TextDisabled("—");
     return;
   }
-  if (!spark_visible(size))
+  if (!kit::spark_visible(size))
     return;
   const float *xs = c.pdf_x.data(), *ys = c.pdf_y.data();
   const int n = static_cast<int>(c.pdf_n);
@@ -546,7 +538,7 @@ void draw_psd(const Row &r) {
     ImGui::TextDisabled("—");
     return;
   }
-  if (!spark_visible(size))
+  if (!kit::spark_visible(size))
     return;
   const app::Preview::PsdAxis &ax = app::Preview::psd_axis(r.ref.level);
   const int n = static_cast<int>(ax.n);
@@ -608,7 +600,7 @@ const Column kColumns[] = {
        }
      }},
     {.name = "代码", .tip = "代码: 特征的唯一标识符", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.code); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.code; }, .key = "code", .dump = [](const Row &r) -> json { return r.f.code; }},
-    {.name = "粒度", .tip = "有效粒度\n• ALL = 全部\n• DATA = 数据\n• DEPTH = 深度 (仅 L_sec)", .draw = [](const Row &r) { text_tip(to_string(r.f.valid_type).en, to_string(r.f.valid_type).cn); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.valid_type; }, .key = "valid", .dump = [](const Row &r) -> json { return to_string(r.f.valid_type).en; }},
+    {.name = "粒度", .tip = "有效粒度\n• ALL = 全部\n• DATA = 数据\n• DEPTH = 深度 (仅 L_sec)", .draw = [](const Row &r) { text_tip(to_str(r.f.valid_type).en, to_str(r.f.valid_type).cn); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.valid_type; }, .key = "valid", .dump = [](const Row &r) -> json { return to_str(r.f.valid_type).en; }},
     {.name = "名称", .tip = "中文名称: 特征的描述性名称", .draw = [](const Row &r) {
        ImGui::TextUnformatted(r.f.name_cn);
        if (!ImGui::IsItemHovered())
@@ -624,10 +616,10 @@ const Column kColumns[] = {
          ImGui::TextWrapped("%s", r.f.formula);
        ImGui::Spacing();
        ImGui::TextDisabled("说明");
-       ImGui::TextWrapped("%s", r.f.description);
+       ImGui::TextWrapped("%s", r.f.desc);
        ImGui::PopTextWrapPos();
        ImGui::EndTooltip(); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.name_cn; }, .key = "name_cn", .dump = [](const Row &r) -> json { return r.f.name_cn; }},
-    {.name = "类型", .tip = "数据类型\n• TS = 时序\n• CS = 截面\n• LB = 标签\n• SH = 共享\n• META = 元数据", .draw = [](const Row &r) { ImGui::TextUnformatted(to_string(r.f.data_type).en); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.data_type; }, .key = "type", .dump = [](const Row &r) -> json { return to_string(r.f.data_type).en; }},
+    {.name = "类型", .tip = "数据类型\n• TS = 时序\n• CS = 截面\n• LB = 标签\n• SH = 共享\n• META = 元数据", .draw = [](const Row &r) { ImGui::TextUnformatted(to_str(r.f.data_type).en); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.data_type; }, .key = "type", .dump = [](const Row &r) -> json { return to_str(r.f.data_type).en; }},
     {.name = "一级", .tip = "一级分类: 特征的类别\n• 同色同组相邻", .draw = [](const Row &r) { ImGui::TextUnformatted(r.f.cat_l1); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.cat_l1; }, .key = "cat_l1", .dump = [](const Row &r) -> json { return r.f.cat_l1; }},
     {.name = "二级", .tip = "二级分类: 值域自动探测\n• 取值: price / flag / rank / ratio_pos / ratio_neg / ratio / raw\n• 绿字 = 字段表人工赋值覆盖", .draw = [](const Row &r) {
        if (cat2_manual(r.f))
@@ -668,8 +660,8 @@ const Column kColumns[] = {
     {.name = "文件", .tip = "节点文件: 定义该列 FIELDS_ 行的文件\n• 悬停看完整路径", .draw = [](const Row &r) {
        const char *slash = std::strrchr(r.f.file, '/');
        text_tip(slash ? slash + 1 : r.f.file, r.f.file); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.file; }, .key = "file", .dump = [](const Row &r) -> json { return r.f.file; }},
-    {.name = "时序归一", .tip = "时序归一化: SRC 列 TS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_string(r.f.ts_tf), r.f.ts_tf == ts::TfId::None); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.ts_tf; }, .key = "ts_tf", .dump = [](const Row &r) -> json { return to_string(r.f.ts_tf).en; }},
-    {.name = "截面归一", .tip = "截面归一化: SRC 列 CS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_string(r.f.cs_method), r.f.cs_method == cs::MethodId::None); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.cs_method; }, .key = "cs_norm", .dump = [](const Row &r) -> json { return to_string(r.f.cs_method).en; }},
+    {.name = "时序归一", .tip = "时序归一化: SRC 列 TS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_str(r.f.ts_tf), r.f.ts_tf == ts::TfId::None); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.ts_tf; }, .key = "ts_tf", .dump = [](const Row &r) -> json { return to_str(r.f.ts_tf).en; }},
+    {.name = "截面归一", .tip = "截面归一化: SRC 列 CS(..., Tf, Method) 推出", .draw = [](const Row &r) { norm_cell(to_str(r.f.cs_method), r.f.cs_method == cs::MethodId::None); }, .sort = [](const Row &r) -> kit::SheetKey { return r.f.cs_method; }, .key = "cs_norm", .dump = [](const Row &r) -> json { return to_str(r.f.cs_method).en; }},
     {.name = "依赖", .tip = "直接依赖: 该特征计算所依赖的其他特征 code", .draw = [](const Row &r) {
        if (r.deps.empty())
          ImGui::TextDisabled("—");
@@ -679,7 +671,7 @@ const Column kColumns[] = {
 constexpr int kNumCols = static_cast<int>(std::size(kColumns));
 
 // 行底色 = cat_l1 哈希色 (同色同组)
-ImU32 category_color(std::string_view cat) {
+ImU32 cat_color(std::string_view cat) {
   uint32_t h = 2166136261u;
   for (const char c : cat)
     h = (h ^ static_cast<unsigned char>(c)) * 16777619u;
@@ -704,7 +696,7 @@ void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableS
   ImGui::SameLine(0, kit::em(1.0f));
   render_filter("类型", sel.filter_data_type, kFeatureDataTypes, enum_text<FeatureDataType>);
   ImGui::SameLine(0, kit::em(1.0f));
-  render_filter("一级", sel.filter_cat_l1, meta::categories_l1(sel.tier), str_text);
+  render_filter("一级", sel.filter_cat_l1, meta::cats_l1(sel.tier), str_text);
   ImGui::SameLine(0, kit::em(1.0f));
   render_filter("二级", sel.filter_cat_l2, cat2_items(), str_text);
   ImGui::SameLine(0, kit::em(1.0f));
@@ -765,7 +757,7 @@ void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableS
     const auto render_row = [&](int idx) {
       const Row r = row(idx);
       ImGui::TableNextRow();
-      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, category_color(r.f.cat_l1));
+      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, cat_color(r.f.cat_l1));
       ImGui::PushID(idx);
       for (const Column &c : kColumns) {
         ImGui::TableNextColumn();
@@ -823,14 +815,14 @@ void save_feature_table_json(const state::SharedData &data, const app::Preview &
 
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   bool first_level = true;
-  for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
-    if (!has_level(meta.tier, lvl))
+  for (size_t level = 0; level < kLevelCount; ++level) {
+    if (!has_level(meta.tier, level))
       continue;
-    const size_t n = meta.features[lvl].size();
-    file << (first_level ? "" : ",\n") << " \"" << level_name(lvl) << "\": [\n";
+    const size_t n = meta.features[level].size();
+    file << (first_level ? "" : ",\n") << " \"" << level_name(level) << "\": [\n";
     first_level = false;
     for (size_t i = 0; i < n; ++i) {
-      const Row r = make_row(feature, pv, {lib.id, static_cast<uint8_t>(lvl), static_cast<uint16_t>(i)}, nullptr);
+      const Row r = make_row(feature, pv, {lib.id, static_cast<uint8_t>(level), static_cast<uint16_t>(i)}, nullptr);
       json j;
       j["col"] = i;
       for (const Column &c : kColumns)

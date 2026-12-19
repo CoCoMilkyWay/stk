@@ -58,7 +58,7 @@ struct Transform::Runtime {
     std::optional<math::spectral::DayPsd> seg_psd;  // 段长 R 的谱工作区
 
     MeanAcc psd, acf, pacf; // [n_freqs] / [kTfMaxLag + 1] ×2
-    math::distribution::Kll global{math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution};
+    math::distribution::Kll global{math::distribution::kAggKllCap, math::distribution::kAggKllResolution};
     Integrity in, out;
 
     void merge_from(const Shard &o) {
@@ -109,7 +109,7 @@ struct Transform::Runtime {
       ffd.compute(p.st[0], static_cast<int>(p.st[1]));
     cs_fn = p.cs_enabled() ? cs::column_fn(p.cs_tf, p.cs_method) : nullptr;
 
-    assets.prepare(A, kAssetKllCapacity, kAssetKllResolution);
+    assets.prepare(A, kAssetKllCap, kAssetKllResolution);
     stats.assign(A, StatLine{});
 
     shards.resize(n_threads);
@@ -206,7 +206,7 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
     // ------------------------------------------------------------------
     const auto chain = [&](size_t a, Runtime::Shard &sh) {
       for (size_t j = 0; j < bd; ++j) {
-        const feature_storage_t *src = pl.series(0, a, j);
+        const FeatureFloat *src = pl.series(0, a, j);
         float *x = sh.x.data();
         for (size_t t = 0; t < R; ++t) {
           sh.in.add(src[t]);
@@ -276,7 +276,7 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
 
         // 焦点资产: 序列快照写进全程缓冲 (段偏移 = 批首 + 批内段; 未发布段, 锁外写)
         if (a == focus) {
-          const feature_storage_t *src = pl.series(0, a, j);
+          const FeatureFloat *src = pl.series(0, a, j);
           float *snap_raw = series_raw + (b0 + j) * R;
           for (size_t t = 0; t < R; ++t)
             snap_raw[t] = static_cast<float>(src[t]);
@@ -341,8 +341,8 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
         for (size_t c = c0; c < c1; ++c) {
           const size_t j = c / R, t = c % R;
           float *base = rt.out.data() + j * R + t; // + a * stride
-          const feature_storage_t *mc = neutral ? pl.column(1, j, t) : nullptr;
-          const feature_storage_t *ind = neutral ? pl.column(2, j, t) : nullptr;
+          const FeatureFloat *mc = neutral ? pl.column(1, j, t) : nullptr;
+          const FeatureFloat *ind = neutral ? pl.column(2, j, t) : nullptr;
           size_t n = 0;
           for (size_t a = 0; a < A; ++a) {
             const float v = base[a * stride];

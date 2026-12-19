@@ -8,7 +8,7 @@
 //     spread_l{1,5,10}       第 N 价位 (a_N − b_N) / mid                          (基点; 单价位, 非前 N 个价位累计; N=1 即相对价差)
 //     spread_w_{5,10}        Σ_{i≤N}(a_i−b_i)(q^A_i+q^B_i) / Σ(q^A_i+q^B_i) / mid  (基点, 量加权价差)
 //     qty_{bid,ask}_{1,5,10,all}   前 N 个价位量深度 (股; all = 全簿单侧挂单量, 订单簿增量维护)
-//     amt_{bid,ask}_{1,5,10,all}   前 N 个价位金额深度 Σ p_i q_i (元; all = 全簿量 × 最优价 近似)
+//     amount_{bid,ask}_{1,5,10,all}   前 N 个价位金额深度 Σ p_i q_i (元; all = 全簿量 × 最优价 近似)
 //     qty_eff_1              min(q^B_1, q^A_1) (有效深度, 逐快照取 min 后加权)
 //     obi_{1,5,10,all}       (Q^B_N − Q^A_N) / (Q^B_N + Q^A_N)   ∈ [−1, 1], 正 = 买方占优
 //     tlr_{bid,ask}_{1,5,10} Q_N / Q_all                          前 N 个价位占全簿比, 越大越易被击穿
@@ -37,7 +37,6 @@ namespace features::node {
 template <size_t DEPTH_SIZE = data::orders::kLobDepth>
 class Book {
   static_assert(DEPTH_SIZE >= 10, "Book reads 10 levels");
-  static constexpr float kBp = 1e4f;
   static constexpr size_t kNcost = 3;
   static constexpr float kCostTarget[kNcost] = {1e5f, 1e6f, 3e6f}; // 元: 10 万 / 100 万 / 300 万 (升序)
   static constexpr float kLimitFillQty = 1e9f;                     // 股: 涨跌停补齐用的"无限量", 任何价位 × 它都盖过最大目标额
@@ -187,9 +186,9 @@ public:
     // 日内尚无成交 (bar 价 0) → 前收). 不沿用昨日盘口原值 —— 除权会造成假跳变; bar 价与 OHLC / vwap 同源同刻, 天然对齐.
     if (!has_state_) {
       const float bar = md_.close;
-      const float px = bar > 0.0f ? bar : pre_close_;
-      y[micro] = last_[micro] = px;
-      y[Out::mid] = last_[Out::mid] = px;
+      const float price = bar > 0.0f ? bar : pre_close_;
+      y[micro] = last_[micro] = price;
+      y[Out::mid] = last_[Out::mid] = price;
     }
   }
 
@@ -224,13 +223,13 @@ private:
   inline size_t eat(size_t base, size_t k, float p, float q, float &pv, float &v, float mid, bool buy) {
     if (p <= 0.0f || q <= 0.0f)
       return k;
-    const float amt = p * q;
-    while (k < kNcost && pv + amt >= kCostTarget[k]) {
+    const float amount = p * q;
+    while (k < kNcost && pv + amount >= kCostTarget[k]) {
       const float vwap = kCostTarget[k] / (v + (kCostTarget[k] - pv) / p);
       cur_[base + k] = (buy ? vwap / mid - 1.0f : 1.0f - vwap / mid) * kBp;
       ++k;
     }
-    pv += amt, v += q;
+    pv += amount, v += q;
     return k;
   }
 

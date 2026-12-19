@@ -101,7 +101,7 @@ struct Merge {
   double h;
 };
 std::vector<Merge> ward_linkage(std::vector<double> &dist, size_t n) {
-  std::vector<size_t> sz(n, 1), chain;
+  std::vector<size_t> size(n, 1), chain;
   std::vector<uint8_t> live(n, 1);
   std::vector<Merge> ms;
   while (ms.size() + 1 < n) {
@@ -118,13 +118,13 @@ std::vector<Merge> ward_linkage(std::vector<double> &dist, size_t n) {
     }
     chain.resize(chain.size() - 2);
     ms.push_back({a, b, dist[a * n + b]});
-    const double wa = static_cast<double>(sz[a]), wb = static_cast<double>(sz[b]), dab = dist[a * n + b];
+    const double wa = static_cast<double>(size[a]), wb = static_cast<double>(size[b]), dab = dist[a * n + b];
     for (size_t c = 0; c < n; ++c)
       if (live[c] && c != a && c != b) {
-        const double wc = static_cast<double>(sz[c]);
+        const double wc = static_cast<double>(size[c]);
         dist[b * n + c] = dist[c * n + b] = ((wa + wc) * dist[a * n + c] + (wb + wc) * dist[b * n + c] - wc * dab) / (wa + wb + wc);
       }
-    sz[b] += sz[a], live[a] = 0;
+    size[b] += size[a], live[a] = 0;
   }
   std::stable_sort(ms.begin(), ms.end(), [](const Merge &x, const Merge &y) { return x.h < y.h; });
   return ms;
@@ -134,20 +134,20 @@ std::vector<Merge> ward_linkage(std::vector<double> &dist, size_t n) {
 // 配色来源 (LinesPaintKey) 同上一份 o → 按 id 照搬
 void paint(LinesDerived &d, const LinesDerived &o) {
   std::vector<LinesRow *> rs;
-  size_t mkt = SIZE_MAX; // 全A.加 (残差的基准)
+  size_t market = SIZE_MAX; // 全A.加 (残差的基准)
   LinesPaintKey &key = d.paint;
   for (int g = 0; g < kRowGroups; ++g)
     if (kGroupDefs[g].paint)
       for (const int i : d.group[g]) {
         LinesRow &r = d.rows[static_cast<size_t>(i)];
         if (r.ref.is(quote::kBasket) && r.ref.key == features::pool::basket_table().at_pool(features::store::kAllAPool[features::pool::kWeightCap]))
-          mkt = rs.size();
+          market = rs.size();
         rs.push_back(&r);
         key.rows.emplace_back(r.id, r.line[kIdeal].get());
         r.hue = kNaN;
       }
   const size_t n = rs.size(), D = d.dates().size();
-  assert(mkt < n);
+  assert(market < n);
   const quote::Census *bt = d.census();
   key.census = bt;
   key.ready = d.n_wait == 0 && bt && D >= 2;
@@ -160,13 +160,13 @@ void paint(LinesDerived &d, const LinesDerived &o) {
     return;
 
   const size_t T = std::min(kSimDays, D - 1), lo = D - T;
-  const std::vector<double> m = rets_of(*rs[mkt]->line[kIdeal], lo, T);
+  const std::vector<double> m = rets_of(*rs[market]->line[kIdeal], lo, T);
   std::vector<std::vector<double>> res(n); // [行] 残差日收益
   for (size_t i = 0; i < n; ++i) {
     res[i] = rets_of(*rs[i]->line[kIdeal], lo, T);
     residual(res[i], m);
   }
-  std::fill(res[mkt].begin(), res[mkt].end(), kNaN); // 自身对自身回归无残差
+  std::fill(res[market].begin(), res[market].end(), kNaN); // 自身对自身回归无残差
   const size_t K = bt->members.size();
   assert(bt->overlap.size() == K * K);
   std::vector<double> far(n * n, 0.0); // [行 × 行] 1 − s
@@ -196,18 +196,18 @@ void paint(LinesDerived &d, const LinesDerived &o) {
     up[a] = b, node[b] = n + kids.size() - 1;
   }
   const size_t N = 2 * n - 1;
-  std::vector<size_t> cnt(N, 1), at(N, 0); // [结点] 叶数 / 叶段起点
+  std::vector<size_t> n_leaves(N, 1), at(N, 0); // [结点] 叶数 / 叶段起点
   for (size_t x = n; x < N; ++x)
-    cnt[x] = cnt[kids[x - n][0]] + cnt[kids[x - n][1]];
+    n_leaves[x] = n_leaves[kids[x - n][0]] + n_leaves[kids[x - n][1]];
   for (size_t x = N; x-- > n;)
-    at[kids[x - n][0]] = at[x], at[kids[x - n][1]] = at[x] + cnt[kids[x - n][0]];
+    at[kids[x - n][0]] = at[x], at[kids[x - n][1]] = at[x] + n_leaves[kids[x - n][0]];
   std::vector<size_t> leaf(n); // [叶序] 行
   for (size_t i = 0; i < n; ++i)
     leaf[at[i]] = i;
   // 叶序第 k / k + 1 行之间的间隔 = 在 k + 1 处分开左右两子的那个结点的两侧平均 1 − s (各对行只在其最近公共祖先处算一次, 共 O(n²))
   std::vector<double> t(n, 0.0); // [叶序] 累加位置
   for (size_t x = n; x < N; ++x) {
-    const size_t l0 = at[x], l1 = l0 + cnt[kids[x - n][0]], l2 = l0 + cnt[x];
+    const size_t l0 = at[x], l1 = l0 + n_leaves[kids[x - n][0]], l2 = l0 + n_leaves[x];
     double sum = 0;
     for (size_t p = l0; p < l1; ++p)
       for (size_t q = l1; q < l2; ++q)
@@ -246,7 +246,7 @@ struct LedgerLine {
   const alpha::app::PortfolioLedger &b;
   int line;
   LedgerLine(const LinesLeg &lg) : b(*lg.b), line(static_cast<int>(lg.line)) {}
-  double inc(size_t t, const rule::Fee &f) const { return b.net(line, static_cast<int>(t), f, b.amt); }
+  double inc(size_t t, const rule::Fee &f) const { return b.net(line, static_cast<int>(t), f, b.amount); }
   double buy(size_t t) const { return b.flow_of(rule::kFlowBuy, static_cast<size_t>(line))[t]; }
 };
 
@@ -551,7 +551,7 @@ std::vector<const alpha::engine::PortfolioItem *> ready_of(const std::vector<alp
       continue;
     }
     if (!b->second->error.empty()) {
-      ++d.n_error;
+      ++d.n_err;
       continue;
     }
     ++d.n_ready;
@@ -659,7 +659,7 @@ LinesRow factor_row(const alpha::engine::PortfolioItem &it, const alpha::app::Po
   r.cn = clip_name(it.name_cn);
   r.tag = it.name_en + " " + hold_name(it.e.hold);
   r.hover = r.en + "  " + it.name_cn + "\n• " + it.e.pool + " " + factor_level(it.e.lv).name + "\n• " + alpha::engine::hold_desc(it.e.hold, it.e.lv) +
-            "\n• 冲击 " + amt_name(b.amt) + "\n• 规范串 " + it.e.expr;
+            "\n• 冲击 " + amount_name(b.amount) + "\n• 规范串 " + it.e.expr;
   return r;
 }
 // 组合 name 的行

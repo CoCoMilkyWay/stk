@@ -66,7 +66,7 @@ public:
     }
     y[ret_open] = p / o_ - 1.0f;
     y[gap_open] = o_ / pre_close_ - 1.0f;
-    y[pos_intra] = h_ - l_ > kPxEps ? (p - l_) / (h_ - l_) : kNaN;
+    y[pos_intra] = h_ - l_ > kPriceEps ? (p - l_) / (h_ - l_) : kNaN;
     y[rebound_intra] = p / l_ - 1.0f;
     y[pullback_intra] = p / h_ - 1.0f;
   }

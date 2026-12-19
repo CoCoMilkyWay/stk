@@ -90,14 +90,14 @@ void Client::ensure_flight() {
       flight::Location::ForGrpcTcp(kHost, kPort);
   flight::Location loc = unwrap(std::move(loc_r), "Location::ForGrpcTcp");
 
-  flight::FlightClientOptions opts = flight::FlightClientOptions::Defaults();
+  flight::FlightClientOptions opt = flight::FlightClientOptions::Defaults();
   // grpc.max_metadata_size: 与 SDK 一致 (默认 8KB 会被 JWT + custom headers 撑爆).
-  opts.generic_options.emplace_back(
+  opt.generic_options.emplace_back(
       std::string("grpc.max_metadata_size"),
       std::variant<int, std::string>(static_cast<int>(
           kGrpcMaxMetadataSize)));
 
-  auto client_r = flight::FlightClient::Connect(loc, opts);
+  auto client_r = flight::FlightClient::Connect(loc, opt);
   flight_ = unwrap(std::move(client_r), "FlightClient::Connect");
 
   // ak 作 username, sk 作 password; server 返回 ("authorization", "Bearer <JWT>") 头对.
@@ -119,11 +119,11 @@ std::shared_ptr<arrow::Table> Client::query(const Query &q) {
 
   std::string ticket_json = build_ticket_json(pack(q), q.filters);
 
-  flight::FlightCallOptions opts;
-  opts.headers.emplace_back(flight_auth_.first, flight_auth_.second);
+  flight::FlightCallOptions opt;
+  opt.headers.emplace_back(flight_auth_.first, flight_auth_.second);
 
   flight::Ticket ticket{ticket_json};
-  auto reader_r = flight_->DoGet(opts, ticket);
+  auto reader_r = flight_->DoGet(opt, ticket);
   std::unique_ptr<flight::FlightStreamReader> reader =
       unwrap(std::move(reader_r), "DoGet");
 
@@ -136,11 +136,11 @@ std::shared_ptr<arrow::Table> Client::query(const Query &q) {
 Quota Client::quota() {
   ensure_flight();
 
-  flight::FlightCallOptions opts;
-  opts.headers.emplace_back(flight_auth_.first, flight_auth_.second);
+  flight::FlightCallOptions opt;
+  opt.headers.emplace_back(flight_auth_.first, flight_auth_.second);
 
   flight::Action action{"quota", arrow::Buffer::FromString("")};
-  auto stream_r = flight_->DoAction(opts, action);
+  auto stream_r = flight_->DoAction(opt, action);
   std::unique_ptr<flight::ResultStream> stream =
       unwrap(std::move(stream_r), "DoAction(quota)");
 

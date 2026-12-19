@@ -5,7 +5,7 @@
 #include "features/gui/IntradayLine.hpp"
 #include "kit/Columns.hpp"
 #include "kit/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
-#include "kit/Kit.hpp"     // 面板 / 表格样式 / button_bar
+#include "kit/Kit.hpp"     // 面板 / 表格样式 / btn_bar
 #include "kit/Task.hpp"    // status_color (状态行进度条 / 更新格)
 #include "market/gui/quotes/Common.hpp"
 
@@ -46,8 +46,8 @@ constexpr ImVec4 kRefTag(0.55f, 0.55f, 0.55f, 1.f);
 constexpr float kBookPad = 3.f; // 五档表的格内边距 (横) [px]
 
 // 量 [股] → 手
-int fmt_lots(char *buf, int size, double vol) {
-  const double h = vol / 100.0;
+int fmt_lots(char *buf, int size, double volume) {
+  const double h = volume / 100.0;
   return h >= 1e8   ? std::snprintf(buf, size, "%.2f亿手", h / 1e8)
          : h >= 1e4 ? std::snprintf(buf, size, "%.1f万手", h / 1e4)
                     : std::snprintf(buf, size, "%.0f手", h);
@@ -328,7 +328,7 @@ void plot_chart(const char *id, const PlotBars &s, const kit::XLimits &lim, Quot
       cross_y(y);
       ImPlot::TagY(y, kCross, false);
     }
-    if (!v.x.boxing() && (v.x.hov || v.cross) && n > 0) { // 十字竖线落在底轴的时刻
+    if (!v.x.boxing() && (v.x.hover || v.cross) && n > 0) { // 十字竖线落在底轴的时刻
       const size_t i = static_cast<size_t>(nearest(s, ImPlot::GetPlotMousePos().x));
       ImPlot::TagX(s.x[i], kCross, "%s", when_text(s, i).c_str());
     }
@@ -340,10 +340,10 @@ void plot_chart(const char *id, const PlotBars &s, const kit::XLimits &lim, Quot
   if (!s.intraday)
     l.days = &day_ax;
   v.x.settle(l);
-  v.cross = v.x.hov;
+  v.cross = v.x.hover;
   if (corner.x >= 0) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
-    kit::button_bar(spans, cur);
+    kit::btn_bar(spans, cur);
   }
 }
 
@@ -357,7 +357,7 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
   const double ref = q.last_close;
   double wmax = 0;
   for (int k = 0; k < data::api::sina::kLevels; ++k)
-    wmax = std::max({wmax, q.bid[k] * q.bid_vol[k], q.ask[k] * q.ask_vol[k]});
+    wmax = std::max({wmax, q.bid[k] * q.bid_volume[k], q.ask[k] * q.ask_volume[k]});
   constexpr const char *kAsk[] = {"卖1", "卖2", "卖3", "卖4", "卖5"}, *kBid[] = {"买1", "买2", "买3", "买4", "买5"};
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(kBookPad, 0));
   if (ImGui::BeginTable("##book", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
@@ -365,7 +365,7 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
     ImGui::TableSetupColumn("价");
     ImGui::TableSetupColumn("额", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("涨幅");
-    const auto row = [&](const char *name, float px, double vol, bool last) {
+    const auto row = [&](const char *name, float px, double volume, bool last) {
       ImGui::TableNextRow();
       ImGui::TableSetColumnIndex(0);
       ImGui::TextDisabled("%s", name);
@@ -380,10 +380,10 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
       ImGui::TableSetColumnIndex(2);
       if (wmax > 0) {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float w = ImGui::GetContentRegionAvail().x * static_cast<float>(px * vol / wmax);
+        const float w = ImGui::GetContentRegionAvail().x * static_cast<float>(px * volume / wmax);
         ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + w, p.y + ImGui::GetTextLineHeight()), ImGui::GetColorU32(kit::theme::fade(kit::theme::kGrab, 0.22f)));
       }
-      ImGui::TextUnformatted(base::money(px * vol).c_str());
+      ImGui::TextUnformatted(base::money(px * volume).c_str());
       ImGui::TableSetColumnIndex(3);
       if (ref > 0)
         ImGui::TextColored(c, "%+.2f%%", (px / ref - 1.0) * 100.0);
@@ -393,9 +393,9 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
                                             ImGui::GetColorU32(kRule));
     };
     for (int k = data::api::sina::kLevels - 1; k >= 0; --k)
-      row(kAsk[k], q.ask[k], q.ask_vol[k], k == 0);
+      row(kAsk[k], q.ask[k], q.ask_volume[k], k == 0);
     for (int k = 0; k < data::api::sina::kLevels; ++k)
-      row(kBid[k], q.bid[k], q.bid_vol[k], false);
+      row(kBid[k], q.bid[k], q.bid_volume[k], false);
     ImGui::EndTable();
   }
   ImGui::Spacing();
@@ -404,8 +404,8 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
     ImGui::TableSetupColumn("v0", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("k1", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("v1", ImGuiTableColumnFlags_WidthStretch);
-    char vol[32];
-    fmt_lots(vol, sizeof(vol), q.volume);
+    char volume[32];
+    fmt_lots(volume, sizeof(volume), q.volume);
     const auto px = [&](const char *k, float v) {
       ImGui::TableNextColumn();
       ImGui::TextDisabled("%s", k);
@@ -415,7 +415,7 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
       else
         ImGui::TextDisabled("%s", base::kNa);
     };
-    const auto txt = [&](const char *k, const char *v) {
+    const auto text = [&](const char *k, const char *v) {
       ImGui::TableNextColumn();
       ImGui::TextDisabled("%s", k);
       ImGui::TableNextColumn();
@@ -428,13 +428,13 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
     ImGui::TextDisabled("昨收");
     ImGui::TableNextColumn();
     ImGui::Text("%.2f", q.last_close);
-    txt("量", vol);
-    txt("额", base::money(q.amount).c_str());
+    text("量", volume);
+    text("额", base::money(q.amount).c_str());
     char amp[16] = "-";
     if (ref > 0 && q.high > 0)
       std::snprintf(amp, sizeof(amp), "%.2f%%", (q.high - q.low) / ref * 100.0);
-    txt("振幅", amp);
-    txt(q.date == date ? "时刻" : base::dash(q.date).c_str(), base::hms(q.sec).c_str());
+    text("振幅", amp);
+    text(q.date == date ? "时刻" : base::dash(q.date).c_str(), base::hms(q.sec).c_str());
     ImGui::EndTable();
   }
   ImGui::PopStyleVar();
@@ -753,12 +753,12 @@ void status_line(app::MarketHub &mk, bool after) {
     ImGui::SameLine(0, 8);
     const Mark m = ip_mark(ip);
     const ImVec4 c = kit::status_color(m.kind);
-    const ImVec2 at = ImGui::GetCursorScreenPos(), sz = ImGui::CalcTextSize(m.text.c_str()), pad(6.f, 1.f);
-    dl->AddRectFilled(ImVec2(at.x, at.y - pad.y), ImVec2(at.x + sz.x + 2 * pad.x, at.y + sz.y + pad.y), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.3f)), 3.f);
+    const ImVec2 at = ImGui::GetCursorScreenPos(), size = ImGui::CalcTextSize(m.text.c_str()), pad(6.f, 1.f);
+    dl->AddRectFilled(ImVec2(at.x, at.y - pad.y), ImVec2(at.x + size.x + 2 * pad.x, at.y + size.y + pad.y), ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.3f)), 3.f);
     ImGui::SetCursorScreenPos(ImVec2(at.x + pad.x, at.y));
     ImGui::TextUnformatted(m.text.c_str());
     ImGui::SameLine(0, 0);
-    ImGui::Dummy(ImVec2(pad.x, sz.y));
+    ImGui::Dummy(ImVec2(pad.x, size.y));
   }
   ImGui::EndGroup();
   if (ImGui::IsItemClicked())

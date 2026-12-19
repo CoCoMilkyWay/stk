@@ -62,7 +62,7 @@ public:
     const float v2 = v * v;
     acc_[e][0][s] += v2, acc_[e][1][s] += v2 * v, acc_[e][2][s] += v2 * v2;
     if (e == 1 && lob.price > 0.0f)
-      px_[0][s] += lob.price, px_[1][s] += lob.price * lob.price;
+      price_[0][s] += lob.price, price_[1][s] += lob.price * lob.price;
     if (e == 0) { // 成交两侧各是一张委托: 累计成交额平方的增量 (一侧不可信不拖累另一侧)
       const float p2 = lob.price * lob.price;
       uint32_t f;
@@ -77,8 +77,8 @@ public:
       for (size_t k = 0; k < kNk; ++k)
         for (size_t s = 0; s < 2; ++s)
           y[(e * kNk + k) * 2 + s] = acc_[e][k][s];
-    y[px1_maker_bid] = px_[0][0], y[px1_maker_ask] = px_[0][1];
-    y[px2_maker_bid] = px_[1][0], y[px2_maker_ask] = px_[1][1];
+    y[px1_maker_bid] = price_[0][0], y[px1_maker_ask] = price_[0][1];
+    y[px2_maker_bid] = price_[1][0], y[px2_maker_ask] = price_[1][1];
     y[amt2_od_bid] = od2_[0], y[amt2_od_ask] = od2_[1];
     clear();
   }
@@ -90,13 +90,13 @@ private:
     for (auto &e : acc_)
       for (auto &k : e)
         k[0] = k[1] = 0.0f;
-    px_[0][0] = px_[0][1] = px_[1][0] = px_[1][1] = 0.0f;
+    price_[0][0] = price_[0][1] = price_[1][0] = price_[1][1] = 0.0f;
     od2_[0] = od2_[1] = 0.0f;
   }
 
   const TickData &td_;
   float acc_[kNe][kNk][2] = {}; // [事件][幂-2][侧]
-  float px_[2][2] = {};         // [幂-1][侧] 委托价 ΣP / ΣP²
+  float price_[2][2] = {};      // [幂-1][侧] 委托价 ΣP / ΣP²
   float od2_[2] = {};           // [侧] 委托累计成交额平方增量
 };
 

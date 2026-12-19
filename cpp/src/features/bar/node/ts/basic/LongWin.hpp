@@ -104,7 +104,7 @@ private:
   // 窗 w 结算: n = 窗内有成交日数, s = 窗内有成交日后复权收盘之和
   inline void put(size_t w, size_t n, float p, float h, float l, size_t ah, size_t al, double s) {
     const bool ok = day_win_ok(n, w);
-    y[pos_5d + w] = ok && h - l > kPxEps ? (p - l) / (h - l) : kNaN;
+    y[pos_5d + w] = ok && h - l > kPriceEps ? (p - l) / (h - l) : kNaN;
     y[rebound_5d + w] = ok ? p / l - 1.0f : kNaN;
     y[pullback_5d + w] = ok ? p / h - 1.0f : kNaN;
     y[hi_age_5d + w] = ok ? static_cast<float>(ah) : kNaN;

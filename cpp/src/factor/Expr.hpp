@@ -1,13 +1,13 @@
 #pragma once
 
 // =============================================================================
-// 因子表达式 解析 / 序列化: 文本 ↔ 树 (parse / to_string) + 静态校验
+// 因子表达式 解析 / 序列化: 文本 ↔ 树 (parse / to_str) + 静态校验
 // =============================================================================
 //   语法 (前缀函数式; 算子名 = OpTable e_name, 特征 = 限定名, 参数命名):
 //     src     := ['-'] {bind ';'} expr          (前导 '-' = 整体取反 (Expr::neg → Stat 方向 kRev, dir_of); 只在最外层, 不是算子, 不进树)
 //     bind    := '$' name '=' expr              (子式命名: 先定义后引用, 定义体可引用前面的名; name := [A-Za-z0-9_]+)
 //     expr    := Op '(' [expr {',' expr}] {',' param} ')' | feature | '$' name
-//     feature := ident {'.' [A-Za-z0-9_]+}      (限定名整串交 FeatureLookup::feat 解释, 如 档.层.列)
+//     feature := ident {'.' [A-Za-z0-9_]+}      (限定名整串交 FeatureLookup::feature 解释, 如 档.层.列)
 //     param   := key '=' number | 'h' '=' hold | 'w' '=' '[' number {',' number} ']' | key      key := 'd' | 'k' | 'k2' | 'h' | 'w'
 //     hold    := 持有期 token (5m / close / t1o / t2 …, rule/Label.hpp hold_parse)
 //   d / TOD 的单位是因子层的行 (Contract【层几何】, parse 收 seg)
@@ -20,7 +20,7 @@
 //     拷贝里的裸键自由参数各处独立 (各自一个搜索维), 写了 键:名 的照旧同名一维, 写了数字的照抄.
 //     同一写法的算子子式在源串里只许写一处 —— 写了两处即拒 (改写成 $名); 名须引用 ≥ 2 处 (只用一处就地写), 不绑定叶 (叶本身就是名).
 //     同一写法 = 算子 / 参数段 (含自由键与绑定名) / 子写法依次相同 (Shape). 计算上的复用 (同一具体子式只算一次) 在落值后由 Dag 按规范串去重, 与写法无关
-//   规范串 (canon_of / to_string): 出现 ≥ 2 处的同一写法的算子子式写成绑定, 名按定义序 $1 $2 … (定义序 = 自左向右首次写完的次序), 与书写的名 / 次序无关;
+//   规范串 (canon_of / to_str): 出现 ≥ 2 处的同一写法的算子子式写成绑定, 名按定义序 $1 $2 … (定义序 = 自左向右首次写完的次序), 与书写的名 / 次序无关;
 //     模板与具体式同一写法 (具体式里落值后碰巧相同的两处同样写成一个名)
 //   规矩:
 //     序列参数在前 (个数 = 元数; N 元算子 2..kLrN 个), 命名参数在后 (= OpTable 参数列声明的全部字段, 不多不少, 无隐含默认)
@@ -367,7 +367,7 @@ inline std::string tag_text(const std::string &t) { return t.empty() ? std::stri
 
 struct Node {
   int op = -1;         // kOps 下标; -1 = 特征叶
-  std::string feat;    // 叶: 特征 code
+  std::string feature; // 叶: 特征 code
   bool target = false; // 叶: N 元回归的目标 (标签列; 规范串不写, 由父节点 h 推出)
   int args[kMaxIn];    // 子节点下标 (前 n_args 个有效)
   int n_args = 0;      // 子节点数 (定元 = arity; N 元 = 特征元数, 回归另加 1 个目标叶 (h 自由时无))
@@ -469,7 +469,7 @@ struct Shape {
     if (id[static_cast<size_t>(i)] >= 0)
       return id[static_cast<size_t>(i)];
     const Node &n = e_.nodes[static_cast<size_t>(i)];
-    std::string key = n.op < 0 ? "@" + n.feat : std::string(kOps[n.op].name) + "(";
+    std::string key = n.op < 0 ? "@" + n.feature : std::string(kOps[n.op].name) + "(";
     if (n.op >= 0) {
       bool first = true;
       for (int a = 0; a < n.n_args; ++a)
@@ -491,7 +491,7 @@ private:
 } // namespace detail
 
 // 子树 i 的规范串 (根 i = 0 即整式; 不带方向记号): 子树内出现 ≥ 2 处的同一写法的算子子式写成 "$k = 定义; ", 各处写 $k (k 按定义序), 末尾是根式
-inline std::string to_string(const Expr &e, int i = 0) {
+inline std::string to_str(const Expr &e, int i = 0) {
   detail::Shape sh(e);
   sh.of(i);
   const size_t S = sh.rep.size();
@@ -512,7 +512,7 @@ inline std::string to_string(const Expr &e, int i = 0) {
     const Node &x = e.nodes[static_cast<size_t>(n)];
     const size_t id = static_cast<size_t>(sh.id[static_cast<size_t>(n)]);
     if (x.op < 0) {
-      s += x.feat;
+      s += x.feature;
       return;
     }
     if (label[id]) {
@@ -579,7 +579,7 @@ inline size_t body_at(std::string_view canon) {
                                                                       : 0;
 }
 // 整式的规范串 = 方向记号 + 绑定 + 根式
-inline std::string canon_of(const Expr &e) { return (e.neg ? "-" : "") + to_string(e); }
+inline std::string canon_of(const Expr &e) { return (e.neg ? "-" : "") + to_str(e); }
 // 方向 (Stat 契约【方向 Dir】): 前导 '-' = 反向
 inline stat::Dir dir_of(const Expr &e) { return e.neg ? stat::kRev : stat::kFwd; }
 // 规范串上的方向记号: 有无 / 去掉 / 翻转
@@ -623,7 +623,7 @@ inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nu
   const auto same = [&](const auto &self, int i, int j) -> bool {
     to[static_cast<size_t>(i)] = j;
     const Node &a = t.nodes[static_cast<size_t>(i)], &b = x.nodes[static_cast<size_t>(j)];
-    if (a.op != b.op || a.feat != b.feat || a.target != b.target || a.n_args != b.n_args)
+    if (a.op != b.op || a.feature != b.feature || a.target != b.target || a.n_args != b.n_args)
       return false;
     for (int s = 0; s < a.n_args; ++s)
       if (!self(self, a.args[s], b.args[s]))
@@ -671,12 +671,12 @@ inline bool tmpl_ok(const Expr &e, std::string &err) {
 }
 
 // ---- 特征查询 (调用方注入; factor/ 不认识字段表) ----
-enum class FeatState : uint8_t { MISSING,   // 字段表里没有
-                                 FORBIDDEN, // 有, 但不许作因子输入 (标签 / ts_valid)
-                                 FINER,     // 有, 但比因子层细 (因子层 = 所用特征的最细层)
-                                 OK };
+enum class FeatureState : uint8_t { Missing,   // 字段表里没有
+                                    Forbidden, // 有, 但不许作因子输入 (标签 / ts_valid)
+                                    Finer,     // 有, 但比因子层细 (因子层 = 所用特征的最细层)
+                                    Ok };
 struct FeatureLookup {
-  std::function<FeatState(std::string_view code)> feat;
+  std::function<FeatureState(std::string_view code)> feature;
   std::function<std::string(rule::HoldId hold)> label; // h 持有期的回归目标叶 code (本层做多标签列); 无 → 空串
 };
 
@@ -804,16 +804,16 @@ private:
   // 写法强制复用: 源串里写出的 (不算引用展开的拷贝) 同一写法的算子子式只许一处
   bool written_ok() {
     detail::Shape sh(e_);
-    std::vector<int> cnt;
+    std::vector<int> n;
     for (size_t i = 0; i < e_.nodes.size(); ++i)
       if (e_.nodes[i].op >= 0 && !copy_[i]) {
         const size_t id = static_cast<size_t>(sh.of(static_cast<int>(i)));
-        cnt.resize(std::max(cnt.size(), id + 1), 0);
-        ++cnt[id];
+        n.resize(std::max(n.size(), id + 1), 0);
+        ++n[id];
       }
-    for (size_t id = 0; id < cnt.size(); ++id)
-      if (cnt[id] > 1) {
-        err_ = "子式 " + to_string(e_, sh.rep[id]) + " 写了 " + std::to_string(cnt[id]) +
+    for (size_t id = 0; id < n.size(); ++id)
+      if (n[id] > 1) {
+        err_ = "子式 " + to_str(e_, sh.rep[id]) + " 写了 " + std::to_string(n[id]) +
                " 处: 同一写法须复用, 定义一次 ($名 = 子式;) 各处写 $名 (各处的参数照样各自搜; 要同一个值就在定义体里写 键:名)";
         return false;
       }
@@ -822,12 +822,12 @@ private:
   // 绑定名 (键:名) 展开后须 ≥ 2 处共用 (只一处 = 裸键)
   bool tags_ok() {
     static constexpr const char *kKey[3] = {"d", "k", "w"}; // tag_index 下标
-    std::map<std::string, int> cnt;
+    std::map<std::string, int> n_by_tag;
     for (const Node &n : e_.nodes)
       for (int t = 0; t < 3; ++t)
         if (n.op >= 0 && !n.tag[t].empty())
-          ++cnt[std::string(kKey[t]) + ":" + n.tag[t]];
-    for (const auto &[k, c] : cnt)
+          ++n_by_tag[std::string(kKey[t]) + ":" + n.tag[t]];
+    for (const auto &[k, c] : n_by_tag)
       if (c < 2) {
         err_ = "绑定名 " + k + " 只有一处: 绑定名给 ≥ 2 处共用一个搜索维, 一处的写裸键 " + k.substr(0, k.find(':'));
         return false;
@@ -988,18 +988,18 @@ private:
       // 特征叶
       if (op_index(id) >= 0)
         return fail(pos0, "算子 " + std::string(id) + " 后须跟 '('");
-      switch (fl_.feat(id)) {
-      case FeatState::MISSING:
+      switch (fl_.feature(id)) {
+      case FeatureState::Missing:
         return fail(pos0, "字段表里没有特征 " + std::string(id) + (id.find('.') == std::string_view::npos ? std::string(" (特征写全名 档.层.列; ") + kKeysHint + ")" : ""));
-      case FeatState::FORBIDDEN:
+      case FeatureState::Forbidden:
         return fail(pos0, "特征 " + std::string(id) + " 不许作因子输入 (标签 / 元数据列)");
-      case FeatState::FINER:
+      case FeatureState::Finer:
         return fail(pos0, "特征 " + std::string(id) + " 比因子层细 (叶的层不能细于因子层)");
-      case FeatState::OK:
+      case FeatureState::Ok:
         break;
       }
       Node n;
-      n.feat = std::string(id);
+      n.feature = std::string(id);
       out = add(std::move(n), false);
       return true;
     }
@@ -1125,7 +1125,7 @@ private:
       if (code.empty())
         return fail(pos0, std::string(o.name) + ": 本层没有 h=" + std::string(hold_token(p.h)) + " 的做多标签列");
       Node t;
-      t.feat = std::move(code);
+      t.feature = std::move(code);
       t.target = true;
       const int ti = add(std::move(t), false);
       e_.nodes[static_cast<size_t>(out)].args[n_args++] = ti;
@@ -1199,7 +1199,7 @@ inline bool root_frame(const Expr &e, int seg, stat::Frame &out, std::string &er
   const int nd = stat::ts_norm_d(seg);
   stat::Frame f;
   if (cs_root(r.op)) {
-    f = stat::Frame::CS;
+    f = stat::Frame::Cs;
   } else if (r.op == kTsRoot) {
     if (r.free & kFreeD) {
       err = "TS 口径根 TsRankRoll 的 d 是口径定义, 须写死 " + std::to_string(nd) + ", 不能是自由参数";
@@ -1209,7 +1209,7 @@ inline bool root_frame(const Expr &e, int seg, stat::Frame &out, std::string &er
       err = "TS 口径根 TsRankRoll 的 d 须为 " + std::to_string(nd) + " (本层 " + std::to_string(nd / seg) + " 个交易日), 现为 " + std::to_string(r.p.d);
       return false;
     }
-    f = stat::Frame::TS;
+    f = stat::Frame::Ts;
   } else {
     err = "根须是归一算子: CsRank / CsNormRank / CsZ (截面口径) 或 TsRankRoll(d=" + std::to_string(nd) + ") (时序口径)";
     return false;
@@ -1222,7 +1222,7 @@ inline bool root_frame(const Expr &e, int seg, stat::Frame &out, std::string &er
     return false;
   }
   if (!varies_a(e, in)) {
-    err = std::string("根的输入 ") + (n.op >= 0 ? kOps[n.op].name : n.feat.c_str()) + " 沿资产轴不变异 (无特征叶或被截面广播量抹平), 每 t 截面全相同 (退化)";
+    err = std::string("根的输入 ") + (n.op >= 0 ? kOps[n.op].name : n.feature.c_str()) + " 沿资产轴不变异 (无特征叶或被截面广播量抹平), 每 t 截面全相同 (退化)";
     return false;
   }
   out = f;

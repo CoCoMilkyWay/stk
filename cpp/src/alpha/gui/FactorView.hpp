@@ -3,7 +3,7 @@
 //   · 共看态 FactorView = 服务行快照 + 选中 (锚点 / 多选) + 持有期 + 显示序: TabFactors sync_factors 每帧先写, 两页读同一份
 //   · 指标表 kMetrics: 因子表 Stat 列 / 持有期对比卡片 / Inspect stat 面板同一份 (定义 / 格式 / 着色区间)
 //   · 调仓缓冲本 BufGrid: 因子表 buf~ / Inspect 热力图 / 期限结构的缓冲多头同一份
-//   · 持有期控件 (cycler / hold_cycler / hold_points_line / hold_help)
+//   · 持有期控件 (cycler / hold_cycler / hold_pts_line / hold_help)
 //   · 日内 rIC 柱 (kTodBars, 横轴 = 日内轴 kTodMin): Inspect 日内 rIC 与因子表 tod~ 同一套
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
@@ -34,7 +34,7 @@ struct FactorsUIContext {
   std::string pool;                                       // 本页已生效的池名
   int years = 0;                                          // 本页已生效的评估年数 (评估期只留最近几年)
   rule::Fee fee;                                          // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
-  rule::AmtId amt = rule::kAmt5w;                         // Config 成本金额段 (缓冲本的净值)
+  rule::AmountId amount = rule::kAmt5w;                   // Config 成本金额段 (缓冲本的净值)
   bool axis_ready = false;                                // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<data::asset::Item> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
 };
@@ -83,9 +83,9 @@ using HS = factor::stat::HoldStat;
 enum class Group : uint8_t { Cover,
                              Shape,
                              Score,
-                             LS,
-                             RIC,
-                             RAC,
+                             Ls,
+                             Ric,
+                             Rac,
                              Turn,
                              Sample,
                              Count };
@@ -163,8 +163,8 @@ struct BufAt { // 一本 (持仓率行 r, 缓冲率档 n); r < 0 = 无
 struct BufCell { // 一本: 满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边) + 日均持仓只数
   double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
 };
-struct BufGrid {                  // 一个持有期的全部本
-  rule::AmtId amt = rule::kAmt5w; // 成本金额段 (Config)
+struct BufGrid {                        // 一个持有期的全部本
+  rule::AmountId amount = rule::kAmt5w; // 成本金额段 (Config)
   BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
   const BufCell &at(BufAt b) const { return c[b.r][b.n]; }
 };
@@ -176,8 +176,8 @@ enum class BufMetric : uint8_t { Turn,
 inline constexpr int kBufMetrics = 4;
 inline constexpr const char *kBufMetricNames[kBufMetrics] = {"年换手", "毛多头", "净多头", "持仓只数"};
 inline constexpr double kBufColorSpan = 0.30; // 热力图毛 / 净多头的值色半幅: 年化 ±30% 即饱和
-// 持有期 h (e.hold[] 之一) 的全部本, 成本按所要的口径段 amt. 有效行 < 3 → false
-bool buf_grid(const EvalStat &e, const HS &h, const rule::Fee &fee, rule::AmtId amt, BufGrid &out);
+// 持有期 h (e.hold[] 之一) 的全部本, 成本按所要的口径段 amount. 有效行 < 3 → false
+bool buf_grid(const EvalStat &e, const HS &h, const rule::Fee &fee, rule::AmountId amount, BufGrid &out);
 // 有效本 (日均持仓 ≥ kBufMinHold) 里 by 最优的 (年换手越低越好, 其余越高越好); 无有效本 → r < 0
 BufAt buf_best(const BufGrid &g, BufMetric by = BufMetric::Net);
 // 行名 "前 5%"
@@ -194,8 +194,8 @@ void buf_cell_tip(const BufGrid &g, BufAt at);
 // ============================================================================
 // 持有期控件
 // ============================================================================
-// hold_points 分色一行 (时点 / 价各一色), 从当前光标处画; 返回排版宽. draw = false 只量不画 (调用方定宽占位用)
-float hold_points_line(const HoldPoints &p, bool draw = true);
+// hold_pts 分色一行 (时点 / 价各一色), 从当前光标处画; 返回排版宽. draw = false 只量不画 (调用方定宽占位用)
+float hold_pts_line(const HoldPts &p, bool draw = true);
 // 紧凑切换控件 (替代下拉): "label ◂ value ▸", 方形箭头循环切, 值占位定宽 (最宽一项, 居中) → 按钮位置不随值跳;
 // 只有两项时省掉箭头, 定宽按钮点一下 toggle. 返回是否切了. 整体一个 Group, 调用方紧接着 IsItemHovered() 对整个控件生效
 bool cycler(const char *label, int &idx, const char *const *values, int n);

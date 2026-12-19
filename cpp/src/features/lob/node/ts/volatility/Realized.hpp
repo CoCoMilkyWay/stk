@@ -27,18 +27,16 @@ namespace features::node {
 
 class Realized {
 public:
-  static constexpr float kBp = 1e4f; // 收益量纲: 基点 (fp16 下 Σr² 在 ratio 量纲会落进次正规区)
-
 private:
-  static constexpr float kAlpha = 4.0f;              // 跳跃阈值倍数
-  static constexpr float kBpvToIv = 1.5707963f;      // μ₁⁻² = π/2
-  static constexpr uint32_t kContSeconds = 4 * 3600; // 连续竞价秒数 (阈值归一用)
+  static constexpr float kAlpha = 4.0f;           // 跳跃阈值倍数
+  static constexpr float kBpvToIv = 1.5707963f;   // μ₁⁻² = π/2
+  static constexpr uint32_t kContSecs = 4 * 3600; // 连续竞价秒数 (阈值归一用)
   static constexpr uint32_t kNoCell = 0xFFFFFFFFu;
   static constexpr size_t kNg = RetMoments::kCount + 4; // 每 Δ 口数
 
   template <uint32_t DELTA>
   struct Grid {
-    static constexpr uint32_t kNDay = kContSeconds / DELTA;
+    static constexpr uint32_t kNDay = kContSecs / DELTA;
     // 跨分钟状态
     float p_prev = 0.0f;          // P_{c-1}: 最近已闭合格的收盘价 (0 = 尚无)
     float a1 = 0.0f, a2 = 0.0f;   // |r_{c-1}|, |r_{c-2}|
@@ -63,14 +61,14 @@ private:
       a2 = a1, a1 = ar;
       b2 = b1, b1 = c;
     }
-    // 闭合 (last_cell, upto]: 首格以 px 收 (对 p_prev 记收益), 其余无成交 → 零收益
-    inline void close_upto(uint32_t upto, float px) {
+    // 闭合 (last_cell, upto]: 首格以 price 收 (对 p_prev 记收益), 其余无成交 → 零收益
+    inline void close_upto(uint32_t upto, float price) {
       if (upto == kNoCell || (last_cell != kNoCell && upto <= last_cell))
         return;
       const uint32_t first = last_cell == kNoCell ? upto : last_cell + 1;
       if (p_prev > 0.0f)
-        add(kBp * std::log(px / p_prev));
-      p_prev = px;
+        add(kBp * std::log(price / p_prev));
+      p_prev = price;
       const uint32_t n_zero = upto - first;
       if (n_zero >= 1) {
         mom.ext(0.0f); // 零收益格: 幂和不变, 极值计入 0
@@ -81,16 +79,16 @@ private:
       }
       last_cell = upto;
     }
-    inline void on_trade(uint32_t t_sec, float px_last) {
+    inline void on_trade(uint32_t t_sec, float price_last) {
       const uint32_t k = t_sec / DELTA;
       if (last_cell == kNoCell) [[unlikely]]
         last_cell = k > 0 ? k - 1 : 0; // 首笔: 从本格开始待闭合 (k=0 只在盘前钳零的脏数据出现)
       else if (k - 1 > last_cell)
-        close_upto(k - 1, px_last);
+        close_upto(k - 1, price_last);
     }
-    inline void flush_minute(uint32_t minute_end_sec, float px_last) {
+    inline void flush_minute(uint32_t minute_end_sec, float price_last) {
       if (last_cell != kNoCell)
-        close_upto(minute_end_sec / DELTA - 1, px_last);
+        close_upto(minute_end_sec / DELTA - 1, price_last);
       day_bpv += bpv;
     }
     inline void clear_minute() {
@@ -147,15 +145,15 @@ public:
       return;
     const uint32_t t_sec = td_.sec_index;
     path_len_ += std::fabs(taker_dlogp_); // TakerRet 同域已 flush; 首笔 = 0, 加零无影响
-    g3_.on_trade(t_sec, px_last_ > 0.0f ? px_last_ : p);
-    g15_.on_trade(t_sec, px_last_ > 0.0f ? px_last_ : p);
-    px_last_ = p;
+    g3_.on_trade(t_sec, price_last_ > 0.0f ? price_last_ : p);
+    g15_.on_trade(t_sec, price_last_ > 0.0f ? price_last_ : p);
+    price_last_ = p;
   }
 
   inline void flush() {
     const uint32_t end_sec = static_cast<uint32_t>(L_1min_to_L_sec(md_.index)) + 60u;
-    g3_.flush_minute(end_sec, px_last_);
-    g15_.flush_minute(end_sec, px_last_);
+    g3_.flush_minute(end_sec, price_last_);
+    g15_.flush_minute(end_sec, price_last_);
     write(g3_, rv_3s);
     write(g15_, rv_15s);
     y[path_len] = path_len_;
@@ -167,7 +165,7 @@ public:
   void reset() {
     g3_.reset_day();
     g15_.reset_day();
-    px_last_ = path_len_ = 0.0f;
+    price_last_ = path_len_ = 0.0f;
   }
 
   template <class Ar>
@@ -195,7 +193,7 @@ private:
   const Port &taker_dlogp_; // TakerRet 输出口 (同域 onTaker, 拓扑序在前, 即本笔值)
   Grid<3> g3_;
   Grid<15> g15_;
-  float px_last_ = 0.0f;
+  float price_last_ = 0.0f;
   float path_len_ = 0.0f;
 };
 

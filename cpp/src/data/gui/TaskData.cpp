@@ -32,10 +32,10 @@ enum TabIdx {
 
 class TaskDataState {
 private:
-  std::unique_ptr<SyncService> sync_svc_;
-  std::unique_ptr<ScanService> scan_svc_;
-  std::unique_ptr<EncodeService> encode_svc_;
-  std::unique_ptr<ArchiveService> archive_svc_;
+  std::unique_ptr<SyncService> sync_service_;
+  std::unique_ptr<ScanService> scan_service_;
+  std::unique_ptr<EncodeService> encode_service_;
+  std::unique_ptr<ArchiveService> archive_service_;
   std::unique_ptr<DataHub> hub_;
   std::shared_ptr<const market::app::MarketHub> quote_;
 
@@ -87,9 +87,9 @@ public:
       return {state::TaskStatus::Kind::Muted, "initializing"};
     switch (idx) {
     case kTabSync:
-      return data::gui::sync_status(*hub_, *sync_svc_);
+      return data::gui::sync_status(*hub_, *sync_service_);
     case kTabEncode:
-      return data::gui::encode_status(*hub_, *encode_svc_, *scan_svc_);
+      return data::gui::encode_status(*hub_, *encode_service_, *scan_service_);
     case kTabCalendar:
       return calendar_status(data, hub_->state().tabs.can_access_calendar);
     }
@@ -110,11 +110,11 @@ public:
 
 private:
   void start_services(state::SharedData &data) {
-    sync_svc_ = std::make_unique<SyncService>();
-    scan_svc_ = std::make_unique<ScanService>(data);
-    encode_svc_ = std::make_unique<EncodeService>(data);
-    archive_svc_ = std::make_unique<ArchiveService>();
-    hub_ = std::make_unique<DataHub>(data, *sync_svc_, *scan_svc_, *encode_svc_);
+    sync_service_ = std::make_unique<SyncService>();
+    scan_service_ = std::make_unique<ScanService>(data);
+    encode_service_ = std::make_unique<EncodeService>(data);
+    archive_service_ = std::make_unique<ArchiveService>();
+    hub_ = std::make_unique<DataHub>(data, *sync_service_, *scan_service_, *encode_service_);
   }
 
   state::TaskStatus calendar_status(const state::SharedData &data, bool can_access) const {
@@ -134,31 +134,31 @@ private:
     }
 
     const auto &state = hub_->state();
-    const CoverageCheck &check_result = state.coverage;
+    const CoverageCheck &check_res = state.coverage;
 
-    const state::TaskStatus fstatus = data::gui::sync_status(*hub_, *sync_svc_);
+    const state::TaskStatus fstatus = data::gui::sync_status(*hub_, *sync_service_);
     ImGui::TextDisabled("同步");
     ImGui::SameLine();
     ImGui::TextColored(kit::status_color(fstatus.kind), "[%s]", fstatus.text.c_str());
     if (fstatus.kind == state::TaskStatus::Kind::Warn || fstatus.kind == state::TaskStatus::Kind::Error) {
-      std::lock_guard lk(sync_svc_->mutex);
+      std::lock_guard lk(sync_service_->mutex);
       ImGui::SameLine();
-      ImGui::TextDisabled("%s", sync_svc_->state.message.c_str());
+      ImGui::TextDisabled("%s", sync_service_->state.msg.c_str());
     }
 
     ImGui::SameLine(0.0f, kit::em(1.0f));
     ImGui::TextDisabled("·");
     ImGui::SameLine(0.0f, kit::em(1.0f));
-    const state::TaskStatus estatus = data::gui::encode_status(*hub_, *encode_svc_, *scan_svc_);
+    const state::TaskStatus estatus = data::gui::encode_status(*hub_, *encode_service_, *scan_service_);
     ImGui::TextDisabled("逐笔");
     ImGui::SameLine();
     ImGui::TextColored(kit::status_color(estatus.kind), "[%s]", estatus.text.c_str());
     if (estatus.kind == state::TaskStatus::Kind::Warn) {
       ImGui::SameLine();
-      ImGui::TextDisabled("待编 %zu 天", check_result.pending.size());
+      ImGui::TextDisabled("待编 %zu 天", check_res.pending.size());
     } else if (estatus.kind == state::TaskStatus::Kind::Error) {
       ImGui::SameLine();
-      ImGui::TextDisabled("%s", check_result.error_message.c_str());
+      ImGui::TextDisabled("%s", check_res.err_msg.c_str());
     }
 
     ImGui::Separator();
@@ -186,11 +186,11 @@ private:
   }
 
   void draw_tab_sync() {
-    render_tab_sync(*hub_, *sync_svc_, quote_->started() ? &quote_->now().route : nullptr, sync_state_);
+    render_tab_sync(*hub_, *sync_service_, quote_->started() ? &quote_->now().route : nullptr, sync_state_);
   }
 
   void draw_tab_encode() {
-    render_tab_encode(*hub_, *encode_svc_, *archive_svc_, *scan_svc_, encode_state_, data_->asset);
+    render_tab_encode(*hub_, *encode_service_, *archive_service_, *scan_service_, encode_state_, data_->asset);
   }
 
   void draw_tab_calendar() {

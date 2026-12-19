@@ -30,10 +30,10 @@ namespace features::gui {
 
 struct TabCorrelationState {
   // ---- 显示选项 ----
-  bool abs_mode = true;   // true = |ρ| 单极 (只看强度), false = 带符号双极 (看方向)
-  float threshold = 0.0f; // |ρ| < threshold 的格子按 0 画 (压掉噪声, 留出块结构)
-  int order_mode = 1;     // 0 = 特征表序 (与 Table 页对照), 1 = 相关性聚类 (块对角)
-  bool lag_mode = false;  // true = 按 lag_best 着色 (CorrelationLag), false = 按 ρ 着色 (Correlation)
+  bool abs_mode = true;  // true = |ρ| 单极 (只看强度), false = 带符号双极 (看方向)
+  float thr = 0.0f;      // |ρ| < thr 的格子按 0 画 (压掉噪声, 留出块结构)
+  int order_mode = 1;    // 0 = 特征表序 (与 Table 页对照), 1 = 相关性聚类 (块对角)
+  bool lag_mode = false; // true = 按 lag_best 着色 (CorrelationLag), false = 按 ρ 着色 (Correlation)
 
   // ---- 聚类重排缓存 (选聚类序时自动算) ----
   std::vector<int> cluster_order; // [n] 显示序 → 矩阵下标
@@ -54,10 +54,10 @@ struct TabCorrelationState {
 };
 
 // Render tab (进 tab / 行集变更时自动提交计算请求); 三个服务同序: 矩阵 / Lag / Pair
-void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
+void render_tab_correlation(app::CorrelationService &corr_service, app::CorrelationLagService &lag_service, app::CorrelationPairService &pair_service,
                             state::SharedData &data, const app::Preview &pv, TabCorrelationState &ui);
 
 // 清掉请求快照 (池 / 区间 / 新库落盘 / 切回 tab): 下一帧按当前行集自发重新提交
-void invalidate_correlation_requests(TabCorrelationState &ui);
+void invalidate_correlation_reqs(TabCorrelationState &ui);
 
 } // namespace features::gui

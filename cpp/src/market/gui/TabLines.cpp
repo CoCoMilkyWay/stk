@@ -31,7 +31,7 @@ namespace {
 //      成本 (有冲击): 冲击 = 成本模型在设置页「成本金额段」的冲击 (篮子 / 个股账不付冲击). 每行开 1/h̄ 净值一批 (h̄ = 平均持有行数, 全日平均满仓),
 //      换手按 Δw: 上一批平仓与本批建仓同一价格点时只交接差额; 新进成交不了不建仓, 续持者封板照持也加不了仓, 平仓成交不了的顺延.
 //      冲击 = 增仓 / 平仓量 × 该段的买 / 卖冲击 (按「盘口冲击封顶」封顶, 模型输入缺按封顶); 篮子可成交线同一账核 (持仓权, 买不进的成员剔除后按权归一) ----
-int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app::PortfolioState &pf, const alpha::app::PortfolioResult &res, const std::string &message) {
+int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::app::PortfolioState &pf, const alpha::app::PortfolioResult &res, const std::string &msg) {
   const PageDef &pd = c.pd;
   const rule::Fee &fee = c.fee;
   TabLinesState &ui = c.ui;
@@ -49,8 +49,8 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
         n_bad += !it.missing.empty();
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
-      if (c.d.n_error > 0) {
-        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_error);
+      if (c.d.n_err > 0) {
+        ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), ", 失败 %d", c.d.n_err);
         ImGui::SameLine(0, 0);
       }
       if (n_bad > 0) {
@@ -70,11 +70,11 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
     ImGui::SameLine();
   }
   if (pd.log()) {
-    if (kit::toggle_button("对数", ui.log_y))
+    if (kit::toggle_btn("对数", ui.log_y))
       ui.log_y = !ui.log_y;
     ImGui::SameLine();
   }
-  const bool busy = svc.busy();
+  const bool busy = service.busy();
   ImGui::BeginDisabled(busy);
   if (ImGui::SmallButton("重算"))
     action = 1;
@@ -88,14 +88,14 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &svc, const alpha::app:
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (busy) { // 第几个作业 (因子 / 篮子) 接在阶段前
-    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "[%d/%d]", svc.jobs_done.load(std::memory_order_relaxed) + 1,
-                       svc.jobs_total.load(std::memory_order_relaxed));
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "[%d/%d]", service.jobs_done.load(std::memory_order_relaxed) + 1,
+                       service.jobs_total.load(std::memory_order_relaxed));
     ImGui::SameLine(0, 4);
   }
-  kit::text_progress(svc);
-  if (!message.empty()) {
+  kit::text_progress(service);
+  if (!msg.empty()) {
     ImGui::SameLine();
-    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "· %s", message.c_str());
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "· %s", msg.c_str());
   }
   ImGui::SameLine();
   if (ImGui::SmallButton("清空")) {
@@ -182,18 +182,18 @@ void LinesList::move(const std::string &a, const std::string &b) {
   save();
 }
 
-int render_tab_lines(int page, alpha::app::PortfolioService &svc, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee,
+int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee,
                      app::MarketHub &mk, const data::asset::StockInfos &infos) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
   alpha::app::PortfolioResult res;
   uint64_t gen = 0;
-  std::string message;
+  std::string msg;
   {
-    std::lock_guard<std::mutex> lock(svc.mutex);
-    res = svc.result; // shared_ptr 拷贝, 不拷序列
-    gen = svc.result_gen;
-    message = svc.message;
+    std::lock_guard<std::mutex> lock(service.mutex);
+    res = service.res; // shared_ptr 拷贝, 不拷序列
+    gen = service.res_gen;
+    msg = service.msg;
   }
   const LinesDerived &d = ui.der.val;
 
@@ -245,7 +245,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &svc, app::CtaServic
   int action = 0;
   {
     kit::BarFont font; // 与日内栏首行同一号
-    action = head(c, svc, pf, res, message);
+    action = head(c, service, pf, res, msg);
   }
 
   // ---- 布局 (PageLayout): 左 = [日内栏 (开日内, 与主图各半)] / 主图 (NAV ↔ VAL / MARGIN) / 区间条 自上而下 | 只一张叠加图 | CTA 两图 + 区间条 + 中栏;

@@ -57,9 +57,9 @@ public:
 
     if (word != 0) {
       size_t bit_idx = __builtin_ctzll(word); // 最低置位
-      size_t result = start_word * 64 + bit_idx;
-      if (result < kSize)
-        return result;
+      size_t res = start_word * 64 + bit_idx;
+      if (res < kSize)
+        return res;
     }
 
     // 扫其余各字
@@ -67,9 +67,9 @@ public:
       word = words_[word_idx];
       if (word != 0) {
         size_t bit_idx = __builtin_ctzll(word);
-        size_t result = word_idx * 64 + bit_idx;
-        if (result < kSize)
-          return result;
+        size_t res = word_idx * 64 + bit_idx;
+        if (res < kSize)
+          return res;
       }
     }
 
@@ -108,8 +108,8 @@ public:
   }
 
   // 收集全部置位 (建缓存用)
-  template <typename Func>
-  void for_each_set(Func &&callback) const {
+  template <typename Fn>
+  void for_each_set(Fn &&callback) const {
     for (size_t word_idx = 0; word_idx < kNumWords; ++word_idx) {
       uint64_t word = words_[word_idx];
       if (word == 0)

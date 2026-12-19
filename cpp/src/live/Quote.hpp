@@ -19,7 +19,7 @@
 namespace live {
 
 struct Level {
-  double px = 0, vol = 0;
+  double price = 0, volume = 0;
 };
 
 struct Quote {
@@ -36,18 +36,18 @@ using Quotes = std::unordered_map<std::string, Quote>; // 代码 → 行情
 inline constexpr std::array<double, 3> kNotionals = {1e4, 5e4, 15e4}; // 吃 n 元
 
 // 委托价: 扫档 (对手盘累计恰好吃满该额那档) / 对手价 / 对手价再朝成交方向偏 1% / 本方价
-enum class PxMode : uint8_t { Sweep,
-                              Opp,
-                              Opp1,
-                              Own };
-inline constexpr const char *kPxModeNames[4] = {"扫档", "对手价", "对手价 ±1%", "本方价"};
+enum class PriceMode : uint8_t { Sweep,
+                                 Opp,
+                                 Opp1,
+                                 Own };
+inline constexpr const char *kPriceModeNames[4] = {"扫档", "对手价", "对手价 ±1%", "本方价"};
 
-// 吃 n 元: 对手盘空 → px / pct / cost 皆无
+// 吃 n 元: 对手盘空 → price / pct / cost 皆无
 struct Slip {
-  std::optional<double> px;   // 预期成交价 = 吃到的各档均价
-  std::optional<double> pct;  // 万分比 × 方向 (正 = 成本)
-  std::optional<double> cost; // 元 × 方向 (正 = 成本) = pct × n
-  bool full = false;          // 5 档吃满; 否则实际更差
+  std::optional<double> price; // 预期成交价 = 吃到的各档均价
+  std::optional<double> pct;   // 万分比 × 方向 (正 = 成本)
+  std::optional<double> cost;  // 元 × 方向 (正 = 成本) = pct × n
+  bool full = false;           // 5 档吃满; 否则实际更差
 };
 using Slips = Sides<std::array<Slip, kNotionals.size()>>; // [方向][额]
 
@@ -55,9 +55,9 @@ bool auction(const Quote &q);              // 集合竞价: 盘口只给虚拟�
 std::optional<double> ref(const Quote &q); // 参考价 = 现价 (含昨收兜底); 都无 → 无
 // 方向 s 做 notional 元按 mode 定委托价 (未舍入); 该侧空盘 → 无.
 // 竞价中盘口只一档虚拟撮合价: 扫档 / 对手价 / 本方价都取它, 对手价 ±1% 照偏 (集合竞价按单一价成交, 偏出去不多花钱、更易成)
-std::optional<double> order_px(const Quote &q, int s, PxMode mode, double notional);
-// 方向 s 按额 yuan 元、委托价 px 折股 (手数 = rule/Sec.hpp 板块的 Lot): 向下取整步长; 卖出不足起卖量即抬到起卖量 (可卖不足由客户端的最大可卖封顶)
-int64_t shares_of(std::string_view code, int s, double yuan, double px);
+std::optional<double> order_price(const Quote &q, int s, PriceMode mode, double notional);
+// 方向 s 按额 yuan 元、委托价 price 折股 (手数 = rule/Sec.hpp 板块的 Lot): 向下取整步长; 卖出不足起卖量即抬到起卖量 (可卖不足由客户端的最大可卖封顶)
+int64_t shares_of(std::string_view code, int s, double yuan, double price);
 // 吃 notional 元相对参考价的滑点 [元, 正 = 成本] 与 5 档是否吃满; 无参考价或竞价中 → 无
 std::pair<std::optional<double>, bool> cost(const Quote &q, int s, double notional);
 Slips slips(const Quote &q, double r); // 各方向 × 各额的滑点, 相对参考价 r

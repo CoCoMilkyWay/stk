@@ -75,14 +75,14 @@ public:
       acc_[0][s] += p * v, acc_[1][s] += v, acc_[2][s] += 1.0f;
       acc_[3][s] += taker_dlogp_; // TakerRet 同 tick 的 onTaker 域已 flush; 无效笔 = 0, 加零无影响
       if (td_.sec_index % 60 < 30)
-        vol_30a_ += v;
+        volume_30a_ += v;
       if (p > 0.0f) { // 时间加权: 上一有效成交价持有到本笔 (哨兵秒内 ms 回绕 → 钳零, 同 Book)
         const uint32_t t = tick_ms(td_);
-        if (px_last_ > 0.0f)
-          twap_acc_ += px_last_ * static_cast<float>(t > t_last_ ? t - t_last_ : 0u);
+        if (price_last_ > 0.0f)
+          twap_acc_ += price_last_ * static_cast<float>(t > t_last_ ? t - t_last_ : 0u);
         else
           t_start_ = t; // 当日首笔: 时间加权从这里起算
-        px_last_ = p, t_last_ = t;
+        price_last_ = p, t_last_ = t;
       }
       break;
     }
@@ -90,10 +90,10 @@ public:
       acc_[4][s] += lob.price * v, acc_[5][s] += v, acc_[6][s] += 1.0f; // price=0 (市价单) → 额 0
       // 彩票委托: 买单挂跌停价 / 卖单挂涨停价 (边界 NaN → 比较恒 false → 不计)
       if (s == 0) {
-        if (lob.price <= lim_dn_ + kPxEps && lob.price > 0.0f)
-          vol_lim_[0] += v;
-      } else if (lob.price >= lim_up_ - kPxEps) {
-        vol_lim_[1] += v;
+        if (lob.price <= lim_dn_ + kPriceEps && lob.price > 0.0f)
+          volume_lim_[0] += v;
+      } else if (lob.price >= lim_up_ - kPriceEps) {
+        volume_lim_[1] += v;
       }
       break;
     }
@@ -109,24 +109,24 @@ public:
     for (size_t g = 0; g < kNg; ++g)
       for (size_t s = 0; s < 2; ++s)
         y[amt_taker_bid + g * 2 + s] = acc_[g][s];
-    y[vol_maker_lim_bid] = vol_lim_[0];
-    y[vol_maker_lim_ask] = vol_lim_[1];
-    y[vol_first30s] = vol_30a_;
+    y[vol_maker_lim_bid] = volume_lim_[0];
+    y[vol_maker_lim_ask] = volume_lim_[1];
+    y[vol_first30s] = volume_30a_;
 
     // 价列不留 NaN: 无成交则沿用上一有效 VWAP (跨日保留 ≈ 上日收盘价), 首日无历史退当日涨跌停中值
-    const float amt_total = acc_[0][0] + acc_[0][1];
-    const float vol_total = acc_[1][0] + acc_[1][1];
-    if (vol_total > 0.0f)
-      vwap_last_ = amt_total / vol_total;
+    const float amount_total = acc_[0][0] + acc_[0][1];
+    const float volume_total = acc_[1][0] + acc_[1][1];
+    if (volume_total > 0.0f)
+      vwap_last_ = amount_total / volume_total;
     else if (vwap_last_ <= 0.0f && lim_up_ > 0.0f)
       vwap_last_ = (lim_up_ + lim_dn_) * 0.5f;
     y[vwap] = vwap_last_;
 
     // twap: 末笔持有到分钟末; 当日尚无成交 (span 0) → 退 vwap (同源同刻, 不产 NaN)
     const uint32_t t_end = (static_cast<uint32_t>(L_1min_to_L_sec(md_.index)) + 60u) * 1000u;
-    twap_acc_ += px_last_ * static_cast<float>(t_end > t_last_ ? t_end - t_last_ : 0u);
+    twap_acc_ += price_last_ * static_cast<float>(t_end > t_last_ ? t_end - t_last_ : 0u);
     const float span = static_cast<float>(t_end > t_start_ ? t_end - t_start_ : 0u);
-    y[twap] = span > 0.0f && px_last_ > 0.0f ? twap_acc_ / span : vwap_last_;
+    y[twap] = span > 0.0f && price_last_ > 0.0f ? twap_acc_ / span : vwap_last_;
     twap_acc_ = 0.0f;
     t_start_ = t_last_ = t_end;
 
@@ -135,7 +135,7 @@ public:
 
   void reset() { // vwap_last_ 不清: 跨日保留, 供开盘首个无成交分钟兜底
     clear();
-    px_last_ = twap_acc_ = 0.0f;
+    price_last_ = twap_acc_ = 0.0f;
     t_start_ = t_last_ = 0;
   }
 
@@ -146,8 +146,8 @@ private:
   void clear() {
     for (auto &g : acc_)
       g[0] = g[1] = 0.0f;
-    vol_30a_ = 0.0f;
-    vol_lim_[0] = vol_lim_[1] = 0.0f;
+    volume_30a_ = 0.0f;
+    volume_lim_[0] = volume_lim_[1] = 0.0f;
   }
 
   const TickData &td_;
@@ -156,10 +156,10 @@ private:
   const Port &lim_up_, &lim_dn_; // Fund 日频口: 当日涨 / 跌停价 (元)
 
   float acc_[kNg][2] = {}; // [组][侧]: 组序 = enum 前 kNg 组; 侧 = {bid, ask}
-  float vol_30a_ = 0.0f;
-  float vol_lim_[2] = {};
+  float volume_30a_ = 0.0f;
+  float volume_lim_[2] = {};
   float vwap_last_ = 0.0f; // 上一有效 VWAP, 跨日保留 (无成交分钟兜底用)
-  float px_last_ = 0.0f, twap_acc_ = 0.0f;
+  float price_last_ = 0.0f, twap_acc_ = 0.0f;
   uint32_t t_start_ = 0, t_last_ = 0;
 };
 

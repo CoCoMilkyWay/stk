@@ -17,7 +17,6 @@
 namespace features::node {
 
 class RealizedMid {
-  static constexpr float kBp = 1e4f;
 
 public:
   enum Out : size_t { rv_mid,

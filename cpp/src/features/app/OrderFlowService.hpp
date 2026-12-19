@@ -3,7 +3,7 @@
 // 线程模型 (发布物形状见 features/app/OrderFlow.hpp):
 //   - GUI 线程: 每帧把期望态键 (OrderFlow::MinKey / SecKey / PickKey) 交给 request (三路同形重载);
 //     变化检测与 gen 递增在 GUI 侧 (Want), 服务侧只管"照单执行最新一代" (新请求覆盖旧的, 在跑的被打断)
-//     request 在 GUI 线程解析读取范围 + 读计划 (与 StreamService::request_compute 同一个 store::read_request, 尾部行), worker 不碰 config
+//     request 在 GUI 线程解析读取范围 + 读计划 (与 StreamService::request_compute 同一个 store::read_req, 尾部行), worker 不碰 config
 //   - 三个 worker 线程, 私有常驻读端 (库集 reader 清单没变复用 / 双缓冲 RowPlane 预读), 三路同一请求 RowReq, 三路各自构建各自的发布物:
 //       Min  流式: 分批 (与 Distribution / Transform / Correlation 同一个 Stream::run, 算本批同时预读下一批) → 追加 + 单调前缀发布;
 //         批与批之间可被新代打断; 库集变了 (与上次扫日轴时不同) 先重扫日轴
@@ -43,7 +43,7 @@ public:
   void stop();
 
   // GUI 线程: 期望态键 (最新覆盖旧请求; gen 调用方 Want 自持, 与发布面配对). 库集未建 → 不提交 (算完库后服务重起再来)
-  //   Min:  key.feats 只收 ≥ L_1min 的列
+  //   Min:  key.features 只收 ≥ L_1min 的列
   //   Sec:  key.main = 主库 (VWAP 尾挂)
   //   Pick: key.main = 主库 (候选轴)
   void request(const state::SharedData &data, uint32_t gen, const OrderFlow::MinKey &key);

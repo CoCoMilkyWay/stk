@@ -15,7 +15,6 @@
 namespace features::node {
 
 class TakerRet {
-  static constexpr float kBp = 1e4f;
 
 public:
   enum Out : size_t { dlogp,

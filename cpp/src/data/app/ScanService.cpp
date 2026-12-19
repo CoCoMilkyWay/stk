@@ -24,13 +24,13 @@ bool ScanService::run(ScanRequest &req) {
 
   ScanResult r;
   r.seq = req.seq;
-  CoverageCheck &result = r.coverage;
+  CoverageCheck &res = r.coverage;
   const asset::Asset &asset = data_.asset;
 
   // ========================================
   // 配置 (先于任何盘操作)
   // ========================================
-  const base::Ymd backtest_start = data_.config.start_date;
+  const base::Ymd backtest_start = data_.cfg.start_date;
   assert(backtest_start && "回测起点未配置 (Config::Load 已校验)");
 
   // ========================================
@@ -38,12 +38,12 @@ bool ScanService::run(ScanRequest &req) {
   // ========================================
   const bool orders_exists = disk::exists(disk::Orders) &&
                              !fs::is_empty(disk::path(disk::Orders));
-  const bool archive_exists = fs::exists(data_.config.archive_dir) &&
-                              !fs::is_empty(data_.config.archive_dir);
+  const bool archive_exists = fs::exists(data_.cfg.archive_dir) &&
+                              !fs::is_empty(data_.cfg.archive_dir);
 
   if (!orders_exists && !archive_exists) {
-    result.status = CoverageStatus::NoData;
-    result.error_message = "No orders or archive found";
+    res.status = CoverageStatus::NoData;
+    res.err_msg = "No orders or archive found";
     handoff.post(std::move(r));
     return true;
   }
@@ -55,7 +55,7 @@ bool ScanService::run(ScanRequest &req) {
   if (req.mode == ScanMode::RescanStorage) {
     base::exec::ForkJoin &io = base::exec::ensure(io_ex_, base::exec::fit(kScanThreads));
     asset.scan_orders(s, io, *this);
-    asset::Asset::scan_archive(s, data_.config.archive_dir, orders::kArchiveExtension, io, *this);
+    asset::Asset::scan_archive(s, data_.cfg.archive_dir, orders::kArchiveExtension, io, *this);
   } else {
     assert((asset.orders.scanned || asset.archive.scanned) &&
            "coverage-only scan 前必须已有底层 orders / archive 扫描缓存");
@@ -79,31 +79,31 @@ bool ScanService::run(ScanRequest &req) {
   // ========================================
   // 结论: 两源概况 + 覆盖状态
   // ========================================
-  result.orders.exists = s.orders.exists;
-  result.orders.path = s.orders.path;
+  res.orders.exists = s.orders.exists;
+  res.orders.path = s.orders.path;
 
-  result.archive.exists = s.archive.exists;
-  result.archive.path = s.archive.path;
+  res.archive.exists = s.archive.exists;
+  res.archive.path = s.archive.path;
 
   const auto &days = s.backtest.days;
-  result.required_dates = days.size();
+  res.required_dates = days.size();
   for (const asset::Asset::BacktestDay &day : days) {
     if (day.orders)
-      result.orders.available_dates.push_back(day.date);
+      res.orders.available_dates.push_back(day.date);
     if (day.archive)
-      result.archive.available_dates.push_back(day.date);
+      res.archive.available_dates.push_back(day.date);
     if (day.pending())
-      result.pending.push_back(day.date);
+      res.pending.push_back(day.date);
     if (day.gap())
-      result.gaps.push_back(day.date);
+      res.gaps.push_back(day.date);
   }
-  result.orders_coverage = result.orders.available_dates.size();
-  result.orders.total_dates = result.orders.available_dates.size();
-  result.archive.total_dates = result.archive.available_dates.size();
+  res.orders_coverage = res.orders.available_dates.size();
+  res.orders.total_dates = res.orders.available_dates.size();
+  res.archive.total_dates = res.archive.available_dates.size();
 
   // 交易日历为 ground truth (archive 自身缺日在 gaps 里暴露, 只提示不判状态)
-  assert(result.required_dates > 0 && "start_date 之后无 L2 交易日 (start_date 晚于末个 L2 日?)");
-  result.status = result.pending.empty() ? CoverageStatus::Done : CoverageStatus::Pending;
+  assert(res.required_dates > 0 && "start_date 之后无 L2 交易日 (start_date 晚于末个 L2 日?)");
+  res.status = res.pending.empty() ? CoverageStatus::Done : CoverageStatus::Pending;
 
   handoff.post(std::move(r));
   return true;

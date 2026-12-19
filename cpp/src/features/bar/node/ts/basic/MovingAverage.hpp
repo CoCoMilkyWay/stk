@@ -43,17 +43,17 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  explicit MovingAverage(const Port &px) : px_(px) {}
+  explicit MovingAverage(const Port &price) : price_(price) {}
 
   inline void compute() {
-    const float p = px_;
+    const float p = price_;
     for (size_t w = 0; w < kWin; ++w) {
       const size_t n = kDays[w] * kBins;
-      if (px_win_.size() >= n)
-        drop(w, px_win_[px_win_.size() - n]);
+      if (price_win_.size() >= n)
+        drop(w, price_win_[price_win_.size() - n]);
       add(w, p);
     }
-    px_win_.push_back(p);
+    price_win_.push_back(p);
 
     float ma[kWin];
     for (size_t w = 0; w < kWin; ++w) {
@@ -75,7 +75,7 @@ public:
     ++bins_;
     for (size_t w = 0; w < kWin; ++w) {
       const float h = std::max(past_hi_[w], day_hi_), l = std::min(past_lo_[w], day_lo_);
-      y[hl_pos_5d + w] = day_ok_ && past_ok_[w] && h - l > kPxEps ? (p - l) / (h - l) : kNaN;
+      y[hl_pos_5d + w] = day_ok_ && past_ok_[w] && h - l > kPriceEps ? (p - l) / (h - l) : kNaN;
     }
   }
 
@@ -103,7 +103,7 @@ public:
 
   template <class Ar>
   void snap(Ar &ar) {
-    ar(px_win_);
+    ar(price_win_);
     ar(sum_);
     ar(nfin_);
     ar(hi_ring_);
@@ -128,8 +128,8 @@ private:
     }
   }
 
-  const Port &px_;                                // CloseAdj5min.value (同域 on5Min, 拓扑序在前, 即本箱值)
-  base::Ring<float, kMaxDays * kBins> px_win_;    // 最近 100·B 箱的 P (back() = 本箱)
+  const Port &price_;                             // CloseAdj5min.value (同域 on5Min, 拓扑序在前, 即本箱值)
+  base::Ring<float, kMaxDays * kBins> price_win_; // 最近 100·B 箱的 P (back() = 本箱)
   double sum_[kWin] = {};                         // 各窗有限 P 之和
   size_t nfin_[kWin] = {};                        // 各窗有限 P 个数 (= 窗长才出均线)
   base::Ring<float, kMaxDays - 1> hi_ring_;       // 已收整日的 MA^5 最高 (该日有非有限 MA^5 → NaN)

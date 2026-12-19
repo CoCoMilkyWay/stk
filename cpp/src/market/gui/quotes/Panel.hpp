@@ -81,9 +81,9 @@ struct OverlayState {
   bool flow_ends = false;   // 资金流计入首根 (开盘集合竞价并入) / 末根 (收盘集合竞价)
   int clock = kClockA;      // [ClockMode] 日内横轴 (NAV 主图 / 日内栏 / 右表走势列同一份; 首行横轴按钮单选): 美股 / 24h 数据仍在 A 股钟上, 横轴按墙钟变换 (Foreign.hpp Clock24)
   bool clock_set = false;   // 已按此刻所在时段定过默认横轴 (首次用到时定: A 股时段 → A 股, 美股常规 → 美股, 都不在 → 24h)
-  SessSet shade{};          // 墙钟横轴下该时段的竖条底色 (时段下拉里勾, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
-  SessSet lane{};           // 另开的时段横条 (横条恒有选中各条所属的时段; 时段下拉里勾)
-  SessSet picked{};         // 上帧涨跌幅图选中各条所属的时段 (render_overlay 定)
+  SessionSet shade{};       // 墙钟横轴下该时段的竖条底色 (时段下拉里勾, 默认关; 色同时段横条; 日内栏 / NAV 主图同一份)
+  SessionSet lane{};        // 另开的时段横条 (横条恒有选中各条所属的时段; 时段下拉里勾)
+  SessionSet picked{};      // 上帧涨跌幅图选中各条所属的时段 (render_overlay 定)
   bool foreign = false;     // 上帧涨跌幅图的选中含外盘 (由无到有 → 自动开 24h + 按此刻所在时段开竖条底色)
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
@@ -123,8 +123,8 @@ OverlayAxis overlay_axis_of(OverlayKind kind, const app::MarketHub &mk, const Ov
 // hot = 白粗线画在最上的条 (picks 下标, −1 = 无; kit/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
 // 日内栏的时段横条 = 选中各条所属的时段 ∪ 另开的; 竖条底色 = 其中勾了底色的
-SessSet overlay_lanes(const OverlayState &st);
-SessSet overlay_shade(const OverlayState &st);
+SessionSet overlay_lanes(const OverlayState &st);
+SessionSet overlay_shade(const OverlayState &st);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入), 口径 = OverlayAxis (与叠加图同一份),
 //      0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径).

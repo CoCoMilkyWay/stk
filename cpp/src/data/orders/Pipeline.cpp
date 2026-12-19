@@ -80,12 +80,12 @@ struct EncodeBatch {
 // 容量即流水深度: 大致对应 producer 领先几天, 见 encode_pipeline 的容量常量.
 class BatchQueue {
 public:
-  explicit BatchQueue(size_t capacity) : capacity_(capacity) {}
+  explicit BatchQueue(size_t cap) : cap_(cap) {}
 
   // 队列满则阻塞. 已 close 返回 false.
   bool push(EncodeBatch batch) {
     std::unique_lock<std::mutex> lock(mutex_);
-    not_full_.wait(lock, [this] { return closed_ || queue_.size() < capacity_; });
+    not_full_.wait(lock, [this] { return closed_ || queue_.size() < cap_; });
     if (closed_)
       return false;
     queue_.push_back(std::move(batch));
@@ -122,7 +122,7 @@ private:
   std::mutex mutex_;
   std::condition_variable not_empty_;
   std::condition_variable not_full_;
-  size_t capacity_;
+  size_t cap_;
   bool closed_ = false;
 };
 
@@ -138,7 +138,7 @@ struct EncodeStats {
   // 守各天账目 (DayJob::index / done) 与本轮总账 run: 一笔结局两边同记 (见 settle);
   // run 全部 worker 退出后才读
   std::mutex mutex;
-  DayRecord run;
+  DayRec run;
 };
 
 // ============================================================================
@@ -196,8 +196,8 @@ std::unordered_map<size_t, EncodeTask> group_by_asset(const std::vector<data::ar
       continue; // 委托队列.csv 等历史遗留文件
 
     // 代码变更前的日子, 归档里是老代码, 轴上只有新代码 — 换回来才认得出
-    // (见 kCodeChanges). 无变更记录时 current_code 原样返回.
-    const size_t asset_id = axis.find(current_code(code_ex, date));
+    // (见 kCodeChanges). 无变更记录时 cur_code 原样返回.
+    const size_t asset_id = axis.find(cur_code(code_ex, date));
     if (asset_id == axis.size())
       continue; // 非股票 (ETF/基金) 或轴外代码
 
@@ -473,7 +473,7 @@ bool settle(EncodeStats &stats, DayJob &day, Outcome outcome, uint32_t check_fla
   stats.run.tally(outcome, check_flags);
   if (++day.done < day.total)
     return false;
-  day.index.rec.complete = day.index.rec.errors() == 0 ? 1 : 0;
+  day.index.rec.complete = day.index.rec.errs() == 0 ? 1 : 0;
   return true;
 }
 
@@ -503,7 +503,7 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
 
     // 流式消费: 每个文件到达就地解析, 一个资产的几块都喂完就落盘.
     // 一次只持有一个文件的字节 — 批可以开得很大而内存不涨.
-    size_t current_task = 0;
+    size_t cur_task = 0;
     bool fed_any = false;
 
     // 批内任务的销账表. 源损坏会让一部分任务永远落不了盘, 但它们仍要在天
@@ -570,9 +570,9 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
             const StreamSlot &slot = plan.slots[i];
 
             // 换资产了 → 先把上一个收尾落盘
-            if (slot.task_idx != current_task) {
-              flush_task(current_task);
-              current_task = slot.task_idx;
+            if (slot.task_idx != cur_task) {
+              flush_task(cur_task);
+              cur_task = slot.task_idx;
             }
             if (!fed_any) {
               encoder.begin(assets.items[batch.tasks[slot.task_idx].asset_id].code_ex());
@@ -598,7 +598,7 @@ void encode_worker(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats
                                        "), remaining assets in stream skipped");
       }
 
-      flush_task(current_task); // 这条流的最后一个资产
+      flush_task(cur_task); // 这条流的最后一个资产
     }
     if (cancel.load())
       break;

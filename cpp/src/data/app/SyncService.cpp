@@ -252,7 +252,7 @@ SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
   snap(r, 0);
   edit([&](SyncState &s) {
     if (!out.ok) {
-      s.message = "本地 parquet 缺失 — 点击 Update 联网同步";
+      s.msg = "本地 parquet 缺失 — 点击 Update 联网同步";
       return;
     }
     const asset::Info &a = out.asset_info;
@@ -264,7 +264,7 @@ SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
     s.date_range_start = a.days.front().date;
     s.date_range_end = a.days.back().date;
     s.last_update = stamp(std::time(nullptr), kSec);
-    s.message.clear();
+    s.msg.clear();
   });
   if (out.ok)
     out.asset_info.events.seq = seq;
@@ -297,20 +297,20 @@ bool SyncService::lane(Lane l, const std::vector<Task> &tasks) {
   log_line(tag, std::to_string(tasks.size()) + " item(s) · " + std::to_string(w) + " 路");
   edit([&](SyncState &s) {
     s.lanes[l].run = LaneRun::Syncing;
-    s.lanes[l].current.assign(w, {});
+    s.lanes[l].cur.assign(w, {});
   });
   std::vector<std::future<void>> putting(w); // [路] 上一件的落盘
   const bool done = ways(w, tasks.size(), cancel_, [&](Clients &c, std::size_t i, std::size_t k) {
     const Task &t = tasks[i];
-    std::string lbl = fundamental::sync::label(t);
+    std::string label = fundamental::sync::label(t);
     edit([&](SyncState &s) {
-      s.lanes[l].current[k] = t.spec->name;
-      s.message = "同步 " + tag + ": " + lbl;
+      s.lanes[l].cur[k] = t.spec->name;
+      s.msg = "同步 " + tag + ": " + label;
     });
-    std::shared_ptr<arrow::Table> tbl = tick::timed(tag + " " + lbl, kPeer[track_of(*t.spec)], [&] { return fundamental::fetch(c, t); });
+    std::shared_ptr<arrow::Table> table = tick::timed(tag + " " + label, kPeer[track_of(*t.spec)], [&] { return fundamental::fetch(c, t); });
     if (putting[k].valid())
       putting[k].get();
-    putting[k] = std::async(std::launch::async, [&, t, lbl = std::move(lbl), tbl = std::move(tbl)] {
+    putting[k] = std::async(std::launch::async, [&, t, lbl = std::move(label), tbl = std::move(table)] {
       const std::int64_t rows = tbl ? tbl->num_rows() : 0;
       if (tbl)
         tick::timed(tag + " 落盘 " + lbl, std::nullopt, [&] { fundamental::put(t, tbl); });
@@ -323,7 +323,7 @@ bool SyncService::lane(Lane l, const std::vector<Task> &tasks) {
       p.get();
   log_line(tag, done ? "done" : "cancelled");
   edit([&](SyncState &s) {
-    s.lanes[l].current.clear();
+    s.lanes[l].cur.clear();
     s.lanes[l].run = done ? LaneRun::Done : LaneRun::Cancelled;
     s.lanes[l].time = short_time(std::time(nullptr));
   });
@@ -355,7 +355,7 @@ bool SyncService::run_sync(const SyncRequest &req) {
   std::size_t n = 0;
   if (std::ranges::any_of(req.on, std::identity{})) {
     log_line("sync", "from " + std::to_string(fundamental::kSyncStart) + " (lookback=" + std::to_string(fundamental::kLookbackDays) +
-                         "d, dedup=" + std::to_string(fundamental::kDedupSeconds) + "s)");
+                         "d, dedup=" + std::to_string(fundamental::kDedupSecs) + "s)");
     for (const bool calendar : {true, false})
       n += pass(req.on, calendar);
     const std::string t = short_time(std::time(nullptr));
@@ -393,9 +393,9 @@ bool SyncService::audit(Lane l, const std::vector<Unit> &units, std::string_view
   log_line(lt, std::to_string(units.size()) + " item(s) · " + std::to_string(w) + " 路");
   const bool done = ways(w, units.size(), cancel_, [&](Clients &c, std::size_t i, std::size_t) {
     const Unit &u = units[i];
-    const std::string lbl = fundamental::audit::label(u);
-    say("核对 " + lbl);
-    std::optional<Sheet> res = tick::timed(lt + " " + lbl, kPeer[track_of(*u.spec)], [&] { return fundamental::audit::run(c, u); });
+    const std::string label = fundamental::audit::label(u);
+    say("核对 " + label);
+    std::optional<Sheet> res = tick::timed(lt + " " + label, kPeer[track_of(*u.spec)], [&] { return fundamental::audit::run(c, u); });
     const std::string got = res ? std::to_string(res->rows.size()) + " 行差异" : std::string("远端故障, 不记账");
     if (res) {
       std::lock_guard lk(book_mu_);
@@ -404,7 +404,7 @@ bool SyncService::audit(Lane l, const std::vector<Unit> &units, std::string_view
     if (metered)
       quota(c.bq);
     snap(r, 1);
-    log_line(lt, lbl + " ... " + got);
+    log_line(lt, label + " ... " + got);
   });
   log_line(lt, done ? "done" : "cancelled");
   return done;

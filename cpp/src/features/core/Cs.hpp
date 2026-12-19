@@ -67,7 +67,7 @@ namespace features::core {
 // CS 行的源列引用 (旁读列集按它推导)
 struct CsRef {
   TierId tier;
-  size_t lvl;
+  size_t level;
   size_t field;
   bool neutral; // 方法要 NeutralRank 上下文
   bool settle;  // 本行 (目标列) 盘后 (定源列 as-of 是否落前一交易日)
@@ -116,9 +116,9 @@ TIER_LEVELS(CS_LEVEL_TRAITS)
 // 档 T 有没有 NeutralRank 上下文列 (cs/Method.hpp 声明的 (层, code)); 没有 → 从旁读档取
 template <class T>
 constexpr bool owns_neutral_ctx() {
-  constexpr size_t kMcapLvl = NEUTRAL_RANK_MCAP_LEVEL, kIndLvl = NEUTRAL_RANK_INDUSTRY_LEVEL;
-  return T::has(kMcapLvl) && T::has(kIndLvl) && field_of<T>(kMcapLvl, CS_STR(NEUTRAL_RANK_MCAP)) < T::kLevels[kMcapLvl].n_fields &&
-         field_of<T>(kIndLvl, CS_STR(NEUTRAL_RANK_INDUSTRY)) < T::kLevels[kIndLvl].n_fields;
+  constexpr size_t kMcapLevel = NEUTRAL_RANK_MCAP_LEVEL, kIndLevel = NEUTRAL_RANK_INDUSTRY_LEVEL;
+  return T::has(kMcapLevel) && T::has(kIndLevel) && field_of<T>(kMcapLevel, CS_STR(NEUTRAL_RANK_MCAP)) < T::kLevels[kMcapLevel].n_fields &&
+         field_of<T>(kIndLevel, CS_STR(NEUTRAL_RANK_INDUSTRY)) < T::kLevels[kIndLevel].n_fields;
 }
 // 档 T 的 G 层截面读旁读档 S 源层 SL 的列 → m; 读到且源列晚于读它的行 (as-of 可落到前一交易日) → prev
 template <class T, class S, size_t SL, size_t G, size_t F>
@@ -129,7 +129,7 @@ constexpr void side_scan(std::array<bool, F> &m, bool &prev) {
       prev |= level_later(SL, S::kLevels[SL].fields[f].settle, G, dst_settle);
     };
     for (const CsRef &r : CsLevel<T, G>::kRefs) {
-      if (r.tier == S::kId && r.lvl == SL)
+      if (r.tier == S::kId && r.level == SL)
         see(r.field, r.settle);
       if (r.neutral && !owns_neutral_ctx<T>()) {
         if (SL == NEUTRAL_RANK_MCAP_LEVEL)
@@ -306,7 +306,7 @@ private:
   // cs_valid: 当日成员位, 整层常量 → begin_day 一次写满本档全部层全部行 (与 core::Ts 写 ts_valid 对仗; 截面不写则 slot 清零即 0)
   void write_cs_valid_(base::Ymd date) {
     for (size_t a = 0; a < A_; ++a)
-      member_row_[a] = static_cast<feature_storage_t>(members_.in_pool(a, date) ? 1.0f : 0.0f);
+      member_row_[a] = static_cast<FeatureFloat>(members_.in_pool(a, date) ? 1.0f : 0.0f);
     [&]<size_t... L>(std::index_sequence<L...>) { (write_cs_valid_<L>(), ...); }(std::make_index_sequence<kLevelCount>{});
   }
   template <size_t LVL>
@@ -332,7 +332,7 @@ private:
   // 源档 S 源层 SRC_LVL 的列 SRC 在本层 LVL 行 t (目标列盘后 SETTLE) 的 as-of 行:
   //   v = 源库轴上全部资产连续 (nullptr = 落到前一交易日而无前日); 本档 → 当日张量 / 日环 d−1 槽位; 旁读档 → 旁读张量 (旁读库轴)
   template <class S, size_t SRC_LVL, size_t SRC, size_t LVL, bool SETTLE>
-  const feature_storage_t *src_col_(size_t t) {
+  const FeatureFloat *src_col_(size_t t) {
     constexpr FieldInfo kSrc = S::kLevels[SRC_LVL].fields[SRC];
     const ptrdiff_t x = level_asof(SRC_LVL, kSrc.settle, LVL, SETTLE, t);
     if constexpr (std::is_same_v<S, T>) {
@@ -360,13 +360,13 @@ private:
   const cs::NeutralRank::Ctx *neutral_(size_t t) {
     using NS = std::conditional_t<owns_neutral_ctx<T>(), T, typename TierSide<T>::type>;
     static_assert(!std::is_void_v<NS>, "用 NeutralRank 须有 NEUTRAL_RANK_MCAP / NEUTRAL_RANK_INDUSTRY 源列 (本档或旁读档)");
-    constexpr size_t kMcapLvl = NEUTRAL_RANK_MCAP_LEVEL, kIndLvl = NEUTRAL_RANK_INDUSTRY_LEVEL;
-    constexpr size_t kMcap = field_of<NS>(kMcapLvl, CS_STR(NEUTRAL_RANK_MCAP));
-    constexpr size_t kIndustry = field_of<NS>(kIndLvl, CS_STR(NEUTRAL_RANK_INDUSTRY));
-    static_assert(kMcap < NS::kLevels[kMcapLvl].n_fields && kIndustry < NS::kLevels[kIndLvl].n_fields,
+    constexpr size_t kMcapLevel = NEUTRAL_RANK_MCAP_LEVEL, kIndLevel = NEUTRAL_RANK_INDUSTRY_LEVEL;
+    constexpr size_t kMcap = field_of<NS>(kMcapLevel, CS_STR(NEUTRAL_RANK_MCAP));
+    constexpr size_t kIndustry = field_of<NS>(kIndLevel, CS_STR(NEUTRAL_RANK_INDUSTRY));
+    static_assert(kMcap < NS::kLevels[kMcapLevel].n_fields && kIndustry < NS::kLevels[kIndLevel].n_fields,
                   "NeutralRank 上下文档须有 NEUTRAL_RANK_MCAP / NEUTRAL_RANK_INDUSTRY 源列 (各在其声明层)");
     if (neutral_at_ != int{SETTLE}) {
-      const feature_storage_t *mc = src_col_<NS, kMcapLvl, kMcap, LVL, SETTLE>(t), *ind = src_col_<NS, kIndLvl, kIndustry, LVL, SETTLE>(t);
+      const FeatureFloat *mc = src_col_<NS, kMcapLevel, kMcap, LVL, SETTLE>(t), *ind = src_col_<NS, kIndLevel, kIndustry, LVL, SETTLE>(t);
       neutral_ok_ = mc && ind;
       if (neutral_ok_) {
         const size_t *idx = src_idx_<NS>();
@@ -406,13 +406,13 @@ private:
                          .prev = prev_date,
                          .has = side_rd_->has_date(date) ? bit : LibMask{0},
                          .has_prev = prev_date != 0 && side_rd_->has_date(prev_date) ? bit : LibMask{0}};
-      store::load_source(side_readers_, s, d, s.cs.io, side_buf_[SL]);
+      store::load_src(side_readers_, s, d, s.cs.io, side_buf_[SL]);
       assert(side_buf_[SL].has_cur && !side_rd_->stale() && "旁读库缺这天 / 头不符 (轴 / 字段表变了): 先算 / 重算旁读库");
     }
   }
 
   // 源列截面子集 idx → dense fp32; 无前日 → NaN. 旁读轴映射已在 run<LVL> 预映射进 idx, 这里只有一级寻址
-  void gather_(const feature_storage_t *v, const size_t *idx, size_t n, float *dst) const {
+  void gather_(const FeatureFloat *v, const size_t *idx, size_t n, float *dst) const {
     if (!v)
       std::fill_n(dst, n, std::numeric_limits<float>::quiet_NaN());
     else
@@ -423,10 +423,10 @@ private:
   // dense fp32 → 目标列就地写 (清零后只写有效子集 valid_indices_): 无中转缓冲, 全 A 只扫一遍
   template <size_t LVL>
   void scatter_(size_t t, size_t dst, const float *y) {
-    feature_storage_t *col = store::cs_col<LVL>(day_, t, dst);
-    std::memset(col, 0, A_ * sizeof(feature_storage_t)); // fp16 的 0 是全零位
+    FeatureFloat *col = store::cs_col<LVL>(day_, t, dst);
+    std::memset(col, 0, A_ * sizeof(FeatureFloat)); // fp16 的 0 是全零位
     for (size_t i = 0; i < valid_indices_.size(); ++i)
-      col[valid_indices_[i]] = static_cast<feature_storage_t>(y[i]);
+      col[valid_indices_[i]] = static_cast<FeatureFloat>(y[i]);
   }
 
   const pool::Panel &members_; // 本库逐日成员 (cs_valid; 只读共享)
@@ -441,8 +441,8 @@ private:
   std::array<store::Source, kLevelCount> side_src_{};      // [源层] 旁读源 (无旁读列的层空)
   std::array<store::IoSlot::Buf, kLevelCount> side_buf_{}; // [源层] 本日 (+ 承接日) 旁读张量 (旁读库轴)
 
-  std::vector<feature_storage_t> member_row_; // 当日成员位行 (cs_valid 整层写; fp16 0/1)
-  std::vector<size_t> valid_indices_;         // 本 t 有效资产 (dense 下标 → asset id)
+  std::vector<FeatureFloat> member_row_; // 当日成员位行 (cs_valid 整层写; fp16 0/1)
+  std::vector<size_t> valid_indices_;    // 本 t 有效资产 (dense 下标 → asset id)
   std::vector<float> input_fp32_;
   std::vector<float> logmc_dense_;                                                      // 中性化输入 (本拍本层)
   std::vector<float> industry_dense_;                                                   // 中性化输入 (本拍本层)

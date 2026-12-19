@@ -15,7 +15,7 @@
 //       "30m": { "start_date", "end_date", "days",            //   Search 定: 搜时的评估期 (所用库落盘日交集的最近 N 年)
 //                "expr": "-CsRank(TsMeanRoll(TsLog(amt), d=35))", // Search 定: 中位窗目标最高的参数点 = 模板的实例; 前导 '-' = 取反才是好因子 (Stat 契约【方向 Dir】); 缺 = 搜过无权重
 //                "stat": { "valid_pct", "rank_pct", "eval_ms", //  Run 定 (StatJson io(EvalStat); 只落读文件行的地方用得到的, 不多不少): 因子表 覆盖 / time 列
-//                          "holds": [[HoldStat]…],             //     全部持有期 (毛收益口径): 因子表 Stat 列 / 悬停表 / 分层小图 (grp) / 期限结构
+//                          "holds": [[HoldStat]…],             //     全部持有期 (毛收益口径): 因子表 Stat 列 / 悬停表 / 分层小图 (group) / 期限结构
 //                          "turn": [[整组两端流水]…],          //     每持有期整组换手流水 (各金额段冲击齐备; 年换手 / 成本 / 期限结构净线)
 //                          "buf": [[各档缓冲收益 + 流水]…],      //     每持有期调仓缓冲 (因子表 buf~ / Inspect 缓冲曲线)
 //                          "ic_pdf": [{lo, hi, y}…], "alpha_pdf": {lo, hi, y}, // 每持有期逐行 rIC 分布 / alpha 分布 (MiniPdf; 因子表小图)
@@ -65,7 +65,7 @@ struct Factor {
   std::string name_en;                                 // = 文件名主干 (去 .json)
   std::string name_cn;                                 // 基 name_cn 键 (BROKEN 可能为空)
   factor::stat::Ret ret = factor::stat::Ret::Excess;   // 基 type (收益口径)
-  factor::stat::Frame frame = factor::stat::Frame::CS; // 模板的口径 (root_frame, 模板与权重同根)
+  factor::stat::Frame frame = factor::stat::Frame::Cs; // 模板的口径 (root_frame, 模板与权重同根)
   std::string expr_raw;                                // 基 expr 原串 (可能不规范 / 不合法)
   std::string tmpl;                                    // 基 expr 规范串 (模板, 自由参数打裸键名); 空 = 解析失败
   std::string note;
@@ -91,7 +91,7 @@ struct FactorRow : EvalStat {
   std::string name_en;                                 // = Factor::name_en
   std::string name_cn;                                 // = Factor::name_cn
   factor::stat::Ret ret = factor::stat::Ret::Excess;   // = Factor::ret
-  factor::stat::Frame frame = factor::stat::Frame::CS; // = Factor::frame
+  factor::stat::Frame frame = factor::stat::Frame::Cs; // = Factor::frame
   std::string expr_raw;                                // = Factor::expr_raw
   std::string tmpl;                                    // = Factor::tmpl
   std::string expr;                                    // 该权重的具体规范串 (评估对象, 含方向); 空 = 无 (文件级行)
@@ -100,7 +100,7 @@ struct FactorRow : EvalStat {
   std::string error;                // 非空 = BROKEN (基 / 该档权重 / 该档 Run)
   std::string lack;                 // 非空 = 本池缺所用的特征库 (lack_of): 不评不搜
   std::string dup_of;               // 非空 = 与该文件 (Factor::file) 同一模板 (不看参数 / 方向 / 持有期)
-  int n_ops = 0, n_feats = 0, n_slots = 0;
+  int n_ops = 0, n_features = 0, n_slots = 0;
   bool has_stat = false; // EvalStat 有内容
 };
 // 一个因子 → 行追加进 out (每档有效权重一行, 统计 = 择时口径取 peak 否则 stat; 无 → 一行文件级). 缺库 lack / 跨行查重 dup_of 不在这里
@@ -128,13 +128,13 @@ bool valid_factor_name_cn(std::string_view name);
 // 新因子基: 两个名字合法 (调用方保证, 断言) 且模板合法 (parse 过 + 不带方向 + root_frame 过) →
 // <基目录>/<name>.json = {"type": "excess", "name_cn": …, "expr": canon, "note"?}.
 // 返回文件名; 表达式不合法 / 同名已存在 → 空串 + err. GUI 线程调 (随后重扫)
-std::string add_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view name, std::string_view name_cn,
+std::string add_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view name, std::string_view name_cn,
                             std::string_view expr_src, std::string_view note, std::string &err);
 
 // 编辑已有基 (file = 表格里的文件名, 含 .json): expr 换成 canon (模板规范串变了 → 删各池权重: 都是旧模板的实例), name_cn / note 覆盖
 // (note 空 = 删键), 其他键保留 (BROKEN 非对象文件从空重建, type 不合 → excess); new_name ≠ 主干 → 改名 (各池权重随之改名). 返回新文件名; 表达式不合法 / 改名目标已存在 → "" + err.
 // 删除: 删基 + 各池权重. 换 type: 写新 type, 删各池权重 (旧口径的结果). 三者只在服务空闲时调 (作业会写回权重)
-std::string update_factor_file(const FactorDir &dir, const FeatureTable &feats, std::string_view file, std::string_view new_name,
+std::string update_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view file, std::string_view new_name,
                                std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err);
 void delete_factor_file(const FactorDir &dir, std::string_view file);
 void set_factor_type(const FactorDir &dir, std::string_view file, factor::stat::Ret ret);

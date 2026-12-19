@@ -28,13 +28,13 @@ struct Answer {
 
 // 一问: 功能号 + 覆盖的入参 (字段号 → 值)
 struct Ask {
-  int func = 0;
+  int fn = 0;
   std::map<int, std::string> over;
 };
 
 void arm(int pid);
 void flush();
-bool seen(int func);
+bool seen(int fn);
 std::vector<Answer> ask(std::vector<Ask> asks);
 
 } // namespace live::tdx::req

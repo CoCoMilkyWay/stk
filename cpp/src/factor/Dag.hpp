@@ -4,7 +4,7 @@
 // 因子 DAG: 表达式树 → 去重的算子节点序列 + 缓冲槽计划 (CPU / GPU 两个 evaluator 共用同一份计划)
 // =============================================================================
 //   build:  Expr 各子树按规范串去重 (TsAdd(x, x) / 多处引用同一子式只算一次), 后序拓扑排 (根 = 末节点);
-//           特征叶也是节点 (op = -1, feat = 输入平面下标), 算子输入统一指向节点.
+//           特征叶也是节点 (op = -1, feature = 输入平面下标), 算子输入统一指向节点.
 //   plan:   活性分析 → 槽复用: 节点 i 的输出占一个槽, 最后一个消费者执行完即回收其槽;
 //           n_slots = 峰值同时存活的中间量数, 通常 2..3, 与树大小无关 → 内存 / 显存按槽数预分配, eval 期零分配.
 //   evaluator 只按计划走: 取输入槽 → 跑算子写输出槽 (复用已在计划里排好); 参数搜索时改 nodes[].p 重跑即可 (计划不变).
@@ -31,7 +31,7 @@ namespace factor {
 
 struct DagNode {
   int op = -1;          // expr::kOps 下标; -1 = 特征叶; 融合节点 = 组末步的算子 (显示 / 归类用, 执行看 fu)
-  int feat = -1;        // 叶: Dag::feats 下标 (输入平面)
+  int feature = -1;     // 叶: Dag::features 下标 (输入平面)
   int n_in = 0;         // 输入数: 算子 = 元数 (N 元含目标叶), 融合 = 外部输入数
   int in[kFuseIn] = {}; // 输入节点下标 (前 n_in 个有效)
   Param p;              // 本节点参数 (融合节点不用, 各步参数在 fu 里)
@@ -41,10 +41,10 @@ struct DagNode {
 static_assert(kFuseIn >= kMaxIn, "输入槽要盖住算子的元数上限");
 
 struct Dag {
-  std::vector<DagNode> nodes;     // 后序拓扑, 根 = 末节点
-  std::vector<std::string> keys;  // 节点子树规范串 (下标同 nodes): 外部按 Expr 子树 (expr::to_string(e, ei)) 找节点
-  std::vector<std::string> feats; // 去重特征 code (首见序), 下标 = 输入平面下标
-  std::vector<int> roots;         // build_forest: roots[k] = 第 k 个 Expr 的根节点 (可重复); build: 空
+  std::vector<DagNode> nodes;        // 后序拓扑, 根 = 末节点
+  std::vector<std::string> keys;     // 节点子树规范串 (下标同 nodes): 外部按 Expr 子树 (expr::to_string(e, ei)) 找节点
+  std::vector<std::string> features; // 去重特征 code (首见序), 下标 = 输入平面下标
+  std::vector<int> roots;            // build_forest: roots[k] = 第 k 个 Expr 的根节点 (可重复); build: 空
   int n_slots = 0;
   int n_ops = 0;
 
@@ -80,22 +80,22 @@ namespace detail {
 struct DagBuilder {
   const expr::Expr &e;
   Dag &d;
-  std::map<std::string, int> &memo;     // 子树规范串 → 节点下标 (build_forest 跨 Expr 共用)
-  std::map<std::string, int> &feat_idx; // 特征 code → feats 下标
+  std::map<std::string, int> &memo;        // 子树规范串 → 节点下标 (build_forest 跨 Expr 共用)
+  std::map<std::string, int> &feature_idx; // 特征 code → features 下标
 
   int visit(int ei) {
     const expr::Node &n = e.nodes[static_cast<size_t>(ei)];
-    const std::string key = expr::to_string(e, ei);
+    const std::string key = expr::to_str(e, ei);
     if (const auto it = memo.find(key); it != memo.end())
       return it->second;
     DagNode dn;
     if (n.op < 0) {
-      auto fit = feat_idx.find(n.feat);
-      if (fit == feat_idx.end()) {
-        fit = feat_idx.emplace(n.feat, static_cast<int>(d.feats.size())).first;
-        d.feats.push_back(n.feat);
+      auto fit = feature_idx.find(n.feature);
+      if (fit == feature_idx.end()) {
+        fit = feature_idx.emplace(n.feature, static_cast<int>(d.features.size())).first;
+        d.features.push_back(n.feature);
       }
-      dn.feat = fit->second;
+      dn.feature = fit->second;
     } else {
       dn.op = n.op;
       dn.p = n.p;
@@ -120,7 +120,7 @@ inline bool pointwise(int op) {
 
 // 逐点链融合 (文件头 fuse; plan 之前调). 组 = 一个未被并的逐点节点 r + 递归并进来的上游;
 // 步数 > kFuseLen 或外部输入 > kFuseIn 的组整组不融
-inline void fuse_points(Dag &d) {
+inline void fuse_pts(Dag &d) {
   const int N = static_cast<int>(d.nodes.size());
   std::vector<int> uses(static_cast<size_t>(N), 0), user(static_cast<size_t>(N), -1);
   for (int i = 0; i < N; ++i) {
@@ -190,13 +190,13 @@ inline void fuse_points(Dag &d) {
       if (ok) {
         n = f;
       } else { // 超限: 沿并入边撤掉整组成员 (全部落平面); 成员下标 < r 已被跳过, 故整趟重排 (每次重排并入数严格减少)
-        std::vector<int> stk{r};
-        while (!stk.empty()) {
-          const DagNode &m = d.nodes[static_cast<size_t>(stk.back())];
-          stk.pop_back();
+        std::vector<int> stock{r};
+        while (!stock.empty()) {
+          const DagNode &m = d.nodes[static_cast<size_t>(stock.back())];
+          stock.pop_back();
           for (int a = 0; m.op >= 0 && a < m.n_in; ++a)
             if (const int k = m.in[a]; inl[static_cast<size_t>(k)])
-              inl[static_cast<size_t>(k)] = 0, stk.push_back(k);
+              inl[static_cast<size_t>(k)] = 0, stock.push_back(k);
         }
         out.clear(), keys.clear(), n_ops = 0;
         std::fill(remap.begin(), remap.end(), -1);
@@ -272,11 +272,11 @@ inline void plan(Dag &d, bool keep_roots = false) {
 inline Dag build(const expr::Expr &e, bool fuse = true) {
   assert(!e.nodes.empty() && !e.is_template() && "模板 (含自由参数) 不能评估");
   Dag d;
-  std::map<std::string, int> memo, feat_idx;
-  detail::DagBuilder b{e, d, memo, feat_idx};
+  std::map<std::string, int> memo, feature_idx;
+  detail::DagBuilder b{e, d, memo, feature_idx};
   b.visit(0);
   if (fuse)
-    detail::fuse_points(d);
+    detail::fuse_pts(d);
   plan(d);
   return d;
 }
@@ -285,14 +285,14 @@ inline Dag build(const expr::Expr &e, bool fuse = true) {
 inline Dag build_forest(const std::vector<const expr::Expr *> &es, bool keep_roots = false, bool fuse = true) {
   assert(!es.empty());
   Dag d;
-  std::map<std::string, int> memo, feat_idx;
+  std::map<std::string, int> memo, feature_idx;
   for (const expr::Expr *e : es) {
     assert(e && !e->nodes.empty() && !e->is_template());
-    detail::DagBuilder b{*e, d, memo, feat_idx};
+    detail::DagBuilder b{*e, d, memo, feature_idx};
     d.roots.push_back(b.visit(0));
   }
   if (fuse)
-    detail::fuse_points(d);
+    detail::fuse_pts(d);
   plan(d, keep_roots);
   return d;
 }

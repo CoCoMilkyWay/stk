@@ -67,7 +67,7 @@ Split split(const Snapshot &s, std::span<const Bal *const> theo, const std::set<
     if (h.balance <= 0)
       continue;
     bal[h.code] = h.balance;
-    o.px[h.code] = h.price;
+    o.prices[h.code] = h.price;
     if (lock.contains(h.code))
       o.locks.push_back(h.code);
     if (const Debt *d = s.debts.find(h.code); d && d->qty > 0)
@@ -136,7 +136,7 @@ void write_back(std::span<Bal *const> theo, std::span<const Bal *const> tgt, con
   give(-1, sell, moved + std::clamp<int64_t>(-e, 0, sell - moved));
 }
 
-std::vector<Claim> claim(std::span<const Want> wants, std::span<const Bal *const> theo, Bal free, const Prices &px) {
+std::vector<Claim> claim(std::span<const Want> wants, std::span<const Bal *const> theo, Bal free, const Prices &prices) {
   assert(wants.size() == theo.size());
   std::vector<Claim> out;
   for (size_t k = 0; k < wants.size(); ++k) {
@@ -146,8 +146,8 @@ std::vector<Claim> claim(std::span<const Want> wants, std::span<const Bal *const
       if (held >= w.cap)
         break;
       const int64_t left = at(free, c);
-      const auto p = px.find(c);
-      if (theo[k]->contains(c) || left <= 0 || p == px.end())
+      const auto p = prices.find(c);
+      if (theo[k]->contains(c) || left <= 0 || p == prices.end())
         continue;
       const int64_t step = rule::kBoardDefs[rule::board_of(c)].lot.step;
       const int64_t q = std::min(left, static_cast<int64_t>(w.per / p->second / static_cast<double>(step)) * step);

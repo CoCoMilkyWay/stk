@@ -117,7 +117,7 @@ void append_table_atomic(const fs::path &path,
   write_table_atomic(path, res.ValueOrDie());
 }
 
-void release_unused_memory() {
+void release_unused_mem() {
   arrow::default_memory_pool()->ReleaseUnused();
   trim_heap();
 }

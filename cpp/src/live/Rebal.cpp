@@ -33,22 +33,22 @@ int64_t least(double r, double unit, int64_t lot_n, int64_t step) {
 }
 
 // 一单 n 股: 参考价计额、5 档吃出滑点 (卖单的融资腿 = 还款, 由持仓行定); 不足 min_n 股 → 原因
-std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double px, const Sec &x, const rule::Fee &f, std::string &skip) {
+std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double price, const Sec &x, const rule::Fee &f, std::string &skip) {
   if (n < min_n) {
     skip = strf("不足最小单元 (%lld 股)", static_cast<long long>(min_n));
     return std::nullopt;
   }
-  const double amt = static_cast<double>(n) * *ref(q);
-  const auto [slip, full] = cost(q, s, amt);
+  const double amount = static_cast<double>(n) * *ref(q);
+  const auto [slip, full] = cost(q, s, amount);
   Order o;
   static_cast<Sec &>(o) = x;
   o.side = s;
   o.credit = Credit::Plain;
   o.qty = n;
-  o.price = px;
-  o.amount = amt;
+  o.price = price;
+  o.amount = amount;
   o.slip = slip.value_or(0);
-  o.fee = fee(amt, s, f);
+  o.fee = fee(amount, s, f);
   o.full = full;
   return o;
 }
@@ -67,7 +67,7 @@ std::vector<Hold> sells_of(const Keyed<Position> &positions, const Keyed<Debt> &
   for (const Position &h : positions.list) {
     const Quote &q = quote_at(quotes, h.code);
     const Term *t = terms.find(h.code);
-    const double px = ref_of(q, h.code);
+    const double price = ref_of(q, h.code);
     const bool locked = cfg.lock.contains(h.code);
     const int64_t v = locked ? 0 : at(want, h.code);
     const auto [lt, step] = rule::kBoardDefs[rule::board_of(h.code)].lot;
@@ -78,12 +78,12 @@ std::vector<Hold> sells_of(const Keyed<Position> &positions, const Keyed<Debt> &
              .ratio = t ? t->ratio : std::nullopt,
              .rate = t ? std::optional<double>(t->rate) : std::nullopt,
              .value = static_cast<double>(h.balance) * q.price,
-             .sellable = static_cast<double>(h.available) * px,
+             .sellable = static_cast<double>(h.available) * price,
              .bal = h.balance,
              .avail = h.available,
              .own = h.balance - std::min<int64_t>(d ? d->qty : 0, h.balance),
              .debt = d ? d->amount : 0,
-             .px = px,
+             .price = price,
              .lot = lt,
              .step = step,
              .sell = v};
@@ -105,9 +105,9 @@ std::vector<Hold> sells_of(const Keyed<Position> &positions, const Keyed<Debt> &
            h.code.c_str(), static_cast<long long>(n), static_cast<long long>(step));
       // 全部可卖可含零股 (起卖 1 股); 按比例卖的卖满不管最小单元
       const double unit = cfg.how == How::Bar && n == row.avail ? 0 : cfg.unit;
-      const int64_t min_n = n == row.avail ? least(px, unit, 1, 1) : least(px, unit, lt, step);
-      row.leg.want = static_cast<double>(n) * px;
-      row.leg.order = leg(q, kSell, n, min_n, order_px(q, kSell, cfg.px, static_cast<double>(n) * px).value_or(px), h, cfg.fee, row.leg.skip);
+      const int64_t min_n = n == row.avail ? least(price, unit, 1, 1) : least(price, unit, lt, step);
+      row.leg.want = static_cast<double>(n) * price;
+      row.leg.order = leg(q, kSell, n, min_n, order_price(q, kSell, cfg.price, static_cast<double>(n) * price).value_or(price), h, cfg.fee, row.leg.skip);
       if (Order *o = row.leg.order ? &*row.leg.order : nullptr)
         o->fin = std::min(o->amount - o->slip - o->fee, row.debt);
     }
@@ -129,17 +129,17 @@ Keyed<Debt> repaid(const Keyed<Debt> &debts, const std::vector<Hold> &holds) {
 }
 
 // 买 n 股的委托价: 按 n × 参考价的额定 (与下单同算); 空盘取参考价
-double buy_px(const Quote &q, PxMode mode, int64_t n) {
+double buy_price(const Quote &q, PriceMode mode, int64_t n) {
   const double r = *ref(q);
-  return order_px(q, kBuy, mode, static_cast<double>(n) * r).value_or(r);
+  return order_price(q, kBuy, mode, static_cast<double>(n) * r).value_or(r);
 }
 
-// a 元能买的最多股数 (整步长): n × buy_px(n) ≤ a, 左边随 n 增, 二分 n / step
-int64_t qty_of(const Quote &q, PxMode mode, double a, int64_t step) {
-  int64_t lo = 0, hi = static_cast<int64_t>(a / (static_cast<double>(step) * buy_px(q, mode, step))) + 1;
+// a 元能买的最多股数 (整步长): n × buy_price(n) ≤ a, 左边随 n 增, 二分 n / step
+int64_t qty_of(const Quote &q, PriceMode mode, double a, int64_t step) {
+  int64_t lo = 0, hi = static_cast<int64_t>(a / (static_cast<double>(step) * buy_price(q, mode, step))) + 1;
   while (lo < hi) {
     const int64_t k = (lo + hi + 1) / 2;
-    if (static_cast<double>(k * step) * buy_px(q, mode, k * step) <= a)
+    if (static_cast<double>(k * step) * buy_price(q, mode, k * step) <= a)
       lo = k;
     else
       hi = k - 1;
@@ -152,12 +152,12 @@ Sheet sheet(double assets, double net, double debt, double cash, double fin, std
 }
 
 Prices prices(const Bal &bal, const Keyed<Debt> &debts, const Quotes &quotes) {
-  Prices px;
+  Prices price;
   for (const auto &[c, n] : bal)
-    px[c] = quote_at(quotes, c).price;
+    price[c] = quote_at(quotes, c).price;
   for (const Debt &d : debts.list)
-    px[d.code] = quote_at(quotes, d.code).price;
-  return px;
+    price[d.code] = quote_at(quotes, d.code).price;
+  return price;
 }
 
 Bal balances(const Keyed<Position> &positions) {
@@ -168,19 +168,19 @@ Bal balances(const Keyed<Position> &positions) {
 }
 
 // 总资产 = 现金 + Σ 持仓 × 价 (px 须含各持仓; 试算 = 行情现价 ⇄ 读时 = 券商现价)
-double assets_of(const Snapshot &s, const Prices &px) {
+double assets_of(const Snapshot &s, const Prices &price) {
   double v = s.account.cash;
   for (const Position &h : s.positions.list)
-    v += static_cast<double>(h.balance) * px.at(h.code);
+    v += static_cast<double>(h.balance) * price.at(h.code);
   return v;
 }
 
 // 融资持仓市值: Σ 融资部分 min(负债数量, 持仓) × 价 (px 须含持仓里有负债的各只)
-double fin_mv(const Bal &bal, const Keyed<Debt> &debts, const Prices &px) {
+double fin_mv(const Bal &bal, const Keyed<Debt> &debts, const Prices &price) {
   double v = 0;
   for (const Debt &d : debts.list)
     if (const auto b = bal.find(d.code); b != bal.end())
-      v += static_cast<double>(std::min(d.qty, b->second)) * px.at(d.code);
+      v += static_cast<double>(std::min(d.qty, b->second)) * price.at(d.code);
   return v;
 }
 
@@ -197,7 +197,7 @@ nlohmann::json to_json(const Sheet &s) {
 }
 
 // 持仓部分 S (见文件头「可用保证金」): px 须含 bal 与 debts 各只; 条款缺 → Fail
-double surplus(const Bal &bal, const Keyed<Debt> &debts, const Prices &px, const Terms &terms) {
+double surplus(const Bal &bal, const Keyed<Debt> &debts, const Prices &price, const Terms &terms) {
   std::set<std::string> codes;
   for (const auto &[c, n] : bal)
     codes.insert(c);
@@ -208,15 +208,15 @@ double surplus(const Bal &bal, const Keyed<Debt> &debts, const Prices &px, const
     const auto b = bal.find(code);
     const Debt *d = debts.find(code);
     const double n = static_cast<double>(b == bal.end() ? 0 : b->second);
-    const double dq = static_cast<double>(d ? d->qty : 0), amt = d ? d->amount : 0;
+    const double dq = static_cast<double>(d ? d->qty : 0), amount = d ? d->amount : 0;
     const Term *t = terms.find(code);
     need(t != nullptr, "两融条款里没有 %s", code.c_str());
-    const double p = px.at(code), fin = std::min(dq, n);
-    const double x = fin * p - amt;
+    const double p = price.at(code), fin = std::min(dq, n);
+    const double x = fin * p - amount;
     s += t->rate * (n - fin) * p + (x > 0 ? t->rate * x : x);
-    if (amt) {
+    if (amount) {
       need(t->ratio.has_value(), "%s 有融资负债却不在标的表", code.c_str());
-      s -= amt * *t->ratio;
+      s -= amount * *t->ratio;
     }
   }
   return s;
@@ -232,13 +232,13 @@ struct Gap {
 } // namespace
 
 int64_t snap(const Hold &h, double unit, double x, bool down, bool by_bar) {
-  const int64_t first = least(h.px, unit, h.lot, h.step), r = h.avail % h.step;
+  const int64_t first = least(h.price, unit, h.lot, h.step), r = h.avail % h.step;
   int64_t best = 0;
   const auto take = [&](int64_t c) {
     if (down ? static_cast<double>(c) <= x && c > best : std::abs(static_cast<double>(c) - x) <= std::abs(static_cast<double>(best) - x))
       best = c;
   };
-  if (by_bar || static_cast<double>(h.avail) * h.px >= unit)
+  if (by_bar || static_cast<double>(h.avail) * h.price >= unit)
     take(h.avail);
   for (const int64_t o : {int64_t{0}, r}) { // 整步长 / 连同零股 (k 的范围: k · step + o ∈ [first, avail])
     const int64_t lo = (first - o + h.step - 1) / h.step, hi = (h.avail - o) / h.step;
@@ -259,10 +259,10 @@ int64_t selling(const Hold &h, const Cfg &c) {
 Gauge gauge(const Plan &p, const Cfg &c) {
   Gauge g;
   for (const Hold &h : p.holds) {
-    g.all += static_cast<double>(h.span) * h.px;
-    g.part += static_cast<double>(std::max(h.part, h.full)) * h.px;
-    g.cap += static_cast<double>(h.full) * h.px;
-    g.got += static_cast<double>(std::min(selling(h, c), h.full)) * h.px;
+    g.all += static_cast<double>(h.span) * h.price;
+    g.part += static_cast<double>(std::max(h.part, h.full)) * h.price;
+    g.cap += static_cast<double>(h.full) * h.price;
+    g.got += static_cast<double>(std::min(selling(h, c), h.full)) * h.price;
   }
   return g;
 }
@@ -271,7 +271,7 @@ std::map<std::string, int64_t> spread(const Plan &p, const Cfg &c, double pct) {
   const auto sold = [&](double r) {
     double s = 0;
     for (const Hold &h : p.holds)
-      s += std::min(r * static_cast<double>(h.part), static_cast<double>(h.full)) * h.px;
+      s += std::min(r * static_cast<double>(h.part), static_cast<double>(h.full)) * h.price;
     return s;
   };
   // 各只先截到 full 再合计: 合计随 r 增, 二分 r 到合计恰为 pct × 全长
@@ -283,7 +283,7 @@ std::map<std::string, int64_t> spread(const Plan &p, const Cfg &c, double pct) {
   for (const Hold &h : p.holds) {
     const double x = std::min(hi * static_cast<double>(h.part), static_cast<double>(h.full));
     // 快卖完的 (剩下不足一个最小单元, 且已过半) 即卖满, 不留碎股; 过半: 整只不足一个最小单元的小仓不至于一拉就整只卖
-    const int64_t m = (static_cast<double>(h.full) - x) * h.px < c.unit && 2 * x >= static_cast<double>(h.full) ? h.full : snap(h, c.unit, x, true, true);
+    const int64_t m = (static_cast<double>(h.full) - x) * h.price < c.unit && 2 * x >= static_cast<double>(h.full) ? h.full : snap(h, c.unit, x, true, true);
     if (m > 0)
       to[h.code] = m;
     else
@@ -310,7 +310,7 @@ std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &ter
   return out;
 }
 
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Fac> &facs,
+std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Factor> &factors,
                          const std::optional<std::set<std::string>> &codes, const Cfg &cfg) {
   const auto has = [&](const std::string &c) { return quotes.contains(c); };
   if (!std::ranges::all_of(held(s), [&](const Sec *x) { return has(x->code); }))
@@ -318,7 +318,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   std::set<std::string> all; // 涉及的代码: 持仓 ∪ 各因子理论 ∪ 范围内因子的成员, 锁仓的除外
   for (const Position &h : s.positions.list)
     all.insert(h.code);
-  for (const Fac &f : facs) {
+  for (const Factor &f : factors) {
     for (const auto &[c, n] : f.theo)
       all.insert(c);
     if (f.on && f.members)
@@ -338,7 +338,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
 
   Plan pl;
   // ---- 因子目标: 范围内且有成员的 = 各成员等权一份, 否则 = 理论 ----
-  for (const Fac &f : facs) {
+  for (const Factor &f : factors) {
     Bal t = f.theo;
     if (f.on && f.members) {
       assert(f.cap > 0);
@@ -364,7 +364,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   }
   // ---- 未分配 = 实际 − Σ 理论 (调仓不动; live/Attrib.hpp free_of) ----
   std::vector<const Bal *> theo;
-  for (const Fac &f : facs)
+  for (const Factor &f : factors)
     theo.push_back(&f.theo);
   pl.free = attrib::free_of(bal0, theo, cfg.lock);
   const auto kept = [&](const std::string &c) { return at(pl.free, c); };
@@ -373,10 +373,10 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     const int64_t step = rule::kBoardDefs[rule::board_of(c)].lot.step;
     const int64_t lim = static_cast<int64_t>(cfg.cap * assets / price(c) / static_cast<double>(step)) * step;
     int64_t tot = kept(c), adj = 0;
-    for (size_t k = 0; k < facs.size(); ++k) {
+    for (size_t k = 0; k < factors.size(); ++k) {
       const int64_t v = at(pl.tgt[k], c);
       tot += v;
-      adj += facs[k].on ? v : 0;
+      adj += factors[k].on ? v : 0;
     }
     if (tot <= lim)
       continue;
@@ -384,8 +384,8 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     if (!adj)
       continue;
     const double r = static_cast<double>(std::max<int64_t>(0, lim - (tot - adj))) / static_cast<double>(adj);
-    for (size_t k = 0; k < facs.size(); ++k)
-      if (const int64_t v = at(pl.tgt[k], c); facs[k].on && v) {
+    for (size_t k = 0; k < factors.size(); ++k)
+      if (const int64_t v = at(pl.tgt[k], c); factors[k].on && v) {
         if (const int64_t q = static_cast<int64_t>(static_cast<double>(v) * r / static_cast<double>(step)) * step)
           pl.tgt[k][c] = q;
         else
@@ -393,11 +393,11 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       }
   }
   // ---- 动哪些 → 账户目标 ----
-  const bool every = !codes && std::ranges::all_of(facs, &Fac::on);
+  const bool every = !codes && std::ranges::all_of(factors, &Factor::on);
   for (const std::string &c : all) {
     bool touch = codes ? codes->contains(c) : every;
-    for (size_t k = 0; !codes && !touch && k < facs.size(); ++k)
-      touch = facs[k].on && (at(pl.tgt[k], c) > 0 || at(facs[k].theo, c) > 0);
+    for (size_t k = 0; !codes && !touch && k < factors.size(); ++k)
+      touch = factors[k].on && (at(pl.tgt[k], c) > 0 || at(factors[k].theo, c) > 0);
     if (!touch)
       continue;
     int64_t w = kept(c);
@@ -423,9 +423,9 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
         continue;
       }
       const auto [lt, step] = rule::kBoardDefs[rule::board_of(h.code)].lot;
-      const Hold x{.avail = h.available, .px = ref_of(quote_at(quotes, h.code), h.code), .lot = lt, .step = step};
+      const Hold x{.avail = h.available, .price = ref_of(quote_at(quotes, h.code), h.code), .lot = lt, .step = step};
       const int64_t over = h.balance - w->second;
-      if (w->second > 0 && static_cast<double>(over) * x.px <= band) {
+      if (w->second > 0 && static_cast<double>(over) * x.price <= band) {
         stay[h.code] = strf("超配在偏离带内 (总资产 %g%%)", rule::kRebalBand * 100);
         continue;
       }
@@ -476,7 +476,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       const double r = ref_of(q, c);
       const auto [lt, step] = rule::kBoardDefs[rule::board_of(c)].lot;
       const int64_t n = least(r, cfg.unit, lt, step);
-      const double min = static_cast<double>(n) * buy_px(q, cfg.px, n);
+      const double min = static_cast<double>(n) * buy_price(q, cfg.price, n);
       row.held = static_cast<double>(h1) * q.price;
       row.need = static_cast<double>(w - h1) * r;
       if (!in_scope(cfg.buy, row.financeable))
@@ -515,8 +515,8 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       continue;
     }
     const Quote &q = quote_at(quotes, row.code);
-    const int64_t n = qty_of(q, cfg.px, row.leg.want, rule::kBoardDefs[rule::board_of(row.code)].lot.step);
-    row.leg.order = leg(q, kBuy, n, g.least, buy_px(q, cfg.px, n), *terms.find(row.code), cfg.fee, row.leg.skip);
+    const int64_t n = qty_of(q, cfg.price, row.leg.want, rule::kBoardDefs[rule::board_of(row.code)].lot.step);
+    row.leg.order = leg(q, kBuy, n, g.least, buy_price(q, cfg.price, n), *terms.find(row.code), cfg.fee, row.leg.skip);
     if (row.leg.order)
       bought.push_back(*row.leg.order);
   }
@@ -535,8 +535,8 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   // ---- 抵消: 各因子各自下单 − 净额下单 ----
   for (const auto &[c, w] : pl.want) {
     int64_t each = 0;
-    for (size_t k = 0; k < facs.size(); ++k)
-      each += std::abs(at(pl.tgt[k], c) - at(facs[k].theo, c));
+    for (size_t k = 0; k < factors.size(); ++k)
+      each += std::abs(at(pl.tgt[k], c) - at(factors[k].theo, c));
     pl.save += static_cast<double>(each - std::abs(w - at(bal0, c))) * price(c);
   }
   pl.save = std::max(0.0, pl.save);
@@ -549,11 +549,11 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
 
 Sheet now_of(const Snapshot &s) {
   const Account &a = s.account;
-  Prices px;
+  Prices price;
   for (const Position &h : s.positions.list)
-    px[h.code] = h.price;
-  const double assets = assets_of(s, px);
-  return sheet(assets, assets - a.debt, a.debt, a.cash, fin_mv(balances(s.positions), s.debts, px), a.avail);
+    price[h.code] = h.price;
+  const double assets = assets_of(s, price);
+  return sheet(assets, assets - a.debt, a.debt, a.cash, fin_mv(balances(s.positions), s.debts, price), a.avail);
 }
 
 nlohmann::json to_json(const Plan &p) {
@@ -579,7 +579,7 @@ nlohmann::json to_json(const Plan &p) {
 
 nlohmann::json to_json(const Cfg &c) {
   const nlohmann::json sell{{"own", c.sell.parts.own}, {"fin", c.sell.parts.fin}, {"scope", kScopeNames[static_cast<int>(c.sell.scope)]}};
-  return {{"how", spec(c.how).name}, {"sell", sell}, {"buy", kScopeNames[static_cast<int>(c.buy)]}, {"unit", c.unit}, {"pct", c.pct}, {"cap", c.cap}, {"px", kPxModeNames[static_cast<int>(c.px)]}, {"sells", c.sells}, {"lock", c.lock}};
+  return {{"how", spec(c.how).name}, {"sell", sell}, {"buy", kScopeNames[static_cast<int>(c.buy)]}, {"unit", c.unit}, {"pct", c.pct}, {"cap", c.cap}, {"px", kPriceModeNames[static_cast<int>(c.price)]}, {"sells", c.sells}, {"lock", c.lock}};
 }
 
 std::vector<std::string> lists() {

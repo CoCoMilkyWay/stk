@@ -20,27 +20,27 @@
 
 namespace market::quote {
 
-enum class SessKind : uint8_t { Call,  // 集合竞价 (含开盘前委托)
-                                Trade, // 连续交易
-                                Ext,   // 盘前 / 盘后 (新浪无根)
-                                Rest   // 休 (午休 / 小休 / 日休)
+enum class SessionKind : uint8_t { Call,  // 集合竞价 (含开盘前委托)
+                                   Trade, // 连续交易
+                                   Ext,   // 盘前 / 盘后 (新浪无根)
+                                   Rest   // 休 (午休 / 小休 / 日休)
 };
 // 星期位集 (位 0 = 周一 … 位 6 = 周日)
 inline constexpr uint8_t kWeekdays = 0x1F, kAllDays = 0x7F, kMon = 0x01, kMonThu = 0x0F, kFri = 0x10;
-struct SessSeg {
+struct SessionSeg {
   int a = 0, b = 0; // [a, b) 本地钟分 (自交易日 0 点起); a == b = 空段 (在后)
-  SessKind kind = SessKind::Trade;
+  SessionKind kind = SessionKind::Trade;
   const char *name = nullptr;
   uint8_t days = kWeekdays; // 有此段的交易日的星期
   bool night = false;       // 夜盘段: 0 点 = 前一工作日的次日 0 点
   uint8_t us = 0;           // 随美国夏令提前 60 分的端: 0 无 / 1 段尾 / 2 两端
 };
-inline constexpr int kSessSegs = 8;
+inline constexpr int kSessionSegs = 8;
 struct SessionDef {
   const char *name; // 时段横条的行名
   Tz tz;
   bool shade; // 连续交易段也涂竖条底色 (墙钟上标出其常规时段; 竞价 / 休恒涂)
-  std::array<SessSeg, kSessSegs> seg;
+  std::array<SessionSeg, kSessionSegs> seg;
 };
 
 enum class SessionId : uint8_t { A,         // A 股 (个股 / 篮子 / 账户)
@@ -84,12 +84,12 @@ enum class SessionId : uint8_t { A,         // A 股 (个股 / 篮子 / 账户)
 };
 // A 股一行由时段表 (rule/AClock.hpp) 直出: 连续竞价 → Trade, 午休 → Rest, 余 (竞价 / 撮合) → Call
 constexpr SessionDef a_session() {
-  static_assert(rule::aclock::kPhaseCount <= kSessSegs);
+  static_assert(rule::aclock::kPhaseCount <= kSessionSegs);
   SessionDef s{"A股", Tz::Beijing, false, {}};
   for (int p = 0; p < rule::aclock::kPhaseCount; ++p) {
     const auto ph = static_cast<rule::aclock::Phase>(p);
-    const SessKind k = ph == rule::aclock::kPhaseAm || ph == rule::aclock::kPhasePm ? SessKind::Trade : ph == rule::aclock::kPhaseLunch ? SessKind::Rest
-                                                                                                                                        : SessKind::Call;
+    const SessionKind k = ph == rule::aclock::kPhaseAm || ph == rule::aclock::kPhasePm ? SessionKind::Trade : ph == rule::aclock::kPhaseLunch ? SessionKind::Rest
+                                                                                                                                              : SessionKind::Call;
     s.seg[static_cast<size_t>(p)] = {rule::aclock::begin_of(ph) / 60, rule::aclock::end_of(ph) / 60, k, rule::aclock::kPhaseNames[p]};
   }
   return s;
@@ -97,117 +97,117 @@ constexpr SessionDef a_session() {
 // 编译期一张 (行序同 SessionId); 时刻大致, 以各所官网为准
 inline constexpr SessionDef kSessions[] = {
     a_session(),
-    {"中金股指", Tz::Beijing, false, {{{565, 570, SessKind::Call, "开盘竞价"}, {570, 690, SessKind::Trade, "连续交易"}, {690, 780, SessKind::Rest, "午休"}, {780, 900, SessKind::Trade, "连续交易"}}}},
-    {"中金债", Tz::Beijing, false, {{{565, 570, SessKind::Call, "开盘竞价"}, {570, 690, SessKind::Trade, "连续交易"}, {690, 780, SessKind::Rest, "午休"}, {780, 915, SessKind::Trade, "连续交易"}}}},
+    {"中金股指", Tz::Beijing, false, {{{565, 570, SessionKind::Call, "开盘竞价"}, {570, 690, SessionKind::Trade, "连续交易"}, {690, 780, SessionKind::Rest, "午休"}, {780, 900, SessionKind::Trade, "连续交易"}}}},
+    {"中金债", Tz::Beijing, false, {{{565, 570, SessionKind::Call, "开盘竞价"}, {570, 690, SessionKind::Trade, "连续交易"}, {690, 780, SessionKind::Rest, "午休"}, {780, 915, SessionKind::Trade, "连续交易"}}}},
     {"内商夜2:30",
      Tz::Beijing,
      false,
-     {{{-185, -180, SessKind::Call, "集合竞价", kWeekdays, true},
-       {-180, 150, SessKind::Trade, "夜盘", kWeekdays, true},
-       {540, 615, SessKind::Trade, "日盘"},
-       {615, 630, SessKind::Rest, "小休"},
-       {630, 690, SessKind::Trade, "日盘"},
-       {690, 810, SessKind::Rest, "午休"},
-       {810, 900, SessKind::Trade, "日盘"}}}},
+     {{{-185, -180, SessionKind::Call, "集合竞价", kWeekdays, true},
+       {-180, 150, SessionKind::Trade, "夜盘", kWeekdays, true},
+       {540, 615, SessionKind::Trade, "日盘"},
+       {615, 630, SessionKind::Rest, "小休"},
+       {630, 690, SessionKind::Trade, "日盘"},
+       {690, 810, SessionKind::Rest, "午休"},
+       {810, 900, SessionKind::Trade, "日盘"}}}},
     {"内商夜1:00",
      Tz::Beijing,
      false,
-     {{{-185, -180, SessKind::Call, "集合竞价", kWeekdays, true},
-       {-180, 60, SessKind::Trade, "夜盘", kWeekdays, true},
-       {540, 615, SessKind::Trade, "日盘"},
-       {615, 630, SessKind::Rest, "小休"},
-       {630, 690, SessKind::Trade, "日盘"},
-       {690, 810, SessKind::Rest, "午休"},
-       {810, 900, SessKind::Trade, "日盘"}}}},
+     {{{-185, -180, SessionKind::Call, "集合竞价", kWeekdays, true},
+       {-180, 60, SessionKind::Trade, "夜盘", kWeekdays, true},
+       {540, 615, SessionKind::Trade, "日盘"},
+       {615, 630, SessionKind::Rest, "小休"},
+       {630, 690, SessionKind::Trade, "日盘"},
+       {690, 810, SessionKind::Rest, "午休"},
+       {810, 900, SessionKind::Trade, "日盘"}}}},
     {"内商夜23:00",
      Tz::Beijing,
      false,
-     {{{-185, -180, SessKind::Call, "集合竞价", kWeekdays, true},
-       {-180, -60, SessKind::Trade, "夜盘", kWeekdays, true},
-       {540, 615, SessKind::Trade, "日盘"},
-       {615, 630, SessKind::Rest, "小休"},
-       {630, 690, SessKind::Trade, "日盘"},
-       {690, 810, SessKind::Rest, "午休"},
-       {810, 900, SessKind::Trade, "日盘"}}}},
+     {{{-185, -180, SessionKind::Call, "集合竞价", kWeekdays, true},
+       {-180, -60, SessionKind::Trade, "夜盘", kWeekdays, true},
+       {540, 615, SessionKind::Trade, "日盘"},
+       {615, 630, SessionKind::Rest, "小休"},
+       {630, 690, SessionKind::Trade, "日盘"},
+       {690, 810, SessionKind::Rest, "午休"},
+       {810, 900, SessionKind::Trade, "日盘"}}}},
     {"内商日盘",
      Tz::Beijing,
      false,
-     {{{535, 540, SessKind::Call, "集合竞价"}, {540, 615, SessKind::Trade, "日盘"}, {615, 630, SessKind::Rest, "小休"}, {630, 690, SessKind::Trade, "日盘"}, {690, 810, SessKind::Rest, "午休"}, {810, 900, SessKind::Trade, "日盘"}}}},
-    {"港股", Tz::Beijing, false, {{{540, 570, SessKind::Call, "开盘竞价"}, {570, 720, SessKind::Trade, "连续交易"}, {720, 780, SessKind::Rest, "午休"}, {780, 960, SessKind::Trade, "连续交易"}, {960, 970, SessKind::Call, "收盘竞价"}}}},
-    {"台股", Tz::Beijing, false, {{{510, 540, SessKind::Call, "开盘竞价"}, {540, 805, SessKind::Trade, "连续交易"}, {805, 810, SessKind::Call, "收盘竞价"}}}},
-    {"韩股", Tz::Tokyo, false, {{{510, 540, SessKind::Call, "开盘竞价"}, {540, 920, SessKind::Trade, "连续交易"}, {920, 930, SessKind::Call, "收盘竞价"}}}},
-    {"澳股", Tz::Sydney, false, {{{570, 600, SessKind::Call, "开盘竞价"}, {600, 960, SessKind::Trade, "连续交易"}, {960, 970, SessKind::Call, "收盘竞价"}}}},
-    {"印股", Tz::Mumbai, false, {{{540, 555, SessKind::Call, "开盘竞价"}, {555, 930, SessKind::Trade, "连续交易"}}}},
+     {{{535, 540, SessionKind::Call, "集合竞价"}, {540, 615, SessionKind::Trade, "日盘"}, {615, 630, SessionKind::Rest, "小休"}, {630, 690, SessionKind::Trade, "日盘"}, {690, 810, SessionKind::Rest, "午休"}, {810, 900, SessionKind::Trade, "日盘"}}}},
+    {"港股", Tz::Beijing, false, {{{540, 570, SessionKind::Call, "开盘竞价"}, {570, 720, SessionKind::Trade, "连续交易"}, {720, 780, SessionKind::Rest, "午休"}, {780, 960, SessionKind::Trade, "连续交易"}, {960, 970, SessionKind::Call, "收盘竞价"}}}},
+    {"台股", Tz::Beijing, false, {{{510, 540, SessionKind::Call, "开盘竞价"}, {540, 805, SessionKind::Trade, "连续交易"}, {805, 810, SessionKind::Call, "收盘竞价"}}}},
+    {"韩股", Tz::Tokyo, false, {{{510, 540, SessionKind::Call, "开盘竞价"}, {540, 920, SessionKind::Trade, "连续交易"}, {920, 930, SessionKind::Call, "收盘竞价"}}}},
+    {"澳股", Tz::Sydney, false, {{{570, 600, SessionKind::Call, "开盘竞价"}, {600, 960, SessionKind::Trade, "连续交易"}, {960, 970, SessionKind::Call, "收盘竞价"}}}},
+    {"印股", Tz::Mumbai, false, {{{540, 555, SessionKind::Call, "开盘竞价"}, {555, 930, SessionKind::Trade, "连续交易"}}}},
     {"尼股",
      Tz::Jakarta,
      false,
-     {{{525, 540, SessKind::Call, "开盘竞价"},
-       {540, 720, SessKind::Trade, "第一时段", kMonThu},
-       {540, 690, SessKind::Trade, "第一时段", kFri},
-       {720, 810, SessKind::Rest, "午休", kMonThu},
-       {690, 840, SessKind::Rest, "午休", kFri},
-       {810, 950, SessKind::Trade, "第二时段", kMonThu},
-       {840, 950, SessKind::Trade, "第二时段", kFri},
-       {950, 960, SessKind::Call, "收盘竞价"}}}},
-    {"欧股", Tz::Frankfurt, true, {{{530, 540, SessKind::Call, "开盘竞价"}, {540, 1050, SessKind::Trade, "连续交易"}, {1050, 1055, SessKind::Call, "收盘竞价"}}}},
-    {"伦股", Tz::London, true, {{{470, 480, SessKind::Call, "开盘竞价"}, {480, 990, SessKind::Trade, "连续交易"}, {990, 995, SessKind::Call, "收盘竞价"}}}},
-    {"巴股", Tz::SaoPaulo, true, {{{585, 600, SessKind::Call, "开盘竞价"}, {600, 1075, SessKind::Trade, "连续交易", kWeekdays, false, 1}, {1075, 1080, SessKind::Call, "收盘竞价", kWeekdays, false, 2}}}},
+     {{{525, 540, SessionKind::Call, "开盘竞价"},
+       {540, 720, SessionKind::Trade, "第一时段", kMonThu},
+       {540, 690, SessionKind::Trade, "第一时段", kFri},
+       {720, 810, SessionKind::Rest, "午休", kMonThu},
+       {690, 840, SessionKind::Rest, "午休", kFri},
+       {810, 950, SessionKind::Trade, "第二时段", kMonThu},
+       {840, 950, SessionKind::Trade, "第二时段", kFri},
+       {950, 960, SessionKind::Call, "收盘竞价"}}}},
+    {"欧股", Tz::Frankfurt, true, {{{530, 540, SessionKind::Call, "开盘竞价"}, {540, 1050, SessionKind::Trade, "连续交易"}, {1050, 1055, SessionKind::Call, "收盘竞价"}}}},
+    {"伦股", Tz::London, true, {{{470, 480, SessionKind::Call, "开盘竞价"}, {480, 990, SessionKind::Trade, "连续交易"}, {990, 995, SessionKind::Call, "收盘竞价"}}}},
+    {"巴股", Tz::SaoPaulo, true, {{{585, 600, SessionKind::Call, "开盘竞价"}, {600, 1075, SessionKind::Trade, "连续交易", kWeekdays, false, 1}, {1075, 1080, SessionKind::Call, "收盘竞价", kWeekdays, false, 2}}}},
     {"美股",
      Tz::NewYork,
      true,
-     {{{240, 568, SessKind::Ext, "盘前"}, {568, 570, SessKind::Call, "开盘竞价"}, {570, 950, SessKind::Trade, "常规"}, {950, 960, SessKind::Call, "收盘竞价"}, {960, 1200, SessKind::Ext, "盘后"}}}},
-    {"CME", Tz::NewYork, false, {{{-360, 1020, SessKind::Trade, "电子盘"}, {1020, 1080, SessKind::Rest, "日休"}}}},
-    {"芝谷物", Tz::Chicago, false, {{{-300, 465, SessKind::Trade, "夜盘"}, {465, 510, SessKind::Rest, "小休"}, {510, 800, SessKind::Trade, "日盘"}}}},
-    {"芝畜牧", Tz::Chicago, false, {{{510, 785, SessKind::Trade, "日盘"}}}},
-    {"纽糖", Tz::NewYork, false, {{{210, 780, SessKind::Trade, "连续交易"}}}},
-    {"纽咖啡", Tz::NewYork, false, {{{255, 810, SessKind::Trade, "连续交易"}}}},
-    {"纽可可", Tz::NewYork, false, {{{285, 810, SessKind::Trade, "连续交易"}}}},
-    {"纽棉", Tz::NewYork, false, {{{-180, 860, SessKind::Trade, "连续交易"}}}},
-    {"纽橙汁", Tz::NewYork, false, {{{480, 840, SessKind::Trade, "连续交易"}}}},
-    {"外汇", Tz::NewYork, false, {{{-420, 1020, SessKind::Trade, "全天"}}}},
-    {"国债", Tz::NewYork, false, {{{-300, 1050, SessKind::Trade, "全天"}}}},
-    {"ICE能源", Tz::London, false, {{{-60, 60, SessKind::Trade, "周一早盘", kMon}, {60, 1380, SessKind::Trade, "连续交易"}}}},
-    {"ICE碳排", Tz::London, false, {{{420, 1020, SessKind::Trade, "连续交易"}}}},
-    {"Endex", Tz::Frankfurt, false, {{{480, 1080, SessKind::Trade, "连续交易"}}}},
-    {"LME", Tz::London, false, {{{60, 1140, SessKind::Trade, "电子盘"}}}},
+     {{{240, 568, SessionKind::Ext, "盘前"}, {568, 570, SessionKind::Call, "开盘竞价"}, {570, 950, SessionKind::Trade, "常规"}, {950, 960, SessionKind::Call, "收盘竞价"}, {960, 1200, SessionKind::Ext, "盘后"}}}},
+    {"CME", Tz::NewYork, false, {{{-360, 1020, SessionKind::Trade, "电子盘"}, {1020, 1080, SessionKind::Rest, "日休"}}}},
+    {"芝谷物", Tz::Chicago, false, {{{-300, 465, SessionKind::Trade, "夜盘"}, {465, 510, SessionKind::Rest, "小休"}, {510, 800, SessionKind::Trade, "日盘"}}}},
+    {"芝畜牧", Tz::Chicago, false, {{{510, 785, SessionKind::Trade, "日盘"}}}},
+    {"纽糖", Tz::NewYork, false, {{{210, 780, SessionKind::Trade, "连续交易"}}}},
+    {"纽咖啡", Tz::NewYork, false, {{{255, 810, SessionKind::Trade, "连续交易"}}}},
+    {"纽可可", Tz::NewYork, false, {{{285, 810, SessionKind::Trade, "连续交易"}}}},
+    {"纽棉", Tz::NewYork, false, {{{-180, 860, SessionKind::Trade, "连续交易"}}}},
+    {"纽橙汁", Tz::NewYork, false, {{{480, 840, SessionKind::Trade, "连续交易"}}}},
+    {"外汇", Tz::NewYork, false, {{{-420, 1020, SessionKind::Trade, "全天"}}}},
+    {"国债", Tz::NewYork, false, {{{-300, 1050, SessionKind::Trade, "全天"}}}},
+    {"ICE能源", Tz::London, false, {{{-60, 60, SessionKind::Trade, "周一早盘", kMon}, {60, 1380, SessionKind::Trade, "连续交易"}}}},
+    {"ICE碳排", Tz::London, false, {{{420, 1020, SessionKind::Trade, "连续交易"}}}},
+    {"Endex", Tz::Frankfurt, false, {{{480, 1080, SessionKind::Trade, "连续交易"}}}},
+    {"LME", Tz::London, false, {{{60, 1140, SessionKind::Trade, "电子盘"}}}},
     {"港期所",
      Tz::Beijing,
      false,
-     {{{525, 555, SessKind::Call, "开市前"},
-       {555, 720, SessKind::Trade, "日盘"},
-       {720, 780, SessKind::Rest, "午休"},
-       {780, 990, SessKind::Trade, "日盘"},
-       {1020, 1035, SessKind::Call, "夜盘前"},
-       {1035, 1620, SessKind::Trade, "夜盘"}}}},
-    {"新A50", Tz::Beijing, false, {{{520, 540, SessKind::Call, "开市前"}, {540, 995, SessKind::Trade, "日盘"}, {1010, 1020, SessKind::Call, "夜盘前"}, {1020, 1755, SessKind::Trade, "夜盘"}}}},
-    {"新日经", Tz::Beijing, false, {{{440, 450, SessKind::Call, "开市前"}, {450, 870, SessKind::Trade, "日盘"}, {885, 895, SessKind::Call, "夜盘前"}, {895, 1755, SessKind::Trade, "夜盘"}}}},
-    {"新矿", Tz::Beijing, false, {{{420, 430, SessKind::Call, "开市前"}, {430, 1200, SessKind::Trade, "日盘"}, {1205, 1215, SessKind::Call, "夜盘前"}, {1215, 1755, SessKind::Trade, "夜盘"}}}},
+     {{{525, 555, SessionKind::Call, "开市前"},
+       {555, 720, SessionKind::Trade, "日盘"},
+       {720, 780, SessionKind::Rest, "午休"},
+       {780, 990, SessionKind::Trade, "日盘"},
+       {1020, 1035, SessionKind::Call, "夜盘前"},
+       {1035, 1620, SessionKind::Trade, "夜盘"}}}},
+    {"新A50", Tz::Beijing, false, {{{520, 540, SessionKind::Call, "开市前"}, {540, 995, SessionKind::Trade, "日盘"}, {1010, 1020, SessionKind::Call, "夜盘前"}, {1020, 1755, SessionKind::Trade, "夜盘"}}}},
+    {"新日经", Tz::Beijing, false, {{{440, 450, SessionKind::Call, "开市前"}, {450, 870, SessionKind::Trade, "日盘"}, {885, 895, SessionKind::Call, "夜盘前"}, {895, 1755, SessionKind::Trade, "夜盘"}}}},
+    {"新矿", Tz::Beijing, false, {{{420, 430, SessionKind::Call, "开市前"}, {430, 1200, SessionKind::Trade, "日盘"}, {1205, 1215, SessionKind::Call, "夜盘前"}, {1215, 1755, SessionKind::Trade, "夜盘"}}}},
     {"马棕",
      Tz::Beijing,
      false,
-     {{{615, 630, SessKind::Call, "开市前"},
-       {630, 750, SessKind::Trade, "上午"},
-       {750, 870, SessKind::Rest, "午休"},
-       {870, 1080, SessKind::Trade, "下午"},
-       {1245, 1260, SessKind::Call, "夜盘前"},
-       {1260, 1410, SessKind::Trade, "夜盘"}}}},
+     {{{615, 630, SessionKind::Call, "开市前"},
+       {630, 750, SessionKind::Trade, "上午"},
+       {750, 870, SessionKind::Rest, "午休"},
+       {870, 1080, SessionKind::Trade, "下午"},
+       {1245, 1260, SessionKind::Call, "夜盘前"},
+       {1260, 1410, SessionKind::Trade, "夜盘"}}}},
     {"大阪胶",
      Tz::Tokyo,
      false,
-     {{{480, 540, SessKind::Call, "开盘竞价"},
-       {540, 940, SessKind::Trade, "日盘"},
-       {940, 945, SessKind::Call, "收盘竞价"},
-       {1005, 1020, SessKind::Call, "夜盘竞价"},
-       {1020, 1135, SessKind::Trade, "夜盘"},
-       {1135, 1140, SessKind::Call, "收盘竞价"}}}},
-    {"数字币", Tz::Beijing, false, {{{480, 1920, SessKind::Trade, "全天", kAllDays}}}},
+     {{{480, 540, SessionKind::Call, "开盘竞价"},
+       {540, 940, SessionKind::Trade, "日盘"},
+       {940, 945, SessionKind::Call, "收盘竞价"},
+       {1005, 1020, SessionKind::Call, "夜盘竞价"},
+       {1020, 1135, SessionKind::Trade, "夜盘"},
+       {1135, 1140, SessionKind::Call, "收盘竞价"}}}},
+    {"数字币", Tz::Beijing, false, {{{480, 1920, SessionKind::Trade, "全天", kAllDays}}}},
 };
 inline constexpr int kSessionCount = static_cast<int>(std::size(kSessions));
 static_assert(kSessionCount == static_cast<int>(SessionId::Coin) + 1, "kSessions 行序须同 SessionId");
 constexpr const SessionDef &session_def(SessionId x) { return kSessions[static_cast<size_t>(x)]; }
 // 时段 x 有夜盘段
 constexpr bool session_night(SessionId x) {
-  for (const SessSeg &g : session_def(x).seg)
+  for (const SessionSeg &g : session_def(x).seg)
     if (g.night)
       return true;
   return false;
@@ -223,7 +223,7 @@ void session_each(SessionId x, double w0, double w1, bool week, F &&f) {
     const base::Ymd D = base::from_days(std::chrono::sys_days(std::chrono::days(n)));
     const int wd = base::weekday_of(D), sh = tz_shift(s.tz, D);
     const int dst = tz_shift(Tz::NewYork, D) == tz_def(Tz::NewYork).shift ? 0 : 60; // 美国夏令提前的分
-    for (const SessSeg &g : s.seg) {
+    for (const SessionSeg &g : s.seg) {
       if (g.a == g.b)
         break;
       if (week && !(g.days >> wd & 1))
@@ -239,8 +239,8 @@ void session_each(SessionId x, double w0, double w1, bool week, F &&f) {
 inline std::bitset<1440> session_open(SessionId x, base::Ymd d) {
   std::bitset<1440> o;
   const double base = static_cast<double>(base::to_days(d).time_since_epoch().count()) * 1440;
-  session_each(x, base, base + 1440, true, [&](const SessSeg &g, double a, double b, int) {
-    if (g.kind == SessKind::Call || g.kind == SessKind::Trade)
+  session_each(x, base, base + 1440, true, [&](const SessionSeg &g, double a, double b, int) {
+    if (g.kind == SessionKind::Call || g.kind == SessionKind::Trade)
       for (long i = std::max(0L, static_cast<long>(a - base)); i < std::min(1440L, static_cast<long>(b - base)); ++i)
         o.set(static_cast<size_t>(i));
   });

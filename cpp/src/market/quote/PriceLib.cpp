@@ -378,7 +378,7 @@ std::shared_ptr<const Seg> first_day(Kind s, const disk::Key &lib, base::Ymd d, 
 } // namespace
 
 int PriceLib::threads() {
-  const base::MemoryUsage mu = base::memory_usage();
+  const base::MemUsage mu = base::mem_usage();
   const size_t n = (mu.total_bytes - mu.used_bytes) / 2 / kThreadBytes;
   return static_cast<int>(std::clamp<size_t>(n, 1, static_cast<size_t>(base::exec::hw())));
 }
@@ -622,7 +622,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     b.keep = pk != nullptr;
   // 一批的整块数 G: 核多于一块的日数时多块同批 (各日任务够分给全部线程); 两批的块件至多占此刻可用内存的一半 (映像按行表满估, 连篮子件)
   const size_t G = [&] {
-    const base::MemoryUsage mu = base::memory_usage();
+    const base::MemUsage mu = base::mem_usage();
     const size_t est = kB * (A + NB) * (sizeof(DayRec) + sizeof(Packed));
     return std::clamp<size_t>((T + kB - 1) / kB, 1, std::max<size_t>(1, (mu.total_bytes - mu.used_bytes) / 4 / est));
   }();
@@ -865,7 +865,7 @@ bool PriceLib::fill(const data::fundamental::Catalog &cat, const std::vector<bas
     for (size_t a = 0; a < N; ++a)
       ids.add(data::fundamental::asset_axis().code(a));
     // 基本面段要算的日的日根: bar1d 行 [日 − keep][全局 id] (无行 → 收 0)
-    std::vector<Candle> px(F > keep ? (F - keep) * N : 0);
+    std::vector<Candle> price(F > keep ? (F - keep) * N : 0);
     if (F > keep) {
       data::fundamental::Scratch xs;
       const std::span<const base::Ymd> fs = std::span(tail).subspan(keep, F - keep);
@@ -874,7 +874,7 @@ bool PriceLib::fill(const data::fundamental::Catalog &cat, const std::vector<bas
           continue;
         each_daily(xs, sh, ids, [&](uint32_t a, const Candle &c) {
           if (const size_t k = base::index(fs, c.date); k < fs.size())
-            px[k * N + a] = c;
+            price[k * N + a] = c;
         });
       }
     }
@@ -892,7 +892,7 @@ bool PriceLib::fill(const data::fundamental::Catalog &cat, const std::vector<bas
         TailWork &w = *works[static_cast<size_t>(j)];
         if (k < F) {
           w.bd.load(cat, ids, w.xs, tail[k]);
-          w.b.put_stocks(FundDay{tail[k], std::span<const Candle>(px.data() + (k - keep) * N, N), w.bd});
+          w.b.put_stocks(FundDay{tail[k], std::span<const Candle>(price.data() + (k - keep) * N, N), w.bd});
         } else {
           archived_day(tail[k], N, w.spx, w.sbars);
           w.b.put_stocks(SinaDay{tail[k], w.spx, w.sbars});
@@ -989,7 +989,7 @@ bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint
     size_t q0, q1, i0, i1;
   };
   const size_t want = [&] {
-    const base::MemoryUsage mu = base::memory_usage();
+    const base::MemUsage mu = base::mem_usage();
     const size_t est = std::max<size_t>(NF, 1) * (sizeof(DayRec) + sizeof(Packed));
     return std::clamp<size_t>(T, 1, std::max<size_t>(1, (mu.total_bytes - mu.used_bytes) / 4 / est));
   }();
@@ -1186,7 +1186,7 @@ bool PriceLib::run(PriceRequest &req) {
   const features::pool::AllBar ab = features::pool::all_bar("行情历史由 all.bar 特征库合成");
   if (!ab.lack.empty()) {
     to(Step::Idle);
-    if (!result || result->lack != ab.lack)
+    if (!res || res->lack != ab.lack)
       post(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
     return true;
   }
@@ -1256,7 +1256,7 @@ void PriceLib::offer() {
         t->list[j] = std::move(s);
     bt = std::move(t);
   }
-  const PriceView *o = result && result->lack.empty() && result->stamp == at_ ? result.get() : nullptr;
+  const PriceView *o = res && res->lack.empty() && res->stamp == at_ ? res.get() : nullptr;
   const bool same_stocks = o && o->tape[kStock]->keys == st->keys && o->tape[kStock]->list == st->list;
   const bool same_baskets = o && o->tape[kBasket]->list == bt->list;
   v->tape[kStock] = same_stocks ? o->tape[kStock] : std::move(st);

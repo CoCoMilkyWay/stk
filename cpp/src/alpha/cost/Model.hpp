@@ -13,7 +13,7 @@
 //   列 / 输入 / 暴露同按两半切 (暴露的半界 kExpoAt) → 线性预测子 x·θ = 日半 (Day: 一资产一日一份) + 行半 (逐格)
 //   预测: 暴露缩尾到拟合样本分位 (外推不出 exp 的爆值); h / e 各封顶 kCap; 总成本沿金额取累计最大 (成本随 Q 不降);
 //     两个出口: 全网格曲线 curve (训练留出评估 / 可视化; 网格间按 ln Q 线性插值, 网格外取端点) ⇄
-//               冲击金额段格点 impact (因子评估装载; rule/Label.hpp AmtId 恰在网格上, 累计最大只算到末段所在档)
+//               冲击金额段格点 impact (因子评估装载; rule/Label.hpp AmountId 恰在网格上, 累计最大只算到末段所在档)
 //   落盘 output/alpha/cost.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 均值 / 分布 / 实测关系 / 金额网格各档的实测 · 模型成本分布 (可视化) + 留出年成绩
 // ============================================================================
 
@@ -34,7 +34,7 @@
 namespace alpha::cost {
 
 inline constexpr int kWan[] = {1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 500}; // 金额网格 (万元)
-inline constexpr int kAmts = static_cast<int>(std::size(kWan));
+inline constexpr int kAmounts = static_cast<int>(std::size(kWan));
 inline constexpr double kTick = 0.01; // A 股最小价位 (元)
 inline constexpr double kCap = 0.02;  // h / e 封顶 (比例)
 
@@ -108,8 +108,8 @@ inline constexpr bool kWinsor[kExpos] = {false, true, true, true, true, true, tr
 using Expos = std::array<double, kExpos>;
 
 // 式: 0 = 价差 (n − 1), form(s, k) = 侧 s 金额档 k 的走簿
-inline constexpr int kForms = 1 + rule::kSideCount * kAmts;
-constexpr int form(int s, int k) { return 1 + s * kAmts + k; }
+inline constexpr int kForms = 1 + rule::kSideCount * kAmounts;
+constexpr int form(int s, int k) { return 1 + s * kAmounts + k; }
 
 // 输入的取值分位 (训练样本): 可视化的取值范围 (首末) 与基点 (中位); 金额网格各档的实测 / 模型成本同一组分位
 inline constexpr double kQs[] = {0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99};
@@ -139,28 +139,28 @@ struct Day {
 // 一格的成本曲线: 半价差 + 两侧各档的总成本 (比例; 已封顶, 沿金额累计最大)
 struct Curve {
   double h = 0;
-  double c[rule::kSideCount][kAmts] = {};
+  double c[rule::kSideCount][kAmounts] = {};
   double at(rule::Side s, double amount) const; // 吃 amount 元: ln Q 线性插值, 网格外取端点
 };
-// 冲击金额段 AmtId 在网格上的档
-inline constexpr auto kAmtGrid = [] {
+// 冲击金额段 AmountId 在网格上的档
+inline constexpr auto kAmountGrid = [] {
   std::array<int, rule::kAmtCount> g{};
   for (int a = 0; a < rule::kAmtCount; ++a) {
     g[a] = -1;
-    for (int k = 0; k < kAmts; ++k)
-      g[a] = kWan[k] == rule::kAmtWan[a] ? k : g[a];
+    for (int k = 0; k < kAmounts; ++k)
+      g[a] = kWan[k] == rule::kAmountWan[a] ? k : g[a];
   }
   return g;
 }();
-static_assert(std::ranges::none_of(kAmtGrid, [](int k) { return k < 0; }), "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
-// 一格在各冲击金额段的两侧总成本 (= 曲线在 kAmtWan 处的格点)
+static_assert(std::ranges::none_of(kAmountGrid, [](int k) { return k < 0; }), "冲击金额段 LABEL_AMTS 须都在成本网格 kWan 上");
+// 一格在各冲击金额段的两侧总成本 (= 曲线在 kAmountWan 处的格点)
 using Impact = std::array<std::array<double, rule::kSideCount>, rule::kAmtCount>;
 
 // 一维 (输入) 的实测关系 (训练样本; 可视化): 按输入分布的格 (hist_edge) 分箱的各侧各金额档的成本均值 (比例; 空格 NaN):
 //   实测 ⇄ 模型 (同一批观测的逐条预测; 与实测对等, 其余维随样本, 可直接看校准)
 struct Rel {
-  double act[rule::kSideCount][kAmts][kHistBins] = {};
-  double fit[rule::kSideCount][kAmts][kHistBins] = {};
+  double act[rule::kSideCount][kAmounts][kHistBins] = {};
+  double fit[rule::kSideCount][kAmounts][kHistBins] = {};
 };
 
 struct Model {
@@ -175,8 +175,8 @@ struct Model {
   double hist[kInputs][kHistBins] = {}; // 输入分布 (hist_edge 的格; 和 = 1)
   Rel rel[kInputs];                     // 各输入的实测关系
   // 金额网格各档的成本分布 (比例; 训练样本全部观测): 实测 ⇄ 模型 (逐条观测的预测) 各一份均值 + 分位 (kQs)
-  double amt_act[rule::kSideCount][kAmts] = {}, amt_fit[rule::kSideCount][kAmts] = {};
-  double amt_q[rule::kSideCount][kAmts][kNQ] = {}, amt_fq[rule::kSideCount][kAmts][kNQ] = {};
+  double amount_act[rule::kSideCount][kAmounts] = {}, amount_fit[rule::kSideCount][kAmounts] = {};
+  double amount_q[rule::kSideCount][kAmounts][kNQ] = {}, amount_fq[rule::kSideCount][kAmounts][kNQ] = {};
   // 训练样本 ⇄ 留出年 (拟合用之前各年: 各侧各档 R² / MAE 的均值; 对照 = 固定千 1 的 MAE); 与 cost.json 的 sample ⇄ test 两节同形
   struct Sample {
     int days = 0;
@@ -199,8 +199,8 @@ struct Model {
 std::optional<Model> load(); // 无件 / 形状对不上 (暴露表 / 金额网格 / 分布格数 / 分位表 / 实测关系的字段改过, 或缺形状键) → 无
 void save(const Model &m);
 // 盘上当前的模型 (件的有无 / 写时刻变即重读; 训练落盘后下一次取即新); 无件 / 读不成 → 空
-std::shared_ptr<const Model> current();
+std::shared_ptr<const Model> cur();
 // 当前模型的代号 (件每变一次 +1; 进程内): 依成本模型的缓存 / 结果把它放进键, 重训即失效
-uint64_t current_gen();
+uint64_t cur_gen();
 
 } // namespace alpha::cost

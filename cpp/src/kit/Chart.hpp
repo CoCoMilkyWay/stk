@@ -52,8 +52,8 @@ inline void draw_end_tags(std::vector<EndTag> &tags, float scale, float right, f
   for (size_t i = tags.size(); i-- > 0;)
     tags[i].at.y = std::min(tags[i].at.y, i + 1 < tags.size() ? tags[i + 1].at.y - fs : bottom - 0.5f * fs);
   for (const EndTag &t : tags) {
-    const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, t.text.c_str());
-    dl->AddText(font, fs, ImVec2(std::min(t.at.x + kTagGap + off, right - sz.x), t.at.y - 0.5f * sz.y), t.col, t.text.c_str());
+    const ImVec2 size = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, t.text.c_str());
+    dl->AddText(font, fs, ImVec2(std::min(t.at.x + kTagGap + off, right - size.x), t.at.y - 0.5f * size.y), t.col, t.text.c_str());
   }
   ImPlot::PopPlotClipRect();
 }
@@ -92,8 +92,8 @@ inline void draw_now_cross(const NowCross &c, float scale, float right) {
   dash(dl, ImVec2(pos.x, py), ImVec2(pos.x + psz.x, py), c.col);
   dash(dl, ImVec2(px, top), ImVec2(px, bottom), c.col);
   const auto label = [&](const std::string &s, float x, float y) { // (x, y) = 底框左上角
-    const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.f, s.c_str());
-    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + sz.x + 2 * kCrossPad.x, y + sz.y + 2 * kCrossPad.y), c.col);
+    const ImVec2 size = font->CalcTextSizeA(fs, FLT_MAX, 0.f, s.c_str());
+    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + size.x + 2 * kCrossPad.x, y + size.y + 2 * kCrossPad.y), c.col);
     dl->AddText(font, fs, ImVec2(x + kCrossPad.x, y + kCrossPad.y), ink, s.c_str());
   };
   const float bw = now_cross_width(c, scale), bh = fs + 2 * kCrossPad.y;
@@ -156,9 +156,9 @@ void plot_candles(const char *id, std::span<const double> xs, double half, const
 
 // 当前图正中的灰字 (等数据 / 选中提示; 只经绘制列表画, 不动光标)
 inline void plot_hint(const char *s) {
-  const ImVec2 p = ImPlot::GetPlotPos(), sz = ImPlot::GetPlotSize(), t = ImGui::CalcTextSize(s);
+  const ImVec2 p = ImPlot::GetPlotPos(), size = ImPlot::GetPlotSize(), t = ImGui::CalcTextSize(s);
   ImPlot::PushPlotClipRect();
-  ImPlot::GetPlotDrawList()->AddText(ImVec2(p.x + 0.5f * (sz.x - t.x), p.y + 0.5f * (sz.y - t.y)), ImGui::GetColorU32(ImGuiCol_TextDisabled), s);
+  ImPlot::GetPlotDrawList()->AddText(ImVec2(p.x + 0.5f * (size.x - t.x), p.y + 0.5f * (size.y - t.y)), ImGui::GetColorU32(ImGuiCol_TextDisabled), s);
   ImPlot::PopPlotClipRect();
 }
 
@@ -211,12 +211,12 @@ inline constexpr ImPlotAxisFlags kAxisThin = ImPlotAxisFlags_NoLabel;
 inline constexpr float kCardTint = 0.035f, kBorderAlpha = 0.25f, kThinFont = 0.8f;
 struct ThinPlot {
   ThinPlot() {
-    const ImVec4 txt = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2.0f, 1.0f));
     ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2.0f, 1.0f));
     ImPlot::PushStyleVar(ImPlotStyleVar_PlotBorderSize, 1.0f);
     ImPlot::PushStyleColor(ImPlotCol_PlotBg, ImVec4(1, 1, 1, kCardTint));
-    ImPlot::PushStyleColor(ImPlotCol_PlotBorder, ImVec4(txt.x, txt.y, txt.z, kBorderAlpha));
+    ImPlot::PushStyleColor(ImPlotCol_PlotBorder, ImVec4(text.x, text.y, text.z, kBorderAlpha));
   }
   ~ThinPlot() {
     ImPlot::PopStyleColor(2);

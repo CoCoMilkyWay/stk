@@ -63,9 +63,9 @@ disk::Key lib_key(LibId id) { return {.pool = pool_def(lib_pool(id)).name, .tier
 
 std::string lib_dir(LibId id) { return disk::path(disk::Lib, lib_key(id)).string(); }
 
-std::string lib_day_file(LibId id, base::Ymd d, size_t lvl) {
+std::string lib_day_file(LibId id, base::Ymd d, size_t level) {
   disk::Key k = lib_key(id);
-  k.lvl = level_name(lvl);
+  k.lvl = level_name(level);
   k.date = d;
   return disk::path(disk::LibDayFile, k).string();
 }
@@ -132,9 +132,9 @@ Lib load_lib(LibId id) {
 void save_lib(const Lib &lib) {
   assert(lib.ready() && !lib.dates.empty() && "空库不落清单");
   Manifest m{.tier = tier_name(lib.tier()), .dates = lib.dates, .codes = codes_of(lib.axis.ids), .outside = codes_of(lib.outside)};
-  for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
-    if (has_level(lib.tier(), lvl)) {
-      const LevelInfo &L = level_info(lib.tier(), lvl);
+  for (size_t level = 0; level < kLevelCount; ++level)
+    if (has_level(lib.tier(), level)) {
+      const LevelInfo &L = level_info(lib.tier(), level);
       LevelDoc &d = m.levels[L.level_name];
       d.fingerprint = L.fingerprint;
       for (size_t f = 0; f < L.n_fields; ++f)

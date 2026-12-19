@@ -47,7 +47,7 @@ public:
   static size_t rows_at(int sec);
 
   // 库 lib 到今天 today 之间的临时整日: 库末日之后、today 之前的交易日 (升序)
-  static std::vector<base::Ymd> temp_days(const store::Lib &lib, base::Ymd today);
+  static std::vector<base::Ymd> tmp_days(const store::Lib &lib, base::Ymd today);
   // 池 pool 的 Bar 库能否今天 (today) 实盘; 可 → 空
   static std::string why(const std::string &pool, base::Ymd today);
 
@@ -62,17 +62,17 @@ public:
   const std::vector<base::Ymd> &days() const { return days_; } // 链日: [0] = 库末日, [1, 末) = 临时整日, 末个 = 今天
   base::Ymd today() const { return days_.back(); }
   size_t A() const { return lib_.axis.size(); }
-  size_t rows() const { return n_; }                                // 已推进的 L_1min 行数
-  size_t closed(size_t lvl) const { return level_closed(lvl, n_); } // 层 lvl 今日已收的行数
-  uint64_t replays() const { return replays_; }                     // 有重放的拍数 (变了 = 今日已收行有改写)
-  pool::Temp temp() const;                                          // 临时整日 (all.bar: 下游子池选股的源行)
+  size_t rows() const { return n_; }                                    // 已推进的 L_1min 行数
+  size_t closed(size_t level) const { return level_closed(level, n_); } // 层 level 今日已收的行数
+  uint64_t replays() const { return replays_; }                         // 有重放的拍数 (变了 = 今日已收行有改写)
+  pool::Tmp tmp() const;                                                // 临时整日 (all.bar: 下游子池选股的源行)
   // 此刻状态 (公告板 features/intraday/Status.hpp 的一行): feed = 今天在推进; holes = 池内当日有缺口的只
   status::State state(bool feed, size_t holes) const;
 
   // src = 今日 [A][255] 分钟根 (本库 A 轴; 与上一拍的源交换: 换回的作下一拍的缓冲); 推进到 L_1min 行 n (不含, ≤ kRows; 不足已推进 = 只核对)
   void feed(bar::Bar1mDay &src, size_t n);
-  // 链日 i 层 lvl 行 t 列 f 的全轴 A 格 (今天: 行须 < 该层已收行数)
-  const feature_storage_t *col(size_t lvl, size_t t, size_t f, size_t i) const;
+  // 链日 i 层 level 行 t 列 f 的全轴 A 格 (今天: 行须 < 该层已收行数)
+  const FeatureFloat *col(size_t level, size_t t, size_t f, size_t i) const;
   // 此刻可成交码 [A] (可买 1 | 可卖 2, 同 lb_entry_ok 的码): Tradable 最细层 L_5min 末收行 (尚无 = 前一链日末行); 无值 = 0
   void tradable(std::vector<uint8_t> &out) const;
   // 盘后对拍: 正式库落了的链日 (bar1m 同步后续算) → 逐层逐列比 (临时整日全部行 / 今天已收的行; f16 逐位, NaN 同 NaN), 一日一节 Markdown; 都未落 → 空
@@ -91,7 +91,7 @@ private:
   using Day = store::Handle<bar::Tier>;
 
   // CS 一侧 (intraday/BarCs.cpp, FAST): 建 (成员: 临时整日 + 今天) / 开一日 (写 cs_valid) / 截面一拍 / 收一日
-  static Cs *cs_open(const store::Lib &lib, const fund::Panel &fund, std::span<const base::Ymd> days, const pool::Temp *up);
+  static Cs *cs_open(const store::Lib &lib, const fund::Panel &fund, std::span<const base::Ymd> days, const pool::Tmp *up);
   static void cs_begin(Cs &cs, const Day &day, const Day &prev, base::Ymd d, base::Ymd p);
   static void cs_beat(Cs &cs, size_t t);
   static void cs_end(Cs &cs);

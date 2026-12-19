@@ -8,7 +8,7 @@
 //   重放 (无特征侧) replay(帧, 资产, 所, upto, took): 每笔进簿前 upto(该笔时刻) 结算早于它的时刻 (此刻簿 = 前面各笔之后), 进簿后 took(该笔);
 //     走完再 upto(kEnd) 收尾 (簿 = 收盘态), 末了解绑. upto 返回 false = 中止 (不收尾); replay 返回是否走完
 //     订单流 (OrderFlowService Sec) / Agent 看盘口 (view_book) / 成本模型目标样本 (alpha/cost/Sample.cpp) 同一条
-//   读簿: 节流盘口 book() (LOB_Feature: 近端 N 档 quote_px / quote_amt + 竞价预撮合, 与特征同相位, depth_updated 即刷新)
+//   读簿: 节流盘口 book() (LobFeature: 近端 N 档 quote_price / quote_amount + 竞价预撮合, 与特征同相位, depth_updated 即刷新)
 //     ⇄ 全簿 lob.walk_levels (净量剖面) / lob.walk_sides (两侧挂单)
 // =============================================================================
 #include "data/orders/Day.hpp"
@@ -25,7 +25,7 @@ class Replay {
 public:
   static constexpr int kEnd = INT_MAX; // 收尾时刻 (晚于任何当日秒)
 
-  Replay() : lob(data::orders::kLobOrderCapacity) {}
+  Replay() : lob(data::orders::kLobOrderCap) {}
   Replay(const Replay &) = delete;
   Replay &operator=(const Replay &) = delete;
 
@@ -52,7 +52,7 @@ public:
     return done;
   }
 
-  const LOB_Feature &book() const { return sink_.lob; }
+  const LobFeature &book() const { return sink_.lob; }
 
   LimitOrderBook lob;
 

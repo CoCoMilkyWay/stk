@@ -178,10 +178,10 @@ void row_tooltip(const app::OperatorRow &r) {
 
 } // namespace
 
-int render_tab_operators(app::OperatorsService &svc, TabOperatorsState &ui) {
+int render_tab_operators(app::OperatorsService &service, TabOperatorsState &ui) {
   int action = 0;
-  const base::Phase st = svc.phase.load(std::memory_order_acquire);
-  const bool running = svc.busy();
+  const base::Phase st = service.phase.load(std::memory_order_acquire);
+  const bool running = service.busy();
 
   // ==========================================================================
   // 1. 张量 [times × assets] + 运行 / 停止 + 进度
@@ -240,8 +240,8 @@ int render_tab_operators(app::OperatorsService &svc, TabOperatorsState &ui) {
     ImGui::EndDisabled();
 
   ImGui::SameLine(0, kit::em(1.0f));
-  const int done = static_cast<int>(svc.done.load(std::memory_order_relaxed)), total = static_cast<int>(svc.total.load(std::memory_order_relaxed)),
-            failed = svc.failed();
+  const int done = static_cast<int>(service.done.load(std::memory_order_relaxed)), total = static_cast<int>(service.total.load(std::memory_order_relaxed)),
+            failed = service.failed();
   switch (st) {
   case base::Phase::Idle:
   case base::Phase::Scanning:
@@ -275,10 +275,10 @@ int render_tab_operators(app::OperatorsService &svc, TabOperatorsState &ui) {
   app::OperatorsRequest cur;
   bool from_json = false;
   {
-    std::lock_guard<std::mutex> lock(svc.mutex);
-    s_rows = svc.rows;
-    cur = svc.current;
-    from_json = svc.from_json;
+    std::lock_guard<std::mutex> lock(service.mutex);
+    s_rows = service.rows;
+    cur = service.cur;
+    from_json = service.from_json;
   }
   const int n = static_cast<int>(s_rows.size());
   const auto count_A = [&](factor::A a) {
@@ -301,7 +301,7 @@ int render_tab_operators(app::OperatorsService &svc, TabOperatorsState &ui) {
 
   // 列宽贴合: 发布代变了 (限速 0.5s) → 连发 2 帧 AutoAll (全行每帧都提交, 测量完整, 不必像 TabTable 那样等 clipper)
   {
-    const uint64_t ep = svc.epoch.load(std::memory_order_acquire);
+    const uint64_t ep = service.epoch.load(std::memory_order_acquire);
     const double now = ImGui::GetTime();
     if (ui.fit_epoch != ep && (now - ui.fit_last_time >= 0.5 || !running)) {
       ui.fit_epoch = ep;
@@ -572,27 +572,27 @@ nlohmann::ordered_json diff_json(const factor::check::Diff &d) {
 
 } // namespace
 
-void save_operator_table_json(app::OperatorsService &svc) {
+void save_operator_table_json(app::OperatorsService &service) {
   using json = nlohmann::json;
 
   std::ostringstream file;
   {
 
-    std::lock_guard<std::mutex> lock(svc.mutex);
-    const app::OperatorsRequest &cur = svc.current;
+    std::lock_guard<std::mutex> lock(service.mutex);
+    const app::OperatorsRequest &cur = service.cur;
     const char *gname = factor::gpu::device_name();
     file << "{\n";
     file << " \"tensor\": {\"times\": " << cur.times << ", \"assets\": " << cur.A << "},\n";
     file << " \"gpu\": " << (gname ? json(gname).dump() : "false") << ",\n";
-    file << " \"status\": " << json(phase_name(svc.phase.load())).dump() << ", \"done\": " << svc.done.load()
-         << ", \"total\": " << svc.total.load() << ", \"failed\": " << svc.failed() << ",\n";
+    file << " \"status\": " << json(phase_name(service.phase.load())).dump() << ", \"done\": " << service.done.load()
+         << ", \"total\": " << service.total.load() << ", \"failed\": " << service.failed() << ",\n";
     file << " \"tol\": {\"cpu_chk\": \"cpu 对 golden (OpTable 行 = stream; Search = Stat CPU + 分块 ≡ 整块; Stat 无): |Δ| ≤ 1e-5 + 1e-4·max(|a|,|b|), mask / 计数逐位相等\","
             " \"gpu_chk\": \"gpu 对 cpu: OpTable 行 |Δ| ≤ 1e-3 + 1e-3·max (CsNormRank / 三四阶矩单独放宽); 评估算子 |Δ| ≤ 1e-5 + 1e-4·max\"},\n";
 
     file << " \"rows\": [\n";
-    const size_t n = svc.rows.size();
+    const size_t n = service.rows.size();
     for (size_t i = 0; i < n; ++i) {
-      const app::OperatorRow &r = svc.rows[i];
+      const app::OperatorRow &r = service.rows[i];
       // 键序 = 表格列序 (operand 落原始模板, 占位符 ⟨d⟩⟨k⟩⟨k2⟩⟨h⟩⟨w⟩; 实际值在 params 键, w 拆成 w1..)
       nlohmann::ordered_json j;
       j["idx"] = i;
@@ -720,8 +720,8 @@ bool load_row(const nlohmann::json &j, app::OperatorRow &dst) {
 
 } // namespace
 
-bool load_operator_table_json(app::OperatorsService &svc, TabOperatorsState &ui) {
-  assert(svc.phase.load() == base::Phase::Idle && "载入只在进页第一帧 (一轮都没跑过) 做");
+bool load_operator_table_json(app::OperatorsService &service, TabOperatorsState &ui) {
+  assert(service.phase.load() == base::Phase::Idle && "载入只在进页第一帧 (一轮都没跑过) 做");
   if (!disk::exists(disk::RunOperators))
     return false; // 没落过盘: 无文件可删, 调用方直接起算一轮
   const std::string file = disk::read(disk::RunOperators);
@@ -736,7 +736,7 @@ bool load_operator_table_json(app::OperatorsService &svc, TabOperatorsState &ui)
     if (!disk::json_str_is(j, "status", "done")) // cancelled / running 的半截快照不吃
       return false;
     int total = 0, done = 0;
-    if (!disk::json_int(j, "total", total) || !disk::json_int(j, "done", done) || total != static_cast<int>(svc.rows.size()) || done != total)
+    if (!disk::json_int(j, "total", total) || !disk::json_int(j, "done", done) || total != static_cast<int>(service.rows.size()) || done != total)
       return false;
     const auto tit = j.find("tensor");
     if (tit == j.end() || !tit->is_object() || !disk::json_int(*tit, "times", req.times) || !disk::json_int(*tit, "assets", req.A))
@@ -744,9 +744,9 @@ bool load_operator_table_json(app::OperatorsService &svc, TabOperatorsState &ui)
     if (req.times < 2 * factor::kSegMax || req.times % factor::kSegMax != 0 || req.A < 2) // request 的前置条件
       return false;
     const auto rit = j.find("rows");
-    if (rit == j.end() || !rit->is_array() || rit->size() != svc.rows.size())
+    if (rit == j.end() || !rit->is_array() || rit->size() != service.rows.size())
       return false;
-    snap = svc.rows; // 静态列 + 构造期默认参数原样带过去, load_row 只改动态列
+    snap = service.rows; // 静态列 + 构造期默认参数原样带过去, load_row 只改动态列
     for (size_t i = 0; i < snap.size(); ++i)
       if (!load_row((*rit)[i], snap[i]))
         return false;
@@ -759,7 +759,7 @@ bool load_operator_table_json(app::OperatorsService &svc, TabOperatorsState &ui)
     disk::remove(disk::RunOperators); // 不完整 / 与当前 OpTable 不一致: 删掉, 调用方重算后落新的
     return false;
   }
-  svc.adopt_snapshot(req, std::move(snap), failed);
+  service.adopt_snapshot(req, std::move(snap), failed);
   ui.req.times = req.times, ui.req.A = req.A; // 页面参数跟上快照 (Run 默认按同一形状重跑)
   return true;
 }

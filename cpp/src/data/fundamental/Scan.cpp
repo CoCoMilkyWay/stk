@@ -20,7 +20,7 @@ void line(const char *level, const Spec &s, At at, std::string_view what) {
 
 } // namespace
 
-void error(const Spec &s, At at, std::string_view what) {
+void err(const Spec &s, At at, std::string_view what) {
   assert(from<Bq>(s) && "fund: 读侧检查只查 Bq 表");
   line("error", s, at, what);
   assert(false && "fund: 基本面读侧检查失败 (见上一行 [fund] error)");
@@ -30,7 +30,7 @@ const Shard &need(const Catalog &cat, const Spec &s) {
   assert(s.shape == Shape::Meta && "need: 只取 Meta 分片");
   const Shard *sh = cat.find(s.name, 0);
   if (!sh)
-    error(s, {}, "_meta 分片缺失 (基本面未同步?)");
+    err(s, {}, "_meta 分片缺失 (基本面未同步?)");
   return *sh;
 }
 

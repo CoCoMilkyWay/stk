@@ -21,8 +21,8 @@ inline constexpr int kFutBars = 1440; // 外盘分钟 K 按条数取的族 (外�
 inline constexpr const char *kQuoteHost = "hq.sinajs.cn";              // 批量快照 /list= (A 股 / 外盘同一处)
 inline constexpr const char *kBarHost = "quotes.sina.cn";              // A 股 1 分钟 K / 日 K getKLineData
 inline constexpr const char *kReferer = "https://finance.sina.com.cn"; // 明文 GET 须带 Referer
-inline constexpr int kTimeoutSeconds = 5;                              // 一次请求的限时 (base/Http)
-inline constexpr int kDailyTimeoutSeconds = 60;                        // 日 K 全史的回包大 (数百 KB, 新浪吐得慢): 单独放宽
+inline constexpr int kTimeoutSecs = 5;                                 // 一次请求的限时 (base/Http)
+inline constexpr int kDailyTimeoutSecs = 60;                           // 日 K 全史的回包大 (数百 KB, 新浪吐得慢): 单独放宽
 
 // 一只的实时快照 (hq.sinajs.cn 一行; 名称 GBK 不取)
 //   价 [元], 0 = 未开盘 / 停牌; 量 [股]、额 [元] 为当日累计; 盘口 0 = 空档
@@ -34,7 +34,7 @@ struct Quote {
   float open = 0, last_close = 0, price = 0, high = 0, low = 0;
   double volume = 0, amount = 0;
   float bid[kLevels] = {}, ask[kLevels] = {};
-  double bid_vol[kLevels] = {}, ask_vol[kLevels] = {};
+  double bid_volume[kLevels] = {}, ask_volume[kLevels] = {};
 };
 
 // 1 分钟 K 一根 (quotes.sina.cn getKLineData, scale=1): 标号 = bar 结束分钟 (09:31 … 11:30, 13:01 … 15:00),
@@ -89,7 +89,7 @@ protected:
 // 新浪行情 HTTP 客户端 — 与 bigquant / tushare::Client 对仗: 纯传输, 不知资产轴与缓存.
 //   一个对象 = 一条 base::http::Conn (单线程用; 并发 = 每线程一个对象), 要 gzip (批量快照 99K→29K、240 根分钟线 30K→5K).
 //   给了 Relay (只批量快照 quotes / ticks) = 构造即登记为一个请求方, 每次请求先向它取出口 (代理 / 直连), 结局报给它 (200 待回包解析: 认得才报 Ok); 否则一律直连.
-//   一次调用 = 一试 (≤ kTimeoutSeconds): 无出口 / 网络错 / 非 200 / 回包不认识 → 空 (不打印: 失败一律由调用方进状态表),
+//   一次调用 = 一试 (≤ kTimeoutSecs): 无出口 / 网络错 / 非 200 / 回包不认识 → 空 (不打印: 失败一律由调用方进状态表),
 //   不重试、不等; 再来与否、何时再来归调用方 (行情各路按节拍再来, 缺的由其补齐机制补回). 回包认得但字段不符 / 代理 407 (代理密码不对) → assert.
 class Client {
 public:
@@ -109,7 +109,7 @@ public:
   std::optional<std::vector<FutBar>> fut_daily(Fut f, std::string_view code);
 
 private:
-  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSeconds); // timeout [秒] 见 base/Http
+  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSecs); // timeout [秒] 见 base/Http
   template <class T>
   std::optional<T> judge(std::optional<T> r); // 回包解析的结局 r 报给 Relay (待判的 200: 认得 = Ok / 认不得 = Flaky), 原样返回
   static std::string list_target(const std::vector<std::string> &syms);

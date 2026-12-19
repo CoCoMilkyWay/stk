@@ -5,7 +5,7 @@
 //   落地三形 (行轴 = 评估期行 Job::rows): LandCellsP<V> (逐格 out) / LinesP (期线 out: Lines 直落, 按日切线程) / BookP (账线 bs: 账集 book_rows → BookSink).
 //   通用六探针: HoldP (逐日 Sum + 三级 + 滚动窗) ⇄ TurnP (逐日账集流水 = BookP 逐日形; 逐行形 FlowP 给组合) / BufP (调仓缓冲) / CoverP / AlphaP / IcPdfP
 //     → 评估探针组 EvalProbes<X...>::fill → EvalStat (作用域与子树 wall 由 Engine.hpp ForestPass::fill 补);
-//   全期 / 分年同一 finish: 逐日 Sum 之和 stat_of ⇄ 逐日流水之和 turn_annual (分年一律 by_year, 只在 years_of 汇成 YearStat).
+//   全期 / 分年同一 finish: 逐日 Sum 之和 stat_of ⇄ 逐日流水之和 turn_ann (分年一律 by_year, 只在 years_of 汇成 YearStat).
 #pragma once
 
 #include "alpha/engine/Load.hpp" // Block / Job / 期线 Lines
@@ -316,7 +316,7 @@ using FlowP = BookP<BookForm::Rows>;
 
 // 调仓缓冲 (stat/Book.hpp buf_members → buf_rows; 每块每持有期一趟, 全部持仓率行 × 缓冲率档同趟) → BufStat[持有期]: 各本收益和 (按评估口径: 超额 = v − 在仓比例 · mk) + 流水
 //   (都 ÷ h̄) + 日均持仓只数. 成员与实持权沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算),
-//   各链末一批的实持权 BufHeld 原样带过去 (分块 ≡ 整张量). 暂存 (成员位 in / 只数 cnt) 跨持有期 / 块复用, 末块释放
+//   各链末一批的实持权 BufHeld 原样带过去 (分块 ≡ 整张量). 暂存 (成员位 in / 只数 n) 跨持有期 / 块复用, 末块释放
 struct BufP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedRx; }
   static constexpr bool imp = true;
@@ -333,7 +333,7 @@ struct BufP : ProbeBase {
   double held[rule::kHoldCount][R][NB] = {}; // 统计开仓行的成员只数之和
   long long rows[rule::kHoldCount] = {};     // 统计开仓行数
   std::vector<uint8_t> in[R];                // 暂存: [持仓率行] 块形 [T][A] 成员位
-  std::vector<uint16_t> cnt;                 // 暂存: [行][T][档] 成员只数
+  std::vector<uint16_t> n;                   // 暂存: [行][T][档] 成员只数
   void init(const Job &j) {
     bands = j.n.bands;
     for (int i = 0; i < j.hd().n; ++i) {
@@ -357,7 +357,7 @@ struct BufP : ProbeBase {
       for (int t = s.t_lo; t < s.t_hi(); ++t)
         rows[hi] += hd.opens(t);
       uint8_t *ip[R];
-      cnt.assign(static_cast<size_t>(R) * s.T * NB, 0);
+      n.assign(static_cast<size_t>(R) * s.T * NB, 0);
       int t0 = 0;
       for (int r = 0; r < R; ++r) {
         in[r].assign(s.n(), 0);
@@ -370,7 +370,7 @@ struct BufP : ProbeBase {
         assert(k >= 0 && (static_cast<size_t>(k) + static_cast<size_t>(t0)) * A <= cr.in.size() && "上块带来的成员位须盖住本块前带");
         std::copy_n(cr.in.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(k) * A), static_cast<size_t>(t0) * A, in[r].begin());
       }
-      st::buf_members(c.ex, s, hd, lb, c.L.eo, v.rx, t0, ip, cnt.data());
+      st::buf_members(c.ex, s, hd, lb, c.L.eo, v.rx, t0, ip, n.data());
       struct Acc {
         double ret[R][NB] = {}, n[R][NB] = {};
         rule::TurnFlow flow[R][NB];
@@ -411,7 +411,7 @@ struct BufP : ProbeBase {
     if (c.b.last) {
       for (std::vector<uint8_t> &x : in)
         std::vector<uint8_t>().swap(x);
-      std::vector<uint16_t>().swap(cnt);
+      std::vector<uint16_t>().swap(n);
     }
   }
 };
@@ -433,7 +433,7 @@ struct IcPdfP : ProbeBase {
     kll.clear();
     kll.reserve(static_cast<size_t>(j.hd().n));
     for (int i = 0; i < j.hd().n; ++i)
-      kll.emplace_back(math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution);
+      kll.emplace_back(math::distribution::kAggKllCap, math::distribution::kAggKllResolution);
     tod.reset(j.hd().n, j.seg());
     if (land)
       line.assign(static_cast<size_t>(j.hd().n) * static_cast<size_t>(rows), std::numeric_limits<float>::quiet_NaN());
@@ -470,7 +470,7 @@ struct IcPdfP : ProbeBase {
 };
 
 // 分层 / 尾部 / LS 的逐行批收益 → Realize 日净值线 (Inspect: 全部持有期 × kNavLines; agent eval_factor: 一个持有期 × kNavExcess)
-// 线 i ∈ [0, kNavLines) 在行 r 的批收益 (线序见 Table.hpp kNavLines; Row 恒绝对, 线按自己的口径经契约 grp_as / tail_as / ls_row 读); 不 ok → 0
+// 线 i ∈ [0, kNavLines) 在行 r 的批收益 (线序见 Table.hpp kNavLines; Row 恒绝对, 线按自己的口径经契约 group_as / tail_as / ls_row 读); 不 ok → 0
 inline double nav_value(const factor::stat::Row &r, int i) {
   if (!r.ok)
     return 0.0;
@@ -483,7 +483,7 @@ inline double nav_value(const factor::stat::Row &r, int i) {
   const Ret to = i < kNavLayers ? Ret::Abs : Ret::Excess;
   const int k = to == Ret::Abs ? i : i - kNavLayers;
   if (k < factor::stat::kGroups)
-    return factor::stat::grp_as(r, k, to);
+    return factor::stat::group_as(r, k, to);
   return factor::stat::tail_as(r, (k - factor::stat::kGroups) / kTails, (k - factor::stat::kGroups) % kTails, to);
 }
 // 超额线 i ∈ [0, kNavExcess) 在 kNavLines 线序里的号

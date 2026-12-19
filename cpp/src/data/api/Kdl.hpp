@@ -14,7 +14,7 @@ inline constexpr const char *kSecretKey = "0za1w356wdgc8lwwzjvrsu17h5zqcg6g";
 inline constexpr const char *kUser = "d4918651621";
 inline constexpr const char *kPass = "r2bg1z4p";
 inline constexpr const char *kHost = "dps.kdlapi.com"; // 私密代理 API (只认 https)
-inline constexpr int kTimeoutSeconds = 10;             // 一次请求的限时 (base/Http)
+inline constexpr int kTimeoutSecs = 10;                // 一次请求的限时 (base/Http)
 
 // 一次提取: 出口 "ip:port" / 自提取起可用 [s] (f_et: 该 IP 的实际时长, 不论订单是固定还是浮动时长) / 余量 [个] (-1 = 该型订单不报) /
 //   余量的口径 (daily = 今日还能提的, 包月集中提取; 否 = 整张订单还剩的, 按IP付费)

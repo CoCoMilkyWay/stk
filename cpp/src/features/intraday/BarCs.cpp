@@ -12,7 +12,7 @@ struct Bar::Cs {
   pool::Panel members;
   PerTier<store::Lib> libs;
   core::Cs<bar::Tier> core;
-  Cs(const store::Lib &lib, const fund::Panel &fund, std::span<const base::Ymd> days, const pool::Temp *up)
+  Cs(const store::Lib &lib, const fund::Panel &fund, std::span<const base::Ymd> days, const pool::Tmp *up)
       : members(pool::Panel::build(lib.id, fund, days, lib, up)), libs([&] {
           PerTier<store::Lib> l;
           l[TierId::Bar] = lib;
@@ -23,7 +23,7 @@ struct Bar::Cs {
 
 void Bar::CsDel::operator()(Cs *p) const { delete p; }
 
-Bar::Cs *Bar::cs_open(const store::Lib &lib, const fund::Panel &fund, std::span<const base::Ymd> days, const pool::Temp *up) {
+Bar::Cs *Bar::cs_open(const store::Lib &lib, const fund::Panel &fund, std::span<const base::Ymd> days, const pool::Tmp *up) {
   return new Cs(lib, fund, days, up);
 }
 

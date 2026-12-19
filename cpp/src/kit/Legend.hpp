@@ -21,12 +21,12 @@
 
 namespace kit {
 
-// 格按钮: 叠在图上 (AllowOverlap), 按下即触发; hov = 悬停
-inline bool lg_button(const ImRect &r, const char *id, bool &hov) {
+// 格按钮: 叠在图上 (AllowOverlap), 按下即触发; hover = 悬停
+inline bool lg_btn(const ImRect &r, const char *id, bool &hover) {
   bool held = false;
   const ImGuiID gid = ImGui::GetID(id);
   ImGui::KeepAliveID(gid);
-  return ImGui::ButtonBehavior(r, gid, &hov, &held, ImGuiButtonFlags_AllowOverlap | ImGuiButtonFlags_PressedOnClick);
+  return ImGui::ButtonBehavior(r, gid, &hover, &held, ImGuiButtonFlags_AllowOverlap | ImGuiButtonFlags_PressedOnClick);
 }
 // R 行 × C 列, item(r, c) = 该格的 item (nullptr = 该行无此格); 整行 / 整列 (r0 / c0 = −1 = 不限): 集合里有显示的 → 全隐, 否则全显
 template <class Item>
@@ -117,16 +117,16 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
   h.box = ImRect(o, ImVec2(x + kLgPad.x, o.y + 2.f * kLgPad.y + static_cast<float>(R + 1) * th));
   const auto y_row = [&](int r) { return h.box.Min.y + kLgPad.y + static_cast<float>(r + 1) * th; }; // r = −1 → 列头行
   const auto any = [&](int r0, int t0) { return lg_any(R, T, r0, t0, item_at); };
-  const auto hover = [&](int r, int t) { h.on = true, h.r = r, h.t = t; };
+  const auto on_hover = [&](int r, int t) { h.on = true, h.r = r, h.t = t; };
   ImGui::PushID(id);
   bool bg = false;
-  lg_button(h.box, "##bg", bg);
+  lg_btn(h.box, "##bg", bg);
   ImDrawList &dl = *ImPlot::GetPlotDrawList();
   ImPlot::PushPlotClipRect();
   dl.AddRectFilled(h.box.Min, h.box.Max, ImPlot::GetStyleColorU32(ImPlotCol_LegendBg));
   dl.AddRect(h.box.Min, h.box.Max, ImPlot::GetStyleColorU32(ImPlotCol_LegendBorder));
-  const ImU32 c_txt = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled),
-              c_hov = ImGui::GetColorU32(ImGuiCol_PlotLinesHovered);
+  const ImU32 c_text = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled),
+              c_hover = ImGui::GetColorU32(ImGuiCol_PlotLinesHovered);
   for (int c = 0; c < C; ++c) {
     const size_t k = static_cast<size_t>(c);
     const LgCol &col = cols[k];
@@ -138,14 +138,14 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
       continue;
     }
     ImGui::PushID(c);
-    bool hov = false;
-    if (lg_button(rc, "##c", hov))
+    bool hover = false;
+    if (lg_btn(rc, "##c", hover))
       lg_flip(R, T, -1, col.toggle, item_at);
     ImGui::PopID();
-    if (hov)
-      hover(-1, col.toggle);
-    lf.text(dl, at, hov ? c_hov : any(-1, col.toggle) ? c_txt
-                                                      : c_dis,
+    if (hover)
+      on_hover(-1, col.toggle);
+    lf.text(dl, at, hover ? c_hover : any(-1, col.toggle) ? c_text
+                                                          : c_dis,
             col.head);
   }
   for (int r = 0; r < R; ++r) {
@@ -153,13 +153,13 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
     ImGui::PushID(r);
     { // 行头
       const ImRect rr(ImVec2(h.box.Min.x + kLgPad.x, y), ImVec2(h.box.Min.x + kLgPad.x + w_head, y + th));
-      bool hov = false;
-      if (lg_button(rr, "##r", hov))
+      bool hover = false;
+      if (lg_btn(rr, "##r", hover))
         lg_flip(R, T, r, -1, item_at);
-      if (hov)
-        hover(r, -1);
-      lf.text(dl, rr.Min, hov ? c_hov : any(r, -1) ? rows[static_cast<size_t>(r)].col
-                                                   : c_dis,
+      if (hover)
+        on_hover(r, -1);
+      lf.text(dl, rr.Min, hover ? c_hover : any(r, -1) ? rows[static_cast<size_t>(r)].col
+                                                       : c_dis,
               rows[static_cast<size_t>(r)].name);
     }
     for (int c = 0; c < C; ++c) {
@@ -169,25 +169,25 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
       if (const int t = cols[k].toggle; t >= 0 && item_at(r, t)) { // 整格可点
         ImPlotItem *it = item_at(r, t);
         ImGui::PushID(c);
-        bool hov = false;
-        if (lg_button(ImRect(ImVec2(xc[k], y), ImVec2(xc[k] + w[k], y + th)), "##t", hov))
+        bool hover = false;
+        if (lg_btn(ImRect(ImVec2(xc[k], y), ImVec2(xc[k] + w[k], y + th)), "##t", hover))
           it->Show = !it->Show;
         ImGui::PopID();
-        if (hov)
-          hover(r, t);
+        if (hover)
+          on_hover(r, t);
         const ImVec2 s0(bare[k] ? xc[k] + (w[k] - sw) * 0.5f : xc[k], y + (th - sw) * 0.5f), s1(s0.x + sw, s0.y + sw);
         if (!it->Show) {
-          dl.AddRect(s0, s1, hov ? c_txt : c_dis);
+          dl.AddRect(s0, s1, hover ? c_text : c_dis);
         } else {
           ImVec4 a = e.sw[0], b = e.sw[1];
-          a.w *= hov ? 0.75f : 1.f, b.w *= hov ? 0.75f : 1.f;
+          a.w *= hover ? 0.75f : 1.f, b.w *= hover ? 0.75f : 1.f;
           const ImU32 ua = ImGui::ColorConvertFloat4ToU32(a), ub = ImGui::ColorConvertFloat4ToU32(b);
           dl.AddRectFilledMultiColor(s0, s1, ua, ub, ub, ua);
         }
         on = it->Show;
       }
       if (!e.text.empty())
-        lf.text(dl, ImVec2(xc[k] + w[k] - lf.w(e.text.c_str()), y), e.col ? e.col : on ? c_txt
+        lf.text(dl, ImVec2(xc[k] + w[k] - lf.w(e.text.c_str()), y), e.col ? e.col : on ? c_text
                                                                                        : c_dis,
                 e.text.c_str());
     }

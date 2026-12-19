@@ -346,11 +346,11 @@ void remove(Node n, const Key &k) {
   fs::remove_all(grave);
 }
 
-bool load_config(Node n, const std::function<bool(const std::string &)> &apply) {
+bool load_cfg(Node n, const std::function<bool(const std::string &)> &apply) {
   Node up = n;
   while (up != Config && up != Root)
     up = def(up).parent;
-  DISK_ASSERT(def(n).kind == Kind::File && up == Config, "disk::load_config: 节点不是 config/ 下的文件", where(n, {}));
+  DISK_ASSERT(def(n).kind == Kind::File && up == Config, "disk::load_cfg: 节点不是 config/ 下的文件", where(n, {}));
   if (!exists(n))
     return false;
   std::string why = "形状或值域不合";

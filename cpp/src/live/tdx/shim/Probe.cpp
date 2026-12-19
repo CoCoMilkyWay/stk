@@ -27,7 +27,7 @@ namespace live::tdx::tool {
 
 namespace {
 
-constexpr size_t kHeadMax = 200, kRowsMax = 5000, kShowRows = 3, kContext = 300;
+constexpr size_t kHeadMax = 200, kRowsMax = 5000, kShowRows = 3, kCtx = 300;
 
 // ---------- 编解码 ----------
 
@@ -227,7 +227,7 @@ std::string texts(const heap::Heap &h, const std::vector<std::string> &words) {
   h.each([&](heap::Addr lo, std::string_view d) {
     for (const Pat &p : pats)
       for (size_t i = d.find(p.bytes); i != std::string_view::npos; i = d.find(p.bytes, i + 1)) {
-        const size_t a = std::max(i % 2, i < kContext ? 0 : i - kContext), b = std::min(d.size(), i + p.bytes.size() + kContext);
+        const size_t a = std::max(i % 2, i < kCtx ? 0 : i - kCtx), b = std::min(d.size(), i + p.bytes.size() + kCtx);
         out += strf("== '%s' %s @ 0x%llx\n", p.word.c_str(), p.utf16 ? "utf-16-le" : "gbk", static_cast<unsigned long long>(lo + i)) +
                esc(d.substr(a, b - a), p.utf16) + "\n\n";
       }

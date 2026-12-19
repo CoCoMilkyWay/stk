@@ -68,19 +68,19 @@ void fill(StyleLine &l, std::span<const base::Ymd> dates, const features::pool::
 void StyleService::rank_pct(std::vector<StyleLine> &lines, size_t d0, size_t d1) {
   const size_t L = lines.size(), nt = static_cast<size_t>(pool_.threads());
   std::vector<std::vector<double>> sum(nt, std::vector<double>(L, 0.0)); // [线程][线] 分位和
-  std::vector<std::vector<uint32_t>> cnt(nt, std::vector<uint32_t>(L, 0));
+  std::vector<std::vector<uint32_t>> n(nt, std::vector<uint32_t>(L, 0));
   pool_.tasks(static_cast<int>(d1 - d0), [&](int k, int tid) {
     const size_t t = d0 + static_cast<size_t>(k), w = static_cast<size_t>(tid);
     math::rank::value_runs(L, [&](size_t i) { return static_cast<double>(lines[i].med[t]); }, [&](std::span<const uint32_t> ids, int i, int j, int m) {
       if (m >= 2)
         for (const uint32_t l : ids)
-          sum[w][l] += math::rank::pct<double>(i, j, m), ++cnt[w][l]; });
+          sum[w][l] += math::rank::pct<double>(i, j, m), ++n[w][l]; });
   });
   for (size_t i = 0; i < L; ++i) {
     double s = 0.0;
     uint32_t c = 0;
     for (size_t k = 0; k < nt; ++k)
-      s += sum[k][i], c += cnt[k][i];
+      s += sum[k][i], c += n[k][i];
     lines[i].stat.sharpe_pct = c ? static_cast<float>(s / c) : kNaN;
   }
 }

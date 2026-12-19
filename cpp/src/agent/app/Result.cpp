@@ -108,9 +108,9 @@ const Weight *gate_weight(const Gate &g, const Result &r) {
   return it != r.ws.end() ? &*it : r.best();
 }
 
-Perf Perf::of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmtId amt, const rule::Fee &fee) {
+Perf Perf::of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmountId amount, const rule::Fee &fee) {
   namespace st = factor::stat;
-  const st::Pnl p = st::pnl(h, st::ls_period(h), f, amt, fee);
+  const st::Pnl p = st::pnl(h, st::ls_period(h), f, amount, fee);
   return {.score = score,
           .ric = h.ric.mean,
           .mono = h.mono,

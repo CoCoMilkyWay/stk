@@ -211,30 +211,30 @@ std::vector<Ymd> calendar(const Catalog &cat, Ymd today) {
   return out;
 }
 
-void put(const Task &t, const std::shared_ptr<arrow::Table> &tbl) {
+void put(const Task &t, const std::shared_ptr<arrow::Table> &table) {
   const Spec &s = *t.spec;
   const fs::path p = shard_path(s, t.at);
   if (s.shape == Shape::Daily) {
-    const auto vd = tbl->GetColumnByName(s.vd);
-    assert(vd && tbl->num_rows() > 0 && "put: Daily 该日 0 行 (交易日远端未入库?)");
+    const auto vd = table->GetColumnByName(s.vd);
+    assert(vd && table->num_rows() > 0 && "put: Daily 该日 0 行 (交易日远端未入库?)");
     std::vector<Ymd> d;
     for (const auto &chunk : vd->chunks()) {
       pq::Col(chunk).yyyymmdd_all(d);
       assert(std::all_of(d.begin(), d.end(), [day = t.at](Ymd x) { return x == day; }) && "put: Daily 行的日与任务日不符");
     }
-    pq::write_table_atomic(p, tbl);
+    pq::write_table_atomic(p, table);
     return;
   }
   if (t.how == Write::Append) {
-    pq::append_table_atomic(p, tbl);
+    pq::append_table_atomic(p, table);
     return;
   }
-  if (s.shape == Shape::Meta && s.snap == Snap::Day && tbl->num_rows() == 0) {
+  if (s.shape == Shape::Meta && s.snap == Snap::Day && table->num_rows() == 0) {
     assert(fs::exists(p) && "put: Meta·Day 首拉 0 行");
     fs::last_write_time(p, fs::file_time_type::clock::now()); // 新交易日远端未出: 保留现存快照, 探测计入 dedup
     return;
   }
-  pq::write_table_atomic(p, tbl);
+  pq::write_table_atomic(p, table);
 }
 
 } // namespace data::fundamental

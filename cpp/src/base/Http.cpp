@@ -26,7 +26,7 @@ using Clock = std::chrono::steady_clock;
 namespace {
 
 // 全部连接共用的 TLS 上下文 (CA 证书只读一次; 建好后多线程只读)
-ssl::context &tls_context() {
+ssl::context &tls_ctx() {
   static ssl::context c = [] {
     Dl_info i{};
     [[maybe_unused]] const bool own_crypto =
@@ -148,7 +148,7 @@ struct Conn::Impl {
         return Err::Unsent;
       }
     }
-    sec.emplace(*raw, tls_context());
+    sec.emplace(*raw, tls_ctx());
     [[maybe_unused]] const long sni = SSL_set_tlsext_host_name(sec->native_handle(), const_cast<char *>(host.c_str()));
     assert(sni == 1);
     sec->set_verify_callback(ssl::host_name_verification(host));

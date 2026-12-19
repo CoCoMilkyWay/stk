@@ -41,7 +41,7 @@ inline bool has_key(Backend b) { return !app::llm::key(b).empty(); }
 //   每段 (Mine::Leg, 下次 新建 / 继续 生效): 后端 / 连接 / 模型 / 评估后端 / 预算
 //   每会话 (Mine::Setup, 下次开会话生效: 新建 或外部 agent 的 open): 入库门槛 / 可否提问
 //   Config 页在看的模板
-struct Options {
+struct Opt {
   app::Scope sc;
   Backend backend = Backend::Zhipu;
   std::string model;                   // 该后端嗅探表里的 id; 空 = 还没嗅探到
@@ -53,13 +53,13 @@ struct Options {
   app::Gate gate;
   bool ask = true;                    // agent 可用 ask_human 向人提问
   app::Msg prompt = app::Msg::System; // Config 页在看的模板
-  bool operator==(const Options &) const = default;
+  bool operator==(const Opt &) const = default;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Options, sc, backend, model, via_proxy, proxy_host, proxy_port, gpu, budget, gate, ask, prompt)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Opt, sc, backend, model, via_proxy, proxy_host, proxy_port, gpu, budget, gate, ask, prompt)
 
-inline app::llm::Net net_of(const Options &o, Backend b) { return {o.via_proxy[b], o.proxy_host, o.proxy_port}; }
-inline app::Mine::Setup setup_of(const Options &o) { return {.sc = o.sc, .gate = o.gate, .ask = o.ask}; }
-inline app::Mine::Leg leg_of(const Options &o, bool gpu) { return {.llm = {o.backend, net_of(o, o.backend), o.model}, .gpu = gpu, .budget = o.budget}; }
+inline app::llm::Net net_of(const Opt &o, Backend b) { return {o.via_proxy[b], o.proxy_host, o.proxy_port}; }
+inline app::Mine::Setup setup_of(const Opt &o) { return {.sc = o.sc, .gate = o.gate, .ask = o.ask}; }
+inline app::Mine::Leg leg_of(const Opt &o, bool gpu) { return {.llm = {o.backend, net_of(o, o.backend), o.model}, .gpu = gpu, .budget = o.budget}; }
 
 // 模型嗅探: 每后端一个后台 llm::models (按该后端当前连接方式); cancel 须声明在 jobs 前 (future 析构 join 时它还活着)
 struct Sniffer {
@@ -102,8 +102,8 @@ struct TaskAgentState {
   std::unique_ptr<TabToolsState> tools_state; // Tools 页的工作台 (首次进 Tools 页建)
   std::unique_ptr<agent::app::Output> output; // Mine 页 样例 按钮的输出样例 (首次按下建)
   std::unique_ptr<app::Remote> remote;        // 首帧建即监听: 外部 agent 经 MCP 当会话 mine 的大脑
-  Options opt;
-  std::optional<Options> opt_saved; // 上次落盘的选项; operator== 判变, 改了才序列化写盘
+  Opt opt;
+  std::optional<Opt> opt_saved; // 上次落盘的选项; operator== 判变, 改了才序列化写盘
   Sniffer sniff;
   // Config 页提示词编辑: prompt_disk = 上次读 / 存的原文 (空 = 还没读; 与 prompt_text 不同 = 未保存)
   std::string prompt_text;
@@ -112,7 +112,7 @@ struct TaskAgentState {
   ImGuiTextFilter leaf_filter, op_filter, tool_filter, note_filter, cand_filter;
   std::vector<app::catalog::PoolRow> pool_rows; // 池下拉 (打开时扫)
   Phase seen_phase = Phase::None;               // 刚进 Choose: 切到过程页一次
-  std::string message;
+  std::string msg;
   std::string seen_dir; // 界面在跟的会话目录 (空 = 无会话); 换了 = 刚开 / 载入了一段 (新建 / 自检 / 载入 / 外部 agent 的 open 同一处跟上)
   // 本会话要求 (只随下次 新建 / 自检 发, 不落 ui.json); fold_remark = 刚开会话, 下一帧把它折起
   std::string remark;

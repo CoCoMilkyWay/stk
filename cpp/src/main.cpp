@@ -74,7 +74,7 @@ bool known(Node n, const Key &k) {
   case Seg::Note:
     return std::any_of(std::begin(agent::app::kNoteKinds), std::end(agent::app::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
   case Seg::FgnLvl:
-    return std::any_of(std::begin(market::quote::kLvlName), std::end(market::quote::kLvlName), [&](const char *l) { return k.level == l; });
+    return std::any_of(std::begin(market::quote::kLevelName), std::end(market::quote::kLevelName), [&](const char *l) { return k.level == l; });
   case Seg::FgnCode:
     return std::any_of(std::begin(market::quote::kForeignDefs), std::end(market::quote::kForeignDefs), [&](const auto &d) { return k.name == d.code; });
   default:

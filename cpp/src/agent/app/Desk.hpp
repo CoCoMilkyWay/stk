@@ -118,10 +118,10 @@ public:
   const Scope &scope() const;
   bool test() const;
   const std::shared_ptr<const Context> &ctx() const;
-  const std::vector<Result> &results() const;          // 已试候选 (score 降序)
-  const std::vector<Result> &library() const;          // 正式库 (score 降序)
-  const Result *tried(std::string_view name) const;    // 可见的已试候选按英文名取
-  const Result &result(const std::string &file) const; // 已试候选按文件取 (不论可见)
+  const std::vector<Result> &results() const;       // 已试候选 (score 降序)
+  const std::vector<Result> &library() const;       // 正式库 (score 降序)
+  const Result *tried(std::string_view name) const; // 可见的已试候选按英文名取
+  const Result &res(const std::string &file) const; // 已试候选按文件取 (不论可见)
   // 统计读不出或不在当前评估期上的 (Result::stale) 按原权重重算的后台任务 (Rig::refresh 交 Lab; 空 = 没有要算的): 已试候选回写候选文件,
   // 正式库只把行收进候选台 (不动研究员的文件, 盘上权重换了即作废); seen = 本次绑定交过的文件路径 (算不成的不再交), 交了的并进去
   LabTask recalc(std::set<std::string> &seen) const;

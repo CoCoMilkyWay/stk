@@ -54,7 +54,7 @@ double Holdings::now(const Today *y) const {
   if (y)
     for (const Holding &h : list)
       if (const Day *d = h.id != Ref::kNone ? y->at({kStock, h.id}) : nullptr)
-        v += h.qty * (d->candle.close - h.px);
+        v += h.qty * (d->candle.close - h.price);
   return v;
 }
 
@@ -135,15 +135,15 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)
   const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
   std::unordered_map<std::string, Series> held;
-  live::nav::Closes px;
+  live::nav::Closes price;
   for (const std::string &s : live::nav::securities(l.flows))
     if (const size_t id = ax.find(code_ex(s, rule::exch_of(s))); id < ax.size())
       if (Series se; minutes(static_cast<uint32_t>(id), i0, se)) {
         for (const Candle &c : se.daily)
-          px[s][c.date] = c.close;
+          price[s][c.date] = c.close;
         held.emplace(s, std::move(se));
       }
-  const std::vector<live::nav::Day> ds = live::nav::replay(l.flows, cache.rate, std::vector<base::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), px, in.spot);
+  const std::vector<live::nav::Day> ds = live::nav::replay(l.flows, cache.rate, std::vector<base::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), price, in.spot);
   assert(ds.size() == D - i0 && "账户回放: 日数与日脊不符");
   std::map<base::Ymd, std::vector<live::nav::Trade>> trades; // 日 → 该日的历史成交 (回推用)
   Trades marks;

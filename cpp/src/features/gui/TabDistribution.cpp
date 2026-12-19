@@ -120,7 +120,7 @@ const char *kDimTitles[TabDistributionState::kDims] = {"PDF密度(月度漂移)"
 const char *kWeekdayNames[7] = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
 
 // 月 YYYYMM → "YYYY/MM"
-std::string format_month(base::Ym m) { return base::slash(base::first_day(m)).substr(0, 7); }
+std::string fmt_month(base::Ym m) { return base::slash(base::first_day(m)).substr(0, 7); }
 
 // 槽数 (滑条范围): 聚合维取槽表, 资产取池轴 (dist.lines); 都在 run 起手定, 首次构建前为空 → 滑条不显示
 int n_dims(const app::Distribution::Snap &dist, int dim) {
@@ -143,7 +143,7 @@ const math::distribution::AggPdf *dim_slot(const app::Distribution::Snap &dist, 
 std::string dim_name(const app::Distribution::Snap &dist, const data::asset::Asset &asset, int dim, int i) {
   switch (dim) {
   case kDimMonth:
-    return format_month(dist.month_keys[i]);
+    return fmt_month(dist.month_keys[i]);
   case kDimWeekday:
     return kWeekdayNames[i];
   case kDimTod:
@@ -187,15 +187,15 @@ void render_window_control(app::DistributionService &service, state::SharedData 
   const app::Distribution &dist = service.target;
 
   // 第 1 行: 计算 | 取消 | 状态 (天是唯一流式维度: 每批扫全部资产, 全资产逐批收敛) | 特征
-  const ColRef *feat = data.feature.selection.primary();
-  const int action = render_stream_control(dist, feat != nullptr, "天");
+  const ColRef *feature = data.feature.selection.primary();
+  const int action = render_stream_control(dist, feature != nullptr, "天");
   if (action > 0)
     service.request_compute(data);
   else if (action < 0)
     service.request_cancel();
-  if (feat) {
+  if (feature) {
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", col_label(data, *feat).c_str());
+    ImGui::TextDisabled("%s", col_label(data, *feature).c_str());
   }
 
   // 第 2 行: 焦点滑条

@@ -10,7 +10,7 @@
 //   ps_ttm  = mcap / REV_ttm               pcf_ttm = mcap / CF_ttm
 //   pe_lyr  = mcap / NP_lyr (静态)         pe_ded_ttm = mcap / NPD_ttm (扣非)
 //   ev_ebit_ttm = (mcap + net_debt) / EBIT_ttm,  net_debt = 有息负债 + 少数股东权益 − 货币资金 (Fund MRQ)
-//   lmt_up = 1[P_t ≥ P_up - kPxEps]  lmt_dn = 1[P_t ≤ P_dn + kPxEps]   (容差见 features/Input.hpp)
+//   lmt_up = 1[P_t ≥ P_up - kPriceEps]  lmt_dn = 1[P_t ≤ P_dn + kPriceEps]   (容差见 features/Input.hpp)
 //   low_px   = 1[P_t < 1]
 //
 // 【fast-math 契约】
@@ -72,15 +72,14 @@ public:
     y[pe_lyr] = sat(mc / np_lyr_);
     y[pe_ded_ttm] = sat(mc / npd_ttm_);
     y[ev_ebit_ttm] = sat((mc + net_debt_) / ebit_ttm_);
-    y[lmt_up] = (close >= lim_up_ - kPxEps) ? 1.0f : 0.0f;
-    y[lmt_dn] = (close <= lim_dn_ + kPxEps) ? 1.0f : 0.0f;
+    y[lmt_up] = (close >= lim_up_ - kPriceEps) ? 1.0f : 0.0f;
+    y[lmt_dn] = (close <= lim_dn_ + kPriceEps) ? 1.0f : 0.0f;
     y[low_px] = (close < 1.0f) ? 1.0f : 0.0f;
   }
 
 private:
   // Float16 饱和: 存不下的极值 → NaN (NaN 输入同样落到 NaN 分支)
   static float sat(float v) {
-    constexpr float kFp16Max = 65504.0f;
     return (v > -kFp16Max && v < kFp16Max)
                ? v
                : std::numeric_limits<float>::quiet_NaN();

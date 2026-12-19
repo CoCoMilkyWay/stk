@@ -126,7 +126,7 @@ std::vector<YearStat> years_of(const std::vector<base::Ymd> &dates, const HoldP 
                    .ls = static_cast<float>(factor::stat::ls_period(s)),
                    .ric = s.ric.mean,
                    .med = static_cast<float>(med),
-                   .turn = static_cast<float>(factor::stat::turn_annual(s, tt.lv[0]))});
+                   .turn = static_cast<float>(factor::stat::turn_ann(s, tt.lv[0]))});
   });
   return out;
 }
@@ -142,7 +142,7 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
   const auto sketch_begin = [&] {
     kll.clear();
     for (int i = 0; i < nt; ++i)
-      kll.emplace_back(math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution);
+      kll.emplace_back(math::distribution::kAggKllCap, math::distribution::kAggKllResolution);
   };
   const auto sketch_end = [&]() -> math::distribution::Kll & {
     for (int i = 1; i < nt; ++i)
@@ -164,17 +164,17 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
     Acc &c = acc[static_cast<size_t>(tid)];
     for (int t = t0; t < t1; ++t) {
       float mn[K] = {}, mx[K] = {};
-      int cnt[K] = {};
+      int n_group[K] = {};
       double s = 0.0;
       for (int a = 0; a < A; ++a) {
         const size_t i = static_cast<size_t>(t) * A + a;
         if (!ok(i))
           continue;
         const float x = val(i);
-        const int g = factor::stat::grp_of(rx[i]); // rx 已定向
-        mn[g] = cnt[g] ? std::min(mn[g], x) : x;
-        mx[g] = cnt[g] ? std::max(mx[g], x) : x;
-        ++cnt[g];
+        const int g = factor::stat::group_of(rx[i]); // rx 已定向
+        mn[g] = n_group[g] ? std::min(mn[g], x) : x;
+        mx[g] = n_group[g] ? std::max(mx[g], x) : x;
+        ++n_group[g];
         c.gsum[g] += x;
         s += x;
         buf.push_back(x);
@@ -185,11 +185,11 @@ void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, cons
       }
       int n = 0;
       for (int k = 0; k < K; ++k) {
-        n += cnt[k];
-        c.gn[k] += static_cast<uint64_t>(cnt[k]);
+        n += n_group[k];
+        c.gn[k] += static_cast<uint64_t>(n_group[k]);
       }
       for (int k = 0; k + 1 < K; ++k)
-        if (cnt[k] && cnt[k + 1]) {
+        if (n_group[k] && n_group[k + 1]) {
           c.bsum[k] += 0.5 * (static_cast<double>(mx[k]) + mn[k + 1]);
           ++c.bcnt[k];
         }

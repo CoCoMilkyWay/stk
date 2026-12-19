@@ -45,9 +45,9 @@ void Bar1mDay::put(size_t a, size_t m, Bar1m b) {
     ++n_assets;
   }
   if (b.volume > 0 && b.close > 0.0f) { // 有成交 (同 ResamplerBar2Min 收 bar 判据)
-    const double lo = static_cast<double>(b.volume) * b.low, hi = static_cast<double>(b.volume) * b.high, amt = b.amount;
-    b.amount = static_cast<float>(!(amt >= lo) ? lo : amt > hi ? hi
-                                                               : amt);
+    const double lo = static_cast<double>(b.volume) * b.low, hi = static_cast<double>(b.volume) * b.high, amount = b.amount;
+    b.amount = static_cast<float>(!(amount >= lo) ? lo : amount > hi ? hi
+                                                                     : amount);
   }
   rows[a * kTradeMinutesPerDay + m] = b;
 }
@@ -59,16 +59,16 @@ void Bar1mDay::load(const data::fundamental::Catalog &cat, const data::fundament
 
   [[maybe_unused]] const bool present = data::fundamental::daily(cat, ids, kSpec, d, kCols, x, [&](const data::fundamental::Rows &r) {
     const base::parquet::Col c_date = r.col("date"), c_open = r.col("open"), c_high = r.col("high"), c_low = r.col("low"),
-                             c_close = r.col("close"), c_vol = r.col("volume"), c_amt = r.col("amount");
+                             c_close = r.col("close"), c_volume = r.col("volume"), c_amount = r.col("amount");
     std::int64_t hit = 0;
     r.each([&](std::int64_t i, std::uint32_t id, base::Ymd day) {
       const data::fundamental::At at{.d = d, .code = ids.code(id)};
       data::fundamental::expect(day == d, kSpec, at, "分片内日期与文件名不符");
-      const float vol = c_vol.f32(i);
-      data::fundamental::expect(vol >= 0.0f && vol <= static_cast<float>(std::numeric_limits<uint32_t>::max()), kSpec, at, "volume 越界");
+      const float volume = c_volume.f32(i);
+      data::fundamental::expect(volume >= 0.0f && volume <= static_cast<float>(std::numeric_limits<uint32_t>::max()), kSpec, at, "volume 越界");
       const size_t m = stamp_row(c_date.minute_of_day(i));
       data::fundamental::expect(m < kTradeMinutesPerDay, kSpec, at, "时间戳不在交易时段");
-      const Bar1m b{c_open.f32(i), c_high.f32(i), c_low.f32(i), c_close.f32(i), c_amt.f32(i), static_cast<uint32_t>(vol)};
+      const Bar1m b{c_open.f32(i), c_high.f32(i), c_low.f32(i), c_close.f32(i), c_amount.f32(i), static_cast<uint32_t>(volume)};
       if (b.volume > 0 && b.close > 0.0f)
         data::fundamental::expect(b.open > 0.0f && b.low > 0.0f && b.high >= b.low, kSpec, at, "有成交 bar 的 open / low 须 > 0 且 high ≥ low");
       put(id, m, b);

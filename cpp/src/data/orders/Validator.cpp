@@ -20,14 +20,14 @@ void Validator::reset(size_t expected_makers) {
   // 负载因子上限 2/3 —— 线性探测在这个水位平均探测长度还在 2 附近, 再往下压
   // 只会让表白白翻倍: 表按当日实际委托数开, 但容量只增不减 (与 encoder 的
   // 中间缓冲同策略), 每个 worker 迟早会撞上一个二十万笔的活跃资产.
-  size_t capacity = 1024;
-  while (capacity * 2 < expected_makers * 3)
-    capacity <<= 1;
+  size_t cap = 1024;
+  while (cap * 2 < expected_makers * 3)
+    cap <<= 1;
 
   // assign 在容量够时不重新分配, 只重填空标记 — 与 encoder 的中间缓冲同策略
-  table_.assign(capacity, Slot{kEmptyId, 0});
-  mask_ = capacity - 1;
-  shift_ = 64u - static_cast<unsigned>(std::countr_zero(capacity));
+  table_.assign(cap, Slot{kEmptyId, 0});
+  mask_ = cap - 1;
+  shift_ = 64u - static_cast<unsigned>(std::countr_zero(cap));
 }
 
 Validator::Slot *Validator::lookup(uint64_t id) {
@@ -86,22 +86,22 @@ inline bool clock_invalid(uint32_t time_int) {
   return hour > 23 || min > 59 || sec > 59;
 }
 
-// delta 是否落在 uint32 回绕周期的整数倍附近 (容差 tolerance 以内). 成交额/
-// 成交量两个字段共用这一条, 差别只在 wrap_unit 与 tolerance 的换算.
+// delta 是否落在 uint32 回绕周期的整数倍附近 (容差 tol 以内). 成交额/
+// 成交量两个字段共用这一条, 差别只在 wrap_unit 与 tol 的换算.
 inline bool delta_is_uint32_wrap_multiple(int64_t delta, int64_t wrap_unit,
-                                          int64_t tolerance) {
-  assert(wrap_unit > tolerance && "uint32 回绕周期必须大于容差");
+                                          int64_t tol) {
+  assert(wrap_unit > tol && "uint32 回绕周期必须大于容差");
   const int64_t abs_delta = delta < 0 ? -delta : delta;
-  if (abs_delta <= tolerance)
+  if (abs_delta <= tol)
     return true;
 
   const int64_t rem = abs_delta % wrap_unit;
-  return rem <= tolerance || wrap_unit - rem <= tolerance;
+  return rem <= tol || wrap_unit - rem <= tol;
 }
 
 inline bool turnover_delta_is_uint32_wrap(int64_t delta_fen) {
   constexpr int64_t wrap_fen = static_cast<int64_t>(kUint32WrapCount) * 100;
-  return delta_is_uint32_wrap_multiple(delta_fen, wrap_fen, kTurnoverToleranceFen);
+  return delta_is_uint32_wrap_multiple(delta_fen, wrap_fen, kTurnoverTolFen);
 }
 
 // 成交量是纯整数股, 不像成交额那样有取整残差, 容差取 0 —— 只放行回绕本身.
@@ -138,12 +138,12 @@ void Validator::run(const std::vector<CSVOrder> &orders,
       price_max = std::max(price_max, order.price);
     }
 
-    if (order.volume > kVolumeBound || order.exchange_order_id > kOrderIdBound ||
+    if (order.volume > kVolumeBound || order.exch_order_id > kOrderIdBound ||
         clock_invalid(order.time))
       ++out.field_overflow;
 
     // price=0 且 volume>0 是市价单/本方最优单, 正常记录, 不在此列
-    if (order.volume == 0 || order.exchange_order_id == 0) {
+    if (order.volume == 0 || order.exch_order_id == 0) {
       ++out.lob_unusable;
       continue;
     }
@@ -154,7 +154,7 @@ void Validator::run(const std::vector<CSVOrder> &orders,
     }
 
     bool existed = false;
-    Slot *slot = insert(order.exchange_order_id, existed);
+    Slot *slot = insert(order.exch_order_id, existed);
     if (existed) {
       ++out.dup_maker;
       continue;
@@ -165,11 +165,11 @@ void Validator::run(const std::vector<CSVOrder> &orders,
   // ---- 委托表里的撤单 ----
   if (has_order_cancels) {
     for (const CSVOrder &order : orders) {
-      if (order.volume == 0 || order.exchange_order_id == 0 ||
+      if (order.volume == 0 || order.exch_order_id == 0 ||
           !is_cancel_order(order.order_type))
         continue;
 
-      Slot *slot = lookup(order.exchange_order_id);
+      Slot *slot = lookup(order.exch_order_id);
       if (slot == nullptr) {
         ++out.cancel_unresolved;
         continue;

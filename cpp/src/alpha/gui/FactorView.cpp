@@ -82,24 +82,24 @@ constexpr Metric kMetrics[kMetricN] = {
     {M::Util, G::Cover, "util%", "利用率: 每端只数 / 满仓只数", "[0, ∞)", "≈ 100", "%.1f", [](const HS &h, const FR &) { return 100.0 * st::util_of(h); }, band(80, 120)},
     {M::Mono, G::Shape, "mono", "分层单调性", "[-1, 1]", "越大, 1 严格单调", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.mono); }, line(0.9, 1)},
     {M::Med, G::Score, "med", "滚动窗 mono 的中位 (窗 = 评估期 / 10; 挑父行代表权重)", "[-1, 1]", "越大", "%+.4f", [](const HS &h, const FR &r) { return r.roll_of(h).med; }, line(0.5, 0.8)},
-    {M::LsAnn, G::LS, "LS%", "日净值多空复利年化 %", "(-∞, ∞)", "越大", "%+.1f", [](const HS &h, const FR &) { return 100.0 * h.ann; }, line(10, 50)},
-    {M::LsSr, G::LS, "SR", "日净值多空 Sharpe", "(-∞, ∞)", "越大", "%+.2f", [](const HS &h, const FR &) { return static_cast<double>(h.sharpe); }, line(5, 10)},
-    {M::LsMean, G::LS, "mean", "每期多空 均值", "(-∞, ∞)", "越大", "%+.5f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.mean); }},
-    {M::LsSd, G::LS, "sd", "每期多空 标准差", "[0, ∞)", "越小", "%.5f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.sd); }},
-    {M::LsIr, G::LS, "IR", "每期多空 均值 / 标准差", "(-∞, ∞)", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.ir); }},
-    {M::LsT, G::LS, "t", "每期多空 t 值", "(-∞, ∞)", "越大, |t|>2 显著", "%+.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.t); }},
-    {M::LsPos, G::LS, "pos", "每期多空 > 0 占比", "[0, 1]", "越大, 0.5 无信号", "%.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.pos); }},
-    {M::LsBeta, G::LS, "β", "每期多空 对市场 β", "(-∞, ∞)", "越近 0", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.beta); }},
-    {M::Top, G::LS, "G20%", "做多 G20 的满仓年化超额 %", "(-∞, ∞)", "越大", "%+.1f", [](const HS &h, const FR &) { return 100.0 * st::end_period(h, st::kTop) * st::span_per_year(h); }},
-    {M::Bot, G::LS, "G1%", "做多 G1 的满仓年化超额 %", "(-∞, ∞)", "越小", "%+.1f", [](const HS &h, const FR &) { return 100.0 * st::end_period(h, st::kBot) * st::span_per_year(h); }},
-    {M::RicMean, G::RIC, "mean", "rIC 均值", "[-1, 1]", "越大", "%+.4f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.mean); }, line(0.03, 0.05)},
-    {M::RicSd, G::RIC, "sd", "rIC 标准差", "[0, 1]", "越小", "%.4f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.sd); }},
-    {M::RicIr, G::RIC, "IR", "rIC 均值 / 标准差", "(-∞, ∞)", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.ir); }, line(0, 0.3)},
-    {M::RicT, G::RIC, "t", "rIC t 值", "(-∞, ∞)", "越大, |t|>2 显著", "%+.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.t); }},
-    {M::RicPos, G::RIC, "pos", "rIC > 0 占比", "[0, 1]", "越大, 0.5 无信号", "%.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.pos); }, line(0.5, 0.7)},
-    {M::RacMean, G::RAC, "mean", "rAC 均值", "[-1, 1]", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.rac.mean); }, line(0.8, 1), true},
-    {M::RacSd, G::RAC, "sd", "rAC 标准差", "[0, 1]", "越小", "%.4f", [](const HS &h, const FR &) { return static_cast<double>(h.rac.sd); }, {}, true},
-    {M::Turn, G::Turn, "turn", "LS 年化单边换手 (倍/年)", "[0, ∞)", "越小", "%.0f", [](const HS &h, const FR &r) { return st::turn_annual(h, r.turn_of(h).lv[0]); }, line(1000, 100)},
+    {M::LsAnn, G::Ls, "LS%", "日净值多空复利年化 %", "(-∞, ∞)", "越大", "%+.1f", [](const HS &h, const FR &) { return 100.0 * h.ann; }, line(10, 50)},
+    {M::LsSr, G::Ls, "SR", "日净值多空 Sharpe", "(-∞, ∞)", "越大", "%+.2f", [](const HS &h, const FR &) { return static_cast<double>(h.sharpe); }, line(5, 10)},
+    {M::LsMean, G::Ls, "mean", "每期多空 均值", "(-∞, ∞)", "越大", "%+.5f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.mean); }},
+    {M::LsSd, G::Ls, "sd", "每期多空 标准差", "[0, ∞)", "越小", "%.5f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.sd); }},
+    {M::LsIr, G::Ls, "IR", "每期多空 均值 / 标准差", "(-∞, ∞)", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.ir); }},
+    {M::LsT, G::Ls, "t", "每期多空 t 值", "(-∞, ∞)", "越大, |t|>2 显著", "%+.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.t); }},
+    {M::LsPos, G::Ls, "pos", "每期多空 > 0 占比", "[0, 1]", "越大, 0.5 无信号", "%.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ls.pos); }},
+    {M::LsBeta, G::Ls, "β", "每期多空 对市场 β", "(-∞, ∞)", "越近 0", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.beta); }},
+    {M::Top, G::Ls, "G20%", "做多 G20 的满仓年化超额 %", "(-∞, ∞)", "越大", "%+.1f", [](const HS &h, const FR &) { return 100.0 * st::end_period(h, st::kTop) * st::span_per_year(h); }},
+    {M::Bot, G::Ls, "G1%", "做多 G1 的满仓年化超额 %", "(-∞, ∞)", "越小", "%+.1f", [](const HS &h, const FR &) { return 100.0 * st::end_period(h, st::kBot) * st::span_per_year(h); }},
+    {M::RicMean, G::Ric, "mean", "rIC 均值", "[-1, 1]", "越大", "%+.4f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.mean); }, line(0.03, 0.05)},
+    {M::RicSd, G::Ric, "sd", "rIC 标准差", "[0, 1]", "越小", "%.4f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.sd); }},
+    {M::RicIr, G::Ric, "IR", "rIC 均值 / 标准差", "(-∞, ∞)", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.ir); }, line(0, 0.3)},
+    {M::RicT, G::Ric, "t", "rIC t 值", "(-∞, ∞)", "越大, |t|>2 显著", "%+.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.t); }},
+    {M::RicPos, G::Ric, "pos", "rIC > 0 占比", "[0, 1]", "越大, 0.5 无信号", "%.2f", [](const HS &h, const FR &) { return static_cast<double>(h.ric.pos); }, line(0.5, 0.7)},
+    {M::RacMean, G::Rac, "mean", "rAC 均值", "[-1, 1]", "越大", "%+.3f", [](const HS &h, const FR &) { return static_cast<double>(h.rac.mean); }, line(0.8, 1), true},
+    {M::RacSd, G::Rac, "sd", "rAC 标准差", "[0, 1]", "越小", "%.4f", [](const HS &h, const FR &) { return static_cast<double>(h.rac.sd); }, {}, true},
+    {M::Turn, G::Turn, "turn", "LS 年化单边换手 (倍/年)", "[0, ∞)", "越小", "%.0f", [](const HS &h, const FR &r) { return st::turn_ann(h, r.turn_of(h).lv[0]); }, line(1000, 100)},
     {M::N, G::Sample, "n", "有效行数", "[0, T]", "越大, <3 标签侧空", "%.0f", [](const HS &h, const FR &) { return static_cast<double>(h.n); }},
     {M::NRac, G::Sample, "n_rac", "rAC 可算行数", "[0, T]", "越大, <3 rAC 空", "%.0f", [](const HS &h, const FR &) { return static_cast<double>(h.n_rac); }},
 };
@@ -149,8 +149,8 @@ void hold_stat_panel(const EvalStat &e, const HS &h) {
     Cell cells[3];
   };
   static constexpr Col kCols[] = {
-      {G::RIC, {{M::RicMean, "mean"}, {M::RicT, "t"}, {M::RicPos, "> 0"}}},
-      {G::LS, {{M::LsAnn, "年化%"}, {M::LsSr, "SR"}, {M::LsBeta, "β"}}},
+      {G::Ric, {{M::RicMean, "mean"}, {M::RicT, "t"}, {M::RicPos, "> 0"}}},
+      {G::Ls, {{M::LsAnn, "年化%"}, {M::LsSr, "SR"}, {M::LsBeta, "β"}}},
       {G::Cover, {{M::Val, "val%"}, {M::Trig, "trig%"}, {M::Util, "util%"}}},
       {G::Shape, {{M::Mono, "mono"}, {M::Turn, "turn"}, {M::RacMean, "rAC"}}},
   };
@@ -222,15 +222,15 @@ std::string buf_text(const BufCell &c, BufMetric m) {
 bool buf_ok(const BufCell &c) { return c.hold >= kBufMinHold; }
 } // namespace
 
-bool buf_grid(const EvalStat &e, const HS &h, const rule::Fee &fee, rule::AmtId amt, BufGrid &out) {
+bool buf_grid(const EvalStat &e, const HS &h, const rule::Fee &fee, rule::AmountId amount, BufGrid &out) {
   if (h.n < 3)
     return false;
   const BufStat &b = e.buf_of(h);
-  out.amt = amt;
+  out.amount = amount;
   for (int r = 0; r < st::kBufRowN; ++r)
     for (int n = 0; n < st::kBufs; ++n) {
       BufCell &c = out.c[r][n];
-      const st::Pnl p = st::pnl(h, st::per_period(h, b.ret[r][n]), b.flow[r][n], amt, fee);
+      const st::Pnl p = st::pnl(h, st::per_period(h, b.ret[r][n]), b.flow[r][n], amount, fee);
       c.gross = p.gross * p.ppy, c.cost = p.cost * p.ppy, c.net = p.ann(), c.turn = p.turn();
       c.hold = b.hold[r][n];
     }
@@ -268,7 +268,7 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
     return ImGui::GetColorU32(x < 0 ? ImLerp(mid, kit::kDn, static_cast<float>(-x)) : ImLerp(mid, kit::kUp, static_cast<float>(x)));
   };
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
-  const bool hov = kit::spark_hover(size);
+  const bool hover = kit::spark_hover(size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   // 版式恒一: 横 = 缓冲率 (左 N = 0 … 右 N = 1), 纵 = 持仓率行 (上 前 1% … 下 前 80%); labels: 上一行 = N, 左一列 = 持仓率
   const float lh = ImGui::GetTextLineHeight();
@@ -294,17 +294,17 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
         if (ts.x < cw - 2.f && ts.y < ch)
           dl->AddText(ImVec2(q.Min.x + (cw - ts.x) * 0.5f, q.Min.y + (ch - ts.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), s.c_str());
       }
-      if (hov && q.Contains(mouse))
+      if (hover && q.Contains(mouse))
         hit = {r, n};
     }
   if (labels) {
-    const ImU32 txt = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    const ImU32 text = ImGui::GetColorU32(ImGuiCol_TextDisabled);
     for (int r = 0; r < R; ++r)
-      dl->AddText(ImVec2(p0.x, rect(r, 0).Min.y + (ch - lh) * 0.5f), txt, buf_row_name(r).c_str());
+      dl->AddText(ImVec2(p0.x, rect(r, 0).Min.y + (ch - lh) * 0.5f), text, buf_row_name(r).c_str());
     for (int n = 0; n < NB; ++n) {
       const ImRect q = rect(0, n);
       const std::string s = strf("N %g", st::buf_n(n));
-      dl->AddText(ImVec2(q.Min.x + (cw - ImGui::CalcTextSize(s.c_str()).x) * 0.5f, p0.y), txt, s.c_str());
+      dl->AddText(ImVec2(q.Min.x + (cw - ImGui::CalcTextSize(s.c_str()).x) * 0.5f, p0.y), text, s.c_str());
     }
     if (const BufAt best = buf_best(g); best.r >= 0) {
       const ImRect q = rect(best.r, best.n);
@@ -335,14 +335,14 @@ void buf_cell_tip(const BufGrid &g, BufAt at) {
 // ============================================================================
 constexpr ImVec4 kColHoldAt(0.45f, 0.75f, 1.f, 1.f), kColHoldPx(1.f, 0.78f, 0.40f, 1.f); // 开 / 清仓: 时点 / 价
 
-float hold_points_line(const HoldPoints &p, bool draw) {
+float hold_pts_line(const HoldPts &p, bool draw) {
   constexpr float kSep = 4.f;
   struct Piece {
     const char *s;
     const ImVec4 *c; // nullptr = 灰字
     float gap;       // 与前一段的间距
   };
-  const Piece ps[] = {{"开仓:", nullptr, 0.f}, {p.open.at.c_str(), &kColHoldAt, kSep}, {"@", nullptr, kSep}, {p.open.px.c_str(), &kColHoldPx, kSep}, {", 清仓:", nullptr, 0.f}, {p.close.at.c_str(), &kColHoldAt, kSep}, {"@", nullptr, kSep}, {p.close.px.c_str(), &kColHoldPx, kSep}};
+  const Piece ps[] = {{"开仓:", nullptr, 0.f}, {p.open.at.c_str(), &kColHoldAt, kSep}, {"@", nullptr, kSep}, {p.open.price.c_str(), &kColHoldPx, kSep}, {", 清仓:", nullptr, 0.f}, {p.close.at.c_str(), &kColHoldAt, kSep}, {"@", nullptr, kSep}, {p.close.price.c_str(), &kColHoldPx, kSep}};
   float w = 0.f;
   for (size_t i = 0; i < std::size(ps); ++i) {
     w += ps[i].gap + ImGui::CalcTextSize(ps[i].s).x;
@@ -466,7 +466,7 @@ namespace {
 //   · 绑定: 规范串里复用的子式 (Expr.hpp 文件头 规范串), 各处只写名, 定义列在「其中」(定义序, 定义里可再引用前面的名)
 constexpr ImVec4 kExOpPoint(0.72f, 0.66f, 0.98f, 1.f), kExOpRoll(0.45f, 0.85f, 0.55f, 1.f), kExOpCs(1.00f, 0.65f, 0.30f, 1.f),
     kExOpGroup(0.95f, 0.50f, 0.75f, 1.f);
-constexpr ImVec4 kExFeatPre(0.38f, 0.58f, 0.66f, 1.f), kExFeatCol(0.45f, 0.85f, 0.95f, 1.f);
+constexpr ImVec4 kExFeaturePre(0.38f, 0.58f, 0.66f, 1.f), kExFeatureCol(0.45f, 0.85f, 0.95f, 1.f);
 constexpr ImVec4 kExKey(0.85f, 0.80f, 0.45f, 1.f), kExNum(1.00f, 0.90f, 0.60f, 1.f), kExFree(0.95f, 0.40f, 0.95f, 1.f), kExNeg(1.00f, 0.35f, 0.35f, 1.f);
 constexpr ImVec4 kExParen[] = {{0.85f, 0.85f, 0.55f, 1.f}, {0.55f, 0.70f, 0.95f, 1.f}, {0.80f, 0.55f, 0.85f, 1.f}, {0.50f, 0.80f, 0.65f, 1.f}};
 constexpr ImVec4 kExRef(0.40f, 0.70f, 1.00f, 1.f);
@@ -606,14 +606,14 @@ void ex_op(ExPen &p, std::string_view name) {
   if (p.put(name, c) && oi >= 0)
     kit::tip("%s  %s\n%s", factor::expr::kOps[oi].name, factor::expr::kOps[oi].c_name, factor::expr::kOps[oi].note);
 }
-void ex_feat(ExPen &p, std::string_view f) {
+void ex_feature(ExPen &p, std::string_view f) {
   const size_t dot = f.rfind('.');
   if (dot == std::string_view::npos) {
-    p.put(f, kExFeatCol);
+    p.put(f, kExFeatureCol);
     return;
   }
-  p.put(f.substr(0, dot + 1), kExFeatPre);
-  p.put(f.substr(dot + 1), kExFeatCol);
+  p.put(f.substr(0, dot + 1), kExFeaturePre);
+  p.put(f.substr(dot + 1), kExFeatureCol);
 }
 // 参数段: 键=值 (w=[…] 逐分量) / 裸键 / 键:名 (自由参数)
 void ex_params(ExPen &p, std::string_view s) {
@@ -674,7 +674,7 @@ void ex_inline(ExPen &p, const ExTree &t, int n, int depth) {
     return;
   }
   if (!x.op) {
-    ex_feat(p, x.name);
+    ex_feature(p, x.name);
     return;
   }
   const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), &pc = kExParen[static_cast<size_t>(depth) % std::size(kExParen)];
@@ -784,14 +784,14 @@ void expr_line(std::string_view s) {
   ex_inline(p, t, t.root, 0);
   ImGui::EndGroup();
   const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-  const bool hov = ImGui::IsItemHovered();
+  const bool hover = ImGui::IsItemHovered();
   const ImVec2 max_size(std::numeric_limits<float>::max(), ImGui::GetMainViewport()->WorkSize.y * 0.8f);
-  if (hov) {
+  if (hover) {
     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
       ImGui::OpenPopup(kCard);
   }
-  if (hov && !ImGui::IsPopupOpen(kCard)) {
+  if (hover && !ImGui::IsPopupOpen(kCard)) {
     ImGui::SetNextWindowSizeConstraints(ImVec2(0.f, 0.f), max_size);
     ImGui::BeginTooltip();
     card(t, false);

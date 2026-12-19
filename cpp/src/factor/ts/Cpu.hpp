@@ -253,19 +253,19 @@ private:
 };
 
 // ---- 一元矩核的退化判据与求值 (EXPAND 与 ROLL 共用公式, 窗形只是状态推进方式不同); 退化 → 0 ----
-enum class Mom { STD,
-                 SKEW,
-                 KURT,
+enum class Mom { Std,
+                 Skew,
+                 Kurt,
                  Z };
 
 template <Mom K>
 inline bool mom_ok(int n, bool sp) {
-  if constexpr (K == Mom::SKEW)
+  if constexpr (K == Mom::Skew)
     return n >= 3 && sp;
-  else if constexpr (K == Mom::KURT)
+  else if constexpr (K == Mom::Kurt)
     return n >= 4 && sp;
   else
-    return n >= 2 && sp; // STD / Z
+    return n >= 2 && sp; // Std / Z
 }
 
 // s1..s4 = (x − ref) 的幂和, x = 当前点的 x − ref (只 Z 用)
@@ -273,11 +273,11 @@ template <Mom K>
 inline double mom_val(double s1, double s2, double s3, double s4, int n, double x) {
   (void)s3, (void)s4, (void)x;
   const double m2 = std::fmax(c2_of(s1, s2, n), 0.0);
-  if constexpr (K == Mom::STD)
+  if constexpr (K == Mom::Std)
     return std::sqrt(m2 / (n - 1));
   else if constexpr (K == Mom::Z)
     return (x - s1 / n) / std::sqrt(m2 / (n - 1));
-  else if constexpr (K == Mom::SKEW) {
+  else if constexpr (K == Mom::Skew) {
     // m2^{3/2} 写成 v·√v 而非 pow(v, 1.5): pow 是不可内联的 libm 调用, 一进内层循环整段向量化就没了
     const double v2 = m2 / n;
     return (c3_of(s1, s2, s3, n) / n) / (v2 * std::sqrt(v2));
@@ -286,34 +286,34 @@ inline double mom_val(double s1, double s2, double s3, double s4, int n, double 
 }
 
 // ---- 二元核的求值: 退化 → 0 (Resid → β = 0 即 x − μ^x); 只有 Resid 是相对型 (掩码 = 当前对有效) ----
-enum class Pair { COV,
-                  CORR,
-                  BETA,
-                  RESID };
+enum class Pair { Cov,
+                  Corr,
+                  Beta,
+                  Resid };
 
 template <Pair K>
 inline void pair_put(float *ov, uint8_t *om, size_t i, int n, bool spx, bool spy, double sx,
                      double sy, double sxy, double sxx, double syy, float x, float y, bool mxy) {
   (void)spx, (void)spy, (void)sxx, (void)x, (void)y, (void)mxy;
   bool ok = n >= 2;
-  if constexpr (K == Pair::CORR)
+  if constexpr (K == Pair::Corr)
     ok = ok && spx && spy;
-  else if constexpr (K != Pair::COV)
+  else if constexpr (K != Pair::Cov)
     ok = ok && spy;
   const double cxy = ok ? sxy - sx * sy / n : 0.0;
   double v = 0.0;
-  if constexpr (K == Pair::RESID) { // 当前对有效 ⇒ n ≥ 1, 均值有定义
+  if constexpr (K == Pair::Resid) { // 当前对有效 ⇒ n ≥ 1, 均值有定义
     const double b = ok ? cxy / (syy - sy * sy / n) : 0.0;
     v = mxy ? (x - sx / n) - b * (y - sy / n) : 0.0;
   } else if (ok) {
-    if constexpr (K == Pair::COV)
+    if constexpr (K == Pair::Cov)
       v = cxy / (n - 1);
-    else if constexpr (K == Pair::CORR)
+    else if constexpr (K == Pair::Corr)
       v = cxy / std::sqrt((sxx - sx * sx / n) * (syy - sy * sy / n));
     else
       v = cxy / (syy - sy * sy / n);
   }
-  put(ov, om, i, v, K == Pair::RESID ? mxy : n >= 1);
+  put(ov, om, i, v, K == Pair::Resid ? mxy : n >= 1);
 }
 
 } // namespace detail
@@ -554,8 +554,8 @@ struct ExpSum {
 // ---- Var / Std / Skew / Kurt: (x − ref) 幂和递推 (ref = 段内首个有效值), lo/hi 段内只扩不缩 (精确 spread); 退化 → 0 ----
 template <detail::Mom K>
 struct ExpMom {
-  static constexpr bool kS3 = K == detail::Mom::SKEW || K == detail::Mom::KURT;
-  static constexpr bool kS4 = K == detail::Mom::KURT;
+  static constexpr bool kS3 = K == detail::Mom::Skew || K == detail::Mom::Kurt;
+  static constexpr bool kS4 = K == detail::Mom::Kurt;
   static auto carve(Bump &b, const Call &) {
     constexpr size_t W = kTileA;
     return std::tuple{b.take<int>(W), b.take<double>(W), b.take<double>(W), b.take<double>(kS3 ? W : 0), b.take<double>(kS4 ? W : 0),
@@ -786,8 +786,8 @@ struct TsEntropyCum {
 // ---- Cov / Corr / Beta / Resid (Cum): 二元幂和递推 + 双有效样本的段内极值 ----
 template <detail::Pair K>
 struct ExpPair {
-  static constexpr bool kSpx = K == detail::Pair::CORR;
-  static constexpr bool kSpy = K != detail::Pair::COV;
+  static constexpr bool kSpx = K == detail::Pair::Corr;
+  static constexpr bool kSpy = K != detail::Pair::Cov;
   static auto carve(Bump &b, const Call &) {
     constexpr size_t W = kTileA, WX = kSpx ? W : 0, WY = kSpy ? W : 0;
     return std::tuple{b.take<int>(W), b.take<double>(W), b.take<double>(W), b.take<double>(W), b.take<double>(WX), b.take<double>(WY),
@@ -968,8 +968,8 @@ struct RollSum {
 //   ref 只在窗空时换 (窗内样本都按同一个 ref 入、出); 窗空即把幂和清成精确 0, 不留滑动残差
 template <detail::Mom K>
 struct RollMom {
-  static constexpr bool kS3 = K == detail::Mom::SKEW || K == detail::Mom::KURT;
-  static constexpr bool kS4 = K == detail::Mom::KURT;
+  static constexpr bool kS3 = K == detail::Mom::Skew || K == detail::Mom::Kurt;
+  static constexpr bool kS4 = K == detail::Mom::Kurt;
   static auto carve(Bump &b, const Call &) {
     constexpr size_t W = kTileA;
     return std::tuple{b.take<int>(W), b.take<double>(W), b.take<double>(W), b.take<double>(kS3 ? W : 0), b.take<double>(kS4 ? W : 0),
@@ -1284,8 +1284,8 @@ struct TsSlopeRoll {
 // ---- Cov / Corr / Beta / Resid (Roll): 滑动加减二元幂和 + 双有效样本上的变化点全并列判据 (detail::chg_step) ----
 template <detail::Pair K>
 struct RollPair {
-  static constexpr bool kSpx = K == detail::Pair::CORR;
-  static constexpr bool kSpy = K != detail::Pair::COV;
+  static constexpr bool kSpx = K == detail::Pair::Corr;
+  static constexpr bool kSpy = K != detail::Pair::Cov;
   static auto carve(Bump &b, const Call &) {
     constexpr size_t W = kTileA, WX = kSpx ? W : 0, WY = kSpy ? W : 0; // 未用的一侧不切
     return std::tuple{b.take<int>(W), b.take<double>(W), b.take<double>(W), b.take<double>(W), b.take<double>(WX), b.take<double>(WY),
@@ -1465,12 +1465,12 @@ using TsSumCum = ExpSum<false>;
 using TsMeanCum = ExpSum<true>;
 using TsSumRoll = RollSum<false>;
 using TsMeanRoll = RollSum<true>;
-using TsStdCum = ExpMom<detail::Mom::STD>;
-using TsStdRoll = RollMom<detail::Mom::STD>;
-using TsSkewCum = ExpMom<detail::Mom::SKEW>;
-using TsSkewRoll = RollMom<detail::Mom::SKEW>;
-using TsKurtCum = ExpMom<detail::Mom::KURT>;
-using TsKurtRoll = RollMom<detail::Mom::KURT>;
+using TsStdCum = ExpMom<detail::Mom::Std>;
+using TsStdRoll = RollMom<detail::Mom::Std>;
+using TsSkewCum = ExpMom<detail::Mom::Skew>;
+using TsSkewRoll = RollMom<detail::Mom::Skew>;
+using TsKurtCum = ExpMom<detail::Mom::Kurt>;
+using TsKurtRoll = RollMom<detail::Mom::Kurt>;
 using TsZRoll = RollMom<detail::Mom::Z>;
 using TsMaxCum = ExpExt<true, false>;
 using TsMaxRoll = RollExt<true, false>;
@@ -1480,14 +1480,14 @@ using TsArgMaxCum = ExpExt<true, true>;
 using TsArgMaxRoll = RollExt<true, true>;
 using TsArgMinCum = ExpExt<false, true>;
 using TsArgMinRoll = RollExt<false, true>;
-using TsCovCum = ExpPair<detail::Pair::COV>;
-using TsCovRoll = RollPair<detail::Pair::COV>;
-using TsCorrCum = ExpPair<detail::Pair::CORR>;
-using TsCorrRoll = RollPair<detail::Pair::CORR>;
-using TsBetaCum = ExpPair<detail::Pair::BETA>;
-using TsBetaRoll = RollPair<detail::Pair::BETA>;
-using TsResidCum = ExpPair<detail::Pair::RESID>;
-using TsResidRoll = RollPair<detail::Pair::RESID>;
+using TsCovCum = ExpPair<detail::Pair::Cov>;
+using TsCovRoll = RollPair<detail::Pair::Cov>;
+using TsCorrCum = ExpPair<detail::Pair::Corr>;
+using TsCorrRoll = RollPair<detail::Pair::Corr>;
+using TsBetaCum = ExpPair<detail::Pair::Beta>;
+using TsBetaRoll = RollPair<detail::Pair::Beta>;
+using TsResidCum = ExpPair<detail::Pair::Resid>;
+using TsResidRoll = RollPair<detail::Pair::Resid>;
 
 #undef CP_P3
 #undef CP_P2

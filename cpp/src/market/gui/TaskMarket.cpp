@@ -6,7 +6,7 @@
 //   CTA 单标的回测 = CtaService (读 app::MarketHub 的价格库; 行情起了, 首次画行情页建).
 //   自选首行 = 账户 (行情的账户一侧: 价格库回放 + live/app 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 market::quote::Today::extra.account).
 //   样式 (各页同一套, kit/Kit.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
-//     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_button; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
+//     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_btn; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
 #include "market/gui/TaskMarket.hpp"
 #include "alpha/app/AlphaHub.hpp"
 #include "kit/Task.hpp"
@@ -110,7 +110,7 @@ kit::TaskHandle create_market_task(std::shared_ptr<app::MarketHub> quote, std::s
     alpha::app::ensure_portfolio(e);
     if (!state->cta_service)
       state->cta_service = std::make_unique<app::CtaService>();
-    const int action = market::gui::render_tab_lines(idx - kTabLines, *e.portfolio_service, *state->cta_service, e.portfolio, ui, data.config.fee, *state->quote,
+    const int action = market::gui::render_tab_lines(idx - kTabLines, *e.portfolio_service, *state->cta_service, e.portfolio, ui, data.cfg.fee, *state->quote,
                                                      data.asset_info.stocks);
     if (action == -1)
       e.portfolio_service->request_cancel();

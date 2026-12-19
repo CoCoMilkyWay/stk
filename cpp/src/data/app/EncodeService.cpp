@@ -40,8 +40,8 @@ bool EncodeService::run(EncodeRequest &req) {
   base::log::reg("encoding");
 
   // 已定案天数镜像进进度面
-  const orders::ArchiveSpec archive{data_.config.archive_dir, data_.config.csv_market_order, data_.config.csv_market_trade, data_.config.csv_market_data};
-  const orders::EncodeArgs args{data_.asset, archive, data_.config.start_date, req.workers, req.skip_existing, cancel_,
+  const orders::ArchiveSpec archive{data_.cfg.archive_dir, data_.cfg.csv_market_order, data_.cfg.csv_market_trade, data_.cfg.csv_market_data};
+  const orders::EncodeArgs args{data_.asset, archive, data_.cfg.start_date, req.workers, req.skip_existing, cancel_,
                                 [this](size_t days_done) { publish(days_done - done.load(std::memory_order_relaxed)); }};
   const bool completed = encode_pipeline(args);
 

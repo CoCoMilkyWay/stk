@@ -6,7 +6,7 @@
 #include "imgui.h"
 #include "imgui_internal.h" // TableFindByID (右表内容宽)
 #include "kit/HoverSync.hpp"
-#include "kit/Kit.hpp"     // 面板 / 表格样式 / toggle_button / button_bar
+#include "kit/Kit.hpp"     // 面板 / 表格样式 / toggle_button / btn_bar
 #include "kit/Palette.hpp" // tint
 #include "kit/Reorder.hpp"
 #include "kit/Sheet.hpp"            // SheetCol / draw_cell
@@ -43,7 +43,7 @@ void group_bar(const PageDef &pd, int &cat) {
       names.push_back(kGroupDefs[g].name), gs.push_back(g);
   int cur = static_cast<int>(std::ranges::find(gs, cat) - gs.begin());
   assert(cur < static_cast<int>(gs.size()) && "类别条: 选中组不在页的组集里");
-  if (kit::button_bar(names.data(), static_cast<int>(names.size()), cur))
+  if (kit::btn_bar(names.data(), static_cast<int>(names.size()), cur))
     cat = gs[static_cast<size_t>(cur)];
 }
 
@@ -84,7 +84,7 @@ std::vector<const char *> foreign_subs(const char *top) {
 std::function<bool(size_t)> foreign_bar(TabLinesState &ui) {
   static const std::vector<const char *> tops = foreign_tops();
   ImGui::PushID("##ftop");
-  if (kit::button_bar(tops.data(), static_cast<int>(tops.size()), ui.fcat))
+  if (kit::btn_bar(tops.data(), static_cast<int>(tops.size()), ui.fcat))
     ui.fsub = 0;
   ImGui::PopID();
   if (ui.fcat == 0)
@@ -93,7 +93,7 @@ std::function<bool(size_t)> foreign_bar(TabLinesState &ui) {
   const std::vector<const char *> subs = foreign_subs(top);
   ui.fsub = std::min(ui.fsub, static_cast<int>(subs.size()) - 1);
   ImGui::PushID("##fsub");
-  kit::button_bar(subs.data(), static_cast<int>(subs.size()), ui.fsub);
+  kit::btn_bar(subs.data(), static_cast<int>(subs.size()), ui.fsub);
   ImGui::PopID();
   const std::string_view sub = subs[static_cast<size_t>(ui.fsub)];
   return [top, sub](size_t k) { const quote::ForeignDef &f = quote::kForeignDefs[k]; return std::string_view(f.top) == top && sub == f.sub; };
@@ -150,7 +150,7 @@ void weigh_cell(TabLinesState &ui, const LinesRow &h) {
   const features::pool::Weight own = features::pool::basket_table().weight(h.ref.key);
   const bool flip = ui.flip.contains(h.id);
   const std::string label = std::string(features::pool::weight_suffix(flip ? other_weight(own) : own)).substr(1) + "##weigh";
-  if (kit::toggle_button(label.c_str(), flip)) {
+  if (kit::toggle_btn(label.c_str(), flip)) {
     if (!ui.flip.erase(h.id))
       ui.flip.insert(h.id);
   }
@@ -255,11 +255,11 @@ SheetToday today_of(const quote::Census *bt, const quote::Holdings *hold, const 
 Recent recent_row(const RowSrc &x) { return x.row->ref.ok() ? market::quote::recent_of(*x.src) : line_recent(*x.row->line[kTrade]); }
 // 四列 → out[0, kTodays)
 void today_cells(const SheetToday &t, kit::SheetCell *out) {
-  const ImVec4 &txt = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+  const ImVec4 &text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
   const double *v = t.v;
-  out[kTodayMembers] = kit::sheet_cell(v[kTodayMembers], txt, "%.0f", v[kTodayMembers]);
-  out[kTodayCap] = kit::sheet_cell(v[kTodayCap], txt, "%s", yi_text(v[kTodayCap]).c_str());
-  out[kTodayTurn] = kit::sheet_cell(v[kTodayTurn], txt, "%.2f%%", 100.0 * v[kTodayTurn]);
+  out[kTodayMembers] = kit::sheet_cell(v[kTodayMembers], text, "%.0f", v[kTodayMembers]);
+  out[kTodayCap] = kit::sheet_cell(v[kTodayCap], text, "%s", yi_text(v[kTodayCap]).c_str());
+  out[kTodayTurn] = kit::sheet_cell(v[kTodayTurn], text, "%.2f%%", 100.0 * v[kTodayTurn]);
   out[kTodayFlow] = signed_cell(v[kTodayFlow]);
 }
 // 个股行的只数格 = 交易所.板块.行业首字 (同 ASSET 的 板块 + 行业 列; 无档案 → 到板块止); 排序键 = 板块
@@ -307,7 +307,7 @@ std::string bound_text(T lo, T hi, const Fmt &fmt) {
 template <class T, class Fmt>
 void bound_chip(const char *id, const char *name, T &lo, T *hi, std::initializer_list<Bound<T>> presets, const char *in_fmt, const Fmt &fmt) {
   const T h = hi ? *hi : T{};
-  if (kit::toggle_button((std::string(name) + " " + bound_text(lo, h, fmt) + "###" + id).c_str(), lo > 0 || h > 0))
+  if (kit::toggle_btn((std::string(name) + " " + bound_text(lo, h, fmt) + "###" + id).c_str(), lo > 0 || h > 0))
     ImGui::OpenPopup(id);
   if (!ImGui::BeginPopup(id))
     return;
@@ -534,9 +534,9 @@ void margin_cols(int, const LinesCtx &, LinesSheet &p) {
 }
 void margin_cell(int, const LinesCtx &c, const RowSrc &x, size_t, LinesSheet &, kit::SheetCell *out) {
   const std::array<double, kMarginNums> &m = c.v.margin[x.at];
-  const ImVec4 &txt = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+  const ImVec4 &text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
   for (int k = 0; k < kMarPct; ++k)
-    out[k] = kit::sheet_cell(m[static_cast<size_t>(k)], txt, "%s", yi_text(m[static_cast<size_t>(k)]).c_str());
+    out[k] = kit::sheet_cell(m[static_cast<size_t>(k)], text, "%s", yi_text(m[static_cast<size_t>(k)]).c_str());
   for (int j = 0; j < kMarginVals; ++j) {
     char f[16];
     std::snprintf(f, sizeof(f), "%%.%df%%%%", kVal[kValRz + j].prec);
@@ -816,7 +816,7 @@ void table(const LinesCtx &c) {
     if (on(t))
       kit::accent();
     ImGui::PopStyleColor();
-    const int hov = ImGui::IsItemHovered() ? ImGui::TableGetHoveredColumn() - c0 : -1; // 行跨全列: 悬停的格列
+    const int hover = ImGui::IsItemHovered() ? ImGui::TableGetHoveredColumn() - c0 : -1; // 行跨全列: 悬停的格列
     if (ImGui::IsItemHovered())
       hot = h.id;
     name_tip(h);
@@ -832,8 +832,8 @@ void table(const LinesCtx &c) {
       else if (vis)
         spark_draw(sp, src_at(t));
     }
-    if (hov >= 0) // 悬停格 → 所在段的 tip
-      for_segs(page, [&, k = hov](const SegDef &s, int j) mutable {
+    if (hover >= 0) // 悬停格 → 所在段的 tip
+      for_segs(page, [&, k = hover](const SegDef &s, int j) mutable {
         const int n = ps.seg_n[static_cast<size_t>(j)];
         if (k >= 0 && k < n && kSegOps[s.kind].tip)
           kSegOps[s.kind].tip(ps, t, k);
@@ -878,10 +878,10 @@ void page_tool(PageTool t, TabLinesState &ui) {
   case kToolNone:
     break;
   case kToolIntraday:
-    if (kit::toggle_button("日内", ui.intraday))
+    if (kit::toggle_btn("日内", ui.intraday))
       ui.intraday = !ui.intraday;
     ImGui::SameLine();
-    if (kit::toggle_button("交易", ui.trades))
+    if (kit::toggle_btn("交易", ui.trades))
       ui.trades = !ui.trades;
     if (ImGui::IsItemHovered())
       kit::tip("账户线上叠成交点 (选中账户行)\n"

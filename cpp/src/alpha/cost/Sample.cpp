@@ -23,7 +23,7 @@ struct Sampler::Lane {
   features::lob::book::Replay rp;
   std::vector<float> lpx[rule::kSideCount], lq[rule::kSideCount];
   std::vector<int32_t> grid;
-  std::vector<Record> out;
+  std::vector<Rec> out;
 };
 
 namespace {
@@ -35,8 +35,8 @@ constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 // 缓存件的头: 记录布局 (字节数 / 金额网格) 变了即判废
 struct Head {
   uint32_t magic = 0x504D5343; // 'C','S','M','P' 小端
-  uint32_t rec = sizeof(Record), amts = kAmts;
-  int32_t wan[kAmts] = {};
+  uint32_t rec = sizeof(Rec), amounts = kAmounts;
+  int32_t wan[kAmounts] = {};
   bool operator==(const Head &) const = default;
 };
 Head head() {
@@ -48,7 +48,7 @@ Head head() {
 // 此刻 (两笔逐笔之间) 的簿 → 一条记录; 簿两侧 0 = 买盘 (卖出吃它 = kSell), 1 = 卖盘 (买入吃它 = kBuy)
 void snapshot(Lane &L, base::Ymd date, uint32_t asset, int32_t T) {
   constexpr rule::Side kOf[2] = {rule::kSell, rule::kBuy};
-  Record r{};
+  Rec r{};
   r.date = date, r.asset = asset, r.clock = T;
   for (int s = 0; s < rule::kSideCount; ++s)
     L.lpx[s].clear(), L.lq[s].clear();
@@ -64,10 +64,10 @@ void snapshot(Lane &L, base::Ymd date, uint32_t asset, int32_t T) {
                                           : a   ? r.ask1
                                                 : kNaN;
   for (int s = 0; s < rule::kSideCount && r.flags; ++s) {
-    const std::vector<float> &px = L.lpx[s], &q = L.lq[s];
-    for (int k = 0; k < kAmts; ++k) {
-      const rule::Swept w = rule::sweep(static_cast<int>(px.size()), [&](int i, double &p, double &v) { p = px[i], v = q[i]; }, kWan[k] * 1e4);
-      r.vwap[s][k] = static_cast<float>(w.px);
+    const std::vector<float> &price = L.lpx[s], &q = L.lq[s];
+    for (int k = 0; k < kAmounts; ++k) {
+      const rule::Swept w = rule::sweep(static_cast<int>(price.size()), [&](int i, double &p, double &v) { p = price[i], v = q[i]; }, kWan[k] * 1e4);
+      r.vwap[s][k] = static_cast<float>(w.price);
       r.left[s][k] = static_cast<float>(w.left);
     }
   }
@@ -110,9 +110,9 @@ std::vector<base::Ymd> sample_days() {
 Sampler::Sampler() = default;
 Sampler::~Sampler() = default;
 
-std::vector<Record> Sampler::day(base::Ymd d) {
+std::vector<Rec> Sampler::day(base::Ymd d) {
   const std::filesystem::path file = disk::path(disk::RunCostSample, {.date = d});
-  std::vector<Record> recs;
+  std::vector<Rec> recs;
   if (base::snap::read_file(file, head(), [&](auto &ar) { base::snap::items(ar, recs); }))
     return recs;
   data::orders::DayReader idx(d);
@@ -139,11 +139,11 @@ std::vector<Record> Sampler::day(base::Ymd d) {
     replay(*ls[static_cast<size_t>(tid)], *rd, pick[static_cast<size_t>(i)], d);
   });
   for (int t = 0; t < ex.threads(); ++t) {
-    std::vector<Record> &o = ls[static_cast<size_t>(t)]->out;
+    std::vector<Rec> &o = ls[static_cast<size_t>(t)]->out;
     recs.insert(recs.end(), o.begin(), o.end());
     o.clear();
   }
-  std::sort(recs.begin(), recs.end(), [](const Record &x, const Record &y) { return x.asset != y.asset ? x.asset < y.asset : x.clock < y.clock; });
+  std::sort(recs.begin(), recs.end(), [](const Rec &x, const Rec &y) { return x.asset != y.asset ? x.asset < y.asset : x.clock < y.clock; });
   base::snap::write_file(file, head(), [&](auto &ar) { base::snap::items(ar, recs); });
   return recs;
 }

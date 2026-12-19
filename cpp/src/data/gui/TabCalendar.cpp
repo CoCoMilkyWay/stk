@@ -93,12 +93,12 @@ std::map<base::Ymd, DailyStats> build_daily_stats(
   // 3. 由 info.factors 探除权除息
   // factor[i] / factor[i − 1] ≠ 1 即有事件
   for (size_t id = 0; id < info.factors.size(); ++id) {
-    const std::span<const asset::FactorPoint> points = info.factors[id];
-    for (size_t i = 1; i < points.size(); ++i) {
+    const std::span<const asset::FactorPoint> pts = info.factors[id];
+    for (size_t i = 1; i < pts.size(); ++i) {
       // 复权因子有实变 (除权除息)
-      const float ratio = points[i].factor / points[i - 1].factor;
+      const float ratio = pts[i].factor / pts[i - 1].factor;
       if (std::abs(ratio - 1.0) > 0.0001) { // 事件判据阈值
-        auto it = stats_map.find(points[i].date);
+        auto it = stats_map.find(pts[i].date);
         if (it != stats_map.end())
           it->second.dividend_events.push_back({info.codes[id], info.stocks[id].name, ratio});
       }
@@ -368,7 +368,7 @@ void render_tab_calendar(
     ImGui::SameLine(0, kit::em(0.8f));
     ImGui::TextColored(on ? col : theme::kDim, "■");
     ImGui::SameLine(0, kit::em(0.25f));
-    if (kit::toggle_button(label, on))
+    if (kit::toggle_btn(label, on))
       on = !on;
     if (ImGui::IsItemHovered())
       kit::tip("%s", hint);
@@ -385,7 +385,7 @@ void render_tab_calendar(
   // 汇总统计
   int total_trading_days = 0;
   int total_dividend_events = 0;
-  float avg_completeness = 0.0f;
+  float mean_completeness = 0.0f;
   int backtest_days = 0;
 
   for (const auto &[date, stats] : calendar_state.daily_stats_cache) {
@@ -394,18 +394,18 @@ void render_tab_calendar(
     }
     if (stats.is_in_backtest_range && stats.is_trading_day) {
       backtest_days++;
-      avg_completeness += stats.completeness_orders();
+      mean_completeness += stats.completeness_orders();
     }
     total_dividend_events += static_cast<int>(stats.dividend_events.size());
   }
 
   if (backtest_days > 0) {
-    avg_completeness = (avg_completeness / backtest_days) * 100.0f;
+    mean_completeness = (mean_completeness / backtest_days) * 100.0f;
   }
 
   // 汇总条
   kit::section(base::strf("%d–%d  ·  交易日 %d  ·  回测 %s ~ %s (%d 天)  ·  平均完整度 %.1f%%  ·  除权除息 %d 次", calendar.start_year, calendar.end_year, total_trading_days,
-                          base::dash(backtest_start).c_str(), base::dash(backtest_end).c_str(), backtest_days, avg_completeness, total_dividend_events)
+                          base::dash(backtest_start).c_str(), base::dash(backtest_end).c_str(), backtest_days, mean_completeness, total_dividend_events)
                    .c_str());
 
   // 日历格阵 (可滚动)

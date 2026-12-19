@@ -75,9 +75,9 @@ ComputeService::ComputeService(state::SharedData &data)
 
 features::PerLib<LibPlan> plan_libs(const state::SharedData &data) {
   features::PerTier<std::vector<base::Ymd>> source;
-  const features::compute::SourceCtx src{data.asset, data.asset_info, data.config.start_date};
+  const features::compute::SourceCtx src{data.asset, data.asset_info, data.cfg.start_date};
   for (const features::TierId t : features::kTierIds)
-    source[t] = features::compute::tier_ops(t).source_dates(src);
+    source[t] = features::compute::tier_ops(t).src_dates(src);
   features::PerLib<LibPlan> out;
   for (const features::LibId l : features::store::lib_order()) {
     LibPlan &p = out[l];
@@ -131,11 +131,11 @@ void remove_lib(features::LibId id) {
   disk::prune(disk::RunFeatures);
 }
 
-void ComputeService::request(ComputeRequest config) {
+void ComputeService::req(ComputeRequest cfg) {
   for (const features::TierId t : features::kTierIds)
-    assert(config.cores.pf[t] >= 1 && config.cores.cs[t] >= 1 && config.cores.io[t] >= 1 && "预取 / 截面 / 落盘各至少 1 核");
-  assert(!config.dates.empty() && std::is_sorted(config.dates.begin(), config.dates.end()) && "日期轴为空 / 非升序");
-  Service::request(config);
+    assert(cfg.cores.pf[t] >= 1 && cfg.cores.cs[t] >= 1 && cfg.cores.io[t] >= 1 && "预取 / 截面 / 落盘各至少 1 核");
+  assert(!cfg.dates.empty() && std::is_sorted(cfg.dates.begin(), cfg.dates.end()) && "日期轴为空 / 非升序");
+  Service::request(cfg);
 }
 
 void ComputeService::release() {
@@ -147,14 +147,14 @@ void ComputeService::release() {
 // 一库一趟 TS + CS, 不拆不跨池共享 (约束与理由见 store/Lib.hpp 文件头)
 // 续算同一流程, 只差: 轴冻结为旧清单轴, 管线日期轴 = 尾窗 + 新日, 不清库, 跑完才落新清单
 // 只在写库段跑 (TaskState::flow): 读端未起, 规划读旧清单 → 落新清单无人并发读
-bool ComputeService::run(ComputeRequest &config) {
-  const float wait = static_cast<float>(secs(config.asked, Clock::now()));
+bool ComputeService::run(ComputeRequest &cfg) {
+  const float wait = static_cast<float>(secs(cfg.asked, Clock::now()));
   round_.open(wait);
   // 写库清单 = 读端唯一来源 (见 store/Lib.hpp); 张量/调度/落盘全按本库 A 轴, 需要 items/码表/基本面时经 axis.global() 映射.
   // 库集 = 本库 + 同池旁读档的库, 余档空
-  const features::PoolId pool = features::lib_pool(config.lib);
-  const features::TierId tier = features::lib_tier(config.lib);
-  LibRun r = lib_run(config.lib, std::move(config.dates), config.resume);
+  const features::PoolId pool = features::lib_pool(cfg.lib);
+  const features::TierId tier = features::lib_tier(cfg.lib);
+  LibRun r = lib_run(cfg.lib, std::move(cfg.dates), cfg.resume);
   round_.plan(r.dates.size() - r.tail, r.tail);
 
   // Enable High Performance Mode: GUI low-refresh, compute owns cores
@@ -186,13 +186,13 @@ bool ComputeService::run(ComputeRequest &config) {
     features::store::Lib &lib = libs[tier] = std::move(r.lib);
     std::cout << "Lib " << features::store::lib_name(lib.id) << ": " << lib.dir << " → " << lib.axis.size() << " / "
               << data::fundamental::asset_axis().size() << " assets (轴外 " << lib.outside.size() << ")"
-              << (config.resume ? " | 续算 " + std::to_string(r.dates.size() - r.tail) + " 日 + 尾窗 " + std::to_string(r.tail) + " 日" : "") << "\n"
+              << (cfg.resume ? " | 续算 " + std::to_string(r.dates.size() - r.tail) + " 日 + 尾窗 " + std::to_string(r.tail) + " 日" : "") << "\n"
               << std::endl;
 
     // 全量重算: 显式清本库 (清库是调用方的决定, 不是 store 构造的副作用;
     // 别的库不碰 —— 按目录分片, 见 lib_dir), 随即落新清单 (读端此后按它读; 中途取消 = 清单在, 已落盘日是其子集).
     // 续算: 不清库, 跑完才落新清单 (中途取消 = 旧清单 + 旧续算点仍对得上, 再续即可; 已重落盘的尾窗日标签按新日结清, 再续同值重写)
-    if (!config.resume) {
+    if (!cfg.resume) {
       disk::remove(disk::Lib, features::store::lib_key(lib.id)); // 可能与 reader 判废删库并发
       features::store::Reader::set_lib_stale(lib.id, false);
       features::store::save_lib(lib);
@@ -204,18 +204,18 @@ bool ComputeService::run(ComputeRequest &config) {
     base::log::init(disk::ensure(disk::RunLibLog, features::store::lib_key(lib.id)).string());
 
     // 已落盘天数镜像进进度面; 管线自走源 → … → 收尾各步
-    const features::compute::SourceCtx src{data_.asset, data_.asset_info, data_.config.start_date};
+    const features::compute::SourceCtx src{data_.asset, data_.asset_info, data_.cfg.start_date};
     const features::compute::PipelineArgs args{src, libs, fund, members, r.dates, r.tail,
-                                               config.cores.pf[tier], config.cores.cs[tier], config.cores.io[tier], cancel_,
+                                               cfg.cores.pf[tier], cfg.cores.cs[tier], cfg.cores.io[tier], cancel_,
                                                [this](size_t io_done) { publish(io_done - done.load(std::memory_order_relaxed)); }, round_};
     completed = features::compute::tier_ops(tier).pipeline(args);
-    if (completed && config.resume)
+    if (completed && cfg.resume)
       features::store::save_lib(lib);
   }
-  base::parquet::release_unused_memory();
+  base::parquet::release_unused_mem();
   round_.close();
 
-  ComputeRound done_round{.lib = features::store::lib_name(config.lib), .cn = features::store::lib_cn(config.lib), .resume = config.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(), .wait = wait, .init = round_.init()};
+  ComputeRound done_round{.lib = features::store::lib_name(cfg.lib), .cn = features::store::lib_cn(cfg.lib), .resume = cfg.resume, .completed = completed, .days = round_.days(), .tail = round_.tail(), .wait = wait, .init = round_.init()};
   for (size_t i = 0; i < features::compute::kSteps; ++i)
     done_round.secs[i] = round_.secs(i);
   print_round(done_round);

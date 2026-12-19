@@ -107,7 +107,7 @@ bool tick(A &at, size_t n, F size) {
 inline constexpr size_t kPeak = 64; // 曲面最高点: 各多值轴 [−1, 1] 的细分份数
 
 // 特征 (去均值前): 各多值轴坐标 u 的 u, u² (sq = ≥ 3 值的轴), 两两 u · u'
-inline void feats(const std::vector<char> &sq, const double *u, std::vector<double> &f) {
+inline void features(const std::vector<char> &sq, const double *u, std::vector<double> &f) {
   f.clear();
   for (size_t i = 0; i < sq.size(); ++i) {
     f.push_back(u[i]);
@@ -163,7 +163,7 @@ inline Ridge ridge_of(const At &m, const std::vector<At> &at) {
     for (size_t x = 0; x < m.size(); ++x)
       if (m[x] > 1)
         u.push_back(2.0 * static_cast<double>(at[s][x]) / static_cast<double>(m[x] - 1) - 1);
-    feats(sq, u.data(), X[s]);
+    features(sq, u.data(), X[s]);
   }
   const size_t d = X[0].size();
   std::vector<double> mu(d, 0);
@@ -195,7 +195,7 @@ inline Ridge ridge_of(const At &m, const std::vector<At> &at) {
     double r = 0;
     for (size_t k = 0; k < na; ++k)
       u[k] = 2.0 * static_cast<double>(g[k]) / kPeak - 1, r += u[k] * u[k];
-    feats(sq, u.data(), f);
+    features(sq, u.data(), f);
     for (size_t k = 0; k < d; ++k)
       rg.F.push_back(f[k] - mu[k]);
     rg.u.push_back(u), rg.r2.push_back(r);

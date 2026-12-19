@@ -1,11 +1,11 @@
 #pragma once
 
 // =============================================================================
-// Depth - 盘口数据提取层: depth_buffer 的 N 个价位 → 4 组 DepthPorts (当前簿), 供下游节点复用
+// Depth - 盘口数据提取层: depth_buf 的 N 个价位 → 4 组 DepthPorts (当前簿), 供下游节点复用
 // =============================================================================
 //   单位: 价格(元), 数量(股); 卖方数量存负值
-//   布局: depth_buffer [0:N-1]=ask(N→1), [N:2N-1]=bid(1→N); 本类 bid_*[i]/ask_*[i] = 买/卖 i+1 价位
-//   符号钳制: 订单簿抵扣模型下 Level::net_quantity 可能反号 (乱序/过度抵扣), 这里统一钳成 bid ≥ 0 / ask ≤ 0,
+//   布局: depth_buf [0:N-1]=ask(N→1), [N:2N-1]=bid(1→N); 本类 bid_*[i]/ask_*[i] = 买/卖 i+1 价位
+//   符号钳制: 订单簿抵扣模型下 Level::net_qty 可能反号 (乱序/过度抵扣), 这里统一钳成 bid ≥ 0 / ask ≤ 0,
 //            下游 (Book / MidPrice / MicroPrice / Spread) 只依赖这一处的符号约定.
 //   集合竞价簿也到这里: 订单簿竞价分支每节流点整簿重建并置 depth_updated, 买一 ≥ 卖一 (交叉) 照写;
 //            可不可成交由消费方按 lob.market_state 自判.
@@ -42,11 +42,11 @@ public:
 
   // compute 与 flush 同域 (onDepth) 且相邻, 直接写当前簿
   inline void compute() {
-    const lob::book::LOB_Feature &lob = tick_data_.lob;
-    const auto &depth = lob.depth_buffer;
+    const lob::book::LobFeature &lob = tick_data_.lob;
+    const auto &depth = lob.depth_buf;
     const float lim_up = lim_up_, lim_dn = lim_dn_;
-    const float lim_up_eps = lim_up + kPxEps;
-    const float lim_dn_eps = lim_dn - kPxEps;
+    const float lim_up_eps = lim_up + kPriceEps;
+    const float lim_dn_eps = lim_dn - kPriceEps;
 
     for (size_t i = 0; i < N_LEVELS; ++i) {
       const lob::book::Level *bid_level = depth[data::orders::kLobDepth + i];     // 买 i+1 价位
@@ -54,8 +54,8 @@ public:
 
       float bp = lob.price_of(bid_level);
       float ap = lob.price_of(ask_level);
-      float bq = std::max(static_cast<float>(bid_level->net_quantity), 0.0f);
-      float aq = std::min(static_cast<float>(ask_level->net_quantity), 0.0f); // 负值
+      float bq = std::max(static_cast<float>(bid_level->net_qty), 0.0f);
+      float aq = std::min(static_cast<float>(ask_level->net_qty), 0.0f); // 负值
 
       if (bp > lim_up_eps) [[unlikely]] {
         bp = lim_up, bq = kLimitQty;

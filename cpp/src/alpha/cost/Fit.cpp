@@ -85,7 +85,7 @@ struct Obs {
 };
 
 // 一条样本 → 观测; 不合 (单边 / 不在库轴 / 输入不可用) → 无
-std::optional<Obs> obs_of(const Record &r, const Bar &b) {
+std::optional<Obs> obs_of(const Rec &r, const Bar &b) {
   const uint32_t a = r.asset < b.sub.size() ? b.sub[r.asset] : ~0u;
   if (r.flags != (kHasBid | kHasAsk) || !(r.mid > 0) || a == ~0u)
     return std::nullopt;
@@ -106,10 +106,10 @@ std::optional<Obs> obs_of(const Record &r, const Bar &b) {
   o.h = static_cast<float>(h), o.y[0] = static_cast<float>(n_tick - 1), o.year = static_cast<int16_t>(base::year_of(r.date));
   for (int s = 0; s < rule::kSideCount; ++s) {
     const double lim = b.dc.at(0, kDayN + static_cast<size_t>(s), a);
-    for (int k = 0; k < kAmts; ++k) {
+    for (int k = 0; k < kAmounts; ++k) {
       const double Q = kWan[k] * 1e4, v = r.vwap[s][k], left = r.left[s][k];
-      const double sh = (v > 0 ? (Q - left) / v : 0.0) + (left > 0 ? left / lim : 0.0), avg = Q / sh;
-      const double c = s == rule::kBuy ? avg / mid - 1.0 : 1.0 - avg / mid;
+      const double sh = (v > 0 ? (Q - left) / v : 0.0) + (left > 0 ? left / lim : 0.0), mean = Q / sh;
+      const double c = s == rule::kBuy ? mean / mid - 1.0 : 1.0 - mean / mid;
       if (!std::isfinite(c))
         return std::nullopt;
       o.y[form(s, k)] = static_cast<float>(std::clamp(c - h, 0.0, kCap));
@@ -187,13 +187,13 @@ std::vector<uint32_t> pick(std::vector<uint32_t> idx, std::size_t n) {
 }
 
 // (日, 资产, 时刻) → [0, 1) 哈希
-double unit_hash(const Record &r) { return base::hash::unit(base::hash::mix(static_cast<uint64_t>(r.date) << 32 | r.asset, static_cast<uint64_t>(r.clock))); }
+double unit_hash(const Rec &r) { return base::hash::unit(base::hash::mix(static_cast<uint64_t>(r.date) << 32 | r.asset, static_cast<uint64_t>(r.clock))); }
 
 // 全部观测上的实测关系 (可视化): 各输入按分布格分箱的实测 / 模型 (逐条预测) 成本均值; 各金额档的实测 / 模型均值 + 分位
 void relations(Model &m, const std::vector<Obs> &obs) {
-  constexpr std::size_t kSK = rule::kSideCount * kAmts;
+  constexpr std::size_t kSK = rule::kSideCount * kAmounts;
   std::vector<float> pred(obs.size() * kSK); // [观测][侧 · 金额档] 模型预测
-  double n[kInputs][kHistBins] = {}, act[kInputs][rule::kSideCount][kAmts][kHistBins] = {}, fit[kInputs][rule::kSideCount][kAmts][kHistBins] = {};
+  double n[kInputs][kHistBins] = {}, act[kInputs][rule::kSideCount][kAmounts][kHistBins] = {}, fit[kInputs][rule::kSideCount][kAmounts][kHistBins] = {};
   double edge[kInputs][kHistBins + 1];
   for (int j = 0; j < kInputs; ++j)
     for (int b = 0; b <= kHistBins; ++b)
@@ -201,12 +201,12 @@ void relations(Model &m, const std::vector<Obs> &obs) {
   for (std::size_t i = 0; i < obs.size(); ++i) {
     const Obs &o = obs[i];
     const Curve c = m.curve(o.inputs());
-    double y[rule::kSideCount][kAmts];
+    double y[rule::kSideCount][kAmounts];
     for (int s = 0; s < rule::kSideCount; ++s)
-      for (int k = 0; k < kAmts; ++k) {
+      for (int k = 0; k < kAmounts; ++k) {
         y[s][k] = o.h + o.y[form(s, k)];
-        m.amt_act[s][k] += y[s][k], m.amt_fit[s][k] += c.c[s][k];
-        pred[i * kSK + static_cast<std::size_t>(s * kAmts + k)] = static_cast<float>(c.c[s][k]);
+        m.amount_act[s][k] += y[s][k], m.amount_fit[s][k] += c.c[s][k];
+        pred[i * kSK + static_cast<std::size_t>(s * kAmounts + k)] = static_cast<float>(c.c[s][k]);
       }
     for (int j = 0; j < kInputs; ++j) {
       const double x = o.in[j];
@@ -215,17 +215,17 @@ void relations(Model &m, const std::vector<Obs> &obs) {
       const int b = std::min<int>(kHistBins - 1, static_cast<int>(std::upper_bound(edge[j], edge[j] + kHistBins + 1, x) - edge[j]) - 1);
       ++n[j][b];
       for (int s = 0; s < rule::kSideCount; ++s)
-        for (int k = 0; k < kAmts; ++k)
+        for (int k = 0; k < kAmounts; ++k)
           act[j][s][k][b] += y[s][k], fit[j][s][k][b] += c.c[s][k];
     }
   }
   const double N = static_cast<double>(obs.size());
   for (int s = 0; s < rule::kSideCount; ++s)
-    for (int k = 0; k < kAmts; ++k)
-      m.amt_act[s][k] /= N, m.amt_fit[s][k] /= N;
+    for (int k = 0; k < kAmounts; ++k)
+      m.amount_act[s][k] /= N, m.amount_fit[s][k] /= N;
   for (int j = 0; j < kInputs; ++j)
     for (int s = 0; s < rule::kSideCount; ++s)
-      for (int k = 0; k < kAmts; ++k)
+      for (int k = 0; k < kAmounts; ++k)
         for (int b = 0; b < kHistBins; ++b) {
           m.rel[j].act[s][k][b] = n[j][b] > 0 ? act[j][s][k][b] / n[j][b] : NAN;
           m.rel[j].fit[s][k][b] = n[j][b] > 0 ? fit[j][s][k][b] / n[j][b] : NAN;
@@ -239,9 +239,9 @@ void relations(Model &m, const std::vector<Obs> &obs) {
       out[q] = math::quantile_sorted<double>(v, kQs[q]);
   };
   for (int s = 0; s < rule::kSideCount; ++s)
-    for (int k = 0; k < kAmts; ++k) {
-      quantiles(m.amt_q[s][k], [&](std::size_t i) { return static_cast<double>(obs[i].h) + obs[i].y[form(s, k)]; });
-      quantiles(m.amt_fq[s][k], [&](std::size_t i) { return static_cast<double>(pred[i * kSK + static_cast<std::size_t>(s * kAmts + k)]); });
+    for (int k = 0; k < kAmounts; ++k) {
+      quantiles(m.amount_q[s][k], [&](std::size_t i) { return static_cast<double>(obs[i].h) + obs[i].y[form(s, k)]; });
+      quantiles(m.amount_fq[s][k], [&](std::size_t i) { return static_cast<double>(pred[i * kSK + static_cast<std::size_t>(s * kAmounts + k)]); });
     }
 }
 
@@ -264,10 +264,10 @@ std::optional<Model> train(base::Progress &p, const std::atomic<bool> &cancel) {
   for (const Ymd d : days) {
     if (cancel.load(std::memory_order_relaxed))
       return std::nullopt;
-    const std::vector<Record> recs = sampler.day(d);
+    const std::vector<Rec> recs = sampler.day(d);
     if (bar.load(d)) {
       const std::size_t n0 = obs.size();
-      for (const Record &r : recs)
+      for (const Rec &r : recs)
         if (unit_hash(r) < keep)
           if (const std::optional<Obs> o = obs_of(r, bar))
             obs.push_back(*o);
@@ -326,28 +326,28 @@ std::optional<Model> train(base::Progress &p, const std::atomic<bool> &cancel) {
       return std::nullopt;
     Model a = m;
     fit(a, obs, pick(tr, kFitRows), ex);
-    double sse[rule::kSideCount][kAmts] = {}, sst[rule::kSideCount][kAmts] = {}, ab[rule::kSideCount][kAmts] = {}, fx[rule::kSideCount][kAmts] = {}, mean[rule::kSideCount][kAmts] = {};
+    double sse[rule::kSideCount][kAmounts] = {}, sst[rule::kSideCount][kAmounts] = {}, ab[rule::kSideCount][kAmounts] = {}, fx[rule::kSideCount][kAmounts] = {}, mean[rule::kSideCount][kAmounts] = {};
     const auto total = [&](uint32_t i, int s, int k) { return static_cast<double>(obs[i].h) + obs[i].y[form(s, k)]; };
     for (const uint32_t i : te)
       for (int s = 0; s < rule::kSideCount; ++s)
-        for (int k = 0; k < kAmts; ++k)
+        for (int k = 0; k < kAmounts; ++k)
           mean[s][k] += total(i, s, k);
     for (int s = 0; s < rule::kSideCount; ++s)
-      for (int k = 0; k < kAmts; ++k)
+      for (int k = 0; k < kAmounts; ++k)
         mean[s][k] /= static_cast<double>(te.size());
     for (const uint32_t i : te) {
       const Curve c = a.curve(obs[i].inputs());
       for (int s = 0; s < rule::kSideCount; ++s)
-        for (int k = 0; k < kAmts; ++k) {
+        for (int k = 0; k < kAmounts; ++k) {
           const double y = total(i, s, k), d = c.c[s][k] - y;
           sse[s][k] += d * d, sst[s][k] += (y - mean[s][k]) * (y - mean[s][k]), ab[s][k] += std::abs(d), fx[s][k] += std::abs(kFixed - y);
         }
     }
     for (int s = 0; s < rule::kSideCount; ++s)
-      for (int k = 0; k < kAmts; ++k) {
-        m.test.r2 += (1.0 - sse[s][k] / sst[s][k]) / (rule::kSideCount * kAmts);
-        m.test.mae += ab[s][k] / static_cast<double>(te.size()) / (rule::kSideCount * kAmts);
-        m.test.mae_fixed += fx[s][k] / static_cast<double>(te.size()) / (rule::kSideCount * kAmts);
+      for (int k = 0; k < kAmounts; ++k) {
+        m.test.r2 += (1.0 - sse[s][k] / sst[s][k]) / (rule::kSideCount * kAmounts);
+        m.test.mae += ab[s][k] / static_cast<double>(te.size()) / (rule::kSideCount * kAmounts);
+        m.test.mae_fixed += fx[s][k] / static_cast<double>(te.size()) / (rule::kSideCount * kAmounts);
       }
     m.test.year = test, m.test.rows = te.size();
   }

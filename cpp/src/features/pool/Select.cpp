@@ -109,12 +109,12 @@ void order_row(const uint16_t *cls, const Aid *seq, size_t len, uint16_t *n, Aid
 // 一日的读 (列序 = day_cols) → 原料带行 r (资产态 + 类号 + 类内在市数); pre / close [A] = 该行前收 / 收盘 (无成交 → 0)
 void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre, float *close) {
   const size_t A = t.A();
-  uint16_t *cls = t.cls.data() + r * A, *cnt = t.cnt.data() + r * kClasses;
-  std::fill(cnt, cnt + kClasses, uint16_t{0});
+  uint16_t *cls = t.cls.data() + r * A, *n = t.n_listed.data() + r * kClasses;
+  std::fill(n, n + kClasses, uint16_t{0});
   for (size_t a = 0; a < A; ++a) {
     const auto v = [&](size_t k) { return c.at(0, k, a); };
     const size_t i = r * A + a;
-    const float px = v(kColClose), sh = v(kColShares), mc = px > 0.0f && sh > 0.0f ? px * sh : 0.0f, ind = v(kColInd);
+    const float price = v(kColClose), sh = v(kColShares), mc = price > 0.0f && sh > 0.0f ? price * sh : 0.0f, ind = v(kColInd);
     t.mcap[i] = mc;
     t.ind[i] = ind >= 1.0f && ind < static_cast<float>(data::fundamental::kSw2021L1Count) ? static_cast<uint8_t>(std::lround(ind)) : 0;
     pre[a] = v(kColPre) > 0.0f ? v(kColPre) : 0.0f;
@@ -124,7 +124,7 @@ void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre
     l.lv[i] = lb.lv, l.nv[i] = lb.nv, l.m[i] = lb.m;
     t.eo[i] = metacol::entry_code(gate, c.get(0, kColEntry, a));
     assert((!l.m[i] || t.eo[i]) && "标签有效格须有建仓可成交码");
-    close[a] = v(kColTs) > 0.5f && px > 0.0f ? px : 0.0f;
+    close[a] = v(kColTs) > 0.5f && price > 0.0f ? price : 0.0f;
     cls[a] = kOut;
     if (!(mc > 0.0f && v(kColListAge) >= 0.0f && !(v(kColDelistAge) >= 0.0f) && !flag(v(kColSusp)) && t.ind[i]))
       continue;
@@ -136,7 +136,7 @@ void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre
       flt |= kFilterDrop[f](v(kColFilter0 + static_cast<size_t>(f))) << f;
     const size_t id = ((static_cast<size_t>(st) * slice_radix(1) + static_cast<size_t>(bd)) * slice_radix(2) + static_cast<size_t>(flag(v(kColMargin)))) * slice_radix(3) + static_cast<size_t>(flt);
     cls[a] = static_cast<uint16_t>(id);
-    ++cnt[id];
+    ++n[id];
   }
 }
 
@@ -154,8 +154,8 @@ size_t sort_keys(const float *k, size_t A, Aid *seq, uint64_t *a, uint64_t *b) {
 }
 
 // 日 d 的 L_1day 行 → c (所绑列集): 临时日取内存行 (L_1day 唯一有效行 0; 标签实盘不结算 → 当无), 否则读盘
-void load_row(const store::Reader &rd, const Temp &temp, base::Ymd d, store::Reader::DayColumns &c) {
-  if (!temp.has(d)) {
+void load_row(const store::Reader &rd, const Tmp &tmp, base::Ymd d, store::Reader::DayColumns &c) {
+  if (!tmp.has(d)) {
     rd.read(d, c);
     return;
   }
@@ -163,11 +163,11 @@ void load_row(const store::Reader &rd, const Temp &temp, base::Ymd d, store::Rea
   c.date = d;
   const LevelInfo &L = level_info(TierId::Bar, L_1day);
   for (size_t i = 0; i < c.fields.size(); ++i) {
-    feature_storage_t *out = c.data.data() + i * c.T * c.A;
+    FeatureFloat *out = c.data.data() + i * c.T * c.A;
     if (L.fields[c.fields[i]].kind == FeatureDataType::LB)
-      std::fill_n(out, c.A, std::bit_cast<feature_storage_t>(metacol::kNaNBits));
+      std::fill_n(out, c.A, std::bit_cast<FeatureFloat>(metacol::kNaNBits));
     else
-      std::copy_n(temp.row(d, c.fields[i]), c.A, out);
+      std::copy_n(tmp.row(d, c.fields[i]), c.A, out);
   }
 }
 
@@ -182,9 +182,9 @@ void step(const Tick &tick) {
 }
 
 // 行扫 (调优 rank / 落地 picks 同一条): 原料带 t 的行 [lo, 末行] 逐行并行, 每行为 sts 各风格现排一行次序 → visit(行, 风格, 次序, 线程);
-//   键读库 (各风格的键列同列只读一次; 临时日 temp 读内存行); 取消 / 库判废 → false
+//   键读库 (各风格的键列同列只读一次; 临时日 tmp 读内存行); 取消 / 库判废 → false
 template <class Visit>
-bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Style> sts, base::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, const Temp &temp,
+bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Style> sts, base::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, const Tmp &tmp,
            Visit &&visit) {
   const size_t R = t.days(), A = t.A();
   assert(lo <= R);
@@ -212,10 +212,10 @@ bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Sty
     Lane &l = lanes[static_cast<size_t>(tid)];
     const size_t r = lo + static_cast<size_t>(i);
     if (!kc.cols.empty())
-      load_row(rd, temp, t.dates[r], l.dc);
+      load_row(rd, tmp, t.dates[r], l.dc);
     for (const Style st : sts) {
       kc.row(st, l.dc, t.mcap.data() + r * A, A, l.key.data());
-      const Order o{t.cls.data() + r * A, t.cnt.data() + r * kClasses, l.seq.data(), sort_keys(l.key.data(), A, l.seq.data(), l.a.data(), l.b.data()), l.n.data(), l.pos.data(), A};
+      const Order o{t.cls.data() + r * A, t.n_listed.data() + r * kClasses, l.seq.data(), sort_keys(l.key.data(), A, l.seq.data(), l.a.data(), l.b.data()), l.n.data(), l.pos.data(), A};
       order_row(o.cls, o.seq, o.len, l.n.data(), l.pos.data());
       visit(r, st, o, tid);
     }
@@ -294,7 +294,7 @@ void Orders::resize(size_t R, size_t A) { seq.resize(R * A), len.resize(R), n.re
 Order Orders::row(const Strip &t, size_t r) const {
   const size_t A = t.A();
   assert(r < rows() && r < t.days());
-  return {t.cls.data() + r * A, t.cnt.data() + r * kClasses, seq.data() + r * A, len[r], n.data() + r * kClasses, pos.data() + r * A, A};
+  return {t.cls.data() + r * A, t.n_listed.data() + r * kClasses, seq.data() + r * A, len[r], n.data() + r * kClasses, pos.data() + r * A, A};
 }
 
 size_t Strip::row_of(base::Ymd d) const {
@@ -311,7 +311,7 @@ base::Ymd Strip::holding_after(size_t r) const {
 Order Strip::row(size_t r) const {
   assert(r < days());
   const size_t n = A();
-  return {cls.data() + r * n, cnt.data() + r * kClasses, nullptr, 0, nullptr, nullptr, n};
+  return {cls.data() + r * n, n_listed.data() + r * kClasses, nullptr, 0, nullptr, nullptr, n};
 }
 
 float Strip::omega(size_t r, size_t q, size_t a, Weight w, Drift d) const {
@@ -339,7 +339,7 @@ std::shared_ptr<const Strip> strip(const store::Lib &lib, const Cancel *cancel, 
   t->axis = lib.axis, t->dates = std::move(rows);
   if (!keep)
     t->line = ++lines;
-  t->cls.resize(R * A), t->cnt.resize(R * kClasses), t->ind.resize(R * A), t->mcap.resize(R * A), t->grow.resize(R * A), t->gain.resize(R * A), t->eo.resize(R * A);
+  t->cls.resize(R * A), t->n_listed.resize(R * kClasses), t->ind.resize(R * A), t->mcap.resize(R * A), t->grow.resize(R * A), t->gain.resize(R * A), t->eo.resize(R * A);
   t->t1.lv.resize(R * A), t->t1.nv.resize(R * A), t->t1.m.resize(R * A), t->t1.mk.resize(R), t->t1.cap.resize(R);
   t->pre.resize(A);
   std::vector<float> pre((R - lo) * A), close((R - lo) * A); // [新行 · A]
@@ -426,7 +426,7 @@ void Selector::at(const Order &o, std::vector<Aid> &out) const {
       n += p[c];
     return n;
   };
-  const size_t n_in = sum(o.cnt), n = sum(o.n);
+  const size_t n_in = sum(o.n_listed), n = sum(o.n);
   if (n_in == 0 || static_cast<float>(n) < kCover * static_cast<float>(n_in))
     return;
   const bool high = s_.end() == kEndHigh;
@@ -576,11 +576,11 @@ std::shared_ptr<const Picks> picks(const store::Lib &lib, const Cancel *cancel, 
   return cur;
 }
 
-std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Temp &temp) {
+std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Tmp &tmp) {
   assert(lib.id == kAllBar && lib.ready() && p != kAllPool && p < n_pools() && "选股: all.bar 库上的子池");
   std::vector<base::Ymd> rows = landed(lib);
-  assert((temp.dates.empty() || rows.empty() || rows.back() < temp.dates.front()) && "临时日须接在已落盘日之后");
-  rows.insert(rows.end(), temp.dates.begin(), temp.dates.end());
+  assert((tmp.dates.empty() || rows.empty() || rows.back() < tmp.dates.front()) && "临时日须接在已落盘日之后");
+  rows.insert(rows.end(), tmp.dates.begin(), tmp.dates.end());
   const size_t r = src_of(store::pool_def(p).spec.rebal(), rows, d);
   if (r == SIZE_MAX)
     return {};
@@ -588,19 +588,19 @@ std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Te
   Strip t;
   t.axis = lib.axis, t.dates = {rows[r]};
   const size_t A = t.A();
-  t.cls.resize(A), t.cnt.resize(kClasses), t.ind.resize(A), t.mcap.resize(A), t.eo.resize(A);
+  t.cls.resize(A), t.n_listed.resize(kClasses), t.ind.resize(A), t.mcap.resize(A), t.eo.resize(A);
   t.t1.lv.resize(A), t.t1.nv.resize(A), t.t1.m.resize(A);
   const store::Reader rd(lib);
   store::Reader::DayColumns c;
   c.bind(A, L_1day, day_cols());
-  load_row(rd, temp, t.dates[0], c);
+  load_row(rd, tmp, t.dates[0], c);
   std::vector<float> pre(A), close(A);
   fill_row(c, t, 0, pre.data(), close.data());
   const Selector sel(store::pool_def(p).spec);
   const Style st = sel.style();
   base::exec::ForkJoin ex(1);
   std::vector<Aid> out;
-  [[maybe_unused]] const bool ok = sweep(lib, t, 0, {&st, 1}, ex, nullptr, {}, temp, [&](size_t, Style, const Order &o, int) { sel.at(o, out); });
+  [[maybe_unused]] const bool ok = sweep(lib, t, 0, {&st, 1}, ex, nullptr, {}, tmp, [&](size_t, Style, const Order &o, int) { sel.at(o, out); });
   assert(ok && !rd.stale() && "上游库判废 (头不符): 重算上游库");
   return out;
 }

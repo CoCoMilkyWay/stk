@@ -41,7 +41,7 @@ namespace features::compute {
 //   kHardFeed                           TS 是否等预取 (硬源: 预取解码进源格, TS 读格; 软源: 预取只暖 page cache)
 //   kUnit                               时序工作量单位 (仪表盘)
 //   kGroup                              组宽上限 (组 = 相邻 sub 的一段, 组内同日推进; 实际组宽见 TsSchedule::group; 1 = 逐资产)
-//   static source_dates(const SourceCtx &)                  源日历 (库表规划, 见 ComputeService.hpp)
+//   static src_dates(const SourceCtx &)                  源日历 (库表规划, 见 ComputeService.hpp)
 //   static cell_bytes(n_assets)       一个源格的字节 (日环内存预算; 软源 0)
 //   TierFeed(const PipelineArgs &)      全管线一份 (帧目录 / 源格 / 名单 ...)
 //   void bind(const store::Ring &)        日环建好后接上 (硬源经源格环给日 d 定址源格, 见 store::Ring::feed_cell)
@@ -218,7 +218,7 @@ void ts_loop(const StageCtx<T> &ctx, TsRole<T> &role) {
     for (const size_t asset_id : my_asset_ids) {
       cores[asset_id] = std::make_unique<CoreOf<T>>(role.fund, role.axis, asset_id);
       if (role.snap_in) {
-        cores[asset_id]->resume(role.snap_in->record(asset_id), role.tail);
+        cores[asset_id]->resume(role.snap_in->rec(asset_id), role.tail);
         cores[asset_id]->close_settled(role.tail, store);
       }
     }
@@ -517,7 +517,7 @@ bool pipeline(const PipelineArgs &args) {
   //   日期轴整根装得下 (P = 天数, 格不复用) 则无需下限 (如续算短轴)
   const size_t per_slot = store::Store<T>::Slot::bytes(n_assets) + TierFeed<T>::cell_bytes(n_assets);
   const size_t fixed_bytes = n_assets * sizeof(CoreOf<T>) + (store::Ring::kPrefetchLead + 1) * TierFeed<T>::cell_bytes(n_assets);
-  const base::MemoryUsage mu = base::memory_usage();
+  const base::MemUsage mu = base::mem_usage();
   const double mem_budget = static_cast<double>(mu.total_bytes) * (1.0 - kRingMemMargin) - static_cast<double>(mu.used_bytes + fixed_bytes);
   const size_t mem_slots = static_cast<size_t>(std::max(0.0, mem_budget)) / per_slot;
   const size_t floor_slots = CoreOf<T>::kMinRingSlots + n_cs + n_io + 1;
@@ -589,13 +589,13 @@ bool pipeline(const PipelineArgs &args) {
       case Stage::Prefetch:
         launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { prefetch_loop<T>(ctx(w, stats.prefetch[lane]), feed, lane, n_pf); });
         break;
-      case Stage::TS:
+      case Stage::Ts:
         launch(id, std::move(name), L.cpus_of(s, i), [&](int w) { ts_loop<T>(ctx(w, stats.ts[static_cast<size_t>(w)]), role); });
         break;
-      case Stage::CS:
+      case Stage::Cs:
         launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { cs_loop<T>(ctx(w, stats.cs[lane]), lane, n_cs, cs_clocks[lane]); });
         break;
-      case Stage::IO:
+      case Stage::Io:
         launch(id, std::move(name), L.cpus_of(s, i), [&, lane = static_cast<size_t>(i)](int w) { io_loop<T>(ctx(w, stats.io[lane]), lane, n_io); });
         break;
       }
@@ -651,7 +651,7 @@ bool pipeline(const PipelineArgs &args) {
 
 template <class T>
 constexpr TierOps tier_ops_of() {
-  return {TierFeed<T>::kUnit, CoreOf<T>::kHeldDays, &TierFeed<T>::source_dates, &snap_header<T>, &pipeline<T>};
+  return {TierFeed<T>::kUnit, CoreOf<T>::kHeldDays, &TierFeed<T>::src_dates, &snap_header<T>, &pipeline<T>};
 }
 
 } // namespace features::compute

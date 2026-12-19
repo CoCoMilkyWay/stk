@@ -33,7 +33,7 @@ namespace features::app {
 
 // ============================================================================
 // 库规划 (库表; GUI 线程: 源日历只读数据层已换进的产物; 扫盘有成本, 只在进页 / 一轮算完 / 数据换进 / Refresh 时调)
-//   规划日期轴 = 本档源日历 (tier_ops(t).source_dates, 随同步 / 编码前移) ∩ 上游库日期轴 (lib_parent; prev: 前一交易日也在其上);
+//   规划日期轴 = 本档源日历 (tier_ops(t).src_dates, 随同步 / 编码前移) ∩ 上游库日期轴 (lib_parent; prev: 前一交易日也在其上);
 //   上游未落盘齐 → 空 (blocked). 请求带走规划日期轴的快照, worker 按它跑 (lib_run)
 // ============================================================================
 struct LibPlan {
@@ -116,8 +116,8 @@ public:
   explicit ComputeService(state::SharedData &data); // 末尾 start
   ~ComputeService() { stop(); }
 
-  // 核布局由机器核数 + 本档预取 / 截面 / 落盘核数推导 (compute::Layout::make), UI 只交 ComputeRequest; 先断言再转 Service::request
-  void request(ComputeRequest config);
+  // 核布局由机器核数 + 本档预取 / 截面 / 落盘核数推导 (compute::Layout::make), UI 只交 ComputeRequest; 先断言再转 Service::req
+  void req(ComputeRequest cfg);
   bool cancelling() const { return busy() && cancel_.load(std::memory_order_relaxed); }
   const features::compute::Board &round() const { return round_; } // 本轮步骤 + 管线实况 (UI 读)
   void release();                                                  // 写库段收尾 (GUI 线程, 不在算): 放掉复用的基本面面板
@@ -125,7 +125,7 @@ public:
 private:
   static constexpr base::Phase kStart = base::Phase::Running;
   Progress &board() { return *this; }
-  bool run(ComputeRequest &config);
+  bool run(ComputeRequest &cfg);
 
   state::SharedData &data_;
   features::compute::Board round_;

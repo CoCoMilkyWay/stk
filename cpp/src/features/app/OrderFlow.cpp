@@ -213,7 +213,7 @@ void OrderFlow::EventMarks::build(const std::vector<base::Ymd> &dates, std::span
 // 每日二分判定有无 K 线点 (x 升序)
 void OrderFlow::MissingDays::build(const Min &src, const base::PrefixPub::Prefix &pre) {
   days.clear();
-  const auto end = src.x.begin() + static_cast<long>(pre.points);
+  const auto end = src.x.begin() + static_cast<long>(pre.pts);
   for (size_t d = 0; d < pre.days; ++d) {
     const auto it = std::lower_bound(src.x.begin(), end, Min::day_x(d));
     if (it == end || *it >= Min::day_x(d + 1))
@@ -222,7 +222,7 @@ void OrderFlow::MissingDays::build(const Min &src, const base::PrefixPub::Prefix
 }
 
 // ============================================================================
-// OrderFlow::Filter / Roster / Candidates (GUI)
+// OrderFlow::Filter / Roster / Cands (GUI)
 // ============================================================================
 
 bool OrderFlow::Filter::passes(const Pick::Meta &m, rule::Board b) const {
@@ -242,7 +242,7 @@ void OrderFlow::Roster::build(const std::vector<data::asset::Item> &items) {
 }
 
 // 按 Roster 序遍历 → 候选天然保持 市场 → 代码 序
-void OrderFlow::Candidates::build(const Pick &src, const Roster &roster, const Filter &filter) {
+void OrderFlow::Cands::build(const Pick &src, const Roster &roster, const Filter &filter) {
   assert(src.meta.size() == roster.board.size() && "Pick 与资产表不同长");
   idx.clear();
   for (const size_t a : roster.order)

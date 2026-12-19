@@ -120,7 +120,7 @@ void spark_draw(SparkCol &c, const Source &src) {
     const ImVec2 pp = ImPlot::GetPlotPos(), ps = ImPlot::GetPlotSize();
     ImPlot::EndPlot();
     if (ck) { // 图下方本行所属时段的横条 (同日内栏; 横轴同上: 墙钟显示轴)
-      SessSet lane{};
+      SessionSet lane{};
       lane[static_cast<size_t>(session_of(src.ref))] = true;
       session_lanes(*ck, day_edge(0), day_edge(days.size()), ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(std::ranges::count(lane, true)) * lane_h()));

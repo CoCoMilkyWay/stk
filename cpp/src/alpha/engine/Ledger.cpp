@@ -43,14 +43,14 @@ struct BasketBooks {
   const features::PoolMask *in; // 块首 [T][A] 各建仓行对应持仓日的子池位集 (门控外 0)
   const uint8_t *ind;           // 块首 [T][A] 源行行业
   const uint8_t *m;             // 块首 [T][A] 标签有效位
-  const std::vector<features::pool::Weigh> &wt;
+  const std::vector<features::pool::Weigh> &weight;
   int t_w = 0, A = 0;
   size_t size() const { return bt.size() + static_cast<size_t>(A); }
   double cap(int, size_t) const { return 0.0; }
   template <class Put>
   void each(int t, uint32_t a, Put &&put) const {
     const size_t i = static_cast<size_t>(t) * A + a;
-    const features::pool::Weigh::Cell wc = wt[static_cast<size_t>(t - t_w)].of(a);
+    const features::pool::Weigh::Cell wc = weight[static_cast<size_t>(t - t_w)].of(a);
     const features::PoolMask base = features::pool_bit(features::pool::kBasketBase);
     bt.each(in[i], ind[i], ct.concepts_of(s.axis.global(a)), [&](size_t b) {
       const float w = wc(bt, b);
@@ -130,8 +130,8 @@ Rc BasketPass::init(Lease &F, const Job &j) {
 
 Rc BasketPass::block(Lease &F, const Block &c) {
   base::exec::ForkJoin &ex = F.S.ex;
-  F.prog.begin(base::Phase::Running, n_);
-  F.prog.publish(c.k);
+  F.progress.begin(base::Phase::Running, n_);
+  F.progress.publish(c.k);
   const features::pool::Strip &s = *pk_->strip;
   const features::pool::BasketTable &bt = features::pool::basket_table();
   const data::asset::ConceptTable &ct = data::asset::concepts();
@@ -158,13 +158,13 @@ Rc BasketPass::block(Lease &F, const Block &c) {
         row[a] = 0;
   });
   const int t_w = std::max(0, t_lo - hd.h);
-  std::vector<features::pool::Weigh> wt;
-  wt.reserve(static_cast<size_t>(t_hi - t_w));
+  std::vector<features::pool::Weigh> weight;
+  weight.reserve(static_cast<size_t>(t_hi - t_w));
   for (int t = t_w; t < t_hi; ++t)
-    wt.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
+    weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
 
   // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 不付冲击. 逐行直落期线 (按日切线程)
-  const BasketBooks bb{bt, ct, s, in.data(), s.ind.data() + o, lb.m, wt, t_w, static_cast<int>(A)};
+  const BasketBooks bb{bt, ct, s, in.data(), s.ind.data() + o, lb.m, weight, t_w, static_cast<int>(A)};
   st::book_rows(ex, sp, hd, lb, eo, bb, st::Impact{}, bs_.at(c.u0, 0, static_cast<int>(bb.size())));
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口
@@ -247,7 +247,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
       }
     }
   });
-  F.prog.publish(1);
+  F.progress.publish(1);
   return Rc::Ok;
 }
 

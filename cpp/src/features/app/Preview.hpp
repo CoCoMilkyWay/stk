@@ -45,7 +45,7 @@ struct Preview : base::Published {
   static constexpr size_t kRounds = 64;         // 每层抽样段上限 (轮): 精度逐轮收敛
   static constexpr size_t kDraw = 512;          // 每轮抽样资产数 (轮间旋转覆盖)
   static constexpr size_t kBlockCols = 8;       // 一块的特征列数 (+ ts_valid); 长段层按行数折减
-  static constexpr size_t kKllCapacity = 128;   // 每列 sketch (迷你图, 精度换内存)
+  static constexpr size_t kKllCap = 128;        // 每列 sketch (迷你图, 精度换内存)
   static constexpr size_t kKllResolution = 256; // PDF 网格 (hover 放大图要吃分辨率)
   static constexpr size_t kMinSamples = 500;    // 样本不足不画 PDF
   static constexpr size_t kPsdBins = 32;        // 谱桶上限 (实际 = min(32, N/2))

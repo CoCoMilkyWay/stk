@@ -30,7 +30,7 @@ int find_portfolio(const PortfolioState &ui, const std::string &name) {
   return it == ui.list.end() ? -1 : static_cast<int>(it - ui.list.begin());
 }
 
-void load_current(PortfolioState &ui) {
+void load_cur(PortfolioState &ui) {
   ui.entries = ui.name.empty() ? std::vector<engine::PortfolioEntry>{} : engine::load_portfolio(ui.name);
   ui.items.clear();
   ++ui.items_gen;
@@ -48,9 +48,9 @@ void relist_portfolios(PortfolioState &ui, const std::string &want) {
   ui.name = find_portfolio(ui, want) >= 0 ? want : ui.list.empty() ? std::string{}
                                                                    : ui.list.front().name;
   ui.edit = -1;
-  load_current(ui);
+  load_cur(ui);
 }
-void save_current(PortfolioState &ui) {
+void save_cur(PortfolioState &ui) {
   assert(!ui.name.empty());
   save_portfolio(ui.name, ui.entries);
   const int i = find_portfolio(ui, ui.name);

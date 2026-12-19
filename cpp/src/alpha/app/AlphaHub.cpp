@@ -41,12 +41,12 @@ void sync_portfolio(const state::SharedData &data, AlphaHub &e, bool reload) {
           ++b.lack;
     }
   }
-  const uint64_t cost_gen = cost::current_gen(); // 成本模型重训 / 首次训成: 因子账要重算 (内存留存键随之换, 见 PortfolioService::run)
+  const uint64_t cost_gen = cost::cur_gen(); // 成本模型重训 / 首次训成: 因子账要重算 (内存留存键随之换, 见 PortfolioService::run)
   const bool cost_changed = cost_gen != e.portfolio_cost;
   if ((e.portfolio_dirty || reload || cost_changed) && !data.asset.items.empty()) {
     e.portfolio_dirty = false;
     PortfolioRequest req;
-    make_portfolio_request(data, pui.items, reload, e.gpu(), req);
+    make_portfolio_req(data, pui.items, reload, e.gpu(), req);
     ++pui.items_gen; // 作用域建不成的条目在这里标失效
     std::string sig = req.sig();
     if (reload || cost_changed || sig != e.portfolio_sig) {

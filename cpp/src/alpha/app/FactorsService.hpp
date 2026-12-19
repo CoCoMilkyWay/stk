@@ -105,8 +105,8 @@ struct FactorsSpec {
 };
 using FactorsRequest = engine::Request<FactorsSpec>;
 // 作用域建不成 (资产轴 / 标签库) → false, 只扫描 (jobs 空) 不受限
-bool make_factors_request(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
-                          FactorsRequest &req);
+bool make_factors_req(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
+                      FactorsRequest &req);
 
 class FactorsService : public FactorWorker<FactorsService, FactorsRequest> {
   friend base::Service<FactorsService, FactorsRequest>;
@@ -120,7 +120,7 @@ public:
 
   // 以下持 mutex 读
   std::vector<engine::FactorRow> rows;
-  FactorsRequest current;
+  FactorsRequest cur;
   // 在做的一步 (WorkHooks::at): 做什么 "Search" / "Run" (空 = 无) · 哪个因子 · 第 i / 共 n 个文件作业
   std::string step, step_file;
   size_t step_i = 0, step_n = 0;

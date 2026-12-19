@@ -10,7 +10,7 @@ namespace tools::gui {
 
 struct TabLatexState {
 
-  char input_buffer[4096] = R"(
+  char input_buf[4096] = R"(
 \[
   \begin{aligned}
     \mathcal{L}(\theta)
@@ -69,7 +69,7 @@ struct TabLatexState {
   std::unique_ptr<tex::TeXRender> render;
   float text_size = 20.0f;
   bool need_reparse = true;
-  std::string error_msg;
+  std::string err_msg;
   bool initialized = false;
 
   TabLatexState();

@@ -2,11 +2,16 @@
 // 解析结果按 (公式串指针, 字号) 缓存, 公式串必须常驻存活且指针稳定 (字段表 / OpTable 是字面量; Operands 替换串是常驻 vector<string>).
 #pragma once
 
+#include <string>
+#include <string_view>
+
 namespace tex {
 class TeXRender;
 }
 
 namespace kit::latex {
+
+std::wstring utf8_to_wide(std::string_view s); // MicroTeX 吃宽串
 
 // 解析 (首次) 并缓存; 解析失败返回 nullptr, 调用方回退纯文本. 引擎按需 init("res")
 tex::TeXRender *get(const char *formula, float text_size);

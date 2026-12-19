@@ -24,12 +24,12 @@ namespace market::gui {
 namespace {
 
 // ---- 24h 轴的时段 (见 plot_sessions24): 交易时段表各行的段, 时刻按其本地钟; 段外 = 休市 ----
-// 段色 [SessKind] (时段横条; 竖条底色同色淡画): 竞价 / 连续 / 盘前盘后 / 休
+// 段色 [SessionKind] (时段横条; 竖条底色同色淡画): 竞价 / 连续 / 盘前盘后 / 休
 constexpr ImU32 kKindCol[] = {IM_COL32(232, 163, 58, 150), IM_COL32(63, 160, 150, 90), IM_COL32(90, 141, 238, 60), IM_COL32(120, 126, 138, 90)};
 constexpr uint32_t kShadeA = 40; // 竖条底色的 alpha (色同横条)
-ImU32 kind_col(SessKind k) { return kKindCol[static_cast<size_t>(k)]; }
+ImU32 kind_col(SessionKind k) { return kKindCol[static_cast<size_t>(k)]; }
 // 段涂竖条底色: 竞价 / 休恒涂, 连续段看行 (SessionDef::shade), 盘前盘后不涂
-bool shaded(const SessionDef &s, const SessSeg &g) { return g.kind == SessKind::Call || g.kind == SessKind::Rest || (g.kind == SessKind::Trade && s.shade); }
+bool shaded(const SessionDef &s, const SessionSeg &g) { return g.kind == SessionKind::Call || g.kind == SessionKind::Rest || (g.kind == SessionKind::Trade && s.shade); }
 
 } // namespace
 
@@ -56,7 +56,7 @@ std::pair<base::Ymd, int> when_of(double x, const std::vector<base::Ymd> &days, 
 //   暗底 = 休市, 各段按段色涂满 (无边框), 放得下的段名写在段内, 时段名压在左端; 悬停一段 → 提示时段 · 段名 · 北京时间 (非北京钟另列当地时间)
 //   横轴 = 上方图的 [x0, x1] (A 股钟) 经 ck 的显示轴线性铺满 (非交易时段与图一起折叠)
 float lane_h() { return std::floor(ImGui::GetFontSize() * kTagScale) + 2.f; }
-void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessSet &on) {
+void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessionSet &on) {
   const auto pos = [&](double t) { return ck.disp(t); };     // 墙钟 → 横轴
   const auto unpos = [&](double v) { return ck.undisp(v); }; // 横轴 → 墙钟
   const double w0 = ck.wall(x0), w1 = ck.wall(x1), u0 = pos(w0), u1 = pos(w1);
@@ -65,7 +65,7 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
   const float fs = ImGui::GetFontSize() * kTagScale, h = lane_h();
   const auto px = [&](double t) { return p0.x + static_cast<float>((pos(t) - u0) / (u1 - u0)) * w; };
   const ImVec2 mouse = ImGui::GetMousePos();
-  const bool hov = ImGui::IsWindowHovered() && mouse.x >= p0.x && mouse.x < p0.x + w;
+  const bool hover = ImGui::IsWindowHovered() && mouse.x >= p0.x && mouse.x < p0.x + w;
   const double mw = unpos(u0 + (mouse.x - p0.x) / w * (u1 - u0)); // 鼠标处墙钟
   const auto at = [](double t) { return hm(static_cast<int>(std::lround(t))); };
   for (int x = 0, row = 0; x < kSessionCount; ++x) {
@@ -76,12 +76,12 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
     dl->PushClipRect(ImVec2(p0.x, y0), ImVec2(p0.x + w, y1), true);
     dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + w, y1), IM_COL32(0, 0, 0, 90));
     std::string tip = std::string(name) + " · 休市";
-    session_each(static_cast<SessionId>(x), w0, w1, true, [&](const SessSeg &g, double a, double b, int sh) {
+    session_each(static_cast<SessionId>(x), w0, w1, true, [&](const SessionSeg &g, double a, double b, int sh) {
       const float xa = px(a), xb = std::max(px(b), xa + 1.f);
       dl->AddRectFilled(ImVec2(xa, y0), ImVec2(xb, y1), kind_col(g.kind));
       if (const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, g.name); ts.x + 4.f <= xb - xa)
         dl->AddText(font, fs, ImVec2(0.5f * (xa + xb - ts.x), y0), IM_COL32(255, 255, 255, 200), g.name);
-      if (hov && mouse.y >= y0 && mouse.y < y1 && mw >= a && mw < b) {
+      if (hover && mouse.y >= y0 && mouse.y < y1 && mw >= a && mw < b) {
         tip = std::string(name) + " · " + g.name + "  " + at(a) + "–" + at(b);
         if (sh)
           tip += " (当地 " + at(a - sh) + "–" + at(b - sh) + ")";
@@ -91,24 +91,24 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
     dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + ns.x + 6.f, y1), IM_COL32(20, 20, 24, 220));
     dl->AddText(font, fs, ImVec2(p0.x + 3.f, y0), ImGui::GetColorU32(ImGuiCol_Text), name);
     dl->PopClipRect();
-    if (hov && mouse.y >= y0 && mouse.y < y1)
+    if (hover && mouse.y >= y0 && mouse.y < y1)
       kit::tip("%s", tip.c_str());
   }
 }
 
-SessSet sessions_now() {
+SessionSet sessions_now() {
   const Wall now = wall_now();
   const double w = wall_abs(now.date, now.i);
-  SessSet in{};
+  SessionSet in{};
   for (int x = 0; x < kSessionCount; ++x)
-    session_each(static_cast<SessionId>(x), w, w + 1, true, [&](const SessSeg &g, double a, double b, int) {
-      if (w >= a && w < b && g.kind != SessKind::Ext)
+    session_each(static_cast<SessionId>(x), w, w + 1, true, [&](const SessionSeg &g, double a, double b, int) {
+      if (w >= a && w < b && g.kind != SessionKind::Ext)
         in[static_cast<size_t>(x)] = true;
     });
   return in;
 }
 
-SessionId session_of(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].sess : SessionId::A; }
+SessionId session_of(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].session : SessionId::A; }
 
 Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live) {
   Path24 p;
@@ -125,7 +125,7 @@ void plot_path24(const char *label, const Path24 &p, const ImVec4 &col, float w,
   ImPlot::PlotLine((std::string(label) + "_idle").c_str(), p.gx.data(), p.gy.data(), static_cast<int>(p.gx.size()), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit);
 }
 
-void plot_sessions24(const Clock24 &ck, const SessSet &on) {
+void plot_sessions24(const Clock24 &ck, const SessionSet &on) {
   const ImPlotRect lim = ImPlot::GetPlotLimits();
   const double w0 = ck.wall(lim.X.Min), w1 = ck.wall(lim.X.Max);
   if (w1 - w0 > static_cast<double>(kSessionDays) * kMinutes)
@@ -135,7 +135,7 @@ void plot_sessions24(const Clock24 &ck, const SessSet &on) {
   ImPlot::PushPlotClipRect();
   for (int x = 0; x < kSessionCount; ++x)
     if (on[static_cast<size_t>(x)])
-      session_each(static_cast<SessionId>(x), w0, w1, true, [&](const SessSeg &g, double a, double b, int) {
+      session_each(static_cast<SessionId>(x), w0, w1, true, [&](const SessionSeg &g, double a, double b, int) {
         if (!shaded(kSessions[x], g))
           return;
         const float xa = ImPlot::PlotToPixels(ck.axis(a), 0.0).x, xb = std::max(ImPlot::PlotToPixels(ck.axis(b), 0.0).x, xa + 1.f);
@@ -152,7 +152,7 @@ const TradeDot *plot_trade_dots(std::span<const TradeDot> dots, bool tiny) {
     top = std::max(top, d.m->amount[live::kBuy] + d.m->amount[live::kSell]);
   ImDrawList *dl = ImPlot::GetPlotDrawList();
   const ImVec2 mp = ImGui::GetMousePos();
-  const bool hov = ImPlot::IsPlotHovered();
+  const bool hover = ImPlot::IsPlotHovered();
   float best = kit::kNearPx;
   const TradeDot *near = nullptr;
   ImPlot::PushPlotClipRect();
@@ -168,7 +168,7 @@ const TradeDot *plot_trade_dots(std::span<const TradeDot> dots, bool tiny) {
       dl->AddTriangleFilled(ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y + h), ImVec2(c.x - r, c.y + h), col);
     else
       dl->AddTriangleFilled(ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y - h), ImVec2(c.x + r, c.y - h), col);
-    if (const float dd = std::hypot(mp.x - c.x, mp.y - c.y); hov && dd < best)
+    if (const float dd = std::hypot(mp.x - c.x, mp.y - c.y); hover && dd < best)
       best = dd, near = &d;
   }
   ImPlot::PopPlotClipRect();

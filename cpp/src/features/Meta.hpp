@@ -28,11 +28,11 @@ struct ColMeta {
   ts::TfId ts_tf;                     // 由 SRC 推出: TS(node, port, Tf) → 时序归一化 (Tf 已落盘套用); 非 TS 行 None
   cs::TfId cs_tf;                     // 由 SRC 推出: CS(ns, lvl, src, Tf, Method) → 截面归一化; 非 CS 行 None
   cs::MethodId cs_method;
-  const char *formula;     // "(r-μ)/σ, W=50"
-  const char *name_en;     // "Tick Return Z-score"
-  const char *name_cn;     // "微小对数收益"
-  const char *description; // "滚动窗口标准化..."
-  uint8_t level;           // FeatureLevel (L_sec .. L_1day)
+  const char *formula; // "(r-μ)/σ, W=50"
+  const char *name_en; // "Tick Return Z-score"
+  const char *name_cn; // "微小对数收益"
+  const char *desc;    // "滚动窗口标准化..."
+  uint8_t level;       // FeatureLevel (L_sec .. L_1day)
 };
 
 // 节点文件 → 节点族 <tier>/{ts,cs}/<分类>/<名> ("features/bar/node/ts/basic/Kline.hpp" → "bar/ts/basic/Kline"): Agent 族卡 ⇄ NodeTime 行名同一份
@@ -49,8 +49,8 @@ inline std::string node_family(std::string_view f) {
 // ============================================================================
 namespace meta {
 std::span<const ColMeta> features(TierId tier, size_t level); // 该档该层字段表 (行序 = 列序; 档缺的层为空)
-std::span<const char *const> categories_l1(TierId tier);      // <tier>/node/{ts,cs}/<分类> 目录名 (排序)
-std::span<const char *const> categories_l2(TierId tier);      // 字段表二级分类 token (排序)
+std::span<const char *const> cats_l1(TierId tier);            // <tier>/node/{ts,cs}/<分类> 目录名 (排序)
+std::span<const char *const> cats_l2(TierId tier);            // 字段表二级分类 token (排序)
 // 每层每字段的直接依赖 (字段 code, 分号分隔), 与 features(tier, level) 平行
 //   TS 字段 = 上游节点产出的字段 (单口引用只取该口); CS 字段 = 源字段
 std::array<std::vector<std::string>, kLevelCount> deps(TierId tier);

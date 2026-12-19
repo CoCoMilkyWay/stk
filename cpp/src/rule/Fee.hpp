@@ -36,19 +36,19 @@ enum FlowField : int { kFlowBuy,   // = kFlowBuy + kBuy
                        kFlowStuck, // 卖不出的量
                        kFlowImp }; // 金额段 a 侧 s 的冲击和 = kFlowImp + a · kSideCount + s
 inline constexpr int kFlowFields = kFlowImp + kAmtCount * kSideCount;
-inline constexpr int flow_vol(Side s) { return static_cast<int>(kFlowBuy) + static_cast<int>(s); }
-inline constexpr int flow_imp(AmtId a, Side s) { return static_cast<int>(kFlowImp) + static_cast<int>(a) * kSideCount + static_cast<int>(s); }
+inline constexpr int flow_volume(Side s) { return static_cast<int>(kFlowBuy) + static_cast<int>(s); }
+inline constexpr int flow_imp(AmountId a, Side s) { return static_cast<int>(kFlowImp) + static_cast<int>(a) * kSideCount + static_cast<int>(s); }
 inline constexpr int flow_fields(bool imp) { return imp ? kFlowFields : kFlowImp; } // 有量的字段 [0, 它): 量字段恒有, 冲击字段随装不装冲击平面
 struct TurnFlow {
   double v[kFlowFields] = {};
   double &operator[](int f) { return v[f]; }
   double operator[](int f) const { return v[f]; }
-  double vol(Side s) const { return v[flow_vol(s)]; }
+  double volume(Side s) const { return v[flow_volume(s)]; }
   void merge(const TurnFlow &o) {
     for (int f = 0; f < kFlowFields; ++f)
       v[f] += o.v[f];
   }
-  double impact(AmtId a, Side s) const { return v[flow_imp(a, s)]; } // 金额段 a 一侧的冲击和
+  double impact(AmountId a, Side s) const { return v[flow_imp(a, s)]; } // 金额段 a 一侧的冲击和
 };
 
 struct Fee {
@@ -58,27 +58,27 @@ struct Fee {
   bool operator==(const Fee &) const = default;
   // 一侧的税佣率
   double tax(Side s) const { return commission + transfer + (s == kSell ? stamp : 0.0); }
-  // 一侧的成本分项 (唯一一式): 成交量 vol, 已乘好的冲击和 imp
-  CostParts side(double vol, Side s, double imp) const { return {{vol * (commission + transfer), s == kSell ? vol * stamp : 0.0, imp}}; }
+  // 一侧的成本分项 (唯一一式): 成交量 volume, 已乘好的冲击和 imp
+  CostParts side(double volume, Side s, double imp) const { return {{volume * (commission + transfer), s == kSell ? volume * stamp : 0.0, imp}}; }
   // 流水 f 在金额段 a 下一侧 / 两侧的成本分项
-  CostParts parts(const TurnFlow &f, AmtId a, Side s) const { return side(f.vol(s), s, f.impact(a, s)); }
-  CostParts parts(const TurnFlow &f, AmtId a) const {
+  CostParts parts(const TurnFlow &f, AmountId a, Side s) const { return side(f.volume(s), s, f.impact(a, s)); }
+  CostParts parts(const TurnFlow &f, AmountId a) const {
     CostParts c = parts(f, a, kBuy);
     c += parts(f, a, kSell);
     return c;
   }
-  double cost(const TurnFlow &f, AmtId a) const { return parts(f, a).sum(); }
+  double cost(const TurnFlow &f, AmountId a) const { return parts(f, a).sum(); }
   // 一侧的平均费率 (显示); 无量 → 0
-  double rate(const TurnFlow &f, AmtId a, Side s) const { return f.vol(s) > 0.0 ? parts(f, a, s).sum() / f.vol(s) : 0.0; }
+  double rate(const TurnFlow &f, AmountId a, Side s) const { return f.volume(s) > 0.0 ? parts(f, a, s).sum() / f.volume(s) : 0.0; }
 };
 
 // 留仓偏离带 (总仓位的比例, 定死): 留仓的票偏离目标权超过它才调回目标 (超配减 / 欠配补), 否则不动; 建仓 / 清仓不受它限.
 //   回测调仓缓冲本 (factor/stat/Book.hpp buf_rows) ⇄ 实盘一键调仓 (live/Rebal.hpp) 同一条
 inline constexpr double kRebalBand = 0.01;
 
-// 成本口径 (Config 持有一份; 因子评估 / 组合 / 篮子 / Agent 同读): 金额段 amt (每笔吃单金额) + 冲击封顶 top (比率; 账集 Book 逐格 min(冲击, top), 卖不出量付 top)
+// 成本口径 (Config 持有一份; 因子评估 / 组合 / 篮子 / Agent 同读): 金额段 amount (每笔吃单金额) + 冲击封顶 top (比率; 账集 Book 逐格 min(冲击, top), 卖不出量付 top)
 struct CostSpec {
-  AmtId amt = kAmt5w;
+  AmountId amount = kAmt5w;
   double top = 0.01;
   bool operator==(const CostSpec &) const = default;
 };

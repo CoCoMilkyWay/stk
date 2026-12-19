@@ -108,7 +108,7 @@ Readers ReadScope::readers(const PerLib<const Reader *> &fr) const {
   return rd;
 }
 
-bool read_request(const Feature &feature, ReadSpec rs, ReadScope &scope, ReadPlan &plan) {
+bool read_req(const Feature &feature, ReadSpec rs, ReadScope &scope, ReadPlan &plan) {
   scope = read_scope(rs.main, rs.cols, std::move(rs.assets), rs.days);
   if (scope.months.empty())
     return false;

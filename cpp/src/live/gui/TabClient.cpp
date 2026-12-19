@@ -118,16 +118,16 @@ struct TreeView {
   std::vector<size_t> roots;
 
   explicit TreeView(const std::vector<WinNode> &ns) : kids(ns.size()) {
-    std::vector<size_t> stk;
+    std::vector<size_t> stock;
     for (size_t i = 0; i < ns.size(); ++i) {
       const int d = ns[i].depth;
-      while (static_cast<int>(stk.size()) > d)
-        stk.pop_back();
-      if (stk.empty())
+      while (static_cast<int>(stock.size()) > d)
+        stock.pop_back();
+      if (stock.empty())
         roots.push_back(i);
       else
-        kids[stk.back()].push_back(i);
-      stk.push_back(i);
+        kids[stock.back()].push_back(i);
+      stock.push_back(i);
     }
   }
 };
@@ -459,19 +459,19 @@ void draw_tree_node(const MirrorFrame &fr, const TreeView &tv, size_t idx, TabCl
   if (n.depth == 0)
     fl |= ImGuiTreeNodeFlags_DefaultOpen;
 
-  std::string lbl = strf("%s#%ld", n.cls.c_str(), n.id);
+  std::string label = strf("%s#%ld", n.cls.c_str(), n.id);
   if (!n.title.empty())
-    lbl += " 「" + n.title + "」";
+    label += " 「" + n.title + "」";
   if (gn)
-    lbl += strf(" [G:%zu]", gn);
+    label += strf(" [G:%zu]", gn);
   if (dn)
-    lbl += strf(" [D:%zu]", dn);
+    label += strf(" [D:%zu]", dn);
   if (!n.vis)
-    lbl += " (隐)";
+    label += " (隐)";
 
   if (!n.vis)
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-  const bool open = ImGui::TreeNodeEx(n.hwnd.c_str(), fl, "%s", lbl.c_str());
+  const bool open = ImGui::TreeNodeEx(n.hwnd.c_str(), fl, "%s", label.c_str());
   if (!n.vis)
     ImGui::PopStyleColor();
   if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
@@ -562,8 +562,8 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
         st.top_hwnd.clear();
       for (const WinNode &n : fr->nodes)
         if (n.depth == 0 && n.vis && n.rect[2] > n.rect[0] && n.rect[3] > n.rect[1]) {
-          const std::string lbl = strf("%s %s (%dx%d)##%s", n.cls.c_str(), n.title.c_str(), n.rect[2] - n.rect[0], n.rect[3] - n.rect[1], n.hwnd.c_str());
-          if (ImGui::Selectable(lbl.c_str(), st.top_hwnd == n.hwnd))
+          const std::string label = strf("%s %s (%dx%d)##%s", n.cls.c_str(), n.title.c_str(), n.rect[2] - n.rect[0], n.rect[3] - n.rect[1], n.hwnd.c_str());
+          if (ImGui::Selectable(label.c_str(), st.top_hwnd == n.hwnd))
             st.top_hwnd = n.hwnd;
         }
       ImGui::EndCombo();
@@ -618,20 +618,20 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
   const float src_w = static_cast<float>(std::max(1, max_x - min_x));
   const float src_h = static_cast<float>(std::max(1, max_y - min_y));
   const float scale = st.fit ? std::min(view.x / src_w, view.y / src_h) : 1.0f;
-  const ImVec2 canvas_sz(src_w * scale, src_h * scale);
+  const ImVec2 canvas_size(src_w * scale, src_h * scale);
   const ImVec2 origin = ImGui::GetCursorScreenPos();
 
-  ImGui::InvisibleButton("##screen", ImVec2(std::max(canvas_sz.x, 1.0f), std::max(canvas_sz.y, 1.0f)),
+  ImGui::InvisibleButton("##screen", ImVec2(std::max(canvas_size.x, 1.0f), std::max(canvas_size.y, 1.0f)),
                          ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
   const bool hovered = ImGui::IsItemHovered();
   const bool focused = hovered || ImGui::IsItemActive();
   const ImGuiIO &io = ImGui::GetIO();
 
   ImDrawList *dl = ImGui::GetWindowDrawList();
-  dl->AddRectFilled(origin, ImVec2(origin.x + canvas_sz.x, origin.y + canvas_sz.y), IM_COL32(16, 18, 22, 255));
+  dl->AddRectFilled(origin, ImVec2(origin.x + canvas_size.x, origin.y + canvas_size.y), IM_COL32(16, 18, 22, 255));
 
   PaintCtx ctx{.fr = *fr, .tv = tv, .st = st, .dl = dl, .origin = origin, .bx = min_x, .by = min_y, .scale = scale, .mouse = io.MousePos, .mouse_in = hovered};
-  const ImVec2 clip_b(origin.x + canvas_sz.x, origin.y + canvas_sz.y);
+  const ImVec2 clip_b(origin.x + canvas_size.x, origin.y + canvas_size.y);
   for (auto it = tops.rbegin(); it != tops.rend(); ++it)
     ctx.paint(*it, origin, clip_b);
 

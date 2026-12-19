@@ -69,7 +69,7 @@ LiveFactorService::~LiveFactorService() {
 
 std::shared_future<std::shared_ptr<const features::fund::Panel>> LiveFactorService::fund_of(const features::store::Lib &lib) {
   std::vector<base::Ymd> dates = lib.dates;
-  std::ranges::copy(features::intraday::Bar::temp_days(lib, date_), std::back_inserter(dates));
+  std::ranges::copy(features::intraday::Bar::tmp_days(lib, date_), std::back_inserter(dates));
   auto [it, fresh] = funds_.try_emplace(features::fund::Panel::origin(dates));
   if (fresh)
     it->second = std::async(std::launch::async, [dates = std::move(dates)] {

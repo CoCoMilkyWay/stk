@@ -59,7 +59,7 @@ kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> com
       beta::gui::sync_style_pools(state->style_state);
       if (!state->style_service)
         state->style_service = std::make_unique<app::StyleService>();
-      if (beta::gui::render_tab_style(*state->style_service, state->style_state, data.config.fee))
+      if (beta::gui::render_tab_style(*state->style_service, state->style_state, data.cfg.fee))
         data.reinit = {.requested = true, .online = false}; // 池表变了: 进程内重启, 库表 / 各页按新池表重建
     }
     ImGui::EndChild();

@@ -44,7 +44,7 @@
 //   缺失    必需: Meta 分片 need() / 日历 calendar()              → assert (基本面未同步?)
 //           可选: Month 表全空 (Last) / Daily 某日无片 daily()    → 不调 fold / fn
 //   源异常  可按行跳过: 码表漏收的在市股 Ids::miss()              → warning 行, 跳过该行; 每 Ids 每 (表, 代码) 一条
-//           污染结果:   其余 expect()                             → error 行 + assert
+//           污染结果:   其余 expect()                             → err 行 + assert
 //   行格式: "[fund] <warning|error> <表> [<日>] [<代码>] <现象>"
 // ============================================================================
 namespace data::fundamental {
@@ -57,15 +57,15 @@ struct At {
   std::string_view code = {}; // 空 = 无
 };
 
-void error(const Spec &s, At at, std::string_view what); // error 行 + assert (expect / need 的落点)
+void err(const Spec &s, At at, std::string_view what); // err 行 + assert (expect / need 的落点)
 
-// 源异常 (污染结果): !ok → error 行 + assert; s 须是 Bq 表
+// 源异常 (污染结果): !ok → err 行 + assert; s 须是 Bq 表
 inline void expect(bool ok, const Spec &s, At at, std::string_view what) {
   if (!ok) [[unlikely]]
-    error(s, at, what);
+    err(s, at, what);
 }
 
-// 必需的 Meta 分片; 缺 → error 行 + assert
+// 必需的 Meta 分片; 缺 → err 行 + assert
 const Shard &need(const Catalog &cat, const Spec &s);
 
 // ---------------------------------------------------------------------------

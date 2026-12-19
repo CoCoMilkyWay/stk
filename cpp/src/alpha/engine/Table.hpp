@@ -1,5 +1,5 @@
 // Table — 因子层公共类型 (各服务与装载层共用):
-//   因子层 FactorLevel (FactorLevelId / PerFactorLevel) + 持有期开关仓描述 HoldPoints ↔ 网格层 / 因子子目录 / K 线列;
+//   因子层 FactorLevel (FactorLevelId / PerFactorLevel) + 持有期开关仓描述 HoldPts ↔ 网格层 / 因子子目录 / K 线列;
 //   字段表视图 FeatureTable (X 叶 ↔ Y 门控 / 标签 / 成本 + K 线 / 复权 / 估值七叶; 每进程代按层建一次 table_of, 全仓共享);
 //   作用域 FactorScope (+ 年数上限 year_cap) + 请求 Request<Spec> / FactorRef (+ 择时口径 timed); 评估结果 EvalStat + AlphaDist.
 #pragma once
@@ -49,9 +49,9 @@ inline features::LibId label_lib(features::PoolId pool) { return features::lib_i
 using FactorLevelId = uint8_t;
 struct FactorLevel {
   FactorLevelId id = 0;
-  size_t lvl = 0;                                                   // 网格层 (FeatureLevel)
+  size_t level = 0;                                                 // 网格层 (FeatureLevel)
   const char *name = "";                                            // 子目录名 / UI 名
-  int seg = 0;                                                      // 每日行数 (= level_valid_rows(lvl) = Geo::S)
+  int seg = 0;                                                      // 每日行数 (= level_valid_rows(level) = Geo::S)
   constexpr factor::Geo geo() const { return factor::geo_of(seg); } // 层几何 (factor/Contract.hpp【层几何】)
 };
 #define FACTOR_LEVELS(X)        \
@@ -61,7 +61,7 @@ struct FactorLevel {
   X(features::L_30min, "30min") \
   X(features::L_60min, "60min") \
   X(features::L_1day, "day")
-#define FACTOR_LEVEL_ROW(lvl, name) FactorLevel{0, lvl, name, static_cast<int>(features::level_valid_rows(lvl))},
+#define FACTOR_LEVEL_ROW(level, name) FactorLevel{0, level, name, static_cast<int>(features::level_valid_rows(level))},
 inline constexpr auto kFactorLevels = [] {
   std::array a{FACTOR_LEVELS(FACTOR_LEVEL_ROW)};
   for (size_t i = 0; i < a.size(); ++i)
@@ -74,10 +74,10 @@ inline constexpr const FactorLevel &factor_level(FactorLevelId lv) {
   assert(lv < kFactorLevelCount);
   return kFactorLevels[lv];
 }
-// 网格层 lvl 的因子层 (不在表里 → assert)
-inline constexpr FactorLevelId factor_level_of(size_t lvl) {
+// 网格层 level 的因子层 (不在表里 → assert)
+inline constexpr FactorLevelId factor_level_of(size_t level) {
   for (const FactorLevel &l : kFactorLevels)
-    if (l.lvl == lvl)
+    if (l.level == level)
       return l.id;
   assert(false && "网格层不是因子层");
   return 0;
@@ -93,12 +93,12 @@ struct PerFactorLevel {
 // 叶名里的层段 (档.层.列 的中段) = kLevelToken (features/Levels.hpp, ALL_LEVELS 表), 下标 = FeatureLevel
 // 持有期在因子层 lv 上的开 / 清仓 = rule/Label.hpp【协议表 1】的一行: 各一个 时点 @ 价 (UI 凡显示开关仓处同一份; 由层表 + Geo 推, 不按层分支)
 struct HoldPoint {
-  std::string at, px;
+  std::string at, price;
 };
-struct HoldPoints {
+struct HoldPts {
   HoldPoint open, close;
 };
-HoldPoints hold_points(rule::HoldId hold, FactorLevelId lv);
+HoldPts hold_pts(rule::HoldId hold, FactorLevelId lv);
 std::string hold_desc(rule::HoldId hold, FactorLevelId lv); // "开仓: C(层) @ 价, 清仓: 点 @ 价"
 std::vector<std::string> row_clocks(FactorLevelId lv);      // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
 // 因子目录 = 两层: 因子基 <名>.json (file 节点: 模板 / 名字 / 收益口径) × 本池权重 <名>.json (weight 节点, 同名: 搜出的权重 / 搜索结局 / 评估派生)
@@ -132,7 +132,7 @@ struct Col {
     return {features::lib_id(pool, tier), static_cast<uint8_t>(level), static_cast<uint16_t>(col)};
   }
 };
-struct FeatCol : Col {
+struct FeatureCol : Col {
   std::string code; // 叶名 档.层.列
   data::orders::ValidType vt = data::orders::kValidAll;
   bool allowed = false; // 可作因子输入 (TS / CS 特征); 标签 / ts_valid / cs_valid 不许 (前视)
@@ -145,9 +145,9 @@ struct FeatCol : Col {
 // 叶的身份 = leaves 下标 (字段表编译期定 → 同层进程内不变; 叶名只在 Dag / 解析边界, 装载 / 缓存 / 引擎全按 LeafId)
 using LeafId = uint32_t;
 struct XCols {
-  std::vector<FeatCol> leaves;                                          // 全部叶 (可选与不可选)
+  std::vector<FeatureCol> leaves;                                       // 全部叶 (可选与不可选)
   std::map<std::string, LeafId, std::less<>> index;                     // 叶名 → LeafId
-  const FeatCol *find(std::string_view code) const;                     // 不在 → nullptr
+  const FeatureCol *find(std::string_view code) const;                  // 不在 → nullptr
   std::vector<LeafId> ids(const std::vector<std::string> &codes) const; // 须都在
 };
 // 池估值七口 (收益率口径 = 分子 / 市值, 按 Weight 平均: 等权 = 个股均值, 加权 = 整体法 Σ分子 / Σ市值; Ledger → Market VAL / MARGIN 页):
@@ -180,7 +180,7 @@ struct YCols {
   bool has(rule::HoldId h) const { return holds.has(h); }
 };
 // K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/Levels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
-//   ⇄ L_1day 前收 (次日除权后: 盘中网格读到的是前一交易日行 = 当日前收; 跨日复权 / 池等权逐行指数的隔夜收益, 见 rule/Bench.hpp RefPx) / 涨跌停 / 行业 / 总股本;
+//   ⇄ L_1day 前收 (次日除权后: 盘中网格读到的是前一交易日行 = 当日前收; 跨日复权 / 池等权逐行指数的隔夜收益, 见 rule/Bench.hpp RefPrice) / 涨跌停 / 行业 / 总股本;
 //   列 (档, 层, 列) 给按列直读的 (Inspect K 线流) ⇄ 叶 leaf 给经引擎装载的 (Agent 观察); 原值一律 ts::raw(tf, 落盘值)
 enum class Bar : uint8_t { Open,
                            High,
@@ -227,7 +227,7 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
 std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, FactorLevelId lv);
 
 // 本地时间 "YYYY-MM-DD HH:MM" (StatScope::time: Inspect 结果的评估时刻)
-std::string now_string();
+std::string now_str();
 
 // ---- 请求 (GUI 线程解析 config, worker 不碰) = 作用域 + 服务自己的 Spec (与 store::Request<Spec> 对仗) ----
 // 作用域: 各服务同一份; 评估期 / A 轴按因子在 worker 解析 (Scope domain_of)
@@ -258,13 +258,13 @@ struct Request {
 // 一个因子 (Inspect 请求 / Portfolio 条目同一份): 具体规范串 (含方向; 已校验, worker 用 scope.ft->reparse 再解析) + 口径 + 收益口径 (文件 type) + 调仓时刻 (缺省每行一批)
 struct FactorRef {
   std::string expr;
-  factor::stat::Frame frame = factor::stat::Frame::CS;
+  factor::stat::Frame frame = factor::stat::Frame::Cs;
   factor::stat::Ret ret = factor::stat::Ret::Excess;
   rule::HoldRows at; // 各持有期的调仓时刻 (评估口径 Mode::at); Inspect 请求里 = 钉住的档 (≥ 0; 择时口径日内 rIC 上手点的)
 };
 // 择时口径 (因子表 / Inspect 的展示口径): CS 因子在日内层各持有期只在日内 rIC 均值最高的时刻调仓 (TS 自身按时序分位择机, 日层一日一行, 都照每行一批);
 //   = 同一作业两趟 (Engine.hpp): 每行一批 → 日内 rIC 定调仓时刻 → 按它再一趟. Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批
-inline bool timed(factor::stat::Frame f, int seg) { return f == factor::stat::Frame::CS && seg > 1; }
+inline bool timed(factor::stat::Frame f, int seg) { return f == factor::stat::Frame::Cs && seg > 1; }
 
 // ---- 评估结果 (Run 行 / Inspect 结果同一份) ----
 struct StatScope {
@@ -317,7 +317,7 @@ inline constexpr int kNavLs = 1 + kTails;
 inline constexpr int kNavLines = 2 * (kNavLayers + kNavLs);
 inline constexpr int kNavExcess = kNavLayers + kNavLs;
 inline constexpr int layer_tail(int e, int j) { return factor::stat::kGroups + e * kTails + j; }
-// alpha 分布 (Inspect 左下右半图 / Run 落因子表小图, 同一份 Probe alpha_dist): 样本 = 池内有效格 (rx 有效 ∧ alpha 有效), 组号 = grp_of(rx)
+// alpha 分布 (Inspect 左下右半图 / Run 落因子表小图, 同一份 Probe alpha_dist): 样本 = 池内有效格 (rx 有效 ∧ alpha 有效), 组号 = group_of(rx)
 // (与 Stat 同一组); 取值 = 规范串的值 (前导 '-' 即 −alpha, 组随之倒序, 与 oriented 同读法). 与持有期无关
 inline constexpr float kAlphaTail = 0.004f; // 截尾分位: [P0.4, P99.6]
 struct AlphaDist {
@@ -330,12 +330,12 @@ struct AlphaDist {
   float gmean[factor::stat::kGroups] = {};            // 组均值
   std::vector<float> series;                          // 逐行截面均值 (有样本的行, 时序)
 };
-// 一个持有期一个自然年的分层统计 (Probe years_of: 年内逐日 Sum / 流水之和, 与全期同一 stat_of / turn_annual; 已定向, 毛收益): 只取判稳定性的几项
+// 一个持有期一个自然年的分层统计 (Probe years_of: 年内逐日 Sum / 流水之和, 与全期同一 stat_of / turn_ann; 已定向, 毛收益): 只取判稳定性的几项
 struct YearStat {
   int year = 0, n = 0, wins = 0;         // 年 / 年内有统计 (ok) 的行数 / 年内收尾的滚动窗数
   float mono = 0.f, ls = 0.f, ric = 0.f; // 分层单调性 / 每期毛多空均值 / rIC 均值
   float med = 0.f;                       // 年内收尾的滚动窗 mono 的中位 (wins = 0 → 0)
-  float turn = 0.f;                      // 年换手 (倍, 整组两端单边均; turn_annual 同式, 不足一年的年同样年化)
+  float turn = 0.f;                      // 年换手 (倍, 整组两端单边均; turn_ann 同式, 不足一年的年同样年化)
 };
 // 一个根的评估结果 (Run 行 / Inspect 结果 / Agent 观察同一份; Engine ForestPass::fill 填全部: 探针组 EvalProbes::fill 取探针, scope / eval_ms 取消费者;
 // 落盘两向同一份清单 StatJson io: json_of ⇄ load_eval)

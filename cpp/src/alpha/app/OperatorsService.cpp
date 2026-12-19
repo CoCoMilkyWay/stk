@@ -34,7 +34,7 @@ namespace alpha::app {
 //   GPU   常驻 Session (输出平面 / 工作区在里面), gpu 输出宿主缓冲 pin 住走 DMA
 // 算子之间除一张输出的 D2H 与 compare 外不留 overhead, cpu_ms / stream_ms 里也不混首次触页
 struct RoundCtx {
-  static constexpr int kSlots = factor::check::kNaryIn + 1, kGens = 4; // 槽位盖住 N 元的输入数; Gen: NORM / POS / SMALL / GROUP
+  static constexpr int kSlots = factor::check::kNaryIn + 1, kGens = 4; // 槽位盖住 N 元的输入数; Gen: Norm / Pos / Small / Group
   const OperatorsRequest &rq;
   std::mt19937 rng;
   size_t n;
@@ -63,12 +63,12 @@ struct RoundCtx {
   RoundCtx(const RoundCtx &) = delete;
   RoundCtx &operator=(const RoundCtx &) = delete;
 
-  // 槽位 slot 的 Gen 平面: 首次用到才造 (+ 上传), 之后整轮复用. PLAIN profile (与 op_check 的 GUI 口径同)
+  // 槽位 slot 的 Gen 平面: 首次用到才造 (+ 上传), 之后整轮复用. Plain profile (与 op_check 的 GUI 口径同)
   const factor::check::Plane &plane(int slot, factor::check::Gen gen) {
     assert(slot >= 0 && slot < kSlots);
     factor::check::Plane &p = host[slot][static_cast<int>(gen)];
     if (p.v.empty()) {
-      factor::check::fill(p, gen, factor::check::Profile::PLAIN, rq.times, rq.A, factor::kSegMax, rng);
+      factor::check::fill(p, gen, factor::check::Profile::Plain, rq.times, rq.A, factor::kSegMax, rng);
       if (gpu)
         dev[slot][static_cast<int>(gen)] = factor::gpu::upload(gpu, p.v.data(), p.m.data());
     }
@@ -80,7 +80,7 @@ struct RoundCtx {
   }
   const factor::check::Plane &gate_plane() {
     if (gate.v.empty()) {
-      factor::check::fill_gate(gate, factor::check::Profile::PLAIN, rq.times, rq.A, factor::kSegMax, rng);
+      factor::check::fill_gate(gate, factor::check::Profile::Plain, rq.times, rq.A, factor::kSegMax, rng);
       if (gpu)
         dgate = factor::gpu::upload_mask(gpu, gate.m.data());
     }
@@ -163,7 +163,7 @@ void run_op(RoundCtx &R, OperatorRow &row) {
       run_stream_ts<S>(d, p, seg, R.got);
     return ms_since(t0);
   });
-  row.cpu_chk = compare(R.ref, R.got, tol_of(nm, false, Profile::PLAIN));
+  row.cpu_chk = compare(R.ref, R.got, tol_of(nm, false, Profile::Plain));
 
   if (R.gpu) {
     row.gpu_ms = best_ms([&] { // 纯 kernel (cudaEvent); 输入已常驻, 这里只剩 kernel + 一张输出 D2H
@@ -171,7 +171,7 @@ void run_op(RoundCtx &R, OperatorRow &row) {
       factor::gpu::run(R.gpu, op, dp, NI, IS_CS ? R.dgate : nullptr, R.g.v.data(), R.g.m.data(), d.T, d.A, seg, p, &kms);
       return kms;
     });
-    row.gpu_chk = compare(R.ref, R.g, tol_of(nm, true, Profile::PLAIN));
+    row.gpu_chk = compare(R.ref, R.g, tol_of(nm, true, Profile::Plain));
   }
 }
 
@@ -203,9 +203,9 @@ void detail_prep(std::string &s, double cpu_ms, double gpu_ms) {
   else
     detail_line(s, "prep (标签 rank 预处理, 常驻期一次, 不进耗时列): cpu %.3f ms", cpu_ms);
 }
-constexpr factor::stat::Frame kFrames[2] = {factor::stat::Frame::CS, factor::stat::Frame::TS};
+constexpr factor::stat::Frame kFrames[2] = {factor::stat::Frame::Cs, factor::stat::Frame::Ts};
 
-// Stat 评估算子: 两口径 (CS / TS) 各造数 (PLAIN, 与 op_check 同口径) → cpu (全核) / gpu 各计时 → gpu 对 cpu 一级 + 二级对拍.
+// Stat 评估算子: 两口径 (CS / TS) 各造数 (Plain, 与 op_check 同口径) → cpu (全核) / gpu 各计时 → gpu 对 cpu 一级 + 二级对拍.
 // cpu 即 golden; cpu_chk = 账集 ↔ 行核 (compare_book). 表列耗时 = 两口径 eval 之和; detail = prep 耗时 (CS 那轮) + 两口径每持有期的 cpu 侧二级汇总
 void run_stat(RoundCtx &R, OperatorRow &row) {
   using namespace factor::stat::check;
@@ -216,13 +216,13 @@ void run_stat(RoundCtx &R, OperatorRow &row) {
   for (const factor::stat::Frame fr : kFrames) {
     std::mt19937 rng(R.rq.seed);
     Data d;
-    make(d, {.f = fr}, Profile::PLAIN, R.rq.times, R.rq.A, factor::kSegMax, rng);
+    make(d, {.f = fr}, Profile::Plain, R.rq.times, R.rq.A, factor::kSegMax, rng);
     Result cpu;
     run_cpu(d, cpu, base::exec::hw());
     row.cpu_ms += cpu.eval_ms;
-    if (fr == factor::stat::Frame::CS)
+    if (fr == factor::stat::Frame::Cs)
       prep_cpu = cpu.prep_ms;
-    merge_diff(row.cpu_chk, compare_book(d, cpu, tol_of(Profile::PLAIN)));
+    merge_diff(row.cpu_chk, compare_book(d, cpu, tol_of(Profile::Plain)));
     detail_line(holds, "%s", factor::stat::frame_name(fr));
     for (int i = 0; i < d.hd.n; ++i) {
       const factor::stat::HoldStat &h = cpu.stat[static_cast<size_t>(i)];
@@ -236,9 +236,9 @@ void run_stat(RoundCtx &R, OperatorRow &row) {
       continue;
     Result gpu;
     run_gpu(d, gpu);
-    const Tol tol = tol_of(Profile::PLAIN);
+    const Tol tol = tol_of(Profile::Plain);
     row.gpu_ms += gpu.eval_ms;
-    if (fr == factor::stat::Frame::CS)
+    if (fr == factor::stat::Frame::Cs)
       prep_gpu = gpu.prep_ms;
     merge_diff(row.gpu_chk, compare_rows(cpu.rows.data(), gpu.rows.data(), cpu.rows.size(), tol));
     merge_diff(row.gpu_chk, compare_days(cpu.day.data(), gpu.day.data(), cpu.day.size(), tol));
@@ -260,9 +260,9 @@ void run_search(RoundCtx &R, OperatorRow &row) {
   for (const factor::stat::Frame fr : kFrames) {
     std::mt19937 rng(R.rq.seed);
     sc::Data d;
-    sc::make(d, {.f = fr}, sc::Profile::PLAIN, R.rq.times, R.rq.A, factor::kSegMax, rng);
+    sc::make(d, {.f = fr}, sc::Profile::Plain, R.rq.times, R.rq.A, factor::kSegMax, rng);
     const int H = d.hd.n, days = d.T / factor::kSegMax;
-    const sc::Tol tol = sc::tol_of(sc::Profile::PLAIN);
+    const sc::Tol tol = sc::tol_of(sc::Profile::Plain);
     sc::Result ref[sc::kCands];
     for (int c = 0; c < sc::kCands; ++c)
       sc::reference(d, c, threads, ref[c]);
@@ -417,7 +417,7 @@ void OperatorsService::adopt_snapshot(const OperatorsRequest &req, std::vector<O
   {
     std::lock_guard<std::mutex> lock(mutex);
     rows = std::move(snap);
-    current = req;
+    cur = req;
     from_json = true;
   }
   failed_.store(failed, std::memory_order_relaxed);
@@ -441,7 +441,7 @@ bool OperatorsService::run(OperatorsRequest &req) {
   // 全行复位 → Running
   {
     std::lock_guard<std::mutex> lock(mutex);
-    current = req;
+    cur = req;
     from_json = false; // 这一轮是本进程算的
     for (OperatorRow &r : rows) {
       r.param = param_of(r);

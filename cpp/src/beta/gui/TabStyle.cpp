@@ -40,7 +40,7 @@ constexpr float kIdleA = 0.4f;                                                  
 constexpr float kFadeA = 0.12f;                                                            // 悬停网格取值时, 其余线的不透明度
 constexpr float kTagScale = 0.85f;                                                         // 线尾小字字号
 constexpr float kHeadScale = 0.8f;                                                         // 右表表头字号 (表头常比数值宽, 定列宽)
-constexpr size_t kIdlePoints = 200000;                                                     // 未选线合计画点上限 (超了按等步长抽点; 有选池态 / 悬停的线画全点)
+constexpr size_t kIdlePts = 200000;                                                        // 未选线合计画点上限 (超了按等步长抽点; 有选池态 / 悬停的线画全点)
 constexpr float kRangeH = 90.0f;                                                           // 区间条高 (同 Market 行情页)
 constexpr size_t kLateDays = 21;                                                           // 晚起: 首个有仓日晚于区间起点与本风格最早建仓 这么多交易日 (一个月)
 
@@ -205,7 +205,7 @@ void sort_lines(TabStyleState &s, const app::StyleResult &r, const kit::SheetSor
   sheet_order(s.order, so, [&](uint32_t i) { return so.col < kColBase ? kit::SheetKey(s.names[i]) : kit::SheetKey(col_val(r.lines[i], so.col - kColBase)); }, [&](uint32_t i) { return s.marks[i] == kMarkNone; });
 }
 
-// 一维的多选条 (位 i = names[i], toggle_button 开 = 勾): 左键 = 翻转 (单选维至少留一位, 集合维可全不勾), 右键 = 只留它 (已只留它 = 全开); tips 可空;
+// 一维的多选条 (位 i = names[i], toggle_btn 开 = 勾): 左键 = 翻转 (单选维至少留一位, 集合维可全不勾), 右键 = 只留它 (已只留它 = 全开); tips 可空;
 // lit = 上帧悬停在这一维 (按钮字色 = 各取值的线色). 返回本帧悬停在这一维; val = 悬停的取值 (不在任一取值上则不动)
 bool toggles(TabStyleState &s, int d, const char *const names[], const char *const tips[], int n, int &val) {
   uint16_t bits = s.grid.bits[d];
@@ -222,7 +222,7 @@ bool toggles(TabStyleState &s, int d, const char *const names[], const char *con
     if (lit)
       ImGui::PushStyleColor(ImGuiCol_Text, dim_col(hue, i));
     ImGui::PushID(i);
-    if (kit::toggle_button(names[i], bits & b) && (bits != b || features::pool::is_set(d)))
+    if (kit::toggle_btn(names[i], bits & b) && (bits != b || features::pool::is_set(d)))
       bits ^= b;
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
       bits = bits == b ? all : b;
@@ -288,7 +288,7 @@ bool dropdown(TabStyleState &s, int d, int &val) {
 
 // 网格条: 端 / 只数 / 周期 / 权重 / 融资 一行, ST / 板块 / 过滤 (下拉) 一行; 悬停的维 / 取值 → s.dim / s.val (本帧图起按它着色 / 提亮)
 void grid_bar(TabStyleState &s) {
-  int hov = -1, val = -1;
+  int hover = -1, val = -1;
   // 维表的一维 (取值名 = pool::value_cn, 端名随打开的风格)
   const auto dim = [&](int d) {
     const features::pool::DimDef &df = features::pool::kDimDefs[d];
@@ -304,7 +304,7 @@ void grid_bar(TabStyleState &s) {
       on = toggles(s, d, names, tips, features::pool::dim_size(d), v);
     }
     if (on)
-      hov = d, val = v;
+      hover = d, val = v;
   };
   const auto line = [&](std::initializer_list<int> ds) {
     bool first = true;
@@ -317,13 +317,13 @@ void grid_bar(TabStyleState &s) {
   };
   line({features::pool::kDimEnd, features::pool::kDimN, features::pool::kDimRebal, features::pool::kDimWeight, features::pool::kDimMargin});
   line({features::pool::kDimSt, features::pool::kDimBoard, features::pool::kDimFilter});
-  s.dim = hov, s.val = val;
+  s.dim = hover, s.val = val;
 }
 
 // 状态: 进度 / 算不了的原因 / 结果跨度
-void status(const app::StyleService &svc, const TabStyleState &s, const app::StyleResult *r, bool fresh) {
-  const base::Phase ph = svc.phase.load(std::memory_order_acquire);
-  const size_t done = svc.done.load(std::memory_order_relaxed), total = svc.total.load(std::memory_order_relaxed);
+void status(const app::StyleService &service, const TabStyleState &s, const app::StyleResult *r, bool fresh) {
+  const base::Phase ph = service.phase.load(std::memory_order_acquire);
+  const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
   if (s.open < 0)
     ImGui::TextDisabled("右表点开一个风格");
   else if (ph == base::Phase::Loading)
@@ -410,12 +410,12 @@ bool changes(TabStyleState &s) {
 
 // 线名: 各段占 slots 宽 (字号倍数) 后 "." 连, 上下行对齐; 不起作用的段灰, 其余 = col
 void name_text(const app::StyleLine &l, const ImVec4 &col, const std::array<float, features::pool::kParts> &slots) {
-  const ImVec4 grey = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+  const ImVec4 gray = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
   ImGui::BeginGroup();
   const std::array<features::pool::Part, features::pool::kParts> ps = features::pool::parts(l.spec);
   for (int i = 0; i < features::pool::kParts; ++i) {
     const features::pool::Part &p = ps[i];
-    ImGui::TextColored(p.on ? col : grey, "%s", p.cn.c_str());
+    ImGui::TextColored(p.on ? col : gray, "%s", p.cn.c_str());
     if (i + 1 == features::pool::kParts)
       break;
     ImGui::SameLine(0, 0);
@@ -423,7 +423,7 @@ void name_text(const app::StyleLine &l, const ImVec4 &col, const std::array<floa
       ImGui::Dummy(ImVec2(pad, 0.0f));
       ImGui::SameLine(0, 0);
     }
-    ImGui::TextColored(grey, ".");
+    ImGui::TextColored(gray, ".");
     ImGui::SameLine(0, 0);
   }
   ImGui::EndGroup();
@@ -492,7 +492,7 @@ void plot(TabStyleState &s, const app::StyleResult &r, const ImVec2 &size) {
   for (const uint32_t i : s.paint)
     if (s.marks[i] == kMarkNone)
       idle += E - r.lines[i].from;
-  const size_t step = std::max<size_t>(1, (idle + kIdlePoints - 1) / kIdlePoints);
+  const size_t step = std::max<size_t>(1, (idle + kIdlePts - 1) / kIdlePts);
   const int focus = s.dim >= 0 ? s.val : -1;
   const auto lit = [&](uint32_t i) { return focus >= 0 && features::pool::slot(r.lines[i].spec, s.dim) == focus; };
   // 层 = 悬停取值的线 · 2 + 有选池态 (自下而上): 悬停到取值时其余线淡出, 该取值的线不透明加粗
@@ -688,14 +688,14 @@ void sync_style_pools(TabStyleState &ui) {
   ++ui.pick_gen;
 }
 
-bool render_tab_style(app::StyleService &svc, TabStyleState &s, const rule::Fee &fee) {
+bool render_tab_style(app::StyleService &service, TabStyleState &s, const rule::Fee &fee) {
   const ImVec2 av = ImGui::GetContentRegionAvail();
   const float right = kit::sheet_width(av.x), left = av.x - right - ImGui::GetStyle().ItemSpacing.x, h = av.y;
   if (s.open >= 0)
     s.grid.bits[features::pool::kDimStyle] = static_cast<uint16_t>(1u << s.open);
   if (s.open >= 0)
-    s.sent.send(svc, {.grid = s.grid, .lo = s.lo, .hi = s.hi, .fee = fee});
-  const std::shared_ptr<const app::StyleResult> r = base::latest(svc);
+    s.sent.send(service, {.grid = s.grid, .lo = s.lo, .hi = s.hi, .fee = fee});
+  const std::shared_ptr<const app::StyleResult> r = base::latest(service);
   const bool mine = s.open >= 0 && r && r->grid.bits[features::pool::kDimStyle] == s.grid.bits[features::pool::kDimStyle]; // 本风格的 (网格改了时新的还在算, 先显旧的)
   const app::StyleResult *show = mine && r->lack.empty() ? r.get() : nullptr;
   if (show)
@@ -704,13 +704,13 @@ bool render_tab_style(app::StyleService &svc, TabStyleState &s, const rule::Fee 
 
   ImGui::BeginChild("##style_left", ImVec2(left, h));
   grid_bar(s);
-  status(svc, s, mine ? r.get() : nullptr, mine && r->gen == s.sent.req.gen);
+  status(service, s, mine ? r.get() : nullptr, mine && r->gen == s.sent.req.gen);
   const bool landed = changes(s);
   if (show) {
     ImGui::SameLine(0, 16);
     char label[32];
     std::snprintf(label, sizeof(label), "含晚起 %zu###late", s.n_late);
-    if (kit::toggle_button(label, s.late))
+    if (kit::toggle_btn(label, s.late))
       s.late = !s.late;
     if (ImGui::IsItemHovered())
       kit::tip("晚起 = 首个有仓日晚于区间起点与本风格最早建仓一个月以上的组 (切片中途才有成分, 如纯科创板 / 融资): 起点不同, 绩效不可比\n"

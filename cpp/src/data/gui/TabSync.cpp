@@ -213,8 +213,8 @@ void kv_grid(const char *id, const char *const (&keys)[6], const Val &val) {
 
 void sync_card(const Ctx &cx, const state::TaskStatus &status) {
   const app::SyncState &s = cx.state;
-  const bool own = !s.message.empty() && !cx.rv.audit_busy; // message 此刻归同步卡 (核对 / 修复时归核对卡)
-  const char *msg = own ? s.message.c_str() : "联网同步 → 重建 asset::Info";
+  const bool own = !s.msg.empty() && !cx.rv.audit_busy; // message 此刻归同步卡 (核对 / 修复时归核对卡)
+  const char *msg = own ? s.msg.c_str() : "联网同步 → 重建 asset::Info";
   card_title("同步", status, msg, own ? msg : "");
 
   if (cx.rv.sync_busy) {
@@ -290,7 +290,7 @@ void audit_card(const Ctx &cx, const AuditSum &a, const state::TaskStatus &st) {
   const RunView &rv = cx.rv;
   static const std::string kTip = "远端 vs 本地冻结月: BigQuant 逐列指纹 · 巨潮每栏篇数\n逐表状态 <表>.json (逐月核对时刻 / 清点 + 不一致格原值)\n" +
                                   disk::path(disk::FundAudit).string();
-  const char *note = rv.audit_busy && !s.message.empty() ? s.message.c_str() : "远端 vs 本地冻结月";
+  const char *note = rv.audit_busy && !s.msg.empty() ? s.msg.c_str() : "远端 vs 本地冻结月";
   card_title("核对", st, note, rv.audit_busy ? note : kTip.c_str());
 
   if (rv.audit_busy && s.op == app::SyncOp::Audit) {
@@ -372,7 +372,7 @@ const char *fetch_name(const fundamental::Spec &s) {
 // 列: 名 · 读法 (表头悬停; 空 = 不悬停) · 组 (0 定义 / 1 落盘 / 2 核对 / 3 说明; 落盘与核对铺表头底色)
 struct Col {
   const char *name, *tip;
-  int grp;
+  int group;
 };
 constexpr Col kCols[] = {
     {"表", "", 0},
@@ -397,7 +397,7 @@ constexpr Col kCols[] = {
 };
 constexpr int kNCols = static_cast<int>(std::size(kCols)), kColOps = kNCols - 2;
 
-ImU32 grp_bg(int g) {
+ImU32 group_bg(int g) {
   return g == 1 ? ImGui::GetColorU32(ImVec4(0.30f, 0.55f, 1.00f, 0.14f)) : g == 2 ? ImGui::GetColorU32(ImVec4(0.70f, 0.45f, 1.00f, 0.14f))
                                                                                   : 0;
 }
@@ -408,7 +408,7 @@ bool begin_table(bool fit) {
   if (!ImGui::BeginTable("##fund_tables", kNCols, kTableFlags))
     return false;
   for (const Col &c : kCols)
-    ImGui::TableSetupColumn(c.name, c.grp == 3 ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_None);
+    ImGui::TableSetupColumn(c.name, c.group == 3 ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_None);
   if (fit) {
     ImGuiTable *table = ImGui::GetCurrentTable();
     assert(table);
@@ -718,13 +718,13 @@ void render_tab_sync(
       kit::tip("output/data/fundamental/\n• 随每轮更新 / 修复重扫");
 
     if (begin_table(fit)) {
-      kit::head_row(kNCols, [](int c) { return kit::Head{kCols[c].name, kCols[c].tip, grp_bg(kCols[c].grp)}; });
+      kit::head_row(kNCols, [](int c) { return kit::Head{kCols[c].name, kCols[c].tip, group_bg(kCols[c].group)}; });
       ImGui::EndTable();
     }
 
     const float gx = group_x();
     const auto writing = [&](const std::string &name) {
-      return std::ranges::any_of(state.lanes, [&](const app::LaneStat &l) { return l.run == app::LaneRun::Syncing && std::ranges::find(l.current, name) != l.current.end(); });
+      return std::ranges::any_of(state.lanes, [&](const app::LaneStat &l) { return l.run == app::LaneRun::Syncing && std::ranges::find(l.cur, name) != l.cur.end(); });
     };
     for (std::size_t k = 0; k < fundamental::kLanes; ++k) {
       const fundamental::Lane l = fundamental::Lane(k);

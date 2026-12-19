@@ -20,7 +20,7 @@ namespace features::compute {
 
 // 硬源: 预取线程把日 d 的 bar1m 分片解码进源格 cells[store.feed_cell(d)], TS 等 pf_ready(d) 后读.
 //   源格随源格环定址 (见 store::Ring): 日 d 恒占格 d % F, 交给日 d + F 时 d 已全员计满 (再无读者); 各格首次备源时才建.
-//   日期轴不越过末个 bar1m 日 (source_dates), 轴内每日都须有分片, 构造时断言.
+//   日期轴不越过末个 bar1m 日 (src_dates), 轴内每日都须有分片, 构造时断言.
 template <>
 struct TierFeed<bar::Tier> {
   using Core = bar::Core;
@@ -30,7 +30,7 @@ struct TierFeed<bar::Tier> {
 
   // 源日历: 交易日 [fundamental::kSyncStart, min(asset_info.bar1m_end, asset_info.pit_end)] —— 分钟线与基本面 (行 D 所需的
   //   D 盘后 / D+1 盘前表, 见 fund::last_day) 都齐的日才进库
-  static std::vector<base::Ymd> source_dates(const SourceCtx &src) {
+  static std::vector<base::Ymd> src_dates(const SourceCtx &src) {
     const std::vector<data::asset::CalendarDay> &days = src.asset_info.days;
     assert(!days.empty() && "交易日历未就绪");
     const base::Ymd end = std::min(src.asset_info.bar1m_end, src.asset_info.pit_end);

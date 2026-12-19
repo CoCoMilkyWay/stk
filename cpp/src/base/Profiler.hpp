@@ -19,20 +19,20 @@
 
 // ===== 常用色 (0xRRGGBB) =====
 namespace base {
-constexpr uint32_t kTraceRed = 0xFF0000;
-constexpr uint32_t kTraceGreen = 0x00FF00;
-constexpr uint32_t kTraceBlue = 0x0000FF;
-constexpr uint32_t kTraceYellow = 0xFFFF00;
-constexpr uint32_t kTraceMagenta = 0xFF00FF;
-constexpr uint32_t kTraceCyan = 0x00FFFF;
-constexpr uint32_t kTraceOrange = 0xFFA500;
-constexpr uint32_t kTraceGray = 0x808080;
-constexpr uint32_t kTraceWhite = 0xFFFFFF;
-constexpr uint32_t kTraceLightBlue = 0x87CEEB;
-constexpr uint32_t kTracePurple = 0x9370DB;
-constexpr uint32_t kTracePink = 0xFFB6C1;
-constexpr uint32_t kTraceBrown = 0xA52A2A;
-constexpr uint32_t kTraceLime = 0x32CD32;
+inline constexpr uint32_t kTraceRed = 0xFF0000;
+inline constexpr uint32_t kTraceGreen = 0x00FF00;
+inline constexpr uint32_t kTraceBlue = 0x0000FF;
+inline constexpr uint32_t kTraceYellow = 0xFFFF00;
+inline constexpr uint32_t kTraceMagenta = 0xFF00FF;
+inline constexpr uint32_t kTraceCyan = 0x00FFFF;
+inline constexpr uint32_t kTraceOrange = 0xFFA500;
+inline constexpr uint32_t kTraceGray = 0x808080;
+inline constexpr uint32_t kTraceWhite = 0xFFFFFF;
+inline constexpr uint32_t kTraceLightBlue = 0x87CEEB;
+inline constexpr uint32_t kTracePurple = 0x9370DB;
+inline constexpr uint32_t kTracePink = 0xFFB6C1;
+inline constexpr uint32_t kTraceBrown = 0xA52A2A;
+inline constexpr uint32_t kTraceLime = 0x32CD32;
 } // namespace base
 
 // ===== 帧与线程 =====

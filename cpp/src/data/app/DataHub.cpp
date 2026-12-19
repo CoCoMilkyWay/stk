@@ -17,7 +17,7 @@ DataHub::DataHub(state::SharedData &data, SyncService &sync, ScanService &scan, 
 }
 
 void DataHub::refresh(bool online, bool keep) {
-  sync_.request({.seq = sync_ch_.next(), .op = SyncOp::Sync, .on = online ? data_.config.sync : Lanes{}, .keep = keep});
+  sync_.request({.seq = sync_ch_.next(), .op = SyncOp::Sync, .on = online ? data_.cfg.sync : Lanes{}, .keep = keep});
 }
 
 void DataHub::audit(std::string table, bool incremental) {
@@ -32,7 +32,7 @@ void DataHub::repair(std::string table) {
 
 bool DataHub::frozen() const { return data_.task_state.flow == state::TaskState::Flow::Write; }
 
-bool DataHub::online() const { return std::ranges::any_of(data_.config.sync, std::identity{}); }
+bool DataHub::online() const { return std::ranges::any_of(data_.cfg.sync, std::identity{}); }
 
 void DataHub::encode(int workers, bool skip_existing) {
   assert(can_encode() && "encode: 同步 / 扫描 / 编码在飞, 或共享数据冻结");
@@ -40,11 +40,11 @@ void DataHub::encode(int workers, bool skip_existing) {
 }
 
 void DataHub::scan(ScanMode mode) {
-  const bool cache_matches_config =
+  const bool cache_matches_cfg =
       data_.asset.orders.scanned &&
       data_.asset.archive.scanned &&
-      data_.asset.archive.path == data_.config.archive_dir;
-  if (mode == ScanMode::RecomputeCoverage && !cache_matches_config)
+      data_.asset.archive.path == data_.cfg.archive_dir;
+  if (mode == ScanMode::RecomputeCoverage && !cache_matches_cfg)
     mode = ScanMode::RescanStorage;
   scan_.request({scan_ch_.next(), mode});
 }

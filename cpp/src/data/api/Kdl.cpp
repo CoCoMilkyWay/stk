@@ -20,7 +20,7 @@ struct Reply {
 
 // GET https://kHost/api/<api>/?secret_id&signature<args>; 回包 {"code": 0, "data": …}, code ≠ 0 = 失败 (msg 是原因)
 Reply call(const std::string &id, const std::string &key, const char *api, const std::string &args) {
-  const base::http::Res r = base::http::Conn(kHost, true).send({.target = std::string("/api/") + api + "/?secret_id=" + id + "&signature=" + key + args, .timeout = kTimeoutSeconds});
+  const base::http::Res r = base::http::Conn(kHost, true).send({.target = std::string("/api/") + api + "/?secret_id=" + id + "&signature=" + key + args, .timeout = kTimeoutSecs});
   if (!r.ok())
     return {{}, r.why};
   if (r.status != 200)

@@ -4,7 +4,7 @@
 // Stat 行核的设备版 (CUDA, sm_75; 契约 factor/stat/Contract.hpp): 一行的 rank 核 / 一 warp 一 (t, hold) 的 Row
 // =============================================================================
 //   stat/Gpu.cuh 与 Search/Gpu.cuh 两个 GPU 算子共用, 与 stat/Host.hpp 对仗 (同一组行核同名同参序, 一边宿主一边设备).
-//   契约公式 (ord / r16 / grp_of / tail / pair_add / pearson_int / finish_row) 是 HOST_DEV, 设备直接调主机那一份, 这里不复刻;
+//   契约公式 (ord / r16 / group_of / tail / pair_add / pearson_int / finish_row) 是 HOST_DEV, 设备直接调主机那一份, 这里不复刻;
 //   视图 (Plane / Batch / Labels / Span) 也是契约那一份.
 //
 //   【布局】SoA 行主序 [T][A]; 一行 = 一个截面. 候选批 Batch = C 张 Plane (kernel 参数区, 128 × 16 B = 2 KB);
@@ -17,7 +17,7 @@
 //   【quant_rows】TS: 分位直接量化 (r16_quant), 逐格无关, grid (·, C). 两核出口按方向 d 定向 (契约【方向 Dir】).
 //   【row_stat】= 换手侧 lag_row + 标签侧 label_row (与 Host.hpp 同构; 尾部和在寄存器里攒, 下标编译期定). 一 warp 算一 (t, hold) 行 → Row, **全 lane 同值**
 //     (收尾 finish_row 在 32 lane 冗余算: SIMT 下与 lane 0 独算同耗时,
-//     省掉 lane 间搬运; 消费端 lane 0 落 Row 或 lane k 取 grp[k] 都直接从寄存器拿). 一行只有 A ≤ kMaxA 格, 块级归约是纯栅栏延迟瓶颈,
+//     省掉 lane 间搬运; 消费端 lane 0 落 Row 或 lane k 取 group[k] 都直接从寄存器拿). 一行只有 A ≤ kMaxA 格, 块级归约是纯栅栏延迟瓶颈,
 //     所以一遍 A 轴 lane 跨步 32, 累加器全在寄存器 + 每 lane **独占**的 smem 分组槽 (Slots, [warp][组][lane] 布局, 32 lane 落 32 连续字,
 //     无 bank 冲突; 每格 1 LDS + 1 STS, 不展开 20 组 select): 整数五和 (rIC / rAC) 64 位 warp 蝶形归约 → 精确, 与 CPU 逐位一致;
 //     标签浮点和 float 蝶形; 分组槽由 lane q 沿 32 lane 串行加 (旋转起点), 求和序固定 → GPU 自身逐次确定, 与 CPU 只差求和序 (对拍容差).
@@ -104,7 +104,7 @@ __device__ __forceinline__ void lag_row(const uint16_t *rx, const uint16_t *rlag
 }
 
 // 标签侧 (t → t+h): rx = 本行 r16, lb / eo 已偏到行首 (交接链回看 / 前看同块其他行; 本行池基准 mk / 满仓 cap 按 c.t 取), c = 本行交接链
-// → r 的 ric / mkt / cap / grp / cnt / ok (全 lane 同值, 绝对口径; 组与尾部按 Pos.hpp 一次 walk 出层级, 与 Host.hpp 同式). gs / gc = 本 warp 的分组槽,
+// → r 的 ric / market / cap / group / n_held / ok (全 lane 同值, 绝对口径; 组与尾部按 Pos.hpp 一次 walk 出层级, 与 Host.hpp 同式). gs / gc = 本 warp 的分组槽,
 // 连续调用间的槽复用由函数内首个 __syncwarp 保护. 调用方已排除段末尾部
 __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, Row &r, float (*gs)[32],
                                           uint16_t (*gc)[32], int lane) {
@@ -123,7 +123,7 @@ __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, c
     factor::stat::pair_add(s, x, y, ok);
     if (!ok)
       continue;
-    const int g = factor::stat::grp_of(x);
+    const int g = factor::stat::group_of(x);
     float yv[2];
     const factor::stat::Pos p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{}, yv);
     if (p.held < 0)
@@ -282,7 +282,7 @@ inline void rank_x(const Batch &B, const uint8_t *g, const factor::stat::Mode &m
   for (int c = 0; c < B.C; ++c)
     assert(B.x[c].v && B.x[c].m);
   const k::SrcX src{B, g};
-  if (m.f == Frame::CS) {
+  if (m.f == Frame::Cs) {
     rank_launch(src, rx, s.T, s.A, B.C, m.d, stream);
     return;
   }

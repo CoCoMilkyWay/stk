@@ -5,7 +5,7 @@
 // =============================================================================
 //   DevPool  会话内按 n_slots 预分配的设备平面 (跨因子复用; 只增不减, 会话关闭前 release)
 //   run_node 一个算子节点: 融合节点 (fu.n > 0) → run_fused, 其余 → run_dev (CS 收 cs_gate, TS 不收); 不认具体算子
-//   walk     顺序走 Dag, 逐节点回调 visit (口径同 EvalCpu walk); 输入 = 已 upload 的设备平面 (按 Dag::feats 下标); seg = 段长
+//   walk     顺序走 Dag, 逐节点回调 visit (口径同 EvalCpu walk); 输入 = 已 upload 的设备平面 (按 Dag::features 下标); seg = 段长
 //   eval     walk 到底, 返回根平面 (设备侧, 交给 gpu::stat_eval / download)
 //   cs_gate  截面池掩码 (cs_valid 的设备平面, 只用 m; 语义见 EvalCpu.hpp 文件头) 原样递给 CS 节点的算子; 含 CS 节点时必填
 //   kernel_ms 累加各算子纯 kernel 时间
@@ -23,9 +23,9 @@ namespace factor::gpu {
 struct DevPool {
   Session *s = nullptr;
   std::vector<DevPlane *> slots;
-  void prepare(Session *sess, int n_slots) {
-    assert(sess && (!s || s == sess) && "DevPool 绑定的会话变了, 先 release");
-    s = sess;
+  void prepare(Session *session, int n_slots) {
+    assert(session && (!s || s == session) && "DevPool 绑定的会话变了, 先 release");
+    s = session;
     while (slots.size() < static_cast<size_t>(n_slots))
       slots.push_back(plane_new(s));
   }
@@ -51,17 +51,17 @@ inline void run_node(Session *s, const DagNode &nd, const DevPlane *const in[kFu
   run_dev(s, nd.op, in, nd.n_in, o.a == A::SELF ? nullptr : cs_gate, out, T, A, seg, nd.p, kernel_ms);
 }
 
-// 节点 i 的平面: 叶 = inputs[feat], 算子 = 池槽 (复用口径同 EvalCpu plane_at)
+// 节点 i 的平面: 叶 = inputs[feature], 算子 = 池槽 (复用口径同 EvalCpu plane_at)
 inline const DevPlane *plane_at(const Dag &d, const std::vector<const DevPlane *> &inputs, const DevPool &dp, int i) {
   const DagNode &nd = d.nodes[static_cast<size_t>(i)];
-  return nd.op < 0 ? inputs[static_cast<size_t>(nd.feat)] : dp.slots[static_cast<size_t>(nd.slot)];
+  return nd.op < 0 ? inputs[static_cast<size_t>(nd.feature)] : dp.slots[static_cast<size_t>(nd.slot)];
 }
 
 // 顺序走 Dag, 回调口径同 EvalCpu walk: visit(i, at, ms) → bool, ms = 算子纯 kernel (叶 0); dp 按 Dag 补齐
 template <class Visit>
 inline bool walk(Session *s, const Dag &d, const std::vector<const DevPlane *> &inputs, DevPool &dp, int T, int A, int seg, const DevPlane *cs_gate,
                  const uint8_t *need, Visit &&visit) {
-  assert(inputs.size() == d.feats.size());
+  assert(inputs.size() == d.features.size());
   for (const DevPlane *p : inputs)
     assert(p);
   dp.prepare(s, d.n_slots);

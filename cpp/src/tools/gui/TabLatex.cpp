@@ -1,24 +1,15 @@
 #include "tools/gui/TabLatex.hpp"
 #include "imgui.h"
+#include "kit/Latex.hpp"
 #include "kit/Theme.hpp"
 #include "latex.h"
 #include "platform/imgui/graphic_imgui.h"
 #include "render.h"
-#include "utfcpp/utf8.hpp"
 
 namespace tools::gui {
 
 TabLatexState::TabLatexState() = default;
 TabLatexState::~TabLatexState() = default;
-
-namespace {
-
-std::wstring utf8ToWide(std::string_view s) {
-  auto u16 = utf8::utf8to16(s);
-  return {u16.begin(), u16.end()};
-}
-
-} // namespace
 
 void render_tab_latex(TabLatexState &state) {
   // 有新字体则重建字图集
@@ -26,7 +17,7 @@ void render_tab_latex(TabLatexState &state) {
 
   // 输入区
   ImGui::TextDisabled("公式");
-  if (ImGui::InputTextMultiline("##latex_input", state.input_buffer, sizeof(state.input_buffer),
+  if (ImGui::InputTextMultiline("##latex_input", state.input_buf, sizeof(state.input_buf),
                                 ImVec2(-1, 100))) {
     state.need_reparse = true;
   }
@@ -38,24 +29,24 @@ void render_tab_latex(TabLatexState &state) {
 
   if (state.need_reparse) {
     state.need_reparse = false;
-    state.error_msg.clear();
+    state.err_msg.clear();
 
     // 释放上一份渲染
     state.render.reset();
 
     // 解析 LaTeX
-    std::wstring wlatex = utf8ToWide(state.input_buffer);
+    std::wstring wlatex = kit::latex::utf8_to_wide(state.input_buf);
     auto *render = tex::LaTeX::parse(wlatex, 0, state.text_size, 5.0f, tex::yellow);
     if (render) {
       state.render.reset(render);
     } else {
-      state.error_msg = "LaTeX 解析失败";
+      state.err_msg = "LaTeX 解析失败";
     }
   }
 
   // 错误显示
-  if (!state.error_msg.empty()) {
-    ImGui::TextColored(kit::theme::kBad, "出错: %s", state.error_msg.c_str());
+  if (!state.err_msg.empty()) {
+    ImGui::TextColored(kit::theme::kBad, "出错: %s", state.err_msg.c_str());
   }
 
   // 渲染预览

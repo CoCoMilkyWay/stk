@@ -28,7 +28,7 @@ json to_json(const Config &c) {
   j["commission"] = c.fee.commission;
   j["stamp"] = c.fee.stamp;
   j["transfer"] = c.fee.transfer;
-  j["cost_amt"] = amt_wan(c.cost.amt);
+  j["cost_amt"] = amount_wan(c.cost.amount);
   j["cost_top"] = c.cost.top;
   return j;
 }
@@ -94,7 +94,7 @@ bool Config::auto_sync() {
 
 // 与规范形状不符 (多余字段 / 换成了默认值) → 按规范形状重写
 bool Config::load() {
-  return disk::load_config(disk::SettingsFile, [&](const std::string &text) {
+  return disk::load_cfg(disk::SettingsFile, [&](const std::string &text) {
     const json j = json::parse(text);
     const Config d{}; // 默认值
     Config c = *this; // 读完再提交
@@ -111,8 +111,8 @@ bool Config::load() {
     c.fee.stamp = field(j, "stamp", d.fee.stamp, fee);                                              // 万 5 = 0.0005
     c.fee.transfer = field(j, "transfer", d.fee.transfer, fee);                                     // 0.001% = 0.00001
     c.cost.top = field(j, "cost_top", d.cost.top, [](double v) { return rule::kTopRange.has(v); }); // 1% = 0.01
-    c.cost.amt = d.cost.amt;
-    amt_of_wan(field(j, "cost_amt", amt_wan(d.cost.amt)), c.cost.amt); // 不在 LABEL_AMTS 里 → 留默认
+    c.cost.amount = d.cost.amount;
+    amount_of_wan(field(j, "cost_amt", amount_wan(d.cost.amount)), c.cost.amount); // 不在 LABEL_AMTS 里 → 留默认
 
     *this = std::move(c);
     if (const json canon = to_json(*this); canon != j)

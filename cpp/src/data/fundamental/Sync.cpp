@@ -10,7 +10,7 @@ std::vector<Task> plan(const Spec &s, const Round &r) {
   for (const Slot &sl : slots(s, r)) {
     if (sl.st == State::Frozen || (sl.st == State::Open && s.shape == Shape::Daily))
       continue;
-    if (sl.sh && r.now.at - sl.sh->mtime < std::chrono::seconds(kDedupSeconds))
+    if (sl.sh && r.now.at - sl.sh->mtime < std::chrono::seconds(kDedupSecs))
       continue;
     Task t{&s, sl.at, sl.w, Write::Replace};
     if (sl.st == State::Open) {

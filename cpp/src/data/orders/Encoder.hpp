@@ -31,12 +31,12 @@ inline constexpr size_t kMemberCount = 3;
 
 // Order data (逐笔委托)
 struct CSVOrder {
-  uint32_t time;              // HHMMSSmmm
-  uint32_t price;             // 单位 0.01 元
-  uint32_t volume;            // 单位 股
-  char order_type;            // 沪: A = 新增, D = 删除; 深: 各异
-  char order_side;            // B = 买, S = 卖
-  uint64_t exchange_order_id; // 本方委托号
+  uint32_t time;          // HHMMSSmmm
+  uint32_t price;         // 单位 0.01 元
+  uint32_t volume;        // 单位 股
+  char order_type;        // 沪: A = 新增, D = 删除; 深: 各异
+  char order_side;        // B = 买, S = 卖
+  uint64_t exch_order_id; // 本方委托号
 };
 
 // Trade data (逐笔成交)
@@ -66,15 +66,15 @@ constexpr T clamp_to_bound(uint64_t value, T bound_val) {
 //
 // 价格 / 类型 / 方向直接写死成 Order 位域的宽度 —— 位宽的真相只应该有一处, 就是
 // Order 的定义本身. tick 的各段钳在一个字节以内, 整数序 = 时间序 (见 make_tick).
-constexpr uint32_t kHourBound = 31;
-constexpr uint32_t kMinuteBound = 63;
-constexpr uint32_t kSecondBound = 63;
-constexpr uint32_t kMillisecondBound = 127;      // 10ms 单位
-constexpr uint32_t kOrderTypeBound = 3;          // 2bit
-constexpr uint32_t kOrderDirBound = 1;           // 1bit
-constexpr uint32_t kPriceBound = (1u << 29) - 1; // 29bit, 上限 536 万元
-constexpr uint32_t kVolumeBound = UINT32_MAX;    // 满宽
-constexpr uint64_t kOrderIdBound = UINT32_MAX;   // 32bit
+inline constexpr uint32_t kHourBound = 31;
+inline constexpr uint32_t kMinuteBound = 63;
+inline constexpr uint32_t kSecondBound = 63;
+inline constexpr uint32_t kMillisecondBound = 127;      // 10ms 单位
+inline constexpr uint32_t kOrderTypeBound = 3;          // 2bit
+inline constexpr uint32_t kOrderDirBound = 1;           // 1bit
+inline constexpr uint32_t kPriceBound = (1u << 29) - 1; // 29bit, 上限 536 万元
+inline constexpr uint32_t kVolumeBound = UINT32_MAX;    // 满宽
+inline constexpr uint64_t kOrderIdBound = UINT32_MAX;   // 32bit
 
 // ============================================================================
 // orders::Encoder — 一个 (资产, 当天) 的三个 CSV → 排好序的逐笔

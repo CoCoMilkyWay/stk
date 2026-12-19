@@ -11,7 +11,7 @@
 //
 // 目的: 从逐笔委托还原订单簿之前, 先判断"这一天这个资产的逐笔流本身是否完整".
 // 数据源会缺片 (整段委托丢失 / 成交文件缺失 / 归档成员位腐烂), 而订单簿引擎对
-// 缺片是沉默的 —— 它有一整套 corner case 机制 (OUT_OF_ORDER 预创建 / Level[0]
+// 缺片是沉默的 —— 它有一整套 corner case 机制 (OutOfOrder 预创建 / Level[0]
 // 暂存), 缺的订单会被当成"乱序到达"悄悄吸收, 产出一个看起来正常但实际错误的
 // 盘口. 所以判断必须在编码期、拿着原始 CSV 做, 不能留给下游.
 //
@@ -41,7 +41,7 @@
 // 自然日=0、时间=9:26:00、价量与 id 全为 0 的记录. 不跳过的话
 // kTradeBothMissing 会把 2025 年整个市场判死. 识别规则直接沿用 LimitOrderBook
 // 已验证过的那条 —— 价与量同时为 0. 不能放宽成"量为 0 就跳过": 市价单('1')
-// 与本方最优单('U') 是 price=0 而 volume>0 的正常记录 (订单簿的 SPECIAL_MAKER),
+// 与本方最优单('U') 是 price=0 而 volume>0 的正常记录 (订单簿的 SpecialMaker),
 // 反过来 volume=0 而 price≠0 则是订单簿抵扣不动的坏记录, 该由 kLobUnusable 抓.
 //
 // ----------------------------------------------------------------------------
@@ -63,7 +63,7 @@ struct CSVTrade;
 // ============================================================================
 //
 // 判据 (Check) 回答"为什么不收", 结局回答"最后怎么处置". 下标即日文件账目的桶
-// (DayRecord::outcome, 见 data/orders/Day.hpp), 顺序即盘上顺序, 不能动.
+// (DayRec::outcome, 见 data/orders/Day.hpp), 顺序即盘上顺序, 不能动.
 //   Ok:        落了帧
 //   Tombstone: 源数据为空 (停牌日的纯表头文件), 确定性结论 → 写墓碑, 别再重试;
 //              低流动性但非空的照常编码, 不在存储层做策略过滤
@@ -158,7 +158,7 @@ enum Check : uint32_t {
   // 涨跌停把单日成交带限制得远窄于窗口, 因此这条只可能在无涨跌幅限制的新股上
   // 命中. 日志给出 price_min/price_max 供判断.
   kTradeBandUnfit = 1u << 10,
-  // Σ(成交价×成交量) 与快照当日成交额之差超出取整残差 (见 kTurnoverToleranceFen),
+  // Σ(成交价×成交量) 与快照当日成交额之差超出取整残差 (见 kTurnoverTolFen),
   // 且不属于已知的 int32 溢出形态 (封顶/卡死/回绕, 见 MarketSummary::turnover_capped
   // / turnover_broken 与 kUint32WrapCount).
   kTurnoverMismatch = 1u << 11,
@@ -173,7 +173,7 @@ enum Check : uint32_t {
 
 // 判据位的元信息 — 下标即 Check 的移位量.
 //
-// 日文件账目 (见 data/orders/Day.hpp 的 DayRecord) 按位存命中资产数, Encode 页
+// 日文件账目 (见 data/orders/Day.hpp 的 DayRec) 按位存命中资产数, Encode 页
 // 的按日分析表按位出列, 两边都要给这些位起名字. 名字集中在这一张表里, 加一
 // 条判据只改这一处.
 //
@@ -202,7 +202,7 @@ inline constexpr uint32_t kAuctionCloseTime = 150100000;
 // 快照的当日成交额是元级整数, 逐笔按分累加, 差一个取整量是必然的. 报价按分
 // 计, 取整残差的上界就是半元 (50 分), 容差取 100 分留一倍余量. 报价不按整分
 // 的品种不适用这个界.
-inline constexpr int64_t kTurnoverToleranceFen = 100;
+inline constexpr int64_t kTurnoverTolFen = 100;
 
 // 部分 2023 行情 CSV 的"当日成交额"来自 int32 字段, 高成交额资产会封顶到
 // 2147483647 (INT32_MAX). 这个值不是可对拍真值, 只跳过 kTurnoverMismatch, 其它

@@ -61,7 +61,7 @@ double cluster_se(const math::MeanSd &all, const std::map<int, math::MeanSd> &by
 // 累计对数的界: 近 0 写 0
 std::string cum3(double x) { return std::fabs(x) < 5e-4 ? std::string("0") : text::fmt("%+.3f", x); }
 // 金额段: 万元整亿写亿
-std::string amt_text(int wan) { return wan >= 10000 && wan % 10000 == 0 ? std::to_string(wan / 10000) + " 亿" : base::thou(wan) + " 万"; }
+std::string amount_text(int wan) { return wan >= 10000 && wan % 10000 == 0 ? std::to_string(wan / 10000) + " 亿" : base::thou(wan) + " 万"; }
 // 要点里的时段名: 竞价段只写 "竞价"
 std::string part_short(const Slot &p) { return p.k0 == 0 && p.k1 > 0 && p.name.ends_with("竞价") ? std::string("竞价") : p.name; }
 // 缓冲本的写法: 持仓率 · N
@@ -108,8 +108,8 @@ struct Eval {
 };
 
 // 没成 = 坏因写进 why
-alpha::engine::Rc eval_of(alpha::engine::Lease &F, const ViewEnv &env, const FactorSpec &fac, Eval &ev, std::string &why) {
-  const alpha::engine::FactorRef f0{fac.e.canon, fac.frame, st::Ret::Excess};
+alpha::engine::Rc eval_of(alpha::engine::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
+  const alpha::engine::FactorRef f0{factor.e.canon, factor.frame, st::Ret::Excess};
   alpha::engine::ForestPass<alpha::engine::DayProbes> fp(env.fsc, env.fsc.ft->y.holds, alpha::engine::Roots(*env.fsc.ft, std::span(&f0, 1)), [&](alpha::engine::DayProbes &q) {
     q.at<alpha::engine::NavP>().only = env.ctx->hold;
     q.at<alpha::engine::IcPdfP>().land = true;
@@ -137,17 +137,17 @@ alpha::engine::Rc eval_of(alpha::engine::Lease &F, const ViewEnv &env, const Fac
       ev.ric.smp.push_back(rr[t]);
   }
   const rule::Fee &fee = env.ctx->fee;
-  const rule::AmtId amt = env.ctx->cost.amt;
+  const rule::AmountId amount = env.ctx->cost.amount;
   for (int h = 0; h < rule::kHoldCount; ++h) {
     Horizon &m = ev.hs[static_cast<size_t>(h)];
     const st::HoldStat *x = ev.est.find_hold(static_cast<rule::HoldId>(h));
     if (!x || x->n < 3)
       continue;
-    m.x = x, m.ls = st::pnl(*x, st::ls_period(*x), ev.est.turn_of(*x).lv[0], amt, fee);
+    m.x = x, m.ls = st::pnl(*x, st::ls_period(*x), ev.est.turn_of(*x).lv[0], amount, fee);
     const alpha::engine::BufStat &bs = ev.est.buf_of(*x);
     for (int r = 0; r < st::kBufRowN; ++r)
       for (int n = 0; n < st::kBufs; ++n)
-        if (const st::Pnl b = st::pnl(*x, st::per_period(*x, bs.ret[r][n]), bs.flow[r][n], amt, fee); bs.hold[r][n] >= alpha::engine::kBufMinHold && (m.br < 0 || b.ann() > m.buf.ann()))
+        if (const st::Pnl b = st::pnl(*x, st::per_period(*x, bs.ret[r][n]), bs.flow[r][n], amount, fee); bs.hold[r][n] >= alpha::engine::kBufMinHold && (m.br < 0 || b.ann() > m.buf.ann()))
           m.br = r, m.bn = n, m.buf = b;
     if (ev.best_h < 0 || m.ls.ann() > ev.hs[static_cast<size_t>(ev.best_h)].ls.ann())
       ev.best_h = h;
@@ -177,8 +177,8 @@ struct Contrast {
   }
 };
 
-std::vector<std::string> inputs_of(const FactorSpec &fac, const std::vector<std::string> &exprs) {
-  std::vector<std::string> v{fx::to_string(fac.e, fac.e.root().args[0])};
+std::vector<std::string> inputs_of(const FactorSpec &factor, const std::vector<std::string> &exprs) {
+  std::vector<std::string> v{fx::to_str(factor.e, factor.e.root().args[0])};
   v.insert(v.end(), exprs.begin(), exprs.end());
   return v;
 }
@@ -186,7 +186,7 @@ std::vector<std::string> inputs_of(const FactorSpec &fac, const std::vector<std:
 struct FactorScan {
   const ViewEnv &env;
   const Eval &ev;
-  const FactorSpec &fac;
+  const FactorSpec &factor;
   const std::string cut; // 截取用的参数 (空 = 不截)
   const int seg;
   Scan s; // 根的输入 + exprs
@@ -199,7 +199,7 @@ struct FactorScan {
   // 对照: exprs + 内置参照
   std::vector<std::string> b_names;
   std::vector<int> ret_lags;
-  std::vector<size_t> refs; // 进对照的 exprs (s.feats 下标)
+  std::vector<size_t> refs; // 进对照的 exprs (s.features 下标)
   std::vector<std::string> names;
   const int lag; // 对照行往前要够: 近 30 行 / 前 5 日 (日层前 20 日)
   Contrast ct;
@@ -230,7 +230,7 @@ struct FactorScan {
   std::vector<int> tails; // 两端每行只数与上一截不同的截
   double t2 = 0, t3 = 0;  // 次极端 / 最极端一截的毛多空
 
-  FactorScan(const ViewEnv &env, const Eval &ev, const FactorSpec &fac, const std::vector<std::string> &exprs, std::string cut);
+  FactorScan(const ViewEnv &env, const Eval &ev, const FactorSpec &factor, const std::vector<std::string> &exprs, std::string cut);
   StreamCfg cfg();
   void chunk(const ChunkView &cv, alpha::engine::Lease &F);
   void settle();
@@ -243,10 +243,10 @@ struct FactorScan {
 };
 
 FactorScan::FactorScan(const ViewEnv &e, const Eval &v, const FactorSpec &f, const std::vector<std::string> &exprs, std::string c)
-    : env(e), ev(v), fac(f), cut(std::move(c)), seg(e.fsc.ft->seg), s(e, true, inputs_of(f, exprs)), ps(parts_of(seg, e.ctx->open, e.ctx->clock)), pr(part_of_row(ps, seg)), by_tod(ps.size()),
+    : env(e), ev(v), factor(f), cut(std::move(c)), seg(e.fsc.ft->seg), s(e, true, inputs_of(f, exprs)), ps(parts_of(seg, e.ctx->open, e.ctx->clock)), pr(part_of_row(ps, seg)), by_tod(ps.size()),
       lag(seg > 1 ? std::max(6 * seg, 31) : 21), hold_rows(hold_on(e.ctx->hold, factor::geo_of(seg)).h), me(v.hs[static_cast<size_t>(e.ctx->hold)]),
       cr(me.br >= 0 ? me.br : static_cast<int>(std::ranges::find(st::kBufRatios, 0.05) - std::begin(st::kBufRatios))), cn(me.br >= 0 ? me.bn : 0),
-      cturn(st::turn_annual(*v.H, v.est.buf_of(*v.H).flow[cr][cn])), hb(cr, cn, cturn, seg), strong(st::rank_thr(1.0 - kChartTail)), salt(seed_of(f.e.canon)) {
+      cturn(st::turn_ann(*v.H, v.est.buf_of(*v.H).flow[cr][cn])), hb(cr, cn, cturn, seg), strong(st::rank_thr(1.0 - kChartTail)), salt(seed_of(f.e.canon)) {
   if (seg > 1) {
     for (const int w : {5, 30})
       b_names.push_back("近 " + std::to_string(w) + " 行收益"), ret_lags.push_back(w);
@@ -258,11 +258,11 @@ FactorScan::FactorScan(const ViewEnv &e, const Eval &v, const FactorSpec &f, con
     for (const char *nm : {"成交额", "振幅", "价格"})
       b_names.emplace_back(nm);
   }
-  for (size_t i = 1; i < s.feats.size(); ++i)
-    if (s.feats[i].err.empty())
+  for (size_t i = 1; i < s.features.size(); ++i)
+    if (s.features[i].err.empty())
       refs.push_back(i);
   for (const size_t i : refs)
-    names.push_back("E" + std::to_string(i) + " `" + s.feats[i].raw + "`");
+    names.push_back("E" + std::to_string(i) + " `" + s.features[i].raw + "`");
   names.insert(names.end(), b_names.begin(), b_names.end());
   ct = Contrast(names.size());
   if (seg > 1) {
@@ -287,8 +287,8 @@ FactorScan::FactorScan(const ViewEnv &e, const Eval &v, const FactorSpec &f, con
 }
 
 StreamCfg FactorScan::cfg() {
-  return {.fac = &fac,
-          .feats = &s.feats,
+  return {.factor = &factor,
+          .features = &s.features,
           .bars = kViewBars,
           .front = std::max({seg > 1 ? 7 : 22, (lag + seg - 1) / seg + 1, (hb.front() + seg - 1) / seg + 1}),
           .back = std::max(hold_rows, hb.back()) / seg + 2,
@@ -306,13 +306,13 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
       by_tod[static_cast<size_t>(pr[static_cast<size_t>(u % seg)])].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
     by_month[cv.dates[static_cast<size_t>(u / seg)] / 100].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
   }
-  const Px px(cv.blk, cv.bm, kViewBars, env.ctx->open);
-  const std::vector<float> e = block_excess_steps(F.S.ex, cv.blk, px, cv.blk.u0);
+  const Price price(cv.blk, cv.bm, kViewBars, env.ctx->open);
+  const std::vector<float> e = block_excess_steps(F.S.ex, cv.blk, price, cv.blk.u0);
   std::vector<double> cum(e.size());
   std::vector<float> damt(e.size()), dhi(e.size()), dlo(e.size());
   F.S.ex.rows(A, [&](int a0, int a1, int) {
     const size_t W = static_cast<size_t>(a1 - a0);
-    std::vector<double> acc(W, 0.0), amt_s(W, 0.0);
+    std::vector<double> acc(W, 0.0), amount_s(W, 0.0);
     std::vector<float> h(W, -INFINITY), l(W, INFINITY);
     for (int t = 0; t < T; ++t) {
       const size_t row = static_cast<size_t>(t) * static_cast<size_t>(A);
@@ -320,12 +320,12 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
         const size_t j = static_cast<size_t>(a - a0), k = row + static_cast<size_t>(a);
         cum[k] = acc[j] += e[k];
         if (t % seg == 0)
-          amt_s[j] = 0.0, h[j] = -INFINITY, l[j] = INFINITY;
-        if (const double av = px(Amount, t, a); std::isfinite(av))
-          amt_s[j] += av;
-        if (px.traded(t, a))
-          h[j] = std::fmax(h[j], static_cast<float>(px(High, t, a))), l[j] = std::fmin(l[j], static_cast<float>(px(Low, t, a)));
-        damt[k] = static_cast<float>(amt_s[j]), dhi[k] = h[j], dlo[k] = l[j];
+          amount_s[j] = 0.0, h[j] = -INFINITY, l[j] = INFINITY;
+        if (const double av = price(Amount, t, a); std::isfinite(av))
+          amount_s[j] += av;
+        if (price.traded(t, a))
+          h[j] = std::fmax(h[j], static_cast<float>(price(High, t, a))), l[j] = std::fmin(l[j], static_cast<float>(price(Low, t, a)));
+        damt[k] = static_cast<float>(amount_s[j]), dhi[k] = h[j], dlo[k] = l[j];
       }
     }
   });
@@ -345,8 +345,8 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
       const int t = cv.t_lo + r, u = cv.u0 + r;
       if (u < lag || t < lag || (u - lag) % rstep != 0 || !opens(u, env))
         continue;
-      const float mkt = mkt_of(cv, t);
-      if (!std::isfinite(mkt))
+      const float market = market_of(cv, t);
+      if (!std::isfinite(market))
         continue;
       const int td = t - t % seg;
       const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
@@ -359,19 +359,19 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
           continue;
         size_t col = 0;
         for (const size_t i : refs)
-          one[col++] = cv.feat_pl[i] && cv.feat_pl[i]->m[k] ? static_cast<double>(cv.feat_pl[i]->v[k]) : kNaN;
+          one[col++] = cv.feature_pl[i] && cv.feature_pl[i]->m[k] ? static_cast<double>(cv.feature_pl[i]->v[k]) : kNaN;
         for (const int rw : ret_lags)
           one[col++] = ret(a, t, t - rw);
         if (seg > 1) {
-          const double cl = px(Close, t, a), h = dhi[k], l = dlo[k];
+          const double cl = price(Close, t, a), h = dhi[k], l = dlo[k];
           one[col++] = ret(a, t, td - 1), one[col++] = ret(a, td - 1, td - 1 - seg), one[col++] = ret(a, td - 1, td - 1 - 5 * seg);
-          one[col++] = damt[k], one[col++] = h > l ? (h - l) / px.pre(t, a) : 0.0, one[col++] = h > l ? (cl - l) / (h - l) : 0.5, one[col++] = cl;
+          one[col++] = damt[k], one[col++] = h > l ? (h - l) / price.pre(t, a) : 0.0, one[col++] = h > l ? (cl - l) / (h - l) : 0.5, one[col++] = cl;
         } else {
-          one[col++] = px(Amount, t, a), one[col++] = (px(High, t, a) - px(Low, t, a)) / px.pre(t, a), one[col++] = px(Close, t, a);
+          one[col++] = price(Amount, t, a), one[col++] = (price(High, t, a) - price(Low, t, a)) / price.pre(t, a), one[col++] = price(Close, t, a);
         }
         if (!std::all_of(one.begin(), one.end(), [](double x) { return std::isfinite(x); }))
           continue;
-        fxv.push_back(rank_of_r16(cv.rx[k])), ey.push_back(static_cast<double>(h2f(lb.lv[k])) - mkt);
+        fxv.push_back(rank_of_r16(cv.rx[k])), ey.push_back(static_cast<double>(h2f(lb.lv[k])) - market);
         const HeldCell *hc = held_cell(cv.cells[static_cast<size_t>(r)], a);
         hy.push_back(hc ? static_cast<double>(hc->ret) : 0.0), buy.push_back(hc ? 1 : 0), hg.push_back(hc ? hc->g : -1);
         for (size_t j = 0; j < M; ++j)
@@ -407,16 +407,16 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
         }
         for (size_t i = 0; i < n; ++i)
           if (hg[i] == kG20 || hg[i] == kG1)
-            (hg[i] == kG20 ? q.top3 : q.bot3)[j][third_of(i)].add(hy[i] - mkt);
+            (hg[i] == kG20 ? q.top3 : q.bot3)[j][third_of(i)].add(hy[i] - market);
       }
       resid_into(X, rf, res);
       if (const double tot = dot(rf, rf); tot > 0.0)
         q.r2.add(1.0 - dot(res, res) / tot);
       q.rric.add(kept_ric(res, rf, ry));
       math::ranks(res, rres);
-      if (approx_ranked(rf_raw, hy, ry, buy, mkt, w))
+      if (approx_ranked(rf_raw, hy, ry, buy, market, w))
         q.orig.add(w, st::Ret::Excess);
-      if (approx_ranked(rres, hy, ry, buy, mkt, w))
+      if (approx_ranked(rres, hy, ry, buy, market, w))
         q.rest.add(w, st::Ret::Excess);
     }
   });
@@ -424,13 +424,13 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     ct.merge(q);
   // 两端持仓的格 + 段首事件 (开仓前后)
   for (int r = 0; r < n_stat; ++r) {
-    const float mk = cv.rows[static_cast<size_t>(r)].mkt;
+    const float mk = cv.rows[static_cast<size_t>(r)].market;
     for (const HeldCell &hc : cv.cells[static_cast<size_t>(r)]) {
       const int end = hc.g == kG20 ? 0 : hc.g == kG1 ? 1
                                                      : -1;
       if (end < 0)
         continue;
-      cells[static_cast<size_t>(end)].push_back({hc.a, cv.u0 + r, hc.ret - mk, mark_of(px, hc.t, hc.a).m});
+      cells[static_cast<size_t>(end)].push_back({hc.a, cv.u0 + r, hc.ret - mk, mark_of(price, hc.t, hc.a).m});
       const bool start = r == 0 || !std::ranges::any_of(cv.cells[static_cast<size_t>(r - 1)], [&](const HeldCell &x) { return x.a == hc.a && x.g == hc.g; }) || (cv.u0 + r) % seg == 0;
       if (!start)
         continue;
@@ -452,7 +452,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     const size_t k = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(a);
     if (!opens(cv.u0 + r, env) || !cv.blk.y.gate[k] || !lb.m[k])
       continue;
-    const uint32_t m = mark_of(px, t, a).m;
+    const uint32_t m = mark_of(price, t, a).m;
     ++got, ++nb;
     for (int j = 0; j < kTagCount; ++j)
       base_tags[static_cast<size_t>(j)] += m >> j & 1u;
@@ -479,14 +479,14 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     const Win w(g.a, g.s + 1 - pad, g.e + 2 + pad);
     const size_t col = static_cast<size_t>(g.a);
     Lines L;
-    const std::vector<double> p = add_price(L, px, w, g.s);
+    const std::vector<double> p = add_price(L, price, w, g.s);
     const std::vector<uint8_t> in = hb.states(cv.rx, T, A, g.a, g.end);
     L.add(w.marks([&](int t) { return t > 0 && in[static_cast<size_t>(t - 1)]; }, g.end == 0 ? '+' : '-'), "持仓");
-    add_amount(L, px, w);
+    add_amount(L, price, w);
     L.add(text::bars_in(w.fold([&](int t) { return static_cast<double>(rank_of_r16(cv.rx[static_cast<size_t>(t) * static_cast<size_t>(A) + col])); }, 2), 0.0, 1.0), "因子分位 0 ~ 1");
     for (const size_t i : refs)
-      if (cv.feat_pl[i])
-        add_expr(L, "E" + std::to_string(i), *cv.feat_pl[i], w, A);
+      if (cv.feature_pl[i])
+        add_expr(L, "E" + std::to_string(i), *cv.feature_pl[i], w, A);
     const double r = p[static_cast<size_t>(g.e + 1 - w.t0)] / p[static_cast<size_t>(g.s - w.t0)] - 1.0;
     return Chart{.key = g.key,
                  .end = g.end,
@@ -510,9 +510,9 @@ void FactorScan::settle() {
   s.settle();
   const st::HoldStat &H = *ev.H;
   mono = H.mono, med = ev.est.roll_of(H).med, ric = H.ric.mean;
-  ls = st::pnl(H, st::ls_period(H), ev.est.turn_of(H).lv[0], env.ctx->cost.amt, env.ctx->fee);
-  groups.assign(H.grp, H.grp + st::kGroups);
-  sg = !fac.cand && mono < 0.0 ? -1.0 : 1.0;
+  ls = st::pnl(H, st::ls_period(H), ev.est.turn_of(H).lv[0], env.ctx->cost.amount, env.ctx->fee);
+  groups.assign(H.group, H.group + st::kGroups);
+  sg = !factor.cand && mono < 0.0 ? -1.0 : 1.0;
   for (size_t i = 0; i < ps.size(); ++i)
     if (by_tod[i].ok() && sg * (mono - by_tod[i].mono()) > 0.3)
       weak += (weak.empty() ? "" : "、") + part_short(ps[i]) + " " + text::f2(by_tod[i].mono());
@@ -573,9 +573,9 @@ void FactorScan::overview(ViewRes &R) const {
     mcum.push_back(v);
   std::string costs;
   for (int a = 0; a < rule::kAmtCount; ++a) {
-    const rule::AmtId id = static_cast<rule::AmtId>(a);
+    const rule::AmountId id = static_cast<rule::AmountId>(a);
     const st::Pnl p = st::pnl(H, ls.gross, f, id, env.ctx->fee);
-    costs += (costs.empty() ? "" : " · ") + amt_text(amt_wan(id)) + " " + text::ubp2(p.cost) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(p.net()) + "bp";
+    costs += (costs.empty() ? "" : " · ") + amount_text(amount_wan(id)) + " " + text::ubp2(p.cost) + "bp → " + (costs.empty() ? "净多空 " : "") + bp2(p.net()) + "bp";
   }
   // 要点; 候选名已定向, 不随 (本段) mono 的号反判
   const char *lower = sg > 0 ? "低" : "高";
@@ -635,7 +635,7 @@ void FactorScan::returns(ViewRes &R) const {
   Page &pg = R.pg;
   const st::HoldStat &H = *ev.H;
   const std::vector<double> &g = groups;
-  const std::string lvl = env.ctx->level;
+  const std::string level = env.ctx->level;
   // 算不出统计的提醒: 有统计的行太少 / 每端只数太少 (因子本身的原因, 照给收益)
   pg.h3("收益");
   std::vector<Item> warn;
@@ -646,11 +646,11 @@ void FactorScan::returns(ViewRes &R) const {
   if (!warn.empty())
     pg.bullets(std::move(warn));
   pg.h4("期限").bullets({how_of({"同一因子换持有期重算", "持有期: Nm = N 分钟后同价点平; close = 当日收盘撮合平; T+1O = 次日开盘撮合平; T+N = N 日后同一行平",
-                                 "close / T+1O 整开整平从不交接, 成本按两侧撮合价算", "因子层 (" + lvl + ") 上不成立的持有期 (短于或不整除行长) 不列; 统计不足 3 行的写 —",
+                                 "close / T+1O 整开整平从不交接, 成本按两侧撮合价算", "因子层 (" + level + ") 上不成立的持有期 (短于或不整除行长) 不列; 统计不足 3 行的写 —",
                                  "中位 mono = 滚动窗 (评估期 / " + std::to_string(st::kRollParts) + ") mono 的中位, Search 打分用, 全期 mono 门槛用", "rAC = 因子秩隔一个持有期的截面自相关",
                                  "两条线: 多空 = ½ (G20 做多 − G1 做多), 两本各半资金; 缓冲多头 = 该持有期调仓缓冲 (持仓 · 调仓) 里净多头最高的一本 (日均持仓 ≥ " +
                                      text::num(alpha::engine::kBufMinHold) + " 只), 写成 持仓率 · N",
-                                 "每期格 = 毛 − 成本 = 净 (bp, 成本金额段 " + amt_name(env.ctx->cost.amt) + "); 年化 = 每期净 × 每年期数; 年换手 = 单边倍数 (多空 = 两端均)", "SR = 多空日净值 Sharpe, β = 多空对市场",
+                                 "每期格 = 毛 − 成本 = 净 (bp, 成本金额段 " + amount_name(env.ctx->cost.amount) + "); 年化 = 每期净 × 每年期数; 年换手 = 单边倍数 (多空 = 两端均)", "SR = 多空日净值 Sharpe, β = 多空对市场",
                                  "每期数随持有期变长自然变大, 不同持有期按年化比", "本会话 = 会话作用域的持有期, 其余各节都按它算", "* = 该列年化最高"}),
                          read_of({"* 所在 = 收益到位的节奏", "* 不在本会话 = 信号节奏与持有期不配, 调表达式的平滑窗口", "短期限净为负 = 换手吃光", "长期限 mono 回落 = 信号衰减",
                                   "rAC 低 = 成员换得快, 换手高", "β 偏离 0 = 多空带了市场方向", "缓冲多头远好于多空 = 收益在头部, 或缓冲省下的成本多"})});
@@ -703,7 +703,7 @@ void FactorScan::returns(ViewRes &R) const {
   std::vector<Item> how{seg > 1 ? "日内按时段 (行的覆盖段; 每段 " + std::to_string(part_rows(seg, env.ctx->open)) + " 行, 竞价 " + std::to_string(env.ctx->open) + " 行; 日数见评估张量), 跨日按月"
                                 : std::string("日层只按月, 不切日内时段"),
                         "各月每月一字; 交易日不足 " + std::to_string(kMonthDays) + " 日的月 (首尾残月) 不计"};
-  if (fac.frame == st::Frame::TS)
+  if (factor.frame == st::Frame::Ts)
     how.emplace_back("端组占用 = G20 / G1 各自每行平均只数占全池之比, 均匀 = " + text::pct(1.0 / kGroups) + (seg > 1 ? " (时段表一列)" : ""));
   std::vector<Item> tb{how_of(std::move(how)), read_of({"某时段 mono 低 = 该段失效", "与因子方向反号的月份 (下面列出) 连成片 = 只在部分行情成立"}),
                        "各月 mono " + base::dash_ym(months.front().first) + " → " + base::dash_ym(months.back().first) + " " + text::bars(mm, mm.size()) + " · 各月 mono 的中位 " + text::r3(math::median(mm_s)) + " · " + rev +
@@ -714,17 +714,17 @@ void FactorScan::returns(ViewRes &R) const {
     const double pool = x.h.cap / x.ok() * kGroups;
     return text::pct(x.held(kG20) / pool) + " / " + text::pct(x.held(kG1) / pool);
   };
-  if (seg == 1 && fac.frame == st::Frame::TS)
+  if (seg == 1 && factor.frame == st::Frame::Ts)
     tb.emplace_back("端组占用 G20 / G1: " + occupy(all));
   pg.h4("时间").bullets(std::move(tb));
   if (seg > 1) {
     Tab tp{{"时段", "mono", "毛多空 bp", "rIC", "20 组 G1 → G20"}, {}};
-    if (fac.frame == st::Frame::TS)
+    if (factor.frame == st::Frame::Ts)
       tp.head.push_back("端组占用 G20 / G1");
     for (size_t i = 0; i < ps.size(); ++i) {
       const st::Sum &x = by_tod[i];
       std::vector<Cell> row{ps[i].name, Cell(text::r3(x.mono()), x.mono()), Cell(bp2(x.ls_of()), x.ls_of()), Cell(text::r4(x.ric_mean()), x.ric_mean()), x.ok() ? text::bars(groups_of(x)) : "—"};
-      if (fac.frame == st::Frame::TS)
+      if (factor.frame == st::Frame::Ts)
         row.emplace_back(occupy(x));
       tp.rows.push_back(std::move(row));
     }
@@ -893,7 +893,7 @@ void FactorScan::holdings(ViewRes &R) const {
   for (int r = 0; r < st::kBufRowN; ++r) {
     std::vector<Cell> row{"前 " + text::fmt("%g%%", st::kBufRatios[r] * 100) + " (满仓 " + base::thou(st::kBufRatios[r] * inpool) + " 只)"};
     for (int n = 0; n < st::kBufs; ++n) {
-      const st::Pnl p = st::pnl(H, st::per_period(H, bs.ret[r][n]), bs.flow[r][n], env.ctx->cost.amt, fee);
+      const st::Pnl p = st::pnl(H, st::per_period(H, bs.ret[r][n]), bs.flow[r][n], env.ctx->cost.amount, fee);
       row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(p.gross) + " − " + text::fmt("%.1f", p.cost * 1e4) + " = " + bp(p.net()) + " (" + base::thou(p.turn()) + ")", p.net());
     }
     bt.rows.push_back(std::move(row));
@@ -954,22 +954,22 @@ void FactorScan::holdings(ViewRes &R) const {
 ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   const ViewEnv &env = bay.env;
   std::string err;
-  FactorSpec fac;
-  if (!resolve_factor(c.str("factor"), env, fac, err))
-    return fail(err, fac.why);
-  fac.cells = true, fac.only_end = kAllGroups;
+  FactorSpec factor;
+  if (!resolve_factor(c.str("factor"), env, factor, err))
+    return fail(err, factor.why);
+  factor.cells = true, factor.only_end = kAllGroups;
   alpha::engine::Lease F(bay.flow);
   if (!F)
     return {};
   Eval ev;
-  const alpha::engine::Rc rc = eval_of(F, env, fac, ev, err);
+  const alpha::engine::Rc rc = eval_of(F, env, factor, ev, err);
   if (bay.cancelled())
     return {};
   if (rc != alpha::engine::Rc::Ok)
     return fail("factor: 没算成: " + err, "没算成: " + text::head(err, 30));
   if (!ev.H)
     return fail("factor: 本持有期 (" + hold_name(env.ctx->hold) + ") 没有统计", "本持有期没有统计");
-  FactorScan sc(env, ev, fac, c.strs("exprs"), cut);
+  FactorScan sc(env, ev, factor, c.strs("exprs"), cut);
   std::vector<base::Ymd> dates;
   alpha::engine::Job job;
   if (run_stream(env, F, sc.cfg(), dates, job, err, [&](const ChunkView &cv) { sc.chunk(cv, F); }) != alpha::engine::Rc::Ok)
@@ -980,9 +980,9 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   R.mode = Mode::ViewFactor;
   tensor_part(R.pg, dates, job, sc.s, cut);
   R.pg.h3("表达式")
-      .bullets({factor_line(fac, "因子值越大 = 预期收益越高", false),
-                fac.frame == st::Frame::TS ? "评估口径: 时序 (根 `TsRankRoll`, 按各资产在自身近 N 行里的分位分 20 组)"
-                                           : "评估口径: 截面 (根 `" + std::string(fx::kOps[fac.e.root().op].name) + "`, 每行池内分 20 组)"})
+      .bullets({factor_line(factor, "因子值越大 = 预期收益越高", false),
+                factor.frame == st::Frame::Ts ? "评估口径: 时序 (根 `TsRankRoll`, 按各资产在自身近 N 行里的分位分 20 组)"
+                                              : "评估口径: 截面 (根 `" + std::string(fx::kOps[factor.e.root().op].name) + "`, 每行池内分 20 组)"})
       .bullets(sc.s.expr_items());
   sc.overview(R);
   dist_parts(R.pg, sc.s);
@@ -990,7 +990,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   sc.contrast(R);
   sc.holdings(R);
   R.dists = sc.s.dists();
-  R.title = fac.label + " · mono " + text::r3(sc.mono) + " · 中位 mono " + text::r3(sc.med) + " · 净多空 " + bp2(sc.ls.net()) + "bp";
+  R.title = factor.label + " · mono " + text::r3(sc.mono) + " · 中位 mono " + text::r3(sc.med) + " · 净多空 " + bp2(sc.ls.net()) + "bp";
   return res;
 }
 

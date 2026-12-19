@@ -49,7 +49,7 @@ void num(const char *id, const std::string &pre, T &v, T step, T fast, const cha
 } // namespace
 
 void render_tab_config(TaskAgentState &s) {
-  Options &o = s.opt;
+  Opt &o = s.opt;
 
   // ---- 每段 ----
   kit::section("每段", "下次 新建 / 继续 生效");
@@ -67,7 +67,7 @@ void render_tab_config(TaskAgentState &s) {
   label("连接", "各后端分别选直连 / 代理, 代理地址共用 (HTTPS 后端 CONNECT, Devin 子进程经 HTTPS_PROXY); 改了即重新嗅探模型");
   ImGui::BeginDisabled(s.sniff.any());
   int via = o.via_proxy[o.backend];
-  if (kit::button_bar({"直连", "代理"}, via) && static_cast<bool>(via) != o.via_proxy[o.backend]) {
+  if (kit::btn_bar({"直连", "代理"}, via) && static_cast<bool>(via) != o.via_proxy[o.backend]) {
     o.via_proxy[o.backend] = via;
     sniff(s, o.backend);
   }
@@ -121,7 +121,7 @@ void render_tab_config(TaskAgentState &s) {
   label("评估");
   const bool gpu_ok = app::catalog::gpu(), gpu = use_gpu(s);
   ImGui::BeginDisabled(!gpu_ok);
-  if (int dev = gpu ? 0 : 1; kit::button_bar({"GPU", "CPU"}, dev))
+  if (int dev = gpu ? 0 : 1; kit::btn_bar({"GPU", "CPU"}, dev))
     o.gpu = dev == 0;
   ImGui::EndDisabled();
   if (!gpu_ok) {

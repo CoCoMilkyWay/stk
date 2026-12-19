@@ -10,13 +10,13 @@
 
 namespace features {
 
-// ts:: / cs:: 归一化枚举的 GUI 适配 (与 features/Schema.hpp 的 to_string / *_ALL 同形, 供 TabTable 过滤下拉 / 两列显示)
-inline constexpr EnumStr to_string(ts::TfId t) { return {ts::kTfTokens[static_cast<size_t>(t)], ts::kTfNames[static_cast<size_t>(t)]}; }
-inline constexpr EnumStr to_string(cs::TfId t) { return {cs::kTfTokens[static_cast<size_t>(t)], cs::kTfNames[static_cast<size_t>(t)]}; }
-inline constexpr EnumStr to_string(cs::MethodId m) { return {cs::kMethodTokens[static_cast<size_t>(m)], cs::kMethodNames[static_cast<size_t>(m)]}; }
+// ts:: / cs:: 归一化枚举的 GUI 适配 (与 features/Schema.hpp 的 to_str / *_ALL 同形, 供 TabTable 过滤下拉 / 两列显示)
+inline constexpr EnumStr to_str(ts::TfId t) { return {ts::kTfTokens[static_cast<size_t>(t)], ts::kTfNames[static_cast<size_t>(t)]}; }
+inline constexpr EnumStr to_str(cs::TfId t) { return {cs::kTfTokens[static_cast<size_t>(t)], cs::kTfNames[static_cast<size_t>(t)]}; }
+inline constexpr EnumStr to_str(cs::MethodId m) { return {cs::kMethodTokens[static_cast<size_t>(m)], cs::kMethodNames[static_cast<size_t>(m)]}; }
 template <class E>
 constexpr auto norm_enum_all() {
-  std::array<E, static_cast<size_t>(E::kCount)> a{};
+  std::array<E, static_cast<size_t>(E::Count)> a{};
   for (size_t i = 0; i < a.size(); ++i)
     a[i] = static_cast<E>(i);
   return a;

@@ -6,7 +6,7 @@
 //   Range30m (onMinute): hl_30m = 近 30 个连续竞价分钟 (本行及以前, 当日内; 撮合 / 竞价段的行不进窗) 里有成交的 bar 的 ln(高 / 低) 均值;
 //                        窗内无成交 → NaN. 日内态, 跨日清零 (不进 snap)
 //   LiqDay   (onClose):  窗口集 kDayWins (DayWin.hpp) 各窗 = 近 N 个交易日 (含当日) 有成交日的均值, 窗内有成交日 < N / 2 → NaN:
-//                        amt_{N}d   日成交额 (元)
+//                        amount_{N}d   日成交额 (元)
 //                        hl_{N}d    ln(日高 / 日低)
 //                        illiq_{N}d Amihud 非流动性 |r_D| / 日成交额 (亿元); r_D = 后复权收盘对上一有成交日 (首个有成交日无 r, 不计)
 //                        日窗跨天进 snap; 停牌 / 无成交日占窗不计
@@ -93,12 +93,12 @@ public:
     const bool t = day_.traded() && day_.low > 0.0f;
     float x[kSeries] = {kNaN, kNaN, kNaN};
     if (t) {
-      const double amt = day_.bid_amount + day_.ask_amount;
+      const double amount = day_.bid_amount + day_.ask_amount;
       const float p = close_;
-      x[kAmt] = static_cast<float>(amt);
+      x[kAmt] = static_cast<float>(amount);
       x[kHl] = std::log(day_.high / day_.low);
       if (std::isfinite(prev_))
-        x[kIlliq] = static_cast<float>(std::fabs(static_cast<double>(p) / prev_ - 1.0) / (amt * 1e-8));
+        x[kIlliq] = static_cast<float>(std::fabs(static_cast<double>(p) / prev_ - 1.0) / (amount * 1e-8));
       prev_ = p;
     }
     win_.push(x);

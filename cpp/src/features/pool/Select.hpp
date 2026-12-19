@@ -95,11 +95,11 @@ struct Tick {
 using Aid = uint16_t; // all.bar 轴下标
 
 // 一行的次序: seq [len] = 有限键资产按 (键, 下标) 升序 + 在市者在 seq 里的位置 pos 按 (类, 位置) 升序 (类段长 n [kClasses])
-//   cnt = 类内在市数 (原料带的, 覆盖率的分母); 全市场只读 cls (Strip::row)
+//   n_listed = 类内在市数 (原料带的, 覆盖率的分母); 全市场只读 cls (Strip::row)
 struct Order {
-  const uint16_t *cls = nullptr; // [A] 类号
-  const uint16_t *cnt = nullptr; // [kClasses]
-  const Aid *seq = nullptr;      // [len]
+  const uint16_t *cls = nullptr;      // [A] 类号
+  const uint16_t *n_listed = nullptr; // [kClasses]
+  const Aid *seq = nullptr;           // [len]
   size_t len = 0;
   const uint16_t *n = nullptr; // [kClasses]
   const Aid *pos = nullptr;    // [Σ n]
@@ -127,7 +127,7 @@ struct Strip {
   std::vector<base::Ymd> dates;     // 行 = 已落盘日 (升序)
   uint64_t line = 0;                // 谱系: 同谱系 = 同轴且日轴互为前缀 (增量补行沿用, 重建换新)
   std::vector<uint16_t> cls;        // [行 · A] 类号 (不在市 = kOut)
-  std::vector<uint16_t> cnt;        // [行 · kClasses] 类内在市数
+  std::vector<uint16_t> n_listed;   // [行 · kClasses] 类内在市数
   std::vector<uint8_t> ind;         // [行 · A] 申万一级 (0 = 未知; 在市者已知)
   std::vector<float> mcap;          // [行 · A] 收盘总市值 = close_day × total_shares (缺 → 0)
   std::vector<float> grow;          // [行 · A] 累计增长 Π_{0 < k ≤ 行} (1 + 日收益) (首行 1) = 后复权收盘价 (除权除息日不断)
@@ -194,7 +194,7 @@ struct Picks {
 // all.bar 库 lib 的选股表: 每进程代一份, 随原料带增量补行 (原料带重建 → 重建); 取消 / 库判废 → nullptr
 std::shared_ptr<const Picks> picks(const store::Lib &lib, const Cancel *cancel = nullptr, const Tick &tick = {});
 // 子池 p (≥ 1) 在交易日 d 的成员 (= picks(lib)->of(p, d)): 只读源行那一日 (原料带行 / 键 / 选股都是逐行的, 同一份核), 不建全史; 无源 = 空; 库判废 → assert
-//   temp = 实盘的临时日 (行接在已落盘日之后, 源行落在其上即读内存行)
-std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Temp &temp = {});
+//   tmp = 实盘的临时日 (行接在已落盘日之后, 源行落在其上即读内存行)
+std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Tmp &tmp = {});
 
 } // namespace features::pool

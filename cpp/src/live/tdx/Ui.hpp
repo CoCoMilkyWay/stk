@@ -29,7 +29,7 @@ win::Hwnd main_wnd(); // 通达信主窗 (须唯一)
 
 void show_bar(); // 交易栏收起了即点顶栏「交易」, 等功能树出来; 用交易栏的事务开头各调一次
 // 点交易功能树上的 name: 树只给可见项, 滚到顶后逐页往下找, 翻不动即到底; 找不到而给了 parent (name 的上级, 收着) 即点它展开再找一遍
-void click_func(const std::string &name, const std::string &parent = "");
+void click_fn(const std::string &name, const std::string &parent = "");
 
 // ---------- 页 ----------
 
@@ -67,7 +67,7 @@ std::string field(const std::string &text, const std::string &label, bool dots, 
 
 // ---------- 提交 (下单 / 现金还款同形: 清场 → 各步 (Stage 表) → 确认框 → 提交 → 回报; 一笔一个边界) ----------
 
-inline constexpr const char *kResult = "提示"; // 回报框 (及客户端别的提示框) 的标题
+inline constexpr const char *kRes = "提示"; // 回报框 (及客户端别的提示框) 的标题
 
 // 一笔的一步: 步名 (即其段名) + 做法 (结果写进本笔上下文 C); 一笔的各步并排成表
 template <class C>

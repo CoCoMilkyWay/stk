@@ -25,7 +25,7 @@ struct SharedData;
 
 namespace alpha::engine {
 struct FeatureTable;
-struct FeatCol;
+struct FeatureCol;
 } // namespace alpha::engine
 
 namespace factor::expr {
@@ -72,7 +72,7 @@ struct Scope {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Scope, pool, level, hold, lob, years, leaves, ops)
 
-Src src_of(const alpha::engine::FeatCol &c);
+Src src_of(const alpha::engine::FeatureCol &c);
 
 struct Opened {
   std::vector<uint8_t> leaves; // [LeafId]

@@ -42,7 +42,7 @@ enum class Format : uint8_t { Rar,
                               SevenZip,
                               Zip,
                               Unknown };
-Format format_of(const std::string &path);
+Format fmt_of(const std::string &path);
 
 struct Finding {
   Issue issue;

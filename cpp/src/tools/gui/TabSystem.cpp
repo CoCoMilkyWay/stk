@@ -66,7 +66,7 @@ struct TabSystemState::Panel {
     const auto now = std::chrono::steady_clock::now();
     if (now - last_update_ >= kUpdateInterval) {
       monitor.poll(sysmon::Scope::Full, kUpdateInterval);
-      record(monitor.sample());
+      rec(monitor.sample());
       last_update_ = now;
     }
 
@@ -88,7 +88,7 @@ struct TabSystemState::Panel {
     write_ = 0;
   }
 
-  void record(const sysmon::Sample &s) {
+  void rec(const sysmon::Sample &s) {
     for (std::size_t i = 0; i < cores_.size(); ++i)
       cores_[i][write_] = s.cpu_core_percent[i];
     mem_[write_] = s.mem_used_percent;
@@ -175,11 +175,11 @@ struct TabSystemState::Panel {
     ImVec4 color = kValueCol;
     const char *tag = "";
     switch (info.gpu_vendor) {
-    case sysmon::GpuVendor::NVIDIA:
+    case sysmon::GpuVendor::Nvidia:
       color = theme::kOk;
       tag = "[NV]";
       break;
-    case sysmon::GpuVendor::AMD:
+    case sysmon::GpuVendor::Amd:
       color = theme::kBad;
       tag = "[AMD]";
       break;
@@ -204,28 +204,28 @@ struct TabSystemState::Panel {
   }
 
   static void render_isa(const sysmon::StaticInfo &info) {
-    const float category_w = kit::em(4.5f);
+    const float cat_w = kit::em(4.5f);
     const float comment_w = kit::em(12.5f);
-    const float x64_x = category_w + comment_w;
+    const float x64_x = cat_w + comment_w;
     const float arm_x = x64_x + kit::em(19.0f);
 
     const bool is_x64 = info.arch == sysmon::CpuArch::X86_64;
     const bool is_arm = info.arch == sysmon::CpuArch::AArch64;
 
-    const auto features = [](std::span<const sysmon::IsaFeature> list, bool current_arch) {
+    const auto features = [](std::span<const sysmon::IsaFeature> list, bool cur_arch) {
       bool first = true;
       for (const sysmon::IsaFeature &f : list) {
         if (!first)
           ImGui::SameLine(0, kit::em(0.25f));
         first = false;
-        ImGui::TextColored(f.present && current_arch ? kHaveCol : kLackCol, "%s", f.name);
+        ImGui::TextColored(f.present && cur_arch ? kHaveCol : kLackCol, "%s", f.name);
       }
     };
 
     for (const sysmon::IsaRow &row : info.isa) {
       const float start_x = ImGui::GetCursorPosX();
-      ImGui::TextColored(kLabelCol, "%s", row.category);
-      ImGui::SameLine(start_x + category_w);
+      ImGui::TextColored(kLabelCol, "%s", row.cat);
+      ImGui::SameLine(start_x + cat_w);
       ImGui::TextColored(kDimCol, "%s", row.comment);
 
       ImGui::SameLine(start_x + x64_x);

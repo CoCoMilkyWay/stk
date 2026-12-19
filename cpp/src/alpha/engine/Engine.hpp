@@ -42,7 +42,7 @@ struct Root {
 
 struct Forest {
   factor::Dag d;
-  std::vector<LeafId> leaves;        // d.feats 对应的 LeafId
+  std::vector<LeafId> leaves;        // d.features 对应的 LeafId
   std::vector<Root> r;               // [k] 因子根 ↔ d.roots[k] (k < r.size()); 其后 d.roots[r.size()..] 为纯表达式根
   std::vector<std::vector<int>> at;  // [node] → 因子根 k
   std::vector<std::vector<int>> sub; // [根] → 子树节点 (种时一次; 值域核 / 子树 wall 逐块复用)
@@ -59,7 +59,7 @@ inline Forest plant_forest(const FeatureTable &ft, std::span<const Root> rs, std
   for (const factor::expr::Expr *e : plain)
     es.push_back(e);
   Forest o{factor::build_forest(es, !plain.empty()), {}, {rs.begin(), rs.end()}, {}, {}};
-  o.leaves = ft.x.ids(o.d.feats);
+  o.leaves = ft.x.ids(o.d.features);
   o.at.resize(o.d.nodes.size());
   for (size_t k = 0; k < o.r.size(); ++k) {
     const int i = o.d.roots[k];
@@ -283,14 +283,14 @@ public:
   Backend &operator=(const Backend &) = delete;
 
   static double work(const factor::Dag &) { return 4.0 + kPlaneBytes; }
-  static double dev(const factor::Dag &d, int H) { return kPlaneBytes * (static_cast<double>(d.feats.size()) + d.n_slots) + 5.0 + 7.0 * H; }
+  static double dev(const factor::Dag &d, int H) { return kPlaneBytes * (static_cast<double>(d.features.size()) + d.n_slots) + 5.0 + 7.0 * H; }
 
   void bind(const Block &c) {
     c_ = &c;
     const size_t n = c.s.n();
     if (n != n_) {
       release_vram();
-      sess_ = factor::gpu::session_open(n);
+      session_ = factor::gpu::session_open(n);
       n_ = n;
     }
     if (x_gen_ != c.x_gen) {
@@ -298,8 +298,8 @@ public:
         free_x_.push_back(e.p);
       x_cache_.clear();
       if (!gate_)
-        gate_ = factor::gpu::mask_new(sess_);
-      factor::gpu::upload_to(sess_, gate_, nullptr, c.y.gate);
+        gate_ = factor::gpu::mask_new(session_);
+      factor::gpu::upload_to(session_, gate_, nullptr, c.y.gate);
       x_gen_ = c.x_gen;
     }
   }
@@ -325,9 +325,9 @@ public:
            static_cast<double>(mask_.capacity() + am_.capacity()) + static_cast<double>(day_.capacity()) * sizeof(factor::stat::Sum);
   }
   double vram_bytes() const {
-    if (!sess_)
+    if (!session_)
       return 0.0;
-    return static_cast<double>(factor::gpu::session_bytes(sess_) + dp_.bytes(n_) + (gate_ ? n_ : 0) + (x_cache_.size() + free_x_.size()) * (sizeof(float) + 1) * n_ +
+    return static_cast<double>(factor::gpu::session_bytes(session_) + dp_.bytes(n_) + (gate_ ? n_ : 0) + (x_cache_.size() + free_x_.size()) * (sizeof(float) + 1) * n_ +
                                factor::gpu::stat_bytes(stat_));
   }
 
@@ -338,7 +338,7 @@ public:
       evict_unused_x((static_cast<size_t>(d.n_slots) - dp_.slots.size()) * (sizeof(float) + 1) * n_);
     d_ = &d;
     const Span &sh = c_->s;
-    return factor::gpu::walk(sess_, d, dev_, dp_, sh.T, sh.A, sh.g.S, gate_, need, [&](int i, const auto &, double ms) {
+    return factor::gpu::walk(session_, d, dev_, dp_, sh.T, sh.A, sh.g.S, gate_, need, [&](int i, const auto &, double ms) {
       return visit(i, ms) && !cancel.load(std::memory_order_relaxed);
     });
   }
@@ -362,14 +362,14 @@ private:
     return p;
   }
   void evict_unused_x(size_t need_bytes) {
-    if (!sess_ || need_bytes == 0)
+    if (!session_ || need_bytes == 0)
       return;
     size_t vfree = 0, vtotal = 0;
     factor::gpu::mem_info(&vfree, &vtotal);
     const size_t unit = (sizeof(float) + 1) * n_;
     while (static_cast<double>(need_bytes) > 0.9 * static_cast<double>(vfree)) {
       if (!free_x_.empty()) {
-        factor::gpu::plane_del(sess_, free_x_.back());
+        factor::gpu::plane_del(session_, free_x_.back());
         free_x_.pop_back();
         vfree += unit;
         continue;
@@ -377,12 +377,12 @@ private:
       factor::gpu::DevPlane *p = pop_lru();
       if (!p)
         break;
-      factor::gpu::plane_del(sess_, p);
+      factor::gpu::plane_del(session_, p);
       vfree += unit;
     }
   }
   void inputs(std::span<const LeafId> leaves) {
-    assert(c_ && sess_ && "先 bind");
+    assert(c_ && session_ && "先 bind");
     for (auto &[_, e] : x_cache_)
       e.pinned = false;
     size_t miss = 0;
@@ -402,7 +402,7 @@ private:
         free_x_.push_back(p);
       }
       while (free_x_.size() < miss)
-        free_x_.push_back(factor::gpu::plane_new(sess_));
+        free_x_.push_back(factor::gpu::plane_new(session_));
     }
     dev_.clear();
     dev_.reserve(leaves.size());
@@ -415,7 +415,7 @@ private:
       free_x_.pop_back();
       const Leaf *lf = c_->x.find(id);
       assert(lf && "叶不在块上 (Job::x)");
-      factor::gpu::upload_to(sess_, p, lf->v.data(), lf->m.data());
+      factor::gpu::upload_to(session_, p, lf->v.data(), lf->m.data());
       x_cache_.emplace(id, LeafEntry{p, ++x_tick_, true});
       dev_.push_back(p);
     }
@@ -425,16 +425,16 @@ private:
     if (stat_)
       factor::gpu::stat_close(stat_);
     stat_ = nullptr, st_gen_ = 0;
-    if (sess_) {
+    if (session_) {
       if (gate_)
-        factor::gpu::plane_del(sess_, gate_);
+        factor::gpu::plane_del(session_, gate_);
       for (auto &[_, e] : x_cache_)
-        factor::gpu::plane_del(sess_, e.p);
+        factor::gpu::plane_del(session_, e.p);
       for (factor::gpu::DevPlane *p : free_x_)
-        factor::gpu::plane_del(sess_, p);
-      factor::gpu::session_close(sess_);
+        factor::gpu::plane_del(session_, p);
+      factor::gpu::session_close(session_);
     }
-    sess_ = nullptr, gate_ = nullptr;
+    session_ = nullptr, gate_ = nullptr;
     x_cache_.clear(), free_x_.clear(), dev_.clear();
     n_ = 0, x_gen_ = 0;
   }
@@ -493,7 +493,7 @@ private:
     if ((need & (kNeedX | kNeedMask)) != 0) {
       float *xv = (need & kNeedX) != 0 ? xv_.data() : nullptr;
       uint8_t *xm = (need & kNeedMask) != 0 ? mask_.data() : nullptr;
-      factor::gpu::download(sess_, rp, xv, xm);
+      factor::gpu::download(session_, rp, xv, xm);
       v.x = {xv, xm};
     }
     factor::gpu::stat_eval(stat_, &rp, 1, gate_, cx.m, s, Ps::kStat ? day_.data() : nullptr, rows ? rows_.data() : nullptr, ric ? ric_.data() : nullptr,
@@ -515,10 +515,10 @@ private:
       const int in0 = F.d.nodes[static_cast<size_t>(i)].in[0];
       const factor::DagNode &an = F.d.nodes[static_cast<size_t>(in0)];
       if (an.op < 0) {
-        const factor::check::Plane *q = c_->x.find(F.leaves[static_cast<size_t>(an.feat)]);
+        const factor::check::Plane *q = c_->x.find(F.leaves[static_cast<size_t>(an.feature)]);
         v.alpha = {q->v.data(), q->m.data()};
       } else {
-        factor::gpu::download(sess_, at(in0), av_.data(), am_.data());
+        factor::gpu::download(session_, at(in0), av_.data(), am_.data());
         v.alpha = {av_.data(), am_.data()};
       }
     }
@@ -527,7 +527,7 @@ private:
 
   size_t n_ = 0;
   uint64_t x_gen_ = 0, x_tick_ = 0;
-  factor::gpu::Session *sess_ = nullptr;
+  factor::gpu::Session *session_ = nullptr;
   factor::gpu::DevPlane *gate_ = nullptr;
   std::map<LeafId, LeafEntry> x_cache_;
   std::vector<factor::gpu::DevPlane *> free_x_;
@@ -606,7 +606,7 @@ Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std:
     n += need[i] && nd[i].op >= 0;
   for (size_t k = 0; k < Fr.size(); ++k)
     n += dead[k].empty();
-  F.prog.begin(base::Phase::Running, n);
+  F.progress.begin(base::Phase::Running, n);
   std::vector<double> wall(nd.size(), 0.0);
   const bool ok = eng.eval(
       F.cancel, Fr, need.data(), ps,
@@ -614,9 +614,9 @@ Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std:
         if (nd[static_cast<size_t>(i)].op < 0)
           return;
         wall[static_cast<size_t>(i)] += t;
-        F.prog.publish(1);
+        F.progress.publish(1);
       },
-      [&](int) { F.prog.publish(1); });
+      [&](int) { F.progress.publish(1); });
   for (size_t k = 0; k < Fr.size(); ++k)
     if (dead[k].empty())
       for (const int i : Fr.sub[k])
@@ -686,7 +686,7 @@ public:
     return with_backend<Ps>(F, gpu_, [&](auto &eng) {
       eng.bind(c);
       for (size_t b0 = 0, i = 0; const Forest &Fr : fs_) {
-        F.prog.at(base::ProgLevel::Forest, ++i, fs_.size());
+        F.progress.at(base::ProgressLevel::Forest, ++i, fs_.size());
         const size_t m = Fr.size();
         if (eval_block(eng, F, c, Fr, std::span(dead_).subspan(b0, Fr.d.roots.size()), std::span(ps_).subspan(b0, m), std::span(ms_).subspan(b0, m)) != Rc::Ok)
           return Rc::Cancel;

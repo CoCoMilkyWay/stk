@@ -152,9 +152,9 @@ namespace {
 // 编码: 原 CSV 是 GBK, 但中文只出现在被跳过的表头里 — 所有被解析的字段
 // (代码/日期/时间/价量) 都是 ASCII, 按字节切分即可, 无需转码.
 //
-// 传给 parse_func 的是 string_view, 零拷贝: 行内容直接指向输入缓冲.
-template <typename ParseFunc>
-bool parse_csv_buffer(const char *data, size_t len, ParseFunc parse_func) {
+// 传给 parse_fn 的是 string_view, 零拷贝: 行内容直接指向输入缓冲.
+template <typename ParseFn>
+bool parse_csv_buf(const char *data, size_t len, ParseFn parse_fn) {
   if (data == nullptr || len == 0)
     return false;
 
@@ -195,7 +195,7 @@ bool parse_csv_buffer(const char *data, size_t len, ParseFunc parse_func) {
 
   size_t n_lines = 0;
   while (next_line(line)) {
-    parse_func(line);
+    parse_fn(line);
     n_lines++;
   }
 
@@ -217,7 +217,7 @@ void parse_order_line(std::string_view line, bool szse, std::vector<CSVOrder> &o
   order.time = fast_parse<uint32_t>(fields[3]);
   if (order.time >= kAuctionCloseTime)
     return; // 盘后固定价格交易, 见 kAuctionCloseTime
-  order.exchange_order_id = fast_parse<uint64_t>(fields[5]);
+  order.exch_order_id = fast_parse<uint64_t>(fields[5]);
 
   if (field_exch(fields[0]) != (szse ? rule::kExchSz : rule::kExchSh)) {
     ++bad_lines;
@@ -368,7 +368,7 @@ Order Encoder::csv_to_order(const CSVOrder &csv, uint32_t price_base, bool szse)
   order.volume = clamp_to_bound(csv.volume, kVolumeBound);
 
   // 委托只有本方一侧 id
-  const uint32_t id = clamp_to_bound(csv.exchange_order_id, kOrderIdBound);
+  const uint32_t id = clamp_to_bound(csv.exch_order_id, kOrderIdBound);
   order.bid_order_id = order.order_dir == data::orders::kBid ? id : 0;
   order.ask_order_id = order.order_dir == data::orders::kAsk ? id : 0;
   return order;
@@ -445,12 +445,12 @@ void Encoder::feed(Member member, const char *data, size_t len) {
     return;
   switch (member) {
   case Member::Order:
-    parse_csv_buffer(data, len, [this](std::string_view line) {
+    parse_csv_buf(data, len, [this](std::string_view line) {
       parse_order_line(line, szse_, csv_orders_, bad_line_count_, sci_price_count_);
     });
     return;
   case Member::Trade:
-    parse_csv_buffer(data, len, [this](std::string_view line) {
+    parse_csv_buf(data, len, [this](std::string_view line) {
       parse_trade_line(line, szse_, csv_trades_, bad_line_count_, sci_price_count_);
     });
     return;

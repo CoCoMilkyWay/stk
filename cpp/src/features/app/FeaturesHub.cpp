@@ -24,11 +24,11 @@ const LibPlan *next_append(const features::PerLib<LibPlan> &libs) {
 } // namespace
 
 void ComputeState::begin(const LibPlan &s, bool resume) {
-  config.cores = cores();
-  config.lib = s.lib.id;
-  config.dates = s.plan;
-  config.resume = resume;
-  config.asked = std::chrono::steady_clock::now();
+  cfg.cores = cores();
+  cfg.lib = s.lib.id;
+  cfg.dates = s.plan;
+  cfg.resume = resume;
+  cfg.asked = std::chrono::steady_clock::now();
   ui_state = ComputeUIState::ShowingPopup;
   n_popup_frames = 0;
 }
@@ -53,7 +53,7 @@ void tick_compute(FeaturesHub &hub, state::SharedData &data) {
   case ComputeUIState::ShowingPopup:
     // 弹窗至少画过一帧再开跑 (开跑即低刷新)
     if (++state.n_popup_frames >= 2) {
-      hub.service->request(state.config);
+      hub.service->req(state.cfg);
       state.ui_state = ComputeUIState::WaitingStart;
     }
     break;
@@ -150,7 +150,7 @@ state::TaskStatus compute_status(const FeaturesHub &hub, LibSide side) {
   const auto lib_stale = [&](features::LibId l) { return on_side(side, l) && features::store::Reader::lib_stale(l); };
   if (!running && std::ranges::any_of(features::lib_ids(), lib_stale))
     return {state::TaskStatus::Kind::Warn, "pending"};
-  if (!service || !on_side(side, hub.state.config.lib))
+  if (!service || !on_side(side, hub.state.cfg.lib))
     return {};
   if (service->cancelling())
     return {state::TaskStatus::Kind::Busy, "cancelling"};

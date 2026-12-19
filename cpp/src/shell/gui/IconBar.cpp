@@ -11,10 +11,12 @@
 #include <chrono>
 #include <string>
 
-// ============================================================================
-// 配置
-// ============================================================================
-namespace shell::gui::iconbar::config {
+namespace shell::gui::iconbar {
+namespace {
+
+namespace sysmon = base::sysmon;
+
+// ---- 配置 ----
 // 刷新间隔
 constexpr int kUpdateIntervalMs = 500; // CPU / 内存刷新间隔
 
@@ -23,9 +25,7 @@ constexpr int kSmoothingWindowMs = 2000; // 2 秒平滑窗 (2s / 500ms = 4 个�
 constexpr int kHistorySize = kSmoothingWindowMs / kUpdateIntervalMs;
 constexpr std::chrono::seconds kNetInterval{5};
 
-// 着色阈值
-namespace thresholds {
-// CPU (%)
+// 着色阈值: CPU (%)
 constexpr float kCpuGreen = 50.0f;
 constexpr float kCpuYellow = 80.0f;
 
@@ -36,13 +36,6 @@ constexpr float kMemYellow = 90.0f;
 // FPS
 constexpr float kFpsGreen = 55.0f;
 constexpr float kFpsYellow = 30.0f;
-} // namespace thresholds
-} // namespace shell::gui::iconbar::config
-
-namespace shell::gui::iconbar {
-namespace {
-
-namespace sysmon = base::sysmon;
 
 // 2 秒滑动平均。采样间隔固定, 所以定长环形缓冲就是精确的时间窗, 且不用分配。
 class Smoothed {
@@ -51,17 +44,17 @@ public:
 
   void push(float value) {
     samples[index] = value;
-    index = (index + 1) % config::kHistorySize;
+    index = (index + 1) % kHistorySize;
     float sum = 0.0f;
     for (float sample : samples)
       sum += sample;
-    average = sum / config::kHistorySize;
+    average = sum / kHistorySize;
   }
 
   float average;
 
 private:
-  std::array<float, config::kHistorySize> samples = {};
+  std::array<float, kHistorySize> samples = {};
   int index = 0;
 };
 
@@ -76,7 +69,7 @@ private:
   int n_frames = 0;
 
   using NetworkStatus = app::NetworkService::Status;
-  app::NetworkService net{config::kNetInterval};
+  app::NetworkService net{kNetInterval};
 
 public:
   explicit Panel(const char *backend) : last_update(std::chrono::steady_clock::now()), backend(backend) {}
@@ -103,7 +96,7 @@ public:
     };
     chip(true, [&] { draw_network_icon(); });
     chip(false, [&] { draw_cpu_icon(); });
-    chip(false, [&] { draw_memory_icon(); });
+    chip(false, [&] { draw_mem_icon(); });
     chip(false, [&] { draw_fps_icon(); });
     ImGui::PopStyleVar();
     dl->ChannelsMerge();
@@ -115,12 +108,12 @@ private:
 
     const auto now = std::chrono::steady_clock::now();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update);
-    if (elapsed.count() < config::kUpdateIntervalMs)
+    if (elapsed.count() < kUpdateIntervalMs)
       return;
 
     // 与 Tools → System 页共用同一次采样; 面板开着时它已经按 100ms 刷过了, 这里直接读结果
     sysmon::Monitor &monitor = sysmon::Monitor::instance();
-    monitor.poll(sysmon::Scope::Basic, std::chrono::milliseconds(config::kUpdateIntervalMs));
+    monitor.poll(sysmon::Scope::Basic, std::chrono::milliseconds(kUpdateIntervalMs));
     const sysmon::Sample &sample = monitor.sample();
 
     fps.push(static_cast<float>(n_frames) * 1000.0f / static_cast<float>(elapsed.count()));
@@ -150,14 +143,14 @@ private:
   }
 
   void draw_cpu_icon() {
-    draw_usage_icon("C ", "CPU 占用", cpu.average, config::thresholds::kCpuGreen, config::thresholds::kCpuYellow, [](kit::Card &c) {
+    draw_usage_icon("C ", "CPU 占用", cpu.average, kCpuGreen, kCpuYellow, [](kit::Card &c) {
       const sysmon::StaticInfo &info = sysmon::Monitor::instance().info();
       c.row("核数", base::strf("%d 逻辑 / %d 物理", info.logical_cores, info.physical_cores)).row("型号", info.cpu_model);
     });
   }
 
-  void draw_memory_icon() {
-    draw_usage_icon("M ", "内存占用", mem.average, config::thresholds::kMemGreen, config::thresholds::kMemYellow, [](kit::Card &c) {
+  void draw_mem_icon() {
+    draw_usage_icon("M ", "内存占用", mem.average, kMemGreen, kMemYellow, [](kit::Card &c) {
       const sysmon::Monitor &monitor = sysmon::Monitor::instance();
       constexpr double kGb = 1024.0 * 1024.0 * 1024.0;
       c.row("已用", base::strf("%.1f / %.0f kGb", monitor.sample().mem_used_bytes / kGb, monitor.info().ram_total_bytes / kGb));
@@ -182,7 +175,6 @@ private:
   }
 
   void draw_fps_icon() {
-    using namespace config::thresholds;
     // FPS 与占用率相反: 越高越好, 档色按负值走同一个 grade
     ImGui::TextDisabled("F ");
     ImGui::SameLine(0, 0);
@@ -230,12 +222,8 @@ private:
   }
 };
 
-namespace {
-
 // 进程内一份
 Panel *g_icon_bar = nullptr;
-
-} // namespace
 
 } // namespace
 

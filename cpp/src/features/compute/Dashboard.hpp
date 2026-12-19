@@ -114,7 +114,7 @@ struct PipeView {
   size_t ring_used = 0;  // 日环在用 = 领跑时序前沿 − 落盘前沿
   size_t ring_slots = 0; // 日环深
   double elapsed = 0.0;  // 计算步已用 (秒)
-  double day_avg = 0.0;  // 全程均每日用时 (秒; 0 = 尚无落盘)
+  double day_mean = 0.0; // 全程均每日用时 (秒; 0 = 尚无落盘)
   double eta = 0.0;      // 剩余 (秒; 0 = 未标定 / 已完)
   int busiest = -1;      // 最忙段 (段均最高; 采样不足 −1)
 };

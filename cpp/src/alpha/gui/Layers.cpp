@@ -54,9 +54,9 @@ LayerRange layer_range(const LayerDerived &d, const bool *show) {
 }
 
 // 右 1/4: 光标日截面 = 各分层线在光标日的值 (与左图同一量) 的横柱, 在共享 y 范围里均匀排 (G1 下 … G20 上); 柱色按组号, 柱长非单调即分层破绽.
-// 开着的尾部级 (show[1 + j]) 两端各加一柱: 底端排 G1 之下, 顶端排 G20 之上, 越极端越靠外; hov[i] = 左图图例项 i hover → 该项的柱描白边.
+// 开着的尾部级 (show[1 + j]) 两端各加一柱: 底端排 G1 之下, 顶端排 G20 之上, 越极端越靠外; hover[i] = 左图图例项 i hover → 该项的柱描白边.
 // 须在 plot_layers 的子图内调 (y 由 LinkRows 跟左图)
-void plot_section(const LayerDerived &d, const LayerRange &yr, const bool *show, const bool *hov, int cursor_day) {
+void plot_section(const LayerDerived &d, const LayerRange &year, const bool *show, const bool *hover, int cursor_day) {
   if (!ImPlot::BeginPlot("##section", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks | ImPlotAxisFlags_NoGridLines,
@@ -72,7 +72,7 @@ void plot_section(const LayerDerived &d, const LayerRange &yr, const bool *show,
   int ns = 0;
   const auto tail = [&](int e, int j) {
     Slot &t = s[ns++];
-    t = Slot{layer_tail(e, j), e == kTop ? kColTop : kColBottom, kTailLayerWeight[j], hov[1 + j], {}};
+    t = Slot{layer_tail(e, j), e == kTop ? kColTop : kColBottom, kTailLayerWeight[j], hover[1 + j], {}};
     std::snprintf(t.tag, sizeof(t.tag), "G%d 尾 %g%%", end_group(e) + 1, static_cast<double>(factor::stat::tail_frac(j)) * 100.0);
   };
   for (int j = kTails - 1; j >= 0; --j)
@@ -80,7 +80,7 @@ void plot_section(const LayerDerived &d, const LayerRange &yr, const bool *show,
       tail(kBot, j);
   for (int k = 0; k < K; ++k) {
     Slot &t = s[ns++];
-    t = Slot{k, group_color(k), 1.f, hov[0] && is_end(k), {}};
+    t = Slot{k, group_color(k), 1.f, hover[0] && is_end(k), {}};
     std::snprintf(t.tag, sizeof(t.tag), "G%d", k + 1);
   }
   for (int j = 0; j < kTails; ++j)
@@ -96,11 +96,11 @@ void plot_section(const LayerDerived &d, const LayerRange &yr, const bool *show,
   const double zero = 0.0;
   ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
   ImPlot::PlotInfLines("##zero", &zero, 1);
-  const double slot = (yr.y_hi - yr.y_lo) / ns; // y 范围均分 ns 槽
-  for (int i = 0; i < ns; ++i) {                // 逐线一柱: PlotBars 一次只能一色; 已爆仓的线无柱
+  const double slot = (year.y_hi - year.y_lo) / ns; // y 范围均分 ns 槽
+  for (int i = 0; i < ns; ++i) {                    // 逐线一柱: PlotBars 一次只能一色; 已爆仓的线无柱
     if (std::isnan(v[i]))
       continue;
-    const double x = v[i], y = yr.y_lo + (i + 0.5) * slot;
+    const double x = v[i], y = year.y_lo + (i + 0.5) * slot;
     ImPlot::SetNextFillStyle(s[i].col);
     if (s[i].hl)
       ImPlot::SetNextLineStyle(kColLS, kHiScale);
@@ -109,7 +109,7 @@ void plot_section(const LayerDerived &d, const LayerRange &yr, const bool *show,
     ImPlot::PlotBars(id, &x, &y, 1, slot * 0.8 * s[i].w, ImPlotBarsFlags_Horizontal);
   }
   if (ImPlot::IsPlotHovered()) {
-    const int i = std::clamp(static_cast<int>(std::floor((ImPlot::GetPlotMousePos().y - yr.y_lo) / slot)), 0, ns - 1);
+    const int i = std::clamp(static_cast<int>(std::floor((ImPlot::GetPlotMousePos().y - year.y_lo) / slot)), 0, ns - 1);
     if (std::isnan(v[i]))
       kit::tip("%s  爆仓 (光标日前某日收益 ≤ −100%%)", s[i].tag);
     else
@@ -264,8 +264,8 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
     std::snprintf(title, sizeof(title), "分层对数累计 %s###ts", mode);
   const int n = d.days + 1;
   float col_ratios[2] = {3.f, 1.f};
-  LayerRange yr{};
-  bool show[kLsLines] = {}, hov[kLsLines] = {};
+  LayerRange year{};
+  bool show[kLsLines] = {}, hover[kLsLines] = {};
   kit::ThinPlot tp;
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0.f, ImPlot::GetStyle().PlotPadding.y)); // 两子图横向无缝相接
   if (ImPlot::BeginSubplots("##layers", 1, 2, size, ImPlotSubplotFlags_NoTitle | ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_NoResize | ImPlotSubplotFlags_LinkRows,
@@ -277,26 +277,26 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
       CompactLegend cl;
       { // 图例状态 → y 范围. item 按 "###id" 查 (与下面 Plot 的 label 同 ID); 不存在 = 首帧, 取默认显隐.
         // ImPlot 在 SetupFinish 才 PushOverrideID(Items.ID) 作 item 哈希种子, 这里还在 Setup 阶段, GetItem(label) 会用错种子 → 直接按同一种子哈希
-        // hover = 上帧 EndPlot 记的 LegendHovered (ImPlot 自己 BeginItem 加粗同名线也读它); ImPlot 只管同名 item 的线, 组线 / 色带 / 右图截面柱按 hov 自己高亮
+        // hover = 上帧 EndPlot 记的 LegendHovered (ImPlot 自己 BeginItem 加粗同名线也读它); ImPlot 只管同名 item 的线, 组线 / 色带 / 右图截面柱按 hover 自己高亮
         ImPlotItemGroup &items = *GImPlot->CurrentItems;
         const auto look = [&](const char *id, bool dflt, bool &sh, bool &hv) {
           const ImPlotItem *it = items.GetItem(ImHashStr(id, 0, items.ID));
           sh = it ? it->Show : dflt;
           hv = it && it->Show && it->LegendHovered;
         };
-        look("###ls", true, show[0], hov[0]);
+        look("###ls", true, show[0], hover[0]);
         for (int j = 0; j < kTails; ++j) {
           char id[16];
           std::snprintf(id, sizeof(id), "###tls%d", j);
-          look(id, false, show[1 + j], hov[1 + j]);
+          look(id, false, show[1 + j], hover[1 + j]);
         }
-        yr = layer_range(d, show);
+        year = layer_range(d, show);
       }
       ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
       kit::DayAxis day_ax{d.dates, 1.0, 0.0, {}, [&d](double v) { return kit::when_at(d.dates, std::lround(v) - 1); }}; // 日 i 的日界 = 前一日收 x = i; 读数 = 最近的日末
       setup_day_axis(day_ax);
       follow_limits(ImAxis_X1, 0, std::max(1, d.days) * (1.0 + kCursorPad));
-      follow_limits(ImAxis_Y1, yr.y_lo, yr.y_hi);
+      follow_limits(ImAxis_Y1, year.y_lo, year.y_hi);
       ImPlot::SetupLegend(ImPlotLocation_SouthWest, ImPlotLegendFlags_None);
       kit::thin_setup();
       if (d.win < d.days) { // 光标日窗口带 (先画, 不遮线)
@@ -309,7 +309,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
       }
       ImPlot::PushStyleVar(ImPlotStyleVar_LineWeight, 1.2f);
       for (int k = 0; k < K; ++k) { // 顶底组线 = 顶底 LS 的分层: 随 LS 图例项高亮
-        const bool hl = hov[0] && is_end(k);
+        const bool hl = hover[0] && is_end(k);
         ImPlot::SetNextLineStyle(group_color(k), hl ? 1.2f * kHiScale : IMPLOT_AUTO);
         char id[16];
         std::snprintf(id, sizeof(id), "##g%d", k);
@@ -338,7 +338,7 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         ImPlot::HideNextItem(true, ImPlotCond_Once);
         for (int e = 0; e < kEnds; ++e) { // 色带: 本级线与上一级线 (j = 0 时是该端的组线) 之间, 越极端越重
           const float *inner = (j ? d.lay_ann[layer_tail(e, j - 1)] : d.lay_ann[end_group(e)]).data();
-          ImPlot::SetNextFillStyle(end_col[e], kTailFillAlpha[j] * (hov[1 + j] ? kHiScale : 1.f));
+          ImPlot::SetNextFillStyle(end_col[e], kTailFillAlpha[j] * (hover[1 + j] ? kHiScale : 1.f));
           ImPlot::PlotShaded(ll, d.x_day.data(), inner, d.lay_ann[layer_tail(e, j)].data(), n);
         }
         for (int e = 0; e < kEnds; ++e) { // 分层: 饱和顶 / 底色, 越极端越细
@@ -357,14 +357,14 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
         const float ls_c = d.ls_ann[0][static_cast<size_t>(cursor_day)];
         const std::string when = cursor_day ? base::dense(d.dates[static_cast<size_t>(cursor_day) - 1]) : "起点";
         if (std::isnan(ls_c))
-          ImPlot::Annotation(static_cast<double>(cursor_day), yr.y_lo, kit::kCursor, ImVec2(5, -15), true, "%s  LS 爆仓", when.c_str());
+          ImPlot::Annotation(static_cast<double>(cursor_day), year.y_lo, kit::kCursor, ImVec2(5, -15), true, "%s  LS 爆仓", when.c_str());
         else
           ImPlot::Annotation(static_cast<double>(cursor_day), ls_c, kit::kCursor, ImVec2(5, -15), true, "%s  LS %+.2f", when.c_str(), ls_c);
       }
       kit::thin_end();
     }
     ImPlot::PopStyleColor();
-    plot_section(d, yr, show, hov, cursor_day);
+    plot_section(d, year, show, hover, cursor_day);
     ImPlot::EndSubplots();
   }
   ImPlot::PopStyleVar();

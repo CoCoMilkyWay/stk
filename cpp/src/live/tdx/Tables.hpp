@@ -223,14 +223,14 @@ inline constexpr auto kAll = std::tuple_cat(kReads, kTerms, kLedger);
 
 // S 的各功能号里插件发过的那个 (直发有入参可照搬); 都没发过 → 0
 template <class S>
-int seen_func() {
+int seen_fn() {
   const auto it = std::find_if(S::kFuncs.begin(), S::kFuncs.end(), [](int f) { return req::seen(f); });
   return it == S::kFuncs.end() ? 0 : *it;
 }
 // 直发 S 用的功能号; 插件都没发过 → Fail
 template <class S>
-int func_of() {
-  const int f = seen_func<S>();
+int fn_of() {
+  const int f = seen_fn<S>();
   need(f != 0, "%s: 插件还没发过 (先经界面查一次), 入参无从照搬", S::kName);
   return f;
 }
@@ -238,7 +238,7 @@ int func_of() {
 // 直发读表 S 的各行: 功能号取插件发过的那个; over 覆盖入参 (字段号 → 值)
 template <class S>
 std::vector<typename S::Row> rows(const std::map<int, std::string> &over = {}) {
-  const int f = func_of<S>();
+  const int f = fn_of<S>();
   const req::Answer a = std::move(req::ask({req::Ask{f, over}})[0]);
   return cols::parse<S>(f, a.cols, a.rows);
 }
@@ -252,7 +252,7 @@ auto read(const std::map<int, std::string> &over = {}) {
 // 直发读一组表 S… (一并发出、同时在途, 分页的各自翻到底) → 各自的索引, 序同 S…
 template <class... S>
 auto read(std::tuple<S...>) {
-  const std::array<int, sizeof...(S)> f{func_of<S>()...};
+  const std::array<int, sizeof...(S)> f{fn_of<S>()...};
   std::vector<req::Ask> asks;
   for (const int x : f)
     asks.push_back({x, {}});

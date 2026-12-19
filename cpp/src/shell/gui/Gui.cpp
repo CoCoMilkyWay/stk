@@ -200,15 +200,15 @@ void load_fonts(float dpi_scale) {
 
   ImGuiIO &io = ImGui::GetIO();
   io.Fonts->Clear();
-  ImFontConfig config;
-  config.PixelSnapH = false; // Better for CJK
-  config.OversampleH = 1;
-  config.OversampleV = 1;
-  config.RasterizerDensity = dpi_scale; // Key: high-res font rendering
-  [[maybe_unused]] const ImFont *font = io.Fonts->AddFontFromFileTTF(main_path, font_size, &config);
+  ImFontConfig cfg;
+  cfg.PixelSnapH = false; // Better for CJK
+  cfg.OversampleH = 1;
+  cfg.OversampleV = 1;
+  cfg.RasterizerDensity = dpi_scale; // Key: high-res font rendering
+  [[maybe_unused]] const ImFont *font = io.Fonts->AddFontFromFileTTF(main_path, font_size, &cfg);
   assert(font);
-  config.MergeMode = true;
-  font = io.Fonts->AddFontFromFileTTF(fallback_path, font_size, &config);
+  cfg.MergeMode = true;
+  font = io.Fonts->AddFontFromFileTTF(fallback_path, font_size, &cfg);
   assert(font);
 }
 

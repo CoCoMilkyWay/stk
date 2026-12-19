@@ -87,27 +87,27 @@ std::string hex_gbk(const json &j) {
 // 一个请求: job 上自首个入参起, 到下一个请求的首个入参前
 struct Draft {
   std::vector<In> ins;
-  std::optional<int> func;
+  std::optional<int> fn;
   std::string by, lp;
   bool sent = false;
 };
 
 // 一问的 req 参数: <功能号> <lParam> 入参… f=出参…; 须持 s.mu
 std::string req_args(const State &s, const Ask &q) {
-  const auto l = s.last.find(q.func);
-  need(l != s.last.end() && s.user, "还没见过插件发功能 %d, 入参无从照搬", q.func);
-  std::string line = strf("%d %s", q.func, l->second.lp.c_str());
+  const auto l = s.last.find(q.fn);
+  need(l != s.last.end() && s.user, "还没见过插件发功能 %d, 入参无从照搬", q.fn);
+  std::string line = strf("%d %s", q.fn, l->second.lp.c_str());
   std::set<int> have;
   for (const In &i : l->second.ins) {
     const std::string &v = q.over.contains(i.fid) ? q.over.at(i.fid) : i.v;
-    need(v.find_first_of(" ;") == std::string::npos, "功能 %d 字段 %d 的值含空格或分号: 「%s」", q.func, i.fid, v.c_str());
+    need(v.find_first_of(" ;") == std::string::npos, "功能 %d 字段 %d 的值含空格或分号: 「%s」", q.fn, i.fid, v.c_str());
     line += strf(" %c%d=", i.is_int ? 'i' : 's', i.fid) + v;
     have.insert(i.fid);
   }
   for (const auto &[fid, v] : q.over)
-    need(have.contains(fid), "功能 %d 的插件入参里没有字段 %d (%s)", q.func, fid, s.schema.name(fid).c_str());
-  const auto f = s.schema.funcs.find(q.func);
-  need(f != s.schema.funcs.end(), "协议字典里没有功能 %d", q.func);
+    need(have.contains(fid), "功能 %d 的插件入参里没有字段 %d (%s)", q.fn, fid, s.schema.name(fid).c_str());
+  const auto f = s.schema.funcs.find(q.fn);
+  need(f != s.schema.funcs.end(), "协议字典里没有功能 %d", q.fn);
   // 各列按出参的字段号取、排成出参序 (服务器的列序未必同协议字典, 如担保品)
   line += " f=";
   for (size_t i = 0; i < f->second.out.size(); ++i)
@@ -129,14 +129,14 @@ std::vector<Answer> ask_once(const std::vector<Ask> &qs) {
   std::vector<Answer> out;
   out.reserve(qs.size());
   for (size_t i = 0; i < qs.size(); ++i) {
-    const int func = qs[i].func;
+    const int fn = qs[i].fn;
     const json &a = r[qs.size() + i];
-    need(a.at("ok").get<int>() == 1, "功能 %d 应答不可读 (ok = %d)", func, a.at("ok").get<int>());
+    need(a.at("ok").get<int>() == 1, "功能 %d 应答不可读 (ok = %d)", fn, a.at("ok").get<int>());
     Answer x{a.at("cols").get<int>(), {}, a.at("pos").get<std::string>()};
     for (const json &row : a.at("data"))
       x.rows.push_back(row.get<std::vector<std::string>>());
-    need(static_cast<int>(x.rows.size()) == a.at("rows").get<int>(), "功能 %d 应答行数与 data 不符", func);
-    trace::ev("ask", {{"func", func}, {"cols", x.cols}, {"rows", x.rows.size()}, {"pos", x.pos}});
+    need(static_cast<int>(x.rows.size()) == a.at("rows").get<int>(), "功能 %d 应答行数与 data 不符", fn);
+    trace::ev("ask", {{"func", fn}, {"cols", x.cols}, {"rows", x.rows.size()}, {"pos", x.pos}});
     out.push_back(std::move(x));
   }
   return out;
@@ -220,7 +220,7 @@ void flush() {
     if (!r)
       continue; // 本轮之前发起的请求, 其入参不在本轮
     if (slot == kFunc) {
-      r->func = static_cast<int>(hex_u32(a.at(0)) & kFieldMask);
+      r->fn = static_cast<int>(hex_u32(a.at(0)) & kFieldMask);
       r->by = from;
     } else if (slot == kSend) {
       r->sent = true;
@@ -228,14 +228,14 @@ void flush() {
     }
   }
   for (const Draft &r : drafts)
-    if (r.sent && r.func && r.by.starts_with("Addin"))
-      s.last[*r.func] = {r.ins, r.lp};
+    if (r.sent && r.fn && r.by.starts_with("Addin"))
+      s.last[*r.fn] = {r.ins, r.lp};
 }
 
-bool seen(int func) {
+bool seen(int fn) {
   State &s = state();
   std::lock_guard lk(s.mu);
-  return s.user && s.last.contains(func);
+  return s.user && s.last.contains(fn);
 }
 
 std::vector<Answer> ask(std::vector<Ask> asks) {
@@ -244,7 +244,7 @@ std::vector<Answer> ask(std::vector<Ask> asks) {
     State &s = state();
     std::lock_guard lk(s.mu);
     for (size_t i = 0; i < asks.size(); ++i) {
-      const auto l = s.last.find(asks[i].func);
+      const auto l = s.last.find(asks[i].fn);
       paged[i] = l != s.last.end() && std::any_of(l->second.ins.begin(), l->second.ins.end(), [](const In &x) { return x.fid == kPosField; });
       if (paged[i])
         asks[i].over.try_emplace(kPageRows, kPageMax);
@@ -259,7 +259,7 @@ std::vector<Answer> ask(std::vector<Ask> asks) {
   while (!open.empty()) {
     std::vector<Ask> next;
     for (const size_t i : open) {
-      need(!all[i].pos.empty(), "功能 %d 分页的应答没有定位串", asks[i].func);
+      need(!all[i].pos.empty(), "功能 %d 分页的应答没有定位串", asks[i].fn);
       asks[i].over[kPosField] = all[i].pos;
       next.push_back(asks[i]);
     }
@@ -268,7 +268,7 @@ std::vector<Answer> ask(std::vector<Ask> asks) {
     for (size_t k = 0; k < open.size(); ++k) {
       const size_t i = open[k];
       Answer &page = pages[k];
-      need(page.cols == all[i].cols || page.rows.empty(), "功能 %d 各页列数不一 (%d / %d)", asks[i].func, all[i].cols, page.cols);
+      need(page.cols == all[i].cols || page.rows.empty(), "功能 %d 各页列数不一 (%d / %d)", asks[i].fn, all[i].cols, page.cols);
       if (page.rows.empty())
         continue;
       all[i].rows.insert(all[i].rows.end(), std::make_move_iterator(page.rows.begin()), std::make_move_iterator(page.rows.end()));

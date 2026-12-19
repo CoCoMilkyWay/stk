@@ -58,9 +58,9 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
       disk::Key day_key = store::lib_key(store.query_lib());
       day_key.date = dates[date_idx];
       disk::ensure(disk::LibDay, day_key);
-      for (size_t lvl = 0; lvl < kLevelCount; ++lvl)
-        if (T::has(lvl))
-          flushed_bytes += store::DayFile::write(store::lib_day_file(store.query_lib(), dates[date_idx], lvl), T::kLevels[lvl], day.slot->data[lvl], day.A, store.query_axis_hash(), scratch);
+      for (size_t level = 0; level < kLevelCount; ++level)
+        if (T::has(level))
+          flushed_bytes += store::DayFile::write(store::lib_day_file(store.query_lib(), dates[date_idx], level), T::kLevels[level], day.slot->data[level], day.A, store.query_axis_hash(), scratch);
       store.io_close(day);
     }
 

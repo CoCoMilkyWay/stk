@@ -192,24 +192,24 @@ private:
       return b_;
     // 加权样本按值升序 + 累积概率
     static thread_local std::vector<float> val, cum, cdf;
-    static thread_local std::vector<uint8_t> lvl;
+    static thread_local std::vector<uint8_t> level;
     static thread_local std::vector<size_t> order;
-    val.clear(), lvl.clear();
+    val.clear(), level.clear();
     for (size_t l = 0; l < levels_.size(); ++l)
       for (const float v : levels_[l])
-        val.push_back(v), lvl.push_back(static_cast<uint8_t>(l));
+        val.push_back(v), level.push_back(static_cast<uint8_t>(l));
     const size_t m = val.size();
     order.resize(m);
     std::iota(order.begin(), order.end(), size_t{0});
     std::sort(order.begin(), order.end(), [](size_t a, size_t b) { return val[a] < val[b]; });
     uint64_t total = 0;
-    for (const uint8_t l : lvl)
+    for (const uint8_t l : level)
       total += uint64_t{1} << l;
     const float inv = 1.0f / static_cast<float>(total);
     cum.resize(m);
     float c = 0.0f;
     for (size_t i = 0; i < m; ++i)
-      cum[i] = c += static_cast<float>(uint64_t{1} << lvl[order[i]]) * inv;
+      cum[i] = c += static_cast<float>(uint64_t{1} << level[order[i]]) * inv;
     // 矩
     double sw = 0.0, swx = 0.0, m2 = 0.0, m3 = 0.0, m4 = 0.0;
     for (size_t l = 0; l < levels_.size(); ++l)

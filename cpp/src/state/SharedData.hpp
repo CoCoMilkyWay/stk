@@ -31,7 +31,7 @@ struct Reinit {
 };
 
 struct SharedData {
-  Config config;
+  Config cfg;
   TaskState task_state;
   data::asset::Asset asset;
   data::asset::Info asset_info;

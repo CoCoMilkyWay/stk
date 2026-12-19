@@ -52,18 +52,18 @@ const Kind *kind_of(int side, Credit credit) {
 // 本适配开的框: 确认框 / 回报框 (客户端别的提示框同标题)
 const std::vector<std::string> kOurs = [] {
   std::vector<std::string> t = kConfirmTitles;
-  t.emplace_back(ui::kResult);
+  t.emplace_back(ui::kRes);
   return t;
 }();
 
-// 本单上下文: 各步依次填写 (dlg ids 开页 / px_s px n 填单 / box 确认 / msg sent 回报)
+// 本单上下文: 各步依次填写 (dlg ids 开页 / price_s price n 填单 / box 确认 / msg sent 回报)
 struct Ctx {
   const OrderReq &o;
   const Kind &k;
   Hwnd dlg, box;
   std::map<std::string, Hwnd> ids;
-  std::string px_s;
-  double px = 0;
+  std::string price_s;
+  double price = 0;
   int64_t n = 0;
   std::string msg;
   bool sent = false; // 已点确认: 此后的 Fail = 委托可能已提交
@@ -203,25 +203,25 @@ void form(Ctx &c) {
   const std::string dflt = win::text(c.ids.at("price"));
   const size_t dot = dflt.find('.');
   need(dot != std::string::npos, "默认价「" + dflt + "」定不出小数位");
-  c.px_s = strf("%.*f", static_cast<int>(dflt.size() - dot - 1), c.o.price);
-  c.px = std::stod(c.px_s);
+  c.price_s = strf("%.*f", static_cast<int>(dflt.size() - dot - 1), c.o.price);
+  c.price = std::stod(c.price_s);
   // 最大量按默认价算, 改价后客户端不重算: 买入按价反比折
   const int64_t cap0 = max_qty(c.ids.at("max"));
-  const int64_t cap = c.o.side == kBuy ? static_cast<int64_t>(static_cast<double>(cap0) * std::stod(dflt) / c.px) : cap0;
+  const int64_t cap = c.o.side == kBuy ? static_cast<int64_t>(static_cast<double>(cap0) * std::stod(dflt) / c.price) : cap0;
   c.n = order_qty(c.o, cap);
-  settext(c.ids.at("price"), c.px_s);
+  settext(c.ids.at("price"), c.price_s);
   settext(c.ids.at("qty"), std::to_string(c.n));
-  trace::ev("form", {{"px", c.px_s}, {"dflt", dflt}, {"cap0", cap0}, {"cap", cap}, {"n", c.n}});
-  trace::live(strf("%lld股 @ %s (最大 %lld)", static_cast<long long>(c.n), c.px_s.c_str(), static_cast<long long>(cap)));
+  trace::ev("form", {{"px", c.price_s}, {"dflt", dflt}, {"cap0", cap0}, {"cap", cap}, {"n", c.n}});
+  trace::live(strf("%lld股 @ %s (最大 %lld)", static_cast<long long>(c.n), c.price_s.c_str(), static_cast<long long>(cap)));
 }
 
 void confirm(Ctx &c) {
   c.box = ui::popup(kConfirmTitles, 5, [&] { win::command(c.dlg, c.k.ok); });
   const std::string b = ui::body(c.box);
   const std::string code = ui::field(b, "股票代码:", false, 6);
-  const std::string px = ui::field(b, "委托价格:", true);
+  const std::string price = ui::field(b, "委托价格:", true);
   const std::string qty = ui::field(b, "委托数量:", false, 0, "股");
-  need(code == c.o.code && parse_num(px) == std::stod(c.px_s) && whole(qty) == c.n, "确认框 (%s, %s, %s) ≠ 预期 (%s, %s, %lld): %s", code.c_str(), px.c_str(), qty.c_str(), c.o.code.c_str(), c.px_s.c_str(), static_cast<long long>(c.n), b.c_str());
+  need(code == c.o.code && parse_num(price) == std::stod(c.price_s) && whole(qty) == c.n, "确认框 (%s, %s, %s) ≠ 预期 (%s, %s, %lld): %s", code.c_str(), price.c_str(), qty.c_str(), c.o.code.c_str(), c.price_s.c_str(), static_cast<long long>(c.n), b.c_str());
 }
 
 // 提交、读回报; 等回报框、确认框都关了才算完 (下一单紧接着敲代码)
@@ -242,8 +242,8 @@ Placed place(const OrderReq &o) {
   ui::sweep(kOurs);
   const std::string err = ui::attempt(c.sent, "先查委托再重下", [&] { ui::run(c, kStages); });
   need(err.empty(), err);
-  trace::ev("placed", {{"qty", c.n}, {"price", c.px}, {"msg", c.msg}});
-  return {c.n, c.px, c.msg};
+  trace::ev("placed", {{"qty", c.n}, {"price", c.price}, {"msg", c.msg}});
+  return {c.n, c.price, c.msg};
 }
 
 } // namespace live::tdx::order

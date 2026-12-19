@@ -13,10 +13,10 @@ namespace features::core {
 //========================================================================================
 // RESAMPLE: 源 → 稠密行 bar 的唯一核
 //========================================================================================
-// BarAcc<Vol, Amt>  行内累加器 (幺半群): OHLC = 首个有成交输入 open / 有成交输入极值 / 行末价,
+// BarAcc<Volume, Amount>  行内累加器 (幺半群): OHLC = 首个有成交输入 open / 有成交输入极值 / 行末价,
 //                   量额全输入加总 (无成交输入只可能有量额贡献: 零价成交, 见 ResamplerTick2Min).
-// emit(o, i, px)    出行 i 一根 bar: 有成交用累积值, 无成交 O=H=L=C=px 携带价 (日内尚无成交 → 0), 量额 = 累积.
-//                   px = 日内最近成交价 (行末时刻口径, 各源自带的最近 close). 三源 emit 口径完全同一.
+// emit(o, i, price)    出行 i 一根 bar: 有成交用累积值, 无成交 O=H=L=C=price 携带价 (日内尚无成交 → 0), 量额 = 累积.
+//                   price = 日内最近成交价 (行末时刻口径, 各源自带的最近 close). 三源 emit 口径完全同一.
 //
 // 三个推进器, 只差源:
 //   ResamplerTick2Min  逐笔 (TickData) → MinuteData: roll(min_end) 每调一次出 min_end 前一根未出的 bar
@@ -31,17 +31,17 @@ namespace features::core {
 //   本文件纯重采样, 不认识任何特征 / 日频数据.
 //========================================================================================
 
-template <class Vol, class Amt>
+template <class Volume, class Amount>
 struct BarAcc {
   float open{0}, high{0}, low{0}, close{0};
-  Vol bid_volume{0}, ask_volume{0};
-  Amt bid_amount{0}, ask_amount{0};
+  Volume bid_volume{0}, ask_volume{0};
+  Amount bid_amount{0}, ask_amount{0};
 
   bool traded() const { return open > 0.0f; }
   void clear() { *this = BarAcc{}; }
 
   // 有成交输入 (o/l/h/c > 0 或全 0 的零价输入 — 全 0 价不动 OHLC 标志, 同逐笔零价成交口径)
-  void add(float o, float h, float l, float c, Vol bv, Vol av, Amt ba, Amt aa) {
+  void add(float o, float h, float l, float c, Volume bv, Volume av, Amount ba, Amount aa) {
     if (!traded()) {
       open = o;
       high = h;
@@ -57,18 +57,18 @@ struct BarAcc {
     ask_amount += aa;
   }
   // 无成交输入 (价忽略, 只加量额)
-  void add_untraded(Vol bv, Vol av, Amt ba, Amt aa) {
+  void add_untraded(Volume bv, Volume av, Amount ba, Amount aa) {
     bid_volume += bv;
     ask_volume += av;
     bid_amount += ba;
     ask_amount += aa;
   }
 
-  // 出行 i 一根 bar (BarData<Vol, Amt>: MinuteData / BinData); px = 无成交携带价 (行末时刻日内最近成交价)
+  // 出行 i 一根 bar (BarData<Volume, Amount>: MinuteData / BinData); price = 无成交携带价 (行末时刻日内最近成交价)
   template <class OV, class OA>
-  void emit(BarData<OV, OA> &o, size_t i, float px) const {
+  void emit(BarData<OV, OA> &o, size_t i, float price) const {
     const bool t = traded();
-    const float p = t ? close : px;
+    const float p = t ? close : price;
     o.index = static_cast<uint32_t>(i);
     o.open = t ? open : p;
     o.high = t ? high : p;
@@ -168,7 +168,7 @@ private:
 // 分钟 bar 已稠密 (每分钟恰一根) → 本层每行恰出一根. 量额宽累计 (uint64 / double): 整日成交量可超 uint32.
 class ResamplerMin2Bin {
 public:
-  ResamplerMin2Bin(const MinuteData &input, BinData &output, size_t lvl) : input_(input), output_(output), lvl_(lvl) {}
+  ResamplerMin2Bin(const MinuteData &input, BinData &output, size_t level) : input_(input), output_(output), level_(level) {}
 
   void reset() noexcept { acc_.clear(); }
 
@@ -181,7 +181,7 @@ public:
   }
 
   void emit(size_t k) noexcept {
-    assert(level_end_sec(lvl_, k) == level_end_sec(L_1min, input_.index) && "emit: MinuteData 末 bar 不是本层行 k 末分钟");
+    assert(level_end_sec(level_, k) == level_end_sec(L_1min, input_.index) && "emit: MinuteData 末 bar 不是本层行 k 末分钟");
     acc_.emit(output_, k, input_.close);
     acc_.clear();
   }
@@ -189,7 +189,7 @@ public:
 private:
   const MinuteData &input_;
   BinData &output_;
-  size_t lvl_; // 本层 (L_5min .. L_1day)
+  size_t level_; // 本层 (L_5min .. L_1day)
   BarAcc<uint64_t, double> acc_;
 };
 

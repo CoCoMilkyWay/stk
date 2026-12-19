@@ -41,11 +41,11 @@ inline void head_cell(const Head &h) {
   ImGui::PopID();
   const bool hovered = *h.tip && ImGui::IsItemHovered();
   const float arrow = col.SortOrder == -1 ? 0 : col.ContentMaxXHeadersIdeal - at.x; // 箭头与序号
-  const ImVec2 sz = ImGui::CalcTextSize(h.name, end);
-  col.ContentMaxXHeadersIdeal = at.x + std::ceil(sz.x) + arrow;
+  const ImVec2 size = ImGui::CalcTextSize(h.name, end);
+  col.ContentMaxXHeadersIdeal = at.x + std::ceil(size.x) + arrow;
   const float r = std::max(ImGui::TableGetCellBgRect(t, t->CurrentColumn).Max.x - arrow, at.x);
   ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
-  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2(r, at.y + sz.y), r, h.name, end, &sz);
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2(r, at.y + size.y), r, h.name, end, &size);
   ImGui::PopStyleColor();
   if (hovered)
     tip("%s", h.tip);

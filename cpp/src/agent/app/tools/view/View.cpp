@@ -62,22 +62,22 @@ void Acc::merge(const Acc &o) {
 
 Scan::Scan(const ViewEnv &e, bool f, const std::vector<std::string> &raws) : env(e), factor(f) {
   const alpha::engine::FeatureTable &ft = *env.fsc.ft;
-  resolve_feats(raws, env, feats);
-  for (size_t i = factor ? 1 : 0; i < feats.size(); ++i)
-    if (FeatSpec &x = feats[i]; x.err.empty())
+  resolve_features(raws, env, features);
+  for (size_t i = factor ? 1 : 0; i < features.size(); ++i)
+    if (FeatureSpec &x = features[i]; x.err.empty())
       if (const int r = x.e.root().op; r >= 0 && (fx::cs_root(r) || r == fx::kTsRoot))
         x.err = "exprs 里不收根式 / 候选名 (因子放 factor; 想对照另一个候选, 放它的根的输入)";
   std::vector<Term> leaves, es;
   int k = 0;
-  for (size_t i = 0; i < feats.size(); ++i) {
-    const FeatSpec &x = feats[i];
-    Term e{.tag = factor && i == 0 ? std::string("根的输入") : "E" + std::to_string(++k), .raw = x.raw, .feat = static_cast<int>(i), .err = x.err};
+  for (size_t i = 0; i < features.size(); ++i) {
+    const FeatureSpec &x = features[i];
+    Term e{.tag = factor && i == 0 ? std::string("根的输入") : "E" + std::to_string(++k), .raw = x.raw, .feature = static_cast<int>(i), .err = x.err};
     if (x.err.empty())
       for (const fx::Node &n : x.e.nodes) {
         if (n.op >= 0 || n.target)
           continue;
-        const auto it = std::ranges::find(leaves, n.feat, &Term::raw);
-        Term &l = it != leaves.end() ? *it : leaves.emplace_back(Term{.raw = n.feat, .leaf = true, .id = ft.x.index.at(n.feat)});
+        const auto it = std::ranges::find(leaves, n.feature, &Term::raw);
+        Term &l = it != leaves.end() ? *it : leaves.emplace_back(Term{.raw = n.feature, .leaf = true, .id = ft.x.index.at(n.feature)});
         if (l.used.find(e.tag) == std::string::npos)
           l.used += (l.used.empty() ? "" : " / ") + e.tag;
       }
@@ -92,7 +92,7 @@ Scan::Scan(const ViewEnv &e, bool f, const std::vector<std::string> &raws) : env
 void Scan::settle() {
   for (Term &it : items)
     if (!it.leaf && it.err.empty())
-      it.err = feats[static_cast<size_t>(it.feat)].err;
+      it.err = features[static_cast<size_t>(it.feature)].err;
 }
 
 std::vector<size_t> Scan::exprs() const {
@@ -106,7 +106,7 @@ std::vector<size_t> Scan::exprs() const {
 std::vector<Item> Scan::expr_items() const {
   std::vector<Item> v;
   for (const Term &it : items)
-    if (!it.leaf && !(factor && it.feat == 0))
+    if (!it.leaf && !(factor && it.feature == 0))
       v.emplace_back(it.tag + " `" + it.raw + "`" + (it.err.empty() ? "" : " (没算成: " + it.err + ")"));
   return v;
 }
@@ -133,7 +133,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
   const int A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, seg = cv.blk.s.g.S, nt = F.S.ex.threads();
   const uint8_t *gate = cv.blk.y.gate;
   w_rows = cv.w_rows();
-  const Px px(cv.blk, cv.bm, bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), env.ctx->open);
+  const Price price(cv.blk, cv.bm, bit(Close) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares), env.ctx->open);
   for (int r = 0; r < n_stat; ++r)
     for (int a = 0; a < A; ++a)
       gate_cells += gate[static_cast<size_t>(cv.t_lo + r) * static_cast<size_t>(A) + static_cast<size_t>(a)];
@@ -144,7 +144,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     if (it.leaf)
       pls[i] = cv.blk.x.find(it.id);
     else if (it.err.empty())
-      pls[i] = cv.feat_pl[static_cast<size_t>(it.feat)];
+      pls[i] = cv.feature_pl[static_cast<size_t>(it.feature)];
     if (!it.leaf && !pls[i] && it.err.empty())
       it.err = "没算成";
   }
@@ -171,7 +171,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
           if ((gu + static_cast<size_t>(a)) % stride == 0)
             q.smp.push_back(v);
           if (leaf)
-            q.cage(v, static_cast<float>(px(LimDn, t, a)), static_cast<float>(px(LimUp, t, a)));
+            q.cage(v, static_cast<float>(price(LimDn, t, a)), static_cast<float>(price(LimUp, t, a)));
         }
       }
     });
@@ -287,7 +287,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
       std::vector<int> ind, ia;
       for (int a = 0; a < A; ++a)
         if (const size_t k = base + static_cast<size_t>(a); gate[k] && pl->m[k] && std::isfinite(pl->v[k]))
-          xs.push_back(pl->v[k]), ind.push_back(std::max(0, static_cast<int>(std::lround(px(Ind, t, a))))), mc.push_back(px(Close, t, a) * px(Shares, t, a)), ia.push_back(a);
+          xs.push_back(pl->v[k]), ind.push_back(std::max(0, static_cast<int>(std::lround(price(Ind, t, a))))), mc.push_back(price(Close, t, a) * price(Shares, t, a)), ia.push_back(a);
       const size_t n = xs.size();
       if (n < static_cast<size_t>(3 * kMinCs))
         continue;
@@ -339,7 +339,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
       for (auto &[g, v] : by) {
         Term::Bias &b = it.bias[g];
         const double d = math::median(v) - med_all;
-        b.diff += d, b.cnt += static_cast<double>(v.size()), ++b.rows, b.month[month] += d;
+        b.diff += d, b.n += static_cast<double>(v.size()), ++b.rows, b.month[month] += d;
       }
     }
   }
@@ -402,7 +402,7 @@ std::string cat2_of(const Term &it, const alpha::engine::FeatureTable &ft) {
   const Acc &a = it.acc;
   bool cs = false;
   if (it.leaf) {
-    const alpha::engine::FeatCol &c = ft.x.leaves[it.id];
+    const alpha::engine::FeatureCol &c = ft.x.leaves[it.id];
     const features::ColMeta &m = ft.feature->meta(c.tier).features[c.level][c.col];
     if (features::cat2_manual(m))
       return m.cat_l2;
@@ -488,7 +488,7 @@ void dist_parts(Page &pg, const Scan &s) {
   for (const Term &it : s.items) {
     if (!it.leaf)
       continue;
-    const alpha::engine::FeatCol &c = ft.x.leaves[it.id];
+    const alpha::engine::FeatureCol &c = ft.x.leaves[it.id];
     const features::ColMeta &m = ft.feature->meta(c.tier).features[c.level][c.col];
     const std::string_view c1 = m.cat_l1;
     lt.rows.push_back({it.tag, "`" + it.raw + "`", it.used, m.name_cn, m.name_en, m.data_type == features::FeatureDataType::CS ? "CS" : "TS", std::string(c1.substr(c1.rfind('/') + 1)), cat2_of(it, ft),
@@ -513,7 +513,7 @@ void dist_parts(Page &pg, const Scan &s) {
     if (!it.err.empty())
       et.rows.push_back({it.tag, "— (没算成, 原因见表达式)", "—", "—", "—"});
     else
-      et.rows.push_back({it.tag, bad5(it.acc), stats6(it.acc, d2), pdf(it.acc, factor && it.feat == 0), var3(it, seg)});
+      et.rows.push_back({it.tag, bad5(it.acc), stats6(it.acc, d2), pdf(it.acc, factor && it.feature == 0), var3(it, seg)});
   }
   pg.table(std::move(et)).plot(2);
 }
@@ -619,11 +619,11 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
     for (const auto &[g, b] : it.bias) {
       if (!b.rows || !(sd > 0))
         continue;
-      const double z = b.diff / static_cast<double>(b.rows) / sd, avg_n = b.cnt / static_cast<double>(b.rows);
+      const double z = b.diff / static_cast<double>(b.rows) / sd, mean_n = b.n / static_cast<double>(b.rows);
       size_t same = 0;
       for (const auto &[m, d] : b.month)
         same += (d > 0) == (z > 0);
-      if (std::fabs(z) >= 0.25 && avg_n >= 30 && static_cast<double>(same) >= 0.8 * static_cast<double>(b.month.size()))
+      if (std::fabs(z) >= 0.25 && mean_n >= 30 && static_cast<double>(same) >= 0.8 * static_cast<double>(b.month.size()))
         bs.push_back({g, z});
     }
     std::sort(bs.begin(), bs.end(), [](const B &a, const B &b) { return a.z > b.z; });
@@ -718,11 +718,11 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
 ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
   const ViewEnv &env = bay.env;
   Scan s(env, false, c.strs("exprs"));
-  if (std::ranges::none_of(s.feats, [](const FeatSpec &f) { return f.err.empty(); })) {
+  if (std::ranges::none_of(s.features, [](const FeatureSpec &f) { return f.err.empty(); })) {
     std::string e;
-    for (size_t i = 0; i < s.feats.size(); ++i)
-      e += (i ? "; " : "") + ("exprs[" + std::to_string(i) + "]: " + s.feats[i].err);
-    return fail(e, s.feats.front().err);
+    for (size_t i = 0; i < s.features.size(); ++i)
+      e += (i ? "; " : "") + ("exprs[" + std::to_string(i) + "]: " + s.features[i].err);
+    return fail(e, s.features.front().err);
   }
   std::vector<base::Ymd> dates;
   alpha::engine::Job job;
@@ -730,7 +730,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
   const int seg = env.fsc.ft->seg;
   // 例图: 窗口 = 选点前 span + 后 2 span 行
   const int span = std::max(hold_on(env.ctx->hold, factor::geo_of(seg)).h, kChartCols / 3);
-  StreamCfg cfg{.feats = &s.feats,
+  StreamCfg cfg{.features = &s.features,
                 .bars = bit(Close) | bit(PreClose) | bit(Amount) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares),
                 .front = std::max({kResident + 1, (kLags + seg - 1) / seg + 1, (span + seg - 1) / seg + 1}),
                 .back = (2 * span + seg - 1) / seg + 1};
@@ -740,8 +740,8 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
   const auto sample = [&](const ChunkView &cv) {
     const int T = cv.blk.s.T, A = cv.blk.s.A;
     std::vector<size_t> es;
-    for (size_t i = 0; i < s.feats.size(); ++i)
-      if (cv.feat_pl[i])
+    for (size_t i = 0; i < s.features.size(); ++i)
+      if (cv.feature_pl[i])
         es.push_back(i);
     if (es.empty())
       return;
@@ -749,7 +749,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
     size_t N = 0;
     for (size_t k = static_cast<size_t>(cv.t_lo) * static_cast<size_t>(A); k < static_cast<size_t>(cv.t_hi) * static_cast<size_t>(A); ++k)
       N += gate[k];
-    const Px px(cv.blk, cv.bm, cfg.bars, env.ctx->open);
+    const Price price(cv.blk, cv.bm, cfg.bars, env.ctx->open);
     std::uniform_int_distribution<int> pt(cv.t_lo, cv.t_hi - 1), pa(0, A - 1);
     std::uniform_int_distribution<size_t> pe(0, es.size() - 1);
     for (const double key : top_keys(N, kCharts, rng)) {
@@ -758,15 +758,15 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
       for (int tries = 0; tries < 64; ++tries) {
         const int t = pt(rng), a = pa(rng);
         const size_t i = es[pe(rng)], k = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(a);
-        const factor::check::Plane &pl = *cv.feat_pl[i];
+        const factor::check::Plane &pl = *cv.feature_pl[i];
         if (!gate[k] || !pl.m[k] || !std::isfinite(pl.v[k]) || t < span || t + 2 * span > T)
           continue;
         const Win w(a, t - span, t + 2 * span);
         Lines L;
-        add_price(L, px, w, t);
-        add_amount(L, px, w);
+        add_price(L, price, w, t);
+        add_amount(L, price, w);
         for (const size_t j : es)
-          add_expr(L, "E" + std::to_string(j + 1), *cv.feat_pl[j], w, A);
+          add_expr(L, "E" + std::to_string(j + 1), *cv.feature_pl[j], w, A);
         const int u = cv.u0 + t - cv.t_lo;
         picks.put({.key = key,
                    .u = u,

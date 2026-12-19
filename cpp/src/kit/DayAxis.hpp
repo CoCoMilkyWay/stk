@@ -161,32 +161,32 @@ struct XView {
   static constexpr float kPx = 4.f;
   static constexpr double kWheel = 0.8;
   double lo = 0, hi = 0;
-  bool hov = false; // 本帧鼠标在联动的某张图上
+  bool hover = false; // 本帧鼠标在联动的某张图上
   bool boxing() const { return !std::isnan(box_); }
   void track(bool arm = true) {
     if (frame_ != ImGui::GetFrameCount())
-      frame_ = ImGui::GetFrameCount(), hov = arm_ = false;
+      frame_ = ImGui::GetFrameCount(), hover = arm_ = false;
     const ImPlotRange r = ImPlot::GetPlotLimits().X;
     mx_ = std::clamp(ImPlot::GetPlotMousePos().x, r.Min, r.Max);
     if (ImPlot::IsPlotHovered()) {
-      r_ = r, wpx_ = std::max(1.f, ImPlot::GetPlotSize().x), hov = true, arm_ = arm, px_ = (r.Max - r.Min) / wpx_;
+      r_ = r, wpx_ = std::max(1.f, ImPlot::GetPlotSize().x), hover = true, arm_ = arm, px_ = (r.Max - r.Min) / wpx_;
       ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImPlot::GetCurrentPlot()->ID); // 占住滚轮 (不滚外层窗口)
     }
     if (!boxing())
       return;
-    const ImVec2 pos = ImPlot::GetPlotPos(), sz = ImPlot::GetPlotSize();
+    const ImVec2 pos = ImPlot::GetPlotPos(), size = ImPlot::GetPlotSize();
     const float a = ImPlot::PlotToPixels(std::min(box_, mx_), 0.0).x, b = ImPlot::PlotToPixels(std::max(box_, mx_), 0.0).x;
     ImDrawList *dl = ImPlot::GetPlotDrawList();
     ImPlot::PushPlotClipRect();
-    dl->AddRectFilled(ImVec2(a, pos.y), ImVec2(b, pos.y + sz.y), ImGui::GetColorU32(theme::fade(theme::kGrab, 0.16f)));
+    dl->AddRectFilled(ImVec2(a, pos.y), ImVec2(b, pos.y + size.y), ImGui::GetColorU32(theme::fade(theme::kGrab, 0.16f)));
     for (const float e : {a, b})
-      dl->AddLine(ImVec2(e, pos.y), ImVec2(e, pos.y + sz.y), ImGui::GetColorU32(theme::fade(theme::kGrab, 0.63f)));
+      dl->AddLine(ImVec2(e, pos.y), ImVec2(e, pos.y + size.y), ImGui::GetColorU32(theme::fade(theme::kGrab, 0.63f)));
     ImPlot::PopPlotClipRect();
   }
   // 返回视野变了
   bool settle(const XLimits &l) {
     if (frame_ != ImGui::GetFrameCount()) // 本帧没有图起来
-      hov = arm_ = false;
+      hover = arm_ = false;
     const double a = lo, b = hi;
     const ImGuiIO &io = ImGui::GetIO();
     const auto cells = [&](double d, int dir) { // 宽 d 的格数取整 (dir: −1 下取 / 0 就近 / +1 上取); 连续 = 原值
@@ -197,9 +197,9 @@ struct XView {
                      : d;
     };
     const auto grid = [&](double x, int dir) { return cells(x - l.e, dir) + l.e; }; // x 吸附到格界
-    if (hov && arm_ && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    if (hover && arm_ && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
       lo = l.h0, hi = l.h1, box_ = kNaN;
-    else if (hov && arm_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    else if (hover && arm_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
       box_ = mx_, box_px_ = io.MousePos.x;
     if (boxing() && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
       ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
@@ -209,7 +209,7 @@ struct XView {
         lo = x0, hi = x1;
       box_ = kNaN;
     }
-    if (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    if (hover && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
       pan_ = io.MousePos.x, pan_lo_ = lo, pan_hi_ = hi, pan_px_ = px_;
     if (!std::isnan(pan_) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
       pan_ = kNaN;
@@ -218,9 +218,9 @@ struct XView {
       lo = pan_lo_ - d, hi = pan_hi_ - d;
       ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
-    if (const double s = hov && io.MouseWheel != 0 && l.days ? day_step(*l.days, lo, hi, l.min, day_ticks(*l.days, r_, wpx_).u, io.MouseWheel > 0 ? 1 : -1) : kNaN; !std::isnan(s)) {
+    if (const double s = hover && io.MouseWheel != 0 && l.days ? day_step(*l.days, lo, hi, l.min, day_ticks(*l.days, r_, wpx_).u, io.MouseWheel > 0 ? 1 : -1) : kNaN; !std::isnan(s)) {
       lo = s;
-    } else if (hov && io.MouseWheel != 0) {
+    } else if (hover && io.MouseWheel != 0) {
       double w = cells((hi - lo) * std::pow(kWheel, io.MouseWheel), 0);
       if (l.q > 0 && w == cells(hi - lo, 0)) // 格太少缩不动: 至少挪一格
         w += io.MouseWheel > 0 ? -l.q : l.q;

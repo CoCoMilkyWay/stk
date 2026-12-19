@@ -19,7 +19,7 @@ namespace alpha::cost {
 namespace {
 
 // impact 只算到末段所在档为止 (累计最大只依赖前缀)
-constexpr int kAmtTop = kAmtGrid[rule::kAmtCount - 1] + 1;
+constexpr int kAmountTop = kAmountGrid[rule::kAmtCount - 1] + 1;
 
 // 暴露的两半 (缩尾 / 平方之前): 各只读本半输入, 只写本半暴露
 void raw_day(const Inputs &in, Expos &x) {
@@ -31,10 +31,10 @@ void raw_day(const Inputs &in, Expos &x) {
   x[kLmcap] = std::log(in[kMcap] / 1e8);
 }
 void raw_row(const Inputs &in, Expos &x) {
-  const double px = in[kPx], tod = in[kTod];
+  const double price = in[kPx], tod = in[kTod];
   const bool na = !std::isfinite(in[kHl1m]), pm = tod >= kTodNoon;
-  x[kLp] = std::log(px);
-  x[kLhl1m] = std::log((na ? 0.0 : in[kHl1m]) * px / kTick + 0.5); // 跳
+  x[kLp] = std::log(price);
+  x[kLhl1m] = std::log((na ? 0.0 : in[kHl1m]) * price / kTick + 0.5); // 跳
   x[kHlNa] = na ? 1.0 : 0.0;
   x[kRdayX] = in[kRday];
   x[kAbsRday] = std::abs(in[kRday]);
@@ -99,7 +99,7 @@ Expos Model::x(const Inputs &in) const {
 Curve Model::curve(const Inputs &in) const {
   double z[kForms];
   day_z(*this, in, z);
-  return row_c(*this, z, in, kAmts);
+  return row_c(*this, z, in, kAmounts);
 }
 
 std::optional<Day> Model::day(const float (&c)[kDayN], double mret) const {
@@ -115,11 +115,11 @@ std::optional<Impact> Model::impact(const Day &d, const float (&c)[kRowN], std::
   Inputs in{};
   if (!row_of(c, d.pre, sec, in))
     return std::nullopt;
-  const Curve cv = row_c(*this, d.z, in, kAmtTop);
+  const Curve cv = row_c(*this, d.z, in, kAmountTop);
   Impact o;
   for (int a = 0; a < rule::kAmtCount; ++a)
     for (int s = 0; s < rule::kSideCount; ++s)
-      o[a][s] = cv.c[s][kAmtGrid[a]];
+      o[a][s] = cv.c[s][kAmountGrid[a]];
   return o;
 }
 
@@ -127,12 +127,12 @@ double Curve::at(rule::Side s, double amount) const {
   const double w = amount / 1e4;
   if (w <= kWan[0])
     return c[s][0];
-  for (int k = 1; k < kAmts; ++k)
+  for (int k = 1; k < kAmounts; ++k)
     if (w <= kWan[k]) {
       const double t = std::log(w / kWan[k - 1]) / std::log(static_cast<double>(kWan[k]) / kWan[k - 1]);
       return c[s][k - 1] + t * (c[s][k] - c[s][k - 1]);
     }
-  return c[s][kAmts - 1];
+  return c[s][kAmounts - 1];
 }
 
 double hist_edge(const double (&q)[kNQ], int i, int b) {
@@ -156,10 +156,10 @@ bool day_of(const float (&c)[kDayN], double mret, Inputs &in, double &pre) {
 }
 
 bool row_of(const float (&c)[kRowN], double pre, std::size_t sec, Inputs &in) {
-  const double px = c[0], hl1m = c[1];
-  if (!pos(px))
+  const double price = c[0], hl1m = c[1];
+  if (!pos(price))
     return false;
-  in[kPx] = px, in[kHl1m] = hl1m > 0 ? hl1m : NAN, in[kRday] = std::log(px / pre) * 100.0, in[kTod] = tod_of(sec);
+  in[kPx] = price, in[kHl1m] = hl1m > 0 ? hl1m : NAN, in[kRday] = std::log(price / pre) * 100.0, in[kTod] = tod_of(sec);
   return true;
 }
 
@@ -256,10 +256,10 @@ void io(Ar &ar, Model &m) {
     });
   });
   ar.obj("amt", [&] {
-    flat(ar, "act", m.amt_act);
-    flat(ar, "fit", m.amt_fit);
-    flat(ar, "q", m.amt_q);
-    flat(ar, "fq", m.amt_fq);
+    flat(ar, "act", m.amount_act);
+    flat(ar, "fit", m.amount_fit);
+    flat(ar, "q", m.amount_q);
+    flat(ar, "fq", m.amount_fq);
   });
   ar.obj("sample", [&] {
     ar("days", m.sample.days);
@@ -320,14 +320,14 @@ void refresh(Disk &d) {
 }
 } // namespace
 
-std::shared_ptr<const Model> current() {
+std::shared_ptr<const Model> cur() {
   Disk &d = disk_state();
   std::lock_guard<std::mutex> lock(d.mu);
   refresh(d);
   return d.cur;
 }
 
-uint64_t current_gen() {
+uint64_t cur_gen() {
   Disk &d = disk_state();
   std::lock_guard<std::mutex> lock(d.mu);
   refresh(d);

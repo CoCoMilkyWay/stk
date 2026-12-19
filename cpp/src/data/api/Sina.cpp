@@ -196,13 +196,13 @@ std::optional<std::vector<Quote>> Client::parse_quotes(std::string_view body, si
     q.volume = at(8);
     q.amount = at(9);
     for (int i = 0; i < kLevels; ++i) {
-      q.bid_vol[i] = at(static_cast<size_t>(10 + 2 * i));
+      q.bid_volume[i] = at(static_cast<size_t>(10 + 2 * i));
       q.bid[i] = static_cast<float>(at(static_cast<size_t>(11 + 2 * i)));
-      q.ask_vol[i] = at(static_cast<size_t>(20 + 2 * i));
+      q.ask_volume[i] = at(static_cast<size_t>(20 + 2 * i));
       q.ask[i] = static_cast<float>(at(static_cast<size_t>(21 + 2 * i)));
     }
-    if (q.bid[0] > 0 && q.bid_vol[0] > 0 && q.ask[0] > 0 && q.ask_vol[0] > 0)
-      q.price = static_cast<float>((q.ask[0] * q.bid_vol[0] + q.bid[0] * q.ask_vol[0]) / (q.ask_vol[0] + q.bid_vol[0]));
+    if (q.bid[0] > 0 && q.bid_volume[0] > 0 && q.ask[0] > 0 && q.ask_volume[0] > 0)
+      q.price = static_cast<float>((q.ask[0] * q.bid_volume[0] + q.bid[0] * q.ask_volume[0]) / (q.ask_volume[0] + q.bid_volume[0]));
     q.date = base::parse_ymd(f[30]);
     const std::optional<int> sec = clock_of(f[31]);
     if (!ok || q.date <= 0 || !sec)
@@ -235,11 +235,11 @@ std::optional<std::vector<Tick>> Client::parse_ticks(std::string_view body, size
       ok = ok && x.has_value();
       return x.value_or(0);
     };
-    const auto px = [&](int i) { return static_cast<float>(at(i)); };
+    const auto price = [&](int i) { return static_cast<float>(at(i)); };
     const auto opt = [&](int i) { return static_cast<size_t>(i) < f.size() ? at(i) : 0.0; }; // 量 / 持仓: 短行 (伦敦金银 / 荷兰气等) 缺 = 0
     Tick t;
     t.sym = sym;
-    t.price = px(a.price), t.open = px(a.open), t.high = px(a.high), t.low = px(a.low), t.last_close = px(a.ref), t.volume = opt(a.volume), t.hold = opt(a.hold);
+    t.price = price(a.price), t.open = price(a.open), t.high = price(a.high), t.low = price(a.low), t.last_close = price(a.ref), t.volume = opt(a.volume), t.hold = opt(a.hold);
     if (!ok || static_cast<size_t>(a.clock) >= f.size() || static_cast<size_t>(a.date) >= f.size())
       return false;
     std::string_view ds = f[static_cast<size_t>(a.date)], cs = f[static_cast<size_t>(a.clock)];
@@ -303,7 +303,7 @@ std::optional<std::vector<FutBar>> Client::json_bars(const std::string &target, 
 
 // 串 "日,开,低,高,收[,…]|日,…" (外汇 / 数字币日 K): JSONP 的串 / openapi 的 result.data 串; 空串 = 查无
 std::optional<std::vector<FutBar>> Client::csv_daily(const std::string &target, bool wrapped) {
-  const std::optional<json> s = json_of(fetch(target, kDailyTimeoutSeconds), form_of(wrapped));
+  const std::optional<json> s = json_of(fetch(target, kDailyTimeoutSecs), form_of(wrapped));
   if (!s)
     return std::nullopt;
   assert(s->is_string() && "sina: 日 K 串回包缺串");
@@ -530,7 +530,7 @@ private:
 
 // var KLC_KL_<码>="<编码串>"
 std::optional<std::vector<FutBar>> Client::klc_daily(const std::string &target) {
-  const std::optional<std::string> body = fetch(target, kDailyTimeoutSeconds);
+  const std::optional<std::string> body = fetch(target, kDailyTimeoutSecs);
   if (!body)
     return std::nullopt;
   const size_t a = body->find("=\""), b = body->rfind('"');
@@ -541,7 +541,7 @@ std::optional<std::vector<FutBar>> Client::klc_daily(const std::string &target) 
 
 std::optional<std::vector<FutBar>> Client::day_bars(const std::string &target, bool wrapped, const char *date, const char *open, const char *high, const char *low,
                                                     const char *close) {
-  const std::optional<json> list = json_of(fetch(target, kDailyTimeoutSeconds), form_of(wrapped));
+  const std::optional<json> list = json_of(fetch(target, kDailyTimeoutSecs), form_of(wrapped));
   if (!list)
     return std::nullopt;
   assert((list->is_array() || list->is_null()) && "sina: 日 K 回包既非列表也非 null");

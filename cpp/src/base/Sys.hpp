@@ -117,9 +117,9 @@ inline void file_sync(int fd) { ::fdatasync(fd); }
 
 // 本地时刻 (线程安全)
 inline std::tm local_tm(std::time_t t) {
-  std::tm result{};
-  localtime_r(&t, &result);
-  return result;
+  std::tm res{};
+  localtime_r(&t, &res);
+  return res;
 }
 
 // stdout 所连终端的行数; 0 = 不是终端 (重定向到文件 / 管道)
@@ -143,7 +143,7 @@ inline std::size_t physical_ram_bytes() { return static_cast<std::size_t>(syscon
 // 归档与 orders 日文件的页缓存 (本机 131GB 里 75GB 是 Cached, MemFree 只剩 0.8GB),
 // freeram 口径于是长期误报 ~99%, 而内核估算的真实可用量 MemAvailable 还有
 // 82GB. MemAvailable 需要 Linux 3.14+.
-struct MemoryUsage {
+struct MemUsage {
   std::size_t used_bytes = 0;
   std::size_t total_bytes = 0;
 
@@ -153,7 +153,7 @@ struct MemoryUsage {
   }
 };
 
-inline MemoryUsage memory_usage() {
+inline MemUsage mem_usage() {
   // MemTotal / MemFree / MemAvailable 固定是 /proc/meminfo 的前三行, 512B 足够.
   // 走 read_file_head 而不是 fopen: stdio 每次打开都要 malloc 一个 4KB 缓冲区,
   // 而这个函数在 GUI 里是每秒都要调的.

@@ -11,7 +11,7 @@ namespace features {
 // 分层数据定义
 //========================================================================================
 // 特征计算各层共用的数据结构:
-// 逐笔 (LOB_Feature) → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ kBinLens)
+// 逐笔 (LobFeature) → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ kBinLens)
 //
 // 设计:
 // - 源层只持末根 (平铺字段): 重采样写入, 节点在本层节拍读
@@ -43,6 +43,8 @@ inline constexpr bool is_day_trigger(Trigger t) { return t == Trigger::onClose |
 // 缺失值约定 (全部节点 / 标签 / Fund 同一口径): "无定义" (空盘口 / 零分母 / 无标签 / PIT 缺失) 一律 NaN,
 // 不用 0 —— 0 是合法取值 (零收益 / 完全均衡), 消费端无法区分. 【fast-math 契约】只生产 NaN, 不 isnan.
 inline constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+inline constexpr float kBp = 1e4f;          // 收益量纲: 基点 (fp16 下 Σr² 在 ratio 量纲会落进次正规区)
+inline constexpr float kFp16Max = 65504.0f; // 落盘 fp16 的值域 (超出 → NaN)
 
 //----------------------------------------------------------------------------------------
 // 节点间数据流的统一类型: 一个输出口 = Port (该口最近一次 flush 的值, 尚无输出 NaN);
@@ -55,7 +57,7 @@ using DepthPorts = Ports<data::orders::kLobDepth>;
 
 // 价格比较容差 (元): 价位价 / 委托价 / 成交价由整数分换算成 float, 与解析的涨跌停价可能差 1 ulp.
 // 涨跌停判定 (Depth 钳价位 / Flow 彩票委托 / Valuation 触板标记) 统一用它, 不各写一个.
-inline constexpr float kPxEps = 1e-4f;
+inline constexpr float kPriceEps = 1e-4f;
 
 //----------------------------------------------------------------------------------------
 // NODE CONTRACT (节点统一接口)
@@ -97,25 +99,25 @@ inline constexpr float kPxEps = 1e-4f;
 //----------------------------------------------------------------------------------------
 // TICK LEVEL (L_sec): Raw order book data
 //----------------------------------------------------------------------------------------
-// Re-export LOB_Feature as part of the data hierarchy
+// Re-export LobFeature as part of the data hierarchy
 struct TickData {
   uint32_t asset_id{0};  // static: asset identifier
   uint32_t sec_index{0}; // dynamic: current tick index (trading second index 0-?)
 
-  lob::book::LOB_Feature lob;
+  lob::book::LobFeature lob;
 };
 
 // 事件时刻: 交易时段毫秒 (sec_index × 1000 + ms; 分钟边界 = 60000 整数倍, 午休不计时). 时间加权节点 (Book / Realized) 共用.
 // 14:57-15:00 全部映射到哨兵秒 15299, ms 每秒回绕 → t 可倒退; 消费方对 uint32 差必须钳零 (t > t_prev ? t - t_prev : 0).
 inline uint32_t tick_ms(const TickData &td) { return td.sec_index * 1000u + td.lob.millisecond * 10u; }
 
-// LOB_Feature::ord_* 解码 (字段语义见 lob/book/Order.hpp; OrderLife / OrderQuad / Moment / Flow 共用, 节点不各写一份):
+// LobFeature::ord_* 解码 (字段语义见 lob/book/Order.hpp; OrderLife / OrderQuad / Moment / Flow 共用, 节点不各写一份):
 //   ord_reliable(lob, s)         该侧是可信的在簿委托: Resting 且非占位单 → ord_orig / ord_tick / ord_price 可信
 //   ord_filled_before(lob, s, f) 该侧委托截止本笔之前的累计成交量 f (股); false = 该侧不可信 (无 id / 占位单 / 过度抵扣)
-inline bool ord_reliable(const lob::book::LOB_Feature &lob, size_t s) {
-  return lob.ord_role[s] == lob::book::OrderRole::Resting && lob.ord_flag[s] != lob::book::OrderFlags::OUT_OF_ORDER && lob.ord_flag[s] != lob::book::OrderFlags::ZERO_PRICE;
+inline bool ord_reliable(const lob::book::LobFeature &lob, size_t s) {
+  return lob.ord_role[s] == lob::book::OrderRole::Resting && lob.ord_flag[s] != lob::book::OrderFlags::OutOfOrder && lob.ord_flag[s] != lob::book::OrderFlags::ZeroPrice;
 }
-inline bool ord_filled_before(const lob::book::LOB_Feature &lob, size_t s, uint32_t &f) {
+inline bool ord_filled_before(const lob::book::LobFeature &lob, size_t s, uint32_t &f) {
   switch (lob.ord_role[s]) {
   case lob::book::OrderRole::Aggressor:
     f = lob.ord_rest[s];
@@ -137,14 +139,14 @@ inline bool ord_filled_before(const lob::book::LOB_Feature &lob, size_t s, uint3
 //               量额宽累计 (整日成交量可超 uint32)
 //   本层节拍域内末 bar = 刚收的这一行; 日末归零 (价 0 = 尚无成交价)
 //----------------------------------------------------------------------------------------
-template <class Vol, class Amt>
+template <class Volume, class Amount>
 struct BarData {
   uint32_t index{0}; // dynamic: 末 bar 的本层行 (L_1min 0-254 / 箱 0 .. bins_per_day(n) - 1 / L_1day 0)
 
   // 末 bar: OHLC + 分侧量额
   float open{0}, high{0}, low{0}, close{0};
-  Vol bid_volume{0}, ask_volume{0};
-  Amt bid_amount{0}, ask_amount{0};
+  Volume bid_volume{0}, ask_volume{0};
+  Amount bid_amount{0}, ask_amount{0};
 
   bool traded() const { return close > 0 && bid_volume + ask_volume > 0; } // 本 bar 有成交
 

@@ -24,7 +24,7 @@ namespace features {
 //   P_{mid} / P^{micro}           中间价 / 量加权中间价
 //   P^{up/dn/pre}_D               日频涨停 / 跌停 / 前收
 //   VWAP^{s}(A)                   吃 s ∈ {B, A} 侧 A 元的成交均价 (冲击成本 / 标签共用)
-//   ε                             价格比较容差 (= kPxEps, 涨跌停判定共用)
+//   ε                             价格比较容差 (= kPriceEps, 涨跌停判定共用)
 //
 // 【深度 (订单簿 Depth)】
 //   符号结构:  {P, V}_{i,t}^{M,s}
@@ -93,7 +93,7 @@ namespace features {
 //       TS(node, port, Tf)            节点输出口. TS; 任意层可引任意 flush 域的节点 (本层节拍取输出口最新值, 见 FeatureLevel);
 //                                     有效性: L_1min / 分钟箱层 / L_1day → ALL (稠密), L_sec: onDepth → DEPTH, 其余 → DATA;
 //                                     port 是节点 enum Out 的成员名; Tf 是 ts:: 下的名字 (ts/Method.hpp): 落盘值 = ts::Tf::apply(节点输出口)
-//       CS(ns, lvl, src, Tf, Method)  截面: 源档 ns 源层 lvl (FeatureLevel 名, 任意层) 的字段 src → cs::Tf::apply → cs::Method::apply.
+//       CS(ns, level, src, Tf, Method)  截面: 源档 ns 源层 level (FeatureLevel 名, 任意层) 的字段 src → cs::Tf::apply → cs::Method::apply.
 //                                     源行 = level_asof(源列, 本列, t) (粗层 / 盘后列读已收的上一行, 日内读 L_1day = 前一交易日行; 跨日只许 TS / 元列,
 //                                     区间首日无前日 → NaN). CS; 有效性随源层 (L_sec DATA / 其余 ALL); ns = 本档, 或 TIER_SIDES 登记的旁读档
 //       LB(port)                      标签回填 (core::Ts 手工写; 只 Bar 档). LB; ALL (全行写; 收益无 NaN, 建仓可成交码 lb_entry_ok, 见 LabelHold).
@@ -120,7 +120,7 @@ namespace features {
 #define CAT_FILE(cat, file) file
 
 // ============================================================================
-// 字段元数据枚举 (X-macro: 一处定义 → enum + to_string(en/cn) + 全值表)
+// 字段元数据枚举 (X-macro: 一处定义 → enum + to_str(en/cn) + 全值表)
 // ============================================================================
 // 值 = 落盘/GUI 稳定编号, 不要改已有值; 加新项追加即可.
 
@@ -136,7 +136,7 @@ struct EnumStr {
 #define ENUM_VALUE(name, value, cn) E_t::name,
 #define DEFINE_ENUM(E, LIST)                   \
   enum class E : uint8_t { LIST(ENUM_ENTRY) }; \
-  inline constexpr EnumStr to_string(E t) {    \
+  inline constexpr EnumStr to_str(E t) {       \
     switch (t) { LIST(ENUM_CASE) }             \
     return {"?", "未知"};                      \
   }                                            \
@@ -159,8 +159,8 @@ DEFINE_ENUM(FeatureDataType, FEATURE_DATA_TYPES)
 #undef ENUM_CASE
 #undef ENUM_ENTRY
 
-// data::orders::ValidType 定义在 data/orders/Order.hpp, 只补 to_string
-inline constexpr EnumStr to_string(data::orders::ValidType t) {
+// data::orders::ValidType 定义在 data/orders/Order.hpp, 只补 to_str
+inline constexpr EnumStr to_str(data::orders::ValidType t) {
   switch (t) {
   case data::orders::kValidAll:
     return {"ALL", "全部"};
@@ -201,11 +201,11 @@ inline constexpr EnumStr to_string(data::orders::ValidType t) {
 enum FeatureLevel : size_t { ALL_LEVELS(LEVEL_ENUM_ONE) };
 #undef LEVEL_ENUM_ONE
 // 分钟箱层: 层号连续, 第 i 个箱层 (L_5min + i) 的箱长 = kBinLens[i]
-inline constexpr bool is_bin_level(size_t lvl) { return lvl >= L_5min && lvl < L_5min + kBinLevels; }
+inline constexpr bool is_bin_level(size_t level) { return level >= L_5min && level < L_5min + kBinLevels; }
 static_assert(L_5min + kBinLevels == L_1day && kBinLens[0] == 5 && kBinLens[1] == 15 && kBinLens[2] == 30 && kBinLens[3] == 60,
               "分钟箱层号须与 kBinLens 同序连续");
-// 层 lvl (L_1min .. L_1day) 的收行节拍: 该层行收行时跑的触发域 (onMinute / on<n>Min / onClose)
-constexpr Trigger beat_of(size_t lvl) { return static_cast<Trigger>(static_cast<size_t>(Trigger::onMinute) + lvl - L_1min); }
+// 层 level (L_1min .. L_1day) 的收行节拍: 该层行收行时跑的触发域 (onMinute / on<n>Min / onClose)
+constexpr Trigger beat_of(size_t level) { return static_cast<Trigger>(static_cast<size_t>(Trigger::onMinute) + level - L_1min); }
 static_assert(beat_of(L_1min) == Trigger::onMinute && beat_of(L_5min) == Trigger::on5Min && beat_of(L_60min) == Trigger::on60Min &&
                   beat_of(L_1day) == Trigger::onClose,
               "触发域 onMinute .. onClose 须与层 L_1min .. L_1day 同序连续");
@@ -213,9 +213,9 @@ static_assert(beat_of(L_1min) == Trigger::onMinute && beat_of(L_5min) == Trigger
 // 层 (+ 节点 flush 域) → TS 列的有效性标志 (不逐列写)
 //   L_1min / 分钟箱层 / L_1day 稠密: 每个节拍都写行 (无成交分钟各节点归零 / 延续, 见 Sample / lob::Core) → ALL, 不受 ts_valid 门控;
 //   L_sec 事件稀疏: 只有事件秒有行 → DATA / DEPTH (onDepth 节点) 按 ts_valid 门控
-constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
-  return lvl != L_sec ? data::orders::kValidAll : flush == Trigger::onDepth ? data::orders::kValidDepth
-                                                                            : data::orders::kValidData;
+constexpr data::orders::ValidType valid_of(size_t level, Trigger flush) {
+  return level != L_sec ? data::orders::kValidAll : flush == Trigger::onDepth ? data::orders::kValidDepth
+                                                                              : data::orders::kValidData;
 }
 
 // ----------------------------------------------------------------------------
@@ -224,7 +224,7 @@ constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
 //   SRC_VALID_##src     → data::orders::ValidType (TS 看本层 + 节点 flush 域: 需要 kLevel 与 node_flush::<node>, 见 features/Tier.hpp)
 //   SRC_TS_TF_##src     → ts::TfId:: (TS 行取 Tf, 其余 None; 消费者需 include ts/Method.hpp)
 //   SRC_CS_TF_##src / SRC_CS_METHOD_##src → cs::TfId:: / cs::MethodId:: (CS 行取, 其余 None; 消费者需 include cs/Method.hpp)
-//   SRC_DISPATCH(P, code, src) → P_TS(code, node, port, Tf) / P_CS(code, ns, lvl, s, Tf, Method) /
+//   SRC_DISPATCH(P, code, src) → P_TS(code, node, port, Tf) / P_CS(code, ns, level, s, Tf, Method) /
 //                                P_LB(code, port) / P_META(code, port)   (消费者按来源各定义一组 P_*)
 // ----------------------------------------------------------------------------
 #define SRC_KIND_TS(...) FeatureDataType::TS
@@ -295,7 +295,7 @@ constexpr data::orders::ValidType valid_of(size_t lvl, Trigger flush) {
   X(Bar, bar, L_60min) \
   X(Bar, bar, L_1day)
 
-// 档间旁读: X(ns, side) —— ns 档的截面行可读 side 档任意层的列 (CS(side, lvl, src, ...) / NeutralRank 上下文);
+// 档间旁读: X(ns, side) —— ns 档的截面行可读 side 档任意层的列 (CS(side, level, src, ...) / NeutralRank 上下文);
 // 跨档跨层读一律 level_asof 投影 (读端 Source 同一份); side 档当日缺池 → 断言 (不等它, 不替它算)
 #define TIER_SIDES(X) X(lob, bar)
 

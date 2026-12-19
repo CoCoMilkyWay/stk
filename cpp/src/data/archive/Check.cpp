@@ -63,14 +63,14 @@ std::optional<Finding> probe(const std::string &path) {
   return Finding{Issue::Structure, path, "no YYYYMMDD/ entry"};
 }
 
-const char *format_name(Format f) {
+const char *fmt_name(Format f) {
   constexpr const char *kNames[] = {"rar", "7z", "zip", "unknown"};
   return kNames[static_cast<size_t>(f)];
 }
 
 } // namespace
 
-Format format_of(const std::string &path) {
+Format fmt_of(const std::string &path) {
   unsigned char h[6] = {};
   base::read_file_head(path.c_str(), h, sizeof(h));
   if (h[0] == 'R' && h[1] == 'a' && h[2] == 'r' && h[3] == '!')
@@ -124,11 +124,11 @@ Result check(const std::string &archive_dir, const ProgressCallback &progress) {
           naming(p, "expected " + m + "/" + m + "DD.rar");
           continue;
         }
-        const Format f = format_of(p.string());
+        const Format f = fmt_of(p.string());
         if (f == Format::Unknown)
           r.findings.push_back({Issue::Integrity, p.string(), "unknown format"});
         else if (container_ext || f != Format::Rar)
-          r.findings.push_back({Issue::Container, p.string(), std::string(format_name(f)) + " in " + ext});
+          r.findings.push_back({Issue::Container, p.string(), std::string(fmt_name(f)) + " in " + ext});
         else if (solid_rar4(p.string()))
           r.findings.push_back({Issue::Solid, p.string(), "solid RAR 4.x"});
         else

@@ -39,31 +39,31 @@ inline const char *phase_name(Phase p) {
 }
 
 // 外层计数的层 (多层作业: begin / publish 只管最内一层; 外层各自 at 报 "第 i / 共 n", n = 0 = 本作业无此层)
-enum class ProgLevel : uint8_t { Group,  // 一组 (因子 Search: 落 h 后模板相同的持有期)
-                                 Prep,   // 一步定参 (Search: 首块上定自由参数区间, 各步各走一趟首块; 与趟不同时)
-                                 Pass,   // 一趟 (Search: 一批候选走完全期)
-                                 Chunk,  // 一块 (块循环 run_job)
-                                 Read,   // 块内一趟读盘 (钉块: 标签侧 / 叶侧各自 begin)
-                                 Forest, // 块内一张森林 (森林批逐张评估, 各张评估各自 begin)
-                                 Count };
+enum class ProgressLevel : uint8_t { Group,  // 一组 (因子 Search: 落 h 后模板相同的持有期)
+                                     Prep,   // 一步定参 (Search: 首块上定自由参数区间, 各步各走一趟首块; 与趟不同时)
+                                     Pass,   // 一趟 (Search: 一批候选走完全期)
+                                     Chunk,  // 一块 (块循环 run_job)
+                                     Read,   // 块内一趟读盘 (钉块: 标签侧 / 叶侧各自 begin)
+                                     Forest, // 块内一张森林 (森林批逐张评估, 各张评估各自 begin)
+                                     Count };
 
 struct Progress {
   std::atomic<Phase> phase{Phase::Idle};
   std::atomic<size_t> done{0}, total{0};
   std::atomic<uint64_t> epoch{0};
-  std::array<std::atomic<uint32_t>, static_cast<size_t>(ProgLevel::Count)> at_i{}, at_n{}; // [层] 外层计数
+  std::array<std::atomic<uint32_t>, static_cast<size_t>(ProgressLevel::Count)> at_i{}, at_n{}; // [层] 外层计数
 
-  void at(ProgLevel l, size_t i, size_t n) {
+  void at(ProgressLevel l, size_t i, size_t n) {
     assert(i <= n);
     at_i[static_cast<size_t>(l)].store(static_cast<uint32_t>(i), std::memory_order_relaxed);
     at_n[static_cast<size_t>(l)].store(static_cast<uint32_t>(n), std::memory_order_relaxed);
   }
-  std::pair<uint32_t, uint32_t> at(ProgLevel l) const {
+  std::pair<uint32_t, uint32_t> at(ProgressLevel l) const {
     return {at_i[static_cast<size_t>(l)].load(std::memory_order_relaxed), at_n[static_cast<size_t>(l)].load(std::memory_order_relaxed)};
   }
   void clear_at() {
-    for (size_t l = 0; l < static_cast<size_t>(ProgLevel::Count); ++l)
-      at(static_cast<ProgLevel>(l), 0, 0);
+    for (size_t l = 0; l < static_cast<size_t>(ProgressLevel::Count); ++l)
+      at(static_cast<ProgressLevel>(l), 0, 0);
   }
 
   void begin(Phase p, size_t n = 0) {
@@ -109,16 +109,16 @@ struct Published : Progress {
 // PrefixPub — 单调前缀发布字 (流式 K 线): 数组按满容量预留后只 push_back → data() 稳定,
 // worker 写完一批 release pub (store), GUI acquire 读 pub (prefix) 只画前缀. 换代: 先零计数再置 gen (GUI 见到新 gen 时旧计数必已归零)
 struct PrefixPub {
-  // pub word: [gen:16][days:16][points:32]
-  static constexpr uint64_t pack(uint64_t gen, size_t days, size_t points) {
-    return ((gen & 0xFFFF) << 48) | (static_cast<uint64_t>(days & 0xFFFF) << 32) | static_cast<uint64_t>(points & 0xFFFFFFFF);
+  // pub word: [gen:16][days:16][pts:32]
+  static constexpr uint64_t pack(uint64_t gen, size_t days, size_t pts) {
+    return ((gen & 0xFFFF) << 48) | (static_cast<uint64_t>(days & 0xFFFF) << 32) | static_cast<uint64_t>(pts & 0xFFFFFFFF);
   }
-  void store(uint64_t gen, size_t days, size_t points) { pub.store(pack(gen, days, points), std::memory_order_release); }
+  void store(uint64_t gen, size_t days, size_t pts) { pub.store(pack(gen, days, pts), std::memory_order_release); }
 
   // GUI: 已发布前缀 (发布代 ≠ 请求代 → 未就绪, 计数归零: 数组正在重建)
   struct Prefix {
     bool ready = false;
-    size_t days = 0, points = 0;
+    size_t days = 0, pts = 0;
   };
   Prefix prefix(uint64_t gen) const {
     const uint64_t w = pub.load(std::memory_order_acquire);

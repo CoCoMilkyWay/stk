@@ -68,13 +68,13 @@ struct Models {
 };
 Models models(Backend b, const Net &net, const std::atomic<bool> &cancel);
 
-struct Options {
+struct Opt {
   Backend backend = Backend::Zhipu;
   Net net;
   std::string model;
-  bool operator==(const Options &) const = default;
+  bool operator==(const Opt &) const = default;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Options, backend, net, model)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Opt, backend, net, model)
 
 // 一次请求的对话 (system 之外): user / assistant 按序交替, 首末都是 user
 struct Turn {
@@ -128,14 +128,14 @@ public:
 };
 
 // 发一条 (阻塞到回复收齐): t = 完整对话 (首末都是 user); 连着的有状态对话只发 t 的末条
-Reply send(Link &link, const Options &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel);
+Reply send(Link &link, const Opt &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel);
 
 } // namespace agent::app::llm
 
 namespace agent::app {
 
 struct ChatReq {
-  llm::Options opt;
+  llm::Opt opt;
   std::shared_ptr<const std::string> system;
   llm::Turns turns;
   bool fresh = true; // 大脑没连着收到上一步: 新开一段对话

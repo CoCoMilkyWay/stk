@@ -16,12 +16,12 @@
 
 namespace kit::latex {
 
-namespace {
-
-std::wstring utf8ToWide(std::string_view s) {
+std::wstring utf8_to_wide(std::string_view s) {
   auto u16 = utf8::utf8to16(s);
   return {u16.begin(), u16.end()};
 }
+
+namespace {
 
 struct Key {
   const char *formula;
@@ -50,7 +50,7 @@ tex::TeXRender *get(const char *formula, float text_size) {
     s_initialized = true;
   }
 
-  const std::wstring wlatex = utf8ToWide(formula);
+  const std::wstring wlatex = utf8_to_wide(formula);
   tex::TeXRender *render = tex::LaTeX::parse(wlatex, 0, text_size, 5.0f, tex::green);
   s_cache[key] = render; // 解析失败 = nullptr, 也缓存 (不必每帧重试)
   return render;

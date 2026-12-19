@@ -25,7 +25,7 @@ struct TierFeed<lob::Tier> {
 
   // 源日历: 回测日历 ≤ 末个已编码日, 止于首个待编码日之前 (有归档未编码 ⇒ 数据将至, 不落默认张量;
   //   raw 缺口日 = 无源可编, 在轴内落默认张量)
-  static std::vector<base::Ymd> source_dates(const SourceCtx &src) {
+  static std::vector<base::Ymd> src_dates(const SourceCtx &src) {
     assert(src.asset.backtest.start == src.start_date && "回测日历与配置起点不符 (改配置后没重算覆盖?)");
     std::vector<base::Ymd> dates;
     for (const data::asset::Asset::BacktestDay &day : src.asset.backtest.days) {
@@ -136,7 +136,7 @@ struct TierFeed<lob::Tier> {
     // 重放工作区 (订单簿 + 解码器): 每 worker 一个 (非每资产). 簿状态全部日内瞬态 (每个 asset-day bind…unbind),
     // worker 内资产串行, 复用同一套页面 —— 跨资产 cache/TLB 常驻, 稳态零扩容;
     // per-asset 常驻簿的 ~3MB/资产地板 (价位数组 + 池块粒度 + 桶表) 由此消失.
-    // 容量按最忙资产奢侈预留 (见 data::orders::kLobOrderCapacity 注释). 解码结果在下一次 frame 前已被
+    // 容量按最忙资产奢侈预留 (见 data::orders::kLobOrderCap 注释). 解码结果在下一次 frame 前已被
     // run_frame 消费完, 零拷贝契约天然满足; 缓冲自动长到本 worker 最忙资产的单日条数后稳定 (零分配稳态).
     lob::book::Replay rp_;
     // 当天日文件的 fd, 换天才重建 (领养回填会切到旧日, 回来再切回)

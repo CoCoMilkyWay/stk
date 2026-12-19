@@ -82,13 +82,13 @@ inline int day_index(const std::vector<base::Ymd> &dates, const char *key, const
 }
 
 inline float rank_of_r16(uint16_t rx) { return rx == st::kRankNone ? NAN : static_cast<float>(rx) / st::kRankMax; }
-inline int grp_of_r16(uint16_t rx) { return rx == st::kRankNone ? -1 : st::grp_of(rx); }
+inline int group_of_r16(uint16_t rx) { return rx == st::kRankNone ? -1 : st::group_of(rx); }
 
 // ---- 统计公共件 (通用的矩 / 分位 / 秩 / 相关见 math/Stat.hpp) ----
-// 子截面分层: 格按 rx (math::ranks 的并列均秩, 0 起) 经 Stat 同一式 (r16_mid2 → grp_of) 分 20 组, 组收益只收全截面分组下真持有的格
+// 子截面分层: 格按 rx (math::ranks 的并列均秩, 0 起) 经 Stat 同一式 (r16_mid2 → group_of) 分 20 组, 组收益只收全截面分组下真持有的格
 //   (held; hy = 其做多收益, 续持取名义值, Stat 仓位感知); 组收益 = Σ hy / max(真持有只数, 子截面满仓 n / 20) (与 Stat【持仓口径】同式, 绝对;
-//   池基准 mkt / 满仓照录, 超额由 Sum::add 按契约 ret_as 读); ric 用全部格 (同 Row)
-inline bool approx_ranked(std::span<const double> rx, std::span<const double> hy, std::span<const double> ry, std::span<const uint8_t> held, double mkt, st::Row &w) {
+//   池基准 market / 满仓照录, 超额由 Sum::add 按契约 ret_as 读); ric 用全部格 (同 Row)
+inline bool approx_ranked(std::span<const double> rx, std::span<const double> hy, std::span<const double> ry, std::span<const uint8_t> held, double market, st::Row &w) {
   const size_t n = rx.size();
   assert(hy.size() == n && ry.size() == n && held.size() == n);
   if (n < static_cast<size_t>(kMinCs))
@@ -96,14 +96,14 @@ inline bool approx_ranked(std::span<const double> rx, std::span<const double> hy
   w = {};
   double s[kGroups] = {};
   for (size_t i = 0; i < n; ++i) {
-    const int k = st::grp_of(st::r16_mid2(std::llround(2.0 * rx[i]), static_cast<int>(n)));
+    const int k = st::group_of(st::r16_mid2(std::llround(2.0 * rx[i]), static_cast<int>(n)));
     if (held[i])
-      s[k] += hy[i], ++w.cnt[k];
+      s[k] += hy[i], ++w.n[k];
   }
   const double cap = static_cast<double>(n) / kGroups;
   for (int k = 0; k < kGroups; ++k)
-    w.grp[k] = static_cast<float>(s[k] / st::book_den(w.cnt[k], cap));
-  w.mkt = static_cast<float>(mkt), w.cap = static_cast<float>(cap);
+    w.group[k] = static_cast<float>(s[k] / st::book_den(w.n[k], cap));
+  w.market = static_cast<float>(market), w.cap = static_cast<float>(cap);
   w.ric = static_cast<float>(math::pearson(rx, ry));
   w.ok = 1;
   return true;
@@ -153,9 +153,9 @@ inline bool hm_shape(const std::string &s, size_t at = 0) {
   return s.size() >= at + 5 && s[at + 2] == ':' && std::isdigit(static_cast<unsigned char>(s[at])) && std::isdigit(static_cast<unsigned char>(s[at + 1])) &&
          std::isdigit(static_cast<unsigned char>(s[at + 3])) && std::isdigit(static_cast<unsigned char>(s[at + 4]));
 }
-inline bool rows_in(const char *key, const std::string &s, const std::vector<std::string> &clock, int cap, int &k0, int &k1, std::string &error) {
+inline bool rows_in(const char *key, const std::string &s, const std::vector<std::string> &clock, int cap, int &k0, int &k1, std::string &err) {
   if (s.size() != 11 || !hm_shape(s) || s[5] != '-' || !hm_shape(s, 6)) {
-    error = std::string(key) + ": 写成 HH:MM-HH:MM (如 10:00-10:30)";
+    err = std::string(key) + ": 写成 HH:MM-HH:MM (如 10:00-10:30)";
     return false;
   }
   const std::string a = s.substr(0, 5), b = s.substr(6, 5);
@@ -167,11 +167,11 @@ inline bool rows_in(const char *key, const std::string &s, const std::vector<std
   while (k1 < seg && clock[static_cast<size_t>(k1)] <= b)
     ++k1;
   if (k1 == k0) {
-    error = std::string(key) + ": " + s + " 里没有行 (本层行末时刻 " + clock.front() + ", " + clock[1] + " … " + clock.back() + ")";
+    err = std::string(key) + ": " + s + " 里没有行 (本层行末时刻 " + clock.front() + ", " + clock[1] + " … " + clock.back() + ")";
     return false;
   }
   if (cap > 0 && k1 - k0 > cap) {
-    error = std::string(key) + ": " + s + " 有 " + std::to_string(k1 - k0) + " 行, 至多 " + std::to_string(cap) + " 行; 收窄时段";
+    err = std::string(key) + ": " + s + " 有 " + std::to_string(k1 - k0) + " 行, 至多 " + std::to_string(cap) + " 行; 收窄时段";
     return false;
   }
   return true;
@@ -190,7 +190,7 @@ inline bool opens(int u, const ViewEnv &env) { return hold_on(env.ctx->hold, fac
 inline std::vector<double> groups_of(const st::Sum &b) {
   std::vector<double> g(kGroups);
   for (int k = 0; k < kGroups; ++k)
-    g[static_cast<size_t>(k)] = b.grp_of(k);
+    g[static_cast<size_t>(k)] = b.group_of(k);
   return g;
 }
 
@@ -202,7 +202,7 @@ using BarMask = uint16_t;
 inline constexpr BarMask bit(Bar b) { return static_cast<BarMask>(1u << static_cast<int>(b)); }
 inline constexpr BarMask kViewBars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose) | bit(LimUp) | bit(LimDn) | bit(Ind) | bit(Shares); // 观察读的全部 (开盘不读)
 
-struct Px {
+struct Price {
   struct Binding {
     const float *v = nullptr;
     const uint8_t *m = nullptr;
@@ -210,7 +210,7 @@ struct Px {
   } b[alpha::engine::kBars];
   int A = 0, seg = 1, open = 0;
 
-  Px(const alpha::engine::Block &blk, const alpha::engine::BCols &bc, BarMask mask, int open_) : A(blk.s.A), seg(blk.s.g.S), open(open_) {
+  Price(const alpha::engine::Block &blk, const alpha::engine::BCols &bc, BarMask mask, int open_) : A(blk.s.A), seg(blk.s.g.S), open(open_) {
     for (int i = 0; i < alpha::engine::kBars; ++i)
       if ((mask & (1u << i)) && bc.at[i].leaf != alpha::engine::kNoCol)
         if (const alpha::engine::Leaf *lf = blk.x.find(bc.at[i].leaf))
@@ -261,29 +261,29 @@ struct Mark {
   double chg = kNaN, pos = kNaN;
   void set(Tag t) { m |= 1u << static_cast<int>(t); }
 };
-inline Mark mark_of(const Px &px, int t, int a) {
-  const int seg = px.seg, k = t % seg, t0 = t - k;
+inline Mark mark_of(const Price &price, int t, int a) {
+  const int seg = price.seg, k = t % seg, t0 = t - k;
   Mark r;
-  const double c = px(Close, t, a);
-  r.chg = c / px.pre(t, a) - 1.0;
+  const double c = price(Close, t, a);
+  r.chg = c / price.pre(t, a) - 1.0;
   if (r.chg > 0.05)
     r.set(Tag::Up);
   if (r.chg < -0.05)
     r.set(Tag::Down);
-  if (seg > 1 && k < px.open)
+  if (seg > 1 && k < price.open)
     r.set(Tag::Open);
-  if (seg > 1 && k >= seg - part_rows(seg, px.open))
+  if (seg > 1 && k >= seg - part_rows(seg, price.open))
     r.set(Tag::Last);
-  if (c >= px(LimUp, t, a) * 0.995)
+  if (c >= price(LimUp, t, a) * 0.995)
     r.set(Tag::NearUp);
-  if (c <= px(LimDn, t, a) * 1.005)
+  if (c <= price(LimDn, t, a) * 1.005)
     r.set(Tag::NearDn);
   double hi = -INFINITY, lo = INFINITY, vs = 0.0;
   int vn = 0;
   for (int u = t0; u <= t; ++u) {
-    if (px.traded(u, a))
-      hi = std::fmax(hi, px(High, u, a)), lo = std::fmin(lo, px(Low, u, a));
-    if (const double v = px(Volume, u, a); u < t && v > 0.0)
+    if (price.traded(u, a))
+      hi = std::fmax(hi, price(High, u, a)), lo = std::fmin(lo, price(Low, u, a));
+    if (const double v = price(Volume, u, a); u < t && v > 0.0)
       vs += v, ++vn;
   }
   if (hi > lo && std::isfinite(c)) {
@@ -293,7 +293,7 @@ inline Mark mark_of(const Px &px, int t, int a) {
     if (r.pos <= 0.2)
       r.set(Tag::Low);
   }
-  if (vn >= 3 && vs > 0.0 && px(Volume, t, a) >= 3.0 * vs / vn)
+  if (vn >= 3 && vs > 0.0 && price(Volume, t, a) >= 3.0 * vs / vn)
     r.set(Tag::Surge);
   return r;
 }
@@ -303,9 +303,9 @@ inline Mark mark_of(const Px &px, int t, int a) {
 inline bool parse_concrete(const alpha::engine::FeatureTable &ft, const std::string &src, fx::Expr &e, std::string &err) {
   fx::FeatureLookup fl = ft.lookup();
   std::string missing;
-  fl.feat = [base = fl.feat, &missing](std::string_view code) {
-    const fx::FeatState s = base(code);
-    if (s == fx::FeatState::MISSING)
+  fl.feature = [base = fl.feature, &missing](std::string_view code) {
+    const fx::FeatureState s = base(code);
+    if (s == fx::FeatureState::Missing)
       missing = code;
     return s;
   };
@@ -323,7 +323,7 @@ inline bool parse_concrete(const alpha::engine::FeatureTable &ft, const std::str
 
 struct FactorSpec {
   fx::Expr e; // 具体式 (canon 含方向: 前导 '-' = 已整体取反)
-  st::Frame frame = st::Frame::CS;
+  st::Frame frame = st::Frame::Cs;
   std::string label;                  // 候选名或规范式
   std::string arg;                    // 原参数
   bool cand = false, wrapped = false; // 是候选名 / 裸子式自动套了 CsRank
@@ -374,18 +374,18 @@ inline std::string factor_line(const FactorSpec &f, const char *tail, bool origi
   return "因子 `" + f.e.canon + "` (" + (f.wrapped ? "裸子式, 自动套 CsRank; " : "根式; ") + (f.e.neg ? "整体取反; " : "按原样排序; ") + tail + ")";
 }
 
-struct FeatSpec {
+struct FeatureSpec {
   std::string raw;
   fx::Expr e;
   std::string err;
   int entry = -1; // 森林的纯表达式条目 (-1 = 解析失败没入森林)
 };
 
-inline bool resolve_feats(const std::vector<std::string> &xs, const ViewEnv &env, std::vector<FeatSpec> &out) {
+inline bool resolve_features(const std::vector<std::string> &xs, const ViewEnv &env, std::vector<FeatureSpec> &out) {
   const alpha::engine::FeatureTable &ft = *env.fsc.ft;
   bool any = false;
   for (const std::string &x : xs) {
-    FeatSpec f{.raw = x};
+    FeatureSpec f{.raw = x};
     if (parse_concrete(ft, x, f.e, f.err))
       f.err = f.e.neg ? "前导 - (整体取反) 只用于因子, 表达式按原值看" : env.opened.closed_err(ft, f.e);
     any |= f.err.empty();
@@ -449,13 +449,13 @@ struct ChunkView {
   const alpha::engine::Job &job;
   const alpha::engine::Block &blk;
   const alpha::engine::BCols &bm;
-  const std::vector<base::Ymd> &dates;             // stat_dates
-  int u0 = 0, t_lo = 0, t_hi = 0;                  // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
-  const uint16_t *rx = nullptr;                    // [blk.T][A] 已定向 (高 = 做多端)
-  std::span<const st::Row> rows;                   // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
-  std::span<const std::vector<HeldCell>> cells;    // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
-  std::span<const factor::check::Plane *> feat_pl; // 与 feats 对齐 (坏式或解析失败为 nullptr)
-  int w0 = 0, w1 = 0;                              // 日段的全局统计行 [w0, w1) (抽样步长按它定)
+  const std::vector<base::Ymd> &dates;                // stat_dates
+  int u0 = 0, t_lo = 0, t_hi = 0;                     // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
+  const uint16_t *rx = nullptr;                       // [blk.T][A] 已定向 (高 = 做多端)
+  std::span<const st::Row> rows;                      // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
+  std::span<const std::vector<HeldCell>> cells;       // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
+  std::span<const factor::check::Plane *> feature_pl; // 与 features 对齐 (坏式或解析失败为 nullptr)
+  int w0 = 0, w1 = 0;                                 // 日段的全局统计行 [w0, w1) (抽样步长按它定)
   int w_rows() const { return w1 - w0; }
 };
 
@@ -467,7 +467,7 @@ inline const HeldCell *held_cell(const std::vector<HeldCell> &cells, int a) {
 }
 
 // 一行的超额基准 = 池基准 (契约 Label::mk: 标签有效格的做多收益均值, 与因子无关); 有因子时行不 ok (rIC 不可算) = NaN
-inline float mkt_of(const ChunkView &cv, int t) {
+inline float market_of(const ChunkView &cv, int t) {
   const float mk = cv.blk.y.labels[0]->mk[static_cast<size_t>(t)];
   if (cv.rows.empty())
     return mk;
@@ -508,10 +508,10 @@ struct LookP : alpha::engine::ProbeBase {
 };
 using LookProbes = alpha::engine::Probes<LookP>;
 
-// 观察的根 (因子 fac / 表达式 feats) + 对需求的另加: K 线叶 bars / 前后带 front · back (日) / 每格宿主工作量 work (字节)
+// 观察的根 (因子 factor / 表达式 features) + 对需求的另加: K 线叶 bars / 前后带 front · back (日) / 每格宿主工作量 work (字节)
 struct StreamCfg {
-  const FactorSpec *fac = nullptr;
-  std::vector<FeatSpec> *feats = nullptr;
+  const FactorSpec *factor = nullptr;
+  std::vector<FeatureSpec> *features = nullptr;
   BarMask bars = 0;
   int front = 0, back = 0;
   double work = 0.0;
@@ -527,15 +527,15 @@ alpha::engine::Rc run_stream(const ViewEnv &env, alpha::engine::Lease &F, const 
   const alpha::engine::FeatureTable &ft = *env.fsc.ft;
   const alpha::engine::BCols &bm = ft.b;
   alpha::engine::Roots rs;
-  if (cfg.fac)
-    rs.add(ft, {cfg.fac->e.canon, cfg.fac->frame, st::Ret::Excess});
-  if (cfg.feats)
-    for (FeatSpec &f : *cfg.feats)
+  if (cfg.factor)
+    rs.add(ft, {cfg.factor->e.canon, cfg.factor->frame, st::Ret::Excess});
+  if (cfg.features)
+    for (FeatureSpec &f : *cfg.features)
       if (f.err.empty())
         f.entry = rs.add_plain(f.e);
   alpha::engine::ForestPass<LookProbes> p(env.fsc, rule::Holds::of({env.ctx->hold}), std::move(rs), [&](LookProbes &q) {
     LookP &lp = q.at<LookP>();
-    lp.want = cfg.fac->cells, lp.only = cfg.fac->only_end;
+    lp.want = cfg.factor->cells, lp.only = cfg.factor->only_end;
   });
   alpha::engine::Need n = p.need();
   for (int b = 0; b < alpha::engine::kBars; ++b)
@@ -553,15 +553,15 @@ alpha::engine::Rc run_stream(const ViewEnv &env, alpha::engine::Lease &F, const 
     return alpha::engine::Rc::Empty;
   assert(s_lo < s_hi && s_hi <= stat_dates.size());
 
-  const LookP *fp = cfg.fac ? &p.probes(0).at<LookP>() : nullptr;
+  const LookP *fp = cfg.factor ? &p.probes(0).at<LookP>() : nullptr;
   const auto tap = [&](const alpha::engine::Block &blk) {
-    std::vector<const factor::check::Plane *> feat_pl;
-    if (cfg.feats)
-      for (FeatSpec &f : *cfg.feats) {
+    std::vector<const factor::check::Plane *> feature_pl;
+    if (cfg.features)
+      for (FeatureSpec &f : *cfg.features) {
         if (f.entry >= 0)
           if (std::string why = p.why(f.entry, alpha::engine::Rc::Ok, job); !why.empty())
             f.err = std::move(why);
-        feat_pl.push_back(f.entry >= 0 && f.err.empty() ? p.plane(F, f.entry) : nullptr);
+        feature_pl.push_back(f.entry >= 0 && f.err.empty() ? p.plane(F, f.entry) : nullptr);
       }
     const st::Span &span = blk.s;
     const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
@@ -572,7 +572,7 @@ alpha::engine::Rc run_stream(const ViewEnv &env, alpha::engine::Lease &F, const 
     const std::span<const st::Row> rows = fp ? std::span<const st::Row>(fp->rows).subspan(static_cast<size_t>(c0), n_in) : std::span<const st::Row>{};
     const std::span<const std::vector<HeldCell>> cells =
         fp && fp->want ? std::span<const std::vector<HeldCell>>(fp->cells).subspan(static_cast<size_t>(c0), n_in) : std::span<const std::vector<HeldCell>>{};
-    chunk_fn(ChunkView{job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feat_pl, w0, w1});
+    chunk_fn(ChunkView{job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feature_pl, w0, w1});
   };
   const alpha::engine::Rc rc = alpha::engine::run_job(F, job, p, tap, alpha::engine::Days{s_lo, s_hi});
   if (rc == alpha::engine::Rc::Broken)
@@ -594,7 +594,7 @@ alpha::engine::Rc run_stream(const ViewEnv &env, alpha::engine::Lease &F, const 
 }
 
 // 块内逐格超额对数步长 = 本格对数步长 − 池等权基准一步的对数 (rule/Bench.hpp, 门控 = 池内 ∧ 当日至此已有成交; F.S.ex 全核并行; view 因子模式的对照与开仓前后)
-inline std::vector<float> block_excess_steps(base::exec::ForkJoin &ex, const alpha::engine::Block &blk, const Px &px, int u_blk0) {
+inline std::vector<float> block_excess_steps(base::exec::ForkJoin &ex, const alpha::engine::Block &blk, const Price &price, int u_blk0) {
   const int T = blk.s.T, A = blk.s.A, seg = blk.s.g.S;
   std::vector<float> e(static_cast<size_t>(T) * static_cast<size_t>(A));
   ex.rows(T, [&](int t0, int t1, int) {
@@ -604,8 +604,8 @@ inline std::vector<float> block_excess_steps(base::exec::ForkJoin &ex, const alp
       const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
       const int u = u_blk0 + t;
       for (int a = 0; a < A; ++a) {
-        const double c = px(Close, t, a);
-        const double b = t % seg == 0 ? (seg == 1 && u <= 0 ? kNaN : px.pre(t, a)) : px(Close, t - 1, a);
+        const double c = price(Close, t, a);
+        const double b = t % seg == 0 ? (seg == 1 && u <= 0 ? kNaN : price.pre(t, a)) : price(Close, t - 1, a);
         stp[static_cast<size_t>(a)] = c > 0.0 && b > 0.0 ? std::log(c / b) : kNaN;
         if (blk.y.gate[base + static_cast<size_t>(a)])
           m.add(c, b);

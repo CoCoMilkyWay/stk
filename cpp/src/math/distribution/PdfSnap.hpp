@@ -43,7 +43,7 @@ struct PdfSnap {
 };
 
 // 聚合 sketch 档位 (全局 / 聚合槽; 小面板 ~400px, 255 点 PDF 足够)
-inline constexpr size_t kAggKllCapacity = 512;
+inline constexpr size_t kAggKllCap = 512;
 inline constexpr size_t kAggKllResolution = 256;
 using AggPdf = PdfSnap<kAggKllResolution>;
 

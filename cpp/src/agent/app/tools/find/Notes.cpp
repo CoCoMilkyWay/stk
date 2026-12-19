@@ -35,20 +35,20 @@ ResPtr run_find_notes(const Call &c, Seat &s) {
   };
   std::vector<Group> gs;
   std::vector<const Note *> flat;
-  std::vector<size_t> grp; // [flat] 所在组
+  std::vector<size_t> group; // [flat] 所在组
   for (const NoteKind k : kVals<NoteKind>) {
     if (!kind.empty() && kind != def(k).id)
       continue;
     gs.push_back({k});
     const std::vector<Note> &v = s.notes.of(k);
     for (auto it = v.rbegin(); it != v.rend(); ++it)
-      flat.push_back(&*it), grp.push_back(gs.size() - 1);
+      flat.push_back(&*it), group.push_back(gs.size() - 1);
   }
   List ls(c, kind.empty() ? Mode::FindNotesList : Mode::FindNotesFull, "条", flat);
   if (ls.mt.hits.empty())
     return ls.nothing("还没有记录");
   for (const size_t i : ls.mt.hits)
-    if (Group &g = gs[grp[i]]; g.hit++ >= ls.skip && static_cast<int>(g.items.size()) < ls.n)
+    if (Group &g = gs[group[i]]; g.hit++ >= ls.skip && static_cast<int>(g.items.size()) < ls.n)
       g.items.push_back(flat[i]);
   std::string count, rest;
   for (const Group &g : gs) {

@@ -63,7 +63,7 @@ void tip_long(F &&text) { // 全文悬停时才成文
 void wrapped(const std::string &s);
 void wrapped(const ImVec4 &c, const std::string &s);
 void wrapped_dim(const std::string &s);
-void copy_button(const char *id, const std::string &s);
+void copy_btn(const char *id, const std::string &s);
 void box(const std::string &body, bool dim, float lines, bool tail);
 bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, const std::string &body, bool dim, float lines, bool tail);
 
@@ -119,9 +119,9 @@ bool edit_asked(agent::app::Asked &a);
 void heading(const std::string &s);                               // 节标题
 bool grid(const char *id, const std::vector<std::string> &heads); // 自适应高的表 (不滚; 末列不伸)
 void cell(const std::string &s);
-void cell_num(double v, const char *fmt, bool tint = false);                                        // tint: 正红负绿
-void cell_tint(const std::string &s, double tint);                                                  // 成文的格: tint 有限 = 按它的号着色 (正红负绿); 不可算 (base::kNa) 暗显
-void groups_plot(const char *id, const std::vector<double> &grp, float h, const char *unit = "bp"); // 20 组柱 G1 → G20 (收益按 bp 画)
+void cell_num(double v, const char *fmt, bool tint = false);                                          // tint: 正红负绿
+void cell_tint(const std::string &s, double tint);                                                    // 成文的格: tint 有限 = 按它的号着色 (正红负绿); 不可算 (base::kNa) 暗显
+void groups_plot(const char *id, const std::vector<double> &group, float h, const char *unit = "bp"); // 20 组柱 G1 → G20 (收益按 bp 画)
 void line_plot(const char *id, const std::vector<double> &ys, float h, const char *label, const std::vector<std::string> *ticks = nullptr);
 void index_ticks(const std::vector<std::string> &ticks); // 当前图 X1 = 点下标轴: 点 i 的刻度字 ticks[i], 均匀抽到约 8 个 (逐行图 / 逐日图同一写法)
 void hist_plot(const char *id, const std::vector<double> &hist, double lo, double hi, float h);

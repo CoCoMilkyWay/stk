@@ -79,7 +79,7 @@ struct TabEncodeState {
   DateTableView order_date_view;
 
   // 编码弹窗态
-  bool show_confirm_dialog = false;
+  bool show_confirm_dlg = false;
   bool show_progress_fullscreen = false;
   bool skip_file_check_ack = false; // 未通过 File Check 时的"风险自负"确认
 

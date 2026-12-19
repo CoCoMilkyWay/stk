@@ -54,13 +54,13 @@ __global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, S
   const rule::Hold hd = m.at.on(L.hd.k[hi], s.g);
   const int h = hd.h;
   const Label lb = L.l[hi];
-  const int t_beg = s.t_lo + tb * R, t_end = min(s.t_hi(), t_beg + R);
+  const int t_begin = s.t_lo + tb * R, t_end = min(s.t_hi(), t_begin + R);
   const uint16_t *rxc = rx + static_cast<size_t>(c) * s.n();
   Sum *dy = day + (static_cast<size_t>(c) * H + hi) * D;
 
   Sum::Head head;          // 当日: lane 0 攒头
   double gd = 0.0, cd = 0; // 当日: lane q < kGroups 攒组 q
-  for (int t = t_beg; t < t_end; ++t) {
+  for (int t = t_begin; t < t_end; ++t) {
     const size_t base = static_cast<size_t>(t) * A;
     const uint16_t *xr = rxc + base;
     const uint16_t *xl = t >= h ? xr - static_cast<size_t>(h) * A : nullptr;
@@ -73,20 +73,20 @@ __global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, S
         ric[static_cast<size_t>(hi) * s.T + t] = r.ok ? r.ric : __int_as_float(0x7fc00000);
     }
     if (r.ok) {
-      float gq = 0.f; // lane q 取 grp[q] / cnt[q] (编译期展开的 select, Row 留在寄存器)
+      float gq = 0.f; // lane q 取 group[q] / n_held[q] (编译期展开的 select, Row 留在寄存器)
       unsigned cq = 0;
 #pragma unroll
       for (int q = 0; q < kGroups; ++q)
         if (q == lane)
-          gq = r.grp[q], cq = r.cnt[q];
-      gd += static_cast<float>(factor::stat::ret_as(gq, cq, r.mkt, r.cap, ret)), cd += cq;
+          gq = r.group[q], cq = r.n[q];
+      gd += static_cast<float>(factor::stat::ret_as(gq, cq, r.market, r.cap, ret)), cd += cq;
     }
     if ((t - s.t_lo + 1) % S == 0) { // 日末: 落当日 (每字段恰由一个 lane 写)
       Sum &o = dy[(t - s.t_lo) / S];
       if (lane == 0)
         o.h = head;
       if (lane < kGroups)
-        o.grp[lane] = gd, o.cnt[lane] = cd;
+        o.group[lane] = gd, o.n_held[lane] = cd;
       head = Sum::Head{}, gd = 0.0, cd = 0.0;
     }
   }

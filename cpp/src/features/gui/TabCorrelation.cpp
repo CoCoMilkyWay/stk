@@ -54,11 +54,11 @@ std::vector<int> cluster_order(const std::vector<float> &rho, size_t n) {
       sum[i * total + j] = (i == j) ? 0.0 : (r == r ? std::fabs(r) : 0.0);
     }
 
-  std::vector<size_t> sz(total, 0);
+  std::vector<size_t> size(total, 0);
   std::vector<std::array<size_t, 2>> kids(total, {0, 0});
   std::vector<char> active(total, 0), leaf(total, 0);
   for (size_t i = 0; i < n; ++i) {
-    sz[i] = 1;
+    size[i] = 1;
     active[i] = 1;
     leaf[i] = 1;
   }
@@ -71,16 +71,16 @@ std::vector<int> cluster_order(const std::vector<float> &rho, size_t n) {
       for (size_t b = a + 1; b < nid; ++b) {
         if (!active[b])
           continue;
-        const double avg = sum[a * total + b] / static_cast<double>(sz[a] * sz[b]);
-        if (avg > best) { // 平局取先遇到的对 (下标序) → 确定性
-          best = avg;
+        const double mean = sum[a * total + b] / static_cast<double>(size[a] * size[b]);
+        if (mean > best) { // 平局取先遇到的对 (下标序) → 确定性
+          best = mean;
           ba = a;
           bb = b;
         }
       }
     }
     kids[nid] = {ba, bb};
-    sz[nid] = sz[ba] + sz[bb];
+    size[nid] = size[ba] + size[bb];
     for (size_t c = 0; c < nid; ++c) {
       if (!active[c])
         continue;
@@ -141,7 +141,7 @@ void rebuild_disp(const app::Correlation &corr, const app::CorrelationLag *lag, 
         continue; // 已是 0
       }
       const float a = std::fabs(v);
-      if (a < ui.threshold)
+      if (a < ui.thr)
         continue;
       ui.disp[r * n + c] = lag ? static_cast<float>(lag->snap.lag_best[i * n + j])
                                : (ui.abs_mode ? a : v);
@@ -160,7 +160,7 @@ uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag *lag, 
   k = k * 1099511628211ull + static_cast<uint64_t>(ui.order_mode);
   k = k * 1099511628211ull + ui.cluster_epoch;
   k = k * 1099511628211ull + static_cast<uint64_t>(ui.abs_mode);
-  k = k * 1099511628211ull + static_cast<uint64_t>(ui.threshold * 1000.0f);
+  k = k * 1099511628211ull + static_cast<uint64_t>(ui.thr * 1000.0f);
   k = k * 1099511628211ull + static_cast<uint64_t>(ui.lag_mode);
   k = k * 1099511628211ull + (lag ? lag->epoch.load(std::memory_order_acquire) : 0);
   return k;
@@ -258,10 +258,10 @@ void render_pair_panel(state::SharedData &data, const app::Correlation &corr, co
 // Main Render
 // ============================================================================
 
-void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationLagService &lag_svc, app::CorrelationPairService &pair_svc,
+void render_tab_correlation(app::CorrelationService &corr_service, app::CorrelationLagService &lag_service, app::CorrelationPairService &pair_service,
                             state::SharedData &data, const app::Preview &pv, TabCorrelationState &ui) {
-  const app::Correlation &corr = corr_svc.target;
-  const app::CorrelationLag &lag_target = lag_svc.target;
+  const app::Correlation &corr = corr_service.target;
+  const app::CorrelationLag &lag_target = lag_service.target;
 
   // ---- 列集: 选中 ≥ 2 列 (跨库跨层) = 选中; 否则跟随 Table 页当前 (库, 层) 的过滤行集. 变了就重算 ----
   static std::vector<ColRef> cols; // GUI 单线程, 帧内复用
@@ -279,21 +279,21 @@ void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationL
     ui.req_cols = cols;
     ui.sel_i = ui.sel_j = -1;
     ui.cluster_n = 0; // 列集变了, 旧聚类序作废
-    corr_svc.request_compute(data, cols);
+    corr_service.request_compute(data, cols);
   }
   // lag 图跟同一列集, 但只在勾选时算 (重); 勾着且请求快照过期 → 提交
   if (ui.lag_mode && ui.lag_req_cols != cols) {
     ui.lag_req_cols = cols;
-    lag_svc.request_compute(data, cols);
+    lag_service.request_compute(data, cols);
   }
 
   // ---- 1. 状态行 ----
   const bool building = corr.busy();
   const int action = render_stream_control(corr, true, "天");
   if (action > 0)
-    corr_svc.request_compute(data, cols);
+    corr_service.request_compute(data, cols);
   else if (action < 0)
-    corr_svc.request_cancel();
+    corr_service.request_cancel();
 
   std::lock_guard<std::mutex> lock(corr.mutex);
   const size_t n = corr.spec.n();
@@ -318,13 +318,13 @@ void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationL
              "• 关掉: 带符号 (红正蓝负)");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(kit::em(10.0f));
-  ImGui::SliderFloat("阈值", &ui.threshold, 0.0f, 0.95f, "%.2f");
+  ImGui::SliderFloat("阈值", &ui.thr, 0.0f, 0.95f, "%.2f");
   if (ImGui::IsItemHovered())
     kit::tip("|rho| 低于此值的格子按 0 画\n"
              "• 压掉噪声, 露出块结构");
   ImGui::SameLine();
   constexpr const char *kOrders[] = {"表格序", "聚类序"}, *kOrderTips[] = {"表格序\n• 与 Table 页同序, 便于对照", "聚类序\n• 按 1-|rho| 做平均链接聚类重排\n• 热图出块对角"};
-  kit::button_bar(kOrders, ui.order_mode, kOrderTips);
+  kit::btn_bar(kOrders, ui.order_mode, kOrderTips);
   if (ui.order_mode == 1) {
     // 自动聚类: 边长变了立刻算; 构建中基于早期快照先画 (不跟着每天发布重算 O(n³)),
     // Done 后按终版补算一次
@@ -343,7 +343,7 @@ void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationL
   ImGui::SameLine();
   if (ImGui::Checkbox("Lag 图", &ui.lag_mode)) {
     if (!ui.lag_mode) {
-      lag_svc.request_cancel(); // 关掉即止损; 快照失效, 再勾时重新提交
+      lag_service.request_cancel(); // 关掉即止损; 快照失效, 再勾时重新提交
       ui.lag_req_cols.reset();
     } else if (lag_matches(lag_target, corr) &&
                lag_target.phase.load(std::memory_order_acquire) == base::Phase::Done) {
@@ -424,10 +424,10 @@ void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationL
       ImPlot::SetupAxisFormat(ImAxis_X1, fmt_x);
       ImPlot::SetupAxisFormat(ImAxis_Y1, fmt_y, &n_int);
       // 下三角逐行画 (第 r 行 r+1 格): PlotHeatmap 无逐格透明度, 整块画会把上三角镜像也涂上
-      char lbl[16];
+      char label[16];
       for (size_t r = 0; r < n; ++r) {
-        std::snprintf(lbl, sizeof lbl, "##r%zu", r);
-        ImPlot::PlotHeatmap(lbl, ui.disp.data() + r * n, 1, (int)(r + 1), scale_lo, scale_hi,
+        std::snprintf(label, sizeof label, "##r%zu", r);
+        ImPlot::PlotHeatmap(label, ui.disp.data() + r * n, 1, (int)(r + 1), scale_lo, scale_hi,
                             nullptr, ImPlotPoint(0, (double)(n - r - 1)),
                             ImPlotPoint((double)(r + 1), (double)(n - r)));
       }
@@ -462,7 +462,7 @@ void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationL
             ui.sel_i = (int)i;
             ui.sel_j = (int)j;
             if (i != j)
-              pair_svc.request_compute(data, corr.spec.main, corr.spec.level(), corr.spec.col(i), corr.spec.col(j));
+              pair_service.request_compute(data, corr.spec.main, corr.spec.level(), corr.spec.col(i), corr.spec.col(j));
           }
         }
       }
@@ -477,11 +477,11 @@ void render_tab_correlation(app::CorrelationService &corr_svc, app::CorrelationL
 
   ImGui::SameLine();
   kit::begin_panel("##corr_pair", kit::Tone::Mid, ImVec2(0, 0));
-  render_pair_panel(data, corr, pair_svc.target, lag, ui);
+  render_pair_panel(data, corr, pair_service.target, lag, ui);
   kit::end_panel();
 }
 
-void invalidate_correlation_requests(TabCorrelationState &ui) {
+void invalidate_correlation_reqs(TabCorrelationState &ui) {
   ui.req_cols.reset();
   ui.lag_req_cols.reset();
 }

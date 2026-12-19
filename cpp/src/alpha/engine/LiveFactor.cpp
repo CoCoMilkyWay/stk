@@ -30,11 +30,11 @@ std::string leaf_why(const FeatureTable &ft, const factor::expr::Expr &e) {
   for (const factor::expr::Node &n : e.nodes) {
     if (n.op >= 0)
       continue;
-    const FeatCol &c = *ft.x.find(n.feat);
+    const FeatureCol &c = *ft.x.find(n.feature);
     if (c.target)
-      return "N 元回归要标签 (目标叶 " + n.feat + "), 盘中不可算";
+      return "N 元回归要标签 (目标叶 " + n.feature + "), 盘中不可算";
     if (c.tier != features::TierId::Bar)
-      return "叶 " + n.feat + " 在 Lob 库 (实盘无逐笔)";
+      return "叶 " + n.feature + " 在 Lob 库 (实盘无逐笔)";
   }
   return {};
 }
@@ -44,7 +44,7 @@ struct LiveDay {
   const features::intraday::Bar &bar;
   const features::store::ReadPlan &plan;
   size_t i;
-  const features::feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
+  const features::FeatureFloat *row(size_t si, size_t k, size_t r, bool prev) const {
     const features::store::Source &s = plan.srcs[si];
     return bar.col(s.level, r, s.cs.io[k], prev ? i - 1 : i);
   }
@@ -58,14 +58,14 @@ features::store::ReadPlan plan_of(const features::Feature &feature, const Featur
     cols.push_back(ft.x.leaves[id].ref(pool));
   cols.push_back(ft.y.ts.ref(pool));
   cols.push_back(ft.y.cs.ref(pool));
-  return features::store::read_plan(feature, factor_level(ft.lv).lvl, features::store::Rows::AsOf, /*carry=*/true, std::move(cols));
+  return features::store::read_plan(feature, factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols));
 }
 
 } // namespace
 
 // 一层一张森林 (见头文件)
 struct LivePool::Layer {
-  size_t lvl, A, seg;
+  size_t level, A, seg;
   size_t base; // 本层首根的池根号
   Roots roots;
   Forest f;
@@ -82,7 +82,7 @@ struct LivePool::Layer {
   uint64_t replays; // 今日段装的是 intraday::Bar 哪一代重放
 
   Layer(const features::Feature &feature, const FeatureTable &ft, const features::intraday::Bar &bar, size_t base, Roots rs)
-      : lvl(factor_level(ft.lv).lvl), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
+      : level(factor_level(ft.lv).level), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
         plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
         W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
         x(f.leaves.size()), replays(bar.replays()) {
@@ -129,8 +129,8 @@ struct LivePool::Layer {
     for (size_t d = 0; d < W; ++d) {
       const size_t i = N - W + d;
       if (i >= n) {
-        const LiveDay temp{bar, plan, i - n + 1};
-        fill(d, 0, seg, at.of(temp));
+        const LiveDay tmp{bar, plan, i - n + 1};
+        fill(d, 0, seg, at.of(tmp));
         continue;
       }
       const features::store::Day day{lib.dates[i], i > 0 ? lib.dates[i - 1] : 0, bit, i > 0 ? bit : features::LibMask{0}};
@@ -203,7 +203,7 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
   rs.reserve(static_cast<int>(A));
   for (const std::unique_ptr<Layer> &lp : layers_) {
     Layer &L = *lp;
-    const size_t r1 = bar_.closed(L.lvl);
+    const size_t r1 = bar_.closed(L.level);
     if (L.replays != bar_.replays()) { // 重放: 今日段整日重装 (本层今日尚无收行 = 无可重装, 平面不变)
       L.replays = bar_.replays();
       if (r1 > 0)

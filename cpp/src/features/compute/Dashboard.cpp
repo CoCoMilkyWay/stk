@@ -93,10 +93,10 @@ void Dashboard::sample() {
       hist_work_[c * kWindow + slot] = o.work;
       hist_idle_[c * kWindow + slot] = idle;
       // 干完活线程已退出的核 idle 不再累计, busy 会假读成 1: 由各段完成天数另行判
-      if (g == static_cast<size_t>(Stage::TS))
+      if (g == static_cast<size_t>(Stage::Ts))
         o.frontier = frontier[k];
-      const size_t days = g == static_cast<size_t>(Stage::Prefetch) ? pf_days : g == static_cast<size_t>(Stage::TS) ? o.frontier
-                                                                            : g == static_cast<size_t>(Stage::CS)   ? cs_days
+      const size_t days = g == static_cast<size_t>(Stage::Prefetch) ? pf_days : g == static_cast<size_t>(Stage::Ts) ? o.frontier
+                                                                            : g == static_cast<size_t>(Stage::Cs)   ? cs_days
                                                                                                                     : io_days;
       o.done = days >= total;
       st.work += o.work;
@@ -119,12 +119,12 @@ void Dashboard::sample() {
   const auto date_of = [&](size_t days) { return days > 0 ? dates_[std::min(days, total) - 1] : base::Ymd{0}; };
   v.stages[static_cast<size_t>(Stage::Prefetch)].days = pf_days;
   v.stages[static_cast<size_t>(Stage::Prefetch)].date = date_of(pf_days);
-  v.stages[static_cast<size_t>(Stage::TS)].days = lag;
-  v.stages[static_cast<size_t>(Stage::TS)].date = date_of(lead);
-  v.stages[static_cast<size_t>(Stage::CS)].days = cs_days;
-  v.stages[static_cast<size_t>(Stage::CS)].date = date_of(cs_days);
-  v.stages[static_cast<size_t>(Stage::IO)].days = io_days;
-  v.stages[static_cast<size_t>(Stage::IO)].date = date_of(io_days);
+  v.stages[static_cast<size_t>(Stage::Ts)].days = lag;
+  v.stages[static_cast<size_t>(Stage::Ts)].date = date_of(lead);
+  v.stages[static_cast<size_t>(Stage::Cs)].days = cs_days;
+  v.stages[static_cast<size_t>(Stage::Cs)].date = date_of(cs_days);
+  v.stages[static_cast<size_t>(Stage::Io)].days = io_days;
+  v.stages[static_cast<size_t>(Stage::Io)].date = date_of(io_days);
 
   v.unit = unit_;
   v.total = total;
@@ -132,7 +132,7 @@ void Dashboard::sample() {
   v.ring_used = lead > io_days ? lead - io_days : 0; // io_days 先于 frontier 采样
   v.ring_slots = store_.query_slots();
   v.elapsed = static_cast<double>(now_ms) / 1000.0;
-  v.day_avg = io_days > 0 ? v.elapsed / static_cast<double>(io_days) : 0.0;
+  v.day_mean = io_days > 0 ? v.elapsed / static_cast<double>(io_days) : 0.0;
 
   if (first_io_ms_ < 0 && io_days > 0) {
     first_io_ms_ = now_ms;

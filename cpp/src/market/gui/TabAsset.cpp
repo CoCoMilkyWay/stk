@@ -130,7 +130,7 @@ Row make_row(const data::asset::Asset &asset, const data::asset::StockInfos &sto
 
 // 文本 (只排序, 左对齐) / 分类 (饼图, 左对齐) / 数值 (分布 + 排名, 右对齐) / 走势 (格内迷你图, 画到才算; 不排序, 无截面分析)
 enum class Kind { Text,
-                  Category,
+                  Cat,
                   Number,
                   Spark };
 // 一列: num = 排序 / 名次 / 统计同一个键 (数值升序; NaN = 无可比值, 排序恒末, 不铺底色); 无 num = 按格文本排;
@@ -141,7 +141,7 @@ struct Column {
   int good;
   const char *fmt;                             // Number 的默认格式
   double (*num)(const Row &);                  // 键
-  std::string_view (*text)(const Row &);       // Text / Category 的文本 ("-" = 无)
+  std::string_view (*text)(const Row &);       // Text / Cat 的文本 ("-" = 无)
   kit::NumCell (*cell)(const Row &, double v); // 格文本 (v = num); 空 = Number 按 fmt, 其余按 text
   void (*hover)(const Row &);                  // 悬停格的补充; 空 = 无
   bool part = false;                           // 行情列 (SheetGrid::part): 只读近况 (随快照 / 价格库发布重填)
@@ -200,7 +200,7 @@ const Column kCols[] = {
 
     {{"板块", "板块 = 交易所.板块\n"
               "• 主 / 科 / 创 / 北 = 主板 / 科创板 / 创业板 / 北交所"},
-     Kind::Category,
+     Kind::Cat,
      0,
      nullptr,
      [](const Row &r) { return static_cast<double>(rule::board_of(r.a.asset_code)); },
@@ -243,7 +243,7 @@ const Column kCols[] = {
      true},
 
     {{"行业", "行业 = 申万一级行业"},
-     Kind::Category,
+     Kind::Cat,
      0,
      nullptr,
      nullptr,
@@ -331,7 +331,7 @@ const Column kCols[] = {
      nullptr},
 
     {{"ST", "ST = 风险警示 (*ST = 退市风险警示)"},
-     Kind::Category,
+     Kind::Cat,
      0,
      nullptr,
      [](const Row &r) { return static_cast<double>(st_level(r.info)); },
@@ -344,7 +344,7 @@ const Column kCols[] = {
      nullptr},
 
     {{"退市", ""},
-     Kind::Category,
+     Kind::Cat,
      0,
      nullptr,
      [](const Row &r) { return r.info && r.info->out_date ? 1.0 : 0.0; },
@@ -529,7 +529,7 @@ void filter_bar(TabAssetState &state, const std::vector<data::asset::Item> &asse
              "• 估值越便宜越绿, 股息 / 总市值 / 在市越大越绿");
 
   ImGui::SameLine();
-  if (kit::toggle_button("右栏", state.show_right_panel))
+  if (kit::toggle_btn("右栏", state.show_right_panel))
     state.show_right_panel = !state.show_right_panel;
 }
 
@@ -628,20 +628,20 @@ std::map<std::string, std::vector<T>> by_board(const std::vector<std::string> &c
   return by;
 }
 // 一类的只数
-struct CategoryCount {
+struct CatCount {
   std::string label;
   size_t count = 0;
 };
 // 各类只数, 多 → 少
-std::vector<CategoryCount> counts_of(const std::vector<std::string> &cs) {
+std::vector<CatCount> counts_of(const std::vector<std::string> &cs) {
   std::map<std::string, size_t> by;
   for (const std::string &c : cs)
     if (counted(c))
       ++by[c];
-  std::vector<CategoryCount> o;
+  std::vector<CatCount> o;
   for (const auto &[label, count] : by)
     o.push_back({label, count});
-  std::ranges::stable_sort(o, std::greater{}, &CategoryCount::count);
+  std::ranges::stable_sort(o, std::greater{}, &CatCount::count);
   return o;
 }
 
@@ -755,38 +755,38 @@ void numeric_analysis(const data::asset::Asset &asset_data, const data::asset::S
 }
 
 // 饼图: 各类的只数
-void pie(const char *id, const std::vector<CategoryCount> &cs, float height, double radius) {
+void pie(const char *id, const std::vector<CatCount> &cs, float height, double radius) {
   if (cs.empty() || !ImPlot::BeginPlot(id, ImVec2(-1, height)))
     return;
   std::vector<const char *> labels;
   std::vector<float> counts;
-  for (const CategoryCount &c : cs)
+  for (const CatCount &c : cs)
     labels.push_back(c.label.c_str()), counts.push_back(static_cast<float>(c.count));
   ImPlot::PlotPieChart(labels.data(), counts.data(), static_cast<int>(counts.size()), 0.5, 0.5, radius);
   ImPlot::EndPlot();
 }
 
 // 分类列的截面分析: 全体饼图 + 分板块饼图 (两列). 行 = 表格的视图
-void category_analysis(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, const TabAssetState &asset_state, const Frame &quotes, const Column &col) {
-  std::vector<std::string> categories, codes;
+void cat_analysis(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, const TabAssetState &asset_state, const Frame &quotes, const Column &col) {
+  std::vector<std::string> cats, codes;
   for (const size_t id : asset_state.cells.val().ids) {
     const Row r = make_row(asset_data, stock_info, quotes, id);
-    categories.emplace_back(col.text(r));
+    cats.emplace_back(col.text(r));
     codes.push_back(r.a.asset_code);
   }
-  if (categories.empty()) {
+  if (cats.empty()) {
     ImGui::TextDisabled("无有效数据");
     return;
   }
 
   kit::section("全体");
-  pie("##OverallPie", counts_of(categories), kit::em(15.5f), 0.4);
+  pie("##OverallPie", counts_of(cats), kit::em(15.5f), 0.4);
 
   kit::section("分板块");
   constexpr int kPerRow = 2;
   const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / kPerRow;
   size_t i = 0;
-  for (const auto &[board, cs] : by_board(codes, categories)) {
+  for (const auto &[board, cs] : by_board(codes, cats)) {
     if (i % kPerRow != 0)
       ImGui::SameLine();
     begin_panel(("BoardPie_" + std::to_string(i++)).c_str(), kit::Tone::Light, ImVec2(w, kit::em(14.0f)));
@@ -812,8 +812,8 @@ void cross_section(const data::asset::Asset &asset_data, const data::asset::Stoc
   case Kind::Text:
     ImGui::TextDisabled("文本列, 无截面分析.");
     break;
-  case Kind::Category:
-    category_analysis(asset_data, stock_info, asset_state, quotes, col);
+  case Kind::Cat:
+    cat_analysis(asset_data, stock_info, asset_state, quotes, col);
     break;
   case Kind::Number:
     numeric_analysis(asset_data, stock_info, asset_state, quotes, col);

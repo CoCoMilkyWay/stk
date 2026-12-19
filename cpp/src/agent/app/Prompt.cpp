@@ -253,7 +253,7 @@ std::string doing_text(const Act &a, double frac) {
   return def(a.call.tool).lab() && frac > 0.0 ? "执行中" + pct : std::string("执行中");
 }
 
-std::string result_text(const Act &a, int step) {
+std::string res_text(const Act &a, int step) {
   std::string s = "## " + call_title(a, step) + "\n\n" + a.out.text;
   if (!s.ends_with('\n'))
     s += '\n';
@@ -330,11 +330,11 @@ std::string test_msg(bool ask, const std::string &remark) {
                           {"ask", ask ? "ask_human 也要测: 问 1 道题 (例: 先测哪类工具), 研究员答完再接着测" : "本会话没有 ask_human, 不测它"}});
 }
 
-std::string result_msg(const Act &a, int step, bool test, const std::string &left) {
-  return fill(Msg::Result, {{"result", result_text(a, step)}, {"next", next_step(a, test, left)}});
+std::string res_msg(const Act &a, int step, bool test, const std::string &left) {
+  return fill(Msg::Result, {{"result", res_text(a, step)}, {"next", next_step(a, test, left)}});
 }
 
-std::string retry_msg(const std::string &error, int step) { return fill(Msg::Retry, {{"step", step_tag(step)}, {"errors", "- " + text::join(text::lines(error), "\n- ")}}); }
+std::string retry_msg(const std::string &err, int step) { return fill(Msg::Retry, {{"step", step_tag(step)}, {"errors", "- " + text::join(text::lines(err), "\n- ")}}); }
 
 std::string memo_text(const std::string &memo) {
   return "\n# 研究员插话\n\n" + memo + "\n\n这是研究员在会话中途给的意见: 与上文的做法冲突处以它为准, 调用协议照旧.\n";

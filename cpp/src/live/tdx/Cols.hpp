@@ -115,11 +115,11 @@ constexpr Col<M, As, sizeof...(I)> col(const char *field, I... at) {
   return {field, {static_cast<int>(at)...}};
 }
 
-// 功能 func 的应答 (各行各列) → 行: 布局按功能号认 (kFuncs), 列声明逐列转型, 行级校验
+// 功能 fn 的应答 (各行各列) → 行: 布局按功能号认 (kFuncs), 列声明逐列转型, 行级校验
 template <class S>
-std::vector<typename S::Row> parse(int func, int cols_n, const std::vector<Cells> &cells) {
-  const auto it = std::find(S::kFuncs.begin(), S::kFuncs.end(), func);
-  need(it != S::kFuncs.end(), "%s不由功能 %d 应答", S::kName, func);
+std::vector<typename S::Row> parse(int fn, int cols_n, const std::vector<Cells> &cells) {
+  const auto it = std::find(S::kFuncs.begin(), S::kFuncs.end(), fn);
+  need(it != S::kFuncs.end(), "%s不由功能 %d 应答", S::kName, fn);
   const size_t view = static_cast<size_t>(it - S::kFuncs.begin());
   std::vector<typename S::Row> rows;
   rows.reserve(cells.size());

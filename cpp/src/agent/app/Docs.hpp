@@ -81,11 +81,11 @@ std::string period_cn(const std::string &p);         // 周期的中文名
 std::string value_cn(const std::string &v);          // 价值的中文名 (高 / 中 / 低)
 std::string direction_cn(const std::string &d);      // 因子方向的中文名 (正 / 负 / 非单调 / —)
 std::string universe_cn(const std::string &u);       // 股票池的中文名
-std::string source_cn(const std::string &s);         // 数据来源的中文名
+std::string src_cn(const std::string &s);            // 数据来源的中文名
 std::string freq_cn(const std::string &f);           // 数据频率的中文名
 std::string stats_of(const std::array<double, 4> &s);
 int value_rank(const std::string &v);
-std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string &error);
+std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string &err);
 
 } // namespace docs
 } // namespace agent::app

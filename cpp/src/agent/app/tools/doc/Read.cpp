@@ -29,7 +29,7 @@ std::string setup_field(const Doc &d, const char *key) {
     if (!v.contains("setup") || !v["setup"].contains(key))
       continue;
     const nlohmann::json &s = v["setup"][key];
-    return std::string(key) == "data" ? strs_of(s.at("source"), source_cn) + " (" + freq_cn(s.at("freq").get<std::string>()) + ")" : strs_of(s, universe_cn);
+    return std::string(key) == "data" ? strs_of(s.at("source"), src_cn) + " (" + freq_cn(s.at("freq").get<std::string>()) + ")" : strs_of(s, universe_cn);
   }
   return "—";
 }
@@ -55,10 +55,10 @@ std::string sec_title(const docs::Text &t, size_t k) {
 
 ResPtr run_doc_read(const Call &c, Bay &) {
   const Lib &L = lib();
-  std::string error;
-  const std::optional<size_t> di = doc_index(L, c.str("id"), error);
+  std::string err;
+  const std::optional<size_t> di = doc_index(L, c.str("id"), err);
   if (!di)
-    return fail("id: " + error, "没有研报 " + c.str("id"));
+    return fail("id: " + err, "没有研报 " + c.str("id"));
   const docs::Doc &d = L.docs[*di];
   const std::string part = c.str("part");
   const size_t sec = static_cast<size_t>(c.num("sec")), skip = static_cast<size_t>(c.num("skip"));

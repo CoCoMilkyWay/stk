@@ -61,7 +61,7 @@ int depth_percent_formatter(double value, char *buff, int size, void *user_data)
 
 // 选中特征列 (跨库跨层): 多选集合 (ColRef 序) 中不细于图网格 min_level 的列, 截断 MAX_FEATURES.
 // 各列读自己的库, 资产不在该库轴 / 该库缺这天 = 无点
-std::vector<ColRef> collect_feats(const Feature::Selection &sel, size_t min_level) {
+std::vector<ColRef> collect_features(const Feature::Selection &sel, size_t min_level) {
   std::vector<ColRef> v;
   for (const ColRef &c : sel.picked) {
     if (v.size() >= app::orderflow::kMaxFeatures)
@@ -73,17 +73,17 @@ std::vector<ColRef> collect_feats(const Feature::Selection &sel, size_t min_leve
 }
 
 // 一条 overlay 线的有效 Cat2 + 预览抽样全局值域 (与 FEATURE 表同口径; 无预览 = "?", val_min > val_max)
-struct FeatCat {
+struct FeatureCat {
   const char *cat2 = "?";
   float val_min = 1.0f, val_max = 0.0f;
 };
-// cols → [i] FeatCat (短锁读 preview cells)
-void collect_feat_cats(const Feature &feature, const app::Preview &pv, const std::vector<ColRef> &cols, std::vector<FeatCat> &out) {
+// cols → [i] FeatureCat (短锁读 preview cells)
+void collect_feature_cats(const Feature &feature, const app::Preview &pv, const std::vector<ColRef> &cols, std::vector<FeatureCat> &out) {
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   out.resize(cols.size());
   for (size_t i = 0; i < cols.size(); ++i) {
     const app::Preview::Cell &cell = pv.cell(cols[i]);
-    out[i] = FeatCat{effective_cat2(feature.meta(cols[i]), cell), cell.integrity.val_min, cell.integrity.val_max};
+    out[i] = FeatureCat{effective_cat2(feature.meta(cols[i]), cell), cell.integrity.val_min, cell.integrity.val_max};
   }
 }
 
@@ -100,13 +100,13 @@ void collect_feat_cats(const Feature &feature, const app::Preview &pv, const std
 // 在画线 = cats (与 ov 线 i 对齐; 未就绪传空), 线 i 可画点数 = ov.count(i) (0 = 不在场)
 // ============================================================================
 
-enum FeatAxisKind { kFeatAxisPrice = 0, // Y1
-                    kFeatAxisRank,      // Y2
-                    kFeatAxisFlag,      // Y2
-                    kFeatAxisScale,     // Y3
-                    kFeatAxisCenter };  // Y3
+enum FeatureAxisKind { kFeatAxisPrice = 0, // Y1
+                       kFeatAxisRank,      // Y2
+                       kFeatAxisFlag,      // Y2
+                       kFeatAxisScale,     // Y3
+                       kFeatAxisCenter };  // Y3
 
-FeatAxisKind feat_axis_of(const FeatCat &cat) {
+FeatureAxisKind feature_axis_of(const FeatureCat &cat) {
   const char *c = cat.cat2;
   if (std::strcmp(c, "price") == 0)
     return kFeatAxisPrice;
@@ -120,14 +120,14 @@ FeatAxisKind feat_axis_of(const FeatCat &cat) {
 }
 
 // Setup 阶段 (任何绘制之前): 按在场类别开右轴, Y3 居中则画 0 轴
-void setup_overlay_axes(const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
+void setup_overlay_axes(const app::OrderFlow::Overlay &ov, const std::vector<FeatureCat> &cats) {
   constexpr float kMax = (std::numeric_limits<float>::max)(), kLow = std::numeric_limits<float>::lowest();
   bool has_fixed = false, has_scale = false, has_center = false;
   float fixed_lo = kMax, fixed_hi = kLow, scale_lo = kMax, scale_hi = kLow;
   for (size_t i = 0; i < cats.size(); ++i) {
     if (ov.count(i) == 0)
       continue;
-    const FeatAxisKind kind = feat_axis_of(cats[i]);
+    const FeatureAxisKind kind = feature_axis_of(cats[i]);
     float lo = ov.y_lo(i), hi = ov.y_hi(i);
     if (kind == kFeatAxisRank) {
       lo = 0.0f;
@@ -169,14 +169,14 @@ void setup_overlay_axes(const app::OrderFlow::Overlay &ov, const std::vector<Fea
 
 // 画线: legend = "中文名 (cat2) 库 层" (同列不同库靠库名区分); 线色 = 列在选中集里的序位 (不用 ImPlot 的 item 序 / 线下标:
 // 两图各截各的网格, 同一列才能两图同色), 尾挂列 (未选中, 即 vwap) = 紫; price 类共用主图 Y1, NoFit 保证主图自动 / 双击缩放口径不被特征撑大
-void plot_overlay(const Feature &feature, const app::OrderFlow::Overlay &ov, const std::vector<FeatCat> &cats) {
+void plot_overlay(const Feature &feature, const app::OrderFlow::Overlay &ov, const std::vector<FeatureCat> &cats) {
   const auto &picked = feature.selection.picked;
   for (size_t i = 0; i < cats.size(); ++i) {
     const size_t n = ov.count(i);
     if (n == 0)
       continue;
     const ColRef &c = ov.refs[i];
-    const FeatAxisKind kind = feat_axis_of(cats[i]);
+    const FeatureAxisKind kind = feature_axis_of(cats[i]);
     const auto it = picked.find(c);
     char label[128];
     std::snprintf(label, sizeof(label), "%s (%s) %s %s", feature.meta(c).name_cn, cats[i].cat2, store::lib_name(c.lib).c_str(), level_name(c.level));
@@ -270,13 +270,13 @@ void render_depth_panel(app::OrderFlow::UI::SecView &v, const app::OrderFlow::Se
         continue;
       const double a = prof.amount[i];
       const float ratio = std::min(1.0f, static_cast<float>(std::abs(a)) / kDepthBarMaxAmount);
-      const bool hov = static_cast<int>(i) == hovered;
-      const ImU32 col = a > 0 ? IM_COL32(60, 200, 60, hov ? 230 : 140)
-                              : IM_COL32(220, 70, 70, hov ? 230 : 140);
+      const bool hover = static_cast<int>(i) == hovered;
+      const ImU32 col = a > 0 ? IM_COL32(60, 200, 60, hover ? 230 : 140)
+                              : IM_COL32(220, 70, 70, hover ? 230 : 140);
       const ImVec2 r0(plot_pos.x, ImPlot::PlotToPixels(0.0, p + kHalfTick).y);
       const ImVec2 r1(plot_pos.x + ratio * plot_w, ImPlot::PlotToPixels(0.0, p - kHalfTick).y);
       draw_list->AddRectFilled(r0, r1, col);
-      if (hov)
+      if (hover)
         draw_list->AddRect(r0, r1, IM_COL32(255, 255, 255, 255));
     }
 
@@ -395,13 +395,13 @@ void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::Order
     return;
   }
   const app::OrderFlow::Sec &sc = *sec;
-  const app::OrderFlow::Overlay &ov = sc.feat; // 现件实际渲染的列 (换列在途时与旧件数据配对)
+  const app::OrderFlow::Overlay &ov = sc.feature; // 现件实际渲染的列 (换列在途时与旧件数据配对)
   if (sc.x.empty() && ov.size() == 0) {
     ImGui::TextDisabled("该 (日, 资产) 无逐笔");
     return;
   }
-  static std::vector<FeatCat> cats; // GUI 单线程, 帧内复用
-  collect_feat_cats(data.feature, pv, ov.refs, cats);
+  static std::vector<FeatureCat> cats; // GUI 单线程, 帧内复用
+  collect_feature_cats(data.feature, pv, ov.refs, cats);
 
   // 新件 (gen 变了) → 重置视图 + 热力图阈值回到当日自动初值 (之后尊重用户拖动)
   const bool fresh = v.shown != sc.gen;
@@ -414,9 +414,9 @@ void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::Order
 
     ImPlot::SetupAxes(nullptr, nullptr, 0, 0);
     // X 是固定域 (全天交易秒), 只在首帧设一次 → 换资产/换日不动视野 (双击才复位)
-    ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(app::orderflow::kSecCapacity), ImPlotCond_Once);
+    ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, static_cast<double>(app::orderflow::kSecCap), ImPlotCond_Once);
     ImPlot::SetupAxisLimits(ImAxis_Y1, sc.y_lo, sc.y_hi, cond);
-    kit::kTodSec.format(ImAxis_X1); // 交易秒 → HH:MM:SS (缩放自适应; 锚点 / 角标同一写法)
+    kit::kTodSec.fmt(ImAxis_X1); // 交易秒 → HH:MM:SS (缩放自适应; 锚点 / 角标同一写法)
     setup_price_axis();
 
     // 特征 overlay 的右轴 (按 Cat2 分流; price 类直接借主图 Y1, 不开轴)
@@ -463,7 +463,7 @@ void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::Order
       // fit 会贴紧数据边缘, 与初始视图不一致且难操作. 必须在有 item 之后 (SetupLock 已发生)
       if (ImPlot::FitThisFrame()) {
         ImPlot::FitPointX(0.0);
-        ImPlot::FitPointX(static_cast<double>(app::orderflow::kSecCapacity));
+        ImPlot::FitPointX(static_cast<double>(app::orderflow::kSecCap));
         ImPlot::FitPointY(sc.y_lo);
         ImPlot::FitPointY(sc.y_hi);
       }
@@ -486,7 +486,7 @@ void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::Order
       const bool drag_changed = ImPlot::DragLineX(0, &anchor_x, kit::kCursor, 2.0f);
       const bool drag_active = ImGui::IsItemActive();
       if (drag_changed) // 拖动中跟手 (原样), 释放时吸附有效秒
-        v.anchor = drag_active ? static_cast<size_t>(std::clamp(anchor_x, 0.0, static_cast<double>(app::orderflow::kSecCapacity - 1)))
+        v.anchor = drag_active ? static_cast<size_t>(std::clamp(anchor_x, 0.0, static_cast<double>(app::orderflow::kSecCap - 1)))
                                : snap(anchor_x);
 
       if (ImPlot::IsPlotHovered() && ImGui::IsMouseDoubleClicked(0))
@@ -660,7 +660,7 @@ void plot_event_lanes(const app::OrderFlow::EventMarks &em, const data::asset::E
   const std::span<const data::asset::Event> evs = em.events;
   const float r = ImGui::GetFontSize() * 0.6f; // 衬底圆半径
   const float lane_h = 2.0f * r + 2.0f;
-  const double half_day = 0.5 * static_cast<double>(app::orderflow::kMinCapacity);
+  const double half_day = 0.5 * static_cast<double>(app::orderflow::kMinCap);
   const ImVec2 pos = ImPlot::GetPlotPos(), size = ImPlot::GetPlotSize();
   const ImVec2 mouse = ImGui::GetMousePos();
   const bool hovered = ImPlot::IsPlotHovered();
@@ -768,13 +768,13 @@ void render_min_plot(state::SharedData &data, const app::Preview &pv, app::Order
     v.x_max = Min::day_x(mn.dates.size());
   }
   // overlay 列 = 已发布代实际渲染的列 (refs 在本代发布期间稳定; 未就绪 = 不画)
-  const app::OrderFlow::Overlay &ov = mn.feat;
+  const app::OrderFlow::Overlay &ov = mn.feature;
   static const std::vector<ColRef> kNone;
-  static std::vector<FeatCat> cats; // GUI 单线程, 帧内复用
-  collect_feat_cats(data.feature, pv, pre.ready ? ov.refs : kNone, cats);
+  static std::vector<FeatureCat> cats; // GUI 单线程, 帧内复用
+  collect_feature_cats(data.feature, pv, pre.ready ? ov.refs : kNone, cats);
 
   // Y1: 发布范围变化 (换代 / 流式追加) 或上帧 X 视野变了 → 按可见 X 区间内的 K 线贴合 (RangeFit); 只动 Y 轴不重贴
-  if ((pre.points > 0 && v.fit_days != pre.days) || v.fit_y)
+  if ((pre.pts > 0 && v.fit_days != pre.days) || v.fit_y)
     ImPlot::SetNextAxisToFit(ImAxis_Y1);
   v.fit_y = false;
 
@@ -785,10 +785,10 @@ void render_min_plot(state::SharedData &data, const app::Preview &pv, app::Order
     v.x_applied = v.x_max;
     ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, std::max(v.x_max, 1.0), x_domain_changed ? ImPlotCond_Always : ImPlotCond_Once);
     // 读数带分钟 (非重扫期 dates 稳定; 255 → 15:00 日右边界); 日界 = 日首 x = day_x(日)
-    kit::DayAxis day_ax{mn.dates, static_cast<double>(app::orderflow::kMinCapacity), 0.0, {}, [&mn](double gx) {
+    kit::DayAxis day_ax{mn.dates, static_cast<double>(app::orderflow::kMinCap), 0.0, {}, [&mn](double gx) {
                           if (gx < 0)
                             return kit::When{};
-                          const size_t m = std::min(static_cast<size_t>(gx) % app::orderflow::kMinCapacity, kTradeMinutesPerDay);
+                          const size_t m = std::min(static_cast<size_t>(gx) % app::orderflow::kMinCap, kTradeMinutesPerDay);
                           return kit::when_at(mn.dates, std::min(static_cast<long>(Min::day_of(gx)), static_cast<long>(mn.dates.size()) - 1), kit::kTodMin.clock(static_cast<double>(m)) / 60);
                         }};
     kit::setup_day_axis(day_ax);
@@ -826,7 +826,7 @@ void render_min_plot(state::SharedData &data, const app::Preview &pv, app::Order
       }
     }
 
-    kit::plot_candles("K 线", std::span<const double>(mn.x.data(), pre.points), mn.half_width, [&](size_t i) { // 已发布前缀
+    kit::plot_candles("K 线", std::span<const double>(mn.x.data(), pre.pts), mn.half_width, [&](size_t i) { // 已发布前缀
       const kit::Ohlc b{mn.ohlc[Min::kOpen][i], mn.ohlc[Min::kHigh][i], mn.ohlc[Min::kLow][i], mn.ohlc[Min::kClose][i]};
       return kit::Stick{b, kit::rise_col(b)};
     });
@@ -880,8 +880,8 @@ void render_min_plot(state::SharedData &data, const app::Preview &pv, app::Order
         snap(v.click_x);
       }
 
-      if (v.anchor_date && pre.points > 0) {
-        const auto end = mn.x.begin() + static_cast<long>(pre.points);
+      if (v.anchor_date && pre.pts > 0) {
+        const auto end = mn.x.begin() + static_cast<long>(pre.pts);
         const auto it = std::lower_bound(mn.x.begin(), end, v.anchor_x);
         const double anchor_y = it != end ? mn.ohlc[Min::kClose][static_cast<size_t>(it - mn.x.begin())] : 0.0;
         char date_buf[16];
@@ -948,8 +948,8 @@ void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const 
 
   // 当前选中是否在候选内 (切日期/改筛选后可能落选; 保留选中, 仅标注)
   const auto it = std::find(cands.begin(), cands.end(), ui.asset);
-  const bool in_candidates = it != cands.end();
-  int pos = in_candidates ? static_cast<int>(it - cands.begin()) : 0;
+  const bool in_cands = it != cands.end();
+  int pos = in_cands ? static_cast<int>(it - cands.begin()) : 0;
 
   // 候选可能建于上一件 (新代在途), ST 标记按现件尽力显示
   const uint8_t rw = pick && ui.asset < pick->meta.size() ? pick->meta[ui.asset].risk_warn : 0;
@@ -957,15 +957,15 @@ void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const 
   char overlay[256];
   std::snprintf(overlay, sizeof(overlay), "%s-%s-%s%s  %d/%d",
                 asset.asset_code.c_str(), rule::kExchDefs[asset.exch].name, asset.asset_name.c_str(),
-                in_candidates ? (rw == 2 ? " *ST" : (rw == 1 ? " ST" : (rw == 3 ? " 退整" : "")))
-                              : " (不符筛选)",
-                in_candidates ? pos + 1 : 0, n);
+                in_cands ? (rw == 2 ? " *ST" : (rw == 1 ? " ST" : (rw == 3 ? " 退整" : "")))
+                         : " (不符筛选)",
+                in_cands ? pos + 1 : 0, n);
 
   ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - 4.0f, 160.0f));
-  if (!in_candidates)
+  if (!in_cands)
     ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kWarn);
   bool changed = ImGui::SliderInt("##asset", &pos, 0, n - 1, overlay, ImGuiSliderFlags_AlwaysClamp);
-  if (!in_candidates)
+  if (!in_cands)
     ImGui::PopStyleColor();
 
   if (ImGui::IsItemHovered()) {
@@ -996,7 +996,7 @@ void render_status_bar(const app::OrderFlow &of, const app::OrderFlow::Sec *sec)
   if (pre.ready && !mn.dates.empty()) {
     const bool streaming = pre.days < mn.dates.size();
     ImGui::TextColored(streaming ? kit::theme::kWarn : kit::theme::kOk,
-                       "[L_1min: %zu / %zu 天, %zu 点]", pre.days, mn.dates.size(), pre.points);
+                       "[L_1min: %zu / %zu 天, %zu 点]", pre.days, mn.dates.size(), pre.pts);
     if (ImGui::IsItemHovered())
       kit::tip("K线流式加载 (从前往后逐日)\n"
                "• 已发布日数 / 总日数\n"
@@ -1130,12 +1130,12 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
 
   // 两图同一组选中列 (跨层跨档), 各截到图的网格 (图2 = L_1min, 图1 = L_sec; 细于网格的列不进), 各点尾部对齐.
   // 图2 日轴 = 库集 (all Bar 日 K 底图 + overlay 各库) 落盘日的并集: 库集变了 = 日轴变了 → worker 重扫 (同一判据)
-  const std::vector<ColRef> min_feats = collect_feats(sel, L_1min), sec_feats = collect_feats(sel, L_sec);
+  const std::vector<ColRef> min_features = collect_features(sel, L_1min), sec_features = collect_features(sel, L_sec);
   LibMask min_libs = lib_bit(kAllBar);
-  for (const ColRef &c : min_feats)
+  for (const ColRef &c : min_features)
     min_libs |= lib_bit(c.lib);
   const bool repool = !ui.min.want.key || ui.min.want.key->libs != min_libs;
-  if (ui.min.want.set({ui.asset, min_feats, min_libs})) {
+  if (ui.min.want.set({ui.asset, min_features, min_libs})) {
     ui.min.fit_days = SIZE_MAX; // 换代: 重置轴管理
     // dates 会被重扫 (或首次建) → 期间不可读; 粘到新代落定 (重扫请求可能被后一请求覆盖, 粘住才不漏)
     ui.min.rescan |= repool || ui.min.x_max <= 0.0;
@@ -1166,7 +1166,7 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
 
   // 图1 / Pick 只取锚点日 (日轴重扫在途时不发: 锚点日待核对); 图1 特征 = 同一组选中列 (≥ L_sec)
   const bool anchored = ui.min.anchor_date && !ui.min.rescan;
-  if (anchored && ui.sec.want.set({main_lib, ui.min.anchor_date, ui.asset, sec_feats}))
+  if (anchored && ui.sec.want.set({main_lib, ui.min.anchor_date, ui.asset, sec_features}))
     service.request(data, ui.sec.want.gen, *ui.sec.want.key);
   if (anchored && ui.pick.want.set({main_lib, ui.min.anchor_date}))
     service.request(data, ui.pick.want.gen, *ui.pick.want.key);
@@ -1177,7 +1177,7 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   auto &pk = ui.pick;
   pk.roster.update(n_assets, [&](app::OrderFlow::Roster &r) { r.build(data.asset.items); });
   if (pick && pick->gen == pk.want.gen && pick->meta.size() == n_assets)
-    pk.cands.update({pick->gen, pk.filter.epoch, pk.roster.gen}, [&](app::OrderFlow::Candidates &c) { c.build(*pick, pk.roster.val, pk.filter); });
+    pk.cands.update({pick->gen, pk.filter.epoch, pk.roster.gen}, [&](app::OrderFlow::Cands &c) { c.build(*pick, pk.roster.val, pk.filter); });
 
   // 初始资产: 候选里代码编号最小的 (默认筛选已排除退市/未上市; 仅首次自动选)
   const std::vector<size_t> &cands = pk.cands.val.idx;

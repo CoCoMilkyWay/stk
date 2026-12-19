@@ -17,7 +17,7 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
-constexpr int kTradeSecs = static_cast<int>(features::kTradeSecondsPerDay);
+constexpr int kTradeSecs = static_cast<int>(features::kTradeSecsPerDay);
 constexpr float kBigQuantile = 0.995f;
 constexpr int kTimeRows = 10; // 逐时表行数 (每行 = 窗口 / 10, 取整到秒)
 constexpr size_t kDepthLevels = 5;
@@ -54,11 +54,11 @@ bool continuous(data::orders::MarketState s) { return s == data::orders::kContin
 
 // 大单门槛: 当日新挂单额的 q 分位; 无新挂单 → 无穷 (无大单)
 float big_of(const data::orders::FrameView &v, double q) {
-  std::vector<double> amt;
+  std::vector<double> amount;
   for (size_t i = 0; i < v.head.count; ++i)
     if (const data::orders::Order &o = v.orders[i]; o.order_type == data::orders::kMaker && o.price > 0)
-      amt.push_back(static_cast<double>(o.price) * 0.01 * static_cast<double>(o.volume));
-  return amt.empty() ? std::numeric_limits<float>::max() : static_cast<float>(math::quantile(amt, q));
+      amount.push_back(static_cast<double>(o.price) * 0.01 * static_cast<double>(o.volume));
+  return amount.empty() ? std::numeric_limits<float>::max() : static_cast<float>(math::quantile(amount, q));
 }
 
 constexpr size_t kTopEvents = 6; // 额最大的列几起
@@ -229,7 +229,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
 
   const int s0 = trade_sec(from), s1 = trade_sec(to - 1) + 1, at_s = trade_sec(at_clock);
   const size_t n_ord = view.head.count;
-  F.prog.begin(base::Phase::Running, n_ord);
+  F.progress.begin(base::Phase::Running, n_ord);
   const float big = big_of(view, kBigQuantile);
 
   struct BookSec {
@@ -245,14 +245,14 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
   };
 
   float day_open = 0, day_high = 0, day_low = 0, day_close = 0;
-  double day_amt = 0;
+  double day_amount = 0;
   std::vector<BookSec> secs(static_cast<size_t>(s1 - s0));
   for (int t = s0; t < s1; ++t)
     secs[static_cast<size_t>(t - s0)].clock = trade_clock(t);
   std::vector<BookEvent> events;
   std::vector<std::pair<float, float>> profile;
 
-  const features::lob::book::LOB_Feature &lf = R.book();
+  const features::lob::book::LobFeature &lf = R.book();
   const auto sec_at = [&](int t) -> BookSec & { return secs[static_cast<size_t>(t - s0)]; };
 
   BookSec cur;
@@ -273,11 +273,11 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
     }
   };
   const auto refresh = [&] {
-    cur.bid = lf.quote_px(0, 0), cur.ask = lf.quote_px(1, 0);
+    cur.bid = lf.quote_price(0, 0), cur.ask = lf.quote_price(1, 0);
     for (int sd = 0; sd < 2; ++sd) {
       cur.depth[sd] = 0.f;
       for (size_t i = 0; i < kDepthLevels; ++i)
-        cur.depth[sd] += lf.quote_amt(sd, i);
+        cur.depth[sd] += lf.quote_amount(sd, i);
     }
     cur.ref = lf.auction_ref_price;
     cur.matched = cur.ref * static_cast<float>(lf.auction_matched_qty);
@@ -312,7 +312,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
     if (seen > 0 && seen % kCheckEvery == 0) {
       if (F.cancel.load(std::memory_order_relaxed))
         return false;
-      F.prog.publish(kCheckEvery);
+      F.progress.publish(kCheckEvery);
     }
     ++seen;
     t = trade_sec(clock);
@@ -326,38 +326,38 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
       refresh();
     const bool win = in_win(t);
     const uint8_t sd = static_cast<uint8_t>(o.order_dir);
-    const float px = static_cast<float>(o.price) * 0.01f, vol = static_cast<float>(o.volume);
+    const float price = static_cast<float>(o.price) * 0.01f, volume = static_cast<float>(o.volume);
     BookSec *x = win ? &sec_at(t) : nullptr;
     switch (o.order_type) {
     case data::orders::kMaker:
       close_sweep();
       if (win) {
-        x->maker[sd] += px * vol;
-        if (px > 0.f && px * vol >= big)
-          push_ev(o.tick, kBookNew, sd, 0, px, px, px * vol, -1.f);
+        x->maker[sd] += price * volume;
+        if (price > 0.f && price * volume >= big)
+          push_ev(o.tick, kBookNew, sd, 0, price, price, price * volume, -1.f);
       }
       break;
     case data::orders::kCancel: {
       close_sweep();
       if (!win)
         break;
-      const float p = px > 0.f ? px : lf.ord_price[sd];
-      x->cancel[sd] += p * vol;
-      if (p > 0.f && p * vol >= big)
-        push_ev(o.tick, kBookCancel, sd, 0, p, p, p * vol, features::ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
+      const float p = price > 0.f ? price : lf.ord_price[sd];
+      x->cancel[sd] += p * volume;
+      if (p > 0.f && p * volume >= big)
+        push_ev(o.tick, kBookCancel, sd, 0, p, p, p * volume, features::ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
       break;
     }
     case data::orders::kTaker: {
-      day_open = day_open > 0.f ? day_open : px;
-      day_high = std::max(day_high, px);
-      day_low = day_low > 0.f ? std::min(day_low, px) : px;
-      day_close = px;
-      day_amt += static_cast<double>(px) * vol;
+      day_open = day_open > 0.f ? day_open : price;
+      day_high = std::max(day_high, price);
+      day_low = day_low > 0.f ? std::min(day_low, price) : price;
+      day_close = price;
+      day_amount += static_cast<double>(price) * volume;
       const uint8_t p = static_cast<uint8_t>(1 - sd);
       if (win) {
-        x->last = px;
+        x->last = price;
         if (continuous(lf.market_state))
-          x->taker[sd] += px * vol;
+          x->taker[sd] += price * volume;
         if (features::ord_reliable(lf, p) && lf.ord_rest[p] <= o.volume)
           if (const float a = lf.ord_price[p] * static_cast<float>(lf.ord_orig[p]); a >= big)
             push_ev(o.tick, kBookFilled, p, 0, lf.ord_price[p], lf.ord_price[p], a, life_of(lf.ord_tick[p], o.tick));
@@ -368,10 +368,10 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
       if (aid == 0 || !continuous(lf.market_state))
         break;
       if (!sw.on)
-        sw = {true, aid, o.tick, sd, 1, px, px, 0.0};
-      else if (px != sw.last)
-        ++sw.levels, sw.last = px;
-      sw.amount += static_cast<double>(px) * vol;
+        sw = {true, aid, o.tick, sd, 1, price, price, 0.0};
+      else if (price != sw.last)
+        ++sw.levels, sw.last = price;
+      sw.amount += static_cast<double>(price) * volume;
       break;
     }
     default:
@@ -387,7 +387,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
   BookRes &B = *res;
   const int n = static_cast<int>(secs.size()), sp = std::max(1, (n + kTimeRows - 1) / kTimeRows), R_rows = (n + sp - 1) / sp;
   B.code = code, B.date = base::dash(date), B.window = w, B.orders = n_ord, B.secs = n;
-  B.traded = day_close > 0, B.open = day_open, B.high = day_high, B.low = day_low, B.close = day_close, B.amt = day_amt;
+  B.traded = day_close > 0, B.open = day_open, B.high = day_high, B.low = day_low, B.close = day_close, B.amt = day_amount;
   B.big = big;
   B.step = sp, B.mode = from < rule::aclock::kOpenMatch || to > rule::aclock::kCloseCall ? Mode::BookAuction : Mode::BookContinuous;
 

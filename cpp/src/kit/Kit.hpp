@@ -11,7 +11,7 @@
 //   按钮: 一排控件里的 = Button 定宽 btn_size (容四字; 字多的 btn_size(n)), 嵌在文字行 / 表格行里的 = SmallButton; 着色三种:
 //     primary = 主操作 (点睛色实底, 一页一两个: 运行 / 开始 / 确定…); tone = 带语义色的操作 (同色淡底 + 细边 + 提亮字: 停止 / 删除 = kBad, 核对 / 修复…,
 //     在同色系的面板上也立得住); 其余 (弹窗的取消 / 刷新…) 不着色
-//   开关小按钮 toggle_button (各页的开 / 关与档位同一种); 档位按钮条 button_bar = 几个 toggle_button 连成一排单选 (选中的亮底、余者淡; 可带逐项悬停说明), 返回换了没;
+//   开关小按钮 toggle_btn (各页的开 / 关与档位同一种); 档位按钮条 btn_bar = 几个 toggle_btn 连成一排单选 (选中的亮底、余者淡; 可带逐项悬停说明), 返回换了没;
 //     档位 / 模式的单选一律用它; 长选项的列表 (一项一行, 如问答的选项) 才用 RadioButton, 与多选的 Checkbox 对仗
 //   表格的列 (表头 head_row / 自适应表 Fit / 表格样式 kSheetFlags) 见 Columns.hpp
 //   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
@@ -114,7 +114,7 @@ inline bool tone(const char *label, const ImVec4 &c, ImVec2 size = ImVec2(0, 0),
 inline void outline() { ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 215), ImGui::GetFontSize() * 0.2f); }
 
 // 开关小按钮: 开 = 亮底亮字, 关 = 控件底淡字; 悬停提亮; 返回是否点了
-inline bool toggle_button(const char *label, bool on) {
+inline bool toggle_btn(const char *label, bool on) {
   ImGui::PushStyleColor(ImGuiCol_Text, on ? theme::kHi : theme::kSub);
   ImGui::PushStyleColor(ImGuiCol_Button, on ? theme::kFrameOn : theme::kFrame);
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? theme::kFrameOn : theme::kFrameHi);
@@ -123,10 +123,10 @@ inline bool toggle_button(const char *label, bool on) {
   ImGui::PopStyleColor(4);
   return hit;
 }
-// 档位按钮条 (单选): 一排 toggle_button, 选中的开; 点 = cur 换成它; 返回是否换了. 项 = 名 (const char *) 或定义表的项 (按钮名取 .name);
+// 档位按钮条 (单选): 一排 toggle_btn, 选中的开; 点 = cur 换成它; 返回是否换了. 项 = 名 (const char *) 或定义表的项 (按钮名取 .name);
 //   tips 空 = 不悬停, 否则与 items 同长
 template <class T>
-bool button_bar(std::span<const T> items, int &cur, std::span<const char *const> tips = {}) {
+bool btn_bar(std::span<const T> items, int &cur, std::span<const char *const> tips = {}) {
   bool changed = false;
   for (int i = 0; i < static_cast<int>(items.size()); ++i) {
     if (i)
@@ -137,7 +137,7 @@ bool button_bar(std::span<const T> items, int &cur, std::span<const char *const>
       name = x;
     else
       name = x.name;
-    if (toggle_button(name, cur == i) && cur != i) {
+    if (toggle_btn(name, cur == i) && cur != i) {
       cur = i;
       changed = true;
     }
@@ -147,8 +147,8 @@ bool button_bar(std::span<const T> items, int &cur, std::span<const char *const>
   return changed;
 }
 template <class T, size_t N>
-bool button_bar(const T (&items)[N], int &cur, std::span<const char *const> tips = {}) { return button_bar(std::span<const T>(items), cur, tips); }
-inline bool button_bar(const char *const names[], int n, int &cur) { return button_bar(std::span<const char *const>(names, static_cast<size_t>(n)), cur); }
+bool btn_bar(const T (&items)[N], int &cur, std::span<const char *const> tips = {}) { return btn_bar(std::span<const T>(items), cur, tips); }
+inline bool btn_bar(const char *const names[], int n, int &cur) { return btn_bar(std::span<const char *const>(names, static_cast<size_t>(n)), cur); }
 
 namespace detail {
 inline int resize_cb(ImGuiInputTextCallbackData *d) {

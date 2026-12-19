@@ -3,7 +3,7 @@
 #include "base/Profiler.hpp"
 #include "base/Sys.hpp"
 #include "base/TmpFile.hpp"
-#include "features/Levels.hpp" // 稳定层: level_info / feature_storage_t (不依赖字段表)
+#include "features/Levels.hpp" // 稳定层: level_info / FeatureFloat (不依赖字段表)
 #include "features/store/SparseCodec.hpp"
 #include <algorithm>
 #include <cassert>
@@ -72,10 +72,10 @@ using Codec = SparseCodec;
 
 struct DayFile {
   struct Scratch {
-    std::vector<ColSpan> dir;              // 日文件目录 [F]
-    std::vector<uint32_t> order;           // 读: 所请求列下标, 按载荷偏移升序 (并段用)
-    std::vector<uint8_t> buf;              // 写: 一列载荷; 读: 一段载荷 (≤ kRunCap, 单列超限则为该列)
-    std::vector<feature_storage_t> column; // 写: 抽出的相邻一组列 [nf][T][A] (编码可就地改写)
+    std::vector<ColSpan> dir;         // 日文件目录 [F]
+    std::vector<uint32_t> order;      // 读: 所请求列下标, 按载荷偏移升序 (并段用)
+    std::vector<uint8_t> buf;         // 写: 一列载荷; 读: 一段载荷 (≤ kRunCap, 单列超限则为该列)
+    std::vector<FeatureFloat> column; // 写: 抽出的相邻一组列 [nf][T][A] (编码可就地改写)
   };
 
   enum class Status : uint8_t {
@@ -110,7 +110,7 @@ struct DayFile {
 
   // 一层一天: layer [T][F][A] 按相邻列组抽列 → 逐列编码 → 追加, 收工回填头 + 目录, rename 发布. 返回文件字节数.
   // 载荷与逐列抽取逐字节相同, 分组只改 layer 的读序.
-  static size_t write(const std::string &path, const LevelInfo &L, const feature_storage_t *layer, size_t A,
+  static size_t write(const std::string &path, const LevelInfo &L, const FeatureFloat *layer, size_t A,
                       std::uint64_t axis_hash, Scratch &s) {
     TRACE_N("FeatureDayWrite");
     const size_t T = L.rows, F = L.n_fields;
@@ -157,7 +157,7 @@ struct DayFile {
   }
 
   // 一层一天: 读 cols[0..n) 到 dst [n][T][A] (第 i 槽 = 列 cols[i]). 非 Ok 时 dst 不动.
-  static Status read(const std::string &path, const LevelInfo &L, const size_t *cols, size_t n, feature_storage_t *dst, size_t A,
+  static Status read(const std::string &path, const LevelInfo &L, const size_t *cols, size_t n, FeatureFloat *dst, size_t A,
                      std::uint64_t axis_hash, Scratch &s) {
     TRACE_N("FeatureDayRead");
     const size_t T = L.rows;
@@ -229,7 +229,7 @@ struct DayFile {
   }
 
   // 一层一天整层读回 layer [T][F][A] (write 的逆): 按 write 的同一列组, 一组 read 进 s.column 再散回 layer. 非 Ok 时 layer 不动.
-  static Status read_layer(const std::string &path, const LevelInfo &L, feature_storage_t *layer, size_t A,
+  static Status read_layer(const std::string &path, const LevelInfo &L, FeatureFloat *layer, size_t A,
                            std::uint64_t axis_hash, Scratch &s) {
     TRACE_N("FeatureDayReadLayer");
     const size_t T = L.rows, F = L.n_fields, words = T * A;
@@ -287,13 +287,13 @@ private:
   static constexpr size_t kGatherBytes = size_t(2) << 20;
   static constexpr size_t kGatherMaxCols = 32;
   static size_t gather_group_(size_t words) {
-    return std::clamp<size_t>(kGatherBytes / (words * sizeof(feature_storage_t)), 1, kGatherMaxCols);
+    return std::clamp<size_t>(kGatherBytes / (words * sizeof(FeatureFloat)), 1, kGatherMaxCols);
   }
 
   // 抽相邻 nf 列 [f0, f0 + nf) → cols 第 j 段 [T][A] = 列 f0 + j, 同一遍数原值 / T 轴差分的非零字:
   // delta[j] = 差分零字更多才差分 (SparseCodec 载荷 ∝ 非零字数)
-  static void gather_(const feature_storage_t *layer, size_t T, size_t F, size_t A, size_t f0, size_t nf,
-                      feature_storage_t *cols, bool *delta) {
+  static void gather_(const FeatureFloat *layer, size_t T, size_t F, size_t A, size_t f0, size_t nf,
+                      FeatureFloat *cols, bool *delta) {
     assert(nf >= 1 && nf <= kGatherMaxCols && f0 + nf <= F);
     const uint16_t *src = reinterpret_cast<const uint16_t *>(layer) + f0 * A;
     uint16_t *dst = reinterpret_cast<uint16_t *>(cols);
@@ -330,8 +330,8 @@ private:
   }
 
   // gather_ 的逆: cols 第 j 段 [T][A] → layer 列 f0 + j
-  static void scatter_(const feature_storage_t *cols, size_t T, size_t F, size_t A, size_t f0, size_t nf,
-                       feature_storage_t *layer) {
+  static void scatter_(const FeatureFloat *cols, size_t T, size_t F, size_t A, size_t f0, size_t nf,
+                       FeatureFloat *layer) {
     for (size_t t = 0; t < T; ++t)
       for (size_t j = 0; j < nf; ++j)
         std::copy_n(cols + (j * T + t) * A, A, layer + (t * F + f0 + j) * A);

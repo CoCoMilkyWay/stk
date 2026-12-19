@@ -24,7 +24,7 @@ void StockRes::plot(int) const {
     if (ImPlot::BeginPlot("量##vol", ImVec2(-1, 100), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
       ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
       index_ticks(ticks);
-      ImPlot::PlotBars("量", xs.data(), vol.data(), n, 0.8);
+      ImPlot::PlotBars("量", xs.data(), volume.data(), n, 0.8);
       ImPlot::EndPlot();
     }
   } else {

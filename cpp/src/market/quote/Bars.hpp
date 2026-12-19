@@ -177,9 +177,9 @@ bool unpack(const Slot *m, AxisId x, Scale k, double a, Bars &b, int lo = 0, int
 inline bool unpack(const Packed &m, Scale k, double a, Bars &b, int lo = 0, int hi = kSlots) { return unpack(m.s, AxisId::A, k, a, b, lo, hi); }
 
 // 分钟涨跌法的方向: 收 > 上一价 → +1, < → −1, 平 → 随上一方向 dir (之前无方向 = 0, 不计)
-constexpr int tick_dir(double close, double px, int dir) {
-  return close > px ? 1 : close < px ? -1
-                                     : dir;
+constexpr int tick_dir(double close, double price, int dir) {
+  return close > price ? 1 : close < price ? -1
+                                           : dir;
 }
 // 个股当日缺口的估值 (按最可能的路径): 各段缺口 [l, h] 自段前末收 (首根前 = 今开 open, 无 → 前收 ref) 起,
 //   段后有根 → 按槽线性走到段后首根收, 段后无根 → 持平; 起点价 ≤ 0 → 不估

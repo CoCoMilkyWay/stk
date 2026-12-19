@@ -15,14 +15,14 @@
 
 namespace alpha::engine {
 
-std::string now_string() {
+std::string now_str() {
   const std::time_t t = std::time(nullptr);
   char buf[32];
   std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", std::localtime(&t));
   return buf;
 }
 
-const FeatCol *XCols::find(std::string_view code) const {
+const FeatureCol *XCols::find(std::string_view code) const {
   const auto it = index.find(code);
   return it == index.end() ? nullptr : &leaves[it->second];
 }
@@ -39,16 +39,16 @@ std::vector<LeafId> XCols::ids(const std::vector<std::string> &codes) const {
 
 factor::expr::FeatureLookup FeatureTable::lookup() const {
   factor::expr::FeatureLookup fl;
-  fl.feat = [this](std::string_view code) {
-    if (const FeatCol *c = x.find(code))
-      return c->allowed ? factor::expr::FeatState::OK : factor::expr::FeatState::FORBIDDEN;
+  fl.feature = [this](std::string_view code) {
+    if (const FeatureCol *c = x.find(code))
+      return c->allowed ? factor::expr::FeatureState::Ok : factor::expr::FeatureState::Forbidden;
     // 档.层.列 的层比网格细 (字段表只收不细于网格的层)
     const size_t p = code.find('.'), q = p == std::string_view::npos ? p : code.find('.', p + 1);
     if (q != std::string_view::npos)
-      for (size_t l = 0; l < factor_level(lv).lvl; ++l)
+      for (size_t l = 0; l < factor_level(lv).level; ++l)
         if (code.substr(p + 1, q - p - 1) == features::kLevelToken[l])
-          return factor::expr::FeatState::FINER;
-    return factor::expr::FeatState::MISSING;
+          return factor::expr::FeatureState::Finer;
+    return factor::expr::FeatureState::Missing;
   };
   fl.label = [this](rule::HoldId hold) { return label_leaf(hold); };
   return fl;
@@ -66,13 +66,13 @@ bool FeatureTable::check_grid(const factor::expr::Expr &e, std::string &err) con
   size_t finest = features::kLevelCount;
   for (const factor::expr::Node &n : e.nodes)
     if (n.op < 0 && !n.target) {
-      const FeatCol *c = x.find(n.feat);
+      const FeatureCol *c = x.find(n.feature);
       assert(c && "parse 过的叶须在字段表里");
       finest = std::min(finest, c->level);
     }
-  if (finest == features::kLevelCount || finest == l.lvl) // 无特征叶 (纯生成算子) 随目录层
+  if (finest == features::kLevelCount || finest == l.level) // 无特征叶 (纯生成算子) 随目录层
     return true;
-  assert(finest > l.lvl);
+  assert(finest > l.level);
   err = std::string("最细的特征层是 ") + features::kLevelToken[finest] + ", 比因子层 " + l.name + " 粗: 因子层 = 所用特征的最细层, 放到对应层目录";
   return false;
 }
@@ -99,25 +99,25 @@ FactorLevelId factor_level_of(std::string_view name) {
   __builtin_unreachable();
 }
 
-HoldPoints hold_points(rule::HoldId hold, FactorLevelId lv) {
+HoldPts hold_pts(rule::HoldId hold, FactorLevelId lv) {
   const FactorLevel &L = factor_level(lv);
   const bool at_close = close_entry(0, L.geo());
-  const std::string px = "次分钟VWAP", close_px = "收盘撮合价", open_px = "开盘撮合价";
+  const std::string price = "次分钟VWAP", close_price = "收盘撮合价", open_price = "开盘撮合价";
   const std::string at = at_close ? "C(T)" : "C(" + std::string(L.name) + ")";
-  const HoldPoint open{at, at_close ? close_px : px};
+  const HoldPoint open{at, at_close ? close_price : price};
   if (hold_kind(hold) == rule::HoldKind::Min)
-    return {open, {at + "+" + std::to_string(hold_n(hold)) + "m", px}};
+    return {open, {at + "+" + std::to_string(hold_n(hold)) + "m", price}};
   if (hold_kind(hold) == rule::HoldKind::Close)
-    return {open, {"C(T)", close_px}};
+    return {open, {"C(T)", close_price}};
   const std::string n = std::to_string(hold_days(hold));
   if (hold_kind(hold) == rule::HoldKind::Open)
-    return {open, {"O(T+" + n + ")", open_px}};
-  return {open, at_close ? HoldPoint{"C(T+" + n + ")", close_px} : HoldPoint{at + "+" + n + "日 (同刻)", px}};
+    return {open, {"O(T+" + n + ")", open_price}};
+  return {open, at_close ? HoldPoint{"C(T+" + n + ")", close_price} : HoldPoint{at + "+" + n + "日 (同刻)", price}};
 }
 
 std::string hold_desc(rule::HoldId hold, FactorLevelId lv) {
-  const HoldPoints p = hold_points(hold, lv);
-  return "开仓: " + p.open.at + " @ " + p.open.px + ", 清仓: " + p.close.at + " @ " + p.close.px;
+  const HoldPts p = hold_pts(hold, lv);
+  return "开仓: " + p.open.at + " @ " + p.open.price + ", 清仓: " + p.close.at + " @ " + p.close.price;
 }
 
 std::vector<std::string> row_clocks(FactorLevelId lv) {
@@ -172,7 +172,7 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
   t.seg = lv.seg;
   t.feature = &feature;
   for (const features::TierId tier : {features::TierId::Lob, features::TierId::Bar}) {
-    for (size_t l = lv.lvl; l < features::kLevelCount; ++l) {
+    for (size_t l = lv.level; l < features::kLevelCount; ++l) {
       if (!features::has_level(tier, l))
         continue;
       const auto &list = feature.meta(tier).features[l];
@@ -186,25 +186,25 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
       }
     }
   }
-  const auto own = [&](uint32_t c) { return Col{features::TierId::Bar, lv.lvl, c}; };                                                                                       // Bar 档网格层本层列
-  const auto named = [&](const char *code) { return Col{features::TierId::Bar, lv.lvl, static_cast<uint32_t>(features::level_col(features::TierId::Bar, lv.lvl, code))}; }; // Bar 档网格层的列 code
+  const auto own = [&](uint32_t c) { return Col{features::TierId::Bar, lv.level, c}; };                                                                                         // Bar 档网格层本层列
+  const auto named = [&](const char *code) { return Col{features::TierId::Bar, lv.level, static_cast<uint32_t>(features::level_col(features::TierId::Bar, lv.level, code))}; }; // Bar 档网格层的列 code
   t.y.ts = named("ts_valid");
   t.y.cs = named("cs_valid");
-  // K 线叶: Bar 档 lvl 层的列 code (缺 = 空); 叶 = 可作因子输入的
-  const auto kcol = [&](size_t lvl, const std::string &code) -> BarCol {
-    const auto &list = feature.meta(features::TierId::Bar).features[lvl];
+  // K 线叶: Bar 档 level 层的列 code (缺 = 空); 叶 = 可作因子输入的
+  const auto kcol = [&](size_t level, const std::string &code) -> BarCol {
+    const auto &list = feature.meta(features::TierId::Bar).features[level];
     for (size_t i = 0; i < list.size(); ++i)
       if (code == list[i].code) {
-        const FeatCol *c = t.x.find(std::string(features::tier_name(features::TierId::Bar)) + "." + features::kLevelToken[lvl] + "." + code);
+        const FeatureCol *c = t.x.find(std::string(features::tier_name(features::TierId::Bar)) + "." + features::kLevelToken[level] + "." + code);
         assert(c && "Bar 档不细于网格的列须是叶");
-        return {{features::TierId::Bar, lvl, static_cast<uint32_t>(i)}, c->allowed ? static_cast<LeafId>(c - t.x.leaves.data()) : kNoCol, list[i].ts_tf};
+        return {{features::TierId::Bar, level, static_cast<uint32_t>(i)}, c->allowed ? static_cast<LeafId>(c - t.x.leaves.data()) : kNoCol, list[i].ts_tf};
       }
     return {};
   };
-  const auto kline = [&](const char *f) { return kcol(lv.lvl, features::kline_code(lv.lvl, f)); };
+  const auto kline = [&](const char *f) { return kcol(lv.level, features::kline_code(lv.level, f)); };
   const auto flow = [&](const char *f) { // 本层式化名, 无则裸名
     const BarCol c = kline(f);
-    return c.has() ? c : kcol(lv.lvl, f);
+    return c.has() ? c : kcol(lv.level, f);
   };
   t.b[Bar::Open] = kline("open"), t.b[Bar::High] = kline("high"), t.b[Bar::Low] = kline("low"), t.b[Bar::Close] = kline("close");
   t.b[Bar::Volume] = flow("volume"), t.b[Bar::Amount] = flow("amount");
@@ -215,7 +215,7 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
   t.y.entry = named("lb_entry_ok");
   // 档 tier 网格层的列 code 的下标; 无 → −1
   const auto find = [&](features::TierId tier, const std::string &code) {
-    const auto &list = feature.meta(tier).features[lv.lvl];
+    const auto &list = feature.meta(tier).features[lv.level];
     for (size_t i = 0; i < list.size(); ++i)
       if (code == list[i].code)
         return static_cast<int>(i);

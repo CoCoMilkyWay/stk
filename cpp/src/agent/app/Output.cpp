@@ -92,7 +92,7 @@ struct Output::Impl : Drill {
         } else if (const Act &a = *timeline[*i].act; a.out.mode != m) {
           body = "(本作用域造不出这个模式: 随机输入 `" + args[m] + "` 落成了" + def(*a.out.mode).cn + ")\n";
         } else {
-          body = result_text(a, static_cast<int>(*i) + 1);
+          body = res_text(a, static_cast<int>(*i) + 1);
           body.pop_back(); // 末尾的空行只在消息里隔开下一节
           calls += "- `" + std::string(name) + "`: `" + args[m] + "`\n";
           if (md.fold)

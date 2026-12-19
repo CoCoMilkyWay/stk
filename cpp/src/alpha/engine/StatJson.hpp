@@ -1,7 +1,7 @@
 // 评估结果 (EvalStat) 的 JSON 清单: io(Ar &, T &) 两向一份 (载体与入口见 disk/Json.hpp: JsonOut ⇄ JsonIn, json_of ⇄ json_to; 浮点 4 位有效).
 //   文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
 //   布局 = 清单: 权重文件顶层 run = 作用域 (StatScope, 首键 stat_ver) ⇄ holds[档].stat = 一个根的评估 (EvalStat):
-//     标量 valid_pct / rank_pct / eval_ms + 逐持有期 [n_hold] 各段: holds (HoldStat 定序数组: 档 + 调仓时刻 + 4 计数 + detail::fields 序浮点 + grp) / turn (整组多空本 TurnFlow 字段) /
+//     标量 valid_pct / rank_pct / eval_ms + 逐持有期 [n_hold] 各段: holds (HoldStat 定序数组: 档 + 调仓时刻 + 4 计数 + detail::fields 序浮点 + group) / turn (整组多空本 TurnFlow 字段) /
 //     buf (各本 持仓率行 × 缓冲率档 × (收益和 + TurnFlow 字段 + 日均持仓只数)) / ic_pdf ({lo, hi, y}) / tod ([点…], 无样本 null) / years ([年, 窗数, rIC, 中位窗 mono, 年换手] …) /
 //     roll ([窗数, 中位窗 mono]) + alpha_pdf.
 //   改了清单 (列序 / 列集) 或口径即升 kStatSemver: run.stat_ver 对不上 → 整份 stat 作废 (load_eval, 唯一的容错); 其余读向只断言.
@@ -28,7 +28,7 @@ inline auto fields(factor::stat::HoldStat &h) {
 } // namespace detail
 
 // ---- 清单 (自底向上) ----
-// 一个持有期的三级 (定序): 档 + 调仓时刻 + 4 计数 + 浮点字段 + grp; seg 不落 (载入时由因子目录的层给)
+// 一个持有期的三级 (定序): 档 + 调仓时刻 + 4 计数 + 浮点字段 + group; seg 不落 (载入时由因子目录的层给)
 template <class Ar>
 void io(Ar &ar, factor::stat::HoldStat &h) {
   std::string tok = Ar::kLoad ? std::string() : std::string(hold_token(h.hold));
@@ -41,7 +41,7 @@ void io(Ar &ar, factor::stat::HoldStat &h) {
     ar(nullptr, *p);
   for (float *p : detail::fields(h))
     ar(nullptr, *p);
-  disk::fixed(ar, nullptr, factor::stat::kGroups, [&](size_t k) { ar(nullptr, h.grp[k]); });
+  disk::fixed(ar, nullptr, factor::stat::kGroups, [&](size_t k) { ar(nullptr, h.group[k]); });
 }
 // 一本流水 (rule/Fee.hpp 字段表序, 各金额段冲击齐备)
 template <class Ar>

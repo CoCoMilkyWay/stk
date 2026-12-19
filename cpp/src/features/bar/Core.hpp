@@ -28,7 +28,7 @@ class Core : public core::Ts<Core, Tier, DAG> {
 public:
   // 组宽上限 = 张量一条缓存行上的资产数 ([T][F][A] 的一个 (t, f) 里相邻 kGroup 个 a): 组内逐分钟轮流推进, 每条缓存行在 L1 里被组内连续写满.
   //   一个 asset-day 写上万条互不相邻的缓存行 (每条 2 字节), 逐资产推进则每条行要被组内各资产各从 L3 / 内存搬一次, TS 卡在存储缓冲区满
-  static constexpr size_t kGroup = std::hardware_constructive_interference_size / sizeof(feature_storage_t);
+  static constexpr size_t kGroup = std::hardware_constructive_interference_size / sizeof(FeatureFloat);
 
   Core(const fund::Panel &fund, const data::fundamental::PoolAxis &axis, size_t sub) : Base(fund, axis, sub), bar2min_(dag_.minute_data) {}
 

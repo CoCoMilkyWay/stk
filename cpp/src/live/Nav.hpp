@@ -35,7 +35,7 @@ using Closes = std::unordered_map<std::string, std::map<base::Ymd, double>>; // 
 // 一只持仓: 代码 / 股 / 计价 (回放 = 当日收盘, 无收盘沿用上一收盘)
 struct Hold {
   std::string code;
-  double qty = 0, px = 0;
+  double qty = 0, price = 0;
   bool operator==(const Hold &) const = default;
 };
 struct Day {
@@ -49,21 +49,21 @@ double growth(double nav0, double nav, double flow);
 struct Trade {
   int slot = 0;
   std::string code;
-  double qty = 0, px = 0, cash = 0;
+  double qty = 0, price = 0, cash = 0;
 };
 // 一日的分钟指数 (历史回放 / 当日同一份): 持仓 d.hold 按各只分钟收计价, 末槽对齐 d.nav; 槽 s 尚未发生的成交 (槽晚于 s) 退回:
 //   nav_s = d.nav + Σ 股 × (收_s − 末收) − Σ_{槽 > s 的成交} (现金腿 + 股 × 收_s) (该只无分钟按成交价), out[s] = idx0 × growth(nav0, nav_s, d.flow);
 //   path(代码) = 该只 [out.size()] 逐槽收 (无根沿用上一根, 首根前 = 前收; 空 = 无分钟 → 不动); trades 空 = 不回推 (资金流水无成交时刻, 时刻取历史成交 / 券商今日成交)
 void intraday(const Day &d, double nav0, double idx0, std::span<const Trade> trades, const std::function<std::span<const float>(const std::string &)> &path,
               std::span<double> out);
-// 券商现价: date 日的观测点 (只用于 px 里全无收盘的证券; date 不晚于其末笔成交 → 不用)
+// 券商现价: date 日的观测点 (只用于 price 里全无收盘的证券; date 不晚于其末笔成交 → 不用)
 struct Spot {
   base::Ymd date = 0;
-  std::map<std::string, double> px; // 代码 → 现价
+  std::map<std::string, double> price; // 代码 → 现价
   bool operator==(const Spot &) const = default;
 };
 // 在交易日 days (升序) 上回放, 自首条流水所在日 (之后首个交易日) 起; 晚于 days 末日的流水不记
-std::vector<Day> replay(const std::vector<CashFlow> &rows, double rate, const std::vector<base::Ymd> &days, const Closes &px, const Spot &spot);
+std::vector<Day> replay(const std::vector<CashFlow> &rows, double rate, const std::vector<base::Ymd> &days, const Closes &price, const Spot &spot);
 // 晚于 d 的外部进出 (担保品按入账价; 回放末日之后、今日之前的那段)
 double flow_after(const std::vector<CashFlow> &rows, base::Ymd d);
 

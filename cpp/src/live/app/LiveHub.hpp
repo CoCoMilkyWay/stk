@@ -130,7 +130,7 @@ struct Fund {
   enum Band : uint8_t { kIn,
                         kKeep,
                         kOut };
-  struct Fac {
+  struct Factor {
     alpha::engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
     std::string key;                 // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
@@ -148,7 +148,7 @@ struct Fund {
     std::string name;
     double e = 0;
     std::string why; // 组合不可实盘 (空组合 / 跨池); 空 = 可
-    std::vector<Fac> facs;
+    std::vector<Factor> facs;
   };
   struct Pool {
     std::string name;
@@ -158,19 +158,19 @@ struct Fund {
   std::vector<Pool> pools;
 };
 // 摊平的一个因子: 所在池 / 策略 (摊平序 = LiveHub::score 的下标) / 条目序 (= 打分的腿)
-struct FacAt {
+struct FactorAt {
   const Fund::Pool *pool;
   const Fund::Strat *strat;
-  const Fund::Fac *fac;
+  const Fund::Factor *factor;
   size_t k, leg;
   double share() const { return pool->e * strat->e / static_cast<double>(strat->facs.size()); } // 目标资金占总资产 (策略内等权)
 };
-std::vector<FacAt> flat(const Fund &f);
+std::vector<FactorAt> flat(const Fund &f);
 // 摊平的各因子的理论持股 (同序; live/Attrib.hpp 的 theo)
-inline std::vector<const live::rebal::Bal *> theos(const std::vector<FacAt> &fs) {
+inline std::vector<const live::rebal::Bal *> theos(const std::vector<FactorAt> &fs) {
   std::vector<const live::rebal::Bal *> o;
-  for (const FacAt &a : fs)
-    o.push_back(&a.fac->theo);
+  for (const FactorAt &a : fs)
+    o.push_back(&a.factor->theo);
   return o;
 }
 // 逐个因子改 (摊平序): fn(池, 策略, 因子); 只读的走 flat
@@ -178,7 +178,7 @@ template <class F>
 void each(Fund &f, F &&fn) {
   for (Fund::Pool &p : f.pools)
     for (Fund::Strat &s : p.strats)
-      for (Fund::Fac &a : s.facs)
+      for (Fund::Factor &a : s.facs)
         fn(p, s, a);
 }
 
@@ -187,7 +187,7 @@ struct Focus {
   enum class Kind : uint8_t { Account,
                               Pool,
                               Strat,
-                              Fac,
+                              Factor,
                               Stock,
                               Free,
                               Lock };
@@ -196,18 +196,18 @@ struct Focus {
   bool operator==(const Focus &) const = default;
 };
 // 因子 (池 p · 策略 s 下的 a) 在归属的范围 f 里: 账户 = 全部; 池 / 策略 / 因子 = 其内的; 一份池内未分配 = 本池的; 一只 / 池外未分配 / 锁仓 = 无
-bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const Fund::Fac &a);
-inline bool in_scope(const Focus &f, const FacAt &a) { return in_scope(f, *a.pool, *a.strat, *a.fac); }
+bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a);
+inline bool in_scope(const Focus &f, const FactorAt &a) { return in_scope(f, *a.pool, *a.strat, *a.factor); }
 
 // 持仓帧 / 试算的输入: 两组同形 (原料 → 派生; 合不了 / 读不出的原因) + 名单 + 资金与其缓冲本 + 选中 + 调仓配置; 另带两样拉取的拉于
 struct Inputs {
   // 行情: 订阅的或事务现取的, 最新一份 → 最新时刻 / 快照的读时现价
-  struct Px {
+  struct Price {
     std::shared_ptr<const live::Quotes> quotes;
     int sec = -1;                               // 最新时刻 (当日秒)
     std::shared_ptr<const live::Snapshot> snap; // px0 是哪份快照的读时现价
     std::shared_ptr<const live::rebal::Prices> px0;
-  } px;
+  } price;
   // 两融条款: 券商的 (缓存) 合本地库的个股 → 合并的条款
   struct Terms {
     std::shared_ptr<const live::terms::Cache> raw;   // 还没拉过 = 空
@@ -292,7 +292,7 @@ public:
 
   // update / tick 取的快照
   const std::shared_ptr<const live::Snapshot> &snapshot() const { return snap_; } // 还没成功刷过 = 空
-  const live::Refresh &refresh() const { return prog_; }
+  const live::Refresh &refresh() const { return progress_; }
   const Inputs &in() const { return *in_; }
   base::Ymd pulled(Pull p) const { return in_->pulled[static_cast<int>(p)]; } // 拉于 (0 = 还没拉过)
   const std::shared_ptr<const Task> &task() const { return task_; }           // 还没有事务 = 空
@@ -307,7 +307,7 @@ public:
   const base::Progress *factors_progress() const;                // 实盘因子服务的进度 (未起 = 空; 建日内特征库 / 打分)
 
   // 客户端 (须已连接): 要一轮刷新 (不等) / 定时周期 [s] (0 = 不定时) / 复现画面 (不支持 = 空)
-  void request();
+  void req();
   void every(double s);
   std::unique_ptr<live::Mirror> mirror() const;
 
@@ -333,14 +333,14 @@ public:
   const std::vector<std::string> &wipe() const { return wipe_; }
   void settle_wipe(bool apply);
   // 第 k 个策略 (flat 序) 的末份打分; 未到 = 空 (不可实时的带 why)
-  const alpha::engine::LiveScore *score(size_t k) const { return k < fac_.val.size() ? fac_.val[k] : nullptr; }
-  std::optional<float> pct(const FacAt &f, const std::string &code) const; // 因子在 code 上的池内分位 (1 = 最好); 无 = 空
+  const alpha::engine::LiveScore *score(size_t k) const { return k < factor_.val.size() ? factor_.val[k] : nullptr; }
+  std::optional<float> pct(const FactorAt &f, const std::string &code) const; // 因子在 code 上的池内分位 (1 = 最好); 无 = 空
   // 因子文件里的: 中文名 (没有 = 文件名主干) / 说明 / 条目缓冲本的年换手 (倍, 单边; 读不到 = 空)
-  struct FacInfo {
+  struct FactorInfo {
     std::string name, note;
     std::optional<double> turn;
   };
-  FacInfo info(const Fund::Fac &f) const;
+  FactorInfo info(const Fund::Factor &f) const;
 
   // 持仓页 code 那只 (持仓 / 今日成交里的, 或表末可作担保品买入的只许买) 按 size 元下一单, 委托价随配置; 有事务在跑即不收
   void submit(const std::string &code, int side, double size, live::Credit credit);
@@ -358,7 +358,7 @@ private:
   bool priv_ = false;
   std::array<base::Ymd, 2> tried_{}; // 两样拉取 (kPulls 序) 上次自动拉的日子
   std::shared_ptr<const live::Snapshot> snap_;
-  live::Refresh prog_;
+  live::Refresh progress_;
   std::shared_ptr<const Inputs> in_;
   std::shared_ptr<const Task> task_;
   live::trace::Spot task_at_;
@@ -369,13 +369,13 @@ private:
   std::vector<std::string> watch_;                            // 订阅给 MarketHub 的码 (变了才交: 交要过服务的锁)
   std::shared_ptr<const void> seen_;                          // 取用过的订阅码快照 (Today::watch; 指针换了 = 新取到一份)
   std::unique_ptr<LiveFactorService> factors_;                // 实盘因子 (首次有策略且新浪当日到了即起)
-  base::Sent<LiveFactorRequest> fac_sent_;
-  base::Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_;                             // 策略 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
-  std::shared_ptr<const LiveFactorResult> fac_out_;                                                 // 末份打分 (空 = 未到)
-  std::vector<std::string> strats_;                                                                 // 策略 (加入序)
-  base::Stage<PtrPair, std::vector<const alpha::engine::LiveScore *>> fac_;                         // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
-  base::Stage<std::pair<std::vector<std::string>, uint64_t>, std::map<std::string, FacInfo>> info_; // (各因子的条目与缓冲本, 数据代) → 因子键 → 文件里的
-  std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                                     // 看过的快照 / 待确认的清掉据的那份
+  base::Sent<LiveFactorRequest> factor_sent_;
+  base::Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_;                                // 策略 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
+  std::shared_ptr<const LiveFactorResult> factor_out_;                                                 // 末份打分 (空 = 未到)
+  std::vector<std::string> strats_;                                                                    // 策略 (加入序)
+  base::Stage<PtrPair, std::vector<const alpha::engine::LiveScore *>> factor_;                         // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
+  base::Stage<std::pair<std::vector<std::string>, uint64_t>, std::map<std::string, FactorInfo>> info_; // (各因子的条目与缓冲本, 数据代) → 因子键 → 文件里的
+  std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                                        // 看过的快照 / 待确认的清掉据的那份
   std::string doubt_;
   std::vector<std::string> wipe_;
   void reconcile(const std::shared_ptr<const live::Snapshot> &s, bool force); // 按快照 s 对账 (force = 确认过, 清多少都对)

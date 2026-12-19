@@ -46,7 +46,7 @@ public:
   }
 
   // 生命周期 (成对): core.begin_day → bind → run_frame → core.end_day → unbind
-  //   core 收盘之后才 unbind: 写出口的盘口 (depth_buffer) 指向本簿价位, 收盘末分钟的结算还要读
+  //   core 收盘之后才 unbind: 写出口的盘口 (depth_buf) 指向本簿价位, 收盘末分钟的结算还要读
   //   无特征侧重放 (lob::book::Replay, features/lob/book/Replay.hpp): bind(sink) → begin_frame → process… → unbind
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
   // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
@@ -128,7 +128,7 @@ public:
   // 订单之前调用 —— 一天之内不可改变, 否则簿里已有的价位下标会指向别的价格.
   HOT_NOINLINE void set_price_base(uint32_t price_base) {
     price_base_ = price_base;
-    LOB_feature_ref().price_base = price_base;
+    lob_feature().price_base = price_base;
   }
 
   // 当日事件数 (解码后已知). bind() 之后、第一条订单之前调用: 委托表按 2× 事件数定长, 冷门资产的表
@@ -145,7 +145,7 @@ public:
   }
 
   // 解绑: 簿归零 (只清当日触碰的价位 —— touched_levels_ 脏列表, 不扫 512KB 指针表;
-  // 哨兵价位重建一次 ~60 格), 委托表/TOB/节流游标 + 写出口的 LOB_Feature, 写出口退回 detached_.
+  // 哨兵价位重建一次 ~60 格), 委托表/TOB/节流游标 + 写出口的 LobFeature, 写出口退回 detached_.
   // bind 的对端 —— 归还干净工作区, 下一个资产才能 bind.
   HOT_NOINLINE void unbind() {
     assert(bound() && "unbind: LOB not bound");
@@ -165,8 +165,8 @@ public:
     depth_crossed_ = 0;
     best_bid_ = 0;
     best_ask_ = 0;
-    LOB_feature_ref() = {};
-    LOB_feature_ref().depth_buffer.clear();
+    lob_feature() = {};
+    lob_feature().depth_buf.clear();
     last_depth_update_tick_ = 0;
     next_depth_update_tick_ = 0;
     depth_from_auction_ = false;
@@ -198,7 +198,7 @@ public:
          p = visible_price_bitmap_.find_next(p)) {
       const Level *level = price_levels_[p];
       assert(level && "walk_levels: visible price without level");
-      f(LOB_feature_ref().price_of(level), level->net_quantity);
+      f(lob_feature().price_of(level), level->net_qty);
     }
   }
 
@@ -208,10 +208,10 @@ public:
     if (!tob_valid_)
       return false;
     for (Price p = best_bid_; is_real_level(p); p = next_bid_below(p))
-      if (const Quantity q = price_levels_[p]->net_quantity; q > 0 && !f(0, LOB_feature_ref().price_of(p), q))
+      if (const Qty q = price_levels_[p]->net_qty; q > 0 && !f(0, lob_feature().price_of(p), q))
         break;
     for (Price p = best_ask_; is_real_level(p); p = next_ask_above(p))
-      if (const Quantity q = price_levels_[p]->net_quantity; q < 0 && !f(1, LOB_feature_ref().price_of(p), -q))
+      if (const Qty q = price_levels_[p]->net_qty; q < 0 && !f(1, lob_feature().price_of(p), -q))
         break;
     return true;
   }
@@ -226,14 +226,14 @@ private:
     // 低价端 (买侧哨兵): 价位 1 ~ data::orders::kLobDepth, 净量 = +1
     for (Price p = 1; p <= static_cast<Price>(data::orders::kLobDepth); ++p) {
       Level *level = level_create(p);
-      level->net_quantity = 1;
+      level->net_qty = 1;
       visibility_mark_visible(p);
     }
 
     // 高价端 (卖侧哨兵): 价位 kHighSentinelBegin ~ (kPriceRangeSize − 2), 净量 = −1
     for (Price p = kHighSentinelBegin; p <= static_cast<Price>(kPriceRangeSize - 2); ++p) {
       Level *level = level_create(p);
-      level->net_quantity = -1;
+      level->net_qty = -1;
       visibility_mark_visible(p);
     }
   }
@@ -268,7 +268,7 @@ private:
 
   // 主动单累计成交量寄存器. 撮合对一笔进场单是原子的, 它打出的 N 笔成交在流里连续、中间不夹
   // 别的事件 —— 所以"这单截止上一笔成交了多少"只需记住上一笔主动 id 与其累计量, 不需要 id 表.
-  // 乱序到达会让累计从头计, 与 OUT_OF_ORDER 占位单是同一类近似.
+  // 乱序到达会让累计从头计, 与 OutOfOrder 占位单是同一类近似.
   OrderId last_taker_id_ = 0;
   uint32_t last_taker_cum_ = 0;
 
@@ -295,13 +295,13 @@ private:
   // 第 5 层: 特征深度 (时间驱动, 低频更新)
   //------------------------------------------------------------------------------------
   // 写出口: 指向当前绑定 core 的 TickData (bind() 换绑). 未绑定时指向 detached_
-  // —— 构造期 init_sentinel_levels 的可见性回调要读 depth_buffer (空, 早退),
+  // —— 构造期 init_sentinel_levels 的可见性回调要读 depth_buf (空, 早退),
   // 给它一个合法对象而不是在热路径上加空指针分支.
   TickData detached_{};
   TickData *tick_data_ = &detached_;
 
-  // 便捷访问当前 LOB_Feature (原引用成员, 换绑后必须走指针)
-  HOT_INLINE LOB_Feature &LOB_feature_ref() const { return tick_data_->lob; }
+  // 便捷访问当前 LobFeature (原引用成员, 换绑后必须走指针)
+  HOT_INLINE LobFeature &lob_feature() const { return tick_data_->lob; }
 
   // 时间驱动的深度更新节流
   mutable uint32_t last_depth_update_tick_ = 0; // 上次更新深度的时刻
@@ -332,7 +332,7 @@ private:
   rule::Exch exch_ = rule::kExchSh;
 
   // 热路径暂存 (免分配)
-  mutable Quantity delta_qty_; // 带符号的量变 (+加 / −减)
+  mutable Qty delta_qty_;      // 带符号的量变 (+加 / −减)
   mutable OrderId target_id_;  // 本次操作的目标订单号
   mutable Price actual_price_; // 本次操作的实际生效价
 
@@ -385,7 +385,7 @@ private:
   // 删除: 空价位出簿
   HOT_INLINE void level_remove(Level *level, bool update_visibility = true) {
     Price price = level->price;
-    // 不从 price_levels_ 里删: Level* 留着, depth_buffer 的指针才稳
+    // 不从 price_levels_ 里删: Level* 留着, depth_buf 的指针才稳
     // 只标不可见, 该价位来单时复用
     if (update_visibility) {
       visibility_mark_invisible_safe(price);
@@ -438,7 +438,7 @@ private:
 
   // 按价位状态更新可见性
   HOT_INLINE void visibility_update_from_level(Level *level) {
-    if (level->has_visible_quantity()) {
+    if (level->has_visible_qty()) {
       visibility_mark_visible_safe(level->price);
     } else {
       visibility_mark_invisible_safe(level->price);
@@ -481,7 +481,7 @@ private:
 
     // 一次查表, 不走多路分支
     assert(hhmm < state_table.size() && "market state table index out of bounds");
-    LOB_feature_ref().market_state = state_table[hhmm];
+    lob_feature().market_state = state_table[hhmm];
 
     // 时段态查表预算
     static constexpr bool is_matching[7] = {
@@ -494,9 +494,9 @@ private:
         true,  // 收盘撮合
     };
 
-    in_matching_period_ = is_matching[LOB_feature_ref().market_state];
-    in_call_auction_ = (LOB_feature_ref().market_state == data::orders::kOpeningCallAuction ||
-                        LOB_feature_ref().market_state == data::orders::kClosingCallAuction ||
+    in_matching_period_ = is_matching[lob_feature().market_state];
+    in_call_auction_ = (lob_feature().market_state == data::orders::kOpeningCallAuction ||
+                        lob_feature().market_state == data::orders::kClosingCallAuction ||
                         in_matching_period_);
     in_continuous_trading_ = !in_call_auction_;
   }
@@ -505,8 +505,8 @@ private:
   HOT_NOINLINE void flush_call_auction_flags() {
     // 一天一次, O(当日表长)
     order_table_.for_each([&](Order &order) {
-      if (order.flags == OrderFlags::CALL_AUCTION)
-        order.flags = OrderFlags::NORMAL;
+      if (order.flags == OrderFlags::CallAuction)
+        order.flags = OrderFlags::Normal;
     });
     // TOB 由连续竞价首笔更新
   }
@@ -548,19 +548,19 @@ private:
   // 参数:
   //   order_id        订单号
   //   price           价位
-  //   quantity_delta  带符号量变 (+加 / −减)
+  //   qty_delta  带符号量变 (+加 / −减)
   //   order           - 表内槽: 已建委托 (level != nullptr) → 更新; 刚预留的槽 (level == nullptr) → 建单;
   //                     nullptr → 本函数自己 find_or_insert 一个 (冷路径: 占位单)
-  //   flags           订单态 (NORMAL / OUT_OF_ORDER 等)
+  //   flags           订单态 (Normal / OutOfOrder 等)
   //   level_hint      预取的价位指针 (可空)
   //
   // 返回: 订单是否吃尽出簿
   HOT_NOINLINE bool order_upsert(
       OrderId order_id,
       Price price,
-      Quantity quantity_delta,
+      Qty qty_delta,
       Order *order,
-      OrderFlags flags = OrderFlags::NORMAL,
+      OrderFlags flags = OrderFlags::Normal,
       Level *level_hint = nullptr) {
 
     if (order != nullptr && order->level != nullptr) [[likely]] {
@@ -568,19 +568,19 @@ private:
       Level *level = order->level;
 
       // 套量变
-      const Quantity old_qty = order->qty;
-      const Quantity new_qty = old_qty + quantity_delta;
+      const Qty old_qty = order->qty;
+      const Qty new_qty = old_qty + qty_delta;
 
       if (new_qty == 0) [[unlikely]] {
         // 吃尽: 整单出簿 (冷路径)
 
         // 出簿前增量更新特征的 all_volume
         const uint32_t abs_qty = std::abs(old_qty);
-        LOB_feature_ref().all_bid_volume -= (old_qty > 0) ? abs_qty : 0;
-        LOB_feature_ref().all_ask_volume -= (old_qty < 0) ? abs_qty : 0;
+        lob_feature().all_bid_volume -= (old_qty > 0) ? abs_qty : 0;
+        lob_feature().all_ask_volume -= (old_qty < 0) ? abs_qty : 0;
 
         // 出簿前记可见性
-        const bool was_visible = level->has_visible_quantity();
+        const bool was_visible = level->has_visible_qty();
 
         // 离开价位 + 就地墓碑, 无需再探针
         level->detach(old_qty);
@@ -590,8 +590,8 @@ private:
         if (level->empty()) [[unlikely]] {
           level_remove(level, was_visible);
         } else {
-          // 可见性变了: was_visible (前) → has_visible_quantity() (后)
-          if (was_visible != level->has_visible_quantity()) [[unlikely]] {
+          // 可见性变了: was_visible (前) → has_visible_qty() (后)
+          if (was_visible != level->has_visible_qty()) [[unlikely]] {
             visibility_update_from_level(level);
           }
         }
@@ -599,23 +599,23 @@ private:
         return true; // 吃尽
       } else {
         // 部分成交: 改剩余量 (热路径)
-        const bool was_visible = level->has_visible_quantity();
-        level->adjust(quantity_delta);
+        const bool was_visible = level->has_visible_qty();
+        level->adjust(qty_delta);
         order->qty = new_qty;
 
         // 更新特征的 all_volume: 按订单所属侧 (qty 符号) 换算贡献, 旧值出账新值入账.
         // 抵扣 (delta 与 qty 反号) 是减量, 且 qty 可能翻号 (过度抵扣), 不能按 delta 符号直接加到某一侧.
-        auto side_bid = [](Quantity q) -> uint32_t { return q > 0 ? static_cast<uint32_t>(q) : 0u; };
-        auto side_ask = [](Quantity q) -> uint32_t { return q < 0 ? static_cast<uint32_t>(-q) : 0u; };
-        LOB_feature_ref().all_bid_volume += side_bid(new_qty) - side_bid(old_qty);
-        LOB_feature_ref().all_ask_volume += side_ask(new_qty) - side_ask(old_qty);
+        auto side_bid = [](Qty q) -> uint32_t { return q > 0 ? static_cast<uint32_t>(q) : 0u; };
+        auto side_ask = [](Qty q) -> uint32_t { return q < 0 ? static_cast<uint32_t>(-q) : 0u; };
+        lob_feature().all_bid_volume += side_bid(new_qty) - side_bid(old_qty);
+        lob_feature().all_ask_volume += side_ask(new_qty) - side_ask(old_qty);
 
         // 按需改标记 (少见)
-        if ((flags != OrderFlags::NORMAL || order->flags != OrderFlags::NORMAL)) [[unlikely]]
+        if ((flags != OrderFlags::Normal || order->flags != OrderFlags::Normal)) [[unlikely]]
           order->flags = flags;
 
         // 可见性变了才改 (少见)
-        if (was_visible != level->has_visible_quantity()) [[unlikely]] {
+        if (was_visible != level->has_visible_qty()) [[unlikely]] {
           visibility_update_from_level(level);
         }
         return false; // 部分成交
@@ -634,21 +634,21 @@ private:
       Level *level = level_hint ? level_hint : level_get_or_create(price);
 
       // 建单时刻始终填: 挂单→成交 / 挂单→撤单 用时只有这一个来源.
-      order->qty = quantity_delta;
+      order->qty = qty_delta;
       order->timestamp = cur_tick_;
-      order->orig_qty = static_cast<uint32_t>(std::abs(quantity_delta));
+      order->orig_qty = static_cast<uint32_t>(std::abs(qty_delta));
       order->flags = flags;
       order->level = level;
-      assert(order->orig_qty == static_cast<uint32_t>(std::abs(quantity_delta)) && "orig_qty:28 容不下建单量");
-      level->attach(quantity_delta);
+      assert(order->orig_qty == static_cast<uint32_t>(std::abs(qty_delta)) && "orig_qty:28 容不下建单量");
+      level->attach(qty_delta);
 
       // 新单增量更新特征的 all_volume
-      const uint32_t abs_delta = std::abs(quantity_delta);
-      LOB_feature_ref().all_bid_volume += (quantity_delta > 0) ? abs_delta : 0;
-      LOB_feature_ref().all_ask_volume += (quantity_delta < 0) ? abs_delta : 0;
+      const uint32_t abs_delta = std::abs(qty_delta);
+      lob_feature().all_bid_volume += (qty_delta > 0) ? abs_delta : 0;
+      lob_feature().all_ask_volume += (qty_delta < 0) ? abs_delta : 0;
 
       // 价位刚变可见则更新可见性
-      if (quantity_delta != 0 && !visibility_is_visible(level->price)) [[likely]] {
+      if (qty_delta != 0 && !visibility_is_visible(level->price)) [[likely]] {
         visibility_mark_visible(level->price);
       }
 
@@ -690,7 +690,7 @@ private:
 
     // 向下找买 (净量 > 0), 记距离
     for (Price p = tob_price_; p != 0; p = next_bid_below(p)) {
-      if (Level *lv = price_levels_[p]; lv && lv->net_quantity > 0) {
+      if (Level *lv = price_levels_[p]; lv && lv->net_qty > 0) {
         best_bid_ = p;
         break;
       }
@@ -699,7 +699,7 @@ private:
 
     // 向上找卖 (净量 < 0), 记距离
     for (Price p = tob_price_; p != 0; p = next_ask_above(p)) {
-      if (Level *lv = price_levels_[p]; lv && lv->net_quantity < 0) {
+      if (Level *lv = price_levels_[p]; lv && lv->net_qty < 0) {
         best_ask_ = p;
         break;
       }
@@ -731,7 +731,7 @@ private:
   HOT_INLINE bool process_impl(const data::orders::Order &order_abs) {
     // 帧里存的是绝对价 (分), 而价位数组只开了 kPriceIndexRange 个价位并按下标直接
     // 寻址. 在入口一次性折算, 函数体内此后所有价格比较与寻址都留在下标空间; 只有
-    // 对外暴露的 LOB_feature_ref().price 用回绝对价.
+    // 对外暴露的 lob_feature().price 用回绝对价.
     data::orders::Order order = order_abs;
     order.price = price_to_index(order_abs.price);
 
@@ -745,10 +745,10 @@ private:
 
     // 换时刻才更新特征时间戳
     if (new_tick_) {
-      LOB_feature_ref().hour = data::orders::tick_hour(cur_tick_);
-      LOB_feature_ref().minute = data::orders::tick_minute(cur_tick_);
-      LOB_feature_ref().second = data::orders::tick_second(cur_tick_);
-      LOB_feature_ref().millisecond = data::orders::tick_millisecond(cur_tick_);
+      lob_feature().hour = data::orders::tick_hour(cur_tick_);
+      lob_feature().minute = data::orders::tick_minute(cur_tick_);
+      lob_feature().second = data::orders::tick_second(cur_tick_);
+      lob_feature().millisecond = data::orders::tick_millisecond(cur_tick_);
       update_trading_session_state();
     }
 
@@ -759,10 +759,10 @@ private:
     is_bid_ = (order.order_dir == data::orders::kBid);
 
     // 每笔更新特征的订单元数据
-    LOB_feature_ref().order_type = order.order_type;
-    LOB_feature_ref().order_dir = order.order_dir;
-    LOB_feature_ref().price = order_abs.price * 0.01; // 对外一律给绝对价
-    LOB_feature_ref().volume = order.volume;
+    lob_feature().order_type = order.order_type;
+    lob_feature().order_dir = order.order_dir;
+    lob_feature().price = order_abs.price * 0.01; // 对外一律给绝对价
+    lob_feature().volume = order.volume;
 
     // 操作参数 + 簿内位置一次算好, 快照与 update_lob 共用 (二者之间簿不变).
     // 快照必须在 update_lob 之前取: 下游 compute_and_store 看的就是"更新前"的簿.
@@ -785,11 +785,11 @@ private:
       core_->compute_and_store();
 
     // ==================== 订单簿更新 ==================
-    bool result = update_lob(order);
+    bool res = update_lob(order);
 
     prev_tick_ = cur_tick_;
 
-    return result;
+    return res;
   }
 
   // 双边成交 (两侧委托都要动): 深交所全程, 沪市只在集合竞价撮合段. 沪市连续竞价是单边 —— 主动方
@@ -819,15 +819,15 @@ private:
     }
   }
 
-  // 把两侧委托状态摊平到 LOB_Feature (字段语义见 LOB_Feature 的 ord_* 注释). 全部来自 loc_ 与寄存器, 不查表.
+  // 把两侧委托状态摊平到 LobFeature (字段语义见 LobFeature 的 ord_* 注释). 全部来自 loc_ 与寄存器, 不查表.
   HOT_INLINE void publish_order_snapshot(const data::orders::Order &order) {
-    LOB_Feature &lf = LOB_feature_ref();
+    LobFeature &lf = lob_feature();
     for (size_t s = 0; s < 2; ++s) {
       lf.ord_role[s] = OrderRole::None;
       lf.ord_orig[s] = 0;
       lf.ord_rest[s] = 0;
       lf.ord_tick[s] = 0;
-      lf.ord_flag[s] = OrderFlags::NORMAL;
+      lf.ord_flag[s] = OrderFlags::Normal;
       lf.ord_price[s] = 0.0f;
     }
     if (is_maker_) // 新委托此刻还没进簿, 两侧恒 None
@@ -836,7 +836,7 @@ private:
     for (size_t s = 0; s < 2; ++s) {
       if (const Order *o = loc_[s]) {
         assert(o->level != nullptr && "在簿委托必有价位");
-        const Quantity q = o->qty;
+        const Qty q = o->qty;
         lf.ord_role[s] = OrderRole::Resting;
         lf.ord_orig[s] = o->orig_qty;
         lf.ord_rest[s] = static_cast<uint32_t>(q < 0 ? -q : q);
@@ -870,7 +870,7 @@ private:
   HOT_INLINE bool process_taker_side(
       const data::orders::Order &order,
       OrderId order_id,
-      Quantity delta,
+      Qty delta,
       Order *loc) {
 
     const bool found = (loc != nullptr);
@@ -880,7 +880,7 @@ private:
       Level *level = loc->level;
       if (level->price == order.price) [[likely]] {
         actual_price_ = order.price;
-        return order_upsert(order_id, order.price, delta, loc, OrderFlags::NORMAL, level);
+        return order_upsert(order_id, order.price, delta, loc, OrderFlags::Normal, level);
       }
     }
 
@@ -905,7 +905,7 @@ private:
       // 快路径: 带价的普通挂单
       if (inserted && !in_call_auction_ && order.price != 0) [[likely]] {
         actual_price_ = order.price;
-        order_upsert(target_id_, actual_price_, delta_qty_, slot, OrderFlags::NORMAL);
+        order_upsert(target_id_, actual_price_, delta_qty_, slot, OrderFlags::Normal);
         return true;
       }
 
@@ -931,8 +931,8 @@ private:
       const OrderId active_id = is_active_bid ? order.bid_order_id : order.ask_order_id;
       const OrderId passive_id = is_active_bid ? order.ask_order_id : order.bid_order_id;
       // 被动方是卖单 (qty < 0) 则加正量趋零, 是买单 (qty > 0) 则加负量趋零
-      const Quantity passive_delta = is_active_bid ? +static_cast<Quantity>(order.volume)
-                                                   : -static_cast<Quantity>(order.volume);
+      const Qty passive_delta = is_active_bid ? +static_cast<Qty>(order.volume)
+                                              : -static_cast<Qty>(order.volume);
 
       if (loc_[active_s] != nullptr) {
         process_taker_side(order, active_id, -passive_delta, loc_[active_s]);
@@ -988,15 +988,15 @@ private:
       if (order.price == 0) {
         // 特殊挂单: 价为 0 (市价 / 本方最优等)
         placement_price = 0; // Level[0]
-        flags = OrderFlags::SPECIAL_MAKER;
+        flags = OrderFlags::SpecialMaker;
       } else if (in_call_auction || in_matching_period) {
         // 集合竞价: 9:15–9:30, 委托价未必是成交价
         placement_price = order.price;
-        flags = OrderFlags::CALL_AUCTION;
+        flags = OrderFlags::CallAuction;
       } else {
         // 普通: 连续竞价, 价已知
         placement_price = order.price;
-        flags = OrderFlags::NORMAL;
+        flags = OrderFlags::Normal;
       }
 
       if (found) {
@@ -1029,10 +1029,10 @@ private:
 
         if (target_price != order.price) {
           // 连续竞价里挂价 ≠ 成交价是异常撮合; 竞价段挂价本就不是最终价, 迁移不打标.
-          // 占位单 (OUT_OF_ORDER / ZERO_PRICE) 的标记不覆盖: 它是 "orig_qty 不是申报量" 的唯一凭据 (LOB_Feature::ord_flag 消费方靠它剔除)
+          // 占位单 (OutOfOrder / ZeroPrice) 的标记不覆盖: 它是 "orig_qty 不是申报量" 的唯一凭据 (LobFeature::ord_flag 消费方靠它剔除)
           order_move_to_price(loc, order.price);
-          if (!in_call_auction && !in_matching_period && loc->flags != OrderFlags::OUT_OF_ORDER && loc->flags != OrderFlags::ZERO_PRICE)
-            loc->flags = OrderFlags::ANOMALY_MATCH;
+          if (!in_call_auction && !in_matching_period && loc->flags != OrderFlags::OutOfOrder && loc->flags != OrderFlags::ZeroPrice)
+            loc->flags = OrderFlags::AnomalyMatch;
         }
 
         actual_price_ = order.price;
@@ -1040,7 +1040,7 @@ private:
       } else {
         // 乱序: 建占位
         actual_price_ = order.price;
-        order_upsert(target_id_, actual_price_, delta_qty_, nullptr, OrderFlags::OUT_OF_ORDER);
+        order_upsert(target_id_, actual_price_, delta_qty_, nullptr, OrderFlags::OutOfOrder);
         fully_consumed = false;
       }
 
@@ -1064,7 +1064,7 @@ private:
       } else {
         // 乱序或价为 0: 建占位
         Price placement_price = (order.price == 0) ? 0 : order.price;
-        OrderFlags flags = (order.price == 0) ? OrderFlags::ZERO_PRICE : OrderFlags::OUT_OF_ORDER;
+        OrderFlags flags = (order.price == 0) ? OrderFlags::ZeroPrice : OrderFlags::OutOfOrder;
         order_upsert(target_id_, placement_price, delta_qty_, nullptr, flags);
       }
 
@@ -1078,12 +1078,12 @@ private:
   // N 档深度缓冲 (订单 + 时间双驱动)
   //======================================================================================
 
-  // 在整张 depth_buffer 里二分找价 (降序)
+  // 在整张 depth_buf 里二分找价 (降序)
   HOT_INLINE size_t depth_binary_search(Price price) const {
-    size_t left = 0, right = LOB_feature_ref().depth_buffer.size();
+    size_t left = 0, right = lob_feature().depth_buf.size();
     while (left < right) {
       size_t mid = left + (right - left) / 2;
-      if (LOB_feature_ref().depth_buffer[mid]->price > price) {
+      if (lob_feature().depth_buf[mid]->price > price) {
         left = mid + 1;
       } else {
         right = mid;
@@ -1095,12 +1095,12 @@ private:
   // 订单驱动: 价位进深度缓冲
   // 竞价期跳过: 交叉簿下 buffer 非单调 (卖1 可 < 买1), 二分失效; 竞价分支每节流点整簿重建
   HOT_INLINE void depth_on_level_add_remove(Level *level, bool add) {
-    if (level->price == 0 || in_call_auction_ || (LOB_feature_ref().depth_buffer.size() <= 2)) [[unlikely]]
+    if (level->price == 0 || in_call_auction_ || (lob_feature().depth_buf.size() <= 2)) [[unlikely]]
       return;
 
     // 价位是否在当前范围内
-    Price high_price = LOB_feature_ref().depth_buffer.front()->price;
-    Price low_price = LOB_feature_ref().depth_buffer.back()->price;
+    Price high_price = lob_feature().depth_buf.front()->price;
+    Price low_price = lob_feature().depth_buf.back()->price;
     if (level->price > high_price || low_price > level->price)
       return;
 
@@ -1108,9 +1108,9 @@ private:
     size_t idx = depth_binary_search(level->price);
 
     if (add)
-      LOB_feature_ref().depth_buffer.insert(idx, level); // 满则挤掉 back (买 N 档外)
+      lob_feature().depth_buf.insert(idx, level); // 满则挤掉 back (买 N 档外)
     else
-      LOB_feature_ref().depth_buffer.erase(idx);
+      lob_feature().depth_buf.erase(idx);
   }
 
   //======================================================================================
@@ -1146,11 +1146,11 @@ private:
 
   // ==== 集合竞价 depth 更新 (9:15-9:30 / 14:57-15:00) ====
   // 交叉簿 (bid1 可 ≥ ask1) 下 TOB 扫描与增量维护的单调性不变量全部失效: 每个节流点
-  // 整簿重建 —— 一次升序位图走扫分侧收集 (交叉区买卖价位混排, 按 net_quantity 符号过滤),
+  // 整簿重建 —— 一次升序位图走扫分侧收集 (交叉区买卖价位混排, 按 net_qty 符号过滤),
   // 随手完成预撮合 (最大成交量价位, 平局取失衡最小); 真实价位不足 N 由两端哨兵垫满
   // (与连续路径口径一致). O(可见价位数), 每秒至多一次, 成本可忽略.
   HOT_NOINLINE void update_depth_auction() {
-    LOB_Feature &lf = LOB_feature_ref();
+    LobFeature &lf = lob_feature();
 
     auction_bids_.clear();
     auction_asks_.clear();
@@ -1158,9 +1158,9 @@ private:
          p = visible_price_bitmap_.find_next(p)) {
       Level *lv = price_levels_[p];
       assert(lv && "auction scan: visible price without level");
-      if (lv->net_quantity > 0)
+      if (lv->net_qty > 0)
         auction_bids_.push_back(lv);
-      else if (lv->net_quantity < 0)
+      else if (lv->net_qty < 0)
         auction_asks_.push_back(lv);
     }
 
@@ -1175,8 +1175,8 @@ private:
     best_bid_ = auction_bids_.back()->price; // 交叉簿下可 ≥ best_ask_
     best_ask_ = auction_asks_.front()->price;
 
-    // ---- 重建 depth_buffer: 两侧各取近端 N 个价位, 不足由哨兵垫满 ----
-    auto &buf = lf.depth_buffer;
+    // ---- 重建 depth_buf: 两侧各取近端 N 个价位, 不足由哨兵垫满 ----
+    auto &buf = lf.depth_buf;
     buf.clear();
     {
       // 卖侧升序 push_front → [0]=卖N ... [N-1]=卖1 (对仗连续路径的填法)
@@ -1209,7 +1209,7 @@ private:
 
       int64_t B = 0;
       for (size_t i = bid_lo; i < auction_bids_.size(); ++i)
-        B += auction_bids_[i]->net_quantity;
+        B += auction_bids_[i]->net_qty;
 
       int64_t A = 0;
       int64_t best_v = -1, best_imb = 0;
@@ -1221,7 +1221,7 @@ private:
         const uint32_t p = std::min(pa, pb);
         // A(p): 卖 ≤ p 全部计入 (含 p 价位, 头为卖时在此消费)
         while (ai < ask_hi && auction_asks_[ai]->price <= p)
-          A += -static_cast<int64_t>(auction_asks_[ai++]->net_quantity);
+          A += -static_cast<int64_t>(auction_asks_[ai++]->net_qty);
 
         const int64_t v = std::min(A, B);
         const int64_t imb = B - A;
@@ -1234,7 +1234,7 @@ private:
         // B(下个候选): 评估后消费 p 价位买头 (bid == p 计入本轮 B, 不计入更高价);
         // 每轮至少消费一个头 (卖 ≤ p 或买 == p) —— 推进保证, 不然 p 不增长死循环
         while (bi < auction_bids_.size() && auction_bids_[bi]->price == p)
-          B -= auction_bids_[bi++]->net_quantity;
+          B -= auction_bids_[bi++]->net_qty;
       }
 
       lf.auction_ref_price = lf.price_of(static_cast<Price>(best_p));
@@ -1247,7 +1247,7 @@ private:
 
   // TOB 有效时更新深度 (process() 到节拍时调)
   HOT_NOINLINE void update_depth() {
-    LOB_Feature &lf = LOB_feature_ref();
+    LobFeature &lf = lob_feature();
 
     if (!(new_tick_ && cur_tick_ >= next_depth_update_tick_)) {
       lf.depth_updated = false;
@@ -1268,15 +1268,15 @@ private:
     update_tob();
 
     // 要不要重建
-    size_t current_depth = lf.depth_buffer.size();
+    size_t cur_depth = lf.depth_buf.size();
 
     // 两侧插入数
     size_t bid_idx = depth_binary_search(best_bid_);
     size_t n_asks = static_cast<int>(data::orders::kLobDepth) - static_cast<int>(bid_idx);
-    size_t n_bids = static_cast<int>(bid_idx + data::orders::kLobDepth) - static_cast<int>(current_depth);
+    size_t n_bids = static_cast<int>(bid_idx + data::orders::kLobDepth) - static_cast<int>(cur_depth);
 
     // 出竞价首个更新强制重建: 竞价 buffer 可能交叉 (非单调), 增量口径不可续用
-    bool need_rebuild = current_depth <= 2 || n_asks >= data::orders::kLobDepth ||
+    bool need_rebuild = cur_depth <= 2 || n_asks >= data::orders::kLobDepth ||
                         n_bids >= data::orders::kLobDepth || depth_from_auction_;
     depth_from_auction_ = false;
 
@@ -1284,37 +1284,37 @@ private:
     n_bids = need_rebuild ? data::orders::kLobDepth : n_bids;
 
     if (need_rebuild)
-      lf.depth_buffer.clear();
+      lf.depth_buf.clear();
 
     // 填卖侧 (上半)
-    Price price = need_rebuild ? best_ask_ : lf.depth_buffer.front()->price;
+    Price price = need_rebuild ? best_ask_ : lf.depth_buf.front()->price;
     for (size_t i = 0; i < n_asks && price > 0; ++i) {
       if (!need_rebuild) {
         price = next_ask_above(price);
         if (price == 0)
           break;
       }
-      lf.depth_buffer.push_front(price_levels_[price]);
+      lf.depth_buf.push_front(price_levels_[price]);
       if (need_rebuild)
         price = next_ask_above(price);
     }
 
     // 填买侧 (下半)
-    price = need_rebuild ? best_bid_ : lf.depth_buffer.back()->price;
+    price = need_rebuild ? best_bid_ : lf.depth_buf.back()->price;
     for (size_t i = 0; i < n_bids && price > 0; ++i) {
       if (!need_rebuild) {
         price = next_bid_below(price);
         if (price == 0)
           break;
       }
-      lf.depth_buffer.push_back(price_levels_[price]);
+      lf.depth_buf.push_back(price_levels_[price]);
       if (need_rebuild)
         price = next_bid_below(price);
     }
 
     depth_advance_throttle();
 
-    if (lf.depth_buffer.size() < 2 * data::orders::kLobDepth) {
+    if (lf.depth_buf.size() < 2 * data::orders::kLobDepth) {
       lf.depth_updated = false;
       return;
     }
@@ -1324,8 +1324,8 @@ private:
     // "每个 onDepth tick 都是一次真盘口" 对下游恒成立.
     // 连续竞价段簿已单调, 两侧最优价位必是真实价位 (不足 2N 已在上面返回), 无需再筛哨兵.
     ++depth_seen_;
-    const Price bid1 = lf.depth_buffer[data::orders::kLobDepth]->price;
-    const Price ask1 = lf.depth_buffer[data::orders::kLobDepth - 1]->price;
+    const Price bid1 = lf.depth_buf[data::orders::kLobDepth]->price;
+    const Price ask1 = lf.depth_buf[data::orders::kLobDepth - 1]->price;
     if (bid1 >= ask1) [[unlikely]] {
       ++depth_crossed_;
       lf.depth_updated = false;

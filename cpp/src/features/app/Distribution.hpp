@@ -83,7 +83,7 @@ constexpr std::array<uint16_t, kTodBins> make_tod_bin_start() {
 }
 inline constexpr auto kTodBinStart = make_tod_bin_start();
 // 任意层行 → 日内桶 (行末秒所在分钟的桶; L_1day 收盘一行 → 末桶)
-constexpr size_t tod_bin_of_row(size_t lvl, size_t t) { return tod_bin_of(L_sec_to_L_1min(level_end_sec(lvl, t) - 1)); }
+constexpr size_t tod_bin_of_row(size_t level, size_t t) { return tod_bin_of(L_sec_to_L_1min(level_end_sec(level, t) - 1)); }
 
 // 聚合槽 (月/星期/日内/全局) 的目标样本量. KLL 的分位误差 ε≈1/k 只由容量决定, 与样本数
 // 无关 —— 5 年全市场灌进去的几亿样本, 最终也只存下 k·log2(n/k) ≈ 1 万个点, 早已饱和.

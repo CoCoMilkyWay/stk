@@ -53,7 +53,7 @@ public:
       const float ref = row_ > 0 ? last_ : static_cast<float>(pre_close_);
       dir_ = p > ref ? 1 : p < ref ? -1
                                    : dir_;
-      amt_ += a;
+      amount_ += a;
       net_ += a * dir_;
       if (row <= kHeadRow)
         head_ += a;
@@ -70,10 +70,10 @@ public:
     if (row == kTailRow)
       pt_ = opened_ ? p : kNaN;
 
-    const bool has = amt_ > 0.0;
-    y[flow_net] = has ? static_cast<float>(net_ / amt_) : kNaN;
-    y[amt_head] = has ? static_cast<float>(head_ / amt_) : kNaN;
-    y[amt_tail] = has ? static_cast<float>(tail_ / amt_) : kNaN;
+    const bool has = amount_ > 0.0;
+    y[flow_net] = has ? static_cast<float>(net_ / amount_) : kNaN;
+    y[amt_head] = has ? static_cast<float>(head_ / amount_) : kNaN;
+    y[amt_tail] = has ? static_cast<float>(tail_ / amount_) : kNaN;
     y[ret_head] = row >= kHeadRow ? ph_ / o_ - 1.0f : kNaN;
     y[ret_am] = row >= kAmRow ? am_ / o_ - 1.0f : kNaN;
     y[ret_pm] = row > kAmRow ? p / am_ - 1.0f : kNaN;
@@ -84,7 +84,7 @@ public:
     opened_ = false;
     dir_ = 0;
     row_ = 0;
-    amt_ = net_ = head_ = tail_ = 0.0;
+    amount_ = net_ = head_ = tail_ = 0.0;
     o_ = last_ = 0.0f;
     ph_ = am_ = pt_ = kNaN;
   }
@@ -96,7 +96,7 @@ private:
   bool opened_ = false;   // 当日已有成交
   int dir_ = 0;           // 分钟涨跌法的当前方向
   uint32_t row_ = 0;      // 已过分钟数 (0 = 当日首分钟前)
-  double amt_ = 0.0, net_ = 0.0, head_ = 0.0, tail_ = 0.0;
+  double amount_ = 0.0, net_ = 0.0, head_ = 0.0, tail_ = 0.0;
   float o_ = 0.0f, last_ = 0.0f;
   float ph_ = kNaN, am_ = kNaN, pt_ = kNaN; // 10:00 / 11:30 / 14:30 价 (届时当日尚无成交 → NaN)
 };

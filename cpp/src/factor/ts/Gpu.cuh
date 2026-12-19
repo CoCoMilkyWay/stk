@@ -86,12 +86,12 @@ __device__ __forceinline__ float log_ratio(float x, float y) {
   const float l = logf(fmaxf(x, 1e-30f)) - logf(fmaxf(y, 1e-30f));
   return px && py ? fminf(fmaxf(l, -kLogCap), kLogCap) : (py ? -kLogCap : (px ? kLogCap : 0.f));
 }
-// 并列均秩的 pct rank: (avg_rank − 1)/(m − 1), m ≤ 1 → 0.5
+// 并列均秩的 pct rank: (mean_rank − 1)/(m − 1), m ≤ 1 → 0.5
 __device__ __forceinline__ float pct_of(int less, int eq, int m) {
   if (m <= 1)
     return 0.5f;
-  const double avg = static_cast<double>(less) + (static_cast<double>(eq) + 1.0) * 0.5;
-  return static_cast<float>((avg - 1.0) / static_cast<double>(m - 1));
+  const double mean = static_cast<double>(less) + (static_cast<double>(eq) + 1.0) * 0.5;
+  return static_cast<float>((mean - 1.0) / static_cast<double>(m - 1));
 }
 // 出口 = Contract::mk(): 无效或非有限 (溢出) → {0, 0}
 __device__ __forceinline__ void store(float *ov, uint8_t *om, int i, float v, bool m) {
@@ -301,7 +301,7 @@ __device__ inline void mom_of(const StZ &s, const Ref1 &r, Mom &o) {
   o.m3 = g2 * g * (b3 - 3.0 * b1 * b2 + 2.0 * b11 * b1);
   o.m4 = g2 * g2 * (b4 - 4.0 * b1 * b3 + 6.0 * b11 * b2 - 3.0 * b11 * b11);
 }
-constexpr int kNoBase = -(1 << 29); // 窗内下标重基用的哨兵 (还没有元素进过窗)
+inline constexpr int kNoBase = -(1 << 29); // 窗内下标重基用的哨兵 (还没有元素进过窗)
 
 struct Mom2 {
   double mx, my, cxx, cyy, cxy;
@@ -910,12 +910,12 @@ struct WMat {
   int z[L]; // 每层 0 的个数
   // [l,r) 内名次 < v 的个数 (v < NCAP)
   __device__ int count_less(int l, int r, int v) const {
-    int cnt = 0;
+    int n = 0;
 #pragma unroll
     for (int lv = L - 1; lv >= 0; --lv) {
       const int l1 = b[lv].rank1(l), r1 = b[lv].rank1(r);
       if ((v >> lv) & 1) { // 本层为 0 的都小于 v
-        cnt += (r - l) - (r1 - l1);
+        n += (r - l) - (r1 - l1);
         l = z[lv] + l1;
         r = z[lv] + r1;
       } else {
@@ -923,7 +923,7 @@ struct WMat {
         r -= r1;
       }
     }
-    return cnt;
+    return n;
   }
   // [l,r) 内第 k 小 (1 ≤ k ≤ r−l) 的名次
   __device__ int quantile(int l, int r, int k) const {
@@ -961,9 +961,9 @@ __device__ inline int build_bits(BitRank<NCAP> &br, const uint16_t *seq, int N, 
       br.w[w] = word;
   }
   __syncthreads();
-  const int cnt = static_cast<int>(threadIdx.x) < W ? __popc(br.w[threadIdx.x]) : 0;
+  const int n = static_cast<int>(threadIdx.x) < W ? __popc(br.w[threadIdx.x]) : 0;
   int ex = 0, total = 0;
-  cub::BlockScan<int, NT>(scan).ExclusiveSum(cnt, ex, total);
+  cub::BlockScan<int, NT>(scan).ExclusiveSum(n, ex, total);
   if (static_cast<int>(threadIdx.x) < W)
     br.pre[threadIdx.x] = static_cast<uint16_t>(ex);
   if (threadIdx.x == 0) {

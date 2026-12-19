@@ -25,16 +25,16 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  AdjDay(const Port &o, const Port &h, const Port &l, const Port &c, const Port &v, const Port &r) : px_{&o, &h, &l, &c, &v}, r_(r) {}
+  AdjDay(const Port &o, const Port &h, const Port &l, const Port &c, const Port &v, const Port &r) : price_{&o, &h, &l, &c, &v}, r_(r) {}
 
   inline void compute() {
     for (size_t i = 0; i < kCount; ++i)
-      y[i] = *px_[i] * r_;
+      y[i] = *price_[i] * r_;
   }
 
 private:
-  const Port *px_[kCount]; // 日 K 四价 + 日均价 (同域 onClose, 拓扑序在前, 即本日值)
-  const Port &r_;          // Fund adj_ratio (Fund 的 onSettle 晚于 onClose, 收盘时仍是当日值)
+  const Port *price_[kCount]; // 日 K 四价 + 日均价 (同域 onClose, 拓扑序在前, 即本日值)
+  const Port &r_;             // Fund adj_ratio (Fund 的 onSettle 晚于 onClose, 收盘时仍是当日值)
 };
 
 #define NODE_CloseAdj5min(N) N(CloseAdj5min, (AdjClose), (Kline5min.out(Kline5min.close), Fund.out(Fund.adj_ratio)), on5Min)

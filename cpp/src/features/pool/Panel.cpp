@@ -49,12 +49,12 @@ std::vector<uint8_t> parent_bits(const store::Lib &up, size_t col, std::span<con
     assert(store::parent_covers(up.dates, s.carry, dates[i]) && "库日不在上游库日期轴 (或是其首日, 无 D−1)");
     const base::Ymd src = s.carry ? up.dates[base::lower(up.dates, dates[i]) - 1] : dates[i];
     assert(reader.has_date(src) && "上游库缺这天: 先把上游库算完");
-    store::load_source(rd, s, store::Day{dates[i], s.carry ? src : 0, s.cur ? bit : 0, s.carry ? bit : 0}, s.cs.io, b);
+    store::load_src(rd, s, store::Day{dates[i], s.carry ? src : 0, s.cur ? bit : 0, s.carry ? bit : 0}, s.cs.io, b);
     assert(!reader.stale() && "上游库判废 (头不符): 重算上游库");
     size_t r = 0;
-    const store::Reader::DayColumns *dc = store::source_row(s, b, 0, r);
+    const store::Reader::DayColumns *dc = store::src_row(s, b, 0, r);
     assert(dc && "上游库无源");
-    const feature_storage_t *row = dc->col(0) + r * As;
+    const FeatureFloat *row = dc->col(0) + r * As;
     for (size_t a = 0; a < As; ++a)
       bits[i * As + a] = static_cast<float>(row[a]) > 0.5f;
   }
@@ -63,7 +63,7 @@ std::vector<uint8_t> parent_bits(const store::Lib &up, size_t col, std::span<con
 
 } // namespace
 
-Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd> dates, const store::Lib &old, const Temp *temp) {
+Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd> dates, const store::Lib &old, const Tmp *tmp) {
   assert(!dates.empty() && std::is_sorted(dates.begin(), dates.end()));
   assert((!old.ready() || old.id == lib) && "旧清单不是本库");
   Panel p;
@@ -88,16 +88,16 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd
     up = store::load_lib(parent->lib);
     assert(up.ready() && "上游库未建: 先算上游库");
     // 实盘 / 单日只读源行那一日 (picks_at); 多日走进程级选股表 (随原料带增量补); 两路同一份核, 成员逐位相同
-    const std::shared_ptr<const Picks> pk = !temp && dates.size() > 1 ? picks(up) : nullptr;
-    assert((temp || dates.size() == 1 || pk) && "上游库判废 (头不符): 重算上游库");
+    const std::shared_ptr<const Picks> pk = !tmp && dates.size() > 1 ? picks(up) : nullptr;
+    assert((tmp || dates.size() == 1 || pk) && "上游库判废 (头不符): 重算上游库");
     full.assign(dates.size() * n, 0);
     std::vector<Aid> one;
     for (size_t i = 0; i < dates.size(); ++i) { // 只读上游 D 之前的调仓行: D−1 (上游轴 + 临时日上 D 之前的末日) 须已落盘 / 是临时日
       const size_t k = base::lower(up.dates, dates[i]);
       assert(parent->prev && k > 0 && "库日不晚于上游库首日 (无 D−1)");
-      assert(((temp && base::lower(temp->dates, dates[i]) > 0) || store::Reader::has_date(up.id, up.dates[k - 1])) && "上游库缺 D−1: 先把上游库算完");
+      assert(((tmp && base::lower(tmp->dates, dates[i]) > 0) || store::Reader::has_date(up.id, up.dates[k - 1])) && "上游库缺 D−1: 先把上游库算完");
       if (!pk)
-        one = picks_at(up, lib_pool(lib), dates[i], temp ? *temp : Temp{});
+        one = picks_at(up, lib_pool(lib), dates[i], tmp ? *tmp : Tmp{});
       for (const Aid a : pk ? pk->of(lib_pool(lib), dates[i]) : std::span<const Aid>(one))
         full[i * n + up.axis.global(a)] = 1;
     }

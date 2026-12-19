@@ -20,9 +20,9 @@ Feature::Feature() {
 
 void Feature::Metadata::init_from_compile_time(TierId t) {
   tier = t;
-  for (size_t lvl = 0; lvl < kLevelCount; ++lvl) {
-    const auto f = meta::features(t, lvl); // 档缺的层为空
-    features[lvl].assign(f.begin(), f.end());
+  for (size_t level = 0; level < kLevelCount; ++level) {
+    const auto f = meta::features(t, level); // 档缺的层为空
+    features[level].assign(f.begin(), f.end());
   }
   auto d = meta::deps(t);
   std::move(d.begin(), d.end(), deps);

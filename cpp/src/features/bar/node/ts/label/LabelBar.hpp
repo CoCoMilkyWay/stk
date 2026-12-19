@@ -15,7 +15,7 @@
 //     Close   当日收盘价 = 末个有成交 bar 的 close (有收盘竞价即撮合价)
 //     Open    T+n 开盘价 = 09:25 撮合 bar 的价, 无撮合则首个有成交连续竞价 bar 的 open
 //     Same    T+n 日同一行 m 的 entry 价点 (D+n 日该行建仓的同一价点: 隔 n 日两批交接; 尾部行 / L_1day 行 = T+n 收盘价)
-//   可成交: 分钟价点 = Tradable 节点本分钟 can_buy / can_sell (整分钟封板判); 开盘 / 收盘价点按单一价撮合判 (LabelHold::auction_px).
+//   可成交: 分钟价点 = Tradable 节点本分钟 can_buy / can_sell (整分钟封板判); 开盘 / 收盘价点按单一价撮合判 (LabelHold::auction_price).
 //     建仓可成交码 (lb_entry_ok) / 平仓顺延 / 环满按最近收盘价结清 见 node/label/LabelHold.hpp.
 //   全日无成交 (停牌 / 无 bar1m): 当日行无 entry, 不写; 名义今日到期的组进等待; 因子层 (alpha/engine/Load) 把"当日无任何成交"的 asset-day 剔出截面池门控.
 //   价格均为 bar1m 价 × 当日复权比 (Fund adj_ratio, 日内恒定): 日内型与不复权同值, 日级型跨除权日的收益不含除权缺口.
@@ -44,11 +44,11 @@ public:
   // 有成交的分钟 bar 结算后 (core::Ts 只在有成交的分钟调). writer 契约见 LabelHold 文件头
   template <class Writer>
   inline void minute_closed(size_t t_min, Writer &&writer) {
-    assert(px_scale_ > 0.0f && "有成交但当日无复权比 (bar1d adjust_factor 缺失)");
+    assert(price_scale_ > 0.0f && "有成交但当日无复权比 (bar1d adjust_factor 缺失)");
     last_raw_ = md_.close; // 当日末笔成交价 (收盘价候选)
     if (!open_at(t_min, md_, writer))
       return; // 集合竞价 bar 不作 entry
-    const LabelPx e{md_.bid_amount / static_cast<float>(md_.bid_volume) * px_scale_, can_buy_ != 0.0f, can_sell_ != 0.0f};
+    const LabelPx e{md_.bid_amount / static_cast<float>(md_.bid_volume) * price_scale_, can_buy_ != 0.0f, can_sell_ != 0.0f};
     while (n_entry() < t_min)
       push_entry(e, writer); // 行 m < t_min (m+1 ≤ t_min) 悬着的 entry 全部到位
   }
@@ -56,7 +56,7 @@ public:
   // 收盘结算 (当日有无成交皆调): 收盘价点 = 当日末笔成交价 (单一价撮合口径判可成交); release(days_ago) = 该日写完
   template <class Writer, class Release>
   inline void day_end(Writer &&writer, Release &&release) {
-    close_day(last_raw_ > 0.0f, auction_px(last_raw_), writer, release);
+    close_day(last_raw_ > 0.0f, auction_price(last_raw_), writer, release);
   }
 
   // 每日重置: 当日开盘 / 当日末笔归零; 取当日涨跌停 / 复权比 (节点 carry 之后调, Fund 口 = 当日)
@@ -65,7 +65,7 @@ public:
     last_raw_ = 0.0f;
     lim_up_ = lim_up_src_;
     lim_dn_ = lim_dn_src_;
-    px_scale_ = adj_ratio_;
+    price_scale_ = adj_ratio_;
   }
 
 private:

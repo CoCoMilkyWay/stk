@@ -96,7 +96,7 @@ inline void rank_row(const Key &key, int A, uint16_t *out, Scratch &sc) {
 
 // 因子一行 (口径 f, 方向 d) → 已定向的 r16
 inline void rank_x_row(const KeyX &key, Frame f, int d, int A, uint16_t *out, Scratch &sc) {
-  if (f == Frame::CS)
+  if (f == Frame::Cs)
     rank_row(key, A, out, sc);
   else
     for (int a = 0; a < A; ++a)
@@ -123,7 +123,7 @@ struct NoCells {
 };
 
 // 标签侧 (t → t+h): rx = 本行 r16 (已定向), lb / eo 已偏到行首 (交接链回看 / 前看同块其他行; 本行池基准 mk / 满仓 cap 按 c.t 取), c = 本行交接链
-//   → r 的 ric / mkt / cap / grp / cnt / tail / ok. ric 在 J 上 (与可成交无关); 组与尾部只收真持有的格 (一格一次 cell 出层级), 收益按续持取名义值
+//   → r 的 ric / market / cap / group / n_held / tail / ok. ric 在 J 上 (与可成交无关); 组与尾部只收真持有的格 (一格一次 cell 出层级), 收益按续持取名义值
 template <class Cells = NoCells>
 inline void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, Row &r, const Cells &cs = {}) {
   unsigned long long s[kSums] = {};
@@ -134,7 +134,7 @@ inline void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, co
     factor::stat::pair_add(s, rx[a], lb.ry[a], ok);
     if (!ok)
       continue;
-    const int g = factor::stat::grp_of(rx[a]);
+    const int g = factor::stat::group_of(rx[a]);
     float y[2];
     const factor::stat::Pos p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{}, y);
     if (p.held < 0)

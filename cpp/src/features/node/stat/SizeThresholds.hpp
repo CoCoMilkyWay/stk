@@ -21,6 +21,11 @@
 
 namespace features::node {
 
+// 两使用方同一副阈值轴 (列名的 4w / 20w / 100w · p50 … p98 与之逐一对应) + 分位回看日数
+inline constexpr size_t kSizeFixCount = 3, kSizeProbCount = 6, kSizeDays = 5;
+inline constexpr float kSizeFix[kSizeFixCount] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
+inline constexpr float kSizeProbs[kSizeProbCount] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
+
 // 前 N_DAYS 日分位 (日更, 节点自持的短周期因果基准)
 template <size_t NQ, size_t N_DAYS>
 class DailyQuantile {

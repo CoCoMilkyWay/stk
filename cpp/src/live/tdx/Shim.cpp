@@ -58,7 +58,7 @@ const std::string &hash() {
 std::string dll_name() { return "shim_" + hash() + ".dll"; }
 int port() { return 20000 + static_cast<int>(std::stoul(hash(), nullptr, 16) % 10000); }
 
-fs::path wine_temp() {
+fs::path wine_tmp() {
   const char *p = std::getenv("WINEPREFIX");
   const fs::path prefix = p && *p ? fs::path(p) : fs::path(std::getenv("HOME")) / ".wine";
   return prefix / "drive_c/windows/temp";
@@ -125,7 +125,7 @@ void build() {
 
 void inject() {
   trace::ev("inject", {{"dll", dll_name()}, {"port", port()}, {"proc", target_proc()}});
-  const fs::path tmp = wine_temp();
+  const fs::path tmp = wine_tmp();
   fs::create_directories(tmp);
   prune(tmp);
   fs::copy_file(out_dir() / dll_name(), tmp / dll_name(), fs::copy_options::overwrite_existing);

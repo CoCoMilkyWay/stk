@@ -69,7 +69,7 @@ struct PipelineArgs {
 struct TierOps {
   const char *unit;                                                // 时序工作量单位 (TierFeed::kUnit)
   size_t pend_days;                                                // 悬挂日数 = 续算尾窗上限 (core::Ts::kHeldDays: Bar = kPendDays, Lob = 1)
-  std::vector<base::Ymd> (*source_dates)(const SourceCtx &);       // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::source_dates)
+  std::vector<base::Ymd> (*src_dates)(const SourceCtx &);          // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::src_dates)
   store::SnapHeader (*snap_header)(const store::Lib &, base::Ymd); // 续算点头: 库截到某日可续算的全部前提 (见 store/Snap.hpp)
   bool (*pipeline)(const PipelineArgs &);                          // 管线, 返回 = 未取消
 };

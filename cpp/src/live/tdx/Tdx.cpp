@@ -110,7 +110,7 @@ private:
   template <class... S>
   void prime(std::tuple<S...>) {
     std::vector<ui::Open> miss;
-    ((tables::seen_func<S>() ? void() : miss.push_back(S::kOpen)), ...);
+    ((tables::seen_fn<S>() ? void() : miss.push_back(S::kOpen)), ...);
     if (miss.empty())
       return;
     std::erase_if(miss, [](const ui::Open &o) { return std::string_view(o.page) == tables::Positions::kOpen.page; });
@@ -120,7 +120,7 @@ private:
     ui::show_bar();
     for (const ui::Open &o : miss)
       std::ignore = ui::open(o);
-    (need(tables::seen_func<S>() != 0, "经界面查过「%s」, 插件仍没发过其功能", S::kName), ...);
+    (need(tables::seen_fn<S>() != 0, "经界面查过「%s」, 插件仍没发过其功能", S::kName), ...);
   }
 
   std::mutex gate_; // 界面锁; 与接入的锁不嵌套

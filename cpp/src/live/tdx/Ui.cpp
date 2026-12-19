@@ -25,8 +25,8 @@ namespace {
 
 constexpr const char *kMainClass = "TdxW_MainFrame_Class";
 // 交易栏左侧功能树 (查询 / 资产分析 / …), 右侧为所选功能的页; 树项只认真实光标处的点击, clickat 会钉光标
-const std::string kFuncTreeClass = "SysTreeView32";
-constexpr long kFuncTreeId = 59653;
+const std::string kFnTreeClass = "SysTreeView32";
+constexpr long kFnTreeId = 59653;
 constexpr long kHostId = 59649;                 // 交易栏下各页的宿主 (AfxWnd100), 页签命令也投给它
 constexpr long kKeys[] = {1140, 144};           // 页的查询键 (「查 询」/「刷 新」/「回到第一页」), 查着时禁用
 constexpr long kCounts[] = {1243, 166};         // 页的条数标签
@@ -58,9 +58,9 @@ std::optional<int> count_in(std::string_view v) {
   return std::stoi(std::string(v));
 }
 
-std::vector<Node> func_trees() {
+std::vector<Node> fn_trees() {
   std::vector<Node> out;
-  for (Node &n : win::find(kFuncTreeClass, kFuncTreeId))
+  for (Node &n : win::find(kFnTreeClass, kFnTreeId))
     if (n.vis)
       out.push_back(std::move(n));
   return out;
@@ -250,7 +250,7 @@ Hwnd main_wnd() {
 // ---------- 交易栏 ----------
 
 void show_bar() {
-  if (!func_trees().empty())
+  if (!fn_trees().empty())
     return;
   // 主窗顶栏的「交易」: 交易栏收起 (整个停靠条高 0、功能树与 MainViewBar 都不可见) 时点它展开.
   // 停靠条随即排好位, 功能树等界面线程空闲时才显示; 其间弹出的模态框不关, 界面线程一直在其里, 树就一直不显示
@@ -259,7 +259,7 @@ void show_bar() {
   until(said("点顶栏「交易」后交易栏展开"), [&] {
     for (const auto &[h, n] : fresh(before))
       fail(strf("点顶栏「交易」后弹出「%s」%s, 交易栏等它关了才显示", n.title.c_str(), body(h).c_str()));
-    return !func_trees().empty(); }, 5);
+    return !fn_trees().empty(); }, 5);
 }
 
 namespace {
@@ -278,9 +278,9 @@ bool click_item(const Node &t, const std::string &name) {
 
 } // namespace
 
-void click_func(const std::string &name, const std::string &parent) {
+void click_fn(const std::string &name, const std::string &parent) {
   trace::Span span("功能树「" + name + "」");
-  const std::vector<Node> trees = func_trees();
+  const std::vector<Node> trees = fn_trees();
   if (trees.size() != 1)
     fail(strf("交易功能树命中 %zu 个", trees.size()));
   const Node &t = trees[0];
@@ -346,7 +346,7 @@ Page query(const Open &o, const std::function<void()> &act, double timeout) {
 Page open(const Open &o, double timeout) {
   trace::Span span(strf("开页「%s」", o.page), {{"col", o.col}});
   const Tab *t = std::find_if(std::begin(kTabs), std::end(kTabs), [&](const Tab &x) { return x.name == o.page; });
-  return query(o, [&] { t != std::end(kTabs) ? win::post(host(), win::kWmCommand, t->cmd) : click_func(o.page); }, timeout);
+  return query(o, [&] { t != std::end(kTabs) ? win::post(host(), win::kWmCommand, t->cmd) : click_fn(o.page); }, timeout);
 }
 
 Hwnd form(const std::string &page, const std::string &parent, long mark, const std::string &text, double timeout) {
@@ -364,7 +364,7 @@ Hwnd form(const std::string &page, const std::string &parent, long mark, const s
   if (const std::optional<Hwnd> p = there())
     return *p;
   idle(h, timeout);
-  click_func(page, parent);
+  click_fn(page, parent);
   return *until(said(strf("「%s」页 (控件 %ld「%s」) 显示出来", page.c_str(), mark, text.c_str())), there, timeout, 0.05);
 }
 
@@ -464,7 +464,7 @@ void sweep(const std::vector<std::string> &ours) {
 }
 
 std::string submit(const Hwnd &box, bool &sent, const std::string &ok, const char *what, const std::vector<Hwnd> &also) {
-  const Hwnd res = popup({kResult}, 10, [&] { yes(box), sent = true; });
+  const Hwnd res = popup({kRes}, 10, [&] { yes(box), sent = true; });
   std::string msg = body(res);
   yes(res);
   if (msg.find(ok) == std::string::npos) {

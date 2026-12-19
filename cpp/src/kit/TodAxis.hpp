@@ -38,7 +38,7 @@ struct TodAxis {
   int name(int c, char *buf, int size) const { return std::snprintf(buf, static_cast<size_t>(size), "%s", (unit < 60 ? base::hms(c) : base::hm(c / 60)).c_str()); }
   int text(double v, char *buf, int size) const { return name(clock(v), buf, size); }
   // 轴 ax 的读数 (默认刻度随缩放, 逐值换算)
-  void format(ImAxis ax) const {
+  void fmt(ImAxis ax) const {
     ImPlot::SetupAxisFormat(ax, [](double v, char *buf, int size, void *ud) { return static_cast<const TodAxis *>(ud)->text(v, buf, size); }, const_cast<TodAxis *>(this));
   }
   // 轴 ax 的读数 + 全日刻度 kTodMarks
@@ -49,7 +49,7 @@ struct TodAxis {
     const char *labels[n];
     for (int i = 0; i < n; ++i)
       at[i] = x(kTodMarks[i]), name(kTodMarks[i], s[i], static_cast<int>(sizeof(s[i]))), labels[i] = s[i];
-    format(ax);
+    fmt(ax);
     ImPlot::SetupAxisTicks(ax, at, n, labels);
   }
 };

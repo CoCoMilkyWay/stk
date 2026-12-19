@@ -54,10 +54,10 @@ enum class LaneRun : std::uint8_t { Idle,
 
 struct LaneStat {
   LaneRun run = LaneRun::Idle;
-  std::size_t total = 0, done = 0;  // 计划项 / 已完成项; total 0 = 已到水位
-  std::int64_t rows = 0;            // 落盘行数
-  std::vector<std::string> current; // [路] 在拉的表名 (空串 = 该路闲; Sync 页整行高亮)
-  std::string time;                 // 收尾时刻 "MM-DD HH:MM"
+  std::size_t total = 0, done = 0; // 计划项 / 已完成项; total 0 = 已到水位
+  std::int64_t rows = 0;           // 落盘行数
+  std::vector<std::string> cur;    // [路] 在拉的表名 (空串 = 该路闲; Sync 页整行高亮)
+  std::string time;                // 收尾时刻 "MM-DD HH:MM"
 };
 
 // 单表核对统计 (仅 fundamental::audit::audited(spec) 表有效; 分母只计已核月)
@@ -99,7 +99,7 @@ struct SyncState {
   SyncOp op = SyncOp::Sync;
   std::string table; // Audit / Repair 目标表 (空 = 全部表)
   bool incremental = false;
-  std::string message;     // 当前阶段 / 当前步说明
+  std::string msg;         // 当前阶段 / 当前步说明
   std::string last_update; // 最近一次 asset::Info 构建成功时刻
 
   // BigQuant 周配额 (单位 cell; Sync / Audit / Repair 共用同一份最新读数)
@@ -164,7 +164,7 @@ private:
     Published::edit([&] { f(state); }, n);
   }
   void say(std::string m) {
-    edit([&](SyncState &s) { s.message = std::move(m); });
+    edit([&](SyncState &s) { s.msg = std::move(m); });
   }
 
   std::unique_ptr<fundamental::audit::Book> book_; // worker 及其各路共用 (book_mu_ 下读写), 首次 run 载入

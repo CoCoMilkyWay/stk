@@ -26,11 +26,11 @@ namespace features {
 //
 // 命名规则: X_to_Y (X / Y = clock / 层名 L_*). 落盘 T 维 = k*Rows (多一行哨兵).
 
-constexpr size_t kMorningSeconds = rule::aclock::kAmClose - rule::aclock::kOpenCall; // 8100, 也是下午 L_sec 起点
-constexpr size_t kTradeSecondsPerDay = rule::aclock::span(rule::aclock::kOpenCall);  // 15300
-constexpr size_t kMorningMinutes = kMorningSeconds / 60;                             // 135
-constexpr size_t kTradeMinutesPerDay = rule::kSegMax;                                // 255
-constexpr size_t kOpenBinMinutes = rule::kOpenBin;                                   // 15: 分钟箱首箱 [09:15, 09:30)
+inline constexpr size_t kMorningSecs = rule::aclock::kAmClose - rule::aclock::kOpenCall; // 8100, 也是下午 L_sec 起点
+inline constexpr size_t kTradeSecsPerDay = rule::aclock::span(rule::aclock::kOpenCall);  // 15300
+inline constexpr size_t kMorningMinutes = kMorningSecs / 60;                             // 135
+inline constexpr size_t kTradeMinutesPerDay = rule::kSegMax;                             // 255
+inline constexpr size_t kOpenBinMinutes = rule::kOpenBin;                                // 15: 分钟箱首箱 [09:15, 09:30)
 
 inline constexpr std::array<size_t, rule::kBinCount> kBinLens = [] { // 分钟箱层的箱长 (细 → 粗, 与 FeatureLevel L_5min.. 同序)
   std::array<size_t, rule::kBinCount> a{};
@@ -41,26 +41,26 @@ inline constexpr std::array<size_t, rule::kBinCount> kBinLens = [] { // 分钟�
 inline constexpr size_t kBinLevels = kBinLens.size();
 inline constexpr size_t bins_per_day(size_t n) { return static_cast<size_t>(rule::bin_geo(static_cast<int>(n)).S); }
 
-constexpr size_t kLSecRows = kTradeSecondsPerDay + 1;  // 15301
-constexpr size_t kL1minRows = kTradeMinutesPerDay + 1; // 256
-constexpr size_t kL1dayRows = 1 + 1;                   // 2
+inline constexpr size_t kLSecRows = kTradeSecsPerDay + 1;     // 15301
+inline constexpr size_t kL1minRows = kTradeMinutesPerDay + 1; // 256
+inline constexpr size_t kL1dayRows = 1 + 1;                   // 2
 inline constexpr size_t bin_rows(size_t n) { return bins_per_day(n) + 1; }
 
 // 时刻 → L_sec: 分钟起点按时段折叠, 分内秒照加 (盘前 / 午休的分内秒不钳); 收盘集合竞价起 → 盘后哨兵 15299
 // 09:15:00→0, 11:29:59→8099, 13:00:00→8100, 14:56:59→15119, 14:57:00→15299
 inline constexpr size_t clock_to_L_sec(int clock) {
   const int s = clock % 60, m0 = clock - s;
-  return m0 >= rule::aclock::kCloseCall ? kTradeSecondsPerDay - 1 : static_cast<size_t>(rule::aclock::fold(m0, rule::aclock::kOpenCall) + s);
+  return m0 >= rule::aclock::kCloseCall ? kTradeSecsPerDay - 1 : static_cast<size_t>(rule::aclock::fold(m0, rule::aclock::kOpenCall) + s);
 }
 
 // 0→0, 59→0, 60→1, 8099→134, 8100→135, 15299→254
 inline constexpr size_t L_sec_to_L_1min(size_t t_sec) {
-  return t_sec < kMorningSeconds ? t_sec / 60 : kMorningMinutes + (t_sec - kMorningSeconds) / 60;
+  return t_sec < kMorningSecs ? t_sec / 60 : kMorningMinutes + (t_sec - kMorningSecs) / 60;
 }
 
 // 分钟起始秒: 0→0, 134→8040, 135→8100, 254→15240
 inline constexpr size_t L_1min_to_L_sec(size_t t_min) {
-  return t_min < kMorningMinutes ? t_min * 60 : kMorningSeconds + (t_min - kMorningMinutes) * 60;
+  return t_min < kMorningMinutes ? t_min * 60 : kMorningSecs + (t_min - kMorningMinutes) * 60;
 }
 
 // 0→09:15:00, 8099→11:29:59, 8100→13:00:00, 15299→14:59:59

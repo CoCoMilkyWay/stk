@@ -134,15 +134,15 @@ void reset_level_services(TaskAlphaState &s) {
 }
 
 // Factors 子页的作用域 (每帧从 config 取; 池 / 层 / 年数取本页已生效的)
-alpha::gui::FactorsUIContext factors_context(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years) {
+alpha::gui::FactorsUIContext factors_ctx(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years) {
   alpha::gui::FactorsUIContext c;
   c.lv = ft->lv;
   c.pool = pool;
   c.years = years;
   c.dir = engine::factor_dir_of(pool, c.lv);
   c.ft = std::move(ft);
-  c.fee = data.config.fee;
-  c.amt = data.config.cost.amt;
+  c.fee = data.cfg.fee;
+  c.amount = data.cfg.cost.amount;
   c.axis_ready = !data.asset.items.empty();
   c.assets = &data.asset.items;
   return c;
@@ -183,11 +183,11 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     }
     if (!state->operators_service)
       return;
-    auto &svc = *state->operators_service;
-    const base::Phase st = svc.phase.load(std::memory_order_acquire);
+    auto &service = *state->operators_service;
+    const base::Phase st = service.phase.load(std::memory_order_acquire);
     const bool finished = st == base::Phase::Done || st == base::Phase::Cancelled;
     if (finished && state->prev_operators_phase == base::Phase::Running)
-      alpha::gui::save_operator_table_json(svc);
+      alpha::gui::save_operator_table_json(service);
     state->prev_operators_phase = st;
   };
 
@@ -210,10 +210,10 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     // Operators
     if (!state->operators_service)
       return {};
-    const auto &svc = *state->operators_service;
-    if (svc.phase.load(std::memory_order_acquire) == base::Phase::Done && svc.failed() > 0)
-      return {state::TaskStatus::Kind::Error, std::to_string(svc.failed()) + " failed"};
-    return state::progress_status(svc);
+    const auto &service = *state->operators_service;
+    if (service.phase.load(std::memory_order_acquire) == base::Phase::Done && service.failed() > 0)
+      return {state::TaskStatus::Kind::Error, std::to_string(service.failed()) + " failed"};
+    return state::progress_status(service);
   };
 
   handle.draw = [state, compute](state::SharedData &data, int idx) {
@@ -236,14 +236,14 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     }
     if (!state->operators_service)
       state->operators_service = std::make_unique<app::OperatorsService>();
-    auto &svc = *state->operators_service;
+    auto &service = *state->operators_service;
 
     // 默认不自动跑: 先吃本地 operators.json (校验不过它自己会删掉文件), 没有有效快照才起算一轮.
     // 载入的一轮状态直接是 Done 且不经 Running, update 的落盘判据 (prev == Running) 因此不会触发
     if (!state->operators_started) {
       state->operators_started = true;
-      if (!alpha::gui::load_operator_table_json(svc, state->operators_state))
-        svc.request(state->operators_state.req);
+      if (!alpha::gui::load_operator_table_json(service, state->operators_state))
+        service.request(state->operators_state.req);
     }
 
     if (idx != kTabOperators)
@@ -253,11 +253,11 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     ImGui::Spacing();
     switch (idx) {
     case kTabOperators: {
-      const int action = alpha::gui::render_tab_operators(svc, state->operators_state);
+      const int action = alpha::gui::render_tab_operators(service, state->operators_state);
       if (action == 1)
-        svc.request(state->operators_state.req);
+        service.request(state->operators_state.req);
       else if (action == -1)
-        svc.request_cancel();
+        service.request_cancel();
       break;
     }
     case kTabFactors:
@@ -352,7 +352,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
           std::snprintf(label, sizeof(label), "%s (%zu/%zu)###flvl%d", l.name, state->level_weights[l.id], state->level_files[l.id], l.id);
           ImGui::SameLine(0, first_lv ? -1.0f : 2.0f);
           first_lv = false;
-          if (kit::toggle_button(label, l.id == state->want_lv))
+          if (kit::toggle_btn(label, l.id == state->want_lv))
             state->want_lv = l.id;
         }
         ImGui::SameLine(0, kit::em(1.0f));
@@ -425,11 +425,11 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       if (!state->factors_service)
         state->factors_service = std::make_unique<app::FactorsService>();
       auto &fs = *state->factors_service;
-      const alpha::gui::FactorsUIContext ctx = factors_context(data, ft, state->pool, state->years);
+      const alpha::gui::FactorsUIContext ctx = factors_ctx(data, ft, state->pool, state->years);
       // 发作业表 (jobs 空 = 只扫描, 资产轴 / 标签库未就绪也发)
       const auto send = [&](app::FactorsSpec spec) {
         app::FactorsRequest req;
-        if (app::make_factors_request(data, ft, state->pool, state->years, state->engine->gpu(), std::move(spec), req))
+        if (app::make_factors_req(data, ft, state->pool, state->years, state->engine->gpu(), std::move(spec), req))
           fs.request(std::move(req));
       };
       if (state->factors_scanned_dir != ctx.dir.dir()) {
@@ -455,7 +455,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       // 自动起算两页都看: Factors 页点行高光即起算, 不等切到 Inspect (左栏 Inspect 状态同步走)
       if (!ask)
         ask = alpha::gui::auto_inspect(is, view, state->inspect_state, ctx);
-      if (app::InspectRequest req; ask && app::make_inspect_request(data, ft, state->pool, state->years, *ask, state->engine->gpu(), req))
+      if (app::InspectRequest req; ask && app::make_inspect_req(data, ft, state->pool, state->years, *ask, state->engine->gpu(), req))
         is.request(req);
       break;
     }

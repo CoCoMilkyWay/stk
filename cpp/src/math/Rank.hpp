@@ -28,15 +28,15 @@ void radix_sort(K *k, K *tmp, int n, int lo, int bits) {
   assert(lo >= 0 && bits >= 1 && lo + bits <= 8 * kMaxPass && P <= kMaxPass);
   if (n <= 1)
     return;
-  int cnt[kMaxPass][256];
-  std::fill_n(&cnt[0][0], P * 256, 0);
+  int hist[kMaxPass][256];
+  std::fill_n(&hist[0][0], P * 256, 0);
   for (int i = 0; i < n; ++i)
     for (int p = 0; p < P; ++p)
-      ++cnt[p][(k[i] >> (lo + 8 * p)) & 0xffu];
+      ++hist[p][(k[i] >> (lo + 8 * p)) & 0xffu];
   K *src = k, *dst = tmp;
   for (int p = 0; p < P; ++p) {
     const int sh = lo + 8 * p;
-    int *c = cnt[p];
+    int *c = hist[p];
     if (c[(k[0] >> sh) & 0xffu] == n) // 本趟字节全同: 不动
       continue;
     for (int b = 0, off = 0; b < 256; ++b) {

@@ -65,7 +65,7 @@ public:
     std::string remark;
   };
   struct Leg {
-    llm::Options llm;
+    llm::Opt llm;
     bool gpu = false;
     Budget budget;
   };

@@ -76,7 +76,7 @@ struct Distribution::Runtime {
     std::vector<DayGroup> day_groups;
     std::vector<TodRun> tod_runs;
     std::array<Sketches, kAggDims> agg; // [维][agg_slots]
-    math::distribution::Kll global{math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution};
+    math::distribution::Kll global{math::distribution::kAggKllCap, math::distribution::kAggKllResolution};
     Integrity integrity;
 
     void merge_from(const Shard &o) {
@@ -109,7 +109,7 @@ struct Distribution::Runtime {
     stream.prepare(threads_for(bs), plan, scope.sizes(), SIZE_MAX);
     for (store::TsPlane &p : stream.buf)
       p.prepare(A, plan.level, bs, 1);
-    assets.prepare(A, kAssetKllCapacity, kAssetKllResolution);
+    assets.prepare(A, kAssetKllCap, kAssetKllResolution);
     shards.resize(n_threads);
     for (Shard &sh : shards) {
       sh.samples.reserve(asset_stride);
@@ -117,7 +117,7 @@ struct Distribution::Runtime {
       sh.day_groups.reserve(days);
       sh.tod_runs.reserve(days * kTodBins); // 每天最多 kTodBins 段
       for (size_t d = 0; d < kAggDims; ++d)
-        sh.agg[d].prepare(agg_slots(d, scope.months.size()), math::distribution::kAggKllCapacity, math::distribution::kAggKllResolution);
+        sh.agg[d].prepare(agg_slots(d, scope.months.size()), math::distribution::kAggKllCap, math::distribution::kAggKllResolution);
       sh.global.clear();
       sh.integrity.clear();
     }
@@ -205,7 +205,7 @@ bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const s
           const size_t di = (b0 + i) * plan.days + d;
           if (plan.dates[di] == 0) // 尾段空位: 不入账
             continue;
-          const feature_storage_t *p = pl.series(0, a, i) + d * rpd;
+          const FeatureFloat *p = pl.series(0, a, i) + d * rpd;
           const uint32_t day_begin = static_cast<uint32_t>(sh.agg_samples.size());
 
           for (size_t t = 0; t < rpd; ++t) {

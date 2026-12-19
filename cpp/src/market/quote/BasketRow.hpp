@@ -35,11 +35,11 @@ namespace market::quote {
 
 // 一日的 L_1day 日根行 (A 轴, 日行前 kQuoteCols 列); 缺 / 非有限 → 0
 struct Row {
-  std::vector<float> px[4], amount, pre; // 开 高 低 收 / 成交额 [元] / 前收 (该行 = 次日除权后前收)
-  std::vector<uint8_t> trade;            // ts_valid
+  std::vector<float> price[4], amount, pre; // 开 高 低 收 / 成交额 [元] / 前收 (该行 = 次日除权后前收)
+  std::vector<uint8_t> trade;               // ts_valid
 };
 // 库轴行 a 当日有日根 (LibDay 收它; 库段整块的行表同此预定)
-inline bool traded_row(const Row &r, size_t a) { return r.trade[a] && r.px[3][a] > 0; }
+inline bool traded_row(const Row &r, size_t a) { return r.trade[a] && r.price[3][a] > 0; }
 
 // 日根行 / 分钟的直读缓冲 (A 轴; 列集 = 日行前 kQuoteCols 列 ⇄ L_1min K 线列); 读 = rd.read(d, ·) / 预读 = rd.prefetch(d, ·, s)
 void row_bind(features::store::Reader::DayColumns &dc, size_t A);
@@ -79,21 +79,21 @@ struct LibDay {
   uint32_t id(size_t j) const { return axis.global(j); }
   Leg leg(size_t j, Cell &c, Bars &b) const;
 };
-// 基本面源 (行 = 全局 id): 基准 / 日根 = bar1d 行 px (ref = pre_close; 无行 → 收 0), 分钟根 = bar1m (bd 已载 date, 资产同序)
+// 基本面源 (行 = 全局 id): 基准 / 日根 = bar1d 行 price (ref = pre_close; 无行 → 收 0), 分钟根 = bar1m (bd 已载 date, 资产同序)
 struct FundDay {
   base::Ymd date;
-  std::span<const Candle> px;
+  std::span<const Candle> price;
   const features::bar::Bar1mDay &bd;
-  size_t size() const { return px.size(); }
+  size_t size() const { return price.size(); }
   uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
   Leg leg(size_t j, Cell &c, Bars &b) const;
 };
-// 新浪归档源 (archived_day 的读; 行 = 全局 id): 基准 / 日根 = 末快照 px (ref = 昨收; 归档无该只 → 收 0), 分钟根 = bars
+// 新浪归档源 (archived_day 的读; 行 = 全局 id): 基准 / 日根 = 末快照 price (ref = 昨收; 归档无该只 → 收 0), 分钟根 = bars
 struct SinaDay {
   base::Ymd date;
-  std::span<const Candle> px;
+  std::span<const Candle> price;
   std::span<const Bars> bars;
-  size_t size() const { return px.size(); }
+  size_t size() const { return price.size(); }
   uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
   Leg leg(size_t j, Cell &c, Bars &b) const;
 };

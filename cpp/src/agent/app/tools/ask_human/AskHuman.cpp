@@ -15,11 +15,11 @@ constexpr size_t kTitleChars = 40; // 一行结论里首个问题的字数
 
 // 选中的选项 "a; b"
 std::string picked(const Question &q, const std::vector<bool> &mask) {
-  assert(mask.size() == q.options.size());
+  assert(mask.size() == q.opt.size());
   std::string s;
-  for (size_t j = 0; j < q.options.size(); ++j)
+  for (size_t j = 0; j < q.opt.size(); ++j)
     if (mask[j])
-      s += (s.empty() ? "" : "; ") + q.options[j];
+      s += (s.empty() ? "" : "; ") + q.opt[j];
   return s;
 }
 
@@ -77,9 +77,9 @@ void auto_answer(Asked &a) {
     p.on = q.recommended;
     if (i == 0)
       continue;
-    for (size_t j = 0; j < q.options.size(); ++j)
+    for (size_t j = 0; j < q.opt.size(); ++j)
       if (!q.recommended[j]) {
-        p.on.assign(q.options.size(), false), p.on[j] = true;
+        p.on.assign(q.opt.size(), false), p.on[j] = true;
         break;
       }
   }

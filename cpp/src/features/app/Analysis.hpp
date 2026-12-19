@@ -51,11 +51,11 @@ inline constexpr size_t kBatchRows = kDaysPerBatch * kTradeMinutesPerDay; // 一
 inline constexpr size_t kAssetBlock = 64;                                 // 资产抢块粒度
 inline constexpr size_t kDrawAssets = 512;                                // PDF 折线绘制子集 (纯 UI 顶点预算, 计算恒为全资产)
 inline constexpr size_t kMinAssetSamples = 100;                           // 资产 PDF 成线的最少样本
-inline constexpr size_t kAssetKllCapacity = 256;                          // 每资产 sketch (精度换内存)
+inline constexpr size_t kAssetKllCap = 256;                               // 每资产 sketch (精度换内存)
 inline constexpr size_t kAssetKllResolution = 128;                        // 资产 PDF 网格 (细线 128 点足够)
 
 // 一批段数: 每 (资产, 列) ≤ kBatchRows 行 (L_sec 1 段, 其余 kDaysPerBatch 段)
-inline constexpr size_t batch_segs(size_t lvl) { return std::clamp<size_t>(kBatchRows / store::seg_rows(lvl), 1, kDaysPerBatch); }
+inline constexpr size_t batch_segs(size_t level) { return std::clamp<size_t>(kBatchRows / store::seg_rows(level), 1, kDaysPerBatch); }
 
 using AssetPdf = math::distribution::PdfSnap<kAssetKllResolution>;
 
@@ -154,13 +154,13 @@ struct Sketches {
   std::vector<math::distribution::Kll> kll;
 
   // 幂等: 槽数对得上就只 clear (保留 buffer 容量), 对不上才重建
-  void prepare(size_t n, size_t capacity, size_t resolution) {
+  void prepare(size_t n, size_t cap, size_t resolution) {
     if (kll.size() == n)
       return clear();
     kll.clear();
     kll.reserve(n);
     for (size_t i = 0; i < n; ++i)
-      kll.emplace_back(capacity, resolution);
+      kll.emplace_back(cap, resolution);
   }
   const math::distribution::Kll &operator[](size_t i) const { return kll[i]; }
   const math::distribution::Kll &add(size_t i, const float *x, size_t n) {

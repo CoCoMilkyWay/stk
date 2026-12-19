@@ -19,6 +19,13 @@ inline ImVec2 spark_tip_size() { return ImVec2(ImGui::GetFontSize() * 22.5f, ImG
 
 // 迷你图占位: 当前光标处 size 大小, 不占交互项 (表格整行 Selectable 的选中 / 悬停高亮照旧); 光标前进 size.
 //   返回是否悬停: 格本身 (行的跨全列项须 AllowOverlap) 或按格的矩形 (裁到当前裁剪区, 滚出可见区的不算)
+// 迷你图一格的可见判定: 视野外行 (列宽贴合帧全行提交) 只占位 Dummy, 返回 false
+inline bool spark_visible(ImVec2 size) {
+  if (ImGui::IsRectVisible(size))
+    return true;
+  ImGui::Dummy(size);
+  return false;
+}
 inline bool spark_hover(ImVec2 size) {
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
   ImGui::Dummy(size);
@@ -53,14 +60,14 @@ inline bool sparkline(const float *xs, const float *ys, int n, ImVec2 size,
   const float xlo = x_domain ? x_domain[0] : xs[0];
   const float xr = (x_domain ? x_domain[1] : xs[n - 1]) - xlo;
   const float inv_x = xr > 0.0f ? 1.0f / xr : 0.0f;
-  const float yr = ymax - ymin;
-  const float inv_y = yr > 0.0f ? 1.0f / yr : 0.0f;
+  const float year = ymax - ymin;
+  const float inv_y = year > 0.0f ? 1.0f / year : 0.0f;
 
   static std::vector<ImVec2> pts; // GUI 单线程, 帧内复用
   pts.resize(n);
   for (int i = 0; i < n; ++i) {
     const float u = std::clamp((xs[i] - xlo) * inv_x, 0.0f, 1.0f);
-    const float v = yr > 0.0f ? std::clamp((ys[i] - ymin) * inv_y, 0.0f, 1.0f) : 0.5f;
+    const float v = year > 0.0f ? std::clamp((ys[i] - ymin) * inv_y, 0.0f, 1.0f) : 0.5f;
     pts[i] = ImVec2(p0.x + u * size.x, p0.y + (1.0f - v) * (size.y - 2.0f) + 1.0f);
   }
 
@@ -94,14 +101,14 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
                      const ImVec4 &neg_color = kit::kDn) {
   assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()) && (base.empty() || base.size() == seps.size() + 1));
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
-  const bool hov = spark_hover(size);
+  const bool hover = spark_hover(size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   const float mid = std::floor(p0.y + 0.5f * size.y) + 0.5f, half = 0.5f * size.y - 1.0f;
   const ImU32 faint = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.4f);
   const auto px = [&](double x) { return p0.x + static_cast<float>((x - x0) / (x1 - x0)) * size.x; };
   // 悬停的点: 鼠标 x 处左右最近的可算点; 画淡竖线
   const auto hit = [&]() -> int {
-    if (!hov || xs.empty())
+    if (!hover || xs.empty())
       return -1;
     const double at = x0 + (ImGui::GetMousePos().x - p0.x) / size.x * (x1 - x0);
     const size_t i = static_cast<size_t>(std::lower_bound(xs.begin(), xs.end(), at) - xs.begin());

@@ -76,7 +76,7 @@ struct Key {
   X(Log,        Word,    "",                  &Key::name)    /* -                                   */  \
   X(List,       Word,    "",                  &Key::name)    /* -                                   */  \
   X(Ledger,     Word,    "",                  &Key::name)    /* 账线缓存: basket / 条目指纹 (十六进制) */  \
-  X(FgnLvl,     Word,    "",                  &Key::level)   /* 外盘 K 的级 kLvlName                 */  \
+  X(FgnLvl,     Word,    "",                  &Key::level)   /* 外盘 K 的级 kLevelName                 */  \
   X(FgnCode,    Word,    "",                  &Key::name)    /* 外盘品种码 kForeignDefs              */
 // clang-format on
 
@@ -301,6 +301,6 @@ std::filesystem::path ensure(Node n, const Key &k = {});   // 目录节点: 建�
 // 本机配置件 (config/ 下, 无件 = 默认值): 内容交给 apply 读回, apply 返回 false 或抛 (坏 JSON / 形状或值域不合) → 删件, 调用方照用默认值,
 //   下次保存重新生成. 不终止: 字段改名 / 换型后旧件读不回是常态, 不该让进程起不来. apply 须读完再提交, 不合时不留半份状态
 // 返回: 件在且读回成功
-bool load_config(Node n, const std::function<bool(const std::string &)> &apply);
+bool load_cfg(Node n, const std::function<bool(const std::string &)> &apply);
 
 } // namespace disk

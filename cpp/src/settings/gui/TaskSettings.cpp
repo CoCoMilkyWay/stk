@@ -129,7 +129,7 @@ struct Source {
   std::string endpoint, hint;
   std::vector<Cred> creds;
 };
-const std::vector<Source> &sources() {
+const std::vector<Source> &srcs() {
   static const std::vector<Source> s = {
       {"BigQuant",
        "grpc+tcp://" + std::string(data::api::bigquant::kHost) + ":" + std::to_string(data::api::bigquant::kPort),
@@ -155,7 +155,7 @@ const std::vector<Source> &sources() {
   };
   return s;
 }
-void sources_table() {
+void srcs_table() {
   if (!ImGui::BeginTable("##sources", 4, kit::kSheetFlags | ImGuiTableFlags_NoHostExtendX))
     return;
   const ImGuiStyle &st = ImGui::GetStyle();
@@ -164,7 +164,7 @@ void sources_table() {
   ImGui::TableSetupColumn("凭据");
   ImGui::TableSetupColumn("");
   kit::head_row();
-  for (const Source &s : sources()) {
+  for (const Source &s : srcs()) {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(s.name);
@@ -230,11 +230,11 @@ void draw(state::Config &c) {
                 "• 各层取行末分钟, 撮合价取最近的连续竞价分钟, 日层 = 尾盘\n"
                 "• Run / Inspect / 组合 / 篮子 / Agent 同一段");
   ImGui::SetNextItemWidth(em(kNumW));
-  if (ImGui::BeginCombo("##cost_amt", amt_name(c.cost.amt).c_str())) {
+  if (ImGui::BeginCombo("##cost_amt", amount_name(c.cost.amount).c_str())) {
     for (int a = 0; a < rule::kAmtCount; ++a) {
-      const rule::AmtId x = static_cast<rule::AmtId>(a);
-      if (ImGui::Selectable(amt_name(x).c_str(), x == c.cost.amt) && x != c.cost.amt)
-        c.cost.amt = x, changed = true;
+      const rule::AmountId x = static_cast<rule::AmountId>(a);
+      if (ImGui::Selectable(amount_name(x).c_str(), x == c.cost.amount) && x != c.cost.amount)
+        c.cost.amount = x, changed = true;
     }
     ImGui::EndCombo();
   }
@@ -250,9 +250,9 @@ void draw(state::Config &c) {
                   "• 回看: 月末仍在窗口内的月视为开放月 (兜服务端回填修订)\n"
                   "• 去重: parquet mtime 距今小于它则本轮跳过 (连跑零网络)");
   value("起点 " + base::dash(data::fundamental::kSyncStart) + "  ·  回看 " + std::to_string(data::fundamental::kLookbackDays) + " 天  ·  去重 " +
-        std::to_string(data::fundamental::kDedupSeconds / 60) + " 分钟");
+        std::to_string(data::fundamental::kDedupSecs / 60) + " 分钟");
   ImGui::Spacing();
-  sources_table();
+  srcs_table();
 
   if (changed)
     c.mark_dirty();
@@ -264,16 +264,16 @@ kit::TaskHandle create_settings_task() {
   kit::TaskHandle h;
   h.name = "Settings";
   // 先于其他任务 init (Tasks.cpp 的 push 序): settings.json 落到内存, Database 等在第一帧前拿到真实配置
-  h.init = [](state::SharedData &data) { data.config.init(); };
+  h.init = [](state::SharedData &data) { data.cfg.init(); };
   // 每帧 (无论选中): 落了盘即请求进程内重启
   h.update = [](state::SharedData &data) {
-    if (data.config.auto_sync())
+    if (data.cfg.auto_sync())
       data.reinit.requested = true;
   };
   h.status = [](const state::SharedData &data, int) {
-    return data.config.dirty ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"} : state::TaskStatus{state::TaskStatus::Kind::Ready, "done"};
+    return data.cfg.dirty ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"} : state::TaskStatus{state::TaskStatus::Kind::Ready, "done"};
   };
-  h.draw = [](state::SharedData &data, int) { draw(data.config); };
+  h.draw = [](state::SharedData &data, int) { draw(data.cfg); };
   return h;
 }
 

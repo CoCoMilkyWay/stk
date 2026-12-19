@@ -132,7 +132,7 @@ public:
 private:
   void handle();
   void result(const json &id, json r) { send(bh::status::ok, json{{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(r)}}.dump()); }
-  void error(const json &id, int code, std::string msg) {
+  void err(const json &id, int code, std::string msg) {
     send(bh::status::ok, json{{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", std::move(msg)}}}}.dump());
   }
   void send(bh::status st, std::string body) {
@@ -212,14 +212,14 @@ void Conn::handle() {
     return send(bh::status::method_not_allowed, {});
   const json m = json::parse(req_.body(), nullptr, false);
   if (m.is_discarded())
-    return error(nullptr, -32700, "不是合法的 JSON");
+    return err(nullptr, -32700, "不是合法的 JSON");
   if (!m.is_object() || m.value("jsonrpc", std::string()) != "2.0")
-    return error(nullptr, -32600, "须是一条 JSON-RPC 2.0 消息 (不收批量)");
+    return err(nullptr, -32600, "须是一条 JSON-RPC 2.0 消息 (不收批量)");
   if (!m.contains("id") || !m.contains("method"))
     return send(bh::status::accepted, {}); // 通知 / 应答: 这里不发请求, 收下即可
   const json &id = m["id"];
   if (!m["method"].is_string())
-    return error(id, -32600, "method 须是字符串");
+    return err(id, -32600, "method 须是字符串");
   const std::string &method = m["method"].get_ref<const std::string &>();
   const json params = m.contains("params") ? m["params"] : json::object();
   if (method == "initialize")
@@ -229,10 +229,10 @@ void Conn::handle() {
   if (method == "tools/list")
     return result(id, srv_.tools());
   if (method != "tools/call")
-    return error(id, -32601, "没有方法 " + method + " (有 initialize / ping / tools/list / tools/call)");
+    return err(id, -32601, "没有方法 " + method + " (有 initialize / ping / tools/list / tools/call)");
   if (!params.is_object() || !params.contains("name") || !params["name"].is_string() ||
       (params.contains("arguments") && !params["arguments"].is_null() && !params["arguments"].is_object()))
-    return error(id, -32602, "tools/call 的 params 须是 {\"name\": 工具名, \"arguments\": {...}}");
+    return err(id, -32602, "tools/call 的 params 须是 {\"name\": 工具名, \"arguments\": {...}}");
   const json args = params.contains("arguments") && params["arguments"].is_object() ? params["arguments"] : json::object();
   srv_.call({params["name"].get<std::string>(), args, [self = shared_from_this(), id](Content r) {
                self->srv_.post([self, id, r = std::move(r)] {
@@ -282,7 +282,7 @@ struct Remote::Impl {
       return {false, "会话停下: " + m.reason + ". 等研究员在 GUI 处理 (继续 / 回退 / 关闭) 后再调无参 run 接着做."};
     const int n = m.step() - 1;
     assert(n >= 1 && m.timeline[static_cast<size_t>(n) - 1].act);
-    return {false, result_text(*m.timeline[static_cast<size_t>(n) - 1].act, n) + "会话结束: " + m.reason + ". 要再挖就 open 开新会话."};
+    return {false, res_text(*m.timeline[static_cast<size_t>(n) - 1].act, n) + "会话结束: " + m.reason + ". 要再挖就 open 开新会话."};
   }
 
   // 外部会话此刻交给外部 agent 的: 等交调用 → 信箱里的本条 (连着只给本条, 否则完整上下文); ask_human → 等人提示; 执行中 → 进度; 停着 → 停下原因

@@ -109,8 +109,8 @@ uint32_t ts_price_of(const Feature &feature, const std::vector<ColRef> &lines) {
 
 // 路表 + 主库 + 选中列 + A 轴 → 请求: 固定列在前, overlay (选中 + 尾挂) 在后; 尾部行 (各列按自己的层, 网格定行末对齐与开盘承接); 日轴 = 库集并集.
 // 库集未建 → false (不提交); 主库未建 → 退回 all 并丢 overlay (主库本就是 all 则不退)
-bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const std::vector<ColRef> &feats, std::vector<uint32_t> assets) {
-  assert(feats.size() <= orderflow::kMaxFeatures);
+bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const std::vector<ColRef> &features, std::vector<uint32_t> assets) {
+  assert(features.size() <= orderflow::kMaxFeatures);
   const auto attempt = [&](LibId m, std::vector<ColRef> lines) {
     for (const ColRef &c : def.extra(f, m))
       if (std::ranges::find(lines, c) == lines.end())
@@ -120,23 +120,23 @@ bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const s
     req.spec.k0 = cols.size();
     req.spec.ts_price = ts_price_of(f, lines);
     cols.insert(cols.end(), lines.begin(), lines.end());
-    return store::read_request(f,
-                               {.main = m,
-                                .days = store::DayAxis::Union,
-                                .level = def.grid,
-                                .rows = store::Rows::Tail,
-                                .carry = def.carry,
-                                .cols = std::move(cols),
-                                .assets = assets},
-                               req.scope, req.spec.plan);
+    return store::read_req(f,
+                           {.main = m,
+                            .days = store::DayAxis::Union,
+                            .level = def.grid,
+                            .rows = store::Rows::Tail,
+                            .carry = def.carry,
+                            .cols = std::move(cols),
+                            .assets = assets},
+                           req.scope, req.spec.plan);
   };
-  return attempt(main, feats) || (main != kAllBar && attempt(kAllBar, {}));
+  return attempt(main, features) || (main != kAllBar && attempt(kAllBar, {}));
 }
 
 // ts_valid 格有数据 (哨兵 = 门控不过 / 无源, 不算)
-inline bool has_data(feature_storage_t g) { return metacol::finite(g) && metacol::data_valid(static_cast<float>(g)); }
+inline bool has_data(FeatureFloat g) { return metacol::finite(g) && metacol::data_valid(static_cast<float>(g)); }
 // 格有源 (门控过; 值为 NaN 也算: 只排除 kInvalidBits)
-inline bool present(feature_storage_t g) { return std::bit_cast<uint16_t>(g) != metacol::kInvalidBits; }
+inline bool present(FeatureFloat g) { return std::bit_cast<uint16_t>(g) != metacol::kInvalidBits; }
 
 // ============================================================================
 // worker 私有常驻读端: 库集 reader (清单没变复用) + 双缓冲尾部行平面预读 (稳态零分配)
@@ -185,14 +185,14 @@ void emit_rows(const store::ReadPlan &plan, const store::RowPlane &p, size_t j, 
         continue;
       const size_t i = c - k0;
       const bool price = ts_price >> i & 1u;
-      const auto put = [&](double x, feature_storage_t raw) {
+      const auto put = [&](double x, FeatureFloat raw) {
         if (metacol::nan(raw))
           return;
         const float v = static_cast<float>(raw);
         ov.put(i, x, price ? metacol::price(v) : v);
       };
       put(x0, p.carry(c, 0, j));
-      const feature_storage_t *v = p.series(c, 0, j);
+      const FeatureFloat *v = p.series(c, 0, j);
       for (size_t r = 0; r < s.at.size(); ++r)
         put(x0 + static_cast<double>(s.at[r]), v[r]);
     }
@@ -221,7 +221,7 @@ struct SecBuild {
   size_t t_prev = 0;                              // 上一提交秒
 
   void begin(Sec &s, uint32_t base_) {
-    constexpr size_t T = orderflow::kSecCapacity;
+    constexpr size_t T = orderflow::kSecCap;
     for (std::vector<double> *v : {&s.x, &s.mid, &s.best[OrderFlow::kBid], &s.best[OrderFlow::kAsk], &s.ref, &s.matched, &s.imbalance})
       v->reserve(T);
     base = base_;
@@ -233,7 +233,7 @@ struct SecBuild {
 
   // 秒内覆盖写: 终值 = 秒末盘口 (分钟语义, 粒度换成秒)
   static void put(Sec &s, size_t t, float bid1, float ask1, float ref_price, float matched_amount, float imbalance_amount) {
-    assert(t < orderflow::kSecCapacity && "秒下标越出日内");
+    assert(t < orderflow::kSecCap && "秒下标越出日内");
     const double td = static_cast<double>(t);
     if (s.x.empty() || s.x.back() != td) {
       assert((s.x.empty() || td > s.x.back()) && "秒须升序");
@@ -498,16 +498,16 @@ void OrderFlowService::stop() { // worker 析构即 stop (join)
 
 void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::MinKey &key) {
   assert(min_ && "request 先于 start");
-  assert(std::ranges::all_of(key.feats, [](const ColRef &c) { return c.level >= L_1min; }) && "Min 网格 = L_1min, 细层列不进");
+  assert(std::ranges::all_of(key.features, [](const ColRef &c) { return c.level >= L_1min; }) && "Min 网格 = L_1min, 细层列不进");
   RowReq req{.spec = {.gen = gen}};
-  if (make(data.feature, req, kMinDef, kAllBar, key.feats, {static_cast<uint32_t>(key.asset)}))
+  if (make(data.feature, req, kMinDef, kAllBar, key.features, {static_cast<uint32_t>(key.asset)}))
     min_->request(std::move(req));
 }
 
 void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::SecKey &key) {
   assert(sec_ && "request 先于 start");
   RowReq req{.spec = {.gen = gen, .date = key.date}};
-  if (make(data.feature, req, kSecDef, key.main, key.feats, {static_cast<uint32_t>(key.asset)}))
+  if (make(data.feature, req, kSecDef, key.main, key.features, {static_cast<uint32_t>(key.asset)}))
     sec_->request(std::move(req));
 }
 
@@ -540,20 +540,20 @@ bool OrderFlowService::MinLane::run(RowReq &req) {
   read_.reset(cur_.scope, sp.plan, kDaysPerBatch, &cancel_);
 
   // OHLC 层: 行 m 跨网格行 [上一行末 + 1, 行末] → 画在中点; 半宽按每根跨的分钟数折
-  const size_t bar_lvl = sp.plan.cols[kMinTs].level, R = level_valid_rows(bar_lvl), G = level_valid_rows(L_1min);
+  const size_t bar_level = sp.plan.cols[kMinTs].level, R = level_valid_rows(bar_level), G = level_valid_rows(L_1min);
   bar_x_.resize(R);
   for (size_t m = 0, lo = 0; m < R; ++m) {
-    const size_t hi = level_row_of_sec(L_1min, level_end_sec(bar_lvl, m) - 1);
+    const size_t hi = level_row_of_sec(L_1min, level_end_sec(bar_level, m) - 1);
     bar_x_[m] = 0.5 * static_cast<double>(lo + hi);
     lo = hi + 1;
   }
 
   // 换代: 先清数组 / 定 overlay 列 / 满容量预留 (之后只 push_back → data() 恒稳定, 前缀读安全), 后置 gen —— GUI 见到新 gen 时一切已就位
   const size_t D = out.dates.size();
-  out.feat.begin(lines_of(sp));
-  for (size_t i = 0; i < out.feat.size(); ++i) {
-    out.feat.line[i].x.reserve(D * G);
-    out.feat.line[i].y.reserve(D * G);
+  out.feature.begin(lines_of(sp));
+  for (size_t i = 0; i < out.feature.size(); ++i) {
+    out.feature.line[i].x.reserve(D * G);
+    out.feature.line[i].y.reserve(D * G);
   }
   for (std::vector<double> *v : {&out.x, &out.ohlc[0], &out.ohlc[1], &out.ohlc[2], &out.ohlc[3]}) {
     v->clear();
@@ -586,7 +586,7 @@ void OrderFlowService::MinLane::emit(const store::RowPlane &p, size_t b0, size_t
     const double x0 = OrderFlow::Min::day_x(b0 + j);
 
     // OHLC: all Bar 库日 K (缺这天 = 门控哨兵, 无 K 线); 列 kMinOpen 起四列与 out.ohlc 同序
-    const feature_storage_t *ts = p.series(kMinTs, 0, j);
+    const FeatureFloat *ts = p.series(kMinTs, 0, j);
     for (size_t m = 0; m < bar_x_.size(); ++m) {
       if (!has_data(ts[m]))
         continue;
@@ -596,14 +596,14 @@ void OrderFlowService::MinLane::emit(const store::RowPlane &p, size_t b0, size_t
     }
 
     // 特征 overlay: X = 日起点 + 行末秒所在分钟 (尾部对齐; 不承接 → 开盘承接值是哨兵, 不落点)
-    emit_rows(sp.plan, p, j, sp.k0, x0, sp.ts_price, out.feat);
+    emit_rows(sp.plan, p, j, sp.k0, x0, sp.ts_price, out.feature);
   }
 }
 
 // 发布: 先 overlay 计数 / 值域 (release), 后 pub word (release) — GUI acquire 读 pub 即见全量
 void OrderFlowService::MinLane::publish(size_t b0, size_t bd) {
   OrderFlow::Min &out = of_.min;
-  out.feat.publish();
+  out.feature.publish();
   out.store(cur_.spec.gen, b0 + bd, out.x.size());
   out.publish(bd);
 }
@@ -635,9 +635,9 @@ bool OrderFlowService::SecLane::run(RowReq &req) {
       return false;
   }
   // overlay: X = 行末秒 − 1 (尾部对齐); 开盘承接值落在 X = 0
-  out->feat.begin(lines_of(sp));
-  emit_rows(sp.plan, read_.stream.front(), 0, sp.k0, 0.0, sp.ts_price, out->feat);
-  out->feat.publish();
+  out->feature.begin(lines_of(sp));
+  emit_rows(sp.plan, read_.stream.front(), 0, sp.k0, 0.0, sp.ts_price, out->feature);
+  out->feature.publish();
 
   of_.sec.post(std::move(out));
   return true;
@@ -661,7 +661,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
     return;
   out.n_orders = view.head.count;
 
-  const lob::book::LOB_Feature &lf = res.rp.book();
+  const lob::book::LobFeature &lf = res.rp.book();
   SecBuild &b = res.build;
   b.begin(out, view.head.price_base); // 当日价位基准 = 帧头
 
@@ -695,7 +695,7 @@ void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, ba
         if (!lf.depth_updated)
           return;
         // 盘口顶无真实价位 (纯哨兵): 本秒不出快照
-        const float bid1 = lf.quote_px(0, 0), ask1 = lf.quote_px(1, 0);
+        const float bid1 = lf.quote_price(0, 0), ask1 = lf.quote_price(1, 0);
         if (bid1 == 0.f || ask1 == 0.f)
           return;
         // 竞价预撮合 (订单簿竞价分支产出; ref > 0 = 竞价且簿交叉, 其余恒 0)

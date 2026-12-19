@@ -49,7 +49,7 @@ struct Term {
   std::string tag, raw; // 编号 (L1 / E1 / 根的输入) · 叶名或式子
   bool leaf = false;
   alpha::engine::LeafId id = alpha::engine::kNoCol; // 叶
-  int feat = -1;                                    // 表达式: FeatSpec 下标
+  int feature = -1;                                 // 表达式: FeatureSpec 下标
   std::string err, used;                            // 没算成的原因 / 叶用在哪些表达式
   Acc acc;
   // 以下只表达式
@@ -67,7 +67,7 @@ struct Term {
   double res_hit = 0;
   size_t res_n = 0;
   struct Bias {
-    double diff = 0, cnt = 0;
+    double diff = 0, n = 0;
     size_t rows = 0;
     std::map<int, double> month; // 月 → 偏离和
   };
@@ -76,12 +76,12 @@ struct Term {
 
 struct Scan {
   const ViewEnv &env;
-  bool factor;                 // 因子模式: 首个表达式是根的输入 (标 "根的输入"), 只要分布; 特征模式另开结构 · 时间 / 资产 / 记忆 / 相关
-  std::vector<FeatSpec> feats; // 表达式 (流式核按它建森林, 跑完补上没算成的原因)
-  std::vector<Term> items;     // 叶在前 (表达式里用到的叶去重编号), 表达式在后
-  size_t gate_cells = 0;       // 统计行在池格之和
-  int w_rows = 0;              // 日段统计行数
-  std::vector<double> corr;    // [对][2 向][0..kLags] 相关和
+  bool factor;                       // 因子模式: 首个表达式是根的输入 (标 "根的输入"), 只要分布; 特征模式另开结构 · 时间 / 资产 / 记忆 / 相关
+  std::vector<FeatureSpec> features; // 表达式 (流式核按它建森林, 跑完补上没算成的原因)
+  std::vector<Term> items;           // 叶在前 (表达式里用到的叶去重编号), 表达式在后
+  size_t gate_cells = 0;             // 统计行在池格之和
+  int w_rows = 0;                    // 日段统计行数
+  std::vector<double> corr;          // [对][2 向][0..kLags] 相关和
   std::vector<size_t> corr_n;
 
   Scan(const ViewEnv &env, bool factor, const std::vector<std::string> &raws); // 解析表达式 (exprs 不收根式 / 候选名) → 叶与表达式项

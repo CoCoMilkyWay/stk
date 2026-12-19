@@ -163,12 +163,12 @@ void check(int op, int A, unsigned seed, Report &rep) {
 }
 
 // 逐点链融合 (Dag fuse): 随机表达式树, 融合 DAG ≡ 不融合 DAG, cpu / gpu 各自逐位相等 (跨后端已由单算子节覆盖).
-//   内部节点 70% 逐点 (POINT × SELF) / 20% 其余 TS / 10% CS ALL; 叶 = 三张特征平面 x0 / x1 / x2 (NORM / POS / SMALL);
+//   内部节点 70% 逐点 (POINT × SELF) / 20% 其余 TS / 10% CS ALL; 叶 = 三张特征平面 x0 / x1 / x2 (Norm / Pos / Small);
 //   15% 的子节点复用已生成的子树 (多消费者 → 不并, 打组边界). 层 × profile × kFuseCases 棵, 每棵至少一个融合节点
 constexpr int kFuseCases = 8, kFuseDepth = 6;
 
 struct GenNode {
-  int op = -1, feat = -1;
+  int op = -1, feature = -1;
   Param p;
   int kids[3] = {};
 };
@@ -193,7 +193,7 @@ int gen_tree(std::vector<GenNode> &pool, std::mt19937 &rng, int depth, int S) {
   std::uniform_real_distribution<float> ud(0.f, 1.f);
   GenNode g;
   if (depth == 0 || ud(rng) < 0.15f) {
-    g.feat = static_cast<int>(rng() % 3);
+    g.feature = static_cast<int>(rng() % 3);
   } else {
     const float u = ud(rng);
     const std::vector<int> &from = pools[u < 0.7f ? 0 : (u < 0.9f ? 1 : 2)];
@@ -216,7 +216,7 @@ int emit_expr(factor::expr::Expr &e, const std::vector<GenNode> &pool, int g) {
   factor::expr::Node n;
   n.op = q.op, n.p = q.p;
   if (q.op < 0)
-    n.feat = "x" + std::to_string(q.feat);
+    n.feature = "x" + std::to_string(q.feature);
   e.nodes.push_back(n);
   if (q.op >= 0) {
     ++e.n_ops;
@@ -246,10 +246,10 @@ void check_fuse(int A, unsigned seed, Report &rep) {
     for (int pi = 0; pi < kProfiles; ++pi) {
       const Profile pr = static_cast<Profile>(pi);
       std::mt19937 rng(seed + 1000u * pi + static_cast<unsigned>(S));
-      Plane feat[3], gate;
-      const Gen gens[3] = {Gen::NORM, Gen::POS, Gen::SMALL};
+      Plane feature[3], gate;
+      const Gen gens[3] = {Gen::Norm, Gen::Pos, Gen::Small};
       for (int k = 0; k < 3; ++k)
-        fill(feat[k], gens[k], pr, T, A, S, rng);
+        fill(feature[k], gens[k], pr, T, A, S, rng);
       fill_gate(gate, pr, T, A, S, rng);
       gpu::Session *gs = nullptr;
       const gpu::DevPlane *dfeat[3] = {}, *dgate = nullptr;
@@ -257,7 +257,7 @@ void check_fuse(int A, unsigned seed, Report &rep) {
       if (gpu::available()) {
         gs = gpu::session_open(n);
         for (int k = 0; k < 3; ++k)
-          dfeat[k] = gpu::upload(gs, feat[k].v.data(), feat[k].m.data());
+          dfeat[k] = gpu::upload(gs, feature[k].v.data(), feature[k].m.data());
         dgate = gpu::upload_mask(gs, gate.m.data());
       }
       for (int c = 0; c < kFuseCases; ++c) {
@@ -280,9 +280,9 @@ void check_fuse(int A, unsigned seed, Report &rep) {
         bool bad = false;
 
         const auto cpu_in = [&](const factor::Dag &d) {
-          std::vector<const Plane *> in(d.feats.size());
+          std::vector<const Plane *> in(d.features.size());
           for (size_t k = 0; k < in.size(); ++k)
-            in[k] = &feat[fi(d.feats[k])];
+            in[k] = &feature[fi(d.features[k])];
           return in;
         };
         const Plane &rf = *factor::cpu::eval(ex, df, cpu_in(df), hp_f, sc, T, A, S, gate.m.data());
@@ -295,9 +295,9 @@ void check_fuse(int A, unsigned seed, Report &rep) {
 
         if (gs) {
           const auto gpu_in = [&](const factor::Dag &d) {
-            std::vector<const gpu::DevPlane *> in(d.feats.size());
+            std::vector<const gpu::DevPlane *> in(d.features.size());
             for (size_t k = 0; k < in.size(); ++k)
-              in[k] = dfeat[fi(d.feats[k])];
+              in[k] = dfeat[fi(d.features[k])];
             return in;
           };
           const gpu::DevPlane *of = gpu::eval(df, gpu_in(df), dp_f, gs, T, A, S, dgate);
@@ -313,7 +313,7 @@ void check_fuse(int A, unsigned seed, Report &rep) {
         }
         if (bad || rep.verbose)
           std::printf("       %s S=%-3d %-8s 融合 %d 节点 / %d 步 (DAG %zu → %zu 节点): %s\n", tag, S, kProfName[pi], fused, steps,
-                      du.nodes.size(), df.nodes.size(), factor::expr::to_string(e).c_str());
+                      du.nodes.size(), df.nodes.size(), factor::expr::to_str(e).c_str());
       }
       if (gs) {
         dp_f.release(), dp_u.release();
@@ -336,7 +336,7 @@ void check_stat(int A, unsigned seed, Report &rep) {
   const int threads = base::exec::hw();
   for_segs(rep, [&](int S) {
     const int T = rows_of(rep, S);
-    for (const factor::stat::Frame fr : {factor::stat::Frame::CS, factor::stat::Frame::TS})
+    for (const factor::stat::Frame fr : {factor::stat::Frame::Cs, factor::stat::Frame::Ts})
       for (const factor::stat::Dir dir : {factor::stat::kFwd, factor::stat::kRev})
         for (const factor::stat::Ret ret : {factor::stat::Ret::Excess, factor::stat::Ret::Abs}) {
           const char *fname = factor::stat::frame_name(fr), *rs = ret == factor::stat::Ret::Abs ? ".abs" : "";
@@ -397,7 +397,7 @@ void check_batch(int A, unsigned seed, Report &rep) {
   const Param p;
   for_segs(rep, [&](int S) {
     const int T = rows_of(rep, S);
-    for (const factor::stat::Frame fr : {factor::stat::Frame::CS, factor::stat::Frame::TS}) {
+    for (const factor::stat::Frame fr : {factor::stat::Frame::Cs, factor::stat::Frame::Ts}) {
       const char *fname = factor::stat::frame_name(fr);
       char tag[40];
       for (int pi = 0; pi < kProfiles; ++pi) {

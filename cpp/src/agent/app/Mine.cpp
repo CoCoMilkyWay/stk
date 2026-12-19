@@ -313,7 +313,7 @@ void Mine::advance() {
       continue;
     }
     const Budget::Left l = left();
-    post(sp.act ? result_msg(*sp.act, step(), setup.test, l.text) : retry_msg(sp.error, step()));
+    post(sp.act ? res_msg(*sp.act, step(), setup.test, l.text) : retry_msg(sp.error, step()));
     if (finished(timeline))
       return pause("agent 宣布挖完");
     if (invalid_run(timeline) >= kMaxRetries)

@@ -14,7 +14,7 @@
 //       (盘中价点 / 收盘 / 开盘; 分钟级 / 日级同一规则, 可跨日). 名义腿: 名义价点即平; 名义日停牌 → 之后首个价点.
 //       等待到悬挂环满 (行所在日起 kPendDays − 1 个交易日) 仍未平 → 按最近一次收盘价估值结清.
 //     价点来源: 盘中 = push_entry; 开盘 = open_at (09:25 撮合价, 无撮合则首个有成交连续竞价 bar 的 open); 收盘 = close_day.
-//     开盘 / 收盘价点的可成交 (auction_px, 单一价撮合): 价 < 涨停 − ε 可买, 价 > 跌停 + ε 可卖; 涨跌停 NaN (无限制) → 可成交.
+//     开盘 / 收盘价点的可成交 (auction_price, 单一价撮合): 价 < 涨停 − ε 可买, 价 > 跌停 + ε 可卖; 涨跌停 NaN (无限制) → 可成交.
 //     day_begin / finish_all / reset   日历 / 区间末 (全部按最近收盘价结清) / 每日重置
 //     snap / held                      续算点 (跨日状态全部) / 日 age 的写句柄是否仍持 (续算接回尾窗日时 core::Ts 据此归还)
 //   跨日回填: 日 D 的行 entry 存在悬挂槽里, 日级组 / 等待中的组写完前 D 的写句柄由 core::Ts 持着 (writer 带 days_ago);
@@ -42,7 +42,7 @@ namespace features::node {
 
 // 价点: 后复权价 + 该价能否买入 / 卖出 (建仓的两向记进可成交码, 做多平仓要可卖)
 struct LabelPx {
-  float px = 0.0f;
+  float price = 0.0f;
   bool buy = false, sell = false;
   float code() const { return static_cast<float>((buy ? 1 : 0) | (sell ? 2 : 0)); } // lb_entry_ok
   bool exits(size_t leg) const { return leg != 0 || sell; }                         // 做多腿 (0) 要可卖; 名义腿 (1) 任一价点即平
@@ -132,11 +132,11 @@ public:
   bool held(size_t age) const { return pend_[(cur_ + rule::kPendDays - age) % rule::kPendDays].held; }
 
 protected:
-  float px_scale_ = 1.0f;               // 价格缩放 = 当日复权比 (派生类 reset 时设; 跨日收益不含除权缺口)
+  float price_scale_ = 1.0f;            // 价格缩放 = 当日复权比 (派生类 reset 时设; 跨日收益不含除权缺口)
   float lim_up_ = kNaN, lim_dn_ = kNaN; // 当日涨跌停价 (原始价; 派生类 reset 时设)
 
   // 单一价撮合 (开盘 / 收盘) 的价点: raw = 原始价
-  LabelPx auction_px(float raw) const { return {raw * px_scale_, !(raw >= lim_up_ - kPxEps), !(raw <= lim_dn_ + kPxEps)}; }
+  LabelPx auction_price(float raw) const { return {raw * price_scale_, !(raw >= lim_up_ - kPriceEps), !(raw <= lim_dn_ + kPriceEps)}; }
 
   // 当日已定 entry 的行数 (行按锚点单调, 前缀)
   size_t n_entry() const { return pend_[cur_].n_entry; }
@@ -175,7 +175,7 @@ protected:
     if (open_ok_ || (t_min != static_cast<size_t>(rule::kAuctionMin) && !cont))
       return cont;
     open_ok_ = true;
-    const LabelPx o = auction_px(t_min == static_cast<size_t>(rule::kAuctionMin) ? md.close : md.open);
+    const LabelPx o = auction_price(t_min == static_cast<size_t>(rule::kAuctionMin) ? md.close : md.open);
     unroll<rule::kHoldCount>([&]<size_t H>() {
       if constexpr (kind_of(H) == rule::HoldKind::Open) {
         Pend &q = at(n_of(H));
@@ -210,7 +210,7 @@ protected:
             }
     });
     if (traded) {
-      last_close_ = close.px;
+      last_close_ = close.price;
       has_last_ = true;
       while (p.n_entry < kTradeMinutesPerDay)
         push_entry(close, writer);
@@ -275,16 +275,16 @@ private:
   Pend &at(size_t age) { return pend_[(cur_ + rule::kPendDays - age) % rule::kPendDays]; }
 
   // 做多价格收益率 (两腿同式, 只差平仓价点)
-  static inline float calc_return(float entry_px, float exit_px) {
-    assert(entry_px > 0.0f && exit_px > 0.0f && "entry / 可平仓价点必有正价");
-    return (exit_px - entry_px) / entry_px;
+  static inline float calc_return(float entry_price, float exit_price) {
+    assert(entry_price > 0.0f && exit_price > 0.0f && "entry / 可平仓价点必有正价");
+    return (exit_price - entry_price) / entry_price;
   }
 
   // 组 H 的腿 [S0, S1) 按 (entry, exit) 平仓: 两腿同式只差平仓价点, 同一价点上各腿同一收益 → 一次写出相邻各列 (空区间不写)
   template <size_t H, size_t S0, size_t S1, class Writer>
-  static inline void write_legs(size_t age, size_t m, float entry_px, float exit_px, Writer &&writer) {
+  static inline void write_legs(size_t age, size_t m, float entry_price, float exit_price, Writer &&writer) {
     if constexpr (S1 > S0) {
-      const float v = calc_return(entry_px, exit_px);
+      const float v = calc_return(entry_price, exit_price);
       float vs[S1 - S0];
       std::fill_n(vs, S1 - S0, v);
       writer.template put<hold_col(H) + S0, S1 - S0>(m, vs, age);
@@ -295,11 +295,11 @@ private:
   template <size_t H, class Writer>
   inline void exit_row(Pend &q, size_t age, size_t m, const LabelPx &x, Writer &&writer) {
     if (x.sell) {
-      write_legs<H, 0, legs(H)>(age, m, q.entry[m].px, x.px, writer);
+      write_legs<H, 0, legs(H)>(age, m, q.entry[m].price, x.price, writer);
     } else {
       q.wait[H][0].set(m);
       ++n_wait_[0];
-      write_legs<H, 1, legs(H)>(age, m, q.entry[m].px, x.px, writer);
+      write_legs<H, 1, legs(H)>(age, m, q.entry[m].price, x.price, writer);
     }
   }
 
@@ -331,7 +331,7 @@ private:
       Pend &q = at(age);
       unroll<rule::kHoldCount>([&]<size_t H>() {
         if constexpr (S < legs(H))
-          q.wait[H][S].drain([&](size_t m) { write_legs<H, S, S + 1>(age, m, q.entry[m].px, x.px, writer); });
+          q.wait[H][S].drain([&](size_t m) { write_legs<H, S, S + 1>(age, m, q.entry[m].price, x.price, writer); });
       });
     }
     n_wait_[S] = 0;
@@ -350,7 +350,7 @@ private:
         if (q.sched >> H & 1u)
           exit_rows<H>(q, age, mk, writer);
       unroll<legs(H)>([&]<size_t S>() {
-        n_wait_[S] -= q.wait[H][S].drain([&](size_t m) { write_legs<H, S, S + 1>(age, m, q.entry[m].px, mk.px, writer); });
+        n_wait_[S] -= q.wait[H][S].drain([&](size_t m) { write_legs<H, S, S + 1>(age, m, q.entry[m].price, mk.price, writer); });
       });
     });
     q.sched = 0;

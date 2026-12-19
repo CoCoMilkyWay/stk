@@ -37,7 +37,7 @@ struct FactorTask {
   engine::FactorScope scope;
   engine::FactorRef f;
   rule::HoldId hold = rule::kHoldT1;
-  std::string sig() const { return key + "|" + std::to_string(amt_wan(scope.cost.amt)) + "|" + std::to_string(scope.cost.top); }
+  std::string sig() const { return key + "|" + std::to_string(amount_wan(scope.cost.amount)) + "|" + std::to_string(scope.cost.top); }
 };
 inline constexpr engine::FactorLevelId kBasketLevel = engine::factor_level_of(features::L_1day);
 struct BasketTask {
@@ -50,13 +50,13 @@ struct PortfolioRequest {
   bool reload = false;
   std::string sig() const;
 };
-void make_portfolio_request(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
+void make_portfolio_req(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
 
 // ---- 账与结果 (账列与核 Ledger 见 alpha/engine/Ledger.hpp) ----
 struct PortfolioLedger : engine::Ledger {
   std::vector<base::Ymd> dates;
   engine::FactorLevelId lv = 0;
-  rule::AmtId amt = rule::kAmt5w;
+  rule::AmountId amount = rule::kAmt5w;
   std::vector<uint32_t> keys;
   std::string error;
   size_t bytes() const { return Ledger::bytes() + dates.size() * sizeof(base::Ymd) + keys.size() * sizeof(uint32_t); }
@@ -106,8 +106,8 @@ public:
   PortfolioService() : FactorWorker(engine::Prio::Interactive) { start(); }
   ~PortfolioService() { stop(); }
 
-  PortfolioResult result;
-  uint64_t result_gen = 0;
+  PortfolioResult res;
+  uint64_t res_gen = 0;
   std::atomic<int> jobs_done{0}, jobs_total{0};
 
 private:

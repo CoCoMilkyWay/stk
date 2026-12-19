@@ -37,18 +37,18 @@ namespace {
 namespace fx = factor::expr;
 namespace st = factor::stat;
 
-alpha::engine::FactorDir candidates(const Scope &sc, bool test) {
+alpha::engine::FactorDir cands(const Scope &sc, bool test) {
   return {.file = disk::AgentFactorFile, .weight = disk::AgentWeightFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
 }
 
 std::optional<alpha::engine::FactorScope> fscope_of(const state::SharedData &data, const std::shared_ptr<const alpha::engine::FeatureTable> &ft, const Scope &sc) {
   alpha::engine::FactorScope fsc;
-  if (!alpha::engine::make_factor_scope(!data.asset.items.empty(), data.config.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
+  if (!alpha::engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
     return std::nullopt;
   return fsc;
 }
 
-const features::ColMeta &meta_of(const alpha::engine::FeatureTable &ft, const alpha::engine::FeatCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
+const features::ColMeta &meta_of(const alpha::engine::FeatureTable &ft, const alpha::engine::FeatureCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
 
 bool measure_word(const std::string &w) {
   return w == "amt" || w == "vol" || w == "n" || w == "all" || std::any_of(w.begin(), w.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
@@ -72,7 +72,7 @@ std::string twin_of_expr(const fx::Expr &e) {
   int in = r.args[0];
   while (std::ranges::find(kMono, e.nodes[static_cast<size_t>(in)].op) != std::end(kMono))
     in = e.nodes[static_cast<size_t>(in)].args[0];
-  return std::string(fx::cs_root(r.op) ? "Cs" : fx::kOps[r.op].name) + ":" + fx::to_string(e, in);
+  return std::string(fx::cs_root(r.op) ? "Cs" : fx::kOps[r.op].name) + ":" + fx::to_str(e, in);
 }
 
 // 评估期两档缓存 (仅 Bar 库 / 含 Lob 库): bind 时各算至多一次, 扫上百个因子文件零重复 span_of
@@ -115,7 +115,7 @@ struct SpanCache {
   const Period &for_expr(const alpha::engine::FeatureTable &ft, const fx::Expr &e) const {
     if (has_lob)
       for (const fx::Node &n : e.nodes)
-        if (n.op < 0 && !n.target && ft.x.find(n.feat)->tier == features::TierId::Lob)
+        if (n.op < 0 && !n.target && ft.x.find(n.feature)->tier == features::TierId::Lob)
           return with_lob;
     return bar_only;
   }
@@ -130,8 +130,8 @@ bool same_weights(const alpha::engine::Factor &a, const alpha::engine::Factor &b
 }
 
 // fee / cost = Config 费率与成本口径 (净多空扣口径那一段的冲击 + 税佣); mem = 盘上权重对得上就替掉盘上统计的重算
-Result result_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::engine::FactorDir &dir, const std::string &file, rule::HoldId hold,
-                 const rule::Fee &fee, const rule::CostSpec &cost, const Fails &fails, const Recalced *mem = nullptr) {
+Result res_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::engine::FactorDir &dir, const std::string &file, rule::HoldId hold,
+              const rule::Fee &fee, const rule::CostSpec &cost, const Fails &fails, const Recalced *mem = nullptr) {
   alpha::engine::Factor f = alpha::engine::load_factor(dir, file, ft);
   if (mem)
     if (const auto it = mem->find(file); it != mem->end() && same_weights(it->second, f))
@@ -167,7 +167,7 @@ Result result_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, 
     const st::Roll *rl = st ? alpha::engine::roll_of(*st, hold) : nullptr;
     const st::HoldStat *h = rl ? st->find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
-    Weight x{rl ? Perf::of(st::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amt, fee) : Perf{}, w.expr, rl != nullptr};
+    Weight x{rl ? Perf::of(st::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amount, fee) : Perf{}, w.expr, rl != nullptr};
     if (rl) {
       x.inpool = static_cast<double>(h->cap) * st::kGroups;
       for (const alpha::engine::YearStat &y : *st->find_years(hold))
@@ -198,7 +198,7 @@ std::vector<Result> scan(const alpha::engine::FeatureTable &ft, const SpanCache 
   std::vector<Result> out;
   alpha::engine::prune_factor_dir(dir);
   for (const std::string &file : dir.files())
-    out.push_back(result_of(ft, spans, open, dir, file, hold, fee, cost, fails, mem));
+    out.push_back(res_of(ft, spans, open, dir, file, hold, fee, cost, fails, mem));
   sort_results(out);
   return out;
 }
@@ -267,7 +267,7 @@ struct Desk::Impl {
   bool is_test = false;
   alpha::engine::FactorDir dir;
   Opened open;
-  std::shared_ptr<const Context> context = std::make_shared<const Context>();
+  std::shared_ptr<const Context> ctx = std::make_shared<const Context>();
   std::optional<SpanCache> spans;
   std::vector<Result> results, library;
   Fails fails;
@@ -278,12 +278,12 @@ struct Desk::Impl {
 
   std::shared_ptr<const alpha::engine::FeatureTable> ft() const { return catalog::table(*data, sc.level); }
   alpha::engine::FactorDir formal() const { return alpha::engine::factor_dir_of(sc.pool, ft()->lv); }
-  rule::Fee fee() const { return data->config.fee; }
-  rule::CostSpec cost() const { return data->config.cost; }
+  rule::Fee fee() const { return data->cfg.fee; }
+  rule::CostSpec cost() const { return data->cfg.cost; }
 
   alpha::engine::FactorScope factor_scope(bool gpu) const {
     alpha::engine::FactorScope fsc;
-    [[maybe_unused]] const bool ok = alpha::engine::make_factor_scope(!data->asset.items.empty(), data->config.cost, ft(), sc.pool, sc.years, gpu, fsc);
+    [[maybe_unused]] const bool ok = alpha::engine::make_factor_scope(!data->asset.items.empty(), data->cfg.cost, ft(), sc.pool, sc.years, gpu, fsc);
     assert(ok && "会话内作用域已就绪");
     fsc.dir = dir;
     return fsc;
@@ -294,7 +294,7 @@ struct Desk::Impl {
       return env_cache;
     auto p = std::make_shared<ViewEnv>();
     ViewEnv &env = *p;
-    env.ctx = context;
+    env.ctx = ctx;
     env.fsc = factor_scope(false);
     env.opened = open;
     env.cands.reserve(results.size());
@@ -336,7 +336,7 @@ struct Desk::Impl {
   void rescan_library() { library = scan(*ft(), *spans, open, formal(), sc.hold, fee(), cost(), {}, &lib_mem); }
 
   void rescan_one(const std::string &file) {
-    Result got = result_of(*ft(), *spans, open, dir, file, sc.hold, fee(), cost(), fails);
+    Result got = res_of(*ft(), *spans, open, dir, file, sc.hold, fee(), cost(), fails);
     attach_extras(got);
     const auto it = std::find_if(results.begin(), results.end(), [&](const Result &x) { return x.file == file; });
     if (it != results.end())
@@ -351,7 +351,7 @@ struct Desk::Impl {
   // 式子本身: 解析 / 模板规矩 (tmpl: 参数全交 Search + 长度; 具体根式不查) / 根 / 本层叶 / 开放的叶与算子
   std::string expr_err(const std::string &src, fx::Expr &e, bool tmpl) const {
     const std::shared_ptr<const alpha::engine::FeatureTable> t = ft();
-    st::Frame frame = st::Frame::CS;
+    st::Frame frame = st::Frame::Cs;
     std::string err;
     if (!fx::parse(src, t->lookup(), t->seg, e, err) || (tmpl && !fx::tmpl_ok(e, err)) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
       return err;
@@ -393,7 +393,7 @@ Desk::~Desk() = default;
 void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
   const bool same_cand = impl_->data && catalog::key(impl_->sc, impl_->is_test) == catalog::key(sc, test);
   impl_->data = &data, impl_->sc = sc, impl_->is_test = test;
-  impl_->dir = candidates(sc, test);
+  impl_->dir = cands(sc, test);
   if (!same_cand)
     impl_->fails.clear(), impl_->sweeps.clear(), impl_->days.clear();
 
@@ -412,7 +412,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
   Per<Src, bool> on{};
   std::vector<alpha::engine::LeafId> opened_ids;
   for (size_t i = 0; i < ft->x.leaves.size(); ++i) {
-    const alpha::engine::FeatCol &l = ft->x.leaves[i];
+    const alpha::engine::FeatureCol &l = ft->x.leaves[i];
     if (!l.allowed)
       continue;
     const Src src = src_of(l);
@@ -420,7 +420,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     Leaf x{.code = l.code,
            .name_cn = m.name_cn,
            .formula = m.formula,
-           .desc = m.description,
+           .desc = m.desc,
            .name_en = m.name_en,
            .kind = m.data_type == features::FeatureDataType::CS ? "CS" : "TS",
            .cat2 = features::cat2_manual(m) ? std::string(m.cat_l2) : std::string(),
@@ -457,7 +457,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
           for (size_t i = 0; i < n; ++i)
             c.traded[d * n + i] = !oc->at(di, dm.rs.axis.global(i)).empty();
   }
-  c.grid = features::kLevelToken[alpha::engine::factor_level(ft->lv).lvl];
+  c.grid = features::kLevelToken[alpha::engine::factor_level(ft->lv).level];
   c.years = sc.years;
   c.window = base.days > 0 ? base.text() : "未就绪";
   c.first = static_cast<int>(base.start), c.last = static_cast<int>(base.end);
@@ -471,7 +471,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
       c.ops.push_back(x);
     c.all_ops.push_back(std::move(x));
   }
-  impl_->context = std::move(cp);
+  impl_->ctx = std::move(cp);
   impl_->lib_mem.clear();
   impl_->rescan_library();
   impl_->rescan_results();
@@ -479,7 +479,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
 
 const Scope &Desk::scope() const { return impl_->sc; }
 bool Desk::test() const { return impl_->is_test; }
-const std::shared_ptr<const Context> &Desk::ctx() const { return impl_->context; }
+const std::shared_ptr<const Context> &Desk::ctx() const { return impl_->ctx; }
 const std::vector<Result> &Desk::results() const { return impl_->results; }
 const std::vector<Result> &Desk::library() const { return impl_->library; }
 
@@ -490,7 +490,7 @@ const Result *Desk::tried(std::string_view name) const {
   return nullptr;
 }
 
-const Result &Desk::result(const std::string &file) const {
+const Result &Desk::res(const std::string &file) const {
   const auto it = std::find_if(impl_->results.begin(), impl_->results.end(), [&](const Result &r) { return r.file == file; });
   assert(it != impl_->results.end() && "候选文件不在候选目录里");
   return *it;
@@ -586,7 +586,7 @@ Staged Desk::stage(Cand c) {
     return bad(std::move(err));
   impl_->fails.erase(file);
   impl_->rescan_one(file);
-  return {std::move(c), file, result(file)};
+  return {std::move(c), file, res(file)};
 }
 
 const Result &Desk::absorb(const std::string &file, bool ok, const std::string &err, Sweep sweep, std::vector<DayTrace> days) {
@@ -601,7 +601,7 @@ const Result &Desk::absorb(const std::string &file, bool ok, const std::string &
   for (DayTrace &d : days)
     ds.push_back(std::make_shared<const DayTrace>(std::move(d)));
   impl_->rescan_one(file);
-  return result(file);
+  return res(file);
 }
 
 Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {

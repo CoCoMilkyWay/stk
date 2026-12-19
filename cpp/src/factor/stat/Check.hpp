@@ -9,8 +9,8 @@
 //   另比 账集 ↔ 行核 (compare_book): 因子两端 × 层级的账集批收益 (Book.hpp FactorBooks) = CPU Row 的端组 / 尾部 (绝对, ok 行).
 //   批: 候选 = 从 x 派生的 kCands 张平面 (CS {x, −x, x²}; TS {x, 1−x, x²}); 参考 = 单候选 CPU 逐张评; 另比 分块 (两块带前后带, 逐日拼回) ≡ 整块.
 //   造数沿用 factor/Check.hpp 的 Profile, 两口径各一份 (Data::m.f):
-//     x     CS: NORM (按 profile); TS: 同一 NORM 经 Φ 映到 (0,1) 当分位 (TsRankRoll 的输出形状)
-//     标签  每持有期 lv = 0.3·z + NORM 噪声 (IC ≈ 0.3); 偏移型另有 nv = 0.3·z + 0.7·噪声; 掩码取噪声平面的空洞; 值经 fp16 往返;
+//     x     CS: Norm (按 profile); TS: 同一 Norm 经 Φ 映到 (0,1) 当分位 (TsRankRoll 的输出形状)
+//     标签  每持有期 lv = 0.3·z + Norm 噪声 (IC ≈ 0.3); 偏移型另有 nv = 0.3·z + 0.7·噪声; 掩码取噪声平面的空洞; 值经 fp16 往返;
 //           可成交码 eo 各持有期共用, 10% 单向 (仓位感知的交接链有东西可比); 逐行池基准 / 满仓与装载同一式 (Book.hpp pool_mean)
 //   消费者 TU 编进 -fno-fast-math.
 // =============================================================================
@@ -81,11 +81,11 @@ inline void make(Data &d, const Mode &mode, Profile pr, int T, int A, int seg, s
   d.hd = holds_on(seg);
   assert_holds(d.hd, seg);
   Plane z;
-  factor::check::fill(z, Gen::NORM, pr, T, A, seg, rng);
+  factor::check::fill(z, Gen::Norm, pr, T, A, seg, rng);
   factor::check::fill_gate(d.g, pr, T, A, seg, rng);
   const size_t n = static_cast<size_t>(T) * A;
   d.x = z;
-  if (f == Frame::TS) // 标准正态 → 分位 Φ(z) ∈ (0,1); 无效格值本就是 0
+  if (f == Frame::Ts) // 标准正态 → 分位 Φ(z) ∈ (0,1); 无效格值本就是 0
     for (size_t i = 0; i < n; ++i)
       d.x.v[i] = d.x.m[i] ? static_cast<float>(0.5 * (1.0 + std::erf(static_cast<double>(z.v[i]) / std::sqrt(2.0)))) : 0.f;
   for (int c = 0; c < kCands; ++c)
@@ -93,7 +93,7 @@ inline void make(Data &d, const Mode &mode, Profile pr, int T, int A, int seg, s
   for (size_t i = 0; i < n; ++i) {
     const float x = d.x.v[i];
     const bool m = d.x.m[i] != 0;
-    d.cand[1].v[i] = m ? (f == Frame::CS ? -x : 1.f - x) : 0.f;
+    d.cand[1].v[i] = m ? (f == Frame::Cs ? -x : 1.f - x) : 0.f;
     d.cand[2].v[i] = m ? x * x : 0.f;
   }
   d.eo.resize(n);
@@ -107,7 +107,7 @@ inline void make(Data &d, const Mode &mode, Profile pr, int T, int A, int seg, s
   for (int h = 0; h < d.hd.n; ++h) {
     LabelPlanes &L = d.lab[static_cast<size_t>(h)];
     Plane e;
-    factor::check::fill(e, Gen::NORM, pr, T, A, seg, rng);
+    factor::check::fill(e, Gen::Norm, pr, T, A, seg, rng);
     const bool nom = hold_offset(d.hd.k[h]);
     L.assign(static_cast<size_t>(T), static_cast<size_t>(A), nom);
     for (size_t i = 0; i < n; ++i) {
@@ -121,10 +121,10 @@ inline void make(Data &d, const Mode &mode, Profile pr, int T, int A, int seg, s
   }
 }
 
-// ---- 容差: 整数派生量 (ric / rac) 两后端本应逐位一致, 浮点和 (grp / tail / mkt) 只差求和序 ----
+// ---- 容差: 整数派生量 (ric / rac) 两后端本应逐位一致, 浮点和 (group / tail / market) 只差求和序 ----
 inline Tol tol_of(Profile pr) {
   Tol t{1e-5, 1e-4};
-  if (pr == Profile::TINY)
+  if (pr == Profile::Tiny)
     t.atol *= kTinyScale;
   return t;
 }
@@ -156,21 +156,21 @@ inline Diff compare_rows(const Row *ref, const Row *got, size_t n, Tol tol) {
       continue;
     }
     if (a.ok) {
-      bool cnt_ok = true; // 计数是整数, 两后端必须逐位一致
+      bool n_ok = true; // 计数是整数, 两后端必须逐位一致
       for (int k = 0; k < kGroups; ++k)
-        cnt_ok = cnt_ok && a.cnt[k] == b.cnt[k];
+        n_ok = n_ok && a.n[k] == b.n[k];
       for (int e = 0; e < kEnds; ++e)
         for (int j = 0; j < kTails; ++j)
-          cnt_ok = cnt_ok && a.tail_n[e][j] == b.tail_n[e][j];
-      if (!cnt_ok) {
+          n_ok = n_ok && a.tail_n[e][j] == b.tail_n[e][j];
+      if (!n_ok) {
         detail::bad(d, at);
         continue;
       }
       detail::cmp1(d, a.ric, b.ric, tol, at);
-      detail::cmp1(d, a.mkt, b.mkt, tol, at);
+      detail::cmp1(d, a.market, b.market, tol, at);
       detail::cmp1(d, a.cap, b.cap, tol, at);
       for (int k = 0; k < kGroups; ++k)
-        detail::cmp1(d, a.grp[k], b.grp[k], tol, at);
+        detail::cmp1(d, a.group[k], b.group[k], tol, at);
       for (int e = 0; e < kEnds; ++e)
         for (int j = 0; j < kTails; ++j)
           detail::cmp1(d, a.tail[e][j], b.tail[e][j], tol, at);
@@ -187,8 +187,8 @@ struct SumCmp {
   Diff &d;
   Tol tol;
   int at;
-  bool cnt_ok = true;
-  void operator()(int a, int b) { cnt_ok = cnt_ok && a == b; }
+  bool n_ok = true;
+  void operator()(int a, int b) { n_ok = n_ok && a == b; }
   void operator()(double a, double b) { cmp1(d, a, b, tol, at); }
   void operator()(const MomAcc &a, const MomAcc &b) {
     (*this)(a.n, b.n), (*this)(a.npos, b.npos), (*this)(a.nneg, b.nneg);
@@ -211,7 +211,7 @@ inline Diff compare_days(const Sum *ref, const Sum *got, size_t n, Tol tol) {
     SUM_BODY_FIELDS(SUM_CMP)
 #undef SUM_CMP_H
 #undef SUM_CMP
-    if (!c.cnt_ok)
+    if (!c.n_ok)
       detail::bad(d, c.at);
   }
   return d;
@@ -238,7 +238,7 @@ inline Diff compare_stat(const HoldStat *ref, const HoldStat *got, int H, Tol to
     for (size_t j = 0; j < sizeof(fa) / sizeof(fa[0]); ++j)
       detail::cmp1(d, fa[j], fb[j], tol, i);
     for (int k = 0; k < kGroups; ++k)
-      detail::cmp1(d, a.grp[k], b.grp[k], tol, i);
+      detail::cmp1(d, a.group[k], b.group[k], tol, i);
   }
   return d;
 }
@@ -266,7 +266,7 @@ inline std::vector<HoldStat> stats_of(const Data &d, const Sum *day, int D) {
   return st;
 }
 
-// 账集 ↔ 行核 (CPU 单候选 r): 因子两端 × 层级 (FactorBooks) 逐开仓行的批收益 = Row 的端组 grp / 尾部 tail (绝对; 只比 ok 行)
+// 账集 ↔ 行核 (CPU 单候选 r): 因子两端 × 层级 (FactorBooks) 逐开仓行的批收益 = Row 的端组 group / 尾部 tail (绝对; 只比 ok 行)
 inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   assert(r.rx.size() == d.span().n() && "账集对拍要 CPU 的已定向 rx");
   const Span s = d.span();
@@ -280,7 +280,7 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
       if (!w.ok)
         return;
       for (int e = 0; e < kEnds; ++e) {
-        detail::cmp1(out, ret[e * kLevels], w.grp[end_group(e)], tol, at);
+        detail::cmp1(out, ret[e * kLevels], w.group[end_group(e)], tol, at);
         for (int j = 0; j < kTails; ++j)
           detail::cmp1(out, ret[e * kLevels + 1 + j], w.tail[e][j], tol, at);
       }

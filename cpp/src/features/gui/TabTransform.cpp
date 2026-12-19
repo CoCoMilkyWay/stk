@@ -59,15 +59,15 @@ bool render_knobs(app::Transform::Params &p) {
 // ============================================================================
 
 void render_control(app::TransformService &service, state::SharedData &data, TabTransformState &ui) {
-  const ColRef *feat = data.feature.selection.primary();
-  const int action = render_stream_control(service.target, feat != nullptr, "天");
+  const ColRef *feature = data.feature.selection.primary();
+  const int action = render_stream_control(service.target, feature != nullptr, "天");
   if (action > 0)
     service.request_compute(data, ui.params, ui.focus);
   else if (action < 0)
     service.request_cancel();
   ImGui::SameLine(0, 20);
-  if (feat)
-    ImGui::Text("%s", col_label(data, *feat).c_str());
+  if (feature)
+    ImGui::Text("%s", col_label(data, *feature).c_str());
   else
     ImGui::TextDisabled("无特征");
 }
@@ -599,8 +599,8 @@ void render_tab_transform(app::TransformService &service, state::SharedData &dat
 
   // 控件 (不持锁)
   render_control(service, data, ui);
-  const ColRef *feat = data.feature.selection.primary();
-  bool changed = render_pipeline(ui.params, feat ? feat->level : L_1min);
+  const ColRef *feature = data.feature.selection.primary();
+  bool changed = render_pipeline(ui.params, feature ? feature->level : L_1min);
 
   // 数据 / 焦点变了 → 各图 autofit. focus 快照必须在渲染前比 (滑条/热力条点选在下面的渲染里改 ui.focus):
   // 若帧末才记, 改动帧就被覆盖, 焦点变化永远检测不到 → 不 autofit 也不触发重算

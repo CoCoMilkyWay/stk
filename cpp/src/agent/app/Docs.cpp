@@ -203,7 +203,7 @@ struct Cn {
 };
 constexpr Cn kDirections[] = {{"positive", "正"}, {"negative", "负"}, {"nonmonotonic", "非单调"}, {"unknown", "—"}};
 constexpr Cn kUniverses[] = {{"all", "全A"}, {"csi300", "沪深 300"}, {"csi500", "中证 500"}, {"csi800", "中证 800"}, {"csi1000", "中证 1000"}, {"csi2000", "中证 2000"}, {"sse50", "上证 50"}, {"large", "大盘"}, {"micro", "微盘"}, {"growth", "成长"}, {"dividend", "红利"}, {"sector", "行业"}, {"hk_connect", "港股通"}, {"other", "其他"}, {"na", "—"}};
-constexpr Cn kSources[] = {{"market_daily", "日行情"}, {"market_minute", "分钟行情"}, {"market_l1_l2", "L1 / L2 行情"}, {"statement", "财报"}, {"analyst", "分析师"}, {"flow", "资金流"}, {"macro", "宏观"}, {"text", "文本"}, {"alt", "另类"}, {"none", "—"}};
+constexpr Cn kSrcs[] = {{"market_daily", "日行情"}, {"market_minute", "分钟行情"}, {"market_l1_l2", "L1 / L2 行情"}, {"statement", "财报"}, {"analyst", "分析师"}, {"flow", "资金流"}, {"macro", "宏观"}, {"text", "文本"}, {"alt", "另类"}, {"none", "—"}};
 constexpr Cn kFreqs[] = {{"l2", "L2"}, {"l1", "L1"}, {"minute", "分钟"}, {"daily", "日"}, {"weekly", "周"}, {"monthly", "月"}, {"quarterly", "季"}, {"mixed", "混合"}};
 const char *cn_of(std::span<const Cn> t, const std::string &v) {
   const auto it = std::ranges::find(t, std::string_view(v), &Cn::k);
@@ -214,7 +214,7 @@ const char *cn_of(std::span<const Cn> t, const std::string &v) {
 
 std::string direction_cn(const std::string &d) { return cn_of(kDirections, d); }
 std::string universe_cn(const std::string &u) { return cn_of(kUniverses, u); }
-std::string source_cn(const std::string &s) { return cn_of(kSources, s); }
+std::string src_cn(const std::string &s) { return cn_of(kSrcs, s); }
 std::string freq_cn(const std::string &f) { return cn_of(kFreqs, f); }
 
 size_t period_index(const std::string &p) {
@@ -234,7 +234,7 @@ std::string stats_of(const std::array<double, 4> &s) {
 int value_rank(const std::string &v) { return v == "high" ? 0 : v == "medium" ? 1
                                                                               : 2; }
 
-std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string &error) {
+std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string &err) {
   if (const auto it = L.by_id.find(id); it != L.by_id.end())
     return it->second;
   std::vector<size_t> m;
@@ -244,11 +244,11 @@ std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string
   if (m.size() == 1)
     return m[0];
   if (m.empty()) {
-    error = "没有研报 " + id + " (id 照检索结果写)";
+    err = "没有研报 " + id + " (id 照检索结果写)";
   } else {
-    error = id + " 对上 " + std::to_string(m.size()) + " 篇, 写全 id:\n";
+    err = id + " 对上 " + std::to_string(m.size()) + " 篇, 写全 id:\n";
     for (size_t k = 0; k < m.size() && k < 8; ++k)
-      error += "- `" + L.docs[m[k]].id + "`\n";
+      err += "- `" + L.docs[m[k]].id + "`\n";
   }
   return std::nullopt;
 }

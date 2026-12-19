@@ -85,15 +85,15 @@ struct BasketHandoff;
 
 // 一只当日落盘的状态 (live.bin 一只一个原子单元的头, 内存里即 Track 的头): 待补区间 + 上一快照累计基线; busy = 该只 (状态 + 格) 写到一半 (内存里恒 0)
 struct TrackRec {
-  int32_t lo = kSlots, hi = -1; // 待补区间 (lo > hi = 无)
-  double vol = -1, amt = 0;     // 上一快照累计 (vol < 0 = 尚无快照)
-  float high = 0, low = 0;      // 上一快照日内高 / 低
-  float open = 0, close = 0;    // 上一快照今开 / 现价
-  float ref = 0;                // 昨收
-  Cell auction;                 // 9:25 撮合 (9:25–9:30 的快照: 今开 / 累计额 / 累计量; 没盯住 = 无额)
+  int32_t lo = kSlots, hi = -1;   // 待补区间 (lo > hi = 无)
+  double volume = -1, amount = 0; // 上一快照累计 (volume < 0 = 尚无快照)
+  float high = 0, low = 0;        // 上一快照日内高 / 低
+  float open = 0, close = 0;      // 上一快照今开 / 现价
+  float ref = 0;                  // 昨收
+  Cell auction;                   // 9:25 撮合 (9:25–9:30 的快照: 今开 / 累计额 / 累计量; 没盯住 = 无额)
   uint8_t busy = 0;
 
-  bool traded() const { return vol > 0 && close > 0; } // 当日有成交
+  bool traded() const { return volume > 0 && close > 0; } // 当日有成交
 };
 
 class StockRoute : public Route<StockRoute, Today> {
@@ -170,7 +170,7 @@ private:
   int live_slot() const;
   int done() const { return std::max(settled(), live_slot() - 1); } // 已走完的末根 (分钟 K 取得到)
   // 开盘集合竞价段的虚拟匹配价 (买一 = 卖一); 不在该段 / 有成交 / 未撮合 → 0
-  float call_px(const data::api::sina::Quote *q) const {
+  float call_price(const data::api::sina::Quote *q) const {
     return q && q->date == date_ && q->volume == 0 && rule::aclock::phase_of(q->sec) == rule::aclock::kPhaseOpenCall && q->bid[0] > 0 && q->bid[0] == q->ask[0] ? q->bid[0] : 0.f;
   }
   // 改 tracks_[i] 的唯一入口 (⇄ 外盘的 touch): f(Track &) → 改到的根 [lo, hi] (lo > hi = 根没变); 缺口计数跟上, 这几格 + 状态一并落盘;
@@ -230,8 +230,8 @@ private:
   std::vector<std::thread> snaps_, fillers_; // snaps_ 末一个 = 订阅批
 };
 
-// 归档日 d (须在) 在资产轴前 N 条上: px [全局 id] 日根 (末快照, ref = 昨收; 归档无该只 → 收 0) / bars [全局 id] 分钟根
-void archived_day(base::Ymd d, size_t N, std::vector<Candle> &px, std::vector<Bars> &bars);
+// 归档日 d (须在) 在资产轴前 N 条上: price [全局 id] 日根 (末快照, ref = 昨收; 归档无该只 → 收 0) / bars [全局 id] 分钟根
+void archived_day(base::Ymd d, size_t N, std::vector<Candle> &price, std::vector<Bars> &bars);
 // 删 ≤ upto 的归档
 void drop_archived(base::Ymd upto);
 

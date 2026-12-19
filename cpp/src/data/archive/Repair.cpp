@@ -27,7 +27,7 @@ void sh(const std::string &cmd) {
 
 void unpack(const fs::path &src, const fs::path &in) {
   fs::create_directories(in);
-  switch (check::format_of(src.string())) {
+  switch (check::fmt_of(src.string())) {
   case check::Format::Rar:
     sh("unrar x -inul -y " + quote(src) + " " + quote(in / ""));
     return;

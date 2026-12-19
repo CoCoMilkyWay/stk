@@ -357,11 +357,11 @@ void detect_x86_identity(StaticInfo &info) {
 // NVML: NVIDIA 的官方查询接口, 运行时加载, 编译期零依赖。
 // ---------------------------------------------------------------------------
 
-struct NvmlMemory {
+struct NvmlMem {
   unsigned long long total, free, used;
 };
 struct NvmlUtilization {
-  unsigned int gpu, memory;
+  unsigned int gpu, mem;
 };
 
 class Nvml {
@@ -371,13 +371,13 @@ public:
     if (!lib_)
       return false;
 
-    init_ = symbol<int (*)()>("nvmlInit_v2");
-    shutdown_ = symbol<int (*)()>("nvmlShutdown");
-    get_handle_ = symbol<int (*)(unsigned, void **)>("nvmlDeviceGetHandleByIndex_v2");
-    get_name_ = symbol<int (*)(void *, char *, unsigned)>("nvmlDeviceGetName");
-    get_memory_ = symbol<int (*)(void *, NvmlMemory *)>("nvmlDeviceGetMemoryInfo");
-    get_util_ = symbol<int (*)(void *, NvmlUtilization *)>("nvmlDeviceGetUtilizationRates");
-    if (!init_ || !get_handle_ || !get_name_ || !get_memory_ || !get_util_ || init_() != 0) {
+    init_ = sym<int (*)()>("nvmlInit_v2");
+    shutdown_ = sym<int (*)()>("nvmlShutdown");
+    get_handle_ = sym<int (*)(unsigned, void **)>("nvmlDeviceGetHandleByIndex_v2");
+    get_name_ = sym<int (*)(void *, char *, unsigned)>("nvmlDeviceGetName");
+    get_mem_ = sym<int (*)(void *, NvmlMem *)>("nvmlDeviceGetMemoryInfo");
+    get_util_ = sym<int (*)(void *, NvmlUtilization *)>("nvmlDeviceGetUtilizationRates");
+    if (!init_ || !get_handle_ || !get_name_ || !get_mem_ || !get_util_ || init_() != 0) {
       close();
       return false;
     }
@@ -404,12 +404,12 @@ public:
     return get_name_(device_, buf, sizeof(buf)) == 0 ? buf : "NVIDIA GPU";
   }
 
-  bool memory(NvmlMemory &out) const { return get_memory_(device_, &out) == 0; }
+  bool mem(NvmlMem &out) const { return get_mem_(device_, &out) == 0; }
   bool utilization(NvmlUtilization &out) const { return get_util_(device_, &out) == 0; }
 
 private:
   template <typename Fn>
-  Fn symbol(const char *name) {
+  Fn sym(const char *name) {
     return reinterpret_cast<Fn>(::dlsym(lib_, name));
   }
 
@@ -419,7 +419,7 @@ private:
   int (*shutdown_)() = nullptr;
   int (*get_handle_)(unsigned, void **) = nullptr;
   int (*get_name_)(void *, char *, unsigned) = nullptr;
-  int (*get_memory_)(void *, NvmlMemory *) = nullptr;
+  int (*get_mem_)(void *, NvmlMem *) = nullptr;
   int (*get_util_)(void *, NvmlUtilization *) = nullptr;
 };
 
@@ -571,7 +571,7 @@ struct Monitor::Backend {
     detect_arm_flags(arm, info.cpu_model);
     info.isa = build_isa_rows(x64, arm);
 
-    info.ram_total_bytes = memory_usage().total_bytes;
+    info.ram_total_bytes = mem_usage().total_bytes;
 
     detect_nics(info);
     detect_disks(info);
@@ -679,7 +679,7 @@ struct Monitor::Backend {
       p = next_line(p);
     }
 
-    const MemoryUsage mem = memory_usage();
+    const MemUsage mem = mem_usage();
     out.mem_used_bytes = mem.used_bytes;
     out.mem_used_percent = mem.used_percent();
     (void)info;
@@ -781,11 +781,11 @@ struct Monitor::Backend {
     info.gpu_probed = true;
 
     if (nvml.open()) {
-      info.gpu_vendor = GpuVendor::NVIDIA;
+      info.gpu_vendor = GpuVendor::Nvidia;
       info.gpu_name = nvml.name();
       info.gpu_usage_available = true;
-      NvmlMemory mem{};
-      if (nvml.memory(mem)) {
+      NvmlMem mem{};
+      if (nvml.mem(mem)) {
         info.vram_total_bytes = mem.total;
         info.vram_available = true;
       }
@@ -798,9 +798,9 @@ struct Monitor::Backend {
       const std::string dev = "/sys/class/drm/" + card + "/device/";
       const long vendor_id = std::strtol(read_sysfs_text(dev + "vendor").c_str(), nullptr, 16);
       if (vendor_id == 0x10de)
-        info.gpu_vendor = GpuVendor::NVIDIA;
+        info.gpu_vendor = GpuVendor::Nvidia;
       else if (vendor_id == 0x1002)
-        info.gpu_vendor = GpuVendor::AMD;
+        info.gpu_vendor = GpuVendor::Amd;
       else if (vendor_id == 0x8086)
         info.gpu_vendor = GpuVendor::Intel;
       else
@@ -823,9 +823,9 @@ struct Monitor::Backend {
 
   static std::string vendor_label(GpuVendor v) {
     switch (v) {
-    case GpuVendor::NVIDIA:
+    case GpuVendor::Nvidia:
       return "NVIDIA";
-    case GpuVendor::AMD:
+    case GpuVendor::Amd:
       return "AMD";
     case GpuVendor::Intel:
       return "Intel";
@@ -839,8 +839,8 @@ struct Monitor::Backend {
       NvmlUtilization util{};
       if (nvml.utilization(util))
         out.gpu_percent = clamp_percent(util.gpu);
-      NvmlMemory mem{};
-      if (info.vram_available && nvml.memory(mem)) {
+      NvmlMem mem{};
+      if (info.vram_available && nvml.mem(mem)) {
         out.vram_used_bytes = mem.used;
         out.vram_percent = clamp_percent(100.0 * static_cast<double>(mem.used) /
                                          static_cast<double>(mem.total));

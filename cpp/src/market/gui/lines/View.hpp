@@ -254,7 +254,7 @@ struct LinesDerived {
   std::map<std::string, int> index;                                      // 行 id → 行号 (选中解析)
   std::map<LineSrc, std::shared_ptr<const Line>> lines;                  // 线源 → 线 (各行的线都是这里的; 同源即同一条)
   std::shared_ptr<const LinesVals> vals;                                 // 估值行 (派生过即有)
-  int n_ready = 0, n_error = 0, n_wait = 0;                              // 已算成 / 算失败 / 未到的因子数
+  int n_ready = 0, n_err = 0, n_wait = 0;                                // 已算成 / 算失败 / 未到的因子数
   size_t n_cons = 0;                                                     // 成分组前 n_cons 行 = 展开行的成分
   std::vector<std::string> watch_lost;                                   // 找不到行的自选 id (自选序)
   std::vector<std::shared_ptr<const alpha::app::PortfolioLedger>> books; // [因子行] 因子账 (因子 / 策略行的腿)
@@ -424,7 +424,7 @@ inline double nav_num(const LinesRow &r, const std::array<LinesSlice, kPairLines
 
 // 各级缓存 (Stage) 的键 = 各级入口的参数 (上级整份以 gen 代表, 上级的部分以其身份代表; 实物另传)
 struct LinesDerKey {
-  uint64_t gen = 0, items = 0;                  // PortfolioService::result_gen / app::PortfolioState::items_gen
+  uint64_t gen = 0, items = 0;                  // PortfolioService::res_gen / app::PortfolioState::items_gen
   std::string name;                             // 当前组合 (策略行)
   std::shared_ptr<const quote::PriceView> view; // 价格库在用的发布 (空 = 未发布)
   base::Ymd live = 0;                           // 当日 (接得上日脊才有, 否则 0)

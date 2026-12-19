@@ -6,8 +6,8 @@
 //   median_in_place: nth_element 取上中位, 偶数长度与下中位平均
 //   winsor_mad:      k=3, mad==0 → 不动; 样本 <2 → 不动
 //   winsorize_quantile: lo_k=floor(lo·(n-1)), hi_k=ceil(hi·(n-1)), 样本 <2 → 不动
-//   z:               double 累加, cnt<2 或 var<=0 → 不动
-//   pct_rank:        并列取平均秩, pct=(avg_rank-1)/(m-1), m==1 → 0.5
+//   z:               double 累加, n_valid<2 或 var<=0 → 不动
+//   pct_rank:        并列取平均秩, pct=(mean_rank-1)/(m-1), m==1 → 0.5
 //   neutralize:      行业组内 demean + demean 后对 log(mcap) 标量回归取残差
 //                    (FWL 等价 full OLS); 样本无效 → 残差 NaN; 行业 id 0 为独立组
 //   均值填充:        NaN → finite 均值; 全缺失 → 全 0
@@ -56,8 +56,8 @@ inline float inverse_normal_cdf(float p) {
   t = std::sqrt(-2.0f * std::log(t));
   float num = a0 + t * (a1 + t * (a2 + t * a3));
   float denom = 1.0f + t * (b1 + t * (b2 + t * (b3 + t * b4)));
-  float result = t - num / denom;
-  return (p < 0.5f) ? -result : result;
+  float res = t - num / denom;
+  return (p < 0.5f) ? -res : res;
 }
 
 float median_in_place(std::vector<float> &tmp) {
@@ -146,19 +146,19 @@ void winsorize_quantile(float *x, std::size_t n, float lo_pct, float hi_pct) {
 
 void z(float *x, std::size_t n) {
   double sum = 0.0, sum2 = 0.0;
-  std::size_t cnt = 0;
+  std::size_t n_valid = 0;
   for (std::size_t i = 0; i < n; ++i) {
     float v = x[i];
     if (!std::isfinite(v))
       continue;
     sum += v;
     sum2 += static_cast<double>(v) * v;
-    ++cnt;
+    ++n_valid;
   }
-  if (cnt < 2)
+  if (n_valid < 2)
     return;
-  double mean = sum / cnt;
-  double var = sum2 / cnt - mean * mean;
+  double mean = sum / n_valid;
+  double var = sum2 / n_valid - mean * mean;
   if (var <= 0.0)
     return;
   double sd = std::sqrt(var);
@@ -200,7 +200,7 @@ void pct_rank(float *x, std::size_t n) {
 void neutralize(float *y, const float *logmc, const float *industry,
                 std::size_t n) {
   constexpr int K = kSw2021L1Count;
-  std::array<double, kSw2021L1Count> sy{}, sl{}, cnt{};
+  std::array<double, kSw2021L1Count> sy{}, sl{}, n_valid{};
   for (std::size_t a = 0; a < n; ++a) {
     if (!std::isfinite(y[a]) || !std::isfinite(logmc[a]))
       continue;
@@ -209,13 +209,13 @@ void neutralize(float *y, const float *logmc, const float *industry,
       continue;
     sy[static_cast<std::size_t>(id)] += static_cast<double>(y[a]);
     sl[static_cast<std::size_t>(id)] += static_cast<double>(logmc[a]);
-    cnt[static_cast<std::size_t>(id)] += 1.0;
+    n_valid[static_cast<std::size_t>(id)] += 1.0;
   }
   std::array<float, kSw2021L1Count> my{}, ml{};
   for (int i = 0; i < K; ++i) {
-    if (cnt[static_cast<std::size_t>(i)] > 0.0) {
-      my[static_cast<std::size_t>(i)] = static_cast<float>(sy[static_cast<std::size_t>(i)] / cnt[static_cast<std::size_t>(i)]);
-      ml[static_cast<std::size_t>(i)] = static_cast<float>(sl[static_cast<std::size_t>(i)] / cnt[static_cast<std::size_t>(i)]);
+    if (n_valid[static_cast<std::size_t>(i)] > 0.0) {
+      my[static_cast<std::size_t>(i)] = static_cast<float>(sy[static_cast<std::size_t>(i)] / n_valid[static_cast<std::size_t>(i)]);
+      ml[static_cast<std::size_t>(i)] = static_cast<float>(sl[static_cast<std::size_t>(i)] / n_valid[static_cast<std::size_t>(i)]);
     }
   }
   // demean 后标量回归: b = Σ(y_dm·lm_dm) / Σ(lm_dm²)
@@ -226,7 +226,7 @@ void neutralize(float *y, const float *logmc, const float *industry,
     int id = static_cast<int>(industry[a]);
     if (id < 0 || id >= K)
       continue;
-    if (cnt[static_cast<std::size_t>(id)] <= 0.0)
+    if (n_valid[static_cast<std::size_t>(id)] <= 0.0)
       continue;
     double ydm = static_cast<double>(y[a]) - my[static_cast<std::size_t>(id)];
     double ldm = static_cast<double>(logmc[a]) - ml[static_cast<std::size_t>(id)];
@@ -240,7 +240,7 @@ void neutralize(float *y, const float *logmc, const float *industry,
       continue;
     }
     int id = static_cast<int>(industry[a]);
-    if (id < 0 || id >= K || cnt[static_cast<std::size_t>(id)] <= 0.0) {
+    if (id < 0 || id >= K || n_valid[static_cast<std::size_t>(id)] <= 0.0) {
       y[a] = nanf_();
       continue;
     }
@@ -260,16 +260,16 @@ void zero_fill(float *y, std::size_t n) {
 // x − mean (double 累加), 全缺失 → 不动
 void demean(float *x, std::size_t n) {
   double sum = 0.0;
-  std::size_t cnt = 0;
+  std::size_t n_valid = 0;
   for (std::size_t i = 0; i < n; ++i) {
     if (!std::isfinite(x[i]))
       continue;
     sum += x[i];
-    ++cnt;
+    ++n_valid;
   }
-  if (cnt == 0)
+  if (n_valid == 0)
     return;
-  const float mean = static_cast<float>(sum / static_cast<double>(cnt));
+  const float mean = static_cast<float>(sum / static_cast<double>(n_valid));
   for (std::size_t i = 0; i < n; ++i)
     if (std::isfinite(x[i]))
       x[i] -= mean;
@@ -278,18 +278,18 @@ void demean(float *x, std::size_t n) {
 // NaN → finite 均值; 全缺失 → 全 0 (只表达"无横截面信息", 不制造排序差异)
 void mean_fill(float *y, std::size_t n) {
   double sum = 0.0;
-  std::size_t cnt = 0;
+  std::size_t n_valid = 0;
   for (std::size_t i = 0; i < n; ++i) {
     if (!std::isfinite(y[i]))
       continue;
     sum += y[i];
-    ++cnt;
+    ++n_valid;
   }
-  if (cnt == 0) {
+  if (n_valid == 0) {
     std::fill(y, y + n, 0.0f);
     return;
   }
-  float mean = static_cast<float>(sum / static_cast<double>(cnt));
+  float mean = static_cast<float>(sum / static_cast<double>(n_valid));
   for (std::size_t i = 0; i < n; ++i)
     if (!std::isfinite(y[i]))
       y[i] = mean;
@@ -390,8 +390,8 @@ void run(float *y, std::size_t n, const NeutralRank::Ctx *ctx) {
 }
 
 // 行 = Tf, 列 = Method (两层 X-macro 展开)
-constexpr std::size_t kNumTf = static_cast<std::size_t>(TfId::kCount);
-constexpr std::size_t kNumMethod = static_cast<std::size_t>(MethodId::kCount);
+constexpr std::size_t kNumTf = static_cast<std::size_t>(TfId::Count);
+constexpr std::size_t kNumMethod = static_cast<std::size_t>(MethodId::Count);
 
 struct Row {
   std::array<ColumnFn, kNumMethod> fn;

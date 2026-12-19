@@ -44,14 +44,14 @@ void hold(Row &r, const Pair &p, const Quote &q) {
   if (!p.h)
     return;
   const Position &h = *p.h;
-  const double px = q.price, d = (px - h.price) * static_cast<double>(h.balance);
+  const double price = q.price, d = (price - h.price) * static_cast<double>(h.balance);
   r.market_value = h.market_value + d;
   r.pnl = h.pnl + d;
   if (h.cost > 0)
-    r.pnl_pct = (px / h.cost - 1) * 100;
+    r.pnl_pct = (price / h.cost - 1) * 100;
   if (h.financed)
-    r.margin_value = static_cast<double>(*h.financed) * px;
-  r.sellable_value = static_cast<double>(h.available) * px;
+    r.margin_value = static_cast<double>(*h.financed) * price;
+  r.sellable_value = static_cast<double>(h.available) * price;
   r.cost = h.cost;
 }
 

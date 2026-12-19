@@ -71,7 +71,7 @@ void one_line(const ImVec4 &c, const std::string &s) {
   tip_long(s);
 }
 void one_line(const std::string &s) { one_line(ImGui::GetStyleColorVec4(ImGuiCol_Text), s); }
-void copy_button(const char *id, const std::string &s) {
+void copy_btn(const char *id, const std::string &s) {
   ImGui::SameLine();
   if (ImGui::SmallButton(id))
     ImGui::SetClipboardText(s.c_str());
@@ -159,7 +159,7 @@ void box(const std::string &body, bool dim, float lines, bool tail) {
 bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, const std::string &body, bool dim, float lines, bool tail) {
   const bool open = ImGui::TreeNodeEx(id, flags, "%s", label.c_str());
   const bool toggled = ImGui::IsItemToggledOpen();
-  copy_button((std::string("复制##") + id).c_str(), body);
+  copy_btn((std::string("复制##") + id).c_str(), body);
   if (!open)
     return toggled;
   box(body, dim, lines, tail);
@@ -245,7 +245,7 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
   for (size_t i = 0; i < lvs.size(); ++i) {
     const app::Choice &l = lvs[i];
     ImGui::SameLine(0, i ? 2.0f : -1.0f);
-    if (kit::toggle_button((l.name + "##lv").c_str(), o.level == l.key))
+    if (kit::toggle_btn((l.name + "##lv").c_str(), o.level == l.key))
       o.level = l.key;
   }
   const std::vector<app::Choice> hs = app::catalog::holds(data, o.level);
@@ -261,7 +261,7 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
   for (size_t i = 0; i < hs.size(); ++i) {
     const app::Choice &h = hs[i];
     ImGui::SameLine(0, i ? 2.0f : -1.0f);
-    if (kit::toggle_button((h.name + "##hd").c_str(), o.hold == static_cast<rule::HoldId>(h.key)))
+    if (kit::toggle_btn((h.name + "##hd").c_str(), o.hold == static_cast<rule::HoldId>(h.key)))
       o.hold = static_cast<rule::HoldId>(h.key);
   }
   cont();
@@ -303,16 +303,16 @@ bool edit_asked(agent::app::Asked &a) {
         pe.on[j] = !pe.on[j];
         return;
       }
-      pe.on.assign(q.options.size(), false);
+      pe.on.assign(q.opt.size(), false);
       pe.other = false;
       pe.on[j] = true;
     };
     const auto pick_other = [&] {
       if (!q.multiple)
-        pe.on.assign(q.options.size(), false);
+        pe.on.assign(q.opt.size(), false);
       pe.other = true;
     };
-    for (size_t j = 0; j < q.options.size(); ++j) {
+    for (size_t j = 0; j < q.opt.size(); ++j) {
       ImGui::PushID(static_cast<int>(j));
       bool on = pe.on[j];
       const bool hit = q.multiple ? ImGui::Checkbox("##o", &on) : ImGui::RadioButton("##o", on);
@@ -321,7 +321,7 @@ bool edit_asked(agent::app::Asked &a) {
         ImGui::TextColored(color(state::TaskStatus::Kind::Ready), "推荐");
         ImGui::SameLine();
       }
-      wrapped(q.options[j]);
+      wrapped(q.opt[j]);
       if (hit || ImGui::IsItemClicked())
         pick(j);
       ImGui::PopID();
@@ -385,17 +385,17 @@ void cell_tint(const std::string &s, double tint) {
     ImGui::TextUnformatted(s.c_str());
 }
 
-void groups_plot(const char *id, const std::vector<double> &grp, float h, const char *unit) {
-  if (grp.empty() || !ImPlot::BeginPlot(id, ImVec2(-1, h), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus))
+void groups_plot(const char *id, const std::vector<double> &group, float h, const char *unit) {
+  if (group.empty() || !ImPlot::BeginPlot(id, ImVec2(-1, h), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus))
     return;
   static const char *kNames[] = {"G1", "", "", "", "G5", "", "", "", "", "G10", "", "", "", "", "G15", "", "", "", "", "G20"};
   std::vector<double> pos, neg;
-  for (const double g : grp) {
+  for (const double g : group) {
     const double v = std::string_view(unit) == "bp" ? g * 1e4 : g;
     pos.push_back(v > 0 ? v : 0.0), neg.push_back(v < 0 ? v : 0.0);
   }
   ImPlot::SetupAxes(nullptr, unit, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
-  if (grp.size() == std::size(kNames)) {
+  if (group.size() == std::size(kNames)) {
     double ticks[std::size(kNames)];
     for (size_t i = 0; i < std::size(kNames); ++i)
       ticks[i] = static_cast<double>(i);

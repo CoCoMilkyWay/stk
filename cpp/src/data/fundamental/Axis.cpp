@@ -7,6 +7,7 @@
 #include <cassert>
 #include <functional>
 
+namespace data::fundamental {
 namespace {
 
 // 注册表件 output/data/fundamental/asset_axis.json: 版本 + 码数 + 全量累积 hash + 码表 (下标 = 全局 id; 读写同一份清单)
@@ -19,8 +20,6 @@ struct AxisDoc {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AxisDoc, version, count, hash, assets)
 
 } // namespace
-
-namespace data::fundamental {
 
 void AssetAxis::load() {
   loaded_ = true;

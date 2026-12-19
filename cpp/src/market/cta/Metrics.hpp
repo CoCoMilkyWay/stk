@@ -18,10 +18,10 @@
 namespace market::cta {
 
 struct Stat {
-  double years = 0, cagr = 0, vol = 0, sharpe = 0, sortino = 0, mdd = 0; // 回撤 ≤ 0 (净值自前高的最大回落)
-  double expo = 0, turn = 0;                                             // 平均仓位 / 年换手 (单边)
-  double cost = 0;                                                       // 年成本 (分项之和)
-  Costs costs{};                                                         // 年成本分项
+  double years = 0, cagr = 0, volume = 0, sharpe = 0, sortino = 0, mdd = 0; // 回撤 ≤ 0 (净值自前高的最大回落)
+  double expo = 0, turn = 0;                                                // 平均仓位 / 年换手 (单边)
+  double cost = 0;                                                          // 年成本 (分项之和)
+  Costs costs{};                                                            // 年成本分项
 };
 
 // 根段 [i0, i1) 的逐日净收益 (日内各根复利; 段首 / 段末的日只计段内的根; 无根的日不计) → Path
@@ -47,7 +47,7 @@ inline Stat stat_of(const Run &run, const Days &days, size_t i0, size_t i1) {
   const rule::Daily w = p.win(0, p.days());
   Stat s;
   s.years = static_cast<double>(p.days()) / rule::kDaysPerYear;
-  s.cagr = w.ann(), s.vol = w.vol(), s.sharpe = w.sharpe(), s.sortino = w.sortino(), s.mdd = -p.mdd;
+  s.cagr = w.ann(), s.volume = w.volume(), s.sharpe = w.sharpe(), s.sortino = w.sortino(), s.mdd = -p.mdd;
   const size_t n = i1 - i0;
   double expo = 0, turn = 0;
   for (size_t i = i0; i < i1; ++i) {

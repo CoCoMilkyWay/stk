@@ -7,8 +7,8 @@
 namespace rule {
 
 struct Swept {
-  double px = 0;   // 成交均价; 一股没吃到 = 0
-  double left = 0; // 吃剩的余额 (> ε = 盘口不够吃)
+  double price = 0; // 成交均价; 一股没吃到 = 0
+  double left = 0;  // 吃剩的余额 (> ε = 盘口不够吃)
 };
 
 template <class At>
@@ -25,7 +25,7 @@ Swept sweep(int n, At &&at, double amount) {
     sh += fill / p;
     amount -= fill;
   }
-  return {.px = sh > eps ? cost / sh : 0, .left = amount};
+  return {.price = sh > eps ? cost / sh : 0, .left = amount};
 }
 
 } // namespace rule

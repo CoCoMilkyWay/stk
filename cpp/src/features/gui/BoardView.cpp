@@ -25,7 +25,7 @@ namespace {
 constexpr int kSteps = static_cast<int>(features::compute::kSteps);
 constexpr int kWait = -1; // 段号: 开跑前的等待
 constexpr const char *kStageNames[] = {"预取", "时序", "截面", "落盘"};
-constexpr features::compute::Stage kStageKinds[] = {features::compute::Stage::Prefetch, features::compute::Stage::TS, features::compute::Stage::CS, features::compute::Stage::IO};
+constexpr features::compute::Stage kStageKinds[] = {features::compute::Stage::Prefetch, features::compute::Stage::Ts, features::compute::Stage::Cs, features::compute::Stage::Io};
 constexpr float kIdleBusy = 0.05f; // 忙碌低于它 = 基本全在干等
 
 using kit::em;
@@ -33,7 +33,7 @@ using kit::em;
 // 段 g 的工作量写法: 预取 / 落盘 = 字节, 时序 = 源条数 (unit), 截面 = 拍格
 std::string amount(size_t g, double v, const char *unit) {
   const features::compute::Stage k = kStageKinds[g];
-  return k == features::compute::Stage::Prefetch || k == features::compute::Stage::IO ? base::bytes(v) : base::count(v) + (k == features::compute::Stage::TS ? std::string(" ") + unit : " 格");
+  return k == features::compute::Stage::Prefetch || k == features::compute::Stage::Io ? base::bytes(v) : base::count(v) + (k == features::compute::Stage::Ts ? std::string(" ") + unit : " 格");
 }
 
 // 段色: 一步一色 (黄金角取色相), 等待灰
@@ -219,7 +219,7 @@ void core_cells(size_t g, const features::compute::PipeView::Stage *st, int thre
   else
     ImGui::TextColored(busy_rgb(c.busy), "忙 %.0f%%", c.busy * 100.0f);
   ImGui::TextDisabled("速率 %s/s · 累计 %s", amount(g, c.rate, v->unit).c_str(), amount(g, static_cast<double>(c.work), v->unit).c_str());
-  if (kStageKinds[g] == features::compute::Stage::TS)
+  if (kStageKinds[g] == features::compute::Stage::Ts)
     ImGui::TextDisabled("前沿 %zu / %zu 日", c.frontier, v->total);
   ImGui::EndTooltip();
 }
@@ -267,7 +267,7 @@ void stage_table(const std::optional<features::compute::PipeView> &v, const feat
       ImGui::TextColored(busy_rgb(st->mean), "%.0f%% / %.0f%%", st->mean * 100.0f, st->peak * 100.0f);
     // 进度
     ImGui::TableNextColumn();
-    if (kStageKinds[g] == features::compute::Stage::TS) {
+    if (kStageKinds[g] == features::compute::Stage::Ts) {
       ImGui::Text("%zu..%zu / %zu", st->days, v->lead, v->total);
       if (ImGui::IsItemHovered())
         kit::tip("时序前沿 最慢核..领跑核 / 日期轴: 差距拉开 = 某核落后 (领跑核在日环边领养它的资产)");
@@ -283,7 +283,7 @@ void stage_table(const std::optional<features::compute::PipeView> &v, const feat
     ImGui::TextDisabled("%s", amount(g, static_cast<double>(st->work), v->unit).c_str());
     // 环
     ImGui::TableNextColumn();
-    if (kStageKinds[g] == features::compute::Stage::TS) {
+    if (kStageKinds[g] == features::compute::Stage::Ts) {
       ImGui::TextDisabled("环 %zu / %zu", v->ring_used, v->ring_slots);
       if (ImGui::IsItemHovered())
         kit::tip("在用 = 领跑时序前沿 − 落盘前沿; 环深 = 启动时按内存预算一次定死 (满了时序就在日环边等)");
@@ -316,7 +316,7 @@ std::string overlay(const app::ComputeService &service) {
   return o;
 }
 
-void cancel_button(app::ComputeService &service) {
+void cancel_btn(app::ComputeService &service) {
   const bool cancelling = service.cancelling();
   ImGui::BeginDisabled(cancelling || !service.busy());
   if (kit::tone(cancelling ? "停止中…###cancel" : "停止###cancel", kit::theme::kBad, kit::btn_size()))
@@ -341,7 +341,7 @@ void render_compute_live(app::ComputeService &service, const app::ComputeState &
   ImGui::Dummy(ImVec2(W, 0.0f));
 
   // ---- 标题: 库 · 模式 · 日期段 | 自动续算第几轮 ----
-  const app::ComputeRequest &cfg = state.config;
+  const app::ComputeRequest &cfg = state.cfg;
   ImGui::TextColored(kit::theme::kAcc, "%s", features::store::lib_cn(cfg.lib).c_str());
   if (ImGui::IsItemHovered())
     kit::tip("%s", features::store::lib_name(cfg.lib).c_str());
@@ -376,13 +376,13 @@ void render_compute_live(app::ComputeService &service, const app::ComputeState &
   const float cancel_w = kit::em(kit::kBtnEm);
   ImGui::ProgressBar(progress_frac(service), ImVec2(W - cancel_w - ImGui::GetStyle().ItemSpacing.x, 0.0f), overlay(service).c_str());
   ImGui::SameLine();
-  cancel_button(service);
+  cancel_btn(service);
 
   // ---- 计算步实况: 用时 · 每日 · ETA · 速率 · 接回 · 最忙段 ----
   if (v) {
-    const features::compute::PipeView::Stage &ts = v->stages[static_cast<size_t>(features::compute::Stage::TS)];
+    const features::compute::PipeView::Stage &ts = v->stages[static_cast<size_t>(features::compute::Stage::Ts)];
     kv("计算", base::dur(v->elapsed));
-    kv("均", v->day_avg > 0.0 ? base::dur(v->day_avg) + "/日" : "-");
+    kv("均", v->day_mean > 0.0 ? base::dur(v->day_mean) + "/日" : "-");
     kv("ETA", v->eta > 0.0 ? base::dur(v->eta) : "-");
     kv("Σ时序", base::count(ts.rate) + " " + v->unit + "/s");
     kv("接回", b.init() >= 0.0f ? base::dur(b.init()) : "…");
@@ -454,12 +454,12 @@ void render_compute_rounds(const std::vector<app::ComputeRound> &rounds) {
 }
 
 void render_compute_line(app::ComputeService &service, const app::ComputeState &state) {
-  const std::string o = features::store::lib_cn(state.config.lib) + "  " + overlay(service);
+  const std::string o = features::store::lib_cn(state.cfg.lib) + "  " + overlay(service);
   ImGui::ProgressBar(progress_frac(service), ImVec2(em(30), 0.0f), o.c_str());
   if (ImGui::IsItemHovered())
-    kit::tip("%s", features::store::lib_name(state.config.lib).c_str());
+    kit::tip("%s", features::store::lib_name(state.cfg.lib).c_str());
   ImGui::SameLine();
-  cancel_button(service);
+  cancel_btn(service);
 }
 
 } // namespace features::gui

@@ -21,7 +21,7 @@ namespace features::store {
 //   记录 a = 资产 a 的核经 base::snap::Save 写出, 偏移相对记录区首 (逐条记: 读端不必知道核布局, 长短由 Load 读尽校验).
 //   头 = 可续算的全部前提: 档 / 末日 (= 库清单末日) / A + 池轴指纹 (= 库清单轴) / state (状态指纹, 见 snap_header),
 //     任一不符 = 本库不可续算, 只能全量 (不判废、不删: 全量清库时随库一起没).
-//   写: 管线一轮跑完 (未取消) 才落, base/TmpFile.hpp 原子替换; 读: 续算启动时整读, 各资产 record(a) → base::snap::Load.
+//   写: 管线一轮跑完 (未取消) 才落, base/TmpFile.hpp 原子替换; 读: 续算启动时整读, 各资产 rec(a) → base::snap::Load.
 //   kSnapSemver: 节点 snap 清单 / 跨天口径变而成员布局没变时 +1, 旧快照即不可续算.
 // ============================================================================
 
@@ -48,17 +48,17 @@ public:
     return base::read_file_head(path.c_str(), &h, sizeof(h)) == sizeof(h) ? h : SnapHeader{};
   }
 
-  static void write(const std::string &path, const SnapHeader &h, std::span<const std::vector<std::byte>> records) {
-    assert(h.magic == SnapHeader::kMagic && records.size() == h.A && "续算点: 记录数须 = A");
-    std::vector<uint64_t> off(records.size() + 1, 0);
-    for (size_t a = 0; a < records.size(); ++a) {
-      assert(!records[a].empty() && "续算点: 资产缺记录 (末日没走到?)");
-      off[a + 1] = off[a] + records[a].size();
+  static void write(const std::string &path, const SnapHeader &h, std::span<const std::vector<std::byte>> recs) {
+    assert(h.magic == SnapHeader::kMagic && recs.size() == h.A && "续算点: 记录数须 = A");
+    std::vector<uint64_t> off(recs.size() + 1, 0);
+    for (size_t a = 0; a < recs.size(); ++a) {
+      assert(!recs[a].empty() && "续算点: 资产缺记录 (末日没走到?)");
+      off[a + 1] = off[a] + recs[a].size();
     }
     base::TmpFile out(path);
     out.put(h);
     out.put(off.data(), off.size() * sizeof(uint64_t));
-    for (const std::vector<std::byte> &r : records)
+    for (const std::vector<std::byte> &r : recs)
       out.put(r.data(), r.size());
     out.done();
   }
@@ -82,7 +82,7 @@ public:
     base::file_close(fd);
   }
 
-  std::span<const std::byte> record(size_t a) const {
+  std::span<const std::byte> rec(size_t a) const {
     assert(a + 1 < off_.size());
     return {blob_.data() + off_[a], off_[a + 1] - off_[a]};
   }

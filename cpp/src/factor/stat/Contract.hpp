@@ -21,7 +21,7 @@
 //   【只做多】一切组合 (组 / 尾部 / 多空两端 / 池篮子 / 单只) 都是做多账本: 收益取 lv (续持取名义值), 建仓要价点可买, 冲击取买入冲击.
 //   【多空 LS】两端 End = 最高组 G20 (kTop) 与最低组 G1 (kBot), 各是一本做多账本; 多空 = ½ (G20 − G1) (资金 1 两本各半, 不做空).
 //   【方向 Dir】方向随规范串 (前导 '-' = 整体取反, Expr.hpp dir_of), 树不变, 在源头一次定: rank_x 出的 r16 已定向 (反向 = kRankMax − r16, 高 = 做多端),
-//     其后 Row / Sum / 尾部 / 换手全部只按"高端做多"读. rIC 精确变号; 组边界上 grp_of(kRankMax − r) 与 K−1−grp_of(r) 至多差一个 r16 取值.
+//     其后 Row / Sum / 尾部 / 换手全部只按"高端做多"读. rIC 精确变号; 组边界上 group_of(kRankMax − r) 与 K−1−group_of(r) 至多差一个 r16 取值.
 //     Search 只正向评一遍 (模板不带方向), 由 oriented(逐日 Sum) 改读反向 (只用来定号; 号为负即规范串加前导 '-' 写进 weights, Run 在源头按它精确评).
 //   输出  三级:
 //     一级 Row[H][T]  每 (持有期, 时刻) 一行沿 A 轴归约的统计 (两后端各算, 对拍在此级); 只在要逐行时落
@@ -32,12 +32,12 @@
 //     CS  截面: 根是截面归一算子 (CsRank / CsNormRank / CsZ). 每 t 沿 A 轴 rank x (排序) → 20 组 = 截面分位组;
 //     TS  时序: 根是 TsRankRoll(d = ts_norm_d(seg), 整数个交易日), 输出已是每资产对自身滚动历史的分位 ∈ [0,1];
 //         不排序, 直接量化 r16 = round(x · kRankMax) (r16_quant) → 20 组 = 自身历史分位组.
-//     两口径之后逐字共用: grp_of / rIC / 收益 / 持仓口径 / 尾部 / ls / mkt / rAC / 二级汇总. 组允许空 (空组收益 0).
+//     两口径之后逐字共用: group_of / rIC / 收益 / 持仓口径 / 尾部 / ls / market / rAC / 二级汇总. 组允许空 (空组收益 0).
 //   【收益 Ret】组 / 尾部的持仓收益按因子的收益口径 (因子文件 type, 人定; Mode::r, 逐根给; 标签与之无关). 行核与 Row 只出绝对值,
-//     口径只在折进二级 (Sum::add) 与逐行读法 (ret_as / grp_as / tail_as / ls_row) 选, 唯一换算式 ret_as:
-//     Excess 超额: e = lv − mkt (mkt = 池基准 mk[t]), 每 t 的共同分量 (市场水平 / 市场择时) 被扔掉, 评的是"相对池";
+//     口径只在折进二级 (Sum::add) 与逐行读法 (ret_as / group_as / tail_as / ls_row) 选, 唯一换算式 ret_as:
+//     Excess 超额: e = lv − market (market = 池基准 mk[t]), 每 t 的共同分量 (市场水平 / 市场择时) 被扔掉, 评的是"相对池";
 //     Abs    绝对: e = lv, 留着市场分量, 评的是"能不能赚绝对收益" (择时).
-//     rIC / rAC / mkt 与口径无关 (截面秩不受每 t 的平移影响; mkt 与因子无关, 各因子同一基准); 满仓组两口径只差同一个 mkt, LS / mono 近乎不变,
+//     rIC / rAC / market 与口径无关 (截面秩不受每 t 的平移影响; market 与因子无关, 各因子同一基准); 满仓组两口径只差同一个 market, LS / mono 近乎不变,
 //     差别主要在 TS 口径 (组随时间不满).
 //   【调仓时刻 Mode::at】逐持有期一个段内行 (rule/Label.hpp Hold::row): 缺省每行一批; 给了即只该行开仓 (每日一批), 其余行不 ok (标签侧全 0),
 //     交接 (Hold::nets) / 资金口径 h̄ / 记日 / 重叠折算 (Hold::lap) 全随 Hold 走, 行核与账集照旧. 秩与 rAC 仍逐行算 (与调仓时刻无关).
@@ -50,14 +50,14 @@
 //
 //   【一级 Row (每 h, t)】J = {a : rx ≠ None ∧ ry ≠ None}; e = 做多收益 (续持取名义值; 绝对口径)
 //     ric    rank IC = Pearson(r16_x, r16_y) over J (整数五和 → pearson_int, 两后端逐位一致)
-//     grp[k] 第 k 组 (k = grp_of(r16_x)) 的持仓收益 Σe / max(cnt, cap); cnt[k] = 组真持有只数 (Pos.hpp)
+//     group[k] 第 k 组 (k = group_of(r16_x)) 的持仓收益 Σe / max(n, cap); n[k] = 组真持有只数 (Pos.hpp)
 //     tail   两端组内更极端的一截 (【尾部】), 同式 Σe / max(n, cap · tail_frac(j))
-//     ls_row 多空 = ½ (grp[K−1] − grp[0]) (按口径读); mkt = 池基准 mk[t] (超额基准, 二级回归 beta 用)
+//     ls_row 多空 = ½ (group[K−1] − group[0]) (按口径读); market = 池基准 mk[t] (超额基准, 二级回归 beta 用)
 //     ok     标签侧有效: 开仓行 (Hold::opens) ∧ ric 可算 (n ≥ 2, 两侧方差 > 0). rac = Pearson(r16_x(t), r16_x(t−h)) (lag = h 行), ok_rac 同理.
-//     ok / ok_rac 为假时对应字段全 0. J / ric 与可成交无关; grp / cnt / tail 只收真持有的格.
+//     ok / ok_rac 为假时对应字段全 0. J / ric 与可成交无关; group / n / tail 只收真持有的格.
 //
 //   【尾部】两端组 (顶 / 底) 内更极端的一截, 占该组 tail_frac(j) (= 整截面 2.5% / 1% / 0.25%), j 越大越极端; 阈值按 r16 定 (tail_thr),
-//     与 grp_of 的组边界同口径. 尾部集合嵌套 (组 ⊃ 尾 0 ⊃ 尾 1 ⊃ 尾 2) = 成员层级 (Pos.hpp InRank), 一次链回走同出各级.
+//     与 group_of 的组边界同口径. 尾部集合嵌套 (组 ⊃ 尾 0 ⊃ 尾 1 ⊃ 尾 2) = 成员层级 (Pos.hpp InRank), 一次链回走同出各级.
 //
 //   【分块流式】超大张量沿 T 切块 (Span; 块首恒在段首, Hold 只看段内行): 统计行 [t_lo, T − t_back), 前带只给因子回看 /
 //     rAC lag / 交接链 (≥ 回看 + hold_reach + kChainDays 日), 后带只给续持 / 平仓行冲击 (≥ hold_reach); 两者按整日对齐. 分块 ≡ 整张量 (逐日 Sum 按绝对日拼回).
@@ -106,9 +106,9 @@ inline constexpr uint8_t kEoBuy = 1, kEoSell = 2;
 HOST_DEV inline constexpr uint8_t eo_no_limit(uint8_t c) { return c == (kEoBuy | kEoSell) ? c : uint8_t{0}; }
 
 // ---- 口径 ----
-enum class Frame : uint8_t { CS,
-                             TS };
-inline constexpr const char *frame_name(Frame f) { return f == Frame::CS ? "CS" : "TS"; }
+enum class Frame : uint8_t { Cs,
+                             Ts };
+inline constexpr const char *frame_name(Frame f) { return f == Frame::Cs ? "CS" : "TS"; }
 
 // ---- 收益口径 (【收益 Ret】) ----
 enum class Ret : uint8_t { Excess,
@@ -118,7 +118,7 @@ inline constexpr const char *ret_name(Ret r) { return r == Ret::Excess ? "超额
 
 // ---- 评估口径: 一个根怎么评 (口径 × 方向 × 收益口径 × 调仓时刻; 与标签无关, 逐根给) ----
 struct Mode {
-  Frame f = Frame::CS;
+  Frame f = Frame::Cs;
   Dir d = kFwd;
   Ret r = Ret::Excess;
   rule::HoldRows at; // 各持有期的调仓时刻 (【调仓时刻】; 缺省每行一批)
@@ -228,7 +228,7 @@ HOST_DEV inline constexpr float tail_frac(int j) { return j == 0 ? 0.5f : j == 1
                                                                                  : 0.05f; }
 // 层级 l 占端组的比例 (满仓 cap · level_frac)
 HOST_DEV inline constexpr float level_frac(int l) { return l == 0 ? 1.f : tail_frac(l - 1); }
-// r16 阈值: 顶端 r ≥ ⌈(1 − q)(kRankMax + 1)⌉, 底端 r < ⌈q (kRankMax + 1)⌉, q = tail_frac / kGroups (与 grp_of 组边界同口径)
+// r16 阈值: 顶端 r ≥ ⌈(1 − q)(kRankMax + 1)⌉, 底端 r < ⌈q (kRankMax + 1)⌉, q = tail_frac / kGroups (与 group_of 组边界同口径)
 HOST_DEV inline constexpr int tail_thr(int e, int j) {
   const double q = static_cast<double>(tail_frac(j)) / kGroups, span = kRankMax + 1.0, x = (e == kTop ? 1.0 - q : q) * span;
   const int i = static_cast<int>(x);
@@ -239,10 +239,10 @@ HOST_DEV inline constexpr bool in_tail(int e, unsigned r, int j) { return e == k
 // ---- 一级输出: 每 (持有期, 时刻) 一行; 布局 rows[h_idx * T + t] ----
 struct Row {
   float ric = 0.f, rac = 0.f;
-  float mkt = 0.f;                     // 池基准 (超额基准; 本行 ok 才填)
+  float market = 0.f;                  // 池基准 (超额基准; 本行 ok 才填)
   float cap = 0.f;                     // 满仓只数 (本行 ok 才填; 超额改读 ret_as 用)
-  float grp[kGroups] = {};             // 组的持仓收益 Σe / max(cnt, cap) (绝对)
-  uint16_t cnt[kGroups] = {};          // 组真持有只数 (A ≤ kMaxA < 65536)
+  float group[kGroups] = {};           // 组的持仓收益 Σe / max(n, cap) (绝对)
+  uint16_t n[kGroups] = {};            // 组真持有只数 (A ≤ kMaxA < 65536)
   float tail[kEnds][kTails] = {};      // 两端尾部的持仓收益 Σe / max(n, cap · tail_frac) (绝对)
   uint16_t tail_n[kEnds][kTails] = {}; // 两端尾部真持有只数
   uint8_t ok = 0, ok_rac = 0;
@@ -275,7 +275,7 @@ HOST_DEV inline uint16_t r16_quant(float x) {
 }
 
 // 组号: r16 等分 kGroups 组
-HOST_DEV inline int grp_of(unsigned r16) {
+HOST_DEV inline int group_of(unsigned r16) {
   const int g = static_cast<int>(r16 * kGroups / (kRankMax + 1));
   return g < kGroups - 1 ? g : kGroups - 1;
 }
@@ -313,16 +313,16 @@ HOST_DEV inline float pearson_int(const unsigned long long *s, bool &ok) {
 
 // 持仓分母 = max(只数, cap)
 HOST_DEV inline double book_den(double n, double cap) { return n > cap ? n : cap; }
-// 一本 n 只 (满仓 cap) 的绝对持仓收益 v 按口径 r 读 (唯一换算式): 超额 = v − n · mkt / 分母, 绝对 = v
-HOST_DEV inline double ret_as(double v, double n, double mkt, double cap, Ret r) { return r == Ret::Abs ? v : v - n * mkt / book_den(n, cap); }
+// 一本 n 只 (满仓 cap) 的绝对持仓收益 v 按口径 r 读 (唯一换算式): 超额 = v − n · market / 分母, 绝对 = v
+HOST_DEV inline double ret_as(double v, double n, double market, double cap, Ret r) { return r == Ret::Abs ? v : v - n * market / book_den(n, cap); }
 // 行 r 的第 k 组 / 端 e 尾部 j / 多空 ½ (G20 − G1) 按口径 ret 读 (不 ok 的行字段全 0, 读出 0)
-HOST_DEV inline double grp_as(const Row &r, int k, Ret ret) { return ret_as(r.grp[k], r.cnt[k], r.mkt, r.cap, ret); }
-HOST_DEV inline double tail_as(const Row &r, int e, int j, Ret ret) { return ret_as(r.tail[e][j], r.tail_n[e][j], r.mkt, r.cap * tail_frac(j), ret); }
-HOST_DEV inline double ls_row(const Row &r, Ret ret) { return 0.5 * (grp_as(r, end_group(kTop), ret) - grp_as(r, end_group(kBot), ret)); }
+HOST_DEV inline double group_as(const Row &r, int k, Ret ret) { return ret_as(r.group[k], r.n[k], r.market, r.cap, ret); }
+HOST_DEV inline double tail_as(const Row &r, int e, int j, Ret ret) { return ret_as(r.tail[e][j], r.tail_n[e][j], r.market, r.cap * tail_frac(j), ret); }
+HOST_DEV inline double ls_row(const Row &r, Ret ret) { return 0.5 * (group_as(r, end_group(kTop), ret) - group_as(r, end_group(kBot), ret)); }
 
-// 一行标签侧的收尾 (两后端同一份): J 上整数五和 s → ric; 组和 gs / gc + 尾部和 ts / tc → grp / cnt / tail / tail_n (绝对); 池基准 mkt / 满仓 cap 照录.
+// 一行标签侧的收尾 (两后端同一份): J 上整数五和 s → ric; 组和 gs / gc + 尾部和 ts / tc → group / n / tail / tail_n (绝对); 池基准 market / 满仓 cap 照录.
 //   不 ok → r 标签侧字段保持 0
-HOST_DEV inline void finish_row(const unsigned long long *s, double mkt, const double *gs, const int *gc, const double (*ts)[kTails], const int (*tc)[kTails],
+HOST_DEV inline void finish_row(const unsigned long long *s, double market, const double *gs, const int *gc, const double (*ts)[kTails], const int (*tc)[kTails],
                                 double cap, Row &r) {
   bool icok = false;
   const float ric = pearson_int(s, icok);
@@ -330,11 +330,11 @@ HOST_DEV inline void finish_row(const unsigned long long *s, double mkt, const d
     return;
   r.ok = 1;
   r.ric = ric;
-  r.mkt = static_cast<float>(mkt);
+  r.market = static_cast<float>(market);
   r.cap = static_cast<float>(cap);
   for (int k = 0; k < kGroups; ++k) {
-    r.cnt[k] = static_cast<uint16_t>(gc[k]);
-    r.grp[k] = static_cast<float>(gs[k] / book_den(gc[k], cap));
+    r.n[k] = static_cast<uint16_t>(gc[k]);
+    r.group[k] = static_cast<float>(gs[k] / book_den(gc[k], cap));
   }
   for (int e = 0; e < kEnds; ++e)
     for (int j = 0; j < kTails; ++j) {

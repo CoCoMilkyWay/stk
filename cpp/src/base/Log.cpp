@@ -43,14 +43,14 @@ std::string timestamp() {
 
 } // namespace
 
-void init(const std::string &temp_base_path) {
+void init(const std::string &tmp_base_path) {
   // 先关上一轮的件 (各轮计算反复 init)
   if (initialized) {
     close();
   }
 
   // 建目录
-  std::filesystem::path log_dir = std::filesystem::absolute(temp_base_path);
+  std::filesystem::path log_dir = std::filesystem::absolute(tmp_base_path);
   std::filesystem::create_directories(log_dir);
   log_dir_path = log_dir.string();
 
@@ -97,7 +97,7 @@ void reg(const std::string &log_name) {
   }
 }
 
-void log(const std::string &log_name, const std::string &message) {
+void log(const std::string &log_name, const std::string &msg) {
   if (!initialized) [[unlikely]] {
     std::cout << "Logging system " << log_name << " not initialized" << std::endl;
     std::exit(1);
@@ -108,7 +108,7 @@ void log(const std::string &log_name, const std::string &message) {
     std::shared_lock<std::shared_mutex> shared_lock(logs_map_mutex);
     if (const auto it = logs.find(log_name); it != logs.end()) {
       std::lock_guard<std::mutex> stream_lock(it->second.mutex);
-      it->second.stream << "[" << timestamp() << "] " << message << '\n';
+      it->second.stream << "[" << timestamp() << "] " << msg << '\n';
       it->second.stream.flush();
       return;
     }
@@ -126,7 +126,7 @@ void log(const std::string &log_name, const std::string &message) {
   }
 
   std::lock_guard<std::mutex> stream_lock(it->second.mutex);
-  it->second.stream << "[" << timestamp() << "] " << message << '\n';
+  it->second.stream << "[" << timestamp() << "] " << msg << '\n';
   it->second.stream.flush();
 }
 

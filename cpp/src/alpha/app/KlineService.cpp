@@ -23,9 +23,9 @@ struct KlineService::Impl {
   size_t A = 0, level = 0;
   features::store::Reader::DayColumns cols, day; // 直读: 因子层 K 线列 + cs_valid / L_1day 前收
   // 逐日推进的状态 (每代从头)
-  std::vector<rule::RefPx> ref; // [A] 参考价链 (rule/Bench.hpp)
-  std::vector<float> pre;       // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
-  double adj = 1.0, level_px = 1.0;
+  std::vector<rule::RefPrice> ref; // [A] 参考价链 (rule/Bench.hpp)
+  std::vector<float> pre;          // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
+  double adj = 1.0, level_price = 1.0;
 
   void ensure(const features::store::ReadScope &sc, size_t lvl) {
     const features::store::Lib &lib = sc.lib();
@@ -72,9 +72,9 @@ void KlineService::reset(KlineRequest &&req) {
   cols.push_back(features::level_col(features::TierId::Bar, req.level, "cs_valid"));
   m.cols.bind(m.A, req.level, std::move(cols));
   m.day.bind(m.A, features::L_1day, {features::level_col(features::TierId::Bar, features::L_1day, "pre_close", features::ts::TfId::None)});
-  m.ref.assign(m.A, rule::RefPx{});
+  m.ref.assign(m.A, rule::RefPrice{});
   m.pre.assign(m.A, 0.f);
-  m.adj = m.level_px = 1.0;
+  m.adj = m.level_price = 1.0;
   cur_ = std::move(req);
   s_.store(cur_.gen, 0, 0); // 先零计数再换代
   const size_t days = cur_.dates.size(), cap = days * features::level_valid_rows(cur_.level);
@@ -102,19 +102,19 @@ bool KlineService::step(size_t d) {
   for (size_t a = 0; a < A; ++a)
     if (const double k = m.ref[a].day(static_cast<double>(m.pre[a])); a == s)
       m.adj *= k;
-  const features::feature_storage_t *ts = m.cols.col(features::kKTs), *cs = m.cols.col(kCs), *cl = m.cols.col(features::kKClose);
+  const features::FeatureFloat *ts = m.cols.col(features::kKTs), *cs = m.cols.col(kCs), *cl = m.cols.col(features::kKClose);
   for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (rule/Bench.hpp)
     rule::BenchStep st;
     for (size_t a = 0, o = t * A; a < A; ++a, ++o) {
       if (!features::metacol::data_valid(static_cast<float>(ts[o])))
         continue;
-      const double px = static_cast<double>(cl[o]);
-      assert(px > 0.0 && "有成交行的 close 须为正");
-      if (const double b = m.ref[a].take(px); features::metacol::data_valid(static_cast<float>(cs[o])))
-        st.add(px, b);
+      const double price = static_cast<double>(cl[o]);
+      assert(price > 0.0 && "有成交行的 close 须为正");
+      if (const double b = m.ref[a].take(price); features::metacol::data_valid(static_cast<float>(cs[o])))
+        st.add(price, b);
     }
-    m.level_px *= 1.0 + st.ret();
-    s_.index.push_back(m.level_px);
+    m.level_price *= 1.0 + st.ret();
+    s_.index.push_back(m.level_price);
   }
   const double x0 = static_cast<double>(d * VR);
   const features::store::Reader::DayColumns &c = m.cols;

@@ -9,9 +9,9 @@
 //     读: 一轮读进一份局部的 Snapshot, 轮末整份发布 (不可变; 指针换了 = 换了一份), 上层不见半轮也不见两轮的混合;
 //       成交与持仓读的那一刻之间又有成交即对不上, 重读至多几遍仍不对照样发布, 留给上层逐只标出 (synced).
 //       一轮失败 = 不发布、保留上一份完整的, 原因记在 err / down. 有人在看 (touch) 才转
-//       起因: request 要一轮 (不等) / sync 要一轮并等完 / 有人在看而还没刷过或距上轮满 every 秒 /
+//       起因: req 要一轮 (不等) / sync 要一轮并等完 / 有人在看而还没刷过或距上轮满 every 秒 /
 //       写 (下单 / 现金还款) 成功后隔几秒 (限价单可能稍后才成交). 失败不自动重试, 等下一个起因
-//       batch (批量下单期间不扫客户端): 只认 request / sync, 不自起、不排写后的; 单件事务不抑制
+//       batch (批量下单期间不扫客户端): 只认 req / sync, 不自起、不排写后的; 单件事务不抑制
 //   错误边界 / 当日秒见 live/Base.hpp, 市场见 rule/Sec.hpp
 #pragma once
 
@@ -238,7 +238,7 @@ public:
   Refresh refresh() const;
 
   void touch();         // GUI 每帧: 有人在看
-  void request();       // 要一轮 (不等)
+  void req();           // 要一轮 (不等)
   void sync();          // 要一轮并等完; 失败 → Fail
   void every(double s); // 定时周期 [s], 0 = 不定时
 
@@ -246,7 +246,7 @@ public:
   Ledger ledger(base::Ymd from);
   Placed place(const OrderReq &o);
   std::vector<Repaid> repay(const RepayReq &r);
-  // 批量下单期间: 只跑要的轮 (request / sync), 不自起刷新、不排写后的; fn 跑完 (成败都) 即恢复
+  // 批量下单期间: 只跑要的轮 (req / sync), 不自起刷新、不排写后的; fn 跑完 (成败都) 即恢复
   void batch(const std::function<void()> &fn);
 
   std::vector<std::string> steps() const;

@@ -118,11 +118,11 @@ struct Leaf : factor::check::Plane {
 // ---- 一日的装载核 (回测块装载 ⇄ 实盘因子同一份): 源只在视图的日源 (盘上 DiskDay ⇄ 内存 intraday::Bar), 调度只在行段 [t0, t1) (回测整日 ⇄ 实盘逐拍接续) ----
 // 平面列 c 第 t 行的源视图: 值行 v / 同层门控行 g (nullptr = 不门控) / A → 源库轴 ids (nullptr = 同轴) / 门控语义; v nullptr = 无源
 struct View {
-  const features::feature_storage_t *v = nullptr, *g = nullptr;
+  const features::FeatureFloat *v = nullptr, *g = nullptr;
   const uint32_t *ids = nullptr;
   data::orders::ValidType vt = data::orders::kValidAll;
   // 格 a (A 轴) → 源格 x (+ 门控值, 不门控 = 1); 无源 / 资产不在该库轴 → false
-  bool get(size_t a, features::feature_storage_t &x) const {
+  bool get(size_t a, features::FeatureFloat &x) const {
     const uint32_t i = !v ? features::store::kAbsent : ids ? ids[a]
                                                            : static_cast<uint32_t>(a);
     if (i == features::store::kAbsent)
@@ -130,7 +130,7 @@ struct View {
     x = v[i];
     return true;
   }
-  bool get(size_t a, features::feature_storage_t &x, float &gv) const {
+  bool get(size_t a, features::FeatureFloat &x, float &gv) const {
     if (!get(a, x))
       return false;
     gv = g ? static_cast<float>(g[ids ? ids[a] : a]) : 1.f;
@@ -142,7 +142,7 @@ struct View {
 struct DiskDay {
   const features::store::Readers &rd;
   const features::store::IoSlot &sl;
-  const features::feature_storage_t *row(size_t si, size_t k, size_t r, bool prev) const {
+  const features::FeatureFloat *row(size_t si, size_t k, size_t r, bool prev) const {
     const features::store::IoSlot::Buf &b = sl.src[si];
     return (prev ? b.has_prev : b.has_cur) ? features::store::col_row(prev ? &b.prev : &b.cur, k, r) : nullptr;
   }
@@ -187,7 +187,7 @@ bool disk_day(const features::store::Readers &rd, const PlanAt &pa, const featur
 // 叶一日的行 [t0, t1) (平面列 [0, out.size()) = 各叶): 门控不过 / 无源 / 不合值域口径 (metacol::keep) = 无效格; off = 本日首行的格偏移
 template <class ViewFn>
 void leaf_day(const ViewFn &view, size_t t0, size_t t1, size_t A, std::span<Leaf> out, size_t off) {
-  features::feature_storage_t x;
+  features::FeatureFloat x;
   float g;
   for (size_t t = t0; t < t1; ++t) {
     const size_t row = off + t * A;
@@ -207,14 +207,14 @@ void leaf_day(const ViewFn &view, size_t t0, size_t t1, size_t A, std::span<Leaf
 //   has = [A] 本日已累计的成交位 (t0 = 0 即清零, 否则接着行 [0, t0) 的)
 template <class ViewFn>
 void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t t0, size_t t1, size_t A, std::vector<uint8_t> &has, uint8_t *gate) {
-  features::feature_storage_t x;
+  features::FeatureFloat x;
   if (t0 == 0)
     has.assign(A, 0);
   assert(has.size() == A);
   for (size_t t = t0; t < t1; ++t) {
-    const View wt = view(ts_i, t), wc = view(cs_i, t);
+    const View weight = view(ts_i, t), wc = view(cs_i, t);
     for (size_t a = 0; a < A; ++a) {
-      has[a] |= wt.get(a, x) && features::metacol::data_valid(static_cast<float>(x));
+      has[a] |= weight.get(a, x) && features::metacol::data_valid(static_cast<float>(x));
       gate[t * A + a] = wc.get(a, x) && features::metacol::data_valid(static_cast<float>(x)) && has[a];
     }
   }
@@ -345,9 +345,9 @@ private:
 // 计算请求 (服务 / Lab 各持一份, 不碰 Store): 取消位 + 进度面 + 优先级
 struct FactorFlow {
   const std::atomic<bool> &cancel;
-  base::Progress &prog;
+  base::Progress &progress;
   Prio prio;
-  FactorFlow(const std::atomic<bool> &cancel, base::Progress &prog, Prio prio = Prio::Interactive) : cancel(cancel), prog(prog), prio(prio) {}
+  FactorFlow(const std::atomic<bool> &cancel, base::Progress &progress, Prio prio = Prio::Interactive) : cancel(cancel), progress(progress), prio(prio) {}
 };
 
 // 计算句柄 = 独占租约: 按请求的优先级排到计算权才成 (取消即不成); 计算面 S 与请求的取消 / 进度都经它, 计算核一律收它 (持句柄即持计算权)
@@ -355,9 +355,9 @@ class Lease {
 public:
   Store &S;
   const std::atomic<bool> &cancel;
-  base::Progress &prog;
+  base::Progress &progress;
 
-  explicit Lease(const FactorFlow &f) : S(Store::get()), cancel(f.cancel), prog(f.prog), held_(S.acquire(f.prio, f.cancel)) {}
+  explicit Lease(const FactorFlow &f) : S(Store::get()), cancel(f.cancel), progress(f.progress), held_(S.acquire(f.prio, f.cancel)) {}
   ~Lease() {
     if (held_)
       S.release();
@@ -427,8 +427,8 @@ Rc run_job(Lease &F, const Job &j, P &p, Tap &&tap, Days win) {
       ks.push_back(k);
   for (size_t i = 0; i < ks.size(); ++i) {
     const size_t k = ks[i];
-    F.prog.at(base::ProgLevel::Chunk, i + 1, ks.size());
-    F.prog.at(base::ProgLevel::Read, 0, 0), F.prog.at(base::ProgLevel::Forest, 0, 0); // 块内两层逐块重来 (钉块报读盘, 块消费者报森林)
+    F.progress.at(base::ProgressLevel::Chunk, i + 1, ks.size());
+    F.progress.at(base::ProgressLevel::Read, 0, 0), F.progress.at(base::ProgressLevel::Forest, 0, 0); // 块内两层逐块重来 (钉块报读盘, 块消费者报森林)
     Block c;
     if (const Rc rc = F.S.pin(F, j, k, c); rc != Rc::Ok)
       return rc;
