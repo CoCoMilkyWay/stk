@@ -3,7 +3,7 @@
 #include "lib/disk/Json.hpp"
 
 #include "imgui.h"
-#include "lib/kit/task/Task.hpp"  // status_color
+#include "lib/kit/task/Task.hpp"     // status_color
 #include "lib/kit/widget/Widget.hpp" // 面板
 #include "market/gui/lines/Common.hpp"
 

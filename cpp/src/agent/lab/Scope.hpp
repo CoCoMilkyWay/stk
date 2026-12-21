@@ -69,8 +69,8 @@ struct Scope {
     const auto it = leaves.find(lv);
     return it == leaves.end() ? kAll : it->second;
   }
-  std::string label() const;          // "池 / 层 / 持有期"
-  disk::Key key(bool test) const;     // 落盘键 (会话目录 / 候选目录)
+  std::string label() const;      // "池 / 层 / 持有期"
+  disk::Key key(bool test) const; // 落盘键 (会话目录 / 候选目录)
   bool operator==(const Scope &) const = default;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Scope, pool, level, hold, lob, years, leaves, ops)

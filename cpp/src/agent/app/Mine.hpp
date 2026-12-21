@@ -11,10 +11,10 @@
 //   钟 = Rig::watch: 在跑时走, 停下 / 载入即定格, 继续从定格处接着走 (用时只计在跑的段)
 #pragma once
 
+#include "agent/app/Journal.hpp"
 #include "agent/lab/Desk.hpp"
 #include "agent/mind/Llm.hpp"
 #include "agent/rig/Rig.hpp"
-#include "agent/app/Journal.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>

@@ -11,10 +11,6 @@
 //   fuse:   逐点链融合 (build / build_forest 默认开): 非根、只有一个消费者且消费者也是逐点 (定元 POINT × SELF) 的逐点节点
 //           并进消费者, 一组 = 一个融合节点 (Contract Fuse 程序, 外部输入走 in[0..n_in)), 中间量不落平面.
 //           被并的节点不再出现在 nodes / keys 里 —— 要按 Expr 子树找中间节点的调用方传 fuse = false.
-//   lift:   提频几何 (lib/rule/Geo.hpp Lift; 调用方种森林时定, 缺省 P = 1 = 不提频): 因子按 lv 层写, 平面在 L_1min 网格上, evaluator 在相位平面上评 ——
-//           行主序 [日][lv 行][相位][资产]: TS (A 域 SELF, 含融合的逐点链) 看 [T / P][P · A] (每列 = 一个相位的一只资产 = 一套 lv 网格, 窗 / 滞后 / 段内位置全按 lv 行),
-//           CS 看 [T][A] (同一时刻的截面); ROLL × ALL 按相位拆成 P 个普通调用 (各带本相位的几何). 等长层相位平面即网格 (零拷贝重读),
-//           非等长层叶抄进相位平面、节点平面散回网格. 结构 / 槽计划与 lift 无关
 //   本头只管结构与槽计划, 不含任何后端, 也不含并行策略 (Run 与 search 的并行方案不同, 各在自己的 evaluator 里).
 #pragma once
 
@@ -47,7 +43,6 @@ struct Dag {
   std::vector<int> roots;            // build_forest: roots[k] = 第 k 个 Expr 的根节点 (可重复); build: 空
   int n_slots = 0;
   int n_ops = 0;
-  Lift lift; // 提频几何 (文件头 lift)
 
   int root() const {
     assert(!nodes.empty());

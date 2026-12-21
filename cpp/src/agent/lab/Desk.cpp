@@ -3,8 +3,8 @@
 #include "agent/core/Text.hpp"
 #include "agent/lab/Lab.hpp"
 
-#include "alpha/factors/Jobs.hpp"
 #include "alpha/factors/File.hpp"
+#include "alpha/factors/Jobs.hpp"
 #include "alpha/factors/Load.hpp"
 #include "data/asset/Asset.hpp"
 #include "data/fund/Axis.hpp"
@@ -520,13 +520,13 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
         jobs.push_back({.file = f});
       }
       return alpha::factors::run_jobs(fsc, b.flow, fs, jobs, save,
-                                  {.at = {},
-                                   .searched = {},
-                                   .ran =
-                                       [&](const alpha::factors::Factor &f, const alpha::factors::RunTrace &tr) {
-                                         if (tr.rc == alpha::factors::Rc::Ok && done)
-                                           done(f);
-                                       }});
+                                      {.at = {},
+                                       .searched = {},
+                                       .ran =
+                                           [&](const alpha::factors::Factor &f, const alpha::factors::RunTrace &tr) {
+                                             if (tr.rc == alpha::factors::Rc::Ok && done)
+                                               done(f);
+                                           }});
     };
     if (alpha::factors::aborted(run(fsc.dir, tried, /*save=*/true, {})))
       return {};

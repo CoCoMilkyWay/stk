@@ -37,7 +37,6 @@ struct FactorsUIContext {
   rule::AmountId amount = rule::kAmt5w;                   // Config 成本金额段 (缓冲本的净值)
   bool axis_ready = false;                                // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<data::asset::Item> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
-  bool live() const { return factor_level(lv).live; }     // live 档 (行 = 搜全层里过线的权重, 提频评; 无因子文件: 不搜 / 不编辑 / 不删 / 不进组合)
 };
 
 // ============================================================================

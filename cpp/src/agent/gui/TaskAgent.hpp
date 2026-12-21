@@ -13,14 +13,14 @@
 //   这里只是外壳 (页签 / 每帧推进 / 选项落盘); 三页 Mine = TabMine, Tools = TabTools, Config = TabConfig, 三页的共享台面 = 任务态 TaskAgentState (选项 / 模型嗅探 / 各页的界面态; 外壳在 TaskAgent.cpp)
 #pragma once
 
-#include "agent/core/Config.hpp"
-#include "agent/mind/Llm.hpp"
 #include "agent/app/Catalog.hpp"
 #include "agent/app/Mine.hpp"
 #include "agent/app/Output.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/app/Remote.hpp"
+#include "agent/core/Config.hpp"
 #include "agent/gui/TabTools.hpp"
+#include "agent/mind/Llm.hpp"
 
 #include "imgui.h"
 #include "nlohmann/json.hpp"
@@ -57,7 +57,7 @@ inline bool has_key(Backend b) { return !agent::llm::key(b).empty(); }
 struct Opt {
   agent::Scope sc;
   Backend backend = Backend::Zhipu;
-  std::string model;                   // 该后端嗅探表里的 id; 空 = 还没嗅探到
+  std::string model;                     // 该后端嗅探表里的 id; 空 = 还没嗅探到
   agent::Per<Backend, bool> via_proxy{}; // 每后端直连 (缺省) / 代理, 代理地址共用
   std::string proxy_host = agent::kProxyHost;
   int proxy_port = agent::kProxyPort;
@@ -113,7 +113,7 @@ struct Sniffer {
 struct TaskAgentState {
   std::unique_ptr<app::Mine> mine;            // 首帧建 (destroy 释放: 对话线程 / 评估 worker 与常驻块)
   std::unique_ptr<TabToolsState> tools_state; // Tools 页的工作台 (首次进 Tools 页建)
-  std::unique_ptr<app::Output> output; // Mine 页 样例 按钮的输出样例 (首次按下建)
+  std::unique_ptr<app::Output> output;        // Mine 页 样例 按钮的输出样例 (首次按下建)
   std::unique_ptr<app::Remote> remote;        // 首帧建即监听: 外部 agent 经 MCP 当会话 mine 的大脑
   Opt opt;
   std::optional<Opt> opt_saved; // 上次落盘的选项; operator== 判变, 改了才序列化写盘

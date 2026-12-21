@@ -4,8 +4,8 @@
 #include "agent/core/Text.hpp"
 #include "agent/rig/Feed.hpp"
 
-#include "alpha/factors/Jobs.hpp"
 #include "alpha/factors/File.hpp"
+#include "alpha/factors/Jobs.hpp"
 #include "alpha/factors/Load.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/expr/Expr.hpp"
@@ -109,14 +109,14 @@ Commit run_eval(const alpha::factors::FactorScope &fsc, const std::string &file,
   alpha::factors::RunTrace rt;    // 同上
   const alpha::factors::FileJob job{.file = file, .pts = factor::search::kInit, .day = hold};
   const alpha::factors::Rc rc = alpha::factors::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
-                                                     {.at = {},
-                                                      .searched =
-                                                          [&](const alpha::factors::Factor &, const alpha::factors::SearchTrace &x) {
-                                                            st = x;
-                                                            if (st.at(hold).best())
-                                                              bay.step(LabStep::Run);
-                                                          },
-                                                      .ran = [&](const alpha::factors::Factor &, const alpha::factors::RunTrace &x) { rt = x; }});
+                                                         {.at = {},
+                                                          .searched =
+                                                              [&](const alpha::factors::Factor &, const alpha::factors::SearchTrace &x) {
+                                                                st = x;
+                                                                if (st.at(hold).best())
+                                                                  bay.step(LabStep::Run);
+                                                              },
+                                                          .ran = [&](const alpha::factors::Factor &, const alpha::factors::RunTrace &x) { rt = x; }});
   if (bay.cancelled())
     return {};
   if (rc == alpha::factors::Rc::Stale)

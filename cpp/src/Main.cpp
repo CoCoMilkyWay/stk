@@ -1,4 +1,4 @@
-#include "agent/rig/Notes.hpp"    // kNoteKinds
+#include "agent/rig/Notes.hpp"        // kNoteKinds
 #include "alpha/factors/File.hpp"     // valid_factor_name
 #include "alpha/factors/Table.hpp"    // kFactorLevels
 #include "data/fund/Axis.hpp"         // asset_axis

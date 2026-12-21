@@ -8,9 +8,9 @@
 #include "lib/kit/chart/HoverSync.hpp"
 #include "lib/kit/chart/Palette.hpp" // tint
 #include "lib/kit/table/Sheet.hpp"   // SheetCol / draw_cell
-#include "lib/kit/widget/Widget.hpp"    // 面板 / 表格样式 / toggle_button / btn_bar
 #include "lib/kit/widget/Reorder.hpp"
-#include "lib/rule/Sec.hpp" // board_of / kBoardDefs
+#include "lib/kit/widget/Widget.hpp" // 面板 / 表格样式 / toggle_button / btn_bar
+#include "lib/rule/Sec.hpp"          // board_of / kBoardDefs
 #include "lib/state/PoolOrder.hpp"
 #include "market/quote/core/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
 

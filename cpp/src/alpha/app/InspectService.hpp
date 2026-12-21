@@ -47,8 +47,8 @@ bool make_inspect_req(const state::SharedData &data, std::shared_ptr<const facto
 
 // 一次评估的不可变快照 (worker 整体建好发布, UI 持 shared_ptr 无锁读); error 非空 = 算不了, 只有 key / row / lv / frame
 struct InspectResult : factors::EvalStat {
-  uint64_t gen = 0;              // 发布序号 (UI 派生缓存的键)
-  std::string key, row, error;   // inspect_key / 权重行 key / 算不了的原因
+  uint64_t gen = 0;            // 发布序号 (UI 派生缓存的键)
+  std::string key, row, error; // inspect_key / 权重行 key / 算不了的原因
   factors::FactorLevelId lv = 0;
   factor::stat::Frame frame = factor::stat::Frame::Cs;
   features::store::ReadScope read_scope;               // 读主池 (K 线)

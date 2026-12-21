@@ -104,8 +104,8 @@ std::string holds_name(const rule::Holds &hd) {
 }
 
 using SearchProbes = Probes<HoldP>; // 候选的趟: 逐日 Sum (逐档自动定向) → 三级 + 滚动窗
-using PlainProbes = Probes<>;                // 阈值槽分位表的趟: 只取纯表达式根的平面
-constexpr Days kHead{0, 1};                  // 首块定参的日窗: 首个统计日 = 只装块 0
+using PlainProbes = Probes<>;       // 阈值槽分位表的趟: 只取纯表达式根的平面
+constexpr Days kHead{0, 1};         // 首块定参的日窗: 首个统计日 = 只装块 0
 
 // 首块定参的第一趟的块消费者 (⇄ ForestPass / BasketPass, 同一契约): 不评根, 只数块 0 统计行上的门控格 → 池内平均有效资产数
 //   (门控 = cs_valid ∧ 当日至此已有成交, 与持有期无关: 同一模板各档的候选同一组)

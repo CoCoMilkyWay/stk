@@ -7,8 +7,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"          // ImLerp
 #include "lib/kit/table/Columns.hpp" // head_row
-#include "lib/kit/widget/Widget.hpp"    // em
 #include "lib/kit/widget/Tip.hpp"
+#include "lib/kit/widget/Widget.hpp" // em
 
 #include <algorithm>
 #include <cmath>

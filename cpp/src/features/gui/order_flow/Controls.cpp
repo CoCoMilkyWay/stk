@@ -5,8 +5,8 @@
 #include "lib/kit/chart/DayAxis.hpp"
 #include "lib/kit/theme/Theme.hpp"
 #include "lib/kit/widget/AssetFilter.hpp"
-#include "lib/kit/widget/Widget.hpp"
 #include "lib/kit/widget/Tip.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 namespace features::gui::detail {
 

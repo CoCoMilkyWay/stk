@@ -26,8 +26,8 @@ public:
   TabToolsState(const TabToolsState &) = delete;
   TabToolsState &operator=(const TabToolsState &) = delete;
 
-  void update();                                   // 每帧: 收后台结果
-  bool busy() const;                               // 有调用在跑 (含等研究员答)
+  void update();                              // 每帧: 收后台结果
+  bool busy() const;                          // 有调用在跑 (含等研究员答)
   std::optional<agent::Tool> running() const; // 在跑的调用的工具 (主栏该行标 running)
 
 private:

@@ -102,6 +102,6 @@ inline const ConstDef *const_of(std::string_view key) {
 //   app/remote/agent_{mcp,cli}.md       外部 agent 两种接法的入口 (Remote initialize 的 instructions / py/agent/cli.py 不带参数打印的)
 //   tools/<工具>/README.md              工具说明 (agent/rig/Tools.hpp Box)
 inline std::filesystem::path text_path(std::string_view rel) { return disk::root() / "cpp/src/agent" / rel; } // cpp/src/agent/<rel>
-inline std::string load_text(std::string_view rel) { return base::file_text(text_path(rel).c_str()); }            // 须存在
+inline std::string load_text(std::string_view rel) { return base::file_text(text_path(rel).c_str()); }        // 须存在
 
 } // namespace agent

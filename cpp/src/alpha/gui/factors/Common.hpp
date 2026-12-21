@@ -25,8 +25,6 @@ bool contains(const std::vector<T> &v, const T &x) { return std::find(v.begin(),
 
 // 该行选定持有期的汇总; 没有 → nullptr
 inline const HS *hold_of(const FactorRow &r, rule::HoldId hold) { return r.has_stat ? r.find_hold(hold) : nullptr; }
-// live 档只列当前 Hold 下搜出的权重 (过线判据同在该持有期, File.hpp scan_levels)
-inline bool live_shown(const FactorRow &r, rule::HoldId hold) { return r.hold_src == hold; }
 // stat 是否当前池算的 (不是 → 整行标灰); 评估年数不同只在 period 列标红提醒, 不挡任何东西 (评估期首末随库落盘日走, 不比)
 inline bool scope_matches(const FactorRow &r, const FactorsUIContext &ctx) { return r.scope.pool == ctx.pool; }
 inline bool years_match(const FactorRow &r, const FactorsUIContext &ctx) { return r.scope.years == ctx.years; }
@@ -56,7 +54,7 @@ struct ColInfo {
 // 列提示的细节:
 //   name_en = 文件名主干 <因子目录>/<name_en>.json; name_cn 缺 / 不合 → BROKEN; 两列整格悬停 = 表达式卡片 (父行 / 未搜索行 = 模板, 自由参数留空;
 //     子行 = 该档权重的具体串; 模板解析不过 = 文件原串 (红)) + note
-//   *h: 父行 = 其代表权重的 (各权重在自身 *h 下 score 最高者, 不随 Hold 变); 文件级行 = -; 与当前 Hold 同 → 绿, 否则红; live 档 = 提频前的原层
+//   *h: 父行 = 其代表权重的 (各权重在自身 *h 下 score 最高者, 不随 Hold 变); 文件级行 = -; 与当前 Hold 同 → 绿, 否则红
 //   frm (frame): 标签取超额 (减截面均值); 只做多, 一组满仓 cap 只, 不足按只数/cap 建仓, 超出均分, 空组记 0; CS 根 = CsRank / CsNormRank / CsZ, TS 根 = TsRankRoll 5 日 (组可空 → long / flat)
 //   period: 结束 = 所用库最近落盘日; 用了 lob.* 的只有 Lob 库建库以来的几个月
 //   sts (status) BROKEN 原因: 文件 / type / name_cn / 表达式不合, 根非归一, 权重不是模板的实例, 组 id 不合; 文件不动, 手动处理
@@ -76,7 +74,7 @@ constexpr ColInfo kCols[kColN] = {
      true},
     {kColNameEn, "name_en", "英文名 (= 文件名); 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
     {kColNameCn, "name_cn", "中文名; 悬停看表达式 (父行 = 模板, 参数留空; ▸ 展开后各档子行 = 该档权重) + 备注", true},
-    {kColHoldSrc, "*h", "该权重是在哪个持有期下搜出来的 (绿 = 与当前 Hold 同, 红 = 不同)\n• live 页: 该因子提频前的原层 (行恒是当前 Hold 下搜出的权重)", true},
+    {kColHoldSrc, "*h", "该权重是在哪个持有期下搜出来的 (绿 = 与当前 Hold 同, 红 = 不同)", true},
     {kColFrame, "frm",
      "口径 (frame)\n"
      "• CS: 每期截面排序分 20 组, 多空对冲; 日内层按日内 rIC 最高的时刻调仓 (择时, 见 tod~)\n"

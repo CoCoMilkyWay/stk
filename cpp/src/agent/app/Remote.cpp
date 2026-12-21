@@ -1,8 +1,8 @@
 #include "agent/app/Remote.hpp"
 #include "agent/app/Catalog.hpp"
+#include "agent/app/Prompt.hpp"
 #include "agent/core/Config.hpp"
 #include "agent/core/Text.hpp"
-#include "agent/app/Prompt.hpp"
 
 #include "lib/disk/Json.hpp"
 #include "nlohmann/json.hpp"

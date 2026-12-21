@@ -1,9 +1,9 @@
 #include "agent/gui/TabTools.hpp"
-#include "agent/core/Text.hpp"
-#include "agent/rig/Feed.hpp"
 #include "agent/app/Prompt.hpp"
-#include "agent/tools/registry/Registry.hpp"
+#include "agent/core/Text.hpp"
 #include "agent/gui/Common.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/tools/registry/Registry.hpp"
 #include "lib/base/text/Format.hpp"
 
 #include "imgui.h"

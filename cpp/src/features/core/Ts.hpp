@@ -3,9 +3,9 @@
 #include "data/fund/Axis.hpp"      // PoolAxis
 #include "features/core/Graph.hpp" // core::kBinData (分钟箱层 + L_1day 输入)
 #include "features/core/Resample.hpp"
-#include "features/fund/Panel.hpp"        // fund::Panel
+#include "features/fund/Panel.hpp"           // fund::Panel
 #include "features/node/label/LabelRows.hpp" // LabelRows (标签列落盘行)
-#include "features/node/meta/Meta.hpp"    // MetaTracker (ts_valid)
+#include "features/node/meta/Meta.hpp"       // MetaTracker (ts_valid)
 #include "features/schema/Input.hpp"
 #include "features/store/Store.hpp"
 #include "lib/base/file/Snap.hpp"

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "features/bar/minute/Bar1mDay.hpp"
 #include "features/bar/core/Graph.hpp"
+#include "features/bar/minute/Bar1mDay.hpp"
 #include "features/core/Resample.hpp"
 #include "features/core/Ts.hpp"
 

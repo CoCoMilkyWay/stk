@@ -8,7 +8,7 @@
 #include "lib/kit/chart/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
 #include "lib/kit/chart/Legend.hpp"  // 参数轨迹图例矩阵
 #include "lib/kit/task/Task.hpp"     // status_color
-#include "lib/kit/widget/Widget.hpp"    // 面板 / 表格样式 / btn_bar
+#include "lib/kit/widget/Widget.hpp" // 面板 / 表格样式 / btn_bar
 
 #include <algorithm>
 #include <cassert>

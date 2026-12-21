@@ -9,8 +9,8 @@
 #include "lib/kit/chart/DayAxis.hpp" // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
 #include "lib/kit/chart/HoverSync.hpp"
 #include "lib/kit/chart/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
-#include "lib/kit/widget/Widget.hpp"
 #include "lib/kit/widget/Tip.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "market/quote/core/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
 
 #include <algorithm>

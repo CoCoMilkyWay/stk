@@ -50,7 +50,7 @@ struct SearchHold {
 // Run 一档 (有 stat 的权重) 在 FileJob::day 上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
 struct RunHold {
   rule::HoldId hold{};
-  std::vector<float> ric;           // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
+  std::vector<float> ric;  // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
   LedgerLines nav;         // [kNavExcess][日] 日收益 (线序见 Table.hpp kNavExcess)
   float turn[kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端均)
 };

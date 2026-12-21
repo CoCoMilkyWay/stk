@@ -5,7 +5,7 @@
 #include "lib/base/thread/Stage.hpp"
 #include "lib/kit/chart/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
 #include "lib/kit/table/Columns.hpp"
-#include "lib/kit/task/Task.hpp"  // status_color (状态行进度条 / 更新格)
+#include "lib/kit/task/Task.hpp"     // status_color (状态行进度条 / 更新格)
 #include "lib/kit/widget/Widget.hpp" // 面板 / 表格样式 / btn_bar
 #include "market/gui/chart/Common.hpp"
 
