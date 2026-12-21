@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// Book — 账集唯一核 (因子两端 × 层级 / 调仓缓冲 (持仓率 × 缓冲率) / 因子组合 / 池篮子 / 个股 / Beta 选池同一份; 契约 Contract.hpp, 仓位 Pos.hpp) + 池基准 pool_mean
+// Book — 账集唯一核 (因子两端 × 层级 / 调仓缓冲 (持仓率 × 缓冲率; 因子组合账 = 条目的那一本) / 池篮子 / 个股 / Beta 选池同一份; 契约 Contract.hpp, 仓位 Pos.hpp) + 池基准 pool_mean
 // =============================================================================
 //   一本做多账 = 成员判据 (Pos.hpp) × 目标权 × 满仓; 一行一持有期的若干本 = 账集 (使用方唯一要写的, 鸭子类型):
 //     size()           本数 B
@@ -168,25 +168,23 @@ inline void book_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label
 }
 
 // ---- 常用账集 ----
-// 因子两端 × 层级 (本号 b = e · levels + l): rx = 块首的已定向 r16, cap = 块首的逐行满仓 (Label::cap), 层级满仓 = cap · level_frac(l);
-//   只要前 ends 端 (kTop 起) × 前 levels 级的本 (组合账 = 顶端整组一本: ends = levels = 1), 不算用不到的本
+// 因子两端 × 层级 (本号 b = e · kLevels + l): rx = 块首的已定向 r16, cap = 块首的逐行满仓 (Label::cap), 层级满仓 = cap · level_frac(l)
 inline constexpr int kFactorBooks = kEnds * kLevels;
 struct FactorBooks {
   const uint16_t *rx = nullptr;
   int A = 0;
   const float *cap_ = nullptr;
-  int ends = kEnds, levels = kLevels;
-  size_t size() const { return static_cast<size_t>(ends * levels); }
-  double cap(int t, size_t b) const { return static_cast<double>(cap_[t]) * level_frac(static_cast<int>(b % static_cast<size_t>(levels))); }
+  size_t size() const { return static_cast<size_t>(kFactorBooks); }
+  double cap(int t, size_t b) const { return static_cast<double>(cap_[t]) * level_frac(static_cast<int>(b % static_cast<size_t>(kLevels))); }
   template <class Put>
   void each(int t, uint32_t a, Put &&put) const {
     const size_t i = static_cast<size_t>(t) * A + a;
     if (rx[i] == kRankNone)
       return;
     const int g = group_of(rx[i]);
-    for (int e = 0; e < ends; ++e)
+    for (int e = 0; e < kEnds; ++e)
       if (g == end_group(e))
-        put(static_cast<uint32_t>(e * levels), 1.f, InCap<InRank>{InRank{rx + i, g}, levels - 1});
+        put(static_cast<uint32_t>(e * kLevels), 1.f, InCap<InRank>{InRank{rx + i, g}, kLevels - 1});
   }
 };
 

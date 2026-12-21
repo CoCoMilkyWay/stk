@@ -97,12 +97,20 @@ void resolve_portfolio(const features::Feature &feature, const std::vector<Portf
       it.ret = f.ret;
       if (!ft->y.has(e.hold))
         it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
+      const bool tm = timed(f.frame, ft->seg);
       for (const FactorHold &h : f.holds)
-        if (h.weighted() && h.expr == e.expr && h.stat && h.stat->find_hold(e.hold))
-          it.stat = std::make_shared<const EvalStat>(*h.stat);
+        if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat; h.weighted() && h.expr == e.expr && st && st->find_hold(e.hold))
+          it.stat = std::make_shared<const EvalStat>(*st);
     }
     out.push_back(std::move(it));
   }
+}
+
+FactorRef PortfolioItem::ref() const {
+  FactorRef o{.expr = e.expr, .frame = frame, .ret = ret};
+  if (const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr)
+    o.at.r[e.hold] = static_cast<int16_t>(hs->row);
+  return o;
 }
 
 std::optional<float> PortfolioItem::cap() const {

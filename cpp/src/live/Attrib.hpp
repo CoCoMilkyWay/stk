@@ -5,11 +5,13 @@
 //   归属的一帧 split (快照 × 各池的账 × 锁仓, 价 = 快照里的券商现价) = 账户 (rebal::now_of) + 各只现价 / 融资占比 + 各处未分配 + 锁仓 + 池外现金:
 //     Board 总览 / 自动归属同读它; 试算的未分配同一式 free_of. 改归属的四样:
 //     对账  实际少于 Σ 池持有 (手动卖 / 外部变动) 从末位池起让, 让出的按卖出价 (扣税费) 全进该池现金; 池内理论多于持有从末位因子起让;
-//           池外未分配在某池的成分里即进该池 (黏性, 不动现金). 读漏一行会把它的归属清掉 (清了回不来), 故两道闸:
+//           池外未分配先补给还在等成交的因子 (due: 今日调仓已下、回写时未成的买入; 按序补进其理论与池持有, 本池现金付成交额 + 税费),
+//           余下在某池的成分里即进该池 (黏性, 不动现金). 读漏一行会把它的归属清掉 (清了回不来), 故两道闸:
 //           快照须齐 (whole) 才对; 一次要清掉 kWipe 只以上的全部归属即先停下, 由人确认 (上层)
 //     回写  执行调仓后本只实际变动 e 股, 分给范围内要买 / 要卖它的因子: 同票一买一卖先内部划转 (min(Σ 买, Σ 卖)),
 //           净额按各自缺口比例分 (整步长向下, 余数依序补给没满的); 多出的买入落池外未分配, 多出的卖出由对账让;
-//           各池随后跟上本池理论 follow: 持有 += 本池 Σ 理论的变动, 现金 −= 变动 × 成交价 (买付税费, 卖回款扣税费全进池)
+//           各池随后跟上本池理论 follow: 持有 += 本池 Σ 理论的变动, 现金 −= 变动 × 成交价 (买付税费, 卖回款扣税费全进池);
+//           买单没成的余量记为要它的因子的 due (上层; 下一次调仓整份换, 隔日作废), 迟到的成交由对账补给它们
 //     认领  自动归属 (页面按范围点, 逐池): 范围内各因子按序认领本池的未分配 — 候选 = 缓冲带内 (未跌出出线) 的, 秩降序; 本因子没持有的才认,
 //           每只至多一个槽位 (每只额 / 现价, 整步长), 满仓即止; 融资部分照常认
 //     划拨  池现金 ⇄ 池外现金 (上层直改池现金)
@@ -35,13 +37,13 @@ inline constexpr double kWhole = 0.003; // 现金 + Σ 持仓市值 与担保资
 inline constexpr size_t kWipe = 3;      // 一次清掉几只以上的全部归属即停下等人确认
 inline constexpr size_t kNoPool = SIZE_MAX;
 
-// 一个池的账 (见文件头; 只读 ⇄ 可改同形): 名 · 持有 · 现金 · 本池各因子的理论持股 (优先级序)
+// 一个池的账 (见文件头; 只读 ⇄ 可改同形): 名 · 持有 · 现金 · 本池各因子的理论持股 / 等成交的买入 (优先级序, 同序)
 template <class B, class C>
 struct PoolOf {
   const std::string *name;
   B *held;
   C *cash;
-  std::vector<B *> theo;
+  std::vector<B *> theo, due;
 };
 using PoolRef = PoolOf<const Bal, const double>;
 using PoolMut = PoolOf<Bal, double>;
@@ -65,11 +67,12 @@ struct Split {
 };
 Split split(const Snapshot &s, std::span<const PoolRef> pools, const std::set<std::string> &lock);
 
-// 对账要让出的: Σ 池持有多于实际 bal 的各只 → 多的股数 (对账前先备好它们的卖出价)
+// 对账要动现金的两样 (对账前先备好它们的价): 让出 sold = Σ 池持有多于实际 bal 的各只 → 多的股数 ⇄ 补成 filled = 池外未分配里有因子在等成交的各只 → 可补的股数
 Bal sold(std::span<const PoolRef> pools, const Bal &bal);
-// 对账 (见文件头): px = sold 各只的卖出价; home(c) = 池外未分配 c 进哪个池 (kNoPool = 不进);
+Bal filled(std::span<const PoolRef> pools, const Bal &bal, const std::set<std::string> &lock);
+// 对账 (见文件头): sell / buy = sold / filled 各只的卖出 / 买入价; home(c) = 池外未分配 c 进哪个池 (kNoPool = 不进);
 //   cleared 给了即交回全部归属被清掉的代码 (原 Σ 池持有 > 0、对后实际 = 0). 改了 → true
-bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<std::string> &lock, const Prices &px, const rule::Fee &fee,
+bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<std::string> &lock, const Prices &sell, const Prices &buy, const rule::Fee &fee,
                const std::function<size_t(const std::string &)> &home, std::vector<std::string> *cleared = nullptr);
 
 // 回写: 范围内的各因子 (theo / tgt 同序) 在 code 上实际变动 e 股

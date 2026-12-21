@@ -50,9 +50,14 @@ void make_portfolio_req(const state::SharedData &data, std::vector<engine::Portf
       it.missing = "标签库未建";
       continue;
     }
+    if (!it.stat && engine::timed(it.frame, t.scope.ft->seg)) {
+      it.missing = "择时口径未 Run: 调仓时刻未定";
+      continue;
+    }
     t.key = it.e.key();
     t.f = it.ref();
     t.hold = it.e.hold;
+    t.m = it.e.m, t.n = it.e.n;
     req.factors.push_back(std::move(t));
   }
   BasketTask b;
@@ -80,8 +85,8 @@ std::string PortfolioRequest::sig() const {
 
 namespace {
 
-// 因子组合账 = 顶端整组那一本 (Probe.hpp FlowP: 与 Run 换手同一核 BookP 的逐行形): 收益 (平仓行) + 流水 (建仓行; 各金额段冲击齐备)
-using PortfolioProbes = engine::Probes<engine::FlowP>;
+// 因子组合账 = 条目的缓冲本那一本 (Probe.hpp BufBookP: 与 Run 调仓缓冲同一核 buf_rows 的逐行形; 因子表 / 实盘调仓名单同一本): 绝对收益 (平仓行) + 流水 (建仓行; 各金额段冲击齐备)
+using PortfolioProbes = engine::Probes<engine::BufBookP>;
 
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
 
@@ -213,6 +218,12 @@ engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::L
     refs.push_back(t->f);
   }
   engine::ForestPass<PortfolioProbes> p(sc, rule::Holds::of({ts.front()->hold}), engine::Roots(*sc.ft, refs));
+  for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
+    engine::BufBookP &q = p.probes(e).at<engine::BufBookP>();
+    const FactorTask &t = *ts[static_cast<size_t>(e)];
+    assert((q.m < 0 || (q.m == t.m && q.bn == t.n)) && "同根的条目须同一缓冲本");
+    q.m = t.m, q.bn = t.n;
+  }
   engine::Job j;
   const engine::Rc rc = engine::eval_job(F, sc, p, j);
   if (engine::aborted(rc))
@@ -228,7 +239,7 @@ engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::L
       b->dates = dates;
       b->amount = t.scope.cost.amount;
       b->keys = {0};
-      static_cast<engine::BookLines &>(*b) = p.probes(e).at<engine::FlowP>().books(hi);
+      static_cast<engine::BookLines &>(*b) = p.probes(e).at<engine::BufBookP>().books(hi);
     }
     if (on_book)
       on_book(static_cast<size_t>(e), std::move(b));

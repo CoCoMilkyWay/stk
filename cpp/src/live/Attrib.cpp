@@ -26,7 +26,15 @@ void add(Bal &b, const std::string &c, int64_t d) {
   else
     b.erase(c);
 }
-PoolRef ref_of(const PoolMut &p) { return {p.name, p.held, p.cash, {p.theo.begin(), p.theo.end()}}; }
+PoolRef ref_of(const PoolMut &p) { return {p.name, p.held, p.cash, {p.theo.begin(), p.theo.end()}, {p.due.begin(), p.due.end()}}; }
+// 各池持有 (池序)
+template <class P>
+std::vector<const Bal *> helds(std::span<const P> pools) {
+  std::vector<const Bal *> o;
+  for (const P &p : pools)
+    o.push_back(p.held);
+  return o;
+}
 
 } // namespace
 
@@ -105,7 +113,20 @@ Bal sold(std::span<const PoolRef> pools, const Bal &bal) {
   return out;
 }
 
-bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<std::string> &lock, const Prices &px, const rule::Fee &f,
+Bal filled(std::span<const PoolRef> pools, const Bal &bal, const std::set<std::string> &lock) {
+  Bal due;
+  for (const PoolRef &p : pools)
+    for (const Bal *d : p.due)
+      for (const auto &[c, n] : *d)
+        add(due, c, n);
+  Bal out;
+  for (const auto &[c, n] : free_of(bal, helds(pools), lock))
+    if (const int64_t x = std::min(n, at(due, c)); x > 0)
+      out[c] = x;
+  return out;
+}
+
+bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<std::string> &lock, const Prices &sell, const Prices &buy, const rule::Fee &f,
                const std::function<size_t(const std::string &)> &home, std::vector<std::string> *cleared) {
   std::vector<PoolRef> ref;
   for (const PoolMut &p : pools)
@@ -115,7 +136,7 @@ bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<st
   for (auto [c, over] : sold(ref, bal)) {
     if (at(bal, c) == 0 && cleared)
       cleared->push_back(c);
-    const double p = px.at(c);
+    const double p = sell.at(c);
     for (auto it = pools.rbegin(); it != pools.rend() && over > 0; ++it)
       if (const int64_t d = std::min(over, at(*it->held, c)); d > 0) {
         const double amount = static_cast<double>(d) * p;
@@ -136,11 +157,19 @@ bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<st
           changed = true;
         }
     }
-  // 进池: 池外未分配在某池的成分里 (黏性, 不动现金)
-  std::vector<const Bal *> held;
-  for (const PoolMut &p : pools)
-    held.push_back(p.held);
-  for (const auto &[c, n] : free_of(bal, held, lock))
+  // 补成: 池外未分配先按序补给等成交的因子 (本池现金付成交额 + 税费)
+  for (auto [c, left] : filled(ref, bal, lock))
+    for (const PoolMut &p : pools)
+      for (size_t j = 0; j < p.theo.size() && left > 0; ++j)
+        if (const int64_t x = std::min(left, at(*p.due[j], c)); x > 0) {
+          const double amount = static_cast<double>(x) * buy.at(c);
+          add(*p.due[j], c, -x), add(*p.theo[j], c, x), add(*p.held, c, x);
+          *p.cash -= amount + fee(amount, kBuy, f);
+          left -= x;
+          changed = true;
+        }
+  // 进池: 余下的池外未分配在某池的成分里 (黏性, 不动现金)
+  for (const auto &[c, n] : free_of(bal, helds(pools), lock))
     if (const size_t k = home(c); k != kNoPool) {
       add(*pools[k].held, c, n);
       changed = true;

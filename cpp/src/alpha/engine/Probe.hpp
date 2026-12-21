@@ -2,8 +2,8 @@
 //   趟级: init(Job)  ⇄ finish(Job)           (收作业上下文; 一趟首块前一次定形/置初值, 末块后好根一次收尾; 常驻 bytes)
 //   块级: open(Ctx)  ⇄ close(Ctx, RootView)  (Ctx 带块上标签 + 逐根评估口径 Mode (含调仓时刻: 持有期几何一律 Ctx::m.at.on 取); 中间夹逐统计行 row(hi, t, r); 暂存 scratch)
 //   产出一律自持: 调用方评前设参数字段, 评完 move 走产出 (无外部落点).
-//   落地三形 (行轴 = 评估期行 Job::rows): LandCellsP<V> (逐格 out) / LinesP (期线 out: Lines 直落, 按日切线程) / BookP (账线 bs: 账集 book_rows → BookSink).
-//   通用六探针: HoldP (逐日 Sum + 三级 + 滚动窗) ⇄ TurnP (逐日账集流水 = BookP 逐日形; 逐行形 FlowP 给组合) / BufP (调仓缓冲) / CoverP / AlphaP / IcPdfP
+//   落地三形 (行轴 = 评估期行 Job::rows): LandCellsP<V> (逐格 out) / LinesP (期线 out: Lines 直落, 按日切线程) / TurnP (账线 bs: 账集 book_rows → BookSink).
+//   通用六探针: HoldP (逐日 Sum + 三级 + 滚动窗) ⇄ TurnP (逐日账集流水) / BufP (调仓缓冲; 逐行一本 BufBookP 给组合) / CoverP / AlphaP / IcPdfP
 //     → 评估探针组 EvalProbes<X...>::fill → EvalStat (作用域与子树 wall 由 Engine.hpp ForestPass::fill 补);
 //   全期 / 分年同一 finish: 逐日 Sum 之和 stat_of ⇄ 逐日流水之和 turn_ann (分年一律 by_year, 只在 years_of 汇成 YearStat).
 #pragma once
@@ -262,43 +262,26 @@ struct LinesP : ProbeBase {
   }
 };
 
-// 落地基类 3: 因子账集 (stat/Book.hpp FactorBooks, 每块每持有期一趟 book_rows) → 账线写端 BookSink (本 = 持有期 hi · kBooks + 本; 流水全部字段, 各金额段冲击齐备);
-//   都已实现 (÷ h̄, 与 Realize 同约). 两形对仗:
-//     逐日 Days (Run / Inspect / Agent): 两端 × 层级全部本; 只记流水 (建仓行即付; 收益由行核出, 不重记) → 逐日 TurnStat (各层级两端均; 全期 / 分年 = 日段之和)
-//     逐行 Rows (组合): 只算顶端整组一本; 收益 (平仓行实现) + 流水 → 账线 books(hi) (Ledger 收益 + 流水)
-enum class BookForm : uint8_t { Days,
-                                Rows };
-template <BookForm F>
-struct BookP : ProbeBase {
-  static constexpr bool kDays = F == BookForm::Days;
+// 落地基类 3: 因子账集 (stat/Book.hpp FactorBooks: 两端 × 层级全部本, 每块每持有期一趟 book_rows) → 账线写端 BookSink (本 = 持有期 hi · kBooks + 本; 流水全部字段, 各金额段冲击齐备);
+//   都已实现 (÷ h̄, 与 Realize 同约); 只记流水 (建仓行即付; 收益由行核出, 不重记) → 逐日 TurnStat (各层级两端均; 全期 / 分年 = 日段之和)
+struct TurnP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedRx; }
   static constexpr bool imp = true;
-  static constexpr int kEnds = kDays ? factor::stat::kEnds : 1, kLevels = kDays ? factor::stat::kLevels : 1; // 逐行形 = 顶端整组
-  static constexpr int kBooks = kEnds * kLevels;
-  static constexpr Bytes bytes(int H) {
-    const double n = static_cast<double>(sizeof(float)) * kBooks * (rule::kFlowFields + !kDays) * H;
-    return kDays ? Bytes{.day = n} : Bytes{.row = n};
-  }
+  static constexpr int kEnds = factor::stat::kEnds, kLevels = factor::stat::kLevels, kBooks = factor::stat::kFactorBooks;
+  static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(float)) * kBooks * rule::kFlowFields * H}; }
   factor::stat::BookSink bs;
   void init(const Job &j) {
-    bs.reset(j.hd().n * kBooks, j.imp(), !kDays, j.seg(), kDays ? j.seg() : 1, j.rows(), [&](int b) { return j.hd().k[b / kBooks]; });
+    bs.reset(j.hd().n * kBooks, j.imp(), false, j.seg(), j.seg(), j.rows(), [&](int b) { return j.hd().k[b / kBooks]; });
   }
   void open(const Ctx &c) { bs.on(c.m.at); }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const st::Span &s = c.b.s;
     for (int hi = 0; hi < c.L.hd.n; ++hi)
-      st::book_rows(c.ex, s, c.m.at.on(c.L.hd.k[hi], s.g), c.L.l[hi], c.L.eo, st::FactorBooks{v.rx, s.A, c.L.l[hi].cap, kEnds, kLevels}, c.b.y.imp,
-                    bs.at(c.b.u0, hi * kBooks, kBooks));
+      st::book_rows(c.ex, s, c.m.at.on(c.L.hd.k[hi], s.g), c.L.l[hi], c.L.eo, st::FactorBooks{v.rx, s.A, c.L.l[hi].cap}, c.b.y.imp, bs.at(c.b.u0, hi * kBooks, kBooks));
   }
-  // 逐行形: 持有期 hi 的账线
-  BookLines books(int hi) const {
-    static_assert(!kDays);
-    return bs.books(hi, 1);
-  }
-  // 逐日形: 持有期 hi 第 [d0, d1) 统计日的流水之和 (各层级的两端均)
+  // 持有期 hi 第 [d0, d1) 统计日的流水之和 (各层级的两端均)
   TurnStat turn(int hi, size_t d0, size_t d1) const {
-    static_assert(kDays);
     TurnStat o;
     for (int b = 0; b < kBooks; ++b)
       for (int f = 0; f < rule::kFlowFields; ++f) {
@@ -311,8 +294,6 @@ struct BookP : ProbeBase {
     return o;
   }
 };
-using TurnP = BookP<BookForm::Days>;
-using FlowP = BookP<BookForm::Rows>;
 
 // 调仓缓冲 (stat/Book.hpp buf_members → buf_rows; 每块每持有期一趟, 全部持仓率行 × 缓冲率档同趟) → BufStat[持有期]: 各本收益和 (按评估口径: 超额 = v − 在仓比例 · mk) + 流水
 //   (都 ÷ h̄) + 日均持仓只数. 成员与实持权沿交接链路径依赖: 块按序来, 本块统计行末前 front 日的成员位按评估期行号带给下块 (= 下块前带, 下块只从统计首行起续算),
@@ -345,6 +326,11 @@ struct BufP : ProbeBase {
     std::fill_n(&held[0][0][0], rule::kHoldCount * R * NB, 0.0);
   }
   void close(const Ctx &c, const RootView &v) {
+    walk(c, v, [](int, int, int, int, double, const rule::TurnFlow &) {});
+  }
+  // 同 close, 每批另交 on(持有期 hi, 块内行 t, 持仓率行 r, 缓冲率档 b, 绝对收益, 流水): 同一 (hi, r, b) 一行恰一次, 跨线程
+  template <class On>
+  void walk(const Ctx &c, const RootView &v, On &&on) {
     namespace st = factor::stat;
     const st::Span &s = c.b.s;
     const size_t A = static_cast<size_t>(s.A);
@@ -383,6 +369,7 @@ struct BufP : ProbeBase {
                      p.ret[r][b] += c.m.r == st::Ret::Abs ? ret : ret - inv * static_cast<double>(lb.mk[t]);
                      p.n[r][b] += n;
                      p.flow[r][b].merge(flow);
+                     on(hi, t, r, b, ret, flow);
                    });
       for (const Acc &p : part)
         for (int r = 0; r < R; ++r)
@@ -414,6 +401,44 @@ struct BufP : ProbeBase {
       std::vector<uint16_t>().swap(n);
     }
   }
+};
+
+// 组合账 = 条目的缓冲本一本 (持仓率行 m × 缓冲率档 bn; 调用方评前设) 的逐行账线: 同 BufP 沿链记账, 只取该本 → 账线写端 BookSink (本 = 持有期 hi):
+//   绝对收益 (平仓行实现) + 流水 (建仓行即付; 各金额段冲击齐备) → books(hi). 块内先按行暂存, 块后按行序落期线 (链跨线程, 期线不并发写)
+struct BufBookP : BufP {
+  int m = -1, bn = -1;
+  static constexpr Bytes bytes(int H) { return {.row = static_cast<double>(sizeof(float)) * (1 + rule::kFlowFields) * H}; }
+  static constexpr Bytes scratch(int H) { return BufP::scratch(H) + Bytes{.row = (static_cast<double>(sizeof(double)) * (1 + rule::kFlowFields) + 1.0) * H}; }
+  factor::stat::BookSink bs;
+  std::vector<double> ret;          // 暂存: [hd][块内行]
+  std::vector<rule::TurnFlow> flow; // 暂存: [hd][块内行]
+  std::vector<uint8_t> hit;         // 暂存: [hd][块内行] 该本在此行开了一批
+  void init(const Job &j) {
+    assert(m >= 0 && m < R && bn >= 0 && bn < NB && "组合账: 缓冲本越界");
+    BufP::init(j);
+    bs.reset(j.hd().n, j.imp(), true, j.seg(), 1, j.rows(), [&](int b) { return j.hd().k[b]; });
+  }
+  void open(const Ctx &c) { bs.on(c.m.at); }
+  void close(const Ctx &c, const RootView &v) {
+    const size_t T = static_cast<size_t>(c.b.s.T), H = static_cast<size_t>(c.L.hd.n);
+    ret.assign(H * T, 0.0), flow.assign(H * T, {}), hit.assign(H * T, 0);
+    walk(c, v, [&](int hi, int t, int r, int b, double x, const rule::TurnFlow &f) {
+      if (r != m || b != bn)
+        return;
+      const size_t i = static_cast<size_t>(hi) * T + static_cast<size_t>(t);
+      assert(!hit[i] && "一本一行一批");
+      ret[i] = x, flow[i] = f, hit[i] = 1;
+    });
+    for (size_t hi = 0; hi < H; ++hi) {
+      auto put = bs.at(c.b.u0, static_cast<int>(hi), 1);
+      for (size_t t = 0; t < T; ++t)
+        if (const size_t i = hi * T + t; hit[i])
+          put(0, static_cast<int>(t), &ret[i], &flow[i]);
+    }
+    if (c.b.last)
+      std::vector<double>().swap(ret), std::vector<rule::TurnFlow>().swap(flow), std::vector<uint8_t>().swap(hit);
+  }
+  BookLines books(int hi) const { return bs.books(hi, 1); }
 };
 
 // 逐行 rIC: 分布 (块内逐行暂存, close 折进 Kll; 末块即释放暂存) + 日内逐时刻 tod (本趟开仓行; 择时那一趟由调用方换成每行一批那一趟的);

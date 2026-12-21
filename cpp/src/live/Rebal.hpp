@@ -2,8 +2,9 @@
 //
 // 名单: output/config/live/lists/<名>.csv, 每行首列一个 6 位代码 (可有 code 表头), 行序即排名 (首行最高); 按修改时间新在前.
 //   只供 Board 看与手动下单 (买了进未分配), 不进试算.
-// 因子 Factor (Board 的 池 › 策略 › 因子 摊平, 按优先级): 资金 share (占总资产) · 满仓只数 cap · 缓冲本此刻的成员 members (无打分 = 空) · 理论持股 theo · 在不在本次范围 on.
-//   因子目标: 范围内且有成员的 = 各成员等权一份 (share × 总资产 / cap, 按参考价取整步长); 否则 = 理论 (不动). 范围另限代码 codes 时只改那些代码.
+// 因子 Factor (Board 的 池 › 策略 › 因子 摊平, 按优先级): 占池 weight (策略份额 / 因子数) · 满仓只数 cap · 缓冲本此刻的成员 members (无打分 = 空) · 理论持股 theo · 在不在本次范围 on · 所在池 pool.
+// 池 Pool (live/Attrib.hpp 池的账): 池现金 cash · 持有 held; 池资金 = Σ 持有 × 现价 + 池现金 (与因子目标同一份行情现价); 买入只花各池自己的钱 (见「买」).
+//   因子目标: 范围内且有成员的 = 各成员等权一份 (池资金 × weight / cap, 按参考价取整步长); 否则 = 理论 (不动). 范围另限代码 codes 时只改那些代码.
 //   未分配 free = 实际 − Σ 理论 (对账后 ≥ 0, 见 live/Attrib.hpp): 调仓不动.
 //   锁仓 Cfg::lock: 整只不进试算 — 不算未分配、不进因子目标 (成员里剔掉, 其槽空着), 不卖 (按目标 / 手拖 / 按比例都不动).
 //   账户目标 want = Σ 因子目标 + 未分配; 单票上限 Cfg::cap (占总资产): 超了按比例削范围内因子的目标 (整步长向下), 记 capped.
@@ -23,7 +24,10 @@
 // 买: 只用现金 (换手不融资: 融资有成本, 杠杆手动融资买入加). 动的各只补到账户目标: 可作担保品买入的 (否则不可买: 不在担保品表 / 担保状态非正常 / 北交所)、
 //   在买的范围内的, 缺口 = (目标 − 卖后持仓) × 参考价; 不足最小单元即不补; 已持有的另须缺口超过偏离带.
 //   偏离带 = kRebalBand (rule/Fee.hpp) × 现总资产: 留仓偏离目标不过它不动 (补仓 / 减仓都守), 建仓 / 清仓不受它限 —— 与回测调仓缓冲本同一条.
-//   补齐率 a: 各缺口 × a 都补得下 (现金买入 + 费用 ≤ 卖后现金 × pct) 的最大 a (二分到 kTol); a × 缺口不足最小单元的那只不补.
+//   池的钱 (与对账 / 回写同口径, live/Attrib.hpp): 预算_池 = (池现金 + 归本池的卖出回款) × pct; 卖单回款先归范围内要减它的因子 (理论 − 目标) 所在的池, 余下从末位池按持有让, 再余下归池外 (不花);
+//     一只的缺口按池分: 范围内各因子在它上的缺口 (目标 − 理论) 所在的池 (都没有缺口按目标分; 都不归池即不补).
+//   补齐率: 各池 a_池 = min(1, 预算_池 / 本池缺口 (含费用)); 一只补 Σ 池 a_池 × 本池那份; 合计另不超卖后账户现金 × pct (超了同比缩);
+//     补的额不足最小单元的那只不补. 总补齐率 = 补的 / 缺口.
 // 卖出还款 (券商行为, 国金实测, 控制不了): 担保品卖出一只有融资负债的票, 回款先自动偿还本只的负债 (负债额 − min(回款, 负债额),
 //   负债股数按额同比减), 余下才进现金. 故混合持仓 (有负债也有自有部分) 只卖自有部分做不到: 卖后剩下的反倒大半成了自有.
 //   实测 5 只中 4 只吻合; 600218 卖 200 股只还了 70 元 (疑为部成), 未核实.
@@ -59,8 +63,6 @@
 #include <vector>
 
 namespace live::rebal {
-
-inline constexpr double kTol = 1e-4; // 补齐率二分精度
 
 using Prices = std::map<std::string, double>; // 代码 → 价
 using Bal = std::map<std::string, int64_t>;   // 代码 → 股
@@ -155,11 +157,17 @@ int64_t snap(const Hold &h, double unit, double x, bool down = false, bool by_ba
 
 // 一个因子 (见文件头)
 struct Factor {
-  double share = 0; // 资金占总资产
-  int cap = 0;      // 满仓只数
+  double weight = 0; // 占池 (策略份额 / 因子数)
+  int cap = 0;       // 满仓只数
   std::optional<std::vector<std::string>> members;
   Bal theo;
   bool on = false;
+  size_t pool = 0; // 所在池 (plan 的 pools 下标)
+};
+// 一个池 (见文件头)
+struct Pool {
+  double cash = 0;
+  Bal held;
 };
 
 // 要买的一只 (动的各只里目标高于卖后持仓的): 不可买 why / 不补 skip / 补的一腿
@@ -180,12 +188,13 @@ struct Sheet {
 
 struct Plan {
   Sheet now, exp;
-  double use = 0, cost = 0, R = 0; // 买入额 / 成本 / 卖出还款
-  double C = 0, X = 0;             // 卖后 现金 / 可用保证金
-  double alpha = 1, save = 0;      // 补齐率 / 抵消
-  int picked = 0, gaps = 0;        // 下了买单的只数 / 补得了的缺口只数
-  std::vector<Bal> tgt;            // [因子] 目标股数
-  Bal free, want;                  // 未分配 / 账户目标 (只列动的)
+  double use = 0, cost = 0, R = 0;  // 买入额 / 成本 / 卖出还款
+  double C = 0, X = 0;              // 卖后 现金 / 可用保证金
+  double alpha = 1, save = 0;       // 总补齐率 / 抵消
+  std::vector<double> budget, fill; // [池] 预算 (池现金 + 归本池的卖出回款) × pct / 补齐率 (含合计的缩)
+  int picked = 0, gaps = 0;         // 下了买单的只数 / 补得了的缺口只数
+  std::vector<Bal> tgt;             // [因子] 目标股数
+  Bal free, want;                   // 未分配 / 账户目标 (只列动的)
   std::set<std::string> capped, frozen;
   std::vector<Hold> holds;
   std::vector<Target> targets;
@@ -194,8 +203,8 @@ struct Plan {
 };
 
 // codes = 范围另限的代码 (选中一只 / 一份未分配); 行情还没覆盖到 (持仓 / 负债 / 范围内因子的成员) → 无
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Factor> &factors,
-                         const std::optional<std::set<std::string>> &codes, const Cfg &cfg);
+std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Pool> &pools,
+                         const std::vector<Factor> &factors, const std::optional<std::set<std::string>> &codes, const Cfg &cfg);
 // 读时的账户 (与试算的「现」栏同一式, 价 = 快照里的券商现价; 可用保证金 = 客户端的): 试算没出时的「现」栏 / 归属的一帧 (live/Attrib.hpp split)
 Sheet now_of(const Snapshot &s);
 // codes 里可作担保品买入的 (行情订阅 / 名单行的买入按钮)

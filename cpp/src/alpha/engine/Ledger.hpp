@@ -1,7 +1,7 @@
 // Ledger — 净值与账核 (Inspect 分层 / Portfolio 因子组合 / 池篮子 / 个股 / 池均线同一份): Load 之上.
 //   逐行批量 → 期线 Lines (factor/stat/Fold.hpp, 经 Realize 直落: 每批资金 1/h̄, 收益在平仓行 Hold::exit 实现 / 成本在建仓行即付; 按 stride 并期).
 //   账 Ledger = 账线 BookLines (收益线 ret + 流水 TurnFlow 各字段线 flow; 净 = 毛 − Fee::cost) + 画像 Profile (只篮子账 / 个股账有).
-//   收益与换手同一核 (factor/stat/Book.hpp 账集 book_rows → 账线写端 BookSink): 因子组合 = 顶端整组 (FactorBooks); 篮子 = 持仓权 Weigh (features/pool/Basket.hpp); 个股 = 自身.
+//   收益与换手同一核 (factor/stat/Book.hpp → 账线写端 BookSink): 因子组合 = 条目的调仓缓冲本 (buf_rows, Probe.hpp BufBookP); 篮子 = 持仓权 Weigh (features/pool/Basket.hpp, book_rows); 个股 = 自身.
 //   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
 #pragma once
 

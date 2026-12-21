@@ -263,7 +263,7 @@ struct FactorRef {
   rule::HoldRows at; // 各持有期的调仓时刻 (评估口径 Mode::at); Inspect 请求里 = 钉住的档 (≥ 0; 择时口径日内 rIC 上手点的)
 };
 // 择时口径 (因子表 / Inspect 的展示口径): CS 因子在日内层各持有期只在日内 rIC 均值最高的时刻调仓 (TS 自身按时序分位择机, 日层一日一行, 都照每行一批);
-//   = 同一作业两趟 (Engine.hpp): 每行一批 → 日内 rIC 定调仓时刻 → 按它再一趟. Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批
+//   = 同一作业两趟 (Engine.hpp): 每行一批 → 日内 rIC 定调仓时刻 → 按它再一趟. Search 打分 / Agent 判优仍按每行一批; 组合账按条目 peak 的调仓时刻 (PortfolioItem::ref)
 inline bool timed(factor::stat::Frame f, int seg) { return f == factor::stat::Frame::Cs && seg > 1; }
 
 // ---- 评估结果 (Run 行 / Inspect 结果同一份) ----
@@ -274,7 +274,7 @@ struct StatScope {
   int days = 0, T = 0, A = 0;
   double cost_top = 0.0; // 冲击封顶 (Config::cost.top, 账集逐格生效)
 };
-// 一个持有期的换手 = stat/Book.hpp 因子账集的流水 (Probe.hpp BookP 逐日形之和): 层级 l (0 = 整组, 1 + j = 尾部 j) 的多空本 = 两端两本的均 (Run / Inspect 同一份 book_rows):
+// 一个持有期的换手 = stat/Book.hpp 因子账集的流水 (Probe.hpp TurnP 逐日之和): 层级 l (0 = 整组, 1 + j = 尾部 j) 的多空本 = 两端两本的均 (Run / Inspect 同一份 book_rows):
 // 两端按 Δw 记两侧成交量; 两侧量 + 不可成交量, 各金额段另各一份模型冲击 (Config::cost.top 封顶, 输入不可用 / 卖不出 = 封顶); 已实现 (÷ h̄, 记建仓日, 与 Realize 同约);
 // 账目 / 年换手由 Book.hpp 的派生量按口径段与 Fee 现算 (整组 lv[0] 落 stat.turn; Inspect 期限结构净线从它算)
 struct TurnStat {

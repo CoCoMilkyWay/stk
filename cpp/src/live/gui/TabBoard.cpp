@@ -692,7 +692,7 @@ void attr_btns(app::LiveHub &hub, const View &v) {
                                                                   : !ok                   ? "还没对上账"
                                                                                           : "";
   const std::string lack = !in     ? "范围内没有因子"
-                           : !paid ? "范围内因子的份额都为 0 (每只额 0): 先给池与策略分份额"
+                           : !paid ? "范围内因子的目标资金都为 0 (每只额 0): 池里还没钱 (持有 + 池现金) 或策略份额为 0"
                            : !able ? "份额不为 0 的因子还没打分 (等实盘因子)"
                                    : "";
   const std::string claim_why = !why.empty() ? why : lack;
@@ -702,7 +702,7 @@ void attr_btns(app::LiveHub &hub, const View &v) {
     hub.attribute(f);
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    kit::tip("范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配%s\n只认缓冲带内 (未跌出出线) 的, 排名靠前的先认; 每只至多一个槽位 (每只额), 满仓即止\n融资部分照常认; 锁仓的不认; 份额为 0 的认不到",
+    kit::tip("范围内的因子按优先级 (左池 › 上策略 › 上因子) 认领本池的未分配%s\n只认缓冲带内 (未跌出出线) 的, 排名靠前的先认; 每只至多一个槽位 (每只额), 满仓即止\n融资部分照常认; 锁仓的不认; 目标资金 (池资金 × 策略份额 / 因子数) 为 0 的认不到",
              claim_why.empty() ? "" : (" (" + claim_why + ")").c_str());
   ImGui::SameLine();
   ImGui::BeginDisabled(!ok || !held);
@@ -778,7 +778,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
       ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered())
-      kit::tip("策略 = 组合 (output/alpha/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的份额为 0, 分了份额才调");
+      kit::tip("策略 = 组合 (output/alpha/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的占池份额为 0, 分了份额才调; 池资金 = 进了池的持有 + 池现金 (派生)");
     attr_btns(hub, v);
     break;
   }
@@ -901,12 +901,6 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
         ImGui::SameLine();
         ImGui::TextDisabled("调仓不动");
       }
-    if (false) {
-      ImGui::SameLine();
-      ImGui::Text("%s", money(hub, static_cast<double>(fr) * v.price(code, hub)).c_str());
-      ImGui::SameLine();
-      ImGui::TextDisabled("调仓不动");
-    }
     if (const live::Snapshot *s = hub.snapshot().get())
       if (const live::Debt *d = s->debts.find(code); d && d->amount > 0) {
         flow(em * 10);
@@ -934,22 +928,21 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     const live::app::Fund::Pool *p = node.pool;
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › %s", p ? "未分配" : "池外未分配");
-    const auto it = v.homes.find(f.id);
-    const std::vector<std::string> none;
-    std::vector<std::string> codes = it == v.homes.end() ? none : it->second;
-    std::ranges::sort(codes, [&](const std::string &a, const std::string &b) {
-      return static_cast<double>(at(v.free, a)) * v.price(a, hub) > static_cast<double>(at(v.free, b)) * v.price(b, hub);
-    });
+    const Bal &free = v.free_in(f.id);
+    std::vector<std::string> codes;
+    for (const auto &[c, n] : free)
+      codes.push_back(c);
+    const auto mv = [&](const std::string &c) { return static_cast<double>(at(free, c)) * v.price(c, hub); };
+    std::ranges::sort(codes, [&](const std::string &a, const std::string &b) { return mv(a) > mv(b); });
     flow(em * 20);
-    ImGui::TextDisabled("%s", p ? "调仓不动: 池里没有因子认领" : "调仓不动: 不在任何池");
+    ImGui::TextDisabled("%s", p ? "调仓不动: 池持有里没被本池因子认领的 (仍算池资金)" : "调仓不动: 不在任何池 (进了池的成分即随对账归池)");
     if (p)
       attr_btns(hub, v);
     for (const std::string &c : codes) {
       flow(em * 14);
       link(hub, st, K::Stock, c, name_text(hub, c));
       ImGui::SameLine();
-      ImGui::TextDisabled("%s%s", money(hub, static_cast<double>(at(v.free, c)) * v.price(c, hub)).c_str(),
-                          v.fin_of(c) > 0 ? " · 融" : "");
+      ImGui::TextDisabled("%s%s", money(hub, mv(c)).c_str(), v.fin_of(c) > 0 ? " · 融" : "");
     }
     if (codes.empty()) {
       flow(em * 8);
@@ -1261,7 +1254,7 @@ void rebal_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   ImGui::TableNextColumn();
   ImGui::TextDisabled("补到目标");
   if (ImGui::IsItemHovered())
-    kit::tip("动的各只补到账户目标 (各因子目标 + 未分配); 现金不够时各缺口同比缩 (补齐率)");
+    kit::tip("动的各只补到账户目标 (各因子目标 + 未分配); 各池只花自己的钱 (池现金 + 归本池的卖出回款), 不够即本池那份同比缩 (补齐率)");
   ImGui::TableNextColumn();
   ImGui::TextDisabled("现金");
   if (ImGui::IsItemHovered())
@@ -1273,7 +1266,7 @@ void rebal_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   if (ImGui::SliderInt("现金买入", &pct, 0, 100, "%d%%"))
     hub.edit_cfg([&](live::rebal::Cfg &c) { c.pct = pct; });
   if (ImGui::IsItemHovered())
-    kit::tip("本次用掉卖后现金的比例; 0 = 只卖");
+    kit::tip("各池本次用掉自己的钱 (池现金 + 归本池的卖出回款) 的比例, 合计另不超卖后账户现金的这个比例; 0 = 只卖");
   ImGui::TableNextColumn();
   const app::PlanView &pv = hub.plan();
   ImGui::BeginDisabled(!pv.plan || !pv.wait.empty() || pv.plan->orders.empty() || hub.busy() || !hub.doubt().empty() || !hub.wipe().empty());
@@ -1328,9 +1321,9 @@ bool wipe_line(app::LiveHub &hub) {
     return true;
   }
   if (const std::string &d = hub.doubt(); !d.empty()) {
-    text_col(kHot, "持仓不齐, 没对账、不调仓: " + d);
+    text_col(kHot, "没对账、不调仓: " + d);
     if (ImGui::IsItemHovered())
-      kit::tip("读漏一行会把它的归属清掉 (清了回不来), 故快照齐了才对账; 点刷新再读一轮");
+      kit::tip("读漏一行会把它的归属清掉 (清了回不来), 故快照齐了才对账; 让出 / 补成要先有价 (卖出回款 / 买入成本进池现金)\n持仓不齐: 点刷新再读一轮; 缺价: 行情到了即自动再对");
     return true;
   }
   return false;
@@ -1368,7 +1361,13 @@ void plan_sheet(app::LiveHub &hub, TabBoardState &st) {
         kit::tip("手动卖的票里有融资负债的, 担保品卖出回款先还本只负债 (券商自动, 每只至多还清): 这部分不进现金, 负债等额减\n卖后现金 / 保证金与账户「调仓后」都已按它算");
         break;
       case 4:
-        kit::tip("各缺口补到的比例: 现金不够时同比缩");
+        if (p.fill.size() == hub.fund().pools.size()) {
+          kit::Card card{.title = "补齐 " + pc(p.alpha)};
+          card.note("各池只花自己的钱 (池现金 + 归本池的卖出回款) × 现金买入比例, 不够即本池那份同比缩; 合计另不超卖后账户现金");
+          for (size_t i = 0; i < p.fill.size(); ++i)
+            card.row(pool_name(st, hub.fund().pools[i].name), pc(p.fill[i]) + " · 预算 " + money(hub, p.budget[i]));
+          card.show();
+        }
         break;
       case 5:
         kit::tip("下了买单的只数 / 补得了的缺口只数");
@@ -2047,7 +2046,7 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
           .row("排名", rank_text(p))
           .show();
   }
-  if (const int64_t fr = at(v.free, code); fr > 0) {
+  if (const int64_t fr = v.free_at(code); fr > 0) {
     gap();
     ImGui::BeginGroup();
     const float h = ImGui::GetTextLineHeight();
@@ -2058,9 +2057,8 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     text_col(gray(), money(hub, static_cast<double>(fr) * v.price(code, hub)));
     ImGui::EndGroup();
     if (ImGui::IsItemHovered()) {
-      const std::string &home = hub.home(code);
       kit::Card{.title = "未分配 " + money(hub, static_cast<double>(fr) * v.price(code, hub)) + " · 调仓不动"}
-          .note(home.empty() ? "不在任何池" : "池里没有因子认领")
+          .note(v.home(code).empty() ? "不在任何池" : "池持有里没被本池因子认领的 (仍算池资金)")
           .show();
     }
   }
@@ -2105,11 +2103,11 @@ void table(const state::SharedData &data, app::LiveHub &hub, TabBoardState &st, 
     }
   }
   const auto lookup = [](const auto &m, const std::string &c) { const auto i = m.find(c); return i == m.end() ? nullptr : i->second; };
-  // 在不在选中的里: 账户 = 全部; 一只 = 只它 (不滤, 只亮); 未分配 = 其中的; 池 / 策略 / 因子 = 其内因子持有 / 要持有的
+  // 在不在选中的里: 账户 = 全部; 一只 = 只它 (不滤, 只亮); 未分配 = 其中的; 池 = 池持有 + 其内因子要持有的; 策略 / 因子 = 其内因子持有 / 要持有的
   const bool sub = fo.kind != K::Account && fo.kind != K::Stock;
   const auto in_focus = [&](const std::string &code) {
-    if (fo.kind == K::Free)
-      return at(v.free, code) > 0 && hub.home(code) == fo.id;
+    if (fo.kind == K::Free || (fo.kind == K::Pool && at(v.free_in(fo.id), code) > 0))
+      return at(v.free_in(fo.id), code) > 0;
     if (fo.kind == K::Lock)
       return hub.in().cfg.lock.contains(code);
     for (size_t k = 0; k < v.fs.size(); ++k)
@@ -2203,8 +2201,14 @@ void table(const state::SharedData &data, app::LiveHub &hub, TabBoardState &st, 
     kit::Card card{.title = name};
     if (const auto i = caps.find(code); i != caps.end())
       card.row("总市值", strf("%.0f 亿", i->second));
-    if (at(v.free, code) > 0)
-      card.row("归宿", hub.home(code).empty() ? std::string("池外") : pool_name(st, hub.home(code)));
+    std::string owner; // 持有它的池 (黏性) + 池外未分配
+    for (const live::app::Fund::Pool &p : hub.fund().pools)
+      if (p.held.contains(code))
+        owner += (owner.empty() ? "" : " · ") + pool_name(st, p.name);
+    if (at(v.free_in(""), code) > 0)
+      owner += owner.empty() ? "池外" : " · 池外";
+    if (!owner.empty())
+      card.row("所属", owner);
     if (const auto i = std::ranges::find(list.codes, code); i != list.codes.end())
       card.row("名单", strf("%s #%td", list.name.c_str(), i - list.codes.begin() + 1));
     if (!rp.tip.empty())

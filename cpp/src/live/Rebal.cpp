@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <numeric>
+#include <ranges>
 #include <set>
 #include <unordered_set>
 
@@ -232,11 +234,12 @@ double margin_delta(const Keyed<Debt> &debts1, const Keyed<Debt> &debts0, const 
   return s;
 }
 
-// 补得了的一个缺口: targets 的下标 / 缺口额 / 最小单元 [元] / 一单最少股数
+// 补得了的一个缺口: targets 的下标 / 缺口额 / 最小单元 [元] / 一单最少股数 / 各池的那份 [池] (和 = 1)
 struct Gap {
   size_t row = 0;
   double need = 0, min = 0;
   int64_t least = 0;
+  std::vector<double> part;
 };
 
 } // namespace
@@ -320,8 +323,9 @@ std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &ter
   return out;
 }
 
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Factor> &factors,
-                         const std::optional<std::set<std::string>> &codes, const Cfg &cfg) {
+std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Pool> &pools,
+                         const std::vector<Factor> &factors, const std::optional<std::set<std::string>> &codes, const Cfg &cfg) {
+  assert(std::ranges::all_of(factors, [&](const Factor &f) { return f.pool < pools.size(); }));
   const auto has = [&](const std::string &c) { return quotes.contains(c); };
   if (!std::ranges::all_of(held(s), [&](const Sec *x) { return has(x->code); }))
     return std::nullopt;
@@ -336,7 +340,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   }
   for (const std::string &c : cfg.lock)
     all.erase(c);
-  if (!std::ranges::all_of(all, has))
+  if (!std::ranges::all_of(all, has) || !std::ranges::all_of(pools, [&](const Pool &p) { return std::ranges::all_of(p.held | std::views::keys, has); }))
     return std::nullopt;
   const Account &account = s.account;
   const Keyed<Position> &positions = s.positions;
@@ -345,6 +349,13 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const double assets = assets_of(s, px);
   const double band = rule::kRebalBand * assets;
   const auto price = [&](const std::string &c) { return quote_at(quotes, c).price; };
+  std::vector<double> money; // [池] 池资金
+  for (const Pool &p : pools) {
+    double v = p.cash;
+    for (const auto &[c, n] : p.held)
+      v += static_cast<double>(n) * price(c);
+    money.push_back(v);
+  }
 
   Plan pl;
   // ---- 因子目标: 范围内且有成员的 = 各成员等权一份, 否则 = 理论 ----
@@ -357,7 +368,7 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
         if (cfg.lock.contains(c))
           continue;
         const int64_t step = rule::kBoardDefs[rule::board_of(c)].lot.step;
-        const double n = f.share * assets / f.cap / ref_of(quote_at(quotes, c), c) / static_cast<double>(step);
+        const double n = money[f.pool] * f.weight / f.cap / ref_of(quote_at(quotes, c), c) / static_cast<double>(step);
         if (const int64_t q = std::llround(n) * step; q > 0)
           m[c] = q;
       }
@@ -469,7 +480,27 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const double X_now = account.avail + pledge(bal0, s.debts, px, terms) - S0;
   pl.X = account.avail + pledge(bal, debts1, px, terms) - margin_delta(debts1, s.debts, terms) - S0 + proceeds - pl.R;
 
-  // ---- 缺口: 动的各只里目标高于卖后持仓的 ----
+  // ---- 池的钱: 卖单回款归池 (见文件头) → 各池预算 ----
+  const size_t P = pools.size();
+  const auto deficit = [&](size_t k, const std::string &c) { return factors[k].on ? std::max<int64_t>(0, at(pl.tgt[k], c) - at(factors[k].theo, c)) : 0; };
+  const auto surplus = [&](size_t k, const std::string &c) { return factors[k].on ? std::max<int64_t>(0, at(factors[k].theo, c) - at(pl.tgt[k], c)) : 0; };
+  std::vector<double> back(P, 0.0);
+  for (const Order &o : sold) {
+    std::vector<int64_t> q(P, 0);
+    int64_t left = o.qty;
+    for (size_t k = 0; k < factors.size() && left > 0; ++k)
+      if (const int64_t x = std::min(left, surplus(k, o.code)); x > 0)
+        q[factors[k].pool] += x, left -= x;
+    for (size_t p = P; p-- > 0 && left > 0;)
+      if (const int64_t x = std::min(left, at(pools[p].held, o.code) - q[p]); x > 0)
+        q[p] += x, left -= x;
+    for (size_t p = 0; p < P; ++p)
+      back[p] += (o.amount - o.slip - o.fee) * static_cast<double>(q[p]) / static_cast<double>(o.qty);
+  }
+  for (size_t p = 0; p < P; ++p)
+    pl.budget.push_back(std::max(0.0, pools[p].cash + back[p]) * cfg.pct / 100);
+
+  // ---- 缺口: 动的各只里目标高于卖后持仓的; 按池分 ----
   std::vector<Gap> gaps;
   for (const auto &[c, w] : pl.want) {
     const int64_t h1 = at(bal, c);
@@ -489,47 +520,67 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
       const double min = static_cast<double>(n) * buy_price(q, cfg.price, n);
       row.held = static_cast<double>(h1) * q.price;
       row.need = static_cast<double>(w - h1) * r;
+      std::vector<double> part(P, 0.0); // 按缺口分, 都没有缺口即按目标分
+      for (size_t k = 0; k < factors.size(); ++k)
+        part[factors[k].pool] += static_cast<double>(deficit(k, c));
+      if (std::ranges::all_of(part, [](double x) { return x == 0; }))
+        for (size_t k = 0; k < factors.size(); ++k)
+          part[factors[k].pool] += factors[k].on ? static_cast<double>(at(pl.tgt[k], c)) : 0.0;
+      const double sum = std::accumulate(part.begin(), part.end(), 0.0);
       if (!in_scope(cfg.buy, row.financeable))
         row.skip = strf("不在买的范围 (%s)", kScopeNames[static_cast<int>(cfg.buy)]);
       else if (h1 > 0 && *row.need <= band)
         row.skip = strf("缺口在偏离带内 (总资产 %g%%)", rule::kRebalBand * 100);
       else if (*row.need < min)
         row.skip = "缺口不足最小单元";
-      else
-        gaps.push_back({pl.targets.size(), *row.need, min, n});
+      else if (sum <= 0)
+        row.skip = "不归任何池的因子 (没有池的钱可花)";
+      else {
+        for (double &x : part)
+          x /= sum;
+        gaps.push_back({pl.targets.size(), *row.need, min, n, std::move(part)});
+      }
     }
     pl.targets.push_back(std::move(row));
   }
-  // ---- 补齐率: 各缺口 × a 都补得下的最大 a ----
-  const double budget = std::max(0.0, pl.C) * cfg.pct / 100;
-  const auto spend = [&](double a) {
-    double v = 0;
-    for (const Gap &g : gaps)
-      if (const double x = a * g.need; x >= g.min)
-        v += x + fee(x, kBuy, cfg.fee);
-    return v;
+  // ---- 补齐率: 各池按自己的预算, 合计另不超卖后账户现金 × pct ----
+  const double rate = 1 + fee(1, kBuy, cfg.fee);
+  std::vector<double> owe(P, 0.0);
+  for (const Gap &g : gaps)
+    for (size_t p = 0; p < P; ++p)
+      owe[p] += g.need * g.part[p] * rate;
+  for (size_t p = 0; p < P; ++p)
+    pl.fill.push_back(owe[p] > pl.budget[p] ? pl.budget[p] / owe[p] : 1.0);
+  const auto wants = [&](const Gap &g) {
+    double a = 0;
+    for (size_t p = 0; p < P; ++p)
+      a += pl.fill[p] * g.part[p];
+    return a * g.need;
   };
-  if (spend(1) > budget) {
-    double lo = 0, hi = 1;
-    while (hi - lo > kTol)
-      (spend((lo + hi) / 2) <= budget ? lo : hi) = (lo + hi) / 2;
-    pl.alpha = lo;
-  }
+  double spend = 0, need = 0;
+  for (const Gap &g : gaps)
+    spend += wants(g) * rate, need += g.need;
+  if (const double cash = std::max(0.0, pl.C) * cfg.pct / 100; spend > cash)
+    for (double &f : pl.fill)
+      f *= cash / spend;
   pl.gaps = static_cast<int>(gaps.size());
   std::vector<Order> bought;
+  double got = 0;
   for (const Gap &g : gaps) {
     Target &row = pl.targets[g.row];
-    row.leg.want = pl.alpha * g.need;
+    row.leg.want = wants(g);
     if (row.leg.want < g.min) {
-      row.leg.skip = strf("现金不够: 补到 %.0f%% 不足最小单元", pl.alpha * 100);
+      row.leg.skip = strf("池的钱不够: 补到 %.0f%% 不足最小单元", row.leg.want / g.need * 100);
       continue;
     }
+    got += row.leg.want;
     const Quote &q = quote_at(quotes, row.code);
     const int64_t n = qty_of(q, cfg.price, row.leg.want, rule::kBoardDefs[rule::board_of(row.code)].lot.step);
     row.leg.order = leg(q, kBuy, n, g.least, buy_price(q, cfg.price, n), *terms.find(row.code), cfg.fee, row.leg.skip);
     if (row.leg.order)
       bought.push_back(*row.leg.order);
   }
+  pl.alpha = need > 0 ? got / need : 1;
   pl.picked = static_cast<int>(bought.size());
 
   double buy_cost = 0;

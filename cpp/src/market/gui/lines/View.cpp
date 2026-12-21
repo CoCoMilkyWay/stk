@@ -666,7 +666,7 @@ LinesRow factor_row(const alpha::engine::PortfolioItem &it, const alpha::app::Po
 LinesRow strat_row(const std::string &name) {
   LinesRow r;
   r.id = "pf_strat";
-  r.en = name, r.cn = "G20 多头";
+  r.en = name, r.cn = "缓冲多头";
   r.tag = r.hover = name;
   return r;
 }

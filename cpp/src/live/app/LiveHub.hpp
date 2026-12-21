@@ -11,7 +11,9 @@
 //     池的账 / 理论持股 / 上次调仓 / 锁仓落 output/live/attrib.json: 新快照齐了即对账 (卖出价 = 当日成交均价 › 快照现价 › 行情现价, 都没有即不对)
 //     (不齐即不对、不调仓; 一次要清掉多只的全部归属即停下等页面确认, 其间不调仓; 锁仓里已不在持仓的随之清掉);
 //     自动归属 / 解除归属由页面点 (按选中的范围; 只此一种算法, 没有逐只的手动处理), 池现金与池外现金页面上划拨,
-//     执行调仓按成交回写 (各池跟上本池理论: 持有 / 现金随成交变); 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上); 池不再有策略即其账作废 (回池外)
+//     执行调仓按成交回写 (各池跟上本池理论: 持有 / 现金随成交变; 买单没成的余量记为因子的 due, 迟到的成交由对账补给它们, 隔日作废);
+//     试算里各池只花自己的钱 (live/Rebal.hpp); 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上); 池不再有策略即其账作废 (回池外);
+//     池成分 / 策略 / 锁仓一变即重对当前快照 (池外未分配进池随之)
 //   锁仓 (页面每行的小锁): 整只退出归属、调仓不动 (出各池的持有与理论持股, 池资金随之少了这份市值); 解锁即回池外未分配 (在某池成分里即随对账进池)
 //   实盘因子: 有策略 (ui.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(因子), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
@@ -137,6 +139,7 @@ struct Fund {
     alpha::engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
     std::string key;                 // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
+    live::rebal::Bal due;                  // 等成交的买入 (今日调仓已下、回写时未成; 迟到的成交对账补给它, 见 live/Attrib.hpp)
     std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
     double in() const { return e.in(); }   // 进线: 池内前 in
     double out() const { return e.out(); } // 出线: 池内前 out
@@ -167,6 +170,7 @@ struct Fund {
     }
   };
   std::vector<Pool> pools;
+  base::Ymd due_on = 0; // 各因子 due 记于哪天 (隔日作废)
   double idle() const { // 池外 (池外未分配 + 锁仓 + 池外现金) 占总资产
     double x = 1;
     for (const Pool &p : pools)
@@ -201,10 +205,10 @@ template <class F, class P>
 std::vector<P> books_of(F &f) {
   std::vector<P> o;
   for (auto &p : f.pools) {
-    P &b = o.emplace_back(P{&p.name, &p.held, &p.cash, {}});
+    P &b = o.emplace_back(P{&p.name, &p.held, &p.cash, {}, {}});
     for (auto &s : p.strats)
       for (auto &a : s.facs)
-        b.theo.push_back(&a.theo);
+        b.theo.push_back(&a.theo), b.due.push_back(&a.due);
   }
   return o;
 }
@@ -419,7 +423,7 @@ private:
   std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                                        // 看过的快照 / 待确认的清掉据的那份
   std::string doubt_;
   std::vector<std::string> wipe_;
-  void reconcile(const std::shared_ptr<const live::Snapshot> &s, bool force); // 按快照 s 对账 (force = 确认过, 清多少都对)
+  bool reconcile(const std::shared_ptr<const live::Snapshot> &s, bool force); // 按快照 s 对账 (force = 确认过, 清多少都对); 缺价没对 → false
   void edit_fund(const std::function<void(Fund &)> &f);                       // 改资金 (随即落盘)
   void rebuild();                                                             // 按策略序重读组合文件, 份额与理论持股按名 / 键沿用
   void save_ui() const;
