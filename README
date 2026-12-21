@@ -281,7 +281,7 @@ stk/
 │   │   │   │   ├── Row.hpp                             # 🧮 当日行布局 fund::Row (一处定义): fund::Stream 按 Row::<口> 写, 节点 node::Fund 继承它即输出口
 │   │   │   │   ├── Data.hpp / State.hpp                # 🧮 面板的内部件 (只给 fund/*.cpp): 轴 / 网格 / 列表 / 事件链 / 派生项 / 源扫描两件 ⇄ per-A 日频状态机 State (Stream 逐日 ⇄ build_hist 全史同一份)
 │   │   │   │   └── Scan.cpp / Hist.cpp / Market.cpp    # 🧮 源扫描 (静态档案 + 网格表 + 事件表一次 Scan) / 资产态 + 估值史 build_hist / 行情派生 build_market; Panel.cpp = build / 切片 / Stream
-│   │   │   ├── node/<分类>/                              # 🧮 两档共用节点类 (只许 class + helper 宏, 不许 NODE_ / FIELDS_); stat/ = 节点统计件: 日频长窗 DayWin (窗口集 + 成窗判据 + 增量 / 回扫两种走法) · 收益幂和 RetMoments · 大小单分桶阈值 SizeThresholds (前 N 日 Kll 分位)
+│   │   │   ├── node/<分类>/                            # 🧮 两档共用节点类 (只许 class + helper 宏, 不许 NODE_ / FIELDS_); stat/ = 节点统计件: 日频长窗 DayWin (窗口集 + 成窗判据 + 增量 / 回扫两种走法) · 收益幂和 RetMoments · 大小单分桶阈值 SizeThresholds (前 N 日 Kll 分位)
 │   │   │   ├── store/                                  # 🧮 特征存储
 │   │   │   │   ├── Request.hpp                         # 🧮 读请求 (GUI 各读端共用: Features 分析 / OrderFlow / 因子引擎 / K 线): 主库 × 日轴 × A 轴 × 行映射 × 列 (ReadSpec)
 │   │   │   │   │                                       #    · → ReadScope (主库 + 各列所在库, 跨库跨档一视同仁) + ReadPlan → SegPlan → store::Plane; A 轴 = 主库轴, 日轴 = 主库日 / 库集并集
@@ -324,12 +324,12 @@ stk/
 │   │   │   │   │                                       #    Order.hpp (订单 / 价位结构; 节流盘口 quote_price / quote_amount; 写出口 TickData = Lob 档的源, 与 bar/Bar1mDay.hpp 对仗; LobFeature::ord_* 解码) /
 │   │   │   │   │                                       #    Replay.hpp (逐笔重放工作区 lob::book::Replay = 解码器 + 订单簿 + 盘口写出口; 回测 Lob 管线 / OrderFlow 秒序列 / Agent view_book / 成本样本同一份: replay(帧, upto 结算早于本笔的时刻, took 本笔进簿后)) /
 │   │   │   │   │                                       #    README.md 撮合反推与各市场行情口径笔记
-│   │   │   │   └── node/ts/<分类>/                       # 🧮 Lob 档节点: 节点类 + NODE_ / FIELDS_ 宏
+│   │   │   │   └── node/ts/<分类>/                     # 🧮 Lob 档节点: 节点类 + NODE_ / FIELDS_ 宏
 │   │   │   ├── bar/                                    # 🧮 Bar 档 (namespace features::bar; 与 lob/ 逐件对仗): 单资产核 Core + 计算图 Graph + 节点 node/; 源 = bar1m 日分片 Bar1mDay
 │   │   │   │   ├── Core.hpp                            # 🧮 bar::Core: bar1m 分钟 K → L_1min (分钟 K → 分钟 ResamplerBar2Min, 与 lob::ResamplerTick2Min 同构) + 分钟箱层 + L_1day 收盘行 + 标签; 组内逐分钟推进核 feed (回测整日 / 实盘 [已推进, 此刻) 同一份)
 │   │   │   │   ├── Graph.hpp                           # 🧮 Bar 档计算图 DAG (与 lob/Graph.hpp 对仗)
 │   │   │   │   ├── Bar1mDay.hpp                        # 🧮 bar1m 日分片 → 稠密 [A][255] 分钟 K (Bar 档的源, 与 lob/book/Order.hpp TickData 对仗); 两源同一写法 reset → put(a, stamp_row(时间戳), bar) (bar1m 分片 ⇄ 实盘新浪当日)
-│   │   │   │   └── node/{ts,cs}/<分类>/                  # 🧮 Bar 档节点: ts 同 Lob; cs = 截面列 (只有 FIELDS_ 行)
+│   │   │   │   └── node/{ts,cs}/<分类>/                # 🧮 Bar 档节点: ts 同 Lob; cs = 截面列 (只有 FIELDS_ 行)
 │   │   │   ├── compute/                                # 🧮 特征计算管线 (两档同一骨架 pipeline<T>, 档只写源 TierFeed<T>); 段间只经 store::Store 的日窗握手; 服务 / 界面在 features/{app,gui}
 │   │   │   │   ├── Pipeline.hpp                        # 🧮 管线骨架 pipeline<T>: 两档同一份, 档只写源 TierFeed<T> (compute/Feed{Lob,Bar}.cpp)
 │   │   │   │   ├── Layout.hpp                          # 🧮 核布局 compute::Layout: 机器拓扑 + 按档的预取 / 截面 / 落盘核数 → 各角色的物理核
@@ -436,7 +436,6 @@ stk/
 │   │   │       ├── TaskLive.hpp                        # 🖥️ Live 任务主界面: Board / Client (未连接时两页同一个连接面板); 每帧中枢 update (取快照 + 该拉了即拉) + factors (实盘因子)、交账户中枢快照 (持仓 / 成交 / 负债 / 信用账户同一轮); Board 可见另 tick
 │   │   │       ├── TabBoard.hpp                        # 🖥️ 持仓 · 调仓页: 数据 (刷新 / 定时 / 两样拉取同形的按钮 + 拉于) / 下单 / 调仓 (卖 / 买两行同形 列对齐: 方式 (卖 手拖 / 按比例 / 卖超配, 买恒等权补齐) · 部分 (自有 / 融资) · 范围 (全部 / 融资标的 / 非融资标的) · 比例 (卖出总 bar 三段分色: 可拖 | T+1 未解禁 | 没有仓位; 与各只卖出滑杆双向同步 ⇄ 行使比例); 试算表) / 因子 (选组合 · 缓冲本 持仓率 M × 缓冲率 N · 满仓 / 入场线内只数 · 状态; 持仓表末各组合一列池内分位, 可排序; 名单来源「因子」) / 账户 现 · 调仓后 · 变动% (好红坏绿, 超 ±1000% 截写) + 现金还款一行 (已清仓仍负债 只数 · 合计 · 还款比例 bar (100% = 全部还清) · 按钮, 欠款少的先还, 先确认); 各表随栏宽收格距贴合 + 持仓表 (表头排序; 仓位 / 市值字色按截面仓位轻重由灰淡到亮; 行内闪电下单, 买卖镜像的按钮即滑点色块; 卖出滑杆; 调仓名单并入: 名单里未持有的列在表末, 金额列 现金买,融资买/卖 W 买红卖绿; 合计行窄写不撑列, 当日净资产收益率落在当日% 列) + 进度行 (刷新 / 事务的段栈逐段用时) + 日志 + 右栏行情图
 │   │   │       ├── board/                              # 🖥️ 持仓页的件 (一页多件): Common 内部件 (色 / 成文小件 / 资金视图 View) + Overview (仓位总览) / Select (选中) / Groups (控件分组) / Table (持仓表 + 日志 + 行情图)
-│   │   │       ├── TabBoard.html                       # 🖥️ 持仓 · 调仓页的交互原型 (虚拟数据, 浏览器直开)
 │   │   │       └── TabClient.hpp                       # 🖥️ 客户端窗口复现页: 经 live::Mirror 后台收 gdiwatch 推流与窗口树变化, 实时渲染窗口树 + GDI 绘制层 (色块 / 文字) + 标准控件子项; 检查器 / 鼠键透传 (默认关); 有事务在跑即停拉、停透传
 │   │   ├── market/                                     # ④ 行情: quote (价格库 + 当日两路 A 股 ⇄ 外盘 + 账户 / 外盘两类) · cta (单资产 band 分层择时)
 │   │   │   ├── quote/                                  # 📈 行情: Market 各页 / Live 持仓页 / Data Sync 页共用; 子目录序 (下 → 上): 根 (槽代数 / 时段 / 公共类型 / 派生两类 / 落盘段 / 篮子合成核) → 当日两路 route → 历史价格库 lib
@@ -721,28 +720,28 @@ stk/
     │   ├── alpha/ui.json                               #    页顶条评估年数 + 因子表过滤条件
     │   ├── market/{watch,foreign_watch,ui}.json        #    全局自选 (行 id, 文件序 = 自选序) · 外盘自选 (只记成员, 显示照品种表序) · NAV / FLOW 选中行 + 所属组合
     │   ├── agent/{keys,ui}.json                        #    后端 key · Mine / Config 页选项
-    │   └── live/{lists/<名>.csv,ui.json,.sudo_pass}     #    调仓名单 (每行首列 6 位代码, 行序即排名) · 页面选项 (隐私 / 单票上限) · 放开 ptrace 读客户端内存的 sudo 密码
+    │   └── live/{lists/<名>.csv,ui.json,.sudo_pass}    #    调仓名单 (每行首列 6 位代码, 行序即排名) · 页面选项 (隐私 / 单票上限) · 放开 ptrace 读客户端内存的 sudo 密码
     ├── data/                                           # ① 数据: 外部源原样 + 编码
     │   ├── orders/YYYY/MM/YYYYMMDD.bin                 #    L2 逐笔: 一天全市场一个文件, 每资产一 zstd 帧 + 账目 + 尾部目录
     │   ├── fundamental/                                #    日频基本面 (BigQuant / Tushare / 巨潮)
-    │   │   ├── YYYY-MM/<表>.parquet                     #    月度分片 (每表一文件; 0 行月也落 = 拉过)
-    │   │   ├── YYYY-MM/<日表>/YYYY-MM-DD.parquet         #    日分片 (bar1m: Bar 档 TS 输入, 不复权)
-    │   │   ├── {_meta,_audit}/<表>.{parquet,json}       #    Static / Snapshot 单文件整刷 · 核对账本 (每月留最近一次, 分片重写即作废)
+    │   │   ├── YYYY-MM/<表>.parquet                    #    月度分片 (每表一文件; 0 行月也落 = 拉过)
+    │   │   ├── YYYY-MM/<日表>/YYYY-MM-DD.parquet       #    日分片 (bar1m: Bar 档 TS 输入, 不复权)
+    │   │   ├── {_meta,_audit}/<表>.{parquet,json}      #    Static / Snapshot 单文件整刷 · 核对账本 (每月留最近一次, 分片重写即作废)
     │   │   └── asset_axis.json                         #    A 轴码表, 只增不删
     │   ├── quote/{live,YYYYMMDD}.bin                   #    新浪 A 股分钟 K: 当日缓存 (只存行情日一天) · 往日归档 (价格库补段的新浪段, 基本面盖住即删)
     │   ├── quote/ip_pool.json                          #    代理 IP 池运行态 (重启沿用未到期的 IP)
-    │   ├── foreign/{<级>/<码>,seen}.bin                  #    新浪外盘各级 K (只并不删: 外盘唯一的历史) · 各 (品种, 级) 末次取到的根与时刻
+    │   ├── foreign/{<级>/<码>,seen}.bin                #    新浪外盘各级 K (只并不删: 外盘唯一的历史) · 各 (品种, 级) 末次取到的根与时刻
     │   └── doc/                                        #    研报资料 (符号链接到仓库外): resources-{raw,proc,tag} 原始 / 加工 / 标注 · checked.md 建库研报清单
     ├── features/<pool>/<tier>/                         # ② 特征库 (Float16; tier = bar / lob)
     │   ├── {lib.json,snapshot.bin}                     #    清单 (档 / A 轴 / 日期轴 / 轴外资产; 无 = 未建库) · 续算快照 (库跑完才落)
     │   └── YYYY/MM/DD/features_L_*.bin                 #    日文件, 一层一个: 头 + 列目录 + 逐列载荷 [T×A]
     ├── alpha/                                          # ③ 因子
     │   ├── cost.json                                   #    成本模型 (Alpha → Cost 训练; 内容见 alpha/cost/Model.hpp)
-    │   ├── factors/<层>/*.json                          #    因子基 (全局, 一因子一文件, 可手写; <层> = 基频 min / 5min … day); 格式见 alpha/engine/File.hpp
-    │   ├── weights/<pool>/<层>/*.json                   #    权重 (与基同名, 程序写): 基在该池各持有期的搜参结果与评估; 对不上基即删
+    │   ├── factors/<层>/*.json                         #    因子基 (全局, 一因子一文件, 可手写; <层> = 基频 min / 5min … day); 格式见 alpha/engine/File.hpp
+    │   ├── weights/<pool>/<层>/*.json                  #    权重 (与基同名, 程序写): 基在该池各持有期的搜参结果与评估; 对不上基即删
     │   └── portfolios/<name>.json                      #    ④ 因子组合: {"factors": [{pool, level, file, expr (含方向), hold}]}, 条目 = 该池权重文件里一档的权重
     ├── agent/<main|test>/                              # ③ 旁路: 与 alpha/ 同形的候选 (test = 自检会话, 不入库)
-    │   ├── sessions/<pool>/<层>/<持有期>/                  #    会话作用域
+    │   ├── sessions/<pool>/<层>/<持有期>/              #    会话作用域
     │   │   ├── {factors,weights}/*.json                #    候选基 · 本作用域权重; 提交且达门槛 → alpha/factors/<层>/ · alpha/weights/<pool>/<层>/
     │   │   └── chat/<stamp>/                           #    一段会话: {system,log,report}.md · session.json 存档 (载入 / 回退照它) · brief.json 载入菜单的一行
     │   └── notes/{feature,tool,insight,issue}.jsonl    #    全局记录, 一类一个文件
@@ -757,11 +756,11 @@ stk/
         │   └── cache/                                  #    随库派生, 库全量重算 / 删库即清
         │       ├── features.json                       #    特征表预览
         │       ├── price/                              #    价格库 PriceLib (单元: 头与段互相才读得懂): {head,hand}.bin 日脊 · 篮子交接 + {stock,basket}/{b,d}<日>.bin (块库: 64 日一块 · 单日段)
-        │       └── ledger/<指纹|basket>.bin              #    账线缓存 PortfolioService: 因子组合账 (落因子池 Bar 库) · 篮子 + 个股账 (落 all.bar)
+        │       └── ledger/<指纹|basket>.bin            #    账线缓存 PortfolioService: 因子组合账 (落因子池 Bar 库) · 篮子 + 个股账 (落 all.bar)
         ├── alpha/                                      # ③
         │   ├── operators.json                          #    算子表快照 (对拍 + 耗时), 与当前 OpTable 不符则重算
         │   ├── cost/YYYYMMDD.bin                       #    成本模型的盘口样本 (一日一件; 不在所选日 / 头不符即删或重采)
-        │   └── weights/<pool>/<层>/                     #    search/<因子>.log Search 日志 (每次覆盖)
+        │   └── weights/<pool>/<层>/                    #    search/<因子>.log Search 日志 (每次覆盖)
         ├── agent/                                      # ③ 旁路
         │   ├── {remote.json,tools/}                    #    本机 MCP 地址 (程序开着才有; py/agent/cli.py 读) · 工具输出样例 (Mine → 样例)
         │   └── <main|test>/sessions/…/search/          #    Search 日志 (同 alpha/weights/…/search/, 作用域多一级 <持有期>)
