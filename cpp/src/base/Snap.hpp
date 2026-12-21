@@ -6,8 +6,8 @@
 //   ar(x)       平凡可拷贝 (标量 / 定长数组 / std::array / 环形缓冲): 原样字节. 记录定长, 堆上状态先折成定长再列
 //   Ar::kLoad   读向标记: 只在一个方向做的事 (写前归一化 / 读后派生) 按它分支
 //   ar.raw(p, n) 整块字节 (变长序列 items 走它)
-//   两种载体: 内存 Save ⇄ Load (价格库头) / 文件 FileSave ⇄ FileLoad (一件一记录, 带尾标, 经 base/TmpFile.hpp 原子换上: 价格库交接 / 账线缓存 / 成本样本; 见下)
-//   出错策略: 只 assert (读越界 = 记录与清单不符).
+//   两种载体: 内存 Save ⇄ Load / CheckedLoad (价格库头) / 文件 FileSave ⇄ FileLoad (一件一记录, 带尾标, 经 base/TmpFile.hpp 原子换上: 价格库交接 / 账线缓存 / 成本样本; 见下)
+//   出错策略: 只 assert (读越界 = 记录与清单不符); 唯 CheckedLoad 抛 (盘上读回的字节, 由 disk::load 按布局表处置).
 // =============================================================================
 
 #include "base/TmpFile.hpp"
@@ -19,6 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <span>
+#include <stdexcept>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -45,10 +46,12 @@ private:
   std::vector<std::byte> &out_;
 };
 
-class Load {
+// 内存读向: kTrust = 自家的记录 (短于清单 → 断言) ⇄ 盘上读回的字节 (短于清单 → 抛, 在 disk::load 的 apply 里用)
+template <bool kTrust>
+class LoadOf {
 public:
   static constexpr bool kLoad = true;
-  explicit Load(std::span<const std::byte> in) : p_(in.data()), end_(in.data() + in.size()) {}
+  explicit LoadOf(std::span<const std::byte> in) : p_(in.data()), end_(in.data() + in.size()) {}
 
   template <class T>
   void operator()(T &x) {
@@ -56,7 +59,10 @@ public:
     raw(&x, sizeof(T));
   }
   void raw(void *dst, size_t n) {
-    assert(static_cast<size_t>(end_ - p_) >= n && "快照记录短于成员清单");
+    if constexpr (kTrust)
+      assert(static_cast<size_t>(end_ - p_) >= n && "快照记录短于成员清单");
+    else if (static_cast<size_t>(end_ - p_) < n)
+      throw std::runtime_error("快照记录短于成员清单");
     if (n > 0)
       std::memcpy(dst, p_, n);
     p_ += n;
@@ -67,6 +73,8 @@ public:
 private:
   const std::byte *p_, *end_;
 };
+using Load = LoadOf<true>;
+using CheckedLoad = LoadOf<false>;
 
 // 文件档 (一件一个记录; 大块不经内存整份中转; 与 Save / Load 同一组动词). 件 = 记录 + 尾标 Tail (magic + 记录字节数):
 //   原子: 记录 → 尾标 → TmpFile::done (没 done 即弃 tmp; 进程被杀 / 掉电只会见到旧件或新件, 不会见到半份)

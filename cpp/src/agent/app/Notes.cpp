@@ -1,7 +1,7 @@
 // Notes — 见头文件
 #include "agent/app/Notes.hpp"
 #include "agent/app/Text.hpp"
-#include "disk/Json.hpp"
+#include "disk/Disk.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -56,7 +56,7 @@ void Notes::load(bool test) {
   for (const NoteKind k : kVals<NoteKind>) {
     std::vector<Note> &v = notes_[k];
     v.clear();
-    if (!disk::load(disk::AgentNoteFile, note_key(test, k), [&](const std::string &text) { // 读不回 (坏行 / 缺标题 / 栏不是字串 / 编号不合) → 已删, 该类无记录
+    if (!disk::load(disk::AgentNoteFile, note_key(test, k), [&](const std::string &text) { // 读不回 (坏行 / 缺标题 / 栏不是字串 / 编号不合) → 停下 (Halt: 记录重建不回)
           std::istringstream f(text);
           for (std::string line; std::getline(f, line);) {
             if (line.empty())

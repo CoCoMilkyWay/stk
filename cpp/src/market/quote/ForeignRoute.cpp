@@ -117,6 +117,7 @@ struct FileRec {
   uint32_t magic, n;
 };
 static_assert(std::is_trivially_copyable_v<LevelBar>);
+static_assert(sizeof(LevelBar) == 20, "外盘 K 盘上一根定宽: 改根布局须换 kMagic (旧件读不回即停下, disk::ForeignK = Halt)");
 
 disk::Key key_of(size_t k, Lvl l) { return {.level = kLevelName[l], .name = kForeignDefs[k].code}; }
 
@@ -134,15 +135,14 @@ std::string blob_of(const KLine &q) {
     s += bytes_of(*b);
   return s;
 }
-// 读回: 基段 + 追加段并好 (只在内存); compact = 须整份重写: 追加段长过 max(基段 / 8, 一块) / 末根写到一半 (再追加会错位); 别的格式 / 短于基段 → 空
+// 读回: 基段 + 追加段并好 (只在内存); compact = 须整份重写: 追加段长过 max(基段 / 8, 一块) / 末根写到一半 (再追加会错位); 别的格式 / 短于基段 → 抛 (读不回)
 KLine kline_of(const std::string &blob, bool &compact) {
   compact = false;
-  if (blob.size() < sizeof(FileRec))
-    return {};
+  disk::need(blob.size() >= sizeof(FileRec), "外盘 K: 短于头");
   const FileRec h = base::load<FileRec>(blob, 0);
   const size_t body = blob.size() - sizeof(FileRec), n = body / sizeof(LevelBar);
-  if (h.magic != kMagic || n < h.n) // 短于基段 = 坏件
-    return {};
+  disk::need(h.magic == kMagic, "外盘 K: 别的格式 (magic 不符)");
+  disk::need(n >= h.n, "外盘 K: 短于基段");
   std::vector<LevelBar> all(n);
   std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LevelBar));
   std::span<LevelBar> tail = std::span(all).subspan(h.n);
@@ -470,11 +470,12 @@ void ForeignRoute::load() {
       std::string blob;
       bool compact = false;
       KLine &q = k_[k][static_cast<size_t>(l)];
-      if (!disk::load(disk::ForeignK, key, [&](const std::string &text) { // 别的格式 → 已删, 当作没有
+      if (!disk::load(disk::ForeignK, key, [&](const std::string &text) { // 读不回 → 停下 (外盘唯一的历史)
             q = kline_of(text, compact);
             blob = text;
-            return !q.empty();
-          }))
+            return true;
+          }) ||
+          q.empty())
         continue;
       changed_[k][static_cast<size_t>(l)] = dirty_ = true, low_ = std::min(low_, q.first());
       if (compact) {

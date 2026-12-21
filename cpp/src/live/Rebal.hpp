@@ -226,6 +226,6 @@ nlohmann::json to_json(const Plan &p);
 nlohmann::json to_json(const Cfg &c);
 
 std::vector<std::string> lists();                            // 名单名, 新在前
-std::vector<std::string> read_list(const std::string &name); // 名单 → 代码 (去重保序); 不在 / 读不回 (非 6 位代码: 已删) → Fail
+std::vector<std::string> read_list(const std::string &name); // 名单 → 代码 (去重保序); 不在 / 读不回 (非 6 位代码: 报错, 不动) → Fail
 
 } // namespace live::rebal

@@ -650,7 +650,7 @@ constexpr std::string_view kJsonOnly =
 
 const std::string &key(Backend b) {
   static const Per<Backend, std::string> keys = [] {
-    using Keys = std::map<std::string, std::string>; // output/config/agent/keys.json = {后端 id: 密钥}; 无件 / 读不回即按占位生成一份
+    using Keys = std::map<std::string, std::string>; // output/config/agent/keys.json = {后端 id: 密钥} (人填); 无件即按占位生成一份, 读不回只报不动
     Keys f;
     for (const BackendDef &d : kBackends)
       f[d.id] = d.fake;

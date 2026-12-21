@@ -44,7 +44,7 @@ void put_day(const market::quote::Day &d, size_t a, features::bar::Bar1mDay &src
 
 // 池名 → 其 Bar 库 (公告板的键); 不在池表 → 空
 std::optional<features::LibId> bar_lib(const std::string &name) {
-  if (std::ranges::none_of(features::store::feature_pools(), [&](const features::store::PoolDef &d) { return d.name == name; }))
+  if (!features::store::has_pool(name))
     return std::nullopt;
   return features::lib_id(features::store::pool_id(name), features::TierId::Bar);
 }

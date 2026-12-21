@@ -30,7 +30,8 @@ struct TrialRes final : Res {
   void redo() override;                                          // 候选的结局变了 (备料 / 收尾 / 作废 / 复原): 模式 · 做成与否 · 版式 · 一行 · 折叠 (达门槛与否 + 最佳一行) · 账本作用
   bool abort() override;
   nlohmann::ordered_json save() const override;
-  static ResPtr load(const Call &c, const nlohmann::ordered_json &j, Seat &s); // 候选的结局取候选台此刻的
+  static ResPtr load(const Call &c, const nlohmann::ordered_json &j);
+  void bind(Seat &s) override; // 候选的结局取候选台此刻的
   void draw() const override;
 };
 

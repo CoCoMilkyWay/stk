@@ -2,6 +2,7 @@
 #include "agent/app/tools/ask_human/AskHuman.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/tools/Feed.hpp"
+#include "disk/Disk.hpp" // need
 
 #include <cassert>
 
@@ -60,11 +61,14 @@ void AskRes::redo() {
 
 json AskRes::save() const { return {{"picks", asked.picks}, {"note", asked.note}}; }
 
-ResPtr AskRes::load(const Call &c, const json &j, Seat &) {
+ResPtr AskRes::load(const Call &c, const json &j) {
   auto q = std::make_shared<AskRes>(questions_of(c));
   j.at("picks").get_to(q->asked.picks);
   j.at("note").get_to(q->asked.note);
-  assert(q->asked.picks.size() == q->asked.qs.size());
+  const Asked &a = q->asked;
+  disk::need(a.picks.size() == a.qs.size(), "存档: 问卷作答题数不符");
+  for (size_t i = 0; i < a.qs.size(); ++i)
+    disk::need(a.picks[i].on.size() == a.qs[i].opt.size(), "存档: 问卷作答选项数不符");
   return q;
 }
 

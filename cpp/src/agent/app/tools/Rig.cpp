@@ -3,6 +3,7 @@
 #include "agent/app/Config.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/tools/All.hpp" // IWYU pragma: keep (kSpecs 经 AGENT_TOOLS 展开探各结果类型的 load)
+#include "disk/Disk.hpp"           // need
 
 #include <cassert>
 #include <utility>
@@ -79,7 +80,7 @@ std::set<std::string> staged_of(Steps ss) {
 namespace {
 
 using OpenFn = Prep (*)(const Call &, Seat &);
-using RestoreFn = ResPtr (*)(const Call &, const json &, Seat &);
+using RestoreFn = ResPtr (*)(const Call &, const json &);
 
 // Sync / Human: 当场交出 (Human 交的是问卷)
 template <SyncSig *F>
@@ -105,7 +106,7 @@ constexpr OpenFn open_of() {
 
 template <class R>
 constexpr RestoreFn restore_of() {
-  if constexpr (requires(const Call &c, const json &j, Seat &s) { R::load(c, j, s); })
+  if constexpr (requires(const Call &c, const json &j) { R::load(c, j); })
     return &R::load;
   else
     return nullptr;
@@ -284,14 +285,21 @@ void Rig::abort_act() {
   flush();
 }
 
-void Rig::restore(const json &saved, Seat &s) {
-  assert(saved.size() == timeline.size());
+void load_results(const json &saved, std::vector<Step> &timeline) {
+  disk::need(saved.size() == timeline.size(), "存档: 时间线步数不符");
   for (size_t i = 0; i < timeline.size(); ++i)
     if (std::optional<Act> &a = timeline[i].act; a && saved[i].at("act").contains("res")) {
       const RestoreFn fn = kSpecs[a->call.tool].restore;
-      assert(fn && "存了结果的工具须给 load");
-      a->out.res = fn(a->call, saved[i].at("act").at("res"), s);
-      a->out.res->redo();
+      disk::need(fn != nullptr, "存档: 工具不存结果却存了");
+      a->out.res = fn(a->call, saved[i].at("act").at("res"));
+    }
+}
+
+void Rig::restore(Seat &s) {
+  for (Step &sp : timeline)
+    if (sp.act && sp.act->out.res) {
+      sp.act->out.res->bind(s);
+      sp.act->out.res->redo();
     }
 }
 

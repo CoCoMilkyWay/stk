@@ -40,7 +40,7 @@ namespace data::orders {
 //   DayWriter::put(asset_id, FrameEncoder, View) → Ref     DayReader::get(Ref, FrameDecoder) → View     一帧
 //   DayWriter::adopt(DayReader, refs)                      DayReader::read_runs(refs, fn)               整段
 //   DayWriter::commit(DayIndex)                            DayReader::index() → DayIndex                账目 + 目录
-//   DayIndex::settle (写端记账)                             DayIndex::check (读写两端对账)
+//   DayIndex::settle (写端记账)                             DayIndex::flaw (读写两端对账)
 //
 // DayReader::prefetch 不在表里: 只把帧交给内核预读, 字节不进用户态, 没有写端对端.
 //
@@ -178,9 +178,9 @@ struct DayIndex {
   // check_flags 只在 Invalid 时有意义 (data::orders::Check 的位).
   void settle(Outcome o, uint32_t check_flags, const FrameRef &ref);
 
-  // 目录结构自洽 + 与账目对账, data_end = 数据区末尾 (目录起点). 写端落盘前过
-  // 一遍, 读端采信前再过一遍.
-  void check(uint64_t data_end) const;
+  // 目录结构自洽 + 与账目对账, data_end = 数据区末尾 (目录起点): 不合 → 原因, 自洽 → nullptr.
+  // 写端落盘前过一遍 (断言), 读端采信前再过一遍 (读不回: 按布局表处置, disk::OrdersDay = Halt).
+  const char *flaw(uint64_t data_end) const;
 
   // 在升序目录里查; 没有返回 nullptr
   const FrameRef *find(size_t asset_id) const;

@@ -1,5 +1,6 @@
 #include "features/pool/Spec.hpp"
 #include "disk/Json.hpp"
+#include "features/Levels.hpp" // kMaxPools
 
 #include <algorithm>
 #include <bit>
@@ -226,7 +227,7 @@ std::vector<Spec> default_pools() {
   return pinned(std::move(v));
 }
 
-// 读不回 (坏 JSON / 非规范池名 / 池重复) → 已删, 落默认池表
+// 读不回 (坏 JSON / 非规范池名 / 池重复 / 超出池表上限) → 停下 (Halt: 池名是盘上各池目录的值域, 换表即清它们的库); 无件 → 落默认池表
 std::vector<Spec> load_pools() {
   PoolsDoc d;
   for (const Spec &s : default_pools())
@@ -240,7 +241,7 @@ std::vector<Spec> load_pools() {
             return false;
           v.push_back(s);
         }
-        return true;
+        return pinned(v).size() + 1 <= kMaxPools; // + all
       }))
     return default_pools();
   return pinned(std::move(v));

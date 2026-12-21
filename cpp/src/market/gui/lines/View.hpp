@@ -468,7 +468,7 @@ struct LinesViewKey {
 // 一级: items = 当前组合的条目 (键的 items 代), res = 组合 / 行情两类的账 (键的 gen 代), infos = 基本面档案 (键的 infos 数); d = 上一份 (按线源沿用) → 本份
 void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
 // 行情键 ⇄ 有行情键的行的 id (互逆; 落盘的选中 / 自选同用): 篮子 = pf_ + 切片代码 + 权重后缀 (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
-//   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id → 无
+//   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id (含盘上读回的不合写法 / 轴外下标) → 无
 std::string row_id(quote::Ref r);
 quote::Ref row_ref(const std::string &id);
 // 旁支: 各行理想线的当日尾; f = 键所取的帧

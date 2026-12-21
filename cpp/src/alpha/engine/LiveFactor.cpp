@@ -5,6 +5,7 @@
 #include "alpha/engine/Load.hpp"   // disk_day / PlanAt / leaf_day / gate_day
 #include "features/Feature.hpp"
 #include "features/intraday/Bar.hpp"
+#include "features/store/Lib.hpp" // has_pool
 #include "features/store/Request.hpp"
 
 #include <algorithm>
@@ -160,6 +161,8 @@ std::string live_why(const std::vector<engine::PortfolioEntry> &es) {
   for (const engine::PortfolioEntry &e : es)
     if (e.pool != es.front().pool)
       return "组合跨池 (" + es.front().pool + " / " + e.pool + "): 实盘一组合只许一池";
+  if (!features::store::has_pool(es.front().pool))
+    return "池不在池表: " + es.front().pool;
   return {};
 }
 

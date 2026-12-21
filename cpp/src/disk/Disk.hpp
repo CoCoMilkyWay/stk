@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,7 +15,7 @@
 //
 // 两张表: 段表 DISK_SEGS (一行一种段) × 布局表 DISK_LAYOUT (一行一节点); 盘上只许出现表里的节点.
 //   节点名 = 前缀 + 段 + 后缀. 段 = 键 Key 的一个字段 × 写法 × 值域; 键沿父链累积, 子节点可依赖祖先已定的字段.
-//   类 Kind: Dir 目录 (子节点逐个在表里) / File 文件 / Bundle 目录 (内部由写者自理, 不展开)
+//   类 Kind: Dir 目录 (子节点逐个在表里) / Unit 单元目录 (同 Dir; 内部各件互相才读得懂, 坏一件整个重建) / File 文件 / Bundle 目录 (内部由写者自理, 不展开)
 //   一个节点名两向互逆: name (键 → 名) ⇄ parse (名 → 键), 判据 = 写法 ∧ 值域;
 //   拼路径 path (断言) / 列举 list (过滤) / 整理 tidy (disk/Tidy.hpp, 判定) 同一判据.
 //
@@ -29,28 +30,32 @@
 //   live/      ⑤ 账户: 券商原样                            run/live/      事务 / 交互日志 / 实盘特征对拍 / 客户端适配 (<客户端>/: 注入件构建 / 录制)
 //                                                         run/shell/     进程级: TSan 报告 / 崩溃栈
 //
-// 读写: 程序记的小件 (清单 / 配置 / 记录 / 缓存头) 一律经 load 读 (读不回按布局表的坏件列处置), write 写 = <正式名>.tmp → rename 原子替换;
-//   纯文本原样 / 人写的因子基走 read. 大块数据 (逐笔日文件 / 特征日文件 / 快照 / parquet / CTA 库 / 日志流 / Bundle 内部) 只从 path 取路径,
-//   读写自理 (自校验: 头 / 尾标不合当缺), 临时文件同样只许 <正式名>.tmp. 删走 remove: 目录先 rename 成墓碑 <名>.trash.<序> 再删 (多方并发删同一目录安全).
+// 读写: 程序记的小件 (清单 / 配置 / 记录 / 缓存头) 一律经 load 读, write 写 = <正式名>.tmp → rename 原子替换;
+//   纯文本原样 / 人写的件走 read. 大块数据 (逐笔日文件 / 特征日文件 / 快照 / parquet / CTA 库 / 日志流 / Bundle 内部) 只从 path 取路径,
+//   读写自理, 临时文件同样只许 <正式名>.tmp. 删走 remove: 目录先 rename 成墓碑 <名>.trash.<序> 再删 (多方并发删同一目录安全).
 //   .tmp / 墓碑是唯一许可的残留 (崩溃留下), tidy 直接清.
+// 读不回: 每个文件节点在布局表定一种坏件处置 (Bad) + 是否缺省落默认; 经 load 的件由 load 处置, 读写自理的件自校验不合时
+//   Drop 当缺 (重写时原子覆盖), Unit / Halt 由读者调 bad. 处置只此一处, 不另写.
 // ============================================================================
 namespace disk {
 
 enum class Kind : std::uint8_t { Dir,
+                                 Unit,
                                  File,
                                  Bundle };
 
-// 坏件: 文件节点读不回 (load 的 apply 返回 false 或抛) 时的处置, 每个文件节点各定一种; 目录节点恒 Self
-//   Drop  删件, 同无件: 派生 / 缓存 / 记录, 程序照无件重建
-//   Seed  删件, 落默认新件: 有默认值的件 (配置 / 界面态 / 账户态); 无件时同样落默认
-//   Up    删所在目录: 根件 (同目录其余件随它才读得懂: 特征库清单 / 会话存档 / 账本两件)
-//   Halt  停下: 资产注册表 (逐笔日文件按其下标存资产, 换轴即错配)
-//   Self  不经 load: 目录 / 只写不读 / 读写自理 (大块二进制自校验 · 纯文本原样 · 人写的因子基逐键报 BROKEN)
-enum class Bad : std::uint8_t { Drop,
-                                Seed,
-                                Up,
+// 坏件: 文件节点读不回 (load 的 apply 返回 false 或抛 / 读写自理的件自校验不合) 时的处置, 按丢了能否重建分, 每个文件节点各定一种:
+//   Drop  删件, 同无件: 程序照无件重建得回 (派生 / 缓存 / 可重拉 / 带缺省的配置与界面态)
+//   Unit  删所属单元 (最近的 Unit 祖先): 单元内各件互相才读得懂 (特征库 / 会话存档 / 账本)
+//   Halt  停下: 重建不回或代价大, 由人修好或删掉 (删掉 = 无件) 再起 (资产注册表 / 池表 / 外盘 K / 账户归属 / 组合 / 全局记录 / 基石大块)
+//   Hand  只报不动: 人写的件 (因子基逐键报 BROKEN; Agent 候选基同读者 / 调仓名单 / 密钥)
+//   Nil   无读不回之说: 目录 / 只写不读 / 纯文本原样
+// 缺省: 无件 (含 Drop 删后) 即落默认新件, 默认值由读者给 (load 的 seed); 坏件先按坏件列处置, 件仍在 (Hand) 则不落
+enum class Bad : std::uint8_t { Nil,
+                                Drop,
+                                Unit,
                                 Halt,
-                                Self };
+                                Hand };
 
 // 键: 一个节点实例的全部段值; 只填路上用到的字段 (designated initializer 按声明序)
 struct Key {
@@ -100,173 +105,173 @@ enum class Seg : std::uint8_t {
 
 // clang-format off
 #define DISK_LAYOUT(X)                                                                                   \
-  /* 节点               父                 类      段         前缀 / 字面          后缀        基石   坏件 */ \
-  X(Root,              Root,              Dir,    Lit,       "",                  "",         false, Self)  \
+  /* 节点               父                 类      段         前缀 / 字面          后缀        基石   坏件  缺省 */ \
+  X(Root,              Root,              Dir,    Lit,       "",                  "",         false, Nil,  false)  \
   /* ======== output/ ======== */                                                                        \
-  X(Output,            Root,              Dir,    Lit,       "output",            "",         false, Self)  \
-  X(OutputIgnore,      Output,            File,   Lit,       ".gitignore",        "",         false, Self)  \
+  X(Output,            Root,              Dir,    Lit,       "output",            "",         false, Nil,  false)  \
+  X(OutputIgnore,      Output,            File,   Lit,       ".gitignore",        "",         false, Nil,  false)  \
   /* 配置 (一任务一目录) */                                                                                \
-  X(Config,            Output,            Dir,    Lit,       "config",            "",         false, Self)  \
-  X(ConfigSettings,    Config,            Dir,    Lit,       "settings",          "",         false, Self)  \
-  X(SettingsFile,      ConfigSettings,    File,   Lit,       "settings.json",     "",         true,  Seed)  \
-  X(ConfigBeta,        Config,            Dir,    Lit,       "beta",              "",         false, Self)  \
-  X(PoolsFile,         ConfigBeta,        File,   Lit,       "pools.json",        "",         false, Seed)  \
-  X(ConfigAlpha,       Config,            Dir,    Lit,       "alpha",             "",         false, Self)  \
-  X(AlphaUiFile,       ConfigAlpha,       File,   Lit,       "ui.json",           "",         true,  Seed)  \
-  X(ConfigMarket,      Config,            Dir,    Lit,       "market",            "",         false, Self)  \
-  X(WatchFile,         ConfigMarket,      File,   Lit,       "watch.json",        "",         true,  Seed)  \
-  X(ForeignWatchFile,  ConfigMarket,      File,   Lit,       "foreign_watch.json", "",        true,  Seed)  \
-  X(MarketUiFile,      ConfigMarket,      File,   Lit,       "ui.json",           "",         true,  Seed)  \
-  X(ConfigAgent,       Config,            Dir,    Lit,       "agent",             "",         false, Self)  \
-  X(AgentKeyFile,      ConfigAgent,       File,   Lit,       "keys.json",         "",         true,  Seed)  \
-  X(AgentUiFile,       ConfigAgent,       File,   Lit,       "ui.json",           "",         true,  Seed)  \
-  X(ConfigLive,        Config,            Dir,    Lit,       "live",              "",         false, Self)  \
-  X(LiveLists,         ConfigLive,        Dir,    Lit,       "lists",             "",         true,  Self)  \
-  X(LiveListFile,      LiveLists,         File,   List,      "",                  ".csv",     false, Drop)  \
-  X(LiveUiFile,        ConfigLive,        File,   Lit,       "ui.json",           "",         true,  Seed)  \
-  X(LiveSudoFile,      ConfigLive,        File,   Lit,       ".sudo_pass",        "",         true,  Self)  \
+  X(Config,            Output,            Dir,    Lit,       "config",            "",         false, Nil,  false)  \
+  X(ConfigSettings,    Config,            Dir,    Lit,       "settings",          "",         false, Nil,  false)  \
+  X(SettingsFile,      ConfigSettings,    File,   Lit,       "settings.json",     "",         true,  Drop, true)   \
+  X(ConfigBeta,        Config,            Dir,    Lit,       "beta",              "",         false, Nil,  false)  \
+  X(PoolsFile,         ConfigBeta,        File,   Lit,       "pools.json",        "",         false, Halt, true)   \
+  X(ConfigAlpha,       Config,            Dir,    Lit,       "alpha",             "",         false, Nil,  false)  \
+  X(AlphaUiFile,       ConfigAlpha,       File,   Lit,       "ui.json",           "",         true,  Drop, true)   \
+  X(ConfigMarket,      Config,            Dir,    Lit,       "market",            "",         false, Nil,  false)  \
+  X(WatchFile,         ConfigMarket,      File,   Lit,       "watch.json",        "",         true,  Drop, true)   \
+  X(ForeignWatchFile,  ConfigMarket,      File,   Lit,       "foreign_watch.json", "",        true,  Drop, true)   \
+  X(MarketUiFile,      ConfigMarket,      File,   Lit,       "ui.json",           "",         true,  Drop, true)   \
+  X(ConfigAgent,       Config,            Dir,    Lit,       "agent",             "",         false, Nil,  false)  \
+  X(AgentKeyFile,      ConfigAgent,       File,   Lit,       "keys.json",         "",         true,  Hand, true)   \
+  X(AgentUiFile,       ConfigAgent,       File,   Lit,       "ui.json",           "",         true,  Drop, true)   \
+  X(ConfigLive,        Config,            Dir,    Lit,       "live",              "",         false, Nil,  false)  \
+  X(LiveLists,         ConfigLive,        Dir,    Lit,       "lists",             "",         true,  Nil,  false)  \
+  X(LiveListFile,      LiveLists,         File,   List,      "",                  ".csv",     false, Hand, false)  \
+  X(LiveUiFile,        ConfigLive,        File,   Lit,       "ui.json",           "",         true,  Drop, true)   \
+  X(LiveSudoFile,      ConfigLive,        File,   Lit,       ".sudo_pass",        "",         true,  Hand, false)  \
   /* ① 数据 */                                                                                            \
-  X(Data,              Output,            Dir,    Lit,       "data",              "",         false, Self)  \
-  X(Orders,            Data,              Dir,    Lit,       "orders",            "",         true,  Self)  \
-  X(OrdersYear,        Orders,            Dir,    Year,      "",                  "",         false, Self)  \
-  X(OrdersMonth,       OrdersYear,        Dir,    Month,     "",                  "",         false, Self)  \
-  X(OrdersDay,         OrdersMonth,       File,   Ymd,       "",                  ".bin",     false, Self)  \
-  X(Fundamental,       Data,              Dir,    Lit,       "fundamental",       "",         true,  Self)  \
-  X(FundMonth,         Fundamental,       Dir,    Ym,        "",                  "",         false, Self)  \
-  X(FundShard,         FundMonth,         File,   Table,     "",                  ".parquet", false, Self)  \
-  X(FundDaily,         FundMonth,         Dir,    Table,     "",                  "",         false, Self)  \
-  X(FundDay,           FundDaily,         File,   Date,      "",                  ".parquet", false, Self)  \
-  X(FundMeta,          Fundamental,       Dir,    Lit,       "_meta",             "",         false, Self)  \
-  X(FundMetaShard,     FundMeta,          File,   Table,     "",                  ".parquet", false, Self)  \
-  X(FundAudit,         Fundamental,       Dir,    Lit,       "_audit",            "",         false, Self)  \
-  X(FundAuditSheet,    FundAudit,         File,   Table,     "",                  ".json",    false, Drop)  \
-  X(AssetAxisFile,     Fundamental,       File,   Lit,       "asset_axis.json",   "",         false, Halt)  \
-  X(Quote,             Data,              Dir,    Lit,       "quote",             "",         false, Self)  \
-  X(QuoteLive,         Quote,             File,   Lit,       "live.bin",          "",         false, Self)  \
-  X(QuoteDay,          Quote,             File,   Ymd,       "",                  ".bin",     false, Drop)  \
-  X(QuoteIpPool,       Quote,             File,   Lit,       "ip_pool.json",      "",         false, Drop)  \
-  X(Foreign,           Data,              Dir,    Lit,       "foreign",           "",         true,  Self)  \
-  X(ForeignLvl,        Foreign,           Dir,    FgnLvl,    "",                  "",         false, Self)  \
-  X(ForeignK,          ForeignLvl,        File,   FgnCode,   "",                  ".bin",     false, Drop)  \
-  X(ForeignSeen,       Foreign,           File,   Lit,       "seen.bin",          "",         false, Self)  \
-  X(Doc,               Data,              Bundle, Lit,       "doc",               "",         false, Self)  \
+  X(Data,              Output,            Dir,    Lit,       "data",              "",         false, Nil,  false)  \
+  X(Orders,            Data,              Dir,    Lit,       "orders",            "",         true,  Nil,  false)  \
+  X(OrdersYear,        Orders,            Dir,    Year,      "",                  "",         false, Nil,  false)  \
+  X(OrdersMonth,       OrdersYear,        Dir,    Month,     "",                  "",         false, Nil,  false)  \
+  X(OrdersDay,         OrdersMonth,       File,   Ymd,       "",                  ".bin",     false, Halt, false)  \
+  X(Fundamental,       Data,              Dir,    Lit,       "fundamental",       "",         true,  Nil,  false)  \
+  X(FundMonth,         Fundamental,       Dir,    Ym,        "",                  "",         false, Nil,  false)  \
+  X(FundShard,         FundMonth,         File,   Table,     "",                  ".parquet", false, Halt, false)  \
+  X(FundDaily,         FundMonth,         Dir,    Table,     "",                  "",         false, Nil,  false)  \
+  X(FundDay,           FundDaily,         File,   Date,      "",                  ".parquet", false, Halt, false)  \
+  X(FundMeta,          Fundamental,       Dir,    Lit,       "_meta",             "",         false, Nil,  false)  \
+  X(FundMetaShard,     FundMeta,          File,   Table,     "",                  ".parquet", false, Halt, false)  \
+  X(FundAudit,         Fundamental,       Dir,    Lit,       "_audit",            "",         false, Nil,  false)  \
+  X(FundAuditSheet,    FundAudit,         File,   Table,     "",                  ".json",    false, Drop, false)  \
+  X(AssetAxisFile,     Fundamental,       File,   Lit,       "asset_axis.json",   "",         false, Halt, false)  \
+  X(Quote,             Data,              Dir,    Lit,       "quote",             "",         false, Nil,  false)  \
+  X(QuoteLive,         Quote,             File,   Lit,       "live.bin",          "",         false, Drop, false)  \
+  X(QuoteDay,          Quote,             File,   Ymd,       "",                  ".bin",     false, Drop, false)  \
+  X(QuoteIpPool,       Quote,             File,   Lit,       "ip_pool.json",      "",         false, Drop, false)  \
+  X(Foreign,           Data,              Dir,    Lit,       "foreign",           "",         true,  Nil,  false)  \
+  X(ForeignLvl,        Foreign,           Dir,    FgnLvl,    "",                  "",         false, Nil,  false)  \
+  X(ForeignK,          ForeignLvl,        File,   FgnCode,   "",                  ".bin",     false, Halt, false)  \
+  X(ForeignSeen,       Foreign,           File,   Lit,       "seen.bin",          "",         false, Drop, false)  \
+  X(Doc,               Data,              Bundle, Lit,       "doc",               "",         false, Nil,  false)  \
   /* ② 特征 */                                                                                            \
-  X(Features,          Output,            Dir,    Lit,       "features",          "",         false, Self)  \
-  X(LibPool,           Features,          Dir,    Pool,      "",                  "",         false, Self)  \
-  X(Lib,               LibPool,           Dir,    Tier,      "",                  "",         false, Self)  \
-  X(LibManifest,       Lib,               File,   Lit,       "lib.json",          "",         false, Up)    \
-  X(LibSnapshot,       Lib,               File,   Lit,       "snapshot.bin",      "",         false, Self)  \
-  X(LibYear,           Lib,               Dir,    Year,      "",                  "",         false, Self)  \
-  X(LibMonth,          LibYear,           Dir,    Month,     "",                  "",         false, Self)  \
-  X(LibDay,            LibMonth,          Dir,    Day,       "",                  "",         false, Self)  \
-  X(LibDayFile,        LibDay,            File,   Lvl,       "features_",         ".bin",     false, Self)  \
-  X(LibCache,          Lib,               Dir,    Lit,       "cache",             "",         false, Self)  \
-  X(LibPreview,        LibCache,          File,   Lit,       "features.json",     "",         false, Self)  \
-  X(LibPrice,          LibCache,          Dir,    Lit,       "price",             "",         false, Self)  \
-  X(LibPriceHead,      LibPrice,          File,   Lit,       "head.bin",          "",         false, Drop)  \
-  X(LibPriceHand,      LibPrice,          File,   Lit,       "hand.bin",          "",         false, Self)  \
-  X(LibPriceStock,     LibPrice,          Dir,    Lit,       "stock",             "",         false, Self)  \
-  X(LibPriceStockBlock, LibPriceStock,    File,   Ymd,       "b",                 ".bin",     false, Self)  \
-  X(LibPriceStockDay,  LibPriceStock,     File,   Ymd,       "d",                 ".bin",     false, Self)  \
-  X(LibPriceBasket,    LibPrice,          Dir,    Lit,       "basket",            "",         false, Self)  \
-  X(LibPriceBasketBlock, LibPriceBasket,  File,   Ymd,       "b",                 ".bin",     false, Self)  \
-  X(LibPriceBasketDay, LibPriceBasket,    File,   Ymd,       "d",                 ".bin",     false, Self)  \
-  X(LibLedger,         LibCache,          Dir,    Lit,       "ledger",            "",         false, Self)  \
-  X(LibLedgerFile,     LibLedger,         File,   Ledger,    "",                  ".bin",     false, Self)  \
+  X(Features,          Output,            Dir,    Lit,       "features",          "",         false, Nil,  false)  \
+  X(LibPool,           Features,          Dir,    Pool,      "",                  "",         false, Nil,  false)  \
+  X(Lib,               LibPool,           Unit,   Tier,      "",                  "",         false, Nil,  false)  \
+  X(LibManifest,       Lib,               File,   Lit,       "lib.json",          "",         false, Unit, false)  \
+  X(LibSnapshot,       Lib,               File,   Lit,       "snapshot.bin",      "",         false, Drop, false)  \
+  X(LibYear,           Lib,               Dir,    Year,      "",                  "",         false, Nil,  false)  \
+  X(LibMonth,          LibYear,           Dir,    Month,     "",                  "",         false, Nil,  false)  \
+  X(LibDay,            LibMonth,          Dir,    Day,       "",                  "",         false, Nil,  false)  \
+  X(LibDayFile,        LibDay,            File,   Lvl,       "features_",         ".bin",     false, Unit, false)  \
+  X(LibCache,          Lib,               Dir,    Lit,       "cache",             "",         false, Nil,  false)  \
+  X(LibPreview,        LibCache,          File,   Lit,       "features.json",     "",         false, Nil,  false)  \
+  X(LibPrice,          LibCache,          Dir,    Lit,       "price",             "",         false, Nil,  false)  \
+  X(LibPriceHead,      LibPrice,          File,   Lit,       "head.bin",          "",         false, Drop, false)  \
+  X(LibPriceHand,      LibPrice,          File,   Lit,       "hand.bin",          "",         false, Drop, false)  \
+  X(LibPriceStock,     LibPrice,          Dir,    Lit,       "stock",             "",         false, Nil,  false)  \
+  X(LibPriceStockBlock, LibPriceStock,    File,   Ymd,       "b",                 ".bin",     false, Drop, false)  \
+  X(LibPriceStockDay,  LibPriceStock,     File,   Ymd,       "d",                 ".bin",     false, Drop, false)  \
+  X(LibPriceBasket,    LibPrice,          Dir,    Lit,       "basket",            "",         false, Nil,  false)  \
+  X(LibPriceBasketBlock, LibPriceBasket,  File,   Ymd,       "b",                 ".bin",     false, Drop, false)  \
+  X(LibPriceBasketDay, LibPriceBasket,    File,   Ymd,       "d",                 ".bin",     false, Drop, false)  \
+  X(LibLedger,         LibCache,          Dir,    Lit,       "ledger",            "",         false, Nil,  false)  \
+  X(LibLedgerFile,     LibLedger,         File,   Ledger,    "",                  ".bin",     false, Drop, false)  \
   /* ③ 因子 = 成本模型 + 全局因子基 (按基频分层) × 各池权重 + 组合 */                                               \
-  X(Alpha,             Output,            Dir,    Lit,       "alpha",             "",         false, Self)  \
-  X(CostModel,         Alpha,             File,   Lit,       "cost.json",         "",         false, Drop)  \
-  X(Factors,           Alpha,             Dir,    Lit,       "factors",           "",         false, Self)  \
-  X(FactorLevel,       Factors,           Dir,    Level,     "",                  "",         false, Self)  \
-  X(FactorFile,        FactorLevel,       File,   Factor,    "",                  ".json",    false, Self)  \
-  X(Weights,           Alpha,             Dir,    Lit,       "weights",           "",         false, Self)  \
-  X(WeightPool,        Weights,           Dir,    Pool,      "",                  "",         false, Self)  \
-  X(WeightLevel,       WeightPool,        Dir,    Level,     "",                  "",         false, Self)  \
-  X(WeightFile,        WeightLevel,       File,   Factor,    "",                  ".json",    false, Drop)  \
-  X(Portfolios,        Alpha,             Dir,    Lit,       "portfolios",        "",         false, Self)  \
-  X(PortfolioFile,     Portfolios,        File,   Portfolio, "",                  ".json",    false, Drop)  \
+  X(Alpha,             Output,            Dir,    Lit,       "alpha",             "",         false, Nil,  false)  \
+  X(CostModel,         Alpha,             File,   Lit,       "cost.json",         "",         false, Drop, false)  \
+  X(Factors,           Alpha,             Dir,    Lit,       "factors",           "",         false, Nil,  false)  \
+  X(FactorLevel,       Factors,           Dir,    Level,     "",                  "",         false, Nil,  false)  \
+  X(FactorFile,        FactorLevel,       File,   Factor,    "",                  ".json",    false, Hand, false)  \
+  X(Weights,           Alpha,             Dir,    Lit,       "weights",           "",         false, Nil,  false)  \
+  X(WeightPool,        Weights,           Dir,    Pool,      "",                  "",         false, Nil,  false)  \
+  X(WeightLevel,       WeightPool,        Dir,    Level,     "",                  "",         false, Nil,  false)  \
+  X(WeightFile,        WeightLevel,       File,   Factor,    "",                  ".json",    false, Drop, false)  \
+  X(Portfolios,        Alpha,             Dir,    Lit,       "portfolios",        "",         false, Nil,  false)  \
+  X(PortfolioFile,     Portfolios,        File,   Portfolio, "",                  ".json",    false, Halt, false)  \
   /* ③ 旁路: Agent 候选 */                                                                                 \
-  X(Agent,             Output,            Dir,    Lit,       "agent",             "",         false, Self)  \
-  X(AgentMode,         Agent,             Dir,    Mode,      "",                  "",         false, Self)  \
-  X(AgentSessions,     AgentMode,         Dir,    Lit,       "sessions",          "",         false, Self)  \
-  X(AgentPool,         AgentSessions,     Dir,    Pool,      "",                  "",         false, Self)  \
-  X(AgentLevel,        AgentPool,         Dir,    Level,     "",                  "",         false, Self)  \
-  X(AgentScope,        AgentLevel,        Dir,    Hold,      "",                  "",         false, Self)  \
-  X(AgentFactors,      AgentScope,        Dir,    Lit,       "factors",           "",         false, Self)  \
-  X(AgentFactorFile,   AgentFactors,      File,   Factor,    "",                  ".json",    false, Self)  \
-  X(AgentWeights,      AgentScope,        Dir,    Lit,       "weights",           "",         false, Self)  \
-  X(AgentWeightFile,   AgentWeights,      File,   Factor,    "",                  ".json",    false, Drop)  \
-  X(AgentChats,        AgentScope,        Dir,    Lit,       "chat",              "",         false, Self)  \
-  X(AgentChat,         AgentChats,        Dir,    Stamp,     "",                  "",         false, Self)  \
-  X(AgentChatSystem,   AgentChat,         File,   Lit,       "system.md",         "",         false, Self)  \
-  X(AgentChatSession,  AgentChat,         File,   Lit,       "session.json",      "",         false, Up)    \
-  X(AgentChatBrief,    AgentChat,         File,   Lit,       "brief.json",        "",         false, Up)    \
-  X(AgentChatLog,      AgentChat,         File,   Lit,       "log.md",            "",         false, Self)  \
-  X(AgentChatReport,   AgentChat,         File,   Lit,       "report.md",         "",         false, Self)  \
-  X(AgentNotes,        AgentMode,         Dir,    Lit,       "notes",             "",         false, Self)  \
-  X(AgentNoteFile,     AgentNotes,        File,   Note,      "",                  ".jsonl",   false, Drop)  \
+  X(Agent,             Output,            Dir,    Lit,       "agent",             "",         false, Nil,  false)  \
+  X(AgentMode,         Agent,             Dir,    Mode,      "",                  "",         false, Nil,  false)  \
+  X(AgentSessions,     AgentMode,         Dir,    Lit,       "sessions",          "",         false, Nil,  false)  \
+  X(AgentPool,         AgentSessions,     Dir,    Pool,      "",                  "",         false, Nil,  false)  \
+  X(AgentLevel,        AgentPool,         Dir,    Level,     "",                  "",         false, Nil,  false)  \
+  X(AgentScope,        AgentLevel,        Dir,    Hold,      "",                  "",         false, Nil,  false)  \
+  X(AgentFactors,      AgentScope,        Dir,    Lit,       "factors",           "",         false, Nil,  false)  \
+  X(AgentFactorFile,   AgentFactors,      File,   Factor,    "",                  ".json",    false, Hand, false)  \
+  X(AgentWeights,      AgentScope,        Dir,    Lit,       "weights",           "",         false, Nil,  false)  \
+  X(AgentWeightFile,   AgentWeights,      File,   Factor,    "",                  ".json",    false, Drop, false)  \
+  X(AgentChats,        AgentScope,        Dir,    Lit,       "chat",              "",         false, Nil,  false)  \
+  X(AgentChat,         AgentChats,        Unit,   Stamp,     "",                  "",         false, Nil,  false)  \
+  X(AgentChatSystem,   AgentChat,         File,   Lit,       "system.md",         "",         false, Unit, false)  \
+  X(AgentChatSession,  AgentChat,         File,   Lit,       "session.json",      "",         false, Unit, false)  \
+  X(AgentChatBrief,    AgentChat,         File,   Lit,       "brief.json",        "",         false, Unit, false)  \
+  X(AgentChatLog,      AgentChat,         File,   Lit,       "log.md",            "",         false, Nil,  false)  \
+  X(AgentChatReport,   AgentChat,         File,   Lit,       "report.md",         "",         false, Nil,  false)  \
+  X(AgentNotes,        AgentMode,         Dir,    Lit,       "notes",             "",         false, Nil,  false)  \
+  X(AgentNoteFile,     AgentNotes,        File,   Note,      "",                  ".jsonl",   false, Halt, false)  \
   /* ⑤ 账户 */                                                                                            \
-  X(Live,              Output,            Dir,    Lit,       "live",              "",         false, Self)  \
-  X(LiveTermsFile,     Live,              File,   Lit,       "terms.csv",         "",         false, Drop)  \
-  X(LiveLedger,        Live,              Dir,    Lit,       "ledger",            "",         false, Self)  \
-  X(LiveFlowsFile,     LiveLedger,        File,   Lit,       "flows.csv",         "",         false, Up)    \
-  X(LiveDealsFile,     LiveLedger,        File,   Lit,       "deals.csv",         "",         false, Up)    \
-  X(LiveAttribFile,    Live,              File,   Lit,       "attrib.json",       "",         true,  Seed)  \
+  X(Live,              Output,            Dir,    Lit,       "live",              "",         false, Nil,  false)  \
+  X(LiveTermsFile,     Live,              File,   Lit,       "terms.csv",         "",         false, Drop, false)  \
+  X(LiveLedger,        Live,              Unit,   Lit,       "ledger",            "",         false, Nil,  false)  \
+  X(LiveFlowsFile,     LiveLedger,        File,   Lit,       "flows.csv",         "",         false, Unit, false)  \
+  X(LiveDealsFile,     LiveLedger,        File,   Lit,       "deals.csv",         "",         false, Unit, false)  \
+  X(LiveAttribFile,    Live,              File,   Lit,       "attrib.json",       "",         true,  Halt, true)   \
   /* 运行产物 (子目录与上面同名) */                                                                         \
-  X(Run,               Output,            Dir,    Lit,       "run",               "",         false, Self)  \
-  X(RunData,           Run,               Dir,    Lit,       "data",              "",         false, Self)  \
-  X(RunOrders,         RunData,           Dir,    Lit,       "orders",            "",         false, Self)  \
-  X(RunOrdersLog,      RunOrders,         Dir,    Lit,       "log",               "",         false, Self)  \
-  X(RunOrdersLogFile,  RunOrdersLog,      File,   Log,       "",                  ".log",     false, Self)  \
-  X(RunRepair,         RunData,           Bundle, Lit,       "repair",            "",         false, Self)  \
-  X(RunFeatures,       Run,               Dir,    Lit,       "features",          "",         false, Self)  \
-  X(RunLibPool,        RunFeatures,       Dir,    Pool,      "",                  "",         false, Self)  \
-  X(RunLib,            RunLibPool,        Dir,    Tier,      "",                  "",         false, Self)  \
-  X(RunLibLog,         RunLib,            Dir,    Lit,       "log",               "",         false, Self)  \
-  X(RunLibLogFile,     RunLibLog,         File,   Log,       "",                  ".log",     false, Self)  \
-  X(RunLibNodeTime,    RunLib,            File,   Lit,       "node_time.json",    "",         false, Drop)  \
-  X(RunAlpha,          Run,               Dir,    Lit,       "alpha",             "",         false, Self)  \
-  X(RunOperators,      RunAlpha,          File,   Lit,       "operators.json",    "",         false, Drop)  \
-  X(RunCost,           RunAlpha,          Dir,    Lit,       "cost",              "",         false, Self)  \
-  X(RunCostSample,     RunCost,           File,   Ymd,       "",                  ".bin",     false, Self)  \
-  X(RunWeights,        RunAlpha,          Dir,    Lit,       "weights",           "",         false, Self)  \
-  X(RunWeightPool,     RunWeights,        Dir,    Pool,      "",                  "",         false, Self)  \
-  X(RunWeightLevel,    RunWeightPool,     Dir,    Level,     "",                  "",         false, Self)  \
-  X(RunSearch,         RunWeightLevel,    Dir,    Lit,       "search",            "",         false, Self)  \
-  X(RunSearchLog,      RunSearch,         File,   Factor,    "",                  ".log",     false, Self)  \
-  X(RunAgent,          Run,               Dir,    Lit,       "agent",             "",         false, Self)  \
-  X(RunAgentRemote,    RunAgent,          File,   Lit,       "remote.json",       "",         false, Self)  \
-  X(RunAgentTools,     RunAgent,          Bundle, Lit,       "tools",             "",         false, Self)  \
-  X(RunAgentMode,      RunAgent,          Dir,    Mode,      "",                  "",         false, Self)  \
-  X(RunAgentSessions,  RunAgentMode,      Dir,    Lit,       "sessions",          "",         false, Self)  \
-  X(RunAgentPool,      RunAgentSessions,  Dir,    Pool,      "",                  "",         false, Self)  \
-  X(RunAgentLevel,     RunAgentPool,      Dir,    Level,     "",                  "",         false, Self)  \
-  X(RunAgentScope,     RunAgentLevel,     Dir,    Hold,      "",                  "",         false, Self)  \
-  X(RunAgentSearch,    RunAgentScope,     Dir,    Lit,       "search",            "",         false, Self)  \
-  X(RunAgentSearchLog, RunAgentSearch,    File,   Factor,    "",                  ".log",     false, Self)  \
-  X(RunMarket,         Run,               Dir,    Lit,       "market",            "",         false, Self)  \
-  X(RunForeign,        RunMarket,         Dir,    Lit,       "foreign",           "",         false, Self)  \
-  X(RunForeignHead,    RunForeign,        File,   Lit,       "head.bin",          "",         false, Self)  \
-  X(RunForeignBlock,   RunForeign,        File,   Ymd,       "b",                 ".bin",     false, Self)  \
-  X(RunForeignDay,     RunForeign,        File,   Ymd,       "d",                 ".bin",     false, Self)  \
-  X(RunLive,           Run,               Dir,    Lit,       "live",              "",         false, Self)  \
-  X(RunLiveTask,       RunLive,           Dir,    Lit,       "task",              "",         false, Self)  \
-  X(RunLiveTaskLog,    RunLiveTask,       File,   Stamp,     "",                  ".jsonl",   false, Self)  \
-  X(RunLiveTrace,      RunLive,           Dir,    Lit,       "trace",             "",         false, Self)  \
-  X(RunLiveTraceLog,   RunLiveTrace,      File,   Stamp,     "",                  ".jsonl",   false, Self)  \
-  X(RunLiveCheck,      RunLive,           Dir,    Lit,       "check",             "",         false, Self)  \
-  X(RunLiveCheckFile,  RunLiveCheck,      File,   Ymd,       "",                  ".md",      false, Self)  \
-  X(RunLiveTdx,        RunLive,           Dir,    Lit,       "tdx",               "",         false, Self)  \
-  X(RunLiveTdxShim,    RunLiveTdx,        Bundle, Lit,       "shim",              "",         false, Self)  \
-  X(RunLiveTdxRec,     RunLiveTdx,        Dir,    Lit,       "rec",               "",         false, Self)  \
-  X(RunLiveTdxRecLog,  RunLiveTdxRec,     File,   Stamp,     "",                  ".jsonl",   false, Self)  \
-  X(RunShell,          Run,               Dir,    Lit,       "shell",             "",         false, Self)  \
-  X(RunShellTsan,      RunShell,          File,   Lit,       "tsan_report.log",   "",         false, Self)  \
-  X(RunShellCrash,     RunShell,          File,   Lit,       "crash_stacks.txt",  "",         false, Self)
+  X(Run,               Output,            Dir,    Lit,       "run",               "",         false, Nil,  false)  \
+  X(RunData,           Run,               Dir,    Lit,       "data",              "",         false, Nil,  false)  \
+  X(RunOrders,         RunData,           Dir,    Lit,       "orders",            "",         false, Nil,  false)  \
+  X(RunOrdersLog,      RunOrders,         Dir,    Lit,       "log",               "",         false, Nil,  false)  \
+  X(RunOrdersLogFile,  RunOrdersLog,      File,   Log,       "",                  ".log",     false, Nil,  false)  \
+  X(RunRepair,         RunData,           Bundle, Lit,       "repair",            "",         false, Nil,  false)  \
+  X(RunFeatures,       Run,               Dir,    Lit,       "features",          "",         false, Nil,  false)  \
+  X(RunLibPool,        RunFeatures,       Dir,    Pool,      "",                  "",         false, Nil,  false)  \
+  X(RunLib,            RunLibPool,        Dir,    Tier,      "",                  "",         false, Nil,  false)  \
+  X(RunLibLog,         RunLib,            Dir,    Lit,       "log",               "",         false, Nil,  false)  \
+  X(RunLibLogFile,     RunLibLog,         File,   Log,       "",                  ".log",     false, Nil,  false)  \
+  X(RunLibNodeTime,    RunLib,            File,   Lit,       "node_time.json",    "",         false, Drop, false)  \
+  X(RunAlpha,          Run,               Dir,    Lit,       "alpha",             "",         false, Nil,  false)  \
+  X(RunOperators,      RunAlpha,          File,   Lit,       "operators.json",    "",         false, Drop, false)  \
+  X(RunCost,           RunAlpha,          Dir,    Lit,       "cost",              "",         false, Nil,  false)  \
+  X(RunCostSample,     RunCost,           File,   Ymd,       "",                  ".bin",     false, Drop, false)  \
+  X(RunWeights,        RunAlpha,          Dir,    Lit,       "weights",           "",         false, Nil,  false)  \
+  X(RunWeightPool,     RunWeights,        Dir,    Pool,      "",                  "",         false, Nil,  false)  \
+  X(RunWeightLevel,    RunWeightPool,     Dir,    Level,     "",                  "",         false, Nil,  false)  \
+  X(RunSearch,         RunWeightLevel,    Dir,    Lit,       "search",            "",         false, Nil,  false)  \
+  X(RunSearchLog,      RunSearch,         File,   Factor,    "",                  ".log",     false, Nil,  false)  \
+  X(RunAgent,          Run,               Dir,    Lit,       "agent",             "",         false, Nil,  false)  \
+  X(RunAgentRemote,    RunAgent,          File,   Lit,       "remote.json",       "",         false, Nil,  false)  \
+  X(RunAgentTools,     RunAgent,          Bundle, Lit,       "tools",             "",         false, Nil,  false)  \
+  X(RunAgentMode,      RunAgent,          Dir,    Mode,      "",                  "",         false, Nil,  false)  \
+  X(RunAgentSessions,  RunAgentMode,      Dir,    Lit,       "sessions",          "",         false, Nil,  false)  \
+  X(RunAgentPool,      RunAgentSessions,  Dir,    Pool,      "",                  "",         false, Nil,  false)  \
+  X(RunAgentLevel,     RunAgentPool,      Dir,    Level,     "",                  "",         false, Nil,  false)  \
+  X(RunAgentScope,     RunAgentLevel,     Dir,    Hold,      "",                  "",         false, Nil,  false)  \
+  X(RunAgentSearch,    RunAgentScope,     Dir,    Lit,       "search",            "",         false, Nil,  false)  \
+  X(RunAgentSearchLog, RunAgentSearch,    File,   Factor,    "",                  ".log",     false, Nil,  false)  \
+  X(RunMarket,         Run,               Dir,    Lit,       "market",            "",         false, Nil,  false)  \
+  X(RunForeign,        RunMarket,         Dir,    Lit,       "foreign",           "",         false, Nil,  false)  \
+  X(RunForeignHead,    RunForeign,        File,   Lit,       "head.bin",          "",         false, Drop, false)  \
+  X(RunForeignBlock,   RunForeign,        File,   Ymd,       "b",                 ".bin",     false, Drop, false)  \
+  X(RunForeignDay,     RunForeign,        File,   Ymd,       "d",                 ".bin",     false, Drop, false)  \
+  X(RunLive,           Run,               Dir,    Lit,       "live",              "",         false, Nil,  false)  \
+  X(RunLiveTask,       RunLive,           Dir,    Lit,       "task",              "",         false, Nil,  false)  \
+  X(RunLiveTaskLog,    RunLiveTask,       File,   Stamp,     "",                  ".jsonl",   false, Nil,  false)  \
+  X(RunLiveTrace,      RunLive,           Dir,    Lit,       "trace",             "",         false, Nil,  false)  \
+  X(RunLiveTraceLog,   RunLiveTrace,      File,   Stamp,     "",                  ".jsonl",   false, Nil,  false)  \
+  X(RunLiveCheck,      RunLive,           Dir,    Lit,       "check",             "",         false, Nil,  false)  \
+  X(RunLiveCheckFile,  RunLiveCheck,      File,   Ymd,       "",                  ".md",      false, Nil,  false)  \
+  X(RunLiveTdx,        RunLive,           Dir,    Lit,       "tdx",               "",         false, Nil,  false)  \
+  X(RunLiveTdxShim,    RunLiveTdx,        Bundle, Lit,       "shim",              "",         false, Nil,  false)  \
+  X(RunLiveTdxRec,     RunLiveTdx,        Dir,    Lit,       "rec",               "",         false, Nil,  false)  \
+  X(RunLiveTdxRecLog,  RunLiveTdxRec,     File,   Stamp,     "",                  ".jsonl",   false, Nil,  false)  \
+  X(RunShell,          Run,               Dir,    Lit,       "shell",             "",         false, Nil,  false)  \
+  X(RunShellTsan,      RunShell,          File,   Lit,       "tsan_report.log",   "",         false, Nil,  false)  \
+  X(RunShellCrash,     RunShell,          File,   Lit,       "crash_stacks.txt",  "",         false, Nil,  false)
 // clang-format on
 
 enum Node : std::uint16_t {
-#define DISK_NODE_ID(id, parent, kind, seg, prefix, suffix, core, bad) id,
+#define DISK_NODE_ID(id, parent, kind, seg, prefix, suffix, core, bad, seed) id,
   DISK_LAYOUT(DISK_NODE_ID)
 #undef DISK_NODE_ID
       kNodeCount
@@ -280,20 +285,31 @@ struct Def {
   const char *prefix, *suffix;
   bool core; // 基石 (外部重拉不回 / 重做代价大 / 人手填的): 同名文件 / 目录出现在布局外 → tidy 整个搬到布局位置
   Bad bad;   // 坏件: 读不回时的处置 (见 Bad)
+  bool seed; // 缺省: 无件即落默认新件 (见 Bad)
 };
 inline constexpr Def kDefs[kNodeCount] = {
-#define DISK_NODE_DEF(id, parent, kind, seg, prefix, suffix, core, bad) {#id, parent, Kind::kind, Seg::seg, prefix, suffix, core, Bad::bad},
+#define DISK_NODE_DEF(id, parent, kind, seg, prefix, suffix, core, bad, seed) {#id, parent, Kind::kind, Seg::seg, prefix, suffix, core, Bad::bad, seed},
     DISK_LAYOUT(DISK_NODE_DEF)
 #undef DISK_NODE_DEF
 };
 inline constexpr const Def &def(Node n) { return kDefs[n]; }
-inline constexpr bool is_dir(Node n) { return def(n).kind != Kind::File; } // 盘上是目录 (Dir / Bundle)
+inline constexpr bool is_dir(Node n) { return def(n).kind != Kind::File; }                              // 盘上是目录 (Dir / Unit / Bundle)
+inline constexpr bool is_tree(Node n) { return def(n).kind == Kind::Dir || def(n).kind == Kind::Unit; } // 子节点逐个在表里 (Dir / Unit)
+// 所属单元: 最近的 Unit 祖先 (无 → Root)
+inline constexpr Node unit_of(Node n) {
+  while (n != Root && def(n).kind != Kind::Unit)
+    n = def(n).parent;
+  return n;
+}
 
-// 目录节点恒 Self; Up 的父须是 Dir (删的是它)
+// 目录节点无坏件 / 缺省; Unit 坏件须有所属单元; 缺省只配 Drop / Halt / Hand (Unit 删的是整个单元, 落不回一件)
 static_assert([] {
-  for (const Def &d : kDefs)
-    if ((d.kind != Kind::File && d.bad != Bad::Self) || (d.bad == Bad::Up && kDefs[d.parent].kind != Kind::Dir))
+  for (int i = 0; i < kNodeCount; ++i) {
+    const Def &d = kDefs[i];
+    if ((d.kind != Kind::File && (d.bad != Bad::Nil || d.seed)) || (d.bad == Bad::Unit && unit_of(static_cast<Node>(i)) == Root) ||
+        (d.seed && (d.bad == Bad::Nil || d.bad == Bad::Unit)))
       return false;
+  }
   return true;
 }());
 
@@ -320,10 +336,21 @@ void extend(Node n, const Key &k, std::string_view bytes); // 追加字节 (原�
 void remove(Node n, const Key &k = {});                    // 文件 / 目录树; 不在则无事
 void rename(Node n, const Key &from, const Key &to);       // 同一节点的两个实例; from 须在, to 须不在
 std::filesystem::path ensure(Node n, const Key &k = {});   // 目录节点: 建出来并返回路径
-// 程序记的件的唯一读入口 (坏件 ≠ Self): 件在 ∧ apply(全文) 读得回 → true; 无件 → false;
-//   读不回 (apply 返回 false 或抛: 坏 JSON / 缺键 / 类型 / 布局清单 / 形状或值域不合) → stderr 一行 + 按坏件处置 → false (调用方同无件).
-//   不终止 (Halt 除外): 字段改名 / 换型后旧件读不回是常态, 不该让进程起不来. apply 须读完再提交, 不合时不留半份状态
-//   seed = 默认新件的全文: Seed 节点必给, 无件 / 读不回即落盘; 其余节点不给
+// 程序记的小件的唯一读入口 (坏件 ≠ Nil): 件在 ∧ apply(全文) 读得回 → true; 无件 → false;
+//   读不回 (apply 返回 false 或抛: 坏 JSON / 缺键 / 类型 / 布局清单 / 形状或值域不合) → bad → false (调用方同无件).
+//   apply 须读完再提交, 不合时不留半份状态; 读回之后才用到的值也须在 apply 里核完 (之后的断言不兜)
+//   seed = 默认新件的全文: 缺省节点必给, 处置后仍无件即落盘; 其余节点不给
 bool load(Node n, const Key &k, const std::function<bool(const std::string &)> &apply, const std::function<std::string()> &seed = {});
+// apply 里的读不回判据: 不合即抛 Unreadable, 由 load 兜住
+struct Unreadable : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+inline void need(bool c, const char *what) {
+  if (!c)
+    throw Unreadable(what);
+}
+// 读不回的唯一处置 (load 内部即走它; 读写自理的 Unit / Halt 件自校验不合时由读者直接调): stderr 一行 + 按坏件列
+//   Drop 删件 / Unit 删所属单元 / Halt 停下 / Hand 只报. 不终止 (Halt 除外): 字段改名 / 换型后旧件读不回是常态
+void bad(Node n, const Key &k, std::string_view why);
 
 } // namespace disk

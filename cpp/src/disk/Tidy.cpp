@@ -98,7 +98,7 @@ void walk(const fs::path &at, Node n, const Key &k, Plan &plan) {
     if (std::error_code ee; dir && !e.is_symlink() && fs::is_empty(p, ee)) {
       plan.debris.push_back(p);
     } else if (const Node c = child(n, name, dir, kk); c != kNodeCount) {
-      if (def(c).kind == Kind::Dir)
+      if (is_tree(c))
         walk(p, c, kk, plan);
     } else if (debris(n, name, dir, k)) {
       plan.debris.push_back(p);
@@ -231,7 +231,7 @@ void tidy() {
 }
 
 void prune(Node n) {
-  assert(def(n).kind == Kind::Dir && "prune: 节点须是目录");
+  assert(is_tree(n) && "prune: 节点须是目录");
   const fs::path at = path(n);
   std::error_code ec;
   if (!fs::is_directory(at, ec))

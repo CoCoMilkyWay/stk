@@ -1,6 +1,7 @@
 #pragma once
 
 #include "data/fundamental/Spec.hpp"
+#include "disk/Disk.hpp"
 
 #include <arrow/table.h>
 
@@ -52,9 +53,11 @@ struct Now {
 };
 Now now();
 
-// 盘上一个分片
+// 盘上一个分片 (节点 + 键: 读不回时按布局表处置, disk::FundShard / FundDay / FundMetaShard = Halt)
 struct Shard {
   Ymd at = 0; // 0 = _meta, YYYYMM00 = Month, YYYYMMDD = Daily
+  disk::Node node = disk::Root;
+  disk::Key key;
   std::filesystem::path path;
   std::uint64_t bytes = 0;
   std::filesystem::file_time_type mtime{};

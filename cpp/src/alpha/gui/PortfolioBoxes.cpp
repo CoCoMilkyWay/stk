@@ -328,7 +328,7 @@ int factors_box(app::PortfolioState &ui, const engine::FactorRow *view_row, cons
     }
     ImGui::OpenPopupOnItemClick("##pfe_menu", ImGuiPopupFlags_MouseButtonRight);
     if (ImGui::IsItemHovered())
-      kit::tip("%s\n%s  %s\n进前 %.3g%% · 出前 %.3g%%%s%s", features::store::pool_def(e.pool).name_cn.c_str(), name.c_str(), std::filesystem::path(e.file).stem().string().c_str(), e.in() * 100,
+      kit::tip("%s\n%s  %s\n进前 %.3g%% · 出前 %.3g%%%s%s", (features::store::has_pool(e.pool) ? features::store::pool_def(e.pool).name_cn : e.pool).c_str(), name.c_str(), std::filesystem::path(e.file).stem().string().c_str(), e.in() * 100,
                e.out() * 100, bad ? "\n失效: " : "", bad ? it->missing.c_str() : "");
     ImGui::TableSetColumnIndex(1);
     ImGui::TextUnformatted(hold_name(e.hold).c_str());

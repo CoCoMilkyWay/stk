@@ -347,10 +347,38 @@ void remove(Node n, const Key &k) {
   fs::remove_all(grave);
 }
 
+void bad(Node n, const Key &k, std::string_view why) {
+  const Bad b = def(n).bad;
+  DISK_ASSERT(def(n).kind == Kind::File && b != Bad::Nil, "disk::bad: 节点无读不回之说 (布局表坏件列 Nil)", where(n, k));
+  const fs::path p = path(n, k);
+  std::string done;
+  switch (b) {
+  case Bad::Drop:
+    done = def(n).seed ? "已删, 落默认新件" : "已删";
+    break;
+  case Bad::Unit:
+    done = "已删所属单元 " + path(unit_of(n), k).string();
+    break;
+  case Bad::Halt:
+    done = def(n).seed ? "停下: 修好它, 或删掉它 (= 无件, 落默认新件) 再起" : "停下: 修好它, 或删掉它 (= 无件) 再起";
+    break;
+  case Bad::Hand:
+    done = "人写的件, 未动: 请修正";
+    break;
+  case Bad::Nil:
+    break;
+  }
+  std::fprintf(stderr, "[disk] %s 读不回 (%.*s), %s\n", p.string().c_str(), static_cast<int>(why.size()), why.data(), done.c_str());
+  std::fflush(stderr);
+  if (b == Bad::Halt)
+    std::abort();
+  if (b == Bad::Drop || b == Bad::Unit)
+    remove(b == Bad::Unit ? unit_of(n) : n, k);
+}
+
 bool load(Node n, const Key &k, const std::function<bool(const std::string &)> &apply, const std::function<std::string()> &seed) {
-  const Bad bad = def(n).bad;
-  DISK_ASSERT(def(n).kind == Kind::File && bad != Bad::Self, "disk::load: 不是经 load 读的文件节点 (布局表坏件列)", where(n, k));
-  DISK_ASSERT(static_cast<bool>(seed) == (bad == Bad::Seed), "disk::load: 默认新件只由且必由 Seed 节点给", where(n, k));
+  DISK_ASSERT(def(n).kind == Kind::File && def(n).bad != Bad::Nil, "disk::load: 节点无读不回之说 (布局表坏件列 Nil)", where(n, k));
+  DISK_ASSERT(static_cast<bool>(seed) == def(n).seed, "disk::load: 默认新件只由且必由缺省节点给 (布局表缺省列)", where(n, k));
   const fs::path p = path(n, k);
   if (std::optional<std::string> text = base::file_read_all(p.c_str())) { // 一次读: 别的读者可能正删同一件
     std::string why = "形状或值域不合";
@@ -360,14 +388,9 @@ bool load(Node n, const Key &k, const std::function<bool(const std::string &)> &
     } catch (const std::exception &e) {
       why = e.what();
     }
-    constexpr const char *kDone[] = {"已删", "已删, 落默认新件", "已删所在目录", "停下"};
-    std::fprintf(stderr, "[disk] %s 读不回 (%s), %s\n", p.string().c_str(), why.c_str(), kDone[static_cast<size_t>(bad)]);
-    std::fflush(stderr);
-    if (bad == Bad::Halt)
-      std::abort();
-    remove(bad == Bad::Up ? def(n).parent : n, k);
+    bad(n, k, why);
   }
-  if (seed)
+  if (seed && !fs::exists(p))
     write(n, k, seed());
   return false;
 }

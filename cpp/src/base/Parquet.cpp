@@ -36,8 +36,8 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
   // mmap 而非 pread: 热 page cache 下省掉一次内核 → 用户态拷贝 (实测 -14%).
   // 写者走 tmp+rename, 旧 inode 不被改写 ⇒ 映射期间不会 SIGBUS.
   ::parquet::arrow::FileReaderBuilder builder;
-  arrow::Status opened = builder.OpenFile(path.string(), /*memory_map=*/true);
-  assert(opened.ok() && "parquet::read_table: 文件无法打开");
+  if (!builder.OpenFile(path.string(), /*memory_map=*/true).ok())
+    return nullptr;
 
   // 扁平 schema: 列名即叶子路径, ColumnIndex 直接可用. dict 下标必须在 Build()
   // 之前定, 而 Build() 会把 raw_reader 移走 —— 自己持一份 metadata 保生命周期.
@@ -55,7 +55,8 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
   builder.memory_pool(arrow::default_memory_pool());
 
   auto reader_res = builder.Build();
-  assert(reader_res.ok() && "parquet::read_table: 构造 reader 失败");
+  if (!reader_res.ok())
+    return nullptr;
   std::unique_ptr<::parquet::arrow::FileReader> reader =
       std::move(reader_res).ValueOrDie();
 
@@ -72,7 +73,8 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
     }
     t_res = reader->ReadTable(indices);
   }
-  assert(t_res.ok() && "parquet::read_table: ReadTable 失败");
+  if (!t_res.ok())
+    return nullptr;
   return std::move(t_res).ValueOrDie();
 }
 
@@ -112,6 +114,7 @@ void append_table_atomic(const fs::path &path,
     return;
   }
   auto old = read_table(path);
+  assert(old && "parquet::append_table_atomic: 旧件读不回");
   auto res = arrow::ConcatenateTables({old, t});
   assert(res.ok() && "parquet::append_table_atomic: schema 不一致");
   write_table_atomic(path, res.ValueOrDie());
@@ -160,10 +163,11 @@ inline std::int32_t sv_to_yyyymmdd(std::string_view s) {
 
 } // namespace
 
-std::int32_t max_yyyymmdd(const fs::path &path, const std::string &column) {
-  const std::unique_ptr<::parquet::ParquetFileReader> r =
-      ::parquet::ParquetFileReader::OpenFile(path.string(), /*memory_map=*/true);
-  const std::shared_ptr<::parquet::FileMetaData> md = r->metadata();
+std::optional<std::int32_t> max_yyyymmdd(const fs::path &path, const std::string &column) {
+  ::parquet::arrow::FileReaderBuilder builder;
+  if (!builder.OpenFile(path.string(), /*memory_map=*/true).ok())
+    return std::nullopt;
+  const std::shared_ptr<::parquet::FileMetaData> md = builder.raw_reader()->metadata();
   const int c = md->schema()->ColumnIndex(column);
   assert(c >= 0 && "parquet::max_yyyymmdd: 列不存在");
   const ::parquet::ColumnDescriptor *d = md->schema()->Column(c);

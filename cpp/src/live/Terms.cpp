@@ -2,13 +2,14 @@
 
 #include "base/Parquet.hpp"
 #include "data/asset/Info.hpp"
-#include "disk/Json.hpp"
+#include "disk/Disk.hpp"
 #include "live/Pulled.hpp"
 #include "live/Trace.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
+#include <optional>
 #include <unordered_set>
 
 namespace live::terms {
@@ -23,14 +24,19 @@ std::unordered_set<std::string> margin_codes() {
   const std::vector<disk::Key> ks = disk::list(disk::FundShard, {.name = kMarginTable});
   for (auto k = ks.rbegin(); k != ks.rend(); ++k) {
     const std::filesystem::path p = disk::path(disk::FundShard, *k);
-    const base::Ymd last = base::parquet::max_yyyymmdd(p, "date");
+    const std::optional<base::Ymd> last = base::parquet::max_yyyymmdd(p, "date");
     if (!last)
+      disk::bad(disk::FundShard, *k, "parquet 读不回");
+    if (!last.value_or(0))
       continue;
-    const base::parquet::TableView t(base::parquet::read_table(p, {"date", "instrument"}));
+    std::shared_ptr<arrow::Table> got = base::parquet::read_table(p, {"date", "instrument"});
+    if (!got)
+      disk::bad(disk::FundShard, *k, "parquet 读不回");
+    const base::parquet::TableView t(std::move(got));
     const base::parquet::Col d = t.col("date"), ins = t.col("instrument");
     std::unordered_set<std::string> out;
     for (std::int64_t i = 0; i < t.rows(); ++i)
-      if (d.yyyymmdd(i) == last)
+      if (d.yyyymmdd(i) == *last)
         out.emplace(ins.str(i));
     return out;
   }

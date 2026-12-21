@@ -39,6 +39,9 @@ const std::vector<PoolDef> &pools() { return table().defs; }
 } // namespace
 
 std::span<const PoolDef> feature_pools() { return pools(); }
+bool has_pool(std::string_view name) {
+  return std::ranges::any_of(pools(), [&](const PoolDef &p) { return p.name == name; });
+}
 std::string lib_name(LibId lib) { return pool_def(lib_pool(lib)).name + "." + tier_name(lib_tier(lib)); }
 std::string lib_cn(LibId lib) { return pool_def(lib_pool(lib)).name_cn + "." + tier_name(lib_tier(lib)); }
 
@@ -63,12 +66,14 @@ disk::Key lib_key(LibId id) { return {.pool = pool_def(lib_pool(id)).name, .tier
 
 std::string lib_dir(LibId id) { return disk::path(disk::Lib, lib_key(id)).string(); }
 
-std::string lib_day_file(LibId id, base::Ymd d, size_t level) {
+disk::Key lib_day_key(LibId id, base::Ymd d, size_t level) {
   disk::Key k = lib_key(id);
   k.lvl = level_name(level);
   k.date = d;
-  return disk::path(disk::LibDayFile, k).string();
+  return k;
 }
+
+std::string lib_day_file(LibId id, base::Ymd d, size_t level) { return disk::path(disk::LibDayFile, lib_day_key(id, d, level)).string(); }
 
 std::string lib_snap_file(LibId id) { return disk::path(disk::LibSnapshot, lib_key(id)).string(); }
 
@@ -116,7 +121,7 @@ Lib load_lib(LibId id) {
   Lib lib;
   lib.id = id;
   lib.dir = lib_dir(id);
-  // 读不回 (坏 JSON / 档与目录不符 / 日期轴空或非升序 / 代码不在 A 轴上 / 轴外非全局 id 升序) → 整库目录已删 (清单是库的根件, 日文件列序随它), 同未建库
+  // 读不回 (坏 JSON / 档与目录不符 / 日期轴空或非升序 / 代码不在 A 轴上 / 轴外非全局 id 升序) → 按布局表删整库 (Unit: 日文件列序随清单), 同未建库
   const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
   const auto on_axis = [&](const std::vector<std::string> &cs) { return std::ranges::all_of(cs, [&](const std::string &c) { return table.find(c) < table.size(); }); };
   Manifest m;

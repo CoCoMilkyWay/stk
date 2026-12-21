@@ -36,7 +36,7 @@ struct AskRes final : Res {
   explicit AskRes(Questions q) : asked(std::move(q)) {}
   void redo() override; // 按此刻的作答重排: 每题一节 (选了 · 是否照推荐) + 附言; 折叠后原文照留
   nlohmann::ordered_json save() const override;
-  static ResPtr load(const Call &c, const nlohmann::ordered_json &j, Seat &s);
+  static ResPtr load(const Call &c, const nlohmann::ordered_json &j);
 };
 
 void auto_answer(Asked &a); // 输出样例的后门: 首题照推荐, 其余题挑一个没推荐的, 附一句言

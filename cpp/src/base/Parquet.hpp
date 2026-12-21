@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,13 +36,14 @@ namespace base::parquet {
 
 // columns 空 = 全列; 非空 = 只读这些列 (列名缺失 → assert).
 // dict_columns 里的列以 dictionary<string,int32> 落地 (须是 BYTE_ARRAY 物理类型).
+// 件读不回 (打不开 / 尾部元数据 / 数据页坏) → nullptr, 由持有方按其布局处置
 std::shared_ptr<arrow::Table>
 read_table(const std::filesystem::path &path, const std::vector<std::string> &columns = {},
            const std::vector<std::string> &dict_columns = {});
 
-// 日期列 max → YYYYMMDD, 只读 footer 列统计 (零解码); 0 行 / 全 null → 0.
+// 日期列 max → YYYYMMDD, 只读 footer 列统计 (零解码); 0 行 / 全 null → 0; 件读不回 → 无.
 //   列须为 timestamp[ns] 或 "YYYYMMDD" string (与 Col::yyyymmdd 同口径); 有值却缺统计 → assert.
-std::int32_t max_yyyymmdd(const std::filesystem::path &path, const std::string &column);
+std::optional<std::int32_t> max_yyyymmdd(const std::filesystem::path &path, const std::string &column);
 
 void write_table_atomic(const std::filesystem::path &path,
                         const std::shared_ptr<arrow::Table> &t);

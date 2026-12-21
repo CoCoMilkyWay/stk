@@ -62,7 +62,7 @@ struct LiveScore {
   float part(size_t leg, size_t a) const; // 权重 leg 的定向分位 (NaN = 无)
 };
 
-// 组合 es 整组合不可实时的原因 (空 / 跨池); 可 → 空
+// 组合 es 整组合不可实时的原因 (空 / 跨池 / 池不在池表); 可 → 空
 std::string live_why(const std::vector<engine::PortfolioEntry> &es);
 
 // 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval (池根秩) → 各组合 score (打分)

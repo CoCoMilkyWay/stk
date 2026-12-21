@@ -47,6 +47,7 @@ struct PoolDef {
   pool::Spec spec;     // 子池参数 (all 不用; 悬停 = 逐维拆解 pool::detail)
 };
 std::span<const PoolDef> feature_pools(); // 下标 = PoolId
+bool has_pool(std::string_view name);     // 在池表里 (盘上 / 组合条目的池名可能已不在)
 const PoolDef &pool_def(PoolId pool);
 const PoolDef &pool_def(std::string_view name); // 不是池名 → assert
 PoolId pool_id(std::string_view name);          // 不是池名 → assert
@@ -96,6 +97,7 @@ inline std::vector<LibId> lib_order() {
 // 库目录 output/features/<池>/<档>: 各库并存, 重算一个不清别的库. 库内节点 (disk::Lib 之下) 的键都从 lib_key 起
 disk::Key lib_key(LibId id);
 std::string lib_dir(LibId id);
+disk::Key lib_day_key(LibId id, base::Ymd d, size_t level);    // 日文件 (disk::LibDayFile) 的键
 std::string lib_day_file(LibId id, base::Ymd d, size_t level); // <库>/YYYY/MM/DD/features_<LVL>.bin
 std::string lib_snap_file(LibId id);                           // <库>/snapshot.bin (续算点, features/store/Snap.hpp)
 Lib load_lib(LibId id);                                        // 读清单; 无清单 → 未建库 (id / dir 仍有效)

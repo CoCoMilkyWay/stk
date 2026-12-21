@@ -56,30 +56,33 @@ void DayIndex::settle(Outcome o, uint32_t check_flags, const FrameRef &ref) {
     refs.push_back(ref);
 }
 
-void DayIndex::check(uint64_t data_end) const {
+const char *DayIndex::flaw(uint64_t data_end) const {
   size_t frames = 0;
   for (size_t i = 0; i < refs.size(); ++i) {
     const FrameRef &e = refs[i];
-    assert((i == 0 || refs[i - 1].asset_id < e.asset_id) && "日文件目录: 未按 asset_id 严格升序 (同一资产两条?)");
+    if (i > 0 && refs[i - 1].asset_id >= e.asset_id)
+      return "日文件目录: 未按 asset_id 严格升序 (同一资产两条?)";
     if (e.empty()) {
-      assert(e.offset == 0 && e.head.count == 0 && e.head.price_base == 0 && "日文件目录: 墓碑带了数据");
+      if (e.offset != 0 || e.head.count != 0 || e.head.price_base != 0)
+        return "日文件目录: 墓碑带了数据";
       continue;
     }
-    assert(e.head.count > 0 && "日文件目录: 帧的条数为 0");
-    assert(e.offset >= sizeof(DayFileHeader) && e.offset + e.size <= data_end &&
-           "日文件目录: 帧越出数据区");
+    if (e.head.count == 0)
+      return "日文件目录: 帧的条数为 0";
+    if (e.offset < sizeof(DayFileHeader) || e.offset + e.size > data_end)
+      return "日文件目录: 帧越出数据区";
     ++frames;
   }
-  assert(rec.complete <= 1 && "日文件账目: complete 非 0/1");
-  assert(rec.count(Outcome::Ok) == frames && rec.count(Outcome::Tombstone) == refs.size() - frames &&
-         "日文件账目: Ok / Tombstone 与目录里的帧 / 墓碑条数不符");
+  if (rec.complete > 1)
+    return "日文件账目: complete 非 0/1";
+  if (rec.count(Outcome::Ok) != frames || rec.count(Outcome::Tombstone) != refs.size() - frames)
+    return "日文件账目: Ok / Tombstone 与目录里的帧 / 墓碑条数不符";
   size_t tallied = 0;
   for (size_t o = 0; o < kOutcomeCount; ++o)
     tallied += rec.outcome[o];
-  assert(tallied <= rec.total && "日文件账目: 各结局之和超过分母");
-  (void)frames;
-  (void)tallied;
-  (void)data_end;
+  if (tallied > rec.total)
+    return "日文件账目: 各结局之和超过分母";
+  return nullptr;
 }
 
 const FrameRef *DayIndex::find(size_t asset_id) const {
@@ -105,26 +108,28 @@ const DayIndex &DayReader::index() {
   if (indexed_)
     return index_;
 
+  // 读不回: 按布局表处置 (disk::OrdersDay = Halt)
+  const auto need = [&](bool ok, const char *why) {
+    if (!ok)
+      disk::bad(disk::OrdersDay, {.date = date_}, why);
+  };
   const uint64_t size = base::file_size(fd_);
   DayFileHeader head{};
-  assert(size >= sizeof(head) && "日文件短于头 (损坏)");
-  const size_t head_got = base::file_pread(fd_, &head, sizeof(head), 0);
-  assert(head_got == sizeof(head) && "日文件头读不全");
-  (void)head_got;
-  assert(head.magic == DayFileHeader::kMagic && "不是 orders 日文件 (magic 不符)");
-  assert(head.header_size == sizeof(DayFileHeader) && "日文件头长不符 (结局数 / 判据列数变了?)");
+  need(size >= sizeof(head), "日文件短于头");
+  need(base::file_pread(fd_, &head, sizeof(head), 0) == sizeof(head), "日文件头读不全");
+  need(head.magic == DayFileHeader::kMagic, "不是 orders 日文件 (magic 不符)");
+  need(head.header_size == sizeof(DayFileHeader), "日文件头长不符 (结局数 / 判据列数变了?)");
 
   const uint64_t refs_bytes = uint64_t(head.n_entries) * sizeof(FrameRef);
-  assert(size >= sizeof(head) + refs_bytes && "日文件目录越界 (截断?)");
+  need(size >= sizeof(head) + refs_bytes, "日文件目录越界 (截断?)");
   const uint64_t refs_offset = size - refs_bytes;
 
   index_.refs.resize(head.n_entries);
-  const size_t refs_got = base::file_pread(fd_, index_.refs.data(), refs_bytes, refs_offset);
-  assert(refs_got == refs_bytes && "日文件目录读不全");
-  (void)refs_got;
+  need(base::file_pread(fd_, index_.refs.data(), refs_bytes, refs_offset) == refs_bytes, "日文件目录读不全");
 
   index_.rec = head.rec;
-  index_.check(refs_offset);
+  if (const char *f = index_.flaw(refs_offset))
+    need(false, f);
   indexed_ = true;
   return index_;
 }
@@ -215,7 +220,8 @@ void DayWriter::commit(DayIndex index) {
             [](const FrameRef &a, const FrameRef &b) { return a.asset_id < b.asset_id; });
 
   const uint64_t refs_offset = end_.load(std::memory_order_relaxed);
-  index.check(refs_offset);
+  [[maybe_unused]] const char *flaw = index.flaw(refs_offset);
+  assert(!flaw && "日文件目录 / 账目不自洽 (DayIndex::flaw)");
 
   out_.pwrite(refs.data(), refs.size() * sizeof(FrameRef), refs_offset);
 

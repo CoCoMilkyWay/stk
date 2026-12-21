@@ -692,7 +692,7 @@ std::vector<std::string> read_list(const std::string &name) {
     out = std::move(v);
     return true;
   });
-  need(ok, "名单 %s 不在或读不回 (读不回的已删)", name.c_str());
+  need(ok, "名单 %s 不在或读不回 (人写的件, 未动: 请修正)", name.c_str());
   return out;
 }
 

@@ -166,12 +166,13 @@ stk/
 │   │   │       └── Space.hpp                           # 🧬 参数空间: 可搜槽 → 单调坐标 + 区间 → 低差异采样
 │   │   ├── disk/                                       # 💽 落盘: output/ 的唯一布局 + 唯一路径入口
 │   │   │   ├── Disk.hpp                                # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑);
-│   │   │   │                                           #    程序记的件唯一读入口 load (读回 / 同无件): 读不回 (坏 JSON / 缺键 / 类型 / 清单 / 校验不合) = stderr 一行 + 按布局表的坏件列处置, 不终止;
-│   │   │   │                                           #    坏件列每个文件节点一种: Drop 删件 / Seed 删件落默认新件 (无件同) / Up 删所在目录 (根件: 特征库清单 / 会话存档 / 账本) / Halt 停下 (资产注册表) / Self 不经 load (大块自校验 / 纯文本 / 人写的因子基逐键报 BROKEN)
+│   │   │   │                                           #    读不回的唯一处置 bad: stderr 一行 + 按布局表的坏件列 (每个文件节点一种, 按丢了能否重建分): Drop 删件 (派生 / 缓存 / 可重拉 / 带缺省的配置与界面态) / Unit 删所属单元目录 (特征库 / 会话存档 / 账本) /
+│   │   │   │                                           #    Halt 停下, 人修好或删掉再起 (资产注册表 / 池表 / 外盘 K / 账户归属 / 组合 / 全局记录 / 基石大块) / Hand 只报不动 (人写的: 因子基逐键报 BROKEN / 调仓名单 / 密钥) / Nil 无读不回之说; 缺省列 = 无件即落默认新件;
+│   │   │   │                                           #    程序记的小件唯一读入口 load (读回 / 同无件, 读不回 → bad); 读写自理的大块件自校验不合: Drop 当缺 (重写覆盖), Unit / Halt 调 bad
 │   │   │   ├── Json.hpp                                # 💽 程序记的 JSON 件 (全仓唯一): 一个类型一份成员清单, 读写同一份 (键序 = 清单序); 读一律经 disk::load, 读不回的判据一律抛 (nlohmann 异常 ⇄ Unreadable / need); 两种写法:
-│   │   │   │                                           #    结构体 = NLOHMANN 一行: load_json (+ 校验 ok; Seed 节点落默认) ⇄ save_json (同盘上不写) / write_json ⇄
+│   │   │   │                                           #    结构体 = NLOHMANN 一行: load_json (+ 校验 ok; 缺省节点落默认) ⇄ save_json (同盘上不写) / write_json ⇄
 │   │   │   │                                           #    布局 = io(Ar &, T &) 两向 JsonOut ⇄ JsonIn (定序数组 / 日期串 / NaN ⇄ null; 浮点 4 位有效 sig4 ⇄ 全精度; 读向不合清单即抛): 因子权重 stat (alpha/engine/StatJson.hpp) / 成本模型;
-│   │   │   │                                           #    快照件 (上次运行留下, 可半截) 的宽松取值 json_num / json_int / json_str_is: 算子表; 人手写须逐键容错的 (settings / 因子基) 不走清单
+│   │   │   │                                           #    快照件 (上次运行留下, 可半截) 的宽松取值 json_num / json_int / json_str_is: 算子表; 逐键取的 (settings 逐键缺省 / 人写的因子基) 不走清单
 │   │   │   └── Tidy.hpp                                # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删 (y 才删)
 │   │   ├── data/                                       # ① 数据: 外部源 api → 基本面 fundamental · L2 逐笔 orders (原始归档 archive) → 资产 asset (A 轴 / 元数据 / 事件 / 概念)
 │   │   │   ├── api/                                    # 📊 数据源 API: 纯传输, 不知 Spec / 资产轴; HTTP 一律经 base/Http, 客户端只写协议

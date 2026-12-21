@@ -14,6 +14,7 @@
 #include <array>
 #include <bitset>
 #include <cassert>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -944,8 +945,12 @@ std::string row_id(quote::Ref r) {
 quote::Ref row_ref(const std::string &id) {
   if (id == kAccountId)
     return {quote::kAccount, 0};
-  if (id.starts_with(kStockId))
-    return {quote::kStock, static_cast<uint32_t>(std::stoul(id.substr(kStockId.size())))};
+  if (id.starts_with(kStockId)) {
+    const std::string_view s = std::string_view(id).substr(kStockId.size());
+    uint32_t k = 0;
+    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), k);
+    return ec == std::errc{} && end == s.data() + s.size() && k < data::fundamental::asset_axis().size() ? quote::Ref{quote::kStock, k} : quote::Ref{};
+  }
   static base::Epochal<RowRefs> refs;
   const std::map<std::string, quote::Ref> &m = refs.get().of;
   const auto it = m.find(id);

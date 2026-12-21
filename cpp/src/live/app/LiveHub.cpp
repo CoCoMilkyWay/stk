@@ -647,7 +647,7 @@ std::vector<uint32_t> pool_members(const std::vector<std::string> &names) {
   std::vector<uint32_t> ids;
   for (const std::string &n : names) {
     const std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::load_portfolio(n);
-    if (!alpha::engine::live_why(es).empty() || std::ranges::none_of(features::store::feature_pools(), [&](const features::store::PoolDef &p) { return p.name == es.front().pool; }))
+    if (!alpha::engine::live_why(es).empty())
       continue;
     const features::store::Lib lib = features::store::load_lib(features::lib_id(features::store::pool_id(es.front().pool), features::TierId::Bar));
     ids.insert(ids.end(), lib.axis.ids.begin(), lib.axis.ids.end());
@@ -1018,7 +1018,7 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
       const alpha::engine::PortfolioEntry &e = a.factor->e;
       FactorInfo x{.name = std::filesystem::path(e.file).stem().string()};
       const alpha::engine::FactorDir dir = alpha::engine::factor_dir_of(e.pool, e.lv);
-      if (std::filesystem::is_regular_file(dir.path(e.file))) {
+      if (features::store::has_pool(e.pool) && std::filesystem::is_regular_file(dir.path(e.file))) {
         const alpha::engine::Factor f = alpha::engine::load_factor(dir, e.file, *alpha::engine::table_of(feature, e.lv));
         if (!f.name_cn.empty())
           x.name = f.name_cn;

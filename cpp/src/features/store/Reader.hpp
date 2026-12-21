@@ -24,7 +24,7 @@ namespace features::store {
 // A / axis_hash = 池 A 轴大小 / 指纹 (PoolAxis, 来自库清单, 见 store/Lib.hpp):
 //   读端构造时带期望池轴 (A + hash), 逐文件精确比对, 不做兼容展宽.
 // 头不符分两类:
-//   格式版本 / 字段表指纹 = 旧库, 已无法解释 → 就地判废: 删掉整个库目录 + 置 stale() + 拉起构建的取消旗
+//   头不全 / 格式版本 / 字段表指纹 = 旧库, 已无法解释 → 日文件读不回, 按布局表处置 (disk::bad, Unit: 删整库) + 置 stale() + 拉起构建的取消旗
 //     (构造时可传), 在跑的构建在既有取消检查点收工, 等用户点 compute 重算. 不断言: 改字段表是常规操作, 不该闪退.
 //   池轴 A / 指纹 = 本 reader 持的清单过期 (池已按新清单重算, 文件与新清单一致) → 只置 stale 空转, 不删库;
 //     请求方重读清单 (新请求 / 重建服务) 即自愈.
@@ -37,18 +37,22 @@ namespace features::store {
 
 class Reader {
 private:
-  // 库判废: 记日志 + 删库 (wipe) + 置 stale + 拉起取消旗. 幂等 (多 IO 线程共用一个 reader).
-  void mark_stale(const char *why, bool wipe) const {
+  // 本次读取作废: 置 stale + 拉起取消旗. 幂等 (多 IO 线程共用一个 reader); 返回 = 本次才作废
+  bool stall(const char *why) const {
     if (stale_.exchange(true, std::memory_order_relaxed))
-      return;
+      return false;
     // 不用 Logger: 它未 init 时 std::exit(1), 而这里正是"进 Features 页" (compute 还没跑过) 的路径
-    std::cout << "[features] " << why << (wipe ? " → 删除特征库待重算: " : " → 本次读取作废: ") << lib_dir(lib_) << std::endl;
-    if (wipe) {
-      disk::remove(disk::Lib, lib_key(lib_)); // 可能与 ComputeService 清库 / 别的 reader 判废并发
-      set_lib_stale(lib_, true);
-    }
+    std::cout << "[features] " << why << " → 本次读取作废: " << lib_dir(lib_) << std::endl;
     if (abort_)
       abort_->store(true, std::memory_order_relaxed); // 复用取消信号: 构建循环的既有检查点即刻收工
+    return true;
+  }
+  // 日文件读不回: 作废 + 按布局表处置 (Unit: 删整库; 可能与 ComputeService 清库 / 别的 reader 判废并发) + 登记判废
+  void broken(base::Ymd date, size_t level, const char *why) const {
+    if (!stall(why))
+      return;
+    disk::bad(disk::LibDayFile, lib_day_key(lib_, date, level), why);
+    set_lib_stale(lib_, true);
   }
 
 public:
@@ -90,14 +94,14 @@ public:
           continue;
         const DayFile::Status st = DayFile::probe(lib_day_file(l, *d, level), level_info(lib.tier(), level));
         if (st == DayFile::Status::Short || st == DayFile::Status::Format || st == DayFile::Status::Fields) {
-          Reader(lib).mark_stale(DayFile::why(st), /*wipe=*/true);
+          Reader(lib).broken(*d, level, DayFile::why(st));
           break;
         }
       }
     }
   }
 
-  // 字段表指纹不符 → 旧库已删, 本次构建产出无效 (调用方重算)
+  // 本次读取作废 (日文件读不回: 库已按布局表删) → 本次构建产出无效 (调用方重算)
   bool stale() const { return stale_.load(std::memory_order_relaxed); }
 
   // 复活: 常驻 reader (OrderFlow) 在重算完成后重扫时调用 —— 新库已落地, 判废解除
@@ -168,9 +172,9 @@ public:
     // 作判据). 落盘侧 .tmp+rename 原子发布 + 末层 commit 标记 (has_date) 保证
     // 正常池不会"目录在文件缺" → 一律判废空转收工, 重扫/重算后 revive. 池轴不符 = 清单过期, 同样不删库.
     if (st == DayFile::Status::Missing || st == DayFile::Status::AxisSize || st == DayFile::Status::AxisHash)
-      mark_stale(DayFile::why(st), /*wipe=*/false);
+      stall(DayFile::why(st));
     else if (st != DayFile::Status::Ok)
-      mark_stale(DayFile::why(st), /*wipe=*/true);
+      broken(date, out.level, DayFile::why(st));
   }
 
   // 预读: 日 date 上 c 所绑列集的载荷交内核读进页缓存, 稍后的 read 不再等盘 (s 只用其目录; 头不符 / 已判废 → 不发)

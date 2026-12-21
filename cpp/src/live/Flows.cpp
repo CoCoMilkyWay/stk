@@ -1,6 +1,6 @@
 #include "live/Flows.hpp"
 
-#include "disk/Json.hpp"
+#include "disk/Disk.hpp"
 #include "live/Pulled.hpp"
 #include "live/Trace.hpp"
 
@@ -167,12 +167,13 @@ void match(const std::vector<CashFlow> &rows, const std::vector<Deal> &deals) {
   need(off.empty(), "历史成交对不上资金流水的买卖 (日 代码 流水/成交): " + off);
 }
 
-// 两件同在账本目录 (根件): 任一读不回 / 拉于不同 (两次落盘之间被杀) / 缺一 → 整个账本目录已删, 同无账本 (下次开户起重查)
+// 两件同在账本单元 (disk::LiveLedger): 任一读不回 / 拉于不同 (两次落盘之间被杀) / 缺一 → 按布局表处置 (Unit: 删整个账本), 同无账本 (下次开户起重查)
 Cache load() {
   const std::lock_guard<std::mutex> lock(disk_mu);
   Cache c;
   base::Ymd deals_at = 0;
   std::vector<Deal> deals;
+  const bool had_flows = disk::exists(disk::LiveFlowsFile);
   load_pulled(disk::LiveDealsFile, kDealHead, [&](const Pulled &t) {
     std::vector<Deal> v;
     for (const std::vector<std::string> &f : t.rows) {
@@ -196,8 +197,8 @@ Cache load() {
     x.ledger.deals = std::move(deals);
     c = std::move(x);
   });
-  if (!c.pulled && deals_at) // 只剩历史成交
-    disk::remove(disk::LiveLedger);
+  if (deals_at && !had_flows)
+    disk::bad(disk::LiveFlowsFile, {}, "缺件 (与历史成交同拉同存, 缺一不可)");
   return c;
 }
 

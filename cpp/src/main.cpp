@@ -45,10 +45,8 @@ data::fundamental::Shape table_shape(Node n) {
 // 段值在各模块的真相表里
 bool known(Node n, const Key &k) {
   switch (def(n).seg) {
-  case Seg::Pool: {
-    const auto pools = features::store::feature_pools();
-    return std::any_of(pools.begin(), pools.end(), [&](const features::store::PoolDef &p) { return k.pool == p.name; });
-  }
+  case Seg::Pool:
+    return features::store::has_pool(k.pool);
   case Seg::Tier:
     return tier_of(k.tier).has_value();
   case Seg::Lvl: {

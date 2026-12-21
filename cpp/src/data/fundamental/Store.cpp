@@ -8,6 +8,7 @@
 #include <cassert>
 #include <chrono>
 #include <ctime>
+#include <optional>
 
 namespace data::fundamental {
 
@@ -76,7 +77,7 @@ Catalog::Catalog() {
   assert(disk::exists(disk::Fundamental) && "output/data/fundamental 缺失");
   const auto add = [&](disk::Node n, const disk::Key &k, Ymd at) {
     const fs::path p = disk::path(n, k);
-    by_name_[k.name].push_back({at, p, fs::file_size(p), fs::last_write_time(p)});
+    by_name_[k.name].push_back({at, n, k, p, fs::file_size(p), fs::last_write_time(p)});
   };
   for (const disk::Key &k : disk::list(disk::FundMetaShard))
     add(disk::FundMetaShard, k, 0);
@@ -162,7 +163,10 @@ std::vector<Slot> frozen(const Spec &s, const Round &r) {
 
 Ymd mark(const Spec &s, const Shard &sh) {
   assert(!s.vd.empty() && "mark: vd 空的表无水位");
-  return pq::max_yyyymmdd(sh.path, s.vd);
+  const std::optional<Ymd> m = pq::max_yyyymmdd(sh.path, s.vd);
+  if (!m)
+    disk::bad(sh.node, sh.key, "parquet 读不回");
+  return m.value_or(0);
 }
 
 Ymd covered(const Spec &s, const Catalog &cat, bool dense) {
@@ -190,7 +194,10 @@ Ymd covered(const Spec &s, const Catalog &cat, bool dense) {
 
 std::shared_ptr<arrow::Table> read(const Shard &sh, const std::vector<std::string> &cols,
                                    const std::vector<std::string> &dict) {
-  return pq::read_table(sh.path, cols, dict);
+  std::shared_ptr<arrow::Table> t = pq::read_table(sh.path, cols, dict);
+  if (!t)
+    disk::bad(sh.node, sh.key, "parquet 读不回");
+  return t;
 }
 
 std::vector<Ymd> calendar(const Catalog &cat, Ymd today) {

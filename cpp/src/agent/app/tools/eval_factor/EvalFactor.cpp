@@ -317,16 +317,22 @@ std::shared_ptr<TrialRes> fresh(Seat &s) {
 }
 } // namespace
 
-ResPtr TrialRes::load(const Call &, const json &j, Seat &s) {
-  auto k = fresh(s);
+ResPtr TrialRes::load(const Call &, const json &j) {
+  auto k = std::make_shared<TrialRes>();
   j.at("cand").get_to(k->st.cand);
   j.at("file").get_to(k->st.file);
-  const std::vector<Result> &rs = s.desk.results();
-  const auto it = k->st.ok() ? std::ranges::find(rs, k->st.file, &Result::file) : rs.end();
-  k->st.res = it != rs.end() ? *it
-              : k->st.ok()   ? Result{.error = "候选文件已不在", .verdict = Verdict::Pending}
-                             : Result{.error = j.at("error").get<std::string>(), .verdict = Verdict::Unstaged};
+  if (!k->st.ok())
+    k->st.res = Result{.error = j.at("error").get<std::string>(), .verdict = Verdict::Unstaged};
   return k;
+}
+
+void TrialRes::bind(Seat &s) {
+  ctx = s.desk.ctx(), gate = s.gate;
+  if (!st.ok())
+    return;
+  const std::vector<Result> &rs = s.desk.results();
+  const auto it = std::ranges::find(rs, st.file, &Result::file);
+  st.res = it != rs.end() ? *it : Result{.error = "候选文件已不在", .verdict = Verdict::Pending};
 }
 
 Prep run_eval_factor(const Call &c, Seat &s) {

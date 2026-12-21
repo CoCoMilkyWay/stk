@@ -117,7 +117,7 @@ template <class Head, class Body>
 bool snap_read(disk::Node n, const disk::Key &k, const Head &want, Body &&body) {
   return disk::load(n, k, [&](const std::string &blob) {
     disk::need(blob.size() >= sizeof(Head), "head.bin: 短于头");
-    base::snap::Load ar(std::as_bytes(std::span(blob)));
+    base::snap::CheckedLoad ar(std::as_bytes(std::span(blob)));
     Head h;
     ar(h);
     if (!(h == want))

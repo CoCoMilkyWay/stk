@@ -91,7 +91,10 @@ struct Outcome {
   std::optional<Mode> mode; // 落在模式表的哪一行 (结果: 空 = 没做成, 收尾落本工具的 fail; 封存: 空 = 未收尾)
 };
 
-// 工具的结构化结果 = 结论 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用); 要存档的另给 static ResPtr load(Call, json, Seat) (实现表按清单的结果类型探到)
+struct Seat;
+
+// 工具的结构化结果 = 结论 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用);
+//   要存档的另给 static ResPtr load(Call, json) (实现表按清单的结果类型探到): 只读存档 (读不回即抛, 在存档的 disk::load 里调) ⇄ bind 接上台面
 //   一个调用交回的整段 = "## [#<步>] 调用一行 [— 结局]" + 空行 + pg 的原文;
 //   上下文折叠后 = "[已折叠] [#<步>] 调用一行 [— gist]" + 逐行 "- key" [+ 空行 + 原文 (keep)]
 struct Res : Outcome {
@@ -100,6 +103,7 @@ struct Res : Outcome {
   std::vector<std::string> keys; // 折叠后逐行的关键数
   bool keep = false;             // 折叠后原文照留 (问答 / 说明)
   virtual ~Res() = default;
+  virtual void bind(Seat &) {}                                    // 存档复原: load 读回的结果接上当前台面 (随后 redo)
   virtual void redo() {}                                          // 按此刻的状态重排以上各项 (开拍 / 收尾 / 复原时调; 当场填齐的不用)
   virtual bool abort() { return false; }                          // 作废: true = 已改成作废后的样子 (原文照它, 记没做成); false = 换成一句没做完
   virtual nlohmann::ordered_json save() const { return nullptr; } // 存档 (null = 不存)
@@ -228,6 +232,9 @@ using HumanSig = SyncSig;
 AGENT_TOOLS(AGENT_TOOL_DECL)
 #undef AGENT_TOOL_DECL
 
+// 存档的时间线 saved (与 timeline 逐步对应) 里各调用存了的结果读回 timeline (只读存档, 读不回即抛: 在存档的 disk::load 里调; 接上台面见 Rig::restore)
+void load_results(const nlohmann::ordered_json &saved, std::vector<Step> &timeline);
+
 // ---- 统一调用底座 Rig (Mine / Bench 共用): 只驱动末步的调用 ----
 struct Rig {
   Desk desk;
@@ -250,11 +257,11 @@ struct Rig {
   void flush();
   bool refresh(); // 统计不在当前评估期上的已试候选 / 正式库按原权重在当前评估期上重算 (Desk::recalc 交 Lab, 每个每次绑定至多一回); true = 在算
 
-  bool open_act(Seat &s);                                     // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)
-  bool pump_act();                                            // 收 Lab 的 tick (分段 / 收尾; 重算收尾即重扫候选); true = 末步调用刚做完
-  void answer_act();                                          // 交 ask_human 的答案
-  void abort_act();                                           // 作废在跑的 (落了文件的回测删候选)
-  void restore(const nlohmann::ordered_json &saved, Seat &s); // 存档的时间线 (与 timeline 逐步对应) 里各调用的结果在当前台面上复原
+  bool open_act(Seat &s); // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)
+  bool pump_act();        // 收 Lab 的 tick (分段 / 收尾; 重算收尾即重扫候选); true = 末步调用刚做完
+  void answer_act();      // 交 ask_human 的答案
+  void abort_act();       // 作废在跑的 (落了文件的回测删候选)
+  void restore(Seat &s);  // 载入的时间线里 load_results 读回的各结果在当前台面上复原 (bind + redo)
 
 private:
   bool refreshing_ = false;

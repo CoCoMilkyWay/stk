@@ -3,7 +3,6 @@
 #include "agent/app/Config.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/app/Text.hpp"
-#include "disk/Json.hpp"
 
 #include <cassert>
 #include <utility>
@@ -119,6 +118,7 @@ bool Mine::load(const state::SharedData &data, const disk::Key &key) {
         for (size_t i = 0; i < tl.size(); ++i)
           if (tl[i].act)
             disk::need(a.timeline[i].at("act").is_object(), "存档: 调用步缺 act");
+        load_results(a.timeline, tl);
         disk::need(disk::exists(disk::AgentChatSystem, key), "存档: 缺 system.md");
         sys = disk::read(disk::AgentChatSystem, key);
         return !tl.empty(); // 开会话即发首条
@@ -132,7 +132,7 @@ bool Mine::load(const state::SharedData &data, const disk::Key &key) {
   attach(data);
   timeline = std::move(tl);
   Seat s = seat_of();
-  restore(a.timeline, s);
+  restore(s);
   memo = std::move(a.memo);
   reason = std::move(a.reason);
   watch.hold(a.elapsed);
