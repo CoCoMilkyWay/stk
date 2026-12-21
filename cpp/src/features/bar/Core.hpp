@@ -11,6 +11,42 @@
 
 namespace features::bar {
 
+// ----------------------------------------------------------------------------
+// BAR1M -> MINUTE (与 lob::ResamplerTick2Min 同构: 源 = bar1m 分钟 K; 两档共用的累加 / 分钟 → 本层在 core/Resample.hpp)
+// ----------------------------------------------------------------------------
+class ResamplerBar2Min {
+public:
+  explicit ResamplerBar2Min(MinuteData &output) : output_(output) {}
+
+  bool roll(size_t min_end) noexcept {
+    if (next_min_ >= min_end) [[likely]]
+      return false;
+    acc_.emit(output_, next_min_++, last_price_);
+    acc_.clear();
+    return true;
+  }
+
+  void reset() noexcept {
+    next_min_ = 0;
+    acc_.clear();
+    last_price_ = 0.0f;
+  }
+
+  // 本分钟 bar1m 收进当前分钟 (roll 之后调); 无成交 (volume 0 / 无价) 不收 → 出携带价 bar
+  void accumulate(const Bar1m &bar) noexcept {
+    if (bar.volume == 0 || bar.close <= 0.0f)
+      return;
+    acc_.add(bar.open, bar.high, bar.low, bar.close, bar.volume, 0u, bar.amount, 0.0f);
+    last_price_ = bar.close;
+  }
+
+private:
+  MinuteData &output_;
+  core::BarAcc<uint32_t, float> acc_;
+  size_t next_min_{0};
+  float last_price_{0.0f};
+};
+
 // ============================================================================
 // bar::Core: Bar 档单资产时序计算 (源 = bar1m 分钟 K; L_1min / 分钟箱层 / L_1day). 日 / 分钟 / 分钟箱 / 标签骨架见 core/Ts.hpp
 //   与 lob::Core 对仗: compute_and_store = 本源单位 (分钟 m 的 bar1m) 先 advance 到分钟 m, 再收进重采样器
@@ -52,9 +88,9 @@ public:
 
 private:
   // ---- 档钩子 (core::Ts) ----
-  core::ResamplerBar2Min &resampler() { return bar2min_; }
+  ResamplerBar2Min &resampler() { return bar2min_; }
 
-  core::ResamplerBar2Min bar2min_;
+  ResamplerBar2Min bar2min_;
 };
 
 } // namespace features::bar

@@ -44,14 +44,14 @@
 //     拖总 bar = 范围内各持仓的所选部分卖同一比例、至多卖满;
 //     按能成单的档向下取 (覆盖各只; 没卖满的照守最小单元; 剩下不足一个最小单元且已过半的即卖满, 不留碎股);
 //     总 bar 显示 = Σ min(卖出, 卖满) 额 / Σ 其持仓额, 由各只滑杆算出; 拖不过上限 Σ 可卖额 / Σ 持仓额, 上限 < 100% (今日买入的不可卖) 即标色: 本次做不满
-//   行情图 = Market 的个股面板 (market/gui/chart/Panel.hpp), 本地资产库就绪才有
+//   行情图 = Market 的个股面板 (market/gui/Chart.hpp), 本地资产库就绪才有
 //   隐私 (LiveHub::priv): 代码 / 名称 / 状态 / 盈亏 / 市值 / 目标各列 (含合计, 合计只数照显)、总览与选中行的金额、账户对照与试算摘要的金额、
 //     各单与挂单的代码名称、事务日志、行情图标题遮成 kMask; 比例、只数、下单与卖出各列照显
 #pragma once
 
 #include "kit/table/Columns.hpp" // Fit (自适应表)
 #include "live/app/LiveHub.hpp"
-#include "market/gui/chart/Panel.hpp"
+#include "market/gui/Chart.hpp"
 
 #include <map>
 #include <optional>

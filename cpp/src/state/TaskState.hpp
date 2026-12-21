@@ -16,7 +16,7 @@ struct TaskState {
   // ==========================================================================
   // 流程 (唯一的流程锁; FeaturesHub 帧首推进, 见 features/app/FeaturesHub.hpp): 每进程代自 Data 单调走到 Ready
   //   Data  数据层: 本地构建 asset::Info → 联网同步 (首代 / 配置保存后) → 覆盖扫描
-  //   Write 写库段: 重启带来的写库请求 → 依次续算可续算的库 (同一计算服务, 不重启); 共享数据冻结 (Database 件留邮箱, 不发编码)
+  //   Write 写库段: 重启带来的写库请求 → 依次续算可续算的库 (同一计算服务, 不重启); 共享数据冻结 (Data 件留邮箱, 不发编码)
   //   Ready 读特征库的 (价格库 / 实盘因子 / Style / Features / Alpha 因子页 / Market 组合 / Agent) 只在此起;
   //         再要写库 → 带请求进程内重启 (Reinit::write), 新一代写库段执行 ⇒ 读写永不同代, 不另设库盘锁
   // ==========================================================================
@@ -27,9 +27,9 @@ struct TaskState {
   bool ready() const { return flow == Flow::Ready; }
 
   // ==========================================================================
-  // Database Task
+  // Data Task
   // ==========================================================================
-  struct Database {
+  struct Data {
     // 产物就绪 (其他 Task 可读取)
     bool asset_info_ready = false; // asset::Info 已从 parquet 构建并换进
     bool scanned = false;          // orders / 归档覆盖扫描至少收过一件
@@ -38,7 +38,7 @@ struct TaskState {
     bool sync_inflight = false;
     bool scan_inflight = false;
     bool encode_inflight = false; // 编码改写日文件: 在飞时特征计算不开跑
-  } database;
+  } data;
 
   // ==========================================================================
   // Features Task

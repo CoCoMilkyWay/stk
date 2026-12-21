@@ -5,6 +5,7 @@
 //   TradeSize (dlogp_taker_ge_*) 与 Realized (path_len) 共享此值: 每笔 taker 只算一次 log.
 #pragma once
 
+#include "features/lob/book/Order.hpp"
 #include "features/schema/Input.hpp"
 #include <cmath>
 
@@ -17,7 +18,7 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  explicit TakerRet(const TickData &td) : td_(td) {}
+  explicit TakerRet(const lob::book::TickData &td) : td_(td) {}
 
   inline void compute() {
     const float p = td_.lob.price;
@@ -36,7 +37,7 @@ public:
   }
 
 private:
-  const TickData &td_;
+  const lob::book::TickData &td_;
   float p_prev_ = 0.0f; // 上一笔有效成交价 (元)
 };
 

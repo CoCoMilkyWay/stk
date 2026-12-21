@@ -57,9 +57,10 @@
 #include "base/thread/Progress.hpp"
 #include "base/thread/Service.hpp"
 #include "disk/Disk.hpp"
-#include "market/quote/Quote.hpp"           // Kind / PerMarket / Series / Tape / PriceView / Derived
-#include "market/quote/derived/Account.hpp" // AccountIn / Equity
-#include "market/quote/derived/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore
+#include "market/quote/Account.hpp" // AccountIn / Equity
+#include "market/quote/Fold.hpp"    // BasketHandoff
+#include "market/quote/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore / ForeignHandoff
+#include "market/quote/Quote.hpp"   // Kind / PerMarket / Series / Tape / PriceView / Derived
 #include "rule/Members.hpp"
 
 #include <atomic>
@@ -96,17 +97,7 @@ struct PriceRequest {
   bool operator==(const PriceRequest &) const = default;
 };
 
-// 当日合成的交接 (历史末日 → 当日一路接着合所需; 两份对仗):
-//   篮子 = 末个历史日之后那个交易日的成员表 (全局 id) + 各篮子末日点位 ⇄ 外盘 = 各品种全史覆盖到的末日 (当日 = 其后那个交易日) + 末日收 (当日的前收)
-struct BasketHandoff {
-  rule::Members mem;
-  std::vector<double> level; // [篮子]
-};
-struct ForeignHandoff {
-  std::array<base::Ymd, kForeigns> done{}; // [品种] = ForeignIn::done
-  std::array<float, kForeigns> close{};    // [品种] 0 = 无全史
-  bool operator==(const ForeignHandoff &) const = default;
-};
+// 当日合成的交接两份对仗 (历史末日 → 当日一路接着合所需): 篮子 BasketHandoff (Fold.hpp) ⇄ 外盘 ForeignHandoff (Foreign.hpp)
 // 交接的去处 (worker 线程调)
 struct Binds {
   std::function<void(const BasketHandoff &)> basket;   // → StockRoute::bind

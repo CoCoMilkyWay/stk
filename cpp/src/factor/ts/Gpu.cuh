@@ -36,74 +36,13 @@
 #pragma once
 
 #include "factor/Contract.hpp"
+#include "factor/Gpu.cuh"
 
 #include <cassert>
 #include <cfloat>
 #include <cstdint>
 #include <cub/cub.cuh>
 #include <cuda_runtime.h>
-
-// ============================================================================
-// TS/CS 两个头共用的设备侧基件 (同一 TU 里两头都 include 时只展开一次)
-// ============================================================================
-#ifndef FACTOR_GPU_COMMON_CUH
-#define FACTOR_GPU_COMMON_CUH
-
-// 无错误处理, 只断言: 越早炸越好
-#define FACTOR_CUDA_OK(call)                      \
-  do {                                            \
-    const cudaError_t e_ = (call);                \
-    assert(e_ == cudaSuccess && "CUDA 调用失败"); \
-    (void)e_;                                     \
-  } while (0)
-
-namespace factor::gpu {
-
-// 设备侧 Val (SoA 两平面读出来的一格)
-struct DVal {
-  float v;
-  uint8_t m;
-};
-
-namespace dev {
-
-// ---- 与 Contract.hpp 逐字一致的 __device__ 版 (公式一个字都不能改) ----
-
-// 有限性判据 (branchless): 有限 → v*0 == 0; inf/NaN → NaN != 0. 依赖 -fno-fast-math
-__device__ __forceinline__ bool fin(float v) { return v * 0.f == 0.f; }
-
-// 全并列: 有效样本极值 hi > lo (精确)
-__device__ __forceinline__ bool spread(float lo, float hi) { return hi > lo; }
-// 相消: den 相对于两侧量级 scale
-__device__ __forceinline__ bool den_ok(double den, double scale) { return fabs(den) > static_cast<double>(kRelEps) * (scale + 1e-30); }
-// 对数比 ln(clamp(x/y, ε, 1/ε)) (与 host 的 log_ratio 同式): 双正 → 夹到 ±kLogCap; x ≤ 0 → −kLogCap; y ≤ 0 → +kLogCap; 双非正 → 0
-__device__ __forceinline__ float log_ratio(float x, float y) {
-  const bool px = x > 0.f, py = y > 0.f;
-  const float l = logf(fmaxf(x, 1e-30f)) - logf(fmaxf(y, 1e-30f));
-  return px && py ? fminf(fmaxf(l, -kLogCap), kLogCap) : (py ? -kLogCap : (px ? kLogCap : 0.f));
-}
-// 并列均秩的 pct rank: (mean_rank − 1)/(m − 1), m ≤ 1 → 0.5
-__device__ __forceinline__ float pct_of(int less, int eq, int m) {
-  if (m <= 1)
-    return 0.5f;
-  const double mean = static_cast<double>(less) + (static_cast<double>(eq) + 1.0) * 0.5;
-  return static_cast<float>((mean - 1.0) / static_cast<double>(m - 1));
-}
-// 出口 = Contract::mk(): 无效或非有限 (溢出) → {0, 0}
-__device__ __forceinline__ void store(float *ov, uint8_t *om, int i, float v, bool m) {
-  const bool f = m && fin(v);
-  ov[i] = f ? v : 0.f;
-  om[i] = f ? 1 : 0;
-}
-
-} // namespace dev
-
-// 主机侧小工具 (避免依赖 <algorithm>)
-inline int hmin(int a, int b) { return a < b ? a : b; }
-inline int hmax(int a, int b) { return a > b ? a : b; }
-
-} // namespace factor::gpu
-#endif // FACTOR_GPU_COMMON_CUH
 
 namespace factor::ts::gpu {
 

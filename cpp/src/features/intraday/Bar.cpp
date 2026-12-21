@@ -79,9 +79,9 @@ std::string Bar::why(const std::string &pool, base::Ymd today) {
   for (const base::Ymd d : tmp) {
     if (!cat.find("bar1m", d))
       return store::lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的 bar1m 未同步 (本地至 " + std::to_string(bars.empty() ? 0 : bars.back().at) +
-             "; Database → Sync)";
+             "; Data → Sync)";
     if (d > live)
-      return store::lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的基本面未同步 (临时末日 " + std::to_string(live) + "; Database → Sync)";
+      return store::lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的基本面未同步 (临时末日 " + std::to_string(live) + "; Data → Sync)";
   }
   if (const std::optional<store::LibParent> up = store::lib_parent(lib.id)) // 子池成员 = 上游 all.bar 选股表 (源行可落在其临时整日)
     return why(store::pool_def(lib_pool(up->lib)).name, today);

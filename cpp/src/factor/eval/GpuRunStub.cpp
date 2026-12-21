@@ -6,7 +6,7 @@
 
 #include <cassert>
 
-namespace factor::gpu {
+namespace factor::eval::gpu {
 
 bool available() { return false; }
 const char *device_name() { return nullptr; }
@@ -70,4 +70,4 @@ void run_stat(int, const float *const *, const uint8_t *const *, const uint8_t *
   assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
 }
 
-} // namespace factor::gpu
+} // namespace factor::eval::gpu

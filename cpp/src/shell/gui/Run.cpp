@@ -53,7 +53,7 @@ int run_gui() {
   io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
   load_fonts(dpi_scale);
   apply_theme(dpi_scale);
-  backend::init(window);
+  backend::init(window, kVsyncEnable);
 
   // 主循环
   std::string title; // 上次设的窗口标题

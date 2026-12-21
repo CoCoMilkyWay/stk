@@ -14,6 +14,7 @@
 #pragma once
 
 #include "data/orders/Order.hpp"
+#include "features/lob/book/Order.hpp"
 #include "features/node/stat/SizeThresholds.hpp"
 #include "features/schema/Input.hpp"
 
@@ -33,7 +34,7 @@ public:
   static_assert(kCount == 2 * kNb * kNd);
   float y[kCount] = {};
 
-  TradeSize(const TickData &td, const Port &taker_dlogp) : td_(td), taker_dlogp_(taker_dlogp), thr_(kSizeFix, kSizeProbs) {}
+  TradeSize(const lob::book::TickData &td, const Port &taker_dlogp) : td_(td), taker_dlogp_(taker_dlogp), thr_(kSizeFix, kSizeProbs) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -82,7 +83,7 @@ private:
           d = 0.0f;
   }
 
-  const TickData &td_;
+  const lob::book::TickData &td_;
   const Port &taker_dlogp_; // TakerRet 输出口 (同域 onTaker, 拓扑序在前, 即本笔值)
   SizeThresholds<kNfix, kNq, kNDays> thr_;
   float bucket_[2][kNb + 1][kNd] = {}; // [侧][桶][amt, vol, n, dlogp]

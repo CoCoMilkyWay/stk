@@ -10,9 +10,9 @@
 
 #include "base/text/Format.hpp"
 #include "factor/OpTable.hpp"
+#include "factor/check/Stat.hpp"
 #include "factor/eval/GpuRun.hpp"
 #include "factor/expr/Expr.hpp" // kOps / operand_tex (签名 LaTeX 由表列生成)
-#include "factor/stat/Check.hpp"
 #include "factor/stat/Roll.hpp"
 
 #include <algorithm>
@@ -38,51 +38,51 @@ struct RoundCtx {
   const OperatorsRequest &rq;
   std::mt19937 rng;
   size_t n;
-  factor::check::Plane host[kSlots][kGens];
-  factor::gpu::DevPlane *dev[kSlots][kGens] = {};
-  factor::gpu::Session *gpu = nullptr;
-  factor::check::Plane ref, got, g;
-  factor::check::Plane gate; // 截面池掩码 (CS 算子; fill_gate, 首次用到才造 + 上传)
-  const factor::gpu::DevPlane *dgate = nullptr;
+  factor::HostPlane host[kSlots][kGens];
+  factor::eval::gpu::DevPlane *dev[kSlots][kGens] = {};
+  factor::eval::gpu::Session *gpu = nullptr;
+  factor::HostPlane ref, got, g;
+  factor::HostPlane gate; // 截面池掩码 (CS 算子; fill_gate, 首次用到才造 + 上传)
+  const factor::eval::gpu::DevPlane *dgate = nullptr;
 
   RoundCtx(const OperatorsRequest &r, bool use_gpu) : rq(r), rng(r.seed), n(static_cast<size_t>(r.times) * r.A) {
     ref.resize(n), got.resize(n), g.resize(n);
     if (use_gpu) {
-      gpu = factor::gpu::session_open(n);
-      factor::gpu::pin(g.v.data(), n * sizeof(float));
-      factor::gpu::pin(g.m.data(), n);
+      gpu = factor::eval::gpu::session_open(n);
+      factor::eval::gpu::pin(g.v.data(), n * sizeof(float));
+      factor::eval::gpu::pin(g.m.data(), n);
     }
   }
   ~RoundCtx() {
     if (gpu) {
-      factor::gpu::unpin(g.v.data());
-      factor::gpu::unpin(g.m.data());
-      factor::gpu::session_close(gpu); // 上传过的输入平面随会话释放
+      factor::eval::gpu::unpin(g.v.data());
+      factor::eval::gpu::unpin(g.m.data());
+      factor::eval::gpu::session_close(gpu); // 上传过的输入平面随会话释放
     }
   }
   RoundCtx(const RoundCtx &) = delete;
   RoundCtx &operator=(const RoundCtx &) = delete;
 
   // 槽位 slot 的 Gen 平面: 首次用到才造 (+ 上传), 之后整轮复用. Plain profile (与 op_check 的 GUI 口径同)
-  const factor::check::Plane &plane(int slot, factor::check::Gen gen) {
+  const factor::HostPlane &plane(int slot, factor::check::Gen gen) {
     assert(slot >= 0 && slot < kSlots);
-    factor::check::Plane &p = host[slot][static_cast<int>(gen)];
+    factor::HostPlane &p = host[slot][static_cast<int>(gen)];
     if (p.v.empty()) {
       factor::check::fill(p, gen, factor::check::Profile::Plain, rq.times, rq.A, factor::kSegMax, rng);
       if (gpu)
-        dev[slot][static_cast<int>(gen)] = factor::gpu::upload(gpu, p.v.data(), p.m.data());
+        dev[slot][static_cast<int>(gen)] = factor::eval::gpu::upload(gpu, p.v.data(), p.m.data());
     }
     return p;
   }
-  const factor::gpu::DevPlane *dplane(int slot, factor::check::Gen gen) {
+  const factor::eval::gpu::DevPlane *dplane(int slot, factor::check::Gen gen) {
     plane(slot, gen);
     return dev[slot][static_cast<int>(gen)];
   }
-  const factor::check::Plane &gate_plane() {
+  const factor::HostPlane &gate_plane() {
     if (gate.v.empty()) {
       factor::check::fill_gate(gate, factor::check::Profile::Plain, rq.times, rq.A, factor::kSegMax, rng);
       if (gpu)
-        dgate = factor::gpu::upload_mask(gpu, gate.m.data());
+        dgate = factor::eval::gpu::upload_mask(gpu, gate.m.data());
     }
     return gate;
   }
@@ -109,8 +109,8 @@ double best_ms(F &&run) {
   return best;
 }
 
-// 本轮实际参数: 参数列含 d 才吃默认窗长表 (否则与 op_check 同给 1); k/k2 按 Check.hpp kKParams; h (N 元回归) = T+1 收盘;
-// w (N 元定权) 按 Check.hpp kWParams
+// 本轮实际参数: 参数列含 d 才吃默认窗长表 (否则与 op_check 同给 1); k/k2 按 check/Op.hpp kKParams; h (N 元回归) = T+1 收盘;
+// w (N 元定权) 按 check/Op.hpp kWParams
 factor::Param param_of(const OperatorRow &row) {
   factor::Param p;
   p.d = std::strchr(row.params, 'd') != nullptr ? factor::check::default_d(row.e_name) : 1;
@@ -134,7 +134,7 @@ void run_op(RoundCtx &R, OperatorRow &row) {
   assert(NI <= RoundCtx::kSlots);
   Data d;
   d.T = R.rq.times, d.A = R.rq.A, d.n = NI;
-  const factor::gpu::DevPlane *dp[factor::kMaxIn] = {};
+  const factor::eval::gpu::DevPlane *dp[factor::kMaxIn] = {};
   for (int s = 0; s < NI; ++s) {
     const Gen gen = gen_at(o.in, o.arity, s);
     d.in[s] = &R.plane(s, gen);
@@ -168,7 +168,7 @@ void run_op(RoundCtx &R, OperatorRow &row) {
   if (R.gpu) {
     row.gpu_ms = best_ms([&] { // 纯 kernel (cudaEvent); 输入已常驻, 这里只剩 kernel + 一张输出 D2H
       double kms = -1;
-      factor::gpu::run(R.gpu, op, dp, NI, IS_CS ? R.dgate : nullptr, R.g.v.data(), R.g.m.data(), d.T, d.A, seg, p, &kms);
+      factor::eval::gpu::run(R.gpu, op, dp, NI, IS_CS ? R.dgate : nullptr, R.g.v.data(), R.g.m.data(), d.T, d.A, seg, p, &kms);
       return kms;
     });
     row.gpu_chk = compare(R.ref, R.g, tol_of(nm, true, Profile::Plain));
@@ -209,7 +209,7 @@ constexpr factor::stat::Frame kFrames[2] = {factor::stat::Frame::Cs, factor::sta
 // cpu 即 golden; cpu_chk = 账集 ↔ 行核 (compare_book). 表列耗时 = 两口径 eval 之和; detail = prep 耗时 (CS 那轮) + 两口径每持有期的 cpu 侧二级汇总
 void run_stat(RoundCtx &R, OperatorRow &row) {
   using namespace factor::stat::check;
-  const bool has_gpu = factor::gpu::available();
+  const bool has_gpu = factor::eval::gpu::available();
   row.gpu_ms = has_gpu ? 0 : -1;
   double prep_cpu = 0, prep_gpu = -1;
   std::string holds;
@@ -253,7 +253,7 @@ void run_stat(RoundCtx &R, OperatorRow &row) {
 // detail = 两口径每候选每持有期的 cpu 侧 rIC 均值 / 全期 mono / 中位窗目标 (整块逐日走 roll_of)
 void run_search(RoundCtx &R, OperatorRow &row) {
   namespace sc = factor::stat::check;
-  const bool has_gpu = factor::gpu::available();
+  const bool has_gpu = factor::eval::gpu::available();
   const int threads = base::exec::hw();
   row.gpu_ms = has_gpu ? 0 : -1;
   std::string scores;
@@ -324,7 +324,7 @@ OperatorsService::OperatorsService() {
             "• 流程: 因子 x + 每持有期 h 一组 fp16 标签 y_h\n"
             "    ◦ → 每 (h, t) 的 rIC / 20 组和 / LS / rAC\n"
             "    ◦ → 沿 t 汇总 (组沿 t 池化)\n"
-            "• 持有期集合 = stat/Check.hpp kHolds (分钟型 / close / T+N)\n"
+            "• 持有期集合 = check/Stat.hpp kHolds (分钟型 / close / T+N)\n"
             "• 标签统一超额 (减截面均值)\n"
             "• 两口径\n"
             "    ◦ CS: 每 t 截面 rank x, 任一组空行无效\n"
@@ -428,13 +428,13 @@ void OperatorsService::adopt_snapshot(const OperatorsRequest &req, std::vector<O
 
 bool OperatorsService::run(OperatorsRequest &req) {
   // GPU 探测 + 首次热身 (CUDA 上下文初始化几百 ms, 不能算进首个算子的 gpu_ms)
-  if (factor::gpu::available() && !gpu_warmed_) {
-    factor::check::Plane x, o;
+  if (factor::eval::gpu::available() && !gpu_warmed_) {
+    factor::HostPlane x, o;
     x.resize(factor::kSegMax), o.resize(factor::kSegMax);
     factor::Param p;
     const float *xv = x.v.data();
     const uint8_t *xm = x.m.data();
-    factor::gpu::run(factor::expr::op_index("TsAbs"), 1, &xv, &xm, nullptr, o.v.data(), o.m.data(), factor::kSegMax, 1, factor::kSegMax, p);
+    factor::eval::gpu::run(factor::expr::op_index("TsAbs"), 1, &xv, &xm, nullptr, o.v.data(), o.m.data(), factor::kSegMax, 1, factor::kSegMax, p);
     gpu_warmed_ = true;
   }
 
@@ -456,7 +456,7 @@ bool OperatorsService::run(OperatorsRequest &req) {
 
   // 执行序 = 行序 (评估算子在前, 然后 OpTable 表序), 每行一个跑手, 不分种类.
   // 一轮的输入缓存 / 输出缓冲 / GPU 会话都在 R 里, 轮末 (含取消) 析构释放
-  RoundCtx R(req, factor::gpu::available());
+  RoundCtx R(req, factor::eval::gpu::available());
   for (size_t i = 0; i < rows.size(); ++i) {
     if (cancel_.load(std::memory_order_relaxed))
       return false;

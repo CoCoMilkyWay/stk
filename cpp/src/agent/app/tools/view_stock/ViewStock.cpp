@@ -1,8 +1,8 @@
 // view_stock — 看个股: code / date / from / to / factor / exprs / rows → 一天 (当日 · 火花线 · 分段 · 逐行) / 多日 (火花线 · 逐日) → 版式; 展示的图见 agent/gui/tools/view_stock/ViewStock.cpp
 #include "agent/app/tools/view_stock/ViewStock.hpp"
 #include "agent/app/Config.hpp"
-#include "agent/app/tools/Feed.hpp"
-#include "agent/app/tools/Stream.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/rig/Stream.hpp"
 
 namespace agent::app {
 

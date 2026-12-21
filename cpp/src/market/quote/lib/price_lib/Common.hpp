@@ -12,8 +12,8 @@
 #include "features/pool/Select.hpp" // all_bar / picks / extends
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
+#include "market/quote/Segment.hpp" // 段 (个股 / 篮子两类与外盘全史同一套)
 #include "market/quote/lib/BasketRow.hpp"
-#include "market/quote/lib/Segment.hpp"      // 段 (个股 / 篮子两类与外盘全史同一套)
 #include "market/quote/route/StockRoute.hpp" // 新浪归档
 
 #include <fcntl.h>

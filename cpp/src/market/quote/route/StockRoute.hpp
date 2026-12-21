@@ -61,8 +61,8 @@
 #include "base/file/Mapped.hpp"
 #include "base/thread/Exec.hpp"
 #include "data/api/Sina.hpp"
+#include "market/quote/Fold.hpp"
 #include "market/quote/Quote.hpp"
-#include "market/quote/lib/Fold.hpp"
 #include "market/quote/route/Route.hpp"
 
 #include <algorithm>
@@ -80,8 +80,6 @@
 #include <vector>
 
 namespace market::quote {
-
-struct BasketHandoff;
 
 // 一只当日落盘的状态 (live.bin 一只一个原子单元的头, 内存里即 Track 的头): 待补区间 + 上一快照累计基线; busy = 该只 (状态 + 格) 写到一半 (内存里恒 0)
 struct TrackRec {

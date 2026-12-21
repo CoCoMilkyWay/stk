@@ -3,7 +3,6 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
-#include "shell/gui/Frame.hpp"
 #include "shell/gui/backend/Backend.hpp"
 
 #include <GLFW/glfw3.h>
@@ -20,9 +19,9 @@ struct Ctx {
 } g;
 
 // 建: 窗口的上下文设为当前 + 垂直同步 + 底色
-void open(GLFWwindow *window) {
+void open(GLFWwindow *window, bool vsync) {
   glfwMakeContextCurrent(window);
-  glfwSwapInterval(kVsyncEnable ? 1 : 0);
+  glfwSwapInterval(vsync ? 1 : 0);
   glClearColor(kClear[0], kClear[1], kClear[2], kClear[3]);
 }
 // 拆: 放下当前上下文 (上下文本身随窗口拆)
@@ -50,8 +49,8 @@ void hint() {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 }
 
-void init(GLFWwindow *window) {
-  open(window);
+void init(GLFWwindow *window, bool vsync) {
+  open(window, vsync);
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init(g.glsl);
 }

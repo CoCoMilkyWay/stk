@@ -24,7 +24,7 @@ namespace base {
 //
 // Published = 进度 + 发布快照锁 (worker 经 edit 短锁写, UI 渲染帧内持锁读)
 // PrefixPub = 免锁单调前缀发布字 (流式 K 线)
-// Mailbox   = 整件交接 (worker post → GUI 帧首 take, 所有权转到 GUI 线程; Database 流水线)
+// Mailbox   = 整件交接 (worker post → GUI 帧首 take, 所有权转到 GUI 线程; Data 流水线)
 // ============================================================================
 enum class Phase : uint8_t { Idle,
                              Scanning,

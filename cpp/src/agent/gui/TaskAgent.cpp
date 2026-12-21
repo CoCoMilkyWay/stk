@@ -1,5 +1,5 @@
 #include "agent/gui/TaskAgent.hpp"
-#include "agent/app/mind/Prompt.hpp"
+#include "agent/app/session/Prompt.hpp"
 #include "agent/gui/TabConfig.hpp"
 #include "agent/gui/TabMine.hpp"
 #include "disk/Json.hpp"

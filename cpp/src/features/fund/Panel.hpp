@@ -12,7 +12,7 @@
 //           每格只用 ≤ T 收盘的数据 (行 T+1 起可见), 对 TS 是与基本面同级的日频 PIT 输入; 截面归约按固定资产块定序,
 //           结果与线程数无关. 各窗按可得史扩张 (数据起点 / 新股同规则), 有价次日起即有值.
 //   Stream  per-资产日频状态机 (Fund 节点各持一个). advance_to(d) 沿 D 轴逐日推进到 d (回测日之间的非回测日也走,
-//           状态才对; 回测日前只推事件指针, 不碰网格), 然后产出当日 node::Fund::kCount 列 (布局 node::Fund::Out, 缺失 = NaN,
+//           状态才对; 回测日前只推事件指针, 不碰网格), 然后产出当日 Row::kCount 列 (布局 Row::Out, 缺失 = NaN,
 //           fp16 存不下的极值也归 NaN). 总算力 = per-A 沿 D 轴一遍, 与预计算相同.
 //
 // PIT 口径 (row D = D 日盘前可知; 逐表见 Data.hpp kGridCols / kByteCols / EventScan, Fund 节点前另列 L_1day 对齐):
@@ -30,6 +30,7 @@
 #pragma once
 
 #include "base/Date.hpp"
+#include "features/fund/Row.hpp" // IWYU pragma: export
 
 #include <cassert>
 #include <cstddef>
@@ -100,7 +101,7 @@ public:
   Stream(const Stream &) = delete;
   Stream &operator=(const Stream &) = delete;
 
-  // 推进到 D 轴日 d (必须单调不减, 首次可跨全部 warmup), 写 out[node::Fund::kCount]
+  // 推进到 D 轴日 d (必须单调不减, 首次可跨全部 warmup), 写 out[Row::kCount]
   void advance_to(int d, float *out);
 
 private:

@@ -186,7 +186,7 @@ using Holds = std::map<std::string, const live::rebal::Hold *>; // 代码 → �
 
 // 代码 → 全局 id (资产轴, 账户一侧同一查法); 资产库没就绪或本地库没有 → 无
 std::optional<uint32_t> id_of(const state::SharedData &data, const std::string &code) {
-  if (!data.task_state.database.asset_info_ready)
+  if (!data.task_state.data.asset_info_ready)
     return std::nullopt;
   const data::fund::AssetAxis &ax = data::fund::asset_axis();
   const size_t id = ax.find(code_ex(code, rule::exch_of(code)));
@@ -845,8 +845,8 @@ void journal(app::LiveHub &hub, bool priv) {
 
 // 右栏: 选中行 (持仓或表末) 的行情图
 void chart(state::SharedData &data, market::app::MarketHub &quote, TabBoardState &st, bool priv) {
-  if (!data.task_state.database.asset_info_ready)
-    return ImGui::TextDisabled("行情图要本地资产库就绪 (见 Database)");
+  if (!data.task_state.data.asset_info_ready)
+    return ImGui::TextDisabled("行情图要本地资产库就绪 (见 Data)");
   const std::vector<std::string> &codes = data.asset_info.codes;
   const std::optional<uint32_t> id = st.sel.empty() ? std::nullopt : id_of(data, st.sel);
   market::gui::want(quote, st.stock, id ? *id : market::quote::Ref::kNone);

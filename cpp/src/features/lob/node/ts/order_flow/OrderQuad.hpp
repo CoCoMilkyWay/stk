@@ -5,7 +5,7 @@
 //     广发 L2-001 四象限 (不分向)      = bid + ask
 //     海通 085 大买单主动成交额 (≥thr) = bid_bb + bid_bs;  大卖单主动 = ask_bb + ask_sb
 //     智臾 小买单主动成交额 (<P50)     = bid_sb + bid_ss (p50 槽)
-//   委托大小 Q (元; 输入面 = LobFeature::ord_*, 语义见 lob/book/Order.hpp, 解码 ord_reliable / ord_filled_before 见 features/schema/Input.hpp):
+//   委托大小 Q (元; 输入面 = LobFeature::ord_*, 语义与解码 ord_reliable / ord_filled_before 见 lob/book/Order.hpp):
 //     被动方 (Resting)  = 申报额 ord_orig × ord_price (与 q 轴样本 MAKER 价×量 同口径)
 //     主动方            = 截止本笔 (含本笔) 的连续累计成交量 (f + v) × 成交价:  Aggressor (沪市, 不入簿) f = ord_rest;
 //                         Resting (深市, 委托记录先到) f = ord_orig − ord_rest.
@@ -23,6 +23,7 @@
 #pragma once
 
 #include "data/orders/Order.hpp"
+#include "features/lob/book/Order.hpp"
 #include "features/node/stat/SizeThresholds.hpp"
 #include "features/schema/Input.hpp"
 #include <cstdint>
@@ -43,7 +44,7 @@ public:
   static_assert(kCount == 2 * 4 * kNb * kNd);
   float y[kCount] = {};
 
-  explicit OrderQuad(const TickData &td) : td_(td), thr_(kSizeFix, kSizeProbs) {}
+  explicit OrderQuad(const lob::book::TickData &td) : td_(td), thr_(kSizeFix, kSizeProbs) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -109,7 +110,7 @@ private:
           c[0] = c[1] = c[2] = 0.0f;
   }
 
-  const TickData &td_;
+  const lob::book::TickData &td_;
   SizeThresholds<kNfix, kNq, kNDays> thr_;
   float bucket_[2][kNb + 1][kNb + 1][kNd] = {}; // [主动侧][买桶][卖桶][amt, vol, n]
 };

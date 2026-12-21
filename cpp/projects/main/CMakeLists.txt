@@ -208,7 +208,7 @@ file(GLOB_RECURSE SRC_ALL CONFIGURE_DEPENDS RELATIVE ${SRC_ROOT}
     ${SRC_ROOT}/*.cu)
 list(FILTER SRC_ALL EXCLUDE REGEX "(^|/)win32/")
 
-set(SRC_OP_CHECK factor/OpCheck.cpp)
+set(SRC_OP_CHECK factor/check/Main.cpp)
 set(SRC_MAIN main.cpp)
 set(SRC_SHIM ${SRC_ALL})
 list(FILTER SRC_SHIM INCLUDE REGEX "^live/client/tdx/shim/")
@@ -255,7 +255,7 @@ set(MATH_FAST
     data/orders/Day.cpp
     data/orders/Encoder.cpp
     data/orders/Frame.cpp
-    data/orders/Pipeline.cpp
+    data/encode/Pipeline.cpp
     data/orders/Validator.cpp
     # features: Lob 档管线 + 档无关的截面 / 落盘; 日内特征库的截面一侧 (同 StageCs)
     features/compute/Dashboard.cpp
@@ -300,7 +300,7 @@ set(MATH_PRECISE
     # math
     # rule
     # factor: 因子契约头的消费者 = GPU 后端与 op_check 本体
-    factor/OpCheck.cpp
+    factor/check/Main.cpp
     factor/eval/GpuRun.cu
     factor/eval/GpuRunStub.cpp
     # disk
@@ -334,7 +334,7 @@ set(MATH_PRECISE
     features/pool/Basket.cpp
     features/pool/Panel.cpp
     features/pool/Select.cpp
-    features/pool/Spec.cpp
+    features/schema/Pool.cpp
     features/store/Lib.cpp
     features/store/Request.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
@@ -370,10 +370,10 @@ set(MATH_PRECISE
     # market: 行情 (缺口 = NaN) / CTA 模型 (NaN = 未就绪)
     market/quote/Bars.cpp
     market/quote/Quote.cpp
-    market/quote/derived/Account.cpp
-    market/quote/derived/Foreign.cpp
+    market/quote/Account.cpp
+    market/quote/Foreign.cpp
     market/quote/lib/BasketRow.cpp
-    market/quote/lib/Fold.cpp
+    market/quote/Fold.cpp
     market/quote/lib/PriceLib.cpp
     market/quote/lib/price_lib/Basket.cpp
     market/quote/lib/price_lib/Stock.cpp
@@ -398,19 +398,20 @@ set(MATH_PRECISE
     agent/app/lab/Result.cpp
     agent/app/lab/Scope.cpp
     agent/app/mind/Llm.cpp
-    agent/app/mind/Prompt.cpp
-    agent/app/mind/Remote.cpp
+    agent/app/rig/Feed.cpp
+    agent/app/rig/Notes.cpp
+    agent/app/rig/Page.cpp
+    agent/app/rig/Rig.cpp
+    agent/app/rig/Tools.cpp
     agent/app/session/Journal.cpp
     agent/app/session/Mine.cpp
-    agent/app/session/Notes.cpp
-    agent/app/tools/Feed.cpp
+    agent/app/session/Output.cpp
+    agent/app/session/Prompt.cpp
+    agent/app/session/Remote.cpp
+    agent/app/tools/All.cpp
     agent/app/tools/Help.cpp
-    agent/app/tools/Output.cpp
-    agent/app/tools/Page.cpp
-    agent/app/tools/Rig.cpp
-    agent/app/tools/Tools.cpp
     agent/app/tools/ask_human/AskHuman.cpp
-    agent/app/tools/doc/Docs.cpp
+    agent/app/tools/doc/Corpus.cpp
     agent/app/tools/doc/Factors.cpp
     agent/app/tools/doc/Read.cpp
     agent/app/tools/doc/Reports.cpp
@@ -466,7 +467,7 @@ set(MATH_PRECISE
     agent/gui/mine/Session.cpp
     agent/gui/mine/Tables.cpp
     agent/gui/mine/Timeline.cpp
-    agent/gui/tools/Page.cpp
+    agent/gui/rig/Page.cpp
     agent/gui/tools/eval_factor/EvalFactor.cpp
     agent/gui/tools/view/View.cpp
     agent/gui/tools/view_book/ViewBook.cpp
@@ -511,7 +512,7 @@ set(MATH_PRECISE
     market/gui/TabAsset.cpp
     market/gui/TabLines.cpp
     market/gui/TaskMarket.cpp
-    market/gui/chart/Chart.cpp
+    market/gui/chart/Draw.cpp
     market/gui/chart/Overlay.cpp
     market/gui/chart/Spark.cpp
     market/gui/chart/Stock.cpp

@@ -203,10 +203,10 @@ public:
 
   void bind(const Block &c) { c_ = &c; }
   void drop() {
-    hp_ = factor::cpu::HostPool{};
+    hp_ = factor::eval::cpu::HostPool{};
     w_ = factor::stat::cpu::Workspace{};
-    std::vector<factor::check::Arena>().swap(sc_);
-    std::vector<const factor::check::Plane *>().swap(in_);
+    std::vector<factor::Arena>().swap(sc_);
+    std::vector<const factor::HostPlane *>().swap(in_);
     std::vector<uint16_t>().swap(rx_);
     std::vector<factor::stat::Sum>().swap(day_);
   }
@@ -216,7 +216,7 @@ public:
   }
   double host_bytes() const {
     double b = static_cast<double>(hp_.bytes()) + static_cast<double>(rx_.capacity()) * sizeof(uint16_t) + static_cast<double>(day_.capacity()) * sizeof(factor::stat::Sum);
-    for (const factor::check::Arena &a : sc_)
+    for (const factor::Arena &a : sc_)
       b += static_cast<double>(a.buf.capacity());
     return b;
   }
@@ -226,11 +226,11 @@ public:
     in_ = leaves_of(block(), leaves);
     d_ = &d;
     const Span &sh = c_->s;
-    return factor::cpu::walk(ex_, d, in_, hp_, sc_, sh.T, sh.A, sh.g.S, c_->y.gate, need, [&](int i, const auto &, double ms) {
+    return factor::eval::cpu::walk(ex_, d, in_, hp_, sc_, sh.T, sh.A, sh.g.S, c_->y.gate, need, [&](int i, const auto &, double ms) {
       return visit(i, ms) && !cancel.load(std::memory_order_relaxed);
     });
   }
-  const factor::check::Plane *plane(int i) const { return factor::cpu::plane_at(*d_, in_, hp_, i); }
+  const factor::HostPlane *plane(int i) const { return factor::eval::cpu::plane_at(*d_, in_, hp_, i); }
 
 private:
   factor::stat::cpu::Workspace *work() {
@@ -242,7 +242,7 @@ private:
   RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p) {
     const int i = F.d.roots[static_cast<size_t>(k)];
     const factor::stat::Span &s = c_->s;
-    const factor::check::Plane *rp = plane(i);
+    const factor::HostPlane *rp = plane(i);
     rx_.resize(s.n());
     RootView v;
     if constexpr (Ps::kStat) {
@@ -255,15 +255,15 @@ private:
     v.x = {(need & kNeedX) != 0 ? rp->v.data() : nullptr, (need & kNeedMask) != 0 ? rp->m.data() : nullptr};
     v.rx = (need & kNeedRx) != 0 ? rx_.data() : nullptr;
     if ((need & kNeedAlpha) != 0) {
-      const factor::check::Plane *ap = plane(F.d.nodes[static_cast<size_t>(i)].in[0]);
+      const factor::HostPlane *ap = plane(F.d.nodes[static_cast<size_t>(i)].in[0]);
       v.alpha = {ap->v.data(), ap->m.data()};
     }
     return v;
   }
 
-  std::vector<const factor::check::Plane *> in_;
-  factor::cpu::HostPool hp_;
-  std::vector<factor::check::Arena> sc_;
+  std::vector<const factor::HostPlane *> in_;
+  factor::eval::cpu::HostPool hp_;
+  std::vector<factor::Arena> sc_;
   factor::stat::cpu::Workspace w_;
   std::vector<uint16_t> rx_;
   std::vector<factor::stat::Sum> day_; // [H][D]
@@ -278,7 +278,7 @@ public:
   static constexpr int kBatch = 8; // Search 一张森林的候选数上限 (设备槽池)
   static constexpr bool kRanks = false;
 
-  explicit Backend(base::exec::ForkJoin &ex) : BackendBase(ex) { assert(factor::gpu::available() && "GPU 后端不可用"); }
+  explicit Backend(base::exec::ForkJoin &ex) : BackendBase(ex) { assert(factor::eval::gpu::available() && "GPU 后端不可用"); }
   ~Backend() { release_vram(); }
   Backend(const Backend &) = delete;
   Backend &operator=(const Backend &) = delete;
@@ -291,7 +291,7 @@ public:
     const size_t n = c.s.n();
     if (n != n_) {
       release_vram();
-      session_ = factor::gpu::session_open(n);
+      session_ = factor::eval::gpu::session_open(n);
       n_ = n;
     }
     if (x_gen_ != c.x_gen) {
@@ -299,8 +299,8 @@ public:
         free_x_.push_back(e.p);
       x_cache_.clear();
       if (!gate_)
-        gate_ = factor::gpu::mask_new(session_);
-      factor::gpu::upload_to(session_, gate_, nullptr, c.y.gate);
+        gate_ = factor::eval::gpu::mask_new(session_);
+      factor::eval::gpu::upload_to(session_, gate_, nullptr, c.y.gate);
       x_gen_ = c.x_gen;
     }
   }
@@ -328,8 +328,8 @@ public:
   double vram_bytes() const {
     if (!session_)
       return 0.0;
-    return static_cast<double>(factor::gpu::session_bytes(session_) + dp_.bytes(n_) + (gate_ ? n_ : 0) + (x_cache_.size() + free_x_.size()) * (sizeof(float) + 1) * n_ +
-                               factor::gpu::stat_bytes(stat_));
+    return static_cast<double>(factor::eval::gpu::session_bytes(session_) + dp_.bytes(n_) + (gate_ ? n_ : 0) + (x_cache_.size() + free_x_.size()) * (sizeof(float) + 1) * n_ +
+                               factor::eval::gpu::stat_bytes(stat_));
   }
 
   template <class Visit>
@@ -339,26 +339,26 @@ public:
       evict_unused_x((static_cast<size_t>(d.n_slots) - dp_.slots.size()) * (sizeof(float) + 1) * n_);
     d_ = &d;
     const Span &sh = c_->s;
-    return factor::gpu::walk(session_, d, dev_, dp_, sh.T, sh.A, sh.g.S, gate_, need, [&](int i, const auto &, double ms) {
+    return factor::eval::gpu::walk(session_, d, dev_, dp_, sh.T, sh.A, sh.g.S, gate_, need, [&](int i, const auto &, double ms) {
       return visit(i, ms) && !cancel.load(std::memory_order_relaxed);
     });
   }
 
 private:
   struct LeafEntry {
-    factor::gpu::DevPlane *p = nullptr;
+    factor::eval::gpu::DevPlane *p = nullptr;
     uint64_t tick = 0;
     bool pinned = false;
   };
 
-  factor::gpu::DevPlane *pop_lru() {
+  factor::eval::gpu::DevPlane *pop_lru() {
     auto lru = x_cache_.end();
     for (auto it = x_cache_.begin(); it != x_cache_.end(); ++it)
       if (!it->second.pinned && (lru == x_cache_.end() || it->second.tick < lru->second.tick))
         lru = it;
     if (lru == x_cache_.end())
       return nullptr;
-    factor::gpu::DevPlane *p = lru->second.p;
+    factor::eval::gpu::DevPlane *p = lru->second.p;
     x_cache_.erase(lru);
     return p;
   }
@@ -366,19 +366,19 @@ private:
     if (!session_ || need_bytes == 0)
       return;
     size_t vfree = 0, vtotal = 0;
-    factor::gpu::mem_info(&vfree, &vtotal);
+    factor::eval::gpu::mem_info(&vfree, &vtotal);
     const size_t unit = (sizeof(float) + 1) * n_;
     while (static_cast<double>(need_bytes) > 0.9 * static_cast<double>(vfree)) {
       if (!free_x_.empty()) {
-        factor::gpu::plane_del(session_, free_x_.back());
+        factor::eval::gpu::plane_del(session_, free_x_.back());
         free_x_.pop_back();
         vfree += unit;
         continue;
       }
-      factor::gpu::DevPlane *p = pop_lru();
+      factor::eval::gpu::DevPlane *p = pop_lru();
       if (!p)
         break;
-      factor::gpu::plane_del(session_, p);
+      factor::eval::gpu::plane_del(session_, p);
       vfree += unit;
     }
   }
@@ -394,16 +394,16 @@ private:
         ++miss;
     if (miss > free_x_.size()) {
       size_t vfree = 0, vtotal = 0;
-      factor::gpu::mem_info(&vfree, &vtotal);
+      factor::eval::gpu::mem_info(&vfree, &vtotal);
       const size_t unit = (sizeof(float) + 1) * n_;
       while (miss > free_x_.size() && static_cast<double>((miss - free_x_.size()) * unit) > 0.9 * static_cast<double>(vfree)) {
-        factor::gpu::DevPlane *p = pop_lru();
+        factor::eval::gpu::DevPlane *p = pop_lru();
         if (!p)
           break;
         free_x_.push_back(p);
       }
       while (free_x_.size() < miss)
-        free_x_.push_back(factor::gpu::plane_new(session_));
+        free_x_.push_back(factor::eval::gpu::plane_new(session_));
     }
     dev_.clear();
     dev_.reserve(leaves.size());
@@ -412,11 +412,11 @@ private:
         dev_.push_back(it->second.p);
         continue;
       }
-      factor::gpu::DevPlane *p = free_x_.back();
+      factor::eval::gpu::DevPlane *p = free_x_.back();
       free_x_.pop_back();
       const Leaf *lf = c_->x.find(id);
       assert(lf && "叶不在块上 (Job::x)");
-      factor::gpu::upload_to(session_, p, lf->v.data(), lf->m.data());
+      factor::eval::gpu::upload_to(session_, p, lf->v.data(), lf->m.data());
       x_cache_.emplace(id, LeafEntry{p, ++x_tick_, true});
       dev_.push_back(p);
     }
@@ -424,23 +424,23 @@ private:
   void release_vram() {
     dp_.release();
     if (stat_)
-      factor::gpu::stat_close(stat_);
+      factor::eval::gpu::stat_close(stat_);
     stat_ = nullptr, st_gen_ = 0;
     if (session_) {
       if (gate_)
-        factor::gpu::plane_del(session_, gate_);
+        factor::eval::gpu::plane_del(session_, gate_);
       for (auto &[_, e] : x_cache_)
-        factor::gpu::plane_del(session_, e.p);
-      for (factor::gpu::DevPlane *p : free_x_)
-        factor::gpu::plane_del(session_, p);
-      factor::gpu::session_close(session_);
+        factor::eval::gpu::plane_del(session_, e.p);
+      for (factor::eval::gpu::DevPlane *p : free_x_)
+        factor::eval::gpu::plane_del(session_, p);
+      factor::eval::gpu::session_close(session_);
     }
     session_ = nullptr, gate_ = nullptr;
     x_cache_.clear(), free_x_.clear(), dev_.clear();
     n_ = 0, x_gen_ = 0;
   }
 
-  const factor::gpu::DevPlane *at(int i) const { return factor::gpu::plane_at(*d_, dev_, dp_, i); }
+  const factor::eval::gpu::DevPlane *at(int i) const { return factor::eval::gpu::plane_at(*d_, dev_, dp_, i); }
 
   // Stat 常驻会话 (单候选): 形状 / 持有期变了才重开, 块换了才重传标签
   void session() {
@@ -449,13 +449,13 @@ private:
     const bool same = stat_ && st_T_ == sh.T && st_A_ == sh.A && st_seg_ == sh.g.S && st_hd_ == y.hd;
     if (!same) {
       if (stat_)
-        factor::gpu::stat_close(stat_);
+        factor::eval::gpu::stat_close(stat_);
       evict_unused_x(static_cast<size_t>((7 * y.hd.n + 4) * n_));
-      stat_ = factor::gpu::stat_open(sh, 1, y.hd);
+      stat_ = factor::eval::gpu::stat_open(sh, 1, y.hd);
       st_T_ = sh.T, st_A_ = sh.A, st_seg_ = sh.g.S, st_hd_ = y.hd, st_gen_ = 0;
     }
     if (st_gen_ != c_->gen) {
-      factor::gpu::stat_load(stat_, labels_of(y));
+      factor::eval::gpu::stat_load(stat_, labels_of(y));
       st_gen_ = c_->gen;
     }
   }
@@ -490,15 +490,15 @@ private:
       mask_.resize(n);
     if ((need & kNeedAlpha) != 0)
       av_.resize(n), am_.resize(n);
-    const factor::gpu::DevPlane *rp = at(i);
+    const factor::eval::gpu::DevPlane *rp = at(i);
     if ((need & (kNeedX | kNeedMask)) != 0) {
       float *xv = (need & kNeedX) != 0 ? xv_.data() : nullptr;
       uint8_t *xm = (need & kNeedMask) != 0 ? mask_.data() : nullptr;
-      factor::gpu::download(session_, rp, xv, xm);
+      factor::eval::gpu::download(session_, rp, xv, xm);
       v.x = {xv, xm};
     }
-    factor::gpu::stat_eval(stat_, &rp, 1, gate_, cx.m, s, Ps::kStat ? day_.data() : nullptr, rows ? rows_.data() : nullptr, ric ? ric_.data() : nullptr,
-                           rx ? rx_.data() : nullptr);
+    factor::eval::gpu::stat_eval(stat_, &rp, 1, gate_, cx.m, s, Ps::kStat ? day_.data() : nullptr, rows ? rows_.data() : nullptr, ric ? ric_.data() : nullptr,
+                                 rx ? rx_.data() : nullptr);
     v.day = Ps::kStat ? day_.data() : nullptr;
     v.rx = rx ? rx_.data() : nullptr;
     if (rows || ric) // 与 CPU 行核同交法: 按日切线程, 同日的行同一线程行序
@@ -516,10 +516,10 @@ private:
       const int in0 = F.d.nodes[static_cast<size_t>(i)].in[0];
       const factor::DagNode &an = F.d.nodes[static_cast<size_t>(in0)];
       if (an.op < 0) {
-        const factor::check::Plane *q = c_->x.find(F.leaves[static_cast<size_t>(an.feature)]);
+        const factor::HostPlane *q = c_->x.find(F.leaves[static_cast<size_t>(an.feature)]);
         v.alpha = {q->v.data(), q->m.data()};
       } else {
-        factor::gpu::download(session_, at(in0), av_.data(), am_.data());
+        factor::eval::gpu::download(session_, at(in0), av_.data(), am_.data());
         v.alpha = {av_.data(), am_.data()};
       }
     }
@@ -528,14 +528,14 @@ private:
 
   size_t n_ = 0;
   uint64_t x_gen_ = 0, x_tick_ = 0;
-  factor::gpu::Session *session_ = nullptr;
-  factor::gpu::DevPlane *gate_ = nullptr;
+  factor::eval::gpu::Session *session_ = nullptr;
+  factor::eval::gpu::DevPlane *gate_ = nullptr;
   std::map<LeafId, LeafEntry> x_cache_;
-  std::vector<factor::gpu::DevPlane *> free_x_;
-  std::vector<const factor::gpu::DevPlane *> dev_;
-  factor::gpu::DevPool dp_;
+  std::vector<factor::eval::gpu::DevPlane *> free_x_;
+  std::vector<const factor::eval::gpu::DevPlane *> dev_;
+  factor::eval::gpu::DevPool dp_;
 
-  factor::gpu::StatSession *stat_ = nullptr;
+  factor::eval::gpu::StatSession *stat_ = nullptr;
   int st_T_ = 0, st_A_ = 0, st_seg_ = 0;
   rule::Holds st_hd_{};
   uint64_t st_gen_ = 0;
@@ -720,7 +720,7 @@ public:
   // 好的因子条目 e 的择时调仓时刻 (Ps 含 IcPdfP, 每行一批那一趟跑完之后): 日内 rIC 峰 (Probe peak_rows; 钉住的档照钉 pin)
   rule::HoldRows peak(int e, const rule::HoldRows &pin = {}) const { return peak_rows(probes(e).template at<IcPdfP>().tod, hd_, pin); }
   // 纯表达式条目 e 在刚评完的块上的平面 (块后钩子里取; 坏根 = nullptr). 纯表达式根在末张之末, 宿主槽保根 (恒 CPU)
-  const factor::check::Plane *plane(Lease &F, int e) const {
+  const factor::HostPlane *plane(Lease &F, int e) const {
     const size_t R = roots_.r.size(), k = root(e);
     assert(!gpu_ && k >= R && k < dead_.size() && "纯表达式条目");
     if (!dead_[k].empty())

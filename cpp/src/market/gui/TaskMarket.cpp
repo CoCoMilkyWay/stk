@@ -16,7 +16,7 @@
 #include "market/gui/TabLines.hpp"
 #include "market/gui/lines/Common.hpp" // kPageDefs (页名 / 状态的 worker)
 #include "state/PoolOrder.hpp"
-#include "state/SharedData.hpp" // config, asset, asset_info, task_state.database
+#include "state/SharedData.hpp" // config, asset, asset_info, task_state.data
 
 #include "imgui.h"
 
@@ -35,7 +35,7 @@ enum TabIdx {
 };
 
 struct TaskMarketState {
-  std::shared_ptr<app::MarketHub> quote;        // 与 Database / Live 任务共用 (asset::Info 就绪即起)
+  std::shared_ptr<app::MarketHub> quote;        // 与 Data / Live 任务共用 (asset::Info 就绪即起)
   std::shared_ptr<alpha::app::AlphaHub> engine; // 与 Alpha 任务共用
   std::unique_ptr<app::CtaService> cta_service; // 读 quote 的价格库 (先于它析构)
   market::gui::TabAssetState asset_state;
@@ -67,7 +67,7 @@ kit::TaskHandle create_market_task(std::shared_ptr<app::MarketHub> quote, std::s
   handle.enabled = [](const state::SharedData &data, int idx) {
     if (idx != kTabAsset)
       return data.task_state.ready();
-    return data.task_state.database.asset_info_ready && data.task_state.database.scanned;
+    return data.task_state.data.asset_info_ready && data.task_state.data.scanned;
   };
 
   handle.status = [state](const state::SharedData & /*data*/, int idx) -> state::TaskStatus {

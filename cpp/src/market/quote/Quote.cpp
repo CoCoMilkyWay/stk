@@ -1,8 +1,8 @@
 #include "market/quote/Quote.hpp"
 
 #include "data/api/Sina.hpp"
-#include "features/pool/Select.hpp"         // pool::next_day
-#include "market/quote/derived/Foreign.hpp" // IWYU pragma: keep (ForeignClocks / ForeignView: 外盘本键的两件)
+#include "features/pool/Select.hpp" // pool::next_day
+#include "market/quote/Foreign.hpp" // IWYU pragma: keep (ForeignClocks / ForeignView: 外盘本键的两件)
 
 #include <algorithm>
 #include <cassert>

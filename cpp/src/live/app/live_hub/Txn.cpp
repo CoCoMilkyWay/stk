@@ -128,7 +128,7 @@ struct PullDef : PullSpec {
 constexpr PullDef kPullDefs[] = {
     {{"更新两融名单", 7,
       "客户端重查融资标的与担保品两张全表 (慢, 期间独占客户端界面), 整份换掉缓存 output/live/terms.csv; 平时只用缓存\n"
-      "个股的名称、融资标的、担保品另经本地库核 (Database 同步的两融明细 / 在市)",
+      "个股的名称、融资标的、担保品另经本地库核 (Data 同步的两融明细 / 在市)",
       "持仓 / 负债 / 各因子 / 名单里有缓存没有的代码", "两融条款缓存拉于哪天 · 只数"},
      terms_miss,
      terms_run},

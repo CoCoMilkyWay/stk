@@ -57,7 +57,7 @@ SINA_HEAD = {"Referer": "https://finance.sina.com.cn",
              "User-Agent": "Mozilla/5.0"}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 同主程序直连
 
-# 切片维: 池名段 → all.bar 列值 (pool/Spec.hpp 取值表); 过滤项 → 剔法 (pool/Select.cpp kFilterDrop)
+# 切片维: 池名段 → all.bar 列值 (schema/Pool.hpp 取值表); 过滤项 → 剔法 (pool/Select.cpp kFilterDrop)
 ST = {"nost": 0, "st": 1, "sst": 2, "delist": 3}
 BOARD = {"sh_main": 1, "sz_main": 2, "star": 3, "chinext": 4, "bj": 5}
 MARGIN = {"nonmargin": 0, "margin": 1}

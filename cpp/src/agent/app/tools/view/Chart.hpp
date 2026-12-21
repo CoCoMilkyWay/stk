@@ -4,7 +4,7 @@
 //   因子模式: 本会话持有期净多头最优的缓冲本逐票滞回出持仓段, 段长近目标段长 (一年行数 ÷ 该本年换手) 的权重大 ⇄ 特征模式: 在池有值的格均匀抽
 //   键 = ln(u) / 权重 (加权无放回抽样 A-Res; 均匀时一块里前 k 大的键按次序统计直接生成), 跨块只留全局键最大的几张, 不排序挑
 
-#include "agent/app/tools/Stream.hpp"
+#include "agent/app/rig/Stream.hpp"
 
 #include "base/Hash.hpp"
 #include "factor/search/Space.hpp"
@@ -152,7 +152,7 @@ inline void add_amount(Lines &L, const Price &price, const Win &w) {
   const auto [lo, hi] = text::range(v);
   L.add(text::bars_in(rank01(v), 0.0, 1.0), lo <= hi ? "成交额 (秩) " + base::thou(lo / 1e4) + " ~ " + base::thou(hi / 1e4) + " 万" : std::string("成交额 — (窗口内无成交)"));
 }
-inline void add_expr(Lines &L, const std::string &tag, const factor::check::Plane &pl, const Win &w, int A) {
+inline void add_expr(Lines &L, const std::string &tag, const factor::HostPlane &pl, const Win &w, int A) {
   const std::vector<double> v = w.fold([&](int t) { const size_t k = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(w.a); return pl.m[k] ? static_cast<double>(pl.v[k]) : kNaN; }, 2);
   const auto [lo, hi] = text::range(v);
   L.add(text::bars(v, v.size()), lo <= hi ? tag + " " + text::num(lo) + " ~ " + text::num(hi) : tag + " — (窗口内无值)");

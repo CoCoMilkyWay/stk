@@ -3,4 +3,4 @@
 //   说明 tools/finish/README.md; 实现 tools/finish/Finish.cpp
 #pragma once
 
-#include "agent/app/tools/Rig.hpp" // IWYU pragma: export
+#include "agent/app/rig/Rig.hpp" // IWYU pragma: export

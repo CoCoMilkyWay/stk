@@ -1,6 +1,6 @@
 // finish — 收尾: name → 入库 / 未入库 / 不提交 (会话结束) ⇄ 没收尾 (name 不是本作用域的候选 / 已在正式库 / 与正式库的因子同式, 会话照常)
 #include "agent/app/tools/finish/Finish.hpp"
-#include "agent/app/tools/Feed.hpp"
+#include "agent/app/rig/Feed.hpp"
 
 #include <cassert>
 #include <cmath>

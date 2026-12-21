@@ -299,7 +299,7 @@ struct Searcher {
             F, job, q,
             [&](const engine::Block &c) {
               assert(c.k == 0 && "分位表只取首块");
-              const factor::check::Plane *p = q.plane(F, k);
+              const factor::HostPlane *p = q.plane(F, k);
               if (!p)
                 return;
               const st::Span &s = c.s;

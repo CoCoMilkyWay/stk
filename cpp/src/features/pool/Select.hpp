@@ -1,5 +1,5 @@
 #pragma once
-// 选池引擎: all.bar L_1day 日行 → 原料带 Strip (每进程代一份) → 次序 Order → 逐行成员 (features/pool/Spec.hpp 的一组参数) → 篮子账 Perf (Style 页) / 选股表 Picks (池表各子池)
+// 选池引擎: all.bar L_1day 日行 → 原料带 Strip (每进程代一份) → 次序 Order → 逐行成员 (features/schema/Pool.hpp 的一组参数) → 篮子账 Perf (Style 页) / 选股表 Picks (池表各子池)
 //   行 r = all.bar 第 r 个已落盘日; 行 r 的键 / 资产态 = L_1day 行 r (= r+1 盘前态); 交易日 d 的成员 = 源行 src_of(周期, d) 选出的, 无前视
 //   次序 (选股只看次序) = 风格键升序 (现排, 同风格的池共用); 调优 (Style 页) 与落地 (选股表) 同一条行扫: 调优次序整列留存 (rank), 落地当行即选 (picks)
 //   持仓权 (篮子账 / 行情篮子 / 回测池篮子同一份, Strip::omega): 源行的目标权 (等权 1 / 加权 收盘总市值) 随其后各日收益漂移; 日频 = 目标权;
@@ -11,7 +11,7 @@
 #include "factor/stat/Contract.hpp" // LabelPlanes
 #include "factor/stat/Fold.hpp"     // BookLines (选池账)
 #include "features/pool/Panel.hpp"  // Temp (实盘临时日)
-#include "features/pool/Spec.hpp"
+#include "features/schema/Pool.hpp"
 #include "features/store/Lib.hpp"
 
 #include <atomic>
@@ -74,7 +74,7 @@ struct AllBar {
 };
 AllBar all_bar(std::string_view what);
 
-// 资产类: 行 r 的在市资产 (见 pool/Spec.hpp; 各划分列有类) 按各切片维的类归一类 (混合进制, 末维最低位; 过滤维的类 = 中的项的位集); 切片 = 若干类的并
+// 资产类: 行 r 的在市资产 (见 schema/Pool.hpp; 各划分列有类) 按各切片维的类归一类 (混合进制, 末维最低位; 过滤维的类 = 中的项的位集); 切片 = 若干类的并
 inline constexpr size_t slice_radix(int k) { return kDimDefs[kDimSt + k].kind == kKindFilter ? size_t{1} << dim_size(kDimSt + k) : static_cast<size_t>(dim_size(kDimSt + k)); }
 inline constexpr size_t kClasses = [] {
   size_t n = 1;

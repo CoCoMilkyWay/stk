@@ -13,6 +13,7 @@
 //   跨分钟状态: 网格 (p_prev / 滞后链 / last_cell); 无成交分钟照常 flush = 整分钟零收益格 (幂和 0, 极值 0, 滞后链置零).
 #pragma once
 
+#include "features/lob/book/Order.hpp"
 #include "features/node/stat/RetMoments.hpp"
 #include "features/schema/Input.hpp"
 #include "features/schema/TimeIndex.hpp"
@@ -133,7 +134,7 @@ public:
   static_assert(rv_15s == kNg && path_len == 2 * kNg);
   float y[kCount] = {};
 
-  Realized(const TickData &td, const MinuteData &md, const Port &taker_dlogp) : td_(td), md_(md), taker_dlogp_(taker_dlogp) {}
+  Realized(const lob::book::TickData &td, const MinuteData &md, const Port &taker_dlogp) : td_(td), md_(md), taker_dlogp_(taker_dlogp) {}
 
   inline void compute() {
     const float p = td_.lob.price;
@@ -184,7 +185,7 @@ private:
     y[base + RetMoments::kCount + 3] = has_theta ? g.big_dn : 0.0f;
   }
 
-  const TickData &td_;
+  const lob::book::TickData &td_;
   const MinuteData &md_;
   const Port &taker_dlogp_; // TakerRet 输出口 (同域 onTaker, 拓扑序在前, 即本笔值)
   Grid<3> g3_;

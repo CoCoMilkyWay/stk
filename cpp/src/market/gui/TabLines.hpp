@@ -20,8 +20,8 @@
 #include "kit/table/Sheet.hpp"          // SheetCell (右表格)
 #include "market/app/CtaService.hpp"    // cta::Spec / CtaRequest (CTA 页)
 #include "market/app/MarketHub.hpp"
-#include "market/gui/chart/Panel.hpp" // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
-#include "market/gui/lines/View.hpp"  // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
+#include "market/gui/Chart.hpp"      // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
+#include "market/gui/lines/View.hpp" // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
 
 #include <algorithm>
 #include <cstdint>

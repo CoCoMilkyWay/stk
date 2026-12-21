@@ -17,7 +17,7 @@ EngineSpace &engine_space(Store &S) {
 
 namespace {
 
-std::string out_of_dom(base::exec::ForkJoin &ex, const factor::check::Plane &p, factor::Dom dom) {
+std::string out_of_dom(base::exec::ForkJoin &ex, const factor::HostPlane &p, factor::Dom dom) {
   const size_t n = p.v.size();
   std::vector<size_t> first(static_cast<size_t>(ex.threads()), n);
   ex.rows(static_cast<int>(n), [&](int i0, int i1, int tid) {

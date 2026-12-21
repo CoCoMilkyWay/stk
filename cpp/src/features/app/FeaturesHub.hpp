@@ -65,7 +65,7 @@ struct FeaturesHub {
   bool inputs_ready = false; // 数据库扫描完 + 回测日历就绪 (帧首 tick_compute 写)
 };
 
-// 每帧 (Beta Update, 不论 Compute 页画没画; Database 已先 tick): 建服务 + 弹窗状态机 + 库表重扫 + 推进流程 (task_state.flow)
+// 每帧 (Beta Update, 不论 Compute 页画没画; Data 已先 tick): 建服务 + 弹窗状态机 + 库表重扫 + 推进流程 (task_state.flow)
 void tick_compute(FeaturesHub &hub, state::SharedData &data);
 
 // 就绪后发起写库 (库表 Rebuild / Append / Remove): 带着它进程内重启, 新一代写库段执行

@@ -9,7 +9,7 @@
 //   HTTPS: base/Http 一请求一条 Conn (经代理 = CONNECT 隧道; SSE 流经 Sink 逐片切帧; 取消旗随 Conn), 重试按后端判 (限流 / 断流续传), 等待经 http::pause
 //   大脑两形, 接口逐字同形 (send(ChatReq) / poll → Tick / busy / cancel), 会话只在发出时按大脑选其一:
 //     Chat   内置大模型: Async<ChatReq, ChatStep, Reply, ChatStream> (活面 = 流面, live 看在收的流), 与右翼 Lab (活面 = 进度面) 同构
-//     Inbox  外部 agent (经 MCP, agent/app/mind/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End
+//     Inbox  外部 agent (经 MCP, agent/app/session/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End
 #pragma once
 
 #include "agent/app/Async.hpp"

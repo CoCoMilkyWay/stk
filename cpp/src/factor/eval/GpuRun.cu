@@ -25,11 +25,13 @@
     (void)e_;                                            \
   } while (0)
 
-namespace factor::gpu {
+namespace factor::eval::gpu {
 
 namespace ts = factor::ts::gpu;
 namespace cs = factor::cs::gpu;
 namespace stat = factor::stat::gpu;
+namespace dev = factor::gpu::dev;
+using factor::gpu::DVal;
 
 // 显存里一对 (值, 掩码) 平面 (GpuRun.hpp 只前置声明)
 struct DevPlane {
@@ -553,4 +555,4 @@ void run_stat(int C, const float *const *xv, const uint8_t *const *xm, const uin
   g.free_();
 }
 
-} // namespace factor::gpu
+} // namespace factor::eval::gpu

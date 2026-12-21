@@ -3,7 +3,6 @@
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_vulkan.h"
-#include "shell/gui/Frame.hpp"
 #include "shell/gui/backend/Backend.hpp"
 
 #define GLFW_INCLUDE_NONE
@@ -134,14 +133,14 @@ void resize(int w, int h) {
   ImGui_ImplVulkanH_CreateOrResizeWindow(g.instance, g.gpu, g.device, &g.wd, g.family, g.alloc, w, h, g.min_images, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
 }
 // 窗口的表面 + 交换链: 表面格式 / 呈现模式 (垂直同步 = FIFO) + 底色
-void make_window(GLFWwindow *window) {
+void make_window(GLFWwindow *window, bool vsync) {
   vk(glfwCreateWindowSurface(g.instance, window, g.alloc, &g.wd.Surface));
   VkBool32 wsi = VK_FALSE;
   vkGetPhysicalDeviceSurfaceSupportKHR(g.gpu, g.family, g.wd.Surface, &wsi);
   assert(wsi == VK_TRUE && "物理设备不支持 WSI");
   const VkFormat formats[] = {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8_UNORM, VK_FORMAT_R8G8B8_UNORM};
   g.wd.SurfaceFormat = ImGui_ImplVulkanH_SelectSurfaceFormat(g.gpu, g.wd.Surface, formats, IM_ARRAYSIZE(formats), VK_COLORSPACE_SRGB_NONLINEAR_KHR);
-  const VkPresentModeKHR modes[] = {kVsyncEnable ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR};
+  const VkPresentModeKHR modes[] = {vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR};
   g.wd.PresentMode = ImGui_ImplVulkanH_SelectPresentMode(g.gpu, g.wd.Surface, modes, IM_ARRAYSIZE(modes));
   int w, h;
   glfwGetFramebufferSize(window, &w, &h);
@@ -151,13 +150,13 @@ void make_window(GLFWwindow *window) {
 }
 
 // 建: 实例 → 物理设备 → 逻辑设备 + 队列 → 描述符池 → 窗口的交换链; 填 ImGui 渲染后端的装配
-void open(GLFWwindow *window) {
+void open(GLFWwindow *window, bool vsync) {
   assert(glfwVulkanSupported() && "本机不支持 Vulkan: 查驱动或改用 OpenGL 后端");
   make_instance();
   g.gpu = pick_gpu();
   make_device();
   make_pool();
-  make_window(window);
+  make_window(window, vsync);
   ImGui_ImplVulkan_InitInfo &i = g.info;
   i.Instance = g.instance, i.PhysicalDevice = g.gpu, i.Device = g.device, i.QueueFamily = g.family, i.Queue = g.queue, i.DescriptorPool = g.pool;
   i.MinImageCount = g.min_images, i.ImageCount = g.wd.ImageCount, i.Allocator = g.alloc, i.CheckVkResultFn = vk;
@@ -252,8 +251,8 @@ void hint() {
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 }
 
-void init(GLFWwindow *window) {
-  open(window);
+void init(GLFWwindow *window, bool vsync) {
+  open(window, vsync);
   ImGui_ImplGlfw_InitForVulkan(window, true);
   ImGui_ImplVulkan_Init(&g.info);
 }

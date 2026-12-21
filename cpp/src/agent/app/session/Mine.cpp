@@ -1,7 +1,7 @@
 #include "agent/app/session/Mine.hpp"
 #include "agent/app/Config.hpp"
 #include "agent/app/Text.hpp"
-#include "agent/app/mind/Prompt.hpp"
+#include "agent/app/session/Prompt.hpp"
 
 #include <cassert>
 #include <utility>

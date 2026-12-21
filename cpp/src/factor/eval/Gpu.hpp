@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace factor::gpu {
+namespace factor::eval::gpu {
 
 struct DevPool {
   Session *s = nullptr;
@@ -98,4 +98,4 @@ inline const DevPlane *eval(const Dag &d, const std::vector<const DevPlane *> &i
   return plane_at(d, inputs, dp, d.root());
 }
 
-} // namespace factor::gpu
+} // namespace factor::eval::gpu

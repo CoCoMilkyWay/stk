@@ -1,6 +1,6 @@
 // view — 看表达式: 入口 (模式 / from · to 截取) + 流式扫描 Scan (分布 / 方差 / 记忆 / 平稳 / 结构 / 相关) + 特征模式的版式; 因子模式见 Factor.cpp
 #include "agent/app/tools/view/View.hpp"
-#include "agent/app/tools/Feed.hpp"
+#include "agent/app/rig/Feed.hpp"
 #include "agent/app/tools/view/Chart.hpp"
 #include "agent/app/tools/view/Scan.hpp"
 #include "data/fund/Derive.hpp"
@@ -25,7 +25,7 @@ std::string d2(double x) {
 std::string pc0(double a, double b) { return b > 0 ? fmt("%.0f", 100.0 * a / b) : "0"; }
 
 // 截面秩 (居中; 门控外 / 有值不足 kMinCs = NaN)
-void ranks(const factor::check::Plane *pl, const uint8_t *gate, size_t base, int A, std::vector<double> &out) {
+void ranks(const factor::HostPlane *pl, const uint8_t *gate, size_t base, int A, std::vector<double> &out) {
   out.assign(static_cast<size_t>(A), kNaN);
   const auto x = [&](size_t a) { const size_t k = base + a; return gate[k] && pl->m[k] ? static_cast<double>(pl->v[k]) : kNaN; };
   math::rank::value_runs(static_cast<size_t>(A), x, [&](std::span<const uint32_t> ids, int i, int j, int m) {
@@ -138,7 +138,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     for (int a = 0; a < A; ++a)
       gate_cells += gate[static_cast<size_t>(cv.t_lo + r) * static_cast<size_t>(A) + static_cast<size_t>(a)];
   const size_t stride = std::max<size_t>(1, static_cast<size_t>(cv.w_rows()) * static_cast<size_t>(A) / kSample);
-  std::vector<const factor::check::Plane *> pls(items.size(), nullptr);
+  std::vector<const factor::HostPlane *> pls(items.size(), nullptr);
   for (size_t i = 0; i < items.size(); ++i) {
     Term &it = items[i];
     if (it.leaf)
@@ -150,7 +150,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
   }
   // 1) 分布账目 (按统计行全核并行)
   for (size_t i = 0; i < items.size(); ++i) {
-    const factor::check::Plane *pl = pls[i];
+    const factor::HostPlane *pl = pls[i];
     if (!pl)
       continue;
     std::vector<Acc> ta(static_cast<size_t>(nt));
@@ -186,7 +186,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
   const int g_days = stat_days(seg), days_stat = n_stat / seg, astep = std::max(1, A / 50);
   for (const size_t i : exprs()) {
     Term &it = items[i];
-    const factor::check::Plane *pl = pls[i];
+    const factor::HostPlane *pl = pls[i];
     if (!pl)
       continue;
     if (!it.bounded && it.acc.smp.size() >= 20) {
@@ -280,7 +280,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     const int month = cv.dates[static_cast<size_t>(u / seg)] / 100;
     for (const size_t i : exprs()) {
       Term &it = items[i];
-      const factor::check::Plane *pl = pls[i];
+      const factor::HostPlane *pl = pls[i];
       if (!pl)
         continue;
       std::vector<double> xs, mc;
@@ -363,7 +363,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     for (int i = i0; i < i1; ++i) {
       const int t = anchors[static_cast<size_t>(i)];
       for (size_t e = 0; e < E; ++e) {
-        const factor::check::Plane *pl = pls[ex[e]];
+        const factor::HostPlane *pl = pls[ex[e]];
         for (size_t L = 0; L < W; ++L)
           if (pl)
             ranks(pl, gate, static_cast<size_t>(t - static_cast<int>(L)) * static_cast<size_t>(A), A, rk[e][L]);
@@ -758,7 +758,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
       for (int tries = 0; tries < 64; ++tries) {
         const int t = pt(rng), a = pa(rng);
         const size_t i = es[pe(rng)], k = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(a);
-        const factor::check::Plane &pl = *cv.feature_pl[i];
+        const factor::HostPlane &pl = *cv.feature_pl[i];
         if (!gate[k] || !pl.m[k] || !std::isfinite(pl.v[k]) || t < span || t + 2 * span > T)
           continue;
         const Win w(a, t - span, t + 2 * span);

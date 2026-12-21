@@ -3,6 +3,7 @@
 //   集合竞价 (交叉簿): 最优价位量加权无意义, 取订单簿预撮合参考价 (与 MidPrice 同口, 见彼处注释).
 #pragma once
 
+#include "features/lob/book/Order.hpp"
 #include "features/schema/Input.hpp"
 
 namespace features::node {
@@ -13,7 +14,7 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  MicroPrice(const TickData &tick_data,
+  MicroPrice(const lob::book::TickData &tick_data,
              const Port &bid_price_0,
              const Port &ask_price_0,
              const Port &bid_qty_0,
@@ -38,7 +39,7 @@ public:
   }
 
 private:
-  const TickData &tick_data_;
+  const lob::book::TickData &tick_data_;
   const Port &bid_price_0_;
   const Port &ask_price_0_;
   const Port &bid_qty_0_;

@@ -1,7 +1,7 @@
 #include "data/app/EncodeService.hpp"
 #include "base/log/Log.hpp"
 #include "base/os/Sys.hpp"
-#include "data/orders/Pipeline.hpp"
+#include "data/encode/Pipeline.hpp"
 #include "disk/Disk.hpp"
 #include "state/SharedData.hpp"
 
@@ -39,10 +39,10 @@ bool EncodeService::run(EncodeRequest &req) {
   base::log::reg("encoding");
 
   // 已定案天数镜像进进度面
-  const orders::ArchiveSpec archive{data_.cfg.archive_dir, data_.cfg.csv_market_order, data_.cfg.csv_market_trade, data_.cfg.csv_market_data};
-  const orders::EncodeArgs args{data_.asset, archive, data_.cfg.start_date, req.workers, req.skip_existing, cancel_,
+  const encode::ArchiveSpec archive{data_.cfg.archive_dir, data_.cfg.csv_market_order, data_.cfg.csv_market_trade, data_.cfg.csv_market_data};
+  const encode::EncodeArgs args{data_.asset, archive, data_.cfg.start_date, req.workers, req.skip_existing, cancel_,
                                 [this](size_t days_done) { publish(days_done - done.load(std::memory_order_relaxed)); }};
-  const bool completed = encode_pipeline(args);
+  const bool completed = encode::pipeline(args);
 
   // Disable High Performance Mode: GUI full-refresh
   data_.high_performance_mode = false;

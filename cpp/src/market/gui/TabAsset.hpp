@@ -9,7 +9,7 @@
 #include "data/asset/Asset.hpp"
 #include "data/asset/Info.hpp"
 #include "kit/table/Sheet.hpp"
-#include "market/gui/chart/Panel.hpp"
+#include "market/gui/Chart.hpp"
 #include "rule/Sec.hpp"
 
 #include <array>

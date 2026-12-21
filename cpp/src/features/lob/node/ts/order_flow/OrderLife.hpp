@@ -1,6 +1,6 @@
 // OrderLife — 订单生命周期 (compute=onTick, flush=onMinute; feature_list.md 1.5 前三行)
 //   委托存续时长 age = 事件时刻 − 挂单时刻 (ms; 两者同为订单簿的 h/m/s/ms10 编码, 午休不扣 —— 跨午休的单必 ≥ 300s, 不影响任何桶).
-//   输入面 = LobFeature::ord_* (语义见 lob/book/Order.hpp; 解码 ord_reliable 见 features/schema/Input.hpp), 只用可信的在簿委托
+//   输入面 = LobFeature::ord_* (语义与解码 ord_reliable 见 lob/book/Order.hpp), 只用可信的在簿委托
 //   (占位单的 ord_tick 是首笔成交/撤单时刻而非挂单时刻).
 //     {amt,vol,n}_fill_{bid,ask}_lt_τ    被动方委托 (被吃的那张, 侧 = 它的方向) 挂单→本笔成交 用时 < τ 的成交 额(元, 成交价) / 量(股) / 笔.
 //                                        只算被动方: 主动方在沪市不入簿无挂单时刻, 深市则恒 ≈ 0 —— 两所不可比, 它归 n_marketable.
@@ -13,6 +13,7 @@
 #pragma once
 
 #include "data/orders/Order.hpp"
+#include "features/lob/book/Order.hpp"
 #include "features/schema/Input.hpp"
 #include <cstdint>
 
@@ -33,7 +34,7 @@ public:
   static_assert(n_marketable_bid == 2 * kNt * 2 * kNd && kCount == 2 * kNt * 2 * kNd + 2);
   float y[kCount] = {};
 
-  explicit OrderLife(const TickData &td) : td_(td) {}
+  explicit OrderLife(const lob::book::TickData &td) : td_(td) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -106,7 +107,7 @@ private:
     market_[0] = market_[1] = 0.0f;
   }
 
-  const TickData &td_;
+  const lob::book::TickData &td_;
   float bucket_[2][kNt + 1][2][kNd] = {}; // [事件 fill/cancel][桶][侧][amt, vol, n]
   float market_[2] = {};
 };

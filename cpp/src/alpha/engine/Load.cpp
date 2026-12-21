@@ -82,7 +82,7 @@ double host_budget() {
 
 double vram_budget() {
   size_t vfree = 0, vtotal = 0;
-  factor::gpu::mem_info(&vfree, &vtotal);
+  factor::eval::gpu::mem_info(&vfree, &vtotal);
   return kVramFrac * static_cast<double>(vfree);
 }
 
@@ -591,8 +591,8 @@ factor::stat::Labels labels_of(const YPlanes &y) {
   return out;
 }
 
-std::vector<const factor::check::Plane *> leaves_of(const Block &c, std::span<const LeafId> ids) {
-  std::vector<const factor::check::Plane *> in;
+std::vector<const factor::HostPlane *> leaves_of(const Block &c, std::span<const LeafId> ids) {
+  std::vector<const factor::HostPlane *> in;
   in.reserve(ids.size());
   for (const LeafId id : ids) {
     const Leaf *p = c.x.find(id);
@@ -679,7 +679,7 @@ double Store::budget() const {
 
 double Store::vram() const {
   own();
-  if (!factor::gpu::available())
+  if (!factor::eval::gpu::available())
     return 0.0;
   return vram_budget() + kVramFrac * (exec_ ? exec_->vram_bytes() : 0.0);
 }

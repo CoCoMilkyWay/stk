@@ -17,7 +17,7 @@
 #include "base/thread/Epoch.hpp"
 #include "base/thread/Exec.hpp"
 #include "base/thread/Progress.hpp" // Progress
-#include "factor/Check.hpp"         // check::Plane
+#include "factor/Contract.hpp"      // HostPlane
 #include "factor/stat/Book.hpp"
 #include "factor/stat/Contract.hpp"
 #include "features/store/Plane.hpp"   // Day / LibReaders
@@ -111,7 +111,7 @@ struct YSpec {
 };
 inline constexpr double kPlaneBytes = 5.0;
 
-struct Leaf : factor::check::Plane {
+struct Leaf : factor::HostPlane {
   mutable std::map<factor::Dom, std::string> dom;
 };
 
@@ -261,7 +261,7 @@ struct Block {
   std::vector<std::shared_ptr<const void>> pins;
   int u_lo() const { return u0 + s.t_lo; }
 };
-std::vector<const factor::check::Plane *> leaves_of(const Block &c, std::span<const LeafId> ids);
+std::vector<const factor::HostPlane *> leaves_of(const Block &c, std::span<const LeafId> ids);
 
 // 统计日窗 [lo, hi) (评估期日; 缺省 = 全期): 一趟只装统计日与之相交的块
 struct Days {

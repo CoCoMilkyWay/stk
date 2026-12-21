@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace factor::gpu {
+namespace factor::eval::gpu {
 
 bool available();
 
@@ -75,4 +75,4 @@ size_t stat_bytes(const StatSession *s);
 void run_stat(int C, const float *const *xv, const uint8_t *const *xm, const uint8_t *gm, const factor::stat::Mode &m, const factor::stat::Span &s,
               const factor::stat::Labels &lab, factor::stat::Sum *day, factor::stat::Row *rows = nullptr, double *prep_ms = nullptr, double *eval_ms = nullptr);
 
-} // namespace factor::gpu
+} // namespace factor::eval::gpu

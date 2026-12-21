@@ -15,10 +15,10 @@
 
 #include "agent/app/Config.hpp"
 #include "agent/app/mind/Llm.hpp"
-#include "agent/app/mind/Prompt.hpp"
-#include "agent/app/mind/Remote.hpp"
 #include "agent/app/session/Mine.hpp"
-#include "agent/app/tools/Output.hpp"
+#include "agent/app/session/Output.hpp"
+#include "agent/app/session/Prompt.hpp"
+#include "agent/app/session/Remote.hpp"
 #include "agent/gui/TabTools.hpp"
 
 #include "imgui.h"

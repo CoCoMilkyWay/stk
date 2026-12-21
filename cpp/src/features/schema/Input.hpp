@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/lob/book/Order.hpp" // IWYU pragma: export
+#include "data/orders/Order.hpp" // kLobDepth
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -10,8 +10,8 @@ namespace features {
 // ============================================================================
 // 分层数据定义
 // ============================================================================
-// 特征计算各层共用的数据结构:
-// 逐笔 (LobFeature) → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ kBinLens)
+// 特征计算各层共用的数据结构 (档的源: Lob 订单簿写出口 lob/book/Order.hpp TickData ⇄ Bar 分钟 K bar/Bar1mDay.hpp):
+// 档的源 → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ kBinLens)
 //
 // 设计:
 // - 源层只持末根 (平铺字段): 重采样写入, 节点在本层节拍读
@@ -65,7 +65,7 @@ inline constexpr float kPriceEps = 1e-4f;
 //   enum Out : size_t { <名>..., kCount };   // 输出口; 单输出用 { value, kCount }; 无输出 (源层) kCount = 0
 //   float y[kCount] = {};                    // 输出值 = 输出口本体: compute()/flush()/carry() 写 y[口], 下游与落盘直接读 y
 //   <NodeType>(<输入引用>...);               // 只接输入 (const Port & / const Ports<K> & / const DepthPorts & / 数据结构引用), 不接输出
-// 输入红线: 只准接本资产的数据 (Port/DepthPorts/TickData/MinuteData/BinData) 与日频 PIT (fund::Panel).
+// 输入红线: 只准接本资产的数据 (Port/DepthPorts/lob::book::TickData/MinuteData/BinData) 与日频 PIT (fund::Panel).
 // 跨资产 / 全局状态 / CS 结果一律禁止 —— TS 必须保持资产局部纯函数, 回测重放可任意重排
 // (串行/并行/分片) 且与实盘推流逐值一致, 全系于此; 截面信息的表达一律走 CS 层与因子层.
 //   void compute();                          // 采样型: 直接写 y
@@ -97,44 +97,8 @@ inline constexpr float kPriceEps = 1e-4f;
 // ----------------------------------------------------------------------------
 
 // ----------------------------------------------------------------------------
-// TICK LEVEL (L_sec): Raw order book data
-// ----------------------------------------------------------------------------
-// Re-export LobFeature as part of the data hierarchy
-struct TickData {
-  uint32_t asset_id{0};  // static: asset identifier
-  uint32_t sec_index{0}; // dynamic: current tick index (trading second index 0-?)
-
-  lob::book::LobFeature lob;
-};
-
-// 事件时刻: 交易时段毫秒 (sec_index × 1000 + ms; 分钟边界 = 60000 整数倍, 午休不计时). 时间加权节点 (Book / Realized) 共用.
-// 14:57-15:00 全部映射到哨兵秒 15299, ms 每秒回绕 → t 可倒退; 消费方对 uint32 差必须钳零 (t > t_prev ? t - t_prev : 0).
-inline uint32_t tick_ms(const TickData &td) { return td.sec_index * 1000u + td.lob.millisecond * 10u; }
-
-// LobFeature::ord_* 解码 (字段语义见 lob/book/Order.hpp; OrderLife / OrderQuad / Moment / Flow 共用, 节点不各写一份):
-//   ord_reliable(lob, s)         该侧是可信的在簿委托: Resting 且非占位单 → ord_orig / ord_tick / ord_price 可信
-//   ord_filled_before(lob, s, f) 该侧委托截止本笔之前的累计成交量 f (股); false = 该侧不可信 (无 id / 占位单 / 过度抵扣)
-inline bool ord_reliable(const lob::book::LobFeature &lob, size_t s) {
-  return lob.ord_role[s] == lob::book::OrderRole::Resting && lob.ord_flag[s] != lob::book::OrderFlags::OutOfOrder && lob.ord_flag[s] != lob::book::OrderFlags::ZeroPrice;
-}
-inline bool ord_filled_before(const lob::book::LobFeature &lob, size_t s, uint32_t &f) {
-  switch (lob.ord_role[s]) {
-  case lob::book::OrderRole::Aggressor:
-    f = lob.ord_rest[s];
-    return true;
-  case lob::book::OrderRole::Resting:
-    if (!ord_reliable(lob, s) || lob.ord_rest[s] > lob.ord_orig[s])
-      return false;
-    f = lob.ord_orig[s] - lob.ord_rest[s];
-    return true;
-  default:
-    return false;
-  }
-}
-
-// ----------------------------------------------------------------------------
 // BAR LEVELS (L_1min / L_5min .. L_60min / L_1day): 每层一根末 bar, 同一结构, 只差量额宽度
-//   MinuteData  L_1min: 档的重采样器填充 (Lob ResamplerTick2Min 逐笔 / Bar ResamplerBar2Min bar1m)
+//   MinuteData  L_1min: 档的重采样器填充 (lob::ResamplerTick2Min 逐笔 / bar::ResamplerBar2Min bar1m)
 //   BinData     分钟箱层 + L_1day (整日箱): ResamplerMin2Bin 由 MinuteData 重采样 (箱见 TimeIndex.hpp);
 //               量额宽累计 (整日成交量可超 uint32)
 //   本层节拍域内末 bar = 刚收的这一行; 日末归零 (价 0 = 尚无成交价)

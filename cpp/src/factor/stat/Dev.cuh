@@ -5,8 +5,8 @@
 //
 //   【布局】SoA 行主序 [T][A]; 一行 = 一个截面. 候选批 Batch = C 张 Plane (kernel 参数区, 128 × 16 B = 2 KB);
 //           r16 工作区 rx[c][T][A] (u16). Stat 是 C = 1 的特例.
-//   【rank_rows】grid (T, C) 一行一 block (kRB = 512 线程): 一行的保序键经 CS 的片上排序核 cs::gpu::k::sort_keys (cub::BlockRadixSort, 只排键)
-//     排好进 shared, 每格以自己的键二分查 less / eq → r16. 无效键 = kNoKey (= cs::gpu::k::kPadKey) 排最后, n = 首个 kNoKey 的位置.
+//   【rank_rows】grid (T, C) 一行一 block (kRB = 512 线程): 一行的保序键经片上排序核 factor::gpu::dev::sort_keys (factor/Gpu.cuh, CS 序统计族同一核) (cub::BlockRadixSort, 只排键)
+//     排好进 shared, 每格以自己的键二分查 less / eq → r16. 无效键 = kNoKey (= factor::gpu::dev::kPadKey) 排最后, n = 首个 kNoKey 的位置.
 //     ITEMS (每线程元素数) 按 A 分四级 2 / 6 / 10 / 16 (A ≤ 1024 / 3072 / 5120 / 8192).
 //     同一个核给因子批 (SrcX: 池内 g ∧ m) 与标签 (SrcY: fp16 平面, C = 1) 用, 只换行源; 行源 row(c, 行首) 给出取键器
 //     KeyX / KeyY (行视图, 与 Host.hpp 同名同形).
@@ -21,7 +21,7 @@
 //   【禁用】--use_fast_math: pearson_int 的除法 / 开方要与 host 逐位一致.
 #pragma once
 
-#include "factor/cs/Gpu.cuh" // 片上排序核 cs::gpu::k::sort_keys (GPU 后端内 CS 序统计族与 Stat 秩同一份)
+#include "factor/Gpu.cuh" // 片上排序核 factor::gpu::dev::sort_keys (GPU 后端内 CS 序统计族与 Stat 秩同一份)
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Pos.hpp"
 
@@ -30,16 +30,6 @@
 #include <cub/cub.cuh>
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
-
-// 无错误处理, 只断言: 越早炸越好 (与 TS/CS Gpu.cuh 的定义逐字同; 同一 TU 多头 include 只认一份)
-#ifndef FACTOR_CUDA_OK
-#define FACTOR_CUDA_OK(call)                      \
-  do {                                            \
-    const cudaError_t e_ = (call);                \
-    assert(e_ == cudaSuccess && "CUDA 调用失败"); \
-    (void)e_;                                     \
-  } while (0)
-#endif
 
 namespace factor::stat::gpu {
 
@@ -210,11 +200,11 @@ struct SrcY { // 做多标签平面, 单张
   __device__ __forceinline__ KeyY row(int, size_t base) const { return {v + base, m + base}; }
 };
 
-// rank_rows: grid (T, C) 一行一 block, 片上排序 (GPU 后端内与 CS 序统计族同一核 cs::gpu::k::sort_keys) → 每格二分 less / eq → r16 → out[c][t][·]
-static_assert(kRB == cs::gpu::kCB && kNoKey == cs::gpu::k::kPadKey, "与 CS 片上排序核同块宽 / 同补位键");
+// rank_rows: grid (T, C) 一行一 block, 片上排序 (GPU 后端内与 CS 序统计族同一核 factor::gpu::dev::sort_keys) → 每格二分 less / eq → r16 → out[c][t][·]
+static_assert(kRB == factor::gpu::kCB && kNoKey == factor::gpu::dev::kPadKey, "与 CS 片上排序核同块宽 / 同补位键");
 template <int ITEMS, class Src>
 __global__ void __launch_bounds__(kRB) rank_rows(Src src, uint16_t *out, int T, int A, int d) {
-  __shared__ cs::gpu::k::SortSh<ITEMS> sh;
+  __shared__ factor::gpu::dev::SortSh<ITEMS> sh;
   const int t = blockIdx.x, c = blockIdx.y;
   const size_t base = static_cast<size_t>(t) * A;
   const size_t obase = (static_cast<size_t>(c) * T + t) * A;
@@ -225,14 +215,14 @@ __global__ void __launch_bounds__(kRB) rank_rows(Src src, uint16_t *out, int T, 
     const int a = threadIdx.x * ITEMS + j; // blocked 排布 (cub 要求)
     keys[j] = a < A ? key.key(a) : kNoKey;
   }
-  const int n = cs::gpu::k::sort_keys(sh, keys);       // 有效键数 (kNoKey 排最后; 有效键绝不等于它)
+  const int n = factor::gpu::dev::sort_keys(sh, keys); // 有效键数 (kNoKey 排最后; 有效键绝不等于它)
   const bool ok = n >= 2 && sh.key[n - 1] > sh.key[0]; // 全并列 = spread 为假
   for (int a = threadIdx.x; a < A; a += kRB) {
     const unsigned k = key.key(a);
     unsigned short r = kRankNone;
     if (ok && k != kNoKey) {
-      const int less = cs::gpu::k::lower_bound(sh.key, n, k);
-      const int eq = cs::gpu::k::upper_bound(sh.key, n, k) - less;
+      const int less = factor::gpu::dev::lower_bound(sh.key, n, k);
+      const int eq = factor::gpu::dev::upper_bound(sh.key, n, k) - less;
       r = factor::stat::r16_of(less, eq, n);
     }
     out[obase + a] = factor::stat::oriented(r, d);

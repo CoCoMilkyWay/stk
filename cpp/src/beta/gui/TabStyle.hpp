@@ -1,6 +1,6 @@
 // Beta→Style: 风格篮子的参数优选 (StyleService; 原料 = all.bar 库), 选定的子池写 output/config/beta/pools.json.
-//   右表 = 风格 (features/pool/Spec.hpp kStyleDefs, 名后计 落地 / 选中 的池数),
-//     点一行 = 打开 (至多一个) = 按左上参数网格 (单选维 (端 / 只数 / 周期 / 权重) / 划分维 (ST / 板块 / 融资) / 过滤维 各维多选, 笛卡尔积; 见 pool/Spec.hpp Grid) 逐组选池回测,
+//   右表 = 风格 (features/schema/Pool.hpp kStyleDefs, 名后计 落地 / 选中 的池数),
+//     点一行 = 打开 (至多一个) = 按左上参数网格 (单选维 (端 / 只数 / 周期 / 权重) / 划分维 (ST / 板块 / 融资) / 过滤维 各维多选, 笛卡尔积; 见 schema/Pool.hpp Grid) 逐组选池回测,
 //     其下列全A 两条 (池表首两池, 行情页同一条, 随网格勾选的权重) + 各组的线 (全程切片为空的组不列):
 //     中文名 (各段按维, 不起作用的段灰; 落地蓝 / 新选橙 / 去掉红) | 平均年化 | 中位年化 | 平均夏普 | 中位夏普 (滚动一年窗) | 夏普分位 (累计中位夏普逐日截面分位的平均) | 最大回撤 | 年换手 (区间整段), 底色 = 组内名次;
 //     点行 = 选中 ↔ 去掉 (选中的行底色亮; 图上点线同一份; 全A 两池钉住不动); 有选池态 (落地 / 新选 / 去掉) 的线恒在前, 各自按表头排序 (缺省夏普分位降序); 只画可见行;
@@ -18,7 +18,7 @@
 
 #include "base/Date.hpp"
 #include "beta/app/StyleService.hpp" // StyleRequest
-#include "features/pool/Spec.hpp"    // Spec / Grid
+#include "features/schema/Pool.hpp"  // Spec / Grid
 #include "kit/chart/DayAxis.hpp"     // DayRange
 #include "kit/chart/HoverSync.hpp"
 #include "kit/table/Sheet.hpp" // SheetSort

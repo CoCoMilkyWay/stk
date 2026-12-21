@@ -10,7 +10,7 @@
 //               预亏/营收区间 = Until (区间并集的流式形式), 行业 replay, trading_st 连续计数,
 //               解禁 = 相邻股本变更的限售减 ∧ 流通增, 业绩预告 / 业绩快报 / 股东户数 / 龙虎榜取 latest (同 ttm), 预约披露 / 股东户数按报告期 / 截止日取最新 (同 mrq), 龙虎榜近 20 日窗,
 //               送转 / 配股 按除权日对本行日 (已公告未到 → 距除权, 已到 → 最近一次的比例 + 距今), 年报 {营收, EPS, 归母净利} 按会计年度 (5 年增长 / 分红预警)
-//             每日产出 node::Fund::kCount 列 (缺失 = NaN, fp16 存不下的极值也归 NaN).
+//             每日产出 Row::kCount 列 (缺失 = NaN, fp16 存不下的极值也归 NaN).
 //
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/fund/Panel.hpp"

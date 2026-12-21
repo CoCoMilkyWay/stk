@@ -1,9 +1,9 @@
-// 行情图 (chart/Panel.hpp) 的内部件 (Stock / Overlay / Spark / Chart 共用):
+// 行情图 (Chart.hpp) 的内部件 (Stock / Overlay / Spark / Chart 共用):
 //   Stock = 个股图 + 日内的根 / 来源注 / 状态行; Overlay = 叠加图两种; Spark = 走势列; Chart = 各图共用的画件 (+ 时段横条 / 横轴读数)
 //   个股图与叠加图同一份日内的根 intra_bars, 叠加图与走势列同一核 overlay_path (一条的线)
 #pragma once
 
-#include "market/gui/chart/Panel.hpp"
+#include "market/gui/Chart.hpp"
 
 #include <cstdint>
 #include <span>
@@ -83,7 +83,7 @@ void status_line(app::MarketHub &mk, bool after);
 // 一条的线 (叠加图 / 走势格同一核); false = 不画
 bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l);
 
-// ---- 时段横条 (chart/Chart.cpp) ----
+// ---- 时段横条 (chart/Draw.cpp) ----
 // 时段横条一条的高
 float lane_h();
 // 时段横条 (日内栏 / 走势格悬停图的下方): 横轴 = 图的 [x0, x1] 经 ck 的显示轴, 自 p0 起宽 w; on = 画的时段

@@ -106,7 +106,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
   if (ImGui::Button("继续", btn_size())) {
     const bool gpu = use_gpu(s);
     if (!app::catalog::ready(data, m.setup.sc, gpu)) {
-      s.msg = "资产轴未就绪 (先在 Database 页扫描) 或标签库未建";
+      s.msg = "资产轴未就绪 (先在 Data 页扫描) 或标签库未建";
     } else {
       s.msg.clear();
       m.resume(data, leg_of(o, gpu));

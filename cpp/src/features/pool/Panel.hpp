@@ -4,7 +4,7 @@
 //   每库一份, 成员沿库树自上游来 (features/store/Lib.hpp lib_parent):
 //   逐日成员 (第 D 日, 只是 (资产, 日) 的 bool; 各层同一成员, 整日常量, 含 L_1day):
 //     all 定轴库   = 当日活跃 (fund::Panel::live, D 日盘前态; 与 Fund live 口同一份)
-//     子池定轴库   = 上游 all Bar 库的选股表 (features/pool/Select.hpp Picks): 池参数 (features/pool/Spec.hpp) 在 D 之前的
+//     子池定轴库   = 上游 all Bar 库的选股表 (features/pool/Select.hpp Picks): 池参数 (features/schema/Pool.hpp) 在 D 之前的
 //                    调仓行 (日频 = D−1, 周频 = 上周末个交易日) 收盘选出的成员; D 收盘行不读: 切片按次日 (D+1) 停牌 / ST 判, D 收盘建仓时尚不可知 (前视)
 //     随轴库 (Lob) = 上游同池定轴库 D 的 L_1day 行 cs_valid (即上游那份面板写下的成员位), 经读端 Source 同一投影读 (level_asof)
 //     上游轴外 = 不在池

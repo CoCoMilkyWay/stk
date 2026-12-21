@@ -60,7 +60,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   const bool busy = service.busy(); // 有请求在跑: 它要写因子文件, 改文件 / 发新请求都让路
   const FeatureTable &ft = *ctx.ft;
   const std::vector<FactorRow> &rows = v.rows;
-  const bool gpu_ok = factor::gpu::available();
+  const bool gpu_ok = factor::eval::gpu::available();
   if (!gpu_ok)
     backend = 0;
   else if (backend < 0)
@@ -105,7 +105,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   // 两端同走一张共享 DAG (跨因子公共子式只算一次). CPU: 每节点切满所有核 (CS / Point / Expand 按 t, Roll / Ema 按资产列块), 与单线程逐位一致;
   // GPU: 输入上传一次, 中间量常驻显存, Stat 走常驻会话
   if (ImGui::IsItemHovered()) {
-    const char *g = factor::gpu::device_name();
+    const char *g = factor::eval::gpu::device_name();
     kit::tip("评估后端 (结果一致, 只差速度)\n"
              "• GPU: %s",
              g ? g : "不可用 (无 CUDA 设备或未用 -DGPU_BACKEND=CUDA 编译)");
@@ -265,7 +265,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     // 选中的提示: 不可用的原因, 否则 head + 对象 + tail
     const auto pick_tip = [&](const std::vector<std::string> &ok, const char *none, const char *head, const char *tail) {
       if (!ctx.axis_ready)
-        kit::tip("资产轴未就绪: 先在 Database 页扫描");
+        kit::tip("资产轴未就绪: 先在 Data 页扫描");
       else if (pick_files.empty())
         kit::tip("先在表格里点一行 (Ctrl 多选 / Shift 片选)");
       else if (ok.empty())

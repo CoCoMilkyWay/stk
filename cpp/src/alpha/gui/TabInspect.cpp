@@ -237,7 +237,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
       kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
                res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
   } else {
-    ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / 重算)" : "资产轴未就绪, 先在 Database 页扫描"));
+    ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / 重算)" : "资产轴未就绪, 先在 Data 页扫描"));
   }
   ImGui::SameLine(0.f, kCtlGap);
   const bool can_run = !busy && ctx.axis_ready && n_hold > 0 && sel->error.empty();
@@ -252,7 +252,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
   ImGui::EndDisabled();
   // 重读特征库 → eval (CPU) → Stat; 留毛口径一级 Row[H][T] + 二级 + 各金额段组均冲击 (期限结构净线). 换因子自动起算只补缺的特征
   if (ImGui::IsItemHovered())
-    kit::tip(ctx.axis_ready ? "弃缓存重算 (换因子会自动算, 一般不用点)" : "资产轴未就绪: 先在 Database 页扫描");
+    kit::tip(ctx.axis_ready ? "弃缓存重算 (换因子会自动算, 一般不用点)" : "资产轴未就绪: 先在 Data 页扫描");
   ImGui::SameLine();
   ImGui::BeginDisabled(!busy);
   if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))

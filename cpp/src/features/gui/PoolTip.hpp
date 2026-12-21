@@ -5,7 +5,7 @@
 //     列位与窗尺寸都按本帧内容现算 (不用表格 / 不等自适应): 切换悬停的池时窗当帧就是终尺寸, 不跳
 //   调序: 各池列表按待生效序 (state/PoolOrder.hpp pool_order) 画, 拖动 (kit/widget/Reorder.hpp) 落定 → move_pool 改池表序
 
-#include "features/pool/Spec.hpp"
+#include "features/schema/Pool.hpp"
 #include "features/store/Lib.hpp" // pool_def / kAllPoolTip
 #include "imgui.h"
 #include "kit/widget/Tip.hpp"

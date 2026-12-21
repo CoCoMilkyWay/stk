@@ -42,7 +42,7 @@ std::unordered_set<std::string> margin_codes() {
         out.emplace(ins.str(i));
     return out;
   }
-  fail("本地库没有两融明细, 先在 Database 同步");
+  fail("本地库没有两融明细, 先在 Data 同步");
 }
 
 void save(const Cache &c) {

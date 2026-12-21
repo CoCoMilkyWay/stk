@@ -1,5 +1,5 @@
 // 行情: 新浪当日两路 + 历史价格库, Market 任务各页 (ASSET 个股 / NAV · VAL · FLOW · CTA 指数 / 行业) 与 Live 持仓页共用一份;
-//   Database 的 Sync 页只读当日两路的状态. create_all_tasks 建, 各任务各持一个 shared_ptr.
+//   Data 的 Sync 页只读当日两路的状态. create_all_tasks 建, 各任务各持一个 shared_ptr.
 //   asset::Info 就绪即起 (Market / Live 任务的 Update, 不等点开页面: 重开程序后停机断档即刻开补, 价格库即刻开工); 价格库的两份交接交给两路 ⇒ 依赖者后建先拆 (成员序即析构序)
 //   读 ⇄ 登记两分: 读 = 一帧一份 Frame (任务级 Update 里 frame 换上, 各页 Draw 只 now 取; 各处只读, 读行情只经 Frame::of, 接续判据只此一处; 价格库用不了的发布不进帧, 只转述 lack);
 //     登记 = want (要的全史) / select (选中) / watch (订阅码)
@@ -35,7 +35,7 @@ namespace market::app {
 struct MarketHub {
   explicit MarketHub(std::shared_ptr<quote::AccountFeed> account) : account_(std::move(account)) {}
 
-  // 任务级 Update 每帧调 (Market / Live 各调, 同一帧号只首次生效): asset::Info 未建过 (task_state.database.asset_info_ready) 即不起; 首次起全部服务 (全市场 = 在市股), 起了之后每帧照推进;
+  // 任务级 Update 每帧调 (Market / Live 各调, 同一帧号只首次生效): asset::Info 未建过 (task_state.data.asset_info_ready) 即不起; 首次起全部服务 (全市场 = 在市股), 起了之后每帧照推进;
   //   上帧登记的要求 + 基本面段末日 + 行情日 + 两类输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
   void frame(const state::SharedData &data, int frame_no);
   const quote::Frame &now() const { return now_; } // 本帧 (GUI 线程)

@@ -169,7 +169,7 @@ void fit(const state::SharedData &data, Scope &sc) {
   if (const std::vector<Choice> hs = holds(data, sc.level); !hs.empty() && !std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
     sc.hold = static_cast<rule::HoldId>(hs.front().key);
 }
-bool gpu() { return factor::gpu::available(); }
+bool gpu() { return factor::eval::gpu::available(); }
 
 bool ready(const state::SharedData &data, const Scope &sc, bool gpu) {
   alpha::engine::FactorScope probe;

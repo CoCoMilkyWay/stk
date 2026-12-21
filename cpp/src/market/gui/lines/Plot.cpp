@@ -11,7 +11,7 @@
 #include "kit/chart/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
 #include "kit/widget/Kit.hpp"
 #include "kit/widget/Tip.hpp"
-#include "market/quote/derived/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
+#include "market/quote/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
 
 #include <algorithm>
 #include <array>
@@ -129,7 +129,7 @@ SpanLen span_len(const std::vector<base::Ymd> &dates, int d0, int d1) {
   }
   return *best;
 }
-// 档位条 (10 年 / 年 / 月 / 周, 大 → 小): 各钮写当前区间按档分解的份数 (余日写在条后; 份数 0 的钮淡), 区间正是某档的一份 → 该钮按下; 点 = 视野换成该档的一份
+// 档位条 (10 年 / 年 / 月 / 周, 大 → 小) + 余日: 各钮写当前区间按档分解的长度 (10 年档写年数), 余日写在条后; 0 照写 (淡); 区间正是某档的一份 → 该钮按下; 点 = 视野换成该档的一份
 void span_bar(LinesRange &rg, const std::vector<base::Ymd> &dates) {
   const int D = static_cast<int>(dates.size());
   const SpanLen len = D > 0 && rg.bar.d0 < rg.bar.d1 ? span_len(dates, rg.bar.d0, rg.bar.d1) : SpanLen{};
@@ -140,17 +140,18 @@ void span_bar(LinesRange &rg, const std::vector<base::Ymd> &dates) {
     if (i != kSpanIds - 1)
       ImGui::SameLine(0, 2);
     const int d0 = D > 0 ? span_d0(dates, s) : 0;
-    const std::string label = (n[i] ? base::strf("%d%s", n[i], s.unit) : std::string(s.unit)) + "###span" + std::to_string(i);
+    const std::string label = base::strf("%d%s###span%d", n[i] * s.step, s.unit, i);
     if (kit::toggle_btn(label.c_str(), D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D, n[i] == 0))
       rg.uncover(d0, D, lines_edge);
     if (D > 0 && ImGui::IsItemHovered())
       kit::tip("点 = %s: %s ~ %s", s.name, base::dash(dates[d0]).c_str(), base::dash(dates.back()).c_str());
   }
   ImGui::EndDisabled();
-  if (len.days % 7) {
-    ImGui::SameLine(0, 4);
-    ImGui::TextDisabled("%d日", len.days % 7);
-  }
+  ImGui::SameLine(0, 4);
+  if (len.days % 7)
+    ImGui::Text("%d日", len.days % 7);
+  else
+    ImGui::TextDisabled("0日");
 }
 
 // n 点线 (pt(i) = 第 i 点, x 升序) 视野内末点; 无 (或不可算) → false

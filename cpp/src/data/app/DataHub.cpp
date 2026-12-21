@@ -96,7 +96,7 @@ void DataHub::tick() {
 }
 
 void DataHub::publish_task_state() {
-  auto &ts = data_.task_state.database;
+  auto &ts = data_.task_state.data;
   ts.sync_inflight = syncing();
   ts.scan_inflight = scanning();
   ts.encode_inflight = encoding();

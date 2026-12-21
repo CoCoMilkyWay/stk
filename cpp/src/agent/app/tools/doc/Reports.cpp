@@ -1,13 +1,13 @@
 // doc.reports — 查研报: query / n / skip → 版图 (阶段 → 流派 · 机构 · 年份 · 价值) + 研报表 → 列表版式
-#include "agent/app/tools/Feed.hpp"
-#include "agent/app/tools/List.hpp"
-#include "agent/app/tools/doc/Docs.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/rig/List.hpp"
+#include "agent/app/tools/doc/Corpus.hpp"
 
 #include <algorithm>
 
 namespace agent::app {
 
-using namespace docs;
+using namespace corpus;
 
 ResPtr run_doc_reports(const Call &c, Bay &) {
   const Lib &L = lib();
@@ -28,7 +28,7 @@ ResPtr run_doc_reports(const Call &c, Bay &) {
     ++broker[d.broker], ++year[std::to_string(d.year)], ++value[value_cn(d.value)];
   }
   Tab tree{{"阶段", "篇数", "流派 (篇数)"}, {}};
-  for (const docs::Stage &s : L.stages) {
+  for (const corpus::Stage &s : L.stages) {
     if (!st.count(s.code))
       continue;
     Count sub;

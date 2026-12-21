@@ -39,7 +39,7 @@ struct Lot {
   std::int64_t first, step; // 起买股数 / 递增步长
 };
 struct BoardDef {
-  const char *code; // 池名段 (features/pool/Spec.hpp 板块维)
+  const char *code; // 池名段 (features/schema/Pool.hpp 板块维)
   const char *name; // 中文名
   const char *abbr; // 交易所名.板块字
   Lot lot;

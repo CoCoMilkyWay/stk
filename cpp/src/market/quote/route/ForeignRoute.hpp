@@ -29,7 +29,7 @@
 
 #include "base/file/Mapped.hpp"
 #include "data/api/Sina.hpp"
-#include "market/quote/derived/Foreign.hpp"
+#include "market/quote/Foreign.hpp"
 #include "market/quote/route/Route.hpp"
 
 #include <algorithm>
@@ -45,8 +45,6 @@
 #include <vector>
 
 namespace market::quote {
-
-struct ForeignHandoff;
 
 class ForeignRoute : public Route<ForeignRoute, Today> {
   friend Route<ForeignRoute, Today>;

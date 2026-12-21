@@ -7,6 +7,7 @@
 #pragma once
 
 #include "data/orders/Order.hpp"
+#include "features/lob/book/Order.hpp"
 #include "features/schema/Input.hpp"
 #include <cstdint>
 
@@ -26,7 +27,7 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  explicit MakerSeq(const TickData &td) : td_(td) {}
+  explicit MakerSeq(const lob::book::TickData &td) : td_(td) {}
 
   inline void compute() {
     const int8_t d = td_.lob.order_dir == data::orders::kBid ? 1 : -1;
@@ -78,7 +79,7 @@ public:
   void snap(Ar &ar) { ar(run_last_); }
 
 private:
-  const TickData &td_;
+  const lob::book::TickData &td_;
   int8_t ring_[kRing] = {};
   size_t head_ = 0, n_seen_ = 0;
   float s_[kNk] = {}, n_[kNk] = {};

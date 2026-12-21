@@ -221,11 +221,11 @@ void lib_cells(app::ComputeState &state, state::SharedData &data, const app::Lib
 // 不可发写库请求的原因 (库表按钮 / 全量确认 / 删库确认同一份; nullptr = 可发): 只在就绪且数据层不在飞时发 (发即进程内重启, 会打断在飞的同步 / 扫描 / 编码)
 const char *busy_reason(const state::SharedData &data) {
   const state::TaskState &ts = data.task_state;
-  return ts.flow == state::TaskState::Flow::Write                 ? "写库段进行中: 续算链跑完再操作"
-         : ts.flow == state::TaskState::Flow::Data                ? "数据层未落定: 构建 / 同步 / 扫描收尾后再操作"
-         : ts.database.encode_inflight                            ? "编码进行中: 编码会 rename 换掉日文件, 收尾后再算"
-         : ts.database.sync_inflight || ts.database.scan_inflight ? "同步 / 扫描进行中: 收尾后再操作"
-                                                                  : nullptr;
+  return ts.flow == state::TaskState::Flow::Write         ? "写库段进行中: 续算链跑完再操作"
+         : ts.flow == state::TaskState::Flow::Data        ? "数据层未落定: 构建 / 同步 / 扫描收尾后再操作"
+         : ts.data.encode_inflight                        ? "编码进行中: 编码会 rename 换掉日文件, 收尾后再算"
+         : ts.data.sync_inflight || ts.data.scan_inflight ? "同步 / 扫描进行中: 收尾后再操作"
+                                                          : nullptr;
 }
 
 // 状态行: 在算 = 进度条 (当前步 / 落盘日) + 停止, 否则阶段名; 后接流程段

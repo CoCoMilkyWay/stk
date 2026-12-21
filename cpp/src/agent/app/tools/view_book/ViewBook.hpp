@@ -4,7 +4,7 @@
 //   版式 build() → Page; 展示另画逐秒成交价 / 累计主动净额 / 全簿剖面 (agent/gui/tools/view_book/ViewBook.cpp); 说明 tools/view_book/README.md
 #pragma once
 
-#include "agent/app/tools/Rig.hpp"
+#include "agent/app/rig/Rig.hpp"
 
 #include <cmath>
 #include <string>

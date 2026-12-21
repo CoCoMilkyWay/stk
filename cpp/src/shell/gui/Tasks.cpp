@@ -46,7 +46,7 @@ TaskTree create_all_tasks(state::SharedData &data) {
   TaskTree tree;
   tree.tasks.reserve(9);
 
-  // 跨任务共用的四个 Hub: 行情 (Database 的 Sync 页读状态, Market 各页 / Live 行情图用), 计算 (Beta / Alpha 两个 Compute 页, Features 读轮次),
+  // 跨任务共用的四个 Hub: 行情 (Data 的 Sync 页读状态, Market 各页 / Live 行情图用), 计算 (Beta / Alpha 两个 Compute 页, Features 读轮次),
   // 因子引擎 (Alpha 写因子 / 编辑组合, Market 画), 账户净值 (Live 交快照、拉资金流水; 行情经 market::quote::AccountFeed 取其输入与当日, Market 经行情的帧画)
   const auto account = std::make_shared<live::app::AccountHub>();
   const auto quote = std::make_shared<market::app::MarketHub>(account);
@@ -63,7 +63,7 @@ TaskTree create_all_tasks(state::SharedData &data) {
   tree.tasks.push_back(tools::gui::create_tools_task());
 
   // 按 push 顺序立即 init 一遍 (与"选中才 draw"解耦, 后台检查提前起):
-  // Settings 先把 settings.json 落到内存, Database 才能在第一帧前拿到真实
+  // Settings 先把 settings.json 落到内存, Data 才能在第一帧前拿到真实
   // backtest range 去跑覆盖检查 —— 顺序即依赖, 不需要额外判断.
   // update 也按此序: Beta 先推进计算面, Features 同帧读到.
   for (auto &handle : tree.tasks) {

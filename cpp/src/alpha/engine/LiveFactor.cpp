@@ -76,9 +76,9 @@ struct LivePool::Layer {
   std::vector<Leaf> x;       // [叶] [W · seg + done][A] (容量按 (W + 1) · seg 一次留足: 今日逐拍只接长, 不搬)
   std::vector<uint8_t> gate; // [W · seg + done][A]
   std::vector<uint8_t> has;  // gate_day 的成交位累计 (今日逐拍接续)
-  std::vector<const factor::check::Plane *> in;
-  factor::cpu::HostPool hp;
-  std::vector<factor::check::Arena> sc;
+  std::vector<const factor::HostPlane *> in;
+  factor::eval::cpu::HostPool hp;
+  std::vector<factor::Arena> sc;
   size_t done = 0;  // 今日已装的本层行
   uint64_t replays; // 今日段装的是 intraday::Bar 哪一代重放
 
@@ -221,15 +221,15 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
     // 只走到本层今日末收行 (尚无 = 前一交易日末行) 为止: 算子因果, 其后的行不影响它
     const size_t T = L.W * L.seg + r1, t = T - 1;
     const uint8_t *g = L.gate.data() + t * A;
-    factor::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>(T), static_cast<int>(A), static_cast<int>(L.seg), L.gate.data(), nullptr,
-                      [&](int i, const auto &at, double) {
-                        for (const int k : L.f.at[static_cast<size_t>(i)]) {
-                          const factor::check::Plane &p = *at(i);
-                          const st::Mode &m = L.f.r[static_cast<size_t>(k)].m;
-                          factor::stat::cpu::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[L.base + static_cast<size_t>(k)].data(), rs);
-                        }
-                        return true;
-                      });
+    factor::eval::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>(T), static_cast<int>(A), static_cast<int>(L.seg), L.gate.data(), nullptr,
+                            [&](int i, const auto &at, double) {
+                              for (const int k : L.f.at[static_cast<size_t>(i)]) {
+                                const factor::HostPlane &p = *at(i);
+                                const st::Mode &m = L.f.r[static_cast<size_t>(k)].m;
+                                factor::stat::cpu::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[L.base + static_cast<size_t>(k)].data(), rs);
+                              }
+                              return true;
+                            });
   }
   bar_.tradable(out->eo);
   for (uint8_t &e : out->eo)

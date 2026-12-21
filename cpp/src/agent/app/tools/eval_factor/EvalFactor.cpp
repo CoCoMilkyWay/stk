@@ -2,7 +2,7 @@
 //   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 agent/gui/tools/eval_factor/EvalFactor.cpp
 #include "agent/app/tools/eval_factor/EvalFactor.hpp"
 #include "agent/app/Text.hpp"
-#include "agent/app/tools/Feed.hpp"
+#include "agent/app/rig/Feed.hpp"
 
 #include "alpha/app/FactorsService.hpp"
 #include "alpha/engine/File.hpp"

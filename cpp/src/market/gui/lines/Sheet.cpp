@@ -10,8 +10,8 @@
 #include "kit/table/Sheet.hpp"   // SheetCol / draw_cell
 #include "kit/widget/Kit.hpp"    // 面板 / 表格样式 / toggle_button / btn_bar
 #include "kit/widget/Reorder.hpp"
-#include "market/quote/derived/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
-#include "rule/Sec.hpp"                     // board_of / kBoardDefs
+#include "market/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
+#include "rule/Sec.hpp"             // board_of / kBoardDefs
 #include "state/PoolOrder.hpp"
 
 #include <algorithm>

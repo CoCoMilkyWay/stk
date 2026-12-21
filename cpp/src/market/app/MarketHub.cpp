@@ -13,7 +13,7 @@
 namespace market::app {
 
 void MarketHub::frame(const state::SharedData &data, int frame_no) {
-  if (frame_ == frame_no || (!stock_ && !data.task_state.database.asset_info_ready))
+  if (frame_ == frame_no || (!stock_ && !data.task_state.data.asset_info_ready))
     return;
   frame_ = frame_no;
   quote::ip_pool().allow(data.cfg.proxy); // 先于两路起: 首个请求即按设置

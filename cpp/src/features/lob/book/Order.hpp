@@ -529,4 +529,37 @@ struct LobFeature {
   bool depth_updated = false;                                 // 标志位, depth_buffer已更新时为true, 用来采样depth_buffer
 };
 
+// 写出口: 簿逐笔写出的本资产一格 (= Lob 档的源; 与 Bar 档的 bar/Bar1mDay.hpp 对仗). 回测归 lob::Core 所有 (DAG 节点引用, bind() 换绑), 重放归调用方
+struct TickData {
+  uint32_t asset_id{0};  // static: asset identifier
+  uint32_t sec_index{0}; // dynamic: current tick index (trading second index 0-?)
+
+  LobFeature lob;
+};
+
+// 事件时刻: 交易时段毫秒 (sec_index × 1000 + ms; 分钟边界 = 60000 整数倍, 午休不计时). 时间加权节点 (Book / Realized) 共用.
+// 14:57-15:00 全部映射到哨兵秒 15299, ms 每秒回绕 → t 可倒退; 消费方对 uint32 差必须钳零 (t > t_prev ? t - t_prev : 0).
+inline uint32_t tick_ms(const TickData &td) { return td.sec_index * 1000u + td.lob.millisecond * 10u; }
+
+// LobFeature::ord_* 解码 (OrderLife / OrderQuad / Moment / Flow / Agent view_book 共用, 消费方不各写一份):
+//   ord_reliable(lob, s)         该侧是可信的在簿委托: Resting 且非占位单 → ord_orig / ord_tick / ord_price 可信
+//   ord_filled_before(lob, s, f) 该侧委托截止本笔之前的累计成交量 f (股); false = 该侧不可信 (无 id / 占位单 / 过度抵扣)
+inline bool ord_reliable(const LobFeature &lob, size_t s) {
+  return lob.ord_role[s] == OrderRole::Resting && lob.ord_flag[s] != OrderFlags::OutOfOrder && lob.ord_flag[s] != OrderFlags::ZeroPrice;
+}
+inline bool ord_filled_before(const LobFeature &lob, size_t s, uint32_t &f) {
+  switch (lob.ord_role[s]) {
+  case OrderRole::Aggressor:
+    f = lob.ord_rest[s];
+    return true;
+  case OrderRole::Resting:
+    if (!ord_reliable(lob, s) || lob.ord_rest[s] > lob.ord_orig[s])
+      return false;
+    f = lob.ord_orig[s] - lob.ord_rest[s];
+    return true;
+  default:
+    return false;
+  }
+}
+
 } // namespace features::lob::book

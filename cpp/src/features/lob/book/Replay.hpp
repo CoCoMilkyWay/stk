@@ -9,7 +9,7 @@
 #pragma once
 #include "data/orders/Day.hpp"
 #include "features/lob/book/LimitOrderBook.hpp"
-#include "features/schema/Input.hpp"
+#include "features/lob/book/Order.hpp"
 
 #include <cassert>
 #include <climits>

@@ -3,7 +3,7 @@
 //   说明 tools/ask_human/README.md; 实现 tools/ask_human/AskHuman.cpp
 #pragma once
 
-#include "agent/app/tools/Rig.hpp"
+#include "agent/app/rig/Rig.hpp"
 
 #include <string>
 #include <utility>

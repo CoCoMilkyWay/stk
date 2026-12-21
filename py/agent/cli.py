@@ -1,6 +1,6 @@
 """挖因子的命令行入口: python py/agent/cli.py [<工具> [参数]]
 
-不带参数 = 打印入口说明 cpp/src/agent/app/mind/entry/agent_cli.md (外部 agent 照它走; 用法与例子全在那里)
+不带参数 = 打印入口说明 cpp/src/agent/app/session/entry/agent_cli.md (外部 agent 照它走; 用法与例子全在那里)
 带工具 = 一个 JSON-RPC tools/call (系统的 MCP 接口, 地址读 output/run/agent/remote.json) → 打印结果原文; 退出码 1 = 工具报错
 """
 

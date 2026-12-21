@@ -154,7 +154,7 @@ void Asset::scan_orders(Scan &out, base::exec::ForkJoin &ex, base::Progress &p) 
 }
 
 // ============================================================================
-// Archive Database Scan
+// Archive Data Scan
 // ============================================================================
 
 void Asset::scan_archive(Scan &out, const std::string &archive_dir, const std::string &archive_extension,

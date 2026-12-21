@@ -1,8 +1,8 @@
 #include "agent/gui/TabTools.hpp"
 #include "agent/app/Text.hpp"
-#include "agent/app/mind/Prompt.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/session/Prompt.hpp"
 #include "agent/app/tools/All.hpp"
-#include "agent/app/tools/Feed.hpp"
 #include "agent/gui/Common.hpp"
 #include "base/text/Format.hpp"
 

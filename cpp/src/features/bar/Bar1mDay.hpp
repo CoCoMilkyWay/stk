@@ -1,4 +1,5 @@
-// bar1m 日截面 (output/data/fundamental/YYYY-MM/bar1m/YYYY-MM-DD.parquet) → 稠密 [A][255] 分钟 K: Bar 档 TS 的输入
+// Bar 档的源 (与 Lob 档的订单簿写出口 lob/book/Order.hpp TickData 对仗; 两档共有的层数据见 schema/Input.hpp):
+//   bar1m 日截面 (output/data/fundamental/YYYY-MM/bar1m/YYYY-MM-DD.parquet) → 稠密 [A][255] 分钟 K; 读端 = 分钟 K → 分钟的 ResamplerBar2Min (bar/Core.hpp)
 //   bar1m: 每资产每日 241 根 (09:25 撮合 + 09:31..11:30 + 13:01..15:00), 时间戳 = bar 结束时刻, 价格不复权.
 //   时间戳 → L_1min 行: 09:25 → 行 10 (撮合 bar 本身), 其余 hh:mm → 分钟 hh:mm−1 的行 (09:31 → 15, 11:30 → 134,
 //   13:01 → 135, 15:00 → 254). 14:58 / 14:59 两根 (收盘竞价期, volume 0) 照填, 无成交.

@@ -128,7 +128,7 @@ inline void dif(T (&a)[N], const T (&b)[N]) {
     dif(a[i], b[i]);
 }
 
-// ---- 二级 Sum: Row 的可合并和 (唯一累加单元); 字段表一份, merge / 前缀差 / 对拍 (Check.hpp) 逐项展开 ----
+// ---- 二级 Sum: Row 的可合并和 (唯一累加单元); 字段表一份, merge / 前缀差 / 对拍 (check/Stat.hpp) 逐项展开 ----
 #define SUM_HEAD_FIELDS(X) X(rows) X(n_trig) X(ric) X(rac) X(ls) X(smk) X(smk2) X(slm) X(cap) X(tail) X(tail_n)
 #define SUM_BODY_FIELDS(X) X(group) X(n_held)
 struct Sum {

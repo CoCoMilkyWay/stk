@@ -3,7 +3,7 @@
 
 #include "base/container/Reorder.hpp"
 #include "base/thread/Epoch.hpp"
-#include "features/pool/Spec.hpp"
+#include "features/schema/Pool.hpp"
 #include "features/store/Lib.hpp" // pool_ids / pool_def / kPinnedPools
 #include "state/SharedData.hpp"
 

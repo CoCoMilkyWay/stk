@@ -93,7 +93,7 @@ public:
     case kTabCalendar:
       return calendar_status(data, hub_->state().tabs.can_access_calendar);
     }
-    assert(false && "Database 子行越界");
+    assert(false && "Data 子行越界");
     return {};
   }
 
@@ -118,9 +118,9 @@ private:
   }
 
   state::TaskStatus calendar_status(const state::SharedData &data, bool can_access) const {
-    if (data.task_state.database.sync_inflight)
+    if (data.task_state.data.sync_inflight)
       return {state::TaskStatus::Kind::Busy, "syncing"};
-    if (data.task_state.database.scan_inflight)
+    if (data.task_state.data.scan_inflight)
       return {state::TaskStatus::Kind::Busy, "scanning"};
     if (can_access)
       return {state::TaskStatus::Kind::Ready, "done"};
@@ -205,7 +205,7 @@ kit::TaskHandle create_data_task(std::shared_ptr<const market::app::MarketHub> q
   auto instance = std::make_shared<TaskDataState>(std::move(quote));
 
   kit::TaskHandle handle;
-  handle.name = "Database";
+  handle.name = "Data";
   handle.storage = instance;
   handle.tabs = {"Sync", "Encode", "Calendar"};
   handle.init = [instance](state::SharedData &data) { instance->init(data); };

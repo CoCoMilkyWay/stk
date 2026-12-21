@@ -3,4 +3,4 @@
 //   说明 tools/note/README.md
 #pragma once
 
-#include "agent/app/tools/Rig.hpp" // IWYU pragma: export
+#include "agent/app/rig/Rig.hpp" // IWYU pragma: export

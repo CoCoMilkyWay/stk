@@ -11,7 +11,7 @@
 #include "data/fund/Axis.hpp"
 #include "data/fund/Derive.hpp"
 #include "data/fund/Scan.hpp"
-#include "features/node/fund/Fund.hpp" // node::Fund::Out 输出行布局
+#include "features/fund/Row.hpp" // 当日行布局
 #include "features/schema/Input.hpp"
 #include "math/Lsq.hpp"
 #include "math/Stat.hpp"
@@ -206,36 +206,36 @@ struct GridCol {
   int cutoff;
   Clean clean;
   bool ffill;
-  std::size_t out; // 直出口 node::Fund::Out; node::Fund::kCount = 不直出
+  std::size_t out; // 直出口 Row::Out; Row::kCount = 不直出
   float unit;
 };
 constexpr GridCol kGridCols[kFCount] = {
     // real_bar1d: close CUTOFF=-1; pre_close / adjust_factor CUTOFF=0 (盘前可知: 交易所公布前收, 除权事先公告);
     //   volume CUTOFF=0 (row T = T 日成交 [股], 无行 = NaN; 只供 build_market)
-    {"cn_stock_real_bar1d", "close", -1, Clean::Pos, true, node::Fund::kCount, 1.0f},
-    {"cn_stock_real_bar1d", "pre_close", 0, Clean::Pos, true, node::Fund::pre_close, 1.0f},
-    {"cn_stock_real_bar1d", "adjust_factor", 0, Clean::Pos, true, node::Fund::adj_factor, 1.0f},
-    {"cn_stock_real_bar1d", "volume", 0, Clean::Raw, false, node::Fund::kCount, 1.0f},
+    {"cn_stock_real_bar1d", "close", -1, Clean::Pos, true, Row::kCount, 1.0f},
+    {"cn_stock_real_bar1d", "pre_close", 0, Clean::Pos, true, Row::pre_close, 1.0f},
+    {"cn_stock_real_bar1d", "adjust_factor", 0, Clean::Pos, true, Row::adj_factor, 1.0f},
+    {"cn_stock_real_bar1d", "volume", 0, Clean::Raw, false, Row::kCount, 1.0f},
     // shares CUTOFF=0: 按生效日记账, 除权日与 adj_factor 同日变动, 盘前公告可知 (按 -1 则送转/除权日股本滞后一天而价格已调整, mcap/换手率当日错位);
     //   total_shares 另落收盘口 (CUTOFF=-1, 与 close 同行): 收盘市值 = close × 收盘口股本, 送转除权日不错配
-    {"cn_stock_shares", "total_shares", 0, Clean::Pos, true, node::Fund::total_shares, 1e-8f},
-    {"cn_stock_shares", "total_shares", -1, Clean::Pos, true, node::Fund::kCount, 1.0f},
-    {"cn_stock_shares", "a_float_shares", 0, Clean::Pos, true, node::Fund::float_shares, 1e-8f},
-    {"cn_stock_shares", "free_float_shares", 0, Clean::Pos, true, node::Fund::free_shares, 1e-8f},
+    {"cn_stock_shares", "total_shares", 0, Clean::Pos, true, Row::total_shares, 1e-8f},
+    {"cn_stock_shares", "total_shares", -1, Clean::Pos, true, Row::kCount, 1.0f},
+    {"cn_stock_shares", "a_float_shares", 0, Clean::Pos, true, Row::float_shares, 1e-8f},
+    {"cn_stock_shares", "free_float_shares", 0, Clean::Pos, true, Row::free_shares, 1e-8f},
     // real_bar1d.upper_limit / lower_limit CUTOFF=0: date=T 行即 T 当日适用涨跌停, 由 pre_close(T) 推出, 盘前可知 (同 pre_close; 按 -1 则全列滞后一天, 涨跌停次日必被打穿)
     //   与 cn_stock_limit_price 同值, 但后者有整段缺行 (北交所 2023 下半年): ffill 会把旧涨跌停价沿用到价格早已离开的日子
-    {"cn_stock_real_bar1d", "upper_limit", 0, Clean::Pos, true, node::Fund::lim_up, 1.0f},
-    {"cn_stock_real_bar1d", "lower_limit", 0, Clean::Pos, true, node::Fund::lim_dn, 1.0f},
+    {"cn_stock_real_bar1d", "upper_limit", 0, Clean::Pos, true, Row::lim_up, 1.0f},
+    {"cn_stock_real_bar1d", "lower_limit", 0, Clean::Pos, true, Row::lim_dn, 1.0f},
     // margin_trading_detail CUTOFF=-1: date=T 行是 T 日盘后余额/流量 (余额差 = 当行买入-偿还, 已验证), 交易所 T+1 盘前公布 → T+1 起可用
     //   (按 0 则盘中用当日盘后数据, 未来函数)
-    {"cn_stock_margin_trading_detail", "financing_balance", -1, Clean::NonNeg, false, node::Fund::rz_bal, 1e-8f},
-    {"cn_stock_margin_trading_detail", "securities_lending_balance", -1, Clean::NonNeg, false, node::Fund::rq_bal, 1e-8f},
-    {"cn_stock_margin_trading_detail", "financing_purchase", -1, Clean::NonNeg, false, node::Fund::rz_buy_amt, 1e-8f},
-    {"cn_stock_margin_trading_detail", "financing_repayment", -1, Clean::NonNeg, false, node::Fund::rz_repay_amt, 1e-8f},
-    {"cn_stock_margin_trading_detail", "securities_lending_sales_quantity", -1, Clean::NonNeg, false, node::Fund::rq_sell_vol, 1e-4f},
-    {"cn_stock_margin_trading_detail", "securities_lending_repayment_quantity", -1, Clean::NonNeg, false, node::Fund::rq_repay_vol, 1e-4f},
+    {"cn_stock_margin_trading_detail", "financing_balance", -1, Clean::NonNeg, false, Row::rz_bal, 1e-8f},
+    {"cn_stock_margin_trading_detail", "securities_lending_balance", -1, Clean::NonNeg, false, Row::rq_bal, 1e-8f},
+    {"cn_stock_margin_trading_detail", "financing_purchase", -1, Clean::NonNeg, false, Row::rz_buy_amt, 1e-8f},
+    {"cn_stock_margin_trading_detail", "financing_repayment", -1, Clean::NonNeg, false, Row::rz_repay_amt, 1e-8f},
+    {"cn_stock_margin_trading_detail", "securities_lending_sales_quantity", -1, Clean::NonNeg, false, Row::rq_sell_vol, 1e-4f},
+    {"cn_stock_margin_trading_detail", "securities_lending_repayment_quantity", -1, Clean::NonNeg, false, Row::rq_repay_vol, 1e-4f},
     // real_bar1d.deal_number CUTOFF=-1: T 日成交笔数, 与 close 同为 T 盘后可知 (无行 = NaN, 不 ffill)
-    {"cn_stock_real_bar1d", "deal_number", -1, Clean::NonNeg, false, node::Fund::deal_n, 1e-4f},
+    {"cn_stock_real_bar1d", "deal_number", -1, Clean::NonNeg, false, Row::deal_n, 1e-4f},
 };
 
 struct ByteCol {
@@ -248,13 +248,13 @@ constexpr ByteCol kByteCols[kUCount] = {
     // status CUTOFF=0, 4 态: st 1/2 优先; 否则 risk_warning=1 → 3 (退市整理期)
     {"cn_stock_status", "st_status", "is_risk_warning", 0, [](int st, int rw) -> std::uint8_t { return st == 1 ? 1 : st == 2 ? 2
                                                                                                                  : rw != 0   ? 3
-                                                                                                                             : 0; }, node::Fund::st_level},
-    {"cn_stock_status", "suspended", "", 0, [](int sp, int) -> std::uint8_t { return sp != 0; }, node::Fund::flt_susp},
+                                                                                                                             : 0; }, Row::st_level},
+    {"cn_stock_status", "suspended", "", 0, [](int sp, int) -> std::uint8_t { return sp != 0; }, Row::flt_susp},
     // 两融标的 = 两融明细有行 (CUTOFF=-1, 同余额)
-    {"cn_stock_margin_trading_detail", "", "", -1, [](int, int) -> std::uint8_t { return 1; }, node::Fund::is_margin},
+    {"cn_stock_margin_trading_detail", "", "", -1, [](int, int) -> std::uint8_t { return 1; }, Row::is_margin},
     // 资产态 / 行业 replay (build_hist 判定, 行业截面 build_market 读)
-    {"", "", "", 0, nullptr, node::Fund::live},
-    {"", "", "", 0, nullptr, node::Fund::ind_l1},
+    {"", "", "", 0, nullptr, Row::live},
+    {"", "", "", 0, nullptr, Row::ind_l1},
 };
 static_assert([] {
   for (const GridCol &c : kGridCols)
@@ -325,7 +325,7 @@ struct FinancialTtmEv {
   float net_cffoa_ttm;
   float net_cffoa_ttm_ly; // 同一公告里的去年同期
 };
-// 三表项 (下标即项). 资产负债表与 node::Fund::bs_ta.. 同序 (MRQ 直出); 合成项在读入时 NaN→0 求和, 全缺 → NaN
+// 三表项 (下标即项). 资产负债表与 Row::bs_ta.. 同序 (MRQ 直出); 合成项在读入时 NaN→0 求和, 全缺 → NaN
 enum BalanceItem : std::size_t {
   bs_ta,       // 总资产
   bs_tl,       // 总负债
@@ -367,7 +367,7 @@ enum BalanceItem : std::size_t {
   bs_treas,    // 库存股
   kBalanceCount
 };
-// 利润表 / 现金流量表: 值 = 报告期年初至今累计 (YTD); 三口径 (Q 单季 / TTM / LYR) 在 YtdState 里由报告期差分得到; 与 node::Fund::pl_* / cf_* 三口一组同序
+// 利润表 / 现金流量表: 值 = 报告期年初至今累计 (YTD); 三口径 (Q 单季 / TTM / LYR) 在 YtdState 里由报告期差分得到; 与 Row::pl_* / cf_* 三口一组同序
 enum IncomeItem : std::size_t {
   inc_rev,       // 营业总收入
   inc_cogs,      // 营业成本
@@ -420,15 +420,15 @@ struct StmtEv {
 using BalanceEv = StmtEv<kBalanceCount>;
 using IncomeEv = StmtEv<kIncomeCount>;
 using CashflowEv = StmtEv<kCashflowCount>;
-static_assert(node::Fund::bs_treas == node::Fund::bs_ta + std::size_t{bs_treas} && bs_treas + 1 == kBalanceCount, "资产负债表项序须与 node::Fund::Out 一致");
-static_assert(node::Fund::pl_nonop_lyr == node::Fund::pl_rev_q + 3 * std::size_t{kIncomeCount} - 1, "利润表项序须与 node::Fund::Out 一致");
-static_assert(node::Fund::cf_repay_lyr == node::Fund::cf_ocf_q + 3 * std::size_t{kCashflowCount} - 1, "现金流量表项序须与 node::Fund::Out 一致");
-// 单季同比 / SUE 的项: 与 node::Fund::pl_rev_q_yoy.. / cf_ocf_q_yoy.. 每项 {yoy, sue} 一对同序
+static_assert(Row::bs_treas == Row::bs_ta + std::size_t{bs_treas} && bs_treas + 1 == kBalanceCount, "资产负债表项序须与 Row::Out 一致");
+static_assert(Row::pl_nonop_lyr == Row::pl_rev_q + 3 * std::size_t{kIncomeCount} - 1, "利润表项序须与 Row::Out 一致");
+static_assert(Row::cf_repay_lyr == Row::cf_ocf_q + 3 * std::size_t{kCashflowCount} - 1, "现金流量表项序须与 Row::Out 一致");
+// 单季同比 / SUE 的项: 与 Row::pl_rev_q_yoy.. / cf_ocf_q_yoy.. 每项 {yoy, sue} 一对同序
 constexpr IncomeItem kQInc[] = {inc_rev, inc_op, inc_np_parent};
 constexpr CashflowItem kQCf[] = {cf_ocf};
-static_assert(node::Fund::pl_npp_q_sue == node::Fund::pl_rev_q_yoy + 2 * std::size(kQInc) - 1, "利润表单季同比项序须与 node::Fund::Out 一致");
-static_assert(node::Fund::cf_ocf_q_sue == node::Fund::cf_ocf_q_yoy + 2 * std::size(kQCf) - 1, "现金流量表单季同比项序须与 node::Fund::Out 一致");
-static_assert(node::Fund::pl_eps_g5y == node::Fund::pl_rev_g5y + 1, "5 年增长两项 {营收, EPS} 须与 node::Fund::Out 同序");
+static_assert(Row::pl_npp_q_sue == Row::pl_rev_q_yoy + 2 * std::size(kQInc) - 1, "利润表单季同比项序须与 Row::Out 一致");
+static_assert(Row::cf_ocf_q_sue == Row::cf_ocf_q_yoy + 2 * std::size(kQCf) - 1, "现金流量表单季同比项序须与 Row::Out 一致");
+static_assert(Row::pl_eps_g5y == Row::pl_rev_g5y + 1, "5 年增长两项 {营收, EPS} 须与 Row::Out 同序");
 
 // 三表取值表 (StmtEv 同形, 一张表一份 add_stmt): 直取项 direct (项 ← 一列) + 分项列 parts (下标 = 槽) → compose 由分项与直取项算合成项.
 //   合成: sum_nan0 = 分项缺失视为 0, 全缺 → NaN; first_finite = 首选缺失 → 回退; 直加 = 任一缺 → NaN. 每项恰被写一次 (add_stmt 断言)
@@ -636,8 +636,8 @@ struct Events {
 };
 
 // 派生网格项 (行 = 状态日)
-//   行情派生: 数据日 T 的值落行 T+1 (同 close 的 cutoff −1), 与 node::Fund::ret_12_1.. 同序直出;
-//   另附股本同比: 行 d 的总股本口 (cutoff 0) 对一年前回看, 直出 node::Fund::shares_yoy (逐资产全史回看, 与行情派生同一遍)
+//   行情派生: 数据日 T 的值落行 T+1 (同 close 的 cutoff −1), 与 Row::ret_12_1.. 同序直出;
+//   另附股本同比: 行 d 的总股本口 (cutoff 0) 对一年前回看, 直出 Row::shares_yoy (逐资产全史回看, 与行情派生同一遍)
 enum MarketItem : std::size_t {
   mk_ret_12_1,
   mk_ret_1d,
@@ -660,9 +660,9 @@ enum MarketItem : std::size_t {
   mk_shares_yoy,
   kMarketCount
 };
-static_assert(node::Fund::ind_ret_250d == node::Fund::ret_12_1 + std::size_t{mk_ind_ret_250d} && node::Fund::ret_250d == node::Fund::ret_12_1 + std::size_t{mk_ret_250d},
-              "行情派生项序须与 node::Fund::Out 一致");
-//   估值史七口: 网格 [k] = <口>_pct5y, [kHvCount + k] = <口>_lo_curv, 与 node::Fund::pe_pct5y.. 同序直出; fp16 存 (落盘同精度, 逐位不变)
+static_assert(Row::ind_ret_250d == Row::ret_12_1 + std::size_t{mk_ind_ret_250d} && Row::ret_250d == Row::ret_12_1 + std::size_t{mk_ret_250d},
+              "行情派生项序须与 Row::Out 一致");
+//   估值史七口: 网格 [k] = <口>_pct5y, [kHvCount + k] = <口>_lo_curv, 与 Row::pe_pct5y.. 同序直出; fp16 存 (落盘同精度, 逐位不变)
 enum HistVal : std::size_t {
   hv_pe,
   hv_pb,
@@ -673,8 +673,8 @@ enum HistVal : std::size_t {
   hv_roa,
   kHvCount
 };
-static_assert(node::Fund::pe_lo_curv == node::Fund::pe_pct5y + std::size_t{kHvCount} && node::Fund::roa_lo_curv == node::Fund::pe_pct5y + 2 * std::size_t{kHvCount} - 1,
-              "估值史七口序须与 node::Fund::Out 一致");
+static_assert(Row::pe_lo_curv == Row::pe_pct5y + std::size_t{kHvCount} && Row::roa_lo_curv == Row::pe_pct5y + 2 * std::size_t{kHvCount} - 1,
+              "估值史七口序须与 Row::Out 一致");
 
 // 事件命中 (资产, 事件); 段序归约后 = (ym, 文件内) 序
 template <class Ev>

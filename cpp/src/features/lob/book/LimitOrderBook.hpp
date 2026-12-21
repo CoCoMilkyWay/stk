@@ -9,7 +9,6 @@
 
 #include "base/container/Bitmap.hpp"
 #include "data/orders/Frame.hpp"
-#include "features/lob/Core.hpp"
 #include "features/lob/book/Order.hpp"
 #include "rule/AClock.hpp"
 #include "rule/Sec.hpp"
@@ -51,10 +50,13 @@ public:
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
   // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
   // 特征侧只是一个可换绑的出口 —— 这是回测/实盘一致性的一部分.
-  void bind(lob::Core *core, size_t asset_id, rule::Exch exch) {
+  //   特征侧 = core (lob::Core): 簿只经它的两件认它 —— 写出口 tick_data() + 每单进 DAG compute_and_store(), 不依赖其类型 (簿在 Lob 档单资产核之下)
+  template <class Core>
+  void bind(Core *core, size_t asset_id, rule::Exch exch) {
     assert(core && "bind: null core");
     assert(!bound() && "bind: 上一个资产没 unbind");
     core_ = core;
+    step_ = [](void *c) noexcept { static_cast<Core *>(c)->compute_and_store(); };
     exch_ = exch;
     tick_data_ = &core->tick_data();
     assert(tick_data_->asset_id == static_cast<uint32_t>(asset_id) && "bind: core/asset 不匹配");
@@ -344,7 +346,8 @@ private:
 
   // 特征更新件 (逐资产跨日状态, bind() 换绑; 每单一次指针间接,
   // 相对 DAG 本身的开销可忽略)
-  lob::Core *core_ = nullptr;
+  void *core_ = nullptr;
+  void (*step_)(void *) noexcept = nullptr; // core_->compute_and_store()
 
   // ==========================================================================
   // 价位管理
@@ -782,7 +785,7 @@ private:
     update_depth();
 
     if (core_) [[likely]]
-      core_->compute_and_store();
+      step_(core_);
 
     // ---- 订单簿更新 ----
     bool res = update_lob(order);

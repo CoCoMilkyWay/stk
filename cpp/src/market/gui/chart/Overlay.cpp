@@ -1,4 +1,4 @@
-// 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 render_overlay, 差异只在 kOverlayDefs) — 见 chart/Panel.hpp
+// 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 render_overlay, 差异只在 kOverlayDefs) — 见 Chart.hpp
 #include "base/text/Format.hpp"
 #include "base/thread/Stage.hpp"
 #include "features/pool/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)

@@ -4,7 +4,6 @@
 #include <cassert>
 #include <cstdint>
 
-#include "features/bar/Bar1mDay.hpp"
 #include "features/schema/Input.hpp"
 #include "features/schema/Levels.hpp" // level_end_sec
 
@@ -18,17 +17,17 @@ namespace features::core {
 // emit(o, i, price)    出行 i 一根 bar: 有成交用累积值, 无成交 O=H=L=C=price 携带价 (日内尚无成交 → 0), 量额 = 累积.
 //                   price = 日内最近成交价 (行末时刻口径, 各源自带的最近 close). 三源 emit 口径完全同一.
 //
-// 三个推进器, 只差源:
-//   ResamplerTick2Min  逐笔 (TickData) → MinuteData: roll(min_end) 每调一次出 min_end 前一根未出的 bar
+// 三个推进器, 只差源 (源 → 分钟的两个随其档, 分钟 → 本层的一个两档共用, 在本文件):
+//   lob::ResamplerTick2Min  逐笔 (lob::book::TickData) → MinuteData (lob/Core.hpp): roll(min_end) 每调一次出 min_end 前一根未出的 bar
 //                      (时钟推进, 见 core::Ts::advance; 本笔进入任何节点之前 / 收盘 / 实盘墙钟),
 //                      accumulate() 本笔成交收进当前分钟 (roll 之后调). 两步分开调:
 //                      分钟 m 的 bar 与 onMinute 域结算都只看 m 内的事件, 不混入 m+1 的首笔.
 //                      【稠密】每个 L_1min 分钟 (0..254) 恰出一根; roll 循环至追平 → 停牌 / 空窗逐分钟补齐.
-//   ResamplerBar2Min   bar1m 分钟 K → MinuteData: 调用序同 (roll 后 accumulate(bar)); bar1m 不分主买/主卖,
+//   bar::ResamplerBar2Min   bar1m 分钟 K → MinuteData (bar/Core.hpp): 调用序同 (roll 后 accumulate(bar)); bar1m 不分主买/主卖,
 //                      量额全放 bid 侧, ask 侧恒 0 (Trade 节点 = bid + ask).
 //   ResamplerMin2Bin   MinuteData → 本层行 (分钟箱层 + L_1day 整日箱, BinData): 分钟 bar 已稠密 → 每行恰出一根;
 //                      accumulate() 刚结算的分钟 bar 收进当前行, emit(k) 本层行 k 末分钟之后出行.
-//   本文件纯重采样, 不认识任何特征 / 日频数据.
+//   纯重采样, 不认识任何特征 / 日频数据.
 // ============================================================================
 
 template <class Volume, class Amount>
@@ -79,87 +78,6 @@ struct BarAcc {
     o.bid_amount = static_cast<OA>(bid_amount);
     o.ask_amount = static_cast<OA>(ask_amount);
   }
-};
-
-// ----------------------------------------------------------------------------
-// TICK -> MINUTE
-// ----------------------------------------------------------------------------
-class ResamplerTick2Min {
-public:
-  ResamplerTick2Min(TickData &input, MinuteData &output) : input_(input), output_(output) {}
-
-  // 分钟翻转: min_end 之前仍有未出 bar 的分钟 → emit 其中最早的一根, 返回 true (调用方循环至 false)
-  // min_end = 本笔所在分钟 (本笔尚未 accumulate) / kTradeMinutesPerDay (收盘补齐到末分钟含)
-  bool roll(size_t min_end) noexcept {
-    if (next_min_ >= min_end) [[likely]]
-      return false;
-    acc_.emit(output_, next_min_++, last_price_);
-    acc_.clear();
-    return true;
-  }
-
-  void reset() noexcept {
-    next_min_ = 0;
-    acc_.clear();
-    last_price_ = 0.0f;
-  }
-
-  // 本笔累积到当前分钟 bar (roll 之后调); 零价成交沿用日内最近成交价 (尚无 → 0, 只贡献量额)
-  void accumulate() noexcept {
-    if (input_.lob.order_type != data::orders::kTaker)
-      return;
-    const float price = input_.lob.price > 0.0f ? input_.lob.price : last_price_;
-    const uint32_t volume = input_.lob.volume;
-    const float amount = price * static_cast<float>(volume);
-    if (input_.lob.order_dir == data::orders::kBid)
-      acc_.add(price, price, price, price, volume, 0, amount, 0.0f);
-    else
-      acc_.add(price, price, price, price, 0, volume, 0.0f, amount);
-    last_price_ = price;
-  }
-
-private:
-  TickData &input_;
-  MinuteData &output_;
-  BarAcc<uint32_t, float> acc_;
-  size_t next_min_{0};     // 下一根待出 bar 的 L_1min 分钟 (= 当前累积中的分钟)
-  float last_price_{0.0f}; // 日内最近成交价 (盘前 0): 零价成交回退 / 无成交分钟携带价
-};
-
-// ----------------------------------------------------------------------------
-// BAR1M -> MINUTE (与 Tick2Min 同构: 源 = bar1m 分钟 K)
-// ----------------------------------------------------------------------------
-class ResamplerBar2Min {
-public:
-  explicit ResamplerBar2Min(MinuteData &output) : output_(output) {}
-
-  bool roll(size_t min_end) noexcept {
-    if (next_min_ >= min_end) [[likely]]
-      return false;
-    acc_.emit(output_, next_min_++, last_price_);
-    acc_.clear();
-    return true;
-  }
-
-  void reset() noexcept {
-    next_min_ = 0;
-    acc_.clear();
-    last_price_ = 0.0f;
-  }
-
-  // 本分钟 bar1m 收进当前分钟 (roll 之后调); 无成交 (volume 0 / 无价) 不收 → 出携带价 bar
-  void accumulate(const bar::Bar1m &bar) noexcept {
-    if (bar.volume == 0 || bar.close <= 0.0f)
-      return;
-    acc_.add(bar.open, bar.high, bar.low, bar.close, bar.volume, 0u, bar.amount, 0.0f);
-    last_price_ = bar.close;
-  }
-
-private:
-  MinuteData &output_;
-  BarAcc<uint32_t, float> acc_;
-  size_t next_min_{0};
-  float last_price_{0.0f};
 };
 
 // ----------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 // doc.read — 读研报: id / part / sec / skip → 标注卡 (元信息 · 阶段 · 结论 · 引用 · 因子) / 目录 / 某节原文 → 列表版式 ⇄ 没做成 (id / sec / skip 不成)
 #include "agent/app/Config.hpp"
 #include "agent/app/Text.hpp"
-#include "agent/app/tools/Feed.hpp"
-#include "agent/app/tools/doc/Docs.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/tools/doc/Corpus.hpp"
 
 #include "base/Date.hpp"
 
@@ -10,7 +10,7 @@
 
 namespace agent::app {
 
-using namespace docs;
+using namespace corpus;
 using json = nlohmann::ordered_json;
 
 namespace {
@@ -35,17 +35,17 @@ std::string setup_field(const Doc &d, const char *key) {
 }
 
 // 第 k 节的字数
-size_t sec_chars(const docs::Text &t, size_t k) { return text::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k])); }
+size_t sec_chars(const corpus::Text &t, size_t k) { return text::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k])); }
 // 目录里列的节: 第 0 节 (节前的引子) 空着不列
-bool listed(const docs::Text &t, size_t k) { return k > 0 || sec_chars(t, k) > 0; }
-size_t n_secs(const docs::Text &t) {
+bool listed(const corpus::Text &t, size_t k) { return k > 0 || sec_chars(t, k) > 0; }
+size_t n_secs(const corpus::Text &t) {
   size_t n = 0;
   for (size_t k = 0; k < t.at.size(); ++k)
     n += listed(t, k);
   return n;
 }
 
-std::string sec_title(const docs::Text &t, size_t k) {
+std::string sec_title(const corpus::Text &t, size_t k) {
   std::string s = t.title(k);
   const size_t h = s.find_first_not_of('#');
   return h != std::string::npos && h > 0 ? std::string(text::trim(std::string_view(s).substr(h))) : s;
@@ -59,7 +59,7 @@ ResPtr run_doc_read(const Call &c, Bay &) {
   const std::optional<size_t> di = doc_index(L, c.str("id"), err);
   if (!di)
     return fail("id: " + err, "没有研报 " + c.str("id"));
-  const docs::Doc &d = L.docs[*di];
+  const corpus::Doc &d = L.docs[*di];
   const std::string part = c.str("part");
   const size_t sec = static_cast<size_t>(c.num("sec")), skip = static_cast<size_t>(c.num("skip"));
   if (part != "text" && sec > 0)
@@ -68,7 +68,7 @@ ResPtr run_doc_read(const Call &c, Bay &) {
     return fail("skip: 只在 part=card / text 时用 (outline 一次给全)", "skip 不用于 outline");
   auto res = std::make_shared<Res>();
   Res &R = *res;
-  const docs::Text &t = L.text_at(*di);
+  const corpus::Text &t = L.text_at(*di);
   const size_t chars = text::chars(t.body);
   if (part == "card") {
     const size_t nf = d.factors.size();
@@ -114,7 +114,7 @@ ResPtr run_doc_read(const Call &c, Bay &) {
     Tab ft{{"序", "因子", "公式", "摘录"}, {}};
     size_t used = text::chars(R.pg.text(false)), k = skip;
     for (; k < nf; ++k) {
-      const docs::Factor &fa = L.factors[d.factors[k]];
+      const corpus::Factor &fa = L.factors[d.factors[k]];
       const std::string ev = "\"" + text::head(text::flat(fa.evidence), kEvidence) + "\"", fm = "$" + text::flat(fa.formula) + "$";
       const size_t add = text::chars(fa.name) + text::chars(ev) + text::chars(fm) + 20;
       if (k > skip && used + add > static_cast<size_t>(kOutChars) - kReadTail)

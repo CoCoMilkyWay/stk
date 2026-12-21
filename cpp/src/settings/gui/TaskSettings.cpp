@@ -2,6 +2,7 @@
 //   版式: 四节 (数据 / L2 归档 / 交易成本 / 只读), 节内一行一项: 左列项名 (悬浮看说明), 右列控件; 尺寸按字宽 (em)
 //   生效: 改完 (失焦) 即记脏, 静置 200ms 落盘, 落了盘即进程内重启 (Config::auto_sync); 任务行 syncing = 待落盘
 #include "settings/gui/TaskSettings.hpp"
+#include "base/text/Format.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/api/Cninfo.hpp"
 #include "data/api/Kdl.hpp"
@@ -12,6 +13,7 @@
 #include "kit/Task.hpp"
 #include "kit/table/Columns.hpp"
 #include "kit/widget/Kit.hpp"
+#include "market/quote/route/IpPool.hpp"
 #include "state/SharedData.hpp"
 
 #include <cstdio>
@@ -129,6 +131,26 @@ struct Source {
   std::string endpoint, hint;
   std::vector<Cred> creds;
 };
+
+// 快代理的余量 (提取开关后): 进页查一次 + 刷新 (查余量不耗 IP); 口径随订单 (今日还能提 / 整张订单还剩)
+void kdl_left() {
+  market::quote::IpPool &pool = market::quote::ip_pool();
+  static bool asked = false;
+  if (!asked)
+    asked = true, pool.query();
+  const market::quote::IpStatus s = pool.status();
+  if (s.left < 0)
+    ImGui::TextDisabled("%s", s.asking ? "查询中…" : base::kNa);
+  else
+    value(std::string(s.daily ? "今日余 " : "订单余 ") + std::to_string(s.left) + " 个 IP");
+  if (ImGui::IsItemHovered())
+    kit::tip("%s", s.why.empty() ? "快代理 getipbalance (不耗 IP); 今日已提 / 判坏见行情状态行" : s.why.c_str());
+  ImGui::SameLine();
+  ImGui::BeginDisabled(s.asking);
+  if (ImGui::SmallButton("刷新##kdl_left"))
+    pool.query();
+  ImGui::EndDisabled();
+}
 const std::vector<Source> &srcs() {
   static const std::vector<Source> s = {
       {"BigQuant",
@@ -210,6 +232,8 @@ void draw(state::Config &c) {
                   "• 开 = 直连判坏即提 IP (耗余量)\n"
                   "• 关 = 不碰快代理 API, 只直连 (判坏后隔 10s 再试); 盘上未到期的 IP 照用");
   changed |= ImGui::Checkbox("##proxy", &c.proxy);
+  ImGui::SameLine(0.0f, em(1.5f));
+  kdl_left();
 
   kit::section("L2 归档", "仓库外的原始逐笔, encode 的输入");
   row("目录", "归档根: <目录>/YYYY/YYYYMM/YYYYMMDD.rar");
@@ -267,7 +291,7 @@ void draw(state::Config &c) {
 kit::TaskHandle create_settings_task() {
   kit::TaskHandle h;
   h.name = "Settings";
-  // 先于其他任务 init (Tasks.cpp 的 push 序): settings.json 落到内存, Database 等在第一帧前拿到真实配置
+  // 先于其他任务 init (Tasks.cpp 的 push 序): settings.json 落到内存, Data 等在第一帧前拿到真实配置
   h.init = [](state::SharedData &data) { data.cfg.init(); };
   // 每帧 (无论选中): 落了盘即请求进程内重启
   h.update = [](state::SharedData &data) {

@@ -1,7 +1,7 @@
 // 记录 (note.insight / note.feature / note.issue): 三个子操作共用一个实现 FileNote, 落记录 → 编号一行; ref 不成 = 没做成
 #include "agent/app/tools/note/Note.hpp"
-#include "agent/app/session/Notes.hpp"
-#include "agent/app/tools/Feed.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/rig/Notes.hpp"
 
 namespace agent::app {
 

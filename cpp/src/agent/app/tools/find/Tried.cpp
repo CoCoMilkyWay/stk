@@ -1,6 +1,6 @@
 // find.tried — 列已试: query / n / skip → 本作用域可见、命中 query 的已评候选 (中位 mono 降序) → 列表版式
-#include "agent/app/tools/Feed.hpp"
-#include "agent/app/tools/List.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/rig/List.hpp"
 
 namespace agent::app {
 

@@ -4,8 +4,54 @@
 #include "features/core/Resample.hpp"
 #include "features/core/Ts.hpp"
 #include "features/lob/Graph.hpp"
+#include "features/lob/book/Order.hpp"
 
 namespace features::lob {
+
+// ----------------------------------------------------------------------------
+// TICK -> MINUTE (与 bar::ResamplerBar2Min 同构: 源 = 逐笔; 两档共用的累加 / 分钟 → 本层在 core/Resample.hpp)
+// ----------------------------------------------------------------------------
+class ResamplerTick2Min {
+public:
+  ResamplerTick2Min(book::TickData &input, MinuteData &output) : input_(input), output_(output) {}
+
+  // 分钟翻转: min_end 之前仍有未出 bar 的分钟 → emit 其中最早的一根, 返回 true (调用方循环至 false)
+  // min_end = 本笔所在分钟 (本笔尚未 accumulate) / kTradeMinutesPerDay (收盘补齐到末分钟含)
+  bool roll(size_t min_end) noexcept {
+    if (next_min_ >= min_end) [[likely]]
+      return false;
+    acc_.emit(output_, next_min_++, last_price_);
+    acc_.clear();
+    return true;
+  }
+
+  void reset() noexcept {
+    next_min_ = 0;
+    acc_.clear();
+    last_price_ = 0.0f;
+  }
+
+  // 本笔累积到当前分钟 bar (roll 之后调); 零价成交沿用日内最近成交价 (尚无 → 0, 只贡献量额)
+  void accumulate() noexcept {
+    if (input_.lob.order_type != data::orders::kTaker)
+      return;
+    const float price = input_.lob.price > 0.0f ? input_.lob.price : last_price_;
+    const uint32_t volume = input_.lob.volume;
+    const float amount = price * static_cast<float>(volume);
+    if (input_.lob.order_dir == data::orders::kBid)
+      acc_.add(price, price, price, price, volume, 0, amount, 0.0f);
+    else
+      acc_.add(price, price, price, price, 0, volume, 0.0f, amount);
+    last_price_ = price;
+  }
+
+private:
+  book::TickData &input_;
+  MinuteData &output_;
+  core::BarAcc<uint32_t, float> acc_;
+  size_t next_min_{0};     // 下一根待出 bar 的 L_1min 分钟 (= 当前累积中的分钟)
+  float last_price_{0.0f}; // 日内最近成交价 (盘前 0): 零价成交回退 / 无成交分钟携带价
+};
 
 // ============================================================================
 // lob::Core: Lob 档单资产时序计算. 订单簿 → L_sec (tick, 秒索引) → resample → L_1min (minute). 日 / 分钟 / 标签骨架见 core/Ts.hpp
@@ -37,7 +83,7 @@ public:
   }
 
   // 本资产的 L_sec 工作区 (DAG_Root 自持, 见 lob/Graph.hpp): 订单簿经 bind() 把写出口换到这里
-  TickData &tick_data() { return dag_.tick_data; }
+  book::TickData &tick_data() { return dag_.tick_data; }
 
   // 每笔一调 (L_sec 节拍): 先把时钟推进到本笔所在分钟 (本笔尚未进任何节点 / meta_), 再让本笔进 DAG
   void compute_and_store() noexcept {
@@ -53,7 +99,7 @@ public:
 
 private:
   // ---- 档钩子 (core::Ts) ----
-  core::ResamplerTick2Min &resampler() { return tick2min_; }
+  ResamplerTick2Min &resampler() { return tick2min_; }
 
   // ---- L_sec 每笔 ----
   // 与 core::Cs::run<LVL> 对仗: 本笔按触发域 onTaker|onMaker|onCancel → onTick → onDepth 进 DAG → 写 L_sec 行 + ts_valid.
@@ -97,7 +143,7 @@ private:
     });
   }
 
-  core::ResamplerTick2Min tick2min_;
+  ResamplerTick2Min tick2min_;
 };
 
 } // namespace features::lob

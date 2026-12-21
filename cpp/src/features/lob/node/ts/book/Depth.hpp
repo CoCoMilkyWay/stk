@@ -15,6 +15,7 @@
 #pragma once
 
 #include "data/orders/Order.hpp"
+#include "features/lob/book/Order.hpp"
 #include "features/schema/Input.hpp"
 #include <algorithm>
 
@@ -28,7 +29,7 @@ public:
   // 源层节点: 无标量输出口 (kCount = 0), 自持 4 组 N 个价位, 下游按 Depth.bid_qty 等直接引用
   enum Out : size_t { kCount = 0 };
 
-  Depth(const TickData &tick_data, const Port &lim_up, const Port &lim_dn)
+  Depth(const lob::book::TickData &tick_data, const Port &lim_up, const Port &lim_dn)
       : tick_data_(tick_data), lim_up_(lim_up), lim_dn_(lim_dn) {}
 
   Ports<N_LEVELS> bid_price{};
@@ -81,7 +82,7 @@ public:
   }
 
 private:
-  const TickData &tick_data_;
+  const lob::book::TickData &tick_data_;
   const Port &lim_up_, &lim_dn_; // Fund 日频口: 当日涨 / 跌停价 (元)
 };
 

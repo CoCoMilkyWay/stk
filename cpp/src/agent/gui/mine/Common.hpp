@@ -3,7 +3,7 @@
 #pragma once
 
 #include "agent/app/Text.hpp"
-#include "agent/app/mind/Prompt.hpp"
+#include "agent/app/session/Prompt.hpp"
 #include "agent/app/tools/All.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/gui/TabMine.hpp"

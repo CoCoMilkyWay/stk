@@ -52,6 +52,7 @@ public:
 
   data::api::sina::Relay *relay() { return this; } // 给连接的
   void allow(bool on);                             // 提取开关 (任意线程; 每帧照设置交)
+  void query();                                    // 查余量 (不耗 IP, 不看开关; 任意线程, 后台一问, 结果进 status().left; 已在提 / 在查即不另起)
   IpStatus status() const;                         // 任意线程
   // 登记: 换了出口 (提到 IP / 弃 IP / 直连判坏) 即调 f (不持本池的锁; 等着的请求方即刻重试); 返回凭据, unlisten 撤 (撤后不再调)
   int listen(std::function<void()> f);

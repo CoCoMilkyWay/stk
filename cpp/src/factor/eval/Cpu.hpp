@@ -8,7 +8,7 @@
 //                   CS (ALL / GROUP) 行独立 → 按 t 切
 //                   融合 (Dag fuse)  kFuseRows 行一个任务, 块内按 kTileA 列逐步跑逐点算子 (中间量只在块缓冲里, 驻 L1/L2),
 //                                    外部输入直接读平面, 末步直接写输出
-//                 每线程暂存 = check::Arena (算子 scratch 声明大小); sc.size() ≥ ex.threads(), 跨节点 / 跨因子复用
+//                 每线程暂存 = Arena (算子 scratch 声明大小); sc.size() ≥ ex.threads(), 跨节点 / 跨因子复用
 //   walk          顺序走一张 Dag (每节点 run_node), 逐节点回调 visit (计时 / 进度 / 取消 / 到根即评); 输入平面按 Dag::features 下标给
 //   eval          walk 到底, 返回根平面 (根是特征叶时直接返回该输入)
 //   cs_gate       截面池掩码 [T][A] (特征库 cs_valid 列 = 当日在池, 整日常量, 见 features/schema/MetaCol.hpp), 原样递给 CS 节点
@@ -17,7 +17,7 @@
 //   依赖受控浮点: 消费者 TU 编进 -fno-fast-math (CMake MATH_PRECISE).
 #pragma once
 
-#include "factor/Check.hpp" // check::Plane / check::Arena (宿主 SoA 平面 / 每线程暂存)
+#include "factor/Contract.hpp" // HostPlane / Arena (宿主 SoA 平面 / 每线程暂存)
 #include "factor/expr/Dag.hpp"
 
 #include "factor/cs/Cpu.hpp" // IWYU pragma: keep
@@ -28,7 +28,7 @@
 #include <chrono>
 #include <vector>
 
-namespace factor::cpu {
+namespace factor::eval::cpu {
 
 struct Kernel {
   size_t (*scratch)(const Call &);
@@ -70,17 +70,17 @@ inline int ts_task_width(int A, int threads) {
 }
 
 struct HostPool {
-  std::vector<check::Plane> slots;
+  std::vector<HostPlane> slots;
   // 幂等: 槽数 / 形状对得上零分配
   void prepare(int n_slots, size_t n) {
     if (slots.size() < static_cast<size_t>(n_slots))
       slots.resize(static_cast<size_t>(n_slots));
-    for (check::Plane &p : slots)
+    for (HostPlane &p : slots)
       p.ensure(n);
   }
   size_t bytes() const {
     size_t b = 0;
-    for (const check::Plane &p : slots)
+    for (const HostPlane &p : slots)
       b += p.v.size() * sizeof(float) + p.m.size();
     return b;
   }
@@ -89,8 +89,8 @@ struct HostPool {
 // 逐点链融合节点 (run_node 分出): 一个任务 = kFuseRows 行; 中间步结果写块缓冲 ([kFuseRows][A], 行距 A 与平面同),
 // 外部输入 / 末步输出直接用平面 (偏到任务首行). 每步是普通逐点算子的 run (c.t0 = 任务首行的全局行号), 结果与不融合逐位同
 template <class Exec>
-inline void run_fused(Exec &ex, const DagNode &nd, const check::Plane *const in[], check::Plane &out, int T, int A, Geo geo,
-                      std::vector<check::Arena> &sc) {
+inline void run_fused(Exec &ex, const DagNode &nd, const HostPlane *const in[], HostPlane &out, int T, int A, Geo geo,
+                      std::vector<Arena> &sc) {
   const Fuse &f = nd.fu;
   assert(f.n >= 2 && f.n <= kFuseLen);
   const size_t cell = static_cast<size_t>(kFuseRows) * A;
@@ -131,8 +131,8 @@ inline void run_fused(Exec &ex, const DagNode &nd, const check::Plane *const in[
 // cs_gate: 截面池掩码 [T][A] (文件头), 原样递给 CS 节点的算子; CS 节点必填, TS 节点不看. seg = 网格每段行数 (Contract【层几何】);
 // step = 一个因子行占的网格行数 (Dag.hpp step): TS 节点 (含融合链) 在视图 [T / step][step · A] 上跑, 段长 seg / step
 template <class Exec>
-inline void run_node(Exec &ex, const DagNode &nd, const check::Plane *const in[kFuseIn], check::Plane &out, int T, int A, int seg, int step,
-                     std::vector<check::Arena> &sc, const uint8_t *cs_gate) {
+inline void run_node(Exec &ex, const DagNode &nd, const HostPlane *const in[kFuseIn], HostPlane &out, int T, int A, int seg, int step,
+                     std::vector<Arena> &sc, const uint8_t *cs_gate) {
   assert(nd.op >= 0 && sc.size() >= static_cast<size_t>(ex.threads()));
   assert((step == 1 || (seg % step == 0 && T % seg == 0)) && "提频: 段长是 step 的整倍数, 块为整段");
   const size_t n = static_cast<size_t>(T) * A;
@@ -165,7 +165,7 @@ inline void run_node(Exec &ex, const DagNode &nd, const check::Plane *const in[k
 }
 
 // 节点 i 的平面: 叶 = inputs[feature], 算子 = 池槽 (槽按 Dag 计划复用: 只在 i 写出后、被下一个占用者覆盖前有效)
-inline const check::Plane *plane_at(const Dag &d, const std::vector<const check::Plane *> &inputs, const HostPool &hp, int i) {
+inline const HostPlane *plane_at(const Dag &d, const std::vector<const HostPlane *> &inputs, const HostPool &hp, int i) {
   const DagNode &nd = d.nodes[static_cast<size_t>(i)];
   return nd.op < 0 ? inputs[static_cast<size_t>(nd.feature)] : &hp.slots[static_cast<size_t>(nd.slot)];
 }
@@ -174,11 +174,11 @@ inline const check::Plane *plane_at(const Dag &d, const std::vector<const check:
 // at(j) = plane_at(j) (visit 内 i 及其输入仍在槽里), ms = 算子 wall (叶 0); visit 返回 false → 停, walk 返回 false.
 // inputs[k] = 特征 features[k] 的平面 ([T][A] SoA); cs_gate / seg 同 run_node; hp / sc 按 Dag 与 ex 补齐
 template <class Exec, class Visit>
-inline bool walk(Exec &ex, const Dag &d, const std::vector<const check::Plane *> &inputs, HostPool &hp, std::vector<check::Arena> &sc, int T, int A,
+inline bool walk(Exec &ex, const Dag &d, const std::vector<const HostPlane *> &inputs, HostPool &hp, std::vector<Arena> &sc, int T, int A,
                  int seg, const uint8_t *cs_gate, const uint8_t *need, Visit &&visit) {
   assert(inputs.size() == d.features.size());
   const size_t n = static_cast<size_t>(T) * A;
-  for (const check::Plane *p : inputs)
+  for (const HostPlane *p : inputs)
     assert(p && p->v.size() == n && p->m.size() == n);
   hp.prepare(d.n_slots, n);
   if (sc.size() < static_cast<size_t>(ex.threads()))
@@ -190,7 +190,7 @@ inline bool walk(Exec &ex, const Dag &d, const std::vector<const check::Plane *>
     const DagNode &nd = d.nodes[static_cast<size_t>(i)];
     double ms = 0.0;
     if (nd.op >= 0) {
-      const check::Plane *in[kFuseIn] = {};
+      const HostPlane *in[kFuseIn] = {};
       for (int a = 0; a < nd.n_in; ++a)
         in[a] = at(nd.in[a]);
       const auto t0 = std::chrono::steady_clock::now();
@@ -205,11 +205,11 @@ inline bool walk(Exec &ex, const Dag &d, const std::vector<const check::Plane *>
 
 // 整张单树 Dag 走完, 返回根平面 (生存期: 池槽到下次 eval / 输入平面归调用方). 进度 / 计时 / 取消要逐节点的调用方用 walk; 多根森林也只能用 walk 边走边消费
 template <class Exec>
-inline const check::Plane *eval(Exec &ex, const Dag &d, const std::vector<const check::Plane *> &inputs, HostPool &hp, std::vector<check::Arena> &sc,
-                                int T, int A, int seg, const uint8_t *cs_gate) {
+inline const HostPlane *eval(Exec &ex, const Dag &d, const std::vector<const HostPlane *> &inputs, HostPool &hp, std::vector<Arena> &sc,
+                             int T, int A, int seg, const uint8_t *cs_gate) {
   assert(d.roots.empty() && "eval 只给单树; 森林用 walk 逐根消费");
   walk(ex, d, inputs, hp, sc, T, A, seg, cs_gate, nullptr, [](int, const auto &, double) { return true; });
   return plane_at(d, inputs, hp, d.root());
 }
 
-} // namespace factor::cpu
+} // namespace factor::eval::cpu

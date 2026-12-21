@@ -10,7 +10,7 @@
 // 与整轮完整性, 不过就删文件), 命中的话经 adopt_snapshot 直接摆成 Done, worker 空等; 只有手动
 // Run (或本地无有效快照) 才真算, 一轮结束由 TaskAlpha 落盘.
 //
-// 对拍口径与 op_check 完全一致 (同一份 factor/Check.hpp, stat/Check.hpp): Plain profile, 配方按算子,
+// 对拍口径与 op_check 完全一致 (同一份 factor/check/Op.hpp, check/Stat.hpp): Plain profile, 配方按算子,
 // d/k 按每算子默认表 (kDParams / kKParams), 容差 tol_of(name, gpu, Plain). 差别只在
 // op_check 全扫 profile × d, 这里每算子只跑一组默认参数.
 // 计时: cpu / stream = 整段 wall time (steady_clock); gpu = 纯 kernel (cudaEvent, 不含
@@ -22,8 +22,8 @@
 
 #include "alpha/engine/Table.hpp" // RowState
 #include "base/thread/Service.hpp"
-#include "factor/Check.hpp"
 #include "factor/Contract.hpp"
+#include "factor/check/Op.hpp"
 
 #include <atomic>
 #include <string>
@@ -38,7 +38,7 @@ struct RoundCtx; // 一轮的常驻件 (输入缓存 / 输出缓冲 / GPU 会话
 // 页面参数: 张量形状 [times × A]. times = 时间轴长度 (期 = 分钟), 必须整段
 // (段 = 交易日 = kSegMax 分钟 (L_1min 层), 段界对齐是 EXPAND 的前提, UI 负责取整).
 // 默认 2550 (= 10 段) × 500.
-// d/k 每算子自带默认 (Check.hpp kDParams / kKParams); seed 由 request() 取时间戳
+// d/k 每算子自带默认 (check/Op.hpp kDParams / kKParams); seed 由 request() 取时间戳
 // (不做复现, 同一轮内所有算子共享同一张量).
 struct OperatorsRequest {
   int times = 10 * factor::kSegMax;
@@ -71,7 +71,7 @@ struct OperatorRow {
   const char *doc = "";                   // 悬停 e_name 的详述 (口径 / 对拍方式); 空 = 不弹
   bool classified = true;                 // false = 不在 OpTable 三维分类里 (Stat / Search), T / A / Kernel 列空着
   // 动态 (跑手写满每项; 复位时清)
-  factor::Param param; // 本轮实际喂的参数 (d/k/k2 来自 Check.hpp 每算子默认表); 复位时就填, 不等跑到
+  factor::Param param; // 本轮实际喂的参数 (d/k/k2 来自 check/Op.hpp 每算子默认表); 复位时就填, 不等跑到
   RowState status = RowState::Pending;
   factor::check::Diff cpu_chk, gpu_chk;           // 见上
   double cpu_ms = 0, stream_ms = -1, gpu_ms = -1; // wall / wall / 纯 kernel; < 0 = 无该后端

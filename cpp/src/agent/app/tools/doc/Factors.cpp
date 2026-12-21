@@ -1,14 +1,14 @@
 // doc.factors — 查研报因子: query / n / skip → 版图 (类别 · 出处流派 · 数据周期 × 预测期) + 因子表 → 列表版式
-#include "agent/app/tools/Feed.hpp"
-#include "agent/app/tools/List.hpp"
-#include "agent/app/tools/doc/Docs.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/rig/List.hpp"
+#include "agent/app/tools/doc/Corpus.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 namespace agent::app {
 
-using namespace docs;
+using namespace corpus;
 
 ResPtr run_doc_factors(const Call &c, Bay &) {
   const Lib &L = lib();
@@ -18,7 +18,7 @@ ResPtr run_doc_factors(const Call &c, Bay &) {
     return ls.nothing("研报库里没有标注因子");
   Count docs_n, family_n, ap_n;
   for (const size_t i : hit) {
-    const docs::Factor &fa = L.factors[i];
+    const corpus::Factor &fa = L.factors[i];
     ++docs_n[L.docs[fa.doc].id], ++family_n[fa.family];
     for (const std::string &a : L.docs[fa.doc].l1)
       ++ap_n[L.cn.at(a)];
@@ -32,7 +32,7 @@ ResPtr run_doc_factors(const Call &c, Bay &) {
   std::vector<int> m(P * P, 0);
   std::vector<bool> row(P, false), col(P, false);
   for (const size_t i : hit) {
-    const docs::Factor &fa = L.factors[i];
+    const corpus::Factor &fa = L.factors[i];
     const size_t h = period_index(fa.horizon);
     for (const std::string &p : fa.period) {
       const size_t r = period_index(p);
@@ -54,7 +54,7 @@ ResPtr run_doc_factors(const Call &c, Bay &) {
   }
   R.pg.h4("数据周期 × 预测期").bullets({how_of({"格 = 因子数; · = 没有"})}).table(std::move(grid));
 
-  const auto key = [](const docs::Factor &fa) { return std::fabs(std::isfinite(fa.stats[1]) ? fa.stats[1] : fa.stats[0]); };
+  const auto key = [](const corpus::Factor &fa) { return std::fabs(std::isfinite(fa.stats[1]) ? fa.stats[1] : fa.stats[0]); };
   std::stable_sort(hit.begin(), hit.end(), [&](size_t a, size_t b) {
     const double ka = key(L.factors[a]), kb = key(L.factors[b]);
     if (std::isfinite(ka) != std::isfinite(kb))
@@ -65,7 +65,7 @@ ResPtr run_doc_factors(const Call &c, Bay &) {
   });
   Tab t{{"因子", "方向", "数据周期 → 预测期", "原文统计", "出处", "公式"}, {}};
   for (const size_t i : ls.page(hit)) {
-    const docs::Factor &fa = L.factors[i];
+    const corpus::Factor &fa = L.factors[i];
     std::vector<std::string> pc;
     for (const std::string &p : fa.period)
       pc.push_back(period_cn(p));

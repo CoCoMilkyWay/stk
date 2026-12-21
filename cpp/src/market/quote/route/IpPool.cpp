@@ -6,6 +6,7 @@
 #include <cassert>
 #include <map>
 #include <string_view>
+#include <thread>
 
 namespace market::quote {
 
@@ -65,7 +66,8 @@ IpStatus IpPool::status() const {
           .bad = today ? bad_ : 0,
           .left = left_,
           .daily = daily_,
-          .why = why_};
+          .why = why_,
+          .asking = fetching_};
 }
 
 data::api::sina::Hop IpPool::out() const {
@@ -92,6 +94,29 @@ void IpPool::allow(bool on) {
     return;
   allow_ = on;
   why_ = on ? std::string() : std::string("提取代理已关 (设置)");
+}
+
+void IpPool::query() {
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (fetching_)
+      return;
+    fetching_ = true;
+  }
+  std::thread([this] {                        // 池不析构 (ip_pool), 脱离线程持 this 不悬空
+    const std::optional<int> n = kdl_.left(); // 只本线程在用 kdl_ (fetching_)
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      fetching_ = false;
+      if (n)
+        left_ = *n;
+      else
+        why_ = kdl_.why();
+      save();
+    }
+    cv_.notify_all();
+  })
+      .detach();
 }
 
 std::optional<data::api::sina::Hop> IpPool::hop() {

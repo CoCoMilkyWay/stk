@@ -1,4 +1,4 @@
-// StyleService — Beta→Style 页的单 worker: 一个风格的参数网格 (features/pool/Spec.hpp Grid) 逐组选池 → 篮子的滚动一年绩效 (平均 / 中位) 与累计中位夏普 + 其逐日截面分位的平均 (打分)
+// StyleService — Beta→Style 页的单 worker: 一个风格的参数网格 (features/schema/Pool.hpp Grid) 逐组选池 → 篮子的滚动一年绩效 (平均 / 中位) 与累计中位夏普 + 其逐日截面分位的平均 (打分)
 //   原料带 = 每进程代一份 (pool::strip, 与选股表共用; 新落盘日增量补); 风格的次序 (pool::rank) 与篮子账 (权重归 0, 两权重同一趟) 均由 base::Lru 跨风格留存
 //   (随原料带增量补行 / 换代清空): 改网格 / 切风格只算新出现的成员
 //   全A = 池表首两池 (pool::all_a, 行情篮子同一条; 切片内在市全取, 日频), 两权重

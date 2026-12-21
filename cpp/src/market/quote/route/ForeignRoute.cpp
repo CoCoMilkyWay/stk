@@ -3,7 +3,6 @@
 #include "base/file/Mapped.hpp"
 #include "base/log/Profiler.hpp"
 #include "disk/Disk.hpp"
-#include "market/quote/lib/PriceLib.hpp" // ForeignHandoff
 
 #include <algorithm>
 #include <atomic>

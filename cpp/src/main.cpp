@@ -1,15 +1,15 @@
-#include "agent/app/session/Notes.hpp" // kNoteKinds
-#include "alpha/engine/File.hpp"       // valid_factor_name
-#include "alpha/engine/Table.hpp"      // kFactorLevels
-#include "data/fund/Axis.hpp"          // asset_axis
-#include "data/fund/Spec.hpp"          // kSpecs
+#include "agent/app/rig/Notes.hpp" // kNoteKinds
+#include "alpha/engine/File.hpp"   // valid_factor_name
+#include "alpha/engine/Table.hpp"  // kFactorLevels
+#include "data/fund/Axis.hpp"      // asset_axis
+#include "data/fund/Spec.hpp"      // kSpecs
 #include "disk/Disk.hpp"
 #include "disk/Tidy.hpp"
 #include "features/schema/Levels.hpp" // kTierIds / has_level
 #include "features/store/Lib.hpp"     // feature_pools
 #include "features/store/Reader.hpp"
-#include "market/quote/derived/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
-#include "rule/Label.hpp"                   // hold_parse
+#include "market/quote/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
+#include "rule/Label.hpp"           // hold_parse
 #include "shell/gui/Gui.hpp"
 
 #include <algorithm>

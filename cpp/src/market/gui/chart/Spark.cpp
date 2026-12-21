@@ -1,4 +1,4 @@
-// 行情图的走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (同一核 overlay_path) — 见 chart/Panel.hpp
+// 行情图的走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (同一核 overlay_path) — 见 Chart.hpp
 #include "kit/chart/Palette.hpp"   // tint
 #include "kit/chart/Sparkline.hpp" // 走势格 (sparkzero)
 #include "market/gui/chart/Common.hpp"

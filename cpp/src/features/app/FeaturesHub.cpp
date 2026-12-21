@@ -39,7 +39,7 @@ void request_write(state::SharedData &data, state::LibWrite w) {
 }
 
 void tick_compute(FeaturesHub &hub, state::SharedData &data) {
-  const state::TaskState::Database &db = data.task_state.database;
+  const state::TaskState::Data &db = data.task_state.data;
   hub.inputs_ready = db.asset_info_ready && db.scanned && data.asset.orders.exists && !data.asset.backtest.days.empty() && !db.scan_inflight;
   if (hub.inputs_ready && !hub.service)
     hub.service = std::make_unique<ComputeService>(data);

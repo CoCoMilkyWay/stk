@@ -12,7 +12,7 @@
 #pragma once
 
 #include "agent/app/lab/Scope.hpp"
-#include "agent/app/tools/Rig.hpp"
+#include "agent/app/rig/Rig.hpp"
 #include "disk/Disk.hpp"
 #include "nlohmann/json.hpp"
 

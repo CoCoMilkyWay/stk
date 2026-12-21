@@ -1,8 +1,8 @@
 // view_book — 看盘口: code / date / time → 逐笔重放 → 概况 (当日 · 窗口 · 火花线) / 逐时 / 大单 / 全簿 → 版式; 展示的图见 agent/gui/tools/view_book/ViewBook.cpp
 #include "agent/app/tools/view_book/ViewBook.hpp"
 #include "agent/app/Config.hpp"
-#include "agent/app/tools/Feed.hpp"
-#include "agent/app/tools/Stream.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/rig/Stream.hpp"
 
 #include "features/lob/book/Replay.hpp"
 #include "features/schema/TimeIndex.hpp"
@@ -344,7 +344,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
       const float p = price > 0.f ? price : lf.ord_price[sd];
       x->cancel[sd] += p * volume;
       if (p > 0.f && p * volume >= big)
-        push_ev(o.tick, kBookCancel, sd, 0, p, p, p * volume, features::ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
+        push_ev(o.tick, kBookCancel, sd, 0, p, p, p * volume, features::lob::book::ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
       break;
     }
     case data::orders::kTaker: {
@@ -358,7 +358,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
         x->last = price;
         if (continuous(lf.market_state))
           x->taker[sd] += price * volume;
-        if (features::ord_reliable(lf, p) && lf.ord_rest[p] <= o.volume)
+        if (features::lob::book::ord_reliable(lf, p) && lf.ord_rest[p] <= o.volume)
           if (const float a = lf.ord_price[p] * static_cast<float>(lf.ord_orig[p]); a >= big)
             push_ev(o.tick, kBookFilled, p, 0, lf.ord_price[p], lf.ord_price[p], a, life_of(lf.ord_tick[p], o.tick));
       }

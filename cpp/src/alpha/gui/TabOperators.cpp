@@ -221,7 +221,7 @@ int render_tab_operators(app::OperatorsService &service, TabOperatorsState &ui) 
              "    ◦ 正值型给对数正态\n"
              "    ◦ 分组型给整数 id\n"
              "• seed 取时间戳 (不做复现)\n"
-             "• d / k 每算子自带默认值 (见 operand 列; Check.hpp kDParams / kKParams)");
+             "• d / k 每算子自带默认值 (见 operand 列; check/Op.hpp kDParams / kKParams)");
   ImGui::SameLine();
 
   if (running)
@@ -259,7 +259,7 @@ int render_tab_operators(app::OperatorsService &service, TabOperatorsState &ui) 
     break;
   }
   ImGui::SameLine();
-  if (const char *gname = factor::gpu::device_name())
+  if (const char *gname = factor::eval::gpu::device_name())
     ImGui::TextDisabled("· GPU %s", gname);
   else
     ImGui::TextDisabled("· GPU 关 (无 CUDA 设备或未编译: cmake -DGPU_BACKEND=CUDA)");
@@ -405,7 +405,7 @@ int render_tab_operators(app::OperatorsService &service, TabOperatorsState &ui) 
         "• x y z  输入序列 (值 + 有效位), 值域 = in 列; N 元写 x_1..x_N (对拍取 3 元)\n"
         "• t_D    段内分钟位置 (仅 TodMask)\n"
         "• d      窗长 / 滞后 (分钟)\n"
-        "    ◦ 仅 T = ROLL; 值取 Check.hpp kDParams\n"
+        "    ◦ 仅 T = ROLL; 值取 check/Op.hpp kDParams\n"
         "• k      阈值 / 桶数 / EMA 系数 / 分位\n"
         "    ◦ 仅 k域 ≠ NONE; 值取 kKParams\n"
         "• k2     第二阈值\n"
@@ -579,7 +579,7 @@ void save_operator_table_json(app::OperatorsService &service) {
 
     std::lock_guard<std::mutex> lock(service.mutex);
     const app::OperatorsRequest &cur = service.cur;
-    const char *gname = factor::gpu::device_name();
+    const char *gname = factor::eval::gpu::device_name();
     file << "{\n";
     file << " \"tensor\": {\"times\": " << cur.times << ", \"assets\": " << cur.A << "},\n";
     file << " \"gpu\": " << (gname ? json(gname).dump() : "false") << ",\n";

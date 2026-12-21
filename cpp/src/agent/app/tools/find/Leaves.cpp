@@ -1,6 +1,6 @@
 // find.leaves — 查特征叶: query / n / skip → 命中的组行 (同族只差计量 / 侧 / 阈值的叶合成一行) → 列表版式
-#include "agent/app/tools/Feed.hpp"
-#include "agent/app/tools/List.hpp"
+#include "agent/app/rig/Feed.hpp"
+#include "agent/app/rig/List.hpp"
 
 #include <string_view>
 #include <unordered_map>

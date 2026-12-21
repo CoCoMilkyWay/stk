@@ -3,8 +3,8 @@
 // view 的流式扫描 (两种模式共用, 只给 tools/view/*.cpp): 表达式解析 → 叶与表达式项 → 分布账目 + 方差分解 / 记忆 / 平稳 / 结构 / 相关
 //   一个块 (ChunkView) 进来逐项归约; 特征模式另开结构类, 因子模式只要分布 (结构用特征模式看)
 
-#include "agent/app/tools/Page.hpp"
-#include "agent/app/tools/Stream.hpp"
+#include "agent/app/rig/Page.hpp"
+#include "agent/app/rig/Stream.hpp"
 #include "agent/app/tools/view/View.hpp"
 
 #include "features/schema/Integrity.hpp"
