@@ -1,6 +1,3 @@
-#pragma once
-
-// =============================================================================
 // 快照档 (双向): 类型只写一份成员清单 template <class Ar> void snap(Ar &ar), Save 走一遍即写出, Load 走一遍即读回 —
 //   写与读同一份清单, 次序 / 宽度不可能两边写歪. 记录不自描述: 布局变了由持有方的指纹判废 (见 store/Snap.hpp).
 //   ar(x)       平凡可拷贝 (标量 / 定长数组 / std::array / 环形缓冲): 原样字节. 记录定长, 堆上状态先折成定长再列
@@ -8,7 +5,7 @@
 //   ar.raw(p, n) 整块字节 (变长序列 items 走它)
 //   两种载体: 内存 Save ⇄ Load / CheckedLoad (价格库头) / 文件 FileSave ⇄ FileLoad (一件一记录, 带尾标, 经 base/file/TmpFile.hpp 原子换上: 价格库交接 / 外盘头 / 账线缓存 / 成本样本; 见下)
 //   出错策略: 自家的记录 (Load) 只 assert; 盘上读回的字节 (CheckedLoad / FileLoad) 记录与清单不符即抛, 由 disk 按布局表处置 (disk::load / disk/Snap.hpp).
-// =============================================================================
+#pragma once
 
 #include "base/file/TmpFile.hpp"
 

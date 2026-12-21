@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // CS 算子的挖掘 CPU 后端 (factor::cs::cpu, OP_CS* 全 16 个; 语义契约见 factor/Contract.hpp)
-// =============================================================================
 //   定位: 因子挖掘无 GPU 时的 fallback —— 整张量批量直算, 吞吐必须 ≥ stream.
 //   独立第二实现: 除 Contract.hpp (共享数学件: mk/spread/den_ok/pct_of/probit/q_rank/bucket_of) 外
 //   不依赖任何后端 (否则 cpu↔stream 对拍空转).
@@ -25,7 +21,7 @@
 //     求和顺序由编译器定, 同一构建下确定; GPU 本就是分块归约, 契约容差早已覆盖顺序差.
 //     极值 LLVM 不认 fmin/fmax 归约, 走单调整数键 (fkey) 的 min/max: 位级精确, 不是近似.
 //     每元素一次除法 (组均值 / 组内 demean) 一律先按组算好再 gather, 除法只做 G 次.
-// =============================================================================
+#pragma once
 
 #include <algorithm>
 #include <cassert>
@@ -239,9 +235,9 @@ inline int slot(int q, int G) { return q >= 0 ? q : G; }
 
 } // namespace detail
 
-// -----------------------------------------------------------------------------
+// ============================================================================
 // 统一签名 (Contract【调用形状】; 池掩码 c.g 必填; 元数不足的输入槽为空)
-// -----------------------------------------------------------------------------
+// ============================================================================
 //   scratch(c) = 每线程暂存字节; run(c, rg, ws) 算行 [rg.lo, rg.hi). 分组族 carve(Bump, c) 按 A 与 kMaxGroup 上限切缓冲
 #define CP_SIG static void run(const Call &c, Range rg, void *ws)
 #define CP_SCRATCH                       \
@@ -264,7 +260,7 @@ inline int slot(int q, int G) { return q >= 0 ? q : G; }
   (void)ws;                                                             \
   assert(g && ov && om && 0 <= rg.lo && rg.lo <= rg.hi && rg.hi <= c.T && "CS 必带池掩码 g")
 
-// ===== 一元: 矩 (REDUCE) =====
+// ---- 一元: 矩 (REDUCE) ----
 
 struct CsMean {
   CP_SCRATCH0
@@ -306,7 +302,7 @@ struct CsZ { // σ 退化 → 0 (无尺度可比)
   }
 };
 
-// ===== 一元: 序统计 (精确, 契约【序统计】) =====
+// ---- 一元: 序统计 (精确, 契约【序统计】) ----
 
 // 秩族 (CsRank / CsNormRank / CsBucket): 排序 + 等值段扫 (detail::exact_rank); 分位族 (CsQuantile / CsWinsor): 池内样本 nth_element
 struct CsRank { // 空池 / 池内全并列 → 0.5
@@ -407,7 +403,7 @@ struct CsBucket { // 等频分 k 组: bucket_of(pct, k) ∈ 0..k−1; 空池 / �
   }
 };
 
-// ===== 二元: 回归 / 相关 (REDUCE) =====
+// ---- 二元: 回归 / 相关 (REDUCE) ----
 
 struct CsResid { // x 对 y 的截面 OLS (含截距) 残差; y 无离散度 → β = 0, 即 x − μ^x
   CP_SCRATCH0
@@ -454,7 +450,7 @@ struct CsCorr { // 任一侧无离散度 → 0
   }
 };
 
-// ===== 二元 / 三元: 分组 (GROUP) =====
+// ---- 二元 / 三元: 分组 (GROUP) ----
 
 namespace detail {
 
@@ -656,7 +652,7 @@ struct CsGroupResid { // FWL: 按 z 分组, x/y 组内 demean 后 x 对 y 回归
   }
 };
 
-// ===== N 元 =====
+// ---- N 元 ----
 
 namespace detail {
 // 一元的池内精确秩中心化 x̃ = pct − 1/2 (契约【N 元】); 无效格写 0 (由调用方的掩码屏蔽)

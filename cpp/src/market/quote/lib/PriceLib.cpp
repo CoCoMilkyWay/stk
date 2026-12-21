@@ -1,4 +1,4 @@
-#include "market/quote/lib/PriceStore.hpp"
+#include "market/quote/lib/price_lib/Common.hpp"
 
 namespace market::quote {
 
@@ -89,8 +89,8 @@ bool PriceLib::open_kind(Kind s) {
 void PriceLib::wipe(const std::vector<base::Ymd> &dates) {
   store_ = std::make_unique<PriceStore>();
   dates_ = {dates.front()}, lib_days_ = 1, fund_days_ = 0, sealed_[kStock] = 0;
-  link_[kStock].assign(data::fundamental::asset_axis().size(), Link{});
-  prefix_ = data::fundamental::asset_axis().hash_at(rows(kStock));
+  link_[kStock].assign(data::fund::asset_axis().size(), Link{});
+  prefix_ = data::fund::asset_axis().hash_at(rows(kStock));
   disk::remove(disk::RunLibPrice, lib_);
   store_->kind[kStock].push_back({0, first_day(kStock, lib_, dates_[0], 0)});
   wipe_baskets();
@@ -108,7 +108,7 @@ void PriceLib::wipe_baskets() {
 
 void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Ymd> &dates) {
   lib_ = features::store::lib_key(lib.id);
-  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &ax = data::fund::asset_axis();
   const Head want{kMagic, lib.axis.hash, dates.front()};
   const auto fits = [&] { return head_ == want && features::pool::extends(std::span(dates_).first(lib_days_), dates); };
   if (!(store_ && fits())) {
@@ -208,7 +208,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   // 篮子类跟得上 (表没换, 日数同个股类) → 库段新日的篮子同趟合成, 不回读个股段
   if (grow && !lib_pass(lib, dates, !rekey && bdays_ == lib_days_ ? pk.get() : nullptr))
     return false;
-  if (!fill(data::fundamental::Catalog{}, tail, F, keep) || (rekey && !refold(*pk)) || !fold(*pk))
+  if (!fill(data::fund::Catalog{}, tail, F, keep) || (rekey && !refold(*pk)) || !fold(*pk))
     return false;
   drop_archived(dates_[lib_days_ + fund_days_ - 1]);
   at_ = stamp();

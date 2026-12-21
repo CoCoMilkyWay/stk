@@ -23,11 +23,11 @@ namespace live::app {
 
 class AccountHub : public market::quote::AccountFeed {
 public:
-  // ---------- Live 侧 (GUI 线程每帧) ----------
+  // ---- Live 侧 (GUI 线程每帧) ----
   // 快照 (持仓 / 今日成交 / 信用账户同一轮; 空 = 还没成功刷过) + 合并的两融条款 (LiveHub 的; 空 = 还没拉过)
   void feed(const std::shared_ptr<const live::Snapshot> &snap, const std::shared_ptr<const live::Terms> &terms);
 
-  // ---------- 行情侧 (market::quote::AccountFeed; MarketHub::frame 每帧) ----------
+  // ---- 行情侧 (market::quote::AccountFeed; MarketHub::frame 每帧) ----
   market::quote::AccountIn in(const state::SharedData &data) override;
   std::shared_ptr<const market::quote::Today> today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
                                                     const std::shared_ptr<const market::quote::Today> &sina) override;

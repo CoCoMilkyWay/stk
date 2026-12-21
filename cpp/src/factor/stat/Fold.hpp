@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // Fold — Stat 的二级 / 三级 (契约 factor/stat/Contract.hpp): 唯一累加单元 Sum → HoldStat + 净值记日 Realize + 派生量
-// =============================================================================
 //   【二级 Sum】一份 Row 的可合并和 (行序累加, 两后端逐位同; 逐统计日一份 = 建仓日 Hold::stat_day): 任一日段 = merge / 前缀相减,
 //     全期 / 分年 / 滚动窗 / 观察分段同一 finish. 头 Head (GPU 核 lane 0 攒) + 组 group / n_held (lane q 攒组 q). 收益口径在折进时定 (add(r, ret), Row 恒绝对).
 //   【净值 Realize】协议表 2【净值】【记日】的唯一实现: 行 u 这一批的量 → 期 (实现行 / stride), 每批资金 1/h̄;
@@ -16,7 +12,7 @@
 //     beta = ls 对 market 的 OLS 斜率; group[k] = Σ group / n_all; mono = Spearman(组号, group[k]); n_trig / end_n 诊断.
 //     n < 3 → 标签侧全 0; n_rac < 3 → rac 全 0.
 //   Row / HoldStat 全是毛口径; 净多空 / 换手 (账集流水的派生) 在 stat/Book.hpp. 主机 / 设备两用 (Gpu.cuh 引入)
-// =============================================================================
+#pragma once
 
 #include "factor/stat/Contract.hpp"
 #include "math/Rank.hpp"

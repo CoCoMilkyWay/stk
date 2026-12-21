@@ -1,4 +1,3 @@
-// Tools — 见头文件
 #include "agent/app/tools/Tools.hpp"
 #include "agent/app/Config.hpp"
 #include "agent/app/Text.hpp"

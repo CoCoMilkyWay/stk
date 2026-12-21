@@ -1,6 +1,6 @@
 // fund — 日频 PIT 基本面实现: 面板 Panel (build / 切片) + 流 Stream; 内部件见 Data.hpp
 //
-// 结构: 源    (Scan.cpp) 静态档案 + 网格表 + 事件表 登记进同一个 fundamental::Scan (列裁剪 + 字典键 + 跨表重段先跑):
+// 结构: 源    (Scan.cpp) 静态档案 + 网格表 + 事件表 登记进同一个 fund::Scan (列裁剪 + 字典键 + 跨表重段先跑):
 //               网格表 → 全 D 轴网格 (kGridCols / kByteCols 一表声明: 表.列 → 列, cutoff, 清洗, ffill, 直出口)
 //               事件表 → per-A 事件链 Chains (v 升序; 三表 = StmtEv 同形)
 //       派生  (Hist.cpp / Market.cpp) 全史网格上一遍, 只留切片窗口 [首回测日 − 15, 末]: build_hist (逐资产状态机: 资产态 + 行业 + 估值史)
@@ -22,8 +22,8 @@ namespace features::fund {
 namespace {
 
 // 行 D (= D+1 盘前态) 要各表本地齐到的数据日: 静态档案 / CUTOFF=-1 网格 = D (盘后); CUTOFF=0 网格 = D+1 (盘前可知; live = 放宽到 D);
-//   事件 = D+1 前一日历日 (Floor 到交易日, 停市日可见的事件落 D+1 之前的行). dense 见 fundamental::covered
-Ymd end_of(const data::fundamental::Catalog &cat, std::span<const Ymd> cal, bool live) {
+//   事件 = D+1 前一日历日 (Floor 到交易日, 停市日可见的事件落 D+1 之前的行). dense 见 fund::covered
+Ymd end_of(const data::fund::Catalog &cat, std::span<const Ymd> cal, bool live) {
   enum class Need : std::uint8_t { Day,
                                    Eve,
                                    Next };
@@ -39,7 +39,7 @@ Ymd end_of(const data::fundamental::Catalog &cat, std::span<const Ymd> cal, bool
     src.push_back({t, false, Need::Eve});
   std::vector<Ymd> cov;
   for (const Source &s : src)
-    cov.push_back(data::fundamental::covered(data::fundamental::spec(s.table), cat, s.dense));
+    cov.push_back(data::fund::covered(data::fund::spec(s.table), cat, s.dense));
   for (std::size_t i = cal.size(); i-- > 1;) {
     const Ymd d = cal[i - 1], next = cal[i], eve = base::add_days(next, -1);
     bool ok = true;
@@ -65,8 +65,8 @@ int slice_at(std::span<const Ymd> cal, std::span<const Ymd> dates) {
 
 } // namespace
 
-Ymd last_day(const data::fundamental::Catalog &cat, std::span<const Ymd> cal) { return end_of(cat, cal, false); }
-Ymd live_day(const data::fundamental::Catalog &cat, std::span<const Ymd> cal) { return end_of(cat, cal, true); }
+Ymd last_day(const data::fund::Catalog &cat, std::span<const Ymd> cal) { return end_of(cat, cal, false); }
+Ymd live_day(const data::fund::Catalog &cat, std::span<const Ymd> cal) { return end_of(cat, cal, true); }
 
 // ============================================================================
 // Panel
@@ -75,7 +75,7 @@ Panel::Panel() = default;
 Panel::~Panel() = default;
 
 Ymd Panel::origin(std::span<const Ymd> dates) {
-  const std::vector<Ymd> cal = data::fundamental::calendar(data::fundamental::Catalog{}, base::today_ymd());
+  const std::vector<Ymd> cal = data::fund::calendar(data::fund::Catalog{}, base::today_ymd());
   return cal[sz(slice_at(cal, dates))];
 }
 Ymd Panel::origin() const { return data().axes.dates[sz(data().f.g0)]; }
@@ -95,7 +95,7 @@ void Panel::build(const std::vector<Ymd> &dates) { build_(dates, false); }
 void Panel::build_live(const std::vector<Ymd> &dates) { build_(dates, true); }
 
 void Panel::build_(const std::vector<Ymd> &dates, bool live) {
-  const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &table = data::fund::asset_axis();
   assert(!table.empty() && "AssetAxis 为空");
   assert(!dates.empty() && "回测日为空");
 
@@ -112,17 +112,17 @@ void Panel::build_(const std::vector<Ymd> &dates, bool live) {
   Axes &axes = D.axes;
   Meta &meta = D.meta;
 
-  const data::fundamental::Catalog cat;
+  const data::fund::Catalog cat;
 
   // ---- D 轴: all_trading_days (market_code='CN', 截到 today; 同步只拉到 today, 无未来日) ----
-  axes.dates = data::fundamental::calendar(cat, base::today_ymd());
+  axes.dates = data::fund::calendar(cat, base::today_ymd());
   axes.days.reserve(axes.dates.size());
   for (const Ymd d : axes.dates)
     axes.days.push_back(base::to_days(d));
   axes.warm3y = axes.year0(year_of(axes.dates[0]) + 3);
 
   // ---- A 轴: asset_axis 全轴 ("000001.SZ", 下标 = 全局 id); 月度表里轴外的代码 → kNone 跳过 ----
-  data::fundamental::Ids ids(data::fundamental::Ids::Cover::Full);
+  data::fund::Ids ids(data::fund::Ids::Cover::Full);
   for (std::size_t g = 0; g < table.size(); ++g)
     ids.add(table.code(g));
   axes.n_a = static_cast<int>(ids.size());
@@ -147,9 +147,9 @@ void Panel::build_(const std::vector<Ymd> &dates, bool live) {
   base::exec::ForkJoin pool(base::exec::hw());
   double s_scan = 0.0;
   {
-    data::fundamental::Scan scan(cat, ids, sz(base::exec::hw()));
+    data::fund::Scan scan(cat, ids, sz(base::exec::hw()));
     Part<Sink> meta_p;
-    scan.add(meta_p, data::fundamental::spec(kMetaTable), {"list_date", "delist_date", "list_sector"}, Sink{},
+    scan.add(meta_p, data::fund::spec(kMetaTable), {"list_date", "delist_date", "list_sector"}, Sink{},
              [&meta](const Rows &r, Sink &) {
                const pq::Col ld = r.col("list_date"), dd = r.col("delist_date"), ls = r.col("list_sector");
                r.each([&](std::int64_t i, std::uint32_t a, Ymd) {

@@ -1,4 +1,3 @@
-// Scan Service Implementation
 #include "data/app/ScanService.hpp"
 #include "disk/Disk.hpp"
 #include "state/SharedData.hpp"
@@ -27,15 +26,15 @@ bool ScanService::run(ScanRequest &req) {
   CoverageCheck &res = r.coverage;
   const asset::Asset &asset = data_.asset;
 
-  // ========================================
+  // ==========================================================================
   // 配置 (先于任何盘操作)
-  // ========================================
+  // ==========================================================================
   const base::Ymd backtest_start = data_.cfg.start_date;
   assert(backtest_start && "回测起点未配置 (Config::Load 已校验)");
 
-  // ========================================
+  // ==========================================================================
   // 两源目录
-  // ========================================
+  // ==========================================================================
   const bool orders_exists = disk::exists(disk::Orders) &&
                              !fs::is_empty(disk::path(disk::Orders));
   const bool archive_exists = fs::exists(data_.cfg.archive_dir) &&
@@ -48,9 +47,9 @@ bool ScanService::run(ScanRequest &req) {
     return true;
   }
 
-  // ========================================
+  // ==========================================================================
   // 两源扫盘 (RescanStorage) 或沿用上次扫描的两源缓存 (RecomputeCoverage)
-  // ========================================
+  // ==========================================================================
   asset::Scan &s = r.scan.emplace();
   if (req.mode == ScanMode::RescanStorage) {
     base::exec::ForkJoin &io = base::exec::ensure(io_ex_, base::exec::fit(kScanThreads));
@@ -64,9 +63,9 @@ bool ScanService::run(ScanRequest &req) {
     s.catalog = asset.catalog();
   }
 
-  // ========================================
+  // ==========================================================================
   // 覆盖: 回测日历 + 覆盖统计
-  // ========================================
+  // ==========================================================================
   // 回测日历的 ground truth = 基本面交易日历 (DataHub 只在基本面交接 ok 后请求扫描)
   assert(!data_.asset_info.days.empty() && "基本面日历未就绪, 不应触发扫描");
   asset::Asset::compute_backtest_coverage(s, backtest_start, data_.asset_info);
@@ -76,9 +75,9 @@ bool ScanService::run(ScanRequest &req) {
   // 遍历, 摊在渲染帧上会直接卡住一次交互. 纯 CPU, 线程数取核数.
   asset.compute_coverage_statistics(s, data_.asset_info, base::exec::ensure(cpu_ex_, base::exec::hw()), *this);
 
-  // ========================================
+  // ==========================================================================
   // 结论: 两源概况 + 覆盖状态
-  // ========================================
+  // ==========================================================================
   res.orders.exists = s.orders.exists;
   res.orders.path = s.orders.path;
 

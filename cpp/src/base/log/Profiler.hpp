@@ -3,13 +3,13 @@
 #ifdef TRACY_ENABLE
 #include <Tracy.hpp>
 
-// ===== 区段标记 =====
+// ---- 区段标记 ----
 #define TRACE ZoneScoped
 #define TRACE_N(name) ZoneScopedN(name)
 #define TRACE_S(depth) ZoneScopedS(depth)
 #define TRACE_NS(name, depth) ZoneScopedNS(name, depth)
 
-// ===== 区段属性 =====
+// ---- 区段属性 ----
 #define TRACE_NAME(text, size) ZoneName(text, size)
 #define TRACE_NAME_S(text) ZoneName(text, strlen(text))
 #define TRACE_TEXT(text, size) ZoneText(text, size)
@@ -17,7 +17,7 @@
 #define TRACE_VALUE(value) ZoneValue(value)
 #define TRACE_COLOR(color) ZoneColor(color)
 
-// ===== 常用色 (0xRRGGBB) =====
+// ---- 常用色 (0xRRGGBB) ----
 namespace base {
 inline constexpr uint32_t kTraceRed = 0xFF0000;
 inline constexpr uint32_t kTraceGreen = 0x00FF00;
@@ -35,22 +35,22 @@ inline constexpr uint32_t kTraceBrown = 0xA52A2A;
 inline constexpr uint32_t kTraceLime = 0x32CD32;
 } // namespace base
 
-// ===== 帧与线程 =====
+// ---- 帧与线程 ----
 #define TRACE_FRAME FrameMark
 #define TRACE_FRAME_N(name) FrameMarkNamed(name)
 #define TRACE_THREAD(name) tracy::SetThreadName(name)
 
-// ===== 消息 =====
+// ---- 消息 ----
 #define TRACE_MESSAGE(text, size) TracyMessage(text, size)
 #define TRACE_MESSAGE_S(text) TracyMessageS(text, strlen(text))
 
-// ===== 内存 =====
+// ---- 内存 ----
 #define TRACE_ALLOC(ptr, size) TracyAlloc(ptr, size)
 #define TRACE_FREE(ptr) TracyFree(ptr)
 
-// ========================================================================
+// ============================================================================
 // 一、Zone Marking(作用域标记 - 核心功能)
-// ========================================================================
+// ============================================================================
 
 /**
  * TRACE - 匿名作用域 zone
@@ -120,9 +120,9 @@ inline constexpr uint32_t kTraceLime = 0x32CD32;
  * 适用: 顶层入口函数(如 worker 线程),需要完整调用栈分析
  */
 
-// ========================================================================
+// ============================================================================
 // 二、Zone Attributes(zone 属性 - 附加信息)
-// ========================================================================
+// ============================================================================
 // ⚠️ 必须写在 zone 作用域内部
 
 /**
@@ -171,9 +171,9 @@ inline constexpr uint32_t kTraceLime = 0x32CD32;
  *   TRACE_COLOR(0xFF0000);  // 红色(RGB)
  */
 
-// ========================================================================
+// ============================================================================
 // 三、Frame & Thread(时间轴结构)
-// ========================================================================
+// ============================================================================
 
 /**
  * TRACE_FRAME - 帧标记
@@ -210,9 +210,9 @@ inline constexpr uint32_t kTraceLime = 0x32CD32;
  * 强烈建议: 否则 Windows 下全是 Thread 1234
  */
 
-// ========================================================================
+// ============================================================================
 // 四、Messages(离散事件)
-// ========================================================================
+// ============================================================================
 
 /**
  * TRACE_MESSAGE / TRACE_MESSAGE_S - 即时消息
@@ -225,9 +225,9 @@ inline constexpr uint32_t kTraceLime = 0x32CD32;
  * 适用: 比 printf/log 更好(时间轴可见)
  */
 
-// ========================================================================
+// ============================================================================
 // 五、Memory(分配追踪)
-// ========================================================================
+// ============================================================================
 
 /**
  * TRACE_ALLOC / TRACE_FREE - 内存分配追踪
@@ -246,7 +246,7 @@ inline constexpr uint32_t kTraceLime = 0x32CD32;
 
 #else
 
-// ===== 未开剖析时全为空 =====
+// ---- 未开剖析时全为空 ----
 #define TRACE
 #define TRACE_N(name)
 #define TRACE_S(depth)

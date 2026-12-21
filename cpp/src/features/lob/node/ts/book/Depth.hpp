@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Depth - 盘口数据提取层: depth_buf 的 N 个价位 → 4 组 DepthPorts (当前簿), 供下游节点复用
-// =============================================================================
+// Depth — 盘口数据提取层: depth_buf 的 N 个价位 → 4 组 DepthPorts (当前簿), 供下游节点复用
 //   单位: 价格(元), 数量(股); 卖方数量存负值
 //   布局: depth_buf [0:N-1]=ask(N→1), [N:2N-1]=bid(1→N); 本类 bid_*[i]/ask_*[i] = 买/卖 i+1 价位
 //   符号钳制: 订单簿抵扣模型下 Level::net_qty 可能反号 (乱序/过度抵扣), 这里统一钳成 bid ≥ 0 / ask ≤ 0,
@@ -16,7 +12,7 @@
 //   只接 Fund.out(Fund.lim_up) / Fund.out(Fund.lim_dn) 两口: Fund 是日频节点, 盘前承接后即当日适用值 (9:15 起可读).
 //   单口引用也让 CMake 依赖表只记这两列.
 //   【fast-math 契约】不做 isnan; NaN 边界靠 "比较遇 NaN 恒 false" 透传 (与 Valuation 同约).
-// =============================================================================
+#pragma once
 
 #include "data/orders/Order.hpp"
 #include "features/schema/Input.hpp"

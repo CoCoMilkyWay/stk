@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Kline - 分钟 K 线: 开高低收 (元) (compute=onMinute; feature_list.md 1.1)
-// =============================================================================
+// Kline — 分钟 K 线: 开高低收 (元) (compute=onMinute; feature_list.md 1.1)
 //   透传 MinuteData 的分钟聚合 (Lob: ResamplerTick2Min 逐笔聚合; Bar: bar::Core 喂 bar1m), 走节点表统一写回.
 //   无成交分钟 O=H=L=C=日内最近成交价 (两档喂入端都携带); 日内尚无成交 (bar 价 0) → 前收 (Fund PIT, 除权后):
 //   K 线标准携带约定, 振幅 / 实体 = 0. 价类下游 (Valuation 等) 读本节点 close 口, 不直接读 MinuteData.
@@ -10,7 +6,7 @@
 //   两档共用节点类; 节点实例 / 落盘列见 {lob,bar}/node/ts/basic/Kline.hpp (Lob 列名 lob_*, 与 Bar 档的 bar1m K 线区分).
 //   KlineT<BinData> = 分钟箱 / 日 K 线 (compute=on<n>Min / onClose, 同一携带约定; 读 min<n>_data / day_data); Kline = 分钟版.
 //   AdjClose = 后复权收盘价 (本层 close × Fund adj_ratio; 不落盘, 只作 Bar 档 5 分钟箱 MovingAverage 的输入; 画图 / 涨跌停 / 估值仍用不复权价).
-// =============================================================================
+#pragma once
 
 #include "features/schema/Input.hpp"
 

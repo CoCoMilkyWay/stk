@@ -1,4 +1,3 @@
-// EncodeService Implementation
 #include "data/app/EncodeService.hpp"
 #include "base/log/Log.hpp"
 #include "base/os/Sys.hpp"

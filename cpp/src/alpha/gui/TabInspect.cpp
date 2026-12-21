@@ -1,4 +1,4 @@
-// Tab Inspect — 见头文件; 内部件见 inspect/Common.hpp
+// TabInspect — 内部件见 inspect/Common.hpp
 #include "alpha/gui/TabInspect.hpp"
 
 #include "alpha/gui/inspect/Common.hpp"
@@ -206,7 +206,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
       ui.cursor_day = res->scope.days;
     const int day = std::max(ui.cursor_day, 1) - 1; // 起点 (0) 也按首日排
     ui.by_day.update({g, day}, [&](DayDer &a) { derive_day(*res, day, a); });
-    const data::fundamental::PoolAxis &axis = res->read_scope.axis;
+    const data::fund::PoolAxis &axis = res->read_scope.axis;
     size_t sub = axis.sub_of(ui.asset_gid); // 未选 / 不在本池轴内 → 光标日 R 最高者 (光标日无池内资产 → 全区间有效刻最多者), 结果一到就有 K 线
     if (sub >= axis.size()) {
       const int pick = !ui.by_day.val.order.empty() ? ui.by_day.val.order.front() : ui.by_res.val.fallback;

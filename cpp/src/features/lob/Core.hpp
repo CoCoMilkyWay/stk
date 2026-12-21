@@ -31,7 +31,7 @@ class Core : public core::Ts<Core, Tier, DAG> {
   friend Base;
 
 public:
-  Core(const fund::Panel &fund, const data::fundamental::PoolAxis &axis, size_t sub)
+  Core(const fund::Panel &fund, const data::fund::PoolAxis &axis, size_t sub)
       : Base(fund, axis, sub), tick2min_(dag_.tick_data, dag_.minute_data) {
     dag_.tick_data.asset_id = static_cast<uint32_t>(sub);
   }
@@ -52,10 +52,10 @@ public:
   }
 
 private:
-  // ---------------------------------------------------------------- 档钩子 (core::Ts) ----
+  // ---- 档钩子 (core::Ts) ----
   core::ResamplerTick2Min &resampler() { return tick2min_; }
 
-  // ---------------------------------------------------------------- L_sec 每笔 ----
+  // ---- L_sec 每笔 ----
   // 与 core::Cs::run<LVL> 对仗: 本笔按触发域 onTaker|onMaker|onCancel → onTick → onDepth 进 DAG → 写 L_sec 行 + ts_valid.
   // L_1min 行走 core::Ts::close_minute (advance 内 roll 出 bar 后)
   template <size_t LVL>

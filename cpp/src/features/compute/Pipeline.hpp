@@ -68,8 +68,8 @@ using CoreOf = typename TierFeed<T>::Core;
 template <class T>
 struct TsRole {
   TierFeed<T> &feed;
-  const fund::Panel &fund;                 // Core 构造 (日频 PIT)
-  const data::fundamental::PoolAxis &axis; // Core 构造 (本库 A 轴 = 池面板轴)
+  const fund::Panel &fund;          // Core 构造 (日频 PIT)
+  const data::fund::PoolAxis &axis; // Core 构造 (本库 A 轴 = 池面板轴)
   TsSchedule &sched;
   std::vector<std::unique_ptr<CoreOf<T>>> &cores;
   const store::Snap *snap_in;                          // 全量 = nullptr

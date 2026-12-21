@@ -96,7 +96,7 @@ inline const TierOps &tier_ops(TierId t) {
 inline bool resumable(const store::Lib &lib) {
   if (!lib.ready())
     return false;
-  if (store::axis_lib(lib.id) != lib.id && !data::fundamental::axis_within(lib.axis, store::load_lib(store::axis_lib(lib.id)).axis))
+  if (store::axis_lib(lib.id) != lib.id && !data::fund::axis_within(lib.axis, store::load_lib(store::axis_lib(lib.id)).axis))
     return false;
   const disk::Key key = store::lib_key(lib.id);
   const store::SnapHeader h = store::Snap::head(store::lib_snap_file(lib.id));

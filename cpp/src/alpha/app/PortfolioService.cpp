@@ -1,4 +1,4 @@
-// PortfolioService — 见头文件. include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
+// PortfolioService — include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/app/PortfolioService.hpp"
 
 #include "alpha/cost/Model.hpp" // current_gen (因子账的内存留存键)

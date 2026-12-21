@@ -71,7 +71,7 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd
 
   // 全轴逐日成员 [date_i][global]: 根 (all 定轴库) = 当日活跃; 子池定轴库 = all 库选股表; 随轴库 = 同池定轴库 cs_valid; 上游轴外 = 不在池
   const std::optional<store::LibParent> parent = store::lib_parent(lib);
-  const size_t n = data::fundamental::asset_axis().size();
+  const size_t n = data::fund::asset_axis().size();
   std::vector<uint8_t> full;
   store::Lib up;
   if (!parent)
@@ -114,8 +114,8 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd
   }
   assert(!natural.empty() && "池在区间内为空");
 
-  p.axis_ = old.ready() ? old.axis : data::fundamental::pool_axis(natural);
-  assert((store::axis_lib(lib) == lib || data::fundamental::axis_within(p.axis_, up.axis)) && "随轴库轴须 ⊆ 同池定轴库清单轴 (续算: 定轴库换过轴就全量重算本库)");
+  p.axis_ = old.ready() ? old.axis : data::fund::pool_axis(natural);
+  assert((store::axis_lib(lib) == lib || data::fund::axis_within(p.axis_, up.axis)) && "随轴库轴须 ⊆ 同池定轴库清单轴 (续算: 定轴库换过轴就全量重算本库)");
   std::vector<uint32_t> out;
   for (const uint32_t g : natural)
     if (p.axis_.sub_of(g) == p.axis_.size())

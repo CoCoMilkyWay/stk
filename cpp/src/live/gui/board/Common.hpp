@@ -4,7 +4,7 @@
 
 #include "live/gui/TabBoard.hpp"
 
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "features/pool/Spec.hpp" // 池的显示名 (子池表的别名)
 #include "kit/chart/Palette.hpp"
 #include "kit/table/Sheet.hpp" // sheet_sort / sheet_order: 持仓表的表头排序
@@ -101,7 +101,7 @@ inline ImVec4 weight_col(const std::optional<double> &w, double top) {
   return ImLerp(lo, text(), f);
 }
 
-// ---------- 一帧的资金视图 ----------
+// ---- 一帧的资金视图 ----
 
 // 归属的一帧 (live::attrib::split: 账户 · 持仓现价与融资占比 · 各池 / 池外的未分配 · 锁仓 · 池外现金; 没读到快照 = 空的一帧) + 页面的派生:
 //   摊平的因子与各自的目标 (试算对得上即其目标, 否则理论) · 试算
@@ -200,7 +200,7 @@ inline std::string focus_name(const app::LiveHub &hub, TabBoardState &st) {
   return {};
 }
 
-// ---------- 仓位总览的小件 (选中 / 持仓表同用) ----------
+// ---- 仓位总览的小件 (选中 / 持仓表同用) ----
 
 // 实心小圆点 (行内, 占一个字高)
 inline void dot(const ImVec4 &c) {

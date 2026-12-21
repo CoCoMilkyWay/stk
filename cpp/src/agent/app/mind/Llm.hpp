@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // Llm — 左翼 · 大模型传输与异步对话管道 Chat (纯传输, 不知因子)
-// =============================================================================
 //   三后端由驱动表 kDrivers 分派, 同一签名 models(net, cancel) / send(link, opt, system, turns, fresh, on_delta, cancel):
 //     Zhipu   无状态: chat/completions 每次带 system + 全部 Turns 作 messages (只追加, 前缀命中平台缓存); stream=true, JSON 模式 + 思考
 //     Cursor  有状态: Cloud Agents API 一段对话一个无仓库 agent: 新开 = POST /v1/agents (prompt = system + flat(Turns)), 其后 POST /v1/agents/{id}/runs 只发本条;
@@ -14,7 +10,7 @@
 //   大脑两形, 接口逐字同形 (send(ChatReq) / poll → Tick / busy / cancel), 会话只在发出时按大脑选其一:
 //     Chat   内置大模型: Async<ChatReq, ChatStep, Reply, ChatStream> (活面 = 流面, live 看在收的流), 与右翼 Lab (活面 = 进度面) 同构
 //     Inbox  外部 agent (经 MCP, agent/app/mind/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End
-// =============================================================================
+#pragma once
 
 #include "agent/app/Async.hpp"
 #include "agent/app/Config.hpp"

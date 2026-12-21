@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Realized - 已实现测度族的秒级降频 (compute=onTaker, flush=onMinute; feature_list.md 1.0)
-// =============================================================================
+// Realized — 已实现测度族的秒级降频 (compute=onTaker, flush=onMinute; feature_list.md 1.0)
 //   Δ 网格 (3s / 15s) 上按"前一笔价" (previous-tick) 采样成交价, 格收益 r_c = 1e4·ln(P_c / P_{c-1}) (基点);
 //   无成交的格收益 = 0 (固定网格口径, 零收益进和式, 也打断 BPV/TPV 滞后链). 网格与分钟边界对齐 (60 | Δ).
 //   分钟内可加统计量 (日级 = 因子层按行求和, 精确). 每个 Δ 同一口序 (RetMoments 7 口 + 网格独有 4 口):
@@ -15,7 +11,7 @@
 //   均价 (vwap / twap) 在 Flow; 盘口更新中间价的同族幂和在 RealizedMid.
 //   fp16 落盘: 幂和用 Log Tf (基点量纲下 Σr² ~ 1e2..1e6), 极值 / 路径长 原值.
 //   跨分钟状态: 网格 (p_prev / 滞后链 / last_cell); 无成交分钟照常 flush = 整分钟零收益格 (幂和 0, 极值 0, 滞后链置零).
-// =============================================================================
+#pragma once
 
 #include "features/node/stat/RetMoments.hpp"
 #include "features/schema/Input.hpp"

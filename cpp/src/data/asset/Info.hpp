@@ -1,6 +1,6 @@
-// Asset Information - 全市场个股基本面快照 (BigQuant + Tushare) + 交易日历
+// Info — 全市场个股基本面快照 (BigQuant + Tushare) + 交易日历
 // 由 asset::Info::build 从 output/data/fundamental/ parquet 构建 (Sync 每轮同步之后).
-// 个股一律按全局 id (A 轴下标, data/fundamental/Axis.hpp) 稠密存: 一对一 = vector, 一对多 = Csr.
+// 个股一律按全局 id (A 轴下标, data/fund/Axis.hpp) 稠密存: 一对一 = vector, 一对多 = Csr.
 // 一律原生类型: 日期 Ymd (0 = 无), 数值 float (NaN = 无效); 格式化只在 UI.
 #pragma once
 
@@ -19,7 +19,7 @@
 namespace base {
 struct Progress;
 }
-namespace data::fundamental {
+namespace data::fund {
 struct Round;
 }
 namespace data::asset {
@@ -52,7 +52,7 @@ struct StockInfo {
   float pb_mrq = kNaN;
   float ps_ttm = kNaN;
   float pcf_ttm = kNaN;
-  float dy1y = kNaN; // 1 = 分红 TTM (data::fundamental::div_ttm) / mcap; 3 / 5 = 最新年报年度起近 3 / 5 个会计年度分红总额年均 / mcap (上市不足档长的按上市起的会计年度数)
+  float dy1y = kNaN; // 1 = 分红 TTM (data::fund::div_ttm) / mcap; 3 / 5 = 最新年报年度起近 3 / 5 个会计年度分红总额年均 / mcap (上市不足档长的按上市起的会计年度数)
   float dy3y = kNaN;
   float dy5y = kNaN;
 };
@@ -93,7 +93,7 @@ struct Info {
 
   // 本地 parquet → 全部字段 (实现 data/asset/Info.cpp). 返回 false = 本地数据缺失 (首跑需先联网同步).
   // 进度: p.begin(Running, 分片数) + 逐分片计步; stage(说明) = 阶段切换
-  bool build(const data::fundamental::Round &r, base::Progress &p, const std::function<void(std::string)> &stage);
+  bool build(const data::fund::Round &r, base::Progress &p, const std::function<void(std::string)> &stage);
 };
 
 } // namespace data::asset

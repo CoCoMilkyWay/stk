@@ -1,4 +1,3 @@
-// Tab Operators — 见头文件
 #include "alpha/gui/TabOperators.hpp"
 #include "base/text/Format.hpp"
 #include "disk/Json.hpp"          // sig4 / json_*: 算子表快照的写 ⇄ 宽松读

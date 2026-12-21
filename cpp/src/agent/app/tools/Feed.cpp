@@ -1,4 +1,3 @@
-// Feed — 见头文件
 #include "agent/app/tools/Feed.hpp"
 
 #include "base/Date.hpp"

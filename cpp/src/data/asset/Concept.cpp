@@ -2,8 +2,8 @@
 
 #include "base/file/Parquet.hpp"
 #include "base/thread/Epoch.hpp"
-#include "data/fundamental/Axis.hpp"
-#include "data/fundamental/Store.hpp"
+#include "data/fund/Axis.hpp"
+#include "data/fund/Store.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -42,13 +42,13 @@ bool concept_theme(std::string_view name) {
 const ConceptTable &concepts() {
   static const auto load = [] {
     ConceptTable o;
-    data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+    data::fund::AssetAxis &ax = data::fund::asset_axis();
     const std::size_t G = ax.size();
     std::vector<std::vector<std::uint16_t>> by(G);
-    o.hash = data::fundamental::kAxisChain0;
-    const data::fundamental::Catalog cat;
-    const data::fundamental::Shard *sh = cat.find("concept", 0);
-    if (const std::shared_ptr<arrow::Table> t = sh ? data::fundamental::read(*sh) : nullptr; t && t->num_rows() > 0) { // 读不回 (已删) = 无概念快照
+    o.hash = data::fund::kAxisChain0;
+    const data::fund::Catalog cat;
+    const data::fund::Shard *sh = cat.find("concept", 0);
+    if (const std::shared_ptr<arrow::Table> t = sh ? data::fund::read(*sh) : nullptr; t && t->num_rows() > 0) { // 读不回 (已删) = 无概念快照
       const base::parquet::TableView v(t);
       o.date = v.col("trade_date").yyyymmdd(0);
       assert(o.date > 0 && "concept: trade_date 非法");
@@ -63,15 +63,15 @@ const ConceptTable &concepts() {
           assert(k < UINT16_MAX && (k == 0 || o.code.back() < bcode));
           o.code.emplace_back(bcode);
           o.name.emplace_back(bname);
-          o.hash = data::fundamental::axis_chain(o.hash, bcode);
-          std::uint64_t s = data::fundamental::axis_chain(data::fundamental::kAxisChain0, bcode);
+          o.hash = data::fund::axis_chain(o.hash, bcode);
+          std::uint64_t s = data::fund::axis_chain(data::fund::kAxisChain0, bcode);
           for (std::int64_t r = i; r < j; ++r) {
             const std::string_view sym = c_sym.str(r);
             assert(r == i || c_sym.str(r - 1) < sym);
             if (const std::size_t g = ax.find(std::string(sym)); g < G) {
               by[g].push_back(static_cast<std::uint16_t>(k));
-              o.hash = data::fundamental::axis_chain(o.hash, std::to_string(g));
-              s = data::fundamental::axis_chain(s, std::to_string(g));
+              o.hash = data::fund::axis_chain(o.hash, std::to_string(g));
+              s = data::fund::axis_chain(s, std::to_string(g));
             }
           }
           o.sig.push_back(s);

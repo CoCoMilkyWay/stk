@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// LabelBar - 价格收益标签 (分钟 VWAP 口径; 全部因子层的标签都在这里, 冲击由成本模型 alpha/cost/Model.hpp 在消费端现算)
-// =============================================================================
+// LabelBar — 价格收益标签 (分钟 VWAP 口径; 全部因子层的标签都在这里, 冲击由成本模型 alpha/cost/Model.hpp 在消费端现算)
 //   标签 (持有期表见 rule/Label.hpp) = 纯价格收益, 不含冲击与税佣, 全仓只做多: (exit − entry) / entry
 //     lb_<h>      做多收益: exit = 名义平仓价点, 卖不出 (封跌停) / 停牌则顺延 (LabelHold【平仓顺延】)
 //     lb_nom_<h>  名义收益 (只偏移型: 分钟型 / T+N 同刻): exit = 名义平仓价点本身, 不顺延 —— 下一批交接续持时的估值 (Stat【仓位感知】)
@@ -27,7 +23,7 @@
 //   minute_closed(t_min, writer)   有成交的分钟 (onMinute 之后) 一调: 截开盘价点, 连续竞价分钟的 VWAP 价点填给之前悬着的行 = 这些行的 entry.
 //   day_begin / day_end         日历: 日期轴每一日各调一次 (无数据日也调, 由 core::Ts 保证).
 //   finish_all                  回测区间末: 悬挂日全部按最近一次收盘价结清, 全部释放.
-// =============================================================================
+#pragma once
 
 #include "features/node/label/LabelHold.hpp"
 #include "features/schema/Input.hpp"

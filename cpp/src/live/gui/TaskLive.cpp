@@ -1,4 +1,4 @@
-// Task Live - 实盘: 券商客户端的持仓、下单与一键调仓 (中枢 LiveHub 券商无关; 客户端适配在 live/client/<客户端>/, 登记在 live/client/Clients.hpp)
+// TaskLive — 实盘: 券商客户端的持仓、下单与一键调仓 (中枢 LiveHub 券商无关; 客户端适配在 live/client/<客户端>/, 登记在 live/client/Clients.hpp)
 //   未连接: 两页同一个连接面板 (客户端适配表一行一个按钮)
 //   Board: 持仓 · 调仓一页 (仓位总览 / 控件分组 / 持仓表行内闪电下单与卖出滑杆 / 日志) + 右栏选中行的行情图
 //     (Market 的个股面板, 与 Database / Market 共用 app::MarketHub)

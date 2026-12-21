@@ -13,7 +13,7 @@
 #include <vector>
 
 // ============================================================================
-// parquet 读写 (纯 IO, 不含任何数据集布局; 基本面布局见 data/fundamental/Store.hpp).
+// parquet 读写 (纯 IO, 不含任何数据集布局; 基本面布局见 data/fund/Store.hpp).
 //
 // 读: read_table → arrow::Table (CombineChunks 后单 chunk, 行级随机访问).
 //     columns 非空 = 只解这几列. 宽表全列解是纯浪费 —— financial_ttm_shift

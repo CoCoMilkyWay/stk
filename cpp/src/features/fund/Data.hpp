@@ -8,9 +8,9 @@
 #include "base/Date.hpp"
 #include "base/file/Parquet.hpp"
 #include "base/thread/Exec.hpp"
-#include "data/fundamental/Axis.hpp"
-#include "data/fundamental/Derive.hpp"
-#include "data/fundamental/Scan.hpp"
+#include "data/fund/Axis.hpp"
+#include "data/fund/Derive.hpp"
+#include "data/fund/Scan.hpp"
 #include "features/node/fund/Fund.hpp" // node::Fund::Out 输出行布局
 #include "features/schema/Input.hpp"
 #include "math/Lsq.hpp"
@@ -49,12 +49,12 @@ namespace lsq = math::lsq;
 using base::month_of;
 using base::year_of;
 using base::Ymd;
-using data::fundamental::Announces;
-using data::fundamental::Append;
-using data::fundamental::Part;
-using data::fundamental::report_period;
-using data::fundamental::Rows;
-using data::fundamental::Sink;
+using data::fund::Announces;
+using data::fund::Append;
+using data::fund::Part;
+using data::fund::report_period;
+using data::fund::Rows;
+using data::fund::Sink;
 
 constexpr float kNaNF = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInfF = std::numeric_limits<float>::infinity();
@@ -740,7 +740,7 @@ namespace detail {
 // 是双射) ⇒ 分片写集不相交, 免锁 (Sink). add 登记, Scan::run 之后 finish 做 ffill.
 struct GridScan {
   std::vector<Part<Sink>> parts; // 与 grid_tables() 同序; 登记前定长 (Scan 持其地址)
-  void add(data::fundamental::Scan &scan, Data &D);
+  void add(data::fund::Scan &scan, Data &D);
   void finish(base::exec::ForkJoin &pool, Data &D) const;
 };
 
@@ -761,12 +761,12 @@ struct EventScan {
   Part<Hits<LhbEv>> lhb;
   Part<Hits<ExpressEv>> express;
   Part<Hits<AllotEv>> allot;
-  void add(data::fundamental::Scan &scan, const Axes &axes);
+  void add(data::fund::Scan &scan, const Axes &axes);
   Events finish(base::exec::ForkJoin &pool, int n_a) &&;
 };
 
 // 实盘面板: 盘前表本地末日之后的格承接前一行 (见 Panel::build_live)
-void fill_live(base::exec::ForkJoin &pool, const data::fundamental::Catalog &cat, Data &D);
+void fill_live(base::exec::ForkJoin &pool, const data::fund::Catalog &cat, Data &D);
 // 派生 (须在切片前, 先 hist 后 market): 资产态 + 估值史 (Hist.cpp) → 行情派生 (Market.cpp)
 void build_hist(base::exec::ForkJoin &pool, Data &D, int g0);
 void build_market(base::exec::ForkJoin &pool, Data &D, int g0);

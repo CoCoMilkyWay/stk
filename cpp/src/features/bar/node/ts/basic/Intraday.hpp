@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Intraday - 日内位置与短窗收益 (compute=onMinute; Bar 档 bar1m, 日内节点)
-// =============================================================================
+// Intraday — 日内位置与短窗收益 (compute=onMinute; Bar 档 bar1m, 日内节点)
 //   P_t = Kline close (携带约定: 日内尚无成交 = 前收); O = 当日首个有成交分钟的开盘价; H / L = 当日至本分钟有成交分钟的最高 / 最低价:
 //     ret_lag{k}     = P_t / P_{t−k} − 1, k ∈ {5, 15, 30} 分钟 (L_1min 行; t − k 落到日前 → 基准 = 前收, 与 Kline 携带约定一致)
 //     ret_open       = P_t / O − 1
@@ -11,7 +7,7 @@
 //     rebound_intra  = P_t / L − 1
 //     pullback_intra = P_t / H − 1
 //   当日首笔成交前 O / H / L 无定义 → 后五列 NaN; 前收 PIT 缺失 (上市前) → NaN 经算术透传.
-// =============================================================================
+#pragma once
 
 #include "base/container/Ring.hpp"
 #include "features/schema/Input.hpp"

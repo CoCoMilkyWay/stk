@@ -1,4 +1,4 @@
-// Tab Sync - 数据源 (BigQuant / Tushare / 新浪) 状态、同步与远端核对面板
+// TabSync — 数据源 (BigQuant / Tushare / 新浪) 状态、同步与远端核对面板
 #pragma once
 
 #include "market/quote/Quote.hpp"

@@ -1,6 +1,6 @@
 #include "features/pool/Select.hpp"
 
-#include "data/fundamental/Derive.hpp"
+#include "data/fund/Derive.hpp"
 #include "factor/stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
 #include "math/Ord.hpp"
 #include "math/Rank.hpp"
@@ -116,7 +116,7 @@ void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre
     const size_t i = r * A + a;
     const float price = v(kColClose), sh = v(kColShares), mc = price > 0.0f && sh > 0.0f ? price * sh : 0.0f, ind = v(kColInd);
     t.mcap[i] = mc;
-    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(data::fundamental::kSw2021L1Count) ? static_cast<uint8_t>(std::lround(ind)) : 0;
+    t.ind[i] = ind >= 1.0f && ind < static_cast<float>(data::fund::kSw2021L1Count) ? static_cast<uint8_t>(std::lround(ind)) : 0;
     pre[a] = v(kColPre) > 0.0f ? v(kColPre) : 0.0f;
     const bool gate = metacol::data_valid(v(kColTs)) && metacol::data_valid(v(kColCs));
     factor::stat::LabelPlanes &l = t.t1;

@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // Stat 评估算子的 GPU 后端 (CUDA, sm_75 / RTX 2060 6GB / 336 GB·s⁻¹; nvcc)
-// =============================================================================
 //   语义契约见 factor/stat/Contract.hpp, 行核见 stat/Dev.cuh (rank_rows / quant_rows / row_stat). 本文件与 stat/Cpu.hpp 完全独立,
 //   流程同名同参序 (出口逐日 Sum[C][H][D]; 三级 = 宿主 Fold stat_of 按日序 merge, 与 CPU 同序). 唯一的累加核:
 //     stat_days  grid (⌈C · NB / kWarps⌉, H) × kWB, 一 warp 一 (候选, 整日段, 持有期): 段内逐行 row_stat → 当日 Sum (lane 0 攒头, lane q 攒组 q,
@@ -10,7 +6,7 @@
 //                标签行一次进 L1 共用). C = 1 另可落一级 rows[h][t]. 日内行序累加, 与 CPU 求和序同
 //   换手在宿主算 (成本平面上显存装不下), 回传已定向的 rx 即可 (stat/Book.hpp book_rows).
 //   【禁用】--use_fast_math.
-// =============================================================================
+#pragma once
 
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Dev.cuh"

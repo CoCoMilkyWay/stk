@@ -37,7 +37,7 @@ struct Sec {
   rule::Exch exch = rule::kExchSz;
 };
 
-// ---------- 读: Snapshot 五样 ----------
+// ---- 读: Snapshot 五样 ----
 
 // 一只持仓 (券商口径); financed 精简视图没有
 struct Position : Sec {
@@ -126,7 +126,7 @@ std::vector<const Sec *> held(const Snapshot &s);
 // 已清仓仍负债: 融资负债里本只已无持仓 (余额 0) 的, 负债金额升序 (现金还款按此序还)
 std::vector<const Debt *> orphans(const Snapshot &s);
 
-// ---------- 拉: 两融条款 / 账本 ----------
+// ---- 拉: 两融条款 / 账本 ----
 
 // 两融条款 (一只)
 struct Term : Sec {
@@ -158,7 +158,7 @@ struct Ledger {
   std::vector<Deal> deals;
 };
 
-// ---------- 写: 下单 / 现金还款 (请求 → 回报) ----------
+// ---- 写: 下单 / 现金还款 (请求 → 回报) ----
 
 enum class Credit : uint8_t { Plain,    // 普通 (担保品买卖)
                               Margin }; // 融资买入
@@ -194,7 +194,7 @@ struct Repaid : Sec {
   std::string msg;
 };
 
-// ---------- 接口 ----------
+// ---- 接口 ----
 
 // 客户端适配 (见文件头); 同步, 自身线程安全; 外部失败 → Fail
 class Driver {

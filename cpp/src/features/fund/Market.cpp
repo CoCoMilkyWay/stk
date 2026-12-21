@@ -54,12 +54,12 @@ constexpr int kTrendH = 20;
 constexpr int kTrendMean = 250, kTrendMeanMin = 120;
 constexpr double kTrendRidge = 1e-4; // 相对岭: 协方差对角 × (1 + λ)
 constexpr int kMonth = 21, kCmraMonths = 12;
-constexpr int kResK = 5;                                                   // resvol 暂存项: dastd | cmra | hsigma (= ivol) | beta | log 市值 (非样本格全 NaN)
-constexpr int kResMean = 250;                                              // 相关阵平滑窗
-constexpr double kResClip = 3.0;                                           // z 截尾
-constexpr int kCsMinN = 200;                                               // 截面最少只数 (trend / resvol)
-constexpr int kMarketBlocks = 16;                                          // 截面累加的固定资产块数
-constexpr int kInds = static_cast<int>(data::fundamental::kSw2021L1Count); // 日收益截面的槽: 0 = 全市场 (活跃成员行业皆已知, 行业 0 空出给市场), 1.. = 申万一级
+constexpr int kResK = 5;                                            // resvol 暂存项: dastd | cmra | hsigma (= ivol) | beta | log 市值 (非样本格全 NaN)
+constexpr int kResMean = 250;                                       // 相关阵平滑窗
+constexpr double kResClip = 3.0;                                    // z 截尾
+constexpr int kCsMinN = 200;                                        // 截面最少只数 (trend / resvol)
+constexpr int kMarketBlocks = 16;                                   // 截面累加的固定资产块数
+constexpr int kInds = static_cast<int>(data::fund::kSw2021L1Count); // 日收益截面的槽: 0 = 全市场 (活跃成员行业皆已知, 行业 0 空出给市场), 1.. = 申万一级
 
 // 扩张窗内按比例缩的量 k · w / W: 下取整 (跳过段) / 上取整 (短窗 / 最少样本)
 constexpr int scale_dn(int k, int w, int W) { return k * w / W; }

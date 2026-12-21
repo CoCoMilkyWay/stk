@@ -1,15 +1,11 @@
-#pragma once
-
-// =============================================================================
 // 因子 DAG 的 GPU evaluator (宿主侧, 不含 CUDA 头): 中间量常驻显存, 按 Dag 槽计划复用设备平面
-// =============================================================================
 //   DevPool  会话内按 n_slots 预分配的设备平面 (跨因子复用; 只增不减, 会话关闭前 release)
 //   run_node 一个算子节点: 融合节点 (fu.n > 0) → run_fused, 其余 → run_dev (CS 收 cs_gate, TS 不收; TS 按 Dag::step 上相位交错的视图); 不认具体算子
 //   walk     顺序走 Dag, 逐节点回调 visit (口径同 eval/Cpu.hpp walk); 输入 = 已 upload 的设备平面 (按 Dag::features 下标); seg = 段长
 //   eval     walk 到底, 返回根平面 (设备侧, 交给 gpu::stat_eval / download)
 //   cs_gate  截面池掩码 (cs_valid 的设备平面, 只用 m; 语义见 eval/Cpu.hpp 文件头) 原样递给 CS 节点的算子; 含 CS 节点时必填
 //   kernel_ms 累加各算子纯 kernel 时间
-// =============================================================================
+#pragma once
 
 #include "factor/eval/GpuRun.hpp"
 #include "factor/expr/Dag.hpp"

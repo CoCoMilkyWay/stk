@@ -1,6 +1,6 @@
 #include "live/app/AccountHub.hpp"
 
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "live/pull/Flows.hpp" // flows::generation (账本代)
 #include "state/SharedData.hpp"
 
@@ -59,7 +59,7 @@ std::string note_of(const market::quote::Series &se, const market::quote::Equity
 // 快照里库轴外持仓 (ETF / LOF) 的券商现价, 记于今日
 nav::Spot spot_of(const live::Snapshot &s) {
   nav::Spot o{.date = base::today_ymd()};
-  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &ax = data::fund::asset_axis();
   for (const live::Position &p : s.positions.list)
     if (ax.find(code_ex(p.code, p.exch)) >= ax.size())
       o.price[p.code] = p.price;
@@ -69,7 +69,7 @@ nav::Spot spot_of(const live::Snapshot &s) {
 // 合并的条款 t 里融资标的的全局 id (升序; 资产轴外的不取)
 std::shared_ptr<const std::vector<uint32_t>> fin_of(const live::Terms &t) {
   auto o = std::make_shared<std::vector<uint32_t>>();
-  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &ax = data::fund::asset_axis();
   for (const live::Term &x : t.list)
     if (const size_t id = ax.find(code_ex(x.code, x.exch)); x.financeable && id < ax.size())
       o->push_back(static_cast<uint32_t>(id));

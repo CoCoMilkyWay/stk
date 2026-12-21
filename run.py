@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from py.run import build, modes
+from py.run import build, launch
 
 # ============================================================================
 # Configuration
@@ -113,7 +113,7 @@ def _cleanup_processes():
 
 
 def main():
-    assert MODE in modes.MODES, MODE
+    assert MODE in launch.MODES, MODE
     assert BUILD or BINARY.is_file(), f"binary not found: {BINARY}"
     os.chdir(REPO_ROOT)
     fetch = _start_fetch()
@@ -140,7 +140,7 @@ def main():
         build.build(PROJECT_DIR, MODE, ENABLE_CUDA)
 
     print("\nRunning...")
-    sys.exit(modes.launch(MODE, BINARY, BUILD_DIR))
+    sys.exit(launch.launch(MODE, BINARY, BUILD_DIR))
 
 
 if __name__ == "__main__":

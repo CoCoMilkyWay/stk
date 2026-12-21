@@ -8,7 +8,7 @@
 //   资产一律全局 id (成员表 / 源 / 漂移比同一下标): 库源逐库轴行给其全局 id, 补段源稠密在资产轴上.
 #pragma once
 
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "features/store/Reader.hpp"
 #include "market/quote/Quote.hpp"
 #include "market/quote/lib/Fold.hpp"
@@ -25,11 +25,11 @@ namespace features::bar {
 struct Bar1m;
 struct Bar1mDay;
 } // namespace features::bar
-namespace data::fundamental {
+namespace data::fund {
 class Ids;
 class Scratch;
 struct Shard;
-} // namespace data::fundamental
+} // namespace data::fund
 
 namespace market::quote {
 
@@ -61,7 +61,7 @@ private:
 // 基本面源 (补段两类同一读法): 日根 = bar1d 行 (ref = pre_close), 分钟根 = bar1m 行按 row_slot 并根; 基本面段末日 = asset::Info::quote_end
 inline constexpr const char *kBar1d = "cn_stock_real_bar1d";
 // bar1d 一张月分片逐行 f(id, 日根): ref = pre_close; 无成交的行照给 (traded 判)
-void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &sh, const data::fundamental::Ids &ids,
+void each_daily(data::fund::Scratch &xs, const data::fund::Shard &sh, const data::fund::Ids &ids,
                 const std::function<void(uint32_t, const Candle &)> &f);
 // bar1m 一只一日 (Bar1mDay::asset; nullptr = 无 bar) → 分钟根: 无成交的行不收
 void bars_of(const features::bar::Bar1m *m, Bars &b);
@@ -71,7 +71,7 @@ void bars_of(const features::bar::Bar1m *m, Bars &b);
 // all.bar 库源 (行 = 库轴): 基准 = 前一行 prev 的 pre_close, 日根 = 当日行 cur, 分钟根 = mc 的 L_1min (经 mb 按组读)
 struct LibDay {
   base::Ymd date;
-  const data::fundamental::PoolAxis &axis;
+  const data::fund::PoolAxis &axis;
   const Row &prev, &cur;
   const features::store::Reader::DayColumns &mc;
   MinuteBlock &mb;

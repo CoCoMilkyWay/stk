@@ -1,7 +1,7 @@
 #include "features/bar/Bar1mDay.hpp"
 
 #include "base/file/Parquet.hpp"
-#include "data/fundamental/Scan.hpp"
+#include "data/fund/Scan.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -52,25 +52,25 @@ void Bar1mDay::put(size_t a, size_t m, Bar1m b) {
   rows[a * kTradeMinutesPerDay + m] = b;
 }
 
-void Bar1mDay::load(const data::fundamental::Catalog &cat, const data::fundamental::Ids &ids, data::fundamental::Scratch &x, base::Ymd d) {
-  static const data::fundamental::Spec &kSpec = data::fundamental::spec("bar1m");
+void Bar1mDay::load(const data::fund::Catalog &cat, const data::fund::Ids &ids, data::fund::Scratch &x, base::Ymd d) {
+  static const data::fund::Spec &kSpec = data::fund::spec("bar1m");
   static const std::vector<std::string> kCols = {"open", "high", "low", "close", "volume", "amount"};
   reset(d, ids.size());
 
-  [[maybe_unused]] const bool present = data::fundamental::daily(cat, ids, kSpec, d, kCols, x, [&](const data::fundamental::Rows &r) {
+  [[maybe_unused]] const bool present = data::fund::daily(cat, ids, kSpec, d, kCols, x, [&](const data::fund::Rows &r) {
     const base::parquet::Col c_date = r.col("date"), c_open = r.col("open"), c_high = r.col("high"), c_low = r.col("low"),
                              c_close = r.col("close"), c_volume = r.col("volume"), c_amount = r.col("amount");
     std::int64_t hit = 0;
     r.each([&](std::int64_t i, std::uint32_t id, base::Ymd day) {
-      const data::fundamental::At at{.d = d, .code = ids.code(id)};
-      data::fundamental::expect(day == d, kSpec, at, "分片内日期与文件名不符");
+      const data::fund::At at{.d = d, .code = ids.code(id)};
+      data::fund::expect(day == d, kSpec, at, "分片内日期与文件名不符");
       const float volume = c_volume.f32(i);
-      data::fundamental::expect(volume >= 0.0f && volume <= static_cast<float>(std::numeric_limits<uint32_t>::max()), kSpec, at, "volume 越界");
+      data::fund::expect(volume >= 0.0f && volume <= static_cast<float>(std::numeric_limits<uint32_t>::max()), kSpec, at, "volume 越界");
       const size_t m = stamp_row(c_date.minute_of_day(i));
-      data::fundamental::expect(m < kTradeMinutesPerDay, kSpec, at, "时间戳不在交易时段");
+      data::fund::expect(m < kTradeMinutesPerDay, kSpec, at, "时间戳不在交易时段");
       const Bar1m b{c_open.f32(i), c_high.f32(i), c_low.f32(i), c_close.f32(i), c_amount.f32(i), static_cast<uint32_t>(volume)};
       if (b.volume > 0 && b.close > 0.0f)
-        data::fundamental::expect(b.open > 0.0f && b.low > 0.0f && b.high >= b.low, kSpec, at, "有成交 bar 的 open / low 须 > 0 且 high ≥ low");
+        data::fund::expect(b.open > 0.0f && b.low > 0.0f && b.high >= b.low, kSpec, at, "有成交 bar 的 open / low 须 > 0 且 high ≥ low");
       put(id, m, b);
       ++hit;
     });

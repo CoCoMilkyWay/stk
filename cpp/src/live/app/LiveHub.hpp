@@ -312,7 +312,7 @@ public:
   LiveHub(const LiveHub &) = delete;
   LiveHub &operator=(const LiveHub &) = delete;
 
-  // ---------- 以下皆 GUI 线程 ----------
+  // ---- 以下皆 GUI 线程 ----
   bool connected() const { return client_ != nullptr; }
   void connect(size_t client); // 按 live::clients() 的下标建 broker
   const live::Client &client() const;

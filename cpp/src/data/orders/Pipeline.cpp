@@ -6,7 +6,7 @@
 #include "base/log/Profiler.hpp"
 #include "base/os/Affinity.hpp"
 #include "data/archive/Archive.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "data/orders/Day.hpp"
 #include "data/orders/Encoder.hpp"
 #include "data/orders/Frame.hpp"
@@ -174,7 +174,7 @@ bool day_file_fresh(const std::string &archive_path, base::Ymd date) {
 // 每次重走三万条目的包头), 列举拿到的就是当天真实资产集, 再按 A 轴过滤掉
 // ETF/基金 (轴只含股票).
 std::unordered_map<size_t, EncodeTask> group_by_asset(const std::vector<data::archive::ArchiveEntry> &entries,
-                                                      const MemberFiles &files, const data::fundamental::AssetAxis &axis, base::Ymd date) {
+                                                      const MemberFiles &files, const data::fund::AssetAxis &axis, base::Ymd date) {
   std::unordered_map<size_t, EncodeTask> by_asset;
   for (const auto &entry : entries) {
     // "20260803/000001.SZ/逐笔委托.csv" → code_ex, filename
@@ -231,10 +231,10 @@ std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, con
     return nullptr;
   }
 
-  // ------------------------------------------------------------------
+  // --------------------------------------------------------------------------
   // 列举 — 当日包里"实际有哪些资产、每个文件多大". 尺寸在这一步就要
   // 拿到 —— worker 靠它在 unrar p 的输出流上切分边界.
-  // ------------------------------------------------------------------
+  // --------------------------------------------------------------------------
   std::vector<data::archive::ArchiveEntry> entries;
   const data::archive::ArchiveListStatus list_status = data::archive::list_archive(archive_path, kArchiveTool, entries);
 
@@ -253,7 +253,7 @@ std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, con
   if (list_status == data::archive::ArchiveListStatus::Missing)
     return nullptr;
 
-  const std::unordered_map<size_t, EncodeTask> by_asset = group_by_asset(entries, files, data::fundamental::asset_axis(), date);
+  const std::unordered_map<size_t, EncodeTask> by_asset = group_by_asset(entries, files, data::fund::asset_axis(), date);
 
   // 断点续跑: 旧日文件 (新鲜的话) 里已有结局的资产不重编 —— 帧或墓碑原样
   // 搬进新日文件.
@@ -324,11 +324,11 @@ std::shared_ptr<DayJob> plan_day(const EncodeArgs &args, EncodeStats &stats, con
 void encode_producer(const EncodeArgs &args, BatchQueue &queue, EncodeStats &stats) {
   TRACE_NS("EncodeProducer", 5);
 
-  assert(args.asset.items.size() == data::fundamental::asset_axis().size() &&
+  assert(args.asset.items.size() == data::fund::asset_axis().size() &&
          "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
   // 空轴下每一天都会退化成"零分母" (包里认不出任何资产), 编出来的只有一堆
   // 空账目 — 与其跑完再排查, 不如开跑前就断在这里
-  assert(!data::fundamental::asset_axis().empty() && "A 轴为空 (基本面未就绪?), 编码无从进行");
+  assert(!data::fund::asset_axis().empty() && "A 轴为空 (基本面未就绪?), 编码无从进行");
   const MemberFiles files = member_files(args.archive);
   const size_t workers = static_cast<size_t>(args.workers);
 

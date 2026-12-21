@@ -35,7 +35,7 @@ std::pair<int, int> center(const Item &it); // 项的中心点 (向下取整)
 // 启动时与客户端重启后各一次
 void attach();
 
-// ---------- 窗口 ----------
+// ---- 窗口 ----
 
 std::vector<Node> enum_(const Hwnd &target = ""); // 只展开一层; 空 = 本进程全部顶层窗口
 std::vector<Node> tree(const Hwnd &target = "");  // 递归展开; 空 = 本进程全部
@@ -48,14 +48,14 @@ Tops tops(); // 可见顶层窗口
 long disables(const Hwnd &h);
 int64_t treegen(); // 窗口树代数: 本进程窗口有建 / 毁 / 显隐 / 挪动 / 改标题即 +1
 
-// ---------- 绘制与控件 ----------
+// ---- 绘制与控件 ----
 
 std::vector<Layer> gdidump(const Hwnd &target = ""); // 绘制层 (空 = 全部窗口)
 Layer detail(const Hwnd &h, double timeout = 5);     // 标准控件的子项 (列表行 / 格、表头、树项、菜单项、勾选态)
 // 列表 / 树 h 自顶逐页往下: 每页的子项 (detail) 交 fn, fn 回 true 即停在这页 (项的坐标此刻有效) → true; 翻到与上页相同即到底 → false
 bool pages(const Hwnd &h, const std::function<bool(const Layer &)> &fn);
 
-// ---------- 消息与输入 ----------
+// ---- 消息与输入 ----
 
 void post(const Hwnd &h, unsigned msg, long wp, const std::string &lp = "0");
 long send(const Hwnd &h, unsigned msg, long wp, long lp); // → 返回值
@@ -69,7 +69,7 @@ void mouse(const char *kind, int x, int y, unsigned mk = 0, int delta = 0);
 void key(unsigned vk);
 void ch(unsigned cp);
 
-// ---------- 对话框控件 ----------
+// ---- 对话框控件 ----
 
 // 对话框 h 的可见直接子控件, 按 {名: 控件 id} 各取唯一一个 → {名: hwnd} (客户端的表单页同 id 的控件常有显隐两份, 只认显示着的)
 std::map<std::string, Hwnd> ctls(const Hwnd &h, const std::vector<std::pair<std::string, long>> &ids);
@@ -79,7 +79,7 @@ void command(const Hwnd &dlg, long cid);
 // (自绘控件谁画谁处理点击); 须唯一命中. 一处没有 = 窗口正重绘 (绘制层刚清), 等一会儿画回来
 void click_text(const std::string &cls, const std::string &title, const std::string &text);
 
-// ---------- 文字 ----------
+// ---- 文字 ----
 
 std::string bare(const std::string &s);   // 去掉全部空白 (各表与标题里名称的空格数不一, 如「鲁  泰Ａ」「鲁 泰Ａ」)
 std::string squash(const std::string &s); // 空白段并成一个空格、去头尾

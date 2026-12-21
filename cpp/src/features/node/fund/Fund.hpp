@@ -1,12 +1,8 @@
-#pragma once
-
-// =============================================================================
-// Fund - 日频 PIT 基本面 (日频节点: compute=flush=onSettle, 每个交易日收盘后发布一次; 输出口跨天保留)
+// Fund — 日频 PIT 基本面 (日频节点: compute=flush=onSettle, 每个交易日收盘后发布一次; 输出口跨天保留)
 //        持一个 fund::Stream (per-资产日频状态机), 收盘后沿 D 轴推进到次日 (d+1) 算出全部口 (估值分母 / 因子 raw / filter):
 //        L_1day 行 D = 次日盘前态; 下游 (Valuation / Depth / Flow / Book / Auction / Kline / LabelBar) 按口引用,
 //        盘中读到的 = 前一交易日 L_1day 行 = 当日适用值; 落盘列直接 TS(Fund, 口). 方法见 fund/Panel.hpp
 //        两档共用类; 节点实例 / 落盘列见 {bar,lob}/node/ts/fund/Fund.hpp
-// =============================================================================
 //   Out = 输出行布局 (一处定义, fund::Stream 按 Fund::<口> 写). 缺失 = NaN.
 //   单位: 股本 [亿股], 金额 [亿元], 价格 [元] — 与 L_1min 特征输出单位直接对齐 (mcap = close × total_shares 即为亿元).
 //   涨跌停比较容差统一用 kPriceEps (features/schema/Input.hpp).
@@ -35,7 +31,7 @@
 //   (Bar 源日历截到此日, fund::Panel::build 断言). 源缺尾日则库停在源齐处, 数据入盘后再追加.
 //
 // 【fast-math 契约】本文件不做 isnan/isfinite (状态机在 precise-math TU 里), y 只被下游算术消费, NaN 硬件透传.
-// =============================================================================
+#pragma once
 
 #include "features/fund/Panel.hpp"
 #include <cassert>
@@ -65,7 +61,7 @@ public:
     is_margin,      // 0/1
     roe_ttm,        // [%]
     roa_ttm,        // [%]
-    dy_ttm,         // [ratio] 税前分红 TTM (data::fundamental::div_ttm) / 本日收盘总市值
+    dy_ttm,         // [ratio] 税前分红 TTM (data::fund::div_ttm) / 本日收盘总市值
     cf_ocf_ttm_chg, // [-1,1]
     cf_ocf_ttm_yoy, // [ratio] 经营现金流 TTM / 4 季前 TTM − 1 (分母取绝对值)
     rz_bal,         // [亿元] 融资余额 (非资产 → NaN)

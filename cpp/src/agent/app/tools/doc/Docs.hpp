@@ -1,14 +1,10 @@
-#pragma once
-
-// =============================================================================
 // Docs — 研报库: doc 组 (reports / factors / read) 共用的库与公共件 (在 Lab worker 内执行, 不卡界面)
-// =============================================================================
 //   库 = output/data/doc 下的加工结果, 只读:
 //     resources-tag/report/<机构>/<系列>/<id>.json        标注索引, 首次调用加载一次
 //     resources-tag/tag_stat.md                          阶段 → 流派分面树骨架
 //     resources-proc/report/<机构>/<系列>/<id>/report.md  全文 (去图片行); 按篇懒加载并缓存
 //   各子工具一个后台入口 (tools/doc/<子操作>.cpp, 说明见 tools/doc/Doc.hpp)
-// =============================================================================
+#pragma once
 
 #include "agent/app/tools/Tools.hpp"
 #include "nlohmann/json.hpp"

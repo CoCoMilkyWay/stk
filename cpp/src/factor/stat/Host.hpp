@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // Stat 行核的宿主版 (CPU; 契约 factor/stat/Contract.hpp): 一行的 rank / 一 (t, hold) 的 Row
-// =============================================================================
 //   stat/Cpu.hpp 用, 与 stat/Dev.cuh 对仗 (同一组行核同名同参序, 一边宿主一边设备). 单线程, 无流程 / 无分配.
 //     KeyX / KeyY 取键器 (行视图, 与 Dev.cuh 同名同形): 因子一行 (只看池内 g ∧ m 的格) / 做多收益一行 (fp16 位) → 保序键 / kNoKey
 //     rank_row    精确并列均秩: key(a) → 稳定基数排序 + 等值段 (math/Rank.hpp, 宿主截面秩同一份) → r16_of → out
@@ -12,7 +8,7 @@
 //   换手 (账集) 与池基准 pool_mean 在 stat/Book.hpp (只有宿主版).
 //   【标签】fp16 位 → float 用 _Float16 (clang, F16C), 精确转换, 与 GPU __half2float 逐位一致.
 //   出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
-// =============================================================================
+#pragma once
 
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Pos.hpp"

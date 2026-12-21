@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// TradeSize - 大小单 · 成交维度 (compute=onTaker, flush=onMinute; feature_list.md 1.3 B 轴 + q 轴)
-// =============================================================================
+// TradeSize — 大小单 · 成交维度 (compute=onTaker, flush=onMinute; feature_list.md 1.3 B 轴 + q 轴)
 //   按单笔成交额分桶, 阈值两组共 9 个 (node/stat/SizeThresholds.hpp, 与 OrderQuad 同件), 一次分桶:
 //     B 轴 (固定金额)  4万 / 20万 / 100万 元 (Wind 口径 小/中/大/特大 的三条分界)
 //     q 轴 (本股分位)  本股前 5 个交易日单笔成交额分位 q ∈ {50,80,84,93,95,98}% (P84/P93/P98 ≙ 对数正态 +1.0/1.5/2.0σ);
@@ -15,7 +11,7 @@
 //   实现: 每笔只落一个桶 (桶 = 满足的阈值个数 0..n), flush 时后缀和 → 每笔 O(1).
 //   Δln p 不自算: 复用 TakerRet 节点 (与 Flow dlogp_taker_* / Realized path_len 共享, 每笔 taker 只算一次 log).
 //   fp16 落盘: 额 / 量 / 笔 Log Tf; dlogp 原值 (基点).
-// =============================================================================
+#pragma once
 
 #include "data/orders/Order.hpp"
 #include "features/node/stat/SizeThresholds.hpp"

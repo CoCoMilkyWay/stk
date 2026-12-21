@@ -15,11 +15,11 @@ void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickVi
   bool changed = kit::assetfilter::common_filters("of", true, f.st, f.listed, f.board);
 
   // 行业维自绘: 这里的键是数字 SW2021 一级 ID (0 = 未知), 与 ASSET 的字符串
-  // 行业码不同源, 表在 data::fundamental::kSw2021L1Names
+  // 行业码不同源, 表在 data::fund::kSw2021L1Names
   static const std::vector<std::pair<int, std::string>> industry_items = [] {
     std::vector<std::pair<int, std::string>> items;
-    for (size_t i = 0; i < data::fundamental::kSw2021L1Count; ++i)
-      items.emplace_back(static_cast<int>(i), std::string(data::fundamental::kSw2021L1Names[i]));
+    for (size_t i = 0; i < data::fund::kSw2021L1Count; ++i)
+      items.emplace_back(static_cast<int>(i), std::string(data::fund::kSw2021L1Names[i]));
     return items;
   }();
   ImGui::SameLine();

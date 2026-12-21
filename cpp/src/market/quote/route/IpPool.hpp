@@ -2,6 +2,7 @@
 //   分钟 K / 外盘 K 直连.
 //   一个出口全部连接共用, 三态 (Mode): 直连 → (直连判坏) 待提 → (有请求要发即提; 盘外不发请求即不耗 IP) IP → (到期 / 判坏) 直连 …
 //     即每换一次 IP 之前都先试一回直连, 本机没被封就不花钱.
+//   提取开关 allow (设置「提取代理」, 默认关): 关 = 不碰快代理 API (不提取 / 不核对), 待提即回直连 (隔 kRetry 一试); 盘上读回的未到期 IP 照用
 //   可用 = 未到期 (时长不写死: 每个 IP 照提取回包的可用时长 f_et (订单换成更长 / 更短 / 浮动时长都照它); 到期前留余量即弃, 在途请求不撞上到期) ∧ 未判坏;
 //     IP 实际早于时长失效 / 被封, 由判坏兜住;
 //     判坏 (直连 / IP 同一判据) 按请求方 (一条连接 = 一个 sina::Client, 构造即登记) 计: 新浪 403 / 代理不认此 IP 立即;
@@ -50,6 +51,7 @@ public:
   IpPool &operator=(const IpPool &) = delete;
 
   data::api::sina::Relay *relay() { return this; } // 给连接的
+  void allow(bool on);                             // 提取开关 (任意线程; 每帧照设置交)
   IpStatus status() const;                         // 任意线程
   // 登记: 换了出口 (提到 IP / 弃 IP / 直连判坏) 即调 f (不持本池的锁; 等着的请求方即刻重试); 返回凭据, unlisten 撤 (撤后不再调)
   int listen(std::function<void()> f);
@@ -92,7 +94,8 @@ private:
   mutable std::mutex mu_;
   std::condition_variable cv_; // 提取完 (fetching_ 落下)
   bool fetching_ = false;      // 有线程在提 / 在核对
-  bool checked_ = false;       // 已核对过 (首个 hop: 盘上读回的 IP 的剩余时长 + 余量)
+  bool checked_ = false;       // 已核对过 (首个 hop: 盘上读回的 IP 的剩余时长 + 余量; 开关开着才核对)
+  bool allow_ = false;         // 提取开关
   Mode mode_ = Mode::Direct;
   std::string addr_;                         // 当前 IP "ip:port" (Mode::Ip; 余态空)
   std::time_t got_ = 0, expire_ = 0;         // 当前出口起用 (IP = 提取) / IP 到期的时刻 (Mode::Ip)

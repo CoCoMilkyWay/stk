@@ -86,10 +86,18 @@ void IpPool::turn(Mode m, std::time_t now) {
   save();
 }
 
+void IpPool::allow(bool on) {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (on == allow_)
+    return;
+  allow_ = on;
+  why_ = on ? std::string() : std::string("提取代理已关 (设置)");
+}
+
 std::optional<data::api::sina::Hop> IpPool::hop() {
   std::unique_lock<std::mutex> lock(mu_);
   cv_.wait(lock, [&] { return !fetching_; });
-  if (!checked_) { // 首个请求前核对一次 (同提取: 只本线程在用 kdl_, 不持锁); 查不到的项照旧 (盘上的到期 / 末次提取的余量)
+  if (!checked_ && allow_) { // 首个请求前核对一次 (同提取: 只本线程在用 kdl_, 不持锁); 查不到的项照旧 (盘上的到期 / 末次提取的余量)
     checked_ = fetching_ = true;
     const std::string addr = mode_ == Mode::Ip ? addr_ : std::string();
     lock.unlock();
@@ -110,6 +118,15 @@ std::optional<data::api::sina::Hop> IpPool::hop() {
     return out();
   if (std::time(nullptr) < hold_)
     return std::nullopt;
+  if (!allow_) { // 不提: 回直连再试, 下回判坏隔 kRetry
+    const std::time_t now = std::time(nullptr);
+    hold_ = now + kRetry;
+    turn(Mode::Direct, now);
+    const data::api::sina::Hop h = out();
+    lock.unlock();
+    moved();
+    return h;
+  }
   fetching_ = true;
   lock.unlock();
   const std::optional<data::api::kdl::Got> g = kdl_.extract(); // 只本线程在用 kdl_ (fetching_)

@@ -2,7 +2,7 @@
 #include "alpha/cost/Sample.hpp"
 #include "base/Hash.hpp"
 #include "base/thread/Exec.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "features/schema/TimeIndex.hpp" // clock_to_L_sec
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
@@ -30,7 +30,7 @@ constexpr std::size_t kPerDay = kSampleStocks * static_cast<std::size_t>(kTodEnd
 constexpr double kFixed = 1e-3;                                                    // 对照: 固定千 1
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();                  //
 
-// ---------------------------------------------------------------- all.bar 库
+// ---- all.bar 库 ----
 
 // 交易秒 s 已走完的最后一个 L_1min 行 = 秒行 s 上 L_1min 列的 as-of (与装载读计划同一投影 level_asof)
 size_t row_at(size_t s) {
@@ -48,7 +48,7 @@ struct Bar {
   features::store::Reader::DayColumns dc, rc; // 直读: kDayCols + kLimCols ⇄ kRowCols
   double mret = kNaN;
 
-  explicit Bar(const features::store::Lib &l) : lib(l), rd(l), sub(data::fundamental::asset_axis().size(), ~0u) {
+  explicit Bar(const features::store::Lib &l) : lib(l), rd(l), sub(data::fund::asset_axis().size(), ~0u) {
     for (size_t s = 0; s < lib.axis.size(); ++s)
       sub[lib.axis.global(s)] = static_cast<uint32_t>(s);
     std::vector<size_t> day_f = features::level_cols(features::TierId::Bar, features::L_1day, kDayCols);
@@ -69,7 +69,7 @@ struct Bar {
   }
 };
 
-// ---------------------------------------------------------------- 观测
+// ---- 观测 ----
 
 struct Obs {
   float in[kInputs];
@@ -118,7 +118,7 @@ std::optional<Obs> obs_of(const Rec &r, const Bar &b) {
   return o;
 }
 
-// ---------------------------------------------------------------- PPML
+// ---- PPML ----
 
 using Vec = std::array<double, kExpos>;
 

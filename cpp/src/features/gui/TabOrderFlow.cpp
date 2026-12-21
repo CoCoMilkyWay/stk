@@ -1,5 +1,4 @@
-// TabOrderFlow Implementation - OrderFlow Visualization
-// 渲染面 (数据面/线程模型见 features/app/OrderFlow.hpp):
+// 渲染面 (数据面/线程模型见 features/app/analysis/OrderFlow.hpp):
 //   1. 帧首取件: Sec / Pick latest() 持锁拷指针 → 本帧一致快照
 //   2. 期望态: 三路 Want (MinKey / SecKey / PickKey) 键变 → gen++ → request
 //   3. 渲染: Min 画已发布前缀 (gen 配对), Sec 画现件 (新代在途时旧件照画)

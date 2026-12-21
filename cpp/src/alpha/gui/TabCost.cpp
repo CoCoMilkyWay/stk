@@ -1,4 +1,3 @@
-// Tab Cost — 见头文件
 #include "alpha/gui/TabCost.hpp"
 #include "alpha/cost/Model.hpp"
 #include "kit/Task.hpp"          // text_phase

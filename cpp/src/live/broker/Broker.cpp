@@ -36,7 +36,7 @@ nlohmann::json to_json(const OrderReq &o) {
 
 nlohmann::json to_json(const RepayReq &r) { return {{"codes", r.codes}, {"cap", r.cap}}; }
 
-// ---------- Broker ----------
+// ---- Broker ----
 
 namespace {
 
@@ -107,7 +107,7 @@ struct Broker::Core : base::Detached {
     return r;
   }
 
-  // ---------- 刷新线程 ----------
+  // ---- 刷新线程 ----
 
   // 该刷新一轮了 → 起因; 不该 → 空 (须持 mu)
   const char *due(Clock::time_point now) {

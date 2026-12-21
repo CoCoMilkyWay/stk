@@ -87,7 +87,7 @@ static CRITICAL_SECTION g_cmd_cs; // 串行执行普通命令（长连接多线�
 static CRITICAL_SECTION g_vt_cs;  // 虚表追踪的事件环: 桩在任意线程里取, 不与命令线程的别的锁交叉
 static int g_cs_inited = 0;
 
-// ---------- 应答缓冲 / JSON ----------
+// ---- 应答缓冲 / JSON ----
 struct out {
   SOCKET sock;
   int detach; // watch 接走 socket：不收尾、不关
@@ -177,7 +177,7 @@ static int client_off(HWND h, POINT *off) {
   return alive;
 }
 
-// ---------- 本进程枚举 ----------
+// ---- 本进程枚举 ----
 // fn 对每项回一个计数，each_* 回其和。模块不含各版
 // shim_*.dll，线程不含调用线程。
 typedef int (*module_fn)(HMODULE m, void *ctx);
@@ -245,7 +245,7 @@ struct cmd {
   int arg;
 };
 
-// ---------- 消息 spy ----------
+// ---- 消息 spy ----
 struct spy_evt {
   DWORD msg;
   HWND hwnd;
@@ -354,7 +354,7 @@ static int spy_hook_thread(DWORD tid, void *ctx) {
 // 本进程每个线程各挂 HOOKS 全套。
 static void spy_hook(void) { each_thread(spy_hook_thread, NULL); }
 
-// ---------- 窗口解析 ----------
+// ---- 窗口解析 ----
 // 按类名 / 标题（UTF-8，NULL = 不比）找顶层窗口。
 static HWND find_window(const char *cls, const char *ttl) {
   wchar_t wc[256], wt[512];
@@ -385,7 +385,7 @@ static HWND split_target(char *args, char **rest) {
   return resolve_target(a1);
 }
 
-// ---------- 标题 ----------
+// ---- 标题 ----
 // GetWindowTextW 读别的线程的窗口是同步跨线程 WM_GETTEXT（实测 ~2ms/次），整树
 // 两千余节点要数秒；而 InternalGetWindowText 对本进程窗口直接读 WND 内部文本、
 // 不发消息，且 SetWindowText/WM_SETTEXT 写的就是它（Wine 9 改标题不发
@@ -414,7 +414,7 @@ static void cls_get(HWND h, char *out, int cap) {
   w2u(w, out, cap);
 }
 
-// ---------- 节点记录 / 遍历 ----------
+// ---- 节点记录 / 遍历 ----
 static void emit_node(struct out *o, HWND h, int depth) {
   char cls[CLS_CAP], ttl[TTL_CAP];
   cls_get(h, cls, sizeof(cls));
@@ -467,7 +467,7 @@ static void walk_roots(struct out *o, HWND h, int limit) {
     each_window(walk_root, &r);
 }
 
-// ---------- 命令：节点 ----------
+// ---- 命令：节点 ----
 static const char *cmd_enum(struct out *o, HWND h, char *a) {
   walk_roots(o, h, 1);
   return NULL;
@@ -546,7 +546,7 @@ static const char *cmd_rect(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 命令：文本 ----------
+// ---- 命令：文本 ----
 static const char *cmd_gettext(struct out *o, HWND h, char *a) {
   int n = GetWindowTextLengthW(h) + 1;
   wchar_t *w = (wchar_t *)calloc(n, sizeof(wchar_t));
@@ -571,7 +571,7 @@ static const char *cmd_settext(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 命令：消息 ----------
+// ---- 命令：消息 ----
 // "<msg> <wp> <lp>"，各数可带 0x 前缀；send = SendMessageW，否则 PostMessageW。
 static const char *deliver(struct out *o, HWND h, char *a, int send) {
   UINT msg = strtoul(a, &a, 0);
@@ -618,7 +618,7 @@ static const char *cmd_clickat(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 目标线程内执行 ----------
+// ---- 目标线程内执行 ----
 // 跨线程 SendMessage
 // 每次一个往返（~2ms），读一张列表要上百次；故临时给目标线程挂
 // WH_CALLWNDPROC，发一条私有消息，在钩子里（即目标线程内）一次读完。
@@ -657,7 +657,7 @@ static const char *in_thread(struct out *o, HWND h, thread_fn fn) {
   return ok ? NULL : "target thread busy (timeout)";
 }
 
-// ---------- 命令：disables ----------
+// ---- 命令：disables ----
 // EnableWindow(FALSE) 在窗口所属线程内同步发 WM_ENABLE(FALSE)：常挂的
 // WH_CALLWNDPROC 钩子逐次给该窗口的属性计数 +1。禁用一闪即过也记得住，
 // 轮询 en 位会漏。
@@ -693,7 +693,7 @@ static const char *cmd_disables(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 命令：detail（控件子项，均在目标线程内读）----------
+// ---- 命令：detail（控件子项，均在目标线程内读） ----
 // 一条图层记录，子项 [l,t,r,b,st,"文字"]（客户区坐标）；st 位：
 enum {
   ST_SEL = 1,   // 选中 / 高亮 / 按下
@@ -876,7 +876,7 @@ static const char *cmd_detail(struct out *o, HWND h, char *a) {
   return "no detail for this class";
 }
 
-// ---------- 命令：输入（鼠标 / 键盘）----------
+// ---- 命令：输入（鼠标 / 键盘） ----
 // 一律 PostMessage 进目标线程队列：不动真实光标、不抢前台。
 // 鼠标目标：有捕获（拖拽中 / 菜单循环）→ 捕获窗口，否则坐标下最深子窗口。
 // 菜单循环中 lParam 给屏幕坐标（Wine 的菜单循环按屏幕坐标解读合成鼠标消息）。
@@ -995,7 +995,7 @@ static const char *cmd_char(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 不抬窗（IAT 钩子）----------
+// ---- 不抬窗（IAT 钩子） ----
 // Wine 9 里能把 WM 托管的顶层窗口抬到 X 最前的，只有带 z
 // 序变化（或对已可见窗口带 SWP_SHOWWINDOW）的 SetWindowPos：winex11 据此发
 // XReconfigureWMWindow(Above)； SetForegroundWindow / SetActiveWindow /
@@ -1097,7 +1097,7 @@ static const char *cmd_noraise(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 修补旧版 Detours 跳板 ----------
+// ---- 修补旧版 Detours 跳板 ----
 // 进程里别的模块用旧版 Detours (2.x) 挂函数入口：跳板区 64KB、首 4 字节签名
 // 'Rrtd'，其后每 32 字节一个跳板 {搬走的目标头几条指令 + jmp 回 remain,
 // 搬了几字节, remain, detour}。其反汇编表不认 0F 1E（endbr32 = F3 0F 1E FB），
@@ -1162,7 +1162,7 @@ static const char *cmd_detours(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 命令：spy ----------
+// ---- 命令：spy ----
 // on [msg=<id>|all|cmd]：先摘后挂，重复 on 不叠钩子。
 static const char *cmd_spy_on(struct out *o, HWND h, char *a) {
   const char *m = strstr(a, "msg=");
@@ -1207,7 +1207,7 @@ static const char *cmd_spy_dump(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 推送通道（treewatch / gdiwatch 同构）----------
+// ---- 推送通道（treewatch / gdiwatch 同构） ----
 // 通道 = 变更信号 + pump。长连接线程：连上先 pump 全量，之后每次被唤醒（合并
 // coalesce_ms 内连发）pump 增量；无变更 1s 心跳 null（beat=1，pump 可顺带清理）；
 // send 失败即对端已断，退出线程。
@@ -1315,7 +1315,7 @@ static const char *feed_dump(struct out *o, struct feed *f) {
   return NULL;
 }
 
-// ---------- 窗口树变更事件（事件驱动自动刷新用）----------
+// ---- 窗口树变更事件（事件驱动自动刷新用） ----
 // 装 WinEvent 钩子监听本进程窗口的 创建/销毁/显示/隐藏/重排/状态/位置/标题/值
 // 变更，命中就给版本号 +1 并唤醒 treewatch。Wine 9 的 WM_SETTEXT 不发
 // NAMECHANGE，标题变化靠前端轮询补。
@@ -1370,7 +1370,7 @@ static const char *cmd_treewatch(struct out *o, HWND h, char *a) {
   return feed_open(o, &TREE_FEED);
 }
 
-// ---------- GDI 绘制层 ----------
+// ---- GDI 绘制层 ----
 // 自绘控件（MHPToolBar 等）上的按钮只是画出来的字，窗口树里没有。钩 gdi32/
 // user32 的绘制入口（改写函数入口，见"入口钩子"），按"后画盖先画"维护每个窗口
 // 客户区上还看得见的文字与色块：
@@ -1844,7 +1844,7 @@ static void gdi_paint(HWND h, int begin) {
     feed_signal(&GDI_FEED);
 }
 
-// ----- 钩子：先记（要读绘制前的当前位置等），再调原函数 -----
+// ---- 钩子：先记（要读绘制前的当前位置等），再调原函数 ----
 // 绘制类钩子连原函数一起占住嵌套标记：gdi32 内部直接调别的入口（TextOutA →
 // ExtTextOutA → ExtTextOutW、GdiTransparentBlt 内的 Blt
 // 等）也会进钩子，只记最外层。
@@ -2129,7 +2129,7 @@ static const struct {
 // clang-format on
 #undef HOOK
 
-// ----- 入口钩子 -----
+// ---- 入口钩子 ----
 // TdxW.exe 是 VMProtect 壳，经自己的桩调 API、不读 IAT，故直接改写函数入口：
 // 头几条指令搬进跳板（末尾 jmp 回原处），入口换成 jmp 到包装。入口原字节存进
 // 跨进程命名共享表：重编后的新 DLL 见到的入口已是旧版的 jmp，从表里取原样。
@@ -2363,7 +2363,7 @@ static int mem_ok(const void *p, size_t n, int exec) {
          x == PAGE_EXECUTE_READWRITE || x == PAGE_EXECUTE_WRITECOPY;
 }
 
-// ----- 钉光标 -----
+// ---- 钉光标 ----
 // 有的控件（如交易功能树）在 NM_CLICK 里现取 GetCursorPos / GetMessagePos
 // 再命中测试，只认真实光标、不认投递消息里的坐标。投递鼠标前把进程内看到的
 // 光标钉在该处 PIN_MS 毫秒，真实光标不动；两个入口首次用时才钩。
@@ -2415,7 +2415,7 @@ static const char *pin_cursor(POINT p) {
   return NULL;
 }
 
-// ---------- 命令：vt（虚表追踪）----------
+// ---- 命令：vt（虚表追踪） ----
 // 把一张虚表的前 n 个槽换成桩（只改表里的函数指针，不碰代码；经虚表的调用
 // 都过桩，直接调用不过）。桩 = push 槽记录; jmp vt_common：common 保存全部
 // 寄存器与标志、记一条进入 {槽, this(ecx), 返回址, 栈上前 4 个参数}，再原样
@@ -2820,7 +2820,7 @@ static const char *cmd_vt(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 命令：req（只读直发查询）----------
+// ---- 命令：req（只读直发查询） ----
 // 照交易插件的做法在客户端里问一问（各槽见 tdx/README.md「请求层」），全在界面线程里：
 // CTcUser 槽 7 (0, 0) 建 job → job 槽 7 / 9 写入参 → 槽 6 设功能号 → 槽 25 发送（回包投给
 // 本 shim 在界面线程建的消息窗，回发送序号）→ 槽 1 放到引用数剩 2（同插件发完时）。
@@ -3105,7 +3105,7 @@ static const char *cmd_req(struct out *o, HWND h, char *a) {
   return NULL;
 }
 
-// ---------- 命令：进程内映像 / 虚表 / 堆探测 ----------
+// ---- 命令：进程内映像 / 虚表 / 堆探测 ----
 // 进程内直读：免跨进程 /proc/<pid>/mem 与 ptrace 权限。别的线程正改着的内存
 // （堆段随时 decommit、模块可被卸载）一律先经 safe_copy 拷出再看：查完页属性到
 // 真读之间页可能已被释放，直接解引用即访问违例、连同客户端一起崩；
@@ -3425,7 +3425,7 @@ static const char *cmd_gdiwatch(struct out *o, HWND h, char *a) {
   return feed_open(o, &GDI_FEED);
 }
 
-// ---------- 分派 ----------
+// ---- 分派 ----
 static const char *run(struct out *o, const struct cmd *t, char *line);
 
 static const char *cmd_ping(struct out *o, HWND h, char *a) {

@@ -37,7 +37,7 @@ struct TierFeed<lob::Tier> {
   }
 
   const data::asset::Asset &asset;
-  const data::fundamental::PoolAxis &axis;
+  const data::fund::PoolAxis &axis;
   std::span<const base::Ymd> dates;
   // 帧目录切成 日期 × 池轴 (行 = dates 下标, 列 = 池轴下标), 持有到全部 worker 退出,
   // 不碰 Asset 上随重扫描换代的那一份; orders.at(date_idx, sub) 直接定址.

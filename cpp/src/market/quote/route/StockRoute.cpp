@@ -2,7 +2,7 @@
 
 #include "base/log/Profiler.hpp"
 #include "base/thread/Exec.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "disk/Disk.hpp"
 #include "market/quote/lib/PriceLib.hpp" // BasketHandoff
 #include "rule/Sec.hpp"
@@ -64,7 +64,7 @@ public:
   base::Ymd date() const { return f_.date; }
   int sec() const { return f_.sec; }
   uint32_t size() const { return f_.n; }
-  bool on_axis() const { return f_.n <= data::fundamental::asset_axis().size() && f_.hash == data::fundamental::asset_axis().hash_at(f_.n); } // 条目与资产轴对得上
+  bool on_axis() const { return f_.n <= data::fund::asset_axis().size() && f_.hash == data::fund::asset_axis().hash_at(f_.n); } // 条目与资产轴对得上
   AssetRec asset(uint32_t k) const { return base::load<AssetRec>(blob_, g_.row_at(k)); }
   SlotRec slot(uint32_t k, int s) const { return base::load<SlotRec>(blob_, g_.cell_at(cell_of(f_.n, k, s))); }
   // 收完了: 收盘后的快照 ∧ 各只无待补区间 (缺口 ⊂ 待补区间) ∧ 无写到一半的只
@@ -89,13 +89,13 @@ Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, 
 } // namespace
 
 StockRoute::StockRoute(const std::vector<uint32_t> &ids, base::Ymd fund_end, std::shared_ptr<const Calendar> cal)
-    : cal_(std::move(cal)), syms_(data::fundamental::asset_axis().size()), own_(disk::path(disk::QuoteLive).parent_path()), fund_end_(fund_end), tracks_(data::fundamental::asset_axis().size()),
-      last_(std::make_shared<const Quotes>(data::fundamental::asset_axis().size())) {
+    : cal_(std::move(cal)), syms_(data::fund::asset_axis().size()), own_(disk::path(disk::QuoteLive).parent_path()), fund_end_(fund_end), tracks_(data::fund::asset_axis().size()),
+      last_(std::make_shared<const Quotes>(data::fund::asset_axis().size())) {
   assert(!ids.empty() && cal_ && !cal_->days.empty());
   index_.reserve(ids.size());
   for (const uint32_t id : ids) {
     assert(id < syms_.size() && syms_[id].empty());
-    const std::string &code = data::fundamental::asset_axis().code(id);
+    const std::string &code = data::fund::asset_axis().code(id);
     syms_[id] = sina_sym(code.substr(0, 6), rule::exch_of(code));
     [[maybe_unused]] const bool fresh = index_.emplace(syms_[id], id).second;
     assert(fresh && "StockRoute: 新浪码重复");
@@ -349,9 +349,9 @@ void StockRoute::fold(Today &y, const Days &stocks, const std::shared_ptr<const 
   y.days[kBasket] = std::move(out);
 }
 
-// ---------------------------------------------------------------------------
+// ============================================================================
 // 快照
-// ---------------------------------------------------------------------------
+// ============================================================================
 void StockRoute::snap(size_t k) {
   TRACE_THREAD("StockSnap");
   data::api::sina::Client c(data::api::sina::kQuoteHost, ip_pool().relay());
@@ -489,9 +489,9 @@ bool StockRoute::Track::absorb(const data::api::sina::Quote &q, int gap) {
   return dv != 0;
 }
 
-// ---------------------------------------------------------------------------
+// ============================================================================
 // 分钟 K
-// ---------------------------------------------------------------------------
+// ============================================================================
 int StockRoute::settled() const {
   const base::Local c = base::local_now();
   if (c.date != date_)
@@ -616,9 +616,9 @@ int StockRoute::Track::merge(int l, int settled, int live, base::Ymd date, const
   return end;
 }
 
-// ---------------------------------------------------------------------------
+// ============================================================================
 // 落盘
-// ---------------------------------------------------------------------------
+// ============================================================================
 void StockRoute::store(uint32_t i, int lo, int hi) {
   const Layout g = layout(tracks_.size());
   const Track &t = tracks_[i];
@@ -680,7 +680,7 @@ void StockRoute::load() {
       store(i, 0, kSlots - 1);
   } else { // 重写成本次布局 (base::Mapped: 写满再换上正式名; 新文件全零 = 空格: 格全空的只只写状态)
     map_ = base::Mapped(p, layout(n).bytes());
-    Layout::head(map_.data()) = {kMagic, date_, sec_, n, data::fundamental::asset_axis().hash_at(n)};
+    Layout::head(map_.data()) = {kMagic, date_, sec_, n, data::fund::asset_axis().hash_at(n)};
     for (uint32_t i = 0; i < n; ++i) {
       const Track &t = tracks_[i];
       t.bars.has.any() || t.bars.hole.any() || t.exact.any() ? store(i, 0, kSlots - 1) : store(i, 1, 0);

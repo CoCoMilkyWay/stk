@@ -1,4 +1,4 @@
-// fund — 源扫描: 静态档案 + 网格表 + 事件表登记进同一个 fundamental::Scan → 全 D 轴网格 (GridScan) + per-A 事件链 (EventScan); 实盘承接 fill_live
+// fund — 源扫描: 静态档案 + 网格表 + 事件表登记进同一个 fund::Scan → 全 D 轴网格 (GridScan) + per-A 事件链 (EventScan); 实盘承接 fill_live
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/fund/Data.hpp"
 
@@ -50,7 +50,7 @@ void row_ffill(float *row, int n_d) {
   }
 }
 
-void GridScan::add(data::fundamental::Scan &scan, Data &D) {
+void GridScan::add(data::fund::Scan &scan, Data &D) {
   const Axes &axes = D.axes;
   D.f.alloc(axes.n_a, 0, axes.n_d(), kNaNF);
   D.u.alloc(axes.n_a, 0, axes.n_d(), std::uint8_t{0});
@@ -69,7 +69,7 @@ void GridScan::add(data::fundamental::Scan &scan, Data &D) {
     for (std::size_t c = 0; c < kUCount; ++c)
       if (kByteCols[c].table == tables[t].first)
         us.push_back(c), need(kByteCols[c].c0), need(kByteCols[c].c1);
-    scan.add(parts[t], data::fundamental::spec(tables[t].first), std::move(cols), Sink{}, [&axes, &D, fs, us](const Rows &r, Sink &) {
+    scan.add(parts[t], data::fund::spec(tables[t].first), std::move(cols), Sink{}, [&axes, &D, fs, us](const Rows &r, Sink &) {
       const auto col = [&](std::string_view c) { return c.empty() ? pq::Col{} : r.col(c); };
       const auto i32 = [](const pq::Col &c, std::int64_t i) { return c.valid() ? c.i32(i, 0) : 0; };
       std::vector<pq::Col> fc, c0, c1;
@@ -104,9 +104,9 @@ void GridScan::finish(base::exec::ForkJoin &pool, Data &D) const {
 
 // 实盘面板的盘前格 (build_live; ffill 之后): 各盘前表 (cutoff=0) 本地末日之后的行承接前一行 —— 前收 = 前一交易日收盘 (同行收盘口),
 //   涨跌停随前收同比平移, 复权因子 / 股本 已由 ffill 照抄, ST / 停牌照抄; 无前一行 (行 0) 不补
-void fill_live(base::exec::ForkJoin &pool, const data::fundamental::Catalog &cat, Data &D) {
+void fill_live(base::exec::ForkJoin &pool, const data::fund::Catalog &cat, Data &D) {
   const auto from = [&](std::string_view t) { // 表 t 盘前格缺的首行
-    return std::max(1, D.axes.lower(data::fundamental::covered(data::fundamental::spec(t), cat, true) + 1));
+    return std::max(1, D.axes.lower(data::fund::covered(data::fund::spec(t), cat, true) + 1));
   };
   const int n_d = D.axes.n_d(), r_bar = from(kGridCols[f_pre_close].table), r_lim = from(kGridCols[f_lim_up].table), r_st = from(kByteCols[u_st].table);
   pool.rows(D.axes.n_a, [&](int a0, int a1, int) {
@@ -159,13 +159,13 @@ void each_event(const Rows &r, const Axes &axes, Fn &&fn) {
 }
 
 template <class Ev, class Fold>
-void add_event(data::fundamental::Scan &scan, Part<Hits<Ev>> &out, EvTable t, std::vector<std::string> cols, Fold fold) {
-  scan.add(out, data::fundamental::spec(kEventTables[t]), std::move(cols), Hits<Ev>{}, fold);
+void add_event(data::fund::Scan &scan, Part<Hits<Ev>> &out, EvTable t, std::vector<std::string> cols, Fold fold) {
+  scan.add(out, data::fund::spec(kEventTables[t]), std::move(cols), Hits<Ev>{}, fold);
 }
 
 // 三表一行 → StmtEv: 直取项照列, 分项进槽后 compose 出合成项
 template <std::size_t N>
-void add_stmt(data::fundamental::Scan &scan, Part<Hits<StmtEv<N>>> &out, const Axes &axes, const StmtSrc<N> &src) {
+void add_stmt(data::fund::Scan &scan, Part<Hits<StmtEv<N>>> &out, const Axes &axes, const StmtSrc<N> &src) {
   static constexpr std::uint32_t kUnset = 0x7FDEAD00u; // 未写项的 NaN 记号 (每项须恰被写一次)
   std::vector<std::string> cols{"report_date"};
   for (const std::span<const ItemCol> t : {src.direct, src.parts})
@@ -198,7 +198,7 @@ void add_stmt(data::fundamental::Scan &scan, Part<Hits<StmtEv<N>>> &out, const A
   });
 }
 
-void EventScan::add(data::fundamental::Scan &scan, const Axes &axes) {
+void EventScan::add(data::fund::Scan &scan, const Axes &axes) {
   // ---- ttm_shift (主记录 = 一次公告的最新报告期, 配同一公告里去年同期 (报告期 − 1 年) 的经营现金流 TTM) ----
   add_event(scan, ttm, e_ttm,
             {"report_date", "total_operating_revenue_ttm", "net_profit_to_parent_shareholders_ttm", "net_profit_ttm", "net_cffoa_ttm"},
@@ -327,8 +327,8 @@ void EventScan::add(data::fundamental::Scan &scan, const Axes &axes) {
             [&axes](const Rows &r, Hits<IndustryEv> &h) {
               const pq::Col ind = r.col("industry"), l1 = r.col("industry_level1_name");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
-                if (ind.str(i) == data::fundamental::kSw2021)
-                  h.push({a, {row, data::fundamental::sw2021_l1_name_to_id(l1.str(i))}});
+                if (ind.str(i) == data::fund::kSw2021)
+                  h.push({a, {row, data::fund::sw2021_l1_name_to_id(l1.str(i))}});
               });
             });
   add_event(scan, ind_change, e_ind_change, {"industry", "industry_level", "change_flag", "industry_name"},
@@ -336,8 +336,8 @@ void EventScan::add(data::fundamental::Scan &scan, const Axes &axes) {
               const pq::Col ind = r.col("industry"), level = r.col("industry_level");
               const pq::Col flag = r.col("change_flag"), name = r.col("industry_name");
               each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd, int row) {
-                if (data::fundamental::sw2021_l1_enter(ind.str(i), level.i32(i, 0), flag.i32(i, -1)))
-                  h.push({a, {row, data::fundamental::sw2021_l1_name_to_id(name.str(i))}});
+                if (data::fund::sw2021_l1_enter(ind.str(i), level.i32(i, 0), flag.i32(i, -1)))
+                  h.push({a, {row, data::fund::sw2021_l1_name_to_id(name.str(i))}});
               });
             });
 

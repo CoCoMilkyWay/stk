@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // Remote — 外部 agent 的 MCP 接口: 外部 agent 当会话 (Mine) 的大脑 (入口 = entry/agent_mcp.md, initialize 的 instructions 即它原文; 命令行 py/agent/cli.py 是同一接口的另一接法, 入口 entry/agent_cli.md; 原文位置见 Prompt.hpp)
-// =============================================================================
 //   传输  MCP Streamable HTTP 的最小子集: 本机 kRemoteHost:kRemotePort kRemotePath 收 POST 的 JSON-RPC 2.0 (一条一个请求, 回 application/json;
 //         不开 SSE 流, GET 回 405); 通知与应答 (没有 id / 没有 method) 回 202; Origin 不是本机的回 403 (防 DNS 重绑)
 //         网络线程 (asio 单 io_context) 当场答 initialize / ping / tools/list; tools/call 入队交 GUI 线程, 答复由 GUI 线程投回网络线程写出
@@ -15,7 +11,7 @@
 //                 后台执行中至多等 kRemoteWait 秒 (未完先交回进度); ask_human / 停下即刻交回状态, 不空等; finish 的结果随结束提示交回
 //   消息  外部 agent 即会话的一种大脑 (Inbox, 与内置 Chat 同形同游标): 会话发出时信箱存下本条 (连着只给本条; 首次接上有历史的会话或研究员回退后 = 完整上下文),
 //         这里只取信 letter / 投回复 reply
-// =============================================================================
+#pragma once
 
 #include "agent/app/session/Mine.hpp"
 

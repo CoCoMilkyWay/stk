@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// DayRet - 日收益矩 (compute=onClose; Bar 档日 K 后复权, 日频节点, 回看窗自持, 跨天进 snap)
-// =============================================================================
+// DayRet — 日收益矩 (compute=onClose; Bar 档日 K 后复权, 日频节点, 回看窗自持, 跨天进 snap)
 //   r_D = ln(P_D / P_{D'}) : 后复权收盘对上一有成交日 D' (有成交日才有; 首个有成交日无 r), 窗口集 kDayWins (DayWin.hpp) 各窗 = 近 N 个交易日 (含当日) 的有效 r:
 //     ret_sd_{N}d   = 样本标准差 √(n / (n − 1) · m₂)        (日收益波动, 不年化)
 //     ret_skew_{N}d = m₃ / m₂^{3/2}                         (偏度)
@@ -10,7 +6,7 @@
 //   m_k = 窗内 r 的 k 阶中心矩 (总体口径), 两遍: 先窗均值, 再对均值的偏差求幂和 (原点矩换算在收益近乎全同时相消成噪声);
 //   有效 r < N / 2 → NaN; 标准差 < kMinSd (窗内收益近乎全同, 如连板) → 偏度 / 峰度 NaN.
 //   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
-// =============================================================================
+#pragma once
 
 #include "base/container/Ring.hpp"
 #include "features/node/stat/DayWin.hpp"

@@ -1,7 +1,7 @@
 #include "alpha/cost/Sample.hpp"
 #include "base/Hash.hpp"
 #include "base/thread/Exec.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "data/orders/Day.hpp"
 #include "disk/Snap.hpp"
 #include "features/lob/book/Replay.hpp"
@@ -92,7 +92,7 @@ void replay(Lane &L, data::orders::DayReader &rd, const data::orders::FrameRef &
   size_t k = 0;
   int prev = -1;
   L.rp.replay(
-      v, ref.asset_id, rule::exch_of(data::fundamental::asset_axis().code(ref.asset_id)),
+      v, ref.asset_id, rule::exch_of(data::fund::asset_axis().code(ref.asset_id)),
       [&](int c) { // 网格点 T < c: 时刻 ≤ T 的逐笔已全部处理
         assert(c >= prev && "帧内逐笔须按时刻升序");
         prev = c;
@@ -125,7 +125,7 @@ std::vector<Rec> Sampler::day(base::Ymd d) {
   data::orders::DayReader idx(d);
   std::vector<data::orders::FrameRef> pick;
   for (const data::orders::FrameRef &r : idx.index().refs)
-    if (r.size > 0 && r.asset_id < data::fundamental::asset_axis().size())
+    if (r.size > 0 && r.asset_id < data::fund::asset_axis().size())
       pick.push_back(r);
   std::shuffle(pick.begin(), pick.end(), std::mt19937_64(base::hash::mix(kSeed, static_cast<uint64_t>(d))));
   pick.resize(std::min(pick.size(), static_cast<size_t>(kSampleStocks)));

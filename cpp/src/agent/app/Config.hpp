@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // agent 配置 (自成一体, 不进 state/Config.hpp)
-// =============================================================================
 //   内置大脑三后端 (agent/app/mind/Llm.hpp), 端点 / key / 默认连接见后端表 kBackends; key 不进仓库, 放本机 output/config/agent/keys.json:
 //     智谱    HTTPS 443 对话补全 chat/completions; key = 开放平台 API Keys
 //     Cursor  HTTPS 443 Cloud Agents API; key = Dashboard → API Keys 的 user API key (一段对话一个无仓库 agent, 首次起 VM 分钟级)
@@ -10,7 +6,7 @@
 //   模型不写死: 各后端的模型表由嗅探得来 (llm::models: HTTPS 后端 GET models, Devin 读 session/new 的模型项), Config 页从中选
 //   读超时 = 流里两次增量之间的最长静默 (思考期也有思考增量 / 心跳); 重试 = 网络瞬抖 + 智谱限流 (429 1302 / 1305), 不限次数 (Devin 子进程自理)
 //   退出: 任务 Destroy 置取消旗, 全部请求 / 重试等待 1 秒内收手 (Devin 子进程即杀; 只剩 Cursor 远端取消, 限时 kCancelTimeoutSecs)
-// =============================================================================
+#pragma once
 
 #include "factor/stat/Roll.hpp" // kTargetName: Search 目标 (文案)
 

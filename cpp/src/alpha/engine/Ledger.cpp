@@ -1,4 +1,4 @@
-// Ledger — 见头文件. include 因子 Stat 账集头 (book_rows), 依赖受控浮点: CMake MATH_PRECISE 源.
+// Ledger — include 因子 Stat 账集头 (book_rows), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Ledger.hpp"
 
 #include "factor/stat/Book.hpp"     // book_rows

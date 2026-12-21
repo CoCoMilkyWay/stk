@@ -1,4 +1,4 @@
-// LiveFactor — 见头文件. 因子契约头 (isfinite 入口 / 出口) 与 CPU 后端 / Stat 行核的消费者: CMake MATH_PRECISE 源.
+// LiveFactor — 因子契约头 (isfinite 入口 / 出口) 与 CPU 后端 / Stat 行核的消费者: CMake MATH_PRECISE 源.
 #include "alpha/engine/LiveFactor.hpp"
 
 #include "alpha/engine/Engine.hpp" // Roots / Forest / plant_forest

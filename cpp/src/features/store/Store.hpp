@@ -176,7 +176,7 @@ public:
   std::atomic<size_t> pf_done_{0}, cs_done_{0}; // 已备源 / 已截面日数 (多核非连续, 只供仪表盘)
   std::atomic<size_t> io_done_{0};              // 落盘的连续前缀 (io_close 里重扫各格未决日的 min)
 
-  // ===== PF: 不占张量格, 只有流控 / 源格标记 / 进度 =====
+  // ---- PF: 不占张量格, 只有流控 / 源格标记 / 进度 ----
 
   // 日 d 的源格号: 预取在 pf_try_open 之后, 时序在 pf_ready 之后取 (硬源)
   size_t feed_cell(size_t d) const { return d % F_; }
@@ -195,7 +195,7 @@ public:
   // 日 d 的源格备好? (标记相等才认: 读到格的前主标记自然不符)
   bool pf_ready(size_t d) const { return pf_day_[feed_cell(d)].load(std::memory_order_acquire) == d; }
 
-  // ===== QUERY API (仪表盘) =====
+  // ---- QUERY API (仪表盘) ----
   size_t query_A() const { return n_assets_; }
   size_t query_slots() const { return P_; }
   size_t query_pf_done() const { return pf_done_.load(std::memory_order_relaxed); }
@@ -296,7 +296,7 @@ public:
     std::cout << "=================================\n\n";
   }
 
-  // ===== 续算: 尾窗日读回 =====
+  // ---- 续算: 尾窗日读回 ----
 
   // 管线启动前调: 日 d = 0..n−1 的 slot (空闲态) ← 库里 dates[d] 的日文件 (store::Slot::load); 一日一任务.
   // 尾窗日之后照常 ts_close / cs_close / io (见文件头)
@@ -306,7 +306,7 @@ public:
     ex.tasks(static_cast<int>(dates.size()), [&](int d, int) { slot(static_cast<size_t>(d)).load(lib_, dates[static_cast<size_t>(d)], n_assets_, axis_hash_); });
   }
 
-  // ===== PF: 源格复用流控 =====
+  // ---- PF: 源格复用流控 ----
 
   // 日 d 的源格可用? 格的前主日 d − F 已计满 (其 TS 读者散尽). 前 F 日的格天然空闲.
   // kNone = 前主格从未计满过 (首轮 d − F < P 且未算完), 不得复用.
@@ -317,7 +317,7 @@ public:
     return t != kNone && t >= d - F_;
   }
 
-  // ===== TS: open 按 d, close 按 (asset, d) =====
+  // ---- TS: open 按 d, close 按 (asset, d) ----
 
   // 背压: free_day == d ⇒ 本格前主 (日 d − P) 已落盘清零, 拿来即写. 回填旧日也走这里
   // (旧日未计满 ⇒ 其格 free_day 还停在 d, 必得). 空句柄 = 日环边 —— 调用方拿等待时间去干别的
@@ -342,7 +342,7 @@ public:
     }
   }
 
-  // ===== CS: 每 d 一对 open/close =====
+  // ---- CS: 每 d 一对 open/close ----
 
   // 按日流控: 本日计满全轴 (ts_day == d) 才放行, 返回后本档各层张量整体可读 —— CS 内部不需要任何行级等待.
   // 截面多核各开各的日 (d % K), 互不握手
@@ -374,7 +374,7 @@ public:
     base::log::log("store", "cs_close: d=" + std::to_string(day.d));
   }
 
-  // ===== IO: 每 d 一对 open/close =====
+  // ---- IO: 每 d 一对 open/close ----
 
   // 截面已 close 的日才放行 (逐格序号查: 截面多核 close 乱序); 返回后本日各层张量只归 IO 读 (落盘见 store::DayFile::write).
   // 非末日 (last = d 是日期轴末日) 还要 CS(d+1) 已 close: 它经 cs_prev 读本 slot ——
@@ -400,7 +400,7 @@ public:
     base::log::log("store", "io_close: d=" + std::to_string(day.d));
   }
 
-  // ===== QUERY API =====
+  // ---- QUERY API ----
   LibId query_lib() const { return lib_; }                     // 特征库 (日文件落在其目录下)
   std::uint64_t query_axis_hash() const { return axis_hash_; } // A 轴指纹 (落进每个日文件头)
 };

@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// LongWin - 长窗位置 / 回撤 / 乖离 (compute=onClose; Bar 档日 K 后复权, 日频节点, 回看窗自持, 跨天进 snap)
-// =============================================================================
+// LongWin — 长窗位置 / 回撤 / 乖离 (compute=onClose; Bar 档日 K 后复权, 日频节点, 回看窗自持, 跨天进 snap)
 //   P_D = 后复权收盘 (AdjDay.close; 停牌日携带), 近 N 个交易日 (含当日) 有成交日的后复权最高 H / 最低 L / 收盘均值 M, N ∈ {5, 20, 60, 120, 250}:
 //     pos_{N}d      = (P_D − L) / (H − L)   (H − L ≤ ε → NaN)
 //     rebound_{N}d  = P_D / L − 1           (离 N 日低点涨幅, ≥ 0)
@@ -13,7 +9,7 @@
 //   与 Intraday 的 pos_intra / rebound_intra / pullback_intra 同式, 区间由当日换成近 N 日.
 //   窗口集 kDayWins (node/stat/DayWin.hpp; LiqDay / Turnover / DayRet 同一套); 停牌 / 无成交日占窗不计; 窗内有成交日 < N / 2 → 该窗六列 NaN.
 //   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
-// =============================================================================
+#pragma once
 
 #include "base/container/Ring.hpp"
 #include "features/node/stat/DayWin.hpp"

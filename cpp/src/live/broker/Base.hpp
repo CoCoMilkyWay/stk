@@ -19,7 +19,7 @@
 
 namespace live {
 
-// ---------- 错误边界 ----------
+// ---- 错误边界 ----
 
 struct Fail {
   std::string why;
@@ -55,7 +55,7 @@ std::string guard(F &&fn) {
   }
 }
 
-// ---------- 当日秒 ----------
+// ---- 当日秒 ----
 
 int sec_now();                       // 本地当日秒 0..86399 (HH:MM:SS 见 base::hms)
 int parse_sec(std::string_view str); // HH:MM:SS → 当日秒 (非法 → -1)
@@ -63,7 +63,7 @@ int parse_sec(std::string_view str); // HH:MM:SS → 当日秒 (非法 → -1)
 // 按它定的扫档 / 对手价到开撮时多已不对, 开撮头几秒盘口又最薄 —— 不下单. 集合竞价 (盘口交叉) 照下, 见 live/trade/Quote.hpp order_price
 std::string quiet(int sec);
 
-// ---------- 费率 ----------
+// ---- 费率 ----
 
 // 一笔的税佣 (rule/Fee.hpp 同一份费率表; 调仓试算与账户日内回推同用)
 inline double fee(double amount, int s, const rule::Fee &f) { return amount * f.tax(side_of(s)); }

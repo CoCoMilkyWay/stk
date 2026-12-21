@@ -25,13 +25,13 @@ inline constexpr double kQueryWait = 30; // 一问最长等多久 [s]
 
 win::Hwnd main_wnd(); // 通达信主窗 (须唯一)
 
-// ---------- 交易栏 ----------
+// ---- 交易栏 ----
 
 void show_bar(); // 交易栏收起了即点顶栏「交易」, 等功能树出来; 用交易栏的事务开头各调一次
 // 点交易功能树上的 name: 树只给可见项, 滚到顶后逐页往下找, 翻不动即到底; 找不到而给了 parent (name 的上级, 收着) 即点它展开再找一遍
 void click_fn(const std::string &name, const std::string &parent = "");
 
-// ---------- 页 ----------
+// ---- 页 ----
 
 // 列表上方的「共N条」/「第1--N条」(Static)
 struct Count {
@@ -54,7 +54,7 @@ Page open(const Open &o, double timeout = kQueryWait); // 页签即向宿主投�
 //   只显隐与标签不同) 即是, 已显示着就直接用 (再点功能树客户端会把表单清一遍); 否则等空闲后点功能树 parent › page, 等它显示出来 → 页
 win::Hwnd form(const std::string &page, const std::string &parent, long mark, const std::string &text, double timeout = kQueryWait);
 
-// ---------- 弹框 ----------
+// ---- 弹框 ----
 
 // 做 act, 等其后新出现、标题在 titles 内的可见对话框 (须唯一); 先冒出别的对话框 (如客户端的 MessageBox 提示) 即 Fail, 报其标题与正文
 win::Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::function<void()> &act);
@@ -65,7 +65,7 @@ void close_new(const win::Tops &before);
 // 框正文 text 里首个「label 空格* 数字串 unit」的数字串 (dots: 可含小数点); take > 0 = 只取开头 take 位 (须够, 不看 unit); 没有 → Fail
 std::string field(const std::string &text, const std::string &label, bool dots, size_t take = 0, const std::string &unit = "");
 
-// ---------- 提交 (下单 / 现金还款同形: 清场 → 各步 (Stage 表) → 确认框 → 提交 → 回报; 一笔一个边界) ----------
+// ---- 提交 (下单 / 现金还款同形: 清场 → 各步 (Stage 表) → 确认框 → 提交 → 回报; 一笔一个边界) ----
 
 inline constexpr const char *kRes = "提示"; // 回报框 (及客户端别的提示框) 的标题
 

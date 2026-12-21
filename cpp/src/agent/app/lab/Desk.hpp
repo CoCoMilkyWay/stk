@@ -1,14 +1,10 @@
-#pragma once
-
-// =============================================================================
 // Desk — agent 与因子引擎的桥 · 候选台 (GUI 线程): 绑作用域 → 上下文 Context + 已试候选 ⇄ 正式库 + 候选四拍 + 观察口径快照
-// =============================================================================
 //   agent 会话层与界面只认这里与 Result.hpp 的值类型, 不碰 Factor / EvalStat / SearchTrace / LimitOrderBook
 //   Context   绑上即定的作用域上下文 (不可变, 共享: 观察口径 ViewEnv 与调参结果直接持着它)
 //   候选      已试候选 results (本作用域候选目录) ⇄ 正式库 library (本作用域正式因子目录); 四拍 stage → absorb → adopt / discard
 //   env       观察口径快照 (共享不可变 ViewEnv, 作用域 / 候选变了才重建; 随 LabReq 跨线程零拷贝, 见 Lab.hpp)
 //   删文件 discard 须在 Lab 闲着时 (见 Rig::flush)
-// =============================================================================
+#pragma once
 
 #include "agent/app/lab/Result.hpp"
 #include "agent/app/lab/Scope.hpp"

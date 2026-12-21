@@ -1,4 +1,4 @@
-// TabOrderFlow - OrderFlow Visualization Tab
+// TabOrderFlow — 订单流页
 // Lifecycle:
 //   - render_tab_order_flow: 首帧启动 OrderFlowService worker (幂等)
 //   - 切 tab 不停 worker (流式继续, 回来即全); 任务析构时 service 析构 join

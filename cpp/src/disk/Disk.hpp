@@ -49,7 +49,7 @@ enum class Kind : std::uint8_t { Dir,
 
 // 属: 文件节点丢了由谁补, 定坏件 (load 的 apply 返回 false 或抛 Unreadable / 读写自理的件自校验不合) 的处置:
 //   Cache  程序补得回 (派生 / 缓存 / 可重拉 / 可重算 / 界面态): 删, 同无件 —— 件在单元里 (有 Unit 祖先) 删整个单元, 否则删件
-//   State  补不回, 盘上别处按它解释 (资产注册表: 逐笔按其下标存资产 / 池表: 各池目录的值域): 停下, 由人修好或删掉 (= 无件) 再起; 开机即读 (src/main.cpp), 不留到运行中途
+//   State  补不回, 盘上别处按它解释 (资产注册表: 逐笔按其下标存资产 / 池表: 各池目录的值域): 停下, 由人修好或删掉 (= 无件) 再起; 开机即读 (main.cpp), 不留到运行中途
 //   Hand   人写的 (因子基 / 设置 / 密钥 / 调仓名单): 只报不动, 读者照无件走 (因子基逐键报 BROKEN)
 //   Nil    无读不回之说: 目录 / 只写不读 / 纯文本原样
 // 缺省: 无件 (含 Cache 删后) 即落默认新件, 默认值由读者给 (load 的 seed); 坏件件仍在 (Hand) 则不落
@@ -333,7 +333,7 @@ std::filesystem::path root(); // 仓库根 (cwd 向上第一个含 .git 的目�
 std::string name(Node n, const Key &k);
 bool parse(Node n, std::string_view name, Key &k);
 // 全路径: 键 → 路径 (路上每一节都按 name) ⇄ 盘 → 键 (n 的全部实例, k 已定的段照用, 未定的逐级展开; 按路径序)
-// 段值域: 某节点的段值是否在其所属模块的真相表里; disk 在底层不认上层, 由进程入口接上 (src/main.cpp)
+// 段值域: 某节点的段值是否在其所属模块的真相表里; disk 在底层不认上层, 由进程入口接上 (main.cpp)
 using Known = bool (*)(Node, const Key &);
 void bind_known(Known k);
 

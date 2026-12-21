@@ -1,15 +1,11 @@
-#pragma once
-
-// =============================================================================
-// Trade - 分钟成交量 / 成交额 (compute=onMinute; Bar 档 bar1m)
-// =============================================================================
+// Trade — 分钟成交量 / 成交额 (compute=onMinute; Bar 档 bar1m)
 //   bar1m 只有总量, 不分主动买卖: bar::Core 把总量整份放进 MinuteData 的 bid 侧, ask 侧恒 0 ——
 //   与 Lob 档 "bid + ask = 分钟总成交" 的 MinuteData 约定一致, Tod 等读 bid + ask 的节点两档同式.
 //   无成交分钟 = 0. 落盘 Log 压尾 (fp16 存不下单分钟成交额 1e9+).
 //   TradeT<BinData> = 分钟箱 / 日成交量 / 额 (compute=on<n>Min / onClose, 行内分钟宽累计求和; 读 min<n>_data / day_data); Trade = 分钟版.
 //   VwapT<BinData> = 分钟箱 / 日均价 = 额 / 量 (元, 原值落盘): 量额落盘是 Log, 因子层除不回原量, 故在此用宽累计的原量算;
 //   无成交 → 本层 Kline close (K 线携带约定). 分钟层不设: 分钟均价 ≈ 分钟收盘, 且 Lob 档已占列名 vwap.
-// =============================================================================
+#pragma once
 
 #include "features/schema/Input.hpp"
 

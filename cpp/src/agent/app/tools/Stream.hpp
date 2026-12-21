@@ -1,12 +1,8 @@
-#pragma once
-
-// =============================================================================
 // Stream — 观察核的公共件 (view / view_stock / view_book 共用): 格式与日期 / 统计 / 日内时段 / K 线直读 / 盘面标签 / 参数解析 / 分块流式观察核
-// =============================================================================
 //   run_stream (收计算句柄 Lease) = 森林作业 alpha::engine::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成这一趟的统计日窗, 无关块不装)
 //     → run_job (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
-// =============================================================================
+#pragma once
 
 #include "agent/app/Text.hpp"
 #include "agent/app/lab/Lab.hpp"
@@ -15,7 +11,7 @@
 #include "alpha/engine/Engine.hpp"
 #include "base/Date.hpp"
 #include "base/log/Profiler.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "factor/expr/Expr.hpp"
 #include "factor/stat/Fold.hpp"
 #include "factor/stat/Host.hpp"
@@ -395,8 +391,8 @@ inline bool resolve_features(const std::vector<std::string> &xs, const ViewEnv &
 }
 
 inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string &code, uint32_t &asset_id, std::string &err) {
-  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
-  const data::fundamental::PoolAxis &pa = env.fsc.libs[alpha::engine::label_lib(features::store::pool_id(env.fsc.pool))].axis;
+  const data::fund::AssetAxis &ax = data::fund::asset_axis();
+  const data::fund::PoolAxis &pa = env.fsc.libs[alpha::engine::label_lib(features::store::pool_id(env.fsc.pool))].axis;
   std::vector<std::string> cs{arg};
   for (int e = 0; e < rule::kExchCount; ++e)
     cs.push_back(code_ex(arg, static_cast<rule::Exch>(e)));

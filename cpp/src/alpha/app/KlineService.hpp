@@ -1,5 +1,5 @@
 // KlineService — Alpha→Inspect 右上图的单 worker: 对选中的一个资产, 沿 Inspect 结果的交易日逐日流式读因子层 OHLC + 门控 + L_1day 前收 (选列读,
-// 每日只碰几个小文件) → 追加 + 单调前缀发布, GUI 画已发布前缀 (发布协议 = base/thread/Progress.hpp PrefixPub, 与 features/app/OrderFlow.hpp 的 Min 同一份).
+// 每日只碰几个小文件) → 追加 + 单调前缀发布, GUI 画已发布前缀 (发布协议 = base/thread/Progress.hpp PrefixPub, 与 features/app/analysis/OrderFlow.hpp 的 Min 同一份).
 // 一趟三样 (读的列本是全池轴整列, 指数只多一列门控 + 一个日文件; 列 = 本层 K 线列 kline_cols (features/schema/Levels.hpp), 参考价 = 参考价链 rule/Bench.hpp RefPrice):
 //   · 选中资产的蜡烛, 后复权 (首日 = 原价): 日 d 的乘子 adj[d] = adj[d−1] · 参考价 / 前收 (参考价 = 前日末根 close, 前收 = 前一交易日 L_1day 的
 //     pre_close, 已除权); GUI 除以末个已发布日的 adj 即前复权 (末日 = 原价), 原价 = 价 / adj[该日]

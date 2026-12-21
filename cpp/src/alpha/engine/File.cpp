@@ -1,4 +1,4 @@
-// File — 见头文件. include 因子契约头 (Expr → Contract.hpp: isfinite), CMake 列入 MATH_PRECISE 源.
+// File — include 因子契约头 (Expr → Contract.hpp: isfinite), CMake 列入 MATH_PRECISE 源.
 #include "alpha/engine/File.hpp"
 
 #include "alpha/engine/StatJson.hpp"

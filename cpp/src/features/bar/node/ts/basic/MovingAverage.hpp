@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// MovingAverage - 均线偏离 / 均线高低分位 (compute=on5Min; Bar 档 5 分钟箱, 回看窗自持, 跨天进 snap)
-// =============================================================================
+// MovingAverage — 均线偏离 / 均线高低分位 (compute=on5Min; Bar 档 5 分钟箱, 回看窗自持, 跨天进 snap)
 //   P_k = 5 分钟箱末后复权价 (CloseAdj5min), 一日 B = 49 箱 (含首箱竞价段), N 日 = N·B 箱, N ∈ {5, 25, 100}:
 //     MA^N_k      = (1 / N·B) Σ_{j<N·B} P_{k−j}
 //     ma_dev_{N}d = P_k / MA^N_k − 1
@@ -12,7 +8,7 @@
 //   落盘: L_5min (原生) + L_30min / L_1day (同一输出口在 30 分钟箱末 / 收盘节拍的值, 给 30 分钟层 / 日层因子直接用).
 //   均线和 = double 增量 (进出各一次); 高低按日分块: 整日 MA^5 高低进日环, 盘前 (reset) 折出前 N−1 日段, 盘中只并今日.
 //   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
-// =============================================================================
+#pragma once
 
 #include "base/container/Ring.hpp"
 #include "features/schema/Input.hpp"

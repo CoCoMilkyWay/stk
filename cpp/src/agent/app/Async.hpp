@@ -1,12 +1,8 @@
-#pragma once
-
-// =============================================================================
 // Async — 单件异步管道: Chat (问大模型) 与 Lab (问数据 / 引擎) 共用同一份 (线程骨架 = base/thread/Service.hpp, 无进度面)
-// =============================================================================
 //   GUI 线程: send(Req) 投一件活 (值传递, 无共享可变态; 忙时不许投) → poll() 逐个取走 Tick (末个 Step::End 带 Out) → busy() / cancel()
 //   worker:   取走 Req → fn(req, Pipe) 直通跑完 → 同一把锁内落 busy=false 并入队 Step::End
 //   活面 Face: 在跑那件此刻的样子 (Chat 的流 ⇄ Lab 的进度), worker 经 Pipe::face 写, 各翼 live(…) 经 face() 读; 同步归 Face 自己
-// =============================================================================
+#pragma once
 
 #include "base/thread/Service.hpp"
 

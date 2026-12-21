@@ -1,11 +1,10 @@
-// Market 行情页派生层 — 见头文件
 #include "market/gui/lines/View.hpp"
 
 #include "alpha/engine/Table.hpp"           // hold_desc
 #include "base/Date.hpp"                    // index (日轴查询)
 #include "base/thread/Epoch.hpp"            // Epochal (行 id 反查表)
 #include "base/thread/Exec.hpp"             // ForkJoin (缺的线并行现算)
-#include "data/fundamental/Axis.hpp"        // asset_axis (成分行代码)
+#include "data/fund/Axis.hpp"               // asset_axis (成分行代码)
 #include "features/pool/Basket.hpp"         // basket_table
 #include "market/quote/derived/Foreign.hpp" // 外盘品种表
 #include "math/Stat.hpp"                    // quantile (等值线界)
@@ -614,7 +613,7 @@ LinesRow basket_row(size_t b) {
 std::string stock_name(const data::asset::StockInfos &infos, uint32_t id) {
   if (id < infos.size() && infos[id].known && !infos[id].name.empty())
     return infos[id].name;
-  return data::fundamental::asset_axis().code(id);
+  return data::fund::asset_axis().code(id);
 }
 // 成分行的悬停: 名 + 代码 / 权占比 (share, 名 label: 篮子 = 权占比, 账户 = 仓位; NaN = 不在展开行里) / 行业 / 估值
 std::string stock_hover(const data::asset::StockInfos &infos, uint32_t id, double share, const char *label) {
@@ -626,7 +625,7 @@ std::string stock_hover(const data::asset::StockInfos &infos, uint32_t id, doubl
       std::snprintf(s, sizeof(s), "%s -", label);
     return std::string(s);
   };
-  std::string h = stock_name(infos, id) + " " + data::fundamental::asset_axis().code(id) + "\n• " + num(label, 100.0 * share, "%s %.2f%%");
+  std::string h = stock_name(infos, id) + " " + data::fund::asset_axis().code(id) + "\n• " + num(label, 100.0 * share, "%s %.2f%%");
   if (id < infos.size() && infos[id].known) {
     const data::asset::StockInfo &s = infos[id];
     h += "\n• 行业 " + (s.ind_name.empty() ? std::string("-") : s.ind_name) + (s.st ? " · ST" : "");
@@ -645,7 +644,7 @@ LinesRow stock_row(const data::asset::StockInfos &infos, uint32_t id, double sha
   LinesRow r;
   r.ref = {quote::kStock, id};
   r.id = row_id(r.ref);
-  r.en = data::fundamental::asset_axis().code(id);
+  r.en = data::fund::asset_axis().code(id);
   r.tag = stock_name(infos, id);
   r.cn = clip_name(r.tag);
   r.hover = stock_hover(infos, id, share, label);
@@ -949,7 +948,7 @@ quote::Ref row_ref(const std::string &id) {
     const std::string_view s = std::string_view(id).substr(kStockId.size());
     uint32_t k = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), k);
-    return ec == std::errc{} && end == s.data() + s.size() && k < data::fundamental::asset_axis().size() ? quote::Ref{quote::kStock, k} : quote::Ref{};
+    return ec == std::errc{} && end == s.data() + s.size() && k < data::fund::asset_axis().size() ? quote::Ref{quote::kStock, k} : quote::Ref{};
   }
   static base::Epochal<RowRefs> refs;
   const std::map<std::string, quote::Ref> &m = refs.get().of;

@@ -1,9 +1,9 @@
 // Features 页公共 UI 件: 作用域条 (Table / NodeTime 页顶) + 流式分析 (Distribution / Transform / Correlation / Table 页预览) 的展示件
-// 对仗 features/app/Analysis.hpp: 状态面 (Published) / 值账目 (Integrity) / autofit 记账的展示都只有这一份
+// 对仗 features/app/analysis/Analysis.hpp: 状态面 (Published) / 值账目 (Integrity) / autofit 记账的展示都只有这一份
 #pragma once
 
 #include "base/thread/Progress.hpp"
-#include "features/app/Analysis.hpp"
+#include "features/app/analysis/Analysis.hpp"
 #include "features/schema/Levels.hpp" // ColRef
 
 #include <array>

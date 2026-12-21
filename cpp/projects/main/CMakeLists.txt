@@ -271,9 +271,9 @@ set(MATH_FAST
     # 服务
     data/app/ArchiveService.cpp
     data/app/EncodeService.cpp
-    features/app/Analysis.cpp
     features/app/ComputeService.cpp
     features/app/FeaturesHub.cpp
+    features/app/analysis/Analysis.cpp
     shell/app/NetworkService.cpp
     # 界面
     data/gui/TabCalendar.cpp
@@ -314,13 +314,13 @@ set(MATH_PRECISE
     data/api/Tushare.cpp
     data/asset/Concept.cpp
     data/asset/Info.cpp
-    data/fundamental/Audit.cpp
-    data/fundamental/Axis.cpp
-    data/fundamental/Remote.cpp
-    data/fundamental/Scan.cpp
-    data/fundamental/Spec.cpp
-    data/fundamental/Store.cpp
-    data/fundamental/Sync.cpp
+    data/fund/Audit.cpp
+    data/fund/Axis.cpp
+    data/fund/Remote.cpp
+    data/fund/Scan.cpp
+    data/fund/Spec.cpp
+    data/fund/Store.cpp
+    data/fund/Sync.cpp
     # features: Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); 节点用时件 (nlohmann); 日内特征库的时序一侧 (同 FeedBar); 面板 / 存储
     features/bar/Bar1mDay.cpp
     features/compute/FeedBar.cpp
@@ -374,9 +374,9 @@ set(MATH_PRECISE
     market/quote/derived/Foreign.cpp
     market/quote/lib/BasketRow.cpp
     market/quote/lib/Fold.cpp
-    market/quote/lib/PriceBasket.cpp
     market/quote/lib/PriceLib.cpp
-    market/quote/lib/PriceStock.cpp
+    market/quote/lib/price_lib/Basket.cpp
+    market/quote/lib/price_lib/Stock.cpp
     market/quote/route/ForeignRoute.cpp
     market/quote/route/IpPool.cpp
     market/quote/route/StockRoute.cpp
@@ -437,19 +437,19 @@ set(MATH_PRECISE
     data/app/DataHub.cpp
     data/app/ScanService.cpp
     data/app/SyncService.cpp
-    features/app/Correlation.cpp
-    features/app/Distribution.cpp
-    features/app/OrderFlow.cpp
-    features/app/OrderFlowService.cpp
-    features/app/Preview.cpp
-    features/app/Transform.cpp
+    features/app/analysis/Correlation.cpp
+    features/app/analysis/Distribution.cpp
+    features/app/analysis/OrderFlow.cpp
+    features/app/analysis/OrderFlowService.cpp
+    features/app/analysis/Preview.cpp
+    features/app/analysis/Transform.cpp
     live/app/AccountHub.cpp
     live/app/LiveFactorService.cpp
     live/app/LiveHub.cpp
     live/app/QuoteFeed.cpp
-    live/app/hub/Fund.cpp
-    live/app/hub/Quote.cpp
-    live/app/hub/Txn.cpp
+    live/app/live_hub/Fund.cpp
+    live/app/live_hub/Quote.cpp
+    live/app/live_hub/Txn.cpp
     market/app/CtaService.cpp
     market/app/MarketHub.cpp
     state/Config.cpp

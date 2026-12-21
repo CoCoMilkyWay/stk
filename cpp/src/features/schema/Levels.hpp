@@ -1,15 +1,11 @@
-#pragma once
-
-// ============================================================================
-// FEATURE LEVELS — 特征存储的"字段表无关"稳定层
-// ============================================================================
+// Levels — 特征存储的"字段表无关"稳定层
 // 读端 (store::Reader / GUI / shared) 只需要这里的结构体 + 运行时层表访问, 不 include
 // 字段表 (FieldsGenerated) —— 增删改特征不触发它们重编, 只重编 features/schema/Meta.cpp + 写端.
-//   level_info(tier, level)   运行时层表 (定义在 src/features/schema/Meta.cpp, 指向编译期 <tier>::kLevels)
+//   level_info(tier, level)   运行时层表 (定义在 features/schema/Meta.cpp, 指向编译期 <tier>::kLevels)
 //   编译期 <tier>::kLevels[] (写端定址折叠用) 在 features/schema/Tier.hpp, 仅写端 include.
 // 层号 / 行数 / 层名 (文件名) 与档无关 (L_sec 秒 / L_1min 分钟 / L_5min .. L_60min 分钟箱 / L_1day 日, 全档同一套), 是这里的常量; 字段数 / 字段表 / 指纹才随档.
 // 日文件格式 / 落盘编码在 store/Day.hpp.
-// ============================================================================
+#pragma once
 
 #include "data/orders/Order.hpp"         // data::orders::ValidType (FieldInfo.valid)
 #include "features/method/Ts.hpp"        // ts::TfId (FieldInfo.ts_tf)
@@ -221,7 +217,7 @@ inline constexpr size_t level_rows(size_t level) {
                                                       : bin_rows(level_bin_minutes(level));
 }
 
-// 运行时层表访问 (定义在 src/features/schema/Meta.cpp — 唯一依赖字段表的元数据 TU)
+// 运行时层表访问 (定义在 features/schema/Meta.cpp — 唯一依赖字段表的元数据 TU)
 bool has_level(TierId tier, size_t level);
 const LevelInfo &level_info(TierId tier, size_t level); // 档缺该层 → assert
 size_t last_level(TierId tier);                         // 档内最后一层 (落盘层序末位 = 本日 commit 标记)

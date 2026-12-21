@@ -38,7 +38,7 @@
 #include <span>
 #include <vector>
 
-namespace data::fundamental {
+namespace data::fund {
 class Catalog;
 }
 
@@ -54,9 +54,9 @@ inline constexpr float kDivStable = 1.0f / 3.0f;
 
 // 库可算到的末日: 最晚的交易日 D, 使行 D (= D+1 盘前态) 所读各表本地都已齐到所需数据日 (逐表由 Data.hpp kGridCols / kByteCols / kEventTables 推出),
 // 且 D+1 在 cal 内. cal = 交易日历 (升序, 截到 today); 无 → 0. Bar 源日历截到此日, Panel::build 断言
-base::Ymd last_day(const data::fundamental::Catalog &cat, std::span<const base::Ymd> cal);
+base::Ymd last_day(const data::fund::Catalog &cat, std::span<const base::Ymd> cal);
 // 临时末日 (实盘日内特征库的临时整日, 不入库): 同 last_day, 只是盘前表 (cutoff=0) 放宽到齐到 D —— 行 D 缺的 D+1 盘前格由 build_live 承接补
-base::Ymd live_day(const data::fundamental::Catalog &cat, std::span<const base::Ymd> cal);
+base::Ymd live_day(const data::fund::Catalog &cat, std::span<const base::Ymd> cal);
 
 struct Data;  // 轴 / meta / 网格切片 / 事件链 (定义在 Data.hpp)
 struct State; // Stream 内部状态 (定义在 State.hpp)

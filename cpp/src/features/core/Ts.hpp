@@ -3,8 +3,8 @@
 #include "base/Date.hpp"
 #include "base/file/Snap.hpp"
 #include "base/log/Profiler.hpp"
-#include "data/fundamental/Axis.hpp" // PoolAxis
-#include "features/core/Graph.hpp"   // core::kBinData (分钟箱层 + L_1day 输入)
+#include "data/fund/Axis.hpp"      // PoolAxis
+#include "features/core/Graph.hpp" // core::kBinData (分钟箱层 + L_1day 输入)
 #include "features/core/Resample.hpp"
 #include "features/fund/Panel.hpp"        // fund::Panel
 #include "features/node/label/RowSet.hpp" // LabelRows (标签列落盘行)
@@ -164,7 +164,7 @@ public:
 
 protected:
   // sub = 本库 A 轴下标 (张量列); axis 给全局 id (dag 的 fund_panel 行)
-  Ts(const fund::Panel &fund, const data::fundamental::PoolAxis &axis, size_t sub)
+  Ts(const fund::Panel &fund, const data::fund::PoolAxis &axis, size_t sub)
       : asset_id_(sub), dag_(fund, axis.global(sub)), min2bin_(make_min2bin(dag_, std::make_index_sequence<std::size(core::kBinData)>{})) {}
 
   // 标签落盘口 (标签类的 writer): put<col, n> = write_label; rows<col> = LB 块偏移 col 的落盘行 (kLabRows)
@@ -249,7 +249,7 @@ private:
     }
   }
 
-  // ---------------------------------------------------------------- 日句柄环 ----
+  // ---- 日句柄环 ----
   // days_[cur_] = 当日 (= day_), days_ago 天前的句柄 = days_[(cur_ − days_ago) mod PEND]; 与标签悬挂日环下标同步
   void push_day(const Day &day) {
     cur_ = (cur_ + 1) % rule::kPendDays;

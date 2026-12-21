@@ -3,7 +3,7 @@
 #include "agent/app/tools/Feed.hpp"
 #include "agent/app/tools/view/Chart.hpp"
 #include "agent/app/tools/view/Scan.hpp"
-#include "data/fundamental/Derive.hpp"
+#include "data/fund/Derive.hpp"
 
 #include "math/stationary/Verdict.hpp"
 
@@ -293,8 +293,8 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
         continue;
       std::vector<int> ig(n);
       for (size_t q = 0; q < n; ++q)
-        ig[q] = std::clamp(ind[q], 0, static_cast<int>(data::fundamental::kSw2021L1Count) - 1);
-      if (const double e = explained(xs, ig, static_cast<int>(data::fundamental::kSw2021L1Count)); std::isfinite(e))
+        ig[q] = std::clamp(ind[q], 0, static_cast<int>(data::fund::kSw2021L1Count) - 1);
+      if (const double e = explained(xs, ig, static_cast<int>(data::fund::kSw2021L1Count)); std::isfinite(e))
         it.ind += e, ++it.ind_n;
       std::vector<double> mcv;
       std::vector<double> mx;
@@ -630,10 +630,10 @@ void structure_parts(Page &pg, const Scan &s, const std::vector<base::Ymd> &date
     std::string bias;
     for (size_t k = 0, up = 0; k < bs.size(); ++k)
       if (bs[k].z > 0 && up++ < 2)
-        bias += (bias.empty() ? "" : " / ") + std::string(data::fundamental::kSw2021L1Names[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
+        bias += (bias.empty() ? "" : " / ") + std::string(data::fund::kSw2021L1Names[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
     for (size_t k = bs.size(), dn = 0; k-- > 0;)
       if (bs[k].z < 0 && dn++ < 2)
-        bias += (bias.empty() ? "" : " / ") + std::string(data::fundamental::kSw2021L1Names[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
+        bias += (bias.empty() ? "" : " / ") + std::string(data::fund::kSw2021L1Names[static_cast<size_t>(bs[k].g)]) + " " + fmt("%+.2f", bs[k].z) + "σ";
     at.rows.push_back({it.tag, it.ind_n ? text::pct(it.ind / static_cast<double>(it.ind_n)) : "—", it.mcap_n ? text::pct(it.mcap / static_cast<double>(it.mcap_n)) : "—",
                        it.res_n ? text::pct(it.res_hit / static_cast<double>(it.res_n)) : "—", bias.empty() ? "—" : bias});
   }
@@ -770,7 +770,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
         const int u = cv.u0 + t - cv.t_lo;
         picks.put({.key = key,
                    .u = u,
-                   .head = "`" + data::fundamental::asset_axis().code(cv.job.dm.rs.axis.global(static_cast<size_t>(a))) + "` " + when_of(cv, env, u) + " · 选点 E" + std::to_string(i + 1) + " = " + text::num(pl.v[k]),
+                   .head = "`" + data::fund::asset_axis().code(cv.job.dm.rs.axis.global(static_cast<size_t>(a))) + "` " + when_of(cv, env, u) + " · 选点 E" + std::to_string(i + 1) + " = " + text::num(pl.v[k]),
                    .lines = L.done()});
         break;
       }

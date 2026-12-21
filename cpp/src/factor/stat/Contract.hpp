@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Stat: 因子评估算子的语义契约 (CPU / GPU 两后端唯一共享件; 无流式后端 —— 评估只在挖掘侧)
-// =============================================================================
+// Stat — 因子评估算子的语义契约 (CPU / GPU 两后端唯一共享件; 无流式后端 —— 评估只在挖掘侧)
 //   一条链, 每环一个头: rank (本头: r16) → pos (Pos.hpp: 仓位感知) → row (本头 Row, 行核 Host.hpp ⇄ Dev.cuh) ⇄ book (Book.hpp: 账集 / 换手)
 //     → fold (Fold.hpp: Sum / Realize / HoldStat) → roll (Roll.hpp). 持有期几何 / 协议表在 rule/Label.hpp (Hold), 费率与流水在 rule/Fee.hpp.
 //
@@ -66,7 +62,7 @@
 //   【数值】整数和精确 (r16 ≤ 65534, A ≤ kMaxA); 浮点和两后端求和序不同, 走对拍容差. 全程 branchless 无 NaN.
 //   【一份公式】契约公式标 HOST_DEV (base/HostDev.hpp): CPU / GPU 两后端直接调用这一份, 后端只剩访存与并行.
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
-// =============================================================================
+#pragma once
 
 #include "factor/Contract.hpp"
 #include "math/Ord.hpp"

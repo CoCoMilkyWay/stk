@@ -1,4 +1,4 @@
-// TabDistribution - Distribution Analysis Tab (KLL-based, 分批流式)
+// TabDistribution — 特征分布 PDF (KLL 草图, 分批流式, 对仗 TabTransform)
 //
 // UI Layout:
 //   1. Integrity panel - Zero/NaN/Inf counts
@@ -14,7 +14,7 @@
 //   - Computation via DistributionService 单 worker 线程 (分批流式, 批末发布快照)
 #pragma once
 
-#include "features/app/StreamService.hpp"
+#include "features/app/analysis/StreamService.hpp"
 #include "features/gui/Common.hpp"
 
 #include <string>

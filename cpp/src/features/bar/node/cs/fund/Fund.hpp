@@ -1,12 +1,8 @@
-#pragma once
-
-// =============================================================================
 // Fund (CS) - 日频基本面的截面列 (L_1day: 源 = Fund 节点 L_1day 列, 中性化上下文 = L_1min 末行 mcap (收盘市值) / L_1day ind_l1, 见 method/Cs.hpp)
-// =============================================================================
 //   dy_ttm_cs / roe_ttm_cs / roa_ttm_cs   = pct_rank(z(neutralize(winsor_q(src))))   行业/市值中性化 (NeutralRank)
 //   cf_ocf_ttm_chg_cs / rz_bal_cs / rq_bal_cs = pct_rank(z(winsor_mad(src)))            无中性化 (WinsorRank)
 //   命名: <TS 源列>_cs; 方法见 method/Cs.hpp
-// =============================================================================
+#pragma once
 
 // ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define FIELDS_L_1day_CsFund(X, CAT1)                                                                                                                                                                                                    \

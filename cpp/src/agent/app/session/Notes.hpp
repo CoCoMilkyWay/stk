@@ -1,12 +1,8 @@
-#pragma once
-
-// =============================================================================
 // Notes — 跨会话全局记录板 (I / F / B)
-// =============================================================================
 //   Notes  跨会话全局记录 (output/agent/<main|test>/notes/<类>.jsonl):
 //            发现 (I) / 特征申请 (F) / 问题 (B, bug 与 idea, 含工具申请); 研究员看过可逐条删; 回退时 drop 删掉对应步提的
 //   类的 id = 提它的 note 组 op (note.insight / note.feature / note.issue) = find.notes 的 kind
-// =============================================================================
+#pragma once
 
 #include "agent/app/Enum.hpp"
 #include "agent/app/tools/Tools.hpp"

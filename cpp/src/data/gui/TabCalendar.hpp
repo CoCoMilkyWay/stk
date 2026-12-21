@@ -1,4 +1,4 @@
-// Tab Calendar — 交易日历格 (由 asset::Info::days 建): 除权除息 / 节假日 / 回测区间 / L2 覆盖
+// TabCalendar — 交易日历格 (由 asset::Info::days 建): 除权除息 / 节假日 / 回测区间 / L2 覆盖
 
 #pragma once
 

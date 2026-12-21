@@ -1,4 +1,4 @@
-// Engine — 见头文件 (engine_space / plan_forest). include 因子 CPU 后端头, 依赖受控浮点: CMake MATH_PRECISE 源.
+// Engine — engine_space / plan_forest; include 因子 CPU 后端头, 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Engine.hpp"
 
 #include <algorithm>

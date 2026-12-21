@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // bar1m 日截面 (output/data/fundamental/YYYY-MM/bar1m/YYYY-MM-DD.parquet) → 稠密 [A][255] 分钟 K: Bar 档 TS 的输入
-// =============================================================================
 //   bar1m: 每资产每日 241 根 (09:25 撮合 + 09:31..11:30 + 13:01..15:00), 时间戳 = bar 结束时刻, 价格不复权.
 //   时间戳 → L_1min 行: 09:25 → 行 10 (撮合 bar 本身), 其余 hh:mm → 分钟 hh:mm−1 的行 (09:31 → 15, 11:30 → 134,
 //   13:01 → 135, 15:00 → 254). 14:58 / 14:59 两根 (收盘竞价期, volume 0) 照填, 无成交.
@@ -10,10 +6,10 @@
 //   有成交 bar 的 amount 夹到 [volume · low, volume · high] (源数据有 amount = 0 / 整数元截断 / 与 OHLC 不同口径的 bar; 缺 → 下界):
 //   amount / volume (VWAP: 标签 entry / Trade / Tod) 恒落在本 bar 价格区间内.
 //   两源同一写法 reset → put(a, stamp_row(时间戳), bar): bar1m 分片 (load, parquet 时间戳) ⇄ 实盘新浪当日 (live/app/LiveFactorService.cpp, 槽标号 + 9:25 撮合).
-//   读盘经 fundamental::daily (与基本面表同一读侧); 代码 → ids (A 轴码表, id = 轴下标), 不在 ids 的代码跳过.
+//   读盘经 fund::daily (与基本面表同一读侧); 代码 → ids (A 轴码表, id = 轴下标), 不在 ids 的代码跳过.
 //   分片缺失 → assert (日期轴不越过末个 bar1m 日, 见 features/compute/FeedBar.cpp).
 // 本 TU (Bar1mDay.cpp) precise-math: parquet 缺失值是 NaN.
-// =============================================================================
+#pragma once
 
 #include "base/Date.hpp"
 #include "features/schema/TimeIndex.hpp"
@@ -21,11 +17,11 @@
 #include <cstdint>
 #include <vector>
 
-namespace data::fundamental {
+namespace data::fund {
 class Catalog;
 class Ids;
 class Scratch;
-} // namespace data::fundamental
+} // namespace data::fund
 namespace features::bar {
 
 struct Bar1m {
@@ -57,7 +53,7 @@ struct Bar1mDay {
   // 资产 a 的 L_1min 行 m 写入一根 (有成交的额夹到 [量 · 低, 量 · 高])
   void put(size_t a, size_t m, Bar1m b);
   // 解码 d 的分片; A = ids.size(); x = 本格暂存
-  void load(const data::fundamental::Catalog &cat, const data::fundamental::Ids &ids, data::fundamental::Scratch &x, base::Ymd d);
+  void load(const data::fund::Catalog &cat, const data::fund::Ids &ids, data::fund::Scratch &x, base::Ymd d);
 };
 
 } // namespace features::bar

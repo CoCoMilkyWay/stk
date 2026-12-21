@@ -1,10 +1,10 @@
-// Task Features - 特征面板与调试工具: 特征表 / 分布 / 变换 / 相关 / 订单流 / 节点用时.
+// TaskFeatures — 特征面板与调试工具: 特征表 / 分布 / 变换 / 相关 / 订单流 / 节点用时.
 //   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
 //   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "features/gui/TaskFeatures.hpp"
 #include "features/app/FeaturesHub.hpp"
-#include "features/app/OrderFlowService.hpp"
-#include "features/app/StreamService.hpp"
+#include "features/app/analysis/OrderFlowService.hpp"
+#include "features/app/analysis/StreamService.hpp"
 #include "features/gui/TabCorrelation.hpp"
 #include "features/gui/TabDistribution.hpp"
 #include "features/gui/TabNodeTime.hpp"

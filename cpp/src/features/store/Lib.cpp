@@ -95,7 +95,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Manifest, tier, dates, codes, ou
 
 // 代码 → 全局 id (须在 A 轴上)
 std::vector<uint32_t> ids_of(const std::vector<std::string> &codes) {
-  const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &table = data::fund::asset_axis();
   std::vector<uint32_t> ids;
   ids.reserve(codes.size());
   for (const std::string &c : codes) {
@@ -107,7 +107,7 @@ std::vector<uint32_t> ids_of(const std::vector<std::string> &codes) {
 }
 // 全局 id → 代码
 std::vector<std::string> codes_of(std::span<const uint32_t> ids) {
-  const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &table = data::fund::asset_axis();
   std::vector<std::string> codes;
   codes.reserve(ids.size());
   for (const uint32_t a : ids)
@@ -122,7 +122,7 @@ Lib load_lib(LibId id) {
   lib.id = id;
   lib.dir = lib_dir(id);
   // 坏 (坏 JSON / 档与目录不符 / 日期轴空或非升序) → 按布局表删整库 (Cache 单元: 日文件列序随清单); 过期 (代码不在资产注册表上: 注册表丢过) → 不删; 皆同未建库
-  const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &table = data::fund::asset_axis();
   const auto on_axis = [&](const std::vector<std::string> &cs) { return std::ranges::all_of(cs, [&](const std::string &c) { return table.find(c) < table.size(); }); };
   Manifest m;
   if (!disk::load_json(disk::LibManifest, lib_key(id), m, [&](const Manifest &x) {
@@ -131,7 +131,7 @@ Lib load_lib(LibId id) {
       }))
     return lib; // 未建库
   lib.dates = m.dates;
-  lib.axis = data::fundamental::pool_axis(ids_of(m.codes));
+  lib.axis = data::fund::pool_axis(ids_of(m.codes));
   lib.outside = ids_of(m.outside);
   return lib;
 }

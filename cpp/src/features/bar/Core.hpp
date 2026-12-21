@@ -30,7 +30,7 @@ public:
   //   一个 asset-day 写上万条互不相邻的缓存行 (每条 2 字节), 逐资产推进则每条行要被组内各资产各从 L3 / 内存搬一次, TS 卡在存储缓冲区满
   static constexpr size_t kGroup = std::hardware_constructive_interference_size / sizeof(FeatureFloat);
 
-  Core(const fund::Panel &fund, const data::fundamental::PoolAxis &axis, size_t sub) : Base(fund, axis, sub), bar2min_(dag_.minute_data) {}
+  Core(const fund::Panel &fund, const data::fund::PoolAxis &axis, size_t sub) : Base(fund, axis, sub), bar2min_(dag_.minute_data) {}
 
   // 每分钟一调 (L_1min 节拍): 先把时钟推进到分钟 m (逐根结算之前的分钟), 再把本分钟 bar1m 收进重采样器
   void compute_and_store(size_t m, const Bar1m &bar) noexcept {
@@ -51,7 +51,7 @@ public:
   }
 
 private:
-  // ---------------------------------------------------------------- 档钩子 (core::Ts) ----
+  // ---- 档钩子 (core::Ts) ----
   core::ResamplerBar2Min &resampler() { return bar2min_; }
 
   core::ResamplerBar2Min bar2min_;

@@ -1,5 +1,5 @@
 ```
-入口: run.py ─(BUILD: py/run/build.py → CMake)─► py/run/modes.py ──► app_main (C++可执行文件)
+入口: run.py ─(BUILD: py/run/build.py → CMake)─► py/run/launch.py ──► app_main (C++可执行文件)
 
 GUI布局:
 ┌───────────────────────────────────────────────────────────────────────────┐
@@ -50,11 +50,11 @@ GUI布局:
 
 ```
 stk/
-├── run.py                                              # 🚀 主入口: 选模式 (TSAN / DEBUG / PROFILE / ASSERT / PRODUCTION) + BUILD / CUDA 开关 → py/run/build.py (可选) → py/run/modes.py
+├── run.py                                              # 🚀 主入口: 选模式 (TSAN / DEBUG / PROFILE / ASSERT / PRODUCTION) + BUILD / CUDA 开关 → py/run/build.py (可选) → py/run/launch.py
 ├── py/                                                 # 🐍 Python 工具链, 一用途一目录: run ⇄ run.py · agent / live ⇄ 同名体系 · r2 ⇄ output/ · cpp ⇄ cpp/
 │   ├── run/                                            # 🐍 run.py 的两段, 对仗: 构建 ⇄ 运行
 │   │   ├── build.py                                    # 🐍 构建: CMake 配置 + 编译 (BUILD_MODE / GPU_BACKEND)
-│   │   └── modes.py                                    # 🐍 运行: 五模式同签名 (tsan / debug / profile / assert / production)
+│   │   └── launch.py                                   # 🐍 运行: 五模式同签名 (tsan / debug / profile / assert / production)
 │   ├── agent/                                          # 🐍 外部 agent 的接法 (与 cpp/src/agent 对仗)
 │   │   └── cli.py                                      # 🐍 外部 agent 挖因子的命令行接法 = 最小 MCP 客户端 (不带参数 = 打印入口 cpp/src/agent/app/mind/entry/agent_cli.md; 一个 tools/call → 结果文本; 地址读 output/run/agent/remote.json)
 │   ├── live/                                           # 🐍 实盘的离线脚本 (与 cpp/src/live 对仗)
@@ -62,7 +62,7 @@ stk/
 │   ├── r2/                                             # 🐍 output/ ⇄ Cloudflare R2 镜像, 两端对仗
 │   │   ├── push.py                                     # 🐍 output/ → Cloudflare R2 选择性镜像 (本地为准; 按组选, 只依赖 rclone; 先列改动与月费, 有删除逐条确认, 先传后删)
 │   │   ├── pull.py                                     # 🐍 R2 → output/ 增量拉取 (push.py 的对端, 纯标准库): 缺 / 大小或 mtime 不同即下 (云端为准), 只增不删
-│   │   └── s3.py                                       # 🐍 两端共用 (纯标准库): 凭据 / 同步口径 / 列本地 / SigV4 / 分阶段列云端 / ETag / 清单归组 / 单行状态
+│   │   └── common.py                                   # 🐍 两端共用 (纯标准库): 凭据 / 同步口径 / 列本地 / SigV4 / 分阶段列云端 / ETag / 清单归组 / 单行状态
 │   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (分层检查: 只许往下 include / 只有界面碰 imgui / 只有服务与界面读进程态) + common
 ├── cpp/
 │   ├── src/                                            # 源码: X.hpp 与 X.cpp 同目录 (include 根 = src/), 一体系一目录 (= 左栏任务 = output/ 节点); 体系 = 引擎子目录 → 服务 app/ → 界面 gui/ (体系根不放文件); 只许往下 include (py/cpp/layers.py 核)
@@ -74,7 +74,7 @@ stk/
 │   │   │                                               #    服务 / 界面 = <体系>::app / <体系>::gui (alpha/app → alpha::app), 层内共用按叶 (state / kit); 后端目录与命名空间同向 (factor/ts/Cpu.hpp → factor::ts::cpu); 私有件一律 <所在命名空间>::detail
 │   │   │                                               #    命名: 类型 PascalCase / 函数 · 方法 · 变量 · 数据成员 snake_case / 编译期常量 · 非限定枚举值 kCamel (enum class 值 PascalCase) / 宏 UPPER_CASE;
 │   │   │                                               #      界面对仗: 页 Tab<页>.hpp ⇄ 页态 Tab<页>State ⇄ 入口 render_tab_<页>, 任务 Task<名>.cpp ⇄ 任务态 Task<名>State ⇄ create_<名>_task, 子行下标 enum TabIdx { kTab<页>…, kTabCount }
-│   │   │                                               #      一页多件 (页大即拆, 同 market/gui/lines): Tab<页>.cpp = 布局与各件的序 + 件组 <页>/ (Common.hpp 内部件 + 各件 .cpp; 私有件在 <体系>::gui::detail); 服务 / 引擎的大件同法 (live/app/hub · features/fund · market/quote/lib/Price*)
+│   │   │                                               #      一件多文件 (件大即拆): X.cpp = 骨架与各件的序 + 件组 x/ (x = 件名 snake_case, 页去 Tab 前缀; Common.hpp 内部件 + 各件 .cpp; 私有件在 <所在命名空间>::detail): 页 market/gui/lines · 服务 live/app/live_hub · 引擎 market/quote/lib/price_lib
 │   │   ├── main.cpp                                    # 💾 程序入口: 接上落盘段的值域 (各模块真相表 → disk::bind_known) → 开机整理 → 主循环
 │   │   ├── base/                                       # 🔧 底座 · 通用件 (无业务); 归类目录, 命名空间恒 base: 容器 container / 盘上件 file / 诊断输出 log / 网络 net / 系统 os / 成文 text / 线程骨架 thread + 日历 · 散列 · 主机设备标注
 │   │   │   ├── Date.hpp                                # 🔧 Ymd / Ym 日历运算 (拆字段 year_of / month_of / mday_of · 整月数 months_full) + 日轴查询 (lower / upper / index, 全仓唯一)
@@ -192,7 +192,7 @@ stk/
 │   │   │   │                                           #    布局 = io(Ar &, T &) 两向 JsonOut ⇄ JsonIn (定序数组 / 日期串 / NaN ⇄ null; 浮点 4 位有效 sig4 ⇄ 全精度; 读向不合清单即抛): 因子权重 stat (alpha/engine/StatJson.hpp) / 成本模型;
 │   │   │   │                                           #    宽松件 (上次运行留下的记录, 可半截) 的宽松取值 json_num / json_int / json_str_is: 算子表; 逐键取的 (settings 逐键缺省 / 人写的因子基) 不走清单
 │   │   │   └── Tidy.hpp                                # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删 (y 才删)
-│   │   ├── data/                                       # ① 数据: 外部源 api → 基本面 fundamental · L2 逐笔 orders (原始归档 archive) → 资产 asset (A 轴 / 元数据 / 事件 / 概念)
+│   │   ├── data/                                       # ① 数据: 外部源 api → 基本面 fund · L2 逐笔 orders (原始归档 archive) → 资产 asset (A 轴 / 元数据 / 事件 / 概念)
 │   │   │   ├── api/                                    # 📊 数据源 API: 纯传输, 不知 Spec / 资产轴; HTTP 一律经 base/Http, 客户端只写协议
 │   │   │   │   ├── Bigquant.hpp                        # 📊 BigQuant DAI: query → arrow::Table / quota
 │   │   │   │   ├── Tushare.hpp                         # 📊 Tushare HTTP: query → arrow::Table
@@ -200,7 +200,7 @@ stk/
 │   │   │   │   ├── Kdl.hpp                             # 📊 快代理私密代理 API: 提取一个出口 IP (地址 / 可用时长 / 余量: 订单或今日) ⇄ 不耗 IP 的查询 (余量 / 给定 IP 的剩余时长), 一次一试不重试; 凭据 / 端点编译期常量 (用法见 market/quote/route/IpPool.hpp)
 │   │   │   │   ├── Sina.hpp                            # 📊 批量快照 (含五档) / 1 分钟 K / 日 K; 外盘快照 / 分钟 K fut_bars ⇄ 日 K fut_daily (按接口族取)
 │   │   │   │   └── SinaFut.hpp                         # 📊 外盘接口族表 kFuts (一族一行: 码前缀 / 快照字段位 / 分钟 K 与日 K 的 host / 有的分钟 K 级; 现有 hf_ 外盘期货 / nf_ 国内期货 / znb_ 全球指数)
-│   │   │   ├── fundamental/                            # 📊 日频基本面数据集: 三数据源同一套; 只单向依赖 api
+│   │   │   ├── fund/                                   # 📊 日频基本面数据集: 三数据源同一套; 只单向依赖 api
 │   │   │   │   ├── Spec.hpp                            # 📊 表定义 kSpecs: Shape × Snap × src (Bq / Tu / Cn) + Task / Write; 组键 = 分片键同构 Ymd (YYYYMM00 / YYYYMMDD, 分片 / 槽 / 指纹组 / 核对差异 / 账本同一个)
 │   │   │   │   │                                       #    · 轨 Track = 数据源 (对端 / 配额, track_of) ⊃ 道 Lane (lane_of) = 数据源 × 形类 = 并行单位 (kLaneDefs: 道内并发路数 sync_ways ⇄ audit_ways (实测定) / 同步开关 Config::sync / 进度 / Sync 页分节同一张表)
 │   │   │   │   ├── Axis.hpp                            # 📊 A 轴 append-only 注册表 (列序 = asset_id) + 池轴 PoolAxis (全局 id 子集); 码表链 axis_chain (注册表 / 池轴 / 概念成分同一条)
@@ -357,13 +357,14 @@ stk/
 │   │   │   │   │                                       #    · 规划 plan_libs → 每库 LibPlan (清单 / 已落盘 / 规划日期轴; 上游未落盘齐 = blocked)
 │   │   │   │   │                                       #    · 全量 (清库重建) / 续算 (A 轴冻结, 只算库末之后的新日; 快照与清单 / 字段表对得上才可续)
 │   │   │   │   │                                       #    · 本轮进度面 round() + 进程级轮次表 compute_rounds (收尾的各轮: 等待 (点下 / 自动续算 → 开跑) + 各步用时, 跨进程内重启; 控制台每轮一行)
-│   │   │   │   ├── Analysis.hpp                        # 🧩 流式分析公共骨架 (目标形状 = kName + Spec + Snap + request (GUI) / run (worker) / clear) + 相 (run_phase / 资产相 run_assets / reduce_tree) + 批 IO / 发布 (seg_loader / publish_swap) + 可合并累加器 (Integrity (features/schema/Integrity.hpp) / Sketches / MeanAcc, 同一组动词 add / merge_from / clear)
-│   │   │   │   ├── StreamService.hpp                   # 🧩 StreamService<Target>: 流式分析单 worker 编排 (目标即全部配置, 不派生; 常驻读端); 各目标 request 的实现集中在 src 同目录 Analysis.cpp
-│   │   │   │   ├── Preview.hpp                         # 🧩 Table 页内联预览: 每 (层, 特征) 一格成品 (账目 + PDF + PSD + 谱重心, 导出即可画); 成品留到进程结束, Compute 落盘作废
-│   │   │   │   ├── Distribution.hpp                    # 🧩 分布分析: 月 / 周 / 日内 (聚合维 agg[维]) / 资产 四维
-│   │   │   │   ├── Transform.hpp                       # 🧩 变换探索: 变换链 (季节 → 平稳化 → 带通 → TS Tf → 截面 Tf · Method, 后两步与落盘同一份代码) + 平稳性诊断
-│   │   │   │   ├── Correlation.hpp                     # 🧩 相关分析: CorrelationOf<CorrMatrix / CorrLag / CorrPair> = 截面 Spearman 矩阵 + lead-lag 峭点 + 两列对 (同一引擎, 视图只差切片布局 × lag 数 × 快照 × 请求; 三个 worker)
-│   │   │   │   └── OrderFlow.hpp / OrderFlowService.hpp # 🧩 订单流: 主库 + 两图 overlay (任意库任意层 ColRef, 尾部对齐); 三 worker (Min / Sec / Pick) 同一读请求 (尾部行 RowPlane), 各建各的发布物 (Min 前缀 PrefixPub / Sec · Pick 整件 Latest)
+│   │   │   │   └── analysis/                           # 🧩 流式分析面 (计算面 FeaturesHub / ComputeService 的对仗): 公共骨架 + 单 worker 编排 + 预览 / 分布 / 变换 / 相关 + 订单流
+│   │   │   │       ├── Analysis.hpp                    # 🧩 流式分析公共骨架 (目标形状 = kName + Spec + Snap + request (GUI) / run (worker) / clear) + 相 (run_phase / 资产相 run_assets / reduce_tree) + 批 IO / 发布 (seg_loader / publish_swap) + 可合并累加器 (Integrity (features/schema/Integrity.hpp) / Sketches / MeanAcc, 同一组动词 add / merge_from / clear)
+│   │   │   │       ├── StreamService.hpp               # 🧩 StreamService<Target>: 流式分析单 worker 编排 (目标即全部配置, 不派生; 常驻读端); 各目标 request 的实现集中在 src 同目录 Analysis.cpp
+│   │   │   │       ├── Preview.hpp                     # 🧩 Table 页内联预览: 每 (层, 特征) 一格成品 (账目 + PDF + PSD + 谱重心, 导出即可画); 成品留到进程结束, Compute 落盘作废
+│   │   │   │       ├── Distribution.hpp                # 🧩 分布分析: 月 / 周 / 日内 (聚合维 agg[维]) / 资产 四维
+│   │   │   │       ├── Transform.hpp                   # 🧩 变换探索: 变换链 (季节 → 平稳化 → 带通 → TS Tf → 截面 Tf · Method, 后两步与落盘同一份代码) + 平稳性诊断
+│   │   │   │       ├── Correlation.hpp                 # 🧩 相关分析: CorrelationOf<CorrMatrix / CorrLag / CorrPair> = 截面 Spearman 矩阵 + lead-lag 峭点 + 两列对 (同一引擎, 视图只差切片布局 × lag 数 × 快照 × 请求; 三个 worker)
+│   │   │   │       └── OrderFlow.hpp / OrderFlowService.hpp # 🧩 订单流: 主库 + 两图 overlay (任意库任意层 ColRef, 尾部对齐); 三 worker (Min / Sec / Pick) 同一读请求 (尾部行 RowPlane), 各建各的发布物 (Min 前缀 PrefixPub / Sec · Pick 整件 Latest)
 │   │   │   └── gui/                                    # 🖥️ 特征面板与调试工具 + 特征计算 (Beta / Alpha 的 Compute 页同一份)
 │   │   │       ├── TaskFeatures.hpp                    # 🖥️ 特征任务主界面; 各页读库, 流程就绪才可进
 │   │   │       ├── Common.hpp                          # 🖥️ 流式 tab 公共件
@@ -417,12 +418,12 @@ stk/
 │   │   │   │   └── Attrib.hpp                          # 💹 资金归属 (纯函数): 池的账 = 持有 (黏性) + 池现金 (默认黏性, 卖出回款全归池, 可与池外现金互划), 池资金纯派生; 对账 (让出的按卖出价进池现金 / 池外未分配进池) / 回写 (+ 各池跟上本池理论) / 认领; 归属的一帧 split (账户 = Rebal now_of 同式 + 现价 / 融资占比 + 各池与池外的未分配 free_of + 锁仓 + 池外现金): Board 总览 / 自动归属同读, 试算的未分配同一式
 │   │   │   ├── app/                                    # 🧩 实盘的服务: 中枢 LiveHub (页面只认它, 不碰 Broker) + 实盘因子服务 LiveFactorService + 下单盘口 QuoteFeed + 账户净值中枢 AccountHub
 │   │   │   │   ├── LiveHub.hpp                         # 🧩 中枢 (页面只认它, 不碰 Broker): 一个 Broker + 行情 (要的码订阅给 MarketHub) + 不可变快照 (Snapshot / Inputs 三组同形 (行情 · 两融条款 · 名单) / Task / 最近几单 (事务与单同形 Job), 指针即版本; Stage 按键重算) + 事务道 (下单 / 执行调仓 / 现金还款 (已清仓仍负债的合约) / 两融条款与资金流水两样同形的拉取 Pull, 一样一行 PullSpec (自动每天至多一次 + 人点); 事务线程挂 trace Watch + Hooks, 各条落 output/run/live/task; 一单出错只记下接着下, 取行情有界不卡)
-│   │   │   │   ├── hub/                                # 🧩 LiveHub 的件 (一页多件同法): Core.hpp 核心 + 快照改法 + 两本账 + 试算件 / Fund (资金) / Quote (行情) / Txn (事务); LiveHub.cpp = 构造 / 每帧 / 设置
+│   │   │   │   ├── live_hub/                           # 🧩 LiveHub 的件组: Common.hpp 核心 + 快照改法 + 两本账 + 试算件 / Fund (资金) / Quote (行情) / Txn (事务); LiveHub.cpp = 构造 / 每帧 / 设置
 │   │   │   │   ├── LiveFactorService.hpp               # 🧩 实盘因子服务 (LiveHub::factors 任务级每帧交新浪当日: 流程就绪即建、后台一直推进, 不等 Board / 券商; 池成分交新浪补分钟 K 插队, 池内缺口只数随池根秩发布):
 │   │   │   │   │                                       #    池表 = 池 → 日内特征库 intraday::Bar + 实盘因子 LivePool; 一拍三段 组合 → 池 / 各池推进到各批齐处 (新浪当日 → Bar1mDay, 与 bar1m 分片同一写法 put(stamp_row); 9:25 撮合单出一根) + 池根秩 eval /
 │   │   │   │   │                                       #    各组合在池根秩上打分 (LivePool::score), 有一份换了才发布; LiveHub 据此 (score(因子), 不进 Inputs) 出因子名单 (各组合缓冲本 live_book 的成员之并, 前一批 = 此刻持有) 与无分持仓 → 名单来源「因子」(卖超配时无分的不动)
 │   │   │   │   ├── QuoteFeed.hpp                       # 🧩 行情取法 (订阅 / 试算现取 / 下单盘口三处同一个: 新浪分批、有界) + 下单盘口 QuoteFeed (批量 = 后台连续流, 过期或缺即现取; 单笔 = 现取)
-│   │   │   │   └── AccountHub.hpp                      # 🧩 账户净值中枢 = 行情账户一类的当日来处 market::quote::AccountFeed (Live 交快照与合并的两融条款, MarketHub 每帧取; 与外盘一路 ForeignRoute 对仗): in = 账本代 + 券商现价 + 费率 (价格库随之重放, 拉归 LiveHub 事务道) / today = 当日 (quote/Account.hpp account_today = 持仓 × 新浪分钟收) + 专属件 AccountView (持仓: 券商实时持仓优先, 否则回放末日, Market 账户行的成分 / 当日四列 / 个股名格左缘竖条; 融资标的: 同 Board 的 R, Market 个股名前的 R; 成交点两档: 回放的历史成交 + 券商今日成交, 5 / 30 分钟一档; 悬停; 出一份同形 Today = 账户当日 + 专属件 → Today::extra.account, Market 只经行情的帧读); 四级 Stage: (快照, 条款) → (回放, 前者) → (专属件, 新浪个股当日) → 一份 Today
+│   │   │   │   └── AccountHub.hpp                      # 🧩 账户净值中枢 = 行情账户一类的当日来处 market::quote::AccountFeed (Live 交快照与合并的两融条款, MarketHub 每帧取; 与外盘一路 ForeignRoute 对仗): in = 账本代 + 券商现价 + 费率 (价格库随之重放, 拉归 LiveHub 事务道) / today = 当日 (quote/derived/Account.hpp account_today = 持仓 × 新浪分钟收) + 专属件 AccountView (持仓: 券商实时持仓优先, 否则回放末日, Market 账户行的成分 / 当日四列 / 个股名格左缘竖条; 融资标的: 同 Board 的 R, Market 个股名前的 R; 成交点两档: 回放的历史成交 + 券商今日成交, 5 / 30 分钟一档; 悬停; 出一份同形 Today = 账户当日 + 专属件 → Today::extra.account, Market 只经行情的帧读); 四级 Stage: (快照, 条款) → (回放, 前者) → (专属件, 新浪个股当日) → 一份 Today
 │   │   │   └── gui/                                    # 🖥️ Live 任务 (实盘): 中枢券商无关, 客户端适配在 live/client/
 │   │   │       ├── TaskLive.hpp                        # 🖥️ Live 任务主界面: Board / Client (未连接时两页同一个连接面板); 每帧中枢 update (取快照 + 该拉了即拉) + factors (实盘因子)、交账户中枢快照 (持仓 / 成交 / 负债 / 信用账户同一轮); Board 可见另 tick
 │   │   │       ├── TabBoard.hpp                        # 🖥️ 持仓 · 调仓页: 数据 (刷新 / 定时 / 两样拉取同形的按钮 + 拉于) / 下单 / 调仓 (卖 / 买两行同形 列对齐: 方式 (卖 手拖 / 按比例 / 卖超配, 买恒等权补齐) · 部分 (自有 / 融资) · 范围 (全部 / 融资标的 / 非融资标的) · 比例 (卖出总 bar 三段分色: 可拖 | T+1 未解禁 | 没有仓位; 与各只卖出滑杆双向同步 ⇄ 行使比例); 试算表) / 因子 (选组合 · 缓冲本 持仓率 M × 缓冲率 N · 满仓 / 入场线内只数 · 状态; 持仓表末各组合一列池内分位, 可排序; 名单来源「因子」) / 账户 现 · 调仓后 · 变动% (好红坏绿, 超 ±1000% 截写) + 现金还款一行 (已清仓仍负债 只数 · 合计 · 还款比例 bar (100% = 全部还清) · 按钮, 欠款少的先还, 先确认); 各表随栏宽收格距贴合 + 持仓表 (表头排序; 仓位 / 市值字色按截面仓位轻重由灰淡到亮; 行内闪电下单, 买卖镜像的按钮即滑点色块; 卖出滑杆; 调仓名单并入: 名单里未持有的列在表末, 金额列 现金买,融资买/卖 W 买红卖绿; 合计行窄写不撑列, 当日净资产收益率落在当日% 列) + 进度行 (刷新 / 事务的段栈逐段用时) + 日志 + 右栏行情图
@@ -459,7 +460,7 @@ stk/
 │   │   │   │   │                                       #      输入 ForeignIn = foreign_in(外盘一路的原始根) = 原始根 + 各品种窗已过完的末日 (往日值变的次数 / 今天 / 末日都同 = 同一输入)
 │   │   │   │   │                                       #    · 类专属件 (全史 ForeignClocks 各品种 24h 收盘序列 ⇄ 当日 ForeignView 原始根; 都逐品种共享, Source 只取本品种的) + 24h 显示: Clock24 = A 股钟 ⇄ 墙钟 ⇄ 显示轴 (按套折叠) 的分段线性映射作 ImPlot 横轴变换;
 │   │   │   │   │                                       #      24h 线一个形 Line24 (点 + 每点前一段灰否), 两个来处: A 股各类 / 无行情键的线 hold24 (休市 / 隔夜处持平) ⇄ 外盘 raw24 (原始根); 灰段只经 gray24 出; 主图 / 叠加图 / 走势列同一份
-│   │   │   │   ├── lib/                                # 📈 历史价格库: 库 PriceLib (骨架 PriceLib.cpp · 个股类 PriceStock.cpp · 篮子类 PriceBasket.cpp; 内部件 PriceStore.hpp) / 落盘段 / 合成件 / 篮子合成核
+│   │   │   │   ├── lib/                                # 📈 历史价格库: 库 PriceLib (骨架 PriceLib.cpp + 件组 price_lib/: 内部件 Common.hpp · 个股类 Stock.cpp · 篮子类 Basket.cpp) / 落盘段 / 合成件 / 篮子合成核
 │   │   │   │   │   ├── PriceLib.hpp                    # 📈 历史价格库 (自带 worker): 两类 (资产轴全部个股 / 篮子表全部) × 日根 (带资金流摘要) / 分钟根, 一趟合成落盘, 水位 / 归档一变自动续算 (只补新日);
 │   │   │   │   │   │                                   #    · 个股库段 = 库存 f16 原价 (与特征 / 标签逐位一致) × 后复权因子; 篮子 = 个股类落盘的根过 Lane 的比 × 前日点位 (篮子表一变只重合身份变了的篮子, 其余搬旧行)
 │   │   │   │   │   │                                   #    · 稀疏段落盘: 只存有根的行日, 分钟 = 紧凑形 (Bars.hpp); 库段整 64 日直写成块 (篮子同趟合成, 不回读), 零头的单日段满 64 日并一块; 段 = 只读映射, 与读出的全史共持; 截断 / 写坏的段当作缺 (重建)
@@ -491,7 +492,7 @@ stk/
 │   │   │   │       │                                   #    各级 K 常驻 (不可变块链: 并入只换碰到的块, 其余跨发布共享) + 落 output/data/foreign/<级>/<码>.bin (只并不删, 历史越跑越长; 只追加变了的根, 该级原为空则整份写);
 │   │   │   │       │                                   #    各 (品种, 级) 末次取到落 seen.bin (先根后时刻, 原位原子写, 码表同即就地续用; 重启照它续, 不重拉); 快照的暂根另放 (不进 K, 不落盘);
 │   │   │   │       │                                   #    取数线程只并入记脏, 发布合成一份 Today (外盘部分: 原始根 ForeignView = 各级 K + 暂根 + 近日窗合成分钟, 各品种只重合受波及的日; 当日 foreign_today 接外盘交接, 逐品种同值沿用)
-│   │   │   │       └── IpPool.hpp                      # 📈 盘口快照的出口 = 代理 IP 池 (进程内一份 ip_pool(); A 股 / 外盘快照 / 实盘取价共用, 分钟 K / 外盘 K 直连): 直连 → 判坏 → 提 IP (data/api/Kdl) → 到期 / 判坏 → 先再试直连 …;
+│   │   │   │       └── IpPool.hpp                      # 📈 盘口快照的出口 = 代理 IP 池 (进程内一份 ip_pool(); A 股 / 外盘快照 / 实盘取价共用, 分钟 K / 外盘 K 直连): 直连 → 判坏 → 提 IP (data/api/Kdl; 设置「提取代理」开着才提, 默认关) → 到期 / 判坏 → 先再试直连 …;
 │   │   │   │                                           #    判坏 = 新浪 403 / 代理不认此 IP / 窗内反复网络错; 连坏指数退避; 换了出口即通知各路重试; 状态 IpStatus 进行情状态行; 落 output/data/quote/ip_pool.json (重启沿用未到期的 IP; 首个请求前经快代理核对其剩余时长 + 查余量, 不耗 IP)
 │   │   │   ├── cta/                                    # 📈 CTA 单资产 band + 减仓 + 跟随 分层择时 (header-only 纯计算; Market → CTA 页的模型层)
 │   │   │   │   │                                       #    band (atr / dev, 人选, 窗可设, 默认一年; 宽度随估值: 贵线处 × 1 → 便宜线处 × 2, 按价线性) = 档线间距 ─→ 分层 Ladder (每份恰一条线: 减仓线起步随预期卖出线 (中线下每隔一个 band), 首个止损起锁定, 全部收复且赶上预期才回到随预期; 自下而上第一条跟随卖出线压着下面的减仓线一起上移 / 横着;
@@ -645,7 +646,7 @@ stk/
 │   │   │   │       ├── Tools.hpp                       # 🧩 工具真相表: 类别 Cat (定后台口径: 读不读观察口径 / 批量或交互计算权, Rig 与工作台只读表) × 工具 Box (对外一个工具 = 一份说明 tools/<工具>/README.md, 运行时现读, 末尾接参数表成文的参数节) × 调度单元 AGENT_TOOLS (组工具 find / doc / note 的子操作 id = 组.op; 一行 = 形 / 实现 (同组可共用: help / note 各一个) / 参数表 / 结果类型) × 模式 AGENT_MODES (结果版式, id 工具内唯一, 结局列定标题末尾写不写; 结果自报落在哪一行; 生成总表 tools.md / 随机输入 / 输出样例) + 类型化参数表 ArgDef → 系统提示工具节 tools_doc / 回复解析 parse_call / 参数校验 args_of (接口工具 open / run 同表, 另出 inputSchema)
 │   │   │   │       ├── Output.hpp                      # 🧩 输出样例 (Mine 页 样例): 自有 Rig 把每个工具的每个模式按随机输入各调一次, 落 output/run/agent/tools/ (tools.md + <工具>/README.md + NN_<模式>.md)
 │   │   │   │       └── doc/Docs.hpp                    # 🧩 研报库工具 (只读 output/data/doc, 全文按篇懒加载): doc.reports / doc.factors / doc.read
-│   │   │   └── gui/                                    # 🖥️ 版式的展示 tools/Page.cpp + 有图的工具 tools/<工具>/<工具>.cpp (Res::plot, Mine 与 Tools 同源; 与 agent/app/tools/ 对仗) + 三页: TabMine (自检 旁 样例 = 输出样例) / TabTools 工作台 TabToolsState (主栏按类别 → 工具一页) / TabConfig + 共享台面 Tabs.hpp (TaskAgentState) + 控件与版式 Common (三页同一套表单列宽 / 按钮 / 字宽尺寸)
+│   │   │   └── gui/                                    # 🖥️ 版式的展示 tools/Page.cpp + 有图的工具 tools/<工具>/<工具>.cpp (Res::plot, Mine 与 Tools 同源; 与 agent/app/tools/ 对仗) + 三页: TabMine (自检 旁 样例 = 输出样例) / TabTools 工作台 TabToolsState (主栏按类别 → 工具一页) / TabConfig + 共享台面 = 任务态 TaskAgentState (TaskAgent.hpp) + 控件与版式 Common (三页同一套表单列宽 / 按钮 / 字宽尺寸)
 │   │   │       │                                       #    · 看不见不算 (Common 一套): 悬浮全文悬停时才成文 / 过滤的检索面有过滤词才成串 / 列表一律等高行 (长文只画首行) 只填视野内的 / 过程页一步一块, 视野外按上帧的高占位;
 │   │   │       │                                       #      Mine 页帧首把时间线折一次 (账本 / 入库 / 本会话落的候选 / 在收那步), 各处只读
 │   │   │       ├── mine/                               # 🖥️ Mine 页的件 (一页多件): Common (在收那步 / 结局成文 / 一帧的会话折叠 / 三页数据) + Session / Now / Timeline / Tables / Refs
@@ -704,7 +705,7 @@ stk/
 │       └── build/bin/app_main                          # 🎯 可执行文件
 └── output/                                             # 📁 落盘 (与 cpp/ 同级; 布局唯一由 disk/Disk.hpp 定): 顶层一体系一目录 (与左栏任务对仗); config/ 人定 ⇄ 各体系产物 ⇄ run/ 运行产物 (整删无损), 三面同名
     ├── config/                                         # ⚙️ 人定的输入; 本机件 (不进仓库) 由 output/.gitignore 逐项列出
-    │   ├── settings/settings.json                      #    归档目录 / 回测日历起点 (末日随数据) / CSV 文件名 / 交易成本 / 同步开关
+    │   ├── settings/settings.json                      #    归档目录 / 回测日历起点 (末日随数据) / CSV 文件名 / 交易成本 / 同步开关 / 提取代理开关
     │   ├── beta/pools.json                             #    子池表: Beta → Style 选定 (池名 = PoolSpec 规范串; 无文件 = 缺省池表; 文件序 = 池表序, 各页池列表拖动可调); 写入即进程内重启
     │   ├── alpha/ui.json                               #    页顶条评估年数 + 因子表过滤条件
     │   ├── market/{watch,foreign_watch,ui}.json        #    全局自选 (行 id, 文件序 = 自选序) · 外盘自选 (只记成员, 显示照品种表序) · NAV / FLOW 选中行 + 所属组合

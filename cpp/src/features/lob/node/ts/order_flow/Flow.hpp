@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Flow - 分钟增量流量 + 分钟均价 (compute=onTick, flush=onMinute; feature_list.md 1.2)
-// =============================================================================
+// Flow — 分钟增量流量 + 分钟均价 (compute=onTick, flush=onMinute; feature_list.md 1.2)
 //   流量 (每分钟增量, 时段量 = 因子层按行求和; 主动方向 = 成交单 order_dir, 委托方向 = 挂单 / 撤单 order_dir):
 //     {amt,vol,n,dlogp}_taker_{bid,ask}  主动买 / 主动卖 成交 额 / 量 / 笔 / Σ 1e4·Δln(成交价) (基点, 复用 TakerRet;
 //                                        TradeSize 的 *_ge_{B|q} 是本口的 "≥ 阈值" 子集, 嵌套集的全体在这里)
@@ -14,10 +10,10 @@
 //     vwap  Σamt_taker / Σvol_taker (无成交沿用上一有效值, 首日无历史取当日涨跌停中值); OrderFlow 图1 VWAP 线的来源
 //     twap  成交价时间加权 (末笔持有到分钟末; 无成交 → 退 vwap)
 //   不单列 (因子层做): 总额 / 量 / 笔 = 买 + 卖 按行求和; 开盘 / 收盘集合竞价成交 = 09:25 行 (t_min=10) / 末行 (t_min=254) 的 taker 口;
-//   K 线见 Basic/Kline.hpp.
+//   K 线见 lob/node/ts/basic/Kline.hpp.
 //   fp16 落盘: 额 / 量 / 笔 用 Log Tf; 价 / 基点 原值.
 //   只接 Fund.out(Fund.lim_up) / Fund.out(Fund.lim_dn) 两口: Fund 日频口盘前承接后 back() 即当日适用值, 委托 9:15 起可读 (与 Depth 同法).
-// =============================================================================
+#pragma once
 
 #include "data/orders/Order.hpp"
 #include "features/schema/Input.hpp"

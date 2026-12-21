@@ -1,4 +1,4 @@
-// Probe — 见头文件. include Stat 账集头 (book_rows, 经 Probe.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
+// Probe — include Stat 账集头 (book_rows, 经 Probe.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Probe.hpp"
 
 #include "factor/stat/Book.hpp" // book_rows / FactorBooks

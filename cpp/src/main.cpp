@@ -1,8 +1,8 @@
 #include "agent/app/session/Notes.hpp" // kNoteKinds
 #include "alpha/engine/File.hpp"       // valid_factor_name
 #include "alpha/engine/Table.hpp"      // kFactorLevels
-#include "data/fundamental/Axis.hpp"   // asset_axis
-#include "data/fundamental/Spec.hpp"   // kSpecs
+#include "data/fund/Axis.hpp"          // asset_axis
+#include "data/fund/Spec.hpp"          // kSpecs
 #include "disk/Disk.hpp"
 #include "disk/Tidy.hpp"
 #include "features/schema/Levels.hpp" // kTierIds / has_level
@@ -32,14 +32,14 @@ std::optional<features::TierId> tier_of(std::string_view name) {
   return std::nullopt;
 }
 
-data::fundamental::Shape table_shape(Node n) {
+data::fund::Shape table_shape(Node n) {
   switch (n) {
   case FundShard:
-    return data::fundamental::Shape::Month;
+    return data::fund::Shape::Month;
   case FundDaily:
-    return data::fundamental::Shape::Daily;
+    return data::fund::Shape::Daily;
   default:
-    return data::fundamental::Shape::Meta;
+    return data::fund::Shape::Meta;
   }
 }
 
@@ -64,8 +64,8 @@ bool known(Node n, const Key &k) {
     return hold_parse(k.hold, h);
   }
   case Seg::Table:
-    return std::any_of(data::fundamental::kSpecs.begin(), data::fundamental::kSpecs.end(), [&](const data::fundamental::Spec &s) {
-      return s.name == k.name && (n == FundAuditSheet ? data::fundamental::audited(s) : s.shape == table_shape(n));
+    return std::any_of(data::fund::kSpecs.begin(), data::fund::kSpecs.end(), [&](const data::fund::Spec &s) {
+      return s.name == k.name && (n == FundAuditSheet ? data::fund::audited(s) : s.shape == table_shape(n));
     });
   case Seg::Factor:
   case Seg::Portfolio:
@@ -88,7 +88,7 @@ int main() {
   disk::tidy();
   // 补不回的件 (布局表属 State) 开机即读: 坏即在此停下, 不留到运行中途
   features::store::feature_pools();
-  data::fundamental::asset_axis();
+  data::fund::asset_axis();
   features::store::Reader::sweep_stale();
   return shell::gui::run_gui();
 }

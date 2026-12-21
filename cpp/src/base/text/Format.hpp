@@ -6,7 +6,7 @@
 
 // 成文 (业务无关, 全仓唯一): printf 格式成串 strf / vstrf + 数值成文 (金额 / 计数 / 字节 / 千分位 / 时长; 非有限值一律 kNa)
 //   + 定宽数值 fmt_width (任意 float 塞进恰好 n 个字符, UI 表格 / 日志对齐, 精度换宽度).
-// 实现在 src/base/text/Format.cpp (依赖 NaN/Inf 判定 → precise-math TU; 调用方是不是 precise 都对).
+// 实现在 base/text/Format.cpp (依赖 NaN/Inf 判定 → precise-math TU; 调用方是不是 precise 都对).
 namespace base {
 
 // printf 格式 → 串 (长度不限)

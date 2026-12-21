@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// OrderLife - 订单生命周期 (compute=onTick, flush=onMinute; feature_list.md 1.5 前三行)
-// =============================================================================
+// OrderLife — 订单生命周期 (compute=onTick, flush=onMinute; feature_list.md 1.5 前三行)
 //   委托存续时长 age = 事件时刻 − 挂单时刻 (ms; 两者同为订单簿的 h/m/s/ms10 编码, 午休不扣 —— 跨午休的单必 ≥ 300s, 不影响任何桶).
 //   输入面 = LobFeature::ord_* (语义见 lob/book/Order.hpp; 解码 ord_reliable 见 features/schema/Input.hpp), 只用可信的在簿委托
 //   (占位单的 ord_tick 是首笔成交/撤单时刻而非挂单时刻).
@@ -14,7 +10,7 @@
 //   τ ∈ {1s, 10s, 60s, 300s}, "< τ" 为嵌套集 (分桶 = 相邻差, 因子层做; 全体 = Flow 的 taker / cancel 口); 每笔只落一个桶
 //   (首个 age < τ 的下标, 都不满足 = 4), flush 前缀和.
 //   fp16 落盘: 全部 Log Tf.
-// =============================================================================
+#pragma once
 
 #include "data/orders/Order.hpp"
 #include "features/schema/Input.hpp"

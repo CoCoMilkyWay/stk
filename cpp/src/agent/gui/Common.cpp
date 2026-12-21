@@ -1,4 +1,3 @@
-// Common — 见头文件
 #include "agent/gui/Common.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/tools/ask_human/AskHuman.hpp"

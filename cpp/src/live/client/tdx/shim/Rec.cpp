@@ -40,7 +40,7 @@ bool truthy(const J &j) {
 
 std::string plain(const ojson &j) { return j.is_string() ? j.get<std::string>() : j.dump(); }
 
-// ---------- 一条记录一行 ----------
+// ---- 一条记录一行 ----
 
 std::string win(const ojson &n) {
   const ojson &t = n.at("title");
@@ -75,7 +75,7 @@ std::string body(const std::string &kind, const ojson &r) {
   return kind + " " + rest.dump();
 }
 
-// ---------- 落盘 ----------
+// ---- 落盘 ----
 
 struct Out {
   std::string stamp;

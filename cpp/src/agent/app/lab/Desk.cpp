@@ -1,4 +1,4 @@
-// Desk — 见头文件. 评估路径调 run_jobs (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
+// Desk — 评估路径调 run_jobs (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
 #include "agent/app/lab/Desk.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/lab/Lab.hpp"
@@ -7,7 +7,7 @@
 #include "alpha/engine/File.hpp"
 #include "alpha/engine/Load.hpp"
 #include "base/Date.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "data/orders/Day.hpp"
 #include "factor/expr/Expr.hpp"
 #include "factor/stat/Roll.hpp"
@@ -213,9 +213,9 @@ std::string leaf_kin(const std::string &code) {
 
 } // namespace
 
-// =============================================================================
+// ============================================================================
 // 叶词
-// =============================================================================
+// ============================================================================
 std::pair<std::string, std::vector<std::string>> leaf_words(const std::string &code) {
   const size_t dot = code.find('.', code.find('.') + 1);
   assert(dot != std::string::npos && "叶名 = 档.层.列");
@@ -258,9 +258,9 @@ std::string kin_name(const std::vector<const Leaf *> &g) {
   return text::join(at, "_", [](const std::vector<std::string> &v) { return v.size() > 1 ? "{" + text::join(v, ",") + "}" : v.front(); });
 }
 
-// =============================================================================
+// ============================================================================
 // Desk 实现: 候选台 (GUI 线程)
-// =============================================================================
+// ============================================================================
 struct Desk::Impl {
   const state::SharedData *data = nullptr;
   Scope sc;
@@ -446,7 +446,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     const std::vector<base::Ymd> ds = dm.stat_dates();
     for (const base::Ymd d : ds)
       c.days.push_back(static_cast<int>(d));
-    const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+    const data::fund::AssetAxis &ax = data::fund::asset_axis();
     const size_t n = dm.rs.axis.size();
     for (size_t i = 0; i < n; ++i)
       c.codes.push_back(ax.code(dm.rs.axis.global(i)));

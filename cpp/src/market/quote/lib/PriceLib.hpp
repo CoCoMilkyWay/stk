@@ -72,7 +72,7 @@
 namespace features::store {
 struct Lib;
 }
-namespace data::fundamental {
+namespace data::fund {
 class Catalog;
 }
 namespace features::pool {
@@ -191,7 +191,7 @@ private:
   // 个股库段补到 dates (见文件头); pk 非空 = 篮子类同趟合成 (须与个股类同日数); false = 中断 / 判废
   bool lib_pass(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, const features::pool::Picks *pk);
   // 个股补段 tail (前 F 日基本面段, 其余新浪段): 前 keep 日盘上留着, 其后合成落盘; false = 中断
-  bool fill(const data::fundamental::Catalog &cat, const std::vector<base::Ymd> &tail, size_t F, size_t keep);
+  bool fill(const data::fund::Catalog &cat, const std::vector<base::Ymd> &tail, size_t F, size_t keep);
   // 篮子表换了 (篮子类已截到库段之内): 逐段按新表重排 (见文件头); false = 中断
   bool refold(const features::pool::Picks &pk);
   // 篮子类补到日脊末日 (源 = 个股类的段, 成员见文件头) → 交接; false = 中断

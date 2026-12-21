@@ -1,5 +1,5 @@
 // asset::Event — 个股历史事件 (全市场, 基本面派生): 单点 / 区间两形, 一张种类表
-// 由 SyncService 随 asset::Info 同一次 fundamental::Scan 构建; 消费端: OrderFlow 图2 时间轴标注.
+// 由 SyncService 随 asset::Info 同一次 fund::Scan 构建; 消费端: OrderFlow 图2 时间轴标注.
 // 一律原生类型: 日期 Ymd (0 = 无), 数值 float (NaN = 无, 源单位), 文本 = 字符串池下标 (0 = 无); 格式化只在 UI.
 #pragma once
 

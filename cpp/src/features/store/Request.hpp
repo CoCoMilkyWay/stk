@@ -37,7 +37,7 @@ struct ReadScope {
   std::vector<base::Ym> months;     // 升序 (日轴区间覆盖的月); 库集任一未建 → 空
   LibId main = kAllBar;             // 主库: A 轴 (池轴) / K 线等主库列
   LibMask days = 0;                 // 日轴库集 (DayAxis 定): 这些库落盘日的并集
-  data::fundamental::PoolAxis axis; // A 轴 (平面资产维, 槽位 → 全局 id): 主库轴, 或指定资产 (OrderFlow 单资产)
+  data::fund::PoolAxis axis;        // A 轴 (平面资产维, 槽位 → 全局 id): 主库轴, 或指定资产 (OrderFlow 单资产)
   PerLib<Lib> libs;                 // 档 / 池轴 / 目录, 与写端同一清单
   PerLib<std::vector<uint32_t>> to; // A 轴 a → 该库轴下标 (kAbsent = 不在该库轴); 与 A 轴同轴的库空
 

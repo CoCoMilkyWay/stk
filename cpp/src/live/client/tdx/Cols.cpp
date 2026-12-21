@@ -126,7 +126,7 @@ std::array<std::pair<std::string, std::string>, 3> groups::get(const char *, con
 
 } // namespace as
 
-// ---------- 索引 ----------
+// ---- 索引 ----
 
 Fills Tally::build(const char *tab, std::vector<Fill> rows) {
   std::stable_sort(rows.begin(), rows.end(), [](const Fill &a, const Fill &b) { return std::tie(a.sec, a.fill_id) < std::tie(b.sec, b.fill_id); });

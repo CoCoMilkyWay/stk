@@ -1,4 +1,3 @@
-// 见头文件.
 #include "kit/widget/Latex.hpp"
 
 #include "graphic/graphic_basic.h"

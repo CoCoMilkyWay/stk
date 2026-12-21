@@ -1,4 +1,4 @@
-// Mine 页 — 版式见 agent/gui/TaskAgent.hpp; 共享台面 TaskAgentState 见 Tabs.hpp
+// Mine 页 — 版式见 agent/gui/TaskAgent.hpp, 共享台面 TaskAgentState 同在
 #pragma once
 
 namespace state {

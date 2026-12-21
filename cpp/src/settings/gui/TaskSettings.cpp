@@ -6,7 +6,7 @@
 #include "data/api/Cninfo.hpp"
 #include "data/api/Kdl.hpp"
 #include "data/api/Tushare.hpp"
-#include "data/fundamental/Spec.hpp"
+#include "data/fund/Spec.hpp"
 #include "disk/Disk.hpp"
 #include "imgui.h"
 #include "kit/Task.hpp"
@@ -198,14 +198,18 @@ void draw(state::Config &c) {
   row("联网同步", "启动 / 更新时联网拉哪几道\n"
                   "• 关 = 不拉这一道, 本地 parquet 照常消费\n"
                   "• 全关 = 只本地构建 asset::Info (零网络), 核对不可用");
-  for (std::size_t l = 0; l < data::fundamental::kLanes; ++l) {
-    const data::fundamental::LaneDef &d = data::fundamental::kLaneDefs[l];
+  for (std::size_t l = 0; l < data::fund::kLanes; ++l) {
+    const data::fund::LaneDef &d = data::fund::kLaneDefs[l];
     if (l)
       ImGui::SameLine(0.0f, em(1.5f));
     changed |= ImGui::Checkbox(d.name, &c.sync[l]);
     if (ImGui::IsItemHovered())
       kit::tip("%s", d.desc);
   }
+  row("提取代理", "盘口快照 (A 股 / 外盘 / 实盘取价) 直连被新浪封时, 向快代理提 IP 出网\n"
+                  "• 开 = 直连判坏即提 IP (耗余量)\n"
+                  "• 关 = 不碰快代理 API, 只直连 (判坏后隔 10s 再试); 盘上未到期的 IP 照用");
+  changed |= ImGui::Checkbox("##proxy", &c.proxy);
 
   kit::section("L2 归档", "仓库外的原始逐笔, encode 的输入");
   row("目录", "归档根: <目录>/YYYY/YYYYMM/YYYYMMDD.rar");
@@ -245,12 +249,12 @@ void draw(state::Config &c) {
   row("仓库", "仓库根: 其下 output/ 的布局固定 (disk/Disk.hpp), 换盘用符号链接\n"
               "• 海量小文件: 宜 GPT 分区 + XFS");
   value(repo);
-  row("同步口径", "联网同步的起点与节流 (data/fundamental/Spec.hpp)\n"
+  row("同步口径", "联网同步的起点与节流 (data/fund/Spec.hpp)\n"
                   "• 起点: 基本面历史为特征表全周期服务, 不随回测起点收窄\n"
                   "• 回看: 月末仍在窗口内的月视为开放月 (兜服务端回填修订)\n"
                   "• 去重: parquet mtime 距今小于它则本轮跳过 (连跑零网络)");
-  value("起点 " + base::dash(data::fundamental::kSyncStart) + "  ·  回看 " + std::to_string(data::fundamental::kLookbackDays) + " 天  ·  去重 " +
-        std::to_string(data::fundamental::kDedupSecs / 60) + " 分钟");
+  value("起点 " + base::dash(data::fund::kSyncStart) + "  ·  回看 " + std::to_string(data::fund::kLookbackDays) + " 天  ·  去重 " +
+        std::to_string(data::fund::kDedupSecs / 60) + " 分钟");
   ImGui::Spacing();
   srcs_table();
 

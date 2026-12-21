@@ -1,4 +1,4 @@
-// Load — 见头文件. include 因子 Stat CPU 头 (标签秩 prep_label / 池基准 pool_mean), 依赖受控浮点: CMake MATH_PRECISE 源.
+// Load — include 因子 Stat CPU 头 (标签秩 prep_label / 池基准 pool_mean), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Load.hpp"
 #include "alpha/cost/Model.hpp"
 

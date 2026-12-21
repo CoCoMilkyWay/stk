@@ -1,9 +1,5 @@
-#pragma once
-
-// =============================================================================
 // Stat 评估算子对拍的公共件: 造数 / 容差 / 比较 / 两后端驱动 (单候选 run_cpu / run_gpu, 批 run_batch_cpu / run_batch_gpu)
-// =============================================================================
-//   两个消费者共用 (口径必须一致): src/factor/OpCheck.cpp 与 GUI OperatorsService (都链 GpuRun 的实现或桩).
+//   两个消费者共用 (口径必须一致): factor/OpCheck.cpp 与 GUI OperatorsService (都链 GpuRun 的实现或桩).
 //   无 golden: cpu ↔ gpu 两方 match 即过. 一级 Row 逐 (h, t) 比 (ok / ok_rac / 计数逐位相等, 有效字段容差内),
 //   二级逐日 Sum 逐 (h, 日) 比, 三级 HoldStat 逐字段比 (n / n_rac 逐位相等; 两后端都由各自的逐日 Sum 按日序 stat_of).
 //   另比 账集 ↔ 行核 (compare_book): 因子两端 × 层级的账集批收益 (Book.hpp FactorBooks) = CPU Row 的端组 / 尾部 (绝对, ok 行).
@@ -13,7 +9,7 @@
 //     标签  每持有期 lv = 0.3·z + Norm 噪声 (IC ≈ 0.3); 偏移型另有 nv = 0.3·z + 0.7·噪声; 掩码取噪声平面的空洞; 值经 fp16 往返;
 //           可成交码 eo 各持有期共用, 10% 单向 (仓位感知的交接链有东西可比); 逐行池基准 / 满仓与装载同一式 (Book.hpp pool_mean)
 //   消费者 TU 编进 -fno-fast-math.
-// =============================================================================
+#pragma once
 
 #include "base/thread/Exec.hpp"
 #include "factor/Check.hpp"

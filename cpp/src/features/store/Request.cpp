@@ -15,13 +15,13 @@ namespace features::store {
 
 void map_axis(ReadScope &s, std::vector<uint32_t> assets) {
   const bool own = assets.empty();
-  s.axis = own ? s.lib().axis : data::fundamental::PoolAxis{.ids = std::move(assets)};
+  s.axis = own ? s.lib().axis : data::fund::PoolAxis{.ids = std::move(assets)};
   check_axis(s.axis.ids);
   for (const LibId l : lib_ids()) {
     s.to[l].clear();
     if (!s.has(l) || (own && l == s.main))
       continue;
-    const data::fundamental::PoolAxis &side = s.libs[l].axis;
+    const data::fund::PoolAxis &side = s.libs[l].axis;
     s.to[l].resize(s.axis.size());
     for (size_t a = 0; a < s.axis.size(); ++a) {
       const size_t x = side.sub_of(s.axis.global(a));

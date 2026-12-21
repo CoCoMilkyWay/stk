@@ -1,4 +1,4 @@
-// FeaturesHub: 特征计算面 (一个 ComputeService + 一张库表), Beta / Alpha 两个 Compute 页同一份; 推进本代流程 (TaskState::flow, 唯一的流程锁):
+// FeaturesHub — 特征计算面 (一个 ComputeService + 一张库表), Beta / Alpha 两个 Compute 页同一份; 推进本代流程 (TaskState::flow, 唯一的流程锁):
 //   Data → Write  数据层落定 (asset::Info 已换进 + 扫描过 + 同步 / 扫描 / 编码都不在飞); 无计算输入 (orders / 回测日历) 直接 Ready
 //   Write         先执行重启带来的写库请求 (Reinit::write), 再按规划序依次续算可续算且未判废的库; 一轮收尾即重扫库表接着找, 不重启
 //                 (同一服务复用基本面面板, 选股表随进程代增量补); 无可续算 / 取消 → Ready

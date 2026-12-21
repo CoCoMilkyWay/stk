@@ -1,7 +1,7 @@
 // 行情图的个股图 (ASSET 右栏 / Live 持仓页右栏同一面板): 日内 + 五档 + K 线; 状态行 / 来源注 / 日内的根 (叠加图同读) — 见 chart/Panel.hpp
 #include "base/text/Format.hpp"
 #include "base/thread/Stage.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "features/gui/IntradayLine.hpp"
 #include "kit/Task.hpp"          // status_color (状态行进度条 / 更新格)
 #include "kit/chart/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
@@ -883,7 +883,7 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
 
   char note[256];
   if (st.want != id)
-    std::snprintf(note, sizeof(note), "读取 %s 历史…", data::fundamental::asset_axis().code(st.want).c_str());
+    std::snprintf(note, sizeof(note), "读取 %s 历史…", data::fund::asset_axis().code(st.want).c_str());
   else if (!f.view)
     std::snprintf(note, sizeof(note), "只画当日 · %s", f.lack.c_str());
   else {

@@ -1,4 +1,3 @@
-// Result — 见头文件
 #include "agent/app/lab/Result.hpp"
 #include "agent/app/Text.hpp"
 

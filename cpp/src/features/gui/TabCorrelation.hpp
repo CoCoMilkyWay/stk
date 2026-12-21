@@ -1,4 +1,4 @@
-// TabCorrelation — 特征两两相关矩阵热图 (口径 / 抽样 / 数值见 features/app/Correlation.hpp)
+// TabCorrelation — 特征两两相关矩阵热图 (口径 / 抽样 / 数值见 features/app/analysis/Correlation.hpp)
 //
 // UI Layout:
 //   1. 状态行: Compute | Cancel | Status (天进度) | 矩阵边长 / 空格数
@@ -15,7 +15,7 @@
 // Threading: UI 主线程, 渲染帧内持三个服务各自 target.mutex (矩阵 / Lag / Pair)
 #pragma once
 
-#include "features/app/StreamService.hpp"
+#include "features/app/analysis/StreamService.hpp"
 #include "features/schema/Levels.hpp" // ColRef
 
 #include <cstdint>

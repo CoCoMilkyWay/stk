@@ -1,9 +1,5 @@
-#pragma once
-
-// =============================================================================
 // Stat 行核的设备版 (CUDA, sm_75; 契约 factor/stat/Contract.hpp): 一行的 rank 核 / 一 warp 一 (t, hold) 的 Row
-// =============================================================================
-//   stat/Gpu.cuh 与 Search/Gpu.cuh 两个 GPU 算子共用, 与 stat/Host.hpp 对仗 (同一组行核同名同参序, 一边宿主一边设备).
+//   stat/Gpu.cuh 用, 与 stat/Host.hpp 对仗 (同一组行核同名同参序, 一边宿主一边设备).
 //   契约公式 (ord / r16 / group_of / tail / pair_add / pearson_int / finish_row) 是 HOST_DEV, 设备直接调主机那一份, 这里不复刻;
 //   视图 (Plane / Batch / Labels / Span) 也是契约那一份.
 //
@@ -23,7 +19,7 @@
 //     标签浮点和 float 蝶形; 分组槽由 lane q 沿 32 lane 串行加 (旋转起点), 求和序固定 → GPU 自身逐次确定, 与 CPU 只差求和序 (对拍容差).
 //     无 shared atomic, 无块级同步 (block 内各 warp 互不相干, 消费核可整 warp 提前退出).
 //   【禁用】--use_fast_math: pearson_int 的除法 / 开方要与 host 逐位一致.
-// =============================================================================
+#pragma once
 
 #include "factor/cs/Gpu.cuh" // 片上排序核 cs::gpu::k::sort_keys (GPU 后端内 CS 序统计族与 Stat 秩同一份)
 #include "factor/stat/Contract.hpp"
@@ -256,9 +252,9 @@ __global__ void __launch_bounds__(kRB) quant_rows(SrcX src, uint16_t *out, size_
 
 } // namespace k
 
-// -----------------------------------------------------------------------------
+// ============================================================================
 // 宿主侧发射 (全部设备指针)
-// -----------------------------------------------------------------------------
+// ============================================================================
 
 template <class Src>
 inline void rank_launch(const Src &src, uint16_t *out, int T, int A, int C, int d, cudaStream_t stream) {

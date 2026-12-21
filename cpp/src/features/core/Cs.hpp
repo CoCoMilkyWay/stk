@@ -202,7 +202,7 @@ public:
       using S = typename TierSide<T>::type;
       const store::Lib &side = libs[S::kId], &self = libs[T::kId];
       assert(side.tier() == S::kId && self.axis.size() == A_);
-      assert(data::fundamental::axis_within(self.axis, side.axis) && "本库轴须 ⊆ 旁读库轴 (见 features/pool/Panel.hpp)");
+      assert(data::fund::axis_within(self.axis, side.axis) && "本库轴须 ⊆ 旁读库轴 (见 features/pool/Panel.hpp)");
       side_rd_.emplace(side);
       side_readers_.rd[side.id] = &*side_rd_;
       if (side.axis.hash != self.axis.hash) {

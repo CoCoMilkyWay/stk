@@ -1,8 +1,7 @@
-// Compute Service Implementation
 #include "features/app/ComputeService.hpp"
 #include "base/file/Parquet.hpp"
 #include "base/log/Log.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "disk/Disk.hpp"
 #include "disk/Tidy.hpp"
 #include "features/fund/Panel.hpp"
@@ -185,7 +184,7 @@ bool ComputeService::run(ComputeRequest &cfg) {
         libs[s] = features::store::load_lib(features::lib_id(pool, s));
     features::store::Lib &lib = libs[tier] = std::move(r.lib);
     std::cout << "Lib " << features::store::lib_name(lib.id) << ": " << lib.dir << " → " << lib.axis.size() << " / "
-              << data::fundamental::asset_axis().size() << " assets (轴外 " << lib.outside.size() << ")"
+              << data::fund::asset_axis().size() << " assets (轴外 " << lib.outside.size() << ")"
               << (cfg.resume ? " | 续算 " + std::to_string(r.dates.size() - r.tail) + " 日 + 尾窗 " + std::to_string(r.tail) + " 日" : "") << "\n"
               << std::endl;
 

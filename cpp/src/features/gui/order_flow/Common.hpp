@@ -3,8 +3,8 @@
 #pragma once
 
 #include "base/thread/Service.hpp" // latest
-#include "data/fundamental/Derive.hpp"
-#include "features/app/OrderFlowService.hpp"
+#include "data/fund/Derive.hpp"
+#include "features/app/analysis/OrderFlowService.hpp"
 #include "features/gui/TabOrderFlow.hpp"
 #include "features/gui/TabTable.hpp"  // effective_cat2 (legend 标注)
 #include "features/store/Lib.hpp"     // lib_name (legend 库名)

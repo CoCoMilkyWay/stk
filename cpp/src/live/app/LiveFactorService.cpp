@@ -1,6 +1,6 @@
 #include "live/app/LiveFactorService.hpp"
 
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "disk/Disk.hpp"
 #include "features/fund/Panel.hpp"
 #include "features/intraday/Bar.hpp"
@@ -52,12 +52,12 @@ std::optional<features::LibId> bar_lib(const std::string &name) {
 } // namespace
 
 size_t index_of(const alpha::engine::LiveScore &s, const std::string &code) {
-  const size_t g = data::fundamental::asset_axis().find(code_ex(code, rule::exch_of(code)));
-  return g < data::fundamental::asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
+  const size_t g = data::fund::asset_axis().find(code_ex(code, rule::exch_of(code)));
+  return g < data::fund::asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
 }
 
 std::string code_of(const alpha::engine::LiveScore &s, size_t a) {
-  const std::string &sym = data::fundamental::asset_axis().code(s.at->ids[a]);
+  const std::string &sym = data::fund::asset_axis().code(s.at->ids[a]);
   return sym.substr(0, sym.find('.'));
 }
 

@@ -1,4 +1,3 @@
-// 组合小框 + 当前组合的载入 / 存盘 — 见头文件
 #include "alpha/gui/PortfolioBoxes.hpp"
 #include "alpha/engine/Table.hpp" // kBufMinHold
 

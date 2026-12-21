@@ -71,7 +71,7 @@ void wrapped_tip(const char *head, ImVec4 head_col, const std::string &line, con
   ImGui::EndTooltip();
 }
 
-// ---------------------------------------------------------------- 用时分布条 ----
+// ---- 用时分布条 ----
 
 struct Seg {
   int step;   // kWait / compute::Step
@@ -182,7 +182,7 @@ void step_chips(const features::compute::Board &b, float width) {
   }
 }
 
-// ---------------------------------------------------------------- 四段核表 ----
+// ---- 四段核表 ----
 
 // 一段各核: 一核一格自底向上填忙碌占比; 已完成 = 淡绿满格, 基本全在干等 = 底线绿; 悬停一核 → 浮窗
 void core_cells(size_t g, const features::compute::PipeView::Stage *st, int threads, const features::compute::PipeView *v) {

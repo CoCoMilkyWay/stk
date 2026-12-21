@@ -100,7 +100,7 @@ namespace features {
 //                                     port = 标签类 enum Out 成员名 = 列 code
 //       META(port)                    基建列 (ts_valid / cs_valid). META; ALL. ts_valid 随各层行写 (core::Ts), cs_valid 盘前整层写满 (core::Cs)
 //     一行 = 一个标量列 (列下标 = 落盘存储列).
-//     非节点列的 <Name> 是任意名字, 放在写它的地方旁边: META → <tier>/node/ts/Meta/Meta.hpp,
+//     非节点列的 <Name> 是任意名字, 放在写它的地方旁边: META → <tier>/node/ts/meta/Meta.hpp,
 //     LB → <tier>/node/ts/Label/*.hpp, CS → <tier>/node/cs/<分类>/<源节点>.hpp (owner 名 Cs<源节点>, 与 TS 节点名区分).
 //
 // CMake (projects/main/CMakeLists.txt) 逐档扫描 features/<tier>/node/{ts,cs}/<分类>/**/*.hpp, 按 inputs 引用

@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// 截面方法 (namespace cs): 无状态 struct, dense 列原地变换. 契约见 features/schema/Input.hpp, 实现 src/features/method/Cs.cpp (precise-math)
-// =============================================================================
+// 截面方法 (namespace cs): 无状态 struct, dense 列原地变换. 契约见 features/schema/Input.hpp, 实现 features/method/Cs.cpp (precise-math)
 //   元素预变换 Tf (CS 行第三参, 先于方法; 无参, 元素级, 单调):
 //     None         x → x
 //     Reciprocal   x → 1/x  (x==0 或非 finite → NaN; 估值比率 → 收益率口径: pe→ep, pb→bp, ps→sp, pcf→cp)
@@ -25,7 +21,7 @@
 //     编译期: core::Cs 按字段表 CS(src, Tf, Method) 模板展开 (回测 / 实盘)
 //     运行期: Transform 分析用 column_fn(TfId, MethodId) 取一次函数指针 (每个 (Tf, Method) 组合是一个
 //             静态实例化的 run<Tf, Method>, 内循环全内联), 每列一次间接调用. 探索里验证的变换 == 落盘截面列.
-// =============================================================================
+#pragma once
 
 #include <cstddef>
 #include <cstdint>

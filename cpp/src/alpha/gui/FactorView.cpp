@@ -1,4 +1,3 @@
-// FactorView — 见头文件
 #include "alpha/gui/FactorView.hpp"
 #include "base/text/Format.hpp"
 #include "factor/expr/Expr.hpp"    // kOps / op_index (表达式着色)

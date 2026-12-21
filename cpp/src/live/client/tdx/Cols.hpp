@@ -133,7 +133,7 @@ std::vector<typename S::Row> parse(int fn, int cols_n, const std::vector<Cells> 
   return rows;
 }
 
-// ---------- 索引 ----------
+// ---- 索引 ----
 
 inline std::string sym(const Sec &s) { return sina_sym(s.code, s.exch); } // (市场, 代码) 键
 

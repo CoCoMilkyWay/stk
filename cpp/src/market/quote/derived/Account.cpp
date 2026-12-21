@@ -1,6 +1,6 @@
 #include "market/quote/derived/Account.hpp"
 
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "live/pull/Flows.hpp" // flows::load (账本)
 
 #include <algorithm>
@@ -44,7 +44,7 @@ Day path_day(base::Ymd d, float ref, std::span<const double> v, const SlotBits &
 } // namespace
 
 Holding holding(live::nav::Hold h) {
-  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &ax = data::fund::asset_axis();
   const size_t id = ax.find(code_ex(h.code, rule::exch_of(h.code)));
   return {std::move(h), id < ax.size() ? static_cast<uint32_t>(id) : Ref::kNone};
 }
@@ -133,7 +133,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   if (i0 == D)
     return o;
   // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)
-  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &ax = data::fund::asset_axis();
   std::unordered_map<std::string, Series> held;
   live::nav::Closes price;
   for (const std::string &s : live::nav::securities(l.flows))

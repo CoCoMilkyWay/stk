@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // 时序归一化 (namespace ts): 与 method/Cs.hpp 对仗, 声明在字段表 SRC 列 TS(node, port, Tf)
-// =============================================================================
 //   元素预变换 Tf (TS 行末参; 无参, 元素级, 单调, 逐值纯函数 → 落盘时 RowWriter 直接套用), 各带逆 raw (落盘值 → 原值):
 //     None     x → x                     ⇄ y → y
 //     Log      x → sign(x)·log1p(|x|)    ⇄ y → sign(y)·expm1(|y|)   (与 cs::Log 同式; 重尾量 (量/额) 压尾)
@@ -16,7 +12,7 @@
 //     编译期: store::RowWriter (store/Store.hpp) 按 TS(node, port, Tf) 展开 ts::Tf::apply(值) 写槽位
 //     运行期: raw(TfId, 落盘值) 按列的 Tf 还原原值 (引擎外要原价 / 原量的读端: K 线叶 alpha::engine::BCols) ⇄ apply(TfId, 原值) 正向 (Features → Transform 的 TS 一步)
 //     元数据: FieldInfo.ts_tf (features/schema/Tier.hpp, 进指纹) / ColMeta.ts_tf (Feature.hpp, GUI 列)
-// =============================================================================
+#pragma once
 
 #include <cassert>
 #include <cmath>

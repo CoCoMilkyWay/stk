@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Moment - 逐笔尺度高阶矩 (compute=onTick, flush=onMinute; 一阶量 Σ|O| / ΣP|O| / #O 在 Flow, 这里只放落盘后不可逆的二阶以上)
-// =============================================================================
+// Moment — 逐笔尺度高阶矩 (compute=onTick, flush=onMinute; 一阶量 Σ|O| / ΣP|O| / #O 在 Flow, 这里只放落盘后不可逆的二阶以上)
 //   单笔尺度分布的分钟内可加幂和 (股^k; 事件 / 侧 与 Flow 同名同源), 因子层与 Flow 的 vol / n 合出 单笔量 均值 / 标准差 / 偏度 / 峰度
 //   (日级 = 各行求和后再合, 精确):
 //     vol{2,3,4}_{taker,maker,cancel}_{bid,ask}   Σ|O|², Σ|O|³, Σ|O|⁴
@@ -13,7 +9,7 @@
 //     amt2_od_{bid,ask}                            日 Σ = 各委托成交额平方和 → 买 / 卖 单集中度 (HHI = amt2_od / (amt_taker)²)
 //   支撑: 华泰 072 skew/kurt_order_diff / early_kurt_order / corr_buyorder_volume_price; 光大 024 bs_std_ratio (主买 / 主卖 单笔量标准差比); 智臾 买/卖单集中度.
 //   量纲: |O| ≤ 10⁶ 股 (交易所单笔上限) → |O|⁴ ≤ 10²⁴, fp32 分钟累加不溢出; fp16 落盘 Log Tf.
-// =============================================================================
+#pragma once
 
 #include "data/orders/Order.hpp"
 #include "features/schema/Input.hpp"

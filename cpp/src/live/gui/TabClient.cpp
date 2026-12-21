@@ -511,7 +511,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
     err = im.err;
   }
 
-  // ---------- 顶栏 ----------
+  // ---- 顶栏 ----
   if (ImGui::SmallButton("刷新")) {
     {
       std::lock_guard lk(im.mu);
@@ -612,7 +612,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
   const float avail_w = ImGui::GetContentRegionAvail().x;
   const float left_w = st.inspector ? avail_w * st.split : avail_w;
 
-  // ---------- 左区: GDI 复现画布 ----------
+  // ---- 左区: GDI 复现画布 ----
   kit::begin_panel("##client_canvas", kit::Tone::Mid, ImVec2(left_w, 0), st.fit ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_HorizontalScrollbar);
   const ImVec2 view = ImGui::GetContentRegionAvail();
   const float src_w = static_cast<float>(std::max(1, max_x - min_x));
@@ -688,7 +688,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
   if (!st.inspector)
     return;
 
-  // ---------- 右区: 窗口树 + GDI 绘制层图元检查器 ----------
+  // ---- 右区: 窗口树 + GDI 绘制层图元检查器 ----
   ImGui::SameLine();
   kit::begin_panel("##client_inspect", kit::Tone::Mid, ImVec2(0, 0));
   ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 5);

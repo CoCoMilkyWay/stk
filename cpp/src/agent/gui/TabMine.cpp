@@ -1,4 +1,4 @@
-// Mine 页 — 见头文件; 内部件见 mine/Common.hpp
+// Mine 页 — 内部件见 mine/Common.hpp
 #include "agent/gui/TabMine.hpp"
 
 #include "agent/gui/mine/Common.hpp"

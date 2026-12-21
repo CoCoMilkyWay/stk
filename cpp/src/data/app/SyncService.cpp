@@ -10,10 +10,10 @@
 #include "base/log/Tick.hpp"
 #include "base/os/Sys.hpp"
 #include "data/api/Bigquant.hpp"
-#include "data/fundamental/Audit.hpp"
-#include "data/fundamental/Remote.hpp"
-#include "data/fundamental/Store.hpp"
-#include "data/fundamental/Sync.hpp"
+#include "data/fund/Audit.hpp"
+#include "data/fund/Remote.hpp"
+#include "data/fund/Store.hpp"
+#include "data/fund/Sync.hpp"
 #include "features/fund/Panel.hpp" // last_day
 
 #include <algorithm>
@@ -43,26 +43,26 @@ namespace data::app {
 namespace {
 
 namespace tick = base::tick;
-using fundamental::Clients;
-using fundamental::Grain;
-using fundamental::grain_of;
-using fundamental::group_of;
-using fundamental::kLaneDefs;
-using fundamental::kLanes;
-using fundamental::kPeer;
-using fundamental::kTrackBq;
-using fundamental::Lane;
-using fundamental::Round;
-using fundamental::Shard;
-using fundamental::Slot;
-using fundamental::Spec;
-using fundamental::Task;
-using fundamental::track_of;
-using fundamental::Ymd;
-using fundamental::audit::Book;
-using fundamental::audit::Row;
-using fundamental::audit::Sheet;
-using fundamental::audit::Unit;
+using fund::Clients;
+using fund::Grain;
+using fund::grain_of;
+using fund::group_of;
+using fund::kLaneDefs;
+using fund::kLanes;
+using fund::kPeer;
+using fund::kTrackBq;
+using fund::Lane;
+using fund::Round;
+using fund::Shard;
+using fund::Slot;
+using fund::Spec;
+using fund::Task;
+using fund::track_of;
+using fund::Ymd;
+using fund::audit::Book;
+using fund::audit::Row;
+using fund::audit::Sheet;
+using fund::audit::Unit;
 
 constexpr const char *kSec = "%Y-%m-%d %H:%M:%S";
 constexpr const char *kMin = "%Y-%m-%d %H:%M";
@@ -82,7 +82,7 @@ void log_line(std::string_view tag, std::string_view s) {
 // 单表核对统计: 冻结月与修复流量同源于 frozen(s, r) (修复流量 = audit::repair 的任务数)
 AuditStat audit_stat_of(const Spec &s, const Book &book, const Round &r) {
   std::set<Ymd> frozen_m;
-  for (const Slot &sl : fundamental::frozen(s, r))
+  for (const Slot &sl : fund::frozen(s, r))
     frozen_m.insert(group_of(Grain::Month, sl.at));
 
   const Sheet t = book.sheet(s, r);
@@ -117,8 +117,8 @@ AuditStat audit_stat_of(const Spec &s, const Book &book, const Round &r) {
   if (track_of(s) != kTrackBq) // 流量 = BigQuant 配额 cells; 巨潮不计配额
     return st;
 
-  st.repair_cells = group_n.empty() ? 0 : static_cast<std::int64_t>(fundamental::audit::repair(s, r, t).size());
-  const bool daily = s.shape == fundamental::Shape::Daily;
+  st.repair_cells = group_n.empty() ? 0 : static_cast<std::int64_t>(fund::audit::repair(s, r, t).size());
+  const bool daily = s.shape == fund::Shape::Daily;
   for (const auto &[k, m] : t.months)
     st.full_cells += daily ? m.days + remote_only[k] : 1;
   return st;
@@ -127,8 +127,8 @@ AuditStat audit_stat_of(const Spec &s, const Book &book, const Round &r) {
 // 全表统一快照 (与 kSpecs 等长同序): 本地分片统计 + 核对统计同源产出
 std::vector<TableStat> snapshot_tables(const Book &book, const Round &r) {
   std::vector<TableStat> out;
-  out.reserve(fundamental::kSpecs.size());
-  for (const Spec &s : fundamental::kSpecs) {
+  out.reserve(fund::kSpecs.size());
+  for (const Spec &s : fund::kSpecs) {
     TableStat st;
     const std::vector<Shard> &shards = r.cat.shards(s.name);
     if (!shards.empty()) {
@@ -142,7 +142,7 @@ std::vector<TableStat> snapshot_tables(const Book &book, const Round &r) {
       }
       st.mtime = short_time(std::chrono::system_clock::to_time_t(std::chrono::clock_cast<std::chrono::system_clock>(newest)));
     }
-    if (fundamental::audited(s))
+    if (fund::audited(s))
       st.audit = audit_stat_of(s, book, r);
     out.push_back(std::move(st));
   }
@@ -172,7 +172,7 @@ std::size_t width(int ways, std::size_t n) {
 // 取消 = 各路做完手上那件即停; 返回是否做完
 template <class Work>
 bool ways(std::size_t w, std::size_t n, const std::atomic<bool> &cancel, const Work &work) {
-  fundamental::Schemas schemas;
+  fund::Schemas schemas;
   std::atomic<std::size_t> next{0};
   std::atomic<bool> cut{false};
   {
@@ -302,18 +302,18 @@ bool SyncService::lane(Lane l, const std::vector<Task> &tasks) {
   std::vector<std::future<void>> putting(w); // [路] 上一件的落盘
   const bool done = ways(w, tasks.size(), cancel_, [&](Clients &c, std::size_t i, std::size_t k) {
     const Task &t = tasks[i];
-    std::string label = fundamental::sync::label(t);
+    std::string label = fund::sync::label(t);
     edit([&](SyncState &s) {
       s.lanes[l].cur[k] = t.spec->name;
       s.msg = "同步 " + tag + ": " + label;
     });
-    std::shared_ptr<arrow::Table> table = tick::timed(tag + " " + label, kPeer[track_of(*t.spec)], [&] { return fundamental::fetch(c, t); });
+    std::shared_ptr<arrow::Table> table = tick::timed(tag + " " + label, kPeer[track_of(*t.spec)], [&] { return fund::fetch(c, t); });
     if (putting[k].valid())
       putting[k].get();
     putting[k] = std::async(std::launch::async, [&, t, lbl = std::move(label), tbl = std::move(table)] {
       const std::int64_t rows = tbl ? tbl->num_rows() : 0;
       if (tbl)
-        tick::timed(tag + " 落盘 " + lbl, std::nullopt, [&] { fundamental::put(t, tbl); });
+        tick::timed(tag + " 落盘 " + lbl, std::nullopt, [&] { fund::put(t, tbl); });
       log_line(tag, lbl + " ... " + (tbl ? std::to_string(rows) + " rows" : std::string("远端故障, 跳过")));
       edit([&](SyncState &s) { ++s.lanes[l].done, s.lanes[l].rows += rows; }, 1);
     });
@@ -335,11 +335,11 @@ bool SyncService::lane(Lane l, const std::vector<Task> &tasks) {
 std::size_t SyncService::pass(const Lanes &on, bool calendar) {
   say("plan 判定 (水位 / dedup 窗口)");
   const Round r;
-  const Spec &cal = fundamental::spec("all_trading_days");
+  const Spec &cal = fund::spec("all_trading_days");
   std::vector<Task> tasks[kLanes];
-  for (const Spec &s : fundamental::kSpecs)
-    if (const Lane l = fundamental::lane_of(s); on[l] && (&s == &cal) == calendar)
-      std::ranges::copy(fundamental::sync::plan(s, r), std::back_inserter(tasks[l]));
+  for (const Spec &s : fund::kSpecs)
+    if (const Lane l = fund::lane_of(s); on[l] && (&s == &cal) == calendar)
+      std::ranges::copy(fund::sync::plan(s, r), std::back_inserter(tasks[l]));
   const std::size_t n = queue(tasks);
   std::jthread lanes[kLanes];
   for (std::size_t l = 0; l < kLanes; ++l)
@@ -354,8 +354,8 @@ bool SyncService::run_sync(const SyncRequest &req) {
   });
   std::size_t n = 0;
   if (std::ranges::any_of(req.on, std::identity{})) {
-    log_line("sync", "from " + std::to_string(fundamental::kSyncStart) + " (lookback=" + std::to_string(fundamental::kLookbackDays) +
-                         "d, dedup=" + std::to_string(fundamental::kDedupSecs) + "s)");
+    log_line("sync", "from " + std::to_string(fund::kSyncStart) + " (lookback=" + std::to_string(fund::kLookbackDays) +
+                         "d, dedup=" + std::to_string(fund::kDedupSecs) + "s)");
     for (const bool calendar : {true, false})
       n += pass(req.on, calendar);
     const std::string t = short_time(std::time(nullptr));
@@ -393,9 +393,9 @@ bool SyncService::audit(Lane l, const std::vector<Unit> &units, std::string_view
   log_line(lt, std::to_string(units.size()) + " item(s) · " + std::to_string(w) + " 路");
   const bool done = ways(w, units.size(), cancel_, [&](Clients &c, std::size_t i, std::size_t) {
     const Unit &u = units[i];
-    const std::string label = fundamental::audit::label(u);
+    const std::string label = fund::audit::label(u);
     say("核对 " + label);
-    std::optional<Sheet> res = tick::timed(lt + " " + label, kPeer[track_of(*u.spec)], [&] { return fundamental::audit::run(c, u); });
+    std::optional<Sheet> res = tick::timed(lt + " " + label, kPeer[track_of(*u.spec)], [&] { return fund::audit::run(c, u); });
     const std::string got = res ? std::to_string(res->rows.size()) + " 行差异" : std::string("远端故障, 不记账");
     if (res) {
       std::lock_guard lk(book_mu_);
@@ -413,12 +413,12 @@ bool SyncService::audit(Lane l, const std::vector<Unit> &units, std::string_view
 bool SyncService::run_audit(const SyncRequest &req) {
   const Round r;
   std::vector<std::vector<Unit>> tables[kLanes];
-  for (const Spec &s : fundamental::kSpecs) {
-    if (!fundamental::audited(s) || (!req.table.empty() && s.name != req.table))
+  for (const Spec &s : fund::kSpecs) {
+    if (!fund::audited(s) || (!req.table.empty() && s.name != req.table))
       continue;
     const Sheet done = req.incremental ? book_->sheet(s, r) : Sheet{};
-    tables[fundamental::lane_of(s)].push_back(
-        fundamental::audit::plan(s, r, [&](const Slot &sl) { return !done.months.contains(group_of(Grain::Month, sl.at)); }));
+    tables[fund::lane_of(s)].push_back(
+        fund::audit::plan(s, r, [&](const Slot &sl) { return !done.months.contains(group_of(Grain::Month, sl.at)); }));
   }
   std::vector<Unit> units[kLanes];
   std::size_t n = 0;
@@ -446,14 +446,14 @@ bool SyncService::run_audit(const SyncRequest &req) {
 }
 
 bool SyncService::run_repair(const SyncRequest &req) {
-  const Spec &s = fundamental::spec(req.table);
-  const Lane l = fundamental::lane_of(s);
+  const Spec &s = fund::spec(req.table);
+  const Lane l = fund::lane_of(s);
   std::vector<Task> tasks[kLanes];
   {
     const Round r;
     const Sheet t = book_->sheet(s, r);
     assert(!t.rows.empty() && "repair: 该表无差异");
-    tasks[l] = fundamental::audit::repair(s, r, t);
+    tasks[l] = fund::audit::repair(s, r, t);
   }
   std::set<Ymd> months;
   std::set<int> years;
@@ -470,7 +470,7 @@ bool SyncService::run_repair(const SyncRequest &req) {
   const Round r;
   if (pulled) {
     const std::vector<Unit> units =
-        fundamental::audit::plan(s, r, [&](const Slot &sl) { return months.contains(group_of(Grain::Month, sl.at)); });
+        fund::audit::plan(s, r, [&](const Slot &sl) { return months.contains(group_of(Grain::Month, sl.at)); });
     assert(units.size() == years.size() && "repair: 复核单元数不符");
     audit(l, units, "repair", r);
   }

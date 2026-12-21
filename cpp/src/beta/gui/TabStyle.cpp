@@ -1,4 +1,3 @@
-// Beta→Style: 左 = 参数网格条 + 状态 / 选池改动 + 累计中位夏普图 + 区间条, 右 = 风格表 (点开 = 跑该风格的网格, 其下列各组绩效, 点行选池) — 见头文件
 #include "beta/gui/TabStyle.hpp"
 
 #include "base/Date.hpp"

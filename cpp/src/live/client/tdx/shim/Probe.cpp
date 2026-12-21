@@ -29,7 +29,7 @@ namespace {
 
 constexpr size_t kHeadMax = 200, kRowsMax = 5000, kShowRows = 3, kCtx = 300;
 
-// ---------- 编解码 ----------
+// ---- 编解码 ----
 
 void put_utf8(std::string &out, uint32_t cp) {
   if (cp < 0x80)
@@ -126,7 +126,7 @@ std::string esc(std::string_view raw, bool utf16 = false) {
   return out;
 }
 
-// ---------- 明文表 ----------
+// ---- 明文表 ----
 
 // 行尾 (首个 \r \n \0); 其后须是 \r\n
 std::optional<size_t> line_end(std::string_view d, size_t p) {
@@ -210,7 +210,7 @@ std::string tables(const heap::Heap &h) {
   return out.empty() ? "（没有明文表）" : out;
 }
 
-// ---------- 文本 ----------
+// ---- 文本 ----
 
 std::string texts(const heap::Heap &h, const std::vector<std::string> &words) {
   struct Pat {
@@ -235,7 +235,7 @@ std::string texts(const heap::Heap &h, const std::vector<std::string> &words) {
   return out.empty() ? "（没找到）" : out;
 }
 
-// ---------- 对象 ----------
+// ---- 对象 ----
 
 // 一个值的去处: 模块+偏移 / 对象 (首字是落在模块里的 vtable; 有 RTTI 即类名) / 空
 std::string where(const Image &p, uint32_t v) {

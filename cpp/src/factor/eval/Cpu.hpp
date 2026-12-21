@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // 因子 DAG 的 CPU evaluator: 按 Dag 的槽计划跑 factor::{ts,cs}::cpu 算子 (整张量批算)
-// =============================================================================
 //   HostPool      按 n_slots 预分配的宿主平面 (跨因子复用, 只 ensure 不清: 契约是后端写满每格)
 //   kernel        算子下标 → {scratch, run} (OP_ALL 展开; Contract【调用形状】)
 //   run_node      一个算子节点 (TS 节点按 Dag::step 上相位交错的视图), 并行由 Exec 定 (base/thread/Exec.hpp): Serial = 单线程 (对拍);
@@ -19,7 +15,7 @@
 //                 (A 域 ALL / GROUP) 的算子 —— 池内统计 / 池外就近取值全在算子内部 (契约【截面池 g】); TS 节点不收.
 //                 evaluator 不做任何二次门控 / 补值; 有 CS 节点时 cs_gate 必填
 //   依赖受控浮点: 消费者 TU 编进 -fno-fast-math (CMake MATH_PRECISE).
-// =============================================================================
+#pragma once
 
 #include "factor/Check.hpp" // check::Plane / check::Arena (宿主 SoA 平面 / 每线程暂存)
 #include "factor/expr/Dag.hpp"

@@ -66,7 +66,7 @@ std::vector<Node> fn_trees() {
   return out;
 }
 
-// ---------- 页 ----------
+// ---- 页 ----
 // 认页、取件只用 find / rect (不经界面线程, 客户端查大表卡着时照样答); 读表头的 detail 经界面线程.
 // 页开过即一直留着 (隐藏), 其表头列名与查询键 / 条数标签不变: 每页头一回见时读一遍记下 (同一宿主下; 宿主换了即全忘),
 //   此后认页、等空闲都不再读 (查完大表界面线程还要卡一阵画表, 那时的 detail 要等它; find 一次就要几十 ms). 调用方都持界面锁
@@ -247,7 +247,7 @@ Hwnd main_wnd() {
   return main[0].hwnd;
 }
 
-// ---------- 交易栏 ----------
+// ---- 交易栏 ----
 
 void show_bar() {
   if (!fn_trees().empty())
@@ -292,7 +292,7 @@ void click_fn(const std::string &name, const std::string &parent) {
     fail(strf("交易功能树点开「%s」后仍没有「%s」", parent.c_str(), name.c_str()));
 }
 
-// ---------- 页 ----------
+// ---- 页 ----
 
 int Count::read() const {
   const std::string t = win::text(h);
@@ -368,7 +368,7 @@ Hwnd form(const std::string &page, const std::string &parent, long mark, const s
   return *until(said(strf("「%s」页 (控件 %ld「%s」) 显示出来", page.c_str(), mark, text.c_str())), there, timeout, 0.05);
 }
 
-// ---------- 弹框 ----------
+// ---- 弹框 ----
 
 Hwnd popup(const std::vector<std::string> &titles, double timeout, const std::function<void()> &act) {
   trace::Span span("弹框", {{"titles", titles}});
@@ -448,7 +448,7 @@ std::string field(const std::string &text, const std::string &label, bool dots, 
   fail(strf("框里缺「%s」: %s", label.c_str(), text.c_str()));
 }
 
-// ---------- 提交 ----------
+// ---- 提交 ----
 
 void sweep(const std::vector<std::string> &ours) {
   const auto mine = [&](const Node &n) { return std::ranges::find(ours, n.title) != ours.end(); };

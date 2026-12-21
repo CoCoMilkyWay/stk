@@ -1,7 +1,7 @@
 #pragma once
 
 // 特征库 = 池 × 档 + A 轴 + 目录 + 日期轴. 目录 output/features/<池>/<档> (lib_dir); 每池两档对称, 各自一库:
-//   Bar (bar1m + 基本面)  交易日 [fundamental::kSyncStart, min(末个 bar1m 日, fund::last_day)]
+//   Bar (bar1m + 基本面)  交易日 [fund::kSyncStart, min(末个 bar1m 日, fund::last_day)]
 //   Lob (逐笔 → 订单簿)   回测日历 ≤ 末个已编码日、止于首个待编码日之前, 落在同池 Bar 库日期轴上的日
 //   源缺尾日 → 库停在源齐处, 数据入盘后再追加 (追加不改已落盘行)
 //   库树 (lib_parent): 每库至多一个上游, 本库日期轴 ⊆ 上游日期轴, 上游落盘齐才可算. 末日随数据走, 各库首末日只在清单里 (重算即前移).
@@ -21,7 +21,7 @@
 //   一般只算一个库, 不为"多库一起算"做共享优化 (与库无关的全市场基本面面板除外: 写库段各轮同起点即沿用).
 
 #include "base/Date.hpp"
-#include "data/fundamental/Axis.hpp" // PoolAxis
+#include "data/fund/Axis.hpp" // PoolAxis
 #include "disk/Disk.hpp"
 #include "features/pool/Spec.hpp"     // pool::Spec
 #include "features/schema/Levels.hpp" // TierId / PoolId / LibId
@@ -56,9 +56,9 @@ std::string lib_cn(LibId lib);                  // "<显示名>.<档>" (UI 正�
 
 struct Lib {
   LibId id = kAllBar;
-  std::string dir;                  // 库目录 (日文件落在其下)
-  data::fundamental::PoolAxis axis; // A 轴: 张量列 / 文件列序 / 头指纹 (空 = 未建库)
-  std::vector<base::Ymd> dates;     // 日期轴 (升序; 已落盘的是其子集, 见 store::Reader::has_date)
+  std::string dir;              // 库目录 (日文件落在其下)
+  data::fund::PoolAxis axis;    // A 轴: 张量列 / 文件列序 / 头指纹 (空 = 未建库)
+  std::vector<base::Ymd> dates; // 日期轴 (升序; 已落盘的是其子集, 见 store::Reader::has_date)
   // 轴外 (全局 id 升序): 本库自然轴里不在本库轴上的资产 (冻结轴之后的新上市 / 新进池) 不进库, 记在这里供 UI 提示;
   // 全量重算本库即并入轴
   std::vector<uint32_t> outside;

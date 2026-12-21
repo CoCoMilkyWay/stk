@@ -3,7 +3,7 @@
 
 namespace live::gui::detail {
 
-// ---------- 持仓表 ----------
+// ---- 持仓表 ----
 
 // 持仓表上方的提示行 (定高): 帧没出的原因、无持仓、持仓表里没有的代码的挂单
 void info_line(app::LiveHub &hub, const std::set<std::string> &held) {
@@ -188,7 +188,7 @@ using Holds = std::map<std::string, const live::rebal::Hold *>; // 代码 → �
 std::optional<uint32_t> id_of(const state::SharedData &data, const std::string &code) {
   if (!data.task_state.database.asset_info_ready)
     return std::nullopt;
-  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &ax = data::fund::asset_axis();
   const size_t id = ax.find(code_ex(code, rule::exch_of(code)));
   return id < ax.size() ? std::optional<uint32_t>(static_cast<uint32_t>(id)) : std::nullopt;
 }

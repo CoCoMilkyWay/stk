@@ -1,4 +1,4 @@
-// Scan Service - orders / L2 归档扫盘 + 回测区间覆盖检查 (单 worker)
+// ScanService — orders / L2 归档扫盘 + 回测区间覆盖检查 (单 worker)
 //
 // 线程模型 (base/thread/Service.hpp, 随对象):
 //   - GUI 线程 (DataHub): request({seq, mode}); 帧首 handoff.take() → asset::Asset::adopt 换进 + 留存覆盖结论

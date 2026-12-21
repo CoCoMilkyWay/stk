@@ -2,9 +2,9 @@
 #include "features/intraday/Bar.hpp"
 
 #include "base/file/Snap.hpp"
-#include "data/fundamental/Axis.hpp"
-#include "data/fundamental/Scan.hpp"
-#include "data/fundamental/Store.hpp"
+#include "data/fund/Axis.hpp"
+#include "data/fund/Scan.hpp"
+#include "data/fund/Store.hpp"
 #include "features/bar/Core.hpp"
 #include "features/compute/TierOps.hpp"
 #include "features/fund/Panel.hpp"
@@ -51,7 +51,7 @@ size_t Bar::rows_at(int sec) {
 std::vector<base::Ymd> Bar::tmp_days(const store::Lib &lib, base::Ymd today) {
   assert(lib.ready());
   std::vector<base::Ymd> out;
-  for (const base::Ymd d : data::fundamental::calendar(data::fundamental::Catalog{}, today))
+  for (const base::Ymd d : data::fund::calendar(data::fund::Catalog{}, today))
     if (d > lib.dates.back() && d < today)
       out.push_back(d);
   return out;
@@ -73,9 +73,9 @@ std::string Bar::why(const std::string &pool, base::Ymd today) {
   const std::vector<base::Ymd> tmp = tmp_days(lib, today);
   if (tmp.size() + 1 > rule::kPendDays)
     return store::lib_name(lib.id) + " 特征库末日 " + std::to_string(end) + " 落后行情日 " + std::to_string(tmp.size() + 1) + " 个交易日 (先同步并续算)";
-  const data::fundamental::Catalog cat;
-  const std::vector<data::fundamental::Shard> &bars = cat.shards("bar1m");
-  const base::Ymd live = fund::live_day(cat, data::fundamental::calendar(cat, today));
+  const data::fund::Catalog cat;
+  const std::vector<data::fund::Shard> &bars = cat.shards("bar1m");
+  const base::Ymd live = fund::live_day(cat, data::fund::calendar(cat, today));
   for (const base::Ymd d : tmp) {
     if (!cat.find("bar1m", d))
       return store::lib_name(lib.id) + " 临时日 " + std::to_string(d) + " 的 bar1m 未同步 (本地至 " + std::to_string(bars.empty() ? 0 : bars.back().at) +
@@ -102,10 +102,10 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
   all_.resize(A);
   std::iota(all_.begin(), all_.end(), size_t{0});
   // 各格分配清零 (库末日格随即读回) ∥ 续算点整读 ∥ 临时整日的 bar1m 解码; 面板同时在建
-  const data::fundamental::Catalog cat;
-  data::fundamental::Ids ids(lib_.pool() == kAllPool ? data::fundamental::Ids::Cover::Full : data::fundamental::Ids::Cover::Part);
+  const data::fund::Catalog cat;
+  data::fund::Ids ids(lib_.pool() == kAllPool ? data::fund::Ids::Cover::Full : data::fund::Ids::Cover::Part);
   for (size_t a = 0; a < A; ++a)
-    ids.add(data::fundamental::asset_axis().code(lib_.axis.global(a)));
+    ids.add(data::fund::asset_axis().code(lib_.axis.global(a)));
   slots_.resize(S);
   std::vector<bar::Bar1mDay> src(K);
   std::optional<store::Snap> snap;
@@ -114,7 +114,7 @@ Bar::Bar(base::exec::ForkJoin &ex, const store::Lib &lib, base::Ymd today, std::
     if (k == S) {
       snap.emplace(store::lib_snap_file(lib_.id), compute::tier_ops(TierId::Bar).snap_header(lib_, days_[0]));
     } else if (k > S) {
-      thread_local data::fundamental::Scratch x;
+      thread_local data::fund::Scratch x;
       src[k - S - 1].load(cat, ids, x, days_[k - S]);
     } else {
       auto s = std::make_unique<Slot>();

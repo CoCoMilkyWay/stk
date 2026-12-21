@@ -3,7 +3,7 @@
 
 namespace live::gui::detail {
 
-// ---------- 控件分组 ----------
+// ---- 控件分组 ----
 
 // 一单的步骤条: 已过绿 / 当前橙 / 失败红 / 未到灰
 void order_line(const app::OrderJob &j, const std::vector<std::string> &steps, bool priv) {

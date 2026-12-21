@@ -1,4 +1,3 @@
-// TabTools — 见头文件
 #include "agent/gui/TabTools.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/mind/Prompt.hpp"

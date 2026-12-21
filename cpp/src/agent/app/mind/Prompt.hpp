@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // Prompt — 提示词模板、消息组装、调用成文与对话上下文纯函数 turns_of (纯成文层, 不持会话数据)
-// =============================================================================
 //   原文随代码 (cpp/src/agent/app/ 下, 运行时现读: 改了即生效; Config 页 Save 写回源码树):
 //     prompt/<名>.md 消息模板 + prompt/families.md 特征族卡 (系统提示的叶表) / entry/agent_{mcp,cli}.md 外部 agent 的两种接法的入口 (Remote / py/agent/cli.py)
 //   模板 = prompt/<名>.md ({{键}} 占位 = 该消息的键 MsgDef::keys 或常量键, 未知键立即 assert; 程序一开 check_texts 以空值试填各模板):
@@ -15,7 +11,7 @@
 //     原样留着的近处超 kCtxChars 字, 即把更早的结果整块折成结论 (折叠点 kFoldSteps 步一跳, 其间前缀不变);
 //     原样留着的消息里读数规则块 (口径 / 读法, tools/Page.hpp) 与前面逐字相同的只写 "同 [#N]" (N = 原样留着的里头一回给全文的那条)
 //   分层: 底座 tools/Rig.hpp < 成文 Prompt (消息与上下文) ⇄ 各工具的原文; 候选结局的成文与 Result 同处 (Result.hpp), 给人看的日志与报告在 Journal.hpp, 列表的命中 / 没列完在 Text.hpp
-// =============================================================================
+#pragma once
 
 #include "agent/app/lab/Desk.hpp"
 #include "agent/app/mind/Llm.hpp"

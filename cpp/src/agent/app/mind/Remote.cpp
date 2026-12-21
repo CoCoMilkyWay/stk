@@ -1,4 +1,3 @@
-// Remote — 见头文件
 #include "agent/app/mind/Remote.hpp"
 #include "agent/app/Config.hpp"
 #include "agent/app/Text.hpp"

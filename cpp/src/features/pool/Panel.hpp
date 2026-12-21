@@ -14,7 +14,7 @@
 //   outside() = 旧清单轴外 ∪ 自然轴 \ axis() (UI 提示; 何时改轴由用户定: 全量重算本库即并入)
 //   in_pool(sub, D) → core::Cs 成员行 → MetaTracker → cs_valid
 #include "base/Date.hpp"
-#include "data/fundamental/Axis.hpp"  // PoolAxis
+#include "data/fund/Axis.hpp"         // PoolAxis
 #include "features/schema/Levels.hpp" // LibId
 
 #include <algorithm>
@@ -55,7 +55,7 @@ public:
   //   (D 在上游日期轴上是回测规划的不变式, 见 lib_run; 实盘的临时日在其外, 由 intraday::Bar::why 核)
   static Panel build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd> dates, const store::Lib &old, const Tmp *tmp = nullptr);
 
-  const data::fundamental::PoolAxis &axis() const { return axis_; }
+  const data::fund::PoolAxis &axis() const { return axis_; }
   const std::vector<uint32_t> &outside() const { return outside_; } // 轴外 (全局 id 升序)
   const std::vector<base::Ymd> &dates() const { return dates_; }    // = build 的 dates
   // 第 D 日成员位 [axis().size()] / 单格. D 不在 dates() → assert
@@ -68,7 +68,7 @@ public:
 
 private:
   std::vector<base::Ymd> dates_;
-  data::fundamental::PoolAxis axis_;
+  data::fund::PoolAxis axis_;
   std::vector<uint8_t> member_; // [date_i * axis_.size() + sub]
   std::vector<uint32_t> outside_;
 };

@@ -1,4 +1,3 @@
-// KlineService — 见头文件
 #include "alpha/app/KlineService.hpp"
 
 #include "base/log/Profiler.hpp"

@@ -264,7 +264,7 @@ struct State {
   std::size_t lhb_lo = 0;
   // 分红 (按报告期归会计年度): 最新年报年度起近 3 个会计年度 (flt_div / dividend_st) + dy 的分子 (同口径 TTM)
   float div_year[3] = {}; // 年 k = 会计年度 ann_y − k 的税前分红总额
-  float dy_div = 0.0f;    // data::fundamental::div_ttm (锚 ann_y)
+  float dy_div = 0.0f;    // data::fund::div_ttm (锚 ann_y)
   // 预亏 / 营收预警 (营收阈值 1 亿 / 3 亿各一)
   Until profit, rev1, rev3;
   // 行业 replay
@@ -358,7 +358,7 @@ struct State {
     for (const DividendEv &e : evs)
       if (const int k = ann_y - year_of(e.report_date); k >= 0 && k < 3)
         div_year[k] += e.pre;
-    dy_div = static_cast<float>(data::fundamental::div_ttm(ann_y, [&](const auto &f) {
+    dy_div = static_cast<float>(data::fund::div_ttm(ann_y, [&](const auto &f) {
       for (const DividendEv &e : evs)
         f(e.report_date, static_cast<double>(e.pre));
     }));
@@ -456,7 +456,7 @@ struct State {
       b.np = nz(last_ttm->net_profit_to_parent_shareholders_ttm);
       b.cf = nz(last_ttm->net_cffoa_ttm);
     }
-    // -- 权益 MRQ / roe / roa (avg5 分母) --
+    // ---- 权益 MRQ / roe / roa (avg5 分母) ----
     if (!mrq.empty()) {
       b.eq = nz(mrq.rbegin()->second->x[bs_eq]);
       if (last_ttm) {
@@ -466,7 +466,7 @@ struct State {
         b.roa = (std::isfinite(na) && std::isfinite(a5) && a5 > 0.0f) ? (na / a5) * 100.0f : kNaNF;
       }
     }
-    // -- dy: 税前分红 TTM (data::fundamental::div_ttm) / 收盘市值 --
+    // ---- dy: 税前分红 TTM (data::fund::div_ttm) / 收盘市值 ----
     b.dy = (std::isfinite(m) && m > 0.0f) ? std::max(dy_div / m, 0.0f) : kNaNF;
     return b;
   }

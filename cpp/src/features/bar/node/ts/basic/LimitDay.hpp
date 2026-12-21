@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// LimitDay - 日涨跌停标记 + 连板 (compute=onClose; Bar 档日 K 不复权 × Fund 当日适用涨跌停价, 日频节点, 连板数跨天进 snap)
-// =============================================================================
+// LimitDay — 日涨跌停标记 + 连板 (compute=onClose; Bar 档日 K 不复权 × Fund 当日适用涨跌停价, 日频节点, 连板数跨天进 snap)
 //   O / H / L / C = 日 K 原价 (day_data), P^up / P^dn = 当日适用涨 / 跌停价 (Fund 的 onSettle 晚于 onClose, 收盘时仍是当日值), 容差 ε = kPriceEps:
 //     lmt_open_up   = 1[O ≥ P^up − ε]     开盘即涨停          lmt_open_dn   = 1[O ≤ P^dn + ε]
 //     lmt_close_up  = 1[C ≥ P^up − ε]     收盘封涨停          lmt_close_dn  = 1[C ≤ P^dn + ε]
@@ -11,7 +7,7 @@
 //     lmt_streak_up = 连续收盘涨停的交易日数 (含当日; 当日未收板 = 0)     lmt_streak_dn 同式
 //   与 5 分钟层 lmt_up / lmt_dn (箱末价在板) 同一判据; 停牌 / 无成交日 (含退市后): 五列 NaN, 连板数不计也不断;
 //   无涨跌幅限制 (涨跌停价 NaN): 比较恒 false → 标记 0, 连板 0.
-// =============================================================================
+#pragma once
 
 #include "features/schema/Input.hpp"
 

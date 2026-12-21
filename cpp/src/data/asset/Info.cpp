@@ -1,7 +1,7 @@
 // asset::Info 构建 - output/data/fundamental/ parquet → asset::Info (Sync 每轮同步之后调)
 //
 // 构建: 扫描 (并行, 表主序) → 落地 (串行, 产物主序)
-//   扫描: 一张源表 = 一个 Part, 全部登记进同一个 fundamental::Scan. id 空间 = A 轴 (+ 档案新见代码), 开扫前钉死,
+//   扫描: 一张源表 = 一个 Part, 全部登记进同一个 fund::Scan. id 空间 = A 轴 (+ 档案新见代码), 开扫前钉死,
 //         所以每段的累加器都是定长 PerId —— 段间零共享、零锁, 归约只是按段序逐个 merge. 逐行路径上没有哈希也没有
 //         日期转换 (Scan 整列预转键与 vd), 千万级的因子排序也在文件内预压缩后消失.
 //   落地: 一个产物 (或 StockInfo 的一组字段) = 一个 land_*, 写集互不相交:
@@ -24,10 +24,10 @@
 #include "base/file/Parquet.hpp"
 #include "base/thread/Exec.hpp"
 #include "base/thread/Progress.hpp"
-#include "data/fundamental/Axis.hpp"
-#include "data/fundamental/Derive.hpp"
-#include "data/fundamental/Scan.hpp"
-#include "data/fundamental/Store.hpp"
+#include "data/fund/Axis.hpp"
+#include "data/fund/Derive.hpp"
+#include "data/fund/Scan.hpp"
+#include "data/fund/Store.hpp"
 
 #include <algorithm>
 #include <array>
@@ -51,18 +51,18 @@ namespace {
 
 namespace pq = base::parquet;
 using base::Ymd;
-using data::fundamental::Announces;
-using data::fundamental::Append;
-using data::fundamental::Catalog;
-using data::fundamental::Ids;
-using data::fundamental::Latest;
-using data::fundamental::Part;
-using data::fundamental::PerId;
-using data::fundamental::Pick;
-using data::fundamental::report_period;
-using data::fundamental::Rows;
-using data::fundamental::Sink;
-using data::fundamental::spec;
+using data::fund::Announces;
+using data::fund::Append;
+using data::fund::Catalog;
+using data::fund::Ids;
+using data::fund::Latest;
+using data::fund::Part;
+using data::fund::PerId;
+using data::fund::Pick;
+using data::fund::report_period;
+using data::fund::Rows;
+using data::fund::Sink;
+using data::fund::spec;
 
 // 全角 ASCII 拉回半角. 源里 cn_stock_instruments 的 A 股简称尾巴用的是全角 Ａ (U+FF21) ——
 // 深振业Ａ / 京东方Ａ / 张裕Ａ 一类, 共二十余只; 而 cn_stock_basic_info 同一批股票写的是半角 A.
@@ -89,8 +89,8 @@ std::string halfwidth_ascii(std::string_view text) {
   return out;
 }
 
-// ===========================================================================
-// 构建 · 扫描: 各表的累加器 (fundamental::Scan 的 Acc)
+// ============================================================================
+// 构建 · 扫描: 各表的累加器 (fund::Scan 的 Acc)
 //
 // 两条贯穿全表的约定:
 //  1) "未出现" 用显式日期 (Latest 的 key, 0 = 从无) 表示, 不拿 NaN 当哨兵. 缺失判据集中在扫描处
@@ -101,7 +101,7 @@ std::string halfwidth_ascii(std::string_view text) {
 //     常是半空的 —— 停牌日 close/amount 为 null, 停止披露的公司最后几期财报字段
 //     为空 —— 整行取会把该股的估值成片打掉, 而更早的期次里是有值的.
 // 单段表 (Meta / Pick::Last) 无归约: fold 逐 id 直写本表的列 (Sink), 落地再合进 StockInfo.
-// ===========================================================================
+// ============================================================================
 
 // cn_stock_basic_info (_meta, 全市场含退市)
 struct Basic {
@@ -249,12 +249,12 @@ using DivAcc = Append<DivRow>;
 constexpr int kDyMeanYears[] = {3, 5};
 constexpr int kMaxYears = kDyMeanYears[std::size(kDyMeanYears) - 1];
 
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 // 单点事件表: 一表一种, 每行一条 —— 载荷按列声明, 与 data/asset/Event.hpp 种类表的载荷说明逐项对应
 //   at   = 日期列 (nullptr = vd); 日空 → 跳过
 //   ref  = 相关日列 → ev.ref;  v = 数值列 → ev.v[k];  text = 文本列 → text (半角化); nullptr = 无
 //   when / keep = 过滤列 + 判据 (nullptr = 全收)
-// ---------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
 using Cols = std::span<const pq::Col>;
 
 struct PointSrc {
@@ -274,7 +274,7 @@ constexpr PointSrc kPts[] = {
     {.table = "cn_stock_name_change",                  .kind = EventKind::Rename,   .at = "start_date",                                                                       .text = "name"},
     {.table = "cn_stock_industry_change",              .kind = EventKind::Industry,                                                                                           .text = "industry_name",
      .when = {"industry", "industry_level", "change_flag"},
-     .keep = [](Cols w, std::int64_t i) { return data::fundamental::sw2021_l1_enter(w[0].str(i), w[1].i32(i, 0), w[2].i32(i, -1)); }},
+     .keep = [](Cols w, std::int64_t i) { return data::fund::sw2021_l1_enter(w[0].str(i), w[1].i32(i, 0), w[2].i32(i, -1)); }},
     {.table = "cn_stock_dividend",                     .kind = EventKind::ExDiv,    .at = "ex_date",                .v = {"cash_before_tax", "bonus_rate", "conversed_rate"}},
     {.table = "cn_stock_allotment",                    .kind = EventKind::Allot,    .at = "exright_date",           .v = {"allotment_price", "allotment_rate"}},
     {.table = "cn_stock_capital",                      .kind = EventKind::Capital,  .at = "change_date",            .v = {"total_shares", "float_a"},                              .text = "reason"},
@@ -286,7 +286,7 @@ constexpr PointSrc kPts[] = {
 };
 // clang-format on
 
-void add_pts(data::fundamental::Scan &scan, Part<EventAcc> &out, const PointSrc &p) {
+void add_pts(data::fund::Scan &scan, Part<EventAcc> &out, const PointSrc &p) {
   std::vector<std::string> cols;
   for (const char *c : {p.at, p.ref, p.v[0], p.v[1], p.v[2], p.text, p.when[0], p.when[1], p.when[2]})
     if (c)
@@ -312,19 +312,19 @@ void add_pts(data::fundamental::Scan &scan, Part<EventAcc> &out, const PointSrc 
   });
 }
 
-// ===========================================================================
+// ============================================================================
 // 构建 · 落地
-// ===========================================================================
+// ============================================================================
 
 // id 空间 = A 轴 + cn_stock_basic_info 里新见的代码 (升序追加在尾)
 std::vector<std::string> codes_of(const Catalog &cat) {
-  const data::fundamental::AssetAxis &axis = data::fundamental::asset_axis();
+  const data::fund::AssetAxis &axis = data::fund::asset_axis();
   std::vector<std::string> codes;
   codes.reserve(axis.size());
   for (std::size_t g = 0; g < axis.size(); ++g)
     codes.push_back(axis.code(g));
   std::vector<std::string> fresh;
-  for (std::string &c : data::fundamental::keys(cat, spec("cn_stock_basic_info")))
+  for (std::string &c : data::fund::keys(cat, spec("cn_stock_basic_info")))
     if (axis.find(c) == axis.size())
       fresh.push_back(std::move(c));
   std::sort(fresh.begin(), fresh.end());
@@ -388,7 +388,7 @@ void land_status(StockInfos &stocks, const PerId<Latest<Status>> &status) {
 //   口径与 L_5min 估值特征一致: 分子统一为总市值 mcap = close × total_shares
 //   (不复权真价); PE=mcap/归母净利TTM, PB=mcap/归母普通股权益MRQ (扣其他权益工具), PS=mcap/营业总收入TTM
 //   (≤0脏值→空), PCF=mcap/经营现金流净额TTM; 亏损/负权益/烧钱保留负值.
-//   一笔分红归其报告期所在会计年度; DY1 = 税前分红 TTM (data::fundamental::div_ttm, 同 dy_ttm) / mcap, DY3/5 = 最新年报年度起近 3/5 个会计年度税前分红总额的年均 / mcap;
+//   一笔分红归其报告期所在会计年度; DY1 = 税前分红 TTM (data::fund::div_ttm, 同 dy_ttm) / mcap, DY3/5 = 最新年报年度起近 3/5 个会计年度税前分红总额的年均 / mcap;
 //   静态快照的股本恒为最新快照, 故等价于 Σ每股分红/年数/close; 每股分红按其除息日起 (含当日) 至 today 已除权的送转
 //   折到现股本 (÷ Π(1 + 每股送转)); dy 特征用公告日当时股本, 其间有增发 / 配股时会有微差. 无效 → 留 NaN (Table 显示 "-").
 //
@@ -445,7 +445,7 @@ void land_valuation(StockInfos &stocks, const PerId<BarId> &bar, const SharesAcc
         if (r->cash > 0.0f)
           f(r->report, cash(*r));
     };
-    s.dy1y = static_cast<float>(data::fundamental::div_ttm(ay, each) / close * 100.0); // [%]
+    s.dy1y = static_cast<float>(data::fund::div_ttm(ay, each) / close * 100.0); // [%]
     const int listed_years = s.ipo_date ? std::max(ay - base::year_of(s.ipo_date) + 1, 1) : kMaxYears;
     float *mean[] = {&s.dy3y, &s.dy5y};
     for (std::size_t w = 0; w < std::size(kDyMeanYears); ++w) {
@@ -481,11 +481,11 @@ void sort_marks(std::vector<DayMark> &marks) {
 }
 
 // 逐日标记 (取自表 src, 按 (id, d) 升序) → 区间事件 (v0 = 交易日数, v1 = 值); 标记日须是交易日, (资产, 日) 不重复
-void to_spans(const std::vector<DayMark> &marks, EventKind kind, const data::fundamental::Spec &src, const Ids &ids,
+void to_spans(const std::vector<DayMark> &marks, EventKind kind, const data::fund::Spec &src, const Ids &ids,
               const std::vector<Ymd> &trading, std::vector<EventRow> &out) {
   const auto day_of = [&](const DayMark &m) {
     const std::size_t k = base::index(trading, m.d);
-    data::fundamental::expect(k < trading.size(), src, {.d = m.d, .code = ids.code(m.id)}, "逐日标记不在交易日历");
+    data::fund::expect(k < trading.size(), src, {.d = m.d, .code = ids.code(m.id)}, "逐日标记不在交易日历");
     return k;
   };
   for (std::size_t i = 0; i < marks.size();) {
@@ -494,7 +494,7 @@ void to_spans(const std::vector<DayMark> &marks, EventKind kind, const data::fun
     std::size_t j = i + 1;
     for (; j < marks.size() && marks[j].id == m.id && marks[j].val == m.val; ++j) {
       const auto tj = day_of(marks[j]);
-      data::fundamental::expect(tj > t, src, {.d = marks[j].d, .code = ids.code(m.id)}, "逐日标记 (资产, 日) 重复");
+      data::fund::expect(tj > t, src, {.d = marks[j].d, .code = ids.code(m.id)}, "逐日标记 (资产, 日) 重复");
       if (tj != t + 1)
         break;
       t = tj;
@@ -545,7 +545,7 @@ Events land_events(const StockInfos &stocks, std::vector<EventAcc> pts, const st
   }
 
   // 停牌区间: 原因 = 区间内首条停复牌明细
-  const data::fundamental::Spec &status = spec("cn_stock_status");
+  const data::fund::Spec &status = spec("cn_stock_status");
   const std::size_t s0 = rows.size();
   to_spans(halts, EventKind::Suspend, status, ids, trading, rows);
   const auto by_day = [](const DayText &a, const DayText &b) { return std::tie(a.id, a.d) < std::tie(b.id, b.d); };
@@ -594,12 +594,12 @@ base::Csr<std::uint32_t> land_suspended(const std::vector<DayMark> &halts, const
 } // namespace
 
 // 结构性问题 (缺列/类型不符) 由 TableView 内部 assert fail fast.
-bool Info::build(const data::fundamental::Round &round, base::Progress &p, const std::function<void(std::string)> &stage) {
+bool Info::build(const data::fund::Round &round, base::Progress &p, const std::function<void(std::string)> &stage) {
   const Catalog &cat = round.cat;
   const Ymd today = round.now.today;
   const std::vector<Ymd> &trading = round.days;
-  const data::fundamental::Shard *meta = cat.find("cn_stock_basic_info", 0);
-  if (trading.empty() || !meta || data::fundamental::read(*meta, {std::string(data::fundamental::key_col(spec("cn_stock_basic_info")))})->num_rows() == 0)
+  const data::fund::Shard *meta = cat.find("cn_stock_basic_info", 0);
+  if (trading.empty() || !meta || data::fund::read(*meta, {std::string(data::fund::key_col(spec("cn_stock_basic_info")))})->num_rows() == 0)
     return false; // 未同步 / 读不回 (已删): 等联网一轮
   Info &out = *this;
 
@@ -612,18 +612,18 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
     ids.add(c);
   const std::uint32_t nid = ids.size();
   out.days = calendar_of(trading);
-  const std::vector<data::fundamental::Shard> &bar1m = cat.shards("bar1m");
+  const std::vector<data::fund::Shard> &bar1m = cat.shards("bar1m");
   out.bar1m_end = bar1m.empty() ? 0 : bar1m.back().day();
-  const std::vector<data::fundamental::Shard> &bar1d = cat.shards("cn_stock_real_bar1d");
+  const std::vector<data::fund::Shard> &bar1d = cat.shards("cn_stock_real_bar1d");
   Ymd bar1d_end = 0;
   for (size_t k = bar1d.size(); k-- > 0 && bar1d_end == 0;)
-    bar1d_end = data::fundamental::mark(spec("cn_stock_real_bar1d"), bar1d[k]);
+    bar1d_end = data::fund::mark(spec("cn_stock_real_bar1d"), bar1d[k]);
   out.quote_end = std::min(bar1d_end, out.bar1m_end);
 
-  // ======================== 扫描 (并行) ========================
+  // ---- 扫描 (并行) ----
   // 留 2 核给 io 线程 + GUI 渲染 (实测 8 线程已拿到 96% 的并行收益)
   const int hw = base::exec::hw();
-  data::fundamental::Scan scan(cat, ids, static_cast<size_t>(hw > 3 ? hw - 2 : 1));
+  data::fund::Scan scan(cat, ids, static_cast<size_t>(hw > 3 ? hw - 2 : 1));
 
   // ---- 档案 / PIT 简称 / 行业 (单段, 直写) ----
   std::vector<Basic> basic(nid);
@@ -671,8 +671,8 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
              });
              std::sort(a.days.begin(), a.days.end());
              const std::size_t K = a.days.size();
-             data::fundamental::expect(K > 0 && K <= 64, r.spec(), {.d = K > 0 ? a.days.front() : 0},
-                                       "月分片内不同 date 数 = " + std::to_string(K));
+             data::fund::expect(K > 0 && K <= 64, r.spec(), {.d = K > 0 ? a.days.front() : 0},
+                                "月分片内不同 date 数 = " + std::to_string(K));
 
              // [id × 该月 date] 小网格 (5894×≤31×5B ≈ 0.9MB, 贴 L2): 先把因子铺进去,
              // 再按 date 升序逐 id 压变点.
@@ -852,7 +852,7 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
   stage("构建 asset::Info (并行扫描分片)");
   scan.run(p.done);
 
-  // ======================== 落地 (串行) ========================
+  // ---- 落地 (串行) ----
   stage("构建 asset::Info (落地: 档案 / 行情 / 估值 / 因子 / 事件)");
   const BarAcc bar = std::move(bar_p).take();
   StatusAcc status = std::move(status_p).take();

@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
 // 因子算子语义契约 (三后端唯一共享件之一, 另一件是 factor/OpTable.hpp)
-// =============================================================================
 //   【分类】算子 = 核作用在支撑集 S(t,a) 上, 三个正交维度各取一值 (每维穷尽互斥):
 //     T 窗 (enum T)    输出在 t 依赖的时间支撑: POINT 当前点 / EXPAND 段内 expanding / ROLL 最近 d 期 / EXPO 最近 kMaxD 期按行龄指数加权
 //     A 域 (enum A)    资产支撑: SELF 只看本资产 / ALL 同一时刻全截面 / GROUP 同一时刻组内 (整数组 id 列给组)
@@ -94,7 +90,7 @@
 //   【对拍】掩码逐位相等, 且有效位上 |Δ| ≤ atol + rtol·max(|a|,|b|).
 //
 //   【precise-math】本模块依赖受控浮点语义, 必须编进 -fno-fast-math TU (CMake MATH_PRECISE).
-// =============================================================================
+#pragma once
 
 #include <algorithm>
 #include <cassert>
@@ -191,7 +187,7 @@ struct Bump {
 // CPU 列循环: 暂存 / 输入 / 输出三块互不重叠 (暂存由调用方另给; Call::o 不与输入重叠), 故每次迭代只写本格 ([a] / [r + a])、
 // 所读不被本循环写的循环, 迭代间无依赖 —— 告诉向量化器, 免掉逐行的运行期别名检查 (状态数组一多, 检查要么超限退回标量,
 // 要么每行几十次比较吃掉向量化收益). 它同时**强制**向量化: 体内有 libm 调用 / 按数据下标查表 / 写表的循环不用
-// (逐 lane 标量化反而更慢, 见 TS/Cpu.hpp TsLog)
+// (逐 lane 标量化反而更慢, 见 ts/Cpu.hpp TsLog)
 #if defined(__clang__)
 #define FACTOR_COLS _Pragma("clang loop vectorize(assume_safety)")
 #else

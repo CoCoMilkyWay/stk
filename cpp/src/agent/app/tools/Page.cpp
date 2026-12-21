@@ -1,4 +1,4 @@
-// Page — 见头文件 (原文; 展示见 agent/gui/tools/Page.cpp)
+// Page — 原文 (展示见 agent/gui/tools/Page.cpp)
 #include "agent/app/tools/Page.hpp"
 #include "agent/app/Text.hpp"
 

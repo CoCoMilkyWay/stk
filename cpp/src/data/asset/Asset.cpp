@@ -2,7 +2,7 @@
 #include "base/thread/Exec.hpp"
 #include "base/thread/Progress.hpp"
 #include "data/asset/Info.hpp"
-#include "data/fundamental/Axis.hpp"
+#include "data/fund/Axis.hpp"
 #include "disk/Disk.hpp"
 
 #include <algorithm>
@@ -38,7 +38,7 @@ void Asset::materialize(const Info &info) {
   // items[i].asset_id == i 不变
   items.clear();
 
-  data::fundamental::AssetAxis &axis = data::fundamental::asset_axis(); // 首次访问即 load + 自校验
+  data::fund::AssetAxis &axis = data::fund::asset_axis(); // 首次访问即 load + 自校验
 
   // 码表 = 构建时的轴 + 档案新见代码 (追加在尾) ⇒ 逐个 intern 恰好落在自己的下标上
   for (std::size_t i = 0; i < info.codes.size(); ++i) {
@@ -96,17 +96,17 @@ void Asset::scan_orders(Scan &out, base::exec::ForkJoin &ex, base::Progress &p) 
   if (!ord.exists)
     return;
 
-  // ------------------------------------------------------------------
+  // --------------------------------------------------------------------------
   // 1. 行 = 全部日文件 (升序), 列 = items; 整块一次定形, 之后各天的任务只往
   //    自己那一行写 (不同天 = 不相交的连续段, 免锁免合并).
-  // ------------------------------------------------------------------
-  assert(items.size() == data::fundamental::asset_axis().size() && "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
+  // --------------------------------------------------------------------------
+  assert(items.size() == data::fund::asset_axis().size() && "items 未与 A 轴对齐 (Asset::materialize 没跑?)");
   auto cat = std::make_shared<orders::Catalog>(orders::orders_days(), items.size());
   const size_t n_days = cat->days.size();
 
-  // ------------------------------------------------------------------
+  // --------------------------------------------------------------------------
   // 2. 每天一个任务: 一次 open, pread 头 + 尾部目录, 灌进当天那一行.
-  // ------------------------------------------------------------------
+  // --------------------------------------------------------------------------
   struct DayOut {
     size_t orders = 0;  // 当天条数
     double bytes = 0.0; // 当天帧体积
@@ -129,9 +129,9 @@ void Asset::scan_orders(Scan &out, base::exec::ForkJoin &ex, base::Progress &p) 
     p.publish(1);
   });
 
-  // ------------------------------------------------------------------
+  // --------------------------------------------------------------------------
   // 3. 汇总 (按天, 几百项; 全库帧目录那趟遍历归 coverage 阶段)
-  // ------------------------------------------------------------------
+  // --------------------------------------------------------------------------
   size_t total_orders = 0;
   double total_bytes = 0.0;
   for (size_t d = 0; d < n_days; ++d) {

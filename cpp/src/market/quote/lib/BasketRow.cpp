@@ -1,6 +1,6 @@
 #include "market/quote/lib/BasketRow.hpp"
 
-#include "data/fundamental/Scan.hpp"
+#include "data/fund/Scan.hpp"
 #include "features/bar/Bar1mDay.hpp"
 #include "features/pool/Select.hpp"
 
@@ -77,11 +77,11 @@ const Bars &MinuteBlock::of(const features::store::Reader::DayColumns &mc, size_
   return bars_[a - a0_];
 }
 
-void each_daily(data::fundamental::Scratch &xs, const data::fundamental::Shard &sh, const data::fundamental::Ids &ids,
+void each_daily(data::fund::Scratch &xs, const data::fund::Shard &sh, const data::fund::Ids &ids,
                 const std::function<void(uint32_t, const Candle &)> &f) {
-  static const data::fundamental::Spec &kDaily = data::fundamental::spec(kBar1d);
+  static const data::fund::Spec &kDaily = data::fund::spec(kBar1d);
   static const std::vector<std::string> kCols = {"open", "high", "low", "close", "amount", "pre_close"};
-  const data::fundamental::Rows r = xs.open(sh, kDaily, kCols, ids);
+  const data::fund::Rows r = xs.open(sh, kDaily, kCols, ids);
   base::parquet::Col c[6];
   for (size_t j = 0; j < kCols.size(); ++j)
     c[j] = r.col(kCols[j]);

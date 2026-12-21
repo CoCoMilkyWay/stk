@@ -15,7 +15,7 @@ namespace live::tdx::tables {
 
 using cols::need_row;
 
-// ---------- 行级校验 ----------
+// ---- 行级校验 ----
 
 void Positions::check(const Row &r) {
   const double mv = r.market_value, price = r.price, bal = static_cast<double>(r.balance);
@@ -50,7 +50,7 @@ void Collats::check(const Row &r) { need_row(kName, 0 <= r.rate && r.rate <= 1, 
 
 void CashFlows::check(const Row &r) { need(r.qty == 0 || !r.code.empty(), "%s %d %s 带股数却没有代码", kName, r.date, r.kind.c_str()); }
 
-// ---------- 组合查询 ----------
+// ---- 组合查询 ----
 
 namespace {
 

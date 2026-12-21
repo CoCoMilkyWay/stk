@@ -1,8 +1,4 @@
-#pragma once
-
-// =============================================================================
-// Oscillator - 经典技术指标 (compute=onClose; Bar 档日 K 后复权 + 日成交额, 日频节点, 状态跨天进 snap)
-// =============================================================================
+// Oscillator — 经典技术指标 (compute=onClose; Bar 档日 K 后复权 + 日成交额, 日频节点, 状态跨天进 snap)
 //   只在有成交日推进 (停牌 / 无成交日不入序列, 输出与上一交易日同); 序列 = 有成交日的后复权 O / H / L / C 与成交额 A (元),
 //   t 为序列下标, C_{t−1} = 上一有成交日收盘. 递推口径同通达信: EMA(x, N) = EMA' + 2 / (N + 1) · (x − EMA'), SMA(x, N, M) = SMA' + M / N · (x − SMA'),
 //   皆以序列首值起算; 量纲随价的指标除以当日收盘 (跨股可比), 摆动类保留 0~100 习惯刻度:
@@ -22,7 +18,7 @@
 //     bull_power = (H − EMA(C, 13)) / C;   bear_power = (L − EMA(C, 13)) / C
 //   各指标所需序列长度 (含 C_{t−1} 的多一日) 不足 → NaN; 分母 0 → NaN.
 //   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
-// =============================================================================
+#pragma once
 
 #include "base/container/Ring.hpp"
 #include "features/schema/Input.hpp"

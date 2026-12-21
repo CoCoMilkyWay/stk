@@ -1,4 +1,4 @@
-// Tab Factors — 见头文件; 内部件见 factors/Common.hpp
+// TabFactors — 内部件见 factors/Common.hpp
 #include "alpha/gui/TabFactors.hpp"
 
 #include "alpha/gui/factors/Common.hpp"

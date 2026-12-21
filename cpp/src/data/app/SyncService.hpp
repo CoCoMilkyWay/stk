@@ -7,7 +7,7 @@
 #include "base/Date.hpp"
 #include "base/thread/Service.hpp"
 #include "data/asset/Info.hpp"
-#include "data/fundamental/Spec.hpp"
+#include "data/fund/Spec.hpp"
 
 #include <array>
 #include <cstddef>
@@ -22,10 +22,10 @@
 namespace data::api::bigquant {
 class Client;
 }
-namespace data::fundamental::audit {
+namespace data::fund::audit {
 class Book;
 struct Unit;
-} // namespace data::fundamental::audit
+} // namespace data::fund::audit
 
 namespace data::app {
 
@@ -35,7 +35,7 @@ enum class SyncOp : std::uint8_t { Sync,
                                    Audit,
                                    Repair };
 
-using Lanes = std::array<bool, fundamental::kLanes>; // [道] 开关 (与 Config::sync 同型)
+using Lanes = std::array<bool, fund::kLanes>; // [道] 开关 (与 Config::sync 同型)
 
 struct SyncRequest {
   std::uint64_t seq = 0;    // 请求代 (DataHub 发), 交接原样带回
@@ -60,7 +60,7 @@ struct LaneStat {
   std::string time;                // 收尾时刻 "MM-DD HH:MM"
 };
 
-// 单表核对统计 (仅 fundamental::audit::audited(spec) 表有效; 分母只计已核月)
+// 单表核对统计 (仅 fund::audit::audited(spec) 表有效; 分母只计已核月)
 struct AuditStat {
   std::int64_t local_days = 0;
   std::int64_t local_rows = 0;
@@ -85,7 +85,7 @@ struct AuditStat {
   }
 };
 
-// 单表完整状态 = 本地分片统计 + 核对统计; SyncState::tables 与 fundamental::kSpecs 等长同序 (O(1) 下标对齐)
+// 单表完整状态 = 本地分片统计 + 核对统计; SyncState::tables 与 fund::kSpecs 等长同序 (O(1) 下标对齐)
 struct TableStat {
   bool present = false;
   std::size_t shards = 0; // Month: 月分片数; Daily: 日文件数; Meta: 1
@@ -116,7 +116,7 @@ struct SyncState {
   base::Ymd date_range_end = 0;
 
   std::vector<TableStat> tables; // 空 = 首轮尚未扫完; 非空则长度 == kSpecs.size()
-  LaneStat lanes[fundamental::kLanes];
+  LaneStat lanes[fund::kLanes];
 };
 
 // 交接件: rebuilt = false (只读 Audit) 时不触发 asset::Info 替换与 L2 重扫
@@ -149,14 +149,14 @@ private:
   // 一相 = 一个 Round 下 plan 本相各道 → 各道并行落盘; 返回本相任务数
   std::size_t pass(const Lanes &on, bool calendar);
   // 各道计划项计入道状态与进度面; 返回总数
-  std::size_t queue(const std::vector<fundamental::Task> (&tasks)[fundamental::kLanes]);
+  std::size_t queue(const std::vector<fund::Task> (&tasks)[fund::kLanes]);
   // 一道的任务落盘 (Sync 各相 / Repair 同一条; 道内 sync_ways 路); 返回是否跑完
-  bool lane(fundamental::Lane l, const std::vector<fundamental::Task> &tasks);
+  bool lane(fund::Lane l, const std::vector<fund::Task> &tasks);
   // 一道的单元远端核对 → 记账本 → 刷新逐表快照 (Audit 各道 / Repair 复核同一条; 道内 audit_ways 路); 返回是否跑完
-  bool audit(fundamental::Lane l, const std::vector<fundamental::audit::Unit> &units, std::string_view tag, const fundamental::Round &r);
-  void quota(api::bigquant::Client &c);                  // 读周配额进 state (本轮首读 = preflight, 记起点)
-  void snap(const fundamental::Round &r, std::size_t n); // 逐表快照 (持账本锁) 进 state (done += n)
-  SyncResult build(std::uint64_t seq, const fundamental::Round &r);
+  bool audit(fund::Lane l, const std::vector<fund::audit::Unit> &units, std::string_view tag, const fund::Round &r);
+  void quota(api::bigquant::Client &c);           // 读周配额进 state (本轮首读 = preflight, 记起点)
+  void snap(const fund::Round &r, std::size_t n); // 逐表快照 (持账本锁) 进 state (done += n)
+  SyncResult build(std::uint64_t seq, const fund::Round &r);
 
   // 持锁改 state 并发布 (done += n)
   template <class F>
@@ -167,7 +167,7 @@ private:
     edit([&](SyncState &s) { s.msg = std::move(m); });
   }
 
-  std::unique_ptr<fundamental::audit::Book> book_; // worker 及其各路共用 (book_mu_ 下读写), 首次 run 载入
+  std::unique_ptr<fund::audit::Book> book_; // worker 及其各路共用 (book_mu_ 下读写), 首次 run 载入
   std::mutex book_mu_;
 };
 

@@ -1,4 +1,4 @@
-// Market 行情页 Lines: 头 / 布局 / 三级缓存 — 见头文件; 主图 / 区间条 = lines/Plot.cpp, 右图例 = lines/Sheet.cpp
+// Market 行情页 Lines: 头 / 布局 / 三级缓存 — 主图 / 区间条 = lines/Plot.cpp, 右图例 = lines/Sheet.cpp
 #include "market/gui/TabLines.hpp"
 #include "disk/Json.hpp"
 

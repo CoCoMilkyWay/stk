@@ -1,4 +1,3 @@
-// Docs — 见头文件
 #include "agent/app/tools/doc/Docs.hpp"
 #include "agent/app/Text.hpp"
 #include "base/os/Sys.hpp" // file_text

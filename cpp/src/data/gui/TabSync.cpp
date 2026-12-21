@@ -1,19 +1,19 @@
-// Tab Sync - 数据源 (BigQuant / Tushare / 巨潮 / 新浪) 状态、同步与远端核对入口
+// TabSync — 数据源 (BigQuant / Tushare / 巨潮 / 新浪) 状态、同步与远端核对入口
 // 数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/<表>/YYYY-MM-DD.parquet (Daily)
 //          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
 // 版式: 上 = 一对同形的卡 同步 ⇄ 核对 (标题 [状态] 注 · 操作行 = 按钮 + 进度条 · 3 × 2 读数), 下 = 表清单.
-// 表清单一道一组 (fundamental::kLaneDefs: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪两路各一组 (A 股 ⇄ 外盘), 组头同形 = 名 [状态] 本轮 @ 时刻 · 说明;
+// 表清单一道一组 (fund::kLaneDefs: BigQuant 日频 / BigQuant 分钟线 / Tushare / 巨潮资讯) + 新浪两路各一组 (A 股 ⇄ 外盘), 组头同形 = 名 [状态] 本轮 @ 时刻 · 说明;
 //   各组的表同一 ID (ImGui 同 ID 的表联动列宽) → 全页列对齐, 表头只在最上一份, 按 定义 / 落盘 / 核对 分组铺底色, 列的读法挂在表头悬停
 //   (各道 = SyncState::lanes: Update 各道并行 / 修复只走该表的道; 新浪当日两路 = 各一份 RouteStatus, 常驻轮询).
-// 静态元描述取自 fundamental::kSpecs, 动态状态取自与 kSpecs 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
+// 静态元描述取自 fund::kSpecs, 动态状态取自与 kSpecs 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "data/gui/TabSync.hpp"
 
 #include "base/Date.hpp"
 #include "base/text/Format.hpp"
 #include "data/app/DataHub.hpp"
 #include "data/app/SyncService.hpp"
-#include "data/fundamental/Spec.hpp"
+#include "data/fund/Spec.hpp"
 #include "disk/Disk.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -82,8 +82,8 @@ struct AuditSum {
 
 AuditSum audit_sum(const app::SyncState &state) {
   AuditSum s;
-  for (std::size_t i = 0; i < fundamental::kSpecs.size(); ++i) {
-    if (!fundamental::audited(fundamental::kSpecs[i]))
+  for (std::size_t i = 0; i < fund::kSpecs.size(); ++i) {
+    if (!fund::audited(fund::kSpecs[i]))
       continue;
     const app::AuditStat &t = state.tables[i].audit;
     s.pend += t.frozen_months - std::min(t.audited_months, t.frozen_months);
@@ -355,18 +355,18 @@ void audit_card(const Ctx &cx, const AuditSum &a, const state::TaskStatus &st) {
 
 // ---- 下: 表清单 ----
 
-const char *fetch_name(const fundamental::Spec &s) {
-  if (s.shape == fundamental::Shape::Daily)
+const char *fetch_name(const fund::Spec &s) {
+  if (s.shape == fund::Shape::Daily)
     return "逐日";
-  const bool month = s.shape == fundamental::Shape::Month;
-  if (s.snap == fundamental::Snap::Day)
+  const bool month = s.shape == fund::Shape::Month;
+  if (s.snap == fund::Snap::Day)
     return month ? "月初" : "快照";
   if (!month)
     return "整刷";
-  if (fundamental::from<fundamental::Cn>(s))
+  if (fund::from<fund::Cn>(s))
     return "翻页";
-  const auto *bq = std::get_if<fundamental::Bq>(&s.src);
-  return bq && bq->prune == fundamental::Prune::Partition ? "分区" : "条件";
+  const auto *bq = std::get_if<fund::Bq>(&s.src);
+  return bq && bq->prune == fund::Prune::Partition ? "分区" : "条件";
 }
 
 // 列: 名 · 读法 (表头悬停; 空 = 不悬停) · 组 (0 定义 / 1 落盘 / 2 核对 / 3 说明; 落盘与核对铺表头底色)
@@ -422,10 +422,10 @@ struct RowMeta {
   bool meta_single = false;
 };
 
-RowMeta meta_of(const fundamental::Spec &spec) {
+RowMeta meta_of(const fund::Spec &spec) {
   char ready[16];
   std::snprintf(ready, sizeof(ready), "%02d:00", spec.avail_hour);
-  return {spec.name, spec.vd, fetch_name(spec), ready, spec.desc, spec.shape == fundamental::Shape::Meta};
+  return {spec.name, spec.vd, fetch_name(spec), ready, spec.desc, spec.shape == fund::Shape::Meta};
 }
 
 void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx) {
@@ -549,7 +549,7 @@ void group_head(const char *name, float x, const state::TaskStatus &st, const st
   ImGui::TextDisabled("%s", note);
 }
 
-void lane_group(const app::SyncState &state, fundamental::Lane l, float x) {
+void lane_group(const app::SyncState &state, fund::Lane l, float x) {
   const app::LaneStat &s = state.lanes[l];
   using K = state::TaskStatus::Kind;
   state::TaskStatus st;
@@ -572,7 +572,7 @@ void lane_group(const app::SyncState &state, fundamental::Lane l, float x) {
   std::string round;
   if (s.run != app::LaneRun::Idle)
     round = s.total == 0 ? "已到水位" : base::strf("%zu / %zu · %s 行", s.done, s.total, base::count(static_cast<double>(s.rows)).c_str());
-  group_head(fundamental::kLaneDefs[l].name, x, st, round, s.time, fundamental::kLaneDefs[l].desc);
+  group_head(fund::kLaneDefs[l].name, x, st, round, s.time, fund::kLaneDefs[l].desc);
 }
 
 // 当日一路的定义 (A 股 ⇄ 外盘, 下标 = market::quote::RouteId): 组名 / 表行名 / K 补根的说法 / 表行说明 / 快照节拍 [s] (盘中 / 盘外未收完) + 节拍的余话
@@ -622,7 +622,7 @@ void route_group(const RouteDef &d, const market::quote::RouteStatus *q, float x
 // 组头 [状态] 的起点: 竖条 + 各组名最宽 + 1 字
 float group_x() {
   float w = 0.0f;
-  for (const fundamental::LaneDef &d : fundamental::kLaneDefs)
+  for (const fund::LaneDef &d : fund::kLaneDefs)
     w = std::max(w, ImGui::CalcTextSize(d.name).x);
   for (const RouteDef &d : kRouteDefs)
     w = std::max(w, ImGui::CalcTextSize(d.group).x);
@@ -671,7 +671,7 @@ void render_tab_sync(
             sync_service.done.load(std::memory_order_relaxed),
             sync_service.total.load(std::memory_order_relaxed),
         },
-        state.tables.size() == fundamental::kSpecs.size(),
+        state.tables.size() == fund::kSpecs.size(),
         !sm.can_sync(),
         !sm.can_audit(),
         act,
@@ -701,7 +701,7 @@ void render_tab_sync(
     if (fit)
       --ui.fit_frames;
 
-    const std::size_t listed = fundamental::kSpecs.size();
+    const std::size_t listed = fund::kSpecs.size();
     std::size_t present = 0;
     std::uint64_t total_bytes = 0;
     if (cx.scanned) {
@@ -726,17 +726,17 @@ void render_tab_sync(
     const auto writing = [&](const std::string &name) {
       return std::ranges::any_of(state.lanes, [&](const app::LaneStat &l) { return l.run == app::LaneRun::Syncing && std::ranges::find(l.cur, name) != l.cur.end(); });
     };
-    for (std::size_t k = 0; k < fundamental::kLanes; ++k) {
-      const fundamental::Lane l = fundamental::Lane(k);
+    for (std::size_t k = 0; k < fund::kLanes; ++k) {
+      const fund::Lane l = fund::Lane(k);
       lane_group(state, l, gx);
       if (!begin_table(fit))
         continue;
-      for (std::size_t i = 0; i < fundamental::kSpecs.size(); ++i) {
-        const fundamental::Spec &spec = fundamental::kSpecs[i];
-        if (fundamental::lane_of(spec) != l)
+      for (std::size_t i = 0; i < fund::kSpecs.size(); ++i) {
+        const fund::Spec &spec = fund::kSpecs[i];
+        if (fund::lane_of(spec) != l)
           continue;
         const app::TableStat *st = cx.scanned ? &state.tables[i] : nullptr;
-        table_row(meta_of(spec), st, writing(spec.name), st && fundamental::audited(spec) ? &st->audit : nullptr, cx);
+        table_row(meta_of(spec), st, writing(spec.name), st && fund::audited(spec) ? &st->audit : nullptr, cx);
       }
       ImGui::EndTable();
     }

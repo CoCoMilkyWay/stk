@@ -1,6 +1,6 @@
 #pragma once
 #include "base/Date.hpp"
-#include "data/fundamental/Spec.hpp"
+#include "data/fund/Spec.hpp"
 #include "rule/Fee.hpp"
 
 #include <array>
@@ -23,12 +23,15 @@ struct Config {
   std::string csv_market_trade = "逐笔成交.csv";
   std::string csv_market_order = "逐笔委托.csv";
 
-  // 联网同步开关 [道] (fundamental::kLaneDefs; 各道独立, 全关 = 只本地构建 asset::Info, 零网络): 本地 parquet 照常消费
-  std::array<bool, data::fundamental::kLanes> sync = [] {
-    std::array<bool, data::fundamental::kLanes> on;
+  // 联网同步开关 [道] (fund::kLaneDefs; 各道独立, 全关 = 只本地构建 asset::Info, 零网络): 本地 parquet 照常消费
+  std::array<bool, data::fund::kLanes> sync = [] {
+    std::array<bool, data::fund::kLanes> on;
     on.fill(true);
     return on;
   }();
+
+  // 提取代理 (快代理, market/quote/route/IpPool.hpp): 开 = 直连判坏后提 IP (耗余量); 关 = 不碰快代理 API, 只直连 (盘上未到期的 IP 照用)
+  bool proxy = false;
 
   // 交易费率 (rule/Fee.hpp; 全仓唯一一份: 因子换手成本 / 组合净线 / CTA / 实盘调仓试算 / 账户日内回推同用):
   //   佣金双边 + 过户费双边 + 印花税卖出单边 (标签是毛收益不含费)

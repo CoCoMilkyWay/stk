@@ -3,7 +3,7 @@
 
 namespace live::gui::detail {
 
-// ---------- 仓位总览 ----------
+// ---- 仓位总览 ----
 
 // 一块的头 (池 / 策略 / 未分配): 整行可点 (选中由块的白边表示; row = 块里的一行, 选中即自描白边), 名在左、占比段在右; 返回是否悬停
 bool box_head(app::LiveHub &hub, TabBoardState &st, K kind, const std::string &id, const std::string &name, const ImVec4 &col, std::span<const Seg> segs, bool row = false) {

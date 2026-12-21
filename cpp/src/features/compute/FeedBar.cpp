@@ -3,8 +3,8 @@
 #include "features/compute/Pipeline.hpp"
 
 #include "data/asset/Info.hpp"
-#include "data/fundamental/Axis.hpp"
-#include "data/fundamental/Scan.hpp"
+#include "data/fund/Axis.hpp"
+#include "data/fund/Scan.hpp"
 #include "features/bar/Bar1mDay.hpp"
 #include "features/bar/Core.hpp"
 
@@ -28,7 +28,7 @@ struct TierFeed<bar::Tier> {
   static constexpr const char *kUnit = "bar";
   static constexpr size_t kGroup = bar::Core::kGroup;
 
-  // 源日历: 交易日 [fundamental::kSyncStart, min(asset_info.bar1m_end, asset_info.pit_end)] —— 分钟线与基本面 (行 D 所需的
+  // 源日历: 交易日 [fund::kSyncStart, min(asset_info.bar1m_end, asset_info.pit_end)] —— 分钟线与基本面 (行 D 所需的
   //   D 盘后 / D+1 盘前表, 见 fund::last_day) 都齐的日才进库
   static std::vector<base::Ymd> src_dates(const SourceCtx &src) {
     const std::vector<data::asset::CalendarDay> &days = src.asset_info.days;
@@ -36,16 +36,16 @@ struct TierFeed<bar::Tier> {
     const base::Ymd end = std::min(src.asset_info.bar1m_end, src.asset_info.pit_end);
     std::vector<base::Ymd> dates;
     for (const data::asset::CalendarDay &day : days)
-      if (day.trading && day.date >= data::fundamental::kSyncStart && day.date <= end)
+      if (day.trading && day.date >= data::fund::kSyncStart && day.date <= end)
         dates.push_back(day.date);
     return dates;
   }
 
-  const data::fundamental::PoolAxis &axis;
+  const data::fund::PoolAxis &axis;
   const pool::Panel &members;
   std::span<const base::Ymd> dates;
-  const data::fundamental::Catalog catalog;
-  data::fundamental::Ids ids;                        // A 轴码表 (id = sub; 子池 = 子集, 不查漏收); 构造后只读, 多预取核并发 find
+  const data::fund::Catalog catalog;
+  data::fund::Ids ids;                               // A 轴码表 (id = sub; 子池 = 子集, 不查漏收); 构造后只读, 多预取核并发 find
   const store::Ring *store = nullptr;                // bind 后: 日 → 源格号
   std::vector<std::unique_ptr<bar::Bar1mDay>> cells; // [源格数 F] 当日分片 (预取线程建 / 写, TS 经 pf_close / pf_ready 的 release/acquire 读)
 
@@ -53,9 +53,9 @@ struct TierFeed<bar::Tier> {
 
   explicit TierFeed(const PipelineArgs &args)
       : axis(args.libs[TierId::Bar].axis), members(args.members), dates(args.dates),
-        ids(args.libs[TierId::Bar].pool() == kAllPool ? data::fundamental::Ids::Cover::Full : data::fundamental::Ids::Cover::Part) {
+        ids(args.libs[TierId::Bar].pool() == kAllPool ? data::fund::Ids::Cover::Full : data::fund::Ids::Cover::Part) {
     for (size_t sub = 0; sub < axis.size(); ++sub)
-      ids.add(data::fundamental::asset_axis().code(axis.global(sub)));
+      ids.add(data::fund::asset_axis().code(axis.global(sub)));
     assert(std::ranges::all_of(dates, [this](base::Ymd d) { return catalog.find("bar1m", d) != nullptr; }) &&
            "bar1m: 日期轴内缺日 (同步漏日)");
   }
@@ -69,7 +69,7 @@ struct TierFeed<bar::Tier> {
 
   // 解码暂存 (整张分片表) 每预取线程一份, 不随源格: 源格只留稠密分钟 K
   size_t prefetch(size_t d) {
-    thread_local data::fundamental::Scratch scratch;
+    thread_local data::fund::Scratch scratch;
     std::unique_ptr<bar::Bar1mDay> &c = cells[store->feed_cell(d)];
     if (!c)
       c = std::make_unique<bar::Bar1mDay>();

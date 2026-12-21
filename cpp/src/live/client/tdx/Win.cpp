@@ -87,7 +87,7 @@ void attach() {
   shim::cmd("detours");
 }
 
-// ---------- 窗口 ----------
+// ---- 窗口 ----
 
 std::vector<Node> enum_(const Hwnd &target) { return nodes_of(target.empty() ? shim::cmd("enum") : shim::cmd("enum", target)); }
 
@@ -117,7 +117,7 @@ long disables(const Hwnd &h) { return shim::cmd("disables", h).at(0).at("n").get
 
 int64_t treegen() { return shim::cmd("treegen").at(0).at("gen").get<int64_t>(); }
 
-// ---------- 绘制与控件 ----------
+// ---- 绘制与控件 ----
 
 std::vector<Layer> gdidump(const Hwnd &target) {
   const std::vector<json> r = target.empty() ? shim::cmd_wait(10, "gdidump") : shim::cmd_wait(10, "gdidump", target);
@@ -148,7 +148,7 @@ bool pages(const Hwnd &h, const std::function<bool(const Layer &)> &fn) {
   }
 }
 
-// ---------- 消息与输入 ----------
+// ---- 消息与输入 ----
 
 void post(const Hwnd &h, unsigned msg, long wp, const std::string &lp) {
   need(shim::cmd("post", h, msg, wp, lp).at(0).at("ret").get<long>() != 0, "PostMessage %s %#x 失败", h.c_str(), msg);
@@ -174,7 +174,7 @@ void key(unsigned vk) { shim::cmd("key", vk); }
 
 void ch(unsigned cp) { shim::cmd("char", cp); }
 
-// ---------- 对话框控件 ----------
+// ---- 对话框控件 ----
 
 std::map<std::string, Hwnd> ctls(const Hwnd &h, const std::vector<std::pair<std::string, long>> &ids) {
   std::vector<Node> kids;
@@ -241,7 +241,7 @@ void click_text(const std::string &cls, const std::string &ttl, const std::strin
   clickat(h.n->hwnd, h.n->rect[0] + h.ox + x, h.n->rect[1] + h.oy + y);
 }
 
-// ---------- 文字 ----------
+// ---- 文字 ----
 
 std::string bare(const std::string &s) {
   std::string out;

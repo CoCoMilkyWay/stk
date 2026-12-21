@@ -1,4 +1,3 @@
-// Layers — 见头文件
 #include "alpha/gui/Layers.hpp"
 #include "kit/chart/DayAxis.hpp" // kit::DayAxis (日轴刻度); 经 Chart.hpp: kit::ThinPlot
 

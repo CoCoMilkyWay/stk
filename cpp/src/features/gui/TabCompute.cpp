@@ -1,8 +1,7 @@
-// Tab Compute Implementation
 #include "features/gui/TabCompute.hpp"
 #include "base/os/Affinity.hpp"
 #include "base/text/Format.hpp"
-#include "data/fundamental/Spec.hpp"
+#include "data/fund/Spec.hpp"
 #include "disk/Disk.hpp" // 因子列: output/alpha/weights/<池>/ 下的权重文件
 #include "features/app/ComputeService.hpp"
 #include "features/compute/Layout.hpp" // compute::Layout
@@ -297,7 +296,7 @@ void render_libraries(features::app::ComputeState &state, state::SharedData &dat
             "• 池列左键 / 中键拖动 = 调池表序 (all 钉首; 写 pools.json 即进程内重启, 各页按新序)\n"
             "\n"
             "• Beta 页 = all.bar (全市场根库: Style 调优与 Market 的源); Alpha 页 = all.lob + 子池各档 (因子的张量库)",
-            base::dash(data::fundamental::kSyncStart).c_str(), base::dash(cfg.start_date).c_str());
+            base::dash(data::fund::kSyncStart).c_str(), base::dash(cfg.start_date).c_str());
 
   const auto shown = [&](features::PoolId p) {
     const features::store::PoolDef &d = features::store::pool_def(p);
@@ -488,9 +487,9 @@ void render_tab_compute(features::app::FeaturesHub &hub, state::SharedData &data
   if (kit::fold("库表###Libraries", ImGuiTreeNodeFlags_DefaultOpen))
     render_libraries(state, data, is_running, side);
 
-  // ========================================================================
+  // ==========================================================================
   // 张量布局 (说明, 默认折叠)
-  // ========================================================================
+  // ==========================================================================
   if (kit::fold("张量布局###Architecture")) {
     ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kSub);                    // 灰字
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kit::kThinFont); // 小一号
@@ -747,9 +746,9 @@ void render_tab_compute(features::app::FeaturesHub &hub, state::SharedData &data
     ImGui::EndPopup();
   }
 
-  // ========================================================================
+  // ==========================================================================
   // Popup Display (based on state machine)
-  // ========================================================================
+  // ==========================================================================
   const bool should_show_popup = (state.ui_state == features::app::ComputeUIState::ShowingPopup ||
                                   state.ui_state == features::app::ComputeUIState::WaitingStart ||
                                   state.ui_state == features::app::ComputeUIState::Computing);

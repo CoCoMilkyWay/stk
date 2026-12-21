@@ -1,4 +1,4 @@
-// ArchiveService - 归档核查 / 修复 (顺序逐个, 单盘). 请求两种 (ArchiveOp), 同一 worker 串行:
+// ArchiveService — 归档核查 / 修复 (顺序逐个, 单盘). 请求两种 (ArchiveOp), 同一 worker 串行:
 //   Check  : 核查 (data/archive/Check.hpp), 进度阶段 Scanning
 //   Repair : 修复请求里那份核查的可修项 (data/archive/Repair.hpp, 暂存 output/run/data/repair/), 进度阶段 Running; 修完即 Check
 // 不可取消 (unrar / rar 逐个跑完). 每轮收尾 handoff.post 核查结论, Encode 页帧首收

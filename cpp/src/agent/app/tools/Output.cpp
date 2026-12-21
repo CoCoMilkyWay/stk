@@ -1,4 +1,3 @@
-// Output — 见头文件
 #include "agent/app/tools/Output.hpp"
 #include "agent/app/Text.hpp"
 #include "agent/app/mind/Prompt.hpp"

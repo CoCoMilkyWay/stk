@@ -7,7 +7,7 @@
 #include "agent/app/tools/All.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/gui/TabMine.hpp"
-#include "agent/gui/Tabs.hpp"
+#include "agent/gui/TaskAgent.hpp"
 #include "base/text/Format.hpp"
 #include "kit/table/Sheet.hpp" // sheet_sort / sheet_order: 候选表的表头排序
 #include "kit/widget/Kit.hpp"
