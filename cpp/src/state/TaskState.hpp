@@ -63,7 +63,7 @@ struct TaskStatus {
   };
   Kind kind = Kind::None;
   std::string text;
-  bool quiet = false; // 进行中但不弹进度气泡 (随交互的短读, 如选中标的时行情读价格库)
+  bool quiet = false; // 进行中但不弹进度气泡 (随交互的短读, 如选中标的时行情读价格库; 后台例行的一拍, 如实盘因子逐拍打分 / 券商定时刷新)
 };
 
 // 后台进度 (base/Progress.hpp) → 状态标签: phase_kind 阶段的档 (Idle / Cancelled 灰 / 忙 紫 / Done 绿); progress_status 行标签 = 阶段名 (忙时有 verb 则换成 verb) + 忙且有总量时百分比; Idle 无标签; 带业务结论的 Done (broken / failed) 由调用方先判

@@ -18,6 +18,7 @@
 #include "base/Service.hpp"
 #include "features/bar/Bar1mDay.hpp"
 
+#include <atomic>
 #include <future>
 #include <map>
 #include <memory>
@@ -67,6 +68,7 @@ public:
   static constexpr const char *kName = "LiveFactors";
   LiveFactorService();
   ~LiveFactorService();
+  bool building() const { return build_.load(std::memory_order_relaxed); } // 本拍在建 (日内特征库 / 实盘因子); 否则 = 例行的一拍 (推进 + 打分)
 
 private:
   static constexpr base::Phase kStart = base::Phase::Running;
@@ -90,6 +92,7 @@ private:
   std::shared_future<std::shared_ptr<const features::fund::Panel>> fund_of(const features::store::Lib &lib);
 
   base::exec::ForkJoin ex_{base::exec::hw()};
+  std::atomic<bool> build_{false};
   base::Ymd date_ = 0;
   uint64_t data_ = 0;
   std::string checks_;                                                                          // 本行情日各池的对拍报告 (output/run/live/check/<日>.md, 整份重写)

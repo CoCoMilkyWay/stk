@@ -46,7 +46,7 @@ void draw_status(const state::TaskStatus &s) {
 //   跑完: 好 / 灰 / 无标签 = 绿「done」停 kToastLinger 秒后淡出, 提醒 / 出错 = 黄 / 红常留到点 ×; 点气泡 = 跳到该页 (跑完的随之收起).
 //   自下往上叠, 至多 kToastMax 枚, 余者合一枚「还有 n 项」; 一段在跑持续满 kToastDelay 秒才弹 (一闪而过的不弹; 开机与平时同一规矩),
 //     一段只弹一次 (点 × 收起后不再弹, 停了再跑才算新的一段); 灰的后台常态不算在跑;
-//   状态标了 quiet 的 (随交互的短读) 不弹
+//   状态标了 quiet 的 (随交互的短读 / 后台例行的一拍) 不弹, 也不唤回跑完的气泡
 constexpr double kToastDelay = 1.5, kToastLinger = 2.0, kToastFade = 0.5;
 constexpr size_t kToastMax = 4;
 struct Toast {
@@ -89,9 +89,10 @@ void update_toasts(const state::SharedData &data, const TaskTree &tree) {
     const std::pair<int, int> k{i, j};
     const auto x = std::ranges::find_if(g.list, [&](const Toast &y) { return y.task == i && y.tab == j; });
     if (s.kind == state::TaskStatus::Kind::Busy) {
-      if (x != g.list.end())
-        x->st = s, x->done = -1;
-      else if (!s.quiet && now - g.since.try_emplace(k, now).first->second >= kToastDelay && g.spell.insert(k).second)
+      if (x != g.list.end()) {
+        if (x->done < 0 || !s.quiet)
+          x->st = s, x->done = -1;
+      } else if (!s.quiet && now - g.since.try_emplace(k, now).first->second >= kToastDelay && g.spell.insert(k).second)
         g.list.push_back({i, j, toast_title(tree.tasks[static_cast<size_t>(i)], j), s});
       return;
     }

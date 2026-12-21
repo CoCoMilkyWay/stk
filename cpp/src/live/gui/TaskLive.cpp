@@ -74,21 +74,27 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
       state->hub->factors(data.feature, *state->quote, data.asset.generation);
   };
 
-  handle.status = [state](const state::SharedData &, [[maybe_unused]] int idx) -> state::TaskStatus {
+  // 页状态: Client 只报连接; Board 另报实盘因子 / 事务 / 刷新. 例行的 (实盘因子逐拍打分 / 刷新) 标 quiet 不弹气泡, 只有在建 / 事务弹
+  handle.status = [state](const state::SharedData &, int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < kTabCount);
     const app::LiveHub &h = *state->hub;
-    if (const base::Progress *f = h.factors_progress(); f && f->busy()) // 实盘因子 (不等券商): 建日内特征库 / 打分
-      return state::progress_status(*f, "scoring");
+    if (const app::LiveFactorService *f = h.factor_service(); idx == kTabBoard && f && f->busy()) { // 实盘因子 (不等券商): 建日内特征库 / 打分
+      state::TaskStatus s = state::progress_status(*f, f->building() ? "building" : "scoring");
+      s.quiet = !f->building();
+      return s;
+    }
     if (!h.connected())
       return {};
     const live::Refresh &g = h.refresh();
     const auto &t = h.task();
     if (!g.down.empty())
       return {state::TaskStatus::Kind::Error, "down"};
+    if (idx == kTabClient)
+      return {state::TaskStatus::Kind::Muted, "live"};
     if (h.busy())
       return {state::TaskStatus::Kind::Busy, "running"};
     if (!g.at.segs.empty())
-      return {state::TaskStatus::Kind::Busy, "refreshing"};
+      return {state::TaskStatus::Kind::Busy, "refreshing", true};
     if (!g.err.empty())
       return {state::TaskStatus::Kind::Error, "refresh failed"};
     if (t && t->st == app::JobSt::Err)

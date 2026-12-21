@@ -90,6 +90,7 @@ LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, const 
       features::intraday::status::put(*l, {.why = p.why});
     return p;
   }
+  build_.store(true, std::memory_order_relaxed);
   const features::store::Lib lib = features::store::load_lib(features::lib_id(features::store::pool_id(name), features::TierId::Bar));
   auto fund = fund_of(lib); // 先起建: 与上游的日内特征库重叠
   const std::optional<features::store::LibParent> up = features::store::lib_parent(lib.id);
@@ -123,6 +124,7 @@ size_t LiveFactorService::feed(Pool &p, const market::quote::Today &live) {
 bool LiveFactorService::run(LiveFactorRequest &req) {
   const market::quote::Today &live = *req.live;
   assert(live.date != 0 && live.prev != 0 && req.feature);
+  build_.store(false, std::memory_order_relaxed);
   if (live.date != date_) {
     ports_.clear(), pools_.clear(), checks_.clear(), funds_.clear();
     features::intraday::status::clear();
@@ -171,8 +173,10 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
   for (auto &[p, items] : used) {
     std::ranges::sort(items);
     items.erase(std::ranges::unique(items).begin(), items.end());
-    if (!p->factors || items != p->factors->items())
+    if (!p->factors || items != p->factors->items()) {
+      build_.store(true, std::memory_order_relaxed);
       p->factors = std::make_unique<alpha::engine::LivePool>(*req.feature, *p->bar, std::move(items));
+    }
     const size_t holes = feed(*p, live);
     ranks[p] = p->factors->eval(ex_, holes);
   }

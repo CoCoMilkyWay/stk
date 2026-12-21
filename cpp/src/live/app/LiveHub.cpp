@@ -1150,7 +1150,7 @@ void LiveHub::release(const Focus &f) {
   });
 }
 
-const base::Progress *LiveHub::factors_progress() const { return factors_.get(); }
+const LiveFactorService *LiveHub::factor_service() const { return factors_.get(); }
 
 bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy(); }
 
