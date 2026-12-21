@@ -1,9 +1,9 @@
 #include "alpha/cost/Sample.hpp"
 #include "base/Exec.hpp"
 #include "base/Hash.hpp"
-#include "base/Snap.hpp"
 #include "data/fundamental/Axis.hpp"
-#include "disk/Disk.hpp"
+#include "data/orders/Day.hpp"
+#include "disk/Snap.hpp"
 #include "features/lob/book/Replay.hpp"
 #include "rule/AClock.hpp"
 #include "rule/Sweep.hpp"
@@ -32,15 +32,21 @@ using Lane = Sampler::Lane;
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
-// 缓存件的头: 记录布局 (字节数 / 金额网格) 变了即判废
+// 缓存件的头: 源 (该日 orders 日文件的长度 + 写时刻: 重编 / 补编过即变, 资产下标随之) / 记录布局 (字节数 / 金额网格) 变了即过期
 struct Head {
+  uint64_t src = 0;
   uint32_t magic = 0x504D5343; // 'C','S','M','P' 小端
   uint32_t rec = sizeof(Rec), amounts = kAmounts;
   int32_t wan[kAmounts] = {};
   bool operator==(const Head &) const = default;
 };
-Head head() {
+Head head(base::Ymd d) {
+  const std::filesystem::path p = data::orders::orders_day_path(d);
+  std::error_code ec;
+  const uintmax_t bytes = std::filesystem::file_size(p, ec);
+  const std::filesystem::file_time_type at = std::filesystem::last_write_time(p, ec);
   Head h;
+  h.src = base::hash::fnv_u64(base::hash::fnv_u64(base::hash::kFnv, bytes), static_cast<uint64_t>(at.time_since_epoch().count()));
   std::copy(std::begin(kWan), std::end(kWan), h.wan);
   return h;
 }
@@ -111,10 +117,11 @@ Sampler::Sampler() = default;
 Sampler::~Sampler() = default;
 
 std::vector<Rec> Sampler::day(base::Ymd d) {
-  const std::filesystem::path file = disk::path(disk::RunCostSample, {.date = d});
+  const Head h = head(d);
   std::vector<Rec> recs;
-  if (base::snap::read_file(file, head(), [&](auto &ar) { base::snap::items(ar, recs); }))
+  if (disk::load_snap(disk::RunCostSample, {.date = d}, h, [&](auto &ar) { base::snap::items(ar, recs); }))
     return recs;
+  recs.clear(); // 坏件可能已读进一半
   data::orders::DayReader idx(d);
   std::vector<data::orders::FrameRef> pick;
   for (const data::orders::FrameRef &r : idx.index().refs)
@@ -144,7 +151,7 @@ std::vector<Rec> Sampler::day(base::Ymd d) {
     o.clear();
   }
   std::sort(recs.begin(), recs.end(), [](const Rec &x, const Rec &y) { return x.asset != y.asset ? x.asset < y.asset : x.clock < y.clock; });
-  base::snap::write_file(file, head(), [&](auto &ar) { base::snap::items(ar, recs); });
+  disk::save_snap(disk::RunCostSample, {.date = d}, h, [&](auto &ar) { base::snap::items(ar, recs); });
   return recs;
 }
 

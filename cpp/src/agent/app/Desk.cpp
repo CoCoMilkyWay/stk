@@ -622,7 +622,10 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
     return {.is = Adopt::Missed, .why = std::move(why), .r = r};
   if (!copy)
     return {.is = Adopt::Passed, .r = r};
-  disk::write(formal.file, formal.of(r->file), disk::read(impl_->dir.file, impl_->dir.of(r->file))); // 基进全局, 权重进本作用域的池
+  const std::optional<std::string> text = disk::hand(impl_->dir.file, impl_->dir.of(r->file));
+  if (!text)
+    return {.why = "候选 `" + name + "` 的文件已不在"};
+  disk::write(formal.file, formal.of(r->file), *text); // 基进全局, 权重进本作用域的池
   if (const disk::Key k = impl_->dir.of(r->file); disk::exists(impl_->dir.weight, k))
     disk::write(formal.weight, formal.of(r->file), disk::read(impl_->dir.weight, k));
   impl_->rescan_library();

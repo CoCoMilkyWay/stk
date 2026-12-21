@@ -1,8 +1,7 @@
 #include "market/quote/Foreign.hpp"
 
 #include "base/Hash.hpp"
-#include "base/Snap.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Snap.hpp"
 #include "market/quote/Segment.hpp" // 全史的盘上段 (与价格库个股 / 篮子两类同一套)
 
 #include <algorithm>
@@ -437,7 +436,7 @@ void body_io(Ar &ar, B &b) {
   ar(b.origin), ar(b.fixed), ar(b.days), ar(b.sealed), ar(b.fp), ar(b.close);
 }
 void save_head(const Store &s) {
-  base::snap::write_file(disk::path(disk::RunForeignHead), StoreHead{.table = table_print()}, [&](auto &ar) { body_io(ar, s.b); });
+  disk::save_snap(disk::RunForeignHead, {}, StoreHead{.table = table_print()}, [&](auto &ar) { body_io(ar, s.b); });
 }
 // 清空: 盘上件全删, 从 origin 起
 void wipe(Store &s, base::Ymd origin) {
@@ -446,14 +445,15 @@ void wipe(Store &s, base::Ymd origin) {
   s.b = {};
   s.b.origin = origin;
 }
-// 盘上的头 + 所述的段 → s (头外的段删); 没有 / 头对不上 / 段有缺 → false
+// 盘上的头 + 所述的段 → s (头外的段删); 没有 / 头对不上 / 段有缺 → false (s.b 可能已半改: 调用方 wipe); 头或段坏 → 整个单元已删
 bool load(Store &s) {
   s.parts.clear();
-  if (!base::snap::read_file(disk::path(disk::RunForeignHead), StoreHead{.table = table_print()}, [&](auto &ar) { body_io(ar, s.b); }))
+  if (!disk::load_snap(disk::RunForeignHead, {}, StoreHead{.table = table_print()}, [&](auto &ar) {
+        body_io(ar, s.b);
+        disk::need(s.b.sealed * kB <= s.b.days, "外盘头: 封块数越界");
+      }))
     return false;
   const size_t D = s.b.days, B = s.b.sealed * kB;
-  if (B > D)
-    return false;
   std::set<base::Ymd> blocks, singles;
   for (size_t i = 0; i < B; i += kB)
     blocks.insert(day_at(s, i));
@@ -466,8 +466,11 @@ bool load(Store &s) {
     if (!singles.contains(k.date))
       disk::remove(disk::RunForeignDay, k);
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
-    if (!segment::Seg::whole(seg_path(i < B, day_at(s, i)), i < B ? kB : 1, kShape))
+    if (!segment::Seg::whole(seg_path(i < B, day_at(s, i)), i < B ? kB : 1, kShape)) { // 缺 = 当缺; 在而不完整 = 坏件 (删整个单元)
+      if (std::filesystem::exists(seg_path(i < B, day_at(s, i))))
+        disk::bad(i < B ? disk::RunForeignBlock : disk::RunForeignDay, {.date = day_at(s, i)}, "段不完整");
       return false;
+    }
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
     s.parts.push_back({i, std::make_shared<const segment::Seg>(seg_path(i < B, day_at(s, i)), kShape)});
   return true;

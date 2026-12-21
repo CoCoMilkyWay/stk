@@ -7,15 +7,15 @@
 //   输入 Inputs 两组同形 (行情 / 两融条款: 原料 → 派生) + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
 //     改一样即整份换
 //   资金 Fund: 策略 = 组合 (output/alpha/portfolios, Board 加 / 移), 因子 = 其条目 (进 / 出线 = 条目的缓冲本 m / n, Portfolio 页加入时定), 池 = 条目所在的池;
-//     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/Attrib.hpp) 每帧按快照现价重算池占比; 策略份额落 ui.json,
-//     池的账 / 理论持股 / 上次调仓 / 锁仓落 output/live/attrib.json: 新快照齐了即对账 (卖出价 = 当日成交均价 › 快照现价 › 行情现价, 都没有即不对)
+//     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/Attrib.hpp) 每帧按快照现价重算池占比;
+//     策略与份额 / 池的账 / 理论持股 / 上次调仓 / 锁仓同落 output/live/attrib.json (一件, 同存同删): 新快照齐了即对账 (卖出价 = 当日成交均价 › 快照现价 › 行情现价, 都没有即不对)
 //     (不齐即不对、不调仓; 一次要清掉多只的全部归属即停下等页面确认, 其间不调仓; 锁仓里已不在持仓的随之清掉);
 //     自动归属 / 解除归属由页面点 (按选中的范围; 只此一种算法, 没有逐只的手动处理), 池现金与池外现金页面上划拨,
 //     执行调仓按成交回写 (各池跟上本池理论: 持有 / 现金随成交变; 买单没成的余量记为因子的 due, 迟到的成交由对账补给它们, 隔日作废);
 //     试算里各池只花自己的钱 (live/Rebal.hpp); 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上); 池不再有策略即其账作废 (回池外);
 //     池成分 / 策略 / 锁仓一变即重对当前快照 (池外未分配进池随之)
 //   锁仓 (页面每行的小锁): 整只退出归属、调仓不动 (出各池的持有与理论持股, 池资金随之少了这份市值); 解锁即回池外未分配 (在某池成分里即随对账进池)
-//   实盘因子: 有策略 (ui.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
+//   实盘因子: 有策略 (attrib.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(因子), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
 //     按 (打分, 资金) 变了才重算 (base::Stage; alpha::engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
 //   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Today::watch) 换了才取用;
@@ -296,16 +296,10 @@ struct PlanView {
   bool ready() const { return plan.has_value(); }
 };
 
-// ui.json (人定, disk/Json.hpp; 成员清单在 LiveHub.cpp): 隐私 · 单票上限 · 策略 (加入序) [{名, 占池份额 e}]
+// ui.json (界面态, disk/Json.hpp; 成员清单在 LiveHub.cpp): 隐私 · 单票上限; 策略与份额随资金落 attrib.json
 struct UiFile {
-  struct Strat {
-    std::string name;
-    double e = 0.0;
-    bool operator==(const Strat &) const = default;
-  };
   bool priv = false;
   double cap = 0.0;
-  std::vector<Strat> strats;
   bool operator==(const UiFile &) const = default;
 };
 
@@ -415,7 +409,7 @@ private:
   base::Sent<LiveFactorRequest> factor_sent_;
   base::Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_;                                // 策略 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
   std::shared_ptr<const LiveFactorResult> factor_out_;                                                 // 末份打分 (空 = 未到)
-  std::vector<std::string> strats_;                                                                    // 策略 (加入序)
+  std::vector<std::string> strats_;                                                                    // 策略 (读回 = 资金序, 新加的接末尾)
   base::Stage<PtrPair, std::vector<const alpha::engine::LiveScore *>> factor_;                         // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
   base::Stage<std::pair<std::vector<std::string>, uint64_t>, std::map<std::string, FactorInfo>> info_; // (各因子的条目与缓冲本, 数据代) → 因子键 → 文件里的
   std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                                        // 看过的快照 / 待确认的清掉据的那份

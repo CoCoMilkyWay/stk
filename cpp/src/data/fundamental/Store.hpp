@@ -53,7 +53,7 @@ struct Now {
 };
 Now now();
 
-// 盘上一个分片 (节点 + 键: 读不回时按布局表处置, disk::FundShard / FundDay / FundMetaShard = Halt)
+// 盘上一个分片 (节点 + 键: 读不回时按布局表处置, disk::FundShard / FundDay / FundMetaShard = Cache: 删, 下轮同步当缺重拉)
 struct Shard {
   Ymd at = 0; // 0 = _meta, YYYYMM00 = Month, YYYYMMDD = Daily
   disk::Node node = disk::Root;
@@ -79,7 +79,7 @@ private:
   std::map<std::string, std::vector<Shard>, std::less<>> by_name_;
 };
 
-// all_trading_days 的 CN 交易日 (≤ today, 升序) —— D 轴唯一来源; 无 CN 行 → assert
+// all_trading_days 的 CN 交易日 (≤ today, 升序) —— D 轴唯一来源; 读得回却无 CN 行 → assert; 分片全读不回 (已删) → 空
 std::vector<Ymd> calendar(const Catalog &cat, Ymd today);
 
 // 一轮的本地视图: 清单 + 时刻 + 日历, 同一时刻各取一次
@@ -116,17 +116,18 @@ std::vector<Slot> slots(const Spec &s, const Round &r);
 // slots 中 Frozen 的 Month / Daily 槽 (at 升序; Meta → assert) —— audit 与本地清点的唯一来源
 std::vector<Slot> frozen(const Spec &s, const Round &r);
 
-// 水位 = 分片内 max(vd); 0 行 / 全 null → 0. 只读 footer 列统计 (vd 空 → assert)
+// 水位 = 分片内 max(vd); 0 行 / 全 null / 读不回 (已删) → 0. 只读 footer 列统计 (vd 空 → assert)
 Ymd mark(const Spec &s, const Shard &sh);
 
 // 本地已齐到的最晚数据日 (此日及以前的行都已入盘; 0 = 无) —— 库规划 (fund::last_day) 的输入
 Ymd covered(const Spec &s, const Catalog &cat, bool dense);
 
-// 本地唯一读点: 只解 cols (空 = 全列), dict 里的列以字典落地
+// 本地唯一读点: 只解 cols (空 = 全列), dict 里的列以字典落地; 读不回 (已删) → 0 行表 (所请求的列俱在, 无 chunk)
 std::shared_ptr<arrow::Table> read(const Shard &sh, const std::vector<std::string> &cols = {},
                                    const std::vector<std::string> &dict = {});
 
-// 本地唯一写点: 按 t.how 落 t.at 分片 (见 Write); Task 形状已在 fetch 入口断言
+// 本地唯一写点: 按 t.how 落 t.at 分片 (见 Write); Task 形状已在 fetch 入口断言;
+//   追加时旧分片读不回 / schema 变了 → 删旧分片, 本次不落 (下轮当缺整月重拉, 不留洞)
 void put(const Task &t, const std::shared_ptr<arrow::Table> &table);
 
 } // namespace data::fundamental

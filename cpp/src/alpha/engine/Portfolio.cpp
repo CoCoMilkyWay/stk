@@ -47,7 +47,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PortfolioDoc, factors)
 
 } // namespace
 
-// 读不回 (坏 JSON / 层名不认识 / 基名不合 / hold 不是持有期 token / 缓冲本 m · n 越界) → 停下 (Halt: 组合重建不回); 池不在池表不算读不回, 条目解析时记失效
+// 读不回 (坏 JSON / 层名不认识 / 基名不合 / hold 不是持有期 token / 缓冲本 m · n 越界) → 已删, 同无组合; 池不在池表不算读不回, 条目解析时记失效
 std::vector<PortfolioEntry> load_portfolio(const std::string &name) {
   std::vector<PortfolioEntry> es;
   PortfolioDoc doc;

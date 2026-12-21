@@ -1,10 +1,10 @@
 #pragma once
 
 // 程序记的 JSON 件 (全仓唯一一处): 一个类型一份成员清单, 读写同一份; 键序 = 清单序 (写一律 ordered_json).
-//   读一律经 disk::load (Disk.hpp): 读不回按布局表的坏件列处置, 调用方同无件; 读不回的判据一律抛 (nlohmann 的类型 / 缺键异常 ⇄ 布局清单与校验的 Unreadable), 由 load 兜住
+//   读一律经 disk::load (Disk.hpp): 坏件按布局表的属列处置, 调用方同无件; 坏的判据一律抛 (nlohmann 的类型 / 缺键异常 ⇄ 布局清单与校验的 Unreadable), 过期抛 Outdated (current), 由 load 兜住
 //   清单两种写法:
 //   结构体 (键 = 成员名): NLOHMANN_DEFINE_TYPE_* 一行
-//     load_json  件在 ∧ 形状合 ∧ ok → v = 件, true; 无件 / 读不回 → v 不动, false; 缺省节点处置后仍无件即把 v 落成默认新件 (调用前 v 即默认值)
+//     load_json  件在 ∧ 形状合 ∧ ok → v = 件, true; 无件 / 过期 / 坏 → v 不动, false; 缺省节点处置后仍无件即把 v 落成默认新件 (调用前 v 即默认值)
 //     save_json  原子替换; last = 上次读写的那份, 与之相同即不写 (每帧调也只在改了时落盘) ⇄ write_json 原子替换
 //   布局 (定序数组 / 按名的子对象 / 日期串 / NaN ⇄ null): template <class Ar> void io(Ar &, T &) 一个函数, 写 JsonOut ⇄ 读 JsonIn; 入口 json_of ⇄ json_to
 //     ar(key, x)          标量 (key 空 = 数组的下一项)
@@ -13,7 +13,7 @@
 //     Ar::kLoad           读向标记: 只在一个方向做的事按它分支
 //     浮点写法 Digits: 人读的派生统计 4 位有效 (因子权重 stat / 算子表 / 特征表, sig4) ⇄ 模型参数全精度 (成本模型)
 //     读向不合清单即抛 Unreadable (须在 disk::load 的 apply 里读); 版本号 / 形状键对不上由持有方整份作废
-//   快照件 (上次运行留下, 可能半截): 宽松取值 json_num / json_int / json_str_is (缺 / 类型不对 → false, apply 返回 false 即整份判废; 算子表)
+//   宽松件 (上次运行留下的记录, 可能半截): 宽松取值 json_num / json_int / json_str_is (缺 / 类型不对 → false, apply 返回 false 即整份判废; 算子表)
 //   逐键取的 (settings.json 逐键缺省 / 人写的因子基逐键报 BROKEN) 不走清单
 #include "base/Date.hpp"
 #include "disk/Disk.hpp"
@@ -234,7 +234,7 @@ void json_to(const nlohmann::json &j, T &x) {
   io(ar, x);
 }
 
-// ---- 快照件的宽松取值: 缺 / 类型不对 → false ----
+// ---- 宽松件的宽松取值: 缺 / 类型不对 → false ----
 
 inline bool json_num(const nlohmann::json &j, const char *key, double &out) {
   const auto it = j.find(key);

@@ -122,7 +122,7 @@ struct Slot {
     assets_done.store(0, std::memory_order_relaxed);
   }
 
-  // ← 库 lib 日 d 的日文件 (逐层整层; 续算 seed 的尾窗日 / 实盘的库末日同一份). 读不回 = 库被改过 (清单与日文件不符) → 断言
+  // ← 库 lib 日 d 的日文件 (逐层整层; 续算 seed 的尾窗日 / 实盘的库末日同一份). 完整性已由 compute::resumable 核过, 读不回只可能是被并发改写 → 断言
   void load(LibId lib, base::Ymd d, size_t n_assets, std::uint64_t axis_hash) {
     DayFile::Scratch s;
     for (size_t level = 0; level < kLevelCount; ++level)

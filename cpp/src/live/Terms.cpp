@@ -30,8 +30,10 @@ std::unordered_set<std::string> margin_codes() {
     if (!last.value_or(0))
       continue;
     std::shared_ptr<arrow::Table> got = base::parquet::read_table(p, {"date", "instrument"});
-    if (!got)
+    if (!got) {
       disk::bad(disk::FundShard, *k, "parquet 读不回");
+      continue;
+    }
     const base::parquet::TableView t(std::move(got));
     const base::parquet::Col d = t.col("date"), ins = t.col("instrument");
     std::unordered_set<std::string> out;

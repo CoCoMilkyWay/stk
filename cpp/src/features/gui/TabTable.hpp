@@ -58,7 +58,7 @@ const char *effective_cat2(const ColMeta &f, const app::Preview::Cell &cell);
 // 内部短锁读 preview cells (Cat2 过滤要有效值). Correlation 热图取同一行集
 void filtered_feature_indices(const Feature &feature, const app::Preview &pv, std::vector<int> &out);
 
-// 特征表落地 JSON (给人看, 一行一特征): <当前库>/cache/features.json (各层全部行, 元数据下标序,
+// 特征表落地 JSON (给人看, 一行一特征): run/features/<池>/<档>/cache/features.json (各层全部行, 元数据下标序,
 // 不受过滤/排序影响; 键 = 列表的 JSON 键 (Stat / Range 无预览不落键, Dist / PSD 曲线不落)).
 // 预览跑完 (→ Done) 时由 TaskFeatures 调
 void save_feature_table_json(const state::SharedData &data, const app::Preview &pv);

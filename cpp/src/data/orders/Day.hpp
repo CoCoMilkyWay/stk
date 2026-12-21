@@ -179,7 +179,7 @@ struct DayIndex {
   void settle(Outcome o, uint32_t check_flags, const FrameRef &ref);
 
   // 目录结构自洽 + 与账目对账, data_end = 数据区末尾 (目录起点): 不合 → 原因, 自洽 → nullptr.
-  // 写端落盘前过一遍 (断言), 读端采信前再过一遍 (读不回: 按布局表处置, disk::OrdersDay = Halt).
+  // 写端落盘前过一遍 (断言), 读端采信前再过一遍 (不合 = 坏件: 按布局表处置, disk::OrdersDay = Cache).
   const char *flaw(uint64_t data_end) const;
 
   // 在升序目录里查; 没有返回 nullptr
@@ -206,8 +206,7 @@ public:
     return date_;
   }
 
-  // 存在但不自洽直接 assert —— 日文件只经 rename 整体落地, 不自洽只可能是盘坏或
-  // 被外部改写.
+  // 存在但不自洽 (只可能是盘坏或被外部改写: 日文件只经 rename 整体落地) → 按布局表删件, 本 reader 当空日
   const DayIndex &index();
 
   // 一帧 pread 进 dec 的帧缓冲 + 解码. 返回的逐笔在 dec 的缓冲里, 下一次
@@ -225,6 +224,8 @@ public:
   size_t prefetch(std::span<const FrameRef> refs);
 
 private:
+  // 头 + 尾部目录读进 index_: 自洽 → nullptr, 否则 → 原因
+  const char *read_index();
   // refs 里有帧的项的下标, 按偏移升序; 结果在 order_ 里, 下一次调用前有效
   std::span<const uint32_t> by_offset(std::span<const FrameRef> refs);
 

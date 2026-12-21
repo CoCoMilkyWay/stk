@@ -168,19 +168,29 @@ Fund build(const std::vector<std::string> &order, const Saved &s) {
   return f;
 }
 
-// attrib.json (程序记, disk/Json.hpp): 池的账 {池名: …} · 因子的账 {因子键: …} (空的都不记) · 锁仓 · due 记于哪天
+// attrib.json (程序记, disk/Json.hpp; 资金的全部状态一件, 同存同删): 策略 [{名, 占池份额 e}] (资金序: 池序 → 池内序; 按它重建出同一份资金) ·
+//   池的账 {池名: …} · 因子的账 {因子键: …} (空的都不记) · 锁仓 · due 记于哪天
+struct StratBook {
+  std::string name;
+  double e = 0.0;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(StratBook, name, e)
 struct AttribFile {
+  std::vector<StratBook> strats;
   std::map<std::string, PoolBook> pools;
   std::map<std::string, FactorBook> facs;
   std::set<std::string> lock;
   base::Ymd due_on = 0;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile, pools, facs, lock, due_on)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile, strats, pools, facs, lock, due_on)
 void save_attrib(const Fund &f, const std::set<std::string> &lock) {
   AttribFile o{.lock = lock, .due_on = f.due_on};
-  for (const Fund::Pool &p : f.pools)
+  for (const Fund::Pool &p : f.pools) {
+    for (const Fund::Strat &s : p.strats)
+      o.strats.push_back({s.name, s.e});
     if (!p.held.empty() || p.cash != 0)
       o.pools[p.name] = {p.held, p.cash};
+  }
   for (const FactorAt &a : flat(f))
     if (!a.factor->theo.empty() || !a.factor->due.empty() || !a.factor->last.empty())
       o.facs[a.factor->key] = {a.factor->theo, a.factor->due, a.factor->last};
@@ -719,8 +729,7 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
 
 } // namespace
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile::Strat, name, e)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap, strats)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap)
 
 const PullSpec &spec(Pull p) { return def(p); }
 
@@ -793,7 +802,7 @@ std::vector<FactorAt> flat(const Fund &f) {
   return out;
 }
 
-// ui.json (UiFile) + attrib.json (AttribFile) 读回: 份额 / 池的账 / 理论持股 / 上次调仓按名 / 键沿用
+// ui.json (UiFile) + attrib.json (AttribFile) 读回: 界面态 ⇄ 策略序 / 份额 / 池的账 / 理论持股 / 上次调仓按名 / 键沿用
 LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   auto in = std::make_shared<Inputs>();
   if (live::terms::Cache x = live::terms::load(); x.pulled)
@@ -807,12 +816,12 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
     ui_saved_ = u;
     priv_ = u.priv;
     in->cfg.cap = u.cap;
-    for (const UiFile::Strat &s : u.strats) {
+  }
+  if (AttribFile a; disk::load_json(disk::LiveAttribFile, a)) {
+    for (const StratBook &s : a.strats) {
       strats_.push_back(s.name);
       saved.strat[s.name] = s.e;
     }
-  }
-  if (AttribFile a; disk::load_json(disk::LiveAttribFile, a)) {
     saved.pool = std::move(a.pools);
     saved.fac = std::move(a.facs);
     saved.due_on = a.due_on;
@@ -828,14 +837,7 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
 }
 
 // 存的是核心里最新的一份 (改动不等下一帧取快照)
-void LiveHub::save_ui() const {
-  const std::shared_ptr<const Inputs> in = inputs(*c_);
-  const Saved s = saved_of(*in->fund);
-  UiFile u{.priv = priv_, .cap = in->cfg.cap};
-  for (const std::string &name : strats_)
-    u.strats.push_back({name, s.strat.at(name)});
-  disk::save_json(disk::LiveUiFile, u, ui_saved_);
-}
+void LiveHub::save_ui() const { disk::save_json(disk::LiveUiFile, UiFile{.priv = priv_, .cap = inputs(*c_)->cfg.cap}, ui_saved_); }
 
 // 改动只进核心, in_ 下一帧取快照才换 (本帧页面手里的引用不失效)
 void LiveHub::edit_fund(const std::function<void(Fund &)> &f) {
@@ -898,7 +900,6 @@ void LiveHub::rebuild() {
   const std::vector<std::string> have = alpha::engine::list_portfolios();
   std::erase_if(strats_, [&](const std::string &n) { return std::ranges::find(have, n) == have.end(); });
   edit_fund([&](Fund &f) { f = build(strats_, saved_of(f)); });
-  save_ui();
 }
 
 LiveHub::~LiveHub() = default;
@@ -1189,7 +1190,6 @@ void LiveHub::set_share(const std::string &strat, double v) {
       if (const auto s = std::ranges::find(p.strats, strat, &Fund::Strat::name); s != p.strats.end())
         p.set(static_cast<size_t>(s - p.strats.begin()), v);
   });
-  save_ui();
 }
 
 void LiveHub::set_cash(const std::string &pool, double v) {
@@ -1210,7 +1210,6 @@ void LiveHub::add_strat(const std::string &name) {
       if (const auto s = std::ranges::find(p.strats, name, &Fund::Strat::name); s != p.strats.end())
         p.set(static_cast<size_t>(s - p.strats.begin()), 1.0 / static_cast<double>(p.strats.size()));
   });
-  save_ui();
   seen_snap_.reset(); // 池可能新出: 下一帧重对 (池外未分配进池)
 }
 

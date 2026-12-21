@@ -63,7 +63,7 @@ T field(const json &j, const char *key, T def) {
 
 void Config::init() {
   filepath = disk::path(disk::SettingsFile).string();
-  load(); // 无件 / 读不回: load 已按默认值落新件
+  load(); // 无件: load 已按默认值落新件; 读不回 (人写坏了): 只报不动, 按默认值跑
   last_file_time = fs::last_write_time(filepath);
 }
 
@@ -75,7 +75,7 @@ void Config::mark_dirty() {
 bool Config::auto_sync() {
   if (fs::exists(filepath) && fs::last_write_time(filepath) != last_file_time) {
     std::cout << "Config file changed externally, reloading..." << std::endl;
-    load();                                         // 读不回: load 已按内存里的现值落新件
+    load();                                         // 读不回: 只报不动, 按内存里的现值跑 (下次存盘覆盖)
     last_file_time = fs::last_write_time(filepath); // 读回时可能已按规范形状重写
     dirty = false;
     return false;
@@ -88,7 +88,7 @@ bool Config::auto_sync() {
   return true;
 }
 
-// 与规范形状不符 (多余字段 / 换成了默认值) → 按规范形状重写; 无件 / 读不回 → 按现值 (初读 = 默认值) 落新件
+// 与规范形状不符 (多余字段 / 换成了默认值) → 按规范形状重写; 无件 → 按现值 (初读 = 默认值) 落新件; 坏 JSON → 只报不动 (人写的件)
 bool Config::load() {
   return disk::load(
       disk::SettingsFile, {},

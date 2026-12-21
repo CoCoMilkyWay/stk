@@ -131,7 +131,7 @@ kit::TaskHandle create_features_task(std::shared_ptr<::features::app::FeaturesHu
   // 每帧 (无论选中): 选中态 + 预览落地 —— 左栏标签 / 使能同帧读 (流程已由 Beta 的 update 先推进)
   handle.update = [state](state::SharedData &data) {
     data.task_state.features.has_selection = data.feature.selection.primary() != nullptr;
-    // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 <当前库>/cache/features.json (空库 0 块也有文件)
+    // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 run/features/<池>/<档>/cache/features.json (空库 0 块也有文件)
     const base::Phase ph = state->preview.target.phase.load(std::memory_order_acquire);
     if (ph == base::Phase::Done && state->preview_phase != base::Phase::Done)
       features::gui::save_feature_table_json(data, state->preview.target);

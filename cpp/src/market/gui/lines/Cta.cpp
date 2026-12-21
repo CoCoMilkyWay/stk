@@ -729,7 +729,7 @@ void panel(const app::CtaService &service, const base::Progress &lib, CtaState &
   } else
     ImGui::TextDisabled("未算");
   if (syncing && ImGui::IsItemHovered())
-    kit::tip("首次合成全部 1 分钟价 (all.bar 库 cache/price/), 之后只补新日");
+    kit::tip("首次合成全部 1 分钟价 (all.bar 库的 run 缓存 cache/price/), 之后只补新日");
 
   // 设定: 分组 (band / 减仓 / 跟随 / 分层 / 引擎), 一行两项 (名 控件 | 名 控件, 各占半行); 改了即全部重算
   cta::Spec &sp = c.spec;

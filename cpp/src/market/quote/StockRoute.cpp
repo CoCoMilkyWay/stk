@@ -641,6 +641,8 @@ void StockRoute::load() {
   if (disk::exists(disk::QuoteLive)) {
     base::Mapped m(p);
     const Cache c(std::string_view(reinterpret_cast<const char *>(m.data()), m.size()));
+    if (!c.date()) // 别的格式 / 长度与只数不符: 坏件 (删, 下面按本次布局重写)
+      disk::bad(disk::QuoteLive, {}, "格式不认识 / 长度与只数不符");
     if (!date_ && c.date() && c.on_axis()) // 启动: 认盘上的行情日 (待首快照确认)
       date_ = c.date(), prev_ = cal_->prev(date_), dirty_ = true;
     if (date_ && c.date() == date_ && c.on_axis()) {

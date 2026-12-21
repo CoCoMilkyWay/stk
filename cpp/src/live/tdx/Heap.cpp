@@ -49,10 +49,10 @@ void ensure_access() {
   if (ptrace_scope() == 0)
     return;
   trace::ev("ptrace", {{"scope", ptrace_scope()}});
-  const fs::path pass = disk::path(disk::LiveSudoFile);
-  if (!fs::exists(pass))
-    fail("需 sudo 放开 ptrace, 但缺密码文件 " + pass.string());
-  std::string pw = slurp(pass);
+  std::optional<std::string> got = disk::hand(disk::LiveSudoFile);
+  if (!got)
+    fail("需 sudo 放开 ptrace, 但缺密码文件 " + disk::path(disk::LiveSudoFile).string());
+  std::string pw = std::move(*got);
   while (!pw.empty() && std::isspace(static_cast<unsigned char>(pw.back())))
     pw.pop_back();
   run({"sudo", "-S", "sysctl", "-w", "kernel.yama.ptrace_scope=0"}, pw + "\n");

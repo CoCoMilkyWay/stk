@@ -1,9 +1,8 @@
 #include "market/quote/PriceLib.hpp"
 
-#include "base/Snap.hpp"
 #include "base/Sys.hpp" // memory_usage
 #include "data/fundamental/Scan.hpp"
-#include "disk/Json.hpp" // need
+#include "disk/Snap.hpp"
 #include "features/bar/Bar1mDay.hpp"
 #include "features/pool/Basket.hpp" // basket_table
 #include "features/pool/Select.hpp" // all_bar / picks / extends
@@ -47,9 +46,9 @@ struct HandHead {
 };
 constexpr size_t kB = PriceLib::kBlock;
 static_assert(kB == kMaxDays, "封块 = 段的日位图满");
-constexpr disk::Node kKindDir[kMarkets] = {disk::LibPriceStock, disk::LibPriceBasket}; // [类]
-constexpr disk::Node kBlockFile[kMarkets] = {disk::LibPriceStockBlock, disk::LibPriceBasketBlock};
-constexpr disk::Node kDayFile[kMarkets] = {disk::LibPriceStockDay, disk::LibPriceBasketDay};
+constexpr disk::Node kKindDir[kMarkets] = {disk::RunLibPriceStock, disk::RunLibPriceBasket}; // [类]
+constexpr disk::Node kBlockFile[kMarkets] = {disk::RunLibPriceStockBlock, disk::RunLibPriceBasketBlock};
+constexpr disk::Node kDayFile[kMarkets] = {disk::RunLibPriceStockDay, disk::RunLibPriceBasketDay};
 
 // 一段的直写 (库段个股整块): 文件映像在 4K 对齐的内存里, tmp 先定长 (能预分配则预分配) 到对齐长, 各片绕过页缓存并发写
 //   (缓冲写同一文件在 inode 写锁上排队; 界内对齐直写只拿共享锁), done 截到实长换上 (base/TmpFile.hpp 直写; 没 done 即弃 tmp)
@@ -111,30 +110,6 @@ void each_kind(F &&f) {
 }
 
 using base::snap::items;
-
-// head.bin = 头 + 体 (体 = body(ar), 读后核值域, 不合即抛): 读 = 经 disk::load, 头 == want 才读体, 返回 = 读了体 (无件 / 头不符 / 读不回: 已删) ⇄ 写
-template <class Head, class Body>
-bool snap_read(disk::Node n, const disk::Key &k, const Head &want, Body &&body) {
-  return disk::load(n, k, [&](const std::string &blob) {
-    disk::need(blob.size() >= sizeof(Head), "head.bin: 短于头");
-    base::snap::CheckedLoad ar(std::as_bytes(std::span(blob)));
-    Head h;
-    ar(h);
-    if (!(h == want))
-      return false;
-    body(ar);
-    disk::need(ar.done(), "head.bin: 文件尾有多余字节");
-    return true;
-  });
-}
-template <class Head, class Body>
-void snap_write(disk::Node n, const disk::Key &k, const Head &head, Body &&body) {
-  std::vector<std::byte> blob;
-  base::snap::Save ar(blob);
-  ar(head);
-  body(ar);
-  disk::write(n, k, {reinterpret_cast<const char *>(blob.data()), blob.size()});
-}
 
 // 一行一日过链 z: base = 当日前收 (存价口径), close = 当日收; origin = 首个有根日的因子. 返回当日因子
 double step(PriceLib::Link &z, float base, float close, double origin) {
@@ -409,7 +384,7 @@ void PriceLib::snap(Ar &ar) {
 }
 
 void PriceLib::save_head() {
-  snap_write(disk::LibPriceHead, lib_, head_, [&](auto &ar) { snap(ar); });
+  disk::save_snap(disk::RunLibPriceHead, lib_, head_, [&](auto &ar) { snap(ar); });
 }
 
 template <class Ar>
@@ -438,8 +413,11 @@ bool PriceLib::open_kind(Kind s) {
       disk::remove(kDayFile[s], k);
   const auto path = [&](size_t i) { return disk::path(i < B ? kBlockFile[s] : kDayFile[s], at_day(lib_, dates_[i])); };
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
-    if (!Seg::whole(path(i), i < B ? kB : 1))
+    if (!Seg::whole(path(i), i < B ? kB : 1)) { // 缺 = 当缺; 在而不完整 = 坏件 (删整个 price/ 单元)
+      if (std::filesystem::exists(path(i)))
+        disk::bad(i < B ? kBlockFile[s] : kDayFile[s], at_day(lib_, dates_[i]), "段不完整");
       return false;
+    }
   std::vector<PriceStore::Part> &ps = store_->kind[s];
   ps.clear();
   for (size_t i = 0; i < D; i += i < B ? kB : 1)
@@ -452,7 +430,7 @@ void PriceLib::wipe(const std::vector<base::Ymd> &dates) {
   dates_ = {dates.front()}, lib_days_ = 1, fund_days_ = 0, sealed_[kStock] = 0;
   link_[kStock].assign(data::fundamental::asset_axis().size(), Link{});
   prefix_ = data::fundamental::asset_axis().hash_at(rows(kStock));
-  disk::remove(disk::LibPrice, lib_);
+  disk::remove(disk::RunLibPrice, lib_);
   store_->kind[kStock].push_back({0, first_day(kStock, lib_, dates_[0], 0)});
   wipe_baskets();
 }
@@ -475,7 +453,7 @@ void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Y
   if (!(store_ && fits())) {
     store_ = std::make_unique<PriceStore>();
     head_ = {}, prefix_ = table_ = 0, dates_.clear(), lib_days_ = fund_days_ = bdays_ = 0, sealed_ = {}, link_ = {}, at_ = {};
-    if (snap_read(disk::LibPriceHead, lib_, want, [&](auto &ar) { // 读不回: 半份状态由下面 wipe 整份重置
+    if (disk::load_snap(disk::RunLibPriceHead, lib_, want, [&](auto &ar) { // 无件 / 过期 / 坏: 半份状态由下面 wipe 整份重置
           snap(ar);
           disk::need(lib_days_ >= 1 && lib_days_ + fund_days_ <= dates_.size() && bdays_ >= 1 && bdays_ <= dates_.size(), "head.bin: 段日数越界");
           disk::need(sealed_[kStock] * kB <= lib_days_ && sealed_[kBasket] * kB <= std::min(bdays_, lib_days_), "head.bin: 封块数越界");
@@ -485,7 +463,10 @@ void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Y
       head_ = want;
       wipe(dates);
     } else if (!open_kind(kBasket)) {
-      wipe_baskets();
+      if (disk::exists(disk::RunLibPriceHead, lib_)) // 篮子段只是缺: 只重建篮子类
+        wipe_baskets();
+      else // 篮子段坏, 整个单元已删
+        wipe(dates);
     }
   }
   // 篮子表变了: 留给 refold 按身份重排; 段里混着第三张表的 (换到一半表又变) → 篮子类从头. 个股类不动
@@ -580,7 +561,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   const bool fresh = !grow && !rekey && keep == tail.size() && dates_.size() == lib_days_ + keep && bdays_ == dates_.size();
   if (fresh && at_ == stamp())
     return true;
-  if (fresh && base::snap::read_file(disk::path(disk::LibPriceHand, lib_), HandHead{.at = stamp()}, [&](auto &ar) { hand(ar); })) { // 重开: 盘上的交接对得上本戳, 不读选股表
+  if (fresh && disk::load_snap(disk::RunLibPriceHand, lib_, HandHead{.at = stamp()}, [&](auto &ar) { hand(ar); })) { // 重开: 盘上的交接对得上本戳, 不读选股表 (读不成: 下面 fold 整份重算)
     at_ = stamp();
     binds_.basket(BasketHandoff{mem_, level_});
     return true;
@@ -606,7 +587,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
     return false;
   drop_archived(dates_[lib_days_ + fund_days_ - 1]);
   at_ = stamp();
-  base::snap::write_file(disk::path(disk::LibPriceHand, lib_), HandHead{.at = at_}, [&](auto &ar) { hand(ar); });
+  disk::save_snap(disk::RunLibPriceHand, lib_, HandHead{.at = at_}, [&](auto &ar) { hand(ar); });
   binds_.basket(BasketHandoff{mem_, level_});
   return true;
 }

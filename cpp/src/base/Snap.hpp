@@ -6,8 +6,8 @@
 //   ar(x)       平凡可拷贝 (标量 / 定长数组 / std::array / 环形缓冲): 原样字节. 记录定长, 堆上状态先折成定长再列
 //   Ar::kLoad   读向标记: 只在一个方向做的事 (写前归一化 / 读后派生) 按它分支
 //   ar.raw(p, n) 整块字节 (变长序列 items 走它)
-//   两种载体: 内存 Save ⇄ Load / CheckedLoad (价格库头) / 文件 FileSave ⇄ FileLoad (一件一记录, 带尾标, 经 base/TmpFile.hpp 原子换上: 价格库交接 / 账线缓存 / 成本样本; 见下)
-//   出错策略: 只 assert (读越界 = 记录与清单不符); 唯 CheckedLoad 抛 (盘上读回的字节, 由 disk::load 按布局表处置).
+//   两种载体: 内存 Save ⇄ Load / CheckedLoad (价格库头) / 文件 FileSave ⇄ FileLoad (一件一记录, 带尾标, 经 base/TmpFile.hpp 原子换上: 价格库交接 / 外盘头 / 账线缓存 / 成本样本; 见下)
+//   出错策略: 自家的记录 (Load) 只 assert; 盘上读回的字节 (CheckedLoad / FileLoad) 记录与清单不符即抛, 由 disk 按布局表处置 (disk::load / disk/Snap.hpp).
 // =============================================================================
 
 #include "base/TmpFile.hpp"
@@ -59,13 +59,18 @@ public:
     raw(&x, sizeof(T));
   }
   void raw(void *dst, size_t n) {
-    if constexpr (kTrust)
-      assert(static_cast<size_t>(end_ - p_) >= n && "快照记录短于成员清单");
-    else if (static_cast<size_t>(end_ - p_) < n)
-      throw std::runtime_error("快照记录短于成员清单");
+    want(n, 1);
     if (n > 0)
       std::memcpy(dst, p_, n);
     p_ += n;
+  }
+  // 记录还剩至少 n 个 w 字节的项 (变长序列先核再分配)
+  void want(uint64_t n, size_t w) const {
+    [[maybe_unused]] const bool ok = n <= static_cast<size_t>(end_ - p_) / w;
+    if constexpr (kTrust)
+      assert(ok && "快照记录短于成员清单");
+    else if (!ok)
+      throw std::runtime_error("快照记录短于成员清单");
   }
   // 记录恰好读尽 (清单与记录逐字节对上)
   bool done() const { return p_ == end_; }
@@ -78,7 +83,7 @@ using CheckedLoad = LoadOf<false>;
 
 // 文件档 (一件一个记录; 大块不经内存整份中转; 与 Save / Load 同一组动词). 件 = 记录 + 尾标 Tail (magic + 记录字节数):
 //   原子: 记录 → 尾标 → TmpFile::done (没 done 即弃 tmp; 进程被杀 / 掉电只会见到旧件或新件, 不会见到半份)
-//   完整: 读先核尾标 (magic 对 ∧ 字节数 = 件长 − 尾标): 截断 / 没落实的件 (掉电后的零页) 一律 ok() 为假, 调用方当缺
+//   完整: 读先核尾标 (magic 对 ∧ 字节数 = 件长 − 尾标): 截断 / 没落实的件 (掉电后的零页) 一律 ok() 为假 (件在 = 坏)
 //   性能: 小块攒缓冲, 大块直落 / 直读, 一件一次顺序读写
 struct Tail {
   static constexpr uint64_t kMagic = 0x4B4F50414E534B53ULL; // "SKSNAPOK" 小端
@@ -107,11 +112,14 @@ private:
 class FileLoad {
 public:
   static constexpr bool kLoad = true;
-  // 件不在 / 不完整 → ok() 假 (不读)
+  // 件不在 (there() 假) / 不完整 → ok() 假 (不读)
   explicit FileLoad(const std::filesystem::path &p) {
     std::error_code ec;
     const uintmax_t n = std::filesystem::file_size(p, ec);
-    if (ec || n < sizeof(Tail) || !(f_ = std::fopen(p.c_str(), "rb")))
+    if (ec)
+      return;
+    there_ = true;
+    if (n < sizeof(Tail) || !(f_ = std::fopen(p.c_str(), "rb")))
       return;
     Tail t;
     const bool got = std::fseek(f_, static_cast<long>(n - sizeof(Tail)), SEEK_SET) == 0 && std::fread(&t, sizeof(t), 1, f_) == 1 && std::fseek(f_, 0, SEEK_SET) == 0;
@@ -124,6 +132,7 @@ public:
     if (f_)
       std::fclose(f_);
   }
+  bool there() const { return there_; }
   bool ok() const { return ok_; }
   uint64_t left() const { return left_; } // 记录还剩的字节
   template <class T>
@@ -132,33 +141,49 @@ public:
     raw(&x, sizeof(T));
   }
   void raw(void *dst, size_t n) {
-    assert(ok_ && n <= left_ && "快照记录短于成员清单");
-    [[maybe_unused]] const size_t r = std::fread(dst, 1, n, f_);
-    assert(r == n && "快照文件读取失败");
+    want(n, 1);
+    if (std::fread(dst, 1, n, f_) != n)
+      throw std::runtime_error("快照文件读取失败");
     left_ -= n;
+  }
+  // 记录还剩至少 n 个 w 字节的项 (变长序列先核再分配)
+  void want(uint64_t n, size_t w) const {
+    if (!ok_ || n > left_ / w)
+      throw std::runtime_error("快照记录短于成员清单");
   }
   // 记录恰好读尽
   bool done() const { return left_ == 0; }
 
 private:
   std::FILE *f_ = nullptr;
-  bool ok_ = false;
+  bool there_ = false, ok_ = false;
   uint64_t left_ = 0;
 };
 
-// 一件 = 头 + 体 (体 = body(ar)). 读: 件完整且头 == want 才读体, 返回 = 读了体 (不在 / 不完整 / 头不符 = false, 调用方当缺) ⇄ 写: 原子换上
+// 读一件的结局: 无件 / 头不符 (过期) / 不完整或体与清单不符 (坏; 体可能已读进一半, 调用方整份重置) / 读回
+enum class Got : uint8_t { Absent,
+                           Stale,
+                           Bad,
+                           Ok };
+
+// 一件 = 头 + 体 (体 = body(ar), 不合即抛 std::runtime_error). 读: 件完整且头 == want 才读体 ⇄ 写: 原子换上
 template <class Head, class Body>
-bool read_file(const std::filesystem::path &p, const Head &want, Body &&body) {
+Got read_file(const std::filesystem::path &p, const Head &want, Body &&body) {
   FileLoad ar(p);
+  if (!ar.there())
+    return Got::Absent;
   if (!ar.ok() || ar.left() < sizeof(Head))
-    return false;
-  Head h;
-  ar(h);
-  if (!(h == want))
-    return false;
-  body(ar);
-  assert(ar.done() && "快照文件: 记录尾有多余字节");
-  return true;
+    return Got::Bad;
+  try {
+    Head h;
+    ar(h);
+    if (!(h == want))
+      return Got::Stale;
+    body(ar);
+  } catch (const std::runtime_error &) {
+    return Got::Bad;
+  }
+  return ar.done() ? Got::Ok : Got::Bad;
 }
 template <class Head, class Body>
 void write_file(const std::filesystem::path &p, const Head &head, Body &&body) {
@@ -174,8 +199,10 @@ void items(Ar &ar, std::vector<T> &v) {
   static_assert(std::is_trivially_copyable_v<T>, "快照成员须平凡可拷贝");
   uint64_t n = v.size();
   ar(n);
-  if constexpr (Ar::kLoad)
+  if constexpr (Ar::kLoad) {
+    ar.want(n, sizeof(T));
     v.resize(n);
+  }
   ar.raw(v.data(), n * sizeof(T));
 }
 

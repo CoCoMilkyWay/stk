@@ -47,8 +47,9 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
 
   ::parquet::ArrowReaderProperties props;
   for (const std::string &name : dict_columns) {
-    int i = schema->ColumnIndex(name);
-    assert(i >= 0 && "parquet::read_table: dict_columns 里的列不存在");
+    const int i = schema->ColumnIndex(name);
+    if (i < 0)
+      return nullptr;
     props.set_read_dictionary(i, true);
   }
   builder.properties(props);
@@ -67,8 +68,9 @@ std::shared_ptr<arrow::Table> read_table(const fs::path &path,
     std::vector<int> indices;
     indices.reserve(columns.size());
     for (const std::string &name : columns) {
-      int i = schema->ColumnIndex(name);
-      assert(i >= 0 && "parquet::read_table: 请求的列不存在");
+      const int i = schema->ColumnIndex(name);
+      if (i < 0)
+        return nullptr;
       indices.push_back(i);
     }
     t_res = reader->ReadTable(indices);
@@ -100,24 +102,27 @@ void write_table_atomic(const fs::path &path,
   f.done();
 }
 
-void append_table_atomic(const fs::path &path,
+bool append_table_atomic(const fs::path &path,
                          const std::shared_ptr<arrow::Table> &t) {
   assert(t);
   if (!fs::exists(path)) {
     write_table_atomic(path, t);
-    return;
+    return true;
   }
   if (t->num_rows() == 0) {
     // 0 行探测: 只 touch mtime — 让探测本身进 dedup 窗口, 连跑不重复发查询.
     // 代价: 该表 pool cache key (含 mtime) 被打穿一次, 每 dedup 窗口最多一次.
     fs::last_write_time(path, fs::file_time_type::clock::now());
-    return;
+    return true;
   }
-  auto old = read_table(path);
-  assert(old && "parquet::append_table_atomic: 旧件读不回");
+  const std::shared_ptr<arrow::Table> old = read_table(path);
+  if (!old)
+    return false;
   auto res = arrow::ConcatenateTables({old, t});
-  assert(res.ok() && "parquet::append_table_atomic: schema 不一致");
+  if (!res.ok())
+    return false;
   write_table_atomic(path, res.ValueOrDie());
+  return true;
 }
 
 void release_unused_mem() {
@@ -169,23 +174,25 @@ std::optional<std::int32_t> max_yyyymmdd(const fs::path &path, const std::string
     return std::nullopt;
   const std::shared_ptr<::parquet::FileMetaData> md = builder.raw_reader()->metadata();
   const int c = md->schema()->ColumnIndex(column);
-  assert(c >= 0 && "parquet::max_yyyymmdd: 列不存在");
+  if (c < 0)
+    return std::nullopt;
   const ::parquet::ColumnDescriptor *d = md->schema()->Column(c);
   const bool ts = d->physical_type() == ::parquet::Type::INT64 && d->logical_type()->is_timestamp();
-  assert((ts || (d->physical_type() == ::parquet::Type::BYTE_ARRAY && d->logical_type()->is_string())) &&
-         "parquet::max_yyyymmdd: 列类型须为 timestamp / string");
-  assert((!ts || static_cast<const ::parquet::TimestampLogicalType &>(*d->logical_type()).time_unit() ==
-                     ::parquet::LogicalType::TimeUnit::NANOS) &&
-         "parquet::max_yyyymmdd: timestamp 须为 ns");
+  if (!(ts || (d->physical_type() == ::parquet::Type::BYTE_ARRAY && d->logical_type()->is_string())))
+    return std::nullopt;
+  if (ts && static_cast<const ::parquet::TimestampLogicalType &>(*d->logical_type()).time_unit() != ::parquet::LogicalType::TimeUnit::NANOS)
+    return std::nullopt;
   std::int32_t out = 0;
   for (int g = 0; g < md->num_row_groups(); ++g) {
     const std::unique_ptr<::parquet::ColumnChunkMetaData> cc = md->RowGroup(g)->ColumnChunk(c);
     if (cc->num_values() == 0)
       continue;
-    assert(cc->is_stats_set() && "parquet::max_yyyymmdd: 缺列统计");
+    if (!cc->is_stats_set())
+      return std::nullopt;
     const std::shared_ptr<::parquet::Statistics> st = cc->statistics();
     if (!st->HasMinMax()) {
-      assert(st->null_count() == cc->num_values() && "parquet::max_yyyymmdd: 有值却无 min/max");
+      if (st->null_count() != cc->num_values())
+        return std::nullopt;
       continue;
     }
     std::int32_t m = 0;
@@ -195,7 +202,8 @@ std::optional<std::int32_t> max_yyyymmdd(const fs::path &path, const std::string
       const ::parquet::ByteArray &b = std::static_pointer_cast<::parquet::ByteArrayStatistics>(st)->max();
       m = sv_to_yyyymmdd(std::string_view(reinterpret_cast<const char *>(b.ptr), b.len));
     }
-    assert(m > 0 && "parquet::max_yyyymmdd: 统计 max 非 YYYYMMDD");
+    if (m <= 0)
+      return std::nullopt;
     out = std::max(out, m);
   }
   return out;

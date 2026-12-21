@@ -69,14 +69,18 @@ void Ids::miss(const Spec &s, std::string_view code) const {
   if (cover_ == Cover::Part || !from<Bq>(s))
     return;
   const std::lock_guard lock(miss_mu_);
-  if (!live_loaded_) {
+  if (!live_loaded_) { // 在市快照未同步 / 读不回 (已删) → 不报
     const Catalog cat;
     const Spec &ls = spec("cn_stock_static_data");
     const std::string key(key_col(ls));
-    const pq::TableView v(read(need(cat, ls), {key, "name"}));
-    const pq::Col k = v.col(key), name = v.col("name");
-    for (std::int64_t i = 0; i < v.rows(); ++i)
-      live_.emplace(k.str(i), name.str(i));
+    if (const Shard *sh = cat.find(ls.name, 0)) {
+      const pq::TableView v(read(*sh, {key, "name"}));
+      if (v.rows() > 0) {
+        const pq::Col k = v.col(key), name = v.col("name");
+        for (std::int64_t i = 0; i < v.rows(); ++i)
+          live_.emplace(k.str(i), name.str(i));
+      }
+    }
     live_loaded_ = true;
   }
   const auto it = live_.find(code);

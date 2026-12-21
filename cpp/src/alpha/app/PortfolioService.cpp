@@ -5,7 +5,7 @@
 #include "alpha/engine/Engine.hpp"
 #include "base/Hash.hpp"
 #include "base/Profiler.hpp"
-#include "base/Snap.hpp"
+#include "disk/Snap.hpp"
 #include "features/pool/Basket.hpp"
 #include "features/store/Lib.hpp"
 #include "state/SharedData.hpp"
@@ -90,7 +90,7 @@ using PortfolioProbes = engine::Probes<engine::BufBookP>;
 
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
 
-// ---- 账线的盘上缓存 (<库>/cache/ledger/, 随库重算一起清): 因子组合账一条目一件 (落因子池 Bar 库下, 名 = 规格 sig 的指纹) ⇄ 篮子 + 个股账一件 basket (落 all.bar 下)
+// ---- 账线的盘上缓存 (run/features/<池>/<档>/cache/ledger/, 随库全量重算一起清): 因子组合账一条目一件 (落因子池 Bar 库下, 名 = 规格 sig 的指纹) ⇄ 篮子 + 个股账一件 basket (落 all.bar 下)
 //   件 = 头 (magic + 戳的指纹) + 账 (base/Snap.hpp 文件档: 尾标 + fsync + rename, 截断 / 半份的件当缺);
 //   戳 = 规格 sig + kLedgerSemver + 后端 + 所依各库的清单 lib.json · 续算点 snapshot.bin 的落盘时刻 (因子账 = 标签库 + 叶所在库 ⇄ 篮子账 = all.bar)
 //   + 成本模型的落盘时刻 (只因子账: 冲击平面; 篮子账不付冲击)
@@ -122,10 +122,10 @@ uint64_t stamp_of(const std::string &sig, bool gpu, features::LibMask libs, bool
   return base::hash::fnv(base::hash::kFnv, s);
 }
 
-std::filesystem::path ledger_file(features::LibId lib, std::string name) {
+disk::Key ledger_key(features::LibId lib, std::string name) {
   disk::Key k = features::store::lib_key(lib);
   k.name = std::move(name);
-  return disk::path(disk::LibLedgerFile, k);
+  return k;
 }
 
 template <class Ar>
@@ -133,7 +133,11 @@ void ledger_io(Ar &ar, engine::LedgerLines &x) {
   ar(x.n);
   ar(x.P);
   base::snap::items(ar, x.v);
-  assert(x.v.size() == static_cast<size_t>(x.n) * static_cast<size_t>(x.P) && "账线缓存: 线形与长度不符");
+  const bool shaped = x.v.size() == static_cast<size_t>(x.n) * static_cast<size_t>(x.P);
+  if constexpr (Ar::kLoad)
+    disk::need(shaped, "账线缓存: 线形与长度不符");
+  else
+    assert(shaped && "账线缓存: 线形与长度不符");
 }
 template <class Ar>
 void ledger_io(Ar &ar, PortfolioLedger &b) {
@@ -153,14 +157,14 @@ void ledger_io(Ar &ar, PortfolioLedger &b) {
   base::snap::items(ar, b.keys);
 }
 
-// 件 (lib, name): 完整且头对得上戳 stamp 才读体 body(ar) (没有 / 不完整 / 对不上 → false) ⇄ 原子写
+// 件 (lib, name): 完整且头对得上戳 stamp 才读体 body(ar) (无件 / 对不上 → false; 坏 → 已删, false; 读到一半的由调用方弃) ⇄ 原子写
 template <class Body>
 bool ledger_read(features::LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
-  return base::snap::read_file(ledger_file(lib, name), LedgerHead{.stamp = stamp}, body);
+  return disk::load_snap(disk::RunLibLedgerFile, ledger_key(lib, name), LedgerHead{.stamp = stamp}, body);
 }
 template <class Body>
 void ledger_write(features::LibId lib, const std::string &name, uint64_t stamp, Body &&body) {
-  base::snap::write_file(ledger_file(lib, name), LedgerHead{.stamp = stamp}, body);
+  disk::save_snap(disk::RunLibLedgerFile, ledger_key(lib, name), LedgerHead{.stamp = stamp}, body);
 }
 
 // 因子组合账: 落在因子池的 Bar 库下, 名 = 规格 sig 的指纹

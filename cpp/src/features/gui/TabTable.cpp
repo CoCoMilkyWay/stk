@@ -834,7 +834,7 @@ void save_feature_table_json(const state::SharedData &data, const app::Preview &
     file << " ]";
   }
   file << "\n}\n";
-  disk::write(disk::LibPreview, store::lib_key(lib.id), file.str());
+  disk::write(disk::RunLibPreview, store::lib_key(lib.id), file.str());
 }
 
 } // namespace features::gui

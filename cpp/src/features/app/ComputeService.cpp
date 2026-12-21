@@ -194,6 +194,7 @@ bool ComputeService::run(ComputeRequest &cfg) {
     // 续算: 不清库, 跑完才落新清单 (中途取消 = 旧清单 + 旧续算点仍对得上, 再续即可; 已重落盘的尾窗日标签按新日结清, 再续同值重写)
     if (!cfg.resume) {
       disk::remove(disk::Lib, features::store::lib_key(lib.id)); // 可能与 reader 判废删库并发
+      disk::remove(disk::RunLibCache, features::store::lib_key(lib.id));
       features::store::Reader::set_lib_stale(lib.id, false);
       features::store::save_lib(lib);
     }

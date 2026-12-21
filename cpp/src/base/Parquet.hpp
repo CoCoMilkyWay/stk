@@ -30,29 +30,28 @@
 //   i32(i, def): int/uint/bool 列 → int;   null → def
 //   str(i):      string 列 → string_view;  null → {}
 //   yyyymmdd_all(out): 整列一次转 (千万行量级的批量扫描走这条)
-// 列名缺失 / 类型不符 → assert (fail fast).
+// 访问时列名缺失 / 类型不符 → assert (fail fast; 请求的列不在件里已由 read_table 判读不回).
 // ============================================================================
 namespace base::parquet {
 
-// columns 空 = 全列; 非空 = 只读这些列 (列名缺失 → assert).
+// columns 空 = 全列; 非空 = 只读这些列.
 // dict_columns 里的列以 dictionary<string,int32> 落地 (须是 BYTE_ARRAY 物理类型).
-// 件读不回 (打不开 / 尾部元数据 / 数据页坏) → nullptr, 由持有方按其布局处置
+// 件读不回 (打不开 / 尾部元数据 / 数据页坏 / 请求的列不在) → nullptr, 由持有方按其布局处置
 std::shared_ptr<arrow::Table>
 read_table(const std::filesystem::path &path, const std::vector<std::string> &columns = {},
            const std::vector<std::string> &dict_columns = {});
 
-// 日期列 max → YYYYMMDD, 只读 footer 列统计 (零解码); 0 行 / 全 null → 0; 件读不回 → 无.
-//   列须为 timestamp[ns] 或 "YYYYMMDD" string (与 Col::yyyymmdd 同口径); 有值却缺统计 → assert.
+// 日期列 max → YYYYMMDD, 只读 footer 列统计 (零解码); 0 行 / 全 null → 0;
+//   件读不回 (打不开 / 列不在 / 列不是 timestamp[ns] 或 "YYYYMMDD" string (与 Col::yyyymmdd 同口径) / 有值却缺统计) → 无.
 std::optional<std::int32_t> max_yyyymmdd(const std::filesystem::path &path, const std::string &column);
 
 void write_table_atomic(const std::filesystem::path &path,
                         const std::shared_ptr<arrow::Table> &t);
 
-// 增量 append — 旧文件 + t 拼接后原子重写 (开放月水位增量落盘).
+// 增量 append — 旧文件 + t 拼接后原子重写 (开放月水位增量落盘); 返回 false = 旧件读不回 / schema 不一致, 什么也没写 (由持有方按其布局处置).
 //   旧文件不存在 → 等价 write_table_atomic (0 行也落文件建档);
-//   旧文件存在 ∧ t 0 行 → 只 touch mtime (探测计入 dedup 窗口, 连跑不重发查询);
-//   schema 不一致 → assert (服务端同表 schema 稳定; 变了 fail fast).
-void append_table_atomic(const std::filesystem::path &path,
+//   旧文件存在 ∧ t 0 行 → 只 touch mtime (探测计入 dedup 窗口, 连跑不重发查询).
+bool append_table_atomic(const std::filesystem::path &path,
                          const std::shared_ptr<arrow::Table> &t);
 
 // 归还 Arrow 内存池与进程堆的空闲页给操作系统

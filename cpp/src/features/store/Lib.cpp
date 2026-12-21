@@ -121,13 +121,13 @@ Lib load_lib(LibId id) {
   Lib lib;
   lib.id = id;
   lib.dir = lib_dir(id);
-  // 读不回 (坏 JSON / 档与目录不符 / 日期轴空或非升序 / 代码不在 A 轴上 / 轴外非全局 id 升序) → 按布局表删整库 (Unit: 日文件列序随清单), 同未建库
+  // 坏 (坏 JSON / 档与目录不符 / 日期轴空或非升序) → 按布局表删整库 (Cache 单元: 日文件列序随清单); 过期 (代码不在资产注册表上: 注册表丢过) → 不删; 皆同未建库
   const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
   const auto on_axis = [&](const std::vector<std::string> &cs) { return std::ranges::all_of(cs, [&](const std::string &c) { return table.find(c) < table.size(); }); };
   Manifest m;
   if (!disk::load_json(disk::LibManifest, lib_key(id), m, [&](const Manifest &x) {
-        return x.tier == tier_name(lib.tier()) && !x.dates.empty() && std::ranges::is_sorted(x.dates) && on_axis(x.codes) && on_axis(x.outside) &&
-               std::ranges::is_sorted(ids_of(x.outside));
+        disk::current(on_axis(x.codes) && on_axis(x.outside), "库清单: 代码不在资产注册表上");
+        return x.tier == tier_name(lib.tier()) && !x.dates.empty() && std::ranges::is_sorted(x.dates) && std::ranges::is_sorted(ids_of(x.outside));
       }))
     return lib; // 未建库
   lib.dates = m.dates;

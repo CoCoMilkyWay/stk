@@ -24,7 +24,7 @@ namespace features::store {
 // A / axis_hash = 池 A 轴大小 / 指纹 (PoolAxis, 来自库清单, 见 store/Lib.hpp):
 //   读端构造时带期望池轴 (A + hash), 逐文件精确比对, 不做兼容展宽.
 // 头不符分两类:
-//   头不全 / 格式版本 / 字段表指纹 = 旧库, 已无法解释 → 日文件读不回, 按布局表处置 (disk::bad, Unit: 删整库) + 置 stale() + 拉起构建的取消旗
+//   截断 / 格式版本 / 字段表指纹 = 旧库或坏库, 已无法解释 → 日文件读不回, 按布局表处置 (disk::bad, Cache 单元: 删整库) + 置 stale() + 拉起构建的取消旗
 //     (构造时可传), 在跑的构建在既有取消检查点收工, 等用户点 compute 重算. 不断言: 改字段表是常规操作, 不该闪退.
 //   池轴 A / 指纹 = 本 reader 持的清单过期 (池已按新清单重算, 文件与新清单一致) → 只置 stale 空转, 不删库;
 //     请求方重读清单 (新请求 / 重建服务) 即自愈.
@@ -47,7 +47,7 @@ private:
       abort_->store(true, std::memory_order_relaxed); // 复用取消信号: 构建循环的既有检查点即刻收工
     return true;
   }
-  // 日文件读不回: 作废 + 按布局表处置 (Unit: 删整库; 可能与 ComputeService 清库 / 别的 reader 判废并发) + 登记判废
+  // 日文件读不回: 作废 + 按布局表处置 (Cache 单元: 删整库; 可能与 ComputeService 清库 / 别的 reader 判废并发) + 登记判废
   void broken(base::Ymd date, size_t level, const char *why) const {
     if (!stall(why))
       return;

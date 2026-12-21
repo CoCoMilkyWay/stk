@@ -1,6 +1,7 @@
 #include "agent/app/Notes.hpp"       // kNoteKinds
 #include "alpha/engine/File.hpp"     // valid_factor_name
 #include "alpha/engine/Table.hpp"    // kFactorLevels
+#include "data/fundamental/Axis.hpp" // asset_axis
 #include "data/fundamental/Spec.hpp" // kSpecs
 #include "disk/Disk.hpp"
 #include "disk/Tidy.hpp"
@@ -85,6 +86,9 @@ bool known(Node n, const Key &k) {
 int main() {
   disk::bind_known(&known);
   disk::tidy();
+  // 补不回的件 (布局表属 State) 开机即读: 坏即在此停下, 不留到运行中途
+  features::store::feature_pools();
+  data::fundamental::asset_axis();
   features::store::Reader::sweep_stale();
   return shell::gui::run_gui();
 }

@@ -167,7 +167,7 @@ void match(const std::vector<CashFlow> &rows, const std::vector<Deal> &deals) {
   need(off.empty(), "历史成交对不上资金流水的买卖 (日 代码 流水/成交): " + off);
 }
 
-// 两件同在账本单元 (disk::LiveLedger): 任一读不回 / 拉于不同 (两次落盘之间被杀) / 缺一 → 按布局表处置 (Unit: 删整个账本), 同无账本 (下次开户起重查)
+// 两件同在账本单元 (disk::LiveLedger): 任一读不回 / 拉于不同 (两次落盘之间被杀) / 缺一 → 按布局表处置 (Cache 单元: 删整个账本), 同无账本 (下次开户起重查)
 Cache load() {
   const std::lock_guard<std::mutex> lock(disk_mu);
   Cache c;

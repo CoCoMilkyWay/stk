@@ -117,7 +117,7 @@ struct FileRec {
   uint32_t magic, n;
 };
 static_assert(std::is_trivially_copyable_v<LevelBar>);
-static_assert(sizeof(LevelBar) == 20, "外盘 K 盘上一根定宽: 改根布局须换 kMagic (旧件读不回即停下, disk::ForeignK = Halt)");
+static_assert(sizeof(LevelBar) == 20, "外盘 K 盘上一根定宽: 改根布局须换 kMagic (旧件读不回即删, disk::ForeignK = Cache)");
 
 disk::Key key_of(size_t k, Lvl l) { return {.level = kLevelName[l], .name = kForeignDefs[k].code}; }
 
@@ -470,7 +470,7 @@ void ForeignRoute::load() {
       std::string blob;
       bool compact = false;
       KLine &q = k_[k][static_cast<size_t>(l)];
-      if (!disk::load(disk::ForeignK, key, [&](const std::string &text) { // 读不回 → 停下 (外盘唯一的历史)
+      if (!disk::load(disk::ForeignK, key, [&](const std::string &text) { // 坏 → 已删 (接口还给得出的近段下轮重拉)
             q = kline_of(text, compact);
             blob = text;
             return true;
@@ -489,8 +489,10 @@ void ForeignRoute::load() {
   if (disk::exists(disk::ForeignSeen)) {
     base::Mapped m(p);
     const std::string_view blob(reinterpret_cast<const char *>(m.data()), m.size());
-    if (blob.size() >= sizeof(SeenHead) && base::load<SeenHead>(blob, 0).magic == kSeenMagic &&
-        blob.size() == SeenGrid{base::load<SeenHead>(blob, 0).n, 0}.bytes()) { // 别的格式 / 长度与品种数不符 → 按本次品种表重写
+    if (!(blob.size() >= sizeof(SeenHead) && base::load<SeenHead>(blob, 0).magic == kSeenMagic &&
+          blob.size() == SeenGrid{base::load<SeenHead>(blob, 0).n, 0}.bytes())) { // 别的格式 / 长度与品种数不符: 坏件 (删, 下面按本次品种表重写)
+      disk::bad(disk::ForeignSeen, {}, "格式不认识 / 长度与品种数不符");
+    } else {
       const SeenGrid g{base::load<SeenHead>(blob, 0).n, 0};
       bool same = g.n == kForeigns;
       for (size_t i = 0; i < g.n; ++i) {

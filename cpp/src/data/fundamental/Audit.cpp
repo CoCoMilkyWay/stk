@@ -384,8 +384,10 @@ private:
   // 一槽读盘一次: 每行 n +1, 各列逐值累加 (巨潮按栏计数)
   std::map<Ymd, Fp> base(const Spec &s, const Cols &L, const Slot &sl) const {
     const auto t = read(*sl.sh);
-    const std::vector<Ymd> d = days_of(*t, s, sl.ym());
     std::map<Ymd, Fp> out;
+    if (t->num_rows() == 0) // 0 行 / 读不回 (已删): 本地全无, 与远端对不上即修
+      return out;
+    const std::vector<Ymd> d = days_of(*t, s, sl.ym());
     std::vector<i128 *> acc(d.size());
     i128 *cur = nullptr;
     for (std::size_t i = 0; i < d.size(); ++i) {

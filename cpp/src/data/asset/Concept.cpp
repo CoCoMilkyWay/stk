@@ -47,9 +47,9 @@ const ConceptTable &concepts() {
     std::vector<std::vector<std::uint16_t>> by(G);
     o.hash = data::fundamental::kAxisChain0;
     const data::fundamental::Catalog cat;
-    if (const data::fundamental::Shard *sh = cat.find("concept", 0)) {
-      const base::parquet::TableView v(data::fundamental::read(*sh));
-      assert(v.rows() > 0 && "concept: _meta/concept.parquet 为空");
+    const data::fundamental::Shard *sh = cat.find("concept", 0);
+    if (const std::shared_ptr<arrow::Table> t = sh ? data::fundamental::read(*sh) : nullptr; t && t->num_rows() > 0) { // 读不回 (已删) = 无概念快照
+      const base::parquet::TableView v(t);
       o.date = v.col("trade_date").yyyymmdd(0);
       assert(o.date > 0 && "concept: trade_date 非法");
       const base::parquet::Col c_sym = v.col("ts_code"), c_code = v.col("code"), c_name = v.col("name");

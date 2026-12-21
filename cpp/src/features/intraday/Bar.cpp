@@ -302,8 +302,13 @@ std::string Bar::check() const {
       if (R == 0)
         continue;
       disk.assign(L.rows * F * A, FeatureFloat{});
-      [[maybe_unused]] const store::DayFile::Status st = store::DayFile::read_layer(store::lib_day_file(lib_.id, days_[i], level), L, disk.data(), A, lib_.axis.hash, sc);
-      assert(st == store::DayFile::Status::Ok && "对拍: 正式库该日日文件读不回");
+      if (const store::DayFile::Status st = store::DayFile::read_layer(store::lib_day_file(lib_.id, days_[i], level), L, disk.data(), A, lib_.axis.hash, sc);
+          st != store::DayFile::Status::Ok) { // 正式库该日读不回: 头不符 / 截断按布局表处置 (删整库), 本层不对拍
+        if (st != store::DayFile::Status::Missing && st != store::DayFile::Status::AxisSize && st != store::DayFile::Status::AxisHash)
+          disk::bad(disk::LibDayFile, store::lib_day_key(lib_.id, days_[i], level), store::DayFile::why(st));
+        out += "| " + std::string(level_name(level)) + " | 读不回: " + store::DayFile::why(st) + " | | | | |\n";
+        continue;
+      }
       size_t cells = 0, diff = 0, cols = 0;
       for (size_t f = 0; f < F; ++f) {
         if (L.fields[f].kind == FeatureDataType::LB) // 标签实盘不结算

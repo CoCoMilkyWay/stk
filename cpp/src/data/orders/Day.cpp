@@ -108,30 +108,36 @@ const DayIndex &DayReader::index() {
   if (indexed_)
     return index_;
 
-  // 读不回: 按布局表处置 (disk::OrdersDay = Halt)
-  const auto need = [&](bool ok, const char *why) {
-    if (!ok)
-      disk::bad(disk::OrdersDay, {.date = date_}, why);
-  };
+  // 坏件: 按布局表处置 (disk::OrdersDay = Cache: 删, 下轮扫描即当未编, 补编), 本 reader 当空日 (无帧无墓碑)
+  indexed_ = true;
+  const char *why = read_index();
+  if (!why)
+    return index_;
+  disk::bad(disk::OrdersDay, {.date = date_}, why);
+  index_ = DayIndex{};
+  return index_;
+}
+
+const char *DayReader::read_index() {
   const uint64_t size = base::file_size(fd_);
   DayFileHeader head{};
-  need(size >= sizeof(head), "日文件短于头");
-  need(base::file_pread(fd_, &head, sizeof(head), 0) == sizeof(head), "日文件头读不全");
-  need(head.magic == DayFileHeader::kMagic, "不是 orders 日文件 (magic 不符)");
-  need(head.header_size == sizeof(DayFileHeader), "日文件头长不符 (结局数 / 判据列数变了?)");
-
+  if (size < sizeof(head))
+    return "日文件短于头";
+  if (base::file_pread(fd_, &head, sizeof(head), 0) != sizeof(head))
+    return "日文件头读不全";
+  if (head.magic != DayFileHeader::kMagic)
+    return "不是 orders 日文件 (magic 不符)";
+  if (head.header_size != sizeof(DayFileHeader))
+    return "日文件头长不符 (结局数 / 判据列数变了?)";
   const uint64_t refs_bytes = uint64_t(head.n_entries) * sizeof(FrameRef);
-  need(size >= sizeof(head) + refs_bytes, "日文件目录越界 (截断?)");
+  if (size < sizeof(head) + refs_bytes)
+    return "日文件目录越界 (截断?)";
   const uint64_t refs_offset = size - refs_bytes;
-
   index_.refs.resize(head.n_entries);
-  need(base::file_pread(fd_, index_.refs.data(), refs_bytes, refs_offset) == refs_bytes, "日文件目录读不全");
-
+  if (base::file_pread(fd_, index_.refs.data(), refs_bytes, refs_offset) != refs_bytes)
+    return "日文件目录读不全";
   index_.rec = head.rec;
-  if (const char *f = index_.flaw(refs_offset))
-    need(false, f);
-  indexed_ = true;
-  return index_;
+  return index_.flaw(refs_offset);
 }
 
 FrameView DayReader::get(const FrameRef &ref, FrameDecoder &dec) {

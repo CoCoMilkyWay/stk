@@ -1,10 +1,13 @@
 #pragma once
 
 #include "base/Date.hpp"
+#include "disk/Disk.hpp"
 #include "features/Levels.hpp" // PerTier / ALL_TIERS
+#include "features/store/Day.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Snap.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <functional>
@@ -86,7 +89,8 @@ inline const TierOps &tier_ops(TierId t) {
   __builtin_unreachable();
 }
 
-// 可续算: 库清单末日的续算点在, 且对得上清单轴 + 当前状态指纹 (见 store/Snap.hpp); 随轴库另须清单轴 ⊆ 同池定轴库清单轴; 否则只能全量.
+// 可续算: 库清单末日的续算点在, 且对得上清单轴 + 当前状态指纹 (见 store/Snap.hpp), 尾窗日的日文件完整; 随轴库另须清单轴 ⊆ 同池定轴库清单轴; 否则只能全量.
+//   续算点 / 尾窗日文件在而不完整 = 坏件, 按布局表处置 (Cache: 删整库, 同未建库)
 // 续算 ≡ 同清单全量 (逐位一致): 轴随清单冻结 (轴外见 store::Lib::outside), 日频面板按库首日起建, 尾窗日标签此轮结清后重落盘.
 // 回测续算 (ComputeService lib_run) 与实盘接回 (features/intraday/Bar.hpp) 同一判据
 inline bool resumable(const store::Lib &lib) {
@@ -94,7 +98,28 @@ inline bool resumable(const store::Lib &lib) {
     return false;
   if (store::axis_lib(lib.id) != lib.id && !data::fundamental::axis_within(lib.axis, store::load_lib(store::axis_lib(lib.id)).axis))
     return false;
-  return store::Snap::head(store::lib_snap_file(lib.id)) == tier_ops(lib.tier()).snap_header(lib, lib.dates.back());
+  const disk::Key key = store::lib_key(lib.id);
+  const store::SnapHeader h = store::Snap::head(store::lib_snap_file(lib.id));
+  if (h == store::SnapHeader{}) {
+    if (disk::exists(disk::LibSnapshot, key))
+      disk::bad(disk::LibSnapshot, key, "续算点不完整");
+    return false;
+  }
+  if (!(h == tier_ops(lib.tier()).snap_header(lib, lib.dates.back())))
+    return false;
+  store::DayFile::Scratch s;
+  for (size_t i = lib.dates.size() - std::min(lib.dates.size(), tier_ops(lib.tier()).pend_days); i < lib.dates.size(); ++i)
+    for (size_t level = 0; level < kLevelCount; ++level) {
+      if (!has_level(lib.tier(), level))
+        continue;
+      const store::DayFile::Status st = store::DayFile::whole(store::lib_day_file(lib.id, lib.dates[i], level), level_info(lib.tier(), level), lib.axis.size(), lib.axis.hash, s);
+      if (st == store::DayFile::Status::Ok)
+        continue;
+      if (st != store::DayFile::Status::Missing)
+        disk::bad(disk::LibDayFile, store::lib_day_key(lib.id, lib.dates[i], level), store::DayFile::why(st));
+      return false;
+    }
+  return true;
 }
 
 } // namespace features::compute

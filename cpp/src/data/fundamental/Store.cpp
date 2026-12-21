@@ -4,6 +4,9 @@
 #include "base/Sys.hpp"
 #include "disk/Disk.hpp"
 
+#include <arrow/chunked_array.h>
+#include <arrow/type.h>
+
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -194,18 +197,26 @@ Ymd covered(const Spec &s, const Catalog &cat, bool dense) {
 
 std::shared_ptr<arrow::Table> read(const Shard &sh, const std::vector<std::string> &cols,
                                    const std::vector<std::string> &dict) {
-  std::shared_ptr<arrow::Table> t = pq::read_table(sh.path, cols, dict);
-  if (!t)
-    disk::bad(sh.node, sh.key, "parquet 读不回");
-  return t;
+  if (std::shared_ptr<arrow::Table> t = pq::read_table(sh.path, cols, dict))
+    return t;
+  disk::bad(sh.node, sh.key, "parquet 读不回");
+  arrow::FieldVector fs;
+  std::vector<std::shared_ptr<arrow::ChunkedArray>> cs;
+  for (const std::string &c : cols) {
+    fs.push_back(arrow::field(c, arrow::null()));
+    cs.push_back(std::make_shared<arrow::ChunkedArray>(arrow::ArrayVector{}, arrow::null()));
+  }
+  return arrow::Table::Make(arrow::schema(std::move(fs)), std::move(cs), 0);
 }
 
 std::vector<Ymd> calendar(const Catalog &cat, Ymd today) {
   std::vector<Ymd> out, d;
+  bool any = false; // 有读得回的分片 (读不回的已删, 全删 = 同未同步: 空)
   for (const Shard &sh : cat.shards("all_trading_days")) {
     pq::TableView v(read(sh, {"date", "market_code"}));
     if (v.rows() == 0)
       continue;
+    any = true;
     v.col("date").yyyymmdd_all(d);
     const pq::Col mc = v.col("market_code");
     for (std::int64_t i = 0; i < v.rows(); ++i)
@@ -214,7 +225,7 @@ std::vector<Ymd> calendar(const Catalog &cat, Ymd today) {
   }
   std::sort(out.begin(), out.end());
   out.erase(std::unique(out.begin(), out.end()), out.end());
-  assert(!out.empty() && "all_trading_days 无 CN 行 (基本面未同步?)");
+  assert((!any || !out.empty()) && "all_trading_days 无 CN 行");
   return out;
 }
 
@@ -233,7 +244,9 @@ void put(const Task &t, const std::shared_ptr<arrow::Table> &table) {
     return;
   }
   if (t.how == Write::Append) {
-    pq::append_table_atomic(p, table);
+    assert(s.shape == Shape::Month && "put: 追加只有 Month 表");
+    if (!pq::append_table_atomic(p, table))
+      disk::bad(disk::FundShard, {.date = t.at, .name = s.name}, "追加: 旧分片读不回 / schema 不一致");
     return;
   }
   if (s.shape == Shape::Meta && s.snap == Snap::Day && table->num_rows() == 0) {

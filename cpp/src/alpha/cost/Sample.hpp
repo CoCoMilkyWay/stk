@@ -6,8 +6,8 @@
 //   日 = 本地 orders 日按种子洗牌取前 kSampleDays 个; 个股 = 当日有帧的资产按 (种子, 日) 洗牌取前 kSampleStocks 只;
 //   时刻 = [09:30, 11:30) ∪ [13:00, 14:57) 每 kSampleStep 秒一点, 起点相位按 (种子, 日, 资产) 随机
 //   时刻 T 的簿 = 当日逐笔中时刻 ≤ T 秒的全部处理完、下一笔之前的簿 (= T 秒末的簿)
-//   缓存 output/run/alpha/cost/YYYYMMDD.bin (disk::RunCostSample) = base/Snap.hpp 文件档: 头 (magic / 记录字节 / 金额网格) + Rec 序列;
-//   头不符 (记录或网格改过) / 不完整 = 重采; 不在所选日的件删掉
+//   缓存 output/run/alpha/cost/YYYYMMDD.bin (disk::RunCostSample) = disk/Snap.hpp 快照件: 头 (源 orders 日文件指纹 / magic / 记录字节 / 金额网格) + Rec 序列;
+//   头不符 (源重编过 / 记录或网格改过) / 不完整 = 重采; 不在所选日的件删掉
 // ============================================================================
 
 #include "alpha/cost/Model.hpp"

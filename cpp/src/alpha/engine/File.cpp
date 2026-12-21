@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -61,11 +62,10 @@ bool json_ret(const J &o, factor::stat::Ret &r) {
   return false;
 }
 
-// 已扫描过的基读回 (须是对象: 扫描时已解析过, 不该变)
+// 人写的基读回: 不在 / 非 JSON / 顶层不是对象 → discarded / 非对象 (人随时改删, 由调用方判)
 ojson read_json(const FactorDir &dir, std::string_view file) {
-  ojson j = ojson::parse(disk::read(dir.file, dir.of(file)), nullptr, /*allow_exceptions=*/false);
-  assert(j.is_object() && "因子基扫描时已解析过, 不该变");
-  return j;
+  const std::optional<std::string> text = disk::hand(dir.file, dir.of(file));
+  return text ? ojson::parse(*text, nullptr, /*allow_exceptions=*/false) : ojson(ojson::value_t::discarded);
 }
 
 void write_json(const FactorDir &dir, std::string_view file, const ojson &j) { disk::write(dir.file, dir.of(file), dump(j) + "\n"); }
@@ -151,9 +151,9 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
   Factor f;
   f.file = std::string(file);
   f.name_en = dir.of(file).name;
-  const json j = json::parse(disk::read(dir.file, dir.of(file)), nullptr, /*allow_exceptions=*/false);
+  const ojson j = read_json(dir, file);
   if (j.is_discarded() || !j.is_object()) {
-    f.error = "JSON 解析失败 / 顶层不是对象";
+    f.error = "文件不在 / JSON 解析失败 / 顶层不是对象";
     return f;
   }
   if (const auto it = j.find("note"); it != j.end() && it->is_string())
@@ -320,13 +320,16 @@ std::string update_factor_file(const FactorDir &dir, const FeatureTable &feature
   if (!parse_template(features, expr_src, e, err))
     return "";
   const std::string new_file = std::string(new_name) + ".json";
-  assert(disk::exists(dir.file, dir.of(file)));
+  if (!disk::exists(dir.file, dir.of(file))) {
+    err = "已不在 " + std::string(file);
+    return "";
+  }
   if (new_file != file && disk::exists(dir.file, dir.of(new_file))) {
     err = "已存在 " + new_file;
     return "";
   }
   // 原文件可能是 BROKEN (非 JSON / 非对象): 那就从空对象重建; 否则保留人加的其他键
-  ojson j = ojson::parse(disk::read(dir.file, dir.of(file)), nullptr, /*allow_exceptions=*/false);
+  ojson j = read_json(dir, file);
   if (!j.is_object())
     j = ojson::object();
   if (factor::stat::Ret r; !json_ret(j, r))
@@ -360,13 +363,14 @@ std::string update_factor_file(const FactorDir &dir, const FeatureTable &feature
 }
 
 void delete_factor_file(const FactorDir &dir, std::string_view file) {
-  assert(disk::exists(dir.file, dir.of(file)));
   drop_weights(dir, file);
   disk::remove(dir.file, dir.of(file));
 }
 
 void set_factor_type(const FactorDir &dir, std::string_view file, factor::stat::Ret ret) {
   ojson j = read_json(dir, file);
+  if (!j.is_object()) // 人刚改坏 / 删掉: 不动它 (下次扫描报 BROKEN)
+    return;
   j["type"] = factor::stat::ret_token(ret);
   drop_weights(dir, file);
   write_json(dir, file, j);

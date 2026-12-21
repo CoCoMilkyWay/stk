@@ -81,7 +81,7 @@ struct DayFile {
   enum class Status : uint8_t {
     Ok,
     Missing,  // 文件不在 (库被外部清除)
-    Short,    // 文件短于头 (损坏)
+    Short,    // 文件截断: 短于头 / 目录 / 载荷 (损坏)
     Format,   // magic 不符 (旧格式版本)
     AxisSize, // 池轴大小不符
     AxisHash, // 池轴指纹不符
@@ -95,7 +95,7 @@ struct DayFile {
     case Status::Missing:
       return "特征库已被清除";
     case Status::Short:
-      return "日文件短于头 (特征库损坏)";
+      return "日文件截断 (特征库损坏)";
     case Status::Format:
       return "日文件格式版本不符 (特征库是旧格式写的)";
     case Status::AxisSize:
@@ -156,7 +156,7 @@ struct DayFile {
     return end;
   }
 
-  // 一层一天: 读 cols[0..n) 到 dst [n][T][A] (第 i 槽 = 列 cols[i]). 非 Ok 时 dst 不动.
+  // 一层一天: 读 cols[0..n) 到 dst [n][T][A] (第 i 槽 = 列 cols[i]). 头不符时 dst 不动; 载荷截断 (Short) 时 dst 可能已写一半, 调用方作废.
   static Status read(const std::string &path, const LevelInfo &L, const size_t *cols, size_t n, FeatureFloat *dst, size_t A,
                      std::uint64_t axis_hash, Scratch &s) {
     TRACE_N("FeatureDayRead");
@@ -186,9 +186,10 @@ struct DayFile {
         const size_t len = static_cast<size_t>(end - begin);
         if (s.buf.size() < len)
           s.buf.resize(len);
-        const size_t got = base::file_pread(fd, s.buf.data(), len, begin);
-        assert(got == len && "特征日文件载荷越过文件末尾 (目录与文件不符)");
-        (void)got;
+        if (base::file_pread(fd, s.buf.data(), len, begin) != len) { // 载荷越过文件末尾 (目录与文件不符)
+          base::file_close(fd);
+          return Status::Short;
+        }
       }
 
       TRACE_N("CodecDecode");
@@ -214,6 +215,19 @@ struct DayFile {
     base::file_close(fd);
   }
 
+  // 一层一天完整: 头合 ∧ 目录所指的各列载荷都在文件内 (不解码); 续算前核尾窗日 (之后 read_layer 读不回只可能是被并发改写)
+  static Status whole(const std::string &path, const LevelInfo &L, size_t A, std::uint64_t axis_hash, Scratch &s) {
+    int fd = -1;
+    if (const Status st = open_(path, L, A, axis_hash, s, fd); st != Status::Ok)
+      return st;
+    const uint64_t n = base::file_size(fd);
+    base::file_close(fd);
+    for (size_t f = 0; f < L.n_fields; ++f)
+      if (s.dir[f].offset + s.dir[f].size > n)
+        return Status::Short;
+    return Status::Ok;
+  }
+
   // 一层一天只核头里与池轴无关的几项 (头完整 / magic / 字段表指纹): 不需库清单的池轴, 启动自检用
   static Status probe(const std::string &path, const LevelInfo &L) {
     const int fd = base::file_open_read(path.c_str());
@@ -228,7 +242,7 @@ struct DayFile {
                                                : Status::Ok;
   }
 
-  // 一层一天整层读回 layer [T][F][A] (write 的逆): 按 write 的同一列组, 一组 read 进 s.column 再散回 layer. 非 Ok 时 layer 不动.
+  // 一层一天整层读回 layer [T][F][A] (write 的逆): 按 write 的同一列组, 一组 read 进 s.column 再散回 layer. 非 Ok 时 layer 可能已写一半, 调用方作废.
   static Status read_layer(const std::string &path, const LevelInfo &L, FeatureFloat *layer, size_t A,
                            std::uint64_t axis_hash, Scratch &s) {
     TRACE_N("FeatureDayReadLayer");
@@ -240,10 +254,8 @@ struct DayFile {
       const size_t nf = std::min(group, F - f0);
       for (size_t j = 0; j < nf; ++j)
         cols[j] = f0 + j;
-      if (const Status st = read(path, L, cols, nf, s.column.data(), A, axis_hash, s); st != Status::Ok) {
-        assert(f0 == 0 && "整层读回中途头不符 (日文件被换掉)");
+      if (const Status st = read(path, L, cols, nf, s.column.data(), A, axis_hash, s); st != Status::Ok)
         return st;
-      }
       scatter_(s.column.data(), T, F, A, f0, nf, layer);
     }
     return Status::Ok;
@@ -259,23 +271,23 @@ private:
       return Status::Missing;
     DayHeader head{};
     const size_t got = base::file_pread(fd, &head, sizeof(head), 0);
-    const Status st = got != sizeof(head)                 ? Status::Short
-                      : head.magic != DayHeader::kMagic   ? Status::Format
-                      : head.A != A                       ? Status::AxisSize
-                      : head.axis_hash != axis_hash       ? Status::AxisHash
-                      : head.fingerprint != L.fingerprint ? Status::Fields
-                                                          : Status::Ok;
+    Status st = got != sizeof(head)                 ? Status::Short
+                : head.magic != DayHeader::kMagic   ? Status::Format
+                : head.A != A                       ? Status::AxisSize
+                : head.axis_hash != axis_hash       ? Status::AxisHash
+                : head.fingerprint != L.fingerprint ? Status::Fields
+                : head.T != L.rows || head.F != F   ? Status::Format // 落盘形状恒为满 (rows / n_fields)
+                                                    : Status::Ok;
+    if (st == Status::Ok) {
+      s.dir.resize(F);
+      if (base::file_pread(fd, s.dir.data(), F * sizeof(ColSpan), sizeof(head)) != F * sizeof(ColSpan))
+        st = Status::Short;
+    }
     if (st != Status::Ok) {
       base::file_close(fd);
       fd = -1;
-      return st;
     }
-    assert(head.T == L.rows && head.F == F && "形状不符: 落盘形状恒为满 (rows / n_fields)");
-    s.dir.resize(F);
-    const size_t dir_got = base::file_pread(fd, s.dir.data(), F * sizeof(ColSpan), sizeof(head));
-    assert(dir_got == F * sizeof(ColSpan) && "特征日文件目录读不全");
-    (void)dir_got;
-    return Status::Ok;
+    return st;
   }
 
   // 首尾相接的列载荷并成一段读, 一段最多这么大

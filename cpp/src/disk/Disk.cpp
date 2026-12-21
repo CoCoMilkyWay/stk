@@ -347,37 +347,40 @@ void remove(Node n, const Key &k) {
   fs::remove_all(grave);
 }
 
+std::optional<std::string> hand(Node n, const Key &k) {
+  DISK_ASSERT(def(n).kind == Kind::File && def(n).cls == Cls::Hand, "disk::hand: 节点不是人写的件 (布局表属列 Hand)", where(n, k));
+  return base::file_read_all(path(n, k).c_str());
+}
+
 void bad(Node n, const Key &k, std::string_view why) {
-  const Bad b = def(n).bad;
-  DISK_ASSERT(def(n).kind == Kind::File && b != Bad::Nil, "disk::bad: 节点无读不回之说 (布局表坏件列 Nil)", where(n, k));
-  const fs::path p = path(n, k);
+  const Cls c = def(n).cls;
+  DISK_ASSERT(def(n).kind == Kind::File && c != Cls::Nil, "disk::bad: 节点无读不回之说 (布局表属列 Nil)", where(n, k));
+  const Node gone = gone_of(n);
   std::string done;
-  switch (b) {
-  case Bad::Drop:
-    done = def(n).seed ? "已删, 落默认新件" : "已删";
+  switch (c) {
+  case Cls::Cache:
+    done = gone != n ? "已删所属单元 " + path(gone, k).string() : def(n).seed ? "已删, 落默认新件"
+                                                                              : "已删";
     break;
-  case Bad::Unit:
-    done = "已删所属单元 " + path(unit_of(n), k).string();
-    break;
-  case Bad::Halt:
+  case Cls::State:
     done = def(n).seed ? "停下: 修好它, 或删掉它 (= 无件, 落默认新件) 再起" : "停下: 修好它, 或删掉它 (= 无件) 再起";
     break;
-  case Bad::Hand:
+  case Cls::Hand:
     done = "人写的件, 未动: 请修正";
     break;
-  case Bad::Nil:
+  case Cls::Nil:
     break;
   }
-  std::fprintf(stderr, "[disk] %s 读不回 (%.*s), %s\n", p.string().c_str(), static_cast<int>(why.size()), why.data(), done.c_str());
+  std::fprintf(stderr, "[disk] %s 读不回 (%.*s), %s\n", path(n, k).string().c_str(), static_cast<int>(why.size()), why.data(), done.c_str());
   std::fflush(stderr);
-  if (b == Bad::Halt)
+  if (c == Cls::State)
     std::abort();
-  if (b == Bad::Drop || b == Bad::Unit)
-    remove(b == Bad::Unit ? unit_of(n) : n, k);
+  if (c == Cls::Cache)
+    remove(gone, k);
 }
 
 bool load(Node n, const Key &k, const std::function<bool(const std::string &)> &apply, const std::function<std::string()> &seed) {
-  DISK_ASSERT(def(n).kind == Kind::File && def(n).bad != Bad::Nil, "disk::load: 节点无读不回之说 (布局表坏件列 Nil)", where(n, k));
+  DISK_ASSERT(def(n).kind == Kind::File && def(n).cls != Cls::Nil, "disk::load: 节点无读不回之说 (布局表属列 Nil)", where(n, k));
   DISK_ASSERT(static_cast<bool>(seed) == def(n).seed, "disk::load: 默认新件只由且必由缺省节点给 (布局表缺省列)", where(n, k));
   const fs::path p = path(n, k);
   if (std::optional<std::string> text = base::file_read_all(p.c_str())) { // 一次读: 别的读者可能正删同一件
@@ -385,6 +388,8 @@ bool load(Node n, const Key &k, const std::function<bool(const std::string &)> &
     try {
       if (apply(*text))
         return true;
+    } catch (const Outdated &) { // 过期: 当无, 件留着等重写覆盖
+      return false;
     } catch (const std::exception &e) {
       why = e.what();
     }

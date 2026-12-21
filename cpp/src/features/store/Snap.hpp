@@ -42,7 +42,7 @@ static_assert(sizeof(SnapHeader) == 48, "续算点头必须定宽无填充");
 
 class Snap {
 public:
-  // 头; 无文件 / 头读不全 / 件长与偏移表对不上 (截断等读不回, disk::LibSnapshot = Drop: 当缺) = 全零头 (与任何期望头都不等)
+  // 头; 无文件 / 头读不全 / 件长与偏移表对不上 = 全零头 (与任何期望头都不等; 在而不完整 = 坏件, 由 compute::resumable 按布局表处置)
   static SnapHeader head(const std::string &path) {
     const int fd = base::file_open_read(path.c_str());
     if (fd < 0)

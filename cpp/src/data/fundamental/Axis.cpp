@@ -30,7 +30,7 @@ void AssetAxis::load() {
   prefix_hash_.assign(1, kAxisChain0);
   dirty_ = false;
 
-  // 读不回 (坏 JSON / 版本 / 长度 / 空码 / 重码 / hash 不符) → disk Halt 停下; 无件 → 首次建库, 空轴
+  // 读不回 (坏 JSON / 版本 / 长度 / 空码 / 重码 / hash 不符) → 停下 (布局表属 State); 无件 → 首次建库, 空轴
   const bool got = disk::load(disk::AssetAxisFile, {}, [&](const std::string &text) {
     AxisDoc d = nlohmann::ordered_json::parse(text).get<AxisDoc>();
     disk::need(d.version == kVersion, "注册表版本不认识");
