@@ -181,7 +181,9 @@ struct LinesList {
   void move(const std::string &a, const std::string &b); // a 挪到 b 的位置 (其间的顺移), 即存
 };
 
+namespace detail {
 struct PlotMemo; // 主图跨帧件: 各线的抽稀点 / 上帧图例矩阵 / 上帧图宽与右端留白 (lines/Plot.cpp)
+} // namespace detail
 // 行情页 (五页共用) 的 UI 态: 各级缓存 + 选中 / 区间 / 显隐 + 自选 + 叠加图档位 + CTA 设定
 struct TabLinesState {
   base::Stage<LinesDerKey, LinesDerived> der;
@@ -206,7 +208,7 @@ struct TabLinesState {
   bool log_y = false;
   bool nav_lg_open = false;                                                                                                                                       // NAV 主图例展开 (净 / 毛与夏普列; 折起只留年换手)
   std::set<std::string> reveal;                                                                                                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
-  std::shared_ptr<PlotMemo> plot;                                                                                                                                 // 主图跨帧件
+  std::shared_ptr<detail::PlotMemo> plot;                                                                                                                         // 主图跨帧件
   int cat[kPages] = {features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool}; // [LinesPage] 右表类别条选中组 (RowGroup)
   BasketFilter filter[features::pool::kBasketGroups] = {{}, {}, {.n_hi = 500, .flow = 5.f}};                                                                      // [BasketGroup] 默认: 指数 / 行业不滤, 概念 只数 ≤ 500 且 |流入| ≥ 5%
   bool intraday = true;                                                                                                                                           // NAV 日内栏
