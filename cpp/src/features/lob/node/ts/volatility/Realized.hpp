@@ -17,9 +17,9 @@
 //   跨分钟状态: 网格 (p_prev / 滞后链 / last_cell); 无成交分钟照常 flush = 整分钟零收益格 (幂和 0, 极值 0, 滞后链置零).
 // =============================================================================
 
-#include "features/Input.hpp"
-#include "features/TimeIndex.hpp"
 #include "features/node/stat/RetMoments.hpp"
+#include "features/schema/Input.hpp"
+#include "features/schema/TimeIndex.hpp"
 #include <cmath>
 #include <cstdint>
 
@@ -197,7 +197,7 @@ private:
   float path_len_ = 0.0f;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Realized(N) N(Realized, (Realized), (tick_data, minute_data, TakerRet.out()), onTaker, onMinute)
 
 // 一个 Δ 网格的 11 行 (d = 网格 token, dd = 网格秒数字面)

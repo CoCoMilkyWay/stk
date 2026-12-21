@@ -4,7 +4,7 @@
 #include "base/Date.hpp"
 #include "features/intraday/Status.hpp"
 #include "kit/Task.hpp" // status_color
-#include "kit/Tip.hpp"
+#include "kit/widget/Tip.hpp"
 
 #include "imgui.h"
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/NetRx.hpp"
+#include "base/net/NetRx.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/api/Cninfo.hpp"
 #include "data/api/Tushare.hpp"

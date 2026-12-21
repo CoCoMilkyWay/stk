@@ -3,9 +3,9 @@
 #include "agent/app/tools/eval_factor/EvalFactor.hpp"
 #include "agent/gui/Common.hpp"
 #include "alpha/gui/Layers.hpp"
-#include "kit/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
-#include "kit/HoverSync.hpp" // near_line / hot_row / kHotCol
-#include "kit/Sheet.hpp"     // sheet_sort / sheet_order: 参数点表的表头排序
+#include "kit/chart/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
+#include "kit/chart/HoverSync.hpp" // near_line / hot_row / kHotCol
+#include "kit/table/Sheet.hpp"     // sheet_sort / sheet_order: 参数点表的表头排序
 
 #include "implot.h"
 

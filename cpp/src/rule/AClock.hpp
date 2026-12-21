@@ -5,9 +5,9 @@
 //   段 p = [kEdges[p], kEdges[p + 1]), 首尾相接盖住 [09:15, 15:00):
 //     开盘集合竞价 09:15 | 开盘撮合 09:25 (只收单不撮合) | 连续竞价 09:30 | 午休 11:30 | 连续竞价 13:00 | 收盘集合竞价 14:57 | 收盘 15:00
 //   折叠 fold = 去掉午休: 时刻 → 自起点 origin 起的交易秒 ⇄ 展开 unfold = 其逆. 各轴只差起点:
-//     起于 kOpenCall (含开盘竞价): L_sec / L_1min / 分钟箱 (features/TimeIndex.hpp) · 层几何 (rule/Geo.hpp) · 标签交易时钟
+//     起于 kOpenCall (含开盘竞价): L_sec / L_1min / 分钟箱 (features/schema/TimeIndex.hpp) · 层几何 (rule/Geo.hpp) · 标签交易时钟
 //     起于 kAmOpen (连续竞价起): 行情 240 槽 (market/quote/Axis.hpp, 竞价并入首槽) · 成本模型日内时刻 (alpha/cost/Model.hpp)
-//     界面的日内横轴 (kit/TodAxis.hpp) = 二者之一按秒 / 分
+//     界面的日内横轴 (kit/chart/TodAxis.hpp) = 二者之一按秒 / 分
 // =============================================================================
 
 #include <cstdint>

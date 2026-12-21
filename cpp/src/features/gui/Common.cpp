@@ -1,16 +1,16 @@
 #include "features/gui/Common.hpp"
-#include "base/Format.hpp" // kNa
-#include "features/Feature.hpp"
+#include "base/text/Format.hpp" // kNa
 #include "features/gui/PoolTip.hpp"
+#include "features/schema/Feature.hpp"
 #include "features/store/Lib.hpp" // lib_name / pool_def
-#include "kit/Reorder.hpp"
 #include "kit/Task.hpp"
+#include "kit/widget/Reorder.hpp"
 #include "state/PoolOrder.hpp"
 #include "state/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "kit/Kit.hpp"
+#include "kit/widget/Kit.hpp"
 
 #include <cstdio>
 #include <optional>

@@ -24,8 +24,8 @@
 //   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "base/Ring.hpp"
-#include "features/Input.hpp"
+#include "base/container/Ring.hpp"
+#include "features/schema/Input.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -250,7 +250,7 @@ private:
   double k_ = 50.0, d_ = 50.0;            // KDJ
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Oscillator(N) N(Oscillator, (Oscillator), (day_data, AdjDay.out(AdjDay.open), AdjDay.out(AdjDay.high), AdjDay.out(AdjDay.low), AdjDay.out(AdjDay.close)), onClose)
 
 #define FIELDS_L_1day_Oscillator(X, CAT1)                                                                                                                                                                                                       \

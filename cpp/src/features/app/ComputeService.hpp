@@ -1,16 +1,16 @@
 // Compute Service - Manages feature computation with multi-threaded workers
 // 四角色: Prefetch + TS / CS / IO workers (两档同一管线, 见 features/compute/Pipeline.hpp)
-// 线程模型 (base/Service.hpp, 随对象): 进度面 = 自身 (done/total = 已落盘天 / 档的日期轴) + 本轮步骤与管线实况 round() (见 features/compute/Dashboard.hpp);
+// 线程模型 (base/thread/Service.hpp, 随对象): 进度面 = 自身 (done/total = 已落盘天 / 档的日期轴) + 本轮步骤与管线实况 round() (见 features/compute/Dashboard.hpp);
 //   store / 调度面 / 采样线程全是档的管线 (tier_ops) 的局部, 一轮一建; 收尾的各轮记进进程级轮次表 (compute_rounds, 跨进程内重启)
 //   基本面面板跨轮复用: 写库段各轮网格切片起点 (fund::Panel::origin) 相同即沿用 (续算链 all.bar → 子池同一份), 段末 release
 #pragma once
 
 #include "base/Date.hpp"
-#include "base/Service.hpp"
-#include "features/Levels.hpp"            // TierId / PerTier / PerLib
+#include "base/thread/Service.hpp"
 #include "features/compute/Dashboard.hpp" // compute::Board / compute::Step
 #include "features/compute/TierOps.hpp"   // tier_ops
 #include "features/fund/Panel.hpp"
+#include "features/schema/Levels.hpp" // TierId / PerTier / PerLib
 #include "features/store/Lib.hpp"
 
 #include <algorithm>

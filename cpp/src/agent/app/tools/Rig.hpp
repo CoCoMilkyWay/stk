@@ -21,11 +21,11 @@
 //        时段一律按 Rig 自己的钟落 (会话的钟可定格, 工作台恒走), 调用方不传时刻
 // =============================================================================
 
-#include "agent/app/Lab.hpp"
-#include "agent/app/Llm.hpp"
-#include "agent/app/Notes.hpp"
-#include "agent/app/Tools.hpp"
+#include "agent/app/lab/Lab.hpp"
+#include "agent/app/mind/Llm.hpp"
+#include "agent/app/session/Notes.hpp"
 #include "agent/app/tools/Page.hpp"
+#include "agent/app/tools/Tools.hpp"
 #include "nlohmann/json.hpp"
 
 #include <chrono>

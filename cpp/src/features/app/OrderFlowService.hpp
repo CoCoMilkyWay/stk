@@ -1,4 +1,4 @@
-// OrderFlowService — OrderFlow 三路请求的编排外观: Min / Sec / Pick 各一条 lane (后台线程) (base/Service.hpp), 三路并行
+// OrderFlowService — OrderFlow 三路请求的编排外观: Min / Sec / Pick 各一条 lane (后台线程) (base/thread/Service.hpp), 三路并行
 //
 // 线程模型 (发布物形状见 features/app/OrderFlow.hpp):
 //   - GUI 线程: 每帧把期望态键 (OrderFlow::MinKey / SecKey / PickKey) 交给 request (三路同形重载);

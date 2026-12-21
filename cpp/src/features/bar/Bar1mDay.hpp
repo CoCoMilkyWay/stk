@@ -16,7 +16,7 @@
 // =============================================================================
 
 #include "base/Date.hpp"
-#include "features/TimeIndex.hpp"
+#include "features/schema/TimeIndex.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <vector>

@@ -3,8 +3,8 @@
 //   进程内唯一 (concepts(), base::Epochal): 每进程代首次访问载入, 代内不变 (新同步的随下一代生效); 成分按这一份倒推全史 (篮子表概念切片同一份)
 #pragma once
 
-#include "base/Csr.hpp"
 #include "base/Date.hpp"
+#include "base/container/Csr.hpp"
 
 #include <cstddef>
 #include <cstdint>

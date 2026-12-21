@@ -1,7 +1,7 @@
 // Tab Compute Implementation
 #include "features/gui/TabCompute.hpp"
-#include "base/Affinity.hpp"
-#include "base/Format.hpp"
+#include "base/os/Affinity.hpp"
+#include "base/text/Format.hpp"
 #include "data/fundamental/Spec.hpp"
 #include "disk/Disk.hpp" // 因子列: output/alpha/weights/<池>/ 下的权重文件
 #include "features/app/ComputeService.hpp"
@@ -12,16 +12,16 @@
 #include "features/gui/PoolTip.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
-#include "kit/Chart.hpp" // kThinFont
-#include "kit/Columns.hpp"
-#include "kit/Reorder.hpp"
 #include "kit/Task.hpp"
+#include "kit/chart/Chart.hpp" // kThinFont
+#include "kit/table/Columns.hpp"
+#include "kit/widget/Reorder.hpp"
 #include "state/PoolOrder.hpp"
 #include "state/SharedData.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow
-#include "kit/Kit.hpp"
+#include "kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <cassert>

@@ -5,8 +5,8 @@
 #include "math/Ord.hpp"
 #include "math/Rank.hpp"
 
-#include "base/Epoch.hpp"
-#include "features/MetaCol.hpp" // metacol::lab_ok (标签有效判据, 与评估装载同一份)
+#include "base/thread/Epoch.hpp"
+#include "features/schema/MetaCol.hpp" // metacol::lab_ok (标签有效判据, 与评估装载同一份)
 #include "features/store/Reader.hpp"
 
 #include <algorithm>

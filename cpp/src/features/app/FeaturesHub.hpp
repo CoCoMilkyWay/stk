@@ -7,10 +7,10 @@
 //                 Alpha → Compute = 其余全部库 (all.lob + 子池各档: 因子挖掘的张量)
 #pragma once
 
-#include "features/Levels.hpp" // LibId / PerLib
 #include "features/app/ComputeService.hpp"
-#include "state/SharedData.hpp" // LibWrite
-#include "state/TaskState.hpp"  // TaskStatus
+#include "features/schema/Levels.hpp" // LibId / PerLib
+#include "state/SharedData.hpp"       // LibWrite
+#include "state/TaskState.hpp"        // TaskStatus
 
 #include <cstdint>
 #include <memory>

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "features/Input.hpp"
-#include "features/Schema.hpp" // NODE_COMPUTE / NODE_FLUSH (TIER_DAG)
+#include "features/schema/Input.hpp"
+#include "features/schema/Schema.hpp" // NODE_COMPUTE / NODE_FLUSH (TIER_DAG)
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -19,14 +19,14 @@ class Panel;
 // ============================================================================
 // Node: 节点类实例 + 它的输出口. 输出口 = 节点类的 y[] 本体, 无中转缓冲: 两档构图端共用
 // (lob/Graph.hpp / bar/Graph.hpp; 一个 TU 只许 include 其一, 见 NodesGenerated.hpp).
-//   契约依据 (features/Input.hpp): 采样型节点 compute 直接写 y (compute = publish);
+//   契约依据 (features/schema/Input.hpp): 采样型节点 compute 直接写 y (compute = publish);
 //   降频型节点 compute 只累计私有状态, flush 才写 y (flush = publish) ——
 //   下游与字段表在两次发布之间读到的 y = 最近一次发布的值, 尚无输出时 NaN (缺失值约定).
 //   node.compute()                   节点类的 compute()
 //   node.flush()                     节点类有 flush() 才调 (降频型结算到 y)
 //   node.reset()                     跨天 (日内节点): y 置 NaN (不留昨日尾值), 节点类有 reset() 再调
 //   node.carry()                     跨天 (日频节点, 见 is_day_trigger): y 保留; 节点类有 carry() 再调 (盘前承接: y 不是当日盘前态时改写)
-//   node.snap<kDay>(ar)              续算点 (base/Snap.hpp): 日频节点的 y (carry 保留) + 节点类有 snap(ar) 再调
+//   node.snap<kDay>(ar)              续算点 (base/file/Snap.hpp): 日频节点的 y (carry 保留) + 节点类有 snap(ar) 再调
 //   node.out(i) / node.out()         第 i 个输出口 (下游节点输入 / 字段表写回); 单口默认 0
 //   node.<port>                      节点类 enum Out 的枚举值 (node.out(node.price))
 // ============================================================================

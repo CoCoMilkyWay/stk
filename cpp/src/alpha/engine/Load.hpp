@@ -13,11 +13,11 @@
 #pragma once
 
 #include "alpha/engine/Table.hpp" // FeatureTable / FactorScope / StatScope
-#include "base/Epoch.hpp"
-#include "base/Exec.hpp"
-#include "base/Lru.hpp"
-#include "base/Progress.hpp" // Progress
-#include "factor/Check.hpp"  // check::Plane
+#include "base/container/Lru.hpp"
+#include "base/thread/Epoch.hpp"
+#include "base/thread/Exec.hpp"
+#include "base/thread/Progress.hpp" // Progress
+#include "factor/Check.hpp"         // check::Plane
 #include "factor/stat/Book.hpp"
 #include "factor/stat/Contract.hpp"
 #include "features/store/Plane.hpp"   // Day / LibReaders

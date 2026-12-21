@@ -1,15 +1,15 @@
 // Tab Operators — 见头文件
 #include "alpha/gui/TabOperators.hpp"
-#include "base/Format.hpp"
-#include "disk/Json.hpp"     // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
-#include "factor/GpuRun.hpp" // device_name: GPU 型号显示
-#include "kit/Latex.hpp"     // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
-#include "kit/Sheet.hpp"     // sheet_sort / sheet_order: 表头排序
-#include "kit/Task.hpp"      // status_color: 全局色表, 行状态着色不自配颜色
+#include "base/text/Format.hpp"
+#include "disk/Json.hpp"          // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
+#include "factor/eval/GpuRun.hpp" // device_name: GPU 型号显示
+#include "kit/Task.hpp"           // status_color: 全局色表, 行状态着色不自配颜色
+#include "kit/table/Sheet.hpp"    // sheet_sort / sheet_order: 表头排序
+#include "kit/widget/Latex.hpp"   // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
-#include "kit/Kit.hpp"
+#include "kit/widget/Kit.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
@@ -428,7 +428,7 @@ int render_tab_operators(app::OperatorsService &service, TabOperatorsState &ui) 
         "    ◦ 组 id 元只收 BIN / INT\n"
         "    ◦ 透传与取大取小一律写 REAL",
         // operator
-        "算子定义 (OpTable.hpp, LaTeX); 符号沿用 features/Schema.hpp\n"
+        "算子定义 (OpTable.hpp, LaTeX); 符号沿用 features/schema/Schema.hpp\n"
         "• x_t / x_a  本资产 t 分钟值 / 同时刻资产 a 的值; t_D 段内位置\n"
         "• W_t        窗: EXPAND {s: 同日, s ≤ t}; ROLL {s: t−d < s ≤ t}\n"
         "• n / N      窗内 / 截面有效样本数\n"

@@ -12,9 +12,9 @@
 //   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "base/Ring.hpp"
-#include "features/Input.hpp"
+#include "base/container/Ring.hpp"
 #include "features/node/stat/DayWin.hpp"
+#include "features/schema/Input.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -100,7 +100,7 @@ private:
   float prev_ = kNaN;               // 上一有成交日后复权收盘
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_DayRet(N) N(DayRet, (DayRet), (day_data, AdjDay.out(AdjDay.close)), onClose)
 
 #define DAYRET_ROWS(X, CAT1, D)                                                                                                                                                                                                        \

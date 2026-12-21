@@ -1,8 +1,8 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "features/Levels.hpp"            // PerTier / kLevelCount
 #include "features/compute/Dashboard.hpp" // compute::Stats::Core
+#include "features/schema/Levels.hpp"     // PerTier / kLevelCount
 
 #include <algorithm>
 #include <array>

@@ -1,7 +1,7 @@
 #include "features/store/Request.hpp"
 #include "base/Date.hpp"
-#include "base/Profiler.hpp"
-#include "features/Feature.hpp"
+#include "base/log/Profiler.hpp"
+#include "features/schema/Feature.hpp"
 #include "features/store/Reader.hpp"
 
 #include <algorithm>

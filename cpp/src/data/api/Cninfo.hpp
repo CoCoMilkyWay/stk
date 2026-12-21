@@ -1,7 +1,7 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "base/Http.hpp"
+#include "base/net/Http.hpp"
 
 #include <arrow/table.h>
 

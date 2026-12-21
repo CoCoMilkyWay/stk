@@ -7,8 +7,8 @@
 //   逐篮子的属性建表时定 (热循环只查数组); 成员规则一条两读 (枚举 each ⇄ 验证 judge); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数, 逐只枚举 (篮子, 权);
 //   成员两步对仗 members ⇄ drift 同出于此
 #include "base/Date.hpp"
-#include "base/Epoch.hpp"
 #include "base/Hash.hpp"
+#include "base/thread/Epoch.hpp"
 #include "data/asset/Concept.hpp"      // concepts
 #include "data/fundamental/Derive.hpp" // kSw2021L1Count / NAMES
 #include "factor/stat/Pos.hpp"         // InBit / InInd (judge)

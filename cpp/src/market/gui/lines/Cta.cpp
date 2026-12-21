@@ -4,11 +4,11 @@
 #include "base/Date.hpp" // dash
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h" // GetItem (图例显隐)
-#include "kit/DayAxis.hpp"   // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
-#include "kit/Kit.hpp"       // 面板 / 表格样式 / btn_bar
-#include "kit/Legend.hpp"    // 参数轨迹图例矩阵
-#include "kit/Task.hpp"      // status_color
+#include "implot_internal.h"     // GetItem (图例显隐)
+#include "kit/Task.hpp"          // status_color
+#include "kit/chart/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
+#include "kit/chart/Legend.hpp"  // 参数轨迹图例矩阵
+#include "kit/widget/Kit.hpp"    // 面板 / 表格样式 / btn_bar
 
 #include <algorithm>
 #include <cassert>

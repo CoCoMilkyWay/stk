@@ -1,8 +1,8 @@
 #pragma once
 
-#include "base/Progress.hpp"
-#include "features/TimeIndex.hpp"
+#include "base/thread/Progress.hpp"
 #include "features/app/Analysis.hpp"
+#include "features/schema/TimeIndex.hpp"
 
 #include <array>
 #include <cstdint>

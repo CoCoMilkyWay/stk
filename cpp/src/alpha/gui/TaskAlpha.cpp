@@ -29,15 +29,15 @@
 #include "disk/Json.hpp" // AlphaUiFile (页顶评估年数)
 #include "features/gui/TabCompute.hpp"
 #include "features/store/Lib.hpp" // feature_pools (页顶池选择)
-#include "kit/Kit.hpp"
-#include "kit/Reorder.hpp"
 #include "kit/Task.hpp"
+#include "kit/widget/Kit.hpp"
+#include "kit/widget/Reorder.hpp"
 #include "state/PoolOrder.hpp"
 #include "state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
 
 #include "features/gui/PoolTip.hpp"
 #include "imgui.h"
-#include "kit/Tip.hpp"
+#include "kit/widget/Tip.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>

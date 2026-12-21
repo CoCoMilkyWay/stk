@@ -6,11 +6,11 @@
 // =============================================================================
 
 #include "agent/app/Config.hpp"
-#include "agent/app/Llm.hpp"
-#include "agent/app/Mine.hpp"
-#include "agent/app/Output.hpp"
-#include "agent/app/Prompt.hpp"
-#include "agent/app/Remote.hpp"
+#include "agent/app/mind/Llm.hpp"
+#include "agent/app/mind/Prompt.hpp"
+#include "agent/app/mind/Remote.hpp"
+#include "agent/app/session/Mine.hpp"
+#include "agent/app/tools/Output.hpp"
 #include "agent/gui/TabTools.hpp"
 
 #include "imgui.h"

@@ -14,8 +14,8 @@
 //   outside() = 旧清单轴外 ∪ 自然轴 \ axis() (UI 提示; 何时改轴由用户定: 全量重算本库即并入)
 //   in_pool(sub, D) → core::Cs 成员行 → MetaTracker → cs_valid
 #include "base/Date.hpp"
-#include "data/fundamental/Axis.hpp" // PoolAxis
-#include "features/Levels.hpp"       // LibId
+#include "data/fundamental/Axis.hpp"  // PoolAxis
+#include "features/schema/Levels.hpp" // LibId
 
 #include <algorithm>
 #include <cassert>

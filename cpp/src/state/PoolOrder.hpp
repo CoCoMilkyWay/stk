@@ -1,8 +1,8 @@
 // 池表的待生效序 (进程态): 各页池列表按它画, 调序即写 pools.json, 新序到换页的进程内重启才生效
 #pragma once
 
-#include "base/Epoch.hpp"
-#include "base/Reorder.hpp"
+#include "base/container/Reorder.hpp"
+#include "base/thread/Epoch.hpp"
 #include "features/pool/Spec.hpp"
 #include "features/store/Lib.hpp" // pool_ids / pool_def / kPinnedPools
 #include "state/SharedData.hpp"

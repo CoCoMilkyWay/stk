@@ -11,7 +11,7 @@
 
 #include "base/Date.hpp"
 #include "base/Hash.hpp"
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 #include <cmath>
 #include <cstdint>
 #include <numbers>

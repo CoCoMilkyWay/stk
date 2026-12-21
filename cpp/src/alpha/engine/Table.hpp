@@ -7,12 +7,12 @@
 #include "alpha/cost/Model.hpp"
 #include "data/orders/Order.hpp" // data::orders::ValidType
 #include "disk/Disk.hpp"
-#include "factor/Expr.hpp"
+#include "factor/expr/Expr.hpp"
 #include "factor/stat/Book.hpp" // TurnFlow (账集流水)
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Fold.hpp"          // HoldStat
 #include "factor/stat/Roll.hpp"          // Roll (因子表 score)
-#include "features/Feature.hpp"          // Feature
+#include "features/schema/Feature.hpp"   // Feature
 #include "features/store/Lib.hpp"        // store::Lib (请求的库清单)
 #include "features/store/Request.hpp"    // store::Request / read_plan
 #include "math/distribution/PdfSnap.hpp" // AggPdf
@@ -89,7 +89,7 @@ inline constexpr FactorLevelId kLiveLevel = static_cast<FactorLevelId>(kFactorLe
 static_assert(kFactorLevels[kLiveLevel].live && kFactorLevels[kLiveLevel].level == features::L_1min, "live 档 = 末行, 网格 L_1min");
 
 // ---- 【提频】层 lv 的因子在 live 档网格 (L_1min) 上逐分钟评 = 相位交错的 step 套 lv 网格 (一个因子行占 step 个网格行, step = 网格每日行数 / lv 每日行数) ----
-//   算子: TS (SELF) 节点在相位交错的视图上跑 (factor/Dag.hpp step: 每列一个相位一只资产 = 一套 lv 网格, 窗 / 滞后 / 段内位置按 lv 行); CS 节点照网格行 (同一分钟的截面)
+//   算子: TS (SELF) 节点在相位交错的视图上跑 (factor/expr/Dag.hpp step: 每列一个相位一只资产 = 一套 lv 网格, 窗 / 滞后 / 段内位置按 lv 行); CS 节点照网格行 (同一分钟的截面)
 //   叶 (load_x): 网格行 t 收末一根 lv 行 (行末 = 网格行末 t, 窗 (t − step, t], 块首截断) —
 //     lv 本层的 K 线 / 量额叶 (kLifts, 按本层式化名 kline_code 认; 后复权价再 × 复权比) = 网格层 K 线在窗上的聚合 (有成交分钟的首开 / 极值, 末收, 量额和, 额 / 量);
 //     lv 本层其余盘中叶 = 已收的末一根 lv 行 (持有前值); 更粗层 / 盘后列 = as-of 投影 (与 lv 网格同一投影)
@@ -121,7 +121,7 @@ struct PerFactorLevel {
   constexpr X &operator[](FactorLevelId l) { return v[l]; }
   constexpr const X &operator[](FactorLevelId l) const { return v[l]; }
 };
-// 叶名里的层段 (档.层.列 的中段) = kLevelToken (features/Levels.hpp, ALL_LEVELS 表), 下标 = FeatureLevel
+// 叶名里的层段 (档.层.列 的中段) = kLevelToken (features/schema/Levels.hpp, ALL_LEVELS 表), 下标 = FeatureLevel
 // 持有期在因子层 lv 上的开 / 清仓 = rule/Label.hpp【协议表 1】的一行: 各一个 时点 @ 价 (UI 凡显示开关仓处同一份; 由层表 + Geo 推, 不按层分支)
 struct HoldPoint {
   std::string at, price;
@@ -134,7 +134,7 @@ std::string hold_desc(rule::HoldId hold, FactorLevelId lv); // "开仓: C(层) @
 std::vector<std::string> row_clocks(FactorLevelId lv);      // [seg] 各行的行末时刻 HH:MM (日层 = 15:00)
 // 因子目录 = 两层: 因子基 <名>.json (file 节点: 模板 / 名字 / 收益口径) × 本池权重 <名>.json (weight 节点, 同名: 搜出的权重 / 搜索结局 / 评估派生)
 //   + 各自的 Search 日志 <名>.log (log 节点, 同键, 在 run/ 下同构位置). 键定到 (池, 层); 基的路径不含池段 = 各池共享.
-//   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (agent/app/Desk.cpp)
+//   正式 = 基 output/alpha/factors/<层>/ (全局) × 权重 output/alpha/weights/<池>/<层>/; Agent 候选 = 会话作用域的 factors/ × weights/ (agent/app/lab/Desk.cpp)
 struct FactorDir {
   disk::Node file = disk::FactorFile, weight = disk::WeightFile, log = disk::RunSearchLog;
   disk::Key key;
@@ -213,7 +213,7 @@ struct YCols {
   Col cost_row[cost::kRowN];     // 成本模型行半: Bar 档 L_1min kRowCols (本层行 as-of)
   bool has(rule::HoldId h) const { return holds.has(h); }
 };
-// K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/Levels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
+// K 线叶 (Bar 档按名定位; 缺 = 空): 网格层本层 开高低收 (列名 = 本层式 kline_code, 不复权; features/schema/Levels.hpp K 线列) / 量 · 额 (本层式化名, 无则裸名)
 //   ⇄ L_1day 前收 (次日除权后: 盘中网格读到的是前一交易日行 = 当日前收; 跨日复权 / 池等权逐行指数的隔夜收益, 见 rule/Bench.hpp RefPrice) / 涨跌停 / 行业 / 总股本;
 //   列 (档, 层, 列) 给按列直读的 (Inspect K 线流) ⇄ 叶 leaf 给经引擎装载的 (Agent 观察); 原值一律 ts::raw(tf, 落盘值)
 enum class Bar : uint8_t { Open,
@@ -242,7 +242,7 @@ struct FeatureTable {
   FactorLevelId lv = 0;                       // 因子层 (叶 / d / TOD 的单位: 解析 / 回看 / 叶集按它)
   FactorLevelId grid = 0;                     // 网格层 (平面的行 / 门控 / 标签 / 成本 / K 线; = lv, 提频表 = live 档)
   int seg = 0;                                // 网格每日行数 = factor_level(grid).seg (张量形)
-  int step = 1;                               // 一个因子行占的网格行数 = seg / factor_level(lv).seg (提频 > 1; factor/Dag.hpp step)
+  int step = 1;                               // 一个因子行占的网格行数 = seg / factor_level(lv).seg (提频 > 1; factor/expr/Dag.hpp step)
   const features::Feature *feature = nullptr; // 元数据 (读计划 store::read_plan; SharedData 常驻)
   XCols x;
   YCols y;

@@ -8,15 +8,15 @@
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 // =============================================================================
 
-#include "agent/app/Lab.hpp"
 #include "agent/app/Text.hpp"
-#include "agent/app/Tools.hpp"
+#include "agent/app/lab/Lab.hpp"
+#include "agent/app/tools/Tools.hpp"
 
 #include "alpha/engine/Engine.hpp"
 #include "base/Date.hpp"
-#include "base/Profiler.hpp"
+#include "base/log/Profiler.hpp"
 #include "data/fundamental/Axis.hpp"
-#include "factor/Expr.hpp"
+#include "factor/expr/Expr.hpp"
 #include "factor/stat/Fold.hpp"
 #include "factor/stat/Host.hpp"
 #include "factor/stat/Pos.hpp"

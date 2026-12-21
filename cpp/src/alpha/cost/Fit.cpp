@@ -1,9 +1,9 @@
 #include "alpha/cost/Fit.hpp"
 #include "alpha/cost/Sample.hpp"
-#include "base/Exec.hpp"
 #include "base/Hash.hpp"
+#include "base/thread/Exec.hpp"
 #include "data/fundamental/Axis.hpp"
-#include "features/TimeIndex.hpp" // clock_to_L_sec
+#include "features/schema/TimeIndex.hpp" // clock_to_L_sec
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
 #include "math/Lsq.hpp"

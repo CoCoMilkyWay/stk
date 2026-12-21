@@ -1,6 +1,6 @@
 #include "data/asset/Asset.hpp"
-#include "base/Exec.hpp"
-#include "base/Progress.hpp"
+#include "base/thread/Exec.hpp"
+#include "base/thread/Progress.hpp"
 #include "data/asset/Info.hpp"
 #include "data/fundamental/Axis.hpp"
 #include "disk/Disk.hpp"

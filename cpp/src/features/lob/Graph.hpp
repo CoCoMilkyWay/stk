@@ -1,8 +1,8 @@
 #pragma once
 
-#include "features/Input.hpp"
 #include "features/core/Graph.hpp"         // core::Node + TIER_DAG (两档共用)
 #include "features/lob/NodesGenerated.hpp" // IWYU pragma: keep
+#include "features/schema/Input.hpp"
 
 // ============================================================================
 // Lob 档 DAG (namespace lob; 与 bar/Graph.hpp 对仗, 一个 TU 只许 include 其一). 公共体见 core/Graph.hpp TIER_DAG.

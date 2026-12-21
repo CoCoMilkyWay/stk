@@ -1,6 +1,6 @@
 #include "live/app/QuoteFeed.hpp"
-#include "base/Detach.hpp"
-#include "market/quote/IpPool.hpp"
+#include "base/thread/Detach.hpp"
+#include "market/quote/route/IpPool.hpp"
 
 #include <mutex>
 #include <string>

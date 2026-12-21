@@ -8,7 +8,7 @@
 //   auction_ref_price 仅竞价期且簿交叉时 > 0, 其余恒 0 → 单分支, 无 NaN (fast-math 安全).
 // =============================================================================
 
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 
 namespace features::node {
 
@@ -34,7 +34,7 @@ private:
   const Port &ask_price_0_;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_MidPrice(N) N(MidPrice, (MidPrice), (tick_data, Depth.bid_price[0], Depth.ask_price[0]), onDepth)
 
 } // namespace features::node

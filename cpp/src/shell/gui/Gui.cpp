@@ -1,9 +1,9 @@
 #include "shell/gui/Gui.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "kit/Chart.hpp" // kPlotTint / kGridAlpha; 经 Palette.hpp: ring
-#include "kit/Kit.hpp"   // accent / tip / em
 #include "kit/Theme.hpp"
+#include "kit/chart/Chart.hpp" // kPlotTint / kGridAlpha; 经 Palette.hpp: ring
+#include "kit/widget/Kit.hpp"  // accent / tip / em
 #include "shell/gui/IconBar.hpp"
 #include "shell/gui/Tasks.hpp"
 #include "state/SharedData.hpp"
@@ -259,7 +259,7 @@ void apply_theme(float dpi_scale) {
   c[ImGuiCol_TabDimmed] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TabDimmedSelected] = kFrame;
   c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0, 0, 0, 0);
-  // 表头 = 一层薄底 + 下沿实线 (列名次要色, 见 kit/Columns.hpp)
+  // 表头 = 一层薄底 + 下沿实线 (列名次要色, 见 kit/table/Columns.hpp)
   c[ImGuiCol_TableHeaderBg] = rgb(0x171a20);
   c[ImGuiCol_TableBorderStrong] = rgb(0x363c48); // 表头下沿 / 表格外沿
   c[ImGuiCol_TableBorderLight] = kLineFaint;

@@ -18,8 +18,8 @@
 // =============================================================================
 
 #include "data/orders/Order.hpp"
-#include "features/Input.hpp"
 #include "features/node/stat/SizeThresholds.hpp"
+#include "features/schema/Input.hpp"
 
 namespace features::node {
 
@@ -92,7 +92,7 @@ private:
   float bucket_[2][kNb + 1][kNd] = {}; // [侧][桶][amt, vol, n, dlogp]
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_TradeSize(N) N(TradeSize, (TradeSize), (tick_data, TakerRet.out()), onTaker, onMinute)
 
 // 一侧 (side token, S = 公式侧上标, CN 侧中文) × 一阈值 (b token; TE / TC / TF = 阈值的 英文 / 中文 / 公式 字面) 的 额/量/笔/价变 4 行

@@ -10,8 +10,8 @@
 //   fp16 落盘: 幂和 Log Tf; 极值原值.
 // =============================================================================
 
-#include "features/Input.hpp"
 #include "features/node/stat/RetMoments.hpp"
+#include "features/schema/Input.hpp"
 #include <cmath>
 
 namespace features::node {
@@ -58,7 +58,7 @@ private:
   RetMoments mom_;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_RealizedMid(N) N(RealizedMid, (RealizedMid), (Depth.bid_price[0], Depth.ask_price[0], MidPrice.out()), onDepth, onMinute)
 
 #define FIELDS_L_1min_RealizedMid(X, CAT1)                                                                                                                                                                                                    \

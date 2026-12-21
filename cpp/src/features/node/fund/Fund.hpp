@@ -9,9 +9,9 @@
 // =============================================================================
 //   Out = 输出行布局 (一处定义, fund::Stream 按 Fund::<口> 写). 缺失 = NaN.
 //   单位: 股本 [亿股], 金额 [亿元], 价格 [元] — 与 L_1min 特征输出单位直接对齐 (mcap = close × total_shares 即为亿元).
-//   涨跌停比较容差统一用 kPriceEps (features/Input.hpp).
+//   涨跌停比较容差统一用 kPriceEps (features/schema/Input.hpp).
 //
-//   逐表对齐 (源表 date = T 的行; Stream 网格行 row = idx − cutoff, 见 fund/Panel.cpp RowOf; L_1day 行 D = Stream 状态 d+1):
+//   逐表对齐 (源表 date = T 的行; Stream 网格行 row = idx − cutoff, 见 fund/Scan.cpp RowOf; L_1day 行 D = Stream 状态 d+1):
 //     表 (字段)                                              更新时点               cutoff   L_1day 行 D 含
 //     real_bar1d.close                                       T 盘后                 −1       T ≤ D
 //     real_bar1d.pre_close / adjust_factor                   T 盘前 (交易所公布)     0       T ≤ D+1 (次日前收 / 除权)
@@ -141,7 +141,7 @@ public:
     ind_ret_60d,
     ind_ret_120d,
     ind_ret_250d,
-    // ---- 估值史 (逐资产全史预计算, 口径同 Market VAL 页; 七口序 = fund/Panel.cpp HistVal) ----
+    // ---- 估值史 (逐资产全史预计算, 口径同 Market VAL 页; 七口序 = fund/Data.hpp HistVal) ----
     pe_pct5y,   // [%] 近 5 年加权分位: EP 的贵度 (高 = 贵, 亏损排最贵端)
     pb_pct5y,   // [%] BP 的贵度
     ps_pct5y,   // [%] SP 的贵度
@@ -260,7 +260,7 @@ public:
     pl_npd_q,
     pl_npd_ttm,
     pl_npd_lyr,
-    // ---- 单季同比 × {营业总收入, 营业利润, 归母净利} (fund/Panel.cpp kQInc 序): 同比 [ratio, 分母取绝对值] / SUE [σ, 同比差 ÷ 近 8 季同比差的标准差] ----
+    // ---- 单季同比 × {营业总收入, 营业利润, 归母净利} (fund/Data.hpp kQInc 序): 同比 [ratio, 分母取绝对值] / SUE [σ, 同比差 ÷ 近 8 季同比差的标准差] ----
     pl_rev_q_yoy,
     pl_rev_q_sue,
     pl_op_q_yoy,
@@ -319,7 +319,7 @@ public:
     cf_repay_q,
     cf_repay_ttm,
     cf_repay_lyr, // 偿还债务支付的现金
-    // ---- 单季同比 × {经营现金流} (fund/Panel.cpp kQCf 序; 口径同利润表单季同比) ----
+    // ---- 单季同比 × {经营现金流} (fund/Data.hpp kQCf 序; 口径同利润表单季同比) ----
     cf_ocf_q_yoy,
     cf_ocf_q_sue,
     kCount
@@ -330,7 +330,7 @@ public:
   Fund(const fund::Panel &panel, size_t global_id, const base::Ymd &date)
       : panel_(panel), date_(date), stream_(panel, global_id) {}
 
-  // 资产态 (fund::Panel 全史判定一次, 判据见 fund/Panel.cpp State::live; 行情派生截面 / all 池成员 (Panel::live) / 选股表切片全读这一份)
+  // 资产态 (fund::Panel 全史判定一次, 判据见 fund/State.hpp State::live; 行情派生截面 / all 池成员 (Panel::live) / 选股表切片全读这一份)
   //   活跃 = 在市 (已上市 ∧ 未退市 ∧ 非停牌) ∧ 申万一级行业已知 (含北交所 / 次新)
 
   // onSettle (收盘后): 状态机推进到次日 d+1, 写 y → 发布 = L_1day 行 D

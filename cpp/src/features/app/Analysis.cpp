@@ -34,7 +34,7 @@ std::optional<Transform::Req> Transform::request(const state::SharedData &data, 
   if (feature->level == L_1day)
     req.spec.params.season = Season::None; // L_1day 无日内轮廓
   std::vector<ColRef> cols{*feature};
-  // NeutralRank 上下文 (市值 / 行业) 读 all Bar 库各自声明层 (cs/Method.hpp): 全轴旁读, as-of 投影到特征层
+  // NeutralRank 上下文 (市值 / 行业) 读 all Bar 库各自声明层 (method/Cs.hpp): 全轴旁读, as-of 投影到特征层
   if (params.cs_neutral()) {
     cols.push_back(data.feature.ref(kAllBar, NEUTRAL_RANK_MCAP_LEVEL, TF_STR(NEUTRAL_RANK_MCAP)));
     cols.push_back(data.feature.ref(kAllBar, NEUTRAL_RANK_INDUSTRY_LEVEL, TF_STR(NEUTRAL_RANK_INDUSTRY)));

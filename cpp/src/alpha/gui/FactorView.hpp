@@ -207,7 +207,7 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft);
 void hold_help(const FeatureTable &ft, rule::HoldId cur);
 
 // ============================================================================
-// 日内 rIC 柱 (Inspect 日内 rIC / 因子表 tod~ 同一份): 横轴 = 日内轴 kTodMin (kit/TodAxis.hpp), 一行一柱, 右缘 = 行末时刻 (调仓时点)
+// 日内 rIC 柱 (Inspect 日内 rIC / 因子表 tod~ 同一份): 横轴 = 日内轴 kTodMin (kit/chart/TodAxis.hpp), 一行一柱, 右缘 = 行末时刻 (调仓时点)
 // ============================================================================
 inline constexpr int kTodBars = 40; // 柱宽封顶 = 轴宽的 1 / kTodBars (粗层 / 日层只占行末一截)
 

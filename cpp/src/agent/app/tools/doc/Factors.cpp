@@ -1,7 +1,7 @@
 // doc.factors — 查研报因子: query / n / skip → 版图 (类别 · 出处流派 · 数据周期 × 预测期) + 因子表 → 列表版式
-#include "agent/app/Docs.hpp"
 #include "agent/app/tools/Feed.hpp"
 #include "agent/app/tools/List.hpp"
+#include "agent/app/tools/doc/Docs.hpp"
 
 #include <algorithm>
 #include <cmath>

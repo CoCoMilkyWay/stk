@@ -28,8 +28,8 @@
 // =============================================================================
 
 #include "data/orders/Order.hpp"
-#include "features/Input.hpp"
-#include "features/TimeIndex.hpp"
+#include "features/schema/Input.hpp"
+#include "features/schema/TimeIndex.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -201,7 +201,7 @@ private:
   float price_prev_ = 0.0f; // 上一次有值参考价 (跨阶段连续, 供 up / dn 计数)
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Auction(N) N(Auction, (Auction), (tick_data, Fund.out(Fund.pre_close)), onTick, onMinute)
 
 // 一个阶段 k (数字 token; K = 阶段中文, T = 时段字面) 的新增委托 量 / 笔 × 买 / 卖 4 行

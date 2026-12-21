@@ -1,10 +1,10 @@
 #pragma once
 
-// 程序记的二进制快照件 (全仓唯一一处; 与 disk/Json.hpp 对仗): 载体 = base/Snap.hpp 文件档 (头 + 体, 带尾标, 原子换上)
+// 程序记的二进制快照件 (全仓唯一一处; 与 disk/Json.hpp 对仗): 载体 = base/file/Snap.hpp 文件档 (头 + 体, 带尾标, 原子换上)
 //   load_snap  件完整 ∧ 头 == want ∧ 体恰好读尽 → true; 无件 / 头不符 (过期: 不删) → false; 不完整 / 体与清单不符 (坏) → disk::bad, false
 //              体是边读边写进调用方的: 返回 false 时调用方整份重置 (body 里读不回的判据抛 std::runtime_error, 如 disk::need)
 //   save_snap  原子替换
-#include "base/Snap.hpp"
+#include "base/file/Snap.hpp"
 #include "disk/Disk.hpp"
 
 #include <utility>

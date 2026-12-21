@@ -7,8 +7,8 @@
 #include "data/app/SyncService.hpp"
 
 #include "base/Date.hpp"
-#include "base/Sys.hpp"
-#include "base/Tick.hpp"
+#include "base/log/Tick.hpp"
+#include "base/os/Sys.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/fundamental/Audit.hpp"
 #include "data/fundamental/Remote.hpp"

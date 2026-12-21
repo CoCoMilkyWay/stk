@@ -2,7 +2,7 @@
 //   派生 LinesDerived (结果 / 内容 / 费率 / 成分组 / 价格库发布变; 只读历史 PriceView::series) → 旁支当日尾 LinesLive (各行的行情源变; 只经 Frame::of)
 //   + 二级两份: 滚动分位 LinesRolls (VAL / MARGIN 标的 / 窗长变)
 //   + 末点分位 LinesPcts (窗长 / 区间末 / 估值行变; 不随区间起点) → 区间视图 LinesView (区间 / 当日尾变)
-//   各级一个入口 MakeLines{Derived, Live, Roll, Pct, View} (键, [上级,] 本级): 键 = 它读的东西, 键变 → 本级重算; 上级整份以其 gen 代表 (base/Stage.hpp),
+//   各级一个入口 MakeLines{Derived, Live, Roll, Pct, View} (键, [上级,] 本级): 键 = 它读的东西, 键变 → 本级重算; 上级整份以其 gen 代表 (base/thread/Stage.hpp),
 //     上级的部分以其身份代表 (日轴 + 两类账 LinesAxis / 估值行 LinesVals / 线: 派生时内容不变即沿用上一份的指针, 键持着它 ⇒ 所指活着)
 //   行只一种 LinesRow (篮子 / 因子 / 策略 / 成分股 / 账户), 一张扁平表; 组 = 行号表 (自选组只引别组的行号); 下游各级一律按行号 [行] 存
 //     行 = 两条线 + 可选的行情键 (近况 / 当日 / 资金流 / 日内叠加) + 可选的估值腿 (估值分位 / band);
@@ -16,10 +16,10 @@
 #include "rule/ValRoll.hpp" // 估值滚动窗 / band 档表
 
 #include "alpha/app/PortfolioService.hpp"
-#include "data/asset/Info.hpp"      // StockInfos (成分行名 / 悬停)
-#include "features/pool/Basket.hpp" // kGroupPool / kBasketGroups
-#include "market/quote/Account.hpp" // Holdings / Equity (账户行)
-#include "market/quote/Quote.hpp"   // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
+#include "data/asset/Info.hpp"              // StockInfos (成分行名 / 悬停)
+#include "features/pool/Basket.hpp"         // kGroupPool / kBasketGroups
+#include "market/quote/Quote.hpp"           // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
+#include "market/quote/derived/Account.hpp" // Holdings / Equity (账户行)
 
 #include <algorithm>
 #include <array>
@@ -243,7 +243,7 @@ struct LinesDerived {
                                                                          //   因子 = [items 序, 只含算成的] 该因子单独的缓冲多头 (条目的缓冲本 m × n); id = PortfolioEntry::key,
                                                                          //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
                                                                          //   策略 = 一行, 组合缓冲多头; en | cn = 组合名 | 缓冲多头
-                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
+                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/derived/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
                                                                          //     线只取本轴的日根 (不在日脊上的日并进其后首个轴日; 墙钟上另画原始根); 色相按品种号散开
                                                                          //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
                                                                          //   自选 = 账户行 (有则钉首) + [自选序] 可自选组里同 id 的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);

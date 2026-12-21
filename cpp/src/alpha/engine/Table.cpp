@@ -2,7 +2,7 @@
 #include "alpha/engine/Table.hpp"
 
 #include "base/Date.hpp"
-#include "base/Epoch.hpp"
+#include "base/thread/Epoch.hpp"
 #include "features/store/Lib.hpp"
 
 #include <algorithm>

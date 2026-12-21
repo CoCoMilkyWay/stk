@@ -1,10 +1,10 @@
 // Config 页 — 见头文件
 //   版式: 按生效时机分三节 (每段 = Mine::Leg / 每会话 = Mine::Setup / 提示词), 节内一行一项 (表单, 见 Common.hpp 版式)
 #include "agent/gui/TabConfig.hpp"
-#include "agent/app/Prompt.hpp"
+#include "agent/app/mind/Prompt.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/gui/Tabs.hpp"
-#include "kit/Kit.hpp"
+#include "kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <string>

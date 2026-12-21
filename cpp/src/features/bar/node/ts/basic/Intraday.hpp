@@ -13,8 +13,8 @@
 //   当日首笔成交前 O / H / L 无定义 → 后五列 NaN; 前收 PIT 缺失 (上市前) → NaN 经算术透传.
 // =============================================================================
 
-#include "base/Ring.hpp"
-#include "features/Input.hpp"
+#include "base/container/Ring.hpp"
+#include "features/schema/Input.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -85,7 +85,7 @@ private:
   bool opened_ = false; // 当日已有成交
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Intraday(N) N(Intraday, (Intraday), (minute_data, Kline.out(Kline.close), Fund.out(Fund.pre_close)), onMinute)
 
 #define INTRADAY_LAG_ROW(X, CAT1, k) \

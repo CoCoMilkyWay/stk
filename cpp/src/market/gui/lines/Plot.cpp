@@ -2,16 +2,16 @@
 #include "market/gui/lines/Common.hpp"
 
 #include "base/Date.hpp" // dash (现价十字时刻) / 日历日运算 (区间档位)
-#include "base/Format.hpp"
+#include "base/text/Format.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h" // GetItem (主图例显隐 / 线色)
-#include "kit/DayAxis.hpp"   // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
-#include "kit/HoverSync.hpp"
-#include "kit/Kit.hpp"
-#include "kit/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
-#include "kit/Tip.hpp"
-#include "market/quote/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
+#include "implot_internal.h"     // GetItem (主图例显隐 / 线色)
+#include "kit/chart/DayAxis.hpp" // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
+#include "kit/chart/HoverSync.hpp"
+#include "kit/chart/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
+#include "kit/widget/Kit.hpp"
+#include "kit/widget/Tip.hpp"
+#include "market/quote/derived/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
 
 #include <algorithm>
 #include <array>

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "base/Profiler.hpp"
-#include "features/MetaCol.hpp"    // metacol::data_valid
-#include "features/cs/Method.hpp"  // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
-#include "features/pool/Panel.hpp" // pool::Panel (cs_valid 当日成员位)
+#include "base/log/Profiler.hpp"
+#include "features/method/Cs.hpp"      // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
+#include "features/pool/Panel.hpp"     // pool::Panel (cs_valid 当日成员位)
+#include "features/schema/MetaCol.hpp" // metacol::data_valid
 #include "features/store/Lib.hpp"
 #include "features/store/Plane.hpp" // 上游读: Source / load_source (与读端同一份)
 #include "features/store/Store.hpp"
@@ -32,8 +32,8 @@ namespace features::core {
 //   与读端同一投影; 本列盘后 = FieldInfo::settle, 同层 CS 继承源列, 故 L_1day 盘后截面读同行).
 //   跨日 (−1): 本档读日环 d−1 槽位 (store::Store::cs_prev; IO(d−1) 等本日 cs_close 才放行), 只许 TS / 元列 —— d−1 的截面可能还在写;
 //   区间首日无前日 → 该行 NaN.
-//   节点契约见 features/Input.hpp; 方法在 cs/Method.hpp (实现 precise TU). NeutralRank 的上下文 (log 市值 + 行业,
-//   源列 (层, code) 由 cs/Method.hpp 声明, as-of 投影到本层) 每拍按需准备一次, 全部 NeutralRank 行复用; L_sec 用 NeutralRank = 编译错误.
+//   节点契约见 features/schema/Input.hpp; 方法在 method/Cs.hpp (实现 precise TU). NeutralRank 的上下文 (log 市值 + 行业,
+//   源列 (层, code) 由 method/Cs.hpp 声明, as-of 投影到本层) 每拍按需准备一次, 全部 NeutralRank 行复用; L_sec 用 NeutralRank = 编译错误.
 //
 //   旁读 (TIER_SIDES, 两档共有的任意层): 源档 ns ≠ 本档的行 + 本档没有的 NeutralRank 上下文列 = 按源层的旁读列集 (CsSide<T, 源层>, 编译期去重).
 //   begin_day 从同池旁读档的库读入各源层这些列的当日 (+ 源列晚于读它的本档行时承接日) 整日张量 (上游读 = 读端同一个 Source;
@@ -113,7 +113,7 @@ TIER_LEVELS(CS_LEVEL_TRAITS)
 #define CS_STR_(x) #x
 #define CS_STR(x) CS_STR_(x)
 
-// 档 T 有没有 NeutralRank 上下文列 (cs/Method.hpp 声明的 (层, code)); 没有 → 从旁读档取
+// 档 T 有没有 NeutralRank 上下文列 (method/Cs.hpp 声明的 (层, code)); 没有 → 从旁读档取
 template <class T>
 constexpr bool owns_neutral_ctx() {
   constexpr size_t kMcapLevel = NEUTRAL_RANK_MCAP_LEVEL, kIndLevel = NEUTRAL_RANK_INDUSTRY_LEVEL;
@@ -354,7 +354,7 @@ private:
       return dc.col(i) + r * dc.A;
     }
   }
-  // NeutralRank 上下文 (cs/Method.hpp 声明的 (层, code), as-of 投影到本层行 t, 目标列盘后 SETTLE): 首个同盘后性的 NeutralRank 行触发, 本拍内复用.
+  // NeutralRank 上下文 (method/Cs.hpp 声明的 (层, code), as-of 投影到本层行 t, 目标列盘后 SETTLE): 首个同盘后性的 NeutralRank 行触发, 本拍内复用.
   // 源列按名定址: 本档有就用本档, 否则旁读档. nullptr = 某上下文列落到前一交易日而无前日 (区间首日)
   template <size_t LVL, bool SETTLE>
   const cs::NeutralRank::Ctx *neutral_(size_t t) {

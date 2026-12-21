@@ -10,7 +10,7 @@
 //   ps_ttm  = mcap / REV_ttm               pcf_ttm = mcap / CF_ttm
 //   pe_lyr  = mcap / NP_lyr (静态)         pe_ded_ttm = mcap / NPD_ttm (扣非)
 //   ev_ebit_ttm = (mcap + net_debt) / EBIT_ttm,  net_debt = 有息负债 + 少数股东权益 − 货币资金 (Fund MRQ)
-//   lmt_up = 1[P_t ≥ P_up - kPriceEps]  lmt_dn = 1[P_t ≤ P_dn + kPriceEps]   (容差见 features/Input.hpp)
+//   lmt_up = 1[P_t ≥ P_up - kPriceEps]  lmt_dn = 1[P_t ≤ P_dn + kPriceEps]   (容差见 features/schema/Input.hpp)
 //   low_px   = 1[P_t < 1]
 //
 // 【fast-math 契约】
@@ -20,7 +20,7 @@
 //   sat: 比率极值 (分母趋零 → 超 fp16 上限) 与 NaN 一样比较 false → NaN.
 // =============================================================================
 
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 
 #include <limits>
 
@@ -93,7 +93,7 @@ private:
   const Port &lim_up_, &lim_dn_;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Valuation(N) N(Valuation, (Valuation), (Kline5min.out(Kline5min.close), Fund.out(Fund.total_shares), Fund.out(Fund.float_shares), Fund.out(Fund.net_profit_ttm), Fund.out(Fund.equity_mrq), Fund.out(Fund.revenue_ttm), Fund.out(Fund.cffoa_ttm), Fund.out(Fund.pl_npp_lyr), Fund.out(Fund.pl_npd_ttm), Fund.out(Fund.net_debt), Fund.out(Fund.pl_ebit_ttm), Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), on5Min)
 
 // 市值与七估值: 原生层 L_5min 列名不带后缀, 粗层带 _30min / _day (同 Kline 的层后缀约定)

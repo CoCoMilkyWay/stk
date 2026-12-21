@@ -15,7 +15,7 @@
 //           状态才对; 回测日前只推事件指针, 不碰网格), 然后产出当日 node::Fund::kCount 列 (布局 node::Fund::Out, 缺失 = NaN,
 //           fp16 存不下的极值也归 NaN). 总算力 = per-A 沿 D 轴一遍, 与预计算相同.
 //
-// PIT 口径 (row D = D 日盘前可知; 逐表见 .cpp kGridCols / kByteCols / EventScan, Fund 节点前另列 L_1day 对齐):
+// PIT 口径 (row D = D 日盘前可知; 逐表见 Data.hpp kGridCols / kByteCols / EventScan, Fund 节点前另列 L_1day 对齐):
 //   cutoff=-1 (T 盘后, row T+1 起可见): bar1d.close / shares.total 收盘口 (收盘市值) / margin_trading_detail / industry / dividend / capital / financial_ttm / balance / income /
 //             forecast / shareholder / dragon_list / disclosure / 行情派生 / 估值史
 //   cutoff=0  (T 盘前可知): status(st/susp), shares, bar1d.pre_close / adjust_factor / upper_limit / lower_limit (交易所盘前公布前收 / 涨跌停 / 除权事先公告)
@@ -23,10 +23,10 @@
 //   D 轴 = 交易日历截到 today. 库末日 ≤ last_day: 行 D 所读各表本地已齐到 D 盘后 / D+1 盘前, 且 D+1 在轴内
 //   (Fund 收盘推进到 d+1). 缺尾日的表不默认补 (status 缺行 = 非 ST / 两融缺行 = 非标的, 会被库追加落盘), 库止于源齐处;
 //   故交易日 T 盘中库末日至多 T 前第二个交易日 (行 T−1 要的 T 盘前表尚未入盘), 其后由实盘临时日补 (live_day / build_live, 不入库).
-//   三表 raw: 利润表 / 现金流量表按 YTD 链差分出 Q 单季 / TTM / LYR, 资产负债表取 MRQ; 定义见 .cpp YtdState.
+//   三表 raw: 利润表 / 现金流量表按 YTD 链差分出 Q 单季 / TTM / LYR, 资产负债表取 MRQ; 定义见 State.hpp YtdState.
 //
 // fast-math 契约: 输出行被 -ffast-math TU (Valuation 节点/lob::Core) 盲算消费 — 只做算术 (NaN 硬件透传) 与
-//   "NaN 恒 false" 语义的比较, 不做 isnan/isfinite. 本文件 .cpp 在 MATH_PRECISE 列表里, 类型细节全在 .cpp.
+//   "NaN 恒 false" 语义的比较, 不做 isnan/isfinite. fund/*.cpp 都在 MATH_PRECISE 列表里, 类型细节全在私有头 Data.hpp / State.hpp.
 #pragma once
 
 #include "base/Date.hpp"
@@ -52,14 +52,14 @@ inline constexpr float kNewListDays = 365.0f;
 // 剔掉 "突然发一年高股息" 的与新近才开始分红的
 inline constexpr float kDivStable = 1.0f / 3.0f;
 
-// 库可算到的末日: 最晚的交易日 D, 使行 D (= D+1 盘前态) 所读各表本地都已齐到所需数据日 (逐表由 .cpp kGridCols / kByteCols / kEventTables 推出),
+// 库可算到的末日: 最晚的交易日 D, 使行 D (= D+1 盘前态) 所读各表本地都已齐到所需数据日 (逐表由 Data.hpp kGridCols / kByteCols / kEventTables 推出),
 // 且 D+1 在 cal 内. cal = 交易日历 (升序, 截到 today); 无 → 0. Bar 源日历截到此日, Panel::build 断言
 base::Ymd last_day(const data::fundamental::Catalog &cat, std::span<const base::Ymd> cal);
 // 临时末日 (实盘日内特征库的临时整日, 不入库): 同 last_day, 只是盘前表 (cutoff=0) 放宽到齐到 D —— 行 D 缺的 D+1 盘前格由 build_live 承接补
 base::Ymd live_day(const data::fundamental::Catalog &cat, std::span<const base::Ymd> cal);
 
-struct Data;  // 轴 / meta / 网格切片 / 事件链 (定义在 .cpp)
-struct State; // Stream 内部状态 (定义在 .cpp)
+struct Data;  // 轴 / meta / 网格切片 / 事件链 (定义在 Data.hpp)
+struct State; // Stream 内部状态 (定义在 State.hpp)
 
 class Panel {
 public:

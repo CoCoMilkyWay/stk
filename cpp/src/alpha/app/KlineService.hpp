@@ -1,6 +1,6 @@
 // KlineService — Alpha→Inspect 右上图的单 worker: 对选中的一个资产, 沿 Inspect 结果的交易日逐日流式读因子层 OHLC + 门控 + L_1day 前收 (选列读,
-// 每日只碰几个小文件) → 追加 + 单调前缀发布, GUI 画已发布前缀 (发布协议 = base/Progress.hpp PrefixPub, 与 features/app/OrderFlow.hpp 的 Min 同一份).
-// 一趟三样 (读的列本是全池轴整列, 指数只多一列门控 + 一个日文件; 列 = 本层 K 线列 kline_cols (features/Levels.hpp), 参考价 = 参考价链 rule/Bench.hpp RefPrice):
+// 每日只碰几个小文件) → 追加 + 单调前缀发布, GUI 画已发布前缀 (发布协议 = base/thread/Progress.hpp PrefixPub, 与 features/app/OrderFlow.hpp 的 Min 同一份).
+// 一趟三样 (读的列本是全池轴整列, 指数只多一列门控 + 一个日文件; 列 = 本层 K 线列 kline_cols (features/schema/Levels.hpp), 参考价 = 参考价链 rule/Bench.hpp RefPrice):
 //   · 选中资产的蜡烛, 后复权 (首日 = 原价): 日 d 的乘子 adj[d] = adj[d−1] · 参考价 / 前收 (参考价 = 前日末根 close, 前收 = 前一交易日 L_1day 的
 //     pre_close, 已除权); GUI 除以末个已发布日的 adj 即前复权 (末日 = 原价), 原价 = 价 / adj[该日]
 //   · 池等权逐行指数 (与选中资产无关): 逐行对池内 (cs_valid) 有成交 (ts_valid) 的资产取 close / 参考价 − 1 的等权均值, 复利成点位 (起点前 = 1);
@@ -8,11 +8,11 @@
 //     (与 features/pool/Select.hpp 的日收益 close / 前收 − 1 同口径, 细到行)
 // 每天之间查 cancel_: 拖资产随时打断, 新代从头流.
 // 请求 = (gen, 特征库作用域 (目录 + 池轴), 日期表, A 轴资产下标, 层). gen 由 GUI 递增自持, 与发布面配对; 新请求覆盖旧的.
-// 线程模型 (base/Service.hpp, 随对象). worker 只在 "GUI 请求代 ≠ 发布代" 时重建数组 (此刻 GUI 不读前缀), 免锁.
+// 线程模型 (base/thread/Service.hpp, 随对象). worker 只在 "GUI 请求代 ≠ 发布代" 时重建数组 (此刻 GUI 不读前缀), 免锁.
 #pragma once
 
-#include "base/Progress.hpp" // PrefixPub
-#include "base/Service.hpp"
+#include "base/thread/Progress.hpp" // PrefixPub
+#include "base/thread/Service.hpp"
 #include "features/store/Request.hpp" // ReadScope
 
 #include <cstdint>

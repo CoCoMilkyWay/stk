@@ -2,9 +2,9 @@
 // 对仗 features/app/Analysis.hpp: 状态面 (Published) / 值账目 (Integrity) / autofit 记账的展示都只有这一份
 #pragma once
 
-#include "base/Progress.hpp"
-#include "features/Levels.hpp" // ColRef
+#include "base/thread/Progress.hpp"
 #include "features/app/Analysis.hpp"
+#include "features/schema/Levels.hpp" // ColRef
 
 #include <array>
 #include <cstddef>

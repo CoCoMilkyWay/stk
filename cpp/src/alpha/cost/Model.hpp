@@ -18,7 +18,7 @@
 // ============================================================================
 
 #include "base/Date.hpp"
-#include "features/Levels.hpp" // ColDef (列集)
+#include "features/schema/Levels.hpp" // ColDef (列集)
 #include "rule/AClock.hpp"
 #include "rule/Fee.hpp" // Side / AmtId
 

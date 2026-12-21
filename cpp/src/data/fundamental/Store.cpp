@@ -1,7 +1,7 @@
 #include "data/fundamental/Store.hpp"
 
-#include "base/Parquet.hpp"
-#include "base/Sys.hpp"
+#include "base/file/Parquet.hpp"
+#include "base/os/Sys.hpp"
 #include "disk/Disk.hpp"
 
 #include <arrow/chunked_array.h>

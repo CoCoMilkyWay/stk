@@ -8,11 +8,11 @@
 //     src/alpha/app/OperatorsService  GUI Operators 表 (单张量, 逐算子对拍 + 计时)
 //   本头只依赖 Contract.hpp / OpTable.hpp (按名字的参数表在编译期对表, 名字不在 OpTable 即编译错);
 //   驱动是模板, 具体的 Stream / Cpu struct 由消费者 include 后实例化.
-//   Arena (每线程暂存) 也在此, EvalCpu 共用.
+//   Arena (每线程暂存) 也在此, eval/Cpu.hpp 共用.
 //   依赖受控浮点: 消费者 TU 必须编进 -fno-fast-math (CMake MATH_PRECISE).
 // =============================================================================
 
-#include "base/Exec.hpp"
+#include "base/thread/Exec.hpp"
 #include "factor/Contract.hpp"
 #include "factor/OpTable.hpp"
 

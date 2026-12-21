@@ -13,9 +13,9 @@
 //   展示: 节标题 / 数格 (涨红跌绿) / 表 / 20 组柱 / 折线 / 分箱柱
 // =============================================================================
 
-#include "agent/app/Desk.hpp"
-#include "kit/Kit.hpp"
+#include "agent/app/lab/Desk.hpp"
 #include "kit/Task.hpp"
+#include "kit/widget/Kit.hpp"
 
 #include "imgui.h"
 

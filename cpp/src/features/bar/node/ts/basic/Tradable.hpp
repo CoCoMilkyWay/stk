@@ -10,7 +10,7 @@
 //   LabelBar 的分钟价点直接读本节点 y (标签里的可成交性同源; 开盘 / 收盘价点另按单一价撮合判, 见 LabelHold::auction_price).
 // =============================================================================
 
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 
 namespace features::node {
 
@@ -40,7 +40,7 @@ private:
   const Port &lim_up_, &lim_dn_; // Fund 日频口 (盘中 = 当日适用)
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Tradable(N) N(Tradable, (Tradable), (minute_data, Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), onMinute)
 
 // 列名带层后缀 (_<n>min / _day)

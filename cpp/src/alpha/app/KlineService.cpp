@@ -1,8 +1,8 @@
 // KlineService — 见头文件
 #include "alpha/app/KlineService.hpp"
 
-#include "base/Profiler.hpp"
-#include "features/MetaCol.hpp" // metacol::data_valid
+#include "base/log/Profiler.hpp"
+#include "features/schema/MetaCol.hpp" // metacol::data_valid
 #include "features/store/Reader.hpp"
 #include "rule/Bench.hpp"
 

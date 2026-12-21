@@ -1,14 +1,14 @@
 // TabTools — 见头文件
 #include "agent/gui/TabTools.hpp"
-#include "agent/app/Prompt.hpp"
 #include "agent/app/Text.hpp"
+#include "agent/app/mind/Prompt.hpp"
 #include "agent/app/tools/All.hpp"
 #include "agent/app/tools/Feed.hpp"
 #include "agent/gui/Common.hpp"
-#include "base/Format.hpp"
+#include "base/text/Format.hpp"
 
 #include "imgui.h"
-#include "kit/Kit.hpp"
+#include "kit/widget/Kit.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>

@@ -1,7 +1,7 @@
 #include "alpha/cost/Model.hpp"
-#include "base/Epoch.hpp"
+#include "base/thread/Epoch.hpp"
 #include "disk/Json.hpp"
-#include "features/TimeIndex.hpp" // L_sec_to_clock
+#include "features/schema/TimeIndex.hpp" // L_sec_to_clock
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
 #include "math/Stat.hpp"

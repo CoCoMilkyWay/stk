@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/Progress.hpp"
+#include "base/thread/Progress.hpp"
 #include "features/app/Analysis.hpp"
 
 #include <array>
@@ -21,7 +21,7 @@ namespace features::app {
 // Preview (特征表内联预览: 每特征 账目 + 平均分布 + 平均单段频谱, 轮训抽样流式;
 //                 公共骨架见 features/app/Analysis.hpp)
 // ============================================================================
-// 目的: Table 页每行 Stat / Range / Dist / PSD 四列 + Cat2 探测 (features/Integrity.hpp), 全表一眼对比形态.
+// 目的: Table 页每行 Stat / Range / Dist / PSD 四列 + Cat2 探测 (features/schema/Integrity.hpp), 全表一眼对比形态.
 // 与 Distribution/Transform 维度反转 —— 那边单特征全数据, 这边全特征抽样数据:
 //
 //   每层一份 (网格 = 该层, 段 = 日内层 1 天 / L_1day 连续 255 天); 轮 = 一个抽样段 (plan_segs Shuffle 取前 kRounds 个);

@@ -28,9 +28,9 @@
 //   LB 块布局: 按 HOLDS 序每组 [lb_<h>, (偏移型) lb_nom_<h>], 之后 lb_entry_ok (kEntryCol); 字段表 LB(port) 直连 enum Out 定址.
 // =============================================================================
 
-#include "features/Input.hpp"
-#include "features/TimeIndex.hpp"
 #include "features/node/label/RowSet.hpp"
+#include "features/schema/Input.hpp"
+#include "features/schema/TimeIndex.hpp"
 #include "rule/Label.hpp"
 #include <algorithm>
 #include <array>

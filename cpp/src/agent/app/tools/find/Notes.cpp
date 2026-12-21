@@ -1,5 +1,5 @@
 // find.notes — 查全局记录: kind / query / n / skip → 不给 kind: 每类一张概览表; 给 kind: 每条一节全文 → 列表版式 (窗口按类各取)
-#include "agent/app/Notes.hpp"
+#include "agent/app/session/Notes.hpp"
 #include "agent/app/tools/Feed.hpp"
 #include "agent/app/tools/List.hpp"
 

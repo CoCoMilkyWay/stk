@@ -1,9 +1,9 @@
 // NetworkService — 图标栏网络探测: 每轮对全部目标并发 TCP 连 :80 计时 (一个 io_context, 整轮共用一个超时), 轮末 publish.
-// 线程模型 (base/Service.hpp, 随对象): 构造即发唯一请求, run 常驻轮询, 只在 stop 取消时返回.
+// 线程模型 (base/thread/Service.hpp, 随对象): 构造即发唯一请求, run 常驻轮询, 只在 stop 取消时返回.
 // GUI 免锁读 ping[i] (-1 = 超时 / 不通); done = 已完成轮数 (0 = 还没测完一轮 → Unknown). 档位由 ping 现算, 不另存.
 #pragma once
 
-#include "base/Service.hpp"
+#include "base/thread/Service.hpp"
 
 #include <array>
 #include <atomic>

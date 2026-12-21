@@ -15,9 +15,9 @@
 //   消费者 TU 编进 -fno-fast-math.
 // =============================================================================
 
-#include "base/Exec.hpp"
+#include "base/thread/Exec.hpp"
 #include "factor/Check.hpp"
-#include "factor/GpuRun.hpp"
+#include "factor/eval/GpuRun.hpp"
 #include "factor/stat/Book.hpp"
 #include "factor/stat/Contract.hpp"
 #include "factor/stat/Cpu.hpp"

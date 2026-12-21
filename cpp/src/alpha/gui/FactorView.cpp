@@ -1,12 +1,12 @@
 // FactorView — 见头文件
 #include "alpha/gui/FactorView.hpp"
-#include "base/Format.hpp"
-#include "factor/Expr.hpp"   // kOps / op_index (表达式着色)
-#include "imgui_internal.h"  // ImRect / ImLerp
-#include "kit/Columns.hpp"   // head_row
-#include "kit/Sparkline.hpp" // spark_hover; 经 Palette.hpp: kUp / kDn (热力图色)
-#include "kit/Task.hpp"      // status_color
-#include "kit/Tip.hpp"
+#include "base/text/Format.hpp"
+#include "factor/expr/Expr.hpp"    // kOps / op_index (表达式着色)
+#include "imgui_internal.h"        // ImRect / ImLerp
+#include "kit/Task.hpp"            // status_color
+#include "kit/chart/Sparkline.hpp" // spark_hover; 经 Palette.hpp: kUp / kDn (热力图色)
+#include "kit/table/Columns.hpp"   // head_row
+#include "kit/widget/Tip.hpp"
 
 #include <algorithm>
 #include <cassert>

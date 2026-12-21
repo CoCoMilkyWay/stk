@@ -1,18 +1,18 @@
 #include "features/gui/TabTable.hpp"
-#include "base/Format.hpp" // base::fmt_width
-#include "disk/Json.hpp"   // sig4
-#include "features/Feature.hpp"
+#include "base/text/Format.hpp"    // base::fmt_width
+#include "disk/Json.hpp"           // sig4
 #include "features/gui/Common.hpp" // 作用域条 / 账目着色
+#include "features/schema/Feature.hpp"
 #include "features/store/Lib.hpp"
-#include "kit/Latex.hpp"     // 公式渲染 (Name CN 悬停)
-#include "kit/Sheet.hpp"     // SheetKey / sheet_order: 表头排序
-#include "kit/Sparkline.hpp" // 迷你图 (分布 / 日内频谱 列)
+#include "kit/chart/Sparkline.hpp" // 迷你图 (分布 / 日内频谱 列)
+#include "kit/table/Sheet.hpp"     // SheetKey / sheet_order: 表头排序
+#include "kit/widget/Latex.hpp"    // 公式渲染 (Name CN 悬停)
 #include "state/SharedData.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
 #include "implot.h"
-#include "kit/Kit.hpp"
+#include "kit/widget/Kit.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
@@ -35,7 +35,7 @@ namespace features::gui {
 using json = nlohmann::ordered_json; // 保插入序: 键序 = 列序
 using Cell = app::Preview::Cell;
 
-// Cat2: 人工赋值 / 按预览账目探测 (features/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
+// Cat2: 人工赋值 / 按预览账目探测 (features/schema/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
 constexpr const char *kCat2Unknown = "?";
 
 const char *effective_cat2(const ColMeta &f, const Cell &cell) {

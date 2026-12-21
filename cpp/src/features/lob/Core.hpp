@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/Profiler.hpp"
+#include "base/log/Profiler.hpp"
 #include "features/core/Resample.hpp"
 #include "features/core/Ts.hpp"
 #include "features/lob/Graph.hpp"
@@ -24,7 +24,7 @@ namespace features::lob {
 //   (fund::Panel), 不读其他资产 / 全局状态 / CS 结果. 张量行 (t, f, a) 因此只由
 //   资产 a 截止秒 t 的事件决定, 对重放调度是不变量: 逐资产串行回测、并行回测、
 //   实盘全市场推流, 写出的值相同. 回测结果可迁移到实盘全系于此条, 破了它一切
-//   重排立即失效. (节点输入面契约见 features/Input.hpp)
+//   重排立即失效. (节点输入面契约见 features/schema/Input.hpp)
 // ============================================================================
 class Core : public core::Ts<Core, Tier, DAG> {
   using Base = core::Ts<Core, Tier, DAG>;

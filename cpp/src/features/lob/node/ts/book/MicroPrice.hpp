@@ -7,7 +7,7 @@
 //   集合竞价 (交叉簿): 最优价位量加权无意义, 取订单簿预撮合参考价 (与 MidPrice 同口, 见彼处注释).
 // =============================================================================
 
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 
 namespace features::node {
 
@@ -49,7 +49,7 @@ private:
   const Port &ask_qty_0_;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_MicroPrice(N) N(MicroPrice, (MicroPrice), (tick_data, Depth.bid_price[0], Depth.ask_price[0], Depth.bid_qty[0], Depth.ask_qty[0]), onDepth)
 
 } // namespace features::node

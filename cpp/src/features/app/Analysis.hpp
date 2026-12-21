@@ -1,10 +1,10 @@
 #pragma once
 
-#include "base/Exec.hpp"
-#include "base/Profiler.hpp"
-#include "base/Progress.hpp"
-#include "features/Integrity.hpp" // IWYU pragma: export
-#include "features/TimeIndex.hpp"
+#include "base/log/Profiler.hpp"
+#include "base/thread/Exec.hpp"
+#include "base/thread/Progress.hpp"
+#include "features/schema/Integrity.hpp" // IWYU pragma: export
+#include "features/schema/TimeIndex.hpp"
 #include "features/store/Request.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
 #include "math/distribution/PdfSnap.hpp"
 
@@ -35,12 +35,12 @@ struct SharedData;
 //   ReadScope 是 worker 的事 (Runtime 自持), 不进发布面; UI 要的身份 (主库 / 网格层 / 列) 都在 Spec
 // 同一条流水线, 只是配置不同:  段序 (SegPlan) + 读计划 (ReadPlan) → IO + 门控 + as-of 投影 (平面, features/store/Plane.hpp)
 //   → 相 (phase: 一次 dispatch, 返回即栅栏; 资产相 run_assets = 资产独占写) → 可合并累加器
-//   (Integrity (features/Integrity.hpp) / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
+//   (Integrity (features/schema/Integrity.hpp) / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
 //   → 导出 staging Snap → publish_swap 短锁换新
 //   - A 轴 = ReadScope::axis (主库轴; 槽位 = 主库轴下标, 查 items 经 global_ids)
 //   - 网格 = 分析的行轴层 (Spec 里的 level, 盘中): 列是任意 (库, 层) 的 ColRef, 一律按 level_asof 投影到网格
 //     (盘后列 L_1day 对任何网格都读前一交易日行 = 当日适用值); 段长 R = seg_rows(level) 运行时定
-//   - 状态面 Published (base/Progress.hpp): 进度原子 (UI 免锁读) + 发布快照锁;
+//   - 状态面 Published (base/thread/Progress.hpp): 进度原子 (UI 免锁读) + 发布快照锁;
 //     run 起手 publish() (数据变了), 每批 publish(批天数), clear 末尾 idle()
 // ============================================================================
 namespace features::app::analysis {
@@ -81,7 +81,7 @@ bool init_lines(std::vector<Line> &lines, const std::vector<uint32_t> &global_id
   return rebuilt;
 }
 
-// ---- 批内并行 (base/Exec.hpp): 构建 = 一串相, 每相一次 dispatch (返回即栅栏), 相间代码单线程 ----
+// ---- 批内并行 (base/thread/Exec.hpp): 构建 = 一串相, 每相一次 dispatch (返回即栅栏), 相间代码单线程 ----
 // 执行器常驻 Runtime (base::exec::ensure, 跨构建存活, worker 线程自当 tid 0)
 // 池线程数: 硬件并发, 按一相最多任务数封顶 (多出的线程每相都空转)
 inline size_t threads_for(size_t max_tasks) { return static_cast<size_t>(base::exec::fit(max_tasks)); }

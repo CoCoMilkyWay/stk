@@ -9,7 +9,7 @@
 //   TradeSize (dlogp_taker_ge_*) 与 Realized (path_len) 共享此值: 每笔 taker 只算一次 log.
 // =============================================================================
 
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 #include <cmath>
 
 namespace features::node {
@@ -44,7 +44,7 @@ private:
   float p_prev_ = 0.0f; // 上一笔有效成交价 (元)
 };
 
-// ---- 节点实例 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_TakerRet(N) N(TakerRet, (TakerRet), (tick_data), onTaker)
 
 } // namespace features::node

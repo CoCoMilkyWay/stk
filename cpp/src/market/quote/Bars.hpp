@@ -14,7 +14,7 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "features/TimeIndex.hpp"
+#include "features/schema/TimeIndex.hpp"
 #include "market/quote/Axis.hpp"
 
 #include <algorithm>

@@ -2,13 +2,13 @@
 #include "alpha/gui/PortfolioBoxes.hpp"
 #include "alpha/engine/Table.hpp" // kBufMinHold
 
-#include "base/Format.hpp"
+#include "base/text/Format.hpp"
 #include "features/store/Lib.hpp" // pool_def: 池显示名
 #include "imgui.h"
-#include "kit/Kit.hpp"
-#include "kit/Palette.hpp" // kUp / kDn
-#include "kit/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
-#include "kit/Task.hpp"    // status_color
+#include "kit/Task.hpp"          // status_color
+#include "kit/chart/Palette.hpp" // kUp / kDn
+#include "kit/table/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
+#include "kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <cassert>

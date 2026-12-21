@@ -1,7 +1,7 @@
 #include "features/compute/Stages.hpp"
 
-#include "base/Log.hpp"
-#include "base/Profiler.hpp"
+#include "base/log/Log.hpp"
+#include "base/log/Profiler.hpp"
 #include "features/core/Cs.hpp"
 #include "features/store/Store.hpp"
 

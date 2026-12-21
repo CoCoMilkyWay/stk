@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from py import build, modes
+from py.run import build, modes
 
 # ============================================================================
 # Configuration

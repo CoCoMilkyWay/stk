@@ -2,7 +2,7 @@
 #include "alpha/engine/File.hpp"
 
 #include "alpha/engine/StatJson.hpp"
-#include "factor/Dag.hpp" // build (n_features / n_slots 列)
+#include "factor/expr/Dag.hpp" // build (n_features / n_slots 列)
 
 #include "nlohmann/json.hpp"
 #include "utfcpp/utf8.hpp"

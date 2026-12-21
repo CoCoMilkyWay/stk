@@ -3,13 +3,13 @@
 #include "alpha/cost/Model.hpp"
 
 #include "base/Date.hpp" // months_between
-#include "base/Profiler.hpp"
-#include "base/Sys.hpp"         // memory_usage
-#include "factor/GpuRun.hpp"    // available / mem_info
-#include "factor/stat/Book.hpp" // pool_mean
-#include "factor/stat/Cpu.hpp"  // prep_label / Workspace
-#include "features/MetaCol.hpp" // metacol::valid / keep / finite
-#include "features/TimeIndex.hpp"
+#include "base/log/Profiler.hpp"
+#include "base/os/Sys.hpp"             // memory_usage
+#include "factor/eval/GpuRun.hpp"      // available / mem_info
+#include "factor/stat/Book.hpp"        // pool_mean
+#include "factor/stat/Cpu.hpp"         // prep_label / Workspace
+#include "features/schema/MetaCol.hpp" // metacol::valid / keep / finite
+#include "features/schema/TimeIndex.hpp"
 #include "features/store/Request.hpp"
 
 #include <algorithm>

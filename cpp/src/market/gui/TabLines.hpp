@@ -5,23 +5,23 @@
 //   横轴 (主图 / 叠加图 / CTA / 价格库同一编码): x = 日下标 · kSlots + 行末槽 (竞价并入首根), 刻度只到日
 //   左栏 (PageLayout): 主图 + 区间条 (NAV 上方可叠日内栏) | 只一张叠加图 (FLOW) | CTA 三图 + 区间条 + 中栏; 右栏 = 右表 (各页同一骨架, 定宽)
 //   选中 (PickMode): 多选 (NAV / FLOW, 落盘) | 单选标的 (VAL / MARGIN / CTA); 展开行 / 自选 / 估值换权重 / log 各页同一份, 区间各页一份
-//   各图 ↔ 右表悬停联动 (kit/HoverSync.hpp); 主图内容的历史部分 / 区间 / 页 / log / 24h / 显隐任一变才重 fit (LinesFitKey; 当日尾随快照动不算)
+//   各图 ↔ 右表悬停联动 (kit/chart/HoverSync.hpp); 主图内容的历史部分 / 区间 / 页 / log / 24h / 显隐任一变才重 fit (LinesFitKey; 当日尾随快照动不算)
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
 #include "alpha/app/PortfolioService.hpp"
 #include "alpha/app/PortfolioState.hpp" // PortfolioState (当前组合)
-#include "base/Reorder.hpp"             // Move (右表拖动调序)
-#include "base/Stage.hpp"               // 各级缓存
+#include "base/container/Reorder.hpp"   // Move (右表拖动调序)
+#include "base/thread/Stage.hpp"        // 各级缓存
 #include "disk/Disk.hpp"                // Node (右表序文件)
 #include "features/pool/Basket.hpp"     // kGroupPool / kBasketGroups
-#include "kit/DayAxis.hpp"              // DayRange (区间条)
-#include "kit/HoverSync.hpp"            // 图 ↔ 右表悬停联动
-#include "kit/Sheet.hpp"                // SheetCell (右表格)
+#include "kit/chart/DayAxis.hpp"        // DayRange (区间条)
+#include "kit/chart/HoverSync.hpp"      // 图 ↔ 右表悬停联动
+#include "kit/table/Sheet.hpp"          // SheetCell (右表格)
 #include "market/app/CtaService.hpp"    // cta::Spec / CtaRequest (CTA 页)
 #include "market/app/MarketHub.hpp"
-#include "market/gui/lines/View.hpp"   // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
-#include "market/gui/quotes/Panel.hpp" // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
+#include "market/gui/chart/Panel.hpp" // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
+#include "market/gui/lines/View.hpp"  // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
 
 #include <algorithm>
 #include <cstdint>

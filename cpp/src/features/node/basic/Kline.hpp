@@ -12,7 +12,7 @@
 //   AdjClose = 后复权收盘价 (本层 close × Fund adj_ratio; 不落盘, 只作 Bar 档 5 分钟箱 MovingAverage 的输入; 画图 / 涨跌停 / 估值仍用不复权价).
 // =============================================================================
 
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 
 namespace features::node {
 

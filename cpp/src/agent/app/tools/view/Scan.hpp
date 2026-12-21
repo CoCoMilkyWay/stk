@@ -7,7 +7,7 @@
 #include "agent/app/tools/Stream.hpp"
 #include "agent/app/tools/view/View.hpp"
 
-#include "features/Integrity.hpp"
+#include "features/schema/Integrity.hpp"
 
 #include <map>
 #include <string>
@@ -31,7 +31,7 @@ inline constexpr int kEndMin = 50;        // 因子模式: 每端每行平均只
 // 平稳段一段几日 (日内层并到至少 kStatRows 行; 日层 kStatRows 日)
 inline int stat_days(int seg) { return seg > 1 ? std::max(1, (kStatRows + seg - 1) / seg) : kStatRows; }
 
-// 一个平面的分布账目: 值账目 (features/Integrity.hpp, 与看板 Table / Distribution 同一份; n_total = 在池格) + 有效值的矩 + 抽样
+// 一个平面的分布账目: 值账目 (features/schema/Integrity.hpp, 与看板 Table / Distribution 同一份; n_total = 在池格) + 有效值的矩 + 抽样
 struct Acc : features::Integrity {
   math::MeanSd mom;
   std::vector<double> smp;

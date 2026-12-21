@@ -23,8 +23,8 @@
 #include "base/Date.hpp"
 #include "data/fundamental/Axis.hpp" // PoolAxis
 #include "disk/Disk.hpp"
-#include "features/Levels.hpp"    // TierId / PoolId / LibId
-#include "features/pool/Spec.hpp" // pool::Spec
+#include "features/pool/Spec.hpp"     // pool::Spec
+#include "features/schema/Levels.hpp" // TierId / PoolId / LibId
 #include <cstddef>
 #include <optional>
 #include <span>

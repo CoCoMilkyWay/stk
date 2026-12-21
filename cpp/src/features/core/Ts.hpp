@@ -1,15 +1,15 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "base/Profiler.hpp"
-#include "base/Snap.hpp"
+#include "base/file/Snap.hpp"
+#include "base/log/Profiler.hpp"
 #include "data/fundamental/Axis.hpp" // PoolAxis
-#include "features/Input.hpp"
-#include "features/core/Graph.hpp" // core::kBinData (分钟箱层 + L_1day 输入)
+#include "features/core/Graph.hpp"   // core::kBinData (分钟箱层 + L_1day 输入)
 #include "features/core/Resample.hpp"
 #include "features/fund/Panel.hpp"        // fund::Panel
 #include "features/node/label/RowSet.hpp" // LabelRows (标签列落盘行)
 #include "features/node/meta/Meta.hpp"    // MetaTracker (ts_valid)
+#include "features/schema/Input.hpp"
 #include "features/store/Store.hpp"
 #include "rule/Label.hpp" // kPendDays (悬挂日环)
 

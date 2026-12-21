@@ -1,14 +1,14 @@
 #include "features/gui/BoardView.hpp"
 #include "base/Date.hpp"
-#include "base/Format.hpp"
+#include "base/text/Format.hpp"
 #include "features/store/Lib.hpp" // lib_name / lib_cn
 #include "kit/Task.hpp"           // status_color
 
 #include "imgui.h"
-#include "imgui_internal.h" // ImLerp
-#include "kit/Columns.hpp"  // head_row
-#include "kit/Kit.hpp"      // em
-#include "kit/Tip.hpp"
+#include "imgui_internal.h"      // ImLerp
+#include "kit/table/Columns.hpp" // head_row
+#include "kit/widget/Kit.hpp"    // em
+#include "kit/widget/Tip.hpp"
 
 #include <algorithm>
 #include <cmath>

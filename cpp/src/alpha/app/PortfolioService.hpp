@@ -8,7 +8,7 @@
 #include "alpha/engine/Ledger.hpp"
 #include "alpha/engine/Portfolio.hpp"
 #include "alpha/engine/Table.hpp"
-#include "base/Lru.hpp"
+#include "base/container/Lru.hpp"
 #include "market/quote/Quote.hpp"
 
 #include <algorithm>

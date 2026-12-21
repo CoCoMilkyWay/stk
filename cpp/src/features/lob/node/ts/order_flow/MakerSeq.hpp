@@ -11,7 +11,7 @@
 // =============================================================================
 
 #include "data/orders/Order.hpp"
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 #include <cstdint>
 
 namespace features::node {
@@ -92,7 +92,7 @@ private:
   float run_last_[2] = {1.0f, 1.0f}; // 最后一个有已结束段的分钟均值 (兜底源, 跨日延续); 冷启动 1 = 最短可能段长
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_MakerSeq(N) N(MakerSeq, (MakerSeq), (tick_data), onMaker, onMinute)
 
 #define MAKERSEQ_ACF_ROW(X, CAT1, k) \

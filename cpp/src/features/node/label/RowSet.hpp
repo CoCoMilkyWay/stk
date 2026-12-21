@@ -2,7 +2,7 @@
 
 // LabelRows — 一日内的行集合 (位 = L_1min 行): 标签列的落盘行 (writer.rows) / 等待平仓的行; 两档标签类同用
 
-#include "features/TimeIndex.hpp"
+#include "features/schema/TimeIndex.hpp"
 
 #include <bit>
 #include <cstddef>

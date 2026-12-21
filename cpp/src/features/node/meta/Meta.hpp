@@ -1,5 +1,5 @@
 #pragma once
-// MetaTracker: 基建标志 ts_valid 的状态机 (两档共用; 落盘列 FIELDS_*_Meta 各档自写, 编码/解码 → features/MetaCol.hpp)
+// MetaTracker: 基建标志 ts_valid 的状态机 (两档共用; 落盘列 FIELDS_*_Meta 各档自写, 编码/解码 → features/schema/MetaCol.hpp)
 //   core::Ts 持有: begin_day 重置, close_minute 先 on_minute 并入 L_1min 及以上各层当前行, close_row<LVL> 取 flag<LVL>();
 //   Lob 档每笔另喂 on_tick (L_sec 行 + 分钟 depth OR), 写 L_sec 行取 flag<L_sec>().
 //   Bar 档无逐笔 (从不 on_tick) → min_depth_ 恒 false, 各层 flag = 有成交 ? pack(false, 1) : 0, 符号位 (depth) 恒不置.
@@ -16,8 +16,8 @@
 //               CS 本就该在平稳可比的信息上算, 池内资产在有效行上理应全部有值 (Fund 族 PIT 列除外) —— 因子层对喂 CS 的叶
 //               assert 掩码 ⊇ cs_valid, 不满足就是数据脏或用法错 (拿 CS 套 PIT 事件), 让人 think again
 
-#include "features/Levels.hpp"  // kLevelCount / L_sec_to_L_1min
-#include "features/MetaCol.hpp" // metacol:: 编码/解码 (稳定头, 消费端直接用它, 不依赖本节点文件)
+#include "features/schema/Levels.hpp"  // kLevelCount / L_sec_to_L_1min
+#include "features/schema/MetaCol.hpp" // metacol:: 编码/解码 (稳定头, 消费端直接用它, 不依赖本节点文件)
 #include <array>
 #include <cassert>
 #include <cstddef>

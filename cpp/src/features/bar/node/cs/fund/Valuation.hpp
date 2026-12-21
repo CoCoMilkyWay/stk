@@ -6,10 +6,10 @@
 //   ep_ttm_cs / bp_mrq_cs / sp_ttm_cs / cp_ttm_cs / ep_lyr_cs / ep_ded_ttm_cs / ebit_ev_ttm_cs
 //     = pct_rank(z(neutralize(winsor_q(1/pe|pb|ps|pcf|pe_lyr|pe_ded|ev_ebit))))                       收益率口径 + 行业/市值中性化 (Reciprocal + NeutralRank)
 //   mcap_cs / fmcap_cs                            = pct_rank(z(winsor_mad(mcap|fmcap)))                  市值因子 (WinsorRank)
-//   命名: <TS 源列去 p→倒数口径>_<期>_cs; 粗层列带 _30min / _day 后缀 (同 TS 源列); 方法见 cs/Method.hpp
+//   命名: <TS 源列去 p→倒数口径>_<期>_cs; 粗层列带 _30min / _day 后缀 (同 TS 源列); 方法见 method/Cs.hpp
 // =============================================================================
 
-// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define CS_VAL_ROWS(X, CAT1, sfx, en, cn, LVL)                                                                                                                                                                                                                \
   X(ep_ttm_cs##sfx, CAT1, AUTO, "Neutral EP TTM" en, "中性EP" cn, "pct_rank(z(neutralize(winsor_q(1/pe_ttm))))", R"(\mathrm{pctl}(z(\mathrm{neu}(1/\mathrm{pe}))))", CS(bar, LVL, pe_ttm##sfx, Reciprocal, NeutralRank))                                      \
   X(bp_mrq_cs##sfx, CAT1, AUTO, "Neutral BP MRQ" en, "中性BP" cn, "pct_rank(z(neutralize(winsor_q(1/pb_mrq))))", R"(\mathrm{pctl}(z(\mathrm{neu}(1/\mathrm{pb}))))", CS(bar, LVL, pb_mrq##sfx, Reciprocal, NeutralRank))                                      \

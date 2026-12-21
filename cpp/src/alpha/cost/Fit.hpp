@@ -11,7 +11,7 @@
 // ============================================================================
 
 #include "alpha/cost/Model.hpp"
-#include "base/Progress.hpp"
+#include "base/thread/Progress.hpp"
 
 #include <atomic>
 #include <cstddef>

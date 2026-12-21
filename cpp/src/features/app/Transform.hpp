@@ -1,10 +1,10 @@
 #pragma once
 
-#include "base/Progress.hpp"
-#include "features/Schema.hpp"
+#include "base/thread/Progress.hpp"
 #include "features/app/Analysis.hpp"
-#include "features/cs/Method.hpp"
-#include "features/ts/Method.hpp"
+#include "features/method/Cs.hpp"
+#include "features/method/Ts.hpp"
+#include "features/schema/Schema.hpp"
 #include "math/spectral/IirBandpass.hpp"
 #include "math/stationary/TodProfile.hpp"
 
@@ -27,7 +27,7 @@ namespace features::app {
 // 链上每一步都必须是生产节点能逐值复现的东西, 否则结论不可迁移:
 //
 //   raw ─→ season ─→ stationary ─→ bandpass ─→ TS(Tf) ─→ CS(Tf → Method)
-//          TOD 轮廓   MA/整数/分数差分  IIR 因果    落盘预变换   features/{ts,cs}/Method.hpp 同一套代码
+//          TOD 轮廓   MA/整数/分数差分  IIR 因果    落盘预变换   features/method/{Ts,Cs}.hpp 同一套代码
 //
 //   TS 段 (前四步) 按段分: 每 (资产, 段) 一条 R 长的序列 (网格 = 特征自己的层; 日内层段 = 1 天, L_1day 段 = 连续 255 天),
 //   滤波/差分状态段首复位, 隔夜跳空不进滤波器; 唯一的跨段状态是 TOD 轮廓 (per-asset expanding, 严格因果:

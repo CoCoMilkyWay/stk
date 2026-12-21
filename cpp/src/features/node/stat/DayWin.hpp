@@ -11,8 +11,8 @@
 //   只被 precise-math TU (features/compute/FeedBar.cpp) 用: 有限性用 isfinite 判.
 // =============================================================================
 
-#include "base/Ring.hpp"
-#include "features/Input.hpp"
+#include "base/container/Ring.hpp"
+#include "features/schema/Input.hpp"
 
 #include <cmath>
 #include <cstddef>

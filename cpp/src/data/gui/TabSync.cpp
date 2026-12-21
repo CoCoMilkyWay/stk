@@ -10,18 +10,18 @@
 #include "data/gui/TabSync.hpp"
 
 #include "base/Date.hpp"
-#include "base/Format.hpp"
+#include "base/text/Format.hpp"
 #include "data/app/DataHub.hpp"
 #include "data/app/SyncService.hpp"
 #include "data/fundamental/Spec.hpp"
 #include "disk/Disk.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
-#include "kit/Columns.hpp"
-#include "kit/Kit.hpp"
 #include "kit/Task.hpp"
-#include "market/quote/ForeignRoute.hpp"
-#include "market/quote/StockRoute.hpp"
+#include "kit/table/Columns.hpp"
+#include "kit/widget/Kit.hpp"
+#include "market/quote/route/ForeignRoute.hpp"
+#include "market/quote/route/StockRoute.hpp"
 
 #include <algorithm>
 #include <cassert>

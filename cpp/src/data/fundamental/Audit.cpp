@@ -1,7 +1,7 @@
 #include "data/fundamental/Audit.hpp"
 
-#include "base/Exec.hpp"
-#include "base/Parquet.hpp"
+#include "base/file/Parquet.hpp"
+#include "base/thread/Exec.hpp"
 #include "data/fundamental/Remote.hpp"
 #include "disk/Json.hpp"
 

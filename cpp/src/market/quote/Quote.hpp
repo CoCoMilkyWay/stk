@@ -4,8 +4,8 @@
 //            库段 (all.bar)            补段: 基本面 → 新浪归档                                  当日 (新浪, 快照线程每轮)
 //   个股     L_1day 行 + L_1min 行     bar1d 行 + bar1m 行 (Bar1mDay) / 归档的末快照 + 分钟根       本只的根
 //   篮子     选股表成员 → Fold         冻结的成员表 → Fold                                        bind 的成员表 → Fold (增量)
-//   账户     资金流水账本 × 个股的根回放 (market/quote/Account.hpp; 库段 / 补段同一条)                  持仓 (Holdings) × 分钟收 (同一核)
-//   外盘     外盘原始 1 分钟根合成本所轴的日 (market/quote/Foreign.hpp; 挂本轴, 不在日脊上)             近日窗的原始根合到此刻 (同一核)
+//   账户     资金流水账本 × 个股的根回放 (market/quote/derived/Account.hpp; 库段 / 补段同一条)                  持仓 (Holdings) × 分钟收 (同一核)
+//   外盘     外盘原始 1 分钟根合成本所轴的日 (market/quote/derived/Foreign.hpp; 挂本轴, 不在日脊上)             近日窗的原始根合到此刻 (同一核)
 //   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (行情两类 + 账户同一条日脊; 外盘各按本轴交易日), 其 worker 每趟发布一份 PriceView (日脊 + 各类一 Tape).
 //   当日三处各出本类, 同一个形 Today (只填本类): A 股一路 StockRoute = 个股 / 篮子 (+ 行情日 / 盘口 / 订阅码) ⇄ 外盘一路 ForeignRoute = 外盘 (两路同一骨架 Route.hpp,
 //     各在发布线程合成) / 账户 AccountFeed (live/app, GUI 线程; 输入来自券商); MarketHub 每帧拼成一份 (三份有一份换了才另拼).
@@ -25,8 +25,8 @@
 //   个股 / 篮子 / 账户 = 日脊末日, 外盘 = 本轴已过完的末日); 无历史 = 只画当日; 否则 (历史落后) 不接.
 #pragma once
 
-#include "base/Csr.hpp"
 #include "base/Date.hpp"
+#include "base/container/Csr.hpp"
 #include "market/quote/Bars.hpp"
 
 #include <algorithm>
@@ -251,7 +251,7 @@ struct Source {
 };
 
 // 当日的两路: A 股 StockRoute (个股 / 篮子) ⇄ 外盘 ForeignRoute (外盘); 两路同形 (快照 + K 补根 + 盘上缓存 + 发布线程合成本类当日 + 接价格库的交接), 状态同一型 RouteStatus;
-//   同一骨架 services/Route.hpp (快照节拍 / 取数只并入记脏 / 发布线程合成不持取数锁 / 状态副本)
+//   同一骨架 route/Route.hpp (快照节拍 / 取数只并入记脏 / 发布线程合成不持取数锁 / 状态副本)
 enum RouteId : int { kRouteStock,
                      kRouteForeign,
                      kRoutes };
@@ -276,7 +276,7 @@ struct RouteDisk {
   size_t files = 0, bytes = 0;
   std::time_t saved = 0;
 };
-// 盘口快照的出口 (代理池 services/IpPool.hpp, 进程内一份; 两路 + 实盘取价共用): 当前出口 + 当日用量
+// 盘口快照的出口 (代理池 route/IpPool.hpp, 进程内一份; 两路 + 实盘取价共用): 当前出口 + 当日用量
 struct IpStatus {
   bool direct = false;             // 此刻直连 (无 IP, 直连未判坏)
   std::string addr;                // 当前 IP "ip:port"; 空 = 无 (直连 / 待提)

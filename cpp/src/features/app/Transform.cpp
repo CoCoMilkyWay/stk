@@ -1,11 +1,11 @@
 #include "features/app/Transform.hpp"
-#include "base/Profiler.hpp"
+#include "base/log/Profiler.hpp"
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
 #include "math/spectral/DayPsd.hpp"
+#include "math/stationary/Acf.hpp"
 #include "math/stationary/Detrend.hpp"
 #include "math/stationary/Verdict.hpp"
-#include "math/timeseries/Acf.hpp"
 
 #include <algorithm>
 #include <array>
@@ -298,7 +298,7 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
             st.kpss_sum += v.kpss_stat;
           }
         // 逐天 ACF / PACF (同一份压实输出; 样本够 4×lag 才算, 保证滞后数满)
-        if (math::timeseries::acf_pacf<kTfMaxLag>({sh.y.data(), n}, sh.acf_k.data(), sh.pacf_k.data())) {
+        if (math::stationary::acf_pacf<kTfMaxLag>({sh.y.data(), n}, sh.acf_k.data(), sh.pacf_k.data())) {
           sh.acf.add(sh.acf_k.data());
           sh.pacf.add(sh.pacf_k.data());
         }

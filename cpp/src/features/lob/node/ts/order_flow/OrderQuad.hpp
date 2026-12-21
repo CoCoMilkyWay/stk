@@ -9,7 +9,7 @@
 //     广发 L2-001 四象限 (不分向)      = bid + ask
 //     海通 085 大买单主动成交额 (≥thr) = bid_bb + bid_bs;  大卖单主动 = ask_bb + ask_sb
 //     智臾 小买单主动成交额 (<P50)     = bid_sb + bid_ss (p50 槽)
-//   委托大小 Q (元; 输入面 = LobFeature::ord_*, 语义见 lob/book/Order.hpp, 解码 ord_reliable / ord_filled_before 见 features/Input.hpp):
+//   委托大小 Q (元; 输入面 = LobFeature::ord_*, 语义见 lob/book/Order.hpp, 解码 ord_reliable / ord_filled_before 见 features/schema/Input.hpp):
 //     被动方 (Resting)  = 申报额 ord_orig × ord_price (与 q 轴样本 MAKER 价×量 同口径)
 //     主动方            = 截止本笔 (含本笔) 的连续累计成交量 (f + v) × 成交价:  Aggressor (沪市, 不入簿) f = ord_rest;
 //                         Resting (深市, 委托记录先到) f = ord_orig − ord_rest.
@@ -27,8 +27,8 @@
 // =============================================================================
 
 #include "data/orders/Order.hpp"
-#include "features/Input.hpp"
 #include "features/node/stat/SizeThresholds.hpp"
+#include "features/schema/Input.hpp"
 #include <cstdint>
 
 namespace features::node {
@@ -118,7 +118,7 @@ private:
   float bucket_[2][kNb + 1][kNb + 1][kNd] = {}; // [主动侧][买桶][卖桶][amt, vol, n]
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_OrderQuad(N) N(OrderQuad, (OrderQuad), (tick_data), onTick, onMinute)
 
 // 一主动侧 (act token; S 公式侧上标; ACN 中文) × 一象限 (quad token; QEN / QCN 象限英 / 中文名; RB / RS 买 / 卖方关系中文字面 "≥" 或 "<"; FB / FS 对应公式)

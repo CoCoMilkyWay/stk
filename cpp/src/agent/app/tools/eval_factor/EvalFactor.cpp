@@ -8,7 +8,7 @@
 #include "alpha/engine/File.hpp"
 #include "alpha/engine/Load.hpp"
 #include "base/Date.hpp"
-#include "factor/Expr.hpp"
+#include "factor/expr/Expr.hpp"
 #include "factor/search/Config.hpp"
 #include "factor/stat/Contract.hpp"
 

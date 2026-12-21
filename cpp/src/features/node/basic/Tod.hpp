@@ -15,8 +15,8 @@
 //   两档共用类; 节点实例 / 落盘列见 {lob,bar}/node/ts/basic/Tod.hpp (Lob 列名 lob_*).
 // =============================================================================
 
-#include "features/Input.hpp"
-#include "features/TimeIndex.hpp"
+#include "features/schema/Input.hpp"
+#include "features/schema/TimeIndex.hpp"
 #include <algorithm>
 #include <bit>
 #include <cassert>

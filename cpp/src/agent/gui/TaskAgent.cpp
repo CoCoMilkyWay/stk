@@ -1,6 +1,6 @@
 // Task Agent — 见头文件
 #include "agent/gui/TaskAgent.hpp"
-#include "agent/app/Prompt.hpp"
+#include "agent/app/mind/Prompt.hpp"
 #include "agent/gui/TabConfig.hpp"
 #include "agent/gui/TabMine.hpp"
 #include "agent/gui/Tabs.hpp"

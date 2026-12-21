@@ -2,7 +2,7 @@
 
 #include "base/Date.hpp"
 #include "disk/Disk.hpp"
-#include "features/Levels.hpp" // PerTier / ALL_TIERS
+#include "features/schema/Levels.hpp" // PerTier / ALL_TIERS
 #include "features/store/Day.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Snap.hpp"

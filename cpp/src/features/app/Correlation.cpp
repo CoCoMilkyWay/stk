@@ -1,9 +1,9 @@
 #include "features/app/Correlation.hpp"
 #include "base/Hash.hpp"
-#include "base/Profiler.hpp"
-#include "features/Input.hpp" // kNaN (全库缺失值口径)
-#include "features/TimeIndex.hpp"
+#include "base/log/Profiler.hpp"
 #include "features/app/Analysis.hpp" // threads_for / ForkJoin
+#include "features/schema/Input.hpp" // kNaN (全库缺失值口径)
+#include "features/schema/TimeIndex.hpp"
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
 #include "math/Ord.hpp"  // ord16 (f16 保序键)

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/Sys.hpp"
-#include "base/TmpFile.hpp"
+#include "base/file/TmpFile.hpp"
+#include "base/os/Sys.hpp"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +21,7 @@ namespace features::store {
 //   记录 a = 资产 a 的核经 base::snap::Save 写出, 偏移相对记录区首 (逐条记: 读端不必知道核布局, 长短由 Load 读尽校验).
 //   头 = 可续算的全部前提: 档 / 末日 (= 库清单末日) / A + 池轴指纹 (= 库清单轴) / state (状态指纹, 见 snap_header),
 //     任一不符 = 本库不可续算, 只能全量 (不判废、不删: 全量清库时随库一起没).
-//   写: 管线一轮跑完 (未取消) 才落, base/TmpFile.hpp 原子替换; 读: 续算启动时整读, 各资产 rec(a) → base::snap::Load.
+//   写: 管线一轮跑完 (未取消) 才落, base/file/TmpFile.hpp 原子替换; 读: 续算启动时整读, 各资产 rec(a) → base::snap::Load.
 //   kSnapSemver: 节点 snap 清单 / 跨天口径变而成员布局没变时 +1, 旧快照即不可续算.
 // ============================================================================
 

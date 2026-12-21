@@ -27,7 +27,7 @@ set(FONT_ROOT ${CPP_ROOT}/fonts)
 
 # ============================================================================
 # 选择轴: 一轴 = cache 名 + 取值集 (首项为默认) + 每取值一行表 <轴>_<取值>_<列>
-#   axis(<轴> <取值>...)        声明 + 断言取值合法 (py/build.py 传 -D<轴>=<取值>)
+#   axis(<轴> <取值>...)        声明 + 断言取值合法 (py/run/build.py 传 -D<轴>=<取值>)
 #   axis_pick(<轴> <列>...)     <轴>_<列> = <轴>_<当前取值>_<列>
 #   三轴两两正交; 轴内互斥由"一个 cache 变量只有一个值"自然保证
 # ============================================================================
@@ -82,20 +82,20 @@ set(BUILD_MODE_PRODUCTION_CC "")
 set(BUILD_MODE_PRODUCTION_LD "")
 set(BUILD_MODE_PRODUCTION_DEF NDEBUG)
 
-# GUI 后端表: SRC 渲染后端 (shell/gui/Backend.hpp 的实现) / IMPL imgui 后端 (package/imgui/backends/imgui_impl_<IMPL>.cpp) / LINK 图形库; find_package(<取值>)
-set(GUI_BACKEND_OpenGL_SRC shell/gui/BackendOpenGL.cpp)
+# GUI 后端表: SRC 渲染后端 (shell/gui/backend/Backend.hpp 的实现) / IMPL imgui 后端 (package/imgui/backends/imgui_impl_<IMPL>.cpp) / LINK 图形库; find_package(<取值>)
+set(GUI_BACKEND_OpenGL_SRC shell/gui/backend/OpenGL.cpp)
 set(GUI_BACKEND_OpenGL_IMPL opengl3)
 set(GUI_BACKEND_OpenGL_LINK OpenGL::GL)
 
-set(GUI_BACKEND_Vulkan_SRC shell/gui/BackendVulkan.cpp)
+set(GUI_BACKEND_Vulkan_SRC shell/gui/backend/Vulkan.cpp)
 set(GUI_BACKEND_Vulkan_IMPL vulkan)
 set(GUI_BACKEND_Vulkan_LINK Vulkan::Vulkan)
 
 # GPU 后端表: SRC GpuRun.hpp 的实现 / LINK 运行时
-set(GPU_BACKEND_Stub_SRC factor/GpuRunStub.cpp)
+set(GPU_BACKEND_Stub_SRC factor/eval/GpuRunStub.cpp)
 set(GPU_BACKEND_Stub_LINK "")
 
-set(GPU_BACKEND_CUDA_SRC factor/GpuRun.cu)
+set(GPU_BACKEND_CUDA_SRC factor/eval/GpuRun.cu)
 set(GPU_BACKEND_CUDA_LINK CUDA::cudart)
 
 # ============================================================================
@@ -197,7 +197,7 @@ endfunction()
 # 源表: src/ 全量按目标分区 (配置期断言不重不漏)
 #   SRC_OP_CHECK            因子算子对拍 CLI
 #   SRC_MAIN                GUI 主程序入口
-#   SRC_SHIM                shim 独立程序 (live/tdx/shim/: 通达信客户端的命令转发 / 探内存 / 录制 / 虚表追踪 / 在线用例)
+#   SRC_SHIM                shim 独立程序 (live/client/tdx/shim/: 通达信客户端的命令转发 / 探内存 / 录制 / 虚表追踪 / 在线用例)
 #   <轴>_<取值>_SRC          GUI_BACKEND / GPU_BACKEND 每个取值一份, 当前取值入链
 #   SRC_APP                 其余全部 → app (OBJECT, app_main 与 shim 共用, 只编一次)
 # 任一层 win32/ 目录 = 注入目标进程的 Windows 源 (客户端适配运行时交叉编译), 不入本机构建
@@ -211,7 +211,7 @@ list(FILTER SRC_ALL EXCLUDE REGEX "(^|/)win32/")
 set(SRC_OP_CHECK factor/OpCheck.cpp)
 set(SRC_MAIN main.cpp)
 set(SRC_SHIM ${SRC_ALL})
-list(FILTER SRC_SHIM INCLUDE REGEX "^live/tdx/shim/")
+list(FILTER SRC_SHIM INCLUDE REGEX "^live/client/tdx/shim/")
 set(SRC_APP ${SRC_ALL})
 set(SRC_PARTS SRC_APP SRC_OP_CHECK SRC_MAIN SRC_SHIM)
 list(REMOVE_ITEM SRC_APP ${SRC_OP_CHECK} ${SRC_MAIN} ${SRC_SHIM})
@@ -238,11 +238,11 @@ set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 # 两表同一段序 (= 分层序: base → math → rule → factor → disk → data → features → live → market → alpha → 服务 (state · <体系>/app) → 界面 (kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
-    base/Log.cpp
-    base/NetRx.cpp
-    base/Pinyin.cpp
-    base/SysMon.cpp
-    base/Tick.cpp
+    base/log/Log.cpp
+    base/log/Tick.cpp
+    base/net/NetRx.cpp
+    base/os/SysMon.cpp
+    base/text/Pinyin.cpp
     # math
     # rule
     # factor
@@ -258,13 +258,13 @@ set(MATH_FAST
     data/orders/Pipeline.cpp
     data/orders/Validator.cpp
     # features: Lob 档管线 + 档无关的截面 / 落盘; 日内特征库的截面一侧 (同 StageCs)
-    features/Feature.cpp
-    features/Meta.cpp
     features/compute/Dashboard.cpp
     features/compute/FeedLob.cpp
     features/compute/StageCs.cpp
     features/compute/StageIo.cpp
     features/intraday/BarCs.cpp
+    features/schema/Feature.cpp
+    features/schema/Meta.cpp
     # live
     # market
     # alpha
@@ -282,10 +282,10 @@ set(MATH_FAST
     features/gui/TabCompute.cpp
     features/gui/TaskFeatures.cpp
     settings/gui/TaskSettings.cpp
-    shell/gui/BackendOpenGL.cpp
-    shell/gui/BackendVulkan.cpp
     shell/gui/IconBar.cpp
     shell/gui/Run.cpp
+    shell/gui/backend/OpenGL.cpp
+    shell/gui/backend/Vulkan.cpp
     tools/gui/TabSystem.cpp
     # 入口
 )
@@ -293,16 +293,16 @@ set(MATH_FAST
 set(MATH_PRECISE
     # base: 日历 / 成文 / HTTP / 映射 / parquet (缺失值 = NaN)
     base/Date.cpp
-    base/Format.cpp
-    base/Http.cpp
-    base/Mapped.cpp
-    base/Parquet.cpp
+    base/file/Mapped.cpp
+    base/file/Parquet.cpp
+    base/net/Http.cpp
+    base/text/Format.cpp
     # math
     # rule
     # factor: 因子契约头的消费者 = GPU 后端与 op_check 本体
-    factor/GpuRun.cu
-    factor/GpuRunStub.cpp
     factor/OpCheck.cpp
+    factor/eval/GpuRun.cu
+    factor/eval/GpuRunStub.cpp
     # disk
     disk/Disk.cpp
     disk/Tidy.cpp
@@ -325,9 +325,12 @@ set(MATH_PRECISE
     features/bar/Bar1mDay.cpp
     features/compute/FeedBar.cpp
     features/compute/NodeTime.cpp
-    features/cs/Method.cpp
+    features/fund/Hist.cpp
+    features/fund/Market.cpp
     features/fund/Panel.cpp
+    features/fund/Scan.cpp
     features/intraday/Bar.cpp
+    features/method/Cs.cpp
     features/pool/Basket.cpp
     features/pool/Panel.cpp
     features/pool/Select.cpp
@@ -335,46 +338,48 @@ set(MATH_PRECISE
     features/store/Lib.cpp
     features/store/Request.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
-    live/Attrib.cpp
-    live/Base.cpp
-    live/Board.cpp
-    live/Quote.cpp
-    live/Broker.cpp
-    live/Clients.cpp
-    live/Flows.cpp
-    live/Nav.cpp
-    live/Pulled.cpp
-    live/Rebal.cpp
-    live/Terms.cpp
-    live/Trace.cpp
-    live/tdx/Cols.cpp
-    live/tdx/Heap.cpp
-    live/tdx/Order.cpp
-    live/tdx/Proc.cpp
-    live/tdx/Repay.cpp
-    live/tdx/Req.cpp
-    live/tdx/Schema.cpp
-    live/tdx/Shim.cpp
-    live/tdx/Tables.cpp
-    live/tdx/Tdx.cpp
-    live/tdx/Ui.cpp
-    live/tdx/Win.cpp
-    live/tdx/shim/Main.cpp
-    live/tdx/shim/Probe.cpp
-    live/tdx/shim/Rec.cpp
-    live/tdx/shim/Test.cpp
-    live/tdx/shim/Vt.cpp
+    live/broker/Base.cpp
+    live/broker/Broker.cpp
+    live/broker/Trace.cpp
+    live/client/Clients.cpp
+    live/client/tdx/Cols.cpp
+    live/client/tdx/Heap.cpp
+    live/client/tdx/Order.cpp
+    live/client/tdx/Proc.cpp
+    live/client/tdx/Repay.cpp
+    live/client/tdx/Req.cpp
+    live/client/tdx/Schema.cpp
+    live/client/tdx/Shim.cpp
+    live/client/tdx/Tables.cpp
+    live/client/tdx/Tdx.cpp
+    live/client/tdx/Ui.cpp
+    live/client/tdx/Win.cpp
+    live/client/tdx/shim/Main.cpp
+    live/client/tdx/shim/Probe.cpp
+    live/client/tdx/shim/Rec.cpp
+    live/client/tdx/shim/Test.cpp
+    live/client/tdx/shim/Vt.cpp
+    live/pull/Flows.cpp
+    live/pull/Nav.cpp
+    live/pull/Pulled.cpp
+    live/pull/Terms.cpp
+    live/trade/Attrib.cpp
+    live/trade/Board.cpp
+    live/trade/Quote.cpp
+    live/trade/Rebal.cpp
     # market: 行情 (缺口 = NaN) / CTA 模型 (NaN = 未就绪)
-    market/quote/Account.cpp
     market/quote/Bars.cpp
-    market/quote/BasketRow.cpp
-    market/quote/Fold.cpp
-    market/quote/Foreign.cpp
-    market/quote/ForeignRoute.cpp
-    market/quote/IpPool.cpp
-    market/quote/PriceLib.cpp
     market/quote/Quote.cpp
-    market/quote/StockRoute.cpp
+    market/quote/derived/Account.cpp
+    market/quote/derived/Foreign.cpp
+    market/quote/lib/BasketRow.cpp
+    market/quote/lib/Fold.cpp
+    market/quote/lib/PriceBasket.cpp
+    market/quote/lib/PriceLib.cpp
+    market/quote/lib/PriceStock.cpp
+    market/quote/route/ForeignRoute.cpp
+    market/quote/route/IpPool.cpp
+    market/quote/route/StockRoute.cpp
     # alpha: 因子契约头 (Contract.hpp: isfinite 入口 / 出口) 的消费者; 成本模型 (parquet 缺失值 / 目标不可算 = NaN)
     alpha/cost/Fit.cpp
     alpha/cost/Model.cpp
@@ -388,24 +393,24 @@ set(MATH_PRECISE
     alpha/engine/Probe.cpp
     alpha/engine/Table.cpp
     # 服务: 服务壳 (同其引擎); agent/app = 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
-    agent/app/Desk.cpp
-    agent/app/Docs.cpp
-    agent/app/Journal.cpp
-    agent/app/Lab.cpp
-    agent/app/Llm.cpp
-    agent/app/Mine.cpp
-    agent/app/Notes.cpp
-    agent/app/Output.cpp
-    agent/app/Prompt.cpp
-    agent/app/Remote.cpp
-    agent/app/Result.cpp
-    agent/app/Scope.cpp
-    agent/app/Tools.cpp
+    agent/app/lab/Desk.cpp
+    agent/app/lab/Lab.cpp
+    agent/app/lab/Result.cpp
+    agent/app/lab/Scope.cpp
+    agent/app/mind/Llm.cpp
+    agent/app/mind/Prompt.cpp
+    agent/app/mind/Remote.cpp
+    agent/app/session/Journal.cpp
+    agent/app/session/Mine.cpp
+    agent/app/session/Notes.cpp
     agent/app/tools/Feed.cpp
     agent/app/tools/Help.cpp
+    agent/app/tools/Output.cpp
     agent/app/tools/Page.cpp
     agent/app/tools/Rig.cpp
+    agent/app/tools/Tools.cpp
     agent/app/tools/ask_human/AskHuman.cpp
+    agent/app/tools/doc/Docs.cpp
     agent/app/tools/doc/Factors.cpp
     agent/app/tools/doc/Read.cpp
     agent/app/tools/doc/Reports.cpp
@@ -439,9 +444,12 @@ set(MATH_PRECISE
     features/app/Preview.cpp
     features/app/Transform.cpp
     live/app/AccountHub.cpp
-    live/app/QuoteFeed.cpp
     live/app/LiveFactorService.cpp
     live/app/LiveHub.cpp
+    live/app/QuoteFeed.cpp
+    live/app/hub/Fund.cpp
+    live/app/hub/Quote.cpp
+    live/app/hub/Txn.cpp
     market/app/CtaService.cpp
     market/app/MarketHub.cpp
     state/Config.cpp
@@ -453,6 +461,11 @@ set(MATH_PRECISE
     agent/gui/TabMine.cpp
     agent/gui/TabTools.cpp
     agent/gui/TaskAgent.cpp
+    agent/gui/mine/Now.cpp
+    agent/gui/mine/Refs.cpp
+    agent/gui/mine/Session.cpp
+    agent/gui/mine/Tables.cpp
+    agent/gui/mine/Timeline.cpp
     agent/gui/tools/Page.cpp
     agent/gui/tools/eval_factor/EvalFactor.cpp
     agent/gui/tools/view/View.cpp
@@ -466,6 +479,12 @@ set(MATH_PRECISE
     alpha/gui/TabInspect.cpp
     alpha/gui/TabOperators.cpp
     alpha/gui/TaskAlpha.cpp
+    alpha/gui/factors/Cells.cpp
+    alpha/gui/factors/Editor.cpp
+    alpha/gui/inspect/Derive.cpp
+    alpha/gui/inspect/Dist.cpp
+    alpha/gui/inspect/Kline.cpp
+    alpha/gui/inspect/Term.cpp
     beta/gui/TabStyle.cpp
     beta/gui/TaskBeta.cpp
     data/gui/TabEncode.cpp
@@ -477,22 +496,29 @@ set(MATH_PRECISE
     features/gui/TabOrderFlow.cpp
     features/gui/TabTable.cpp
     features/gui/TabTransform.cpp
-    kit/Latex.cpp
+    features/gui/order_flow/Controls.cpp
+    features/gui/order_flow/Min.cpp
+    features/gui/order_flow/Sec.cpp
     kit/Task.cpp
+    kit/widget/Latex.cpp
     live/gui/TabBoard.cpp
     live/gui/TabClient.cpp
     live/gui/TaskLive.cpp
+    live/gui/board/Groups.cpp
+    live/gui/board/Overview.cpp
+    live/gui/board/Select.cpp
+    live/gui/board/Table.cpp
     market/gui/TabAsset.cpp
     market/gui/TabLines.cpp
     market/gui/TaskMarket.cpp
+    market/gui/chart/Chart.cpp
+    market/gui/chart/Overlay.cpp
+    market/gui/chart/Spark.cpp
+    market/gui/chart/Stock.cpp
     market/gui/lines/Cta.cpp
     market/gui/lines/Plot.cpp
     market/gui/lines/Sheet.cpp
     market/gui/lines/View.cpp
-    market/gui/quotes/Chart.cpp
-    market/gui/quotes/Overlay.cpp
-    market/gui/quotes/Spark.cpp
-    market/gui/quotes/Stock.cpp
     shell/gui/Gui.cpp
     shell/gui/Tasks.cpp
     tools/gui/TabLatex.cpp
@@ -529,7 +555,7 @@ list(TRANSFORM warn_files PREPEND ${SRC_ROOT}/)
 set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 
 # ============================================================================
-# 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 features/Schema.hpp TIER_LEVELS):
+# 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 features/schema/Schema.hpp TIER_LEVELS):
 #   Lob  lob/node/{ts,cs}/<分类>/   Level-2 逐笔 → 订单簿还原 (池轴; features/<pool>/)
 #   Bar  bar/node/{ts,cs}/<分类>/   分钟 K (bar1m, 非订单簿还原) + 基本面 (全轴; features/all/)
 #   两档共用的节点类放 node/<分类>/ (只许 class, 不许 NODE_ / FIELDS_), 各档节点文件 include 它再各写各的 NODE_ / FIELDS_.
@@ -537,11 +563,11 @@ set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 # 每档生成物 (build 目录 generated/features/<tier>/), 切开"字段表消费者"与"节点代码消费者"的编译依赖:
 #   FieldsGenerated.hpp  宏文本汇总, 不 #include 任何节点头 —— NODE_/FIELDS_/helper 宏
 #                        原样抽自节点文件 (逐 token 一致) + <Tier>_NODES(N) + <Tier>_L*_FIELDS(X) + <tier>::node_deps.
-#                        消费者 = features/Tier.hpp (写端布局/指纹) / features/Meta.cpp (GUI 元数据).
+#                        消费者 = features/schema/Tier.hpp (写端布局/指纹) / features/schema/Meta.cpp (GUI 元数据).
 #                        只改节点实现体 → 本文件内容不变 (configure_file 不重写) → 消费者不重编.
 #   NodesGenerated.hpp   本档全部节点 #include + <Tier>_NODE_PREV_* 声明链 —— 只给本档构图端用.
 #                        一个 TU 只许 include 一档的 NodesGenerated (两档节点文件的 NODE_ 宏同名).
-#   两档 FieldsGenerated 同处一个 TU (features/Meta.cpp / features/Tier.hpp), 而节点 / 字段 owner 可同名
+#   两档 FieldsGenerated 同处一个 TU (features/schema/Meta.cpp / features/schema/Tier.hpp), 而节点 / 字段 owner 可同名
 #   (Fund / Kline / Meta) 且内容不同 —— 所以内联的 NODE_ / FIELDS_ 宏改名加档前缀 (<Tier>_NODE_x / <Tier>_FIELDS_L_1min_x);
 #   helper 宏原名内联, 两档同名必须逐字一致 (否则 FATAL_ERROR).
 #   节点实例和落盘列直接写在节点文件里 (ts/ 时序节点, cs/ 截面列; 方法在 features/{ts,cs}/):
@@ -555,7 +581,7 @@ set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 # ============================================================================
 set(DAG_SCAN_ROOT ${SRC_ROOT}/features)
 set(DAG_TEMPLATE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/templates)
-# 落盘层名 (与 features/Schema.hpp FeatureLevel / TIER_LEVELS 一致)
+# 落盘层名 (与 features/schema/Schema.hpp FeatureLevel / TIER_LEVELS 一致)
 set(DAG_LEVELS L_sec L_1min L_5min L_15min L_30min L_60min L_1day)
 string(REPLACE ";" "|" DAG_LEVEL_RE "${DAG_LEVELS}")
 
@@ -800,8 +826,8 @@ macro(dag_emit)
             list(APPEND dag_field_order ${owner})
         endif()
     endforeach()
-    # 层名与 features/Schema.hpp TIER_LEVELS 一致; 每层一张表 (档没有的层为空表, C++ 侧断言):
-    #   <Tier>_<LVL>_FIELDS(X)  CAT1 = ("一级分类", "节点文件") 二元组 (消费者拆 CAT_CAT / CAT_FILE, 见 features/Schema.hpp)
+    # 层名与 features/schema/Schema.hpp TIER_LEVELS 一致; 每层一张表 (档没有的层为空表, C++ 侧断言):
+    #   <Tier>_<LVL>_FIELDS(X)  CAT1 = ("一级分类", "节点文件") 二元组 (消费者拆 CAT_CAT / CAT_FILE, 见 features/schema/Schema.hpp)
     set(DAG_GEN_FIELDS "")
     foreach(lvl ${DAG_LEVELS})
         string(APPEND DAG_GEN_FIELDS "#define ${DAG_TIER}_${lvl}_FIELDS(X)")
@@ -895,7 +921,7 @@ endforeach()
 #               只依赖 factor/*.hpp, 无 GUI / Arrow / Python; 退化判据 (disp_ok / den_ok) 与 guard 依赖受控浮点 → PRECISE
 #   app         SRC_APP 的 object (含 GUI 后端), app_main 与 shim 共用, 只编一次
 #   app_main    GUI 主程序: Factors→Operators 页经同一 GpuRun.hpp 调 GPU
-#   shim        通达信客户端的独立调试程序 (live/tdx/shim/Main.cpp 文件头): 直接用适配代码, 不起 GUI
+#   shim        通达信客户端的独立调试程序 (live/client/tdx/shim/Main.cpp 文件头): 直接用适配代码, 不起 GUI
 # ============================================================================
 add_library(factor_gpu OBJECT ${SRC_ROOT}/${GPU_BACKEND_SRC})
 target_link_libraries(factor_gpu PUBLIC ${GPU_BACKEND_LINK})

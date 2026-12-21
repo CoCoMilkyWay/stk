@@ -14,7 +14,7 @@ struct TaskTree;
 inline constexpr const char *kAppName = "STK";
 std::string window_title(const TaskTree &tree);
 
-// 主入口 (Run.cpp: 窗口 + 主循环, 渲染经 shell/gui/Backend.hpp); 0 = 正常退出
+// 主入口 (Run.cpp: 窗口 + 主循环, 渲染经 shell/gui/backend/Backend.hpp); 0 = 正常退出
 int run_gui();
 
 // 画整页

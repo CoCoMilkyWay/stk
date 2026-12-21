@@ -12,8 +12,8 @@
 //     ⇄ 全簿 lob.walk_levels (净量剖面) / lob.walk_sides (两侧挂单)
 // =============================================================================
 #include "data/orders/Day.hpp"
-#include "features/Input.hpp"
 #include "features/lob/book/LimitOrderBook.hpp"
+#include "features/schema/Input.hpp"
 
 #include <cassert>
 #include <climits>

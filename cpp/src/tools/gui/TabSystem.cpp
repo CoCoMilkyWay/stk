@@ -1,10 +1,10 @@
 #include "tools/gui/TabSystem.hpp"
-#include "base/SysMon.hpp"
+#include "base/os/SysMon.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "kit/Columns.hpp" // head_row
-#include "kit/Kit.hpp"
-#include "kit/Palette.hpp" // ring / band_col
+#include "kit/chart/Palette.hpp" // ring / band_col
+#include "kit/table/Columns.hpp" // head_row
+#include "kit/widget/Kit.hpp"
 
 #include <array>
 #include <chrono>

@@ -1,11 +1,11 @@
 #pragma once
 
-#include "base/Affinity.hpp"
 #include "base/Hash.hpp"
-#include "base/Log.hpp"
-#include "base/Profiler.hpp"
-#include "base/Snap.hpp"
-#include "base/Sys.hpp" // memory_usage (日环内存预算)
+#include "base/file/Snap.hpp"
+#include "base/log/Log.hpp"
+#include "base/log/Profiler.hpp"
+#include "base/os/Affinity.hpp"
+#include "base/os/Sys.hpp" // memory_usage (日环内存预算)
 #include "features/compute/Dashboard.hpp"
 #include "features/compute/Layout.hpp"
 #include "features/compute/NodeTime.hpp"

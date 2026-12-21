@@ -5,7 +5,7 @@
 //   ts = 抽样 asset-day 的 samples / total / label / write + 逐节点 {node, file, cycles}
 //   cs = 全部截面日的 days / total + 本档各层 CS 列 {level, code, cycles}
 // 成员清单与读写在 NodeTime.cpp (PRECISE): 本头被 fast-math 档 TU (FeedLob) 包含, 不能带 nlohmann
-#include "features/Levels.hpp" // LibId
+#include "features/schema/Levels.hpp" // LibId
 
 #include <cstddef>
 #include <cstdint>

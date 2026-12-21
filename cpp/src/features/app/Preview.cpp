@@ -1,6 +1,6 @@
 #include "features/app/Preview.hpp"
-#include "base/Profiler.hpp"
-#include "features/Input.hpp" // kPxEps (涨跌停比较容差, 全库统一) / kNaN
+#include "base/log/Profiler.hpp"
+#include "features/schema/Input.hpp" // kPxEps (涨跌停比较容差, 全库统一) / kNaN
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
 #include "math/spectral/DayPsd.hpp"

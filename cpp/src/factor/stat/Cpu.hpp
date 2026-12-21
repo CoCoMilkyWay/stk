@@ -4,7 +4,7 @@
 // Stat 评估算子的 CPU 后端 (factor::stat::cpu; 语义契约见 factor/stat/Contract.hpp, 行核见 stat/Host.hpp)
 // =============================================================================
 //   定位: 无 GPU 时的评估路径, 与 GPU 后端对拍 (无 golden, 两边必须 match). 不 include Gpu.cuh.
-//   【分层】算子 = 行核 (Host.hpp) + 流程 (本文件), 无线程 / 无分配 / 无所有权; 谁出线程由 Exec 定 (base/Exec.hpp).
+//   【分层】算子 = 行核 (Host.hpp) + 流程 (本文件), 无线程 / 无分配 / 无所有权; 谁出线程由 Exec 定 (base/thread/Exec.hpp).
 //   与 stat/Gpu.cuh 同名同参序 (契约【视图】Plane / Batch / Mode / Labels / Span; 出口逐日 Sum[H][D]):
 //     rank_x_rows / rank_y_rows   行区间核 [t0,t1) (单线程, 绝对 t)
 //     prep_label    ry[T][A]                                     ← exec.rows(rank_y_rows)
@@ -56,7 +56,7 @@ inline void rank_y_rows(const Label &lb, int t0, int t1, int A, uint16_t *ry, Sc
 }
 
 // -----------------------------------------------------------------------------
-// 流程 (Exec 出线程, 见 base/Exec.hpp)
+// 流程 (Exec 出线程, 见 base/thread/Exec.hpp)
 // -----------------------------------------------------------------------------
 
 // 调用方持有; ensure 幂等 (形状对得上零分配)

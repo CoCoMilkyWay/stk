@@ -2,7 +2,7 @@
 #include "agent/app/tools/Feed.hpp"
 
 #include "base/Date.hpp"
-#include "factor/Expr.hpp"
+#include "factor/expr/Expr.hpp"
 
 #include <algorithm>
 #include <cassert>

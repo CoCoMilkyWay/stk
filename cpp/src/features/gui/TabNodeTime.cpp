@@ -1,13 +1,13 @@
 #include "features/gui/TabNodeTime.hpp"
-#include "features/Feature.hpp"
-#include "features/Meta.hpp"
 #include "features/compute/NodeTime.hpp"
 #include "features/gui/Common.hpp" // 作用域条
-#include "features/store/Lib.hpp"  // lib_key / lib_name
+#include "features/schema/Feature.hpp"
+#include "features/schema/Meta.hpp"
+#include "features/store/Lib.hpp" // lib_key / lib_name
 #include "state/SharedData.hpp"
 
 #include "imgui.h"
-#include "kit/Kit.hpp"
+#include "kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <cassert>

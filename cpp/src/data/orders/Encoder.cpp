@@ -1,5 +1,5 @@
 #include "data/orders/Encoder.hpp"
-#include "base/Log.hpp"
+#include "base/log/Log.hpp"
 #include "rule/Sec.hpp"
 #include <algorithm>
 #include <cassert>

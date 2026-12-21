@@ -5,9 +5,9 @@
 //   持仓权 (篮子账 / 行情篮子 / 回测池篮子同一份, Strip::omega): 源行的目标权 (等权 1 / 加权 收盘总市值) 随其后各日收益漂移; 日频 = 目标权;
 //     漂移两份各自自洽: 价 (grow, 行情价格指数 / 画像) ⇄ 账 (gain = 账集前一批的续持收益, 账集目标权; 不换源的日无交易)
 //   交易日 d 的收益 = close_d / 前收 − 1 (前收 = 行 d−1 的 pre_close, 已除权; d 无成交 → 0) ⇒ grow = 后复权收盘价, 不看可成交 (与行情侧价格指数同口径)
-#include "base/Csr.hpp"
 #include "base/Date.hpp"
-#include "base/Exec.hpp"
+#include "base/container/Csr.hpp"
+#include "base/thread/Exec.hpp"
 #include "factor/stat/Contract.hpp" // LabelPlanes
 #include "factor/stat/Fold.hpp"     // BookLines (选池账)
 #include "features/pool/Panel.hpp"  // Temp (实盘临时日)

@@ -26,12 +26,12 @@
 
 #include "factor/Check.hpp"
 #include "factor/Contract.hpp"
-#include "factor/Dag.hpp"
-#include "factor/EvalCpu.hpp"
-#include "factor/EvalGpu.hpp"
-#include "factor/Expr.hpp" // kOps / op_index (算子下标 = GPU 分派下标; 元数 / in 域 / 参数列)
-#include "factor/GpuRun.hpp"
 #include "factor/OpTable.hpp"
+#include "factor/eval/Cpu.hpp"
+#include "factor/eval/Gpu.hpp"
+#include "factor/eval/GpuRun.hpp"
+#include "factor/expr/Dag.hpp"
+#include "factor/expr/Expr.hpp" // kOps / op_index (算子下标 = GPU 分派下标; 元数 / in 域 / 参数列)
 #include "factor/stat/Check.hpp"
 
 #include <cassert>

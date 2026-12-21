@@ -14,10 +14,10 @@
 #pragma once
 
 #include "alpha/engine/Probe.hpp"
-#include "base/Exec.hpp"
-#include "factor/EvalCpu.hpp"
-#include "factor/EvalGpu.hpp"
-#include "factor/GpuRun.hpp"
+#include "base/thread/Exec.hpp"
+#include "factor/eval/Cpu.hpp"
+#include "factor/eval/Gpu.hpp"
+#include "factor/eval/GpuRun.hpp"
 #include "factor/search/Space.hpp" // lookback
 
 #include <algorithm>

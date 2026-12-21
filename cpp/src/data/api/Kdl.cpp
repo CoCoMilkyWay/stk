@@ -1,6 +1,6 @@
 #include "data/api/Kdl.hpp"
-#include "base/Http.hpp"
-#include "base/NetLog.hpp"
+#include "base/net/Http.hpp"
+#include "base/net/NetLog.hpp"
 #include "nlohmann/json.hpp"
 
 #include <cassert>

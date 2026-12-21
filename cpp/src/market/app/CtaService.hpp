@@ -2,13 +2,13 @@
 //   价格源 = 价格库发布的 PriceView (MarketHub 的): 请求带该份的日脊 + 标的的分钟价 (不可变, 只拷指针) + 戳;
 //     有效根序列按 (标的, 戳) 留最近 kKeep 个 (只改设定不重算)
 //   请求 = 标的 + cta::Spec + 价 + 估值线 (band 宽度随估值); 新请求覆盖旧的 (换标的 / 改设定 / 库变 / 估值线变即重算). 进度: Running = 选参日数
-// 线程模型 (base/Service.hpp, 随对象): 整件发布 Latest<CtaResult> (UI 经 latest)
+// 线程模型 (base/thread/Service.hpp, 随对象): 整件发布 Latest<CtaResult> (UI 经 latest)
 #pragma once
 
-#include "base/Exec.hpp"
-#include "base/Lru.hpp"
-#include "base/Progress.hpp"
-#include "base/Service.hpp"
+#include "base/container/Lru.hpp"
+#include "base/thread/Exec.hpp"
+#include "base/thread/Progress.hpp"
+#include "base/thread/Service.hpp"
 #include "market/cta/Trace.hpp"
 #include "market/quote/Quote.hpp" // Ref / PriceStamp
 

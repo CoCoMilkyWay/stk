@@ -2,8 +2,8 @@
 
 #include "data/asset/Asset.hpp"
 #include "data/asset/Info.hpp"
-#include "features/Feature.hpp"
-#include "features/Levels.hpp" // LibId
+#include "features/schema/Feature.hpp"
+#include "features/schema/Levels.hpp" // LibId
 #include "state/Config.hpp"
 #include "state/TaskState.hpp"
 

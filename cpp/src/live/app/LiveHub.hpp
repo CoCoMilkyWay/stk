@@ -1,4 +1,4 @@
-// Live 任务的中枢: 一个 Broker (客户端适配表 live/Clients.hpp 里选一个, 点「连接」才建) + 新浪行情 + 两融条款 + 下单 / 调仓 / 拉取事务, 券商无关;
+// Live 任务的中枢: 一个 Broker (客户端适配表 live/client/Clients.hpp 里选一个, 点「连接」才建) + 新浪行情 + 两融条款 + 下单 / 调仓 / 拉取事务, 券商无关;
 //   页面只认中枢, 不碰 Broker (刷新 / 定时 / 画面都经中枢转)
 //   快照: 后台改、GUI 每帧取, 一律不可变 shared_ptr (指针换了 = 换了一份): Broker 的 Snapshot, 中枢的 Inputs / Task / 最近几单;
 //     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (base::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
@@ -7,12 +7,12 @@
 //   输入 Inputs 两组同形 (行情 / 两融条款: 原料 → 派生) + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
 //     改一样即整份换
 //   资金 Fund: 策略 = 组合 (output/alpha/portfolios, Board 加 / 移), 因子 = 其条目 (进 / 出线 = 条目的缓冲本 m / n, Portfolio 页加入时定), 池 = 条目所在的池;
-//     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/Attrib.hpp) 每帧按快照现价重算池占比;
+//     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/trade/Attrib.hpp) 每帧按快照现价重算池占比;
 //     策略与份额 / 池的账 / 理论持股 / 上次调仓 / 锁仓同落 output/live/attrib.json (一件, 同存同删): 新快照齐了即对账 (卖出价 = 当日成交均价 › 快照现价 › 行情现价, 都没有即不对)
 //     (不齐即不对、不调仓; 一次要清掉多只的全部归属即停下等页面确认, 其间不调仓; 锁仓里已不在持仓的随之清掉);
 //     自动归属 / 解除归属由页面点 (按选中的范围; 只此一种算法, 没有逐只的手动处理), 池现金与池外现金页面上划拨,
 //     执行调仓按成交回写 (各池跟上本池理论: 持有 / 现金随成交变; 买单没成的余量记为因子的 due, 迟到的成交由对账补给它们, 隔日作废);
-//     试算里各池只花自己的钱 (live/Rebal.hpp); 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上); 池不再有策略即其账作废 (回池外);
+//     试算里各池只花自己的钱 (live/trade/Rebal.hpp); 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上); 池不再有策略即其账作废 (回池外);
 //     池成分 / 策略 / 锁仓一变即重对当前快照 (池外未分配进池随之)
 //   锁仓 (页面每行的小锁): 整只退出归属、调仓不动 (出各池的持有与理论持股, 池资金随之少了这份市值); 解锁即回池外未分配 (在某池成分里即随对账进池)
 //   实盘因子: 有策略 (attrib.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
@@ -20,8 +20,8 @@
 //     按 (打分, 资金) 变了才重算 (base::Stage; alpha::engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
 //   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Today::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (live/app/QuoteFeed.hpp). 盘口列同帧复用其 5 档.
-//     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
-//   拉取 Pull: 两融条款 (live/Terms.hpp) 与资金流水账本 (live/Flows.hpp) 同形 — 一件事务里 拉 → 存, 记下拉于; 人点即拉;
+//     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/trade/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
+//   拉取 Pull: 两融条款 (live/pull/Terms.hpp) 与资金流水账本 (live/pull/Flows.hpp) 同形 — 一件事务里 拉 → 存, 记下拉于; 人点即拉;
 //     读到快照后各每天自动至多一次: 还没拉过、拉过满 PullSpec::age 天, 或另该拉 (只条款: 名单 / 持仓 / 负债里有缓存没有的代码); 失败了等明天或人点
 //   事务与其中的一单同形 (Job: 起于 · 状态 · 实时一行 · 结局原文); 最近几单之首在跑 = 事务线程正下着它
 //   下单: 一单即一件「下单」事务 (调仓的各单在「执行调仓」事务里), 留最近 kOrderCap 单; 步骤 = 「行情」(按新取的盘口定委托价, 按额的单另按它折股) + broker 的各步;
@@ -32,7 +32,7 @@
 //     还有挂单即停 (免得重复下单、冻结的钱券没算进试算) → 试算) →
 //     一口气下完试算的各单 (卖 → 现金买, 不等成交): 其间 broker 不自起刷新 (不扫客户端), 盘口只经一路连续流
 //     (后台每 0.5s 取一遍这批, 每单取最新的定扫档价; 断流超 5s 即该单现取); 钱券不够的单由下单页的最大可买 / 可卖封顶 → 末了刷新一轮,
-//     按刷新前后的持仓变动回写范围内各因子的理论持股 (live/Attrib.hpp).
+//     按刷新前后的持仓变动回写范围内各因子的理论持股 (live/trade/Attrib.hpp).
 //     一单没下成 (含任何意外) 只记下、接着下后面的; 停在报出委托之前的 (末步之前) 与买单封顶少买的余量批末按原序重下一轮,
 //     仍有没下成的即事务失败、列出各单; 检查一遍里失败即停. 每单下前都核静默段 (单笔下单同)
 //   现金还款 = 刷新 → 已清仓仍负债的各只 (持仓里已无、融资负债还在; 持仓着的负债归调仓管) 按欠款从少到多交 broker 指定合约逐笔还 (额度另以客户端的可用金额封顶; 全部还清 = 各合约还到应还, 不留利息尾巴) → 末了刷新一轮
@@ -41,16 +41,16 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "base/Format.hpp"
-#include "base/Stage.hpp"
+#include "base/text/Format.hpp"
+#include "base/thread/Stage.hpp"
 #include "factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
-#include "live/Attrib.hpp"      // PoolOf (池的账)
-#include "live/Board.hpp"
-#include "live/Broker.hpp"
-#include "live/Clients.hpp"
-#include "live/Rebal.hpp"
-#include "live/Terms.hpp"
 #include "live/app/LiveFactorService.hpp"
+#include "live/broker/Broker.hpp"
+#include "live/client/Clients.hpp"
+#include "live/pull/Terms.hpp"
+#include "live/trade/Attrib.hpp" // PoolOf (池的账)
+#include "live/trade/Board.hpp"
+#include "live/trade/Rebal.hpp"
 
 #include <array>
 #include <concepts>
@@ -139,7 +139,7 @@ struct Fund {
     alpha::engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
     std::string key;                 // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
-    live::rebal::Bal due;                  // 等成交的买入 (今日调仓已下、回写时未成; 迟到的成交对账补给它, 见 live/Attrib.hpp)
+    live::rebal::Bal due;                  // 等成交的买入 (今日调仓已下、回写时未成; 迟到的成交对账补给它, 见 live/trade/Attrib.hpp)
     std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
     double in() const { return e.in(); }   // 进线: 池内前 in
     double out() const { return e.out(); } // 出线: 池内前 out
@@ -158,7 +158,7 @@ struct Fund {
   };
   struct Pool {
     std::string name;
-    live::rebal::Bal held; // 持有 (黏性, ⊇ 本池各因子理论持股; live/Attrib.hpp)
+    live::rebal::Bal held; // 持有 (黏性, ⊇ 本池各因子理论持股; live/trade/Attrib.hpp)
     double cash = 0;       // 池现金 (默认黏性, 可与池外现金互划)
     double e = 0;          // 池资金占总资产 = (Σ 持有 × 快照现价 + 现金) / 总资产 (派生, 随快照重算, 不落盘)
     std::vector<Strat> strats;
@@ -197,7 +197,7 @@ void each(F &f, Fn &&fn) {
       for (auto &a : s.facs)
         fn(p, s, a);
 }
-// 各池的账 (池序, 池内因子摊平序; live/Attrib.hpp PoolOf): 只读 ⇄ 可改
+// 各池的账 (池序, 池内因子摊平序; live/trade/Attrib.hpp PoolOf): 只读 ⇄ 可改
 template <class F, class P>
   requires std::same_as<std::remove_const_t<F>, Fund>
 std::vector<P> books_of(F &f) {

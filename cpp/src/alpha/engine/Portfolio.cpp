@@ -2,7 +2,7 @@
 #include "alpha/engine/File.hpp"
 #include "disk/Disk.hpp"
 #include "disk/Json.hpp"
-#include "features/Feature.hpp"
+#include "features/schema/Feature.hpp"
 #include "features/store/Lib.hpp"
 
 #include <algorithm>

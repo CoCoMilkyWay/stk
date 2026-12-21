@@ -1,9 +1,9 @@
 #include "shell/gui/IconBar.hpp"
-#include "base/Format.hpp"
-#include "base/SysMon.hpp"
+#include "base/os/SysMon.hpp"
+#include "base/text/Format.hpp"
 #include "imgui.h"
 #include "kit/Theme.hpp"
-#include "kit/Tip.hpp"
+#include "kit/widget/Tip.hpp"
 #include "shell/app/NetworkService.hpp"
 #include "shell/gui/Frame.hpp"
 #include <algorithm>

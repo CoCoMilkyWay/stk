@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/Progress.hpp"
+#include "base/thread/Progress.hpp"
 #include "features/store/Request.hpp" // store::Request
 
 #include <array>

@@ -1,11 +1,11 @@
 // Tab Cost — 见头文件
 #include "alpha/gui/TabCost.hpp"
 #include "alpha/cost/Model.hpp"
-#include "kit/Columns.hpp"
-#include "kit/Kit.hpp"     // tip
-#include "kit/Palette.hpp" // kUp / kDn
-#include "kit/Task.hpp"    // text_phase
-#include "kit/TodAxis.hpp" // kTodCont (日内时刻维)
+#include "kit/Task.hpp"          // text_phase
+#include "kit/chart/Palette.hpp" // kUp / kDn
+#include "kit/chart/TodAxis.hpp" // kTodCont (日内时刻维)
+#include "kit/table/Columns.hpp"
+#include "kit/widget/Kit.hpp" // tip
 
 #include "imgui.h"
 #include "implot.h"

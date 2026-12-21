@@ -19,11 +19,11 @@
 //   pit_end ← 构建方按日频面板的口径填 (fund::last_day; Bar 档源末日 = min(bar1m_end, pit_end))
 #include "data/asset/Info.hpp"
 
-#include "base/Csr.hpp"
 #include "base/Date.hpp"
-#include "base/Exec.hpp"
-#include "base/Parquet.hpp"
-#include "base/Progress.hpp"
+#include "base/container/Csr.hpp"
+#include "base/file/Parquet.hpp"
+#include "base/thread/Exec.hpp"
+#include "base/thread/Progress.hpp"
 #include "data/fundamental/Axis.hpp"
 #include "data/fundamental/Derive.hpp"
 #include "data/fundamental/Scan.hpp"

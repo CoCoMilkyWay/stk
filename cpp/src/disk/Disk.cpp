@@ -1,6 +1,6 @@
 #include "disk/Disk.hpp"
-#include "base/Sys.hpp"
-#include "base/TmpFile.hpp"
+#include "base/file/TmpFile.hpp"
+#include "base/os/Sys.hpp"
 
 #include <algorithm>
 #include <array>

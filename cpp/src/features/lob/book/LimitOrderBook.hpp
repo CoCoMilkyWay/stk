@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <vector>
 
-#include "base/Bitmap.hpp"
+#include "base/container/Bitmap.hpp"
 #include "data/orders/Frame.hpp"
 #include "features/lob/Core.hpp"
 #include "features/lob/book/Order.hpp"

@@ -14,8 +14,8 @@
 
 #include "alpha/engine/LiveFactor.hpp"
 #include "base/Date.hpp"
-#include "base/Exec.hpp"
-#include "base/Service.hpp"
+#include "base/thread/Exec.hpp"
+#include "base/thread/Service.hpp"
 #include "features/bar/Bar1mDay.hpp"
 
 #include <atomic>

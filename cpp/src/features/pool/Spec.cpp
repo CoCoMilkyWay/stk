@@ -1,6 +1,6 @@
 #include "features/pool/Spec.hpp"
 #include "disk/Json.hpp"
-#include "features/Levels.hpp" // kMaxPools
+#include "features/schema/Levels.hpp" // kMaxPools
 
 #include <algorithm>
 #include <bit>

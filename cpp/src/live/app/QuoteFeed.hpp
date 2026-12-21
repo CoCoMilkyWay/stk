@@ -5,8 +5,8 @@
 #pragma once
 
 #include "data/api/Sina.hpp"
-#include "live/Broker.hpp"
-#include "live/Quote.hpp"
+#include "live/broker/Broker.hpp"
+#include "live/trade/Quote.hpp"
 
 #include <chrono>
 #include <memory>

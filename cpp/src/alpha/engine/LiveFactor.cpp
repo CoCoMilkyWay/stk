@@ -3,8 +3,8 @@
 
 #include "alpha/engine/Engine.hpp" // Roots / Forest / plant_forest
 #include "alpha/engine/Load.hpp"   // disk_day / PlanAt / leaf_day / gate_day
-#include "features/Feature.hpp"
 #include "features/intraday/Bar.hpp"
+#include "features/schema/Feature.hpp"
 #include "features/store/Lib.hpp" // has_pool
 #include "features/store/Request.hpp"
 

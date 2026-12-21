@@ -1,10 +1,10 @@
-// PortfolioService — 见头文件. include 因子 CPU 后端头 (EvalCpu → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
+// PortfolioService — 见头文件. include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/app/PortfolioService.hpp"
 
 #include "alpha/cost/Model.hpp" // current_gen (因子账的内存留存键)
 #include "alpha/engine/Engine.hpp"
 #include "base/Hash.hpp"
-#include "base/Profiler.hpp"
+#include "base/log/Profiler.hpp"
 #include "disk/Snap.hpp"
 #include "features/pool/Basket.hpp"
 #include "features/store/Lib.hpp"
@@ -91,7 +91,7 @@ using PortfolioProbes = engine::Probes<engine::BufBookP>;
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
 
 // ---- 账线的盘上缓存 (run/features/<池>/<档>/cache/ledger/, 随库全量重算一起清): 因子组合账一条目一件 (落因子池 Bar 库下, 名 = 规格 sig 的指纹) ⇄ 篮子 + 个股账一件 basket (落 all.bar 下)
-//   件 = 头 (magic + 戳的指纹) + 账 (base/Snap.hpp 文件档: 尾标 + fsync + rename, 截断 / 半份的件当缺);
+//   件 = 头 (magic + 戳的指纹) + 账 (base/file/Snap.hpp 文件档: 尾标 + fsync + rename, 截断 / 半份的件当缺);
 //   戳 = 规格 sig + kLedgerSemver + 后端 + 所依各库的清单 lib.json · 续算点 snapshot.bin 的落盘时刻 (因子账 = 标签库 + 叶所在库 ⇄ 篮子账 = all.bar)
 //   + 成本模型的落盘时刻 (只因子账: 冲击平面; 篮子账不付冲击)
 //   (续算跑完才落两者; 全量重算先落清单、跑完才落续算点 ⇒ 库没跑完时算的账, 跑完即对不上):

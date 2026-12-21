@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "base/Ring.hpp"
+#include "base/container/Ring.hpp"
 #include "data/orders/Order.hpp"
 
 namespace features::lob::book {

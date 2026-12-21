@@ -33,7 +33,7 @@
 
 #include "base/Hash.hpp"
 #include "factor/Contract.hpp"
-#include "factor/Expr.hpp"
+#include "factor/expr/Expr.hpp"
 #include "math/Stat.hpp"
 
 #include <algorithm>

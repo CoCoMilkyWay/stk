@@ -1,8 +1,8 @@
 #pragma once
 
-#include "base/Exec.hpp"
-#include "base/Log.hpp"
-#include "features/Tier.hpp"
+#include "base/log/Log.hpp"
+#include "base/thread/Exec.hpp"
+#include "features/schema/Tier.hpp"
 #include "features/store/Day.hpp" // 续算尾窗读回 (seed)
 #include "features/store/Lib.hpp"
 #include <algorithm>
@@ -63,7 +63,7 @@ namespace features::store {
 // 性能约束: TS / CS 热路径 (逐笔 / 逐秒) 只许指针算术 —— 无锁、无查找、无分配、无
 // 运行时校验 (只 assert); 握手开销全压在每日一次的 open / close 上.
 //
-// 档 T (lob::Tier / bar::Tier, 见 features/Tier.hpp) 是模板参数: 布局常量取 T::kLevels, 档缺的层不分配
+// 档 T (lob::Tier / bar::Tier, 见 features/schema/Tier.hpp) 是模板参数: 布局常量取 T::kLevels, 档缺的层不分配
 // (data[level] == nullptr). Slot / Day 独立成模板, store:: 的写读 API 从句柄推导档.
 // ============================================================================
 

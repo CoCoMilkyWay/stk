@@ -29,8 +29,8 @@
 //   finish_all                  回测区间末: 悬挂日全部按最近一次收盘价结清, 全部释放.
 // =============================================================================
 
-#include "features/Input.hpp"
 #include "features/node/label/LabelHold.hpp"
+#include "features/schema/Input.hpp"
 #include "rule/Label.hpp"
 
 namespace features::node {
@@ -77,7 +77,7 @@ private:
   float last_raw_ = 0.0f; // 当日末笔成交价 (原始价; 0 = 当日尚无成交; reset 清)
 };
 
-// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 // 行序: HOLDS 序每组 [lb_<h>, (偏移型) lb_nom_<h>] (层内按 LB(port) 直连 LabelHold::Out 定址回 LB 块偏移), 之后 lb_entry_ok.
 // 英 / 中片段见 rule/Label.hpp
 #define LBAR_NOTE_Min(n) "行m+" #n "的entry(其后首个有成交连续竞价分钟的VWAP, 与entry同基准, 相邻行精确伸缩); 过收盘则按当日收盘价"

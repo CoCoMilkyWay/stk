@@ -9,9 +9,9 @@
 #include "data/fundamental/Spec.hpp"
 #include "disk/Disk.hpp"
 #include "imgui.h"
-#include "kit/Columns.hpp"
-#include "kit/Kit.hpp"
 #include "kit/Task.hpp"
+#include "kit/table/Columns.hpp"
+#include "kit/widget/Kit.hpp"
 #include "state/SharedData.hpp"
 
 #include <cstdio>

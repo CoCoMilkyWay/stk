@@ -2,15 +2,15 @@
 //   列定义一张表 (kCols): 列 (表头 + 说明) / 取值 / 文本 / 格 / 悬停; 格 / 排序 / 名次底色 / 截面分析都只读它
 
 #include "market/gui/TabAsset.hpp"
-#include "base/Format.hpp"
-#include "base/Pinyin.hpp" // 首字母搜索
+#include "base/text/Format.hpp"
+#include "base/text/Pinyin.hpp" // 首字母搜索
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
-#include "kit/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
-#include "kit/Kit.hpp"         // 面板 / 表格样式
-#include "kit/Palette.hpp"     // tint / band_col
-#include "kit/Sheet.hpp"       // SheetCol / SheetCell / draw_cell
+#include "kit/chart/Palette.hpp"      // tint / band_col
+#include "kit/table/Sheet.hpp"        // SheetCol / SheetCell / draw_cell
+#include "kit/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
+#include "kit/widget/Kit.hpp"         // 面板 / 表格样式
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -491,7 +491,7 @@ void filter_bar(TabAssetState &state, const std::vector<data::asset::Item> &asse
   if (ImGui::InputTextWithHint("##Search", "搜代码 / 名称 / 拼音首字母…", state.search_buf.data(), state.search_buf.size()))
     state.filter.search = state.search_buf.data();
 
-  // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (kit/AssetFilter.hpp).
+  // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (kit/widget/AssetFilter.hpp).
   // ST 只有 0..2 (st_level 口径, 无退市整理期一级); Listed 看 out_date 是否为 0
   ImGui::SameLine();
   kit::assetfilter::common_filters("Assets", false, state.filter.st, state.filter.listed, state.filter.board);

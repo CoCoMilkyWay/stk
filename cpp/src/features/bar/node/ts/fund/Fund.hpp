@@ -3,7 +3,7 @@
 // Bar 档 Fund 节点 + 日频基本面落盘列 (L_1day; 类见 node/fund/Fund.hpp)
 #include "features/node/fund/Fund.hpp"
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 // 日频节点: L_1day 行 D = 次日盘前态 (逐表对齐见 node/fund/Fund.hpp 文件头); onSettle → 落盘列全是盘后列,
 // 读端日层网格行 D 读到行 D−1 = D 当日适用值 (列描述的 "次日" 指落盘行)
 #define NODE_Fund(N) N(Fund, (Fund), (fund_panel, global_id_, date_), onSettle)
@@ -13,7 +13,7 @@
   X(item##_q, CAT1, AUTO, EN " Q", CN "单季", DESC "(单季, " UNIT ")", SYM R"(^{Q}_{D})", TS(Fund, item##_q, None))            \
   X(item##_ttm, CAT1, AUTO, EN " TTM", CN "TTM", DESC "(滚动四季, " UNIT ")", SYM R"(^{TTM}_{D})", TS(Fund, item##_ttm, None)) \
   X(item##_lyr, CAT1, AUTO, EN " LYR", CN "上年", DESC "(上年年报, " UNIT ")", SYM R"(^{LYR}_{D})", TS(Fund, item##_lyr, None))
-// 估值史一口两行: item → item_pct5y (近 5 年加权分位) / item_lo_curv (5 年最低档 band 近 3 年二次拟合曲度); 口径见 fund/Panel.cpp build_hist
+// 估值史一口两行: item → item_pct5y (近 5 年加权分位) / item_lo_curv (5 年最低档 band 近 3 年二次拟合曲度); 口径见 fund/Hist.cpp build_hist
 #define FUND_ROWS_HIST(X, CAT1, item, EN, CN, KEY, BAND, SYM)                                                                                                                                 \
   X(item##_pct5y, CAT1, AUTO, EN " Pct 5Y", CN "5年分位", "近5年(自然年,窗尾降权)" KEY "的加权分位(0~100; 史不满1年→NaN)", R"(\mathrm{pctl}_{5y}()" SYM R"())", TS(Fund, item##_pct5y, None)) \
   X(item##_lo_curv, CAT1, AUTO, EN " Low Band Curv", CN "底档曲度", BAND "近3年对时间(年)二次OLS的2c(年^-2; <0=拐头向下)", R"(2c:\ L^{lo}_{t}()" SYM R"() = a + bt + ct^2)", TS(Fund, item##_lo_curv, None))
@@ -22,7 +22,7 @@
 // 5 年增长一行: item → item_g5y (近 5 个会计年度年报值对 [0..4] 回归斜率 / 年报值绝对值均值; Barra growth 口径)
 #define FUND_ROW_G5Y(X, CAT1, item, EN, CN, SYM) \
   X(item##_g5y, CAT1, AUTO, EN " Growth 5Y", CN "5年增长", "近5个会计年度年报值对[0..4]的OLS斜率/年报值绝对值均值(年报<4份→NaN)", R"(\frac{\hat\beta(\{)" SYM R"(^{A}_{y-k}\}_{k<5})}{\overline{|)" SYM R"(^{A}|}})", TS(Fund, item##_g5y, None))
-// 单季同比一对: item → item_q_yoy / item_q_sue (报告期 R 的单季对去年同季; 口径见 fund/Panel.cpp YtdState)
+// 单季同比一对: item → item_q_yoy / item_q_sue (报告期 R 的单季对去年同季; 口径见 fund/State.hpp YtdState)
 #define FUND_ROWS_Q(X, CAT1, item, EN, CN, SYM)                                                                                                                                                                             \
   X(item##_q_yoy, CAT1, AUTO, EN " Q YoY", CN "单季同比", "最新报告期单季/去年同季-1(分母取绝对值; 季缺→NaN)", R"(\frac{)" SYM R"(^{Q}_{R} - )" SYM R"(^{Q}_{R-4}}{|)" SYM R"(^{Q}_{R-4}|})", TS(Fund, item##_q_yoy, None)) \
   X(item##_q_sue, CAT1, AUTO, EN " Q SUE", CN "单季SUE", "单季同比差/近8季同比差的样本标准差(季缺→NaN)", R"(\frac{\Delta_4 )" SYM R"(^{Q}_{R}}{\sigma_{8}(\Delta_4 )" SYM R"(^{Q})})", TS(Fund, item##_q_sue, None))
@@ -34,7 +34,7 @@
 #define FUND_ROW_BS(X, CAT1, item, EN, CN, DESC, SYM) \
   X(item, CAT1, AUTO, EN " MRQ", CN "MRQ", DESC "(最近报告期, 亿元)", SYM R"(^{MRQ}_{D})", TS(Fund, item, None))
 
-// 日频列只在 L_1day (行业亦然: 日内截面中性化按 as-of 读前一交易日行 = 当日适用, 见 cs/Method.hpp NEUTRAL_RANK_*)
+// 日频列只在 L_1day (行业亦然: 日内截面中性化按 as-of 读前一交易日行 = 当日适用, 见 method/Cs.hpp NEUTRAL_RANK_*)
 #define FIELDS_L_1day_Fund(X, CAT1)                                                                                                                                                                                                                                                      \
   X(ind_l1, CAT1, AUTO, "Industry L1", "一级行业", "SW2021一级行业ID(0=未知,1..31)", R"(\mathrm{ind}_{D})", TS(Fund, ind_l1, None))                                                                                                                                                      \
   X(board, CAT1, AUTO, "Board", "板块", "0=未知/1=沪主板/2=深主板/3=科创板/4=创业板/5=北交所(代码前缀判定)", R"(\mathrm{board})", TS(Fund, board, None))                                                                                                                                 \

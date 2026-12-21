@@ -1,12 +1,12 @@
-// GUI 主循环 (两后端同一份): GLFW 窗口 + ImGui 上下文 + 帧节拍; 渲染只经 shell/gui/Backend.hpp 的五件
+// GUI 主循环 (两后端同一份): GLFW 窗口 + ImGui 上下文 + 帧节拍; 渲染只经 shell/gui/backend/Backend.hpp 的五件
 
 #include "imgui.h"
 #include "implot.h"
-#include "shell/gui/Backend.hpp"
 #include "shell/gui/Frame.hpp"
 #include "shell/gui/Gui.hpp"
 #include "shell/gui/IconBar.hpp"
 #include "shell/gui/Tasks.hpp"
+#include "shell/gui/backend/Backend.hpp"
 #include "state/SharedData.hpp"
 
 #define GLFW_INCLUDE_NONE

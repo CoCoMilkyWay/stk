@@ -4,7 +4,7 @@ Diagnostics:
 
 ---
 # 头文件不在 compile_commands 里, clangd 按文件名借最像的 TU 的命令行; 借到 package/ 下的 C 源 (如 stationary/Adf.hpp → zlib adler32.c, -std=gnu99) 即丢了 C++23;
-#   借到的数学档也是碰运气 (node/stat/DayWin.hpp → features/Feature.cpp 的 -ffast-math): 头的非有限值判据随引入它的 TU 的数学档而变, 编译期 -Werror 按真实参数照查, 这里不报
+#   借到的数学档也是碰运气 (node/stat/DayWin.hpp → features/schema/Feature.cpp 的 -ffast-math): 头的非有限值判据随引入它的 TU 的数学档而变, 编译期 -Werror 按真实参数照查, 这里不报
 If:
   PathMatch: src/.*\.(h|hpp)
 CompileFlags:

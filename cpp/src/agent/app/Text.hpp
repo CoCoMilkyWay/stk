@@ -8,7 +8,7 @@
 //   词全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
 // =============================================================================
 
-#include "base/Format.hpp"
+#include "base/text/Format.hpp"
 #include "math/Rank.hpp"
 
 #include <algorithm>
@@ -249,7 +249,7 @@ inline std::string local(const char *f, bool ms = false) {
   return b;
 }
 
-// ---- 文件 (不在 disk:: 节点里的: 输出样例 / 子进程配置) 的写 (父目录按需建; 读 = base/Sys.hpp file_text) ----
+// ---- 文件 (不在 disk:: 节点里的: 输出样例 / 子进程配置) 的写 (父目录按需建; 读 = base/os/Sys.hpp file_text) ----
 inline void write_file(const std::filesystem::path &p, std::string_view s) {
   std::filesystem::create_directories(p.parent_path());
   std::ofstream f(p, std::ios::binary | std::ios::trunc);

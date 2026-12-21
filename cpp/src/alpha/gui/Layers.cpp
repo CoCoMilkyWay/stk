@@ -1,10 +1,10 @@
 // Layers — 见头文件
 #include "alpha/gui/Layers.hpp"
-#include "kit/DayAxis.hpp" // kit::DayAxis (日轴刻度); 经 Chart.hpp: kit::ThinPlot
+#include "kit/chart/DayAxis.hpp" // kit::DayAxis (日轴刻度); 经 Chart.hpp: kit::ThinPlot
 
 #include "factor/stat/Contract.hpp"
 #include "implot_internal.h" // GImPlot (按 ID 查上帧 item 的显隐)
-#include "kit/Tip.hpp"
+#include "kit/widget/Tip.hpp"
 #include "rule/Annual.hpp"
 
 #include <algorithm>

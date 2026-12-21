@@ -14,12 +14,12 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "base/Progress.hpp" // PrefixPub
-#include "base/Service.hpp"  // Latest
-#include "base/Stage.hpp"
-#include "data/asset/Event.hpp"   // EventMarks
-#include "features/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
-#include "features/TimeIndex.hpp" // kLSecRows / kL1minRows (稳定形状常量, 不依赖字段表)
+#include "base/thread/Progress.hpp" // PrefixPub
+#include "base/thread/Service.hpp"  // Latest
+#include "base/thread/Stage.hpp"
+#include "data/asset/Event.hpp"          // EventMarks
+#include "features/schema/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
+#include "features/schema/TimeIndex.hpp" // kLSecRows / kL1minRows (稳定形状常量, 不依赖字段表)
 #include "rule/Sec.hpp"
 
 #include <array>

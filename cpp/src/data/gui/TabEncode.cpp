@@ -1,15 +1,15 @@
 // Tab Encode — L2 逐笔编码: 归档核验 ⇄ 修复 / 逐笔覆盖 / 编码 (确认弹窗 + 全屏进度) / 资产覆盖 (按资产 · 按日期)
 #include "data/gui/TabEncode.hpp"
-#include "base/Exec.hpp"
-#include "base/Format.hpp"
+#include "base/text/Format.hpp"
+#include "base/thread/Exec.hpp"
 #include "data/app/ArchiveService.hpp"
 #include "data/app/DataHub.hpp"
 #include "data/app/EncodeService.hpp"
 #include "data/app/ScanService.hpp"
 #include "data/asset/Asset.hpp"
 #include "imgui.h"
-#include "kit/Kit.hpp"
 #include "kit/Task.hpp"
+#include "kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <cassert>

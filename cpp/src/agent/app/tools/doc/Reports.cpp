@@ -1,7 +1,7 @@
 // doc.reports — 查研报: query / n / skip → 版图 (阶段 → 流派 · 机构 · 年份 · 价值) + 研报表 → 列表版式
-#include "agent/app/Docs.hpp"
 #include "agent/app/tools/Feed.hpp"
 #include "agent/app/tools/List.hpp"
+#include "agent/app/tools/doc/Docs.hpp"
 
 #include <algorithm>
 

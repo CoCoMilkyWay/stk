@@ -3,7 +3,7 @@
 #pragma once
 
 #include "alpha/engine/Load.hpp"
-#include "base/Service.hpp"
+#include "base/thread/Service.hpp"
 
 #include <mutex>
 #include <string>

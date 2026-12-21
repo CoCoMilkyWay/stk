@@ -1,7 +1,7 @@
 // EncodeService Implementation
 #include "data/app/EncodeService.hpp"
-#include "base/Log.hpp"
-#include "base/Sys.hpp"
+#include "base/log/Log.hpp"
+#include "base/os/Sys.hpp"
 #include "data/orders/Pipeline.hpp"
 #include "disk/Disk.hpp"
 #include "state/SharedData.hpp"

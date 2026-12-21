@@ -1,5 +1,5 @@
 #include "data/api/Cninfo.hpp"
-#include "base/NetLog.hpp"
+#include "base/net/NetLog.hpp"
 #include "nlohmann/json.hpp"
 
 #include <arrow/array/builder_binary.h>

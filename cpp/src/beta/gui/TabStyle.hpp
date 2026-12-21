@@ -12,16 +12,16 @@
 //     线色 = 中位夏普组内名次 (绿好 → 红差; 好的画在上), 悬停网格条某一维 = 按该维取值着色 (两值 = 蓝 / 橙, 多值 = 色环等分; 按钮字色即图例),
 //       悬停到其中一个取值 = 该取值的线提到最上 (不透明加粗), 其余淡出;
 //     细线 = 未选 (合计点数超上限按步长抽点), 粗线 = 有选池态 (缺省按态着色), 灰 = 全A, 悬停 (图上最近一条 / 表行) = 白粗线 + 逐维拆解提示 (features/gui/PoolTip.hpp) + 表行亮, 粗线 / 悬停线尾标名;
-//       图上悬停时右表滚到该行居中, 悬停止回原位 (kit/HoverSync.hpp)
+//       图上悬停时右表滚到该行居中, 悬停止回原位 (kit/chart/HoverSync.hpp)
 //   右表与 Market 各页同宽 (sheet_width)
 #pragma once
 
 #include "base/Date.hpp"
 #include "beta/app/StyleService.hpp" // StyleRequest
 #include "features/pool/Spec.hpp"    // Spec / Grid
-#include "kit/DayAxis.hpp"           // DayRange
-#include "kit/HoverSync.hpp"
-#include "kit/Sheet.hpp" // SheetSort
+#include "kit/chart/DayAxis.hpp"     // DayRange
+#include "kit/chart/HoverSync.hpp"
+#include "kit/table/Sheet.hpp" // SheetSort
 
 #include <array>
 #include <cstdint>

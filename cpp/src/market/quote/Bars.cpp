@@ -1,6 +1,6 @@
 #include "market/quote/Bars.hpp"
 
-#include "features/Levels.hpp" // FeatureFloat
+#include "features/schema/Levels.hpp" // FeatureFloat
 
 #include <cassert>
 #include <cmath>

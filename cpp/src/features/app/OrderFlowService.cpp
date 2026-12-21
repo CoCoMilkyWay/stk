@@ -1,8 +1,8 @@
 // OrderFlowService Implementation — 线程模型见头文件, 发布物形状见 features/app/OrderFlow.hpp
 #include "features/app/OrderFlowService.hpp"
 
-#include "base/Profiler.hpp"
-#include "base/Service.hpp"
+#include "base/log/Profiler.hpp"
+#include "base/thread/Service.hpp"
 #include "data/fundamental/Derive.hpp"
 #include "features/app/Analysis.hpp" // threads_for
 #include "features/lob/book/Replay.hpp"
@@ -395,7 +395,7 @@ struct SecBuild {
 } // namespace
 
 // ============================================================================
-// 三个 worker (base/Service.hpp): board = target 里各自的发布面
+// 三个 worker (base/thread/Service.hpp): board = target 里各自的发布面
 // ============================================================================
 
 class OrderFlowService::MinLane : public base::Service<MinLane, RowReq> {

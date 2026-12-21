@@ -4,7 +4,7 @@
 // OrderLife - 订单生命周期 (compute=onTick, flush=onMinute; feature_list.md 1.5 前三行)
 // =============================================================================
 //   委托存续时长 age = 事件时刻 − 挂单时刻 (ms; 两者同为订单簿的 h/m/s/ms10 编码, 午休不扣 —— 跨午休的单必 ≥ 300s, 不影响任何桶).
-//   输入面 = LobFeature::ord_* (语义见 lob/book/Order.hpp; 解码 ord_reliable 见 features/Input.hpp), 只用可信的在簿委托
+//   输入面 = LobFeature::ord_* (语义见 lob/book/Order.hpp; 解码 ord_reliable 见 features/schema/Input.hpp), 只用可信的在簿委托
 //   (占位单的 ord_tick 是首笔成交/撤单时刻而非挂单时刻).
 //     {amt,vol,n}_fill_{bid,ask}_lt_τ    被动方委托 (被吃的那张, 侧 = 它的方向) 挂单→本笔成交 用时 < τ 的成交 额(元, 成交价) / 量(股) / 笔.
 //                                        只算被动方: 主动方在沪市不入簿无挂单时刻, 深市则恒 ≈ 0 —— 两所不可比, 它归 n_marketable.
@@ -17,7 +17,7 @@
 // =============================================================================
 
 #include "data/orders/Order.hpp"
-#include "features/Input.hpp"
+#include "features/schema/Input.hpp"
 #include <cstdint>
 
 namespace features::node {
@@ -115,7 +115,7 @@ private:
   float market_[2] = {};
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
 #define NODE_OrderLife(N) N(OrderLife, (OrderLife), (tick_data), onTick, onMinute)
 
 // 一事件 (e token; E 公式事件上标; EN / CN 事件英 / 中文; DESC 用时描述) × 一侧 (side token; S 公式侧上标; SEN / SCN 侧英 / 中文) × 一 τ (t token; TE / TF 英文 / 公式字面) 的 额/量/笔 3 行
