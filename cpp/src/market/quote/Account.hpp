@@ -94,9 +94,10 @@ TradeMark mark_of(base::Ymd d, const live::Fill &x);
 
 // ---- 当日专属件 (Today::extra.account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
 struct AccountView {
-  std::shared_ptr<const Holdings> hold; // 持仓 (Market 账户行的成分 / 当日四列; 空 = 无; 内容不变不换)
-  TradeBins trades;                     // 成交点两档 (日内栏 / 主图; 各空 = 无历史成交也未读到今日成交)
-  std::string note;                     // 账户行的悬停 (口径 + 持仓 + 累计盈亏)
+  std::shared_ptr<const Holdings> hold;             // 持仓 (Market 账户行的成分 / 当日四列; 空 = 无; 内容不变不换)
+  std::shared_ptr<const std::vector<uint32_t>> fin; // 融资标的的全局 id (升序; 合并的两融条款 = Live Board 的 R; Market 个股名前的 R; 条款没拉过 = 空)
+  TradeBins trades;                                 // 成交点两档 (日内栏 / 主图; 各空 = 无历史成交也未读到今日成交)
+  std::string note;                                 // 账户行的悬停 (口径 + 持仓 + 累计盈亏)
 };
 
 // ---- 回放摘要 (类专属件, PriceView::extra.account; ⇄ ForeignClocks) ----

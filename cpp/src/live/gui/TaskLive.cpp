@@ -4,7 +4,7 @@
 //     (Market 的个股面板, 与 Database / Market 共用 app::MarketHub)
 //   Client: 客户端窗口复现 (窗口树 + GDI 绘制层 + 控件子项, 检查器 / 鼠键透传; 只经 live::Mirror); 有事务在跑即停拉、停透传
 //   行情走新浪 (LiveHub 把要的码订阅给 app::MarketHub, 本地资产库就绪才有), 不读客户端的行情; Board 可见时才盯客户端 (见 live/Broker.hpp 的 touch)
-//   账户净值 (live/app): 每帧交快照 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
+//   账户净值 (live/app): 每帧交快照与合并的两融条款 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
 //   实盘因子 (日内特征库 + 打分): 流程就绪 (TaskState::ready) 起任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
 #include "live/gui/TaskLive.hpp"
 #include "kit/Task.hpp"
@@ -67,8 +67,8 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
   handle.init = [state](state::SharedData &) { state->hub = std::make_unique<app::LiveHub>(); };
 
   handle.update = [state](state::SharedData &data) {
-    state->hub->update();
-    state->account->feed(state->hub->snapshot());
+    state->hub->update(data.asset_info);
+    state->account->feed(state->hub->snapshot(), state->hub->in().terms.merged);
     state->quote->frame(data, ImGui::GetFrameCount());
     if (data.task_state.ready())
       state->hub->factors(data.feature, *state->quote, data.asset.generation);
@@ -102,7 +102,7 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
     ImGui::BeginChild("LiveTab", ImVec2(0, 0), false);
     ImGui::Spacing();
     if (idx == kTabBoard)
-      h.tick(data.asset_info, *state->quote);
+      h.tick(*state->quote);
     if (!h.connected())
       connect_panel(h);
     else if (idx == kTabBoard)

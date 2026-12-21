@@ -158,10 +158,49 @@ void weigh_cell(TabLinesState &ui, const LinesRow &h) {
     kit::tip("篮子 %s, 现按 %s", features::pool::weight_suffix(own), features::pool::weight_suffix(flip ? other_weight(own) : own));
 }
 
-// 名格悬停 (星列之后; 行 Selectable 跨全列, 只认本格) → 行的悬停
-void name_tip(const LinesRow &r) {
-  if (ImGui::IsItemHovered() && ImGui::TableGetHoveredColumn() == 1)
-    row_tip(r);
+// ---- 个股行名格的两个记号 (字色已是线色, 记号不动字): 左缘竖条 = 持仓 (同账户行的成分; 浓淡 = 仓位 / 最重一只的仓位),
+//      名前 R = 融资标的 (AccountView::fin; 字与色同 Live Board 的 R; 两融条款没拉过 / 无账户全史即不标).
+//      个股名前恒留一个箭头位 (= 非框 TreeNode 名前的箭头位: 成分行本有, 其余个股行缩进让出; 名与篮子行对齐), R 右对齐在里面 ----
+constexpr ImVec4 kHoldBar = kit::theme::kGrab;
+constexpr const char *kFinMark = "R";
+// 非框 TreeNode 名前的箭头位宽 (imgui TreeNodeBehavior 的 text_offset_x)
+float arrow_w() { return ImGui::GetFontSize() + 2.f * ImGui::GetStyle().FramePadding.x; }
+struct StockMarks {
+  double weight = kNaN; // 仓位; NaN = 未持有
+  bool fin = false;
+};
+StockMarks stock_marks(const LinesCtx &c, const LinesRow &r) {
+  StockMarks m;
+  if (!r.ref.is(quote::kStock))
+    return m;
+  if (const quote::Holdings *hs = c.d.hold.get())
+    if (const auto it = std::ranges::find(hs->list, r.ref.key, &quote::Holding::id); it != hs->list.end())
+      m.weight = hs->weight(*it);
+  m.fin = c.account && c.account->fin && std::ranges::binary_search(*c.account->fin, r.ref.key);
+  return m;
+}
+// 竖条画在名格的左内边距里 (p0 = 名格内容起点, 缩进前); R 右对齐到名的起点 name_x 之前
+void draw_marks(const LinesCtx &c, const StockMarks &m, ImVec2 p0, float name_x) {
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  if (!std::isnan(m.weight)) {
+    const quote::Holdings &hs = *c.d.hold;
+    const double top = hs.weight(hs.list.front()); // 市值降序
+    assert(top > 0 && "持仓: 最重一只市值 > 0");
+    const float x = p0.x - ImGui::GetStyle().CellPadding.x;
+    dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + 2.f, p0.y + ImGui::GetTextLineHeight()),
+                      ImGui::GetColorU32(kit::theme::fade(kHoldBar, 0.35f + 0.65f * static_cast<float>(m.weight / top))));
+  }
+  if (m.fin)
+    dl->AddText(ImVec2(name_x - ImGui::CalcTextSize(kFinMark).x - ImGui::GetStyle().FramePadding.x, p0.y), ImGui::GetColorU32(kit::kStratCol), kFinMark);
+}
+
+// 名格悬停 (星列之后; 行 Selectable 跨全列, 只认本格) → 行的悬停 (个股行另附记号)
+void name_tip(const LinesRow &r, const StockMarks &m) {
+  if (!ImGui::IsItemHovered() || ImGui::TableGetHoveredColumn() != 1)
+    return;
+  if (std::isnan(m.weight) && !m.fin)
+    return row_tip(r);
+  kit::tip("%s%s%s", r.hover.c_str(), std::isnan(m.weight) ? "" : base::strf("\n• 持仓 %.2f%%", 100.0 * m.weight).c_str(), m.fin ? "\n• 融资标的" : "");
 }
 
 // ---- 右表 (各页同一骨架 table): 列 = 星 + 名 + [权重钮] + 各段 (段表 kSegOps; 首段 = 走势) 的列 (SheetCol), 格 = 文本 + 排序键 + 底色名次 (SheetCell);
@@ -660,7 +699,8 @@ const std::array<kit::SheetCol, kPages> kNameCols = [] {
   for (int p = 0; p < kPages; ++p) {
     const PageDef &pd = kPageDefs[p];
     o[static_cast<size_t>(p)] = {"名", std::string("名 = ") + (pd.folio() ? "行名" : "篮子名") + "\n• .等 = 等权, .加 = 总市值加权" +
-                                           (pd.pick == kPickMany ? "\n• 字色 = 线色, 色近 = 走势近" : "")};
+                                           (pd.pick == kPickMany ? "\n• 字色 = 线色, 色近 = 走势近" : "") +
+                                           "\n• 个股左缘竖条 = 持仓, 越浓仓位越重\n• 个股名前 R = 融资标的 (同 Live Board 的 R)"};
   }
   return o;
 }();
@@ -787,6 +827,10 @@ void table(const LinesCtx &c) {
     if (weigh && ImGui::TableSetColumnIndex(2))
       weigh_cell(ui, h);
     ImGui::TableSetColumnIndex(1);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const float name_x = p0.x + arrow_w() + (t >= R ? ImGui::GetStyle().IndentSpacing : 0.f); // 个股名的起点 (成分行另有一级 Indent)
+    const StockMarks sm = stock_marks(c, h);
+    const bool slot = t < R && h.ref.is(quote::kStock); // 成分行之外的个股行: 缩进让出箭头位
     const std::string label = h.cn + "##" + h.id;
     ImGui::PushStyleColor(ImGuiCol_Text, row_color(d, ps.at[t], kTrade));
     if (t >= R) {
@@ -808,7 +852,11 @@ void table(const LinesCtx &c) {
         pick(ui, page, h);
       }
     } else {
+      if (slot)
+        ImGui::Indent(arrow_w());
       ImGui::Selectable(label.c_str(), on(t), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
+      if (slot)
+        ImGui::Unindent(arrow_w());
       rd.item(key(t), movable(t));
       if (rd.tapped(key(t)))
         pick(ui, page, h);
@@ -819,12 +867,13 @@ void table(const LinesCtx &c) {
     const int hover = ImGui::IsItemHovered() ? ImGui::TableGetHoveredColumn() - c0 : -1; // 行跨全列: 悬停的格列
     if (ImGui::IsItemHovered())
       hot = h.id;
-    name_tip(h);
+    name_tip(h, sm);
     if (watchable(h) && ImGui::BeginPopupContextItem("##watch")) {
       if (ImGui::MenuItem(ui.watch.has(h.id) ? "移出自选" : "加入自选"))
         ui.watch.flip(h.id);
       ImGui::EndPopup();
     }
+    draw_marks(c, sm, p0, name_x);
     for (size_t k = 0; k < nc; ++k) {
       const bool vis = ImGui::TableSetColumnIndex(c0 + static_cast<int>(k));
       if (k > 0)

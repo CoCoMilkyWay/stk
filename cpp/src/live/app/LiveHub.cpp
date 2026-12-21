@@ -824,7 +824,18 @@ void LiveHub::peek() {
   }
 }
 
-void LiveHub::update() {
+void LiveHub::update(const data::asset::Info &info) {
+  info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
+    live::terms::Local l;
+    std::string err = live::guard([&] { l = live::terms::local(info); });
+    auto lp = std::make_shared<const live::terms::Local>(std::move(l));
+    edit(*c_, &Core::in, [&](Inputs &x) {
+      x.terms.local = std::move(lp);
+      x.terms.err = std::move(err);
+      derive(x);
+    });
+    in_ = inputs(*c_);
+  });
   peek();
   if (!connected() || !snap_)
     return;
@@ -889,19 +900,8 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
 
 const std::string &LiveHub::name_of(const std::string &code, const std::string &fallback) const { return local_name(*in_->terms.local, code, fallback); }
 
-void LiveHub::tick(const data::asset::Info &info, market::app::MarketHub &quote) {
+void LiveHub::tick(market::app::MarketHub &quote) {
   Core &c = *c_;
-  info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
-    live::terms::Local l;
-    std::string err = live::guard([&] { l = live::terms::local(info); });
-    auto lp = std::make_shared<const live::terms::Local>(std::move(l));
-    edit(c, &Core::in, [&](Inputs &x) {
-      x.terms.local = std::move(lp);
-      x.terms.err = std::move(err);
-      derive(x);
-    });
-    in_ = inputs(c);
-  });
   if (!c.broker) {
     board_.val = BoardView{.wait = "未连接"};
     plan_.val = PlanView{.wait = "未连接"};

@@ -66,6 +66,17 @@ nav::Spot spot_of(const live::Snapshot &s) {
   return o;
 }
 
+// 合并的条款 t 里融资标的的全局 id (升序; 资产轴外的不取)
+std::shared_ptr<const std::vector<uint32_t>> fin_of(const live::Terms &t) {
+  auto o = std::make_shared<std::vector<uint32_t>>();
+  const data::fundamental::AssetAxis &ax = data::fundamental::asset_axis();
+  for (const live::Term &x : t.list)
+    if (const size_t id = ax.find(code_ex(x.code, x.exch)); x.financeable && id < ax.size())
+      o->push_back(static_cast<uint32_t>(id));
+  std::ranges::sort(*o);
+  return o;
+}
+
 // 成交点两档: 历史 h (回放的, 今日不取; 可空) + 今日成交 f (可空) 并起来, 各按档聚合; 都没有 → 空
 market::quote::TradeBins trades_of(const market::quote::Trades *h, const live::Fills *f) {
   const base::Ymd today = base::today_ymd();
@@ -88,8 +99,8 @@ market::quote::TradeBins trades_of(const market::quote::Trades *h, const live::F
 
 } // namespace
 
-void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap) {
-  fed_.update(snap.get(), [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : nav::Spot{}}; });
+void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap, const std::shared_ptr<const live::Terms> &terms) {
+  fed_.update({snap.get(), terms.get()}, [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : nav::Spot{}, terms ? fin_of(*terms) : nullptr}; });
 }
 
 market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.cfg.fee}; }
@@ -109,6 +120,7 @@ std::shared_ptr<const market::quote::Today> AccountHub::today(const market::quot
     auto v = std::make_shared<market::quote::AccountView>();
     std::shared_ptr<const market::quote::Holdings> h = holdings_of(*eq, f.snap.get());
     v->hold = h && x && x->hold && *h == *x->hold ? x->hold : std::move(h);
+    v->fin = f.fin;
     v->note = note_of(*se, *eq, v->hold.get());
     v->trades = trades_of(&eq->trades, f.snap ? &f.snap->fills : nullptr);
     x = std::move(v);

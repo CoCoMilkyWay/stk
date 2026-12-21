@@ -2,7 +2,7 @@
 //   页面只认中枢, 不碰 Broker (刷新 / 定时 / 画面都经中枢转)
 //   快照: 后台改、GUI 每帧取, 一律不可变 shared_ptr (指针换了 = 换了一份): Broker 的 Snapshot, 中枢的 Inputs / Task / 最近几单;
 //     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (base::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
-//   每帧三个入口: update (任务级, 无论哪页) 取快照、对账、两样拉取该拉了即起事务; factors (任务级, 无论哪页、连没连券商) 推进实盘因子;
+//   每帧三个入口: update (任务级, 无论哪页) 本地库变了即重合条款、取快照、对账、两样拉取该拉了即起事务; factors (任务级, 无论哪页、连没连券商) 推进实盘因子;
 //     tick (Board 可见时, 前两者之后) 盯客户端、订阅行情、重算
 //   输入 Inputs 两组同形 (行情 / 两融条款: 原料 → 派生) + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
 //     改一样即整份换
@@ -282,13 +282,13 @@ public:
   // 隐私: 遮住代码、名称与账户金额 (连同其悬停提示), 比例、只数与下单照显; 落盘 output/config/live/ui.json
   bool priv() const { return priv_; }
   void set_priv(bool on);
-  void update(); // 每帧 (任务级): 取快照 (新的即对账), 不算有人在看; 两样拉取该拉了即起事务
+  // 每帧 (任务级): 本地库变了即重合条款 (合并的条款另交账户中枢, Market 个股名前的 R); 取快照 (新的即对账), 不算有人在看; 两样拉取该拉了即起事务
+  void update(const data::asset::Info &info);
   // 每帧 (任务级, update 之后; asset::Info 已建, quote 本帧已 frame): 策略所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分 (新的一份即重读组合文件);
   //   各因子文件的中文名 / 说明 / 年换手按条目与数据代重读; data = 数据代 (Asset::generation)
   void factors(const features::Feature &feature, market::app::MarketHub &quote, uint64_t data);
-  // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 本地库变了即重合条款 + 有人在看 + 订阅行情,
-  //   输入变了即重算各因子缓冲本 / 持仓帧 / 试算
-  void tick(const data::asset::Info &info, market::app::MarketHub &quote);
+  // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 有人在看 + 订阅行情, 输入变了即重算各因子缓冲本 / 持仓帧 / 试算
+  void tick(market::app::MarketHub &quote);
 
   // update / tick 取的快照
   const std::shared_ptr<const live::Snapshot> &snapshot() const { return snap_; } // 还没成功刷过 = 空
