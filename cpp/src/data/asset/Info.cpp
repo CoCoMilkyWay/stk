@@ -598,8 +598,8 @@ bool Info::build(const data::fundamental::Round &round, base::Progress &p, const
   const Catalog &cat = round.cat;
   const Ymd today = round.now.today;
   const std::vector<Ymd> &trading = round.days;
-  const data::fundamental::Shard *basic = cat.find("cn_stock_basic_info", 0);
-  if (trading.empty() || !basic || data::fundamental::read(*basic, {std::string(data::fundamental::key_col(spec("cn_stock_basic_info")))})->num_rows() == 0)
+  const data::fundamental::Shard *meta = cat.find("cn_stock_basic_info", 0);
+  if (trading.empty() || !meta || data::fundamental::read(*meta, {std::string(data::fundamental::key_col(spec("cn_stock_basic_info")))})->num_rows() == 0)
     return false; // 未同步 / 读不回 (已删): 等联网一轮
   Info &out = *this;
 
