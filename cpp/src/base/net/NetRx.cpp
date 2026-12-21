@@ -1,7 +1,6 @@
 #include "base/net/NetRx.hpp"
 
 #if defined(__linux__)
-#include <arpa/inet.h>
 #include <dirent.h>
 #include <netdb.h>
 #include <netinet/in.h>

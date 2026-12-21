@@ -89,7 +89,7 @@ private:
   const Port &lim_up_, &lim_dn_;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Valuation(N) N(Valuation, (Valuation), (Kline5min.out(Kline5min.close), Fund.out(Fund.total_shares), Fund.out(Fund.float_shares), Fund.out(Fund.net_profit_ttm), Fund.out(Fund.equity_mrq), Fund.out(Fund.revenue_ttm), Fund.out(Fund.cffoa_ttm), Fund.out(Fund.pl_npp_lyr), Fund.out(Fund.pl_npd_ttm), Fund.out(Fund.net_debt), Fund.out(Fund.pl_ebit_ttm), Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), on5Min)
 
 // 市值与七估值: 原生层 L_5min 列名不带后缀, 粗层带 _30min / _day (同 Kline 的层后缀约定)

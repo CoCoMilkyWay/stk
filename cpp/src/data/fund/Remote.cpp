@@ -1,6 +1,5 @@
 #include "data/fund/Remote.hpp"
 
-#include <arrow/array.h>
 #include <arrow/array/builder_binary.h>
 #include <arrow/type.h>
 

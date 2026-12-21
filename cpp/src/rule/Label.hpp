@@ -376,9 +376,12 @@ static_assert([] {
   return true;
 }(),
               "持有期几何: known 须沿行单调, 开仓行平仓日须 = 建仓日 + hold_days");
-constexpr int Hold::reach() const { return kHoldGeom[static_cast<size_t>(geo_index(g.S)) * kHoldCount + id].reach; }
+// 层几何查编译期表; 提频相位那一套 (Lift::geo, 不在 kGeos) 现扫
+constexpr int Hold::reach() const { return g == geo_of(g.S) ? kHoldGeom[static_cast<size_t>(geo_index(g.S)) * kHoldCount + id].reach : hold_geom_of(*this).reach; }
 constexpr double Hold::span() const {
-  return row < 0 ? kHoldGeom[static_cast<size_t>(geo_index(g.S)) * kHoldCount + id].span : static_cast<double>(exit(row) - row) / g.S;
+  if (row >= 0)
+    return static_cast<double>(exit(row) - row) / g.S;
+  return g == geo_of(g.S) ? kHoldGeom[static_cast<size_t>(geo_index(g.S)) * kHoldCount + id].span : hold_geom_of(*this).span;
 }
 
 // ---- 字段描述片段 (英 / 中, 按族 token 拼) ----

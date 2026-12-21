@@ -2,6 +2,9 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/fund/State.hpp"
 
+#include "math/Lsq.hpp"
+#include "rule/ValRoll.hpp"
+
 namespace features::fund::detail {
 
 // ============================================================================
@@ -121,9 +124,9 @@ void build_hist(base::exec::ForkJoin &pool, Data &D, int g0) {
           // [n 0 m2; 0 m2 m3; m2 m3 m4] (a, b, c₂) = z (t 按中心平移后的 Σ y / Σ t y / Σ t² y), 取 c₂
           double G[9] = {n, 0.0, 0.0, 0.0, m2, 0.0, m2, m3, m4};
           double z[3] = {S[5], S[6] - c * S[5], S[7] - 2.0 * c * S[6] + c2 * S[5]};
-          if (!lsq::chol(G, 3))
+          if (!math::lsq::chol(G, 3))
             continue;
-          lsq::chol_solve(G, 3, z);
+          math::lsq::chol_solve(G, 3, z);
           const double q = z[2];
           put(kHvCount + k, a, d, up ? 2.0 * q : 2.0 * q / (S[8] / n));
         }

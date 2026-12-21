@@ -104,7 +104,7 @@ namespace features {
 //     LB → <tier>/node/ts/Label/*.hpp, CS → <tier>/node/cs/<分类>/<源节点>.hpp (owner 名 Cs<源节点>, 与 TS 节点名区分).
 //
 // CMake (projects/main/CMakeLists.txt) 逐档扫描 features/<tier>/node/{ts,cs}/<分类>/**/*.hpp, 按 inputs 引用
-// 分层拓扑排序, 生成 build/generated/features/<tier>/NodesGenerated.hpp: 本档全部 #include + <Tier>_NODES(N) +
+// 分层拓扑排序, 生成 build/generated/features/<tier>/ 的宏片段 NodesGenerated.inc / FieldsGenerated.inc: 本档全部 #include + <Tier>_NODES(N) +
 // <Tier>_FIELDS_<LVL>_<Owner>(X, CAT1) (每文件每落盘层一张) + <Tier>_<LVL>_FIELDS(X) (各层拼接表). 基建 ({lob,bar}/{Core,Graph}.hpp / core/* /
 // store::Store / Feature.hpp GUI 元数据) 全部由这几张表展开, 不需要手改. 改动后下次 build 自动重新 configure.
 //

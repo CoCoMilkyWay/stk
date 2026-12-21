@@ -3,7 +3,7 @@
 // Bar 档 Fund 节点 + 日频基本面落盘列 (L_1day; 类见 node/fund/Fund.hpp)
 #include "features/node/fund/Fund.hpp"
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 // 日频节点: L_1day 行 D = 次日盘前态 (逐表对齐见 node/fund/Fund.hpp 文件头); onSettle → 落盘列全是盘后列,
 // 读端日层网格行 D 读到行 D−1 = D 当日适用值 (列描述的 "次日" 指落盘行)
 #define NODE_Fund(N) N(Fund, (Fund), (fund_panel, global_id_, date_), onSettle)

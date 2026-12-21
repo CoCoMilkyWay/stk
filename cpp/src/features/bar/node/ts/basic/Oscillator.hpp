@@ -246,7 +246,7 @@ private:
   double k_ = 50.0, d_ = 50.0;            // KDJ
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Oscillator(N) N(Oscillator, (Oscillator), (day_data, AdjDay.out(AdjDay.open), AdjDay.out(AdjDay.high), AdjDay.out(AdjDay.low), AdjDay.out(AdjDay.close)), onClose)
 
 #define FIELDS_L_1day_Oscillator(X, CAT1)                                                                                                                                                                                                       \

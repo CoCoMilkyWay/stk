@@ -2,20 +2,19 @@
 // 依赖受控浮点: CMake 里已列入 MATH_PRECISE 源 (-fno-fast-math), 与 op_check 同待遇.
 #include "alpha/app/OperatorsService.hpp"
 
-#include "factor/ts/Cpu.hpp"    // IWYU pragma: keep
-#include "factor/ts/Stream.hpp" // IWYU pragma: keep
-
-#include "factor/cs/Cpu.hpp"    // IWYU pragma: keep
-#include "factor/cs/Stream.hpp" // IWYU pragma: keep
-
 #include "base/text/Format.hpp"
 #include "factor/OpTable.hpp"
 #include "factor/check/Stat.hpp"
+#include "factor/cs/Cpu.hpp"
+#include "factor/cs/Stream.hpp"
 #include "factor/eval/GpuRun.hpp"
 #include "factor/expr/Expr.hpp" // kOps / operand_tex (签名 LaTeX 由表列生成)
 #include "factor/stat/Roll.hpp"
+#include "factor/ts/Cpu.hpp"
+#include "factor/ts/Stream.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cstdarg>
@@ -24,6 +23,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace alpha::app {
@@ -304,6 +304,12 @@ void run_search(RoundCtx &R, OperatorRow &row) {
   row.detail += '\n' + scores;
 }
 
+// OpTable 行的跑手 (下标 = 全局 idx): 两后端 (流式 / 批算) 的算子类型表按下标取 (OpTable.hpp op_at: SELF → ts, ALL / GROUP → cs; 缺同名 struct → 编译错)
+template <int... K>
+constexpr std::array<void (*)(RoundCtx &, OperatorRow &), sizeof...(K)> op_runners(std::integer_sequence<int, K...>) {
+  return {&run_op<factor::op_at<factor::ts::stream::Ops, factor::cs::stream::Ops, K>, factor::op_at<factor::ts::cpu::Ops, factor::cs::cpu::Ops, K>, factor::op_cs<factor::ts::cpu::Ops, K>>...};
+}
+
 } // namespace
 
 OperatorsService::OperatorsService() {
@@ -375,20 +381,14 @@ OperatorsService::OperatorsService() {
     rows.push_back(s);
     runners_.push_back(&run_search);
   }
-  // 静态列直接抄 OpTable 三维分类列, 跑手按 A 域 token 粘贴选后端命名空间
-  // (SELF → ts, ALL/GROUP → cs; 缺任一后端同名 struct → 此处编译错)
-#define RUN_SELF(Name) (&run_op<factor::ts::stream::Name, factor::ts::cpu::Name, false>)
-#define RUN_ALL(Name) (&run_op<factor::cs::stream::Name, factor::cs::cpu::Name, true>)
-#define RUN_GROUP RUN_ALL
-#define ROW(Name, c_name, ar, t, a, kern, kdom, in, out, op, note)                                                           \
-  rows.push_back({#Name, c_name, ar, factor::T::t, factor::A::a, factor::Kern::kern, factor::KDom::kdom,                     \
-                  factor::params_str(factor::T::t, factor::KDom::kdom, ar), std::string{}, in, factor::Dom::out, op, note}); \
-  runners_.push_back(RUN_##a(Name));
+  // 静态列直接抄 OpTable 三维分类列; 跑手按下标取 (op_runners)
+#define ROW(Name, c_name, ar, t, a, kern, kdom, in, out, op, note)                                       \
+  rows.push_back({#Name, c_name, ar, factor::T::t, factor::A::a, factor::Kern::kern, factor::KDom::kdom, \
+                  factor::params_str(factor::T::t, factor::KDom::kdom, ar), std::string{}, in, factor::Dom::out, op, note});
   OP_ALL(ROW)
 #undef ROW
-#undef RUN_GROUP
-#undef RUN_ALL
-#undef RUN_SELF
+  for (const RunFn f : op_runners(std::make_integer_sequence<int, factor::expr::kOpCount>{}))
+    runners_.push_back(f);
   assert(rows.size() == runners_.size());
   // OpTable 行的签名 LaTeX 由表列生成 (与 Expr 的 kOps 同序: rows[i] ↔ kOps[i - n_eval], n_eval = 前置评估算子行数)
   const size_t n_eval = static_cast<size_t>(std::count_if(rows.begin(), rows.end(), [](const OperatorRow &r) { return !r.classified; }));

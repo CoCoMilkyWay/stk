@@ -6,7 +6,7 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
 #include <dlfcn.h>
-#include <openssl/ssl.h>
+#include <openssl/tls1.h>
 #include <zlib.h>
 
 #include <algorithm>

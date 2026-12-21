@@ -1,5 +1,6 @@
 #include "live/app/AccountHub.hpp"
 
+#include "base/text/Format.hpp"
 #include "data/fund/Axis.hpp"
 #include "live/pull/Flows.hpp" // flows::generation (账本代)
 #include "state/SharedData.hpp"

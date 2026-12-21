@@ -6,33 +6,22 @@
 #include "features/fund/Panel.hpp"
 
 #include "base/Date.hpp"
-#include "base/file/Parquet.hpp"
 #include "base/thread/Exec.hpp"
-#include "data/fund/Axis.hpp"
-#include "data/fund/Derive.hpp"
 #include "data/fund/Scan.hpp"
 #include "features/fund/Row.hpp" // 当日行布局
 #include "features/schema/Input.hpp"
-#include "math/Lsq.hpp"
-#include "math/Stat.hpp"
-#include "rule/Sec.hpp"
-#include "rule/ValRoll.hpp"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <bit>
 #include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <map>
-#include <numeric>
 #include <span>
 #include <string>
 #include <string_view>
@@ -45,7 +34,6 @@ namespace features::fund {
 namespace detail {
 
 namespace pq = base::parquet;
-namespace lsq = math::lsq;
 using base::month_of;
 using base::year_of;
 using base::Ymd;

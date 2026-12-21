@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "live/broker/Base.hpp"
+
 namespace live::board {
 
 namespace {

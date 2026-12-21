@@ -5,7 +5,7 @@
 //     工具 Box     对外的一个工具 = 一份说明 tools/<工具>/README.md (运行时现读, {{键}} 占位同提示词; 末尾接参数表成文的 "参数" 节) = 输出样例的一个目录;
 //                  组工具 (find / doc / note): 回复写 {"tool": 组, "args": {"op": 子操作, ...}}, 解析时展开成调度单元 (id = 组.op);
 //                  系统提示只给组的首段与 op 表, 完整说明由 op=help 交回 (README 原文 + 参数节)
-//     调度单元 Tool 一行 = 枚举 / id / 中文名 / 形 / 所属工具 / 实现 / 参数表 / 结果类型; 形 Form 是执行的唯一分派轴 (rig/Rig.hpp)
+//     调度单元 Tool 一行 = 枚举 / id / 中文名 / 形 / 所属工具 / 实现 / 参数表; 形 Form 是执行的唯一分派轴 (rig/Rig.hpp)
 //     模式 Mode    一个工具交回的结果版式 (一行 = 调哪个调度单元 (所属工具由它定) / id (工具内唯一) / 中文名 / 种 / 结局 / 进折叠样例 / 内容 / 必填 / 可选):
 //                  种 Normal 正常 / Alt 异常 (没做成 / 无命中 / 无权重) / Fold 折叠 / Help 本组说明; 结局 = 中文名写进调用标题末尾;
 //                  结果落在哪个模式由结果自己给 (Res::mode); 总表 (tools.md) / 工作台随机输入 / 输出样例同按它
@@ -79,32 +79,32 @@ inline constexpr BoxDef kBoxes[] = {AGENT_BOXES(AGENT_BOX_ROW)};
 #undef AGENT_BOX_ROW
 AGENT_ROWS(Box, kBoxes, Finish);
 
-// 调度单元: X(枚举, id, 中文名, 形, 所属工具, 实现 (tools/<工具>/*.cpp, 同组可共用一个), 参数表 (Tools.cpp), 结果类型 (tools/<工具>/<工具>.hpp))
+// 调度单元: X(枚举, id, 中文名, 形, 所属工具, 实现 (tools/<工具>/*.cpp, 同组可共用一个), 参数表 (Tools.cpp)); 自有的结果类型登记在 tools/All.hpp ResFor
 //   组工具里: id = 组.op, 枚举 = 组名 + op 大驼峰; 每组末行是 help
 // clang-format off
-#define AGENT_TOOLS(X)                                                                                      \
-  X(View,        "view",         "看表达式",   Pure,  View,       run_view,         kViewArgs,    ViewRes)  \
-  X(EvalFactor,  "eval_factor",  "调参",       Lab,   EvalFactor, run_eval_factor,  kEvalArgs,    TrialRes) \
-  X(ViewStock,   "view_stock",   "看个股",     Pure,  ViewStock,  run_view_stock,   kStockArgs,   StockRes) \
-  X(ViewBook,    "view_book",    "看盘口",     Pure,  ViewBook,   run_view_book,    kBookArgs,    BookRes)  \
-  X(FindLeaves,  "find.leaves",  "特征叶",     Sync,  Find,       run_find_leaves,  kLeavesArgs,  Res)      \
-  X(FindTried,   "find.tried",   "已试候选",   Sync,  Find,       run_find_tried,   kListArgs,    Res)      \
-  X(FindLibrary, "find.library", "正式库",     Sync,  Find,       run_find_library, kListArgs,    Res)      \
-  X(FindNotes,   "find.notes",   "全局记录",   Sync,  Find,       run_find_notes,   kNotesArgs,   Res)      \
-  X(FindHelp,    "find.help",    "本组说明",   Sync,  Find,       run_help,         kNoArgs,      Res)      \
-  X(DocReports,  "doc.reports",  "查研报",     Pure,  Doc,        run_doc_reports,  kDocListArgs, Res)      \
-  X(DocFactors,  "doc.factors",  "查研报因子", Pure,  Doc,        run_doc_factors,  kDocListArgs, Res)      \
-  X(DocRead,     "doc.read",     "读研报",     Pure,  Doc,        run_doc_read,     kReadArgs,    Res)      \
-  X(DocHelp,     "doc.help",     "本组说明",   Sync,  Doc,        run_help,         kNoArgs,      Res)      \
-  X(NoteInsight, "note.insight", "发现",       Sync,  Note,       run_note,         kInsightArgs, Res)      \
-  X(NoteFeature, "note.feature", "特征申请",   Sync,  Note,       run_note,         kFeatureArgs, Res)      \
-  X(NoteIssue,   "note.issue",   "问题",       Sync,  Note,       run_note,         kIssueArgs,   Res)      \
-  X(NoteHelp,    "note.help",    "本组说明",   Sync,  Note,       run_help,         kNoArgs,      Res)      \
-  X(AskHuman,    "ask_human",    "问研究员",   Human, AskHuman,   run_ask_human,    kAskArgs,     AskRes)   \
-  X(Finish,      "finish",       "收尾",       Sync,  Finish,     run_finish,       kFinishArgs,  Res)
+#define AGENT_TOOLS(X)                                                                             \
+  X(View,        "view",         "看表达式",   Pure,  View,       run_view,         kViewArgs)     \
+  X(EvalFactor,  "eval_factor",  "调参",       Lab,   EvalFactor, run_eval_factor,  kEvalArgs)     \
+  X(ViewStock,   "view_stock",   "看个股",     Pure,  ViewStock,  run_view_stock,   kStockArgs)    \
+  X(ViewBook,    "view_book",    "看盘口",     Pure,  ViewBook,   run_view_book,    kBookArgs)     \
+  X(FindLeaves,  "find.leaves",  "特征叶",     Sync,  Find,       run_find_leaves,  kLeavesArgs)   \
+  X(FindTried,   "find.tried",   "已试候选",   Sync,  Find,       run_find_tried,   kListArgs)     \
+  X(FindLibrary, "find.library", "正式库",     Sync,  Find,       run_find_library, kListArgs)     \
+  X(FindNotes,   "find.notes",   "全局记录",   Sync,  Find,       run_find_notes,   kNotesArgs)    \
+  X(FindHelp,    "find.help",    "本组说明",   Sync,  Find,       run_help,         kNoArgs)       \
+  X(DocReports,  "doc.reports",  "查研报",     Pure,  Doc,        run_doc_reports,  kDocListArgs)  \
+  X(DocFactors,  "doc.factors",  "查研报因子", Pure,  Doc,        run_doc_factors,  kDocListArgs)  \
+  X(DocRead,     "doc.read",     "读研报",     Pure,  Doc,        run_doc_read,     kReadArgs)     \
+  X(DocHelp,     "doc.help",     "本组说明",   Sync,  Doc,        run_help,         kNoArgs)       \
+  X(NoteInsight, "note.insight", "发现",       Sync,  Note,       run_note,         kInsightArgs)  \
+  X(NoteFeature, "note.feature", "特征申请",   Sync,  Note,       run_note,         kFeatureArgs)  \
+  X(NoteIssue,   "note.issue",   "问题",       Sync,  Note,       run_note,         kIssueArgs)    \
+  X(NoteHelp,    "note.help",    "本组说明",   Sync,  Note,       run_help,         kNoArgs)       \
+  X(AskHuman,    "ask_human",    "问研究员",   Human, AskHuman,   run_ask_human,    kAskArgs)      \
+  X(Finish,      "finish",       "收尾",       Sync,  Finish,     run_finish,       kFinishArgs)
 // clang-format on
 
-#define AGENT_TOOL_ID(T, id, cn, F, B, Fn, A, R) T,
+#define AGENT_TOOL_ID(T, id, cn, F, B, Fn, A) T,
 enum class Tool : uint8_t { AGENT_TOOLS(AGENT_TOOL_ID) };
 #undef AGENT_TOOL_ID
 
@@ -121,7 +121,7 @@ struct ToolMeta {
     return grouped() ? std::string_view(id).substr(std::string_view(def(box).id).size() + 1) : std::string_view();
   }
 };
-#define AGENT_TOOL_META(T, id, cn, F, B, Fn, A, R) {id, cn, Form::F, Box::B},
+#define AGENT_TOOL_META(T, id, cn, F, B, Fn, A) {id, cn, Form::F, Box::B},
 inline constexpr ToolMeta kTools[] = {AGENT_TOOLS(AGENT_TOOL_META)};
 #undef AGENT_TOOL_META
 AGENT_ROWS(Tool, kTools, Finish);

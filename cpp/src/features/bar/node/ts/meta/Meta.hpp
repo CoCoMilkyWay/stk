@@ -7,7 +7,7 @@
 //              子池 = 当日在池. 只看本资产 + 日频 PIT 输入 → TS 资产局部纯函数, 不破一致性红线.
 //              截面 (CS 列) 只在它上面算.
 
-// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define FIELDS_L_1min_Meta(X, CAT1)                                                                                                                \
   X(ts_valid, CAT1, AUTO, "TS Valid", "时序有效", "0=该分钟无成交 (行仍写, 特征稠密); 1=有成交", R"(\mathbf{1}_{\mathrm{trade}})", META(ts_valid)) \
   X(cs_valid, CAT1, AUTO, "CS Valid", "截面有效", "当日成员=1 (all: 在市∧行业已知; 子池: 当日在池) 否则 0 (整日常量); 截面只看此列", R"(\mathbf{1}_{\mathrm{pool},D})", META(cs_valid))

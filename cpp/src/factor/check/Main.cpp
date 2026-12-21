@@ -18,27 +18,26 @@
 //   再一节 Batch (评估算子的批 = 参数搜索; 参考 = 单候选 CPU, 批 cpu / gpu 各与它比 + 分块 ≡ 整块): --op Batch 单跑.
 // ============================================================================
 
-#include "factor/ts/Cpu.hpp"    // IWYU pragma: keep
-#include "factor/ts/Stream.hpp" // IWYU pragma: keep
-
-#include "factor/cs/Cpu.hpp"    // IWYU pragma: keep
-#include "factor/cs/Stream.hpp" // IWYU pragma: keep
-
 #include "factor/Contract.hpp"
 #include "factor/OpTable.hpp"
 #include "factor/check/Op.hpp"
 #include "factor/check/Stat.hpp"
+#include "factor/cs/Cpu.hpp"
+#include "factor/cs/Stream.hpp"
 #include "factor/eval/Cpu.hpp"
 #include "factor/eval/Gpu.hpp"
 #include "factor/eval/GpuRun.hpp"
 #include "factor/expr/Dag.hpp"
 #include "factor/expr/Expr.hpp" // kOps / op_index (算子下标 = GPU 分派下标; 元数 / in 域 / 参数列)
+#include "factor/ts/Cpu.hpp"
+#include "factor/ts/Stream.hpp"
 
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -447,6 +446,22 @@ void check_batch(int A, unsigned seed, Report &rep) {
     std::printf("  ok   %-14s\n", "Batch");
 }
 
+// OpTable 的一行一个用例组 (下标 = 全局 idx): 两后端 (流式 / 批算) 的算子类型表按下标取 (OpTable.hpp op_at: SELF → ts, ALL / GROUP → cs);
+//   缺任一后端的同名 struct → 编译错; 流式 TS kT 与表的 T 窗列不符 → 编译错
+template <int K>
+void check_op(const std::string &only, int A, unsigned seed, Report &rep) {
+  using S = factor::op_at<factor::ts::stream::Ops, factor::cs::stream::Ops, K>;
+  constexpr bool cs = factor::op_cs<factor::ts::stream::Ops, K>;
+  if constexpr (!cs)
+    static_assert(S::kT == factor::expr::kOps[K].t, "流式 kT 与 OpTable T 窗列不符");
+  if (only.empty() || only == factor::expr::kOps[K].name)
+    check<S, factor::op_at<factor::ts::cpu::Ops, factor::cs::cpu::Ops, K>, cs>(K, A, seed, rep);
+}
+template <int... K>
+void check_ops(const std::string &only, int A, unsigned seed, Report &rep, std::integer_sequence<int, K...>) {
+  (check_op<K>(only, A, seed, rep), ...);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -480,23 +495,8 @@ int main(int argc, char **argv) {
   std::printf("op_check  T≈%d 行 (每层取整到整段) A=%d seed=%u seg=%s  gpu=%s\n", rep.T_target, A, seed,
               rep.seg_only ? std::to_string(rep.seg_only).c_str() : "全部", factor::eval::gpu::available() ? "on" : "off (未编译 CUDA 后端)");
 
-  // 分派: 表里每一行展开成一个用例组, 按 A 域列 token 粘贴选后端命名空间 (SELF → ts, ALL/GROUP → cs);
-  // 缺任一后端的同名 struct → 编译错; 流式 TS kT 与表的 T 窗列不符 → 编译错.
-  // 枚举 factor::T / factor::A 必须全限定: 本函数局部 int T / int A 遮蔽了不限定名
-#define CK_SELF(Name, t)                                                                                \
-  static_assert(factor::ts::stream::Name::kT == factor::T::t, #Name ": 流式 kT 与 OpTable T 窗列不符"); \
-  if (only.empty() || only == #Name)                                                                    \
-    check<factor::ts::stream::Name, factor::ts::cpu::Name, false>(factor::expr::op_index(#Name), A, seed, rep);
-#define CK_ALL(Name, t)              \
-  if (only.empty() || only == #Name) \
-    check<factor::cs::stream::Name, factor::cs::cpu::Name, true>(factor::expr::op_index(#Name), A, seed, rep);
-#define CK_GROUP CK_ALL
-#define CK(Name, c_name, ar, t, a, kern, kdom, in, out, op, note) CK_##a(Name, t)
-  OP_ALL(CK)
-#undef CK
-#undef CK_GROUP
-#undef CK_ALL
-#undef CK_SELF
+  // 分派: 表里每一行一个用例组 (check_ops)
+  check_ops(only, A, seed, rep, std::make_integer_sequence<int, factor::expr::kOpCount>{});
   if (only.empty() || only == "Fuse") // 逐点链融合: 随机树, 融合 ≡ 不融合
     check_fuse(A, seed, rep);
   if (only.empty() || only == "Stat") // 评估算子: 不在 OpTable, 单独一节

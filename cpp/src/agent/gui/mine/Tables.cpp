@@ -1,6 +1,9 @@
 // Agent → Mine 页: 候选表 / 全局记录表 / 插话栏 / 回退确认
 #include "agent/gui/mine/Common.hpp"
 
+#include "kit/table/Columns.hpp"
+#include "kit/table/Sheet.hpp"
+
 namespace agent::gui::detail {
 
 View view_of(const state::SharedData &data, TaskAgentState &s, const app::Scope &sc, const Frame &fr) {

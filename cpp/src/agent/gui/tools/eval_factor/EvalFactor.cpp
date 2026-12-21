@@ -100,7 +100,7 @@ void cum_plot(const DayTrace &d, size_t n_pts) {
   ImPlot::EndPlot();
 }
 
-// 写进的权重的分层图 (与 Inspect 左上同一份, 恒全段): 分层对数累计 / 光标日截面
+// 写进的权重的分层图 (与 Inspect 左上同一份, 恒全段): 分层对数累计 / 光标日截面 / 日收益分布
 void layers_view(const TrialRes &k) {
   const DayTrace &d = *k.st.res.daily;
   assert(d.lay.size() == size_t{alpha::gui::layers::kLayerLines} && d.ls.size() == size_t{alpha::gui::layers::kLsLines} && d.turn.size() == size_t{alpha::gui::layers::kLsLines});

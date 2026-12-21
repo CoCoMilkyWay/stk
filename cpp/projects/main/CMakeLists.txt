@@ -563,20 +563,21 @@ set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 #   两档共用的节点类放 node/<分类>/ (只许 class, 不许 NODE_ / FIELDS_), 各档节点文件 include 它再各写各的 NODE_ / FIELDS_.
 #
 # 每档生成物 (build 目录 generated/features/<tier>/), 切开"字段表消费者"与"节点代码消费者"的编译依赖:
-#   FieldsGenerated.hpp  宏文本汇总, 不 #include 任何节点头 —— NODE_/FIELDS_/helper 宏
-#                        原样抽自节点文件 (逐 token 一致) + <Tier>_NODES(N) + <Tier>_L*_FIELDS(X) + <tier>::node_deps.
-#                        消费者 = features/schema/Tier.hpp (写端布局/指纹) / features/schema/Meta.cpp (GUI 元数据).
+#   FieldsGenerated.inc  宏片段 (只有 #define, 文本包含, 无 #pragma once), 不 #include 任何节点头 —— NODE_/FIELDS_/helper 宏
+#                        原样抽自节点文件 (逐 token 一致) + <Tier>_NODES(N) + <Tier>_L*_FIELDS(X).
+#                        消费者 = features/schema/Tier.hpp (写端布局/指纹, 经 ALL_TIERS / TIER_LEVELS 拼名展开).
 #                        只改节点实现体 → 本文件内容不变 (configure_file 不重写) → 消费者不重编.
-#   NodesGenerated.hpp   本档全部节点 #include + <Tier>_NODE_PREV_* 声明链 —— 只给本档构图端用.
+#   MetaGenerated.hpp    C++ 常量表: 分类表 kFeatureCategoryL1s / L2s + 节点上游依赖 <tier>::node_deps —— 消费者 = features/schema/Meta.cpp (GUI 元数据) / 本档 NodesGenerated.inc (TIER_DAG 节点名表).
+#   NodesGenerated.inc   宏片段: 本档全部节点 #include + <Tier>_NODE_PREV_* 声明链 —— 只给本档构图端用 (经本档 Graph.hpp).
 #                        一个 TU 只许 include 一档的 NodesGenerated (两档节点文件的 NODE_ 宏同名).
-#   两档 FieldsGenerated 同处一个 TU (features/schema/Meta.cpp / features/schema/Tier.hpp), 而节点 / 字段 owner 可同名
+#   两档 FieldsGenerated 同处一个 TU (features/schema/Tier.hpp), 而节点 / 字段 owner 可同名
 #   (Fund / Kline / Meta) 且内容不同 —— 所以内联的 NODE_ / FIELDS_ 宏改名加档前缀 (<Tier>_NODE_x / <Tier>_FIELDS_L_1min_x);
 #   helper 宏原名内联, 两档同名必须逐字一致 (否则 FATAL_ERROR).
 #   节点实例和落盘列直接写在节点文件里 (ts/ 时序节点, cs/ 截面列; 方法在 features/{ts,cs}/):
 #     #define NODE_<Name>(N)         N(<Name>, (NodeType), (ctor inputs), compute_trigger, flush_trigger)
 #     #define FIELDS_<LVL>_<Owner>(X, CAT1) X(code, CAT1, ...)   LVL ∈ DAG_LEVELS; Owner = 节点名, 或非节点列 (CS/LB/META) 的任意名字
 #   依赖 = ctor inputs 里出现的 "<Up>." (Up.out() / Depth.bid_qty ...), 不需要任何 include.
-#   此处: glob → 正则抽 NODE_/FIELDS_ → 分层拓扑排序 (同层按发现序 = 路径序) → 套 templates/<文件>.hpp.in 生成
+#   此处: glob → 正则抽 NODE_/FIELDS_ → 分层拓扑排序 (同层按发现序 = 路径序) → 套 templates/<文件>.in 生成
 #     <Tier>_NODES(N) / <Tier>_NODE_PREV_<Name> (声明链, 让顺序错误变成编译错误) /
 #     <Tier>_<LVL>_FIELDS(X) 和 #include 清单.
 #   CMAKE_CONFIGURE_DEPENDS 盯住每个文件内容: 改动后下次 build 自动重新 configure.
@@ -665,7 +666,7 @@ endforeach()
 # 一档三段 (宏, 共享 dag_generate 的函数作用域):
 #   dag_scan  节点文件 → 节点 / 依赖 / 字段 / 分类 / 宏
 #   dag_sort  节点 → 拓扑序
-#   dag_emit  → 三个生成文件 (模板 = templates/<文件>.hpp.in)
+#   dag_emit  → 三个生成文件 (模板 = templates/<文件>.in)
 # 成员判定走标志变量 (O(1)): DAG_DEPS_<名> 已定义 ⇔ <名> 是本档节点; DAG_DONE_<名> 已定义 ⇔ <名> 已排入拓扑序
 macro(dag_scan)
     file(GLOB_RECURSE DAG_SCAN_FILES CONFIGURE_DEPENDS
@@ -849,8 +850,8 @@ macro(dag_emit)
     endforeach()
 
     # 内容不变不重写 (消费者不重编)
-    foreach(gen FieldsGenerated NodesGenerated)
-        configure_file(${DAG_TEMPLATE_ROOT}/${gen}.hpp.in ${DAG_GEN_DIR}/${gen}.hpp @ONLY NEWLINE_STYLE UNIX)
+    foreach(gen FieldsGenerated.inc MetaGenerated.hpp NodesGenerated.inc)
+        configure_file(${DAG_TEMPLATE_ROOT}/${gen}.in ${DAG_GEN_DIR}/${gen} @ONLY NEWLINE_STYLE UNIX)
     endforeach()
 endmacro()
 

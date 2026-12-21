@@ -1,9 +1,11 @@
-// Engine — engine_space / plan_forest; include 因子 CPU 后端头, 依赖受控浮点: CMake MATH_PRECISE 源.
+// Engine — engine_space / plan_forest / check_lift; include 因子 CPU 后端头, 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/Engine.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <deque>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -82,6 +84,80 @@ int plan_forest(base::exec::ForkJoin &ex, const Block &c, const Forest &F, std::
       need[static_cast<size_t>(i)] = 1;
   }
   return good;
+}
+
+void check_lift(Lease &F, const FactorScope &lifted, std::span<const std::string> exprs) {
+  const FeatureTable &lt = *lifted.ft;
+  if (exprs.empty() || lt.lift.P == 1)
+    return;
+  FactorScope orig = lifted;
+  orig.ft = table_of(*lt.feature, lifted.lv);
+  const FeatureTable &ot = *orig.ft;
+  std::deque<factor::expr::Expr> el, eo; // 纯表达式根 (不带方向) 两表各一份
+  Roots rl, ro;
+  for (const std::string &s : exprs) {
+    rl.add_plain(el.emplace_back(lt.reparse(factor::expr::unsigned_of(s))));
+    ro.add_plain(eo.emplace_back(ot.reparse(factor::expr::unsigned_of(s))));
+  }
+  const size_t E = exprs.size();
+  ForestPass<Probes<>> po(orig, rule::Holds::of({ot.y.holds.k[0]}), std::move(ro));
+  Job jo;
+  if (open_job(F, orig, po.need(), jo) != Rc::Ok)
+    return;
+  const size_t n = jo.dm.stat_days(), k = std::min(kLiftCheckDays, n), A = static_cast<size_t>(jo.A());
+  const Days win{n - k, n};
+  const base::Ymd cut = jo.dm.dates[jo.dm.warm + n - k];
+  const int S = ot.seg;
+  struct Plane {
+    std::vector<float> v;
+    std::vector<uint8_t> m;
+  };
+  std::map<base::Ymd, std::vector<Plane>> want; // 原层: 日期 → [式] 当日 [lv 行][A]
+  if (run_job(F, jo, po, [&](const Block &c) {
+                for (size_t e = 0; e < E; ++e) {
+                  const factor::HostPlane *p = po.plane(F, static_cast<int>(e));
+                  if (!p)
+                    continue;
+                  for (int t = c.s.t_lo; t < c.s.t_hi(); ++t) {
+                    const base::Ymd d = jo.dm.dates[c.ck.d0 + static_cast<size_t>(t / S)];
+                    if (d < cut)
+                      continue;
+                    std::vector<Plane> &es = want[d];
+                    es.resize(E);
+                    Plane &w = es[e];
+                    w.v.resize(static_cast<size_t>(S) * A), w.m.resize(static_cast<size_t>(S) * A);
+                    const size_t src = static_cast<size_t>(t) * A, dst = static_cast<size_t>(t % S) * A;
+                    std::copy_n(p->v.data() + src, A, w.v.data() + dst);
+                    std::copy_n(p->m.data() + src, A, w.m.data() + dst);
+                  }
+                } }, win) != Rc::Ok)
+    return;
+  ForestPass<Probes<>> pl(lifted, rule::Holds::of({lt.y.holds.k[0]}), std::move(rl));
+  Job jl;
+  if (open_job(F, lifted, pl.need(), jl) != Rc::Ok)
+    return;
+  assert(jl.dm.rs.axis.ids == jo.dm.rs.axis.ids && jl.dm.stat_dates() == jo.dm.stat_dates() && "提频对拍: 两作用域的资产轴 / 评估期须同");
+  const int G = lt.seg;
+  run_job(
+      F, jl, pl,
+      [&](const Block &c) {
+        for (size_t e = 0; e < E; ++e) {
+          const factor::HostPlane *p = pl.plane(F, static_cast<int>(e));
+          for (int t = c.s.t_lo; t < c.s.t_hi(); ++t) {
+            const int m = t % G;
+            const auto it = want.find(jl.dm.dates[c.ck.d0 + static_cast<size_t>(t / G)]);
+            if (!lt.lift.end(m) || it == want.end() || it->second[e].m.empty())
+              continue;
+            const Plane &w = it->second[e];
+            const size_t g = static_cast<size_t>(t) * A, o = static_cast<size_t>(lt.lift.row(m)) * A;
+            [[maybe_unused]] bool same = p != nullptr; // 原层好的根在提频表上也须好
+            for (size_t a = 0; same && a < A; ++a)
+              same = p->m[g + a] == w.m[o + a] && (!w.m[o + a] || p->v[g + a] == w.v[o + a]);
+            assert(same && "提频对拍: lv 行末的提频值与原层不等");
+          }
+        }
+      },
+      win);
 }
 
 } // namespace alpha::engine

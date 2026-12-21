@@ -8,7 +8,7 @@
 //     进页即载入盘上模型; 与池 / 层无关.
 //   Factors: 因子基 output/alpha/factors/<层>/ × 本池权重 output/alpha/weights/<池>/<层>/ 的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
 //     字段表按层建一次全页共享). 进页只扫描解析; Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
-//     live 档 (层条首位, 另色): 可提频且搜全的层里在当前 Hold 下过线的权重 (File.hpp scan_levels), 各按其层提频到 1 分钟网格逐分钟评 (Table.hpp【提频】);
+//     live 档 (层条首位, 另色): 搜全的层里在当前 Hold 下过线的权重 (File.hpp scan_levels), 各按其层提频到 1 分钟网格逐分钟评 (Table.hpp【提频】);
 //     进页 / 重扫现建, Run 只在内存 (不落盘). 层条的汇总 (没搜全的层标警示色 / live 计数) 由 app::LevelsService 后台读全部层
 //     1. 区右侧两小框编辑因子组合 (output/alpha/portfolios/<name>.json), Market → NAV 画它的曲线.
 //   Inspect: Factors 页点行高光的单因子展示 (分层累计 / 期限结构 / IC 分布 / 资产 K 线). 行信息来自 app::FactorsService; 一级 Row 由自己的
@@ -412,9 +412,9 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
           kit::tip("池 + 因子层 (括号里是 本池权重数 / 因子基数; 因子基各池共享, 权重按池) + 评估期\n"
                    "• 窗长 d 等参数按本层行数计\n"
                    "• 层名黄 = 本池该层有因子没搜全 (有持有期没 Search 结局, 评估期不论; BROKEN / 缺库的同算)\n"
-                   "• live (居首) = 可提频 (min / 15min / day) 且搜全的层里, 在搜出它的持有期下原层统计过线 (mono > %g, buf~ > %g%%) 的权重\n"
+                   "• live (居首) = 搜全的层里, 在搜出它的持有期下原层统计过线 (mono > %g, buf~ > %g%%) 的权重\n"
                    "  (括号里是 各持有期合计的权重数 / 基数; live 页只列当前 Hold 的), 各按其层提频到 1 分钟网格逐分钟评:\n"
-                   "  因子行末与原层同值, 其间本层 K 线 / 量额叶取末一根因子行的滑窗; 现建现算, 不落盘\n"
+                   "  因子行末与原层同值, 其间以该分钟为行末滑动; 现建现算, 不落盘\n"
                    "• 评估期 = 所用特征库落盘日交集的最近 N 年 (Run / Search / Inspect 同一段; Market 组合恒用全期),\n"
                    "  其前另装 10%% 预热日只给回看, 不计统计;\n"
                    "  表里按别的年数算的统计照常可用, 只在 period 列标红, 重跑才换成本段的;\n"
@@ -481,7 +481,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       // 自动起算两页都看: Factors 页点行高光即起算, 不等切到 Inspect (左栏 Inspect 状态同步走)
       if (!ask)
         ask = alpha::gui::auto_inspect(is, view, state->inspect_state, ctx);
-      // live 档的行在其层的提频表上评 (Table.hpp【提频】; 行恒在可提频的层)
+      // live 档的行在其层的提频表上评 (Table.hpp【提频】)
       if (app::InspectRequest req; ask && app::make_inspect_req(data, ctx.live() ? engine::lift_of(data.feature, ask->row.lv) : ft, state->pool, state->years, *ask, state->engine->gpu(), req))
         is.request(req);
       break;

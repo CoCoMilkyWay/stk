@@ -1,5 +1,5 @@
 // Engine — 因子评估引擎 (Run / Search / Inspect / Portfolio / Agent 观察共用; 作业层 open_job ⇄ run_job 在 Load, 篮子消费者在 Ledger):
-//   森林 Forest: 去重算子 DAG (step = 字段表的, 提频即相位交错评) + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat);
+//   森林 Forest: 去重算子 DAG (lift = 字段表的, 提频即在相位平面上评) + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat);
 //     根集 Roots 按条目登记 (一次 add 一个条目; 因子根按 规范串 × 口径 去重, 纯表达式根随后) 后种成森林批 (每张 ≤ kBatch 个因子根, 纯表达式根在末张之末).
 //   双后端同构 Backend<Cpu | Gpu> (挂在进程唯一 Store::exec 上跨文件 / 跨趟常驻复用, 内存与显存纳入 Store 统一预算):
 //     work(d) ⇄ dev(d, H) (每格宿主工作区 ⇄ 显存字节) / kBatch / kRanks
@@ -59,7 +59,7 @@ inline Forest plant_forest(const FeatureTable &ft, std::span<const Root> rs, std
   for (const factor::expr::Expr *e : plain)
     es.push_back(e);
   Forest o{factor::build_forest(es, !plain.empty()), {}, {rs.begin(), rs.end()}, {}, {}};
-  o.d.step = ft.step;
+  o.d.lift = ft.lift;
   o.leaves = ft.x.ids(o.d.features);
   o.at.resize(o.d.nodes.size());
   for (size_t k = 0; k < o.r.size(); ++k) {
@@ -198,7 +198,7 @@ public:
 
   explicit Backend(base::exec::ForkJoin &ex) : BackendBase(ex) {}
 
-  static double work(const factor::Dag &d) { return kPlaneBytes * d.n_slots + 3.0; }
+  static double work(const factor::Dag &d) { return kPlaneBytes * factor::eval::cpu::planes(d) + 3.0; }
   static double dev(const factor::Dag &, int) { return 0.0; }
 
   void bind(const Block &c) { c_ = &c; }
@@ -230,7 +230,11 @@ public:
       return visit(i, ms) && !cancel.load(std::memory_order_relaxed);
     });
   }
-  const factor::HostPlane *plane(int i) const { return factor::eval::cpu::plane_at(*d_, in_, hp_, i); }
+  // 节点 i 在块 (网格) 上的平面 (非等长提频按需散回)
+  const factor::HostPlane *plane(int i) {
+    const Span &sh = c_->s;
+    return factor::eval::cpu::grid_at(ex_, *d_, in_, hp_, i, sh.T, sh.A, sh.g.S);
+  }
 
 private:
   factor::stat::cpu::Workspace *work() {
@@ -588,6 +592,17 @@ auto with_backend(Lease &F, bool gpu, Fn &&fn) {
 }
 inline const char *backend_name(bool gpu) { return gpu ? Backend<Gpu>::kName : Backend<Cpu>::kName; }
 inline int batch_of(bool gpu) { return gpu ? Backend<Gpu>::kBatch : Backend<Cpu>::kBatch; }
+// 根集 rs 在字段表 ft 上只能 CPU 评: 相位平面不同网格形 (非等长层提频) / 提频表上有 ROLL × ALL (按相位拆调用) — GPU 会话形状 = 网格 (eval/Gpu.hpp)
+inline bool cpu_only(const FeatureTable &ft, const Roots &rs) {
+  if (ft.lift.P == 1)
+    return false;
+  if (!ft.lift.flat())
+    return true;
+  const auto split = [](const factor::expr::Expr &e) {
+    return std::ranges::any_of(e.nodes, [](const factor::expr::Node &n) { return n.op >= 0 && factor::expr::kOps[n.op].t == factor::T::ROLL && factor::expr::kOps[n.op].a != factor::A::SELF; });
+  };
+  return std::ranges::any_of(rs.r, [&](const Root &x) { return split(*x.e); }) || std::ranges::any_of(rs.plain, [&](const factor::expr::Expr *e) { return split(*e); });
+}
 
 // ---- 森林消费者 ForestPass (⇄ BasketPass) ----
 // 值域核: dead [d.roots] 进出 (已坏的根不再核, 新坏的填因); need [节点] = 好根子树; → 好根数
@@ -633,7 +648,7 @@ struct NoSet {
 
 // 森林的块消费者 + 森林作业的全部状态 (⇄ BasketPass; 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j), run_job 驱动):
 //   构造: 作用域 sc + 持有期 hd + 非空根集 rs (条目: 因子根 ⇄ 纯表达式根) + 探针设参 set (每个因子根的探针组一份, 评前设参数字段) → 种森林批 + 定后端
-//     (要格的探针组 / 有纯表达式根 → CPU, 否则按作用域). 作业可按别的需求先开, 本消费者直接跑: Search 的候选 (模板的 need) / 择时第二趟 (第一趟的).
+//     (要格的探针组 / 有纯表达式根 / cpu_only → CPU, 否则按作用域). 作业可按别的需求先开, 本消费者直接跑: Search 的候选 (模板的 need) / 择时第二趟 (第一趟的).
 //   结局一律按条目 e (Roots::add 的返回): why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取).
 //   森林批 = 根号相接的若干张森林, 因子根依次对上探针组; 纯表达式根只在末张之末. 块 = 按后端 bind → 森林批逐张 eval_block; 因子根全坏 = Broken
 template <class Ps>
@@ -641,7 +656,8 @@ class ForestPass {
 public:
   template <class Set = NoSet>
   ForestPass(const FactorScope &sc, const rule::Holds &hd, Roots rs, Set &&set = {})
-      : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty()), fs_(roots_.plant(*sc.ft, batch_of(gpu_))), ps_(roots_.r.size()) {
+      : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty() && !cpu_only(*sc.ft, roots_)), fs_(roots_.plant(*sc.ft, batch_of(gpu_))),
+        ps_(roots_.r.size()) {
     assert(hd_.n > 0 && !fs_.empty() && "森林须有根");
     for (Ps &p : ps_)
       set(p);
@@ -747,5 +763,10 @@ private:
   std::vector<double> ms_;        // [因子根] 子树算子 wall (各块累加)
   StatScope scope_;
 };
+
+// 提频对拍 (Table.hpp【提频】的低线): 式 exprs (因子层写法) 在提频作用域 lifted 上评的根 ≡ 同池同年数原层的根, 在每个 lv 行末逐位相同 (掩码 + 有效值);
+//   两边都是纯表达式根 (恒 CPU), 只比评估期末 kLiftCheckDays 个统计日, 不等即断言; 评估域不成 (库未建 …) = 无可对
+inline constexpr size_t kLiftCheckDays = 3;
+void check_lift(Lease &F, const FactorScope &lifted, std::span<const std::string> exprs);
 
 } // namespace alpha::engine

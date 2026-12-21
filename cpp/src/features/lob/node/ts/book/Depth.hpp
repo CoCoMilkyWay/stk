@@ -86,7 +86,7 @@ private:
   const Port &lim_up_, &lim_dn_; // Fund 日频口: 当日涨 / 跌停价 (元)
 };
 
-// ---- 节点实例 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Depth(N) N(Depth, (Depth<data::orders::kLobDepth>), (tick_data, Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), onDepth)
 
 } // namespace features::node

@@ -1,6 +1,10 @@
 // PriceLib — 篮子类 —— 篮子表一变的重合 refold / 补段合成 fold
 #include "market/quote/lib/price_lib/Common.hpp"
 
+#include "features/pool/Basket.hpp"
+#include "features/pool/Select.hpp"
+#include "market/quote/lib/BasketRow.hpp"
+
 namespace market::quote {
 
 namespace {

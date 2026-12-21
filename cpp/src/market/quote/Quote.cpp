@@ -2,7 +2,7 @@
 
 #include "data/api/Sina.hpp"
 #include "features/pool/Select.hpp" // pool::next_day
-#include "market/quote/Foreign.hpp" // IWYU pragma: keep (ForeignClocks / ForeignView: 外盘本键的两件)
+#include "market/quote/Foreign.hpp" // ForeignClocks / ForeignView: 外盘本键的两件
 
 #include <algorithm>
 #include <cassert>
@@ -153,8 +153,11 @@ Source Frame::of(Ref r) const {
   }
   if (r.is(kAccount))
     o.past.account = view ? view->extra.account : nullptr, o.now.account = live ? live->extra.account : nullptr;
-  if (r.is(kForeign))
-    o.past.foreign = view && view->extra.foreign ? view->extra.foreign->s[r.key] : nullptr, o.now.foreign = live && live->extra.foreign ? live->extra.foreign->now(r.key) : nullptr;
+  if (r.is(kForeign)) {
+    const ForeignClocks *clocks = view ? view->extra.foreign.get() : nullptr;
+    const ForeignView *raw = live ? live->extra.foreign.get() : nullptr;
+    o.past.foreign = clocks ? clocks->s[r.key] : nullptr, o.now.foreign = raw ? raw->now(r.key) : nullptr;
+  }
   o.joined = o.today && (o.daily.empty() || o.today->prev == through);
   return o;
 }

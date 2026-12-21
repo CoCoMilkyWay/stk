@@ -36,6 +36,7 @@
 #include <type_traits>
 
 #include "factor/Contract.hpp"
+#include "factor/OpTable.hpp"
 
 namespace factor::ts::cpu {
 
@@ -1485,5 +1486,8 @@ using TsResidRoll = RollPair<detail::Pair::Resid>;
 #undef CP_STATELESS
 #undef CP_SCRATCH
 #undef CP_RUN
+
+// 本后端的算子类型表 (OpTable.hpp: 下标 = 全局 idx, ALL / GROUP 行 = void)
+using Ops = OP_TS_TYPES;
 
 } // namespace factor::ts::cpu

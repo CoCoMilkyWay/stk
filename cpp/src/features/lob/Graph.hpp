@@ -1,8 +1,8 @@
 #pragma once
 
-#include "features/core/Graph.hpp"         // core::Node + TIER_DAG (两档共用)
-#include "features/lob/NodesGenerated.hpp" // IWYU pragma: keep
-#include "features/lob/book/Order.hpp"     // book::TickData
+#include "features/core/Graph.hpp" // core::Node + TIER_DAG (两档共用)
+#include "features/lob/NodesGenerated.inc"
+#include "features/lob/book/Order.hpp" // book::TickData
 
 // ============================================================================
 // Lob 档 DAG (namespace lob; 与 bar/Graph.hpp 对仗, 一个 TU 只许 include 其一). 公共体见 core/Graph.hpp TIER_DAG.

@@ -2,7 +2,7 @@
 
 // 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合 / 空图占位):
 //   一个持有期的分层 / LS 日收益 (Table.hpp kNavExcess 线序) → derive_layers (前缀对数和 + 夏普 / 年换手) → roll_layers (按窗口折年)
-//   → plot_layers (1×2 子图共 y 轴: 左 3/4 时序 + 可拖光标, 右 1/4 光标日截面柱); 各图细框, 刻度在图外小一号 (kit/chart/Chart.hpp ThinPlot)
+//   → plot_layers (1×3 子图共 y 轴: 左 时序 + 可拖光标, 中 光标日截面柱, 右 光标日窗口内日收益分布); 各图细框, 刻度在图外小一号 (kit/chart/Chart.hpp ThinPlot)
 
 #include "alpha/engine/Table.hpp"
 #include "base/Date.hpp"
@@ -42,10 +42,20 @@ bool plot_changed(const char *title, ImGuiID key);
 void fit_on_change(const char *title, ImGuiID key, std::initializer_list<ImAxis> axes);
 void empty_plot(const char *title, const ImVec2 &size, const char *hint);
 
+// 一条分层线在一个窗口内的日收益分布 (%): 分位 (P1 P5 P25 P50 P75 P95 P99) + 极值 + 矩; n = 0 → 窗内无日
+inline constexpr int kBoxQn = 7;
+struct LayerBox {
+  int n = 0;
+  float q[kBoxQn] = {};
+  float lo = 0.f, hi = 0.f;                           // 窗内最低 / 最高
+  float mean = 0.f, sd = 0.f, skew = 0.f, kurt = 0.f; // 总体矩; kurt = 超额峰度
+};
+
 struct LayerDerived {
   int days = 0;
   std::vector<base::Ymd> dates;                       // [days]
   std::vector<float> x_day;                           // [days + 1] 0..days (日末)
+  std::vector<float> lay_ret[kLayerLines];            // [days] 日收益 (分布的样本)
   std::vector<double> lay_cum[kLayerLines];           // [days + 1] 前 c 日 Σ ln(1 + 日收益) (爆仓日起 NaN)
   std::vector<double> ls_cum[kLsLines];               // 同上
   int win = 0;                                        // lay_ann / ls_ann 现按的窗口 (交易日); 0 = 未铺
@@ -55,10 +65,12 @@ struct LayerDerived {
   float ls_turn[kLsLines] = {};                       // 年换手 (倍)
   float lay_lo[kLsLines] = {}, lay_hi[kLsLines] = {}; // 各簇 (按 win) 的 min / max (含 0)
   float ls_lo[kLsLines] = {}, ls_hi[kLsLines] = {};
+  int box_day = -1, box_win = 0; // box 现按的光标日 / 窗口; −1 = 未算
+  LayerBox box[kLayerLines];     // 光标日窗口 [max(0, 光标 − win), 光标) 内的日收益分布 (与截面柱同一区间)
 };
 // lay[i] / ls[i] = [dates.size()] 日收益 (已按权重方向), turn[i] = LS 线 i 的年换手
 void derive_layers(LayerDerived &d, std::vector<base::Ymd> dates, const float *const *lay, const float *const *ls, const float *turn);
-void roll_layers(LayerDerived &d, int win); // win ∈ [1, days]; 变了才重铺
-void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &size);
+void roll_layers(LayerDerived &d, int win);                                            // win ∈ [1, days]; 变了才重铺
+void plot_layers(LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &size); // 光标日 / 窗口变了才重算 box
 
 } // namespace alpha::gui::layers

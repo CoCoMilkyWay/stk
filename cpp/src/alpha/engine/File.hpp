@@ -148,7 +148,7 @@ void prune_factor_dir(const FactorDir &dir);
 
 // ---- 层汇总 (Alpha 页顶层条) ⇄ live 档 (Table.hpp【提频】); 每次现读, 不落盘 ----
 // 搜全 = 本池该层每个因子基都在本层全部标签档上有 Search 结局 (搜过无权重也算, 评估期不论; BROKEN / 缺库搜不了 = 没搜全): 没搜全的层在层条标警示色
-// live 档的行 = 可提频且搜全的层里过线的权重 (与各层共用的过滤条件无关): 在其搜出的持有期 h (须在网格层标签里) 下, 原层统计 (择时口径取 peak, 同因子表)
+// live 档的行 = 搜全的层里过线的权重 (与各层共用的过滤条件无关): 在其搜出的持有期 h (须在网格层标签里) 下, 原层统计 (择时口径取 peak, 同因子表)
 //   mono > kLiveMono 且 调仓缓冲本最优净多头 (Config 费率 × 成本口径段, 同因子表 buf~) > kLiveBuf; live 页只出 h = 当前 Hold 的行
 inline constexpr double kLiveMono = 0.9, kLiveBuf = 0.10;
 struct LevelScan {

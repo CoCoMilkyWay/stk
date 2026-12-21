@@ -30,7 +30,6 @@
 #pragma once
 
 #include "base/Date.hpp"
-#include "features/fund/Row.hpp" // IWYU pragma: export
 
 #include <cassert>
 #include <cstddef>

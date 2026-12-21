@@ -1,12 +1,12 @@
 // LiveFactor — 实盘因子 (Live → Board 各因子缓冲本的来源): 一池所选组合在今日盘中的打分与各权重的调仓名单; 回测因子引擎的同一份件, 只差源与调度
 //   一池一份 LivePool, 池的 Bar 库由日内特征库 intraday::Bar (features/intraday/Bar.hpp) 逐分钟推进; 所选组合在该池的条目全部登记进来:
 //     条目 = resolve_portfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
-//     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
-//     平面 = 尾窗 W 日 (库日期轴 + 临时整日的末 W 日) + 今日已收行 拼成 [W · seg + 已收][A] (算子因果: 只走到末收行, 今日未收的行不占算力);
-//       W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行)
-//     装载 = Load 的日核 leaf_day / gate_day × 视图函数 PlanAt::of: 尾窗日 = 盘上 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 intraday::Bar (建时一次) /
-//       今日 = 内存 intraday::Bar (逐拍只装新收的行; 重放即整日重装)
-//     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根本层末收行 (level_closed − 1) → 已定向 r16
+//     各层一律在其提频表上逐分钟评 (Table.hpp【提频】, 与 live 档同一份): 森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 → plant_forest; CPU walk 到根即评
+//     平面 = 尾窗 W 日 (库日期轴 + 临时整日的末 W 日) + 今日整日 拼成 [(W + 1) · seg][A] (网格 L_1min; 今日未收的行无效, 算子因果, 秩只取末收行);
+//       W = ⌈回看 / seg⌉ (提频表 look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行; 提频窗跨日)
+//     装载 = Load 的读列 leaf_cols / 读计划 plan_of / 日核 leaf_day · gate_day / 提频合成 lift_leaves × 视图函数 PlanAt::of (回测块同一份):
+//       尾窗日 = 盘上 disk_day ⇄ 临时整日 = 内存 intraday::Bar (建时一次) / 今日 = 内存 intraday::Bar (逐拍只装新收的行并合成其提频叶; 重放即整日重装)
+//     门控因果 (gate_day) ⇒ 平面每行逐位同回测; 秩 = Stat rank_x_row: 各根今日末收行 → 已定向 r16
 //   池根秩 eval ⇄ 组合打分 score 两拍: 根秩 = 池级 (各根末收行的秩 + 可成交码 + 池内有缺口的只数); 打分 = 组合级 (有秩的腿之 r16 / kRankMax 均值 = 等权分 → rank_row 池内秩;
 //     实盘独有的合成, 回测各权重分账)
 //   调仓名单 live_book = 一个权重 (因子, 各自的缓冲本) 的回测调仓缓冲单行核 buf_row (持仓率 M × 缓冲率 N, 满仓 K 只, 留仓优先, 封板不动):
@@ -34,7 +34,7 @@ namespace alpha::engine {
 
 // 一池此刻的根秩 (不可变发布)
 struct LiveRanks {
-  size_t rows = 0;                        // 已推进的 L_1min 行 (各层末收行 = level_closed(层, rows) − 1; −1 = 前一交易日末行)
+  size_t rows = 0;                        // 已推进的 L_1min 行 (各层提频到网格: 末收行 = rows − 1; −1 = 前一交易日末行)
   uint64_t replays = 0;                   // 日内特征库有重放的拍数
   size_t holes = 0;                       // 池内当日有缺口的只 (快照没盯住、分钟 K 未补到: 缺的根当无成交算, 补到即重放)
   std::vector<uint32_t> ids;              // [A] 全局 id (池 Bar 库轴, 升序)
@@ -65,11 +65,11 @@ struct LiveScore {
 // 组合 es 整组合不可实时的原因 (空 / 跨池 / 池不在池表); 可 → 空
 std::string live_why(const std::vector<engine::PortfolioEntry> &es);
 
-// 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval (池根秩) → 各组合 score (打分)
+// 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗 (并合成其提频叶), 之后每拍 eval (池根秩) → 各组合 score (打分)
 class LivePool {
 public:
   // items = 本池所选组合的条目之并 (升序去重; 同条目同根); bar = 该池的日内特征库 (活过本对象)
-  LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<engine::PortfolioItem> items);
+  LivePool(base::exec::ForkJoin &ex, const features::Feature &feature, const features::intraday::Bar &bar, std::vector<engine::PortfolioItem> items);
   ~LivePool();
   LivePool(const LivePool &) = delete;
   LivePool &operator=(const LivePool &) = delete;

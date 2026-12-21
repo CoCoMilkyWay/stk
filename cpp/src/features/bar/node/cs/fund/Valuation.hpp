@@ -5,7 +5,7 @@
 //   命名: <TS 源列去 p→倒数口径>_<期>_cs; 粗层列带 _30min / _day 后缀 (同 TS 源列); 方法见 method/Cs.hpp
 #pragma once
 
-// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define CS_VAL_ROWS(X, CAT1, sfx, en, cn, LVL)                                                                                                                                                                                                                \
   X(ep_ttm_cs##sfx, CAT1, AUTO, "Neutral EP TTM" en, "中性EP" cn, "pct_rank(z(neutralize(winsor_q(1/pe_ttm))))", R"(\mathrm{pctl}(z(\mathrm{neu}(1/\mathrm{pe}))))", CS(bar, LVL, pe_ttm##sfx, Reciprocal, NeutralRank))                                      \
   X(bp_mrq_cs##sfx, CAT1, AUTO, "Neutral BP MRQ" en, "中性BP" cn, "pct_rank(z(neutralize(winsor_q(1/pb_mrq))))", R"(\mathrm{pctl}(z(\mathrm{neu}(1/\mathrm{pb}))))", CS(bar, LVL, pb_mrq##sfx, Reciprocal, NeutralRank))                                      \

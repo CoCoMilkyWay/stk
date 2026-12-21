@@ -3,6 +3,7 @@
 #include "agent/app/rig/Feed.hpp"
 #include "agent/app/session/Prompt.hpp"
 #include "agent/app/tools/All.hpp"
+#include "agent/app/tools/ask_human/AskHuman.hpp"
 
 #include "disk/Disk.hpp"
 

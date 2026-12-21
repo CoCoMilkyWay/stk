@@ -1,5 +1,6 @@
 #include "features/app/analysis/Distribution.hpp"
 #include "base/log/Profiler.hpp"
+#include "features/schema/Integrity.hpp"
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
 

@@ -1,5 +1,7 @@
 #include "live/broker/Broker.hpp"
 #include "base/thread/Detach.hpp"
+#include "live/broker/Base.hpp"
+#include "live/broker/Trace.hpp"
 
 #include <algorithm>
 #include <cassert>

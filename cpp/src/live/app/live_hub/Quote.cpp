@@ -1,6 +1,11 @@
 // LiveHub — 行情 —— 要的码 / 成交价 / 试算价表 / 换上
 #include "live/app/live_hub/Common.hpp"
 
+#include "live/app/QuoteFeed.hpp"
+#include "live/broker/Base.hpp"
+
+#include <unordered_set>
+
 namespace live::app::detail {
 
 // ---- 行情 ----

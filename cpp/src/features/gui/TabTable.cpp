@@ -3,6 +3,7 @@
 #include "disk/Json.hpp"           // sig4
 #include "features/gui/Common.hpp" // 作用域条 / 账目着色
 #include "features/schema/Feature.hpp"
+#include "features/schema/Integrity.hpp"
 #include "features/store/Lib.hpp"
 #include "kit/chart/Sparkline.hpp" // 迷你图 (分布 / 日内频谱 列)
 #include "kit/table/Sheet.hpp"     // SheetKey / sheet_order: 表头排序

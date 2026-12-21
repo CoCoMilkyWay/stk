@@ -194,7 +194,7 @@ private:
   float path_len_ = 0.0f;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Realized(N) N(Realized, (Realized), (tick_data, minute_data, TakerRet.out()), onTaker, onMinute)
 
 // 一个 Δ 网格的 11 行 (d = 网格 token, dd = 网格秒数字面)

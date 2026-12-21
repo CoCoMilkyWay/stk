@@ -94,6 +94,9 @@
 //   流式 TS struct::kT 与本表 T 窗列不符 → op_check static_assert 错 (A 域/核类是纯语义列, 无实现侧载荷).
 #pragma once
 
+#include <tuple>
+#include <type_traits>
+
 // ---- 0 元 × SELF (2) ----
 #define OP_TS0(X)                                                                                                                                      \
   X(TsConst, "时常数", 0, POINT, SELF, MAP, ANY, OP_IN0(), REAL, R"tex(k)tex", "常数序列 (k 只许写死); 造常数分支 / 常数项, 如 1 + x、x > 1、±1 分支") \
@@ -201,6 +204,31 @@
   X(CsLinRankRoll, "截滚线性序回归", factor::kNary, ROLL, ALL, MOMENT, GT0, OP_INN(REAL), REAL, R"tex(\Sigma_i\,w_i\,\tilde x_{i,a},\; w = (G + k\,(\mathrm{tr}\,G / N)\,I)^{-1}\,\Sigma_{L_t}\tilde X^{\top}\tilde r,\; G = \Sigma_{L_t}\tilde X^{\top}\tilde X,\; \tilde x = \mathrm{pct}(x) - 1/2)tex", "N 个特征的截面秩对 h 持有期收益截面秩的滚动岭回归拟合值; 多特征线性合成因子, 外套 CsRank 作根") \
   X(CsLinRankFix, "截固线性序加权", factor::kNary, POINT, ALL, ORDER, NONE, OP_INN(REAL), REAL, R"tex(\Sigma_i\,w_i\,\tilde x_{i,a},\; \tilde x = \mathrm{pct}(x) - 1/2)tex", "N 个特征截面秩的定权线性合成; 模板里留裸 w 交 Search 按分层表现搜 (直接或只经保比算子 (TsMul / TsDiv / TsNeg / CsZ / CsNormRank / TsZRoll / TsSumRoll / TsMeanRoll / TsWmaRoll / TsMeanEma / TsDelayRoll / TsDeltaRoll) 接到根的输入, 或接进 CsLinRankRoll / 裸 w 的 CsLinRankFix 时首元权定为 1, 只搜其余各元相对它的权), 外套 CsRank 作根")
 
-// ---- 拼装: OP_ALL 展开序 = 全局 idx 序;
-//      需要按 A 域分派时用 X_##域 token 粘贴 (见 op_check / OperatorsService) ----
+// ---- 拼装: OP_ALL 展开序 = 全局 idx 序 ----
 #define OP_ALL(X) OP_TS0(X) OP_TS1(X) OP_CS1(X) OP_TS2(X) OP_CS2(X) OP_TS3(X) OP_CS3(X) OP_TSN(X) OP_CSN(X)
+
+// ---- 各后端的算子类型表 (下标 = 全局 idx): 后端头末尾在本后端命名空间里 using Ops = OP_TS_TYPES / OP_CS_TYPES (名 = 本后端同名 struct, 本域外的行 = void;
+//      缺同名 struct → 编译错); 分派表 / 对拍按下标取 op_at (SELF → ts, ALL / GROUP → cs) ----
+namespace factor {
+struct OpEnd {}; // 表尾 (收宏展开的逗号)
+template <class... Op>
+struct OpList {
+  static constexpr int size = sizeof...(Op) - 1; // 算子数 (不计表尾)
+  template <int K>
+  using at = std::tuple_element_t<K, std::tuple<Op...>>;
+};
+template <class TsOps, int K>
+inline constexpr bool op_cs = std::is_void_v<typename TsOps::template at<K>>; // 下标 K 的算子在 cs 后端
+template <class TsOps, class CsOps, int K>
+using op_at = std::conditional_t<op_cs<TsOps, K>, typename CsOps::template at<K>, typename TsOps::template at<K>>;
+} // namespace factor
+#define OP_TYPE_TS_SELF(Name) Name,
+#define OP_TYPE_TS_ALL(Name) void,
+#define OP_TYPE_TS_GROUP OP_TYPE_TS_ALL
+#define OP_TYPE_CS_SELF(Name) void,
+#define OP_TYPE_CS_ALL(Name) Name,
+#define OP_TYPE_CS_GROUP OP_TYPE_CS_ALL
+#define OP_TYPE_TS(Name, c_name, ar, t, a, kern, kdom, in, out, op, note) OP_TYPE_TS_##a(Name)
+#define OP_TYPE_CS(Name, c_name, ar, t, a, kern, kdom, in, out, op, note) OP_TYPE_CS_##a(Name)
+#define OP_TS_TYPES ::factor::OpList<OP_ALL(OP_TYPE_TS)::factor::OpEnd>
+#define OP_CS_TYPES ::factor::OpList<OP_ALL(OP_TYPE_CS)::factor::OpEnd>

@@ -4,6 +4,7 @@
 
 #include "base/thread/Progress.hpp"
 #include "features/app/analysis/Analysis.hpp"
+#include "features/schema/Integrity.hpp"
 #include "features/schema/Levels.hpp" // ColRef
 
 #include <array>

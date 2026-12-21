@@ -4,7 +4,7 @@
 //   命名: <TS 源列>_cs; 方法见 method/Cs.hpp
 #pragma once
 
-// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define FIELDS_L_1day_CsFund(X, CAT1)                                                                                                                                                                                                    \
   X(dy_ttm_cs, CAT1, AUTO, "Neutral DY TTM", "中性DY", "pct_rank(z(neutralize(winsor_q(dy_ttm))))", R"(\mathrm{pctl}(z(\mathrm{neu}(\mathrm{dy}))))", CS(bar, L_1day, dy_ttm, None, NeutralRank))                                        \
   X(cf_ocf_ttm_chg_cs, CAT1, AUTO, "CFO Change Factor", "现金流改善因子", "pct_rank(z(winsor_mad(cf_ocf_ttm_chg)))(无中性化)", R"(\mathrm{pctl}(z(\mathrm{w}(\Delta\mathrm{cfo}))))", CS(bar, L_1day, cf_ocf_ttm_chg, None, WinsorRank)) \

@@ -49,7 +49,7 @@ private:
   const Port &close_; // 本层 Kline close (同域, 拓扑序在前, 即本行值)
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Trade(N) N(Trade, (Trade), (minute_data), onMinute)
 #define NODE_Trade5min(N) N(Trade5min, (TradeT<BinData>), (min5_data), on5Min)
 #define NODE_Trade15min(N) N(Trade15min, (TradeT<BinData>), (min15_data), on15Min)

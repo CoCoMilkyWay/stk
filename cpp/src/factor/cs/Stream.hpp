@@ -13,6 +13,7 @@
 #pragma once
 
 #include "factor/Contract.hpp"
+#include "factor/OpTable.hpp"
 #include "rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
 
 #include <algorithm>
@@ -504,5 +505,8 @@ private:
 
 #undef CS_ROW
 #undef CS_SIG
+
+// 本后端的算子类型表 (OpTable.hpp: 下标 = 全局 idx, SELF 行 = void)
+using Ops = OP_CS_TYPES;
 
 } // namespace factor::cs::stream

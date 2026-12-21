@@ -175,7 +175,7 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
     items.erase(std::ranges::unique(items).begin(), items.end());
     if (!p->factors || items != p->factors->items()) {
       build_.store(true, std::memory_order_relaxed);
-      p->factors = std::make_unique<alpha::engine::LivePool>(*req.feature, *p->bar, std::move(items));
+      p->factors = std::make_unique<alpha::engine::LivePool>(ex_, *req.feature, *p->bar, std::move(items));
     }
     const size_t holes = feed(*p, live);
     ranks[p] = p->factors->eval(ex_, holes);

@@ -4,6 +4,7 @@
 #include "data/asset/Asset.hpp"
 #include "features/gui/Common.hpp"
 #include "features/schema/Feature.hpp"
+#include "features/schema/Integrity.hpp"
 #include "state/SharedData.hpp"
 
 #include "imgui.h"

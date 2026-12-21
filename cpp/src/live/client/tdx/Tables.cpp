@@ -1,6 +1,7 @@
 #include "live/client/tdx/Tables.hpp"
 
 #include "base/Date.hpp"
+#include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
 
 #include <algorithm>

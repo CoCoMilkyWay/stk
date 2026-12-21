@@ -113,7 +113,7 @@ private:
   base::Ring<float, kDayWinMax> hi_, lo_, cl_; // 近 250 日后复权高 / 低 / 收 (无成交 = NaN)
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_LongWin(N) N(LongWin, (LongWin), (day_data, AdjDay.out(AdjDay.high), AdjDay.out(AdjDay.low), AdjDay.out(AdjDay.close)), onClose)
 
 #define LONGWIN_ROWS(X, CAT1, D)                                                                                                                                                                                                                                 \

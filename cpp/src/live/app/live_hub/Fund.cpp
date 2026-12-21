@@ -1,6 +1,8 @@
 // LiveHub — 资金 —— 重建 / 落盘 / 对账 / 份额与池现金 / 策略增删 / 归属 / 锁仓
 #include "live/app/live_hub/Common.hpp"
 
+#include "disk/Json.hpp"
+
 namespace live::app {
 
 using namespace detail;

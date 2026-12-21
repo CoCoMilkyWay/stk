@@ -1,6 +1,12 @@
 // Alpha → Inspect 页: 右上 —— 资产轴 + 选中资产的分钟 K 线
 #include "alpha/gui/inspect/Common.hpp"
 
+#include "kit/Theme.hpp"
+#include "kit/chart/Chart.hpp"
+#include "kit/chart/DayAxis.hpp"
+#include "kit/chart/Palette.hpp"
+#include "kit/widget/Tip.hpp"
+
 namespace alpha::gui::detail {
 
 // ============================================================================

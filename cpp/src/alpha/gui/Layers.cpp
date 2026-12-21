@@ -4,6 +4,7 @@
 #include "factor/stat/Contract.hpp"
 #include "implot_internal.h" // GImPlot (按 ID 查上帧 item 的显隐)
 #include "kit/widget/Tip.hpp"
+#include "math/Stat.hpp"
 #include "rule/Annual.hpp"
 
 #include <algorithm>
@@ -11,8 +12,10 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace alpha::gui::layers {
 
@@ -52,22 +55,16 @@ LayerRange layer_range(const LayerDerived &d, const bool *show) {
   return {lo - margin, hi + margin};
 }
 
-// 右 1/4: 光标日截面 = 各分层线在光标日的值 (与左图同一量) 的横柱, 在共享 y 范围里均匀排 (G1 下 … G20 上); 柱色按组号, 柱长非单调即分层破绽.
-// 开着的尾部级 (show[1 + j]) 两端各加一柱: 底端排 G1 之下, 顶端排 G20 之上, 越极端越靠外; hover[i] = 左图图例项 i hover → 该项的柱描白边.
-// 须在 plot_layers 的子图内调 (y 由 LinkRows 跟左图)
-void plot_section(const LayerDerived &d, const LayerRange &year, const bool *show, const bool *hover, int cursor_day) {
-  if (!ImPlot::BeginPlot("##section", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
-    return;
-  ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks | ImPlotAxisFlags_NoGridLines,
-                    ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks);
-  struct Slot {
-    int line; // lay_ann 下标
-    ImVec4 col;
-    float w; // 柱宽系数
-    bool hl;
-    char tag[24];
-  };
-  Slot s[kLayerLines];
+// 截面柱 / 分布两栏的槽位 (同一份, 两栏逐槽对齐): 20 组在共享 y 范围里均匀排 (G1 下 … G20 上);
+// 开着的尾部级 (show[1 + j]) 两端各加一槽: 底端排 G1 之下, 顶端排 G20 之上, 越极端越靠外; hover[i] = 左图图例项 i hover → 该项的槽描白边
+struct Slot {
+  int line; // 分层线下标 (lay_ann / box)
+  ImVec4 col;
+  float w; // 柱宽系数
+  bool hl;
+  char tag[24];
+};
+int section_slots(const bool *show, const bool *hover, Slot *s) {
   int ns = 0;
   const auto tail = [&](int e, int j) {
     Slot &t = s[ns++];
@@ -85,6 +82,18 @@ void plot_section(const LayerDerived &d, const LayerRange &year, const bool *sho
   for (int j = 0; j < kTails; ++j)
     if (show[1 + j])
       tail(kTop, j);
+  return ns;
+}
+
+constexpr ImPlotAxisFlags kSlotAxis = ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks; // 两栏的轴: 无刻度 (读数看悬停)
+
+// 中栏: 光标日截面 = 各分层线在光标日的值 (与左图同一量) 的横柱; 柱色按组号, 柱长非单调即分层破绽. 须在 plot_layers 的子图内调 (y 由 LinkRows 跟左图)
+void plot_section(const LayerDerived &d, const LayerRange &year, const bool *show, const bool *hover, int cursor_day) {
+  if (!ImPlot::BeginPlot("##section", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
+    return;
+  ImPlot::SetupAxes(nullptr, nullptr, kSlotAxis | ImPlotAxisFlags_NoGridLines, kSlotAxis);
+  Slot s[kLayerLines];
+  const int ns = section_slots(show, hover, s);
   float v[kLayerLines], v_lo = 0.f, v_hi = 0.f; // 含 0 (柱从 0 起)
   for (int i = 0; i < ns; ++i) {
     v[i] = d.lay_ann[s[i].line][static_cast<size_t>(cursor_day)];
@@ -113,6 +122,110 @@ void plot_section(const LayerDerived &d, const LayerRange &year, const bool *sho
       kit::tip("%s  爆仓 (光标日前某日收益 ≤ −100%%)", s[i].tag);
     else
       kit::tip("%s  %+.3f  (光标日前 %d 日对数累计, 按 %d 日折年, %%)", s[i].tag, v[i], d.win, d.win);
+  }
+  ImPlot::EndPlot();
+}
+
+constexpr double kBoxQs[kBoxQn] = {0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99};
+
+// 各分层线在光标日窗口 [max(0, c − win), c) 内的日收益分布 (%; 与截面柱同一区间, 窗口拉满 + 光标在末日 = 全段)
+void box_layers(LayerDerived &d, int cursor_day) {
+  if (d.box_day == cursor_day && d.box_win == d.win)
+    return;
+  d.box_day = cursor_day, d.box_win = d.win;
+  const size_t c = static_cast<size_t>(cursor_day), w = static_cast<size_t>(d.win), a = c < w ? 0 : c - w;
+  std::vector<double> v;
+  for (int i = 0; i < kLayerLines; ++i) {
+    LayerBox &b = d.box[i];
+    b = LayerBox{};
+    const float *r = d.lay_ret[i].data();
+    v.assign(r + a, r + c);
+    if (v.empty())
+      continue;
+    for (double &x : v)
+      x *= 100.0;
+    std::sort(v.begin(), v.end());
+    b.n = static_cast<int>(v.size());
+    for (int j = 0; j < kBoxQn; ++j)
+      b.q[j] = static_cast<float>(math::quantile_sorted(std::span<const double>(v), kBoxQs[j]));
+    b.lo = static_cast<float>(v.front()), b.hi = static_cast<float>(v.back());
+    double s = 0.0;
+    for (const double x : v)
+      s += x;
+    const double mu = s / static_cast<double>(v.size());
+    double m2 = 0.0, m3 = 0.0, m4 = 0.0;
+    for (const double x : v) {
+      const double e = x - mu, e2 = e * e;
+      m2 += e2, m3 += e2 * e, m4 += e2 * e2;
+    }
+    m2 /= static_cast<double>(v.size()), m3 /= static_cast<double>(v.size()), m4 /= static_cast<double>(v.size());
+    b.mean = static_cast<float>(mu), b.sd = static_cast<float>(std::sqrt(m2));
+    if (m2 > 0.0)
+      b.skew = static_cast<float>(m3 / (m2 * std::sqrt(m2))), b.kurt = static_cast<float>(m4 / (m2 * m2) - 3.0);
+  }
+}
+
+// 右栏: 光标日窗口内各分层线的日收益分布 (%), 槽位与截面柱逐槽对齐; 一线一条横向箱须:
+//   细须 P1–P99, 粗须 P5–P95, 箱 P25–P75 (组色), 白竖线 = 中位, 白圈 = 均值, 淡点 = 窗内极值; x 视野贴各槽 P1–P99 (含 0), 双击 = 连极值一起贴
+void plot_dist(const LayerDerived &d, const LayerRange &year, const bool *show, const bool *hover) {
+  if (!ImPlot::BeginPlot("##dist", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
+    return;
+  ImPlot::SetupAxes(nullptr, nullptr, kSlotAxis | ImPlotAxisFlags_NoGridLines, kSlotAxis);
+  Slot s[kLayerLines];
+  const int ns = section_slots(show, hover, s);
+  float x_lo = 0.f, x_hi = 0.f, e_lo = 0.f, e_hi = 0.f;
+  for (int i = 0; i < ns; ++i)
+    if (const LayerBox &b = d.box[s[i].line]; b.n) {
+      x_lo = std::min(x_lo, b.q[0]), x_hi = std::max(x_hi, b.q[kBoxQn - 1]);
+      e_lo = std::min(e_lo, b.lo), e_hi = std::max(e_hi, b.hi);
+    }
+  const float margin = (x_hi > x_lo ? x_hi - x_lo : 1.f) * 0.03f;
+  follow_limits(ImAxis_X1, x_lo - margin, x_hi + margin);
+  const double zero = 0.0;
+  ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
+  ImPlot::PlotInfLines("##zero", &zero, 1);
+  const double slot = (year.y_hi - year.y_lo) / ns;
+  if (ImPlot::BeginItem("##box")) {
+    if (ImPlot::FitThisFrame()) {
+      ImPlot::FitPointX(e_lo);
+      ImPlot::FitPointX(e_hi);
+    }
+    ImDrawList *dl = ImPlot::GetPlotDrawList();
+    const ImU32 white = ImGui::GetColorU32(kColLS);
+    for (int i = 0; i < ns; ++i) {
+      const LayerBox &b = d.box[s[i].line];
+      if (!b.n)
+        continue;
+      const double y = year.y_lo + (i + 0.5) * slot;
+      const float yc = ImPlot::PlotToPixels(0.0, y).y, ht = std::max(1.f, 0.5f * std::abs(ImPlot::PlotToPixels(0.0, y + slot * 0.8 * s[i].w).y - yc));
+      const auto px = [](float x) { return ImPlot::PlotToPixels(static_cast<double>(x), 0.0).x; };
+      const ImU32 col = ImGui::ColorConvertFloat4ToU32(s[i].col), faint = ImGui::ColorConvertFloat4ToU32(ImVec4(s[i].col.x, s[i].col.y, s[i].col.z, 0.5f));
+      dl->AddLine(ImVec2(px(b.q[0]), yc), ImVec2(px(b.q[6]), yc), faint, 1.f);
+      dl->AddLine(ImVec2(px(b.q[1]), yc), ImVec2(px(b.q[5]), yc), col, 2.f);
+      dl->AddRectFilled(ImVec2(px(b.q[2]), yc - ht), ImVec2(px(b.q[4]), yc + ht), col);
+      if (s[i].hl)
+        dl->AddRect(ImVec2(px(b.q[2]) - 1.f, yc - ht - 1.f), ImVec2(px(b.q[4]) + 1.f, yc + ht + 1.f), white, 0.f, 0, kHiScale);
+      dl->AddLine(ImVec2(px(b.q[3]), yc - ht), ImVec2(px(b.q[3]), yc + ht), white, 1.5f);
+      dl->AddCircle(ImVec2(px(b.mean), yc), 2.5f, white, 0, 1.f);
+      dl->AddCircleFilled(ImVec2(px(b.lo), yc), 1.5f, faint);
+      dl->AddCircleFilled(ImVec2(px(b.hi), yc), 1.5f, faint);
+    }
+    ImPlot::EndItem();
+  }
+  if (ImPlot::IsPlotHovered()) {
+    const int i = std::clamp(static_cast<int>(std::floor((ImPlot::GetPlotMousePos().y - year.y_lo) / slot)), 0, ns - 1);
+    const LayerBox &b = d.box[s[i].line];
+    if (!b.n)
+      kit::tip("%s  窗内无交易日 (光标在起点)", s[i].tag);
+    else
+      kit::tip("%s  光标日前 %d 日的日收益分布 (%%)\n"
+               "均 %+.3f  sd %.3f  偏度 %+.2f  超额峰度 %+.2f\n"
+               "P1 %+.3f  P5 %+.3f  P25 %+.3f\n"
+               "中位 %+.3f\n"
+               "P75 %+.3f  P95 %+.3f  P99 %+.3f\n"
+               "最低 %+.3f  最高 %+.3f\n"
+               "细须 P1–P99 / 粗须 P5–P95 / 箱 P25–P75 / 白线 中位 / 白圈 均值 / 淡点 极值; 双击连极值一起贴",
+               s[i].tag, b.n, b.mean, b.sd, b.skew, b.kurt, b.q[0], b.q[1], b.q[2], b.q[3], b.q[4], b.q[5], b.q[6], b.lo, b.hi);
   }
   ImPlot::EndPlot();
 }
@@ -208,8 +321,10 @@ void derive_layers(LayerDerived &d, std::vector<base::Ymd> dates, const float *c
       cum[static_cast<size_t>(day) + 1] = cum[static_cast<size_t>(day)] + std::log1p(static_cast<double>(v[day]));
     }
   };
-  for (int i = 0; i < kLayerLines; ++i)
+  for (int i = 0; i < kLayerLines; ++i) {
+    d.lay_ret[i].assign(lay[i], lay[i] + d.days);
     cum_of(lay[i], d.lay_cum[i]);
+  }
   for (int i = 0; i < kLsLines; ++i) {
     cum_of(ls[i], d.ls_cum[i]);
     d.ls_turn[i] = turn[i];
@@ -250,8 +365,8 @@ void roll_layers(LayerDerived &d, int win) {
 
 // 左 3/4 时序: 20 组 + 尾部 2 × kTails 条 + 相邻尾部线间色带 + LS 系 (顶底 + kTails 条尾部), 同一 y 轴 (layer_range 按图例状态, 开关图例下一帧即重贴);
 //   win < days 时先画光标日窗口 [光标 − win, 光标] 的淡色竖带 (= 右侧截面柱的取值区间); 一级尾部一个图例项 (默认隐藏) 管该级分层 + 色带 + LS + 右图截面柱;
-//   光标 DragLineX 锚在交易日 (cursor_day ∈ [0, days], 整数吸附; 双击落点; 越界 → 末日); 右 1/4 = plot_section(光标日)
-void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &size) {
+//   光标 DragLineX 锚在交易日 (cursor_day ∈ [0, days], 整数吸附; 双击落点; 越界 → 末日); 中栏 = plot_section(光标日), 右栏 = plot_dist(光标日窗口)
+void plot_layers(LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &size) {
   assert(d.win >= 1 && "先 roll_layers");
   if (cursor_day < 0 || cursor_day > d.days)
     cursor_day = d.days;
@@ -262,12 +377,12 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
   else
     std::snprintf(title, sizeof(title), "分层对数累计 %s###ts", mode);
   const int n = d.days + 1;
-  float col_ratios[2] = {3.f, 1.f};
+  float col_ratios[3] = {4.f, 1.f, 1.f};
   LayerRange year{};
   bool show[kLsLines] = {}, hover[kLsLines] = {};
   kit::ThinPlot tp;
-  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0.f, ImPlot::GetStyle().PlotPadding.y)); // 两子图横向无缝相接
-  if (ImPlot::BeginSubplots("##layers", 1, 2, size, ImPlotSubplotFlags_NoTitle | ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_NoResize | ImPlotSubplotFlags_LinkRows,
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(0.f, ImPlot::GetStyle().PlotPadding.y)); // 各子图横向无缝相接
+  if (ImPlot::BeginSubplots("##layers", 1, 3, size, ImPlotSubplotFlags_NoTitle | ImPlotSubplotFlags_NoMenus | ImPlotSubplotFlags_NoResize | ImPlotSubplotFlags_LinkRows,
                             nullptr, col_ratios)) {
     ImVec4 legend_bg = ImPlot::GetStyleColorVec4(ImPlotCol_LegendBg); // 图例压在线上: 底色更透
     legend_bg.w *= 0.4f;
@@ -364,6 +479,8 @@ void plot_layers(const LayerDerived &d, bool absolute, int &cursor_day, const Im
     }
     ImPlot::PopStyleColor();
     plot_section(d, year, show, hover, cursor_day);
+    box_layers(d, cursor_day);
+    plot_dist(d, year, show, hover);
     ImPlot::EndSubplots();
   }
   ImPlot::PopStyleVar();

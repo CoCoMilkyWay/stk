@@ -137,7 +137,7 @@ private:
   bool past_ok_[kWin] = {};                       // 前 N−1 日段齐且全有限
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_MovingAverage(N) N(MovingAverage, (MovingAverage), (CloseAdj5min.out(CloseAdj5min.value)), on5Min)
 
 // 原生层 L_5min 列名不带后缀; 粗层 (30 分钟箱末 / 收盘) 取同一输出口在该层节拍的值, 列名带 _30min / _day 后缀 (同 Kline 的层后缀约定)

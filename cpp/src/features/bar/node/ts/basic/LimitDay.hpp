@@ -67,7 +67,7 @@ private:
   float streak_[kSides] = {};    // 连续收盘在板的交易日数
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_LimitDay(N) N(LimitDay, (LimitDay), (day_data, Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), onClose)
 
 // 一侧五列: s = 列名后缀 (up / dn), EN / CN = 涨跌停, P = 公式里的停板价, CMP = 触板方向 (≥ / ≤),

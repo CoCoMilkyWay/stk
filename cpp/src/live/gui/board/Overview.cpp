@@ -1,6 +1,8 @@
 // Live 持仓 · 调仓页: 仓位总览 (账户 · 池 · 策略 · 因子块, 点即选中)
 #include "live/gui/board/Common.hpp"
 
+#include "kit/widget/Kit.hpp"
+
 namespace live::gui::detail {
 
 // ---- 仓位总览 ----

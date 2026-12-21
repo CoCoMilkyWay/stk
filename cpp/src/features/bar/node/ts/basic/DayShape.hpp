@@ -97,7 +97,7 @@ private:
   float ph_ = kNaN, am_ = kNaN, pt_ = kNaN; // 10:00 / 11:30 / 14:30 价 (届时当日尚无成交 → NaN)
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_DayShape(N) N(DayShape, (DayShape), (minute_data, Kline.out(Kline.close), Fund.out(Fund.pre_close)), onMinute)
 
 #define DAYSHAPE_FLOW_ROW(X, CAT1, sfx, en, cn, at) \

@@ -14,7 +14,6 @@
 
 #include "data/orders/Order.hpp"
 #include "features/lob/book/Order.hpp"
-#include "features/schema/Input.hpp"
 #include <cstdint>
 
 namespace features::node {
@@ -112,7 +111,7 @@ private:
   float market_[2] = {};
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_OrderLife(N) N(OrderLife, (OrderLife), (tick_data), onTick, onMinute)
 
 // 一事件 (e token; E 公式事件上标; EN / CN 事件英 / 中文; DESC 用时描述) × 一侧 (side token; S 公式侧上标; SEN / SCN 侧英 / 中文) × 一 τ (t token; TE / TF 英文 / 公式字面) 的 额/量/笔 3 行

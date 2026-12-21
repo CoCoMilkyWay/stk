@@ -37,6 +37,7 @@
 
 #include "factor/Contract.hpp"
 #include "factor/Gpu.cuh"
+#include "factor/OpTable.hpp"
 
 #include <cassert>
 #include <cfloat>
@@ -1326,5 +1327,8 @@ struct TsMeanEma {
     FACTOR_CUDA_OK(cudaGetLastError());
   }
 };
+
+// 本后端的算子类型表 (OpTable.hpp: 下标 = 全局 idx, ALL / GROUP 行 = void)
+using Ops = OP_TS_TYPES;
 
 } // namespace factor::ts::gpu

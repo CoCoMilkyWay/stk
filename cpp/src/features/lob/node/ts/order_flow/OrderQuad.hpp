@@ -25,7 +25,6 @@
 #include "data/orders/Order.hpp"
 #include "features/lob/book/Order.hpp"
 #include "features/node/stat/SizeThresholds.hpp"
-#include "features/schema/Input.hpp"
 #include <cstdint>
 
 namespace features::node {
@@ -115,7 +114,7 @@ private:
   float bucket_[2][kNb + 1][kNb + 1][kNd] = {}; // [主动侧][买桶][卖桶][amt, vol, n]
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_OrderQuad(N) N(OrderQuad, (OrderQuad), (tick_data), onTick, onMinute)
 
 // 一主动侧 (act token; S 公式侧上标; ACN 中文) × 一象限 (quad token; QEN / QCN 象限英 / 中文名; RB / RS 买 / 卖方关系中文字面 "≥" 或 "<"; FB / FS 对应公式)

@@ -1,5 +1,14 @@
 #include "live/app/live_hub/Common.hpp"
 
+#include "alpha/engine/File.hpp"
+#include "data/asset/Info.hpp"
+#include "disk/Json.hpp"
+#include "live/app/QuoteFeed.hpp"
+#include "live/broker/Base.hpp"
+#include "live/pull/Flows.hpp"
+#include "market/app/MarketHub.hpp"
+#include "market/quote/Quote.hpp"
+
 namespace live::app {
 
 using namespace detail;

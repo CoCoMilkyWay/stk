@@ -1,6 +1,10 @@
 // Alpha → Inspect 页: 右下 —— 期限结构 + 调仓缓冲
 #include "alpha/gui/inspect/Common.hpp"
 
+#include "kit/chart/Chart.hpp"
+#include "kit/widget/Tip.hpp"
+#include "math/Pchip.hpp"
+
 namespace alpha::gui::detail {
 
 // 期限结构的就近命中: 悬停时收可见数据点 (线 c × 金额段 q × 持有期 i), 留离鼠标最近且 ≤ kPick 像素的那个; BeginPlot 之后构造

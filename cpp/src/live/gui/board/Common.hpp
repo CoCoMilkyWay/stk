@@ -4,11 +4,8 @@
 
 #include "live/gui/TabBoard.hpp"
 
-#include "data/fund/Axis.hpp"
 #include "features/schema/Pool.hpp" // 池的显示名 (子池表的别名)
 #include "kit/chart/Palette.hpp"
-#include "kit/table/Sheet.hpp" // sheet_sort / sheet_order: 持仓表的表头排序
-#include "kit/widget/Kit.hpp"
 #include "live/trade/Attrib.hpp" // split: 归属的一帧
 #include "state/SharedData.hpp"
 
@@ -18,11 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
-#include <functional>
 #include <map>
 #include <set>
 #include <span>

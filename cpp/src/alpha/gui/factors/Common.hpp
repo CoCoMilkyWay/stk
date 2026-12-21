@@ -2,29 +2,14 @@
 //   TabFactors = 顶条 / 编辑器窗口 / 表循环 / 弹窗; Editor = 源串的插入捷径; Cells = 列提示 / 过滤 / 显示序 / 各格的画法
 #pragma once
 
-#include "alpha/gui/PortfolioBoxes.hpp" // IWYU pragma: export (render_portfolio_boxes)
 #include "alpha/gui/TabFactors.hpp"
-#include "base/text/Format.hpp"    // IWYU pragma: export
-#include "factor/eval/GpuRun.hpp"  // IWYU pragma: export (available / device_name)
-#include "factor/stat/Roll.hpp"    // IWYU pragma: export (score_of: 父行代表权重)
-#include "kit/Task.hpp"            // status_color / text_progress
-#include "kit/chart/Sparkline.hpp" // IWYU pragma: export (ic~ / tod~ / alpha~ / layer~ / buf~ 列迷你图)
-#include "kit/chart/TodAxis.hpp"   // IWYU pragma: export
+#include "kit/Task.hpp" // status_color / text_progress
 
 #include "imgui.h"
-#include "imgui_internal.h"   // IWYU pragma: export (ImGuiTable: 名字格列起点)
-#include "implot.h"           // IWYU pragma: export
-#include "kit/widget/Kit.hpp" // IWYU pragma: export
 
 #include <algorithm>
-#include <array> // IWYU pragma: export
 #include <cassert>
-#include <cmath>    // IWYU pragma: export
-#include <cstdio>   // IWYU pragma: export
-#include <cstring>  // IWYU pragma: export
-#include <iterator> // IWYU pragma: export
 #include <limits>
-#include <mutex> // IWYU pragma: export
 #include <optional>
 #include <string>
 #include <string_view>

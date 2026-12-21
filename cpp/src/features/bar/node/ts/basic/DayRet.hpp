@@ -96,7 +96,7 @@ private:
   float prev_ = kNaN;               // 上一有成交日后复权收盘
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_DayRet(N) N(DayRet, (DayRet), (day_data, AdjDay.out(AdjDay.close)), onClose)
 
 #define DAYRET_ROWS(X, CAT1, D)                                                                                                                                                                                                        \

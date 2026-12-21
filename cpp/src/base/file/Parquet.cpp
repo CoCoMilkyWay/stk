@@ -7,7 +7,6 @@
 #include <arrow/memory_pool.h>
 #include <arrow/result.h>
 #include <arrow/type.h>
-#include <arrow/util/compression.h>
 #include <parquet/arrow/reader.h>
 #include <parquet/arrow/writer.h>
 #include <parquet/file_reader.h>

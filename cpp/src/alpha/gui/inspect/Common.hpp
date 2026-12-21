@@ -3,31 +3,18 @@
 #pragma once
 
 #include "alpha/gui/TabInspect.hpp"
-#include "data/asset/Asset.hpp"   // asset::Item (资产代码 / 名称)
-#include "features/store/Lib.hpp" // pool_def: 池显示名
-#include "kit/Task.hpp"           // status_color
-#include "kit/chart/TodAxis.hpp"
-#include "math/Pchip.hpp"               // pchip_dense (期限结构圆滑)
-#include "math/distribution/PdfFit.hpp" // smooth_fit (分布光滑拟合)
+#include "data/asset/Asset.hpp" // asset::Item (资产代码 / 名称)
+#include "kit/Task.hpp"         // status_color
 
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h"     // BeginItem (累计 rIC 逐段自绘) / GImPlot (图例显隐)
-#include "kit/chart/DayAxis.hpp" // DayAxis (日轴); 经 Chart.hpp: plot_candles / ThinPlot
-#include "kit/widget/Kit.hpp"
+#include "implot_internal.h" // BeginItem (累计 rIC 逐段自绘) / GImPlot (图例显隐)
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
-#include <limits>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <ranges>
-#include <span>
 #include <string>
-#include <tuple>
 
 namespace alpha::gui::detail {
 

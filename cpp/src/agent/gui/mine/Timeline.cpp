@@ -1,6 +1,9 @@
 // Agent → Mine 页: 时间线 (与 agent 的全部交互, 一件一条)
 #include "agent/gui/mine/Common.hpp"
 
+#include "agent/app/tools/All.hpp"
+#include "agent/app/tools/eval_factor/EvalFactor.hpp"
+
 namespace agent::gui::detail {
 
 // ---- 时间线 = 与 agent 的全部交互, 一件一条 ----

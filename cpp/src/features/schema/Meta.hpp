@@ -15,8 +15,18 @@
 namespace features {
 
 // ============================================================================
-// 特征元数据 (界面显示用)
+// 特征元数据 (界面显示 + 来源)
 // ============================================================================
+
+// 箱聚合节点 (本层节拍, 输出 = 箱内分钟 K 线的纯函数) 的输出口在任意分钟窗上的合成; 别的节点 None
+enum class Merge : uint8_t { None,
+                             First,  // 有成交分钟的首开 (无成交 = 末收)
+                             High,   // 有成交分钟的最高 (同上)
+                             Low,    // 有成交分钟的最低 (同上)
+                             Last,   // 末收
+                             Volume, // 量和
+                             Amount, // 额和
+                             Vwap }; // 额和 / 量和 (无成交 = 末收)
 
 struct ColMeta {
   const char *code;                   // tick_ret_z
@@ -33,6 +43,16 @@ struct ColMeta {
   const char *name_cn; // "微小对数收益"
   const char *desc;    // "滚动窗口标准化..."
   uint8_t level;       // FeatureLevel (L_sec .. L_1day)
+  // 来源 (由 SRC 推出; 提频按它定一列怎么逐分钟取值, alpha/engine/Table.hpp【提频】):
+  //   TS = 节点 node 的口 port, 节点的计算节拍 beat, 箱聚合口的分钟窗合成 merge (adj = 再 × 复权比) ⇄ CS = 源列 (src_tier, src_level, src_col); 别的字段 TS / CS 之外不读
+  const char *node;
+  const char *port;
+  Trigger beat;
+  Merge merge;
+  bool adj;
+  TierId src_tier;
+  uint8_t src_level;
+  uint16_t src_col;
 };
 
 // 节点文件 → 节点族 <tier>/{ts,cs}/<分类>/<名> ("features/bar/node/ts/basic/Kline.hpp" → "bar/ts/basic/Kline"): Agent 族卡 ⇄ NodeTime 行名同一份

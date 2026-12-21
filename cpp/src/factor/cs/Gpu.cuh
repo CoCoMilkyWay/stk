@@ -24,6 +24,7 @@
 
 #include "factor/Contract.hpp"
 #include "factor/Gpu.cuh"
+#include "factor/OpTable.hpp"
 #include "factor/stat/Contract.hpp"
 
 #include <cassert>
@@ -734,5 +735,8 @@ struct CsLinRankRoll {
     k::tiered<k::LrFitL>(c.A, a, c, static_cast<const double *>(mom), stream);
   }
 };
+
+// 本后端的算子类型表 (OpTable.hpp: 下标 = 全局 idx, SELF 行 = void)
+using Ops = OP_CS_TYPES;
 
 } // namespace factor::cs::gpu

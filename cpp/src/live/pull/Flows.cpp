@@ -1,6 +1,7 @@
 #include "live/pull/Flows.hpp"
 
 #include "disk/Disk.hpp"
+#include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
 #include "live/pull/Pulled.hpp"
 

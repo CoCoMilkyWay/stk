@@ -2,21 +2,17 @@
 //   TabOrderFlow = 取件 / 期望态 / 布局; Sec = 图1 秒图 + 深度; Min = 图2 分钟 K + 事件道; Controls = 筛选 / 滑条 / 状态栏 / 热力图与事件控件
 #pragma once
 
-#include "base/thread/Service.hpp" // latest
-#include "data/fund/Derive.hpp"
 #include "features/app/analysis/OrderFlowService.hpp"
 #include "features/gui/TabOrderFlow.hpp"
-#include "features/gui/TabTable.hpp"  // effective_cat2 (legend 标注)
-#include "features/store/Lib.hpp"     // lib_name (legend 库名)
-#include "kit/chart/DayAxis.hpp"      // DayAxis (日轴) / ymd_text; 经 Chart.hpp: plot_candles / pin_axis
-#include "kit/chart/TodAxis.hpp"      // kTodSec (秒图横轴) / kTodMin (K 线读数)
-#include "kit/widget/AssetFilter.hpp" // 筛选控件 (与 ASSET 共用)
+#include "features/gui/TabTable.hpp" // effective_cat2 (legend 标注)
+#include "features/store/Lib.hpp"    // lib_name (legend 库名)
+#include "kit/chart/Chart.hpp"
+#include "kit/chart/Palette.hpp"
 #include "state/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h"
-#include "kit/widget/Kit.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -28,7 +24,6 @@
 #include <set>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace features::gui::detail {

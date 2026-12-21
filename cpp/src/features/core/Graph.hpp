@@ -18,7 +18,7 @@ class Panel;
 
 // ============================================================================
 // Node: 节点类实例 + 它的输出口. 输出口 = 节点类的 y[] 本体, 无中转缓冲: 两档构图端共用
-// (lob/Graph.hpp / bar/Graph.hpp; 一个 TU 只许 include 其一, 见 NodesGenerated.hpp).
+// (lob/Graph.hpp / bar/Graph.hpp; 一个 TU 只许 include 其一, 见 NodesGenerated.inc).
 //   契约依据 (features/schema/Input.hpp): 采样型节点 compute 直接写 y (compute = publish);
 //   降频型节点 compute 只累计私有状态, flush 才写 y (flush = publish) ——
 //   下游与字段表在两次发布之间读到的 y = 最近一次发布的值, 尚无输出时 NaN (缺失值约定).
@@ -164,7 +164,7 @@ struct NoLabel {
 // 档 DAG 公共体 (两档同一份). 档图头只写档特有的: 源 (DAG_Root : core::Root, 档特有输入) 与标签类型 / 初始化 (不落标签的档 = core::NoLabel),
 // 然后 #define DAG_TIER <Tier> → TIER_DAG(LabelType, label 初始化实参...) → #undef DAG_TIER. 展开为:
 //   声明链  struct DAG_<name> : <Tier>_NODE_PREV_<name> { core::Node<NodeType> name{inputs...}; };
-//           节点按 NodesGenerated.hpp 的拓扑序每个一层, 一层里只看得到更早的层 —— 输入引用了未排在前面的节点
+//           节点按 NodesGenerated.inc 的拓扑序每个一层, 一层里只看得到更早的层 —— 输入引用了未排在前面的节点
 //           是编译错误, 构造序 (基类先) 与 run<>() 执行序 (NODES 行序) 因此一定一致. 空基类无运行时开销.
 //   class DAG  声明链末端 + 标签成员 label (回填别的时间行, 不在节点表; 调用在 core::Ts) + 触发域调度:
 //     run<trig>()        对表里 compute/flush 触发域 == trig 的节点, 按行序调 compute()/flush(); 本线程挂了 core::node_clock 则逐节点计时

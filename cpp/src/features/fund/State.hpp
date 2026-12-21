@@ -1,6 +1,7 @@
 // fund — per-A 日频状态机 State (Stream 逐日推进 ⇄ build_hist 全史走一遍, 同一份) + 状态机件
 #pragma once
 
+#include "data/fund/Derive.hpp"
 #include "features/fund/Data.hpp"
 
 namespace features::fund {

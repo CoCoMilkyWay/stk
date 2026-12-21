@@ -1,5 +1,6 @@
 #include "features/app/analysis/Transform.hpp"
 #include "base/log/Profiler.hpp"
+#include "features/schema/Integrity.hpp"
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
 #include "math/spectral/DayPsd.hpp"

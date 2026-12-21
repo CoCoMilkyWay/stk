@@ -2,6 +2,10 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/fund/Data.hpp"
 
+#include "data/fund/Derive.hpp"
+
+#include <numeric>
+
 namespace features::fund::detail {
 
 // ============================================================================

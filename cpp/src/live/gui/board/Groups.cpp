@@ -1,6 +1,9 @@
 // Live 持仓 · 调仓页: 控件分组 (数据 / 下单 / 调仓 / 试算 / 账户 / 现金还款)
 #include "live/gui/board/Common.hpp"
 
+#include "kit/widget/Kit.hpp"
+#include "live/broker/Trace.hpp"
+
 namespace live::gui::detail {
 
 // ---- 控件分组 ----

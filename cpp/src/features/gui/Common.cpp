@@ -2,6 +2,7 @@
 #include "base/text/Format.hpp" // kNa
 #include "features/gui/PoolTip.hpp"
 #include "features/schema/Feature.hpp"
+#include "features/schema/Integrity.hpp"
 #include "features/store/Lib.hpp" // lib_name / pool_def
 #include "kit/Task.hpp"
 #include "kit/widget/Reorder.hpp"

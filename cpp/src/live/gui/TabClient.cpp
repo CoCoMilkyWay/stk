@@ -3,6 +3,7 @@
 #include "base/thread/Detach.hpp"
 #include "kit/table/Columns.hpp"
 #include "kit/widget/Kit.hpp"
+#include "live/broker/Base.hpp"
 
 #include "imgui.h"
 

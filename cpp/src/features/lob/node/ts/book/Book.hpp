@@ -246,7 +246,7 @@ private:
   float last_[kNtw] = {}; // 各口最后一个有定义的分钟值 (兜底源; 跨日延续, 不随 reset 清; 全历史首次无定义 → 0)
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Book(N) N(Book, (Book<data::orders::kLobDepth>), (tick_data, minute_data, Depth.bid_price, Depth.ask_price, Depth.bid_qty, Depth.ask_qty, MidPrice.out(), MicroPrice.out(), Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn), Fund.out(Fund.pre_close)), onDepth, onMinute)
 
 // 一侧 (side token, S 公式上标, CN) 的 量深度 4 + 金额深度 4 + 顶部占比 3 行

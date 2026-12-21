@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "live/broker/Base.hpp"
+
 namespace live::tdx::cols {
 
 namespace {

@@ -1,19 +1,21 @@
 // ============================================================================
 // Meta — 字段表元数据的唯一数据 TU
 // ============================================================================
-// 全项目只有这个 TU (加上写端 worker) include 生成的字段表 (FieldsGenerated, 经
-// features/schema/Tier.hpp) —— 其余消费者只 include
+// 全项目只有这个 TU (加上写端 worker) include 生成的字段表 (FieldsGenerated.inc 经
+// features/schema/Tier.hpp; 分类表 / 节点依赖 MetaGenerated.hpp) —— 其余消费者只 include
 // 稳定头 (features/schema/Meta.hpp / features/schema/Levels.hpp), 增删改特征时
 // 它们不重编, 只重编本文件 + 写端, 再重链.
 //   level_info / level_col     features/schema/Levels.hpp 声明的运行时层表入口 (层表 / 按名取列 / 直读列集 / K 线列)
 //   meta::features     每档每层 ColMeta 表 (编译期展开, 运行时只读)
-//   meta::categories_* 每档分类表 (FieldsGenerated 内 FeatureCategoryL*_ALL)
+//   meta::categories_* 每档分类表 (MetaGenerated.hpp kFeatureCategoryL1s / L2s)
 //   meta::deps         字段直接依赖解析 (node_deps)
 //   两档 TS / CS 列名全局唯一 (编译期断言): 因子层按列名拼两档, 重名即歧义
 // ============================================================================
 
 #include "features/schema/Meta.hpp"
-#include "features/schema/Tier.hpp" // 编译期 <tier>::kLevels / 字段表 / FieldSource / node_deps / 分类表
+#include "features/bar/MetaGenerated.hpp" // 分类表 / node_deps
+#include "features/lob/MetaGenerated.hpp"
+#include "features/schema/Tier.hpp" // 编译期 <tier>::kLevels / 字段表 / FieldSource
 
 #include <algorithm>
 #include <array>
@@ -137,12 +139,86 @@ static_assert(tiers_unique(), "跨档 TS / CS 列名重复 (因子层按名拼�
 } // namespace
 
 // ============================================================================
+// 来源 (ColMeta 末段): 节点的计算节拍 / 类型 (各档 node_beat / node_type) + 箱聚合口表
+// ============================================================================
+#define NODE_BEAT_ONE(name, type, args, ...) inline constexpr Trigger name = NODE_COMPUTE(__VA_ARGS__);
+#define NODE_TYPE_ONE(name, type, args, ...) inline constexpr std::string_view name = #type;
+#define TIER_NODE_SRC(T, ns) \
+  namespace ns::node_beat {  \
+  T##_NODES(NODE_BEAT_ONE)   \
+  }                          \
+  namespace ns::node_type {  \
+  T##_NODES(NODE_TYPE_ONE)   \
+  }
+ALL_TIERS(TIER_NODE_SRC)
+#undef TIER_NODE_SRC
+#undef NODE_TYPE_ONE
+#undef NODE_BEAT_ONE
+
+namespace {
+// 箱聚合节点 (节点类型 × 口; 类型按 NODE_ 行原文) → 分钟窗合成 (adj = 再 × 复权比); 别的节点 / 口 None
+struct BinMerge {
+  std::string_view type, port;
+  Merge merge;
+  bool adj;
+};
+constexpr BinMerge kBinMerges[] = {
+    {"(KlineT<BinData>)", "open", Merge::First, false}, {"(KlineT<BinData>)", "high", Merge::High, false}, {"(KlineT<BinData>)", "low", Merge::Low, false}, {"(KlineT<BinData>)", "close", Merge::Last, false}, {"(TradeT<BinData>)", "volume", Merge::Volume, false}, {"(TradeT<BinData>)", "amount", Merge::Amount, false}, {"(VwapT<BinData>)", "value", Merge::Vwap, false}, {"(AdjDay)", "open", Merge::First, true}, {"(AdjDay)", "high", Merge::High, true}, {"(AdjDay)", "low", Merge::Low, true}, {"(AdjDay)", "close", Merge::Last, true}, {"(AdjDay)", "vwap", Merge::Vwap, true}};
+constexpr BinMerge bin_merge(std::string_view type, std::string_view port) {
+  for (const BinMerge &b : kBinMerges)
+    if (b.type == type && b.port == port)
+      return b;
+  return {type, port, Merge::None, false};
+}
+} // namespace
+
+#define SRC_NODE_TS(node, port, tf) #node
+#define SRC_NODE_CS(...) ""
+#define SRC_NODE_LB(port) ""
+#define SRC_NODE_META(port) ""
+#define SRC_PORT_TS(node, port, tf) #port
+#define SRC_PORT_CS(...) ""
+#define SRC_PORT_LB(port) ""
+#define SRC_PORT_META(port) ""
+#define SRC_BEAT_TS(node, port, tf) node_beat::node
+#define SRC_BEAT_CS(...) \
+  Trigger {}
+#define SRC_BEAT_LB(port) \
+  Trigger {}
+#define SRC_BEAT_META(port) \
+  Trigger {}
+#define SRC_MERGE_TS(node, port, tf) bin_merge(node_type::node, #port).merge
+#define SRC_MERGE_CS(...) Merge::None
+#define SRC_MERGE_LB(port) Merge::None
+#define SRC_MERGE_META(port) Merge::None
+#define SRC_ADJ_TS(node, port, tf) bin_merge(node_type::node, #port).adj
+#define SRC_ADJ_CS(...) false
+#define SRC_ADJ_LB(port) false
+#define SRC_ADJ_META(port) false
+#define SRC_STIER_TS(...) \
+  TierId {}
+#define SRC_STIER_CS(sns, l, s, tf, m) tier_of::sns
+#define SRC_STIER_LB(port) \
+  TierId {}
+#define SRC_STIER_META(port) \
+  TierId {}
+#define SRC_SLEVEL_TS(...) uint8_t{0}
+#define SRC_SLEVEL_CS(sns, l, s, tf, m) static_cast<uint8_t>(l)
+#define SRC_SLEVEL_LB(port) uint8_t{0}
+#define SRC_SLEVEL_META(port) uint8_t{0}
+#define SRC_SCOL_TS(...) uint16_t{0}
+#define SRC_SCOL_CS(sns, l, s, tf, m) static_cast<uint16_t>(sns::l##_Field::s)
+#define SRC_SCOL_LB(port) uint16_t{0}
+#define SRC_SCOL_META(port) uint16_t{0}
+
+// ============================================================================
 // Compile-time Metadata Generation: 每档每层一张表 (字段表行 + 层信息)
 // ============================================================================
 // 一级分类 / 节点文件取自 CAT1 二元组 (CAT_CAT / CAT_FILE, 见 features/schema/Schema.hpp)
-#define GENERATE_METADATA(code, cat_l1, cat_l2, name_en, name_cn, description, formula, src)                           \
-  {#code, SRC_VALID_##src, SRC_KIND_##src, CAT_CAT cat_l1, CAT_FILE cat_l1, #cat_l2, SRC_TS_TF_##src, SRC_CS_TF_##src, \
-   SRC_CS_METHOD_##src, formula, name_en, name_cn, description, kLevel},
+#define GENERATE_METADATA(code, cat_l1, cat_l2, name_en, name_cn, description, formula, src)                                             \
+  {#code, SRC_VALID_##src, SRC_KIND_##src, CAT_CAT cat_l1, CAT_FILE cat_l1, #cat_l2, SRC_TS_TF_##src, SRC_CS_TF_##src,                   \
+   SRC_CS_METHOD_##src, formula, name_en, name_cn, description, kLevel, SRC_NODE_##src, SRC_PORT_##src, SRC_BEAT_##src, SRC_MERGE_##src, \
+   SRC_ADJ_##src, SRC_STIER_##src, SRC_SLEVEL_##src, SRC_SCOL_##src},
 #define GENERATE_METADATA_TABLE(T, ns, LVL)                                       \
   namespace ns::LVL##_meta_detail {                                               \
     constexpr uint8_t kLevel = LVL;                                               \

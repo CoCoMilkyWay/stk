@@ -15,7 +15,9 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/fund/Panel.hpp"
 
+#include "data/fund/Axis.hpp"
 #include "features/fund/State.hpp"
+#include "rule/Sec.hpp"
 
 namespace features::fund {
 

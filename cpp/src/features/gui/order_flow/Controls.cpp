@@ -1,6 +1,13 @@
 // Features → OrderFlow 页: 筛选栏 / 资产滑条 / 状态栏 / 热力图与事件控件
 #include "features/gui/order_flow/Common.hpp"
 
+#include "data/fund/Derive.hpp"
+#include "kit/Theme.hpp"
+#include "kit/chart/DayAxis.hpp"
+#include "kit/widget/AssetFilter.hpp"
+#include "kit/widget/Kit.hpp"
+#include "kit/widget/Tip.hpp"
+
 namespace features::gui::detail {
 
 // ============================================================================

@@ -672,7 +672,7 @@ int FactorsService::broken() const {
 }
 
 // 扫描 → run_jobs; fs 是 worker 的底稿 (work = 其行, 一个因子的行连续), rows 是它的发布: 每个单位做完即换上该因子的行重发.
-//   live 档 (Table.hpp【提频】): 底稿 = 可提频且搜全的层里过线的权重 (File.hpp scan_levels, 每次现建), 各因子在其层的提频表上评 (作用域按层一份), 不落盘
+//   live 档 (Table.hpp【提频】): 底稿 = 搜全的层里过线的权重 (File.hpp scan_levels, 每次现建), 各因子在其层的提频表上评 (作用域按层一份), 不落盘
 bool FactorsService::run(FactorsRequest &req) {
   const engine::FactorScope &sc = req.scope;
   const bool live = engine::factor_level(sc.lv).live;
@@ -754,6 +754,16 @@ bool FactorsService::run(FactorsRequest &req) {
           js.push_back(j);
       if (rc = run_jobs(lift(lv), flow(), fs, js, /*save=*/false, hooks); engine::aborted(rc))
         break;
+#ifndef NDEBUG
+      if (engine::Lease F = lease(); F) { // 提频对拍: 本层各条权重在 lv 行末 ≡ 原层 (engine check_lift)
+        std::vector<std::string> es;
+        for (const engine::Factor &f : fs)
+          for (const engine::FactorHold &h : f.holds)
+            if (f.lv == lv && f.error.empty() && h.error.empty() && std::ranges::contains(js, f.file, &FileJob::file))
+              es.push_back(h.expr);
+        engine::check_lift(F, lift(lv), es);
+      }
+#endif
     }
   }
   {

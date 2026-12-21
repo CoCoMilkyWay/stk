@@ -46,6 +46,7 @@
 #include "factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
 #include "live/app/LiveFactorService.hpp"
 #include "live/broker/Broker.hpp"
+#include "live/broker/Trace.hpp"
 #include "live/client/Clients.hpp"
 #include "live/pull/Terms.hpp"
 #include "live/trade/Attrib.hpp" // PoolOf (池的账)

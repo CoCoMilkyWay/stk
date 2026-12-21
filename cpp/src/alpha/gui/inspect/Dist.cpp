@@ -1,6 +1,12 @@
 // Alpha → Inspect 页: 左下 —— rIC / alpha 分布 + 日内逐时刻 rIC
 #include "alpha/gui/inspect/Common.hpp"
 
+#include "kit/chart/Chart.hpp"
+#include "kit/chart/Palette.hpp"
+#include "kit/chart/TodAxis.hpp"
+#include "kit/widget/Tip.hpp"
+#include "math/distribution/PdfFit.hpp"
+
 namespace alpha::gui::detail {
 
 struct DistView {

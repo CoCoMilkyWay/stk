@@ -423,8 +423,6 @@ LevelScan scan_levels(const features::Feature &feature, const std::string &pool,
         ++out.unsearched[l.id];
         continue;
       }
-      if (!liftable(l.id))
-        continue;
       Factor f;
       const bool tm = timed(b.frame, ft.seg);
       for (const FactorHold &w : b.holds) {

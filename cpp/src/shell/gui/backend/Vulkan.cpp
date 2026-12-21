@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include <vulkan/vulkan.h>
 
 namespace shell::gui::backend {
 

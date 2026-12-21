@@ -32,6 +32,7 @@
 #include <tuple>
 
 #include "factor/Contract.hpp"
+#include "factor/OpTable.hpp"
 #include "math/Ord.hpp"
 #include "math/Rank.hpp"
 #include "rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)
@@ -773,5 +774,8 @@ struct CsLinRankRoll { // xs[0..n) 特征元, xs[n] = h 持有期做多标签 (C
 #undef CP_SCRATCH0
 #undef CP_SCRATCH
 #undef CP_SIG
+
+// 本后端的算子类型表 (OpTable.hpp: 下标 = 全局 idx, SELF 行 = void)
+using Ops = OP_CS_TYPES;
 
 } // namespace factor::cs::cpu

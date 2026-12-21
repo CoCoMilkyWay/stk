@@ -160,7 +160,7 @@ private:
   uint32_t t_start_ = 0, t_last_ = 0;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Flow(N) N(Flow, (Flow), (tick_data, minute_data, TakerRet.out(), Fund.out(Fund.lim_up), Fund.out(Fund.lim_dn)), onTick, onMinute)
 
 // 一个事件类型 e (taker/maker/cancel) 的 额/量/笔 × 买/卖 6 行; E = 公式事件上标, EN / CN = 英 / 中文事件名 (字面串)

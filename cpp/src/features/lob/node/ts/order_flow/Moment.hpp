@@ -13,7 +13,6 @@
 
 #include "data/orders/Order.hpp"
 #include "features/lob/book/Order.hpp"
-#include "features/schema/Input.hpp"
 #include <cstdint>
 
 namespace features::node {
@@ -97,7 +96,7 @@ private:
   float od2_[2] = {};           // [侧] 委托累计成交额平方增量
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Moment(N) N(Moment, (Moment), (tick_data), onTick, onMinute)
 
 // 一个事件类型 e 的 幂 {2,3,4} × 买/卖 6 行; E = 公式事件上标, EN / CN = 英 / 中文事件名 (字面串)

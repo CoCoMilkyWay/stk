@@ -90,7 +90,7 @@ struct Outcome {
 struct Seat;
 
 // 工具的结构化结果 = 结论 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用);
-//   要存档的另给 static ResPtr load(Call, json) (实现表按清单的结果类型探到): 只读存档 (读不回即抛, 在存档的 disk::load 里调) ⇄ bind 接上台面
+//   要存档的另给 static ResPtr load(Call, json) (实现表按 tools/All.hpp ResOf 探到): 只读存档 (读不回即抛, 在存档的 disk::load 里调) ⇄ bind 接上台面
 //   一个调用交回的整段 = "## [#<步>] 调用一行 [— 结局]" + 空行 + pg 的原文;
 //   上下文折叠后 = "[已折叠] [#<步>] 调用一行 [— gist]" + 逐行 "- key" [+ 空行 + 原文 (keep)]
 struct Res : Outcome {
@@ -224,7 +224,7 @@ using LabSig = Prep(const Call &, Seat &);
 using HumanSig = SyncSig;
 
 // ---- 全部工具函数的声明 (清单一行 = 实现列按形的签名; 同组共用的重复声明无妨): 定义在 tools/<工具>/*.cpp ----
-#define AGENT_TOOL_DECL(T, id, cn, F, B, Fn, A, R) F##Sig Fn;
+#define AGENT_TOOL_DECL(T, id, cn, F, B, Fn, A) F##Sig Fn;
 AGENT_TOOLS(AGENT_TOOL_DECL)
 #undef AGENT_TOOL_DECL
 

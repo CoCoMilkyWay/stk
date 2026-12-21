@@ -61,7 +61,7 @@ private:
   DayWin<kBases> win_;         // 各口径日换手 (无成交 / 股本缺 = NaN)
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Turnover(N) N(Turnover, (Turnover), (day_data, Fund.out(Fund.float_shares), Fund.out(Fund.free_shares)), onClose)
 
 // 一个股本口径一窗一列: base = 列名中缀 (A 股流通为空), S = 公式里的股本

@@ -3,6 +3,7 @@
 #include "base/file/Parquet.hpp"
 #include "data/asset/Info.hpp"
 #include "disk/Disk.hpp"
+#include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
 #include "live/pull/Pulled.hpp"
 

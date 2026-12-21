@@ -1,7 +1,11 @@
 // TabFactors — 内部件见 factors/Common.hpp
 #include "alpha/gui/TabFactors.hpp"
 
+#include "alpha/engine/Portfolio.hpp"
+#include "alpha/gui/PortfolioBoxes.hpp"
 #include "alpha/gui/factors/Common.hpp"
+#include "factor/eval/GpuRun.hpp"
+#include "kit/widget/Kit.hpp"
 
 namespace alpha::gui {
 
@@ -81,11 +85,12 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   // 作用域 = 池 × 因子层 (所用特征的最细层; 叶写全名 档.层.列); 评估期按因子定 = 所用特征库落盘日交集; 门控 / 标签在因子池的 Bar 库 (截面 = 该库 cs_valid)
   if (ImGui::IsItemHovered()) {
     if (ctx.live())
-      kit::tip("可提频且搜全的层里在当前 Hold 下过线的权重 (名字 = <层>/<基>), 各按其层提频到 1 分钟网格逐分钟评:\n"
+      kit::tip("搜全的层里在当前 Hold 下过线的权重 (名字 = <层>/<基>), 各按其层提频到 1 分钟网格逐分钟评:\n"
                "• 过线 = 原层统计 (择时口径取日内 rIC 最高时刻的 peak) 在当前 Hold 下 mono > %g 且 buf~ > %g%%, 不看各层共用的过滤\n"
-               "• 因子行末全部叶取该行原值 (与原层同值), 其间本层 K 线 / 量额叶取末一根因子行的滑窗, 其余叶持有前值\n"
+               "• 因子行末全部叶取该行原值 (与原层同值); 其间本层箱聚合叶 (K 线 / 量额) 取以该分钟为行末的滑窗,\n"
+               "  有更细层兄弟列的叶取兄弟列, 其余叶持有前值\n"
                "• 门控 / 标签 / 成本按分钟 (逐分钟建仓; 日内 rIC = 逐分钟, 择时可落到任一分钟)\n"
-               "• 可提频: min / 15min / day (行等长); 重扫按各层权重现选, Run 的结果只在本页 (不落盘)",
+               "• 重扫按各层权重现选, Run 的结果只在本页 (不落盘)",
                kLiveMono, 100.0 * kLiveBuf);
     else
       kit::tip("因子目录 %s", ctx.dir.dir().c_str());
@@ -583,7 +588,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     ImGui::SameLine();
     ImGui::TextDisabled("| 入选 mono > %g, buf~ > %g%% (原层统计, 当前 Hold)", kLiveMono, 100.0 * kLiveBuf);
     if (ImGui::IsItemHovered())
-      kit::tip("live 不用各层共用的过滤, 自动入选: 可提频且搜全 (层条不黄) 的层里, 当前 Hold 下搜出的权重,\n"
+      kit::tip("live 不用各层共用的过滤, 自动入选: 搜全 (层条不黄) 的层里, 当前 Hold 下搜出的权重,\n"
                "其原层统计 (择时口径取日内 rIC 最高时刻的 peak) 在该 Hold 下 mono > %g 且 buf~ (Config 费率与成本口径段下最优本的净多头) > %g%%; 换 Hold 即换一批",
                kLiveMono, 100.0 * kLiveBuf);
   } else {

@@ -1,6 +1,8 @@
 // Agent → Mine 页: 现在在干什么 + 会话累计 + 工具用量条
 #include "agent/gui/mine/Common.hpp"
 
+#include "kit/table/Columns.hpp"
+
 namespace agent::gui::detail {
 
 // ---- 工具用量条: 按类拼接, 类内一工具一段 (色 = 工具色, 与时间线同), 段宽 = 次数占比; 类段够宽写类名与占比, 悬浮看各类各工具的次数 / 占比 / 失败数 (表格) ----

@@ -3,26 +3,17 @@
 #pragma once
 
 #include "agent/app/Text.hpp"
-#include "agent/app/session/Prompt.hpp"
-#include "agent/app/tools/All.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/gui/TabMine.hpp"
 #include "agent/gui/TaskAgent.hpp"
 #include "base/text/Format.hpp"
-#include "kit/table/Sheet.hpp" // sheet_sort / sheet_order: 候选表的表头排序
-#include "kit/widget/Kit.hpp"
 
-#include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <utility>
 #include <vector>
 
 namespace agent::gui::detail {

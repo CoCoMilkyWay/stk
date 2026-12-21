@@ -1,6 +1,11 @@
 // Alpha → Factors 页: 表 —— 列提示 / 过滤 / 显示序 / 各格的画法
 #include "alpha/gui/factors/Common.hpp"
 
+#include "kit/chart/Sparkline.hpp"
+#include "kit/chart/TodAxis.hpp"
+
+#include "implot.h"
+
 namespace alpha::gui::detail {
 
 // ============================================================================

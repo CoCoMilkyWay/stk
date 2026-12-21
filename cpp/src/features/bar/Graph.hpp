@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/bar/NodesGenerated.hpp" // IWYU pragma: keep
+#include "features/bar/NodesGenerated.inc"
 #include "features/bar/node/ts/label/LabelBar.hpp"
 #include "features/core/Graph.hpp" // core::Node + TIER_DAG (两档共用)
 

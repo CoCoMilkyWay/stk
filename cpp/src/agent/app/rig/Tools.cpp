@@ -98,7 +98,7 @@ constexpr ArgDef kFinishArgs[] = {{"name", "英文名", Arg::Str, sv{""}, 0, 0, 
 
 constexpr ArgDefs kNoArgs{};
 
-#define AGENT_TOOL_ARGS(T, id, cn, F, B, Fn, A, R) ArgDefs(A),
+#define AGENT_TOOL_ARGS(T, id, cn, F, B, Fn, A) ArgDefs(A),
 constexpr ArgDefs kArgs[] = {AGENT_TOOLS(AGENT_TOOL_ARGS)};
 #undef AGENT_TOOL_ARGS
 

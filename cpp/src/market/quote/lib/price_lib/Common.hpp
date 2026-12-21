@@ -4,35 +4,18 @@
 
 #include "market/quote/lib/PriceLib.hpp"
 
-#include "base/os/Sys.hpp" // memory_usage
-#include "data/fund/Scan.hpp"
-#include "disk/Snap.hpp"
-#include "features/bar/Bar1mDay.hpp"
-#include "features/pool/Basket.hpp" // basket_table
-#include "features/pool/Select.hpp" // all_bar / picks / extends
-#include "features/store/Lib.hpp"
-#include "features/store/Reader.hpp"
 #include "market/quote/Segment.hpp" // 段 (个股 / 篮子两类与外盘全史同一套)
-#include "market/quote/lib/BasketRow.hpp"
-#include "market/quote/route/StockRoute.hpp" // 新浪归档
 
 #include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <numeric>
-#include <optional>
-#include <set>
-#include <string>
 
 namespace market::quote {
 
@@ -112,8 +95,6 @@ inline void each_kind(F &&f) {
   f.template operator()<kStock>();
   f.template operator()<kBasket>();
 }
-
-using base::snap::items;
 
 // 一行一日过链 z: base = 当日前收 (存价口径), close = 当日收; origin = 首个有根日的因子. 返回当日因子
 inline double step(PriceLib::Link &z, float base, float close, double origin) {

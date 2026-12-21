@@ -81,7 +81,7 @@ private:
   bool opened_ = false; // 当日已有成交
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Intraday(N) N(Intraday, (Intraday), (minute_data, Kline.out(Kline.close), Fund.out(Fund.pre_close)), onMinute)
 
 #define INTRADAY_LAG_ROW(X, CAT1, k) \

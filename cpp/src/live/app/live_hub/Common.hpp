@@ -3,32 +3,16 @@
 #pragma once
 
 #include "live/app/LiveHub.hpp"
-
-#include "alpha/engine/File.hpp"  // load_factor (年换手 / 中文名 / 说明)
-#include "alpha/engine/Table.hpp" // factor_dir_of / table_of
-#include "base/thread/Detach.hpp"
-#include "data/asset/Info.hpp"
-#include "disk/Json.hpp"
-#include "features/store/Lib.hpp"
-#include "live/app/QuoteFeed.hpp"
-#include "live/pull/Flows.hpp"
-#include "live/trade/Attrib.hpp"
-#include "market/app/MarketHub.hpp"
+#include "live/broker/Trace.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <chrono>
-#include <cmath>
-#include <cstddef>
-#include <filesystem>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <set>
-#include <tuple>
-#include <unordered_set>
 
 namespace live::app {
 

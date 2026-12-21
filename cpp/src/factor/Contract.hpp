@@ -19,7 +19,7 @@
 //     factor::ts::stream::<Name>  factor::cs::stream::<Name>  实盘流式 (逐点因果, O(d) 状态)  ts/Stream.hpp  cs/Stream.hpp
 //     factor::ts::cpu::<Name>     factor::cs::cpu::<Name>     挖掘 CPU (整张量向量化批算)     ts/Cpu.hpp     cs/Cpu.hpp
 //     factor::ts::gpu::<Name>     factor::cs::gpu::<Name>     挖掘 GPU (CUDA, 向量化)         ts/Gpu.cuh     cs/Gpu.cuh
-//   缺任一侧 → op_check 编译错 (分派由 OP_ALL 宏展开).
+//   缺任一侧 → 编译错 (各后端末尾的算子类型表 Ops 由 OP_ALL 展开, 分派 / 对拍按下标取, OpTable.hpp).
 //   OpTable 的"T 窗"列是**载荷**: 流式 TS struct 带 kT, op_check static_assert 对表;
 //   A 域 / 核类是纯语义列, 实现侧不带载荷 (后端怎么算不受表约束).
 //
@@ -136,6 +136,8 @@ using rule::is_seg;
 using rule::kGeoCount;
 using rule::kGeos;
 using rule::kSegMax;
+using rule::Lift; // 提频几何 (相位平面; Dag::lift, evaluator 按它定 TS / CS 的视图)
+using rule::lift_of;
 inline constexpr int kMaxD = 255;  // 窗长 / 滞后 d 的上限 (行, 各层同一个): 长窗口应降到更粗的层上做, 不在细层上拉长
 inline constexpr int kMaxOps = 40; // 一个表达式的算子节点数上限 (复用的子式只计一次, = expr::Expr::n_ops)
 // ---- 调用形状 (文件头【调用形状】; 指针是宿主还是设备地址由后端定) ----

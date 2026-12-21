@@ -1,6 +1,18 @@
 // PriceLib — 个股类 —— 库段 (all.bar 日行 + 分钟根, 篮子同趟合成) / 补段 (基本面 → 新浪归档)
 #include "market/quote/lib/price_lib/Common.hpp"
 
+#include "data/fund/Axis.hpp"
+#include "data/fund/Scan.hpp"
+#include "data/fund/Store.hpp"
+#include "features/bar/Bar1mDay.hpp"
+#include "features/pool/Basket.hpp"
+#include "features/pool/Select.hpp"
+#include "features/store/Day.hpp"
+#include "features/store/Lib.hpp"
+#include "features/store/Reader.hpp"
+#include "market/quote/lib/BasketRow.hpp"
+#include "market/quote/route/StockRoute.hpp"
+
 namespace market::quote {
 
 namespace {

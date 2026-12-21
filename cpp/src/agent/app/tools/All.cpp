@@ -1,6 +1,13 @@
 // 工具实现表 (AGENT_TOOLS 唯一展开, 声明在 rig/Rig.hpp): 四形一律包成 开拍 (Call, Seat) → Prep; 存档复原按结果类型探 R::load
-//   全部工具的头经 All.hpp 齐: 底座 (rig/) 只经 open_tool / restore_tool 进来, 不认具体工具
+//   结果类型经 All.hpp ResOf: 底座 (rig/) 只经 open_tool / restore_tool 进来, 不认具体工具
 #include "agent/app/tools/All.hpp"
+
+#include "agent/app/Enum.hpp"
+#include "agent/app/lab/Desk.hpp"
+#include "agent/app/lab/Lab.hpp"
+#include "agent/app/rig/Rig.hpp"
+#include "agent/app/rig/Tools.hpp"
+#include "nlohmann/json.hpp"
 
 namespace agent::app {
 
@@ -45,7 +52,7 @@ struct Spec {
   RestoreFn restore;
 };
 
-#define AGENT_TOOL_SPEC(T, id, cn, F, B, Fn, A, R) Spec{open_of<Form::F, &Fn>(), restore_of<R>()},
+#define AGENT_TOOL_SPEC(T, id, cn, F, B, Fn, A) Spec{open_of<Form::F, &Fn>(), restore_of<ResOf<Tool::T>>()},
 constexpr Per<Tool, Spec> kSpecs{{{AGENT_TOOLS(AGENT_TOOL_SPEC)}}};
 #undef AGENT_TOOL_SPEC
 

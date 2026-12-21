@@ -25,6 +25,7 @@
 #pragma once
 
 #include "factor/Contract.hpp"
+#include "factor/OpTable.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -547,5 +548,8 @@ using TsResidRoll = Roll<core::Resid>;
 using TsWMeanCum = Expand<core::WMean>;
 using TsWMeanRoll = Roll<core::WMean>;
 using TsLinFix = LinFix;
+
+// 本后端的算子类型表 (OpTable.hpp: 下标 = 全局 idx, ALL / GROUP 行 = void)
+using Ops = OP_TS_TYPES;
 
 } // namespace factor::ts::stream

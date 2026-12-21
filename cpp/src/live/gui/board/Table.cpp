@@ -1,6 +1,9 @@
 // Live 持仓 · 调仓页: 持仓表 + 事务日志 + 行情图
 #include "live/gui/board/Common.hpp"
 
+#include "kit/table/Sheet.hpp"
+#include "kit/widget/Kit.hpp"
+
 namespace live::gui::detail {
 
 // ---- 持仓表 ----

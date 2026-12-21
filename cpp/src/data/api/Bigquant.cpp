@@ -5,7 +5,6 @@
 
 #include <arrow/array.h>
 #include <arrow/buffer.h>
-#include <arrow/flight/api.h>
 #include <arrow/flight/client.h>
 #include <arrow/flight/types.h>
 #include <arrow/result.h>

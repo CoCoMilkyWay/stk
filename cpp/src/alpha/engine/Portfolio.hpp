@@ -1,7 +1,6 @@
 // 因子组合 (Market 组合 / 实盘因子 / 组合账同一份): 盘上件 output/alpha/portfolios/<名>.json 的条目 ⇄ 对照因子文件的解析结果
 #pragma once
 
-#include "alpha/engine/File.hpp"
 #include "alpha/engine/Table.hpp"
 #include "factor/stat/Book.hpp" // Pnl / kBufRatios
 #include "factor/stat/Contract.hpp"

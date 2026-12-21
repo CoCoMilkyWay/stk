@@ -4,6 +4,7 @@
 #include "features/app/analysis/Analysis.hpp"
 #include "features/method/Cs.hpp"
 #include "features/method/Ts.hpp"
+#include "features/schema/Integrity.hpp"
 #include "features/schema/Schema.hpp"
 #include "math/spectral/IirBandpass.hpp"
 #include "math/stationary/TodProfile.hpp"

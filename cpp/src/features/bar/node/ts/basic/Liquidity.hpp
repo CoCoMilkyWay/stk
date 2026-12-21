@@ -116,7 +116,7 @@ private:
   float prev_ = kNaN;   // 上一有成交日后复权收盘
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_Range30m(N) N(Range30m, (Range30m), (minute_data), onMinute)
 #define NODE_LiqDay(N) N(LiqDay, (LiqDay), (day_data, AdjDay.out(AdjDay.close)), onClose)
 

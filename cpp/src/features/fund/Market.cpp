@@ -2,6 +2,10 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/fund/Data.hpp"
 
+#include "data/fund/Derive.hpp"
+#include "math/Lsq.hpp"
+#include "math/Stat.hpp"
+
 namespace features::fund::detail {
 
 // 成对样本 (x, y) 一个 (缺对 → 空)
@@ -114,13 +118,13 @@ bool solve_trend(const double *c, double (&b)[kTrendK]) {
   double C[kTrendK * kTrendK];
   for (int i = 0; i < kTrendK; ++i) {
     for (int j = i; j < kTrendK; ++j)
-      C[j * kTrendK + i] = saa[lsq::tri_index(i, j, kTrendK)] - sa[i] * sa[j] / n;
+      C[j * kTrendK + i] = saa[math::lsq::tri_index(i, j, kTrendK)] - sa[i] * sa[j] / n;
     C[i * kTrendK + i] *= 1.0 + kTrendRidge;
     b[i] = say[i] - sa[i] * sy / n;
   }
-  if (!lsq::chol(C, kTrendK, 1e-12))
+  if (!math::lsq::chol(C, kTrendK, 1e-12))
     return false;
-  lsq::chol_solve(C, kTrendK, b);
+  math::lsq::chol_solve(C, kTrendK, b);
   return true;
 }
 

@@ -2,6 +2,9 @@
 #include "alpha/gui/TabInspect.hpp"
 
 #include "alpha/gui/inspect/Common.hpp"
+#include "kit/Theme.hpp"
+#include "kit/widget/Kit.hpp"
+#include "kit/widget/Tip.hpp"
 
 namespace alpha::gui {
 
@@ -184,7 +187,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
       kit::tip("分层图的滚动窗口 (交易日, 对数刻度): 每点 = 该日前 W 日的对数累计 × 一年 / W\n"
                "• 拉满 = 全段: 从起点的对数累计, 末点 = 全段对数年化\n"
                "• 起点前不足 W 日按 0 补\n"
-               "• 右侧截面柱 = 光标日的窗口值, 图上淡色带 = 该窗口\n"
+               "• 右侧截面柱 = 光标日的窗口值, 分布 = 该窗口内的日收益, 图上淡色带 = 该窗口\n"
                "• 图例的对数年化 / 夏普 / 年换手恒为全段");
   }
 

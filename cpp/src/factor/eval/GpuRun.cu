@@ -5,17 +5,16 @@
 //   逐点链融合节点 (Dag fuse) 的解释核在 run_fused.
 // ============================================================================
 
-#include "factor/cs/Gpu.cuh" // IWYU pragma: keep
-#include "factor/ts/Gpu.cuh" // IWYU pragma: keep
-
-#include "factor/stat/Gpu.cuh" // IWYU pragma: keep
-
 #include "factor/OpTable.hpp"
+#include "factor/cs/Gpu.cuh"
 #include "factor/eval/GpuRun.hpp"
+#include "factor/stat/Gpu.cuh"
+#include "factor/ts/Gpu.cuh"
 
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #define CU(call)                                         \
@@ -61,23 +60,20 @@ void plane_free(DevPlane &p) { // v 可空 (upload_mask 的掩码平面)
   CU(cudaFree(p.m));
 }
 
-// 算子分派表 (下标 = expr::kOps 下标): A 域 token 粘贴选命名空间 (SELF → ts, ALL / GROUP → cs); 表里有名字而 Gpu.cuh 无同名 struct → 编译错
+// 算子分派表 (下标 = expr::kOps 下标): 两后端的算子类型表按下标取 (OpTable.hpp op_at: SELF → ts, ALL / GROUP → cs); 表里有名字而 Gpu.cuh 无同名 struct → 编译错
 struct Kernel {
   size_t (*scratch)(const Call &);
   void (*run)(const Call &, void *, cudaStream_t);
   bool cs; // 收池掩码 g
 };
+template <int... K>
+const Kernel *kernel_table(std::integer_sequence<int, K...>) {
+  static const Kernel table[] = {Kernel{&factor::op_at<ts::Ops, cs::Ops, K>::scratch, &factor::op_at<ts::Ops, cs::Ops, K>::run, factor::op_cs<ts::Ops, K>}...};
+  return table;
+}
 const Kernel &kernel(int op) {
-#define G_SELF(Name) Kernel{&ts::Name::scratch, &ts::Name::run, false}
-#define G_ALL(Name) Kernel{&cs::Name::scratch, &cs::Name::run, true}
-#define G_GROUP G_ALL
-#define G_ROW(Name, c_name, ar, t, a, kern, kdom, in_dom, out_dom, op_tex, note) G_##a(Name),
-  static const Kernel table[] = {OP_ALL(G_ROW)};
-#undef G_ROW
-#undef G_GROUP
-#undef G_ALL
-#undef G_SELF
-  assert(op >= 0 && op < static_cast<int>(sizeof(table) / sizeof(table[0])));
+  static const Kernel *const table = kernel_table(std::make_integer_sequence<int, ts::Ops::size>{});
+  assert(op >= 0 && op < ts::Ops::size);
   return table[op];
 }
 

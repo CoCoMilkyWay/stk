@@ -7,6 +7,7 @@
 #pragma once
 
 #include "base/Date.hpp"
+#include "live/broker/Base.hpp"
 #include "live/broker/Broker.hpp"
 #include "rule/Sec.hpp"
 

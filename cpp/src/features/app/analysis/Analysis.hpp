@@ -3,7 +3,6 @@
 #include "base/log/Profiler.hpp"
 #include "base/thread/Exec.hpp"
 #include "base/thread/Progress.hpp"
-#include "features/schema/Integrity.hpp" // IWYU pragma: export
 #include "features/schema/TimeIndex.hpp"
 #include "features/store/Request.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
 #include "math/distribution/PdfSnap.hpp"

@@ -31,7 +31,7 @@ private:
   const Port &ask_price_0_;
 };
 
-// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.hpp, 格式见 features/schema/Schema.hpp) ----
+// ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----
 #define NODE_MidPrice(N) N(MidPrice, (MidPrice), (tick_data, Depth.bid_price[0], Depth.ask_price[0]), onDepth)
 
 } // namespace features::node

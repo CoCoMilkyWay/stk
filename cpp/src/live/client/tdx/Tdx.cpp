@@ -1,5 +1,6 @@
 #include "live/client/tdx/Tdx.hpp"
 
+#include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
 #include "live/client/tdx/Heap.hpp"
 #include "live/client/tdx/Order.hpp"
