@@ -1,7 +1,7 @@
 // Load — 评估域 / 分块计划 / 两侧特征库装载 / 进程唯一计算面 Store / 作业层 (全部因子服务、篮子账与观察工具共用):
 //   结局 Rc; 评估域 Domain (domain_of: 所用库 + 评估期 + 预热 + A 轴) × 需求 Need (前后带 Bands + 每格字节) → 分块 Plan;
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
-//     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
+//     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶; 提频表的叶按 Table.hpp【提频】: 本层盘中源取已收的末一根因子行, K 线 / 量额叶 = 网格层 K 线的滑窗)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 冲击平面 [金额段] (成本模型) → YPlanes, load_y)
 //     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 内存 intraday::Bar 张量 (临时整日 / 今日)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):

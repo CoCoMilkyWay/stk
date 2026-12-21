@@ -37,12 +37,14 @@ std::vector<LeafId> XCols::ids(const std::vector<std::string> &codes) const {
   return out;
 }
 
+std::string FeatureTable::name() const { return grid == lv ? factor_level(lv).name : std::string(factor_level(grid).name) + "." + factor_level(lv).name; }
+
 factor::expr::FeatureLookup FeatureTable::lookup() const {
   factor::expr::FeatureLookup fl;
   fl.feature = [this](std::string_view code) {
     if (const FeatureCol *c = x.find(code))
       return c->allowed ? factor::expr::FeatureState::Ok : factor::expr::FeatureState::Forbidden;
-    // 档.层.列 的层比网格细 (字段表只收不细于网格的层)
+    // 档.层.列 的层比因子层细 (字段表只收不细于因子层的层)
     const size_t p = code.find('.'), q = p == std::string_view::npos ? p : code.find('.', p + 1);
     if (q != std::string_view::npos)
       for (size_t l = 0; l < factor_level(lv).level; ++l)
@@ -50,7 +52,7 @@ factor::expr::FeatureLookup FeatureTable::lookup() const {
           return factor::expr::FeatureState::Finer;
     return factor::expr::FeatureState::Missing;
   };
-  fl.label = [this](rule::HoldId hold) { return label_leaf(hold); };
+  fl.label = [this](rule::HoldId hold) { return step > 1 ? std::string() : label_leaf(hold); }; // 提频: 标签在网格层, 不是因子层的叶
   return fl;
 }
 
@@ -80,7 +82,7 @@ bool FeatureTable::check_grid(const factor::expr::Expr &e, std::string &err) con
 factor::expr::Expr FeatureTable::reparse(std::string_view canon) const {
   factor::expr::Expr e;
   std::string err;
-  const bool ok = factor::expr::parse(canon, lookup(), seg, e, err);
+  const bool ok = factor::expr::parse(canon, lookup(), eseg(), e, err);
   assert(ok && "已校验的规范串必可再解析");
   (void)ok;
   return e;
@@ -103,7 +105,7 @@ HoldPts hold_pts(rule::HoldId hold, FactorLevelId lv) {
   const FactorLevel &L = factor_level(lv);
   const bool at_close = close_entry(0, L.geo());
   const std::string price = "次分钟VWAP", close_price = "收盘撮合价", open_price = "开盘撮合价";
-  const std::string at = at_close ? "C(T)" : "C(" + std::string(L.name) + ")";
+  const std::string at = at_close ? "C(T)" : "C(" + std::string(features::level_unit(L.level)) + ")";
   const HoldPoint open{at, at_close ? close_price : price};
   if (hold_kind(hold) == rule::HoldKind::Min)
     return {open, {at + "+" + std::to_string(hold_n(hold)) + "m", price}};
@@ -168,7 +170,7 @@ features::PerLib<features::store::Lib> factor_libs(const std::string &pool) {
 FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId id) {
   const FactorLevel &lv = factor_level(id);
   FeatureTable t;
-  t.lv = id;
+  t.lv = t.grid = id;
   t.seg = lv.seg;
   t.feature = &feature;
   for (const features::TierId tier : {features::TierId::Lob, features::TierId::Bar}) {
@@ -180,6 +182,7 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
       for (size_t i = 0; i < list.size(); ++i) {
         const features::ColMeta &f = list[i];
         t.x.leaves.push_back({{tier, l, static_cast<uint32_t>(i)}, pre + f.code, f.valid_type, f.data_type == features::FeatureDataType::TS || f.data_type == features::FeatureDataType::CS});
+        t.x.leaves.back().tf = f.ts_tf;
         const bool fresh = t.x.index.emplace(t.x.leaves.back().code, static_cast<LeafId>(t.x.leaves.size() - 1)).second;
         assert(fresh && "叶名重复");
         (void)fresh;
@@ -247,19 +250,70 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
 }
 
 namespace {
+
+// 层 lv 的提频表 (【提频】): live 档的表 (网格 / 门控 / 标签 / 成本 / K 线) 换上 lv 表的叶; 本层 K 线 / 量额叶标聚合 (kLifts)
+FeatureTable build_lift_table(const features::Feature &feature, FactorLevelId lv) {
+  assert(liftable(lv));
+  FeatureTable t = build_feature_table(feature, kLiveLevel);
+  FeatureTable s = build_feature_table(feature, lv);
+  t.lv = lv;
+  t.step = t.seg / s.seg;
+  t.x = std::move(s.x);
+  if (t.step == 1)
+    return t;
+  const size_t level = factor_level(lv).level;
+  const std::string pre = std::string(features::tier_name(features::TierId::Bar)) + "." + features::kLevelToken[level] + ".";
+  for (FeatureCol &c : t.x.leaves) {
+    c.target = false; // 回归目标 = 网格层标签, 不在因子层的叶里
+    if (c.tier != features::TierId::Bar || c.level != level)
+      continue;
+    for (const LiftRule &r : kLifts)
+      if (c.code == pre + features::kline_code(level, r.f))
+        c.agg = r.agg, c.adj = r.adj;
+  }
+  for (BarCol &k : t.b.at) // K 线叶号指 live 档的叶; 提频表的叶是因子层的
+    k.leaf = kNoCol;
+  const auto day = [&](const char *code) { return Col{features::TierId::Bar, features::L_1day, static_cast<uint32_t>(features::level_col(features::TierId::Bar, features::L_1day, code))}; };
+  t.ratio[0] = day("close_adj_day"), t.ratio[1] = day("close_day");
+  return t;
+}
+
 struct TableShelf {
   std::mutex mu;
-  PerFactorLevel<std::shared_ptr<const FeatureTable>> v;
+  PerFactorLevel<std::shared_ptr<const FeatureTable>> v, lift;
 };
+TableShelf &shelf() {
+  static base::Epochal<TableShelf> s;
+  return s.get();
+}
+
 } // namespace
 
 std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, FactorLevelId lv) {
-  static base::Epochal<TableShelf> shelf;
-  auto &[mu, v] = shelf.get();
-  std::lock_guard<std::mutex> lock(mu);
-  if (!v[lv])
-    v[lv] = std::make_shared<FeatureTable>(build_feature_table(feature, lv));
-  return v[lv];
+  TableShelf &s = shelf();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (!s.v[lv])
+    s.v[lv] = std::make_shared<FeatureTable>(build_feature_table(feature, lv));
+  return s.v[lv];
+}
+
+std::shared_ptr<const FeatureTable> lift_of(const features::Feature &feature, FactorLevelId lv) {
+  TableShelf &s = shelf();
+  std::lock_guard<std::mutex> lock(s.mu);
+  if (!s.lift[lv])
+    s.lift[lv] = std::make_shared<FeatureTable>(build_lift_table(feature, lv));
+  return s.lift[lv];
+}
+
+bool lift_parse(const FeatureTable &lt, std::string_view src, factor::expr::Expr &e, std::string &err) {
+  if (!factor::expr::parse(src, lt.lookup(), lt.eseg(), e, err))
+    return false;
+  for (const factor::expr::Node &n : e.nodes)
+    if (const factor::expr::OpInfo *o = n.op >= 0 ? &factor::expr::kOps[n.op] : nullptr; o && o->t == factor::T::ROLL && o->a != factor::A::SELF) {
+      err = std::string(o->name) + " 的窗是网格行上已实现的标签 (ROLL × 截面), 不能提频";
+      return false;
+    }
+  return true;
 }
 
 bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
@@ -279,23 +333,40 @@ bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_
   return sc.libs[label_lib(features::store::pool_id(pool))].ready(); // 标签库未建 → false; 叶所在库未建由评估域报 (span_of)
 }
 
+FactorScope lift_scope(const FactorScope &sc, FactorLevelId lv) {
+  assert(factor_level(sc.lv).live && "提频作用域从 live 档换");
+  FactorScope s = sc;
+  s.lv = lv;
+  s.ft = lift_of(*sc.ft->feature, lv);
+  return s;
+}
+
 namespace {
 std::mutex g_caps_mu;
-std::map<std::pair<std::string, FactorLevelId>, int> g_caps;
+std::map<std::pair<std::string, std::string>, int> g_caps;
 } // namespace
 
-void cap_years(const std::string &pool, FactorLevelId lv, int years) {
+void cap_years(const std::string &pool, const std::string &table, int years) {
   assert(years >= 1);
   std::lock_guard<std::mutex> lock(g_caps_mu);
-  const auto [it, fresh] = g_caps.try_emplace({pool, lv}, years);
+  const auto [it, fresh] = g_caps.try_emplace({pool, table}, years);
   if (!fresh)
     it->second = std::min(it->second, years);
 }
 
 int year_cap(const std::string &pool, FactorLevelId lv) {
   std::lock_guard<std::mutex> lock(g_caps_mu);
-  const auto it = g_caps.find({pool, lv});
-  return it == g_caps.end() ? 0 : it->second;
+  const auto cap = [&](const std::string &table) {
+    const auto it = g_caps.find({pool, table});
+    return it == g_caps.end() ? 0 : it->second;
+  };
+  if (!factor_level(lv).live)
+    return cap(factor_level(lv).name);
+  int m = 0;
+  for (const FactorLevel &l : kFactorLevels)
+    if (const int c = liftable(l.id) ? cap(std::string(factor_level(kLiveLevel).name) + "." + l.name) : 0; c > 0)
+      m = m > 0 ? std::min(m, c) : c;
+  return m;
 }
 
 } // namespace alpha::engine

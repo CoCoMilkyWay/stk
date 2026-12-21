@@ -49,8 +49,8 @@ namespace {
 
 // 预热: FactorScope::years > 0 时评估期之前另装 max(⌈统计日 · kWarmFrac⌉, warm_days) 日, 只给时序回看, 不计统计 (库首不够则预热至多占一半)
 constexpr double kWarmFrac = 0.1;
-// 单窗最长回看 kMaxD 行折成的本层日数: 盖住 TS 口径根 TsRankRoll(ts_norm_d) 与任一单层窗, 统计期首行即满窗
-constexpr size_t warm_days(int seg) { return static_cast<size_t>((factor::kMaxD + seg - 1) / seg); }
+// 单窗最长回看 kMaxD 个因子行折成的网格日数: 盖住 TS 口径根 TsRankRoll(ts_norm_d) 与任一单层窗, 统计期首行即满窗
+size_t warm_days(const FeatureTable &ft) { return static_cast<size_t>((ft.look(factor::kMaxD) + ft.seg - 1) / ft.seg); }
 // 宿主内存预算 (总内存 × kHostFrac − 当前已用) 与空闲显存预算 (空闲显存 × kVramFrac); Store::budget / vram 另加回本计算面可复用部分
 constexpr double kHostFrac = 0.8;
 constexpr double kVramFrac = 0.85;
@@ -147,7 +147,7 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
   if (sc.years > 0) {
     const base::Ymd edge = dm.dates.back() - static_cast<base::Ymd>(sc.years) * 10000;
     s = n - base::upper(dm.dates, edge);
-    w = std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft.seg));
+    w = std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft));
     if (s + w > n) {
       w = std::min(w, n / 2);
       s = n - w;
@@ -162,7 +162,7 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
     }
     dm.dates.resize(b), dm.days.resize(b);
     s = b - a;
-    w = std::min(a, sc.years > 0 ? std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft.seg)) : size_t{0});
+    w = std::min(a, sc.years > 0 ? std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft)) : size_t{0});
     const auto cut = static_cast<std::ptrdiff_t>(a - w);
     dm.dates.erase(dm.dates.begin(), dm.dates.begin() + cut);
     dm.days.erase(dm.days.begin(), dm.days.begin() + cut);
@@ -274,6 +274,25 @@ Span shape_of(const Job &j, const Chunk &k) {
   return s;
 }
 
+// 提频表 (step > 1) 的读计划: 因子层本层的盘中源改投影 = 已收的末一根因子行 (网格行恰是其行末 → 该行, 否则其前一行; 日内首个因子行收前 = 前一交易日末行).
+//   as-of 对网格恒落本层的前一行 (本层与网格同刻收行而后写), 改后与因子层网格在因子行末同值 (Table.hpp【提频】); 更粗层 / 盘后源的 as-of 两网格本就同值
+void lift_rows(features::store::ReadPlan &p, const FeatureTable &ft) {
+  if (ft.step == 1)
+    return;
+  const size_t level = factor_level(ft.lv).level;
+  for (features::store::Source &s : p.srcs) {
+    if (s.level != level || s.settle)
+      continue;
+    s.cur = s.carry = false;
+    for (size_t t = 0; t < s.row.size(); ++t) {
+      const int k = static_cast<int>(t) / ft.step; // 网格行 t 所在的因子行
+      s.row[t] = static_cast<int32_t>(static_cast<int>(t) % ft.step == ft.step - 1 ? k : k - 1);
+      s.cur |= s.row[t] >= 0;
+      s.carry |= s.row[t] < 0;
+    }
+  }
+}
+
 template <class OnDay>
 bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_day) {
   const FeatureTable &ft = j.ft();
@@ -283,7 +302,8 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_
   const size_t n_cols = cols.refs.size();
   assert(n_cols > 0);
   F.progress.begin(base::Phase::Loading, k.d1 - k.d0);
-  const features::store::ReadPlan plan = features::store::read_plan(*ft.feature, factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
+  features::store::ReadPlan plan = features::store::read_plan(*ft.feature, factor_level(ft.grid).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
+  lift_rows(plan, ft);
   const PlanAt pa(plan);
   const features::store::Readers rd = dm.rs.readers(lr.ptr);
   std::vector<features::store::IoSlot> slots(static_cast<size_t>(ex.threads()));
@@ -308,6 +328,102 @@ double cell_bytes(const Need &n) {
          kCellBytes<U16> * ((y.imp ? kImpPlanes : 0) + (y.ry ? y.hd.n : 0));
 }
 
+// 提频叶的源 (Table.hpp【提频】): 网格层 K 线 (开高低收 / 量 / 额) [kLiftBars] + 复权比两列 (FeatureTable::ratio), 暂存同块形
+inline constexpr Bar kLiftBars[] = {Bar::Open, Bar::High, Bar::Low, Bar::Close, Bar::Volume, Bar::Amount};
+enum LiftSrc : size_t { kSrcOpen,
+                        kSrcHigh,
+                        kSrcLow,
+                        kSrcClose,
+                        kSrcVolume,
+                        kSrcAmount,
+                        kSrcRatio,
+                        kSrcRaw,
+                        kLiftSrcs };
+static_assert(std::size(kLiftBars) == kSrcRatio);
+
+// 窗内一段相接的网格行: 量额原值和 + 有成交行的首开 / 极值
+struct Part {
+  double vol = 0.0, amt = 0.0;
+  float open = 0.f, high = 0.f, low = 0.f;
+  bool traded = false;
+};
+// a 在前, b 紧随其后
+Part join(const Part &a, const Part &b) {
+  Part o{a.vol + b.vol, a.amt + b.amt, a.traded ? a.open : b.open, 0.f, 0.f, a.traded || b.traded};
+  o.high = !a.traded ? b.high : !b.traded ? a.high
+                                          : std::max(a.high, b.high);
+  o.low = !a.traded ? b.low : !b.traded ? a.low
+                                        : std::min(a.low, b.low);
+  return o;
+}
+
+// 提频叶 (FeatureCol::agg) 块上逐格: 网格行 t 恰是因子行末 (t mod step = step − 1) → 读进来的原值不动; 其余 = 窗 (t − step, t] 的聚合 (块首截断, 前带盖住) —
+//   窗 = 前一因子行的后缀 [t − step + 1, 其行末] ∪ 本因子行的前缀 [其行首, t]: 每只资产后缀逆扫一趟, 前缀顺扫时与之合 (每格 O(1));
+//   有成交 = 量 > 0 且末收有值; 值 = Agg 式 (无成交的首开 / 极值 / 均价 = 末收) [× 复权比] → 叶的落盘变换; 末收 (与复权比) 无值 → 无效
+void lift_leaves(base::exec::ForkJoin &ex, const FeatureTable &ft, const Span &sh, std::span<const LeafId> ids, std::vector<Leaf> &out, const std::vector<Leaf> &src) {
+  const int P = ft.step, T = sh.T;
+  const size_t A = static_cast<size_t>(sh.A);
+  const features::ts::TfId tv = ft.b[Bar::Volume].tf, ta = ft.b[Bar::Amount].tf;
+  std::vector<size_t> at; // 提频叶在 ids 的下标
+  for (size_t i = 0; i < ids.size(); ++i)
+    if (ft.x.leaves[ids[i]].agg != Agg::None)
+      at.push_back(i);
+  std::vector<std::vector<Part>> suf(static_cast<size_t>(ex.threads()));
+  ex.tasks(static_cast<int>(A), [&](int ai, int tid) {
+    const size_t a = static_cast<size_t>(ai);
+    std::vector<Part> &S = suf[static_cast<size_t>(tid)];
+    S.resize(static_cast<size_t>(T));
+    const auto cell = [&](int t) {
+      const size_t i = static_cast<size_t>(t) * A + a;
+      const double v = src[kSrcVolume].m[i] ? features::ts::raw(tv, src[kSrcVolume].v[i]) : 0.0, m = src[kSrcAmount].m[i] ? features::ts::raw(ta, src[kSrcAmount].v[i]) : 0.0;
+      return Part{v, m, src[kSrcOpen].v[i], src[kSrcHigh].v[i], src[kSrcLow].v[i], v > 0.0 && src[kSrcClose].m[i]};
+    };
+    for (int t = T - 1; t >= 0; --t)
+      S[static_cast<size_t>(t)] = t % P == P - 1 ? cell(t) : join(cell(t), S[static_cast<size_t>(t) + 1]);
+    Part pre;
+    for (int t = 0; t < T; ++t) {
+      pre = t % P == 0 ? cell(t) : join(pre, cell(t));
+      if (t % P == P - 1)
+        continue;
+      const Part w = t >= P ? join(S[static_cast<size_t>(t - P + 1)], pre) : pre;
+      const size_t i = static_cast<size_t>(t) * A + a;
+      const float c = src[kSrcClose].v[i];
+      const bool mc = src[kSrcClose].m[i], mr = src[kSrcRatio].m[i] && src[kSrcRaw].m[i] && src[kSrcRaw].v[i] > 0.f;
+      const float r = mr ? src[kSrcRatio].v[i] / src[kSrcRaw].v[i] : 0.f;
+      for (const size_t li : at) {
+        const FeatureCol &fc = ft.x.leaves[ids[li]];
+        double x = c;
+        switch (fc.agg) {
+        case Agg::First:
+          x = w.traded ? w.open : c;
+          break;
+        case Agg::High:
+          x = w.traded ? w.high : c;
+          break;
+        case Agg::Low:
+          x = w.traded ? w.low : c;
+          break;
+        case Agg::Volume:
+          x = w.vol;
+          break;
+        case Agg::Amount:
+          x = w.amt;
+          break;
+        case Agg::Vwap:
+          x = w.vol > 0.0 ? w.amt / w.vol : c;
+          break;
+        case Agg::Last:
+        case Agg::None:
+          break;
+        }
+        const bool ok = mc && (!fc.adj || mr);
+        out[li].v[i] = ok ? features::ts::apply(fc.tf, static_cast<float>(fc.adj ? x * r : x)) : 0.f;
+        out[li].m[i] = ok;
+      }
+    }
+  });
+}
+
 bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids, std::vector<Leaf> &out) {
   TRACE_N("FactorsLoadX");
   const FeatureTable &ft = j.ft();
@@ -315,13 +431,33 @@ bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids,
   const size_t A = static_cast<size_t>(sh.A), n = sh.n(), VR = static_cast<size_t>(ft.seg), nf = ids.size();
   ColList cols{j.dm.pool, {}, {}};
   out.assign(nf, Leaf{});
+  bool lift = false;
   for (size_t i = 0; i < nf; ++i) {
     const FeatureCol &c = ft.x.leaves[ids[i]];
     assert(c.allowed || c.target);
     cols.add(c);
     out[i].resize(n);
+    lift = lift || c.agg != Agg::None;
   }
-  return read_days(F, j, k, std::move(cols), [&](const auto &view, const features::store::Day &, size_t d, size_t) { leaf_day(view, 0, VR, A, std::span<Leaf>(out), d * VR * A); });
+  std::vector<Leaf> src;
+  if (lift) {
+    for (const Bar b : kLiftBars)
+      cols.add(ft.b[b]);
+    for (const Col &c : ft.ratio)
+      cols.add(c);
+    src.assign(kLiftSrcs, Leaf{});
+    for (Leaf &l : src)
+      l.resize(n);
+  }
+  if (!read_days(F, j, k, std::move(cols), [&](const auto &view, const features::store::Day &, size_t d, size_t) {
+        leaf_day(view, 0, VR, A, std::span<Leaf>(out), d * VR * A);
+        if (lift)
+          leaf_day([&](size_t c, size_t t) { return view(nf + c, t); }, 0, VR, A, std::span<Leaf>(src), d * VR * A);
+      }))
+    return false;
+  if (lift)
+    lift_leaves(F.S.ex, ft, sh, ids, out, src);
+  return true;
 }
 
 // 相邻 N 列 [c0, c0 + N) 第 t 行的视图 ⇄ 其在格 a 的值 (任一列无源 → false)
@@ -427,7 +563,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
       const std::vector<std::optional<cost::Day>> &P = pri[tid];
       View w[cost::kRowN];
       views_at(view, row_at, t, w);
-      const size_t sec = features::level_end_sec(factor_level(ft.lv).level, t) - 1; // 本层行 t 收行的交易秒 (行半的 as-of 时刻)
+      const size_t sec = features::level_end_sec(factor_level(ft.grid).level, t) - 1; // 网格行 t 收行的交易秒 (行半的 as-of 时刻)
       for (size_t a = 0; a < A; ++a) {
         if (!g.gate[row + a])
           continue;
@@ -582,8 +718,9 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   const Chunk &k = j.P.chunks[ki];
   assert(k.d0 <= k.s0 && k.s0 < k.s1 && k.s1 <= k.d1 && k.d1 <= j.dm.days.size());
   const FeatureTable &ft = j.ft();
-  const std::string dom = std::string(factor_level(ft.lv).name) + "|" + j.dm.key();
-  const std::string base = dom + "|" + std::to_string(k.d0) + "-" + std::to_string(k.d1) + "|";
+  // 平面的身份: 叶按字段表 (LeafId 随表; 提频表另成一份), 门控 / 标签 / 冲击按网格层 (同网格的表共用)
+  const std::string days = "|" + j.dm.key() + "|" + std::to_string(k.d0) + "-" + std::to_string(k.d1) + "|";
+  const std::string base = ft.name() + days, ybase = std::string(factor_level(ft.grid).name) + days;
   const Span sh = shape_of(j, k);
   const double n = static_cast<double>(sh.n());
   c = Block{};
@@ -594,14 +731,14 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   c.u0 = (static_cast<int>(k.d0) - static_cast<int>(j.dm.warm)) * ft.seg;
   c.s.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.s.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
   c.x_gen = std::hash<std::string>{}(base + "#" + std::to_string(epoch_));
-  c.gen = std::hash<std::string>{}(base + j.n.y.key() + "#" + std::to_string(epoch_));
+  c.gen = std::hash<std::string>{}(ybase + j.n.y.key() + "#" + std::to_string(epoch_));
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
   y.hd = j.hd(), y.imp.top = static_cast<float>(j.sc->cost.top);
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
 
-  const auto key = [&](char role, long long id) { return base + role + std::to_string(id); };
+  const auto key = [&](char role, long long id) { return (role == 'x' ? base : ybase) + role + std::to_string(id); };
   const YCore *core = nullptr;
   const auto set_core = [&](const YCore &p) { core = &p, y.gate = p.gate.data(), y.eo = p.eo.data(); };
   const auto set_hold = [&y](int i) { return [&y, i](const LabelPlanes &p) { y.labels[i] = &p; }; };
@@ -742,7 +879,7 @@ bool fit_years(Lease &F, Job &j) {
       break;
   }
   assert(s.years >= 1 && "1 年的整期装载都放不下内存 / 显存 (因子层太细)");
-  cap_years(sc.pool, sc.lv, s.years);
+  cap_years(sc.pool, sc.ft->name(), s.years);
   j.why = "评估期近 " + std::to_string(sc.years) + " 年 (" + std::to_string(days) + " 天) 整段装不下内存 / 显存预算, 本作用域最多 " + std::to_string(s.years) + " 年";
   std::fprintf(stderr, "[factors] %s, 评估年数封顶 %d 年\n", j.why.c_str(), s.years);
   return false;

@@ -149,6 +149,7 @@ const FactorHold *Factor::find(rule::HoldId h) const {
 Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTable &ft) {
   const factor::expr::FeatureLookup fl = ft.lookup();
   Factor f;
+  f.lv = ft.lv;
   f.file = std::string(file);
   f.name_en = dir.of(file).name;
   const ojson j = read_json(dir, file);
@@ -256,7 +257,7 @@ void save_factor(const FactorDir &dir, const Factor &f) {
 
 void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out) {
   FactorRow r;
-  r.file = f.file, r.name_en = f.name_en, r.name_cn = f.name_cn;
+  r.lv = f.lv, r.file = f.file, r.name_en = f.name_en, r.name_cn = f.name_cn;
   r.ret = f.ret, r.frame = f.frame;
   r.expr_raw = f.expr_raw, r.tmpl = f.tmpl, r.note = f.note, r.error = f.error;
   for (const FactorHold &h : f.holds)

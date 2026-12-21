@@ -5,7 +5,7 @@
 // =============================================================================
 //   HostPool      按 n_slots 预分配的宿主平面 (跨因子复用, 只 ensure 不清: 契约是后端写满每格)
 //   kernel        算子下标 → {scratch, run} (OP_ALL 展开; Contract【调用形状】)
-//   run_node      一个算子节点, 并行由 Exec 定 (base/Exec.hpp): Serial = 单线程 (对拍);
+//   run_node      一个算子节点 (TS 节点按 Dag::step 上相位交错的视图), 并行由 Exec 定 (base/Exec.hpp): Serial = 单线程 (对拍);
 //                 ForkJoin = 节点内切满核 (Search / Run / Inspect / Agent: 共享 DAG 顺序走节点). 与 Dag 计划解耦.
 //                 切法只看 A 域 (不认具体算子), 结果与单线程**逐位一致** (不是近似):
 //                   TS (SELF)        资产列各自独立 (段界 / 窗口历史都在列内) → 按列切任务 (宽见 ts_task_width)
@@ -132,19 +132,23 @@ inline void run_fused(Exec &ex, const DagNode &nd, const check::Plane *const in[
 }
 
 // in[a] (a < nd.n_in) 输入平面, out 输出平面 (已 ensure); sc.size() ≥ ex.threads()
-// cs_gate: 截面池掩码 [T][A] (文件头), 原样递给 CS 节点的算子; CS 节点必填, TS 节点不看. seg = 本层每段行数 (Contract【层几何】)
+// cs_gate: 截面池掩码 [T][A] (文件头), 原样递给 CS 节点的算子; CS 节点必填, TS 节点不看. seg = 网格每段行数 (Contract【层几何】);
+// step = 一个因子行占的网格行数 (Dag.hpp step): TS 节点 (含融合链) 在视图 [T / step][step · A] 上跑, 段长 seg / step
 template <class Exec>
-inline void run_node(Exec &ex, const DagNode &nd, const check::Plane *const in[kFuseIn], check::Plane &out, int T, int A, int seg,
+inline void run_node(Exec &ex, const DagNode &nd, const check::Plane *const in[kFuseIn], check::Plane &out, int T, int A, int seg, int step,
                      std::vector<check::Arena> &sc, const uint8_t *cs_gate) {
   assert(nd.op >= 0 && sc.size() >= static_cast<size_t>(ex.threads()));
+  assert((step == 1 || (seg % step == 0 && T % seg == 0)) && "提频: 段长是 step 的整倍数, 块为整段");
   const size_t n = static_cast<size_t>(T) * A;
   for (int a = 0; a < nd.n_in; ++a)
     assert(in[a] && in[a]->v.size() == n && in[a]->m.size() == n);
   assert(out.v.size() == n && out.m.size() == n);
+  const int Tv = T / step, Av = A * step, sv = seg / step; // TS 节点的视图
   if (nd.fu.n > 0)
-    return run_fused(ex, nd, in, out, T, A, geo_of(seg), sc);
+    return run_fused(ex, nd, in, out, Tv, Av, geo_of(sv), sc);
   const expr::OpInfo &o = expr::kOps[nd.op];
-  assert((o.a == A::SELF || cs_gate) && "CS 节点必须给截面池掩码 cs_gate");
+  const bool self = o.a == A::SELF;
+  assert((self || cs_gate) && "CS 节点必须给截面池掩码 cs_gate");
   Call c;
   In xs[kMaxIn];
   for (int a = 0; a < nd.n_in; ++a)
@@ -152,13 +156,13 @@ inline void run_node(Exec &ex, const DagNode &nd, const check::Plane *const in[k
   bind_in(c, xs, nd.n_in);
   c.g = cs_gate;
   c.o = {out.v.data(), out.m.data()};
-  c.T = T, c.A = A, c.geo = geo_of(seg), c.p = nd.p;
+  c.T = self ? Tv : T, c.A = self ? Av : A, c.geo = geo_of(self ? sv : seg), c.p = nd.p;
   const Kernel &k = kernel(nd.op);
   const size_t ws = k.scratch(c);
-  if (o.a == A::SELF) {
-    const int tw = ts_task_width(A, ex.threads());
-    ex.tasks((A + tw - 1) / tw, [&](int b, int tid) {
-      k.run(c, Range{b * tw, std::min(A, (b + 1) * tw)}, sc[static_cast<size_t>(tid)].get(ws));
+  if (self) {
+    const int tw = ts_task_width(Av, ex.threads());
+    ex.tasks((Av + tw - 1) / tw, [&](int b, int tid) {
+      k.run(c, Range{b * tw, std::min(Av, (b + 1) * tw)}, sc[static_cast<size_t>(tid)].get(ws));
     });
   } else
     ex.rows(T, [&](int t0, int t1, int tid) { k.run(c, Range{t0, t1}, sc[static_cast<size_t>(tid)].get(ws)); });
@@ -194,7 +198,7 @@ inline bool walk(Exec &ex, const Dag &d, const std::vector<const check::Plane *>
       for (int a = 0; a < nd.n_in; ++a)
         in[a] = at(nd.in[a]);
       const auto t0 = std::chrono::steady_clock::now();
-      run_node(ex, nd, in, hp.slots[static_cast<size_t>(nd.slot)], T, A, seg, sc, cs_gate);
+      run_node(ex, nd, in, hp.slots[static_cast<size_t>(nd.slot)], T, A, seg, d.step, sc, cs_gate);
       ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
     if (!visit(i, at, ms))

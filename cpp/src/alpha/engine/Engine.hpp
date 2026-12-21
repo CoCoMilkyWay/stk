@@ -1,5 +1,5 @@
 // Engine — 因子评估引擎 (Run / Search / Inspect / Portfolio / Agent 观察共用; 作业层 open_job ⇄ run_job 在 Load, 篮子消费者在 Ledger):
-//   森林 Forest: 去重算子 DAG + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat);
+//   森林 Forest: 去重算子 DAG (step = 字段表的, 提频即相位交错评) + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat);
 //     根集 Roots 按条目登记 (一次 add 一个条目; 因子根按 规范串 × 口径 去重, 纯表达式根随后) 后种成森林批 (每张 ≤ kBatch 个因子根, 纯表达式根在末张之末).
 //   双后端同构 Backend<Cpu | Gpu> (挂在进程唯一 Store::exec 上跨文件 / 跨趟常驻复用, 内存与显存纳入 Store 统一预算):
 //     work(d) ⇄ dev(d, H) (每格宿主工作区 ⇄ 显存字节) / kBatch / kRanks
@@ -59,6 +59,7 @@ inline Forest plant_forest(const FeatureTable &ft, std::span<const Root> rs, std
   for (const factor::expr::Expr *e : plain)
     es.push_back(e);
   Forest o{factor::build_forest(es, !plain.empty()), {}, {rs.begin(), rs.end()}, {}, {}};
+  o.d.step = ft.step;
   o.leaves = ft.x.ids(o.d.features);
   o.at.resize(o.d.nodes.size());
   for (size_t k = 0; k < o.r.size(); ++k) {
@@ -108,7 +109,7 @@ struct Roots {
     of.push_back(static_cast<int>(r.size() + plain.size() - 1));
     return static_cast<int>(of.size() - 1);
   }
-  // 回看行数 = 各根表达式 lookback 的最大值 (因子根 + 纯表达式根)
+  // 回看行数 = 各根表达式 lookback 的最大值 (因子根 + 纯表达式根; 因子行, seg = 因子层每日行数)
   int look(int seg) const {
     int look = 0;
     for (const Root &x : r)
@@ -649,8 +650,8 @@ public:
   // 森林批的需求: X 叶 = 各张之并, 每格工作量 / 显存 = 各张之最; 探针常驻按因子根数 R (0 = 只有纯表达式根: 不装标签秩, 前带只够回看), 前带按本森林的回看.
   //   调用方按需改了再交 open_job (Search 每趟候选数与模板回看 / Inspect 整期一块 / Agent 观察另加)
   Need need() const {
-    const int R = static_cast<int>(ps_.size()), look = roots_.look(sc_.ft->seg);
     const FeatureTable &ft = *sc_.ft;
+    const int R = static_cast<int>(ps_.size()), look = ft.look(roots_.look(ft.eseg()));
     const auto work = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::work(d) : Backend<Cpu>::work(d); };
     const auto dev = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::dev(d, hd_.n) : Backend<Cpu>::dev(d, hd_.n); };
     Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = (gpu_ ? Backend<Gpu>::kRanks : Backend<Cpu>::kRanks) && R > 0},

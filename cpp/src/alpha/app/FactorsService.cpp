@@ -2,6 +2,7 @@
 #include "alpha/app/FactorsService.hpp"
 
 #include "alpha/engine/Engine.hpp"
+#include "alpha/engine/Portfolio.hpp" // live_factors
 #include "base/Format.hpp"
 #include "base/Profiler.hpp"
 #include "factor/search/Config.hpp"
@@ -670,16 +671,30 @@ int FactorsService::broken() const {
   return static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const engine::FactorRow &r) { return !r.error.empty(); }));
 }
 
-// 扫描 → run_jobs; fs 是 worker 的底稿 (work = 其行, 一个因子的行连续), rows 是它的发布: 每个单位做完即换上该因子的行重发
+// 扫描 → run_jobs; fs 是 worker 的底稿 (work = 其行, 一个因子的行连续), rows 是它的发布: 每个单位做完即换上该因子的行重发.
+//   live 档 (Table.hpp【提频】): 底稿 = 各组合的权重 (live_factors, 每次现建), 各因子在其层的提频表上评 (作用域按层一份; 不可提频的照 live 档的表只出行), 不落盘
 bool FactorsService::run(FactorsRequest &req) {
   const engine::FactorScope &sc = req.scope;
-  engine::prune_factor_dir(sc.dir);
+  const bool live = engine::factor_level(sc.lv).live;
+  std::map<engine::FactorLevelId, engine::FactorScope> lifted;
+  const auto lift = [&](engine::FactorLevelId lv) -> const engine::FactorScope & {
+    auto it = lifted.find(lv);
+    if (it == lifted.end())
+      it = lifted.emplace(lv, engine::lift_scope(sc, lv)).first;
+    return it->second;
+  };
+  const auto scope_of = [&](const engine::Factor &f) -> const engine::FactorScope & { return live && engine::liftable(f.lv) ? lift(f.lv) : sc; };
   std::vector<engine::Factor> fs;
-  for (const std::string &file : sc.dir.files())
-    fs.push_back(engine::load_factor(sc.dir, file, *sc.ft));
+  if (live) {
+    fs = engine::live_factors(*sc.ft->feature, sc.pool);
+  } else {
+    engine::prune_factor_dir(sc.dir);
+    for (const std::string &file : sc.dir.files())
+      fs.push_back(engine::load_factor(sc.dir, file, *sc.ft));
+  }
   std::vector<engine::FactorRow> work;
   for (const engine::Factor &f : fs)
-    rows_of(sc, f, work);
+    rows_of(scope_of(f), f, work);
   const auto sync = [&] {
     mark_dups(work);
     edit([&] { rows = work; });
@@ -688,7 +703,7 @@ bool FactorsService::run(FactorsRequest &req) {
     const auto b = std::ranges::find(work, f.file, &engine::FactorRow::file);
     const auto e = std::find_if(b, work.end(), [&](const engine::FactorRow &r) { return r.file != f.file; });
     std::vector<engine::FactorRow> fr;
-    rows_of(sc, f, fr);
+    rows_of(scope_of(f), f, fr);
     work.insert(work.erase(b, e), fr.begin(), fr.end());
   };
   {
@@ -698,29 +713,49 @@ bool FactorsService::run(FactorsRequest &req) {
     step.clear(), step_file.clear(), step_i = step_n = 0;
   }
   sync();
-  const engine::Rc rc = run_jobs(sc, flow(), fs, req.spec.jobs, /*save=*/true,
-                                 {.at =
-                                      [&](const std::string &what, const std::string &file, size_t i, size_t n) {
-                                        edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
-                                      },
-                                  .searched =
-                                      [&](const engine::Factor &f, const SearchTrace &tr) {
-                                        std::string why;
-                                        for (const SearchHold &x : tr.holds)
-                                          if (!x.why.empty())
-                                            why += (why.empty() ? "" : "; ") + hold_name(x.hold) + ": " + x.why;
-                                        if (!why.empty()) {
-                                          std::lock_guard<std::mutex> lock(mutex);
-                                          msg = f.file + " " + why;
-                                        }
-                                        refresh(f);
-                                        sync();
-                                      },
-                                  .ran =
-                                      [&](const engine::Factor &f, const RunTrace &) {
-                                        refresh(f);
-                                        sync();
-                                      }});
+  const WorkHooks hooks{.at =
+                            [&](const std::string &what, const std::string &file, size_t i, size_t n) {
+                              edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
+                            },
+                        .searched =
+                            [&](const engine::Factor &f, const SearchTrace &tr) {
+                              std::string why;
+                              for (const SearchHold &x : tr.holds)
+                                if (!x.why.empty())
+                                  why += (why.empty() ? "" : "; ") + hold_name(x.hold) + ": " + x.why;
+                              if (!why.empty()) {
+                                std::lock_guard<std::mutex> lock(mutex);
+                                msg = f.file + " " + why;
+                              }
+                              refresh(f);
+                              sync();
+                            },
+                        .ran =
+                            [&](const engine::Factor &f, const RunTrace &) {
+                              refresh(f);
+                              sync();
+                            }};
+  engine::Rc rc = engine::Rc::Ok;
+  if (!live) {
+    rc = run_jobs(sc, flow(), fs, req.spec.jobs, /*save=*/true, hooks);
+  } else { // 按层逐组 (组序 = 作业表里首次出现的层; 组内照作业表序)
+    std::vector<engine::FactorLevelId> lvs;
+    const auto lv_of = [&](const FileJob &j) {
+      const auto it = std::ranges::find(fs, j.file, &engine::Factor::file);
+      return it == fs.end() || !engine::liftable(it->lv) ? std::optional<engine::FactorLevelId>() : std::optional(it->lv);
+    };
+    for (const FileJob &j : req.spec.jobs)
+      if (const std::optional<engine::FactorLevelId> lv = lv_of(j); lv && !std::ranges::contains(lvs, *lv))
+        lvs.push_back(*lv);
+    for (const engine::FactorLevelId lv : lvs) {
+      std::vector<FileJob> js;
+      for (const FileJob &j : req.spec.jobs)
+        if (lv_of(j) == lv)
+          js.push_back(j);
+      if (rc = run_jobs(lift(lv), flow(), fs, js, /*save=*/false, hooks); engine::aborted(rc))
+        break;
+    }
+  }
   {
     std::lock_guard<std::mutex> lock(mutex);
     step.clear(), step_file.clear(), step_i = step_n = 0;

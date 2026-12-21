@@ -143,7 +143,7 @@ stk/
 │   │   │   ├── Contract.hpp                            # 🧬 TS / CS 语义契约 (三后端共享): SoA [T][A]; 三后端同一个调用形状 Call; 暂存由调用方持有; Fuse 逐点链融合
 │   │   │   ├── OpTable.hpp                             # 🧬 算子真相表 X-macro: 命名 域_核_窗, 三后端同名展开; 行序 = 全局 idx
 │   │   │   ├── Expr.hpp                                # 🧬 因子表达式: 前缀式 ↔ DAG + 静态校验; $名 = 子式 写法复用 (引用处展开, 各处参数独立; 同一写法写两处即拒; 规范串按写法定名 $1 $2 …), 模板写出的算子 ≤ kMaxOps; 裸键名 d / k = 自由参数 (模板); 前导 - = 整体取反 (方向, 不进树)
-│   │   │   ├── Dag.hpp                                 # 🧬 Expr → 去重 DAG + 槽复用计划; 多 Expr 合一 (跨因子共享); 单消费者逐点链融合
+│   │   │   ├── Dag.hpp                                 # 🧬 Expr → 去重 DAG + 槽复用计划; 多 Expr 合一 (跨因子共享); 单消费者逐点链融合; step (因子行占的网格行数, 提频: TS 节点在相位交错的视图 [T/step][step·A] 上跑)
 │   │   │   ├── EvalCpu.hpp                             # 🧬 DAG 的 CPU evaluator + 宿主槽池 (切法只看 A 域, 与单线程逐位一致; TS 列任务宽取完工最早的)
 │   │   │   ├── EvalGpu.hpp                             # 🧬 DAG 的 GPU evaluator + 设备槽池 (中间量不落宿主)
 │   │   │   ├── GpuRun.hpp                              # 🧬 GPU 宿主接口 (POD 指针); CUDA 实现 GpuRun.cu (GPU_BACKEND=CUDA 时入链), 未开 CUDA 为 stub GpuRunStub.cpp
@@ -516,7 +516,8 @@ stk/
 │   │   │                                               #    24h 线的两种段 Path24, 时段竖条 plot_sessions24 / 时段横条, 成交点 trade_dots / 读数 equity_tip, 日 / 时刻读数
 │   │   ├── alpha/                                      # ③ 因子: engine (评估引擎 / 装载 / 账 / 探针 / 实盘因子 / 组合 / 因子文件) · cost (即时吃单成本模型)
 │   │   │   ├── engine/                                 # 🎯 因子引擎: Alpha 各因子服务 / Market 组合 / Agent 回测与观察同一份
-│   │   │   │   ├── Table.hpp                           # 🎯 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPts / 两侧列 XCols ↔ YCols + K 线叶 BCols (开高低收 / 量额 / 前收 / 涨跌停 / 行业 / 股本: 列给直读的 Inspect K 线流 ⇄ 叶给经引擎的 Agent 观察, 全仓一处定位) + 估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat
+│   │   │   │   ├── Table.hpp                           # 🎯 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPts / 两侧列 XCols ↔ YCols + K 线叶 BCols (开高低收 / 量额 / 前收 / 涨跌停 / 行业 / 股本: 列给直读的 Inspect K 线流 ⇄ 叶给经引擎的 Agent 观察, 全仓一处定位) + 估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat;
+│   │   │   │   │                                       #    提频 (live 档, lift_of): 层 lv (min / 15min / day, 行等长) 的因子在 1 分钟网格上逐分钟评 = 相位交错的 step 套 lv 网格; 叶 = 已收的末一根 lv 行 (本层 K 线 / 量额叶取网格 K 线的滑窗), lv 行末与原层逐位同值
 │   │   │   │   ├── Load.hpp                            # 🎯 评估域与装载层: Domain + Plan 分块 + 两侧平面 X ↔ Y (共享 read_days, 统一经 Store::pin 钉成 Block) + 进程唯一计算面 Store
 │   │   │   │   │                                       #    · 一日的装载核 leaf_day / gate_day (行段 [t0, t1); 门控因果 = cs_valid ∧ 当日至此已有成交) × 视图函数 PlanAt::of (as-of 唯一一处; 日源 = 盘上一日 disk_day ⇄ 内存 intraday::Bar): 回测块 ⇄ 实盘因子同一份
 │   │   │   │   │                                       #    · 门控 / 标签取因子池 Bar 库 (标签平面 = Stat LabelPlanes, 带逐行池基准 mk / 满仓 cap), 冲击平面 = 成本模型逐格现算 (要即全部金额段一张 [金额段][侧]; 日半按前一交易日列一资产一日一份, 行半逐行; 全市场 market 块前一次算好); 评估期 span_of = 落盘日交集最近 N 年 + 预热日 (10% 与单窗 kMaxD 行取大); 前带的交接链 kChainDays 日只在有同刻型持有期时加 (分钟型的链不出当日)
@@ -541,7 +542,7 @@ stk/
 │   │   │   │   │                                       #    装载 = Load 日核 leaf_day / gate_day × PlanAt::of (尾窗 disk_day, 同回测块 ⇄ 今日 intraday::Bar, 逐拍只装新收的行); 各根末收行 → Stat rank_x_row → 池根秩 LiveRanks;
 │   │   │   │   │                                       #    池根秩 eval (含池内缺口只数) ⇄ 组合打分 score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
 │   │   │   │   ├── StatJson.hpp                        # 🎯 EvalStat 的 JSON 清单 io(Ar &, T &) (载体 disk/Json.hpp, 4 位有效); stat_ver 不符整份作废, 其余只断言
-│   │   │   │   └── Portfolio.hpp                       # 🎯 因子组合: 盘上件 output/alpha/portfolios/<名>.json 的条目 PortfolioEntry ⇄ 对照因子文件的解析 PortfolioItem (resolve_portfolio); Market 组合 / 实盘因子 / 组合账同一份
+│   │   │   │   └── Portfolio.hpp                       # 🎯 因子组合: 盘上件 output/alpha/portfolios/<名>.json 的条目 PortfolioEntry ⇄ 对照因子文件的解析 PortfolioItem (resolve_portfolio); Market 组合 / 实盘因子 / 组合账同一份; live 档的行 (live_factors: 本池各组合的权重, 现建不落盘)
 │   │   │   ├── cost/                                   # 🎯 成本模型: 即时吃单成本 (一侧, 相对中间价) = 半价差 + 走簿; 输入只取日线 + 当日分钟 K (实盘可得), 逐笔盘口只作目标
 │   │   │   │   ├── Model.hpp                           # 🎯 输入与暴露按来源两半: 日 (前一交易日 L_1day: 20 日 ADV · 振幅 / 昨量比 / 流通市值 + 全市场昨日收益 market) ⇄ 行 (L_1min: 股价 / 近 30 根分钟振幅 / 今日涨跌 + 日内时刻 tod_of: 距本段开盘 · 距收盘 · 下午);
 │   │   │   │   │                                       #    列值 → 输入 day_of ⇄ row_of, 列 / 暴露同按两半 Half 切 (暴露半界 kExpoAt), 线性预测子 = 日半 Day (一资产一日一份) + 行半 (逐格); 两个出口 全网格 curve (训练评估 / 可视化) ⇄ 冲击金额段格点 impact (因子评估装载); 式 = 价差 + 两侧 × 各金额档 (系数 coef[式]):
@@ -565,7 +566,7 @@ stk/
 │   │   │   │   └── PortfolioState.hpp                  # 🧩 组合的编辑态 PortfolioState (组合目录 / 当前组合 = 文件 / 解析结果 / 两框的就地编辑; AlphaHub 持有, Alpha · Market · Live 同读) + 盘上增删改
 │   │   │   └── gui/                                    # 🖥️ Alpha 任务 (因子挖掘, factor/ 的 GUI)
 │   │   │       ├── PortfolioBoxes.hpp                  # 🖥️ Alpha → Factors 的组合小框 + 当前组合 (Lines 页因子 / 策略两组的来源)
-│   │   │       ├── TaskAlpha.hpp                       # 🖥️ Alpha 任务主界面: Compute (all.lob + 子池各库) / Operators / Cost / Factors / Inspect; 页顶条选 池 + 因子层 + 评估年数 (年数与因子表过滤条件存 output/config/alpha/ui.json)
+│   │   │       ├── TaskAlpha.hpp                       # 🖥️ Alpha 任务主界面: Compute (all.lob + 子池各库) / Operators / Cost / Factors / Inspect; 页顶条选 池 + 因子层 (末位 live 档 = 本池组合权重的提频评, Run 不落盘) + 评估年数 (年数与因子表过滤条件存 output/config/alpha/ui.json)
 │   │   │       ├── TabOperators.hpp                    # 🖥️ 算子表
 │   │   │       ├── TabCost.hpp                         # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 金额档拖动条 (网格各档) + 表 (三组列 自变量 | 买 | 卖 × 1% · 中位 · 均值 · 99%; 首两行 = 当前档实测 ⇄ 模型成本分布, 其下一行一维 = 金额 + 各输入;
 │   │   │       │                                       #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)

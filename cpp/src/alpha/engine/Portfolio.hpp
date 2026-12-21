@@ -1,6 +1,7 @@
 // 因子组合 (Market 组合 / 实盘因子 / 组合账同一份): 盘上件 output/alpha/portfolios/<名>.json 的条目 ⇄ 对照因子文件的解析结果
 #pragma once
 
+#include "alpha/engine/File.hpp" // Factor (live 档)
 #include "alpha/engine/Table.hpp"
 #include "factor/stat/Book.hpp" // Pnl / kBufRatios
 #include "factor/stat/Contract.hpp"
@@ -51,5 +52,12 @@ struct PortfolioItem {
 };
 // 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); stat 取该权重 Run 的统计 (择时口径取 peak)
 void resolve_portfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
+
+// ---- live 档 (Table.hpp【提频】): 各组合 (策略) 用到的权重, 每次现建, 不落盘 ----
+// 池 pool 的各组合的条目 (组合序 → 条目序; 同 层 × 基 × 持有期 × 规范串 留首个)
+std::vector<PortfolioEntry> live_entries(const std::string &pool);
+// live_entries 按 (层, 基) 归成 Factor (lv = 层, file = <层名>/<基>, 基的文件级字段照抄), 一条目一档 (mark = 条目持有期 + 该权重的搜索期; 同档留首个);
+//   用不了的标 error: 基 BROKEN / 层不可提频 / 模板在提频表上解析不成 (lift_parse) → 文件级 (各档同因); 权重已不在该池 / 持有期不在网格层 / 权重解析不成 → 该档
+std::vector<Factor> live_factors(const features::Feature &feature, const std::string &pool);
 
 } // namespace alpha::engine

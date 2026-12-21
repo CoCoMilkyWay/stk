@@ -62,7 +62,8 @@ struct FactorHold {
 };
 // 一个因子 = 基 (人写, 各池共享) × 本池权重 (程序写, 同名); 文件级字段之外全在 holds
 struct Factor {
-  std::string file;                                    // 文件名 (不含目录) = 因子身份
+  FactorLevelId lv = 0;                                // 因子层 (基所在层; live 档的行各按其层提频)
+  std::string file;                                    // 文件名 (不含目录) = 因子身份; live 档 = <层名>/<文件名>
   std::string name_en;                                 // = 文件名主干 (去 .json)
   std::string name_cn;                                 // 基 name_cn 键 (BROKEN 可能为空)
   factor::stat::Ret ret = factor::stat::Ret::Excess;   // 基 type (收益口径)
@@ -87,6 +88,7 @@ inline std::string row_key(std::string_view file, int hold) { return std::string
 // 表的一行 = 一个因子的一档权重 (holds[hold_src]); 文件级问题 (BROKEN / 未搜索 / 无权重) 的因子只出一行 hold_src = −1, 无可评估表达式.
 // 文件级字段 (file / name_* / expr_raw / tmpl / note / ret / searched) 同文件各行相同
 struct FactorRow : EvalStat {
+  FactorLevelId lv = 0;                                // = Factor::lv
   std::string file;                                    // = Factor::file
   int hold_src = -1;                                   // 本行权重的档 (HoldId, 搜它时的持有期); −1 = 文件级行
   std::string key;                                     // row_key(file, hold_src)

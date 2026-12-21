@@ -1,6 +1,6 @@
 // Table — 因子层公共类型 (各服务与装载层共用):
 //   因子层 FactorLevel (FactorLevelId / PerFactorLevel) + 持有期开关仓描述 HoldPts ↔ 网格层 / 因子子目录 / K 线列;
-//   字段表视图 FeatureTable (X 叶 ↔ Y 门控 / 标签 / 成本 + K 线 / 复权 / 估值七叶; 每进程代按层建一次 table_of, 全仓共享);
+//   字段表视图 FeatureTable (X 叶 ↔ Y 门控 / 标签 / 成本 + K 线 / 复权 / 估值七叶; 每进程代按层建一次 table_of, 全仓共享) ⇄ 提频表 lift_of (live 档);
 //   作用域 FactorScope (+ 年数上限 year_cap) + 请求 Request<Spec> / FactorRef (+ 择时口径 timed); 评估结果 EvalStat + AlphaDist.
 #pragma once
 
@@ -43,25 +43,28 @@ enum class RowState : uint8_t { Pending,
 //   评估期 = 标签库 + 所用库 落盘日的交集的最近 N 年 (FactorScope::years; 不看 config 区间)
 //   层间的差别全在表里 (网格层 / 名; K 线列名式随网格层 kline_code); 层几何 Geo 由网格层定 (行数 = level_valid_rows, 行末分钟与 level_end_sec 对账),
 //   服务 / 装载 / UI 不按层分支
+//   live 档 (FactorLevel::live, 末行) = 提频档: 网格 L_1min, 无因子基 / 权重目录; 其行 = 各组合 (策略) 用到的权重, 各在其因子层的提频表上逐分钟评 (见下【提频】)
 // 档 → 库 (因子池 pool 下): 各档列在 pool 的该档库 (lib_id). 叶 / 门控 / 标签 / 成本 / K 线 / 日频原料同一条
 inline features::LibId label_lib(features::PoolId pool) { return features::lib_id(pool, features::TierId::Bar); } // 标签库 = 因子池的 Bar 库
-// 因子层下标 (kFactorLevels, 细 → 粗; 与 PoolId / TierId 对仗)
+// 因子层下标 (kFactorLevels, 细 → 粗, live 档末位; 与 PoolId / TierId 对仗)
 using FactorLevelId = uint8_t;
 struct FactorLevel {
   FactorLevelId id = 0;
   size_t level = 0;                                                 // 网格层 (FeatureLevel)
   const char *name = "";                                            // 子目录名 / UI 名
+  bool live = false;                                                // live 档 (提频档)
   int seg = 0;                                                      // 每日行数 (= level_valid_rows(level) = Geo::S)
   constexpr factor::Geo geo() const { return factor::geo_of(seg); } // 层几何 (factor/Contract.hpp【层几何】)
 };
-#define FACTOR_LEVELS(X)        \
-  X(features::L_1min, "min")    \
-  X(features::L_5min, "5min")   \
-  X(features::L_15min, "15min") \
-  X(features::L_30min, "30min") \
-  X(features::L_60min, "60min") \
-  X(features::L_1day, "day")
-#define FACTOR_LEVEL_ROW(level, name) FactorLevel{0, level, name, static_cast<int>(features::level_valid_rows(level))},
+#define FACTOR_LEVELS(X)               \
+  X(features::L_1min, "min", false)    \
+  X(features::L_5min, "5min", false)   \
+  X(features::L_15min, "15min", false) \
+  X(features::L_30min, "30min", false) \
+  X(features::L_60min, "60min", false) \
+  X(features::L_1day, "day", false)    \
+  X(features::L_1min, "live", true)
+#define FACTOR_LEVEL_ROW(level, name, live) FactorLevel{0, level, name, live, static_cast<int>(features::level_valid_rows(level))},
 inline constexpr auto kFactorLevels = [] {
   std::array a{FACTOR_LEVELS(FACTOR_LEVEL_ROW)};
   for (size_t i = 0; i < a.size(); ++i)
@@ -74,14 +77,42 @@ inline constexpr const FactorLevel &factor_level(FactorLevelId lv) {
   assert(lv < kFactorLevelCount);
   return kFactorLevels[lv];
 }
-// 网格层 level 的因子层 (不在表里 → assert)
+// 网格层 level 的因子层 (live 档不算; 不在表里 → assert)
 inline constexpr FactorLevelId factor_level_of(size_t level) {
   for (const FactorLevel &l : kFactorLevels)
-    if (l.level == level)
+    if (l.level == level && !l.live)
       return l.id;
   assert(false && "网格层不是因子层");
   return 0;
 }
+inline constexpr FactorLevelId kLiveLevel = static_cast<FactorLevelId>(kFactorLevelCount - 1);
+static_assert(kFactorLevels[kLiveLevel].live && kFactorLevels[kLiveLevel].level == features::L_1min, "live 档 = 末行, 网格 L_1min");
+
+// ---- 【提频】层 lv 的因子在 live 档网格 (L_1min) 上逐分钟评 = 相位交错的 step 套 lv 网格 (一个因子行占 step 个网格行, step = 网格每日行数 / lv 每日行数) ----
+//   算子: TS (SELF) 节点在相位交错的视图上跑 (factor/Dag.hpp step: 每列一个相位一只资产 = 一套 lv 网格, 窗 / 滞后 / 段内位置按 lv 行); CS 节点照网格行 (同一分钟的截面)
+//   叶 (load_x): 网格行 t 收末一根 lv 行 (行末 = 网格行末 t, 窗 (t − step, t], 块首截断) —
+//     lv 本层的 K 线 / 量额叶 (kLifts, 按本层式化名 kline_code 认; 后复权价再 × 复权比) = 网格层 K 线在窗上的聚合 (有成交分钟的首开 / 极值, 末收, 量额和, 额 / 量);
+//     lv 本层其余盘中叶 = 已收的末一根 lv 行 (持有前值); 更粗层 / 盘后列 = as-of 投影 (与 lv 网格同一投影)
+//     ⇒ t 恰是 lv 行末时全部叶取该 lv 行的原值: 因子值与原层逐位重合, 其间 = 滑窗插值; 门控 / 标签 / 成本 = 网格层的 (逐分钟建仓)
+//   可提频: lv 的行等长 (N · S = 一日分钟数: min / 15min / day; 分钟箱层开盘箱 15 分钟不等长) ∧ 无 ROLL × ALL 算子 (N 元回归: 窗 = 网格行的标签) ∧ 持有期在网格层
+inline constexpr bool liftable(FactorLevelId lv) {
+  const FactorLevel &l = factor_level(lv);
+  return !l.live && l.geo().N * l.geo().S == factor::kSegMax;
+}
+enum class Agg : uint8_t { None,
+                           First,  // 有成交分钟的首开 (无成交 = 末收)
+                           High,   // 有成交分钟的最高 (同上)
+                           Low,    // 有成交分钟的最低 (同上)
+                           Last,   // 末收
+                           Volume, // 量和
+                           Amount, // 额和
+                           Vwap }; // 额和 / 量和 (无成交 = 末收)
+struct LiftRule {
+  const char *f; // 列名主干 (本层式化名 kline_code(层, f))
+  Agg agg;
+  bool adj; // 后复权价: 聚合后 × 复权比
+};
+inline constexpr LiftRule kLifts[] = {{"open", Agg::First, false}, {"high", Agg::High, false}, {"low", Agg::Low, false}, {"close", Agg::Last, false}, {"volume", Agg::Volume, false}, {"amount", Agg::Amount, false}, {"vwap", Agg::Vwap, false}, {"open_adj", Agg::First, true}, {"high_adj", Agg::High, true}, {"low_adj", Agg::Low, true}, {"close_adj", Agg::Last, true}, {"vwap_adj", Agg::Vwap, true}};
 FactorLevelId factor_level_of(std::string_view name); // name (FactorLevel::name) 不在表里 → assert
 // 按因子层下标的数组 (与 PerTier / PerLib 对仗)
 template <class X>
@@ -135,8 +166,11 @@ struct Col {
 struct FeatureCol : Col {
   std::string code; // 叶名 档.层.列
   data::orders::ValidType vt = data::orders::kValidAll;
-  bool allowed = false; // 可作因子输入 (TS / CS 特征); 标签 / ts_valid / cs_valid 不许 (前视)
-  bool target = false;  // N 元回归的目标叶 (网格层本层的做多标签列, y.labels 收的持有期; 不可写进表达式, 由 h 推出)
+  bool allowed = false;                             // 可作因子输入 (TS / CS 特征); 标签 / ts_valid / cs_valid 不许 (前视)
+  bool target = false;                              // N 元回归的目标叶 (网格层本层的做多标签列, y.labels 收的持有期; 不可写进表达式, 由 h 推出)
+  features::ts::TfId tf = features::ts::TfId::None; // 落盘元素变换
+  Agg agg = Agg::None;                              // 提频聚合 (提频表的因子层本层 K 线 / 量额叶; 【提频】)
+  bool adj = false;                                 // 提频后复权价 (聚合后 × 复权比)
 };
 // X ↔ Y 两侧装载平面 (XCols / YCols ↔ Load LeafId / YSpec → XPlanes / YPlanes, load_x / load_y → Store::pin):
 //   X = 因子输入叶 = Lob 档 (只 min 层有) 及 Bar 档不细于网格的各层全部列 (含日层估值七叶 val[PoolVal])
@@ -205,13 +239,19 @@ struct BCols {
   const BarCol &operator[](Bar b) const { return at[static_cast<int>(b)]; }
 };
 struct FeatureTable {
-  FactorLevelId lv = 0;                       // 因子层
-  int seg = 0;                                // = factor_level(lv).seg (张量形 / 解析的每日行数)
+  FactorLevelId lv = 0;                       // 因子层 (叶 / d / TOD 的单位: 解析 / 回看 / 叶集按它)
+  FactorLevelId grid = 0;                     // 网格层 (平面的行 / 门控 / 标签 / 成本 / K 线; = lv, 提频表 = live 档)
+  int seg = 0;                                // 网格每日行数 = factor_level(grid).seg (张量形)
+  int step = 1;                               // 一个因子行占的网格行数 = seg / factor_level(lv).seg (提频 > 1; factor/Dag.hpp step)
   const features::Feature *feature = nullptr; // 元数据 (读计划 store::read_plan; SharedData 常驻)
   XCols x;
   YCols y;
   BCols b;
-  factor::expr::FeatureLookup lookup() const; // 给 Expr::parse 注入 (比网格细的层 → FINER; 回归目标 = label_leaf)
+  Col ratio[2];                                               // 提频后复权叶的复权比 = ratio[0] / ratio[1] = 日层 close_adj_day / close_day (as-of; 提频表才有)
+  int eseg() const { return seg / step; }                     // 因子层每日行数 (解析 / 回看 / TS 根窗)
+  int look(int rows) const { return rows * step + step - 1; } // 因子行的回看 → 网格行 (提频另加滑窗的前 step − 1 行)
+  std::string name() const;                                   // 身份 (平面缓存 / 年数封顶): 层名; 提频表 = <网格层名>.<因子层名>
+  factor::expr::FeatureLookup lookup() const;                 // 给 Expr::parse 注入 (比因子层细的层 → FINER; 回归目标 = label_leaf, 提频表无)
   // 持有期 hold 的回归目标叶名 (y.lab 的做多列); 本层无该持有期 → 空串
   std::string label_leaf(rule::HoldId hold) const;
   // 因子层 = 最细叶层: 无叶落在网格层 → false + err (该放更粗的层目录). parse 过的模板调 (目标叶不计)
@@ -225,6 +265,10 @@ struct FeatureTable {
 FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId lv);
 // 按层缓存的字段表 (每进程代一份, Alpha / Market / Agent 线程安全共享): 首次用到该层时建
 std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, FactorLevelId lv);
+// 层 lv (liftable) 的提频表 (【提频】; 同 table_of 按层缓存): 叶 = lv 表的 (本层 K 线 / 量额叶标聚合), 网格 / 门控 / 标签 / 成本 / K 线 = live 档的
+std::shared_ptr<const FeatureTable> lift_of(const features::Feature &feature, FactorLevelId lv);
+// 提频表 lt 上解析 src (因子层的写法): 不成 / 有 ROLL × ALL 算子 → false + err
+bool lift_parse(const FeatureTable &lt, std::string_view src, factor::expr::Expr &e, std::string &err);
 
 // 本地时间 "YYYY-MM-DD HH:MM" (StatScope::time: Inspect 结果的评估时刻)
 std::string now_str();
@@ -246,8 +290,11 @@ struct FactorScope {
 };
 // 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 (cost) / 后端恒填; 资产轴未就绪 (axis_ready 假: 数据库未扫) / 标签库未建 → false (libs 不可用)
 bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
-// 评估年数上限 (池 × 因子层; 本次运行内只降不升, 线程安全): 整期一块的作业装不下时记下装得下的最多年数, UI 年数随之封顶 (0 = 未触顶)
-void cap_years(const std::string &pool, FactorLevelId lv, int years);
+// live 档作用域 sc 换成层 lv 的提频表 (池 / 目录 / 年数 / 库 / 成本 / 后端照旧)
+FactorScope lift_scope(const FactorScope &sc, FactorLevelId lv);
+// 评估年数上限 (池 × 字段表 FeatureTable::name; 本次运行内只降不升, 线程安全): 整期一块的作业装不下时记下装得下的最多年数, UI 年数随之封顶 (0 = 未触顶);
+//   year_cap 按页顶的层问: live 档 = 各提频表的最紧者
+void cap_years(const std::string &pool, const std::string &table, int years);
 int year_cap(const std::string &pool, FactorLevelId lv);
 template <class Spec>
 struct Request {

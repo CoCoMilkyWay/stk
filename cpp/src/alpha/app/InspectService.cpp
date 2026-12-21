@@ -110,9 +110,9 @@ engine::Rc inspect_factor(const InspectRequest &req, engine::Lease &F, InspectRe
   if (engine::aborted(rc))
     return rc;
 
-  res.key = inspect_key(sc.lv, sc.pool, sc.years, req.spec.row, f);
+  res.key = inspect_key(ft.grid, sc.pool, sc.years, req.spec.row, f);
   res.row = req.spec.row;
-  res.lv = sc.lv;
+  res.lv = ft.grid;
   res.frame = f.frame;
   if (rc != engine::Rc::Ok) {
     res.error = why.empty() ? p.why(0, rc, j) : why;
@@ -147,7 +147,7 @@ engine::Rc inspect_factor(const InspectRequest &req, engine::Lease &F, InspectRe
 bool InspectService::run(InspectRequest &req) {
   edit([&] { msg.clear(); });
   const engine::FactorScope &sc = req.scope;
-  if (const std::shared_ptr<const InspectResult> res = base::latest(*this); !req.reload && res && res->key == inspect_key(sc.lv, sc.pool, sc.years, req.spec.row, req.spec.f))
+  if (const std::shared_ptr<const InspectResult> res = base::latest(*this); !req.reload && res && res->key == inspect_key(sc.ft->grid, sc.pool, sc.years, req.spec.row, req.spec.f))
     return true;
   engine::Lease F = lease();
   if (!F)

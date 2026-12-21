@@ -149,7 +149,8 @@ std::string pool_cn(const std::string &pool) { return features::store::pool_def(
 std::vector<Choice> levels() {
   std::vector<Choice> out;
   for (const alpha::engine::FactorLevel &l : alpha::engine::kFactorLevels)
-    out.push_back({l.id, l.name});
+    if (!l.live) // live 档无因子基 (组合权重的提频评), 不挖
+      out.push_back({l.id, l.name});
   return out;
 }
 std::shared_ptr<const alpha::engine::FeatureTable> table(const state::SharedData &data, int level) { return alpha::engine::table_of(data.feature, level_id(level)); }

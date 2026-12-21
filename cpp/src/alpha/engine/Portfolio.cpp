@@ -9,7 +9,6 @@
 #include <cassert>
 #include <filesystem>
 #include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -122,6 +121,64 @@ void resolve_portfolio(const features::Feature &feature, const std::vector<Portf
     }
     out.push_back(std::move(it));
   }
+}
+
+std::vector<PortfolioEntry> live_entries(const std::string &pool) {
+  std::vector<PortfolioEntry> out;
+  for (const std::string &name : list_portfolios())
+    for (const PortfolioEntry &e : load_portfolio(name))
+      if (e.pool == pool && std::ranges::none_of(out, [&](const PortfolioEntry &x) { return x.lv == e.lv && x.file == e.file && x.hold == e.hold && x.expr == e.expr; }))
+        out.push_back(e);
+  return out;
+}
+
+std::vector<Factor> live_factors(const features::Feature &feature, const std::string &pool) {
+  std::vector<Factor> out, base; // [因子] live 档的 ⇄ 其基 (本池权重)
+  if (!features::store::has_pool(pool))
+    return out;
+  for (const PortfolioEntry &e : live_entries(pool)) {
+    const std::string file = std::string(factor_level(e.lv).name) + "/" + e.file;
+    auto it = std::ranges::find(out, file, &Factor::file);
+    if (it == out.end()) {
+      const FactorDir dir = factor_dir_of(pool, e.lv);
+      Factor b;
+      if (std::filesystem::is_regular_file(dir.path(e.file)))
+        b = load_factor(dir, e.file, *table_of(feature, e.lv));
+      else
+        b.name_en = std::filesystem::path(e.file).stem().string(), b.error = "因子基不存在: " + dir.path(e.file).string();
+      Factor f;
+      f.lv = e.lv, f.file = file;
+      f.name_en = b.name_en, f.name_cn = b.name_cn, f.ret = b.ret, f.frame = b.frame, f.expr_raw = b.expr_raw, f.tmpl = b.tmpl, f.note = b.note;
+      if (!b.error.empty())
+        f.error = "因子基: " + b.error;
+      else if (!liftable(e.lv))
+        f.error = std::string("层 ") + factor_level(e.lv).name + " 的行不等长 (开盘箱 15 分钟), 不能提频到 " + factor_level(kLiveLevel).name + " 网格";
+      else if (factor::expr::Expr t; !lift_parse(*lift_of(feature, e.lv), f.tmpl, t, f.error))
+        f.error = "提频: " + f.error;
+      out.push_back(std::move(f));
+      base.push_back(std::move(b));
+      it = out.end() - 1;
+    }
+    Factor &f = *it;
+    if (f.find(e.hold))
+      continue;
+    FactorHold h{.mark = {.hold = e.hold}, .expr = e.expr};
+    const std::vector<FactorHold> &bh = base[static_cast<size_t>(it - out.begin())].holds;
+    const auto w = std::ranges::find_if(bh, [&](const FactorHold &x) { return x.weighted() && x.expr == e.expr; });
+    if (w != bh.end())
+      h.mark.start_date = w->mark.start_date, h.mark.end_date = w->mark.end_date, h.mark.days = w->mark.days;
+    std::string err;
+    if (!f.error.empty())
+      h.error = f.error;
+    else if (w == bh.end())
+      h.error = "该池权重里没有这个权重 (规范串 (含方向) 已变 / 未搜)";
+    else if (const FeatureTable &lt = *lift_of(feature, e.lv); !lt.y.has(e.hold))
+      h.error = "持有期 " + hold_name(e.hold) + " 不在 " + factor_level(kLiveLevel).name + " 网格的标签里";
+    else if (factor::expr::Expr x; !lift_parse(lt, e.expr, x, err))
+      h.error = "提频: " + err;
+    f.holds.insert(std::ranges::find_if(f.holds, [&](const FactorHold &y) { return y.mark.hold > e.hold; }), std::move(h)); // 档序
+  }
+  return out;
 }
 
 FactorRef PortfolioItem::ref() const {

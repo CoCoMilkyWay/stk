@@ -9,7 +9,8 @@
 //            候选与档无关 (采样起点按模板散列, 区间按门控的池内有效数), 一档单搜与几档同搜评的是同一组点
 //     Run    一个因子 × 全部有效权重档: 共享森林 → 各档 stat (每行一批; 算不出 = fail); 可另出一个持有期的逐日序列 (每行一批);
 //            择时口径 (Table.hpp timed) 同一作业第二趟: 各档取 stat 那一趟同根的调仓时刻 (ForestPass::peak) → peak
-//   薄线程壳 FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → run_jobs, 每个单位做完即重发表
+//   薄线程壳 FactorsService (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → run_jobs, 每个单位做完即重发表;
+//     live 档 (Table.hpp【提频】) = 扫描换成各组合的权重 (Portfolio.hpp live_factors), 按层各在提频表上 Run, 不落盘 (结果只在本服务的行里)
 #pragma once
 
 #include "alpha/app/FactorWorker.hpp"
