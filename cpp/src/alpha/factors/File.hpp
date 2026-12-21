@@ -62,8 +62,7 @@ struct FactorHold {
 };
 // 一个因子 = 基 (人写, 各池共享) × 本池权重 (程序写, 同名); 文件级字段之外全在 holds
 struct Factor {
-  FactorLevelId lv = 0;                                // 因子层 (基所在层; live 档的行各按其层提频)
-  std::string file;                                    // 文件名 (不含目录) = 因子身份; live 档 = <层名>/<文件名>
+  std::string file;                                    // 文件名 (不含目录) = 因子身份
   std::string name_en;                                 // = 文件名主干 (去 .json)
   std::string name_cn;                                 // 基 name_cn 键 (BROKEN 可能为空)
   factor::stat::Ret ret = factor::stat::Ret::Excess;   // 基 type (收益口径)
@@ -88,7 +87,6 @@ inline std::string row_key(std::string_view file, int hold) { return std::string
 // 表的一行 = 一个因子的一档权重 (holds[hold_src]); 文件级问题 (BROKEN / 未搜索 / 无权重) 的因子只出一行 hold_src = −1, 无可评估表达式.
 // 文件级字段 (file / name_* / expr_raw / tmpl / note / ret / searched) 同文件各行相同
 struct FactorRow : EvalStat {
-  FactorLevelId lv = 0;                                // = Factor::lv
   std::string file;                                    // = Factor::file
   int hold_src = -1;                                   // 本行权重的档 (HoldId, 搜它时的持有期); −1 = 文件级行
   std::string key;                                     // row_key(file, hold_src)
@@ -146,16 +144,8 @@ void set_factor_type(const FactorDir &dir, std::string_view file, factor::stat::
 // 目录维护 (扫目录前调): 本池没有对应基的权重 / Search 日志全部删掉
 void prune_factor_dir(const FactorDir &dir);
 
-// ---- 层汇总 (Alpha 页顶层条) ⇄ live 档 (Table.hpp【提频】); 每次现读, 不落盘 ----
-// 搜全 = 本池该层每个因子基都在本层全部标签档上有 Search 结局 (搜过无权重也算, 评估期不论; BROKEN / 缺库搜不了 = 没搜全): 没搜全的层在层条标警示色
-// live 档的行 = 搜全的层里过线的权重 (与各层共用的过滤条件无关): 在其搜出的持有期 h (须在网格层标签里) 下, 原层统计 (择时口径取 peak, 同因子表)
-//   mono > kLiveMono 且 调仓缓冲本最优净多头 (Config 费率 × 成本口径段, 同因子表 buf~) > kLiveBuf; live 页只出 h = 当前 Hold 的行
-inline constexpr double kLiveMono = 0.9, kLiveBuf = 0.10;
-struct LevelScan {
-  PerFactorLevel<size_t> unsearched; // [层] 没搜全的因子基数 (live 档恒 0)
-  std::vector<Factor> live;          // live 档底稿: 过线权重按 (层, 基) 归成 Factor (lv = 层, file = <层名>/<基>, 基的文件级字段照抄), 一条一档 (mark / expr 照抄);
-                                     //   模板 / 权重在提频表上解析不成 (lift_parse) → error
-};
-LevelScan scan_levels(const features::Feature &feature, const std::string &pool, const rule::Fee &fee, rule::AmountId amount);
+// 层汇总 (Alpha 页顶层条; 每次现读, 不落盘): [层] 本池该层没搜全的因子基数 — 搜全 = 每个因子基都在本层全部标签档上有 Search 结局
+//   (搜过无权重也算, 评估期不论; BROKEN / 缺库搜不了 = 没搜全); > 0 的层在层条标警示色
+PerFactorLevel<size_t> unsearched_levels(const features::Feature &feature, const std::string &pool);
 
 } // namespace alpha::factors

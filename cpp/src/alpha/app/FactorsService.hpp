@@ -1,5 +1,4 @@
-// FactorsService — 因子表的薄线程壳 (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → run_jobs (alpha/factors/Jobs.hpp), 每个单位做完即重发表;
-//   live 档 (Table.hpp【提频】) = 扫描换成搜全的层里过线的权重 (File.hpp scan_levels), 按层各在提频表上 Run, 不落盘 (结果只在本服务的行里)
+// FactorsService — 因子表的薄线程壳 (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → run_jobs (alpha/factors/Jobs.hpp), 每个单位做完即重发表
 #pragma once
 
 #include "alpha/app/FactorWorker.hpp"
@@ -19,7 +18,6 @@ namespace alpha::app {
 
 struct FactorsSpec {
   std::vector<factors::FileJob> jobs; // 按序做; 空 = 只扫描
-  rule::Fee fee;             // Config 费率 (live 档入选的缓冲本净多头; make_factors_req 填)
 };
 using FactorsRequest = factors::Request<FactorsSpec>;
 // 作用域建不成 (资产轴 / 标签库) → false, 只扫描 (jobs 空) 不受限

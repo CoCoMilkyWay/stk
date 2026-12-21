@@ -8,13 +8,9 @@ namespace alpha::app {
 
 bool LevelsService::run(LevelsRequest &req) {
   assert(req.feature);
-  const factors::LevelScan s = factors::scan_levels(*req.feature, req.pool, req.fee, req.amount);
   auto o = std::make_shared<Levels>();
   o->req = req;
-  o->unsearched = s.unsearched;
-  o->live_files = s.live.size();
-  for (const factors::Factor &f : s.live)
-    o->live_weights += f.holds.size();
+  o->unsearched = factors::unsearched_levels(*req.feature, req.pool);
   post(std::move(o));
   return true;
 }

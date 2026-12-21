@@ -52,68 +52,67 @@ struct LiveDay {
   const uint32_t *ids(features::LibId) const { return nullptr; }
 };
 
-// 一层的读计划: 平面列 = 叶 | 提频源 (Load leaf_cols, 同回测 X 叶) | ts_valid | cs_valid (同回测 Y 门控), 都在池 Bar 库
-struct LivePlan {
-  features::store::ReadPlan plan;
-  size_t nf = 0, ns = 0; // 叶数 / 提频源数
-};
-LivePlan live_plan(const FeatureTable &ft, const Forest &f, features::PoolId pool) {
-  LeafCols lc = leaf_cols(ft, pool, f.leaves);
-  lc.cols.add(ft.y.ts), lc.cols.add(ft.y.cs);
-  return {plan_of(ft, std::move(lc.cols)), lc.n, lc.src};
-}
-// 定长平面 (未装的行无效)
-void zeros(std::vector<Leaf> &ps, size_t n) {
-  for (Leaf &p : ps)
-    p.v.assign(n, 0.f), p.m.assign(n, 0);
+// 一层的读计划: 平面列 [0, 叶) 叶 / 叶 = ts_valid / 叶 + 1 = cs_valid (同回测 X 叶 + Y 门控), 都在池 Bar 库
+features::store::ReadPlan plan_of(const features::Feature &feature, const FeatureTable &ft, const Forest &f, features::PoolId pool) {
+  std::vector<features::ColRef> cols;
+  for (const LeafId id : f.leaves)
+    cols.push_back(ft.x.leaves[id].ref(pool));
+  cols.push_back(ft.y.ts.ref(pool));
+  cols.push_back(ft.y.cs.ref(pool));
+  return features::store::read_plan(feature, factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols));
 }
 
 } // namespace
 
 // 一层一张森林 (见头文件)
 struct LivePool::Layer {
-  std::shared_ptr<const FeatureTable> ft; // 该层的提频表 (网格 L_1min)
-  size_t A, seg;                          // seg = 网格每日行数
-  size_t base;                            // 本层首根的池根号
+  size_t level, A, seg;
+  size_t base; // 本层首根的池根号
   Roots roots;
   Forest f;
-  LivePlan lp;
+  features::store::ReadPlan plan;
   PlanAt at;
   size_t W;                  // 尾窗日数 (库日期轴 + 临时整日的末 W 日)
-  std::vector<Leaf> x, src;  // [叶 | 提频源] [(W + 1) · seg][A] (今日整日一次留足, 未收的行无效: 算子因果, 末收行不碰其后)
-  std::vector<uint8_t> gate; // [(W + 1) · seg][A]
+  std::vector<Leaf> x;       // [叶] [W · seg + done][A] (容量按 (W + 1) · seg 一次留足: 今日逐拍只接长, 不搬)
+  std::vector<uint8_t> gate; // [W · seg + done][A]
   std::vector<uint8_t> has;  // gate_day 的成交位累计 (今日逐拍接续)
   std::vector<const factor::HostPlane *> in;
   factor::eval::cpu::HostPool hp;
   std::vector<factor::Arena> sc;
-  size_t done = 0;  // 今日已装的网格行
+  size_t done = 0;  // 今日已装的本层行
   uint64_t replays; // 今日段装的是 intraday::Bar 哪一代重放
 
-  Layer(base::exec::ForkJoin &ex, std::shared_ptr<const FeatureTable> t, const features::intraday::Bar &bar, size_t base, Roots rs)
-      : ft(std::move(t)), A(bar.A()), seg(static_cast<size_t>(ft->seg)), base(base), roots(std::move(rs)), f(plant_forest(*ft, roots.r)),
-        lp(live_plan(*ft, f, bar.lib().pool())), at(lp.plan),
-        W(std::min(std::max<size_t>((static_cast<size_t>(ft->look(roots.look(ft->eseg()))) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
-        x(lp.nf), src(lp.ns), replays(bar.replays()) {
-    for ([[maybe_unused]] const features::store::Source &s : lp.plan.srcs)
+  Layer(const features::Feature &feature, const FeatureTable &ft, const features::intraday::Bar &bar, size_t base, Roots rs)
+      : level(factor_level(ft.lv).level), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
+        plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
+        W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
+        x(f.leaves.size()), replays(bar.replays()) {
+    for ([[maybe_unused]] const features::store::Source &s : plan.srcs)
       assert(s.lib == bar.lib().id && "实盘: 叶 / 门控须都在池 Bar 库");
-    const size_t n = (W + 1) * seg * A;
-    zeros(x, n), zeros(src, n);
-    gate.assign(n, 0);
-    for (Leaf &p : x)
+    const size_t cap = (W + 1) * seg * A;
+    gate.reserve(cap);
+    for (Leaf &p : x) {
+      p.v.reserve(cap), p.m.reserve(cap);
       in.push_back(&p);
+    }
+    rows(0);
     load_tail(bar);
-    if (!src.empty())
-      lift_leaves(ex, *ft, A, 0, W * seg, f.leaves, x, src);
+  }
+
+  // 平面定长到 W · seg + r 行 (今日行 [0, r)): 今日新的行随即由 fill 整行装满
+  void rows(size_t r) {
+    const size_t n = (W * seg + r) * A;
+    for (Leaf &p : x)
+      p.v.resize(n, 0.f), p.m.resize(n, 0);
+    gate.resize(n, 0);
   }
 
   // 平面第 d 日的行 [t0, t1) ← 日源的视图函数 view (PlanAt::of: 盘上 DiskDay ⇄ 今日 LiveDay)
   template <class V>
   void fill(size_t d, size_t t0, size_t t1, const V &view) {
-    const size_t off = d * seg * A;
+    const size_t off = d * seg * A, nf = x.size();
     leaf_day(view, t0, t1, A, std::span<Leaf>(x), off);
-    if (!src.empty())
-      leaf_day([&](size_t c, size_t t) { return view(lp.nf + c, t); }, t0, t1, A, std::span<Leaf>(src), off);
-    gate_day(view, lp.nf + lp.ns, lp.nf + lp.ns + 1, t0, t1, A, has, gate.data() + off);
+    gate_day(view, nf, nf + 1, t0, t1, A, has, gate.data() + off);
   }
 
   // 尾窗日 → 平面 [0, W): 盘上一日 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 intraday::Bar (链日)
@@ -125,13 +124,13 @@ struct LivePool::Layer {
     features::PerLib<size_t> sizes;
     sizes[lib.id] = A;
     features::store::IoSlot sl;
-    sl.prepare(lp.plan, sizes, lp.plan.n());
+    sl.prepare(plan, sizes, plan.n());
     const features::LibMask bit = features::lib_bit(lib.id);
     const size_t n = lib.dates.size(), N = n + bar.days().size() - 2;
     for (size_t d = 0; d < W; ++d) {
       const size_t i = N - W + d;
       if (i >= n) {
-        const LiveDay tmp{bar, lp.plan, i - n + 1};
+        const LiveDay tmp{bar, plan, i - n + 1};
         fill(d, 0, seg, at.of(tmp));
         continue;
       }
@@ -167,8 +166,7 @@ std::string live_why(const std::vector<portfolio::PortfolioEntry> &es) {
   return {};
 }
 
-LivePool::LivePool(base::exec::ForkJoin &ex, const features::Feature &feature, const features::intraday::Bar &bar, std::vector<portfolio::PortfolioItem> items)
-    : bar_(bar), items_(std::move(items)) {
+LivePool::LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<portfolio::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
   assert(std::ranges::is_sorted(items_) && std::ranges::adjacent_find(items_) == items_.end() && "实盘: 条目升序去重");
   [[maybe_unused]] const std::string &pool = features::store::pool_def(bar.lib().pool()).name;
   for (const portfolio::PortfolioItem &it : items_) {
@@ -176,9 +174,7 @@ LivePool::LivePool(base::exec::ForkJoin &ex, const features::Feature &feature, c
     legs_.push_back({it});
   }
   for (FactorLevelId lv = 0; lv < kFactorLevelCount; ++lv) {
-    if (factor_level(lv).live)
-      continue;
-    const std::shared_ptr<const FeatureTable> ft = lift_of(feature, lv);
+    const std::shared_ptr<const FeatureTable> ft = table_of(feature, lv);
     Roots rs;
     for (LiveLeg &l : legs_) {
       if (l.it.e.lv != lv)
@@ -192,7 +188,7 @@ LivePool::LivePool(base::exec::ForkJoin &ex, const features::Feature &feature, c
     }
     if (rs.r.empty())
       continue;
-    layers_.push_back(std::make_unique<Layer>(ex, ft, bar, roots_, std::move(rs)));
+    layers_.push_back(std::make_unique<Layer>(feature, *ft, bar, roots_, std::move(rs)));
     roots_ += layers_.back()->roots.r.size();
   }
 }
@@ -210,21 +206,20 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
   rs.reserve(static_cast<int>(A));
   for (const std::unique_ptr<Layer> &lp : layers_) {
     Layer &L = *lp;
-    const size_t r1 = bar_.closed(factor_level(L.ft->grid).level), day = L.W * L.seg;
-    if (L.replays != bar_.replays()) { // 重放: 今日段整日重装 (今日尚无收行 = 无可重装, 平面不变)
+    const size_t r1 = bar_.closed(L.level);
+    if (L.replays != bar_.replays()) { // 重放: 今日段整日重装 (本层今日尚无收行 = 无可重装, 平面不变)
       L.replays = bar_.replays();
       if (r1 > 0)
         L.done = 0;
     }
     if (last_ && L.done == r1)
       continue;
-    const LiveDay today{bar_, L.lp.plan, bar_.days().size() - 1};
+    L.rows(r1);
+    const LiveDay today{bar_, L.plan, bar_.days().size() - 1};
     L.fill(L.W, L.done, r1, L.at.of(today));
-    if (!L.src.empty())
-      lift_leaves(ex, *L.ft, A, day + L.done, day + r1, L.f.leaves, L.x, L.src);
     L.done = r1;
-    // 秩取今日末收行 (尚无 = 前一交易日末行): 算子因果, 其后未收的行不影响它
-    const size_t T = day + L.seg, t = day + r1 - 1;
+    // 只走到本层今日末收行 (尚无 = 前一交易日末行) 为止: 算子因果, 其后的行不影响它
+    const size_t T = L.W * L.seg + r1, t = T - 1;
     const uint8_t *g = L.gate.data() + t * A;
     factor::eval::cpu::walk(ex, L.f.d, L.in, L.hp, L.sc, static_cast<int>(T), static_cast<int>(A), static_cast<int>(L.seg), L.gate.data(), nullptr,
                             [&](int i, const auto &at, double) {

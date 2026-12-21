@@ -1,7 +1,7 @@
 // Load — 评估域 / 分块计划 / 两侧特征库装载 / 进程唯一计算面 Store / 作业层 (全部因子服务、篮子账与观察工具共用):
 //   结局 Rc; 评估域 Domain (domain_of: 所用库 + 评估期 + 预热 + A 轴) × 需求 Need (前后带 Bands + 每格字节) → 分块 Plan;
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
-//     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶; 提频表的叶按 Table.hpp【提频】: leaf_cols / plan_of / lift_leaves, 与实盘因子同一份)
+//     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 冲击平面 [金额段] (成本模型) → YPlanes, load_y)
 //     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 内存 intraday::Bar 张量 (临时整日 / 今日)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
@@ -219,31 +219,6 @@ void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t t0, size_t t1
     }
   }
 }
-// ---- 叶的读列与提频 (回测块装载 ⇄ 实盘因子同一份; Table.hpp【提频】) ----
-// 读计划的列 (请求序) + 其中按前一交易日读的 (read_plan prior)
-struct ColList {
-  features::PoolId pool;
-  std::vector<features::ColRef> refs;
-  std::vector<uint32_t> prior;
-  size_t add(const Col &c, bool pri = false) {
-    if (pri)
-      prior.push_back(static_cast<uint32_t>(refs.size()));
-    refs.push_back(c.ref(pool));
-    return refs.size() - 1;
-  }
-};
-// 网格行的读计划 (as-of; 提频表另把因子层本层盘中源改投影为已收的末一根 lv 行)
-features::store::ReadPlan plan_of(const FeatureTable &ft, ColList cols);
-// 叶 ids 的读列: [0, n) 叶 (ids 序) | [n, n + src) 提频源 (有提频叶才有: 网格 K 线 开高低收 / 量 / 额 + 价基两列 + 各兄弟叶的兄弟列, 叶序); 调用方可再追加
-struct LeafCols {
-  ColList cols;
-  size_t n = 0, src = 0;
-};
-LeafCols leaf_cols(const FeatureTable &ft, features::PoolId pool, std::span<const LeafId> ids);
-// 提频叶合成平面行段 [t0, t1) (平面 [T][A], 行 0 = 某日首行, 每日 ft.seg 行; 之前的行已装): out = 叶 (ids 序, 已装读进来的值), src = 提频源 (leaf_cols 序)
-void lift_leaves(base::exec::ForkJoin &ex, const FeatureTable &ft, size_t A, size_t t0, size_t t1, std::span<const LeafId> ids, std::span<Leaf> out,
-                 std::span<const Leaf> src);
-
 struct YCore {
   std::vector<uint8_t> gate;
   std::vector<uint8_t> eo;

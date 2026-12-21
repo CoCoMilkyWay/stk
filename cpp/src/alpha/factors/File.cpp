@@ -2,15 +2,13 @@
 #include "alpha/factors/File.hpp"
 
 #include "alpha/factors/StatJson.hpp"
-#include "lib/factor/expr/Dag.hpp"  // build (n_features / n_slots 列)
-#include "lib/factor/stat/Book.hpp" // pnl (live 档入选的缓冲本净多头)
+#include "lib/factor/expr/Dag.hpp" // build (n_features / n_slots 列)
 
 #include "nlohmann/json.hpp"
 #include "utfcpp/utf8.hpp"
 
 #include <algorithm>
 #include <cassert>
-#include <iterator>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -150,7 +148,6 @@ const FactorHold *Factor::find(rule::HoldId h) const {
 Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTable &ft) {
   const factor::expr::FeatureLookup fl = ft.lookup();
   Factor f;
-  f.lv = ft.lv;
   f.file = std::string(file);
   f.name_en = dir.of(file).name;
   const ojson j = read_json(dir, file);
@@ -258,7 +255,7 @@ void save_factor(const FactorDir &dir, const Factor &f) {
 
 void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out) {
   FactorRow r;
-  r.lv = f.lv, r.file = f.file, r.name_en = f.name_en, r.name_cn = f.name_cn;
+  r.file = f.file, r.name_en = f.name_en, r.name_cn = f.name_cn;
   r.ret = f.ret, r.frame = f.frame;
   r.expr_raw = f.expr_raw, r.tmpl = f.tmpl, r.note = f.note, r.error = f.error;
   for (const FactorHold &h : f.holds)
@@ -385,69 +382,15 @@ void prune_factor_dir(const FactorDir &dir) {
         disk::remove(n, k);
 }
 
-// ============================================================================
-// 层汇总 ⇄ live 档
-// ============================================================================
-
-namespace {
-
-// 持有期 h (e.hold[] 之一) 的调仓缓冲本里 (日均持仓 ≥ kBufMinHold) 最优的满仓年化净多头 (同因子表 buf~); 有效行 < 3 / 无有效本 → 空
-std::optional<double> buf_best_net(const EvalStat &e, const factor::stat::HoldStat &h, const rule::Fee &fee, rule::AmountId amount) {
-  std::optional<double> best;
-  if (h.n < 3)
-    return best;
-  const BufStat &b = e.buf_of(h);
-  for (int r = 0; r < factor::stat::kBufRowN; ++r)
-    for (int n = 0; n < factor::stat::kBufs; ++n)
-      if (b.hold[r][n] >= kBufMinHold) {
-        const double v = factor::stat::pnl(h, factor::stat::per_period(h, b.ret[r][n]), b.flow[r][n], amount, fee).ann();
-        best = best ? std::max(*best, v) : v;
-      }
-  return best;
-}
-
-} // namespace
-
-LevelScan scan_levels(const features::Feature &feature, const std::string &pool, const rule::Fee &fee, rule::AmountId amount) {
-  LevelScan out;
-  const FeatureTable &grid = *table_of(feature, kLiveLevel);
+PerFactorLevel<size_t> unsearched_levels(const features::Feature &feature, const std::string &pool) {
+  PerFactorLevel<size_t> out;
   for (const FactorLevel &l : kFactorLevels) {
-    if (l.live)
-      continue;
     const FeatureTable &ft = *table_of(feature, l.id);
     const FactorDir dir = factor_dir_of(pool, l.id);
-    std::vector<Factor> picks; // 本层过线的 (层搜全才收)
     for (const std::string &file : dir.files()) {
       const Factor b = load_factor(dir, file, ft);
-      if (std::any_of(ft.y.holds.k, ft.y.holds.k + ft.y.holds.n, [&](rule::HoldId h) { return !b.find(h); })) {
-        ++out.unsearched[l.id];
-        continue;
-      }
-      Factor f;
-      const bool tm = timed(b.frame, ft.seg);
-      for (const FactorHold &w : b.holds) {
-        const std::optional<EvalStat> &st = tm ? w.peak : w.stat;
-        const factor::stat::HoldStat *hs = w.weighted() && st && grid.y.has(w.mark.hold) ? st->find_hold(w.mark.hold) : nullptr;
-        if (hs && hs->n >= 3 && hs->mono > kLiveMono && buf_best_net(*st, *hs, fee, amount) > kLiveBuf)
-          f.holds.push_back({.mark = w.mark, .expr = w.expr});
-      }
-      if (f.holds.empty())
-        continue;
-      f.lv = l.id, f.file = std::string(l.name) + "/" + file;
-      f.name_en = b.name_en, f.name_cn = b.name_cn, f.ret = b.ret, f.frame = b.frame, f.expr_raw = b.expr_raw, f.tmpl = b.tmpl, f.note = b.note;
-      const FeatureTable &lt = *lift_of(feature, l.id);
-      std::string err;
-      if (factor::expr::Expr t; !lift_parse(lt, f.tmpl, t, err))
-        f.error = "提频: " + err;
-      for (FactorHold &h : f.holds)
-        if (factor::expr::Expr x; !f.error.empty())
-          h.error = f.error;
-        else if (!lift_parse(lt, h.expr, x, err))
-          h.error = "提频: " + err;
-      picks.push_back(std::move(f));
+      out[l.id] += std::any_of(ft.y.holds.k, ft.y.holds.k + ft.y.holds.n, [&](rule::HoldId h) { return !b.find(h); });
     }
-    if (out.unsearched[l.id] == 0)
-      std::ranges::move(picks, std::back_inserter(out.live));
   }
   return out;
 }
