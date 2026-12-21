@@ -4,12 +4,14 @@
 //   三段, 段序 = 目录组序 = 下标序: 子池 (池表序, 首两池 = 全A 等权 / 加权) | 申万一级行业 (ind_l1 序) | 概念 (概念表序)
 //   子池的成员 / 权重 / 周期 = 池参数; 行业 / 概念 = 母集 (全A 等权池) 内切, 加权, 日频
 //   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (rule/Members.hpp, 键 = b)
-//   逐篮子的属性建表时定 (热循环只查数组); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数; 成员两步对仗 members ⇄ drift 同出于此
+//   逐篮子的属性建表时定 (热循环只查数组); 成员规则一条两读 (枚举 each ⇄ 验证 judge); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数, 逐只枚举 (篮子, 权);
+//   成员两步对仗 members ⇄ drift 同出于此
 #include "base/Date.hpp"
 #include "base/Epoch.hpp"
 #include "base/Hash.hpp"
 #include "data/asset/Concept.hpp"      // concepts
 #include "data/fundamental/Derive.hpp" // kSw2021L1Count / NAMES
+#include "factor/stat/Pos.hpp"         // InBit / InInd (judge)
 #include "features/pool/Select.hpp"    // pool::Picks / Strip
 #include "features/store/Lib.hpp"      // n_pools / pool_def / kAllAPool / PoolMask
 #include "rule/Members.hpp"
@@ -46,27 +48,18 @@ public:
   uint64_t key(size_t b) const { return key_[b]; }
   const std::vector<uint64_t> &keys() const { return key_; }
 
-  // 段 ⇄ 篮子: 段 g 第 k 个 / 段 g 的篮子 / 篮子 b 所在的段
-  size_t at(BasketGroup g, size_t k) const {
-    assert(k < lo_[g + 1] - lo_[g]);
-    return lo_[g] + k;
-  }
+  // 段 ⇄ 篮子: 段 g 的篮子 / 篮子 b 所在的段
   auto of(BasketGroup g) const { return std::views::iota(lo_[g], lo_[g + 1]); }
   BasketGroup group(size_t b) const {
     assert(b < size());
     return b < lo_[kGroupInd] ? kGroupPool : b < lo_[kGroupConcept] ? kGroupInd
                                                                     : kGroupConcept;
   }
-  // 切片 ⇄ 篮子: 子池 p / 行业 ind_l1 / 概念表下标 k
+  // 子池 ⇄ 篮子
   size_t at_pool(PoolId p) const {
     assert(p != kAllPool && "all 不是篮子");
     return at(kGroupPool, p - 1u);
   }
-  size_t at_ind(uint8_t i) const {
-    assert(i >= 1);
-    return at(kGroupInd, i - 1u);
-  }
-  size_t at_concept(size_t k) const { return at(kGroupConcept, k); }
   PoolId pool_of(size_t b) const {
     assert(group(b) == kGroupPool);
     return static_cast<PoolId>(b + 1);
@@ -79,8 +72,9 @@ public:
   const std::string &stem(size_t b) const { return stem_[b]; }
   std::string name(size_t b) const { return stem_[b] + weight_suffix(weight_[b]); }
 
-  // 枚举一只一日所属的篮子 fn(b) (b 升序): 当日所在的子池位集 in + 源行行业 ind + 所属概念 cs (概念表下标升序)
-  //   子池 p: in 含 p; 行业 k: in 含母集 ∧ ind = k; 概念 k: in 含母集 ∧ k ∈ cs
+  // 成员规则 (一条两读): 子池 p = in 含 p; 行业 k = in 含母集 ∧ ind = k; 概念 k = in 含母集 ∧ k ∈ cs (概念成分恒定)
+  //   each  枚举: 一只一日所属的篮子 fn(b) (b 升序; in = 当日所在的子池位集, ind = 源行行业, cs = 所属概念 (概念表下标升序))
+  //   judge 验证: 篮子 b 在一格的判据 fn(判据) (factor/stat/Pos.hpp; in / ind = 该格的位集 / 行业指针; 概念只验母集)
   template <class Fn>
   void each(PoolMask in, uint8_t ind, std::span<const uint16_t> cs, Fn &&fn) const {
     for (PoolMask r = in & ~pool_bit(kAllPool); r; r &= r - 1)
@@ -88,12 +82,29 @@ public:
     if (!(in & pool_bit(kBasketBase)))
       return;
     if (ind > 0)
-      fn(at_ind(ind));
+      fn(at(kGroupInd, ind - 1u));
     for (const uint16_t k : cs)
-      fn(at_concept(k));
+      fn(at(kGroupConcept, k));
+  }
+  template <class Fn>
+  void judge(size_t b, const PoolMask *in, const uint8_t *ind, Fn &&fn) const {
+    namespace st = factor::stat;
+    constexpr PoolMask base = pool_bit(kBasketBase);
+    switch (group(b)) {
+    case kGroupPool:
+      return fn(st::InBit<PoolMask>{in, pool_bit(pool_of(b))});
+    case kGroupInd:
+      return fn(st::InInd<PoolMask>{in, base, ind, static_cast<uint8_t>(b - lo_[kGroupInd] + 1)});
+    case kGroupConcept:
+      return fn(st::InBit<PoolMask>{in, base});
+    }
   }
 
 private:
+  size_t at(BasketGroup g, size_t k) const { // 段 g 第 k 个
+    assert(k < lo_[g + 1] - lo_[g]);
+    return lo_[g] + k;
+  }
   std::array<size_t, kBasketGroups + 1> lo_{}; // 段界
   uint64_t hash_ = 0;
   std::vector<uint64_t> key_;
@@ -109,25 +120,38 @@ inline const BasketTable &basket_table() {
 }
 
 // 交易日 d 的持仓权 (权落在 d 之前的末行 q = D−1 收盘; 行情价格指数 / 回测池篮子同一式; 漂移 dr: 价 = 价格指数 / 画像 ⇄ 账 = 篮子账集):
-//   源行只按调仓周期分两档 src_[Rebal] (无 → SIZE_MAX); 一只资产至多 2×2 四个权 Cell, 按篮子 (周期, 权重) O(1) 查表
+//   源行只按调仓周期分两档 src_[Rebal] (无 → SIZE_MAX); 一只资产至多 2×2 四个权, 按篮子 (周期, 权重) O(1) 查表
+//   each: 资产 a 当日所属的篮子与持仓权 fn(b, w) (w > 0, b 升序; 篮子表 each 枚举, in = 当日所在的子池位集, 行业 = 行 q 的)
 class Weigh {
 public:
-  struct Cell {
-    float v[kRebals][kWeights]{};
-    float operator()(Rebal rb, Weight w) const { return v[rb][w]; }
-    float operator()(const BasketTable &bt, size_t b) const { return v[bt.rebal(b)][bt.weight(b)]; }
-  };
   Weigh(const Picks &pk, base::Ymd d, Drift dr);
   bool empty() const { return q_ == SIZE_MAX; }
   size_t row() const { return q_; }
-  Cell of(size_t a) const;
+  template <class Fn>
+  void each(size_t a, PoolMask in, Fn &&fn) const;
 
 private:
   const Strip *s_;
+  const BasketTable *bt_;
+  const data::asset::ConceptTable *ct_;
   Drift dr_;
   size_t q_;
   std::array<size_t, kRebals> src_{};
 };
+
+template <class Fn>
+void Weigh::each(size_t a, PoolMask in, Fn &&fn) const {
+  assert(q_ < s_->days());
+  float v[kRebals][kWeights]{};
+  for (int rb = 0; rb < kRebals; ++rb)
+    if (const size_t r = src_[static_cast<size_t>(rb)]; r != SIZE_MAX)
+      for (int w = 0; w < kWeights; ++w)
+        v[rb][w] = s_->omega(r, q_, a, static_cast<Weight>(w), dr_);
+  bt_->each(in, s_->ind[q_ * s_->A() + a], ct_->concepts_of(s_->axis.global(a)), [&](size_t b) {
+    if (const float x = v[bt_->rebal(b)][bt_->weight(b)]; x > 0.0f)
+      fn(b, x);
+  });
+}
 
 // 成员两步对仗 (行情价格指数 / 回测池篮子同一套):
 //   members: 选股表 → 交易日 d 的成员表 m (权与 cap 落在 D−1 收盘; 无源 → 空; global = 资产记全局 id, 否则 all.bar 轴下标; only 非空 = 只收 only[篮子])

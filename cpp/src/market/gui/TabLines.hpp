@@ -210,6 +210,7 @@ struct TabLinesState {
   int margin_on = kValRz;                                           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
   WeighFlip flip;                                                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
   bool log_y = false;
+  bool nav_lg_open = false;                                                                                                                                       // NAV 主图例展开 (净 / 毛与夏普列; 折起只留年换手)
   std::set<std::string> reveal;                                                                                                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
   std::string shown_key;                                                                                                                                          // 上帧主图各线显隐 (进 fit 键)
   LinesFitKey fit_key;                                                                                                                                            // 上次 fit 的键 (BeginPlot 没起来不记: 下帧照 fit)

@@ -55,11 +55,13 @@ enum SpanId : int { kSpanAll = -1, // 全段
                     kSpanYear,
                     kSpanDecade,
                     kSpanIds };
+// 档 = 一个日历单位: 名 / 长度 (日 + 月) / 钮上份数的写法 (区间按各档分解的份数, 见 span_bar)
 struct SpanDef {
   const char *name;
   int days, months;
+  const char *unit; // 份数 n 写作 "n<unit>"; n = 0 只写 unit
 };
-inline constexpr SpanDef kSpanDefs[kSpanIds] = {{"1周", 7, 0}, {"1月", 0, 1}, {"1年", 0, 12}, {"10年", 0, 120}};
+inline constexpr SpanDef kSpanDefs[kSpanIds] = {{"1周", 7, 0, "周"}, {"1月", 0, 1, "月"}, {"1年", 0, 12, "年"}, {"10年", 0, 120, "×10年"}};
 // 估值口集 (页表 PageDef::vals; VAL / MARGIN 主图 band + 右表分位段): 口段 [lo, hi) (PoolVal) / 首次默认开 Band 的口;
 // 两融口集 (margin()): 主图例 余额 列替 倍数 列, 无等值线; 主图 band 在占比空间 (左轴, 与右轴价格分轴), 两口单选
 struct ValSet {

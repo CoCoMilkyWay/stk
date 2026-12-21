@@ -3,7 +3,8 @@
 // 图例矩阵 (自绘, 叠在当前图左上角; Market NAV / VAL / MARGIN 主图例与 CTA 参数轨迹同一件, 各处只填表):
 //   行 = 行头 (名) + 各列一格; 列 = 文本列 | 开关列 (格 = ImPlot item(行, 开关号), nullptr = 该行无此格, 只写字);
 //   开关格 = 色块 (实心 = 显示, 空框 = 隐; 格有字 → 色块贴左缘, 否则居中), 点格切该项; 点行头 / 开关列头切整行 / 整列 (有显示的 → 全隐, 否则全显);
-//   列头右对齐 (只色块的列居中), 文本列头灰; 字右对齐, 字色 0 = 随显隐 (开关格 = 该项, 文本格 = 行有显示 → 字色, 否则灰). 返回悬停 + 框
+//   列头右对齐 (只色块的列居中), 文本列头灰; 字右对齐, 字色 0 = 随显隐 (开关格 = 该项, 文本格 = 行有显示 → 字色, 否则灰). 返回悬停 + 框;
+//   可折叠 (open 非空): 细节列 (LgCol::detail) 只在展开时画, 列头行左端一个箭头切换; 折起时细节列的开关照算 (点行头仍切整行)
 
 #include "imgui.h"
 #include "imgui_internal.h" // ImRect, ButtonBehavior
@@ -58,7 +59,8 @@ struct LgFont {
 
 struct LgCol {
   const char *head;
-  int toggle = -1; // 开关号 (−1 = 文本列)
+  int toggle = -1;     // 开关号 (−1 = 文本列)
+  bool detail = false; // 细节列 (可折叠时只在展开时画)
 };
 struct LgRow {
   const char *name;
@@ -69,17 +71,18 @@ struct LgCell {
   ImU32 col = 0;    // 字色 (0 = 随显隐)
   ImVec4 sw[2]{};   // 开关格色块: 左 / 右 (同色 = 实心)
 };
-// 悬停: on = 在行头 / 开关列头 / 开关格上 (r / t = 其行 / 开关号, −1 = 整列 / 整行); row = 所在行 (框内任意处; −1 = 列头行 / 框外)
+// 悬停: on = 在行头 / 开关列头 / 开关格上 (r / t = 其行 / 开关号, −1 = 整列 / 整行); row = 所在行 (框内任意处; −1 = 列头行 / 框外); fold = 在折叠箭头上
 struct LgHover {
   bool on = false;
   int r = -1, t = -1;
   int row = -1;
+  bool fold = false;
   ImRect box;
   bool at(int r0, int t0) const { return on && (r < 0 || r == r0) && (t < 0 || t == t0); }
 };
-// 左上角 o (绘图区内); 格 = cells [行][列]
+// 左上角 o (绘图区内); 格 = cells [行][列]; open = 展开态 (nullptr = 不可折叠, 全画)
 template <class Item>
-LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std::span<const LgRow> rows, std::span<const LgCell> cells, const Item &item) {
+LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std::span<const LgRow> rows, std::span<const LgCell> cells, const Item &item, bool *open = nullptr) {
   LgHover h;
   const int R = static_cast<int>(rows.size()), C = static_cast<int>(cols.size());
   assert(cells.size() == rows.size() * cols.size());
@@ -94,7 +97,9 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
   const auto cell = [&](int r, int c) -> const LgCell & { return cells[static_cast<size_t>(r * C + c)]; };
   const LgFont lf;
   const float th = lf.fs, sw = th * 0.7f, gx = ImGui::GetStyle().ItemSpacing.x, sg = 0.3f * th;
-  float w_head = 0.f;
+  const bool foldable = open && std::ranges::any_of(cols, [](const LgCol &k) { return k.detail; });
+  const auto shown = [&](int c) { return !foldable || *open || !cols[static_cast<size_t>(c)].detail; };
+  float w_head = foldable ? th : 0.f; // 列头行左端的折叠箭头占一字高
   for (const LgRow &r : rows)
     w_head = std::max(w_head, lf.w(r.name));
   std::vector<float> w(static_cast<size_t>(C)), xc(static_cast<size_t>(C));
@@ -102,6 +107,10 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
   float x = o.x + kLgPad.x + w_head;
   for (int c = 0; c < C; ++c) {
     const size_t k = static_cast<size_t>(c);
+    if (!shown(c)) {
+      xc[k] = x;
+      continue;
+    }
     bare[k] = cols[k].toggle >= 0;
     w[k] = lf.w(cols[k].head);
     for (int r = 0; r < R; ++r) {
@@ -127,9 +136,17 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
   dl.AddRect(h.box.Min, h.box.Max, ImPlot::GetStyleColorU32(ImPlotCol_LegendBorder));
   const ImU32 c_text = ImGui::GetColorU32(ImGuiCol_Text), c_dis = ImGui::GetColorU32(ImGuiCol_TextDisabled),
               c_hover = ImGui::GetColorU32(ImGuiCol_PlotLinesHovered);
+  if (foldable) { // 折叠箭头: 列头行左端
+    const ImRect rf(ImVec2(h.box.Min.x + kLgPad.x, y_row(-1)), ImVec2(h.box.Min.x + kLgPad.x + th, y_row(-1) + th));
+    if (lg_btn(rf, "##fold", h.fold))
+      *open = !*open;
+    ImGui::RenderArrow(&dl, rf.Min, h.fold ? c_hover : c_dis, *open ? ImGuiDir_Down : ImGuiDir_Right, kLgScale);
+  }
   for (int c = 0; c < C; ++c) {
     const size_t k = static_cast<size_t>(c);
     const LgCol &col = cols[k];
+    if (!shown(c))
+      continue;
     const float tw = lf.w(col.head);
     const ImRect rc(ImVec2(xc[k], y_row(-1)), ImVec2(xc[k] + w[k], y_row(-1) + th));
     const ImVec2 at(bare[k] ? rc.Min.x + (w[k] - tw) * 0.5f : rc.Max.x - tw, rc.Min.y);
@@ -164,6 +181,8 @@ LgHover legend(const char *id, const ImVec2 &o, std::span<const LgCol> cols, std
     }
     for (int c = 0; c < C; ++c) {
       const size_t k = static_cast<size_t>(c);
+      if (!shown(c))
+        continue;
       const LgCell &e = cell(r, c);
       bool on = cols[k].toggle < 0 && any(r, -1);
       if (const int t = cols[k].toggle; t >= 0 && item_at(r, t)) { // 整格可点

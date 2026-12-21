@@ -129,7 +129,9 @@ void insert_picker(TabFactorsState &ui, const FeatureTable &ft) {
 }
 
 // ============================================================================
-// 表: 列模型 = 一张 kCols (显示序 = Col 枚举序), Stat 列指向指标表 kMetrics 的一项 (定义 / 格式 / 着色同一份)
+// 表: 列模型 = 一张 kCols (显示序 = Col 枚举序), Stat 列指向指标表 kMetrics 的一项 (定义 / 着色同一份);
+//     数值列 (Stat 列 + time / ops / feats / slots) 表内一律按 kCols::fmt 紧凑定位小数 (卡片仍按指标的全精度), 右对齐到该列本帧最宽 (含表头) → 小数点逐行对齐, 列名同右缘;
+//     其余左对齐: 文本 / 标签 (type / 名字 / *h / frm / period / sts; period 左齐 = 年数对齐) / 自身已对齐的复合格 (cover%) / 按钮 / 定宽小图
 // ============================================================================
 
 // 该行选定持有期的汇总; 没有 → nullptr
@@ -157,6 +159,7 @@ struct ColInfo {
   const char *tip;  // 列提示 (只写用户要知道的); Stat 列 nullptr = 由指标拼
   bool sortable;
   MetricId metric = MetricId::Count; // Stat 列的指标; Count = 固定列
+  const char *fmt = nullptr;         // 数值列的表内格式 (定位小数, 不带 +); nullptr = 非数值列
   constexpr bool stat() const { return metric != MetricId::Count; }
 };
 // 列提示的细节:
@@ -201,7 +204,7 @@ constexpr ColInfo kCols[kColN] = {
      "• dup: 与另一文件同一模板 (不看参数 / 方向 / 持有期)\n"
      "• k/n 未搜: 本层能评的 n 个持有期里该基在本池还有 k 个没搜过 (悬停列出)",
      false},
-    {kColTime, "time", "评估耗时 (ms)", true},
+    {kColTime, "time", "评估耗时 (ms)", true, M::Count, "%.0f"},
     {kColCover, "cover%",
      "覆盖 % {val, rank, trig, util} (当前 Hold; 红 = 差 → 绿 = 好)\n"
      "• val: 有效率, 池内格中因子有值的占比\n"
@@ -210,14 +213,14 @@ constexpr ColInfo kCols[kColN] = {
      "• util: 利用率, 每端平均只数 / 满仓只数 (≈ 100 最好)",
      false},
     {kColHoldCmp, "##holds", "点按钮: 全部持有期的 Stat 对比卡片", false}, // 表头留空 (列只有按钮宽)
-    {kColMono, "mono", nullptr, true, M::Mono},
-    {kColLsAnn, "LS%", nullptr, true, M::LsAnn},
-    {kColLsSr, "SR", nullptr, true, M::LsSr},
-    {kColRic, "rIC", nullptr, true, M::RicMean},
-    {kColRicIr, "rICIR", nullptr, true, M::RicIr},
-    {kColRicPos, "rIC>0", nullptr, true, M::RicPos},
-    {kColRac, "rAC", nullptr, true, M::RacMean},
-    {kColTurn, "turn", nullptr, true, M::Turn},
+    {kColMono, "mono", nullptr, true, M::Mono, "%.2f"},
+    {kColLsAnn, "LS%", nullptr, true, M::LsAnn, "%.0f"},
+    {kColLsSr, "SR", nullptr, true, M::LsSr, "%.1f"},
+    {kColRic, "rIC", nullptr, true, M::RicMean, "%.3f"},
+    {kColRicIr, "rICIR", nullptr, true, M::RicIr, "%.2f"},
+    {kColRicPos, "rIC>0", nullptr, true, M::RicPos, "%.2f"},
+    {kColRac, "rAC", nullptr, true, M::RacMean, "%.2f"},
+    {kColTurn, "turn", nullptr, true, M::Turn, "%.0f"},
     {kColTod, "tod~",
      "日内 rIC (当前 Hold): 全部开仓行的逐行 rIC 按时刻沿交易日取均值 (L_1min 5 分钟一点; 红 > 0, 绿 < 0; 黄 = 最好的一点); 悬停放大\n"
      "• CS 因子在日内层 = 择时口径: 取均值最高的那行作调仓时刻, 本表其余 Stat 列与 Inspect 都只在该时刻调仓 (每日一批)\n"
@@ -232,17 +235,17 @@ constexpr ColInfo kCols[kColN] = {
      true},
     {kColIcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
     {kColAlphaPdf, "alpha~", "因子值分布 (归一前; 红 > 0, 绿 < 0); 悬停放大", false},
-    {kColOps, "ops", "算子节点数", true},
-    {kColFeats, "feats", "用到的特征数", true},
-    {kColSlots, "slots", "峰值同时存活的中间量个数 (决定内存 / 显存)", true},
+    {kColOps, "ops", "算子节点数", true, M::Count, "%.0f"},
+    {kColFeats, "feats", "用到的特征数", true, M::Count, "%.0f"},
+    {kColSlots, "slots", "峰值同时存活的中间量个数 (决定内存 / 显存)", true, M::Count, "%.0f"},
 };
 constexpr bool cols_ok() {
   for (int c = 0; c < kColN; ++c)
-    if (kCols[c].id != c || (kCols[c].tip == nullptr) != kCols[c].stat())
+    if (kCols[c].id != c || (kCols[c].tip == nullptr) != kCols[c].stat() || (kCols[c].stat() && !kCols[c].fmt))
       return false;
   return true;
 }
-static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼");
+static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼且有表内格式");
 constexpr float kNameEm = 6.f;                                                                        // 名字两列同宽 (字号倍数; 父行的展开箭头算在内): 长名截断补 …, 全名看悬停
 constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行
 constexpr ImVec4 kFolioColor(0.85f, 0.55f, 1.0f, 1.0f);                                               // 当前组合里的权重 (父行 = 其任一权重在组合里)
@@ -795,16 +798,46 @@ void expr_tip(const FactorRow &r, RowKind kind) {
   ImGui::EndTooltip();
 }
 
+// 数值列 (kCols::fmt) 一格的文本: h = 选定持有期的汇总; 无值 → kNa (has = false)
+struct NumText {
+  char s[24];
+  bool has;
+};
+NumText num_text(Col c, const FactorRow &r, const HS *h) {
+  const bool sized = r.error.empty() && !r.expr.empty();
+  std::optional<double> v;
+  if (kCols[c].stat()) {
+    if (const Metric &m = metric(kCols[c].metric); h && has_value(*h, m))
+      v = m.get(*h, r);
+  } else if (c == kColTime) {
+    if (r.has_stat)
+      v = r.eval_ms;
+  } else if (sized) {
+    v = c == kColOps ? r.n_ops : c == kColFeats ? r.n_features
+                                                : r.n_slots;
+  }
+  NumText t{{}, v.has_value()};
+  if (v)
+    std::snprintf(t.s, sizeof(t.s), kCols[c].fmt, *v);
+  else
+    std::snprintf(t.s, sizeof(t.s), "%s", base::kNa);
+  return t;
+}
+// 数值格: 右对齐到 w (该列本帧最宽); color 空 = 原色
+void num_cell(const NumText &t, float w, std::optional<ImVec4> color) {
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, w - ImGui::CalcTextSize(t.s).x));
+  if (!t.has)
+    ImGui::TextDisabled("%s", t.s);
+  else if (color)
+    ImGui::TextColored(*color, "%s", t.s);
+  else
+    ImGui::TextUnformatted(t.s);
+}
+
 // 固定列一格 (edit 列是勾选框 / type 列可切时是按钮 / 父行 name_en 前的展开箭头, 都在表循环里画); hold = 选定持有期 (cover% / layer~ / buf~ / ic~ 列);
 // folio = 该行在当前组合里 (名字换色)
 void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool editing, bool folio, RowKind kind, rule::HoldId hold) {
   const bool ok = r.error.empty();
-  const auto num = [](bool has, const char *fmt, auto v) {
-    if (has)
-      ImGui::Text(fmt, v);
-    else
-      ImGui::TextDisabled("%s", base::kNa);
-  };
   // 名字一格: 从格首起恰占 kNameEm (截断补 …, 余下补空 → 两列自适应宽相同), 编辑中 / 在组合里高亮, 其余子行暗; 整格悬停 = 全名与表达式卡片 (子行 = 该档权重)
   const auto named = [&](const std::string &s) {
     const ImGuiTable *tb = ImGui::GetCurrentTable();
@@ -852,8 +885,6 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   }
   case kColStatus:
     return status_cell(r, ctx);
-  case kColTime:
-    return num(r.has_stat, "%.1f", r.eval_ms);
   case kColCover:
     return cover_cell(h, r);
   case kColHoldCmp:
@@ -868,14 +899,8 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
     return tod_cell(r, h, hold, ctx);
   case kColAlphaPdf:
     return mini_pdf_cell(r.has_stat ? &r.alpha_pdf : nullptr, "alpha 分布 (截尾, 峰值归一)", false);
-  case kColOps:
-    return num(ok && !r.expr.empty(), "%d", r.n_ops);
-  case kColFeats:
-    return num(ok && !r.expr.empty(), "%d", r.n_features);
-  case kColSlots:
-    return num(ok && !r.expr.empty(), "%d", r.n_slots);
   default:
-    assert(false && "Stat 列不在这里画");
+    assert(false && "数值列不在这里画");
   }
 }
 
@@ -1022,7 +1047,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   const auto jobs = [&](const std::vector<std::string> &fs, bool search) {
     app::FactorsSpec s;
     for (const std::string &f : fs)
-      s.jobs.push_back({f, search ? ui.search_pts : 0});
+      s.jobs.push_back({.file = f, .pts = search ? ui.search_pts : 0});
     return s;
   };
   // 批量对象的说法: 一个 → 文件名, 多个 → 个数
@@ -1504,7 +1529,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     ImGui::TableSetupScrollFreeze(0, 1);
     kit::head_row(static_cast<int>(std::size(kCols)), [](int i) {
       const ColInfo &c = kCols[i];
-      return kit::Head{c.name, col_tip(c.id).c_str(), c.stat() ? group_bg(metric(c.metric).group) : 0};
+      return kit::Head{c.name, col_tip(c.id).c_str(), c.stat() ? group_bg(metric(c.metric).group) : 0, c.fmt != nullptr};
     });
     if (const kit::SheetSort so = kit::sheet_sort(); so != ui.sort) {
       ui.sort = so;
@@ -1517,11 +1542,18 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
         return e.pool == ctx.pool && e.lv == ctx.lv && e.file == r.file && (kind == RowKind::Parent || e.expr == r.expr);
       });
     };
-    // Stat 列的本页截面值域: 过了过滤的行在当前 Hold 下的值 (过滤掉的 / ≠scope 的灰行不计)
+    // Stat 列的本页截面值域: 过了过滤的行在当前 Hold 下的值 (过滤掉的 / ≠scope 的灰行不计); 数值列本帧最宽: 全部显示行 + 表头
     std::array<Spread, kColN> spread;
+    std::array<float, kColN> cw{};
+    for (const ColInfo &c : kCols)
+      if (c.fmt)
+        cw[c.id] = ImGui::CalcTextSize(c.name).x;
     for (const Shown &s : v.order) {
       const FactorRow &r = rows[static_cast<size_t>(s.idx)];
       const HS *h = hold_of(r, cur_hold);
+      for (const ColInfo &c : kCols)
+        if (c.fmt)
+          cw[c.id] = std::max(cw[c.id], ImGui::CalcTextSize(num_text(c.id, r, h).s).x);
       if (s.out || !h || !scope_matches(r, ctx))
         continue;
       for (const ColInfo &c : kCols)
@@ -1594,10 +1626,14 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.4f);
       for (int c = 0; c < kColN; ++c) {
         ImGui::TableSetColumnIndex(c);
-        if (const ColInfo &ci = kCols[c]; ci.stat()) {
-          const Metric &m = metric(ci.metric);
-          ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(m.group));
-          metric_cell(h, m, r, spread[c].color(m, h, r));
+        if (const ColInfo &ci = kCols[c]; ci.fmt) {
+          std::optional<ImVec4> color;
+          if (ci.stat()) {
+            const Metric &m = metric(ci.metric);
+            ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, group_bg(m.group));
+            color = spread[c].color(m, h, r);
+          }
+          num_cell(num_text(ci.id, r, h), cw[c], color);
           continue;
         }
         if (c == kColNameEn && kind == RowKind::Parent) { // 展开 / 折叠箭头 (多权重文件)

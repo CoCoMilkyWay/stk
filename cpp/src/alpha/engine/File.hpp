@@ -38,6 +38,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace alpha::engine {
@@ -69,9 +70,10 @@ struct Factor {
   std::string expr_raw;                                // 基 expr 原串 (可能不规范 / 不合法)
   std::string tmpl;                                    // 基 expr 规范串 (模板, 自由参数打裸键名); 空 = 解析失败
   std::string note;
-  std::string error;                // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
-  std::vector<FactorHold> holds;    // 有 Search 结局的档 (本层标签档, 档序)
-  FactorHold *find(rule::HoldId h); // 无 → nullptr
+  std::string error;                            // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
+  std::vector<FactorHold> holds;                // 有 Search 结局的档 (本层标签档, 档序)
+  const FactorHold *find(rule::HoldId h) const; // 无 → nullptr
+  FactorHold *find(rule::HoldId h) { return const_cast<FactorHold *>(std::as_const(*this).find(h)); }
   bool searchable() const { return error.empty() && !tmpl.empty(); }
 };
 

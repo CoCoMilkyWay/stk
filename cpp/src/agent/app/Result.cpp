@@ -108,30 +108,25 @@ const Weight *gate_weight(const Gate &g, const Result &r) {
   return it != r.ws.end() ? &*it : r.best();
 }
 
-Perf Perf::of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmountId amount, const rule::Fee &fee) {
+Gross Gross::of(double score, const factor::stat::HoldStat &h) {
   namespace st = factor::stat;
-  const st::Pnl p = st::pnl(h, st::ls_period(h), f, amount, fee);
-  return {.score = score,
-          .ric = h.ric.mean,
-          .mono = h.mono,
-          .lng = st::end_period(h, st::kTop),
-          .sht = -st::end_period(h, st::kBot),
-          .gross = p.gross,
-          .net = p.net(),
-          .cost = p.cost,
-          .buy = p.buy,
-          .sell = p.sell,
-          .turn = p.turn()};
+  return {.score = score, .ric = h.ric.mean, .mono = h.mono, .lng = st::end_period(h, st::kTop), .sht = -st::end_period(h, st::kBot), .gross = st::ls_period(h)};
 }
 
-void Perf::flip() {
+void Gross::flip() {
   score = -score, ric = -ric, mono = -mono;
   std::swap(lng, sht);
   lng = -lng, sht = -sht;
-  gross = -gross, net = gross - cost;
+  gross = -gross;
 }
 
-double Sweep::mean(double Perf::*f) const {
+Perf Perf::of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmountId amount, const rule::Fee &fee) {
+  namespace st = factor::stat;
+  const st::Pnl p = st::pnl(h, st::ls_period(h), f, amount, fee);
+  return {Gross::of(score, h), p.net(), p.cost, p.buy, p.sell, p.turn()};
+}
+
+double Sweep::mean(double Gross::*f) const {
   double s = 0.0;
   for (const Point &p : pts)
     s += p.*f;

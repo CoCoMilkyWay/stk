@@ -174,13 +174,18 @@ void save_attrib(const Fund &f, const std::set<std::string> &lock) {
 const std::string &home_of(const Inputs &in, const std::string &code) {
   static const std::string kOut;
   for (const Fund::Pool &p : in.fund->pools)
-    if (const auto i = in.pools.find(p.name); i != in.pools.end() && i->second.contains(code))
+    if (const std::set<std::string> *m = in.pool(p.name); m && m->contains(code))
       return p.name;
   return kOut;
 }
 
-// 试算的因子 (见 live/Rebal.hpp; 份额 = 池 × 策略 × 因子) 与范围另限的代码, 随选中:
-//   账户 = 全部因子; 池 / 策略 / 因子 = 其内的; 一只 = 全部因子、只这只; 一份未分配 / 锁仓 = 不动 (调仓本就不动它们)
+// 打分 s 里摊平的因子 a 那一腿: 整组合可实时、腿实时 (有根) 且对得上条目 → s; 否则空
+const alpha::engine::LiveScore *scored(const alpha::engine::LiveScore *s, const FactorAt &a) {
+  return s && s->why.empty() && a.leg < s->legs.size() && s->legs[a.leg].root >= 0 && s->legs[a.leg].it.e.key() == a.factor->e.key() ? s : nullptr;
+}
+
+// 试算的因子 (见 live/Rebal.hpp; 份额 = 池 × 策略 × 因子) 与范围另限的代码, 随选中 (因子 = 调仓范围 in_scope Rebal):
+//   一只 = 只这只; 一份未分配 / 锁仓 = 空 (调仓本就不动它们); 其余不限
 struct Trial {
   std::vector<std::string> keys; // [因子] 键
   std::vector<live::rebal::Factor> facs;
@@ -192,11 +197,9 @@ Trial trial_of(const Inputs &in) {
   Trial t;
   for (const FactorAt &a : flat(*in.fund)) {
     const Fund::Factor &x = *a.factor;
-    live::rebal::Factor r{.share = a.share(), .theo = x.theo};
-    if (const auto b = in.books.find(x.key); b != in.books.end())
-      r.cap = b->second.cap, r.members = b->second.members;
-    r.on = f.kind == K::Account || f.kind == K::Stock || (f.kind == K::Pool && a.pool->name == f.id) || (f.kind == K::Strat && a.strat->name == f.id) ||
-           (f.kind == K::Factor && x.key == f.id);
+    live::rebal::Factor r{.share = a.share(), .theo = x.theo, .on = in_scope(f, Focus::Use::Rebal, a)};
+    if (const Inputs::Book *b = in.book(x.key))
+      r.cap = b->cap, r.members = b->members;
     t.keys.push_back(x.key);
     t.facs.push_back(std::move(r));
   }
@@ -229,8 +232,8 @@ std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
   for (const FactorAt &a : flat(*in.fund)) {
     for (const auto &[c, n] : a.factor->theo)
       add_code(c);
-    if (const auto b = in.books.find(a.factor->key); b != in.books.end())
-      for (const std::string &c : b->second.members)
+    if (const Inputs::Book *b = in.book(a.factor->key))
+      for (const std::string &c : b->members)
         add_code(c);
   }
   for (const live::Sec &s : in.list.buy)
@@ -647,7 +650,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap, pools, strats)
 
 const PullSpec &spec(Pull p) { return def(p); }
 
-bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a) {
+bool in_scope(const Focus &f, Focus::Use u, const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a) {
   using K = Focus::Kind;
   switch (f.kind) {
   case K::Account:
@@ -658,13 +661,30 @@ bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const F
     return s.name == f.id;
   case K::Factor:
     return a.key == f.id;
-  case K::Free:
-    return !f.id.empty() && p.name == f.id;
   case K::Stock:
+    return u == Focus::Use::Rebal;
+  case K::Free:
+    return u == Focus::Use::Attrib && !f.id.empty() && p.name == f.id;
   case K::Lock:
     return false;
   }
   return false;
+}
+
+Path path_of(const Fund &fund, const Focus &f) {
+  using K = Focus::Kind;
+  for (const Fund::Pool &p : fund.pools) {
+    if ((f.kind == K::Pool || (f.kind == K::Free && !f.id.empty())) && p.name == f.id)
+      return {&p};
+    for (const Fund::Strat &s : p.strats) {
+      if (f.kind == K::Strat && s.name == f.id)
+        return {&p, &s};
+      for (const Fund::Factor &a : s.facs)
+        if (f.kind == K::Factor && a.key == f.id)
+          return {&p, &s, &a};
+    }
+  }
+  return {};
 }
 
 std::vector<FactorAt> flat(const Fund &f) {
@@ -673,7 +693,7 @@ std::vector<FactorAt> flat(const Fund &f) {
   for (const Fund::Pool &p : f.pools)
     for (const Fund::Strat &s : p.strats) {
       for (size_t j = 0; j < s.facs.size(); ++j)
-        out.push_back({&p, &s, &s.facs[j], k, j});
+        out.push_back({{&p, &s, &s.facs[j]}, k, j});
       ++k;
     }
   return out;
@@ -719,14 +739,10 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
 // 存的是核心里最新的一份 (改动不等下一帧取快照)
 void LiveHub::save_ui() const {
   const std::shared_ptr<const Inputs> in = inputs(*c_);
-  UiFile u{.priv = priv_, .cap = in->cfg.cap};
-  for (const Fund::Pool &p : in->fund->pools)
-    u.pools[p.name] = p.e;
+  const Saved s = saved_of(*in->fund);
+  UiFile u{.priv = priv_, .cap = in->cfg.cap, .pools = s.pool};
   for (const std::string &name : strats_)
-    for (const Fund::Pool &p : in->fund->pools)
-      for (const Fund::Strat &s : p.strats)
-        if (s.name == name)
-          u.strats.push_back({s.name, s.e});
+    u.strats.push_back({name, s.strat.at(name)});
   disk::save_json(disk::LiveUiFile, u, ui_saved_);
 }
 
@@ -747,10 +763,8 @@ void LiveHub::reconcile(const std::shared_ptr<const live::Snapshot> &s, bool for
     if (h.balance > 0)
       bal[h.code] = h.balance;
   auto f = std::make_shared<Fund>(*in_->fund);
-  std::vector<live::rebal::Bal *> theo;
-  each(*f, [&](Fund::Pool &, Fund::Strat &, Fund::Factor &a) { theo.push_back(&a.theo); });
   std::vector<std::string> cleared;
-  const bool changed = live::attrib::reconcile(theo, bal, &cleared);
+  const bool changed = live::attrib::reconcile(theos(*f), bal, &cleared);
   if (!force && cleared.size() >= live::attrib::kWipe) {
     wipe_ = std::move(cleared);
     wipe_snap_ = s;
@@ -932,8 +946,8 @@ void LiveHub::tick(market::app::MarketHub &quote) {
     std::map<std::string, Inputs::Book> books;
     std::map<std::string, std::set<std::string>> pools;
     for (const FactorAt &a : flat(*in_->fund)) {
-      const alpha::engine::LiveScore *s = scores[a.k];
-      if (!s || !s->why.empty() || a.leg >= s->legs.size() || s->legs[a.leg].root < 0 || s->legs[a.leg].it.e.key() != a.factor->e.key())
+      const alpha::engine::LiveScore *s = scored(scores[a.k], a);
+      if (!s)
         continue;
       const int cap = alpha::engine::live_cap(*s, a.leg, a.factor->e.m);
       if (cap <= 0)
@@ -1078,7 +1092,7 @@ void LiveHub::attribute(const Focus &f) {
   assert(can_attribute());
   const Inputs &in = *in_;
   const std::vector<FactorAt> fs = flat(*in.fund);
-  const live::attrib::Split sp = live::attrib::split(*snap_, theos(fs), in.cfg.lock);
+  const live::attrib::Split sp = live::attrib::split(*snap_, theos(*in.fund), in.cfg.lock);
   const double assets = sp.account.assets;
   std::vector<std::pair<std::string, live::attrib::Claim>> got; // (因子键, 认领)
   for (const Fund::Pool &p : in.fund->pools) {
@@ -1092,12 +1106,11 @@ void LiveHub::attribute(const Focus &f) {
     std::vector<const live::rebal::Bal *> theo;
     std::vector<std::string> keys;
     for (const FactorAt &a : fs) {
-      if (a.pool != &p || !in_scope(f, a))
+      if (a.pool != &p || !in_scope(f, Focus::Use::Attrib, a))
         continue;
       live::attrib::Want w;
-      const auto b = in.books.find(a.factor->key);
-      const alpha::engine::LiveScore *sc = score(a.k);
-      if (b != in.books.end() && sc && sc->why.empty() && a.leg < sc->legs.size() && sc->legs[a.leg].root >= 0 && sc->legs[a.leg].it.e.key() == a.factor->e.key()) {
+      const Inputs::Book *b = in.book(a.factor->key);
+      if (const alpha::engine::LiveScore *sc = score(a); b && sc) {
         const std::vector<uint16_t> &rank = sc->at->r16[static_cast<size_t>(sc->legs[a.leg].root)];
         std::vector<std::pair<uint16_t, std::string>> v;
         for (size_t i = 0; i < sc->A(); ++i)
@@ -1106,7 +1119,7 @@ void LiveHub::attribute(const Focus &f) {
         std::ranges::sort(v, std::greater{});
         for (auto &[r, c] : v)
           w.cands.push_back(std::move(c));
-        w.cap = b->second.cap;
+        w.cap = b->cap;
         w.per = a.share() * assets / w.cap;
       }
       wants.push_back(std::move(w));
@@ -1131,7 +1144,7 @@ void LiveHub::release(const Focus &f) {
   assert(can_attribute());
   edit_fund([&](Fund &x) {
     each(x, [&](Fund::Pool &p, Fund::Strat &s, Fund::Factor &a) {
-      if (in_scope(f, p, s, a))
+      if (in_scope(f, Focus::Use::Attrib, p, s, a))
         a.theo.clear();
     });
   });
@@ -1169,12 +1182,14 @@ void LiveHub::set_lock(const std::string &code, bool on) {
 
 const std::string &LiveHub::home(const std::string &code) const { return home_of(*in_, code); }
 
-std::optional<float> LiveHub::pct(const FactorAt &f, const std::string &code) const {
-  const alpha::engine::LiveScore *s = score(f.k);
-  if (!s || !s->why.empty() || f.leg >= s->legs.size() || s->legs[f.leg].it.e.key() != f.factor->e.key())
+const alpha::engine::LiveScore *LiveHub::score(const FactorAt &a) const { return scored(a.k < factor_.val.size() ? factor_.val[a.k] : nullptr, a); }
+
+std::optional<float> LiveHub::pct(const FactorAt &a, const std::string &code) const {
+  const alpha::engine::LiveScore *s = score(a);
+  if (!s)
     return std::nullopt;
-  const size_t a = index_of(*s, code);
-  const float p = a < s->A() ? s->part(f.leg, a) : NAN;
+  const size_t i = index_of(*s, code);
+  const float p = i < s->A() ? s->part(a.leg, i) : NAN;
   return std::isnan(p) ? std::nullopt : std::optional<float>(p);
 }
 

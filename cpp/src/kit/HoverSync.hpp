@@ -2,8 +2,8 @@
 
 // 图 ↔ 右表的悬停联动 (Beta→Style / Market 行情页同一份); 键 K = 行的身份 (一行可对图上几条线):
 //   图上悬停 = 离鼠标最近 (kNearPx 内; 纵向 near_line / 屏幕上到各段的像素距离 near_path) 的线 → 右表该行底色亮 + 滚到居中 (悬停起记下原位, 悬停止回原位);
-//   右表悬停一行 → 图上该行的线白粗线画在最上
-//   每帧: begin → 各图 (先画) 读 hot() 画白粗线, 写 plot → 右表 (后画) 读 plot (follow / 底色), 写 row
+//   右表悬停一行 → 图上该行的线白粗线画在最上 (行情各图: 原宽只变白, 不压别的高亮; 另把十字竖线处的读数点标成白圆点 hot_dot)
+//   每帧: begin → 各图 (先画) 读 hot() 画白线, 写 plot → 右表 (后画) 读 plot (follow / 底色), 写 row
 
 #include "imgui.h"
 #include "implot.h"
@@ -19,6 +19,7 @@ namespace kit {
 inline constexpr float kNearPx = 8.0f;                   // 图上悬停: 离鼠标纵向这么近的线才算
 inline constexpr ImVec4 kHotCol(1.0f, 1.0f, 1.0f, 1.0f); // 悬停的线: 白粗线
 inline constexpr float kHotW = 3.0f;
+inline constexpr float kHotDot = 4.0f; // 悬停的点 (线上十字竖线处的读数点): 白圆点半径 [px]
 
 template <class K>
 struct HoverSync {
@@ -53,6 +54,15 @@ struct HoverSync {
     return -1;
   }
 };
+
+// 当前图里标出悬停的点 p (白圆点, 压在此前画的线 / 点之上); y 非有限 → 不画
+inline void hot_dot(const ImPlotPoint &p) {
+  if (!std::isfinite(p.y))
+    return;
+  ImPlot::PushPlotClipRect();
+  ImPlot::GetPlotDrawList()->AddCircleFilled(ImPlot::PlotToPixels(p), kHotDot, ImGui::ColorConvertFloat4ToU32(kHotCol));
+  ImPlot::PopPlotClipRect();
+}
 
 // 当前表行 (TableNextRow 之后) 底色 = 图上悬停的行
 inline void hot_row() { ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_HeaderHovered)); }

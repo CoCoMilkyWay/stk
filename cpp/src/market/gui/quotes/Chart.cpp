@@ -9,6 +9,7 @@
 #include "kit/Tip.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
@@ -51,6 +52,10 @@ std::pair<base::Ymd, int> slot_when(double x, const std::vector<base::Ymd> &days
   return {k >= 0 && static_cast<size_t>(k) < days.size() ? days[static_cast<size_t>(k)] : 0, slot_label(slot_at(x))};
 }
 std::pair<base::Ymd, int> when_of(double x, const std::vector<base::Ymd> &days, const Clock24 *ck) { return ck ? wall_when(ck->wall(x)) : slot_when(x, days); }
+double cross_x(double mx, size_t nd, const Clock24 *ck) {
+  assert(nd > 0);
+  return ck ? ck->axis(std::round(ck->wall(mx))) : std::clamp(std::round(mx), 0.0, slot_x(nd - 1, kLastSlot));
+}
 
 // 时段横条 (日内栏下方; 同 OrderFlow 的事件横条): 开着的时段各一条, 自 p0 起宽 w 一条高 lane_h;
 //   暗底 = 休市, 各段按段色涂满 (无边框), 放得下的段名写在段内, 时段名压在左端; 悬停一段 → 提示时段 · 段名 · 北京时间 (非北京钟另列当地时间)

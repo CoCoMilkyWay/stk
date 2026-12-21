@@ -7,10 +7,10 @@
 //     walk_dag(cancel, d, leaves, need, visit) / eval<Ps>(cancel, F, need, ps, on_node, on_step)
 //     with_backend<Ps>: 运行时分派, 只在块内 (要真持有格的探针组恒 CPU); 调用方不见后端类型
 //   森林消费者 ForestPass<Ps> (与篮子消费者 Ledger.hpp BasketPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); run_job 驱动):
-//     构造 (作用域 + 持有期 + 根集 + 探针设参) 即种森林批 + 定后端; need(R, look) = 森林批对装载与预算的要求 (缺省按本森林; Search 按模板的回看与每趟候选数);
+//     构造 (作用域 + 持有期 + 非空根集 + 探针设参) 即种森林批 + 定后端; need() = 森林批对装载与预算的要求 (调用方按需改了再交 open_job: Search 每趟候选数 / Inspect 整期一块 / Agent 观察另加);
 //     块 = bind → 森林批逐张 eval_block (唯一的块内评估: 值域核 → 走 DAG + 各因子根 Stat 进探针; 调仓时刻逐根随 Mode::at); 末块后好根 finish;
-//     结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) ⇄ plane (纯表达式根的块上平面, 块后钩子里取). 无根森林 = 只钉块给块后钩子看 (Search 首块定参)
-//   择时 (Table.hpp timed) = 同一作业两趟: 每行一批那一趟的日内 rIC (IcPdfP::tod) → peak_rows (钉住的照钉) → 按调仓时刻再一趟 (Run / Inspect 同一形)
+//     结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取)
+//   择时 (Table.hpp timed) = 同一作业两趟: 每行一批那一趟的 peak (日内 rIC 峰, 钉住的照钉) → 按调仓时刻再一趟 (Run / Inspect 同一形)
 #pragma once
 
 #include "alpha/engine/Probe.hpp"
@@ -631,26 +631,25 @@ struct NoSet {
 };
 
 // 森林的块消费者 + 森林作业的全部状态 (⇄ BasketPass; 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j), run_job 驱动):
-//   构造: 作用域 sc + 持有期 hd + 根集 rs (条目: 因子根 ⇄ 纯表达式根) + 探针设参 set (每个因子根的探针组一份, 评前设参数字段) → 种森林批 + 定后端
-//     (有因子根才上 GPU; 要格的探针组 / 有纯表达式根 → CPU, 否则按作用域). 作业可按别的需求先开, 本消费者直接跑: Search 的候选 (模板的 need) / 择时第二趟 (第一趟的).
-//   结局一律按条目 e (Roots::add 的返回): why (坏因) / probes (探针组) / fill (EvalStat) ⇄ plane (纯表达式根的块上平面, 块后钩子里取).
+//   构造: 作用域 sc + 持有期 hd + 非空根集 rs (条目: 因子根 ⇄ 纯表达式根) + 探针设参 set (每个因子根的探针组一份, 评前设参数字段) → 种森林批 + 定后端
+//     (要格的探针组 / 有纯表达式根 → CPU, 否则按作用域). 作业可按别的需求先开, 本消费者直接跑: Search 的候选 (模板的 need) / 择时第二趟 (第一趟的).
+//   结局一律按条目 e (Roots::add 的返回): why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取).
 //   森林批 = 根号相接的若干张森林, 因子根依次对上探针组; 纯表达式根只在末张之末. 块 = 按后端 bind → 森林批逐张 eval_block; 因子根全坏 = Broken
 template <class Ps>
 class ForestPass {
 public:
   template <class Set = NoSet>
   ForestPass(const FactorScope &sc, const rule::Holds &hd, Roots rs, Set &&set = {})
-      : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty() && !roots_.r.empty()), fs_(roots_.plant(*sc.ft, batch_of(gpu_))),
-        ps_(roots_.r.size()) {
-    assert(hd_.n > 0);
+      : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty()), fs_(roots_.plant(*sc.ft, batch_of(gpu_))), ps_(roots_.r.size()) {
+    assert(hd_.n > 0 && !fs_.empty() && "森林须有根");
     for (Ps &p : ps_)
       set(p);
   }
 
-  // 森林批的需求: X 叶 = 各张之并, 每格工作量 / 显存 = 各张之最; 探针常驻按 R 个因子根 (0 = 只有纯表达式根: 不装标签秩, 前带只够回看), 前带按回看 look 行.
-  //   缺省 = 本森林的根数与回看; Search 按模板 (回看取自由参数上界) 与每趟候选数. 整期一块由调用方改 bands
-  Need need(int R, int look) const {
-    assert(R >= 0 && look >= 0);
+  // 森林批的需求: X 叶 = 各张之并, 每格工作量 / 显存 = 各张之最; 探针常驻按因子根数 R (0 = 只有纯表达式根: 不装标签秩, 前带只够回看), 前带按本森林的回看.
+  //   调用方按需改了再交 open_job (Search 每趟候选数与模板回看 / Inspect 整期一块 / Agent 观察另加)
+  Need need() const {
+    const int R = static_cast<int>(ps_.size()), look = roots_.look(sc_.ft->seg);
     const FeatureTable &ft = *sc_.ft;
     const auto work = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::work(d) : Backend<Cpu>::work(d); };
     const auto dev = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::dev(d, hd_.n) : Backend<Cpu>::dev(d, hd_.n); };
@@ -667,7 +666,6 @@ public:
     }
     return n;
   }
-  Need need() const { return need(static_cast<int>(ps_.size()), roots_.look(sc_.ft->seg)); }
   Rc init(Lease &, const Job &j) {
     size_t n = 0;
     for (const Forest &Fr : fs_)
@@ -681,8 +679,6 @@ public:
     return Rc::Ok;
   }
   Rc block(Lease &F, const Block &c) {
-    if (fs_.empty())
-      return Rc::Ok;
     return with_backend<Ps>(F, gpu_, [&](auto &eng) {
       eng.bind(c);
       for (size_t b0 = 0, i = 0; const Forest &Fr : fs_) {
@@ -720,6 +716,8 @@ public:
     st.scope = scope_;
     st.eval_ms = ms_[k];
   }
+  // 好的因子条目 e 的择时调仓时刻 (Ps 含 IcPdfP, 每行一批那一趟跑完之后): 日内 rIC 峰 (Probe peak_rows; 钉住的档照钉 pin)
+  rule::HoldRows peak(int e, const rule::HoldRows &pin = {}) const { return peak_rows(probes(e).template at<IcPdfP>().tod, hd_, pin); }
   // 纯表达式条目 e 在刚评完的块上的平面 (块后钩子里取; 坏根 = nullptr). 纯表达式根在末张之末, 宿主槽保根 (恒 CPU)
   const factor::check::Plane *plane(Lease &F, int e) const {
     const size_t R = roots_.r.size(), k = root(e);

@@ -34,12 +34,9 @@ std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr int kBasketFields = 1 + rule::flow_fields(false); // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (不付冲击)
 
-// 篮子 + 个股账集 (stat/Book.hpp): 本 = 篮子号 b (BasketTable::each 枚举, 持仓权 Weigh) | 个股 nl + a (自身, 权 1); 一律按真持有权和归一
-//   判据: 子池 = 位集含该池; 行业 = 含母集且源行行业同; 概念 = 含母集 (概念成分恒定)
+// 篮子 + 个股账集 (stat/Book.hpp): 本 = 篮子号 b (持仓权 Weigh::each 枚举, 判据 BasketTable::judge) | 个股 nl + a (自身, 权 1); 一律按真持有权和归一
 struct BasketBooks {
   const features::pool::BasketTable &bt;
-  const data::asset::ConceptTable &ct;
-  const features::pool::Strip &s;
   const features::PoolMask *in; // 块首 [T][A] 各建仓行对应持仓日的子池位集 (门控外 0)
   const uint8_t *ind;           // 块首 [T][A] 源行行业
   const uint8_t *m;             // 块首 [T][A] 标签有效位
@@ -50,24 +47,8 @@ struct BasketBooks {
   template <class Put>
   void each(int t, uint32_t a, Put &&put) const {
     const size_t i = static_cast<size_t>(t) * A + a;
-    const features::pool::Weigh::Cell wc = weight[static_cast<size_t>(t - t_w)].of(a);
-    const features::PoolMask base = features::pool_bit(features::pool::kBasketBase);
-    bt.each(in[i], ind[i], ct.concepts_of(s.axis.global(a)), [&](size_t b) {
-      const float w = wc(bt, b);
-      if (!(w > 0.f))
-        return;
-      const uint32_t k = static_cast<uint32_t>(b);
-      switch (bt.group(b)) {
-      case features::pool::kGroupPool:
-        put(k, w, st::InBit<features::PoolMask>{in + i, features::pool_bit(bt.pool_of(b))});
-        break;
-      case features::pool::kGroupInd:
-        put(k, w, st::InInd<features::PoolMask>{in + i, base, ind + i, ind[i]});
-        break;
-      case features::pool::kGroupConcept:
-        put(k, w, st::InBit<features::PoolMask>{in + i, base});
-        break;
-      }
+    weight[static_cast<size_t>(t - t_w)].each(a, in[i], [&](size_t b, float w) {
+      bt.judge(b, in + i, ind + i, [&](const auto &j) { put(static_cast<uint32_t>(b), w, j); });
     });
     if (m[i])
       put(static_cast<uint32_t>(bt.size() + a), 1.f, st::InMask{m + i});
@@ -134,7 +115,6 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   F.progress.publish(c.k);
   const features::pool::Strip &s = *pk_->strip;
   const features::pool::BasketTable &bt = features::pool::basket_table();
-  const data::asset::ConceptTable &ct = data::asset::concepts();
   const YPlanes &y = c.y;
   const st::Span &sp = c.s;
   assert(sp.g.S == 1 && y.hd.n == 0 && y.gate);
@@ -164,7 +144,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
     weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
 
   // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 不付冲击. 逐行直落期线 (按日切线程)
-  const BasketBooks bb{bt, ct, s, in.data(), s.ind.data() + o, lb.m, weight, t_w, static_cast<int>(A)};
+  const BasketBooks bb{bt, in.data(), s.ind.data() + o, lb.m, weight, t_w, static_cast<int>(A)};
   st::book_rows(ex, sp, hd, lb, eo, bb, st::Impact{}, bs_.at(c.u0, 0, static_cast<int>(bb.size())));
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口

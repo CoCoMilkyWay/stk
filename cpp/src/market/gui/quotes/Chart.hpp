@@ -81,6 +81,8 @@ std::string ymd_hm(base::Ymd d, int mn);
 std::pair<base::Ymd, int> wall_when(double w);
 std::pair<base::Ymd, int> slot_when(double x, const std::vector<base::Ymd> &days);
 std::pair<base::Ymd, int> when_of(double x, const std::vector<base::Ymd> &days, const Clock24 *ck);
+// 十字光标竖线的 x (日内栏 / NAV 主图同一口径): 鼠标 x 吸附到分钟 —— A 股钟 = 最近的槽 (截在日轴 nd > 0 日内), 24h (ck) = 最近的墙钟分
+double cross_x(double mx, size_t nd, const Clock24 *ck);
 
 inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.3f); // 标的不交易的段 (补的持平 / 合成分钟的插值跨休市 / 末点到此刻) 的淡灰 (日内栏 / NAV 主图 / 走势格同一色)
 // 一条线画出的两种段 (日内栏 / NAV 主图 / 走势格同一形同一画法): 彩 (cx, cy) = 交易段 (live24, 段间 NaN 断开) ⇄ 灰 (gx, gy) = 本标的不交易的段

@@ -153,7 +153,7 @@ rule::Holds unsearched(const FactorRow &r, rule::Holds hd) {
 // Factor: 读 load_factor ⇄ 写 save_factor; 行 rows_of
 // ============================================================================
 
-FactorHold *Factor::find(rule::HoldId h) {
+const FactorHold *Factor::find(rule::HoldId h) const {
   const auto it = std::ranges::find(holds, h, [](const FactorHold &x) { return x.mark.hold; });
   return it != holds.end() ? &*it : nullptr;
 }

@@ -43,8 +43,8 @@ std::vector<std::string> idle_of(const std::string &fills) {
   return o;
 }
 
-// 一档的扫参 (成本口径同候选权重: Config 口径段)
-Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold, const rule::Fee &fee, const rule::CostSpec &cost) {
+// 一档的扫参 (只有毛量: Search 不记流水)
+Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold) {
   Sweep s{.slots = r.slots};
   for (const base::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
@@ -54,7 +54,7 @@ Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold, const rule::
       continue;
     if (!w)
       w = &c;
-    Point p{Perf::of(c.roll.med, c.stat, c.turn, cost.amount, fee), c.v, c.line};
+    Point p{Gross::of(c.roll.med, c.stat), c.v, c.line};
     if (fx::negated(c.expr) != fx::negated(w->expr)) { // 按权重方向读
       p.flip();
       for (float &x : p.line)
@@ -69,12 +69,9 @@ Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold, const rule::
 // Run 顺带的逐日序列 → 每个算出来的权重一份
 std::vector<DayTrace> days_of(const alpha::engine::Factor &f, const alpha::app::RunTrace &r) {
   std::vector<DayTrace> out;
-  for (size_t e = 0; e < f.holds.size(); ++e) {
-    const alpha::app::DayLine &x = r.lines[e];
-    if (x.nav.n == 0)
-      continue;
+  for (const alpha::app::RunHold &x : r.holds) {
     assert(x.nav.n == alpha::engine::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
-    DayTrace d{.expr = f.holds[e].expr, .dates = {}};
+    DayTrace d{.expr = f.find(x.hold)->expr, .dates = {}};
     for (const base::Ymd t : r.dates)
       d.dates.push_back(static_cast<int>(t));
     rule::Daily ic;
@@ -108,10 +105,9 @@ Commit run_eval(const alpha::engine::FactorScope &fsc, const std::string &file, 
   alpha::engine::Factor f = alpha::engine::load_factor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
-  alpha::engine::Rc ran = alpha::engine::Rc::Cancel;
   alpha::app::SearchTrace st; // 没回调 (中断) = 空
-  std::vector<DayTrace> days;
-  const alpha::app::FileJob job{file, factor::search::kInit};
+  alpha::app::RunTrace rt;    // 同上
+  const alpha::app::FileJob job{.file = file, .pts = factor::search::kInit, .day = hold};
   const alpha::engine::Rc rc = alpha::app::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
                                                     {.at = {},
                                                      .searched =
@@ -120,12 +116,7 @@ Commit run_eval(const alpha::engine::FactorScope &fsc, const std::string &file, 
                                                            if (st.at(hold).best())
                                                              bay.step(LabStep::Run);
                                                          },
-                                                     .ran =
-                                                         [&](const alpha::engine::Factor &, alpha::engine::Rc r, const alpha::app::RunTrace &x) {
-                                                           ran = r;
-                                                           days = days_of(f, x);
-                                                         },
-                                                     .day = hold});
+                                                     .ran = [&](const alpha::engine::Factor &, const alpha::app::RunTrace &x) { rt = x; }});
   if (bay.cancelled())
     return {};
   if (rc == alpha::engine::Rc::Stale)
@@ -133,12 +124,12 @@ Commit run_eval(const alpha::engine::FactorScope &fsc, const std::string &file, 
   const alpha::app::SearchHold *sh = st.holds.empty() ? nullptr : &st.at(hold);
   if (!sh || sh->rc != alpha::engine::Rc::Ok)
     return absorb(false, !sh || sh->why.empty() ? "Search 中止" : sh->why, {}, {});
-  Sweep sweep = sweep_of(st, hold, bay.env.ctx->fee, fsc.cost);
+  Sweep sweep = sweep_of(st, hold);
   if (!sh->best())
     return absorb(true, {}, std::move(sweep), {});
-  if (ran != alpha::engine::Rc::Ok)
+  if (rt.rc != alpha::engine::Rc::Ok)
     return absorb(false, "Run 中止", std::move(sweep), {});
-  return absorb(true, {}, std::move(sweep), std::move(days));
+  return absorb(true, {}, std::move(sweep), days_of(f, rt));
 }
 
 // 模板里的首个叶 (无权重时提示先看它)
@@ -212,7 +203,7 @@ Page TrialRes::page() const {
   std::vector<Item> how{"每期 = 一行建的那批仓从开仓到平仓, 不年化; 超额 = 减同一行的池内均值; 换手是多空两端的均值",
                         "成本 = 买 × (模型冲击 " + am + " + 佣金 " + c + ") + 卖 × (模型冲击 " + am + " + 佣金 " + c + " + 印花税 " + sp + ")"};
   if (swept)
-    how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位)");
+    how.emplace_back("平均列 = Search 全部算出滚动窗的参数点各自的值按最佳的方向读后取均值 (Search 只正向评一趟, 取反由正向改读, 组边界上至多差一个秩位: 与最佳列 (按方向精确重评) 同一点可差千分位); Search 不记流水, 成本 / 净多空 / 换手只有最佳列");
   std::vector<Item> read{"最佳远高于平均 = 孤峰, 多半是挑出来的; 两列相近 = 对参数不敏感"};
   if (has_w)
     read.emplace_back("本模板有裸 w: w 的区间含正负两号, 平均混进了方向相反的组合, 偏低是常态, 不据它判孤峰");
@@ -230,22 +221,22 @@ Page TrialRes::page() const {
   const auto row = [&](const char *name, const std::string &best, double bt, const std::string &av, double at) {
     t.rows.push_back(swept ? std::vector<Cell>{name, Cell(best, bt), Cell(av, at)} : std::vector<Cell>{name, Cell(best, bt)});
   };
-  // 一量一行: 最佳 ⇄ 平均同一成员 (tint = 按号着色)
-  const auto stat = [&](const char *name, double Perf::*f, std::string (*fm)(double), bool tint) {
+  // 一量一行 (tint = 按号着色): 毛量 最佳 ⇄ 平均同一成员 / 流水量只有最佳
+  const auto gross = [&](const char *name, double Gross::*f, std::string (*fm)(double), bool tint) {
     const double b = w->*f, a = sw.mean(f);
     row(name, fm(b), tint ? b : NAN, fm(a), tint ? a : NAN);
   };
+  const auto flow = [&](const char *name, const std::string &b, double bt) { row(name, b, bt, base::kNa, NAN); };
   const auto bp = [](double x) { return text::bp2(x) + "bp"; };
-  const auto ubp = [](double x) { return text::ubp2(x) + "bp"; };
-  stat("rIC (评估期均值)", &Perf::ric, text::r4, true);
-  stat("全期 mono (门槛用)", &Perf::mono, text::r3, true);
-  stat("中位 mono (打分用)", &Perf::score, text::r3, true);
-  stat("每期毛多 (G20 超额)", &Perf::lng, bp, true);
-  stat("每期毛空 (G1 跑输, 正 = 跑输)", &Perf::sht, bp, true);
-  stat("每期毛多空 (两者之半)", &Perf::gross, bp, true);
-  stat("每期成本", &Perf::cost, ubp, false);
-  stat("每期净多空 (毛多空 − 成本)", &Perf::net, bp, true);
-  row("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN, text::pct(sw.mean(&Perf::buy)) + " / " + text::pct(sw.mean(&Perf::sell)), NAN);
+  gross("rIC (评估期均值)", &Gross::ric, text::r4, true);
+  gross("全期 mono (门槛用)", &Gross::mono, text::r3, true);
+  gross("中位 mono (打分用)", &Gross::score, text::r3, true);
+  gross("每期毛多 (G20 超额)", &Gross::lng, bp, true);
+  gross("每期毛空 (G1 跑输, 正 = 跑输)", &Gross::sht, bp, true);
+  gross("每期毛多空 (两者之半)", &Gross::gross, bp, true);
+  flow("每期成本", text::ubp2(w->cost) + "bp", NAN);
+  flow("每期净多空 (毛多空 − 成本)", bp(w->net), w->net);
+  flow("每期换手 买 / 卖 (占一批资金)", text::pct(w->buy) + " / " + text::pct(w->sell), NAN);
   p.table(std::move(t));
   if (r.daily) {
     std::vector<double> v;
@@ -304,7 +295,7 @@ void TrialRes::redo() {
     return;
   }
   const bool pass = gate_miss(gate, st.res).empty();
-  const double mean = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Perf::score) : NAN;
+  const double mean = st.res.sweep && !st.res.sweep->slots.empty() ? st.res.sweep->mean(&Gross::score) : NAN;
   gist = cn + (pass ? ", 达门槛" : ", 未达门槛");
   keys = {"最佳 `" + w->expr + "` · 中位 mono " + text::r3(w->score) + (std::isfinite(mean) ? " (" + std::to_string(st.res.sweep->pts.size()) + " 点平均 " + text::r3(mean) + ")" : std::string()) +
           " · " + gate_cmp(gate, st.res) + " · 每期净多空 " + text::bp2(w->net) + "bp · 年换手 " + fmt("%.0f", w->turn) + " 倍"};

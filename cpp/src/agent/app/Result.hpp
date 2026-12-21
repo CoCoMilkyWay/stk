@@ -4,7 +4,7 @@
 // Result — 候选的回测统计与结局 (值类型, 均已按所评方向) + 入库门槛 Gate + 结局成文 (工具原文与界面同一份)
 // =============================================================================
 //   一个候选 Result = 若干权重 Weight (逐个 = 一个具体式在本持有期的统计 + 分年 Year) + 结局 Verdict
-//   统计量 Perf: 候选权重 Weight ⇄ Search 参数点 Point 同一组量 (同名同口径, 同一式填, 同一式反读)
+//   毛统计量 Gross: 候选权重 Weight ⇄ Search 参数点 Point 同一组量 (同名同口径, 同一式填, 同一式反读); 流水量 (成本 / 换手) 只权重有 (Perf = Gross + 流水, Run 才记流水)
 //   本进程内存里另挂: Search 的全部参数点 Sweep / 最佳权重的逐日序列 DayTrace (共享不可变; 载入的会话没有)
 // =============================================================================
 
@@ -30,19 +30,25 @@ struct Year {
   double score = 0.0; // 年内收尾的滚动窗目标的中位 (与 Weight::score 同口径; 年内无窗 NaN)
   double turn = 0.0;  // 年换手 (倍, 两端单边均; 按年内行数年化, 不足一年的同样)
 };
-// 一个具体式在本持有期的统计量 (已按所评方向)
-struct Perf {
-  double score = 0.0;            // 中位窗 mono (滚动窗 = 评估期 / kRollParts; factor/stat/Roll.hpp)
-  double ric = 0.0;              // rIC (评估期 ok 行均值)
-  double mono = 0.0;             // 全期 mono (20 组整期均值对组号的 Spearman)
-  double lng = 0.0, sht = 0.0;   // 每期毛多 / 毛空 (超额; 做多端 G20 / 做空端 −G1; 毛多空 = 两者之半)
-  double gross = 0.0, net = 0.0; // 每期毛 / 净多空 (净 = 毛 − 成本)
-  double cost = 0.0;             // 每期成本 (= 毛多空 − 净多空 = 两侧量 × 费率 (冲击 + 税佣))
-  double buy = 0.0, sell = 0.0;  // 每期单边换手: 增仓量 / 平仓量 ÷ 一批资金 (两端均; 不交接的批整开整平 = 1 / 1)
-  double turn = 0.0;             // 年换手 (倍, 两端单边均) = buy × 每年满仓轮数
-  // 中位窗目标 score + 三级 h × 整组多空本流水 f (= 两端均; 成本按口径段 amount 与费率) → 全部量
+// 一个具体式在本持有期的毛统计量 (已按所评方向)
+struct Gross {
+  double score = 0.0;          // 中位窗 mono (滚动窗 = 评估期 / kRollParts; factor/stat/Roll.hpp)
+  double ric = 0.0;            // rIC (评估期 ok 行均值)
+  double mono = 0.0;           // 全期 mono (20 组整期均值对组号的 Spearman)
+  double lng = 0.0, sht = 0.0; // 每期毛多 / 毛空 (超额; 做多端 G20 / 做空端 −G1; 毛多空 = 两者之半)
+  double gross = 0.0;          // 每期毛多空
+  // 中位窗目标 score + 三级 h → 全部毛量
+  static Gross of(double score, const factor::stat::HoldStat &h);
+  void flip(); // 反向读: 两端互换 (毛多 ⇄ −毛空)
+};
+// 毛 + 流水量 (候选权重: Run 的整组多空本流水)
+struct Perf : Gross {
+  double net = 0.0;             // 每期净多空 (= 毛 − 成本)
+  double cost = 0.0;            // 每期成本 (= 两侧量 × 费率 (冲击 + 税佣))
+  double buy = 0.0, sell = 0.0; // 每期单边换手: 增仓量 / 平仓量 ÷ 一批资金 (两端均; 不交接的批整开整平 = 1 / 1)
+  double turn = 0.0;            // 年换手 (倍, 两端单边均) = buy × 每年满仓轮数
+  // 毛量 (Gross::of) + 整组多空本流水 f (= 两端均; 成本按口径段 amount 与费率) → 全部量
   static Perf of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmountId amount, const rule::Fee &fee);
-  void flip(); // 反向读: 两端互换 (毛多 ⇄ −毛空), 成本与换手不变
 };
 struct Weight : Perf {
   std::string expr;    // 具体式 (含方向: 前导 '-' = 已整体取反)
@@ -63,17 +69,17 @@ struct VerdictDef {
 inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件", "没做成"}, {"broken", "出错", "没做成"}, {"weights", "有权重", "有权重"}, {"null", "无权重", "无权重"}, {"pending", "未评完", "未评完"}};
 AGENT_ROWS(Verdict, kVerdicts, Pending);
 
-// Search 评过的一个参数点 (按写进的权重的方向读: 方向相反的点 score 为负)
-struct Point : Perf {
+// Search 评过的一个参数点 (按写进的权重的方向读: 方向相反的点 score 为负; Search 不记流水, 只有毛量)
+struct Point : Gross {
   std::vector<double> v;   // 各自由参数的取值 (Sweep::slots 同序)
   std::vector<float> line; // [日] 窗目标线 (Sweep::dates 同长; 不计入的窗 NaN)
 };
 // 一趟 Search 的全部点
 struct Sweep {
   std::vector<std::string> slots;
-  std::vector<int> dates;             // 评估期交易日 YYYYMMDD
-  std::vector<Point> pts;             // score 降序
-  double mean(double Perf::*f) const; // 各点一量的均值 (没有点 = NaN)
+  std::vector<int> dates;              // 评估期交易日 YYYYMMDD
+  std::vector<Point> pts;              // score 降序
+  double mean(double Gross::*f) const; // 各点一量的均值 (没有点 = NaN)
 };
 // 一个权重在本持有期的逐日序列 (Run 顺带): 已按权重方向
 struct DayTrace {

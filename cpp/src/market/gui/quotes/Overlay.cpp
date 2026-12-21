@@ -32,6 +32,7 @@ constexpr const char *kFlowUnitName[] = {"占比", "金额"};
 constexpr ImVec4 kGridTag(0.62f, 0.62f, 0.62f, 0.8f); // 叠加图横网格的内标小字
 constexpr float kGridPx = 28.f;                       // 叠加图横网格约每格像素
 constexpr float kEstA = 0.35f;                        // 叠加图估值段的 alpha (乘线色)
+constexpr float kLineW = 1.5f;                        // 叠加图线宽 (悬停的条同宽, 只变白)
 
 // 资金流计入槽 j: 有根, 且首根 (开盘集合竞价并入) / 末根 (收盘集合竞价) 只在 ends 时计
 bool flow_slot(const Bars &b, size_t j, bool ends) { return b.has[j] && (ends || (j != 0 && j != static_cast<size_t>(kLastSlot))); }
@@ -74,7 +75,7 @@ NetBars net_bars(const Source &src, std::string name, std::span<const base::Ymd>
 //   线名 (线色小字) 贴各线末点右侧, 不越过刻度字列, 按 y 排开不重叠; 挨着估值点 (Overlay::est) 的段同色淡画 (kEstA), 提示里该点标 "估".
 //   带 cross 的线另画现价十字: 过末点的横 / 竖虚线 (当日涨跌色), 右壁标末点涨跌幅 (同 y 口径), 底壁标时刻 (色底黑字).
 //   十字光标: 竖线吸附到分钟, 横线随鼠标; 提示 = 时刻 + 光标处 y + 该处各条读数 (高 → 低).
-//   悬停联动 (HoverSync): hot = 白粗线画在最上的条 (pick; −1 = 无), near = 图上悬停的条 (pick; −1 = 无).
+//   悬停联动 (HoverSync): hot = 原宽白线画在最上的条 (pick; −1 = 无; 图上悬停时其十字竖线处的读数点另标白圆点), near = 图上悬停的条 (pick; −1 = 无).
 //   net = 0 轴上的净流入柱 (nullptr = 不画): 左下角小字 "净流入 · 名" + 末根读数, 提示另列光标处的净流入.
 //   各线的成交点 (Overlay::dots): 小三角, 净买红 ▲ / 净卖绿 ▼, 大小随买卖总额; 鼠标近一点 (kNearPx 内) → 提示另列该分钟各只的买 / 卖额与股数.
 //   hint = 图正中的灰字 (nullptr = 无). 返回图上悬停的条 (pick; −1 = 无)
@@ -167,22 +168,35 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &d
       }
       if (n == 1) // 只一点 (竞价根 / 首根) 连不成线: 画点
         ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, l.col, IMPLOT_AUTO, l.col);
-      plot_path24("##l", l.path, l.col, 1.5f);
+      plot_path24("##l", l.path, l.col, kLineW);
       ImGui::PopID();
     }
     const int k = kit::near_path(ls.size(), [&](size_t i) { return ls[i].x.size(); }, [&](size_t i, size_t j) { return ImPlotPoint(ls[i].x[j], ls[i].y[j]); }); // 像素距离: 吸附灵敏度不随缩放变
     if (k >= 0)
       near = static_cast<int>(ls[static_cast<size_t>(k)].pick);
+    // 十字光标: 竖线吸附到分钟; 各条的读数点 = 该处及之前的末点 (24h 须在同一分内), 无 → l.x.size()
+    const bool hover = ImPlot::IsPlotHovered();
+    const double cx = hover ? cross_x(ImPlot::GetPlotMousePos().x, nd, ck) : 0.0;
+    const auto read = [&](const Overlay &l) {
+      const auto it = std::upper_bound(l.x.begin(), l.x.end(), cx + 1e-9);
+      if (it == l.x.begin())
+        return l.x.size();
+      const size_t j = static_cast<size_t>(it - l.x.begin()) - 1;
+      return (ck ? ck->wall(cx) - ck->wall(l.x[j]) < 1.0 : l.x[j] == cx) && std::isfinite(l.y[j]) ? j : l.x.size();
+    };
     for (const Overlay &l : ls)
       if (static_cast<int>(l.pick) == hot) {
-        ImPlot::SetNextLineStyle(kit::kHotCol, kit::kHotW);
+        ImPlot::SetNextLineStyle(kit::kHotCol, kLineW);
         ImPlot::PlotLine("##hot", l.x.data(), l.y.data(), static_cast<int>(l.x.size()));
       }
     std::vector<TradeDot> dots;
     for (const Overlay &l : ls)
       dots.insert(dots.end(), l.dots.begin(), l.dots.end());
     const TradeDot *dot = plot_trade_dots(dots, false); // 鼠标近的成交点
-    {                                                   // 内标小字 (压在线上方): 横网格涨跌幅贴右内壁; 现价十字; 线名贴线尾, 右缘不过刻度字列
+    for (const Overlay &l : ls)
+      if (const size_t j = hover && static_cast<int>(l.pick) == hot ? read(l) : l.x.size(); j < l.x.size())
+        kit::hot_dot({l.x[j], l.y[j]});
+    { // 内标小字 (压在线上方): 横网格涨跌幅贴右内壁; 现价十字; 线名贴线尾, 右缘不过刻度字列
       ImDrawList *dl = ImPlot::GetPlotDrawList();
       ImFont *font = ImGui::GetFont();
       const ImVec2 pos = ImPlot::GetPlotPos(), psz = ImPlot::GetPlotSize();
@@ -223,24 +237,17 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &d
           dl->AddText(font, fs, ImVec2(at.x + hs.x + 6.f, at.y), ImGui::ColorConvertFloat4ToU32(kit::tint(net->v.back(), 0)), base::money(net->v.back(), true).c_str());
       }
     }
-    if (ImPlot::IsPlotHovered()) {
+    if (hover) {
       const ImPlotPoint m = ImPlot::GetPlotMousePos();
-      // 竖线吸附到分钟: A 股钟 = 最近的槽, 24h = 最近的墙钟分; 各条读数 = 该处及之前的末点 (24h 须在同一分内)
-      const double x = ck ? ck->axis(std::round(ck->wall(m.x))) : std::clamp(std::round(m.x), 0.0, slot_x(nd - 1, kLastSlot));
       ImPlot::SetNextLineStyle(kCrossLine, 1.f);
-      ImPlot::PlotInfLines("##cx", &x, 1);
+      ImPlot::PlotInfLines("##cx", &cx, 1);
       ImPlot::SetNextLineStyle(kCrossLine, 1.f);
       ImPlot::PlotInfLines("##cy", &m.y, 1, ImPlotInfLinesFlags_Horizontal);
-      const auto [dd, mn] = when_of(x, days, ck);
+      const auto [dd, mn] = when_of(cx, days, ck);
       std::vector<std::pair<size_t, const Overlay *>> at;
-      for (const Overlay &l : ls) {
-        const auto it = std::upper_bound(l.x.begin(), l.x.end(), x + 1e-9);
-        if (it == l.x.begin())
-          continue;
-        const size_t j = static_cast<size_t>(it - l.x.begin()) - 1;
-        if ((ck ? ck->wall(x) - ck->wall(l.x[j]) < 1.0 : l.x[j] == x) && std::isfinite(l.y[j]))
+      for (const Overlay &l : ls)
+        if (const size_t j = read(l); j < l.x.size())
           at.emplace_back(j, &l);
-      }
       std::sort(at.begin(), at.end(), [](const auto &a, const auto &b) { return a.second->y[a.first] > b.second->y[b.first]; });
       ImGui::BeginTooltip();
       if (dd)
@@ -262,8 +269,8 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &d
         }
       }
       if (net) { // 光标所在分钟的净流入
-        const auto it = std::lower_bound(net->x.begin(), net->x.end(), x);
-        if (it != net->x.end() && *it == x) {
+        const auto it = std::lower_bound(net->x.begin(), net->x.end(), cx);
+        if (it != net->x.end() && *it == cx) {
           const double v = net->v[static_cast<size_t>(it - net->x.begin())];
           ImGui::TextColored(kit::tint(v, 0), "净流入 · %s %s", net->name.c_str(), base::money(v, true).c_str());
         }

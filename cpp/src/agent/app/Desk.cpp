@@ -516,17 +516,16 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
       std::vector<alpha::app::FileJob> jobs;
       for (const std::string &f : files) {
         fs.push_back(alpha::engine::load_factor(dir, f, *fsc.ft));
-        jobs.push_back({.file = f, .pts = 0});
+        jobs.push_back({.file = f});
       }
       return alpha::app::run_jobs(fsc, b.flow, fs, jobs, save,
                                   {.at = {},
                                    .searched = {},
                                    .ran =
-                                       [&](const alpha::engine::Factor &f, alpha::engine::Rc rc, const alpha::app::RunTrace &) {
-                                         if (rc == alpha::engine::Rc::Ok && done)
+                                       [&](const alpha::engine::Factor &f, const alpha::app::RunTrace &tr) {
+                                         if (tr.rc == alpha::engine::Rc::Ok && done)
                                            done(f);
-                                       },
-                                   .day = {}});
+                                       }});
     };
     if (alpha::engine::aborted(run(fsc.dir, tried, /*save=*/true, {})))
       return {};

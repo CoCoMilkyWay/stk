@@ -32,6 +32,7 @@ namespace {
 using base::strf;
 using Bal = live::rebal::Bal;
 using K = app::Focus::Kind;
+using U = app::Focus::Use;
 
 const ImVec4 kGreen = kit::kDn, kRed = kit::kUp, kHot = kit::kStratCol, kAcc = kit::theme::kAcc;
 inline ImVec4 side_col(int s) { return s > 0 ? kRed : kGreen; } // 买红卖绿
@@ -129,7 +130,7 @@ View view_of(const app::LiveHub &hub) {
   for (size_t k = 0; k < v.fs.size(); ++k)
     v.tgt.push_back(ok ? &v.plan->tgt[k] : &v.fs[k].factor->theo);
   if (const live::Snapshot *s = hub.snapshot().get())
-    static_cast<live::attrib::Split &>(v) = live::attrib::split(*s, app::theos(v.fs), hub.in().cfg.lock);
+    static_cast<live::attrib::Split &>(v) = live::attrib::split(*s, app::theos(hub.fund()), hub.in().cfg.lock);
   for (const auto &[c, n] : v.free)
     v.homes[hub.home(c)].push_back(c);
   return v;
@@ -144,24 +145,6 @@ void focus(app::LiveHub &hub, TabBoardState &st, K k, const std::string &id = {}
     st.sel = id;
   hub.set_focus({k, id});
 }
-// 因子 a 在选中的范围里 (账户 / 一只 = 全部; 池 / 策略 / 因子 = 其内的; 未分配 / 锁仓 = 无)
-bool covers(const app::Focus &f, const app::FactorAt &a) {
-  switch (f.kind) {
-  case K::Account:
-  case K::Stock:
-    return true;
-  case K::Pool:
-    return a.pool->name == f.id;
-  case K::Strat:
-    return a.strat->name == f.id;
-  case K::Factor:
-    return a.factor->key == f.id;
-  case K::Free:
-  case K::Lock:
-    return false;
-  }
-  return false;
-}
 // 池的显示名: 子池表的别名 (头一回用到即查表); 不在表里 = 池名, 空组合的池 = (空)
 const std::string &pool_name(TabBoardState &st, const std::string &name) {
   if (!st.pools.contains(name)) {
@@ -174,7 +157,7 @@ const std::string &pool_name(TabBoardState &st, const std::string &name) {
   return st.pools.at(name);
 }
 // 范围的名字 (执行旁注 / 确认框)
-std::string focus_name(const app::LiveHub &hub, TabBoardState &st, const View &v) {
+std::string focus_name(const app::LiveHub &hub, TabBoardState &st) {
   const app::Focus &f = hub.in().focus;
   switch (f.kind) {
   case K::Account:
@@ -184,9 +167,8 @@ std::string focus_name(const app::LiveHub &hub, TabBoardState &st, const View &v
   case K::Strat:
     return "策略 " + f.id;
   case K::Factor:
-    for (const app::FactorAt &a : v.fs)
-      if (a.factor->key == f.id)
-        return "因子 " + hub.info(*a.factor).name;
+    if (const app::Fund::Factor *a = app::path_of(hub.fund(), f).factor)
+      return "因子 " + hub.info(*a).name;
     return "因子";
   case K::Stock:
     return "本只 " + name_text(hub, f.id);
@@ -306,8 +288,8 @@ void factor_row(app::LiveHub &hub, TabBoardState &st, const View &v, size_t k) {
   const app::FactorAt &a = v.fs[k];
   const app::Fund::Factor &f = *a.factor;
   const app::LiveHub::FactorInfo info = hub.info(f);
-  const auto book = hub.in().books.find(f.key);
-  const int cap = book == hub.in().books.end() ? 0 : book->second.cap;
+  const app::Inputs::Book *book = hub.in().book(f.key);
+  const int cap = book ? book->cap : 0;
   const double share = a.share(), money_f = share * v.account.assets, act = actual(hub, v, k, st.exp);
   const std::vector<Pick> ps = picks_of(hub, v, k);
   const auto held = std::ranges::count_if(ps, [&](const Pick &p) { return (st.exp ? p.tgt : p.theo) > 0; });
@@ -321,7 +303,7 @@ void factor_row(app::LiveHub &hub, TabBoardState &st, const View &v, size_t k) {
     focus(hub, st, K::Factor, f.key);
   if (focused(hub, K::Factor, f.key))
     kit::outline();
-  mark(fo.kind == K::Stock && std::ranges::any_of(ps, [&](const Pick &x) { return x.code == fo.id; }), (fo.kind == K::Pool || fo.kind == K::Strat) && covers(fo, a));
+  mark(fo.kind == K::Stock && std::ranges::any_of(ps, [&](const Pick &x) { return x.code == fo.id; }), (fo.kind == K::Pool || fo.kind == K::Strat) && app::in_scope(fo, U::Rebal, a));
   ImGui::SetCursorScreenPos(p);
   dot(col);
   ImGui::SameLine(0, 0);
@@ -345,8 +327,8 @@ void factor_row(app::LiveHub &hub, TabBoardState &st, const View &v, size_t k) {
   const auto hold_card = [&] {
     kit::Card c{.title = strf("持有 %d / 满仓 %s", static_cast<int>(held), cap ? std::to_string(cap).c_str() : "—")};
     c.row("进线", "前 " + pc(f.in())).row("出线", "前 " + pc(f.out()));
-    if (const auto i = hub.in().pools.find(a.pool->name); i != hub.in().pools.end())
-      c.row("池", strf("%zu 只", i->second.size()));
+    if (const std::set<std::string> *m = hub.in().pool(a.pool->name))
+      c.row("池", strf("%zu 只", m->size()));
     for (size_t j = 0; j < std::min(ps.size(), kCardRows); ++j) {
       const Pick &x = ps[j];
       c.row(name_text(hub, x.code), rank_text(x.pct) + (*act_text(x) ? std::string(" · ") + act_text(x) : "") + (x.theo && v.fin_of(x.code) > 0 ? " · 融" : ""));
@@ -463,16 +445,13 @@ void pool_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::a
   if (box_head(hub, st, K::Pool, p.name, pool_name(st, p.name), kAcc, head)) {
     kit::Card c = money_card(hub, v, pool_name(st, p.name), [&](const app::FactorAt &a) { return a.pool == &p; });
     c.note(p.name);
-    if (const auto i = hub.in().pools.find(p.name); i != hub.in().pools.end())
-      c.row("只数", strf("%zu", i->second.size()));
+    if (const std::set<std::string> *m = hub.in().pool(p.name))
+      c.row("只数", strf("%zu", m->size()));
     c.show();
   }
-  double e = 0;
-  for (const live::app::Fund::Strat &s : p.strats) {
+  for (const live::app::Fund::Strat &s : p.strats)
     strat_box(hub, st, v, p, s);
-    e += s.e;
-  }
-  free_row(hub, st, v, p.name, p.e * std::max(0.0, 1 - e));
+  free_row(hub, st, v, p.name, p.e * std::max(0.0, p.idle()));
   ImGui::EndChild();
 }
 
@@ -599,18 +578,16 @@ void overview(app::LiveHub &hub, TabBoardState &st, const View &v) {
       ImGui::TableSetupColumn(strf("##p%zu", i).c_str(), ImGuiTableColumnFlags_WidthStretch, static_cast<float>(pools[i].e) + 0.25f);
     ImGui::TableSetupColumn("##side", ImGuiTableColumnFlags_WidthFixed, em * 8);
     ImGui::TableNextRow();
-    double e = 0;
     for (size_t i = 0; i < pools.size(); ++i) {
       ImGui::TableSetColumnIndex(static_cast<int>(i));
       ImGui::PushID(static_cast<int>(i));
       pool_box(hub, st, v, pools[i]);
       ImGui::PopID();
-      e += pools[i].e;
     }
     ImGui::TableSetColumnIndex(static_cast<int>(pools.size()));
     lock_box(hub, st, v);
     begin_box("##out", kit::Tone::Mid, focused(hub, K::Free, ""));
-    free_row(hub, st, v, "", std::max(0.0, 1 - e));
+    free_row(hub, st, v, "", std::max(0.0, hub.fund().idle()));
     ImGui::EndChild();
     ImGui::EndTable();
   }
@@ -681,7 +658,7 @@ void attr_btns(app::LiveHub &hub, const View &v) {
   const app::Focus &f = hub.in().focus;
   size_t held = 0;
   for (const app::FactorAt &a : v.fs)
-    held += app::in_scope(f, a) ? a.factor->theo.size() : 0;
+    held += app::in_scope(f, U::Attrib, a) ? a.factor->theo.size() : 0;
   const bool ok = hub.can_attribute();
   const std::string why = !hub.doubt().empty() ? "持仓不齐, 没对账" : !hub.wipe().empty() ? "有待确认的清掉"
                                                                   : hub.busy()            ? "有事务在跑"
@@ -706,40 +683,31 @@ void attr_btns(app::LiveHub &hub, const View &v) {
 
 void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   const app::Focus &f = hub.in().focus;
+  const app::Path node = app::path_of(hub.fund(), f);
   const float em = ImGui::GetFontSize();
-  const auto path = [&](const live::app::Fund::Pool *p, const live::app::Fund::Strat *s) {
-    link(hub, st, K::Account, "", "账户");
-    if (p) {
-      ImGui::SameLine(0, 0);
-      ImGui::TextDisabled(" › ");
-      ImGui::SameLine(0, 0);
-      link(hub, st, K::Pool, p->name, pool_name(st, p->name));
-    }
-    if (s) {
-      ImGui::SameLine(0, 0);
-      ImGui::TextDisabled(" › ");
-      ImGui::SameLine(0, 0);
-      link(hub, st, K::Strat, s->name, s->name);
-    }
-  };
-  const auto find_pool = [&](const std::string &n) -> const live::app::Fund::Pool * {
-    for (const live::app::Fund::Pool &p : hub.fund().pools)
-      if (p.name == n)
-        return &p;
-    return nullptr;
-  };
+  // 路径 (可点回上层): 账户 › 池 › 策略, 到选中所在的那层为止 (不在树上 = 只账户)
+  link(hub, st, K::Account, "", "账户");
+  if (node.pool) {
+    ImGui::SameLine(0, 0);
+    ImGui::TextDisabled(" › ");
+    ImGui::SameLine(0, 0);
+    link(hub, st, K::Pool, node.pool->name, pool_name(st, node.pool->name));
+  }
+  if (node.strat) {
+    ImGui::SameLine(0, 0);
+    ImGui::TextDisabled(" › ");
+    ImGui::SameLine(0, 0);
+    link(hub, st, K::Strat, node.strat->name, node.strat->name);
+  }
   switch (f.kind) {
   case K::Account: {
-    path(nullptr, nullptr);
-    double e = 0;
     for (const live::app::Fund::Pool &p : hub.fund().pools) {
       flow(em * 10);
       link(hub, st, K::Pool, p.name, pool_name(st, p.name));
       share_slider(hub, st, {K::Pool, p.name}, p.e);
-      e += p.e;
     }
     flow(em * 6);
-    idle_text(1 - e);
+    idle_text(hub.fund().idle());
     flow(em * 14);
     ImGui::TextDisabled("单票上限");
     if (ImGui::IsItemHovered())
@@ -778,70 +746,60 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     break;
   }
   case K::Pool: {
-    const live::app::Fund::Pool *p = find_pool(f.id);
+    const live::app::Fund::Pool *p = node.pool;
     if (!p)
-      return path(nullptr, nullptr);
-    path(p, nullptr);
+      return;
     flow(em * 10);
     ImGui::TextDisabled("占总资产");
     share_slider(hub, st, f, p->e);
-    double e = 0;
     for (const live::app::Fund::Strat &s : p->strats) {
       flow(em * 10);
       link(hub, st, K::Strat, s.name, s.name);
       share_slider(hub, st, {K::Strat, s.name}, s.e);
-      e += s.e;
     }
     flow(em * 6);
-    idle_text(1 - e);
+    idle_text(p->idle());
     attr_btns(hub, v);
     break;
   }
-  case K::Strat:
-  case K::Factor: {
-    const app::FactorAt *fa = nullptr;
-    const live::app::Fund::Pool *p = nullptr;
-    const live::app::Fund::Strat *s = nullptr;
-    for (const app::FactorAt &a : v.fs)
-      if ((f.kind == K::Strat && a.strat->name == f.id) || (f.kind == K::Factor && a.factor->key == f.id))
-        p = a.pool, s = a.strat, fa = f.kind == K::Factor ? &a : nullptr;
-    for (const live::app::Fund::Pool &x : hub.fund().pools)
-      for (const live::app::Fund::Strat &y : x.strats)
-        if (f.kind == K::Strat && y.name == f.id)
-          p = &x, s = &y;
+  case K::Strat: {
+    const live::app::Fund::Strat *s = node.strat;
     if (!s)
-      return path(nullptr, nullptr);
-    path(p, s);
-    if (f.kind == K::Strat) {
-      flow(em * 8);
-      ImGui::TextDisabled("占池");
-      share_slider(hub, st, f, s->e);
-      // 各因子等权 (不可配), 只看实际权重
-      for (size_t k = 0; k < v.fs.size(); ++k)
-        if (v.fs[k].strat == s) {
-          flow(em * 12);
-          dot(factor_col(k));
-          ImGui::SameLine(0, 0);
-          link(hub, st, K::Factor, v.fs[k].factor->key, hub.info(*v.fs[k].factor).name);
-          ImGui::SameLine();
-          ImGui::TextDisabled("%s / %s", pc(actual(hub, v, k, false)).c_str(), pc(v.fs[k].share()).c_str());
-          if (ImGui::IsItemHovered())
-            kit::tip("实际 / 目标 (占总资产); 策略内等权, 不可配");
-        }
-      attr_btns(hub, v);
-      ImGui::SameLine();
-      if (ImGui::SmallButton("移除策略"))
-        hub.drop_strat(s->name);
-      if (ImGui::IsItemHovered())
-        kit::tip("从 Board 移除 (组合文件不动); 其因子的理论持股转回未分配");
-      if (!s->why.empty()) {
+      return;
+    flow(em * 8);
+    ImGui::TextDisabled("占池");
+    share_slider(hub, st, f, s->e);
+    // 各因子等权 (不可配), 只看实际权重
+    for (size_t k = 0; k < v.fs.size(); ++k)
+      if (v.fs[k].strat == s) {
         flow(em * 12);
-        text_col(kRed, "✗ " + s->why);
+        dot(factor_col(k));
+        ImGui::SameLine(0, 0);
+        link(hub, st, K::Factor, v.fs[k].factor->key, hub.info(*v.fs[k].factor).name);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s / %s", pc(actual(hub, v, k, false)).c_str(), pc(v.fs[k].share()).c_str());
+        if (ImGui::IsItemHovered())
+          kit::tip("实际 / 目标 (占总资产); 策略内等权, 不可配");
       }
-      break;
+    attr_btns(hub, v);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("移除策略"))
+      hub.drop_strat(s->name);
+    if (ImGui::IsItemHovered())
+      kit::tip("从 Board 移除 (组合文件不动); 其因子的理论持股转回未分配");
+    if (!s->why.empty()) {
+      flow(em * 12);
+      text_col(kRed, "✗ " + s->why);
     }
-    const app::Fund::Factor &x = *fa->factor;
-    const size_t k = static_cast<size_t>(fa - v.fs.data());
+    break;
+  }
+  case K::Factor: {
+    if (!node.factor)
+      return;
+    const auto fa = std::ranges::find(v.fs, node.factor, &app::FactorAt::factor);
+    assert(fa != v.fs.end());
+    const app::Fund::Factor &x = *node.factor;
+    const size_t k = static_cast<size_t>(fa - v.fs.begin());
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › ");
     ImGui::SameLine(0, 0);
@@ -851,8 +809,8 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     flow(em * 16);
     ImGui::TextDisabled("实际 %s · 目标 %s (策略内等权 1/%zu)", pc(actual(hub, v, k, false)).c_str(), pc(fa->share()).c_str(), fa->strat->facs.size());
     attr_btns(hub, v);
-    const auto book = hub.in().books.find(x.key);
-    const int cap = book == hub.in().books.end() ? 0 : book->second.cap;
+    const app::Inputs::Book *book = hub.in().book(x.key);
+    const int cap = book ? book->cap : 0;
     const app::LiveHub::FactorInfo info = hub.info(x);
     const double m = fa->share() * v.account.assets;
     flow(em * 30);
@@ -872,7 +830,6 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   }
   case K::Stock: {
     const std::string &code = f.id;
-    path(nullptr, nullptr);
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › ");
     ImGui::SameLine(0, 0);
@@ -929,8 +886,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     break;
   }
   case K::Free: {
-    const live::app::Fund::Pool *p = f.id.empty() ? nullptr : find_pool(f.id);
-    path(p, nullptr);
+    const live::app::Fund::Pool *p = node.pool;
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › %s", p ? "未分配" : "池外未分配");
     const auto it = v.homes.find(f.id);
@@ -957,7 +913,6 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     break;
   }
   case K::Lock: {
-    path(nullptr, nullptr);
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › 锁仓");
     flow(em * 20);
@@ -1283,7 +1238,7 @@ void rebal_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && (!hub.doubt().empty() || !hub.wipe().empty()))
     kit::tip("对账没过 (见试算状态行): 持仓不齐或有待确认的清掉, 先处理");
   ImGui::SameLine();
-  text_col(kAcc, focus_name(hub, st, v));
+  text_col(kAcc, focus_name(hub, st));
   if (ImGui::IsItemHovered())
     kit::tip("范围 = 选中的对象 (总览 / 持仓表里点); 范围外的因子不动");
   if (v.plan) {
@@ -1722,7 +1677,7 @@ void order_cell(app::LiveHub &hub, TabBoardState &st, const live::board::Row &r,
   ImGui::EndDisabled();
 }
 
-void confirm_run(app::LiveHub &hub, TabBoardState &st, const View &v) {
+void confirm_run(app::LiveHub &hub, TabBoardState &st) {
   if (st.run) {
     ImGui::OpenPopup("确认调仓");
     st.run = false;
@@ -1737,7 +1692,7 @@ void confirm_run(app::LiveHub &hub, TabBoardState &st, const View &v) {
     int sell = 0, buy = 0;
     for (const live::rebal::Order &o : p->orders)
       (o.side < 0 ? sell : buy)++;
-    ImGui::Text("范围 %s: 卖 %d 单、现金买 %d 单, 买入 %s, 成本约 %.0f 元?", focus_name(hub, st, v).c_str(), sell, buy, money(hub, p->use).c_str(), p->cost);
+    ImGui::Text("范围 %s: 卖 %d 单、现金买 %d 单, 买入 %s, 成本约 %.0f 元?", focus_name(hub, st).c_str(), sell, buy, money(hub, p->use).c_str(), p->cost);
     ImGui::TextDisabled("先卖后买, 一单没下成只记下、接着下; 末了刷新一轮, 按持仓变动回写范围内的因子, 范围外的不动");
   }
   ImGui::BeginDisabled(!p || hub.busy() || !hub.doubt().empty() || !hub.wipe().empty());
@@ -2113,7 +2068,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, TabBoardState &st, 
     if (fo.kind == K::Lock)
       return hub.in().cfg.lock.contains(code);
     for (size_t k = 0; k < v.fs.size(); ++k)
-      if (covers(fo, v.fs[k]) && (at(v.fs[k].factor->theo, code) > 0 || at(*v.tgt[k], code) > 0))
+      if (app::in_scope(fo, U::Rebal, v.fs[k]) && (at(v.fs[k].factor->theo, code) > 0 || at(*v.tgt[k], code) > 0))
         return true;
     return false;
   };
@@ -2138,7 +2093,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, TabBoardState &st, 
     ImGui::SameLine(0, ImGui::GetFontSize());
     ImGui::TextDisabled("选中");
     ImGui::SameLine();
-    text_col(kAcc, focus_name(hub, st, v));
+    text_col(kAcc, focus_name(hub, st));
     ImGui::SameLine();
     ImGui::Checkbox("只看选中的", &st.only);
   }
@@ -2479,7 +2434,7 @@ void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::M
   kit::begin_panel("##board_right", kit::Tone::Mid, ImVec2(0, ImGui::GetContentRegionAvail().y), 0, kit::kPanelPadTight);
   chart(data, quote, st, hub.priv());
   kit::end_panel();
-  confirm_run(hub, st, v);
+  confirm_run(hub, st);
   confirm_repay(hub, st);
 }
 

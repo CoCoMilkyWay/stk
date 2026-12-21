@@ -132,9 +132,25 @@ std::string holds_name(const rule::Holds &hd) {
   return s;
 }
 
-using SearchProbes = engine::Probes<engine::HoldP, engine::TurnP>; // 三级 + 逐日 (逐档自动定向) + 逐日流水
-using HeadProbes = engine::Probes<>;                               // 首块定参的趟: 只钉块 (有效数) / 只取纯表达式根的平面 (阈值槽分位表)
-constexpr engine::Days kHead{0, 1};                                // 首块定参的日窗: 首个统计日 = 只装块 0
+using SearchProbes = engine::Probes<engine::HoldP>; // 候选的趟: 逐日 Sum (逐档自动定向) → 三级 + 滚动窗
+using PlainProbes = engine::Probes<>;               // 阈值槽分位表的趟: 只取纯表达式根的平面
+constexpr engine::Days kHead{0, 1};                 // 首块定参的日窗: 首个统计日 = 只装块 0
+
+// 首块定参的第一趟的块消费者 (⇄ ForestPass / BasketPass, 同一契约): 不评根, 只数块 0 统计行上的门控格 → 池内平均有效资产数
+//   (门控 = cs_valid ∧ 当日至此已有成交, 与持有期无关: 同一模板各档的候选同一组)
+struct GatePass {
+  double a_eff = 0.0;
+  engine::Rc init(engine::Lease &, const engine::Job &) { return engine::Rc::Ok; }
+  engine::Rc block(engine::Lease &, const engine::Block &c) {
+    const st::Span &s = c.s;
+    size_t n = 0;
+    for (size_t i = static_cast<size_t>(s.t_lo) * s.A; i < static_cast<size_t>(s.t_hi()) * s.A; ++i)
+      n += c.y.gate[i];
+    a_eff = static_cast<double>(n) / (s.t_hi() - s.t_lo);
+    return engine::Rc::Ok;
+  }
+  void finish(const engine::Job &) {}
+};
 
 // Search 的一个作业 = 落 h 后同一模板 e0 的一组档 hd (Search 分出): plan → qtabs → design → evaluate → finish, 各步 Rc 非 Ok 即止 (end 记日志);
 //   首块定参几趟 + 候选按内存分趟 (每趟森林走一遍, Stat 各档各一份; 块走 Store 缓存). 结局写本组各档: tr 的 SearchHold ⇄ f 的 FactorHold
@@ -207,15 +223,18 @@ struct Searcher {
     assert(!e0.neg && "模板不带方向 (扫描时已拒)");
     engine::Roots r0;
     r0.add(e0.placeholder(), {f.frame, st::kFwd, f.ret});
-    const engine::ForestPass<SearchProbes> tp(sc, hd, std::move(r0)); // 模板的森林: 只取需求 (候选与它同叶同结构; 回看取模板的, 自由参数按上界)
+    // 作业按模板的森林开 (候选与它同叶同结构; 前带按模板的回看, 自由参数取上界) = 一个候选定域,
+    //   按评估域形状算一个候选的常驻统计 → 一趟的候选数, 常驻按它改了重排
+    engine::Need n = engine::ForestPass<SearchProbes>(sc, hd, std::move(r0)).need();
+    n.bands = engine::bands_of(look, hd, seg);
     const int n_slots = space::n_slots(e0);
     n_pts = n_slots > 0 ? search::n_init(n_slots, pts) : 1;
-    // 作业先按一个候选开 (定域), 按评估域形状算一个候选的常驻统计 → 一趟的候选数, 按它重排
-    if (const engine::Rc rc = engine::open_job(F, sc, tp.need(1, look), job); rc != engine::Rc::Ok)
+    if (const engine::Rc rc = engine::open_job(F, sc, std::move(n), job); rc != engine::Rc::Ok)
       return rc;
-    const double per = SearchProbes::bytes(hd.n).at(engine::dom_shape(job.dm, seg));
+    const engine::Bytes cand = SearchProbes::bytes(hd.n);
+    const double per = cand.at(engine::dom_shape(job.dm, seg));
     batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
-    job.n = tp.need(batch, look);
+    job.n.fixed = cand * batch + SearchProbes::scratch(hd.n);
     if (const engine::Rc rc = engine::plan_job(F, job); rc != engine::Rc::Ok)
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());
@@ -235,24 +254,13 @@ struct Searcher {
     return engine::Rc::Ok;
   }
 
-  // 首块上定自由参数区间 (各趟日窗 kHead): 池内平均有效资产数 → 槽 → 阈值槽分位表 (槽间依次相依: 一槽一趟)
-  //   池内有效数取门控 (cs_valid ∧ 当日至此已有成交, 与持有期无关): 同一模板各档的候选同一组
+  // 首块上定自由参数区间 (各趟日窗 kHead): 池内平均有效资产数 (GatePass) → 槽 → 阈值槽分位表 (槽间依次相依: 一槽一趟)
   engine::Rc qtabs() {
-    double a_eff = 0.0;
-    engine::ForestPass<HeadProbes> head(sc, hd, engine::Roots{});
+    GatePass gp;
     F.progress.at(base::ProgressLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
-    if (const engine::Rc rc = engine::run_job(
-            F, job, head,
-            [&](const engine::Block &c) {
-              const st::Span &s0 = c.s;
-              size_t n = 0;
-              for (size_t i = static_cast<size_t>(s0.t_lo) * s0.A; i < static_cast<size_t>(s0.t_hi()) * s0.A; ++i)
-                n += c.y.gate[i];
-              a_eff = static_cast<double>(n) / (s0.t_hi() - s0.t_lo);
-            },
-            kHead);
-        rc != engine::Rc::Ok)
+    if (const engine::Rc rc = engine::run_job(F, job, gp, engine::NoTap{}, kHead); rc != engine::Rc::Ok)
       return rc;
+    const double a_eff = gp.a_eff;
     slots = space::slots_of(e0, seg, a_eff);
     assert(slots.empty() == !e0.is_template());
     std::vector<std::string> names;
@@ -284,7 +292,7 @@ struct Searcher {
     const factor::expr::Expr in = ft.reparse(key);
     engine::Roots rs;
     const int k = rs.add_plain(in);
-    engine::ForestPass<HeadProbes> q(sc, hd, std::move(rs));
+    engine::ForestPass<PlainProbes> q(sc, hd, std::move(rs));
     std::vector<float> tab;
     if (const engine::Rc rc = engine::run_job(
             F, job, q,
@@ -393,12 +401,10 @@ struct Searcher {
           if (!p.why(e, engine::Rc::Ok, job).empty())
             continue;
           SearchCand &c = out[k];
-          const SearchProbes &q = p.probes(e);
-          const engine::HoldP &hp = q.at<engine::HoldP>();
+          const engine::HoldP &hp = p.probes(e).at<engine::HoldP>();
           c.roll = hp.roll[hi];
           c.line.assign(hp.wins[hi].begin(), hp.wins[hi].end());
           c.stat = hp.hold[hi];
-          c.turn = q.at<engine::TurnP>().turn(hi, 0, hp.day[hi].size()).lv[0];
           if (hp.sign[hi] < 0)
             c.expr = factor::expr::flipped(c.expr);
         }
@@ -463,12 +469,13 @@ RunLog open_log(const engine::FactorScope &sc, const engine::Factor &f, const ru
 // Run
 // ============================================================================
 
-DayLine day_of(const engine::DayProbes &p, const engine::EvalStat &st, rule::HoldId hold) {
-  const factor::stat::HoldStat *h = st.find_hold(hold);
+// 一档权重 (stat 已填) 在持有期 day 上的逐日序列
+RunHold day_of(const engine::DayProbes &p, const engine::EvalStat &st, rule::HoldId hold, rule::HoldId day) {
+  const factor::stat::HoldStat *h = st.find_hold(day);
   assert(h && "逐日序列的持有期须是本层标签组之一");
   const int hi = static_cast<int>(h - st.hold);
   const engine::HoldP &hp = p.at<engine::HoldP>();
-  DayLine o{.ric = {}, .nav = p.at<engine::NavP>().out};
+  RunHold o{.hold = hold, .ric = {}, .nav = p.at<engine::NavP>().out};
   for (size_t i = 0; i < hp.day[hi].size(); ++i)
     o.ric.push_back(hp.day_ric(hi, i));
   for (int l = 0; l < engine::kNavLs; ++l)
@@ -476,103 +483,77 @@ DayLine day_of(const engine::DayProbes &p, const engine::EvalStat &st, rule::Hol
   return o;
 }
 
-// 各档的权重 (at[h] 有才入, 按其调仓时刻) → 条目 refs; 返回 [条目] 档
-std::vector<size_t> holds_of(const engine::Factor &f, const std::vector<std::optional<rule::HoldRows>> &at, std::vector<engine::FactorRef> &refs) {
-  std::vector<size_t> hs;
-  for (size_t h = 0; h < f.holds.size(); ++h)
-    if (at[h]) {
-      refs.push_back({.expr = f.holds[h].expr, .frame = f.frame, .ret = f.ret, .at = *at[h]});
-      hs.push_back(h);
-    }
-  return hs;
-}
-
-// 一个因子的有效权重档 = 森林的条目 (条目 e → 档 h), 同一作业两趟同形 (调仓时刻 stat_at ⇄ peak_at [档], 空 = 不入):
-//   stat = 每行一批 (作业按这一趟开) ⇄ peak = 择时口径 (timed) 各档按 stat 那一趟同根的日内 rIC 定的调仓时刻
+// 一个因子的有效权重档 = 森林的条目 (条目 e ↔ 档 ws[e]), 同一作业两趟同形, 只差各条目的调仓时刻 at[e]:
+//   stat = 每行一批 (作业按这一趟开) ⇄ peak = 择时口径 (timed) 只评 stat 算得出的档, 各取 stat 那一趟同根的调仓时刻 (ForestPass::peak)
 //   (同根的档调仓时刻相同, 去重即并: 根数不增, 叶 / 持有期同; 日内 rIC 小图沿用 stat 的: 全部开仓行)
 template <class Ps>
-engine::Rc run_with(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, RunTrace &tr) {
+engine::Rc run_with(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, std::optional<rule::HoldId> day, RunTrace &tr) {
   constexpr bool kDay = std::is_same_v<Ps, engine::DayProbes>;
   const engine::FeatureTable &ft = *sc.ft;
   const rule::Holds &hd = ft.y.holds;
-  tr.dates.clear();
-  tr.lines.assign(kDay ? f.holds.size() : 0, {});
-  std::vector<std::optional<rule::HoldRows>> stat_at(f.holds.size()), peak_at(f.holds.size());
-  for (size_t h = 0; h < f.holds.size(); ++h)
-    if (f.holds[h].weighted())
-      stat_at[h] = rule::HoldRows{};
+  std::vector<engine::FactorHold *> ws;
+  std::vector<rule::HoldRows> at;
+  for (engine::FactorHold &o : f.holds)
+    if (o.weighted())
+      ws.push_back(&o), at.emplace_back();
+  assert(!ws.empty() && "Run 只接有有效权重的因子");
+  const auto roots = [&] {
+    std::vector<engine::FactorRef> refs;
+    for (size_t e = 0; e < ws.size(); ++e)
+      refs.push_back({.expr = ws[e]->expr, .frame = f.frame, .ret = f.ret, .at = at[e]});
+    return engine::Roots(ft, refs);
+  };
 
-  std::vector<engine::FactorRef> rp;
-  const std::vector<size_t> hp = holds_of(f, stat_at, rp);
-  if (hp.empty())
-    return engine::Rc::Ok;
-  engine::ForestPass<Ps> p(sc, hd, engine::Roots(ft, rp), [&]([[maybe_unused]] Ps &q) {
+  engine::ForestPass<Ps> p(sc, hd, roots(), [&]([[maybe_unused]] Ps &q) {
     if constexpr (kDay)
-      q.template at<engine::NavP>().only = *tr.day;
+      q.template at<engine::NavP>().only = *day;
   });
   engine::Job j;
-  engine::Rc rc = engine::eval_job(F, sc, p, j);
-  if (engine::aborted(rc))
-    return rc;
-  for (int e = 0; e < static_cast<int>(hp.size()); ++e) {
-    const size_t h = hp[static_cast<size_t>(e)];
-    engine::FactorHold &o = f.holds[h];
-    o.fail = p.why(e, rc, j);
+  tr = RunTrace{.rc = engine::eval_job(F, sc, p, j)};
+  if (engine::aborted(tr.rc))
+    return tr.rc;
+  std::vector<engine::FactorHold *> ok;
+  std::vector<rule::HoldRows> peak;
+  for (int e = 0; e < static_cast<int>(ws.size()); ++e) {
+    engine::FactorHold &o = *ws[static_cast<size_t>(e)];
     o.peak.reset();
-    if (!o.fail.empty()) {
+    if (!(o.fail = p.why(e, tr.rc, j)).empty()) {
       o.stat.reset();
       continue;
     }
     p.fill(e, j, o.stat.emplace());
-    peak_at[h] = engine::peak_rows(p.probes(e).template at<engine::IcPdfP>().tod, hd);
+    ok.push_back(&o), peak.push_back(p.peak(e));
     if constexpr (kDay)
-      tr.lines[h] = day_of(p.probes(e), *o.stat, *tr.day);
+      tr.holds.push_back(day_of(p.probes(e), *o.stat, o.mark.hold, *day));
   }
-  if constexpr (kDay)
-    if (rc == engine::Rc::Ok)
-      tr.dates = j.dm.stat_dates();
-  if (rc != engine::Rc::Ok || !engine::timed(f.frame, ft.seg))
-    return rc;
+  if (tr.rc != engine::Rc::Ok)
+    return tr.rc;
+  tr.dates = j.dm.stat_dates();
+  if (!engine::timed(f.frame, ft.seg))
+    return tr.rc;
 
-  std::vector<engine::FactorRef> rq;
-  const std::vector<size_t> hq = holds_of(f, peak_at, rq);
-  if (hq.empty())
-    return rc;
-  engine::ForestPass<engine::RunProbes> q(sc, hd, engine::Roots(ft, rq));
-  rc = engine::run_job(F, j, q);
-  if (engine::aborted(rc))
-    return rc;
-  for (int e = 0; e < static_cast<int>(hq.size()); ++e) {
-    engine::FactorHold &o = f.holds[hq[static_cast<size_t>(e)]];
-    o.fail = q.why(e, rc, j);
-    if (!o.fail.empty()) {
+  ws = std::move(ok), at = std::move(peak);
+  engine::ForestPass<engine::RunProbes> q(sc, hd, roots());
+  tr.rc = engine::run_job(F, j, q);
+  if (engine::aborted(tr.rc))
+    return tr.rc;
+  for (int e = 0; e < static_cast<int>(ws.size()); ++e) {
+    engine::FactorHold &o = *ws[static_cast<size_t>(e)];
+    if (!(o.fail = q.why(e, tr.rc, j)).empty()) {
       o.stat.reset();
       continue;
     }
-    engine::EvalStat &st = o.peak.emplace();
-    q.fill(e, j, st);
-    std::copy_n(o.stat->tod, rule::kHoldCount, st.tod);
+    q.fill(e, j, o.peak.emplace());
+    std::copy_n(o.stat->tod, rule::kHoldCount, o.peak->tod);
   }
-  return rc;
+  return tr.rc;
 }
 
-} // namespace
-
 // ============================================================================
-// 计算核: Search ⇄ Run
+// 两核: Search ⇄ Run (只给 run_jobs; 结局直写 f, 细节进 tr; 返回 Cancel / Stale = 中断)
 // ============================================================================
 
-std::string lack_of(const engine::FactorScope &sc, const engine::Factor &f) {
-  const features::PoolId pool = features::store::pool_id(sc.pool);
-  if (!f.searchable() || !sc.libs[engine::label_lib(pool)].ready()) // 作用域没建成 (资产轴 / 标签库): 整表本就不可评, 不逐个标
-    return {};
-  for (const factor::expr::Node &n : sc.ft->reparse(f.tmpl).nodes)
-    if (n.op < 0 && !n.target)
-      if (const features::LibId l = features::lib_id(pool, sc.ft->x.find(n.feature)->tier); !sc.libs[l].ready())
-        return features::store::lib_name(l) + " 特征库未建";
-  return {};
-}
-
+// 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行); pts = 力度: Ok = 各档都有结局 (逐档见 tr.holds; 中断时已搜完的作业已写进 f)
 engine::Rc search_factor(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, int pts, SearchTrace &tr) {
   TRACE_N("Search");
   assert(f.searchable() && "Search 只接模板解析过的因子");
@@ -599,9 +580,23 @@ engine::Rc search_factor(const engine::FactorScope &sc, engine::Lease &F, engine
   return engine::Rc::Ok;
 }
 
-engine::Rc run_factor(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, RunTrace &tr) {
+// 全部有效权重档; day = 另出该持有期的逐日序列: = tr.rc (Ok / Empty / Broken = 有效权重档的 stat / peak / fail 整份换)
+engine::Rc run_factor(const engine::FactorScope &sc, engine::Lease &F, engine::Factor &f, std::optional<rule::HoldId> day, RunTrace &tr) {
   TRACE_N("Run");
-  return tr.day ? run_with<engine::DayProbes>(sc, F, f, tr) : run_with<engine::RunProbes>(sc, F, f, tr);
+  return day ? run_with<engine::DayProbes>(sc, F, f, day, tr) : run_with<engine::RunProbes>(sc, F, f, day, tr);
+}
+
+} // namespace
+
+std::string lack_of(const engine::FactorScope &sc, const engine::Factor &f) {
+  const features::PoolId pool = features::store::pool_id(sc.pool);
+  if (!f.searchable() || !sc.libs[engine::label_lib(pool)].ready()) // 作用域没建成 (资产轴 / 标签库): 整表本就不可评, 不逐个标
+    return {};
+  for (const factor::expr::Node &n : sc.ft->reparse(f.tmpl).nodes)
+    if (n.op < 0 && !n.target)
+      if (const features::LibId l = features::lib_id(pool, sc.ft->x.find(n.feature)->tier); !sc.libs[l].ready())
+        return features::store::lib_name(l) + " 特征库未建";
+  return {};
 }
 
 // ============================================================================
@@ -646,16 +641,16 @@ engine::Rc run_jobs(const engine::FactorScope &sc, const engine::FactorFlow &fl,
       continue;
     fl.progress.clear_at();
     at("Run", f.file, ji + 1, jobs.size());
-    RunTrace tr{.day = h.day};
+    RunTrace tr;
     engine::Rc rc = engine::Rc::Cancel;
     if (engine::Lease F(fl); F)
-      rc = run_factor(sc, F, f, tr);
+      rc = run_factor(sc, F, f, job.day, tr);
     if (engine::aborted(rc))
       return rc;
     if (rc == engine::Rc::Ok)
       land(f);
     if (h.ran)
-      h.ran(f, rc, tr);
+      h.ran(f, tr);
   }
   return engine::Rc::Ok;
 }
@@ -722,11 +717,10 @@ bool FactorsService::run(FactorsRequest &req) {
                                         sync();
                                       },
                                   .ran =
-                                      [&](const engine::Factor &f, engine::Rc, const RunTrace &) {
+                                      [&](const engine::Factor &f, const RunTrace &) {
                                         refresh(f);
                                         sync();
-                                      },
-                                  .day = {}});
+                                      }});
   {
     std::lock_guard<std::mutex> lock(mutex);
     step.clear(), step_file.clear(), step_i = step_n = 0;

@@ -9,7 +9,7 @@
 //   作业层 = 需求 Need (X 叶 ⇄ Y 规格 + 前后带 + 每格字节) × 块消费者 Pass: open_job (唯一的作业入口: 定域 → plan_job 排预算与分块; Job = Need + 评估域 + 分块) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
 //     eval_job = 两拍 (需求取自消费者 need()); 改需求或一个作业跑多趟的直调两拍 (Inspect 整期一块 / 择时两趟 / Agent 观察另加 K 线叶与前后带并核日段); 定域后按其形状改需求的重排 plan_job (Search 按评估域定每趟候选数).
 //     块自述 (块号 k / 末块 last / 统计首行 u_lo); 块消费者两种对仗 (构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j), 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
-//     块后另有动作的 (Search 首块定参与装载日志 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块); 只要钉块的趟 = 无根森林.
+//     块后另有动作的 (Search 阈值槽分位表与装载用时 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块).
 #pragma once
 
 #include "alpha/engine/Table.hpp" // FeatureTable / FactorScope / StatScope

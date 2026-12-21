@@ -98,8 +98,8 @@ engine::Rc inspect_factor(const InspectRequest &req, engine::Lease &F, InspectRe
     engine::ForestPass<TodProbes> p(sc, hd, engine::Roots(ft, std::span(&f0, 1)));
     rc = engine::run_job(F, j, p);
     if (rc == engine::Rc::Ok) {
+      fa.at = p.peak(0, f.at);
       stat_tod = std::move(p.probes(0).at<engine::IcPdfP>().tod);
-      fa.at = engine::peak_rows(stat_tod, hd, f.at);
     } else {
       why = p.why(0, rc, j);
     }

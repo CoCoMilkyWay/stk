@@ -14,7 +14,7 @@
 //   锁仓 (页面每行的小锁): 整只退出归属、调仓不动; 锁时其各因子理论持股的市值从所在策略的份额里扣 (策略份额 −= 市值 / (总资产 × 池份额));
 //     解锁即回未分配 (随后按规矩认领或留着), 份额不自动加回
 //   实盘因子: 有策略 (ui.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
-//     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(k), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
+//     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(因子), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
 //     按 (打分, 资金) 变了才重算 (base::Stage; alpha::engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
 //   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Today::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (live/app/QuoteFeed.hpp). 盘口列同帧复用其 5 档.
@@ -50,6 +50,7 @@
 #include "live/app/LiveFactorService.hpp"
 
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -58,6 +59,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -154,35 +156,57 @@ struct Fund {
     std::string name;
     double e = 0;
     std::vector<Strat> strats;
+    double idle() const { // 没分给策略的份额 (占池; 分超了 < 0)
+      double x = 1;
+      for (const Strat &s : strats)
+        x -= s.e;
+      return x;
+    }
   };
   std::vector<Pool> pools;
+  double idle() const { // 没分给池的份额 (占总资产; 分超了 < 0)
+    double x = 1;
+    for (const Pool &p : pools)
+      x -= p.e;
+    return x;
+  }
 };
-// 摊平的一个因子: 所在池 / 策略 (摊平序 = LiveHub::score 的下标) / 条目序 (= 打分的腿)
-struct FactorAt {
-  const Fund::Pool *pool;
-  const Fund::Strat *strat;
-  const Fund::Factor *factor;
-  size_t k, leg;
+// 资金树上的一条路径 (池 › 策略 › 因子; 不到的层 = 空)
+struct Path {
+  const Fund::Pool *pool = nullptr;
+  const Fund::Strat *strat = nullptr;
+  const Fund::Factor *factor = nullptr;
+};
+// 摊平的一个因子 = 一条到因子的路径 + 策略序 k (摊平序) / 条目序 leg (= 打分的腿)
+struct FactorAt : Path {
+  size_t k = 0, leg = 0;
   double share() const { return pool->e * strat->e / static_cast<double>(strat->facs.size()); } // 目标资金占总资产 (策略内等权)
 };
 std::vector<FactorAt> flat(const Fund &f);
-// 摊平的各因子的理论持股 (同序; live/Attrib.hpp 的 theo)
-inline std::vector<const live::rebal::Bal *> theos(const std::vector<FactorAt> &fs) {
-  std::vector<const live::rebal::Bal *> o;
-  for (const FactorAt &a : fs)
-    o.push_back(&a.factor->theo);
-  return o;
-}
-// 逐个因子改 (摊平序): fn(池, 策略, 因子); 只读的走 flat
-template <class F>
-void each(Fund &f, F &&fn) {
-  for (Fund::Pool &p : f.pools)
-    for (Fund::Strat &s : p.strats)
-      for (Fund::Factor &a : s.facs)
+// 逐个因子 (摊平序): fn(池, 策略, 因子); f 只读 ⇄ 可改同一份
+template <class F, class Fn>
+  requires std::same_as<std::remove_const_t<F>, Fund>
+void each(F &f, Fn &&fn) {
+  for (auto &p : f.pools)
+    for (auto &s : p.strats)
+      for (auto &a : s.facs)
         fn(p, s, a);
 }
+// 摊平的各因子的理论持股 (同序; live/Attrib.hpp 的 theo): 只读 ⇄ 可改
+inline std::vector<const live::rebal::Bal *> theos(const Fund &f) {
+  std::vector<const live::rebal::Bal *> o;
+  each(f, [&](const Fund::Pool &, const Fund::Strat &, const Fund::Factor &a) { o.push_back(&a.theo); });
+  return o;
+}
+inline std::vector<live::rebal::Bal *> theos(Fund &f) {
+  std::vector<live::rebal::Bal *> o;
+  each(f, [&](Fund::Pool &, Fund::Strat &, Fund::Factor &a) { o.push_back(&a.theo); });
+  return o;
+}
 
-// Board 选中的对象 = 本次调仓范围; id = 池名 / 组合名 / 因子键 / 代码 / 归宿池名 (空 = 池外) / 空 (锁仓)
+// Board 选中的对象 = 本次范围; id = 池名 / 组合名 / 因子键 / 代码 / 归宿池名 (空 = 池外) / 空 (锁仓)
+//   范围两用只差两格: 调仓 Rebal (一只 = 全部因子、只动这只; 一份未分配 = 无) ⇄ 归属 Attrib (一只 = 无; 一份池内未分配 = 本池的);
+//   其余同: 账户 = 全部; 池 / 策略 / 因子 = 其内的; 锁仓 = 无
 struct Focus {
   enum class Kind : uint8_t { Account,
                               Pool,
@@ -191,13 +215,17 @@ struct Focus {
                               Stock,
                               Free,
                               Lock };
+  enum class Use : uint8_t { Rebal,
+                             Attrib };
   Kind kind = Kind::Account;
   std::string id;
   bool operator==(const Focus &) const = default;
 };
-// 因子 (池 p · 策略 s 下的 a) 在归属的范围 f 里: 账户 = 全部; 池 / 策略 / 因子 = 其内的; 一份池内未分配 = 本池的; 一只 / 池外未分配 / 锁仓 = 无
-bool in_scope(const Focus &f, const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a);
-inline bool in_scope(const Focus &f, const FactorAt &a) { return in_scope(f, *a.pool, *a.strat, *a.factor); }
+// 因子 (池 p · 策略 s 下的 a) 在选中 f 作 u 用的范围里
+bool in_scope(const Focus &f, Focus::Use u, const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a);
+inline bool in_scope(const Focus &f, Focus::Use u, const FactorAt &a) { return in_scope(f, u, *a.pool, *a.strat, *a.factor); }
+// 选中 f 在资金树上的路径: 池 / 策略 / 因子 = 到它; 一份池内未分配 = 到其池; 其余 (或已不在树上) = 全空
+Path path_of(const Fund &fund, const Focus &f);
 
 // 持仓帧 / 试算的输入: 两组同形 (原料 → 派生; 合不了 / 读不出的原因) + 名单 + 资金与其缓冲本 + 选中 + 调仓配置; 另带两样拉取的拉于
 struct Inputs {
@@ -232,6 +260,13 @@ struct Inputs {
   };
   std::map<std::string, Book> books;
   std::map<std::string, std::set<std::string>> pools;
+  const Book *book(const std::string &key) const { return find(books, key); }                    // 因子键 → 缓冲本 (没有 = 空)
+  const std::set<std::string> *pool(const std::string &name) const { return find(pools, name); } // 池名 → 成分 (没有 = 空)
+  template <class M>
+  static const typename M::mapped_type *find(const M &m, const std::string &k) {
+    const auto i = m.find(k);
+    return i == m.end() ? nullptr : &i->second;
+  }
   Focus focus;
   live::rebal::Cfg cfg;              // lock (锁仓) 随理论持股落 attrib.json
   std::array<base::Ymd, 2> pulled{}; // kPulls 序 (0 = 还没拉过)
@@ -322,7 +357,7 @@ public:
   void add_strat(const std::string &name);         // 加组合 name 为策略
   void drop_strat(const std::string &name);        // 移除策略: 其因子的理论持股转回未分配
   void set_lock(const std::string &code, bool on); // 锁 / 解锁持仓 code (见文件头)
-  // 归属 (只此一种算法, 没有逐只的手动处理; 范围 f 见 in_scope): 自动归属 = 范围内各因子按优先级认领本池的未分配 (live::attrib::claim);
+  // 归属 (只此一种算法, 没有逐只的手动处理; 范围 = in_scope(f, Focus::Use::Attrib, ·)): 自动归属 = 范围内各因子按优先级认领本池的未分配 (live::attrib::claim);
   //   解除归属 = 范围内各因子的理论持股全部转回未分配. 须对上了账 (快照齐、无待确认的清掉) 且没事务在跑
   bool can_attribute() const;
   void attribute(const Focus &f);
@@ -332,9 +367,9 @@ public:
   const std::string &doubt() const { return doubt_; }
   const std::vector<std::string> &wipe() const { return wipe_; }
   void settle_wipe(bool apply);
-  // 第 k 个策略 (flat 序) 的末份打分; 未到 = 空 (不可实时的带 why)
-  const alpha::engine::LiveScore *score(size_t k) const { return k < factor_.val.size() ? factor_.val[k] : nullptr; }
-  std::optional<float> pct(const FactorAt &f, const std::string &code) const; // 因子在 code 上的池内分位 (1 = 最好); 无 = 空
+  // 因子 a 所在策略的末份打分, 须其腿实时且对得上条目; 否则 (未到 / 不可实时 / 腿不计) = 空
+  const alpha::engine::LiveScore *score(const FactorAt &a) const;
+  std::optional<float> pct(const FactorAt &a, const std::string &code) const; // 因子在 code 上的池内分位 (1 = 最好); 无 = 空
   // 因子文件里的: 中文名 (没有 = 文件名主干) / 说明 / 条目缓冲本的年换手 (倍, 单边; 读不到 = 空)
   struct FactorInfo {
     std::string name, note;

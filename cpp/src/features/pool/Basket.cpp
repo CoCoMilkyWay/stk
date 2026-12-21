@@ -6,20 +6,10 @@
 
 namespace features::pool {
 
-Weigh::Weigh(const Picks &pk, base::Ymd d, Drift dr) : s_(pk.strip.get()), dr_(dr) {
+Weigh::Weigh(const Picks &pk, base::Ymd d, Drift dr) : s_(pk.strip.get()), bt_(&basket_table()), ct_(&data::asset::concepts()), dr_(dr) {
   for (int rb = 0; rb < kRebals; ++rb)
     src_[static_cast<size_t>(rb)] = src_of(static_cast<Rebal>(rb), s_->dates, d);
   q_ = src_[kRebalDay];
-}
-
-Weigh::Cell Weigh::of(size_t a) const {
-  assert(q_ < s_->days());
-  Cell c;
-  for (int rb = 0; rb < kRebals; ++rb)
-    if (const size_t r = src_[static_cast<size_t>(rb)]; r != SIZE_MAX)
-      for (int w = 0; w < kWeights; ++w)
-        c.v[rb][w] = s_->omega(r, q_, a, static_cast<Weight>(w), dr_);
-  return c;
 }
 
 void members(const Picks &pk, base::Ymd d, rule::Members &m, bool global, std::span<const uint8_t> only) {
@@ -28,21 +18,16 @@ void members(const Picks &pk, base::Ymd d, rule::Members &m, bool global, std::s
   if (w.empty())
     return;
   const Strip &s = *pk.strip;
-  const BasketTable &bt = basket_table();
-  const data::asset::ConceptTable &ct = data::asset::concepts();
   const size_t A = s.A(), q = w.row();
   thread_local std::vector<PoolMask> in;
   in.assign(A, 0);
   pk.pools(d, in);
   for (size_t a = 0; a < A; ++a) {
-    const uint32_t g = s.axis.global(a);
-    const Weigh::Cell wc = w.of(a);
-    bt.each(in[a], s.ind[q * A + a], ct.concepts_of(g), [&](size_t b) {
+    w.each(a, in[a], [&](size_t b, float x) {
       if (only.empty() || only[b])
-        if (const float x = wc(bt, b); x > 0.0f)
-          m.add(static_cast<uint32_t>(b), x);
+        m.add(static_cast<uint32_t>(b), x);
     });
-    m.next(global ? g : static_cast<uint32_t>(a), s.mcap[q * A + a]);
+    m.next(global ? s.axis.global(a) : static_cast<uint32_t>(a), s.mcap[q * A + a]);
   }
 }
 

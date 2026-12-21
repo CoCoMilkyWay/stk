@@ -23,11 +23,12 @@ namespace kit {
 
 inline constexpr ImGuiTableFlags kSheetFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH;
 
-// 表头一格: name 以 ## 起 = 不显 (## 之后 = 身份); tip 空 = 不悬停; bg 0 = 不铺
+// 表头一格: name 以 ## 起 = 不显 (## 之后 = 身份); tip 空 = 不悬停; bg 0 = 不铺; right = 列名右对齐 (数值列: 与格里右对齐的读数同一右缘, 排序箭头在其右)
 struct Head {
   const char *name;
   const char *tip = "";
   ImU32 bg = 0;
+  bool right = false;
 };
 inline void head_cell(const Head &h) {
   ImGuiTable *t = ImGui::GetCurrentTable();
@@ -44,8 +45,9 @@ inline void head_cell(const Head &h) {
   const ImVec2 size = ImGui::CalcTextSize(h.name, end);
   col.ContentMaxXHeadersIdeal = at.x + std::ceil(size.x) + arrow;
   const float r = std::max(ImGui::TableGetCellBgRect(t, t->CurrentColumn).Max.x - arrow, at.x);
+  const ImVec2 p(h.right ? std::max(at.x, col.WorkMaxX - arrow - size.x) : at.x, at.y);
   ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
-  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2(r, at.y + size.y), r, h.name, end, &size);
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), p, ImVec2(r, at.y + size.y), r, h.name, end, &size);
   ImGui::PopStyleColor();
   if (hovered)
     tip("%s", h.tip);

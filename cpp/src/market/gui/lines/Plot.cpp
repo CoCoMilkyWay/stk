@@ -28,6 +28,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace market::gui {
@@ -93,30 +94,63 @@ ImVec2 lg_origin() {
   const ImVec2 p = ImPlot::GetPlotPos();
   return ImVec2(p.x + kBarPad, p.y + 2.f * kBarPad + ImGui::GetTextLineHeight());
 }
-// 档 s (kSpanDefs) 的区间起点 (dates 非空): 推到的那日之后的首个交易日 (起点前收 = 那日及之前的末个交易日); 日轴不够长 → 0, 至多末日
-int span_d0(const std::vector<base::Ymd> &dates, const SpanDef &s) {
+// d 往前推 m 个月 (落到不存在的日 → 该月末日)
+base::Ymd months_before(base::Ymd d, int m) {
   namespace ch = std::chrono;
-  ch::year_month_day y{base::to_days(base::add_days(dates.back(), -s.days))};
-  y -= ch::months{s.months};
+  ch::year_month_day y{base::to_days(d)};
+  y -= ch::months{m};
   if (!y.ok())
     y = y.year() / y.month() / ch::last;
-  const base::Ymd from = base::from_days(ch::sys_days{y});
+  return base::from_days(ch::sys_days{y});
+}
+// 档 s (kSpanDefs) 的区间起点 (dates 非空): 推到的那日之后的首个交易日 (起点前收 = 那日及之前的末个交易日); 日轴不够长 → 0, 至多末日
+int span_d0(const std::vector<base::Ymd> &dates, const SpanDef &s) {
+  const base::Ymd from = months_before(base::add_days(dates.back(), -s.days), s.months);
   return static_cast<int>(std::min(base::upper(dates, from), dates.size() - 1));
 }
-// 档位条: 当前区间正是某档 → 该钮按下; 点 = 视野换成该档
+// 区间 [d0, d1) 的日历长度 = 整月 months + 余日 days (起点前收 → 末日; span_d0 的逆): 起点前收可落在 [前一交易日, 首日前一天] 任一天
+//   (首日无前一交易日 → 往前至多一周), 取最整的一天 (余日 0 → 余日整周 → 余日最少)
+struct SpanLen {
+  int months = 0, days = 0;
+};
+SpanLen span_len(const std::vector<base::Ymd> &dates, int d0, int d1) {
+  assert(0 <= d0 && d0 < d1 && d1 <= static_cast<int>(dates.size()));
+  const base::Ymd end = dates[static_cast<size_t>(d1 - 1)], last = base::add_days(dates[static_cast<size_t>(d0)], -1);
+  const base::Ymd first = d0 > 0 ? dates[static_cast<size_t>(d0 - 1)] : base::add_days(last, -6);
+  const auto rank = [](const SpanLen &l) { return std::tuple(l.days != 0, l.days % 7 != 0, l.days); };
+  std::optional<SpanLen> best;
+  for (base::Ymd x = first; x <= last; x = base::add_days(x, 1)) {
+    int m = std::max(0, base::months_full(x, end) + 1);
+    while (m > 0 && months_before(end, m) < x)
+      --m;
+    const SpanLen l{m, static_cast<int>((base::to_days(months_before(end, m)) - base::to_days(x)).count())};
+    if (!best || rank(l) < rank(*best))
+      best = l;
+  }
+  return *best;
+}
+// 档位条 (10 年 / 年 / 月 / 周, 大 → 小): 各钮写当前区间按档分解的份数 (余日写在条后; 份数 0 的钮淡), 区间正是某档的一份 → 该钮按下; 点 = 视野换成该档的一份
 void span_bar(LinesRange &rg, const std::vector<base::Ymd> &dates) {
   const int D = static_cast<int>(dates.size());
+  const SpanLen len = D > 0 && rg.bar.d0 < rg.bar.d1 ? span_len(dates, rg.bar.d0, rg.bar.d1) : SpanLen{};
+  const int n[kSpanIds] = {len.days / 7, len.months % 12, len.months % 120 / 12, len.months / 120}; // [SpanId] 份数
   ImGui::BeginDisabled(D == 0);
-  for (const SpanDef &s : kSpanDefs) {
-    if (&s != kSpanDefs)
+  for (int i = kSpanIds - 1; i >= 0; --i) {
+    const SpanDef &s = kSpanDefs[i];
+    if (i != kSpanIds - 1)
       ImGui::SameLine(0, 2);
     const int d0 = D > 0 ? span_d0(dates, s) : 0;
-    if (kit::toggle_btn(s.name, D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D))
+    const std::string label = (n[i] ? base::strf("%d%s", n[i], s.unit) : std::string(s.unit)) + "###span" + std::to_string(i);
+    if (kit::toggle_btn(label.c_str(), D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D, n[i] == 0))
       rg.uncover(d0, D, lines_edge);
     if (D > 0 && ImGui::IsItemHovered())
-      kit::tip("%s ~ %s", base::dash(dates[d0]).c_str(), base::dash(dates.back()).c_str());
+      kit::tip("点 = %s: %s ~ %s", s.name, base::dash(dates[d0]).c_str(), base::dash(dates.back()).c_str());
   }
   ImGui::EndDisabled();
+  if (len.days % 7) {
+    ImGui::SameLine(0, 4);
+    ImGui::TextDisabled("%d日", len.days % 7);
+  }
 }
 
 // n 点线 (pt(i) = 第 i 点, x 升序) 视野内末点; 无 (或不可算) → false
@@ -318,7 +352,8 @@ bool now_cross(const PlotFrame &pf, const std::vector<base::Ymd> &dates, kit::No
 }
 
 // ---- NAV 主图例 (legend): 行 = 选中行 (名 = 线色), 列 = 净 | 夏普 | 毛 | 夏普 | 年换手 (因子 / 策略行的两条 = 有冲击 / 无冲击;
-//      年化 / 夏普按线随区间, 年换手按行); 线格 = 开关 + 区间年化; 悬停一行 = 联动 (ui.hover), 名格另出行的悬停提示; 返回矩阵框 ----
+//      年化 / 夏普按线随区间, 年换手按行); 线格 = 开关 + 区间年化; 默认折起只留年换手 (ui.nav_lg_open; 点行头仍切整行), 展开才列净 / 毛与夏普;
+//      悬停一行 = 联动 (ui.hover), 名格另出行的悬停提示; 返回矩阵框 ----
 struct NavRow {
   const LinesRow *row;
   const LinesSlice *s[kPairLines];
@@ -326,7 +361,7 @@ struct NavRow {
   std::string lb[kPairLines]; // 各线 item label (须有可显示的名, 同 val_item; ###线 ID 定 ID)
 };
 ImRect nav_legend(TabLinesState &ui, const std::vector<NavRow> &rows) {
-  static constexpr kit::LgCol kCols[] = {{kPairDefs[kTrade].name, kTrade}, {"夏普"}, {kPairDefs[kIdeal].name, kIdeal}, {"夏普"}, {"年换手"}};
+  static constexpr kit::LgCol kCols[] = {{kPairDefs[kTrade].name, kTrade, true}, {"夏普", -1, true}, {kPairDefs[kIdeal].name, kIdeal, true}, {"夏普", -1, true}, {"年换手"}};
   std::vector<kit::LgRow> lr;
   std::vector<kit::LgCell> cells;
   for (const NavRow &r : rows) {
@@ -340,9 +375,12 @@ ImRect nav_legend(TabLinesState &ui, const std::vector<NavRow> &rows) {
   const kit::LgHover h = kit::legend("##nav_lg", lg_origin(), kCols, lr, cells, [&](int i, int l) {
     ImPlotItem *it = ImPlot::GetItem(rows[static_cast<size_t>(i)].lb[l].c_str()); // 本帧刚 Plot 过, 必在池里
     assert(it);
-    return it;
-  });
-  if (h.on && h.r < 0)
+    return it; }, &ui.nav_lg_open);
+  if (h.fold && ui.nav_lg_open)
+    kit::tip("折起: 只留年换手");
+  else if (h.fold)
+    kit::tip("展开: 各线区间年化 (%s / %s) 与夏普", kPairDefs[kTrade].name, kPairDefs[kIdeal].name);
+  else if (h.on && h.r < 0)
     kit::tip("%s线 区间年化", kPairDefs[h.t].name);
   else if (h.on && h.t < 0)
     row_tip(*rows[static_cast<size_t>(h.r)].row);
@@ -365,14 +403,12 @@ size_t slice_asof(const LinesSlice &s, double x) {
   const size_t e = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t i) { return s.x(i) <= x + 1e-9; }) - r.begin());
   return e == 0 ? s.size() : e - 1;
 }
-// 十字光标 (同日内栏): 竖线吸附到分钟 (A 股钟 = 最近的槽, 24h = 最近的墙钟分), 横线随鼠标;
+// 十字光标 (同日内栏): 竖线在 x (cross_x 吸附到分钟), 横线随鼠标;
 //   提示 = 时刻 + 光标处区间涨跌 + 显示的各线该处 (及之前) 末点的区间涨跌 (高 → 低); 账户线 (首条) 另列区间盈亏 + 读数 (equity_tip);
 //   dot = 鼠标近的成交点 (另列该档成交; nullptr = 无)
-void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *ck, const std::vector<NavLine> &on, const std::optional<std::string> &hot, const TradeDot *dot) {
+void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *ck, double x, const std::vector<NavLine> &on, const std::optional<std::string> &hot, const TradeDot *dot) {
   const std::vector<base::Ymd> &dates = d.dates();
-  assert(!dates.empty());
   const ImPlotPoint m = ImPlot::GetPlotMousePos();
-  const double x = ck ? ck->axis(std::round(ck->wall(m.x))) : std::clamp(std::round(m.x), 0.0, slot_x(dates.size() - 1, kLastSlot));
   ImPlot::SetNextLineStyle(kCrossLine, 1.0f);
   ImPlot::PlotInfLines("##nav_cx", &x, 1, ImPlotItemFlags_NoFit | ImPlotItemFlags_NoLegend);
   ImPlot::SetNextLineStyle(kCrossLine, 1.0f);
@@ -439,7 +475,7 @@ bool minute_ready(const quote::Frame &f, const LinesRow &r) { return !r.ref.ok()
 // ---- NAV 主图: 画选中行 (pick: 画层序, 见 picks; 策略在最上层) 的两条线 + 图例矩阵 (最上层, nav_legend);
 //      日内形未到的行 (minute_ready) 整行不画、不进图例, 到了一次画成分钟线;
 //      行刚选中 → ui.reveal 强制回默认显隐一次 (理想列显, 可成交列隐);
-//      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (鼠标在图例矩阵上不算), hot 行显示的线白粗线画在最上;
+//      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (鼠标在图例矩阵上不算), hot 行显示的线原宽白线画在最上, 图上悬停时其十字竖线处的读数点另标白圆点;
 //      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠);
 //      十字光标 (nav_cross, 同日内栏; 鼠标在图例矩阵上不算): 各线读数 (hot 行底色亮) + 账户线的区间盈亏 / 前复权净资产 / 回撤 + 鼠标近的成交点 ----
 void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, PlotFrame &pf, const quote::Trades *trades) {
@@ -478,11 +514,16 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
   if (k >= 0)
     ui.hover.plot = on[static_cast<size_t>(k)].row->id;
   const std::optional<std::string> &hot = ui.hover.hot();
+  const bool cross = hover && !on.empty();
+  const double cx = cross ? cross_x(ImPlot::GetPlotMousePos().x, d.dates().size(), pf.ck) : 0.0; // 十字竖线
+  std::vector<ImPlotPoint> hot_pts;                                                              // hot 行显示的线在十字竖线处的读数点
   for (size_t j = 0; j < on.size(); ++j)
     if (on[j].row->id == hot) {
       char id[24];
       std::snprintf(id, sizeof(id), "##pf_hot%zu", j);
-      plot_slice(pf, id, *on[j].s, kit::kHotCol, kit::kHotW, ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit, on[j].row->ref);
+      plot_slice(pf, id, *on[j].s, kit::kHotCol, row_width(*on[j].row), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit, on[j].row->ref);
+      if (const size_t i = cross ? slice_asof(*on[j].s, cx) : on[j].s->size(); i < on[j].s->size())
+        hot_pts.push_back(slice_pt(*on[j].s, i));
     }
   std::vector<TradeDot> dots;
   const TradeDot *dot = nullptr; // 鼠标近的成交点
@@ -490,8 +531,10 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
     dots = trade_dots(*trades, d.dates(), a->s->size(), [&](size_t i) { return slice_pt(*a->s, i); });
     dot = plot_trade_dots(dots, true);
   }
-  if (hover && !on.empty())
-    nav_cross(d, v, pf.ck, on, hot, dot);
+  for (const ImPlotPoint &p : hot_pts)
+    kit::hot_dot(p);
+  if (cross)
+    nav_cross(d, v, pf.ck, cx, on, hot, dot);
   box = nav_legend(ui, rows);
 }
 
