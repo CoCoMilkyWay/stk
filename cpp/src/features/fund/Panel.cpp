@@ -23,6 +23,8 @@ namespace features::fund {
 
 namespace {
 
+namespace pq = base::parquet;
+
 // 行 D (= D+1 盘前态) 要各表本地齐到的数据日: 静态档案 / CUTOFF=-1 网格 = D (盘后); CUTOFF=0 网格 = D+1 (盘前可知; live = 放宽到 D);
 //   事件 = D+1 前一日历日 (Floor 到交易日, 停市日可见的事件落 D+1 之前的行). dense 见 fund::covered
 Ymd end_of(const data::fund::Catalog &cat, std::span<const Ymd> cal, bool live) {

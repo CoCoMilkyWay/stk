@@ -33,7 +33,6 @@ namespace features::fund {
 
 namespace detail {
 
-namespace pq = base::parquet;
 using base::month_of;
 using base::year_of;
 using base::Ymd;

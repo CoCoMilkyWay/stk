@@ -8,6 +8,8 @@
 
 namespace features::fund::detail {
 
+namespace pq = base::parquet;
+
 // ============================================================================
 // vd 日 → D 轴 row (网格 / 事件同一入口)
 //   Exact: 须是交易日 (网格);  Floor: 落到 ≤ 它的最近交易日 (事件)
