@@ -7,12 +7,12 @@
 //   输入 Inputs 两组同形 (行情 / 两融条款: 原料 → 派生) + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
 //     改一样即整份换
 //   资金 Fund: 策略 = 组合 (output/alpha/portfolios, Board 加 / 移), 因子 = 其条目 (进 / 出线 = 条目的缓冲本 m / n, Portfolio 页加入时定), 池 = 条目所在的池;
-//     份额落 ui.json, 理论持股 / 上次调仓 / 锁仓落 output/live/attrib.json (归属口径见 live/Attrib.hpp): 新快照齐了即对账
+//     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/Attrib.hpp) 每帧按快照现价重算池占比; 策略份额落 ui.json,
+//     池的账 / 理论持股 / 上次调仓 / 锁仓落 output/live/attrib.json: 新快照齐了即对账 (卖出价 = 当日成交均价 › 快照现价 › 行情现价, 都没有即不对)
 //     (不齐即不对、不调仓; 一次要清掉多只的全部归属即停下等页面确认, 其间不调仓; 锁仓里已不在持仓的随之清掉);
-//     自动归属 / 解除归属由页面点 (按选中的范围; 只此一种算法, 没有逐只的手动处理),
-//     执行调仓按成交回写; 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上)
-//   锁仓 (页面每行的小锁): 整只退出归属、调仓不动; 锁时其各因子理论持股的市值从所在策略的份额里扣 (策略份额 −= 市值 / (总资产 × 池份额));
-//     解锁即回未分配 (随后按规矩认领或留着), 份额不自动加回
+//     自动归属 / 解除归属由页面点 (按选中的范围; 只此一种算法, 没有逐只的手动处理), 池现金与池外现金页面上划拨,
+//     执行调仓按成交回写 (各池跟上本池理论: 持有 / 现金随成交变); 组合文件随打分的每份发布重读 (Portfolio 页改了即跟上); 池不再有策略即其账作废 (回池外)
+//   锁仓 (页面每行的小锁): 整只退出归属、调仓不动 (出各池的持有与理论持股, 池资金随之少了这份市值); 解锁即回池外未分配 (在某池成分里即随对账进池)
 //   实盘因子: 有策略 (ui.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(因子), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
 //     按 (打分, 资金) 变了才重算 (base::Stage; alpha::engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
@@ -42,6 +42,7 @@
 #include "base/Format.hpp"
 #include "base/Stage.hpp"
 #include "factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
+#include "live/Attrib.hpp"      // PoolOf (池的账)
 #include "live/Board.hpp"
 #include "live/Broker.hpp"
 #include "live/Clients.hpp"
@@ -125,7 +126,7 @@ struct Task : Job {
   std::deque<LogLine> log;
 };
 
-// 资金: 池 › 策略 (= 组合) › 因子 (= 组合的条目) 的份额与理论持股 (见文件头); 份额: 池占总资产 / 策略占池, 因子在策略内等权 (不可配) / 因子占策略
+// 资金: 池 › 策略 (= 组合) › 因子 (= 组合的条目) 的账与理论持股 (见文件头); 池资金 = 池的账 (派生), 份额: 策略占池 (人定), 因子在策略内等权 (不可配)
 //   池序 = 其策略首次出现处, 策略序 = 加入序; 摊平 (左池 › 上策略 › 上因子) 即优先级
 struct Fund {
   // 池内秩 r (r16; kRankNone = 无分) 落在因子的哪: 进线内 (未持有可新进) / 缓冲带 (持有可留) / 出线外 (持有即清)
@@ -154,7 +155,9 @@ struct Fund {
   };
   struct Pool {
     std::string name;
-    double e = 0;
+    live::rebal::Bal held; // 持有 (黏性, ⊇ 本池各因子理论持股; live/Attrib.hpp)
+    double cash = 0;       // 池现金 (默认黏性, 可与池外现金互划)
+    double e = 0;          // 池资金占总资产 = (Σ 持有 × 快照现价 + 现金) / 总资产 (派生, 随快照重算, 不落盘)
     std::vector<Strat> strats;
     double idle() const { // 没分给策略的份额 (占池; 分超了 < 0)
       double x = 1;
@@ -164,7 +167,7 @@ struct Fund {
     }
   };
   std::vector<Pool> pools;
-  double idle() const { // 没分给池的份额 (占总资产; 分超了 < 0)
+  double idle() const { // 池外 (池外未分配 + 锁仓 + 池外现金) 占总资产
     double x = 1;
     for (const Pool &p : pools)
       x -= p.e;
@@ -192,17 +195,21 @@ void each(F &f, Fn &&fn) {
       for (auto &a : s.facs)
         fn(p, s, a);
 }
-// 摊平的各因子的理论持股 (同序; live/Attrib.hpp 的 theo): 只读 ⇄ 可改
-inline std::vector<const live::rebal::Bal *> theos(const Fund &f) {
-  std::vector<const live::rebal::Bal *> o;
-  each(f, [&](const Fund::Pool &, const Fund::Strat &, const Fund::Factor &a) { o.push_back(&a.theo); });
+// 各池的账 (池序, 池内因子摊平序; live/Attrib.hpp PoolOf): 只读 ⇄ 可改
+template <class F, class P>
+  requires std::same_as<std::remove_const_t<F>, Fund>
+std::vector<P> books_of(F &f) {
+  std::vector<P> o;
+  for (auto &p : f.pools) {
+    P &b = o.emplace_back(P{&p.name, &p.held, &p.cash, {}});
+    for (auto &s : p.strats)
+      for (auto &a : s.facs)
+        b.theo.push_back(&a.theo);
+  }
   return o;
 }
-inline std::vector<live::rebal::Bal *> theos(Fund &f) {
-  std::vector<live::rebal::Bal *> o;
-  each(f, [&](Fund::Pool &, Fund::Strat &, Fund::Factor &a) { o.push_back(&a.theo); });
-  return o;
-}
+inline std::vector<live::attrib::PoolRef> books(const Fund &f) { return books_of<const Fund, live::attrib::PoolRef>(f); }
+inline std::vector<live::attrib::PoolMut> books(Fund &f) { return books_of<Fund, live::attrib::PoolMut>(f); }
 
 // Board 选中的对象 = 本次范围; id = 池名 / 组合名 / 因子键 / 代码 / 归宿池名 (空 = 池外) / 空 (锁仓)
 //   范围两用只差两格: 调仓 Rebal (一只 = 全部因子、只动这只; 一份未分配 = 无) ⇄ 归属 Attrib (一只 = 无; 一份池内未分配 = 本池的);
@@ -252,7 +259,7 @@ struct Inputs {
   } list;
   std::shared_ptr<const Fund> fund;
   // 因子键 → 此刻的缓冲本 (alpha::engine::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
-  //   + 池名 → 成分 (池的 Bar 库轴; 打分没到的不在): 未分配的归宿 = 先含它的池, 都不含 = 池外
+  //   + 池名 → 成分 (池的 Bar 库轴; 打分没到的不在): 池外未分配对账时进先含它的池 (黏性)
   struct Book {
     std::vector<std::string> members;
     int cap = 0;
@@ -287,7 +294,7 @@ struct PlanView {
   bool ready() const { return plan.has_value(); }
 };
 
-// ui.json (人定, disk/Json.hpp; 成员清单在 LiveHub.cpp): 隐私 · 单票上限 · 池份额 {池名: e} · 策略 (加入序) [{名, e}]
+// ui.json (人定, disk/Json.hpp; 成员清单在 LiveHub.cpp): 隐私 · 单票上限 · 策略 (加入序) [{名, 占池份额 e}]
 struct UiFile {
   struct Strat {
     std::string name;
@@ -296,7 +303,6 @@ struct UiFile {
   };
   bool priv = false;
   double cap = 0.0;
-  std::map<std::string, double> pools;
   std::vector<Strat> strats;
   bool operator==(const UiFile &) const = default;
 };
@@ -353,16 +359,16 @@ public:
 
   // 资金 (见 Fund; 改了即落盘)
   const Fund &fund() const { return *in_->fund; }
-  void set_share(const Focus &f, double v);        // 池 / 策略 (f 的 Pool / Strat) 的份额; 因子等权, 不可配
-  void add_strat(const std::string &name);         // 加组合 name 为策略
-  void drop_strat(const std::string &name);        // 移除策略: 其因子的理论持股转回未分配
-  void set_lock(const std::string &code, bool on); // 锁 / 解锁持仓 code (见文件头)
+  void set_share(const std::string &strat, double v); // 策略占池的份额; 因子等权, 不可配
+  void set_cash(const std::string &pool, double v);   // 池现金划到 v 元 (差额与池外现金互划)
+  void add_strat(const std::string &name);            // 加组合 name 为策略
+  void drop_strat(const std::string &name);           // 移除策略: 其因子的理论持股转回本池未分配 (池不再有策略即其账作废)
+  void set_lock(const std::string &code, bool on);    // 锁 / 解锁持仓 code (见文件头)
   // 归属 (只此一种算法, 没有逐只的手动处理; 范围 = in_scope(f, Focus::Use::Attrib, ·)): 自动归属 = 范围内各因子按优先级认领本池的未分配 (live::attrib::claim);
   //   解除归属 = 范围内各因子的理论持股全部转回未分配. 须对上了账 (快照齐、无待确认的清掉) 且没事务在跑
   bool can_attribute() const;
   void attribute(const Focus &f);
   void release(const Focus &f);
-  const std::string &home(const std::string &code) const; // 未分配的归宿池名 (空 = 池外)
   // 对账的两道闸 (见文件头): 末份快照不齐的原因 (空 = 齐) / 待确认的清掉 (全部归属要被清掉的各只; 空 = 无) → 清掉或不清
   const std::string &doubt() const { return doubt_; }
   const std::vector<std::string> &wipe() const { return wipe_; }

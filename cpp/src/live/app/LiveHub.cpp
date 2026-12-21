@@ -107,16 +107,24 @@ std::vector<std::string> strat_names(const Fund &f) {
   return out;
 }
 
-// 资金里沿用的: 份额 (池名 / 组合名) + 理论持股 / 上次调仓 (因子键)
+// 池的账 (落盘的两样; 池占比派生不落)
+struct PoolBook {
+  live::rebal::Bal held;
+  double cash = 0;
+};
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PoolBook, held, cash)
+
+// 资金里沿用的: 池的账 (池名) / 份额 (组合名) + 理论持股 / 上次调仓 (因子键)
 struct Saved {
-  std::map<std::string, double> pool, strat;
+  std::map<std::string, PoolBook> pool;
+  std::map<std::string, double> strat;
   std::map<std::string, live::rebal::Bal> theo;
   std::map<std::string, std::string> last;
 };
 Saved saved_of(const Fund &f) {
   Saved s;
   for (const Fund::Pool &p : f.pools) {
-    s.pool[p.name] = p.e;
+    s.pool[p.name] = {p.held, p.cash};
     for (const Fund::Strat &st : p.strats) {
       s.strat[st.name] = st.e;
       for (const Fund::Factor &x : st.facs) {
@@ -132,7 +140,7 @@ V saved_at(const M &m, const std::string &k, V dflt) {
   const auto i = m.find(k);
   return i == m.end() ? dflt : i->second;
 }
-// 按策略序读组合文件成资金: 池 = 条目所在的池 (空组合 = 空名), 序 = 首次出现; 份额 / 理论持股 / 上次调仓按名 / 键取 s, 没有的份额 0
+// 按策略序读组合文件成资金: 池 = 条目所在的池 (空组合 = 空名), 序 = 首次出现; 池的账 / 份额 / 理论持股 / 上次调仓按名 / 键取 s, 没有的为空 / 0
 Fund build(const std::vector<std::string> &order, const Saved &s) {
   Fund f;
   for (const std::string &name : order) {
@@ -144,39 +152,58 @@ Fund build(const std::vector<std::string> &order, const Saved &s) {
     }
     const std::string pool = es.empty() ? std::string{} : es.front().pool;
     auto p = std::ranges::find(f.pools, pool, &Fund::Pool::name);
-    if (p == f.pools.end())
-      p = f.pools.insert(f.pools.end(), Fund::Pool{.name = pool, .e = saved_at(s.pool, pool, 0.0)});
+    if (p == f.pools.end()) {
+      const PoolBook b = saved_at(s.pool, pool, PoolBook{});
+      p = f.pools.insert(f.pools.end(), Fund::Pool{.name = pool, .held = b.held, .cash = b.cash});
+    }
     p->strats.push_back(std::move(st));
   }
   return f;
 }
 
-// attrib.json (程序记, disk/Json.hpp): 理论持股 / 上次调仓 {因子键: …} (空的因子不记) · 锁仓
+// attrib.json (程序记, disk/Json.hpp): 池的账 {池名: …} · 理论持股 / 上次调仓 {因子键: …} (空的不记) · 锁仓
 struct AttribFile {
   struct Factor {
     live::rebal::Bal theo;
     std::string last;
   };
+  std::map<std::string, PoolBook> pools;
   std::map<std::string, Factor> facs;
   std::set<std::string> lock;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile::Factor, theo, last)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile, facs, lock)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile, pools, facs, lock)
 void save_attrib(const Fund &f, const std::set<std::string> &lock) {
   AttribFile o{.lock = lock};
+  for (const Fund::Pool &p : f.pools)
+    if (!p.held.empty() || p.cash != 0)
+      o.pools[p.name] = {p.held, p.cash};
   for (const FactorAt &a : flat(f))
     if (!a.factor->theo.empty() || !a.factor->last.empty())
       o.facs[a.factor->key] = {a.factor->theo, a.factor->last};
   disk::write_json(disk::LiveAttribFile, {}, o);
 }
 
-// 未分配 code 的归宿: 资金里先含它的池 (按池序), 都不含 = 池外 (空)
-const std::string &home_of(const Inputs &in, const std::string &code) {
-  static const std::string kOut;
-  for (const Fund::Pool &p : in.fund->pools)
-    if (const std::set<std::string> *m = in.pool(p.name); m && m->contains(code))
-      return p.name;
-  return kOut;
+// 池外未分配 code 对账时进的池: 资金里先含它的池 (按池序, 池的成分); 都不含 = kNoPool
+size_t home_of(const Inputs &in, const std::string &code) {
+  for (size_t k = 0; k < in.fund->pools.size(); ++k)
+    if (const std::set<std::string> *m = in.pool(in.fund->pools[k].name); m && m->contains(code))
+      return k;
+  return live::attrib::kNoPool;
+}
+
+// 各池占总资产 (池序; Fund::Pool::e) 按快照 s 的现价: (Σ 持有 × 现价 + 现金) / 总资产
+std::vector<double> shares_of(const Fund &f, const live::Snapshot &s) {
+  const double assets = live::rebal::now_of(s).assets;
+  std::vector<double> o;
+  for (const Fund::Pool &p : f.pools) {
+    double v = p.cash;
+    for (const auto &[c, n] : p.held)
+      if (const live::Position *h = s.positions.find(c))
+        v += static_cast<double>(n) * h->price;
+    o.push_back(assets > 0 ? v / assets : 0);
+  }
+  return o;
 }
 
 // 打分 s 里摊平的因子 a 那一腿: 整组合可实时、腿实时 (有根) 且对得上条目 → s; 否则空
@@ -229,9 +256,10 @@ std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
       add(f);
   }
   const auto add_code = [&](const std::string &c) { add({c, local_name(*in.terms.local, c, c), rule::exch_of(c)}); };
-  for (const FactorAt &a : flat(*in.fund)) {
-    for (const auto &[c, n] : a.factor->theo)
+  for (const Fund::Pool &p : in.fund->pools) // 池持有 ⊇ 本池各因子的理论持股
+    for (const auto &[c, n] : p.held)
       add_code(c);
+  for (const FactorAt &a : flat(*in.fund)) {
     if (const Inputs::Book *b = in.book(a.factor->key))
       for (const std::string &c : b->members)
         add_code(c);
@@ -239,6 +267,18 @@ std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
   for (const live::Sec &s : in.list.buy)
     add(s);
   return v;
+}
+
+// code 的成交价 (池的账用): 快照 s 里当日 side 方向的成交均价 › s 的持仓现价 › 行情现价; 都没有 → 空
+std::optional<double> trade_px(const live::Snapshot &s, const Inputs &in, const std::string &code, int side) {
+  if (const live::Traded *f = s.fills.by_code.find(code); f && f->qty[side] > 0)
+    return f->amount[side] / static_cast<double>(f->qty[side]);
+  if (const live::Position *h = s.positions.find(code); h && h->price > 0)
+    return h->price;
+  if (in.price.quotes)
+    if (const auto i = in.price.quotes->find(code); i != in.price.quotes->end() && i->second.price > 0)
+      return i->second.price;
+  return std::nullopt;
 }
 
 // 账户里各只 (live::held) 在 q 里的现价; 缺一只 → 空
@@ -462,7 +502,8 @@ Done plan_now(Core &c, data::api::sina::Client &cl, const live::Snapshot &snap, 
   return {std::move(t), *p};
 }
 
-// 按成交回写 (live/Attrib.hpp): 动的各只 bal0 → bal1 的变动分给范围内的因子 (按键找; 其间资金改了结构, 找不到的不计); 不限代码即记上次调仓; 随即落盘
+// 按成交回写 (live/Attrib.hpp): 动的各只 bal0 → bal1 的变动分给范围内的因子 (按键找; 其间资金改了结构, 找不到的不计), 各池随后跟上本池理论
+//   (成交价见 trade_px; 取不到 → Fail, 由调用方收进结局); 不限代码即记上次调仓; 随即落盘
 void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Snapshot &s1) {
   const auto bal = [](const live::Snapshot &s, const std::string &code) {
     const live::Position *h = s.positions.find(code);
@@ -482,8 +523,23 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
         if (!d.t.codes)
           i->second->last = stamp;
       }
-    for (const auto &[code, w] : d.p.want)
-      live::attrib::write_back(theo, tgt, code, bal(s1, code) - bal(s0, code));
+    std::vector<live::rebal::Bal> was;
+    for (const live::attrib::PoolRef &p : books(std::as_const(*f)))
+      was.push_back(live::attrib::theo_of(p));
+    live::rebal::Prices px;
+    std::map<std::string, int> traded;
+    for (const auto &[code, w] : d.p.want) {
+      const int64_t e = bal(s1, code) - bal(s0, code);
+      live::attrib::write_back(theo, tgt, code, e);
+      traded[code] = e > 0 ? live::kBuy : e < 0 ? live::kSell
+                                                : 0;
+      const std::optional<double> p = trade_px(s1, x, code, e >= 0 ? live::kBuy : live::kSell);
+      live::need(p.has_value(), "%s 取不到成交价, 池的账没回写", code.c_str());
+      px[code] = *p;
+    }
+    const std::vector<live::attrib::PoolMut> bs = books(*f);
+    for (size_t k = 0; k < bs.size(); ++k)
+      live::attrib::follow(bs[k], was[k], px, traded, x.cfg.fee);
     x.fund = f;
     save_attrib(*f, x.cfg.lock);
   });
@@ -646,7 +702,7 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
 } // namespace
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile::Strat, name, e)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap, pools, strats)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap, strats)
 
 const PullSpec &spec(Pull p) { return def(p); }
 
@@ -699,7 +755,7 @@ std::vector<FactorAt> flat(const Fund &f) {
   return out;
 }
 
-// ui.json (UiFile) + attrib.json (AttribFile) 读回: 份额 / 理论持股 / 上次调仓按名 / 键沿用
+// ui.json (UiFile) + attrib.json (AttribFile) 读回: 份额 / 池的账 / 理论持股 / 上次调仓按名 / 键沿用
 LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   auto in = std::make_shared<Inputs>();
   if (live::terms::Cache x = live::terms::load(); x.pulled)
@@ -713,7 +769,6 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
     ui_saved_ = u;
     priv_ = u.priv;
     in->cfg.cap = u.cap;
-    saved.pool = u.pools;
     for (const UiFile::Strat &s : u.strats) {
       strats_.push_back(s.name);
       saved.strat[s.name] = s.e;
@@ -721,6 +776,7 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
   }
   if (disk::exists(disk::LiveAttribFile)) {
     AttribFile a = disk::read_json<AttribFile>(disk::LiveAttribFile);
+    saved.pool = std::move(a.pools);
     for (auto &[k, v] : a.facs) {
       saved.theo[k] = std::move(v.theo);
       saved.last[k] = std::move(v.last);
@@ -740,7 +796,7 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
 void LiveHub::save_ui() const {
   const std::shared_ptr<const Inputs> in = inputs(*c_);
   const Saved s = saved_of(*in->fund);
-  UiFile u{.priv = priv_, .cap = in->cfg.cap, .pools = s.pool};
+  UiFile u{.priv = priv_, .cap = in->cfg.cap};
   for (const std::string &name : strats_)
     u.strats.push_back({name, s.strat.at(name)});
   disk::save_json(disk::LiveUiFile, u, ui_saved_);
@@ -756,15 +812,25 @@ void LiveHub::edit_fund(const std::function<void(Fund &)> &f) {
   });
 }
 
-// 一次要清掉 kWipe 只以上的全部归属 (且没确认过) 即只记下待确认, 一样不动; 否则对上, 锁仓里已不在持仓的一并清掉
+// 让出的各只先备卖出价 (trade_px; 缺一只即这次不对, 记进 doubt 等下一份快照); 一次要清掉 kWipe 只以上的全部归属 (且没确认过) 即只记下待确认, 一样不动;
+//   否则对上, 锁仓里已不在持仓的一并清掉
 void LiveHub::reconcile(const std::shared_ptr<const live::Snapshot> &s, bool force) {
   live::rebal::Bal bal;
   for (const live::Position &h : s->positions.list)
     if (h.balance > 0)
       bal[h.code] = h.balance;
+  live::rebal::Prices px;
+  for (const auto &[c, n] : live::attrib::sold(books(*in_->fund), bal)) {
+    const std::optional<double> p = trade_px(*s, *in_, c, live::kSell);
+    if (!p) {
+      doubt_ = strf("%s 要让出却取不到卖出价 (等行情, 下一份快照再对)", c.c_str());
+      return;
+    }
+    px[c] = *p;
+  }
   auto f = std::make_shared<Fund>(*in_->fund);
   std::vector<std::string> cleared;
-  const bool changed = live::attrib::reconcile(theos(*f), bal, &cleared);
+  const bool changed = live::attrib::reconcile(books(*f), bal, in_->cfg.lock, px, in_->cfg.fee, [&](const std::string &c) { return home_of(*in_, c); }, &cleared);
   if (!force && cleared.size() >= live::attrib::kWipe) {
     wipe_ = std::move(cleared);
     wipe_snap_ = s;
@@ -859,6 +925,17 @@ void LiveHub::update(const data::asset::Info &info) {
     doubt_ = live::attrib::whole(*snap_);
     if (doubt_.empty())
       reconcile(snap_, false);
+    in_ = inputs(*c_);
+  }
+  // 池占比随快照现价 / 池的账: 变了才换 (派生, 不落盘)
+  if (std::vector<double> es = shares_of(*in_->fund, *snap_); !std::ranges::equal(es, in_->fund->pools, {}, {}, &Fund::Pool::e)) {
+    edit(*c_, &Core::in, [&](Inputs &x) {
+      auto f = std::make_shared<Fund>(*x.fund);
+      for (size_t k = 0; k < es.size() && k < f->pools.size(); ++k)
+        f->pools[k].e = es[k];
+      x.fund = f;
+    });
+    in_ = inputs(*c_);
   }
   const base::Ymd d = base::today_ymd();
   for (const Pull p : kPulls) {
@@ -1059,19 +1136,24 @@ void LiveHub::set_focus(Focus f) {
   edit(*c_, &Core::in, [&](Inputs &x) { x.focus = std::move(f); });
 }
 
-void LiveHub::set_share(const Focus &f, double v) {
-  using K = Focus::Kind;
-  assert(v >= 0 && v <= 1 && (f.kind == K::Pool || f.kind == K::Strat));
+void LiveHub::set_share(const std::string &strat, double v) {
+  assert(v >= 0 && v <= 1);
   edit_fund([&](Fund &x) {
-    for (Fund::Pool &p : x.pools) {
-      if (f.kind == K::Pool && p.name == f.id)
-        p.e = v;
+    for (Fund::Pool &p : x.pools)
       for (Fund::Strat &s : p.strats)
-        if (f.kind == K::Strat && s.name == f.id)
+        if (s.name == strat)
           s.e = v;
-    }
   });
   save_ui();
+}
+
+void LiveHub::set_cash(const std::string &pool, double v) {
+  assert(v >= 0);
+  edit_fund([&](Fund &x) {
+    const auto p = std::ranges::find(x.pools, pool, &Fund::Pool::name);
+    assert(p != x.pools.end());
+    p->cash = v;
+  });
 }
 
 void LiveHub::add_strat(const std::string &name) {
@@ -1086,20 +1168,17 @@ void LiveHub::drop_strat(const std::string &name) {
   rebuild();
 }
 
-// 范围内的因子 (见 in_scope) 逐池认领本池未分配 (归属的一帧 live::attrib::split 里归宿 = 本池的); 候选 = 缓冲带内的, 秩降序; 没打分的不认.
+// 范围内的因子 (见 in_scope) 逐池认领本池未分配 (归属的一帧 live::attrib::split 的本池那份); 候选 = 缓冲带内的, 秩降序; 没打分的不认.
 //   总资产 / 价按持仓表的现价 (认领只要槽位的股数, 不必此刻行情); 认领到了才改
 void LiveHub::attribute(const Focus &f) {
   assert(can_attribute());
   const Inputs &in = *in_;
   const std::vector<FactorAt> fs = flat(*in.fund);
-  const live::attrib::Split sp = live::attrib::split(*snap_, theos(*in.fund), in.cfg.lock);
+  const live::attrib::Split sp = live::attrib::split(*snap_, books(*in.fund), in.cfg.lock);
   const double assets = sp.account.assets;
   std::vector<std::pair<std::string, live::attrib::Claim>> got; // (因子键, 认领)
   for (const Fund::Pool &p : in.fund->pools) {
-    live::rebal::Bal free;
-    for (const auto &[c, n] : sp.free)
-      if (home_of(in, c) == p.name)
-        free[c] = n;
+    live::rebal::Bal free = sp.free_in(p.name);
     if (free.empty())
       continue;
     std::vector<live::attrib::Want> wants;
@@ -1155,21 +1234,13 @@ const LiveFactorService *LiveHub::factor_service() const { return factors_.get()
 bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy(); }
 
 void LiveHub::set_lock(const std::string &code, bool on) {
-  assert(snap_);
-  const double assets = live::rebal::now_of(*snap_).assets;
-  const live::Position *h = snap_->positions.find(code);
-  assert(h && assets > 0);
+  assert(snap_ && snap_->positions.find(code));
   edit(*c_, &Core::in, [&](Inputs &x) {
-    if (on) {
-      // 退出归属: 各因子的理论持股按市值从所在策略的份额里扣
+    if (on) { // 退出归属: 出各池的持有与理论持股 (池资金随之少了这份市值)
       auto f = std::make_shared<Fund>(*x.fund);
-      each(*f, [&](Fund::Pool &p, Fund::Strat &st, Fund::Factor &a) {
-        if (const auto i = a.theo.find(code); i != a.theo.end()) {
-          if (p.e > 0)
-            st.e = std::max(0.0, st.e - static_cast<double>(i->second) * h->price / (assets * p.e));
-          a.theo.erase(i);
-        }
-      });
+      for (Fund::Pool &p : f->pools)
+        p.held.erase(code);
+      each(*f, [&](Fund::Pool &, Fund::Strat &, Fund::Factor &a) { a.theo.erase(code); });
       x.fund = f;
       x.cfg.lock.insert(code);
     } else {
@@ -1177,10 +1248,7 @@ void LiveHub::set_lock(const std::string &code, bool on) {
     }
     save_attrib(*x.fund, x.cfg.lock);
   });
-  save_ui();
 }
-
-const std::string &LiveHub::home(const std::string &code) const { return home_of(*in_, code); }
 
 const alpha::engine::LiveScore *LiveHub::score(const FactorAt &a) const { return scored(a.k < factor_.val.size() ? factor_.val[a.k] : nullptr, a); }
 

@@ -196,8 +196,10 @@ nlohmann::json to_json(const Sheet &s) {
   return {{"assets", s.assets}, {"net", s.net}, {"debt", s.debt}, {"cash", s.cash}, {"mv", s.mv}, {"fin", s.fin}, {"X", opt(s.X)}, {"lev", s.lev}, {"maint", opt(s.maint)}};
 }
 
-// 持仓部分 S (见文件头「可用保证金」): px 须含 bal 与 debts 各只; 条款缺 → Fail
-double surplus(const Bal &bal, const Keyed<Debt> &debts, const Prices &price, const Terms &terms) {
+// 持仓部分 S (见文件头「可用保证金」) = 担保部分 pledge − Σ 负债金额 × 融资保证金比例; 校准只用差, 两项各自成差:
+//   pledge: Σ 折算率 × 非融资部分市值 + Σ g(融资部分市值 − 负债金额); px 须含 bal 与 debts 各只; 不在条款表 (已调出担保品) = 折算率 0
+//   margin_delta: 负债金额从 debts0 变到 debts1 的那部分 × 比例 (没变的抵消, 已调出标的表的只要负债没动就不必知比例); 变了却不在标的表 → Fail
+double pledge(const Bal &bal, const Keyed<Debt> &debts, const Prices &price, const Terms &terms) {
   std::set<std::string> codes;
   for (const auto &[c, n] : bal)
     codes.insert(c);
@@ -210,14 +212,22 @@ double surplus(const Bal &bal, const Keyed<Debt> &debts, const Prices &price, co
     const double n = static_cast<double>(b == bal.end() ? 0 : b->second);
     const double dq = static_cast<double>(d ? d->qty : 0), amount = d ? d->amount : 0;
     const Term *t = terms.find(code);
-    need(t != nullptr, "两融条款里没有 %s", code.c_str());
-    const double p = price.at(code), fin = std::min(dq, n);
+    const double rate = t ? t->rate : 0, p = price.at(code), fin = std::min(dq, n);
     const double x = fin * p - amount;
-    s += t->rate * (n - fin) * p + (x > 0 ? t->rate * x : x);
-    if (amount) {
-      need(t->ratio.has_value(), "%s 有融资负债却不在标的表", code.c_str());
-      s -= amount * *t->ratio;
-    }
+    s += rate * (n - fin) * p + (x > 0 ? rate * x : x);
+  }
+  return s;
+}
+double margin_delta(const Keyed<Debt> &debts1, const Keyed<Debt> &debts0, const Terms &terms) {
+  double s = 0;
+  for (const Debt &d : debts1.list) {
+    const Debt *d0 = debts0.find(d.code);
+    const double da = d.amount - (d0 ? d0->amount : 0);
+    if (da == 0)
+      continue;
+    const Term *t = terms.find(d.code);
+    need(t && t->ratio.has_value(), "%s 负债要变却不在标的表 (不知融资保证金比例)", d.code.c_str());
+    s += da * *t->ratio;
   }
   return s;
 }
@@ -455,9 +465,9 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   const Keyed<Debt> debts1 = repaid(s.debts, pl.holds);
   // 可用保证金按读时校准: 读时客户端 X 已含读时的现金与利息, 只把持仓部分 S 从 (读时持仓, 读时负债, 读时现价 px0) 换到 (持仓, 负债, 现价 px);
   //   卖前卖后同一组代码 (卖光的留 0 股, 还清的留 0 负债), 现价同一份
-  const double S0 = surplus(bal0, s.debts, px0, terms);
-  const double X_now = account.avail + surplus(bal0, s.debts, px, terms) - S0;
-  pl.X = account.avail + surplus(bal, debts1, px, terms) - S0 + proceeds - pl.R;
+  const double S0 = pledge(bal0, s.debts, px0, terms);
+  const double X_now = account.avail + pledge(bal0, s.debts, px, terms) - S0;
+  pl.X = account.avail + pledge(bal, debts1, px, terms) - margin_delta(debts1, s.debts, terms) - S0 + proceeds - pl.R;
 
   // ---- 缺口: 动的各只里目标高于卖后持仓的 ----
   std::vector<Gap> gaps;

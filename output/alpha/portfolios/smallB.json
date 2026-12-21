@@ -1,3 +1,13 @@
 {
-  "factors": []
+  "factors": [
+    {
+      "pool": "size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn",
+      "level": "15min",
+      "file": "c_vvpa_cost_lw.json",
+      "hold": "t1",
+      "m": 2,
+      "n": 3,
+      "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $2 = TsConst(k=1); $3 = TsMul(bar.15m.low_15min, bar.1d.adj_factor); $4 = TsMinRoll($3, d=21); $5 = TsMul(bar.15m.high_15min, bar.1d.adj_factor); $6 = CsZ(TsDiv(TsLogRatio($1, $4), TsLogRatio(TsMaxRoll($5, d=3), $4))); $7 = TsMul(bar.15m.vwap_15min, bar.1d.adj_factor); CsRank(TsWhere(TsGt(TsLinFix(CsZ(TsStdRoll(TsLogRatio($1, TsDelayRoll($1, d=106)), d=185)), TsRelu(TsSub(CsZ(TsStdRoll(TsLogRatio($1, TsDelayRoll($1, d=41)), d=163)), $2)), $6, TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=14)), $2)), CsZ(TsLogRatio($1, TsMeanEma($7, k=0.0457348))), w=[0.265812, 0.16881, -0.0160072, 0.367075, -0.781533]), k=4.54539), TsMul(TsLinFix(CsZ(TsStdRoll(TsLogRatio($1, TsDelayRoll($1, d=15)), d=119)), TsRelu(TsSub(CsZ(TsStdRoll(TsLogRatio($1, TsDelayRoll($1, d=24)), d=3)), $2)), $6, TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=33)), $2)), CsZ(TsLogRatio($1, TsMeanEma($7, k=0.658307))), w=[-0.712953, -0.365319, -0.785227, -0.482499, -0.543603]), TsMul(TsMul(TsLinFix($2, CsRank(TsLogRatio(TsMaxRoll($5, d=39), TsMinRoll($3, d=2))), w=[-0.980442, -0.112349]), TsLinFix($2, CsRank(bar.1d.dy_ttm_cs), w=[0.363521, -0.664531])), TsLinFix($2, CsRank(bar.1d.list_age), w=[-0.590896, 0.61058]))), TsLinFix(CsZ(TsStdRoll(TsLogRatio($1, TsDelayRoll($1, d=16)), d=125)), TsRelu(TsSub(CsZ(TsStdRoll(TsLogRatio($1, TsDelayRoll($1, d=126)), d=25)), $2)), $6, TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=76)), $2)), CsZ(TsLogRatio($1, TsMeanEma($7, k=0.158503))), w=[0.094139, 0.774882, 0.45732, -0.0542707, 0.87067])))"
+    }
+  ]
 }

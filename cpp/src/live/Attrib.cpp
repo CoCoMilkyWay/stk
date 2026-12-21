@@ -1,6 +1,7 @@
 #include "live/Attrib.hpp"
 
-#include "rule/Sec.hpp" // 手数 (板块的 Lot)
+#include "live/Base.hpp" // fee
+#include "rule/Sec.hpp"  // 手数 (板块的 Lot)
 
 #include <algorithm>
 #include <cassert>
@@ -25,6 +26,7 @@ void add(Bal &b, const std::string &c, int64_t d) {
   else
     b.erase(c);
 }
+PoolRef ref_of(const PoolMut &p) { return {p.name, p.held, p.cash, {p.theo.begin(), p.theo.end()}}; }
 
 } // namespace
 
@@ -41,13 +43,13 @@ std::string whole(const Snapshot &s) {
   return {};
 }
 
-Bal free_of(const Bal &bal, std::span<const Bal *const> theo, const std::set<std::string> &lock) {
+Bal free_of(const Bal &bal, std::span<const Bal *const> parts, const std::set<std::string> &lock) {
   Bal out;
   for (const auto &[c, n] : bal) {
     if (lock.contains(c))
       continue;
     int64_t v = n;
-    for (const Bal *t : theo)
+    for (const Bal *t : parts)
       v -= at(*t, c);
     if (v > 0)
       out[c] = v;
@@ -60,8 +62,14 @@ double Split::fin_of(const std::string &c) const {
   return i == fin.end() ? 0 : i->second;
 }
 
-Split split(const Snapshot &s, std::span<const Bal *const> theo, const std::set<std::string> &lock) {
-  Split o{.account = rebal::now_of(s)};
+const Bal &Split::free_in(const std::string &pool) const {
+  static const Bal kNone;
+  const auto i = free.find(pool);
+  return i == free.end() ? kNone : i->second;
+}
+
+Split split(const Snapshot &s, std::span<const PoolRef> pools, const std::set<std::string> &lock) {
+  Split o{.account = rebal::now_of(s), .out_cash = s.account.cash};
   Bal bal;
   for (const Position &h : s.positions.list) {
     if (h.balance <= 0)
@@ -73,30 +81,70 @@ Split split(const Snapshot &s, std::span<const Bal *const> theo, const std::set<
     if (const Debt *d = s.debts.find(h.code); d && d->qty > 0)
       o.fin[h.code] = static_cast<double>(std::min(d->qty, h.balance)) / static_cast<double>(h.balance);
   }
-  o.free = free_of(bal, theo, lock);
+  std::vector<const Bal *> held;
+  for (const PoolRef &p : pools) {
+    held.push_back(p.held);
+    o.out_cash -= *p.cash;
+    if (Bal f = free_of(*p.held, p.theo, {}); !f.empty())
+      o.free[*p.name] = std::move(f);
+  }
+  if (Bal f = free_of(bal, held, lock); !f.empty())
+    o.free[""] = std::move(f);
   return o;
 }
 
-bool reconcile(std::span<Bal *const> theo, const Bal &bal, std::vector<std::string> *cleared) {
-  std::set<std::string> codes;
-  for (const Bal *t : theo)
-    for (const auto &[c, n] : *t)
-      codes.insert(c);
+Bal sold(std::span<const PoolRef> pools, const Bal &bal) {
+  Bal sum;
+  for (const PoolRef &p : pools)
+    for (const auto &[c, n] : *p.held)
+      add(sum, c, n);
+  Bal out;
+  for (const auto &[c, n] : sum)
+    if (const int64_t over = n - at(bal, c); over > 0)
+      out[c] = over;
+  return out;
+}
+
+bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<std::string> &lock, const Prices &px, const rule::Fee &f,
+               const std::function<size_t(const std::string &)> &home, std::vector<std::string> *cleared) {
+  std::vector<PoolRef> ref;
+  for (const PoolMut &p : pools)
+    ref.push_back(ref_of(p));
   bool changed = false;
-  for (const std::string &c : codes) {
-    const int64_t has = at(bal, c);
-    int64_t over = -has;
-    for (const Bal *t : theo)
-      over += at(*t, c);
-    if (over > 0 && has == 0 && cleared)
+  // 让: 从末位池起, 让出的按卖出价 (扣税费) 进该池现金
+  for (auto [c, over] : sold(ref, bal)) {
+    if (at(bal, c) == 0 && cleared)
       cleared->push_back(c);
-    for (auto it = theo.rbegin(); it != theo.rend() && over > 0; ++it)
-      if (const int64_t d = std::min(over, at(**it, c)); d > 0) {
-        add(**it, c, -d);
+    const double p = px.at(c);
+    for (auto it = pools.rbegin(); it != pools.rend() && over > 0; ++it)
+      if (const int64_t d = std::min(over, at(*it->held, c)); d > 0) {
+        const double amount = static_cast<double>(d) * p;
+        add(*it->held, c, -d);
+        *it->cash += amount - fee(amount, kSell, f);
         over -= d;
         changed = true;
       }
   }
+  // 池内理论多于持有: 从末位因子起让
+  for (const PoolMut &p : pools)
+    for (const auto &[c, n] : theo_of(ref_of(p))) {
+      int64_t over = n - at(*p.held, c);
+      for (auto it = p.theo.rbegin(); it != p.theo.rend() && over > 0; ++it)
+        if (const int64_t d = std::min(over, at(**it, c)); d > 0) {
+          add(**it, c, -d);
+          over -= d;
+          changed = true;
+        }
+    }
+  // 进池: 池外未分配在某池的成分里 (黏性, 不动现金)
+  std::vector<const Bal *> held;
+  for (const PoolMut &p : pools)
+    held.push_back(p.held);
+  for (const auto &[c, n] : free_of(bal, held, lock))
+    if (const size_t k = home(c); k != kNoPool) {
+      add(*pools[k].held, c, n);
+      changed = true;
+    }
   return changed;
 }
 
@@ -134,6 +182,33 @@ void write_back(std::span<Bal *const> theo, std::span<const Bal *const> tgt, con
   };
   give(1, buy, moved + std::clamp<int64_t>(e, 0, buy - moved));
   give(-1, sell, moved + std::clamp<int64_t>(-e, 0, sell - moved));
+}
+
+Bal theo_of(const PoolRef &p) {
+  Bal sum;
+  for (const Bal *t : p.theo)
+    for (const auto &[c, n] : *t)
+      add(sum, c, n);
+  return sum;
+}
+
+void follow(const PoolMut &p, const Bal &was, const Prices &px, const std::map<std::string, int> &traded, const rule::Fee &f) {
+  const Bal now = theo_of(ref_of(p));
+  std::set<std::string> codes;
+  for (const Bal *b : {&was, &now})
+    for (const auto &[c, n] : *b)
+      codes.insert(c);
+  for (const std::string &c : codes) {
+    const int64_t d = at(now, c) - at(was, c);
+    if (!d)
+      continue;
+    const int s = d > 0 ? kBuy : kSell;
+    const double amount = static_cast<double>(std::abs(d)) * px.at(c);
+    const auto t = traded.find(c);
+    const double cost = t != traded.end() && t->second == s ? fee(amount, s, f) : 0.0;
+    add(*p.held, c, std::max(d, -at(*p.held, c)));
+    *p.cash += s > 0 ? -(amount + cost) : amount - cost;
+  }
 }
 
 std::vector<Claim> claim(std::span<const Want> wants, std::span<const Bal *const> theo, Bal free, const Prices &prices) {
