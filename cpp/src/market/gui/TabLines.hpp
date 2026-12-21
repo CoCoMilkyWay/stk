@@ -5,20 +5,20 @@
 //   横轴 (主图 / 叠加图 / CTA / 价格库同一编码): x = 日下标 · kSlots + 行末槽 (竞价并入首根), 刻度只到日
 //   左栏 (PageLayout): 主图 + 区间条 (NAV 上方可叠日内栏) | 只一张叠加图 (FLOW) | CTA 三图 + 区间条 + 中栏; 右栏 = 右表 (各页同一骨架, 定宽)
 //   选中 (PickMode): 多选 (NAV / FLOW, 落盘) | 单选标的 (VAL / MARGIN / CTA); 展开行 / 自选 / 估值换权重 / log 各页同一份, 区间各页一份
-//   各图 ↔ 右表悬停联动 (kit/chart/HoverSync.hpp); 主图 y 恒贴合本帧显示的线, x = 区间 (两轴范围画线前定)
+//   各图 ↔ 右表悬停联动 (lib/kit/chart/HoverSync.hpp); 主图 y 恒贴合本帧显示的线, x = 区间 (两轴范围画线前定)
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
 #include "alpha/app/PortfolioService.hpp"
-#include "alpha/app/PortfolioState.hpp" // PortfolioState (当前组合)
-#include "base/container/Reorder.hpp"   // Move (右表拖动调序)
-#include "base/thread/Stage.hpp"        // 各级缓存
-#include "disk/Disk.hpp"                // Node (右表序文件)
-#include "features/pool/Basket.hpp"     // kGroupPool / kBasketGroups
-#include "kit/chart/DayAxis.hpp"        // DayRange (区间条)
-#include "kit/chart/HoverSync.hpp"      // 图 ↔ 右表悬停联动
-#include "kit/table/Sheet.hpp"          // SheetCell (右表格)
-#include "market/app/CtaService.hpp"    // cta::Spec / CtaRequest (CTA 页)
+#include "alpha/app/PortfolioState.hpp"   // PortfolioState (当前组合)
+#include "features/pool/Basket.hpp"       // kGroupPool / kBasketGroups
+#include "lib/base/container/Reorder.hpp" // Move (右表拖动调序)
+#include "lib/base/thread/Stage.hpp"      // 各级缓存
+#include "lib/disk/Disk.hpp"              // Node (右表序文件)
+#include "lib/kit/chart/DayAxis.hpp"      // DayRange (区间条)
+#include "lib/kit/chart/HoverSync.hpp"    // 图 ↔ 右表悬停联动
+#include "lib/kit/table/Sheet.hpp"        // SheetCell (右表格)
+#include "market/app/CtaService.hpp"      // cta::Spec / CtaRequest (CTA 页)
 #include "market/app/MarketHub.hpp"
 #include "market/gui/Chart.hpp"      // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
 #include "market/gui/lines/View.hpp" // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
@@ -35,7 +35,7 @@
 
 namespace market::gui {
 
-using namespace alpha::engine;
+using namespace alpha::factors;
 using namespace quote;
 
 // 主图的视野 + 区间条 (ViewBar: 视野吸附到整日, 区间 [d0, d1) = 日并集轴下标; 区间条把手吸附月初 / 末尾, 主图左上角档位 = 末日往前推一档; 日轴变 → 页的默认档)
@@ -131,7 +131,7 @@ inline constexpr size_t kQuotedPicks = quote::PriceLib::kKeep - 4;
 // 行选中 (LinesRow::id → 行情键; 默认空): 属于组合 of, 换组合 → 整份清空; 多选 (NAV / FLOW) = 选中文件, 改了即存
 //   选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
 //   portfolio = of, nav = 多选的行 id (一条目一行; 行情键读时由 row_ref 还原); 单选 / 展开不存
-// 选中文件 ui.json 的形 (disk/Json.hpp): 组合 + 多选行 id; 右表列表的形 { "<field>": [ 行 id … ] }
+// 选中文件 ui.json 的形 (lib/disk/Json.hpp): 组合 + 多选行 id; 右表列表的形 { "<field>": [ 行 id … ] }
 struct PickFile {
   std::string portfolio;
   std::vector<std::string> nav;

@@ -92,10 +92,10 @@ set(GUI_BACKEND_Vulkan_IMPL vulkan)
 set(GUI_BACKEND_Vulkan_LINK Vulkan::Vulkan)
 
 # GPU 后端表: SRC GpuRun.hpp 的实现 / LINK 运行时
-set(GPU_BACKEND_Stub_SRC factor/eval/GpuRunStub.cpp)
+set(GPU_BACKEND_Stub_SRC lib/factor/eval/GpuRunStub.cpp)
 set(GPU_BACKEND_Stub_LINK "")
 
-set(GPU_BACKEND_CUDA_SRC factor/eval/GpuRun.cu)
+set(GPU_BACKEND_CUDA_SRC lib/factor/eval/GpuRun.cu)
 set(GPU_BACKEND_CUDA_LINK CUDA::cudart)
 
 # ============================================================================
@@ -208,8 +208,8 @@ file(GLOB_RECURSE SRC_ALL CONFIGURE_DEPENDS RELATIVE ${SRC_ROOT}
     ${SRC_ROOT}/*.cu)
 list(FILTER SRC_ALL EXCLUDE REGEX "(^|/)win32/")
 
-set(SRC_OP_CHECK factor/check/Main.cpp)
-set(SRC_MAIN main.cpp)
+set(SRC_OP_CHECK lib/factor/check/Main.cpp)
+set(SRC_MAIN Main.cpp)
 set(SRC_SHIM ${SRC_ALL})
 list(FILTER SRC_SHIM INCLUDE REGEX "^live/client/tdx/shim/")
 set(SRC_APP ${SRC_ALL})
@@ -235,14 +235,14 @@ assert_partition(源表 SRC_ALL ${SRC_PARTS})
 set(MATH_FAST_FLAGS -ffast-math)
 set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 
-# 两表同一段序 (= 分层序: base → math → rule → factor → disk → data → features → live → market → alpha → 服务 (state · <体系>/app) → 界面 (kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
+# 两表同一段序 (= 分层序: 底座 lib/{base, math, rule, factor, disk} → 引擎 data → features → live → market → alpha → 服务 (lib/state · <体系>/app) → 界面 (lib/kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
-    base/log/Log.cpp
-    base/log/Tick.cpp
-    base/net/NetRx.cpp
-    base/os/SysMon.cpp
-    base/text/Pinyin.cpp
+    lib/base/log/Log.cpp
+    lib/base/log/Tick.cpp
+    lib/base/net/NetRx.cpp
+    lib/base/os/SysMon.cpp
+    lib/base/text/Pinyin.cpp
     # math
     # rule
     # factor
@@ -252,10 +252,10 @@ set(MATH_FAST
     data/archive/Check.cpp
     data/archive/Repair.cpp
     data/asset/Asset.cpp
+    data/encode/Pipeline.cpp
     data/orders/Day.cpp
     data/orders/Encoder.cpp
     data/orders/Frame.cpp
-    data/encode/Pipeline.cpp
     data/orders/Validator.cpp
     # features: Lob 档管线 + 档无关的截面 / 落盘; 日内特征库的截面一侧 (同 StageCs)
     features/compute/Dashboard.cpp
@@ -271,9 +271,9 @@ set(MATH_FAST
     # 服务
     data/app/ArchiveService.cpp
     data/app/EncodeService.cpp
-    features/app/ComputeService.cpp
-    features/app/FeaturesHub.cpp
     features/app/analysis/Analysis.cpp
+    features/app/compute/ComputeService.cpp
+    features/app/compute/FeaturesHub.cpp
     shell/app/NetworkService.cpp
     # 界面
     data/gui/TabCalendar.cpp
@@ -282,30 +282,30 @@ set(MATH_FAST
     features/gui/TabCompute.cpp
     features/gui/TaskFeatures.cpp
     settings/gui/TaskSettings.cpp
-    shell/gui/IconBar.cpp
-    shell/gui/Run.cpp
     shell/gui/backend/OpenGL.cpp
     shell/gui/backend/Vulkan.cpp
+    shell/gui/window/IconBar.cpp
+    shell/gui/window/Run.cpp
     tools/gui/TabSystem.cpp
     # 入口
 )
 
 set(MATH_PRECISE
     # base: 日历 / 成文 / HTTP / 映射 / parquet (缺失值 = NaN)
-    base/Date.cpp
-    base/file/Mapped.cpp
-    base/file/Parquet.cpp
-    base/net/Http.cpp
-    base/text/Format.cpp
+    lib/base/file/Mapped.cpp
+    lib/base/file/Parquet.cpp
+    lib/base/net/Http.cpp
+    lib/base/text/Format.cpp
+    lib/base/time/Date.cpp
     # math
     # rule
     # factor: 因子契约头的消费者 = GPU 后端与 op_check 本体
-    factor/check/Main.cpp
-    factor/eval/GpuRun.cu
-    factor/eval/GpuRunStub.cpp
+    lib/factor/check/Main.cpp
+    lib/factor/eval/GpuRun.cu
+    lib/factor/eval/GpuRunStub.cpp
     # disk
-    disk/Disk.cpp
-    disk/Tidy.cpp
+    lib/disk/Disk.cpp
+    lib/disk/Tidy.cpp
     # data: 数据源回包与基本面 (parquet 缺失值 = NaN) / 资产元数据
     data/api/Bigquant.cpp
     data/api/Cninfo.cpp
@@ -322,7 +322,7 @@ set(MATH_PRECISE
     data/fund/Store.cpp
     data/fund/Sync.cpp
     # features: Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); 节点用时件 (nlohmann); 日内特征库的时序一侧 (同 FeedBar); 面板 / 存储
-    features/bar/Bar1mDay.cpp
+    features/bar/bar1m/Bar1mDay.cpp
     features/compute/FeedBar.cpp
     features/compute/NodeTime.cpp
     features/fund/Hist.cpp
@@ -341,19 +341,19 @@ set(MATH_PRECISE
     live/broker/Base.cpp
     live/broker/Broker.cpp
     live/broker/Trace.cpp
-    live/client/Clients.cpp
-    live/client/tdx/Cols.cpp
-    live/client/tdx/Heap.cpp
-    live/client/tdx/Order.cpp
-    live/client/tdx/Proc.cpp
-    live/client/tdx/Repay.cpp
-    live/client/tdx/Req.cpp
-    live/client/tdx/Schema.cpp
-    live/client/tdx/Shim.cpp
-    live/client/tdx/Tables.cpp
-    live/client/tdx/Tdx.cpp
-    live/client/tdx/Ui.cpp
-    live/client/tdx/Win.cpp
+    live/client/registry/Registry.cpp
+    live/client/tdx/driver/Cols.cpp
+    live/client/tdx/driver/Heap.cpp
+    live/client/tdx/driver/Order.cpp
+    live/client/tdx/driver/Proc.cpp
+    live/client/tdx/driver/Repay.cpp
+    live/client/tdx/driver/Req.cpp
+    live/client/tdx/driver/Schema.cpp
+    live/client/tdx/driver/Shim.cpp
+    live/client/tdx/driver/Tables.cpp
+    live/client/tdx/driver/Tdx.cpp
+    live/client/tdx/driver/Ui.cpp
+    live/client/tdx/driver/Win.cpp
     live/client/tdx/shim/Main.cpp
     live/client/tdx/shim/Probe.cpp
     live/client/tdx/shim/Rec.cpp
@@ -368,12 +368,12 @@ set(MATH_PRECISE
     live/trade/Quote.cpp
     live/trade/Rebal.cpp
     # market: 行情 (缺口 = NaN) / CTA 模型 (NaN = 未就绪)
-    market/quote/Bars.cpp
-    market/quote/Quote.cpp
-    market/quote/Account.cpp
-    market/quote/Foreign.cpp
+    market/quote/core/Account.cpp
+    market/quote/core/Bars.cpp
+    market/quote/core/Fold.cpp
+    market/quote/core/Foreign.cpp
+    market/quote/core/Quote.cpp
     market/quote/lib/BasketRow.cpp
-    market/quote/Fold.cpp
     market/quote/lib/PriceLib.cpp
     market/quote/lib/price_lib/Basket.cpp
     market/quote/lib/price_lib/Stock.cpp
@@ -384,14 +384,14 @@ set(MATH_PRECISE
     alpha/cost/Fit.cpp
     alpha/cost/Model.cpp
     alpha/cost/Sample.cpp
-    alpha/engine/Engine.cpp
-    alpha/engine/File.cpp
-    alpha/engine/Ledger.cpp
-    alpha/engine/LiveFactor.cpp
-    alpha/engine/Load.cpp
-    alpha/engine/Portfolio.cpp
-    alpha/engine/Probe.cpp
-    alpha/engine/Table.cpp
+    alpha/factors/Engine.cpp
+    alpha/factors/File.cpp
+    alpha/factors/Load.cpp
+    alpha/factors/Probe.cpp
+    alpha/factors/Table.cpp
+    alpha/portfolio/Ledger.cpp
+    alpha/portfolio/LiveFactor.cpp
+    alpha/portfolio/Portfolio.cpp
     # 服务: 服务壳 (同其引擎); agent/app = 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
     agent/app/lab/Desk.cpp
     agent/app/lab/Lab.cpp
@@ -408,8 +408,6 @@ set(MATH_PRECISE
     agent/app/session/Output.cpp
     agent/app/session/Prompt.cpp
     agent/app/session/Remote.cpp
-    agent/app/tools/All.cpp
-    agent/app/tools/Help.cpp
     agent/app/tools/ask_human/AskHuman.cpp
     agent/app/tools/doc/Corpus.cpp
     agent/app/tools/doc/Factors.cpp
@@ -421,7 +419,9 @@ set(MATH_PRECISE
     agent/app/tools/find/Notes.cpp
     agent/app/tools/find/Tried.cpp
     agent/app/tools/finish/Finish.cpp
+    agent/app/tools/help/Help.cpp
     agent/app/tools/note/Note.cpp
+    agent/app/tools/registry/Registry.cpp
     agent/app/tools/view/Factor.cpp
     agent/app/tools/view/View.cpp
     agent/app/tools/view_book/ViewBook.cpp
@@ -445,6 +445,8 @@ set(MATH_PRECISE
     features/app/analysis/OrderFlowService.cpp
     features/app/analysis/Preview.cpp
     features/app/analysis/Transform.cpp
+    lib/state/Config.cpp
+    lib/state/TaskState.cpp
     live/app/AccountHub.cpp
     live/app/LiveFactorService.cpp
     live/app/LiveHub.cpp
@@ -454,8 +456,6 @@ set(MATH_PRECISE
     live/app/live_hub/Txn.cpp
     market/app/CtaService.cpp
     market/app/MarketHub.cpp
-    state/Config.cpp
-    state/TaskState.cpp
     # 界面: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
     agent/gui/Common.cpp
@@ -468,11 +468,11 @@ set(MATH_PRECISE
     agent/gui/mine/Session.cpp
     agent/gui/mine/Tables.cpp
     agent/gui/mine/Timeline.cpp
-    agent/gui/rig/Page.cpp
-    agent/gui/tools/eval_factor/EvalFactor.cpp
-    agent/gui/tools/view/View.cpp
-    agent/gui/tools/view_book/ViewBook.cpp
-    agent/gui/tools/view_stock/ViewStock.cpp
+    agent/gui/tools/EvalFactor.cpp
+    agent/gui/tools/Page.cpp
+    agent/gui/tools/View.cpp
+    agent/gui/tools/ViewBook.cpp
+    agent/gui/tools/ViewStock.cpp
     alpha/gui/FactorView.cpp
     alpha/gui/Layers.cpp
     alpha/gui/PortfolioBoxes.cpp
@@ -501,8 +501,8 @@ set(MATH_PRECISE
     features/gui/order_flow/Controls.cpp
     features/gui/order_flow/Min.cpp
     features/gui/order_flow/Sec.cpp
-    kit/Task.cpp
-    kit/widget/Latex.cpp
+    lib/kit/task/Task.cpp
+    lib/kit/widget/Latex.cpp
     live/gui/TabBoard.cpp
     live/gui/TabClient.cpp
     live/gui/TaskLive.cpp
@@ -521,12 +521,12 @@ set(MATH_PRECISE
     market/gui/lines/Plot.cpp
     market/gui/lines/Sheet.cpp
     market/gui/lines/View.cpp
-    shell/gui/Gui.cpp
-    shell/gui/Tasks.cpp
+    shell/gui/window/Gui.cpp
+    shell/gui/window/Tasks.cpp
     tools/gui/TabLatex.cpp
     tools/gui/TaskTools.cpp
     # 入口
-    main.cpp
+    Main.cpp
 )
 assert_partition(数学档 SRC_ALL MATH_FAST MATH_PRECISE)
 
@@ -573,7 +573,7 @@ set_property(SOURCE ${warn_files} APPEND PROPERTY COMPILE_OPTIONS ${WARN_FLAGS})
 #   两档 FieldsGenerated 同处一个 TU (features/schema/Tier.hpp), 而节点 / 字段 owner 可同名
 #   (Fund / Kline / Meta) 且内容不同 —— 所以内联的 NODE_ / FIELDS_ 宏改名加档前缀 (<Tier>_NODE_x / <Tier>_FIELDS_L_1min_x);
 #   helper 宏原名内联, 两档同名必须逐字一致 (否则 FATAL_ERROR).
-#   节点实例和落盘列直接写在节点文件里 (ts/ 时序节点, cs/ 截面列; 方法在 features/{ts,cs}/):
+#   节点实例和落盘列直接写在节点文件里 (ts/ 时序节点, cs/ 截面列; 方法在 features/method/):
 #     #define NODE_<Name>(N)         N(<Name>, (NodeType), (ctor inputs), compute_trigger, flush_trigger)
 #     #define FIELDS_<LVL>_<Owner>(X, CAT1) X(code, CAT1, ...)   LVL ∈ DAG_LEVELS; Owner = 节点名, 或非节点列 (CS/LB/META) 的任意名字
 #   依赖 = ctor inputs 里出现的 "<Up>." (Up.out() / Depth.bid_qty ...), 不需要任何 include.
@@ -921,7 +921,7 @@ endforeach()
 # Targets
 #   factor_gpu  因子 GPU 后端 (GpuRun.hpp 的唯一实现): 一份 object, 各可执行文件共用, 只编一次
 #   op_check    因子算子三方对拍 (stream 实盘流式 / cpu 挖掘向量 / gpu 挖掘 CUDA; OpTable.hpp 展开)
-#               只依赖 factor/*.hpp, 无 GUI / Arrow / Python; 退化判据 (disp_ok / den_ok) 与 guard 依赖受控浮点 → PRECISE
+#               只依赖 lib/factor/*.hpp, 无 GUI / Arrow / Python; 退化判据 (disp_ok / den_ok) 与 guard 依赖受控浮点 → PRECISE
 #   app         SRC_APP 的 object (含 GUI 后端), app_main 与 shim 共用, 只编一次
 #   app_main    GUI 主程序: Factors→Operators 页经同一 GpuRun.hpp 调 GPU
 #   shim        通达信客户端的独立调试程序 (live/client/tdx/shim/Main.cpp 文件头): 直接用适配代码, 不起 GUI
@@ -932,7 +932,7 @@ target_link_libraries(factor_gpu PUBLIC ${GPU_BACKEND_LINK})
 add_executable(op_check ${SRC_ROOT}/${SRC_OP_CHECK})
 target_link_libraries(op_check PRIVATE factor_gpu)
 
-# OpenSSL: base/Http 的 HTTPS (asio ssl::stream; data/api/Kdl / agent/Llm)
+# OpenSSL: lib/base/net/Http 的 HTTPS (asio ssl::stream; data/api/Kdl / agent/Llm)
 #   须链在 arrow 前: vendored libparquet 静态打包了一份 libcrypto 并导出无版本符号 (X509_* / EVP_* / ERR_* …),
 #   排在前面会抢占全局符号查找, asio / libssl 调到它 → 结构体不对位崩溃. NEEDED 序 = 链接序
 find_package(OpenSSL REQUIRED)

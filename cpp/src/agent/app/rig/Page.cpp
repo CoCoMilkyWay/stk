@@ -1,6 +1,6 @@
-// Page — 原文 (展示见 agent/gui/rig/Page.cpp)
+// Page — 原文 (展示见 agent/gui/tools/Page.cpp)
 #include "agent/app/rig/Page.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 
 #include <cassert>
 

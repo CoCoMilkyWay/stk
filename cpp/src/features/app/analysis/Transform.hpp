@@ -1,13 +1,13 @@
 #pragma once
 
-#include "base/thread/Progress.hpp"
 #include "features/app/analysis/Analysis.hpp"
 #include "features/method/Cs.hpp"
 #include "features/method/Ts.hpp"
 #include "features/schema/Integrity.hpp"
 #include "features/schema/Schema.hpp"
-#include "math/spectral/IirBandpass.hpp"
-#include "math/stationary/TodProfile.hpp"
+#include "lib/base/thread/Progress.hpp"
+#include "lib/math/spectral/IirBandpass.hpp"
+#include "lib/math/stationary/TodProfile.hpp"
 
 #include <array>
 #include <cstdint>
@@ -68,7 +68,7 @@ struct Transform : base::Published {
   using Season = math::stationary::TodProfile::Mode;
   static constexpr size_t kSeasonCount = 3;
 
-  // 平稳化 (math/stationary/Detrend.hpp): 一行一法 = 名 + 参数滑条 (名 / 初值 / 下界 / 上界; 至多 kKnobs 个)
+  // 平稳化 (lib/math/stationary/Detrend.hpp): 一行一法 = 名 + 参数滑条 (名 / 初值 / 下界 / 上界; 至多 kKnobs 个)
   enum class Stationary : uint8_t { None = 0,
                                     MADetrend,
                                     IntDiff,

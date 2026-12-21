@@ -13,14 +13,14 @@
 // 买卖对仗 = 下标 Side (Bid / Ask), 不写两份: 一档价 best[s] / 深度累计 cum[s] / 内沿 edge[s]
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/thread/Progress.hpp" // PrefixPub
-#include "base/thread/Service.hpp"  // Latest
-#include "base/thread/Stage.hpp"
 #include "data/asset/Event.hpp"          // EventMarks
 #include "features/schema/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
 #include "features/schema/TimeIndex.hpp" // kLSecRows / kL1minRows (稳定形状常量, 不依赖字段表)
-#include "rule/Sec.hpp"
+#include "lib/base/thread/Progress.hpp"  // PrefixPub
+#include "lib/base/thread/Service.hpp"   // Latest
+#include "lib/base/thread/Stage.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/rule/Sec.hpp"
 
 #include <array>
 #include <atomic>
@@ -243,7 +243,7 @@ struct OrderFlow {
   struct Filter {
     std::set<int> st;            // risk_warn 取值 0..3
     std::set<int> listed{0};     // Meta::listing 取值 (默认在市)
-    std::set<rule::Board> board; // 板块 (rule/Sec.hpp)
+    std::set<rule::Board> board; // 板块 (lib/rule/Sec.hpp)
     std::set<int> industry;      // SW2021 一级行业 ID
     uint64_t epoch = 0;
     bool passes(const Pick::Meta &m, rule::Board board) const; // has_data 是前置条件

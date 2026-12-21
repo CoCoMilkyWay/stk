@@ -1,11 +1,11 @@
 #pragma once
 
-// 指标: 收益统计 (策略 / 买入持有同一份; 逐日 = 日内各根净收益复利, 年化 / 波动 / 夏普 / 索提诺 / 回撤全走 rule/Annual.hpp Daily / Path) + 仓位 / 成本统计
+// 指标: 收益统计 (策略 / 买入持有同一份; 逐日 = 日内各根净收益复利, 年化 / 波动 / 夏普 / 索提诺 / 回撤全走 lib/rule/Annual.hpp Daily / Path) + 仓位 / 成本统计
 //   平均仓位 = 逐根 |w| 的均值; 年换手 = Σ |Δw| / 年数 (年数 = 日数 / 每年交易日)
 //   年成本 = 成本分项各自 Σ / 年数 (Engine.hpp kCosts), 及其和
 //   一本账 Book = 一条逐根链的 Run → 全期指标 + 分层复利净值 (逐项叠回成本: 净值 → … → 毛, 画成压在净值之上的成本带; 策略 / 买入持有同一份)
+#include "lib/rule/Annual.hpp"
 #include "market/cta/Engine.hpp"
-#include "rule/Annual.hpp"
 
 #include <algorithm>
 #include <array>

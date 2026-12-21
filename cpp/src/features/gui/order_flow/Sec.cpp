@@ -1,9 +1,9 @@
 // Features → OrderFlow 页: 图1 —— 秒级热力图 / 盘口 + 右侧深度图
 #include "features/gui/order_flow/Common.hpp"
 
-#include "kit/chart/Palette.hpp"
-#include "kit/chart/TodAxis.hpp"
-#include "kit/widget/Tip.hpp"
+#include "lib/kit/chart/Palette.hpp"
+#include "lib/kit/chart/TodAxis.hpp"
+#include "lib/kit/widget/Tip.hpp"
 
 namespace features::gui::detail {
 

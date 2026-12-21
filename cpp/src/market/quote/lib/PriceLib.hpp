@@ -43,7 +43,7 @@
 // 派生两类 (两类同形 Derived: 输入一变整条重算; 账户依日脊, 换戳也重放 ⇄ 外盘不依日脊, 跨戳沿用):
 //   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核; 不落盘) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
 //   不再变的日落盘 ForeignStore (output/run/market/foreign/, 段与个股 / 篮子两类同一套), 重开即读映射, 只合近日; 逐品种同值即沿用上一份) → 外盘交接
-// 服务 (base/thread/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两类的输入 AccountIn ⇄ ForeignIn (MarketHub 每帧并成; 变了即补);
+// 服务 (lib/base/thread/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两类的输入 AccountIn ⇄ ForeignIn (MarketHub 每帧并成; 变了即补);
 //   每趟: 补库 (请求只在流程就绪后发, 与写库不同代; 只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两类日脊末段 (日根 + 分钟根视图)
 //   → 派生两类有要重算的即先发一份 (篮子 / 个股不等它们; 本戳未算的那类 = 空带) → 账户 → 外盘 (+ 外盘交接) → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
 //   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子类重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
@@ -51,17 +51,17 @@
 // 线程: 库只 worker 读写, 外面只经 PriceView 读; 合成线程池随对象 (全部核, 按可用内存封顶; 两类按日并行合成, 篮子全表按篮子并行读)
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/container/Lru.hpp"
-#include "base/thread/Exec.hpp"
-#include "base/thread/Progress.hpp"
-#include "base/thread/Service.hpp"
-#include "disk/Disk.hpp"
-#include "market/quote/Account.hpp" // AccountIn / Equity
-#include "market/quote/Fold.hpp"    // BasketHandoff
-#include "market/quote/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore / ForeignHandoff
-#include "market/quote/Quote.hpp"   // Kind / PerMarket / Series / Tape / PriceView / Derived
-#include "rule/Members.hpp"
+#include "lib/base/container/Lru.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/thread/Progress.hpp"
+#include "lib/base/thread/Service.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/disk/Disk.hpp"
+#include "lib/rule/Members.hpp"
+#include "market/quote/core/Account.hpp" // AccountIn / Equity
+#include "market/quote/core/Fold.hpp"    // BasketHandoff
+#include "market/quote/core/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore / ForeignHandoff
+#include "market/quote/core/Quote.hpp"   // Kind / PerMarket / Series / Tape / PriceView / Derived
 
 #include <atomic>
 #include <cstdint>

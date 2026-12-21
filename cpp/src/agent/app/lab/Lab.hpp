@@ -6,11 +6,11 @@
 //   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (备料的结果, Desk) → 收尾的结果; 两者的类型与候选台同处 (Desk.hpp: 重算任务 Desk::recalc 同形, 两头的结果都空)
 #pragma once
 
-#include "agent/app/Async.hpp"
+#include "agent/app/core/Async.hpp"
 #include "agent/app/lab/Desk.hpp"
-#include "alpha/engine/Table.hpp"
-#include "base/thread/Progress.hpp"
-#include "rule/Sec.hpp"
+#include "alpha/factors/Table.hpp"
+#include "lib/base/thread/Progress.hpp"
+#include "lib/rule/Sec.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -23,7 +23,7 @@ namespace data::orders {
 struct Catalog;
 }
 
-namespace alpha::engine {
+namespace alpha::factors {
 struct FactorFlow;
 }
 
@@ -35,7 +35,7 @@ struct CandRef {
 
 struct ViewEnv {
   std::shared_ptr<const Context> ctx; // 作用域上下文 (持有期 / 费率 / 层 / 行末时刻 / 竞价行数 / 评估期首末日与全段交易日)
-  alpha::engine::FactorScope fsc;
+  alpha::factors::FactorScope fsc;
   Opened opened;
   std::unordered_map<std::string, CandRef> cands;
   std::shared_ptr<const data::orders::Catalog> orders;
@@ -60,7 +60,7 @@ struct LabReq {
 
 struct Bay {
   const ViewEnv &env;
-  alpha::engine::FactorFlow &flow;
+  alpha::factors::FactorFlow &flow;
   const Async<LabReq, LabStep, Commit, base::Progress>::Pipe &pipe;
   void step(LabStep s) const { pipe.step(s); }
   bool cancelled() const { return pipe.cancel.load(std::memory_order_relaxed); }

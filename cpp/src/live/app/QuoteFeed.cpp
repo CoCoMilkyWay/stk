@@ -1,5 +1,5 @@
 #include "live/app/QuoteFeed.hpp"
-#include "base/thread/Detach.hpp"
+#include "lib/base/thread/Detach.hpp"
 #include "live/broker/Base.hpp"
 #include "market/quote/route/IpPool.hpp"
 

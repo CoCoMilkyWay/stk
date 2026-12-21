@@ -1,6 +1,6 @@
 #include "data/orders/Encoder.hpp"
-#include "base/log/Log.hpp"
-#include "rule/Sec.hpp"
+#include "lib/base/log/Log.hpp"
+#include "lib/rule/Sec.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -68,7 +68,7 @@ inline bool price_is_scientific(std::string_view str) {
   return false;
 }
 
-// 代码字段 ("000001.SZ") 的交易所: 按后缀 (rule/Sec.hpp exch_named); 不成形 = kExchCount.
+// 代码字段 ("000001.SZ") 的交易所: 按后缀 (lib/rule/Sec.hpp exch_named); 不成形 = kExchCount.
 //
 // 不成形只可能来自损坏的源数据: unrar 对成员报 CRC 失败时仍会吐出字节, 解出来的
 // 行会整体错位粘连, 代码字段因此不成形. 解析边界拿它与本资产的交易所比对, 不符

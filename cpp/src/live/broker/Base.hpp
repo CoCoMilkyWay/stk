@@ -3,13 +3,13 @@
 //   再抛 Fail, 在各轮 / 各事务 / 各单的边界 (guard) 收成原因文本; 应答畸形时库里抛的异常同样收下, 绝不越过边界崩掉进程.
 //   本程序自身的不变式一律 assert
 // 编码: 方向 买 +1 / 卖 −1 (live/broker/Sides.hpp); 股数 int64_t; 时刻 int 当日秒 (0..86399, −1 = 无);
-//   交易所 / 板块 / 新浪码 / 轴码 = rule/Sec.hpp
+//   交易所 / 板块 / 新浪码 / 轴码 = lib/rule/Sec.hpp
 #pragma once
 
-#include "base/text/Format.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/rule/Fee.hpp"
 #include "live/broker/Sides.hpp"
 #include "live/broker/Trace.hpp"
-#include "rule/Fee.hpp"
 
 #include <exception>
 #include <optional>
@@ -59,13 +59,13 @@ std::string guard(F &&fn) {
 
 int sec_now();                       // 本地当日秒 0..86399 (HH:MM:SS 见 base::hms)
 int parse_sec(std::string_view str); // HH:MM:SS → 当日秒 (非法 → -1)
-// 只收单不撮合的静默段 (rule/AClock.hpp 开盘撮合 / 午休) 的原因, 不在其中 = 空: 盘口是静止的挂单 (不交叉, 不按竞价看),
+// 只收单不撮合的静默段 (lib/rule/AClock.hpp 开盘撮合 / 午休) 的原因, 不在其中 = 空: 盘口是静止的挂单 (不交叉, 不按竞价看),
 // 按它定的扫档 / 对手价到开撮时多已不对, 开撮头几秒盘口又最薄 —— 不下单. 集合竞价 (盘口交叉) 照下, 见 live/trade/Quote.hpp order_price
 std::string quiet(int sec);
 
 // ---- 费率 ----
 
-// 一笔的税佣 (rule/Fee.hpp 同一份费率表; 调仓试算与账户日内回推同用)
+// 一笔的税佣 (lib/rule/Fee.hpp 同一份费率表; 调仓试算与账户日内回推同用)
 inline double fee(double amount, int s, const rule::Fee &f) { return amount * f.tax(side_of(s)); }
 
 } // namespace live

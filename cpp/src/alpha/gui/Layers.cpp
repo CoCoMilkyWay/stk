@@ -1,11 +1,12 @@
 #include "alpha/gui/Layers.hpp"
-#include "kit/chart/DayAxis.hpp" // kit::DayAxis (日轴刻度); 经 Chart.hpp: kit::ThinPlot
+#include "lib/kit/chart/DayAxis.hpp" // kit::DayAxis (日轴刻度); 经 Chart.hpp: kit::ThinPlot
 
-#include "factor/stat/Contract.hpp"
 #include "implot_internal.h" // GImPlot (按 ID 查上帧 item 的显隐)
-#include "kit/widget/Tip.hpp"
-#include "math/Stat.hpp"
-#include "rule/Annual.hpp"
+#include "lib/factor/stat/Contract.hpp"
+#include "lib/kit/chart/Palette.hpp"
+#include "lib/kit/theme/Theme.hpp"
+#include "lib/math/stat/Stat.hpp"
+#include "lib/rule/Annual.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -22,8 +23,8 @@ namespace alpha::gui::layers {
 namespace {
 
 constexpr int K = factor::stat::kGroups;
-using alpha::engine::kTails;
-using alpha::engine::layer_tail;
+using alpha::factors::kTails;
+using alpha::factors::layer_tail;
 using factor::stat::end_group;
 using factor::stat::kBot;
 using factor::stat::kEnds;
@@ -87,6 +88,69 @@ int section_slots(const bool *show, const bool *hover, Slot *s) {
 
 constexpr ImPlotAxisFlags kSlotAxis = ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks; // 两栏的轴: 无刻度 (读数看悬停)
 
+// 双击复位 = 回默认视野: 各图的件都落在默认视野 [x_lo, x_hi] × 共享 y 范围内, 补它的两角作拟合点, 拟合 (FitPadding 0) 即恰回默认;
+// 三图 y 经 LinkRows 同一份, 在哪张图上双击都不把别的图挤出视野. 本图 Setup 之后调
+void fit_default(double x_lo, double x_hi, const LayerRange &year) {
+  if (!ImPlot::BeginItem("##fit"))
+    return;
+  if (ImPlot::FitThisFrame()) {
+    ImPlot::FitPoint(ImPlotPoint(x_lo, year.y_lo));
+    ImPlot::FitPoint(ImPlotPoint(x_hi, year.y_hi));
+  }
+  ImPlot::EndItem();
+}
+
+// 鼠标所在的槽 (−1 = 不在本图)
+int hovered_slot(const LayerRange &year, int ns) {
+  if (!ImPlot::IsPlotHovered())
+    return -1;
+  return std::clamp(static_cast<int>(std::floor((ImPlot::GetPlotMousePos().y - year.y_lo) / (year.y_hi - year.y_lo) * ns)), 0, ns - 1);
+}
+
+// 两栏共用的悬停卡 (同一槽在哪栏悬停都一样): 头 = 组名 (组色) · 窗口年化 · 窗口; 下 = 窗口内日收益的读数, 两对一行
+void slot_tip(const LayerDerived &d, const Slot &s, int cursor_day) {
+  const LayerBox &b = d.box[s.line];
+  const float ann = d.lay_ann[s.line][static_cast<size_t>(cursor_day)];
+  const auto signed_col = [](float v) { return v > 0.f ? kit::kUp : v < 0.f ? kit::kDn
+                                                                            : kit::theme::kText; };
+  ImGui::BeginTooltip();
+  ImGui::TextColored(s.col, "%s", s.tag);
+  ImGui::SameLine();
+  if (std::isnan(ann))
+    ImGui::TextColored(kit::kDn, "爆仓");
+  else
+    ImGui::TextColored(signed_col(ann), "年化 %+.1f%%", ann);
+  ImGui::SameLine();
+  if (cursor_day == d.days && d.win == d.days)
+    ImGui::TextDisabled("全段");
+  else
+    ImGui::TextDisabled("光标前 %d 日", std::min(cursor_day, d.win));
+  if (b.n) {
+    ImGui::Separator();
+    ImGui::TextDisabled("日收益");
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ImGui::GetFontSize() * 0.5f, 1.f));
+    if (ImGui::BeginTable("##slot_tip", 4, ImGuiTableFlags_SizingFixedFit)) {
+      const auto cell = [&](const char *k, float v, bool pct) {
+        char t[24];
+        std::snprintf(t, sizeof(t), pct ? "%+.2f%%" : "%+.2f", v);
+        ImGui::TableNextColumn();
+        ImGui::TextColored(kit::theme::kDim, "%s", k);
+        ImGui::TableNextColumn();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(t).x));
+        ImGui::TextColored(pct ? signed_col(v) : kit::theme::kText, "%s", t);
+      };
+      cell("均值", b.mean, true), cell("中位", b.q[3], true);
+      cell("P5", b.q[1], true), cell("P95", b.q[5], true);
+      cell("P1", b.q[0], true), cell("P99", b.q[6], true);
+      cell("最差", b.lo, true), cell("最好", b.hi, true);
+      cell("偏度", b.skew, false), cell("超额峰度", b.kurt, false);
+      ImGui::EndTable();
+    }
+    ImGui::PopStyleVar();
+  }
+  ImGui::EndTooltip();
+}
+
 // 中栏: 光标日截面 = 各分层线在光标日的值 (与左图同一量) 的横柱; 柱色按组号, 柱长非单调即分层破绽. 须在 plot_layers 的子图内调 (y 由 LinkRows 跟左图)
 void plot_section(const LayerDerived &d, const LayerRange &year, const bool *show, const bool *hover, int cursor_day) {
   if (!ImPlot::BeginPlot("##section", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
@@ -101,6 +165,7 @@ void plot_section(const LayerDerived &d, const LayerRange &year, const bool *sho
   }
   const float margin = (v_hi > v_lo ? v_hi - v_lo : 1.f) * 0.03f;
   follow_limits(ImAxis_X1, v_lo - margin, v_hi + margin);
+  fit_default(v_lo - margin, v_hi + margin, year);
   const double zero = 0.0;
   ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
   ImPlot::PlotInfLines("##zero", &zero, 1);
@@ -116,13 +181,8 @@ void plot_section(const LayerDerived &d, const LayerRange &year, const bool *sho
     std::snprintf(id, sizeof(id), "##b%d", s[i].line);
     ImPlot::PlotBars(id, &x, &y, 1, slot * 0.8 * s[i].w, ImPlotBarsFlags_Horizontal);
   }
-  if (ImPlot::IsPlotHovered()) {
-    const int i = std::clamp(static_cast<int>(std::floor((ImPlot::GetPlotMousePos().y - year.y_lo) / slot)), 0, ns - 1);
-    if (std::isnan(v[i]))
-      kit::tip("%s  爆仓 (光标日前某日收益 ≤ −100%%)", s[i].tag);
-    else
-      kit::tip("%s  %+.3f  (光标日前 %d 日对数累计, 按 %d 日折年, %%)", s[i].tag, v[i], d.win, d.win);
-  }
+  if (const int i = hovered_slot(year, ns); i >= 0)
+    slot_tip(d, s[i], cursor_day);
   ImPlot::EndPlot();
 }
 
@@ -159,37 +219,32 @@ void box_layers(LayerDerived &d, int cursor_day) {
       m2 += e2, m3 += e2 * e, m4 += e2 * e2;
     }
     m2 /= static_cast<double>(v.size()), m3 /= static_cast<double>(v.size()), m4 /= static_cast<double>(v.size());
-    b.mean = static_cast<float>(mu), b.sd = static_cast<float>(std::sqrt(m2));
+    b.mean = static_cast<float>(mu);
     if (m2 > 0.0)
       b.skew = static_cast<float>(m3 / (m2 * std::sqrt(m2))), b.kurt = static_cast<float>(m4 / (m2 * m2) - 3.0);
   }
 }
 
 // 右栏: 光标日窗口内各分层线的日收益分布 (%), 槽位与截面柱逐槽对齐; 一线一条横向箱须:
-//   细须 P1–P99, 粗须 P5–P95, 箱 P25–P75 (组色), 白竖线 = 中位, 白圈 = 均值, 淡点 = 窗内极值; x 视野贴各槽 P1–P99 (含 0), 双击 = 连极值一起贴
-void plot_dist(const LayerDerived &d, const LayerRange &year, const bool *show, const bool *hover) {
+//   细须 P1–P99, 粗须 P5–P95, 箱 P25–P75 (组色), 白竖线 = 中位, 白圈 = 均值; x 视野 0 恒居中, 半宽盖住各槽 P1–P99 (左右尾长短直接可比); 极值只进悬停卡
+void plot_dist(const LayerDerived &d, const LayerRange &year, const bool *show, const bool *hover, int cursor_day) {
   if (!ImPlot::BeginPlot("##dist", ImVec2(), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend))
     return;
   ImPlot::SetupAxes(nullptr, nullptr, kSlotAxis | ImPlotAxisFlags_NoGridLines, kSlotAxis);
   Slot s[kLayerLines];
   const int ns = section_slots(show, hover, s);
-  float x_lo = 0.f, x_hi = 0.f, e_lo = 0.f, e_hi = 0.f;
+  float x_lo = 0.f, x_hi = 0.f;
   for (int i = 0; i < ns; ++i)
-    if (const LayerBox &b = d.box[s[i].line]; b.n) {
+    if (const LayerBox &b = d.box[s[i].line]; b.n)
       x_lo = std::min(x_lo, b.q[0]), x_hi = std::max(x_hi, b.q[kBoxQn - 1]);
-      e_lo = std::min(e_lo, b.lo), e_hi = std::max(e_hi, b.hi);
-    }
-  const float margin = (x_hi > x_lo ? x_hi - x_lo : 1.f) * 0.03f;
-  follow_limits(ImAxis_X1, x_lo - margin, x_hi + margin);
+  const double half = std::max(std::max(-x_lo, x_hi), 1e-3f) * 1.03; // 0 恒居中: 半宽 = 最远的 P1 / P99 + 边
+  follow_centered(ImAxis_X1, half);
+  fit_default(-half, half, year);
   const double zero = 0.0;
   ImPlot::SetNextLineStyle(kit::kRefLine, 1.0f);
   ImPlot::PlotInfLines("##zero", &zero, 1);
   const double slot = (year.y_hi - year.y_lo) / ns;
   if (ImPlot::BeginItem("##box")) {
-    if (ImPlot::FitThisFrame()) {
-      ImPlot::FitPointX(e_lo);
-      ImPlot::FitPointX(e_hi);
-    }
     ImDrawList *dl = ImPlot::GetPlotDrawList();
     const ImU32 white = ImGui::GetColorU32(kColLS);
     for (int i = 0; i < ns; ++i) {
@@ -207,26 +262,11 @@ void plot_dist(const LayerDerived &d, const LayerRange &year, const bool *show, 
         dl->AddRect(ImVec2(px(b.q[2]) - 1.f, yc - ht - 1.f), ImVec2(px(b.q[4]) + 1.f, yc + ht + 1.f), white, 0.f, 0, kHiScale);
       dl->AddLine(ImVec2(px(b.q[3]), yc - ht), ImVec2(px(b.q[3]), yc + ht), white, 1.5f);
       dl->AddCircle(ImVec2(px(b.mean), yc), 2.5f, white, 0, 1.f);
-      dl->AddCircleFilled(ImVec2(px(b.lo), yc), 1.5f, faint);
-      dl->AddCircleFilled(ImVec2(px(b.hi), yc), 1.5f, faint);
     }
     ImPlot::EndItem();
   }
-  if (ImPlot::IsPlotHovered()) {
-    const int i = std::clamp(static_cast<int>(std::floor((ImPlot::GetPlotMousePos().y - year.y_lo) / slot)), 0, ns - 1);
-    const LayerBox &b = d.box[s[i].line];
-    if (!b.n)
-      kit::tip("%s  窗内无交易日 (光标在起点)", s[i].tag);
-    else
-      kit::tip("%s  光标日前 %d 日的日收益分布 (%%)\n"
-               "均 %+.3f  sd %.3f  偏度 %+.2f  超额峰度 %+.2f\n"
-               "P1 %+.3f  P5 %+.3f  P25 %+.3f\n"
-               "中位 %+.3f\n"
-               "P75 %+.3f  P95 %+.3f  P99 %+.3f\n"
-               "最低 %+.3f  最高 %+.3f\n"
-               "细须 P1–P99 / 粗须 P5–P95 / 箱 P25–P75 / 白线 中位 / 白圈 均值 / 淡点 极值; 双击连极值一起贴",
-               s[i].tag, b.n, b.mean, b.sd, b.skew, b.kurt, b.q[0], b.q[1], b.q[2], b.q[3], b.q[4], b.q[5], b.q[6], b.lo, b.hi);
-  }
+  if (const int i = hovered_slot(year, ns); i >= 0)
+    slot_tip(d, s[i], cursor_day);
   ImPlot::EndPlot();
 }
 
@@ -301,7 +341,7 @@ void empty_plot(const char *title, const ImVec2 &size, const char *hint) {
   }
 }
 
-// 前缀对数和 cum[c] = Σ_{d<c} ln(1 + r_d); 某日 r_d ≤ −100% (单只级尾部 / LS 空头暴涨) = 爆仓, 该线此后 NaN 不画; LS Sharpe = 日收益 Daily (rule/Annual.hpp, 全仓同一口径)
+// 前缀对数和 cum[c] = Σ_{d<c} ln(1 + r_d); 某日 r_d ≤ −100% (单只级尾部 / LS 空头暴涨) = 爆仓, 该线此后 NaN 不画; LS Sharpe = 日收益 Daily (lib/rule/Annual.hpp, 全仓同一口径)
 void derive_layers(LayerDerived &d, std::vector<base::Ymd> dates, const float *const *lay, const float *const *ls, const float *turn) {
   d = LayerDerived{};
   d.days = static_cast<int>(dates.size());
@@ -377,7 +417,7 @@ void plot_layers(LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &
   else
     std::snprintf(title, sizeof(title), "分层对数累计 %s###ts", mode);
   const int n = d.days + 1;
-  float col_ratios[3] = {4.f, 1.f, 1.f};
+  float col_ratios[3] = {5.f, 1.f, 1.f};
   LayerRange year{};
   bool show[kLsLines] = {}, hover[kLsLines] = {};
   kit::ThinPlot tp;
@@ -409,10 +449,12 @@ void plot_layers(LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &
       ImPlot::SetupAxes(nullptr, nullptr, kit::kAxisThin, kit::kAxisThin);
       kit::DayAxis day_ax{d.dates, 1.0, 0.0, {}, [&d](double v) { return kit::when_at(d.dates, std::lround(v) - 1); }}; // 日 i 的日界 = 前一日收 x = i; 读数 = 最近的日末
       setup_day_axis(day_ax);
-      follow_limits(ImAxis_X1, 0, std::max(1, d.days) * (1.0 + kCursorPad));
+      const double x_hi = std::max(1, d.days) * (1.0 + kCursorPad);
+      follow_limits(ImAxis_X1, 0, x_hi);
       follow_limits(ImAxis_Y1, year.y_lo, year.y_hi);
       ImPlot::SetupLegend(ImPlotLocation_SouthWest, ImPlotLegendFlags_None);
       kit::thin_setup();
+      fit_default(0.0, x_hi, year);
       if (d.win < d.days) { // 光标日窗口带 (先画, 不遮线)
         const ImPlotRect lim = ImPlot::GetPlotLimits();
         ImPlot::PushPlotClipRect();
@@ -478,9 +520,9 @@ void plot_layers(LayerDerived &d, bool absolute, int &cursor_day, const ImVec2 &
       kit::thin_end();
     }
     ImPlot::PopStyleColor();
-    plot_section(d, year, show, hover, cursor_day);
     box_layers(d, cursor_day);
-    plot_dist(d, year, show, hover);
+    plot_section(d, year, show, hover, cursor_day);
+    plot_dist(d, year, show, hover, cursor_day);
     ImPlot::EndSubplots();
   }
   ImPlot::PopStyleVar();

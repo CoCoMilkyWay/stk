@@ -1,6 +1,6 @@
 // StreamService<Target> — Features 页流式分析目标的单 worker 编排 (目标即全部配置, 不派生)
 //
-// 线程模型 (骨架见 base/thread/Service.hpp; 目标形状与发布协议见 features/app/analysis/Analysis.hpp):
+// 线程模型 (骨架见 lib/base/thread/Service.hpp; 目标形状与发布协议见 features/app/analysis/Analysis.hpp):
 //   - GUI 线程: request_compute(args...) = Target::request(data, args...) 解析参数快照成 Req = store::Request<Target::Spec>
 //     (ReadScope: 月份表 + 池轴 + 库目录, worker 不碰 config; Spec: 目标自己的输入) → 覆盖挂起请求 + 取消在跑
 //   - worker 线程: 库集各库 store::Reader (常驻; 清单没变复用) → target.run(req, readers)
@@ -12,11 +12,11 @@
 //   挂起的请求跨 stop / start 存活, 重进自动续算.
 #pragma once
 
-#include "base/thread/Service.hpp"
 #include "features/app/analysis/Correlation.hpp"
 #include "features/app/analysis/Distribution.hpp"
 #include "features/app/analysis/Preview.hpp"
 #include "features/app/analysis/Transform.hpp"
+#include "lib/base/thread/Service.hpp"
 
 #include <cassert>
 #include <optional>

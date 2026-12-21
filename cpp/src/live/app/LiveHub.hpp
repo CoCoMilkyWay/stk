@@ -1,4 +1,4 @@
-// Live 任务的中枢: 一个 Broker (客户端适配表 live/client/Clients.hpp 里选一个, 点「连接」才建) + 新浪行情 + 两融条款 + 下单 / 调仓 / 拉取事务, 券商无关;
+// Live 任务的中枢: 一个 Broker (客户端适配表 live/client/registry/Registry.hpp 里选一个, 点「连接」才建) + 新浪行情 + 两融条款 + 下单 / 调仓 / 拉取事务, 券商无关;
 //   页面只认中枢, 不碰 Broker (刷新 / 定时 / 画面都经中枢转)
 //   快照: 后台改、GUI 每帧取, 一律不可变 shared_ptr (指针换了 = 换了一份): Broker 的 Snapshot, 中枢的 Inputs / Task / 最近几单;
 //     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (base::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
@@ -17,7 +17,7 @@
 //   锁仓 (页面每行的小锁): 整只退出归属、调仓不动 (出各池的持有与理论持股, 池资金随之少了这份市值); 解锁即回池外未分配 (在某池成分里即随对账进池)
 //   实盘因子: 有策略 (attrib.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(因子), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
-//     按 (打分, 资金) 变了才重算 (base::Stage; alpha::engine::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
+//     按 (打分, 资金) 变了才重算 (base::Stage; alpha::portfolio::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
 //   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Today::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (live/app/QuoteFeed.hpp). 盘口列同帧复用其 5 档.
 //     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/trade/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
@@ -40,14 +40,14 @@
 //   后台线程各持核心的 shared_ptr (在途的客户端操作做完即退)
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/text/Format.hpp"
-#include "base/thread/Stage.hpp"
-#include "factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
+#include "lib/base/text/Format.hpp"
+#include "lib/base/thread/Stage.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
 #include "live/app/LiveFactorService.hpp"
 #include "live/broker/Broker.hpp"
 #include "live/broker/Trace.hpp"
-#include "live/client/Clients.hpp"
+#include "live/client/registry/Registry.hpp"
 #include "live/pull/Terms.hpp"
 #include "live/trade/Attrib.hpp" // PoolOf (池的账)
 #include "live/trade/Board.hpp"
@@ -137,8 +137,8 @@ struct Fund {
                         kKeep,
                         kOut };
   struct Factor {
-    alpha::engine::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
-    std::string key;                 // 落盘键 = 组合名 + "|" + 条目键
+    alpha::portfolio::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
+    std::string key;                    // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
     live::rebal::Bal due;                  // 等成交的买入 (今日调仓已下、回写时未成; 迟到的成交对账补给它, 见 live/trade/Attrib.hpp)
     std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
@@ -261,7 +261,7 @@ struct Inputs {
     std::string err; // 读不出的原因
   } list;
   std::shared_ptr<const Fund> fund;
-  // 因子键 → 此刻的缓冲本 (alpha::engine::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
+  // 因子键 → 此刻的缓冲本 (alpha::portfolio::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
   //   + 池名 → 成分 (池的 Bar 库轴; 打分没到的不在): 池外未分配对账时进先含它的池 (黏性)
   struct Book {
     std::vector<std::string> members;
@@ -297,7 +297,7 @@ struct PlanView {
   bool ready() const { return plan.has_value(); }
 };
 
-// ui.json (界面态, disk/Json.hpp; 成员清单在 LiveHub.cpp): 隐私 · 单票上限; 策略与份额随资金落 attrib.json
+// ui.json (界面态, lib/disk/Json.hpp; 成员清单在 LiveHub.cpp): 隐私 · 单票上限; 策略与份额随资金落 attrib.json
 struct UiFile {
   bool priv = false;
   double cap = 0.0;
@@ -371,7 +371,7 @@ public:
   const std::vector<std::string> &wipe() const { return wipe_; }
   void settle_wipe(bool apply);
   // 因子 a 所在策略的末份打分, 须其腿实时且对得上条目; 否则 (未到 / 不可实时 / 腿不计) = 空
-  const alpha::engine::LiveScore *score(const FactorAt &a) const;
+  const alpha::portfolio::LiveScore *score(const FactorAt &a) const;
   std::optional<float> pct(const FactorAt &a, const std::string &code) const; // 因子在 code 上的池内分位 (1 = 最好); 无 = 空
   // 因子文件里的: 中文名 (没有 = 文件名主干) / 说明 / 条目缓冲本的年换手 (倍, 单边; 读不到 = 空)
   struct FactorInfo {
@@ -411,7 +411,7 @@ private:
   base::Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_;                                // 策略 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
   std::shared_ptr<const LiveFactorResult> factor_out_;                                                 // 末份打分 (空 = 未到)
   std::vector<std::string> strats_;                                                                    // 策略 (读回 = 资金序, 新加的接末尾)
-  base::Stage<PtrPair, std::vector<const alpha::engine::LiveScore *>> factor_;                         // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
+  base::Stage<PtrPair, std::vector<const alpha::portfolio::LiveScore *>> factor_;                      // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
   base::Stage<std::pair<std::vector<std::string>, uint64_t>, std::map<std::string, FactorInfo>> info_; // (各因子的条目与缓冲本, 数据代) → 因子键 → 文件里的
   std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                                        // 看过的快照 / 待确认的清掉据的那份
   std::string doubt_;

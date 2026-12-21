@@ -1,6 +1,6 @@
 #include "live/pull/Pulled.hpp"
 
-#include "disk/Disk.hpp"
+#include "lib/disk/Disk.hpp"
 #include "live/broker/Base.hpp"
 
 #include <cassert>

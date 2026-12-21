@@ -1,7 +1,7 @@
 // OperatorsService — Alpha→Operators 表的单 worker: 一张合成张量喂给 OpTable 全部算子,
 // 逐算子跑 cpu (挖掘向量) / stream (实盘流式) / gpu (CUDA, 编了才有), 对拍 + 计时, 算完一行发布一行.
 //
-// 线程模型 (base/thread/Service.hpp, 随对象):
+// 线程模型 (lib/base/thread/Service.hpp, 随对象):
 //   - GUI 线程: request(req) 覆盖挂起请求 + 取消在跑; request_cancel 只中断
 //   - worker:   run = 全行复位 Pending → 逐算子 Running → 算 → 持锁写回 Done, publish(1)
 //   - UI:       持 mutex 读 rows 快照; 进度走原子, 免锁
@@ -10,7 +10,7 @@
 // 与整轮完整性, 不过就删文件), 命中的话经 adopt_snapshot 直接摆成 Done, worker 空等; 只有手动
 // Run (或本地无有效快照) 才真算, 一轮结束由 TaskAlpha 落盘.
 //
-// 对拍口径与 op_check 完全一致 (同一份 factor/check/Op.hpp, check/Stat.hpp): Plain profile, 配方按算子,
+// 对拍口径与 op_check 完全一致 (同一份 lib/factor/check/Op.hpp, check/Stat.hpp): Plain profile, 配方按算子,
 // d/k 按每算子默认表 (kDParams / kKParams), 容差 tol_of(name, gpu, Plain). 差别只在
 // op_check 全扫 profile × d, 这里每算子只跑一组默认参数.
 // 计时: cpu / stream = 整段 wall time (steady_clock); gpu = 纯 kernel (cudaEvent, 不含
@@ -20,10 +20,10 @@
 // 预触页后跨算子复用, GPU 走常驻 Session; 算子之间只剩一张输出的 D2H (宿主 pin 过, DMA) 与 compare.
 #pragma once
 
-#include "alpha/engine/Table.hpp" // RowState
-#include "base/thread/Service.hpp"
-#include "factor/Contract.hpp"
-#include "factor/check/Op.hpp"
+#include "alpha/factors/Table.hpp" // RowState
+#include "lib/base/thread/Service.hpp"
+#include "lib/factor/check/Op.hpp"
+#include "lib/factor/contract/Contract.hpp"
 
 #include <atomic>
 #include <string>
@@ -31,7 +31,7 @@
 
 namespace alpha::app {
 
-using namespace engine;
+using namespace factors;
 
 struct RoundCtx; // 一轮的常驻件 (输入缓存 / 输出缓冲 / GPU 会话), 定义在 .cpp
 
@@ -47,7 +47,7 @@ struct OperatorsRequest {
 };
 
 // 一行 = 一个算子: 静态列 + 一个跑手 (RunFn) + 跑手发布的动态列. 所有行同一套: OpTable 算子由宏实例化跑手,
-// 评估算子 Stat / Search (factor/stat, factor/search; 不在 OpTable, 前两行) 各自一个手写跑手, worker 一视同仁.
+// 评估算子 Stat / Search (lib/factor/stat, lib/factor/search; 不在 OpTable, 前两行) 各自一个手写跑手, worker 一视同仁.
 // 字段名 = JSON 键 = UI 表头 (全库统一叫法); 唯一例外: operator 是 C++ 保留字, 字段退而叫 op
 // 对拍统一两格, 各挂在自己的时间列上:
 //   cpu_chk = cpu 对该行的 golden: OpTable 行 = stream (实盘路径); Search = Stat CPU 参考 (+ 分块 ≡ 整块); Stat 的 cpu 即 golden, cpu_chk = 账集 ↔ 行核 (compare_book)

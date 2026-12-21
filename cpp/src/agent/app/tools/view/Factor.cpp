@@ -1,13 +1,13 @@
 // view 的因子模式 (与特征模式对仗: 扫描 → 收尾 → 各节): 因子作业一趟 Eval (分块; 全部持有期, 与 Run 同一份 EvalStat / 调仓缓冲 + 本持有期的超额日净值 + 逐行 rIC)
 //   + 流式观察核一趟 FactorScan (本持有期: 分布 / 时段与月份 / 尾部 / 对照 / 两端持仓 / 例图)
 //   → 表达式 / 总览 / 分布 / 收益 (期限 · 尾部 · 时间) / 对照 (参照) / 持仓 (总体 · 盘面标签 · 开仓前后 · 调仓 · 例图) → 版式; 各节自带折叠的那一行
-#include "agent/app/Config.hpp"
+#include "agent/app/core/Config.hpp"
 #include "agent/app/tools/view/Chart.hpp"
 #include "agent/app/tools/view/Scan.hpp"
 #include "agent/app/tools/view/View.hpp"
 
-#include "factor/stat/Book.hpp"
-#include "math/Lsq.hpp"
+#include "lib/factor/stat/Book.hpp"
+#include "lib/math/fit/Lsq.hpp"
 
 #include <functional>
 #include <random>
@@ -98,7 +98,7 @@ struct Horizon {
 };
 
 struct Eval {
-  alpha::engine::EvalStat est;
+  alpha::factors::EvalStat est;
   std::vector<base::Ymd> dates;             // 评估期交易日
   std::vector<float> ls;                    // [日] 本持有期整组超额 LS 的日收益 (毛)
   Acc ric;                                  // 本持有期的逐行 rIC
@@ -108,15 +108,15 @@ struct Eval {
 };
 
 // 没成 = 坏因写进 why
-alpha::engine::Rc eval_of(alpha::engine::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
-  const alpha::engine::FactorRef f0{factor.e.canon, factor.frame, st::Ret::Excess};
-  alpha::engine::ForestPass<alpha::engine::DayProbes> fp(env.fsc, env.fsc.ft->y.holds, alpha::engine::Roots(*env.fsc.ft, std::span(&f0, 1)), [&](alpha::engine::DayProbes &q) {
-    q.at<alpha::engine::NavP>().only = env.ctx->hold;
-    q.at<alpha::engine::IcPdfP>().land = true;
+alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
+  const alpha::factors::FactorRef f0{factor.e.canon, factor.frame, st::Ret::Excess};
+  alpha::factors::ForestPass<alpha::factors::DayProbes> fp(env.fsc, env.fsc.ft->y.holds, alpha::factors::Roots(*env.fsc.ft, std::span(&f0, 1)), [&](alpha::factors::DayProbes &q) {
+    q.at<alpha::factors::NavP>().only = env.ctx->hold;
+    q.at<alpha::factors::IcPdfP>().land = true;
   });
-  alpha::engine::Job job;
-  const alpha::engine::Rc rc = alpha::engine::eval_job(F, env.fsc, fp, job);
-  if (rc != alpha::engine::Rc::Ok) {
+  alpha::factors::Job job;
+  const alpha::factors::Rc rc = alpha::factors::eval_job(F, env.fsc, fp, job);
+  if (rc != alpha::factors::Rc::Ok) {
     why = fp.why(0, rc, job);
     return rc;
   }
@@ -124,13 +124,13 @@ alpha::engine::Rc eval_of(alpha::engine::Lease &F, const ViewEnv &env, const Fac
   ev.dates = job.dm.stat_dates();
   if (!(ev.H = ev.est.find_hold(env.ctx->hold)))
     return rc;
-  const alpha::engine::DayProbes &q = fp.probes(0);
-  const alpha::engine::LedgerLines &nav = q.at<alpha::engine::NavP>().out; // [kNavExcess][日] 本持有期的超额线
+  const alpha::factors::DayProbes &q = fp.probes(0);
+  const alpha::factors::LedgerLines &nav = q.at<alpha::factors::NavP>().out; // [kNavExcess][日] 本持有期的超额线
   assert(nav.P > 0 && static_cast<size_t>(nav.P) == ev.dates.size() && "有统计即有日净值");
-  const float *ls = nav.at(alpha::engine::kNavLayers); // 超额线序: 整组超额 LS 紧随超额分层
+  const float *ls = nav.at(alpha::factors::kNavLayers); // 超额线序: 整组超额 LS 紧随超额分层
   ev.ls.assign(ls, ls + nav.P);
   const int T = job.rows();
-  const float *rr = q.at<alpha::engine::IcPdfP>().line.data() + static_cast<size_t>(ev.H - ev.est.hold) * static_cast<size_t>(T); // [hd][评估期行]
+  const float *rr = q.at<alpha::factors::IcPdfP>().line.data() + static_cast<size_t>(ev.H - ev.est.hold) * static_cast<size_t>(T); // [hd][评估期行]
   for (int t = 0; t < T; ++t) {
     ++ev.ric.n_total;
     if (ev.ric.add(rr[t]))
@@ -144,10 +144,10 @@ alpha::engine::Rc eval_of(alpha::engine::Lease &F, const ViewEnv &env, const Fac
     if (!x || x->n < 3)
       continue;
     m.x = x, m.ls = st::pnl(*x, st::ls_period(*x), ev.est.turn_of(*x).lv[0], amount, fee);
-    const alpha::engine::BufStat &bs = ev.est.buf_of(*x);
+    const alpha::factors::BufStat &bs = ev.est.buf_of(*x);
     for (int r = 0; r < st::kBufRowN; ++r)
       for (int n = 0; n < st::kBufs; ++n)
-        if (const st::Pnl b = st::pnl(*x, st::per_period(*x, bs.ret[r][n]), bs.flow[r][n], amount, fee); bs.hold[r][n] >= alpha::engine::kBufMinHold && (m.br < 0 || b.ann() > m.buf.ann()))
+        if (const st::Pnl b = st::pnl(*x, st::per_period(*x, bs.ret[r][n]), bs.flow[r][n], amount, fee); bs.hold[r][n] >= alpha::factors::kBufMinHold && (m.br < 0 || b.ann() > m.buf.ann()))
           m.br = r, m.bn = n, m.buf = b;
     if (ev.best_h < 0 || m.ls.ann() > ev.hs[static_cast<size_t>(ev.best_h)].ls.ann())
       ev.best_h = h;
@@ -232,7 +232,7 @@ struct FactorScan {
 
   FactorScan(const ViewEnv &env, const Eval &ev, const FactorSpec &factor, const std::vector<std::string> &exprs, std::string cut);
   StreamCfg cfg();
-  void chunk(const ChunkView &cv, alpha::engine::Lease &F);
+  void chunk(const ChunkView &cv, alpha::factors::Lease &F);
   void settle();
   double tail_ls(int j) const { return (all.tail_of(0, j) - all.tail_of(1, j)) / 2; }
   bool split(size_t j) const; // 条件: 参照 j 的三等分高 / 低 rIC 差 2 倍
@@ -295,7 +295,7 @@ StreamCfg FactorScan::cfg() {
           .work = sizeof(double) + 3.0 * sizeof(float)};
 }
 
-void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
+void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
   s.chunk(cv, F);
   const int T = cv.blk.s.T, A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, total_T = static_cast<int>(cv.dates.size()) * seg;
   const size_t M = names.size();
@@ -330,7 +330,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
     }
   });
   const auto ret = [&](int a, int t1, int t0) { return cum[static_cast<size_t>(t1) * static_cast<size_t>(A) + static_cast<size_t>(a)] - cum[static_cast<size_t>(std::max(0, t0)) * static_cast<size_t>(A) + static_cast<size_t>(a)]; };
-  const alpha::engine::LabelPlanes &lb = *cv.blk.y.labels[0];
+  const alpha::factors::LabelPlanes &lb = *cv.blk.y.labels[0];
   // 对照 (抽样行)
   const int rstep = row_step(std::max(1, (cv.w_rows() - lag) / kExplainRows), seg);
   std::vector<Contrast> ta(static_cast<size_t>(F.S.ex.threads()), Contrast(M));
@@ -649,7 +649,7 @@ void FactorScan::returns(ViewRes &R) const {
                                  "close / T+1O 整开整平从不交接, 成本按两侧撮合价算", "因子层 (" + level + ") 上不成立的持有期 (短于或不整除行长) 不列; 统计不足 3 行的写 —",
                                  "中位 mono = 滚动窗 (评估期 / " + std::to_string(st::kRollParts) + ") mono 的中位, Search 打分用, 全期 mono 门槛用", "rAC = 因子秩隔一个持有期的截面自相关",
                                  "两条线: 多空 = ½ (G20 做多 − G1 做多), 两本各半资金; 缓冲多头 = 该持有期调仓缓冲 (持仓 · 调仓) 里净多头最高的一本 (日均持仓 ≥ " +
-                                     text::num(alpha::engine::kBufMinHold) + " 只), 写成 持仓率 · N",
+                                     text::num(alpha::factors::kBufMinHold) + " 只), 写成 持仓率 · N",
                                  "每期格 = 毛 − 成本 = 净 (bp, 成本金额段 " + amount_name(env.ctx->cost.amount) + "); 年化 = 每期净 × 每年期数; 年换手 = 单边倍数 (多空 = 两端均)", "SR = 多空日净值 Sharpe, β = 多空对市场",
                                  "每期数随持有期变长自然变大, 不同持有期按年化比", "本会话 = 会话作用域的持有期, 其余各节都按它算", "* = 该列年化最高"}),
                          read_of({"* 所在 = 收益到位的节奏", "* 不在本会话 = 信号节奏与持有期不配, 调表达式的平滑窗口", "短期限净为负 = 换手吃光", "长期限 mono 回落 = 信号衰减",
@@ -675,7 +675,7 @@ void FactorScan::returns(ViewRes &R) const {
                           per(m.ls), Cell((h == ev.best_h ? "*" : "") + text::chg1(m.ls.ann()), m.ls.ann()), Cell(text::fmt("%+.1f", x.sharpe), x.sharpe), text::fmt("%+.2f", x.beta),
                           base::thou(m.ls.turn())};
     if (m.br < 0)
-      row.insert(row.end(), {"— (没有日均持仓 ≥ " + text::num(alpha::engine::kBufMinHold) + " 只的本)", "—", "—", "—"});
+      row.insert(row.end(), {"— (没有日均持仓 ≥ " + text::num(alpha::factors::kBufMinHold) + " 只的本)", "—", "—", "—"});
     else
       row.insert(row.end(), {book_name(m.br, m.bn), per(m.buf), Cell((h == ev.best_b ? "*" : "") + text::chg1(m.buf.ann()), m.buf.ann()), base::thou(m.buf.turn())});
     tt.rows.push_back(std::move(row));
@@ -883,7 +883,7 @@ void FactorScan::holdings(ViewRes &R) const {
       .bullets({how_of({"全池平均, 零点 = 开仓行收盘价", "两端各等距抽 " + base::thou(static_cast<double>(kEvents)) + " 段", "开仓前的点 = 该点到开仓的累计超额, 开仓后的点 = 开仓到该点的累计超额"}),
                 read_of({"前逆后顺 = 反转", "前后同向 = 动量", "期末前走平 = 持有期偏长"})})
       .table(std::move(rp));
-  const alpha::engine::BufStat &bs = ev.est.buf_of(H);
+  const alpha::factors::BufStat &bs = ev.est.buf_of(H);
   const int br = me.br, bn = me.bn;
   pg.h4("调仓");
   Tab bt{{"持仓率 \\ 每期 bp"}, {}};
@@ -900,7 +900,7 @@ void FactorScan::holdings(ViewRes &R) const {
   }
   pg.bullets({how_of({"只做多", "满仓 = M × 池内只数; 已持有的跌出留仓线 (秩分位 < (1 − M)(1 − N/2)) 才卖, 留仓优先占位, 空位按秩补秩分位进前 M 的票, 过线的不足即部分空仓",
                       "N 越大缓冲越宽, 只降换手不拉宽持仓", "锚点型持有期 (close / T+1O) 每批整建整平从不交接, 各 N 同一份", "格 = 每期毛 − 成本 = 净, 括号内年换手倍数",
-                      "* = 日均持仓 ≥ " + text::num(alpha::engine::kBufMinHold) + " 只的本里净最高 (= 期限表本会话行的缓冲多头)",
+                      "* = 日均持仓 ≥ " + text::num(alpha::factors::kBufMinHold) + " 只的本里净最高 (= 期限表本会话行的缓冲多头)",
                       "前 5% · N 0 = 不缓冲的 G20"}),
               read_of({"矩阵应平滑 (沿行 / 列单调或单峰), 格间忽高忽低或孤峰 = 因子没做干净 (噪声大 / 靠少数票)", "往上净涨 = 信号在头部", "往右成本降而毛不降 = 缓冲白赚", "毛随 N 明显降 = 信号衰减快, 不宜久留"})})
       .table(std::move(bt));
@@ -945,7 +945,7 @@ void FactorScan::holdings(ViewRes &R) const {
       likes += (likes.empty() ? "" : ", ") + std::string(e == 0 ? "G20" : "G1") + " 偏向" + fav[e].first + " (" + (likes.empty() ? "提升 " : "") + text::f2(fav[e].second) + ")";
   if (!likes.empty())
     hold.push_back(likes);
-  hold.push_back(br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(alpha::engine::kBufMinHold) + " 只的本" : "缓冲多头最优 " + book_name(br, bn) + " 每期净 " + bp(me.buf.net()) + "bp");
+  hold.push_back(br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(alpha::factors::kBufMinHold) + " 只的本" : "缓冲多头最优 " + book_name(br, bn) + " 每期净 " + bp(me.buf.net()) + "bp");
   R.keys.push_back("持仓: " + text::join(hold, " · "));
 }
 
@@ -958,21 +958,21 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   if (!resolve_factor(c.str("factor"), env, factor, err))
     return fail(err, factor.why);
   factor.cells = true, factor.only_end = kAllGroups;
-  alpha::engine::Lease F(bay.flow);
+  alpha::factors::Lease F(bay.flow);
   if (!F)
     return {};
   Eval ev;
-  const alpha::engine::Rc rc = eval_of(F, env, factor, ev, err);
+  const alpha::factors::Rc rc = eval_of(F, env, factor, ev, err);
   if (bay.cancelled())
     return {};
-  if (rc != alpha::engine::Rc::Ok)
+  if (rc != alpha::factors::Rc::Ok)
     return fail("factor: 没算成: " + err, "没算成: " + text::head(err, 30));
   if (!ev.H)
     return fail("factor: 本持有期 (" + hold_name(env.ctx->hold) + ") 没有统计", "本持有期没有统计");
   FactorScan sc(env, ev, factor, c.strs("exprs"), cut);
   std::vector<base::Ymd> dates;
-  alpha::engine::Job job;
-  if (run_stream(env, F, sc.cfg(), dates, job, err, [&](const ChunkView &cv) { sc.chunk(cv, F); }) != alpha::engine::Rc::Ok)
+  alpha::factors::Job job;
+  if (run_stream(env, F, sc.cfg(), dates, job, err, [&](const ChunkView &cv) { sc.chunk(cv, F); }) != alpha::factors::Rc::Ok)
     return fail(err);
   sc.settle();
   auto res = std::make_shared<ViewRes>();

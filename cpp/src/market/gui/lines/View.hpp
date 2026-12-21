@@ -2,7 +2,7 @@
 //   派生 LinesDerived (结果 / 内容 / 费率 / 成分组 / 价格库发布变; 只读历史 PriceView::series) → 旁支当日尾 LinesLive (各行的行情源变; 只经 Frame::of)
 //   + 二级两份: 滚动分位 LinesRolls (VAL / MARGIN 标的 / 窗长变)
 //   + 末点分位 LinesPcts (窗长 / 区间末 / 估值行变; 不随区间起点) → 区间视图 LinesView (区间 / 当日尾变)
-//   各级一个入口 MakeLines{Derived, Live, Roll, Pct, View} (键, [上级,] 本级): 键 = 它读的东西, 键变 → 本级重算; 上级整份以其 gen 代表 (base/thread/Stage.hpp),
+//   各级一个入口 MakeLines{Derived, Live, Roll, Pct, View} (键, [上级,] 本级): 键 = 它读的东西, 键变 → 本级重算; 上级整份以其 gen 代表 (lib/base/thread/Stage.hpp),
 //     上级的部分以其身份代表 (日轴 + 两类账 LinesAxis / 估值行 LinesVals / 线: 派生时内容不变即沿用上一份的指针, 键持着它 ⇒ 所指活着)
 //   行只一种 LinesRow (篮子 / 因子 / 策略 / 成分股 / 账户), 一张扁平表; 组 = 行号表 (自选组只引别组的行号); 下游各级一律按行号 [行] 存
 //     行 = 两条线 + 可选的行情键 (近况 / 当日 / 资金流 / 日内叠加) + 可选的估值腿 (估值分位 / band);
@@ -12,14 +12,14 @@
 //   组的属性只在组表 kGroupDefs
 #pragma once
 
-#include "rule/Annual.hpp"
-#include "rule/ValRoll.hpp" // 估值滚动窗 / band 档表
+#include "lib/rule/Annual.hpp"
+#include "lib/rule/ValRoll.hpp" // 估值滚动窗 / band 档表
 
 #include "alpha/app/PortfolioService.hpp"
-#include "data/asset/Info.hpp"      // StockInfos (成分行名 / 悬停)
-#include "features/pool/Basket.hpp" // kGroupPool / kBasketGroups
-#include "market/quote/Account.hpp" // Holdings / Equity (账户行)
-#include "market/quote/Quote.hpp"   // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
+#include "data/asset/Info.hpp"           // StockInfos (成分行名 / 悬停)
+#include "features/pool/Basket.hpp"      // kGroupPool / kBasketGroups
+#include "market/quote/core/Account.hpp" // Holdings / Equity (账户行)
+#include "market/quote/core/Quote.hpp"   // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
 
 #include <algorithm>
 #include <array>
@@ -35,7 +35,7 @@
 
 namespace market::gui {
 
-using namespace alpha::engine;
+using namespace alpha::factors;
 using namespace quote;
 
 // 横轴 x = 日并集轴的多日横轴 (Bars.hpp slot_x: 日下标 · kSlots + 分钟槽, 同叠加图 / CTA / 价格库; 竞价并入首根)
@@ -44,7 +44,7 @@ using namespace quote;
 //   点: x 严格升序, 首点 = 首个活跃日日界 (kEdge) 上的起点 (前收 = 前一日末; 首行可在首根就有增量), 其后各点在所在日的行末槽;
 //   带日内形的线 (LineSrc::minutes) 各日换成该日各槽 (锚 = 当日末点, 末点不变 ⇒ 日末视图同不带);
 //   日末视图: 活跃日 [f, l] (起点所在日 ~ 末点所在日); end(k) = 第 k − 1 日末点位 (k = f 为前收; 活跃日内无点的日持平, l 之后持平),
-//   d = 活跃日的日收益前缀 Daily (rule/Annual.hpp; 下标同 e): 窗 = 前缀相减 → 复利年化 / Sharpe
+//   d = 活跃日的日收益前缀 Daily (lib/rule/Annual.hpp; 下标同 e): 窗 = 前缀相减 → 复利年化 / Sharpe
 struct Line {
   std::vector<double> x, y;
   int f = 0, l = -1;          // 无点 = e 空; 只有起点 = l = f − 1
@@ -244,7 +244,7 @@ struct LinesDerived {
                                                                          //   因子 = [items 序, 只含算成的] 该因子单独的缓冲多头 (条目的缓冲本 m × n); id = PortfolioEntry::key,
                                                                          //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
                                                                          //   策略 = 一行, 组合缓冲多头; en | cn = 组合名 | 缓冲多头
-                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
+                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/core/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
                                                                          //     线只取本轴的日根 (不在日脊上的日并进其后首个轴日; 墙钟上另画原始根); 色相按品种号散开
                                                                          //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
                                                                          //   自选 = 账户行 (有则钉首) + [自选序] 可自选组里同 id 的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);
@@ -282,7 +282,7 @@ struct LinesLive {
   double account_now = 0.0;   // 账户线末点对应的净资产 (接上当日 = Holdings::now, 否则回放末日 Equity::nav)
 };
 
-// 二级: VAL / MARGIN 标的的滚动分位 (只随标的 / 窗长; 滚动窗 = rule/ValRoll.hpp). 每口 v (估值五口 = 收益率 EP / BP / SP / CP / DY, 两融两口 = 余额占比 RZ / RQ)
+// 二级: VAL / MARGIN 标的的滚动分位 (只随标的 / 窗长; 滚动窗 = lib/rule/ValRoll.hpp). 每口 v (估值五口 = 收益率 EP / BP / SP / CP / DY, 两融两口 = 余额占比 RZ / RQ)
 // 按贵度 −v (升 = 贵) 逐日在过去 N 自然年 (含当日; N = band_years) 窗内取 valroll::kBandQs 分位 (band 两页同一画法);
 // 当日分位的键: 估值口 = 贵度 (高 = 贵), 两融口 = v 本身 (高 = 占比高); 估值史 (首个可算日起) 不满 1 年 → 不画 (不足 N 年先扩张窗)
 inline constexpr int kBandYearsDef = 1, kBandYearsMax = 15;
@@ -467,7 +467,7 @@ struct LinesViewKey {
 };
 
 // 一级: items = 当前组合的条目 (键的 items 代), res = 组合 / 行情两类的账 (键的 gen 代), infos = 基本面档案 (键的 infos 数); d = 上一份 (按线源沿用) → 本份
-void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
+void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfolio::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
 // 行情键 ⇄ 有行情键的行的 id (互逆; 落盘的选中 / 自选同用): 篮子 = pf_ + 切片代码 + 权重后缀 (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id (含盘上读回的不合写法 / 轴外下标) → 无
 std::string row_id(quote::Ref r);

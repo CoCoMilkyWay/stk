@@ -6,10 +6,10 @@
 //   t 是取到的那一轮的时刻, 同一轮内只有 msg 之间保序
 #include "live/client/tdx/shim/Tool.hpp"
 
-#include "disk/Disk.hpp"
+#include "lib/disk/Disk.hpp"
 #include "live/broker/Base.hpp"
-#include "live/client/tdx/Shim.hpp"
-#include "live/client/tdx/Win.hpp"
+#include "live/client/tdx/driver/Shim.hpp"
+#include "live/client/tdx/driver/Win.hpp"
 
 #include <chrono>
 #include <cmath>

@@ -1,5 +1,5 @@
 #include "live/broker/Broker.hpp"
-#include "base/thread/Detach.hpp"
+#include "lib/base/thread/Detach.hpp"
 #include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
 
@@ -53,7 +53,7 @@ constexpr auto kWatchLinger = 1s; // touch 之后算有人在看的时长
 
 } // namespace
 
-// mu: 发布的一份、进度与上轮结局、轮次与起因; 刷新线程此刻在哪另在 track; 刷新线程脱离 (base/thread/Detach.hpp)
+// mu: 发布的一份、进度与上轮结局、轮次与起因; 刷新线程此刻在哪另在 track; 刷新线程脱离 (lib/base/thread/Detach.hpp)
 struct Broker::Core : base::Detached {
   std::unique_ptr<Driver> d;
   trace::Track track;

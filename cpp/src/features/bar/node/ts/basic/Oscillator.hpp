@@ -20,8 +20,8 @@
 //   本 TU (features/compute/FeedBar.cpp) precise-math: 有限性用 isfinite 判.
 #pragma once
 
-#include "base/container/Ring.hpp"
 #include "features/schema/Input.hpp"
+#include "lib/base/container/Ring.hpp"
 
 #include <algorithm>
 #include <cmath>

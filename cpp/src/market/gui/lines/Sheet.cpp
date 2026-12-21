@@ -1,18 +1,18 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 lines/Common.hpp
 #include "market/gui/lines/Common.hpp"
 
-#include "base/text/Format.hpp"
 #include "features/pool/Basket.hpp" // basket_table
 #include "imgui.h"
 #include "imgui_internal.h" // TableFindByID (右表内容宽)
-#include "kit/chart/HoverSync.hpp"
-#include "kit/chart/Palette.hpp" // tint
-#include "kit/table/Sheet.hpp"   // SheetCol / draw_cell
-#include "kit/widget/Kit.hpp"    // 面板 / 表格样式 / toggle_button / btn_bar
-#include "kit/widget/Reorder.hpp"
-#include "market/quote/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
-#include "rule/Sec.hpp"             // board_of / kBoardDefs
-#include "state/PoolOrder.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/kit/chart/HoverSync.hpp"
+#include "lib/kit/chart/Palette.hpp" // tint
+#include "lib/kit/table/Sheet.hpp"   // SheetCol / draw_cell
+#include "lib/kit/widget/Kit.hpp"    // 面板 / 表格样式 / toggle_button / btn_bar
+#include "lib/kit/widget/Reorder.hpp"
+#include "lib/rule/Sec.hpp" // board_of / kBoardDefs
+#include "lib/state/PoolOrder.hpp"
+#include "market/quote/core/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
 
 #include <algorithm>
 #include <array>

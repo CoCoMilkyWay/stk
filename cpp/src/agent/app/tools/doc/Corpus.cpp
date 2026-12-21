@@ -1,7 +1,7 @@
 #include "agent/app/tools/doc/Corpus.hpp"
-#include "agent/app/Text.hpp"
-#include "base/os/Sys.hpp" // file_text
-#include "disk/Disk.hpp"
+#include "agent/app/core/Text.hpp"
+#include "lib/base/os/Sys.hpp" // file_text
+#include "lib/disk/Disk.hpp"
 
 #include <algorithm>
 #include <cassert>

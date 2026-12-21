@@ -2,16 +2,16 @@
 // 依赖受控浮点: CMake 里已列入 MATH_PRECISE 源 (-fno-fast-math), 与 op_check 同待遇.
 #include "alpha/app/OperatorsService.hpp"
 
-#include "base/text/Format.hpp"
-#include "factor/OpTable.hpp"
-#include "factor/check/Stat.hpp"
-#include "factor/cs/Cpu.hpp"
-#include "factor/cs/Stream.hpp"
-#include "factor/eval/GpuRun.hpp"
-#include "factor/expr/Expr.hpp" // kOps / operand_tex (签名 LaTeX 由表列生成)
-#include "factor/stat/Roll.hpp"
-#include "factor/ts/Cpu.hpp"
-#include "factor/ts/Stream.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/factor/check/Stat.hpp"
+#include "lib/factor/contract/OpTable.hpp"
+#include "lib/factor/cs/Cpu.hpp"
+#include "lib/factor/cs/Stream.hpp"
+#include "lib/factor/eval/GpuRun.hpp"
+#include "lib/factor/expr/Expr.hpp" // kOps / operand_tex (签名 LaTeX 由表列生成)
+#include "lib/factor/stat/Roll.hpp"
+#include "lib/factor/ts/Cpu.hpp"
+#include "lib/factor/ts/Stream.hpp"
 
 #include <algorithm>
 #include <array>
@@ -326,7 +326,7 @@ OperatorsService::OperatorsService() {
     s.out = factor::Dom::REAL;
     s.op = R"tex(\mathrm{rIC},\,\mathrm{IR},\,G_{20},\,\mathrm{LS},\,\mathrm{SR},\,\beta,\,\mathrm{mono},\,\mathrm{rAC})tex";
     s.note = "因子评估: 每 (h, t) 的 rIC / 20 组均值 / 多空 / rAC, 再沿 t 汇总; 挖掘的第一道闸, 每轮先跑";
-    s.doc = "因子评估算子 (factor/stat)\n"
+    s.doc = "因子评估算子 (lib/factor/stat)\n"
             "• 流程: 因子 x + 每持有期 h 一组 fp16 标签 y_h\n"
             "    ◦ → 每 (h, t) 的 rIC / 20 组和 / LS / rAC\n"
             "    ◦ → 沿 t 汇总 (组沿 t 池化)\n"
@@ -361,7 +361,7 @@ OperatorsService::OperatorsService() {
     s.out = factor::Dom::REAL;
     s.op = R"tex(\Sigma_t\,\mathrm{row}_t(x_c, y_h))tex";
     s.note = "挖掘批评估: 每候选每持有期沿 t 累加 (分块带前后带可合并) + 逐行 rIC / 多空; golden = Stat";
-    s.doc = "挖掘批评估算子 (factor/stat 的批: 一 warp 一候选)\n"
+    s.doc = "挖掘批评估算子 (lib/factor/stat 的批: 一 warp 一候选)\n"
             "• 一批候选平面 x_c (c < C) 共用标签 y_h\n"
             "    ◦ 每候选每持有期逐日一份 Sum (= Row 的可合并和), 宿主按日序合成三级 / 中位窗 mono (Search 的目标, stat/Roll.hpp)\n"
             "    ◦ 不落 Row\n"

@@ -5,14 +5,14 @@
 //   持仓权 (篮子账 / 行情篮子 / 回测池篮子同一份, Strip::omega): 源行的目标权 (等权 1 / 加权 收盘总市值) 随其后各日收益漂移; 日频 = 目标权;
 //     漂移两份各自自洽: 价 (grow, 行情价格指数 / 画像) ⇄ 账 (gain = 账集前一批的续持收益, 账集目标权; 不换源的日无交易)
 //   交易日 d 的收益 = close_d / 前收 − 1 (前收 = 行 d−1 的 pre_close, 已除权; d 无成交 → 0) ⇒ grow = 后复权收盘价, 不看可成交 (与行情侧价格指数同口径)
-#include "base/Date.hpp"
-#include "base/container/Csr.hpp"
-#include "base/thread/Exec.hpp"
-#include "factor/stat/Contract.hpp" // LabelPlanes
-#include "factor/stat/Fold.hpp"     // BookLines (选池账)
-#include "features/pool/Panel.hpp"  // Temp (实盘临时日)
+#include "features/pool/Panel.hpp" // Temp (实盘临时日)
 #include "features/schema/Pool.hpp"
 #include "features/store/Lib.hpp"
+#include "lib/base/container/Csr.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/factor/stat/Contract.hpp" // LabelPlanes
+#include "lib/factor/stat/Fold.hpp"     // BookLines (选池账)
 
 #include <atomic>
 #include <cstddef>
@@ -27,7 +27,7 @@
 namespace features::pool {
 
 // all.bar L_1day 日行 (原料带 / 行情篮子合成同一张列表): 列序 = DayCol; 首段 = 日层 K 线列 (KCol 同序) + 前收 = 行情篮子日根读的前 kQuoteCols 列; 过滤项 f 的列 = kColFilter0 + f;
-// 末四列 = 截面门控 cs_valid + T+1 标签 (lb_t1 做多 / lb_nom_t1 名义 / lb_entry_ok 建仓可成交码, rule/Label.hpp): 选池回测的可成交账 (标签有效判据与评估装载同一份 metacol::lab_ok)
+// 末四列 = 截面门控 cs_valid + T+1 标签 (lb_t1 做多 / lb_nom_t1 名义 / lb_entry_ok 建仓可成交码, lib/rule/Label.hpp): 选池回测的可成交账 (标签有效判据与评估装载同一份 metacol::lab_ok)
 enum DayCol : size_t { kColTs = kKTs,
                        kColOpen = kKOpen,
                        kColHigh = kKHigh,
@@ -169,7 +169,7 @@ private:
   std::vector<uint16_t> cls_; // 切片内的类
 };
 
-// 篮子账 (两种权重同一趟, 键 = 权重; 账集 = factor/stat/Book.hpp book_rows, 与因子账 / 行情篮子同一份): 行 r 收盘建仓的一批
+// 篮子账 (两种权重同一趟, 键 = 权重; 账集 = lib/factor/stat/Book.hpp book_rows, 与因子账 / 行情篮子同一份): 行 r 收盘建仓的一批
 //   (持仓日 r + 1) 的成员 = pick(源行 src_of(rb, 行, r + 1 日)) (换源才重选), 目标权 = Strip::omega (源行目标权随价漂移到行 r 收盘);
 //   收益 = 真持有成员 (建仓价点可买, 或沿交接链回走 ≤ kChainDays 日到可买) 按目标权归一的 T+1 标签 (次日仍是成员 = 续持取名义值);
 //   流水 = 两侧量 + 卖不出的量 (不付冲击; 与行情篮子账同形同口径, 净 = BookLines::net)

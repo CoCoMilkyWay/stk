@@ -1,7 +1,7 @@
 // Agent → Mine 页: 现在在干什么 + 会话累计 + 工具用量条
 #include "agent/gui/mine/Common.hpp"
 
-#include "kit/table/Columns.hpp"
+#include "lib/kit/table/Columns.hpp"
 
 namespace agent::gui::detail {
 

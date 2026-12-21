@@ -1,11 +1,11 @@
 // Alpha → Inspect 页: 左下 —— rIC / alpha 分布 + 日内逐时刻 rIC
 #include "alpha/gui/inspect/Common.hpp"
 
-#include "kit/chart/Chart.hpp"
-#include "kit/chart/Palette.hpp"
-#include "kit/chart/TodAxis.hpp"
-#include "kit/widget/Tip.hpp"
-#include "math/distribution/PdfFit.hpp"
+#include "lib/kit/chart/Chart.hpp"
+#include "lib/kit/chart/Palette.hpp"
+#include "lib/kit/chart/TodAxis.hpp"
+#include "lib/kit/widget/Tip.hpp"
+#include "lib/math/distribution/PdfFit.hpp"
 
 namespace alpha::gui::detail {
 
@@ -124,7 +124,7 @@ void plot_alpha(const app::InspectResult &res, const ImVec2 &size) {
   plot_dist({"因子分布###alpha", "alpha", "alpha(t)", a.pdf, a.series, a.mean, 0.0, &a}, size);
 }
 
-// 交易时段 (rule/AClock.hpp) 的底色 [段]; 0 = 不涂 (连续竞价)
+// 交易时段 (lib/rule/AClock.hpp) 的底色 [段]; 0 = 不涂 (连续竞价)
 constexpr ImU32 kPhaseBg[rule::aclock::kPhaseCount] = {IM_COL32(255, 170, 60, 36), IM_COL32(255, 170, 60, 16), 0, IM_COL32(0, 0, 0, 90), 0, IM_COL32(255, 170, 60, 36)};
 // 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画); 择时口径的调仓时刻那一柱高亮.
 //   横轴 = 日内轴 kTodMin (09:15–15:00, 午休压成一点): 底色分段画出交易时段 (kPhaseBg), 段界竖线, 放得下的段名标在上沿;

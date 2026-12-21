@@ -9,14 +9,14 @@
 //   列 / 输入 / 暴露同按两半切 (暴露的半界 kExpoAt) → 线性预测子 x·θ = 日半 (Day: 一资产一日一份) + 行半 (逐格)
 //   预测: 暴露缩尾到拟合样本分位 (外推不出 exp 的爆值); h / e 各封顶 kCap; 总成本沿金额取累计最大 (成本随 Q 不降);
 //     两个出口: 全网格曲线 curve (训练留出评估 / 可视化; 网格间按 ln Q 线性插值, 网格外取端点) ⇄
-//               冲击金额段格点 impact (因子评估装载; rule/Label.hpp AmountId 恰在网格上, 累计最大只算到末段所在档)
+//               冲击金额段格点 impact (因子评估装载; lib/rule/Label.hpp AmountId 恰在网格上, 累计最大只算到末段所在档)
 //   落盘 output/alpha/cost.json (disk::CostModel): 系数 + 变换参数 + 输入分位 / 均值 / 分布 / 实测关系 / 金额网格各档的实测 · 模型成本分布 (可视化) + 留出年成绩
 #pragma once
 
-#include "base/Date.hpp"
 #include "features/schema/Levels.hpp" // ColDef (列集)
-#include "rule/AClock.hpp"
-#include "rule/Fee.hpp" // Side / AmtId
+#include "lib/base/time/Date.hpp"
+#include "lib/rule/AClock.hpp"
+#include "lib/rule/Fee.hpp" // Side / AmtId
 
 #include <algorithm>
 #include <array>

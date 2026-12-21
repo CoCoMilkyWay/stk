@@ -2,9 +2,9 @@
 #include "agent/app/session/Prompt.hpp"
 #include "agent/gui/TabConfig.hpp"
 #include "agent/gui/TabMine.hpp"
-#include "disk/Json.hpp"
-#include "kit/Task.hpp"
-#include "state/SharedData.hpp"
+#include "lib/disk/Json.hpp"
+#include "lib/kit/task/Task.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 

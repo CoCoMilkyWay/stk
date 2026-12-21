@@ -1,6 +1,6 @@
 #include "data/app/ScanService.hpp"
-#include "disk/Disk.hpp"
-#include "state/SharedData.hpp"
+#include "lib/disk/Disk.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include <cassert>
 #include <filesystem>

@@ -1,16 +1,16 @@
 // shim test — 在线用例: 对着活客户端跑适配代码与客户端行为假设, 零 sudo / 零 ptrace
-#include "live/client/tdx/Schema.hpp"
+#include "live/client/tdx/driver/Schema.hpp"
 #include "live/client/tdx/shim/Tool.hpp"
 
-#include "base/Date.hpp"
+#include "lib/base/time/Date.hpp"
 #include "live/broker/Broker.hpp"
 #include "live/broker/Trace.hpp"
-#include "live/client/tdx/Cols.hpp"
-#include "live/client/tdx/Heap.hpp"
-#include "live/client/tdx/Tables.hpp"
-#include "live/client/tdx/Ui.hpp"
-#include "live/client/tdx/Until.hpp"
-#include "live/client/tdx/Win.hpp"
+#include "live/client/tdx/driver/Cols.hpp"
+#include "live/client/tdx/driver/Heap.hpp"
+#include "live/client/tdx/driver/Tables.hpp"
+#include "live/client/tdx/driver/Ui.hpp"
+#include "live/client/tdx/driver/Until.hpp"
+#include "live/client/tdx/driver/Win.hpp"
 #include "live/pull/Flows.hpp"
 
 #include <algorithm>

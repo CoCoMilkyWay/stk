@@ -1,13 +1,13 @@
 // SyncService — 基本面 / 分钟线 / 概念 / 公告数据集的统一后台服务: 同步 (Sync) · 核对 (Audit) · 修复 (Repair) + asset::Info 构建
-//   数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/bar1m/YYYY-MM-DD.parquet;
-//   核对账本 = output/data/fundamental/_audit/<表>.json.
+//   数据落地 = output/data/fund/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/bar1m/YYYY-MM-DD.parquet;
+//   核对账本 = output/data/fund/_audit/<表>.json.
 //   同步 / 核对 / 修复天然互斥, 共用同一 worker、同一份 Round 本地视图、同一份周配额与逐表快照.
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/thread/Service.hpp"
 #include "data/asset/Info.hpp"
 #include "data/fund/Spec.hpp"
+#include "lib/base/thread/Service.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <array>
 #include <cstddef>

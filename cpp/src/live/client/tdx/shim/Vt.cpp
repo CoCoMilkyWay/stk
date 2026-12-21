@@ -6,11 +6,11 @@
 //   不记返回的 eax / out 为空.
 //   落 output/run/live/tdx/rec/<时刻>.jsonl ({kind: "vt", ...}), 同时各一行打到 stdout (同槽同调用处连续的读调用合成一行 ×N).
 //   自弹字节 = 函数 ret N 的 N (thiscall / stdcall 的参数字节); 只经虚表的调用过桩, 直接调用不过.
-#include "live/client/tdx/Image.hpp"
+#include "live/client/tdx/driver/Image.hpp"
 #include "live/client/tdx/shim/Tool.hpp"
 
-#include "disk/Disk.hpp"
-#include "live/client/tdx/Shim.hpp"
+#include "lib/disk/Disk.hpp"
+#include "live/client/tdx/driver/Shim.hpp"
 
 #include <chrono>
 #include <cstdio>

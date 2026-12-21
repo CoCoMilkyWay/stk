@@ -17,8 +17,8 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/method/Cs.hpp"
 
-#include "math/Ord.hpp"
-#include "math/Rank.hpp"
+#include "lib/math/order/Ord.hpp"
+#include "lib/math/order/Rank.hpp"
 
 #include <algorithm>
 #include <array>
@@ -169,7 +169,7 @@ void z(float *x, std::size_t n) {
   }
 }
 
-// 有限值的排名键 (保序键 ord << 32 | 下标, 下标升序装入) 按值键稳定排序 (math/Rank.hpp) ⇒ 键序 = (值, 下标) 序; 返回有限个数
+// 有限值的排名键 (保序键 ord << 32 | 下标, 下标升序装入) 按值键稳定排序 (lib/math/order/Rank.hpp) ⇒ 键序 = (值, 下标) 序; 返回有限个数
 int sorted_rank_keys(const float *x, std::size_t n, std::vector<std::uint64_t> &keys) {
   assert(n <= 0x7FFFFFFFu && "排名键: 下标 31 位");
   thread_local std::vector<std::uint64_t> tmp;

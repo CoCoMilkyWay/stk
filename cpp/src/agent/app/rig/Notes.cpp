@@ -1,6 +1,6 @@
 #include "agent/app/rig/Notes.hpp"
-#include "agent/app/Text.hpp"
-#include "disk/Disk.hpp"
+#include "agent/app/core/Text.hpp"
+#include "lib/disk/Disk.hpp"
 
 #include <algorithm>
 #include <cassert>

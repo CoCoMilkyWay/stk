@@ -3,8 +3,8 @@
 #pragma once
 
 #include "data/archive/Check.hpp"
-#include "kit/table/Sheet.hpp" // SheetSort
-#include "state/TaskState.hpp"
+#include "lib/kit/table/Sheet.hpp" // SheetSort
+#include "lib/state/TaskState.hpp"
 
 #include <cstdint>
 #include <vector>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "rule/AClock.hpp"
-#include "rule/Geo.hpp" // 分钟号 / 分钟箱长 / 行的时刻 (层几何同一份)
+#include "lib/rule/AClock.hpp"
+#include "lib/rule/Geo.hpp" // 分钟号 / 分钟箱长 / 行的时刻 (层几何同一份)
 #include <array>
 #include <cstddef>
 
@@ -10,7 +10,7 @@ namespace features {
 // ============================================================================
 // 时间索引: 时刻 Clock (当日秒) ↔ L_sec (秒) ↔ L_1min (分钟) → 分钟箱 (n 分钟, n ∈ kBinLens); L_1day (日) 一日一行 = 收盘
 // ============================================================================
-// L_sec = 时段表 (rule/AClock.hpp) 自开盘集合竞价起去掉午休的折叠 (fold ⇄ unfold); 分钟 / 分钟箱 = 层几何 (rule/Geo.hpp) 的分钟号 / 行:
+// L_sec = 时段表 (lib/rule/AClock.hpp) 自开盘集合竞价起去掉午休的折叠 (fold ⇄ unfold); 分钟 / 分钟箱 = 层几何 (lib/rule/Geo.hpp) 的分钟号 / 行:
 //
 //   时段       时钟时间         分钟数    秒数      L_sec 范围        L_1min 范围     5 / 15 / 30 / 60 分钟箱范围
 //   ──────────────────────────────────────────────────────────────────────────────────────────

@@ -71,7 +71,7 @@ constexpr uint8_t tick_hour(uint32_t tick) { return static_cast<uint8_t>(tick >>
 constexpr uint8_t tick_minute(uint32_t tick) { return static_cast<uint8_t>(tick >> 16); }
 constexpr uint8_t tick_second(uint32_t tick) { return static_cast<uint8_t>(tick >> 8); }
 constexpr uint8_t tick_millisecond(uint32_t tick) { return static_cast<uint8_t>(tick); }                                // 10ms 单位
-constexpr int tick_clock(uint32_t tick) { return tick_hour(tick) * 3600 + tick_minute(tick) * 60 + tick_second(tick); } // 当日秒 (rule/AClock.hpp)
+constexpr int tick_clock(uint32_t tick) { return tick_hour(tick) * 3600 + tick_minute(tick) * 60 + tick_second(tick); } // 当日秒 (lib/rule/AClock.hpp)
 
 // 逐笔合并(增删改成交)
 //

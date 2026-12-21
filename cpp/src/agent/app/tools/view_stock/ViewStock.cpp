@@ -1,6 +1,6 @@
-// view_stock — 看个股: code / date / from / to / factor / exprs / rows → 一天 (当日 · 火花线 · 分段 · 逐行) / 多日 (火花线 · 逐日) → 版式; 展示的图见 agent/gui/tools/view_stock/ViewStock.cpp
+// view_stock — 看个股: code / date / from / to / factor / exprs / rows → 一天 (当日 · 火花线 · 分段 · 逐行) / 多日 (火花线 · 逐日) → 版式; 展示的图见 agent/gui/tools/ViewStock.cpp
 #include "agent/app/tools/view_stock/ViewStock.hpp"
-#include "agent/app/Config.hpp"
+#include "agent/app/core/Config.hpp"
 #include "agent/app/rig/Feed.hpp"
 #include "agent/app/rig/Stream.hpp"
 
@@ -16,7 +16,7 @@ constexpr const char *kFactorTail = "分位越高 / 组号越大 = 预期收益�
 std::string volume_wan(double x) { return fmt("%.1f万", x / 1e4); }
 
 // 这只票在评估域池轴里 (评估期内进过池); 不在 = 没做成
-bool in_domain(const alpha::engine::Job &job, uint32_t asset_id, const std::string &code, std::string &why) {
+bool in_domain(const alpha::factors::Job &job, uint32_t asset_id, const std::string &code, std::string &why) {
   if (job.dm.rs.axis.sub_of(asset_id) < job.dm.rs.axis.size())
     return true;
   why = "code: " + code + " 评估期内没进过池; 代码从 view 因子模式的 持仓 · 例图 里取";
@@ -65,14 +65,14 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
   double pre = kNaN, lim_up = kNaN, lim_dn = kNaN;
   int in = 0;
   std::vector<base::Ymd> dates;
-  alpha::engine::Job job;
+  alpha::factors::Job job;
   StreamCfg cfg{.factor = has_factor ? &factor : nullptr, .features = &features, .bars = kViewBars};
-  alpha::engine::Lease F(bay.flow);
+  alpha::factors::Lease F(bay.flow);
   if (!F)
     return {};
-  const alpha::engine::Rc rc = run_stream(
+  const alpha::factors::Rc rc = run_stream(
       env, F, cfg, dates, job, err,
-      [&](const alpha::engine::Job &j, const std::vector<base::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
+      [&](const alpha::factors::Job &j, const std::vector<base::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
         if (!in_domain(j, asset_id, code, why))
           return false;
         if ((target_d = day_index(ds, "date", c.str("date"), why)) < 0)
@@ -104,7 +104,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
               fv[i][q] = cv.feature_pl[i]->v[ck];
         }
       });
-  if (rc != alpha::engine::Rc::Ok)
+  if (rc != alpha::factors::Rc::Ok)
     return fail(err);
 
   auto res = std::make_shared<StockRes>();
@@ -229,14 +229,14 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
   };
   std::vector<DayRec> recs;
   std::vector<base::Ymd> dates;
-  alpha::engine::Job job;
+  alpha::factors::Job job;
   StreamCfg cfg{.factor = has_factor ? &factor : nullptr, .features = &features, .bars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose), .front = seg == 1 ? 1 : 0};
-  alpha::engine::Lease F(bay.flow);
+  alpha::factors::Lease F(bay.flow);
   if (!F)
     return {};
-  const alpha::engine::Rc rc = run_stream(
+  const alpha::factors::Rc rc = run_stream(
       env, F, cfg, dates, job, err,
-      [&](const alpha::engine::Job &j, const std::vector<base::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
+      [&](const alpha::factors::Job &j, const std::vector<base::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
         if (!in_domain(j, asset_id, code, why))
           return false;
         if ((d0 = day_index(ds, "from", c.str("from"), why)) < 0 || (d1 = day_index(ds, "to", c.str("to"), why)) < 0)
@@ -254,7 +254,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
         const int a = static_cast<int>(cv.job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.s.A, days_stat = (cv.t_hi - cv.t_lo) / seg, chunk_d0 = cv.u0 / seg;
         assert(a < A && "日段核定时已查过在池轴里");
         const Price price(cv.blk, cv.bm, cfg.bars, env.ctx->open);
-        const alpha::engine::LabelPlanes &lb = *cv.blk.y.labels[0];
+        const alpha::factors::LabelPlanes &lb = *cv.blk.y.labels[0];
         for (int cd = 0; cd < days_stat; ++cd) {
           const int d = chunk_d0 + cd;
           if (d < d0 || d > d1)
@@ -288,7 +288,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
             rec.fv.push_back(cv.feature_pl[j] && cv.feature_pl[j]->m[kl] ? static_cast<double>(cv.feature_pl[j]->v[kl]) : kNaN);
         }
       });
-  if (rc != alpha::engine::Rc::Ok)
+  if (rc != alpha::factors::Rc::Ok)
     return fail(err);
 
   auto res = std::make_shared<StockRes>();

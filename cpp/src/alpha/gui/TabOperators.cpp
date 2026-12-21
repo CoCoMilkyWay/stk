@@ -1,14 +1,14 @@
 #include "alpha/gui/TabOperators.hpp"
-#include "base/text/Format.hpp"
-#include "disk/Json.hpp"          // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
-#include "factor/eval/GpuRun.hpp" // device_name: GPU 型号显示
-#include "kit/Task.hpp"           // status_color: 全局色表, 行状态着色不自配颜色
-#include "kit/table/Sheet.hpp"    // sheet_sort / sheet_order: 表头排序
-#include "kit/widget/Latex.hpp"   // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
+#include "lib/base/text/Format.hpp"
+#include "lib/disk/Json.hpp"          // sig4 / json_*: 算子表快照的写 ⇄ 宽松读
+#include "lib/factor/eval/GpuRun.hpp" // device_name: GPU 型号显示
+#include "lib/kit/table/Sheet.hpp"    // sheet_sort / sheet_order: 表头排序
+#include "lib/kit/task/Task.hpp"      // status_color: 全局色表, 行状态着色不自配颜色
+#include "lib/kit/widget/Latex.hpp"   // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
@@ -380,7 +380,7 @@ int render_tab_operators(app::OperatorsService &service, TabOperatorsState &ui) 
         "• ORDER    序统计\n"
         "• RECUR    递推\n"
         "• 复合算子标最重一级\n"
-        "• 详见 factor/Contract.hpp【分类】",
+        "• 详见 lib/factor/contract/Contract.hpp【分类】",
         // Stream ms
         "stream (实盘路径, 逐资产逐点 push) 的 wall time\n"
         "• OpTable 算子的 golden: 正确性基准 + 耗时上界\n"
@@ -440,7 +440,7 @@ int render_tab_operators(app::OperatorsService &service, TabOperatorsState &ui) 
         "用途与选型一句话 (给 agent 检索)\n"
         "• 写: 量什么; 怎么用 / 配什么\n"
         "• 不含实现 / 退化细节\n"
-        "• 退化与数值契约 → factor/Contract.hpp",
+        "• 退化与数值契约 → lib/factor/contract/Contract.hpp",
     };
     kit::head_row(kNumCols, [&](int c) { return kit::Head{headers[c], tooltips[c]}; });
 
@@ -640,7 +640,7 @@ void save_operator_table_json(app::OperatorsService &service) {
 
 namespace {
 
-// 文件是上次运行留下的 (可能格式不符 / 半截崩的), 故 parse 关异常, 取值全走 find + 类型判定 (disk/Json.hpp json_*):
+// 文件是上次运行留下的 (可能格式不符 / 半截崩的), 故 parse 关异常, 取值全走 find + 类型判定 (lib/disk/Json.hpp json_*):
 // 任一环节不合就整份判废 (调用方删了重算), 不做部分接受
 
 bool load_diff(const nlohmann::json &j, factor::check::Diff &out) {

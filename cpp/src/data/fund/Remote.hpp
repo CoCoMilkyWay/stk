@@ -1,10 +1,10 @@
 #pragma once
 
-#include "base/net/NetRx.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/api/Cninfo.hpp"
 #include "data/api/Tushare.hpp"
 #include "data/fund/Spec.hpp"
+#include "lib/base/net/NetRx.hpp"
 
 #include <arrow/table.h>
 

@@ -5,9 +5,9 @@
 //      同一份), Cat2 / Stat / Range / Dist / PSD 列 = Preview 成品
 #pragma once
 
-#include "base/thread/Stage.hpp"
 #include "features/app/analysis/Preview.hpp"
 #include "features/schema/Levels.hpp" // TierId
+#include "lib/base/thread/Stage.hpp"
 
 #include <vector>
 

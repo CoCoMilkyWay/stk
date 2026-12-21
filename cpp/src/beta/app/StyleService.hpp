@@ -3,16 +3,16 @@
 //   (随原料带增量补行 / 换代清空): 改网格 / 切风格只算新出现的成员
 //   全A = 池表首两池 (pool::all_a, 行情篮子同一条; 切片内在市全取, 日频), 两权重
 //   请求 = 网格 (风格维只勾打开的那一个) + 回测区间 (只改区间 = 账全在, 只重算绩效); 新请求覆盖旧的. 进度: Loading = 原料 / 键的行数, Running = 待算的篮子数
-// 线程模型 (base/thread/Service.hpp, 随对象): 整件发布 Latest<StyleResult> (UI 经 latest)
+// 线程模型 (lib/base/thread/Service.hpp, 随对象): 整件发布 Latest<StyleResult> (UI 经 latest)
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/container/Lru.hpp"
-#include "base/thread/Exec.hpp"
-#include "base/thread/Progress.hpp"
-#include "base/thread/Service.hpp"
 #include "features/pool/Select.hpp"
-#include "rule/Fee.hpp"
+#include "lib/base/container/Lru.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/thread/Progress.hpp"
+#include "lib/base/thread/Service.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/rule/Fee.hpp"
 
 #include <cstddef>
 #include <cstdint>

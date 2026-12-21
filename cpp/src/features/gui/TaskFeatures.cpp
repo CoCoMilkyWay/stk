@@ -2,17 +2,17 @@
 //   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
 //   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "features/gui/TaskFeatures.hpp"
-#include "features/app/FeaturesHub.hpp"
 #include "features/app/analysis/OrderFlowService.hpp"
 #include "features/app/analysis/StreamService.hpp"
+#include "features/app/compute/FeaturesHub.hpp"
 #include "features/gui/TabCorrelation.hpp"
 #include "features/gui/TabDistribution.hpp"
 #include "features/gui/TabNodeTime.hpp"
 #include "features/gui/TabOrderFlow.hpp"
 #include "features/gui/TabTable.hpp"
 #include "features/gui/TabTransform.hpp"
-#include "kit/Task.hpp"
-#include "state/SharedData.hpp"
+#include "lib/kit/task/Task.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"

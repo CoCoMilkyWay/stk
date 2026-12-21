@@ -17,7 +17,7 @@
 //   data/orders/Day.hpp), 与特征库一起依赖 append-only.
 #pragma once
 
-#include "base/Hash.hpp"
+#include "lib/base/hash/Hash.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -39,7 +39,7 @@ inline std::uint64_t axis_chain(std::uint64_t h, std::string_view s) { return ba
 // ============================================================================
 class AssetAxis {
 public:
-  // 落盘 output/data/fundamental/asset_axis.json — 与基本面同域, 因为轴由股票全量
+  // 落盘 output/data/fund/asset_axis.json — 与基本面同域, 因为轴由股票全量
   // 派生, 且必须活过特征库的任何清库 (轴丢了 append-only 保证就没了).
   static constexpr int kVersion = 1;
 

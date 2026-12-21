@@ -1,10 +1,10 @@
 // EncodeService — CSV 归档 → orders 日文件 (按天流水: producer 列举 → worker 并行解码)
-// 线程模型 (base/thread/Service.hpp, 随对象): 进度面 = 自身 (done/total = 回测交易日);
+// 线程模型 (lib/base/thread/Service.hpp, 随对象): 进度面 = 自身 (done/total = 回测交易日);
 //   收尾 handoff.post 请求代, DataHub 收到即重扫
 // 编码期间读 data_.asset (回测日历 / 资产表): DataHub 只在无扫描 / 同步在飞时发请求, 编码在飞时不发扫描
 #pragma once
 
-#include "base/thread/Service.hpp"
+#include "lib/base/thread/Service.hpp"
 
 #include <cstdint>
 

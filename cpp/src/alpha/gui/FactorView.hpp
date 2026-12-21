@@ -8,7 +8,7 @@
 //   · 表达式显示 (expr_line / expr_card): Inspect 头行 / 因子表名字悬停同一份卡片
 #pragma once
 
-#include "alpha/engine/File.hpp" // FactorRow
+#include "alpha/factors/File.hpp" // FactorRow
 #include "imgui.h"
 
 #include <cstdint>
@@ -24,7 +24,7 @@ struct Item;
 
 namespace alpha::gui {
 
-using namespace engine;
+using namespace factors;
 
 // 当前作用域: 显示 + 与文件里 stat 的作用域 (池 / 评估年数) 对比着色; 评估期按因子定 (所用库落盘日交集的最近 years 年), 不在这里
 struct FactorsUIContext {
@@ -77,7 +77,7 @@ struct FactorView {
 //   grade  line(差端, 好端) (好端 < 差端 即越小越好); band(a, b) 中点最好 → 两端差; 默认不着色 (诊断量 / 尺度随 h 变的).
 //          固定区间着色 (区间外钳位到端色): cover% / 卡片 / Inspect 面板; 因子表 Stat 列只取 line 的好坏方向, 按本页截面最差 → 最好渐变
 //   lag    样本 = ok_rac 行 (n_rac; rAC 系), 否则 ok 行 (n); 对应行数 < 3 → 空
-//   公式见 factor/stat/Contract.hpp【持仓口径】/ Fold.hpp【三级 HoldStat】(rIC / rAC 同一套矩; t 值按 n/h 折算重叠持有期; LS% / SR = 日净值 LS
+//   公式见 lib/factor/stat/Contract.hpp【持仓口径】/ Fold.hpp【三级 HoldStat】(rIC / rAC 同一套矩; t 值按 n/h 折算重叠持有期; LS% / SR = 日净值 LS
 //   (不触发记 0, 每批 1/h̄) 的复利年化 / Sharpe, 与 Inspect 累计线 / Market / Beta 同一份 Daily)
 // ============================================================================
 using HS = factor::stat::HoldStat;
@@ -207,7 +207,7 @@ bool hold_cycler(int &hold_idx, const FeatureTable &ft);
 void hold_help(const FeatureTable &ft, rule::HoldId cur);
 
 // ============================================================================
-// 日内 rIC 柱 (Inspect 日内 rIC / 因子表 tod~ 同一份): 横轴 = 日内轴 kTodMin (kit/chart/TodAxis.hpp), 一行一柱, 右缘 = 行末时刻 (调仓时点)
+// 日内 rIC 柱 (Inspect 日内 rIC / 因子表 tod~ 同一份): 横轴 = 日内轴 kTodMin (lib/kit/chart/TodAxis.hpp), 一行一柱, 右缘 = 行末时刻 (调仓时点)
 // ============================================================================
 inline constexpr int kTodBars = 40; // 柱宽封顶 = 轴宽的 1 / kTodBars (粗层 / 日层只占行末一截)
 

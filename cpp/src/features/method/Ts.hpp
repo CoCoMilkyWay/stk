@@ -10,7 +10,7 @@
 //
 //   消费方式:
 //     编译期: store::RowWriter (store/Store.hpp) 按 TS(node, port, Tf) 展开 ts::Tf::apply(值) 写槽位
-//     运行期: raw(TfId, 落盘值) 按列的 Tf 还原原值 (引擎外要原价 / 原量的读端: K 线叶 alpha::engine::BCols) ⇄ apply(TfId, 原值) 正向 (Features → Transform 的 TS 一步)
+//     运行期: raw(TfId, 落盘值) 按列的 Tf 还原原值 (引擎外要原价 / 原量的读端: K 线叶 alpha::factors::BCols) ⇄ apply(TfId, 原值) 正向 (Features → Transform 的 TS 一步)
 //     元数据: FieldInfo.ts_tf (features/schema/Tier.hpp, 进指纹) / ColMeta.ts_tf (Feature.hpp, GUI 列)
 #pragma once
 

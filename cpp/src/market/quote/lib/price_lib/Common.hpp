@@ -4,7 +4,7 @@
 
 #include "market/quote/lib/PriceLib.hpp"
 
-#include "market/quote/Segment.hpp" // 段 (个股 / 篮子两类与外盘全史同一套)
+#include "market/quote/core/Segment.hpp" // 段 (个股 / 篮子两类与外盘全史同一套)
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -38,7 +38,7 @@ constexpr disk::Node kBlockFile[kMarkets] = {disk::RunLibPriceStockBlock, disk::
 constexpr disk::Node kDayFile[kMarkets] = {disk::RunLibPriceStockDay, disk::RunLibPriceBasketDay};
 
 // 一段的直写 (库段个股整块): 文件映像在 4K 对齐的内存里, tmp 先定长 (能预分配则预分配) 到对齐长, 各片绕过页缓存并发写
-//   (缓冲写同一文件在 inode 写锁上排队; 界内对齐直写只拿共享锁), done 截到实长换上 (base/file/TmpFile.hpp 直写; 没 done 即弃 tmp)
+//   (缓冲写同一文件在 inode 写锁上排队; 界内对齐直写只拿共享锁), done 截到实长换上 (lib/base/file/TmpFile.hpp 直写; 没 done 即弃 tmp)
 class SegDirect {
 public:
   static constexpr size_t kAlign = 4096, kChunk = size_t{64} << 20; // 对齐 / 一片

@@ -3,8 +3,8 @@
 //   滑点 Slips = 各方向 × 各额 (kNotionals), 买卖镜像同形; 滑点乘方向 → 正 = 成本. 只出数字, 格式化归 UI
 #pragma once
 
-#include "base/Date.hpp"
 #include "data/api/Sina.hpp"
+#include "lib/base/time/Date.hpp"
 #include "live/broker/Sides.hpp"
 
 #include <array>
@@ -56,7 +56,7 @@ std::optional<double> ref(const Quote &q); // 参考价 = 现价 (含昨收兜�
 // 方向 s 做 notional 元按 mode 定委托价 (未舍入); 该侧空盘 → 无.
 // 竞价中盘口只一档虚拟撮合价: 扫档 / 对手价 / 本方价都取它, 对手价 ±1% 照偏 (集合竞价按单一价成交, 偏出去不多花钱、更易成)
 std::optional<double> order_price(const Quote &q, int s, PriceMode mode, double notional);
-// 方向 s 按额 yuan 元、委托价 price 折股 (手数 = rule/Sec.hpp 板块的 Lot): 向下取整步长; 卖出不足起卖量即抬到起卖量 (可卖不足由客户端的最大可卖封顶)
+// 方向 s 按额 yuan 元、委托价 price 折股 (手数 = lib/rule/Sec.hpp 板块的 Lot): 向下取整步长; 卖出不足起卖量即抬到起卖量 (可卖不足由客户端的最大可卖封顶)
 int64_t shares_of(std::string_view code, int s, double yuan, double price);
 // 吃 notional 元相对参考价的滑点 [元, 正 = 成本] 与 5 档是否吃满; 无参考价或竞价中 → 无
 std::pair<std::optional<double>, bool> cost(const Quote &q, int s, double notional);

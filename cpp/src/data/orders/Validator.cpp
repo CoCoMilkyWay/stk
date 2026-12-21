@@ -1,6 +1,6 @@
 #include "data/orders/Validator.hpp"
-#include "base/Hash.hpp"
 #include "data/orders/Encoder.hpp"
+#include "lib/base/hash/Hash.hpp"
 
 #include <algorithm>
 #include <bit>

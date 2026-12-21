@@ -1,5 +1,5 @@
 // TabSync — 数据源 (BigQuant / Tushare / 巨潮 / 新浪) 状态、同步与远端核对入口
-// 数据落地 = output/data/fundamental/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/<表>/YYYY-MM-DD.parquet (Daily)
+// 数据落地 = output/data/fund/{YYYY-MM, _meta}/<表>.parquet + YYYY-MM/<表>/YYYY-MM-DD.parquet (Daily)
 //          + output/data/quote/live.bin + output/data/foreign/<级>/<码>.bin
 //
 // 版式: 上 = 一对同形的卡 同步 ⇄ 核对 (标题 [状态] 注 · 操作行 = 按钮 + 进度条 · 3 × 2 读数), 下 = 表清单.
@@ -9,17 +9,17 @@
 // 静态元描述取自 fund::kSpecs, 动态状态取自与 kSpecs 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "data/gui/TabSync.hpp"
 
-#include "base/Date.hpp"
-#include "base/text/Format.hpp"
 #include "data/app/DataHub.hpp"
 #include "data/app/SyncService.hpp"
 #include "data/fund/Spec.hpp"
-#include "disk/Disk.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
-#include "kit/Task.hpp"
-#include "kit/table/Columns.hpp"
-#include "kit/widget/Kit.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/disk/Disk.hpp"
+#include "lib/kit/table/Columns.hpp"
+#include "lib/kit/task/Task.hpp"
+#include "lib/kit/widget/Kit.hpp"
 #include "market/quote/route/ForeignRoute.hpp"
 #include "market/quote/route/StockRoute.hpp"
 
@@ -715,7 +715,7 @@ void render_tab_sync(
       kit::section("表", base::strf("在册 %zu 表  ·  落盘状态待首轮扫描", listed).c_str());
     }
     if (ImGui::IsItemHovered())
-      kit::tip("output/data/fundamental/\n• 随每轮更新 / 修复重扫");
+      kit::tip("output/data/fund/\n• 随每轮更新 / 修复重扫");
 
     if (begin_table(fit)) {
       kit::head_row(kNCols, [](int c) { return kit::Head{kCols[c].name, kCols[c].tip, group_bg(kCols[c].group)}; });

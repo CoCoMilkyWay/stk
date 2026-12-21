@@ -2,8 +2,8 @@
 // 注意: 本文件依赖 NaN 语义, 必须在 CMake MATH_PRECISE 列表里 (-fno-fast-math).
 #include "features/fund/State.hpp"
 
-#include "math/Lsq.hpp"
-#include "rule/ValRoll.hpp"
+#include "lib/math/fit/Lsq.hpp"
+#include "lib/rule/ValRoll.hpp"
 
 namespace features::fund::detail {
 
@@ -11,7 +11,7 @@ namespace features::fund::detail {
 // 资产态 + 估值史 build_hist: 全史状态机 + 全史网格 (切片前, g0 = 0); 逐资产沿全 D 轴走一遍, 同一遍出两样, 无截面.
 //   资产态 u_live [a · n_d + d] = d 日盘前活跃 (State::live; 全系统唯一一次判定, 状态机只推事件); 行业 u_ind 同遍 replay (行业截面的分组)
 //   估值史 → Hist (只留 [g0, n_d)); 只读本资产的资产态行.
-//   滚动分位 = rule/ValRoll.hpp (Market VAL 页同一个核), 窗长 5 年; 行 d 的值 = 数据日 d−1 收盘后可知 (同 dy_ttm).
+//   滚动分位 = lib/rule/ValRoll.hpp (Market VAL 页同一个核), 窗长 5 年; 行 d 的值 = 数据日 d−1 收盘后可知 (同 dy_ttm).
 //   七口 v: 估值口 = 收益率 EP / BP / SP / CP = 归母净利 TTM / 归母权益 MRQ / 营收 TTM / 经营现金流 TTM ÷ 收盘总市值, DY = dy_ttm;
 //          质量口 = roe_ttm / roa_ttm. 可算点 = 活跃 ∧ v 有限 (收益率 ≤ 0 照排, 在最贵端)
 //   键: 估值口 = 贵度 −v (高 = 贵, 即倍数口径的分位), 质量口 = v (高 = 好)

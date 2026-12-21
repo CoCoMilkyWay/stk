@@ -5,11 +5,11 @@
 
 #include "features/fund/Panel.hpp"
 
-#include "base/Date.hpp"
-#include "base/thread/Exec.hpp"
 #include "data/fund/Scan.hpp"
 #include "features/fund/Row.hpp" // 当日行布局
 #include "features/schema/Input.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <algorithm>
 #include <array>
@@ -100,7 +100,7 @@ struct Meta {
   // 与 A 轴同序; 0 = 缺失 (list 缺失 = 永未上市)
   std::vector<Ymd> list, delist;
   std::vector<std::uint8_t> main_board; // list_sector == 1
-  std::vector<std::uint8_t> board;      // Board (rule/Sec.hpp board_of)
+  std::vector<std::uint8_t> board;      // Board (lib/rule/Sec.hpp board_of)
 };
 
 // ============================================================================

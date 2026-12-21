@@ -1,7 +1,7 @@
 // LiveHub — 资金 —— 重建 / 落盘 / 对账 / 份额与池现金 / 策略增删 / 归属 / 锁仓
 #include "live/app/live_hub/Common.hpp"
 
-#include "disk/Json.hpp"
+#include "lib/disk/Json.hpp"
 
 namespace live::app {
 
@@ -40,9 +40,9 @@ V saved_at(const M &m, const std::string &k, V dflt) {
 Fund build(const std::vector<std::string> &order, const Saved &s) {
   Fund f{.due_on = s.due_on};
   for (const std::string &name : order) {
-    const std::vector<alpha::engine::PortfolioEntry> es = alpha::engine::load_portfolio(name);
-    Fund::Strat st{.name = name, .e = saved_at(s.strat, name, 0.0), .why = alpha::engine::live_why(es)};
-    for (const alpha::engine::PortfolioEntry &e : es) {
+    const std::vector<alpha::portfolio::PortfolioEntry> es = alpha::portfolio::load_portfolio(name);
+    Fund::Strat st{.name = name, .e = saved_at(s.strat, name, 0.0), .why = alpha::portfolio::live_why(es)};
+    for (const alpha::portfolio::PortfolioEntry &e : es) {
       const std::string key = name + "|" + e.key();
       const FactorBook b = saved_at(s.fac, key, FactorBook{});
       st.facs.push_back({.e = e, .key = key, .theo = b.theo, .due = b.due, .last = b.last});
@@ -97,7 +97,7 @@ std::vector<double> shares_of(const Fund &f, const live::Snapshot &s) {
 }
 
 // 打分 s 里摊平的因子 a 那一腿: 整组合可实时、腿实时 (有根) 且对得上条目 → s; 否则空
-const alpha::engine::LiveScore *scored(const alpha::engine::LiveScore *s, const FactorAt &a) {
+const alpha::portfolio::LiveScore *scored(const alpha::portfolio::LiveScore *s, const FactorAt &a) {
   return s && s->why.empty() && a.leg < s->legs.size() && s->legs[a.leg].root >= 0 && s->legs[a.leg].it.e.key() == a.factor->e.key() ? s : nullptr;
 }
 
@@ -253,7 +253,7 @@ void LiveHub::settle_wipe(bool apply) {
 }
 
 void LiveHub::rebuild() {
-  const std::vector<std::string> have = alpha::engine::list_portfolios();
+  const std::vector<std::string> have = alpha::portfolio::list_portfolios();
   std::erase_if(strats_, [&](const std::string &n) { return std::ranges::find(have, n) == have.end(); });
   edit_fund([&](Fund &f) { f = build(strats_, saved_of(f)); });
 }
@@ -318,7 +318,7 @@ void LiveHub::attribute(const Focus &f) {
         continue;
       live::attrib::Want w;
       const Inputs::Book *b = in.book(a.factor->key);
-      if (const alpha::engine::LiveScore *sc = score(a); b && sc) {
+      if (const alpha::portfolio::LiveScore *sc = score(a); b && sc) {
         const std::vector<uint16_t> &rank = sc->at->r16[static_cast<size_t>(sc->legs[a.leg].root)];
         std::vector<std::pair<uint16_t, std::string>> v;
         for (size_t i = 0; i < sc->A(); ++i)
@@ -380,10 +380,10 @@ void LiveHub::set_lock(const std::string &code, bool on) {
   seen_snap_.reset(); // 解锁即回池外未分配: 下一帧重对 (在某池成分里即进池)
 }
 
-const alpha::engine::LiveScore *LiveHub::score(const FactorAt &a) const { return scored(a.k < factor_.val.size() ? factor_.val[a.k] : nullptr, a); }
+const alpha::portfolio::LiveScore *LiveHub::score(const FactorAt &a) const { return scored(a.k < factor_.val.size() ? factor_.val[a.k] : nullptr, a); }
 
 std::optional<float> LiveHub::pct(const FactorAt &a, const std::string &code) const {
-  const alpha::engine::LiveScore *s = score(a);
+  const alpha::portfolio::LiveScore *s = score(a);
   if (!s)
     return std::nullopt;
   const size_t i = index_of(*s, code);

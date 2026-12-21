@@ -23,7 +23,7 @@
 //   显示名 (各页) = 简称 short_cn = 端名 + 只数 + 权重后缀 (.等 / .加) (低β200.等; 全市场 = 起作用的切片段, 无则 全A: 沪主板.等 / 全A.加);
 //     同简称的池按池表序在只数后加 A / B / C … 区分 (aliases);
 //     逐维拆解 (悬停) 见 detail
-#include "rule/Sec.hpp"
+#include "lib/rule/Sec.hpp"
 
 #include <array>
 #include <cstdint>
@@ -80,7 +80,7 @@ enum St : uint8_t { kStNone,
                     kStSst,
                     kStDelist };
 inline constexpr int kSts = 4;
-// 板块的类 = rule/Sec.hpp 的板块 − 1 (落盘列 board − 1; 未知不成类)
+// 板块的类 = lib/rule/Sec.hpp 的板块 − 1 (落盘列 board − 1; 未知不成类)
 inline constexpr int kBoards = rule::kBoardCount - 1;
 // 融资的类 (is_margin > 0.5)
 enum Margin : uint8_t { kMarginOff,

@@ -1,6 +1,6 @@
 // Prompt — 提示词模板、消息组装、调用成文与对话上下文纯函数 turns_of (纯成文层, 不持会话数据)
 //   原文随代码 (cpp/src/agent/app/ 下, 运行时现读: 改了即生效; Config 页 Save 写回源码树):
-//     prompt/<名>.md 消息模板 + prompt/families.md 特征族卡 (系统提示的叶表) / entry/agent_{mcp,cli}.md 外部 agent 的两种接法的入口 (Remote / py/agent/cli.py)
+//     prompt/<名>.md 消息模板 + prompt/families.md 特征族卡 (系统提示的叶表) / remote/agent_{mcp,cli}.md 外部 agent 的两种接法的入口 (Remote / py/agent/cli.py)
 //   模板 = prompt/<名>.md ({{键}} 占位 = 该消息的键 MsgDef::keys 或常量键, 未知键立即 assert; 程序一开 check_texts 以空值试填各模板):
 //     system  静态前缀 (会话内逐字节不变): 作用域 / 行与时刻 / 语法与口径 / 入库门槛 / 做法 / 协议 / 工具表 / 特征族卡与叶表 / 算子表
 //     first   首条 user: 已试候选 / 正式库 / 全局记录规模 + 能否提问 + 开工 (+ 本会话要求)

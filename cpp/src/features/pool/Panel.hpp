@@ -13,9 +13,9 @@
 //   axis() = 旧清单轴 (续算冻结) 或自然轴 (全量). 张量列 / 落盘 / 读端都按它; 轴上资产在区间内全程算 TS, 区间内日后进池不用补历史
 //   outside() = 旧清单轴外 ∪ 自然轴 \ axis() (UI 提示; 何时改轴由用户定: 全量重算本库即并入)
 //   in_pool(sub, D) → core::Cs 成员行 → MetaTracker → cs_valid
-#include "base/Date.hpp"
 #include "data/fund/Axis.hpp"         // PoolAxis
 #include "features/schema/Levels.hpp" // LibId
+#include "lib/base/time/Date.hpp"
 
 #include <algorithm>
 #include <cassert>

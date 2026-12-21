@@ -1,9 +1,9 @@
 #include "features/compute/Stages.hpp"
 
-#include "base/log/Log.hpp"
-#include "base/log/Profiler.hpp"
 #include "features/store/Day.hpp"
 #include "features/store/Store.hpp"
+#include "lib/base/log/Log.hpp"
+#include "lib/base/log/Profiler.hpp"
 
 #include <cassert>
 #include <cstdio>

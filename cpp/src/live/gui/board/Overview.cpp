@@ -1,7 +1,7 @@
 // Live 持仓 · 调仓页: 仓位总览 (账户 · 池 · 策略 · 因子块, 点即选中)
 #include "live/gui/board/Common.hpp"
 
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 namespace live::gui::detail {
 
@@ -121,7 +121,7 @@ void factor_row(app::LiveHub &hub, TabBoardState &st, const View &v, size_t k) {
   ImGui::TextUnformatted(info.name.c_str());
   if (ImGui::IsItemHovered()) {
     kit::Card c{.title = info.name};
-    c.note(strf("%s · %s · %s", std::filesystem::path(f.e.file).stem().string().c_str(), alpha::engine::factor_level(f.e.lv).name, std::string(hold_token(f.e.hold)).c_str()));
+    c.note(strf("%s · %s · %s", std::filesystem::path(f.e.file).stem().string().c_str(), alpha::factors::factor_level(f.e.lv).name, std::string(hold_token(f.e.hold)).c_str()));
     if (!info.note.empty())
       c.note(info.note);
     c.show();

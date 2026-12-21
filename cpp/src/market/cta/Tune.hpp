@@ -14,9 +14,9 @@
 //   岭回归曲面 (网格上): 特征 = 各多值参数轴的网格内下标坐标 u ∈ [−1, 1] 的二次项 (u, u² (≥ 3 值的轴), 两两 u · u'), 去均值 → X [n][d];
 //     ŷ = ȳ + X (XᵀX + λ · n · I)⁻¹ Xᵀ (y − ȳ) = ȳ + X Z y (X 去均值 ⇒ Z · 1 = 0); Z [d][n] 只看网格, 预先算好
 //   最高点 = 曲面在网格坐标上的连续最高点 (平原顶; Ridge::peak, 细格预先铺好), 参数取小数格点号处的值 (相邻格点间对数插值; Grid::values)
+#include "lib/math/fit/Lsq.hpp"
+#include "lib/math/stat/Stat.hpp"
 #include "market/cta/Engine.hpp"
-#include "math/Lsq.hpp"
-#include "math/Stat.hpp"
 
 #include <algorithm>
 #include <cassert>

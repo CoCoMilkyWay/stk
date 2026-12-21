@@ -1,12 +1,12 @@
-// view_book — 看盘口: code / date / time → 逐笔重放 → 概况 (当日 · 窗口 · 火花线) / 逐时 / 大单 / 全簿 → 版式; 展示的图见 agent/gui/tools/view_book/ViewBook.cpp
+// view_book — 看盘口: code / date / time → 逐笔重放 → 概况 (当日 · 窗口 · 火花线) / 逐时 / 大单 / 全簿 → 版式; 展示的图见 agent/gui/tools/ViewBook.cpp
 #include "agent/app/tools/view_book/ViewBook.hpp"
-#include "agent/app/Config.hpp"
+#include "agent/app/core/Config.hpp"
 #include "agent/app/rig/Feed.hpp"
 #include "agent/app/rig/Stream.hpp"
 
 #include "features/lob/book/Replay.hpp"
 #include "features/schema/TimeIndex.hpp"
-#include "math/Stat.hpp"
+#include "lib/math/stat/Stat.hpp"
 
 #include <limits>
 
@@ -182,7 +182,7 @@ void BookRes::brief() {
 ResPtr run_view_book(const Call &c, Bay &bay) {
   TRACE_N("AgentBookReplay");
   const ViewEnv &env = bay.env;
-  alpha::engine::FactorFlow &F = bay.flow;
+  alpha::factors::FactorFlow &F = bay.flow;
   thread_local features::lob::book::Replay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
   std::string err, code;
   uint32_t asset_id = 0;

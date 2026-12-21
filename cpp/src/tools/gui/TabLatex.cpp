@@ -1,8 +1,8 @@
 #include "tools/gui/TabLatex.hpp"
 #include "imgui.h"
-#include "kit/Theme.hpp"
-#include "kit/widget/Latex.hpp"
 #include "latex.h"
+#include "lib/kit/theme/Theme.hpp"
+#include "lib/kit/widget/Latex.hpp"
 #include "platform/imgui/graphic_imgui.h"
 #include "render.h"
 

@@ -1,8 +1,5 @@
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/file/Snap.hpp"
-#include "base/log/Profiler.hpp"
 #include "data/fund/Axis.hpp"      // PoolAxis
 #include "features/core/Graph.hpp" // core::kBinData (分钟箱层 + L_1day 输入)
 #include "features/core/Resample.hpp"
@@ -11,7 +8,10 @@
 #include "features/node/meta/Meta.hpp"    // MetaTracker (ts_valid)
 #include "features/schema/Input.hpp"
 #include "features/store/Store.hpp"
-#include "rule/Label.hpp" // kPendDays (悬挂日环)
+#include "lib/base/file/Snap.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/rule/Label.hpp" // kPendDays (悬挂日环)
 
 #include <array>
 #include <cassert>
@@ -76,7 +76,7 @@ TIER_LEVELS(CORE_LAB_COLS)
 //         (哪层有哪些标签列由字段表定, 层内直连标签类 enum Out 定址: Bar 收益标签 L_1min 及以上, 每层只留本层及以上的持有期组; Lob 不落标签 = core::NoLabel);
 //         writer.rows<col>() = 该列落盘的行 (编译期 kLabRows), LabelHold 只结算这些行; 列号进模板参数, 层 × 列的定址编译期折叠;
 //         releaser(days_ago) = 该日标签全部结清, 本资产对该日 ts_close (计数攒齐全轴后 CS 放行).
-//   日句柄环与标签悬挂日环同步前进 (rule/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 收盘即 ts_close.
+//   日句柄环与标签悬挂日环同步前进 (lib/rule/Label.hpp kPendDays): Bar 日级型 / 平仓顺延回填旧日张量, 旧日句柄持到结清才 ts_close; Lob 收盘即 ts_close.
 //   续算: snap = 区间末日的跨天态 (节点 + 标签), resume = 下一轮读回快照记录 + 把尾窗日 (≤ kPendDays, 张量已从盘读回) 的句柄接回环, 之后同一路径;
 //         回测另经 close_settled 把快照时已结清的尾窗日交日流控. 实盘 (features/intraday/Bar.hpp) 只 resume: 临时整日照走 end_day (结清不计),
 //         今日逐分钟推进, 不 end_day (盘中不收 L_1day 行).

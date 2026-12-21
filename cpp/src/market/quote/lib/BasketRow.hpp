@@ -10,8 +10,8 @@
 
 #include "data/fund/Axis.hpp"
 #include "features/store/Reader.hpp"
-#include "market/quote/Fold.hpp"
-#include "market/quote/Quote.hpp"
+#include "market/quote/core/Fold.hpp"
+#include "market/quote/core/Quote.hpp"
 
 #include <array>
 #include <cassert>

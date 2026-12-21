@@ -1,14 +1,14 @@
 #include "features/app/analysis/Correlation.hpp"
-#include "base/Hash.hpp"
-#include "base/log/Profiler.hpp"
 #include "features/app/analysis/Analysis.hpp" // threads_for / ForkJoin
 #include "features/schema/Input.hpp"          // kNaN (全库缺失值口径)
 #include "features/schema/TimeIndex.hpp"
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
-#include "math/Ord.hpp"  // ord16 (f16 保序键)
-#include "math/Rank.hpp" // radix_sort / runs / mid
-#include "math/Stat.hpp" // PairSums
+#include "lib/base/hash/Hash.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/math/order/Ord.hpp"  // ord16 (f16 保序键)
+#include "lib/math/order/Rank.hpp" // radix_sort / runs / mid
+#include "lib/math/stat/Stat.hpp"  // PairSums
 
 #include <algorithm>
 #include <bit>
@@ -190,7 +190,7 @@ struct RankPlane {
     std::fill_n(r, Av * kLanes, 0.0f);
     std::fill_n(b, W, uint64_t{0});
     k[g] = 0;
-    // 键 = f16 保序键 (高 16; math/Ord.hpp ord16, ±0 归一: 否则并列段被切开, 零在稀疏订单流列极常见) | 资产下标 (低 16):
+    // 键 = f16 保序键 (高 16; lib/math/order/Ord.hpp ord16, ±0 归一: 否则并列段被切开, 零在稀疏订单流列极常见) | 资产下标 (低 16):
     // 哨兵 (门控不过 / NaN) 与 ±inf 不进秩
     size_t n = 0;
     for (size_t a = 0; a < A; ++a) {

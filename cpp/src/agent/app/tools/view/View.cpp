@@ -5,7 +5,7 @@
 #include "agent/app/tools/view/Scan.hpp"
 #include "data/fund/Derive.hpp"
 
-#include "math/stationary/Verdict.hpp"
+#include "lib/math/stationary/Verdict.hpp"
 
 namespace agent::app {
 
@@ -61,7 +61,7 @@ void Acc::merge(const Acc &o) {
 }
 
 Scan::Scan(const ViewEnv &e, bool f, const std::vector<std::string> &raws) : env(e), factor(f) {
-  const alpha::engine::FeatureTable &ft = *env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *env.fsc.ft;
   resolve_features(raws, env, features);
   for (size_t i = factor ? 1 : 0; i < features.size(); ++i)
     if (FeatureSpec &x = features[i]; x.err.empty())
@@ -125,11 +125,11 @@ std::vector<ViewRes::Dist> Scan::dists() const {
 }
 
 bool Scan::has_daily_leaf() const {
-  const alpha::engine::FeatureTable &ft = *env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *env.fsc.ft;
   return ft.seg > 1 && std::ranges::any_of(items, [&](const Term &it) { return it.leaf && ft.x.leaves[it.id].level == features::L_1day; });
 }
 
-void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
+void Scan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
   const int A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, seg = cv.blk.s.g.S, nt = F.S.ex.threads();
   const uint8_t *gate = cv.blk.y.gate;
   w_rows = cv.w_rows();
@@ -388,7 +388,7 @@ void Scan::chunk(const ChunkView &cv, alpha::engine::Lease &F) {
       corr[k] += tc[q][k], corr_n[k] += tn[q][k];
 }
 
-void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::engine::Job &job, const Scan &s, const std::string &cut) {
+void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::factors::Job &job, const Scan &s, const std::string &cut) {
   const ViewEnv &env = s.env;
   const int seg = env.fsc.ft->seg;
   pg.tensor("评估张量", {{"日", static_cast<double>(dates.size()),
@@ -398,11 +398,11 @@ void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::eng
                          {"只", static_cast<double>(job.dm.rs.axis.size()), "进过池的资产; 每行在池 ≈ " + base::thou(static_cast<double>(s.gate_cells) / std::max(1, s.w_rows))}});
 }
 
-std::string cat2_of(const Term &it, const alpha::engine::FeatureTable &ft) {
+std::string cat2_of(const Term &it, const alpha::factors::FeatureTable &ft) {
   const Acc &a = it.acc;
   bool cs = false;
   if (it.leaf) {
-    const alpha::engine::FeatureCol &c = ft.x.leaves[it.id];
+    const alpha::factors::FeatureCol &c = ft.x.leaves[it.id];
     const features::ColMeta &m = ft.feature->meta(c.tier).features[c.level][c.col];
     if (features::cat2_manual(m))
       return m.cat_l2;
@@ -480,7 +480,7 @@ std::string var3(const Term &it, int seg) {
 }
 
 void dist_parts(Page &pg, const Scan &s) {
-  const alpha::engine::FeatureTable &ft = *s.env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *s.env.fsc.ft;
   const bool factor = s.factor;
   pg.h3("分布").h4("叶").bullets({how_of({factor ? "根的输入与 exprs 用到的全部特征叶" : "表达式里用到的全部特征叶", "统计在因子层的行上算 (与表达式表同口径)"}),
                                   read_of({"Cat2 不同的叶不能直接加减", "dist 双峰 = 混了两类状态"})});
@@ -488,7 +488,7 @@ void dist_parts(Page &pg, const Scan &s) {
   for (const Term &it : s.items) {
     if (!it.leaf)
       continue;
-    const alpha::engine::FeatureCol &c = ft.x.leaves[it.id];
+    const alpha::factors::FeatureCol &c = ft.x.leaves[it.id];
     const features::ColMeta &m = ft.feature->meta(c.tier).features[c.level][c.col];
     const std::string_view c1 = m.cat_l1;
     lt.rows.push_back({it.tag, "`" + it.raw + "`", it.used, m.name_cn, m.name_en, m.data_type == features::FeatureDataType::CS ? "CS" : "TS", std::string(c1.substr(c1.rfind('/') + 1)), cat2_of(it, ft),
@@ -725,7 +725,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
     return fail(e, s.features.front().err);
   }
   std::vector<base::Ymd> dates;
-  alpha::engine::Job job;
+  alpha::factors::Job job;
   std::string err;
   const int seg = env.fsc.ft->seg;
   // 例图: 窗口 = 选点前 span + 后 2 span 行
@@ -776,13 +776,13 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
       }
     }
   };
-  alpha::engine::Lease F(bay.flow);
+  alpha::factors::Lease F(bay.flow);
   if (!F)
     return {};
   if (run_stream(env, F, cfg, dates, job, err, [&](const ChunkView &cv) {
         s.chunk(cv, F);
         sample(cv);
-      }) != alpha::engine::Rc::Ok)
+      }) != alpha::factors::Rc::Ok)
     return fail(err);
   s.settle();
   auto res = std::make_shared<ViewRes>();

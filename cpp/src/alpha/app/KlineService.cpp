@@ -1,9 +1,9 @@
 #include "alpha/app/KlineService.hpp"
 
-#include "base/log/Profiler.hpp"
 #include "features/schema/MetaCol.hpp" // metacol::data_valid
 #include "features/store/Reader.hpp"
-#include "rule/Bench.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/rule/Bench.hpp"
 
 #include <cassert>
 #include <utility>
@@ -22,7 +22,7 @@ struct KlineService::Impl {
   size_t A = 0, level = 0;
   features::store::Reader::DayColumns cols, day; // 直读: 因子层 K 线列 + cs_valid / L_1day 前收
   // 逐日推进的状态 (每代从头)
-  std::vector<rule::RefPrice> ref; // [A] 参考价链 (rule/Bench.hpp)
+  std::vector<rule::RefPrice> ref; // [A] 参考价链 (lib/rule/Bench.hpp)
   std::vector<float> pre;          // [A] 前一交易日 L_1day 的 pre_close (= 今日前收; 非正 / NaN = 无)
   double adj = 1.0, level_price = 1.0;
 
@@ -102,7 +102,7 @@ bool KlineService::step(size_t d) {
     if (const double k = m.ref[a].day(static_cast<double>(m.pre[a])); a == s)
       m.adj *= k;
   const features::FeatureFloat *ts = m.cols.col(features::kKTs), *cs = m.cols.col(kCs), *cl = m.cols.col(features::kKClose);
-  for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (rule/Bench.hpp)
+  for (size_t t = 0; t < VR; ++t) { // 池等权逐行指数 (lib/rule/Bench.hpp)
     rule::BenchStep st;
     for (size_t a = 0, o = t * A; a < A; ++a, ++o) {
       if (!features::metacol::data_valid(static_cast<float>(ts[o])))

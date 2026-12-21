@@ -8,7 +8,7 @@
 
 #include "agent/app/lab/Result.hpp"
 #include "agent/app/lab/Scope.hpp"
-#include "rule/Fee.hpp"
+#include "lib/rule/Fee.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -23,7 +23,7 @@ namespace state {
 struct SharedData;
 }
 
-namespace alpha::engine {
+namespace alpha::factors {
 struct FactorScope;
 }
 
@@ -131,8 +131,8 @@ public:
   Adopted adopt(const std::string &name, const Gate &g, bool dry); // dry = 只查门槛不拷进正式库 (工作台; 自检会话恒不拷)
   void discard(const std::string &file);
 
-  std::shared_ptr<const ViewEnv> env();                    // 观察口径快照 (作用域 / 候选变了才重建)
-  alpha::engine::FactorScope factor_scope(bool gpu) const; // 本作用域的评估域 (eval_factor 备料)
+  std::shared_ptr<const ViewEnv> env();                     // 观察口径快照 (作用域 / 候选变了才重建)
+  alpha::factors::FactorScope factor_scope(bool gpu) const; // 本作用域的评估域 (eval_factor 备料)
 
 private:
   struct Impl;

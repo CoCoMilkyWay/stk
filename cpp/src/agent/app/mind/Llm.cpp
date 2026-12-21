@@ -1,8 +1,8 @@
 #include "agent/app/mind/Llm.hpp"
-#include "agent/app/Text.hpp"
-#include "base/net/Http.hpp"
-#include "base/net/NetLog.hpp"
-#include "disk/Json.hpp"
+#include "agent/app/core/Text.hpp"
+#include "lib/base/net/Http.hpp"
+#include "lib/base/net/NetLog.hpp"
+#include "lib/disk/Json.hpp"
 #include "nlohmann/json.hpp"
 
 #include <fcntl.h>

@@ -1,19 +1,19 @@
 #include "features/gui/TabTable.hpp"
-#include "base/text/Format.hpp"    // base::fmt_width
-#include "disk/Json.hpp"           // sig4
 #include "features/gui/Common.hpp" // 作用域条 / 账目着色
 #include "features/schema/Feature.hpp"
 #include "features/schema/Integrity.hpp"
 #include "features/store/Lib.hpp"
-#include "kit/chart/Sparkline.hpp" // 迷你图 (分布 / 日内频谱 列)
-#include "kit/table/Sheet.hpp"     // SheetKey / sheet_order: 表头排序
-#include "kit/widget/Latex.hpp"    // 公式渲染 (Name CN 悬停)
-#include "state/SharedData.hpp"
+#include "lib/base/text/Format.hpp"    // base::fmt_width
+#include "lib/disk/Json.hpp"           // sig4
+#include "lib/kit/chart/Sparkline.hpp" // 迷你图 (分布 / 日内频谱 列)
+#include "lib/kit/table/Sheet.hpp"     // SheetKey / sheet_order: 表头排序
+#include "lib/kit/widget/Latex.hpp"    // 公式渲染 (Name CN 悬停)
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
 #include "implot.h"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>

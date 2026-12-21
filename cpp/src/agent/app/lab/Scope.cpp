@@ -1,12 +1,12 @@
 #include "agent/app/lab/Scope.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 
-#include "alpha/engine/Table.hpp"
-#include "factor/eval/GpuRun.hpp"
-#include "factor/expr/Expr.hpp"
+#include "alpha/factors/Table.hpp"
 #include "features/store/Lib.hpp"
-#include "state/PoolOrder.hpp"
-#include "state/SharedData.hpp"
+#include "lib/factor/eval/GpuRun.hpp"
+#include "lib/factor/expr/Expr.hpp"
+#include "lib/state/PoolOrder.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -15,15 +15,15 @@
 
 namespace agent::app {
 
-static_assert(kEvalYears == alpha::engine::kEvalYears);
+static_assert(kEvalYears == alpha::factors::kEvalYears);
 
 namespace fx = factor::expr;
 
 namespace {
 
-alpha::engine::FactorLevelId level_id(int level) {
-  assert(level >= 0 && static_cast<size_t>(level) < alpha::engine::kFactorLevelCount);
-  return static_cast<alpha::engine::FactorLevelId>(level);
+alpha::factors::FactorLevelId level_id(int level) {
+  assert(level >= 0 && static_cast<size_t>(level) < alpha::factors::kFactorLevelCount);
+  return static_cast<alpha::factors::FactorLevelId>(level);
 }
 
 } // namespace
@@ -31,14 +31,14 @@ alpha::engine::FactorLevelId level_id(int level) {
 // ============================================================================
 // Opened: 作用域在该层开放的叶与算子
 // ============================================================================
-Src src_of(const alpha::engine::FeatureCol &c) { return c.tier == features::TierId::Lob ? Src::Lob : Src::Bar; }
+Src src_of(const alpha::factors::FeatureCol &c) { return c.tier == features::TierId::Lob ? Src::Lob : Src::Bar; }
 
-Opened Opened::of(const alpha::engine::FeatureTable &ft, const Scope &sc, bool has_lob) {
+Opened Opened::of(const alpha::factors::FeatureTable &ft, const Scope &sc, bool has_lob) {
   Opened o{.lob_open = sc.lob, .has_lob = has_lob};
-  const Open &pick = sc.leaves_of(alpha::engine::factor_level(ft.lv).name);
+  const Open &pick = sc.leaves_of(alpha::factors::factor_level(ft.lv).name);
   o.leaves.assign(ft.x.leaves.size(), 0);
   for (size_t i = 0; i < ft.x.leaves.size(); ++i) {
-    const alpha::engine::FeatureCol &l = ft.x.leaves[i];
+    const alpha::factors::FeatureCol &l = ft.x.leaves[i];
     if (l.allowed && sc.has(src_of(l)) && (src_of(l) != Src::Lob || has_lob) && pick.has(l.code))
       o.leaves[i] = 1;
   }
@@ -48,17 +48,17 @@ Opened Opened::of(const alpha::engine::FeatureTable &ft, const Scope &sc, bool h
   return o;
 }
 
-bool Opened::has(const alpha::engine::FeatureTable &ft, const fx::Node &n) const {
+bool Opened::has(const alpha::factors::FeatureTable &ft, const fx::Node &n) const {
   if (n.target)
     return true;
   return n.op >= 0 ? ops[static_cast<size_t>(n.op)] != 0 : leaves[ft.x.index.at(n.feature)] != 0;
 }
 
-bool Opened::all_open(const alpha::engine::FeatureTable &ft, const fx::Expr &e) const {
+bool Opened::all_open(const alpha::factors::FeatureTable &ft, const fx::Expr &e) const {
   return std::ranges::all_of(e.nodes, [&](const fx::Node &n) { return has(ft, n); });
 }
 
-std::string Opened::closed_err(const alpha::engine::FeatureTable &ft, const fx::Expr &e) const {
+std::string Opened::closed_err(const alpha::factors::FeatureTable &ft, const fx::Expr &e) const {
   std::vector<std::string_view> seen;
   std::string ls, os;
   for (const fx::Node &x : e.nodes) {
@@ -136,7 +136,7 @@ std::vector<PoolRow> pool_rows(int level) {
     PoolRow r{.key = static_cast<int>(i), .name = d.name, .name_cn = d.name_cn};
     for (const Src s : kVals<Src>)
       r.built[s] = features::store::load_lib(features::lib_id(po[i], s == Src::Lob ? features::TierId::Lob : features::TierId::Bar)).ready();
-    const alpha::engine::FactorDir fd = alpha::engine::factor_dir_of(d.name, level_id(level));
+    const alpha::factors::FactorDir fd = alpha::factors::factor_dir_of(d.name, level_id(level));
     r.factors = disk::list(fd.weight, fd.key).size();
     out.push_back(std::move(r));
   }
@@ -147,12 +147,12 @@ void move_pool(state::SharedData &data, int from, int to) { state::move_pool(dat
 std::string pool_cn(const std::string &pool) { return features::store::pool_def(pool).name_cn; }
 std::vector<Choice> levels() {
   std::vector<Choice> out;
-  for (const alpha::engine::FactorLevel &l : alpha::engine::kFactorLevels)
+  for (const alpha::factors::FactorLevel &l : alpha::factors::kFactorLevels)
     if (!l.live) // live 档无因子基 (组合权重的提频评), 不挖
       out.push_back({l.id, l.name});
   return out;
 }
-std::shared_ptr<const alpha::engine::FeatureTable> table(const state::SharedData &data, int level) { return alpha::engine::table_of(data.feature, level_id(level)); }
+std::shared_ptr<const alpha::factors::FeatureTable> table(const state::SharedData &data, int level) { return alpha::factors::table_of(data.feature, level_id(level)); }
 std::vector<Choice> holds(const state::SharedData &data, int level) {
   std::vector<Choice> out;
   const rule::Holds hl = table(data, level)->y.holds;
@@ -160,7 +160,7 @@ std::vector<Choice> holds(const state::SharedData &data, int level) {
     out.push_back({hl.k[i], hold_name(hl.k[i])});
   return out;
 }
-std::string hold_desc(rule::HoldId hold, int level) { return alpha::engine::hold_desc(hold, level_id(level)); }
+std::string hold_desc(rule::HoldId hold, int level) { return alpha::factors::hold_desc(hold, level_id(level)); }
 void fit(const state::SharedData &data, Scope &sc) {
   if (const std::vector<Choice> ps = pools(); !std::ranges::contains(ps, sc.pool, &Choice::name))
     sc.pool = ps.front().name;
@@ -172,8 +172,8 @@ void fit(const state::SharedData &data, Scope &sc) {
 bool gpu() { return factor::eval::gpu::available(); }
 
 bool ready(const state::SharedData &data, const Scope &sc, bool gpu) {
-  alpha::engine::FactorScope probe;
-  return alpha::engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
+  alpha::factors::FactorScope probe;
+  return alpha::factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
 }
 std::string hold_miss(const state::SharedData &data, const Scope &sc) {
   const std::vector<Choice> hs = holds(data, sc.level);
@@ -184,9 +184,9 @@ std::string hold_miss(const state::SharedData &data, const Scope &sc) {
   return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + text::join(hs, " / ", &Choice::name) + ")";
 }
 std::string open_miss(const state::SharedData &data, const Scope &sc) {
-  const std::shared_ptr<const alpha::engine::FeatureTable> ft = table(data, sc.level);
+  const std::shared_ptr<const alpha::factors::FeatureTable> ft = table(data, sc.level);
   const Opened o = Opened::of(*ft, sc, false);
-  const size_t grid = alpha::engine::factor_level(ft->lv).level;
+  const size_t grid = alpha::factors::factor_level(ft->lv).level;
   bool own = false;
   for (size_t i = 0; i < o.leaves.size(); ++i)
     own = own || (o.leaves[i] && ft->x.leaves[i].level == grid);
@@ -197,10 +197,10 @@ std::string open_miss(const state::SharedData &data, const Scope &sc) {
   return {};
 }
 std::string label(const Scope &sc) {
-  return sc.pool + " / " + alpha::engine::factor_level(level_id(sc.level)).name + " / " + hold_name(sc.hold);
+  return sc.pool + " / " + alpha::factors::factor_level(level_id(sc.level)).name + " / " + hold_name(sc.hold);
 }
 disk::Key key(const Scope &sc, bool test) {
-  return {.pool = sc.pool, .level = alpha::engine::factor_level(level_id(sc.level)).name, .hold = std::string(hold_token(sc.hold)), .test = test};
+  return {.pool = sc.pool, .level = alpha::factors::factor_level(level_id(sc.level)).name, .hold = std::string(hold_token(sc.hold)), .test = test};
 }
 
 } // namespace catalog

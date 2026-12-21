@@ -2,15 +2,15 @@
 //   列定义一张表 (kCols): 列 (表头 + 说明) / 取值 / 文本 / 格 / 悬停; 格 / 排序 / 名次底色 / 截面分析都只读它
 
 #include "market/gui/TabAsset.hpp"
-#include "base/text/Format.hpp"
-#include "base/text/Pinyin.hpp" // 首字母搜索
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
-#include "kit/chart/Palette.hpp"      // tint / band_col
-#include "kit/table/Sheet.hpp"        // SheetCol / SheetCell / draw_cell
-#include "kit/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
-#include "kit/widget/Kit.hpp"         // 面板 / 表格样式
+#include "lib/base/text/Format.hpp"
+#include "lib/base/text/Pinyin.hpp"       // 首字母搜索
+#include "lib/kit/chart/Palette.hpp"      // tint / band_col
+#include "lib/kit/table/Sheet.hpp"        // SheetCol / SheetCell / draw_cell
+#include "lib/kit/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
+#include "lib/kit/widget/Kit.hpp"         // 面板 / 表格样式
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -166,7 +166,7 @@ kit::NumCell multiple_cell(const Row &r, double v) { return std::isnan(v) ? kit:
 
 // 列表 (悬停只给读数要点, 空 = 不悬停; 首行 = Statistics 标题, 空 = 列名). 口径:
 //   简称 = cn_stock_instruments 逐日 PIT 取最新交易日 (退市股回落 cn_stock_basic_info), 与 ST 列同源同日 (简称前缀 ↔ ST 严格一致)
-//   板块 = rule/Sec.hpp 板块表的缩写 (交易所.板块字)
+//   板块 = lib/rule/Sec.hpp 板块表的缩写 (交易所.板块字)
 //   走势 = NAV 日内栏一核 (各日前复权到末日, 缺口按估值连上; 历史日 = 价格库日脊末段的分钟根, 选中的 = 分钟全史; 当日 = 新浪快照合成); 按本只最大振幅缩放
 //   涨幅 / Δ5日线: 新浪当日接得上 (其前一交易日 = 本只 bar1d 水位) 取新浪快照, 否则 bar1d 最新有成交日 (与 Lines 右表近况列同一核); 窗内除权的跳空照算
 //   行业 = cn_stock_industry_component 最新月度快照的 industry_level1_name (缺名回落到 ind_code)
@@ -491,7 +491,7 @@ void filter_bar(TabAssetState &state, const std::vector<data::asset::Item> &asse
   if (ImGui::InputTextWithHint("##Search", "搜代码 / 名称 / 拼音首字母…", state.search_buf.data(), state.search_buf.size()))
     state.filter.search = state.search_buf.data();
 
-  // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (kit/widget/AssetFilter.hpp).
+  // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (lib/kit/widget/AssetFilter.hpp).
   // ST 只有 0..2 (st_level 口径, 无退市整理期一级); Listed 看 out_date 是否为 0
   ImGui::SameLine();
   kit::assetfilter::common_filters("Assets", false, state.filter.st, state.filter.listed, state.filter.board);

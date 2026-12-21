@@ -10,7 +10,7 @@ namespace features {
 // ============================================================================
 // 分层数据定义
 // ============================================================================
-// 特征计算各层共用的数据结构 (档的源: Lob 订单簿写出口 lob/book/Order.hpp TickData ⇄ Bar 分钟 K bar/Bar1mDay.hpp):
+// 特征计算各层共用的数据结构 (档的源: Lob 订单簿写出口 lob/book/Order.hpp TickData ⇄ Bar 分钟 K bar/bar1m/Bar1mDay.hpp):
 // 档的源 → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ kBinLens)
 //
 // 设计:
@@ -20,7 +20,7 @@ namespace features {
 
 // ----------------------------------------------------------------------------
 // TRIGGER: 节点 compute()/flush() 的采样域. 每个节点在节点文件末尾的 NODE_ 宏里
-// 声明 (compute 触发, flush 触发), 档的 DAG (lob/Graph.hpp / bar/Graph.hpp) 按 CMake 汇总的 NODES 表展开成直线调度代码.
+// 声明 (compute 触发, flush 触发), 档的 DAG (lob/core/Graph.hpp / bar/core/Graph.hpp) 按 CMake 汇总的 NODES 表展开成直线调度代码.
 // ----------------------------------------------------------------------------
 enum class Trigger : uint8_t {
   onTaker,  // 成交单
@@ -73,7 +73,7 @@ inline constexpr float kPriceEps = 1e-4f;
 //   void reset();   (可选)                   // 有跨天状态才写 (日内节点; 日频节点不 reset); y 由 Node 盘前置 NaN
 //   void carry();   (可选, 日频节点)         // 盘前承接: 输出口 (= y) 不是当日盘前态 (区间首日 / 日期轴跳日) → 改写 y
 //   template <class Ar> void snap(Ar &ar);   // (可选) 续算点: 逐个 ar(成员) 列出 reset 不清的成员 (跨天窗口 / 昨值 / 分布)
-//                                            //   (base/file/Snap.hpp); 日频节点的 y 由 Node 存. 漏列 = 续算与全量不再逐位一致
+//                                            //   (lib/base/file/Snap.hpp); 日频节点的 y 由 Node 存. 漏列 = 续算与全量不再逐位一致
 //                                            //   能由 fund::Panel 从头重推的 (Fund 的状态机) 不必列; 状态只许依赖库首日, 不许依赖本轮首日
 // 单侧节点 (只看一侧盘口) 只收那一侧的 DepthPorts, 用模板参数 IS_BID 决定符号; 不要两侧都收再挑一侧.
 // 下游接 Up.out() (单口) / Up.out(Up.port) (多口), 字段表用 TS(节点, 口, Tf) 引用.

@@ -1,7 +1,7 @@
 #include "live/trade/Quote.hpp"
 
-#include "rule/Sec.hpp"
-#include "rule/Sweep.hpp"
+#include "lib/rule/Sec.hpp"
+#include "lib/rule/Sweep.hpp"
 
 #include <algorithm>
 
@@ -19,7 +19,7 @@ double reach(const std::vector<Level> &side, double notional) {
   return side.back().price;
 }
 
-// 吃 notional 元 (rule/Sweep.hpp 吃单核, 与成本模型的目标样本同一份): {均价 (一股没吃到 → 无), 5 档吃满}
+// 吃 notional 元 (lib/rule/Sweep.hpp 吃单核, 与成本模型的目标样本同一份): {均价 (一股没吃到 → 无), 5 档吃满}
 std::pair<std::optional<double>, bool> eat(const std::vector<Level> &side, double notional) {
   const rule::Swept o = rule::sweep(static_cast<int>(side.size()), [&](int i, double &p, double &q) { p = side[static_cast<size_t>(i)].price, q = side[static_cast<size_t>(i)].volume; }, notional);
   return {o.price > 0 ? std::optional<double>(o.price) : std::nullopt, o.left <= 1e-6};

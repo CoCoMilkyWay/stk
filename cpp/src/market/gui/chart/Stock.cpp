@@ -1,12 +1,12 @@
 // 行情图的个股图 (ASSET 右栏 / Live 持仓页右栏同一面板): 日内 + 五档 + K 线; 状态行 / 来源注 / 日内的根 (叠加图同读) — 见 Chart.hpp
-#include "base/text/Format.hpp"
-#include "base/thread/Stage.hpp"
 #include "data/fund/Axis.hpp"
 #include "features/gui/IntradayLine.hpp"
-#include "kit/Task.hpp"          // status_color (状态行进度条 / 更新格)
-#include "kit/chart/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
-#include "kit/table/Columns.hpp"
-#include "kit/widget/Kit.hpp" // 面板 / 表格样式 / btn_bar
+#include "lib/base/text/Format.hpp"
+#include "lib/base/thread/Stage.hpp"
+#include "lib/kit/chart/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
+#include "lib/kit/table/Columns.hpp"
+#include "lib/kit/task/Task.hpp"  // status_color (状态行进度条 / 更新格)
+#include "lib/kit/widget/Kit.hpp" // 面板 / 表格样式 / btn_bar
 #include "market/gui/chart/Common.hpp"
 
 #include "imgui.h"

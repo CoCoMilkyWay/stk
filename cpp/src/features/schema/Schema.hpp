@@ -113,7 +113,7 @@ namespace features {
 // 各触发域执行顺序: 盘前 = 日内节点 reset / 日频节点 carry (按行序); 一个 tick 内 onTaker|onMaker|onCancel → onTick → onDepth; 分钟边界 → onMinute;
 // 分钟箱末分钟 (onMinute 之后) → on5Min → on15Min → on30Min → on60Min → (末分钟) onClose → onSettle (细层先结算, 粗层节点可读细层节点当行值).
 // 字段表改动会改变落盘布局: 文件头带表指纹, 读旧文件即断言失败, 需重算.
-// 标签 (Bar LabelBar 收益) 回填别的时间行, 不走节点表, 在 bar/Graph.hpp 手工声明 (TIER_DAG); Lob 档不落标签 (lob/Graph.hpp: core::NoLabel).
+// 标签 (Bar LabelBar 收益) 回填别的时间行, 不走节点表, 在 bar/core/Graph.hpp 手工声明 (TIER_DAG); Lob 档不落标签 (lob/core/Graph.hpp: core::NoLabel).
 //
 // CAT1 二元组拆解 (字段行第二参 ("分类","文件"), 所有消费者共用):
 #define CAT_CAT(cat, file) cat

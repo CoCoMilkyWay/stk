@@ -1,9 +1,9 @@
 #include "agent/app/session/Journal.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/session/Mine.hpp"
 #include "agent/app/session/Prompt.hpp"
-#include "base/thread/Service.hpp"
-#include "disk/Json.hpp"
+#include "lib/base/thread/Service.hpp"
+#include "lib/disk/Json.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -217,7 +217,7 @@ void write_draft(Draft &d) {
 
 } // namespace
 
-// 落盘线程 (base/thread/Service.hpp): 槽里只留最新一份, 写完一份再取下一份; 析构时槽里的照写完再退
+// 落盘线程 (lib/base/thread/Service.hpp): 槽里只留最新一份, 写完一份再取下一份; 析构时槽里的照写完再退
 struct Journal::Writer : base::Service<Writer, Draft> {
   static constexpr const char *kName = "AgentJournal";
   Writer() { start(); }

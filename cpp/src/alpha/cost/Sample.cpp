@@ -1,12 +1,12 @@
 #include "alpha/cost/Sample.hpp"
-#include "base/Hash.hpp"
-#include "base/thread/Exec.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/orders/Day.hpp"
-#include "disk/Snap.hpp"
 #include "features/lob/book/Replay.hpp"
-#include "rule/AClock.hpp"
-#include "rule/Sweep.hpp"
+#include "lib/base/hash/Hash.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/disk/Snap.hpp"
+#include "lib/rule/AClock.hpp"
+#include "lib/rule/Sweep.hpp"
 
 #include <algorithm>
 #include <cassert>

@@ -27,9 +27,9 @@
 //   线程: 快照 1 + K kFillers + 发布 1, 随对象.
 #pragma once
 
-#include "base/file/Mapped.hpp"
 #include "data/api/Sina.hpp"
-#include "market/quote/Foreign.hpp"
+#include "lib/base/file/Mapped.hpp"
+#include "market/quote/core/Foreign.hpp"
 #include "market/quote/route/Route.hpp"
 
 #include <algorithm>

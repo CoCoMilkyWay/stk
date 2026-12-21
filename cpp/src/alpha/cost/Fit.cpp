@@ -1,13 +1,13 @@
 #include "alpha/cost/Fit.hpp"
 #include "alpha/cost/Sample.hpp"
-#include "base/Hash.hpp"
-#include "base/thread/Exec.hpp"
 #include "data/fund/Axis.hpp"
 #include "features/schema/TimeIndex.hpp" // clock_to_L_sec
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
-#include "math/Lsq.hpp"
-#include "math/Stat.hpp"
+#include "lib/base/hash/Hash.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/math/fit/Lsq.hpp"
+#include "lib/math/stat/Stat.hpp"
 
 #include <algorithm>
 #include <array>

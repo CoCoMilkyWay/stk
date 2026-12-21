@@ -5,9 +5,9 @@
 //   两档共用类; 节点实例 / 落盘列见 {lob,bar}/node/ts/basic/Noise.hpp (Lob 列名 lob_noise).
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/Hash.hpp"
 #include "features/schema/Input.hpp"
+#include "lib/base/hash/Hash.hpp"
+#include "lib/base/time/Date.hpp"
 #include <cmath>
 #include <cstdint>
 #include <numbers>

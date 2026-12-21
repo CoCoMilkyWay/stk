@@ -43,7 +43,7 @@ struct ColMeta {
   const char *name_cn; // "微小对数收益"
   const char *desc;    // "滚动窗口标准化..."
   uint8_t level;       // FeatureLevel (L_sec .. L_1day)
-  // 来源 (由 SRC 推出; 提频按它定一列怎么逐分钟取值, alpha/engine/Table.hpp【提频】):
+  // 来源 (由 SRC 推出; 提频按它定一列怎么逐分钟取值, alpha/factors/Table.hpp【提频】):
   //   TS = 节点 node 的口 port, 节点的计算节拍 beat, 箱聚合口的分钟窗合成 merge (adj = 再 × 复权比) ⇄ CS = 源列 (src_tier, src_level, src_col); 别的字段 TS / CS 之外不读
   const char *node;
   const char *port;

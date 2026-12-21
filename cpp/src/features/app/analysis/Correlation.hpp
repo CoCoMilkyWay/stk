@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/thread/Progress.hpp"
 #include "features/store/Request.hpp" // store::Request
+#include "lib/base/thread/Progress.hpp"
 
 #include <array>
 #include <atomic>

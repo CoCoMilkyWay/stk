@@ -4,7 +4,7 @@
 #include "data/fund/Axis.hpp"
 #include "data/fund/Scan.hpp"
 #include "data/fund/Store.hpp"
-#include "features/bar/Bar1mDay.hpp"
+#include "features/bar/bar1m/Bar1mDay.hpp"
 #include "features/pool/Basket.hpp"
 #include "features/pool/Select.hpp"
 #include "features/store/Day.hpp"

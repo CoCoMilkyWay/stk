@@ -3,7 +3,7 @@
 //   四段核表: 一核一格自底向上填忙碌占比 (青 → 琥珀 → 红; 已完成淡绿, 基本全在干等底线绿), 段汇总 均 / 峰 · 进度 · 已到日 · 速率 · 累计
 #pragma once
 
-#include "features/app/FeaturesHub.hpp"
+#include "features/app/compute/FeaturesHub.hpp"
 #include "features/compute/Layout.hpp" // compute::Layout
 
 #include <vector>

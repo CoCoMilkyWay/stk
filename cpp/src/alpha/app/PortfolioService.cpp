@@ -2,13 +2,13 @@
 #include "alpha/app/PortfolioService.hpp"
 
 #include "alpha/cost/Model.hpp" // current_gen (因子账的内存留存键)
-#include "alpha/engine/Engine.hpp"
-#include "base/Hash.hpp"
-#include "base/log/Profiler.hpp"
-#include "disk/Snap.hpp"
+#include "alpha/factors/Engine.hpp"
 #include "features/pool/Basket.hpp"
 #include "features/store/Lib.hpp"
-#include "state/SharedData.hpp"
+#include "lib/base/hash/Hash.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/disk/Snap.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -27,10 +27,10 @@ namespace alpha::app {
 namespace {
 
 // 因子所依的库 = 标签库 + 叶所在库 (同评估域)
-features::LibMask task_libs(const FactorTask &t) { return engine::libs_of(*t.scope.ft, features::store::pool_id(t.scope.pool), t.f.expr); }
+features::LibMask task_libs(const FactorTask &t) { return factors::libs_of(*t.scope.ft, features::store::pool_id(t.scope.pool), t.f.expr); }
 
 // 同组 = 同评估域且同持有期 (一张森林只评这一个持有期; 跨持有期的因子不陪评别人的持有期)
-std::tuple<engine::FactorLevelId, std::string, features::LibMask, rule::HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, task_libs(t), t.hold}; }
+std::tuple<factors::FactorLevelId, std::string, features::LibMask, rule::HoldId> group_of(const FactorTask &t) { return {t.scope.lv, t.scope.pool, task_libs(t), t.hold}; }
 
 } // namespace
 
@@ -38,19 +38,19 @@ std::tuple<engine::FactorLevelId, std::string, features::LibMask, rule::HoldId> 
 // 请求解析
 // ============================================================================
 
-void make_portfolio_req(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
+void make_portfolio_req(const state::SharedData &data, std::vector<portfolio::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
   assert(!data.asset.items.empty() && "资产轴未就绪");
   req = PortfolioRequest{};
   req.reload = reload;
-  for (alpha::engine::PortfolioItem &it : items) {
+  for (alpha::portfolio::PortfolioItem &it : items) {
     if (!it.missing.empty())
       continue;
     FactorTask t;
-    if (!engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, engine::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
+    if (!factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, factors::table_of(data.feature, it.e.lv), it.e.pool, /*years=*/0, gpu, t.scope)) {
       it.missing = "标签库未建";
       continue;
     }
-    if (!it.stat && engine::timed(it.frame, t.scope.ft->seg)) {
+    if (!it.stat && factors::timed(it.frame, t.scope.ft->seg)) {
       it.missing = "择时口径未 Run: 调仓时刻未定";
       continue;
     }
@@ -61,7 +61,7 @@ void make_portfolio_req(const state::SharedData &data, std::vector<engine::Portf
     req.factors.push_back(std::move(t));
   }
   BasketTask b;
-  if (engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, engine::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
+  if (factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, factors::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, /*years=*/0, /*gpu=*/false, b.scope))
     req.baskets = std::move(b);
 }
 
@@ -86,12 +86,12 @@ std::string PortfolioRequest::sig() const {
 namespace {
 
 // 因子组合账 = 条目的缓冲本那一本 (Probe.hpp BufBookP: 与 Run 调仓缓冲同一核 buf_rows 的逐行形; 因子表 / 实盘调仓名单同一本): 绝对收益 (平仓行) + 流水 (建仓行; 各金额段冲击齐备)
-using PortfolioProbes = engine::Probes<engine::BufBookP>;
+using PortfolioProbes = factors::Probes<factors::BufBookP>;
 
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
 
 // ---- 账线的盘上缓存 (run/features/<池>/<档>/cache/ledger/, 随库全量重算一起清): 因子组合账一条目一件 (落因子池 Bar 库下, 名 = 规格 sig 的指纹) ⇄ 篮子 + 个股账一件 basket (落 all.bar 下)
-//   件 = 头 (magic + 戳的指纹) + 账 (base/file/Snap.hpp 文件档: 尾标 + fsync + rename, 截断 / 半份的件当缺);
+//   件 = 头 (magic + 戳的指纹) + 账 (lib/base/file/Snap.hpp 文件档: 尾标 + fsync + rename, 截断 / 半份的件当缺);
 //   戳 = 规格 sig + kLedgerSemver + 后端 + 所依各库的清单 lib.json · 续算点 snapshot.bin 的落盘时刻 (因子账 = 标签库 + 叶所在库 ⇄ 篮子账 = all.bar)
 //   + 成本模型的落盘时刻 (只因子账: 冲击平面; 篮子账不付冲击)
 //   (续算跑完才落两者; 全量重算先落清单、跑完才落续算点 ⇒ 库没跑完时算的账, 跑完即对不上):
@@ -129,7 +129,7 @@ disk::Key ledger_key(features::LibId lib, std::string name) {
 }
 
 template <class Ar>
-void ledger_io(Ar &ar, engine::LedgerLines &x) {
+void ledger_io(Ar &ar, factors::LedgerLines &x) {
   ar(x.n);
   ar(x.P);
   base::snap::items(ar, x.v);
@@ -142,14 +142,14 @@ void ledger_io(Ar &ar, engine::LedgerLines &x) {
 template <class Ar>
 void ledger_io(Ar &ar, PortfolioLedger &b) {
   ledger_io(ar, b.ret);
-  for (engine::LedgerLines &x : b.flow)
+  for (factors::LedgerLines &x : b.flow)
     ledger_io(ar, x);
-  for (engine::LedgerLines &x : b.pf.val)
+  for (factors::LedgerLines &x : b.pf.val)
     ledger_io(ar, x);
-  for (engine::LedgerLines &x : b.pf.alt)
+  for (factors::LedgerLines &x : b.pf.alt)
     ledger_io(ar, x);
   ledger_io(ar, b.pf.cap);
-  for (engine::LedgerLines &x : b.pf.bal)
+  for (factors::LedgerLines &x : b.pf.bal)
     ledger_io(ar, x);
   base::snap::items(ar, b.dates);
   ar(b.lv);
@@ -211,28 +211,28 @@ void save_baskets(uint64_t stamp, const market::quote::PerMarket<std::shared_ptr
 
 } // namespace
 
-engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::Lease &F,
-                                const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book) {
+factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors::Lease &F,
+                                 const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book) {
   TRACE_N("PortfolioForest");
   assert(!ts.empty());
-  const engine::FactorScope &sc = ts.front()->scope;
-  std::vector<engine::FactorRef> refs;
+  const factors::FactorScope &sc = ts.front()->scope;
+  std::vector<factors::FactorRef> refs;
   for (const FactorTask *t : ts) {
     assert(t->hold == ts.front()->hold && "一组同持有期 (group_of)");
     refs.push_back(t->f);
   }
-  engine::ForestPass<PortfolioProbes> p(sc, rule::Holds::of({ts.front()->hold}), engine::Roots(*sc.ft, refs));
+  factors::ForestPass<PortfolioProbes> p(sc, rule::Holds::of({ts.front()->hold}), factors::Roots(*sc.ft, refs));
   for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
-    engine::BufBookP &q = p.probes(e).at<engine::BufBookP>();
+    factors::BufBookP &q = p.probes(e).at<factors::BufBookP>();
     const FactorTask &t = *ts[static_cast<size_t>(e)];
     assert((q.m < 0 || (q.m == t.m && q.bn == t.n)) && "同根的条目须同一缓冲本");
     q.m = t.m, q.bn = t.n;
   }
-  engine::Job j;
-  const engine::Rc rc = engine::eval_job(F, sc, p, j);
-  if (engine::aborted(rc))
+  factors::Job j;
+  const factors::Rc rc = factors::eval_job(F, sc, p, j);
+  if (factors::aborted(rc))
     return rc;
-  const std::vector<base::Ymd> dates = rc == engine::Rc::Ok ? j.dm.stat_dates() : std::vector<base::Ymd>{};
+  const std::vector<base::Ymd> dates = rc == factors::Rc::Ok ? j.dm.stat_dates() : std::vector<base::Ymd>{};
   for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
     const FactorTask &t = *ts[static_cast<size_t>(e)];
     auto b = std::make_shared<PortfolioLedger>();
@@ -243,7 +243,7 @@ engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::L
       b->dates = dates;
       b->amount = t.scope.cost.amount;
       b->keys = {0};
-      static_cast<engine::BookLines &>(*b) = p.probes(e).at<engine::BufBookP>().books(hi);
+      static_cast<factors::BookLines &>(*b) = p.probes(e).at<factors::BufBookP>().books(hi);
     }
     if (on_book)
       on_book(static_cast<size_t>(e), std::move(b));
@@ -251,31 +251,31 @@ engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::L
   return rc;
 }
 
-engine::Rc eval_basket_ledgers(const BasketTask &t, engine::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
+factors::Rc eval_basket_ledgers(const BasketTask &t, factors::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
   TRACE_N("PortfolioBaskets");
   assert(t.scope.ft->lv == kBasketLevel && "篮子账按日");
-  engine::BasketPass p(t.scope);
-  engine::Job j;
-  const engine::Rc rc = engine::eval_job(F, t.scope, p, j);
-  if (engine::aborted(rc))
+  portfolio::BasketPass p(t.scope);
+  factors::Job j;
+  const factors::Rc rc = factors::eval_job(F, t.scope, p, j);
+  if (factors::aborted(rc))
     return rc;
 
   market::quote::PerMarket<std::shared_ptr<PortfolioLedger>> q;
   for (std::shared_ptr<PortfolioLedger> &x : q) {
     x = std::make_shared<PortfolioLedger>();
     x->lv = kBasketLevel;
-    if (rc != engine::Rc::Ok)
+    if (rc != factors::Rc::Ok)
       x->error = j.why;
     else
       x->dates = j.dm.stat_dates();
   }
-  if (rc == engine::Rc::Ok) {
+  if (rc == factors::Rc::Ok) {
     q[market::quote::kBasket]->keys.resize(features::pool::basket_table().size());
     std::iota(q[market::quote::kBasket]->keys.begin(), q[market::quote::kBasket]->keys.end(), 0u);
     q[market::quote::kStock]->keys = j.dm.rs.axis.ids;
     assert(std::ranges::is_sorted(q[market::quote::kStock]->keys) && "池轴 sub → 全局 id 升序 (line_of 二分)");
     for (int k = 0; k < market::quote::kMarkets; ++k)
-      static_cast<engine::Ledger &>(*q[k]) = std::move(p.books[k]);
+      static_cast<portfolio::Ledger &>(*q[k]) = std::move(p.books[k]);
   }
   for (int k = 0; k < market::quote::kMarkets; ++k)
     out[k] = std::move(q[k]);
@@ -338,7 +338,7 @@ bool PortfolioService::run(PortfolioRequest &req) {
     });
   }
 
-  std::map<std::tuple<engine::FactorLevelId, std::string, features::LibMask, rule::HoldId>, std::vector<const FactorTask *>> groups;
+  std::map<std::tuple<factors::FactorLevelId, std::string, features::LibMask, rule::HoldId>, std::vector<const FactorTask *>> groups;
   for (const FactorTask *t : todo_f)
     groups[group_of(*t)].push_back(t);
   for (auto &[g, ts] : groups)
@@ -351,13 +351,13 @@ bool PortfolioService::run(PortfolioRequest &req) {
   if (groups.empty() && !todo_b)
     return true;
 
-  engine::Lease F = lease();
+  factors::Lease F = lease();
   if (!F)
     return false;
   if (req.reload)
     F.S.clear();
   for (const auto &[g, ts] : groups) {
-    const engine::Rc rc = eval_portfolio_group(ts, F, [&](size_t e, std::shared_ptr<const PortfolioLedger> b) {
+    const factors::Rc rc = eval_portfolio_group(ts, F, [&](size_t e, std::shared_ptr<const PortfolioLedger> b) {
       const double bytes = static_cast<double>(b->bytes());
       cache_.put(mem_key(*ts[e]), b, bytes);
       put([&](PortfolioResult &r) { r.factors[ts[e]->key] = b; });
@@ -371,12 +371,12 @@ bool PortfolioService::run(PortfolioRequest &req) {
   if (!todo_b)
     return true;
   market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> q;
-  const engine::Rc rc = eval_basket_ledgers(*req.baskets, F, q);
+  const factors::Rc rc = eval_basket_ledgers(*req.baskets, F, q);
   if (!settle(rc))
     return false;
   quotes_sig_ = bsig;
   put([&](PortfolioResult &r) { r.quotes = q; });
-  if (rc == engine::Rc::Ok)
+  if (rc == factors::Rc::Ok)
     save_baskets(bstamp, q);
   return true;
 }

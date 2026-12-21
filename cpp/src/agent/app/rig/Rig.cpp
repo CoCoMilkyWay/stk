@@ -1,7 +1,7 @@
 #include "agent/app/rig/Rig.hpp"
-#include "agent/app/Config.hpp"
-#include "agent/app/Text.hpp"
-#include "disk/Disk.hpp" // need
+#include "agent/app/core/Config.hpp"
+#include "agent/app/core/Text.hpp"
+#include "lib/disk/Disk.hpp" // need
 
 #include <cassert>
 #include <utility>

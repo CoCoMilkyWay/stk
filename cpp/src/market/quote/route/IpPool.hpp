@@ -18,10 +18,10 @@
 //     首个请求前向快代理核对一次 (同提取, 不耗 IP): 读回的 IP 的剩余时长 (kdl secs, 以它为准) + 余量 (kdl left; 不必等到提取才知道)
 #pragma once
 
-#include "base/Date.hpp"
 #include "data/api/Kdl.hpp"
 #include "data/api/Sina.hpp"
-#include "market/quote/Quote.hpp" // IpStatus
+#include "lib/base/time/Date.hpp"
+#include "market/quote/core/Quote.hpp" // IpStatus
 
 #include <algorithm>
 #include <chrono>

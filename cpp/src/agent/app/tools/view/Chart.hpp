@@ -6,10 +6,10 @@
 
 #include "agent/app/rig/Stream.hpp"
 
-#include "base/Hash.hpp"
-#include "factor/search/Space.hpp"
-#include "factor/stat/Book.hpp"
-#include "rule/Annual.hpp"
+#include "lib/base/hash/Hash.hpp"
+#include "lib/factor/search/Space.hpp"
+#include "lib/factor/stat/Book.hpp"
+#include "lib/rule/Annual.hpp"
 
 #include <random>
 
@@ -121,7 +121,7 @@ inline std::vector<double> rank01(const std::vector<double> &v) {
   return o;
 }
 
-// 窗口内后复权收盘 (首行 = 1): 参考价链 (rule/Bench.hpp RefPrice: 日首换前收 Price::pre, 日内接上一个有价的行); 缺价的行持平
+// 窗口内后复权收盘 (首行 = 1): 参考价链 (lib/rule/Bench.hpp RefPrice: 日首换前收 Price::pre, 日内接上一个有价的行); 缺价的行持平
 inline std::vector<double> path_of(const Price &price, const Win &w) {
   std::vector<double> p;
   double x = 1.0;

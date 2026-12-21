@@ -1,4 +1,4 @@
-// 实盘: 券商无关的一层. 各客户端适配 (live/client/<客户端>/) 实现 Driver 并登记进 live/client/Clients.hpp, 上层 (live/gui) 只认这里的类型与 Broker
+// 实盘: 券商无关的一层. 各客户端适配 (live/client/<客户端>/) 实现 Driver 并登记进 live/client/registry/Registry.hpp, 上层 (live/gui) 只认这里的类型与 Broker
 //   类型按 读 (Snapshot 五样) / 拉 (两融条款 / 账本) / 写 (请求 → 回报) 分节, 末了接口
 //   Driver (一个客户端一份): 同步, 调用线程跑完; 刷新线程与事务线程会同时调, 自身线程安全
 //     接: connect 接上客户端 (换了进程即重接, 接上即可读) → 是谁
@@ -12,15 +12,15 @@
 //       起因: req 要一轮 (不等) / sync 要一轮并等完 / 有人在看而还没刷过或距上轮满 every 秒 /
 //       写 (下单 / 现金还款) 成功后隔几秒 (限价单可能稍后才成交). 失败不自动重试, 等下一个起因
 //       batch (批量下单期间不扫客户端): 只认 req / sync, 不自起、不排写后的; 单件事务不抑制
-//   错误边界 / 当日秒见 live/broker/Base.hpp, 市场见 rule/Sec.hpp
+//   错误边界 / 当日秒见 live/broker/Base.hpp, 市场见 lib/rule/Sec.hpp
 #pragma once
 
-#include "base/Date.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/rule/Sec.hpp"
 #include "live/broker/Mirror.hpp"
 #include "live/broker/Sides.hpp"
 #include "live/broker/Trace.hpp"
 #include "nlohmann/json.hpp"
-#include "rule/Sec.hpp"
 
 #include <cstdint>
 #include <functional>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "data/fund/Spec.hpp"
-#include "disk/Disk.hpp"
+#include "lib/disk/Disk.hpp"
 
 #include <arrow/table.h>
 
@@ -15,7 +15,7 @@
 #include <vector>
 
 // ============================================================================
-// Store — 本地数据集 output/data/fundamental/{YYYY-MM, _meta}/<name>.parquet + YYYY-MM/<name>/YYYY-MM-DD.parquet (Daily)
+// Store — 本地数据集 output/data/fund/{YYYY-MM, _meta}/<name>.parquet + YYYY-MM/<name>/YYYY-MM-DD.parquet (Daily)
 //
 // 分片键 Ymd at 与 disk::Key::date 同构 (整数序 = 时间序):
 //   Meta : 0
@@ -68,7 +68,7 @@ struct Shard {
 
 class Catalog {
 public:
-  Catalog(); // 列举 output/data/fundamental 一次 (目录缺失 → assert)
+  Catalog(); // 列举 output/data/fund 一次 (目录缺失 → assert)
 
   // name 的全部分片, at 升序; 无 → 空
   const std::vector<Shard> &shards(std::string_view name) const;

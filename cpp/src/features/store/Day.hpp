@@ -1,10 +1,10 @@
 #pragma once
 
-#include "base/file/TmpFile.hpp"
-#include "base/log/Profiler.hpp"
-#include "base/os/Sys.hpp"
 #include "features/schema/Levels.hpp" // 稳定层: level_info / FeatureFloat (不依赖字段表)
 #include "features/store/SparseCodec.hpp"
+#include "lib/base/file/TmpFile.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/base/os/Sys.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -22,7 +22,7 @@ namespace features::store {
 //   [store::DayHeader][ColSpan × F][列载荷 × F]
 //
 //   头 + 目录定宽 (F = 该层列数, 编译期固定): 写端先空出, 逐列追加载荷,
-//   收工回填头 + 目录, base/file/TmpFile.hpp 原子发布 (半写文件不可能以正式名存在).
+//   收工回填头 + 目录, lib/base/file/TmpFile.hpp 原子发布 (半写文件不可能以正式名存在).
 //   读端一次拿头 + 目录, 所请求的列按偏移升序, 首尾相接的并成一段 (≤ kRunCap)
 //   一次 pread, 逐列解码直写进 dst [n][T][A] (列主序 = 落盘单位, 无中转).
 //   列载荷 = 一列 [T][A] 经 Codec 编码; ColSpan.delta = 该列是否沿 T 轴

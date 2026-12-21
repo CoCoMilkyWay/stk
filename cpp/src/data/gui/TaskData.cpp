@@ -1,5 +1,4 @@
 #include "data/gui/TaskData.hpp"
-#include "base/thread/Exec.hpp"
 #include "data/app/ArchiveService.hpp"
 #include "data/app/DataHub.hpp"
 #include "data/app/EncodeService.hpp"
@@ -9,10 +8,11 @@
 #include "data/gui/TabEncode.hpp"
 #include "data/gui/TabSync.hpp"
 #include "imgui.h"
-#include "kit/Task.hpp"
-#include "kit/widget/Kit.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/kit/task/Task.hpp"
+#include "lib/kit/widget/Kit.hpp"
+#include "lib/state/SharedData.hpp"
 #include "market/app/MarketHub.hpp"
-#include "state/SharedData.hpp"
 #include <cassert>
 #include <memory>
 #include <mutex>

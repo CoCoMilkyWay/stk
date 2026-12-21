@@ -1,16 +1,16 @@
 #include "features/gui/TabTransform.hpp"
-#include "base/log/Profiler.hpp"
-#include "base/text/Format.hpp"
 #include "data/asset/Asset.hpp"
 #include "features/gui/Common.hpp"
 #include "features/schema/Feature.hpp"
 #include "features/schema/Integrity.hpp"
-#include "state/SharedData.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "kit/chart/Palette.hpp" // kRefLine
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/chart/Palette.hpp" // kRefLine
+#include "lib/kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <array>

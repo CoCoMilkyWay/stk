@@ -1,16 +1,16 @@
 // eval_factor — 调参: 核验落盘 (GUI) → Search + Run (Lab) → 入表封存 (GUI 收尾 Commit)
-//   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 agent/gui/tools/eval_factor/EvalFactor.cpp
+//   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 agent/gui/tools/EvalFactor.cpp
 #include "agent/app/tools/eval_factor/EvalFactor.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/rig/Feed.hpp"
 
 #include "alpha/app/FactorsService.hpp"
-#include "alpha/engine/File.hpp"
-#include "alpha/engine/Load.hpp"
-#include "base/Date.hpp"
-#include "factor/expr/Expr.hpp"
-#include "factor/search/Config.hpp"
-#include "factor/stat/Contract.hpp"
+#include "alpha/factors/File.hpp"
+#include "alpha/factors/Load.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/factor/expr/Expr.hpp"
+#include "lib/factor/search/Config.hpp"
+#include "lib/factor/stat/Contract.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -67,10 +67,10 @@ Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold) {
 }
 
 // Run 顺带的逐日序列 → 每个算出来的权重一份
-std::vector<DayTrace> days_of(const alpha::engine::Factor &f, const alpha::app::RunTrace &r) {
+std::vector<DayTrace> days_of(const alpha::factors::Factor &f, const alpha::app::RunTrace &r) {
   std::vector<DayTrace> out;
   for (const alpha::app::RunHold &x : r.holds) {
-    assert(x.nav.n == alpha::engine::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
+    assert(x.nav.n == alpha::factors::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
     DayTrace d{.expr = f.find(x.hold)->expr, .dates = {}};
     for (const base::Ymd t : r.dates)
       d.dates.push_back(static_cast<int>(t));
@@ -81,8 +81,8 @@ std::vector<DayTrace> days_of(const alpha::engine::Factor &f, const alpha::app::
       d.cum.push_back(static_cast<float>(ic.s1));
     }
     d.ir = ic.sharpe();
-    for (int i = 0; i < alpha::engine::kNavExcess; ++i)
-      (i < alpha::engine::kNavLayers ? d.lay : d.ls).emplace_back(x.nav.at(i), x.nav.at(i) + x.nav.P);
+    for (int i = 0; i < alpha::factors::kNavExcess; ++i)
+      (i < alpha::factors::kNavLayers ? d.lay : d.ls).emplace_back(x.nav.at(i), x.nav.at(i) + x.nav.P);
     d.turn.assign(std::begin(x.turn), std::end(x.turn));
     out.push_back(std::move(d));
   }
@@ -100,34 +100,34 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
 }
 
 // 与 Factors 页的一个文件作业同一份 (run_jobs): Search 本层全部档落盘 → 有权重即 Run (顺带会话档的逐日序列) 落盘; 结局按会话的一档读
-Commit run_eval(const alpha::engine::FactorScope &fsc, const std::string &file, Bay &bay) {
+Commit run_eval(const alpha::factors::FactorScope &fsc, const std::string &file, Bay &bay) {
   const rule::HoldId hold = bay.env.ctx->hold;
-  alpha::engine::Factor f = alpha::engine::load_factor(fsc.dir, file, *fsc.ft);
+  alpha::factors::Factor f = alpha::factors::load_factor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
   alpha::app::SearchTrace st; // 没回调 (中断) = 空
   alpha::app::RunTrace rt;    // 同上
   const alpha::app::FileJob job{.file = file, .pts = factor::search::kInit, .day = hold};
-  const alpha::engine::Rc rc = alpha::app::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
-                                                    {.at = {},
-                                                     .searched =
-                                                         [&](const alpha::engine::Factor &, const alpha::app::SearchTrace &x) {
-                                                           st = x;
-                                                           if (st.at(hold).best())
-                                                             bay.step(LabStep::Run);
-                                                         },
-                                                     .ran = [&](const alpha::engine::Factor &, const alpha::app::RunTrace &x) { rt = x; }});
+  const alpha::factors::Rc rc = alpha::app::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
+                                                     {.at = {},
+                                                      .searched =
+                                                          [&](const alpha::factors::Factor &, const alpha::app::SearchTrace &x) {
+                                                            st = x;
+                                                            if (st.at(hold).best())
+                                                              bay.step(LabStep::Run);
+                                                          },
+                                                      .ran = [&](const alpha::factors::Factor &, const alpha::app::RunTrace &x) { rt = x; }});
   if (bay.cancelled())
     return {};
-  if (rc == alpha::engine::Rc::Stale)
-    return absorb(false, alpha::engine::kStaleMsg, {}, {});
+  if (rc == alpha::factors::Rc::Stale)
+    return absorb(false, alpha::factors::kStaleMsg, {}, {});
   const alpha::app::SearchHold *sh = st.holds.empty() ? nullptr : &st.at(hold);
-  if (!sh || sh->rc != alpha::engine::Rc::Ok)
+  if (!sh || sh->rc != alpha::factors::Rc::Ok)
     return absorb(false, !sh || sh->why.empty() ? "Search 中止" : sh->why, {}, {});
   Sweep sweep = sweep_of(st, hold);
   if (!sh->best())
     return absorb(true, {}, std::move(sweep), {});
-  if (rt.rc != alpha::engine::Rc::Ok)
+  if (rt.rc != alpha::factors::Rc::Ok)
     return absorb(false, "Run 中止", std::move(sweep), {});
   return absorb(true, {}, std::move(sweep), days_of(f, rt));
 }

@@ -1,10 +1,10 @@
 // Market 行情页 Lines: 头 / 布局 / 三级缓存 — 主图 / 区间条 = lines/Plot.cpp, 右图例 = lines/Sheet.cpp
 #include "market/gui/TabLines.hpp"
-#include "disk/Json.hpp"
+#include "lib/disk/Json.hpp"
 
 #include "imgui.h"
-#include "kit/Task.hpp"       // status_color
-#include "kit/widget/Kit.hpp" // 面板
+#include "lib/kit/task/Task.hpp"  // status_color
+#include "lib/kit/widget/Kit.hpp" // 面板
 #include "market/gui/lines/Common.hpp"
 
 #include <algorithm>
@@ -45,7 +45,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::
         kit::tip("在 Alpha → Factors 页新建 / 选组合");
     } else {
       size_t n_bad = 0;
-      for (const alpha::engine::PortfolioItem &it : pf.items)
+      for (const alpha::portfolio::PortfolioItem &it : pf.items)
         n_bad += !it.missing.empty();
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
@@ -112,7 +112,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::
     kit::tip("%s", pd.tip);
   if (!pd.folio())
     return action;
-  for (const alpha::engine::PortfolioItem &it : pf.items) {
+  for (const alpha::portfolio::PortfolioItem &it : pf.items) {
     const auto f = res.factors.find(it.e.key());
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;

@@ -13,7 +13,7 @@
 // 依赖单向: fund → api/{bigquant, tushare, cninfo}::Client (纯传输, 不知 Spec)
 #pragma once
 
-#include "base/Date.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <cstddef>
 #include <string>
@@ -37,9 +37,9 @@ inline constexpr int kLookbackDays = 7;
 inline constexpr int kDedupSecs = 60 * 60;
 
 // 落盘形态 (分片键 Ymd at 与 disk::Key::date 同构: 0 = Meta, YYYYMM00 = Month, YYYYMMDD = Daily)
-//   Month: output/data/fundamental/YYYY-MM/<name>.parquet, 行按 vd 归月 (0 行月也落文件 = 拉过)
-//   Meta : output/data/fundamental/_meta/<name>.parquet 单文件整刷
-//   Daily: output/data/fundamental/YYYY-MM/<name>/YYYY-MM-DD.parquet, 一交易日一文件 (vd 为分钟时间戳, 单日即大表)
+//   Month: output/data/fund/YYYY-MM/<name>.parquet, 行按 vd 归月 (0 行月也落文件 = 拉过)
+//   Meta : output/data/fund/_meta/<name>.parquet 单文件整刷
+//   Daily: output/data/fund/YYYY-MM/<name>/YYYY-MM-DD.parquet, 一交易日一文件 (vd 为分钟时间戳, 单日即大表)
 enum class Shape { Month,
                    Meta,
                    Daily };

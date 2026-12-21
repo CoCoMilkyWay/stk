@@ -1,6 +1,6 @@
 #include "data/app/ArchiveService.hpp"
 #include "data/archive/Repair.hpp"
-#include "disk/Disk.hpp"
+#include "lib/disk/Disk.hpp"
 
 #include <algorithm>
 #include <iostream>

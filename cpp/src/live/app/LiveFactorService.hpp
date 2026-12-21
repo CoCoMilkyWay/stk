@@ -1,5 +1,5 @@
-// 实盘因子服务 (Live → Board 各因子缓冲本的来源): Board 的各策略 (组合) × 新浪当日 → 各组合此刻的打分 (alpha/engine/LiveFactor.hpp)
-//   流程就绪 (state/TaskState.hpp Flow) 后才有请求: 与写库不同代, 读库盘不加锁
+// 实盘因子服务 (Live → Board 各因子缓冲本的来源): Board 的各策略 (组合) × 新浪当日 → 各组合此刻的打分 (alpha/portfolio/LiveFactor.hpp)
+//   流程就绪 (lib/state/TaskState.hpp Flow) 后才有请求: 与写库不同代, 读库盘不加锁
 //   worker 独占, 一张池表: 池 → 日内特征库 intraday::Bar (features/intraday/Bar.hpp; 实盘面板按网格切片起点一份, 首个用到即后台起建, 与各库读盘重叠;
 //     子池先建上游 all.bar 的, 其临时整日供子池选股) + 实盘因子 LivePool (本池所选组合的条目全部登记, 去重的条目集变了即重建);
 //     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变);
@@ -12,11 +12,11 @@
 //   一池不可实时 (intraday::Bar::why) / 一组合不可实时 (live_why): 整组带原因发布, 不建
 #pragma once
 
-#include "alpha/engine/LiveFactor.hpp"
-#include "base/Date.hpp"
-#include "base/thread/Exec.hpp"
-#include "base/thread/Service.hpp"
-#include "features/bar/Bar1mDay.hpp"
+#include "alpha/portfolio/LiveFactor.hpp"
+#include "features/bar/bar1m/Bar1mDay.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/thread/Service.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <atomic>
 #include <future>
@@ -54,12 +54,12 @@ struct LiveFactorRequest {
 
 // 一份发布: [names] 各组合的打分 (不可实时的只带原因)
 struct LiveFactorResult {
-  std::vector<std::shared_ptr<const alpha::engine::LiveScore>> scores;
+  std::vector<std::shared_ptr<const alpha::portfolio::LiveScore>> scores;
 };
 
 // 券商代码 (6 位) ⇄ 打分 s 的下标 (资产轴查法同账户一侧): 不在 → s.A()
-size_t index_of(const alpha::engine::LiveScore &s, const std::string &code);
-std::string code_of(const alpha::engine::LiveScore &s, size_t a);
+size_t index_of(const alpha::portfolio::LiveScore &s, const std::string &code);
+std::string code_of(const alpha::portfolio::LiveScore &s, size_t a);
 
 class LiveFactorService : public base::Service<LiveFactorService, LiveFactorRequest>, public base::Latest<LiveFactorResult> {
   friend base::Service<LiveFactorService, LiveFactorRequest>;
@@ -76,15 +76,15 @@ private:
   bool run(LiveFactorRequest &req);
 
   struct Pool {
-    std::string why;                                  // 池不可实时 (intraday::Bar::why); 空 = 可
-    std::unique_ptr<features::intraday::Bar> bar;     // 日内特征库
-    std::unique_ptr<alpha::engine::LivePool> factors; // 实盘因子 (登记的条目集 = factors->items())
-    bool checked = false;                             // 已盘后对拍
+    std::string why;                                     // 池不可实时 (intraday::Bar::why); 空 = 可
+    std::unique_ptr<features::intraday::Bar> bar;        // 日内特征库
+    std::unique_ptr<alpha::portfolio::LivePool> factors; // 实盘因子 (登记的条目集 = factors->items())
+    bool checked = false;                                // 已盘后对拍
   };
   struct Port {
-    std::vector<alpha::engine::PortfolioEntry> es;   // 条目 (变了即重解析)
-    std::vector<alpha::engine::PortfolioItem> items; // 条目解析 (resolve_portfolio; 不可实时 = 空)
-    std::shared_ptr<const alpha::engine::LiveScore> s;
+    std::vector<alpha::portfolio::PortfolioEntry> es;   // 条目 (变了即重解析)
+    std::vector<alpha::portfolio::PortfolioItem> items; // 条目解析 (resolve_portfolio; 不可实时 = 空)
+    std::shared_ptr<const alpha::portfolio::LiveScore> s;
   };
   Pool &pool(const std::string &name, const market::quote::Today &live); // 首次用到即建日内特征库 (可否见 intraday::Bar::why; 子池先建上游 all.bar 的)
   size_t feed(Pool &p, const market::quote::Today &live);                // 新浪当日 → 推进到各批齐处 + 盘后对拍; → 池内有缺口的只
@@ -100,7 +100,7 @@ private:
   std::map<std::string, Pool> pools_;                                                           // 池名 → 日内特征库 + 实盘因子
   std::map<std::string, Port> ports_;                                                           // 组合名 → 末份打分 (条目与所据池根秩都没变即沿用)
   features::bar::Bar1mDay src_;                                                                 // 一池一拍的源 (与日内特征库的上一拍交换, 缓冲复用)
-  std::vector<std::shared_ptr<const alpha::engine::LiveScore>> last_;                           // 上次发布的
+  std::vector<std::shared_ptr<const alpha::portfolio::LiveScore>> last_;                        // 上次发布的
 };
 
 } // namespace live::app

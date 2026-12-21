@@ -18,12 +18,12 @@ namespace features::core {
 //                   price = 日内最近成交价 (行末时刻口径, 各源自带的最近 close). 三源 emit 口径完全同一.
 //
 // 三个推进器, 只差源 (源 → 分钟的两个随其档, 分钟 → 本层的一个两档共用, 在本文件):
-//   lob::ResamplerTick2Min  逐笔 (lob::book::TickData) → MinuteData (lob/Core.hpp): roll(min_end) 每调一次出 min_end 前一根未出的 bar
+//   lob::ResamplerTick2Min  逐笔 (lob::book::TickData) → MinuteData (lob/core/Core.hpp): roll(min_end) 每调一次出 min_end 前一根未出的 bar
 //                      (时钟推进, 见 core::Ts::advance; 本笔进入任何节点之前 / 收盘 / 实盘墙钟),
 //                      accumulate() 本笔成交收进当前分钟 (roll 之后调). 两步分开调:
 //                      分钟 m 的 bar 与 onMinute 域结算都只看 m 内的事件, 不混入 m+1 的首笔.
 //                      【稠密】每个 L_1min 分钟 (0..254) 恰出一根; roll 循环至追平 → 停牌 / 空窗逐分钟补齐.
-//   bar::ResamplerBar2Min   bar1m 分钟 K → MinuteData (bar/Core.hpp): 调用序同 (roll 后 accumulate(bar)); bar1m 不分主买/主卖,
+//   bar::ResamplerBar2Min   bar1m 分钟 K → MinuteData (bar/core/Core.hpp): 调用序同 (roll 后 accumulate(bar)); bar1m 不分主买/主卖,
 //                      量额全放 bid 侧, ask 侧恒 0 (Trade 节点 = bid + ask).
 //   ResamplerMin2Bin   MinuteData → 本层行 (分钟箱层 + L_1day 整日箱, BinData): 分钟 bar 已稠密 → 每行恰出一根;
 //                      accumulate() 刚结算的分钟 bar 收进当前行, emit(k) 本层行 k 末分钟之后出行.

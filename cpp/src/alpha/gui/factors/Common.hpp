@@ -3,7 +3,7 @@
 #pragma once
 
 #include "alpha/gui/TabFactors.hpp"
-#include "kit/Task.hpp" // status_color / text_progress
+#include "lib/kit/task/Task.hpp" // status_color / text_progress
 
 #include "imgui.h"
 

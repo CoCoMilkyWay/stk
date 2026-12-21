@@ -5,11 +5,11 @@
 #pragma once
 
 #include "alpha/app/FactorWorker.hpp"
-#include "alpha/engine/Ledger.hpp"
-#include "alpha/engine/Portfolio.hpp"
-#include "alpha/engine/Table.hpp"
-#include "base/container/Lru.hpp"
-#include "market/quote/Quote.hpp"
+#include "alpha/factors/Table.hpp"
+#include "alpha/portfolio/Ledger.hpp"
+#include "alpha/portfolio/Portfolio.hpp"
+#include "lib/base/container/Lru.hpp"
+#include "market/quote/core/Quote.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -34,8 +34,8 @@ namespace alpha::app {
 
 struct FactorTask {
   std::string key;
-  engine::FactorScope scope;
-  engine::FactorRef f; // 调仓时刻 f.at = 条目 stat 的 (择时口径取 peak 的)
+  factors::FactorScope scope;
+  factors::FactorRef f; // 调仓时刻 f.at = 条目 stat 的 (择时口径取 peak 的)
   rule::HoldId hold = rule::kHoldT1;
   int m = 0, n = 0; // 条目的缓冲本 (持仓率行 × 缓冲率档) = 账的那一本
   std::string sig() const {
@@ -43,9 +43,9 @@ struct FactorTask {
            std::to_string(f.at.r[hold]);
   }
 };
-inline constexpr engine::FactorLevelId kBasketLevel = engine::factor_level_of(features::L_1day);
+inline constexpr factors::FactorLevelId kBasketLevel = factors::factor_level_of(features::L_1day);
 struct BasketTask {
-  engine::FactorScope scope;
+  factors::FactorScope scope;
   std::string sig() const;
 };
 struct PortfolioRequest {
@@ -54,12 +54,12 @@ struct PortfolioRequest {
   bool reload = false;
   std::string sig() const;
 };
-void make_portfolio_req(const state::SharedData &data, std::vector<engine::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
+void make_portfolio_req(const state::SharedData &data, std::vector<portfolio::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
 
-// ---- 账与结果 (账列与核 Ledger 见 alpha/engine/Ledger.hpp) ----
-struct PortfolioLedger : engine::Ledger {
+// ---- 账与结果 (账列与核 Ledger 见 alpha/portfolio/Ledger.hpp) ----
+struct PortfolioLedger : portfolio::Ledger {
   std::vector<base::Ymd> dates;
-  engine::FactorLevelId lv = 0;
+  factors::FactorLevelId lv = 0;
   rule::AmountId amount = rule::kAmt5w;
   std::vector<uint32_t> keys;
   std::string error;
@@ -78,7 +78,7 @@ struct PortfolioLedger : engine::Ledger {
     return flow[f].n ? flow[f].at(static_cast<int>(line)) : nullptr;
   }
   const float *val_of(size_t line, int m, bool other = false) const { // other = 另一种权重 (Profile::alt; 只篮子账有)
-    const engine::LedgerLines &x = other ? pf.alt[m] : pf.val[m];
+    const factors::LedgerLines &x = other ? pf.alt[m] : pf.val[m];
     assert(line < lines() && x.n);
     return x.at(static_cast<int>(line));
   }
@@ -98,16 +98,16 @@ struct PortfolioResult {
 };
 
 // 纯计算核: 同评估域因子共享一张森林 ↔ 行情两侧账一趟算出
-engine::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, engine::Lease &F,
-                                const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
-engine::Rc eval_basket_ledgers(const BasketTask &t, engine::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
+factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors::Lease &F,
+                                 const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
+factors::Rc eval_basket_ledgers(const BasketTask &t, factors::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
 
 class PortfolioService : public FactorWorker<PortfolioService, PortfolioRequest> {
   friend base::Service<PortfolioService, PortfolioRequest>;
 
 public:
   static constexpr const char *kName = "PortfolioWorker";
-  PortfolioService() : FactorWorker(engine::Prio::Interactive) { start(); }
+  PortfolioService() : FactorWorker(factors::Prio::Interactive) { start(); }
   ~PortfolioService() { stop(); }
 
   PortfolioResult res;

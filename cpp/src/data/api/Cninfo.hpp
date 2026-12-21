@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/net/Http.hpp"
+#include "lib/base/net/Http.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <arrow/table.h>
 
@@ -36,7 +36,7 @@ namespace data::api::cninfo {
 // 核对: seDate 取整月即回当月总数 (一次请求不翻页) ⇒ count 给 audit 当每栏篇数指纹.
 inline constexpr const char *kHost = "www.cninfo.com.cn";
 inline constexpr int kPort = 80;              // 明文 HTTP
-inline constexpr int kTimeoutSecs = 20;       // 一次请求的限时 (base/Http)
+inline constexpr int kTimeoutSecs = 20;       // 一次请求的限时 (lib/base/net/Http)
 inline constexpr int kGapMs = 50;             // 全进程相邻请求的最小间隔 (20 req/s)
 inline constexpr int kRetryMax = 12;          // 网络 / 非 200 / 非 JSON 的额外重试次数 (共 13 次尝试, 盖住 ~10 分钟的封禁), 之后判远端挂了
 inline constexpr int kRetrySecs = 60;         // 重试间隔

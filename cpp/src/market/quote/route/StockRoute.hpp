@@ -43,7 +43,7 @@
 //     盘上目录随对象独占 (base::DirLock: 另一进程正用着即断言).
 //   往日归档 output/data/quote/YYYYMMDD.bin: 换日时缓存是更早的行情日且收完了 (收盘后的快照 ∧ 无待补区间 (缺口 ⊂ 待补区间) / 写到一半的只) → 落到盘上 (sync), 原样转作归档,
 //     否则弃; 不可变. PriceLib 读作补段的新浪段 (archived_day), 基本面段盖住即删 (drop_archived).
-//   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina_sym (rule/Sec.hpp); 前一交易日取自交易日历;
+//   全市场 = 构造时给定的全局 id (在市股); 各只一律按全局 id 下标 (资产轴前 N 条, 全市场外的空着), 新浪码 = sina_sym (lib/rule/Sec.hpp); 前一交易日取自交易日历;
 //   订阅码 (watch; 实盘的持仓 / 名单, 含全市场外的 ETF / LOF): 只要快照, 是快照的末一批 (订阅批: 码随 watch 换, 同一节拍), 末快照进 Today::watch;
 //     换了即提前醒、取到催发 (Board 等的就是它); 各码取较新的那份 (see). 其中全市场内的只补分钟 K 插队 (仅次于选中).
 //   插队码 (prefer; 实盘因子各池的成分 = 日内特征库的源): 只补分钟 K 插队 (次于订阅码): 重开后停机那段的缺口先补它们, 打分早一刻变真.
@@ -57,12 +57,12 @@
 //     只进发布, 不进 Track / 盘上缓存 / 分钟 K; 篮子照合 (成员的竞价根照计). 9:25 撮合出首笔成交即由真实的根取代.
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/file/Mapped.hpp"
-#include "base/thread/Exec.hpp"
 #include "data/api/Sina.hpp"
-#include "market/quote/Fold.hpp"
-#include "market/quote/Quote.hpp"
+#include "lib/base/file/Mapped.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/time/Date.hpp"
+#include "market/quote/core/Fold.hpp"
+#include "market/quote/core/Quote.hpp"
 #include "market/quote/route/Route.hpp"
 
 #include <algorithm>

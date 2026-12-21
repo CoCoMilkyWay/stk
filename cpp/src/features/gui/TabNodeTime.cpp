@@ -4,10 +4,10 @@
 #include "features/schema/Feature.hpp"
 #include "features/schema/Meta.hpp"
 #include "features/store/Lib.hpp" // lib_key / lib_name
-#include "state/SharedData.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <cassert>

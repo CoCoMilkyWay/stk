@@ -3,8 +3,8 @@
 #include "features/fund/Data.hpp"
 
 #include "data/fund/Derive.hpp"
-#include "math/Lsq.hpp"
-#include "math/Stat.hpp"
+#include "lib/math/fit/Lsq.hpp"
+#include "lib/math/stat/Stat.hpp"
 
 namespace features::fund::detail {
 

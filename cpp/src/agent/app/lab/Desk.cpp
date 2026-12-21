@@ -1,20 +1,20 @@
 // Desk — 评估路径调 run_jobs (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
 #include "agent/app/lab/Desk.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/lab/Lab.hpp"
 
 #include "alpha/app/FactorsService.hpp"
-#include "alpha/engine/File.hpp"
-#include "alpha/engine/Load.hpp"
-#include "base/Date.hpp"
+#include "alpha/factors/File.hpp"
+#include "alpha/factors/Load.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/orders/Day.hpp"
-#include "factor/expr/Expr.hpp"
-#include "factor/stat/Roll.hpp"
 #include "features/schema/Integrity.hpp" // cat2_manual
 #include "features/schema/Levels.hpp"
 #include "features/schema/Meta.hpp"
-#include "state/SharedData.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/factor/expr/Expr.hpp"
+#include "lib/factor/stat/Roll.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -37,18 +37,18 @@ namespace {
 namespace fx = factor::expr;
 namespace st = factor::stat;
 
-alpha::engine::FactorDir cands(const Scope &sc, bool test) {
+alpha::factors::FactorDir cands(const Scope &sc, bool test) {
   return {.file = disk::AgentFactorFile, .weight = disk::AgentWeightFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
 }
 
-std::optional<alpha::engine::FactorScope> fscope_of(const state::SharedData &data, const std::shared_ptr<const alpha::engine::FeatureTable> &ft, const Scope &sc) {
-  alpha::engine::FactorScope fsc;
-  if (!alpha::engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
+std::optional<alpha::factors::FactorScope> fscope_of(const state::SharedData &data, const std::shared_ptr<const alpha::factors::FeatureTable> &ft, const Scope &sc) {
+  alpha::factors::FactorScope fsc;
+  if (!alpha::factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
     return std::nullopt;
   return fsc;
 }
 
-const features::ColMeta &meta_of(const alpha::engine::FeatureTable &ft, const alpha::engine::FeatureCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
+const features::ColMeta &meta_of(const alpha::factors::FeatureTable &ft, const alpha::factors::FeatureCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
 
 bool measure_word(const std::string &w) {
   return w == "amt" || w == "vol" || w == "n" || w == "all" || std::any_of(w.begin(), w.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
@@ -85,13 +85,13 @@ struct Period {
 };
 
 // out 非空: 另交回带池轴的评估域 (Desk::bind 取评估期交易日与池轴代码)
-Period period_of(const std::optional<alpha::engine::FactorScope> &fsc, const alpha::engine::FeatureTable &ft, const std::vector<alpha::engine::LeafId> &leaves, alpha::engine::Domain *out = nullptr) {
+Period period_of(const std::optional<alpha::factors::FactorScope> &fsc, const alpha::factors::FeatureTable &ft, const std::vector<alpha::factors::LeafId> &leaves, alpha::factors::Domain *out = nullptr) {
   Period s;
   if (!fsc)
     return s;
-  alpha::engine::Domain dm;
+  alpha::factors::Domain dm;
   std::string why;
-  if (!(out ? alpha::engine::domain_of(ft, *fsc, leaves, dm, why) : alpha::engine::span_of(ft, *fsc, leaves, dm, why)))
+  if (!(out ? alpha::factors::domain_of(ft, *fsc, leaves, dm, why) : alpha::factors::span_of(ft, *fsc, leaves, dm, why)))
     return s;
   s.pool = fsc->pool, s.start = dm.first(), s.end = dm.dates.back(), s.days = static_cast<int>(dm.stat_days());
   if (out)
@@ -103,16 +103,16 @@ struct SpanCache {
   Period bar_only, with_lob;
   bool has_lob = false; // 本层有 lob 叶且 lob 库与标签库有共同落盘日 (否则 lob 叶一律不开放)
 
-  SpanCache(const std::optional<alpha::engine::FactorScope> &fsc, const alpha::engine::FeatureTable &ft) {
+  SpanCache(const std::optional<alpha::factors::FactorScope> &fsc, const alpha::factors::FeatureTable &ft) {
     bar_only = period_of(fsc, ft, {});
     for (size_t i = 0; i < ft.x.leaves.size(); ++i)
       if (ft.x.leaves[i].allowed && ft.x.leaves[i].tier == features::TierId::Lob) {
-        with_lob = period_of(fsc, ft, {static_cast<alpha::engine::LeafId>(i)});
+        with_lob = period_of(fsc, ft, {static_cast<alpha::factors::LeafId>(i)});
         has_lob = with_lob.days > 0;
         break;
       }
   }
-  const Period &for_expr(const alpha::engine::FeatureTable &ft, const fx::Expr &e) const {
+  const Period &for_expr(const alpha::factors::FeatureTable &ft, const fx::Expr &e) const {
     if (has_lob)
       for (const fx::Node &n : e.nodes)
         if (n.op < 0 && !n.target && ft.x.find(n.feature)->tier == features::TierId::Lob)
@@ -122,17 +122,17 @@ struct SpanCache {
 };
 
 using Fails = std::map<std::string, std::string>;
-using Recalced = std::map<std::string, alpha::engine::Factor>; // 正式库在当前评估期上的只读重算: 文件 → 因子
+using Recalced = std::map<std::string, alpha::factors::Factor>; // 正式库在当前评估期上的只读重算: 文件 → 因子
 
 // 重算的与盘上读出的是同一组权重 (研究员没在别处换过)
-bool same_weights(const alpha::engine::Factor &a, const alpha::engine::Factor &b) {
-  return std::ranges::equal(a.holds, b.holds, [](const alpha::engine::FactorHold &x, const alpha::engine::FactorHold &y) { return x.expr == y.expr && x.error == y.error; });
+bool same_weights(const alpha::factors::Factor &a, const alpha::factors::Factor &b) {
+  return std::ranges::equal(a.holds, b.holds, [](const alpha::factors::FactorHold &x, const alpha::factors::FactorHold &y) { return x.expr == y.expr && x.error == y.error; });
 }
 
 // fee / cost = Config 费率与成本口径 (净多空扣口径那一段的冲击 + 税佣); mem = 盘上权重对得上就替掉盘上统计的重算
-Result res_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::engine::FactorDir &dir, const std::string &file, rule::HoldId hold,
+Result res_of(const alpha::factors::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::factors::FactorDir &dir, const std::string &file, rule::HoldId hold,
               const rule::Fee &fee, const rule::CostSpec &cost, const Fails &fails, const Recalced *mem = nullptr) {
-  alpha::engine::Factor f = alpha::engine::load_factor(dir, file, ft);
+  alpha::factors::Factor f = alpha::factors::load_factor(dir, file, ft);
   if (mem)
     if (const auto it = mem->find(file); it != mem->end() && same_weights(it->second, f))
       f = it->second;
@@ -147,13 +147,13 @@ Result res_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, con
     opened = open.all_open(ft, te);
   }
   bool fresh = true; // 各权重的统计都读得出且在当前评估期上 (挑参数的 Search 那段不论: 参数是候选的一部分, 统计按它在当前评估期上重算)
-  const bool searched = std::ranges::any_of(f.holds, [&](const alpha::engine::FactorHold &h) { return h.mark.hold == hold; });
+  const bool searched = std::ranges::any_of(f.holds, [&](const alpha::factors::FactorHold &h) { return h.mark.hold == hold; });
   if (const auto it = fails.find(r.file); it != fails.end())
     r.error = "Search 放弃: " + it->second;
   if (r.error.empty())
     r.error = f.error;
   bool run = true;
-  for (const alpha::engine::FactorHold &w : f.holds) {
+  for (const alpha::factors::FactorHold &w : f.holds) {
     if (const std::string &e = w.error.empty() ? w.fail : w.error; !e.empty()) {
       if (r.error.empty())
         r.error = e;
@@ -161,16 +161,16 @@ Result res_of(const alpha::engine::FeatureTable &ft, const SpanCache &spans, con
     }
     if (w.expr.empty())
       continue;
-    const alpha::engine::EvalStat *st = w.stat ? &*w.stat : nullptr;
+    const alpha::factors::EvalStat *st = w.stat ? &*w.stat : nullptr;
     run = run && st;
     fresh = fresh && st && now.same(st->scope.pool, st->scope.start_date, st->scope.end_date, st->scope.days);
-    const st::Roll *rl = st ? alpha::engine::roll_of(*st, hold) : nullptr;
+    const st::Roll *rl = st ? alpha::factors::roll_of(*st, hold) : nullptr;
     const st::HoldStat *h = rl ? st->find_hold(hold) : nullptr;
     assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
     Weight x{rl ? Perf::of(st::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amount, fee) : Perf{}, w.expr, rl != nullptr};
     if (rl) {
       x.inpool = static_cast<double>(h->cap) * st::kGroups;
-      for (const alpha::engine::YearStat &y : *st->find_years(hold))
+      for (const alpha::factors::YearStat &y : *st->find_years(hold))
         x.years.push_back({y.year, y.ric, y.wins ? y.med : std::numeric_limits<double>::quiet_NaN(), y.turn});
     }
     r.ws.push_back(std::move(x));
@@ -193,10 +193,10 @@ void sort_results(std::vector<Result> &v) {
   });
 }
 
-std::vector<Result> scan(const alpha::engine::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::engine::FactorDir &dir, rule::HoldId hold, const rule::Fee &fee, const rule::CostSpec &cost,
+std::vector<Result> scan(const alpha::factors::FeatureTable &ft, const SpanCache &spans, const Opened &open, const alpha::factors::FactorDir &dir, rule::HoldId hold, const rule::Fee &fee, const rule::CostSpec &cost,
                          const Fails &fails, const Recalced *mem = nullptr) {
   std::vector<Result> out;
-  alpha::engine::prune_factor_dir(dir);
+  alpha::factors::prune_factor_dir(dir);
   for (const std::string &file : dir.files())
     out.push_back(res_of(ft, spans, open, dir, file, hold, fee, cost, fails, mem));
   sort_results(out);
@@ -265,7 +265,7 @@ struct Desk::Impl {
   const state::SharedData *data = nullptr;
   Scope sc;
   bool is_test = false;
-  alpha::engine::FactorDir dir;
+  alpha::factors::FactorDir dir;
   Opened open;
   std::shared_ptr<const Context> ctx = std::make_shared<const Context>();
   std::optional<SpanCache> spans;
@@ -276,14 +276,14 @@ struct Desk::Impl {
   Recalced lib_mem; // 正式库的只读重算 (本次绑定)
   std::shared_ptr<const ViewEnv> env_cache;
 
-  std::shared_ptr<const alpha::engine::FeatureTable> ft() const { return catalog::table(*data, sc.level); }
-  alpha::engine::FactorDir formal() const { return alpha::engine::factor_dir_of(sc.pool, ft()->lv); }
+  std::shared_ptr<const alpha::factors::FeatureTable> ft() const { return catalog::table(*data, sc.level); }
+  alpha::factors::FactorDir formal() const { return alpha::factors::factor_dir_of(sc.pool, ft()->lv); }
   rule::Fee fee() const { return data->cfg.fee; }
   rule::CostSpec cost() const { return data->cfg.cost; }
 
-  alpha::engine::FactorScope factor_scope(bool gpu) const {
-    alpha::engine::FactorScope fsc;
-    [[maybe_unused]] const bool ok = alpha::engine::make_factor_scope(!data->asset.items.empty(), data->cfg.cost, ft(), sc.pool, sc.years, gpu, fsc);
+  alpha::factors::FactorScope factor_scope(bool gpu) const {
+    alpha::factors::FactorScope fsc;
+    [[maybe_unused]] const bool ok = alpha::factors::make_factor_scope(!data->asset.items.empty(), data->cfg.cost, ft(), sc.pool, sc.years, gpu, fsc);
     assert(ok && "会话内作用域已就绪");
     fsc.dir = dir;
     return fsc;
@@ -350,7 +350,7 @@ struct Desk::Impl {
   // 落文件前的全部查验 (空 = 可落); e = 解析好的式
   // 式子本身: 解析 / 模板规矩 (tmpl: 参数全交 Search + 长度; 具体根式不查) / 根 / 本层叶 / 开放的叶与算子
   std::string expr_err(const std::string &src, fx::Expr &e, bool tmpl) const {
-    const std::shared_ptr<const alpha::engine::FeatureTable> t = ft();
+    const std::shared_ptr<const alpha::factors::FeatureTable> t = ft();
     st::Frame frame = st::Frame::Cs;
     std::string err;
     if (!fx::parse(src, t->lookup(), t->seg, e, err) || (tmpl && !fx::tmpl_ok(e, err)) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
@@ -360,9 +360,9 @@ struct Desk::Impl {
 
   // 名字与式子各查两处: 已试候选 ⇄ 正式库
   std::string vet(const Cand &c, fx::Expr &e) const {
-    if (!alpha::engine::valid_factor_name(c.name))
+    if (!alpha::factors::valid_factor_name(c.name))
       return "英文名不合规则: 仅 [A-Za-z0-9_], ≤ 64";
-    if (!alpha::engine::valid_factor_name_cn(c.name_cn))
+    if (!alpha::factors::valid_factor_name_cn(c.name_cn))
       return "中文名不合规则: 1..10 字, 每字为汉字或 ASCII 字母数字 / #";
     struct Shelf {
       const std::vector<Result> &rs;
@@ -397,22 +397,22 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
   if (!same_cand)
     impl_->fails.clear(), impl_->sweeps.clear(), impl_->days.clear();
 
-  const std::shared_ptr<const alpha::engine::FeatureTable> ft = impl_->ft();
-  const std::optional<alpha::engine::FactorScope> fsc = fscope_of(data, ft, sc);
+  const std::shared_ptr<const alpha::factors::FeatureTable> ft = impl_->ft();
+  const std::optional<alpha::factors::FactorScope> fsc = fscope_of(data, ft, sc);
   impl_->spans.emplace(fsc, *ft);
   impl_->open = Opened::of(*ft, sc, impl_->spans->has_lob);
 
   auto cp = std::make_shared<Context>();
   Context &c = *cp;
   c.pool = sc.pool, c.pool_cn = catalog::pool_cn(sc.pool);
-  c.level = alpha::engine::factor_level(ft->lv).name;
+  c.level = alpha::factors::factor_level(ft->lv).name;
   c.hold = sc.hold, c.hold_desc = catalog::hold_desc(sc.hold, sc.level);
   c.fee = impl_->fee();
   c.cost = impl_->cost();
   Per<Src, bool> on{};
-  std::vector<alpha::engine::LeafId> opened_ids;
+  std::vector<alpha::factors::LeafId> opened_ids;
   for (size_t i = 0; i < ft->x.leaves.size(); ++i) {
-    const alpha::engine::FeatureCol &l = ft->x.leaves[i];
+    const alpha::factors::FeatureCol &l = ft->x.leaves[i];
     if (!l.allowed)
       continue;
     const Src src = src_of(l);
@@ -431,7 +431,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     x.hay = text::lower(x.code + "\n" + x.name_cn + "\n" + x.formula + "\n" + x.desc + "\n" + x.tf + "\n" + x.family);
     if (impl_->open.leaves[i]) {
       on[src] = true;
-      opened_ids.push_back(static_cast<alpha::engine::LeafId>(i));
+      opened_ids.push_back(static_cast<alpha::factors::LeafId>(i));
       c.leaves.push_back(x);
     }
     c.all_leaves.push_back(std::move(x));
@@ -440,7 +440,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     if (on[s])
       c.srcs += (c.srcs.empty() ? "" : " / ") + std::string(def(s).id);
   c.has_lob = impl_->spans->has_lob;
-  alpha::engine::Domain dm;
+  alpha::factors::Domain dm;
   const Period base = period_of(fsc, *ft, opened_ids, &dm);
   if (base.days > 0) {
     const std::vector<base::Ymd> ds = dm.stat_dates();
@@ -457,12 +457,12 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
           for (size_t i = 0; i < n; ++i)
             c.traded[d * n + i] = !oc->at(di, dm.rs.axis.global(i)).empty();
   }
-  c.grid = features::kLevelToken[alpha::engine::factor_level(ft->lv).level];
+  c.grid = features::kLevelToken[alpha::factors::factor_level(ft->lv).level];
   c.years = sc.years;
   c.window = base.days > 0 ? base.text() : "未就绪";
   c.first = static_cast<int>(base.start), c.last = static_cast<int>(base.end);
   c.seg = ft->seg;
-  c.clock = alpha::engine::row_clocks(ft->lv);
+  c.clock = alpha::factors::row_clocks(ft->lv);
   c.open = open_rows(c.clock);
   for (size_t i = 0; i < std::size(fx::kOps); ++i) {
     const fx::OpInfo &o = fx::kOps[i];
@@ -497,8 +497,8 @@ const Result &Desk::res(const std::string &file) const {
 }
 
 LabTask Desk::recalc(std::set<std::string> &seen) const {
-  const alpha::engine::FactorDir formal = impl_->formal();
-  const auto due = [&](const std::vector<Result> &rs, const alpha::engine::FactorDir &dir) {
+  const alpha::factors::FactorDir formal = impl_->formal();
+  const auto due = [&](const std::vector<Result> &rs, const alpha::factors::FactorDir &dir) {
     std::vector<std::string> v;
     for (const Result &r : rs)
       if (r.stale && seen.insert(disk::path(dir.weight, dir.of(r.file)).string()).second) // 按权重文件 = (池, 基) 记
@@ -509,28 +509,28 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
   if (tried.empty() && lib.empty())
     return {};
   return [tried = std::move(tried), lib = std::move(lib), formal](Bay &b) -> Commit {
-    const alpha::engine::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库另按 formal 读, 只读重算)
+    const alpha::factors::FactorScope &fsc = b.env.fsc; // 目录 = 候选目录 (只回写候选; 正式库另按 formal 读, 只读重算)
     // 一组文件逐个 Run (run_jobs 只 Run); save = 回写; done(因子) = Run Ok 的
-    const auto run = [&](const alpha::engine::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(const alpha::engine::Factor &)> &done) {
-      std::vector<alpha::engine::Factor> fs;
+    const auto run = [&](const alpha::factors::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(const alpha::factors::Factor &)> &done) {
+      std::vector<alpha::factors::Factor> fs;
       std::vector<alpha::app::FileJob> jobs;
       for (const std::string &f : files) {
-        fs.push_back(alpha::engine::load_factor(dir, f, *fsc.ft));
+        fs.push_back(alpha::factors::load_factor(dir, f, *fsc.ft));
         jobs.push_back({.file = f});
       }
       return alpha::app::run_jobs(fsc, b.flow, fs, jobs, save,
                                   {.at = {},
                                    .searched = {},
                                    .ran =
-                                       [&](const alpha::engine::Factor &f, const alpha::app::RunTrace &tr) {
-                                         if (tr.rc == alpha::engine::Rc::Ok && done)
+                                       [&](const alpha::factors::Factor &f, const alpha::app::RunTrace &tr) {
+                                         if (tr.rc == alpha::factors::Rc::Ok && done)
                                            done(f);
                                        }});
     };
-    if (alpha::engine::aborted(run(fsc.dir, tried, /*save=*/true, {})))
+    if (alpha::factors::aborted(run(fsc.dir, tried, /*save=*/true, {})))
       return {};
     Recalced got;
-    if (alpha::engine::aborted(run(formal, lib, /*save=*/false, [&](const alpha::engine::Factor &f) { got.emplace(f.file, f); })))
+    if (alpha::factors::aborted(run(formal, lib, /*save=*/false, [&](const alpha::factors::Factor &f) { got.emplace(f.file, f); })))
       return {};
     return [got = std::move(got)](std::shared_ptr<Res>, Desk &d) mutable -> std::shared_ptr<Res> {
       for (auto &[f, x] : got)
@@ -580,7 +580,7 @@ Staged Desk::stage(Cand c) {
   if (std::string why = impl_->vet(c, e); !why.empty())
     return bad(std::move(why));
   std::string err;
-  const std::string file = alpha::engine::add_factor_file(impl_->dir, *impl_->ft(), c.name, c.name_cn, e.canon, c.note, err);
+  const std::string file = alpha::factors::add_factor_file(impl_->dir, *impl_->ft(), c.name, c.name_cn, e.canon, c.note, err);
   if (file.empty())
     return bad(std::move(err));
   impl_->fails.erase(file);
@@ -611,7 +611,7 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
     return {.why = any ? "候选 `" + name + "` 不可见 (不在当前评估期或开放集上)" : "本作用域没有候选 `" + name + "`"};
   }
   const bool copy = !impl_->is_test && !dry;
-  const alpha::engine::FactorDir formal = impl_->formal();
+  const alpha::factors::FactorDir formal = impl_->formal();
   if (copy && std::filesystem::exists(formal.path(r->file)))
     return {.is = Adopt::Shelved, .r = r};
   if (copy)
@@ -634,7 +634,7 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
 
 void Desk::discard(const std::string &file) {
   assert(impl_->data && !file.empty());
-  alpha::engine::delete_factor_file(impl_->dir, file);
+  alpha::factors::delete_factor_file(impl_->dir, file);
   disk::remove(impl_->dir.log, impl_->dir.of(file));
   impl_->fails.erase(file), impl_->sweeps.erase(file), impl_->days.erase(file);
   std::erase_if(impl_->results, [&](const Result &r) { return r.file == file; });
@@ -646,6 +646,6 @@ std::shared_ptr<const ViewEnv> Desk::env() {
   return impl_->view_env();
 }
 
-alpha::engine::FactorScope Desk::factor_scope(bool gpu) const { return impl_->factor_scope(gpu); }
+alpha::factors::FactorScope Desk::factor_scope(bool gpu) const { return impl_->factor_scope(gpu); }
 
 } // namespace agent::app

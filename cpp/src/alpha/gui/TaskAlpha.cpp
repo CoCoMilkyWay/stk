@@ -27,18 +27,18 @@
 #include "alpha/gui/TabFactors.hpp"
 #include "alpha/gui/TabInspect.hpp"
 #include "alpha/gui/TabOperators.hpp"
-#include "disk/Json.hpp" // AlphaUiFile (页顶评估年数)
 #include "features/gui/TabCompute.hpp"
 #include "features/store/Lib.hpp" // feature_pools (页顶池选择)
-#include "kit/Task.hpp"
-#include "kit/widget/Kit.hpp"
-#include "kit/widget/Reorder.hpp"
-#include "state/PoolOrder.hpp"
-#include "state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
+#include "lib/disk/Json.hpp"      // AlphaUiFile (页顶评估年数)
+#include "lib/kit/task/Task.hpp"
+#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Reorder.hpp"
+#include "lib/state/PoolOrder.hpp"
+#include "lib/state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
 
 #include "features/gui/PoolTip.hpp"
 #include "imgui.h"
-#include "kit/widget/Tip.hpp"
+#include "lib/kit/widget/Tip.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>
@@ -58,9 +58,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FactorFilter, field, ge, v)
 
 namespace alpha::gui {
 
-// 页顶评估年数 + 因子表过滤条件 ⇄ output/config/alpha/ui.json (disk/Json.hpp; 改了即写); 无文件 = alpha::engine::kEvalYears + 无过滤
+// 页顶评估年数 + 因子表过滤条件 ⇄ output/config/alpha/ui.json (lib/disk/Json.hpp; 改了即写); 无文件 = alpha::factors::kEvalYears + 无过滤
 struct AlphaUi {
-  int years = engine::kEvalYears;
+  int years = factors::kEvalYears;
   std::vector<alpha::gui::FactorFilter> filters;
   bool operator==(const AlphaUi &) const = default;
 };
@@ -85,17 +85,17 @@ struct TaskAlphaState {
 
   // 页顶条的选择
   features::PoolId want_pool = features::kAllPool;
-  engine::FactorLevelId want_lv = engine::factor_level_of(features::L_1min);
-  int want_years = engine::kEvalYears; // 评估期只留最近几年 (ui.json)
+  factors::FactorLevelId want_lv = factors::factor_level_of(features::L_1min);
+  int want_years = factors::kEvalYears; // 评估期只留最近几年 (ui.json)
   // 已生效的 (池, 因子层, 年数): 所有服务空闲时才追上选择; lv 空 = 未进过 Factors / Inspect (无服务)
-  std::optional<engine::FactorLevelId> lv;
+  std::optional<factors::FactorLevelId> lv;
   std::string pool;
   int years = 0;
   // 页顶层按钮后的因子基数 (各因子层, 全局共享): 池变 / 因子文件代变 (AlphaHub::files_gen) 时重数
-  std::string counted_key;                                   // 所选池; 空 = 没数过. 变 (进页 / 换池) → 按该池权重数重定默认层
-  uint64_t counted_gen = ~0ull;                              // 数时的 files_gen
-  engine::PerFactorLevel<size_t> level_files, level_weights; // 各层的因子基数 / 所选池的权重文件数 (live 档不数, 取 levels_service)
-  std::unique_ptr<app::LevelsService> levels_service;        // 层条汇总 (没搜全的层 / live 计数): 首次进 Factors / Inspect 页建
+  std::string counted_key;                                    // 所选池; 空 = 没数过. 变 (进页 / 换池) → 按该池权重数重定默认层
+  uint64_t counted_gen = ~0ull;                               // 数时的 files_gen
+  factors::PerFactorLevel<size_t> level_files, level_weights; // 各层的因子基数 / 所选池的权重文件数 (live 档不数, 取 levels_service)
+  std::unique_ptr<app::LevelsService> levels_service;         // 层条汇总 (没搜全的层 / live 计数): 首次进 Factors / Inspect 页建
   base::Sent<app::LevelsRequest> levels_sent;
   std::vector<size_t> pool_files;  // [PoolId] 页顶池下拉里各池权重文件数 (该池各因子层之和): 首次进页 / 每次打开下拉重数
   std::vector<uint8_t> pool_bar;   // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
@@ -123,9 +123,9 @@ enum TabIdx {
 };
 
 // 本页已生效层的字段表
-std::shared_ptr<const engine::FeatureTable> level_table(const state::SharedData &data, TaskAlphaState &s) {
+std::shared_ptr<const factors::FeatureTable> level_table(const state::SharedData &data, TaskAlphaState &s) {
   assert(s.lv);
-  return engine::table_of(data.feature, *s.lv);
+  return factors::table_of(data.feature, *s.lv);
 }
 
 // 换层: 层服务整体重建 (析构 stop() join worker; 下次 draw 按新层建)
@@ -139,12 +139,12 @@ void reset_level_services(TaskAlphaState &s) {
 }
 
 // Factors 子页的作用域 (每帧从 config 取; 池 / 层 / 年数取本页已生效的)
-alpha::gui::FactorsUIContext factors_ctx(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years) {
+alpha::gui::FactorsUIContext factors_ctx(const state::SharedData &data, std::shared_ptr<const factors::FeatureTable> ft, const std::string &pool, int years) {
   alpha::gui::FactorsUIContext c;
   c.lv = ft->lv;
   c.pool = pool;
   c.years = years;
-  c.dir = engine::factor_dir_of(pool, c.lv);
+  c.dir = factors::factor_dir_of(pool, c.lv);
   c.ft = std::move(ft);
   c.fee = data.cfg.fee;
   c.amount = data.cfg.cost.amount;
@@ -338,17 +338,17 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
           if (repool || state->counted_gen != state->engine->files_gen) {
             state->counted_key = key;
             state->counted_gen = state->engine->files_gen;
-            for (const engine::FactorLevel &l : engine::kFactorLevels) {
+            for (const factors::FactorLevel &l : factors::kFactorLevels) {
               if (l.live)
                 continue;
-              const engine::FactorDir d = engine::factor_dir_of(key, l.id);
+              const factors::FactorDir d = factors::factor_dir_of(key, l.id);
               state->level_files[l.id] = d.files().size();
               state->level_weights[l.id] = disk::list(d.weight, d.key).size();
             }
           }
           if (repool) { // 进页 / 换池: 切到该池最低频的有权重的层, 都没有则最低频的有因子基的层 (都没有 → 不动; live 档不算)
-            const auto pick = [&](const engine::PerFactorLevel<size_t> &n) {
-              for (const engine::FactorLevel &l : engine::kFactorLevels | std::views::reverse)
+            const auto pick = [&](const factors::PerFactorLevel<size_t> &n) {
+              for (const factors::FactorLevel &l : factors::kFactorLevels | std::views::reverse)
                 if (!l.live && n[l.id] > 0) {
                   state->want_lv = l.id;
                   return true;
@@ -360,7 +360,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
           }
         }
         // 层 = 档位按钮条 (单选; 项带 权重数 / 因子基数): live 档 (逐分钟, 最高频) 居首另色, 其后各层细 → 粗; 没搜全的层字标警示色
-        const auto lv_btn = [&](const engine::FactorLevel &l, float gap) {
+        const auto lv_btn = [&](const factors::FactorLevel &l, float gap) {
           char label[64];
           if (l.live && !lvs)
             std::snprintf(label, sizeof(label), "%s (…)###flvl%d", l.name, l.id);
@@ -372,19 +372,19 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
           if (kit::toggle_btn(label, l.id == state->want_lv, false, tint))
             state->want_lv = l.id;
         };
-        lv_btn(engine::factor_level(engine::kLiveLevel), -1.0f);
-        for (const engine::FactorLevel &l : engine::kFactorLevels)
+        lv_btn(factors::factor_level(factors::kLiveLevel), -1.0f);
+        for (const factors::FactorLevel &l : factors::kFactorLevels)
           if (!l.live)
-            lv_btn(l, &l == &engine::kFactorLevels.front() ? kit::em(0.5f) : 2.0f);
+            lv_btn(l, &l == &factors::kFactorLevels.front() ? kit::em(0.5f) : 2.0f);
         ImGui::SameLine(0, kit::em(1.0f));
         ImGui::TextDisabled("评估期");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(kit::em(5.5f));
-        // 年数封顶于 alpha::engine::year_cap (Inspect 整期装不下时记下): 刚碰到上限 → 降到上限; 往上加到顶 → 不动 + warning
+        // 年数封顶于 alpha::factors::year_cap (Inspect 整期装不下时记下): 刚碰到上限 → 降到上限; 往上加到顶 → 不动 + warning
         const std::string &cap_pool = features::store::pool_def(state->want_pool).name;
-        const int cap = engine::year_cap(cap_pool, state->want_lv);
+        const int cap = factors::year_cap(cap_pool, state->want_lv);
         if (cap > 0 && state->want_years > cap) {
-          std::fprintf(stderr, "[alpha] %s / %s: 评估年数 %d → %d 年 (整期装不下内存 / 显存预算)\n", cap_pool.c_str(), engine::factor_level(state->want_lv).name,
+          std::fprintf(stderr, "[alpha] %s / %s: 评估年数 %d → %d 年 (整期装不下内存 / 显存预算)\n", cap_pool.c_str(), factors::factor_level(state->want_lv).name,
                        state->want_years, cap);
           state->want_years = cap;
           save_ui(*state);
@@ -392,7 +392,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
         if (int y = state->want_years; ImGui::InputInt("年##eval_years", &y)) {
           if (cap > 0 && y > cap)
             std::fprintf(stderr, "[alpha] %s / %s: 评估年数已到上限 %d 年 (整期装不下内存 / 显存预算), 不能再加\n", cap_pool.c_str(),
-                         engine::factor_level(state->want_lv).name, cap);
+                         factors::factor_level(state->want_lv).name, cap);
           y = std::max(y, 1);
           if (cap > 0)
             y = std::min(y, cap);
@@ -420,11 +420,11 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
                    "  表里按别的年数算的统计照常可用, 只在 period 列标红, 重跑才换成本段的;\n"
                    "  Inspect 整期一次装进内存, 装不下时年数封顶于装得下的最多年数 (本次运行内, 按池 + 层)\n"
                    "• 有计算在跑时, 先取消, 停下后切过去",
-                   engine::kLiveMono, 100.0 * engine::kLiveBuf);
+                   factors::kLiveMono, 100.0 * factors::kLiveBuf);
       }
       {
         const bool busy = (state->factors_service && state->factors_service->busy()) || (state->inspect_service && state->inspect_service->busy());
-        const engine::FactorLevelId want_lv = state->want_lv;
+        const factors::FactorLevelId want_lv = state->want_lv;
         const std::string want_pool = features::store::pool_def(state->want_pool).name;
         const int want_years = state->want_years;
         if (!busy) { // 换作用域 (池 / 层 = 目录变): 选中作废, 新表扫出后重定默认 Hold 与锚点 (sync_factors)
@@ -441,13 +441,13 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
           if (state->inspect_service)
             state->inspect_service->request_cancel();
           ImGui::SameLine();
-          ImGui::TextColored(kit::theme::kWarn, "(取消中, 停下后切到 %s / %s / %d 年)", want_pool.c_str(), engine::factor_level(want_lv).name,
+          ImGui::TextColored(kit::theme::kWarn, "(取消中, 停下后切到 %s / %s / %d 年)", want_pool.c_str(), factors::factor_level(want_lv).name,
                              want_years);
         }
       }
       assert(state->lv); // 有服务在跑 ⇒ 之前已生效过
       // 首次进页 / 换层: 只扫描不算 (字段表视图按层建一次, 编译期字段表, 不随运行变); 池切换 → 目录变 → 自动重扫
-      const std::shared_ptr<const engine::FeatureTable> ft = level_table(data, *state);
+      const std::shared_ptr<const factors::FeatureTable> ft = level_table(data, *state);
       if (!state->factors_service)
         state->factors_service = std::make_unique<app::FactorsService>();
       auto &fs = *state->factors_service;
@@ -482,7 +482,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       if (!ask)
         ask = alpha::gui::auto_inspect(is, view, state->inspect_state, ctx);
       // live 档的行在其层的提频表上评 (Table.hpp【提频】)
-      if (app::InspectRequest req; ask && app::make_inspect_req(data, ctx.live() ? engine::lift_of(data.feature, ask->row.lv) : ft, state->pool, state->years, *ask, state->engine->gpu(), req))
+      if (app::InspectRequest req; ask && app::make_inspect_req(data, ctx.live() ? factors::lift_of(data.feature, ask->row.lv) : ft, state->pool, state->years, *ask, state->engine->gpu(), req))
         is.request(req);
       break;
     }

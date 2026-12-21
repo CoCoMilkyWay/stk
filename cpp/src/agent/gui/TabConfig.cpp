@@ -3,7 +3,7 @@
 #include "agent/app/session/Prompt.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/gui/TaskAgent.hpp"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <string>

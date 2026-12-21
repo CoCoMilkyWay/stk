@@ -1,9 +1,9 @@
 #include "data/fund/Audit.hpp"
 
-#include "base/file/Parquet.hpp"
-#include "base/thread/Exec.hpp"
 #include "data/fund/Remote.hpp"
-#include "disk/Json.hpp"
+#include "lib/base/file/Parquet.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/disk/Json.hpp"
 
 #include <arrow/array.h>
 #include <arrow/table.h>

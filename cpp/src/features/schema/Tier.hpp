@@ -2,11 +2,11 @@
 
 #include "features/schema/Levels.hpp" // 稳定层: FeatureFloat / FieldInfo / LevelInfo / TierId
 // FieldsGenerated.inc: CMake 从节点文件汇总的宏片段 (只有 #define, 不含节点 #include): <Tier>_NODES(N) / <Tier>_FIELDS_<LVL>_<Owner>(X, CAT1) / <Tier>_<LVL>_FIELDS(X); 经 ALL_TIERS 拼名使用
-#include "base/Hash.hpp"
 #include "features/bar/FieldsGenerated.inc"
 #include "features/lob/FieldsGenerated.inc"
 #include "features/schema/Schema.hpp"
 #include "features/schema/TimeIndex.hpp"
+#include "lib/base/hash/Hash.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>

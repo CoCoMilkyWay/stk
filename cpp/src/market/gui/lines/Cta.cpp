@@ -1,14 +1,14 @@
 // Market→CTA 页: 左 = 三图 (价格与中线 / 档线, 底色 = 仓位 / 净值 / 回撤, 共一条 x) + 区间条, 其右 = 中栏 (设定 / 参数轨迹 / 光标处参数 / 视野内指标; 与右表分右栏) — 见 TabLines.hpp
 #include "market/gui/lines/Common.hpp"
 
-#include "base/Date.hpp" // dash
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h"     // GetItem (图例显隐)
-#include "kit/Task.hpp"          // status_color
-#include "kit/chart/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
-#include "kit/chart/Legend.hpp"  // 参数轨迹图例矩阵
-#include "kit/widget/Kit.hpp"    // 面板 / 表格样式 / btn_bar
+#include "implot_internal.h"         // GetItem (图例显隐)
+#include "lib/base/time/Date.hpp"    // dash
+#include "lib/kit/chart/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
+#include "lib/kit/chart/Legend.hpp"  // 参数轨迹图例矩阵
+#include "lib/kit/task/Task.hpp"     // status_color
+#include "lib/kit/widget/Kit.hpp"    // 面板 / 表格样式 / btn_bar
 
 #include <algorithm>
 #include <cassert>
@@ -475,7 +475,7 @@ void right(const char *s, const ImVec4 &col) {
 }
 
 // 名 | 持有 (灰, 作对照) | 策略 (比持有好 → kUp / 差 → kDn, 不论优劣的行 = 文字色); 数值右对齐
-//   指标 = 视野 [x0, x1] 内的根段 (同左侧三图 / 区间条), 按日复利成逐日收益再年化 (rule/Annual.hpp); 段变了才重算 (CtaState::seg 缓存)
+//   指标 = 视野 [x0, x1] 内的根段 (同左侧三图 / 区间条), 按日复利成逐日收益再年化 (lib/rule/Annual.hpp); 段变了才重算 (CtaState::seg 缓存)
 void stat_table(CtaState &c, const app::CtaResult &r) {
   const size_t n = r.se->c.size();
   const size_t i0 = static_cast<size_t>(std::clamp(std::ceil(c.view.lo), 0.0, static_cast<double>(n - 1)));

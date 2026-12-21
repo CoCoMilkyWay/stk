@@ -1,9 +1,9 @@
 #pragma once
 
-#include "base/thread/Progress.hpp"
 #include "features/app/analysis/Analysis.hpp"
 #include "features/schema/Integrity.hpp"
 #include "features/schema/TimeIndex.hpp"
+#include "lib/base/thread/Progress.hpp"
 
 #include <array>
 #include <cstdint>

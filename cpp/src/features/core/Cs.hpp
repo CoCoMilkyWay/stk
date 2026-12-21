@@ -1,12 +1,12 @@
 #pragma once
 
-#include "base/log/Profiler.hpp"
 #include "features/method/Cs.hpp"      // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
 #include "features/pool/Panel.hpp"     // pool::Panel (cs_valid 当日成员位)
 #include "features/schema/MetaCol.hpp" // metacol::data_valid
 #include "features/store/Lib.hpp"
 #include "features/store/Plane.hpp" // 上游读: Source / load_source (与读端同一份)
 #include "features/store/Store.hpp"
+#include "lib/base/log/Profiler.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -41,7 +41,7 @@ namespace features::core {
 //   旁读列是上游档落盘的张量行, 与本档张量行同属"CS 只看张量行"的输入契约.
 //
 //   一致性锚 (回测 = 实盘): CS 只通过秒网格张量行 (cs_col + cs_valid) 看世界,
-//   看不到 tick / 订单簿 / 事件到达顺序. TS 行是资产局部纯函数 (见 lob/Core.hpp),
+//   看不到 tick / 订单簿 / 事件到达顺序. TS 行是资产局部纯函数 (见 lob/core/Core.hpp),
 //   所以 CS 在 t 的输入对重放调度不变 —— 一致性由这个输入契约保证, 与"CS 是流式
 //   伴随还是整日后扫"无关. 回测按日流控 (cs_try_open 等全部 TS 写完, 见 store/Store.hpp),
 //   实盘由 feed 层按墙钟逐秒驱动 —— 两种调度下每行的输入相同, 输出逐值相同.

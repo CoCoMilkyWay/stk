@@ -6,9 +6,9 @@
 #include "features/gui/TabOrderFlow.hpp"
 #include "features/gui/TabTable.hpp" // effective_cat2 (legend 标注)
 #include "features/store/Lib.hpp"    // lib_name (legend 库名)
-#include "kit/chart/Chart.hpp"
-#include "kit/chart/Palette.hpp"
-#include "state/SharedData.hpp"
+#include "lib/kit/chart/Chart.hpp"
+#include "lib/kit/chart/Palette.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"

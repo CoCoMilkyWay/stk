@@ -5,8 +5,8 @@
 #include "features/gui/TabOrderFlow.hpp"
 
 #include "features/gui/order_flow/Common.hpp"
-#include "kit/Theme.hpp"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/theme/Theme.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 namespace features::gui {
 

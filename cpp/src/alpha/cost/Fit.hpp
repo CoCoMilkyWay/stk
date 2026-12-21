@@ -7,7 +7,7 @@
 #pragma once
 
 #include "alpha/cost/Model.hpp"
-#include "base/thread/Progress.hpp"
+#include "lib/base/thread/Progress.hpp"
 
 #include <atomic>
 #include <cstddef>

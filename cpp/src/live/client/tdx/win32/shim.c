@@ -55,7 +55,7 @@
 // 图层记录：{hwnd,off:[客户区相对窗口左上],items:[[l,t,r,b,v]|[l,t,r,b,v,"文字"]]}
 //   客户区坐标，后出的在上；v 在 gdi 为色 0x00BBGGRR，在 detail 为 st 位。
 // 长连接（treewatch / gdiwatch）：无变更 1s 推一次心跳 null。
-// 编译与注入：见 live/client/tdx/Shim.cpp（clang --target=i686-w64-windows-gnu 或
+// 编译与注入：见 live/client/tdx/driver/Shim.cpp（clang --target=i686-w64-windows-gnu 或
 // i686-w64-mingw32-gcc）。
 
 #include <winsock2.h>
@@ -2821,7 +2821,7 @@ static const char *cmd_vt(struct out *o, HWND h, char *a) {
 }
 
 // ---- 命令：req（只读直发查询） ----
-// 照交易插件的做法在客户端里问一问（各槽见 tdx/README.md「请求层」），全在界面线程里：
+// 照交易插件的做法在客户端里问一问（各槽见 tdx/driver/README.md「请求层」），全在界面线程里：
 // CTcUser 槽 7 (0, 0) 建 job → job 槽 7 / 9 写入参 → 槽 6 设功能号 → 槽 25 发送（回包投给
 // 本 shim 在界面线程建的消息窗，回发送序号）→ 槽 1 放到引用数剩 2（同插件发完时）。
 // 一条命令可带几问（至多 REQ_SLOTS）：界面线程里一并建好、发出，各自在途（插件开持仓页也一查两问同时在途），

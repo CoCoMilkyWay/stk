@@ -1,12 +1,12 @@
 #include "features/app/analysis/Transform.hpp"
-#include "base/log/Profiler.hpp"
 #include "features/schema/Integrity.hpp"
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
-#include "math/spectral/DayPsd.hpp"
-#include "math/stationary/Acf.hpp"
-#include "math/stationary/Detrend.hpp"
-#include "math/stationary/Verdict.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/math/spectral/DayPsd.hpp"
+#include "lib/math/stationary/Acf.hpp"
+#include "lib/math/stationary/Detrend.hpp"
+#include "lib/math/stationary/Verdict.hpp"
 
 #include <algorithm>
 #include <array>

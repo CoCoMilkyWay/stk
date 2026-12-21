@@ -2,9 +2,9 @@
 #include "alpha/gui/TabInspect.hpp"
 
 #include "alpha/gui/inspect/Common.hpp"
-#include "kit/Theme.hpp"
-#include "kit/widget/Kit.hpp"
-#include "kit/widget/Tip.hpp"
+#include "lib/kit/theme/Theme.hpp"
+#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Tip.hpp"
 
 namespace alpha::gui {
 

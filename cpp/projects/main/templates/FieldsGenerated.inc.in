@@ -4,7 +4,7 @@
 // #ifndef 守卫兼容节点头先 include 的 TU). 消费者 = features/schema/Tier.hpp (经 ALL_TIERS / TIER_LEVELS 拼名展开) / 本档 NodesGenerated.inc ——
 // 只改节点实现体时本文件内容不变 (不重写, 消费者不重编); 改宏行 (增删特征/调参) 才重写. 分类表 / 节点依赖 (C++ 常量) 在 MetaGenerated.hpp
 
-#include "rule/Label.hpp" // 标签协议: 持有期表 / 金额段宏 (字段表的标签行引用)
+#include "lib/rule/Label.hpp" // 标签协议: 持有期表 / 金额段宏 (字段表的标签行引用)
 
 @DAG_GEN_MACROS@
 // 节点表 (拓扑序 = DAG 声明序 = 同一触发域内执行序)

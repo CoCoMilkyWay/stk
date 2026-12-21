@@ -1,8 +1,8 @@
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/net/Http.hpp"
 #include "data/api/SinaFut.hpp"
+#include "lib/base/net/Http.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <cassert>
 #include <cstdint>
@@ -13,7 +13,7 @@
 
 namespace data::api::sina {
 
-// 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000" (rule/Sec.hpp sina_sym); 外盘 = 接口族前缀 + 码 (fut.hpp kFuts: "hf_GC" / "nf_TL0" / "znb_KOSPI")
+// 代码一律新浪形: A 股 "sh600000" / "sz000001" / "bj920000" (lib/rule/Sec.hpp sina_sym); 外盘 = 接口族前缀 + 码 (fut.hpp kFuts: "hf_GC" / "nf_TL0" / "znb_KOSPI")
 inline constexpr int kLevels = 5;     // 盘口档数
 inline constexpr int kQuoteMax = 800; // 一次批量快照至多几只 (实测 1000 只 URL 超长回 431)
 inline constexpr int kFutBars = 1440; // 外盘分钟 K 按条数取的族 (外汇 / 美元 / 数字币) 一次至多几根
@@ -21,7 +21,7 @@ inline constexpr int kFutBars = 1440; // 外盘分钟 K 按条数取的族 (外�
 inline constexpr const char *kQuoteHost = "hq.sinajs.cn";              // 批量快照 /list= (A 股 / 外盘同一处)
 inline constexpr const char *kBarHost = "quotes.sina.cn";              // A 股 1 分钟 K / 日 K getKLineData
 inline constexpr const char *kReferer = "https://finance.sina.com.cn"; // 明文 GET 须带 Referer
-inline constexpr int kTimeoutSecs = 5;                                 // 一次请求的限时 (base/Http)
+inline constexpr int kTimeoutSecs = 5;                                 // 一次请求的限时 (lib/base/net/Http)
 inline constexpr int kDailyTimeoutSecs = 60;                           // 日 K 全史的回包大 (数百 KB, 新浪吐得慢): 单独放宽
 
 // 一只的实时快照 (hq.sinajs.cn 一行; 名称 GBK 不取)
@@ -109,7 +109,7 @@ public:
   std::optional<std::vector<FutBar>> fut_daily(Fut f, std::string_view code);
 
 private:
-  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSecs); // timeout [秒] 见 base/Http
+  std::optional<std::string> fetch(const std::string &target, int timeout = kTimeoutSecs); // timeout [秒] 见 lib/base/net/Http
   template <class T>
   std::optional<T> judge(std::optional<T> r); // 回包解析的结局 r 报给 Relay (待判的 200: 认得 = Ok / 认不得 = Flaky), 原样返回
   static std::string list_target(const std::vector<std::string> &syms);

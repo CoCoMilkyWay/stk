@@ -4,10 +4,10 @@
 //   本进程内存里另挂: Search 的全部参数点 Sweep / 最佳权重的逐日序列 DayTrace (共享不可变; 载入的会话没有)
 #pragma once
 
-#include "agent/app/Config.hpp" // kGateMin / kGateTurn / kGateName
-#include "agent/app/Enum.hpp"
-#include "factor/stat/Contract.hpp" // Ret
-#include "rule/Fee.hpp"
+#include "agent/app/core/Config.hpp" // kGateMin / kGateTurn / kGateName
+#include "agent/app/core/Enum.hpp"
+#include "lib/factor/stat/Contract.hpp" // Ret
+#include "lib/rule/Fee.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -28,7 +28,7 @@ struct Year {
 };
 // 一个具体式在本持有期的毛统计量 (已按所评方向)
 struct Gross {
-  double score = 0.0;          // 中位窗 mono (滚动窗 = 评估期 / kRollParts; factor/stat/Roll.hpp)
+  double score = 0.0;          // 中位窗 mono (滚动窗 = 评估期 / kRollParts; lib/factor/stat/Roll.hpp)
   double ric = 0.0;            // rIC (评估期 ok 行均值)
   double mono = 0.0;           // 全期 mono (20 组整期均值对组号的 Spearman)
   double lng = 0.0, sht = 0.0; // 每期毛多 / 毛空 (超额; 做多端 G20 / 做空端 −G1; 毛多空 = 两者之半)

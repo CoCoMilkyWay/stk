@@ -9,8 +9,8 @@
 //   当日首笔成交前 O / H / L 无定义 → 后五列 NaN; 前收 PIT 缺失 (上市前) → NaN 经算术透传.
 #pragma once
 
-#include "base/container/Ring.hpp"
 #include "features/schema/Input.hpp"
+#include "lib/base/container/Ring.hpp"
 
 #include <algorithm>
 #include <cstddef>

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "base/Date.hpp"
 #include "data/orders/Day.hpp"
-#include "rule/Sec.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/rule/Sec.hpp"
 
 #include <memory>
 #include <mutex>
@@ -32,7 +32,7 @@ struct Item {
   size_t asset_id = 0;             // 在 Asset::items 中的下标, 全库唯一
   std::string asset_code;          // "000001" (6 digits)
   std::string asset_name;          // "平安银行"
-  rule::Exch exch = rule::kExchSz; // 交易所 (rule/Sec.hpp)
+  rule::Exch exch = rule::kExchSz; // 交易所 (lib/rule/Sec.hpp)
 
   // 上市区间
   base::Ymd start_date = 0;

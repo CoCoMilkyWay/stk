@@ -1,13 +1,13 @@
 #include "features/pool/Select.hpp"
 
 #include "data/fund/Derive.hpp"
-#include "factor/stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
-#include "math/Ord.hpp"
-#include "math/Rank.hpp"
+#include "lib/factor/stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
+#include "lib/math/order/Ord.hpp"
+#include "lib/math/order/Rank.hpp"
 
-#include "base/thread/Epoch.hpp"
 #include "features/schema/MetaCol.hpp" // metacol::lab_ok (标签有效判据, 与评估装载同一份)
 #include "features/store/Reader.hpp"
+#include "lib/base/thread/Epoch.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -141,7 +141,7 @@ void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre
 }
 
 // 一行的键 k [A] → 有限键资产按 (键, 下标) 升序写进 seq, 返回个数;
-//   稳定基数排序 ((键 << 16 | 下标), math/Rank.hpp): 输入下标升序 ⇒ 并列按下标升序; a / b = 两条 [A] 暂存带
+//   稳定基数排序 ((键 << 16 | 下标), lib/math/order/Rank.hpp): 输入下标升序 ⇒ 并列按下标升序; a / b = 两条 [A] 暂存带
 size_t sort_keys(const float *k, size_t A, Aid *seq, uint64_t *a, uint64_t *b) {
   size_t n = 0;
   for (size_t i = 0; i < A; ++i)

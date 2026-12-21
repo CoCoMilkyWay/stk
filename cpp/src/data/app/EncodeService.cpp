@@ -1,9 +1,9 @@
 #include "data/app/EncodeService.hpp"
-#include "base/log/Log.hpp"
-#include "base/os/Sys.hpp"
 #include "data/encode/Pipeline.hpp"
-#include "disk/Disk.hpp"
-#include "state/SharedData.hpp"
+#include "lib/base/log/Log.hpp"
+#include "lib/base/os/Sys.hpp"
+#include "lib/disk/Disk.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include <cassert>
 #include <iostream>

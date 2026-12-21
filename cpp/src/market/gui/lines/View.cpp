@@ -1,13 +1,13 @@
 #include "market/gui/lines/View.hpp"
 
-#include "alpha/engine/Table.hpp"   // hold_desc
-#include "base/Date.hpp"            // index (日轴查询)
-#include "base/thread/Epoch.hpp"    // Epochal (行 id 反查表)
-#include "base/thread/Exec.hpp"     // ForkJoin (缺的线并行现算)
-#include "data/fund/Axis.hpp"       // asset_axis (成分行代码)
-#include "features/pool/Basket.hpp" // basket_table
-#include "market/quote/Foreign.hpp" // 外盘品种表
-#include "math/Stat.hpp"            // quantile (等值线界)
+#include "alpha/factors/Table.hpp"       // hold_desc
+#include "data/fund/Axis.hpp"            // asset_axis (成分行代码)
+#include "features/pool/Basket.hpp"      // basket_table
+#include "lib/base/thread/Epoch.hpp"     // Epochal (行 id 反查表)
+#include "lib/base/thread/Exec.hpp"      // ForkJoin (缺的线并行现算)
+#include "lib/base/time/Date.hpp"        // index (日轴查询)
+#include "lib/math/stat/Stat.hpp"        // quantile (等值线界)
+#include "market/quote/core/Foreign.hpp" // 外盘品种表
 
 #include <algorithm>
 #include <array>
@@ -252,7 +252,7 @@ struct LedgerLine {
 
 // 腿集合成 (线源 s 的 legs, 费率 fee): 稠密格 [日并集轴][M] (M = 各腿层的行末槽之并; 行末分钟经 row_slot, 竞价段并入首根), 腿的行 t 落进 (所在日, 行末槽) 的格;
 //   腿的日在轴范围外 → 弃, 范围内而轴上没有 → 整日并进下一个轴上的日的该腿首格 (同 project: 收益并进下一个轴上的日);
-//   净值约定同 rule/Label.hpp 协议表 2 (日内求和, 跨日复利): 一腿一日的路径 = 并入的轴外日逐日复利 × (1 + 当日行增量的累计和) − 1,
+//   净值约定同 lib/rule/Label.hpp 协议表 2 (日内求和, 跨日复利): 一腿一日的路径 = 并入的轴外日逐日复利 × (1 + 当日行增量的累计和) − 1,
 //   跨腿按份额 1 / 当日有数据的腿数加和 ⇒ 一腿 = 该账线自身 (与 Inspect Realize 的日净值同一口径)
 // 点位 = 首个有增量的格所在日首根前的起点 1, 各日 = 前日末点位 × (1 + 当日至该格的累计组合收益); 年换手 = 增仓量同份额累加到日, 自首个有增仓的日起在有腿的日上的日均 × 每年交易日
 struct Mix {
@@ -562,9 +562,9 @@ void build_lines(LinesDerived &d, const LinesDerived &o) {
 }
 
 // 算成的因子 [items 序] 的条目; 其账进 d.books (同序), 计数写进 d, 日并集轴 (各账日的并) 写进 ax
-std::vector<const alpha::engine::PortfolioItem *> ready_of(const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, LinesAxis &ax, LinesDerived &d) {
-  std::vector<const alpha::engine::PortfolioItem *> its;
-  for (const alpha::engine::PortfolioItem &it : items) {
+std::vector<const alpha::portfolio::PortfolioItem *> ready_of(const std::vector<alpha::portfolio::PortfolioItem> &items, const alpha::app::PortfolioResult &res, LinesAxis &ax, LinesDerived &d) {
+  std::vector<const alpha::portfolio::PortfolioItem *> its;
+  for (const alpha::portfolio::PortfolioItem &it : items) {
     if (!it.missing.empty())
       continue;
     const auto b = res.factors.find(it.e.key());
@@ -674,13 +674,13 @@ LinesRow stock_row(const data::asset::StockInfos &infos, uint32_t id, double sha
   return r;
 }
 // 因子条目 it (账 b) 的行
-LinesRow factor_row(const alpha::engine::PortfolioItem &it, const alpha::app::PortfolioLedger &b) {
+LinesRow factor_row(const alpha::portfolio::PortfolioItem &it, const alpha::app::PortfolioLedger &b) {
   LinesRow r;
   r.id = it.e.key();
   r.en = std::filesystem::path(it.e.file).stem().string();
   r.cn = clip_name(it.name_cn);
   r.tag = it.name_en + " " + hold_name(it.e.hold);
-  r.hover = r.en + "  " + it.name_cn + "\n• " + it.e.pool + " " + factor_level(it.e.lv).name + "\n• " + alpha::engine::hold_desc(it.e.hold, it.e.lv) +
+  r.hover = r.en + "  " + it.name_cn + "\n• " + it.e.pool + " " + factor_level(it.e.lv).name + "\n• " + alpha::factors::hold_desc(it.e.hold, it.e.lv) +
             "\n• 冲击 " + amount_name(b.amount) + "\n• 规范串 " + it.e.expr;
   return r;
 }
@@ -772,7 +772,7 @@ void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, c
     push_quote(d, kGroupKid, stock_row(infos, id, share, account ? "仓位" : "权占比"));
 }
 // 无行情键的行: 因子 = [算成的条目序] 各自账的线 (键 0); 策略 = 全部因子的线
-void derive_books(const std::vector<const alpha::engine::PortfolioItem *> &its, const std::string &name, LinesDerived &d) {
+void derive_books(const std::vector<const alpha::portfolio::PortfolioItem *> &its, const std::string &name, LinesDerived &d) {
   std::vector<LinesLeg> all;
   for (size_t q = 0; q < its.size(); ++q) {
     const LinesLeg lg = leg_of(d.books[q], 0);
@@ -816,7 +816,7 @@ size_t lower(const LineRef &c, double v) {
   return i < n || !c.tail() ? i : n + static_cast<size_t>(std::ranges::lower_bound(c.t->x, v) - c.t->x.begin());
 }
 // 线 c (+ 尾) 在日段 [d0, d1) 的切片 (见 LinesSlice); 整条在区间外 → 空. 年化 / 夏普只读日末视图: 有效日段 [a, b) = [d0, d1) ∩ [f, l + 1),
-// 年化 / 夏普 = 同段日收益前缀之差 Daily 的复利年化 (%) / Sharpe (rule/Annual.hpp, 全仓同一口径)
+// 年化 / 夏普 = 同段日收益前缀之差 Daily 的复利年化 (%) / Sharpe (lib/rule/Annual.hpp, 全仓同一口径)
 LinesSlice slice_of(const LineRef &c, int d0, int d1) {
   LinesSlice s;
   const double x0 = slot_x(static_cast<size_t>(d0), 0), x1 = slot_x(static_cast<size_t>(d1), 0);
@@ -838,7 +838,7 @@ LinesSlice slice_of(const LineRef &c, int d0, int d1) {
   return s;
 }
 
-// ---- 估值口径 (滚动窗 = rule/ValRoll.hpp, 键 = 贵度; roll_of 逐日 / last_pct 末日, 同按日并集轴日) ----
+// ---- 估值口径 (滚动窗 = lib/rule/ValRoll.hpp, 键 = 贵度; roll_of 逐日 / last_pct 末日, 同按日并集轴日) ----
 // 收益率 ↔ 贵度 (取负; 自逆, 贵度升 = 贵): 窗内排序 / band 档一律在贵度上
 float dear_of(float x) { return -x; }
 // 估值分位 = 窗内键 ≤ 当日的权重和 le / 窗内可算点权重和 w (%)
@@ -978,12 +978,12 @@ quote::Ref row_ref(const std::string &id) {
   return it == m.end() ? quote::Ref{} : it->second;
 }
 
-void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::engine::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d) {
+void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfolio::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d) {
   const LinesDerived o = std::move(d);
   d = LinesDerived{};
   d.fee = key.fee;
   LinesAxis ax;
-  const std::vector<const alpha::engine::PortfolioItem *> its = ready_of(items, res, ax, d);
+  const std::vector<const alpha::portfolio::PortfolioItem *> its = ready_of(items, res, ax, d);
   bind_quotes(res, key.view, key.live, ax, d);
   d.axis = o.axis && o.axis->dates == ax.dates && o.axis->quotes == ax.quotes ? o.axis : std::make_shared<const LinesAxis>(std::move(ax));
   d.hold = key.hold;

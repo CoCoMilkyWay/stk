@@ -1,7 +1,7 @@
 #include "live/trade/Attrib.hpp"
 
+#include "lib/rule/Sec.hpp"     // 手数 (板块的 Lot)
 #include "live/broker/Base.hpp" // fee
-#include "rule/Sec.hpp"         // 手数 (板块的 Lot)
 
 #include <algorithm>
 #include <cassert>

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/file/TmpFile.hpp"
 #include "data/orders/Frame.hpp"
 #include "data/orders/Validator.hpp" // Outcome / kCheckBitCount
+#include "lib/base/file/TmpFile.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <atomic>
 #include <cassert>
@@ -31,7 +31,7 @@ namespace data::orders {
 //   目录: 在尾部, 起点 = 文件长 − 条数 × 24, 按 asset_id 升序. 编码时各 worker
 //       并发往数据区追加帧, 帧长要到收工才全知道, 所以目录与头最后写.
 //
-// 存在即完整: 写 .tmp, 收工落实后原子换上 (base/file/TmpFile.hpp), 最终路径上不可能
+// 存在即完整: 写 .tmp, 收工落实后原子换上 (lib/base/file/TmpFile.hpp), 最终路径上不可能
 // 是半截文件. 进程被杀只留下 .tmp, 下次编码同一天时截断重写.
 //
 // 两端互逆:
@@ -237,7 +237,7 @@ private:
   std::vector<uint32_t> order_; // 按偏移排序的 refs 下标 (by_offset)
 };
 
-// 一天的日文件写端 (base/file/TmpFile.hpp 定位写).
+// 一天的日文件写端 (lib/base/file/TmpFile.hpp 定位写).
 //
 // 构造即建 <path>.tmp (目录不在就建), 数据区从头之后开始. 各 worker 编好帧就
 // put —— fetch_add 占一段偏移再 pwrite, 全程无锁. 收工 commit 一次:

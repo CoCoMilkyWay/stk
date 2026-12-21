@@ -7,11 +7,11 @@
 #include <cstdlib>
 #include <vector>
 
-#include "base/container/Bitmap.hpp"
 #include "data/orders/Frame.hpp"
 #include "features/lob/book/Order.hpp"
-#include "rule/AClock.hpp"
-#include "rule/Sec.hpp"
+#include "lib/base/container/Bitmap.hpp"
+#include "lib/rule/AClock.hpp"
+#include "lib/rule/Sec.hpp"
 
 namespace features::lob::book {
 
@@ -469,7 +469,7 @@ private:
     assert(((hhmm >> 8) < 24) && "hour out of range");
     assert(((hhmm & 0xFF) < 60) && "minute out of range");
 
-    // 时段查表 (按 hhmm 下标): 时段表 rule/AClock.hpp 逐分钟查段; 午休 / 盘外 CLOSED, 15:00 那一分钟 = 收盘撮合
+    // 时段查表 (按 hhmm 下标): 时段表 lib/rule/AClock.hpp 逐分钟查段; 午休 / 盘外 CLOSED, 15:00 那一分钟 = 收盘撮合
     // 表长 24 × 256 = 6144 字节 (覆盖全部时:分)
     static constexpr auto state_table = []() {
       constexpr data::orders::MarketState kOf[rule::aclock::kPhaseCount + 1] = {data::orders::kOpeningCallAuction, data::orders::kOpeningMatchingPeriod,

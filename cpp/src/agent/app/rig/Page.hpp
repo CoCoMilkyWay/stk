@@ -68,7 +68,7 @@ struct Page {
   Page &tensor(const std::string &name, const std::vector<Dim> &dims);
   Page &plot(int i);
   std::string text(bool aligned = true) const;           // aligned 假 = 表不按显示宽补空格 (超长时省字)
-  void draw(const std::function<void(int)> &plot) const; // agent/gui/rig/Page.cpp
+  void draw(const std::function<void(int)> &plot) const; // agent/gui/tools/Page.cpp
 };
 
 // 带子要点的一项 (要点 / 规则里的定义)

@@ -1,16 +1,16 @@
 // ScanService — orders / L2 归档扫盘 + 回测区间覆盖检查 (单 worker)
 //
-// 线程模型 (base/thread/Service.hpp, 随对象):
+// 线程模型 (lib/base/thread/Service.hpp, 随对象):
 //   - GUI 线程 (DataHub): request({seq, mode}); 帧首 handoff.take() → asset::Asset::adopt 换进 + 留存覆盖结论
 //   - worker:   run = [扫 orders → 扫 archive] (RescanStorage) → 回测日历 → 覆盖统计 → 判定, 产物整件 post
 //               只读 data_.asset / data_.asset_info (DataHub 保证扫描在飞期间 GUI 不换它们)
 //   - UI:       进度面 = 自身 (Scanning: 扫盘 天 / 月; Running: 覆盖统计 交易日)
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/thread/Exec.hpp"
-#include "base/thread/Service.hpp"
 #include "data/asset/Asset.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/thread/Service.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <cstdint>
 #include <memory>

@@ -1,10 +1,10 @@
-// 概念表 — 东财题材概念板块成分视图 (源 = output/data/fundamental/_meta/concept.parquet, 随基本面同步落盘).
+// 概念表 — 东财题材概念板块成分视图 (源 = output/data/fund/_meta/concept.parquet, 随基本面同步落盘).
 //   题材 = 名称不命中剔除词 (指数成分 / 交易制度 / 资金持股 / 行情统计 / 风格 / 业绩预告) ∧ 成分 ≥ kConceptMin.
 //   进程内唯一 (concepts(), base::Epochal): 每进程代首次访问载入, 代内不变 (新同步的随下一代生效); 成分按这一份倒推全史 (篮子表概念切片同一份)
 #pragma once
 
-#include "base/Date.hpp"
-#include "base/container/Csr.hpp"
+#include "lib/base/container/Csr.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <cstddef>
 #include <cstdint>

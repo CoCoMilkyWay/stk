@@ -13,7 +13,7 @@
 
 #include "agent/app/lab/Scope.hpp"
 #include "agent/app/rig/Rig.hpp"
-#include "disk/Disk.hpp"
+#include "lib/disk/Disk.hpp"
 #include "nlohmann/json.hpp"
 
 #include <memory>

@@ -1,11 +1,10 @@
 // 实盘 Bar 档一库: TS 一侧 + 骨架 (见 features/intraday/Bar.hpp). 本 TU precise-math (同 FeedBar.cpp): Fund 缺失值 / cs_valid 依赖 NaN 比较.
 #include "features/intraday/Bar.hpp"
 
-#include "base/file/Snap.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/fund/Scan.hpp"
 #include "data/fund/Store.hpp"
-#include "features/bar/Core.hpp"
+#include "features/bar/core/Core.hpp"
 #include "features/compute/TierOps.hpp"
 #include "features/fund/Panel.hpp"
 #include "features/intraday/Status.hpp"
@@ -13,6 +12,7 @@
 #include "features/store/Day.hpp"
 #include "features/store/Reader.hpp"
 #include "features/store/Snap.hpp"
+#include "lib/base/file/Snap.hpp"
 
 #include <algorithm>
 #include <array>

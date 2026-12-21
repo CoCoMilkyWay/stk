@@ -93,7 +93,7 @@ std::vector<Task> repair(const Spec &s, const Round &r, const Sheet &t);
 
 // ============================================================================
 // Book — 核侧的本地账本 (与 Store 对仗: Store 存数据分片, Book 存核对结论)
-//   output/data/fundamental/_audit/<表>.json = Sheet: 每月只留最近一次核对结论; put 后原子整写
+//   output/data/fund/_audit/<表>.json = Sheet: 每月只留最近一次核对结论; put 后原子整写
 //   sheet(s, r) 只交仍有效的月 (记下的版本 = 当前该月冻结槽的版本) 与其差异行
 // ============================================================================
 class Book {

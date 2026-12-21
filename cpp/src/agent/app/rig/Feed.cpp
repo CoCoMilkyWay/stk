@@ -1,7 +1,7 @@
 #include "agent/app/rig/Feed.hpp"
 
-#include "base/Date.hpp"
-#include "factor/expr/Expr.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/factor/expr/Expr.hpp"
 
 #include <algorithm>
 #include <cassert>

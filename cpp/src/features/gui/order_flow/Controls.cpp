@@ -2,11 +2,11 @@
 #include "features/gui/order_flow/Common.hpp"
 
 #include "data/fund/Derive.hpp"
-#include "kit/Theme.hpp"
-#include "kit/chart/DayAxis.hpp"
-#include "kit/widget/AssetFilter.hpp"
-#include "kit/widget/Kit.hpp"
-#include "kit/widget/Tip.hpp"
+#include "lib/kit/chart/DayAxis.hpp"
+#include "lib/kit/theme/Theme.hpp"
+#include "lib/kit/widget/AssetFilter.hpp"
+#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Tip.hpp"
 
 namespace features::gui::detail {
 
@@ -17,7 +17,7 @@ namespace features::gui::detail {
 void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
   app::OrderFlow::Filter &f = v.filter;
 
-  // ST/Listed/Board 与 Market → ASSET 共用控件 (kit/widget/AssetFilter.hpp);
+  // ST/Listed/Board 与 Market → ASSET 共用控件 (lib/kit/widget/AssetFilter.hpp);
   // risk_warn 有 3=退市整理期, 所以 ST 要全 4 个价位
   bool changed = kit::assetfilter::common_filters("of", true, f.st, f.listed, f.board);
 

@@ -1,7 +1,7 @@
 // LiveHub — 事务 —— 下单 / 两样拉取 / 执行调仓 / 现金还款 / 后台起事务
 #include "live/app/live_hub/Common.hpp"
 
-#include "base/thread/Detach.hpp"
+#include "lib/base/thread/Detach.hpp"
 #include "live/app/QuoteFeed.hpp"
 #include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"

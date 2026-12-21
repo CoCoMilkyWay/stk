@@ -6,15 +6,15 @@
 //   Task 两个来源 sync::plan ⇄ audit::repair, 落盘同一条: queue (计数) → lane (BigQuant 道前后各读一次配额)
 #include "data/app/SyncService.hpp"
 
-#include "base/Date.hpp"
-#include "base/log/Tick.hpp"
-#include "base/os/Sys.hpp"
 #include "data/api/Bigquant.hpp"
 #include "data/fund/Audit.hpp"
 #include "data/fund/Remote.hpp"
 #include "data/fund/Store.hpp"
 #include "data/fund/Sync.hpp"
 #include "features/fund/Panel.hpp" // last_day
+#include "lib/base/log/Tick.hpp"
+#include "lib/base/os/Sys.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <algorithm>
 #include <array>

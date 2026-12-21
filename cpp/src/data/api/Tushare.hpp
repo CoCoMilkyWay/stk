@@ -33,7 +33,7 @@ struct Query {
 inline constexpr const char *kToken = "6b5ea435a4626b1eeedefb2115bcf9e84fc64a0d212d21cf2be03d54";
 inline constexpr const char *kHost = "api.tushare.pro";
 inline constexpr int kPort = 80;        // 明文 HTTP, 不走 TLS
-inline constexpr int kTimeoutSecs = 60; // 一次请求的限时 (base/Http); range 接口序列化耗时可达 20s
+inline constexpr int kTimeoutSecs = 60; // 一次请求的限时 (lib/base/net/Http); range 接口序列化耗时可达 20s
 inline constexpr int kProbeSecs = 5;    // 探活 (trade_cal 一日) 的整体时长: 网关挂着时 vip 接口要拖到 60s 才回 504, 探活先短路
 inline constexpr int kRetryMax = 4;     // 频率超限的额外重试次数 (共 5 次尝试), 线性间隔
 inline constexpr int kRetryIntervalSecs = 30;

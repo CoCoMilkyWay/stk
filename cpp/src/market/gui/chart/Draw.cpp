@@ -1,12 +1,12 @@
 // 行情各图共用的画件 (日内栏 / NAV 主图 / 走势格 / 个股图同一份): 日 / 时刻读数, 24h 线的两种段, 交易时段表 (Session.hpp) → 竖条底色 / 时段横条 / 此刻所在时段,
 //   线上的成交点 / 账户读数 — 见 chart/Draw.hpp
-#include "kit/chart/Palette.hpp" // kUp / kDn / kFlat
+#include "lib/kit/chart/Palette.hpp" // kUp / kDn / kFlat
 #include "market/gui/chart/Common.hpp"
 
-#include "base/text/Format.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "kit/widget/Tip.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/kit/widget/Tip.hpp"
 
 #include <algorithm>
 #include <cassert>

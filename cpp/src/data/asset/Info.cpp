@@ -1,4 +1,4 @@
-// asset::Info 构建 - output/data/fundamental/ parquet → asset::Info (Sync 每轮同步之后调)
+// asset::Info 构建 - output/data/fund/ parquet → asset::Info (Sync 每轮同步之后调)
 //
 // 构建: 扫描 (并行, 表主序) → 落地 (串行, 产物主序)
 //   扫描: 一张源表 = 一个 Part, 全部登记进同一个 fund::Scan. id 空间 = A 轴 (+ 档案新见代码), 开扫前钉死,
@@ -19,15 +19,15 @@
 //   pit_end ← 构建方按日频面板的口径填 (fund::last_day; Bar 档源末日 = min(bar1m_end, pit_end))
 #include "data/asset/Info.hpp"
 
-#include "base/Date.hpp"
-#include "base/container/Csr.hpp"
-#include "base/file/Parquet.hpp"
-#include "base/thread/Exec.hpp"
-#include "base/thread/Progress.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/fund/Derive.hpp"
 #include "data/fund/Scan.hpp"
 #include "data/fund/Store.hpp"
+#include "lib/base/container/Csr.hpp"
+#include "lib/base/file/Parquet.hpp"
+#include "lib/base/thread/Exec.hpp"
+#include "lib/base/thread/Progress.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <algorithm>
 #include <array>

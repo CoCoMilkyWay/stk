@@ -48,9 +48,9 @@ struct Acc : features::Integrity {
 struct Term {
   std::string tag, raw; // 编号 (L1 / E1 / 根的输入) · 叶名或式子
   bool leaf = false;
-  alpha::engine::LeafId id = alpha::engine::kNoCol; // 叶
-  int feature = -1;                                 // 表达式: FeatureSpec 下标
-  std::string err, used;                            // 没算成的原因 / 叶用在哪些表达式
+  alpha::factors::LeafId id = alpha::factors::kNoCol; // 叶
+  int feature = -1;                                   // 表达式: FeatureSpec 下标
+  std::string err, used;                              // 没算成的原因 / 叶用在哪些表达式
   Acc acc;
   // 以下只表达式
   double lo_c = -INFINITY, hi_c = INFINITY; // 方差与记忆用的截尾界 (首块定)
@@ -85,7 +85,7 @@ struct Scan {
   std::vector<size_t> corr_n;
 
   Scan(const ViewEnv &env, bool factor, const std::vector<std::string> &raws); // 解析表达式 (exprs 不收根式 / 候选名) → 叶与表达式项
-  void chunk(const ChunkView &cv, alpha::engine::Lease &F);
+  void chunk(const ChunkView &cv, alpha::factors::Lease &F);
   void settle();                            // 流式跑完: 表达式项补上没算成的原因
   std::vector<size_t> exprs() const;        // 表达式项下标
   std::vector<Item> expr_items() const;     // 表达式一节的逐项 (因子模式的根的输入由因子一行写)
@@ -93,8 +93,8 @@ struct Scan {
   bool has_daily_leaf() const;              // 日内层用到了日层叶
 };
 
-void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::engine::Job &job, const Scan &s, const std::string &cut); // 评估张量; cut = 截取用的参数 (from / to / from / to; 空 = 不截)
-std::string cat2_of(const Term &it, const alpha::engine::FeatureTable &ft);
+void tensor_part(Page &pg, const std::vector<base::Ymd> &dates, const alpha::factors::Job &job, const Scan &s, const std::string &cut); // 评估张量; cut = 截取用的参数 (from / to / from / to; 空 = 不截)
+std::string cat2_of(const Term &it, const alpha::factors::FeatureTable &ft);
 std::string stats6(const Acc &a, std::string (*num)(double)); // min,-1std,mean,median,+1std,max
 std::string bad5(const Acc &a);
 std::string pdf(const Acc &a, bool centered);

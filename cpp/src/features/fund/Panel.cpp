@@ -17,7 +17,7 @@
 
 #include "data/fund/Axis.hpp"
 #include "features/fund/State.hpp"
-#include "rule/Sec.hpp"
+#include "lib/rule/Sec.hpp"
 
 namespace features::fund {
 

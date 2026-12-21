@@ -106,7 +106,7 @@ struct Saved {
   base::Ymd due_on = 0;
 };
 
-// attrib.json (程序记, disk/Json.hpp; 资金的全部状态一件, 同存同删): 策略 [{名, 占池份额 e}] (资金序: 池序 → 池内序; 按它重建出同一份资金) ·
+// attrib.json (程序记, lib/disk/Json.hpp; 资金的全部状态一件, 同存同删): 策略 [{名, 占池份额 e}] (资金序: 池序 → 池内序; 按它重建出同一份资金) ·
 //   池的账 {池名: …} · 因子的账 {因子键: …} (空的都不记) · 锁仓 · due 记于哪天
 struct StratBook {
   std::string name;
@@ -137,7 +137,7 @@ Saved saved_of(const Fund &f);
 Fund build(const std::vector<std::string> &order, const Saved &s);
 void save_attrib(const Fund &f, const std::set<std::string> &lock);
 std::vector<double> shares_of(const Fund &f, const live::Snapshot &s);
-const alpha::engine::LiveScore *scored(const alpha::engine::LiveScore *s, const FactorAt &a);
+const alpha::portfolio::LiveScore *scored(const alpha::portfolio::LiveScore *s, const FactorAt &a);
 Trial trial_of(const Inputs &in);
 std::optional<live::rebal::Plan> plan_of(const Inputs &in, const live::Snapshot &s, const Trial &t);
 // ---- 行情 (live_hub/Quote.cpp) ----

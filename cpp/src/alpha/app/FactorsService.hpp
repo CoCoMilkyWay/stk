@@ -14,10 +14,10 @@
 #pragma once
 
 #include "alpha/app/FactorWorker.hpp"
-#include "alpha/engine/File.hpp"
-#include "alpha/engine/Table.hpp"
-#include "base/Date.hpp"
-#include "factor/stat/Roll.hpp"
+#include "alpha/factors/File.hpp"
+#include "alpha/factors/Table.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/factor/stat/Roll.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -35,7 +35,7 @@ struct SharedData;
 namespace alpha::app {
 
 // 本池缺因子 f 所用的特征库 (叶所在库未建, 如池无 Lob 库而模板用 lob 叶): 原因; 齐 / 模板不可解析 / 作用域没建成 → 空
-std::string lack_of(const engine::FactorScope &sc, const engine::Factor &f);
+std::string lack_of(const factors::FactorScope &sc, const factors::Factor &f);
 
 // ---- 两核的细节: SearchTrace ⇄ RunTrace (评估期 + 按档的结局) ----
 // Search 评过的一个参数点 (统计已按 expr 的方向)
@@ -49,17 +49,17 @@ struct SearchCand {
 // Search 一档的结局: Ok = 搜完 (f 的该档整项换成 {评估期, 最高点 expr (无 = 搜过无权重)}, 其 stat 随之没了) ⇄ Empty / Broken = 所在作业放弃 (该档不动)
 struct SearchHold {
   rule::HoldId hold{};
-  engine::Rc rc = engine::Rc::Cancel;
+  factors::Rc rc = factors::Rc::Cancel;
   std::string why;               // 非空 = 无权重的原因 (Ok: 无点算得出窗; Empty / Broken: 放弃原因)
   std::vector<SearchCand> cands; // 评过的点 (已按本档定向), score 降序 (无窗的在末)
-  const SearchCand *best() const { return rc == engine::Rc::Ok && !cands.empty() && cands.front().roll.ok() ? &cands.front() : nullptr; }
+  const SearchCand *best() const { return rc == factors::Rc::Ok && !cands.empty() && cands.front().roll.ok() ? &cands.front() : nullptr; }
 };
 // Run 一档 (有 stat 的权重) 在 FileJob::day 上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
 struct RunHold {
   rule::HoldId hold{};
-  std::vector<float> ric;          // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
-  engine::LedgerLines nav;         // [kNavExcess][日] 日收益 (线序见 Table.hpp kNavExcess)
-  float turn[engine::kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端均)
+  std::vector<float> ric;           // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
+  factors::LedgerLines nav;         // [kNavExcess][日] 日收益 (线序见 Table.hpp kNavExcess)
+  float turn[factors::kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端均)
 };
 // Search 的细节: 评估期 / 自由参数 / 本层全部档 (档序) 的结局
 struct SearchTrace {
@@ -74,7 +74,7 @@ struct SearchTrace {
 };
 // Run 的细节: 作业结局 (Ok / Empty / Broken; 各档 stat / peak / fail 已整份换进 f) / 评估期 / 有 stat 的档 (档序) 的逐日序列 (FileJob::day 有才出)
 struct RunTrace {
-  engine::Rc rc = engine::Rc::Cancel;
+  factors::Rc rc = factors::Rc::Cancel;
   std::vector<base::Ymd> dates;
   std::vector<RunHold> holds;
 };
@@ -89,20 +89,20 @@ struct FileJob {
 // 作业的钩子 (都可空): at = 开做一核 ("Search" / "Run", 哪个因子, 第 i / 共 n 个文件作业); 做完一核 (中断不回调): searched ⇄ ran
 struct WorkHooks {
   std::function<void(const std::string &what, const std::string &file, size_t i, size_t n)> at;
-  std::function<void(const engine::Factor &, const SearchTrace &)> searched;
-  std::function<void(const engine::Factor &, const RunTrace &)> ran;
+  std::function<void(const factors::Factor &, const SearchTrace &)> searched;
+  std::function<void(const factors::Factor &, const RunTrace &)> ran;
 };
 // fs = 底稿 (作业按文件名对上; 对不上 / 不可搜 / 缺库的跳过); save = 落盘 (Search 搜成即落, Run Ok 即落) → Ok 或中断
-engine::Rc run_jobs(const engine::FactorScope &sc, const engine::FactorFlow &fl, std::span<engine::Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h);
+factors::Rc run_jobs(const factors::FactorScope &sc, const factors::FactorFlow &fl, std::span<factors::Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h);
 
 // ---- 线程壳 ----
 struct FactorsSpec {
   std::vector<FileJob> jobs; // 按序做; 空 = 只扫描
   rule::Fee fee;             // Config 费率 (live 档入选的缓冲本净多头; make_factors_req 填)
 };
-using FactorsRequest = engine::Request<FactorsSpec>;
+using FactorsRequest = factors::Request<FactorsSpec>;
 // 作用域建不成 (资产轴 / 标签库) → false, 只扫描 (jobs 空) 不受限
-bool make_factors_req(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
+bool make_factors_req(const state::SharedData &data, std::shared_ptr<const factors::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                       FactorsRequest &req);
 
 class FactorsService : public FactorWorker<FactorsService, FactorsRequest> {
@@ -110,13 +110,13 @@ class FactorsService : public FactorWorker<FactorsService, FactorsRequest> {
 
 public:
   static constexpr const char *kName = "FactorsWorker";
-  FactorsService() : FactorWorker(engine::Prio::Batch) { start(); }
+  FactorsService() : FactorWorker(factors::Prio::Batch) { start(); }
   ~FactorsService() { stop(); }
 
   int broken() const; // BROKEN 行数
 
   // 以下持 mutex 读
-  std::vector<engine::FactorRow> rows;
+  std::vector<factors::FactorRow> rows;
   FactorsRequest cur;
   // 在做的一步 (WorkHooks::at): 做什么 "Search" / "Run" (空 = 无) · 哪个因子 · 第 i / 共 n 个文件作业
   std::string step, step_file;

@@ -1,13 +1,13 @@
 #include "agent/gui/TabTools.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/rig/Feed.hpp"
 #include "agent/app/session/Prompt.hpp"
-#include "agent/app/tools/All.hpp"
+#include "agent/app/tools/registry/Registry.hpp"
 #include "agent/gui/Common.hpp"
-#include "base/text/Format.hpp"
+#include "lib/base/text/Format.hpp"
 
 #include "imgui.h"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>

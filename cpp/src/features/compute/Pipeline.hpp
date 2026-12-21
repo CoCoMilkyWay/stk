@@ -1,11 +1,5 @@
 #pragma once
 
-#include "base/Hash.hpp"
-#include "base/file/Snap.hpp"
-#include "base/log/Log.hpp"
-#include "base/log/Profiler.hpp"
-#include "base/os/Affinity.hpp"
-#include "base/os/Sys.hpp" // memory_usage (日环内存预算)
 #include "features/compute/Dashboard.hpp"
 #include "features/compute/Layout.hpp"
 #include "features/compute/NodeTime.hpp"
@@ -16,6 +10,12 @@
 #include "features/store/Lib.hpp"
 #include "features/store/Snap.hpp"
 #include "features/store/Store.hpp"
+#include "lib/base/file/Snap.hpp"
+#include "lib/base/hash/Hash.hpp"
+#include "lib/base/log/Log.hpp"
+#include "lib/base/log/Profiler.hpp"
+#include "lib/base/os/Affinity.hpp"
+#include "lib/base/os/Sys.hpp" // memory_usage (日环内存预算)
 
 #include <algorithm>
 #include <array>

@@ -1,17 +1,17 @@
 #include "features/gui/Common.hpp"
-#include "base/text/Format.hpp" // kNa
 #include "features/gui/PoolTip.hpp"
 #include "features/schema/Feature.hpp"
 #include "features/schema/Integrity.hpp"
-#include "features/store/Lib.hpp" // lib_name / pool_def
-#include "kit/Task.hpp"
-#include "kit/widget/Reorder.hpp"
-#include "state/PoolOrder.hpp"
-#include "state/SharedData.hpp"
+#include "features/store/Lib.hpp"   // lib_name / pool_def
+#include "lib/base/text/Format.hpp" // kNa
+#include "lib/kit/task/Task.hpp"
+#include "lib/kit/widget/Reorder.hpp"
+#include "lib/state/PoolOrder.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 #include <cstdio>
 #include <optional>

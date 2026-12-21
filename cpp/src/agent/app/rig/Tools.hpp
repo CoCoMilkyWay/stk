@@ -16,7 +16,7 @@
 //   这里是协议层 (表 / 参数 / 解析 / 说明), 执行层 (结果 / 产出 / 时间线 / 底座) 在 rig/Rig.hpp
 #pragma once
 
-#include "agent/app/Enum.hpp"
+#include "agent/app/core/Enum.hpp"
 #include "nlohmann/json.hpp"
 
 #include <cassert>
@@ -79,7 +79,7 @@ inline constexpr BoxDef kBoxes[] = {AGENT_BOXES(AGENT_BOX_ROW)};
 #undef AGENT_BOX_ROW
 AGENT_ROWS(Box, kBoxes, Finish);
 
-// 调度单元: X(枚举, id, 中文名, 形, 所属工具, 实现 (tools/<工具>/*.cpp, 同组可共用一个), 参数表 (Tools.cpp)); 自有的结果类型登记在 tools/All.hpp ResFor
+// 调度单元: X(枚举, id, 中文名, 形, 所属工具, 实现 (tools/<工具>/*.cpp, 同组可共用一个), 参数表 (Tools.cpp)); 自有的结果类型登记在 tools/registry/Registry.hpp ResFor
 //   组工具里: id = 组.op, 枚举 = 组名 + op 大驼峰; 每组末行是 help
 // clang-format off
 #define AGENT_TOOLS(X)                                                                             \

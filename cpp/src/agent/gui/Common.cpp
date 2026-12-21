@@ -1,13 +1,13 @@
 #include "agent/gui/Common.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/tools/ask_human/AskHuman.hpp"
-#include "base/text/Format.hpp"
-#include "kit/chart/Palette.hpp"
-#include "kit/table/Columns.hpp"
-#include "kit/widget/Reorder.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/kit/chart/Palette.hpp"
+#include "lib/kit/table/Columns.hpp"
+#include "lib/kit/widget/Reorder.hpp"
 
 #include "implot.h"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <cmath>

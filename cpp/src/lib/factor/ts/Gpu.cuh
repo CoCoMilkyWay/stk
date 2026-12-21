@@ -1,0 +1,1334 @@
+// TS 轴挖掘后端 (CUDA, sm_75 / RTX  / 336 GB·s⁻¹; clang -x cuda)
+//   语义契约见 lib/factor/contract/Contract.hpp, 算子真相表见 lib/factor/contract/OpTable.hpp.
+//   本文件与 ts/Cpu.hpp / ts/Stream.hpp **完全独立** (对拍才有意义), 只依赖 Contract + CUDA/CUB.
+//
+//   【布局】SoA 行主序 [T][A], 下标 t*A + a. 同一时刻的资产在内存里连续
+//     → TS 方向"一线程一资产 + 沿 t 串行"天然合并访存 (相邻线程读相邻地址, 128B/warp).
+//     典型规模 T = 19200 (80 段 × 240), A = 5000, 单平面 fp32 = 384 MB.
+//     段长 S (本层每段行数, Contract【层几何】, 运行期 Call::geo.S) 只有 EXPAND 段界与 TodMask 段内位置依赖它;
+//     ROLL / EXTREME / RECUR 的分块长只是性能参数, 与层无关 (取 kSegMax).
+//
+//   【调用形状】(Contract) static size_t scratch(const Call &) + static void run(const Call &, void *ws, cudaStream_t);
+//     定元 POINT 的 F::apply 另给融合核 (GpuRun 的 run_fused) 逐步调用; N 元 POINT 自成 kernel, 不进融合.
+//
+//   【核配置总则】
+//     POINT : 2D 网格逐格融合, grid(⌈A/256⌉, min(T,512)) × 256 线程, 纯带宽.
+//     SCAN  : 一线程一资产. EXPAND 按段 (S 步寄存器串行, 段天然独立);
+//             ROLL 按块 (块长 C = kSegMax·⌈d/kSegMax⌉) 预热 d−1 步后滑窗 add/sub,
+//             每块重建累加器 = 契约要求的"分块", 误差不跨块累积.
+//             **不用全局前缀和平面**: 五和 (Σx,Σy,Σx²,Σy²,Σxy) 各需 384 MB,
+//             再加 pre/suf 两级就是 3.8 GB, 6 GB 卡上放不下. 滑窗差分等价且 ws = 0.
+//     EXTREME: 滑窗极值 van Herk / Gil-Werman: 以 d 为块长, 块内前缀极值 + 前一块后缀极值合并.
+//             一线程一资产串行, 与 d 无关的常数趟; 工作区只存前一块的后缀 (环形 [d][A]), 没有 log₂d 趟全平面.
+//     ORDER : **一 block 一 (资产, 时间块)**: 块内样本按值排序 + 在时间序上建 wavelet matrix, 每个输出 (秩 / 第 k 名) 是
+//             O(log N) 次 smem 位运算, 无数据相关分支, 代价与 d 无关.
+//     RECUR : 仿射复合 (a,b)∘(c,d) = (a·c, b·c+d) 的分块 scan (块内 → 块间 → 回填).
+//
+//   【数值】幂和 fp64, 按段/按块重建; 高阶矩两遍: 第一遍扫出块内 (μ,σ) 作参考,
+//     第二遍在 z = (x−μ)/σ 上累幂和 (中心矩对平移不变, 偏度峰度对缩放不变 → 代数等价, 条件数好得多).
+//     全并列判据 (契约第 2 条) 不看累加器: ROLL 的 add/sub 残留会让常值窗的 M2 ≠ 0, 阈值判据在这里必然与
+//     CPU 不一致. 所以用 Chg 追踪 "最近一次相邻有效样本不等的位置" 与 "窗内首个有效位置" (都是整数, 无减法) → 精确.
+//     全程 branchless (select, 不用分支), 出口 dev::store 保证 ov/om 永不含 NaN/inf.
+//     退化按契约第 6 条给中性值 (select 一支, 掩码不动); 掩码随输入格, 窗 / 段内无有效样本 → 无效 (第 7 条).
+//     ROLL 未满窗 = 已有前缀: 预热区 [w0, c0) 本来就只装前缀, 无需 "t ≥ d−1" 判据.
+//
+//   【禁用】--use_fast_math / __logf / __fdividef: 逐点算子要与 host 侧位级一致.
+#pragma once
+
+#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Gpu.cuh"
+#include "lib/factor/contract/OpTable.hpp"
+
+#include <cassert>
+#include <cfloat>
+#include <cstdint>
+#include <cub/cub.cuh>
+#include <cuda_runtime.h>
+
+namespace factor::ts::gpu {
+
+namespace dev = factor::gpu::dev;
+using factor::gpu::DVal;
+using factor::gpu::hmax;
+using factor::gpu::hmin;
+
+// 线程块尺寸: 逐点 / 一线程一资产 都用 256 (20 个 block 覆盖 A=5000, 合并访存 1KB/warp-row);
+// ORDER 的 block 尺寸随容量走, 见第 6 节
+inline constexpr int kPB = 256;
+inline constexpr int kTB = 256;
+
+namespace k {
+
+// ============================================================================
+// 1. POINT: 逐格融合
+// ============================================================================
+// t_seg = (t0 + t) % S: t0 = 行 0 的全局行号, S = 段长 (只 TodMask 读)
+template <int NARY, class Op>
+__global__ void point(const float *xv, const uint8_t *xm, const float *yv, const uint8_t *ym, const float *zv, const uint8_t *zm, float *ov, uint8_t *om, int T, int A, int t0, int S,
+                      Param p) {
+  const int a = blockIdx.x * blockDim.x + threadIdx.x;
+  if (a >= A)
+    return;
+  for (int t = blockIdx.y; t < T; t += gridDim.y) { // grid-stride over t: 网格封顶 512 行
+    const int i = t * A + a;
+    DVal x{0.f, 0}, y{0.f, 0}, z{0.f, 0};
+    if constexpr (NARY >= 1)
+      x = DVal{xv[i], xm[i]};
+    if constexpr (NARY >= 2)
+      y = DVal{yv[i], ym[i]};
+    if constexpr (NARY >= 3)
+      z = DVal{zv[i], zm[i]};
+    float v = 0.f;
+    bool m = false;
+    Op::apply(x, y, z, (t0 + t) % S, p, v, m);
+    dev::store(ov, om, i, v, m);
+  }
+}
+
+// N 元 POINT (TsLinFix): 特征元设备指针走 kernel 参数区; Σ w_i x_i 用 fp64 按元序累加 (与 host 同序, 积在 fp64 里精确)
+struct LinArgs {
+  In x[kLrN];
+  int n;
+};
+__global__ void lin_fix(const LinArgs a, float *ov, uint8_t *om, int T, int A, Param p) {
+  const int col = blockIdx.x * blockDim.x + threadIdx.x;
+  if (col >= A)
+    return;
+  for (int t = blockIdx.y; t < T; t += gridDim.y) {
+    const int i = t * A + col;
+    double v = 0.0;
+    bool m = true;
+    for (int j = 0; j < a.n; ++j) {
+      v += static_cast<double>(p.w[j]) * a.x[j].v[i];
+      m = m && a.x[j].m[i] != 0;
+    }
+    dev::store(ov, om, i, static_cast<float>(v), m);
+  }
+}
+
+// GATHER: 取 max(t−d, 0) 行 (滞后夹到序列头; d 只改地址, 不改算法)
+template <bool DELTA>
+__global__ void gather(const float *xv, const uint8_t *xm, float *ov, uint8_t *om, int T, int A, int d) {
+  const int a = blockIdx.x * blockDim.x + threadIdx.x;
+  if (a >= A)
+    return;
+  for (int t = blockIdx.y; t < T; t += gridDim.y) {
+    const int i = t * A + a;
+    const int j = max(t - d, 0) * A + a;
+    const float xo = xv[j];
+    const bool mo = xm[j] != 0;
+    dev::store(ov, om, i, DELTA ? (xv[i] - xo) : xo, DELTA ? (mo && xm[i] != 0) : mo);
+  }
+}
+
+// ============================================================================
+// 2. 累加器 / 两遍参考量 (EXPAND 与 ROLL 共用同一批 functor)
+// ============================================================================
+struct RefNone {};
+struct Ref1 {
+  float mu, sg;
+  double isg; // 1/σ: 每样本 z = (x−μ)·isg 用乘法, 不做 fp64 除法 (sm_75 的 fp64 除法是十几条 1/32 速率的指令)
+};
+struct Ref2 {
+  float mx, sx, my, sy;
+  double isx, isy;
+};
+
+// 1/n (n ≥ 1, ≤ 2²⁴): fp32 正确舍入倒数 + 一步牛顿 → 相对误差 ~1e-14, 两条 fp64 指令代替 fp64 除法序列.
+// 参考量 / 均值化这类 "除以样本数" 对 1e-14 不敏感 (对拍容差 1e-3); 分母可任意小的除法 (Z / Corr / Beta …) 仍走 fp64 除法
+__device__ __forceinline__ double rcp_int(int n) {
+  const double f = static_cast<double>(__frcp_rn(static_cast<float>(n)));
+  return f * (2.0 - static_cast<double>(n) * f);
+}
+
+// 第一遍: 扫 [from,to) 的 (μ,σ) 作为标准化参考. 参考量只影响条件数, 不影响代数结果
+__device__ inline void ref_scan(const float *v, const uint8_t *mk, int a, int A, int from, int to, float &mu, float &sg, double &isg) {
+  int n = 0;
+  float s1 = 0.f, s2 = 0.f;
+  for (int s = from; s < to; ++s) {
+    const int i = s * A + a;
+    const float u = v[i];
+    const float g = mk[i] ? 1.f : 0.f;
+    n += mk[i] ? 1 : 0;
+    s1 += g * u;
+    s2 += g * u * u;
+  }
+  mu = n > 0 ? s1 / static_cast<float>(n) : 0.f;
+  const float var = n > 1 ? (s2 - s1 * mu) / static_cast<float>(n - 1) : 0.f;
+  sg = (var > 0.f && dev::fin(var)) ? sqrtf(var) : 1.f; // σ 恒为有限正数
+  isg = 1.0 / static_cast<double>(sg);                  // 每线程每块一次
+}
+
+struct StRaw {
+  int n;
+  double s1, s2, sa;
+}; // n, Σx, Σx², Σ|x|
+// 幂和累加器一律 fp64. 理由 (实测): ROLL 是 add/sub 滑窗, 一个大值进窗再出窗后,
+// 累加器里会永久留下 ~eps·max(z²) 的绝对残差; 重尾数据 (student-t df=2.5) 下 z 可达 1e2,
+// 残差 ~1e-3, 而后续窗口自身的 m2 可能只有 1e-2 → 相对误差 10%, 四阶矩再被 m2² 放大.
+// fp64 把这一残差压到 1e-12, 代价是 sm_75 上 1/32 的 fp64 吞吐 (这几个算子仍在 10 ms 量级).
+struct StZ {
+  int n;
+  double z1, z2, z3, z4;
+}; // n, Σz..Σz⁴
+struct StZ2 {
+  int n;
+  double zx, zy, zxx, zyy, zxy;
+};
+
+__device__ __forceinline__ void upd_z(StZ &s, DVal x, int w, const Ref1 &r) {
+  const int g = x.m ? w : 0;
+  const double fg = static_cast<double>(g);
+  const double z = (static_cast<double>(x.v) - r.mu) * r.isg;
+  const double gz = fg * z, z2 = z * z;
+  s.n += g;
+  s.z1 += gz;
+  s.z2 += gz * z;
+  s.z3 += gz * z2;
+  s.z4 += gz * z2 * z;
+}
+__device__ __forceinline__ void upd_z2(StZ2 &s, DVal x, DVal y, int w, const Ref2 &r) {
+  const int g = (x.m && y.m) ? w : 0; // 二元: 两侧同时有效
+  const double fg = static_cast<double>(g);
+  const double zx = (static_cast<double>(x.v) - r.mx) * r.isx, zy = (static_cast<double>(y.v) - r.my) * r.isy;
+  s.n += g;
+  s.zx += fg * zx;
+  s.zy += fg * zy;
+  s.zxx += fg * zx * zx;
+  s.zyy += fg * zy * zy;
+  s.zxy += fg * zx * zy;
+}
+
+// ---- 全并列判据的滑窗实现 (契约第 2 条; 不能看累加器, 见文件头) ----
+//   窗内有效样本全并列 ⟺ 不存在窗内位置 j > f 使 x_j ≠ x_{j 之前最近的有效样本} (f = 窗内首个有效位置):
+//   若 j > f 且 j 处"变动", 其前一有效样本 ≥ f 也在窗内, 二者不等 → 有离散度;
+//   反之窗内有效序列从 f 起若非常值, 必有相邻一对不等, 该位置 > f.
+//   last: 最近一次变动位置, 只前进; f: 由核维护, 摊还前进 (每行掩码至多读一次). 都无减法.
+struct Chg {
+  int lastx, lasty; // 最近变动位置 (块内坐标); 远负 = 从未变动
+  float lvx, lvy;   // 上一有效 (对) 样本
+  bool seen;
+  __device__ __forceinline__ void init() {
+    lastx = lasty = -(1 << 29);
+    lvx = lvy = 0.f;
+    seen = false;
+  }
+  __device__ __forceinline__ void push(bool g, float x, float y, int li) {
+    const bool cx = g && seen && x != lvx, cy = g && seen && y != lvy;
+    lastx = cx ? li : lastx;
+    lasty = cy ? li : lasty;
+    lvx = g ? x : lvx;
+    lvy = g ? y : lvy;
+    seen = seen || g;
+  }
+};
+
+// z 尺度总体中心矩 → **一律还原回原尺度**: m_k = σ^k · m_k(z) (与 host 同一量纲, 对拍容差按原尺度算)
+struct Mom {
+  double mean, M2, m2, m3, m4;
+};
+__device__ inline void mom_of(const StZ &s, const Ref1 &r, Mom &o) {
+  const double inv = rcp_int(max(s.n, 1));
+  const double b1 = s.z1 * inv, b2 = s.z2 * inv, b3 = s.z3 * inv, b4 = s.z4 * inv;
+  const double g = r.sg, g2 = g * g, b11 = b1 * b1;
+  o.mean = r.mu + g * b1;
+  o.M2 = g2 * (s.z2 - s.z1 * b1); // Σ(x−x̄)²
+  o.m2 = g2 * (b2 - b11);
+  o.m3 = g2 * g * (b3 - 3.0 * b1 * b2 + 2.0 * b11 * b1);
+  o.m4 = g2 * g2 * (b4 - 4.0 * b1 * b3 + 6.0 * b11 * b2 - 3.0 * b11 * b11);
+}
+inline constexpr int kNoBase = -(1 << 29); // 窗内下标重基用的哨兵 (还没有元素进过窗)
+
+struct Mom2 {
+  double mx, my, cxx, cyy, cxy;
+};
+__device__ inline void mom2_of(const StZ2 &s, const Ref2 &r, Mom2 &o) {
+  const double inv = rcp_int(max(s.n, 1));
+  const double bx = s.zx * inv, by = s.zy * inv;
+  o.mx = r.mx + r.sx * bx;
+  o.my = r.my + r.sy * by;
+  o.cxx = static_cast<double>(r.sx) * r.sx * (s.zxx - s.zx * bx);
+  o.cyy = static_cast<double>(r.sy) * r.sy * (s.zyy - s.zy * by);
+  o.cxy = static_cast<double>(r.sx) * r.sy * (s.zxy - s.zx * by);
+}
+
+// ============================================================================
+// 3. SCAN 骨架: EXPAND (段内 expanding) / ROLL (滑窗 add-sub)
+//    Op 接口: kArity / kSpread / Ref / St / pre / init / upd(w=±1) / emit(…, sx, sy, …)
+//    kSpread = true 的算子由核维护 Chg + f, emit 拿到 sx/sy = x/y 在窗内非全并列 (精确)
+// ============================================================================
+
+// 取样点 (s 为块内坐标, 基址 base 为块内 0 对应的全局行) 的有效位: 一元看 x; 二元看 x 且 y
+template <class Op>
+__device__ __forceinline__ bool valid_at(const uint8_t *xm, const uint8_t *ym, int base, int s, int A, int a) {
+  bool g = xm[(base + s) * A + a] != 0;
+  if constexpr (Op::kArity >= 2)
+    g = g && ym[(base + s) * A + a] != 0;
+  return g;
+}
+
+template <class Op>
+__global__ void expand(const float *xv, const uint8_t *xm, const float *yv, const uint8_t *ym, float *ov, uint8_t *om, int T, int A, int S, Param p) {
+  const int a = blockIdx.x * blockDim.x + threadIdx.x;
+  if (a >= A)
+    return;
+  const int s0 = blockIdx.y * S; // 段起点 (块起点对齐段起点)
+  const int len = min(S, T - s0);
+  typename Op::Ref r;
+  Op::pre(r, xv, xm, yv, ym, a, A, s0, s0 + len, p);
+  typename Op::St st;
+  Op::init(st, p);
+  Chg ch;
+  ch.init();
+  int f = 0;                      // 段内首个有效位置 (只前进)
+  for (int s = 0; s < len; ++s) { // 段内 S 步寄存器串行, 段间完全独立
+    const int i = (s0 + s) * A + a;
+    DVal x{xv[i], xm[i]}, y{0.f, 0};
+    if constexpr (Op::kArity >= 2)
+      y = DVal{yv[i], ym[i]};
+    Op::upd(st, x, y, s, 1, r, p);
+    bool sx = false, sy = false;
+    if constexpr (Op::kSpread) {
+      ch.push(Op::kArity >= 2 ? (x.m && y.m) : (x.m != 0), x.v, y.v, s);
+      while (f <= s && !valid_at<Op>(xm, ym, s0, f, A, a))
+        ++f;
+      sx = ch.lastx > f;
+      sy = ch.lasty > f;
+    }
+    float v = 0.f;
+    bool m = false;
+    Op::emit(st, x, y, s, sx, sy, r, p, v, m);
+    dev::store(ov, om, i, v, m);
+  }
+}
+
+template <class Op>
+__global__ void roll(const float *xv, const uint8_t *xm, const float *yv, const uint8_t *ym, float *ov, uint8_t *om, int T, int A, int d, int C, Param p) {
+  const int a = blockIdx.x * blockDim.x + threadIdx.x;
+  if (a >= A)
+    return;
+  const int c0 = blockIdx.y * C; // 本块负责的输出行区间 [c0, cend), C = kSegMax·⌈d/kSegMax⌉
+  if (c0 >= T)
+    return;
+  const int cend = min(c0 + C, T);
+  const int w0 = max(0, c0 - d + 1); // 本块所有窗口的并集左端 (ROLL 跨段不 reset)
+  typename Op::Ref r;
+  Op::pre(r, xv, xm, yv, ym, a, A, w0, cend, p);
+  typename Op::St st;
+  Op::init(st, p);
+  Chg ch;
+  ch.init();
+  int f = w0 - c0;                // 窗内首个有效位置 (块内坐标, 预热区起点; 只前进)
+  for (int s = w0; s < c0; ++s) { // 预热: 把 [c0−d+1, c0−1] 装进窗口
+    const int i = s * A + a;
+    DVal x{xv[i], xm[i]}, y{0.f, 0};
+    if constexpr (Op::kArity >= 2)
+      y = DVal{yv[i], ym[i]};
+    Op::upd(st, x, y, s - c0, 1, r, p);
+    if constexpr (Op::kSpread)
+      ch.push(Op::kArity >= 2 ? (x.m && y.m) : (x.m != 0), x.v, y.v, s - c0);
+  }
+  for (int t = c0; t < cend; ++t) {
+    const int i = t * A + a, li = t - c0;
+    DVal x{xv[i], xm[i]}, y{0.f, 0};
+    if constexpr (Op::kArity >= 2)
+      y = DVal{yv[i], ym[i]};
+    Op::upd(st, x, y, li, 1, r, p); // 进窗
+    const int o = t - d;
+    // 出窗判据必须是 o ≥ w0 而不是 o ≥ 0: 累加器里只装过 [w0, t] 的行, 块首几步的 t−d < w0,
+    // 那些行从没进过窗, 减了就等于凭空扣掉一份 (d=1 时连 n 都会被减成 0 → 整块掩码假)
+    if (o >= w0) { // 出窗 (地址仍是合并访存)
+      const int io = o * A + a;
+      DVal xo{xv[io], xm[io]}, yo{0.f, 0};
+      if constexpr (Op::kArity >= 2)
+        yo = DVal{yv[io], ym[io]};
+      Op::upd(st, xo, yo, o - c0, -1, r, p);
+    }
+    bool sx = false, sy = false;
+    if constexpr (Op::kSpread) {
+      ch.push(Op::kArity >= 2 ? (x.m && y.m) : (x.m != 0), x.v, y.v, li);
+      f = max(f, li - d + 1); // 窗左端之前的行不必读
+      while (f <= li && !valid_at<Op>(xm, ym, c0, f, A, a))
+        ++f;
+      sx = ch.lastx > f;
+      sy = ch.lasty > f;
+    }
+    float v = 0.f;
+    bool m = false;
+    Op::emit(st, x, y, li, sx, sy, r, p, v, m); // 未满窗: 累加器只装了前缀, 即契约的 "窗 = 已有前缀"
+    dev::store(ov, om, i, v, m);
+  }
+}
+
+// ---- 无参考量的 pre (单遍算子) ----
+#define FACTOR_TS_PRE_NONE \
+  __device__ static void pre(RefNone &, const float *, const uint8_t *, const float *, const uint8_t *, int, int, int, int, const Param &) {}
+// ---- 一元两遍 pre ----
+#define FACTOR_TS_PRE_X                                                                                                                                    \
+  __device__ static void pre(Ref1 &r, const float *xv, const uint8_t *xm, const float *, const uint8_t *, int a, int A, int from, int to, const Param &) { \
+    ref_scan(xv, xm, a, A, from, to, r.mu, r.sg, r.isg);                                                                                                   \
+  }
+// ---- 二元两遍 pre ----
+#define FACTOR_TS_PRE_XY                                                                                                                                       \
+  __device__ static void pre(Ref2 &r, const float *xv, const uint8_t *xm, const float *yv, const uint8_t *ym, int a, int A, int from, int to, const Param &) { \
+    ref_scan(xv, xm, a, A, from, to, r.mx, r.sx, r.isx);                                                                                                       \
+    ref_scan(yv, ym, a, A, from, to, r.my, r.sy, r.isy);                                                                                                       \
+  }
+
+// ============================================================================
+// 4. SCAN functor 集 (Ts<核>Cum 与 Ts<核>Roll 共用一个 functor: 只差所在窗形)
+//    emit: 退化走 select 给契约第 6 条的中性值; m 随输入格 (相对型 Z / Resid 看 x_t / y_t, 其余 = 窗 / 段内有有效样本)
+// ============================================================================
+
+// ---- Σx / 均值 (单遍, 段/块内 ≤ C 项, 无需标准化); 空 → 无效 ----
+struct FnSum {
+  static constexpr int kArity = 1;
+  static constexpr bool kSpread = false;
+  using Ref = RefNone;
+  using St = StRaw;
+  FACTOR_TS_PRE_NONE
+  __device__ static void init(St &s, const Param &) { s = StRaw{0, 0.0, 0.0, 0.0}; }
+  __device__ static void upd(St &s, DVal x, DVal, int, int w, const Ref &, const Param &) {
+    const int g = x.m ? w : 0;
+    const double fg = static_cast<double>(g);
+    s.n += g;
+    s.s1 += fg * x.v;
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
+    v = static_cast<float>(s.s1);
+    m = s.n >= 1;
+  }
+};
+struct FnMean : FnSum {
+  __device__ static void emit(const StRaw &s, DVal, DVal, int, bool, bool, const RefNone &, const Param &, float &v, bool &m) {
+    v = static_cast<float>(s.s1 * rcp_int(max(s.n, 1))); // Σx / n; n = 0 时 Σx = 0 → 0
+    m = s.n >= 1;
+  }
+};
+
+// ---- 方差族 (两遍: z = (x−μ)/σ 上累幂和; ddof=1; 全并列由核给的 sx 判); 样本不足 / 全并列 → 0 ----
+//      emit 的末步 (开方 / 有界比值) 在 fp32 做: 相消已在 mom_of 的 fp64 里完成, 末步条件数 ~1,
+//      fp32 的 1e-7 相对误差远在对拍容差 (1e-3 / 1e-2) 之内; sm_75 fp64 sqrt / div / pow 各是几十条 1/32 速率指令
+struct FnStd {
+  static constexpr int kArity = 1;
+  static constexpr bool kSpread = true;
+  using Ref = Ref1;
+  using St = StZ;
+  FACTOR_TS_PRE_X
+  __device__ static void init(St &s, const Param &) { s = StZ{0, 0.0, 0.0, 0.0, 0.0}; }
+  __device__ static void upd(St &s, DVal x, DVal, int, int w, const Ref &r, const Param &) { upd_z(s, x, w, r); }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool sx, bool, const Ref &r, const Param &, float &v, bool &m) {
+    Mom q;
+    mom_of(s, r, q);
+    const bool ok = s.n >= 2 && sx;
+    v = ok ? sqrtf(fmaxf(static_cast<float>(q.M2 * rcp_int(max(s.n - 1, 1))), 0.f)) : 0.f;
+    m = s.n >= 1;
+  }
+};
+struct FnSkew : FnStd {
+  __device__ static void emit(const StZ &s, DVal, DVal, int, bool sx, bool, const Ref1 &r, const Param &, float &v, bool &m) {
+    Mom q;
+    mom_of(s, r, q);
+    // m3/m2^1.5: 非全并列 ⇒ m2 > 0; |m3|/m2^1.5 ≤ √n 有柯西–施瓦茨上界, 恒为有限值. m2^1.5 = m2·√m2 (无 pow)
+    const float m2 = fmaxf(static_cast<float>(q.m2), 0.f);
+    const bool ok = s.n >= 3 && sx;
+    v = ok ? static_cast<float>(q.m3) / (m2 * sqrtf(m2)) : 0.f;
+    m = s.n >= 1;
+  }
+};
+struct FnKurt : FnStd {
+  __device__ static void emit(const StZ &s, DVal, DVal, int, bool sx, bool, const Ref1 &r, const Param &, float &v, bool &m) {
+    Mom q;
+    mom_of(s, r, q);
+    // m4/m2² − 3: m4/m2² ≤ n 有界
+    const float m2 = fmaxf(static_cast<float>(q.m2), 0.f);
+    const bool ok = s.n >= 4 && sx;
+    v = ok ? static_cast<float>(q.m4) / (m2 * m2) - 3.f : 0.f;
+    m = s.n >= 1;
+  }
+};
+// 相对型: 描述 x_t 自身, x_t 无效则无效; σ 退化 → 0 (x = μ)
+struct FnZ : FnStd {
+  __device__ static void emit(const StZ &s, DVal x, DVal, int, bool sx, bool, const Ref1 &r, const Param &, float &v, bool &m) {
+    Mom q;
+    mom_of(s, r, q);
+    const float sd = sqrtf(fmaxf(static_cast<float>(q.M2 * rcp_int(max(s.n - 1, 1))), 0.f));
+    const bool ok = s.n >= 2 && sx;
+    v = ok ? static_cast<float>(static_cast<double>(x.v) - q.mean) / sd : 0.f; // 分子的相消留在 fp64
+    m = x.m;
+  }
+};
+
+// ---- 段内 cummax / cummin (max 是结合算子, 直接 scan; 只在 EXPAND 用, w 恒 +1) ----
+template <bool MAXOP>
+struct FnExtCum {
+  static constexpr int kArity = 1;
+  static constexpr bool kSpread = false;
+  using Ref = RefNone;
+  struct St {
+    int n;
+    float best;
+  };
+  FACTOR_TS_PRE_NONE
+  __device__ static void init(St &s, const Param &) { s = St{0, MAXOP ? -FLT_MAX : FLT_MAX}; }
+  __device__ static void upd(St &s, DVal x, DVal, int, int w, const Ref &, const Param &) {
+    const bool g = x.m && w > 0;
+    const bool hit = g && (MAXOP ? (x.v > s.best) : (x.v < s.best));
+    s.best = hit ? x.v : s.best; // select, 无分支
+    s.n += g ? 1 : 0;
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
+    v = s.n >= 1 ? s.best : 0.f; // n = 0 时 best = ±FLT_MAX 哨兵, 换成中性值 0
+    m = s.n >= 1;
+  }
+};
+// 首个 (最早) 极值**距今的期数** li − pos: 严格比较 → 并列保留较早位置 (与 Roll 版同口径)
+template <bool MAXOP>
+struct FnArgCum : FnExtCum<MAXOP> {
+  struct St {
+    int n;
+    float best;
+    int pos;
+  };
+  __device__ static void init(St &s, const Param &) { s = St{0, MAXOP ? -FLT_MAX : FLT_MAX, 0}; }
+  __device__ static void upd(St &s, DVal x, DVal, int li, int w, const RefNone &, const Param &) {
+    const bool g = x.m && w > 0;
+    const bool hit = g && (MAXOP ? (x.v > s.best) : (x.v < s.best));
+    s.best = hit ? x.v : s.best;
+    s.pos = hit ? li : s.pos;
+    s.n += g ? 1 : 0;
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int li, bool, bool, const RefNone &, const Param &, float &v, bool &m) {
+    v = s.n >= 1 ? static_cast<float>(li - s.pos) : 0.f;
+    m = s.n >= 1;
+  }
+};
+
+// ---- TsHhiCum: Σx²/(Σx)²; Σx 相消 (非负域下即全 0) → 1/n (全体相等的极限); 空 → 无效 ----
+struct FnHhi {
+  static constexpr int kArity = 1;
+  static constexpr bool kSpread = false;
+  using Ref = RefNone;
+  using St = StRaw;
+  FACTOR_TS_PRE_NONE
+  __device__ static void init(St &s, const Param &) { s = StRaw{0, 0.0, 0.0, 0.0}; }
+  __device__ static void upd(St &s, DVal x, DVal, int, int w, const Ref &, const Param &) {
+    const int g = x.m ? w : 0;
+    const double fg = static_cast<double>(g);
+    s.n += g;
+    s.s1 += fg * x.v;
+    s.s2 += fg * static_cast<double>(x.v) * x.v;
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
+    const double s11 = s.s1 * s.s1; // 平方在 fp64 做 (防下溢), 比值 ∈ [1/n, 1] 在 fp32 除
+    const bool ok = dev::den_ok(s11, static_cast<double>(s.n) * s.s2);
+    v = s.n < 1 ? 0.f : (ok ? static_cast<float>(s.s2) / static_cast<float>(s11) : 1.f / static_cast<float>(s.n));
+    m = s.n >= 1;
+  }
+};
+
+// ---- TsEntropyCum: ln S − Σ(x·ln x)/S, 只计 x > 0; 有正样本 ⇒ S > 0; 有样本而无正样本 → 0 (单样本熵 = 0 的极限); 空 → 无效 ----
+struct FnEntropy {
+  static constexpr int kArity = 1;
+  static constexpr bool kSpread = false;
+  using Ref = RefNone;
+  struct St {
+    int n, np;
+    double S, sxlx;
+  };
+  FACTOR_TS_PRE_NONE
+  __device__ static void init(St &s, const Param &) { s = St{0, 0, 0.0, 0.0}; }
+  __device__ static void upd(St &s, DVal x, DVal, int, int w, const Ref &, const Param &) {
+    const bool g = x.m && x.v > 0.f;
+    const double fg = g ? static_cast<double>(w) : 0.0;
+    s.n += x.m ? w : 0;
+    s.np += g ? w : 0;
+    s.S += fg * x.v;
+    // x ≤ 0 的分支权 0, 参数换 1 防 log(≤0) 污染. logf (1 ulp) 代替 fp64 log: 每项误差 1e-7·|x ln x|,
+    // 且进窗 / 出窗算的是同一个值, 滑窗加减精确相消, 只剩 fp64 累加的舍入
+    s.sxlx += fg * x.v * static_cast<double>(logf(g ? x.v : 1.f));
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
+    v = s.np >= 1 ? logf(static_cast<float>(s.S)) - static_cast<float>(s.sxlx) / static_cast<float>(s.S) : 0.f;
+    m = s.n >= 1;
+  }
+};
+
+// ---- 协方差族 (两遍; Corr/Beta/Resid 的全并列由核给的 sx/sy 判); 退化 → 0 (Resid → β = 0 即 x − μ^x) ----
+struct FnCov {
+  static constexpr int kArity = 2;
+  static constexpr bool kSpread = false;
+  using Ref = Ref2;
+  using St = StZ2;
+  FACTOR_TS_PRE_XY
+  __device__ static void init(St &s, const Param &) { s = StZ2{0, 0.0, 0.0, 0.0, 0.0, 0.0}; }
+  __device__ static void upd(St &s, DVal x, DVal y, int, int w, const Ref &r, const Param &) { upd_z2(s, x, y, w, r); }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &r, const Param &, float &v, bool &m) {
+    Mom2 q;
+    mom2_of(s, r, q);
+    v = s.n >= 2 ? static_cast<float>(q.cxy * rcp_int(max(s.n - 1, 1))) : 0.f;
+    m = s.n >= 1;
+  }
+};
+struct FnCorr : FnCov {
+  static constexpr bool kSpread = true;
+  __device__ static void emit(const StZ2 &s, DVal, DVal, int, bool sx, bool sy, const Ref2 &r, const Param &, float &v, bool &m) {
+    Mom2 q;
+    mom2_of(s, r, q);
+    // 按规格不 clamp |ρ| ≤ 1: 非全并列 ⇒ cxx、cyy > 0, 且 |cxy| ≤ √(cxx·cyy) → 比值有界.
+    // √cxx·√cyy 各自开方再相乘 (不先乘积: fp32 下乘积会下溢成 0), 末步全 fp32
+    const bool ok = s.n >= 2 && sx && sy;
+    const float sdx = sqrtf(fmaxf(static_cast<float>(q.cxx), 0.f)), sdy = sqrtf(fmaxf(static_cast<float>(q.cyy), 0.f));
+    v = ok ? static_cast<float>(q.cxy) / (sdx * sdy) : 0.f;
+    m = s.n >= 1;
+  }
+};
+struct FnBeta : FnCov {
+  static constexpr bool kSpread = true;
+  __device__ static void emit(const StZ2 &s, DVal, DVal, int, bool, bool sy, const Ref2 &r, const Param &, float &v, bool &m) {
+    Mom2 q;
+    mom2_of(s, r, q);
+    const bool ok = s.n >= 2 && sy;
+    v = ok ? static_cast<float>(q.cxy) / static_cast<float>(q.cyy) : 0.f;
+    m = s.n >= 1;
+  }
+};
+struct FnResid : FnCov { // 相对型: 当前对有效 ⇒ n ≥ 1, 均值有定义
+  static constexpr bool kSpread = true;
+  __device__ static void emit(const StZ2 &s, DVal x, DVal y, int, bool, bool sy, const Ref2 &r, const Param &, float &v, bool &m) {
+    Mom2 q;
+    mom2_of(s, r, q);
+    const double b = (s.n >= 2 && sy) ? static_cast<double>(static_cast<float>(q.cxy) / static_cast<float>(q.cyy)) : 0.0;
+    v = static_cast<float>((static_cast<double>(x.v) - q.mx) - b * (static_cast<double>(y.v) - q.my));
+    m = x.m && y.m;
+  }
+};
+// ---- 加权均值: Σ(y·x)/Σy; Σy 相消 → 等权均值 Σx/n (权全相等的极限); 空 → 无效 ----
+struct FnWMean {
+  static constexpr int kArity = 2;
+  static constexpr bool kSpread = false;
+  using Ref = RefNone;
+  struct St {
+    int n;
+    double sx, swx, sw, saw;
+  };
+  FACTOR_TS_PRE_NONE
+  __device__ static void init(St &s, const Param &) { s = St{0, 0.0, 0.0, 0.0, 0.0}; }
+  __device__ static void upd(St &s, DVal x, DVal y, int, int w, const Ref &, const Param &) {
+    const int g = (x.m && y.m) ? w : 0;
+    const double fg = static_cast<double>(g);
+    s.n += g;
+    s.sx += fg * x.v;
+    s.swx += fg * static_cast<double>(y.v) * x.v;
+    s.sw += fg * y.v;
+    s.saw += fg * fabsf(y.v);
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
+    const bool ok = dev::den_ok(s.sw, s.saw);
+    v = s.n < 1 ? 0.f : (ok ? static_cast<float>(s.swx) / static_cast<float>(s.sw) : static_cast<float>(s.sx * rcp_int(s.n)));
+    m = s.n >= 1;
+  }
+};
+
+// ---- TsWmaRoll: w = i+1, i = 窗内下标 (进窗恒 d−1, 出窗恒 −1, 每进一格整体 −1) → Σ(w·x) = Σ(i·x) + Σx, Σw = Σi + n ----
+struct FnWma {
+  static constexpr int kArity = 1;
+  static constexpr bool kSpread = false;
+  using Ref = RefNone;
+  struct St {
+    int n, lb;
+    double sx, ss, ssx;
+  }; // n, 上次进窗的块内坐标, Σx, Σi, Σ(i·x); i 是**窗内**下标 (随窗滑动重基)
+  FACTOR_TS_PRE_NONE
+  __device__ static void init(St &s, const Param &) { s = St{0, kNoBase, 0.0, 0.0, 0.0}; }
+  // 下标幅度须保持 O(d): 大下标的 Σ(i·x) 与平移项同阶相消, 会掉 fp32 有效位
+  __device__ static void upd(St &s, DVal x, DVal, int li, int w, const Ref &, const Param &p) {
+    float fi = -1.f; // 出窗元素的窗内下标恒为 −1
+    if (w > 0) {
+      const int sh = (s.lb == kNoBase) ? 0 : (li - s.lb); // 恒为 1 (进窗按 li 递增)
+      const float fs = static_cast<float>(sh);
+      s.ss -= fs * static_cast<float>(s.n); // Σi → Σ(i−sh)
+      s.ssx -= fs * s.sx;
+      s.lb = li;
+      fi = static_cast<float>(p.d - 1); // 进窗元素的窗内下标恒为 d−1
+    }
+    const int g = x.m ? w : 0;
+    const double fg = static_cast<double>(g);
+    s.n += g;
+    s.sx += fg * x.v;
+    s.ss += fg * fi;
+    s.ssx += fg * fi * x.v;
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
+    const double wx = s.ssx + s.sx;                    // 权 w = i+1 → Σ(w·x) = Σ(i·x) + Σx
+    const double sw = s.ss + static_cast<double>(s.n); // Σw (w ≥ 1 → n ≥ 1 时 Σw ≥ 1); 空 → 0
+    v = s.n >= 1 ? static_cast<float>(wx) / static_cast<float>(sw) : 0.f;
+    m = s.n >= 1;
+  }
+};
+
+// ---- TsSlopeRoll: x 对窗内下标 i = 0..d−1 的 OLS 斜率 (下标矩 Σi / Σi² / Σ(i·x) 随窗平移维护) ----
+//      下标两两不同 ⇒ n ≥ 2 时 Σ(i−ī)² ≥ 1/2, 无需退化判据
+struct FnSlope {
+  static constexpr int kArity = 1;
+  static constexpr bool kSpread = false;
+  using Ref = RefNone;
+  struct St {
+    int n, lb;
+    double sx, ss, sss, ssx;
+  }; // Σi / Σi² / Σ(i·x) 同样用随窗滑动的窗内下标 i, 避免块内坐标的同阶相消
+  FACTOR_TS_PRE_NONE
+  __device__ static void init(St &s, const Param &) { s = St{0, kNoBase, 0.0, 0.0, 0.0, 0.0}; }
+  __device__ static void upd(St &s, DVal x, DVal, int li, int w, const Ref &, const Param &p) {
+    float fi = -1.f;
+    if (w > 0) {
+      const int sh = (s.lb == kNoBase) ? 0 : (li - s.lb);
+      const float fs = static_cast<float>(sh), fn = static_cast<float>(s.n);
+      s.sss += fs * fs * fn - 2.f * fs * s.ss; // Σ(i−sh)² = Σi² − 2sh·Σi + sh²n (先用旧 Σi)
+      s.ss -= fs * fn;
+      s.ssx -= fs * s.sx;
+      s.lb = li;
+      fi = static_cast<float>(p.d - 1);
+    }
+    const int g = x.m ? w : 0;
+    const double fg = static_cast<double>(g);
+    s.n += g;
+    s.sx += fg * x.v;
+    s.ss += fg * fi;
+    s.sss += fg * fi * fi;
+    s.ssx += fg * fi * x.v;
+  }
+  __device__ static void emit(const St &s, DVal, DVal, int, bool, bool, const Ref &, const Param &, float &v, bool &m) {
+    const double inv = rcp_int(max(s.n, 1));
+    const double sxx = s.sss - s.ss * s.ss * inv;                                                 // Σ(i−ī)² (相消在 fp64)
+    v = s.n >= 2 ? static_cast<float>(s.ssx - s.ss * s.sx * inv) / static_cast<float>(sxx) : 0.f; // n < 2 → 0 (无趋势); sxx ≥ 1/2
+    m = s.n >= 1;
+  }
+};
+
+// ============================================================================
+// 5. EXTREME: 滑窗极值 van Herk / Gil-Werman
+//    以 d 为块长切 t 轴 (块界对齐全局 0): 窗 [t−d+1, t] 恰好跨相邻两块 (或 t 为块末时 = 整块),
+//    ext[t−d+1, t] = cmb(S[t−d+1], P[t]), P = 所在块内前缀极值, S = 所在块内后缀极值.
+//    一线程一资产: 每块先前向算 P 并输出 (用前一块的 S), 再后向算 S 写进环形区 [d][A] 供下一块;
+//    读 x 两遍 + 环形区读写各一遍, 与 d 无关. 时间上按 C (d 的倍数) 分块, 块首多做一次前块的后缀预热.
+//    工作区 = gridY · d · A · sizeof(E) ≤ T·A·sizeof(E) (默认 C ≈ 4·kSegMax 时为其 1/4 量级; 小张量收短 C, 见 ext_chunk), 没有 log₂d 趟全平面.
+// ============================================================================
+struct FI {
+  float v;
+  int i;
+}; // (值, 全局行号) pair
+
+template <bool MAXOP>
+__device__ __forceinline__ float cmb(float a, float b) { return MAXOP ? fmaxf(a, b) : fminf(a, b); }
+template <bool MAXOP>
+__device__ __forceinline__ FI cmb(FI a, FI b) {
+  const bool tie = a.v == b.v;
+  const bool win = MAXOP ? (a.v > b.v) : (a.v < b.v);
+  return (win || (tie && a.i <= b.i)) ? a : b; // 并列保留较旧 (行号小) 的位置
+}
+// 单位元 / 取样 (无效点取单位元: 有限值, 不引入 inf)
+template <bool MAXOP, class E>
+struct Ext;
+template <bool MAXOP>
+struct Ext<MAXOP, float> {
+  __device__ static float ident() { return MAXOP ? -FLT_MAX : FLT_MAX; }
+  __device__ static float at(const float *xv, const uint8_t *xm, int i, int) { return xm[i] ? xv[i] : ident(); }
+  __device__ static float out(float e, int) { return e; } // 极值
+};
+template <bool MAXOP>
+struct Ext<MAXOP, FI> {
+  __device__ static FI ident() { return FI{MAXOP ? -FLT_MAX : FLT_MAX, 0}; }
+  __device__ static FI at(const float *xv, const uint8_t *xm, int i, int t) { return FI{xm[i] ? xv[i] : (MAXOP ? -FLT_MAX : FLT_MAX), t}; }
+  __device__ static float out(FI e, int t) { return static_cast<float>(t - e.i); } // (d−1)−i = t−pos
+};
+
+template <bool MAXOP, class E>
+__global__ void extreme(const float *xv, const uint8_t *xm, E *ws, float *ov, uint8_t *om, int T, int A, int d, int C) {
+  using X = Ext<MAXOP, E>;
+  const int a = blockIdx.x * blockDim.x + threadIdx.x;
+  if (a >= A)
+    return;
+  const int c0 = blockIdx.y * C; // C 是 d 的倍数 → 时间块界对齐 d-块界
+  if (c0 >= T)
+    return;
+  const int cend = min(c0 + C, T);
+  E *S = ws + static_cast<size_t>(blockIdx.y) * d * A; // 本线程块的环形后缀区 [d][A], 下标 (s % d)·A + a
+  // 预热 1: 前一 d-块 [c0−d, c0) 的后缀极值 (c0 = 0 时没有前块; 那时首块内的窗也未满或 = 整块)
+  if (c0 >= d) {
+    E run = X::ident();
+    for (int s = c0 - 1; s >= c0 - d; --s) {
+      run = cmb<MAXOP>(X::at(xv, xm, s * A + a, s), run);
+      S[(s % d) * A + a] = run;
+    }
+  }
+  // 预热 2: 滑窗有效计数 (整数, add/sub 精确), 同 roll(): 只减预热时真加过的行 (t−d ≥ w0)
+  const int w0 = max(0, c0 - d + 1);
+  int n = 0;
+  for (int s = w0; s < c0; ++s)
+    n += xm[s * A + a] ? 1 : 0;
+  for (int b0 = c0; b0 < cend; b0 += d) {
+    const int bend = min(b0 + d, T);
+    E P = X::ident();
+    for (int t = b0; t < bend; ++t) { // 前向: 块内前缀极值 + 输出
+      const int i = t * A + a;
+      n += xm[i] ? 1 : 0;
+      if (t - d >= w0)
+        n -= xm[(t - d) * A + a] ? 1 : 0;
+      P = cmb<MAXOP>(P, X::at(xv, xm, i, t));
+      const int l = t - d + 1;                                    // 窗左端; l < 0 = 未满窗, 窗 = 前缀 [0, t] ⊂ 首块 = P
+      const bool cross = l >= 0 && l < b0;                        // 窗跨前块 (l 在前块) ; 否则 t 为块末, 窗 = 整块 = P
+      const E e = cross ? cmb<MAXOP>(S[(l % d) * A + a], P) : P;  // S 更旧, 放前面 → 并列保留最旧
+      dev::store(ov, om, i, n >= 1 ? X::out(e, t) : 0.f, n >= 1); // 空窗 → 无效 (e 是哨兵)
+    }
+    E run = X::ident();
+    for (int t = bend - 1; t >= b0; --t) { // 后向: 块内后缀极值 → 环形区 (前向已用完前块的 S, 可覆盖)
+      run = cmb<MAXOP>(X::at(xv, xm, t * A + a, t), run);
+      S[(t % d) * A + a] = run;
+    }
+  }
+}
+
+// ============================================================================
+// 6. ORDER: 序统计族 (TsRankCum / TsRankRoll / TsQuantileRoll, 契约【序统计】全精确) —— 块内排序 + wavelet matrix
+//    **一 block 一 (资产 a, 时间块 [c0, cend))**. 块内所有查询窗 ⊂ [base0, cend), N = cend − base0 ≤ NCAP:
+//      EXPAND: 块 = 一段, base0 = 段首, N ≤ S ≤ kSegMax;  ROLL: 块长 C = NCAP − d + 1, base0 = max(0, c0−d+1).
+//    建 (每块一次, 摊到 C 个查询上):
+//      1. 读 N 格 → 保序 uint32 键 (无效 = 全 1, 排到最后), cub::BlockRadixSort (键, 时间位) →
+//         sorted[] (升序键) 与 rk[i] (时间位 i 的名次); nvalid = 首个无效键的位置.
+//      2. 在序列 rk[0..N) 上建 wavelet matrix (L = log₂NCAP 层位向量, 每字带 popcount 前缀):
+//         区间 [l,r) 内 "名次 < v 的个数" (count_less) 与 "第 k 小的名次" (quantile) 都是 L 步 × 2 次 rank1.
+//      3. 有效位向量 vb: 窗内有效数 n = rank1(r) − rank1(l).
+//    查 (一线程一 t, 没有数据相关的循环):
+//      秩: 名次按键升序 ⇒ 键 < key(x_t) 的名次 = [0, lower_bound), ≤ 的 = [0, upper_bound) ⇒ less / le 各一次 count_less.
+//      分位: 第 q_rank(k, n) 小 = sorted[quantile(q_rank)], 一次 quantile.
+//    每查询 ≈ 2 次 L 步遍历 + 2 次二分, 与 d 无关; 无 warp 发散.
+//    容量: EXPAND NCAP = 256 (256 线程 × 1); ROLL d ≤ 1024 → 2048 (512 × 4, ≈ 21 KB smem, 每 SM 2 块),
+//          d ≤ 3072 → 4096 (512 × 8, ≈ 43 KB, 每 SM 1 块; 因子侧 d ≤ kMaxD 用不到, op_check 扫边界会到). 键把 ±0 归一为 +0 (与 float 判等一致).
+// ============================================================================
+constexpr int ilog2(int n) { return n <= 1 ? 0 : 1 + ilog2(n >> 1); }
+inline constexpr uint32_t kBadKey = 0xffffffffu; // 无效样本的键 (有限 float 的键 ≤ 0xff800000)
+
+// float → 保序 uint32 (a < b ⟺ fkey(a) < fkey(b)); ±0 归一为 +0
+__device__ __forceinline__ uint32_t fkey(float f) {
+  const uint32_t u = __float_as_uint(f + 0.f);
+  return (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+}
+__device__ __forceinline__ float funkey(uint32_t k) { return __uint_as_float((k & 0x80000000u) ? (k & 0x7fffffffu) : ~k); }
+
+// 首个 ≥ key 的下标 ∈ [0, n]
+__device__ __forceinline__ int lower_bound(const uint32_t *s, int n, uint32_t key) {
+  int lo = 0, hi = n;
+  while (lo < hi) {
+    const int mid = (lo + hi) >> 1;
+    if (s[mid] < key)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  return lo;
+}
+
+// ---- 位向量 + 每字前缀: rank1(i) = [0, i) 内 1 的个数 ----
+template <int NCAP>
+struct BitRank {
+  static constexpr int W = NCAP / 32;
+  uint32_t w[W + 1];   // 末字恒 0 (i = N 且 32 | N 时落到字 W)
+  uint16_t pre[W + 1]; // 字前 1 的个数 (≤ NCAP)
+  __device__ __forceinline__ int rank1(int i) const { return pre[i >> 5] + __popc(w[i >> 5] & ((1u << (i & 31)) - 1u)); }
+};
+
+// ---- wavelet matrix: 名次序列 (值 < NCAP) 的 L 层位向量, 自高位起逐层稳定划分 (0 在前) ----
+template <int NCAP>
+struct WMat {
+  static constexpr int L = ilog2(NCAP);
+  BitRank<NCAP> b[L];
+  int z[L]; // 每层 0 的个数
+  // [l,r) 内名次 < v 的个数 (v < NCAP)
+  __device__ int count_less(int l, int r, int v) const {
+    int n = 0;
+#pragma unroll
+    for (int lv = L - 1; lv >= 0; --lv) {
+      const int l1 = b[lv].rank1(l), r1 = b[lv].rank1(r);
+      if ((v >> lv) & 1) { // 本层为 0 的都小于 v
+        n += (r - l) - (r1 - l1);
+        l = z[lv] + l1;
+        r = z[lv] + r1;
+      } else {
+        l -= l1;
+        r -= r1;
+      }
+    }
+    return n;
+  }
+  // [l,r) 内第 k 小 (1 ≤ k ≤ r−l) 的名次
+  __device__ int quantile(int l, int r, int k) const {
+    int res = 0;
+#pragma unroll
+    for (int lv = L - 1; lv >= 0; --lv) {
+      const int l1 = b[lv].rank1(l), r1 = b[lv].rank1(r);
+      const int zs = (r - l) - (r1 - l1);
+      if (k <= zs) {
+        l -= l1;
+        r -= r1;
+      } else {
+        k -= zs;
+        res |= 1 << lv;
+        l = z[lv] + l1;
+        r = z[lv] + r1;
+      }
+    }
+    return res;
+  }
+};
+
+// 块内集体: 由 seq[0..N) 的第 lv 位 (lv < 0: 取 seq[i] < nvalid) 建位向量 + 前缀, 返回 1 的总数
+template <int NCAP, int NT>
+__device__ inline int build_bits(BitRank<NCAP> &br, const uint16_t *seq, int N, int lv, int nvalid, typename cub::BlockScan<int, NT>::TempStorage &scan) {
+  constexpr int W = NCAP / 32, NW = NT / 32;
+  static_assert(NT >= W + 1, "前缀扫描要求线程数 ≥ 字数 + 1");
+  const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+  for (int w = warp; w < W; w += NW) {
+    const int i = w * 32 + lane;
+    const int s = i < N ? seq[i] : 0;
+    const bool bit = i < N && (lv >= 0 ? (((s >> lv) & 1) != 0) : (s < nvalid));
+    const uint32_t word = __ballot_sync(0xffffffffu, bit);
+    if (lane == 0)
+      br.w[w] = word;
+  }
+  __syncthreads();
+  const int n = static_cast<int>(threadIdx.x) < W ? __popc(br.w[threadIdx.x]) : 0;
+  int ex = 0, total = 0;
+  cub::BlockScan<int, NT>(scan).ExclusiveSum(n, ex, total);
+  if (static_cast<int>(threadIdx.x) < W)
+    br.pre[threadIdx.x] = static_cast<uint16_t>(ex);
+  if (threadIdx.x == 0) {
+    br.pre[W] = static_cast<uint16_t>(total);
+    br.w[W] = 0u;
+  }
+  __syncthreads();
+  return total;
+}
+
+// 块内集体: 在 seq (原地划分, 用后即毁) 上建 wavelet matrix
+template <int NCAP, int NT>
+__device__ inline void build_wm(WMat<NCAP> &wm, uint16_t *seq, int N, typename cub::BlockScan<int, NT>::TempStorage &scan) {
+  constexpr int kIpt = NCAP / NT;
+  for (int lv = WMat<NCAP>::L - 1; lv >= 0; --lv) {
+    BitRank<NCAP> &br = wm.b[lv];
+    const int z = N - build_bits<NCAP, NT>(br, seq, N, lv, 0, scan);
+    if (threadIdx.x == 0)
+      wm.z[lv] = z;
+    int pos[kIpt], val[kIpt];
+#pragma unroll
+    for (int j = 0; j < kIpt; ++j) { // 稳定划分: 0 → 前面第 rank0(i) 位, 1 → z + rank1(i)
+      const int i = threadIdx.x * kIpt + j;
+      const int v = i < N ? seq[i] : 0;
+      const int r1 = i < N ? br.rank1(i) : 0;
+      val[j] = v;
+      pos[j] = ((v >> lv) & 1) ? z + r1 : i - r1;
+    }
+    __syncthreads(); // 全部读完再原地散写
+#pragma unroll
+    for (int j = 0; j < kIpt; ++j) {
+      const int i = threadIdx.x * kIpt + j;
+      if (i < N)
+        seq[pos[j]] = static_cast<uint16_t>(val[j]);
+    }
+    __syncthreads();
+  }
+}
+
+// 首个 > key 的下标 ∈ [0, n]
+__device__ __forceinline__ int upper_bound(const uint32_t *s, int n, uint32_t key) {
+  int lo = 0, hi = n;
+  while (lo < hi) {
+    const int mid = (lo + hi) >> 1;
+    if (s[mid] <= key)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  return lo;
+}
+
+// pct rank (并列均秩, 契约【序统计】). 键 < key(x_t) / ≤ key(x_t) 的名次界二分得, 窗内计数各一次 count_less;
+// 相对型: x_t 无效则无效 (x_t 有效 ⇒ 窗含它自身); 全并列 → pct_of 自然给 0.5
+struct ORank {
+  template <int NCAP>
+  __device__ static void emit(const WMat<NCAP> &wm, const uint32_t *sorted, int nvalid, int l, int r, int n, float x, bool xin, const Param &, float &v, bool &m) {
+    m = xin;
+    if (!m)
+      return;
+    const uint32_t kx = fkey(x);
+    const int vl = lower_bound(sorted, nvalid, kx), vu = upper_bound(sorted, nvalid, kx);
+    const int less = vl >= nvalid ? n : wm.count_less(l, r, vl);
+    const int le = vu >= nvalid ? n : wm.count_less(l, r, vu);
+    v = dev::pct_of(less, le - less, n);
+  }
+};
+// k 分位 (k = 0.5 即中位): 窗内第 q_rank(k, n) 小的样本 (无效样本名次在最后, k 名 ≤ n 必落在有效样本上); 空窗 → 无效
+struct OQuantile {
+  template <int NCAP>
+  __device__ static void emit(const WMat<NCAP> &wm, const uint32_t *sorted, int, int l, int r, int n, float, bool, const Param &p, float &v, bool &m) {
+    m = n >= 1;
+    v = n >= 1 ? funkey(sorted[wm.quantile(l, r, q_rank(p.k, n))]) : 0.f;
+  }
+};
+
+template <int NCAP>
+struct OrderSh {      // 建完后的常驻结构 (与排序暂存共用一段 smem: 排完才建)
+  uint16_t seq[NCAP]; // 名次序列 (建树时原地划分)
+  uint16_t rk[NCAP];  // 时间位 → 名次
+  WMat<NCAP> wm;
+  BitRank<NCAP> vb; // 有效位
+};
+
+// MODE 0 = EXPAND (块 = 一段, 窗 = [段首, t]), 1 = ROLL (块长 C = NCAP − d + 1; 窗 = [max(0, t−d+1), t], 未满窗即前缀)
+template <int MODE, int NCAP, int NT, class Op>
+__global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))) order(const float *xv, const uint8_t *xm, float *ov, uint8_t *om, int T, int A, int d, int C, Param p) {
+  constexpr int kIpt = NCAP / NT;
+  static_assert(NCAP % NT == 0 && NCAP <= 65536, "块容量须为线程数整数倍, 且名次放得进 uint16");
+  using Sort = cub::BlockRadixSort<uint32_t, NT, kIpt, uint16_t>;
+  using Scan = cub::BlockScan<int, NT>;
+  __shared__ union {
+    typename Sort::TempStorage sort;
+    OrderSh<NCAP> h;
+  } sh;
+  __shared__ typename Scan::TempStorage scan;
+  __shared__ uint32_t sorted[NCAP];
+  __shared__ int s_nvalid;
+
+  const int a = blockIdx.x;
+  const int c0 = blockIdx.y * C;
+  if (c0 >= T) // 块一致
+    return;
+  const int cend = min(c0 + C, T);
+  const int base0 = (MODE == 0) ? c0 : max(0, c0 - d + 1);
+  const int N = cend - base0; // ≤ NCAP (启动方保证)
+  const int tid = threadIdx.x;
+
+  // ---- 1. 读 + 排序 (键, 时间位); 读不合并 (一列), 相邻 block 是相邻资产 → 同一行的 128B 线在 L2 里共享 ----
+  uint32_t key[kIpt];
+  uint16_t idx[kIpt];
+#pragma unroll
+  for (int j = 0; j < kIpt; ++j) {
+    const int i = tid * kIpt + j;
+    uint32_t kk = kBadKey;
+    if (i < N) {
+      const int g = (base0 + i) * A + a;
+      if (xm[g])
+        kk = fkey(xv[g]);
+    }
+    key[j] = kk;
+    idx[j] = static_cast<uint16_t>(i);
+  }
+  Sort(sh.sort).Sort(key, idx); // 输出仍是 blocked 排布: 线程 tid 持有位置 tid·kIpt + j
+  __syncthreads();              // 排序暂存让位给 h
+  if (tid == 0)
+    s_nvalid = N;
+#pragma unroll
+  for (int j = 0; j < kIpt; ++j) {
+    const int pos = tid * kIpt + j;
+    sorted[pos] = key[j];
+    if (idx[j] < N) { // 补位项 (i ≥ N) 不进序列; 无效样本名次 ≥ nvalid 即可, 不必 < N
+      sh.h.rk[idx[j]] = static_cast<uint16_t>(pos);
+      sh.h.seq[idx[j]] = static_cast<uint16_t>(pos);
+    }
+  }
+  __syncthreads();
+#pragma unroll
+  for (int j = 0; j < kIpt; ++j) { // nvalid = 首个无效键的位置 (边界唯一); 全有效 → N
+    const int pos = tid * kIpt + j;
+    if (key[j] == kBadKey && (pos == 0 || sorted[pos - 1] != kBadKey))
+      s_nvalid = pos;
+  }
+  __syncthreads();
+  const int nvalid = s_nvalid;
+
+  // ---- 2. wavelet matrix + 有效位向量 ----
+  build_wm<NCAP, NT>(sh.h.wm, sh.h.seq, N, scan);
+  build_bits<NCAP, NT>(sh.h.vb, sh.h.rk, N, -1, nvalid, scan);
+
+  // ---- 3. 查询: 一线程一 t ----
+  for (int t = c0 + tid; t < cend; t += NT) {
+    const int i = t - base0, r = i + 1;
+    const int l = (MODE == 0) ? 0 : max(0, i - d + 1);
+    const int n = sh.h.vb.rank1(r) - sh.h.vb.rank1(l);
+    const int ri = sh.h.rk[i];
+    const bool xin = ri < nvalid;
+    const float x = funkey(sorted[ri]);
+    float v = 0.f;
+    bool m = false;
+    Op::emit(sh.h.wm, sorted, nvalid, l, r, n, x, xin, p, v, m);
+    dev::store(ov, om, t * A + a, v, m);
+  }
+}
+
+// ============================================================================
+// 7. RECUR: TsMeanEma 有限窗 (kMaxD 行) 加权均值, 一线程一 (资产, 长 C 的块)
+//    窗有限 ⇒ 块首前 kMaxD − 1 行起空状态预热即得精确入口状态, 块间无依赖.
+//    状态 (s, sw) = 窗内有效格的 Σ w·x / Σ w, 权以最新有效格 tv 为 1 (不下溢): 进格 → × q^{t−tv} 再加, 出格 → 减 q^{tv−u};
+//    窗内空了归零. q^i 每 block 一张共享表 (double, 幂和同精度)
+// ============================================================================
+__global__ void ema_roll(const float *xv, const uint8_t *xm, float *ov, uint8_t *om, int T, int A, int C, float k) {
+  __shared__ double qp[kMaxD];
+  for (int i = threadIdx.x; i < kMaxD; i += blockDim.x)
+    qp[i] = pow(1.0 - static_cast<double>(k), static_cast<double>(i));
+  __syncthreads();
+  const int a = blockIdx.x * blockDim.x + threadIdx.x;
+  if (a >= A)
+    return;
+  const int c0 = blockIdx.y * C, c1 = min(c0 + C, T), t0 = max(0, c0 - (kMaxD - 1));
+  double s = 0.0, sw = 0.0;
+  int n = 0, tv = -1;
+  for (int t = t0; t < c1; ++t) {
+    const int u = t - kMaxD;
+    if (u >= t0 && xm[u * A + a]) {
+      --n;
+      const double f = n > 0 ? qp[tv - u] : 0.0;
+      s = n > 0 ? s - f * xv[u * A + a] : 0.0;
+      sw = n > 0 ? sw - f : 0.0;
+    }
+    const int i = t * A + a;
+    if (xm[i]) {
+      const double f = n > 0 ? qp[t - tv] : 0.0;
+      s = f * s + xv[i];
+      sw = f * sw + 1.0;
+      ++n, tv = t;
+    }
+    if (t >= c0)
+      dev::store(ov, om, i, static_cast<float>(n > 0 ? s / sw : 0.0), n > 0);
+  }
+}
+
+// ---- 启动配置 ----
+inline dim3 g_pt(int T, int A) { return dim3(static_cast<unsigned>((A + kPB - 1) / kPB), static_cast<unsigned>(hmin(T, 512))); }
+inline dim3 g_seg(int T, int A, int S) { return dim3(static_cast<unsigned>((A + kTB - 1) / kTB), static_cast<unsigned>((T + S - 1) / S)); } // 一线程一 (资产, 长 S 的块)
+inline dim3 g_order(int T, int A, int C) { return dim3(static_cast<unsigned>(A), static_cast<unsigned>((T + C - 1) / C)); }                 // 一 block 一 (资产, 块)
+// ORDER 启动: 模板函数里 if constexpr 才会丢弃另一支 (宏展开的非模板 run 里不丢弃, nvcc 会去找没实例化的核).
+// S = 段长, 只 EXPAND 用 (块 = 一段, 块长是运行期参数)
+template <int MODE, class H>
+inline void launch_order(const float *xv, const uint8_t *xm, float *ov, uint8_t *om, int T, int A, int S, const Param &p, cudaStream_t stream) {
+  static_assert(kSegMax <= 256, "EXPAND 块容量 256 须盖住一段");
+  if constexpr (MODE == 0) {
+    order<0, 256, 256, H><<<g_order(T, A, S), 256, 0, stream>>>(xv, xm, ov, om, T, A, 0, S, p);
+  } else {
+    assert(p.d >= 1 && p.d <= T && p.d <= 4096 - 1024 && "ROLL 块容量 4096 下 d 过大");
+    if (p.d <= 1024) {
+      const int C = 2048 - p.d + 1;
+      order<1, 2048, 512, H><<<g_order(T, A, C), 512, 0, stream>>>(xv, xm, ov, om, T, A, p.d, C, p);
+    } else {
+      const int C = 4096 - p.d + 1;
+      order<1, 4096, 512, H><<<g_order(T, A, C), 512, 0, stream>>>(xv, xm, ov, om, T, A, p.d, C, p);
+    }
+  }
+}
+inline int roll_chunk(int d) { return kSegMax * ((d + kSegMax - 1) / kSegMax); } // 块长 ≥ d: 预热开销 ≤ 一趟
+// EXTREME 块长: d 的倍数 (块界对齐 d-块界), 默认 ≈ 4 × kSegMax; 张量小 (A 列块 × 时间块铺不出 kFillBlocks 个线程块) 时收短到铺得出 (下限 d):
+// 一线程一资产, 池几百只只有一两个列块, 不切时间就只剩个位数线程块, 每块的预热 (≈ 2d 行) 远比 SM 闲着便宜
+inline constexpr int kFillBlocks = 128;
+inline int ext_chunk(int d, int T, int A) {
+  const int base = d * hmax(1, (4 * kSegMax) / d);
+  const int xb = (A + kTB - 1) / kTB, yb = hmax(1, (kFillBlocks + xb - 1) / xb);
+  return hmin(base, d * hmax(1, (T + d * yb - 1) / (d * yb)));
+}
+inline dim3 g_roll(int T, int A, int C) { return dim3(static_cast<unsigned>((A + kTB - 1) / kTB), static_cast<unsigned>((T + C - 1) / C)); }
+
+} // namespace k
+
+// ============================================================================
+// 算子: Contract【调用形状】(元数不到的槽为空, 全部设备指针); 怎么算是本后端私事, 不进 OpTable
+// ============================================================================
+#define FACTOR_TS_NOWS \
+  static size_t scratch(const Call &) { return 0; }
+#define FACTOR_TS_RUN static void run(const Call &c, void *ws, cudaStream_t stream)
+// 非逐点算子从行 0 起算 (段界 / 窗口历史); 下标是 int
+#define FACTOR_TS_CHECK(c) assert((c).t0 == 0 && (c).o.v && (c).o.m && static_cast<long long>((c).T) * (c).A < (1LL << 31))
+
+// ---- POINT (定元 22): 接受任意行窗 (c.t0 = 行 0 的全局行号) ----
+#define FACTOR_TS_POINT(Name, NARY, BODY)                                                                                                       \
+  struct Name {                                                                                                                                 \
+    struct F {                                                                                                                                  \
+      __device__ static void apply(DVal x, DVal y, DVal z, int t_seg, const Param &p, float &v, bool &m) {                                      \
+        (void)x, (void)y, (void)z, (void)t_seg, (void)p;                                                                                        \
+        BODY                                                                                                                                    \
+      }                                                                                                                                         \
+    };                                                                                                                                          \
+    FACTOR_TS_NOWS                                                                                                                              \
+    FACTOR_TS_RUN {                                                                                                                             \
+      (void)ws;                                                                                                                                 \
+      assert(c.o.v && c.o.m && static_cast<long long>(c.T) * c.A < (1LL << 31));                                                                \
+      k::point<NARY, F><<<k::g_pt(c.T, c.A), kPB, 0, stream>>>(c.x.v, c.x.m, c.y.v, c.y.m, c.z.v, c.z.m, c.o.v, c.o.m, c.T, c.A, c.t0, c.geo.S, \
+                                                               c.p);                                                                            \
+      FACTOR_CUDA_OK(cudaGetLastError());                                                                                                       \
+    }                                                                                                                                           \
+  };
+
+FACTOR_TS_POINT(TsAbs, 1, { v = fabsf(x.v); m = x.m; })
+FACTOR_TS_POINT(TsSign, 1, { v = x.v > 0.f ? 1.f : (x.v < 0.f ? -1.f : 0.f); m = x.m; }) // select, 无分支
+FACTOR_TS_POINT(TsLog, 1, { v = copysignf(log1pf(fabsf(x.v)), x.v); m = x.m; })  // sign(x)·log1p(|x|)
+FACTOR_TS_POINT(TsSqrt, 1, { v = copysignf(sqrtf(fabsf(x.v)), x.v); m = x.m; })
+FACTOR_TS_POINT(TsRelu, 1, { v = fmaxf(0.f, x.v); m = x.m; })
+FACTOR_TS_POINT(TsNeg, 1, { v = -x.v; m = x.m; })
+FACTOR_TS_POINT(TsRecip, 1, { v = x.v != 0.f ? 1.f / x.v : 0.f; m = x.m; }) // x = 0 → 0; 溢出 → 出口转无效
+FACTOR_TS_POINT(TsGt, 1, { v = x.v > p.k ? 1.f : 0.f; m = x.m; })    // 指示; 套 Sum 窗 = 计数, 套 Mean 窗 = 占比
+FACTOR_TS_POINT(TsClip, 1, { assert(p.k >= 0.f); v = fminf(fmaxf(x.v, -p.k), p.k); m = x.m; })
+// 元数 0: 不读输入, 常数 k
+FACTOR_TS_POINT(TsConst, 0, { v = p.k; m = true; })
+// 元数 0: 不读输入, 纯段内位置 t_seg (唯一读 S 的 POINT 算子)
+FACTOR_TS_POINT(TsTodMask, 0, { v = (t_seg >= static_cast<int>(p.k) && t_seg < static_cast<int>(p.k2)) ? 1.f : 0.f; m = true; })
+FACTOR_TS_POINT(TsAdd, 2, { v = x.v + y.v; m = x.m && y.m; })
+FACTOR_TS_POINT(TsSub, 2, { v = x.v - y.v; m = x.m && y.m; })
+FACTOR_TS_POINT(TsMul, 2, { v = x.v * y.v; m = x.m && y.m; })
+FACTOR_TS_POINT(TsDiv, 2, { v = y.v != 0.f ? x.v / y.v : 0.f; m = x.m && y.m; }) // y = 0 → 0; 溢出 → 出口转无效
+FACTOR_TS_POINT(TsMax, 2, { v = fmaxf(x.v, y.v); m = x.m && y.m; })
+FACTOR_TS_POINT(TsMin, 2, { v = fminf(x.v, y.v); m = x.m && y.m; })
+// sign(x)·|x|^y, fp32 powf (sm_75 的 fp64 只有 1/32 速率; 误差几 ulp, 远在对拍容差内); x = 0 → 0 (含负次幂); 溢出 → 出口转无效
+FACTOR_TS_POINT(TsPow, 2, { v = x.v != 0.f ? copysignf(powf(fabsf(x.v), y.v), x.v) : 0.f; m = x.m && y.m; })
+// Imb: 和相消 (双边皆 0 / x ≈ −y) → 0
+FACTOR_TS_POINT(TsImb, 2, { v = dev::den_ok(x.v + y.v, fabsf(x.v) + fabsf(y.v)) ? (x.v - y.v) / (x.v + y.v) : 0.f; m = x.m && y.m; })
+FACTOR_TS_POINT(TsLogRatio, 2, { v = dev::log_ratio(x.v, y.v); m = x.m && y.m; }) // 非正侧饱和到 ∓kLogCap
+FACTOR_TS_POINT(TsMask, 2, { v = x.v; m = x.m && y.m && y.v > 0.f; })     // y 当掩码, y ≤ 0 → 无效 (不补 0)
+FACTOR_TS_POINT(TsWhere, 3, { v = x.v > 0.f ? y.v : z.v; m = x.m && (x.v > 0.f ? y.m : z.m); })
+
+// ---- N 元 POINT (1): 读 xs[0..n), 不进融合 (Dag pointwise 只收定元) ----
+struct TsLinFix {
+  FACTOR_TS_NOWS
+  FACTOR_TS_RUN {
+    (void)ws;
+    assert(c.o.v && c.o.m && static_cast<long long>(c.T) * c.A < (1LL << 31));
+    assert(c.n >= 2 && c.n <= kLrN && "至少 2 个特征元");
+    k::LinArgs a;
+    for (int i = 0; i < c.n; ++i)
+      a.x[i] = c.xs[i];
+    a.n = c.n;
+    k::lin_fix<<<k::g_pt(c.T, c.A), kPB, 0, stream>>>(a, c.o.v, c.o.m, c.T, c.A, c.p);
+    FACTOR_CUDA_OK(cudaGetLastError());
+  }
+};
+
+// ---- GATHER (2): d 只改地址 ----
+#define FACTOR_TS_GATHER(Name, DELTA)                                                                       \
+  struct Name {                                                                                             \
+    FACTOR_TS_NOWS                                                                                          \
+    FACTOR_TS_RUN {                                                                                         \
+      (void)ws;                                                                                             \
+      FACTOR_TS_CHECK(c);                                                                                   \
+      assert(c.p.d >= 1 && c.p.d <= c.T);                                                                   \
+      k::gather<DELTA><<<k::g_pt(c.T, c.A), kPB, 0, stream>>>(c.x.v, c.x.m, c.o.v, c.o.m, c.T, c.A, c.p.d); \
+      FACTOR_CUDA_OK(cudaGetLastError());                                                                   \
+    }                                                                                                       \
+  };
+FACTOR_TS_GATHER(TsDelayRoll, false) // x_{max(t−d,0)}, m = xm[max(t−d,0)]
+FACTOR_TS_GATHER(TsDeltaRoll, true)  // x_t − x_{max(t−d,0)}
+
+// ---- EXPAND (SCAN 族): 段内 expanding, 段界 reset (段长 S) ----
+#define FACTOR_TS_EXPAND(Name, Fn)                                                                                             \
+  struct Name {                                                                                                                \
+    FACTOR_TS_NOWS                                                                                                             \
+    FACTOR_TS_RUN {                                                                                                            \
+      (void)ws;                                                                                                                \
+      FACTOR_TS_CHECK(c);                                                                                                      \
+      const int S = c.geo.S;                                                                                                   \
+      k::expand<k::Fn><<<k::g_seg(c.T, c.A, S), kTB, 0, stream>>>(c.x.v, c.x.m, c.y.v, c.y.m, c.o.v, c.o.m, c.T, c.A, S, c.p); \
+      FACTOR_CUDA_OK(cudaGetLastError());                                                                                      \
+    }                                                                                                                          \
+  };
+FACTOR_TS_EXPAND(TsSumCum, FnSum)   // Σ_{s≤t} x_s
+FACTOR_TS_EXPAND(TsMeanCum, FnMean) // Σx/n
+FACTOR_TS_EXPAND(TsStdCum, FnStd)   // √(M2/(n−1))
+FACTOR_TS_EXPAND(TsSkewCum, FnSkew) // m3/m2^1.5
+FACTOR_TS_EXPAND(TsKurtCum, FnKurt) // m4/m2²−3
+FACTOR_TS_EXPAND(TsMaxCum, FnExtCum<true>)
+FACTOR_TS_EXPAND(TsMinCum, FnExtCum<false>)
+FACTOR_TS_EXPAND(TsArgMaxCum, FnArgCum<true>) // 首个最大值距今期数
+FACTOR_TS_EXPAND(TsArgMinCum, FnArgCum<false>)
+FACTOR_TS_EXPAND(TsHhiCum, FnHhi)
+FACTOR_TS_EXPAND(TsEntropyCum, FnEntropy)
+FACTOR_TS_EXPAND(TsCovCum, FnCov)
+FACTOR_TS_EXPAND(TsCorrCum, FnCorr)
+FACTOR_TS_EXPAND(TsBetaCum, FnBeta)
+FACTOR_TS_EXPAND(TsResidCum, FnResid)
+FACTOR_TS_EXPAND(TsWMeanCum, FnWMean)
+
+// ---- ROLL (SCAN 族): 块内预热 + 滑窗 add/sub, 跨段不 reset ----
+#define FACTOR_TS_ROLL(Name, Fn)                                                                                                     \
+  struct Name {                                                                                                                      \
+    FACTOR_TS_NOWS                                                                                                                   \
+    FACTOR_TS_RUN {                                                                                                                  \
+      (void)ws;                                                                                                                      \
+      FACTOR_TS_CHECK(c);                                                                                                            \
+      assert(c.p.d >= 1 && c.p.d <= c.T);                                                                                            \
+      const int C = k::roll_chunk(c.p.d);                                                                                            \
+      k::roll<k::Fn><<<k::g_roll(c.T, c.A, C), kTB, 0, stream>>>(c.x.v, c.x.m, c.y.v, c.y.m, c.o.v, c.o.m, c.T, c.A, c.p.d, C, c.p); \
+      FACTOR_CUDA_OK(cudaGetLastError());                                                                                            \
+    }                                                                                                                                \
+  };
+FACTOR_TS_ROLL(TsSumRoll, FnSum)
+FACTOR_TS_ROLL(TsMeanRoll, FnMean)
+FACTOR_TS_ROLL(TsStdRoll, FnStd)
+FACTOR_TS_ROLL(TsSkewRoll, FnSkew)
+FACTOR_TS_ROLL(TsKurtRoll, FnKurt)
+FACTOR_TS_ROLL(TsZRoll, FnZ)
+FACTOR_TS_ROLL(TsWmaRoll, FnWma)
+FACTOR_TS_ROLL(TsSlopeRoll, FnSlope)
+FACTOR_TS_ROLL(TsCovRoll, FnCov)
+FACTOR_TS_ROLL(TsCorrRoll, FnCorr)
+FACTOR_TS_ROLL(TsBetaRoll, FnBeta)
+FACTOR_TS_ROLL(TsResidRoll, FnResid)
+FACTOR_TS_ROLL(TsWMeanRoll, FnWMean)
+
+// ---- EXTREME (4): 滑窗极值 / 距今期数 ----
+//   scratch = 每时间块一份环形后缀区 [d][A]: gridY·d·A·sizeof(E). T=19200 A=5000 d=240: 20×240×5000×8B = 192 MB (pair 版)
+#define FACTOR_TS_EXTREME(Name, MAXOP, ELEM)                                                                                                        \
+  struct Name {                                                                                                                                     \
+    static size_t scratch(const Call &c) {                                                                                                          \
+      const int C = k::ext_chunk(c.p.d, c.T, c.A);                                                                                                  \
+      return static_cast<size_t>((c.T + C - 1) / C) * c.p.d * c.A * sizeof(ELEM);                                                                   \
+    }                                                                                                                                               \
+    FACTOR_TS_RUN {                                                                                                                                 \
+      FACTOR_TS_CHECK(c);                                                                                                                           \
+      assert(c.p.d >= 1 && c.p.d <= c.T && ws != nullptr);                                                                                          \
+      const int C = k::ext_chunk(c.p.d, c.T, c.A);                                                                                                  \
+      k::extreme<MAXOP, ELEM><<<k::g_roll(c.T, c.A, C), kTB, 0, stream>>>(c.x.v, c.x.m, static_cast<ELEM *>(ws), c.o.v, c.o.m, c.T, c.A, c.p.d, C); \
+      FACTOR_CUDA_OK(cudaGetLastError());                                                                                                           \
+    }                                                                                                                                               \
+  };
+FACTOR_TS_EXTREME(TsMaxRoll, true, float)
+FACTOR_TS_EXTREME(TsMinRoll, false, float)
+FACTOR_TS_EXTREME(TsArgMaxRoll, true, k::FI) // (d−1)−i, 并列保留最旧
+FACTOR_TS_EXTREME(TsArgMinRoll, false, k::FI)
+
+// ---- ORDER (3): EXPAND 一段一块 (容量 256); ROLL 块长 C = NCAP − d + 1, 容量按 d 选 2048 / 4096 (见第 6 节) ----
+#define FACTOR_TS_ORDER(Name, MODE, H)                                                         \
+  struct Name {                                                                                \
+    FACTOR_TS_NOWS                                                                             \
+    FACTOR_TS_RUN {                                                                            \
+      (void)ws;                                                                                \
+      FACTOR_TS_CHECK(c);                                                                      \
+      k::launch_order<MODE, k::H>(c.x.v, c.x.m, c.o.v, c.o.m, c.T, c.A, c.geo.S, c.p, stream); \
+      FACTOR_CUDA_OK(cudaGetLastError());                                                      \
+    }                                                                                          \
+  };
+FACTOR_TS_ORDER(TsRankCum, 0, ORank)
+FACTOR_TS_ORDER(TsRankRoll, 1, ORank)
+FACTOR_TS_ORDER(TsQuantileRoll, 1, OQuantile)
+
+// ---- EXPO (1) ----
+struct TsMeanEma {
+  FACTOR_TS_NOWS
+  FACTOR_TS_RUN {
+    FACTOR_TS_CHECK(c);
+    (void)ws;
+    assert(c.p.k > 0.f && c.p.k <= 1.f);
+    const int C = k::roll_chunk(kMaxD);
+    k::ema_roll<<<k::g_roll(c.T, c.A, C), kTB, 0, stream>>>(c.x.v, c.x.m, c.o.v, c.o.m, c.T, c.A, C, c.p.k);
+    FACTOR_CUDA_OK(cudaGetLastError());
+  }
+};
+
+// 本后端的算子类型表 (OpTable.hpp: 下标 = 全局 idx, ALL / GROUP 行 = void)
+using Ops = OP_TS_TYPES;
+
+} // namespace factor::ts::gpu

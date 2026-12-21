@@ -7,8 +7,8 @@
 //   只被 precise-math TU (features/compute/FeedBar.cpp) 用: 有限性用 isfinite 判.
 #pragma once
 
-#include "base/container/Ring.hpp"
 #include "features/schema/Input.hpp"
+#include "lib/base/container/Ring.hpp"
 
 #include <cmath>
 #include <cstddef>

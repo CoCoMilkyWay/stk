@@ -4,7 +4,7 @@
 #include "features/app/analysis/Distribution.hpp"
 #include "features/app/analysis/Preview.hpp"
 #include "features/app/analysis/Transform.hpp"
-#include "state/SharedData.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include <algorithm>
 

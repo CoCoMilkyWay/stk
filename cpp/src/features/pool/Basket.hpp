@@ -1,20 +1,20 @@
 #pragma once
 
-// 篮子表 (行情价格库 market::quote::PriceLib / 回测篮子账 alpha::engine::BasketPass 同一张): 篮子 = 切片 × 该切片的权重 (pool::Weight), 一切片一个篮子
+// 篮子表 (行情价格库 market::quote::PriceLib / 回测篮子账 alpha::portfolio::BasketPass 同一张): 篮子 = 切片 × 该切片的权重 (pool::Weight), 一切片一个篮子
 //   三段, 段序 = 目录组序 = 下标序: 子池 (池表序, 首两池 = 全A 等权 / 加权) | 申万一级行业 (ind_l1 序) | 概念 (概念表序)
 //   子池的成员 / 权重 / 周期 = 池参数; 行业 / 概念 = 母集 (全A 等权池) 内切, 加权, 日频
-//   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (rule/Members.hpp, 键 = b)
+//   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (lib/rule/Members.hpp, 键 = b)
 //   逐篮子的属性建表时定 (热循环只查数组); 成员规则一条两读 (枚举 each ⇄ 验证 judge); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数, 逐只枚举 (篮子, 权);
 //   成员两步对仗 members ⇄ drift 同出于此
-#include "base/Date.hpp"
-#include "base/Hash.hpp"
-#include "base/thread/Epoch.hpp"
 #include "data/asset/Concept.hpp"   // concepts
 #include "data/fund/Derive.hpp"     // kSw2021L1Count / NAMES
-#include "factor/stat/Pos.hpp"      // InBit / InInd (judge)
 #include "features/pool/Select.hpp" // pool::Picks / Strip
 #include "features/store/Lib.hpp"   // n_pools / pool_def / kAllAPool / PoolMask
-#include "rule/Members.hpp"
+#include "lib/base/hash/Hash.hpp"
+#include "lib/base/thread/Epoch.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/factor/stat/Pos.hpp" // InBit / InInd (judge)
+#include "lib/rule/Members.hpp"
 
 #include <array>
 #include <cassert>
@@ -74,7 +74,7 @@ public:
 
   // 成员规则 (一条两读): 子池 p = in 含 p; 行业 k = in 含母集 ∧ ind = k; 概念 k = in 含母集 ∧ k ∈ cs (概念成分恒定)
   //   each  枚举: 一只一日所属的篮子 fn(b) (b 升序; in = 当日所在的子池位集, ind = 源行行业, cs = 所属概念 (概念表下标升序))
-  //   judge 验证: 篮子 b 在一格的判据 fn(判据) (factor/stat/Pos.hpp; in / ind = 该格的位集 / 行业指针; 概念只验母集)
+  //   judge 验证: 篮子 b 在一格的判据 fn(判据) (lib/factor/stat/Pos.hpp; in / ind = 该格的位集 / 行业指针; 概念只验母集)
   template <class Fn>
   void each(PoolMask in, uint8_t ind, std::span<const uint16_t> cs, Fn &&fn) const {
     for (PoolMask r = in & ~pool_bit(kAllPool); r; r &= r - 1)

@@ -1,10 +1,10 @@
 // Features → OrderFlow 页: 图2 —— 分钟 K + 事件道
 #include "features/gui/order_flow/Common.hpp"
 
-#include "kit/chart/Chart.hpp"
-#include "kit/chart/DayAxis.hpp"
-#include "kit/chart/Palette.hpp"
-#include "kit/chart/TodAxis.hpp"
+#include "lib/kit/chart/Chart.hpp"
+#include "lib/kit/chart/DayAxis.hpp"
+#include "lib/kit/chart/Palette.hpp"
+#include "lib/kit/chart/TodAxis.hpp"
 
 namespace features::gui::detail {
 

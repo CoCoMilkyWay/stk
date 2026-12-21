@@ -10,8 +10,8 @@
 #pragma once
 
 #include "agent/app/lab/Desk.hpp"
-#include "kit/Task.hpp"
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/task/Task.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 #include "imgui.h"
 

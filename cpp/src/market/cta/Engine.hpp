@@ -1,6 +1,6 @@
 #pragma once
 
-#include "rule/Fee.hpp"
+#include "lib/rule/Fee.hpp"
 
 // 单资产执行: 逐根链 drive (日 × 根) = 源 (日首 day(d), 逐根出刀) → 成交 Fill (前根仓位 + 本根的刀 + 成本) → 汇 (逐根收 Fill 的可调用);
 //   仓位 = 刀的目标仓位, 按本根收盘价调到; 调参 / 策略 / 买入持有同一条链, 只换源与汇:
@@ -12,7 +12,7 @@
 //         毛 = 按档线价成交的理想毛 = p · a + 越线差 (收盘成交比档线价成交少挣的已在 p · a 里, 越线差把它拆出来), 故 净 = 毛 − 五项成本
 //   成本 (占净值比例) 分五项 Costs 逐根记, 五项之和 = 毛 − 净:
 //     税佣 = (佣金率 + 过户费率) × |w − p|; 印花税 = 印花税率 × 卖出量 max(p − w, 0) (多头减仓 / 融券卖出);
-//     冲击不计 (标的是篮子 / 指数, 无单笔吃单金额可套成本模型), 该项恒 0; 前三项 = rule/Fee.hpp Fee::side 唯一一式
+//     冲击不计 (标的是篮子 / 指数, 无单笔吃单金额可套成本模型), 该项恒 0; 前三项 = lib/rule/Fee.hpp Fee::side 唯一一式
 //     越线差 = 刀的震荡 / 跳空 (分层按档线定的成交, 见 Model.hpp)
 #include "market/cta/Model.hpp"
 
@@ -26,7 +26,7 @@
 
 namespace market::cta {
 
-// 成本分项 (下标; 序 = 净值图上自策略净值向上的叠放序): 前三项 = rule/Fee.hpp CostParts 同序, 后两项 = 越线差
+// 成本分项 (下标; 序 = 净值图上自策略净值向上的叠放序): 前三项 = lib/rule/Fee.hpp CostParts 同序, 后两项 = 越线差
 enum : size_t { kTax = rule::kCostTax,
                 kStamp = rule::kCostStamp,
                 kImpact = rule::kCostImpact,

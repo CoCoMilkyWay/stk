@@ -4,9 +4,9 @@
 //   catalog   池 / 因子层 / 持有期的可选项 · GPU 可用 · 就绪判据 · 落盘键 (不持状态)
 #pragma once
 
-#include "agent/app/Enum.hpp"
-#include "disk/Disk.hpp"
-#include "rule/Label.hpp"
+#include "agent/app/core/Enum.hpp"
+#include "lib/disk/Disk.hpp"
+#include "lib/rule/Label.hpp"
 
 #include <cstdint>
 #include <map>
@@ -19,10 +19,10 @@ namespace state {
 struct SharedData;
 }
 
-namespace alpha::engine {
+namespace alpha::factors {
 struct FeatureTable;
 struct FeatureCol;
-} // namespace alpha::engine
+} // namespace alpha::factors
 
 namespace factor::expr {
 struct Node;
@@ -68,17 +68,17 @@ struct Scope {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Scope, pool, level, hold, lob, years, leaves, ops)
 
-Src src_of(const alpha::engine::FeatureCol &c);
+Src src_of(const alpha::factors::FeatureCol &c);
 
 struct Opened {
   std::vector<uint8_t> leaves; // [LeafId]
   std::vector<uint8_t> ops;    // [OpId]
   bool lob_open = true, has_lob = false;
 
-  static Opened of(const alpha::engine::FeatureTable &ft, const Scope &sc, bool has_lob); // 作用域在该层开放的 (本层退化的算子不开放)
-  bool has(const alpha::engine::FeatureTable &ft, const factor::expr::Node &n) const;
-  bool all_open(const alpha::engine::FeatureTable &ft, const factor::expr::Expr &e) const;
-  std::string closed_err(const alpha::engine::FeatureTable &ft, const factor::expr::Expr &e) const;
+  static Opened of(const alpha::factors::FeatureTable &ft, const Scope &sc, bool has_lob); // 作用域在该层开放的 (本层退化的算子不开放)
+  bool has(const alpha::factors::FeatureTable &ft, const factor::expr::Node &n) const;
+  bool all_open(const alpha::factors::FeatureTable &ft, const factor::expr::Expr &e) const;
+  std::string closed_err(const alpha::factors::FeatureTable &ft, const factor::expr::Expr &e) const;
 };
 
 struct Choice {
@@ -105,7 +105,7 @@ bool pool_movable(int at);
 void move_pool(state::SharedData &data, int from, int to);
 std::string pool_cn(const std::string &pool);
 std::vector<Choice> levels();
-std::shared_ptr<const alpha::engine::FeatureTable> table(const state::SharedData &data, int level); // 该层的特征表
+std::shared_ptr<const alpha::factors::FeatureTable> table(const state::SharedData &data, int level); // 该层的特征表
 std::vector<Choice> holds(const state::SharedData &data, int level);
 std::string hold_desc(rule::HoldId hold, int level);
 void fit(const state::SharedData &data, Scope &sc); // 池 / 层 / 持有期不在目录里的取首个 (该层无可搜持有期则持有期不动)

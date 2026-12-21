@@ -1,8 +1,8 @@
 #pragma once
 
-#include "base/thread/Progress.hpp"
 #include "features/app/analysis/Analysis.hpp"
 #include "features/schema/Integrity.hpp"
+#include "lib/base/thread/Progress.hpp"
 
 #include <array>
 #include <atomic>

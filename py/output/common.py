@@ -36,7 +36,7 @@ BUCKET, PREFIX = "stk", "stk-output"
 GROUPS = {
     "config": True,
     "data/orders": False,  # L2 逐笔 (~1.6T)
-    "data/fundamental": True,  # 基本面 + bar1m (~43G)
+    "data/fund": True,  # 基本面 + bar1m (~43G)
     "data/quote": True,
     "data/foreign": True,  # 外盘唯一的历史
     "data/doc": True,

@@ -1,9 +1,9 @@
 #include "agent/app/session/Remote.hpp"
-#include "agent/app/Config.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Config.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/session/Prompt.hpp"
 
-#include "disk/Json.hpp"
+#include "lib/disk/Json.hpp"
 #include "nlohmann/json.hpp"
 
 #include <boost/asio/error.hpp>
@@ -99,7 +99,7 @@ json tools_list() {
   return {{"tools", std::move(ts)}};
 }
 
-// instructions = 入口 entry/agent_mcp.md 原文 (每次现读: 改了即生效)
+// instructions = 入口 remote/agent_mcp.md 原文 (每次现读: 改了即生效)
 json initialize(const json &p) {
   const std::string want = p.is_object() && p.contains("protocolVersion") && p["protocolVersion"].is_string() ? p["protocolVersion"].get<std::string>() : std::string();
   json caps = json::object();
@@ -107,7 +107,7 @@ json initialize(const json &p) {
   return {{"protocolVersion", std::ranges::contains(kProtocols, std::string_view(want)) ? want : std::string(kProtocols[0])},
           {"capabilities", std::move(caps)},
           {"serverInfo", {{"name", "stk-agent"}, {"version", "1"}}},
-          {"instructions", load_text("session/entry/agent_mcp.md")}};
+          {"instructions", load_text("session/remote/agent_mcp.md")}};
 }
 
 // 本机的 Origin (scheme://host[:port]): 127.0.0.1 / localhost / [::1]

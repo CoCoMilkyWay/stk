@@ -8,8 +8,8 @@
 
 #include "alpha/app/FactorsService.hpp"
 #include "alpha/gui/FactorView.hpp"
-#include "factor/search/Config.hpp"
-#include "kit/table/Sheet.hpp" // SheetSort
+#include "lib/factor/search/Config.hpp"
+#include "lib/kit/table/Sheet.hpp" // SheetSort
 
 #include <cstdint>
 #include <optional>

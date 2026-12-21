@@ -1,8 +1,8 @@
 #include "live/gui/TabClient.hpp"
 
-#include "base/thread/Detach.hpp"
-#include "kit/table/Columns.hpp"
-#include "kit/widget/Kit.hpp"
+#include "lib/base/thread/Detach.hpp"
+#include "lib/kit/table/Columns.hpp"
+#include "lib/kit/widget/Kit.hpp"
 #include "live/broker/Base.hpp"
 
 #include "imgui.h"
@@ -143,7 +143,7 @@ bool icontains(std::string_view hay, std::string_view ndl) {
 
 } // namespace
 
-// 两条脱离线程 (base/thread/Detach.hpp): 画面拉取 (mu / cv) ⇄ 鼠键透传 (in_mu / in_cv)
+// 两条脱离线程 (lib/base/thread/Detach.hpp): 画面拉取 (mu / cv) ⇄ 鼠键透传 (in_mu / in_cv)
 struct TabClientState::Impl : base::Detached {
   std::unique_ptr<Mirror> mirror;
 

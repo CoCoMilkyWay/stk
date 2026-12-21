@@ -1,7 +1,7 @@
 #include "data/api/Tushare.hpp"
-#include "base/net/Http.hpp"
-#include "base/net/NetLog.hpp"
-#include "base/thread/Exec.hpp"
+#include "lib/base/net/Http.hpp"
+#include "lib/base/net/NetLog.hpp"
+#include "lib/base/thread/Exec.hpp"
 #include "nlohmann/json.hpp"
 
 #include <arrow/array/builder_binary.h>

@@ -1,6 +1,6 @@
 #include "agent/app/lab/Lab.hpp"
 
-#include "alpha/engine/Load.hpp"
+#include "alpha/factors/Load.hpp"
 
 #include <algorithm>
 
@@ -12,7 +12,7 @@ namespace agent::app {
 Lab::Lab()
     : Async([](LabReq &r, const Pipe &pipe) -> Commit {
         pipe.face.begin(base::Phase::Loading, 0);
-        alpha::engine::FactorFlow flow(pipe.cancel, pipe.face, r.batch ? alpha::engine::Prio::Batch : alpha::engine::Prio::Interactive);
+        alpha::factors::FactorFlow flow(pipe.cancel, pipe.face, r.batch ? alpha::factors::Prio::Batch : alpha::factors::Prio::Interactive);
         static const ViewEnv kNoEnv;
         Bay bay{r.env ? *r.env : kNoEnv, flow, pipe};
         Commit done = r.task(bay);

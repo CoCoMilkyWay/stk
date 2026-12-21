@@ -7,7 +7,7 @@
 //   续算点 (snap): 当日先归档 (早于次日 roll 归档, 结果相同), 记录只有日环分位 —— sketch 不入快照.
 #pragma once
 
-#include "math/distribution/Kll.hpp"
+#include "lib/math/distribution/Kll.hpp"
 
 #include <cassert>
 #include <cmath>

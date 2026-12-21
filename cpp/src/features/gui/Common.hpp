@@ -2,10 +2,10 @@
 // 对仗 features/app/analysis/Analysis.hpp: 状态面 (Published) / 值账目 (Integrity) / autofit 记账的展示都只有这一份
 #pragma once
 
-#include "base/thread/Progress.hpp"
 #include "features/app/analysis/Analysis.hpp"
 #include "features/schema/Integrity.hpp"
 #include "features/schema/Levels.hpp" // ColRef
+#include "lib/base/thread/Progress.hpp"
 
 #include <array>
 #include <cstddef>
@@ -22,7 +22,7 @@ namespace features::gui {
 // ---- 作用域条 (Table / NodeTime 页顶): 池 × 档 = 库, 层 = 视图; Features 自持, 不与 Alpha 同步; 池下拉可拖动调池表序 ----
 void render_scope(state::SharedData &data);
 
-// ---- 状态面 (阶段名/颜色走 shell/gui/Tasks.hpp text_phase) ----
+// ---- 状态面 (阶段名/颜色走 shell/gui/window/Tasks.hpp text_phase) ----
 // 一行: 重算 | 停止 | 阶段 (unit done/total); 输入齐 (can_compute) 且不忙才可重算, 忙时才可停止.
 // 返回值: 1 = 重算, -1 = 停止, 0 = 无 (三个流式分析页同一行, 页面自己的主语接在其后)
 int render_stream_control(const base::Progress &st, bool can_compute, const char *unit);

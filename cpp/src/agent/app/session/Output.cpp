@@ -1,11 +1,11 @@
 #include "agent/app/session/Output.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/rig/Feed.hpp"
 #include "agent/app/session/Prompt.hpp"
-#include "agent/app/tools/All.hpp"
 #include "agent/app/tools/ask_human/AskHuman.hpp"
+#include "agent/app/tools/registry/Registry.hpp"
 
-#include "disk/Disk.hpp"
+#include "lib/disk/Disk.hpp"
 
 #include <cassert>
 #include <cstdio>

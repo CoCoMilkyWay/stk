@@ -1,9 +1,6 @@
 #include "features/gui/TabCompute.hpp"
-#include "base/os/Affinity.hpp"
-#include "base/text/Format.hpp"
 #include "data/fund/Spec.hpp"
-#include "disk/Disk.hpp" // 因子列: output/alpha/weights/<池>/ 下的权重文件
-#include "features/app/ComputeService.hpp"
+#include "features/app/compute/ComputeService.hpp"
 #include "features/compute/Layout.hpp" // compute::Layout
 #include "features/compute/Stages.hpp" // kRingMemMargin
 #include "features/gui/BoardView.hpp"
@@ -11,16 +8,19 @@
 #include "features/gui/PoolTip.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
-#include "kit/Task.hpp"
-#include "kit/chart/Chart.hpp" // kThinFont
-#include "kit/table/Columns.hpp"
-#include "kit/widget/Reorder.hpp"
-#include "state/PoolOrder.hpp"
-#include "state/SharedData.hpp"
+#include "lib/base/os/Affinity.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/disk/Disk.hpp"       // 因子列: output/alpha/weights/<池>/ 下的权重文件
+#include "lib/kit/chart/Chart.hpp" // kThinFont
+#include "lib/kit/table/Columns.hpp"
+#include "lib/kit/task/Task.hpp"
+#include "lib/kit/widget/Reorder.hpp"
+#include "lib/state/PoolOrder.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow
-#include "kit/widget/Kit.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 #include <algorithm>
 #include <cassert>

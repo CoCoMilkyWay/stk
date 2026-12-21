@@ -1,5 +1,5 @@
 #include "alpha/app/PortfolioState.hpp"
-#include "rule/Label.hpp" // hold_name
+#include "lib/rule/Label.hpp" // hold_name
 
 #include <algorithm>
 #include <cassert>
@@ -9,19 +9,19 @@
 
 namespace alpha::app {
 
-std::vector<std::string> entry_pools(const std::vector<engine::PortfolioEntry> &es) {
+std::vector<std::string> entry_pools(const std::vector<portfolio::PortfolioEntry> &es) {
   std::vector<std::string> seen;
-  for (const engine::PortfolioEntry &e : es)
+  for (const portfolio::PortfolioEntry &e : es)
     if (std::find(seen.begin(), seen.end(), e.pool) == seen.end())
       seen.push_back(e.pool);
   return seen;
 }
 
-std::string entry_name(const engine::PortfolioEntry &e, const std::string &name_cn) { return name_cn.empty() ? std::filesystem::path(e.file).stem().string() : name_cn; }
+std::string entry_name(const portfolio::PortfolioEntry &e, const std::string &name_cn) { return name_cn.empty() ? std::filesystem::path(e.file).stem().string() : name_cn; }
 
-std::string entry_label(const engine::PortfolioEntry &e, const std::string &name_cn) { return entry_name(e, name_cn) + " (" + hold_name(e.hold) + ")"; }
+std::string entry_label(const portfolio::PortfolioEntry &e, const std::string &name_cn) { return entry_name(e, name_cn) + " (" + hold_name(e.hold) + ")"; }
 
-const engine::PortfolioItem *item_of(const PortfolioState &ui, size_t i) {
+const portfolio::PortfolioItem *item_of(const PortfolioState &ui, size_t i) {
   return ui.items.size() == ui.entries.size() && ui.items[i].e.key() == ui.entries[i].key() ? &ui.items[i] : nullptr;
 }
 
@@ -31,7 +31,7 @@ int find_portfolio(const PortfolioState &ui, const std::string &name) {
 }
 
 void load_cur(PortfolioState &ui) {
-  ui.entries = ui.name.empty() ? std::vector<engine::PortfolioEntry>{} : engine::load_portfolio(ui.name);
+  ui.entries = ui.name.empty() ? std::vector<portfolio::PortfolioEntry>{} : portfolio::load_portfolio(ui.name);
   ui.items.clear();
   ++ui.items_gen;
   ui.sel = -1;
@@ -40,8 +40,8 @@ void load_cur(PortfolioState &ui) {
 }
 void relist_portfolios(PortfolioState &ui, const std::string &want) {
   ui.list.clear();
-  for (const std::string &n : engine::list_portfolios()) {
-    const std::vector<engine::PortfolioEntry> es = engine::load_portfolio(n);
+  for (const std::string &n : portfolio::list_portfolios()) {
+    const std::vector<portfolio::PortfolioEntry> es = portfolio::load_portfolio(n);
     ui.list.push_back({.name = n, .pools = entry_pools(es), .n = es.size()});
   }
   ++ui.list_gen;

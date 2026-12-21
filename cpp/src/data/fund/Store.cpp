@@ -1,8 +1,8 @@
 #include "data/fund/Store.hpp"
 
-#include "base/file/Parquet.hpp"
-#include "base/os/Sys.hpp"
-#include "disk/Disk.hpp"
+#include "lib/base/file/Parquet.hpp"
+#include "lib/base/os/Sys.hpp"
+#include "lib/disk/Disk.hpp"
 
 #include <arrow/chunked_array.h>
 #include <arrow/type.h>
@@ -77,7 +77,7 @@ Now now() {
 }
 
 Catalog::Catalog() {
-  assert(disk::exists(disk::Fundamental) && "output/data/fundamental 缺失");
+  assert(disk::exists(disk::Fund) && "output/data/fund 缺失");
   const auto add = [&](disk::Node n, const disk::Key &k, Ymd at) {
     const fs::path p = disk::path(n, k);
     by_name_[k.name].push_back({at, n, k, p, fs::file_size(p), fs::last_write_time(p)});

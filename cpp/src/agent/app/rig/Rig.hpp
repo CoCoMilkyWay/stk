@@ -90,7 +90,7 @@ struct Outcome {
 struct Seat;
 
 // 工具的结构化结果 = 结论 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用);
-//   要存档的另给 static ResPtr load(Call, json) (实现表按 tools/All.hpp ResOf 探到): 只读存档 (读不回即抛, 在存档的 disk::load 里调) ⇄ bind 接上台面
+//   要存档的另给 static ResPtr load(Call, json) (实现表按 tools/registry/Registry.hpp ResOf 探到): 只读存档 (读不回即抛, 在存档的 disk::load 里调) ⇄ bind 接上台面
 //   一个调用交回的整段 = "## [#<步>] 调用一行 [— 结局]" + 空行 + pg 的原文;
 //   上下文折叠后 = "[已折叠] [#<步>] 调用一行 [— gist]" + 逐行 "- key" [+ 空行 + 原文 (keep)]
 struct Res : Outcome {
@@ -228,7 +228,7 @@ using HumanSig = SyncSig;
 AGENT_TOOLS(AGENT_TOOL_DECL)
 #undef AGENT_TOOL_DECL
 
-// 工具实现表 (AGENT_TOOLS 唯一展开, 定义在 tools/All.cpp: 那里见得到全部工具的结果类型): 开拍 open_tool (四形一律包成 (Call, Seat) → Prep) ⇄
+// 工具实现表 (AGENT_TOOLS 唯一展开, 定义在 tools/registry/Registry.cpp: 那里见得到全部工具的结果类型): 开拍 open_tool (四形一律包成 (Call, Seat) → Prep) ⇄
 //   存档复原 restore_tool (按结果类型探 R::load; 不存结果的工具 = nullptr)
 Prep open_tool(const Call &c, Seat &s);
 using RestoreFn = ResPtr (*)(const Call &, const nlohmann::ordered_json &);

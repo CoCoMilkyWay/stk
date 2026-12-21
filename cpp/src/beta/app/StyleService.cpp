@@ -1,10 +1,10 @@
 #include "beta/app/StyleService.hpp"
 
-#include "base/Date.hpp"
 #include "features/store/Lib.hpp"
-#include "math/Median.hpp"
-#include "math/Rank.hpp"
-#include "rule/Annual.hpp"
+#include "lib/base/time/Date.hpp"
+#include "lib/math/order/Rank.hpp"
+#include "lib/math/stat/Median.hpp"
+#include "lib/rule/Annual.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -23,7 +23,7 @@ constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
 // 账 b 的线 w: 日净收益 (= 毛 − 税佣, 与行情篮子的可成交线同口径) / 日增仓量 (首个有仓日 first) 在区间 [d0, d1) 内:
 // 各满一年的滚动窗的年化 / 夏普 → 平均 / 中位 + 累计中位夏普; 整段回撤 / 换手.
-// 窗 = 日收益前缀 Daily 之差 (rule/Annual.hpp; 夏普全仓同一口径); 年化在对数空间平均 / 取中位再换回简单收益; 一年前的边界随收尾日单调右移
+// 窗 = 日收益前缀 Daily 之差 (lib/rule/Annual.hpp; 夏普全仓同一口径); 年化在对数空间平均 / 取中位再换回简单收益; 一年前的边界随收尾日单调右移
 void fill(StyleLine &l, std::span<const base::Ymd> dates, const features::pool::Perf &b, int w, const rule::Fee &fee, size_t d0, size_t d1) {
   const size_t D = dates.size(), first = b.first, f = std::max(first, d0 + 1);
   const float *buy = b.flow[rule::kFlowBuy].at(w);

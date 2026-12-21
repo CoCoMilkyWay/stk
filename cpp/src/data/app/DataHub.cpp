@@ -1,7 +1,7 @@
 #include "data/app/DataHub.hpp"
 #include "data/app/EncodeService.hpp"
 #include "data/app/SyncService.hpp"
-#include "state/SharedData.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

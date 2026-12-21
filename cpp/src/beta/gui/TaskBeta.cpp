@@ -6,8 +6,8 @@
 #include "beta/app/StyleService.hpp"
 #include "beta/gui/TabStyle.hpp"
 #include "features/gui/TabCompute.hpp"
-#include "kit/Task.hpp"
-#include "state/SharedData.hpp"
+#include "lib/kit/task/Task.hpp"
+#include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
 

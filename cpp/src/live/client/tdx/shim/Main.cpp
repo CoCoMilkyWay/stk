@@ -12,10 +12,10 @@
 #include "live/client/tdx/shim/Tool.hpp"
 
 #include "live/broker/Base.hpp"
-#include "live/client/tdx/Heap.hpp"
-#include "live/client/tdx/Req.hpp"
-#include "live/client/tdx/Shim.hpp"
-#include "live/client/tdx/Win.hpp"
+#include "live/client/tdx/driver/Heap.hpp"
+#include "live/client/tdx/driver/Req.hpp"
+#include "live/client/tdx/driver/Shim.hpp"
+#include "live/client/tdx/driver/Win.hpp"
 
 #include <cstdio>
 #include <string>

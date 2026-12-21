@@ -3,7 +3,7 @@
 
 namespace tools::gui {
 
-// System 页: 静态硬件信息 + 动态负载曲线. 只负责画, 探测与采样在 base/SysMon (与左下 IconBar 同一份);
+// System 页: 静态硬件信息 + 动态负载曲线. 只负责画, 探测与采样在 lib/base/os/SysMon (与左下 IconBar 同一份);
 // 页不显示时不采样 (一次系统调用都没有)
 struct TabSystemState {
   struct Panel; // 曲线历史 (TabSystem.cpp)

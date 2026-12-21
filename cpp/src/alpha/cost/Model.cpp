@@ -1,10 +1,10 @@
 #include "alpha/cost/Model.hpp"
-#include "base/thread/Epoch.hpp"
-#include "disk/Json.hpp"
 #include "features/schema/TimeIndex.hpp" // L_sec_to_clock
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
-#include "math/Stat.hpp"
+#include "lib/base/thread/Epoch.hpp"
+#include "lib/disk/Json.hpp"
+#include "lib/math/stat/Stat.hpp"
 
 #include <algorithm>
 #include <array>
@@ -239,7 +239,7 @@ nlohmann::ordered_json shape() {
 
 } // namespace
 
-// cost.json 清单 (两向一份, disk/Json.hpp; 全精度)
+// cost.json 清单 (两向一份, lib/disk/Json.hpp; 全精度)
 template <class Ar>
 void io(Ar &ar, Model &m) {
   flat(ar, "lo", m.lo);

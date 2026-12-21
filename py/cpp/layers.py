@@ -1,9 +1,10 @@
-"""cpp/ 分层检查: 模块之间只许往下 include; 只有界面 (kit / <体系>/gui) 碰 imgui; 只有服务与界面读进程态 (state/SharedData.hpp);
-目录内无环: 任一目录下的各子目录 (连同本目录直属文件 ".") 互相 include 成有向无环图, 树才能自上而下排成层
+"""cpp/ 分层检查: 模块之间只许往下 include; 只有界面 (lib/kit / <体系>/gui) 碰 imgui; 只有服务与界面读进程态 (lib/state/SharedData.hpp);
+目录内无环: 任一目录下的各子目录 (连同本目录直属文件 ".") 互相 include 成有向无环图, 树才能自上而下排成层;
+目录纯一: 一个目录要么只放子目录, 要么只放文件 (件组不算子目录; src/ 根只放入口 Main.cpp)
 
-模块 = src/ 下的首段目录, 其下 app / gui 另成模块 (<体系>/app / <体系>/gui); 序 = ORDER, 前者在下
-目录内的边 = 两文件的最近公共目录下各自所在的子目录; src/ 这一层归 ORDER 管, 不另查
-  件组 x/ (一件多文件: 头 X.hpp 或页 TabX.hpp 在上一级, 件在 x/) 与其头同属一件, 并进 "."; 生成物 (*Generated.hpp) 不在树里, 不计
+模块 = src/ 下的首段目录 (lib/ 下取两段: lib/<共用件>), 其下 app / gui 另成模块 (<体系>/app / <体系>/gui); 序 = ORDER, 前者在下
+目录内的边 = 两文件的最近公共目录下各自所在的子目录; src/ 与 lib/ 这两层归 ORDER 管, 不另查
+  件组 x/ (一件多文件: 头 X.hpp 或页 TabX.hpp 在上一级, 件在 x/) 与其头同属一件, 并进 "."; 生成物 (*Generated.*) 不在树里, 不计
 违例逐条打印, 有违例即非零退出
 """
 
@@ -15,17 +16,17 @@ SRC = Path(__file__).resolve().parents[2] / "cpp" / "src"
 
 # 分层序 (下 → 上): 底座 → 引擎 (体系依赖序) → 服务 (进程态在底) → 界面 (外壳在顶)
 ORDER = [
-    "base",
-    "math",
-    "rule",
-    "factor",
-    "disk",
+    "lib/base",
+    "lib/math",
+    "lib/rule",
+    "lib/factor",
+    "lib/disk",
     "data",
     "features",
     "live",
     "market",
     "alpha",
-    "state",
+    "lib/state",
     "shell/app",
     "data/app",
     "features/app",
@@ -34,7 +35,7 @@ ORDER = [
     "live/app",
     "alpha/app",
     "agent/app",
-    "kit",
+    "lib/kit",
     "settings/gui",
     "data/gui",
     "features/gui",
@@ -53,12 +54,12 @@ IMGUI = re.compile(r'^\s*#\s*include\s+[<"](imgui|implot)', re.M)
 
 def module(rel: str) -> str | None:
     parts = rel.split("/")
-    key = "/".join(parts[:2]) if len(parts) > 2 and parts[1] in ("app", "gui") else parts[0]
+    key = "/".join(parts[:2]) if len(parts) > 2 and parts[1] in ("app", "gui") or parts[0] == "lib" else parts[0]
     return key if key in RANK else None
 
 
 def ui(m: str) -> bool:
-    return m == "kit" or m.endswith("/gui")
+    return m == "lib/kit" or m.endswith("/gui")
 
 
 def camel(snake: str) -> str:
@@ -97,8 +98,19 @@ def cycles(edges: dict[str, dict[tuple[str, str], str]]) -> list[str]:
     return bad
 
 
-def main() -> int:
+# 目录纯一: 直属文件与 (件组以外的) 子目录不得同处
+def mixed() -> list[str]:
     bad = []
+    for d in sorted(p for p in SRC.rglob("*") if p.is_dir()):
+        files = sorted(f.name for f in d.iterdir() if f.is_file() and not f.name.startswith("."))
+        dirs = sorted(c.name for c in d.iterdir() if c.is_dir() and unit(d, c.name) != ".")
+        if files and dirs:
+            bad.append(f"{d.relative_to(SRC).as_posix()}/: 文件与子目录同处 (文件 {' '.join(files)}; 子目录 {' '.join(dirs)})")
+    return bad
+
+
+def main() -> int:
+    bad = mixed()
     edges: dict[str, dict[tuple[str, str], str]] = {}
     for path in sorted(SRC.rglob("*")):
         if path.suffix not in (".hpp", ".cpp", ".cuh", ".cu") or "win32" in path.parts:
@@ -115,7 +127,7 @@ def main() -> int:
             n = 0
             while n < min(len(pa), len(pb)) and pa[n] == pb[n]:
                 n += 1
-            if n and (SRC / inc).exists():
+            if n > (pa[0] == "lib") and (SRC / inc).exists():
                 d = SRC.joinpath(*pa[:n])
                 ca = unit(d, pa[n]) if n < len(pa) else "."
                 cb = unit(d, pb[n]) if n < len(pb) else "."
@@ -124,7 +136,7 @@ def main() -> int:
             it = module(inc)
             if it is None or it == me:
                 continue
-            if inc == "state/SharedData.hpp" and RANK[me] < RANK["state"]:
+            if inc == "lib/state/SharedData.hpp" and RANK[me] < RANK["lib/state"]:
                 bad.append(f"{rel}: 引擎读进程态 {inc}")
             elif RANK[it] > RANK[me]:
                 bad.append(f"{rel}: {me} → {it} ({inc})")

@@ -1,6 +1,6 @@
 #include "agent/app/session/Mine.hpp"
-#include "agent/app/Config.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Config.hpp"
+#include "agent/app/core/Text.hpp"
 #include "agent/app/session/Prompt.hpp"
 
 #include <cassert>

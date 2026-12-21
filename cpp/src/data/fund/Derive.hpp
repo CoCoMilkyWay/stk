@@ -1,7 +1,7 @@
 // 基本面的派生口径 (日频面板 features/fund/Panel ⇄ 资产元数据 data/asset/Info 同一式): 申万一级行业表 + 行业进入判据 · 股息 TTM
 #pragma once
 
-#include "base/Date.hpp"
+#include "lib/base/time/Date.hpp"
 
 #include <cstddef>
 #include <cstdint>

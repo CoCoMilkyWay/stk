@@ -1,7 +1,7 @@
 #include "data/fund/Axis.hpp"
 
-#include "base/thread/Epoch.hpp"
-#include "disk/Json.hpp"
+#include "lib/base/thread/Epoch.hpp"
+#include "lib/disk/Json.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -12,7 +12,7 @@
 namespace data::fund {
 namespace {
 
-// 注册表件 output/data/fundamental/asset_axis.json: 版本 + 码数 + 全量累积 hash + 码表 (下标 = 全局 id; 读写同一份清单)
+// 注册表件 output/data/fund/asset_axis.json: 版本 + 码数 + 全量累积 hash + 码表 (下标 = 全局 id; 读写同一份清单)
 struct AxisDoc {
   int version = 0;
   std::size_t count = 0;

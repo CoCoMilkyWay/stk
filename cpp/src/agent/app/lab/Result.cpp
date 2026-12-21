@@ -1,9 +1,9 @@
 #include "agent/app/lab/Result.hpp"
-#include "agent/app/Text.hpp"
+#include "agent/app/core/Text.hpp"
 
-#include "factor/expr/Expr.hpp" // negated
-#include "factor/stat/Book.hpp"
-#include "factor/stat/Roll.hpp" // kTargetName
+#include "lib/factor/expr/Expr.hpp" // negated
+#include "lib/factor/stat/Book.hpp"
+#include "lib/factor/stat/Roll.hpp" // kTargetName
 
 #include <algorithm>
 #include <cctype>

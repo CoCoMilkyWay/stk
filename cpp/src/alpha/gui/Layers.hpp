@@ -2,12 +2,12 @@
 
 // 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合 / 空图占位):
 //   一个持有期的分层 / LS 日收益 (Table.hpp kNavExcess 线序) → derive_layers (前缀对数和 + 夏普 / 年换手) → roll_layers (按窗口折年)
-//   → plot_layers (1×3 子图共 y 轴: 左 时序 + 可拖光标, 中 光标日截面柱, 右 光标日窗口内日收益分布); 各图细框, 刻度在图外小一号 (kit/chart/Chart.hpp ThinPlot)
+//   → plot_layers (1×3 子图共 y 轴: 左 时序 + 可拖光标, 中 光标日截面柱, 右 光标日窗口内日收益分布); 各图细框, 刻度在图外小一号 (lib/kit/chart/Chart.hpp ThinPlot)
 
-#include "alpha/engine/Table.hpp"
-#include "base/Date.hpp"
+#include "alpha/factors/Table.hpp"
 #include "imgui.h"
 #include "implot.h"
+#include "lib/base/time/Date.hpp"
 
 #include <initializer_list>
 #include <vector>
@@ -15,8 +15,8 @@
 namespace alpha::gui::layers {
 
 // 线表: 簇 i 与 LS 线 i 同号 (簇 0 = 20 组, 簇 1 + j = 第 j 级尾部两端)
-inline constexpr int kLayerLines = alpha::engine::kNavLayers;
-inline constexpr int kLsLines = alpha::engine::kNavLs;
+inline constexpr int kLayerLines = alpha::factors::kNavLayers;
+inline constexpr int kLsLines = alpha::factors::kNavLs;
 
 inline constexpr ImVec4 kColBottom(0.00f, 0.20f, 0.70f, 1.f), kColTop(0.85f, 0.15f, 0.10f, 1.f), kColLS(1.f, 1.f, 1.f, 1.f);
 inline constexpr double kCursorPad = 0.02; // 时序图默认 x 视野右侧留白 (占全段): 默认末日光标不贴边
@@ -47,8 +47,8 @@ inline constexpr int kBoxQn = 7;
 struct LayerBox {
   int n = 0;
   float q[kBoxQn] = {};
-  float lo = 0.f, hi = 0.f;                           // 窗内最低 / 最高
-  float mean = 0.f, sd = 0.f, skew = 0.f, kurt = 0.f; // 总体矩; kurt = 超额峰度
+  float lo = 0.f, hi = 0.f;                 // 窗内最低 / 最高
+  float mean = 0.f, skew = 0.f, kurt = 0.f; // 总体矩; kurt = 超额峰度
 };
 
 struct LayerDerived {

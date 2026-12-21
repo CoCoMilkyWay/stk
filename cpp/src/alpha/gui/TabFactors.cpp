@@ -1,11 +1,11 @@
 // TabFactors — 内部件见 factors/Common.hpp
 #include "alpha/gui/TabFactors.hpp"
 
-#include "alpha/engine/Portfolio.hpp"
 #include "alpha/gui/PortfolioBoxes.hpp"
 #include "alpha/gui/factors/Common.hpp"
-#include "factor/eval/GpuRun.hpp"
-#include "kit/widget/Kit.hpp"
+#include "alpha/portfolio/Portfolio.hpp"
+#include "lib/factor/eval/GpuRun.hpp"
+#include "lib/kit/widget/Kit.hpp"
 
 namespace alpha::gui {
 
@@ -351,7 +351,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     }
     // 点了组合条目 → 表里只选该权重 (本池本层才有) 并滚到它
     if (const int pick = alpha::gui::render_portfolio_boxes(pui, row, ctx.pool, ctx.lv, cur_hold, best.r, best.n, ctx.fee, ctx.amount); pick >= 0) {
-      const engine::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];
+      const portfolio::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];
       const auto r = std::ranges::find_if(rows, [&](const FactorRow &x) { return e.pool == ctx.pool && e.lv == ctx.lv && x.file == e.file && x.expr == e.expr; });
       if (r != rows.end()) {
         v.anchor = r->key;
@@ -672,7 +672,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     const auto is_picked = [&](const std::string &key) { return contains(v.picked, key); };
     // 当前组合里本池本层的权重: 父行看文件, 其余看 (文件, 具体串)
     const auto in_folio = [&](const FactorRow &r, RowKind kind) {
-      return std::ranges::any_of(pui.entries, [&](const engine::PortfolioEntry &e) {
+      return std::ranges::any_of(pui.entries, [&](const portfolio::PortfolioEntry &e) {
         return e.pool == ctx.pool && e.lv == ctx.lv && e.file == r.file && (kind == RowKind::Parent || e.expr == r.expr);
       });
     };
