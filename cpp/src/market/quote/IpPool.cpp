@@ -42,9 +42,9 @@ std::string base64(std::string_view s) {
 
 IpPool::IpPool() : auth_("Basic " + base64(std::string(data::api::kdl::kUser) + ":" + data::api::kdl::kPass)) {
   seq_ = 1;
-  if (!disk::exists(disk::QuoteIpPool))
+  IpFile f;
+  if (!disk::load_json(disk::QuoteIpPool, f)) // 无件 / 读不回 (已删): 起手直连
     return;
-  const IpFile f = disk::read_json<IpFile>(disk::QuoteIpPool);
   addr_ = f.ip, got_ = f.got, expire_ = f.expire, sent_ = f.sent, ok_ = f.ok, date_ = f.date, used_ = f.used, bad_ = f.bad, left_ = f.left, daily_ = f.daily;
   mode_ = addr_.empty() ? Mode::Direct : Mode::Ip;
   if (const std::time_t now = std::time(nullptr); mode_ == Mode::Ip && !live(now)) // 盘上的 IP 已到期: 起手直连

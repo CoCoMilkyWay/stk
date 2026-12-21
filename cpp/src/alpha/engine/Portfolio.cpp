@@ -44,15 +44,24 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PortfolioDoc, factors)
 
 } // namespace
 
+// 读不回 (坏 JSON / 层名不认识 / hold 不是持有期 token / 缓冲本 m · n 越界) → 已删, 空组合
 std::vector<PortfolioEntry> load_portfolio(const std::string &name) {
   std::vector<PortfolioEntry> es;
-  for (const EntryDoc &d : disk::read_json<PortfolioDoc>(disk::PortfolioFile, portfolio_key(name)).factors) {
-    PortfolioEntry e{.pool = d.pool, .lv = factor_level_of(d.level), .file = d.file, .expr = d.expr, .m = d.m, .n = d.n};
-    [[maybe_unused]] const bool hold_ok = hold_parse(d.hold, e.hold);
-    assert(hold_ok && "组合文件: hold 须是持有期 token (5m / close / t1o / t1 …)");
-    assert(e.m >= 0 && e.m < factor::stat::kBufRowN && e.n >= 0 && e.n < factor::stat::kBufs && "组合文件: 缓冲本 m / n 越界");
-    es.push_back(std::move(e));
-  }
+  PortfolioDoc doc;
+  const bool ok = disk::load_json(disk::PortfolioFile, portfolio_key(name), doc, [&](const PortfolioDoc &x) {
+    for (const EntryDoc &d : x.factors) {
+      const auto lv = std::ranges::find_if(kFactorLevels, [&](const FactorLevel &l) { return d.level == l.name; });
+      if (lv == kFactorLevels.end())
+        return false;
+      PortfolioEntry e{.pool = d.pool, .lv = lv->id, .file = d.file, .expr = d.expr, .m = d.m, .n = d.n};
+      if (!hold_parse(d.hold, e.hold) || e.m < 0 || e.m >= factor::stat::kBufRowN || e.n < 0 || e.n >= factor::stat::kBufs)
+        return false;
+      es.push_back(std::move(e));
+    }
+    return true;
+  });
+  if (!ok)
+    es.clear();
   return es;
 }
 

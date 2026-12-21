@@ -230,13 +230,14 @@ struct Spec {
   Weight weight() const { return static_cast<Weight>(v[kDimWeight]); }
   auto operator<=>(const Spec &) const = default;
 };
-Spec canon(Spec s);                // 划分维全部类 → 0, 全市场的端 / 只数 → 0 (同一池同一份)
-Spec unweighted(Spec s);           // 权重归 0: 成员身份 (只差权重的池成员相同)
-Spec all_a(Weight w);              // 全A: 全市场 × 日 × w, 各切片维全
-bool on(const Spec &s, int d);     // 维 d 对 s 起作用 (集合维 0 / 全市场的端与只数不起作用)
-int slot(const Spec &s, int d);    // 维 d 的取值槽
-std::string code(const Spec &s);   // 池名 (库目录名)
-Spec parse(std::string_view code); // 不是规范池名 → assert
+Spec canon(Spec s);                         // 划分维全部类 → 0, 全市场的端 / 只数 → 0 (同一池同一份)
+Spec unweighted(Spec s);                    // 权重归 0: 成员身份 (只差权重的池成员相同)
+Spec all_a(Weight w);                       // 全A: 全市场 × 日 × w, 各切片维全
+bool on(const Spec &s, int d);              // 维 d 对 s 起作用 (集合维 0 / 全市场的端与只数不起作用)
+int slot(const Spec &s, int d);             // 维 d 的取值槽
+std::string code(const Spec &s);            // 池名 (库目录名)
+bool parse(std::string_view code, Spec &s); // 不是规范池名 (段数 / 取值 / 拼法) → false, s 不动
+Spec parse(std::string_view code);          // 不是规范池名 → assert
 
 // 中文名的段 (自端起, 维序); on = 该段起作用 (不起作用的段灰显)
 struct Part {

@@ -4,7 +4,7 @@
 //     标量 valid_pct / rank_pct / eval_ms + 逐持有期 [n_hold] 各段: holds (HoldStat 定序数组: 档 + 调仓时刻 + 4 计数 + detail::fields 序浮点 + group) / turn (整组多空本 TurnFlow 字段) /
 //     buf (各本 持仓率行 × 缓冲率档 × (收益和 + TurnFlow 字段 + 日均持仓只数)) / ic_pdf ({lo, hi, y}) / tod ([点…], 无样本 null) / years ([年, 窗数, rIC, 中位窗 mono, 年换手] …) /
 //     roll ([窗数, 中位窗 mono]) + alpha_pdf.
-//   改了清单 (列序 / 列集) 或口径即升 kStatSemver: run.stat_ver 对不上 → 整份 stat 作废 (load_eval, 唯一的容错); 其余读向只断言.
+//   改了清单 (列序 / 列集) 或口径即升 kStatSemver: run.stat_ver 对不上 → 整份 stat 作废 (load_eval); 其余读向不合即抛 (disk::need), 由权重件的 disk::load 删件.
 #pragma once
 
 #include "alpha/engine/Table.hpp" // TurnStat / BufStat / MiniPdf / YearStat / EvalStat
@@ -13,7 +13,6 @@
 #include "factor/stat/Fold.hpp"
 
 #include <array>
-#include <cassert>
 #include <string>
 #include <vector>
 
@@ -34,8 +33,7 @@ void io(Ar &ar, factor::stat::HoldStat &h) {
   std::string tok = Ar::kLoad ? std::string() : std::string(hold_token(h.hold));
   ar(nullptr, tok);
   if constexpr (Ar::kLoad) {
-    [[maybe_unused]] const bool ok = hold_parse(tok, h.hold);
-    assert(ok && "持有期 token 不认识");
+    disk::need(hold_parse(tok, h.hold), "权重 stat: 持有期 token 不认识");
   }
   for (int *p : {&h.row, &h.n, &h.n_rac, &h.n_all, &h.n_trig})
     ar(nullptr, *p);
@@ -74,7 +72,7 @@ void io(Ar &ar, MiniPdf &p) {
 template <class Ar>
 void io(Ar &ar, MiniTod &t) {
   ar.arr(nullptr, t.n, [&](int i) {
-    assert(i < kMiniTodPts && "日内 rIC 小图点数超上限");
+    disk::need(i < kMiniTodPts, "权重 stat: 日内 rIC 小图点数超上限");
     ar(nullptr, t.y[i]);
   });
 }
@@ -112,7 +110,7 @@ void io(Ar &ar, EvalStat &s) {
   ar("rank_pct", s.rank_pct);
   ar("eval_ms", s.eval_ms);
   ar.arr("holds", s.n_hold, [&](int k) {
-    assert(k < rule::kHoldCount);
+    disk::need(k < rule::kHoldCount, "权重 stat: 持有期数超上限");
     ar.row(nullptr, [&] { io(ar, s.hold[k]); });
   });
   const auto each = [&](const char *key, auto &&fn) { disk::fixed(ar, key, static_cast<size_t>(s.n_hold), fn); };

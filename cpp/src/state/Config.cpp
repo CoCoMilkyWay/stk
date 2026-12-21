@@ -94,31 +94,31 @@ bool Config::auto_sync() {
 
 // 与规范形状不符 (多余字段 / 换成了默认值) → 按规范形状重写
 bool Config::load() {
-  return disk::load_cfg(disk::SettingsFile, [&](const std::string &text) {
-    const json j = json::parse(text);
-    const Config d{}; // 默认值
-    Config c = *this; // 读完再提交
+  return disk::load(disk::SettingsFile, {}, [&](const std::string &text) {
+           const json j = json::parse(text);
+           const Config d{}; // 默认值
+           Config c = *this; // 读完再提交
 
-    c.start_date = base::parse_ymd(field(j, "start_date", base::dash(d.start_date), [](const std::string &s) { return base::parse_ymd(s) != 0; }));
-    c.archive_dir = field(j, "archive_dir", d.archive_dir);
-    c.csv_market_data = field(j, "csv_market_data", d.csv_market_data);
-    c.csv_market_trade = field(j, "csv_market_trade", d.csv_market_trade);
-    c.csv_market_order = field(j, "csv_market_order", d.csv_market_order);
-    for (std::size_t l = 0; l < data::fundamental::kLanes; ++l)
-      c.sync[l] = field(j, sync_key(l).c_str(), d.sync[l]);
-    const auto fee = [](double v) { return rule::kFeeRange.has(v); };
-    c.fee.commission = field(j, "commission", d.fee.commission, fee);                               // 万 1 = 0.0001
-    c.fee.stamp = field(j, "stamp", d.fee.stamp, fee);                                              // 万 5 = 0.0005
-    c.fee.transfer = field(j, "transfer", d.fee.transfer, fee);                                     // 0.001% = 0.00001
-    c.cost.top = field(j, "cost_top", d.cost.top, [](double v) { return rule::kTopRange.has(v); }); // 1% = 0.01
-    c.cost.amount = d.cost.amount;
-    amount_of_wan(field(j, "cost_amt", amount_wan(d.cost.amount)), c.cost.amount); // 不在 LABEL_AMTS 里 → 留默认
+           c.start_date = base::parse_ymd(field(j, "start_date", base::dash(d.start_date), [](const std::string &s) { return base::parse_ymd(s) != 0; }));
+           c.archive_dir = field(j, "archive_dir", d.archive_dir);
+           c.csv_market_data = field(j, "csv_market_data", d.csv_market_data);
+           c.csv_market_trade = field(j, "csv_market_trade", d.csv_market_trade);
+           c.csv_market_order = field(j, "csv_market_order", d.csv_market_order);
+           for (std::size_t l = 0; l < data::fundamental::kLanes; ++l)
+             c.sync[l] = field(j, sync_key(l).c_str(), d.sync[l]);
+           const auto fee = [](double v) { return rule::kFeeRange.has(v); };
+           c.fee.commission = field(j, "commission", d.fee.commission, fee);                               // 万 1 = 0.0001
+           c.fee.stamp = field(j, "stamp", d.fee.stamp, fee);                                              // 万 5 = 0.0005
+           c.fee.transfer = field(j, "transfer", d.fee.transfer, fee);                                     // 0.001% = 0.00001
+           c.cost.top = field(j, "cost_top", d.cost.top, [](double v) { return rule::kTopRange.has(v); }); // 1% = 0.01
+           c.cost.amount = d.cost.amount;
+           amount_of_wan(field(j, "cost_amt", amount_wan(d.cost.amount)), c.cost.amount); // 不在 LABEL_AMTS 里 → 留默认
 
-    *this = std::move(c);
-    if (const json canon = to_json(*this); canon != j)
-      disk::write(disk::SettingsFile, {}, canon.dump(2));
-    return true;
-  });
+           *this = std::move(c);
+           if (const json canon = to_json(*this); canon != j)
+             disk::write(disk::SettingsFile, {}, canon.dump(2));
+           return true;
+         }) == disk::Got::Ok;
 }
 
 void Config::save() {

@@ -80,7 +80,7 @@ struct adl_serializer<E> {
     const std::string id = j.template get<std::string>();
     const std::optional<E> v = agent::app::find_id<E>(id);
     if (!v)
-      throw std::out_of_range("表里没有这个 id: " + id); // 抛而不断言: 本机配置件读不回即删件重来 (disk::load_cfg)
+      throw std::out_of_range("表里没有这个 id: " + id); // 抛而不断言: 件读不回即删件重来 (disk::load)
     e = *v;
   }
 };

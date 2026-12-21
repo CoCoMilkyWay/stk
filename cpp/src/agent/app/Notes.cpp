@@ -1,7 +1,7 @@
 // Notes — 见头文件
 #include "agent/app/Notes.hpp"
 #include "agent/app/Text.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -56,16 +56,18 @@ void Notes::load(bool test) {
   for (const NoteKind k : kVals<NoteKind>) {
     std::vector<Note> &v = notes_[k];
     v.clear();
-    if (!disk::exists(disk::AgentNoteFile, note_key(test, k)))
-      continue;
-    std::istringstream f(disk::read(disk::AgentNoteFile, note_key(test, k)));
-    for (std::string line; std::getline(f, line);) {
-      if (line.empty())
-        continue;
-      Note &x = v.emplace_back(json::parse(line).get<Note>());
-      x.kind = k, x.hay = hay_in(x.fields);
-      assert(x.fields.contains("title"));
-    }
+    if (disk::load(disk::AgentNoteFile, note_key(test, k), [&](const std::string &text) { // 读不回 (坏行 / 缺标题 / 栏不是字串) → 已删, 该类无记录
+          std::istringstream f(text);
+          for (std::string line; std::getline(f, line);) {
+            if (line.empty())
+              continue;
+            Note &x = v.emplace_back(json::parse(line).get<Note>());
+            disk::need(x.fields.is_object() && x.fields.contains("title"), "全局记录: 缺标题");
+            x.kind = k, x.hay = hay_in(x.fields);
+          }
+          return true;
+        }) != disk::Got::Ok)
+      v.clear();
   }
 }
 

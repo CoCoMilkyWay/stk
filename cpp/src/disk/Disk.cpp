@@ -346,23 +346,29 @@ void remove(Node n, const Key &k) {
   fs::remove_all(grave);
 }
 
-bool load_cfg(Node n, const std::function<bool(const std::string &)> &apply) {
-  Node up = n;
-  while (up != Config && up != Root)
-    up = def(up).parent;
-  DISK_ASSERT(def(n).kind == Kind::File && up == Config, "disk::load_cfg: 节点不是 config/ 下的文件", where(n, {}));
-  if (!exists(n))
-    return false;
+Got load(Node n, const Key &k, const std::function<bool(const std::string &)> &apply) {
+  DISK_ASSERT(def(n).kind == Kind::File, "disk::load: 节点不是文件", where(n, k));
+  if (!exists(n, k))
+    return Got::None;
   std::string why = "形状或值域不合";
   try {
-    if (apply(read(n)))
-      return true;
+    if (apply(read(n, k)))
+      return Got::Ok;
   } catch (const std::exception &e) {
     why = e.what();
   }
-  std::fprintf(stderr, "[disk] %s 读不回 (%s), 已删, 用默认值\n", path(n).string().c_str(), why.c_str());
+  std::fprintf(stderr, "[disk] %s 读不回 (%s), 已删%s\n", path(n, k).string().c_str(), why.c_str(), seeded(n) ? ", 落默认新件" : "");
   std::fflush(stderr);
-  remove(n);
+  remove(n, k);
+  return Got::Bad;
+}
+
+bool seeded(Node n) {
+  if (def(n).core)
+    return true;
+  for (Node up = n; up != Root; up = def(up).parent)
+    if (up == Config)
+      return true;
   return false;
 }
 

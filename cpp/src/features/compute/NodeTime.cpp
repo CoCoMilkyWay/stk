@@ -13,6 +13,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(NodeTime, ts, cs)
 
 void write_node_time(LibId lib, const NodeTime &o) { disk::write_json(disk::RunLibNodeTime, store::lib_key(lib), o); }
 
-NodeTime read_node_time(LibId lib) { return disk::read_json<NodeTime>(disk::RunLibNodeTime, store::lib_key(lib)); }
+bool read_node_time(LibId lib, NodeTime &o) { return disk::load_json(disk::RunLibNodeTime, store::lib_key(lib), o); }
 
 } // namespace features::compute

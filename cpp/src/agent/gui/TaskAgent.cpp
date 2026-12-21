@@ -72,7 +72,7 @@ void poll_sniff(TaskAgentState &s) {
 }
 
 // ---- 选项落盘 (output/config/agent/ui.json) ----
-// 无文件 = 默认值; 有文件即按字段清单读回 (形状或值域不合 → 删件用默认值, 见 disk::load_cfg)
+// 无文件 = 默认值; 有文件即按字段清单读回 (形状或值域不合 → 删件用默认值, 见 disk::load_json)
 void load_ui(TaskAgentState &s) {
   if (disk::load_json(disk::AgentUiFile, s.opt, [](const Opt &o) { return o.proxy_port > 0 && o.proxy_port < 65536 && o.sc.years >= 1 && o.budget.steps >= 0 && o.budget.minutes >= 0; }))
     s.opt_saved = s.opt;

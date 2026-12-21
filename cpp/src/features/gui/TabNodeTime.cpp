@@ -52,9 +52,10 @@ void load_node_time(NodeTimeFile &nt, LibId lib) {
   const std::filesystem::file_time_type mtime = std::filesystem::last_write_time(path);
   if (same && nt.ok && mtime == nt.mtime)
     return;
-  nt.t = compute::read_node_time(lib);
+  compute::NodeTime t;
+  nt.ok = compute::read_node_time(lib, t);
+  nt.t = std::move(t);
   nt.mtime = mtime;
-  nt.ok = true;
 }
 
 // 一行 = 一个节点文件 (file 非空) 或一段非节点用时 (file 空, 显示 name); items = 节点 / 截面列 (名, 周期)

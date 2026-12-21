@@ -108,17 +108,23 @@ std::string Mine::opening() const {
   return setup.test ? test_msg(setup.ask, setup.remark) : first_msg(desk, notes_brief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
 }
 
-void Mine::load(const state::SharedData &data, const disk::Key &key) {
+bool Mine::load(const state::SharedData &data, const disk::Key &key) {
   log.flush();
-  Archive a = session_of(key).get<Archive>();
+  Archive a;
+  std::vector<Step> tl;
+  if (disk::load(disk::AgentChatSession, key, [&](const std::string &text) {
+        a = json::parse(text).get<Archive>();
+        a.timeline.get_to(tl);
+        return !tl.empty(); // 开会话即发首条
+      }) != disk::Got::Ok)
+    return false;
   setup = std::move(a.setup);
   leg = std::move(a.leg);
   leg.gpu = leg.gpu && catalog::gpu();
   log.open(key, std::move(a.log_head));
   system = std::make_shared<const std::string>(log.system());
   attach(data);
-  a.timeline.get_to(timeline);
-  assert(!timeline.empty() && "开会话即发首条");
+  timeline = std::move(tl);
   Seat s = seat_of();
   restore(a.timeline, s);
   memo = std::move(a.memo);
@@ -131,6 +137,7 @@ void Mine::load(const state::SharedData &data, const disk::Key &key) {
     halt("上次在等你答问题时退出了");
   else
     cut(step(), "上次没停稳就退出了, 末步作废重来");
+  return true;
 }
 
 void Mine::resume(const state::SharedData &data, Leg l) {

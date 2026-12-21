@@ -95,7 +95,7 @@ std::string code(const Spec &s) {
   return c;
 }
 
-Spec parse(std::string_view c) {
+bool parse(std::string_view c, Spec &out) {
   std::vector<std::string_view> seg;
   for (size_t i = 0;;) {
     const size_t j = c.find('.', i);
@@ -104,31 +104,47 @@ Spec parse(std::string_view c) {
       break;
     i = j + 1;
   }
-  assert(seg.size() == kDims && "池名: 段数须是维数");
+  if (seg.size() != kDims) // 段数须是维数
+    return false;
   Spec s;
   for (int d = 0; d < kDims; ++d) {
     const std::span<const DimValue> vs = kDimDefs[d].values;
-    const auto find = [&](std::string_view x) {
+    const auto find = [&](std::string_view x) { // 段在该维取值表里的下标; 不在 → −1
       const auto it = std::ranges::find_if(vs, [&](const DimValue &v) { return x == v.code; });
-      assert(it != vs.end() && "池名: 段不在该维取值表里");
-      return static_cast<int>(it - vs.begin());
+      return it == vs.end() ? -1 : static_cast<int>(it - vs.begin());
     };
     if (!is_set(d)) {
-      if (seg[d] != "-")
-        s.v[d] = static_cast<uint8_t>(find(seg[d]));
+      if (seg[d] == "-")
+        continue;
+      const int k = find(seg[d]);
+      if (k < 0)
+        return false;
+      s.v[d] = static_cast<uint8_t>(k);
       continue;
     }
     if (seg[d] == "all")
       continue;
     for (size_t i = 0;;) {
       const size_t j = seg[d].find('+', i);
-      s.v[d] |= static_cast<uint8_t>(1u << find(seg[d].substr(i, j - i)));
+      const int k = find(seg[d].substr(i, j - i));
+      if (k < 0)
+        return false;
+      s.v[d] |= static_cast<uint8_t>(1u << k);
       if (j == std::string_view::npos)
         break;
       i = j + 1;
     }
   }
-  assert(code(s) == c && canon(s) == s && "池名: 不是规范拼法");
+  if (code(s) != c || canon(s) != s) // 不是规范拼法
+    return false;
+  out = s;
+  return true;
+}
+
+Spec parse(std::string_view c) {
+  Spec s;
+  [[maybe_unused]] const bool ok = parse(c, s);
+  assert(ok && "池名: 不是规范池名 (段数 / 取值 / 拼法)");
   return s;
 }
 
@@ -210,16 +226,23 @@ std::vector<Spec> default_pools() {
   return pinned(std::move(v));
 }
 
+// 读不回 (坏 JSON / 非规范池名 / 池重复) → 已删, 落默认池表
 std::vector<Spec> load_pools() {
-  if (!disk::exists(disk::PoolsFile))
-    return default_pools();
+  PoolsDoc d;
+  for (const Spec &s : default_pools())
+    d.pools.push_back(code(s));
   std::vector<Spec> v;
-  std::set<Spec> seen;
-  for (const std::string &c : disk::read_json<PoolsDoc>(disk::PoolsFile).pools) {
-    const Spec s = parse(c);
-    assert(seen.insert(s).second && "池表文件: 池重复");
-    v.push_back(s);
-  }
+  if (!disk::load_json(disk::PoolsFile, d, [&](const PoolsDoc &x) {
+        std::set<Spec> seen;
+        for (const std::string &c : x.pools) {
+          Spec s;
+          if (!parse(c, s) || !seen.insert(s).second)
+            return false;
+          v.push_back(s);
+        }
+        return true;
+      }))
+    return default_pools();
   return pinned(std::move(v));
 }
 

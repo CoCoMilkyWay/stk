@@ -650,14 +650,11 @@ constexpr std::string_view kJsonOnly =
 
 const std::string &key(Backend b) {
   static const Per<Backend, std::string> keys = [] {
-    using Keys = std::map<std::string, std::string>; // output/config/agent/keys.json = {后端 id: 密钥}; 无件即按占位生成一份
-    if (!disk::exists(disk::AgentKeyFile)) {
-      Keys f;
-      for (const BackendDef &d : kBackends)
-        f[d.id] = d.fake;
-      disk::write_json(disk::AgentKeyFile, {}, f);
-    }
-    const Keys f = disk::read_json<Keys>(disk::AgentKeyFile);
+    using Keys = std::map<std::string, std::string>; // output/config/agent/keys.json = {后端 id: 密钥}; 无件 / 读不回即按占位生成一份
+    Keys f;
+    for (const BackendDef &d : kBackends)
+      f[d.id] = d.fake;
+    disk::load_json(disk::AgentKeyFile, f);
     Per<Backend, std::string> k;
     for (const Backend x : kVals<Backend>)
       if (const auto it = f.find(def(x).id); it != f.end() && it->second != def(x).fake)

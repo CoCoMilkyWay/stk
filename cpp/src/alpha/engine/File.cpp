@@ -69,19 +69,6 @@ ojson read_json(const FactorDir &dir, std::string_view file) {
 
 void write_json(const FactorDir &dir, std::string_view file, const ojson &j) { disk::write(dir.file, dir.of(file), dump(j) + "\n"); }
 
-// 本池权重文件: 对得上基 (对象 ∧ tmpl = 基模板规范串 ∧ type = 基收益口径) 才用; 对不上 = 孤儿, 强删. 无 / 删了 → 空对象
-json weight_json(const FactorDir &dir, std::string_view file, const std::string &tmpl, factor::stat::Ret ret) {
-  const disk::Key k = dir.of(file);
-  if (!disk::exists(dir.weight, k))
-    return json::object();
-  json w = json::parse(disk::read(dir.weight, k), nullptr, /*allow_exceptions=*/false);
-  factor::stat::Ret r = factor::stat::Ret::Excess;
-  if (w.is_object() && w.contains("tmpl") && w["tmpl"].is_string() && w["tmpl"].get<std::string>() == tmpl && json_ret(w, r) && r == ret)
-    return w;
-  disk::remove(dir.weight, k);
-  return json::object();
-}
-
 // 基 file 在各池的权重全部作废 (模板 / 收益口径换了, 或基删了)
 void drop_weights(const FactorDir &dir, std::string_view file) {
   for (const disk::Key &k : dir.weights_of(file))
@@ -196,37 +183,45 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
   f.tmpl = t.canon; // 表里显示规范串, 便于看根
   if (!factor::expr::root_frame(t, ft.seg, f.frame, f.error))
     return f;
-  // 本池权重 (对不上基的已强删): 本层标签档逐档 (档序) 取头; 带 expr 的档核是模板的实例, 再取 stat
-  const json wj = weight_json(dir, file, t.canon, f.ret);
-  const auto run = wj.find("run");
-  const auto hs = wj.find("holds");
-  for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
-    SearchMark mk{.hold = ft.y.holds.k[i]};
-    const auto x = hs->find(std::string(hold_token(mk.hold)));
-    if (x == hs->end())
-      continue;
-    disk::json_to(*x, mk);
-    FactorHold &h = f.holds.emplace_back(FactorHold{.mark = mk});
-    const auto e = x->find("expr");
-    if (e == x->end() || !e->is_string())
-      continue;
-    h.expr = e->get<std::string>();
-    const std::string at = "holds." + std::string(hold_token(mk.hold));
-    factor::expr::Expr w;
-    if (!factor::expr::parse(h.expr, fl, ft.seg, w, h.error)) {
-      h.error = at + ": " + h.error;
-      continue;
-    }
-    if (!factor::expr::instance_of(ft.reparse_at(t.canon, mk.hold), w)) {
-      h.error = at + " 不是模板的实例 (结构 / 固定参数须同模板, 自由参数须落值; 自由 h 落为该档)";
-      continue;
-    }
-    h.expr = w.canon;
-    // stat / peak 是派生数据: 作用域版本不符 → 忽略 (不算 BROKEN, 下次 Run 覆盖)
-    for (const auto &[key, dst] : {std::pair{"stat", &h.stat}, std::pair{"peak", &h.peak}})
-      if (EvalStat st; run != wj.end() && x->contains(key) && load_eval(*run, x->at(key), ft.seg, st))
-        *dst = std::move(st);
-  }
+  // 本池权重: 对得上基 (对象 ∧ tmpl = 基模板规范串 ∧ type = 基收益口径) 才用; 对不上 (孤儿) / 读不回 → 已删, 无权重.
+  //   本层标签档逐档 (档序) 取头; 带 expr 的档核是模板的实例, 再取 stat
+  if (disk::load(dir.weight, dir.of(file), [&](const std::string &text) {
+        const json wj = json::parse(text);
+        factor::stat::Ret r = factor::stat::Ret::Excess;
+        if (const auto it = wj.find("tmpl"); !wj.is_object() || it == wj.end() || !it->is_string() || it->get<std::string>() != t.canon || !json_ret(wj, r) || r != f.ret)
+          return false;
+        const auto run = wj.find("run");
+        const auto hs = wj.find("holds");
+        for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
+          SearchMark mk{.hold = ft.y.holds.k[i]};
+          const auto x = hs->find(std::string(hold_token(mk.hold)));
+          if (x == hs->end())
+            continue;
+          disk::json_to(*x, mk);
+          FactorHold &h = f.holds.emplace_back(FactorHold{.mark = mk});
+          const auto e = x->find("expr");
+          if (e == x->end() || !e->is_string())
+            continue;
+          h.expr = e->get<std::string>();
+          const std::string at = "holds." + std::string(hold_token(mk.hold));
+          factor::expr::Expr w;
+          if (!factor::expr::parse(h.expr, fl, ft.seg, w, h.error)) {
+            h.error = at + ": " + h.error;
+            continue;
+          }
+          if (!factor::expr::instance_of(ft.reparse_at(t.canon, mk.hold), w)) {
+            h.error = at + " 不是模板的实例 (结构 / 固定参数须同模板, 自由参数须落值; 自由 h 落为该档)";
+            continue;
+          }
+          h.expr = w.canon;
+          // stat / peak 是派生数据: 作用域版本不符 → 忽略 (不算 BROKEN, 下次 Run 覆盖)
+          for (const auto &[key, dst] : {std::pair{"stat", &h.stat}, std::pair{"peak", &h.peak}})
+            if (EvalStat st; run != wj.end() && x->contains(key) && load_eval(*run, x->at(key), ft.seg, st))
+              *dst = std::move(st);
+        }
+        return true;
+      }) != disk::Got::Ok)
+    f.holds.clear();
   return f;
 }
 

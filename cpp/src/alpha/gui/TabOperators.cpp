@@ -722,16 +722,13 @@ bool load_row(const nlohmann::json &j, app::OperatorRow &dst) {
 
 bool load_operator_table_json(app::OperatorsService &service, TabOperatorsState &ui) {
   assert(service.phase.load() == base::Phase::Idle && "载入只在进页第一帧 (一轮都没跑过) 做");
-  if (!disk::exists(disk::RunOperators))
-    return false; // 没落过盘: 无文件可删, 调用方直接起算一轮
-  const std::string file = disk::read(disk::RunOperators);
-
+  // 无件 (没落过盘) / 读不回 (不完整 / 与当前 OpTable 不一致: 已删): 调用方直接起算一轮, 重算后落新的
   app::OperatorsRequest req;
   std::vector<app::OperatorRow> snap;
   int failed = 0;
-  const bool ok = [&] {
-    const nlohmann::json j = nlohmann::json::parse(file, nullptr, /*allow_exceptions=*/false);
-    if (j.is_discarded() || !j.is_object())
+  const disk::Got got = disk::load(disk::RunOperators, {}, [&](const std::string &file) {
+    const nlohmann::json j = nlohmann::json::parse(file);
+    if (!j.is_object())
       return false;
     if (!disk::json_str_is(j, "status", "done")) // cancelled / running 的半截快照不吃
       return false;
@@ -754,11 +751,9 @@ bool load_operator_table_json(app::OperatorsService &service, TabOperatorsState 
       if (!r.cpu_chk.ok() || (r.gpu_ms >= 0 && !r.gpu_chk.ok()))
         failed++;
     return true;
-  }();
-  if (!ok) {
-    disk::remove(disk::RunOperators); // 不完整 / 与当前 OpTable 不一致: 删掉, 调用方重算后落新的
+  });
+  if (got != disk::Got::Ok)
     return false;
-  }
   service.adopt_snapshot(req, std::move(snap), failed);
   ui.req.times = req.times, ui.req.A = req.A; // 页面参数跟上快照 (Run 默认按同一形状重跑)
   return true;

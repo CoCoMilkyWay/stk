@@ -552,8 +552,9 @@ std::vector<Task> repair(const Spec &s, const Round &r, const Sheet &t) {
 }
 
 Book::Book() {
-  for (const disk::Key &k : disk::list(disk::FundAuditSheet))
-    sheets_[k.name] = disk::read_json<Sheet>(disk::FundAuditSheet, k);
+  for (const disk::Key &k : disk::list(disk::FundAuditSheet)) // 读不回的已删: 该表当未核
+    if (Sheet s; disk::load_json(disk::FundAuditSheet, k, s))
+      sheets_[k.name] = std::move(s);
 }
 
 void Book::put(const Unit &u, Sheet part, const std::string &at) {

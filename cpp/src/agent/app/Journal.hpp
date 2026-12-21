@@ -71,13 +71,11 @@ private:
   std::unique_ptr<Writer> writer_;
 };
 
-nlohmann::ordered_json session_of(const disk::Key &key); // 存过的会话的整份存档
-
 struct Saved {
   disk::Key key; // 含时刻 stamp 与模式 test
   std::string dir;
   Summary brief;
 };
-std::vector<Saved> saved_sessions(const Scope &sc);
+std::vector<Saved> saved_sessions(const Scope &sc); // 有存档 ∧ 简报读得回的 (读不回的已删)
 
 } // namespace agent::app

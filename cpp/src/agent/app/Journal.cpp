@@ -31,8 +31,13 @@ void to_json(json &j, const Act &a) {
 void from_json(const json &j, Act &a) {
   a = Act{.call = {j.at("tool").get<Tool>(), j.at("args")}, .span = j.at("span").get<Span>(), .laps = j.at("laps").get<std::vector<Lap>>()};
   ToolOut &o = a.out;
-  if (const json &m = j.at("mode"); !m.is_null())
-    o.mode = mode_in(def(a.call.tool).box, m.get<std::string>());
+  if (const json &m = j.at("mode"); !m.is_null()) { // 工具里没有这个模式 (模式表改过) = 存档读不回
+    const std::string id = m.get<std::string>();
+    for (const Mode x : kVals<Mode>)
+      if (def(x).box() == def(a.call.tool).box && id == def(x).id)
+        o.mode = x;
+    disk::need(o.mode.has_value(), "会话存档: 工具里没有这个模式");
+  }
   j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("fx").get_to(o.fx);
   j.at("out").get_to(o.text), j.at("fold").get_to(o.fold);
 }
@@ -246,16 +251,12 @@ void Journal::save(json session, Summary brief, Steps timeline) {
 
 void Journal::flush() { writer_->drain(); }
 
-json session_of(const disk::Key &key) { return disk::read_json<json>(disk::AgentChatSession, key); }
-
 std::vector<Saved> saved_sessions(const Scope &sc) {
   std::vector<Saved> out;
   for (const bool test : {false, true})
-    for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) {
-      if (!disk::exists(disk::AgentChatSession, k) || !disk::exists(disk::AgentChatBrief, k))
-        continue;
-      out.push_back({.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = disk::read_json<Summary>(disk::AgentChatBrief, k)});
-    }
+    for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) // 简报读不回的已删: 该段不列
+      if (Summary b; disk::exists(disk::AgentChatSession, k) && disk::load_json(disk::AgentChatBrief, k, b))
+        out.push_back({.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = std::move(b)});
   std::sort(out.begin(), out.end(), [](const Saved &a, const Saved &b) { return a.key.stamp > b.key.stamp; });
   return out;
 }

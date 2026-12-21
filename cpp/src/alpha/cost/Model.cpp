@@ -283,16 +283,18 @@ void save(const Model &m) {
   disk::write_json(disk::CostModel, {}, j);
 }
 
+// 无件 / 读不回 (坏 JSON / 形状键对不上 / 清单不合: 已删) → 空
 std::optional<Model> load() {
-  if (!disk::exists(disk::CostModel))
-    return std::nullopt;
-  const nlohmann::json j = disk::read_json<nlohmann::json>(disk::CostModel);
-  for (const auto &[k, v] : shape().items())
-    if (!j.contains(k) || j.at(k).dump() != v.dump())
-      return std::nullopt;
   Model m;
-  disk::json_to(j, m);
-  return m;
+  const disk::Got g = disk::load(disk::CostModel, {}, [&](const std::string &text) {
+    const nlohmann::json j = nlohmann::json::parse(text);
+    for (const auto &[k, v] : shape().items())
+      if (!j.contains(k) || j.at(k).dump() != v.dump())
+        return false;
+    disk::json_to(j, m);
+    return true;
+  });
+  return g == disk::Got::Ok ? std::optional<Model>(std::move(m)) : std::nullopt;
 }
 
 namespace {
@@ -316,7 +318,7 @@ void refresh(Disk &d) {
     return;
   std::optional<Model> m = present ? load() : std::nullopt;
   d.cur = m ? std::make_shared<const Model>(std::move(*m)) : nullptr;
-  d.present = present, d.at = t, ++d.gen;
+  d.present = present && disk::exists(disk::CostModel), d.at = d.present ? t : std::filesystem::file_time_type{}, ++d.gen; // 读不回已删 = 无件
 }
 } // namespace
 

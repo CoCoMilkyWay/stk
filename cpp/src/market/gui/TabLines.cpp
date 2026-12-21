@@ -162,7 +162,7 @@ void LinesPick::save() const {
 }
 
 void LinesList::load() {
-  if (ListFile f; disk::load_json(file, f, [&](const ListFile &x) { return x.size() == 1 && x.contains(field); })) {
+  if (ListFile f{{field, v}}; disk::load_json(file, f, [&](const ListFile &x) { return x.size() == 1 && x.contains(field); })) {
     v = f.at(field);
     saved = std::move(f);
   }

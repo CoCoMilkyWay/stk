@@ -165,11 +165,13 @@ stk/
 │   │   │       ├── Config.hpp                          # 🧬 编译期常量: 采样点数 (可搜持有期 = 本层标签档, 不另设名单)
 │   │   │       └── Space.hpp                           # 🧬 参数空间: 可搜槽 → 单调坐标 + 区间 → 低差异采样
 │   │   ├── disk/                                       # 💽 落盘: output/ 的唯一布局 + 唯一路径入口
-│   │   │   ├── Disk.hpp                                # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑)
-│   │   │   ├── Json.hpp                                # 💽 程序记的 JSON 件 (全仓唯一): 一个类型一份成员清单, 读写同一份 (键序 = 清单序); 两种写法:
-│   │   │   │                                           #    结构体 = NLOHMANN 一行: 界面态 load_json ⇄ save_json (读不回删件用默认 / 同盘上不写) · 其余 read_json ⇄ write_json (池表 / 组合 / 密钥 / 认领 / 资产注册表 / 库清单 / IP 池 / 节点用时 / 会话存档) ⇄
-│   │   │   │                                           #    布局 = io(Ar &, T &) 两向 JsonOut ⇄ JsonIn (定序数组 / 日期串 / NaN ⇄ null; 浮点 4 位有效 sig4 ⇄ 全精度): 因子权重 stat (alpha/engine/StatJson.hpp) / 成本模型;
-│   │   │   │                                           #    快照件 (上次运行留下, 可半截) 的宽松取值 json_num / json_int / json_str_is: 算子表; 人手写须逐键容错的 (settings / 因子基) 不走这里
+│   │   │   ├── Disk.hpp                                # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑);
+│   │   │   │                                           #    程序记的件唯一读入口 load (Ok / None / Bad): 读不回 (坏 JSON / 缺键 / 类型 / 清单 / 校验不合) = 删件 + stderr 一行 + 当无件, 不终止;
+│   │   │   │                                           #    有默认值的件 seeded (config/ 下 ∨ 基石文件) 无件 / 读不回即落默认新件, 派生件只删由程序重算重建; 因子基 (人写逐键报 BROKEN) / 资产注册表 (坏了即全库地基坏, 断言停下) 不走它
+│   │   │   ├── Json.hpp                                # 💽 程序记的 JSON 件 (全仓唯一): 一个类型一份成员清单, 读写同一份 (键序 = 清单序); 读一律经 disk::load, 读不回的判据一律抛 (nlohmann 异常 ⇄ Unreadable / need); 两种写法:
+│   │   │   │                                           #    结构体 = NLOHMANN 一行: load_json (+ 校验 ok; seeded 件落默认) ⇄ save_json (同盘上不写) / write_json; read_json 只资产注册表 (须读得回) ⇄
+│   │   │   │                                           #    布局 = io(Ar &, T &) 两向 JsonOut ⇄ JsonIn (定序数组 / 日期串 / NaN ⇄ null; 浮点 4 位有效 sig4 ⇄ 全精度; 读向不合清单即抛): 因子权重 stat (alpha/engine/StatJson.hpp) / 成本模型;
+│   │   │   │                                           #    快照件 (上次运行留下, 可半截) 的宽松取值 json_num / json_int / json_str_is: 算子表; 人手写须逐键容错的 (settings / 因子基) 不走清单
 │   │   │   └── Tidy.hpp                                # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删
 │   │   ├── data/                                       # ① 数据: 外部源 api → 基本面 fundamental · L2 逐笔 orders (原始归档 archive) → 资产 asset (A 轴 / 元数据 / 事件 / 概念)
 │   │   │   ├── api/                                    # 📊 数据源 API: 纯传输, 不知 Spec / 资产轴; HTTP 一律经 base/Http, 客户端只写协议

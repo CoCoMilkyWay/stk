@@ -37,6 +37,6 @@ struct NodeTime {
 };
 
 void write_node_time(LibId lib, const NodeTime &o);
-NodeTime read_node_time(LibId lib);
+bool read_node_time(LibId lib, NodeTime &o); // 无件 / 读不回 (已删) → false, o 不动
 
 } // namespace features::compute

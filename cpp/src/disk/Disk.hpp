@@ -298,9 +298,15 @@ void extend(Node n, const Key &k, std::string_view bytes); // 追加字节 (原�
 void remove(Node n, const Key &k = {});                    // 文件 / 目录树; 不在则无事
 void rename(Node n, const Key &from, const Key &to);       // 同一节点的两个实例; from 须在, to 须不在
 std::filesystem::path ensure(Node n, const Key &k = {});   // 目录节点: 建出来并返回路径
-// 本机配置件 (config/ 下, 无件 = 默认值): 内容交给 apply 读回, apply 返回 false 或抛 (坏 JSON / 形状或值域不合) → 删件, 调用方照用默认值,
-//   下次保存重新生成. 不终止: 字段改名 / 换型后旧件读不回是常态, 不该让进程起不来. apply 须读完再提交, 不合时不留半份状态
-// 返回: 件在且读回成功
-bool load_cfg(Node n, const std::function<bool(const std::string &)> &apply);
+// 程序记的件的唯一读入口 (因子基 = 人写逐键报 BROKEN / 资产注册表 = 坏了即全库地基坏, 断言停下, 两者不走这里):
+//   件在 ∧ apply(全文) 读得回 → Ok; 无件 → None; 读不回 (apply 返回 false 或抛: 坏 JSON / 缺键 / 类型 / 布局清单 / 形状或值域不合) → 删件 + stderr 一行 → Bad.
+//   不终止: 字段改名 / 换型后旧件读不回是常态, 不该让进程起不来; 调用方把 Bad 当无件 (走无件分支). apply 须读完再提交, 不合时不留半份状态
+enum class Got : std::uint8_t { Ok,
+                                None,
+                                Bad };
+Got load(Node n, const Key &k, const std::function<bool(const std::string &)> &apply);
+// 有默认值的件 = config/ 下 (人定的输入) ∨ 基石文件 (不可再生的状态): 无件 / 读不回 → 落默认新件 (disk/Json.hpp load_json);
+//   其余是派生件: 读不回只删, 由程序照无件重算重建
+bool seeded(Node n);
 
 } // namespace disk

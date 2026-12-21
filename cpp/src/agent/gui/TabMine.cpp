@@ -108,7 +108,8 @@ void load_session(const state::SharedData &data, TaskAgentState &s, const agent:
     s.msg = "这段会话的作用域未就绪 (资产轴未扫描或标签库未建)";
     return;
   }
-  s.mine->load(data, x.key);
+  if (!s.mine->load(data, x.key))
+    s.msg = "这段会话的存档读不回, 已删";
 }
 
 // 载入菜单: 本作用域存过的会话, 新到旧; 一行 = 时刻 / 步数 / 停下原因 / 候选与入库 / 大脑, 悬浮看目录与要求

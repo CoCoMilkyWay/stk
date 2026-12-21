@@ -196,7 +196,7 @@ struct Model {
   std::optional<Impact> impact(const Day &d, const float (&c)[kRowN], std::size_t sec) const;
 };
 
-std::optional<Model> load(); // 无件 / 形状对不上 (暴露表 / 金额网格 / 分布格数 / 分位表 / 实测关系的字段改过, 或缺形状键) → 无
+std::optional<Model> load(); // 无件 / 读不回 (形状对不上: 暴露表 / 金额网格 / 分布格数 / 分位表 / 实测关系的字段改过, 或缺形状键; 坏 JSON / 清单不合; 已删) → 无
 void save(const Model &m);
 // 盘上当前的模型 (件的有无 / 写时刻变即重读; 训练落盘后下一次取即新); 无件 / 读不成 → 空
 std::shared_ptr<const Model> cur();

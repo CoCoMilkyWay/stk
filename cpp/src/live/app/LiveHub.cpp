@@ -812,8 +812,7 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
       saved.strat[s.name] = s.e;
     }
   }
-  if (disk::exists(disk::LiveAttribFile)) {
-    AttribFile a = disk::read_json<AttribFile>(disk::LiveAttribFile);
+  if (AttribFile a; disk::load_json(disk::LiveAttribFile, a)) {
     saved.pool = std::move(a.pools);
     saved.fac = std::move(a.facs);
     saved.due_on = a.due_on;
