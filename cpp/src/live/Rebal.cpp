@@ -1,6 +1,6 @@
 #include "live/Rebal.hpp"
 
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "live/Attrib.hpp" // free_of
 
 #include <algorithm>
@@ -655,38 +655,44 @@ std::vector<std::string> lists() {
 }
 
 std::vector<std::string> read_list(const std::string &name) {
-  std::string text = disk::read(disk::LiveListFile, {.name = name});
-  if (text.starts_with("\xEF\xBB\xBF"))
-    text.erase(0, 3);
-  const auto trim = [](std::string_view s) {
-    const size_t a = s.find_first_not_of(" \t\r");
-    return a == std::string_view::npos ? std::string_view{} : s.substr(a, s.find_last_not_of(" \t\r") - a + 1);
-  };
-  std::vector<std::string> rows;
-  size_t at = 0;
-  while (at < text.size()) {
-    size_t e = text.find('\n', at);
-    if (e == std::string::npos)
-      e = text.size();
-    const std::string_view line(text.data() + at, e - at);
-    at = e + 1;
-    if (trim(line).empty())
-      continue;
-    rows.emplace_back(trim(line.substr(0, line.find(','))));
-  }
-  if (!rows.empty()) {
-    std::string h = rows[0];
-    std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (h == "code")
-      rows.erase(rows.begin());
-  }
   std::vector<std::string> out;
-  std::unordered_set<std::string> seen;
-  for (const std::string &r : rows) {
-    need(r.size() == 6 && std::all_of(r.begin(), r.end(), [](unsigned char c) { return std::isdigit(c) != 0; }), "名单 %s 里有非 6 位代码: %s", name.c_str(), r.c_str());
-    if (seen.insert(r).second)
-      out.push_back(r);
-  }
+  const bool ok = disk::load(disk::LiveListFile, {.name = name}, [&](const std::string &file) {
+    std::string_view text = file;
+    if (text.starts_with("\xEF\xBB\xBF"))
+      text.remove_prefix(3);
+    const auto trim = [](std::string_view s) {
+      const size_t a = s.find_first_not_of(" \t\r");
+      return a == std::string_view::npos ? std::string_view{} : s.substr(a, s.find_last_not_of(" \t\r") - a + 1);
+    };
+    std::vector<std::string> rows;
+    size_t at = 0;
+    while (at < text.size()) {
+      size_t e = text.find('\n', at);
+      if (e == std::string_view::npos)
+        e = text.size();
+      const std::string_view line = text.substr(at, e - at);
+      at = e + 1;
+      if (trim(line).empty())
+        continue;
+      rows.emplace_back(trim(line.substr(0, line.find(','))));
+    }
+    if (!rows.empty()) {
+      std::string h = rows[0];
+      std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (h == "code")
+        rows.erase(rows.begin());
+    }
+    std::vector<std::string> v;
+    std::unordered_set<std::string> seen;
+    for (const std::string &r : rows) {
+      disk::need(r.size() == 6 && std::all_of(r.begin(), r.end(), [](unsigned char c) { return std::isdigit(c) != 0; }), "名单里有非 6 位代码");
+      if (seen.insert(r).second)
+        v.push_back(r);
+    }
+    out = std::move(v);
+    return true;
+  });
+  need(ok, "名单 %s 不在或读不回 (读不回的已删)", name.c_str());
   return out;
 }
 

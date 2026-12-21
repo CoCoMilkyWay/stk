@@ -5,6 +5,7 @@
 #include "base/Date.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -21,7 +22,8 @@ struct Pulled {
   std::vector<std::vector<std::string>> rows;
 };
 
-Pulled load_pulled(disk::Node file, const char *head);                // 没有文件 → 空; 各行列数同表头
+// 经 disk::load 读回: 首行 / 表头 / 各行列数合 ∧ take (逐格解析, 不合即抛) 跑完 → true; 无件 / 读不回 (按布局表处置) → false
+bool load_pulled(disk::Node file, const char *head, const std::function<void(const Pulled &)> &take);
 void save_pulled(disk::Node file, const char *head, const Pulled &s); // 格里有逗号 → Fail
 
 } // namespace live

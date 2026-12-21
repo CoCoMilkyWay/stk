@@ -56,17 +56,18 @@ void Notes::load(bool test) {
   for (const NoteKind k : kVals<NoteKind>) {
     std::vector<Note> &v = notes_[k];
     v.clear();
-    if (disk::load(disk::AgentNoteFile, note_key(test, k), [&](const std::string &text) { // 读不回 (坏行 / 缺标题 / 栏不是字串) → 已删, 该类无记录
+    if (!disk::load(disk::AgentNoteFile, note_key(test, k), [&](const std::string &text) { // 读不回 (坏行 / 缺标题 / 栏不是字串 / 编号不合) → 已删, 该类无记录
           std::istringstream f(text);
           for (std::string line; std::getline(f, line);) {
             if (line.empty())
               continue;
             Note &x = v.emplace_back(json::parse(line).get<Note>());
             disk::need(x.fields.is_object() && x.fields.contains("title"), "全局记录: 缺标题");
+            disk::need(x.id.size() > 1 && x.id[0] == def(k).prefix && std::all_of(x.id.begin() + 1, x.id.end(), [](char c) { return c >= '0' && c <= '9'; }), "全局记录: 编号不合");
             x.kind = k, x.hay = hay_in(x.fields);
           }
           return true;
-        }) != disk::Got::Ok)
+        }))
       v.clear();
   }
 }
@@ -104,8 +105,8 @@ const Note &Notes::add(const Call &c, std::string scope, std::string session, in
   x.fields.erase("ref");
   x.hay = hay_in(x.fields);
   assert(x.ref.empty() || find(k, x.ref));
-  disk::append(disk::AgentNoteFile, note_key(test_, k), json(x).dump());
   v.push_back(std::move(x));
+  rewrite(k); // 整份原子替换 (追加写被杀会留半行)
   return v.back();
 }
 

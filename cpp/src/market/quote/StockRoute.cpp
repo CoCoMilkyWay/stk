@@ -3,7 +3,7 @@
 #include "base/Exec.hpp"
 #include "base/Profiler.hpp"
 #include "data/fundamental/Axis.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "market/quote/PriceLib.hpp" // BasketHandoff
 #include "rule/Sec.hpp"
 
@@ -51,16 +51,15 @@ Layout layout(size_t n) { return {n, n * kSlots}; }
 // 格 (只 i, 槽 s) 的序号: 槽主序 (n 只一行) ⇒ 一轮快照只写此刻所在槽的那一行
 size_t cell_of(size_t n, uint32_t i, int s) { return static_cast<size_t>(s) * n + i; }
 
-// 一份盘上缓存的读 (blob 由调用方持有); 别的格式 → date() = 0
+// 一份盘上缓存的读 (blob 由调用方持有); 别的格式 / 长度与只数不符 → date() = 0
 class Cache {
 public:
   explicit Cache(std::string_view blob) : blob_(blob) {
     if (blob_.size() >= sizeof(FileRec))
       f_ = base::load<FileRec>(blob_, 0);
-    if (f_.magic != kMagic)
+    if (f_.magic != kMagic || blob_.size() != layout(f_.n).bytes())
       f_ = {};
     g_ = layout(f_.n);
-    assert((f_.magic != kMagic || blob_.size() == g_.bytes()) && "sina 缓存: 文件长度与只数不符");
   }
   base::Ymd date() const { return f_.date; }
   int sec() const { return f_.sec; }
@@ -690,24 +689,26 @@ void StockRoute::load() {
 }
 
 void archived_day(base::Ymd d, size_t N, std::vector<Candle> &price, std::vector<Bars> &bars) {
-  const std::string blob = disk::read(disk::QuoteDay, {.date = d});
-  const Cache c(blob);
-  assert(c.date() == d && "新浪归档: 头与文件名不符");
-  assert(c.on_axis() && "新浪归档: 条目与资产轴对不上");
   price.assign(N, Candle{});
   bars.resize(N);
   for (Bars &b : bars)
     b.clear();
-  for (uint32_t k = 0; k < std::min<size_t>(c.size(), N); ++k) {
-    const AssetRec r = c.asset(k);
-    if (r.volume < 0)
-      continue;
-    price[k] = {candle_of(r), d, r.ref};
-    Bars &b = bars[k];
-    for (int s = 0; s < kSlots; ++s)
-      if (const SlotRec x = c.slot(k, s); x.has)
-        b.has.set(static_cast<size_t>(s)), b.cell[static_cast<size_t>(s)] = x.bar;
-  }
+  disk::load(disk::QuoteDay, {.date = d}, [&](const std::string &blob) { // 读不回 (格式 / 头与文件名不符 / 与资产轴对不上) → 已删, 同全无
+    const Cache c(blob);
+    disk::need(c.date() == d, "新浪归档: 格式不认识 / 头与文件名不符");
+    disk::need(c.on_axis(), "新浪归档: 条目与资产轴对不上");
+    for (uint32_t k = 0; k < std::min<size_t>(c.size(), N); ++k) {
+      const AssetRec r = c.asset(k);
+      if (r.volume < 0)
+        continue;
+      price[k] = {candle_of(r), d, r.ref};
+      Bars &b = bars[k];
+      for (int s = 0; s < kSlots; ++s)
+        if (const SlotRec x = c.slot(k, s); x.has)
+          b.has.set(static_cast<size_t>(s)), b.cell[static_cast<size_t>(s)] = x.bar;
+    }
+    return true;
+  });
 }
 
 void drop_archived(base::Ymd upto) {

@@ -2,7 +2,7 @@
 
 #include "base/Parquet.hpp"
 #include "data/asset/Info.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "live/Pulled.hpp"
 #include "live/Trace.hpp"
 
@@ -47,23 +47,26 @@ void save(const Cache &c) {
 
 } // namespace
 
+// 读不回 (格式 / 市场列 / 数 / 代码重复) → 已删, 同无缓存
 Cache load() {
-  const Pulled s = load_pulled(disk::LiveTermsFile, kHead);
-  Cache c{s.pulled, {}};
-  for (const std::vector<std::string> &f : s.rows) {
-    Term t;
-    t.code = f[0];
-    t.name = f[1];
-    t.exch = rule::exch_named(f[2]);
-    assert(t.exch < rule::kExchCount && "两融条款缓存: 市场列");
-    if (!f[3].empty())
-      t.ratio = std::stod(f[3]);
-    t.financeable = f[4] == "1";
-    t.rate = std::stod(f[5]);
-    t.pledgeable = f[6] == "1";
-    [[maybe_unused]] const bool fresh = c.terms.add(f[0], std::move(t));
-    assert(fresh && "两融条款缓存: 代码重复");
-  }
+  Cache c;
+  load_pulled(disk::LiveTermsFile, kHead, [&](const Pulled &s) {
+    Cache x{s.pulled, {}};
+    for (const std::vector<std::string> &f : s.rows) {
+      Term t;
+      t.code = f[0];
+      t.name = f[1];
+      t.exch = rule::exch_named(f[2]);
+      disk::need(t.exch < rule::kExchCount, "两融条款缓存: 市场列");
+      if (!f[3].empty())
+        t.ratio = std::stod(f[3]);
+      t.financeable = f[4] == "1";
+      t.rate = std::stod(f[5]);
+      t.pledgeable = f[6] == "1";
+      disk::need(x.terms.add(f[0], std::move(t)), "两融条款缓存: 代码重复");
+    }
+    c = std::move(x);
+  });
   return c;
 }
 

@@ -230,7 +230,7 @@ private:
   std::vector<std::thread> snaps_, fillers_; // snaps_ 末一个 = 订阅批
 };
 
-// 归档日 d (须在) 在资产轴前 N 条上: price [全局 id] 日根 (末快照, ref = 昨收; 归档无该只 → 收 0) / bars [全局 id] 分钟根
+// 归档日 d 在资产轴前 N 条上: price [全局 id] 日根 (末快照, ref = 昨收; 归档无该只 → 收 0) / bars [全局 id] 分钟根; 不在 / 读不回 (已删) → 全无
 void archived_day(base::Ymd d, size_t N, std::vector<Candle> &price, std::vector<Bars> &bars);
 // 删 ≤ upto 的归档
 void drop_archived(base::Ymd upto);

@@ -726,7 +726,7 @@ bool load_operator_table_json(app::OperatorsService &service, TabOperatorsState 
   app::OperatorsRequest req;
   std::vector<app::OperatorRow> snap;
   int failed = 0;
-  const disk::Got got = disk::load(disk::RunOperators, {}, [&](const std::string &file) {
+  const bool got = disk::load(disk::RunOperators, {}, [&](const std::string &file) {
     const nlohmann::json j = nlohmann::json::parse(file);
     if (!j.is_object())
       return false;
@@ -752,7 +752,7 @@ bool load_operator_table_json(app::OperatorsService &service, TabOperatorsState 
         failed++;
     return true;
   });
-  if (got != disk::Got::Ok)
+  if (!got)
     return false;
   service.adopt_snapshot(req, std::move(snap), failed);
   ui.req.times = req.times, ui.req.A = req.A; // 页面参数跟上快照 (Run 默认按同一形状重跑)

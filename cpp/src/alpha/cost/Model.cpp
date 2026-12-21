@@ -286,7 +286,7 @@ void save(const Model &m) {
 // 无件 / 读不回 (坏 JSON / 形状键对不上 / 清单不合: 已删) → 空
 std::optional<Model> load() {
   Model m;
-  const disk::Got g = disk::load(disk::CostModel, {}, [&](const std::string &text) {
+  const bool ok = disk::load(disk::CostModel, {}, [&](const std::string &text) {
     const nlohmann::json j = nlohmann::json::parse(text);
     for (const auto &[k, v] : shape().items())
       if (!j.contains(k) || j.at(k).dump() != v.dump())
@@ -294,7 +294,7 @@ std::optional<Model> load() {
     disk::json_to(j, m);
     return true;
   });
-  return g == disk::Got::Ok ? std::optional<Model>(std::move(m)) : std::nullopt;
+  return ok ? std::optional<Model>(std::move(m)) : std::nullopt;
 }
 
 namespace {

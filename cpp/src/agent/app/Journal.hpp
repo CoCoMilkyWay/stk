@@ -6,7 +6,8 @@
 //   成文两层对仗: 给 agent 的 (系统提示 / 消息 / 上下文) 在 Prompt.hpp ⇄ 给人的 (日志头 · 每步 · 停下报告) 在这里
 //   存档 save: GUI 线程只拷一份时间线快照 (结构化结果随台面变, 先各取 Res::save 摘下), 序列化 / 成文 / 写盘在落盘线程;
 //     只留最新一份 (后到的顶掉还没写的), 读本会话存档前 flush, 析构前写完
-//   会话目录 output/agent/<模式>/sessions/<池>/<层>/<持有期>/chat/<时间>/ (disk::AgentChat, 各文件一个节点, 一律经 disk:: 读写):
+//   会话目录 output/agent/<模式>/sessions/<池>/<层>/<持有期>/chat/<时间>/ (disk::AgentChat, 各文件一个节点, 一律经 disk:: 读写;
+//     session.json / brief.json 是根件: 读不回 / 缺 system.md 即整个会话目录删):
 //     system.md     系统提示 (开会话时写一次)
 //     session.json  整份存档 (Mine 的设置 + 时间线; 调用的结构化结果只存 Res::save 给的, 载入时在当前台面上复原, 见 Rig::restore)
 //     brief.json    载入菜单的一行
@@ -58,8 +59,7 @@ public:
   const std::string &dir() const { return dir_; } // 会话目录 (会话的身份: 全局记录 / 外部 agent 的等待按它认)
   const std::string &head() const { return head_; }
 
-  std::string system() const;                 // 读 system.md
-  void system(const std::string &text) const; // 写 system.md (开会话时一次)
+  void system(const std::string &text) const; // 写 system.md (开会话时一次; 读在存档读回里, Mine::load)
   void report(const std::string &text) const;
   void save(nlohmann::ordered_json session, Summary brief, Steps timeline); // session 的 timeline 栏留空, 由快照填
   void flush();                                                             // 等落盘线程写完

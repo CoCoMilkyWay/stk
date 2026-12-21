@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 
 namespace data::fundamental {
@@ -28,29 +30,29 @@ void AssetAxis::load() {
   prefix_hash_.assign(1, kAxisChain0);
   dirty_ = false;
 
-  if (!disk::exists(disk::AssetAxisFile))
-    return; // 首次建库, 空轴
-
-  AxisDoc d = disk::read_json<AxisDoc>(disk::AssetAxisFile);
-  assert(d.version == kVersion && "AssetAxis: 注册表版本不认识");
-  assert(d.count == d.assets.size() && "AssetAxis: count 与 assets 长度不符 (注册表损坏)");
-
-  codes_.reserve(d.count);
-  index_.reserve(d.count * 2);
-  prefix_hash_.reserve(d.count + 1);
-
-  for (std::string &code_ex : d.assets) {
-    assert(!code_ex.empty() && "AssetAxis: 空资产码 (注册表损坏)");
-    const std::size_t idx = codes_.size();
-    index_.emplace(code_ex, idx);
-    assert(index_.size() == idx + 1 && "AssetAxis: 注册表内重复资产码 (损坏)");
-    prefix_hash_.push_back(axis_chain(prefix_hash_.back(), code_ex));
-    codes_.push_back(std::move(code_ex));
+  // 读不回 (坏 JSON / 版本 / 长度 / 空码 / 重码 / hash 不符) → disk Halt 停下; 无件 → 首次建库, 空轴
+  const bool got = disk::load(disk::AssetAxisFile, {}, [&](const std::string &text) {
+    AxisDoc d = nlohmann::ordered_json::parse(text).get<AxisDoc>();
+    disk::need(d.version == kVersion, "注册表版本不认识");
+    disk::need(d.count == d.assets.size(), "count 与 assets 长度不符");
+    codes_.reserve(d.count);
+    index_.reserve(d.count * 2);
+    prefix_hash_.reserve(d.count + 1);
+    for (std::string &code_ex : d.assets) {
+      disk::need(!code_ex.empty() && index_.emplace(code_ex, codes_.size()).second, "空资产码 / 重复资产码");
+      prefix_hash_.push_back(axis_chain(prefix_hash_.back(), code_ex));
+      codes_.push_back(std::move(code_ex));
+    }
+    // 全量累积 hash 自校验: 名单被外部改动/截断/重排 → 立刻暴露
+    disk::need(d.hash == prefix_hash_.back(), "hash 不符 (内容被改动或损坏)");
+    return true;
+  });
+  // 无件而逐笔日文件已在: 它们按旧轴下标存资产, 新轴即错配
+  if (!got && !disk::list(disk::OrdersDay).empty()) {
+    std::fprintf(stderr, "[disk] %s 缺失, 而逐笔日文件按其下标存资产: 停下 (找回注册表, 或清掉 %s 重编)\n", disk::path(disk::AssetAxisFile).string().c_str(),
+                 disk::path(disk::Orders).string().c_str());
+    std::abort();
   }
-
-  // 全量累积 hash 自校验: 名单被外部改动/截断/重排 → 立刻暴露
-  assert(d.hash == prefix_hash_.back() &&
-         "AssetAxis: 注册表 hash 不符 (内容被改动或损坏)");
 }
 
 std::size_t AssetAxis::intern(const std::string &code_ex) {

@@ -3,6 +3,7 @@
 #include "base/Snap.hpp"
 #include "base/Sys.hpp" // memory_usage
 #include "data/fundamental/Scan.hpp"
+#include "disk/Json.hpp" // need
 #include "features/bar/Bar1mDay.hpp"
 #include "features/pool/Basket.hpp" // basket_table
 #include "features/pool/Select.hpp" // all_bar / picks / extends
@@ -111,20 +112,20 @@ void each_kind(F &&f) {
 
 using base::snap::items;
 
-// head.bin = 头 + 体 (体 = body(ar)): 读 = 有文件且头 == want 才读体, 返回 = 读了体 ⇄ 写
+// head.bin = 头 + 体 (体 = body(ar), 读后核值域, 不合即抛): 读 = 经 disk::load, 头 == want 才读体, 返回 = 读了体 (无件 / 头不符 / 读不回: 已删) ⇄ 写
 template <class Head, class Body>
 bool snap_read(disk::Node n, const disk::Key &k, const Head &want, Body &&body) {
-  if (!disk::exists(n, k))
-    return false;
-  const std::string blob = disk::read(n, k);
-  base::snap::Load ar(std::as_bytes(std::span(blob)));
-  Head h;
-  ar(h);
-  if (!(h == want))
-    return false;
-  body(ar);
-  assert(ar.done() && "head.bin: 文件尾有多余字节");
-  return true;
+  return disk::load(n, k, [&](const std::string &blob) {
+    disk::need(blob.size() >= sizeof(Head), "head.bin: 短于头");
+    base::snap::Load ar(std::as_bytes(std::span(blob)));
+    Head h;
+    ar(h);
+    if (!(h == want))
+      return false;
+    body(ar);
+    disk::need(ar.done(), "head.bin: 文件尾有多余字节");
+    return true;
+  });
 }
 template <class Head, class Body>
 void snap_write(disk::Node n, const disk::Key &k, const Head &head, Body &&body) {
@@ -474,11 +475,12 @@ void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Y
   if (!(store_ && fits())) {
     store_ = std::make_unique<PriceStore>();
     head_ = {}, prefix_ = table_ = 0, dates_.clear(), lib_days_ = fund_days_ = bdays_ = 0, sealed_ = {}, link_ = {}, at_ = {};
-    if (snap_read(disk::LibPriceHead, lib_, want, [&](auto &ar) { snap(ar); })) {
+    if (snap_read(disk::LibPriceHead, lib_, want, [&](auto &ar) { // 读不回: 半份状态由下面 wipe 整份重置
+          snap(ar);
+          disk::need(lib_days_ >= 1 && lib_days_ + fund_days_ <= dates_.size() && bdays_ >= 1 && bdays_ <= dates_.size(), "head.bin: 段日数越界");
+          disk::need(sealed_[kStock] * kB <= lib_days_ && sealed_[kBasket] * kB <= std::min(bdays_, lib_days_), "head.bin: 封块数越界");
+        }))
       head_ = want;
-      assert(lib_days_ >= 1 && lib_days_ + fund_days_ <= dates_.size() && bdays_ >= 1 && bdays_ <= dates_.size() && "price/head.bin: 段日数越界");
-      assert(sealed_[kStock] * kB <= lib_days_ && sealed_[kBasket] * kB <= std::min(bdays_, lib_days_) && "price/head.bin: 封块数越界");
-    }
     if (!(fits() && rows(kStock) <= ax.size() && ax.hash_at(rows(kStock)) == prefix_ && open_kind(kStock))) {
       head_ = want;
       wipe(dates);

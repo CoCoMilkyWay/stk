@@ -89,7 +89,7 @@ public:
   std::string reason, report; // 停下原因 (非空 = 停着; 在跑时恒空) / 停下报告
 
   std::string try_open(const state::SharedData &data, Setup s, Leg l); // 校验作用域 / 数据就绪 / 开放叶与算子后开会话 (停着的先关闭); 失败返回原因且不动现状
-  bool load(const state::SharedData &data, const disk::Key &key);      // 存档读不回 (已删) → false, 不动现状
+  bool load(const state::SharedData &data, const disk::Key &key);      // 存档读不回 (整个会话目录已删) → false, 不动现状
   void resume(const state::SharedData &data, Leg l);
   void answer(); // 交 ask_human 的答案
   void cancel();

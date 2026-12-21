@@ -3,7 +3,7 @@
 #include "agent/app/Config.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/app/Text.hpp"
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 
 #include <cassert>
 #include <utility>
@@ -112,17 +112,23 @@ bool Mine::load(const state::SharedData &data, const disk::Key &key) {
   log.flush();
   Archive a;
   std::vector<Step> tl;
-  if (disk::load(disk::AgentChatSession, key, [&](const std::string &text) {
+  std::string sys;
+  if (!disk::load(disk::AgentChatSession, key, [&](const std::string &text) { // 读不回 → 整个会话目录已删
         a = json::parse(text).get<Archive>();
         a.timeline.get_to(tl);
+        for (size_t i = 0; i < tl.size(); ++i)
+          if (tl[i].act)
+            disk::need(a.timeline[i].at("act").is_object(), "存档: 调用步缺 act");
+        disk::need(disk::exists(disk::AgentChatSystem, key), "存档: 缺 system.md");
+        sys = disk::read(disk::AgentChatSystem, key);
         return !tl.empty(); // 开会话即发首条
-      }) != disk::Got::Ok)
+      }))
     return false;
   setup = std::move(a.setup);
   leg = std::move(a.leg);
   leg.gpu = leg.gpu && catalog::gpu();
   log.open(key, std::move(a.log_head));
-  system = std::make_shared<const std::string>(log.system());
+  system = std::make_shared<const std::string>(std::move(sys));
   attach(data);
   timeline = std::move(tl);
   Seat s = seat_of();

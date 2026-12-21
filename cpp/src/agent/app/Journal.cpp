@@ -234,8 +234,6 @@ Journal::~Journal() = default;
 
 void Journal::open(disk::Key key, std::string head) { key_ = std::move(key), dir_ = disk::path(disk::AgentChat, key_).string(), head_ = std::move(head); }
 
-std::string Journal::system() const { return disk::read(disk::AgentChatSystem, key_); }
-
 void Journal::system(const std::string &text) const { disk::write(disk::AgentChatSystem, key_, text); }
 
 void Journal::report(const std::string &text) const { disk::write(disk::AgentChatReport, key_, text); }
@@ -254,7 +252,7 @@ void Journal::flush() { writer_->drain(); }
 std::vector<Saved> saved_sessions(const Scope &sc) {
   std::vector<Saved> out;
   for (const bool test : {false, true})
-    for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) // 简报读不回的已删: 该段不列
+    for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) // 简报读不回的整段已删: 不列
       if (Summary b; disk::exists(disk::AgentChatSession, k) && disk::load_json(disk::AgentChatBrief, k, b))
         out.push_back({.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = std::move(b)});
   std::sort(out.begin(), out.end(), [](const Saved &a, const Saved &b) { return a.key.stamp > b.key.stamp; });

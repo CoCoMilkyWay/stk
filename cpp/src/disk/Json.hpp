@@ -1,12 +1,11 @@
 #pragma once
 
 // 程序记的 JSON 件 (全仓唯一一处): 一个类型一份成员清单, 读写同一份; 键序 = 清单序 (写一律 ordered_json).
-//   读一律经 disk::load (Disk.hpp): 读不回 = 删件 + 当无件, 不终止; 读不回的判据一律抛 (nlohmann 的类型 / 缺键异常 ⇄ 布局清单与校验的 Unreadable), 由 load 兜住
+//   读一律经 disk::load (Disk.hpp): 读不回按布局表的坏件列处置, 调用方同无件; 读不回的判据一律抛 (nlohmann 的类型 / 缺键异常 ⇄ 布局清单与校验的 Unreadable), 由 load 兜住
 //   清单两种写法:
 //   结构体 (键 = 成员名): NLOHMANN_DEFINE_TYPE_* 一行
-//     load_json  件在 ∧ 形状合 ∧ ok → v = 件, true; 无件 / 读不回 → v 不动, false; 有默认值的件 (disk::seeded) 此时把 v 落成默认新件 (调用前 v 即默认值)
+//     load_json  件在 ∧ 形状合 ∧ ok → v = 件, true; 无件 / 读不回 → v 不动, false; Seed 节点此时把 v 落成默认新件 (调用前 v 即默认值)
 //     save_json  原子替换; last = 上次读写的那份, 与之相同即不写 (每帧调也只在改了时落盘) ⇄ write_json 原子替换
-//     read_json  须读得回, 读不回即终止: 只资产注册表 (坏了即全库地基坏, 停下人工处理)
 //   布局 (定序数组 / 按名的子对象 / 日期串 / NaN ⇄ null): template <class Ar> void io(Ar &, T &) 一个函数, 写 JsonOut ⇄ 读 JsonIn; 入口 json_of ⇄ json_to
 //     ar(key, x)          标量 (key 空 = 数组的下一项)
 //     ar.obj(key, fn)     子对象, fn() 列带键的成员 ⇄ ar.row(key, fn) 子数组, fn() 依次列各项 (读向核对恰好读完)
@@ -53,16 +52,17 @@ void write_json(Node n, const Key &k, const T &v) {
 template <class T, class Ok>
   requires std::predicate<Ok &, const T &>
 bool load_json(Node n, const Key &k, T &v, Ok &&ok) {
-  const Got g = load(n, k, [&](const std::string &text) {
-    T x = nlohmann::ordered_json::parse(text).get<T>();
-    if (!ok(x))
-      return false;
-    v = std::move(x);
-    return true;
-  });
-  if (g != Got::Ok && seeded(n))
-    write_json(n, k, v);
-  return g == Got::Ok;
+  const auto seed = [&] { return nlohmann::ordered_json(v).dump(2) + "\n"; };
+  return load(
+      n, k,
+      [&](const std::string &text) {
+        T x = nlohmann::ordered_json::parse(text).get<T>();
+        if (!ok(x))
+          return false;
+        v = std::move(x);
+        return true;
+      },
+      def(n).bad == Bad::Seed ? std::function<std::string()>(seed) : nullptr);
 }
 template <class T>
 bool load_json(Node n, const Key &k, T &v) {
@@ -84,11 +84,6 @@ void save_json(Node n, const T &v, std::optional<T> &last) {
     return;
   write(n, {}, nlohmann::ordered_json(v).dump(2) + "\n");
   last = v;
-}
-
-template <class T>
-T read_json(Node n, const Key &k = {}) {
-  return nlohmann::ordered_json::parse(read(n, k)).get<T>();
 }
 
 // ---- 布局 ----

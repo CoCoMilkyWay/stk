@@ -35,7 +35,7 @@ GUI布局:
           实盘因子: Board 选若干组合 (各一池) → 日内特征库 (features/intraday/Bar: 池 Bar 库续算点接回 + 临时整日 (bar1m) + 新浪当日分钟根逐分钟推进, 回测同一条 TS → CS 路径, 不入库) → 一池一份实盘因子 (所选组合的根同池同层共一张森林; 回测引擎的森林 / 装载日核 / 因果门控 / Stat 秩同一份)
           → 池内等权分的秩 ─► 因子列 / 调仓名单「因子」(回测调仓缓冲的同一行核: 持仓率 M × 缓冲率 N); 只差源 (新浪 ⇄ bar1m) 与调度 (逐分钟 ⇄ 整日); 正式库落了当日即逐列对拍 → output/run/live/check
           摸客户端 / 在线用例另有独立程序 shim (cmd 转发 / 探内存 / 录制 / 用例, 与 app_main 共用适配代码); 行情走新浪 (订阅进 StockRoute 同一路, 不读客户端的), 两融条款缓存落 output/live (live/Terms.hpp; 个股另经本地库核; 与资金流水同形 拉 → 存, 每天自动一次), 调仓名单 output/config/live/lists
-          资金流水 + 历史成交 (live/Flows.hpp; 每天自动补一次) ─► output/live/flows.csv · deals.csv ─(PriceLib 按 account/ 回放 × 日脊个股日根 / 分钟根, 日内按成交时刻回推; 当日 × 新浪分钟收)─► Market 自选首行「账户」(时间加权净值, 分钟频; ▸ 展开 = 持仓个股 + 仓位, 同篮子; 账户线叠成交点)
+          资金流水 + 历史成交 (live/Flows.hpp; 每天自动补一次) ─► output/live/ledger/flows.csv · deals.csv ─(PriceLib 按 account/ 回放 × 日脊个股日根 / 分钟根, 日内按成交时刻回推; 当日 × 新浪分钟收)─► Market 自选首行「账户」(时间加权净值, 分钟频; ▸ 展开 = 持仓个股 + 仓位, 同篮子; 账户线叠成交点)
   人定的配置落 output/config/ (一任务一目录); 各段的运行产物 (日志 / 用时 / 导出 / 采样) 落 output/run/ 下的同构位置; output/ 的布局唯一由 disk/Disk.hpp 定
   流程    每进程代单调走一遍 (state/TaskState.hpp Flow, 唯一的流程锁): 数据层 (本地构建 asset::Info → 联网同步 → 扫描) → 写库段 (带来的库表操作 + 依次续算可续的库, 一个计算服务不重启, 基本面面板 / 选股表沿用)
           → 就绪 (读特征库的才起: 价格库 / 实盘因子 / Style / Features / Alpha 因子页 / Market 组合 / Agent; 新浪 / 外盘 / 账户不等); 就绪后再写库 (库表操作 / 数据换进后有可续算) = 带请求进程内重启, 读写永不同代
@@ -166,13 +166,13 @@ stk/
 │   │   │       └── Space.hpp                           # 🧬 参数空间: 可搜槽 → 单调坐标 + 区间 → 低差异采样
 │   │   ├── disk/                                       # 💽 落盘: output/ 的唯一布局 + 唯一路径入口
 │   │   │   ├── Disk.hpp                                # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑);
-│   │   │   │                                           #    程序记的件唯一读入口 load (Ok / None / Bad): 读不回 (坏 JSON / 缺键 / 类型 / 清单 / 校验不合) = 删件 + stderr 一行 + 当无件, 不终止;
-│   │   │   │                                           #    有默认值的件 seeded (config/ 下 ∨ 基石文件) 无件 / 读不回即落默认新件, 派生件只删由程序重算重建; 因子基 (人写逐键报 BROKEN) / 资产注册表 (坏了即全库地基坏, 断言停下) 不走它
+│   │   │   │                                           #    程序记的件唯一读入口 load (读回 / 同无件): 读不回 (坏 JSON / 缺键 / 类型 / 清单 / 校验不合) = stderr 一行 + 按布局表的坏件列处置, 不终止;
+│   │   │   │                                           #    坏件列每个文件节点一种: Drop 删件 / Seed 删件落默认新件 (无件同) / Up 删所在目录 (根件: 特征库清单 / 会话存档 / 账本) / Halt 停下 (资产注册表) / Self 不经 load (大块自校验 / 纯文本 / 人写的因子基逐键报 BROKEN)
 │   │   │   ├── Json.hpp                                # 💽 程序记的 JSON 件 (全仓唯一): 一个类型一份成员清单, 读写同一份 (键序 = 清单序); 读一律经 disk::load, 读不回的判据一律抛 (nlohmann 异常 ⇄ Unreadable / need); 两种写法:
-│   │   │   │                                           #    结构体 = NLOHMANN 一行: load_json (+ 校验 ok; seeded 件落默认) ⇄ save_json (同盘上不写) / write_json; read_json 只资产注册表 (须读得回) ⇄
+│   │   │   │                                           #    结构体 = NLOHMANN 一行: load_json (+ 校验 ok; Seed 节点落默认) ⇄ save_json (同盘上不写) / write_json ⇄
 │   │   │   │                                           #    布局 = io(Ar &, T &) 两向 JsonOut ⇄ JsonIn (定序数组 / 日期串 / NaN ⇄ null; 浮点 4 位有效 sig4 ⇄ 全精度; 读向不合清单即抛): 因子权重 stat (alpha/engine/StatJson.hpp) / 成本模型;
 │   │   │   │                                           #    快照件 (上次运行留下, 可半截) 的宽松取值 json_num / json_int / json_str_is: 算子表; 人手写须逐键容错的 (settings / 因子基) 不走清单
-│   │   │   └── Tidy.hpp                                # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删
+│   │   │   └── Tidy.hpp                                # 💽 开机整理: 残留 (含空目录) 直接清 / 基石 (orders / fundamental + output/config 下本机配置) 自动迁入布局 / 其余不合布局的按 (节点, 名字) 归组逐组问删 (y 才删)
 │   │   ├── data/                                       # ① 数据: 外部源 api → 基本面 fundamental · L2 逐笔 orders (原始归档 archive) → 资产 asset (A 轴 / 元数据 / 事件 / 概念)
 │   │   │   ├── api/                                    # 📊 数据源 API: 纯传输, 不知 Spec / 资产轴; HTTP 一律经 base/Http, 客户端只写协议
 │   │   │   │   ├── Bigquant.hpp                        # 📊 BigQuant DAI: query → arrow::Table / quota

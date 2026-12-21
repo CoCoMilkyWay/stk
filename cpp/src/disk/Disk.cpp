@@ -8,6 +8,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <exception>
 #include <fstream>
@@ -346,29 +347,28 @@ void remove(Node n, const Key &k) {
   fs::remove_all(grave);
 }
 
-Got load(Node n, const Key &k, const std::function<bool(const std::string &)> &apply) {
-  DISK_ASSERT(def(n).kind == Kind::File, "disk::load: 节点不是文件", where(n, k));
-  if (!exists(n, k))
-    return Got::None;
-  std::string why = "形状或值域不合";
-  try {
-    if (apply(read(n, k)))
-      return Got::Ok;
-  } catch (const std::exception &e) {
-    why = e.what();
+bool load(Node n, const Key &k, const std::function<bool(const std::string &)> &apply, const std::function<std::string()> &seed) {
+  const Bad bad = def(n).bad;
+  DISK_ASSERT(def(n).kind == Kind::File && bad != Bad::Self, "disk::load: 不是经 load 读的文件节点 (布局表坏件列)", where(n, k));
+  DISK_ASSERT(static_cast<bool>(seed) == (bad == Bad::Seed), "disk::load: 默认新件只由且必由 Seed 节点给", where(n, k));
+  const fs::path p = path(n, k);
+  if (std::optional<std::string> text = base::file_read_all(p.c_str())) { // 一次读: 别的读者可能正删同一件
+    std::string why = "形状或值域不合";
+    try {
+      if (apply(*text))
+        return true;
+    } catch (const std::exception &e) {
+      why = e.what();
+    }
+    constexpr const char *kDone[] = {"已删", "已删, 落默认新件", "已删所在目录", "停下"};
+    std::fprintf(stderr, "[disk] %s 读不回 (%s), %s\n", p.string().c_str(), why.c_str(), kDone[static_cast<size_t>(bad)]);
+    std::fflush(stderr);
+    if (bad == Bad::Halt)
+      std::abort();
+    remove(bad == Bad::Up ? def(n).parent : n, k);
   }
-  std::fprintf(stderr, "[disk] %s 读不回 (%s), 已删%s\n", path(n, k).string().c_str(), why.c_str(), seeded(n) ? ", 落默认新件" : "");
-  std::fflush(stderr);
-  remove(n, k);
-  return Got::Bad;
-}
-
-bool seeded(Node n) {
-  if (def(n).core)
-    return true;
-  for (Node up = n; up != Root; up = def(up).parent)
-    if (up == Config)
-      return true;
+  if (seed)
+    write(n, k, seed());
   return false;
 }
 

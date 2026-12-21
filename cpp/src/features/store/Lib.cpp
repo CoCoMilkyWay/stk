@@ -116,7 +116,7 @@ Lib load_lib(LibId id) {
   Lib lib;
   lib.id = id;
   lib.dir = lib_dir(id);
-  // 读不回 (坏 JSON / 档与目录不符 / 日期轴空或非升序 / 代码不在 A 轴上 / 轴外非全局 id 升序) → 已删, 同未建库
+  // 读不回 (坏 JSON / 档与目录不符 / 日期轴空或非升序 / 代码不在 A 轴上 / 轴外非全局 id 升序) → 整库目录已删 (清单是库的根件, 日文件列序随它), 同未建库
   const data::fundamental::AssetAxis &table = data::fundamental::asset_axis();
   const auto on_axis = [&](const std::vector<std::string> &cs) { return std::ranges::all_of(cs, [&](const std::string &c) { return table.find(c) < table.size(); }); };
   Manifest m;

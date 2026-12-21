@@ -1,6 +1,6 @@
 #include "live/Flows.hpp"
 
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "live/Pulled.hpp"
 #include "live/Trace.hpp"
 
@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@ constexpr const char *kDealHead = "date,time,code,name,side,price,qty,amount,fil
 constexpr double kCent = 0.005; // 余额链容差 [元]
 
 std::atomic<uint64_t> gen{1};
+std::mutex disk_mu; // 账本两件的存 ⇄ 读 (进程内各线程不见半份: 拉于不同只剩两次落盘之间被杀一种)
 
 // 业务表: 业务名 (suffix = 只比结尾, 如各种「…偿还融资负债」) → 所动的账 (见 Move); 表外的 = 不动账
 struct Biz {
@@ -134,6 +136,7 @@ void save(const Cache &c) {
   Pulled d{c.pulled, {}, {}};
   for (const Deal &x : c.ledger.deals)
     d.rows.push_back({base::dense(x.date), base::hms(x.sec), x.code, x.name, side_name(x.side), strf("%.4f", x.price), std::to_string(x.qty), strf("%.2f", x.amount), x.fill_id, x.order_id});
+  const std::lock_guard<std::mutex> lock(disk_mu);
   save_pulled(disk::LiveDealsFile, kDealHead, d);
   save_pulled(disk::LiveFlowsFile, kHead, s);
   gen.fetch_add(1, std::memory_order_release);
@@ -164,21 +167,37 @@ void match(const std::vector<CashFlow> &rows, const std::vector<Deal> &deals) {
   need(off.empty(), "历史成交对不上资金流水的买卖 (日 代码 流水/成交): " + off);
 }
 
+// 两件同在账本目录 (根件): 任一读不回 / 拉于不同 (两次落盘之间被杀) / 缺一 → 整个账本目录已删, 同无账本 (下次开户起重查)
 Cache load() {
-  const Pulled s = load_pulled(disk::LiveFlowsFile, kHead), t = load_pulled(disk::LiveDealsFile, kDealHead);
-  assert(s.pulled == t.pulled && "资金流水 flows.csv 与历史成交 deals.csv 同拉同存 (拉于须同, 缺一不可)");
-  Cache c{s.pulled, {}, s.pulled ? std::stod(s.meta.at(kRate)) : 0};
-  for (const std::vector<std::string> &f : s.rows) {
-    c.ledger.flows.push_back({base::parse_ymd(f[0]), f[1], f[2], std::stod(f[3]), std::stod(f[4]), f[5], std::stod(f[6]), std::stod(f[7])});
-    assert(c.ledger.flows.back().date > 0 && "资金流水账本: 日期");
-  }
-  for (const std::vector<std::string> &f : t.rows) {
-    Deal d;
-    d.date = base::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.exch = rule::exch_of(f[2]);
-    d.side = f[4] == side_name(kBuy) ? kBuy : kSell, d.price = std::stod(f[5]), d.qty = std::stoll(f[6]), d.amount = std::stod(f[7]), d.fill_id = f[8], d.order_id = f[9];
-    assert(d.date > 0 && d.sec >= 0 && (f[4] == side_name(kBuy) || f[4] == side_name(kSell)) && "历史成交账本: 日期 / 时刻 / 方向");
-    c.ledger.deals.push_back(std::move(d));
-  }
+  const std::lock_guard<std::mutex> lock(disk_mu);
+  Cache c;
+  base::Ymd deals_at = 0;
+  std::vector<Deal> deals;
+  load_pulled(disk::LiveDealsFile, kDealHead, [&](const Pulled &t) {
+    std::vector<Deal> v;
+    for (const std::vector<std::string> &f : t.rows) {
+      disk::need(f[2].size() == 6 && std::ranges::all_of(f[2], [](char ch) { return ch >= '0' && ch <= '9'; }), "历史成交账本: 代码");
+      Deal d;
+      d.date = base::parse_ymd(f[0]), d.sec = parse_sec(f[1]), d.code = f[2], d.name = f[3], d.exch = rule::exch_of(f[2]);
+      d.side = f[4] == side_name(kBuy) ? kBuy : kSell, d.price = std::stod(f[5]), d.qty = std::stoll(f[6]), d.amount = std::stod(f[7]), d.fill_id = f[8], d.order_id = f[9];
+      disk::need(d.date > 0 && d.sec >= 0 && (f[4] == side_name(kBuy) || f[4] == side_name(kSell)), "历史成交账本: 日期 / 时刻 / 方向");
+      v.push_back(std::move(d));
+    }
+    deals = std::move(v), deals_at = t.pulled;
+  });
+  load_pulled(disk::LiveFlowsFile, kHead, [&](const Pulled &s) {
+    disk::need(s.pulled == deals_at, "资金流水与历史成交拉于不同 (同拉同存, 缺一不可)");
+    disk::need(s.meta.contains(kRate), "资金流水账本: 缺 rate");
+    Cache x{s.pulled, {}, std::stod(s.meta.at(kRate))};
+    for (const std::vector<std::string> &f : s.rows) {
+      x.ledger.flows.push_back({base::parse_ymd(f[0]), f[1], f[2], std::stod(f[3]), std::stod(f[4]), f[5], std::stod(f[6]), std::stod(f[7])});
+      disk::need(x.ledger.flows.back().date > 0, "资金流水账本: 日期");
+    }
+    x.ledger.deals = std::move(deals);
+    c = std::move(x);
+  });
+  if (!c.pulled && deals_at) // 只剩历史成交
+    disk::remove(disk::LiveLedger);
   return c;
 }
 

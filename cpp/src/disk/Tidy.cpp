@@ -213,10 +213,10 @@ void ask(const std::vector<std::pair<Node, fs::path>> &foreign) {
   if (!isatty(STDIN_FILENO))
     stop("不合布局的文件须先清掉: 在终端里运行一次, 逐组确认删除");
   for (size_t i = 0; i < groups.size(); ++i) {
-    std::cout << "删除 " << name[i] << what[i] << " ? [Y/n] " << std::flush;
+    std::cout << "删除 " << name[i] << what[i] << " ? [y/N] " << std::flush;
     std::string a;
     std::getline(std::cin, a);
-    if (!(a.empty() || a == "y" || a == "Y"))
+    if (!(a == "y" || a == "Y"))
       stop("不合布局的文件须先清掉, 未删则不运行");
     for (const fs::path &p : groups[i])
       fs::remove_all(p);

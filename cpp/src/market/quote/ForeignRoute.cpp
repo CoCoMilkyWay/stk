@@ -134,16 +134,15 @@ std::string blob_of(const KLine &q) {
     s += bytes_of(*b);
   return s;
 }
-// 读回: 基段 + 追加段并好 (只在内存); compact = 须整份重写: 追加段长过 max(基段 / 8, 一块) / 末根写到一半 (再追加会错位); 别的格式 → 空
+// 读回: 基段 + 追加段并好 (只在内存); compact = 须整份重写: 追加段长过 max(基段 / 8, 一块) / 末根写到一半 (再追加会错位); 别的格式 / 短于基段 → 空
 KLine kline_of(const std::string &blob, bool &compact) {
   compact = false;
   if (blob.size() < sizeof(FileRec))
     return {};
   const FileRec h = base::load<FileRec>(blob, 0);
-  if (h.magic != kMagic)
-    return {};
   const size_t body = blob.size() - sizeof(FileRec), n = body / sizeof(LevelBar);
-  assert(n >= h.n && "外盘 K: 文件短于基段");
+  if (h.magic != kMagic || n < h.n) // 短于基段 = 坏件
+    return {};
   std::vector<LevelBar> all(n);
   std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LevelBar));
   std::span<LevelBar> tail = std::span(all).subspan(h.n);
@@ -468,13 +467,14 @@ void ForeignRoute::load() {
   for (size_t k = 0; k < kForeigns; ++k)
     for (int l = 0; l < kLvls; ++l) {
       const disk::Key key = key_of(k, static_cast<Lvl>(l));
-      if (!disk::exists(disk::ForeignK, key))
-        continue;
-      std::string blob = disk::read(disk::ForeignK, key);
+      std::string blob;
       bool compact = false;
       KLine &q = k_[k][static_cast<size_t>(l)];
-      q = kline_of(blob, compact);
-      if (q.empty()) // 别的格式: 当作没有 (首次并入整份覆盖)
+      if (!disk::load(disk::ForeignK, key, [&](const std::string &text) { // 别的格式 → 已删, 当作没有
+            q = kline_of(text, compact);
+            blob = text;
+            return !q.empty();
+          }))
         continue;
       changed_[k][static_cast<size_t>(l)] = dirty_ = true, low_ = std::min(low_, q.first());
       if (compact) {
@@ -488,9 +488,9 @@ void ForeignRoute::load() {
   if (disk::exists(disk::ForeignSeen)) {
     base::Mapped m(p);
     const std::string_view blob(reinterpret_cast<const char *>(m.data()), m.size());
-    if (blob.size() >= sizeof(SeenHead) && base::load<SeenHead>(blob, 0).magic == kSeenMagic) {
+    if (blob.size() >= sizeof(SeenHead) && base::load<SeenHead>(blob, 0).magic == kSeenMagic &&
+        blob.size() == SeenGrid{base::load<SeenHead>(blob, 0).n, 0}.bytes()) { // 别的格式 / 长度与品种数不符 → 按本次品种表重写
       const SeenGrid g{base::load<SeenHead>(blob, 0).n, 0};
-      assert(blob.size() == g.bytes() && "外盘 seen: 文件长度与品种数不符");
       bool same = g.n == kForeigns;
       for (size_t i = 0; i < g.n; ++i) {
         const SeenRec r = base::load<SeenRec>(blob, g.row_at(i));

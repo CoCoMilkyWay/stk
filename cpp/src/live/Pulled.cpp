@@ -1,6 +1,6 @@
 #include "live/Pulled.hpp"
 
-#include "disk/Disk.hpp"
+#include "disk/Json.hpp"
 #include "live/Base.hpp"
 
 #include <cassert>
@@ -26,27 +26,27 @@ std::vector<std::string> cells(std::string_view line) {
 
 } // namespace
 
-Pulled load_pulled(disk::Node file, const char *head) {
-  Pulled s;
-  if (!disk::exists(file))
-    return s;
-  std::istringstream in(disk::read(file));
-  std::string line;
-  std::getline(in, line);
-  const std::vector<std::string> h = cells(line);
-  assert(h.size() % 2 == 0 && h[0] == kPulled && "缓存首行");
-  s.pulled = base::parse_ymd(h[1]);
-  assert(s.pulled > 0 && "缓存拉于");
-  for (size_t i = 2; i < h.size(); i += 2)
-    s.meta[h[i]] = h[i + 1];
-  std::getline(in, line);
-  assert(line == head && "缓存表头");
-  const size_t n = cells(head).size();
-  while (std::getline(in, line)) {
-    s.rows.push_back(cells(line));
-    assert(s.rows.back().size() == n && "缓存列数");
-  }
-  return s;
+bool load_pulled(disk::Node file, const char *head, const std::function<void(const Pulled &)> &take) {
+  return disk::load(file, {}, [&](const std::string &text) {
+    Pulled s;
+    std::istringstream in(text);
+    std::string line;
+    std::getline(in, line);
+    const std::vector<std::string> h = cells(line);
+    disk::need(h.size() % 2 == 0 && h[0] == kPulled, "缓存首行");
+    s.pulled = base::parse_ymd(h[1]);
+    disk::need(s.pulled > 0, "缓存拉于");
+    for (size_t i = 2; i < h.size(); i += 2)
+      s.meta[h[i]] = h[i + 1];
+    disk::need(std::getline(in, line) && line == head, "缓存表头");
+    const size_t n = cells(head).size();
+    while (std::getline(in, line)) {
+      s.rows.push_back(cells(line));
+      disk::need(s.rows.back().size() == n, "缓存列数");
+    }
+    take(s);
+    return true;
+  });
 }
 
 void save_pulled(disk::Node file, const char *head, const Pulled &s) {

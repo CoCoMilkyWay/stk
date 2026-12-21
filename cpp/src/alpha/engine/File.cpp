@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
 #include <string_view>
 #include <utility>
 
@@ -183,13 +184,18 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
   f.tmpl = t.canon; // 表里显示规范串, 便于看根
   if (!factor::expr::root_frame(t, ft.seg, f.frame, f.error))
     return f;
-  // 本池权重: 对得上基 (对象 ∧ tmpl = 基模板规范串 ∧ type = 基收益口径) 才用; 对不上 (孤儿) / 读不回 → 已删, 无权重.
+  // 本池权重: 对得上基 (tmpl 按现行写法重解析后与基模板同一规范串 ∧ type = 基收益口径) 才用; 对不上 = 孤儿 (基的模板 / 口径换过) → 删; 读不回 → 已删; 两者皆无权重.
   //   本层标签档逐档 (档序) 取头; 带 expr 的档核是模板的实例, 再取 stat
-  if (disk::load(dir.weight, dir.of(file), [&](const std::string &text) {
+  bool orphan = false;
+  if (!disk::load(dir.weight, dir.of(file), [&](const std::string &text) {
         const json wj = json::parse(text);
+        const auto it = wj.find("tmpl");
         factor::stat::Ret r = factor::stat::Ret::Excess;
-        if (const auto it = wj.find("tmpl"); !wj.is_object() || it == wj.end() || !it->is_string() || it->get<std::string>() != t.canon || !json_ret(wj, r) || r != f.ret)
-          return false;
+        disk::need(wj.is_object() && it != wj.end() && it->is_string() && json_ret(wj, r), "权重: 缺 tmpl / type");
+        factor::expr::Expr wt;
+        std::string err;
+        if (!factor::expr::parse(it->get<std::string>(), fl, ft.seg, wt, err) || wt.canon != t.canon || r != f.ret)
+          return orphan = true;
         const auto run = wj.find("run");
         const auto hs = wj.find("holds");
         for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
@@ -220,8 +226,14 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
               *dst = std::move(st);
         }
         return true;
-      }) != disk::Got::Ok)
+      }) ||
+      orphan) {
     f.holds.clear();
+    if (orphan) {
+      std::fprintf(stderr, "[alpha] %s 与基的模板 / 收益口径对不上, 已删\n", disk::path(dir.weight, dir.of(file)).string().c_str());
+      disk::remove(dir.weight, dir.of(file));
+    }
+  }
   return f;
 }
 
