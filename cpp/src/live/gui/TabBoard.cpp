@@ -389,21 +389,16 @@ kit::Card money_card(const app::LiveHub &hub, const View &v, const std::string &
   return kit::Card{.title = title}.row("资金", money(hub, all)).row("自有", money(hub, own)).row("融资", money(hub, fin)).row("现金", money(hub, cash));
 }
 
-// 一份未分配 (池 home 的 / 空 = 池外的): 只数 · 持仓占比 + 池: 留的份额 (池资金里没分给策略的, 未分配超出标橙) ⇄ 池外: 池外现金, 悬停逐只; 选中即调仓范围
-void free_row(app::LiveHub &hub, TabBoardState &st, const View &v, const std::string &home, double share) {
+// 一份未分配 (池 home 的 / 空 = 池外的) 与同处的现金 (池现金 ⇄ 池外现金), 两处同形: 只数 · 持仓占比 · 现金占比, 悬停逐只; 选中即调仓范围
+void free_row(app::LiveHub &hub, TabBoardState &st, const View &v, const std::string &home, double cash) {
   const Bal &free = v.free_in(home);
-  const double held = v.account.assets > 0 ? v.free_mv(home, hub) / v.account.assets : 0;
-  const bool over = !home.empty() && held > share + 1e-9;
-  const Seg segs[] = {{text(), pc(held)}, {over ? kHot : gray(), (home.empty() ? " 现金 " : " 份额 ") + pc(share)}};
+  const double A = v.account.assets, held = A > 0 ? v.free_mv(home, hub) / A : 0;
+  const Seg segs[] = {{text(), pc(held)}, {cash < 0 ? kHot : gray(), " 现金 " + pc(A > 0 ? cash / A : 0)}};
   const std::string name = (home.empty() ? std::string("池外未分配") : std::string("未分配")) + strf(" %zu 只", free.size());
   if (box_head(hub, st, K::Free, home, name, gray(), segs, !home.empty())) {
     kit::Card c{.title = (home.empty() ? std::string("池外") : pool_name(st, home)) + " 未分配 · 调仓不动"};
     c.note(home.empty() ? "不在任何池 (进了池的成分即随对账归池)" : "池持有里没被本池因子认领的 (不在缓冲带内 / 槽已满); 仍算池资金");
-    c.row("持仓", pc(held));
-    if (home.empty())
-      c.row("池外现金", money(hub, v.out_cash));
-    else
-      c.row(over ? "留的份额 (超出)" : "留的份额", pc(share));
+    c.row("持仓", pc(held)).row(home.empty() ? "池外现金" : "池现金", money(hub, cash) + (cash < 0 ? " (负: 融资垫的)" : ""));
     size_t j = 0;
     for (const auto &[x, n] : free)
       if (j++ < kCardRows)
@@ -469,7 +464,7 @@ void pool_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::a
   }
   for (const live::app::Fund::Strat &s : p.strats)
     strat_box(hub, st, v, p, s);
-  free_row(hub, st, v, p.name, p.e * std::max(0.0, p.idle()));
+  free_row(hub, st, v, p.name, p.cash);
   ImGui::EndChild();
 }
 
@@ -600,7 +595,7 @@ void overview(app::LiveHub &hub, TabBoardState &st, const View &v) {
     ImGui::TableSetColumnIndex(static_cast<int>(pools.size()));
     lock_box(hub, st, v);
     begin_box("##out", kit::Tone::Mid, focused(hub, K::Free, ""));
-    free_row(hub, st, v, "", v.account.assets > 0 ? v.out_cash / v.account.assets : 0);
+    free_row(hub, st, v, "", v.out_cash);
     ImGui::EndChild();
     ImGui::EndTable();
   }
@@ -633,21 +628,18 @@ void drag_slider(TabBoardState &st, const std::string &id, double v, double top,
     st.drag.reset();
   }
 }
-void share_slider(app::LiveHub &hub, TabBoardState &st, const std::string &strat, double v) {
-  drag_slider(st, "share|" + strat, v * 100, 100, "%.0f%%", [&](double x) { hub.set_share(strat, x / 100); });
+// 策略占池: 同池其余策略按比例跟着变 (恒和 100%); 池里只一个策略即恒 100%, 不可拖
+void share_slider(app::LiveHub &hub, TabBoardState &st, const live::app::Fund::Pool &p, const live::app::Fund::Strat &s) {
+  ImGui::BeginDisabled(p.strats.size() == 1);
+  drag_slider(st, "share|" + s.name, s.e * 100, 100, "%.0f%%", [&](double x) { hub.set_share(s.name, x / 100); });
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    kit::tip("%s", p.strats.size() == 1 ? "池里只这一个策略: 恒占池 100%" : "占池份额: 拖一个, 同池其余策略按比例跟着变 (恒和 100%)\n想留钱不动 = 把池现金划回池外");
 }
 void cash_slider(app::LiveHub &hub, TabBoardState &st, const View &v, const live::app::Fund::Pool &p) {
   drag_slider(st, "cash|" + p.name, p.cash * 1e-4, (p.cash + std::max(0.0, v.out_cash)) * 1e-4, hub.priv() ? app::kMask : "%.1fW", [&](double x) { hub.set_cash(p.name, x * 1e4); });
   if (ImGui::IsItemHovered())
     kit::tip("池现金 (默认黏性: 卖出回款全归本池): 拖 = 与池外现金互划, 至多划到池外现金用尽");
-}
-// 没分给策略的份额 (池资金里不买的那份); 分超了标橙
-void idle_text(double v) {
-  ImGui::TextDisabled("不买");
-  ImGui::SameLine();
-  text_col(v < -1e-9 ? kHot : gray(), pc(v));
-  if (ImGui::IsItemHovered())
-    kit::tip("池资金里没分给策略的份额 (不买)%s", v < -1e-9 ? "\n分超了: 策略份额之和超过 100%" : "");
 }
 // 小锁 (持仓才有): 点 = 锁 / 解锁, 即时生效 (口径见 LiveHub.hpp 锁仓); 锁着 = 橙、锁梁扣下, 没锁 = 灰、锁梁抬起
 void lock_btn(app::LiveHub &hub, const std::string &code) {
@@ -692,7 +684,7 @@ void attr_btns(app::LiveHub &hub, const View &v) {
                                                                   : !ok                   ? "还没对上账"
                                                                                           : "";
   const std::string lack = !in     ? "范围内没有因子"
-                           : !paid ? "范围内因子的目标资金都为 0 (每只额 0): 池里还没钱 (持有 + 池现金) 或策略份额为 0"
+                           : !paid ? "范围内因子的目标资金都为 0 (每只额 0): 池里还没钱 (持有 + 池现金)"
                            : !able ? "份额不为 0 的因子还没打分 (等实盘因子)"
                                    : "";
   const std::string claim_why = !why.empty() ? why : lack;
@@ -778,7 +770,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
       ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered())
-      kit::tip("策略 = 组合 (output/alpha/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n新加的占池份额为 0, 分了份额才调; 池资金 = 进了池的持有 + 池现金 (派生)");
+      kit::tip("策略 = 组合 (output/alpha/portfolios, Alpha → Factors 编辑; 须同池), 因子 = 其条目 (进 / 出线 = 加入时的缓冲本)\n同池各策略的占池份额恒和 100%% (新加的与原有的等分); 池资金 = 进了池的持有 + 池现金 (派生)");
     attr_btns(hub, v);
     break;
   }
@@ -794,10 +786,8 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     for (const live::app::Fund::Strat &s : p->strats) {
       flow(em * 10);
       link(hub, st, K::Strat, s.name, s.name);
-      share_slider(hub, st, s.name, s.e);
+      share_slider(hub, st, *p, s);
     }
-    flow(em * 6);
-    idle_text(p->idle());
     attr_btns(hub, v);
     break;
   }
@@ -807,7 +797,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
       return;
     flow(em * 8);
     ImGui::TextDisabled("占池");
-    share_slider(hub, st, s->name, s->e);
+    share_slider(hub, st, *node.pool, *s);
     // 各因子等权 (不可配), 只看实际权重
     for (size_t k = 0; k < v.fs.size(); ++k)
       if (v.fs[k].strat == s) {

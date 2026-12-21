@@ -163,6 +163,8 @@ Fund build(const std::vector<std::string> &order, const Saved &s) {
     }
     p->strats.push_back(std::move(st));
   }
+  for (Fund::Pool &p : f.pools)
+    p.normalize();
   return f;
 }
 
@@ -722,6 +724,26 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap, strats)
 
 const PullSpec &spec(Pull p) { return def(p); }
 
+void Fund::Pool::normalize() {
+  double sum = 0;
+  for (const Strat &s : strats)
+    sum += s.e;
+  for (Strat &s : strats)
+    s.e = sum > 0 ? s.e / sum : 1.0 / static_cast<double>(strats.size());
+}
+
+void Fund::Pool::set(size_t j, double v) {
+  assert(j < strats.size() && v >= 0 && v <= 1);
+  if (strats.size() == 1)
+    return;
+  double rest = 0;
+  for (size_t i = 0; i < strats.size(); ++i)
+    rest += i == j ? 0 : strats[i].e;
+  for (size_t i = 0; i < strats.size(); ++i)
+    strats[i].e = i == j ? v : rest > 0 ? strats[i].e * (1 - v) / rest
+                                        : (1 - v) / static_cast<double>(strats.size() - 1);
+}
+
 bool in_scope(const Focus &f, Focus::Use u, const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a) {
   using K = Focus::Kind;
   switch (f.kind) {
@@ -1165,9 +1187,8 @@ void LiveHub::set_share(const std::string &strat, double v) {
   assert(v >= 0 && v <= 1);
   edit_fund([&](Fund &x) {
     for (Fund::Pool &p : x.pools)
-      for (Fund::Strat &s : p.strats)
-        if (s.name == strat)
-          s.e = v;
+      if (const auto s = std::ranges::find(p.strats, strat, &Fund::Strat::name); s != p.strats.end())
+        p.set(static_cast<size_t>(s - p.strats.begin()), v);
   });
   save_ui();
 }
@@ -1185,6 +1206,12 @@ void LiveHub::add_strat(const std::string &name) {
   assert(std::ranges::find(strats_, name) == strats_.end());
   strats_.push_back(name);
   rebuild();
+  edit_fund([&](Fund &x) { // 新加的与同池原有的等分 (原有的按比例让)
+    for (Fund::Pool &p : x.pools)
+      if (const auto s = std::ranges::find(p.strats, name, &Fund::Strat::name); s != p.strats.end())
+        p.set(static_cast<size_t>(s - p.strats.begin()), 1.0 / static_cast<double>(p.strats.size()));
+  });
+  save_ui();
   seen_snap_.reset(); // 池可能新出: 下一帧重对 (池外未分配进池)
 }
 

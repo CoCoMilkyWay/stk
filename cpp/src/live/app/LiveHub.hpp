@@ -128,7 +128,7 @@ struct Task : Job {
   std::deque<LogLine> log;
 };
 
-// 资金: 池 › 策略 (= 组合) › 因子 (= 组合的条目) 的账与理论持股 (见文件头); 池资金 = 池的账 (派生), 份额: 策略占池 (人定), 因子在策略内等权 (不可配)
+// 资金: 池 › 策略 (= 组合) › 因子 (= 组合的条目) 的账与理论持股 (见文件头); 池资金 = 池的账 (派生), 份额: 策略占池 (人定, 池内恒和为 1), 因子在策略内等权 (不可配)
 //   池序 = 其策略首次出现处, 策略序 = 加入序; 摊平 (左池 › 上策略 › 上因子) 即优先级
 struct Fund {
   // 池内秩 r (r16; kRankNone = 无分) 落在因子的哪: 进线内 (未持有可新进) / 缓冲带 (持有可留) / 出线外 (持有即清)
@@ -162,12 +162,10 @@ struct Fund {
     double cash = 0;       // 池现金 (默认黏性, 可与池外现金互划)
     double e = 0;          // 池资金占总资产 = (Σ 持有 × 快照现价 + 现金) / 总资产 (派生, 随快照重算, 不落盘)
     std::vector<Strat> strats;
-    double idle() const { // 没分给策略的份额 (占池; 分超了 < 0)
-      double x = 1;
-      for (const Strat &s : strats)
-        x -= s.e;
-      return x;
-    }
+    // 策略份额 = 池内的相对分配, 恒和为 1 (一个策略即 100%; 想留钱不动 = 把池现金划回池外):
+    //   normalize 按比例归一 (全 0 即等分) ⇄ set(j, v) 策略 j 定为 v, 其余按原比例分剩下的 (其余全 0 即等分)
+    void normalize();
+    void set(size_t j, double v);
   };
   std::vector<Pool> pools;
   base::Ymd due_on = 0; // 各因子 due 记于哪天 (隔日作废)
@@ -363,7 +361,7 @@ public:
 
   // 资金 (见 Fund; 改了即落盘)
   const Fund &fund() const { return *in_->fund; }
-  void set_share(const std::string &strat, double v); // 策略占池的份额; 因子等权, 不可配
+  void set_share(const std::string &strat, double v); // 策略占池的份额 (同池其余策略按比例跟着变, 恒和为 1); 因子等权, 不可配
   void set_cash(const std::string &pool, double v);   // 池现金划到 v 元 (差额与池外现金互划)
   void add_strat(const std::string &name);            // 加组合 name 为策略
   void drop_strat(const std::string &name);           // 移除策略: 其因子的理论持股转回本池未分配 (池不再有策略即其账作废)

@@ -17,6 +17,42 @@
       "m": 2,
       "n": 2,
       "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); CsRank(TsAdd(CsZ(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.362288)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=1), $1), w=[0.386382, -0.304061])), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=108)), TsConst(k=1)))))"
+    },
+    {
+      "pool": "size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn",
+      "level": "15min",
+      "file": "costema023_hiamt_cs15.json",
+      "hold": "t1",
+      "m": 2,
+      "n": 2,
+      "expr": "-CsRank(TsAdd(CsZ(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.335382))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=235)), TsConst(k=1)))))"
+    },
+    {
+      "pool": "size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn",
+      "level": "15min",
+      "file": "costema013_up_cs15_nolim.json",
+      "hold": "t1",
+      "m": 2,
+      "n": 3,
+      "expr": "-$1 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); CsRank(TsWhere(TsGt(TsLogRatio(bar.15m.close_15min, bar.1d.lim_up), k=-0.0904522), TsConst(k=0), CsResid(TsLinFix(TsLogRatio($1, TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.21983)), TsLogRatio(TsMaxRoll(TsMul(bar.15m.high_15min, bar.1d.adj_factor), d=3), $1), w=[0.874539, -0.843094]), TsConst(k=1))))"
+    },
+    {
+      "pool": "size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn",
+      "level": "15min",
+      "file": "costema024_cs15.json",
+      "hold": "t1",
+      "m": 2,
+      "n": 5,
+      "expr": "-CsRank(TsLogRatio(TsMul(bar.15m.close_15min, bar.1d.adj_factor), TsMeanEma(TsMul(bar.15m.vwap_15min, bar.1d.adj_factor), k=0.420892)))"
+    },
+    {
+      "pool": "size.low.100.day.eq.nost.sh_main+sz_main+star+chinext.margin.nonew+nowarn",
+      "level": "15min",
+      "file": "costema023_hiamt_nodnbuy.json",
+      "hold": "t1",
+      "m": 2,
+      "n": 4,
+      "expr": "-$1 = TsConst(k=1); $2 = TsMul(bar.15m.close_15min, bar.1d.adj_factor); $3 = TsMul(bar.15m.vwap_15min, bar.1d.adj_factor); CsRank(TsWhere(TsGt(TsSub($1, TsMeanRoll(bar.15m.can_sell_15min, d=1)), k=0.0625), TsMax(TsAdd(CsZ(TsLogRatio($2, TsMeanEma($3, k=0.961233))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=73)), $1))), TsConst(k=0)), TsAdd(CsZ(TsLogRatio($2, TsMeanEma($3, k=0.23788))), TsRelu(TsSub(CsZ(TsMeanRoll(bar.15m.amount_15min, d=36)), $1)))))"
     }
   ]
 }
