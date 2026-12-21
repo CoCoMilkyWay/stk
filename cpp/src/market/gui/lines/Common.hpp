@@ -274,8 +274,10 @@ struct LinesCtx {
 // ---- 图 (lines/Plot.cpp) ----
 // 页 page 的默认区间 = 页表的默认档 (PageDef::span); 日轴空 → 空段
 LinesRange default_lines_range(int page, const std::vector<base::Ymd> &dates);
+// 主图的视野交互落定 (XView::settle; 日轴 dates): 每帧在切视图之前调, 本帧的视图 / 主图即按新视野
+void settle_lines_range(LinesRange &range, const std::vector<base::Ymd> &dates);
 // 主图 (size 贴边占满): NAV → 资金曲线 (选中行; 账户线上叠成交点), VAL / MARGIN → 标的的理想线 + 页的估值口集 band;
-//   内容 / 显隐变 → 重新 fit; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 (+ 价格库在做);
+//   y 恒贴合显示的线, x = 区间; 线尾小字 / 刻度 / 现价十字; 有线在等日内形 → 图中提示 (+ 价格库在做);
 //   NAV 横轴为美股 / 24h (ui.overlay.clock, 与日内栏同一份) → 横轴按墙钟变换 (交易日历 / 外盘原始根取 mk)
 void render_lines_plot(const LinesCtx &c, const ImVec2 &size);
 // 区间条 (size): 全段策略线 (NAV) / VAL · MARGIN 标的理想线上拖选 ui.range[page]

@@ -146,10 +146,10 @@ void merge(PlotBars &s, int g) {
   s.x.resize(n);
 }
 
-// 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好); 交互 = XView (约束 lim: 家 = 档窗口);
-//   y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称). 视野的改动在下一帧生效 (本帧已设给 ImPlot).
+// 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好); 交互 = XView (调用方在取根之前落定);
+//   y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称).
 // 档位按钮叠在价图左上角 (在图之后提交, 抢得到悬停). 画完光标停在按钮处, 调用方显式定位下一块
-void plot_chart(const char *id, const PlotBars &s, const kit::XLimits &lim, QuotesView &v, const ImVec2 &size, std::span<const ChartSpan> spans, int &cur) {
+void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &size, std::span<const ChartSpan> spans, int &cur) {
   const int n = static_cast<int>(s.bars.size());
   const int w0 = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), v.x.lo) - s.x.begin());
   const int w1 = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), v.x.hi) - s.x.begin());
@@ -336,10 +336,6 @@ void plot_chart(const char *id, const PlotBars &s, const kit::XLimits &lim, Quot
   }
   ImPlot::EndSubplots();
   ImPlot::PopStyleVar(4);
-  kit::XLimits l = lim; // K 线: 滚轮一格 = 左端走到相邻刻度
-  if (!s.intraday)
-    l.days = &day_ax;
-  v.x.settle(l);
   v.cross = v.x.hover;
   if (corner.x >= 0) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
@@ -792,6 +788,7 @@ struct KlineKey {
 struct StockData {
   PlotBars intra;                    // 日内 (未并根)
   std::vector<Candle> days;          // K 线的日根 [k] (= 源的日序列)
+  std::vector<base::Ymd> dates;      // [k] 日根的日 (K 线滚轮的日轴)
   base::Stage<KlineKey, PlotBars> k; // K 线视野的根 (视野 / 图宽变才重建)
 };
 struct StockSeries : base::Stage<StockKey, StockData> {};
@@ -803,18 +800,21 @@ void plot_intraday(const char *name, const PlotBars &intra, uint32_t id, ChartSt
   const size_t nd = std::max<size_t>(1, intra.days.size());
   const double lo = day_edge(0), hi = day_edge(nd);
   st.iv.x.reset({id, st.intraday, nd}, lo, hi);
+  st.iv.x.settle({lo, hi, lo, hi, kMinSpan}); // 上帧记下的视野交互先落定: 本帧的根 / 图即按新视野
   PlotBars s = intra;
   merge(s, lod(st.iv.x.hi - st.iv.x.lo, size.x, false));
-  plot_chart(name, s, {lo, hi, lo, hi, kMinSpan}, st.iv, size, kIntraSpans, st.intraday);
+  plot_chart(name, s, st.iv, size, kIntraSpans, st.intraday);
 }
-// K 线档窗口右端 = 最新一日; 不足一档的历史靠右, 左侧留空
+// K 线档窗口右端 = 最新一日; 不足一档的历史靠右, 左侧留空; 滚轮一格 = 左端走到相邻刻度
 void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size) {
   StockData &v = c.val;
   const size_t nd = v.days.size();
   const double hi = day_edge(nd), lo = hi - kKSpans[st.kline].days * kSlots;
   st.kv.x.reset({id, st.kline, nd}, lo, hi);
+  const kit::DayAxis ax{v.dates, static_cast<double>(kSlots), kEdge};
+  st.kv.x.settle({lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan, 0, 0, &ax});
   v.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
-  plot_chart(name, v.k.val, {lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan}, st.kv, size, kKSpans, st.kline);
+  plot_chart(name, v.k.val, st.kv, size, kKSpans, st.kline);
 }
 
 // 个股行情的图区: 上 日内 (右挂五档, 定宽 = 样板一行; 上下 6 : 4) / 下 K 线; 图占其余, 是主体.
@@ -878,6 +878,8 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     st.series = std::make_shared<StockSeries>();
   st.series->update({src, days}, [&](StockData &d) {
     d = {.days = k_days(src)};
+    for (const Candle &k : d.days)
+      d.dates.push_back(k.date);
     intra_bars(src, days, d.intra, false);
   });
 

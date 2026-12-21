@@ -38,22 +38,34 @@ namespace {
 // 主图横轴 = 日并集轴 (多日横轴 slot_x; 读数只到日): 日界 = kEdge (前收点位所在)
 kit::DayAxis day_axis(const std::vector<base::Ymd> &dates) { return {dates, static_cast<double>(kSlots), kEdge}; }
 
-// 主图 y 恒贴合视野内进 fit 的线 (AutoFit | RangeFit), 上下各留跨度 × kFitMargin (log 轴按对数跨度)
+// 主图 y 恒贴合本帧显示的进 fit 的线, 上下各留跨度 × kFitMargin (log 轴按对数跨度)
 constexpr double kFitMargin = 0.2;
-// 本帧 x 在 fit (切片画全段 / 小字不按视野筛)
-bool fit_x() { return ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].FitThisFrame; }
-// y 轴 y 的留白: 须在本帧进 fit 的 item 都画完之后 (之后当前 y 轴 = y)
-void fit_margin(ImAxis y, bool log) {
-  ImPlot::SetAxis(y);
-  const ImPlotRange &e = ImPlot::GetCurrentPlot()->Axes[y].FitExtents;
-  if (!(e.Min < e.Max))
-    return;
-  assert(!log || e.Min > 0.0);
-  const auto f = [&](double v) { return log ? std::log10(v) : v; };
-  const auto g = [&](double t) { return log ? std::pow(10.0, t) : t; };
-  const double a = f(e.Min), b = f(e.Max), m = kFitMargin * (b - a);
-  ImPlot::FitPointY(g(a - m));
-  ImPlot::FitPointY(g(b + m));
+// 一条 y 轴的贴合范围: 收进 fit 的点 (非有限 / log 轴下 ≤ 0 的略), setup 锁定前设给轴 (ImPlot 自己的 fit 到 EndPlot 才落, 画线时还是上帧的)
+struct FitY {
+  bool log = false;
+  double lo = HUGE_VAL, hi = -HUGE_VAL;
+  void add(std::span<const double> ys) {
+    for (const double y : ys)
+      if (std::isfinite(y) && (!log || y > 0.0))
+        lo = std::min(lo, y), hi = std::max(hi, y);
+  }
+  // 设给 y 轴 ax: 上下留白 (只一个值 → 各留 0.5); 无点 → 不设 (轴照上帧)
+  void setup(ImAxis ax) const {
+    if (!(lo <= hi))
+      return;
+    const auto f = [&](double v) { return log ? std::log10(v) : v; };
+    const auto g = [&](double t) { return log ? std::pow(10.0, t) : t; };
+    const double a = f(lo), b = f(hi), m = a < b ? kFitMargin * (b - a) : 0.5;
+    ImPlot::SetupAxisLimits(ax, g(a - m), g(b + m), ImPlotCond_Always);
+  }
+};
+// setup 锁定前查当前图 item label 的显隐 (锁定时 ImPlot 才把 item 的 ID 域压栈, 这里代压); 未建 → def
+bool shown_before(const char *label, bool def) {
+  ImPlotItemGroup &g = *GImPlot->CurrentItems;
+  ImGui::PushOverrideID(g.ID);
+  const ImPlotItem *it = g.GetItem(label);
+  ImGui::PopID();
+  return it ? it->Show : def;
 }
 
 // 行的线宽: 强调组 (kGroupDefs::accent) 加粗
@@ -207,23 +219,22 @@ void draw_marks(std::vector<kit::EndTag> &marks, float right) {
   ImPlot::PopPlotClipRect();
 }
 
-// 主图一帧的公共件 (NAV / VAL 同一份): 小字筛选视野 + 线尾小字 + 线尾刻度 (VAL) + 显示的线 (只一条 → 现价十字) + 显隐签名 (下帧进 fit 键)
+// 主图一帧的公共件 (NAV / VAL 同一份): 绘图区宽 + 小字筛选视野 + 线尾小字 + 线尾刻度 (VAL) + 显示的线 (只一条 → 现价十字)
 struct PlotFrame {
   PlotMemo &memo;
-  ImPlotRect lim;
+  float w = 1.0f; // 绘图区宽 (px; setup 锁定前就要 = 上帧的, 首帧取图宽)
+  ImPlotRect lim; // 本帧轴范围 (setup 锁定后填)
   std::vector<kit::EndTag> tags;
   std::vector<kit::EndTag> marks;
   std::vector<const LinesSlice *> lines;
-  std::string shown;
   uint64_t view = 0;                  // 视图 gen (切片的身份随它)
   const quote::Clock24 *ck = nullptr; // 24h 横轴变换 (nullptr = A 股钟)
   const quote::Frame &f;              // 本帧 (24h 下外盘行画其源的原始根)
   double now = quote::kNaN;           // 24h 且区间含末日: 此刻的墙钟 (各线末点持平到此刻, 右端锚在此); NaN = 不延
-  // 图例项 label 的显隐记进 shown; 显示 → 该项 (Color = 实际线色), 否则 nullptr
-  const ImPlotItem *item(const char *label) {
+  // 图例项 label 显示 → 该项 (Color = 实际线色), 否则 nullptr
+  const ImPlotItem *item(const char *label) const {
     const ImPlotItem *it = ImPlot::GetItem(label);
     assert(it);
-    shown += it->Show ? '1' : '0';
     return it->Show ? it : nullptr;
   }
 };
@@ -231,13 +242,12 @@ struct PlotFrame {
 } // namespace
 
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
-//      x 段 = 视野 (fit 帧 = 切片全段: 极值都在, fit 不偏), 段外各留一点接线. 抽好的点按 label 留到下帧, 键 (视图, 切片, x 段, 图宽, 此刻) 同 → 复用;
+//      x 段 = 切片全段 (视野恒含整段; 抽好的点即 y 轴贴合所收的点). 抽好的点按 label 留到下帧, 键 (视图, 切片, 图宽, 此刻) 同 → 复用;
 //      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀); 线 = Line24 的两个来处 (同日内栏): 外盘行 raw24 (切片起点起, 同切片口径: 价 / base) 再抽稀 ⇄
 //      其余 抽稀后 hold24 (只在源里相邻处补持平); 该标的不交易的段 (gray24) 只淡灰画, 彩线让开 (live24); 区间含末日 = 各线末点持平到此刻 (PlotFrame::now) ----
 struct ThinKey {
   uint64_t view = 0;
   const LinesSlice *s = nullptr;
-  double x0 = 0, x1 = 0;
   float w = 0;
   double now = 0; // 末点持平到的此刻 (按秒取整; 变了重抽)
   bool operator==(const ThinKey &) const = default;
@@ -249,6 +259,8 @@ struct PlotMemo {
   std::map<std::string, Thinned> thin;       // [item label] 抽稀后画出的两种段 (本帧没画到的丢)
   ImRect nav_box;                            // 上帧 NAV 图例矩阵 (悬停找线避开)
   kit::LgHover band_hl[std::size(kValSets)]; // [ValSetId] 上帧 VAL / MARGIN 图例矩阵
+  float w = 0.0f;                            // 上帧绘图区宽 (px; 0 = 未画过)
+  float room = 0.0f;                         // 上帧量的 x 右端留白 (px): 线尾小字 / 刻度 + 十字标签
 };
 
 namespace {
@@ -280,14 +292,13 @@ void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, c
     i = j;
   }
 }
-// 切片 s 画成 item label (col, 宽 w, flags; plot_path24); ref = 该线的行情键 (24h 下外盘行改画原始根; 无键 = 照切片)
-const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, const ImVec4 &col, float w, ImPlotItemFlags flags = 0, quote::Ref ref = {}) {
-  const bool fit = fit_x() && s.size() > 0;
-  const double x0 = fit ? s.x(0) : pf.lim.X.Min, x1 = fit ? s.x(s.size() - 1) : pf.lim.X.Max;
-  const float pw = std::max(1.0f, ImPlot::GetPlotSize().x);
+// 切片 s 抽稀成 item label 的两种段 (setup 锁定前后都可调); ref = 该线的行情键 (24h 下外盘行改取原始根; 无键 = 照切片)
+const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice &s, quote::Ref ref) {
+  const double x0 = s.size() ? s.x(0) : 0.0, x1 = s.size() ? s.x(s.size() - 1) : 0.0;
+  const float pw = std::max(1.0f, pf.w);
   Thinned &th = pf.memo.thin[label];
   const double now = std::isfinite(pf.now) ? std::floor(pf.now * 60.0) / 60.0 : 0.0;
-  th.update({pf.view, &s, x0, x1, pw, now}, [&](Path24 &t) {
+  th.update({pf.view, &s, pw, now}, [&](Path24 &t) {
     t = {};
     std::vector<double> x, y; // 抽稀点
     std::vector<size_t> src;
@@ -296,7 +307,7 @@ const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlic
       quote::Line24 r = quote::raw24(*pf.ck, pf.f.of(ref), pf.ck->wall(s.x(0)), live);
       for (double &v : r.y)
         v /= s.base;
-      const double e = fit && r.size() ? std::max(x1, r.x.back()) : x1;
+      const double e = r.size() ? std::max(x1, r.x.back()) : x1;
       thin(r.size(), [&](size_t k) { return r.x[k]; }, [&](size_t k) { return r.y[k]; }, x0, e, pw, pf.ck, x, y, src);
       std::vector<uint8_t> g; // [抽稀点] 该点前一段不交易
       for (size_t j = 0; j < src.size(); ++j)
@@ -314,8 +325,13 @@ const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlic
     t = split24(h.x, h.y, h.gray);
   });
   th.frame = ImGui::GetFrameCount();
-  plot_path24(label, th.val, col, w, flags);
-  return &th.val;
+  return th.val;
+}
+// 切片 s 画成 item label (col, 宽 w, flags; thin_path → plot_path24)
+const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, const ImVec4 &col, float w, ImPlotItemFlags flags = 0, quote::Ref ref = {}) {
+  const Path24 &p = thin_path(pf, label, s, ref);
+  plot_path24(label, p, col, w, flags);
+  return &p;
 }
 // 画出的线 (彩段 + 灰段) 的末端 = 两者里 x 最大的有限点; 无 → false
 bool drawn_end(const Path24 &t, ImPlotPoint &e) {
@@ -473,17 +489,11 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *
 // 行 r 的日内形已有结论 (无行情键恒是; 本帧 f 的 Frame::covers): 未到时其线只有日线, 主图等它到了一次画成分钟线
 bool minute_ready(const quote::Frame &f, const LinesRow &r) { return !r.ref.ok() || f.covers(r.ref, true); }
 
-// ---- NAV 主图: 画选中行 (pick: 画层序, 见 picks; 策略在最上层) 的两条线 + 图例矩阵 (最上层, nav_legend);
-//      日内形未到的行 (minute_ready) 整行不画、不进图例, 到了一次画成分钟线;
-//      行刚选中 → ui.reveal 强制回默认显隐一次 (理想列显, 可成交列隐);
-//      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (鼠标在图例矩阵上不算), hot 行显示的线原宽白线画在最上, 图上悬停时其十字竖线处的读数点另标白圆点;
-//      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠);
-//      十字光标 (nav_cross, 同日内栏; 鼠标在图例矩阵上不算): 各线读数 (hot 行底色亮) + 账户线的区间盈亏 / 前复权净资产 / 回撤 + 鼠标近的成交点 ----
-void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, PlotFrame &pf, const quote::Trades *trades) {
-  ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
-  std::vector<NavRow> rows;      // 画序, 只含日内形已有结论的
+// NAV 主图画的行: 选中行 (pick: 画层序, 见 picks; 策略在最上层) 里日内形已有结论的 (minute_ready; 本帧 f)
+std::vector<NavRow> nav_rows(const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, const quote::Frame &f) {
+  std::vector<NavRow> rows;
   for (const int i : pick)
-    if (const LinesRow &row = d.row(i); minute_ready(pf.f, row)) {
+    if (const LinesRow &row = d.row(i); minute_ready(f, row)) {
       NavRow x{&row, {}, {}, {}};
       for (int l = 0; l < kPairLines; ++l) {
         x.s[l] = &v.slice[static_cast<size_t>(i)][l];
@@ -492,7 +502,20 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
       }
       rows.push_back(std::move(x));
     }
-  std::vector<NavLine> on; // 显示的线
+  return rows;
+}
+// NAV 行 x 的线 l 本帧显示: 行刚选中 (ui.reveal) = 默认 (理想列显, 可成交列隐), 否则照 item 现状 (未建 = 显); setup 锁定前调
+bool nav_shown(const TabLinesState &ui, const NavRow &x, int l) { return ui.reveal.contains(line_id(*x.row, l)) ? l != kTrade : shown_before(x.lb[l].c_str(), true); }
+
+// ---- NAV 主图: 画 rows (nav_rows) 的两条线 + 图例矩阵 (最上层, nav_legend);
+//      日内形未到的行 (minute_ready) 整行不画、不进图例, 到了一次画成分钟线;
+//      行刚选中 → ui.reveal 强制回默认显隐一次 (理想列显, 可成交列隐);
+//      悬停联动 (ui.hover): 显示的线里鼠标处最近的一条 → 其行 (鼠标在图例矩阵上不算), hot 行显示的线原宽白线画在最上, 图上悬停时其十字竖线处的读数点另标白圆点;
+//      账户线上叠成交点 (trades: 30 分钟一档, 红 / 绿小圆点; 空 = 不叠);
+//      十字光标 (nav_cross, 同日内栏; 鼠标在图例矩阵上不算): 各线读数 (hot 行底色亮) + 账户线的区间盈亏 / 前复权净资产 / 回撤 + 鼠标近的成交点 ----
+void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, const std::vector<NavRow> &rows, PlotFrame &pf, const quote::Trades *trades) {
+  ImRect &box = pf.memo.nav_box; // 上帧图例矩阵 (悬停找线避开)
+  std::vector<NavLine> on;       // 显示的线
   for (const NavRow &x : rows)
     for (int l = 0; l < kPairLines; ++l) {
       const char *lb = x.lb[l].c_str();
@@ -672,7 +695,19 @@ void plot_contours(const LinesView &v, const ValSet &vs, const kit::LgHover &hl,
 //      两融口集 (MARGIN): 两轴 (余额不随价格走, 不换算成价格) — 右轴 Y2 = 价格背景淡线 (log 开关作用于它), 左轴 Y1 = 各口占比线 + 其 band (占比空间, 与 band 共一个 item),
 //        两口单选 (主图例 Band 列切; ui.margin_on 记着); 线尾小字另加占比 (视野内末个可算点);
 //      价格线 / 占比线 / 开着的 band 线各进各轴的 fit, band 填色 (到图顶 / 底) / 等值线不进 ----
-constexpr float kMarginPxA = 0.35f; // MARGIN 背景价格线的 alpha
+constexpr float kMarginPxA = 0.35f;             // MARGIN 背景价格线的 alpha
+constexpr const char *kBandPx = "##pf_band_px"; // 价格线的 item label (无名: 恒显示)
+// 本帧进 fit 的线收进 y ([0] = Y1, [1] = Y2): 价格线 (VAL → Y1 / MARGIN → Y2) + 开着的口的 band 档线 (+ MARGIN 占比线; Y1); setup 锁定前调
+void band_fit(const PlotFrame &pf, const LinesView &v, int pin, const ValSet &vs, FitY (&y)[2]) {
+  y[vs.margin() ? 1 : 0].add(thin_path(pf, kBandPx, v.slice[static_cast<size_t>(pin)][kIdeal], {}).cy);
+  for (int b = vs.lo; b < vs.hi; ++b)
+    if (shown_before(val_item(kLgBand, b).c_str(), b == vs.show)) {
+      for (const std::vector<double> &l : v.band[b].lines.y)
+        y[0].add(l);
+      if (vs.margin())
+        y[0].add(v.band[b].ratio);
+    }
+}
 void plot_band(TabLinesState &ui, const LinesDerived &d, const LinesView &v, int pin, PlotFrame &pf, ValSetId set) {
   kit::LgHover &hl = pf.memo.band_hl[set];
   const ValSet &vs = kValSets[set];
@@ -689,8 +724,8 @@ void plot_band(TabLinesState &ui, const LinesDerived &d, const LinesView &v, int
     ImVec4 c = row_color(d, pin, kTrade);
     if (mg)
       c.w = kMarginPxA, ImPlot::SetAxes(ImAxis_X1, ImAxis_Y2);
-    plot_slice(pf, "##pf_band_px", sl, c, mg ? 1.0f : 2.0f);
-    if (pf.item("##pf_band_px")) {
+    plot_slice(pf, kBandPx, sl, c, mg ? 1.0f : 2.0f);
+    if (pf.item(kBandPx)) {
       push_tag(pf.tags, pf.lim, sl, ImGui::ColorConvertFloat4ToU32(c), d.row(pin).tag);
       if (!mg) { // 现价十字 + 线尾刻度
         pf.lines.push_back(&sl);
@@ -770,6 +805,13 @@ void plot_band_lines(const char *lb, const BandLines &bd, const double *x, float
   }
 }
 
+void settle_lines_range(LinesRange &range, const std::vector<base::Ymd> &dates) {
+  if (const size_t D = dates.size(); D > 0) {
+    const kit::DayAxis ax = day_axis(dates);
+    range.settle({day_edge(0), day_edge(D), day_edge(0), day_edge(D), kSlots, kSlots, kEdge, &ax});
+  }
+}
+
 LinesRange default_lines_range(int page, const std::vector<base::Ymd> &dates) {
   const int D = static_cast<int>(dates.size());
   const SpanId s = kPageDefs[page].span;
@@ -778,8 +820,9 @@ LinesRange default_lines_range(int page, const std::vector<base::Ymd> &dates) {
   return o;
 }
 
-// ---- 主图: NAV (plot_nav) ↔ VAL / MARGIN (plot_band; MARGIN = 左轴占比 + 右轴价格) 同一框: 贴边 (窄内边距, 不标轴名); y 恒贴合 + 留白 (fit_margin, 各轴各留);
-//      x: 恒贴合 (视野只随区间; 交互 = 区间的视野 (LinesRange), 吸附到整日: 框选 / 平移 / 钉右端滚轮缩放 (一格 = 左端走到所见日 / 周 / 月 / 年刻度的相邻一个) / 双击回全段, 图例矩阵上不起框选); x 右端留出线尾小字 / 刻度 / 十字标签;
+// ---- 主图: NAV (plot_nav) ↔ VAL / MARGIN (plot_band; MARGIN = 左轴占比 + 右轴价格) 同一框: 贴边 (窄内边距, 不标轴名); y 恒贴合本帧显示的线 + 留白 (FitY, 各轴各留);
+//      x = 区间 (交互 = 区间的视野 (LinesRange), 吸附到整日: 框选 / 平移 / 钉右端滚轮缩放 (一格 = 左端走到所见日 / 周 / 月 / 年刻度的相邻一个) / 双击回全段, 图例矩阵上不起框选;
+//      帧首落定, 见 settle_lines_range); x 右端留出线尾小字 / 刻度 / 十字标签; 两轴范围都在画线前定 (当帧即对);
 //      左上角 = 区间档位条 (span_bar) + 其下图例矩阵 ----
 void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
   TabLinesState &ui = c.ui;
@@ -793,28 +836,21 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
   const ValSetId vals = c.pd.vals();
   const bool nav = c.pd.nav(), mg = vals == kSetMargin;
   LinesRange &range = ui.range[page];
-  const kit::DayRange rg = range.bar;                             // 视图所切的区间 (本帧的交互改视野, 下帧才进视图)
+  const kit::DayRange rg = range.bar;                             // 视图所切的区间
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2)); // 贴边: 图区让给线
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 1));
   const std::vector<int> pick = nav ? picks(ui, page, d) : pin >= 0 ? std::vector<int>{pin}
                                                                     : std::vector<int>{}; // 主图画的行
-  LinesFitKey fk{{}, ui.roll.gen, pin, rg.d0, rg.d1, page, ui.log_y, nav ? ui.overlay.clock : 0, ui.shown_key};
-  std::vector<quote::Ref> waits; // 在等日内形的行情键
-  for (const int i : pick) {
-    const LinesRow &r = d.row(i);
-    fk.lines.insert(fk.lines.end(), std::begin(r.line), std::end(r.line));
-    if (!minute_ready(fr, r))
+  std::vector<quote::Ref> waits;                                                          // 在等日内形的行情键
+  for (const int i : pick)
+    if (const LinesRow &r = d.row(i); !minute_ready(fr, r))
       waits.push_back(r.ref);
-  }
   const bool wait = !waits.empty(); // 有线在等日内形
-  if (fk != ui.fit_key)
-    ImPlot::SetNextAxesToFit();
   if (ImPlot::BeginPlot(nav ? "##portfolio" : mg ? "##pf_margin"
                                                  : "##pf_val",
                         size, ImPlotFlags_NoLegend | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoMenus)) {
-    ui.fit_key = fk;
-    constexpr ImPlotAxisFlags kFitY = ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit;
-    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_AutoFit, kFitY | ImPlotAxisFlags_NoTickLabels); // 左轴刻度字标在图内左侧 (不占轴旁一列: 图区左缘不随刻度字宽变)
+    constexpr ImPlotAxisFlags kLock = ImPlotAxisFlags_Lock;                           // 轴范围只由本帧设 (ImPlot 自带的拖动 / 滚轮不起)
+    ImPlot::SetupAxes(nullptr, nullptr, kLock, kLock | ImPlotAxisFlags_NoTickLabels); // 左轴刻度字标在图内左侧 (不占轴旁一列: 图区左缘不随刻度字宽变)
     kit::DayAxis ax = day_axis(dates);
     kit::setup_day_axis(ax);
     const quote::Clock24 *ck = nav ? ui.clock.of(dates, kClockDefs[ui.overlay.clock].fold) : nullptr; // NAV: 横轴按墙钟变换 (与日内栏同一开关)
@@ -825,48 +861,58 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
       char f[16];
       std::snprintf(f, sizeof(f), "%%.%df%%%%", ui.margin_on >= 0 ? kVal[ui.margin_on].prec : 2);
       ImPlot::SetupAxisFormat(ImAxis_Y1, f);
-      ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kFitY);
+      ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | kLock);
     }
     if (ui.log_y)
       ImPlot::SetupAxisScale(px, ImPlotScale_Log10);
-    // x fit 帧的视野还是上帧的 (区间刚变时可能整段在外): 小字不按视野筛, 全收来量留白宽度
-    const ImPlotRect cur = ImPlot::GetPlotLimits(); // 先锁 setup, FitThisFrame 才定
-    if (ck)                                         // 24h: 开着的时段的竞价 / 休 / 常规段竖条底色 (视野够窄才画), 压在线下
-      plot_sessions24(*ck, overlay_shade(ui.overlay));
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{*ui.plot, fit_x() ? ImPlotRect(-DBL_MAX, DBL_MAX, -DBL_MAX, DBL_MAX) : cur, {}, {}, {}, {}, ui.view.gen, ck, fr};
+    PlotFrame pf{.memo = *ui.plot, .w = ui.plot->w > 0.0f ? ui.plot->w : size.x, .view = ui.view.gen, .ck = ck, .f = fr};
     if (ck && rg.d1 == static_cast<int>(dates.size()))
       pf.now = quote::wall_live();
+    const std::vector<NavRow> rows = nav ? nav_rows(d, v, pick, fr) : std::vector<NavRow>{};
+    // 轴范围 (setup 锁定前定, 本帧画线即按它):
+    //   x = 区间, 右端再扩一段: 区间末点 (24h 且含末日 = 此刻) 右侧留出线尾小字 / 刻度 + 十字标签的宽度 (上帧量的 memo.room), 按显示轴 (墙钟折叠后) 算像素;
+    //   y = 本帧显示的进 fit 的线 (NAV 各线 / band_fit) + 留白, 各轴各留
+    if (rg.d1 > rg.d0) {
+      const double x0 = slot_x(static_cast<size_t>(rg.d0), 0), x1 = std::isfinite(pf.now) ? ck->axis(pf.now) : slot_x(static_cast<size_t>(rg.d1), 0);
+      const float tw = pf.memo.room, W = pf.w;
+      double xr = x1;
+      if (W > 2.0f * tw && ck) {
+        const double u0 = ck->disp(ck->wall(x0)), u1 = ck->disp(ck->wall(x1));
+        xr = ck->axis(ck->undisp(u1 + (u1 - u0) * tw / (W - tw)));
+      } else if (W > 2.0f * tw) {
+        xr = x1 + (x1 - x0) * tw / (W - tw);
+      }
+      ImPlot::SetupAxisLimits(ImAxis_X1, x0, xr, ImPlotCond_Always);
+    }
+    FitY fy[2] = {{.log = ui.log_y && !mg}, {.log = ui.log_y}}; // [Y1, Y2]
+    for (const NavRow &x : rows)
+      for (int l = 0; l < kPairLines; ++l)
+        if (nav_shown(ui, x, l))
+          fy[0].add(thin_path(pf, x.lb[l].c_str(), *x.s[l], x.row->ref).cy);
+    if (!nav && pin >= 0 && !wait)
+      band_fit(pf, v, pin, kValSets[vals], fy);
+    fy[0].setup(ImAxis_Y1);
+    if (mg)
+      fy[1].setup(ImAxis_Y2);
+    pf.lim = ImPlot::GetPlotLimits(); // 锁 setup
+    pf.memo.w = ImPlot::GetPlotSize().x;
+    if (ck) // 24h: 开着的时段的竞价 / 休 / 常规段竖条底色 (视野够窄才画), 压在线下
+      plot_sessions24(*ck, overlay_shade(ui.overlay));
     if (nav)
-      plot_nav(ui, d, v, pick, pf, trades);
+      plot_nav(ui, d, v, rows, pf, trades);
     else if (pin >= 0 && !wait)
       plot_band(ui, d, v, pin, pf, vals);
     range.track(!(nav ? pf.memo.nav_box : pf.memo.band_hl[vals].box).Contains(ImGui::GetMousePos()));
     if (wait)
       kit::plot_hint(mk.wait(waits).c_str());
-    fit_margin(px, ui.log_y);
-    if (mg)
-      fit_margin(ImAxis_Y1, false);
     thin_prune(pf.memo);
-    ui.shown_key = std::move(pf.shown);
     kit::NowCross cross{};
     const bool crossed = now_cross(pf, dates, cross);
     const float cw = crossed ? kit::now_cross_width(cross, kTagScale) + kit::kTagGap : 0.0f; // 十字右壁标签占的宽 (小字 / 刻度让开)
-    // 本帧 x fit (自动 / 双击): x 右端再扩一段, 区间末点 (24h 且含末日 = 此刻) 右侧留出线尾小字 / 刻度 + 十字标签的宽度;
-    //   NAV 留固定像素宽 kTagRoom + 线尾短横 (不随标签 / 缩放变 ⇒ 各线末点锚在同一像素列), 按显示轴 (墙钟折叠后) 算像素; VAL / MARGIN 按标签 / 刻度取宽者
-    if (fit_x() && (nav || !pf.tags.empty()) && rg.d1 > rg.d0) {
-      const float tw = (nav ? ImGui::GetFontSize() * kTagScale * kTagRoom + kEndTick + kit::kTagGap : std::max(kit::end_tags_width(pf.tags, kTagScale), marks_width(pf.marks))) + cw, W = ImPlot::GetPlotSize().x;
-      const double x0 = slot_x(static_cast<size_t>(rg.d0), 0), x1 = std::isfinite(pf.now) ? ck->axis(pf.now) : slot_x(static_cast<size_t>(rg.d1), 0);
-      if (W > 2.0f * tw) {
-        if (ck) {
-          const double u0 = ck->disp(ck->wall(x0)), u1 = ck->disp(ck->wall(x1));
-          ImPlot::FitPointX(ck->axis(ck->undisp(u1 + (u1 - u0) * tw / (W - tw))));
-        } else {
-          ImPlot::FitPointX(x1 + (x1 - x0) * tw / (W - tw));
-        }
-      }
-    }
+    // 下帧 x 右端的留白: NAV 留固定像素宽 kTagRoom + 线尾短横 (不随标签 / 缩放变 ⇒ 各线末点锚在同一像素列); VAL / MARGIN 按标签 / 刻度取宽者; 再加十字标签
+    pf.memo.room = nav || !pf.tags.empty() ? (nav ? ImGui::GetFontSize() * kTagScale * kTagRoom + kEndTick + kit::kTagGap : std::max(kit::end_tags_width(pf.tags, kTagScale), marks_width(pf.marks))) + cw : 0.0f;
     kit::y_ticks_inside(ImAxis_Y1, 0, true);
     kit::draw_end_tags(pf.tags, kTagScale, tags_right() - cw, nav ? kEndTick : 0.0f);
     draw_marks(pf.marks, tags_right() - cw);
@@ -874,10 +920,6 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
       kit::draw_now_cross(cross, kTagScale, tags_right());
     const ImVec2 corner = ImPlot::GetPlotPos();
     ImPlot::EndPlot();
-    if (const size_t D = dates.size(); D > 0) {
-      range.settle({day_edge(0), day_edge(D), day_edge(0), day_edge(D), kSlots, kSlots, kEdge, &ax});
-      range.cover(static_cast<int>(D), lines_edge);
-    }
     const ImVec2 next = ImGui::GetCursorScreenPos(); // 档位条叠在图上 (图之后提交, 抢得到悬停), 画完光标回图下
     ImGui::SetCursorScreenPos(ImVec2(corner.x + kBarPad, corner.y + kBarPad));
     span_bar(range, dates);

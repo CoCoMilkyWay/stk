@@ -5,7 +5,7 @@
 //   横轴 (主图 / 叠加图 / CTA / 价格库同一编码): x = 日下标 · kSlots + 行末槽 (竞价并入首根), 刻度只到日
 //   左栏 (PageLayout): 主图 + 区间条 (NAV 上方可叠日内栏) | 只一张叠加图 (FLOW) | CTA 三图 + 区间条 + 中栏; 右栏 = 右表 (各页同一骨架, 定宽)
 //   选中 (PickMode): 多选 (NAV / FLOW, 落盘) | 单选标的 (VAL / MARGIN / CTA); 展开行 / 自选 / 估值换权重 / log 各页同一份, 区间各页一份
-//   各图 ↔ 右表悬停联动 (kit/chart/HoverSync.hpp); 主图内容的历史部分 / 区间 / 页 / log / 24h / 显隐任一变才重 fit (LinesFitKey; 当日尾随快照动不算)
+//   各图 ↔ 右表悬停联动 (kit/chart/HoverSync.hpp); 主图 y 恒贴合本帧显示的线, x = 区间 (两轴范围画线前定)
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
@@ -37,20 +37,6 @@ namespace market::gui {
 
 using namespace alpha::engine;
 using namespace quote;
-
-// 主图 fit 键: 主图画的全部内容的历史部分 (所画各行的线 (持着) / 滚动分位 / 标的 / 区间; 当日尾随快照动不算) + 页 + log + 24h
-// + 上帧主图例各线显隐; 与上次 fit 的不同 → 本帧 fit
-struct LinesFitKey {
-  std::vector<std::shared_ptr<const Line>> lines; // 所画各行 (画层序) 的两线
-  uint64_t roll = 0;                              // 滚动分位 gen (VAL / MARGIN band)
-  int pin = -1;                                   // VAL / MARGIN 标的 (行号)
-  int d0 = 0, d1 = 0;                             // 区间
-  int page = 0;                                   // LinesPage
-  bool log = false;
-  int clock = 0;     // ClockMode (NAV)
-  std::string shown; // 上帧主图例各线显隐
-  bool operator==(const LinesFitKey &) const = default;
-};
 
 // 主图的视野 + 区间条 (ViewBar: 视野吸附到整日, 区间 [d0, d1) = 日并集轴下标; 区间条把手吸附月初 / 末尾, 主图左上角档位 = 末日往前推一档; 日轴变 → 页的默认档)
 using LinesRange = kit::ViewBar<kit::XView>;
@@ -187,7 +173,7 @@ struct LinesList {
   void move(const std::string &a, const std::string &b); // a 挪到 b 的位置 (其间的顺移), 即存
 };
 
-struct PlotMemo; // 主图跨帧件: 各线的抽稀点 / 上帧图例矩阵 (lines/Plot.cpp)
+struct PlotMemo; // 主图跨帧件: 各线的抽稀点 / 上帧图例矩阵 / 上帧图宽与右端留白 (lines/Plot.cpp)
 // 行情页 (五页共用) 的 UI 态: 各级缓存 + 选中 / 区间 / 显隐 + 自选 + 叠加图档位 + CTA 设定
 struct TabLinesState {
   base::Stage<LinesDerKey, LinesDerived> der;
@@ -212,8 +198,6 @@ struct TabLinesState {
   bool log_y = false;
   bool nav_lg_open = false;                                                                                                                                       // NAV 主图例展开 (净 / 毛与夏普列; 折起只留年换手)
   std::set<std::string> reveal;                                                                                                                                   // 待在主图例里回默认显隐的线 ID (行刚选中; 画到时消费; 理想列显, 可成交列隐)
-  std::string shown_key;                                                                                                                                          // 上帧主图各线显隐 (进 fit 键)
-  LinesFitKey fit_key;                                                                                                                                            // 上次 fit 的键 (BeginPlot 没起来不记: 下帧照 fit)
   std::shared_ptr<PlotMemo> plot;                                                                                                                                 // 主图跨帧件
   int cat[kPages] = {features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool, features::pool::kGroupPool}; // [LinesPage] 右表类别条选中组 (RowGroup)
   BasketFilter filter[features::pool::kBasketGroups] = {{}, {}, {.n_hi = 500, .flow = 5.f}};                                                                      // [BasketGroup] 默认: 指数 / 行业不滤, 概念 只数 ≤ 500 且 |流入| ≥ 5%

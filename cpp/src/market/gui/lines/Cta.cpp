@@ -54,12 +54,11 @@ struct XAxis {
     for (size_t d = 0; d < ds.size(); ++d)
       if (ds.off[d] < ds.off[d + 1])
         dates.push_back(r.dates[d0 + d]), xs.push_back(static_cast<double>(ds.off[d]) - 0.5), last.push_back(ds.off[d + 1] - 1);
-    const bool time = c.view.hi - c.view.lo < 3.0 * kSlots;
-    ax = {dates, 1.0, 0.0, xs, [&r, time](double v) {
+    ax = {dates, 1.0, 0.0, xs, [&r, &c](double v) {
             if (v < 0 || v > static_cast<double>(r.se->c.size()) - 1)
               return kit::When{};
             const size_t i = static_cast<size_t>(std::lround(v));
-            return kit::When{day_of(r, i), time ? slot_label(slot_of(r, i)) : -1};
+            return kit::When{day_of(r, i), c.view.hi - c.view.lo < 3.0 * kSlots ? slot_label(slot_of(r, i)) : -1};
           }};
   }
   XAxis(const XAxis &) = delete;
@@ -97,8 +96,10 @@ size_t dix(const app::CtaResult &r, size_t i) { return r.se->t[i] / kSlots - r.s
 //      交互 = XView (三图同一份: 左键横向框选, 右键平移, 滚轮钉右端缩放, 双击回全段); y 恒随视野贴合;
 //      光标 = 橙色竖线 (同 OrderFlow 锚线): 常显 (初放视野正中), 只能拖动 (其上不起框选), 标注时刻;
 //      净值图 (策略 / 持有 / 成本带) 恒以视野首根的前一根 = 1, 回撤自该根起算: 视野怎么变 (框选 / 滚轮 / 平移 / 区间条 / 双击) 都随之重新对齐 ----
-// 三图一帧的公共件: 视野取样 (每 step 根取末根: at = 根下标, xs = 横坐标) + 对齐根 anc (视野首根的前一根; 视野自首根起 = 首根)
-//   + 横轴 xd (不可拷) + 光标 pin (三图同一条; 拖了 → pinned)
+// 视野的家 = 全段 (n 根); 滚轮一格 = 左端走到相邻刻度 (横轴 ax)
+kit::XLimits cta_limits(size_t n, const kit::DayAxis &ax) { return {-0.5, static_cast<double>(n) - 0.5, -0.5, static_cast<double>(n) - 0.5, kMinBars, 0, 0, &ax}; }
+// 三图一帧的公共件 (视野已落定): 视野取样 (每 step 根取末根: at = 根下标, xs = 横坐标) + 对齐根 anc (视野首根的前一根; 视野自首根起 = 首根)
+//   + 横轴 xd + 光标 pin (三图同一条; 拖了 → pinned)
 struct CtaFrame {
   CtaState &c;
   const app::CtaResult &r;
@@ -109,19 +110,17 @@ struct CtaFrame {
   std::vector<size_t> at;
   std::vector<double> xs;
   size_t anc;
-  XAxis xd;
+  const XAxis &xd;
   double pin;
   bool pinned;
-  CtaFrame(CtaState &c_, const app::CtaResult &r_, float w_)
+  CtaFrame(CtaState &c_, const app::CtaResult &r_, const XAxis &xd_, float w_)
       : c(c_), r(r_), se(*r_.se), tr(*r_.tr), w(w_), n(se.c.size()), step(std::max<size_t>(1, static_cast<size_t>((c.view.hi - c.view.lo) / std::max(1.0f, w)))),
-        at(sample(n, c.view.lo, c.view.hi, step)), xs(at.begin(), at.end()), anc(first() ? first() - 1 : 0), xd(r, c),
+        at(sample(n, c.view.lo, c.view.hi, step)), xs(at.begin(), at.end()), anc(first() ? first() - 1 : 0), xd(xd_),
         pin(c.cursor >= 0 ? c.cursor : std::clamp((c.view.lo + c.view.hi) / 2, 0.0, static_cast<double>(n - 1))), pinned(c.cursor < 0) {}
   CtaFrame(const CtaFrame &) = delete;
   // 视野内首 / 末根
   size_t first() const { return static_cast<size_t>(std::clamp(std::ceil(c.view.lo), 0.0, static_cast<double>(n - 1))); }
   size_t last() const { return static_cast<size_t>(std::clamp(std::floor(c.view.hi), 0.0, static_cast<double>(n - 1))); }
-  // 视野的家 = 全段; 滚轮一格 = 左端走到相邻刻度
-  kit::XLimits limits() const { return {-0.5, static_cast<double>(n) - 0.5, -0.5, static_cast<double>(n) - 0.5, kMinBars, 0, 0, &xd.ax}; }
   // 根 i 的仓位变化 (买 > 0 / 卖 < 0)
   float dw(size_t i) const { return tr.strat.run.w[i] - (i ? tr.strat.run.w[i - 1] : 0.0f); }
   // 逐根序列 v 在各取样点的值
@@ -399,12 +398,14 @@ void dd_plot(CtaFrame &f, float h) {
   ImPlot::EndPlot();
 }
 
-// 左栏 (size): 标题 (标的 name 高亮 · 模型 · 窗 · 视野 · 粒度) + 三图 + 区间条; 三图之后落定交互 (光标 / 视野) 改 c
+// 左栏 (size): 标题 (标的 name 高亮 · 模型 · 窗 · 视野 · 粒度) + 三图 + 区间条; 视野交互在三图之前落定, 光标在三图之后, 都改 c
 void plots(CtaState &c, const app::CtaResult &r, const char *name, const BandSrc &pb, int years, const ImVec2 &size) {
   const size_t n = r.se->c.size();
   if (c.view.reset(r.ref, -0.5, static_cast<double>(n) - 0.5)) // 换标的: 回全段, 光标重放
     c.cursor = -1;
-  CtaFrame f(c, r, size.x);
+  const XAxis xd(r, c);
+  c.view.settle(cta_limits(n, xd.ax)); // 上帧三图记下的视野交互先落定: 本帧取样 / 三图即按新视野
+  CtaFrame f(c, r, xd, size.x);
   const Flips fl = flips_of(f);
 
   const std::string model = std::string(cta::Band::kinds[r.spec.band.kind].name) + " / " + cta::Reduce::kinds[r.spec.reduce.kind].name + " / " +
@@ -426,7 +427,6 @@ void plots(CtaState &c, const app::CtaResult &r, const char *name, const BandSrc
   price_plot(f, pb, years, fl, h1);
   const ImVec2 corner = nav_plot(f, ph - h1 - h3);
   dd_plot(f, h3);
-  c.view.settle(f.limits());
   if (corner.x >= 0) { // 净值图 y 轴切换: 叠在右上角, 画完光标回图下
     static const char *const kScale[] = {"对数", "绝对"};
     float bw = 2.0f;

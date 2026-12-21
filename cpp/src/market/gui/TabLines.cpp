@@ -233,6 +233,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
   const LinesRollKey rk{d.axis, pin >= 0 ? val_leg(d.row(pin), ui.flip) : LinesLeg{}, ui.band_years};
   ui.roll.update(rk, [&](LinesRolls &r) { make_lines_roll(rk, r); });
   LinesRange &rg = ui.range[page];
+  settle_lines_range(rg, d.dates());
   rg.cover(static_cast<int>(d.dates().size()), lines_edge);
   const LinesPctKey pk{d.axis, d.vals, d.rows.size(), ui.band_years, rg.bar.d1, ui.flip};
   ui.pct.update(pk, [&](LinesPcts &p) { make_lines_pct(pk, d, p); });
@@ -287,7 +288,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
     ImGui::BeginGroup();
     if (ih > 0.0f)
       overlay_child(ImVec2(left, ih));
-    render_lines_plot(c, ImVec2(left, ih > 0.0f ? ph - ih - st.ItemSpacing.y : ph)); // fit 只作用于紧接的 BeginPlot: 须在日内栏之后
+    render_lines_plot(c, ImVec2(left, ih > 0.0f ? ph - ih - st.ItemSpacing.y : ph));
     render_lines_range(c, ImVec2(left, kRangeH));
     ImGui::EndGroup();
     break;

@@ -126,9 +126,9 @@ inline DayAxis point_days(std::span<const base::Ymd> dates) {
 }
 // 鼠标读数 (ImPlot 的格式回调, ud = 轴)
 inline int day_axis_fmt(double v, char *buf, int size, void *ud) { return static_cast<const DayAxis *>(ud)->text(v, buf, size); }
-// 当前图的 X1 设为日轴 (SetupAxis 之后, SetupFinish 之前)
-inline void setup_day_axis(DayAxis &a) {
-  ImPlot::SetupAxisFormat(ImAxis_X1, day_axis_fmt, &a);
+// 当前图的 X1 设为日轴 (SetupAxis 之后, SetupFinish 之前; 回调只读 a)
+inline void setup_day_axis(const DayAxis &a) {
+  ImPlot::SetupAxisFormat(ImAxis_X1, day_axis_fmt, const_cast<DayAxis *>(&a));
   ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = day_locator;
 }
 // 滚轮一格 (右端 hi 钉住) 的左端: 档 u (= 图上所见刻度的档) 的刻度里, 自 lo 朝缩放方向的相邻一个 (dir > 0 放大: lo 之后且 ≤ hi − min 的首个; dir < 0 缩小: lo 之前的末个);
@@ -155,8 +155,9 @@ struct XLimits {
   const DayAxis *days = nullptr;
 };
 // x 视野 (ASSET 行情两图 / Lines 主图 / CTA 三图同一件): [lo, hi] 轴坐标, 交互只改它 (各图照它设 x; ImPlot 自带的拖动 / 滚轮 / 双击不起):
-//   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大; 带日轴则一格 = 左端走到所见日 / 周 / 月 / 年刻度的相邻一个) · 双击 = 回家;
-//   一帧: 各图 (BeginPlot 之后) track(可起框选 / 双击) → 都画完 settle 一次落定 (改动下一帧进图)
+//   左键横拖 = 框选放大 (屏上拖过 ≥ kPx 才算; 拖动中联动的各图同画竖带) · 右键拖 = 平移 · 滚轮 = 钉住右端缩放 (一格宽 × kWheel^±1, 上滚 = 放大;
+//   带日轴则一格 = 左端走到所见日 / 周 / 月 / 年刻度的相邻一个, 一帧攒下几格走几个) · 双击 = 回家;
+//   一帧: 画图之前 settle 一次落定 (本帧的输入 + 上帧各图 track 记下的悬停 / 图几何; 改动本帧即进图) → 各图 (BeginPlot 之后) track (可起框选 / 双击)
 struct XView {
   static constexpr float kPx = 4.f;
   static constexpr double kWheel = 0.8;
@@ -185,7 +186,7 @@ struct XView {
   }
   // 返回视野变了
   bool settle(const XLimits &l) {
-    if (frame_ != ImGui::GetFrameCount()) // 本帧没有图起来
+    if (frame_ != ImGui::GetFrameCount() - 1) // 上帧没有图起来
       hover = arm_ = false;
     const double a = lo, b = hi;
     const ImGuiIO &io = ImGui::GetIO();
@@ -218,13 +219,21 @@ struct XView {
       lo = pan_lo_ - d, hi = pan_hi_ - d;
       ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     }
-    if (const double s = hover && io.MouseWheel != 0 && l.days ? day_step(*l.days, lo, hi, l.min, day_ticks(*l.days, r_, wpx_).u, io.MouseWheel > 0 ? 1 : -1) : kNaN; !std::isnan(s)) {
-      lo = s;
-    } else if (hover && io.MouseWheel != 0) {
-      double w = cells((hi - lo) * std::pow(kWheel, io.MouseWheel), 0);
-      if (l.q > 0 && w == cells(hi - lo, 0)) // 格太少缩不动: 至少挪一格
-        w += io.MouseWheel > 0 ? -l.q : l.q;
-      lo = hi - std::clamp(w, l.min, l.b1 - l.b0);
+    if (hover && io.MouseWheel != 0) {
+      int k = 0; // 走过的刻度数
+      if (l.days)
+        for (const int u = day_ticks(*l.days, r_, wpx_).u, n = std::max(1, static_cast<int>(std::lround(std::abs(io.MouseWheel)))); k < n; ++k) {
+          const double s = day_step(*l.days, lo, hi, l.min, u, io.MouseWheel > 0 ? 1 : -1);
+          if (std::isnan(s))
+            break;
+          lo = s;
+        }
+      if (k == 0) {
+        double w = cells((hi - lo) * std::pow(kWheel, io.MouseWheel), 0);
+        if (l.q > 0 && w == cells(hi - lo, 0)) // 格太少缩不动: 至少挪一格
+          w += io.MouseWheel > 0 ? -l.q : l.q;
+        lo = hi - std::clamp(w, l.min, l.b1 - l.b0);
+      }
     }
     const double w = std::min(hi - lo, l.b1 - l.b0);
     lo = grid(std::clamp(lo, l.b0, l.b1 - w), 0), hi = grid(lo + w, 0);
