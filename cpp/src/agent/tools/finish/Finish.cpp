@@ -1,11 +1,11 @@
 // finish — 收尾: name → 入库 / 未入库 / 不提交 (会话结束) ⇄ 没收尾 (name 不是本作用域的候选 / 已在正式库 / 与正式库的因子同式, 会话照常)
-#include "agent/app/tools/finish/Finish.hpp"
-#include "agent/app/rig/Feed.hpp"
+#include "agent/tools/finish/Finish.hpp"
+#include "agent/rig/Feed.hpp"
 
 #include <cassert>
 #include <cmath>
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
 
@@ -66,4 +66,4 @@ Draw sample<Mode::FinishNone>(Feed &) { return {.tool = Tool::Finish}; }
 template <>
 Draw sample<Mode::FinishFail>(Feed &p) { return {.tool = Tool::Finish, .args = {{"name", "nonexist_v" + std::to_string(1 + p.below(99))}}}; }
 
-} // namespace agent::app
+} // namespace agent

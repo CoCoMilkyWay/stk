@@ -1,5 +1,5 @@
-#include "agent/app/lab/Result.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/lab/Result.hpp"
+#include "agent/core/Text.hpp"
 
 #include "lib/factor/expr/Expr.hpp" // negated
 #include "lib/factor/stat/Book.hpp"
@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <utility>
 
-namespace agent::app {
+namespace agent {
 
 namespace {
 
@@ -149,4 +149,4 @@ std::string gate_miss(const Gate &g, const Result &r) {
   return w ? "未达入库门槛: " + gate_cmp(g, r) : "本持有期无权重";
 }
 
-} // namespace agent::app
+} // namespace agent

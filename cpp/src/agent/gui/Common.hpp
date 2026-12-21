@@ -1,6 +1,6 @@
 // Common — Agent 各页的界面公共件: Mine / Tools / Config 页与各工具的展示 (tools/<工具>/<工具>.cpp) 共用
 //   版式: 尺寸一律按字宽 (em); 表单 = 左列项名 + 右列控件 (三页同一列宽), 节标题 = 带注的 kit::section (名 · 说明);
-//     按钮同 kit (Kit.hpp): 一行控件里的用 Button (定宽 btn_size), 嵌在文字行 / 表格行里的用 SmallButton
+//     按钮同 kit (Widget.hpp): 一行控件里的用 Button (定宽 btn_size), 嵌在文字行 / 表格行里的用 SmallButton
 //   文本: 悬浮提示 / 换行文本 / 可折叠的长文框 (按段排版缓存, 每帧只画看得见的段); 输入框用 kit::input_text / input_multiline
 //   看不见不算 (逐帧现算看不见的东西是帧时间杀手, 各页同一套): 悬浮的全文悬停时才成文 / 过滤的检索面有过滤词才成串 /
 //     列表一律等高行 (长文只画首行, 悬浮看全), 只填视野内的行 / 变高的块 (过程页一步一块) 记上帧的高, 视野外只占位
@@ -9,9 +9,10 @@
 //   展示: 节标题 / 数格 (涨红跌绿) / 表 / 20 组柱 / 折线 / 分箱柱
 #pragma once
 
-#include "agent/app/lab/Desk.hpp"
+#include "agent/app/Catalog.hpp"
+#include "agent/lab/Desk.hpp"
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include "imgui.h"
 
@@ -26,7 +27,7 @@ namespace state {
 struct SharedData;
 }
 
-namespace agent::app {
+namespace agent {
 struct Asked;
 }
 
@@ -106,10 +107,10 @@ void culled(float &h, bool keep, F &&draw) {
 }
 
 // ---- 作用域行 ----
-void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog::PoolRow> &rows, const app::Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
+void scope_row(state::SharedData &data, agent::Scope &o, std::vector<app::catalog::PoolRow> &rows, const agent::Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
 
 // ---- ask_human 的逐题点选 (在问它时; 返回按了交答案; 答完的展示 = 结果的版式) ----
-bool edit_asked(agent::app::Asked &a);
+bool edit_asked(agent::Asked &a);
 
 // ---- 工具展示 ----
 void heading(const std::string &s);                               // 节标题

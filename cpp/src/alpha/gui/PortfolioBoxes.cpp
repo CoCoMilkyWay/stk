@@ -7,7 +7,7 @@
 #include "lib/kit/chart/Palette.hpp" // kUp / kDn
 #include "lib/kit/table/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
 #include "lib/kit/task/Task.hpp"     // status_color
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>

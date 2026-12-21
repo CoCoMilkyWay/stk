@@ -1,7 +1,7 @@
-#include "market/quote/lib/BasketRow.hpp"
+#include "market/quote/price/BasketRow.hpp"
 
 #include "data/fund/Scan.hpp"
-#include "features/bar/bar1m/Bar1mDay.hpp"
+#include "features/bar/minute/Bar1mDay.hpp"
 #include "features/pool/Select.hpp"
 
 #include <algorithm>

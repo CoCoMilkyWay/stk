@@ -8,7 +8,7 @@
 #include "imgui.h"
 #include "implot.h"
 #include "lib/kit/chart/Palette.hpp" // kRefLine
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <algorithm>
 #include <array>

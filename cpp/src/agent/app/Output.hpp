@@ -8,8 +8,8 @@
 //     <工具>/NN_<模式>.md      一个模式一份: 交给 agent 的整段 (标题 + 正文); 折叠模式 = 前面进折叠样例的各调用折叠后留的, 放末位; help 不另出 (= README)
 #pragma once
 
-#include "agent/app/lab/Result.hpp"
-#include "agent/app/lab/Scope.hpp"
+#include "agent/lab/Result.hpp"
+#include "agent/lab/Scope.hpp"
 
 #include <memory>
 #include <string>

@@ -2,7 +2,7 @@
 #include "live/gui/board/Common.hpp"
 
 #include "lib/kit/table/Sheet.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 namespace live::gui::detail {
 

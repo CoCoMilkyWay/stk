@@ -1,12 +1,12 @@
 // doc.factors — 查研报因子: query / n / skip → 版图 (类别 · 出处流派 · 数据周期 × 预测期) + 因子表 → 列表版式
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/List.hpp"
-#include "agent/app/tools/doc/Corpus.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/List.hpp"
+#include "agent/tools/doc/Corpus.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-namespace agent::app {
+namespace agent {
 
 using namespace corpus;
 
@@ -82,4 +82,4 @@ Draw sample<Mode::DocFactors>(Feed &p) {
   return {.tool = Tool::DocFactors, .args = {{"query", kWords[p.below(6)]}, {"n", 3 + p.below(5)}}};
 }
 
-} // namespace agent::app
+} // namespace agent

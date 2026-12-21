@@ -1,4 +1,4 @@
-#include "agent/app/rig/Notes.hpp"    // kNoteKinds
+#include "agent/rig/Notes.hpp"    // kNoteKinds
 #include "alpha/factors/File.hpp"     // valid_factor_name
 #include "alpha/factors/Table.hpp"    // kFactorLevels
 #include "data/fund/Axis.hpp"         // asset_axis
@@ -71,7 +71,7 @@ bool known(Node n, const Key &k) {
   case Seg::Portfolio:
     return alpha::factors::valid_factor_name(k.name);
   case Seg::Note:
-    return std::any_of(std::begin(agent::app::kNoteKinds), std::end(agent::app::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
+    return std::any_of(std::begin(agent::kNoteKinds), std::end(agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
   case Seg::FgnLvl:
     return std::any_of(std::begin(market::quote::kLevelName), std::end(market::quote::kLevelName), [&](const char *l) { return k.level == l; });
   case Seg::FgnCode:

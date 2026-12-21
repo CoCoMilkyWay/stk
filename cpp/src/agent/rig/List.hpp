@@ -6,8 +6,8 @@
 //   结果 = 列表型 Res (Res::list: 一句关键数既是一行也是折叠)
 #pragma once
 
-#include "agent/app/core/Text.hpp"
-#include "agent/app/rig/Rig.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 struct List {
   // 计数的写法: 命中一节 "<where><计数><noun><aside>; [<order>, ]<window>" ⇄ 一行 "<计数><noun><top><aside>"
@@ -84,4 +84,4 @@ struct List {
   }
 };
 
-} // namespace agent::app
+} // namespace agent

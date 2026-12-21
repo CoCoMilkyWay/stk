@@ -3,13 +3,13 @@
 //   说明 tools/ask_human/README.md; 实现 tools/ask_human/AskHuman.cpp
 #pragma once
 
-#include "agent/app/rig/Rig.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 struct Pick {
   std::vector<bool> on;
@@ -37,4 +37,4 @@ struct AskRes final : Res {
 
 void auto_answer(Asked &a); // 输出样例的后门: 首题照推荐, 其余题挑一个没推荐的, 附一句言
 
-} // namespace agent::app
+} // namespace agent

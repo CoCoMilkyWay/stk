@@ -1,7 +1,7 @@
-#include "agent/app/session/Journal.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/session/Mine.hpp"
-#include "agent/app/session/Prompt.hpp"
+#include "agent/app/Journal.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/app/Mine.hpp"
+#include "agent/app/Prompt.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/disk/Json.hpp"
 
@@ -15,47 +15,6 @@
 namespace agent::app {
 
 using json = nlohmann::ordered_json;
-
-// ============================================================================
-// 时间线 JSON 契约 (读写严格成对)
-// ============================================================================
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LogMark, at, kind, line, clock, reply)
-
-// 模式的 id 只在工具内唯一: 写 id, 读回按调用的工具查
-void to_json(json &j, const Act &a) {
-  j = {{"tool", a.call.tool}, {"args", a.call.args}, {"span", a.span}, {"laps", a.laps}, {"out", a.out.text}, {"fold", a.out.fold}, {"mode", a.out.mode ? json(def(*a.out.mode).id) : json(nullptr)}, {"title", a.out.title}, {"ok", a.out.ok}, {"fx", a.out.fx}};
-  if (json r = a.out.res ? a.out.res->save() : json(); !r.is_null())
-    j["res"] = std::move(r);
-}
-void from_json(const json &j, Act &a) {
-  a = Act{.call = {j.at("tool").get<Tool>(), j.at("args")}, .span = j.at("span").get<Span>(), .laps = j.at("laps").get<std::vector<Lap>>()};
-  ToolOut &o = a.out;
-  if (const json &m = j.at("mode"); !m.is_null()) { // 工具里没有这个模式 (模式表改过) = 存档读不回
-    const std::string id = m.get<std::string>();
-    for (const Mode x : kVals<Mode>)
-      if (def(x).box() == def(a.call.tool).box && id == def(x).id)
-        o.mode = x;
-    disk::need(o.mode.has_value(), "会话存档: 工具里没有这个模式");
-  }
-  j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("fx").get_to(o.fx);
-  j.at("out").get_to(o.text), j.at("fold").get_to(o.fold);
-}
-
-void to_json(json &j, const Step &sp) {
-  j = {{"user", sp.user}, {"memo", sp.memo}, {"span", sp.span}, {"think", sp.think}, {"write", sp.write}, {"reply", sp.reply}, {"error", sp.error}, {"act", sp.act ? json(*sp.act) : json(nullptr)}, {"marks", sp.marks}};
-}
-void from_json(const json &j, Step &sp) {
-  sp = Step{.user = j.at("user").get<std::string>(),
-            .memo = j.at("memo").get<std::string>(),
-            .span = j.at("span").get<Span>(),
-            .think = j.at("think").get<Span>(),
-            .write = j.at("write").get<Span>(),
-            .reply = j.at("reply").get<llm::Reply>(),
-            .error = j.at("error").get<std::string>(),
-            .marks = j.at("marks").get<std::vector<LogMark>>()};
-  if (const json &a = j.at("act"); !a.is_null())
-    sp.act = a.get<Act>();
-}
 
 // ============================================================================
 // 可读研究日志 log.md
@@ -147,7 +106,7 @@ std::string mark_log(int n, const LogMark &m) {
 std::string log_head(const Mine &m) {
   const Mine::Setup &st = m.setup;
   const Context &c = *m.desk.ctx();
-  std::string h = "# 会话日志 · " + catalog::label(st.sc) + " (近 " + std::to_string(st.sc.years) + " 年)\n\n";
+  std::string h = "# 会话日志 · " + st.sc.label() + " (近 " + std::to_string(st.sc.years) + " 年)\n\n";
   h += "- 模式: " + std::string(st.test ? "自检" : "正式") + " · 大脑: " + m.brain() + " · 评估: " + (m.leg.gpu ? "GPU" : "CPU") + " · 门槛: " + kGateName + " ≥ " +
        text::num(st.gate.min) + " 且年换手 < " + text::num(st.gate.turn) + " 倍 · 提问: " + (st.ask ? "可" : "关") + "\n";
   h += "- 来源: " + c.srcs + " · 开放: 叶 " + std::to_string(c.leaves.size()) + " 个, 算子 " + std::to_string(c.ops.size()) + " 个 · 评估期: " + c.window + "\n";
@@ -251,7 +210,7 @@ void Journal::flush() { writer_->drain(); }
 std::vector<Saved> saved_sessions(const Scope &sc) {
   std::vector<Saved> out;
   for (const bool test : {false, true})
-    for (const disk::Key &k : disk::list(disk::AgentChat, catalog::key(sc, test))) // 简报读不回的整段已删: 不列
+    for (const disk::Key &k : disk::list(disk::AgentChat, sc.key(test))) // 简报读不回的整段已删: 不列
       if (Summary b; disk::exists(disk::AgentChatSession, k) && disk::load_json(disk::AgentChatBrief, k, b))
         out.push_back({.key = k, .dir = disk::path(disk::AgentChat, k).string(), .brief = std::move(b)});
   std::sort(out.begin(), out.end(), [](const Saved &a, const Saved &b) { return a.key.stamp > b.key.stamp; });

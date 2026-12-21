@@ -9,7 +9,7 @@
 #include "lib/base/text/Format.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>

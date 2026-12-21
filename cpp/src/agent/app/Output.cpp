@@ -1,9 +1,10 @@
-#include "agent/app/session/Output.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/session/Prompt.hpp"
-#include "agent/app/tools/ask_human/AskHuman.hpp"
-#include "agent/app/tools/registry/Registry.hpp"
+#include "agent/app/Output.hpp"
+#include "agent/app/Catalog.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/app/Prompt.hpp"
+#include "agent/tools/ask_human/AskHuman.hpp"
+#include "agent/tools/registry/Registry.hpp"
 
 #include "lib/disk/Disk.hpp"
 
@@ -114,7 +115,7 @@ Output::~Output() = default;
 void Output::start(const state::SharedData &data, const Scope &sc, const Gate &gate, bool gpu) {
   Impl &o = *impl_;
   assert(!o.running);
-  o.bind(data, sc, true);
+  o.bind(ground_of(data), sc, true);
   o.timeline.clear();
   o.gate = gate, o.gpu = gpu, o.at = 0, o.running = true, o.msg.clear();
   o.got.fill(std::nullopt), o.args.fill({});

@@ -1,8 +1,8 @@
 // view_book — 看盘口: code / date / time → 逐笔重放 → 概况 (当日 · 窗口 · 火花线) / 逐时 / 大单 / 全簿 → 版式; 展示的图见 agent/gui/tools/ViewBook.cpp
-#include "agent/app/tools/view_book/ViewBook.hpp"
-#include "agent/app/core/Config.hpp"
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/Stream.hpp"
+#include "agent/tools/view_book/ViewBook.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/Stream.hpp"
 
 #include "features/lob/book/Replay.hpp"
 #include "features/schema/TimeIndex.hpp"
@@ -10,7 +10,7 @@
 
 #include <limits>
 
-namespace agent::app {
+namespace agent {
 
 using namespace stream;
 using json = nlohmann::ordered_json;
@@ -484,4 +484,4 @@ Draw sample<Mode::BookFail>(Feed &p) {
   return {.tool = Tool::ViewBook, .args = {{"code", s.code}, {"date", s.day.empty() ? std::string("2026-03-14") : p.weekend(s.day)}, {"time", "09:45-09:50"}}};
 }
 
-} // namespace agent::app
+} // namespace agent

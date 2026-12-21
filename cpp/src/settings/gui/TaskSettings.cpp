@@ -12,7 +12,7 @@
 #include "lib/disk/Disk.hpp"
 #include "lib/kit/table/Columns.hpp"
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "lib/state/SharedData.hpp"
 #include "market/quote/route/IpPool.hpp"
 

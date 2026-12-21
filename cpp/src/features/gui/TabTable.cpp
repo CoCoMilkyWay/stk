@@ -13,7 +13,7 @@
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
 #include "implot.h"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "nlohmann/json.hpp"
 
 #include <algorithm>

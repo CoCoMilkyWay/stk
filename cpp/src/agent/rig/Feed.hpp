@@ -5,7 +5,7 @@
 //   会话里不出现的只有两处, 都在工具之外: 门槛改写 (finish 入库 / 未入库; 输出样例与工作台) / ask_human 自动作答 (只输出样例)
 #pragma once
 
-#include "agent/app/rig/Rig.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <optional>
 #include <random>
@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 struct Spot {
   std::string code, day, clock; // 代码 / 交易日 YYYY-MM-DD / 行末时刻 HH:MM (日层空)
@@ -81,4 +81,4 @@ struct Drill : Rig {
   void run(Call c, const Gate &gate, bool gpu); // 末尾追加一个调用并开拍 (gate = 改写后的门槛)
 };
 
-} // namespace agent::app
+} // namespace agent

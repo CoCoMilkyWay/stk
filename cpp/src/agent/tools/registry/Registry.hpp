@@ -2,15 +2,15 @@
 //   as<T>(act)  一步的调用是 T 时它的结构化结果 (别的工具 / 还没有结果 = 空); 只给展示与工具自己用, 底座 (Rig / 账本) 不认具体工具
 #pragma once
 
-#include "agent/app/rig/Rig.hpp"
-#include "agent/app/rig/Tools.hpp"
-#include "agent/app/tools/ask_human/AskHuman.hpp"
-#include "agent/app/tools/eval_factor/EvalFactor.hpp"
-#include "agent/app/tools/view/View.hpp"
-#include "agent/app/tools/view_book/ViewBook.hpp"
-#include "agent/app/tools/view_stock/ViewStock.hpp"
+#include "agent/rig/Rig.hpp"
+#include "agent/rig/Tools.hpp"
+#include "agent/tools/ask_human/AskHuman.hpp"
+#include "agent/tools/eval_factor/EvalFactor.hpp"
+#include "agent/tools/view/View.hpp"
+#include "agent/tools/view_book/ViewBook.hpp"
+#include "agent/tools/view_stock/ViewStock.hpp"
 
-namespace agent::app {
+namespace agent {
 
 template <Tool T>
 struct ResFor {
@@ -49,4 +49,4 @@ const ResOf<T> *as(const Act &a) {
   return a.call.tool == T ? static_cast<const ResOf<T> *>(a.out.res.get()) : nullptr;
 }
 
-} // namespace agent::app
+} // namespace agent

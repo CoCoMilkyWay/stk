@@ -3,7 +3,7 @@
 
 #include "alpha/gui/inspect/Common.hpp"
 #include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "lib/kit/widget/Tip.hpp"
 
 namespace alpha::gui {

@@ -1,5 +1,5 @@
 #include "agent/gui/TaskAgent.hpp"
-#include "agent/app/session/Prompt.hpp"
+#include "agent/app/Prompt.hpp"
 #include "agent/gui/TabConfig.hpp"
 #include "agent/gui/TabMine.hpp"
 #include "lib/disk/Json.hpp"
@@ -37,13 +37,13 @@ namespace {
 enum TabIdx {
   kTabMine = 0,
   kTabTool0,
-  kTabConfig = kTabTool0 + static_cast<int>(agent::app::kNum<agent::app::Tool>),
+  kTabConfig = kTabTool0 + static_cast<int>(agent::kNum<agent::Tool>),
   kTabCount
 };
 bool is_tool_tab(int idx) { return idx >= kTabTool0 && idx < kTabConfig; }
-agent::app::Tool tool_of(int idx) {
+agent::Tool tool_of(int idx) {
   assert(is_tool_tab(idx));
-  return static_cast<agent::app::Tool>(idx - kTabTool0);
+  return static_cast<agent::Tool>(idx - kTabTool0);
 }
 // 主栏子行名与各任务同为大驼峰: view_book → ViewBook, find.leaves → Find / Leaves (组工具多一层)
 std::string pascal(std::string_view id) {
@@ -60,11 +60,11 @@ std::string pascal(std::string_view id) {
 
 // 收齐的嗅探结果进表; 嗅探成功而当前后端所选模型不在表里 → 取表首 (失败则留着所选, 重嗅成功再核)
 void poll_sniff(TaskAgentState &s) {
-  for (const Backend b : agent::app::kVals<Backend>) {
+  for (const Backend b : agent::kVals<Backend>) {
     if (!s.sniff.poll(b) || b != s.opt.backend || !s.sniff.got[b].error.empty())
       continue;
-    const std::vector<app::llm::Model> &ms = s.sniff.got[b].list;
-    if (std::none_of(ms.begin(), ms.end(), [&](const app::llm::Model &m) { return m.id == s.opt.model; }))
+    const std::vector<agent::llm::Model> &ms = s.sniff.got[b].list;
+    if (std::none_of(ms.begin(), ms.end(), [&](const agent::llm::Model &m) { return m.id == s.opt.model; }))
       s.opt.model = first_model(s, b);
   }
 }
@@ -86,7 +86,7 @@ void ensure(TaskAgentState &s) {
   s.remote = std::make_unique<app::Remote>();
   load_ui(s);
   s.sniff.cancel.store(false, std::memory_order_relaxed);
-  for (const Backend b : agent::app::kVals<Backend>)
+  for (const Backend b : agent::kVals<Backend>)
     sniff(s, b);
 }
 } // namespace
@@ -98,8 +98,8 @@ kit::TaskHandle create_agent_task() {
   handle.name = "Agent";
   handle.storage = state;
   handle.tabs = {"Mine"};
-  for (const agent::app::Tool t : agent::app::kVals<agent::app::Tool>)
-    handle.tabs.push_back(std::string("Tools/") + app::def(app::def(t).cat()).cn + "/" + (app::def(t).grouped() ? pascal(app::def(app::def(t).box).id) + "/" + pascal(app::def(t).op()) : pascal(app::def(t).id)));
+  for (const agent::Tool t : agent::kVals<agent::Tool>)
+    handle.tabs.push_back(std::string("Tools/") + agent::def(agent::def(t).cat()).cn + "/" + (agent::def(t).grouped() ? pascal(agent::def(agent::def(t).box).id) + "/" + pascal(agent::def(t).op()) : pascal(agent::def(t).id)));
   handle.tabs.push_back("Config");
 
   // 研究工具读特征库: 整个任务等流程就绪 (TaskState::ready) 才起 (会话台 / MCP 监听随首帧 update 建)
@@ -142,7 +142,7 @@ kit::TaskHandle create_agent_task() {
       return s.tools_state && s.tools_state->running() == tool_of(idx) ? state::TaskStatus{state::TaskStatus::Kind::Busy, "running"} : state::TaskStatus{};
     if (idx != kTabMine)
       return {};
-    const agent::app::Mine &m = *s.mine;
+    const app::Mine &m = *s.mine;
     switch (m.phase()) {
     case Phase::None:
       return {};
@@ -151,7 +151,7 @@ kit::TaskHandle create_agent_task() {
     case Phase::Think:
       return {state::TaskStatus::Kind::Busy, m.remote() ? "awaiting" : "asking"};
     case Phase::Act:
-      return {state::TaskStatus::Kind::Busy, agent::app::step_tag(m.step()) + (m.acting() ? std::string(" ") + app::def(m.acting()->call.tool).id : std::string())};
+      return {state::TaskStatus::Kind::Busy, agent::step_tag(m.step()) + (m.acting() ? std::string(" ") + agent::def(m.acting()->call.tool).id : std::string())};
     case Phase::Choose:
       return {state::TaskStatus::Kind::Warn, "unanswered"};
     case Phase::Pause:

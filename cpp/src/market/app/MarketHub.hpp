@@ -13,7 +13,7 @@
 //   交易日历一份 (asset::Info 的交易日), 新浪与价格库共用
 #pragma once
 
-#include "market/quote/lib/PriceLib.hpp"
+#include "market/quote/price/PriceLib.hpp"
 #include "market/quote/route/ForeignRoute.hpp"
 #include "market/quote/route/StockRoute.hpp"
 

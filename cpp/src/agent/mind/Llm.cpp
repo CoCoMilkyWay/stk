@@ -1,5 +1,5 @@
-#include "agent/app/mind/Llm.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/mind/Llm.hpp"
+#include "agent/core/Text.hpp"
 #include "lib/base/net/Http.hpp"
 #include "lib/base/net/NetLog.hpp"
 #include "lib/disk/Json.hpp"
@@ -27,7 +27,7 @@
 
 extern char **environ;
 
-namespace agent::app::llm {
+namespace agent::llm {
 
 namespace http = base::http;
 using json = nlohmann::json;
@@ -696,9 +696,9 @@ Reply send(Link &link, const Opt &o, std::string_view system, const Turns &t, bo
   return r;
 }
 
-} // namespace agent::app::llm
+} // namespace agent::llm
 
-namespace agent::app {
+namespace agent {
 
 void ChatStream::reset() {
   std::lock_guard<std::mutex> lock(mu);
@@ -766,4 +766,4 @@ void Inbox::reply(std::string call) {
   busy_ = false;
 }
 
-} // namespace agent::app
+} // namespace agent

@@ -1,4 +1,4 @@
-#include "features/bar/bar1m/Bar1mDay.hpp"
+#include "features/bar/minute/Bar1mDay.hpp"
 
 #include "data/fund/Scan.hpp"
 #include "lib/base/file/Parquet.hpp"

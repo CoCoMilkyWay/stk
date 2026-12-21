@@ -19,7 +19,7 @@
 #include "lib/disk/Disk.hpp"
 #include "lib/kit/table/Columns.hpp"
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "market/quote/route/ForeignRoute.hpp"
 #include "market/quote/route/StockRoute.hpp"
 

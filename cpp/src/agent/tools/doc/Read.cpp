@@ -1,14 +1,14 @@
 // doc.read — 读研报: id / part / sec / skip → 标注卡 (元信息 · 阶段 · 结论 · 引用 · 因子) / 目录 / 某节原文 → 列表版式 ⇄ 没做成 (id / sec / skip 不成)
-#include "agent/app/core/Config.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/tools/doc/Corpus.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/tools/doc/Corpus.hpp"
 
 #include "lib/base/time/Date.hpp"
 
 #include <cassert>
 
-namespace agent::app {
+namespace agent {
 
 using namespace corpus;
 using json = nlohmann::ordered_json;
@@ -186,4 +186,4 @@ Draw sample<Mode::DocText>(Feed &p) {
 template <>
 Draw sample<Mode::DocFail>(Feed &) { return {.tool = Tool::DocRead, .args = {{"id", "00000000_nonexist"}}}; }
 
-} // namespace agent::app
+} // namespace agent

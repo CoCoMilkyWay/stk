@@ -1,8 +1,8 @@
 // find.tried — 列已试: query / n / skip → 本作用域可见、命中 query 的已评候选 (中位 mono 降序) → 列表版式
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/List.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/List.hpp"
 
-namespace agent::app {
+namespace agent {
 
 ResPtr run_find_tried(const Call &c, Seat &s) {
   std::vector<const Result *> vis;
@@ -45,4 +45,4 @@ ResPtr run_find_tried(const Call &c, Seat &s) {
 template <>
 Draw sample<Mode::FindTried>(Feed &p) { return {.tool = Tool::FindTried, .args = {{"n", 3 + p.below(8)}}}; }
 
-} // namespace agent::app
+} // namespace agent

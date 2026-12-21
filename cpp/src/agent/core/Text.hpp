@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app::text {
+namespace agent::text {
 
 // ---- 字与串 ----
 inline bool lead(char ch) { return (static_cast<unsigned char>(ch) & 0xC0) != 0x80; } // 码点首字节
@@ -392,4 +392,4 @@ inline std::vector<std::string> vbars(const std::vector<double> &v) {
   return {up, sign};
 }
 
-} // namespace agent::app::text
+} // namespace agent::text

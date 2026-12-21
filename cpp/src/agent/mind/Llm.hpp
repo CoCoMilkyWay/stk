@@ -9,12 +9,12 @@
 //   HTTPS: lib/base/net/Http 一请求一条 Conn (经代理 = CONNECT 隧道; SSE 流经 Sink 逐片切帧; 取消旗随 Conn), 重试按后端判 (限流 / 断流续传), 等待经 http::pause
 //   大脑两形, 接口逐字同形 (send(ChatReq) / poll → Tick / busy / cancel), 会话只在发出时按大脑选其一:
 //     Chat   内置大模型: Async<ChatReq, ChatStep, Reply, ChatStream> (活面 = 流面, live 看在收的流), 与右翼 Lab (活面 = 进度面) 同构
-//     Inbox  外部 agent (经 MCP, agent/app/session/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End
+//     Inbox  外部 agent (经 MCP, agent/app/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End
 #pragma once
 
-#include "agent/app/core/Async.hpp"
-#include "agent/app/core/Config.hpp"
-#include "agent/app/core/Enum.hpp"
+#include "agent/core/Async.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/core/Enum.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -27,7 +27,7 @@
 #include <string_view>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 // 在收那条的一拍: 思考 / 正文 (增量 Delta 逐片带来, 管道只报各自的首片) · 重来 (网络重试, 已收的作废) · 收齐 (只经管道, 带回复)
 enum class ChatStep : uint8_t { Think,
@@ -35,9 +35,9 @@ enum class ChatStep : uint8_t { Think,
                                 Restart,
                                 End };
 
-} // namespace agent::app
+} // namespace agent
 
-namespace agent::app::llm {
+namespace agent::llm {
 
 enum class Backend : uint8_t { Zhipu,
                                Cursor,
@@ -126,9 +126,9 @@ public:
 // 发一条 (阻塞到回复收齐): t = 完整对话 (首末都是 user); 连着的有状态对话只发 t 的末条
 Reply send(Link &link, const Opt &o, std::string_view system, const Turns &t, bool fresh, const Delta &on_delta, const std::atomic<bool> &cancel);
 
-} // namespace agent::app::llm
+} // namespace agent::llm
 
-namespace agent::app {
+namespace agent {
 
 struct ChatReq {
   llm::Opt opt;
@@ -172,4 +172,4 @@ private:
   bool busy_ = false;
 };
 
-} // namespace agent::app
+} // namespace agent

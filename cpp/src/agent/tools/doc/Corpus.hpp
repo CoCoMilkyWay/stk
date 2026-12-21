@@ -6,7 +6,7 @@
 //   各子工具一个后台入口 (tools/doc/<子操作>.cpp, 说明见 tools/doc/Doc.hpp)
 #pragma once
 
-#include "agent/app/rig/Tools.hpp"
+#include "agent/rig/Tools.hpp"
 #include "nlohmann/json.hpp"
 
 #include <array>
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 namespace corpus {
 
@@ -84,4 +84,4 @@ int value_rank(const std::string &v);
 std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string &err);
 
 } // namespace corpus
-} // namespace agent::app
+} // namespace agent

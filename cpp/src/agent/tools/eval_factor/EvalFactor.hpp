@@ -4,7 +4,7 @@
 //   原文 ⇄ 展示同一份 Page (page()); 展示另画参数点窗目标线 / 累计 rIC / 分层图 (agent/gui/tools/EvalFactor.cpp); 说明 tools/eval_factor/README.md
 #pragma once
 
-#include "agent/app/rig/Rig.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <memory>
 
@@ -12,7 +12,7 @@ namespace alpha::gui::layers {
 struct LayerDerived;
 }
 
-namespace agent::app {
+namespace agent {
 
 struct TrialRes final : Res {
   Staged st;
@@ -31,4 +31,4 @@ struct TrialRes final : Res {
   void draw() const override;
 };
 
-} // namespace agent::app
+} // namespace agent

@@ -4,7 +4,7 @@
 namespace agent::gui::detail {
 
 // ---- 会话行: 开 (新建 / 自检 / 样例 / 载入) · 控 (继续 / 交答案 / 停止 / 关闭) · MCP; 续行 = 在跟的会话 · 样例进度 · 消息 ----
-void load_session(const state::SharedData &data, TaskAgentState &s, const agent::app::Saved &x) {
+void load_session(const state::SharedData &data, TaskAgentState &s, const app::Saved &x) {
   if (!app::catalog::ready(data, x.brief.sc, false)) {
     s.msg = "这段会话的作用域未就绪 (资产轴未扫描或标签库未建)";
     return;
@@ -14,15 +14,15 @@ void load_session(const state::SharedData &data, TaskAgentState &s, const agent:
 }
 
 // 载入菜单: 本作用域存过的会话, 新到旧; 一行 = 时刻 / 步数 / 停下原因 / 候选与入库 / 大脑, 悬浮看目录与要求
-void saved_menu(const state::SharedData &data, TaskAgentState &s, const app::Scope &sc) {
+void saved_menu(const state::SharedData &data, TaskAgentState &s, const agent::Scope &sc) {
   if (s.saved.empty()) {
-    ImGui::TextDisabled("本作用域 (%s) 还没有存过的会话", app::catalog::label(sc).c_str());
+    ImGui::TextDisabled("本作用域 (%s) 还没有存过的会话", sc.label().c_str());
     return;
   }
-  for (const agent::app::Saved &x : s.saved) {
-    const agent::app::Summary &b = x.brief;
+  for (const app::Saved &x : s.saved) {
+    const app::Summary &b = x.brief;
     const std::string why = b.reason.empty() ? "没停稳就退出了" : b.reason;
-    const std::string label = stamp_text(x.key.stamp) + (x.key.test ? " · 自检" : "") + " · " + std::to_string(b.steps) + " 步 · " + app::text::head(why, 24) + " · 候选 " +
+    const std::string label = stamp_text(x.key.stamp) + (x.key.test ? " · 自检" : "") + " · " + std::to_string(b.steps) + " 步 · " + agent::text::head(why, 24) + " · 候选 " +
                               std::to_string(b.cands) + " · 入库 " + std::to_string(b.adopted.size()) + " · " + b.brain + "###" + x.dir;
     if (ImGui::Selectable(label.c_str())) {
       load_session(data, s, x);
@@ -32,8 +32,8 @@ void saved_menu(const state::SharedData &data, TaskAgentState &s, const app::Sco
   }
 }
 
-void session_row(const state::SharedData &data, TaskAgentState &s, const app::Scope &active_sc) {
-  agent::app::Mine &m = *s.mine;
+void session_row(const state::SharedData &data, TaskAgentState &s, const agent::Scope &active_sc) {
+  app::Mine &m = *s.mine;
   const Opt &o = s.opt;
   const bool has_hold = !app::catalog::holds(data, active_sc.level).empty();
   const bool keyed = has_key(o.backend);
@@ -51,10 +51,10 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
                         : has_hold && !has_ops    ? "没有开放的算子 (算子页一个没勾)"
                                                   : nullptr;
   const auto begin_session = [&](bool test) {
-    agent::app::Mine::Setup st = setup_of(o);
+    app::Mine::Setup st = setup_of(o);
     st.sc = active_sc;
     st.test = test;
-    st.remark = std::string(app::text::trim(s.remark));
+    st.remark = std::string(agent::text::trim(s.remark));
     if (std::string err = m.try_open(data, std::move(st), leg_of(o, use_gpu(s))); !err.empty())
       s.msg = std::move(err);
   };
@@ -78,7 +78,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
   ImGui::BeginDisabled(!can_out);
   if (ImGui::Button("样例", btn_size())) {
     if (!s.output)
-      s.output = std::make_unique<agent::app::Output>();
+      s.output = std::make_unique<app::Output>();
     s.output->start(data, active_sc, o.gate, use_gpu(s));
   }
   ImGui::EndDisabled();
@@ -156,9 +156,9 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const app::Sc
     first = false;
   };
   if (m.held()) {
-    const agent::app::Mine::Setup &st = m.setup;
+    const app::Mine::Setup &st = m.setup;
     next();
-    ImGui::TextDisabled("%s%s · 近 %d 年 · %s · %s · %s", st.test ? "自检 · " : "", app::catalog::label(st.sc).c_str(), st.sc.years, m.brain().c_str(), m.leg.gpu ? "GPU" : "CPU",
+    ImGui::TextDisabled("%s%s · 近 %d 年 · %s · %s · %s", st.test ? "自检 · " : "", st.sc.label().c_str(), st.sc.years, m.brain().c_str(), m.leg.gpu ? "GPU" : "CPU",
                         st.ask ? "可提问" : "不提问");
     if (ImGui::IsItemHovered())
       kit::tip("%s", m.log.dir().c_str());

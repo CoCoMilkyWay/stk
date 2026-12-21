@@ -26,6 +26,7 @@ ORDER = [
     "live",
     "market",
     "alpha",
+    "agent",
     "lib/state",
     "shell/app",
     "data/app",

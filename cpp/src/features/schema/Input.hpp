@@ -10,7 +10,7 @@ namespace features {
 // ============================================================================
 // 分层数据定义
 // ============================================================================
-// 特征计算各层共用的数据结构 (档的源: Lob 订单簿写出口 lob/book/Order.hpp TickData ⇄ Bar 分钟 K bar/bar1m/Bar1mDay.hpp):
+// 特征计算各层共用的数据结构 (档的源: Lob 订单簿写出口 lob/book/Order.hpp TickData ⇄ Bar 分钟 K bar/minute/Bar1mDay.hpp):
 // 档的源 → 分钟 (MinuteData) → n 分钟箱 + 整日箱 (BinData, n ∈ kBinLens)
 //
 // 设计:

@@ -4,9 +4,9 @@
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 #pragma once
 
-#include "agent/app/core/Text.hpp"
-#include "agent/app/lab/Lab.hpp"
-#include "agent/app/rig/Tools.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/lab/Lab.hpp"
+#include "agent/rig/Tools.hpp"
 
 #include "alpha/factors/Engine.hpp"
 #include "data/fund/Axis.hpp"
@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 namespace stream {
 
@@ -622,4 +622,4 @@ inline double cum_step(const std::vector<float> &e, int A, int a, int t0, int to
 }
 
 } // namespace stream
-} // namespace agent::app
+} // namespace agent

@@ -1,8 +1,8 @@
 // Agent → Mine 页: 时间线 (与 agent 的全部交互, 一件一条)
 #include "agent/gui/mine/Common.hpp"
 
-#include "agent/app/tools/eval_factor/EvalFactor.hpp"
-#include "agent/app/tools/registry/Registry.hpp"
+#include "agent/tools/eval_factor/EvalFactor.hpp"
+#include "agent/tools/registry/Registry.hpp"
 
 namespace agent::gui::detail {
 
@@ -33,12 +33,12 @@ AGENT_ROWS(Lane, kLanes, Reply);
 Cols cols_of() {
   Cols c;
   const auto fit = [](float &w, const char *s) { w = std::max(w, ImGui::CalcTextSize(s).x); };
-  for (const agent::app::Tool t : agent::app::kVals<agent::app::Tool>)
-    fit(c.id, app::def(t).id), fit(c.cn, app::def(t).cn);
-  for (const agent::app::Beat b : agent::app::kVals<agent::app::Beat>)
-    fit(c.id, app::def(b).id), fit(c.cn, app::def(b).cn);
-  for (const Lane l : agent::app::kVals<Lane>)
-    fit(c.id, app::def(l).id), fit(c.cn, app::def(l).cn);
+  for (const agent::Tool t : agent::kVals<agent::Tool>)
+    fit(c.id, agent::def(t).id), fit(c.cn, agent::def(t).cn);
+  for (const agent::Beat b : agent::kVals<agent::Beat>)
+    fit(c.id, agent::def(b).id), fit(c.cn, agent::def(b).cn);
+  for (const Lane l : agent::kVals<Lane>)
+    fit(c.id, agent::def(l).id), fit(c.cn, agent::def(l).cn);
   fit(c.took, "00m00s");
   return c;
 }
@@ -76,7 +76,7 @@ void tinted(const ImVec4 &col, F &&f) {
 
 // 一条: 标题行 (树节点) + 展开的区块 (按模式画 human() / prompt()). k = 右键回退到第几步 (0 = 不可回退); now = 当前一步 (点状态行跳到它)
 template <class Human, class Prompt>
-void entry(TaskAgentState &s, const agent::app::Mine &m, const Cols &c, const Head &h, int k, bool now, Human &&human, Prompt &&prompt) {
+void entry(TaskAgentState &s, const app::Mine &m, const Cols &c, const Head &h, int k, bool now, Human &&human, Prompt &&prompt) {
   const ImGuiStyle &st = ImGui::GetStyle();
   const float x0 = ImGui::GetCursorPosX(), right = x0 + ImGui::GetContentRegionAvail().x;
   const bool open = ImGui::TreeNodeEx("##e", kEntry);
@@ -89,8 +89,8 @@ void entry(TaskAgentState &s, const agent::app::Mine &m, const Cols &c, const He
       tip_long(t);
   }
   if (editable && ImGui::BeginPopupContextItem("##rewind_menu")) {
-    ImGui::TextDisabled("%s · 回退", agent::app::step_tag(k).c_str());
-    if (ImGui::MenuItem(("从 " + agent::app::step_tag(k) + " 重来…").c_str()))
+    ImGui::TextDisabled("%s · 回退", agent::step_tag(k).c_str());
+    if (ImGui::MenuItem(("从 " + agent::step_tag(k) + " 重来…").c_str()))
       s.rewind = {.k = k, .loss = m.loss(k), .open = true};
     ImGui::EndPopup();
   }
@@ -144,26 +144,26 @@ void raw_part(const char *id, const std::string &label, const std::string &body,
 }
 
 // agent 在第 i 步看到的完整上下文 (system 之外; 新开一段对话时整份给, 连着时只给本条): 照时间线现算, 展开时算一次 (时间线变了重算)
-void ctx_block(TaskAgentState &s, const agent::app::Mine &m, size_t i) {
+void ctx_block(TaskAgentState &s, const app::Mine &m, size_t i) {
   const bool open = ImGui::TreeNodeEx("context", ImGuiTreeNodeFlags_None, "agent 看到的完整上下文 (远处折成结论; system 之外)");
   if (!open) {
     s.ctx.erase(i);
     return;
   }
-  const app::Step &sp = m.timeline[i];
+  const agent::Step &sp = m.timeline[i];
   const auto sig = std::tuple(m.timeline.size(), sp.span.t0, sp.user.size(), sp.memo.size());
   TaskAgentState::Ctx &c = s.ctx[i];
   if (c.body.empty() || c.sig != sig)
-    c = {sig, app::llm::flat(turns_of(app::Steps(m.timeline).first(i + 1)))};
+    c = {sig, agent::llm::flat(turns_of(agent::Steps(m.timeline).first(i + 1)))};
   copy_btn("复制##context", c.body);
   box(c.body, false, kBoxLines, false);
   ImGui::TreePop();
 }
 
 // 第 i 步与 agent 的往来 (prompt 模式): 回复用时与 token · 它看到的上下文 · 思考 · 回复原文 · 交回的 prompt (下一条消息, 含插话与下一步)
-void exch(TaskAgentState &s, const agent::app::Mine &m, size_t i) {
-  const app::Step &sp = m.timeline[i];
-  const app::llm::Reply &r = sp.reply;
+void exch(TaskAgentState &s, const app::Mine &m, size_t i) {
+  const agent::Step &sp = m.timeline[i];
+  const agent::llm::Reply &r = sp.reply;
   std::string line = "回复用时 " + base::dur(sp.span.len(m.now())) + (sp.think.began() ? " (思考 " + base::dur(sp.think.len(m.now())) + ")" : "");
   if (r.usage.prompt > 0)
     line += " · token 输入 " + base::count(r.usage.prompt) + " (缓存 " + base::count(r.usage.cached) + ") / 输出 " + base::count(r.usage.completion);
@@ -176,36 +176,36 @@ void exch(TaskAgentState &s, const agent::app::Mine &m, size_t i) {
     wrapped_dim(sp.act ? "调用做完即把结果交回" : "重交要求随下一条交回");
     return;
   }
-  const app::Step &nx = m.timeline[i + 1];
-  raw_part("back", std::string(nx.span.began() ? "交回的 prompt · " : "待交回的 prompt · ") + app::def(msg_of(m.timeline, i + 1)).cn + (nx.memo.empty() ? "" : " · 附插话"), text_of(nx));
+  const agent::Step &nx = m.timeline[i + 1];
+  raw_part("back", std::string(nx.span.began() ? "交回的 prompt · " : "待交回的 prompt · ") + agent::def(msg_of(m.timeline, i + 1)).cn + (nx.memo.empty() ? "" : " · 附插话"), text_of(nx));
 }
 
 // 调用用了多久 (后台分段的逐段写, 如 eval_factor 的 Search / Run)
-std::string took(const agent::app::Act &a, double t) {
+std::string took(const agent::Act &a, double t) {
   if (a.laps.empty())
     return base::dur(a.span.len(t));
   std::string s;
-  for (const agent::app::Lap &l : a.laps)
-    s += (s.empty() ? "" : " · ") + std::string(app::def(l.step).name) + " " + base::dur(l.span.len(t));
+  for (const agent::Lap &l : a.laps)
+    s += (s.empty() ? "" : " · ") + std::string(agent::def(l.step).name) + " " + base::dur(l.span.len(t));
   return s;
 }
 
 // 第 i 步的工具调用: 结论 = 结果的一行 (回测接结局色, 入库另标); 在问的 ask_human 展开即答题. 返回 = 按了交答案
-bool call_entry(TaskAgentState &s, agent::app::Mine &m, const Frame &fr, size_t i) {
+bool call_entry(TaskAgentState &s, app::Mine &m, const Frame &fr, size_t i) {
   const Names &adopted = fr.adopted;
-  agent::app::Act &a = *m.timeline[i].act;
+  agent::Act &a = *m.timeline[i].act;
   const double t = m.now();
   const bool last = i + 1 == m.timeline.size(), edit = last && m.phase() == Phase::Choose;
-  const agent::app::TrialRes *k = as<agent::app::Tool::EvalFactor>(a);
-  const agent::app::ToolMeta &meta = app::def(a.call.tool);
-  const std::string full = a.call.text(), call = app::text::head(full, kCallChars);
-  const std::string what = app::text::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
+  const agent::TrialRes *k = as<agent::Tool::EvalFactor>(a);
+  const agent::ToolMeta &meta = agent::def(a.call.tool);
+  const std::string full = a.call.text(), call = agent::text::head(full, kCallChars);
+  const std::string what = agent::text::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
                                                                                           : call);
   Head h{tool_col(a.call.tool), meta.id, meta.cn, base::dur(m.timeline[i].span.len(t)), a.span.began() ? base::dur(a.span.len(t)) : std::string(), what, color(state::TaskStatus::Kind::None),
          full + "\n\n思考 " + base::dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};
   if (a.span.ended()) {
     if (!a.out.ok && a.out.title.empty())
-      h.line = "没做成: " + std::string(app::text::first_line(a.out.text));
+      h.line = "没做成: " + std::string(agent::text::first_line(a.out.text));
     if (k && adopted.count(k->st.res.name))
       h.line += " · 已入库";
     h.tone = color(k ? kind_of(adopted, k->st.res) : a.out.ok ? state::TaskStatus::Kind::None
@@ -222,7 +222,7 @@ bool call_entry(TaskAgentState &s, agent::app::Mine &m, const Frame &fr, size_t 
       s, m, fr.cols, h, static_cast<int>(i) + 1, last,
       [&] {
         if (edit)
-          start = edit_asked(as<agent::app::Tool::AskHuman>(a)->asked);
+          start = edit_asked(as<agent::Tool::AskHuman>(a)->asked);
         else if (a.out.res)
           a.out.res->draw();
         else if (a.span.ended())
@@ -235,26 +235,26 @@ bool call_entry(TaskAgentState &s, agent::app::Mine &m, const Frame &fr, size_t 
 }
 
 // 第 i 步的回复不合协议: 展示 = 不合之处; prompt = 原回复与交回的重交要求
-void retry_entry(TaskAgentState &s, const agent::app::Mine &m, const Cols &c, size_t i) {
-  const app::Step &sp = m.timeline[i];
-  const Head h{kColRetry, app::def(Lane::Retry).id, app::def(Lane::Retry).cn, base::dur(sp.span.len(m.now())), "", std::string(app::text::first_line(sp.error)), color(state::TaskStatus::Kind::Error), sp.error};
+void retry_entry(TaskAgentState &s, const app::Mine &m, const Cols &c, size_t i) {
+  const agent::Step &sp = m.timeline[i];
+  const Head h{kColRetry, agent::def(Lane::Retry).id, agent::def(Lane::Retry).cn, base::dur(sp.span.len(m.now())), "", std::string(agent::text::first_line(sp.error)), color(state::TaskStatus::Kind::Error), sp.error};
   entry(s, m, c, h, static_cast<int>(i) + 1, i + 1 == m.timeline.size(), [&] { wrapped(color(state::TaskStatus::Kind::Error), sp.error); }, [&] { exch(s, m, i); });
 }
 
 // 末步还没交来回复: 待发 (停着, 按继续发出) / 等回复 (思考 / 正文随收随显)
-void wait_entry(TaskAgentState &s, const agent::app::Mine &m, const Frame &fr, size_t i) {
+void wait_entry(TaskAgentState &s, const app::Mine &m, const Frame &fr, size_t i) {
   const Cols &c = fr.cols;
   const Flow &f = fr.flow;
-  const app::Step &sp = m.timeline[i];
-  const app::llm::Reply &live = s.chat_live.reply;
-  const std::string sent = text_of(sp), kind = app::def(msg_of(m.timeline, i)).cn;
+  const agent::Step &sp = m.timeline[i];
+  const agent::llm::Reply &live = s.chat_live.reply;
+  const std::string sent = text_of(sp), kind = agent::def(msg_of(m.timeline, i)).cn;
   if (!sp.span.began()) {
-    const Head h{color(state::TaskStatus::Kind::Warn), app::def(Lane::Send).id, app::def(Lane::Send).cn, "", "", kind + " · " + chars(sent) + (m.live() ? "" : " · 按 继续 发出"),
+    const Head h{color(state::TaskStatus::Kind::Warn), agent::def(Lane::Send).id, agent::def(Lane::Send).cn, "", "", kind + " · " + chars(sent) + (m.live() ? "" : " · 按 继续 发出"),
                  color(state::TaskStatus::Kind::Warn), ""};
     entry(s, m, c, h, static_cast<int>(i) + 1, true, [&] { wrapped_dim("这条消息还没发给 agent (" + kind + "); 原文见 prompt"); }, [&] { raw_part("send", "待发的 prompt", sent); });
     return;
   }
-  const Head h{color(f.stalled() ? state::TaskStatus::Kind::Warn : state::TaskStatus::Kind::Busy), app::def(Lane::Reply).id, app::def(Lane::Reply).cn, base::dur(f.since), "",
+  const Head h{color(f.stalled() ? state::TaskStatus::Kind::Warn : state::TaskStatus::Kind::Busy), agent::def(Lane::Reply).id, agent::def(Lane::Reply).cn, base::dur(f.since), "",
                doing(f) + (f.topic.empty() ? "" : " · " + f.topic), color(f.stalled() ? state::TaskStatus::Kind::Warn : state::TaskStatus::Kind::Busy), ""};
   const auto stream = [&] {
     if (!live.thinking.empty())
@@ -277,12 +277,12 @@ void wait_entry(TaskAgentState &s, const agent::app::Mine &m, const Frame &fr, s
 }
 
 // 开场: 系统提示 + 首条 (自检会话的首条; 本会话要求附在末尾)
-void start_entry(TaskAgentState &s, const agent::app::Mine &m, const Cols &c) {
-  const app::Step &sp = m.timeline.front();
-  const agent::app::Mine::Setup &st = m.setup;
+void start_entry(TaskAgentState &s, const app::Mine &m, const Cols &c) {
+  const agent::Step &sp = m.timeline.front();
+  const app::Mine::Setup &st = m.setup;
   assert(m.system && "开会话即有系统提示");
-  const std::string scope = std::string(st.test ? "自检 · " : "") + app::catalog::label(st.sc) + " · 近 " + std::to_string(st.sc.years) + " 年 · " + m.brain();
-  const Head h{kColStart, app::def(Lane::Start).id, app::def(Lane::Start).cn, "", "", scope + (st.remark.empty() ? "" : " · 要求: " + app::text::flat(st.remark)), color(state::TaskStatus::Kind::None),
+  const std::string scope = std::string(st.test ? "自检 · " : "") + st.sc.label() + " · 近 " + std::to_string(st.sc.years) + " 年 · " + m.brain();
+  const Head h{kColStart, agent::def(Lane::Start).id, agent::def(Lane::Start).cn, "", "", scope + (st.remark.empty() ? "" : " · 要求: " + agent::text::flat(st.remark)), color(state::TaskStatus::Kind::None),
                st.remark};
   entry(
       s, m, c, h, 1, false,
@@ -299,31 +299,31 @@ void start_entry(TaskAgentState &s, const agent::app::Mine &m, const Cols &c) {
 }
 
 // 研究员插话: 随第 i 条消息发出
-void memo_entry(TaskAgentState &s, const agent::app::Mine &m, const Cols &c, size_t i) {
+void memo_entry(TaskAgentState &s, const app::Mine &m, const Cols &c, size_t i) {
   const std::string &memo = m.timeline[i].memo;
-  const Head h{kColMemo, app::def(Lane::Memo).id, app::def(Lane::Memo).cn, "", "", app::text::flat(memo), color(state::TaskStatus::Kind::None), memo};
-  entry(s, m, c, h, static_cast<int>(i) + 1, false, [&] { wrapped(memo); }, [&] { raw_part("memo", "附在消息末尾", agent::app::memo_text(memo)); });
+  const Head h{kColMemo, agent::def(Lane::Memo).id, agent::def(Lane::Memo).cn, "", "", agent::text::flat(memo), color(state::TaskStatus::Kind::None), memo};
+  entry(s, m, c, h, static_cast<int>(i) + 1, false, [&] { wrapped(memo); }, [&] { raw_part("memo", "附在消息末尾", app::memo_text(memo)); });
 }
 
 // 停下汇总 (停着时末一笔停下的展示): 继续会做什么 + 计数 + 本会话有参数组的候选 (入库的在前, 再按 score (中位窗目标) 降序; 先列 kSummaryRows 个, 其余折起)
 constexpr size_t kSummaryRows = 5;
-void summary_block(const agent::app::Mine &m, const Frame &fr) {
-  const app::Tally &c = fr.all;
+void summary_block(const app::Mine &m, const Frame &fr) {
+  const agent::Tally &c = fr.all;
   const Names &in = fr.adopted;
-  std::vector<const app::Result *> hits;
-  for (const app::Step &sp : m.timeline)
-    if (const agent::app::TrialRes *k = sp.act ? as<agent::app::Tool::EvalFactor>(*sp.act) : nullptr; k && k->st.res.verdict == app::Verdict::Weights)
+  std::vector<const agent::Result *> hits;
+  for (const agent::Step &sp : m.timeline)
+    if (const agent::TrialRes *k = sp.act ? as<agent::Tool::EvalFactor>(*sp.act) : nullptr; k && k->st.res.verdict == agent::Verdict::Weights)
       hits.push_back(&k->st.res);
-  std::stable_sort(hits.begin(), hits.end(), [&](const app::Result *a, const app::Result *b) {
+  std::stable_sort(hits.begin(), hits.end(), [&](const agent::Result *a, const agent::Result *b) {
     const bool ia = in.count(a->name) > 0, ib = in.count(b->name) > 0;
     return ia != ib ? ia : a->best()->score > b->best()->score;
   });
   wrapped(color(state::TaskStatus::Kind::Ready), m.reason + " · +" + base::dur(m.now()));
   wrapped_dim("按 继续 = " + m.hint() + "; 右键某一条的标题可回退到那一步; 关闭 = 放下这段 (已存盘, 可再载入)");
   ImGui::TextDisabled("%zu 步 · 调用 %d%s · 候选 %d · 有参数组 %d · 提交 %d · 入库 %d", m.timeline.size(), c.n(), c.n() ? (" (" + c.by_cat() + ")").c_str() : "", c.staged(),
-                      c.n(app::Verdict::Weights), c.submitted, c.adopted);
+                      c.n(agent::Verdict::Weights), c.submitted, c.adopted);
   const auto row = [&](size_t i) {
-    const app::Result &r = *hits[i];
+    const agent::Result &r = *hits[i];
     ImGui::Bullet();
     ImGui::TextColored(kit::theme::kAcc, "%s  %s", r.name.c_str(), r.name_cn.c_str());
     ImGui::SameLine();
@@ -339,9 +339,9 @@ void summary_block(const agent::app::Mine &m, const Frame &fr) {
 }
 
 // 流程的一笔 (停下 / 继续 / 作废的回复): 展示 = 一行 (停着时末一笔停下 = 停下汇总); prompt = 日志里的一节 (作废的回复原文在这)
-void beat_entry(TaskAgentState &s, const agent::app::Mine &m, const Frame &fr, int n, const agent::app::LogMark &x, bool cur) {
-  const bool drop = x.kind == agent::app::Beat::Drop;
-  const Head h{drop ? kColDrop : kColBeat, app::def(x.kind).id, app::def(x.kind).cn, "", "", app::text::flat(x.line),
+void beat_entry(TaskAgentState &s, const app::Mine &m, const Frame &fr, int n, const agent::LogMark &x, bool cur) {
+  const bool drop = x.kind == agent::Beat::Drop;
+  const Head h{drop ? kColDrop : kColBeat, agent::def(x.kind).id, agent::def(x.kind).cn, "", "", agent::text::flat(x.line),
                color(drop ? state::TaskStatus::Kind::Error : cur ? state::TaskStatus::Kind::Ready
                                                                  : state::TaskStatus::Kind::None),
                x.line};
@@ -361,23 +361,23 @@ void beat_entry(TaskAgentState &s, const agent::app::Mine &m, const Frame &fr, i
 }
 
 // 停着时末一笔 (按画的次序: 各步 发出后的笔 → 本步 → 回复 / 调用后的笔) 若是停下, 它的位置 (步, 笔); 否则无
-std::optional<std::pair<size_t, size_t>> pause_at(const agent::app::Mine &m) {
+std::optional<std::pair<size_t, size_t>> pause_at(const app::Mine &m) {
   if (m.phase() != Phase::Pause)
     return std::nullopt;
   for (size_t i = m.timeline.size(); i-- > 0;) {
-    const std::vector<agent::app::LogMark> &ms = m.timeline[i].marks;
+    const std::vector<agent::LogMark> &ms = m.timeline[i].marks;
     std::optional<size_t> at;
     for (size_t j = 0; j < ms.size(); ++j)
-      if (ms[j].at != agent::app::LogAt::Sent || !at || ms[*at].at == agent::app::LogAt::Sent)
+      if (ms[j].at != agent::LogAt::Sent || !at || ms[*at].at == agent::LogAt::Sent)
         at = j;
     if (at)
-      return ms[*at].kind == agent::app::Beat::Pause ? std::optional(std::pair(i, *at)) : std::nullopt;
+      return ms[*at].kind == agent::Beat::Pause ? std::optional(std::pair(i, *at)) : std::nullopt;
   }
   return std::nullopt;
 }
 
 // 过程: 全会话的交互流, 一件一条; 一步一块 (culled: 视野外的步只占位, 末步恒画). 钉在底部时跟新内容走; 放开后右下角给 "回到最新". bottom = 底下留给插话栏的高
-void timeline_panel(TaskAgentState &s, agent::app::Mine &m, const Frame &fr, bool to_end, float bottom) {
+void timeline_panel(TaskAgentState &s, app::Mine &m, const Frame &fr, bool to_end, float bottom) {
   ImGui::BeginChild("##flow", ImVec2(0, -bottom), false);
   const float y = ImGui::GetScrollY();
   if (to_end || y >= ImGui::GetScrollMaxY() - 2.0f)
@@ -395,10 +395,10 @@ void timeline_panel(TaskAgentState &s, agent::app::Mine &m, const Frame &fr, boo
     const size_t n = m.timeline.size();
     s.step_h.resize(n);
     for (size_t i = 0; i < n; ++i) {
-      const app::Step &sp = m.timeline[i];
+      const agent::Step &sp = m.timeline[i];
       const auto beats = [&](bool sent) {
         for (size_t j = 0; j < sp.marks.size(); ++j)
-          if ((sp.marks[j].at == agent::app::LogAt::Sent) == sent) {
+          if ((sp.marks[j].at == agent::LogAt::Sent) == sent) {
             ImGui::PushID(static_cast<int>(j));
             beat_entry(s, m, fr, static_cast<int>(i) + 1, sp.marks[j], cur == std::pair(i, j));
             ImGui::PopID();

@@ -1,9 +1,9 @@
 // 记录 (note.insight / note.feature / note.issue): 三个子操作共用一个实现 FileNote, 落记录 → 编号一行; ref 不成 = 没做成
-#include "agent/app/tools/note/Note.hpp"
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/Notes.hpp"
+#include "agent/tools/note/Note.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/Notes.hpp"
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
 
@@ -13,7 +13,7 @@ ResPtr run_note(const Call &c, Seat &s) {
   if (!ref.empty() && !s.notes.find(k, ref))
     return fail("ref: 没有" + std::string(def(k).cn()) + " " + ref + "; ref 写 find.notes 里同类已有一条的编号 (编号首字母 " + def(k).prefix + "), 新提的不写",
                 "没有" + std::string(def(k).cn()) + " " + ref);
-  const std::string id = s.dry() ? s.notes.next(k) : s.notes.add(c, catalog::label(s.desk.scope()), s.session, s.me).id;
+  const std::string id = s.dry() ? s.notes.next(k) : s.notes.add(c, s.desk.scope().label(), s.session, s.me).id;
   auto r = std::make_shared<Res>();
   r->list(mode_in(Box::Note, def(k).id), "已记为 " + id + (ref.empty() ? "" : " (附议 " + ref + ")"));
   r->pg.line(r->gist + "; 全局可见: 研究员在界面里看, 后续会话用 find.notes 查得到");
@@ -53,4 +53,4 @@ Draw sample<Mode::NoteFail>(Feed &) {
           .args = {{"title", "示例: 大单挂单存续时长"}, {"define", "…"}, {"mechanism", "…"}, {"gap", "…"}, {"ref", std::string(1, def(NoteKind::Feature).prefix) + "9999"}}};
 }
 
-} // namespace agent::app
+} // namespace agent

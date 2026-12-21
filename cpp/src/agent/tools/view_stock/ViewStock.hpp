@@ -3,12 +3,12 @@
 //   原文 ⇄ 展示同一份 Page; 展示另画逐行 / 逐日图 (agent/gui/tools/ViewStock.cpp); 说明 tools/view_stock/README.md
 #pragma once
 
-#include "agent/app/rig/Rig.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <string>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 struct StockRes final : Res {                   // 模式 = 一天 StockDay / 多日 StockDays
   std::vector<std::string> ticks;               // 横轴刻度 (行末时刻 / 日期)
@@ -18,4 +18,4 @@ struct StockRes final : Res {                   // 模式 = 一天 StockDay / �
   void plot(int) const override;
 };
 
-} // namespace agent::app
+} // namespace agent

@@ -4,7 +4,7 @@
 #include "lib/base/os/SysMon.hpp"
 #include "lib/kit/chart/Palette.hpp" // ring / band_col
 #include "lib/kit/table/Columns.hpp" // head_row
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <array>
 #include <chrono>

@@ -5,7 +5,7 @@
 #include "alpha/gui/factors/Common.hpp"
 #include "alpha/portfolio/Portfolio.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 namespace alpha::gui {
 

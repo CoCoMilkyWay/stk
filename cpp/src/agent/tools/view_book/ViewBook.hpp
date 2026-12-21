@@ -4,13 +4,13 @@
 //   版式 build() → Page; 展示另画逐秒成交价 / 累计主动净额 / 全簿剖面 (agent/gui/tools/ViewBook.cpp); 说明 tools/view_book/README.md
 #pragma once
 
-#include "agent/app/rig/Rig.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <cmath>
 #include <string>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 inline constexpr const char *kBookKinds[] = {"新挂", "撤单", "被吃完", "扫单"};
 
@@ -54,4 +54,4 @@ struct BookRes final : Res {      // 模式 = 窗口含集合竞价段 BookAucti
   void plot(int i) const override; // 0 = 逐秒成交价 / 累计主动净额; 1 = 全簿剖面
 };
 
-} // namespace agent::app
+} // namespace agent

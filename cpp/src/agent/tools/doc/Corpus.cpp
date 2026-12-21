@@ -1,5 +1,5 @@
-#include "agent/app/tools/doc/Corpus.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/tools/doc/Corpus.hpp"
+#include "agent/core/Text.hpp"
 #include "lib/base/os/Sys.hpp" // file_text
 #include "lib/disk/Disk.hpp"
 
@@ -11,7 +11,7 @@
 #include <span>
 #include <sstream>
 
-namespace agent::app {
+namespace agent {
 
 namespace corpus {
 
@@ -254,4 +254,4 @@ std::optional<size_t> doc_index(const Lib &L, const std::string &id, std::string
 
 } // namespace corpus
 
-} // namespace agent::app
+} // namespace agent

@@ -3,7 +3,7 @@
 #include "implot.h"
 #include "lib/kit/chart/Chart.hpp" // kPlotTint / kGridAlpha; 经 Palette.hpp: ring
 #include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Kit.hpp" // accent / tip / em
+#include "lib/kit/widget/Widget.hpp" // accent / tip / em
 #include "lib/state/SharedData.hpp"
 #include "shell/gui/window/IconBar.hpp"
 #include "shell/gui/window/Tasks.hpp"

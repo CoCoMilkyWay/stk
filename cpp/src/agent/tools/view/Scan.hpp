@@ -3,9 +3,9 @@
 // view 的流式扫描 (两种模式共用, 只给 tools/view/*.cpp): 表达式解析 → 叶与表达式项 → 分布账目 + 方差分解 / 记忆 / 平稳 / 结构 / 相关
 //   一个块 (ChunkView) 进来逐项归约; 特征模式另开结构类, 因子模式只要分布 (结构用特征模式看)
 
-#include "agent/app/rig/Page.hpp"
-#include "agent/app/rig/Stream.hpp"
-#include "agent/app/tools/view/View.hpp"
+#include "agent/rig/Page.hpp"
+#include "agent/rig/Stream.hpp"
+#include "agent/tools/view/View.hpp"
 
 #include "features/schema/Integrity.hpp"
 
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace agent::app::view {
+namespace agent::view {
 
 using namespace stream;
 
@@ -101,4 +101,4 @@ std::string pdf(const Acc &a, bool centered);
 std::string var3(const Term &it, int seg);
 void dist_parts(Page &pg, const Scan &s);
 
-} // namespace agent::app::view
+} // namespace agent::view

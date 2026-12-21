@@ -2,7 +2,7 @@
 //   TabMine = 页签与布局; Session = 会话行; Now = 现在在干什么 + 工具用量条; Timeline = 时间线; Tables = 候选 / 全局记录 / 插话 / 回退; Refs = 特征 / 算子 / 工具表 + 本会话要求
 #pragma once
 
-#include "agent/app/core/Text.hpp"
+#include "agent/core/Text.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/gui/TabMine.hpp"
 #include "agent/gui/TaskAgent.hpp"
@@ -28,18 +28,18 @@ inline std::string topic(std::string_view s, bool live) {
   for (size_t end = s.size(); end > 0;) {
     const size_t nl = s.rfind('\n', end - 1);
     const size_t b = nl == std::string_view::npos ? 0 : nl + 1;
-    const std::string_view line = app::text::trim(s.substr(b, end - b));
+    const std::string_view line = agent::text::trim(s.substr(b, end - b));
     end = b == 0 ? 0 : nl;
     if (line.empty())
       continue;
     if (line.size() > 4 && line.starts_with("**") && line.ends_with("**"))
-      return app::text::head(app::text::trim(line.substr(2, line.size() - 4)), kTopicChars);
+      return agent::text::head(agent::text::trim(line.substr(2, line.size() - 4)), kTopicChars);
     if (const size_t h = line.find_first_not_of('#'); h > 0 && h <= 6 && h < line.size() && line[h] == ' ')
-      return app::text::head(app::text::trim(line.substr(h)), kTopicChars);
+      return agent::text::head(agent::text::trim(line.substr(h)), kTopicChars);
     if (tail.empty())
       tail = line;
   }
-  return live ? app::text::head(tail, kTopicChars) : std::string();
+  return live ? agent::text::head(tail, kTopicChars) : std::string();
 }
 
 // 在收那一步此刻的样子 (每帧量): 等首包 → 思考 → 正文; quiet = 多久没来新增量
@@ -59,12 +59,12 @@ inline Flow flow_of(TaskAgentState &s, const app::Mine &m) {
   Flow f;
   if (m.timeline.empty() || !m.timeline.back().span.running())
     return f;
-  const app::Step &rd = m.timeline.back();
+  const agent::Step &rd = m.timeline.back();
   if (m.remote()) {
     f.stage = Flow::kWait, f.remote = true, f.since = rd.span.len(m.now());
     return f;
   }
-  const app::llm::Reply &live = s.chat_live.reply;
+  const agent::llm::Reply &live = s.chat_live.reply;
   const double t = m.now();
   const size_t n = live.thinking.size() + live.text.size();
   if (s.live_t < rd.span.t0)
@@ -92,21 +92,21 @@ inline std::string doing(const Flow &f) {
 }
 
 // 在做的调用 (Act / Choose 中; 否则空)
-inline const agent::app::Act *acting(const agent::app::Mine &m) { return m.phase() == Phase::Act || m.phase() == Phase::Choose ? m.acting() : nullptr; }
+inline const agent::Act *acting(const app::Mine &m) { return m.phase() == Phase::Act || m.phase() == Phase::Choose ? m.acting() : nullptr; }
 
 using Names = std::set<std::string>; // 入库的英文名
 
 // 结局的颜色 (入库另标绿; agent 看不见的灰)
-constexpr app::Per<app::Verdict, state::TaskStatus::Kind> kVerdictKinds{{{state::TaskStatus::Kind::Error, state::TaskStatus::Kind::Error, state::TaskStatus::Kind::None, state::TaskStatus::Kind::Muted, state::TaskStatus::Kind::Muted}}};
-inline state::TaskStatus::Kind kind_of(const Names &in, const app::Result &r) {
+constexpr agent::Per<agent::Verdict, state::TaskStatus::Kind> kVerdictKinds{{{state::TaskStatus::Kind::Error, state::TaskStatus::Kind::Error, state::TaskStatus::Kind::None, state::TaskStatus::Kind::Muted, state::TaskStatus::Kind::Muted}}};
+inline state::TaskStatus::Kind kind_of(const Names &in, const agent::Result &r) {
   if (!r.visible)
     return state::TaskStatus::Kind::Muted;
-  return r.verdict == app::Verdict::Weights && in.count(r.name) ? state::TaskStatus::Kind::Ready : kVerdictKinds[r.verdict];
+  return r.verdict == agent::Verdict::Weights && in.count(r.name) ? state::TaskStatus::Kind::Ready : kVerdictKinds[r.verdict];
 }
 
 // 结局两档 (同 Prompt 的 brief_of / detail_of): 一行 + 入库标记 / 多行 (去末换行)
-inline std::string brief(const Names &in, const app::Result &r) { return brief_of(r) + (in.count(r.name) ? " · 已入库" : ""); }
-inline std::string detail_text(const app::Result &r) {
+inline std::string brief(const Names &in, const agent::Result &r) { return brief_of(r) + (in.count(r.name) ? " · 已入库" : ""); }
+inline std::string detail_text(const agent::Result &r) {
   std::string s = detail_of(r);
   while (!s.empty() && s.back() == '\n')
     s.pop_back();
@@ -114,7 +114,7 @@ inline std::string detail_text(const app::Result &r) {
 }
 
 // 一个候选文件的结局: 一行, 悬浮看全文
-inline void res_line(const Names &in, const app::Result &r) {
+inline void res_line(const Names &in, const agent::Result &r) {
   wrapped(color(kind_of(in, r)), brief(in, r));
   tip_long([&] { return detail_text(r); });
 }
@@ -126,7 +126,7 @@ struct Cols {
 
 // 一帧的会话折叠 (帧首折一次, 各处只读): 账本 / 入库的 / 本会话落的候选 + 在收那步的样子 + 标题列宽
 struct Frame {
-  app::Tally all;
+  agent::Tally all;
   Names adopted, staged;
   Flow flow;
   Cols cols;
@@ -135,30 +135,30 @@ struct Frame {
 // 特征 / 算子 / 候选 三页的数据 = 候选台 Desk (会话中候选随评估实时更新). 无会话时随作用域重绑; 绑不上 (该层无可搜持有期 / 评估在收尾) = 空表
 // 全局记录不随作用域, 随候选台的候选目录 (自检的 / 正式的) 读
 struct View {
-  const agent::app::Context &ctx;
-  const std::vector<app::Result> &results;
+  const agent::Context &ctx;
+  const std::vector<agent::Result> &results;
   const Names &adopted;
   const Names &staged; // 本会话落了文件的候选
   bool test;           // 候选与全局记录是自检会话的 (agent/test 目录)
-  agent::app::Notes &notes;
-  const agent::app::Desk &desk;
+  agent::Notes &notes;
+  const agent::Desk &desk;
 };
 
 // ---- 各件入口 (实现: mine/Session.cpp · Now.cpp · Timeline.cpp · Tables.cpp · Refs.cpp) ----
-void session_row(const state::SharedData &data, TaskAgentState &s, const app::Scope &active_sc);
-ImVec4 tool_col(agent::app::Tool t);
-void now_row(TaskAgentState &s, const agent::app::Mine &m, const Flow &f, const app::Tally &all);
+void session_row(const state::SharedData &data, TaskAgentState &s, const agent::Scope &active_sc);
+ImVec4 tool_col(agent::Tool t);
+void now_row(TaskAgentState &s, const app::Mine &m, const Flow &f, const agent::Tally &all);
 Cols cols_of();
-void timeline_panel(TaskAgentState &s, agent::app::Mine &m, const Frame &fr, bool to_end, float bottom);
-View view_of(const state::SharedData &data, TaskAgentState &s, const app::Scope &sc, const Frame &fr);
+void timeline_panel(TaskAgentState &s, app::Mine &m, const Frame &fr, bool to_end, float bottom);
+View view_of(const state::SharedData &data, TaskAgentState &s, const agent::Scope &sc, const Frame &fr);
 void results_table(TaskAgentState &s, const View &v);
-void notes_table(TaskAgentState &s, const View &v, agent::app::NoteKind k);
-float memo_height(const agent::app::Mine &m);
-void memo_bar(TaskAgentState &s, agent::app::Mine &m);
-void rewind_modal(TaskAgentState &s, agent::app::Mine &m);
-void leaves_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &c, bool locked);
-void ops_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &c, bool locked);
+void notes_table(TaskAgentState &s, const View &v, agent::NoteKind k);
+float memo_height(const app::Mine &m);
+void memo_bar(TaskAgentState &s, app::Mine &m);
+void rewind_modal(TaskAgentState &s, app::Mine &m);
+void leaves_panel(TaskAgentState &s, agent::Scope &sc, const agent::Context &c, bool locked);
+void ops_panel(TaskAgentState &s, agent::Scope &sc, const agent::Context &c, bool locked);
 void tools_panel(TaskAgentState &s);
-void remark_panel(TaskAgentState &s, const agent::app::Mine &m);
+void remark_panel(TaskAgentState &s, const app::Mine &m);
 
 } // namespace agent::gui::detail

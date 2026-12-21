@@ -7,7 +7,7 @@
 #include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>

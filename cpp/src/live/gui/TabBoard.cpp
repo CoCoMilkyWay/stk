@@ -1,6 +1,6 @@
 #include "live/gui/TabBoard.hpp"
 
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "live/gui/board/Common.hpp"
 
 #include "imgui.h"

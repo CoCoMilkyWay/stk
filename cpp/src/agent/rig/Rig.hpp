@@ -17,11 +17,11 @@
 //        时段一律按 Rig 自己的钟落 (会话的钟可定格, 工作台恒走), 调用方不传时刻
 #pragma once
 
-#include "agent/app/lab/Lab.hpp"
-#include "agent/app/mind/Llm.hpp"
-#include "agent/app/rig/Notes.hpp"
-#include "agent/app/rig/Page.hpp"
-#include "agent/app/rig/Tools.hpp"
+#include "agent/lab/Lab.hpp"
+#include "agent/mind/Llm.hpp"
+#include "agent/rig/Notes.hpp"
+#include "agent/rig/Page.hpp"
+#include "agent/rig/Tools.hpp"
 #include "nlohmann/json.hpp"
 
 #include <chrono>
@@ -35,7 +35,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 // ---- 时段、消息 ----
 struct Span {
@@ -168,6 +168,11 @@ struct Step {
   std::vector<LogMark> marks;
 };
 using Steps = std::span<const Step>;
+// 时间线 JSON 契约 (读写严格成对; 会话存档 app/Journal 经它读写)
+void to_json(nlohmann::ordered_json &j, const Act &a);
+void from_json(const nlohmann::ordered_json &j, Act &a);
+void to_json(nlohmann::ordered_json &j, const Step &sp);
+void from_json(const nlohmann::ordered_json &j, Step &sp);
 
 // ---- 账本: 时间线的纯折叠 ----
 struct Tally {
@@ -255,7 +260,7 @@ struct Rig {
   bool refreshing() const { return refreshing_; }
 
   Seat seat(const Gate &gate, std::string_view session, bool gpu);      // 本调用 = 末步的
-  void bind(const state::SharedData &data, const Scope &sc, bool test); // 绑作用域 (须 Lab 闲着): 候选台重绑 + 全局记录按目录载入; 时间线不动
+  void bind(const Ground &g, const Scope &sc, bool test); // 绑作用域 (须 Lab 闲着): 候选台重绑 + 全局记录按目录载入; 时间线不动
   void flush();
   bool refresh(); // 统计不在当前评估期上的已试候选 / 正式库按原权重在当前评估期上重算 (Desk::recalc 交 Lab, 每个每次绑定至多一回); true = 在算
 
@@ -270,4 +275,4 @@ private:
   std::set<std::string> refreshed_; // 本次绑定里交过重算的 (Desk::recalc 的 seen; 算不成的不再重交)
 };
 
-} // namespace agent::app
+} // namespace agent

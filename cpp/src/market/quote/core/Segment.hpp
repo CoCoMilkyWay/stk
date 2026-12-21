@@ -1,4 +1,4 @@
-// 价格库的落盘段: 个股 / 篮子两类 (market/quote/lib/PriceLib.hpp) 与外盘全史 (market/quote/core/Foreign.hpp ForeignStore) 同一套 (只供两处的 .cpp)
+// 价格库的落盘段: 个股 / 篮子两类 (market/quote/price/PriceLib.hpp) 与外盘全史 (market/quote/core/Foreign.hpp ForeignStore) 同一套 (只供两处的 .cpp)
 //   段 = SegHead + RowAt [rows] + DayRec [recs] + Slot [Σ 各行有日根的日数 × 该行一日的槽数] [+ 附件 + 附件字节数 (u64)]
 //     行 = 键 (个股 = 全局 id / 篮子 = 篮子下标 / 外盘 = 品种表下标) 升序; 一行的日根 / 分钟根同自 at 起按日序连续, 分钟根与日根同位 (有日根缺分钟根的占一格空根)
 //     段形 Shape = 各行一日的槽数 (个股 / 篮子 = A股轴 kSlots ⇄ 外盘 = 品种所挂轴的槽数) + 有无附件 (外盘 = 各品种各自然日的 24h 收盘序列)

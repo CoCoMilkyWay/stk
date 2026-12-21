@@ -13,9 +13,9 @@
 //   分层: 底座 rig/Rig.hpp < 成文 Prompt (消息与上下文) ⇄ 各工具的原文; 候选结局的成文与 Result 同处 (Result.hpp), 给人看的日志与报告在 Journal.hpp, 列表的命中 / 没列完在 Text.hpp
 #pragma once
 
-#include "agent/app/lab/Desk.hpp"
-#include "agent/app/mind/Llm.hpp"
-#include "agent/app/rig/Rig.hpp"
+#include "agent/lab/Desk.hpp"
+#include "agent/mind/Llm.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <cstdint>
 #include <filesystem>

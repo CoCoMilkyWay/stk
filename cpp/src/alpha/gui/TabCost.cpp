@@ -4,7 +4,7 @@
 #include "lib/kit/chart/TodAxis.hpp" // kTodCont (日内时刻维)
 #include "lib/kit/table/Columns.hpp"
 #include "lib/kit/task/Task.hpp"  // text_phase
-#include "lib/kit/widget/Kit.hpp" // tip
+#include "lib/kit/widget/Widget.hpp" // tip
 
 #include "imgui.h"
 #include "implot.h"

@@ -1,11 +1,12 @@
-// Scope — 作用域 (池 × 因子层 × 持有期 × 评估年数 × 开放的叶与算子) + 开放位表 Opened + 无状态目录 catalog + 层与持有期的成文
+// Scope — 作用域 (池 × 因子层 × 持有期 × 评估年数 × 开放的叶与算子) + 外部输入 Ground + 开放位表 Opened + 层与持有期的成文
 //   作用域是人在 Mine 页选的 (Tools 页随它); 绑上候选台 (Desk.hpp) 即得该作用域的上下文 Context
+//   Ground    绑作用域时由服务层 (app/Catalog.hpp ground_of) 从进程态取来的外部输入; 引擎只认它, 不读进程态
 //   Opened    作用域落到一层特征表上的开放位表 ([LeafId] / [OpId]), O(1) 判开放; 候选台的查验与观察核同一份
-//   catalog   池 / 因子层 / 持有期的可选项 · GPU 可用 · 就绪判据 · 落盘键 (不持状态)
 #pragma once
 
-#include "agent/app/core/Enum.hpp"
+#include "agent/core/Enum.hpp"
 #include "lib/disk/Disk.hpp"
+#include "lib/rule/Fee.hpp"
 #include "lib/rule/Label.hpp"
 
 #include <cstdint>
@@ -15,8 +16,12 @@
 #include <string>
 #include <vector>
 
-namespace state {
-struct SharedData;
+namespace data::asset {
+struct Asset;
+}
+
+namespace features {
+struct Feature;
 }
 
 namespace alpha::factors {
@@ -29,7 +34,7 @@ struct Node;
 struct Expr;
 } // namespace factor::expr
 
-namespace agent::app {
+namespace agent {
 
 // 特征来源: bar = Bar 档 (因子池 Bar 库, 含基本面 / 估值的 Fund 族), 恒开放; lob = Lob 档 (因子池 Lob 库), 可选
 enum class Src : uint8_t { Bar,
@@ -64,9 +69,19 @@ struct Scope {
     const auto it = leaves.find(lv);
     return it == leaves.end() ? kAll : it->second;
   }
+  std::string label() const;          // "池 / 层 / 持有期"
+  disk::Key key(bool test) const;     // 落盘键 (会话目录 / 候选目录)
   bool operator==(const Scope &) const = default;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Scope, pool, level, hold, lob, years, leaves, ops)
+
+// 外部输入: 资产 (轴 / 逐笔帧目录) · 特征元数据 · 费率 · 成本口径; 指针随进程代存活 (换代即进程内重启, 会话随之重绑)
+struct Ground {
+  const data::asset::Asset *asset = nullptr;
+  const features::Feature *feature = nullptr;
+  rule::Fee fee;
+  rule::CostSpec cost;
+};
 
 Src src_of(const alpha::factors::FeatureCol &c);
 
@@ -81,40 +96,9 @@ struct Opened {
   std::string closed_err(const alpha::factors::FeatureTable &ft, const factor::expr::Expr &e) const;
 };
 
-struct Choice {
-  int key = 0; // 池 / 层下标, 或 HoldId
-  std::string name;
-};
-
 // ---- 层与持有期的成文 (张量头 / 系统提示同一份) ----
 std::string hold_cell(rule::HoldId h, int seg);                   // 持有期一格: "15m (1 行)" / "close (至当日收盘)" / "T+1O (至次日开盘)" / "T+2 (34 行)"
 std::string hold_where(rule::HoldId h, int seg);                  // 持有期一句: "T+2 (34 行, 2 日后同一行平)"
 std::string rows_of(const std::string &level, int seg, int open); // 层的行一句: "15m 层, 竞价 1 + 连续 16" / "1d 层, 每天 1 行 (收盘)" (张量头的 "行" 维)
 
-// ---- 无状态作用域目录 ----
-namespace catalog {
-std::vector<Choice> pools();
-struct PoolRow {
-  int key = 0;
-  std::string name, name_cn;
-  Per<Src, bool> built{};
-  size_t factors = 0;
-};
-std::vector<PoolRow> pool_rows(int level);
-bool pool_movable(int at);
-void move_pool(state::SharedData &data, int from, int to);
-std::string pool_cn(const std::string &pool);
-std::vector<Choice> levels();
-std::shared_ptr<const alpha::factors::FeatureTable> table(const state::SharedData &data, int level); // 该层的特征表
-std::vector<Choice> holds(const state::SharedData &data, int level);
-std::string hold_desc(rule::HoldId hold, int level);
-void fit(const state::SharedData &data, Scope &sc); // 池 / 层 / 持有期不在目录里的取首个 (该层无可搜持有期则持有期不动)
-bool gpu();
-bool ready(const state::SharedData &data, const Scope &sc, bool gpu);
-std::string hold_miss(const state::SharedData &data, const Scope &sc); // 持有期在该层不可搜的原因 (空 = 可搜)
-std::string open_miss(const state::SharedData &data, const Scope &sc); // 没有开放的本层叶或算子时的原因 (空 = 都有)
-std::string label(const Scope &sc);
-disk::Key key(const Scope &sc, bool test);
-} // namespace catalog
-
-} // namespace agent::app
+} // namespace agent

@@ -5,7 +5,7 @@
 #include "data/asset/Info.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/fund/Scan.hpp"
-#include "features/bar/bar1m/Bar1mDay.hpp"
+#include "features/bar/minute/Bar1mDay.hpp"
 #include "features/bar/core/Core.hpp"
 
 #include <algorithm>

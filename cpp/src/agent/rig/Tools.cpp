@@ -1,6 +1,6 @@
-#include "agent/app/rig/Tools.hpp"
-#include "agent/app/core/Config.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/rig/Tools.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/core/Text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,7 +13,7 @@
 #include <variant>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 namespace {
 
@@ -553,4 +553,4 @@ Questions questions_of(const Call &c) {
   return qs;
 }
 
-} // namespace agent::app
+} // namespace agent

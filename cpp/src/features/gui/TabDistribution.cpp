@@ -6,7 +6,7 @@
 
 #include "imgui.h"
 #include "implot.h"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cmath>

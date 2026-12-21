@@ -1,11 +1,11 @@
 // find.notes — 查全局记录: kind / query / n / skip → 不给 kind: 每类一张概览表; 给 kind: 每条一节全文 → 列表版式 (窗口按类各取)
-#include "agent/app/rig/Notes.hpp"
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/List.hpp"
+#include "agent/rig/Notes.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/List.hpp"
 
 #include "features/store/Lib.hpp"
 
-namespace agent::app {
+namespace agent {
 
 namespace {
 
@@ -99,4 +99,4 @@ Draw sample<Mode::FindNotesFull>(Feed &p) {
   return {.tool = Tool::FindNotes, .args = {{"kind", def(kVals<NoteKind>[static_cast<size_t>(p.below(static_cast<int>(kNum<NoteKind>)))]).id}}};
 }
 
-} // namespace agent::app
+} // namespace agent

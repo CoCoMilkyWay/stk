@@ -10,7 +10,7 @@
 #include "lib/kit/chart/Palette.hpp"      // tint / band_col
 #include "lib/kit/table/Sheet.hpp"        // SheetCol / SheetCell / draw_cell
 #include "lib/kit/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
-#include "lib/kit/widget/Kit.hpp"         // 面板 / 表格样式
+#include "lib/kit/widget/Widget.hpp"         // 面板 / 表格样式
 #include <algorithm>
 #include <array>
 #include <cassert>

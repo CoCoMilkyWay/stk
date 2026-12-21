@@ -9,7 +9,7 @@ using namespace detail;
 
 // 会话换了 (不论哪个入口开的 / 载入的): 清上下文缓存 / prompt 模式 / 各步的高, 本会话要求折起, 过程页从头钉底 (不覆写 ui.json 的默认作用域)
 void follow(TaskAgentState &s) {
-  const agent::app::Mine &m = *s.mine;
+  const app::Mine &m = *s.mine;
   const std::string dir = m.held() ? m.log.dir() : std::string();
   if (dir == s.seen_dir)
     return;
@@ -24,9 +24,9 @@ void follow(TaskAgentState &s) {
 // 过程 (本会话要求 + 全宽时间线 + 插话栏) / 因子 (候选表) / 发现 · 反馈 · 特征申请 · 工具申请 (全局记录) / 特征 · 算子 (随作用域) / 工具 (固定); 过程之外不必开会话;
 // 刚进 Choose 切回过程并滚到底 (问题在那); 回退确认框浮在页上. 大脑是大模型还是外部 agent, 这里都一样
 void render_tab_mine(state::SharedData &data, TaskAgentState &s) {
-  agent::app::Mine &m = *s.mine;
-  app::Scope shown = m.held() ? m.setup.sc : s.opt.sc;
-  app::Scope &sc = m.held() ? shown : s.opt.sc;
+  app::Mine &m = *s.mine;
+  agent::Scope shown = m.held() ? m.setup.sc : s.opt.sc;
+  agent::Scope &sc = m.held() ? shown : s.opt.sc;
   scope_row(data, sc, s.pool_rows, m.desk, scope_locked(s));
   session_row(data, s, sc);
   follow(s);
@@ -52,19 +52,19 @@ void render_tab_mine(state::SharedData &data, TaskAgentState &s) {
     results_table(s, v);
     ImGui::EndTabItem();
   }
-  for (const agent::app::NoteKind k : agent::app::kVals<agent::app::NoteKind>) {
-    const std::string label = std::string(app::def(k).cn()) + " (" + std::to_string(v.notes.of(k).size()) + ")###" + app::def(k).id;
+  for (const agent::NoteKind k : agent::kVals<agent::NoteKind>) {
+    const std::string label = std::string(agent::def(k).cn()) + " (" + std::to_string(v.notes.of(k).size()) + ")###" + agent::def(k).id;
     if (ImGui::BeginTabItem(label.c_str())) {
       notes_table(s, v, k);
       ImGui::EndTabItem();
     }
   }
-  const app::Open &leaves_open = sc.leaves_of(v.ctx.level);
+  const agent::Open &leaves_open = sc.leaves_of(v.ctx.level);
   int leaves_n = 0, leaves_on = 0, ops_on = 0;
-  for (const app::Leaf &l : v.ctx.all_leaves)
+  for (const agent::Leaf &l : v.ctx.all_leaves)
     if (sc.has(l.src))
       ++leaves_n, leaves_on += leaves_open.has(l.code);
-  for (const agent::app::Op &o : v.ctx.all_ops)
+  for (const agent::Op &o : v.ctx.all_ops)
     ops_on += sc.ops.has(o.name);
   const std::string leaves = "特征 (" + std::to_string(leaves_on) + "/" + std::to_string(leaves_n) + ")###leaves";
   const std::string ops = "算子 (" + std::to_string(ops_on) + "/" + std::to_string(v.ctx.all_ops.size()) + ")###ops";
@@ -76,7 +76,7 @@ void render_tab_mine(state::SharedData &data, TaskAgentState &s) {
     ops_panel(s, sc, v.ctx, scope_locked(s));
     ImGui::EndTabItem();
   }
-  const std::string tools = "工具 (" + std::to_string(agent::app::kNum<agent::app::Tool>) + ")###tools";
+  const std::string tools = "工具 (" + std::to_string(agent::kNum<agent::Tool>) + ")###tools";
   if (ImGui::BeginTabItem(tools.c_str())) {
     tools_panel(s);
     ImGui::EndTabItem();

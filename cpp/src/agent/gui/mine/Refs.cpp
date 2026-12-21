@@ -7,7 +7,7 @@ namespace agent::gui::detail {
 // 人勾开放 (特征 / 算子页同一份): 一帧至多一处改动 (全选 / 全清 = 列出的行, 或单行勾的), 表画完再落;
 // 勾满 = 回到全开 (此后新加的也开), 否则白名单
 struct Picker {
-  const app::Open &open;
+  const agent::Open &open;
   bool locked;
   std::optional<bool> bulk;                        // 按了全选 / 全清
   std::optional<std::pair<std::string, bool>> one; // 单行勾的 (键, 开关)
@@ -40,10 +40,10 @@ struct Picker {
   }
   // 落: all = 本表全部项, shown = 列出的, key = 项的键; 没改动 = 空
   template <class T>
-  std::optional<app::Open> apply(const std::vector<T> &all, const std::vector<const T *> &shown, std::string T::*key) const {
+  std::optional<agent::Open> apply(const std::vector<T> &all, const std::vector<const T *> &shown, std::string T::*key) const {
     if (!bulk && !one)
       return std::nullopt;
-    app::Open o = open;
+    agent::Open o = open;
     if (o.all) {
       o = {false, {}};
       for (const T &x : all)
@@ -67,12 +67,12 @@ struct Picker {
 };
 
 // 本层全部叶 (来源未开放的不列), 逐行勾开放给 agent 的
-void leaves_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &c, bool locked) {
+void leaves_panel(TaskAgentState &s, agent::Scope &sc, const agent::Context &c, bool locked) {
   Picker pk{sc.leaves_of(c.level), locked};
   filter_bar(s.leaf_filter, "leaf");
-  std::vector<const app::Leaf *> shown;
-  app::Per<agent::app::Src, int> n{}, on{}; // [Src] 列出的叶 / 其中开放的
-  for (const app::Leaf &l : c.all_leaves) {
+  std::vector<const agent::Leaf *> shown;
+  agent::Per<agent::Src, int> n{}, on{}; // [Src] 列出的叶 / 其中开放的
+  for (const agent::Leaf &l : c.all_leaves) {
     if (!sc.has(l.src) || !passes(s.leaf_filter, [&] { return l.code + ' ' + l.name_cn + ' ' + l.desc + ' ' + l.family; }))
       continue;
     shown.push_back(&l);
@@ -81,14 +81,14 @@ void leaves_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &
   }
   pk.bar();
   std::string counts;
-  for (const agent::app::Src src : agent::app::kVals<agent::app::Src>)
+  for (const agent::Src src : agent::kVals<agent::Src>)
     if (n[src] > 0)
-      counts += (counts.empty() ? "" : " · ") + std::string(app::def(src).id) + " " + std::to_string(on[src]) + "/" + std::to_string(n[src]);
+      counts += (counts.empty() ? "" : " · ") + std::string(agent::def(src).id) + " " + std::to_string(on[src]) + "/" + std::to_string(n[src]);
   ImGui::SameLine();
   ImGui::TextDisabled("开放 / 列出: %s 个叶, 模板里写全名; 悬浮看公式与说明", counts.c_str());
   if (begin_table("##leaves", {"开放", "叶", "中文名", "说明"})) {
     rows(shown.size(), [&](size_t i) {
-      const app::Leaf &l = *shown[i];
+      const agent::Leaf &l = *shown[i];
       pk.cell(l.code);
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(l.code.c_str());
@@ -102,7 +102,7 @@ void leaves_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &
     });
     ImGui::EndTable();
   }
-  std::optional<app::Open> next = pk.apply(c.all_leaves, shown, &app::Leaf::code);
+  std::optional<agent::Open> next = pk.apply(c.all_leaves, shown, &agent::Leaf::code);
   if (!next)
     return;
   if (next->all)
@@ -112,12 +112,12 @@ void leaves_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &
 }
 
 // 全部算子, 逐行勾开放给 agent 的
-void ops_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &c, bool locked) {
+void ops_panel(TaskAgentState &s, agent::Scope &sc, const agent::Context &c, bool locked) {
   Picker pk{sc.ops, locked};
   filter_bar(s.op_filter, "op");
-  std::vector<const agent::app::Op *> shown;
+  std::vector<const agent::Op *> shown;
   int on = 0;
-  for (const agent::app::Op &o : c.all_ops) {
+  for (const agent::Op &o : c.all_ops) {
     if (!passes(s.op_filter, [&] { return o.name + ' ' + o.name_cn + ' ' + o.note; }))
       continue;
     shown.push_back(&o);
@@ -128,7 +128,7 @@ void ops_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &c, 
   ImGui::TextDisabled("开放 / 列出: %d/%zu 个算子; 悬浮看签名与定义", on, shown.size());
   if (begin_table("##ops", {"开放", "算子", "中文名", "输出域", "说明"})) {
     rows(shown.size(), [&](size_t i) {
-      const agent::app::Op &o = *shown[i];
+      const agent::Op &o = *shown[i];
       pk.cell(o.name);
       ImGui::TableNextColumn();
       ImGui::TextUnformatted(o.name.c_str());
@@ -144,7 +144,7 @@ void ops_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &c, 
     });
     ImGui::EndTable();
   }
-  if (std::optional<app::Open> next = pk.apply(c.all_ops, shown, &agent::app::Op::name))
+  if (std::optional<agent::Open> next = pk.apply(c.all_ops, shown, &agent::Op::name))
     sc.ops = std::move(*next);
 }
 
@@ -152,38 +152,38 @@ void ops_panel(TaskAgentState &s, app::Scope &sc, const agent::app::Context &c, 
 void tools_panel(TaskAgentState &s) {
   filter_bar(s.tool_filter, "tool");
   ImGui::SameLine();
-  ImGui::TextDisabled("%zu 个调度单元; 悬浮参数看类型与说明, 悬浮工具看说明", agent::app::kNum<agent::app::Tool>);
-  std::vector<agent::app::Tool> shown;
-  for (const agent::app::Tool t : agent::app::kVals<agent::app::Tool>)
-    if (passes(s.tool_filter, [&] { return std::string(app::def(t).id) + ' ' + app::def(t).cn; }))
+  ImGui::TextDisabled("%zu 个调度单元; 悬浮参数看类型与说明, 悬浮工具看说明", agent::kNum<agent::Tool>);
+  std::vector<agent::Tool> shown;
+  for (const agent::Tool t : agent::kVals<agent::Tool>)
+    if (passes(s.tool_filter, [&] { return std::string(agent::def(t).id) + ' ' + agent::def(t).cn; }))
       shown.push_back(t);
   if (!begin_table("##tools", {"工具", "中文名", "执行", "参数", "类别"}))
     return;
   rows(shown.size(), [&](size_t i) {
-    const agent::app::Tool t = shown[i];
-    const agent::app::ToolMeta &m = app::def(t);
+    const agent::Tool t = shown[i];
+    const agent::ToolMeta &m = agent::def(t);
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(m.id);
     tip_long([&] { return box_doc(m.box); });
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(m.cn);
     ImGui::TableNextColumn();
-    ImGui::TextUnformatted(app::def(m.form).cn);
+    ImGui::TextUnformatted(agent::def(m.form).cn);
     ImGui::TableNextColumn();
     std::string keys;
-    for (const agent::app::ArgDef &a : args_of_tool(t))
+    for (const agent::ArgDef &a : args_of_tool(t))
       keys += (keys.empty() ? "" : " ") + std::string(a.key);
     ImGui::TextUnformatted(keys.empty() ? "—" : keys.c_str());
     if (!keys.empty())
-      tip_long([&] { return app::text::join(args_of_tool(t), "\n", [](const agent::app::ArgDef &a) { return arg_text(a); }); });
+      tip_long([&] { return agent::text::join(args_of_tool(t), "\n", [](const agent::ArgDef &a) { return arg_text(a); }); });
     ImGui::TableNextColumn();
-    ImGui::TextUnformatted((std::string(app::def(m.cat()).cn) + (t == agent::app::Tool::AskHuman ? " (只在可提问的会话里给)" : "")).c_str());
+    ImGui::TextUnformatted((std::string(agent::def(m.cat()).cn) + (t == agent::Tool::AskHuman ? " (只在可提问的会话里给)" : "")).c_str());
   });
   ImGui::EndTable();
 }
 
 // 本会话要求: 过程页顶的折叠块 (默认展开, 开会话即折起; 折起时悬浮看全文). 有会话时只读 = 已随首条发出的那份; 其余时候编辑下次 新建 / 自检 要发的
-void remark_panel(TaskAgentState &s, const agent::app::Mine &m) {
+void remark_panel(TaskAgentState &s, const app::Mine &m) {
   const bool live = m.held();
   const std::string &text = live ? m.setup.remark : s.remark;
   if (s.fold_remark)

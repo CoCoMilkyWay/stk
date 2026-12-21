@@ -6,14 +6,14 @@
 namespace agent::gui::detail {
 
 // ---- 工具用量条: 按类拼接, 类内一工具一段 (色 = 工具色, 与时间线同), 段宽 = 次数占比; 类段够宽写类名与占比, 悬浮看各类各工具的次数 / 占比 / 失败数 (表格) ----
-constexpr app::Per<agent::app::Cat, ImVec4> kCatCols{
+constexpr agent::Per<agent::Cat, ImVec4> kCatCols{
     {{{0.35f, 0.78f, 0.45f, 1.0f}, {0.95f, 0.62f, 0.25f, 1.0f}, {0.62f, 0.85f, 0.30f, 1.0f}, {0.38f, 0.62f, 0.95f, 1.0f}, {0.72f, 0.52f, 0.92f, 1.0f}, {0.58f, 0.58f, 0.58f, 1.0f}}}};
 
 // 工具色: 类色的色相左右摆、明度三档相间 (按工具在类内的序, 恒定)
-ImVec4 tool_col(agent::app::Tool t) {
-  const agent::app::Cat k = app::def(t).cat();
+ImVec4 tool_col(agent::Tool t) {
+  const agent::Cat k = agent::def(t).cat();
   int i = 0;
-  for (const agent::app::Tool u : agent::app::kVals<agent::app::Tool>) {
+  for (const agent::Tool u : agent::kVals<agent::Tool>) {
     if (u == t)
       break;
     i += in_group(u, k);
@@ -29,7 +29,7 @@ ImVec4 tool_col(agent::app::Tool t) {
   return o;
 }
 
-void tools_bar(const app::Tally &c) {
+void tools_bar(const agent::Tally &c) {
   const int all = c.n();
   const float w = ImGui::GetContentRegionAvail().x, h = ImGui::GetTextLineHeight();
   const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -42,18 +42,18 @@ void tools_bar(const app::Tally &c) {
       kit::tip("还没有调用");
     return;
   }
-  app::Per<agent::app::Cat, int> per{};
-  for (const agent::app::Cat k : agent::app::kVals<agent::app::Cat>)
+  agent::Per<agent::Cat, int> per{};
+  for (const agent::Cat k : agent::kVals<agent::Cat>)
     per[k] = c.n(k);
   const float mx = ImGui::GetIO().MousePos.x;
   const auto pct = [&](int n) { return 100.0 * n / all; };
-  std::optional<agent::app::Tool> hit;
+  std::optional<agent::Tool> hit;
   float x = p0.x;
-  for (const agent::app::Cat k : agent::app::kVals<agent::app::Cat>) {
+  for (const agent::Cat k : agent::kVals<agent::Cat>) {
     if (per[k] == 0)
       continue;
     const float k0 = x;
-    for (const agent::app::Tool t : agent::app::kVals<agent::app::Tool>) {
+    for (const agent::Tool t : agent::kVals<agent::Tool>) {
       if (!in_group(t, k) || c.n(t) == 0)
         continue;
       const float x1 = x + w * static_cast<float>(c.n(t)) / static_cast<float>(all);
@@ -63,7 +63,7 @@ void tools_bar(const app::Tally &c) {
       x = x1;
     }
     char label[32];
-    std::snprintf(label, sizeof(label), "%s %.0f%%", app::def(k).cn, pct(per[k]));
+    std::snprintf(label, sizeof(label), "%s %.0f%%", agent::def(k).cn, pct(per[k]));
     if (const float tw = ImGui::CalcTextSize(label).x; tw + 4.0f <= x - k0)
       dl->AddText(ImVec2((k0 + x - tw) * 0.5f, p0.y), ImGui::GetColorU32(kit::theme::kInk), label);
     if (k0 > p0.x)
@@ -92,14 +92,14 @@ void tools_bar(const app::Tally &c) {
       ImGui::TableNextColumn(), std::snprintf(b, sizeof(b), "%d", fail), right(fail ? bad : dim, b);
     };
     row(kit::theme::kAcc, "全部", "", all, c.failed());
-    for (const agent::app::Cat k : agent::app::kVals<agent::app::Cat>) {
+    for (const agent::Cat k : agent::kVals<agent::Cat>) {
       if (per[k] == 0)
         continue;
-      row(kCatCols[k], app::def(k).cn, "", per[k], c.failed(k));
-      for (const agent::app::Tool t : agent::app::kVals<agent::app::Tool>) {
+      row(kCatCols[k], agent::def(k).cn, "", per[k], c.failed(k));
+      for (const agent::Tool t : agent::kVals<agent::Tool>) {
         if (!in_group(t, k) || c.n(t) == 0)
           continue;
-        const agent::app::ToolMeta &m = app::def(t);
+        const agent::ToolMeta &m = agent::def(t);
         const std::string name = std::string(hit == t ? "> " : "  ") + m.id;
         row(tool_col(t), name.c_str(), m.cn, c.n(t), c.failed(t));
       }
@@ -110,7 +110,7 @@ void tools_bar(const app::Tally &c) {
 }
 
 // ---- 现在在干什么 (点了跳到当前一步) + 会话累计 (一行要点, 悬浮看全) ----
-void now_row(TaskAgentState &s, const agent::app::Mine &m, const Flow &f, const app::Tally &all) {
+void now_row(TaskAgentState &s, const app::Mine &m, const Flow &f, const agent::Tally &all) {
   label("状态");
   const Phase ph = m.phase();
   if (ph == Phase::None) {
@@ -118,9 +118,9 @@ void now_row(TaskAgentState &s, const agent::app::Mine &m, const Flow &f, const 
     return;
   }
   const double t = m.now();
-  const app::llm::Reply &live = s.chat_live.reply;
-  const agent::app::LabLive &ll = s.lab_live;
-  const agent::app::Act *a = acting(m);
+  const agent::llm::Reply &live = s.chat_live.reply;
+  const agent::LabLive &ll = s.lab_live;
+  const agent::Act *a = acting(m);
   std::string what;
   state::TaskStatus::Kind kind = state::TaskStatus::Kind::Busy;
   float frac = -1.0f; // 在做那步的进度 (−1 = 不画)
@@ -147,8 +147,8 @@ void now_row(TaskAgentState &s, const agent::app::Mine &m, const Flow &f, const 
         what = "处理回复";
         break;
       }
-      what = std::string(app::def(a->call.tool).id) + " · " + app::def(a->call.tool).cn + " · " + app::text::head(a->call.text(), kTopicChars) + " · " + doing_text(*a, ll.frac) + " " + base::dur(a->span.len(t));
-      if (app::def(a->call.tool).lab())
+      what = std::string(agent::def(a->call.tool).id) + " · " + agent::def(a->call.tool).cn + " · " + agent::text::head(a->call.text(), kTopicChars) + " · " + doing_text(*a, ll.frac) + " " + base::dur(a->span.len(t));
+      if (agent::def(a->call.tool).lab())
         frac = static_cast<float>(ll.frac);
       break;
     }
@@ -180,7 +180,7 @@ void now_row(TaskAgentState &s, const agent::app::Mine &m, const Flow &f, const 
     return "用时 " + base::dur(t) + " (LLM " + base::dur(all.llm_s) + " · 执行 " + base::dur(all.act_s) + ")\ntoken 输入 " + base::count(all.usage.prompt) + " (缓存 " + base::count(all.usage.cached) + ") / 输出 " +
            base::count(all.usage.completion) + "\n" + std::to_string(m.timeline.size()) + " 步 · 调用 " + std::to_string(all.n()) + " (" + all.by_cat() +
            (all.n() ? " · " : "") + "没做成 " + std::to_string(all.failed()) + ")\n候选 " + std::to_string(all.staged()) + " (有参数组 " +
-           std::to_string(all.n(app::Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
+           std::to_string(all.n(agent::Verdict::Weights)) + ") · 提交 " + std::to_string(all.submitted) + " · 入库 " + std::to_string(all.adopted) +
            (m.memo.empty() ? "" : "\n插话已排队, 随下一条发出");
   });
   cont();

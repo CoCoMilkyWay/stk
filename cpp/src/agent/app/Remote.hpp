@@ -13,7 +13,7 @@
 //         这里只取信 letter / 投回复 reply
 #pragma once
 
-#include "agent/app/session/Mine.hpp"
+#include "agent/app/Mine.hpp"
 
 #include <memory>
 #include <string>

@@ -1,6 +1,6 @@
 // eval_factor 的展示: 与原文同一份版式 (TrialRes::page), 累计分层一节另画
 //   左栏三图 (各参数点的窗目标线 / 写进的权重的累计 rIC / 分层图, Inspect 同一份) | 右栏参数点表 (缺省 score 降序; 窗目标线图 ↔ 表悬停联动)
-#include "agent/app/tools/eval_factor/EvalFactor.hpp"
+#include "agent/tools/eval_factor/EvalFactor.hpp"
 #include "agent/gui/Common.hpp"
 #include "alpha/gui/Layers.hpp"
 #include "lib/kit/chart/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
@@ -17,7 +17,7 @@
 #include <numeric>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 using namespace gui;
 
@@ -197,4 +197,4 @@ void TrialRes::draw() const {
   ImGui::PopID();
 }
 
-} // namespace agent::app
+} // namespace agent

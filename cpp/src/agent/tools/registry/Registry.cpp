@@ -1,15 +1,15 @@
 // 工具实现表 (AGENT_TOOLS 唯一展开, 声明在 rig/Rig.hpp): 四形一律包成 开拍 (Call, Seat) → Prep; 存档复原按结果类型探 R::load
 //   结果类型经 Registry.hpp ResOf: 底座 (rig/) 只经 open_tool / restore_tool 进来, 不认具体工具
-#include "agent/app/tools/registry/Registry.hpp"
+#include "agent/tools/registry/Registry.hpp"
 
-#include "agent/app/core/Enum.hpp"
-#include "agent/app/lab/Desk.hpp"
-#include "agent/app/lab/Lab.hpp"
-#include "agent/app/rig/Rig.hpp"
-#include "agent/app/rig/Tools.hpp"
+#include "agent/core/Enum.hpp"
+#include "agent/lab/Desk.hpp"
+#include "agent/lab/Lab.hpp"
+#include "agent/rig/Rig.hpp"
+#include "agent/rig/Tools.hpp"
 #include "nlohmann/json.hpp"
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
 
@@ -62,4 +62,4 @@ Prep open_tool(const Call &c, Seat &s) { return kSpecs[c.tool].open(c, s); }
 
 RestoreFn restore_tool(Tool t) { return kSpecs[t].restore; }
 
-} // namespace agent::app
+} // namespace agent

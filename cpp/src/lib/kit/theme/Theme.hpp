@@ -1,6 +1,6 @@
 #pragma once
 
-// 主题色板 (界面的色只此一份; 图表与表格的数据色见 Palette.hpp): Gui.cpp 的 apply_theme 据它设 ImGui / ImPlot 的样式, 小件 (Kit.hpp) 与悬停卡 (Tip.hpp) 同取这里
+// 主题色板 (界面的色只此一份; 图表与表格的数据色见 Palette.hpp): Gui.cpp 的 apply_theme 据它设 ImGui / ImPlot 的样式, 小件 (Widget.hpp) 与悬停卡 (Tip.hpp) 同取这里
 //   底 · 三级面板 (深 → 浅 = 外层 → 内层) · 线 · 文字四级 (亮 / 正文 / 次要 / 淡) · 色块上的字 · 选中 · 状态色 (好 / 提醒 / 坏 / 进行中) · 点睛色
 
 #include "imgui.h"

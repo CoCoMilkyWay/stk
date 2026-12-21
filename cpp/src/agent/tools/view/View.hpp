@@ -8,12 +8,12 @@
 //   实现: tools/view/View.cpp (入口 / 张量头 / 特征部分) + Factor.cpp (因子部分); 说明 tools/view/README.md
 #pragma once
 
-#include "agent/app/rig/Rig.hpp"
+#include "agent/rig/Rig.hpp"
 
 #include <string>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 struct ViewRes final : Res {
   std::vector<double> groups;        // 因子模式: 20 组每期超额
@@ -28,4 +28,4 @@ struct ViewRes final : Res {
   void plot(int i) const override; // 0 = 20 组 / 1 = LS 累计 / 2 = 各式分布
 };
 
-} // namespace agent::app
+} // namespace agent

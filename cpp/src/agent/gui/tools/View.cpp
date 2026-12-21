@@ -1,8 +1,8 @@
 // view 的图: 20 组每期超额 / LS 累计 (净, 对数) / 各表达式的分布 (版式见 tools/view/*.cpp)
-#include "agent/app/tools/view/View.hpp"
+#include "agent/tools/view/View.hpp"
 #include "agent/gui/Common.hpp"
 
-namespace agent::app {
+namespace agent {
 
 using namespace gui;
 
@@ -19,4 +19,4 @@ void ViewRes::plot(int i) const {
     }
 }
 
-} // namespace agent::app
+} // namespace agent

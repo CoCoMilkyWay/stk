@@ -1,13 +1,13 @@
 // view — 看表达式: 入口 (模式 / from · to 截取) + 流式扫描 Scan (分布 / 方差 / 记忆 / 平稳 / 结构 / 相关) + 特征模式的版式; 因子模式见 Factor.cpp
-#include "agent/app/tools/view/View.hpp"
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/tools/view/Chart.hpp"
-#include "agent/app/tools/view/Scan.hpp"
+#include "agent/tools/view/View.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/tools/view/Chart.hpp"
+#include "agent/tools/view/Scan.hpp"
 #include "data/fund/Derive.hpp"
 
 #include "lib/math/stationary/Verdict.hpp"
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
 
@@ -877,4 +877,4 @@ Draw sample<Mode::ViewFactor>(Feed &p) {
 template <>
 Draw sample<Mode::ViewFail>(Feed &p) { return {.tool = Tool::View, .args = {{"factor", "CsRank(bar." + p.ctx.grid + ".nonexist)"}}}; }
 
-} // namespace agent::app
+} // namespace agent

@@ -1,12 +1,12 @@
 // ask_human — 问研究员: questions → 研究员逐题点选 + 附言 → 每题一节 (选了 · 是否照推荐) + 附言
-#include "agent/app/tools/ask_human/AskHuman.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/rig/Feed.hpp"
+#include "agent/tools/ask_human/AskHuman.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/rig/Feed.hpp"
 #include "lib/disk/Disk.hpp" // need
 
 #include <cassert>
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
 
@@ -102,4 +102,4 @@ Draw sample<Mode::AskAnswered>(Feed &p) {
 template <>
 Draw sample<Mode::AskFail>(Feed &p) { return sample<Mode::AskAnswered>(p); }
 
-} // namespace agent::app
+} // namespace agent

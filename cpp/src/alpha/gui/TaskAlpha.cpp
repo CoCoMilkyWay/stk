@@ -31,7 +31,7 @@
 #include "features/store/Lib.hpp" // feature_pools (页顶池选择)
 #include "lib/disk/Json.hpp"      // AlphaUiFile (页顶评估年数)
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "lib/kit/widget/Reorder.hpp"
 #include "lib/state/PoolOrder.hpp"
 #include "lib/state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items

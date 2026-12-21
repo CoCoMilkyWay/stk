@@ -6,8 +6,8 @@
 //   删文件 discard 须在 Lab 闲着时 (见 Rig::flush)
 #pragma once
 
-#include "agent/app/lab/Result.hpp"
-#include "agent/app/lab/Scope.hpp"
+#include "agent/lab/Result.hpp"
+#include "agent/lab/Scope.hpp"
 #include "lib/rule/Fee.hpp"
 
 #include <cstdint>
@@ -19,15 +19,11 @@
 #include <utility>
 #include <vector>
 
-namespace state {
-struct SharedData;
-}
-
 namespace alpha::factors {
 struct FactorScope;
 }
 
-namespace agent::app {
+namespace agent {
 
 struct Res;
 struct Bay;
@@ -110,7 +106,7 @@ public:
   Desk(const Desk &) = delete;
   Desk &operator=(const Desk &) = delete;
 
-  void bind(const state::SharedData &data, const Scope &sc, bool test);
+  void bind(const Ground &g, const Scope &sc, bool test);
   const Scope &scope() const;
   bool test() const;
   const std::shared_ptr<const Context> &ctx() const;
@@ -139,4 +135,4 @@ private:
   std::unique_ptr<Impl> impl_;
 };
 
-} // namespace agent::app
+} // namespace agent

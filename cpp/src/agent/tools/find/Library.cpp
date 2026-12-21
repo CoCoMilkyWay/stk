@@ -1,8 +1,8 @@
 // find.library — 列正式库: query / n / skip → 同评估期、命中 query、本持有期有统计的正式因子 (中位 mono 降序) → 列表版式
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/List.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/List.hpp"
 
-namespace agent::app {
+namespace agent {
 
 ResPtr run_find_library(const Call &c, Seat &s) {
   std::vector<const Result *> vis;
@@ -34,4 +34,4 @@ ResPtr run_find_library(const Call &c, Seat &s) {
 template <>
 Draw sample<Mode::FindLibrary>(Feed &p) { return {.tool = Tool::FindLibrary, .args = {{"n", 2 + p.below(8)}}}; }
 
-} // namespace agent::app
+} // namespace agent

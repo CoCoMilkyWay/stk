@@ -6,9 +6,9 @@
 //   各工具页共用一份工作台的调用; 与 Mine 页不并跑: 会话在走时这里不能 运行, 这里在跑时 Mine 页不能 新建 / 继续 / 载入, 也不能改作用域
 #pragma once
 
-#include "agent/app/lab/Result.hpp"
-#include "agent/app/lab/Scope.hpp"
-#include "agent/app/rig/Tools.hpp"
+#include "agent/lab/Result.hpp"
+#include "agent/lab/Scope.hpp"
+#include "agent/rig/Tools.hpp"
 
 #include <memory>
 #include <optional>
@@ -28,15 +28,15 @@ public:
 
   void update();                                   // 每帧: 收后台结果
   bool busy() const;                               // 有调用在跑 (含等研究员答)
-  std::optional<agent::app::Tool> running() const; // 在跑的调用的工具 (主栏该行标 running)
+  std::optional<agent::Tool> running() const; // 在跑的调用的工具 (主栏该行标 running)
 
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
-  friend void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::app::Tool tool, const app::Scope &sc, const app::Gate &gate, bool gpu, bool blocked);
+  friend void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked);
 };
 
 // sc = Mine 页的作用域; blocked = Mine 页的会话在走 (不能 Run)
-void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::app::Tool tool, const app::Scope &sc, const app::Gate &gate, bool gpu, bool blocked);
+void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked);
 
 } // namespace agent::gui

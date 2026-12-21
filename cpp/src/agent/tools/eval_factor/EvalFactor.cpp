@@ -1,10 +1,10 @@
 // eval_factor — 调参: 核验落盘 (GUI) → Search + Run (Lab) → 入表封存 (GUI 收尾 Commit)
 //   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 agent/gui/tools/EvalFactor.cpp
-#include "agent/app/tools/eval_factor/EvalFactor.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/rig/Feed.hpp"
+#include "agent/tools/eval_factor/EvalFactor.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/rig/Feed.hpp"
 
-#include "alpha/app/FactorsService.hpp"
+#include "alpha/factors/Jobs.hpp"
 #include "alpha/factors/File.hpp"
 #include "alpha/factors/Load.hpp"
 #include "lib/base/time/Date.hpp"
@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
 using text::fmt;
@@ -44,12 +44,12 @@ std::vector<std::string> idle_of(const std::string &fills) {
 }
 
 // 一档的扫参 (只有毛量: Search 不记流水)
-Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold) {
+Sweep sweep_of(const alpha::factors::SearchTrace &r, rule::HoldId hold) {
   Sweep s{.slots = r.slots};
   for (const base::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
-  const alpha::app::SearchCand *w = nullptr; // 写进的权重 (cands 按 score 降序, 首个有窗的即权重)
-  for (const alpha::app::SearchCand &c : r.at(hold).cands) {
+  const alpha::factors::SearchCand *w = nullptr; // 写进的权重 (cands 按 score 降序, 首个有窗的即权重)
+  for (const alpha::factors::SearchCand &c : r.at(hold).cands) {
     if (!c.roll.ok())
       continue;
     if (!w)
@@ -67,9 +67,9 @@ Sweep sweep_of(const alpha::app::SearchTrace &r, rule::HoldId hold) {
 }
 
 // Run 顺带的逐日序列 → 每个算出来的权重一份
-std::vector<DayTrace> days_of(const alpha::factors::Factor &f, const alpha::app::RunTrace &r) {
+std::vector<DayTrace> days_of(const alpha::factors::Factor &f, const alpha::factors::RunTrace &r) {
   std::vector<DayTrace> out;
-  for (const alpha::app::RunHold &x : r.holds) {
+  for (const alpha::factors::RunHold &x : r.holds) {
     assert(x.nav.n == alpha::factors::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
     DayTrace d{.expr = f.find(x.hold)->expr, .dates = {}};
     for (const base::Ymd t : r.dates)
@@ -105,23 +105,23 @@ Commit run_eval(const alpha::factors::FactorScope &fsc, const std::string &file,
   alpha::factors::Factor f = alpha::factors::load_factor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
   bay.step(LabStep::Search);
-  alpha::app::SearchTrace st; // 没回调 (中断) = 空
-  alpha::app::RunTrace rt;    // 同上
-  const alpha::app::FileJob job{.file = file, .pts = factor::search::kInit, .day = hold};
-  const alpha::factors::Rc rc = alpha::app::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
+  alpha::factors::SearchTrace st; // 没回调 (中断) = 空
+  alpha::factors::RunTrace rt;    // 同上
+  const alpha::factors::FileJob job{.file = file, .pts = factor::search::kInit, .day = hold};
+  const alpha::factors::Rc rc = alpha::factors::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
                                                      {.at = {},
                                                       .searched =
-                                                          [&](const alpha::factors::Factor &, const alpha::app::SearchTrace &x) {
+                                                          [&](const alpha::factors::Factor &, const alpha::factors::SearchTrace &x) {
                                                             st = x;
                                                             if (st.at(hold).best())
                                                               bay.step(LabStep::Run);
                                                           },
-                                                      .ran = [&](const alpha::factors::Factor &, const alpha::app::RunTrace &x) { rt = x; }});
+                                                      .ran = [&](const alpha::factors::Factor &, const alpha::factors::RunTrace &x) { rt = x; }});
   if (bay.cancelled())
     return {};
   if (rc == alpha::factors::Rc::Stale)
     return absorb(false, alpha::factors::kStaleMsg, {}, {});
-  const alpha::app::SearchHold *sh = st.holds.empty() ? nullptr : &st.at(hold);
+  const alpha::factors::SearchHold *sh = st.holds.empty() ? nullptr : &st.at(hold);
   if (!sh || sh->rc != alpha::factors::Rc::Ok)
     return absorb(false, !sh || sh->why.empty() ? "Search 中止" : sh->why, {}, {});
   Sweep sweep = sweep_of(st, hold);
@@ -418,4 +418,4 @@ Draw sample<Mode::EvalFail>(Feed &p) {
   return {.tool = Tool::EvalFactor, .args = args_of(c)};
 }
 
-} // namespace agent::app
+} // namespace agent

@@ -1,10 +1,10 @@
 // view_book 的图: 逐秒成交价 / 累计主动净额 + 全簿剖面横条 (版式见 tools/view_book/ViewBook.cpp)
-#include "agent/app/tools/view_book/ViewBook.hpp"
+#include "agent/tools/view_book/ViewBook.hpp"
 #include "agent/gui/Common.hpp"
 
 #include <cstdio>
 
-namespace agent::app {
+namespace agent {
 
 using namespace gui;
 
@@ -24,4 +24,4 @@ void BookRes::plot(int i) const {
   bars_plot("挂单额 (万; 卖为负)##book", names, vals, 30.0f + 16.0f * static_cast<float>(profile.size()));
 }
 
-} // namespace agent::app
+} // namespace agent

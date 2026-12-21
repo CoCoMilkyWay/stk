@@ -16,7 +16,7 @@
 //   这里是协议层 (表 / 参数 / 解析 / 说明), 执行层 (结果 / 产出 / 时间线 / 底座) 在 rig/Rig.hpp
 #pragma once
 
-#include "agent/app/core/Enum.hpp"
+#include "agent/core/Enum.hpp"
 #include "nlohmann/json.hpp"
 
 #include <cassert>
@@ -27,7 +27,7 @@
 #include <variant>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 enum class Form : uint8_t { Sync,
                             Pure,
@@ -309,7 +309,7 @@ CallCheck parse_call(std::string_view reply, bool ask);
 std::string tool_names(bool ask); // 对外的工具名: 不成组的各自一个, 成组的写 "组 (op|op|…)"
 
 // ---- 说明 (tools/<工具>/README.md, 运行时现读) ----
-std::string box_doc_path(Box b);                 // 相对 cpp/src/agent/app/ 的路径
+std::string box_doc_path(Box b);                 // 相对 cpp/src/agent/ 的路径
 std::string box_doc(Box b);                      // 说明原文 (占位已填) + 参数节 (参数表成文) = 组工具 op=help 交回的
 std::string tools_table(bool ask, bool aligned); // 工具总表 (一模式一行): aligned = 按显示宽对齐 (输出样例 tools.md), 否则紧凑 (系统提示)
 std::string tools_doc(bool ask);                 // 系统提示的工具节: 总表 + 不成组的说明全文 + 组工具的首段与 op 表
@@ -324,4 +324,4 @@ struct Question {
 using Questions = std::vector<Question>;
 Questions questions_of(const Call &c);
 
-} // namespace agent::app
+} // namespace agent

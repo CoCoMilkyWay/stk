@@ -12,7 +12,7 @@
 #include "lib/kit/chart/HoverSync.hpp"
 #include "lib/kit/table/Sheet.hpp" // rank_by
 #include "lib/kit/task/Task.hpp"   // status_color
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>

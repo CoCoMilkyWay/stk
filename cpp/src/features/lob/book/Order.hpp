@@ -529,7 +529,7 @@ struct LobFeature {
   bool depth_updated = false;                                 // 标志位, depth_buffer已更新时为true, 用来采样depth_buffer
 };
 
-// 写出口: 簿逐笔写出的本资产一格 (= Lob 档的源; 与 Bar 档的 bar/bar1m/Bar1mDay.hpp 对仗). 回测归 lob::Core 所有 (DAG 节点引用, bind() 换绑), 重放归调用方
+// 写出口: 簿逐笔写出的本资产一格 (= Lob 档的源; 与 Bar 档的 bar/minute/Bar1mDay.hpp 对仗). 回测归 lob::Core 所有 (DAG 节点引用, bind() 换绑), 重放归调用方
 struct TickData {
   uint32_t asset_id{0};  // static: asset identifier
   uint32_t sec_index{0}; // dynamic: current tick index (trading second index 0-?)

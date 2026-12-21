@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/bar/bar1m/Bar1mDay.hpp"
+#include "features/bar/minute/Bar1mDay.hpp"
 #include "features/intraday/Status.hpp" // intraday::status::State
 #include "features/pool/Panel.hpp"      // pool::Temp
 #include "features/store/Lib.hpp"

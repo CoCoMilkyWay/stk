@@ -13,7 +13,7 @@
 #pragma once
 
 #include "alpha/portfolio/LiveFactor.hpp"
-#include "features/bar/bar1m/Bar1mDay.hpp"
+#include "features/bar/minute/Bar1mDay.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/base/time/Date.hpp"

@@ -1,6 +1,6 @@
-#include "agent/app/session/Prompt.hpp"
-#include "agent/app/core/Config.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/app/Prompt.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/core/Text.hpp"
 #include "lib/base/os/Sys.hpp" // file_text
 
 #include "features/schema/Meta.hpp"
@@ -31,8 +31,8 @@ using text::cell;
 using text::num;
 using KV = std::vector<std::pair<std::string, std::string>>;
 
-constexpr std::string_view kFamilies = "session/prompt/families.md";
-constexpr std::string_view kRows = "session/prompt/rows.md";
+constexpr std::string_view kFamilies = "app/prompt/families.md";
+constexpr std::string_view kRows = "app/prompt/rows.md";
 constexpr std::string_view kRowsKeys = "layer"; // 叶段 rows.md 填的键 (同 MsgDef::keys)
 
 // 原文 rel 的模板 t 按 kv 填: kv 的键恰是 keys (空格隔开), 占位 = kv 的键或常量键, 未知即 assert
@@ -50,7 +50,7 @@ std::string fill_text(std::string_view rel, const std::string &t, std::string_vi
   });
 }
 
-std::string prompt_rel(Msg m) { return std::string("session/prompt/") + def(m).id + ".md"; }
+std::string prompt_rel(Msg m) { return std::string("app/prompt/") + def(m).id + ".md"; }
 
 std::string fill(Msg m, const KV &kv) { return fill_text(prompt_rel(m), load_prompt(m), def(m).keys, kv); }
 

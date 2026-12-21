@@ -1,20 +1,21 @@
-// Desk — 评估路径调 run_jobs (FactorsService.hpp), CMake 列入 MATH_PRECISE 源.
-#include "agent/app/lab/Desk.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/lab/Lab.hpp"
+// Desk — 评估路径调 run_jobs (alpha/factors/Jobs.hpp), CMake 列入 MATH_PRECISE 源.
+#include "agent/lab/Desk.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/lab/Lab.hpp"
 
-#include "alpha/app/FactorsService.hpp"
+#include "alpha/factors/Jobs.hpp"
 #include "alpha/factors/File.hpp"
 #include "alpha/factors/Load.hpp"
+#include "data/asset/Asset.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/orders/Day.hpp"
 #include "features/schema/Integrity.hpp" // cat2_manual
 #include "features/schema/Levels.hpp"
 #include "features/schema/Meta.hpp"
+#include "features/store/Lib.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/expr/Expr.hpp"
 #include "lib/factor/stat/Roll.hpp"
-#include "lib/state/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -30,7 +31,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 namespace {
 
@@ -38,12 +39,12 @@ namespace fx = factor::expr;
 namespace st = factor::stat;
 
 alpha::factors::FactorDir cands(const Scope &sc, bool test) {
-  return {.file = disk::AgentFactorFile, .weight = disk::AgentWeightFile, .log = disk::RunAgentSearchLog, .key = catalog::key(sc, test)};
+  return {.file = disk::AgentFactorFile, .weight = disk::AgentWeightFile, .log = disk::RunAgentSearchLog, .key = sc.key(test)};
 }
 
-std::optional<alpha::factors::FactorScope> fscope_of(const state::SharedData &data, const std::shared_ptr<const alpha::factors::FeatureTable> &ft, const Scope &sc) {
+std::optional<alpha::factors::FactorScope> fscope_of(const Ground &g, const std::shared_ptr<const alpha::factors::FeatureTable> &ft, const Scope &sc) {
   alpha::factors::FactorScope fsc;
-  if (!alpha::factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
+  if (!alpha::factors::make_factor_scope(!g.asset->items.empty(), g.cost, ft, sc.pool, sc.years, /*gpu=*/false, fsc))
     return std::nullopt;
   return fsc;
 }
@@ -262,7 +263,7 @@ std::string kin_name(const std::vector<const Leaf *> &g) {
 // Desk 实现: 候选台 (GUI 线程)
 // ============================================================================
 struct Desk::Impl {
-  const state::SharedData *data = nullptr;
+  std::optional<Ground> g; // 未绑 = 空
   Scope sc;
   bool is_test = false;
   alpha::factors::FactorDir dir;
@@ -276,14 +277,14 @@ struct Desk::Impl {
   Recalced lib_mem; // 正式库的只读重算 (本次绑定)
   std::shared_ptr<const ViewEnv> env_cache;
 
-  std::shared_ptr<const alpha::factors::FeatureTable> ft() const { return catalog::table(*data, sc.level); }
+  std::shared_ptr<const alpha::factors::FeatureTable> ft() const { return alpha::factors::table_of(*g->feature, static_cast<alpha::factors::FactorLevelId>(sc.level)); }
   alpha::factors::FactorDir formal() const { return alpha::factors::factor_dir_of(sc.pool, ft()->lv); }
-  rule::Fee fee() const { return data->cfg.fee; }
-  rule::CostSpec cost() const { return data->cfg.cost; }
+  rule::Fee fee() const { return g->fee; }
+  rule::CostSpec cost() const { return g->cost; }
 
   alpha::factors::FactorScope factor_scope(bool gpu) const {
     alpha::factors::FactorScope fsc;
-    [[maybe_unused]] const bool ok = alpha::factors::make_factor_scope(!data->asset.items.empty(), data->cfg.cost, ft(), sc.pool, sc.years, gpu, fsc);
+    [[maybe_unused]] const bool ok = alpha::factors::make_factor_scope(!g->asset->items.empty(), g->cost, ft(), sc.pool, sc.years, gpu, fsc);
     assert(ok && "会话内作用域已就绪");
     fsc.dir = dir;
     return fsc;
@@ -309,10 +310,10 @@ struct Desk::Impl {
       }
       env.cands.emplace(r.name, std::move(cr));
     }
-    env.orders = data->asset.catalog();
-    env.exchs.resize(data->asset.items.size());
-    for (size_t i = 0; i < data->asset.items.size(); ++i)
-      env.exchs[i] = data->asset.items[i].exch;
+    env.orders = g->asset->catalog();
+    env.exchs.resize(g->asset->items.size());
+    for (size_t i = 0; i < g->asset->items.size(); ++i)
+      env.exchs[i] = g->asset->items[i].exch;
     env_cache = std::move(p);
     return env_cache;
   }
@@ -390,23 +391,23 @@ struct Desk::Impl {
 Desk::Desk() : impl_(std::make_unique<Impl>()) {}
 Desk::~Desk() = default;
 
-void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
-  const bool same_cand = impl_->data && catalog::key(impl_->sc, impl_->is_test) == catalog::key(sc, test);
-  impl_->data = &data, impl_->sc = sc, impl_->is_test = test;
+void Desk::bind(const Ground &g, const Scope &sc, bool test) {
+  const bool same_cand = impl_->g && impl_->sc.key(impl_->is_test) == sc.key(test);
+  impl_->g = g, impl_->sc = sc, impl_->is_test = test;
   impl_->dir = cands(sc, test);
   if (!same_cand)
     impl_->fails.clear(), impl_->sweeps.clear(), impl_->days.clear();
 
   const std::shared_ptr<const alpha::factors::FeatureTable> ft = impl_->ft();
-  const std::optional<alpha::factors::FactorScope> fsc = fscope_of(data, ft, sc);
+  const std::optional<alpha::factors::FactorScope> fsc = fscope_of(g, ft, sc);
   impl_->spans.emplace(fsc, *ft);
   impl_->open = Opened::of(*ft, sc, impl_->spans->has_lob);
 
   auto cp = std::make_shared<Context>();
   Context &c = *cp;
-  c.pool = sc.pool, c.pool_cn = catalog::pool_cn(sc.pool);
+  c.pool = sc.pool, c.pool_cn = features::store::pool_def(sc.pool).name_cn;
   c.level = alpha::factors::factor_level(ft->lv).name;
-  c.hold = sc.hold, c.hold_desc = catalog::hold_desc(sc.hold, sc.level);
+  c.hold = sc.hold, c.hold_desc = alpha::factors::hold_desc(sc.hold, ft->lv);
   c.fee = impl_->fee();
   c.cost = impl_->cost();
   Per<Src, bool> on{};
@@ -451,7 +452,7 @@ void Desk::bind(const state::SharedData &data, const Scope &sc, bool test) {
     for (size_t i = 0; i < n; ++i)
       c.codes.push_back(ax.code(dm.rs.axis.global(i)));
     c.traded.assign(ds.size() * n, 0);
-    if (const std::shared_ptr<const data::orders::Catalog> oc = data.asset.catalog())
+    if (const std::shared_ptr<const data::orders::Catalog> oc = g.asset->catalog())
       for (size_t d = 0; d < ds.size(); ++d)
         if (const size_t di = oc->day_idx(ds[d]); di < oc->days.size())
           for (size_t i = 0; i < n; ++i)
@@ -513,16 +514,16 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
     // 一组文件逐个 Run (run_jobs 只 Run); save = 回写; done(因子) = Run Ok 的
     const auto run = [&](const alpha::factors::FactorDir &dir, const std::vector<std::string> &files, bool save, const std::function<void(const alpha::factors::Factor &)> &done) {
       std::vector<alpha::factors::Factor> fs;
-      std::vector<alpha::app::FileJob> jobs;
+      std::vector<alpha::factors::FileJob> jobs;
       for (const std::string &f : files) {
         fs.push_back(alpha::factors::load_factor(dir, f, *fsc.ft));
         jobs.push_back({.file = f});
       }
-      return alpha::app::run_jobs(fsc, b.flow, fs, jobs, save,
+      return alpha::factors::run_jobs(fsc, b.flow, fs, jobs, save,
                                   {.at = {},
                                    .searched = {},
                                    .ran =
-                                       [&](const alpha::factors::Factor &f, const alpha::app::RunTrace &tr) {
+                                       [&](const alpha::factors::Factor &f, const alpha::factors::RunTrace &tr) {
                                          if (tr.rc == alpha::factors::Rc::Ok && done)
                                            done(f);
                                        }});
@@ -542,7 +543,7 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
 }
 
 void Desk::rescan() {
-  assert(impl_->data);
+  assert(impl_->g);
   impl_->rescan_library();
   impl_->rescan_results();
 }
@@ -553,13 +554,13 @@ std::string Desk::search_log(const std::string &file) const {
 }
 
 std::string Desk::vet(const Cand &c) const {
-  assert(impl_->data);
+  assert(impl_->g);
   fx::Expr e;
   return impl_->vet(c, e);
 }
 
 std::string Desk::vet_root(const std::string &x) const {
-  assert(impl_->data);
+  assert(impl_->g);
   fx::Expr e;
   if (std::string err = impl_->expr_err(x, e, false); !err.empty())
     return err;
@@ -571,7 +572,7 @@ Result unstaged(const Cand &c, std::string why) {
 }
 
 Staged Desk::stage(Cand c) {
-  assert(impl_->data);
+  assert(impl_->g);
   const auto bad = [&](std::string why) {
     Result r = unstaged(c, std::move(why));
     return Staged{.cand = std::move(c), .res = std::move(r)};
@@ -589,7 +590,7 @@ Staged Desk::stage(Cand c) {
 }
 
 const Result &Desk::absorb(const std::string &file, bool ok, const std::string &err, Sweep sweep, std::vector<DayTrace> days) {
-  assert(impl_->data && !file.empty());
+  assert(impl_->g && !file.empty());
   if (ok)
     impl_->fails.erase(file);
   else
@@ -604,7 +605,7 @@ const Result &Desk::absorb(const std::string &file, bool ok, const std::string &
 }
 
 Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
-  assert(impl_->data);
+  assert(impl_->g);
   const Result *r = tried(name);
   if (!r) {
     const bool any = std::ranges::any_of(impl_->results, [&](const Result &x) { return x.name == name; });
@@ -633,7 +634,7 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
 }
 
 void Desk::discard(const std::string &file) {
-  assert(impl_->data && !file.empty());
+  assert(impl_->g && !file.empty());
   alpha::factors::delete_factor_file(impl_->dir, file);
   disk::remove(impl_->dir.log, impl_->dir.of(file));
   impl_->fails.erase(file), impl_->sweeps.erase(file), impl_->days.erase(file);
@@ -642,10 +643,10 @@ void Desk::discard(const std::string &file) {
 }
 
 std::shared_ptr<const ViewEnv> Desk::env() {
-  assert(impl_->data);
+  assert(impl_->g);
   return impl_->view_env();
 }
 
 alpha::factors::FactorScope Desk::factor_scope(bool gpu) const { return impl_->factor_scope(gpu); }
 
-} // namespace agent::app
+} // namespace agent

@@ -1,6 +1,6 @@
-// Page 的展示: 与原文同一组节点与块 (原文见 agent/app/rig/Page.cpp)
-#include "agent/app/rig/Page.hpp"
-#include "agent/app/core/Text.hpp"
+// Page 的展示: 与原文同一组节点与块 (原文见 agent/rig/Page.cpp)
+#include "agent/rig/Page.hpp"
+#include "agent/core/Text.hpp"
 #include "agent/gui/Common.hpp"
 
 #include "imgui.h"
@@ -8,13 +8,13 @@
 
 #include <string>
 
-namespace agent::app {
+namespace agent {
 
 using namespace gui;
 
 namespace {
 
-using app::text::plain;
+using text::plain;
 
 void bullet_draw(const Item &it) {
   ImGui::Bullet();
@@ -79,4 +79,4 @@ void Page::draw(const std::function<void(int)> &plot) const {
   zoom = zoom0;
 }
 
-} // namespace agent::app
+} // namespace agent

@@ -1,14 +1,55 @@
-#include "agent/app/rig/Rig.hpp"
-#include "agent/app/core/Config.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/rig/Rig.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/core/Text.hpp"
 #include "lib/disk/Disk.hpp" // need
 
 #include <cassert>
 #include <utility>
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
+
+// ============================================================================
+// 时间线 JSON 契约 (读写严格成对)
+// ============================================================================
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LogMark, at, kind, line, clock, reply)
+
+// 模式的 id 只在工具内唯一: 写 id, 读回按调用的工具查
+void to_json(json &j, const Act &a) {
+  j = {{"tool", a.call.tool}, {"args", a.call.args}, {"span", a.span}, {"laps", a.laps}, {"out", a.out.text}, {"fold", a.out.fold}, {"mode", a.out.mode ? json(def(*a.out.mode).id) : json(nullptr)}, {"title", a.out.title}, {"ok", a.out.ok}, {"fx", a.out.fx}};
+  if (json r = a.out.res ? a.out.res->save() : json(); !r.is_null())
+    j["res"] = std::move(r);
+}
+void from_json(const json &j, Act &a) {
+  a = Act{.call = {j.at("tool").get<Tool>(), j.at("args")}, .span = j.at("span").get<Span>(), .laps = j.at("laps").get<std::vector<Lap>>()};
+  ToolOut &o = a.out;
+  if (const json &m = j.at("mode"); !m.is_null()) { // 工具里没有这个模式 (模式表改过) = 存档读不回
+    const std::string id = m.get<std::string>();
+    for (const Mode x : kVals<Mode>)
+      if (def(x).box() == def(a.call.tool).box && id == def(x).id)
+        o.mode = x;
+    disk::need(o.mode.has_value(), "会话存档: 工具里没有这个模式");
+  }
+  j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("fx").get_to(o.fx);
+  j.at("out").get_to(o.text), j.at("fold").get_to(o.fold);
+}
+
+void to_json(json &j, const Step &sp) {
+  j = {{"user", sp.user}, {"memo", sp.memo}, {"span", sp.span}, {"think", sp.think}, {"write", sp.write}, {"reply", sp.reply}, {"error", sp.error}, {"act", sp.act ? json(*sp.act) : json(nullptr)}, {"marks", sp.marks}};
+}
+void from_json(const json &j, Step &sp) {
+  sp = Step{.user = j.at("user").get<std::string>(),
+            .memo = j.at("memo").get<std::string>(),
+            .span = j.at("span").get<Span>(),
+            .think = j.at("think").get<Span>(),
+            .write = j.at("write").get<Span>(),
+            .reply = j.at("reply").get<llm::Reply>(),
+            .error = j.at("error").get<std::string>(),
+            .marks = j.at("marks").get<std::vector<LogMark>>()};
+  if (const json &a = j.at("act"); !a.is_null())
+    sp.act = a.get<Act>();
+}
 
 // ============================================================================
 // 账本: 时间线的纯折叠
@@ -136,10 +177,10 @@ bool Rig::asking() const {
 
 Seat Rig::seat(const Gate &gate, std::string_view session, bool gpu) { return {desk, notes, gate, step(), std::string(session), gpu}; }
 
-void Rig::bind(const state::SharedData &data, const Scope &sc, bool test) {
+void Rig::bind(const Ground &g, const Scope &sc, bool test) {
   assert(!lab.busy());
   flush();
-  desk.bind(data, sc, test);
+  desk.bind(g, sc, test);
   refreshed_.clear();
   if (!notes.loaded(test))
     notes.load(test);
@@ -256,4 +297,4 @@ void Rig::restore(Seat &s) {
     }
 }
 
-} // namespace agent::app
+} // namespace agent

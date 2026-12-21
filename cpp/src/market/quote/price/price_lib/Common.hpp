@@ -2,7 +2,7 @@
 //   PriceLib.cpp = 开库 / 截 / 封块 / 同步 / 发布 / 读; Stock = 个股类 (库段 lib_pass + 补段 fill); Basket = 篮子类 (refold / fold)
 #pragma once
 
-#include "market/quote/lib/PriceLib.hpp"
+#include "market/quote/price/PriceLib.hpp"
 
 #include "market/quote/core/Segment.hpp" // 段 (个股 / 篮子两类与外盘全史同一套)
 

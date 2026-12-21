@@ -1,7 +1,8 @@
-#include "agent/app/session/Mine.hpp"
-#include "agent/app/core/Config.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/session/Prompt.hpp"
+#include "agent/app/Mine.hpp"
+#include "agent/app/Catalog.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/app/Prompt.hpp"
 
 #include <cassert>
 #include <utility>
@@ -61,7 +62,7 @@ int invalid_run(Steps timeline) {
 void Mine::attach(const state::SharedData &data) {
   assert(!live() && idle());
   assert(catalog::ready(data, setup.sc, leg.gpu));
-  bind(data, setup.sc, setup.test);
+  bind(ground_of(data), setup.sc, setup.test);
   told_ = -1;
 }
 
@@ -76,7 +77,7 @@ std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
   if (std::string miss = catalog::hold_miss(data, s.sc); !miss.empty())
     return miss;
   if (!catalog::ready(data, s.sc, l.gpu))
-    return "作用域 " + catalog::label(s.sc) + " 的数据未就绪 (资产轴未扫或标签库未建)";
+    return "作用域 " + s.sc.label() + " 的数据未就绪 (资产轴未扫或标签库未建)";
   if (std::string miss = catalog::open_miss(data, s.sc); !miss.empty())
     return miss;
   if (held())
@@ -88,7 +89,7 @@ std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
   const Context &ctx = *desk.ctx();
   assert(!ctx.leaves.empty() && !ctx.ops.empty() && "开会话前已查过有开放的本层叶与算子 (catalog::open_miss)");
   system = std::make_shared<const std::string>(system_msg(ctx, setup.gate, setup.ask));
-  disk::Key key = catalog::key(setup.sc, setup.test);
+  disk::Key key = setup.sc.key(setup.test);
   key.stamp = disk::stamp_now();
   log.open(std::move(key), log_head(*this));
   log.system(*system);
@@ -103,7 +104,7 @@ std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
 }
 
 std::string Mine::opening() const {
-  return setup.test ? test_msg(setup.ask, setup.remark) : first_msg(desk, notes_brief(notes, catalog::label(setup.sc)), setup.ask, setup.remark, left().text);
+  return setup.test ? test_msg(setup.ask, setup.remark) : first_msg(desk, notes_brief(notes, setup.sc.label()), setup.ask, setup.remark, left().text);
 }
 
 bool Mine::load(const state::SharedData &data, const disk::Key &key) {

@@ -11,8 +11,8 @@
 //     report.md     停下报告
 #pragma once
 
-#include "agent/app/lab/Scope.hpp"
-#include "agent/app/rig/Rig.hpp"
+#include "agent/lab/Scope.hpp"
+#include "agent/rig/Rig.hpp"
 #include "lib/disk/Disk.hpp"
 #include "nlohmann/json.hpp"
 
@@ -33,11 +33,6 @@ struct Summary {
   double elapsed = 0.0;
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Summary, sc, test, steps, cands, weights, adopted, reason, brain, remark, elapsed)
-
-void to_json(nlohmann::ordered_json &j, const Act &a);
-void from_json(const nlohmann::ordered_json &j, Act &a);
-void to_json(nlohmann::ordered_json &j, const Step &sp);
-void from_json(const nlohmann::ordered_json &j, Step &sp);
 
 class Mine;
 std::string log_head(const Mine &m);           // log.md 的头: 作用域 · 模式 / 大脑 / 评估 / 门槛 / 提问 · 来源 / 开放 / 评估期 · 本会话要求

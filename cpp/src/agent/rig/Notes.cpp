@@ -1,5 +1,5 @@
-#include "agent/app/rig/Notes.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/rig/Notes.hpp"
+#include "agent/core/Text.hpp"
 #include "lib/disk/Disk.hpp"
 
 #include <algorithm>
@@ -7,7 +7,7 @@
 #include <sstream>
 #include <utility>
 
-namespace agent::app {
+namespace agent {
 
 // ============================================================================
 // 跨会话全局记录板 Notes
@@ -156,4 +156,4 @@ std::string notes_brief(const Notes &notes, const std::string &scope) {
   return s;
 }
 
-} // namespace agent::app
+} // namespace agent

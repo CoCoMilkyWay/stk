@@ -4,8 +4,8 @@
 //   本进程内存里另挂: Search 的全部参数点 Sweep / 最佳权重的逐日序列 DayTrace (共享不可变; 载入的会话没有)
 #pragma once
 
-#include "agent/app/core/Config.hpp" // kGateMin / kGateTurn / kGateName
-#include "agent/app/core/Enum.hpp"
+#include "agent/core/Config.hpp" // kGateMin / kGateTurn / kGateName
+#include "agent/core/Enum.hpp"
 #include "lib/factor/stat/Contract.hpp" // Ret
 #include "lib/rule/Fee.hpp"
 
@@ -18,7 +18,7 @@ namespace factor::stat {
 struct HoldStat;
 } // namespace factor::stat
 
-namespace agent::app {
+namespace agent {
 
 struct Year {
   int year = 0;
@@ -119,4 +119,4 @@ std::string detail_of(const Result &r);                                         
 std::string gate_cmp(const Gate &g, const Result &r);                               // 门槛权重对门槛: "全期 mono 0.912 ≥ 门槛 0.9 · 年换手 85 倍 < 上限 100"
 std::string gate_miss(const Gate &g, const Result &r);                              // 未达入库门槛的原因 (空 = 达)
 
-} // namespace agent::app
+} // namespace agent

@@ -6,14 +6,14 @@
 
 namespace agent::gui::detail {
 
-View view_of(const state::SharedData &data, TaskAgentState &s, const app::Scope &sc, const Frame &fr) {
-  agent::app::Mine &m = *s.mine;
+View view_of(const state::SharedData &data, TaskAgentState &s, const agent::Scope &sc, const Frame &fr) {
+  app::Mine &m = *s.mine;
   if (!m.held() && !m.lab.busy() && m.desk.scope() != sc && !app::catalog::holds(data, sc.level).empty())
-    m.bind(data, sc, false);
+    m.bind(app::ground_of(data), sc, false);
   if (!m.notes.loaded(m.desk.test()))
     m.notes.load(m.desk.test());
-  static const agent::app::Context kNoCtx;
-  static const std::vector<app::Result> kNoResults;
+  static const agent::Context kNoCtx;
+  static const std::vector<agent::Result> kNoResults;
   static const Names kNoNames;
   if (m.desk.scope() != sc)
     return {kNoCtx, kNoResults, kNoNames, kNoNames, m.desk.test(), m.notes, m.desk};
@@ -23,11 +23,11 @@ View view_of(const state::SharedData &data, TaskAgentState &s, const app::Scope 
 
 // 候选表 (等高行): 列头点了排序 (默认 = 本持有期 score (中位窗目标) 降序); 本会话落的标 ●; 点一行在下面看详情与 Search 日志
 void results_table(TaskAgentState &s, const View &v) {
-  const std::vector<app::Result> &results = v.results;
+  const std::vector<agent::Result> &results = v.results;
   filter_bar(s.cand_filter, "cand");
   ImGui::SameLine();
   ImGui::TextDisabled("候选 %zu (%s; ● = 本会话落的; 列头点了排序, 点一行看详情, 悬浮看全文)", results.size(), v.test ? "自检的 agent/test 目录" : "会话目录");
-  const auto picked = std::find_if(results.begin(), results.end(), [&](const app::Result &r) { return r.file == s.pick; });
+  const auto picked = std::find_if(results.begin(), results.end(), [&](const agent::Result &r) { return r.file == s.pick; });
   const float detail_h = picked == results.end() ? 0.0f : ImGui::GetTextLineHeightWithSpacing() * 16.0f;
   constexpr ImGuiTableFlags kFlags = kTableFlags | ImGuiTableFlags_Sortable;
   if (!ImGui::BeginTable("##results", 10, kFlags, ImVec2(-1, -detail_h)))
@@ -48,12 +48,12 @@ void results_table(TaskAgentState &s, const View &v) {
   // 统计列: 最佳权重 (score + 每期毛 / 净多空 + 年换手)
   std::vector<size_t> order;
   for (size_t i = 0; i < results.size(); ++i)
-    if (const app::Result &r = results[i]; passes(s.cand_filter, [&] { return r.name + ' ' + r.name_cn + ' ' + r.tmpl + ' ' + r.note; }))
+    if (const agent::Result &r = results[i]; passes(s.cand_filter, [&] { return r.name + ' ' + r.name_cn + ' ' + r.tmpl + ' ' + r.note; }))
       order.push_back(i);
   const kit::SheetSort so = kit::sheet_sort();
   sheet_order(order, so, [&](size_t i) -> kit::SheetKey {
-    const app::Result &r = results[i];
-    const app::Weight *w = r.best();
+    const agent::Result &r = results[i];
+    const agent::Weight *w = r.best();
     switch (so.col) {
     case 1:
       return r.name;
@@ -75,7 +75,7 @@ void results_table(TaskAgentState &s, const View &v) {
     }
   });
   rows(order.size(), [&](size_t k) {
-    const app::Result &r = results[order[k]];
+    const agent::Result &r = results[order[k]];
     ImGui::TableNextColumn();
     if (v.staged.contains(r.file))
       ImGui::TextColored(kit::theme::kAcc, "●");
@@ -89,9 +89,9 @@ void results_table(TaskAgentState &s, const View &v) {
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(r.name_cn.c_str());
     ImGui::TableNextColumn();
-    ImGui::TextColored(color(kind_of(v.adopted, r)), "%s", v.adopted.count(r.name) ? "入库" : app::def(r.verdict).cn);
+    ImGui::TextColored(color(kind_of(v.adopted, r)), "%s", v.adopted.count(r.name) ? "入库" : agent::def(r.verdict).cn);
     tip_long([&] { return detail_text(r); });
-    const app::Weight *w = r.best();
+    const agent::Weight *w = r.best();
     ImGui::TableNextColumn();
     if (w)
       ImGui::Text("%.4f", w->score);
@@ -106,7 +106,7 @@ void results_table(TaskAgentState &s, const View &v) {
       ImGui::Text("%.0f", w->turn);
     ImGui::TableNextColumn();
     if (!r.note.empty()) {
-      ImGui::TextUnformatted(app::text::head(app::text::first_line(r.note), 16).c_str());
+      ImGui::TextUnformatted(agent::text::head(agent::text::first_line(r.note), 16).c_str());
       tip_long(r.note);
     }
     ImGui::TableNextColumn();
@@ -114,10 +114,10 @@ void results_table(TaskAgentState &s, const View &v) {
   });
   ImGui::EndTable();
   // 选中的 (本帧可能刚换): 模板 / 思路 / 结局全文 + Search 日志 (换了选中才重读)
-  const auto now_picked = std::find_if(results.begin(), results.end(), [&](const app::Result &r) { return r.file == s.pick; });
+  const auto now_picked = std::find_if(results.begin(), results.end(), [&](const agent::Result &r) { return r.file == s.pick; });
   if (picked == results.end() || now_picked == results.end())
     return;
-  const app::Result &r = *now_picked;
+  const agent::Result &r = *now_picked;
   if (s.pick_log_of != s.pick)
     s.pick_log = v.desk.search_log(r.file), s.pick_log_of = s.pick;
   begin_panel("##pick", kit::Tone::Mid, ImVec2(-1, -1));
@@ -137,12 +137,12 @@ void results_table(TaskAgentState &s, const View &v) {
 }
 
 // 一类全局记录 (等高行), 新到旧; 看过的可删 (确认后改写文件, 附议它的改为独立一条); 编号悬浮看出处, 内容悬浮看全文
-void notes_table(TaskAgentState &s, const View &v, agent::app::NoteKind k) {
-  const std::vector<agent::app::Note> &all = v.notes.of(k);
+void notes_table(TaskAgentState &s, const View &v, agent::NoteKind k) {
+  const std::vector<agent::Note> &all = v.notes.of(k);
   filter_bar(s.note_filter, "note");
   ImGui::SameLine();
   ImGui::TextDisabled("%zu 条 (%s, 新到旧; 内容悬浮看全文)", all.size(), v.test ? "自检的 agent/test 目录" : "agent/main 目录");
-  std::vector<const agent::app::Note *> shown;
+  std::vector<const agent::Note *> shown;
   for (auto it = all.rbegin(); it != all.rend(); ++it)
     if (passes(s.note_filter, [&] { return it->id + ' ' + it->scope + ' ' + it->title() + ' ' + it->body(); }))
       shown.push_back(&*it);
@@ -150,12 +150,12 @@ void notes_table(TaskAgentState &s, const View &v, agent::app::NoteKind k) {
     return;
   std::optional<std::string> ask; // 按了删除的 (表画完再开确认框)
   rows(shown.size(), [&](size_t i) {
-    const agent::app::Note &x = *shown[i];
+    const agent::Note &x = *shown[i];
     ImGui::PushID(x.id.c_str());
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(x.id.c_str());
     if (ImGui::IsItemHovered())
-      kit::tip("%s · %s", x.session.c_str(), agent::app::step_tag(x.step).c_str());
+      kit::tip("%s · %s", x.session.c_str(), agent::step_tag(x.step).c_str());
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(x.time.c_str());
     ImGui::TableNextColumn();
@@ -174,9 +174,9 @@ void notes_table(TaskAgentState &s, const View &v, agent::app::NoteKind k) {
     ImGui::TableNextColumn();
     const std::string title = x.title();
     ImGui::BeginGroup();
-    ImGui::TextColored(kit::theme::kAcc, "%s", app::text::flat(title).c_str());
+    ImGui::TextColored(kit::theme::kAcc, "%s", agent::text::flat(title).c_str());
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", app::text::flat(x.body()).c_str());
+    ImGui::TextDisabled("%s", agent::text::flat(x.body()).c_str());
     ImGui::EndGroup();
     tip_long([&] { return title + "\n\n" + x.body(); });
     ImGui::PopID();
@@ -188,13 +188,13 @@ void notes_table(TaskAgentState &s, const View &v, agent::app::NoteKind k) {
   }
   if (!ImGui::BeginPopup("##erase"))
     return;
-  const agent::app::Note *x = v.notes.find(k, s.note_erase);
+  const agent::Note *x = v.notes.find(k, s.note_erase);
   if (!x) {
     ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
     return;
   }
-  ImGui::Text("删除 %s %s ?", x->id.c_str(), app::text::head(x->title(), 24).c_str());
+  ImGui::Text("删除 %s %s ?", x->id.c_str(), agent::text::head(x->title(), 24).c_str());
   if (ImGui::Button("删除", btn_size())) {
     v.notes.erase(k, s.note_erase);
     ImGui::CloseCurrentPopup();
@@ -206,10 +206,10 @@ void notes_table(TaskAgentState &s, const View &v, agent::app::NoteKind k) {
 }
 
 // 插话栏 (过程页底): 草稿 → 排队, 随下一条发出的消息附上; 排着的可撤回. memo_height = 它占的高
-float memo_height(const agent::app::Mine &m) {
+float memo_height(const app::Mine &m) {
   return m.held() ? ImGui::GetTextLineHeightWithSpacing() * (m.memo.empty() ? 3.2f : 4.4f) + ImGui::GetStyle().ItemSpacing.y : 0.0f;
 }
-void memo_bar(TaskAgentState &s, agent::app::Mine &m) {
+void memo_bar(TaskAgentState &s, app::Mine &m) {
   if (!m.held())
     return;
   if (!m.memo.empty()) {
@@ -223,7 +223,7 @@ void memo_bar(TaskAgentState &s, agent::app::Mine &m) {
   }
   kit::input_multiline("##memo", s.memo, ImVec2(-(em(kit::kBtnEm) + ImGui::GetStyle().ItemSpacing.x), ImGui::GetTextLineHeightWithSpacing() * 2.6f));
   ImGui::SameLine();
-  const std::string_view text = app::text::trim(s.memo);
+  const std::string_view text = agent::text::trim(s.memo);
   ImGui::BeginDisabled(text.empty());
   if (ImGui::Button("插话", btn_size())) {
     m.queue(std::string(text));
@@ -234,7 +234,7 @@ void memo_bar(TaskAgentState &s, agent::app::Mine &m) {
 }
 
 // 回退确认框: 写明会丢的步数 / 候选文件 / 全局记录
-void rewind_modal(TaskAgentState &s, agent::app::Mine &m) {
+void rewind_modal(TaskAgentState &s, app::Mine &m) {
   TaskAgentState::Rewind &r = s.rewind;
   if (r.open)
     ImGui::OpenPopup("回退###rewind"), r.open = false;
@@ -247,10 +247,10 @@ void rewind_modal(TaskAgentState &s, agent::app::Mine &m) {
     return;
   }
   const std::string k = std::to_string(r.k);
-  const agent::app::Mine::Loss &l = r.loss;
-  ImGui::TextColored(kit::theme::kAcc, "%s", ("从 " + agent::app::step_tag(r.k) + " 重来").c_str());
+  const app::Mine::Loss &l = r.loss;
+  ImGui::TextColored(kit::theme::kAcc, "%s", ("从 " + agent::step_tag(r.k) + " 重来").c_str());
   wrapped_dim("状态回到第 " + k + " 条消息发出时, 按 继续 重发它, agent 重答; 它随附的插话退回排队 (可撤回改写), 要改方向就再插话");
-  wrapped(color(state::TaskStatus::Kind::Warn), "将丢弃: " + agent::app::step_tag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
+  wrapped(color(state::TaskStatus::Kind::Warn), "将丢弃: " + agent::step_tag(r.k) + " 起 " + std::to_string(l.steps) + " 步的回复与调用 · 候选文件 " + std::to_string(l.files) + " 个 (连同 Search 日志) · 本会话的全局记录 " +
                                                     std::to_string(l.notes) + " 条; 已入正式库的不动; 不可撤销");
   ImGui::BeginDisabled(!m.idle());
   if (kit::primary("确定", btn_size())) {

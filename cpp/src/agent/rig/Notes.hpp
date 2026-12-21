@@ -4,15 +4,15 @@
 //   类的 id = 提它的 note 组 op (note.insight / note.feature / note.issue) = find.notes 的 kind
 #pragma once
 
-#include "agent/app/core/Enum.hpp"
-#include "agent/app/rig/Tools.hpp"
+#include "agent/core/Enum.hpp"
+#include "agent/rig/Tools.hpp"
 #include "nlohmann/json.hpp"
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 enum class NoteKind : uint8_t { Insight,
                                 Feature,
@@ -65,4 +65,4 @@ private:
 
 std::string notes_brief(const Notes &notes, const std::string &scope);
 
-} // namespace agent::app
+} // namespace agent

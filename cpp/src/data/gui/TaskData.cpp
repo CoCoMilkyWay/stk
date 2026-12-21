@@ -10,7 +10,7 @@
 #include "imgui.h"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "lib/state/SharedData.hpp"
 #include "market/app/MarketHub.hpp"
 #include <cassert>

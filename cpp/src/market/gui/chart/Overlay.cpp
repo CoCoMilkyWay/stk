@@ -5,7 +5,7 @@
 #include "lib/kit/chart/Chart.hpp" // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
 #include "lib/kit/chart/HoverSync.hpp"
 #include "lib/kit/table/Columns.hpp"
-#include "lib/kit/widget/Kit.hpp" // btn_bar
+#include "lib/kit/widget/Widget.hpp" // btn_bar
 #include "lib/kit/widget/Tip.hpp"
 #include "market/gui/chart/Common.hpp"
 

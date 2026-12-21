@@ -1,13 +1,13 @@
 #include "agent/gui/Common.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/tools/ask_human/AskHuman.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/tools/ask_human/AskHuman.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/kit/chart/Palette.hpp"
 #include "lib/kit/table/Columns.hpp"
 #include "lib/kit/widget/Reorder.hpp"
 
 #include "implot.h"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -63,7 +63,7 @@ void wrapped(const ImVec4 &c, const std::string &s) {
 }
 void wrapped_dim(const std::string &s) { wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), s); }
 void one_line(const ImVec4 &c, const std::string &s) {
-  const std::string_view l = app::text::first_line(s);
+  const std::string_view l = agent::text::first_line(s);
   ImGui::PushStyleColor(ImGuiCol_Text, c);
   ImGui::TextUnformatted(l.data(), l.data() + l.size());
   ImGui::PopStyleColor();
@@ -168,7 +168,7 @@ bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, co
 
 // ---- 量 ----
 // 字数
-std::string chars(const std::string &s) { return base::count(static_cast<double>(app::text::chars(s))) + " 字"; }
+std::string chars(const std::string &s) { return base::count(static_cast<double>(agent::text::chars(s))) + " 字"; }
 // 状态色; 进行中的随时间明暗呼吸 (一眼看出哪在动)
 ImVec4 color(state::TaskStatus::Kind k) {
   if (k == state::TaskStatus::Kind::None)
@@ -195,7 +195,7 @@ bool begin_table(const char *id, std::initializer_list<const char *> heads, floa
 }
 
 // ---- 作用域行 ----
-void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog::PoolRow> &rows, const app::Desk &desk, bool locked) {
+void scope_row(state::SharedData &data, agent::Scope &o, std::vector<app::catalog::PoolRow> &rows, const agent::Desk &desk, bool locked) {
   label("作用域", locked ? "有会话 (在走或停着) 或 Tools 页有调用在跑时锁定" : nullptr);
   ImGui::BeginDisabled(locked);
   ImGui::SetNextItemWidth(em(10.0f));
@@ -219,9 +219,9 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
       rd.item(r.key, app::catalog::pool_movable(r.key));
       if (selected)
         ImGui::SetItemDefaultFocus();
-      for (const app::Src src : agent::app::kVals<app::Src>) {
-        ImGui::SameLine(src == app::Src::Bar ? x_src : 0.0f);
-        const char *name = app::def(src).id;
+      for (const agent::Src src : agent::kVals<agent::Src>) {
+        ImGui::SameLine(src == agent::Src::Bar ? x_src : 0.0f);
+        const char *name = agent::def(src).id;
         if (r.built[src])
           ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Ready), "%s", name);
         else
@@ -266,7 +266,7 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
   cont();
   ImGui::TextDisabled("%s", app::catalog::hold_desc(o.hold, o.level).c_str());
   // 特征来源: bar 恒开放, lob 可选 (本层无 lob 叶或 lob 库未建则不可改) + 开放的合起来的评估期 (候选台绑到此作用域后才有)
-  const app::Context *c = desk.scope() == o ? desk.ctx().get() : nullptr;
+  const agent::Context *c = desk.scope() == o ? desk.ctx().get() : nullptr;
   cont(true);
   ImGui::TextUnformatted("来源");
   ImGui::SameLine();
@@ -289,11 +289,11 @@ void scope_row(state::SharedData &data, app::Scope &o, std::vector<app::catalog:
   ImGui::EndDisabled();
 }
 
-bool edit_asked(agent::app::Asked &a) {
+bool edit_asked(agent::Asked &a) {
   ImGui::TextColored(color(state::TaskStatus::Kind::Warn), "已按推荐预选, 只改不同意的 (可选 \"其他\" 自己写), 改完按 交答案");
   for (size_t i = 0; i < a.qs.size(); ++i) {
-    const app::Question &q = a.qs[i];
-    app::Pick &pe = a.picks[i];
+    const agent::Question &q = a.qs[i];
+    agent::Pick &pe = a.picks[i];
     ImGui::PushID(static_cast<int>(i));
     wrapped(std::to_string(i + 1) + ". " + q.prompt + (q.multiple ? " (可多选)" : ""));
     ImGui::Indent();

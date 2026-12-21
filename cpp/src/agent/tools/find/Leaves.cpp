@@ -1,11 +1,11 @@
 // find.leaves — 查特征叶: query / n / skip → 命中的组行 (同族只差计量 / 侧 / 阈值的叶合成一行) → 列表版式
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/List.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/List.hpp"
 
 #include <string_view>
 #include <unordered_map>
 
-namespace agent::app {
+namespace agent {
 
 ResPtr run_find_leaves(const Call &c, Seat &s) {
   const std::vector<Leaf> &leaves = s.desk.ctx()->leaves;
@@ -48,4 +48,4 @@ Draw sample<Mode::FindLeaves>(Feed &p) {
 template <>
 Draw sample<Mode::FindNone>(Feed &) { return {.tool = Tool::FindLeaves, .args = {{"query", "生存分析 寿命 量子退火"}}}; }
 
-} // namespace agent::app
+} // namespace agent

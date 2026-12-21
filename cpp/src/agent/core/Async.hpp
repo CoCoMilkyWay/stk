@@ -14,7 +14,7 @@
 #include <optional>
 #include <utility>
 
-namespace agent::app {
+namespace agent {
 
 template <class Req, class Step, class Out, class Face>
 class Async : public base::Service<Async<Req, Step, Out, Face>, Req> {
@@ -82,4 +82,4 @@ private:
   std::atomic<bool> busy_{false};
 };
 
-} // namespace agent::app
+} // namespace agent

@@ -1,10 +1,10 @@
 // view 的因子模式 (与特征模式对仗: 扫描 → 收尾 → 各节): 因子作业一趟 Eval (分块; 全部持有期, 与 Run 同一份 EvalStat / 调仓缓冲 + 本持有期的超额日净值 + 逐行 rIC)
 //   + 流式观察核一趟 FactorScan (本持有期: 分布 / 时段与月份 / 尾部 / 对照 / 两端持仓 / 例图)
 //   → 表达式 / 总览 / 分布 / 收益 (期限 · 尾部 · 时间) / 对照 (参照) / 持仓 (总体 · 盘面标签 · 开仓前后 · 调仓 · 例图) → 版式; 各节自带折叠的那一行
-#include "agent/app/core/Config.hpp"
-#include "agent/app/tools/view/Chart.hpp"
-#include "agent/app/tools/view/Scan.hpp"
-#include "agent/app/tools/view/View.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/tools/view/Chart.hpp"
+#include "agent/tools/view/Scan.hpp"
+#include "agent/tools/view/View.hpp"
 
 #include "lib/factor/stat/Book.hpp"
 #include "lib/math/fit/Lsq.hpp"
@@ -12,7 +12,7 @@
 #include <functional>
 #include <random>
 
-namespace agent::app::view {
+namespace agent::view {
 
 namespace {
 
@@ -994,4 +994,4 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   return res;
 }
 
-} // namespace agent::app::view
+} // namespace agent::view

@@ -6,7 +6,7 @@
 
 #include "features/gui/order_flow/Common.hpp"
 #include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 namespace features::gui {
 

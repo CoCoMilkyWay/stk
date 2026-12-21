@@ -1,10 +1,10 @@
 // Page — 原文 (展示见 agent/gui/tools/Page.cpp)
-#include "agent/app/rig/Page.hpp"
-#include "agent/app/core/Text.hpp"
+#include "agent/rig/Page.hpp"
+#include "agent/core/Text.hpp"
 
 #include <cassert>
 
-namespace agent::app {
+namespace agent {
 
 namespace {
 
@@ -110,4 +110,4 @@ std::string Page::text(bool aligned) const {
   return o;
 }
 
-} // namespace agent::app
+} // namespace agent

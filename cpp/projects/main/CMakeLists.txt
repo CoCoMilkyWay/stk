@@ -235,7 +235,7 @@ assert_partition(源表 SRC_ALL ${SRC_PARTS})
 set(MATH_FAST_FLAGS -ffast-math)
 set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 
-# 两表同一段序 (= 分层序: 底座 lib/{base, math, rule, factor, disk} → 引擎 data → features → live → market → alpha → 服务 (lib/state · <体系>/app) → 界面 (lib/kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
+# 两表同一段序 (= 分层序: 底座 lib/{base, math, rule, factor, disk} → 引擎 data → features → live → market → alpha → agent → 服务 (lib/state · <体系>/app) → 界面 (lib/kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
     lib/base/log/Log.cpp
@@ -268,6 +268,7 @@ set(MATH_FAST
     # live
     # market
     # alpha
+    # agent
     # 服务
     data/app/ArchiveService.cpp
     data/app/EncodeService.cpp
@@ -322,7 +323,7 @@ set(MATH_PRECISE
     data/fund/Store.cpp
     data/fund/Sync.cpp
     # features: Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); 节点用时件 (nlohmann); 日内特征库的时序一侧 (同 FeedBar); 面板 / 存储
-    features/bar/bar1m/Bar1mDay.cpp
+    features/bar/minute/Bar1mDay.cpp
     features/compute/FeedBar.cpp
     features/compute/NodeTime.cpp
     features/fund/Hist.cpp
@@ -373,10 +374,10 @@ set(MATH_PRECISE
     market/quote/core/Fold.cpp
     market/quote/core/Foreign.cpp
     market/quote/core/Quote.cpp
-    market/quote/lib/BasketRow.cpp
-    market/quote/lib/PriceLib.cpp
-    market/quote/lib/price_lib/Basket.cpp
-    market/quote/lib/price_lib/Stock.cpp
+    market/quote/price/BasketRow.cpp
+    market/quote/price/PriceLib.cpp
+    market/quote/price/price_lib/Basket.cpp
+    market/quote/price/price_lib/Stock.cpp
     market/quote/route/ForeignRoute.cpp
     market/quote/route/IpPool.cpp
     market/quote/route/StockRoute.cpp
@@ -386,46 +387,49 @@ set(MATH_PRECISE
     alpha/cost/Sample.cpp
     alpha/factors/Engine.cpp
     alpha/factors/File.cpp
+    alpha/factors/Jobs.cpp
     alpha/factors/Load.cpp
     alpha/factors/Probe.cpp
     alpha/factors/Table.cpp
     alpha/portfolio/Ledger.cpp
     alpha/portfolio/LiveFactor.cpp
     alpha/portfolio/Portfolio.cpp
-    # 服务: 服务壳 (同其引擎); agent/app = 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
-    agent/app/lab/Desk.cpp
-    agent/app/lab/Lab.cpp
-    agent/app/lab/Result.cpp
-    agent/app/lab/Scope.cpp
-    agent/app/mind/Llm.cpp
-    agent/app/rig/Feed.cpp
-    agent/app/rig/Notes.cpp
-    agent/app/rig/Page.cpp
-    agent/app/rig/Rig.cpp
-    agent/app/rig/Tools.cpp
-    agent/app/session/Journal.cpp
-    agent/app/session/Mine.cpp
-    agent/app/session/Output.cpp
-    agent/app/session/Prompt.cpp
-    agent/app/session/Remote.cpp
-    agent/app/tools/ask_human/AskHuman.cpp
-    agent/app/tools/doc/Corpus.cpp
-    agent/app/tools/doc/Factors.cpp
-    agent/app/tools/doc/Read.cpp
-    agent/app/tools/doc/Reports.cpp
-    agent/app/tools/eval_factor/EvalFactor.cpp
-    agent/app/tools/find/Leaves.cpp
-    agent/app/tools/find/Library.cpp
-    agent/app/tools/find/Notes.cpp
-    agent/app/tools/find/Tried.cpp
-    agent/app/tools/finish/Finish.cpp
-    agent/app/tools/help/Help.cpp
-    agent/app/tools/note/Note.cpp
-    agent/app/tools/registry/Registry.cpp
-    agent/app/tools/view/Factor.cpp
-    agent/app/tools/view/View.cpp
-    agent/app/tools/view_book/ViewBook.cpp
-    agent/app/tools/view_stock/ViewStock.cpp
+    # agent: 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
+    agent/lab/Desk.cpp
+    agent/lab/Lab.cpp
+    agent/lab/Result.cpp
+    agent/lab/Scope.cpp
+    agent/mind/Llm.cpp
+    agent/rig/Feed.cpp
+    agent/rig/Notes.cpp
+    agent/rig/Page.cpp
+    agent/rig/Rig.cpp
+    agent/rig/Tools.cpp
+    agent/tools/ask_human/AskHuman.cpp
+    agent/tools/doc/Corpus.cpp
+    agent/tools/doc/Factors.cpp
+    agent/tools/doc/Read.cpp
+    agent/tools/doc/Reports.cpp
+    agent/tools/eval_factor/EvalFactor.cpp
+    agent/tools/find/Leaves.cpp
+    agent/tools/find/Library.cpp
+    agent/tools/find/Notes.cpp
+    agent/tools/find/Tried.cpp
+    agent/tools/finish/Finish.cpp
+    agent/tools/help/Help.cpp
+    agent/tools/note/Note.cpp
+    agent/tools/registry/Registry.cpp
+    agent/tools/view/Factor.cpp
+    agent/tools/view/View.cpp
+    agent/tools/view_book/ViewBook.cpp
+    agent/tools/view_stock/ViewStock.cpp
+    # 服务: 服务壳 (同其引擎)
+    agent/app/Catalog.cpp
+    agent/app/Journal.cpp
+    agent/app/Mine.cpp
+    agent/app/Output.cpp
+    agent/app/Prompt.cpp
+    agent/app/Remote.cpp
     alpha/app/AlphaHub.cpp
     alpha/app/CostService.cpp
     alpha/app/FactorsService.cpp

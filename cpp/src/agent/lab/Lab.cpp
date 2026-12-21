@@ -1,10 +1,10 @@
-#include "agent/app/lab/Lab.hpp"
+#include "agent/lab/Lab.hpp"
 
 #include "alpha/factors/Load.hpp"
 
 #include <algorithm>
 
-namespace agent::app {
+namespace agent {
 
 // ============================================================================
 // Lab: 单线程 Async worker (与左翼 Chat 同形; 活面 = 进度面, 同 Chat 的流面)
@@ -25,4 +25,4 @@ void Lab::live(LabLive &dst) const {
   dst.frac = tot > 0 ? std::clamp(static_cast<double>(dn) / static_cast<double>(tot), 0.0, 1.0) : 0.0;
 }
 
-} // namespace agent::app
+} // namespace agent

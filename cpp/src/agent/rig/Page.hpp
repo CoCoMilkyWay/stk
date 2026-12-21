@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace agent::app {
+namespace agent {
 
 struct Cell { // 表的一格: 原文 = s; 展示 = s, tint 有限时按它的号着色 (正红负绿)
   std::string s;
@@ -80,4 +80,4 @@ inline Item read_of(std::vector<Item> kids) { return nest(kRead, std::move(kids)
 // 火花线表的一行: 线 | 字符线 | [f(最低), f(最高)] (没有有限值: "— (无值)")
 std::vector<Cell> spark_row(const std::string &name, const std::vector<double> &v, std::string (*f)(double));
 
-} // namespace agent::app
+} // namespace agent

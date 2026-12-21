@@ -1,4 +1,4 @@
-#include "agent/app/rig/Feed.hpp"
+#include "agent/rig/Feed.hpp"
 
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/expr/Expr.hpp"
@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cassert>
 
-namespace agent::app {
+namespace agent {
 
 using json = nlohmann::ordered_json;
 
@@ -187,4 +187,4 @@ void Drill::run(Call c, const Gate &gate, bool gpu) {
   open_act(s);
 }
 
-} // namespace agent::app
+} // namespace agent

@@ -2,7 +2,7 @@
 
 #include "lib/base/thread/Detach.hpp"
 #include "lib/kit/table/Columns.hpp"
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 #include "live/broker/Base.hpp"
 
 #include "imgui.h"

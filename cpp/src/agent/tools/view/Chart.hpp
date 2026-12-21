@@ -4,7 +4,7 @@
 //   因子模式: 本会话持有期净多头最优的缓冲本逐票滞回出持仓段, 段长近目标段长 (一年行数 ÷ 该本年换手) 的权重大 ⇄ 特征模式: 在池有值的格均匀抽
 //   键 = ln(u) / 权重 (加权无放回抽样 A-Res; 均匀时一块里前 k 大的键按次序统计直接生成), 跨块只留全局键最大的几张, 不排序挑
 
-#include "agent/app/rig/Stream.hpp"
+#include "agent/rig/Stream.hpp"
 
 #include "lib/base/hash/Hash.hpp"
 #include "lib/factor/search/Space.hpp"
@@ -13,7 +13,7 @@
 
 #include <random>
 
-namespace agent::app::view {
+namespace agent::view {
 
 using namespace stream;
 
@@ -214,4 +214,4 @@ struct HoldBook {
   }
 };
 
-} // namespace agent::app::view
+} // namespace agent::view

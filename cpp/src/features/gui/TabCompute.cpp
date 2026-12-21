@@ -20,7 +20,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow
-#include "lib/kit/widget/Kit.hpp"
+#include "lib/kit/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>

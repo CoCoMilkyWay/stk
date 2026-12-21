@@ -1,7 +1,8 @@
-#include "agent/app/session/Remote.hpp"
-#include "agent/app/core/Config.hpp"
-#include "agent/app/core/Text.hpp"
-#include "agent/app/session/Prompt.hpp"
+#include "agent/app/Remote.hpp"
+#include "agent/app/Catalog.hpp"
+#include "agent/core/Config.hpp"
+#include "agent/core/Text.hpp"
+#include "agent/app/Prompt.hpp"
 
 #include "lib/disk/Json.hpp"
 #include "nlohmann/json.hpp"
@@ -107,7 +108,7 @@ json initialize(const json &p) {
   return {{"protocolVersion", std::ranges::contains(kProtocols, std::string_view(want)) ? want : std::string(kProtocols[0])},
           {"capabilities", std::move(caps)},
           {"serverInfo", {{"name", "stk-agent"}, {"version", "1"}}},
-          {"instructions", load_text("session/remote/agent_mcp.md")}};
+          {"instructions", load_text("app/remote/agent_mcp.md")}};
 }
 
 // 本机的 Origin (scheme://host[:port]): 127.0.0.1 / localhost / [::1]
@@ -350,7 +351,7 @@ struct Remote::Impl {
   void open(state::SharedData &data, Mine &m, const Mine::Setup &base, const Mine::Leg &leg, bool bench, const json &x, const Answer &answer) {
     const auto fail = [&](std::string why) { answer({true, std::move(why)}); };
     if (m.live())
-      return fail("有会话在跑 (" + catalog::label(m.setup.sc) + " · 大脑 " + m.brain() + "): " +
+      return fail("有会话在跑 (" + m.setup.sc.label() + " · 大脑 " + m.brain() + "): " +
                   (m.remote() ? "这是外部会话, 调无参 run 接上; 要另开先 finish 或请研究员停下" : "研究员在用, 等他停下再 open"));
     if (bench)
       return fail("研究员在用工作台 (Tools 页有调用在跑): 稍后再试");

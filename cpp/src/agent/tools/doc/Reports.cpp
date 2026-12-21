@@ -1,11 +1,11 @@
 // doc.reports — 查研报: query / n / skip → 版图 (阶段 → 流派 · 机构 · 年份 · 价值) + 研报表 → 列表版式
-#include "agent/app/rig/Feed.hpp"
-#include "agent/app/rig/List.hpp"
-#include "agent/app/tools/doc/Corpus.hpp"
+#include "agent/rig/Feed.hpp"
+#include "agent/rig/List.hpp"
+#include "agent/tools/doc/Corpus.hpp"
 
 #include <algorithm>
 
-namespace agent::app {
+namespace agent {
 
 using namespace corpus;
 
@@ -77,4 +77,4 @@ Draw sample<Mode::DocReports>(Feed &p) {
 template <>
 Draw sample<Mode::DocNone>(Feed &) { return {.tool = Tool::DocReports, .args = {{"query", "生存分析 寿命 量子退火"}}}; }
 
-} // namespace agent::app
+} // namespace agent
