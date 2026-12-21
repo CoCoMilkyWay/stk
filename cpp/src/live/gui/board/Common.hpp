@@ -2,6 +2,8 @@
 //   TabBoard = 分栏与各件的序; Overview = 仓位总览; Select = 选中对象的参数与归属; Groups = 控件分组 (数据 / 下单 / 调仓 / 账户 / 现金还款); Table = 持仓表 + 日志 + 行情图
 #pragma once
 
+#include "live/gui/TabBoard.hpp"
+
 #include "data/fundamental/Axis.hpp"
 #include "features/pool/Spec.hpp" // 池的显示名 (子池表的别名)
 #include "kit/chart/Palette.hpp"

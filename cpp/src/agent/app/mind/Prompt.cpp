@@ -33,8 +33,8 @@ using text::cell;
 using text::num;
 using KV = std::vector<std::pair<std::string, std::string>>;
 
-constexpr std::string_view kFamilies = "prompt/families.md";
-constexpr std::string_view kRows = "prompt/rows.md";
+constexpr std::string_view kFamilies = "mind/prompt/families.md";
+constexpr std::string_view kRows = "mind/prompt/rows.md";
 constexpr std::string_view kRowsKeys = "layer"; // 叶段 rows.md 填的键 (同 MsgDef::keys)
 
 // 原文 rel 的模板 t 按 kv 填: kv 的键恰是 keys (空格隔开), 占位 = kv 的键或常量键, 未知即 assert
@@ -52,7 +52,7 @@ std::string fill_text(std::string_view rel, const std::string &t, std::string_vi
   });
 }
 
-std::string prompt_rel(Msg m) { return std::string("prompt/") + def(m).id + ".md"; }
+std::string prompt_rel(Msg m) { return std::string("mind/prompt/") + def(m).id + ".md"; }
 
 std::string fill(Msg m, const KV &kv) { return fill_text(prompt_rel(m), load_prompt(m), def(m).keys, kv); }
 
@@ -260,7 +260,7 @@ std::string res_text(const Act &a, int step) {
   return s + '\n';
 }
 
-std::filesystem::path text_path(std::string_view rel) { return disk::root() / "cpp/src/agent/app/mind" / rel; }
+std::filesystem::path text_path(std::string_view rel) { return disk::root() / "cpp/src/agent/app" / rel; }
 
 std::string load_text(std::string_view rel) { return base::file_text(text_path(rel).c_str()); }
 

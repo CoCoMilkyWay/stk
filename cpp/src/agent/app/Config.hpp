@@ -97,9 +97,9 @@ inline const ConstDef *const_of(std::string_view key) {
 //   output/config/agent/
 //     keys.json                         {<BackendDef::id>: key}; 无文件则按后端表填假 key 生成 (本机, 不进仓库)
 //     ui.json                           Mine / Config 页的选项: 改了即写, 首次 Draw 读回; 无文件 = 用上面的默认值 (本机)
-// ---- 原文 (随代码, cpp/src/agent/app/mind/ 下; 读写见 agent/app/mind/Prompt.hpp) ----
-//   prompt/<名>.md                      提示词模板 ({{键}} 占位)
-//   prompt/families.md                  特征族卡: 每族一节 "# <族> <族名>" + 卡文 (族 = 节点文件, 见 Leaf::family; 系统提示的特征表按族排)
-//   entry/agent_{mcp,cli}.md            外部 agent 两种接法的入口 (Remote initialize 的 instructions / py/agent/cli.py 不带参数打印的)
+// ---- 原文 (随代码, cpp/src/agent/app/ 下; 读写见 agent/app/mind/Prompt.hpp) ----
+//   mind/prompt/<名>.md                 提示词模板 ({{键}} 占位)
+//   mind/prompt/families.md             特征族卡: 每族一节 "# <族> <族名>" + 卡文 (族 = 节点文件, 见 Leaf::family; 系统提示的特征表按族排)
+//   mind/entry/agent_{mcp,cli}.md       外部 agent 两种接法的入口 (Remote initialize 的 instructions / py/agent/cli.py 不带参数打印的)
 
 } // namespace agent::app

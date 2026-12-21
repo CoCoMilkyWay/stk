@@ -141,42 +141,6 @@ void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Y
   }
 }
 
-template <Kind S>
-void PriceLib::commit(base::Ymd d, DayBuild &b, std::vector<Link> &z) {
-  const size_t i = days(S);
-  assert(S == kStock || (i < dates_.size() && dates_[i] == d));
-  chain<S>(b, z);
-  const std::filesystem::path f = disk::path(kDayFile[S], at_day(lib_, d));
-  b.write(f, S == kBasket ? table_ : 0);
-  b.clear();
-  store_->kind[S].push_back({i, std::make_shared<const Seg>(f)});
-  if constexpr (S == kStock)
-    dates_.push_back(d);
-  else
-    ++bdays_;
-}
-
-template <Kind S>
-void PriceLib::seal() {
-  std::vector<PriceStore::Part> &ps = store_->kind[S];
-  size_t &n = sealed_[S];
-  while ((n + 1) * kB <= std::min(days(S), lib_days_)) {
-    const size_t i0 = n * kB, at = n; // 块前各段都是块 ⇒ 首个单日段在 ps[n]
-    assert(ps[at].day == i0 && ps[at + kB - 1].day == i0 + kB - 1);
-    std::vector<const Seg *> ds;
-    for (size_t j = 0; j < kB; ++j)
-      ds.push_back(ps[at + j].seg.get());
-    const std::filesystem::path f = disk::path(kBlockFile[S], at_day(lib_, dates_[i0]));
-    seal_block(f, ds);
-    ++n;
-    save_head();
-    ps.erase(ps.begin() + static_cast<ptrdiff_t>(at), ps.begin() + static_cast<ptrdiff_t>(at + kB));
-    ps.insert(ps.begin() + static_cast<ptrdiff_t>(at), PriceStore::Part{i0, std::make_shared<const Seg>(f)});
-    for (size_t j = 0; j < kB; ++j)
-      disk::remove(kDayFile[S], at_day(lib_, dates_[i0 + j]));
-  }
-}
-
 void PriceLib::cut(size_t D) {
   assert(D >= lib_days_ && D <= dates_.size());
   const std::vector<base::Ymd> gone(dates_.begin() + static_cast<ptrdiff_t>(D), dates_.end());
