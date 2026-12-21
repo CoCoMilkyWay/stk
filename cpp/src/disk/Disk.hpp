@@ -351,7 +351,7 @@ void extend(Node n, const Key &k, std::string_view bytes);  // 追加字节 (原
 void remove(Node n, const Key &k = {});                     // 文件 / 目录树; 不在则无事
 void rename(Node n, const Key &from, const Key &to);        // 同一节点的两个实例; from 须在, to 须不在
 std::filesystem::path ensure(Node n, const Key &k = {});    // 目录节点: 建出来并返回路径
-// 程序记的小件的唯一读入口 (类 ≠ Nil): 件在 ∧ apply(全文) 读得回 → true; 否则 false (调用方同无件):
+// 程序记的小件的唯一读入口 (属 ≠ Nil): 件在 ∧ apply(全文) 读得回 → true; 否则 false (调用方同无件):
 //   无件; 过期 (apply 抛 Outdated) → 不删不落; 坏 (apply 返回 false 或抛别的: 坏 JSON / 缺键 / 类型 / 布局清单 / 形状或值域不合) → bad.
 //   apply 须读完再提交, 不合时不留半份状态; 读回之后才用到的值也须在 apply 里核完 (之后的断言不兜)
 //   seed = 默认新件的全文: 缺省节点必给, 处置后仍无件即落盘; 其余节点不给
