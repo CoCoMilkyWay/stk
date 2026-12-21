@@ -4,7 +4,7 @@
 //   Opened    作用域落到一层特征表上的开放位表 ([LeafId] / [OpId]), O(1) 判开放; 候选台的查验与观察核同一份
 #pragma once
 
-#include "agent/core/Enum.hpp"
+#include "agent/base/Enum.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/rule/Fee.hpp"
 #include "lib/rule/Label.hpp"

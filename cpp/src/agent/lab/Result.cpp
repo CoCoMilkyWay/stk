@@ -1,5 +1,5 @@
 #include "agent/lab/Result.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 
 #include "lib/factor/expr/Expr.hpp" // negated
 #include "lib/factor/stat/Book.hpp"

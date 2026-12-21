@@ -1,6 +1,6 @@
 // ask_human — 问研究员: questions → 研究员逐题点选 + 附言 → 每题一节 (选了 · 是否照推荐) + 附言
 #include "agent/tools/ask_human/AskHuman.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/rig/Feed.hpp"
 #include "lib/disk/Disk.hpp" // need
 

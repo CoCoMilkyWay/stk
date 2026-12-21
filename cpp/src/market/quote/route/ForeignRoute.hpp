@@ -29,7 +29,7 @@
 
 #include "data/api/Sina.hpp"
 #include "lib/base/file/Mapped.hpp"
-#include "market/quote/core/Foreign.hpp"
+#include "market/quote/base/Foreign.hpp"
 #include "market/quote/route/Route.hpp"
 
 #include <algorithm>

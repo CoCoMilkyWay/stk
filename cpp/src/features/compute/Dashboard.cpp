@@ -17,8 +17,7 @@ namespace features::compute {
 namespace {
 
 constexpr int kRefreshMs = 100;
-constexpr size_t kWindow = 30;     // 滑窗 (tick 数, ~3s)
-constexpr float kIdleBusy = 0.05f; // 忙碌低于它 = 基本全在干等
+constexpr size_t kWindow = 30; // 滑窗 (tick 数, ~3s)
 
 } // namespace
 

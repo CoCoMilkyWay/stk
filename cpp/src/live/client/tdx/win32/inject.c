@@ -3,7 +3,7 @@
 //          → CreateRemoteThread(LoadLibraryA)。
 // Wine 9.0 支持这套跨进程
 // API（NtAllocateVirtualMemory/NtWriteVirtualMemory/NtCreateThreadEx）。 32
-// 位匹配 TdxW。编译与调用见 live/client/tdx/driver/Shim.cpp。
+// 位匹配 TdxW。编译与调用见 live/client/tdx/link/Shim.cpp。
 // 用法：wine inject.exe <DLL 的 Windows 路径，如 C:\windows\temp\shim_<H>.dll>
 //       [进程名]
 

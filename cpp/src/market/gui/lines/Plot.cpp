@@ -11,7 +11,7 @@
 #include "lib/kit/chart/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
 #include "lib/kit/widget/Tip.hpp"
 #include "lib/kit/widget/Widget.hpp"
-#include "market/quote/core/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
+#include "market/quote/base/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
 
 #include <algorithm>
 #include <array>
@@ -31,7 +31,7 @@
 #include <tuple>
 #include <vector>
 
-namespace market::gui {
+namespace market::gui::detail {
 
 namespace {
 
@@ -960,4 +960,4 @@ void render_lines_range(const LinesCtx &c, const ImVec2 &size) {
   });
 }
 
-} // namespace market::gui
+} // namespace market::gui::detail

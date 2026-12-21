@@ -14,6 +14,8 @@
 
 namespace market::gui {
 
+using namespace detail;
+
 void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
   c.mk = &mk;
   const Clock24 *ck = ax.wall() ? c.clock.of(ax.days, ax.fold()) : nullptr;

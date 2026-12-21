@@ -4,8 +4,8 @@
 //   本进程内存里另挂: Search 的全部参数点 Sweep / 最佳权重的逐日序列 DayTrace (共享不可变; 载入的会话没有)
 #pragma once
 
-#include "agent/core/Config.hpp" // kGateMin / kGateTurn / kGateName
-#include "agent/core/Enum.hpp"
+#include "agent/base/Config.hpp" // kGateMin / kGateTurn / kGateName
+#include "agent/base/Enum.hpp"
 #include "lib/factor/stat/Contract.hpp" // Ret
 #include "lib/rule/Fee.hpp"
 

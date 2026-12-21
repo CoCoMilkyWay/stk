@@ -10,7 +10,7 @@
 #include "lib/base/thread/Progress.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "market/cta/Trace.hpp"
-#include "market/quote/core/Quote.hpp" // Ref / PriceStamp
+#include "market/quote/base/Quote.hpp" // Ref / PriceStamp
 
 #include <cstdint>
 #include <memory>

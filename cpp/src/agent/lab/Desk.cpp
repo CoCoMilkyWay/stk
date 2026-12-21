@@ -1,6 +1,6 @@
 // Desk — 评估路径调 run_jobs (alpha/factors/Jobs.hpp), CMake 列入 MATH_PRECISE 源.
 #include "agent/lab/Desk.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/lab/Lab.hpp"
 
 #include "alpha/factors/File.hpp"
@@ -277,7 +277,7 @@ struct Desk::Impl {
   Recalced lib_mem; // 正式库的只读重算 (本次绑定)
   std::shared_ptr<const ViewEnv> env_cache;
 
-  std::shared_ptr<const alpha::factors::FeatureTable> ft() const { return alpha::factors::table_of(*g->feature, static_cast<alpha::factors::FactorLevelId>(sc.level)); }
+  std::shared_ptr<const alpha::factors::FeatureTable> ft() const { return alpha::factors::table_of(*g->feature, alpha::factors::factor_level_id(sc.level)); }
   alpha::factors::FactorDir formal() const { return alpha::factors::factor_dir_of(sc.pool, ft()->lv); }
   rule::Fee fee() const { return g->fee; }
   rule::CostSpec cost() const { return g->cost; }

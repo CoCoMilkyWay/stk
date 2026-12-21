@@ -12,7 +12,7 @@
 #include "lib/kit/widget/Widget.hpp" // 面板 / 表格样式 / toggle_button / btn_bar
 #include "lib/rule/Sec.hpp"          // board_of / kBoardDefs
 #include "lib/state/PoolOrder.hpp"
-#include "market/quote/core/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
+#include "market/quote/base/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace market::gui {
+namespace market::gui::detail {
 
 namespace {
 
@@ -958,4 +958,4 @@ void render_lines_sheet(const LinesCtx &c) {
   table(c);
 }
 
-} // namespace market::gui
+} // namespace market::gui::detail

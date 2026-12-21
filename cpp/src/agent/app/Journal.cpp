@@ -1,7 +1,7 @@
 #include "agent/app/Journal.hpp"
 #include "agent/app/Mine.hpp"
 #include "agent/app/Prompt.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/disk/Json.hpp"
 

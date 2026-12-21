@@ -2,7 +2,7 @@
 //   结果类型经 Registry.hpp ResOf: 底座 (rig/) 只经 open_tool / restore_tool 进来, 不认具体工具
 #include "agent/tools/registry/Registry.hpp"
 
-#include "agent/core/Enum.hpp"
+#include "agent/base/Enum.hpp"
 #include "agent/lab/Desk.hpp"
 #include "agent/lab/Lab.hpp"
 #include "agent/rig/Rig.hpp"

@@ -29,6 +29,8 @@
 
 namespace market::gui {
 
+using namespace detail;
+
 namespace {
 
 // 均线表: 根数 / 名 / 色 (K 线按并后的根)
@@ -666,7 +668,7 @@ void route_table(const Frame &f) {
 
 // 日内的根 = 日轴各日的分钟 (源的日序列; 某日无源 → 留空; 缺口记进 cut, guess = 带估值的缺口改收作估值根), x = 第 k 日 · kSlots + 槽;
 //   价前复权到末个有根日 (末日真价; Source::adj); 分钟根的前收 = 同日日根的 (同乘); 涨跌基准 = 末个有根日的前收
-void intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s, bool guess) {
+void detail::intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s, bool guess) {
   s.intraday = true;
   s.days.assign(days.begin(), days.end());
   struct Got {
@@ -700,7 +702,7 @@ void intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s,
 
 // 来源注 (个股 / 篮子同一行; 只历史, 当日两路的时刻在状态行): all.bar 库末日 · 基本面段末日 · 新浪归档末日;
 //   行情日 (y = 当日; nullptr = 未到) 在日脊之后却接不上 (历史落后) → 注明, 返回 true
-bool coverage(const PriceView &v, const quote::Today *y, char *buf, size_t size) {
+bool detail::coverage(const PriceView &v, const quote::Today *y, char *buf, size_t size) {
   assert(size >= 160);
   const base::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last();
   const auto at = [&] { return static_cast<size_t>(std::strlen(buf)); };
@@ -715,7 +717,7 @@ bool coverage(const PriceView &v, const quote::Today *y, char *buf, size_t size)
   return true;
 }
 
-void status_line(app::MarketHub &mk, bool after) {
+void detail::status_line(app::MarketHub &mk, bool after) {
   const Frame &f = mk.now();
   if (after)
     ImGui::SameLine(0, 10);

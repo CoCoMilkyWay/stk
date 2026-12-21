@@ -5,7 +5,7 @@
 #include "live/app/QuoteFeed.hpp"
 #include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
-#include "live/pull/Flows.hpp"
+#include "live/pull/Ledger.hpp"
 #include "market/quote/route/IpPool.hpp"
 
 namespace live::app {
@@ -126,7 +126,7 @@ base::Ymd terms_run(Core &c) {
   });
   return d;
 }
-base::Ymd flows_run(Core &c) { return live::flows::pull(*c.broker).pulled; }
+base::Ymd ledger_run(Core &c) { return live::ledger::pull(*c.broker).pulled; }
 
 struct PullDef : PullSpec {
   bool (*miss)(Core &, const live::Snapshot &);
@@ -144,7 +144,7 @@ constexpr PullDef kPullDefs[] = {
       "才落 output/live/ledger/flows.csv · deals.csv; 账户净值 (Market 自选首行「账户」) 随账本重放, 历史成交另给日内回推与成交点",
       "", "资金流水账本拉于哪天 (账本截至其前一日)"},
      nullptr,
-     flows_run},
+     ledger_run},
 };
 static_assert(std::size(kPullDefs) == std::size(kPulls));
 

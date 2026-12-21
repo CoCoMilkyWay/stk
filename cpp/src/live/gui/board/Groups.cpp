@@ -115,7 +115,7 @@ void data_ctl(app::LiveHub &hub, TabBoardState &st) {
   const app::Inputs::Terms &terms = hub.in().terms;
   pull_ctl(hub, app::Pull::Terms, terms.merged ? strf(" · %zu 只", terms.merged->list.size()) : "");
   ImGui::SameLine(0, ImGui::GetFontSize());
-  pull_ctl(hub, app::Pull::Flows, "");
+  pull_ctl(hub, app::Pull::Ledger, "");
   ImGui::SameLine(0, ImGui::GetFontSize());
   bool priv = hub.priv();
   if (ImGui::Checkbox("隐私", &priv))

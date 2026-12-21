@@ -38,11 +38,11 @@ std::tuple<factors::FactorLevelId, std::string, features::LibMask, rule::HoldId>
 // 请求解析
 // ============================================================================
 
-void make_portfolio_req(const state::SharedData &data, std::vector<portfolio::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
+void make_portfolio_req(const state::SharedData &data, std::vector<portfolios::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req) {
   assert(!data.asset.items.empty() && "资产轴未就绪");
   req = PortfolioRequest{};
   req.reload = reload;
-  for (alpha::portfolio::PortfolioItem &it : items) {
+  for (alpha::portfolios::PortfolioItem &it : items) {
     if (!it.missing.empty())
       continue;
     FactorTask t;
@@ -254,7 +254,7 @@ factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors:
 factors::Rc eval_basket_ledgers(const BasketTask &t, factors::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {
   TRACE_N("PortfolioBaskets");
   assert(t.scope.ft->lv == kBasketLevel && "篮子账按日");
-  portfolio::BasketPass p(t.scope);
+  portfolios::BasketPass p(t.scope);
   factors::Job j;
   const factors::Rc rc = factors::eval_job(F, t.scope, p, j);
   if (factors::aborted(rc))
@@ -275,7 +275,7 @@ factors::Rc eval_basket_ledgers(const BasketTask &t, factors::Lease &F, market::
     q[market::quote::kStock]->keys = j.dm.rs.axis.ids;
     assert(std::ranges::is_sorted(q[market::quote::kStock]->keys) && "池轴 sub → 全局 id 升序 (line_of 二分)");
     for (int k = 0; k < market::quote::kMarkets; ++k)
-      static_cast<portfolio::Ledger &>(*q[k]) = std::move(p.books[k]);
+      static_cast<portfolios::Ledger &>(*q[k]) = std::move(p.books[k]);
   }
   for (int k = 0; k < market::quote::kMarkets; ++k)
     out[k] = std::move(q[k]);

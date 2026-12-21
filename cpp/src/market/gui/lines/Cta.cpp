@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace market::gui {
+namespace market::gui::detail {
 
 namespace {
 
@@ -925,4 +925,4 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
   kit::end_panel();
 }
 
-} // namespace market::gui
+} // namespace market::gui::detail

@@ -1,7 +1,7 @@
 #include "agent/app/Output.hpp"
 #include "agent/app/Catalog.hpp"
 #include "agent/app/Prompt.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/rig/Feed.hpp"
 #include "agent/tools/ask_human/AskHuman.hpp"
 #include "agent/tools/registry/Registry.hpp"

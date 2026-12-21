@@ -16,7 +16,6 @@
 #include "market/app/MarketHub.hpp"
 #include "market/gui/TabAsset.hpp"
 #include "market/gui/TabLines.hpp"
-#include "market/gui/lines/Common.hpp" // kPageDefs (页名 / 状态的 worker)
 
 #include "imgui.h"
 
@@ -51,8 +50,8 @@ kit::TaskHandle create_market_task(std::shared_ptr<app::MarketHub> quote, std::s
   handle.name = "Market";
   handle.storage = state;
   handle.tabs = {"ASSET"};
-  for (const market::gui::PageDef &p : market::gui::kPageDefs)
-    handle.tabs.emplace_back(p.name);
+  for (int p = 0; p < market::gui::kPages; ++p)
+    handle.tabs.emplace_back(market::gui::lines_page_name(p));
 
   // 每帧 (无论选中): asset::Info 就绪即起并推进 app::MarketHub (价格库请求 / 基本面段末日 / 账户当日; 各页 draw 只读本帧), 流程就绪另起组合账请求, 没点开也后台备好, 切来即最新
   handle.update = [state](state::SharedData &data) {
@@ -86,9 +85,9 @@ kit::TaskHandle create_market_task(std::shared_ptr<app::MarketHub> quote, std::s
       assert(false && "未知 worker");
       return nullptr;
     };
-    const market::gui::PageDef &p = market::gui::kPageDefs[idx - kTabLines];
-    const base::Progress *w = of(p.work());
-    const base::Progress *s = w && w->busy() ? w : of(p.rest());
+    const int page = idx - kTabLines;
+    const base::Progress *w = of(market::gui::lines_page_work(page));
+    const base::Progress *s = w && w->busy() ? w : of(market::gui::lines_page_rest(page));
     if (!s)
       return state::TaskStatus{};
     state::TaskStatus st = state::progress_status(*s);

@@ -25,11 +25,6 @@ double ref_of(const Quote &q, const std::string &code) {
   return *r;
 }
 
-int64_t at(const Bal &b, const std::string &c) {
-  const auto i = b.find(c);
-  return i == b.end() ? 0 : i->second;
-}
-
 // 一单最少股数: 够 lot 股、按参考价 r 计够 unit 元, 取整步长
 int64_t least(double r, double unit, int64_t lot_n, int64_t step) {
   return static_cast<int64_t>(std::ceil(std::max<double>(static_cast<double>(lot_n), unit / r) / static_cast<double>(step))) * step;

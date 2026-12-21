@@ -35,7 +35,7 @@ std::string pools_cn(const std::vector<std::string> &pools) {
   return s;
 }
 // 条目 e 是 (pool, lv) 下 Factors 表的行 r 那个权重
-bool same_weight(const portfolio::PortfolioEntry &e, const factors::FactorRow &r, const std::string &pool, factors::FactorLevelId lv) {
+bool same_weight(const portfolios::PortfolioEntry &e, const factors::FactorRow &r, const std::string &pool, factors::FactorLevelId lv) {
   return e.pool == pool && e.lv == lv && e.file == r.file && e.expr == r.expr;
 }
 
@@ -79,7 +79,7 @@ void portfolio_box(app::PortfolioState &ui) {
     ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "删除 %s?", ui.del_name.c_str());
     ImGui::SameLine();
     if (kit::tone("删除", kit::theme::kBad, ImVec2(0, 0), true)) {
-      portfolio::delete_portfolio(ui.del_name);
+      portfolios::delete_portfolio(ui.del_name);
       app::relist_portfolios(ui, ui.del_name == ui.name ? std::string{} : ui.name);
       ui.del_name.clear();
     }
@@ -208,13 +208,13 @@ void portfolio_box(app::PortfolioState &ui) {
     return;
   std::string want = *commit;
   if (ui.edit == n_names) {
-    portfolio::save_portfolio(*commit, {});
+    portfolios::save_portfolio(*commit, {});
   } else {
     const std::string old = ui.list[static_cast<size_t>(ui.edit)].name;
     if (old != ui.name) // 改的不是当前组合 → 当前不动
       want = ui.name;
     if (*commit != old) {
-      [[maybe_unused]] const bool ok = portfolio::rename_portfolio(old, *commit);
+      [[maybe_unused]] const bool ok = portfolios::rename_portfolio(old, *commit);
       assert(ok && "重名已在输入处排除");
     }
   }
@@ -248,8 +248,8 @@ int factors_box(app::PortfolioState &ui, const factors::FactorRow *view_row, con
   head_title("因子 (" + std::to_string(ui.entries.size()) + ")",
              "当前组合的条目: 中文名 (未解析 / 失效 = 文件名); 红 = 失效\n• 点条目 = Factors 表里选中该权重 (本池本层的); 右键 = 移除\n• 点表头排序");
   const bool row_ok = view_row && view_row->error.empty() && !view_row->expr.empty();
-  const portfolio::PortfolioEntry add = row_ok ? portfolio::PortfolioEntry{pool, lv, view_row->file, view_row->expr, hold, m, n} : portfolio::PortfolioEntry{};
-  const bool dup = row_ok && std::ranges::any_of(ui.entries, [&](const portfolio::PortfolioEntry &x) { return x.key() == add.key(); });
+  const portfolios::PortfolioEntry add = row_ok ? portfolios::PortfolioEntry{pool, lv, view_row->file, view_row->expr, hold, m, n} : portfolios::PortfolioEntry{};
+  const bool dup = row_ok && std::ranges::any_of(ui.entries, [&](const portfolios::PortfolioEntry &x) { return x.key() == add.key(); });
   ImGui::BeginDisabled(ui.name.empty() || !row_ok || hold <= 0 || m < 0 || dup);
   if (ImGui::SmallButton("加入")) {
     ui.entries.push_back(add);
@@ -284,7 +284,7 @@ int factors_box(app::PortfolioState &ui, const factors::FactorRow *view_row, con
   };
   std::vector<Fig> figs(ui.entries.size());
   for (size_t i = 0; i < ui.entries.size(); ++i) {
-    const portfolio::PortfolioItem *it = app::item_of(ui, i);
+    const portfolios::PortfolioItem *it = app::item_of(ui, i);
     figs[i].name = app::entry_name(ui.entries[i], it ? it->name_cn : std::string());
     if (it)
       figs[i].cap = it->cap(), figs[i].pnl = it->pnl(fee, amount);
@@ -311,8 +311,8 @@ int factors_box(app::PortfolioState &ui, const factors::FactorRow *view_row, con
   int picked = -1, drop = -1; // 本帧点选 / 右键移除的条目 (移除在表画完后落)
   for (const int ii : order) {
     const size_t i = static_cast<size_t>(ii);
-    const portfolio::PortfolioEntry &e = ui.entries[i];
-    const portfolio::PortfolioItem *it = app::item_of(ui, i);
+    const portfolios::PortfolioEntry &e = ui.entries[i];
+    const portfolios::PortfolioItem *it = app::item_of(ui, i);
     const Fig &f = figs[i];
     const bool bad = it && !it->missing.empty();
     const std::string &name = f.name;

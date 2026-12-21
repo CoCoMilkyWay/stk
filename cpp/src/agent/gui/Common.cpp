@@ -1,5 +1,5 @@
 #include "agent/gui/Common.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/tools/ask_human/AskHuman.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/kit/chart/Palette.hpp"

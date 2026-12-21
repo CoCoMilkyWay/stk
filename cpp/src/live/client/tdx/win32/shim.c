@@ -55,7 +55,7 @@
 // 图层记录：{hwnd,off:[客户区相对窗口左上],items:[[l,t,r,b,v]|[l,t,r,b,v,"文字"]]}
 //   客户区坐标，后出的在上；v 在 gdi 为色 0x00BBGGRR，在 detail 为 st 位。
 // 长连接（treewatch / gdiwatch）：无变更 1s 推一次心跳 null。
-// 编译与注入：见 live/client/tdx/driver/Shim.cpp（clang --target=i686-w64-windows-gnu 或
+// 编译与注入：见 live/client/tdx/link/Shim.cpp（clang --target=i686-w64-windows-gnu 或
 // i686-w64-mingw32-gcc）。
 
 #include <winsock2.h>

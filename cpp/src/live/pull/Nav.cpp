@@ -1,6 +1,6 @@
 #include "live/pull/Nav.hpp"
 
-#include "live/pull/Flows.hpp"
+#include "live/pull/Ledger.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -13,15 +13,15 @@ namespace live::nav {
 
 namespace {
 
-namespace flows = live::flows;
-using flows::kShare;
-using flows::moves;
+namespace ledger = live::ledger;
+using ledger::kShare;
+using ledger::moves;
 
 // 一行 (所动的账 m) 的外部进出: 银证转账 = 发生金额, 担保品划入 = 股 × 计价 price() (只在要时求); 其余 0
 template <class Price>
 double flow_of(const CashFlow &r, uint8_t m, Price &&price) {
-  return (m & flows::kBank) ? r.amount : (m & flows::kPledge) ? r.qty * price()
-                                                              : 0;
+  return (m & ledger::kBank) ? r.amount : (m & ledger::kPledge) ? r.qty * price()
+                                                                : 0;
 }
 
 std::optional<double> close_on(const Closes &price, const std::string &code, base::Ymd d) {
@@ -36,7 +36,7 @@ std::optional<double> close_on(const Closes &price, const std::string &code, bas
 Closes marks(const std::vector<CashFlow> &rows, const std::vector<base::Ymd> &days, const Closes &price, const Spot &spot) {
   std::map<std::string, std::map<base::Ymd, std::pair<double, double>>> obs; // 代码 → 日 → (Σ 股 × 价, Σ 股)
   for (const CashFlow &r : rows)
-    if ((moves(r) & flows::kHold) && r.price > 0 && r.qty != 0 && !price.contains(r.code)) {
+    if ((moves(r) & ledger::kHold) && r.price > 0 && r.qty != 0 && !price.contains(r.code)) {
       auto &[v, q] = obs[r.code][r.date];
       v += std::fabs(r.qty) * r.price, q += std::fabs(r.qty);
     }
@@ -71,7 +71,7 @@ Closes marks(const std::vector<CashFlow> &rows, const std::vector<base::Ymd> &da
 std::vector<std::string> securities(const std::vector<CashFlow> &rows) {
   std::set<std::string> s;
   for (const CashFlow &r : rows)
-    if (moves(r) & flows::kHold)
+    if (moves(r) & ledger::kHold)
       s.insert(r.code);
   return {s.begin(), s.end()};
 }
@@ -127,13 +127,13 @@ std::vector<Day> replay(const std::vector<CashFlow> &rows, double rate, const st
       const uint8_t m = moves(r);
       if (r.amount != 0)
         cash = r.balance;
-      if (m & flows::kHold) {
+      if (m & ledger::kHold) {
         hold[r.code] += r.qty;
         last.emplace(r.code, r.price);
       }
-      if (m & flows::kDebt)
+      if (m & ledger::kDebt)
         owe += r.amount;
-      if (m & flows::kInterest)
+      if (m & ledger::kInterest)
         acc += r.amount;
       flow += flow_of(r, m, [&] { return price_on(r.code, d).value_or(r.price); });
     }

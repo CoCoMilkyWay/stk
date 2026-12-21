@@ -7,7 +7,7 @@
 #include "features/store/Lib.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/rule/Sec.hpp"
-#include "market/quote/core/Quote.hpp"
+#include "market/quote/base/Quote.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -51,12 +51,12 @@ std::optional<features::LibId> bar_lib(const std::string &name) {
 
 } // namespace
 
-size_t index_of(const alpha::portfolio::LiveScore &s, const std::string &code) {
+size_t index_of(const alpha::portfolios::LiveScore &s, const std::string &code) {
   const size_t g = data::fund::asset_axis().find(code_ex(code, rule::exch_of(code)));
   return g < data::fund::asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
 }
 
-std::string code_of(const alpha::portfolio::LiveScore &s, size_t a) {
+std::string code_of(const alpha::portfolios::LiveScore &s, size_t a) {
   const std::string &sym = data::fund::asset_axis().code(s.at->ids[a]);
   return sym.substr(0, sym.find('.'));
 }
@@ -145,10 +145,10 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
   std::erase_if(ports_, [&](const auto &kv) { return std::ranges::find(req.names, kv.first) == req.names.end(); });
   // 组合 → 条目 + 所用的池 (不中途弃: 建好的日内特征库 / 实盘因子跨拍留着, 一拍总是评完)
   std::vector<Pool *> of(req.names.size(), nullptr); // [组合] 所用的池 (不可实时 = 空)
-  std::map<Pool *, std::vector<alpha::portfolio::PortfolioItem>> used;
+  std::map<Pool *, std::vector<alpha::portfolios::PortfolioItem>> used;
   for (size_t k = 0; k < req.names.size(); ++k) {
-    std::vector<alpha::portfolio::PortfolioEntry> es = alpha::portfolio::load_portfolio(req.names[k]);
-    std::string why = alpha::portfolio::live_why(es);
+    std::vector<alpha::portfolios::PortfolioEntry> es = alpha::portfolios::load_portfolio(req.names[k]);
+    std::string why = alpha::portfolios::live_why(es);
     Pool *p = why.empty() ? &pool(es.front().pool, live) : nullptr;
     if (p)
       why = p->why;
@@ -158,9 +158,9 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
       pt.items.clear();
       pt.s = nullptr;
       if (why.empty())
-        alpha::portfolio::resolve_portfolio(*req.feature, es, pt.items);
+        alpha::portfolios::resolve_portfolio(*req.feature, es, pt.items);
       else
-        pt.s = std::make_shared<const alpha::portfolio::LiveScore>(alpha::portfolio::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
+        pt.s = std::make_shared<const alpha::portfolios::LiveScore>(alpha::portfolios::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
       pt.es = std::move(es);
     }
     if (!why.empty())
@@ -169,19 +169,19 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
     std::ranges::copy(pt.items, std::back_inserter(used[p]));
   }
   // 各池: 登记的条目集 (去重) 变了即重建实盘因子 → 推进一次 → 池根秩
-  std::map<const Pool *, std::shared_ptr<const alpha::portfolio::LiveRanks>> ranks;
+  std::map<const Pool *, std::shared_ptr<const alpha::portfolios::LiveRanks>> ranks;
   for (auto &[p, items] : used) {
     std::ranges::sort(items);
     items.erase(std::ranges::unique(items).begin(), items.end());
     if (!p->factors || items != p->factors->items()) {
       build_.store(true, std::memory_order_relaxed);
-      p->factors = std::make_unique<alpha::portfolio::LivePool>(*req.feature, *p->bar, std::move(items));
+      p->factors = std::make_unique<alpha::portfolios::LivePool>(*req.feature, *p->bar, std::move(items));
     }
     const size_t holes = feed(*p, live);
     ranks[p] = p->factors->eval(ex_, holes);
   }
   // 各组合: 所据的池根秩换了才另打分
-  std::vector<std::shared_ptr<const alpha::portfolio::LiveScore>> scores;
+  std::vector<std::shared_ptr<const alpha::portfolios::LiveScore>> scores;
   for (size_t k = 0; k < req.names.size(); ++k) {
     Port &pt = ports_[req.names[k]];
     if (const Pool *p = of[k]; p && (!pt.s || pt.s->at != ranks[p]))

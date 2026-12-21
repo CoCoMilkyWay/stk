@@ -4,7 +4,7 @@
 
 #include "market/quote/price/PriceLib.hpp"
 
-#include "market/quote/core/Segment.hpp" // 段 (个股 / 篮子两类与外盘全史同一套)
+#include "market/quote/base/Segment.hpp" // 段 (个股 / 篮子两类与外盘全史同一套)
 
 #include <fcntl.h>
 #include <unistd.h>

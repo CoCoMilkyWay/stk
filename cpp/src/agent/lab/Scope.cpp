@@ -1,11 +1,10 @@
 #include "agent/lab/Scope.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 
 #include "alpha/factors/Table.hpp"
 #include "lib/factor/expr/Expr.hpp"
 
 #include <algorithm>
-#include <cassert>
 #include <string_view>
 #include <vector>
 
@@ -14,15 +13,6 @@ namespace agent {
 static_assert(kEvalYears == alpha::factors::kEvalYears);
 
 namespace fx = factor::expr;
-
-namespace {
-
-alpha::factors::FactorLevelId level_id(int level) {
-  assert(level >= 0 && static_cast<size_t>(level) < alpha::factors::kFactorLevelCount);
-  return static_cast<alpha::factors::FactorLevelId>(level);
-}
-
-} // namespace
 
 // ============================================================================
 // Opened: 作用域在该层开放的叶与算子
@@ -115,9 +105,9 @@ std::string rows_of(const std::string &level, int seg, int open) {
 // ============================================================================
 // 作用域的成文与落盘键
 // ============================================================================
-std::string Scope::label() const { return pool + " / " + alpha::factors::factor_level(level_id(level)).name + " / " + hold_name(hold); }
+std::string Scope::label() const { return pool + " / " + alpha::factors::factor_level(alpha::factors::factor_level_id(level)).name + " / " + hold_name(hold); }
 disk::Key Scope::key(bool test) const {
-  return {.pool = pool, .level = alpha::factors::factor_level(level_id(level)).name, .hold = std::string(hold_token(hold)), .test = test};
+  return {.pool = pool, .level = alpha::factors::factor_level(alpha::factors::factor_level_id(level)).name, .hold = std::string(hold_token(hold)), .test = test};
 }
 
 } // namespace agent

@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace market::gui {
+namespace market::gui::detail {
 
 inline constexpr double kBody = 0.35; // 蜡烛 / 额柱 / 净流入柱半宽 [槽]
 // 图的档 (档位条): 名 + 日数 (日内 / 叠加图 = 日轴日数, K 线 = 窗口交易日)
@@ -91,4 +91,4 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
 // 此刻在其时段内的时段 (竞价 / 连续 / 休都算, 盘前盘后不算)
 SessionSet sessions_now();
 
-} // namespace market::gui
+} // namespace market::gui::detail

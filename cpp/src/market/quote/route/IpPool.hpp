@@ -21,7 +21,7 @@
 #include "data/api/Kdl.hpp"
 #include "data/api/Sina.hpp"
 #include "lib/base/time/Date.hpp"
-#include "market/quote/core/Quote.hpp" // IpStatus
+#include "market/quote/base/Quote.hpp" // IpStatus
 
 #include <algorithm>
 #include <chrono>

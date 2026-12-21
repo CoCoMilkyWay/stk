@@ -4,7 +4,7 @@
 //   类的 id = 提它的 note 组 op (note.insight / note.feature / note.issue) = find.notes 的 kind
 #pragma once
 
-#include "agent/core/Enum.hpp"
+#include "agent/base/Enum.hpp"
 #include "agent/rig/Tools.hpp"
 #include "nlohmann/json.hpp"
 

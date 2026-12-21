@@ -6,7 +6,7 @@
 //   Lab      worker 跑 LabTask → 交回 GUI 线程的收尾 Commit (备料的结果, Desk) → 收尾的结果; 两者的类型与候选台同处 (Desk.hpp: 重算任务 Desk::recalc 同形, 两头的结果都空)
 #pragma once
 
-#include "agent/core/Async.hpp"
+#include "agent/base/Async.hpp"
 #include "agent/lab/Desk.hpp"
 #include "alpha/factors/Table.hpp"
 #include "lib/base/thread/Progress.hpp"

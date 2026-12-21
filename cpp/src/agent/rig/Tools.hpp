@@ -16,7 +16,7 @@
 //   这里是协议层 (表 / 参数 / 解析 / 说明), 执行层 (结果 / 产出 / 时间线 / 底座) 在 rig/Rig.hpp
 #pragma once
 
-#include "agent/core/Enum.hpp"
+#include "agent/base/Enum.hpp"
 #include "nlohmann/json.hpp"
 
 #include <cassert>

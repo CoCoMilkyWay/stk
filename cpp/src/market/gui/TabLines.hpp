@@ -54,6 +54,14 @@ enum LinesPage : int { kPageNav,
 enum PickMode : int { kPickMany,  // 多选 (NAV / FLOW)
                       kPickOne }; // 单选, 再点 = 取消 (VAL / MARGIN / CTA)
 inline constexpr int kPicks = 2;
+// 页的 worker (Task 状态: work 在忙 → 它, 否则 rest; 由页表的布局推出, 见 PageDef::work)
+enum PageWork : int { kWorkPortfolio,
+                      kWorkPrice, // 价格库 (合成 / 读分钟价)
+                      kWorkCta };
+// 页 page (LinesPage) 的页名 / 两个 worker (页表 kPageDefs 推出; Market 任务的子行名 / 状态同读)
+const char *lines_page_name(int page);
+PageWork lines_page_work(int page);
+PageWork lines_page_rest(int page);
 
 // CTA 视野内指标: 结果 (指针 + 代) × 根段 [i0, i1) → 持有 / 策略
 struct CtaSegKey {

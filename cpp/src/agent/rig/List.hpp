@@ -6,7 +6,7 @@
 //   结果 = 列表型 Res (Res::list: 一句关键数既是一行也是折叠)
 #pragma once
 
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/rig/Rig.hpp"
 
 #include <algorithm>

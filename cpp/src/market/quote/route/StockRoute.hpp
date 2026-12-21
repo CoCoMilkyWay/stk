@@ -61,8 +61,8 @@
 #include "lib/base/file/Mapped.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/base/time/Date.hpp"
-#include "market/quote/core/Fold.hpp"
-#include "market/quote/core/Quote.hpp"
+#include "market/quote/base/Fold.hpp"
+#include "market/quote/base/Quote.hpp"
 #include "market/quote/route/Route.hpp"
 
 #include <algorithm>

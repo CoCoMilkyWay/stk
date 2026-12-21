@@ -1,5 +1,6 @@
 #include "features/gui/BoardView.hpp"
-#include "features/store/Lib.hpp" // lib_name / lib_cn
+#include "features/compute/Dashboard.hpp" // kIdleBusy
+#include "features/store/Lib.hpp"         // lib_name / lib_cn
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/kit/task/Task.hpp" // status_color
@@ -26,7 +27,6 @@ constexpr int kSteps = static_cast<int>(features::compute::kSteps);
 constexpr int kWait = -1; // 段号: 开跑前的等待
 constexpr const char *kStageNames[] = {"预取", "时序", "截面", "落盘"};
 constexpr features::compute::Stage kStageKinds[] = {features::compute::Stage::Prefetch, features::compute::Stage::Ts, features::compute::Stage::Cs, features::compute::Stage::Io};
-constexpr float kIdleBusy = 0.05f; // 忙碌低于它 = 基本全在干等
 
 using kit::em;
 
@@ -200,7 +200,7 @@ void core_cells(size_t g, const features::compute::PipeView::Stage *st, int thre
     const features::compute::PipeView::Core &c = st->cores[static_cast<size_t>(i)];
     if (c.done)
       dl->AddRectFilled(ImVec2(x, p0.y), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(kit::theme::fade(kit::theme::kOk, 0.35f)), 1.0f);
-    else if (c.busy < kIdleBusy)
+    else if (c.busy < compute::kIdleBusy)
       dl->AddRectFilled(ImVec2(x, p0.y + h - 2.0f), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(kit::theme::kOk));
     else
       dl->AddRectFilled(ImVec2(x, p0.y + h * (1.0f - c.busy)), ImVec2(x + w, p0.y + h), ImGui::GetColorU32(busy_rgb(c.busy)), 1.0f);

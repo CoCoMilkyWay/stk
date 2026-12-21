@@ -90,6 +90,8 @@ inline constexpr StepDef kStepDefs[kSteps] = {
     {"收尾", "finishing", "节点用时落盘 + 续算落新清单 + 面板析构 / 释放内存"},
 };
 
+inline constexpr float kIdleBusy = 0.05f; // 忙碌占比低于它 = 基本全在干等 (最忙段判据 / 核表同一线)
+
 // 管线实况 (一次采样): 四段 [compute::Stage 序: 预取 / 时序 / 截面 / 落盘] 各核 + 段汇总 + 全局
 struct PipeView {
   struct Core {

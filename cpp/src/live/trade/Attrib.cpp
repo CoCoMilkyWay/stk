@@ -13,10 +13,6 @@ namespace live::attrib {
 
 namespace {
 
-int64_t at(const Bal &b, const std::string &c) {
-  const auto i = b.find(c);
-  return i == b.end() ? 0 : i->second;
-}
 // b[c] += d; 归零即删 (理论持股只存 > 0 的)
 void add(Bal &b, const std::string &c, int64_t d) {
   const int64_t v = at(b, c) + d;

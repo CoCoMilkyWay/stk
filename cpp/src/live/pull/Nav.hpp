@@ -1,5 +1,5 @@
-// 账户净值: 资金流水账本 (live/pull/Flows.hpp) 的逐日回放 → 时间加权指数. 券商无关, 只认 live::CashFlow (live/broker/Broker.hpp)
-//   回放 (逐交易日, 当日的流水全记完后计; 各行动哪本账一律按资金流水的业务表 live::flows::moves, 与账本核对同一张):
+// 账户净值: 资金流水账本 (live/pull/Ledger.hpp) 的逐日回放 → 时间加权指数. 券商无关, 只认 live::CashFlow (live/broker/Broker.hpp)
+//   回放 (逐交易日, 当日的流水全记完后计; 各行动哪本账一律按资金流水的业务表 live::ledger::moves, 与账本核对同一张):
 //     现金     = 末个发生金额非 0 行的剩余金额
 //     持仓     = 计入持仓的各行的股数累计;
 //                市值按当日收盘, 无收盘沿用上一收盘 (未上市新股 = 入账价);

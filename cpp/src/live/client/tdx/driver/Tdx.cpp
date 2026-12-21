@@ -2,14 +2,14 @@
 
 #include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
-#include "live/client/tdx/driver/Heap.hpp"
-#include "live/client/tdx/driver/Order.hpp"
-#include "live/client/tdx/driver/Repay.hpp"
-#include "live/client/tdx/driver/Req.hpp"
-#include "live/client/tdx/driver/Shim.hpp"
-#include "live/client/tdx/driver/Tables.hpp"
-#include "live/client/tdx/driver/Ui.hpp"
-#include "live/client/tdx/driver/Win.hpp"
+#include "live/client/tdx/link/Shim.hpp"
+#include "live/client/tdx/probe/Heap.hpp"
+#include "live/client/tdx/read/Tables.hpp"
+#include "live/client/tdx/req/Req.hpp"
+#include "live/client/tdx/ui/Ui.hpp"
+#include "live/client/tdx/ui/Win.hpp"
+#include "live/client/tdx/write/Order.hpp"
+#include "live/client/tdx/write/Repay.hpp"
 
 #include <chrono>
 #include <mutex>

@@ -30,6 +30,7 @@
 
 namespace live::attrib {
 
+using rebal::at;
 using rebal::Bal;
 using rebal::Prices;
 

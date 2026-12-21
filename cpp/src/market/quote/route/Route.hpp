@@ -17,7 +17,7 @@
 #pragma once
 
 #include "lib/base/log/Profiler.hpp"
-#include "market/quote/core/Quote.hpp" // RouteStatus
+#include "market/quote/base/Quote.hpp" // RouteStatus
 #include "market/quote/route/IpPool.hpp"
 
 #include <algorithm>

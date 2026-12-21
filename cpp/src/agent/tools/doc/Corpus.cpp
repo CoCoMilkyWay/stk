@@ -1,5 +1,5 @@
 #include "agent/tools/doc/Corpus.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "lib/base/os/Sys.hpp" // file_text
 #include "lib/disk/Disk.hpp"
 

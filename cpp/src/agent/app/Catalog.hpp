@@ -3,7 +3,7 @@
 //   ground_of 绑作用域 (Rig::bind) 的外部输入: 资产 · 特征元数据 · 费率 · 成本口径
 #pragma once
 
-#include "agent/core/Enum.hpp"
+#include "agent/base/Enum.hpp"
 #include "agent/lab/Scope.hpp"
 #include "lib/rule/Label.hpp"
 

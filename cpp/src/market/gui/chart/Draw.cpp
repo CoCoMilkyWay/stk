@@ -22,6 +22,8 @@
 
 namespace market::gui {
 
+using namespace detail;
+
 namespace {
 
 // ---- 24h 轴的时段 (见 plot_sessions24): 交易时段表各行的段, 时刻按其本地钟; 段外 = 休市 ----
@@ -60,8 +62,8 @@ double cross_x(double mx, size_t nd, const Clock24 *ck) {
 // 时段横条 (日内栏下方; 同 OrderFlow 的事件横条): 开着的时段各一条, 自 p0 起宽 w 一条高 lane_h;
 //   暗底 = 休市, 各段按段色涂满 (无边框), 放得下的段名写在段内, 时段名压在左端; 悬停一段 → 提示时段 · 段名 · 北京时间 (非北京钟另列当地时间)
 //   横轴 = 上方图的 [x0, x1] (A 股钟) 经 ck 的显示轴线性铺满 (非交易时段与图一起折叠)
-float lane_h() { return std::floor(ImGui::GetFontSize() * kTagScale) + 2.f; }
-void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessionSet &on) {
+float detail::lane_h() { return std::floor(ImGui::GetFontSize() * kTagScale) + 2.f; }
+void detail::session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, const SessionSet &on) {
   const auto pos = [&](double t) { return ck.disp(t); };     // 墙钟 → 横轴
   const auto unpos = [&](double v) { return ck.undisp(v); }; // 横轴 → 墙钟
   const double w0 = ck.wall(x0), w1 = ck.wall(x1), u0 = pos(w0), u1 = pos(w1);
@@ -101,7 +103,7 @@ void session_lanes(const Clock24 &ck, double x0, double x1, ImVec2 p0, float w, 
   }
 }
 
-SessionSet sessions_now() {
+SessionSet detail::sessions_now() {
   const Wall now = wall_now();
   const double w = wall_abs(now.date, now.i);
   SessionSet in{};

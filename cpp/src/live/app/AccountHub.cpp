@@ -3,7 +3,7 @@
 #include "data/fund/Axis.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/state/SharedData.hpp"
-#include "live/pull/Flows.hpp" // flows::generation (账本代)
+#include "live/pull/Ledger.hpp" // ledger::generation (账本代)
 
 #include <algorithm>
 #include <cassert>
@@ -104,7 +104,7 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap, const s
   fed_.update({snap.get(), terms.get()}, [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : nav::Spot{}, terms ? fin_of(*terms) : nullptr}; });
 }
 
-market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::flows::generation(), fed_.val.spot, data.cfg.fee}; }
+market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::ledger::generation(), fed_.val.spot, data.cfg.fee}; }
 
 std::shared_ptr<const market::quote::Today> AccountHub::today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
                                                               const std::shared_ptr<const market::quote::Today> &sina) {

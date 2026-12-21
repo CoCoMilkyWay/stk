@@ -5,7 +5,7 @@
 //     ret_tail = P_t / P^{tail} − 1      尾半小时收益 (14:30 至今)        amt_tail = Σ A [14:30, 15:00] / Σ A   尾半小时成交占比 (含收盘集合竞价)
 //     ret_am   = P^{am} / O − 1          上午收益 (开盘至 11:30)
 //     ret_pm   = P_t / P^{am} − 1        下午收益 (11:30 至今; 收盘节拍 = 至收盘)
-//     flow_net = Σ A_t · d_t / Σ A_t           分钟涨跌法净流入占比 (同 Market FLOW 页 / market/quote/core/Bars.hpp tick_dir):
+//     flow_net = Σ A_t · d_t / Σ A_t           分钟涨跌法净流入占比 (同 Market FLOW 页 / market/quote/base/Bars.hpp tick_dir):
 //                d_t = +1 (P_t > 上一价) / −1 (<) / 平 → 随上一方向 (之前无方向 = 0); 上一价 = 上一分钟 P, 首分钟 = 前收; 只计有成交分钟
 //   各量至本分钟为止 (所需段未到 / 当日尚无成交 → NaN); 日层 *_day = 收盘节拍的值 (整日口径), 分钟层只落 flow_net (当日至今).
 //   gap_open (Intraday) × (1 + ret_am) × (1 + ret_pm) = 收盘 / 前收.

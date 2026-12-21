@@ -17,11 +17,11 @@
 //   锁仓 (页面每行的小锁): 整只退出归属、调仓不动 (出各池的持有与理论持股, 池资金随之少了这份市值); 解锁即回池外未分配 (在某池成分里即随对账进池)
 //   实盘因子: 有策略 (attrib.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(因子), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
-//     按 (打分, 资金) 变了才重算 (base::Stage; alpha::portfolio::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
+//     按 (打分, 资金) 变了才重算 (base::Stage; alpha::portfolios::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明读各因子文件 (按条目与数据代)
 //   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (Today::watch) 换了才取用;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (live/app/QuoteFeed.hpp). 盘口列同帧复用其 5 档.
 //     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/trade/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
-//   拉取 Pull: 两融条款 (live/pull/Terms.hpp) 与资金流水账本 (live/pull/Flows.hpp) 同形 — 一件事务里 拉 → 存, 记下拉于; 人点即拉;
+//   拉取 Pull: 两融条款 (live/pull/Terms.hpp) 与资金流水账本 (live/pull/Ledger.hpp) 同形 — 一件事务里 拉 → 存, 记下拉于; 人点即拉;
 //     读到快照后各每天自动至多一次: 还没拉过、拉过满 PullSpec::age 天, 或另该拉 (只条款: 名单 / 持仓 / 负债里有缓存没有的代码); 失败了等明天或人点
 //   事务与其中的一单同形 (Job: 起于 · 状态 · 实时一行 · 结局原文); 最近几单之首在跑 = 事务线程正下着它
 //   下单: 一单即一件「下单」事务 (调仓的各单在「执行调仓」事务里), 留最近 kOrderCap 单; 步骤 = 「行情」(按新取的盘口定委托价, 按额的单另按它折股) + broker 的各步;
@@ -89,8 +89,8 @@ inline constexpr const char *kMask = "****"; // 隐私下遮住的一段 (见 Li
 
 // 两样拉取 (同形, 见文件头), 一样一行: 事务名即按钮名 / 拉过满 age 天即后台重拉 / 拉什么 (按钮悬停) / 拉过之后另该拉的情形 (空 = 无) / 拉于 (旁注悬停)
 enum class Pull : uint8_t { Terms,
-                            Flows };
-inline constexpr Pull kPulls[2] = {Pull::Terms, Pull::Flows};
+                            Ledger };
+inline constexpr Pull kPulls[2] = {Pull::Terms, Pull::Ledger};
 struct PullSpec {
   const char *name;
   int age; // [日]
@@ -137,8 +137,8 @@ struct Fund {
                         kKeep,
                         kOut };
   struct Factor {
-    alpha::portfolio::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
-    std::string key;                    // 落盘键 = 组合名 + "|" + 条目键
+    alpha::portfolios::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
+    std::string key;                     // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
     live::rebal::Bal due;                  // 等成交的买入 (今日调仓已下、回写时未成; 迟到的成交对账补给它, 见 live/trade/Attrib.hpp)
     std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
@@ -261,7 +261,7 @@ struct Inputs {
     std::string err; // 读不出的原因
   } list;
   std::shared_ptr<const Fund> fund;
-  // 因子键 → 此刻的缓冲本 (alpha::portfolio::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
+  // 因子键 → 此刻的缓冲本 (alpha::portfolios::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
   //   + 池名 → 成分 (池的 Bar 库轴; 打分没到的不在): 池外未分配对账时进先含它的池 (黏性)
   struct Book {
     std::vector<std::string> members;
@@ -371,7 +371,7 @@ public:
   const std::vector<std::string> &wipe() const { return wipe_; }
   void settle_wipe(bool apply);
   // 因子 a 所在策略的末份打分, 须其腿实时且对得上条目; 否则 (未到 / 不可实时 / 腿不计) = 空
-  const alpha::portfolio::LiveScore *score(const FactorAt &a) const;
+  const alpha::portfolios::LiveScore *score(const FactorAt &a) const;
   std::optional<float> pct(const FactorAt &a, const std::string &code) const; // 因子在 code 上的池内分位 (1 = 最好); 无 = 空
   // 因子文件里的: 中文名 (没有 = 文件名主干) / 说明 / 条目缓冲本的年换手 (倍, 单边; 读不到 = 空)
   struct FactorInfo {
@@ -411,7 +411,7 @@ private:
   base::Stage<std::vector<std::string>, std::vector<uint32_t>> prefer_;                                // 策略 → 所用池的成分 (全局 id; 交新浪补分钟 K 插队)
   std::shared_ptr<const LiveFactorResult> factor_out_;                                                 // 末份打分 (空 = 未到)
   std::vector<std::string> strats_;                                                                    // 策略 (读回 = 资金序, 新加的接末尾)
-  base::Stage<PtrPair, std::vector<const alpha::portfolio::LiveScore *>> factor_;                      // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
+  base::Stage<PtrPair, std::vector<const alpha::portfolios::LiveScore *>> factor_;                     // (末份打分, 资金) → 与摊平的策略对齐的打分 (名对得上的那份) + 各因子缓冲本 / 池的成分
   base::Stage<std::pair<std::vector<std::string>, uint64_t>, std::map<std::string, FactorInfo>> info_; // (各因子的条目与缓冲本, 数据代) → 因子键 → 文件里的
   std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_;                                        // 看过的快照 / 待确认的清掉据的那份
   std::string doubt_;

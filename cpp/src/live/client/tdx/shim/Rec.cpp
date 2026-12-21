@@ -8,8 +8,8 @@
 
 #include "lib/disk/Disk.hpp"
 #include "live/broker/Base.hpp"
-#include "live/client/tdx/driver/Shim.hpp"
-#include "live/client/tdx/driver/Win.hpp"
+#include "live/client/tdx/link/Shim.hpp"
+#include "live/client/tdx/ui/Win.hpp"
 
 #include <chrono>
 #include <cmath>

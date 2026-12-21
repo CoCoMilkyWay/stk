@@ -1,6 +1,6 @@
 // Page 的展示: 与原文同一组节点与块 (原文见 agent/rig/Page.cpp)
 #include "agent/rig/Page.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/gui/Common.hpp"
 
 #include "imgui.h"

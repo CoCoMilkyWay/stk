@@ -1,8 +1,8 @@
 #include "agent/app/Mine.hpp"
 #include "agent/app/Catalog.hpp"
 #include "agent/app/Prompt.hpp"
-#include "agent/core/Config.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Config.hpp"
+#include "agent/base/Text.hpp"
 
 #include <cassert>
 #include <utility>

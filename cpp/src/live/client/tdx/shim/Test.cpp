@@ -1,17 +1,17 @@
 // shim test — 在线用例: 对着活客户端跑适配代码与客户端行为假设, 零 sudo / 零 ptrace
-#include "live/client/tdx/driver/Schema.hpp"
+#include "live/client/tdx/req/Schema.hpp"
 #include "live/client/tdx/shim/Tool.hpp"
 
 #include "lib/base/time/Date.hpp"
 #include "live/broker/Broker.hpp"
 #include "live/broker/Trace.hpp"
-#include "live/client/tdx/driver/Cols.hpp"
-#include "live/client/tdx/driver/Heap.hpp"
-#include "live/client/tdx/driver/Tables.hpp"
-#include "live/client/tdx/driver/Ui.hpp"
-#include "live/client/tdx/driver/Until.hpp"
-#include "live/client/tdx/driver/Win.hpp"
-#include "live/pull/Flows.hpp"
+#include "live/client/tdx/link/Until.hpp"
+#include "live/client/tdx/probe/Heap.hpp"
+#include "live/client/tdx/read/Cols.hpp"
+#include "live/client/tdx/read/Tables.hpp"
+#include "live/client/tdx/ui/Ui.hpp"
+#include "live/client/tdx/ui/Win.hpp"
+#include "live/pull/Ledger.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -22,7 +22,7 @@ namespace live::tdx::tool {
 
 namespace {
 
-constexpr long kHostId = 59649, kHold = 0x271D, kCancel = 0x2716;
+constexpr long kHold = 0x271D, kCancel = 0x2716;
 
 std::string query() {
   std::string s;
@@ -34,7 +34,7 @@ std::string query() {
 std::string busy() {
   const ui::Page hold = ui::open(tables::Positions::kOpen), cancel = ui::open(tables::Pendings::kOpen);
   std::vector<win::Hwnd> hosts;
-  for (const win::Node &n : win::find("AfxWnd100", kHostId))
+  for (const win::Node &n : win::find("AfxWnd100", ui::kHostId))
     if (n.vis)
       hosts.push_back(n.hwnd);
   need(hosts.size() == 1, "交易栏页宿主可见的有 %zu 个", hosts.size());
@@ -86,7 +86,7 @@ std::string ledger() {
   std::apply([](auto... t) { ((std::ignore = ui::open(decltype(t)::kOpen)), ...); }, tables::kLedger);
   const base::Ymd from = base::add_days(base::today_ymd(), -14);
   const Ledger l = tables::ledger(from);
-  flows::match(l.flows, l.deals);
+  ledger::match(l.flows, l.deals);
   return strf("%d 起 流水 %zu 条 · 历史成交 %zu 笔, 买卖对上", from, l.flows.size(), l.deals.size());
 }
 

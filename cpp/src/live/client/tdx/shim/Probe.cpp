@@ -8,11 +8,11 @@
 #include "live/client/tdx/shim/Tool.hpp"
 
 #include "live/broker/Base.hpp"
-#include "live/client/tdx/driver/Heap.hpp"
-#include "live/client/tdx/driver/Image.hpp"
-#include "live/client/tdx/driver/Schema.hpp"
-#include "live/client/tdx/driver/Shim.hpp"
-#include "live/client/tdx/driver/Win.hpp"
+#include "live/client/tdx/link/Shim.hpp"
+#include "live/client/tdx/probe/Heap.hpp"
+#include "live/client/tdx/probe/Image.hpp"
+#include "live/client/tdx/req/Schema.hpp"
+#include "live/client/tdx/ui/Win.hpp"
 
 #include <algorithm>
 #include <cassert>

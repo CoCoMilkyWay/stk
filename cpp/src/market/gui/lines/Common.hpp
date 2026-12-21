@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace market::gui {
+namespace market::gui::detail {
 
 // 右表段 (各页由段拼成, 同一段各页同一份; 段表 kSegOps 见 lines/Sheet.cpp): 走势 (各页恒首段, 不进页表) | 近况 | 当日四列的前 arg 列 | NAV 数值列里位集 arg 的列
 // | 估值口集 arg (kValSets) 各口分位 | MARGIN 区间末数 (总市值 / 两融余额 / 占比) | 资金流 (FLOW 日轴各日 + 合计)
@@ -44,10 +44,6 @@ inline constexpr float kRangeH = 14.0f; // 区间条高 (NAV / VAL / CTA 同; �
 enum PageTool : int { kToolNone,
                       kToolIntraday,
                       kToolBandYears };
-// 页的 worker (Tab 状态; 由布局推出, 见 PageDef::work)
-enum PageWork : int { kWorkPortfolio,
-                      kWorkPrice, // 价格库 (合成 / 读分钟价)
-                      kWorkCta };
 // 区间档位 (主图左上角; lines/Plot.cpp): 区间 = 日并集轴末日往前推一档 (days 日 + months 月, 月末不足取当月末日) 之后的交易日 ~ 末日 (区间条同一份)
 enum SpanId : int { kSpanAll = -1, // 全段
                     kSpanWeek,
@@ -120,7 +116,7 @@ struct PageDef {
 //     每条成对: 可成交 (篮子 = 标签指数: 收盘封板不建仓 / 平仓顺延, 与因子回测同口径; 因子 = 成本金额段的模型冲击) / 理想 (篮子 = 价格指数:
 //     成员 / 权重取前一日收盘, 点位按前收合成, 同中证 / 万得口径; 因子 / 策略 = 无冲击); 两者之差 = 可成交拖累. 成分股两条同一条 (后复权收盘).
 //     选中的篮子 / 成分画到分钟 (全史 1 分钟价, 与 CTA 同一份库; 各日以收盘对齐日线, 年化 / 夏普照日末算).
-//     各线在区间起点归一 = 1, 年化按区间复利; 日内栏净流入柱只选一行看它, 否则看全A.等. 外盘 = 本所轴的日根 (不在日脊上的日并进其后首个轴日, 见 market/quote/core/Foreign.hpp); 账户 = 时间加权净值 (分钟频), 当日 = 持仓 × 新浪分钟收 (持仓 = 券商实时, 未连券商 = 回放末日收后持仓).
+//     各线在区间起点归一 = 1, 年化按区间复利; 日内栏净流入柱只选一行看它, 否则看全A.等. 外盘 = 本所轴的日根 (不在日脊上的日并进其后首个轴日, 见 market/quote/base/Foreign.hpp); 账户 = 时间加权净值 (分钟频), 当日 = 持仓 × 新浪分钟收 (持仓 = 券商实时, 未连券商 = 回放末日收后持仓).
 //     日内栏 0 轴净流入柱 = 分钟涨跌法 (同 FLOW, 篮子 = 成分金额之和); 历史日 = 分钟 K, 当日 = 快照合成; 柱高自成比例, 首末两根 (集合竞价) 截短.
 //     主图滚轮缩放: 右端钉在区间末日, 只挪左端.
 //   VAL: 价格 = 行业 / 概念 总市值加权 (全A 内切), 子池按池参数的权重, 成分股后复权; 画到分钟, Band 落在各日收盘点上.
@@ -294,4 +290,4 @@ void render_lines_cta(const LinesCtx &c, const ImVec2 &plots, const ImVec2 &pane
 // 右图例 (各页同一条, 按页表; 占满当前区域): 类别条 + 页件 + 表 (名 + 页的段)
 void render_lines_sheet(const LinesCtx &c);
 
-} // namespace market::gui
+} // namespace market::gui::detail

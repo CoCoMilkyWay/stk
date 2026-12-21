@@ -66,6 +66,11 @@ namespace live::rebal {
 
 using Prices = std::map<std::string, double>; // 代码 → 价
 using Bal = std::map<std::string, int64_t>;   // 代码 → 股
+// b 里代码 c 的股数 (没有 = 0)
+inline int64_t at(const Bal &b, const std::string &c) {
+  const auto i = b.find(c);
+  return i == b.end() ? 0 : i->second;
+}
 
 // 部分 (见文件头): 自有 / 融资
 struct Parts {

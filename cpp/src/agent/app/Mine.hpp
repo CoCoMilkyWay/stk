@@ -23,6 +23,10 @@
 #include <set>
 #include <string>
 
+namespace state {
+struct SharedData;
+}
+
 namespace agent::app {
 
 struct Budget {

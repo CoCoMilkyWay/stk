@@ -1,6 +1,6 @@
 #include "agent/gui/TabTools.hpp"
 #include "agent/app/Prompt.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/rig/Feed.hpp"
 #include "agent/tools/registry/Registry.hpp"
@@ -302,13 +302,13 @@ void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::To
   ImGui::TextColored(kit::theme::kAcc, "原文 (交给 agent 的)");
   if (hit && b.act_of(*hit).span.ended()) {
     const agent::Act &a = b.act_of(*hit);
-    const std::string title = "## " + call_title(a, static_cast<int>(*hit) + 1);
+    const std::string title = "## " + app::call_title(a, static_cast<int>(*hit) + 1);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", chars(a.out.text).c_str());
     copy_btn("复制##out", title + "\n\n" + a.out.text);
     wrapped_dim(title);
     if (!a.out.fold.empty())
-      wrapped(color(state::TaskStatus::Kind::Ready), "折叠后: " + fold_text(a, static_cast<int>(*hit) + 1));
+      wrapped(color(state::TaskStatus::Kind::Ready), "折叠后: " + app::fold_text(a, static_cast<int>(*hit) + 1));
     box(a.out.text, false, fill_lines(0.5f), false);
   } else {
     ImGui::TextDisabled("%s", hit ? "执行中…" : "这组参数还没跑");

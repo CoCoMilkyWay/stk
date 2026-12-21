@@ -6,10 +6,10 @@
 
 #include "alpha/app/FactorWorker.hpp"
 #include "alpha/factors/Table.hpp"
-#include "alpha/portfolio/Ledger.hpp"
-#include "alpha/portfolio/Portfolio.hpp"
+#include "alpha/portfolios/Ledger.hpp"
+#include "alpha/portfolios/Portfolio.hpp"
 #include "lib/base/container/Lru.hpp"
-#include "market/quote/core/Quote.hpp"
+#include "market/quote/base/Quote.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -54,10 +54,10 @@ struct PortfolioRequest {
   bool reload = false;
   std::string sig() const;
 };
-void make_portfolio_req(const state::SharedData &data, std::vector<portfolio::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
+void make_portfolio_req(const state::SharedData &data, std::vector<portfolios::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
 
-// ---- 账与结果 (账列与核 Ledger 见 alpha/portfolio/Ledger.hpp) ----
-struct PortfolioLedger : portfolio::Ledger {
+// ---- 账与结果 (账列与核 Ledger 见 alpha/portfolios/Ledger.hpp) ----
+struct PortfolioLedger : portfolios::Ledger {
   std::vector<base::Ymd> dates;
   factors::FactorLevelId lv = 0;
   rule::AmountId amount = rule::kAmt5w;

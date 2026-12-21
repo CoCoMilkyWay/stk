@@ -12,9 +12,9 @@
 //     Inbox  外部 agent (经 MCP, agent/app/Remote.hpp): GUI 线程内的信箱, 发出 = 存下交给它的本条 (letter), 它交来的调用 = 一条 End
 #pragma once
 
-#include "agent/core/Async.hpp"
-#include "agent/core/Config.hpp"
-#include "agent/core/Enum.hpp"
+#include "agent/base/Async.hpp"
+#include "agent/base/Config.hpp"
+#include "agent/base/Enum.hpp"
 
 #include <atomic>
 #include <chrono>

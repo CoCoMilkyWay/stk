@@ -1,6 +1,6 @@
 #include "agent/rig/Tools.hpp"
-#include "agent/core/Config.hpp"
-#include "agent/core/Text.hpp"
+#include "agent/base/Config.hpp"
+#include "agent/base/Text.hpp"
 
 #include <algorithm>
 #include <array>

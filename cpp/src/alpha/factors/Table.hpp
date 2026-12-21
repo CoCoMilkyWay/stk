@@ -70,6 +70,11 @@ inline constexpr auto kFactorLevels = [] {
 }();
 #undef FACTOR_LEVEL_ROW
 inline constexpr size_t kFactorLevelCount = kFactorLevels.size();
+// 整数下标 i 的因子层 (作用域 / 界面里的 int 下标; 越界 → assert)
+inline constexpr FactorLevelId factor_level_id(int i) {
+  assert(i >= 0 && static_cast<size_t>(i) < kFactorLevelCount);
+  return static_cast<FactorLevelId>(i);
+}
 inline constexpr const FactorLevel &factor_level(FactorLevelId lv) {
   assert(lv < kFactorLevelCount);
   return kFactorLevels[lv];

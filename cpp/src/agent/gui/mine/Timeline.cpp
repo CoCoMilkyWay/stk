@@ -154,7 +154,7 @@ void ctx_block(TaskAgentState &s, const app::Mine &m, size_t i) {
   const auto sig = std::tuple(m.timeline.size(), sp.span.t0, sp.user.size(), sp.memo.size());
   TaskAgentState::Ctx &c = s.ctx[i];
   if (c.body.empty() || c.sig != sig)
-    c = {sig, agent::llm::flat(turns_of(agent::Steps(m.timeline).first(i + 1)))};
+    c = {sig, agent::llm::flat(app::turns_of(agent::Steps(m.timeline).first(i + 1)))};
   copy_btn("复制##context", c.body);
   box(c.body, false, kBoxLines, false);
   ImGui::TreePop();
@@ -177,7 +177,7 @@ void exch(TaskAgentState &s, const app::Mine &m, size_t i) {
     return;
   }
   const agent::Step &nx = m.timeline[i + 1];
-  raw_part("back", std::string(nx.span.began() ? "交回的 prompt · " : "待交回的 prompt · ") + agent::def(msg_of(m.timeline, i + 1)).cn + (nx.memo.empty() ? "" : " · 附插话"), text_of(nx));
+  raw_part("back", std::string(nx.span.began() ? "交回的 prompt · " : "待交回的 prompt · ") + agent::def(app::msg_of(m.timeline, i + 1)).cn + (nx.memo.empty() ? "" : " · 附插话"), app::text_of(nx));
 }
 
 // 调用用了多久 (后台分段的逐段写, 如 eval_factor 的 Search / Run)
@@ -213,7 +213,7 @@ bool call_entry(TaskAgentState &s, app::Mine &m, const Frame &fr, size_t i) {
   } else if (edit) {
     h.line = "等你答 · " + what, h.tone = color(state::TaskStatus::Kind::Warn);
   } else if (a.span.running() && m.live()) {
-    h.line = doing_text(a, s.lab_live.frac) + " · " + what, h.tone = color(state::TaskStatus::Kind::Busy);
+    h.line = app::doing_text(a, s.lab_live.frac) + " · " + what, h.tone = color(state::TaskStatus::Kind::Busy);
   } else {
     h.run = m.live() ? "排队" : "未做", h.tone = color(state::TaskStatus::Kind::Muted);
   }
@@ -247,7 +247,7 @@ void wait_entry(TaskAgentState &s, const app::Mine &m, const Frame &fr, size_t i
   const Flow &f = fr.flow;
   const agent::Step &sp = m.timeline[i];
   const agent::llm::Reply &live = s.chat_live.reply;
-  const std::string sent = text_of(sp), kind = agent::def(msg_of(m.timeline, i)).cn;
+  const std::string sent = app::text_of(sp), kind = agent::def(app::msg_of(m.timeline, i)).cn;
   if (!sp.span.began()) {
     const Head h{color(state::TaskStatus::Kind::Warn), agent::def(Lane::Send).id, agent::def(Lane::Send).cn, "", "", kind + " · " + chars(sent) + (m.live() ? "" : " · 按 继续 发出"),
                  color(state::TaskStatus::Kind::Warn), ""};
@@ -354,7 +354,7 @@ void beat_entry(TaskAgentState &s, const app::Mine &m, const Frame &fr, int n, c
           wrapped(h.tone, x.line);
       },
       [&] {
-        raw_part("md", "日志里的一节", mark_log(n, x));
+        raw_part("md", "日志里的一节", app::mark_log(n, x));
         if (cur)
           raw_part("report", "停下报告", m.report);
       });

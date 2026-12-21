@@ -22,6 +22,8 @@
 
 namespace market::gui {
 
+using namespace detail;
+
 namespace {
 
 // ---- 头: [folio: 组合 / 成本] [log] Recompute / Cancel / 状态 / Clear (选择与图回默认) / 页说明 + [folio: 失效 / 失败条目原因].
@@ -45,7 +47,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::
         kit::tip("在 Alpha → Factors 页新建 / 选组合");
     } else {
       size_t n_bad = 0;
-      for (const alpha::portfolio::PortfolioItem &it : pf.items)
+      for (const alpha::portfolios::PortfolioItem &it : pf.items)
         n_bad += !it.missing.empty();
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
       ImGui::SameLine(0, 0);
@@ -112,7 +114,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::
     kit::tip("%s", pd.tip);
   if (!pd.folio())
     return action;
-  for (const alpha::portfolio::PortfolioItem &it : pf.items) {
+  for (const alpha::portfolios::PortfolioItem &it : pf.items) {
     const auto f = res.factors.find(it.e.key());
     const std::string &why = !it.missing.empty() ? it.missing : f != res.factors.end() ? f->second->error
                                                                                        : it.missing;
@@ -181,6 +183,10 @@ void LinesList::move(const std::string &a, const std::string &b) {
   base::apply_move(v, {at(a), at(b)});
   save();
 }
+
+const char *lines_page_name(int page) { return kPageDefs[page].name; }
+PageWork lines_page_work(int page) { return kPageDefs[page].work(); }
+PageWork lines_page_rest(int page) { return kPageDefs[page].rest(); }
 
 int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee,
                      app::MarketHub &mk, const data::asset::StockInfos &infos) {

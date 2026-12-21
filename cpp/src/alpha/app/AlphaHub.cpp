@@ -27,14 +27,14 @@ void sync_portfolio(const state::SharedData &data, AlphaHub &e, bool reload) {
   if (pui.list_gen != e.brief_gen || e.files_gen != e.brief_files) { // 组合小表各行的总容量 (当前组合用上面解析好的)
     e.brief_gen = pui.list_gen;
     e.brief_files = e.files_gen;
-    std::vector<portfolio::PortfolioItem> items;
+    std::vector<portfolios::PortfolioItem> items;
     for (PortfolioBrief &b : pui.list) {
       if (b.name == pui.name)
         items = pui.items;
       else
-        resolve_portfolio(data.feature, portfolio::load_portfolio(b.name), items);
+        resolve_portfolio(data.feature, portfolios::load_portfolio(b.name), items);
       b.cap = 0, b.lack = 0;
-      for (const portfolio::PortfolioItem &it : items)
+      for (const portfolios::PortfolioItem &it : items)
         if (const std::optional<float> c = it.cap())
           b.cap += *c;
         else

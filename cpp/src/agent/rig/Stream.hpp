@@ -4,7 +4,7 @@
 //   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
 #pragma once
 
-#include "agent/core/Text.hpp"
+#include "agent/base/Text.hpp"
 #include "agent/lab/Lab.hpp"
 #include "agent/rig/Tools.hpp"
 

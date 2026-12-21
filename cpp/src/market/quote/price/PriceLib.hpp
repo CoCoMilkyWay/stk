@@ -58,10 +58,10 @@
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/rule/Members.hpp"
-#include "market/quote/core/Account.hpp" // AccountIn / Equity
-#include "market/quote/core/Fold.hpp"    // BasketHandoff
-#include "market/quote/core/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore / ForeignHandoff
-#include "market/quote/core/Quote.hpp"   // Kind / PerMarket / Series / Tape / PriceView / Derived
+#include "market/quote/base/Account.hpp" // AccountIn / Equity
+#include "market/quote/base/Fold.hpp"    // BasketHandoff
+#include "market/quote/base/Foreign.hpp" // ForeignIn / ForeignClocks / ForeignStore / ForeignHandoff
+#include "market/quote/base/Quote.hpp"   // Kind / PerMarket / Series / Tape / PriceView / Derived
 
 #include <atomic>
 #include <cstdint>

@@ -147,7 +147,7 @@ void now_row(TaskAgentState &s, const app::Mine &m, const Flow &f, const agent::
         what = "处理回复";
         break;
       }
-      what = std::string(agent::def(a->call.tool).id) + " · " + agent::def(a->call.tool).cn + " · " + agent::text::head(a->call.text(), kTopicChars) + " · " + doing_text(*a, ll.frac) + " " + base::dur(a->span.len(t));
+      what = std::string(agent::def(a->call.tool).id) + " · " + agent::def(a->call.tool).cn + " · " + agent::text::head(a->call.text(), kTopicChars) + " · " + app::doing_text(*a, ll.frac) + " " + base::dur(a->span.len(t));
       if (agent::def(a->call.tool).lab())
         frac = static_cast<float>(ll.frac);
       break;

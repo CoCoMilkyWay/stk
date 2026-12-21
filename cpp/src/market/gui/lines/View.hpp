@@ -18,8 +18,8 @@
 #include "alpha/app/PortfolioService.hpp"
 #include "data/asset/Info.hpp"           // StockInfos (成分行名 / 悬停)
 #include "features/pool/Basket.hpp"      // kGroupPool / kBasketGroups
-#include "market/quote/core/Account.hpp" // Holdings / Equity (账户行)
-#include "market/quote/core/Quote.hpp"   // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
+#include "market/quote/base/Account.hpp" // Holdings / Equity (账户行)
+#include "market/quote/base/Quote.hpp"   // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
 
 #include <algorithm>
 #include <array>
@@ -244,7 +244,7 @@ struct LinesDerived {
                                                                          //   因子 = [items 序, 只含算成的] 该因子单独的缓冲多头 (条目的缓冲本 m × n); id = PortfolioEntry::key,
                                                                          //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
                                                                          //   策略 = 一行, 组合缓冲多头; en | cn = 组合名 | 缓冲多头
-                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/core/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
+                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/base/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
                                                                          //     线只取本轴的日根 (不在日脊上的日并进其后首个轴日; 墙钟上另画原始根); 色相按品种号散开
                                                                          //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
                                                                          //   自选 = 账户行 (有则钉首) + [自选序] 可自选组里同 id 的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);
@@ -467,7 +467,7 @@ struct LinesViewKey {
 };
 
 // 一级: items = 当前组合的条目 (键的 items 代), res = 组合 / 行情两类的账 (键的 gen 代), infos = 基本面档案 (键的 infos 数); d = 上一份 (按线源沿用) → 本份
-void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfolio::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
+void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfolios::PortfolioItem> &items, const alpha::app::PortfolioResult &res, const data::asset::StockInfos &infos, LinesDerived &d);
 // 行情键 ⇄ 有行情键的行的 id (互逆; 落盘的选中 / 自选同用): 篮子 = pf_ + 切片代码 + 权重后缀 (概念换快照线号会变, 切片代码不变) / 个股 = stk_ + 全局 id
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id (含盘上读回的不合写法 / 轴外下标) → 无
 std::string row_id(quote::Ref r);

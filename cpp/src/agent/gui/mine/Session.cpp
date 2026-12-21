@@ -88,7 +88,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const agent::
   ImGui::BeginDisabled(m.live() || !m.idle() || tools_busy(s));
   if (ImGui::Button("载入", btn_size())) {
     m.log.flush();
-    s.saved = saved_sessions(active_sc);
+    s.saved = app::saved_sessions(active_sc);
     ImGui::OpenPopup("##saved");
   }
   ImGui::EndDisabled();

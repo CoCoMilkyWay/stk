@@ -343,24 +343,24 @@ set(MATH_PRECISE
     live/broker/Broker.cpp
     live/broker/Trace.cpp
     live/client/registry/Registry.cpp
-    live/client/tdx/driver/Cols.cpp
-    live/client/tdx/driver/Heap.cpp
-    live/client/tdx/driver/Order.cpp
-    live/client/tdx/driver/Proc.cpp
-    live/client/tdx/driver/Repay.cpp
-    live/client/tdx/driver/Req.cpp
-    live/client/tdx/driver/Schema.cpp
-    live/client/tdx/driver/Shim.cpp
-    live/client/tdx/driver/Tables.cpp
     live/client/tdx/driver/Tdx.cpp
-    live/client/tdx/driver/Ui.cpp
-    live/client/tdx/driver/Win.cpp
+    live/client/tdx/link/Proc.cpp
+    live/client/tdx/link/Shim.cpp
+    live/client/tdx/probe/Heap.cpp
+    live/client/tdx/read/Cols.cpp
+    live/client/tdx/read/Tables.cpp
+    live/client/tdx/req/Req.cpp
+    live/client/tdx/req/Schema.cpp
     live/client/tdx/shim/Main.cpp
     live/client/tdx/shim/Probe.cpp
     live/client/tdx/shim/Rec.cpp
     live/client/tdx/shim/Test.cpp
     live/client/tdx/shim/Vt.cpp
-    live/pull/Flows.cpp
+    live/client/tdx/ui/Ui.cpp
+    live/client/tdx/ui/Win.cpp
+    live/client/tdx/write/Order.cpp
+    live/client/tdx/write/Repay.cpp
+    live/pull/Ledger.cpp
     live/pull/Nav.cpp
     live/pull/Pulled.cpp
     live/pull/Terms.cpp
@@ -369,11 +369,11 @@ set(MATH_PRECISE
     live/trade/Quote.cpp
     live/trade/Rebal.cpp
     # market: 行情 (缺口 = NaN) / CTA 模型 (NaN = 未就绪)
-    market/quote/core/Account.cpp
-    market/quote/core/Bars.cpp
-    market/quote/core/Fold.cpp
-    market/quote/core/Foreign.cpp
-    market/quote/core/Quote.cpp
+    market/quote/base/Account.cpp
+    market/quote/base/Bars.cpp
+    market/quote/base/Fold.cpp
+    market/quote/base/Foreign.cpp
+    market/quote/base/Quote.cpp
     market/quote/price/BasketRow.cpp
     market/quote/price/PriceLib.cpp
     market/quote/price/price_lib/Basket.cpp
@@ -391,9 +391,9 @@ set(MATH_PRECISE
     alpha/factors/Load.cpp
     alpha/factors/Probe.cpp
     alpha/factors/Table.cpp
-    alpha/portfolio/Ledger.cpp
-    alpha/portfolio/LiveFactor.cpp
-    alpha/portfolio/Portfolio.cpp
+    alpha/portfolios/Ledger.cpp
+    alpha/portfolios/LiveFactor.cpp
+    alpha/portfolios/Portfolio.cpp
     # agent: 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
     agent/lab/Desk.cpp
     agent/lab/Lab.cpp

@@ -1,6 +1,6 @@
 #pragma once
 
-// 篮子表 (行情价格库 market::quote::PriceLib / 回测篮子账 alpha::portfolio::BasketPass 同一张): 篮子 = 切片 × 该切片的权重 (pool::Weight), 一切片一个篮子
+// 篮子表 (行情价格库 market::quote::PriceLib / 回测篮子账 alpha::portfolios::BasketPass 同一张): 篮子 = 切片 × 该切片的权重 (pool::Weight), 一切片一个篮子
 //   三段, 段序 = 目录组序 = 下标序: 子池 (池表序, 首两池 = 全A 等权 / 加权) | 申万一级行业 (ind_l1 序) | 概念 (概念表序)
 //   子池的成员 / 权重 / 周期 = 池参数; 行业 / 概念 = 母集 (全A 等权池) 内切, 加权, 日频
 //   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (lib/rule/Members.hpp, 键 = b)

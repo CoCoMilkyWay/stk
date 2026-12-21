@@ -9,7 +9,7 @@
 #include "lib/disk/Disk.hpp"
 #include "lib/disk/Tidy.hpp"
 #include "lib/rule/Label.hpp"            // hold_parse
-#include "market/quote/core/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
+#include "market/quote/base/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
 #include "shell/gui/window/Gui.hpp"
 
 #include <algorithm>
