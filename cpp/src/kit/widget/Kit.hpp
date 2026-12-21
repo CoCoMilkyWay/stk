@@ -113,10 +113,11 @@ inline bool tone(const char *label, const ImVec4 &c, ImVec2 size = ImVec2(0, 0),
 }
 inline void outline() { ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 215), ImGui::GetFontSize() * 0.2f); }
 
-// 开关小按钮: 开 = 亮底亮字, 关 = 控件底淡字 (faint = 字更淡: 关且此刻无内容); 悬停提亮; 返回是否点了
-inline bool toggle_btn(const char *label, bool on, bool faint = false) {
-  ImGui::PushStyleColor(ImGuiCol_Text, on ? theme::kHi : faint ? theme::kDim
-                                                               : theme::kSub);
+// 开关小按钮: 开 = 亮底亮字, 关 = 控件底淡字 (faint = 字更淡: 关且此刻无内容; tint = 字色另定, 开关只差底); 悬停提亮; 返回是否点了
+inline bool toggle_btn(const char *label, bool on, bool faint = false, const ImVec4 *tint = nullptr) {
+  ImGui::PushStyleColor(ImGuiCol_Text, tint ? *tint : on  ? theme::kHi
+                                                  : faint ? theme::kDim
+                                                          : theme::kSub);
   ImGui::PushStyleColor(ImGuiCol_Button, on ? theme::kFrameOn : theme::kFrame);
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? theme::kFrameOn : theme::kFrameHi);
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme::kFrameOn);

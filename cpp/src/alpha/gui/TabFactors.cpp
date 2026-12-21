@@ -28,11 +28,12 @@ void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsS
     v.dir = service.cur.scope.dir;
   }
   v.hold_idx = std::clamp(v.hold_idx, 0, std::max(0, hl.n - 1));
+  const rule::HoldId hold = v.hold(*ctx.ft);
+  const auto shown = [&](const FactorRow &r) { return !ctx.live() || live_shown(r, hold); };
   if (!v.defaulted && !busy && v.dir == ctx.dir) {
-    const rule::HoldId hold = v.hold(*ctx.ft);
     const FactorRow *first = nullptr, *top = nullptr;
     for (const FactorRow &r : v.rows) {
-      if (!inspectable(r))
+      if (!inspectable(r) || !shown(r))
         continue;
       first = first ? first : &r;
       if (const HS *h = hold_of(r, hold); h && h->n >= 3 && (!top || h->ric.mean > hold_of(*top, hold)->ric.mean))
@@ -43,7 +44,10 @@ void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsS
     v.defaulted = true;
   }
   if (!busy) {
-    const auto gone = [&](const std::string &k) { return !v.find(k); };
+    const auto gone = [&](const std::string &k) {
+      const FactorRow *r = v.find(k);
+      return !r || !shown(*r);
+    };
     std::erase_if(v.picked, gone);
     if (!v.anchor.empty() && gone(v.anchor))
       v.anchor = v.picked.empty() ? std::string{} : v.picked.back();
@@ -77,10 +81,12 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   // 作用域 = 池 × 因子层 (所用特征的最细层; 叶写全名 档.层.列); 评估期按因子定 = 所用特征库落盘日交集; 门控 / 标签在因子池的 Bar 库 (截面 = 该库 cs_valid)
   if (ImGui::IsItemHovered()) {
     if (ctx.live())
-      kit::tip("本池各组合 (策略) 用到的权重 (名字 = <层>/<基>), 各按其层提频到 1 分钟网格逐分钟评:\n"
+      kit::tip("可提频且搜全的层里在当前 Hold 下过线的权重 (名字 = <层>/<基>), 各按其层提频到 1 分钟网格逐分钟评:\n"
+               "• 过线 = 原层统计 (择时口径取日内 rIC 最高时刻的 peak) 在当前 Hold 下 mono > %g 且 buf~ > %g%%, 不看各层共用的过滤\n"
                "• 因子行末全部叶取该行原值 (与原层同值), 其间本层 K 线 / 量额叶取末一根因子行的滑窗, 其余叶持有前值\n"
                "• 门控 / 标签 / 成本按分钟 (逐分钟建仓; 日内 rIC = 逐分钟, 择时可落到任一分钟)\n"
-               "• 可提频: min / 15min / day (行等长); 重扫按组合现建, Run 的结果只在本页 (不落盘)");
+               "• 可提频: min / 15min / day (行等长); 重扫按各层权重现选, Run 的结果只在本页 (不落盘)",
+               kLiveMono, 100.0 * kLiveBuf);
     else
       kit::tip("因子目录 %s", ctx.dir.dir().c_str());
   }
@@ -174,7 +180,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     act = app::FactorsSpec{};
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered())
-    kit::tip(ctx.live() ? "按各组合的条目重建 (不评估)" : "重新读取目录 (不评估)");
+    kit::tip(ctx.live() ? "按各层权重重选 (不评估)" : "重新读取目录 (不评估)");
 
   // 状态 (接在重扫后) = 一排定宽格 (字截到格宽补 …, 余下补空; 悬停看全文): 整排恒宽, 右侧组合框不被顶动.
   // 不常变的在前 (BROKEN 数 / 有消息的 !), 常变的在后 (阶段或在做的一步 / 哪个因子), 进度最末 (第 i / 共 n 个 + 本单位块进度 %)
@@ -326,7 +332,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     }
   }
   ImGui::EndGroup();
-  if (!ctx.live()) { // 组合两小框 (live 档的行本就来自组合)
+  if (!ctx.live()) { // 组合两小框 (live 档无因子文件, 不进组合)
     ImGui::SameLine();
     const float pad = ImGui::GetContentRegionAvail().x - alpha::gui::portfolio_box_w(0) - alpha::gui::portfolio_box_w(1) - ImGui::GetStyle().ItemSpacing.x;
     if (pad > 0.0f)
@@ -561,7 +567,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
              "• 点行选中 → 选中批量 / Inspect 的对象; Ctrl 点 = 多选, Shift 点 = 片选\n"
              "%s"
              "• cover%% 后的 … 按钮看全部持有期; Stat 列字色 = 本页截面最差红 → 最好绿",
-             ctx.live() ? "• live: 一行 = 组合里的一条权重 (*h = 组合用的持有期), 悬停名字 = 表达式卡片\n"
+             ctx.live() ? "• live: 一行 = 当前 Hold 下搜出且过线的一条权重 (*h = 提频前的原层), 悬停名字 = 表达式卡片\n"
                         : "• 双击行 = 编辑该因子基; 右键 = 编辑 / 复制为新因子 / 删除\n"
                           "• 悬停名字 = 表达式卡片; 名字紫 = 在当前组合里 (父行 = 有权重在)\n");
   if (!ctx.live()) {
@@ -572,8 +578,15 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
       kit::tip("因子编辑器 (浮动窗口; 关了即清空): 写新因子基; 编辑已有的 = 双击表格行 / 右键");
   }
 
-  // ---- 过滤 (同一行): [字段 ▾] [≥ / ≤] [值] [+] 气泡… (点气泡 = 删; 改了当帧重排, 任务落盘) ----
-  {
+  // ---- 过滤 (同一行): [字段 ▾] [≥ / ≤] [值] [+] 气泡… (点气泡 = 删; 改了当帧重排, 任务落盘); live 档 = 自带的入选条件 (只显示) ----
+  if (ctx.live()) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("| 入选 mono > %g, buf~ > %g%% (原层统计, 当前 Hold)", kLiveMono, 100.0 * kLiveBuf);
+    if (ImGui::IsItemHovered())
+      kit::tip("live 不用各层共用的过滤, 自动入选: 可提频且搜全 (层条不黄) 的层里, 当前 Hold 下搜出的权重,\n"
+               "其原层统计 (择时口径取日内 rIC 最高时刻的 peak) 在该 Hold 下 mono > %g 且 buf~ (Config 费率与成本口径段下最优本的净多头) > %g%%; 换 Hold 即换一批",
+               kLiveMono, 100.0 * kLiveBuf);
+  } else {
     FactorFilter &d = ui.filter_draft;
     bool changed = false;
     ImGui::SameLine();

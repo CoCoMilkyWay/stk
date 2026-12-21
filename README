@@ -574,12 +574,13 @@ stk/
 │   │   │   │   │                                       #      结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取); 评估探针组两口径 RunProbes ⇄ DayProbes (另出一个持有期的逐日: Run 逐日 / view 因子模式)
 │   │   │   │   │                                       #      构造即种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端; need() = 森林批的需求 (探针常驻按因子根数, 前带按本森林的回看), 调用方按需改了再交 open_job (Search 候选要等首块定参: 作业按模板的森林先开, 常驻按每趟候选数改, 候选齐了直接跑);
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
-│   │   │   │   ├── File.hpp                            # 🎯 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat (每行一批) / peak (择时口径: CS × 日内层, 各持有期只在 stat 的日内 rIC 最高的时刻调仓; 因子表 / Inspect 读它); 对不上基即强删); 盘 ⇄ 内存一一对应 Factor (基 × 各档 FactorHold), 唯一的读 load_factor ⇄ 唯一的写 save_factor; 表的行 rows_of
+│   │   │   │   ├── File.hpp                            # 🎯 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat (每行一批) / peak (择时口径: CS × 日内层, 各持有期只在 stat 的日内 rIC 最高的时刻调仓; 因子表 / Inspect 读它); 对不上基即强删); 盘 ⇄ 内存一一对应 Factor (基 × 各档 FactorHold), 唯一的读 load_factor ⇄ 唯一的写 save_factor; 表的行 rows_of;
+│   │   │   │   │                                       #    层汇总 scan_levels: 各层没搜全的基数 (有持有期没 Search 结局) ⇄ live 档底稿 = 可提频且搜全的层里过线的权重 (搜出它的持有期下原层统计 mono > 0.9 且 缓冲本最优净多头 > 10%)
 │   │   │   │   ├── LiveFactor.hpp                      # 🎯 实盘因子 (回测引擎的同一份件): 一池一份 LivePool = 所选组合的条目 (resolve_portfolio) → Roots 去重 / plant_forest 按层一张 (CPU walk 到根即评); 平面 = 尾窗 ⌈回看 / seg⌉ 日 (同前带) + 今日已收行 (只走到末收行),
 │   │   │   │   │                                       #    装载 = Load 日核 leaf_day / gate_day × PlanAt::of (尾窗 disk_day, 同回测块 ⇄ 今日 intraday::Bar, 逐拍只装新收的行); 各根末收行 → Stat rank_x_row → 池根秩 LiveRanks;
 │   │   │   │   │                                       #    池根秩 eval (含池内缺口只数) ⇄ 组合打分 score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
 │   │   │   │   ├── StatJson.hpp                        # 🎯 EvalStat 的 JSON 清单 io(Ar &, T &) (载体 disk/Json.hpp, 4 位有效); stat_ver 不符整份作废, 其余只断言
-│   │   │   │   ├── Portfolio.hpp                       # 🎯 因子组合: 盘上件 output/alpha/portfolios/<名>.json 的条目 PortfolioEntry ⇄ 对照因子文件的解析 PortfolioItem (resolve_portfolio); Market 组合 / 实盘因子 / 组合账同一份; live 档的行 (live_factors: 本池各组合的权重, 现建不落盘)
+│   │   │   │   ├── Portfolio.hpp                       # 🎯 因子组合: 盘上件 output/alpha/portfolios/<名>.json 的条目 PortfolioEntry ⇄ 对照因子文件的解析 PortfolioItem (resolve_portfolio); Market 组合 / 实盘因子 / 组合账同一份
 │   │   │   │   └── README.md                           # 🎯 live 档 (因子提频) 的设计: 问题 / 需求 / 提频规则 (算子 · 叶 · 可提频条件) / 实现位置
 │   │   │   ├── cost/                                   # 🎯 成本模型: 即时吃单成本 (一侧, 相对中间价) = 半价差 + 走簿; 输入只取日线 + 当日分钟 K (实盘可得), 逐笔盘口只作目标
 │   │   │   │   ├── Model.hpp                           # 🎯 输入与暴露按来源两半: 日 (前一交易日 L_1day: 20 日 ADV · 振幅 / 昨量比 / 流通市值 + 全市场昨日收益 market) ⇄ 行 (L_1min: 股价 / 近 30 根分钟振幅 / 今日涨跌 + 日内时刻 tod_of: 距本段开盘 · 距收盘 · 下午);
@@ -587,7 +588,7 @@ stk/
 │   │   │   │   │                                       #    h = tick/(2·px)·(1 + exp(x·θ_0)), e_s,k = exp(x·θ_form(s,k)) (1 … 500 万); 封顶 2%, 沿金额累计最大, ln Q 插值 (冲击金额段取格点); model.json 读写
 │   │   │   │   ├── Sample.hpp                          # 🎯 目标样本: 本地逐笔日按种子抽 60 天 × 300 只, 逐笔重放 (lob::book::Replay) 每 60 秒取两侧挂单逐金额吃单 (rule/Sweep.hpp); 一日一件缓存 run/alpha/cost (disk/Snap.hpp 快照件; 头带源 orders 日文件指纹, 重编即重采)
 │   │   │   │   └── Fit.hpp                             # 🎯 训练 (无超参): 样本 + 日线聚合 + 分钟 K (样本时刻 as-of, 与装载同一投影) → 观测 → PPML (Newton) → 留出最后一年评估 → 全样本拟合
-│   │   │   ├── app/                                    # 🧩 因子的服务: 跨任务状态 AlphaHub + 组合编辑态 + 薄异步骨架 FactorWorker + Factors / Inspect / Portfolio / Operators / Cost / Kline 六服务
+│   │   │   ├── app/                                    # 🧩 因子的服务: 跨任务状态 AlphaHub + 组合编辑态 + 薄异步骨架 FactorWorker + Factors / Inspect / Portfolio / Operators / Cost / Kline / Levels 七服务
 │   │   │   │   ├── AlphaHub.hpp                        # 🧩 跨任务状态 (Alpha / Market 共用): 后端选择 + 组合 (PortfolioService / 编辑状态 / 重解析)
 │   │   │   │   ├── FactorWorker.hpp                    # 🧩 FactorWorker<D, Req>: 薄异步服务骨架 (计算请求 flow() / 计算句柄 lease() + 统一中断收尾 settle)
 │   │   │   │   ├── FactorsService.hpp                  # 🧩 两核同形 (收计算句柄 Lease, 一个作业森林走一遍、Stat 各档各一份, 结局直写 Factor, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace, 都按档):
@@ -601,10 +602,11 @@ stk/
 │   │   │   │   ├── OperatorsService.hpp                # 🧩 算子表: 三后端对拍 + 计时 (stream 为 golden)
 │   │   │   │   ├── CostService.hpp                     # 🧩 成本模型: 进页载入 model.json, 训练手动触发 (alpha/cost/Fit.hpp) → 落盘 → 整件发布
 │   │   │   │   ├── KlineService.hpp                    # 🧩 Inspect K 线: 选中资产因子层 OHLC 逐日流式读 (按前收拼成后复权) + 同趟的池等权逐行指数 (K 线超额口径的分母 / 绝对口径的指数线)
+│   │   │   │   ├── LevelsService.hpp                   # 🧩 页顶层条汇总 (后台读全部层, 整件发布): scan_levels 的计数 → 没搜全的层标警示色 / live 按钮计数
 │   │   │   │   └── PortfolioState.hpp                  # 🧩 组合的编辑态 PortfolioState (组合目录 / 当前组合 = 文件 / 解析结果 / 两框的就地编辑; AlphaHub 持有, Alpha · Market · Live 同读) + 盘上增删改
 │   │   │   └── gui/                                    # 🖥️ Alpha 任务 (因子挖掘, factor/ 的 GUI)
 │   │   │       ├── PortfolioBoxes.hpp                  # 🖥️ Alpha → Factors 的组合小框 + 当前组合 (Lines 页因子 / 策略两组的来源)
-│   │   │       ├── TaskAlpha.hpp                       # 🖥️ Alpha 任务主界面: Compute (all.lob + 子池各库) / Operators / Cost / Factors / Inspect; 页顶条选 池 + 因子层 (末位 live 档 = 本池组合权重的提频评, Run 不落盘) + 评估年数 (年数与因子表过滤条件存 output/config/alpha/ui.json)
+│   │   │       ├── TaskAlpha.hpp                       # 🖥️ Alpha 任务主界面: Compute (all.lob + 子池各库) / Operators / Cost / Factors / Inspect; 页顶条选 池 + 因子层 (首位 live 档另色 = 搜全层里过线权重的提频评, 自带入选条件不用共用过滤, Run 不落盘; 没搜全的层字黄) + 评估年数 (年数与因子表过滤条件存 output/config/alpha/ui.json)
 │   │   │       ├── TabOperators.hpp                    # 🖥️ 算子表
 │   │   │       ├── TabCost.hpp                         # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 金额档拖动条 (网格各档) + 表 (三组列 自变量 | 买 | 卖 × 1% · 中位 · 均值 · 99%; 首两行 = 当前档实测 ⇄ 模型成本分布, 其下一行一维 = 金额 + 各输入;
 │   │   │       │                                       #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)

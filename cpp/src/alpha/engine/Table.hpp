@@ -43,7 +43,7 @@ enum class RowState : uint8_t { Pending,
 //   评估期 = 标签库 + 所用库 落盘日的交集的最近 N 年 (FactorScope::years; 不看 config 区间)
 //   层间的差别全在表里 (网格层 / 名; K 线列名式随网格层 kline_code); 层几何 Geo 由网格层定 (行数 = level_valid_rows, 行末分钟与 level_end_sec 对账),
 //   服务 / 装载 / UI 不按层分支
-//   live 档 (FactorLevel::live, 末行) = 提频档: 网格 L_1min, 无因子基 / 权重目录; 其行 = 各组合 (策略) 用到的权重, 各在其因子层的提频表上逐分钟评 (见下【提频】)
+//   live 档 (FactorLevel::live, 末行; 层条居首) = 提频档: 网格 L_1min, 无因子基 / 权重目录; 其行 = 可提频且搜全的层里过线的权重 (File.hpp scan_levels), 各在其因子层的提频表上逐分钟评 (见下【提频】)
 // 档 → 库 (因子池 pool 下): 各档列在 pool 的该档库 (lib_id). 叶 / 门控 / 标签 / 成本 / K 线 / 日频原料同一条
 inline features::LibId label_lib(features::PoolId pool) { return features::lib_id(pool, features::TierId::Bar); } // 标签库 = 因子池的 Bar 库
 // 因子层下标 (kFactorLevels, 细 → 粗, live 档末位; 与 PoolId / TierId 对仗)

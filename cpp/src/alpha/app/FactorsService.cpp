@@ -2,7 +2,6 @@
 #include "alpha/app/FactorsService.hpp"
 
 #include "alpha/engine/Engine.hpp"
-#include "alpha/engine/Portfolio.hpp" // live_factors
 #include "base/log/Profiler.hpp"
 #include "base/text/Format.hpp"
 #include "factor/search/Config.hpp"
@@ -663,6 +662,7 @@ engine::Rc run_jobs(const engine::FactorScope &sc, const engine::FactorFlow &fl,
 bool make_factors_req(const state::SharedData &data, std::shared_ptr<const engine::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                       FactorsRequest &req) {
   req = FactorsRequest{.spec = std::move(spec)};
+  req.spec.fee = data.cfg.fee;
   return engine::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
 }
 
@@ -672,7 +672,7 @@ int FactorsService::broken() const {
 }
 
 // 扫描 → run_jobs; fs 是 worker 的底稿 (work = 其行, 一个因子的行连续), rows 是它的发布: 每个单位做完即换上该因子的行重发.
-//   live 档 (Table.hpp【提频】): 底稿 = 各组合的权重 (live_factors, 每次现建), 各因子在其层的提频表上评 (作用域按层一份; 不可提频的照 live 档的表只出行), 不落盘
+//   live 档 (Table.hpp【提频】): 底稿 = 可提频且搜全的层里过线的权重 (File.hpp scan_levels, 每次现建), 各因子在其层的提频表上评 (作用域按层一份), 不落盘
 bool FactorsService::run(FactorsRequest &req) {
   const engine::FactorScope &sc = req.scope;
   const bool live = engine::factor_level(sc.lv).live;
@@ -683,10 +683,10 @@ bool FactorsService::run(FactorsRequest &req) {
       it = lifted.emplace(lv, engine::lift_scope(sc, lv)).first;
     return it->second;
   };
-  const auto scope_of = [&](const engine::Factor &f) -> const engine::FactorScope & { return live && engine::liftable(f.lv) ? lift(f.lv) : sc; };
+  const auto scope_of = [&](const engine::Factor &f) -> const engine::FactorScope & { return live ? lift(f.lv) : sc; };
   std::vector<engine::Factor> fs;
   if (live) {
-    fs = engine::live_factors(*sc.ft->feature, sc.pool);
+    fs = engine::scan_levels(*sc.ft->feature, sc.pool, req.spec.fee, sc.cost.amount).live;
   } else {
     engine::prune_factor_dir(sc.dir);
     for (const std::string &file : sc.dir.files())
@@ -742,7 +742,7 @@ bool FactorsService::run(FactorsRequest &req) {
     std::vector<engine::FactorLevelId> lvs;
     const auto lv_of = [&](const FileJob &j) {
       const auto it = std::ranges::find(fs, j.file, &engine::Factor::file);
-      return it == fs.end() || !engine::liftable(it->lv) ? std::optional<engine::FactorLevelId>() : std::optional(it->lv);
+      return it == fs.end() ? std::optional<engine::FactorLevelId>() : std::optional(it->lv);
     };
     for (const FileJob &j : req.spec.jobs)
       if (const std::optional<engine::FactorLevelId> lv = lv_of(j); lv && !std::ranges::contains(lvs, *lv))

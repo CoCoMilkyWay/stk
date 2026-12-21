@@ -51,7 +51,7 @@ kit::SheetKey col_key(Col c, const FactorRow &r, rule::HoldId hold, const Factor
   case kColNameCn:
     return r.name_cn;
   case kColHoldSrc:
-    return r.hold_src;
+    return ctx.live() ? r.lv : r.hold_src;
   case kColFrame:
     return r.error.empty() ? static_cast<double>(r.frame) : kit::kNoKey;
   case kColPeriod:
@@ -118,7 +118,8 @@ bool filter_pass(const std::vector<FactorFilter> &fs, const FactorRow &r, rule::
 
 // 显示序 (sync_factors / 表头点排序当帧同用): 先按过滤分两段 (过的在前 ⇄ 过滤掉的在后, 暗灰), 段内各按排序键排 (不排 = 文件序).
 // 一个文件在一段里 = 它落在该段的行 (多权重因子可两段各一份): 代表行 = 其中在自身 *h 下 score (中位窗目标, 同 Search) 最高的有效权重 (与当前 Hold 无关)
-// (无分 → 首个有效 → 首行); 有权重的文件可展开 (文件级行 hold_src −1 不可), 展开的子行紧随, 只列本段的, 按同一键排
+// (无分 → 首个有效 → 首行); 有权重的文件可展开 (文件级行 hold_src −1 不可), 展开的子行紧随, 只列本段的, 按同一键排.
+// live 档不用共用的过滤: 只列 live_shown 的行 (一文件至多一行, 平铺), 其余不出
 void build_order(FactorView &v, const TabFactorsState &ui, const FactorsUIContext &ctx) {
   const std::vector<FactorRow> &rows = v.rows;
   const rule::HoldId hold = v.hold(*ctx.ft);
@@ -128,13 +129,15 @@ void build_order(FactorView &v, const TabFactorsState &ui, const FactorsUIContex
   };
   std::vector<uint8_t> pass(rows.size());
   for (size_t i = 0; i < rows.size(); ++i)
-    pass[i] = filter_pass(ui.filters, rows[i], hold, ctx);
+    pass[i] = ctx.live() ? live_shown(rows[i], hold) : filter_pass(ui.filters, rows[i], hold, ctx);
   const auto in = [&](const FileRows &f, int i) { return static_cast<bool>(pass[static_cast<size_t>(i)]) != f.out; };
   std::vector<FileRows> files;
   for (int b = 0, e = 0; b < static_cast<int>(rows.size()); b = e) {
     for (e = b + 1; e < static_cast<int>(rows.size()) && rows[static_cast<size_t>(e)].file == rows[static_cast<size_t>(b)].file; ++e)
       ;
     for (const bool out : {false, true}) {
+      if (out && ctx.live())
+        continue;
       FileRows f{b, e, -1, out};
       int first = -1, first_ok = -1;
       double best = 0.0;
@@ -163,7 +166,7 @@ void build_order(FactorView &v, const TabFactorsState &ui, const FactorsUIContex
   v.order.clear();
   for (const FileRows &f : files) {
     const FactorRow &head = rows[static_cast<size_t>(f.b)];
-    const bool expandable = head.hold_src >= 0;
+    const bool expandable = head.hold_src >= 0 && !ctx.live();
     v.order.push_back({f.rep, expandable ? RowKind::Parent : RowKind::Flat, f.out});
     if (!expandable || !contains(ui.expanded, head.file))
       continue;
@@ -585,6 +588,8 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   case kColHoldSrc:
     if (r.hold_src < 0)
       return ImGui::TextDisabled("%s", base::kNa);
+    if (ctx.live()) // 提频前的原层 (行恒 = 当前 Hold 下搜出的权重)
+      return ImGui::TextUnformatted(factor_level(r.lv).name);
     return ImGui::TextColored(kit::status_color(r.hold_src == hold ? state::TaskStatus::Kind::Ready : state::TaskStatus::Kind::Error), "%s", hold_name(static_cast<rule::HoldId>(r.hold_src)).c_str());
   case kColFrame:
     return ok ? ImGui::TextUnformatted(factor::stat::frame_name(r.frame)) : ImGui::TextDisabled("%s", base::kNa);

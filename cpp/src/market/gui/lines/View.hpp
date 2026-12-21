@@ -51,6 +51,7 @@ struct Line {
   std::vector<double> e;      // [l − f + 2]: 下标 k − f
   std::vector<rule::Daily> d; // 同上
   double turn = kNaN;         // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
+  std::vector<uint32_t> lod;  // 带日内形: 各日的 首 / 低 / 高 / 末 点下标 (升序, 含起点; 主图一像素列 ≥ 一日时只抽它们); 空 = 不带 (一日至多一点)
   double end(int k) const {
     if (e.empty() || k < f)
       return kNaN;

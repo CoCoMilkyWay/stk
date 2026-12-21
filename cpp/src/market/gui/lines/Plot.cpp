@@ -242,7 +242,8 @@ struct PlotFrame {
 } // namespace
 
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
-//      x 段 = 切片全段 (视野恒含整段; 抽好的点即 y 轴贴合所收的点). 抽好的点按 label 留到下帧, 键 (视图, 切片, 图宽, 此刻) 同 → 复用;
+//      x 段 = 切片全段 (视野恒含整段; 抽好的点即 y 轴贴合所收的点); 一列 ≥ 一日 → 只扫各日 首 / 低 / 高 / 末 (Line::lod; 各列极值不变, 区间变时不再扫全部分钟点).
+//      抽好的点按 label 留到下帧, 键 (视图, 切片, 图宽, 此刻) 同 → 复用; 隐着的线不抽;
 //      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀); 线 = Line24 的两个来处 (同日内栏): 外盘行 raw24 (切片起点起, 同切片口径: 价 / base) 再抽稀 ⇄
 //      其余 抽稀后 hold24 (只在源里相邻处补持平); 该标的不交易的段 (gray24) 只淡灰画, 彩线让开 (live24); 区间含末日 = 各线末点持平到此刻 (PlotFrame::now) ----
 struct ThinKey {
@@ -316,7 +317,18 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
       market::quote::live24(x, y, g, t.cx, t.cy);
       return;
     }
-    thin(s.size(), [&](size_t k) { return s.x(k); }, [&](size_t k) { return s.y(k); }, x0, x1, pw, pf.ck, x, y, src);
+    std::vector<size_t> at;                                                                                           // 扫的点 (切片下标); 空 = 全扫
+    if (const std::vector<uint32_t> &lod = s.c.c->lod; !lod.empty() && x1 - x0 >= static_cast<double>(kSlots) * pw) { // 一列 ≥ 一日: 只扫起点 + 各日 首 / 低 / 高 / 末 (Line::lod) + 尾
+      at.push_back(0);
+      for (auto it = std::ranges::upper_bound(lod, static_cast<uint32_t>(s.j0)); it != lod.end() && *it < s.j1; ++it)
+        at.push_back(*it - s.j0);
+      for (size_t j = std::max(s.c.c->x.size(), s.j0 + 1); j < s.j1; ++j)
+        at.push_back(j - s.j0);
+    }
+    const auto pk = [&](size_t k) { return at.empty() ? k : at[k]; };
+    thin(at.empty() ? s.size() : at.size(), [&](size_t k) { return s.x(pk(k)); }, [&](size_t k) { return s.y(pk(k)); }, x0, x1, pw, pf.ck, x, y, src);
+    for (size_t &k : src)
+      k = pk(k);
     if (!pf.ck) {
       t.cx = std::move(x), t.cy = std::move(y);
       return;
@@ -519,9 +531,15 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
   for (const NavRow &x : rows)
     for (int l = 0; l < kPairLines; ++l) {
       const char *lb = x.lb[l].c_str();
+      const bool shown = nav_shown(ui, x, l);
       if (ui.reveal.erase(line_id(*x.row, l)))
         ImPlot::HideNextItem(l == kTrade, ImPlotCond_Always);
-      const Path24 *th = plot_slice(pf, lb, *x.s[l], x.col[l], row_width(*x.row), 0, x.row->ref);
+      static const Path24 kNone; // 隐着的线不抽稀, 只登记 item (图例开关)
+      const Path24 *th = &kNone;
+      if (shown)
+        th = plot_slice(pf, lb, *x.s[l], x.col[l], row_width(*x.row), 0, x.row->ref);
+      else
+        plot_path24(lb, kNone, x.col[l], row_width(*x.row));
       if (pf.item(lb)) {
         const ImU32 col = ImGui::ColorConvertFloat4ToU32(x.col[l]);
         std::string tag = x.row->tag + pair_tag(*x.row, l);
@@ -545,7 +563,7 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
     if (on[j].row->id == hot) {
       char id[24];
       std::snprintf(id, sizeof(id), "##pf_hot%zu", j);
-      plot_slice(pf, id, *on[j].s, kit::kHotCol, row_width(*on[j].row), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit, on[j].row->ref);
+      plot_path24(id, *on[j].path, kit::kHotCol, row_width(*on[j].row), ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit); // 同一份抽稀点
       if (const size_t i = cross ? slice_asof(*on[j].s, cx) : on[j].s->size(); i < on[j].s->size())
         hot_pts.push_back(slice_pt(*on[j].s, i));
     }

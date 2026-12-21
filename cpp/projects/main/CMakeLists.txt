@@ -431,6 +431,7 @@ set(MATH_PRECISE
     alpha/app/FactorsService.cpp
     alpha/app/InspectService.cpp
     alpha/app/KlineService.cpp
+    alpha/app/LevelsService.cpp
     alpha/app/OperatorsService.cpp
     alpha/app/PortfolioService.cpp
     alpha/app/PortfolioState.cpp

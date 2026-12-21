@@ -443,9 +443,29 @@ void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, Line &
   }
   c.x = std::move(x), c.y = std::move(y);
 }
+// 线 c 各日的 首 / 低 / 高 / 末 点下标 (见 Line::lod)
+std::vector<uint32_t> day_lod(const Line &c) {
+  std::vector<uint32_t> o;
+  for (size_t j = 0, e = 0; j < c.x.size(); j = e) {
+    const int k = c.day(j);
+    size_t lo = j, hi = j;
+    for (e = j + 1; e < c.x.size() && c.day(e) == k; ++e) {
+      if (c.y[e] < c.y[lo])
+        lo = e;
+      if (c.y[e] > c.y[hi])
+        hi = e;
+    }
+    std::array<size_t, 4> q{j, lo, hi, e - 1};
+    std::ranges::sort(q);
+    for (size_t i = 0; i < q.size(); ++i)
+      if (i == 0 || q[i] != q[i - 1])
+        o.push_back(static_cast<uint32_t>(q[i]));
+  }
+  return o;
+}
 
 // 线源 s 的历史段 → 日并集轴 axis 上的线: 价格 = 点位直投; 腿集 = mix 合成 (费率 fee, 带年换手), 有价格则接在其后再投;
-// 带日内形 → 各日换成分钟 (intraday); 无源 / 日轴空 → 空线
+// 带日内形 → 各日换成分钟 (intraday) + 日抽样 (day_lod); 无源 / 日轴空 → 空线
 Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &fee) {
   if (axis.empty() || (!s.price && s.legs.empty()))
     return {};
@@ -459,8 +479,10 @@ Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule
     c = project(axis, m.lv);
     c.turn = m.turn;
   }
-  if (s.minutes)
+  if (s.minutes) {
     intraday(axis, *s.minutes, c);
+    c.lod = day_lod(c);
+  }
   return c;
 }
 // 线 c 接当日 y 于日轴第 k 日 (y 接得上日脊 ⇒ c 止于 k 之前; 外盘挂本轴, 末日并进 k 则无尾) 的尾: 锚 = 末点, 点位 = 锚 × 收 / 前收; minutes = 各有根 / 估值槽一点 (同日内形),

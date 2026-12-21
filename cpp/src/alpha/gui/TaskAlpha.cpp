@@ -8,7 +8,8 @@
 //     进页即载入盘上模型; 与池 / 层无关.
 //   Factors: 因子基 output/alpha/factors/<层>/ × 本池权重 output/alpha/weights/<池>/<层>/ 的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
 //     字段表按层建一次全页共享). 进页只扫描解析; Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
-//     live 档 (层条末位): 本池各组合 (策略) 用到的权重, 各按其层提频到 1 分钟网格逐分钟评 (Table.hpp【提频】); 进页 / 重扫现建, Run 只在内存 (不落盘)
+//     live 档 (层条首位, 另色): 可提频且搜全的层里在当前 Hold 下过线的权重 (File.hpp scan_levels), 各按其层提频到 1 分钟网格逐分钟评 (Table.hpp【提频】);
+//     进页 / 重扫现建, Run 只在内存 (不落盘). 层条的汇总 (没搜全的层标警示色 / live 计数) 由 app::LevelsService 后台读全部层
 //     1. 区右侧两小框编辑因子组合 (output/alpha/portfolios/<name>.json), Market → NAV 画它的曲线.
 //   Inspect: Factors 页点行高光的单因子展示 (分层累计 / 期限结构 / IC 分布 / 资产 K 线). 行信息来自 app::FactorsService; 一级 Row 由自己的
 //     app::InspectService 对该因子单独读库算出 (高光因子变了自动起算, Recompute = 弃缓存重读); 选中资产的分钟 K 线由 KlineService 逐日流式读.
@@ -20,8 +21,8 @@
 #include "alpha/app/FactorsService.hpp"
 #include "alpha/app/InspectService.hpp"
 #include "alpha/app/KlineService.hpp"
+#include "alpha/app/LevelsService.hpp"
 #include "alpha/app/OperatorsService.hpp"
-#include "alpha/engine/Portfolio.hpp" // live_entries (live 档计数)
 #include "alpha/gui/TabCost.hpp"
 #include "alpha/gui/TabFactors.hpp"
 #include "alpha/gui/TabInspect.hpp"
@@ -93,11 +94,13 @@ struct TaskAlphaState {
   // 页顶层按钮后的因子基数 (各因子层, 全局共享): 池变 / 因子文件代变 (AlphaHub::files_gen) 时重数
   std::string counted_key;                                   // 所选池; 空 = 没数过. 变 (进页 / 换池) → 按该池权重数重定默认层
   uint64_t counted_gen = ~0ull;                              // 数时的 files_gen
-  engine::PerFactorLevel<size_t> level_files, level_weights; // 各层的因子基数 / 所选池的权重文件数
-  std::vector<size_t> pool_files;                            // [PoolId] 页顶池下拉里各池权重文件数 (该池各因子层之和): 首次进页 / 每次打开下拉重数
-  std::vector<uint8_t> pool_bar;                             // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
-  bool pool_defaulted = false;                               // 首次进页已把所选池定成因子最多的池
-  std::optional<AlphaUi> ui_saved;                           // ui.json 盘上那份 (disk::save_json)
+  engine::PerFactorLevel<size_t> level_files, level_weights; // 各层的因子基数 / 所选池的权重文件数 (live 档不数, 取 levels_service)
+  std::unique_ptr<app::LevelsService> levels_service;        // 层条汇总 (没搜全的层 / live 计数): 首次进 Factors / Inspect 页建
+  base::Sent<app::LevelsRequest> levels_sent;
+  std::vector<size_t> pool_files;  // [PoolId] 页顶池下拉里各池权重文件数 (该池各因子层之和): 首次进页 / 每次打开下拉重数
+  std::vector<uint8_t> pool_bar;   // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
+  bool pool_defaulted = false;     // 首次进页已把所选池定成因子最多的池
+  std::optional<AlphaUi> ui_saved; // ui.json 盘上那份 (disk::save_json)
   std::unique_ptr<app::FactorsService> factors_service;
   base::Phase prev_factors_phase = base::Phase::Idle; // update 每帧: 进 Done → AlphaHub::files_gen +1
   alpha::gui::FactorView factors_view;                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
@@ -323,23 +326,21 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
         }
         ImGui::SameLine(0, kit::em(1.0f));
         ImGui::TextDisabled("层");
+        std::shared_ptr<const app::Levels> lvs; // 层条汇总 (所选池的; 别的池的 / 未出 = 空: 不标色, live 计数 …)
         {
           const std::string key = features::store::pool_def(state->want_pool).name;
+          if (!state->levels_service)
+            state->levels_service = std::make_unique<app::LevelsService>();
+          state->levels_sent.send(*state->levels_service, {.feature = &data.feature, .pool = key, .fee = data.cfg.fee, .amount = data.cfg.cost.amount, .files = state->engine->files_gen});
+          if (lvs = base::latest(*state->levels_service); lvs && lvs->req.pool != key)
+            lvs.reset();
           const bool repool = key != state->counted_key;
           if (repool || state->counted_gen != state->engine->files_gen) {
             state->counted_key = key;
             state->counted_gen = state->engine->files_gen;
             for (const engine::FactorLevel &l : engine::kFactorLevels) {
-              if (l.live) { // live 档: 各组合的权重 / 其所在的基
-                const std::vector<engine::PortfolioEntry> es = engine::live_entries(key);
-                std::vector<std::pair<engine::FactorLevelId, std::string>> fs;
-                for (const engine::PortfolioEntry &e : es)
-                  if (!std::ranges::contains(fs, std::pair(e.lv, e.file)))
-                    fs.emplace_back(e.lv, e.file);
-                state->level_files[l.id] = fs.size();
-                state->level_weights[l.id] = es.size();
+              if (l.live)
                 continue;
-              }
               const engine::FactorDir d = engine::factor_dir_of(key, l.id);
               state->level_files[l.id] = d.files().size();
               state->level_weights[l.id] = disk::list(d.weight, d.key).size();
@@ -358,15 +359,23 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
               pick(state->level_files);
           }
         }
-        bool first_lv = true; // 层 = 档位按钮条 (单选; 项带 权重数 / 因子基数)
-        for (const engine::FactorLevel &l : engine::kFactorLevels) {
+        // 层 = 档位按钮条 (单选; 项带 权重数 / 因子基数): live 档 (逐分钟, 最高频) 居首另色, 其后各层细 → 粗; 没搜全的层字标警示色
+        const auto lv_btn = [&](const engine::FactorLevel &l, float gap) {
           char label[64];
-          std::snprintf(label, sizeof(label), "%s (%zu/%zu)###flvl%d", l.name, state->level_weights[l.id], state->level_files[l.id], l.id);
-          ImGui::SameLine(0, first_lv ? -1.0f : 2.0f);
-          first_lv = false;
-          if (kit::toggle_btn(label, l.id == state->want_lv))
+          if (l.live && !lvs)
+            std::snprintf(label, sizeof(label), "%s (…)###flvl%d", l.name, l.id);
+          else
+            std::snprintf(label, sizeof(label), "%s (%zu/%zu)###flvl%d", l.name, l.live ? lvs->live_weights : state->level_weights[l.id], l.live ? lvs->live_files : state->level_files[l.id], l.id);
+          ImGui::SameLine(0, gap);
+          const ImVec4 *tint = l.live ? &kit::theme::kAcc : lvs && lvs->unsearched[l.id] > 0 ? &kit::theme::kWarn
+                                                                                             : nullptr;
+          if (kit::toggle_btn(label, l.id == state->want_lv, false, tint))
             state->want_lv = l.id;
-        }
+        };
+        lv_btn(engine::factor_level(engine::kLiveLevel), -1.0f);
+        for (const engine::FactorLevel &l : engine::kFactorLevels)
+          if (!l.live)
+            lv_btn(l, &l == &engine::kFactorLevels.front() ? kit::em(0.5f) : 2.0f);
         ImGui::SameLine(0, kit::em(1.0f));
         ImGui::TextDisabled("评估期");
         ImGui::SameLine();
@@ -402,13 +411,16 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
           kit::tip("池 + 因子层 (括号里是 本池权重数 / 因子基数; 因子基各池共享, 权重按池) + 评估期\n"
                    "• 窗长 d 等参数按本层行数计\n"
-                   "• live = 本池各组合 (策略) 用到的权重 (括号里是 权重数 / 基数), 各按其层提频到 1 分钟网格逐分钟评:\n"
+                   "• 层名黄 = 本池该层有因子没搜全 (有持有期没 Search 结局, 评估期不论; BROKEN / 缺库的同算)\n"
+                   "• live (居首) = 可提频 (min / 15min / day) 且搜全的层里, 在搜出它的持有期下原层统计过线 (mono > %g, buf~ > %g%%) 的权重\n"
+                   "  (括号里是 各持有期合计的权重数 / 基数; live 页只列当前 Hold 的), 各按其层提频到 1 分钟网格逐分钟评:\n"
                    "  因子行末与原层同值, 其间本层 K 线 / 量额叶取末一根因子行的滑窗; 现建现算, 不落盘\n"
                    "• 评估期 = 所用特征库落盘日交集的最近 N 年 (Run / Search / Inspect 同一段; Market 组合恒用全期),\n"
                    "  其前另装 10%% 预热日只给回看, 不计统计;\n"
                    "  表里按别的年数算的统计照常可用, 只在 period 列标红, 重跑才换成本段的;\n"
                    "  Inspect 整期一次装进内存, 装不下时年数封顶于装得下的最多年数 (本次运行内, 按池 + 层)\n"
-                   "• 有计算在跑时, 先取消, 停下后切过去");
+                   "• 有计算在跑时, 先取消, 停下后切过去",
+                   engine::kLiveMono, 100.0 * engine::kLiveBuf);
       }
       {
         const bool busy = (state->factors_service && state->factors_service->busy()) || (state->inspect_service && state->inspect_service->busy());
@@ -469,9 +481,8 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       // 自动起算两页都看: Factors 页点行高光即起算, 不等切到 Inspect (左栏 Inspect 状态同步走)
       if (!ask)
         ask = alpha::gui::auto_inspect(is, view, state->inspect_state, ctx);
-      // live 档的行在其层的提频表上评 (Table.hpp【提频】; 可评的行恒在可提频的层)
-      if (app::InspectRequest req; ask && (!ctx.live() || engine::liftable(ask->row.lv)) &&
-                                   app::make_inspect_req(data, ctx.live() ? engine::lift_of(data.feature, ask->row.lv) : ft, state->pool, state->years, *ask, state->engine->gpu(), req))
+      // live 档的行在其层的提频表上评 (Table.hpp【提频】; 行恒在可提频的层)
+      if (app::InspectRequest req; ask && app::make_inspect_req(data, ctx.live() ? engine::lift_of(data.feature, ask->row.lv) : ft, state->pool, state->years, *ask, state->engine->gpu(), req))
         is.request(req);
       break;
     }
@@ -495,6 +506,8 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     state->inspect_service.reset();                 // 析构 stop() join worker
     state->inspect_state = alpha::gui::TabInspectState{};
     state->counted_key.clear();
+    state->levels_service.reset(); // 析构 stop() join worker
+    state->levels_sent = {};
     state->engine->reset();
   };
 

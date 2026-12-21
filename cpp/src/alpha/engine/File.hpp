@@ -146,4 +146,16 @@ void set_factor_type(const FactorDir &dir, std::string_view file, factor::stat::
 // 目录维护 (扫目录前调): 本池没有对应基的权重 / Search 日志全部删掉
 void prune_factor_dir(const FactorDir &dir);
 
+// ---- 层汇总 (Alpha 页顶层条) ⇄ live 档 (Table.hpp【提频】); 每次现读, 不落盘 ----
+// 搜全 = 本池该层每个因子基都在本层全部标签档上有 Search 结局 (搜过无权重也算, 评估期不论; BROKEN / 缺库搜不了 = 没搜全): 没搜全的层在层条标警示色
+// live 档的行 = 可提频且搜全的层里过线的权重 (与各层共用的过滤条件无关): 在其搜出的持有期 h (须在网格层标签里) 下, 原层统计 (择时口径取 peak, 同因子表)
+//   mono > kLiveMono 且 调仓缓冲本最优净多头 (Config 费率 × 成本口径段, 同因子表 buf~) > kLiveBuf; live 页只出 h = 当前 Hold 的行
+inline constexpr double kLiveMono = 0.9, kLiveBuf = 0.10;
+struct LevelScan {
+  PerFactorLevel<size_t> unsearched; // [层] 没搜全的因子基数 (live 档恒 0)
+  std::vector<Factor> live;          // live 档底稿: 过线权重按 (层, 基) 归成 Factor (lv = 层, file = <层名>/<基>, 基的文件级字段照抄), 一条一档 (mark / expr 照抄);
+                                     //   模板 / 权重在提频表上解析不成 (lift_parse) → error
+};
+LevelScan scan_levels(const features::Feature &feature, const std::string &pool, const rule::Fee &fee, rule::AmountId amount);
+
 } // namespace alpha::engine
