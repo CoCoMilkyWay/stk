@@ -127,6 +127,7 @@ inline constexpr float kRelEps = 1e-6f;               // 相消退化阈值 (den
 inline constexpr float kLogCap = 13.815510557964274f; // −ln kRelEps: LogRatio 的饱和上界 (比值夹到 [ε, 1/ε])
 inline constexpr int kNoGroup = -2;                   // 组 id: 有效但为负 (未知行业) = 无组, 以全池为组 (三后端同义)
 inline constexpr int kMaxGroup = 1024;                // 分组列 id 上限 (三后端同一上限; GPU 用作片上槽数)
+inline constexpr int kTileA = 128;                    // CPU 资产列块宽: TS 有状态算子的状态容量 / evaluator 的 TS 任务宽上限 / 融合块宽 (⇄ GPU 块宽 kCB, Gpu.cuh)
 
 // ---- 层几何 (见文件头【层几何 Geo】; 定义在 rule/Geo.hpp) ----
 using rule::Geo;

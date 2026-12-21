@@ -37,13 +37,7 @@
 
 #include "factor/Contract.hpp"
 
-namespace factor::cpu {
-inline constexpr int kTileA = 128; // TS 有状态算子的资产列块宽 (状态容量; evaluator 的 TS 任务宽以它为上限)
-} // namespace factor::cpu
-
 namespace factor::ts::cpu {
-
-using factor::cpu::kTileA;
 
 // ----------------------------------------------------------------------------
 // detail: 列块 / 输出 / 幂和→中心矩 / 滑窗全并列判据 / 滑窗极值 (van Herk)
