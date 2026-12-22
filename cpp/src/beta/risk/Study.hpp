@@ -14,10 +14,10 @@
 //   首个可卖日 = b 之后首个 有成交 ∧ 最高 > 跌停 的交易日是第几日; 价一律取 f16 落盘值 (跌停上方一档可能与跌停同值, 判可卖偏严)
 //   CAR = 理想路径: 自行 b 收盘起的后复权收盘累计超额收益 (不看可成交; 基准同上), 窗 [−kPre, kMaxDays] 日
 //   分类 (各条件, 按毛的中位曲线 (smooth 平滑) 的谷底): 强度 = 谷底 ≤ kStrongDrop 强 / ≤ kMidDrop 中 / 否则弱; 周期 = 谷底所在日 ≥ kTenorLong 长 / ≥ kTenorMid 中 / 否则短;
-//     低开 = 次日开盘的超额中位 (毛 T+1开) ≤ kDeepGap 深 / ≤ kMidGap 中 / 否则浅; 严重 = 次日可卖率 (基准行次日 有成交 ∧ 最高 > 跌停) < kSevereSell
+//     危险 = 次日可卖率 (基准行次日 有成交 ∧ 最高 > 跌停) < kSevereSell
 //   卖出方案 (强度 ≥ 中): T+d开 / T+d收 (d ≤ kPlanDays) = 名义在第 d 日开盘 / 收盘卖 × 卖不出的顺延法 (首个可交易 / 首个可交易收盘); 各方案的 净超额中位 取最高 = 最优,
-//     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列)
-//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用; 统计按条件并行; 检验 (样本 / 自助区间 / 前后两半) 与重叠 (共窗 / 独占) 见 CondStat
+//     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列); 最优方案名义点的毛 (理想) ⇄ 预期卖出 = 照最优方案执行的实际卖出时点的中位 + 到它累计已卖出的占比
+//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用; 统计按条件并行; 重叠 (共窗 / 独占) 见 CondStat
 #pragma once
 
 #include "beta/risk/Event.hpp"
@@ -139,6 +139,14 @@ inline constexpr int kPlans = 4 * kPlanDays;
 constexpr int plan_day(int p) { return p / 4 + 1; }
 constexpr bool plan_open(int p) { return p / 2 % 2 == 0; }
 constexpr Line plan_line(int p) { return p % 2 ? kClose : kFirst; }
+// 名义点 (第 d 日 开盘 / 收盘, d ≤ kPlanDays) 的下标: 方案 p 的名义点 = ideal_of(p) (与顺延法无关)
+inline constexpr int kIdeal = 2 * kPlanDays;
+constexpr int ideal_of(int p) { return 2 * (plan_day(p) - 1) + (plan_open(p) ? 0 : 1); }
+// 实际卖出时点 (时间序): 基准行起第 k 日 开盘 ⇄ 收盘 (盘中打开跌停按跌停价卖的记作当日收); −1 = 不可算
+constexpr int8_t exit_slot(int k, bool close) { return static_cast<int8_t>(2 * k + (close ? 1 : 0)); }
+constexpr int exit_day(int8_t s) { return s / 2; }
+constexpr bool exit_close(int8_t s) { return s % 2; }
+static_assert(exit_slot(rule::kChainDays + kPlanDays + rule::kDeferDays, true) < INT8_MAX, "exit_slot 是 8 位");
 
 // 分类
 enum Strength : int8_t { kWeak,
@@ -147,13 +155,9 @@ enum Strength : int8_t { kWeak,
 enum Tenor : int8_t { kShort,
                       kMidTenor,
                       kLong };
-enum Gap : int8_t { kGapShallow,
-                    kGapMid,
-                    kGapDeep };
 inline constexpr float kStrongDrop = -0.10f, kMidDrop = -0.05f; // 强度: 毛的中位曲线谷底
 inline constexpr int kTenorMid = 10, kTenorLong = 50;           // 周期: 谷底所在日
-inline constexpr float kDeepGap = -0.05f, kMidGap = -0.02f;     // 低开: 次日开盘的超额中位 (= 毛 T+1开)
-inline constexpr float kSevereSell = 0.8f;                      // 严重: 次日可卖率低于它
+inline constexpr float kSevereSell = 0.6f;                      // 危险: 次日可卖率低于它
 // 期限曲线的平滑 (逐日中位在长期限上事件少而抖; 分类与显示同一份): 期 h 取 [h − k, h + k] 内有限值的中位, k = ⌊日数 / 10⌋ (T+10 之前与 T+1开 不动)
 void smooth(const float *y, float *out);
 
@@ -162,18 +166,8 @@ enum Band : int { kBandMed,
                   kBandHi, // 75%
                   kBands };
 
-// 检验 (读数 = 谷底期限上毛超额的中位; 条件一多, 单看中位挑强利空必有假的): 事件 < kMinEvents = 样本少 (不给卖出方案);
-//   区间 = 按事件日成簇 (同日事件同涨同跌, 年报季扎堆) 自助重抽 kBoot 次的中位 5% / 95% 分位, 上沿 ≥ 0 = 不显著;
-//   前后两半 (按事件日对半) 的中位有一半 ≥ 0 = 不稳; 都过 = 可信
-//   重叠: 计入事件的窗与别的条件共用 = 共窗 (多为同一篇命中几个条件); 独占 = 不与任何别的条件共窗 → 独占事件的读数 = 剥掉同篇别的条件后本条件自己的份
-inline constexpr uint32_t kMinEvents = 30;
-inline constexpr int kBoot = 500;
-inline constexpr size_t kOverlapTop = 8;  // 共窗最多的别的条件列几个
-enum Verdict : int8_t { kVerdictNa = -1,  // 无谷底
-                        kVerdictFew,      // 样本少
-                        kVerdictNoise,    // 不显著
-                        kVerdictUnstable, // 不稳
-                        kVerdictOk };     // 可信
+// 重叠: 计入事件的窗与别的条件共用 = 共窗 (多为同一篇命中几个条件); 独占 = 不与任何别的条件共窗 → 独占事件的读数 (谷底期限的毛超额中位) = 剥掉同篇别的条件后本条件自己的份
+inline constexpr size_t kOverlapTop = 8; // 共窗最多的别的条件列几个
 
 struct CondStat {
   uint32_t events = 0;  // 计入的事件
@@ -190,16 +184,16 @@ struct CondStat {
   int trough = -1;   // 谷底所在期限下标 (−1 = 无)
   Strength strength = kWeak;
   Tenor tenor = kShort;
-  float open1 = kNaN; // 次日开盘的超额中位 (= 毛 T+1开)
-  Gap gap = kGapShallow;
-  float sell1 = kNaN; // 次日可卖率
-  bool severe = false;
-  float plan[kPlans]; // 各方案的净超额中位 (减卖出税佣)
-  int best = -1;      // 最优方案 (强度 < 中 / 样本少 / 无 = −1); plan_line(best) = 该条件的卖法
-  // 检验 + 重叠 (读数一律在谷底期限)
-  Verdict verdict = kVerdictNa;
-  float ci[2] = {kNaN, kNaN};                       // 中位的自助区间 5% / 95%
-  float half[2] = {kNaN, kNaN};                     // 前半 / 后半事件的中位
+  float open1 = kNaN;  // 次日开盘的超额中位 (= 毛 T+1开)
+  float sell1 = kNaN;  // 次日可卖率
+  bool severe = false; // 危险
+  float plan[kPlans];  // 各方案的净超额中位 (减卖出税佣)
+  int best = -1;       // 最优方案 (强度 < 中 / 无 = −1); plan_line(best) = 该条件的卖法
+  float ideal = kNaN;  // 最优方案名义点的毛超额中位 (理想: 名义点即卖得掉)
+  // 预期卖出 = 照最优方案执行 (名义点卖不出按其卖法顺延) 实际卖出时点的中位 (exit_slot; −1 = 无) ⇄ 到该时点累计已卖出的占比
+  int8_t expect = -1;
+  float expect_rate = kNaN;
+  // 重叠
   uint32_t solo = 0;                                // 独占的事件
   float solo_med = kNaN;                            // 独占事件的中位
   std::vector<std::pair<CondId, uint32_t>> overlap; // 共窗最多的别的条件 → 共窗事件数 (降序, 至多 kOverlapTop)
@@ -210,6 +204,8 @@ struct Path {
   float y[kLines][kH]; // 超额收益 (不可算 = NaN)
   Fill fill[kH];       // 名义价点的成交
   float plan[kPlans];  // 各方案的净超额 (不可算 = NaN)
+  int8_t exit[kPlans]; // 各方案的实际卖出时点 (exit_slot; 不可算 = −1)
+  float ideal[kIdeal]; // 各名义点的毛超额 (理想, 不看可成交; 不可算 = NaN)
   float pre[kPre + 1]; // 理想 CAR 的第 −kPre … 0 日 (其后第 k 日 = 毛 T+k, 同一式)
   int8_t sell = -1;    // 首个可卖日 (0 = 窗内都不可卖, −1 = 窗被库末截断)
   // 理想 CAR 第 k 日 (k ∈ [−kPre, kMaxDays])

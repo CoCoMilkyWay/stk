@@ -242,6 +242,7 @@ set(MATH_FAST
     lib/base/log/Tick.cpp
     lib/base/net/NetRx.cpp
     lib/base/os/SysMon.cpp
+    lib/base/text/Keys.cpp
     lib/base/text/Pinyin.cpp
     # math
     # rule

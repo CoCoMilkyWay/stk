@@ -2,7 +2,6 @@
 
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
 #include "features/store/Reader.hpp"
-#include "lib/base/hash/Hash.hpp" // 自助重抽的伪随机
 #include "lib/base/thread/Exec.hpp"
 #include "lib/factor/stat/Contract.hpp" // kEoSell
 #include "lib/math/stat/Stat.hpp"       // quantile_sorted
@@ -302,49 +301,71 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
     std::fill_n(&p.y[0][0], sizeof(p.y) / sizeof(float), kNaN);
     std::fill_n(p.fill, kH, kFillNa);
     std::fill_n(p.pre, kPre + 1, kNaN);
+    std::fill_n(p.exit, kPlans, int8_t{-1});
+    std::fill_n(p.ideal, kIdeal, kNaN);
     p.sell = -1;
     const auto ret = [&](int r0, int r1) { return static_cast<float>(g(r1, a) / g(r0, a) - 1.0); };
     const auto bret = [&](int r1) { return bm.at(v, b, r1 - b); }; // 基准: 同组成员自 b 收盘到 r1 收盘的收益中位
     // 行 r (窗内) 的开盘 / 跌停价 自 b 收盘起的收益 (前收 = 行 r − 1 的次日前收)
     const auto at_px = [&](int r, float px) { return static_cast<float>(g(r - 1, a) / g(b, a)) * (px / w.at(v, r - 1 - b).pre) - 1.0f; };
     // 名义在第 n 日 开盘 / 收盘 卖: 成交状态 ⇄ 首个可交易的收益 (日线近似: 名义价点可卖即其价; 否则逐日 开盘 > 跌停 → 开盘价, 最高 > 跌停 → 跌停价;
-    //   到结清日仍不可卖 → 其收盘)
+    //   到结清日仍不可卖 → 其收盘); 实际卖出时点写进 *at (可空; exit_slot 编码)
+    const auto put = [](int8_t *at, int k, bool close) {
+      if (at)
+        *at = exit_slot(k, close);
+    };
     const auto fill_at = [&](int n, bool open) {
       const Cell &cn = w.at(v, n), &cp = w.at(v, n - 1);
       if (!cn.ts)
         return kFillHalt;
       return (open ? cn.open <= cp.lim : !(cn.eo & factor::stat::kEoSell)) ? kFillLimit : kFillOk;
     };
-    const auto first_exit = [&](int n, bool open, Fill fl) {
-      if (fl == kFillOk)
+    const auto first_exit = [&](int n, bool open, Fill fl, int8_t *at) {
+      if (fl == kFillOk) {
+        put(at, n, !open);
         return open ? at_px(b + n, w.at(v, n).open) : ret(b, b + n);
+      }
       const int st = settle_of(Term{n, open});
       for (int r = b + n + (open ? 0 : 1); r <= b + st && r < R; ++r) {
         const Cell &cr = w.at(v, r - b), &pc = w.at(v, r - 1 - b);
         const bool up = cr.ts && pc.pre > 0.0f;
-        if (up && (!std::isfinite(pc.lim) || cr.open > pc.lim)) // 无跌停限制 = 开盘即可卖
+        if (up && (!std::isfinite(pc.lim) || cr.open > pc.lim)) { // 无跌停限制 = 开盘即可卖
+          put(at, r - b, false);
           return at_px(r, cr.open);
-        if (up && cr.high > pc.lim)
+        }
+        if (up && cr.high > pc.lim) { // 盘中打开跌停: 记作当日收
+          put(at, r - b, true);
           return at_px(r, pc.lim);
+        }
       }
-      return b + st < R ? ret(b, b + st) : kNaN;
+      if (b + st >= R)
+        return kNaN;
+      put(at, st, true);
+      return ret(b, b + st);
     };
     // 名义在第 n 日 开盘 / 收盘 卖的基准 (到名义时点)
     const auto nominal = [&](int n, bool open) { return open ? bm.at_open(v, b, n) : bret(b + n); };
     // 首个可交易收盘的超额: 名义价点可卖即其价 (基准到名义时点); 否则名义日起首个收盘可卖的日收盘, 到结清日仍不可卖 → 其收盘 (基准到实际卖出日收盘)
-    const auto close_exit = [&](int n, bool open, Fill fl) {
-      if (fl == kFillOk)
+    const auto close_exit = [&](int n, bool open, Fill fl, int8_t *at) {
+      if (fl == kFillOk) {
+        put(at, n, !open);
         return (open ? at_px(b + n, w.at(v, n).open) : ret(b, b + n)) - nominal(n, open);
+      }
       const int st = settle_of(Term{n, open});
       for (int r = b + n; r <= b + st && r < R; ++r)
-        if (w.at(v, r - b).eo & factor::stat::kEoSell)
+        if (w.at(v, r - b).eo & factor::stat::kEoSell) {
+          put(at, r - b, true);
           return ret(b, r) - bret(r);
-      return b + st < R ? ret(b, b + st) - bret(b + st) : kNaN;
+        }
+      if (b + st >= R)
+        return kNaN;
+      put(at, st, true);
+      return ret(b, b + st) - bret(b + st);
     };
-    // 名义在第 n 日 开盘 / 收盘 卖, 卖不出按顺延法 ln: 净超额 (减卖出税佣)
-    const auto net = [&](Line ln, int n, bool open) {
+    // 名义在第 n 日 开盘 / 收盘 卖, 卖不出按顺延法 ln: 净超额 (减卖出税佣); 实际卖出时点写进 *at (可空)
+    const auto net = [&](Line ln, int n, bool open, int8_t *at = nullptr) {
       const Fill fl = fill_at(n, open);
-      return (ln == kFirst ? first_exit(n, open, fl) - nominal(n, open) : close_exit(n, open, fl)) - tx;
+      return (ln == kFirst ? first_exit(n, open, fl, at) - nominal(n, open) : close_exit(n, open, fl, at)) - tx;
     };
     for (int h = 0; h < kH; ++h) {
       const Term &tm = kTerms[static_cast<size_t>(h)];
@@ -364,7 +385,14 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
     }
     // 卖出方案: 名义在第 d 日 开盘 / 收盘 × 顺延法
     for (int q = 0; q < kPlans; ++q)
-      p.plan[q] = b + plan_day(q) < R ? net(plan_line(q), plan_day(q), plan_open(q)) : kNaN;
+      p.plan[q] = b + plan_day(q) < R ? net(plan_line(q), plan_day(q), plan_open(q), &p.exit[q]) : kNaN;
+    // 各名义点的毛 (同期限的毛: 开盘 = 开盘价, 收盘 = 后复权收盘; 基准到名义时点)
+    for (int d = 1; d <= kPlanDays && b + d < R; ++d) {
+      const Cell &cn = w.at(v, d), &cp = w.at(v, d - 1);
+      if (cn.ts && cn.open > 0.0f && cp.pre > 0.0f)
+        p.ideal[2 * (d - 1)] = at_px(b + d, cn.open) - nominal(d, true);
+      p.ideal[2 * (d - 1) + 1] = ret(b, b + d) - nominal(d, false);
+    }
     // 首个可卖日
     for (int k = 1; k <= kPost; ++k) {
       if (b + k >= R)
@@ -431,7 +459,7 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
       const Dist d = dist_of(v);
       cs.car[kBandMed][k] = d.med, cs.car[kBandLo][k] = d.p25, cs.car[kBandHi][k] = d.p75;
     }
-    // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度 / 周期; 次日开盘 → 低开; 次日可卖率 → 严重
+    // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度 / 周期; 次日可卖率 → 危险
     float gm[kH], gs[kH];
     for (int h = 0; h < kH; ++h)
       gm[h] = cs.d[kGross][h].med;
@@ -447,21 +475,34 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
                                                               : kShort;
     }
     cs.open1 = cs.d[kGross][0].med;
-    cs.gap = cs.open1 <= kDeepGap ? kGapDeep : cs.open1 <= kMidGap ? kGapMid
-                                                                   : kGapShallow;
     cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
     cs.severe = cs.sell1 < kSevereSell;
-    // 卖出方案: 各方案的净超额中位; 强度 ≥ 中且样本够 取最高
-    const bool few = cs.events < kMinEvents;
+    // 卖出方案: 各方案的净超额中位; 强度 ≥ 中 取最高
     for (int q = 0; q < kPlans; ++q) {
       v.clear();
       for (uint32_t i = lo; i < hi; ++i)
         v.push_back(path(i).plan[q]);
       cs.plan[q] = dist_of(v).med;
-      if (!few && cs.strength >= kMidStrength && std::isfinite(cs.plan[q]) && (cs.best < 0 || cs.plan[q] > cs.plan[cs.best]))
+      if (cs.strength >= kMidStrength && std::isfinite(cs.plan[q]) && (cs.best < 0 || cs.plan[q] > cs.plan[cs.best]))
         cs.best = q;
     }
     cs.years.assign(years.begin(), years.end());
+    // 最优方案名义点的毛 + 预期卖出: 照最优方案执行的实际卖出时点 → 中位 + 到它累计已卖出的占比
+    if (cs.best >= 0) {
+      v.clear();
+      for (uint32_t i = lo; i < hi; ++i)
+        v.push_back(path(i).ideal[ideal_of(cs.best)]);
+      cs.ideal = dist_of(v).med;
+      std::vector<int8_t> at;
+      for (uint32_t i = lo; i < hi; ++i)
+        if (const int8_t x = path(i).exit[cs.best]; x >= 0)
+          at.push_back(x);
+      if (!at.empty()) {
+        std::ranges::sort(at);
+        cs.expect = at[(at.size() - 1) / 2];
+        cs.expect_rate = static_cast<float>(std::ranges::upper_bound(at, cs.expect) - at.begin()) / static_cast<float>(at.size());
+      }
+    }
 
     // 重叠: 共窗的别的条件 ⇄ 独占的事件
     const int h = cs.trough;
@@ -485,46 +526,6 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
     std::ranges::sort(cs.overlap, [](const auto &a, const auto &b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
     if (cs.overlap.size() > kOverlapTop)
       cs.overlap.resize(kOverlapTop);
-
-    // 检验: 谷底期限上毛超额 (事件日序) → 按事件日成簇的自助区间 + 前后两半
-    if (h < 0)
-      return;
-    std::vector<float> val;
-    std::vector<uint32_t> cut{0}; // 簇 j = val[cut[j], cut[j + 1])
-    base::Ymd day = 0;
-    for (uint32_t i = lo; i < hi; ++i) {
-      const float x = path(i).y[kGross][h];
-      if (!std::isfinite(x))
-        continue;
-      const base::Ymd d = ev.events[out.rows[i]].d;
-      if (!val.empty() && d != day)
-        cut.push_back(static_cast<uint32_t>(val.size()));
-      val.push_back(x), day = d;
-    }
-    cut.push_back(static_cast<uint32_t>(val.size()));
-    if (!val.empty()) {
-      const size_t K = cut.size() - 1;
-      std::vector<float> meds(static_cast<size_t>(kBoot)), pool;
-      uint64_t s = base::hash::mix(static_cast<uint64_t>(c));
-      for (float &m : meds) {
-        pool.clear();
-        for (size_t j = 0; j < K; ++j) {
-          s = base::hash::mix(s);
-          const size_t q = std::min(K - 1, static_cast<size_t>(base::hash::unit(s) * static_cast<double>(K)));
-          pool.insert(pool.end(), val.begin() + cut[q], val.begin() + cut[q + 1]);
-        }
-        m = median_of(pool);
-      }
-      std::ranges::sort(meds);
-      cs.ci[0] = static_cast<float>(math::quantile_sorted(std::span<const float>(meds), 0.05));
-      cs.ci[1] = static_cast<float>(math::quantile_sorted(std::span<const float>(meds), 0.95));
-      std::vector<float> a(val.begin(), val.begin() + static_cast<std::ptrdiff_t>(val.size() / 2)), z(val.begin() + static_cast<std::ptrdiff_t>(val.size() / 2), val.end());
-      cs.half[0] = dist_of(a).med, cs.half[1] = dist_of(z).med;
-    }
-    cs.verdict = few                                         ? kVerdictFew
-                 : !(cs.ci[1] < 0.0f)                        ? kVerdictNoise
-                 : !(cs.half[0] < 0.0f && cs.half[1] < 0.0f) ? kVerdictUnstable
-                                                             : kVerdictOk;
   });
   return out;
 }
