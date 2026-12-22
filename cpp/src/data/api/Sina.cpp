@@ -329,7 +329,8 @@ std::optional<std::vector<FutBar>> Client::csv_daily(const std::string &target, 
   return out;
 }
 
-// JSON {result: {data: [[{date, prevclose, m "HH:MM:SS", price, volume}, {m, price, volume}, …], …]}}: 一日一列 (首点带日期)
+// JSON {result: {data: [[{date, prevclose, m "HH:MM:SS", price, volume}, {m, price, volume}, …], …]}}: 一日一列 (首点带日期);
+//   开盘前当日只一个占位点 (09:00:32, 价 / 昨收 / 量皆空串) = 还没有报价, 不出根
 std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
   const std::optional<json> data = json_of(fetch(target), Form::Open);
   if (!data)
@@ -344,9 +345,12 @@ std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
       if (j == 0)
         d = base::parse_ymd(json_str(pt, "date"));
       assert(d > 0 && "sina: 港股分时首点缺日期");
+      const std::string_view price = json_str(pt, "price");
+      if (price.empty())
+        continue;
       FutBar x;
       x.date = d, x.minute = clock_sec(json_str(pt, "m")) / 60;
-      x.open = x.high = x.low = x.close = static_cast<float>(num(json_str(pt, "price")));
+      x.open = x.high = x.low = x.close = static_cast<float>(num(price));
       out.push_back(x);
     }
   }
