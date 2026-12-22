@@ -151,23 +151,23 @@ void merge(PlotBars &s, int g) {
   s.x.resize(n);
 }
 
-// ---- 公告标记 (只标 kNoticeMarks 的类): 衬底圆 + 类色单字 (同 OrderFlow 图2 事件道的画法, 小一号), 圆心 = 公告前最后一笔 (价 / 时刻) ⇒ 其右下一根即公告的冲击 ----
+// ---- 公告标记 (只标开着的类, StockState::notice_sel): 衬底圆 + 类色单字 (同 OrderFlow 图2 事件道的画法, 小一号), 圆心 = 公告前最后一笔 (价 / 时刻) ⇒ 其右下一根即公告的冲击 ----
 //   生效日 = 收盘 (15:00) 及以后发布 → 次一交易日, 其余 → 当日或其后首个交易日 (非交易日顺延); 早于首日 → 不标
 //   圆心 = 生效日首根的上一根收 (无上一根 = 生效日日界上的前收); 晚于末日 (今晚的公告) = 末根收; 生效日的根不在本图 (视野外) → 不标
-//   像素上挨着的并成一簇 (圆心与字 = 簇里最要紧的类那条); 悬停列出该簇各条
+//   像素上挨着的并成一簇 (圆心与字 = 簇里最要紧的类那条); 悬停列出该簇各条, 单击 = 点中标亮, 双击 = 开附件 (标记上不起框选 / 双击回家)
 constexpr int kCloseMinute = 15 * 60;
 constexpr size_t kMarkTipLines = 12;
 struct NoticeMark {
   size_t k; // 生效日 (日轴下标; = 日数 → 晚于末日)
   const data::asset::Notice *n;
 };
-std::vector<NoticeMark> notice_marks(const std::vector<data::asset::Notice> *all, const PlotBars &s) {
+std::vector<NoticeMark> notice_marks(const std::vector<data::asset::Notice> *all, const PlotBars &s, unsigned cats) {
   std::vector<NoticeMark> out;
   if (!all || s.days.empty())
     return out;
   const std::vector<base::Ymd> &days = s.days;
   for (const data::asset::Notice &n : *all) {
-    if (!(kNoticeMarks & notice_bit(n.cat)) || n.d < days.front())
+    if (!(cats & notice_bit(n.cat)) || n.d < days.front())
       continue;
     const auto it = n.minute >= kCloseMinute ? std::upper_bound(days.begin(), days.end(), n.d) : std::lower_bound(days.begin(), days.end(), n.d);
     out.push_back({static_cast<size_t>(it - days.begin()), &n});
@@ -175,10 +175,11 @@ std::vector<NoticeMark> notice_marks(const std::vector<data::asset::Notice> *all
   std::ranges::stable_sort(out, {}, &NoticeMark::k);
   return out;
 }
-// 价图里 (BeginPlot … EndPlot 之间) 画; s = 本图的根, r = 衬底圆半径 [px]
-void plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, float r) {
+// 价图里 (BeginPlot … EndPlot 之间) 画; s = 本图的根, r = 衬底圆半径 [px]. 鼠标在某个标记上: 悬停列出该簇各条, 单击 = 点中 (sel, 标亮; 小栏同亮),
+//   双击 = 开附件 (簇里点中的那条, 否则最要紧的那条); 返回鼠标在标记上 (调用方据此不让视野起框选 / 双击回家)
+bool plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, float r, NoticeSel &sel) {
   if (marks.empty() || s.bars.empty())
-    return;
+    return false;
   const ImVec2 pos = ImPlot::GetPlotPos(), size = ImPlot::GetPlotSize(), mouse = ImGui::GetMousePos();
   // 圆心 (像素); 生效日的根不在本图 → 无. 生效日首根 = x 过了日界的首根 (并根按半宽 g / 2 算)
   const auto anchor = [&](size_t k) -> std::optional<ImVec2> {
@@ -193,14 +194,19 @@ void plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, flo
   for (const NoticeMark &m : marks)
     if (const std::optional<ImVec2> c = anchor(m.k))
       pts.emplace_back(*c, m.n);
-  std::vector<const data::asset::Notice *> hit;
+  std::vector<const data::asset::Notice *> hit; // 鼠标所在簇的各条
+  const data::asset::Notice *target = nullptr;  // 该簇单击 / 双击的那条
   ImDrawList *dl = ImPlot::GetPlotDrawList();
   ImPlot::PushPlotClipRect();
   for (size_t i = 0, j; i < pts.size(); i = j) {
     size_t t = i; // 簇里最要紧的
-    for (j = i + 1; j < pts.size() && pts[j].first.x - pts[i].first.x < 2.f * r; ++j)
+    const data::asset::Notice *picked = nullptr;
+    for (j = i; j < pts.size() && pts[j].first.x - pts[i].first.x < 2.f * r; ++j) {
       if (pts[j].second->cat < pts[t].second->cat)
         t = j;
+      if (sel.picked(*pts[j].second))
+        picked = pts[j].second;
+    }
     const auto [c, top] = pts[t];
     if (c.x + r < pos.x || c.x - r > pos.x + size.x)
       continue;
@@ -208,17 +214,27 @@ void plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, flo
     const ImU32 col = ImGui::GetColorU32(notice_col(top->cat));
     const char *glyph = data::asset::notice_def(top->cat).glyph;
     const ImVec2 ts = ImGui::CalcTextSize(glyph);
-    const float fs = std::min(1.f, 1.6f * r / std::max(ts.x, ts.y)); // 字缩进圆内
-    dl->AddCircleFilled(at, r, IM_COL32(24, 24, 28, 235));
-    dl->AddCircle(at, r, col, 0, 1.f);
-    dl->AddText(nullptr, ImGui::GetFontSize() * fs, ImVec2(at.x - 0.5f * ts.x * fs, at.y - 0.5f * ts.y * fs), col, glyph);
-    if (ImPlot::IsPlotHovered() && std::hypot(mouse.x - at.x, mouse.y - at.y) <= r)
+    const float fs = std::min(1.f, 1.6f * r / std::max(ts.x, ts.y));      // 字缩进圆内
+    dl->AddCircleFilled(at, r, picked ? col : IM_COL32(24, 24, 28, 235)); // 点中 = 类色实底 + 白边 + 深字
+    dl->AddCircle(at, r, picked ? IM_COL32(255, 255, 255, 230) : col, 0, picked ? 2.f : 1.f);
+    dl->AddText(nullptr, ImGui::GetFontSize() * fs, ImVec2(at.x - 0.5f * ts.x * fs, at.y - 0.5f * ts.y * fs), picked ? ImGui::GetColorU32(kit::theme::kInk) : col, glyph);
+    if (ImPlot::IsPlotHovered() && std::hypot(mouse.x - at.x, mouse.y - at.y) <= r) {
+      hit.clear();
       for (size_t m = i; m < j; ++m)
         hit.push_back(pts[m].second);
+      target = picked ? picked : top;
+    }
   }
   ImPlot::PopPlotClipRect();
-  if (hit.empty())
-    return;
+  if (!target)
+    return false;
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    sel.pick(*target);
+  if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !target->url.empty()) {
+    const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+    assert(open && "ImGui: 无 Platform_OpenInShellFn");
+    open(ImGui::GetCurrentContext(), target->url.c_str());
+  }
   std::ranges::stable_sort(hit, [](const data::asset::Notice *a, const data::asset::Notice *b) { return std::tie(a->cat, b->d) < std::tie(b->cat, a->d); });
   ImGui::BeginTooltip();
   ImGui::PushTextWrapPos(ImGui::GetFontSize() * kit::kTipWrapEm);
@@ -228,19 +244,21 @@ void plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, flo
     ImGui::SameLine();
     ImGui::TextDisabled("%s", base::dash(n.d).c_str());
     ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, &n == target ? kit::theme::kHi : kit::theme::kText); // 单击 / 双击的那条提亮
     ImGui::TextWrapped("%s", n.title.c_str());
+    ImGui::PopStyleColor();
   }
   if (hit.size() > kMarkTipLines)
     ImGui::TextDisabled("… 另 %zu 条", hit.size() - kMarkTipLines);
-  ImGui::TextDisabled("附件: 五档下的公告小栏 / 资产页公告页双击打开");
   ImGui::PopTextWrapPos();
   ImGui::EndTooltip();
+  return true;
 }
 
 // 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好); 交互 = XView (调用方在取根之前落定);
 //   y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称).
 // 档位按钮叠在价图左上角 (在图之后提交, 抢得到悬停). 画完光标停在按钮处, 调用方显式定位下一块
-void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &size, std::span<const ChartSpan> spans, int &cur, std::span<const NoticeMark> marks) {
+void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &size, std::span<const ChartSpan> spans, int &cur, std::span<const NoticeMark> marks, NoticeSel &sel) {
   const int n = static_cast<int>(s.bars.size());
   const int w0 = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), v.x.lo) - s.x.begin());
   const int w1 = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), v.x.hi) - s.x.begin());
@@ -293,8 +311,8 @@ void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &
   };
   // 每格: 视野交互 (XView::track; 框选中两格同画选区).
   //   十字光标 (非框选时): 竖线吸附到最近一根, 鼠标在两格任一 (上帧) 即两格同画; 返回 = 本格画横线 (鼠标在本格)
-  const auto input = [&] {
-    v.x.track();
+  const auto input = [&](bool arm = true) { // arm = 可起框选 / 双击回家 (鼠标在公告标记上 = 否)
+    v.x.track(arm);
     const bool here = ImPlot::IsPlotHovered();
     if (v.x.boxing())
       return false;
@@ -312,7 +330,7 @@ void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &
 
   // 贴边: 图区让给蜡烛; 刻度 / 标签 / 图例 / 档位按钮小一号 (ThinFont), 两侧刻度区按样板定宽
   kit::ThinFont font;
-  const float mark_r = ImGui::GetFontSize() * 0.45f; // 公告标记的衬底圆半径
+  const float mark_r = ImGui::GetFontSize() * 0.65f; // 公告标记的衬底圆半径 (字按图上小号字原大, 不缩)
   ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(1, 1));
   ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(2, 0));
   ImPlot::PushStyleVar(ImPlotStyleVar_AnnotationPadding, ImVec2(2, 0));
@@ -380,8 +398,8 @@ void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &
       ImPlot::PlotInfLines("##last", &last, 1, ImPlotInfLinesFlags_Horizontal);
       tags(last, c);
     }
-    plot_notice_marks(marks, s, mark_r);
-    if (input()) { // 十字横线: 左标价 / 右标涨跌幅
+    const bool on_mark = plot_notice_marks(marks, s, mark_r, sel);
+    if (input(!on_mark)) { // 十字横线: 左标价 / 右标涨跌幅
       const double y = ImPlot::GetPlotMousePos().y;
       cross_y(y);
       tags(y, kCross);
@@ -889,17 +907,17 @@ struct StockSeries : base::Stage<StockKey, StockData> {};
 namespace {
 
 // 两图 (同一形: 档窗口 = 家; 界 = 日内的日轴 ⇄ K 线的全史): 日内 = 日轴各日
-void plot_intraday(const char *name, const PlotBars &intra, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices) {
+void plot_intraday(const char *name, const PlotBars &intra, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
   const size_t nd = std::max<size_t>(1, intra.days.size());
   const double lo = day_edge(0), hi = day_edge(nd);
   st.iv.x.reset({id, st.intraday, nd}, lo, hi);
   st.iv.x.settle({lo, hi, lo, hi, kMinSpan}); // 上帧记下的视野交互先落定: 本帧的根 / 图即按新视野
   PlotBars s = intra;
   merge(s, lod(st.iv.x.hi - st.iv.x.lo, size.x, false));
-  plot_chart(name, s, st.iv, size, kIntraSpans, st.intraday, notice_marks(notices, s));
+  plot_chart(name, s, st.iv, size, kIntraSpans, st.intraday, notice_marks(notices, s, sel.cats), sel);
 }
 // K 线档窗口右端 = 最新一日; 不足一档的历史靠右, 左侧留空; 滚轮一格 = 左端走到相邻刻度
-void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices) {
+void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
   StockData &v = c.val;
   const size_t nd = v.days.size();
   const double hi = day_edge(nd), lo = hi - kKSpans[st.kline].days * kSlots;
@@ -907,13 +925,13 @@ void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   const kit::DayAxis ax{v.dates, static_cast<double>(kSlots), kEdge};
   st.kv.x.settle({lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan, 0, 0, &ax});
   v.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
-  plot_chart(name, v.k.val, st.kv, size, kKSpans, st.kline, notice_marks(notices, v.k.val));
+  plot_chart(name, v.k.val, st.kv, size, kKSpans, st.kline, notice_marks(notices, v.k.val, sel.cats), sel);
 }
 
 // 个股行情的图区: 上 日内 (右挂五档, 定宽 = 样板一行; 其下余高 = 公告小栏; 上下 6 : 4) / 下 K 线; 图占其余, 是主体.
-//   显式定位 (档位按钮叠在图上, 画完光标不在流式位置); notices = 小栏 / 两图公告标记的源 (nullptr = 不画)
+//   显式定位 (档位按钮叠在图上, 画完光标不在流式位置); notices = 小栏 / 两图公告标记的源 (nullptr = 不画), sel = 开着的类 + 点中的一条 (小栏 / 两图共用)
 void charts(const char *name, StockSeries &c, uint32_t id, ChartState &st, const data::api::sina::Quote *book, base::Ymd date,
-            const std::vector<data::asset::Notice> *notices) {
+            const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
   ImGui::PushID(name);
   const float gap = 2.f;
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
@@ -926,7 +944,7 @@ void charts(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   }
   const float iw = avail.x - bw - gap;
   const float top_h = std::floor((avail.y - gap) * 0.6f);
-  plot_intraday("##ichart", c.val.intra, id, st, ImVec2(iw, top_h), notices);
+  plot_intraday("##ichart", c.val.intra, id, st, ImVec2(iw, top_h), notices, sel);
   ImGui::SetCursorScreenPos(ImVec2(p0.x + iw + gap, p0.y));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::BeginChild("##book", ImVec2(bw, top_h), false);
@@ -934,12 +952,12 @@ void charts(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
     kit::ThinFont f;
     render_book(book, date);
     if (notices)
-      notice_strip(*notices);
+      notice_strip(*notices, sel);
   }
   ImGui::EndChild();
   ImGui::PopStyleVar();
   ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + top_h + gap));
-  plot_k("##kchart", c, id, st, ImVec2(avail.x, avail.y - top_h - gap), notices);
+  plot_k("##kchart", c, id, st, ImVec2(avail.x, avail.y - top_h - gap), notices, sel);
   ImGui::PopID();
 }
 
@@ -997,7 +1015,7 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     assert(id < info->codes.size());
     notices_of(st.notices, info->codes[id], info->events.seq);
   }
-  charts("stock", *st.series, id, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0, info ? &st.notices.val : nullptr);
+  charts("stock", *st.series, id, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0, info ? &st.notices.val : nullptr, st.notice_sel);
 }
 
 std::vector<base::Ymd> intra_days(const app::MarketHub &mk, int span) {

@@ -68,6 +68,7 @@ struct StockState {
   ChartState chart;
   std::shared_ptr<StockSeries> series; // 在画的根
   Notices notices;                     // 在画标的的公告
+  NoticeSel notice_sel;                // 公告小栏 / 图上标记: 开着的类 + 点中的一条
 };
 // 每帧: 要画 id (Ref::kNone = 无) → 登记连分钟全史 (app::MarketHub::want, 当场答到没到), 换了即告诉新浪 (选中标的优先补分钟); 到齐才换上, 其间照画旧的
 void want(app::MarketHub &mk, StockState &st, uint32_t id);

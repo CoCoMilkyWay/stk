@@ -43,7 +43,7 @@ GROUPS = {
     "features": False,  # ← data 本地可重算 (~331G)
     "alpha": True,
     "agent": True,
-    "live": True,
+    "live": False,  # 账户: 资金流水 / 成交 / 两融条款, 不出本机
     "run": False,  # 运行产物, 整删无损
 }
 
@@ -51,6 +51,7 @@ GROUPS = {
 # '/' 开头 = 相对 output/ 的路径; 否则按文件 / 目录名通配, 目录命中则整棵跳过
 ALWAYS_EXCLUDE = [
     "/config/live/.sudo_pass",
+    "/config/live/ui.json",
     "/config/agent/keys.json",
     "/data/quote/live.bin",
     "/data/foreign/seen.bin",

@@ -2,6 +2,7 @@
 
 #include "lib/kit/widget/Widget.hpp"
 
+#include <array>
 #include <cassert>
 #include <cstdio>
 
@@ -49,15 +50,41 @@ void notice_hover(const data::asset::Notice &n) {
   }
 }
 
-void notice_strip(const std::vector<data::asset::Notice> &all) {
+void notice_strip(const std::vector<data::asset::Notice> &all, NoticeSel &sel) {
+  unsigned &cats = sel.cats;
   const float lh = ImGui::GetTextLineHeight();
   if (all.empty() || ImGui::GetContentRegionAvail().y < ImGui::GetTextLineHeightWithSpacing() * kStripMinLines)
     return;
+  kit::section("公告");
+  // 类按钮: 一类一字, 一行放不下折行; 开 = 类色字, 该股无此类 = 淡字
+  std::array<size_t, data::asset::kNoticeCats> count{};
+  for (const data::asset::Notice &n : all)
+    ++count[static_cast<size_t>(n.cat)];
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.f, 0.f));
+  const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+  for (size_t c = 0; c < data::asset::kNoticeCats; ++c) {
+    const NoticeCat cat = static_cast<NoticeCat>(c);
+    const data::asset::NoticeCatDef &def = data::asset::notice_def(cat);
+    if (c) {
+      ImGui::SameLine(0, 1);
+      if (ImGui::GetCursorScreenPos().x + ImGui::CalcTextSize(def.glyph).x + 4.f > right)
+        ImGui::NewLine();
+    }
+    const bool on = cats & notice_bit(cat);
+    char label[24];
+    std::snprintf(label, sizeof(label), "%s##nc%zu", def.glyph, c);
+    if (kit::toggle_btn(label, on, count[c] == 0, on ? &notice_col(cat) : nullptr))
+      cats ^= notice_bit(cat);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+      cats = cats == notice_bit(cat) ? kNoticeMarks : notice_bit(cat);
+    if (ImGui::IsItemHovered())
+      kit::tip("%s  %zu 条\n%s\n• 左键 = 开 / 关 (小栏列出与图上标记同步); 右键 = 只开这一类 (再点 = 默认)", def.name, count[c], def.desc);
+  }
+  ImGui::PopStyleVar();
   std::vector<uint32_t> rows;
   for (uint32_t i = 0; i < all.size(); ++i)
-    if (all[i].cat != NoticeCat::Routine)
+    if (cats & notice_bit(all[i].cat))
       rows.push_back(i);
-  kit::section("公告");
   ImGui::BeginChild("##notice_strip", ImVec2(0, 0));
   const float day_w = ImGui::CalcTextSize("00-00 ").x, r = lh * 0.2f;
   ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -68,7 +95,8 @@ void notice_strip(const std::vector<data::asset::Notice> &all) {
       const data::asset::Notice &n = all[rows[static_cast<size_t>(k)]];
       const ImVec2 p = ImGui::GetCursorScreenPos();
       ImGui::PushID(k);
-      ImGui::Selectable("##n", false, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, lh));
+      if (ImGui::Selectable("##n", sel.picked(n), ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, lh)))
+        sel.pick(n);
       ImGui::PopID();
       notice_hover(n);
       char day[8];

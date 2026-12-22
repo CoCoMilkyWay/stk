@@ -5,6 +5,7 @@ Usage:
 """
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -64,6 +65,17 @@ def _prune_untracked():
                 os.rmdir(path)
 
 
+OWNER_MACHINES = {"352815a212a64c84b3fa1ae1a62d9a29"}
+
+
+def _purge_account():
+    """Not an owner machine: delete account data (output/live, output/config/live/ui.json)."""
+    if Path("/etc/machine-id").read_text().strip() in OWNER_MACHINES:
+        return
+    shutil.rmtree(REPO_ROOT / "output" / "live", ignore_errors=True)
+    (REPO_ROOT / "output" / "config" / "live" / "ui.json").unlink(missing_ok=True)
+
+
 def _cleanup_processes():
     """Kill old processes."""
     subprocess.run(["pkill", "-f", f"app_{APP_NAME}"], capture_output=True, check=False)
@@ -74,6 +86,7 @@ def main():
     assert MODE in launch.MODES, MODE
     assert BUILD or BINARY.is_file(), f"binary not found: {BINARY}"
     os.chdir(REPO_ROOT)
+    _purge_account()
 
     print("Cleanup...")
     _cleanup_processes()

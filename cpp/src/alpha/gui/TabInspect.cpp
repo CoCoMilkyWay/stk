@@ -225,16 +225,18 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
     }
   }
 
-  // ---- 作用域行 (样本外开关 + 作用域 + Recompute / Cancel) + 状态行 (左栏末) + 选定持有期的 stat 面板 (右栏) ----
+  // ---- 作用域行 (样本内 / 外切换 + 作用域 + Recompute / Cancel) + 状态行 (左栏末) + 选定持有期的 stat 面板 (右栏) ----
   // match = 结果就是当前请求 (选中行 + 作用域); 否则仍整页画旧结果 (服务不清旧 result), 新结果发布一次性换; 头部显示行 row 已随结果
   const bool match = res && res->key == key;
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
   ImGui::AlignTextToFramePadding();
-  if (kit::toggle_btn("样本外", ui.oos))
+  if (kit::toggle_btn(ui.oos ? "样本外###oos" : "样本内###oos", true, false, ui.oos ? &kit::theme::kWarn : &kit::theme::kAcc))
     ui.oos = !ui.oos;
   if (ImGui::IsItemHovered()) {
     const SearchMark *m = inspectable(*sel) ? &search_mark(*sel) : nullptr;
-    kit::tip("开 = 评估期取全期里训练期之前的一段 (样本外; 不看页顶年数), 关 = 页顶近 N 年\n"
+    kit::tip("点击切换样本内 / 外\n"
+             "• 样本内 = 页顶近 N 年\n"
+             "• 样本外 = 评估期取全期里训练期之前的一段 (不看页顶年数)\n"
              "• 训练期 = 该权重所在档 Search 时的评估期: %s..%s\n"
              "• 整段装不下内存时起点逐年后移 (留紧挨训练期的一段), 实际区间见右侧\n"
              "• 进请求, 切了自动重算",
@@ -245,7 +247,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
     ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
-    ImGui::TextDisabled("%s  %s%s..%s  %d 天 × %d 资产%s", features::store::pool_def(sc.pool).name_cn.c_str(), res->oos ? "样本外 " : "", base::dash(sc.start_date).c_str(),
+    ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", features::store::pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(),
                         base::dash(sc.end_date).c_str(), sc.days, sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
     if (ImGui::IsItemHovered())
       kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
