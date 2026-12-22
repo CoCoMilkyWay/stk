@@ -22,7 +22,7 @@
 //
 // output/ = 顶层一体系一目录 (与左栏任务对仗); config/ 人定的输入 ⇄ 各体系产物 ⇄ run/ 运行产物 (整删无损: 只装 Cache / Nil), 三面同名:
 //   config/    人定的输入 (settings / beta / alpha / market / agent / live); 本机件由 output/.gitignore 逐项列出
-//   data/      ① 数据: 外部源原样 + 编码                  run/data/      编码日志 / 归档修复
+//   data/      ① 数据: 外部源原样 + 编码                  run/data/      编码日志 / 归档修复 / 公告索引
 //   features/  ② 特征库 ← data (<池>/<档>)                 run/features/  计算日志 / 节点用时 / 库的缓存 (价格库 / 账线 / 预览, 同库的 <池>/<档>)
 //   alpha/     ③ 因子: 成本模型 + 因子基 (<层>, 全局) × 权重 (<池>/<层>) + 组合
 //                                                         run/alpha/     算子表 / 成本样本 / Search 日志 (同权重的 <池>/<层>)
@@ -212,6 +212,8 @@ enum class Seg : std::uint8_t {
   X(RunOrdersLog,      RunOrders,         Dir,    Lit,       "log",               "",         false, Nil,   false) \
   X(RunOrdersLogFile,  RunOrdersLog,      File,   Log,       "",                  ".log",     false, Nil,   false) \
   X(RunRepair,         RunData,           Bundle, Lit,       "repair",            "",         false, Nil,   false) \
+  X(RunNotice,         RunData,           Dir,    Lit,       "notice",            "",         false, Nil,   false) \
+  X(RunNoticeMonth,    RunNotice,         File,   Ym,        "",                  ".bin",     false, Cache, false) \
   X(RunFeatures,       Run,               Dir,    Lit,       "features",          "",         false, Nil,   false) \
   X(RunLibPool,        RunFeatures,       Dir,    Pool,      "",                  "",         false, Nil,   false) \
   X(RunLib,            RunLibPool,        Dir,    Tier,      "",                  "",         false, Nil,   false) \

@@ -506,9 +506,9 @@ LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes) {
   if (minutes && last >= 0) {
     for (int s = 0; s <= last; ++s)
       if (at[static_cast<size_t>(s)])
-        o.x.push_back(slot_x(k, s)), o.y.push_back(a * b.cell[static_cast<size_t>(s)].close);
+        o.x.push_back(slot_x(k, s)), o.y.push_back(a * b.cell[static_cast<size_t>(s)].close), o.est.push_back(b.guess[static_cast<size_t>(s)]);
   } else {
-    o.x.push_back(slot_x(k, last >= 0 ? last : kLastSlot)), o.y.push_back(a * y.candle.close);
+    o.x.push_back(slot_x(k, last >= 0 ? last : kLastSlot)), o.y.push_back(a * y.candle.close), o.est.push_back(last >= 0 && b.guess[static_cast<size_t>(last)]);
   }
   o.r = c.e.back() > 0 ? o.y.back() / c.e.back() - 1.0 : 0.0;
   return o;

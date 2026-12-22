@@ -33,7 +33,6 @@ namespace {
 constexpr const char *kFlowUnitName[] = {"占比", "金额"};
 constexpr ImVec4 kGridTag(0.62f, 0.62f, 0.62f, 0.8f); // 叠加图横网格的内标小字
 constexpr float kGridPx = 28.f;                       // 叠加图横网格约每格像素
-constexpr float kEstA = 0.35f;                        // 叠加图估值段的 alpha (乘线色)
 constexpr float kLineW = 1.5f;                        // 叠加图线宽 (悬停的条同宽, 只变白)
 
 // 资金流计入槽 j: 有根, 且首根 (开盘集合竞价并入) / 末根 (收盘集合竞价) 只在 ends 时计
@@ -74,7 +73,7 @@ NetBars net_bars(const Source &src, std::string name, std::span<const base::Ymd>
 
 // 叠加图: x 视野 = 档窗口 (不缩放), y 贴合全部线, 0 轴居中 (上下取两侧较大者对称); 刻度区全空 (图框不变), 不画图例:
 //   x 只留网格; y 网格约每 kGridPx 一格 (步长 1 / 2 / 2.5 / 5 × 10^e, 0 恰在格上), 每格 y 值 (带单位 unit) 以小字内标在右壁 (格线上方, 顶格放不下 → 下方);
-//   线名 (线色小字) 贴各线末点右侧, 不越过刻度字列, 按 y 排开不重叠; 挨着估值点 (Overlay::est) 的段同色淡画 (kEstA), 提示里该点标 "估".
+//   线名 (线色小字) 贴各线末点右侧, 不越过刻度字列, 按 y 排开不重叠; 挨着估值点 (Overlay::est) 的段灰画 (同不交易的段), 提示里该点标 "估".
 //   带 cross 的线另画现价十字: 过末点的横 / 竖虚线 (当日涨跌色), 右壁标末点涨跌幅 (同 y 口径), 底壁标时刻 (色底黑字).
 //   十字光标: 竖线吸附到分钟, 横线随鼠标; 提示 = 时刻 + 光标处 y + 该处各条读数 (高 → 低).
 //   悬停联动 (HoverSync): hot = 原宽白线画在最上的条 (pick; −1 = 无; 图上悬停时其十字竖线处的读数点另标白圆点), near = 图上悬停的条 (pick; −1 = 无).
@@ -164,10 +163,6 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &d
       const Overlay &l = ls[i];
       const int n = static_cast<int>(l.x.size());
       ImGui::PushID(static_cast<int>(i));
-      if (!l.ey.empty()) {
-        ImPlot::SetNextLineStyle(ImVec4(l.col.x, l.col.y, l.col.z, l.col.w * kEstA), 1.5f);
-        ImPlot::PlotLine("##e", l.x.data(), l.ey.data(), n);
-      }
       if (n == 1) // 只一点 (竞价根 / 首根) 连不成线: 画点
         ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, l.col, IMPLOT_AUTO, l.col);
       plot_path24("##l", l.path, l.col, kLineW);
@@ -492,22 +487,8 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
     {"intraday", true, pct_line, intra_tools},
     {"flow", false, flow_line, flow_tools},
 };
-// 一条的画法的段 (Overlay::ey / path; 叠加图建线时一次定): 彩段 = y 的估值点断开
-void segs(Overlay &l) {
-  const size_t n = l.x.size();
-  std::vector<double> ry; // 彩段的 y (无估值点 = 空, 即 y)
-  if (std::ranges::find(l.est, true) != l.est.end()) {
-    ry = l.y;
-    l.ey.assign(n, kNaN);
-    for (size_t j = 0; j < n; ++j)
-      if (l.est[j]) {
-        ry[j] = kNaN;
-        for (size_t t = j ? j - 1 : 0; t <= std::min(j + 1, n - 1); ++t)
-          l.ey[t] = l.y[t];
-      }
-  }
-  l.path = split24(l.x, l.y, l.gray, ry);
-}
+// 一条的画法的段 (Overlay::path; 叠加图建线时一次定)
+void segs(Overlay &l) { l.path = split24(l.x, l.y, l.gray); }
 
 } // namespace
 
@@ -520,6 +501,12 @@ bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Sour
     return false;
   if (ck)
     hold_line(*ck, l);
+  if (std::ranges::find(l.est, true) != l.est.end()) { // 挨着估值点的段灰画
+    l.gray.resize(l.x.size(), 0);
+    for (size_t j = 1; j < l.x.size(); ++j)
+      if (!l.gray[j] && (l.est[j] || l.est[j - 1]))
+        l.gray[j] = kGrayHold;
+  }
   return true;
 }
 

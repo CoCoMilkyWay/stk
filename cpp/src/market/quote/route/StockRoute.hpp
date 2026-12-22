@@ -23,7 +23,9 @@
 //       其间无成交的只累计量不变, 其间的根确知无成交; 同根内的停顿不算 (量 / 额 / 收照样精确, 只少几个现价采样);
 //     选中: 定稿线以内首个非精确根起 ⇒ [该根, 定稿线] (选中标的已定稿部分恒精确, 每越过一根定稿线补一根).
 //   缺口有无成交未知, 发布时按最可能的路径估值 (Bars::guess; 个股 guess_holes: 段中缺 → 线性, 段尾缺 → 持平; 篮子按成员估价合成, 有成员是估值该根即估值),
-//     只供画价格路径 (淡色), 补到即换成真根; 资金流 / K 线照当缺口. 缺口 ⊂ 待补区间 ⇒ 冻结线前无缺口 (不取分钟 K 的日, 有缺口的只冻结线也止于待补区间起点).
+//     只供画价格路径 (灰画), 补到即换成真根; 资金流 / K 线照当缺口. 缺口 ⊂ 待补区间 ⇒ 冻结线前无缺口 (不取分钟 K 的日, 有缺口的只冻结线也止于待补区间起点).
+//   尾: 一批的末快照距此刻的连续竞价时长超 kLate 且跨根 = 其后没盯住, 本批有成交的只 [末快照所在根 + 1, 此刻所在根] 在发布的当日里也是缺口 (同样估值;
+//     只在发布时现算, 不进 Track / 待补区间: 本批快照回来即按断档补); 冻结线止于尾起点; 尾随此刻伸长即发布 (stale 看尾, 快照线程每拍都唤醒发布线程).
 //   有缺口的只按打散序 (order_) 入队: 早补到的散在各篮子, 篮子线逐步均匀变真.
 //   取: 新浪只给 "最近 n 根", n = 此刻所在根 − lo + 2 (根数上界, 恰好盖到 lo) —— 缺几根取几根, 全天缺即整日.
 //     时机: 区间整段定稿 (hi ≤ 定稿线) 即取; 定稿段已长过未定稿的尾巴 (lo + kLag ≤ 定稿线, 长断档 / 盘中启动) 先取定稿段, 尾巴等整段定稿再取 (每段至多两次);
@@ -77,6 +79,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace market::quote {
@@ -103,6 +106,7 @@ public:
   static constexpr int kRestCap = 600;                 // 盘外收完后一睡至多 [s] (本机休眠时单调钟不走, 睡太长会醒晚)
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
+  static constexpr int kLate = kStall + kTick;         // 尾的判据: 此刻距本批末快照的连续竞价时长 [s] (= 盘中状态的停滞判据)
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
   static constexpr int kPoll = 5;                      // 分钟 K 线程扫待补的间隔 [s] (⇄ 外盘 K 线程的 kPoll)
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
@@ -130,6 +134,7 @@ private:
     bool failed = false;            // 分钟 K 末次没取到
     int touched = kSlots;           // 上次发布后改写过根的最早槽
     std::shared_ptr<const Day> day; // 当日快照 (发布时建; 空 = 待建; 竞价段 = 竞价的 Day, 匹配价变即重建)
+    std::pair<int, int> tail{1, 0}; // day 所带的尾 [lo, hi] (lo > hi = 无; 本只的尾变了即重建)
 
     bool gap() const { return lo <= hi; }
     void mark(int l, int h) { lo = std::min(lo, l), hi = std::max(hi, h); }
@@ -156,7 +161,8 @@ private:
   // 篮子当日合成到 y.days[kBasket] (源 = 个股的当日 stocks + 交接 h; 槽 [0, slots); 与上一份 was 同值的篮子沿用其指针); [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
   void fold(Today &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze, std::span<const int> touched);
   // 以下须持 mu_
-  bool stale() const { return dirty_ && date_ != 0; }
+  bool stale() const { return date_ != 0 && (dirty_ || tails() != tails_); }
+  std::vector<std::pair<int, int>> tails() const; // [批] 此刻的尾 [lo, hi] (lo > hi = 无; 行情日不是今天 / 本批未取到过 → 无)
   void state(RouteStatus &s) const;
   std::chrono::seconds tick() const; // 此刻的快照节拍: 盘中 kTick / 盘外未收完 kIdleTick / 收完 = 到下一段开
   // 有待补 (取分钟 K 的日: 在取 / 待取 / 有待补区间)
@@ -196,6 +202,7 @@ private:
   std::unordered_map<std::string, uint32_t> index_; // 新浪码 → 全局 id
   std::vector<uint32_t> order_;                     // 入队序: 全市场打散 (构造后不变)
   std::vector<std::vector<std::string>> chunks_;    // [批] 新浪码 (构造后不变)
+  std::vector<uint32_t> batch_;                     // [全局 id] 所在的批 (全市场内; 构造后不变)
   base::DirLock own_;                               // 盘上目录 (构造即独占)
 
   // 以下 mu_ (骨架的; dirty_ = 上次发布后当日有变: 快照 / 补根 / 换日 / bind)
@@ -218,7 +225,8 @@ private:
   size_t holes_ = 0;                          // 有缺口的只 (RouteStatus 的格的缺)
   size_t failed_ = 0;                         // 分钟 K 末次没取到的只 (RouteStatus 的格的失败)
   int sec_ = 0;                               // 行情日最新快照时刻 (各批之极)
-  std::vector<int> bsec_;                     // [批] 本批上次取到的快照时刻 (断档判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
+  std::vector<int> bsec_;                     // [批] 本批上次取到的快照时刻 (断档 / 尾的判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
+  std::vector<std::pair<int, int>> tails_;    // [批] 上次发布所带的尾
   base::Mapped map_;                          // 盘上缓存的映射 (空 = 尚无行情日)
   std::shared_ptr<const BasketHandoff> hand_; // 交接; 空 = 未 bind
 

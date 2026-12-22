@@ -315,6 +315,7 @@ set(MATH_PRECISE
     data/api/Tushare.cpp
     data/asset/Concept.cpp
     data/asset/Info.cpp
+    data/asset/Notice.cpp
     data/fund/Audit.cpp
     data/fund/Axis.cpp
     data/fund/Remote.cpp

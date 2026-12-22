@@ -1,12 +1,14 @@
-// TabAsset — 资产表 (列定义一张表: 格 / 排序 / 名次底色 / 截面分析同源) + 右栏 Quotes / Statistics
+// TabAsset — 资产表 (列定义一张表: 格 / 排序 / 名次底色 / 截面分析同源) + 右栏 行情 / 公告 / 统计
 //   近况列 (涨幅 / Δ5日线) = Lines 右表同一核 market::quote::recent_of: 新浪当日接上价格库的日脊末段; 快照 / 价格库发布只重填这两列 (行与其余列不动)
 //   走势列 (板块与涨幅之间) = Lines 右表走势列同一件 SparkCol (涨跌幅, A 股横轴, 日轴 = 右栏日内档), 逐行按源留, 画到才算
 //   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (lib/kit/table/Sheet.hpp, kit::rank_by / sheet_order); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
+//   公告页 = 选中标的的公告 (data/asset/Notice.hpp 月件): 按月分段, 类按钮筛 (默认藏程序类) + 标题搜索, 双击一行 = 浏览器开附件
 
 #pragma once
 
 #include "data/asset/Asset.hpp"
 #include "data/asset/Info.hpp"
+#include "data/asset/Notice.hpp"
 #include "lib/base/thread/Stage.hpp"
 #include "lib/kit/table/Sheet.hpp"
 #include "lib/rule/Sec.hpp"
@@ -60,6 +62,20 @@ struct AssetOrderKey {
   bool operator==(const AssetOrderKey &) const = default;
 };
 
+// 公告页: 选中标的的全部公告 ← (轴码, Info 构建代: 每轮同步后月件可能重建) ⇒ 筛出的行 ← (公告代, 类位, 搜索)
+struct NoticeKey {
+  std::string code; // 轴码
+  uint64_t seq = 0; // asset::Info::events.seq
+  bool operator==(const NoticeKey &) const = default;
+};
+struct NoticeRowsKey {
+  uint64_t notices = 0; // TabAssetState::notices.gen
+  unsigned cats = 0;
+  std::string search;
+  bool operator==(const NoticeRowsKey &) const = default;
+};
+inline constexpr unsigned kNoticeAll = (1u << data::asset::kNoticeCats) - 1;
+
 struct TabAssetState {
   AssetFilter filter;
   std::array<char, 256> search_buf{};                                               // 搜索框
@@ -68,11 +84,16 @@ struct TabAssetState {
   int selected_asset = -1; // 点中的行 (asset_id), Quotes 页看它
   kit::SheetSort sort;     // 表头排序 (表内读到的; 表前的显示序沿用上帧的)
 
-  // 右栏: Quotes (选中标的行情) / Statistics (选中列的截面分析); 点格子在 Statistics 页才切列
+  // 右栏: 行情 (选中标的) / 公告 (选中标的) / 统计 (选中列的截面分析); 点格子在统计页才切列
   bool quotes_page = true;
   int selected_column_idx = -1; // 截面分析的列 (-1 = 无)
   bool show_right_panel = true;
   StockState stock;
+
+  unsigned notice_cats = kNoticeAll & ~(1u << static_cast<unsigned>(data::asset::NoticeCat::Routine)); // 公告页显示的类 (位, 默认藏程序类)
+  std::string notice_search;                                                                           // 标题子串
+  base::Stage<NoticeKey, std::vector<data::asset::Notice>> notices;                                    // 发布时刻降序
+  base::Stage<NoticeRowsKey, std::vector<int64_t>> notice_rows;                                        // [显示行] ≥ 0 = notices 下标, < 0 = 月头 (−Ym)
 
   kit::SheetStage<AssetCellsKey, AssetQuoteKey, AssetCells> cells; // 格 (整表 ⇄ 行情列)
   SparkCol spark;                                                  // 走势列 (逐行按源留, 画到 / 排序到才算)
@@ -81,7 +102,7 @@ struct TabAssetState {
 
 void render_tab_asset(
     data::asset::Asset &asset,
-    const data::asset::StockInfos &stock_info,
+    const data::asset::Info &info,
     TabAssetState &asset_state,
     app::MarketHub &mk);
 

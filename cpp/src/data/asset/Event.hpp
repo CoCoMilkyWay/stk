@@ -44,6 +44,7 @@ enum class EventShape : std::uint8_t {
 //   Forecast  forecast.ann_date                      ref = 报告期, v0 / v1 = 净利变动幅度下限 / 上限 (%), text = 类型
 //   Express   express.ann_date                       ref = 报告期, v0 = 营收 (元), v1 = 净利 (元), v2 = 上年同期净利 (元)
 //   Holder    cn_stock_shareholder.publish_date      ref = 截止日, v0 = 股东户数, v1 = 环比 (比例)
+//   Alert     announcement 风险类 (data/asset/Notice.hpp) 发布日   text = 公告标题
 #define ASSET_EVENT_KINDS(X)                  \
   X(List, Point, State, "上", "上市")         \
   X(Delist, Point, State, "退", "退市")       \
@@ -60,7 +61,8 @@ enum class EventShape : std::uint8_t {
   X(Report, Point, Disc, "报", "财报")        \
   X(Forecast, Point, Disc, "预", "业绩预告")  \
   X(Express, Point, Disc, "快", "业绩快报")   \
-  X(Holder, Point, Disc, "户", "股东户数")
+  X(Holder, Point, Disc, "户", "股东户数")    \
+  X(Alert, Point, Disc, "险", "风险公告")
 
 enum class EventGroup : std::uint8_t {
 #define X(e, name) e,

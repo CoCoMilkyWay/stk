@@ -117,10 +117,10 @@ SessionSet detail::sessions_now() {
 
 SessionId session_of(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].session : SessionId::A; }
 
-Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live) {
+Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray) {
   Path24 p;
   gray24(x, y, gray, -HUGE_VAL, HUGE_VAL, p.gx, p.gy);
-  live24(x, live.empty() ? y : live, gray, p.cx, p.cy);
+  live24(x, y, gray, p.cx, p.cy);
   return p;
 }
 void plot_path24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags) {

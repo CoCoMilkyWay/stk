@@ -1,4 +1,4 @@
-// TabAsset — 资产表 + 右栏 Quotes (选中标的行情) / Statistics (选中列的截面分析)
+// TabAsset — 资产表 + 右栏 行情 (选中标的) / 公告 (选中标的) / 统计 (选中列的截面分析)
 //   列定义一张表 (kCols): 列 (表头 + 说明) / 取值 / 文本 / 格 / 悬停; 格 / 排序 / 名次底色 / 截面分析都只读它
 
 #include "market/gui/TabAsset.hpp"
@@ -824,9 +824,136 @@ void cross_section(const data::asset::Asset &asset_data, const data::asset::Stoc
   }
 }
 
+// ---- 公告页 (选中标的; 月件 data/asset/Notice.hpp): 类按钮 (左键开关 / 右键只看该类) + 标题搜索 → 按月分段的列表; 双击一行 = 浏览器开附件 ----
+using data::asset::NoticeCat;
+constexpr ImVec4 kNoticeCol[data::asset::kNoticeCats] = {
+    kit::theme::kBad,          // 风险
+    kit::theme::kWarn,         // 监管
+    kit::theme::kGrab,         // 业绩
+    kit::theme::rgb(0xffd700), // 分红
+    kit::theme::kBusy,         // 股本
+    kit::theme::kAcc,          // 重组
+    kit::theme::rgb(0x78b4ff), // 治理
+    kit::theme::kOk,           // 调研
+    kit::theme::kSub,          // 其他
+    kit::theme::kDim,          // 程序
+};
+const ImVec4 &notice_col(NoticeCat c) { return kNoticeCol[static_cast<size_t>(c)]; }
+unsigned notice_bit(NoticeCat c) { return 1u << static_cast<unsigned>(c); }
+
+void notice_bar(TabAssetState &st, const std::vector<data::asset::Notice> &all) {
+  std::array<size_t, data::asset::kNoticeCats> count{};
+  for (const data::asset::Notice &n : all)
+    ++count[static_cast<size_t>(n.cat)];
+  for (size_t c = 0; c < data::asset::kNoticeCats; ++c) {
+    const NoticeCat cat = static_cast<NoticeCat>(c);
+    const bool on = st.notice_cats & notice_bit(cat);
+    if (c)
+      ImGui::SameLine(0, 2);
+    char label[48];
+    std::snprintf(label, sizeof(label), "%s %zu##notice%zu", data::asset::notice_def(cat).name, count[c], c);
+    if (kit::toggle_btn(label, on, count[c] == 0, on ? &notice_col(cat) : nullptr))
+      st.notice_cats ^= notice_bit(cat);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+      st.notice_cats = st.notice_cats == notice_bit(cat) ? kNoticeAll : notice_bit(cat);
+    if (ImGui::IsItemHovered())
+      kit::tip("%s\n• 左键 = 显示 / 隐藏; 右键 = 只看这一类 (再点 = 全部)", data::asset::notice_def(cat).desc);
+  }
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  kit::input_text("##noticeSearch", st.notice_search, "搜索标题");
+}
+
+void notice_row(const data::asset::Notice &n, size_t i) {
+  ImGui::TableNextRow();
+  ImGui::TableSetColumnIndex(0);
+  ImGui::PushID(static_cast<int>(i));
+  char day[8];
+  std::snprintf(day, sizeof(day), "%02d-%02d", base::month_of(n.d), base::mday_of(n.d));
+  ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kSub);
+  ImGui::Selectable(day, false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick);
+  ImGui::PopStyleColor();
+  ImGui::PopID();
+  if (ImGui::IsItemHovered()) {
+    kit::Card card{.title = n.title};
+    card.row("发布", base::dash(n.d) + (n.minute ? "  " + base::hm(n.minute) : std::string()))
+        .row("类", data::asset::notice_def(n.cat).name)
+        .note(n.url.empty() ? "无附件" : "附件 " + std::to_string(n.kb) + " KB  ·  双击 = 浏览器打开");
+    card.show();
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !n.url.empty()) {
+      const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+      assert(open && "ImGui: 无 Platform_OpenInShellFn");
+      open(ImGui::GetCurrentContext(), n.url.c_str());
+    }
+  }
+  ImGui::TableSetColumnIndex(1);
+  ImGui::TextColored(notice_col(n.cat), "%s", data::asset::notice_def(n.cat).name);
+  ImGui::TableSetColumnIndex(2);
+  const bool loud = n.cat == NoticeCat::Risk, faint = n.cat == NoticeCat::Routine;
+  ImGui::PushStyleColor(ImGuiCol_Text, loud ? kit::theme::kBad : faint ? kit::theme::kDim
+                                                                       : kit::theme::kText);
+  ImGui::TextUnformatted(n.title.c_str());
+  ImGui::PopStyleColor();
+}
+
+void notice_page(TabAssetState &st, const data::asset::Asset &asset, const data::asset::Info &info) {
+  if (st.selected_asset < 0) {
+    ImGui::TextDisabled("点表里一行: 看该股公告");
+    return;
+  }
+  const data::asset::Item &a = asset.items[static_cast<size_t>(st.selected_asset)];
+  const std::string code = a.code_ex();
+  st.notices.update({code, info.events.seq}, [&](std::vector<data::asset::Notice> &v) { v = data::asset::load_notices(code); });
+  const std::vector<data::asset::Notice> &all = st.notices.val;
+  st.notice_rows.update({st.notices.gen, st.notice_cats, st.notice_search}, [&](std::vector<int64_t> &rows) {
+    rows.clear();
+    base::Ym m = 0;
+    for (size_t i = 0; i < all.size(); ++i) {
+      const data::asset::Notice &n = all[i];
+      if (!(st.notice_cats & notice_bit(n.cat)) || (!st.notice_search.empty() && n.title.find(st.notice_search) == std::string::npos))
+        continue;
+      if (const base::Ym nm = base::ym_of(n.d); nm != m)
+        rows.push_back(-(m = nm));
+      rows.push_back(static_cast<int64_t>(i));
+    }
+  });
+
+  const data::asset::StockInfo *info_s = find_info(a, info.stocks);
+  ImGui::Text("%s  %s", info_s && !info_s->name.empty() ? info_s->name.c_str() : "-", code.c_str());
+  ImGui::SameLine();
+  ImGui::TextDisabled("  共 %zu 条", all.size());
+  if (all.empty()) {
+    ImGui::TextDisabled("无公告 (公告月件随每轮同步构建)");
+    return;
+  }
+  notice_bar(st, all);
+
+  const std::vector<int64_t> &rows = st.notice_rows.val;
+  if (!ImGui::BeginTable("##Notices", 3, kit::kSheetFlags | ImGuiTableFlags_ScrollY, ImVec2(0, 0)))
+    return;
+  ImGui::TableSetupColumn("日", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableSetupColumn("类", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableSetupColumn("标题", ImGuiTableColumnFlags_WidthStretch);
+  ImGuiListClipper clip;
+  clip.Begin(static_cast<int>(rows.size()));
+  while (clip.Step())
+    for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
+      const int64_t x = rows[static_cast<size_t>(r)];
+      if (x >= 0) {
+        notice_row(all[static_cast<size_t>(x)], static_cast<size_t>(x));
+        continue;
+      }
+      ImGui::TableNextRow();
+      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(kit::theme::kFrame));
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextColored(kit::theme::kAcc, "%s", base::dash_ym(static_cast<base::Ym>(-x)).c_str());
+    }
+  ImGui::EndTable();
+}
+
 } // namespace
 
-void render_tab_asset(data::asset::Asset &asset, const data::asset::StockInfos &stock_info, TabAssetState &asset_state, app::MarketHub &mk) {
+void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, TabAssetState &asset_state, app::MarketHub &mk) {
+  const data::asset::StockInfos &stock_info = info.stocks;
   const std::vector<data::asset::Item> &assets = asset.items;
   // 每资产统计由扫描一次算好 (见 ScanService::run), 这里只等它到位
   if (asset.asset_stats.size() != assets.size()) {
@@ -863,6 +990,11 @@ void render_tab_asset(data::asset::Asset &asset, const data::asset::StockInfos &
           title = (info && !info->name.empty() ? info->name : std::string("-")) + "  " + a.code_ex();
         }
         render_stock_panel(mk, asset_state.stock, title);
+        ImGui::EndTabItem();
+      }
+      if (ImGui::BeginTabItem("公告")) {
+        asset_state.quotes_page = true;
+        notice_page(asset_state, asset, info);
         ImGui::EndTabItem();
       }
       if (ImGui::BeginTabItem("统计")) {

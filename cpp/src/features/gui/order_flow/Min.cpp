@@ -32,6 +32,7 @@ constexpr uint8_t kEventRank[] = {
     3, // Forecast
     2, // Express
     0, // Holder
+    4, // Alert
 };
 static_assert(std::size(kEventRank) == data::asset::kEventKinds, "kEventRank 与 ASSET_EVENT_KINDS 逐行对齐");
 
@@ -131,6 +132,9 @@ void event_detail(std::span<const data::asset::Event> evs, size_t i, const data:
     else
       std::snprintf(buf, n, "截止 %s  %.0f户  环比 %+.1f%%", base::dash(e.ref).c_str(), v[0], v[1] * 100.0f);
     return;
+  case data::asset::EventKind::Alert:
+    std::snprintf(buf, n, "%s", t);
+    return;
   }
   assert(false && "event_detail: 未知事件种类");
 }
@@ -206,7 +210,7 @@ void plot_event_lanes(const app::OrderFlow::EventMarks &em, const data::asset::E
   if (hits.empty())
     return;
   constexpr size_t kMaxLines = 12;
-  char buf[256];
+  char buf[512];
   ImGui::BeginTooltip();
   for (size_t i = 0; i < std::min(hits.size(), kMaxLines); ++i) {
     const data::asset::Event &e = evs[hits[i]];

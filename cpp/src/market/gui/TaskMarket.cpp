@@ -100,7 +100,7 @@ kit::TaskHandle create_market_task(std::shared_ptr<app::MarketHub> quote, std::s
     ImGui::BeginChild("MarketTab", ImVec2(0, 0), false);
     ImGui::Spacing();
     if (idx == kTabAsset) {
-      market::gui::render_tab_asset(data.asset, data.asset_info.stocks, state->asset_state, *state->quote);
+      market::gui::render_tab_asset(data.asset, data.asset_info, state->asset_state, *state->quote);
       ImGui::EndChild();
       return;
     }

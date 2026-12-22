@@ -91,7 +91,7 @@ struct Info {
     return s.known ? &s : nullptr;
   }
 
-  // 本地 parquet → 全部字段 (实现 data/asset/Info.cpp). 返回 false = 本地数据缺失 (首跑需先联网同步).
+  // 本地 parquet → 全部字段 (实现 data/asset/Info.cpp; 顺带对齐公告月件, data/asset/Notice.hpp). 返回 false = 本地数据缺失 (首跑需先联网同步).
   // 进度: p.begin(Running, 分片数) + 逐分片计步; stage(说明) = 阶段切换
   bool build(const data::fund::Round &r, base::Progress &p, const std::function<void(std::string)> &stage);
 };

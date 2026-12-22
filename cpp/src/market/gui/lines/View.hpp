@@ -65,6 +65,7 @@ struct Line {
 struct LineTail {
   int k = -1;
   std::vector<double> x, y;
+  std::vector<uint8_t> est; // [点] 估值 (缺口的估价, Bars::guess: 快照没盯住 / 分钟 K 未补到)
   double r = 0.0;
 };
 // 线 + 尾 (切片读的整条; 不拷): 点 = 线的点 + 尾的点, 日末视图 / 前缀和同 Line 接到尾
@@ -75,6 +76,8 @@ struct LineRef {
   size_t size() const { return c->x.size() + (tail() ? t->x.size() : 0); }
   double x(size_t j) const { return j < c->x.size() ? c->x[j] : t->x[j - c->x.size()]; }
   double y(size_t j) const { return j < c->x.size() ? c->y[j] : t->y[j - c->x.size()]; }
+  bool est(size_t j) const { return j >= c->x.size() && t->est[j - c->x.size()]; }
+  bool guessed() const { return tail() && std::ranges::find(t->est, uint8_t{1}) != t->est.end(); } // 尾里有估值点
   int day(size_t j) const { return j < c->x.size() ? c->day(j) : t->k; }
   int l() const { return tail() ? t->k : c->l; }
   double end(int k) const { return tail() && k > t->k ? t->y.back() : c->end(k); }
@@ -315,6 +318,7 @@ struct LinesSlice {
   size_t size() const { return j1 - j0; }
   double x(size_t i) const { return std::max(c.x(j0 + i), x0); }
   double y(size_t i) const { return c.y(j0 + i) / base; }
+  bool est(size_t i) const { return c.est(j0 + i); }
   int day(size_t i) const { return c.day(j0 + i); }
 };
 // MARGIN 右表的区间末数 (估值行; 区间内 (含起点前收日) 末个有总市值的日, 见 Ledger::cap): 总市值 | 两融两口余额 [亿元] | 两融两口余额占比; 只占比有名次

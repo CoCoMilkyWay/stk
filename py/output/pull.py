@@ -88,8 +88,7 @@ def _fetch(todo, remote, need):
     with ThreadPoolExecutor(WORKERS) as ex:
         pending = {ex.submit(_get, p, *remote[p], prog) for p in todo}
         while pending:
-            done, pending = wait(pending, timeout=0.5,
-                                 return_when=FIRST_EXCEPTION)
+            done, pending = wait(pending, timeout=0.5, return_when=FIRST_EXCEPTION)
             prog.show()
             for f in done:
                 if f.exception():
@@ -108,7 +107,9 @@ def main():
     if TMP.exists():
         shutil.rmtree(TMP)
     TMP.mkdir(parents=True)
-    assert TMP.stat().st_dev == OUTPUT.stat().st_dev, f"{TMP} 与 {OUTPUT} 不同盘, 改名换上不原子"
+    assert (
+        TMP.stat().st_dev == OUTPUT.stat().st_dev
+    ), f"{TMP} 与 {OUTPUT} 不同盘, 改名换上不原子"
 
     print(f"r2://{common.BUCKET}/{common.PREFIX} → {OUTPUT}\n")
     remote, local = common.list_remote(), common.list_local(OUTPUT, only_selected=True)
@@ -123,7 +124,8 @@ def main():
     print(f"  覆盖 {len(upd)} 个 · {common.size(total(upd))}  (与云端不符)")
     common.show(upd, sizes, "~")
     print(
-        f"  删除 {len(dele)} 个 · {common.size(sum(local[p] for p in dele))}  (云端没有)")
+        f"  删除 {len(dele)} 个 · {common.size(sum(local[p] for p in dele))}  (云端没有)"
+    )
     common.show(dele, local, "-")
     todo = new + upd
     if not todo and not dele:

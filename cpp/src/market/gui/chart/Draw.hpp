@@ -84,14 +84,14 @@ std::pair<base::Ymd, int> when_of(double x, const std::vector<base::Ymd> &days, 
 // 十字光标竖线的 x (日内栏 / NAV 主图同一口径): 鼠标 x 吸附到分钟 —— A 股钟 = 最近的槽 (截在日轴 nd > 0 日内), 24h (ck) = 最近的墙钟分
 double cross_x(double mx, size_t nd, const Clock24 *ck);
 
-inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.3f); // 标的不交易的段 (补的持平 / 合成分钟的插值跨休市 / 末点到此刻) 的淡灰 (日内栏 / NAV 主图 / 走势格同一色)
-// 一条线画出的两种段 (日内栏 / NAV 主图 / 走势格同一形同一画法): 彩 (cx, cy) = 交易段 (live24, 段间 NaN 断开) ⇄ 灰 (gx, gy) = 本标的不交易的段
-//   (gray24; kShut 淡画, 彩线让开); A 股钟 (无灰) = 只有彩
+inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.3f); // 不是实根的段 (补的持平 / 合成分钟的插值跨休市 / 末点到此刻 / 挨着缺口估值点) 的淡灰 (日内栏 / NAV 主图 / 走势格同一色)
+// 一条线画出的两种段 (日内栏 / NAV 主图 / 走势格同一形同一画法): 彩 (cx, cy) = 实根段 (live24, 段间 NaN 断开) ⇄ 灰 (gx, gy) = 不是实根的段
+//   (gray24; kShut 淡画, 彩线让开); A 股钟无休市持平, 灰段只有挨着缺口估值点的
 struct Path24 {
   std::vector<double> cx, cy, gx, gy;
 };
-// 点列 (x, y; gray = Line24::gray, 空 = 全交易) 的两种段; live = 彩段取的 y (估值点断开; 空 = y)
-Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, std::span<const double> live = {});
+// 点列 (x, y; gray = Line24::gray, 空 = 全是实根) 的两种段
+Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray);
 // 当前图画一条: 彩 = item label (col, 宽 w, flags) + 灰 = kShut (不进图例 / fit)
 void plot_path24(const char *label, const Path24 &p, const ImVec4 &col, float w, ImPlotItemFlags flags = 0);
 

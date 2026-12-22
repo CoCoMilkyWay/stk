@@ -329,11 +329,21 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
     thin(at.empty() ? s.size() : at.size(), [&](size_t k) { return s.x(pk(k)); }, [&](size_t k) { return s.y(pk(k)); }, x0, x1, pw, pf.ck, x, y, src);
     for (size_t &k : src)
       k = pk(k);
+    std::vector<uint8_t> g; // [抽稀点] 挨着估值点的段灰画 (同日内栏)
+    if (s.c.guessed()) {
+      g.assign(x.size(), 0);
+      for (size_t j = 1; j < x.size(); ++j)
+        if (s.est(src[j]) || s.est(src[j - 1]))
+          g[j] = quote::kGrayHold;
+    }
     if (!pf.ck) {
-      t.cx = std::move(x), t.cy = std::move(y);
+      if (g.empty())
+        t.cx = std::move(x), t.cy = std::move(y);
+      else
+        t = split24(x, y, g);
       return;
     }
-    const quote::Line24 h = quote::hold24(*pf.ck, x, y, {}, src, live);
+    const quote::Line24 h = quote::hold24(*pf.ck, x, y, g, src, live);
     t = split24(h.x, h.y, h.gray);
   });
   th.frame = ImGui::GetFrameCount();

@@ -198,6 +198,7 @@ inline const ImU32 kEventColor[] = {
     IM_COL32(100, 200, 255, 255),             // Forecast
     IM_COL32(180, 255, 100, 255),             // Express
     IM_COL32(255, 170, 140, 255),             // Holder
+    IM_COL32(255, 60, 60, 255),               // Alert
 };
 static_assert(std::size(kEventColor) == data::asset::kEventKinds, "kEventColor 与 ASSET_EVENT_KINDS 逐行对齐");
 

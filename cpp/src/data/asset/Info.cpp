@@ -13,12 +13,14 @@
 //                                                         balance_general_pit) + cn_stock_dividend 近 1/3/5 个会计年度
 //                                                         (锚 = income_general_pit 最新年报年度)
 //     land_factors    factors   ← cn_stock_real_bar1d.adjust_factor 变点
-//     land_events     events    ← 种类表各源表 (data/asset/Event.hpp): 单点 = 档案 + 涨跌停 + kPts 逐行; 区间 = 逐日标记按交易日连段
+//     land_events     events    ← 种类表各源表 (data/asset/Event.hpp): 单点 = 档案 + 涨跌停 + kPts 逐行 + 风险公告 (data/asset/Notice.hpp 月件);
+//                                 区间 = 逐日标记按交易日连段
 //     land_suspended  suspended ← cn_stock_status 逐日停牌标记
 //   days ← all_trading_days 全日历; bar1m_end ← bar1m 末个分片日; quote_end ← bar1d 水位 ∧ bar1m_end (行情的基本面段);
 //   pit_end ← 构建方按日频面板的口径填 (fund::last_day; Bar 档源末日 = min(bar1m_end, pit_end))
 #include "data/asset/Info.hpp"
 
+#include "data/asset/Notice.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/fund/Derive.hpp"
 #include "data/fund/Scan.hpp"
@@ -848,6 +850,16 @@ bool Info::build(const data::fund::Round &round, base::Progress &p, const std::f
              });
            });
 
+  // ---- 风险公告 ← 公告月件 (先对齐 announcement 各月分片) ----
+  stage("公告索引 (巨潮 announcement → 按股月件)");
+  EventAcc alerts;
+  for (const RiskNotice &n : refresh_notices(cat))
+    if (const std::uint32_t id = ids.find(n.code); id != Ids::kNone) {
+      EventRow e = point(id, EventKind::Alert, n.d);
+      e.text = n.title;
+      alerts.push(e);
+    }
+
   p.begin(base::Phase::Running, scan.files());
   stage("构建 asset::Info (并行扫描分片)");
   scan.run(p.done);
@@ -862,6 +874,7 @@ bool Info::build(const data::fund::Round &round, base::Progress &p, const std::f
   pts.push_back(std::move(status.limits));
   for (Part<EventAcc> &part : point_p)
     pts.push_back(std::move(part).take());
+  pts.push_back(std::move(alerts));
 
   out.stocks.assign(nid, {});
   land_basic(out.stocks, basic, pit_name, industry);

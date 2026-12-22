@@ -34,22 +34,10 @@ LINT = False
 # op_check 与 app_main (Alpha→Operators 页 GPU 列) 一并链 cudart; OFF 链 stub, GPU 列显示 n/a.
 ENABLE_CUDA = True
 
-# 同步 GitHub 的通道: "" 直连 (无视环境变量里的代理), 否则为代理地址
-GIT_PROXY = ""
-# GIT_PROXY = "http://127.0.0.1:10808"
-
 REPO_ROOT = Path(__file__).resolve().parent
 PROJECT_DIR = REPO_ROOT / "cpp" / "projects" / APP_NAME
 BUILD_DIR = PROJECT_DIR / "build"
 BINARY = BUILD_DIR / "bin" / f"app_{APP_NAME}"
-
-
-def _start_fetch():
-    """Fetch upstream in background; overlaps network latency with cleanup/format."""
-    env = os.environ | {"GIT_TERMINAL_PROMPT": "0"}
-    return subprocess.Popen(
-        ["git", "-c", f"http.proxy={GIT_PROXY}", "fetch", "--quiet"], env=env
-    )
 
 
 def _git(*args):
@@ -60,35 +48,6 @@ def _git(*args):
 
 def _git_paths(*args):
     return [p for p in _git(*args, "-z").split("\0") if p]
-
-
-def _sync_remote(fetch):
-    """Fast-forward to upstream if behind, then re-exec so run.py itself is fresh.
-    Upstream wins on collisions: untracked files in the way are deleted, conflicting local edits are discarded.
-    """
-    assert fetch.wait(timeout=15) == 0, "git fetch failed"
-    behind = _git("rev-list", "--count", "HEAD..@{u}").strip()
-    if behind == "0":
-        return
-    print(f"Pulling {behind} new commit(s)...")
-    for path in _git_paths("diff", "--name-only", "--diff-filter=A", "HEAD", "@{u}"):
-        if os.path.lexists(path):
-            print(f"  overwrite local: {path}")
-            os.remove(path)
-
-    subprocess.run(["git", "merge", "--ff-only",
-                   "--autostash", "@{u}"], check=True)
-    # autostash 回放冲突时 merge 仍返回 0: 冲突文件留着冲突标记, 整份本地改动另存进 stash
-    unmerged = _git_paths("diff", "--name-only", "--diff-filter=U")
-    if unmerged:
-        for path in unmerged:
-            print(f"  overwrite local: {path}")
-        subprocess.run(["git", "checkout", "HEAD",
-                       "--", *unmerged], check=True)
-        subprocess.run(["git", "reset", "--quiet"], check=True)
-        subprocess.run(["git", "stash", "drop", "--quiet"], check=True)
-    assert not _git_paths("diff", "--name-only", "--diff-filter=U")
-    os.execv(sys.executable, [sys.executable] + sys.argv)
 
 
 def _prune_untracked():
@@ -107,8 +66,7 @@ def _prune_untracked():
 
 def _cleanup_processes():
     """Kill old processes."""
-    subprocess.run(
-        ["pkill", "-f", f"app_{APP_NAME}"], capture_output=True, check=False)
+    subprocess.run(["pkill", "-f", f"app_{APP_NAME}"], capture_output=True, check=False)
     time.sleep(0.3)
 
 
@@ -116,7 +74,6 @@ def main():
     assert MODE in launch.MODES, MODE
     assert BUILD or BINARY.is_file(), f"binary not found: {BINARY}"
     os.chdir(REPO_ROOT)
-    fetch = _start_fetch()
 
     print("Cleanup...")
     _cleanup_processes()
@@ -128,9 +85,6 @@ def main():
     if LINT:
         print("\nLinting...")
         subprocess.run([sys.executable, "py/cpp/lint.py"], check=True)
-
-    print("\nSyncing remote...")
-    # _sync_remote(fetch)
 
     print("\nScanning untracked...")
     _prune_untracked()
