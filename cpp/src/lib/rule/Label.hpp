@@ -106,11 +106,11 @@ inline constexpr const char *kHoldToken[] = {HOLDS(HOLD_TOKEN_ONE)};
 #undef HOLD_TOKEN_ONE
 static_assert(sizeof(kHoldToken) / sizeof(kHoldToken[0]) == kHoldCount);
 inline std::string_view hold_token(HoldId h) { return kHoldToken[h]; }
-// 显示名: "5m" / "close" / "T+1O" / "T+2"
+// 显示名: "5m" / "close" / "T+1开" / "T+2"
 inline std::string hold_name(HoldId h) {
   switch (hold_kind(h)) {
   case HoldKind::Open:
-    return "T+" + std::to_string(hold_n(h)) + "O";
+    return "T+" + std::to_string(hold_n(h)) + "开";
   case HoldKind::Same:
     return "T+" + std::to_string(hold_n(h));
   default:
@@ -229,7 +229,7 @@ static_assert(kPendDays == 26, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 �
 //     |--------|-------|-------------------|------------------------|-----------------------------|-----------|----------------------------|
 //     | <n>m   | <n>m  | 行长 ≤ n 的分钟层 | C(行) @ E              | C(行)+n @ E (过 14:57 掩)   | n / N     | n / N · J / S              |
 //     | close  | close | 非 day            | C(行) @ E              | C(D) @ 收盘撮合             | S         | Σ_{j<J} (S − 1 − j) / S    |
-//     | T+1O   | t1o   | 全部              | C(行) @ E; day 层 C(D) | O(D+1) @ 开盘撮合           | S         | (S + 1) / 2 + open_row     |
+//     | T+1开  | t1o   | 全部              | C(行) @ E; day 层 C(D) | O(D+1) @ 开盘撮合           | S         | (S + 1) / 2 + open_row     |
 //     | T+N    | t<N>  | N = 1 全部; N ≥ 2 行长 ≥ 15 分钟 | C(行) @ E; day 层 C(D) | D+N 日同一行 @ E (day: C) | N · S | N · S              |
 //
 //   【协议表 2: 开关仓策略】
@@ -281,7 +281,7 @@ HOST_DEV constexpr bool hold_ok(HoldId h, const Geo &g) {
 struct Hold {
   HoldId id = kHoldM1;
   Geo g;
-  int h = 1;    // 独立样本口径的行数 (lag / 交接间距): 分钟型 = n / N; close / T+1O = 一段 S 行; T+N 同刻 = N 段
+  int h = 1;    // 独立样本口径的行数 (lag / 交接间距): 分钟型 = n / N; close / T+1开 = 一段 S 行; T+N 同刻 = N 段
   int row = -1; // 调仓时刻 (段内行): 只此行开仓 (每日一批); −1 = 每行一批
 
   // 行 t 开仓: 在调仓时刻上 (缺省每行), 且非段末尾部 (分钟型 exit 锚点越过最后可成交锚点 (持有期缩短) / 收盘型 entry 越过 (即建即平) → 不开仓; 日级型恒开)

@@ -97,7 +97,7 @@ struct Opened {
 };
 
 // ---- 层与持有期的成文 (张量头 / 系统提示同一份) ----
-std::string hold_cell(rule::HoldId h, int seg);                   // 持有期一格: "15m (1 行)" / "close (至当日收盘)" / "T+1O (至次日开盘)" / "T+2 (34 行)"
+std::string hold_cell(rule::HoldId h, int seg);                   // 持有期一格: "15m (1 行)" / "close (至当日收盘)" / "T+1开 (至次日开盘)" / "T+2 (34 行)"
 std::string hold_where(rule::HoldId h, int seg);                  // 持有期一句: "T+2 (34 行, 2 日后同一行平)"
 std::string rows_of(const std::string &level, int seg, int open); // 层的行一句: "15m 层, 竞价 1 + 连续 16" / "1d 层, 每天 1 行 (收盘)" (张量头的 "行" 维)
 

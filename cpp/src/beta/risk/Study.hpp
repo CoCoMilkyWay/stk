@@ -1,16 +1,22 @@
 // Study — 事件研究 (持有视角): 事件 (beta/risk/Event.hpp) × all.bar 日行 (原料带 features/pool/Select.hpp + 直读几列) → 各条件的收益期限结构 / 卖出期限结构 / 理想 CAR / 首个可卖日
 //   基准行 b = 首个能对事件作出反应的交易日的前一交易日 (b 收盘时已持有): 首篇发布时刻 ≥ 15:00 → 不晚于发布日的末个交易日; 否则 (盘前 / 盘中 / 只有日期的 0 点) → 早于发布日的末个交易日
 //     (巨潮把当晚披露的公告记在次一交易日的 0 点); 反应日 (b + 1) 不在库内 / 不在 all.bar 轴的事件不计
-//   期限 kTerms = T+1O (次日开盘) + T+1 … T+kMaxDays (第 N 日收盘), 逐日 = 名义平仓时点; 收益期限结构三条线 (一律超额):
-//     毛 = 名义价点 (理想, 不看可成交): T+1O = 次日开盘 / 前收, T+N = 后复权收盘之比 (= 理想 CAR 第 N 日)
+//   期限 kTerms = T+1开 (次日开盘) + T+1 … T+kMaxDays (第 N 日收盘), 逐日 = 名义平仓时点; 收益期限结构三条线 (一律超额):
+//     毛 = 名义价点 (理想, 不看可成交): T+1开 = 次日开盘 / 前收, T+N = 后复权收盘之比 (= 理想 CAR 第 N 日)
 //     净 · 首个可交易 = 名义价点卖不出 (封跌停 / 停牌) 顺延到之后首个可卖的时刻, 日线近似: 逐日先看开盘 (> 跌停 → 开盘价),
 //       再看盘中 (最高 > 跌停 → 按跌停价, 即打开跌停的那一刻)
-//     净 · 首个可交易收盘 = 名义平仓日起首个收盘价点可卖的交易日收盘 (T+1O 自次日收盘起)
+//     净 · 首个可交易收盘 = 名义价点卖不出时, 名义平仓日起首个收盘价点可卖的交易日收盘
 //     两净都在 settle_of 日仍卖不出时按其收盘结清 (同标签: 基准行起 kSettle 日, 更长的期限 = 名义平仓日 + kDeferDays), 再减卖出一侧税佣 (Config::fee)
-//   超额 = 减基准同期收益 (基准 = 全A / 池成员 等权, Bench): 毛 / 首个可交易 = 到名义平仓时点 (T+1O = 基准隔夜), 首个可交易收盘 = 到实际卖出日收盘
-//   卖出期限结构: 名义价点的 可卖 (有成交 ∧ 未封跌停; T+1O = 开盘 > 跌停, T+N = 收盘价点可卖) ⇄ 停牌 两率 (互斥, 余下 = 封跌停)
+//   超额 = 减基准同期收益, 基准 = 同组成员同期收益的截面中位 (Bench): 组 = 基准行当日的成员 (全A 在市 / 池成员) 按基准行前 kVolDays 日波动率分五档, 事件股落哪档比哪档
+//     (随机抽股的超额中位 = 0, 波动拖累一并扣掉; 等权平均作基准时个股收益右偏 ⇒ 超额中位天然为负, 越长越高波动越负)
+//     毛 / 首个可交易 = 到名义平仓时点 (T+1开 = 成员隔夜收益的中位), 首个可交易收盘 = 名义价点可卖到名义时点, 否则到实际卖出日收盘
+//   卖出期限结构: 名义价点的 可卖 (有成交 ∧ 未封跌停; T+1开 = 开盘 > 跌停, T+N = 收盘价点可卖) ⇄ 停牌 两率 (互斥, 余下 = 封跌停)
 //   首个可卖日 = b 之后首个 有成交 ∧ 最高 > 跌停 的交易日是第几日; 价一律取 f16 落盘值 (跌停上方一档可能与跌停同值, 判可卖偏严)
-//   CAR = 理想路径: 自行 b 收盘起的后复权收盘累计超额收益 (不看可成交), 窗 [−kPre, kMaxDays] 日
+//   CAR = 理想路径: 自行 b 收盘起的后复权收盘累计超额收益 (不看可成交; 基准同上), 窗 [−kPre, kMaxDays] 日
+//   分类 (各条件, 按毛的中位曲线 (smooth 平滑) 的谷底): 强度 = 谷底 ≤ kStrongDrop 强 / ≤ kMidDrop 中 / 否则弱; 周期 = 谷底所在日 ≥ kTenorLong 长 / ≥ kTenorMid 中 / 否则短;
+//     低开 = 次日开盘的超额中位 (毛 T+1开) ≤ kDeepGap 深 / ≤ kMidGap 中 / 否则浅; 严重 = 次日可卖率 (基准行次日 有成交 ∧ 最高 > 跌停) < kSevereSell
+//   卖出方案 (强度 ≥ 中): T+d开 / T+d收 (d ≤ kPlanDays) = 名义在第 d 日开盘 / 收盘卖 × 卖不出的顺延法 (首个可交易 / 首个可交易收盘); 各方案的 净超额中位 取最高 = 最优,
+//     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列)
 #pragma once
 
 #include "beta/risk/Event.hpp"
@@ -30,7 +36,7 @@ namespace beta::risk {
 
 inline constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
-// 期限 (横轴序): [0] = T+1O, [N] = T+N
+// 期限 (横轴序): [0] = T+1开, [N] = T+N
 struct Term {
   int n;     // 名义平仓日 = 基准行起第 n 个交易日
   bool open; // 名义价点 = 该日开盘 (否则收盘)
@@ -74,10 +80,22 @@ struct Windows {
 std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, std::shared_ptr<const Events> ev,
                                        const features::pool::Cancel *cancel, const features::pool::Tick &tick);
 
-// 基准 [原料带行] (成员 = 全A (pk 空: 前一行在市) / 池 p 当日成员, 等权): 收盘指数 (首行 1, 逐日 × (1 + 后复权收盘日收益均值)) + 当日隔夜收益均值
+// 基准: 逐个用到的基准行 b, 成员 (全A = pk 空: 行 b 在市 / 池 p 行 b 当日成员) 按波动率 (b 之前 kVolDays 日后复权日对数收益的标准差, 不足 kVolMin 日 = 缺) 分 kVolBins 档
+//   + 全体一组 (波动缺的事件股比它); 每组: 自 b 收盘起到第 k 日收盘 (k ∈ [−kPre, kW)) ⇄ 到第 d 日开盘 (d ∈ [1, kPlanDays]) 的后复权收益中位
+inline constexpr int kVolDays = 60, kVolMin = 40, kVolBins = 5;
+inline constexpr int kGroups = kVolBins + 1, kAllGroup = kVolBins;
+inline constexpr int kBk = kPre + kW;     // 收盘基准的 k 槽数 (下标 = k + kPre)
+inline constexpr int kPlanDays = 20;      // 卖出方案看到第几日
+inline constexpr int kBo = kPlanDays + 1; // 开盘基准的 d 槽数 (下标 = d; 0 不用)
 struct Bench {
-  std::vector<double> close;
-  std::vector<float> night;
+  std::vector<int32_t> slot;  // [行] 基准行 → 槽 (−1 = 没有事件以它为基准行)
+  std::vector<float> ret;     // [槽 · kGroups · kBk]
+  std::vector<float> open;    // [槽 · kGroups · kBo]
+  std::vector<uint8_t> group; // [事件] 事件股所在组
+  // 事件 e (基准行 b) 的基准: 自 b 收盘到第 k 日收盘 ⇄ 到第 d 日开盘
+  size_t of(size_t e, int b) const { return static_cast<size_t>(slot[static_cast<size_t>(b)]) * kGroups + group[e]; }
+  float at(size_t e, int b, int k) const { return ret[of(e, b) * kBk + static_cast<size_t>(k + kPre)]; }
+  float at_open(size_t e, int b, int d) const { return open[of(e, b) * kBo + static_cast<size_t>(d)]; }
 };
 Bench bench(const Windows &w, const features::pool::Picks *pk, features::PoolId p);
 
@@ -111,6 +129,29 @@ constexpr int sell_bin(int k) { return k == 1 ? 0 : k == 2          ? 1
                                                 : k >= 4 && k <= 5  ? 3
                                                 : k >= 6 && k <= 10 ? 4
                                                                     : 5; }
+// 卖出方案: 下标 p → 第 plan_day(p) 日 开盘 / 收盘 名义卖 × 卖不出的顺延法 plan_line(p) (kFirst 首个可交易 / kClose 首个可交易收盘)
+inline constexpr int kPlans = 4 * kPlanDays;
+constexpr int plan_day(int p) { return p / 4 + 1; }
+constexpr bool plan_open(int p) { return p / 2 % 2 == 0; }
+constexpr Line plan_line(int p) { return p % 2 ? kClose : kFirst; }
+
+// 分类
+enum Strength : int8_t { kWeak,
+                         kMidStrength,
+                         kStrong };
+enum Tenor : int8_t { kShort,
+                      kMidTenor,
+                      kLong };
+enum Gap : int8_t { kGapShallow,
+                    kGapMid,
+                    kGapDeep };
+inline constexpr float kStrongDrop = -0.10f, kMidDrop = -0.05f; // 强度: 毛的中位曲线谷底
+inline constexpr int kTenorMid = 10, kTenorLong = 50;           // 周期: 谷底所在日
+inline constexpr float kDeepGap = -0.05f, kMidGap = -0.02f;     // 低开: 次日开盘的超额中位 (= 毛 T+1开)
+inline constexpr float kSevereSell = 0.8f;                      // 严重: 次日可卖率低于它
+// 期限曲线的平滑 (逐日中位在长期限上事件少而抖; 分类与显示同一份): 期 h 取 [h − k, h + k] 内有限值的中位, k = ⌊日数 / 10⌋ (T+10 之前与 T+1开 不动)
+void smooth(const float *y, float *out);
+
 enum Band : int { kBandMed,
                   kBandLo, // 25%
                   kBandHi, // 75%
@@ -126,12 +167,24 @@ struct CondStat {
   uint32_t sell[kSellBins] = {};
   float car[kBands][kCarW];                    // 理想路径
   std::vector<std::pair<int, uint32_t>> years; // 事件日年 → 事件数 (升序)
+  // 分类 + 卖出方案
+  float drop = kNaN; // 毛的中位曲线 (平滑) 谷底
+  int trough = -1;   // 谷底所在期限下标 (−1 = 无)
+  Strength strength = kWeak;
+  Tenor tenor = kShort;
+  float open1 = kNaN; // 次日开盘的超额中位 (= 毛 T+1开)
+  Gap gap = kGapShallow;
+  float sell1 = kNaN; // 次日可卖率
+  bool severe = false;
+  float plan[kPlans]; // 各方案的净超额中位 (减卖出税佣)
+  int best = -1;      // 最优方案 (强度 < 中 / 无 = −1); plan_line(best) = 该条件的卖法
 };
 
 struct Row {
   uint32_t ev = 0;     // Events::events 下标
   float y[kLines][kH]; // 超额收益 (不可算 = NaN)
   Fill fill[kH];       // 名义价点的成交
+  float plan[kPlans];  // 各方案的净超额 (不可算 = NaN)
   int8_t sell = -1;    // 首个可卖日 (0 = 窗内都不可卖, −1 = 窗被库末截断)
 };
 
