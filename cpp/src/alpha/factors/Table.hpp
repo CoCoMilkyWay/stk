@@ -1,7 +1,7 @@
 // Table — 因子层公共类型 (各服务与装载层共用):
 //   因子层 FactorLevel (FactorLevelId / PerFactorLevel) + 持有期开关仓描述 HoldPts ↔ 网格层 / 因子子目录 / K 线列;
 //   字段表视图 FeatureTable (X 叶 ↔ Y 门控 / 标签 / 成本 + K 线 / 复权 / 估值七叶; 每进程代按层建一次 table_of, 全仓共享);
-//   作用域 FactorScope (+ 年数上限 year_cap) + 请求 Request<Spec> / FactorRef (+ 择时口径 timed); 评估结果 EvalStat + AlphaDist.
+//   作用域 FactorScope (+ 年数上限 year_cap) + 请求 Request<Spec> / FactorRef (+ 择时口径 timed / 采样 sample_holds); 评估结果 EvalStat + AlphaDist.
 #pragma once
 
 #include "alpha/cost/Model.hpp"
@@ -267,10 +267,27 @@ struct FactorRef {
   factor::stat::Frame frame = factor::stat::Frame::Cs;
   factor::stat::Ret ret = factor::stat::Ret::Excess;
   rule::HoldRows at; // 各持有期的调仓时刻 (评估口径 Mode::at); Inspect 请求里 = 钉住的档 (≥ 0; 择时口径日内 rIC 上手点的)
+  bool operator==(const FactorRef &) const = default;
 };
 // 择时口径 (因子表 / Inspect 的展示口径): CS 因子在日内层各持有期只在日内 rIC 均值最高的时刻调仓 (TS 自身按时序分位择机, 日层一日一行, 都照每行一批);
 //   = 同一作业两趟 (Engine.hpp): 每行一批 → 日内 rIC 定调仓时刻 → 按它再一趟. Search 打分 / Agent 判优仍按每行一批; 组合账按条目 peak 的调仓时刻 (PortfolioItem::ref)
 inline bool timed(factor::stat::Frame f, int seg) { return f == factor::stat::Frame::Cs && seg > 1; }
+// 采样 (择时口径的手动版: 全表统一在段内行 row 调仓): 本层标签档里在该行开仓的持有期 (尾部行不开仓的分钟型 / 收盘型不在) ⇄ 它们各钉 row
+inline rule::Holds sample_holds(const FeatureTable &ft, int row) {
+  assert(row >= 0 && row < ft.seg);
+  rule::Holds o;
+  for (int i = 0; i < ft.y.holds.n; ++i)
+    if (rule::hold_on(ft.y.holds.k[i], factor::geo_of(ft.seg)).opens(row))
+      o = o.with(ft.y.holds.k[i]);
+  return o;
+}
+inline rule::HoldRows sample_rows(const FeatureTable &ft, int row) {
+  const rule::Holds hd = sample_holds(ft, row);
+  rule::HoldRows o;
+  for (int i = 0; i < hd.n; ++i)
+    o.r[hd.k[i]] = static_cast<int16_t>(row);
+  return o;
+}
 
 // ---- 评估结果 (Run 行 / Inspect 结果同一份) ----
 struct StatScope {

@@ -5,7 +5,10 @@
 #include "alpha/gui/factors/Common.hpp"
 #include "alpha/portfolios/Portfolio.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
+#include "lib/kit/chart/TodAxis.hpp"
 #include "lib/kit/widget/Widget.hpp"
+
+#include <cmath>
 
 namespace alpha::gui {
 
@@ -13,8 +16,115 @@ using namespace detail;
 
 bool filter_field_ok(std::string_view field) { return filter_field(field) != nullptr; }
 
-void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsState &ui, const FactorsUIContext &ctx) {
+namespace {
+
+// 采样手动叠的行 = 择时口径且 Run 过的有效权重 (sample_spec 只交它们)
+bool sampled(const FactorRow &r, int seg) { return inspectable(r) && r.has_stat && timed(r.frame, seg); }
+
+// 行 o 的各持有期换成采样统计 s 里的 (s 空 / 无该持有期 = 空统计, 调仓时刻照钉 row); tod / alpha 分布留 Run 的 (与调仓时刻无关)
+void overlay(FactorRow &o, const EvalStat *s, int row) {
+  for (int j = 0; j < o.n_hold; ++j) {
+    const HS *h = s ? s->find_hold(o.hold[j].hold) : nullptr;
+    if (!h) {
+      o.hold[j] = HS{.seg = o.hold[j].seg, .hold = o.hold[j].hold, .row = row};
+      o.turn[j] = {}, o.buf[j] = {}, o.ic_pdf[j] = {}, o.years[j].clear(), o.roll[j] = {};
+      continue;
+    }
+    const size_t k = static_cast<size_t>(h - s->hold);
+    o.hold[j] = *h, o.turn[j] = s->turn[k], o.buf[j] = s->buf[k], o.ic_pdf[j] = s->ic_pdf[k], o.years[j] = s->years[k], o.roll[j] = s->roll[k];
+  }
+  if (s)
+    o.scope = s->scope, o.eval_ms = s->eval_ms, o.valid_pct = s->valid_pct, o.rank_pct = s->rank_pct;
+}
+
+constexpr float kSampleEm = 28.f; // 采样条宽 (字号倍数)
+
+// 采样: 日内最优 ⇄ 手动 (两项 cycler = 定宽按钮切换); 手动 = 一排等高柱 (一行一柱, 横轴 = 日内轴 kTodMin, 柱同 tod~: 右缘 = 行末, 宽封顶 1 / kTodBars) +
+//   吸附到行的光标 (点 / 拖定 v.sample; 当前 Hold 在该行不开仓的柱暗) + 选中行的时刻 + 采样进度
+void sample_bar(const app::SampleService &sampler, FactorView &v, const FeatureTable &ft, rule::HoldId cur) {
+  static const char *const kModes[2] = {"日内最优", "手动"};
+  const int S = ft.seg;
+  if (int mode = v.sample >= 0; cycler("采样", mode, kModes, 2)) { // 进手动: 起点 = 锚点在当前 Hold 下的调仓时刻 (无 → 末行)
+    const FactorRow *a = mode ? v.find(v.anchor) : nullptr;
+    const HS *h = a ? hold_of(*a, cur) : nullptr;
+    v.sample = !mode ? -1 : h && h->row >= 0 ? h->row
+                                             : S - 1;
+  }
+  if (ImGui::IsItemHovered())
+    kit::tip("CS 因子在日内层按哪个时刻调仓 (每日一批; 本表 Stat 列 / 小图与 Inspect 同看)\n"
+             "• 日内最优: 各持有期取日内 rIC 均值最高的一行 (Run 落盘的 peak)\n"
+             "• 手动: 全表统一在选定的一行调仓; 点 / 拖右边的条, 光标吸附到行\n"
+             "  后台逐因子现算 (不落盘, 最近 %zu 个时刻留在内存), 没算出的格为 -; 该行不开仓的持有期 (尾部行的分钟型 / 收盘型) 为 -\n"
+             "• tod~ 小图不变 (全部开仓行), 黄点随调仓时刻走\n"
+             "• TS 因子 / 日层照每行一批",
+             app::kSampleKeep);
+  if (v.sample < 0)
+    return;
+  ImGui::SameLine();
+  const ImVec2 size(kit::em(kSampleEm), ImGui::GetFrameHeight()), p0 = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton("##sample_strip", size);
+  const bool hot = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+  const factor::Geo g = factor::geo_of(S);
+  const double hi = kit::kTodMin.hi();
+  const auto px = [&](double x) { return p0.x + static_cast<float>(x / hi) * size.x; };
+  std::vector<float> x0(static_cast<size_t>(S)), x1(static_cast<size_t>(S));
+  for (size_t s = 0; s < x0.size(); ++s) {
+    const kit::TodSpan sp = kit::kTodMin.span(g, static_cast<int>(s), static_cast<int>(s));
+    x1[s] = px(sp.b), x0[s] = std::min(px(sp.b - std::min(sp.b - sp.a, hi / kTodBars)), x1[s] - 1.f);
+  }
+  int near = -1; // 柱中离光标最近的行
+  if (hot || active) {
+    const float mx = ImGui::GetIO().MousePos.x;
+    const auto dist = [&](size_t s) { return std::abs(0.5f * (x0[s] + x1[s]) - mx); };
+    size_t b = 0;
+    for (size_t s = 1; s < x0.size(); ++s)
+      if (dist(s) < dist(b))
+        b = s;
+    near = static_cast<int>(b);
+  }
+  if (active && near >= 0)
+    v.sample = near;
+  const rule::Hold hc = rule::hold_on(cur, g);
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), ImGui::GetColorU32(ImGuiCol_FrameBg));
+  const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+  const ImU32 c_on = ImGui::GetColorU32(ImVec4(dim.x, dim.y, dim.z, 0.7f)), c_off = ImGui::GetColorU32(ImVec4(dim.x, dim.y, dim.z, 0.25f));
+  const float y0 = p0.y + 3.f, y1 = p0.y + size.y - 3.f;
+  const ImU32 c_pick = ImGui::GetColorU32(kTodBest), c_hot = ImGui::GetColorU32(kit::theme::kHi);
+  for (size_t s = 0; s < x0.size(); ++s) {
+    const int r = static_cast<int>(s);
+    dl->AddRectFilled(ImVec2(x0[s], y0), ImVec2(x1[s], y1), r == v.sample ? c_pick : r == near ? c_hot
+                                                                                 : hc.opens(r) ? c_on
+                                                                                               : c_off);
+  }
+  if (near >= 0) // 光标: 吸附到行末
+    dl->AddLine(ImVec2(x1[static_cast<size_t>(near)], p0.y), ImVec2(x1[static_cast<size_t>(near)], p0.y + size.y), c_hot, 1.5f);
+  const std::vector<std::string> clk = row_clocks(ft.lv);
+  if (hot && near >= 0)
+    kit::tip("%s%s\n点 / 拖 = 全表在该行调仓", clk[static_cast<size_t>(near)].c_str(), hc.opens(near) ? "" : "  (当前 Hold 在该行不开仓)");
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(kTodBest, "%s", clk[static_cast<size_t>(v.sample)].c_str());
+  if (!hc.opens(v.sample)) {
+    ImGui::SameLine();
+    ImGui::TextColored(kit::theme::kWarn, "当前 Hold 不开仓");
+  }
+  if (sampler.busy()) {
+    size_t i = 0, n = 0;
+    {
+      std::lock_guard<std::mutex> lock(sampler.mutex);
+      i = sampler.step_i, n = sampler.step_n;
+    }
+    ImGui::SameLine();
+    ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Busy), "采样中 %zu/%zu", i, n);
+  }
+}
+
+} // namespace
+
+void sync_factors(app::FactorsService &service, const app::SampleService &sampler, FactorView &v, const TabFactorsState &ui, const FactorsUIContext &ctx) {
   const rule::Holds &hl = ctx.ft->y.holds;
+  const int S = ctx.ft->seg;
   const bool busy = service.busy();
   if (!(v.scope == ctx.dir)) {
     v.scope = ctx.dir;
@@ -25,11 +135,33 @@ void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsS
     v.hold_idx = hl.n ? hl.at(rule::kHoldT1) : 0;
     assert(v.hold_idx >= 0 && "T+1 各层皆落");
   }
+  bool fresh = false;
   if (const uint64_t ep = service.epoch.load(std::memory_order_acquire); ep != v.epoch) {
     std::lock_guard<std::mutex> lock(service.mutex);
     v.epoch = ep;
-    v.rows = service.rows;
+    v.base = service.rows;
     v.dir = service.cur.scope.dir;
+    fresh = true;
+  }
+  if (S <= 1 || v.sample >= S) // 换层: 回日内最优
+    v.sample = -1;
+  if (const uint64_t sg = sampler.gen.load(std::memory_order_acquire); fresh || v.sample != v.sampled || (v.sample >= 0 && sg != v.sample_gen)) {
+    v.rows = v.base;
+    v.sampled = v.sample, v.sample_gen = sg;
+    if (v.sample >= 0) {
+      const std::string of = app::sample_of(ctx.lv, ctx.pool, ctx.years);
+      std::lock_guard<std::mutex> lock(sampler.mutex);
+      const auto at = sampler.of == of ? sampler.cache.find(v.sample) : sampler.cache.end();
+      for (FactorRow &r : v.rows) {
+        if (!sampled(r, S))
+          continue;
+        const EvalStat *s = nullptr;
+        if (at != sampler.cache.end())
+          if (const auto it = at->second.find(app::sample_key(factor_ref(r))); it != at->second.end())
+            s = it->second.get();
+        overlay(r, s, v.sample);
+      }
+    }
   }
   v.hold_idx = std::clamp(v.hold_idx, 0, std::max(0, hl.n - 1));
   if (!v.defaulted && !busy && v.dir == ctx.dir) {
@@ -59,7 +191,35 @@ void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsS
   build_order(v, ui, ctx);
 }
 
-std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int &backend, app::PortfolioState &pui, const FactorsUIContext &ctx) {
+std::optional<app::SampleSpec> sample_spec(const FactorView &v, const FactorsUIContext &ctx) {
+  const int S = ctx.ft->seg;
+  if (v.sample < 0 || S <= 1 || !(v.dir == ctx.dir))
+    return std::nullopt;
+  app::SampleSpec s{.of = app::sample_of(ctx.lv, ctx.pool, ctx.years), .row = v.sample};
+  const size_t n = v.base.size();
+  std::vector<uint8_t> seen(n); // 文件首行 (一个文件的行连续)
+  for (const Shown &x : v.order) {
+    const std::string &f = v.base[static_cast<size_t>(x.idx)].file;
+    size_t b = static_cast<size_t>(x.idx), e = b + 1;
+    while (b > 0 && v.base[b - 1].file == f)
+      --b;
+    while (e < n && v.base[e].file == f)
+      ++e;
+    if (seen[b])
+      continue;
+    seen[b] = 1;
+    std::vector<FactorRef> g;
+    for (size_t i = b; i < e; ++i)
+      if (sampled(v.base[i], S))
+        g.push_back(factor_ref(v.base[i]));
+    if (!g.empty())
+      s.refs.push_back(std::move(g));
+  }
+  return s;
+}
+
+std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service, const app::SampleService &sampler, FactorView &v, TabFactorsState &ui, int &backend,
+                                                   app::PortfolioState &pui, const FactorsUIContext &ctx) {
   std::optional<app::FactorsSpec> act;
   const bool busy = service.busy(); // 有请求在跑: 它要写因子文件, 改文件 / 发新请求都让路
   const FeatureTable &ft = *ctx.ft;
@@ -72,7 +232,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   const rule::HoldId cur_hold = v.hold(ft);
 
   // ==========================================================================
-  // 1. 作用域 + 后端 / Hold + 停止 / 重扫 + 状态 / 开清仓规则 / 三组批量 (Run / Search / 删除); 右侧 组合两小框 (TabLines)
+  // 1. 作用域 + 后端 / Hold + 停止 / 重扫 + 状态 / 开清仓规则 + 采样 / 三组批量 (Run / Search / 删除); 右侧 组合两小框 (TabLines)
   // ==========================================================================
   ImGui::BeginGroup();
   ImGui::TextColored(kit::theme::kAcc, "1. 范围");
@@ -244,6 +404,10 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   }
   if (ft.y.holds.n > 0)
     hold_pts_line(hold_pts(cur_hold, ft.lv));
+  if (ft.seg > 1) {
+    ImGui::SameLine(0.f, kit::em(1.f));
+    sample_bar(sampler, v, ft, cur_hold);
+  }
 
   // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作>选中 = 选中行所在文件 ⇄ <动作>全部 = 过了过滤的全部文件 (暗灰段不算);
   //      一对只差对象; 都按表的显示序; 六钮同宽 ----

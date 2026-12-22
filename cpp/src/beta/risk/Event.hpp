@@ -31,10 +31,9 @@ struct Doc {
 };
 
 struct Event {
-  uint32_t id = 0;   // 全局 A 轴 id
-  uint8_t cond = 0;  // kConds 下标
-  uint8_t board = 0; // rule::Board
-  base::Ymd d = 0;   // 事件日 = 首篇发布日
+  uint32_t id = 0;  // 全局 A 轴 id
+  uint8_t cond = 0; // kConds 下标
+  base::Ymd d = 0;  // 事件日 = 首篇发布日
 };
 
 struct Events {

@@ -20,12 +20,19 @@ const FactorRow *neighbor(const FactorView &v, int dir) {
   return nullptr;
 }
 
+// 采样手动 (因子表 采样, 择时口径): 调仓时刻跟它 (在该行开仓的持有期都钉它, sample_rows), 本页不手点
+bool follows(const FactorView &v, const FactorRow &row, const FactorsUIContext &ctx) { return v.sample >= 0 && timed(row.frame, ctx.ft->seg); }
+// 该行的调仓时刻: 跟采样 ⇄ 日内 rIC 上手点的
+rule::HoldRows pin_of(const FactorView &v, const FactorRow &row, const TabInspectState &ui, const FactorsUIContext &ctx) {
+  return follows(v, row, ctx) ? sample_rows(*ctx.ft, v.sample) : ui.pin;
+}
+
 // 该行在当前作用域下的请求 key (与 make_inspect_req 产出的一致, 含钉住的调仓时刻 / 样本外); 锚点行 / 池 / 层换了先清钉住的
-std::string request_key(const FactorRow &row, const FactorsUIContext &ctx, TabInspectState &ui) {
+std::string request_key(const FactorView &v, const FactorRow &row, const FactorsUIContext &ctx, TabInspectState &ui) {
   if (std::string of = row.key + "|" + row.expr + "|" + ctx.pool + "|" + factor_level(ctx.lv).name; of != ui.pin_of)
     ui.pin = {}, ui.pin_of = std::move(of);
   FactorRef f = factor_ref(row);
-  f.at = ui.pin;
+  f.at = pin_of(v, row, ui, ctx);
   return app::inspect_key(ctx.lv, ctx.pool, ctx.years, ui.oos && inspectable(row) ? app::oos_end(row) : 0, row.key, f);
 }
 
@@ -35,13 +42,13 @@ std::optional<app::InspectAsk> auto_inspect(app::InspectService &isvc, const Fac
   const FactorRow *row = v.find(v.anchor);
   if (!row || !inspectable(*row) || !ctx.axis_ready || ctx.ft->y.holds.n == 0 || isvc.busy())
     return std::nullopt;
-  const std::string key = request_key(*row, ctx, ui);
+  const std::string key = request_key(v, *row, ctx, ui);
   if (ui.last_key == key) // 取消过 / 已发过的 key 不反复起 (Recompute 手动)
     return std::nullopt;
   if (const std::shared_ptr<const app::InspectResult> res = base::latest(isvc); res && res->key == key)
     return std::nullopt;
   ui.last_key = key;
-  return alpha::app::InspectAsk{.row = *row, .pin = ui.pin, .oos = ui.oos};
+  return alpha::app::InspectAsk{.row = *row, .pin = pin_of(v, *row, ui, ctx), .oos = ui.oos};
 }
 
 std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, TabInspectState &ui, const FactorsUIContext &ctx) {
@@ -139,16 +146,19 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
     ImGui::Dummy(ImVec2(std::max(0.f, x0 + w_max - ImGui::GetCursorPosX()), 0.f));
   }
   ImGui::EndGroup();
+  const bool follow = follows(v, row, ctx);
   if (const factor::stat::HoldStat *hs = res ? res->find_hold(cur_hold) : nullptr; hs && hs->row >= 0) {
     ImGui::SameLine(0.f, kCtlGap);
-    const bool pinned = ui.pin.r[cur_hold] >= 0;
-    ImGui::TextColored(layers::kColTop, "调仓 %s%s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str(), pinned ? " (手点)" : "");
+    const bool pinned = pin_of(v, row, ui, ctx).r[cur_hold] >= 0;
+    ImGui::TextColored(layers::kColTop, "调仓 %s%s", row_clocks(ft.lv)[static_cast<size_t>(hs->row)].c_str(), !pinned ? "" : follow ? " (采样)"
+                                                                                                                                    : " (手点)");
     if (ImGui::IsItemHovered())
       kit::tip("择时口径 (CS 因子 × 日内层): 每天只在这一行开仓 = 该持有期全部开仓行里日内 rIC 均值最高的一行 (右下日内 rIC 的高亮柱)\n"
                "• 点日内 rIC 的柱 = 钉到那一行 (自动重算), 看别的时刻调仓的样子; 再点钉住的柱 / 「自动」回最高的一行\n"
+               "• Factors 页 采样: 手动 时跟它 (该持有期在那一行开仓才钉), 本页不手点\n"
                "• 整页各图与 stat 都按它 (每日一批, 资金口径 h̄ 照协议表)\n"
                "• Search 打分 / Agent 判优 / 组合 / 实盘仍按每行一批");
-    if (pinned) {
+    if (pinned && !follow) {
       ImGui::SameLine();
       if (ImGui::SmallButton("自动"))
         ui.pin.r[cur_hold] = -1;
@@ -192,7 +202,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
   }
 
   // ---- 结果派生 (四级 Stage; 资产级换代即发 K 线请求) ----
-  const std::string key = request_key(*sel, ctx, ui);
+  const std::string key = request_key(v, *sel, ctx, ui);
   const int sel_hold = v.hold_idx;
   std::string msg;
   {
@@ -264,7 +274,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
   };
   ImGui::BeginDisabled(!can_run);
   if (kit::primary("重算", kit::btn_size()))
-    ask_sel({.row = *sel, .pin = ui.pin, .reload = true, .oos = ui.oos});
+    ask_sel({.row = *sel, .pin = pin_of(v, *sel, ui, ctx), .reload = true, .oos = ui.oos});
   ImGui::EndDisabled();
   // 重读特征库 → eval (CPU) → Stat; 留毛口径一级 Row[H][T] + 二级 + 各金额段组均冲击 (期限结构净线). 换因子自动起算只补缺的特征
   if (ImGui::IsItemHovered())
@@ -385,9 +395,9 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
     plot_term(*ev, res ? res->pool_ann : nullptr, ctx.fee, sel_hold, src, half_v);
   else
     layers::empty_plot("期限结构###term", half_v, kNoStat);
-  if (res) { // 择时口径: 点柱钉 / 解钉当前 Hold 的调仓时刻 (进请求 key, 自动重算)
+  if (res) { // 择时口径: 点柱钉 / 解钉当前 Hold 的调仓时刻 (进请求 key, 自动重算); 跟采样时不手点, 白框 = 采样钉的
     int16_t &pin = ui.pin.r[cur_hold];
-    if (const int r = plot_tod(der, ui.by_res.val, timed(res->frame, factor_level(res->lv).seg), pin, half_v); r >= 0)
+    if (const int r = plot_tod(der, ui.by_res.val, timed(res->frame, factor_level(res->lv).seg) && !follow, pin_of(v, row, ui, ctx).r[cur_hold], half_v); r >= 0)
       pin = static_cast<int16_t>(r == pin ? -1 : r);
   } else
     layers::empty_plot("日内 rIC###tod", half_v, wait_hint);

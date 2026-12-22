@@ -72,19 +72,19 @@ std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::sha
   const size_t E = ev->events.size(), R = t->days(), A = t->A();
   auto w = std::make_shared<Windows>();
   w->events = ev, w->strip = t;
-  w->r0.assign(E, -1), w->sub.assign(E, 0), w->cell.assign(E * kW, {}), w->lab.assign(E * kLabs, {});
+  w->b.assign(E, -1), w->sub.assign(E, 0), w->cell.assign(E * kW, {}), w->lab.assign(E, {});
   // 行 → 落在其上的窗格 (事件 · kW + 窗内位)
   std::vector<std::pair<uint32_t, uint32_t>> at;
   for (size_t e = 0; e < E; ++e) {
     const Event &x = ev->events[e];
-    const size_t a = t->axis.sub_of(x.id), up = base::upper(t->dates, x.d);
-    if (a == A || up == 0 || x.d > t->dates.back())
+    const Doc &d = ev->docs[ev->of[e][0]];
+    const size_t a = t->axis.sub_of(x.id), cut = d.minute >= kAfterClose ? base::upper(t->dates, d.d) : base::lower(t->dates, d.d); // cut = 反应日行
+    if (a == A || cut == 0 || cut >= R)
       continue;
-    const int r0 = static_cast<int>(up) - 1;
-    w->r0[e] = r0, w->sub[e] = static_cast<uint16_t>(a);
-    for (int k = kLo; k <= kHi; ++k)
-      if (const int r = r0 + k; r >= 0 && r < static_cast<int>(R))
-        at.push_back({static_cast<uint32_t>(r), static_cast<uint32_t>(e * kW + static_cast<size_t>(k - kLo))});
+    const int b = static_cast<int>(cut) - 1;
+    w->b[e] = b, w->sub[e] = static_cast<uint16_t>(a);
+    for (int k = 0; k < kW && b + k < static_cast<int>(R); ++k)
+      at.push_back({static_cast<uint32_t>(b + k), static_cast<uint32_t>(e * kW + static_cast<size_t>(k))});
   }
   const base::Csr<uint32_t> by = base::bucket(R, at, [](const auto &p) { return p.first; }, [](const auto &p) { return p.second; });
   std::vector<uint32_t> rows;
@@ -108,12 +108,11 @@ std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::sha
     rd.read(t->dates[r], c);
     for (const uint32_t g : by[r]) {
       const size_t e = g / kW, a = w->sub[e];
-      const int k = static_cast<int>(g % kW) + kLo;
       const bool ts = features::metacol::data_valid(c.at(0, kWTs, a)), gate = ts && features::metacol::data_valid(c.at(0, kWCs, a));
       w->cell[g] = {c.at(0, kWOpen, a), c.at(0, kWHigh, a), c.at(0, kWLim, a), c.at(0, kWPre, a), static_cast<uint8_t>(ts), features::metacol::entry_code(gate, c.get(0, kWEo, a))};
-      if (k < kLabLo || k >= kLabLo + kLabs)
+      if (g % kW != 0)
         continue;
-      Lab &l = w->lab[e * kLabs + static_cast<size_t>(k - kLabLo)];
+      Lab &l = w->lab[e];
       for (int h = 0; h < kH; ++h) {
         const features::FeatureFloat x = c.get(0, kWLab + static_cast<size_t>(h), a);
         l.lv[h] = features::metacol::lab_ok(gate, x, x, false) ? static_cast<float>(x) : kNaN;
@@ -156,7 +155,7 @@ Study study(const Windows &w, std::span<const double> bm, const features::pool::
   const int R = static_cast<int>(t.days());
   const size_t A = t.A();
   assert(bm.size() == static_cast<size_t>(R) && (f.pool == features::kAllPool) == !pk);
-  const double tax[kViews] = {f.fee.tax(rule::kSell), f.fee.tax(rule::kBuy) + f.fee.tax(rule::kSell)};
+  const float tx = static_cast<float>(f.fee.tax(rule::kSell));
   const auto g = [&](int r, size_t a) { return static_cast<double>(t.grow[static_cast<size_t>(r) * A + a]); };
   Study out;
   out.conds.resize(kCondCount);
@@ -168,15 +167,13 @@ Study study(const Windows &w, std::span<const double> bm, const features::pool::
     uint32_t stuck = 0, susp = 0;
     for (uint32_t e = ev.lo[c]; e < ev.lo[c + 1]; ++e) {
       const Event &x = ev.events[e];
-      const int r0 = w.r0[e];
-      if (r0 < 0) {
+      const int b = w.b[e];
+      if (b < 0) {
         ++cs.outside;
         continue;
       }
-      const int b = r0 + f.shift;
       const size_t a = w.sub[e];
-      const int y = base::year_of(x.d);
-      if (b < 0 || !(w.at(e, f.shift).pre > 0.0f) || !(f.boards >> x.board & 1) || (f.period == kPeriodIn && y >= f.split) || (f.period == kPeriodOut && y < f.split))
+      if (!(w.at(e, 0).pre > 0.0f))
         continue;
       if (pk) {
         const std::span<const features::pool::Aid> m = pk->of(f.pool, t.dates[static_cast<size_t>(b)]);
@@ -188,47 +185,38 @@ Study study(const Windows &w, std::span<const double> bm, const features::pool::
       std::fill_n(&row.y[0][0][0][0], sizeof(row.y) / sizeof(float), kNaN);
       const auto ret = [&](int r0_, int r1) { return static_cast<float>(g(r1, a) / g(r0_, a) - 1.0); };
       const auto bret = [&](int r0_, int r1) { return static_cast<float>(bm[static_cast<size_t>(r1)] / bm[static_cast<size_t>(r0_)] - 1.0); };
-      for (int v = 0; v < kViews; ++v) {
-        const int bv = b + v, k0 = bv - r0;
-        if (bv >= R || (v == kViewBuy && !(w.at(e, k0).eo & factor::stat::kEoBuy)))
+      const Lab &l = w.lab[e];
+      for (int h = 0; h < kH; ++h) {
+        const int n = rule::hold_days(kHolds[h]);
+        if (b + n >= R)
           continue;
-        const Lab &l = w.lab_at(e, k0);
-        const float tx = static_cast<float>(tax[v]);
-        for (int h = 0; h < kH; ++h) {
-          const int n = rule::hold_days(kHolds[h]);
-          if (bv + n >= R)
-            continue;
-          const bool open = rule::hold_kind(kHolds[h]) == rule::HoldKind::Open;
-          // 首个可交易: 标签 (超额减到名义平仓日)
-          const float first = l.lv[h] - tx;
-          row.y[v][kExitFirst][kRaw][h] = first;
-          row.y[v][kExitFirst][kExcess][h] = open ? kNaN : first - bret(bv, bv + n);
-          // 首个可交易收盘: 名义平仓日 (T+1O = 次日) 起首个收盘可卖的日; 到 bv + kSettle 仍不可卖 → 其收盘结清
-          int x1 = -1;
-          for (int r = bv + n; r <= bv + kSettle && r < R; ++r)
-            if (w.at(e, r - r0).eo & factor::stat::kEoSell) {
-              x1 = r;
-              break;
-            }
-          if (x1 < 0 && bv + kSettle < R)
-            x1 = bv + kSettle;
-          if (x1 >= 0) {
-            row.y[v][kExitClose][kRaw][h] = ret(bv, x1) - tx;
-            row.y[v][kExitClose][kExcess][h] = ret(bv, x1) - tx - bret(bv, x1);
+        // 首个可交易: 标签 (超额减到名义平仓日)
+        const float first = l.lv[h] - tx;
+        row.y[kExitFirst][kRaw][h] = first;
+        row.y[kExitFirst][kExcess][h] = rule::hold_kind(kHolds[h]) == rule::HoldKind::Open ? kNaN : first - bret(b, b + n);
+        // 首个可交易收盘: 名义平仓日 (T+1O = 次日) 起首个收盘可卖的日; 到 b + kSettle 仍不可卖 → 其收盘结清
+        int x1 = -1;
+        for (int r = b + n; r <= b + kSettle && r < R; ++r)
+          if (w.at(e, r - b).eo & factor::stat::kEoSell) {
+            x1 = r;
+            break;
           }
+        if (x1 < 0 && b + kSettle < R)
+          x1 = b + kSettle;
+        if (x1 >= 0) {
+          row.y[kExitClose][kRaw][h] = ret(b, x1) - tx;
+          row.y[kExitClose][kExcess][h] = ret(b, x1) - tx - bret(b, x1);
         }
       }
-      // 持有: 次日开盘 / 首个可卖日 (窗内位 = 行 − r0)
-      if (b + 1 < R) {
-        const Cell &c1 = w.at(e, f.shift + 1), &c0 = w.at(e, f.shift);
-        row.stuck = !c1.ts ? 2 : c1.open <= c0.lim ? 1
-                                                   : 0;
-        ++cs.next_n, stuck += row.stuck != 0, susp += row.stuck == 2;
-      }
+      // 次日开盘 / 首个可卖日 (窗内位 = 行 − b; 反应日 b + 1 恒在库内)
+      const Cell &c1 = w.at(e, 1), &c0 = w.at(e, 0);
+      row.stuck = !c1.ts ? 2 : c1.open <= c0.lim ? 1
+                                                 : 0;
+      ++cs.next_n, stuck += row.stuck != 0, susp += row.stuck == 2;
       for (int k = 1; k <= kPost; ++k) {
         if (b + k >= R)
           break;
-        const Cell &ck = w.at(e, f.shift + k), &cp = w.at(e, f.shift + k - 1);
+        const Cell &ck = w.at(e, k), &cp = w.at(e, k - 1);
         if (ck.ts && !(ck.high <= cp.lim)) {
           row.sell = static_cast<int8_t>(k);
           break;
@@ -243,19 +231,18 @@ Study study(const Windows &w, std::span<const double> bm, const features::pool::
           car[kRaw][k + kPre].push_back(ret(b, r));
           car[kExcess][k + kPre].push_back(ret(b, r) - bret(b, r));
         }
-      ++cs.events, ++years[y];
+      ++cs.events, ++years[base::year_of(x.d)];
     }
     const uint32_t lo = out.lo[c], hi = static_cast<uint32_t>(out.rows.size());
     std::vector<float> v;
-    for (int vw = 0; vw < kViews; ++vw)
-      for (int ga = 0; ga < kExits; ++ga)
-        for (int rf = 0; rf < kRefs; ++rf)
-          for (int h = 0; h < kH; ++h) {
-            v.clear();
-            for (uint32_t i = lo; i < hi; ++i)
-              v.push_back(out.rows[i].y[vw][ga][rf][h]);
-            cs.d[vw][ga][rf][h] = dist_of(v);
-          }
+    for (int ex = 0; ex < kExits; ++ex)
+      for (int rf = 0; rf < kRefs; ++rf)
+        for (int h = 0; h < kH; ++h) {
+          v.clear();
+          for (uint32_t i = lo; i < hi; ++i)
+            v.push_back(out.rows[i].y[ex][rf][h]);
+          cs.d[ex][rf][h] = dist_of(v);
+        }
     if (cs.next_n) {
       cs.stuck = static_cast<float>(stuck) / static_cast<float>(cs.next_n);
       cs.susp = static_cast<float>(susp) / static_cast<float>(cs.next_n);

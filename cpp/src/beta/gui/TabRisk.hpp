@@ -1,6 +1,5 @@
 // Beta→Risk: 公告风控的事件研究 (RiskService; 引擎 beta/risk): 条件表 (beta/risk/Cond.hpp) 的各条件 × 日层持有期 → 收益分布 / CAR / 次日开盘与首个可卖日
-//   顶条 = 视角 (持有 / 买入) · 卖出 (首个可交易 / 首个可交易收盘) · 基准 (原始 / 超额) · 统计量 (条件表的读数) | 池 · 板块 · 区间 (全部 / 样本内 / 样本外 + 切分年) · 对齐 (当晚 / 盘前);
-//     后四项与费率 (Config::fee) 进请求, 其余只换读数
+//   持有视角 (事件前已持有); 顶条 = 池 · 卖出 (首个可交易 / 首个可交易收盘) · 基准 (原始 / 超额) · 统计量 (条件表的读数); 池与费率 (Config::fee) 进请求, 其余只换读数
 //   上 = 条件表 (可成交收益): 条件 | 组 | 事件 | 各持有期 (统计量) | 次日开盘卡 | 次日停牌 | 首日可卖 | 5 日内可卖; 悬停读数 = 整个分布, 悬停条件名 = 情形 + 关键词 + 按年事件数;
 //     点行 = 选中 (下两块随它); 表头排序 (缺省 = 条件表序)
 //   下左 = 选中条件的理想 CAR (自基准行收盘起的后复权收盘路径, 不看可成交; 中位 + 25–75% 带; 原始 / 超额随顶条) + 次日开盘 / 首个可卖日的分布
@@ -24,7 +23,7 @@ namespace beta::gui {
 struct TabRiskState {
   risk::Filter filter;               // 进请求 (费率每帧取 Config::fee)
   base::Sent<app::RiskRequest> sent; // 上次发出的
-  int view = risk::kViewHold, exit = risk::kExitFirst, ref = risk::kExcess, stat = 0;
+  int exit = risk::kExitFirst, ref = risk::kExcess, stat = 0;
   int cond = 0;         // 选中的条件
   uint32_t fit_gen = 0; // CAR 图上次 fit 的 (结果, 条件, 基准)
   int fit_key = -1;

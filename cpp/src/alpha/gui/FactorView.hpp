@@ -1,6 +1,6 @@
 // FactorView — Alpha→Factors / Inspect 两页的公共件 (两页只依赖它, 互不依赖):
 //   · 作用域 FactorsUIContext (GUI 线程每帧从 SharedData 取)
-//   · 共看态 FactorView = 服务行快照 + 选中 (锚点 / 多选) + 持有期 + 显示序: TabFactors sync_factors 每帧先写, 两页读同一份
+//   · 共看态 FactorView = 服务行快照 (叠采样) + 选中 (锚点 / 多选) + 持有期 + 采样时刻 + 显示序: TabFactors sync_factors 每帧先写, 两页读同一份
 //   · 指标表 kMetrics: 因子表 Stat 列 / 持有期对比卡片 / Inspect stat 面板同一份 (定义 / 格式 / 着色区间)
 //   · 调仓缓冲本 BufGrid: 因子表 buf~ / Inspect 热力图 / 期限结构的缓冲多头同一份
 //   · 持有期控件 (cycler / hold_cycler / hold_pts_line / hold_help)
@@ -52,9 +52,13 @@ struct Shown {
   bool out = false; // 过滤掉的 (排在过的后面, 暗灰)
 };
 struct FactorView {
-  std::vector<FactorRow> rows;     // 服务行快照 (app::FactorsService::epoch 变才持锁拷; 本帧两页只读它)
+  std::vector<FactorRow> base;     // 服务行快照 (app::FactorsService::epoch 变才持锁拷)
+  std::vector<FactorRow> rows;     // 表的行 = base 叠采样 (采样手动: 择时口径的行换成该时刻的统计; 本帧两页只读它, 下标同 base)
   FactorDir dir;                   // 快照所属目录 (= 服务 current.scope.dir; ≠ 作用域 = 旧作用域的表还没换掉)
   uint64_t epoch = ~0ull;          // 快照时的服务 epoch
+  int sample = -1;                 // 采样: −1 = 日内最优 (各持有期取日内 rIC 最高的时刻 = Run 的 peak) ⇄ ≥ 0 = 手动, 全表统一在该段内行调仓 (app::SampleService 按需算)
+  int sampled = -2;                // rows 叠的是哪个 sample (−2 = 未叠)
+  uint64_t sample_gen = ~0ull;     // rows 叠时的采样缓存代
   FactorDir scope;                 // 已跟上的作用域 (换作用域 → 选中作废, 快照重拷, 默认重定)
   bool defaulted = false;          // 本作用域已按扫出的表定过默认锚点 (当前 Hold 下 rIC 最高)
   int hold_idx = 0;                // ft.y.holds 下标 (换作用域 → T+1; 只随手改): 因子表 Stat 列 / Search / Inspect 各图同看

@@ -63,7 +63,7 @@ struct ColInfo {
 //   layer~ = HoldStat::group (组每期超额均值, 已定向), 按本行 max|·| 缩放 (看形状, 行间不比幅度); 排序键 = mono
 //   buf~ = 调仓缓冲 (EvalStat::buf): 持仓率 (秩前 M) × 缓冲率各本的满仓年化净多头 (Config 口径段与费率), 按值上色 (0 中性, ±30% 饱和, 同 Inspect); 排序键 = 有效本的最优净多头
 //   ic~ / alpha~: KLL PDF 峰值归一; ic~ x 域 ±max|rIC| 0 居中; alpha~ 池内有效格截尾 ≈ [P0.4, P99.6], 与持有期无关; Run 时算, 落文件 stat
-//   tod~ = EvalStat::tod (全部开仓行, 与调仓时刻无关); 择时口径 (CS × 日内层) 的 Stat 列 / 小图都取 peak (只在调仓时刻 HoldStat::row 调仓), tod~ 悬停标出该时刻
+//   tod~ = EvalStat::tod (全部开仓行, 与调仓时刻无关); 择时口径 (CS × 日内层) 的 Stat 列 / 小图都只在调仓时刻 HoldStat::row 调仓 (采样 日内最优 = peak ⇄ 手动 = 采样缓存), tod~ 黄点标出该时刻
 //   slots: 内存 / 显存 = slots × T·A × 5B
 constexpr ColInfo kCols[kColN] = {
     {kColType, "type",
@@ -77,7 +77,7 @@ constexpr ColInfo kCols[kColN] = {
     {kColHoldSrc, "*h", "该权重是在哪个持有期下搜出来的 (绿 = 与当前 Hold 同, 红 = 不同)", true},
     {kColFrame, "frm",
      "口径 (frame)\n"
-     "• CS: 每期截面排序分 20 组, 多空对冲; 日内层按日内 rIC 最高的时刻调仓 (择时, 见 tod~)\n"
+     "• CS: 每期截面排序分 20 组, 多空对冲; 日内层按页顶 采样 的时刻调仓 (日内最优 = 日内 rIC 最高的时刻; 择时, 见 tod~)\n"
      "• TS: 按自身时序分位分 20 组",
      true},
     {kColPeriod, "period", "评估期长度 (= 所用特征库落盘日交集的最近 N 年, N 见页顶评估期); 红 = 按别的年数算的 (照常可用, 重跑即换)", true},
@@ -112,7 +112,7 @@ constexpr ColInfo kCols[kColN] = {
     {kColTurn, "turn", nullptr, true, M::Turn, "%.0f"},
     {kColTod, "tod~",
      "日内 rIC (当前 Hold): 全部开仓行的逐行 rIC 按时刻沿交易日取均值 (L_1min 5 分钟一点; 红 > 0, 绿 < 0; 黄 = 最好的一点); 悬停放大\n"
-     "• CS 因子在日内层 = 择时口径: 取均值最高的那行作调仓时刻, 本表其余 Stat 列与 Inspect 都只在该时刻调仓 (每日一批)\n"
+     "• CS 因子在日内层 = 择时口径: 调仓时刻按页顶 采样 (日内最优 = 均值最高的那行; 手动 = 选定的一行, 全表统一), 本表其余 Stat 列与 Inspect 都只在该时刻调仓 (每日一批)\n"
      "• TS / 日层照每行一批\n"
      "• 排序 = 最好一点的 rIC",
      true},
@@ -136,6 +136,7 @@ constexpr bool cols_ok() {
 }
 static_assert(cols_ok(), "kCols 顺序须与 Col 枚举一致; 固定列有提示, Stat 列由指标拼且有表内格式");
 constexpr float kNameEm = 6.f;                                                                        // 名字两列同宽 (字号倍数; 父行的展开箭头算在内): 长名截断补 …, 全名看悬停
+constexpr ImVec4 kTodBest(1.f, 0.85f, 0.2f, 1.f);                                                     // 调仓时刻: tod~ 最好的一点 / 采样条选中的行
 constexpr ImVec4 kEditColor(1.0f, 0.75f, 0.3f, 1.0f);                                                 // 编辑中的行
 constexpr ImVec4 kFolioColor(0.85f, 0.55f, 1.0f, 1.0f);                                               // 当前组合里的权重 (父行 = 其任一权重在组合里)
 constexpr const char *kPopupTitles[] = {nullptr, "保存改动", "删除因子", "不能添加", "切换收益口径"}; // [Popup]

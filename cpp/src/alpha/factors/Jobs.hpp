@@ -10,6 +10,7 @@
 //            候选与档无关 (采样起点按模板散列, 区间按门控的池内有效数), 一档单搜与几档同搜评的是同一组点
 //     Run    一个因子 × 全部有效权重档: 共享森林 → 各档 stat (每行一批; 算不出 = fail); 可另出一个持有期的逐日序列 (每行一批);
 //            择时口径 (Table.hpp timed) 同一作业第二趟: 各档取 stat 那一趟同根的调仓时刻 (ForestPass::peak) → peak
+//   采样 sample_factor (因子表 采样: 手动, 不碰盘): 一个因子的权重全在给定段内行调仓, 一趟 = Run 择时那一趟的同形, 只差调仓时刻由人定
 #pragma once
 
 #include "alpha/factors/File.hpp"
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cassert>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -96,5 +98,9 @@ struct WorkHooks {
 };
 // fs = 底稿 (作业按文件名对上; 对不上 / 缺库 / 要搜而不可搜的跳过); save = 落盘 (一核动过即落) → Ok 或中断
 Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h);
+
+// ---- 采样 (因子表 采样: 手动; 不碰盘): 一个因子的若干权重 refs (择时口径) 全在段内行 row 调仓, 共享森林一趟评完 ----
+// 持有期 = 在该行开仓的 (sample_holds, 各钉 row); out[e] = 条目 e 的统计 (算不出 = 空); 返回作业结局 (Ok / Empty / Broken / 中断)
+Rc sample_factor(const FactorScope &sc, Lease &F, std::span<const FactorRef> refs, int row, std::vector<std::shared_ptr<const EvalStat>> &out);
 
 } // namespace alpha::factors

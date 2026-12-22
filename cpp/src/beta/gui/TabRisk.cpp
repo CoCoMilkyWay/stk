@@ -41,29 +41,22 @@ enum Stat : int { kStatMean,
 constexpr const char *kStatNames[kStats] = {"均值", "中位", "负占比", "P5", "P95"};
 constexpr const char *kStatTips[kStats] = {"条件表读数 = 各事件收益的均值", "条件表读数 = 中位", "条件表读数 = 收益 < 0 的事件占比", "条件表读数 = 5% 分位 (左尾)",
                                            "条件表读数 = 95% 分位 (右尾)"};
-constexpr const char *kViewNames[risk::kViews] = {"持有", "买入"};
-constexpr const char *kViewTips[risk::kViews] = {"持有 = 发布前 (基准行收盘) 已持有, 自基准行收盘起算: 看该不该 / 能不能跑; 减卖出一侧税佣",
-                                                 "买入 = 反应过后 (基准行次日收盘) 才买, 自那时起算: 看此后还要不要回避; 减两侧税佣, 建仓价点封涨停买不进 = 不计"};
 constexpr const char *kExitNames[risk::kExits] = {"首个可交易", "首个可交易收盘"};
 constexpr const char *kExitTips[risk::kExits] = {
     "首个可交易 = 名义平仓时点卖不出 (封跌停 / 停牌) 时, 顺延到之后首个可卖的分钟价点卖 (= 标签 lb_<h>)\n• T+1O = 事件后次日开盘起首个可卖时刻\n• 超额减到名义平仓日的基准 (T+1O 不算)",
     "首个可交易收盘 = 名义平仓日起首个收盘价点可卖的交易日, 以其收盘卖\n• T+1O = 事件后自次日起首个可卖的收盘\n• 超额减到实际卖出日的基准"};
 constexpr const char *kRefNames[risk::kRefs] = {"原始", "超额"};
 constexpr const char *kRefTips[risk::kRefs] = {"原始 = 个股收益", "超额 = 减基准同期收益 (全市场 = 全A 等权; 选了池 = 池成员等权; 后复权收盘)\n• 首个可交易的 T+1O 无开盘基准, 不算"};
-constexpr const char *kPeriodNames[risk::kPeriods] = {"全部", "样本内", "样本外"};
-constexpr const char *kShiftNames[2] = {"当晚", "盘前"};
-constexpr const char *kShiftTips[2] = {"当晚 = 发布日收盘后才可知: 基准行 = 不晚于发布日的末个交易日 (巨潮多为当晚披露)",
-                                       "盘前 = 发布日开盘前已知: 基准行前移一个交易日 (看 CAR 尖峰落在第 0 日还是第 1 日来定哪个对)"};
-
 constexpr const char *kRiskTip =
-    "Risk = 公告风控的事件研究 (只研究利空): 条件 (标题关键词) 触发后, 未来各持有期的可成交收益分布\n"
+    "Risk = 公告风控的事件研究 (只研究利空, 持有视角): 事件前已持有, 条件 (标题关键词) 触发后各持有期的可成交收益分布 (减卖出税佣)\n"
     "• 事件 = 同股同条件的公告按发布时刻排, 与上一篇相距 ≤ 去重间隔即并成一件 (第 N 次风险提示并进首篇); 事件日 = 首篇发布日\n"
-    "• 基准行 = 不晚于事件日的末个交易日 (对齐 = 当晚) / 再前一日 (盘前); 早于 all.bar 首日 / 晚于末日 / 不在 all.bar 轴的事件不计\n"
+    "• 基准行 = 首个能反应的交易日的前一交易日: 首篇 15:00 后发布 → 不晚于发布日的末个交易日; 其余 (含只有日期的 0 点: 巨潮把当晚披露的记在次一交易日) → 早于发布日的末个交易日\n"
+    "  反应日不在 all.bar 库内 / 不在 all.bar 轴的事件不计\n"
     "• 期限 = 日层持有期 T+1O / T+1 / T+2 / T+3 / T+5 / T+20 = 名义平仓时点; 名义时点卖不出按卖出法顺延, 基准行起 25 个交易日仍卖不出按其收盘结清\n"
-    "• 视角 / 卖出 / 基准见各按钮悬停\n"
-    "• 池 = 只计基准行当日在该池的事件, 超额减池成员等权; 板块按股票代码; 区间按事件日年 (< 切分年 = 样本内)\n"
+    "• 卖出 / 基准见各按钮悬停\n"
+    "• 池 = 只计基准行当日在该池的事件, 超额减池成员等权\n"
     "• 次日开盘卡 = 基准行次日停牌或开盘 ≤ 跌停; 首个可卖日 = 基准行之后首个有成交且最高 > 跌停的交易日 (价为 f16 落盘值, 跌停上方一档可能判成跌停, 偏严)\n"
-    "• 条件表点行 = 选中: 下左理想 CAR (自基准行收盘起的后复权收盘路径, 不看可成交; 中位 + 25–75% 带), 下右事件表 (悬停标题 = 所并各篇, 双击 = 开首篇附件)\n"
+    "• 条件表点行 = 选中: 下左理想 CAR (自基准行收盘起的后复权收盘路径, 不看可成交; 中位 / 25% / 75% 分位), 下右事件表 (悬停标题 = 所并各篇, 双击 = 开首篇附件)\n"
     "• 条件改关键词 = beta/risk/Cond.hpp (重编后进页即重扫)";
 
 float stat_of(const risk::Dist &d, int st) {
@@ -137,7 +130,7 @@ enum CondCol : int { kCName,
 // 条件 c 在列 col 的读数 (收益 / 占比; 名 / 组列不用)
 float cond_val(const TabRiskState &s, const risk::CondStat &cs, int col) {
   if (col >= kCHold0 && col < kCHold0 + kH)
-    return stat_of(cs.d[s.view][s.exit][s.ref][col - kCHold0], s.stat);
+    return stat_of(cs.d[s.exit][s.ref][col - kCHold0], s.stat);
   const auto share = [&](int bins) {
     uint32_t n = 0;
     for (int b = 0; b < bins; ++b)
@@ -159,7 +152,7 @@ float cond_val(const TabRiskState &s, const risk::CondStat &cs, int col) {
     return risk::kNaN;
   }
 }
-int read_key(const TabRiskState &s) { return ((s.view * risk::kExits + s.exit) * risk::kRefs + s.ref) * kStats + s.stat; }
+int read_key(const TabRiskState &s) { return (s.exit * risk::kRefs + s.ref) * kStats + s.stat; }
 
 void cond_tip(const risk::CondStat &cs, size_t c) {
   const risk::CondDef &d = kConds[c];
@@ -180,7 +173,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
     return;
   ImGui::TableSetupScrollFreeze(1, 1);
   const std::array<std::string, kH> &hn = hold_names();
-  static const std::string stat_tip = "各持有期的可成交收益 = 顶条所选 视角 · 卖出 · 基准 · 统计量; 悬停 = 整个分布";
+  static const std::string stat_tip = "各持有期的可成交收益 = 顶条所选 卖出 · 基准 · 统计量; 悬停 = 整个分布";
   for (int c = 0; c < kCCols; ++c)
     ImGui::TableSetupColumn(c >= kCHold0 && c < kCHold0 + kH ? hn[c - kCHold0].c_str() : "##c", c == kCName || c == kCGroup ? ImGuiTableColumnFlags_None : ImGuiTableColumnFlags_PreferSortDescending);
   kit::head_row(kCCols, [&](int c) -> kit::Head {
@@ -194,7 +187,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
     case kCEvents:
       return {"事件", "计入的事件数 (过滤后; 不在库内的不计)", 0, true};
     case kCStuck:
-      return {"开盘卡", "次日开盘不可卖 = 次日停牌或开盘 ≤ 跌停 的占比 (持有视角, 与顶条无关)", 0, true};
+      return {"开盘卡", "次日开盘不可卖 = 次日停牌或开盘 ≤ 跌停 的占比 (与顶条无关)", 0, true};
     case kCSusp:
       return {"停牌", "次日停牌的占比", 0, true};
     case kCSell1:
@@ -242,7 +235,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
       ImGui::TableSetColumnIndex(kCHold0 + h);
       num(cond_val(s, cs, kCHold0 + h), s.stat == kStatNeg);
       if (row_hot && ImGui::TableGetHoveredColumn() == kCHold0 + h)
-        dist_card(std::string(kConds[c].name) + "  ·  " + hold_names()[h] + "  ·  " + kViewNames[s.view] + " · " + kExitNames[s.exit] + " · " + kRefNames[s.ref], cs.d[s.view][s.exit][s.ref][h]);
+        dist_card(std::string(kConds[c].name) + "  ·  " + hold_names()[h] + "  ·  " + kExitNames[s.exit] + " · " + kRefNames[s.ref], cs.d[s.exit][s.ref][h]);
     }
     for (const int col : {kCStuck, kCSusp, kCSell1, kCSell5}) {
       ImGui::TableSetColumnIndex(col);
@@ -338,7 +331,7 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
     ImGui::TableSetupColumn(k == kETitle ? "首篇标题" : "##e", k == kETitle ? ImGuiTableColumnFlags_WidthFixed : ImGuiTableColumnFlags_None, k == kETitle ? kit::em(22.0f) : 0.0f);
   kit::head_row(kECols, [&](int k) -> kit::Head {
     if (k >= kEHold0 && k < kEHold0 + kH)
-      return {hn[k - kEHold0].c_str(), "可成交收益 = 顶条所选 视角 · 卖出 · 基准", 0, true};
+      return {hn[k - kEHold0].c_str(), "可成交收益 = 顶条所选 卖出 · 基准", 0, true};
     switch (k) {
     case kEDate:
       return {"事件日", "首篇发布日"};
@@ -375,7 +368,7 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
         return kit::SheetKey(w.sell < 0 ? kit::kNoKey : w.sell == 0 ? 99.0
                                                                     : static_cast<double>(w.sell));
       default:
-        return kit::SheetKey(static_cast<double>(w.y[s.view][s.exit][s.ref][so.col - kEHold0]));
+        return kit::SheetKey(static_cast<double>(w.y[s.exit][s.ref][so.col - kEHold0]));
       }
     });
   }
@@ -402,7 +395,7 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
         ev_card(ev, w.ev, w, info);
       for (int h = 0; h < kH; ++h) {
         ImGui::TableSetColumnIndex(kEHold0 + h);
-        num(w.y[s.view][s.exit][s.ref][h], false);
+        num(w.y[s.exit][s.ref][h], false);
       }
       ImGui::TableSetColumnIndex(kESell);
       if (w.sell < 0)
@@ -445,39 +438,6 @@ void pool_combo(TabRiskState &s) {
     kit::tip("全市场 = 全部事件, 超额减全A 等权\n子池 = 只计基准行当日在池的事件, 超额减池成员等权");
 }
 
-void board_bar(TabRiskState &s) {
-  ImGui::TextDisabled("板块");
-  uint8_t &bits = s.filter.boards;
-  const uint8_t all = static_cast<uint8_t>((1u << rule::kBoardCount) - 2);
-  for (int b = rule::kBoardNone + 1; b < rule::kBoardCount; ++b) {
-    ImGui::SameLine(0, b == rule::kBoardNone + 1 ? -1.0f : 2.0f);
-    const uint8_t m = static_cast<uint8_t>(1u << b);
-    ImGui::PushID(b);
-    if (kit::toggle_btn(rule::kBoardDefs[b].name, bits & m))
-      bits ^= m;
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
-      bits = bits == m ? all : m;
-    if (ImGui::IsItemHovered())
-      kit::tip("左键 = 开 / 关; 右键 = 只留它 (已只留它 = 全开)");
-    ImGui::PopID();
-  }
-}
-
-void period_bar(TabRiskState &s) {
-  ImGui::TextDisabled("区间");
-  ImGui::SameLine();
-  kit::btn_bar(kPeriodNames, s.filter.period);
-  ImGui::SameLine();
-  ImGui::TextDisabled("切分");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(kit::em(5.0f));
-  int y = s.filter.split;
-  if (ImGui::InputInt("##risk_split", &y, 1, 1))
-    s.filter.split = std::clamp(y, 2016, base::year_of(base::today_ymd()));
-  if (ImGui::IsItemHovered())
-    kit::tip("样本切分年: 事件日年 < 它 = 样本内, ≥ 它 = 样本外 (规则在样本内调, 样本外验)");
-}
-
 void status(const app::RiskService &service, const app::RiskResult *r, bool fresh) {
   const base::Phase ph = service.phase.load(std::memory_order_acquire);
   const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
@@ -505,7 +465,7 @@ void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee
   const std::shared_ptr<const app::RiskResult> r = base::latest(service);
   const app::RiskResult *show = r && r->lack.empty() && r->win ? r.get() : nullptr;
 
-  bar("视角", kViewNames, kViewTips, s.view);
+  pool_combo(s);
   ImGui::SameLine(0, 16);
   bar("卖出", kExitNames, kExitTips, s.exit);
   ImGui::SameLine(0, 16);
@@ -516,15 +476,6 @@ void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
     kit::tip("%s", kRiskTip);
-  pool_combo(s);
-  ImGui::SameLine(0, 16);
-  board_bar(s);
-  ImGui::SameLine(0, 16);
-  period_bar(s);
-  ImGui::SameLine(0, 16);
-  int shift = -s.filter.shift;
-  bar("对齐", kShiftNames, kShiftTips, shift);
-  s.filter.shift = -shift;
   ImGui::SameLine(0, 16);
   status(service, r.get(), r && r->gen == s.sent.req.gen);
   if (!show)

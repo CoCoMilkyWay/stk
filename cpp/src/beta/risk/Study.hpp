@@ -1,10 +1,10 @@
-// Study — 事件研究: 事件 (beta/risk/Event.hpp) × all.bar 日行 (原料带 features/pool/Select.hpp + 直读几列) → 各条件的收益分布 / CAR / 次日开盘与首个可卖日
-//   基准行 b = 不晚于发布日的末个交易日 r0 + 对齐偏移 shift (0 = 发布日收盘后才可知, 巨潮多为当晚披露 ⇄ −1 = 发布日盘前已知); 早于库首日 / 晚于库末日 / 不在 all.bar 轴的事件不计
-//   视角: 持有 = 行 b 收盘已持有, 自 b 起算 ⇄ 买入 = 行 b + 1 收盘建仓 (反应过后再买), 自 b + 1 起算
+// Study — 事件研究 (持有视角): 事件 (beta/risk/Event.hpp) × all.bar 日行 (原料带 features/pool/Select.hpp + 直读几列) → 各条件的可成交收益分布 / 理想 CAR / 次日开盘与首个可卖日
+//   基准行 b = 首个能对事件作出反应的交易日的前一交易日 (b 收盘时已持有): 首篇发布时刻 ≥ 15:00 → 不晚于发布日的末个交易日; 否则 (盘前 / 盘中 / 只有日期的 0 点) → 早于发布日的末个交易日
+//     (巨潮把当晚披露的公告记在次一交易日的 0 点); 反应日 (b + 1) 不在库内 / 不在 all.bar 轴的事件不计
 //   期限 = 日层的持有期 (lib/rule/Label.hpp HOLDS_AT_L_1day) = 名义平仓时点; 收益一律可成交, 名义时点卖不出 (封跌停 / 停牌) 按卖出法顺延:
 //     首个可交易 = 名义时点之后首个可卖价点 = 标签 lb_<h> (分钟价点, 标签协议表 2)
 //     首个可交易收盘 = 名义平仓日起首个收盘价点可卖的交易日收盘 (T+1O 自次日收盘起)
-//     两法都在基准行起 kSettle 个交易日仍卖不出时按其收盘结清 (同标签); 再减税佣 (Config::fee; 持有 = 卖出一侧, 买入 = 两侧); 买入另须建仓价点可买
+//     两法都在基准行起 kSettle 个交易日仍卖不出时按其收盘结清 (同标签); 再减卖出一侧税佣 (Config::fee)
 //   超额 = 减基准同期收益 (基准 = 全A / 池成员 的后复权收盘日收益等权, bench): 首个可交易收盘 = 到实际卖出日, 首个可交易 = 到名义平仓日 (T+1O 无开盘基准 → 不算)
 //   次日开盘可卖 = 次日有成交 ∧ 开盘 > 跌停; 首个可卖日 = b 之后首个 有成交 ∧ 最高 > 跌停 的交易日是第几日 (价取 f16 落盘值: 跌停上方一档可能与跌停同值, 偏严)
 //   CAR = 理想路径: 自行 b 收盘起的后复权收盘累计收益 (不看可成交; 原始 / 超额), 窗 [−kPre, kCar] 日
@@ -14,7 +14,6 @@
 #include "features/pool/Select.hpp"
 #include "lib/rule/Fee.hpp"
 #include "lib/rule/Label.hpp"
-#include "lib/rule/Sec.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -34,9 +33,8 @@ inline constexpr int kH = static_cast<int>(std::size(kHolds));
 inline constexpr int kPre = 5, kCar = 20, kPost = 25; // CAR 窗 [−kPre, kCar]; 首个可卖日看到第 kPost 日
 inline constexpr int kSettle = rule::kChainDays;      // 卖不出的结清: 基准行起第 kSettle 个交易日收盘 (同标签)
 inline constexpr int kCarW = kPre + kCar + 1;
-inline constexpr int kLo = -kPre - 1, kHi = (kPost > kSettle ? kPost : kSettle) + 2; // 窗 = 行 [r0 + kLo, r0 + kHi] (容对齐偏移 −1 与买入视角 +1)
-inline constexpr int kW = kHi - kLo + 1;
-inline constexpr int kLabLo = -1, kLabs = 3; // 标签只取行 [r0 − 1, r0 + 1] (两视角 × 两偏移的基准行)
+inline constexpr int kW = (kPost > kSettle ? kPost : kSettle) + 1; // 直读窗 = 行 [b, b + kW)
+inline constexpr int kAfterClose = 15 * 60;                        // 发布时刻 ≥ 它 = 收盘后
 
 // 一行的直读 (原值; 不在库内 = NaN / 0)
 struct Cell {
@@ -47,19 +45,18 @@ struct Cell {
   uint8_t eo = 0;                 // 收盘价点可成交码 (factor::stat::kEoBuy | kEoSell; 无成交 = 0)
 };
 struct Lab {
-  float lv[kH] = {kNaN, kNaN, kNaN, kNaN, kNaN, kNaN}; // lb_<h> (门控外 / 非有限 = NaN)
+  float lv[kH] = {kNaN, kNaN, kNaN, kNaN, kNaN, kNaN}; // 基准行的 lb_<h> (门控外 / 非有限 = NaN)
 };
 static_assert(kH == 6);
 
 struct Windows {
   std::shared_ptr<const Events> events;
   std::shared_ptr<const features::pool::Strip> strip;
-  std::vector<int32_t> r0;                                                                      // [事件] 不晚于发布日的末个原料带行 (−1 = 不在库内)
-  std::vector<uint16_t> sub;                                                                    // [事件] all.bar 轴下标
-  std::vector<Cell> cell;                                                                       // [事件 · kW]
-  std::vector<Lab> lab;                                                                         // [事件 · kLabs]
-  const Cell &at(size_t e, int k) const { return cell[e * kW + static_cast<size_t>(k - kLo)]; } // k = 行 − r0
-  const Lab &lab_at(size_t e, int k) const { return lab[e * kLabs + static_cast<size_t>(k - kLabLo)]; }
+  std::vector<int32_t> b;                                                                 // [事件] 基准行 (−1 = 不在库内)
+  std::vector<uint16_t> sub;                                                              // [事件] all.bar 轴下标
+  std::vector<Cell> cell;                                                                 // [事件 · kW]
+  std::vector<Lab> lab;                                                                   // [事件]
+  const Cell &at(size_t e, int k) const { return cell[e * kW + static_cast<size_t>(k)]; } // k = 行 − b ∈ [0, kW)
 };
 // 各事件的窗: 只读窗所覆盖的行 (进度: 行数); 取消 / 库判废 → nullptr
 std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, std::shared_ptr<const Events> ev,
@@ -68,26 +65,15 @@ std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::sha
 // 基准指数 [原料带行]: 首行 1, 逐日 × (1 + 当日成员后复权收盘日收益的等权均值); 成员 = 全A (pk 空: 前一行在市) / 池 p 当日成员
 std::vector<double> bench(const features::pool::Strip &t, const features::pool::Picks *pk, features::PoolId p);
 
-enum View : int { kViewHold,
-                  kViewBuy,
-                  kViews };
 enum Exit : int { kExitFirst, // 首个可交易
                   kExitClose, // 首个可交易收盘
                   kExits };
 enum Ref : int { kRaw,
                  kExcess,
                  kRefs };
-enum Period : int { kPeriodAll,
-                    kPeriodIn,
-                    kPeriodOut,
-                    kPeriods };
 
 struct Filter {
   features::PoolId pool = features::kAllPool; // 全市场 = 不按池筛, 基准全A
-  int split = 2022;                           // 样本切分年: 事件日年 < split = 样本内
-  int period = kPeriodAll;
-  uint8_t boards = static_cast<uint8_t>((1u << rule::kBoardCount) - 2); // 位 = rule::Board (缺省除未知全开)
-  int shift = 0;                                                        // 对齐偏移 (0 / −1)
   rule::Fee fee;
   bool operator==(const Filter &) const = default;
 };
@@ -112,9 +98,9 @@ enum Band : int { kBandMed,
                   kBands };
 
 struct CondStat {
-  uint32_t events = 0;  // 过滤后计入的事件
-  uint32_t outside = 0; // 不在库内的 (不受过滤)
-  Dist d[kViews][kExits][kRefs][kH];
+  uint32_t events = 0;  // 计入的事件
+  uint32_t outside = 0; // 不在库内的 (不受池筛)
+  Dist d[kExits][kRefs][kH];
   uint32_t next_n = 0;             // 次日在库内的事件数 (下两项的分母)
   float stuck = kNaN, susp = kNaN; // 次日开盘不可卖 (跌停或停牌) / 次日停牌 占比
   uint32_t sell_n = 0;             // 首个可卖日可判的事件数 (窗未被库末截断)
@@ -124,10 +110,10 @@ struct CondStat {
 };
 
 struct Row {
-  uint32_t ev = 0;                    // Events::events 下标
-  float y[kViews][kExits][kRefs][kH]; // 可成交收益 (不可算 = NaN)
-  int8_t sell = -1;                   // 首个可卖日 (0 = 窗内都不可卖, −1 = 窗被库末截断)
-  int8_t stuck = -1;                  // 次日: 0 = 开盘可卖 / 1 = 开盘跌停 / 2 = 停牌 (−1 = 次日不在库内)
+  uint32_t ev = 0;            // Events::events 下标
+  float y[kExits][kRefs][kH]; // 可成交收益 (不可算 = NaN)
+  int8_t sell = -1;           // 首个可卖日 (0 = 窗内都不可卖, −1 = 窗被库末截断)
+  int8_t stuck = -1;          // 次日: 0 = 开盘可卖 / 1 = 开盘跌停 / 2 = 停牌
 };
 
 struct Study {

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "alpha/app/FactorsService.hpp"
+#include "alpha/app/SampleService.hpp"
 #include "alpha/gui/FactorView.hpp"
 #include "lib/factor/search/Config.hpp"
 #include "lib/kit/table/Sheet.hpp" // SheetSort
@@ -98,16 +99,21 @@ struct TabFactorsState {
   bool scroll_anchor = false;                   // 表滚到锚点行 (组合条目点选的权重; 画到即清)
 };
 
-// 每帧两页之前调: 服务 epoch 变才拷行快照 → 换作用域即作废选中, Hold 回 T+1 → 本作用域的表扫完后定一次默认锚点 (当前 Hold 下
+// 每帧两页之前调: 服务 epoch 变才拷行快照 → 叠采样 (快照 / 采样时刻 / 采样缓存代变才重叠) → 换作用域即作废选中, Hold 回 T+1 → 本作用域的表扫完后定一次默认锚点 (当前 Hold 下
 // rIC 最高的有效权重, 都无该 Hold 的 stat → 表序第一个) → 修剪重扫后没了的选中 (忙时 rows 可能还是旧的, 不判) → 显示序 (过滤后; 按文件分组, 代表行 = 在自身 *h 下 score 最高的有效权重, 与 Hold 无关; 组按代表行排, 展开组的子行紧随按同一键排)
-void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsState &ui, const FactorsUIContext &ctx);
+// 叠采样 (采样手动): 择时口径且 Run 过的权重行, 各持有期换成采样缓存里该时刻的统计 (还没算出 / 算不出 / 该行不开仓的持有期 = 空, 调仓时刻照钉); tod~ 恒取 Run 的 (全部开仓行)
+void sync_factors(app::FactorsService &service, const app::SampleService &sampler, FactorView &v, const TabFactorsState &ui, const FactorsUIContext &ctx);
+// 采样手动时该交给 SampleService 的 (调用方内容变才发): 表的显示序里择时口径且 Run 过的权重, 按因子分组; 自动 / 非日内层 → nullopt
+std::optional<app::SampleSpec> sample_spec(const FactorView &v, const FactorsUIContext &ctx);
 
 // 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 service.request_cancel().
+// 开 / 清仓一行之后 = 采样: 日内最优 ⇄ 手动 (日内层才有; 手动 = 一排等高柱一行一柱, 光标吸附到行, 点 / 拖定 v.sample; 后跟采样进度)
 // 作业 (因子级, 与当前 Hold 无关; 各按表的显示序; selected = 选中行所在文件, all = 过了过滤的全部文件 (暗灰段不算), 一对只差对象):
 //   · Run selected    选中的可评文件 × 不搜                               · Run all    过滤后的可评文件 × 不搜
 //   · Search selected 选中的可搜文件 × 本层全部持有期 × 拖动条的力度       · Search all 过滤后的可搜文件 × 同左
 //   · 换收益口径 该文件 × 本层全部持有期 × 拖动条的力度  (Delete selected / all 不发作业: 删完重扫)
 // backend = AlphaHub::backend (首帧按 GPU 可用性定); pui: 1. 区右侧组合两小框 (PortfolioBoxes render_portfolio_boxes)
-std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int &backend, app::PortfolioState &pui, const FactorsUIContext &ctx);
+std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service, const app::SampleService &sampler, FactorView &v, TabFactorsState &ui, int &backend,
+                                                   app::PortfolioState &pui, const FactorsUIContext &ctx);
 
 } // namespace alpha::gui

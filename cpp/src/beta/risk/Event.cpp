@@ -110,10 +110,8 @@ std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, const feature
     std::vector<Ep> eps;
     for (const uint32_t k : hit) {
       const Doc &x = docs[k];
-      if (eps.empty() || eps.back().e.id != x.id || (base::to_days(x.d) - base::to_days(docs[eps.back().docs.back()].d)).count() > kConds[c].gap) {
-        const std::string &code = axis.code(x.id);
-        eps.push_back({{x.id, static_cast<uint8_t>(c), static_cast<uint8_t>(rule::board_of(std::string_view(code).substr(0, 6))), x.d}, {}});
-      }
+      if (eps.empty() || eps.back().e.id != x.id || (base::to_days(x.d) - base::to_days(docs[eps.back().docs.back()].d)).count() > kConds[c].gap)
+        eps.push_back({{x.id, static_cast<uint8_t>(c), x.d}, {}});
       eps.back().docs.push_back(k);
     }
     std::ranges::sort(eps, [](const Ep &a, const Ep &b) { return std::tie(a.e.d, a.e.id) < std::tie(b.e.d, b.e.id); });

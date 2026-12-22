@@ -28,7 +28,7 @@ GUI布局:
   ② 特征  orders | bar1m + fund::Panel + pool::Panel ─(ComputeService → pipeline<T>: 预取 → 时序 → 截面 → 落盘)─► output/features/<pool>/<tier> (特征库)
           特征库 ─(读端 Source: 选列读 + level_asof 行映射)─► Features 分析 / Alpha 因子引擎 / Market 篮子与组合 / Beta 选池 / Agent
   成本    orders 抽样还原盘口 (目标) + bar1d / bar1m (输入) ─(Alpha → Cost 手动训练, alpha/cost/Fit.hpp)─► output/alpha/cost.json (即时吃单成本模型)
-  ③ 因子  因子基 output/alpha/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 按本层全部可评持有期搜模板的全部参数 (模板只写裸键), 力度可调, 各档一份权重, 重搜不退 / Run: 每行一批 + CS 日内层的择时版 (各持有期只在日内 rIC 最高的时刻调仓, 因子表 / Inspect 的展示口径)) ─► 权重 output/alpha/weights/<pool>/<层> (与基同名);
+  ③ 因子  因子基 output/alpha/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 按本层全部可评持有期搜模板的全部参数 (模板只写裸键), 力度可调, 各档一份权重, 重搜不退 / Run: 每行一批 + CS 日内层的择时版 (各持有期只在日内 rIC 最高的时刻调仓, 因子表 / Inspect 的展示口径; 因子表 采样: 手动 = 全表统一在人选的一行调仓, 现算不落盘)) ─► 权重 output/alpha/weights/<pool>/<层> (与基同名);
           Agent 候选 output/agent ─(达门槛)─► 基 + 本作用域权重进同上
   ④ 组合  因子 ─► output/alpha/portfolios (Market 组合)
   ⑤ 实盘  券商客户端 (live/client/<客户端>/, 登记于 live/client/registry/Registry.hpp, 现只有通达信) ─(Driver 适配 ─► Broker: 刷新线程读成交 / 持仓 / 挂单 / 负债 / 信用账户; 调用线程下单 / 现金还款 / 拉两融条款 / 资金流水 · 历史成交)─► Live 持仓页 / 一键调仓 / 现金还款 (已清仓仍负债);
@@ -431,14 +431,14 @@ stk/
 │   │   │   ├── risk/                                   # 🧮 公告风控引擎: 公告标题条件 → 事件 → 收益分布 (只读巨潮分片与 all.bar 库, 不落盘)
 │   │   │   │   ├── Cond.hpp                            # 🧮 条件表 (唯一一份, 只收利空): 一行一个条件 = 标题关键词 (进入词任一 ∧ 排除词皆无) + 去重间隔 + 对应上市规则情形
 │   │   │   │   ├── Event.hpp                           # 🧮 announcement 各月分片 → 命中条件的公告 → 按 (资产, 条件) 去重并成的事件 (事件日 = 首篇发布日; 源指纹不变即沿用)
-│   │   │   │   └── Study.hpp                           # 🧮 事件研究: 事件窗 (直读 all.bar 日行几列) × 原料带 → 各条件 × 日层持有期 × 视角 (持有 / 买入) × 卖出 (首个可交易 = 标签 lb / 首个可交易收盘) × 基准 (原始 / 超额) 的可成交收益分布 + 理想 CAR + 次日开盘 / 首个可卖日
+│   │   │   │   └── Study.hpp                           # 🧮 事件研究: 事件窗 (直读 all.bar 日行几列) × 原料带 → 持有视角: 各条件 × 日层持有期 × 卖出 (首个可交易 = 标签 lb / 首个可交易收盘) × 基准 (原始 / 超额) 的可成交收益分布 + 理想 CAR + 次日开盘 / 首个可卖日
 │   │   │   ├── app/                                    # 🧩 风格择优 / 公告风控的服务: StyleService · RiskService
 │   │   │   │   ├── StyleService.hpp                    # 🧩 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)
-│   │   │   │   └── RiskService.hpp                     # 🧩 公告风控: 原料带 (选了池另取选股表) + 公告事件 + 事件窗 各自留存, 只改过滤 (池 / 区间 / 板块 / 对齐 / 费率) 只重算统计
+│   │   │   │   └── RiskService.hpp                     # 🧩 公告风控: 原料带 (选了池另取选股表) + 公告事件 + 事件窗 各自留存, 只改池 / 费率只重算统计
 │   │   │   └── gui/                                    # 🖥️ Beta 任务 (风格择优 / 公告风控)
 │   │   │       ├── TaskBeta.hpp                        # 🖥️ Beta 任务主界面: Compute (只 all.bar) / Style / Risk
 │   │   │       ├── TabStyle.hpp                        # 🖥️ 风格 × 参数网格回测 (维条按维表生成; 图 = 累计中位夏普, 打分 = 其逐日截面分位的平均; 区间条选回测区间), 选定的子池写 pools.json
-│   │   │       └── TabRisk.hpp                         # 🖥️ 公告风控: 顶条 (视角 / 卖出 / 基准 / 读数 | 池 / 板块 / 区间 / 对齐) + 条件表 (各持有期可成交读数, 悬停 = 分布) + 选中条件的理想 CAR (中位 / 25% / 75%) 与事件表 (悬停 = 所并各篇, 双击开附件)
+│   │   │       └── TabRisk.hpp                         # 🖥️ 公告风控: 顶条 (池 / 卖出 / 基准 / 读数) + 条件表 (各持有期可成交读数, 悬停 = 分布) + 选中条件的理想 CAR (中位 / 25% / 75%) 与事件表 (悬停 = 所并各篇, 双击开附件)
 │   │   ├── live/                                       # 💹 实盘: 券商无关的一层 + 各客户端适配; 外部结局 Fail (与应答畸形抛的异常) 收在各轮 / 各事务 / 各单边界 (guard), 自身不变式 assert
 │   │   │   ├── broker/                                 # 💹 券商无关的一层: 错误边界 / 买卖镜像 / 统一类型 + Driver + Broker / 画面复现接口 / 交互日志
 │   │   │   │   ├── Base.hpp                            # 💹 各层的底: 错误边界 (Fail / need / guard) + 当日秒 + 费率 fee (调仓试算与账户日内回推同用)
@@ -640,6 +640,7 @@ stk/
 │   │   │   │   │                                       #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (一个因子 × 全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列; 择时口径同一作业第二趟按 stat 那一趟同根的 peak 调仓 → peak)
 │   │   │   │   │                                       #    · 作业唯一入口 run_jobs (两核只给它; 文件作业表 FileJob = 文件 × Search 力度 × Run 另出逐日的持有期, 按序逐个: 要搜的 → Search 本层全部档落 → 动过即 Run 落 ⇄ 不搜的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 两核同一条: 开做 at(核) → 跑 → 动过 (细节 rc Ok) 即落 → 交钩子 searched(f, SearchTrace) ⇄ ran(f, RunTrace), 细节同形 Trace<档>):
 │   │   │   │   │                                       #      Factors 页 (app/FactorsService) / Agent eval_factor / Agent 重算同一份
+│   │   │   │   │                                       #    · 采样 sample_factor (因子表 采样: 手动, 不碰盘): 一个因子的权重全在给定段内行调仓 (在该行开仓的持有期), 一趟 = Run 择时那一趟的同形
 │   │   │   │   └── StatJson.hpp                        # 🎯 EvalStat 的 JSON 清单 io(Ar &, T &) (载体 lib/disk/Json.hpp, 4 位有效); stat_ver 不符整份作废, 其余只断言
 │   │   │   ├── portfolios/                             # 🎯 组合 (⇄ PortfolioService ⇄ PortfolioBoxes ⇄ output/alpha/portfolios; 在 factors/ 之上): 组合件 / 净值与账核 / 实盘因子
 │   │   │   │   ├── Portfolio.hpp                       # 🎯 因子组合: 盘上件 output/alpha/portfolios/<名>.json 的条目 PortfolioEntry ⇄ 对照因子文件的解析 PortfolioItem (resolve_portfolio); Market 组合 / 实盘因子 / 组合账同一份
@@ -648,11 +649,12 @@ stk/
 │   │   │   │   └── LiveFactor.hpp                      # 🎯 实盘因子 (回测引擎的同一份件): 一池一份 LivePool = 所选组合的条目 (resolve_portfolio) → Roots 去重 / plant_forest 按层一张 (CPU walk 到根即评); 平面 = 尾窗 ⌈回看 / seg⌉ 日 (同前带) + 今日已收行 (只走到末收行),
 │   │   │   │                                           #    装载 = Load 日核 leaf_day / gate_day × PlanAt::of (尾窗 disk_day, 同回测块 ⇄ 今日 intraday::Bar, 逐拍只装新收的行); 各根末收行 → Stat rank_x_row → 池根秩 LiveRanks;
 │   │   │   │                                           #    池根秩 eval (含池内缺口只数) ⇄ 组合打分 score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
-│   │   │   ├── app/                                    # 🧩 因子的服务: 跨任务状态 AlphaHub + 组合编辑态 + 薄异步骨架 FactorWorker + Factors / Inspect / Portfolio / Operators / Cost / Kline / Levels 七服务
+│   │   │   ├── app/                                    # 🧩 因子的服务: 跨任务状态 AlphaHub + 组合编辑态 + 薄异步骨架 FactorWorker + Factors / Inspect / Sample / Portfolio / Operators / Cost / Kline / Levels 八服务
 │   │   │   │   ├── AlphaHub.hpp                        # 🧩 跨任务状态 (Alpha / Market 共用): 后端选择 + 组合 (PortfolioService / 编辑状态 / 重解析)
 │   │   │   │   ├── FactorWorker.hpp                    # 🧩 FactorWorker<D, Req>: 薄异步服务骨架 (计算请求 flow() / 计算句柄 lease() + 统一中断收尾 settle)
 │   │   │   │   ├── FactorsService.hpp                  # 🧩 因子表的薄线程壳: 一个请求 = 扫描 + 作业表 → run_jobs (alpha/factors/Jobs.hpp), 每个单位做完即重发表
 │   │   │   │   ├── InspectService.hpp                  # 🧩 inspect_factor (整期一级平面 / 分层与尾部净值 / 池等权年化 / 日内逐时刻 rIC; 整期一块, 择时口径同一作业两趟: 每行一批定调仓时刻再评) + InspectService (不可变快照发布)
+│   │   │   │   ├── SampleService.hpp                   # 🧩 因子表 采样: 手动 的现算: 段内行 × 表里择时口径的权重 → 逐因子 sample_factor, 算完即进缓存 (作用域内最近几个行, 不落盘)
 │   │   │   │   ├── PortfolioService.hpp                # 🧩 eval_portfolio_group / eval_basket_ledgers → PortfolioLedger + PortfolioService (内存留存 → 盘上缓存 run/features/<池>/<档>/cache/ledger/ (戳 = 规格 + 所依各库清单 (因子 = 标签库 + 叶所在库 ⇄ 篮子 = all.bar) + 成本模型 (只因子) 落盘时刻 + 后端, 算前定) → 余下才算, 算成即落盘;
 │   │   │   │   │                                       #    asset::Info 就绪即由 Market 任务级 update 发请求: 重开程序后 NAV 的账线读盘即得)
 │   │   │   │   ├── OperatorsService.hpp                # 🧩 算子表: 三后端对拍 + 计时 (stream 为 golden)
@@ -667,7 +669,7 @@ stk/
 │   │   │       ├── TabCost.hpp                         # 🖥️ 成本模型: 训练 + 留出年成绩 (对照固定千 1) + 金额档拖动条 (网格各档) + 表 (三组列 自变量 | 买 | 卖 × 1% · 中位 · 均值 · 99%; 首两行 = 当前档实测 ⇄ 模型成本分布, 其下一行一维 = 金额 + 各输入;
 │   │   │       │                                       #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)
 │   │   │       ├── FactorView.hpp                      # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 (Hold 前 (?) 悬停 = 因子层 × 持有期 矩阵) + 表达式卡片 (缩进树 + 复用子式的定义); 两页只依赖它
-│   │   │       ├── TabFactors.hpp                      # 🖥️ 因子表: 浮动编辑器 (源串 + 插入 + 着色树) + Run / Search + 过滤气泡; sync_factors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表; 择时口径的行取 peak, tod~ = 日内 rIC 小图 + 调仓时刻)
+│   │   │       ├── TabFactors.hpp                      # 🖥️ 因子表: 浮动编辑器 (源串 + 插入 + 着色树) + Run / Search + 过滤气泡; sync_factors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表; 择时口径的行按 采样 取 peak (日内最优) ⇄ 采样缓存 (手动: 吸附到行的光标条, Inspect 同钉), tod~ = 日内 rIC 小图 + 调仓时刻)
 │   │   │       ├── factors/                            # 🖥️ Factors 页的件 (一页多件): Common (列模型 kCols / 过滤字段 / 截面渐变 / 数值格) + Editor (插入捷径) / Cells (列提示 / 过滤 / 显示序 / 各格)
 │   │   │       ├── TabInspect.hpp                      # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产); 超额 / 绝对一个开关管左上分层与右上 K 线 (超额 = 个股 ÷ 池等权); 择时口径点日内 rIC 的柱 = 钉调仓时刻重算
 │   │   │       ├── inspect/                            # 🖥️ Inspect 页的件 (一页多件): Common + Derive (派生四级) / Kline (资产轴 + K 线) / Dist (分布 + 日内 rIC) / Term (期限结构 + 调仓缓冲)
