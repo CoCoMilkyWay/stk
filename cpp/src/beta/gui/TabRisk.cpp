@@ -49,7 +49,7 @@ constexpr kit::HeadKey kRetKeys[] = {{"毛", kit::kDn}, {"净", kNetCol}, {"损"
 constexpr kit::HeadKey kFillKeys[] = {{"可", kOkCol}, {"封", kLimitCol}, {"停", kHaltCol}}; // 卖出列表头的图例: 占比柱三段
 
 constexpr const char *kRiskTip =
-    "Risk = 公告风控的事件研究 (只研究利空, 持有视角): 事件前已持有, 条件 (标题关键词) 触发后各持有期的超额收益与卖出成功率\n"
+    "Risk = 公告风控的事件研究 (只研究利空, 持有视角): 事件前已持有, 条件 (标题关键词 / 数据判据) 触发后各持有期的超额收益与卖出成功率\n"
     "• 收益列 = 收益期限图 (各事件的中位, 画形状; 幅度看悬停): 毛 = 自零线起的面积 (理想, 不看可成交; = 理想 CAR) · 净 = 细线 (最优卖出方案的卖法) · 毛 → 净 的损耗 = 淡红带\n"
     "  卖法 = 名义价点卖不出时怎么顺延, 两种里取该条件最优卖出方案用的那种: 首个可交易 = 顺延到之后首个可卖时刻 (日线近似: 逐日先看开盘 > 跌停 → 开盘价, 再看最高 > 跌停 → 跌停价)\n"
     "  ⇄ 首个可交易收盘 = 名义平仓日起首个收盘可卖的交易日收盘; 无最优方案 (强度弱) 只画毛\n"
@@ -70,10 +70,12 @@ constexpr const char *kRiskTip =
     "  最优卖出 @ = 名义点的毛超额中位 (理想; T+1开 即次日低开幅度)\n"
     "• 预期卖出 = 照最优卖出执行 (名义点卖不出按其卖法顺延) 实际卖出时点的中位 (盘中打开跌停记作当日收); @ = 净超额中位 (实际能拿到的); 时点不在 T+1 = 红\n"
     "• 重叠 (悬停条件名): 独占 = 不与别的条件共窗 (同股同基准行) 的事件 → 剥掉同篇别的条件后本条件自己的读数; 共窗 = 与之共窗最多的别的条件\n"
-    "• 事件数以 k (千) 为单位\n"
+    "• 事件列 = 计入的事件数 (过滤后) + 括号里的过滤比例 (计入 / 该条件去重后的全部事件; 不在库内 / 反应日不在市 / 不在池的不计); 少于 50 件标红 (读数不稳)\n"
     "• 条件表: 缺省按强度排 (强在前); 检索框 = 条件名 / 组 / 关键词 / 情形含之\n"
     "• 右下档位条: 事件表 ⇄ 审阅清单 (调关键词用; 不受池筛, 不去重): 命中 = 看误报 · 被挡 = 进入词中而被排除词挡下, 看误杀 · 同组他中 = 同组别的条件中而本条件没中, 看漏召\n"
-    "• 条件改关键词 = beta/risk/Cond.hpp (每条带正例 / 反例标题, 编译期核; 重编后进页即重扫)";
+    "• 条件两源: 标题条件 (公告标题关键词; 备选以 | 分隔, 备选内以 & 连的词皆含) ⇄ 数据条件 (业绩预告 / 快报 / 股东户数 / 停复牌 / 面值 / 市值; 每次触发合成一篇, 标题 = 读数)\n"
+    "• 条件改关键词 = beta/risk/Cond.hpp (每条带正例 / 反例标题, 编译期核; 重编后进页即重扫)\n"
+    "• 每次算完另写实验报告 output/run/beta/risk/report.md: 各池 × 全期 / 样本内 / 样本外的条件表 + 暴跌段的覆盖 + 样本内选出的组合在样本外的回避 + 找新条件的标题模板 + 全文缓存候选";
 
 std::string share(float x) { return std::isfinite(x) ? base::strf("%.0f%%", 100.0 * x) : std::string(base::kNa); }
 ImVec4 ret_col(float x) { return !std::isfinite(x) ? kit::theme::kDim : x > 0.0f ? kit::kUp
@@ -211,10 +213,7 @@ void ret_text(float x) {
   else
     ImGui::TextDisabled("%s", base::kNa);
 }
-// 事件数, 单位 k: ≥ 10k 整数 / ≥ 1k 一位小数 / 其余两位
-std::string kilo(uint32_t n) { return base::strf(n >= 10000 ? "%.0fk" : n >= 1000 ? "%.1fk"
-                                                                                  : "%.2fk",
-                                                 n / 1000.0); }
+constexpr uint32_t kFewEvents = 50; // 计入的事件少于它 = 数量标红 (读数不稳)
 std::string pct(float x) { return std::isfinite(x) ? base::strf("%+.1f%%", 100.0 * x) : std::string(base::kNa); }
 // 浏览器打开附件
 void open_url(const std::string &url) {
@@ -302,7 +301,11 @@ void cond_tip(const risk::CondStat &cs, size_t c) {
   for (const auto &[y, n] : cs.years)
     years += base::strf("%s%d: %u", years.empty() ? "" : " · ", y, n);
   kit::Card card{.title = std::string(d.name) + "  ·  " + d.group};
-  card.row("情形", d.clause).row("进入词", std::string(d.any)).row("排除词", d.none.empty() ? std::string(base::kNa) : std::string(d.none));
+  card.row("情形", d.clause).row("标记日", base::strf("%d 个交易日 (当风控用时事件反应日起回避这么久)", d.hold));
+  if (d.fact == risk::Fact::Title)
+    card.row("进入词", std::string(d.any)).row("排除词", d.none.empty() ? std::string(base::kNa) : std::string(d.none));
+  else
+    card.row("源", "数据条件 (beta/risk/Fact.hpp): 每次触发合成一篇, 标题 = 读数");
   card.row("库外事件", std::to_string(cs.outside));
   overlap_rows(card, cs);
   card.note(years.empty() ? "无事件" : "按年: " + years);
@@ -333,7 +336,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     case kCGroup:
       return {"组"};
     case kCEvents:
-      return {"事件", "计入的事件数, 单位 k (千); 不在库内的不计", 0, true};
+      return {"事件", "计入的事件数 (过滤后; 少于 50 件标红) + 括号里的过滤比例 = 计入 / 该条件去重后的全部事件\n不在库内 / 反应日不在市 / 不在池的不计", 0, true};
     case kCStrength:
       return {"强度", "毛的超额中位曲线 (平滑) 的谷底: ≤ −10% 强 / ≤ −5% 中 / 否则弱 (弱 = 整行淡出, 不给卖出方案); 悬停格 = 谷底读数"};
     case kCTenor:
@@ -384,9 +387,16 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
       }
     });
   }
-  float ev_w = ImGui::CalcTextSize("事件").x; // 事件列右对齐的宽 (表头右对齐, 同一右缘)
+  // 事件列: 数 (右对齐到 n_w) + 过滤比例 (右对齐到 p_w), 两段各自整列对齐; 整列右缘 = 表头右缘
+  const risk::Events &ev = *r.win->events;
+  const auto ratio = [&](uint32_t c) {
+    const uint32_t all = ev.lo[c + 1] - ev.lo[c];
+    return all ? base::strf("（%.0f%%）", 100.0 * st.conds[c].events / all) : std::string("（—）");
+  };
+  const float p_w = ImGui::CalcTextSize("（100%）").x;
+  float n_w = ImGui::CalcTextSize("事件").x - p_w;
   for (const risk::CondStat &x : st.conds)
-    ev_w = std::max(ev_w, ImGui::CalcTextSize(kilo(x.events).c_str()).x);
+    n_w = std::max(n_w, ImGui::CalcTextSize(std::to_string(x.events).c_str()).x);
   for (const uint32_t c : s.order) {
     const risk::CondStat &cs = st.conds[c];
     ImGui::TableNextRow();
@@ -409,7 +419,11 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     ImGui::TableSetColumnIndex(kCGroup);
     ImGui::TextDisabled("%s", kConds[c].group);
     ImGui::TableSetColumnIndex(kCEvents);
-    text_right(ev_w, cs.events ? kit::theme::kText : kit::theme::kDim, kilo(cs.events));
+    text_right(n_w, !cs.events ? kit::theme::kDim : cs.events < kFewEvents ? kit::theme::kBad
+                                                                           : kit::theme::kText,
+               std::to_string(cs.events));
+    ImGui::SameLine(0, 0);
+    text_right(p_w, kit::theme::kDim, ratio(c));
     // 分类: 格里只写档 (无 = −), 读数在悬停
     ImGui::TableSetColumnIndex(kCStrength);
     if (cs.trough >= 0) {
@@ -832,16 +846,18 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
   const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
   const ImVec4 busy = kit::status_color(state::TaskStatus::Kind::Busy);
   if (ph == base::Phase::Loading) {
-    constexpr const char *kWhat[] = {"读 all.bar 原料", "扫公告月件", "读事件窗", "统计"};
+    constexpr const char *kWhat[] = {"读 all.bar 原料", "读收盘带", "扫公告月件", "读事件窗", "统计", "写报告"};
     ImGui::TextColored(busy, "%s %zu/%zu", kWhat[static_cast<size_t>(service.stage.load(std::memory_order_relaxed))], done, total);
-  } else if (ph == base::Phase::Running)
+  } else if (ph == base::Phase::Running && service.stage.load(std::memory_order_relaxed) == app::RiskStage::Report)
+    ImGui::TextColored(busy, "写实验报告 %zu/%zu", done, total);
+  else if (ph == base::Phase::Running)
     ImGui::TextColored(busy, "统计中…");
   else if (r && !r->lack.empty())
     ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
   else if (r && fresh) {
     const features::pool::Strip &t = *r->win->strip;
-    ImGui::TextDisabled("公告 %zu 篇命中或被挡 · 事件 %zu · 库 %s ~ %s", r->win->events->docs.size(), r->win->events->events.size(), base::dash(t.dates.front()).c_str(),
-                        base::dash(t.dates.back()).c_str());
+    ImGui::TextDisabled("篇 %zu (公告命中或被挡 + 数据条件) · 事件 %zu · 库 %s ~ %s%s", r->win->events->docs.size(), r->win->events->events.size(), base::dash(t.dates.front()).c_str(),
+                        base::dash(t.dates.back()).c_str(), service.reported.load(std::memory_order_relaxed) == r->gen ? " · 报告 output/run/beta/risk/report.md" : "");
   } else
     ImGui::TextDisabled("计算中…");
 }
@@ -850,7 +866,14 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
 
 void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee &fee, const data::asset::Info &info) {
   s.filter.fee = fee;
-  s.sent.send(service, {.filter = s.filter});
+  if (info.events.seq && (!s.facts || s.facts->events.seq != info.events.seq)) {
+    auto f = std::make_shared<risk::Facts>();
+    f->events = info.events;
+    for (const data::asset::StockInfo &x : info.stocks)
+      f->names.push_back(x.name);
+    s.facts = std::move(f);
+  }
+  s.sent.send(service, {.filter = s.filter, .facts = s.facts});
   const std::shared_ptr<const app::RiskResult> r = base::latest(service);
   const app::RiskResult *show = r && r->lack.empty() && r->win ? r.get() : nullptr;
 

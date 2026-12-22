@@ -4,27 +4,37 @@
 #include <deque>
 #include <iterator>
 #include <map>
+#include <string_view>
 
 namespace base::keys {
 
 Rules::Rules(std::span<const Rule> rules) : rules_(rules.begin(), rules.end()) {
-  // 词表 (去重) + 各词出处
+  // 词表 (去重) + 各词所在的备选
   std::map<std::string_view, uint32_t> words;
   std::vector<std::vector<uint32_t>> from;
   for (size_t r = 0; r < rules_.size(); ++r)
     for (const bool none : {false, true})
-      each(none ? rules_[r].none : rules_[r].any, [&](std::string_view k) {
-        assert(!k.empty() && "keys: 关键词为空 (多了 '|')");
-        const auto [it, fresh] = words.try_emplace(k, static_cast<uint32_t>(from.size()));
-        if (fresh)
-          from.emplace_back();
-        from[it->second].push_back(static_cast<uint32_t>(r * 2 + none));
+      each(none ? rules_[r].none : rules_[r].any, [&](std::string_view alt) {
+        const uint32_t a = static_cast<uint32_t>(ar_.size());
+        ar_.push_back(static_cast<uint32_t>(r * 2 + none));
+        std::vector<std::string_view> seen;
+        each(alt, [&](std::string_view k) {
+          assert(!k.empty() && "keys: 关键词为空 (多了 '|' 或 '&')");
+          assert(std::ranges::find(seen, k) == seen.end() && "keys: 同一备选里词重复");
+          seen.push_back(k);
+          const auto [it, fresh] = words.try_emplace(k, static_cast<uint32_t>(from.size()));
+          if (fresh)
+            from.emplace_back();
+          from[it->second].push_back(a);
+          return false; }, '&');
+        assert(seen.size() <= UINT8_MAX);
+        an_.push_back(static_cast<uint8_t>(seen.size()));
         return false;
       });
   ro_.assign(1, 0);
   for (const std::vector<uint32_t> &f : from) {
-    rr_.insert(rr_.end(), f.begin(), f.end());
-    ro_.push_back(static_cast<uint32_t>(rr_.size()));
+    ra_.insert(ra_.end(), f.begin(), f.end());
+    ro_.push_back(static_cast<uint32_t>(ra_.size()));
   }
 
   // 字典树
@@ -89,8 +99,10 @@ uint32_t Rules::step(uint32_t n, uint8_t c) const {
 }
 
 void Rules::match(std::string_view s, std::vector<uint32_t> &hit, std::vector<uint32_t> *blocked) const {
-  thread_local std::vector<uint32_t> words, any, none;
-  words.clear(), any.clear(), none.clear();
+  thread_local std::vector<uint32_t> words, alts, any, none;
+  thread_local std::vector<uint8_t> got;
+  words.clear(), alts.clear(), any.clear(), none.clear();
+  got.resize(ar_.size());
   uint32_t n = 0;
   for (const char ch : s) {
     n = step(n, static_cast<uint8_t>(ch));
@@ -98,9 +110,16 @@ void Rules::match(std::string_view s, std::vector<uint32_t> &hit, std::vector<ui
   }
   std::ranges::sort(words);
   words.erase(std::unique(words.begin(), words.end()), words.end());
+  // 备选: 含的不同词数 = 其词数 即含
   for (const uint32_t w : words)
     for (uint32_t i = ro_[w]; i < ro_[w + 1]; ++i)
-      (rr_[i] & 1 ? none : any).push_back(rr_[i] >> 1);
+      if (const uint32_t a = ra_[i]; got[a]++ == 0)
+        alts.push_back(a);
+  for (const uint32_t a : alts) {
+    if (got[a] == an_[a])
+      (ar_[a] & 1 ? none : any).push_back(ar_[a] >> 1);
+    got[a] = 0;
+  }
   for (std::vector<uint32_t> *v : {&any, &none}) {
     std::ranges::sort(*v);
     v->erase(std::unique(v->begin(), v->end()), v->end());

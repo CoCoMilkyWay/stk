@@ -3,6 +3,7 @@
 #include "data/asset/Notice.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/fund/Store.hpp"
+#include "lib/base/hash/Hash.hpp"
 #include "lib/base/thread/Exec.hpp"
 
 #include <algorithm>
@@ -15,12 +16,13 @@
 
 namespace beta::risk {
 
-uint64_t source_fp() { return data::asset::notices_fp(); }
+uint64_t source_fp(uint64_t facts) { return base::hash::fnv_u64(base::hash::fnv_u64(base::hash::kFnv, data::asset::notices_fp()), facts); }
 
-std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, const features::pool::Cancel *cancel, const features::pool::Tick &tick) {
+std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, const features::pool::Cancel *cancel,
+                                   const features::pool::Tick &tick) {
   const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
   auto out = std::make_shared<Events>();
-  out->fp = source_fp();
+  out->fp = fp;
   const std::vector<base::Ymd> months = data::asset::notice_months();
   const data::fund::AssetAxis &axis = data::fund::asset_axis();
   const base::keys::Rules &rules = cond_rules();
@@ -53,6 +55,7 @@ std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, const feature
   if (cancelled())
     return nullptr;
 
+  part.push_back(std::move(facts));
   for (std::vector<Doc> &p : part)
     out->docs.insert(out->docs.end(), std::make_move_iterator(p.begin()), std::make_move_iterator(p.end()));
   std::vector<Doc> &docs = out->docs;
@@ -93,7 +96,7 @@ std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, const feature
     std::vector<Ep> eps;
     for (const uint32_t k : hit) {
       const Doc &x = docs[k];
-      if (eps.empty() || eps.back().e.id != x.id || day_of(x.d) - day_of(eps.back().e.d) > kDedupDays)
+      if (eps.empty() || eps.back().e.id != x.id || day_of(x.d) - day_of(eps.back().e.d) > std::min(kDedupDays, kConds[c].hold))
         eps.push_back({{x.id, static_cast<CondId>(c), x.d}, {}});
       eps.back().docs.push_back(k);
     }

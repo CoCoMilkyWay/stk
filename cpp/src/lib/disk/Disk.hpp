@@ -24,6 +24,7 @@
 //   config/    人定的输入 (settings / beta / alpha / market / agent / live); 本机件由 output/.gitignore 逐项列出
 //   data/      ① 数据: 外部源原样 + 编码                  run/data/      编码日志 / 归档修复 / 公告索引
 //   features/  ② 特征库 ← data (<池>/<档>)                 run/features/  计算日志 / 节点用时 / 库的缓存 (价格库 / 账线 / 预览, 同库的 <池>/<档>)
+//                                                         run/beta/      公告风控的实验报告
 //   alpha/     ③ 因子: 成本模型 + 因子基 (<层>, 全局) × 权重 (<池>/<层>) + 组合
 //                                                         run/alpha/     算子表 / 成本样本 / Search 日志 (同权重的 <池>/<层>)
 //   agent/     ③ 旁路: 与 alpha/ 同形的候选 → 入库         run/agent/     接口地址 / 工具样例 / Search 日志 (同会话作用域)
@@ -233,6 +234,9 @@ enum class Seg : std::uint8_t {
   X(RunLibPriceBasketDay, RunLibPriceBasket, File,   Ymd,       "d",                 ".bin",     false, Cache, false) \
   X(RunLibLedger,      RunLibCache,       Dir,    Lit,       "ledger",            "",         false, Nil,   false) \
   X(RunLibLedgerFile,  RunLibLedger,      File,   Ledger,    "",                  ".bin",     false, Cache, false) \
+  X(RunBeta,           Run,               Dir,    Lit,       "beta",              "",         false, Nil,   false) \
+  X(RunRisk,           RunBeta,           Dir,    Lit,       "risk",              "",         false, Nil,   false) \
+  X(RunRiskReport,     RunRisk,           File,   Lit,       "report.md",         "",         false, Nil,   false) \
   X(RunAlpha,          Run,               Dir,    Lit,       "alpha",             "",         false, Nil,   false) \
   X(RunOperators,      RunAlpha,          File,   Lit,       "operators.json",    "",         false, Cache, false) \
   X(RunCost,           RunAlpha,          Dir,    Lit,       "cost",              "",         false, Nil,   false) \

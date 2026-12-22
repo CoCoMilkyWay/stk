@@ -341,8 +341,11 @@ set(MATH_PRECISE
     features/schema/Pool.cpp
     features/store/Lib.cpp
     features/store/Request.cpp
-    # beta: 公告风控的事件研究 (parquet 缺失值 / 标签与价格不可算 = NaN)
+    # beta: 公告风控的事件研究 / 暴跌段 / 数据条件 / 报告 (parquet 缺失值 / 标签与价格不可算 = NaN)
+    beta/risk/Crash.cpp
     beta/risk/Event.cpp
+    beta/risk/Fact.cpp
+    beta/risk/Report.cpp
     beta/risk/Study.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
     live/broker/Base.cpp

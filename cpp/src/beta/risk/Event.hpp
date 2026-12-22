@@ -1,9 +1,10 @@
-// Event — 公告按股月件 (data/asset/Notice.hpp 整月读, 只读) → 命中 / 被挡条件表 (beta/risk/Cond.hpp) 的公告 Doc → 按 (资产, 条件) 去重并成的事件 Event + 各条件的审阅清单
+// Event — 公告按股月件 (data/asset/Notice.hpp 整月读, 只读) → 命中 / 被挡标题条件 (beta/risk/Cond.hpp) 的公告 Doc + 数据条件的合成篇 (beta/risk/Fact.hpp)
+//   → 按 (资产, 条件) 去重并成的事件 Event + 各条件的审阅清单
 //   挂股: 月件的轴码 → 全局 A 轴 id (轴上没有的不收); 调研类 (投资者关系栏等) 不收
-//   去重: 同资产同条件按发布时刻排, 只记首次触发: 落在首篇起 kDedupDays 个交易日内 (交易日历 all_trading_days; 非交易日按其后首个交易日) 的并进该事件,
+//   去重: 同资产同条件按发布时刻排, 只记首次触发: 落在首篇起 min(kDedupDays, 条件的标记日数 hold) 个交易日内 (交易日历 all_trading_days; 非交易日按其后首个交易日) 的并进该事件,
 //     之后的再起一件; 事件日 = 首篇的发布日
 //   审阅 (调关键词用): 各条件的 命中 ⇄ 被挡 (进入词中而被排除词挡下) ⇄ 同组他中 (同组别的条件命中而本条件未中) 的公告
-//   源指纹 = 公告月件的指纹 (data::asset::notices_fp): 同则沿用 (服务按它判要不要重扫)
+//   源指纹 = 公告月件的指纹 (data::asset::notices_fp) ⊕ 数据条件的源指纹 (facts_fp): 同则沿用 (服务按它判要不要重扫)
 #pragma once
 
 #include "beta/risk/Cond.hpp"
@@ -21,7 +22,8 @@ class Catalog;
 }
 namespace beta::risk {
 
-inline constexpr int kDedupDays = 20; // 同资产同条件: 首篇起这么多个交易日内只记首次
+inline constexpr int kDedupDays = 20;       // 同资产同条件: 首篇起这么多个交易日内只记首次
+inline constexpr int kAfterClose = 15 * 60; // 发布时刻 ≥ 它 = 收盘后
 
 struct Doc {
   uint32_t id = 0;             // 全局 A 轴 id
@@ -53,8 +55,9 @@ struct Events {
   base::Csr<uint32_t> review[kReviews]; // [条件] → docs 下标 (发布时刻升序)
 };
 
-uint64_t source_fp();
-// 全部月件并行扫 (进度: 月数); 取消 → nullptr
-std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, const features::pool::Cancel *cancel, const features::pool::Tick &tick);
+uint64_t source_fp(uint64_t facts);
+// 全部月件并行扫 (进度: 月数) + 合成篇 facts 一并; fp = source_fp; 取消 → nullptr
+std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, const features::pool::Cancel *cancel,
+                                   const features::pool::Tick &tick);
 
 } // namespace beta::risk

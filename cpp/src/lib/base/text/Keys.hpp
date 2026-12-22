@@ -1,5 +1,6 @@
-// 关键词规则 (全仓唯一): 一条规则 Rule = 含 any 任一 ∧ 不含 none 任一 (关键词以 '|' 分隔, 按字节的子串); 公告分类 (data/asset/Notice) 与公告风控条件 (beta/risk/Cond) 同一份
-//   口径 = has_any / hit (constexpr: 条件表的正反例在编译期核); 批量 = Rules: 全部关键词一张 Aho-Corasick 自动机, 一串扫一遍出各规则的 命中 ⇄ 被挡 (含 any 任一 ∧ 含 none 任一)
+// 关键词规则 (全仓唯一): 一条规则 Rule = 含 any 任一 ∧ 不含 none 任一; 公告分类 (data/asset/Notice) 与公告风控条件 (beta/risk/Cond) 同一份
+//   备选以 '|' 分隔, 一个备选 = 以 '&' 连的若干词, 各词皆含 (按字节的子串) 即含该备选: "控股股东&减持|大股东减持"
+//   口径 = has_any / hit (constexpr: 条件表的正反例在编译期核); 批量 = Rules: 全部词一张 Aho-Corasick 自动机, 一串扫一遍出各规则的 命中 ⇄ 被挡 (含 any 任一 ∧ 含 none 任一)
 #pragma once
 
 #include <algorithm>
@@ -11,21 +12,25 @@
 
 namespace base::keys {
 
-// keys 里各关键词依次 fn(词); fn 返回 true = 停
+// keys 按 sep 切开的各段依次 fn(段); fn 返回 true = 停
 template <class Fn>
-constexpr bool each(std::string_view keys, Fn &&fn) {
+constexpr bool each(std::string_view keys, Fn &&fn, char sep = '|') {
   for (size_t i = 0; i < keys.size();) {
-    const size_t j = std::min(keys.find('|', i), keys.size());
+    const size_t j = std::min(keys.find(sep, i), keys.size());
     if (fn(keys.substr(i, j - i)))
       return true;
     i = j + 1;
   }
   return false;
 }
-// s 含的 keys 里首个关键词 (无 = 空)
+// s 含备选 alt (以 '&' 连的各词皆含)
+constexpr bool has_all(std::string_view s, std::string_view alt) {
+  return !each(alt, [&](std::string_view w) { return s.find(w) == std::string_view::npos; }, '&');
+}
+// s 含的 keys 里首个备选 (无 = 空)
 constexpr std::string_view first_key(std::string_view s, std::string_view keys) {
   std::string_view out;
-  each(keys, [&](std::string_view k) { return s.find(k) != std::string_view::npos && (out = k, true); });
+  each(keys, [&](std::string_view k) { return has_all(s, k) && (out = k, true); });
   return out;
 }
 constexpr bool has_any(std::string_view s, std::string_view keys) { return !first_key(s, keys).empty(); }
@@ -52,8 +57,9 @@ private:
   std::vector<uint32_t> eo_, en_, fail_, oo_, ow_;
   std::vector<uint8_t> eb_;
   uint32_t root_[256]{};
-  // 词 w 的出处 = rr_[ro_[w], ro_[w + 1]) (规则下标 · 2 + 是否排除词)
-  std::vector<uint32_t> ro_, rr_;
+  // 词 w 所在的备选 = ra_[ro_[w], ro_[w + 1]); 备选 a 属规则 ar_[a] (规则下标 · 2 + 是否排除词), 共 an_[a] 个不同的词
+  std::vector<uint32_t> ro_, ra_, ar_;
+  std::vector<uint8_t> an_;
 };
 
 } // namespace base::keys

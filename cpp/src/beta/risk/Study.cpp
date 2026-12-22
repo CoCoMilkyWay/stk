@@ -258,6 +258,162 @@ Bench bench(const Windows &w, const features::pool::Picks *pk, features::PoolId 
   return o;
 }
 
+namespace {
+
+// out.rows / lo / paths 已定 → 各条件的统计 (conds 的 outside 由调用方先填): 轻量的逐条件扫 ⇄ 重的分布按 (条件 × 列) 摊开并行 ⇄ 依赖分布的分类 / 方案 / 重叠逐条件
+void stats(const Windows &w, Study &out) {
+  const Events &ev = *w.events;
+  const Paths &ps = *out.paths;
+  const auto path = [&](uint32_t i) -> const Path & { return ps.path[ps.slot[w.win[out.rows[i]]]]; };
+  base::exec::ForkJoin ex(base::exec::fit(kCondCount * 64));
+  std::vector<std::vector<float>> buf(static_cast<size_t>(ex.threads()));
+
+  // 一 · 逐条件扫: 成交状态 / 首个可卖日 / 按年
+  std::vector<std::array<std::array<uint32_t, 3>, kH>> fills(kCondCount);
+  ex.tasks(static_cast<int>(kCondCount), [&](int ci, int) {
+    const size_t c = static_cast<size_t>(ci);
+    CondStat &cs = out.conds[c];
+    std::map<int, uint32_t> years;
+    for (auto &f : fills[c])
+      f.fill(0);
+    for (uint32_t i = out.lo[c]; i < out.lo[c + 1]; ++i) {
+      const Path &p = path(i);
+      for (int h = 0; h < kH; ++h)
+        if (p.fill[h] != kFillNa)
+          ++fills[c][static_cast<size_t>(h)][static_cast<size_t>(p.fill[h])];
+      if (p.sell >= 0)
+        ++cs.sell_n, ++cs.sell[sell_bin(p.sell)];
+      ++years[base::year_of(ev.events[out.rows[i]].d)];
+    }
+    cs.events = out.lo[c + 1] - out.lo[c];
+    cs.years.assign(years.begin(), years.end());
+  });
+
+  // 二 · 分布 (条件 × 列): 列 = 三条线 × 期限 ⇄ CAR 各日 ⇄ 卖出方案
+  constexpr int kDistCols = kLines * kH, kCols = kDistCols + kCarW + kPlans;
+  ex.tasks(static_cast<int>(kCondCount) * kCols, [&](int t, int tid) {
+    const size_t c = static_cast<size_t>(t / kCols);
+    const int j = t % kCols;
+    CondStat &cs = out.conds[c];
+    std::vector<float> &v = buf[static_cast<size_t>(tid)];
+    v.clear();
+    const auto at = [&](uint32_t i) {
+      const Path &p = path(i);
+      return j < kDistCols ? p.y[j / kH][j % kH] : j < kDistCols + kCarW ? p.car(j - kDistCols - kPre)
+                                                                         : p.plan[j - kDistCols - kCarW];
+    };
+    for (uint32_t i = out.lo[c]; i < out.lo[c + 1]; ++i)
+      v.push_back(at(i));
+    const Dist d = dist_of(v);
+    if (j < kDistCols)
+      cs.d[j / kH][j % kH] = d;
+    else if (j < kDistCols + kCarW)
+      cs.car[kBandMed][j - kDistCols] = d.med, cs.car[kBandLo][j - kDistCols] = d.p25, cs.car[kBandHi][j - kDistCols] = d.p75;
+    else
+      cs.plan[j - kDistCols - kCarW] = d.med;
+  });
+
+  // 窗 → 计入事件的条件 (路径序; 条件升序)
+  std::vector<std::pair<uint32_t, CondId>> wc_at;
+  for (size_t c = 0; c < kCondCount; ++c)
+    for (uint32_t i = out.lo[c]; i < out.lo[c + 1]; ++i)
+      wc_at.push_back({ps.slot[w.win[out.rows[i]]], static_cast<CondId>(c)});
+  const base::Csr<CondId> wc = base::bucket(ps.path.size(), wc_at, [](const auto &p) { return size_t{p.first}; }, [](const auto &p) { return p.second; });
+
+  // 三 · 逐条件: 卖出占比 / 分类 / 最优方案 / 预期卖出 / 重叠
+  ex.tasks(static_cast<int>(kCondCount), [&](int ci, int tid) {
+    const size_t c = static_cast<size_t>(ci);
+    CondStat &cs = out.conds[c];
+    const uint32_t lo = out.lo[c], hi = out.lo[c + 1];
+    std::vector<float> &v = buf[static_cast<size_t>(tid)];
+    for (int h = 0; h < kH; ++h) {
+      const auto &f = fills[c][static_cast<size_t>(h)];
+      const uint32_t n = f[kFillOk] + f[kFillLimit] + f[kFillHalt];
+      cs.ok[h] = n ? static_cast<float>(f[kFillOk]) / static_cast<float>(n) : kNaN;
+      cs.halt[h] = n ? static_cast<float>(f[kFillHalt]) / static_cast<float>(n) : kNaN;
+    }
+    // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度 / 周期; 次日可卖率 → 危险
+    float gm[kH], gs[kH];
+    for (int h = 0; h < kH; ++h)
+      gm[h] = cs.d[kGross][h].med;
+    smooth(gm, gs);
+    for (int h = 0; h < kH; ++h)
+      if (std::isfinite(gs[h]) && !(gs[h] >= cs.drop))
+        cs.drop = gs[h], cs.trough = h;
+    cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength
+                                                                         : kWeak;
+    if (cs.trough >= 0) {
+      const int day = kTerms[static_cast<size_t>(cs.trough)].n - (kTerms[static_cast<size_t>(cs.trough)].open ? 1 : 0);
+      cs.tenor = day >= kTenorLong ? kLong : day >= kTenorMid ? kMidTenor
+                                                              : kShort;
+    }
+    cs.open1 = cs.d[kGross][0].med;
+    cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
+    cs.severe = cs.sell1 < kSevereSell;
+    // 卖出方案: 强度 ≥ 中 取净超额中位最高的
+    for (int q = 0; q < kPlans; ++q)
+      if (cs.strength >= kMidStrength && std::isfinite(cs.plan[q]) && (cs.best < 0 || cs.plan[q] > cs.plan[cs.best]))
+        cs.best = q;
+    // 最优方案名义点的毛 + 预期卖出: 照最优方案执行的实际卖出时点 → 中位 + 到它累计已卖出的占比
+    if (cs.best >= 0) {
+      v.clear();
+      for (uint32_t i = lo; i < hi; ++i)
+        v.push_back(path(i).ideal[ideal_of(cs.best)]);
+      cs.ideal = dist_of(v).med;
+      std::vector<int8_t> at;
+      for (uint32_t i = lo; i < hi; ++i)
+        if (const int8_t x = path(i).exit[cs.best]; x >= 0)
+          at.push_back(x);
+      if (!at.empty()) {
+        std::ranges::sort(at);
+        cs.expect = at[(at.size() - 1) / 2];
+        cs.expect_rate = static_cast<float>(std::ranges::upper_bound(at, cs.expect) - at.begin()) / static_cast<float>(at.size());
+      }
+    }
+    // 重叠: 共窗的别的条件 ⇄ 独占的事件
+    const int h = cs.trough;
+    std::vector<uint32_t> cnt(kCondCount, 0);
+    v.clear();
+    for (uint32_t i = lo; i < hi; ++i) {
+      const std::span<const CondId> cw = wc[ps.slot[w.win[out.rows[i]]]];
+      if (cw.size() == 1) {
+        ++cs.solo;
+        if (h >= 0)
+          v.push_back(path(i).y[kGross][h]);
+      }
+      for (const CondId o : cw)
+        if (o != c)
+          ++cnt[o];
+    }
+    cs.solo_med = dist_of(v).med;
+    for (size_t o = 0; o < kCondCount; ++o)
+      if (cnt[o])
+        cs.overlap.push_back({static_cast<CondId>(o), cnt[o]});
+    std::ranges::sort(cs.overlap, [](const auto &a, const auto &b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
+    if (cs.overlap.size() > kOverlapTop)
+      cs.overlap.resize(kOverlapTop);
+  });
+}
+
+} // namespace
+
+Study restrict(const Windows &w, const Study &full, base::Ymd lo, base::Ymd hi) {
+  const Events &ev = *w.events;
+  Study out;
+  out.conds.resize(kCondCount);
+  out.paths = full.paths;
+  for (size_t c = 0; c < kCondCount; ++c) {
+    out.lo[c] = static_cast<uint32_t>(out.rows.size());
+    out.conds[c].outside = full.conds[c].outside;
+    for (uint32_t i = full.lo[c]; i < full.lo[c + 1]; ++i)
+      if (const base::Ymd d = ev.events[full.rows[i]].d; (!lo || d >= lo) && (!hi || d <= hi))
+        out.rows.push_back(full.rows[i]);
+  }
+  out.lo[kCondCount] = static_cast<uint32_t>(out.rows.size());
+  stats(w, out);
+  return out;
+}
+
 Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, const Filter &f) {
   const Events &ev = *w.events;
   const Strip &t = *w.strip;
@@ -268,9 +424,9 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
   const auto g = [&](int r, size_t a) { return static_cast<double>(t.grow[static_cast<size_t>(r) * A + a]); };
   Study out;
   out.conds.resize(kCondCount);
-  out.slot.assign(w.wins(), kNoWin);
+  std::vector<uint32_t> slot(w.wins(), kNoWin);
 
-  // 计入的事件 (条件序; 不在库内 / 反应日不在市 / 不在池的不计) + 用到的窗
+  // 计入的事件 (条件序; 不在库内 / 反应日不在市 / 事件日在区间外 / 不在池的不计) + 用到的窗
   std::vector<uint32_t> used; // paths 下标 → 窗
   for (size_t c = 0; c < kCondCount; ++c) {
     out.lo[c] = static_cast<uint32_t>(out.rows.size());
@@ -280,7 +436,7 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
         ++out.conds[c].outside;
         continue;
       }
-      if (!(w.at(v, 0).pre > 0.0f))
+      if (!(w.at(v, 0).pre > 0.0f) || (f.lo && ev.events[e].d < f.lo) || (f.hi && ev.events[e].d > f.hi))
         continue;
       if (pk) {
         const std::span<const features::pool::Aid> m = pk->of(f.pool, t.dates[static_cast<size_t>(w.wb[v])]);
@@ -288,8 +444,8 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
           continue;
       }
       out.rows.push_back(e);
-      if (out.slot[v] == kNoWin)
-        out.slot[v] = static_cast<uint32_t>(used.size()), used.push_back(v);
+      if (slot[v] == kNoWin)
+        slot[v] = static_cast<uint32_t>(used.size()), used.push_back(v);
     }
   }
   out.lo[kCondCount] = static_cast<uint32_t>(out.rows.size());
@@ -410,123 +566,13 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
       if (const int r = b + k; r >= 0)
         p.pre[k + kPre] = ret(b, r) - bret(r);
   };
-  out.paths.resize(used.size());
-  base::exec::ForkJoin ex(base::exec::fit(std::max(used.size(), kCondCount)));
-  ex.tasks(static_cast<int>(used.size()), [&](int i, int) { fill_path(out.paths[static_cast<size_t>(i)], used[static_cast<size_t>(i)]); });
-
-  // 窗 → 计入事件的条件 (paths 序; 条件升序)
-  std::vector<std::pair<uint32_t, CondId>> wc_at;
-  for (size_t c = 0; c < kCondCount; ++c)
-    for (uint32_t i = out.lo[c]; i < out.lo[c + 1]; ++i)
-      wc_at.push_back({out.slot[w.win[out.rows[i]]], static_cast<CondId>(c)});
-  const base::Csr<CondId> wc = base::bucket(used.size(), wc_at, [](const auto &p) { return size_t{p.first}; }, [](const auto &p) { return p.second; });
-
-  // 各条件的统计 (按条件并行)
-  ex.tasks(static_cast<int>(kCondCount), [&](int ci, int) {
-    const size_t c = static_cast<size_t>(ci);
-    CondStat &cs = out.conds[c];
-    const uint32_t lo = out.lo[c], hi = out.lo[c + 1];
-    const auto path = [&](uint32_t i) -> const Path & { return out.path_of(w, out.rows[i]); };
-    std::map<int, uint32_t> years;
-    uint32_t fills[kH][3] = {}; // [持有期][可卖 / 封跌停 / 停牌]
-    for (uint32_t i = lo; i < hi; ++i) {
-      const Path &p = path(i);
-      for (int h = 0; h < kH; ++h)
-        if (p.fill[h] != kFillNa)
-          ++fills[h][p.fill[h]];
-      if (p.sell >= 0)
-        ++cs.sell_n, ++cs.sell[sell_bin(p.sell)];
-      ++years[base::year_of(ev.events[out.rows[i]].d)];
-    }
-    cs.events = hi - lo;
-    std::vector<float> v;
-    for (int ln = 0; ln < kLines; ++ln)
-      for (int h = 0; h < kH; ++h) {
-        v.clear();
-        for (uint32_t i = lo; i < hi; ++i)
-          v.push_back(path(i).y[ln][h]);
-        cs.d[ln][h] = dist_of(v);
-      }
-    for (int h = 0; h < kH; ++h) {
-      const uint32_t n = fills[h][kFillOk] + fills[h][kFillLimit] + fills[h][kFillHalt];
-      cs.ok[h] = n ? static_cast<float>(fills[h][kFillOk]) / static_cast<float>(n) : kNaN;
-      cs.halt[h] = n ? static_cast<float>(fills[h][kFillHalt]) / static_cast<float>(n) : kNaN;
-    }
-    for (int k = 0; k < kCarW; ++k) {
-      v.clear();
-      for (uint32_t i = lo; i < hi; ++i)
-        v.push_back(path(i).car(k - kPre));
-      const Dist d = dist_of(v);
-      cs.car[kBandMed][k] = d.med, cs.car[kBandLo][k] = d.p25, cs.car[kBandHi][k] = d.p75;
-    }
-    // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度 / 周期; 次日可卖率 → 危险
-    float gm[kH], gs[kH];
-    for (int h = 0; h < kH; ++h)
-      gm[h] = cs.d[kGross][h].med;
-    smooth(gm, gs);
-    for (int h = 0; h < kH; ++h)
-      if (std::isfinite(gs[h]) && !(gs[h] >= cs.drop))
-        cs.drop = gs[h], cs.trough = h;
-    cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength
-                                                                         : kWeak;
-    if (cs.trough >= 0) {
-      const int day = kTerms[static_cast<size_t>(cs.trough)].n - (kTerms[static_cast<size_t>(cs.trough)].open ? 1 : 0);
-      cs.tenor = day >= kTenorLong ? kLong : day >= kTenorMid ? kMidTenor
-                                                              : kShort;
-    }
-    cs.open1 = cs.d[kGross][0].med;
-    cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
-    cs.severe = cs.sell1 < kSevereSell;
-    // 卖出方案: 各方案的净超额中位; 强度 ≥ 中 取最高
-    for (int q = 0; q < kPlans; ++q) {
-      v.clear();
-      for (uint32_t i = lo; i < hi; ++i)
-        v.push_back(path(i).plan[q]);
-      cs.plan[q] = dist_of(v).med;
-      if (cs.strength >= kMidStrength && std::isfinite(cs.plan[q]) && (cs.best < 0 || cs.plan[q] > cs.plan[cs.best]))
-        cs.best = q;
-    }
-    cs.years.assign(years.begin(), years.end());
-    // 最优方案名义点的毛 + 预期卖出: 照最优方案执行的实际卖出时点 → 中位 + 到它累计已卖出的占比
-    if (cs.best >= 0) {
-      v.clear();
-      for (uint32_t i = lo; i < hi; ++i)
-        v.push_back(path(i).ideal[ideal_of(cs.best)]);
-      cs.ideal = dist_of(v).med;
-      std::vector<int8_t> at;
-      for (uint32_t i = lo; i < hi; ++i)
-        if (const int8_t x = path(i).exit[cs.best]; x >= 0)
-          at.push_back(x);
-      if (!at.empty()) {
-        std::ranges::sort(at);
-        cs.expect = at[(at.size() - 1) / 2];
-        cs.expect_rate = static_cast<float>(std::ranges::upper_bound(at, cs.expect) - at.begin()) / static_cast<float>(at.size());
-      }
-    }
-
-    // 重叠: 共窗的别的条件 ⇄ 独占的事件
-    const int h = cs.trough;
-    std::vector<uint32_t> cnt(kCondCount, 0);
-    std::vector<float> solo;
-    for (uint32_t i = lo; i < hi; ++i) {
-      const std::span<const CondId> cw = wc[out.slot[w.win[out.rows[i]]]];
-      if (cw.size() == 1) {
-        ++cs.solo;
-        if (h >= 0)
-          solo.push_back(path(i).y[kGross][h]);
-      }
-      for (const CondId o : cw)
-        if (o != c)
-          ++cnt[o];
-    }
-    cs.solo_med = dist_of(solo).med;
-    for (size_t o = 0; o < kCondCount; ++o)
-      if (cnt[o])
-        cs.overlap.push_back({static_cast<CondId>(o), cnt[o]});
-    std::ranges::sort(cs.overlap, [](const auto &a, const auto &b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
-    if (cs.overlap.size() > kOverlapTop)
-      cs.overlap.resize(kOverlapTop);
-  });
+  auto ps = std::make_shared<Paths>();
+  ps->slot = std::move(slot);
+  ps->path.resize(used.size());
+  base::exec::ForkJoin ex(base::exec::fit(used.size()));
+  ex.tasks(static_cast<int>(used.size()), [&](int i, int) { fill_path(ps->path[static_cast<size_t>(i)], used[static_cast<size_t>(i)]); });
+  out.paths = std::move(ps);
+  stats(w, out);
   return out;
 }
 

@@ -1,7 +1,9 @@
 #include "beta/app/RiskService.hpp"
 
+#include "beta/risk/Report.hpp"
 #include "data/asset/Notice.hpp"
 #include "data/fund/Store.hpp"
+#include "features/store/Lib.hpp" // feature_pools
 
 #include <utility>
 
@@ -18,25 +20,35 @@ bool RiskService::run(RiskRequest &req) {
   const features::pool::AllBar ab = features::pool::all_bar("公告风控的行情取自 all.bar 特征库");
   if (!ab.lack.empty())
     return reply(req, ab.lack);
+  if (!req.facts)
+    return reply(req, "资产元数据未就绪 (个股历史事件是数据条件的源): 等 Data 同步 / 本地构建完成.");
   const features::pool::Tick tick{[this](size_t n) { begin(base::Phase::Loading, n); }, [this] { publish(1); }};
 
   stage.store(RiskStage::Strip, std::memory_order_relaxed);
-  const bool by_pool = req.filter.pool != features::kAllPool;
   std::shared_ptr<const features::pool::Picks> pk;
   std::shared_ptr<const features::pool::Strip> t;
-  if (by_pool) {
+  if (features::store::feature_pools().size() > 1) {
     if (!(pk = features::pool::picks(ab.lib, &cancel_, tick)))
       return false;
     t = pk->strip;
   } else if (!(t = features::pool::strip(ab.lib, &cancel_, tick)))
     return false;
 
+  if (!tape_ || tape_->strip != t) {
+    stage.store(RiskStage::Tape, std::memory_order_relaxed);
+    std::shared_ptr<const risk::Tape> tp = risk::tape(ab.lib, t, &cancel_, tick);
+    if (!tp)
+      return false;
+    tape_ = std::move(tp);
+    crashes_ = risk::crashes(tape_);
+  }
+
   const data::fund::Catalog cat;
   if (cat.shards("announcement").empty() || data::asset::notice_months().empty())
     return reply(req, "本地无巨潮公告 (announcement 分片 / 按股月件): 先在 Data → Sync 同步巨潮资讯.");
-  if (!events_ || events_->fp != risk::source_fp()) {
+  if (const uint64_t fp = risk::source_fp(risk::facts_fp(*req.facts, *t)); !events_ || events_->fp != fp) {
     stage.store(RiskStage::Scan, std::memory_order_relaxed);
-    std::shared_ptr<const risk::Events> ev = risk::scan(cat, &cancel_, tick);
+    std::shared_ptr<const risk::Events> ev = risk::scan(cat, risk::fact_docs(*req.facts, *tape_), fp, &cancel_, tick);
     if (!ev)
       return false;
     events_ = std::move(ev), win_ = nullptr;
@@ -52,14 +64,27 @@ bool RiskService::run(RiskRequest &req) {
 
   stage.store(RiskStage::Study, std::memory_order_relaxed);
   begin(base::Phase::Running, 1);
-  auto [it, fresh] = benches_.try_emplace(req.filter.pool);
-  if (fresh)
-    it->second = risk::bench(*win_, pk.get(), req.filter.pool);
+  const auto bench = [&](features::PoolId p) -> const risk::Bench & {
+    auto [it, fresh] = benches_.try_emplace(p);
+    if (fresh)
+      it->second = risk::bench(*win_, p == features::kAllPool ? nullptr : pk.get(), p);
+    return it->second;
+  };
+  const features::pool::Picks *by = req.filter.pool == features::kAllPool ? nullptr : pk.get();
   auto out = std::make_shared<RiskResult>();
   out->gen = req.gen, out->filter = req.filter, out->win = win_;
-  out->study = risk::study(*win_, it->second, pk.get(), req.filter);
+  out->study = risk::study(*win_, bench(req.filter.pool), by, req.filter);
   post(std::move(out));
   publish(1);
+
+  if (report_win_.lock() != win_ || report_fee_ != req.filter.fee) {
+    stage.store(RiskStage::Report, std::memory_order_relaxed);
+    const features::pool::Tick rt{[this](size_t n) { begin(base::Phase::Running, n); }, [this] { publish(1); }};
+    if (!risk::report({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench}, &cancel_, rt))
+      return false;
+    report_win_ = win_, report_fee_ = req.filter.fee;
+  }
+  reported.store(req.gen, std::memory_order_relaxed);
   return true;
 }
 

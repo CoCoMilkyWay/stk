@@ -17,7 +17,7 @@
 //     危险 = 次日可卖率 (基准行次日 有成交 ∧ 最高 > 跌停) < kSevereSell
 //   卖出方案 (强度 ≥ 中): T+d开 / T+d收 (d ≤ kPlanDays) = 名义在第 d 日开盘 / 收盘卖 × 卖不出的顺延法 (首个可交易 / 首个可交易收盘); 各方案的 净超额中位 取最高 = 最优,
 //     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列); 最优方案名义点的毛 (理想) ⇄ 预期卖出 = 照最优方案执行的实际卖出时点的中位 + 到它累计已卖出的占比
-//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用; 统计按条件并行; 重叠 (共窗 / 独占) 见 CondStat
+//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (同池各期共用路径, restrict); 统计按 (条件 × 列) 并行; 重叠 (共窗 / 独占) 见 CondStat
 #pragma once
 
 #include "beta/risk/Event.hpp"
@@ -57,7 +57,6 @@ inline constexpr int kSettle = rule::kChainDays; // 卖不出的结清: 基准�
 constexpr int settle_of(const Term &t) { return t.n + rule::kDeferDays > kSettle ? t.n + rule::kDeferDays : kSettle; }
 inline constexpr int kCarW = kPre + kMaxDays + 1;
 inline constexpr int kW = (settle_of(kTerms.back()) > kPost ? settle_of(kTerms.back()) : kPost) + 1; // 直读窗 = 行 [b, b + kW)
-inline constexpr int kAfterClose = 15 * 60;                                                          // 发布时刻 ≥ 它 = 收盘后
 
 // 一行的直读 (原值; 不在库内 = NaN / 0)
 struct Cell {
@@ -117,6 +116,7 @@ enum Fill : int8_t { kFillNa = -1, // 不在库内
 struct Filter {
   features::PoolId pool = features::kAllPool; // 全市场 = 不按池筛, 基准全A
   rule::Fee fee;
+  base::Ymd lo = 0, hi = 0; // 只计事件日 ∈ [lo, hi] 的事件 (0 = 不限; 样本内外分段)
   bool operator==(const Filter &) const = default;
 };
 
@@ -213,14 +213,20 @@ struct Path {
 };
 static_assert(kTerms[1].n == 1 && !kTerms[1].open && kTerms[kMaxDays].n == kMaxDays, "Path::car: 期限 h ≥ 1 = 第 h 日收盘");
 
+// 持有路径 (与期无关: 同池各期的统计共用一份)
+struct Paths {
+  std::vector<uint32_t> slot; // [窗] → path 下标 (未计入任何事件的窗 = kNoWin)
+  std::vector<Path> path;
+};
 struct Study {
-  std::vector<CondStat> conds;   // [条件]
-  std::vector<uint32_t> rows;    // 计入的事件 (Events::events 下标), 条件序 (条件内事件日升序)
-  uint32_t lo[kCondCount + 1]{}; // 条件 c 的行 = rows[lo[c], lo[c + 1])
-  std::vector<uint32_t> slot;    // [窗] → paths 下标 (未计入任何事件的窗 = kNoWin)
-  std::vector<Path> paths;
-  const Path &path_of(const Windows &w, uint32_t e) const { return paths[slot[w.win[e]]]; } // 计入的事件 e 的路径
+  std::vector<CondStat> conds;                                                                           // [条件]
+  std::vector<uint32_t> rows;                                                                            // 计入的事件 (Events::events 下标), 条件序 (条件内事件日升序)
+  uint32_t lo[kCondCount + 1]{};                                                                         // 条件 c 的行 = rows[lo[c], lo[c + 1])
+  std::shared_ptr<const Paths> paths;                                                                    // 路径 (restrict 出的各期共用)
+  const Path &path_of(const Windows &w, uint32_t e) const { return paths->path[paths->slot[w.win[e]]]; } // 计入的事件 e 的路径
 };
 Study study(const Windows &w, const Bench &bench, const features::pool::Picks *pk, const Filter &f);
+// 同池另一期: 只取 full 计入的事件里事件日 ∈ [lo, hi] 的 (0 = 不限) 重做统计, 路径共用 (不重算)
+Study restrict(const Windows &w, const Study &full, base::Ymd lo, base::Ymd hi);
 
 } // namespace beta::risk
