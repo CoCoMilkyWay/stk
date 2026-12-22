@@ -90,6 +90,17 @@ inline constexpr ImVec4 kShut(0.55f, 0.55f, 0.55f, 0.3f); // 不是实根的段 
 struct Path24 {
   std::vector<double> cx, cy, gx, gy;
 };
+inline constexpr const char *kEstTag = "估 (缺口待补)"; // 悬停读数落在估值点上的标注 (日内栏 / NAV 主图同一句)
+// 挨着估值点 (缺口的估价; est(j) = 点 j 是) 的段并进 n 点的灰 g (Line24::gray 口径, kGrayHold; 已灰的不动; g 空 = 全 0, 无估值点则仍空)
+template <class Est>
+void gray_est(size_t n, const Est &est, std::vector<uint8_t> &g) {
+  for (size_t j = 1; j < n; ++j)
+    if (est(j) || est(j - 1)) {
+      g.resize(n, 0);
+      if (!g[j])
+        g[j] = kGrayHold;
+    }
+}
 // 点列 (x, y; gray = Line24::gray, 空 = 全是实根) 的两种段
 Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray);
 // 当前图画一条: 彩 = item label (col, 宽 w, flags) + 灰 = kShut (不进图例 / fit)

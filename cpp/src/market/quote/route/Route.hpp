@@ -1,7 +1,7 @@
 // 当日一路的骨架 Route<Derived, Pub> (A 股 StockRoute ⇄ 外盘 ForeignRoute 同一份; 两路见 Quote.hpp RouteId):
 //   快照: 各批一线程同一节拍 snapping (取一批 → 并入 → 睡到下一拍); 盘口快照一律经代理池 (IpPool.hpp, 两路同一出口):
 //     没取到不退避, 隔 kAgain 再问 (坏出口由池换); kick = 界面手动 / 池换了出口 (start 即登记, halt 即撤): 立即再取;
-//     各批末次取到的时刻在骨架 (状态的 oldest / stall 由此出);
+//     各批末次取到的时刻在骨架 (状态的 oldest / stall 与逐批的停滞 stalled 由此出, 同一判据);
 //   取数线程只经 edit 改: 持 mu_ 并入、记脏 (dirty_), 随即 post 状态、唤醒发布线程, 从不等合成;
 //   发布线程 (start 起) 有变 (Derived::stale) 即调 Derived::publish: 持 mu_ 只拷出变了的, 合成不持 mu_, 末了 put 换上末份;
 //     两次之间至少 kPubGap, 催发 (rush_) 不等; publish 只在发布线程 (或 start 之前) 调 ⇒ 跨轮合成状态归它独占;
@@ -129,9 +129,12 @@ protected:
         return;
     }
   }
+  // 停滞判据: 快照末次取到距今超 节拍 + kStall (持 mu_ 调); 第 k 批停滞 stalled ⇄ 状态的停滞 (= 有一批停滞) 同一判据
+  std::chrono::seconds stall() const { return std::chrono::seconds(kStall) + self().tick(); }
+  bool stalled(size_t k) const { return Clock::now() - seen_[k] > stall(); }
   // 状态副本 → status (持 mu_ 调)
   void post() {
-    RouteStatus s{.stall = kStall + static_cast<int>(self().tick().count()), .oldest = *std::ranges::min_element(seen_), .disk = disk_};
+    RouteStatus s{.stall = static_cast<int>(stall().count()), .oldest = *std::ranges::min_element(seen_), .disk = disk_};
     self().state(s);
     std::lock_guard<std::mutex> lock(pub_mu_);
     status_ = std::move(s);

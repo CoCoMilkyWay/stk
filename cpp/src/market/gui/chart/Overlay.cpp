@@ -257,7 +257,7 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &d
         ImGui::TextColored(kit::tint(y, 0), "%+.2f%s", y, unit);
         if (!l->est.empty() && l->est[j]) {
           ImGui::SameLine();
-          ImGui::TextDisabled("估 (缺口待补)");
+          ImGui::TextDisabled("%s", kEstTag);
         }
         if (!l->account.empty()) {
           ImGui::Indent();
@@ -501,12 +501,7 @@ bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Sour
     return false;
   if (ck)
     hold_line(*ck, l);
-  if (std::ranges::find(l.est, true) != l.est.end()) { // 挨着估值点的段灰画
-    l.gray.resize(l.x.size(), 0);
-    for (size_t j = 1; j < l.x.size(); ++j)
-      if (!l.gray[j] && (l.est[j] || l.est[j - 1]))
-        l.gray[j] = kGrayHold;
-  }
+  gray_est(l.x.size(), [&](size_t j) { return !l.est.empty() && l.est[j]; }, l.gray);
   return true;
 }
 

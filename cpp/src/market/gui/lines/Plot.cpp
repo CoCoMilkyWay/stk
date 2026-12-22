@@ -329,13 +329,8 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
     thin(at.empty() ? s.size() : at.size(), [&](size_t k) { return s.x(pk(k)); }, [&](size_t k) { return s.y(pk(k)); }, x0, x1, pw, pf.ck, x, y, src);
     for (size_t &k : src)
       k = pk(k);
-    std::vector<uint8_t> g; // [抽稀点] 挨着估值点的段灰画 (同日内栏)
-    if (s.c.guessed()) {
-      g.assign(x.size(), 0);
-      for (size_t j = 1; j < x.size(); ++j)
-        if (s.est(src[j]) || s.est(src[j - 1]))
-          g[j] = quote::kGrayHold;
-    }
+    std::vector<uint8_t> g; // [抽稀点] 灰 (挨着估值点的段)
+    gray_est(x.size(), [&](size_t j) { return s.est(src[j]); }, g);
     if (!pf.ck) {
       if (g.empty())
         t.cx = std::move(x), t.cy = std::move(y);
@@ -490,6 +485,10 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *
     ImGui::TextColored(l->col, "%s", l->name.c_str());
     ImGui::SameLine();
     ImGui::TextColored(kit::tint(y, 0.0), "%+.2f%%", 100.0 * y);
+    if (l->s->est(j)) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("%s", kEstTag);
+    }
     if (l->row->ref.is(quote::kAccount))
       account_tip();
     ImGui::EndGroup();

@@ -252,17 +252,16 @@ void StockRoute::publish() {
     if (!stale())
       return;
     dirty_ = false;
-    tails_ = tails();
-    const auto tail = [&](uint32_t i) { return tracks_[i].traded() ? tails_[batch_[i]] : std::pair(1, 0); }; // 本只此刻的尾
+    std::vector<std::pair<int, int>> was_tails = std::exchange(tails_, tails());
     y->date = date_, y->prev = prev_, y->sec = sec_, y->low = *std::ranges::min_element(bsec_), y->quotes = last_, y->watch = seen_;
     const Quotes &qs = *last_;
-    std::vector<uint32_t> redo; // 当日快照待建的只: 有成交而待建 / 尾变了 / 竞价段而匹配价变了
+    std::vector<uint32_t> redo; // 当日快照待建的只: 有成交而待建 / 本批的尾变了 / 竞价段而匹配价变了
     for (uint32_t i = 0; i < tracks_.size(); ++i) {
       const Track &t = tracks_[i];
       const data::api::sina::Quote *q = qs[i].get();
       const Day *d = t.day.get();
       assert(!(t.traded() && d && d->call) && "首笔成交未作废竞价的 Day");
-      if (t.traded() ? !d || t.tail != tail(i) : call_price(q) > 0 && !(d && d->candle.close == call_price(q)))
+      if (t.traded() ? !d || tails_[batch_[i]] != was_tails[batch_[i]] : call_price(q) > 0 && !(d && d->candle.close == call_price(q)))
         redo.push_back(i);
     }
     pool_.tasks(static_cast<int>(redo.size()), [&](int j, int) {
@@ -279,8 +278,7 @@ void StockRoute::publish() {
         d->candle = {candle_of(t), date_, t.ref};
         d->bars = t.bars;
         d->auction = t.auction;
-        t.tail = tail(i);
-        for (int s = t.tail.first; s <= t.tail.second; ++s)
+        for (int s = tails_[batch_[i]].first; s <= tails_[batch_[i]].second; ++s) // 尾: 没盯住的根成缺口
           if (!d->bars.has[static_cast<size_t>(s)])
             d->bars.hole.set(static_cast<size_t>(s));
         guess_holes(d->bars, t.open, t.ref);
@@ -301,7 +299,7 @@ void StockRoute::publish() {
       if (t.traded() || call_price(qs[i].get()) > 0)
         (*stocks)[i] = t.day;
       freeze[i] = t.gap() && (fill || t.bars.hole.any()) ? std::min(fz, t.lo) : fz;
-      if (const auto [lo, hi] = tail(static_cast<uint32_t>(i)); lo <= hi)
+      if (const auto [lo, hi] = tails_[batch_[i]]; t.traded() && lo <= hi)
         freeze[i] = std::min(freeze[i], lo);
       touched[i] = std::exchange(t.touched, kSlots);
     }
@@ -522,10 +520,9 @@ std::vector<std::pair<int, int>> StockRoute::tails() const {
   const base::Local c = base::local_now();
   if (c.date != date_)
     return o;
-  const int s = sec_slot(c.sec), t = rule::aclock::fold(c.sec, rule::aclock::kAmOpen);
   for (size_t k = 0; k < bsec_.size(); ++k)
-    if (const int was = bsec_[k]; was > 0 && sec_slot(was) != s && t - rule::aclock::fold(was, rule::aclock::kAmOpen) > kLate)
-      o[k] = {sec_slot(was) + 1, s};
+    if (const int lo = sec_slot(bsec_[k]) + 1, hi = sec_slot(c.sec); bsec_[k] > 0 && lo <= hi && stalled(k))
+      o[k] = {lo, hi};
   return o;
 }
 

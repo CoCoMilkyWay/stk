@@ -24,7 +24,7 @@
 //     选中: 定稿线以内首个非精确根起 ⇒ [该根, 定稿线] (选中标的已定稿部分恒精确, 每越过一根定稿线补一根).
 //   缺口有无成交未知, 发布时按最可能的路径估值 (Bars::guess; 个股 guess_holes: 段中缺 → 线性, 段尾缺 → 持平; 篮子按成员估价合成, 有成员是估值该根即估值),
 //     只供画价格路径 (灰画), 补到即换成真根; 资金流 / K 线照当缺口. 缺口 ⊂ 待补区间 ⇒ 冻结线前无缺口 (不取分钟 K 的日, 有缺口的只冻结线也止于待补区间起点).
-//   尾: 一批的末快照距此刻的连续竞价时长超 kLate 且跨根 = 其后没盯住, 本批有成交的只 [末快照所在根 + 1, 此刻所在根] 在发布的当日里也是缺口 (同样估值;
+//   尾: 一批停滞 (Route::stalled, 与状态的停滞同一判据) = 其末快照之后没盯住, 本批有成交的只 [末快照所在根 + 1, 此刻所在根] 在发布的当日里也是缺口 (同样估值;
 //     只在发布时现算, 不进 Track / 待补区间: 本批快照回来即按断档补); 冻结线止于尾起点; 尾随此刻伸长即发布 (stale 看尾, 快照线程每拍都唤醒发布线程).
 //   有缺口的只按打散序 (order_) 入队: 早补到的散在各篮子, 篮子线逐步均匀变真.
 //   取: 新浪只给 "最近 n 根", n = 此刻所在根 − lo + 2 (根数上界, 恰好盖到 lo) —— 缺几根取几根, 全天缺即整日.
@@ -106,7 +106,6 @@ public:
   static constexpr int kRestCap = 600;                 // 盘外收完后一睡至多 [s] (本机休眠时单调钟不走, 睡太长会醒晚)
   static constexpr int kLag = (kSettle + 59) / 60 + 1; // 此刻所在根 − 定稿线 的上界 [根]
   static constexpr int kGap = 10;                      // 断档判据: 两轮快照跨根时其间连续竞价时长 [s]
-  static constexpr int kLate = kStall + kTick;         // 尾的判据: 此刻距本批末快照的连续竞价时长 [s] (= 盘中状态的停滞判据)
   static constexpr int kFillers = 16;                  // 分钟 K 并发 (再高新浪会 RST)
   static constexpr int kPoll = 5;                      // 分钟 K 线程扫待补的间隔 [s] (⇄ 外盘 K 线程的 kPoll)
   static constexpr int kFoldThreads = 8;               // 发布的并行 (重建个股 Day / 篮子按段合成)
@@ -133,8 +132,7 @@ private:
     Fill fill = Fill::Idle;         // 以下运行态, 不落盘
     bool failed = false;            // 分钟 K 末次没取到
     int touched = kSlots;           // 上次发布后改写过根的最早槽
-    std::shared_ptr<const Day> day; // 当日快照 (发布时建; 空 = 待建; 竞价段 = 竞价的 Day, 匹配价变即重建)
-    std::pair<int, int> tail{1, 0}; // day 所带的尾 [lo, hi] (lo > hi = 无; 本只的尾变了即重建)
+    std::shared_ptr<const Day> day; // 当日快照 (发布时建, 带本批此刻的尾; 空 = 待建; 竞价段 = 竞价的 Day, 匹配价变即重建)
 
     bool gap() const { return lo <= hi; }
     void mark(int l, int h) { lo = std::min(lo, l), hi = std::max(hi, h); }
@@ -162,7 +160,7 @@ private:
   void fold(Today &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze, std::span<const int> touched);
   // 以下须持 mu_
   bool stale() const { return date_ != 0 && (dirty_ || tails() != tails_); }
-  std::vector<std::pair<int, int>> tails() const; // [批] 此刻的尾 [lo, hi] (lo > hi = 无; 行情日不是今天 / 本批未取到过 → 无)
+  std::vector<std::pair<int, int>> tails() const; // [批] 此刻的尾 [lo, hi] (lo > hi = 无; 行情日不是今天 / 本批未停滞 / 未取到过 → 无)
   void state(RouteStatus &s) const;
   std::chrono::seconds tick() const; // 此刻的快照节拍: 盘中 kTick / 盘外未收完 kIdleTick / 收完 = 到下一段开
   // 有待补 (取分钟 K 的日: 在取 / 待取 / 有待补区间)
