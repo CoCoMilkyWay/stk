@@ -859,7 +859,7 @@ void chart(state::SharedData &data, market::app::MarketHub &quote, TabBoardState
     const data::asset::StockInfo *info = k < data.asset_info.stocks.size() ? data.asset_info.find(k) : nullptr;
     title = priv ? app::kMask : (info && !info->name.empty() ? info->name : std::string("-")) + "  " + codes[k];
   }
-  market::gui::render_stock_panel(quote, st.stock, title);
+  market::gui::render_stock_panel(quote, st.stock, title, priv ? nullptr : &data.asset_info);
 }
 
 } // namespace live::gui::detail

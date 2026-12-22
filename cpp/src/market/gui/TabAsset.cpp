@@ -826,20 +826,6 @@ void cross_section(const data::asset::Asset &asset_data, const data::asset::Stoc
 
 // ---- 公告页 (选中标的; 月件 data/asset/Notice.hpp): 类按钮 (左键开关 / 右键只看该类) + 标题搜索 → 按月分段的列表; 双击一行 = 浏览器开附件 ----
 using data::asset::NoticeCat;
-constexpr ImVec4 kNoticeCol[data::asset::kNoticeCats] = {
-    kit::theme::kBad,          // 风险
-    kit::theme::kWarn,         // 监管
-    kit::theme::kGrab,         // 业绩
-    kit::theme::rgb(0xffd700), // 分红
-    kit::theme::kBusy,         // 股本
-    kit::theme::kAcc,          // 重组
-    kit::theme::rgb(0x78b4ff), // 治理
-    kit::theme::kOk,           // 调研
-    kit::theme::kSub,          // 其他
-    kit::theme::kDim,          // 程序
-};
-const ImVec4 &notice_col(NoticeCat c) { return kNoticeCol[static_cast<size_t>(c)]; }
-unsigned notice_bit(NoticeCat c) { return 1u << static_cast<unsigned>(c); }
 
 void notice_bar(TabAssetState &st, const std::vector<data::asset::Notice> &all) {
   std::array<size_t, data::asset::kNoticeCats> count{};
@@ -873,18 +859,7 @@ void notice_row(const data::asset::Notice &n, size_t i) {
   ImGui::Selectable(day, false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick);
   ImGui::PopStyleColor();
   ImGui::PopID();
-  if (ImGui::IsItemHovered()) {
-    kit::Card card{.title = n.title};
-    card.row("发布", base::dash(n.d) + (n.minute ? "  " + base::hm(n.minute) : std::string()))
-        .row("类", data::asset::notice_def(n.cat).name)
-        .note(n.url.empty() ? "无附件" : "附件 " + std::to_string(n.kb) + " KB  ·  双击 = 浏览器打开");
-    card.show();
-    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !n.url.empty()) {
-      const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
-      assert(open && "ImGui: 无 Platform_OpenInShellFn");
-      open(ImGui::GetCurrentContext(), n.url.c_str());
-    }
-  }
+  notice_hover(n);
   ImGui::TableSetColumnIndex(1);
   ImGui::TextColored(notice_col(n.cat), "%s", data::asset::notice_def(n.cat).name);
   ImGui::TableSetColumnIndex(2);
@@ -901,10 +876,11 @@ void notice_page(TabAssetState &st, const data::asset::Asset &asset, const data:
     return;
   }
   const data::asset::Item &a = asset.items[static_cast<size_t>(st.selected_asset)];
-  const std::string code = a.code_ex();
-  st.notices.update({code, info.events.seq}, [&](std::vector<data::asset::Notice> &v) { v = data::asset::load_notices(code); });
-  const std::vector<data::asset::Notice> &all = st.notices.val;
-  st.notice_rows.update({st.notices.gen, st.notice_cats, st.notice_search}, [&](std::vector<int64_t> &rows) {
+  const std::string &code = info.codes[a.asset_id];
+  Notices &ns = st.stock.notices;
+  notices_of(ns, code, info.events.seq);
+  const std::vector<data::asset::Notice> &all = ns.val;
+  st.notice_rows.update({ns.gen, st.notice_cats, st.notice_search}, [&](std::vector<int64_t> &rows) {
     rows.clear();
     base::Ym m = 0;
     for (size_t i = 0; i < all.size(); ++i) {
@@ -989,7 +965,7 @@ void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, 
           const data::asset::StockInfo *info = find_info(a, stock_info);
           title = (info && !info->name.empty() ? info->name : std::string("-")) + "  " + a.code_ex();
         }
-        render_stock_panel(mk, asset_state.stock, title);
+        render_stock_panel(mk, asset_state.stock, title, &info);
         ImGui::EndTabItem();
       }
       if (ImGui::BeginTabItem("公告")) {

@@ -1,6 +1,6 @@
 // 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
 //   一个标的的源 Source 只经本帧 Frame::of 取 (app::MarketHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = app::MarketHub::wait
-//   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档) + K 线;
+//   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档, 其下余高 = 公告小栏 market/gui/Notice.hpp) + K 线;
 //   叠加图 (OverlayState; 两种 OverlayKind 同一入口 render_overlay, 同一份选中 / 首行工具): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
 //     涨跌幅 (NAV 日内栏) = 对首日前收的涨跌幅; 恒画收盘线, 单条另带现价十字 (虚线, 标涨跌幅 / 时刻);
@@ -26,6 +26,7 @@
 #include "lib/base/thread/Stage.hpp" // SparkCol
 #include "lib/kit/chart/DayAxis.hpp" // XView
 #include "market/app/MarketHub.hpp"
+#include "market/gui/Notice.hpp"
 #include "market/gui/chart/Draw.hpp"
 
 #include <cstdint>
@@ -34,6 +35,9 @@
 #include <string>
 #include <vector>
 
+namespace data::asset {
+struct Info;
+}
 namespace market::gui {
 
 // 一张图的复位键: 标的 / 档 / 根数 (变 → 视野回档窗口)
@@ -63,6 +67,7 @@ struct StockState {
   uint32_t shown = Ref::kNone; // 在画的: want 的全历史到齐 (价格库用不了 = 只画当日) 才换上
   ChartState chart;
   std::shared_ptr<StockSeries> series; // 在画的根
+  Notices notices;                     // 在画标的的公告
 };
 // 每帧: 要画 id (Ref::kNone = 无) → 登记连分钟全史 (app::MarketHub::want, 当场答到没到), 换了即告诉新浪 (选中标的优先补分钟); 到齐才换上, 其间照画旧的
 void want(app::MarketHub &mk, StockState &st, uint32_t id);
@@ -98,8 +103,8 @@ struct OverlayPick {
   bool operator==(const OverlayPick &) const = default;
 };
 
-// title = 在画标的的标题 (简称 + 代码)
-void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &title);
+// title = 在画标的的标题 (简称 + 代码); info = 公告小栏的源 (轴码 / 构建代; nullptr = 不画小栏, 如隐私态)
+void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &title, const data::asset::Info *info);
 // 日内档 span (0 = 日内 … 4 = 5日) 的日轴: 行情日及其前 span 个交易日 (升序); 当日未到 (首份 Today 前) → 空 (个股日内图 / 叠加图 / 各表走势列同一份)
 std::vector<base::Ymd> intra_days(const app::MarketHub &mk, int span);
 // 叠加图 / 走势列的口径 (两者同一份; 变了线即重算, 与种类不相干的档位恒归零, 不白重算):

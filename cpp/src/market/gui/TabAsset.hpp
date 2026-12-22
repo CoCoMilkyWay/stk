@@ -8,11 +8,11 @@
 
 #include "data/asset/Asset.hpp"
 #include "data/asset/Info.hpp"
-#include "data/asset/Notice.hpp"
 #include "lib/base/thread/Stage.hpp"
 #include "lib/kit/table/Sheet.hpp"
 #include "lib/rule/Sec.hpp"
 #include "market/gui/Chart.hpp"
+#include "market/gui/Notice.hpp"
 
 #include <array>
 #include <cstdint>
@@ -62,14 +62,9 @@ struct AssetOrderKey {
   bool operator==(const AssetOrderKey &) const = default;
 };
 
-// 公告页: 选中标的的全部公告 ← (轴码, Info 构建代: 每轮同步后月件可能重建) ⇒ 筛出的行 ← (公告代, 类位, 搜索)
-struct NoticeKey {
-  std::string code; // 轴码
-  uint64_t seq = 0; // asset::Info::events.seq
-  bool operator==(const NoticeKey &) const = default;
-};
+// 公告页: 选中标的的全部公告 (与行情页同一份 StockState::notices) ⇒ 筛出的行 ← (公告代, 类位, 搜索)
 struct NoticeRowsKey {
-  uint64_t notices = 0; // TabAssetState::notices.gen
+  uint64_t notices = 0; // StockState::notices.gen
   unsigned cats = 0;
   std::string search;
   bool operator==(const NoticeRowsKey &) const = default;
@@ -92,7 +87,6 @@ struct TabAssetState {
 
   unsigned notice_cats = kNoticeAll & ~(1u << static_cast<unsigned>(data::asset::NoticeCat::Routine)); // 公告页显示的类 (位, 默认藏程序类)
   std::string notice_search;                                                                           // 标题子串
-  base::Stage<NoticeKey, std::vector<data::asset::Notice>> notices;                                    // 发布时刻降序
   base::Stage<NoticeRowsKey, std::vector<int64_t>> notice_rows;                                        // [显示行] ≥ 0 = notices 下标, < 0 = 月头 (−Ym)
 
   kit::SheetStage<AssetCellsKey, AssetQuoteKey, AssetCells> cells; // 格 (整表 ⇄ 行情列)

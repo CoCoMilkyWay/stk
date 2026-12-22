@@ -515,6 +515,7 @@ set(MATH_PRECISE
     live/gui/board/Overview.cpp
     live/gui/board/Select.cpp
     live/gui/board/Table.cpp
+    market/gui/Notice.cpp
     market/gui/TabAsset.cpp
     market/gui/TabLines.cpp
     market/gui/TaskMarket.cpp

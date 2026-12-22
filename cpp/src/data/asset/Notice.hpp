@@ -3,7 +3,7 @@
 //   挂股: secCode 里首个 A 股 6 位码 → 轴码 (lib/rule/Sec.hpp); 无 A 股码的行 (只挂债券 / B 股) 不收
 //   索引: output/run/data/notice/YYYY-MM.bin, 一月一件 = 该月 announcement 分片按轴码分组 (组内发布时刻降序);
 //         件头记源分片 (字节数 / mtime) 与规则指纹 —— 对不上即该月重建, 规则一改全部重建
-//   构建方 = asset::Info::build (每轮同步之后): refresh_notices 对齐各月, 顺带交出全市场风险类 (图2 事件 Alert); 读方 = GUI 资产页右栏 load_notices
+//   构建方 = asset::Info::build (每轮同步之后): refresh_notices 对齐各月, 顺带交出全市场风险类 (图2 事件 Alert); 读方 = GUI (market/gui/Notice.hpp: 资产页公告页 / 行情面板公告小栏) load_notices
 #pragma once
 
 #include "lib/base/time/Date.hpp"
@@ -20,30 +20,31 @@ class Catalog;
 }
 namespace data::asset {
 
-// 类表 X(枚举, 名, 说明); 枚举序 = 显示序
-#define NOTICE_CATS(X)                                                                     \
-  X(Risk, "风险", "风险警示 / 退市 / 立案 / 处罚 / 破产重整 / 冻结 / 失信 / 非标审计意见") \
-  X(Watch, "监管", "问询 / 关注 / 监管 / 警示函, 监管措施, 诉讼仲裁")                      \
-  X(Perf, "业绩", "定期报告 / 业绩预告快报 / 经营数据")                                    \
-  X(Div, "分红", "利润分配 / 权益分派 / 送转")                                             \
-  X(Equity, "股本", "增减持 / 回购 / 解禁 / 质押 / 激励 / 增发 / 可转债 / 权益变动")       \
-  X(Deal, "重组", "重组 / 收购出售 / 投资 / 合同 / 交易")                                  \
-  X(Gov, "治理", "股东会 / 董监高变动 / 变更")                                             \
-  X(Rel, "调研", "投资者关系活动 / 调研接待")                                              \
-  X(Other, "其他", "债券 / 异动 / 未命中规则")                                             \
-  X(Routine, "程序", "决议 / 意见书 / 中介报告 / 制度 / 授信担保理财等例行事项")
+// 类表 X(枚举, 名, 字, 说明); 枚举序 = 显示序 = 要紧程度 (图上标记同簇取最前者的字)
+#define NOTICE_CATS(X)                                                                           \
+  X(Risk, "风险", "险", "风险警示 / 退市 / 立案 / 处罚 / 破产重整 / 冻结 / 失信 / 非标审计意见") \
+  X(Watch, "监管", "监", "问询 / 关注 / 监管 / 警示函, 监管措施, 诉讼仲裁")                      \
+  X(Perf, "业绩", "绩", "定期报告 / 业绩预告快报 / 经营数据")                                    \
+  X(Div, "分红", "分", "利润分配 / 权益分派 / 送转")                                             \
+  X(Equity, "股本", "股", "增减持 / 回购 / 解禁 / 质押 / 激励 / 增发 / 可转债 / 权益变动")       \
+  X(Deal, "重组", "组", "重组 / 收购出售 / 投资 / 合同 / 交易")                                  \
+  X(Gov, "治理", "治", "股东会 / 董监高变动 / 变更")                                             \
+  X(Rel, "调研", "调", "投资者关系活动 / 调研接待")                                              \
+  X(Other, "其他", "他", "债券 / 异动 / 未命中规则")                                             \
+  X(Routine, "程序", "程", "决议 / 意见书 / 中介报告 / 制度 / 授信担保理财等例行事项")
 
 enum class NoticeCat : std::uint8_t {
-#define X(e, name, desc) e,
+#define X(e, name, glyph, desc) e,
   NOTICE_CATS(X)
 #undef X
 };
 struct NoticeCatDef {
   const char *name;
+  const char *glyph; // 单个汉字 (UTF-8)
   const char *desc;
 };
 inline constexpr NoticeCatDef kNoticeCatDefs[] = {
-#define X(e, name, desc) {name, desc},
+#define X(e, name, glyph, desc) {name, glyph, desc},
     NOTICE_CATS(X)
 #undef X
 };
