@@ -27,7 +27,7 @@ void notices_of(Notices &n, std::string_view code, uint64_t seq);
 
 constexpr unsigned notice_bit(data::asset::NoticeCat c) { return 1u << static_cast<unsigned>(c); }
 inline constexpr unsigned kNoticeMarks = notice_bit(data::asset::NoticeCat::Risk) | notice_bit(data::asset::NoticeCat::Watch) |
-                                         notice_bit(data::asset::NoticeCat::Perf) | notice_bit(data::asset::NoticeCat::Div); // 图上标记的类
+                                         notice_bit(data::asset::NoticeCat::Div); // 图上标记的类
 
 const ImVec4 &notice_col(data::asset::NoticeCat c);
 // 上一项悬停 → 卡 (全标题 / 发布 / 类 / 附件); 其间双击 → 浏览器开附件
