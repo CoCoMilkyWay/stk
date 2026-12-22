@@ -4,8 +4,8 @@
 本地  = 口径内的文件 (选中组, 剔 ALWAYS_EXCLUDE 与符号链接); 未选中组 (如重算的 features) 不碰
 比对  = 本地缺 → 新增; 大小或 ETag (common.py) 不同 → 覆盖 (不论本地新旧); 云端没有 → 删除
 流程  = 列云端 / 本地 → 比对 → 三份清单按通配归组列出 → 有删除则确认 → 先下后删
-落盘  = 写 TMP 下的同名文件 (output/ 外, 免被主程序当残留清掉; 须与 output/ 同盘) → 校验大小与 ETag
-        → 改名换上 → ETag 记入缓存; 中断只留 TMP 下的半份, 下次开跑先清空 TMP
+落盘  = 写 TMP 下的同名文件 (output/ 的同级目录: 在 output/ 外免被主程序当残留清掉, 又与 output/ 同盘) → 校验大小与 ETag
+        → 改名换上 → ETag 记入缓存; 下载完 (含中断) 即删 TMP, 被强杀留下的残余下次开跑先清
 
 用法: python py/output/pull.py
 """
@@ -23,7 +23,7 @@ import common
 # CONFIG  (直接改这里; 凭据 / 同步口径见 common.py)
 # ============================================================================
 OUTPUT = Path(__file__).resolve().parents[2] / "output"
-TMP = Path.home() / ".cache" / "stk-r2" / "pull"
+TMP = OUTPUT.parent / ".r2-pull"
 WORKERS = 16  # 并发下载文件数
 
 
@@ -106,10 +106,6 @@ def main():
     OUTPUT.mkdir(exist_ok=True)
     if TMP.exists():
         shutil.rmtree(TMP)
-    TMP.mkdir(parents=True)
-    assert (
-        TMP.stat().st_dev == OUTPUT.stat().st_dev
-    ), f"{TMP} 与 {OUTPUT} 不同盘, 改名换上不原子"
 
     print(f"r2://{common.BUCKET}/{common.PREFIX} → {OUTPUT}\n")
     remote, local = common.list_remote(), common.list_local(OUTPUT, only_selected=True)
@@ -142,7 +138,14 @@ def main():
         need, free = total(todo), shutil.disk_usage(OUTPUT).free
         assert need < free, f"磁盘不足: 需 {common.size(need)}, 余 {common.size(free)}"
         print(f"\n下载 {len(todo)} 个 ...")
-        _fetch(todo, remote, need)
+        TMP.mkdir()
+        try:
+            assert (
+                TMP.stat().st_dev == OUTPUT.stat().st_dev
+            ), f"{TMP} 与 {OUTPUT} 不同盘, 改名换上不原子"
+            _fetch(todo, remote, need)
+        finally:
+            shutil.rmtree(TMP)
     if dele:
         print(f"\n删除 {len(dele)} 个 ...")
         for p in dele:

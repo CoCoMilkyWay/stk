@@ -112,7 +112,8 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
   hold_cycler(v.hold_idx, ft); // Hold .. Status 单独一行, 开 / 清仓写在其下一行
   ImGui::SameLine();
 
-  std::string msg, step, step_file;
+  std::string msg, step_file;
+  std::optional<factors::Core> step;
   size_t step_i = 0, step_n = 0;
   {
     std::lock_guard<std::mutex> lock(service.mutex);
@@ -186,7 +187,7 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
       return hover;
     };
     const base::Phase ph = service.phase.load(std::memory_order_acquire);
-    const bool doing = service.busy() && !step.empty();
+    const bool doing = service.busy() && step;
     // 进度 (紧凑, 层名在悬停): 文件 i/n · [组] · 定参 | 趟 · 块 · [读盘 / 森林] · 装 / 评 %; 没有的层不出, 组 / 读盘 / 森林只一个时不出 (每个 % 转完前恒有一层进位)
     struct ProgressLine { // 悬停一行: 层名 · 值 · 含义
       const char *name;
@@ -221,9 +222,9 @@ std::optional<app::FactorsSpec> render_tab_factors(app::FactorsService &service,
     slot(4.5f, kit::status_color(broken ? state::TaskStatus::Kind::Warn : state::TaskStatus::Kind::Ready), std::to_string(broken) + " BROKEN");
     if (slot(0.5f, kit::status_color(state::TaskStatus::Kind::Warn), msg.empty() ? std::string() : "!") && !msg.empty())
       kit::tip("%s", msg.c_str());
-    slot(5.f, kit::status_color(state::phase_kind(ph)), doing ? step : std::string(phase_name(ph)));
-    if (slot(8.f, kit::status_color(state::TaskStatus::Kind::Busy), step_file) && !step_file.empty())
-      kit::tip("%s %s", step.c_str(), step_file.c_str());
+    slot(5.f, kit::status_color(state::phase_kind(ph)), doing ? factors::core_name(*step) : phase_name(ph));
+    if (slot(8.f, kit::status_color(state::TaskStatus::Kind::Busy), step_file) && step)
+      kit::tip("%s %s", factors::core_name(*step), step_file.c_str());
     if (slot(10.f, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), progress) && !progress_tip.empty()) { // 一层一行, 三列对齐: • 层名 | 值 | 含义
       ImGui::BeginTooltip();
       if (ImGui::BeginTable("##prog_tip", 3, ImGuiTableFlags_SizingFixedFit)) {

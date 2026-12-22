@@ -104,19 +104,14 @@ Commit run_eval(const alpha::factors::FactorScope &fsc, const std::string &file,
   const rule::HoldId hold = bay.env.ctx->hold;
   alpha::factors::Factor f = alpha::factors::load_factor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
-  bay.step(LabStep::Search);
-  alpha::factors::SearchTrace st; // 没回调 (中断) = 空
+  alpha::factors::SearchTrace st; // 没回调 (中断 / 没做) = 空
   alpha::factors::RunTrace rt;    // 同上
   const alpha::factors::FileJob job{.file = file, .pts = factor::search::kInit, .day = hold};
-  const alpha::factors::Rc rc = alpha::factors::run_jobs(fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
-                                                         {.at = {},
-                                                          .searched =
-                                                              [&](const alpha::factors::Factor &, const alpha::factors::SearchTrace &x) {
-                                                                st = x;
-                                                                if (st.at(hold).best())
-                                                                  bay.step(LabStep::Run);
-                                                              },
-                                                          .ran = [&](const alpha::factors::Factor &, const alpha::factors::RunTrace &x) { rt = x; }});
+  const alpha::factors::Rc rc = alpha::factors::run_jobs(
+      fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
+      {.at = [&](alpha::factors::Core c, const std::string &, size_t, size_t) { bay.step(c == alpha::factors::Core::Search ? LabStep::Search : LabStep::Run); },
+       .searched = [&](const alpha::factors::Factor &, const alpha::factors::SearchTrace &x) { st = x; },
+       .ran = [&](const alpha::factors::Factor &, const alpha::factors::RunTrace &x) { rt = x; }});
   if (bay.cancelled())
     return {};
   if (rc == alpha::factors::Rc::Stale)

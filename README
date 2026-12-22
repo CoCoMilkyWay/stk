@@ -632,7 +632,7 @@ stk/
 │   │   │   │   ├── Jobs.hpp                            # 🎯 因子的 Search ⇄ Run 两核同形 (收计算句柄 Lease, 一个作业森林走一遍、Stat 各档各一份, 结局直写 Factor, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace, 都按档):
 │   │   │   │   │                                       #    Search 一个因子 × 一组档 × 力度 (落 h 后模板相同的档同一个作业: 首块定参 (门控的池内有效数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 现权重 + 采样 → 候选分趟评完 (只要逐日 Sum: 不装冲击平面, 不记流水) →
 │   │   │   │   │                                       #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (一个因子 × 全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列; 择时口径同一作业第二趟按 stat 那一趟同根的 peak 调仓 → peak)
-│   │   │   │   │                                       #    · 作业唯一入口 run_jobs (两核只给它; 文件作业表 FileJob = 文件 × Search 力度 × Run 另出逐日的持有期, 按序逐个: 要搜的 → Search 本层全部档落 → 动过即 Run 落 ⇄ 不搜的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 钩子 at / searched(f, SearchTrace) ⇄ ran(f, RunTrace)):
+│   │   │   │   │                                       #    · 作业唯一入口 run_jobs (两核只给它; 文件作业表 FileJob = 文件 × Search 力度 × Run 另出逐日的持有期, 按序逐个: 要搜的 → Search 本层全部档落 → 动过即 Run 落 ⇄ 不搜的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 两核同一条: 开做 at(核) → 跑 → 动过 (细节 rc Ok) 即落 → 交钩子 searched(f, SearchTrace) ⇄ ran(f, RunTrace), 细节同形 Trace<档>):
 │   │   │   │   │                                       #      Factors 页 (app/FactorsService) / Agent eval_factor / Agent 重算同一份
 │   │   │   │   └── StatJson.hpp                        # 🎯 EvalStat 的 JSON 清单 io(Ar &, T &) (载体 lib/disk/Json.hpp, 4 位有效); stat_ver 不符整份作废, 其余只断言
 │   │   │   ├── portfolios/                             # 🎯 组合 (⇄ PortfolioService ⇄ PortfolioBoxes ⇄ output/alpha/portfolios; 在 factors/ 之上): 组合件 / 净值与账核 / 实盘因子

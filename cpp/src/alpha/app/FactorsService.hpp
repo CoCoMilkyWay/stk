@@ -7,6 +7,7 @@
 #include "alpha/factors/Table.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,8 +38,9 @@ public:
   // 以下持 mutex 读
   std::vector<factors::FactorRow> rows;
   FactorsRequest cur;
-  // 在做的一步 (WorkHooks::at): 做什么 "Search" / "Run" (空 = 无) · 哪个因子 · 第 i / 共 n 个文件作业
-  std::string step, step_file;
+  // 在做的一步 (WorkHooks::at): 哪一核 (空 = 无) · 哪个因子 · 第 i / 共 n 个文件作业
+  std::optional<factors::Core> step;
+  std::string step_file;
   size_t step_i = 0, step_n = 0;
 
 private:

@@ -16,10 +16,8 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <set>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -152,12 +150,6 @@ struct Searcher {
     st::assert_holds(hd, seg);
   }
 
-  SearchHold &held(rule::HoldId h) {
-    const auto it = std::ranges::find(tr.holds, h, &SearchHold::hold);
-    assert(it != tr.holds.end());
-    return *it;
-  }
-
   Rc run() {
     lg("持有期 %s 同一个作业", holds_name(hd).c_str());
     for (Rc (Searcher::*step)() : {&Searcher::plan, &Searcher::qtabs, &Searcher::design, &Searcher::evaluate})
@@ -177,7 +169,7 @@ struct Searcher {
         why = job.why;
       lg("中止: %s", why.c_str());
       for (int i = 0; i < hd.n; ++i) {
-        SearchHold &h = held(hd.k[i]);
+        SearchHold &h = tr.at(hd.k[i]);
         h.rc = rc, h.why = why;
       }
     }
@@ -346,7 +338,7 @@ struct Searcher {
   Rc evaluate() {
     const Clock::time_point t0 = Clock::now();
     for (int hi = 0; hi < hd.n; ++hi)
-      held(hd.k[hi]).cands = cands;
+      tr.at(hd.k[hi]).cands = cands;
     double load_s = 0.0;
     bool any = false;
     std::string broken;
@@ -366,7 +358,7 @@ struct Searcher {
       }
       any = true;
       for (int hi = 0; hi < hd.n; ++hi) {
-        std::vector<SearchCand> &out = held(hd.k[hi]).cands;
+        std::vector<SearchCand> &out = tr.at(hd.k[hi]).cands;
         for (size_t k = b0; k < b1; ++k) {
           const int e = static_cast<int>(k - b0);
           if (!p.why(e, Rc::Ok, job).empty())
@@ -384,7 +376,7 @@ struct Searcher {
     if (!any)
       return give_up(Rc::Broken, broken);
     for (int hi = 0; hi < hd.n; ++hi) {
-      std::vector<SearchCand> &out = held(hd.k[hi]).cands;
+      std::vector<SearchCand> &out = tr.at(hd.k[hi]).cands;
       std::stable_sort(out.begin(), out.end(), [](const SearchCand &a, const SearchCand &b) { return st::score_of(a.roll) > st::score_of(b.roll); });
     }
     const size_t passes = (cands.size() + B - 1) / B;
@@ -398,7 +390,7 @@ struct Searcher {
   void finish() {
     for (int hi = 0; hi < hd.n; ++hi) {
       const rule::HoldId hold = hd.k[hi];
-      SearchHold &sh = held(hold);
+      SearchHold &sh = tr.at(hold);
       sh.rc = Rc::Ok;
       const SearchCand *best = sh.best();
       lg("持有期 %s: 有滚动窗 %d / %zu 候选", hold_name(hold).c_str(), static_cast<int>(std::ranges::count_if(sh.cands, [](const SearchCand &c) { return c.roll.ok(); })),
@@ -454,7 +446,20 @@ RunHold day_of(const DayProbes &p, const EvalStat &st, rule::HoldId hold, rule::
   return o;
 }
 
-// 一个因子的有效权重档 = 森林的条目 (条目 e ↔ 档 ws[e]), 同一作业两趟同形, 只差各条目的调仓时刻 at[e]:
+// 一趟的结局按条目写回 (条目 e ↔ 档 ws[e]): 坏 → fail (stat / peak 一并清) ⇄ 好 → 这一趟的 EvalStat 进 o.*out
+template <class Ps>
+void land(const ForestPass<Ps> &p, Rc rc, const Job &j, std::span<FactorHold *const> ws, std::optional<EvalStat> FactorHold::*out) {
+  for (size_t k = 0; k < ws.size(); ++k) {
+    const int e = static_cast<int>(k);
+    FactorHold &o = *ws[k];
+    if (!(o.fail = p.why(e, rc, j)).empty())
+      o.stat.reset(), o.peak.reset();
+    else
+      p.fill(e, j, (o.*out).emplace());
+  }
+}
+
+// 一个因子的有效权重档 = 森林的条目 (条目 e ↔ 档 ws[e] ↔ 因子 refs[e]), 同一作业两趟同形, 只差各条目的调仓时刻 refs[e].at, 结局同一个 land:
 //   stat = 每行一批 (作业按这一趟开) ⇄ peak = 择时口径 (timed) 只评 stat 算得出的档, 各取 stat 那一趟同根的调仓时刻 (ForestPass::peak)
 //   (同根的档调仓时刻相同, 去重即并: 根数不增, 叶 / 持有期同; 日内 rIC 小图沿用 stat 的: 全部开仓行)
 template <class Ps>
@@ -463,19 +468,13 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::Hold
   const FeatureTable &ft = *sc.ft;
   const rule::Holds &hd = ft.y.holds;
   std::vector<FactorHold *> ws;
-  std::vector<rule::HoldRows> at;
+  std::vector<FactorRef> refs;
   for (FactorHold &o : f.holds)
     if (o.weighted())
-      ws.push_back(&o), at.emplace_back();
+      ws.push_back(&o), refs.push_back({.expr = o.expr, .frame = f.frame, .ret = f.ret});
   assert(!ws.empty() && "Run 只接有有效权重的因子");
-  const auto roots = [&] {
-    std::vector<FactorRef> refs;
-    for (size_t e = 0; e < ws.size(); ++e)
-      refs.push_back({.expr = ws[e]->expr, .frame = f.frame, .ret = f.ret, .at = at[e]});
-    return Roots(ft, refs);
-  };
 
-  ForestPass<Ps> p(sc, hd, roots(), [&]([[maybe_unused]] Ps &q) {
+  ForestPass<Ps> p(sc, hd, Roots(ft, refs), [&]([[maybe_unused]] Ps &q) {
     if constexpr (kDay)
       q.template at<NavP>().only = *day;
   });
@@ -483,48 +482,40 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::Hold
   tr = RunTrace{.rc = eval_job(F, sc, p, j)};
   if (aborted(tr.rc))
     return tr.rc;
-  std::vector<FactorHold *> ok;
-  std::vector<rule::HoldRows> peak;
-  for (int e = 0; e < static_cast<int>(ws.size()); ++e) {
-    FactorHold &o = *ws[static_cast<size_t>(e)];
-    o.peak.reset();
-    if (!(o.fail = p.why(e, tr.rc, j)).empty()) {
-      o.stat.reset();
-      continue;
-    }
-    p.fill(e, j, o.stat.emplace());
-    ok.push_back(&o), peak.push_back(p.peak(e));
-    if constexpr (kDay)
-      tr.holds.push_back(day_of(p.probes(e), *o.stat, o.mark.hold, *day));
-  }
+  land(p, tr.rc, j, ws, &FactorHold::stat);
   if (tr.rc != Rc::Ok)
     return tr.rc;
   tr.dates = j.dm.stat_dates();
+  if constexpr (kDay)
+    for (size_t k = 0; k < ws.size(); ++k)
+      if (const FactorHold &o = *ws[k]; o.stat)
+        tr.holds.push_back(day_of(p.probes(static_cast<int>(k)), *o.stat, o.mark.hold, *day));
   if (!timed(f.frame, ft.seg))
     return tr.rc;
 
-  ws = std::move(ok), at = std::move(peak);
-  ForestPass<RunProbes> q(sc, hd, roots());
+  std::vector<FactorHold *> ok;
+  std::vector<FactorRef> at;
+  for (size_t k = 0; k < ws.size(); ++k)
+    if (ws[k]->stat) {
+      ok.push_back(ws[k]), at.push_back(refs[k]);
+      at.back().at = p.peak(static_cast<int>(k));
+    }
+  ForestPass<RunProbes> q(sc, hd, Roots(ft, at));
   tr.rc = run_job(F, j, q);
   if (aborted(tr.rc))
     return tr.rc;
-  for (int e = 0; e < static_cast<int>(ws.size()); ++e) {
-    FactorHold &o = *ws[static_cast<size_t>(e)];
-    if (!(o.fail = q.why(e, tr.rc, j)).empty()) {
-      o.stat.reset();
-      continue;
-    }
-    q.fill(e, j, o.peak.emplace());
-    std::copy_n(o.stat->tod, rule::kHoldCount, o.peak->tod);
-  }
+  land(q, tr.rc, j, ok, &FactorHold::peak);
+  for (FactorHold *o : ok)
+    if (o->peak)
+      std::copy_n(o->stat->tod, rule::kHoldCount, o->peak->tod);
   return tr.rc;
 }
 
 // ============================================================================
-// 两核: Search ⇄ Run (只给 run_jobs; 结局直写 f, 细节进 tr; 返回 Cancel / Stale = 中断)
+// 两核: Search ⇄ Run (只给 run_jobs; 结局直写 f, 细节进 tr; 返回 中断 (Cancel / Stale) 否则 tr.rc)
 // ============================================================================
 
-// 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行); pts = 力度: Ok = 各档都有结局 (逐档见 tr.holds; 中断时已搜完的作业已写进 f)
+// 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行); pts = 力度; 逐档见 tr.holds, 中断时已搜完的作业已写进 f (tr.rc 随之 Ok)
 Rc search_factor(const FactorScope &sc, Lease &F, Factor &f, int pts, SearchTrace &tr) {
   TRACE_N("Search");
   assert(f.searchable() && "Search 只接模板解析过的因子");
@@ -545,13 +536,16 @@ Rc search_factor(const FactorScope &sc, Lease &F, Factor &f, int pts, SearchTrac
     F.progress.at(base::ProgressLevel::Group, g + 1, js.size());
     F.progress.at(base::ProgressLevel::Prep, 0, 0), F.progress.at(base::ProgressLevel::Pass, 0, 0); // 定参 / 采样时还没有趟
     auto &[e, h] = js[g];
-    if (const Rc rc = Searcher(sc, F, f, std::move(e), h, pts, tr, lg).run(); aborted(rc))
+    const Rc rc = Searcher(sc, F, f, std::move(e), h, pts, tr, lg).run();
+    if (tr.rc != Rc::Ok)
+      tr.rc = rc;
+    if (aborted(rc))
       return rc;
   }
-  return Rc::Ok;
+  return tr.rc;
 }
 
-// 全部有效权重档; day = 另出该持有期的逐日序列: = tr.rc (Ok / Empty / Broken = 有效权重档的 stat / peak / fail 整份换)
+// 全部有效权重档; day = 另出该持有期的逐日序列 (tr.rc Ok / Empty / Broken = 有效权重档的 stat / peak / fail 整份换)
 Rc run_factor(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::HoldId> day, RunTrace &tr) {
   TRACE_N("Run");
   return day ? run_with<DayProbes>(sc, F, f, day, tr) : run_with<RunProbes>(sc, F, f, day, tr);
@@ -575,53 +569,38 @@ std::string lack_of(const FactorScope &sc, const Factor &f) {
 // ============================================================================
 
 Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h) {
-  const auto at = [&](const std::string &what, const std::string &file, size_t i, size_t n) {
+  // 一核 c (第 i 个文件作业的 f): 开做 → 持计算句柄跑 kernel(F) (结局直写 f, 细节进 tr) → 动过 (tr.rc Ok) 即落 → 中断即返回 ⇄ 交钩子 done
+  const auto core = [&](Core c, size_t i, Factor &f, const auto &tr, auto &&kernel, const auto &done) {
+    fl.progress.clear_at(); // 外层计数逐核重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
     if (h.at)
-      h.at(what, file, i, n);
-  };
-  const auto land = [&](const Factor &f) {
-    if (save)
-      save_factor(sc.dir, f);
-  };
-  for (size_t ji = 0; ji < jobs.size(); ++ji) {
-    fl.progress.clear_at(); // 外层计数逐文件重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
-    const FileJob &job = jobs[ji];
-    const auto it = std::ranges::find(fs, job.file, &Factor::file);
-    if (it == fs.end()) // 扫描后外部删了
-      continue;
-    Factor &f = *it;
-    if (job.pts > 0) {
-      if (!f.searchable() || !lack_of(sc, f).empty()) // 外部改坏了 / 缺库: 不搜
-        continue;
-      at("Search", f.file, ji + 1, jobs.size());
-      SearchTrace tr;
-      Rc rc = Rc::Cancel;
-      if (Lease F(fl); F)
-        rc = search_factor(sc, F, f, job.pts, tr);
-      const bool dirty = std::ranges::any_of(tr.holds, [](const SearchHold &x) { return x.rc == Rc::Ok; }); // 中断前已搜完的作业也落
-      if (dirty)
-        land(f);
-      if (aborted(rc))
-        return rc;
-      if (h.searched)
-        h.searched(f, tr);
-      if (!dirty)
-        continue;
-    }
-    if (!std::ranges::any_of(f.holds, &FactorHold::weighted) || !lack_of(sc, f).empty()) // 无有效权重 / 缺库: 不评
-      continue;
-    fl.progress.clear_at();
-    at("Run", f.file, ji + 1, jobs.size());
-    RunTrace tr;
+      h.at(c, f.file, i, jobs.size());
     Rc rc = Rc::Cancel;
     if (Lease F(fl); F)
-      rc = run_factor(sc, F, f, job.day, tr);
-    if (aborted(rc))
-      return rc;
-    if (rc == Rc::Ok)
-      land(f);
-    if (h.ran)
-      h.ran(f, tr);
+      rc = kernel(F);
+    if (save && tr.rc == Rc::Ok)
+      save_factor(sc.dir, f);
+    if (!aborted(rc) && done)
+      done(f, tr);
+    return rc;
+  };
+  for (size_t ji = 0; ji < jobs.size(); ++ji) {
+    const FileJob &job = jobs[ji];
+    const auto it = std::ranges::find(fs, job.file, &Factor::file);
+    if (it == fs.end() || !lack_of(sc, *it).empty() || (job.pts > 0 && !it->searchable())) // 扫描后外部删了 / 缺库 / 要搜而外部改坏了: 不做
+      continue;
+    Factor &f = *it;
+    if (job.pts > 0) { // Search: 要搜
+      SearchTrace tr;
+      if (const Rc rc = core(Core::Search, ji + 1, f, tr, [&](Lease &F) { return search_factor(sc, F, f, job.pts, tr); }, h.searched); aborted(rc))
+        return rc;
+      if (tr.rc != Rc::Ok) // 没动过: 不 Run
+        continue;
+    }
+    if (std::ranges::any_of(f.holds, &FactorHold::weighted)) { // Run: 有有效权重
+      RunTrace tr;
+      if (const Rc rc = core(Core::Run, ji + 1, f, tr, [&](Lease &F) { return run_factor(sc, F, f, job.day, tr); }, h.ran); aborted(rc))
+        return rc;
+    }
   }
   return Rc::Ok;
 }

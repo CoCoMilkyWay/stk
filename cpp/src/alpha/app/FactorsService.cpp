@@ -1,7 +1,6 @@
 // FactorsService — 线程壳: 扫描 → run_jobs (alpha/factors/Jobs.hpp) → 逐单位重发表.
 #include "alpha/app/FactorsService.hpp"
 
-#include "alpha/factors/Engine.hpp"
 #include "lib/state/SharedData.hpp"
 
 #include <algorithm>
@@ -85,12 +84,12 @@ bool FactorsService::run(FactorsRequest &req) {
     std::lock_guard<std::mutex> lock(mutex);
     cur = req;
     msg.clear();
-    step.clear(), step_file.clear(), step_i = step_n = 0;
+    step.reset(), step_file.clear(), step_i = step_n = 0;
   }
   sync();
   const factors::WorkHooks hooks{.at =
-                                     [&](const std::string &what, const std::string &file, size_t i, size_t n) {
-                                       edit([&] { step = what, step_file = file, step_i = i, step_n = n; });
+                                     [&](factors::Core c, const std::string &file, size_t i, size_t n) {
+                                       edit([&] { step = c, step_file = file, step_i = i, step_n = n; });
                                      },
                                  .searched =
                                      [&](const factors::Factor &f, const factors::SearchTrace &tr) {
@@ -113,7 +112,7 @@ bool FactorsService::run(FactorsRequest &req) {
   const factors::Rc rc = factors::run_jobs(sc, flow(), fs, req.spec.jobs, /*save=*/true, hooks);
   {
     std::lock_guard<std::mutex> lock(mutex);
-    step.clear(), step_file.clear(), step_i = step_n = 0;
+    step.reset(), step_file.clear(), step_i = step_n = 0;
   }
   if (!settle(rc))
     return false;
