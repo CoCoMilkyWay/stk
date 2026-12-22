@@ -7,6 +7,8 @@
 //   二 · 找新条件 (全市场全期): 标题模板 (去公司名前缀 / 数字 → #) 在暴跌窗里相对全体公告的提升: 未覆盖暴跌的 [s − 20, s + kDropDays − 1] ⇄ 全部暴跌的预警窗 [s − kLead, s − 2]
 //      + 最深的未覆盖暴跌逐个列窗内标题
 //   三 · 全文缓存候选: 标题条件里事件间分歧大 (T+20 毛超额 25% 分位远低于中位) 的 —— 标题分不开轻重, 正文才分得开
+//   末尾 = 各段用时 (统计 / 暴跌 / 组合 / 找新条件)
+//   算法: 每池只算一次全期路径 (页面所选池沿用页面的统计), 样本内外由 restrict 取子集重做分布; 各池各期的暴跌 / 组合共用一份资产事件索引; 公告月件只读一遍 (全体模板数按模板串指纹计)
 #pragma once
 
 #include "beta/risk/Crash.hpp"
@@ -25,6 +27,8 @@ struct ReportIn {
   const Facts &facts;
   rule::Fee fee;
   std::function<const Bench &(features::PoolId)> bench; // 池 → 基准 (服务留存)
+  const Study *have = nullptr;                          // 已算好的全期统计 (页面所选池, 同费率; 空 = 无), 其池 = have_pool
+  features::PoolId have_pool = features::kAllPool;
 };
 // 算并写出 (进度: 步数); 取消 → false
 bool report(const ReportIn &in, const features::pool::Cancel *cancel, const features::pool::Tick &tick);

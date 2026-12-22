@@ -74,13 +74,14 @@ bool RiskService::run(RiskRequest &req) {
   auto out = std::make_shared<RiskResult>();
   out->gen = req.gen, out->filter = req.filter, out->win = win_;
   out->study = risk::study(*win_, bench(req.filter.pool), by, req.filter);
+  const std::shared_ptr<const RiskResult> shown = out; // 报告沿用页面所选池的全期统计
   post(std::move(out));
   publish(1);
 
   if (report_win_.lock() != win_ || report_fee_ != req.filter.fee) {
     stage.store(RiskStage::Report, std::memory_order_relaxed);
     const features::pool::Tick rt{[this](size_t n) { begin(base::Phase::Running, n); }, [this] { publish(1); }};
-    if (!risk::report({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench}, &cancel_, rt))
+    if (!risk::report({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench, .have = &shown->study, .have_pool = req.filter.pool}, &cancel_, rt))
       return false;
     report_win_ = win_, report_fee_ = req.filter.fee;
   }

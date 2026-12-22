@@ -3,6 +3,7 @@
 #include "data/asset/Notice.hpp"
 #include "data/fund/Axis.hpp"
 #include "features/store/Lib.hpp" // feature_pools
+#include "lib/base/hash/Hash.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/disk/Disk.hpp"
@@ -180,30 +181,42 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
   const data::fund::AssetAxis &axis = data::fund::asset_axis();
   const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
 
-  // 一遍: 窗内各篇的模板
+  // 一遍: 全体公告的模板数 (按模板串的指纹计) + 暴跌窗内各篇的模板
   std::vector<std::vector<Rec>> part(months.size());
+  std::vector<std::unordered_map<uint64_t, uint32_t>> cnt(months.size());
+  std::vector<uint64_t> tot(months.size(), 0);
   base::exec::ForkJoin ex(base::exec::fit(months.size()));
   ex.tasks(static_cast<int>(months.size()), [&](int m, int) {
     if (cancelled())
       return;
-    const data::asset::MonthNotices mn = data::asset::month_notices(months[static_cast<size_t>(m)]);
+    const size_t mi = static_cast<size_t>(m);
+    const data::asset::MonthNotices mn = data::asset::month_notices(months[mi]);
     for (size_t g = 0; g < mn.codes.size(); ++g) {
       const size_t id = axis.find(mn.codes[g]);
       const size_t a = id == axis.size() ? A : t.axis.sub_of(static_cast<uint32_t>(id));
-      if (a == A || wins[a].empty())
-        continue;
       for (const data::asset::Notice &n : mn.of[g]) {
         if (n.cat == data::asset::NoticeCat::Rel)
           continue;
+        std::string key = tmpl(n.title);
+        ++tot[mi], ++cnt[mi][base::hash::fnv(base::hash::kFnv, key)];
+        if (a == A)
+          continue;
         for (const Win &w : wins[a])
           if (n.d >= w.lo && n.d <= w.hi)
-            part[static_cast<size_t>(m)].push_back({w.table, w.crash, tmpl(n.title), n.title, n.d, static_cast<uint32_t>(id)});
+            part[mi].push_back({w.table, w.crash, key, n.title, n.d, static_cast<uint32_t>(id)});
       }
     }
   });
   if (cancelled())
     return;
   step();
+  std::unordered_map<uint64_t, uint32_t> all_cnt;
+  uint64_t n_all = 0;
+  for (size_t m = 0; m < months.size(); ++m) {
+    n_all += tot[m];
+    for (const auto &[h, n] : cnt[m])
+      all_cnt[h] += n;
+  }
   std::vector<Rec> recs;
   for (std::vector<Rec> &p : part)
     recs.insert(recs.end(), std::make_move_iterator(p.begin()), std::make_move_iterator(p.end()));
@@ -223,43 +236,11 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
     if (k && recs[k - 1].table == r.table && recs[k - 1].key == r.key && recs[k - 1].crash == r.crash)
       continue;
     Tm &x = tm[r.table][r.key];
-    ++x.crash, ++n_pairs[r.table];
     if (!x.eg)
-      x.eg = &r;
+      x.eg = &r, x.all = all_cnt[base::hash::fnv(base::hash::kFnv, r.key)];
+    ++x.crash, ++n_pairs[r.table];
   }
-
-  // 二遍: 全体公告里的模板数
-  std::unordered_set<std::string> keys;
-  for (const auto &m : tm)
-    for (const auto &[k, x] : m)
-      if (x.crash >= kTmplMin)
-        keys.insert(k);
-  std::vector<std::unordered_map<std::string, uint32_t>> cnt(months.size());
-  std::vector<uint64_t> tot(months.size(), 0);
-  ex.tasks(static_cast<int>(months.size()), [&](int m, int) {
-    if (cancelled())
-      return;
-    const data::asset::MonthNotices mn = data::asset::month_notices(months[static_cast<size_t>(m)]);
-    for (size_t g = 0; g < mn.codes.size(); ++g)
-      for (const data::asset::Notice &n : mn.of[g]) {
-        if (n.cat == data::asset::NoticeCat::Rel)
-          continue;
-        ++tot[static_cast<size_t>(m)];
-        if (std::string k = tmpl(n.title); keys.contains(k))
-          ++cnt[static_cast<size_t>(m)][std::move(k)];
-      }
-  });
-  if (cancelled())
-    return;
   step();
-  uint64_t n_all = 0;
-  for (size_t m = 0; m < months.size(); ++m) {
-    n_all += tot[m];
-    for (const auto &[k, n] : cnt[m])
-      for (auto &x : tm)
-        if (const auto it = x.find(k); it != x.end())
-          it->second.all += n;
-  }
 
   constexpr const char *kTables[] = {"未覆盖暴跌的窗 [s − 20, s + 4] (起因多在其中)", "全部暴跌的预警窗 [s − 60, s − 2] (反应日在起跌之前, 可提前回避)"};
   for (int k = 0; k < 2; ++k) {
@@ -330,7 +311,10 @@ bool report(const ReportIn &in, const features::pool::Cancel *cancel, const feat
       if (cancelled())
         return false;
       const auto t0 = Clock::now();
-      o.st[k] = k == kAll ? study(in.w, in.bench(pid), pk, {.pool = pid, .fee = in.fee}) : restrict(in.w, o.st[kAll], kPeriods[k].lo, kPeriods[k].hi); // 各期共用全期的路径
+      if (k != kAll)
+        o.st[k] = restrict(in.w, o.st[kAll], kPeriods[k].lo, kPeriods[k].hi); // 各期共用全期的路径
+      else
+        o.st[k] = in.have && in.have_pool == pid ? *in.have : study(in.w, in.bench(pid), pk, {.pool = pid, .fee = in.fee});
       const auto t1 = Clock::now();
       step();
       o.cs[k] = crash_stat(in.cr, in.w, evs, o.st[k], pk, pid, kPeriods[k].lo, kPeriods[k].hi);
