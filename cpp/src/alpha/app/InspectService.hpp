@@ -27,20 +27,24 @@ struct InspectSpec {
 };
 using InspectRequest = factors::Request<InspectSpec>;
 
-// 结果的身份: 层 / 权重行 / 表达式 / 收益口径 / 池 / 年数 + 成本模型代号 (期限结构净线依它: 重训 / 首次训成即重起算) + 钉住的调仓时刻 (<持有期>@行)
-inline std::string inspect_key(factors::FactorLevelId lv, const std::string &pool, int years, const std::string &row, const factors::FactorRef &f) {
-  std::string k = std::string(factors::factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" + std::to_string(years) + "y|c" +
-                  std::to_string(cost::cur_gen());
+// 结果的身份: 层 / 权重行 / 表达式 / 收益口径 / 池 / 年数 (样本外 = 截止日 oos, 不看年数) + 成本模型代号 (期限结构净线依它: 重训 / 首次训成即重起算) + 钉住的调仓时刻 (<持有期>@行)
+inline std::string inspect_key(factors::FactorLevelId lv, const std::string &pool, int years, base::Ymd oos, const std::string &row, const factors::FactorRef &f) {
+  std::string k = std::string(factors::factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" +
+                  (oos ? "oos" + std::to_string(oos) : std::to_string(years) + "y") + "|c" + std::to_string(cost::cur_gen());
   for (int h = 0; h < rule::kHoldCount; ++h)
     if (f.at.r[h] >= 0)
       k += "|" + std::string(hold_token(static_cast<rule::HoldId>(h))) + "@" + std::to_string(f.at.r[h]);
   return k;
 }
+// 样本外截止 (含, 不必是交易日) = 该权重训练期 (所在档 Search 时的评估期) 首日的前一天
+inline base::Ymd oos_end(const factors::FactorRow &r) { return factors::search_mark(r).start_date - 1; }
 // GUI 的一次起算 (自动 / Recompute): 权重行 + 钉住的调仓时刻 (择时口径; 各持有期 −1 = 取日内 rIC 最高) + 弃缓存重读
+// + 样本外 (评估期 = 全期截到 oos_end, 不看年数; 整期一块装不下时起点逐年后移, 留紧挨训练期的一段)
 struct InspectAsk {
   factors::FactorRow row;
   rule::HoldRows pin;
   bool reload = false;
+  bool oos = false;
 };
 bool make_inspect_req(const state::SharedData &data, std::shared_ptr<const factors::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
                       InspectRequest &req);
@@ -49,6 +53,7 @@ bool make_inspect_req(const state::SharedData &data, std::shared_ptr<const facto
 struct InspectResult : factors::EvalStat {
   uint64_t gen = 0;            // 发布序号 (UI 派生缓存的键)
   std::string key, row, error; // inspect_key / 权重行 key / 算不了的原因
+  base::Ymd oos = 0;           // 样本外截止 (oos_end); 0 = 页顶近 N 年
   factors::FactorLevelId lv = 0;
   factor::stat::Frame frame = factor::stat::Frame::Cs;
   features::store::ReadScope read_scope;               // 读主池 (K 线)

@@ -56,6 +56,8 @@ struct PoolP : factors::LinesP {
 using InspectProbes = factors::EvalProbes<RxP, RxAllP, factors::NavP, PoolP>; // 各图那一趟
 using TodProbes = factors::Probes<factors::IcPdfP>;                           // 择时每行一批那一趟: 只要日内 rIC
 
+base::Ymd oos_of(const factors::FactorScope &sc) { return sc.clip_fit ? sc.clip1 : 0; }
+
 } // namespace
 
 bool make_inspect_req(const state::SharedData &data, std::shared_ptr<const factors::FeatureTable> ft, const std::string &pool, int years, const InspectAsk &ask, bool gpu,
@@ -66,7 +68,10 @@ bool make_inspect_req(const state::SharedData &data, std::shared_ptr<const facto
   req.spec.f.at = ask.pin;
   req.spec.row = ask.row.key;
   req.reload = ask.reload;
-  return factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, std::move(ft), pool, years, gpu, req.scope);
+  const bool ok = factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, std::move(ft), pool, ask.oos ? 0 : years, gpu, req.scope);
+  if (ask.oos)
+    req.scope.clip1 = oos_end(ask.row), req.scope.clip_fit = true;
+  return ok;
 }
 
 factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, InspectResult &res) {
@@ -110,7 +115,8 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
   if (factors::aborted(rc))
     return rc;
 
-  res.key = inspect_key(sc.lv, sc.pool, sc.years, req.spec.row, f);
+  res.oos = oos_of(sc);
+  res.key = inspect_key(sc.lv, sc.pool, sc.years, res.oos, req.spec.row, f);
   res.row = req.spec.row;
   res.lv = sc.lv;
   res.frame = f.frame;
@@ -147,7 +153,7 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
 bool InspectService::run(InspectRequest &req) {
   edit([&] { msg.clear(); });
   const factors::FactorScope &sc = req.scope;
-  if (const std::shared_ptr<const InspectResult> res = base::latest(*this); !req.reload && res && res->key == inspect_key(sc.lv, sc.pool, sc.years, req.spec.row, req.spec.f))
+  if (const std::shared_ptr<const InspectResult> res = base::latest(*this); !req.reload && res && res->key == inspect_key(sc.lv, sc.pool, sc.years, oos_of(sc), req.spec.row, req.spec.f))
     return true;
   factors::Lease F = lease();
   if (!F)

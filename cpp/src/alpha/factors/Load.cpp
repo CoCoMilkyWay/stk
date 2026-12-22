@@ -162,7 +162,7 @@ bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Leaf
     }
     dm.dates.resize(b), dm.days.resize(b);
     s = b - a;
-    w = std::min(a, sc.years > 0 ? std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft.seg)) : size_t{0});
+    w = std::min(a, std::max(static_cast<size_t>(std::ceil(static_cast<double>(s) * kWarmFrac)), warm_days(ft.seg)));
     const auto cut = static_cast<std::ptrdiff_t>(a - w);
     dm.dates.erase(dm.dates.begin(), dm.dates.begin() + cut);
     dm.days.erase(dm.days.begin(), dm.days.begin() + cut);
@@ -714,7 +714,8 @@ Plan plan_chunks(const Domain &dm, int seg, const Need &n, double host, double v
   return P;
 }
 
-// 整期一块装不下: 评估年数逐年减到装得下 (近期子期 = 整期的后缀), 记作用域年数上限 (UI 随之封顶) 并以 Empty 收场
+// 整期一块装不下: 评估年数逐年减到装得下 (近期子期 = 整期的后缀), 记作用域年数上限 (UI 随之封顶) 并以 Empty 收场;
+// 截取的一段: clip_fit → 起点逐年后移到装得下照常往下算, 否则以 Empty 收场
 bool fit_years(Lease &F, Job &j) {
   const FactorScope &sc = *j.sc;
   const Need &n = j.n;
@@ -728,8 +729,22 @@ bool fit_years(Lease &F, Job &j) {
   if (fits())
     return true;
   if (sc.clipped()) { // 截取的一段不降年数 (截下的日段落在近几年之外即成空), 也不封顶本作用域
-    j.why = "截取的一段 (" + std::to_string(j.dm.stat_days()) + " 天) 整段装不下内存 / 显存预算; 截得更短";
-    return false;
+    const size_t days = j.dm.stat_days();
+    if (!sc.clip_fit) {
+      j.why = "截取的一段 (" + std::to_string(days) + " 天) 整段装不下内存 / 显存预算; 截得更短";
+      return false;
+    }
+    FactorScope s = sc;
+    for (s.clip0 = j.dm.first() + 10000;; s.clip0 += 10000) {
+      if (std::string why; !domain_of(*sc.ft, s, j.n.x, j.dm, why)) {
+        j.why = "截取的一段 (" + std::to_string(days) + " 天) 缩到 1 年内仍装不下内存 / 显存预算";
+        return false;
+      }
+      if (fits()) {
+        std::fprintf(stderr, "[factors] 截取的一段 (%zu 天) 整段装不下内存 / 显存预算, 起点后移到 %s (%zu 天)\n", days, base::dash(j.dm.first()).c_str(), j.dm.stat_days());
+        return true;
+      }
+    }
   }
   assert(sc.years > 0 && "全期整期一块装不下内存 / 显存预算");
   const size_t days = j.dm.stat_days();

@@ -247,6 +247,7 @@ struct FactorScope {
   rule::CostSpec cost;                         // Config::cost (成本金额段 + 冲击封顶)
   bool gpu = false;
   base::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
+  bool clip_fit = false;                 // 截下的一段整期一块装不下: 真 = 起点逐年后移到装得下 (留紧挨 clip1 的一段), 假 = 报错
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
 };
 // 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 (cost) / 后端恒填; 资产轴未就绪 (axis_ready 假: 数据库未扫) / 标签库未建 → false (libs 不可用)

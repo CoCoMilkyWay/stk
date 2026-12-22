@@ -20,13 +20,13 @@ const FactorRow *neighbor(const FactorView &v, int dir) {
   return nullptr;
 }
 
-// 该行在当前作用域下的请求 key (与 make_inspect_req 产出的一致, 含钉住的调仓时刻); 锚点行 / 池 / 层换了先清钉住的
+// 该行在当前作用域下的请求 key (与 make_inspect_req 产出的一致, 含钉住的调仓时刻 / 样本外); 锚点行 / 池 / 层换了先清钉住的
 std::string request_key(const FactorRow &row, const FactorsUIContext &ctx, TabInspectState &ui) {
   if (std::string of = row.key + "|" + row.expr + "|" + ctx.pool + "|" + factor_level(ctx.lv).name; of != ui.pin_of)
     ui.pin = {}, ui.pin_of = std::move(of);
   FactorRef f = factor_ref(row);
   f.at = ui.pin;
-  return app::inspect_key(ctx.lv, ctx.pool, ctx.years, row.key, f);
+  return app::inspect_key(ctx.lv, ctx.pool, ctx.years, ui.oos && inspectable(row) ? app::oos_end(row) : 0, row.key, f);
 }
 
 } // namespace
@@ -41,7 +41,7 @@ std::optional<app::InspectAsk> auto_inspect(app::InspectService &isvc, const Fac
   if (const std::shared_ptr<const app::InspectResult> res = base::latest(isvc); res && res->key == key)
     return std::nullopt;
   ui.last_key = key;
-  return alpha::app::InspectAsk{.row = *row, .pin = ui.pin};
+  return alpha::app::InspectAsk{.row = *row, .pin = ui.pin, .oos = ui.oos};
 }
 
 std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app::KlineService &ksvc, FactorView &v, TabInspectState &ui, const FactorsUIContext &ctx) {
@@ -225,17 +225,28 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
     }
   }
 
-  // ---- 作用域行 (作用域 + Recompute / Cancel) + 状态行 (左栏末) + 选定持有期的 stat 面板 (右栏) ----
+  // ---- 作用域行 (样本外开关 + 作用域 + Recompute / Cancel) + 状态行 (左栏末) + 选定持有期的 stat 面板 (右栏) ----
   // match = 结果就是当前请求 (选中行 + 作用域); 否则仍整页画旧结果 (服务不清旧 result), 新结果发布一次性换; 头部显示行 row 已随结果
   const bool match = res && res->key == key;
   assert(!res || res->row == row.key || row.key == sel->key); // 显示行 = 结果权重 (结果权重已不在表里时退回选中行)
   ImGui::AlignTextToFramePadding();
+  if (kit::toggle_btn("样本外", ui.oos))
+    ui.oos = !ui.oos;
+  if (ImGui::IsItemHovered()) {
+    const SearchMark *m = inspectable(*sel) ? &search_mark(*sel) : nullptr;
+    kit::tip("开 = 评估期取全期里训练期之前的一段 (样本外; 不看页顶年数), 关 = 页顶近 N 年\n"
+             "• 训练期 = 该权重所在档 Search 时的评估期: %s..%s\n"
+             "• 整段装不下内存时起点逐年后移 (留紧挨训练期的一段), 实际区间见右侧\n"
+             "• 进请求, 切了自动重算",
+             m ? base::dash(m->start_date).c_str() : "?", m ? base::dash(m->end_date).c_str() : "?");
+  }
+  ImGui::SameLine(0.f, kCtlGap);
   if (snap && !snap->error.empty()) {
     ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Error), "算不了: %s", snap->error.c_str());
   } else if (res) {
     const StatScope &sc = res->scope;
-    ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", features::store::pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(), base::dash(sc.end_date).c_str(), sc.days,
-                        sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
+    ImGui::TextDisabled("%s  %s%s..%s  %d 天 × %d 资产%s", features::store::pool_def(sc.pool).name_cn.c_str(), res->oos ? "样本外 " : "", base::dash(sc.start_date).c_str(),
+                        base::dash(sc.end_date).c_str(), sc.days, sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
     if (ImGui::IsItemHovered())
       kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
                res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
@@ -251,7 +262,7 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
   };
   ImGui::BeginDisabled(!can_run);
   if (kit::primary("重算", kit::btn_size()))
-    ask_sel({.row = *sel, .pin = ui.pin, .reload = true});
+    ask_sel({.row = *sel, .pin = ui.pin, .reload = true, .oos = ui.oos});
   ImGui::EndDisabled();
   // 重读特征库 → eval (CPU) → Stat; 留毛口径一级 Row[H][T] + 二级 + 各金额段组均冲击 (期限结构净线). 换因子自动起算只补缺的特征
   if (ImGui::IsItemHovered())

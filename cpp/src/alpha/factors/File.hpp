@@ -113,6 +113,8 @@ inline bool inspectable(const FactorRow &r) { return r.error.empty() && r.lack.e
 inline bool searchable(const FactorRow &r) { return r.error.empty() && r.lack.empty() && !r.tmpl.empty(); }
 // 有效权重行 → 评估对象 (Inspect / 视图键)
 inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, r.ret}; }
+// 有效权重行所在档的 Search 结局 (训练期 = 其评估期)
+const SearchMark &search_mark(const FactorRow &r);
 
 // 因子表的目标 (stat/Roll.hpp, 与 Search 打分同一份 score_of): stat 在持有期 hold 下的滚动窗统计 (中位窗目标 = score).
 // stat 无该持有期 / 无窗 → nullptr

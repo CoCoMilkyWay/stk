@@ -126,6 +126,13 @@ const factor::stat::Roll *roll_of(const EvalStat &st, rule::HoldId hold) {
   return x.ok() ? &x : nullptr;
 }
 
+const SearchMark &search_mark(const FactorRow &r) {
+  assert(inspectable(r));
+  const auto it = std::find_if(r.searched.begin(), r.searched.end(), [&](const SearchMark &m) { return static_cast<int>(m.hold) == r.hold_src; });
+  assert(it != r.searched.end() && it->start_date > 0 && "有效权重行必有所在档的 Search 结局");
+  return *it;
+}
+
 rule::Holds unsearched(const FactorRow &r, rule::Holds hd) {
   rule::Holds out;
   if (!searchable(r))
