@@ -1,7 +1,7 @@
 #pragma once
 
 // 主题色板 (界面的色只此一份; 图表与表格的数据色见 Palette.hpp): Gui.cpp 的 apply_theme 据它设 ImGui / ImPlot 的样式, 小件 (Widget.hpp) 与悬停卡 (Tip.hpp) 同取这里
-//   底 · 三级面板 (深 → 浅 = 外层 → 内层) · 线 · 文字四级 (亮 / 正文 / 次要 / 淡) · 色块上的字 · 选中 · 状态色 (好 / 提醒 / 坏 / 进行中) · 点睛色
+//   底 · 三级面板 (深 → 浅 = 外层 → 内层) · 线 · 文字四级 (亮 / 正文 / 次要 / 淡) · 色块上的字 · 选中 · 状态色 (好 / 提醒 / 坏 / 进行中) · 风控标志色 · 点睛色
 
 #include "imgui.h"
 
@@ -25,6 +25,7 @@ inline constexpr ImVec4 kSel = rgb(0x22304a);                                   
 inline constexpr ImVec4 kHover(1.f, 1.f, 1.f, 0.05f), kPress(1.f, 1.f, 1.f, 0.09f);                              // 悬停 / 按下的薄底
 inline constexpr ImVec4 kGrab = rgb(0x5a8dee);                                                                   // 滑杆 / 勾选 / 框选
 inline constexpr ImVec4 kOk = rgb(0x3fb950), kWarn = rgb(0xe8a33a), kBad = rgb(0xf0605a), kBusy = rgb(0xa77bf3); // 状态色 [好 / 提醒 / 坏 / 进行中]
+inline constexpr ImVec4 kRisk = rgb(0xe0479e);                                                                   // 风控标志 (强): 品红, 与涨跌红绿 / 状态色都不撞
 inline constexpr ImVec4 kAcc = rgb(0x3fc1d9);                                                                    // 点睛色 (节标题 / 段名 / 选中行左缘竖条 / 主按钮)
 
 } // namespace kit::theme

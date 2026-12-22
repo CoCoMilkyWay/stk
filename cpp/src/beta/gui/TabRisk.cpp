@@ -1,4 +1,5 @@
 #include "beta/gui/TabRisk.hpp"
+#include "beta/gui/RiskBadge.hpp"
 
 #include "data/asset/Info.hpp"
 #include "features/gui/PoolTip.hpp"
@@ -233,7 +234,8 @@ void overlap_rows(kit::Card &card, const risk::CondStat &cs) {
 }
 
 // ---- 条件表 ----
-enum CondCol : int { kCName,
+enum CondCol : int { kCMark,
+                     kCName,
                      kCGroup,
                      kCEvents,
                      kCStrength,
@@ -247,8 +249,8 @@ enum CondCol : int { kCName,
 // 分类的显示: 格里只写档, 读数在悬停
 constexpr const char *kStrengthNames[] = {"弱", "中", "强"};
 constexpr const char *kTenorNames[] = {"短", "中", "长"};
-constexpr ImVec4 kTierCols[] = {kit::theme::kDim, kit::theme::kWarn, kit::theme::kBad}; // 弱 → 中 → 强
-constexpr float kWeakAlpha = 0.35f;                                                     // 弱利空的行整行淡出
+constexpr ImVec4 kTierCols[] = {kit::theme::kDim, kit::theme::kWarn, kit::theme::kRisk}; // 弱 → 中 → 强 (同风控标志)
+constexpr float kWeakAlpha = 0.35f;                                                      // 弱利空的行整行淡出
 std::string plan_name(int q) { return base::strf("T+%d%s", risk::plan_day(q), risk::plan_open(q) ? "开" : "收"); }
 // 实际卖出时点 (exit_slot) → T+X开 / 收
 std::string exit_name(int8_t at) { return base::strf("T+%d%s", risk::exit_day(at), risk::exit_close(at) ? "收" : "开"); }
@@ -324,7 +326,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
                                      ImGuiTableFlags_NoSavedSettings | kit::kSheetFlags;
   if (!ImGui::BeginTable("##risk_conds", kCCols, kFlags))
     return;
-  ImGui::TableSetupScrollFreeze(1, 1);
+  ImGui::TableSetupScrollFreeze(2, 1);
   for (int c = 0; c < kCCols; ++c)
     ImGui::TableSetupColumn("##c", c == kCRet || c == kCFill ? ImGuiTableColumnFlags_NoSort | ImGuiTableColumnFlags_WidthFixed : c == kCStrength ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending
                                                                                                                              : c == kCEvents     ? ImGuiTableColumnFlags_PreferSortDescending
@@ -332,6 +334,11 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
                             c == kCRet || c == kCFill ? spark_size().x : 0.0f);
   kit::head_row(kCCols, [&](int c) -> kit::Head {
     switch (c) {
+    case kCMark:
+      return {"标", "风控标志 (Board / NAV 的标的前同此), 把右边几列合成一枚:\n• 色与形 = 强度: 品红实底 = 强 / 琥珀描边 = 中 / 灰描边 = 弱\n"
+                    "• 字 = 该怎么卖: 封 = 次日危险 (多半卖不掉) / 跑 = 最优卖出在 T+1 / 等 = 最优卖出在 T+2 之后 / 观 = 强度弱, 无方案\n"
+                    "• 信号柱 = 周期: 亮 1 / 2 / 3 格 = 短 / 中 / 长\n"
+                    "标的上多件同时在标记期 (条件的标记日数) 只显最强的一件, 其后 +N = 另有的件数; 越近标记期末越淡"};
     case kCName:
       return {"条件", "条件表 beta/risk/Cond.hpp (悬停 = 情形 / 关键词 / 重叠 / 按年事件数); 点行 = 选中\n强度弱的行淡出 (不给卖出方案)"};
     case kCGroup:
@@ -371,6 +378,8 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
         return kit::SheetKey(std::string_view(kConds[c].group));
       const risk::CondStat &x = st.conds[c];
       switch (so.col) {
+      case kCMark: // 键 = 档, 同档按谷底深度 (= 强度列)
+        return kit::SheetKey(static_cast<double>(x.strength) * 10.0 - static_cast<double>(x.drop));
       case kCEvents:
         return kit::SheetKey(static_cast<double>(x.events));
       case kCStrength: // 键 = 谷底的深度 (降序 = 强在前)
@@ -402,7 +411,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     const risk::CondStat &cs = st.conds[c];
     ImGui::TableNextRow();
     ImGui::PushID(static_cast<int>(c));
-    ImGui::TableSetColumnIndex(kCName);
+    ImGui::TableSetColumnIndex(kCMark);
     if (s.cond == static_cast<int>(c))
       kit::sel_row();
     const bool weak = cs.strength == risk::kWeak;
@@ -414,6 +423,12 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     const bool row_hot = ImGui::IsItemHovered();
     const auto hot = [&](int col) { return row_hot && ImGui::TableGetHoveredColumn() == col; };
     ImGui::SetCursorPos(at);
+    const Badge bd = badge_of(cs);
+    risk_badge(bd);
+    if (hot(kCMark))
+      kit::tip("强度 %s (谷底 %s) · 周期 %s · %s %s · 标记 %d 个交易日", kStrengthNames[cs.strength], ret_pct(cs.drop).c_str(), cs.trough < 0 ? base::kNa : kTenorNames[cs.tenor],
+               kActGlyphs[static_cast<size_t>(bd.act)], kActNames[static_cast<size_t>(bd.act)], kConds[c].hold);
+    ImGui::TableSetColumnIndex(kCName);
     ImGui::TextUnformatted(kConds[c].name);
     if (hot(kCName))
       cond_tip(cs, c);
