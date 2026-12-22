@@ -2,6 +2,7 @@
 
 #include "lib/kit/widget/Widget.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -86,6 +87,13 @@ void notice_strip(const std::vector<data::asset::Notice> &all, NoticeSel &sel) {
     if (cats & notice_bit(all[i].cat))
       rows.push_back(i);
   ImGui::BeginChild("##notice_strip", ImVec2(0, 0));
+  if (sel.reveal) { // 图上点中: 该行滚到中间 (行高 = 行 + 行距, 同 clipper 量出的)
+    sel.reveal = false;
+    if (const auto it = std::ranges::find_if(rows, [&](uint32_t i) { return sel.picked(all[i]); }); it != rows.end()) {
+      const float step = lh + ImGui::GetStyle().ItemSpacing.y;
+      ImGui::SetScrollY(std::max(0.f, static_cast<float>(it - rows.begin()) * step - 0.5f * (ImGui::GetWindowHeight() - lh)));
+    }
+  }
   const float day_w = ImGui::CalcTextSize("00-00 ").x, r = lh * 0.2f;
   ImDrawList *dl = ImGui::GetWindowDrawList();
   ImGuiListClipper clip;

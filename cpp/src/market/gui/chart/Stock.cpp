@@ -154,7 +154,8 @@ void merge(PlotBars &s, int g) {
 // ---- 公告标记 (只标开着的类, StockState::notice_sel): 衬底圆 + 类色单字 (同 OrderFlow 图2 事件道的画法, 小一号), 圆心 = 公告前最后一笔 (价 / 时刻) ⇒ 其右下一根即公告的冲击 ----
 //   生效日 = 收盘 (15:00) 及以后发布 → 次一交易日, 其余 → 当日或其后首个交易日 (非交易日顺延); 早于首日 → 不标
 //   圆心 = 生效日首根的上一根收 (无上一根 = 生效日日界上的前收); 晚于末日 (今晚的公告) = 末根收; 生效日的根不在本图 (视野外) → 不标
-//   像素上挨着的并成一簇 (圆心与字 = 簇里最要紧的类那条); 悬停列出该簇各条, 单击 = 点中标亮, 双击 = 开附件 (标记上不起框选 / 双击回家)
+//   只并同圆心的 (同一根: 同日 / 并根里的几日; 字 = 其中最要紧的类), 别的各画各的 (价 / 时刻两维, 极少相压); 相压时要紧的在上, 点中的最上;
+//   悬停列出鼠标下各标记的各条, 单击 = 点中标亮, 双击 = 开附件 (标记上不起框选 / 双击回家)
 constexpr int kCloseMinute = 15 * 60;
 constexpr size_t kMarkTipLines = 12;
 struct NoticeMark {
@@ -175,8 +176,8 @@ std::vector<NoticeMark> notice_marks(const std::vector<data::asset::Notice> *all
   std::ranges::stable_sort(out, {}, &NoticeMark::k);
   return out;
 }
-// 价图里 (BeginPlot … EndPlot 之间) 画; s = 本图的根, r = 衬底圆半径 [px]. 鼠标在某个标记上: 悬停列出该簇各条, 单击 = 点中 (sel, 标亮; 小栏同亮),
-//   双击 = 开附件 (簇里点中的那条, 否则最要紧的那条); 返回鼠标在标记上 (调用方据此不让视野起框选 / 双击回家)
+// 价图里 (BeginPlot … EndPlot 之间) 画; s = 本图的根, r = 衬底圆半径 [px]. 鼠标在标记上: 悬停列出鼠标下各标记的各条, 单击 = 点中 (sel, 标亮; 小栏同亮),
+//   双击 = 开附件 (其中点中的那条, 否则最上面那个标记里最要紧的那条); 返回鼠标在标记上 (调用方据此不让视野起框选 / 双击回家)
 bool plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, float r, NoticeSel &sel) {
   if (marks.empty() || s.bars.empty())
     return false;
@@ -190,46 +191,56 @@ bool plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, flo
       return std::nullopt;
     return i ? ImPlot::PlotToPixels(s.x[i - 1], s.bars[i - 1].close) : ImPlot::PlotToPixels(day_edge(k), s.from(i));
   };
-  std::vector<std::pair<ImVec2, const data::asset::Notice *>> pts; // 圆心 x 升序 (marks 按生效日升序)
+  std::vector<std::pair<ImVec2, const data::asset::Notice *>> pts; // marks 按生效日升序 ⇒ 同圆心的相邻
   for (const NoticeMark &m : marks)
     if (const std::optional<ImVec2> c = anchor(m.k))
       pts.emplace_back(*c, m.n);
-  std::vector<const data::asset::Notice *> hit; // 鼠标所在簇的各条
-  const data::asset::Notice *target = nullptr;  // 该簇单击 / 双击的那条
+  // 一个标记 = 同圆心 (同一根: 同日 / 并根里的几日) 的各条 [i, j); top = 最要紧的, picked = 点中的 (无 = nullptr)
+  struct Group {
+    size_t i, j;
+    ImVec2 at;
+    const data::asset::Notice *top, *picked;
+  };
+  std::vector<Group> gs;
+  for (size_t i = 0, j; i < pts.size(); i = j) {
+    Group g{i, i, pts[i].first, pts[i].second, nullptr};
+    for (j = i; j < pts.size() && pts[j].first.x == g.at.x && pts[j].first.y == g.at.y; ++j) {
+      if (pts[j].second->cat < g.top->cat)
+        g.top = pts[j].second;
+      if (sel.picked(*pts[j].second))
+        g.picked = pts[j].second;
+    }
+    g.j = j;
+    if (g.at.x + r < pos.x || g.at.x - r > pos.x + size.x)
+      continue;
+    g.at.x = std::clamp(g.at.x, pos.x + r, std::max(pos.x + r, pos.x + size.x - r)); // 贴边的 (首日日界 / 末根) 整圆收进图内
+    gs.push_back(g);
+  }
+  // 叠画序: 不要紧的先画, 要紧的压在上面; 点中的最后
+  std::ranges::stable_sort(gs, [](const Group &a, const Group &b) { return std::pair(a.picked != nullptr, b.top->cat) < std::pair(b.picked != nullptr, a.top->cat); });
+  std::vector<const data::asset::Notice *> hit; // 鼠标下各标记的各条
+  const data::asset::Notice *target = nullptr;  // 单击 / 双击的那条
   ImDrawList *dl = ImPlot::GetPlotDrawList();
   ImPlot::PushPlotClipRect();
-  for (size_t i = 0, j; i < pts.size(); i = j) {
-    size_t t = i; // 簇里最要紧的
-    const data::asset::Notice *picked = nullptr;
-    for (j = i; j < pts.size() && pts[j].first.x - pts[i].first.x < 2.f * r; ++j) {
-      if (pts[j].second->cat < pts[t].second->cat)
-        t = j;
-      if (sel.picked(*pts[j].second))
-        picked = pts[j].second;
-    }
-    const auto [c, top] = pts[t];
-    if (c.x + r < pos.x || c.x - r > pos.x + size.x)
-      continue;
-    const ImVec2 at(std::clamp(c.x, pos.x + r, std::max(pos.x + r, pos.x + size.x - r)), c.y); // 贴边的 (首日日界 / 末根) 整圆收进图内
-    const ImU32 col = ImGui::GetColorU32(notice_col(top->cat));
-    const char *glyph = data::asset::notice_def(top->cat).glyph;
+  for (const Group &g : gs) {
+    const ImU32 col = ImGui::GetColorU32(notice_col(g.top->cat));
+    const char *glyph = data::asset::notice_def(g.top->cat).glyph;
     const ImVec2 ts = ImGui::CalcTextSize(glyph);
-    const float fs = std::min(1.f, 1.6f * r / std::max(ts.x, ts.y));      // 字缩进圆内
-    dl->AddCircleFilled(at, r, picked ? col : IM_COL32(24, 24, 28, 235)); // 点中 = 类色实底 + 白边 + 深字
-    dl->AddCircle(at, r, picked ? IM_COL32(255, 255, 255, 230) : col, 0, picked ? 2.f : 1.f);
-    dl->AddText(nullptr, ImGui::GetFontSize() * fs, ImVec2(at.x - 0.5f * ts.x * fs, at.y - 0.5f * ts.y * fs), picked ? ImGui::GetColorU32(kit::theme::kInk) : col, glyph);
-    if (ImPlot::IsPlotHovered() && std::hypot(mouse.x - at.x, mouse.y - at.y) <= r) {
-      hit.clear();
-      for (size_t m = i; m < j; ++m)
+    const float fs = std::min(1.f, 1.6f * r / std::max(ts.x, ts.y));          // 字缩进圆内
+    dl->AddCircleFilled(g.at, r, g.picked ? col : IM_COL32(24, 24, 28, 235)); // 点中 = 类色实底 + 白边 + 深字
+    dl->AddCircle(g.at, r, g.picked ? IM_COL32(255, 255, 255, 230) : col, 0, g.picked ? 2.f : 1.f);
+    dl->AddText(nullptr, ImGui::GetFontSize() * fs, ImVec2(g.at.x - 0.5f * ts.x * fs, g.at.y - 0.5f * ts.y * fs), g.picked ? ImGui::GetColorU32(kit::theme::kInk) : col, glyph);
+    if (ImPlot::IsPlotHovered() && std::hypot(mouse.x - g.at.x, mouse.y - g.at.y) <= r) {
+      for (size_t m = g.i; m < g.j; ++m)
         hit.push_back(pts[m].second);
-      target = picked ? picked : top;
+      target = g.picked ? g.picked : g.top; // 叠画序 ⇒ 末个命中的 = 最上面的 (点中的恒在最上)
     }
   }
   ImPlot::PopPlotClipRect();
   if (!target)
     return false;
   if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-    sel.pick(*target);
+    sel.pick(*target, true); // 小栏同步滚到该行
   if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !target->url.empty()) {
     const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
     assert(open && "ImGui: 无 Platform_OpenInShellFn");
