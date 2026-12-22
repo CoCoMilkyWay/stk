@@ -346,7 +346,7 @@ std::optional<std::vector<FutBar>> Client::hk_min(const std::string &target) {
         d = base::parse_ymd(json_str(pt, "date"));
       assert(d > 0 && "sina: 港股分时首点缺日期");
       const std::string_view price = json_str(pt, "price");
-      if (price.empty())
+      if (day.size() == 1 && price.empty())
         continue;
       FutBar x;
       x.date = d, x.minute = clock_sec(json_str(pt, "m")) / 60;
