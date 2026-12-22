@@ -95,7 +95,10 @@ std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, const feature
   std::vector<Doc> &docs = out->docs;
   std::ranges::sort(docs, [](const Doc &a, const Doc &b) { return std::tie(a.d, a.minute, a.id, a.title) < std::tie(b.d, b.minute, b.id, b.title); });
 
-  // 逐条件: 该条件的公告按 (id, 发布时刻) 排 → 相邻相距 ≤ gap 并成一件 → 事件按 (事件日, id) 排
+  // 逐条件: 该条件的公告按 (id, 发布时刻) 排 → 首篇起 kDedupDays 个交易日内的并成一件 → 事件按 (事件日, id) 排
+  const std::vector<base::Ymd> cal = data::fund::calendar(cat, base::today_ymd());
+  assert(!cal.empty() && "交易日历未入盘");
+  const auto day_of = [&](base::Ymd d) { return static_cast<int64_t>(base::lower(cal, d)); };
   struct Ep {
     Event e;
     std::vector<uint32_t> docs;
@@ -110,7 +113,7 @@ std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, const feature
     std::vector<Ep> eps;
     for (const uint32_t k : hit) {
       const Doc &x = docs[k];
-      if (eps.empty() || eps.back().e.id != x.id || (base::to_days(x.d) - base::to_days(docs[eps.back().docs.back()].d)).count() > kConds[c].gap)
+      if (eps.empty() || eps.back().e.id != x.id || day_of(x.d) - day_of(eps.back().e.d) > kDedupDays)
         eps.push_back({{x.id, static_cast<uint8_t>(c), x.d}, {}});
       eps.back().docs.push_back(k);
     }

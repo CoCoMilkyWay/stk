@@ -30,6 +30,7 @@ constexpr ImVec4 kColRef(0.15f, 0.45f, 0.48f, 0.40f);    // 右上 K 线叠加�
 constexpr ImVec4 kColIcHigh(0.30f, 0.60f, 1.00f, 0.85f); // 右上 K 线叠加的累计 rIC (右轴): 新高色
 constexpr ImVec4 kColIcDd(1.00f, 0.25f, 0.25f, 0.85f);   // 同上: 全段最大回撤处的色 (中间按回撤渐变)
 constexpr ImVec4 kColBuf(1.00f, 0.62f, 0.10f, 1.00f);    // 期限结构的缓冲多头 (偏橙)
+constexpr ImVec4 kColPin(1.00f, 0.85f, 0.20f, 1.00f);    // 手点钉住的调仓时刻 (日内 rIC 柱 / 控件行; 同因子表 tod~ 的黄点); 自动 (日内 rIC 最高) = kColTop
 constexpr double kTermSpan = 200.0;                      // 期限结构 y 半幅上限 (年化 %): 更大的线出界即裁
 
 // 视野 r 内的评估期行 [a, b) ⊂ [lo, hi) (含右侧一行; 视野在域外 → 空)
@@ -88,6 +89,8 @@ void plot_kline(TabInspectState &ui, const app::InspectResult &res, const app::K
 void plot_ic(const app::InspectResult &res, const HoldDer &d, int hi, const ImVec2 &size);
 void plot_alpha(const app::InspectResult &res, const ImVec2 &size);
 int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVec2 &size);
+// 日内 rIC 里 r 往 dir (±1) 方向首个有值的行 (控件行 ◂ ▸ 步进; 无 → −1); tod = [S]
+int tod_step(const float *tod, int S, int r, int dir);
 // ---- 右下: 期限结构 / 调仓缓冲 (inspect/Term.cpp) ----
 void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, int sel_hold, const char *src, const ImVec2 &size);
 void plot_buf(const EvalStat &e, const rule::Fee &fee, rule::AmountId amount, int sel_hold, BufMetric &metric, const ImVec2 &size);

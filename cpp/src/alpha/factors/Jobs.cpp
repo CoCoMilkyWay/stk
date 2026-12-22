@@ -605,32 +605,4 @@ Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, s
   return Rc::Ok;
 }
 
-// ============================================================================
-// 采样
-// ============================================================================
-
-Rc sample_factor(const FactorScope &sc, Lease &F, std::span<const FactorRef> refs, int row, std::vector<std::shared_ptr<const EvalStat>> &out) {
-  TRACE_N("Sample");
-  const FeatureTable &ft = *sc.ft;
-  assert(!refs.empty() && timed(refs.front().frame, ft.seg) && "采样只接择时口径的权重");
-  const rule::Holds hd = sample_holds(ft, row);
-  assert(hd.n > 0 && "T+1 各行皆开仓");
-  std::vector<FactorRef> at(refs.begin(), refs.end());
-  for (FactorRef &x : at)
-    x.at = sample_rows(ft, row);
-  ForestPass<RunProbes> p(sc, hd, Roots(ft, at));
-  Job j;
-  const Rc rc = eval_job(F, sc, p, j);
-  out.assign(at.size(), nullptr);
-  if (aborted(rc))
-    return rc;
-  for (size_t k = 0; k < at.size(); ++k)
-    if (const int e = static_cast<int>(k); p.why(e, rc, j).empty()) {
-      auto st = std::make_shared<EvalStat>();
-      p.fill(e, j, *st);
-      out[k] = std::move(st);
-    }
-  return rc;
-}
-
 } // namespace alpha::factors

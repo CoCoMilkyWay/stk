@@ -273,6 +273,7 @@ void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
 // tod~ 一格: 选定持有期的日内 rIC 柱, 横轴 = 日内轴 kTodMin (同 Inspect: 09:15–15:00 全天, 午休压成一点; 柱右缘 = 点末时刻, 宽封顶轴宽 1 / kTodBars, 日层只末尾一柱),
 //   0 为界红绿, 最好的一点黄 (择时口径 = 调仓时刻所在点, 否则均值最高点); 悬停 ImPlot 放大
 void tod_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
+  static const ImVec4 kBest(1.f, 0.85f, 0.2f, 1.f);
   const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
   if (!t || !t->has()) {
     ImGui::TextDisabled("%s", base::kNa);
@@ -289,13 +290,13 @@ void tod_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsU
     const kit::TodSpan sp = kit::kTodMin.span(g, i * w, std::min(S, (i + 1) * w) - 1);
     x1[i] = sp.b, x0[i] = sp.b - std::min(sp.b - sp.a, cap);
   }
-  if (!kit::sparkspans(x0, x1, t->y, t->n, lo, hi, size, kit::kUp, kit::kDn, best, kTodBest))
+  if (!kit::sparkspans(x0, x1, t->y, t->n, lo, hi, size, kit::kUp, kit::kDn, best, kBest))
     return;
   const std::vector<std::string> clk = row_clocks(ctx.ft->lv);
   ImGui::BeginTooltip();
   ImGui::Text("日内 rIC · %s", hold_name(hold).c_str());
   if (best >= 0)
-    ImGui::TextColored(kTodBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", clk[static_cast<size_t>(row >= 0 ? row : std::min(S, (best + 1) * w) - 1)].c_str(),
+    ImGui::TextColored(kBest, "%s %s  rIC %+.4f", row >= 0 ? "调仓" : "最好", clk[static_cast<size_t>(row >= 0 ? row : std::min(S, (best + 1) * w) - 1)].c_str(),
                        static_cast<double>(t->y[best]));
   if (ImPlot::BeginPlot("##tod", kit::spark_tip_size(), ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
@@ -306,8 +307,8 @@ void tod_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsU
         continue;
       const double bw = x1[i] - x0[i], xc = x1[i] - 0.5 * bw, v = t->y[i];
       ImGui::PushID(i);
-      ImPlot::SetNextFillStyle(i == best ? kTodBest : v > 0.0 ? kit::kUp
-                                                              : kit::kDn);
+      ImPlot::SetNextFillStyle(i == best ? kBest : v > 0.0 ? kit::kUp
+                                                           : kit::kDn);
       ImPlot::PlotBars("##b", &xc, &v, 1, bw);
       ImGui::PopID();
     }

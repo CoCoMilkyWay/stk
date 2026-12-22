@@ -126,12 +126,21 @@ void plot_alpha(const app::InspectResult &res, const ImVec2 &size) {
 
 // 交易时段 (lib/rule/AClock.hpp) 的底色 [段]; 0 = 不涂 (连续竞价)
 constexpr ImU32 kPhaseBg[rule::aclock::kPhaseCount] = {IM_COL32(255, 170, 60, 36), IM_COL32(255, 170, 60, 16), 0, IM_COL32(0, 0, 0, 90), 0, IM_COL32(255, 170, 60, 36)};
-// 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画); 择时口径的调仓时刻那一柱高亮.
+// 右下左半: 日内 rIC — 当前 Hold 全部开仓行的逐行 rIC 按行号沿全部交易日取均值 (HoldDer::tod_ic, 只计 ok 行; 无样本的行不画);
+//   择时口径的调仓时刻那一柱高亮: 手点钉住的 kColPin (黄) ⇄ 自动 (日内 rIC 最高) kColTop; 钉住时日内 rIC 最高的那柱另描 kColTop 边 (解钉回到哪).
+//   悬停: 光标竖线吸附到最近一行的行末 (调仓时点), 该柱提亮 = 单击会钉到的行.
 //   横轴 = 日内轴 kTodMin (09:15–15:00, 午休压成一点): 底色分段画出交易时段 (kPhaseBg), 段界竖线, 放得下的段名标在上沿;
 //   一行一柱, 右缘 = 行末时刻 (调仓时点), 宽 = 该行覆盖的分钟 (L_1min 1 分钟; 至少 1 px), 封顶横轴视野的 1 / kTodBars (粗层 / 日层只占行末一截).
 //   TS 口径另叠 G20 / G1 各行的平均占用率 (Y2 %, 刻度在左沿; 均匀 = 5%; 点在柱中, 午休断开): 时序分位的端组随日内时刻挤满 / 挤空; 行少时画节点圆点 (日层 = 收盘建仓一点).
 //   无图例 (上沿留给段名), 悬停报所在时段 + 最近一行的读数.
-//   pick (择时口径): 单击 (不拖) 柱中最近且有值的行 → 返回该行 (调用方钉 / 解钉); pin = 当前 Hold 钉住的行 (−1 = 无), 画白框. 返回 −1 = 本帧没点
+//   pick (择时口径): 单击 (不拖) 柱中最近且有值的行 → 返回该行 (调用方钉 / 解钉); pin = 当前 Hold 钉住的行 (−1 = 无). 返回 −1 = 本帧没点
+int tod_step(const float *tod, int S, int r, int dir) {
+  for (r += dir; r >= 0 && r < S; r += dir)
+    if (!std::isnan(tod[r]))
+      return r;
+  return -1;
+}
+
 int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVec2 &size) {
   const int S = static_cast<int>(d.tod_ic.size());
   assert(S >= 1 && pin < S);
@@ -187,6 +196,18 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
   std::vector<double> bw(static_cast<size_t>(S)), xm(static_cast<size_t>(S)); // 各行柱宽 / 柱中 (轴上)
   for (size_t s = 0; s < static_cast<size_t>(S); ++s)
     bw[s] = std::min(rs[s].b - rs[s].a, cap), xm[s] = rs[s].b - 0.5 * bw[s];
+  size_t hot = static_cast<size_t>(S); // 柱中离光标最近的行 (光标吸附到它); S = 不在图上
+  if (ImPlot::IsPlotHovered()) {
+    const double mx = ImPlot::GetPlotMousePos().x;
+    hot = 0;
+    for (size_t s = 1; s < static_cast<size_t>(S); ++s)
+      if (std::abs(xm[s] - mx) < std::abs(xm[hot] - mx))
+        hot = s;
+  }
+  int peak = -1; // 日内 rIC 最高的行
+  for (size_t s = 0; s < static_cast<size_t>(S); ++s)
+    if (!std::isnan(d.tod_ic[s]) && (peak < 0 || d.tod_ic[s] > d.tod_ic[static_cast<size_t>(peak)]))
+      peak = static_cast<int>(s);
   const ImVec4 bar_col(layers::kColLS.x, layers::kColLS.y, layers::kColLS.z, 0.6f);
   ImPlot::SetNextFillStyle(bar_col);
   if (ImPlot::BeginItem("rIC", ImPlotItemFlags_None, ImPlotCol_Fill)) {
@@ -200,17 +221,26 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
       fit_y(lo, hi);
     }
     ImDrawList *dl = ImPlot::GetPlotDrawList();
-    const ImU32 c = ImGui::GetColorU32(bar_col), c_row = ImGui::GetColorU32(layers::kColTop);
+    const ImU32 c = ImGui::GetColorU32(bar_col), c_row = ImGui::GetColorU32(layers::kColTop), c_pin = ImGui::GetColorU32(kColPin), c_hot = IM_COL32(255, 255, 255, 230);
     for (size_t s = 0; s < static_cast<size_t>(S); ++s) {
       if (std::isnan(d.tod_ic[s]))
         continue;
+      const int r = static_cast<int>(s);
       const ImVec2 p0 = ImPlot::PlotToPixels(rs[s].b - bw[s], d.tod_ic[s]), p1 = ImPlot::PlotToPixels(rs[s].b, 0.0);
       const ImVec2 a(std::min(p0.x, p1.x - 1.f), std::min(p0.y, p1.y)), b(p1.x, std::max(p0.y, p1.y));
-      dl->AddRectFilled(a, b, static_cast<int>(s) == d.tod_row ? c_row : c);
-      if (static_cast<int>(s) == pin)
-        dl->AddRect(ImVec2(a.x - 1.f, a.y - 1.f), ImVec2(b.x + 1.f, b.y + 1.f), IM_COL32(255, 255, 255, 220), 0.f, 0, 1.5f);
+      dl->AddRectFilled(a, b, r == pin ? c_pin : pin < 0 && r == d.tod_row ? c_row
+                                             : s == hot                    ? c_hot
+                                                                           : c);
+      if (pin >= 0 && r == peak && r != pin)
+        dl->AddRect(ImVec2(a.x - 1.f, a.y - 1.f), ImVec2(b.x + 1.f, b.y + 1.f), c_row, 0.f, 0, 1.5f);
     }
     ImPlot::EndItem();
+  }
+  if (hot < static_cast<size_t>(S)) { // 光标: 吸附到最近一行的行末 (调仓时点)
+    const float x = ImPlot::PlotToPixels(rs[hot].b, 0.0).x;
+    ImPlot::PushPlotClipRect();
+    ImPlot::GetPlotDrawList()->AddLine(ImVec2(x, pp.y), ImVec2(x, pp.y + ps.y), IM_COL32(255, 255, 255, 150), 1.f);
+    ImPlot::PopPlotClipRect();
   }
   if (has_occ) {              // 占用线: 点在柱中; 行间隔着休市 (行首晚于上一行末) 插 NaN 断开
     constexpr int kDots = 17; // 行数不多于它 (≥ 15min 层, 日层只一点) 另画节点圆点
@@ -240,12 +270,9 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
     line("G1 占用", layers::kColBottom, lb);
     ImPlot::SetAxes(ImAxis_X1, ImAxis_Y1);
   }
-  if (ImPlot::IsPlotHovered()) {
+  if (hot < static_cast<size_t>(S)) {
     const double mx = ImPlot::GetPlotMousePos().x;
-    size_t r = 0; // 柱中离鼠标最近的行
-    for (size_t s = 1; s < static_cast<size_t>(S); ++s)
-      if (std::abs(xm[s] - mx) < std::abs(xm[r] - mx))
-        r = s;
+    const size_t r = hot;
     char tm[16], t0[16], t1[16];
     kit::kTodMin.text(mx, tm, sizeof(tm));
     kit::kTodMin.name(g.begin_clock(static_cast<int>(r)), t0, sizeof(t0));
@@ -257,8 +284,12 @@ int plot_tod(const HoldDer &d, const ResDer &occ, bool pick, int pin, const ImVe
       ImGui::Text("行 %s–%s  rIC 无样本", t0, t1);
     else
       ImGui::Text("行 %s–%s  rIC %+.4f", t0, t1, d.tod_ic[r]);
-    if (static_cast<int>(r) == d.tod_row)
-      ImGui::TextColored(layers::kColTop, "调仓时刻 (择时: 其余各图只在此刻调仓)");
+    if (static_cast<int>(r) == pin)
+      ImGui::TextColored(kColPin, "调仓时刻 (手点; 其余各图只在此刻调仓)");
+    else if (pin < 0 && static_cast<int>(r) == d.tod_row)
+      ImGui::TextColored(layers::kColTop, "调仓时刻 (自动 = 日内 rIC 最高; 其余各图只在此刻调仓)");
+    else if (pin >= 0 && static_cast<int>(r) == peak)
+      ImGui::TextColored(layers::kColTop, "日内 rIC 最高 (解钉回到这一行)");
     if (pick && !std::isnan(d.tod_ic[r]))
       ImGui::TextDisabled(static_cast<int>(r) == pin ? "单击 = 解钉, 回日内 rIC 最高的一行 (自动重算)" : "单击 = 钉为调仓时刻 (自动重算)");
     if (has_occ) {

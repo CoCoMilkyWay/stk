@@ -53,7 +53,7 @@ bool RiskService::run(RiskRequest &req) {
   begin(base::Phase::Running, 1);
   auto [it, fresh] = benches_.try_emplace(req.filter.pool);
   if (fresh)
-    it->second = risk::bench(*t, pk.get(), req.filter.pool);
+    it->second = risk::bench(*win_, pk.get(), req.filter.pool);
   auto out = std::make_shared<RiskResult>();
   out->gen = req.gen, out->filter = req.filter, out->win = win_;
   out->study = risk::study(*win_, it->second, pk.get(), req.filter);

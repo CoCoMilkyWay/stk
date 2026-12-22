@@ -22,7 +22,6 @@
 #include "alpha/app/KlineService.hpp"
 #include "alpha/app/LevelsService.hpp"
 #include "alpha/app/OperatorsService.hpp"
-#include "alpha/app/SampleService.hpp"
 #include "alpha/gui/TabCost.hpp"
 #include "alpha/gui/TabFactors.hpp"
 #include "alpha/gui/TabInspect.hpp"
@@ -105,9 +104,7 @@ struct TaskAlphaState {
   base::Phase prev_factors_phase = base::Phase::Idle; // update 每帧: 进 Done → AlphaHub::files_gen +1
   alpha::gui::FactorView factors_view;                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
   alpha::gui::TabFactorsState factors_state;
-  std::string factors_scanned_dir;                    // 上次扫描的目录 (池切换 → 自动重扫)
-  std::unique_ptr<app::SampleService> sample_service; // 因子表 采样: 手动 的现算 (与 inspect_service 同生灭; 缓存随它)
-  std::optional<app::SampleSpec> sample_sent;         // 上次发出的采样 (内容变才发; 回日内最优 = 清空, 在跑的取消)
+  std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
 
   std::unique_ptr<app::InspectService> inspect_service; // 首次进 Factors / Inspect 页建 (构造即起 worker); 缓存 (标签 + 特征平面) 随它活到任务 destroy
   std::unique_ptr<app::KlineService> kline_service;     // Inspect 右上选中资产的分钟 K 线流 (与 inspect_service 同生灭)
@@ -138,8 +135,6 @@ void reset_level_services(TaskAlphaState &s) {
   s.kline_service.reset();
   s.inspect_service.reset();
   s.inspect_state = alpha::gui::TabInspectState{};
-  s.sample_service.reset();
-  s.sample_sent.reset();
 }
 
 // Factors 子页的作用域 (每帧从 config 取; 池 / 层 / 年数取本页已生效的)
@@ -412,8 +407,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
                    "• 有计算在跑时, 先取消, 停下后切过去");
       }
       {
-        const bool busy = (state->factors_service && state->factors_service->busy()) || (state->inspect_service && state->inspect_service->busy()) ||
-                          (state->sample_service && state->sample_service->busy());
+        const bool busy = (state->factors_service && state->factors_service->busy()) || (state->inspect_service && state->inspect_service->busy());
         const factors::FactorLevelId want_lv = state->want_lv;
         const std::string want_pool = features::store::pool_def(state->want_pool).name;
         const int want_years = state->want_years;
@@ -430,8 +424,6 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
             state->factors_service->request_cancel();
           if (state->inspect_service)
             state->inspect_service->request_cancel();
-          if (state->sample_service)
-            state->sample_service->request_cancel();
           ImGui::SameLine();
           ImGui::TextColored(kit::theme::kWarn, "(取消中, 停下后切到 %s / %s / %d 年)", want_pool.c_str(), factors::factor_level(want_lv).name,
                              want_years);
@@ -457,27 +449,15 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       if (!state->inspect_service) {
         state->inspect_service = std::make_unique<app::InspectService>();
         state->kline_service = std::make_unique<app::KlineService>();
-        state->sample_service = std::make_unique<app::SampleService>();
       }
       auto &is = *state->inspect_service;
-      auto &ss = *state->sample_service;
       alpha::gui::FactorView &view = state->factors_view;
-      alpha::gui::sync_factors(fs, ss, view, state->factors_state, ctx);
+      alpha::gui::sync_factors(fs, view, state->factors_state, ctx);
       std::optional<app::InspectAsk> ask; // Inspect 起算 (手动 Recompute, 否则自动)
       if (idx == kTabInspect)
         ask = alpha::gui::render_tab_inspect(is, *state->kline_service, view, state->inspect_state, ctx);
-      else if (std::optional<app::FactorsSpec> spec = alpha::gui::render_tab_factors(fs, ss, view, state->factors_state, state->engine->backend, state->engine->portfolio, ctx))
+      else if (std::optional<app::FactorsSpec> spec = alpha::gui::render_tab_factors(fs, view, state->factors_state, state->engine->backend, state->engine->portfolio, ctx))
         send(std::move(*spec));
-      // 采样手动: 要算的 (行 × 表里的择时权重) 变了才发 (两页都看); 回日内最优 → 取消在跑的
-      if (std::optional<app::SampleSpec> sp = alpha::gui::sample_spec(view, ctx); sp != state->sample_sent) {
-        if (app::SampleRequest req; !sp) {
-          ss.request_cancel();
-          state->sample_sent.reset();
-        } else if (app::make_sample_req(data, ft, state->pool, state->years, state->engine->gpu(), *sp, req)) { // 作用域建不成 (资产轴 / 标签库) → 下帧再试
-          ss.request(std::move(req));
-          state->sample_sent = std::move(sp);
-        }
-      }
       if (state->factors_state.filters_dirty) {
         state->factors_state.filters_dirty = false;
         save_ui(*state);
@@ -508,8 +488,6 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     state->kline_service.reset();                   // 析构 stop() join worker
     state->inspect_service.reset();                 // 析构 stop() join worker
     state->inspect_state = alpha::gui::TabInspectState{};
-    state->sample_service.reset(); // 析构 stop() join worker
-    state->sample_sent.reset();
     state->counted_key.clear();
     state->levels_service.reset(); // 析构 stop() join worker
     state->levels_sent = {};

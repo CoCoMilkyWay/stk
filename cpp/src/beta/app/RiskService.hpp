@@ -53,9 +53,9 @@ private:
   bool run(RiskRequest &req);
   bool reply(const RiskRequest &req, std::string lack); // 盖上请求的身份 + 原因 → post
 
-  std::shared_ptr<const risk::Events> events_;              // 上次扫的事件 (源指纹不变即沿用)
-  std::shared_ptr<const risk::Windows> win_;                // 上次读的事件窗 (事件 / 原料带换了重读)
-  std::map<features::PoolId, std::vector<double>> benches_; // [池] 基准指数 (随 win_ 换代清空)
+  std::shared_ptr<const risk::Events> events_;      // 上次扫的事件 (源指纹不变即沿用)
+  std::shared_ptr<const risk::Windows> win_;        // 上次读的事件窗 (事件 / 原料带换了重读)
+  std::map<features::PoolId, risk::Bench> benches_; // [池] 基准 (随 win_ 换代清空)
 };
 
 } // namespace beta::app

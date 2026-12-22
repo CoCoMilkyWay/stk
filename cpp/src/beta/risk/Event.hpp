@@ -1,6 +1,7 @@
 // Event — 巨潮 announcement 各月分片 (data/fund/Spec.hpp, 只读) → 命中条件表 (beta/risk/Cond.hpp) 的公告 Doc → 按 (资产, 条件) 去重并成的事件 Event
 //   挂股: secCode 里首个 A 股 6 位码 → 轴码 → 全局 A 轴 id (轴上没有的不收); 投资者关系栏不收
-//   去重: 同资产同条件按发布时刻排, 与上一篇相距 ≤ 条件的 gap 日历日即并进同一事件; 事件日 = 首篇的发布日
+//   去重: 同资产同条件按发布时刻排, 只记首次触发: 落在首篇起 kDedupDays 个交易日内 (交易日历 all_trading_days; 非交易日按其后首个交易日) 的并进该事件,
+//     之后的再起一件; 事件日 = 首篇的发布日
 //   源指纹 = 各分片 (月 / 字节数 / mtime): 同则沿用 (服务按它判要不要重扫)
 #pragma once
 
@@ -20,6 +21,7 @@ class Catalog;
 namespace beta::risk {
 
 inline constexpr const char *kAdjunctHost = "http://static.cninfo.com.cn/"; // 附件地址 = 它 + Doc::url
+inline constexpr int kDedupDays = 20;                                       // 同资产同条件: 首篇起这么多个交易日内只记首次
 
 struct Doc {
   uint32_t id = 0; // 全局 A 轴 id
