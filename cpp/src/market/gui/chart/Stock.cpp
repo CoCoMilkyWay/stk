@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -43,7 +44,7 @@ struct MaDef {
   ImVec4 col;
 };
 constexpr MaDef kMaDefs[] = {{5, "MA5", ImVec4(0.843f, 0.729f, 0.490f, 1.f)}, {10, "MA10", ImVec4(0.306f, 0.788f, 0.690f, 1.f)}, {20, "MA20", ImVec4(0.773f, 0.525f, 0.753f, 1.f)}};
-constexpr ChartSpan kKSpans[] = {{"周", 5}, {"月", 22}, {"年", 250}, {"10年", 2500}}; // K 线档 [交易日]
+constexpr double kTradePerCal = 244.0 / 365.0; // 每自然日约合的交易日 (K 线历史不足一档时, 家窗口左端按它外推留空)
 constexpr const char *kHours[] = {"09:30", "10:30", "11:30/13:00", "14:00", "15:00"};
 constexpr float kMinPx = 3.f;  // 蜡烛每根最窄 [px] (窄了并根)
 constexpr double kMinSpan = 5; // 视野至少几槽 (框选 / 滚轮)
@@ -268,8 +269,8 @@ bool plot_notice_marks(std::span<const NoticeMark> marks, const PlotBars &s, flo
 
 // 价 (蜡烛 + 前收 / 现价线, K 线另叠均线; 右轴涨跌幅) 叠 额, x 联动; s = 视野 v 的根 (已并好); 交互 = XView (调用方在取根之前落定);
 //   y 恒随视野内的根贴合 (日内以前收居中: 上下取两侧较大者对称).
-// 档位按钮叠在价图左上角 (在图之后提交, 抢得到悬停). 画完光标停在按钮处, 调用方显式定位下一块
-void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &size, std::span<const ChartSpan> spans, int &cur, std::span<const NoticeMark> marks, NoticeSel &sel) {
+// 档位条 bar 叠在价图左上角 (在图之后提交, 抢得到悬停). 画完光标停在档位条处, 调用方显式定位下一块
+void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &size, const std::function<void()> &bar, std::span<const NoticeMark> marks, NoticeSel &sel) {
   const int n = static_cast<int>(s.bars.size());
   const int w0 = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), v.x.lo) - s.x.begin());
   const int w1 = static_cast<int>(std::upper_bound(s.x.begin(), s.x.end(), v.x.hi) - s.x.begin());
@@ -461,7 +462,7 @@ void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &
   v.cross = v.x.hover;
   if (corner.x >= 0) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x + 4, corner.y + 4));
-    kit::btn_bar(spans, cur);
+    bar();
   }
 }
 
@@ -925,18 +926,33 @@ void plot_intraday(const char *name, const PlotBars &intra, uint32_t id, ChartSt
   st.iv.x.settle({lo, hi, lo, hi, kMinSpan}); // 上帧记下的视野交互先落定: 本帧的根 / 图即按新视野
   PlotBars s = intra;
   merge(s, lod(st.iv.x.hi - st.iv.x.lo, size.x, false));
-  plot_chart(name, s, st.iv, size, kIntraSpans, st.intraday, notice_marks(notices, s, sel.cats), sel);
+  plot_chart(name, s, st.iv, size, [&] { kit::btn_bar(kIntraSpans, st.intraday); }, notice_marks(notices, s, sel.cats), sel);
 }
-// K 线档窗口右端 = 最新一日; 不足一档的历史靠右, 左侧留空; 滚轮一格 = 左端走到相邻刻度
+// K 线: 家窗口 = 家档 (ChartState::kline) 的区间 (span_d0 ~ 末日, 与 Lines 主图同一档位条); 历史不足一档 → 左端按交易日外推, 历史靠右、左侧留空;
+//   档位条 = 当前视野按档分解的长度 (随缩放 / 平移变), 点 = 换家档并回家; 滚轮一格 = 左端走到相邻刻度
 void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
   StockData &v = c.val;
   const size_t nd = v.days.size();
-  const double hi = day_edge(nd), lo = hi - kKSpans[st.kline].days * kSlots;
+  const double hi = day_edge(nd);
+  const auto home = [&](SpanId k) { // 家窗口左端
+    if (nd == 0)
+      return hi;
+    const size_t d0 = static_cast<size_t>(span_d0(v.dates, k));
+    const SpanDef &d = kSpanDefs[k];
+    const double cal = d.days + d.months * 365.0 / 12.0;
+    return d0 > 0 ? day_edge(d0) : std::min(day_edge(0), hi - std::ceil(cal * kTradePerCal) * kSlots);
+  };
+  const double lo = home(static_cast<SpanId>(st.kline));
   st.kv.x.reset({id, st.kline, nd}, lo, hi);
   const kit::DayAxis ax{v.dates, static_cast<double>(kSlots), kEdge};
   st.kv.x.settle({lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan, 0, 0, &ax});
   v.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
-  plot_chart(name, v.k.val, st.kv, size, kKSpans, st.kline, notice_marks(notices, v.k.val, sel.cats), sel);
+  const auto day_of = [&](double x) { return static_cast<int>(std::clamp(std::lround((x - kEdge) / kSlots), 0L, static_cast<long>(nd))); }; // 视野端 → 日界下标
+  plot_chart(name, v.k.val, st.kv, size, [&] {
+    if (const std::optional<SpanId> k = span_bar(v.dates, day_of(st.kv.x.lo), day_of(st.kv.x.hi))) {
+      st.kline = *k;
+      st.kv.x.lo = home(*k), st.kv.x.hi = hi;
+    } }, notice_marks(notices, v.k.val, sel.cats), sel);
 }
 
 // 个股行情的图区: 上 日内 (右挂五档, 定宽 = 样板一行; 其下余高 = 公告小栏; 上下 6 : 4) / 下 K 线; 图占其余, 是主体.

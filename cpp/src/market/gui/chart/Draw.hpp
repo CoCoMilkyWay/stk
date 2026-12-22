@@ -29,6 +29,27 @@ inline constexpr ImVec4 kRule(0.55f, 0.55f, 0.55f, 0.45f);
 inline constexpr ImVec4 kCross(0.85f, 0.85f, 0.85f, 1.f), kCrossLine(0.85f, 0.85f, 0.85f, 0.5f);
 inline constexpr float kTagScale = 0.8f;
 
+// 区间档位 (Lines 主图 / 个股 K 线左上角同一条): 档的区间 = 日轴末日往前推一档 (days 日 + months 月, 月末不足取当月末日) 之后的交易日 ~ 末日
+enum SpanId : int { kSpanAll = -1, // 全段
+                    kSpanWeek,
+                    kSpanMonth,
+                    kSpanYear,
+                    kSpanDecade,
+                    kSpanIds };
+// 档 = 一个日历单位: 名 / 长度 (日 + 月) / 钮上份数的写法 (区间按各档分解的份数, 见 span_bar)
+struct SpanDef {
+  const char *name;
+  int days, months;
+  int step;         // 钮上的数 = 份数 × step (10 年档写成年数: 2 份 = 20年)
+  const char *unit; // 钮上写 "<份数 × step><unit>"; 份数 0 照写 0, 淡
+};
+inline constexpr SpanDef kSpanDefs[kSpanIds] = {{"1周", 7, 0, 1, "周"}, {"1月", 0, 1, 1, "月"}, {"1年", 0, 12, 1, "年"}, {"10年", 0, 120, 10, "年"}};
+// 档 s 的区间起点 (日轴下标; dates 非空): 推到的那日之后的首个交易日 (起点前收 = 那日及之前的末个交易日); 日轴不够长 → 0, 至多末日
+int span_d0(const std::vector<base::Ymd> &dates, SpanId s);
+// 档位条 (10 年 / 年 / 月 / 周, 大 → 小) + 余日: 各钮写当前区间 [d0, d1) 按档分解的长度 (10 年档写年数), 余日写在条后; 0 照写 (淡);
+//   区间正是某档的一份 → 该钮按下; 点 → 返回该档 (调用方把视野换成 [span_d0, 日数)), 否则无
+std::optional<SpanId> span_bar(const std::vector<base::Ymd> &dates, int d0, int d1);
+
 // 墙钟轴标的时段 = 交易时段表 (market::quote::kSessions, 一组交易时间相同的品种一行, 时刻按其本地钟); 时段集 [SessionId]
 using SessionSet = std::array<bool, kSessionCount>;
 

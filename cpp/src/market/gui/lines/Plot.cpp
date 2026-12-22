@@ -106,66 +106,6 @@ ImVec2 lg_origin() {
   const ImVec2 p = ImPlot::GetPlotPos();
   return ImVec2(p.x + kBarPad, p.y + 2.f * kBarPad + ImGui::GetTextLineHeight());
 }
-// d 往前推 m 个月 (落到不存在的日 → 该月末日)
-base::Ymd months_before(base::Ymd d, int m) {
-  namespace ch = std::chrono;
-  ch::year_month_day y{base::to_days(d)};
-  y -= ch::months{m};
-  if (!y.ok())
-    y = y.year() / y.month() / ch::last;
-  return base::from_days(ch::sys_days{y});
-}
-// 档 s (kSpanDefs) 的区间起点 (dates 非空): 推到的那日之后的首个交易日 (起点前收 = 那日及之前的末个交易日); 日轴不够长 → 0, 至多末日
-int span_d0(const std::vector<base::Ymd> &dates, const SpanDef &s) {
-  const base::Ymd from = months_before(base::add_days(dates.back(), -s.days), s.months);
-  return static_cast<int>(std::min(base::upper(dates, from), dates.size() - 1));
-}
-// 区间 [d0, d1) 的日历长度 = 整月 months + 余日 days (起点前收 → 末日; span_d0 的逆): 起点前收可落在 [前一交易日, 首日前一天] 任一天
-//   (首日无前一交易日 → 往前至多一周), 取最整的一天 (余日 0 → 余日整周 → 余日最少)
-struct SpanLen {
-  int months = 0, days = 0;
-};
-SpanLen span_len(const std::vector<base::Ymd> &dates, int d0, int d1) {
-  assert(0 <= d0 && d0 < d1 && d1 <= static_cast<int>(dates.size()));
-  const base::Ymd end = dates[static_cast<size_t>(d1 - 1)], last = base::add_days(dates[static_cast<size_t>(d0)], -1);
-  const base::Ymd first = d0 > 0 ? dates[static_cast<size_t>(d0 - 1)] : base::add_days(last, -6);
-  const auto rank = [](const SpanLen &l) { return std::tuple(l.days != 0, l.days % 7 != 0, l.days); };
-  std::optional<SpanLen> best;
-  for (base::Ymd x = first; x <= last; x = base::add_days(x, 1)) {
-    int m = std::max(0, base::months_full(x, end) + 1);
-    while (m > 0 && months_before(end, m) < x)
-      --m;
-    const SpanLen l{m, static_cast<int>((base::to_days(months_before(end, m)) - base::to_days(x)).count())};
-    if (!best || rank(l) < rank(*best))
-      best = l;
-  }
-  return *best;
-}
-// 档位条 (10 年 / 年 / 月 / 周, 大 → 小) + 余日: 各钮写当前区间按档分解的长度 (10 年档写年数), 余日写在条后; 0 照写 (淡); 区间正是某档的一份 → 该钮按下; 点 = 视野换成该档的一份
-void span_bar(LinesRange &rg, const std::vector<base::Ymd> &dates) {
-  const int D = static_cast<int>(dates.size());
-  const SpanLen len = D > 0 && rg.bar.d0 < rg.bar.d1 ? span_len(dates, rg.bar.d0, rg.bar.d1) : SpanLen{};
-  const int n[kSpanIds] = {len.days / 7, len.months % 12, len.months % 120 / 12, len.months / 120}; // [SpanId] 份数
-  ImGui::BeginDisabled(D == 0);
-  for (int i = kSpanIds - 1; i >= 0; --i) {
-    const SpanDef &s = kSpanDefs[i];
-    if (i != kSpanIds - 1)
-      ImGui::SameLine(0, 2);
-    const int d0 = D > 0 ? span_d0(dates, s) : 0;
-    const std::string label = base::strf("%d%s###span%d", n[i] * s.step, s.unit, i);
-    if (kit::toggle_btn(label.c_str(), D > 0 && rg.bar.d0 == d0 && rg.bar.d1 == D, n[i] == 0))
-      rg.uncover(d0, D, lines_edge);
-    if (D > 0 && ImGui::IsItemHovered())
-      kit::tip("点 = %s: %s ~ %s", s.name, base::dash(dates[d0]).c_str(), base::dash(dates.back()).c_str());
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine(0, 4);
-  if (len.days % 7)
-    ImGui::Text("%d日", len.days % 7);
-  else
-    ImGui::TextDisabled("0日");
-}
-
 // n 点线 (pt(i) = 第 i 点, x 升序) 视野内末点; 无 (或不可算) → false
 template <class Pt>
 bool end_point(const ImPlotRect &lim, size_t n, const Pt &pt, ImPlotPoint &p) {
@@ -843,7 +783,7 @@ LinesRange default_lines_range(int page, const std::vector<base::Ymd> &dates) {
   const int D = static_cast<int>(dates.size());
   const SpanId s = kPageDefs[page].span;
   LinesRange o;
-  o.uncover(D > 0 && s != kSpanAll ? span_d0(dates, kSpanDefs[s]) : 0, D, lines_edge);
+  o.uncover(D > 0 && s != kSpanAll ? span_d0(dates, s) : 0, D, lines_edge);
   return o;
 }
 
@@ -949,7 +889,8 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
     ImPlot::EndPlot();
     const ImVec2 next = ImGui::GetCursorScreenPos(); // 档位条叠在图上 (图之后提交, 抢得到悬停), 画完光标回图下
     ImGui::SetCursorScreenPos(ImVec2(corner.x + kBarPad, corner.y + kBarPad));
-    span_bar(range, dates);
+    if (const std::optional<SpanId> s = span_bar(dates, range.bar.d0, range.bar.d1))
+      range.uncover(span_d0(dates, *s), static_cast<int>(dates.size()), lines_edge);
     ImGui::SetCursorScreenPos(next);
   }
   ImPlot::PopStyleVar(2);

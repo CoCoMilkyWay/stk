@@ -44,21 +44,6 @@ inline constexpr float kRangeH = 14.0f; // 区间条高 (NAV / VAL / CTA 同; �
 enum PageTool : int { kToolNone,
                       kToolIntraday,
                       kToolBandYears };
-// 区间档位 (主图左上角; lines/Plot.cpp): 区间 = 日并集轴末日往前推一档 (days 日 + months 月, 月末不足取当月末日) 之后的交易日 ~ 末日 (区间条同一份)
-enum SpanId : int { kSpanAll = -1, // 全段
-                    kSpanWeek,
-                    kSpanMonth,
-                    kSpanYear,
-                    kSpanDecade,
-                    kSpanIds };
-// 档 = 一个日历单位: 名 / 长度 (日 + 月) / 钮上份数的写法 (区间按各档分解的份数, 见 span_bar)
-struct SpanDef {
-  const char *name;
-  int days, months;
-  int step;         // 钮上的数 = 份数 × step (10 年档写成年数: 2 份 = 20年)
-  const char *unit; // 钮上写 "<份数 × step><unit>"; 份数 0 照写 0, 淡
-};
-inline constexpr SpanDef kSpanDefs[kSpanIds] = {{"1周", 7, 0, 1, "周"}, {"1月", 0, 1, 1, "月"}, {"1年", 0, 12, 1, "年"}, {"10年", 0, 120, 10, "年"}};
 // 估值口集 (页表 PageDef::vals; VAL / MARGIN 主图 band + 右表分位段): 口段 [lo, hi) (PoolVal) / 首次默认开 Band 的口;
 // 两融口集 (margin()): 主图例 余额 列替 倍数 列, 无等值线; 主图 band 在占比空间 (左轴, 与右轴价格分轴), 两口单选
 struct ValSet {

@@ -56,9 +56,9 @@ struct QuotesView {
 
 // 一个标的的两张图: 档位 + 视野
 struct ChartState {
-  int intraday = 0;  // 日内档 (日内 / 2日 … 5日)
-  int kline = 3;     // K 线档 (周 / 月 / 年 / 10年)
-  QuotesView iv, kv; // 日内 / K 线 视野
+  int intraday = 0;        // 日内档 (日内 / 2日 … 5日)
+  int kline = kSpanDecade; // K 线的家档 (SpanId: 档位条点了即换, 双击回它)
+  QuotesView iv, kv;       // 日内 / K 线 视野
 };
 
 struct StockSeries; // 图的根 (chart/Stock.cpp)

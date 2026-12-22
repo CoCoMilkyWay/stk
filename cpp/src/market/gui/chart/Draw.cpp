@@ -7,6 +7,7 @@
 #include "implot.h"
 #include "lib/base/text/Format.hpp"
 #include "lib/kit/widget/Tip.hpp"
+#include "lib/kit/widget/Widget.hpp" // toggle_btn (区间档位条)
 
 #include <algorithm>
 #include <cassert>
@@ -15,8 +16,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -25,6 +28,38 @@ namespace market::gui {
 using namespace detail;
 
 namespace {
+
+// ---- 区间档位 (span_d0 / span_bar) ----
+// d 往前推 m 个月 (落到不存在的日 → 该月末日)
+base::Ymd months_before(base::Ymd d, int m) {
+  namespace ch = std::chrono;
+  ch::year_month_day y{base::to_days(d)};
+  y -= ch::months{m};
+  if (!y.ok())
+    y = y.year() / y.month() / ch::last;
+  return base::from_days(ch::sys_days{y});
+}
+// 区间 [d0, d1) 的日历长度 = 整月 months + 余日 days (起点前收 → 末日; span_d0 的逆): 起点前收可落在 [前一交易日, 首日前一天] 任一天
+//   (首日无前一交易日 → 往前至多一周), 取最整的一天 (余日 0 → 余日整周 → 余日最少)
+struct SpanLen {
+  int months = 0, days = 0;
+};
+SpanLen span_len(const std::vector<base::Ymd> &dates, int d0, int d1) {
+  assert(0 <= d0 && d0 < d1 && d1 <= static_cast<int>(dates.size()));
+  const base::Ymd end = dates[static_cast<size_t>(d1 - 1)], last = base::add_days(dates[static_cast<size_t>(d0)], -1);
+  const base::Ymd first = d0 > 0 ? dates[static_cast<size_t>(d0 - 1)] : base::add_days(last, -6);
+  const auto rank = [](const SpanLen &l) { return std::tuple(l.days != 0, l.days % 7 != 0, l.days); };
+  std::optional<SpanLen> best;
+  for (base::Ymd x = first; x <= last; x = base::add_days(x, 1)) {
+    int m = std::max(0, base::months_full(x, end) + 1);
+    while (m > 0 && months_before(end, m) < x)
+      --m;
+    const SpanLen l{m, static_cast<int>((base::to_days(months_before(end, m)) - base::to_days(x)).count())};
+    if (!best || rank(l) < rank(*best))
+      best = l;
+  }
+  return *best;
+}
 
 // ---- 24h 轴的时段 (见 plot_sessions24): 交易时段表各行的段, 时刻按其本地钟; 段外 = 休市 ----
 // 段色 [SessionKind] (时段横条; 竖条底色同色淡画): 竞价 / 连续 / 盘前盘后 / 休
@@ -195,6 +230,38 @@ void equity_tip(const EquityPt &p) {
   ImGui::Text("复权净资产 %s", base::money(p.adj).c_str());
   ImGui::TextColored(p.dd_adj < -0.5 ? kit::kDn : kit::kFlat, "复权回撤 %.2f%% (%s)", 100.0 * p.dd_pct, base::money(p.dd_adj).c_str());
   ImGui::TextColored(p.dd_real < -0.5 ? kit::kDn : kit::kFlat, "真正回撤 %s", base::money(p.dd_real).c_str());
+}
+
+int span_d0(const std::vector<base::Ymd> &dates, SpanId s) {
+  const SpanDef &d = kSpanDefs[s];
+  const base::Ymd from = months_before(base::add_days(dates.back(), -d.days), d.months);
+  return static_cast<int>(std::min(base::upper(dates, from), dates.size() - 1));
+}
+
+std::optional<SpanId> span_bar(const std::vector<base::Ymd> &dates, int d0, int d1) {
+  const int D = static_cast<int>(dates.size());
+  const SpanLen len = D > 0 && d0 < d1 ? span_len(dates, d0, d1) : SpanLen{};
+  const int n[kSpanIds] = {len.days / 7, len.months % 12, len.months % 120 / 12, len.months / 120}; // [SpanId] 份数
+  std::optional<SpanId> hit;
+  ImGui::BeginDisabled(D == 0);
+  for (int i = kSpanIds - 1; i >= 0; --i) {
+    const SpanDef &s = kSpanDefs[i];
+    if (i != kSpanIds - 1)
+      ImGui::SameLine(0, 2);
+    const int s0 = D > 0 ? span_d0(dates, static_cast<SpanId>(i)) : 0;
+    const std::string label = base::strf("%d%s###span%d", n[i] * s.step, s.unit, i);
+    if (kit::toggle_btn(label.c_str(), D > 0 && d0 == s0 && d1 == D, n[i] == 0))
+      hit = static_cast<SpanId>(i);
+    if (D > 0 && ImGui::IsItemHovered())
+      kit::tip("点 = %s: %s ~ %s", s.name, base::dash(dates[static_cast<size_t>(s0)]).c_str(), base::dash(dates.back()).c_str());
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine(0, 4);
+  if (len.days % 7)
+    ImGui::Text("%d日", len.days % 7);
+  else
+    ImGui::TextDisabled("0日");
+  return hit;
 }
 
 } // namespace market::gui
