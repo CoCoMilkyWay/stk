@@ -57,7 +57,7 @@ constexpr const char *kRiskTip =
     "  ⇄ 首个可交易收盘 = 名义平仓日起首个收盘可卖的交易日收盘; 无最优方案 (强度弱) 只画毛\n"
     "  卖不出的结清: 基准行起 25 个交易日 (T+21 起 = 名义平仓日后 5 个交易日) 仍卖不出按其收盘; 减卖出税佣\n"
     "• 卖出列 = 卖出期限图 (占比柱, 底起 可卖 / 封跌停 / 停牌, 合计 100%): 名义价点的成交; T+1开 = 次日开盘, T+N = 第 N 日收盘\n"
-    "• 迷你图横轴 = 持有期 T+1开, T+1 … T+100 逐日 (对数刻度, 竖线 = 1 / 2 / 3 / 5 / 10 / 20 / 50 / 100 日), 收益图纵轴各图自己铺满 (零线在范围内才画), 卖出图纵轴 0–100%; 悬停 = 放大图 + 几个刻度期限的读数\n"
+    "• 迷你图横轴 = 持有期 T+1开, T+1 … T+250 逐日 (对数刻度, 竖线 = 1 / 2 / 3 / 5 / 10 / 20 / 50 / 100 / 250 日), 收益图纵轴各图自己铺满 (零线在范围内才画), 卖出图纵轴 0–100%; 悬停 = 放大图 + 几个刻度期限的读数\n"
     "• 超额 = 减基准同期收益; 基准 = 同组成员同期收益的截面中位: 组 = 基准行当日成员 (全市场 = 全A 在市; 选了池 = 池成员) 按前 60 日波动率分五档, 事件股比同档\n"
     "  (随机抽股的超额中位 = 0; 等权平均作基准时个股收益右偏, 超额中位天然为负, 越长越高波动越负); 毛 / 名义价点可卖的净 到名义平仓时点 (T+1开 = 同档隔夜中位), 顺延的净 (首个可交易收盘) 到实际卖出日收盘\n"
     "• 事件 = 同股同条件只记首次触发: 首篇起 20 个交易日内的同条件公告并进首篇 (悬停标题可见), 之后的再起一件; 事件日 = 首篇发布日\n"
@@ -66,8 +66,10 @@ constexpr const char *kRiskTip =
     "• 池 = 只计基准行当日在该池的事件\n"
     "• 首个可卖日 = 基准行之后首个有成交且最高 > 跌停的交易日 (价为 f16 落盘值, 跌停上方一档可能判成跌停, 偏严)\n"
     "• 条件表点行 = 选中: 右上理想 CAR (自基准行收盘起的后复权收盘超额路径; 中位 / 25% / 75% 分位), 右下事件表 (悬停标题 = 所并各篇, 双击 = 开首篇附件)\n"
-    "• 分类 (格里只写档, 读数悬停): 强度 = 毛的超额中位曲线 (平滑) 谷底 ≤ −10% 强 / ≤ −5% 中 / 否则弱 (弱 = 整行淡出); 周期 = 谷底所在日 ≥ 50 长 / ≥ 10 中 / 否则短;\n"
+    "• 分类 (格里只写档, 读数悬停; 计入不足 20 件的条件不列): 强度 = 毛的超额中位曲线 (平滑) 谷底 ≤ −10% 强 / ≤ −5% 中 / 否则弱 (弱 = 整行淡出);\n"
     "  次日 = 次日可卖 (有成交且最高 > 跌停) 的占比 < 60% 标危险\n"
+    "• 解除 (强度 ≥ 中) = 风险解除的期限: 毛的中位曲线已走完谷底的 70%, 且名义价点卖不出 (封跌停 + 停牌) 的占比自此到 T+250 都 ≤ 10%, 两者都满足的最早一期;\n"
+    "  卖不出一直下不来 = T+250后 (到期限末仍在风控, 由其后的风控事件接力)\n"
     "• 最优卖出 (强度 ≥ 中): T+d开 / T+d收 (d ≤ 20) × 两种卖法里净超额中位最高的方案 (名义在第 d 日开盘 / 收盘卖, 卖不出按卖法顺延, 减卖出税佣); 其卖法即净线的卖法\n"
     "  最优卖出 @ = 名义点的毛超额中位 (理想; T+1开 即次日低开幅度)\n"
     "• 预期卖出 = 照最优卖出执行 (名义点卖不出按其卖法顺延) 实际卖出时点的中位 (盘中打开跌停记作当日收); @ = 净超额中位 (实际能拿到的); 时点不在 T+1 = 红\n"
@@ -84,6 +86,9 @@ ImVec4 ret_col(float x) { return !std::isfinite(x) ? kit::theme::kDim : x > 0.0f
                                                                     : x < 0.0f   ? kit::kDn
                                                                                  : kit::theme::kText; }
 std::string term_name(int h) { return h == 0 ? std::string("T+1开") : "T+" + std::to_string(risk::kTerms[static_cast<size_t>(h)].n); }
+// 风险解除的显示: T+XX / 期限末仍未解除 = "T+250后" / 不进风控 = 无
+std::string release_name(int h) { return h < 0 ? std::string(base::kNa) : h >= risk::kH ? term_name(risk::kH - 1) + "后"
+                                                                                        : term_name(h); }
 
 const std::string &name_of(const data::asset::Info &info, uint32_t id) {
   static const std::string none;
@@ -95,9 +100,9 @@ const std::string &code_of(const data::asset::Info &info, uint32_t id) {
 }
 
 // ---- 迷你期限图 (横轴 = 持有期对数刻度 (T+1开 落在 0.5 日), 刻度竖线): 格内一字高 (同因子表), 悬停放大到 spark_tip_size 同一画法 + 读数表 ----
-constexpr int kTicks[] = {1, 2, 3, 5, 10, 20, 50, 100};       // 刻度 = 期限下标 (T+N 的下标 = N)
-constexpr int kTipTerms[] = {0, 1, 2, 3, 5, 10, 20, 50, 100}; // 悬停表列出的期限
-constexpr float kPad = 2.0f;                                  // 图内左右留白 [px]
+constexpr int kTicks[] = {1, 2, 3, 5, 10, 20, 50, 100, 250};       // 刻度 = 期限下标 (T+N 的下标 = N)
+constexpr int kTipTerms[] = {0, 1, 2, 3, 5, 10, 20, 50, 100, 250}; // 悬停表列出的期限
+constexpr float kPad = 2.0f;                                       // 图内左右留白 [px]
 ImVec2 spark_size() { return ImVec2(kit::spark_width() * 4.0f / 3.0f, ImGui::GetTextLineHeight()); }
 // 期限 h 的横坐标: x0 + w · log(1 + 日数) / log(1 + kMaxDays) (T+1开 = 0.5 日)
 float term_x(int h, float x0, float w) {
@@ -239,7 +244,7 @@ enum CondCol : int { kCMark,
                      kCGroup,
                      kCEvents,
                      kCStrength,
-                     kCTenor,
+                     kCRelease,
                      kCSevere,
                      kCBest,
                      kCExpect,
@@ -248,7 +253,6 @@ enum CondCol : int { kCMark,
                      kCCols };
 // 分类的显示: 格里只写档, 读数在悬停
 constexpr const char *kStrengthNames[] = {"弱", "中", "强"};
-constexpr const char *kTenorNames[] = {"短", "中", "长"};
 constexpr ImVec4 kTierCols[] = {kit::theme::kDim, kit::theme::kWarn, kit::theme::kRisk}; // 弱 → 中 → 强 (同风控标志)
 constexpr float kWeakAlpha = 0.35f;                                                      // 弱利空的行整行淡出
 std::string plan_name(int q) { return base::strf("T+%d%s", risk::plan_day(q), risk::plan_open(q) ? "开" : "收"); }
@@ -337,8 +341,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     case kCMark:
       return {"标", "风控标志 (Board / NAV 的标的前同此), 把右边几列合成一枚:\n• 色与形 = 强度: 品红实底 = 强 / 琥珀描边 = 中 / 灰描边 = 弱\n"
                     "• 字 = 该怎么卖: 封 = 次日危险 (多半卖不掉) / 跑 = 最优卖出在 T+1 / 等 = 最优卖出在 T+2 之后 / 观 = 强度弱, 无方案\n"
-                    "• 信号柱 = 周期: 亮 1 / 2 / 3 格 = 短 / 中 / 长\n"
-                    "标的上多件同时在标记期 (条件的标记日数) 只显最强的一件, 其后 +N = 另有的件数; 越近标记期末越淡"};
+                    "• 时长不上牌: 标的上自事件起挂到风险解除 (解除列), 越近解除越淡; 多件同时挂着只显最强的一件, 其后 +N = 另有的件数"};
     case kCName:
       return {"条件", "条件表 beta/risk/Cond.hpp (悬停 = 情形 / 关键词 / 重叠 / 按年事件数); 点行 = 选中\n强度弱的行淡出 (不给卖出方案)"};
     case kCGroup:
@@ -347,8 +350,9 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
       return {"事件", "计入的事件数 (过滤后; 少于 50 件标红) + 括号里的过滤比例 = 计入 / 该条件去重后的全部事件\n不在库内 / 反应日不在市 / 不在池的不计", 0, true};
     case kCStrength:
       return {"强度", "毛的超额中位曲线 (平滑) 的谷底: ≤ −10% 强 / ≤ −5% 中 / 否则弱 (弱 = 整行淡出, 不给卖出方案); 悬停格 = 谷底读数"};
-    case kCTenor:
-      return {"周期", "谷底所在日: ≥ 50 日 长 / ≥ 10 日 中 / 否则短; 悬停格 = 谷底所在期限"};
+    case kCRelease:
+      return {"解除", "风险解除的期限 (强度 ≥ 中): 毛的中位曲线已走完谷底的 70% ⇄ 名义价点卖不出 (封跌停 + 停牌) 的占比自此到 T+250 都 ≤ 10%, 两者都满足的最早一期\n"
+                      "卖不出一直下不来 = T+250后 (由其后的风控事件接力); 悬停格 = 两项各自的期限"};
     case kCSevere:
       return {"次日", "基准行次日可卖 (有成交且最高 > 跌停) 的占比 < 60% = 危险; 悬停格 = 占比"};
     case kCBest:
@@ -371,7 +375,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     s.of_gen = r.gen, s.of_sort = so, s.of_search = s.cond_search;
     s.order.clear();
     for (uint32_t c = 0; c < kCondCount; ++c)
-      if (cond_match(c, s.cond_search))
+      if (st.conds[c].events >= risk::kMinEvents && cond_match(c, s.cond_search))
         s.order.push_back(c);
     kit::sheet_order(s.order, so, [&](uint32_t c) {
       if (so.col == kCGroup)
@@ -384,8 +388,8 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
         return kit::SheetKey(static_cast<double>(x.events));
       case kCStrength: // 键 = 谷底的深度 (降序 = 强在前)
         return kit::SheetKey(-static_cast<double>(x.drop));
-      case kCTenor:
-        return kit::SheetKey(static_cast<double>(x.tenor));
+      case kCRelease:
+        return kit::SheetKey(x.release < 0 ? kit::kNoKey : static_cast<double>(x.release));
       case kCSevere:
         return kit::SheetKey(static_cast<double>(x.sell1));
       case kCBest:
@@ -426,8 +430,8 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     const Badge bd = badge_of(cs);
     risk_badge(bd);
     if (hot(kCMark))
-      kit::tip("强度 %s (谷底 %s) · 周期 %s · %s %s · 标记 %d 个交易日", kStrengthNames[cs.strength], ret_pct(cs.drop).c_str(), cs.trough < 0 ? base::kNa : kTenorNames[cs.tenor],
-               kActGlyphs[static_cast<size_t>(bd.act)], kActNames[static_cast<size_t>(bd.act)], kConds[c].hold);
+      kit::tip("强度 %s (谷底 %s) · %s %s · 解除 %s", kStrengthNames[cs.strength], ret_pct(cs.drop).c_str(), kActGlyphs[static_cast<size_t>(bd.act)], kActNames[static_cast<size_t>(bd.act)],
+               release_name(cs.release).c_str());
     ImGui::TableSetColumnIndex(kCName);
     ImGui::TextUnformatted(kConds[c].name);
     if (hot(kCName))
@@ -448,11 +452,12 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
         kit::tip("谷底 %+.1f%% @ %s (毛的超额中位, 平滑)", 100.0 * cs.drop, term_name(cs.trough).c_str());
     } else
       ImGui::TextDisabled("%s", base::kNa);
-    ImGui::TableSetColumnIndex(kCTenor);
-    if (cs.trough >= 0) {
-      ImGui::TextUnformatted(kTenorNames[cs.tenor]);
-      if (hot(kCTenor))
-        kit::tip("谷底在 %s", term_name(cs.trough).c_str());
+    ImGui::TableSetColumnIndex(kCRelease);
+    if (cs.release >= 0) {
+      ImGui::TextUnformatted(release_name(cs.release).c_str());
+      if (hot(kCRelease))
+        kit::tip("走完谷底 70%%: %s (谷底 %s @ %s)\n卖不出 (封跌停 + 停牌) 自此 ≤ 10%%: %s", term_name(cs.release_drop).c_str(), ret_pct(cs.drop).c_str(), term_name(cs.trough).c_str(),
+                 release_name(cs.release_block).c_str());
     } else
       ImGui::TextDisabled("%s", base::kNa);
     ImGui::TableSetColumnIndex(kCSevere);
@@ -517,7 +522,8 @@ void car_head(const risk::CondStat &cs, size_t c) {
       ImGui::TextColored(col, "%s", s);
     };
     tag(kTierCols[cs.strength], (std::string(kStrengthNames[cs.strength]) + "利空").c_str());
-    tag(kit::theme::kText, (std::string(kTenorNames[cs.tenor]) + "期").c_str());
+    if (cs.release >= 0)
+      tag(kit::theme::kText, ("解除 " + release_name(cs.release)).c_str());
     if (cs.severe)
       tag(kit::theme::kBad, "次日危险");
     if (cs.best >= 0)

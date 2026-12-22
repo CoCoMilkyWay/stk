@@ -332,7 +332,11 @@ void stats(const Windows &w, Study &out) {
       cs.ok[h] = n ? static_cast<float>(f[kFillOk]) / static_cast<float>(n) : kNaN;
       cs.halt[h] = n ? static_cast<float>(f[kFillHalt]) / static_cast<float>(n) : kNaN;
     }
-    // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度 / 周期; 次日可卖率 → 危险
+    cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
+    cs.open1 = cs.d[kGross][0].med;
+    if (cs.events < kMinEvents)
+      return;
+    // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度; 次日可卖率 → 危险
     float gm[kH], gs[kH];
     for (int h = 0; h < kH; ++h)
       gm[h] = cs.d[kGross][h].med;
@@ -342,14 +346,23 @@ void stats(const Windows &w, Study &out) {
         cs.drop = gs[h], cs.trough = h;
     cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength
                                                                          : kWeak;
-    if (cs.trough >= 0) {
-      const int day = kTerms[static_cast<size_t>(cs.trough)].n - (kTerms[static_cast<size_t>(cs.trough)].open ? 1 : 0);
-      cs.tenor = day >= kTenorLong ? kLong : day >= kTenorMid ? kMidTenor
-                                                              : kShort;
-    }
-    cs.open1 = cs.d[kGross][0].med;
-    cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
     cs.severe = cs.sell1 < kSevereSell;
+    // 风险解除: 走完谷底的 kReleaseDrop ⇄ 卖不出占比自此都 ≤ kReleaseBlock (无读数的期不算数)
+    if (cs.strength >= kMidStrength) {
+      cs.release_drop = cs.trough;
+      for (int h = 0; h < cs.trough; ++h)
+        if (gs[h] <= kReleaseDrop * cs.drop) {
+          cs.release_drop = h;
+          break;
+        }
+      cs.release_block = 0;
+      for (int h = kH - 1; h >= 0; --h)
+        if (std::isfinite(cs.ok[h]) && 1.0f - cs.ok[h] > kReleaseBlock) {
+          cs.release_block = h + 1;
+          break;
+        }
+      cs.release = std::max(cs.release_drop, cs.release_block);
+    }
     // 卖出方案: 强度 ≥ 中 取净超额中位最高的
     for (int q = 0; q < kPlans; ++q)
       if (cs.strength >= kMidStrength && std::isfinite(cs.plan[q]) && (cs.best < 0 || cs.plan[q] > cs.plan[cs.best]))
