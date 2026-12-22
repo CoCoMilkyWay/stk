@@ -30,7 +30,6 @@
 #include "features/store/Lib.hpp" // feature_pools (页顶池选择)
 #include "lib/disk/Json.hpp"      // AlphaUiFile (页顶评估年数)
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Reorder.hpp"
 #include "lib/kit/widget/Widget.hpp"
 #include "lib/state/PoolOrder.hpp"
 #include "lib/state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
@@ -96,8 +95,7 @@ struct TaskAlphaState {
   factors::PerFactorLevel<size_t> level_files, level_weights; // 各层的因子基数 / 所选池的权重文件数
   std::unique_ptr<app::LevelsService> levels_service;         // 层条汇总 (没搜全的层): 首次进 Factors / Inspect 页建
   base::Sent<app::LevelsRequest> levels_sent;
-  std::vector<size_t> pool_files;  // [PoolId] 页顶池下拉里各池权重文件数 (该池各因子层之和): 首次进页 / 每次打开下拉重数
-  std::vector<uint8_t> pool_bar;   // [PoolId] 该池 Bar 库已建 (标签库在, 可评估; 池名绿): 同上
+  features::gui::PoolMarks pools;  // 页顶池下拉的行标 (各池因子数 / Bar 库已建): 首次进页 / 每次打开下拉重数
   bool pool_defaulted = false;     // 首次进页已把所选池定成因子最多的池
   std::optional<AlphaUi> ui_saved; // ui.json 盘上那份 (disk::save_json)
   std::unique_ptr<app::FactorsService> factors_service;
@@ -269,20 +267,13 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       // 页顶条选 (want_pool, want_lv); 已生效的 (pool, lv) 在所有服务空闲时追上: 换层 = 层服务整体重建
       // (目录 / Inspect 缓存都随层, 字段表按层常驻); 同层换池只换目录 (下方自动重扫); 有服务在跑 = 取消旧作用域, 停下再切
       {
-        const auto recount = [&] {
-          state->pool_files.clear(), state->pool_bar.clear();
-          for (const features::store::PoolDef &d : features::store::feature_pools()) {
-            state->pool_files.push_back(disk::list(disk::WeightFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
-            state->pool_bar.push_back(features::store::load_lib(features::lib_id(features::store::pool_id(d.name), features::TierId::Bar)).ready());
-          }
-        };
         if (!state->pool_defaulted) { // 首次进页: 默认池 = 因子最多的池 (并列取池表序在前的; 都没有 → 不动)
           state->pool_defaulted = true;
-          recount();
+          state->pools = features::gui::pool_marks();
           size_t best = 0;
           for (const features::PoolId p : state::pool_order())
-            if (state->pool_files[p] > best)
-              best = state->pool_files[p], state->want_pool = p;
+            if (state->pools.factors[p] > best)
+              best = state->pools.factors[p], state->want_pool = p;
         }
         ImGui::BeginGroup();
         ImGui::TextDisabled("池");
@@ -290,37 +281,9 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
         ImGui::SetNextItemWidth(kit::em(9.0f));
         if (ImGui::BeginCombo("##factor_pool", features::store::pool_def(state->want_pool).name_cn.c_str())) {
           if (ImGui::IsWindowAppearing())
-            recount();
-          assert(state->pool_files.size() == features::store::feature_pools().size());
-          float cn_x = 0.0f; // 因子数列起点 (对齐最长池名)
-          for (const features::store::PoolDef &d : features::store::feature_pools())
-            cn_x = std::max(cn_x, ImGui::CalcTextSize(d.name_cn.c_str()).x);
-          cn_x += ImGui::GetCursorPosX() + 2.0f * ImGui::GetStyle().ItemSpacing.x;
-          kit::Reorder rd("##factor_pool_order");
-          const std::vector<features::PoolId> &po = state::pool_order();
-          for (int i = 0; i < static_cast<int>(po.size()); ++i) {
-            const features::PoolId p = po[i];
-            const features::store::PoolDef &d = features::store::pool_def(p);
-            const bool selected = state->want_pool == p;
-            if (state->pool_bar[p]) // 绿 = Bar 库已建 (可评估)
-              ImGui::PushStyleColor(ImGuiCol_Text, kit::status_color(state::TaskStatus::Kind::Ready));
-            if (ImGui::Selectable((d.name_cn + "###" + d.name).c_str(), selected))
-              state->want_pool = p;
-            if (state->pool_bar[p])
-              ImGui::PopStyleColor();
-            rd.item(i, p >= features::store::kPinnedPools);
-            if (ImGui::IsItemHovered())
-              features::gui::pool_tip(p);
-            ImGui::SameLine(cn_x);
-            if (state->pool_files[p] > 0)
-              ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Ready), "(%zu)", state->pool_files[p]);
-            else
-              ImGui::TextDisabled("(0)");
-            if (selected)
-              ImGui::SetItemDefaultFocus();
-          }
-          if (const std::optional<base::Move> m = rd.end())
-            state::move_pool(data, *m);
+            state->pools = features::gui::pool_marks();
+          if (const std::optional<features::PoolId> p = features::gui::pool_items(data, state->want_pool, state->pools, "##factor_pool_order"))
+            state->want_pool = *p;
           ImGui::EndCombo();
         }
         ImGui::SameLine(0, kit::em(1.0f));

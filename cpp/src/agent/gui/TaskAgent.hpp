@@ -13,7 +13,6 @@
 //   这里只是外壳 (页签 / 每帧推进 / 选项落盘); 三页 Mine = TabMine, Tools = TabTools, Config = TabConfig, 三页的共享台面 = 任务态 TaskAgentState (选项 / 模型嗅探 / 各页的界面态; 外壳在 TaskAgent.cpp)
 #pragma once
 
-#include "agent/app/Catalog.hpp"
 #include "agent/app/Mine.hpp"
 #include "agent/app/Output.hpp"
 #include "agent/app/Prompt.hpp"
@@ -21,6 +20,7 @@
 #include "agent/base/Config.hpp"
 #include "agent/gui/TabTools.hpp"
 #include "agent/mind/Llm.hpp"
+#include "features/gui/PoolTip.hpp" // PoolMarks
 
 #include "imgui.h"
 #include "nlohmann/json.hpp"
@@ -123,8 +123,8 @@ struct TaskAgentState {
   std::optional<std::string> prompt_disk;
   // Mine 页
   ImGuiTextFilter leaf_filter, op_filter, tool_filter, note_filter, cand_filter;
-  std::vector<app::catalog::PoolRow> pool_rows; // 池下拉 (打开时扫)
-  Phase seen_phase = Phase::None;               // 刚进 Choose: 切到过程页一次
+  features::gui::PoolMarks pools; // 池下拉的行标 (打开时现数)
+  Phase seen_phase = Phase::None; // 刚进 Choose: 切到过程页一次
   std::string msg;
   std::string seen_dir; // 界面在跟的会话目录 (空 = 无会话); 换了 = 刚开 / 载入了一段 (新建 / 自检 / 载入 / 外部 agent 的 open 同一处跟上)
   // 本会话要求 (只随下次 新建 / 自检 发, 不落 ui.json); fold_remark = 刚开会话, 下一帧把它折起

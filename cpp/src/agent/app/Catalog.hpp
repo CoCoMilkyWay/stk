@@ -1,5 +1,5 @@
 // Catalog — 作用域目录 (读进程态, 不持状态) + 进程态 → 引擎的外部输入 Ground
-//   catalog   池 / 因子层 / 持有期的可选项 · 池表调序 · GPU 可用 · 就绪判据 (Mine / Remote / 界面同一份)
+//   catalog   池 / 因子层 / 持有期的可选项 · 池下拉的本层因子数 (下拉本身 = features/gui/PoolTip.hpp pool_items) · GPU 可用 · 就绪判据 (Mine / Remote / 界面同一份)
 //   ground_of 绑作用域 (Rig::bind) 的外部输入: 资产 · 特征元数据 · 费率 · 成本口径
 #pragma once
 
@@ -30,15 +30,7 @@ struct Choice {
 
 namespace catalog {
 std::vector<Choice> pools();
-struct PoolRow {
-  int key = 0;
-  std::string name, name_cn;
-  Per<Src, bool> built{};
-  size_t factors = 0;
-};
-std::vector<PoolRow> pool_rows(int level);
-bool pool_movable(int at);
-void move_pool(state::SharedData &data, int from, int to);
+std::vector<size_t> pool_factors(int level); // [PoolId] 正式因子库在该层的因子数 (池下拉的因子数口径)
 std::string pool_cn(const std::string &pool);
 std::vector<Choice> levels();
 std::shared_ptr<const alpha::factors::FeatureTable> table(const state::SharedData &data, int level); // 该层的特征表

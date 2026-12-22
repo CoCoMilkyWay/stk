@@ -4,7 +4,6 @@
 #include "lib/base/text/Format.hpp"
 #include "lib/kit/chart/Palette.hpp"
 #include "lib/kit/table/Columns.hpp"
-#include "lib/kit/widget/Reorder.hpp"
 
 #include "implot.h"
 #include "lib/kit/widget/Widget.hpp"
@@ -195,49 +194,17 @@ bool begin_table(const char *id, std::initializer_list<const char *> heads, floa
 }
 
 // ---- 作用域行 ----
-void scope_row(state::SharedData &data, agent::Scope &o, std::vector<app::catalog::PoolRow> &rows, const agent::Desk &desk, bool locked) {
+void scope_row(state::SharedData &data, agent::Scope &o, features::gui::PoolMarks &marks, const agent::Desk &desk, bool locked) {
   label("作用域", locked ? "有会话 (在走或停着) 或 Tools 页有调用在跑时锁定" : nullptr);
   ImGui::BeginDisabled(locked);
   ImGui::SetNextItemWidth(em(10.0f));
   if (ImGui::BeginCombo("##pool", app::catalog::pool_cn(o.pool).c_str())) {
-    if (ImGui::IsWindowAppearing())
-      rows = app::catalog::pool_rows(o.level);
-    // 列: 各来源库状态 | 正式库因子数 | 中文名 | 池名 (可能很长, 放末列)
-    const float gap = 2.0f * ImGui::GetStyle().ItemSpacing.x;
-    float w_n = 0.0f, w_cn = 0.0f;
-    for (const app::catalog::PoolRow &r : rows) {
-      w_n = std::max(w_n, ImGui::CalcTextSize(("(" + std::to_string(r.factors) + ")").c_str()).x);
-      w_cn = std::max(w_cn, ImGui::CalcTextSize(r.name_cn.c_str()).x);
+    if (ImGui::IsWindowAppearing()) { // 行标现数; 因子数 = 正式因子库在本层的
+      marks = features::gui::pool_marks();
+      marks.factors = app::catalog::pool_factors(o.level);
     }
-    const float x_src = ImGui::GetCursorPosX();
-    const float x_n = x_src + ImGui::CalcTextSize("bar lob").x + gap, x_cn = x_n + w_n + gap, x_en = x_cn + w_cn + gap;
-    kit::Reorder rd("##pool_order");
-    for (const app::catalog::PoolRow &r : rows) {
-      const bool selected = r.name == o.pool;
-      if (ImGui::Selectable(("##" + r.name).c_str(), selected))
-        o.pool = r.name;
-      rd.item(r.key, app::catalog::pool_movable(r.key));
-      if (selected)
-        ImGui::SetItemDefaultFocus();
-      for (const agent::Src src : agent::kVals<agent::Src>) {
-        ImGui::SameLine(src == agent::Src::Bar ? x_src : 0.0f);
-        const char *name = agent::def(src).id;
-        if (r.built[src])
-          ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Ready), "%s", name);
-        else
-          ImGui::TextDisabled("%s", name);
-        tip(r.built[src] ? "库已建" : "库未建");
-      }
-      ImGui::SameLine(x_n);
-      ImGui::TextDisabled("(%zu)", r.factors);
-      tip("正式因子库在本层的因子数");
-      ImGui::SameLine(x_cn);
-      ImGui::TextUnformatted(r.name_cn.c_str());
-      ImGui::SameLine(x_en);
-      ImGui::TextDisabled("%s", r.name.c_str());
-    }
-    if (const std::optional<base::Move> m = rd.end())
-      app::catalog::move_pool(data, m->from, m->to);
+    if (const std::optional<features::PoolId> p = features::gui::pool_items(data, features::store::pool_id(o.pool), marks, "##pool_order", {.tiers = true, .code = true}))
+      o.pool = features::store::pool_def(*p).name;
     ImGui::EndCombo();
   }
   const std::vector<app::Choice> lvs = app::catalog::levels();

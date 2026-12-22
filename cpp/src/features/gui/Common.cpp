@@ -5,8 +5,6 @@
 #include "features/store/Lib.hpp"   // lib_name / pool_def
 #include "lib/base/text/Format.hpp" // kNa
 #include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Reorder.hpp"
-#include "lib/state/PoolOrder.hpp"
 #include "lib/state/SharedData.hpp"
 
 #include "imgui.h"
@@ -32,22 +30,11 @@ void render_scope(state::SharedData &data) {
   ImGui::SameLine();
   ImGui::SetNextItemWidth(kit::em(9.0f));
   if (ImGui::BeginCombo("##pool", store::pool_def(sel.pool).name_cn.c_str())) {
-    kit::Reorder rd("##pool_order");
-    const std::vector<PoolId> &po = state::pool_order();
-    for (int i = 0; i < static_cast<int>(po.size()); ++i) {
-      const PoolId p = po[i];
-      const store::PoolDef &d = store::pool_def(p);
-      const bool selected = sel.pool == p;
-      if (ImGui::Selectable((d.name_cn + "###" + d.name).c_str(), selected))
-        sel.pool = p; // 选中是 ColRef (带库), 切池保留
-      rd.item(i, p >= store::kPinnedPools);
-      if (ImGui::IsItemHovered())
-        pool_tip(p);
-      if (selected)
-        ImGui::SetItemDefaultFocus();
-    }
-    if (const std::optional<base::Move> m = rd.end())
-      state::move_pool(data, *m);
+    static PoolMarks marks; // 行标 (GUI 线程; 下拉打开时现数)
+    if (ImGui::IsWindowAppearing())
+      marks = pool_marks();
+    if (const std::optional<PoolId> p = pool_items(data, sel.pool, marks, "##pool_order"))
+      sel.pool = *p; // 选中是 ColRef (带库), 切池保留
     ImGui::EndCombo();
   }
   ImGui::SameLine(0, kit::em(1.0f));

@@ -23,22 +23,14 @@ std::vector<Choice> pools() {
     out.push_back({static_cast<int>(i), features::store::pool_def(po[i]).name});
   return out;
 }
-std::vector<PoolRow> pool_rows(int level) {
-  std::vector<PoolRow> out;
-  const std::vector<features::PoolId> &po = state::pool_order();
-  for (size_t i = 0; i < po.size(); ++i) {
-    const features::store::PoolDef &d = features::store::pool_def(po[i]);
-    PoolRow r{.key = static_cast<int>(i), .name = d.name, .name_cn = d.name_cn};
-    for (const Src s : kVals<Src>)
-      r.built[s] = features::store::load_lib(features::lib_id(po[i], s == Src::Lob ? features::TierId::Lob : features::TierId::Bar)).ready();
+std::vector<size_t> pool_factors(int level) {
+  std::vector<size_t> out;
+  for (const features::store::PoolDef &d : features::store::feature_pools()) {
     const alpha::factors::FactorDir fd = alpha::factors::factor_dir_of(d.name, alpha::factors::factor_level_id(level));
-    r.factors = disk::list(fd.weight, fd.key).size();
-    out.push_back(std::move(r));
+    out.push_back(disk::list(fd.weight, fd.key).size());
   }
   return out;
 }
-bool pool_movable(int at) { return at >= features::store::kPinnedPools; }
-void move_pool(state::SharedData &data, int from, int to) { state::move_pool(data, {from, to}); }
 std::string pool_cn(const std::string &pool) { return features::store::pool_def(pool).name_cn; }
 std::vector<Choice> levels() {
   std::vector<Choice> out;

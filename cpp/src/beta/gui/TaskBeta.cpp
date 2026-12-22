@@ -66,7 +66,7 @@ kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> com
     } else if (idx == kTabRisk) {
       if (!state->risk_service)
         state->risk_service = std::make_unique<app::RiskService>();
-      beta::gui::render_tab_risk(*state->risk_service, state->risk_state, data.cfg.fee, data.asset_info);
+      beta::gui::render_tab_risk(*state->risk_service, state->risk_state, data);
     } else {
       beta::gui::sync_style_pools(state->style_state);
       if (!state->style_service)

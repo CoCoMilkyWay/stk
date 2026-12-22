@@ -11,6 +11,7 @@
 
 #include "agent/app/Catalog.hpp"
 #include "agent/lab/Desk.hpp"
+#include "features/gui/PoolTip.hpp" // PoolMarks / pool_items
 #include "lib/kit/task/Task.hpp"
 #include "lib/kit/widget/Widget.hpp"
 
@@ -107,7 +108,7 @@ void culled(float &h, bool keep, F &&draw) {
 }
 
 // ---- 作用域行 ----
-void scope_row(state::SharedData &data, agent::Scope &o, std::vector<app::catalog::PoolRow> &rows, const agent::Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
+void scope_row(state::SharedData &data, agent::Scope &o, features::gui::PoolMarks &marks, const agent::Desk &desk, bool locked); // 表单三行: 池 · 层 · 持有期 / 持有期说明 / 来源 · 评估期
 
 // ---- ask_human 的逐题点选 (在问它时; 返回按了交答案; 答完的展示 = 结果的版式) ----
 bool edit_asked(agent::Asked &a);

@@ -27,7 +27,7 @@ void render_tab_mine(state::SharedData &data, TaskAgentState &s) {
   app::Mine &m = *s.mine;
   agent::Scope shown = m.held() ? m.setup.sc : s.opt.sc;
   agent::Scope &sc = m.held() ? shown : s.opt.sc;
-  scope_row(data, sc, s.pool_rows, m.desk, scope_locked(s));
+  scope_row(data, sc, s.pools, m.desk, scope_locked(s));
   session_row(data, s, sc);
   follow(s);
   m.chat.live(s.chat_live);

@@ -14,6 +14,7 @@
 #include "lib/kit/table/Columns.hpp"
 #include "lib/kit/task/Task.hpp" // status_color
 #include "lib/kit/widget/Widget.hpp"
+#include "lib/state/SharedData.hpp" // 费率 / asset::Info / 池调序
 
 #include <algorithm>
 #include <array>
@@ -820,21 +821,17 @@ void lower_bar(TabRiskState &s, const app::RiskResult &r) {
 }
 
 // ---- 顶条 ----
-void pool_combo(TabRiskState &s) {
-  const std::span<const features::store::PoolDef> pools = features::store::feature_pools();
-  if (static_cast<size_t>(s.filter.pool) >= pools.size())
+void pool_combo(TabRiskState &s, state::SharedData &data) {
+  if (static_cast<size_t>(s.filter.pool) >= features::store::feature_pools().size())
     s.filter.pool = features::kAllPool;
-  const auto name = [&](size_t p) { return p == size_t{features::kAllPool} ? std::string("全市场") : pools[p].name_cn; };
   ImGui::TextDisabled("池");
   ImGui::SameLine();
   ImGui::SetNextItemWidth(kit::em(10.0f));
-  if (ImGui::BeginCombo("##risk_pool", name(s.filter.pool).c_str())) {
-    for (size_t p = 0; p < pools.size(); ++p) {
-      if (ImGui::Selectable(name(p).c_str(), p == size_t{s.filter.pool}))
-        s.filter.pool = static_cast<features::PoolId>(p);
-      if (ImGui::IsItemHovered())
-        features::gui::pool_tip(static_cast<features::PoolId>(p));
-    }
+  if (ImGui::BeginCombo("##risk_pool", features::store::pool_def(s.filter.pool).name_cn.c_str())) {
+    if (ImGui::IsWindowAppearing())
+      s.pools = features::gui::pool_marks();
+    if (const std::optional<features::PoolId> p = features::gui::pool_items(data, s.filter.pool, s.pools, "##risk_pool_order"))
+      s.filter.pool = *p;
     ImGui::EndCombo();
   }
   if (ImGui::IsItemHovered())
@@ -864,8 +861,9 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
 
 } // namespace
 
-void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee &fee, const data::asset::Info &info) {
-  s.filter.fee = fee;
+void render_tab_risk(app::RiskService &service, TabRiskState &s, state::SharedData &data) {
+  const data::asset::Info &info = data.asset_info;
+  s.filter.fee = data.cfg.fee;
   if (info.events.seq && (!s.facts || s.facts->events.seq != info.events.seq)) {
     auto f = std::make_shared<risk::Facts>();
     f->events = info.events;
@@ -877,7 +875,7 @@ void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee
   const std::shared_ptr<const app::RiskResult> r = base::latest(service);
   const app::RiskResult *show = r && r->lack.empty() && r->win ? r.get() : nullptr;
 
-  pool_combo(s);
+  pool_combo(s, data);
   ImGui::SameLine(0, 16);
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())

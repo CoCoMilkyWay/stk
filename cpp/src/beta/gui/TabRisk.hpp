@@ -12,9 +12,9 @@
 #pragma once
 
 #include "beta/app/RiskService.hpp"
+#include "features/gui/PoolTip.hpp"    // PoolMarks
 #include "lib/base/thread/Service.hpp" // Sent
 #include "lib/kit/table/Sheet.hpp"     // SheetSort
-#include "lib/rule/Fee.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -22,13 +22,14 @@
 #include <string>
 #include <vector>
 
-namespace data::asset {
-struct Info;
+namespace state {
+struct SharedData;
 }
 namespace beta::gui {
 
 struct TabRiskState {
   risk::Filter filter;                      // 进请求 (费率每帧取 Config::fee)
+  features::gui::PoolMarks pools;           // 池下拉的行标 (打开时现数)
   std::shared_ptr<const risk::Facts> facts; // 进请求: 个股历史事件的快照 (asset::Info 的事件换代才重拷)
   base::Sent<app::RiskRequest> sent;        // 上次发出的
   int cond = 0;                             // 选中的条件
@@ -53,7 +54,7 @@ struct TabRiskState {
   std::vector<uint32_t> rv_rows; // 审阅清单行序 (Events::docs 下标, 发布时刻降序)
 };
 
-// 整页; 过滤 / 费率变 → 发请求
-void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee &fee, const data::asset::Info &info);
+// 整页 (费率 = Config::fee, 个股事件 / 简称 = asset::Info, 池下拉调序 → move_pool); 过滤 / 费率变 → 发请求
+void render_tab_risk(app::RiskService &service, TabRiskState &s, state::SharedData &data);
 
 } // namespace beta::gui
