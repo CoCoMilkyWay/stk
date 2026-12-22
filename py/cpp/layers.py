@@ -23,6 +23,7 @@ ORDER = [
     "lib/disk",
     "data",
     "features",
+    "beta",
     "live",
     "market",
     "alpha",

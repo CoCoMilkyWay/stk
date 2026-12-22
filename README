@@ -6,7 +6,7 @@ GUI布局:
 │ Tasks                                │ Panel:                             │
 │  > Settings[done/syncing]            │                                    │
 │  > Data                              │ Sync / Encode / Calendar           │
-│  > Beta                              │ Compute / Style                    │
+│  > Beta                              │ Compute / Style / Risk             │
 │  > Alpha                             │ Compute / Operators / Cost /       │
 │                                      │ Factors / Inspect                  │
 │  > Market                            │ ASSET / NAV / VAL / MARGIN / FLOW /│
@@ -66,7 +66,7 @@ stk/
 │   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (分层检查: 只许往下 include / 目录内各子目录无环 / 目录纯一 / 只有界面碰 imgui / 只有服务与界面读进程态) + common
 ├── cpp/
 │   ├── src/                                            # 源码: X.hpp 与 X.cpp 同目录 (include 根 = src/), 一体系一目录 (= 左栏任务 = output/ 节点); 体系 = 引擎子目录 → 服务 app/ → 界面 gui/ (体系根不放文件); 目录纯一: 一个目录要么只放子目录, 要么只放文件 (件组不算; src/ 根只放入口 Main.cpp); 只许往下 include, 任一目录下的各子目录互相 include 无环 (件组并入其头; py/cpp/layers.py 核)
-│   │   │                                               #    分层 (下 → 上): 底座 lib/{base,math,rule,factor,disk} → 引擎 data features live market alpha agent → 服务 lib/state + <体系>/app → 界面 lib/kit + <体系>/gui (shell/gui 在顶)
+│   │   │                                               #    分层 (下 → 上): 底座 lib/{base,math,rule,factor,disk} → 引擎 data features beta live market alpha agent → 服务 lib/state + <体系>/app → 界面 lib/kit + <体系>/gui (shell/gui 在顶)
 │   │   │                                               #    服务 = 各体系的服务壳 (*Service: 后台线程 + 持锁发布, 请求 <X>Request ⇄ 结果 <X>Result) 与中枢 (*Hub: 跨任务共用); 只有服务与界面读进程态 lib/state
 │   │   │                                               #    界面 (ImGui, 只有界面碰): 只画; 每帧持锁读服务发布的结果, 不拷贝大块数据, 不在本层算; 跨任务共用的页 / 件随其体系 (Compute 页 · 池悬停 · 日内特征库一句话 features / 行情图 market / 组合框 · 分层图 alpha); lib/kit 只放无业务件
 │   │   │                                               #    命名空间到子系统为止: 底座 / 引擎按路径 (features/store → features::store), 单文件可再分一级 (lib/base/hash/Hash.hpp → base::hash); 归类目录 (只把同一命名空间的件按主题分放) 不进命名空间: 共用件 lib/ · 档目录 features/{lob,bar} → features::{lob,bar} (与字段表生成物同一命名空间; 其下 book / minute / core 同);
@@ -427,12 +427,18 @@ stk/
 │   │   │       ├── BoardView.hpp                       # 🖥️ 进度视图: 用时分布条 (等待 + 各步, 一步一色) + 步骤图例 + 落盘进度 / ETA / 最忙段 + 四段核表 (一核一格填忙碌) + 轮次表
 │   │   │       ├── PoolTip.hpp                         # 🖥️ 池列表公共件 (Beta Style / Compute / Market 各页池下拉同一份): 子池悬停 = 逐维拆解 + 拖动调池表序
 │   │   │       └── IntradayLine.hpp                    # 🖥️ 日内特征库的一句话 (源 features/intraday/Status.hpp): 色 = 红 不可实时 / 紫 在建 / 黄 有缺口或滞后 / 绿, 悬停 = 详情; Compute 库表临时列 ⇄ Market 交易所表同一画法
-│   │   ├── beta/                                       # 🧮 风格择优的服务与界面 (引擎在 features/pool)
-│   │   │   ├── app/                                    # 🧩 风格择优的服务: StyleService
-│   │   │   │   └── StyleService.hpp                    # 🧩 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)
-│   │   │   └── gui/                                    # 🖥️ Beta 任务 (风格择优)
-│   │   │       ├── TaskBeta.hpp                        # 🖥️ Beta 任务主界面: Compute (只 all.bar) / Style
-│   │   │       └── TabStyle.hpp                        # 🖥️ 风格 × 参数网格回测 (维条按维表生成; 图 = 累计中位夏普, 打分 = 其逐日截面分位的平均; 区间条选回测区间), 选定的子池写 pools.json
+│   │   ├── beta/                                       # 🧮 风格择优 (选池引擎在 features/pool) + 公告风控的事件研究
+│   │   │   ├── risk/                                   # 🧮 公告风控引擎: 公告标题条件 → 事件 → 收益分布 (只读巨潮分片与 all.bar 库, 不落盘)
+│   │   │   │   ├── Cond.hpp                            # 🧮 条件表 (唯一一份, 只收利空): 一行一个条件 = 标题关键词 (进入词任一 ∧ 排除词皆无) + 去重间隔 + 对应上市规则情形
+│   │   │   │   ├── Event.hpp                           # 🧮 announcement 各月分片 → 命中条件的公告 → 按 (资产, 条件) 去重并成的事件 (事件日 = 首篇发布日; 源指纹不变即沿用)
+│   │   │   │   └── Study.hpp                           # 🧮 事件研究: 事件窗 (直读 all.bar 日行几列) × 原料带 → 各条件 × 日层持有期 × 视角 (持有 / 买入) × 卖出 (首个可交易 = 标签 lb / 首个可交易收盘) × 基准 (原始 / 超额) 的可成交收益分布 + 理想 CAR + 次日开盘 / 首个可卖日
+│   │   │   ├── app/                                    # 🧩 风格择优 / 公告风控的服务: StyleService · RiskService
+│   │   │   │   ├── StyleService.hpp                    # 🧩 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)
+│   │   │   │   └── RiskService.hpp                     # 🧩 公告风控: 原料带 (选了池另取选股表) + 公告事件 + 事件窗 各自留存, 只改过滤 (池 / 区间 / 板块 / 对齐 / 费率) 只重算统计
+│   │   │   └── gui/                                    # 🖥️ Beta 任务 (风格择优 / 公告风控)
+│   │   │       ├── TaskBeta.hpp                        # 🖥️ Beta 任务主界面: Compute (只 all.bar) / Style / Risk
+│   │   │       ├── TabStyle.hpp                        # 🖥️ 风格 × 参数网格回测 (维条按维表生成; 图 = 累计中位夏普, 打分 = 其逐日截面分位的平均; 区间条选回测区间), 选定的子池写 pools.json
+│   │   │       └── TabRisk.hpp                         # 🖥️ 公告风控: 顶条 (视角 / 卖出 / 基准 / 读数 | 池 / 板块 / 区间 / 对齐) + 条件表 (各持有期可成交读数, 悬停 = 分布) + 选中条件的理想 CAR (中位 / 25% / 75%) 与事件表 (悬停 = 所并各篇, 双击开附件)
 │   │   ├── live/                                       # 💹 实盘: 券商无关的一层 + 各客户端适配; 外部结局 Fail (与应答畸形抛的异常) 收在各轮 / 各事务 / 各单边界 (guard), 自身不变式 assert
 │   │   │   ├── broker/                                 # 💹 券商无关的一层: 错误边界 / 买卖镜像 / 统一类型 + Driver + Broker / 画面复现接口 / 交互日志
 │   │   │   │   ├── Base.hpp                            # 💹 各层的底: 错误边界 (Fail / need / guard) + 当日秒 + 费率 fee (调仓试算与账户日内回推同用)

@@ -1042,7 +1042,10 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     assert(id < info->codes.size());
     notices_of(st.notices, info->codes[id], info->events.seq);
   }
+  st.notice_sel.claimed = false;
   charts("stock", *st.series, id, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0, info ? &st.notices.val : nullptr, st.notice_sel);
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !st.notice_sel.claimed) // 单击落在标记 / 小栏行以外 (面板内外皆算) → 取消点中
+    st.notice_sel.clear();
 }
 
 std::vector<base::Ymd> intra_days(const app::MarketHub &mk, int span) {

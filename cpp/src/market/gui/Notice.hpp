@@ -33,9 +33,11 @@ struct NoticeSel {
   unsigned cats = kNoticeMarks;
   base::Ymd d = 0;
   std::string title;
-  bool reveal = false; // 小栏下一帧把点中的一行滚到可见 (图上标记点中时置, 小栏滚完即清)
+  bool reveal = false;  // 小栏下一帧把点中的一行滚到可见 (图上标记点中时置, 小栏滚完即清)
+  bool claimed = false; // 本帧的单击点中了一条 (面板帧首清; 帧末有单击而没点中 = 点在别处 → 取消点中)
   bool picked(const data::asset::Notice &n) const { return n.d == d && n.title == title; }
-  void pick(const data::asset::Notice &n, bool scroll = false) { d = n.d, title = n.title, reveal = scroll; }
+  void pick(const data::asset::Notice &n, bool scroll = false) { d = n.d, title = n.title, reveal = scroll, claimed = true; }
+  void clear() { d = 0, title.clear(), reveal = false; }
 };
 
 const ImVec4 &notice_col(data::asset::NoticeCat c);

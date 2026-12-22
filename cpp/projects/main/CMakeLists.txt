@@ -235,7 +235,7 @@ assert_partition(源表 SRC_ALL ${SRC_PARTS})
 set(MATH_FAST_FLAGS -ffast-math)
 set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 
-# 两表同一段序 (= 分层序: 底座 lib/{base, math, rule, factor, disk} → 引擎 data → features → live → market → alpha → agent → 服务 (lib/state · <体系>/app) → 界面 (lib/kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
+# 两表同一段序 (= 分层序: 底座 lib/{base, math, rule, factor, disk} → 引擎 data → features → beta → live → market → alpha → agent → 服务 (lib/state · <体系>/app) → 界面 (lib/kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
     lib/base/log/Log.cpp
@@ -265,6 +265,7 @@ set(MATH_FAST
     features/intraday/BarCs.cpp
     features/schema/Feature.cpp
     features/schema/Meta.cpp
+    # beta
     # live
     # market
     # alpha
@@ -339,6 +340,9 @@ set(MATH_PRECISE
     features/schema/Pool.cpp
     features/store/Lib.cpp
     features/store/Request.cpp
+    # beta: 公告风控的事件研究 (parquet 缺失值 / 标签与价格不可算 = NaN)
+    beta/risk/Event.cpp
+    beta/risk/Study.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
     live/broker/Base.cpp
     live/broker/Broker.cpp
@@ -440,6 +444,7 @@ set(MATH_PRECISE
     alpha/app/OperatorsService.cpp
     alpha/app/PortfolioService.cpp
     alpha/app/PortfolioState.cpp
+    beta/app/RiskService.cpp
     beta/app/StyleService.cpp
     data/app/DataHub.cpp
     data/app/ScanService.cpp
@@ -492,6 +497,7 @@ set(MATH_PRECISE
     alpha/gui/inspect/Dist.cpp
     alpha/gui/inspect/Kline.cpp
     alpha/gui/inspect/Term.cpp
+    beta/gui/TabRisk.cpp
     beta/gui/TabStyle.cpp
     beta/gui/TaskBeta.cpp
     data/gui/TabEncode.cpp
