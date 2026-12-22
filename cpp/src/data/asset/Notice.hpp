@@ -1,11 +1,13 @@
 // Notice — 个股公告: 巨潮 announcement 表 (data/fund/Spec.hpp) 的按股索引 + 标题分类
-//   分类: 投资者关系栏恒归调研; 其余按标题关键词规则表 (Notice.cpp kRules) 先命中先得, 都不中 = 其他 (巨潮类型码偶有错标, 不用)
+//   分类: 投资者关系栏恒归调研; 其余按标题关键词规则表 (Notice.cpp kRules, 匹配 lib/base/text/Keys.hpp) 先命中先得, 都不中 = 其他 (巨潮类型码偶有错标, 不用)
 //   挂股: secCode 里首个 A 股 6 位码 → 轴码 (lib/rule/Sec.hpp); 无 A 股码的行 (只挂债券 / B 股) 不收
 //   索引: output/run/data/notice/YYYY-MM.bin, 一月一件 = 该月 announcement 分片按轴码分组 (组内发布时刻降序);
 //         件头记源分片 (字节数 / mtime) 与规则指纹 —— 对不上即该月重建, 规则一改全部重建
 //   构建方 = asset::Info::build (每轮同步之后): refresh_notices 对齐各月, 顺带交出全市场风险类 (图2 事件 Alert); 读方 = GUI (market/gui/Notice.hpp: 资产页公告页 / 行情面板公告小栏) load_notices
+//     ⇄ 公告风控 (beta/risk/Event.hpp) 整月读 month_notices
 #pragma once
 
+#include "lib/base/container/Csr.hpp"
 #include "lib/base/time/Date.hpp"
 
 #include <cstddef>
@@ -75,5 +77,14 @@ struct RiskNotice {
 
 // 盘上索引对齐 cat 里 announcement 的各月分片 (缺 / 过期的月并行重建, 无源分片的月件删掉); 返回全市场风险类公告
 std::vector<RiskNotice> refresh_notices(const data::fund::Catalog &cat);
+
+// 全市场整月读 (公告风控 beta/risk/Event.hpp): 盘上各月件的月 (升序) / 指纹 (各月件头: 规则 + 源分片; 件变即变) / 一月的全部公告 (读不回 = 空)
+struct MonthNotices {
+  std::vector<std::string> codes; // [组] 轴码 (升序)
+  base::Csr<Notice> of;           // [组] → 公告 (发布时刻降序)
+};
+std::vector<base::Ymd> notice_months();
+std::uint64_t notices_fp();
+MonthNotices month_notices(base::Ymd month);
 
 } // namespace data::asset

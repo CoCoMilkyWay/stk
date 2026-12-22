@@ -4,8 +4,10 @@
 #include "features/gui/PoolTip.hpp"
 #include "features/store/Lib.hpp" // feature_pools
 #include "imgui.h"
+#include "imgui_internal.h" // TableFindByID (条件表内容宽)
 #include "implot.h"
 #include "lib/base/text/Format.hpp"
+#include "lib/base/text/Keys.hpp" // first_key (审阅清单的词)
 #include "lib/base/time/Date.hpp"
 #include "lib/kit/chart/Palette.hpp"
 #include "lib/kit/chart/Sparkline.hpp" // spark_visible / spark_hover
@@ -16,9 +18,11 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -32,21 +36,25 @@ using risk::kCondCount;
 using risk::kConds;
 using risk::kH;
 
-constexpr float kCarFrac = 0.48f; // 下半 (CAR + 事件表) 占页高
-constexpr size_t kCardDocs = 12;  // 事件悬停卡至多列几篇
+constexpr float kCarFrac = 0.45f;     // 右栏上 (CAR) 占页高, 余下 = 事件表
+constexpr float kCondEm = 50.0f;      // 条件表未量时的左栏宽 [字宽]
+constexpr float kCondMaxFrac = 0.55f; // 左栏至多占整宽
+constexpr size_t kCardDocs = 12;      // 事件悬停卡至多列几篇
 
 constexpr const char *kGrossName = "毛 (理想)", *kNetName = "净 (最优卖法)";
 constexpr ImVec4 kNetCol = kit::theme::kAcc;
 constexpr ImVec4 kOkCol = kit::theme::kOk, kLimitCol = kit::theme::kBad, kHaltCol = kit::theme::kWarn;
 constexpr const char *kFillNames[] = {"可卖", "封跌停", "停牌"};
+constexpr kit::HeadKey kRetKeys[] = {{"毛", kit::kDn}, {"净", kNetCol}, {"损", kLimitCol}}; // 收益列表头的图例: 毛面积 / 净线 / 损耗带
+constexpr kit::HeadKey kFillKeys[] = {{"可", kOkCol}, {"封", kLimitCol}, {"停", kHaltCol}}; // 卖出列表头的图例: 占比柱三段
 
 constexpr const char *kRiskTip =
     "Risk = 公告风控的事件研究 (只研究利空, 持有视角): 事件前已持有, 条件 (标题关键词) 触发后各持有期的超额收益与卖出成功率\n"
-    "• 收益期限图 (各事件的中位, 画形状; 幅度看悬停): 毛 = 自零线起的面积 (理想, 不看可成交; = 理想 CAR) · 净 = 细线 (最优卖出方案的卖法) · 毛 → 净 的损耗 = 淡红带\n"
+    "• 收益列 = 收益期限图 (各事件的中位, 画形状; 幅度看悬停): 毛 = 自零线起的面积 (理想, 不看可成交; = 理想 CAR) · 净 = 细线 (最优卖出方案的卖法) · 毛 → 净 的损耗 = 淡红带\n"
     "  卖法 = 名义价点卖不出时怎么顺延, 两种里取该条件最优卖出方案用的那种: 首个可交易 = 顺延到之后首个可卖时刻 (日线近似: 逐日先看开盘 > 跌停 → 开盘价, 再看最高 > 跌停 → 跌停价)\n"
     "  ⇄ 首个可交易收盘 = 名义平仓日起首个收盘可卖的交易日收盘; 无最优方案 (强度弱) 只画毛\n"
     "  卖不出的结清: 基准行起 25 个交易日 (T+21 起 = 名义平仓日后 5 个交易日) 仍卖不出按其收盘; 减卖出税佣\n"
-    "• 卖出期限图 (占比柱, 底起 可卖 / 封跌停 / 停牌, 合计 100%): 名义价点的成交; T+1开 = 次日开盘, T+N = 第 N 日收盘\n"
+    "• 卖出列 = 卖出期限图 (占比柱, 底起 可卖 / 封跌停 / 停牌, 合计 100%): 名义价点的成交; T+1开 = 次日开盘, T+N = 第 N 日收盘\n"
     "• 迷你图横轴 = 持有期 T+1开, T+1 … T+100 逐日 (对数刻度, 竖线 = 1 / 2 / 3 / 5 / 10 / 20 / 50 / 100 日), 收益图纵轴各图自己铺满 (零线在范围内才画), 卖出图纵轴 0–100%; 悬停 = 放大图 + 几个刻度期限的读数\n"
     "• 超额 = 减基准同期收益; 基准 = 同组成员同期收益的截面中位: 组 = 基准行当日成员 (全市场 = 全A 在市; 选了池 = 池成员) 按前 60 日波动率分五档, 事件股比同档\n"
     "  (随机抽股的超额中位 = 0; 等权平均作基准时个股收益右偏, 超额中位天然为负, 越长越高波动越负); 毛 / 名义价点可卖的净 到名义平仓时点 (T+1开 = 同档隔夜中位), 顺延的净 (首个可交易收盘) 到实际卖出日收盘\n"
@@ -55,11 +63,15 @@ constexpr const char *kRiskTip =
     "  反应日不在 all.bar 库内 / 不在 all.bar 轴的事件不计\n"
     "• 池 = 只计基准行当日在该池的事件\n"
     "• 首个可卖日 = 基准行之后首个有成交且最高 > 跌停的交易日 (价为 f16 落盘值, 跌停上方一档可能判成跌停, 偏严)\n"
-    "• 条件表点行 = 选中: 下左理想 CAR (自基准行收盘起的后复权收盘超额路径; 中位 / 25% / 75% 分位), 下右事件表 (悬停标题 = 所并各篇, 双击 = 开首篇附件)\n"
+    "• 条件表点行 = 选中: 右上理想 CAR (自基准行收盘起的后复权收盘超额路径; 中位 / 25% / 75% 分位), 右下事件表 (悬停标题 = 所并各篇, 双击 = 开首篇附件)\n"
     "• 分类 (格里只写档, 读数悬停): 强度 = 毛的超额中位曲线 (平滑) 谷底 ≤ −10% 强 / ≤ −5% 中 / 否则弱 (弱 = 整行淡出); 周期 = 谷底所在日 ≥ 50 长 / ≥ 10 中 / 否则短;\n"
     "  低开 = 次日开盘的超额中位 ≤ −5% 深 / ≤ −2% 中 / 否则浅; 次日可卖 < 80% = 严重\n"
-    "• 最优卖出 (强度 ≥ 中): T+d开 / T+d收 (d ≤ 20) × 两种卖法里净超额中位最高的方案 (名义在第 d 日开盘 / 收盘卖, 卖不出按卖法顺延, 减卖出税佣); 其卖法即净线的卖法\n"
-    "• 条件改关键词 = beta/risk/Cond.hpp (重编后进页即重扫)";
+    "• 最优卖出 (强度 ≥ 中且事件 ≥ 30): T+d开 / T+d收 (d ≤ 20) × 两种卖法里净超额中位最高的方案 (名义在第 d 日开盘 / 收盘卖, 卖不出按卖法顺延, 减卖出税佣); 其卖法即净线的卖法\n"
+    "• 检验 (读数 = 谷底期限的毛超额中位): 样本少 = 事件 < 30 · 不显著 = 按事件日成簇自助重抽的 95% 上沿 ≥ 0 · 不稳 = 前后两半有一半 ≥ 0 · 可信 = 都过;\n"
+    "  独占 = 不与别的条件共窗 (同股同基准行) 的事件 → 剥掉同篇别的条件后本条件自己的读数; 共窗 = 与之共窗最多的别的条件\n"
+    "• 条件表: 原序按组分节 (点组行折起), 表头排序则平铺; 检索框 = 条件名 / 组 / 关键词 / 情形含之\n"
+    "• 右下档位条: 事件表 ⇄ 审阅清单 (调关键词用; 不受池筛, 不去重): 命中 = 看误报 · 被挡 = 进入词中而被排除词挡下, 看误杀 · 同组他中 = 同组别的条件中而本条件没中, 看漏召\n"
+    "• 条件改关键词 = beta/risk/Cond.hpp (每条带正例 / 反例标题, 编译期核; 重编后进页即重扫)";
 
 std::string share(float x) { return std::isfinite(x) ? base::strf("%.0f%%", 100.0 * x) : std::string(base::kNa); }
 ImVec4 ret_col(float x) { return !std::isfinite(x) ? kit::theme::kDim : x > 0.0f ? kit::kUp
@@ -197,11 +209,35 @@ void ret_text(float x) {
   else
     ImGui::TextDisabled("%s", base::kNa);
 }
+std::string pct(float x) { return std::isfinite(x) ? base::strf("%+.1f%%", 100.0 * x) : std::string(base::kNa); }
+// 浏览器打开附件
+void open_url(const std::string &url) {
+  const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+  assert(open && "ImGui: 无 Platform_OpenInShellFn");
+  open(ImGui::GetCurrentContext(), url.c_str());
+}
+
+// ---- 检验 + 重叠 (条件名悬停 / 检验格悬停 / CAR 头悬停同一份) ----
+constexpr const char *kVerdictNames[] = {"样本少", "不显著", "不稳", "可信"};
+constexpr ImVec4 kVerdictCols[] = {kit::theme::kDim, kit::theme::kDim, kit::theme::kWarn, kit::theme::kOk};
+void test_rows(kit::Card &card, const risk::CondStat &cs) {
+  if (cs.verdict == risk::kVerdictNa)
+    return;
+  card.row("检验", base::strf("%s  (读数 = %s 的毛超额中位 %s)", kVerdictNames[cs.verdict], term_name(cs.trough).c_str(), pct(cs.d[risk::kGross][cs.trough].med).c_str()));
+  card.row("自助区间", base::strf("%s ~ %s  (按事件日成簇重抽 %d 次的 5%% / 95%%)", pct(cs.ci[0]).c_str(), pct(cs.ci[1]).c_str(), risk::kBoot));
+  card.row("前后两半", pct(cs.half[0]) + " / " + pct(cs.half[1]));
+  card.row("独占", base::strf("%u 件 · 中位 %s", cs.solo, pct(cs.solo_med).c_str()));
+  std::string ov;
+  for (const auto &[o, n] : cs.overlap)
+    ov += base::strf("%s%s %u", ov.empty() ? "" : " · ", kConds[o].name, n);
+  card.row("共窗", ov.empty() ? std::string(base::kNa) : ov);
+}
 
 // ---- 条件表 ----
 enum CondCol : int { kCName,
                      kCGroup,
                      kCEvents,
+                     kCTest,
                      kCStrength,
                      kCTenor,
                      kCGap,
@@ -215,7 +251,7 @@ constexpr const char *kStrengthNames[] = {"弱", "中", "强"};
 constexpr const char *kTenorNames[] = {"短", "中", "长"};
 constexpr const char *kGapNames[] = {"浅", "中", "深"};
 constexpr ImVec4 kTierCols[] = {kit::theme::kDim, kit::theme::kWarn, kit::theme::kBad}; // 弱 / 浅 → 中 → 强 / 深
-constexpr float kWeakAlpha = 0.35f;                                                     // 弱利空的行整行淡出
+constexpr float kWeakAlpha = 0.35f;                                                     // 弱利空 / 样本少的行整行淡出
 std::string plan_name(int q) { return base::strf("T+%d%s", risk::plan_day(q), risk::plan_open(q) ? "开" : "收"); }
 // 卖出方案的悬停: 逐日 开盘 / 收盘 两列, 格 = 两种卖法里较好的净超额中位, 最优标亮
 void plan_tip(const std::string &title, const risk::CondStat &cs) {
@@ -253,14 +289,21 @@ void cond_tip(const risk::CondStat &cs, size_t c) {
   kit::Card card{.title = std::string(d.name) + "  ·  " + d.group};
   card.row("情形", d.clause).row("进入词", std::string(d.any)).row("排除词", d.none.empty() ? std::string(base::kNa) : std::string(d.none));
   card.row("库外事件", std::to_string(cs.outside));
+  test_rows(card, cs);
   card.note(years.empty() ? "无事件" : "按年: " + years);
   card.show();
 }
+// 条件 c 合检索 q (空 = 都合): 条件名 / 组 / 关键词 / 情形含之
+bool cond_match(size_t c, const std::string &q) {
+  const risk::CondDef &d = kConds[c];
+  return q.empty() || std::string_view(d.name).find(q) != std::string_view::npos || std::string_view(d.group).find(q) != std::string_view::npos ||
+         std::string_view(d.clause).find(q) != std::string_view::npos || d.any.find(q) != std::string_view::npos || d.none.find(q) != std::string_view::npos;
+}
 
-void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
+void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
   constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate |
                                      ImGuiTableFlags_NoSavedSettings | kit::kSheetFlags;
-  if (!ImGui::BeginTable("##risk_conds", kCCols, kFlags, ImVec2(0, h)))
+  if (!ImGui::BeginTable("##risk_conds", kCCols, kFlags))
     return;
   ImGui::TableSetupScrollFreeze(1, 1);
   for (int c = 0; c < kCCols; ++c)
@@ -270,11 +313,14 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
   kit::head_row(kCCols, [&](int c) -> kit::Head {
     switch (c) {
     case kCName:
-      return {"条件", "条件表 beta/risk/Cond.hpp (悬停 = 情形 / 关键词 / 按年事件数); 点行 = 选中\n强度弱的行淡出 (不给卖出方案)"};
+      return {"条件", "条件表 beta/risk/Cond.hpp (悬停 = 情形 / 关键词 / 检验与重叠 / 按年事件数); 点行 = 选中\n原序按组分节, 点组行折起 / 展开\n强度弱 / 样本少的行淡出 (不给卖出方案)"};
     case kCGroup:
       return {"组"};
     case kCEvents:
       return {"事件", "计入的事件数 (不在库内的不计)", 0, true};
+    case kCTest:
+      return {"检验", "谷底期限上毛超额中位的可信度 (条件一多, 单看中位挑强利空必有假的):\n• 样本少 = 事件 < 30 (不给卖出方案)\n• 不显著 = 按事件日成簇自助重抽的 95% 上沿 ≥ 0\n"
+                      "• 不稳 = 前后两半 (按事件日对半) 有一半 ≥ 0\n• 可信 = 都过\n悬停格 = 区间 / 两半 / 独占 (剥掉同篇别的条件后的读数) / 共窗最多的别的条件"};
     case kCStrength:
       return {"强度", "毛的超额中位曲线 (平滑) 的谷底: ≤ −10% 强 / ≤ −5% 中 / 否则弱 (弱 = 整行淡出, 不给卖出方案); 悬停格 = 谷底读数"};
     case kCTenor:
@@ -286,19 +332,22 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
     case kCBest:
       return {"最优卖出", "强度 ≥ 中: 卖出方案 T+d开 / T+d收 (d ≤ 20, 名义在第 d 日开盘 / 收盘卖, 卖不出按卖法顺延) 里净超额中位最高的一个; 悬停格 = 全部方案"};
     case kCRet:
-      return {"收益期限", "超额收益的中位 × 持有期 (形状; 读数看悬停):\n• 面积 = 毛 (理想, 自零线起, 涨红跌绿)\n• 细线 = 净 (按最优卖出方案的卖法; 强度弱无方案 = 不画)\n"
-                          "• 淡红带 = 毛 → 净 的损耗 (卖不掉的代价)\n纵轴本图铺满 (含零线); T+10 起按 ±日数/10 的邻期中位平滑显示; 悬停 = 放大图 + 原值"};
+      return {.name = "收益",
+              .tip = "超额收益的中位 × 持有期 (形状; 读数看悬停):\n• 面积 = 毛 (理想, 自零线起, 涨红跌绿)\n• 细线 = 净 (按最优卖出方案的卖法; 强度弱无方案 = 不画)\n"
+                     "• 淡红带 = 毛 → 净 的损耗 (卖不掉的代价)\n纵轴本图铺满 (含零线); T+10 起按 ±日数/10 的邻期中位平滑显示; 悬停 = 放大图 + 原值",
+              .keys = kRetKeys};
     default:
-      return {"卖出期限", "名义价点的成交占比 × 持有期: 每期一柱, 底起 可卖 (绿) / 封跌停 (红) / 停牌 (黄), 合计 100%; 悬停 = 读数"};
+      return {.name = "卖出", .tip = "名义价点的成交占比 × 持有期: 每期一柱, 底起 可卖 (绿) / 封跌停 (红) / 停牌 (黄), 合计 100%; 悬停 = 读数", .keys = kFillKeys};
     }
   });
   const risk::Study &st = r.study;
   const kit::SheetSort so = kit::sheet_sort();
-  if (s.of_gen != r.gen || s.of_sort != so) {
-    s.of_gen = r.gen, s.of_sort = so;
-    s.order.resize(kCondCount);
+  if (s.of_gen != r.gen || s.of_sort != so || s.of_search != s.cond_search) {
+    s.of_gen = r.gen, s.of_sort = so, s.of_search = s.cond_search;
+    s.order.clear();
     for (uint32_t c = 0; c < kCondCount; ++c)
-      s.order[c] = c;
+      if (cond_match(c, s.cond_search))
+        s.order.push_back(c);
     kit::sheet_order(s.order, so, [&](uint32_t c) {
       if (so.col == kCGroup)
         return kit::SheetKey(std::string_view(kConds[c].group));
@@ -306,6 +355,8 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
       switch (so.col) {
       case kCEvents:
         return kit::SheetKey(static_cast<double>(x.events));
+      case kCTest:
+        return kit::SheetKey(static_cast<double>(x.verdict));
       case kCStrength:
         return kit::SheetKey(static_cast<double>(x.drop));
       case kCTenor:
@@ -321,16 +372,38 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
       }
     });
   }
-  for (const uint32_t c : s.order) {
+  // 原序 = 按组分节 (组行: 点 = 折起 / 展开); 表头排序 = 平铺
+  s.folded.resize(kCondCount);
+  const bool grouped = so.col < 0;
+  for (size_t i = 0; i < s.order.size(); ++i) {
+    const uint32_t c = s.order[i];
+    const risk::CondId grp = risk::kGroupOf[c];
+    if (grouped && (i == 0 || risk::kGroupOf[s.order[i - 1]] != grp)) {
+      size_t n = 0;
+      for (size_t j = i; j < s.order.size() && risk::kGroupOf[s.order[j]] == grp; ++j)
+        ++n;
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(kCName);
+      ImGui::PushID(static_cast<int>(kCondCount + grp));
+      ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kAcc);
+      if (ImGui::Selectable(base::strf("%s %s  %zu", s.folded[grp] ? "▸" : "▾", kConds[grp].group, n).c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+        s.folded[grp] ^= 1;
+      ImGui::PopStyleColor();
+      ImGui::PopID();
+    }
+    if (grouped && s.folded[grp])
+      continue;
     const risk::CondStat &cs = st.conds[c];
     ImGui::TableNextRow();
     ImGui::PushID(static_cast<int>(c));
-    const bool weak = cs.strength == risk::kWeak;
+    ImGui::TableSetColumnIndex(kCName);
+    if (s.cond == static_cast<int>(c))
+      kit::sel_row();
+    const bool weak = cs.strength == risk::kWeak || cs.events < risk::kMinEvents;
     if (weak)
       ImGui::PushStyleVar(ImGuiStyleVar_Alpha, kWeakAlpha);
-    ImGui::TableSetColumnIndex(kCName);
     const ImVec2 at = ImGui::GetCursorPos();
-    if (ImGui::Selectable("##pick", s.cond == static_cast<int>(c), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
+    if (ImGui::Selectable("##pick", false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
       s.cond = static_cast<int>(c);
     const bool row_hot = ImGui::IsItemHovered();
     const auto hot = [&](int col) { return row_hot && ImGui::TableGetHoveredColumn() == col; };
@@ -345,6 +418,16 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
       ImGui::Text("%u", cs.events);
     else
       ImGui::TextDisabled("0");
+    ImGui::TableSetColumnIndex(kCTest);
+    if (cs.verdict != risk::kVerdictNa) {
+      ImGui::TextColored(kVerdictCols[cs.verdict], "%s", kVerdictNames[cs.verdict]);
+      if (hot(kCTest)) {
+        kit::Card card{.title = std::string(kConds[c].name) + "  ·  检验"};
+        test_rows(card, cs);
+        card.show();
+      }
+    } else
+      ImGui::TextDisabled("%s", base::kNa);
     // 分类四列: 格里只写档 (无 = −), 读数在悬停
     ImGui::TableSetColumnIndex(kCStrength);
     if (cs.trough >= 0) {
@@ -407,6 +490,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r, float h) {
     ImGui::PopID();
   }
   ImGui::EndTable();
+  s.cond_w = ImGui::TableFindByID(ImGui::GetID("##risk_conds"))->ColumnsAutoFitWidth;
 }
 
 // ---- CAR (头一行 = 条件名 + 分类档; 读数 / 次日 / 首个可卖日的分布在悬停) ----
@@ -426,6 +510,8 @@ void car_head(const risk::CondStat &cs, size_t c) {
       tag(kTierCols[cs.gap], (std::string("低开") + kGapNames[cs.gap]).c_str());
     if (cs.severe)
       tag(kit::theme::kBad, "次日严重");
+    if (cs.verdict != risk::kVerdictNa)
+      tag(kVerdictCols[cs.verdict], kVerdictNames[cs.verdict]);
     if (cs.best >= 0)
       tag(kit::theme::kAcc, ("最优卖出 " + plan_name(cs.best)).c_str());
   } else {
@@ -449,6 +535,7 @@ void car_head(const risk::CondStat &cs, size_t c) {
   card.row("首个可卖日", sell);
   if (cs.best >= 0)
     card.row("最优卖出", base::strf("%s  净超额中位 %+.2f%%", plan_name(cs.best).c_str(), 100.0 * cs.plan[cs.best]));
+  test_rows(card, cs);
   card.show();
 }
 
@@ -505,15 +592,13 @@ void ev_card(const risk::Events &ev, uint32_t e, const data::asset::Info &info) 
     card.note(base::strf("… 另 %zu 篇", ds.size() - kCardDocs));
   card.note(ev.docs[ds[0]].url.empty() ? "首篇无附件" : "双击 = 浏览器打开首篇附件");
   card.show();
-  if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ev.docs[ds[0]].url.empty()) {
-    const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
-    assert(open && "ImGui: 无 Platform_OpenInShellFn");
-    open(ImGui::GetCurrentContext(), (std::string(risk::kAdjunctHost) + ev.docs[ds[0]].url).c_str());
-  }
+  if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ev.docs[ds[0]].url.empty())
+    open_url(ev.docs[ds[0]].url);
 }
 
 void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info &info) {
   const risk::Events &ev = *r.win->events;
+  const risk::Windows &win = *r.win;
   const risk::Study &st = r.study;
   const size_t c = static_cast<size_t>(s.cond);
   const int nl = net_line(st.conds[c]); // 净线 = 本条件最优卖出方案的卖法
@@ -538,7 +623,7 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
     case kETitle:
       return {"首篇标题", "悬停 = 所并各篇; 双击 = 浏览器打开首篇附件"};
     case kERet:
-      return {"收益期限", "本事件的超额收益 × 持有期 (画法同条件表, 净 = 本条件最优卖出方案的卖法, 不平滑); 纵轴本图铺满; 悬停 = 放大图 + 读数 + 名义价点的成交"};
+      return {.name = "收益", .tip = "本事件的超额收益 × 持有期 (画法同条件表, 净 = 本条件最优卖出方案的卖法, 不平滑); 纵轴本图铺满; 悬停 = 放大图 + 读数 + 名义价点的成交", .keys = kRetKeys};
     default:
       return {"首可卖", "首个可卖日 (第几个交易日; >25 = 窗内都不可卖, — = 窗被库末截断)", 0, true};
     }
@@ -551,15 +636,16 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
     for (uint32_t i = st.lo[c + 1]; i-- > st.lo[c];)
       s.events.push_back(i);
     kit::sheet_order(s.events, so, [&](uint32_t i) {
-      const risk::Row &w = st.rows[i];
-      const risk::Event &x = ev.events[w.ev];
+      const uint32_t e = st.rows[i];
+      const risk::Path &w = st.path_of(win, e);
+      const risk::Event &x = ev.events[e];
       switch (so.col) {
       case kECode:
         return kit::SheetKey(code_of(info, x.id));
       case kEName:
         return kit::SheetKey(name_of(info, x.id));
       case kETitle:
-        return kit::SheetKey(ev.docs[ev.of[w.ev][0]].title);
+        return kit::SheetKey(ev.docs[ev.of[e][0]].title);
       case kESell:
         return kit::SheetKey(w.sell < 0 ? kit::kNoKey : w.sell == 0 ? 99.0
                                                                     : static_cast<double>(w.sell));
@@ -572,8 +658,9 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
   clip.Begin(static_cast<int>(s.events.size()), ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2.0f);
   while (clip.Step())
     for (int k = clip.DisplayStart; k < clip.DisplayEnd; ++k) {
-      const risk::Row &w = st.rows[s.events[static_cast<size_t>(k)]];
-      const risk::Event &x = ev.events[w.ev];
+      const uint32_t e = st.rows[s.events[static_cast<size_t>(k)]];
+      const risk::Path &w = st.path_of(win, e);
+      const risk::Event &x = ev.events[e];
       ImGui::TableNextRow();
       ImGui::PushID(k);
       ImGui::TableSetColumnIndex(kEDate);
@@ -583,11 +670,11 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
       ImGui::TableSetColumnIndex(kEName);
       ImGui::TextUnformatted(name_of(info, x.id).c_str());
       ImGui::TableSetColumnIndex(kETitle);
-      const std::span<const uint32_t> ds = ev.of[w.ev];
+      const std::span<const uint32_t> ds = ev.of[e];
       ImGui::Selectable(ds.size() > 1 ? base::strf("%s  (+%zu)", ev.docs[ds[0]].title.c_str(), ds.size() - 1).c_str() : ev.docs[ds[0]].title.c_str(), false,
                         ImGuiSelectableFlags_AllowDoubleClick);
       if (ImGui::IsItemHovered())
-        ev_card(ev, w.ev, info);
+        ev_card(ev, e, info);
       const float *net = nl < 0 ? nullptr : w.y[nl];
       const auto ret_at = [&](ImVec2 p, ImVec2 sz) { ret_draw(p, sz, w.y[risk::kGross], net); };
       ImGui::TableSetColumnIndex(kERet);
@@ -616,23 +703,127 @@ void ev_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info
   ImGui::EndTable();
 }
 
-// ---- 顶条 ----
-// 图例: 收益 (毛面积 / 净线 / 损耗带) | 卖出占比三段
-void legend() {
-  const auto item = [](const ImVec4 &col, const char *name, const char *mark = "━") {
-    ImGui::TextColored(col, "%s %s", mark, name);
-    ImGui::SameLine();
-  };
-  item(kit::kDn, kGrossName, "■");
-  item(kNetCol, kNetName);
-  item(kLimitCol, "损耗", "■");
-  ImGui::TextDisabled("|");
-  ImGui::SameLine();
-  item(kOkCol, "可卖");
-  item(kLimitCol, "封跌停");
-  item(kHaltCol, "停牌");
+// ---- 审阅清单 (调关键词; 不受池筛, 不去重): 命中 = 看误报 / 被挡 = 看误杀 / 同组他中 = 看漏召 ----
+enum RvCol : int { kRDate,
+                   kRCode,
+                   kRName,
+                   kRTitle,
+                   kRKey,
+                   kRCols };
+constexpr const char *kViewNames[] = {"事件", "命中", "被挡", "同组他中"};
+constexpr const char *kViewTips[] = {
+    "本条件计入的事件 (受池筛, 同股 20 个交易日内去重)",
+    "标题命中本条件的全部公告 (不受池筛, 不去重): 看误报; 词 = 命中的进入词",
+    "进入词中了但被排除词挡下的公告: 看误杀; 词 = 进入词 · 排除词",
+    "同组别的条件命中而本条件没中的公告: 看漏召; 词 = 命中的同组条件"};
+static_assert(std::size(kViewNames) == size_t{risk::kReviews} + 1 && std::size(kViewTips) == size_t{risk::kReviews} + 1);
+
+// 条件下标表 → 名 (" · " 连)
+std::string cond_names(std::span<const risk::CondId> cs) {
+  std::string out;
+  for (const risk::CondId c : cs)
+    out += (out.empty() ? "" : " · ") + std::string(kConds[c].name);
+  return out.empty() ? std::string(base::kNa) : out;
+}
+void doc_card(const risk::Doc &d, const data::asset::Info &info) {
+  kit::Card card{.title = name_of(info, d.id) + "  " + code_of(info, d.id) + "  ·  " + base::dash(d.d) + (d.minute ? " " + base::hm(d.minute) : std::string())};
+  card.row("标题", d.title).row("命中", cond_names(d.conds)).row("被挡", cond_names(d.blocked));
+  card.note(d.url.empty() ? "无附件" : "双击 = 浏览器打开附件");
+  card.show();
+  if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !d.url.empty())
+    open_url(d.url);
 }
 
+void review_sheet(TabRiskState &s, const app::RiskResult &r, const data::asset::Info &info) {
+  const risk::Events &ev = *r.win->events;
+  const size_t c = static_cast<size_t>(s.cond);
+  const int kind = s.view - 1;
+  if (s.rv_gen != r.gen || s.rv_key != s.cond || s.rv_view != s.view || s.rv_of != s.rv_search) {
+    s.rv_gen = r.gen, s.rv_key = s.cond, s.rv_view = s.view, s.rv_of = s.rv_search;
+    s.rv_rows.clear();
+    const std::span<const uint32_t> ds = ev.review[kind][c];
+    for (size_t i = ds.size(); i-- > 0;)
+      if (s.rv_search.empty() || ev.docs[ds[i]].title.find(s.rv_search) != std::string::npos)
+        s.rv_rows.push_back(ds[i]);
+  }
+  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings | kit::kSheetFlags;
+  if (!ImGui::BeginTable("##risk_review", kRCols, kFlags))
+    return;
+  ImGui::TableSetupScrollFreeze(1, 1);
+  for (int k = 0; k < kRCols; ++k)
+    ImGui::TableSetupColumn("##r", k == kRTitle ? ImGuiTableColumnFlags_WidthFixed : ImGuiTableColumnFlags_None, k == kRTitle ? kit::em(28.0f) : 0.0f);
+  kit::head_row(kRCols, [&](int k) -> kit::Head {
+    switch (k) {
+    case kRDate:
+      return {"发布日", "降序"};
+    case kRCode:
+      return {"代码"};
+    case kRName:
+      return {"名称", "当前简称"};
+    case kRTitle:
+      return {"标题", "悬停 = 该篇命中 / 被挡的各条件; 双击 = 浏览器打开附件"};
+    default:
+      return {"词", kViewTips[s.view]};
+    }
+  });
+  const risk::CondDef &d = kConds[c];
+  ImGuiListClipper clip;
+  clip.Begin(static_cast<int>(s.rv_rows.size()), ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2.0f);
+  while (clip.Step())
+    for (int k = clip.DisplayStart; k < clip.DisplayEnd; ++k) {
+      const risk::Doc &x = ev.docs[s.rv_rows[static_cast<size_t>(k)]];
+      ImGui::TableNextRow();
+      ImGui::PushID(k);
+      ImGui::TableSetColumnIndex(kRDate);
+      ImGui::TextUnformatted(base::dash(x.d).c_str());
+      ImGui::TableSetColumnIndex(kRCode);
+      ImGui::TextDisabled("%s", code_of(info, x.id).c_str());
+      ImGui::TableSetColumnIndex(kRName);
+      ImGui::TextUnformatted(name_of(info, x.id).c_str());
+      ImGui::TableSetColumnIndex(kRTitle);
+      ImGui::Selectable(x.title.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
+      if (ImGui::IsItemHovered())
+        doc_card(x, info);
+      ImGui::TableSetColumnIndex(kRKey);
+      if (kind == risk::kReviewHit)
+        ImGui::TextUnformatted(std::string(base::keys::first_key(x.title, d.any)).c_str());
+      else if (kind == risk::kReviewBlocked) {
+        ImGui::TextUnformatted(std::string(base::keys::first_key(x.title, d.any)).c_str());
+        ImGui::SameLine();
+        ImGui::TextColored(kit::theme::kBad, "· %s", std::string(base::keys::first_key(x.title, d.none)).c_str());
+      } else {
+        std::vector<risk::CondId> peer;
+        for (const risk::CondId o : x.conds)
+          if (risk::kGroupOf[o] == risk::kGroupOf[c])
+            peer.push_back(o);
+        ImGui::TextUnformatted(cond_names(peer).c_str());
+      }
+      ImGui::PopID();
+    }
+  ImGui::EndTable();
+}
+
+// 右下的档位条: 事件表 ⇄ 三张审阅清单 (各带条数) + 审阅清单的检索框
+void lower_bar(TabRiskState &s, const app::RiskResult &r) {
+  const risk::Events &ev = *r.win->events;
+  const size_t c = static_cast<size_t>(s.cond);
+  for (int k = 0; k <= risk::kReviews; ++k) {
+    if (k)
+      ImGui::SameLine(0, 2);
+    const size_t n = k == 0 ? r.study.lo[c + 1] - r.study.lo[c] : ev.review[k - 1][c].size();
+    if (kit::toggle_btn(base::strf("%s %zu###risk_view%d", kViewNames[k], n, k).c_str(), s.view == k))
+      s.view = k;
+    if (ImGui::IsItemHovered())
+      kit::tip("%s", kViewTips[k]);
+  }
+  if (s.view == 0)
+    return;
+  ImGui::SameLine(0, 16);
+  ImGui::SetNextItemWidth(kit::em(16.0f));
+  kit::input_text("##risk_rv_search", s.rv_search, "检索标题");
+}
+
+// ---- 顶条 ----
 void pool_combo(TabRiskState &s) {
   const std::span<const features::store::PoolDef> pools = features::store::feature_pools();
   if (static_cast<size_t>(s.filter.pool) >= pools.size())
@@ -659,7 +850,7 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
   const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
   const ImVec4 busy = kit::status_color(state::TaskStatus::Kind::Busy);
   if (ph == base::Phase::Loading) {
-    constexpr const char *kWhat[] = {"读 all.bar 原料", "扫公告分片", "读事件窗", "统计"};
+    constexpr const char *kWhat[] = {"读 all.bar 原料", "扫公告月件", "读事件窗", "统计"};
     ImGui::TextColored(busy, "%s %zu/%zu", kWhat[static_cast<size_t>(service.stage.load(std::memory_order_relaxed))], done, total);
   } else if (ph == base::Phase::Running)
     ImGui::TextColored(busy, "统计中…");
@@ -667,7 +858,7 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
     ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
   else if (r && fresh) {
     const features::pool::Strip &t = *r->win->strip;
-    ImGui::TextDisabled("公告 %zu 篇命中 · 事件 %zu · 库 %s ~ %s", r->win->events->docs.size(), r->win->events->events.size(), base::dash(t.dates.front()).c_str(),
+    ImGui::TextDisabled("公告 %zu 篇命中或被挡 · 事件 %zu · 库 %s ~ %s", r->win->events->docs.size(), r->win->events->events.size(), base::dash(t.dates.front()).c_str(),
                         base::dash(t.dates.back()).c_str());
   } else
     ImGui::TextDisabled("计算中…");
@@ -683,8 +874,6 @@ void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee
 
   pool_combo(s);
   ImGui::SameLine(0, 16);
-  legend();
-  ImGui::SameLine(0, 16);
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
     kit::tip("%s", kRiskTip);
@@ -693,18 +882,31 @@ void render_tab_risk(app::RiskService &service, TabRiskState &s, const rule::Fee
   if (!show)
     return;
 
+  // 左 = 条件表 (宽 = 上帧内容宽 + 面板内边距 / 边 / 竖滚条), 右 = CAR 上 · 事件表下
   const ImVec2 av = ImGui::GetContentRegionAvail();
-  const float sp = ImGui::GetStyle().ItemSpacing.y, low = av.y * kCarFrac, top = av.y - low - sp;
-  cond_sheet(s, *show, top);
+  const ImGuiStyle &st = ImGui::GetStyle();
+  const float frame = 2.0f * (kit::em(kit::kPanelPad.x) + 1.0f) + st.ScrollbarSize;
+  const float left = std::min(s.cond_w > 0.0f ? s.cond_w + frame : kit::em(kCondEm), av.x * kCondMaxFrac);
+  const float right = av.x - left - st.ItemSpacing.x, top = av.y * kCarFrac, low = av.y - top - st.ItemSpacing.y;
+  kit::begin_panel("##risk_cond_panel", kit::Tone::Mid, ImVec2(left, av.y));
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  kit::input_text("##risk_cond_search", s.cond_search, "检索条件 (名 / 组 / 关键词 / 情形)");
+  cond_sheet(s, *show);
+  kit::end_panel();
   s.cond = std::clamp(s.cond, 0, static_cast<int>(kCondCount) - 1);
-  const float right = kit::sheet_width(av.x) * 1.4f, left = av.x - right - ImGui::GetStyle().ItemSpacing.x;
-  kit::begin_panel("##risk_car_panel", kit::Tone::Mid, ImVec2(left, low));
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  kit::begin_panel("##risk_car_panel", kit::Tone::Mid, ImVec2(right, top), 0, kit::kPanelPadTight);
   car_plot(s, *show, ImGui::GetContentRegionAvail());
   kit::end_panel();
-  ImGui::SameLine();
   kit::begin_panel("##risk_ev_panel", kit::Tone::Mid, ImVec2(right, low));
-  ev_sheet(s, *show, info);
+  lower_bar(s, *show);
+  if (s.view == 0)
+    ev_sheet(s, *show, info);
+  else
+    review_sheet(s, *show, info);
   kit::end_panel();
+  ImGui::EndGroup();
 }
 
 } // namespace beta::gui

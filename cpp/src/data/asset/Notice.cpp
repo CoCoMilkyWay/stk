@@ -9,7 +9,9 @@
 #include "data/fund/Store.hpp"
 #include "lib/base/file/Parquet.hpp"
 #include "lib/base/file/Snap.hpp"
+#include "lib/base/hash/Hash.hpp"
 #include "lib/base/os/Sys.hpp"
+#include "lib/base/text/Keys.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/rule/Sec.hpp"
@@ -64,14 +66,14 @@ constexpr Rule kRules[] = {
 };
 // clang-format on
 
-bool has_any(std::string_view s, std::string_view keys) {
-  for (std::size_t i = 0; i < keys.size();) {
-    const std::size_t j = std::min(keys.find('|', i), keys.size());
-    if (s.find(keys.substr(i, j - i)) != std::string_view::npos)
-      return true;
-    i = j + 1;
-  }
-  return false;
+const base::keys::Rules &matcher() {
+  static const base::keys::Rules m = [] {
+    std::vector<base::keys::Rule> r;
+    for (const Rule &x : kRules)
+      r.push_back({x.any, x.none});
+    return base::keys::Rules(r);
+  }();
+  return m;
 }
 
 // ----------------------------------------------------------------------------
@@ -255,6 +257,12 @@ void build(const data::fund::Shard &sh, const std::filesystem::path &p, const He
   });
 }
 
+// 一条记录 r (其文本起于 s: 标题 + 附件路径) → 公告
+Notice notice_of(const Rec &r, const char *s) {
+  const std::string_view t(s, r.title_n + r.url_n);
+  return {r.d, r.minute, r.kb, r.cat, std::string(t.substr(0, r.title_n)), r.url_n ? std::string(kHost).append(t.substr(r.title_n)) : std::string()};
+}
+
 // 月件里的风险类
 void risks_of(const Month &m, std::vector<RiskNotice> &out) {
   const std::vector<Rec> rs = m.recs(0, m.size());
@@ -271,10 +279,8 @@ void risks_of(const Month &m, std::vector<RiskNotice> &out) {
 NoticeCat notice_cat(std::string_view title, std::string_view type) {
   if (data::api::cninfo::tab_of(type) == data::api::cninfo::kRelation)
     return NoticeCat::Rel;
-  for (const Rule &r : kRules)
-    if (has_any(title, r.any) && !has_any(title, r.none))
-      return r.cat;
-  return NoticeCat::Other;
+  const std::size_t r = matcher().first(title);
+  return r < std::size(kRules) ? kRules[r].cat : NoticeCat::Other;
 }
 
 std::vector<Notice> load_notices(std::string_view code) {
@@ -290,10 +296,43 @@ std::vector<Notice> load_notices(std::string_view code) {
     const std::vector<Rec> rs = m.recs(lo, hi);
     const std::uint32_t t0 = rs.front().off;
     const std::string text = m.text(t0, rs.back().off + rs.back().title_n + rs.back().url_n - t0);
-    for (const Rec &r : rs) {
-      const std::string_view s(text.data() + (r.off - t0), r.title_n + r.url_n);
-      out.push_back({r.d, r.minute, r.kb, r.cat, std::string(s.substr(0, r.title_n)), r.url_n ? std::string(kHost).append(s.substr(r.title_n)) : std::string()});
-    }
+    for (const Rec &r : rs)
+      out.push_back(notice_of(r, text.data() + (r.off - t0)));
+  }
+  return out;
+}
+
+std::vector<Ymd> notice_months() {
+  std::vector<Ymd> out;
+  for (const disk::Key &k : disk::list(disk::RunNoticeMonth))
+    out.push_back(k.date);
+  std::ranges::sort(out);
+  return out;
+}
+
+std::uint64_t notices_fp() {
+  std::uint64_t h = base::hash::kFnv;
+  for (const Ymd d : notice_months())
+    if (const Month m(disk::path(disk::RunNoticeMonth, {.date = d})); m.ok())
+      h = base::hash::sep(base::hash::fnv_u64(base::hash::fnv_u64(base::hash::fnv_u64(base::hash::fnv_u64(h, static_cast<std::uint64_t>(d)), m.head().rules), m.head().bytes),
+                                              static_cast<std::uint64_t>(m.head().mtime)));
+  return h;
+}
+
+MonthNotices month_notices(Ymd month) {
+  const Month m(disk::path(disk::RunNoticeMonth, {.date = month}));
+  MonthNotices out;
+  if (!m.ok() || m.size() == 0)
+    return out;
+  const std::vector<Rec> rs = m.recs(0, m.size());
+  const std::string text = m.text(0, rs.back().off + rs.back().title_n + rs.back().url_n);
+  out.of.v.reserve(rs.size());
+  for (std::size_t k = 0; k < m.codes().size(); ++k) {
+    out.codes.emplace_back(code_view(m.codes()[k]));
+    const auto [lo, hi] = m.span(k);
+    for (std::uint64_t j = lo; j < hi; ++j)
+      out.of.v.push_back(notice_of(rs[j], text.data() + rs[j].off));
+    out.of.off.push_back(static_cast<std::uint32_t>(out.of.v.size()));
   }
   return out;
 }

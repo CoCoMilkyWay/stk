@@ -1,5 +1,6 @@
 #include "beta/app/RiskService.hpp"
 
+#include "data/asset/Notice.hpp"
 #include "data/fund/Store.hpp"
 
 #include <utility>
@@ -31,9 +32,9 @@ bool RiskService::run(RiskRequest &req) {
     return false;
 
   const data::fund::Catalog cat;
-  if (cat.shards("announcement").empty())
-    return reply(req, "本地无巨潮 announcement 分片: 先在 Data → Sync 同步巨潮资讯.");
-  if (!events_ || events_->fp != risk::source_fp(cat)) {
+  if (cat.shards("announcement").empty() || data::asset::notice_months().empty())
+    return reply(req, "本地无巨潮公告 (announcement 分片 / 按股月件): 先在 Data → Sync 同步巨潮资讯.");
+  if (!events_ || events_->fp != risk::source_fp()) {
     stage.store(RiskStage::Scan, std::memory_order_relaxed);
     std::shared_ptr<const risk::Events> ev = risk::scan(cat, &cancel_, tick);
     if (!ev)

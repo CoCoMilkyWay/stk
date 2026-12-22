@@ -1,7 +1,7 @@
 // RiskService — Beta→Risk 页的单 worker: 公告风控的事件研究 (引擎 beta/risk)
 //   原料 = 原料带 (pool::strip, 与 Style / 选股表共用; 选了池另取选股表 pool::picks) + 公告事件 (源指纹不变即沿用) + 事件窗 (原料带或事件换了才重读)
 //   请求 = 过滤 (池 / 费率); 只改过滤 = 原料全在, 只重算统计 (基准 = 各基准行分波动档的成员收益中位, 按池留存, 随事件窗换代清空)
-//   进度: Loading = 原料带行 / 公告分片 / 窗覆盖的行 (stage 指明哪一段), Running = 统计
+//   进度: Loading = 原料带行 / 公告月件 / 窗覆盖的行 (stage 指明哪一段), Running = 统计
 // 线程模型 (lib/base/thread/Service.hpp, 随对象): 整件发布 Latest<RiskResult> (UI 经 latest)
 #pragma once
 
@@ -33,7 +33,7 @@ struct RiskResult {
 };
 
 enum class RiskStage : uint8_t { Strip, // 原料带 / 选股表
-                                 Scan,  // 公告分片
+                                 Scan,  // 公告月件
                                  Win,   // 事件窗
                                  Study };
 

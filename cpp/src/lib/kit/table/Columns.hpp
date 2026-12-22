@@ -3,7 +3,7 @@
 // 表格的列 (全部表同一套; 只依赖主题与 ImGui, -ffast-math 档的页面也可放心引):
 //   表头一格 head_cell (Head = 名 · 悬停说明 · 格底色): TableHeader 只铺底、管点击 / 右键菜单与画排序箭头, 列名自画 (次要色, 与格里的读数分开);
 //     排序箭头的位只给正在排的列 (ImGui 给每个可排列都留, 且按留了箭头截名); 列名宽量进列的表头宽 (横滚裁掉的列也交, 否则列宽随可见与否跳变);
-//     格底色 = 同组 (同一等式的分项 / 同一指标族) 同色, 相邻组异色
+//     格底色 = 同组 (同一等式的分项 / 同一指标族) 同色, 相邻组异色; 图形列的图例 = 列名后括号里的单字 (各着其色), 列窄时先截列名
 //   表头一行: head_row(n, col) = 表列 c 的头 col(c) ⇄ head_row() = 各列名 (TableSetupColumn 的名), 无说明 / 无底色
 //   自适应表 Fit: 放不下先收格内边距 (至多收到 1px), 仍放不下则表头在 '|' 处折行; 按上帧量度定, 表宽随之贴合 (begin_fit … end_fit, 列名 fit_name)
 //   表格样式 kSheetFlags = 只留淡横线 (无行底色、无竖线)
@@ -17,18 +17,26 @@
 #include <cmath>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace kit {
 
 inline constexpr ImGuiTableFlags kSheetFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH;
 
-// 表头一格: name 以 ## 起 = 不显 (## 之后 = 身份); tip 空 = 不悬停; bg 0 = 不铺; right = 列名右对齐 (数值列: 与格里右对齐的读数同一右缘, 排序箭头在其右)
+// 表头的图例字 (图形列: 一字一色, 画在列名后的括号里)
+struct HeadKey {
+  const char *text;
+  ImVec4 col;
+};
+// 表头一格: name 以 ## 起 = 不显 (## 之后 = 身份); tip 空 = 不悬停; bg 0 = 不铺; right = 列名右对齐 (数值列: 与格里右对齐的读数同一右缘, 排序箭头在其右);
+//   keys = 图例字 (空 = 无括号)
 struct Head {
   const char *name;
   const char *tip = "";
   ImU32 bg = 0;
   bool right = false;
+  std::span<const HeadKey> keys = {};
 };
 inline void head_cell(const Head &h) {
   ImGuiTable *t = ImGui::GetCurrentTable();
@@ -42,13 +50,32 @@ inline void head_cell(const Head &h) {
   ImGui::PopID();
   const bool hovered = *h.tip && ImGui::IsItemHovered();
   const float arrow = col.SortOrder == -1 ? 0 : col.ContentMaxXHeadersIdeal - at.x; // 箭头与序号
+  // 图例段: " (" 字 " " 字 … ")", 各段 (文字, 色) 依次画
+  std::vector<std::pair<std::string, ImVec4>> keys;
+  for (size_t i = 0; i < h.keys.size(); ++i) {
+    keys.emplace_back(i ? " " : " (", theme::kSub);
+    keys.emplace_back(h.keys[i].text, h.keys[i].col);
+  }
+  if (!keys.empty())
+    keys.emplace_back(")", theme::kSub);
+  float kw = 0.0f;
+  for (const auto &[s, c] : keys)
+    kw += ImGui::CalcTextSize(s.c_str()).x;
   const ImVec2 size = ImGui::CalcTextSize(h.name, end);
-  col.ContentMaxXHeadersIdeal = at.x + std::ceil(size.x) + arrow;
+  col.ContentMaxXHeadersIdeal = at.x + std::ceil(size.x + kw) + arrow;
   const float r = std::max(ImGui::TableGetCellBgRect(t, t->CurrentColumn).Max.x - arrow, at.x);
-  const ImVec2 p(h.right ? std::max(at.x, col.WorkMaxX - arrow - size.x) : at.x, at.y);
+  const ImVec2 p(h.right ? std::max(at.x, col.WorkMaxX - arrow - size.x - kw) : at.x, at.y);
+  const float nr = std::max(r - kw, p.x); // 列名的右界 (窄时先截列名, 图例留全)
+  ImDrawList *dl = ImGui::GetWindowDrawList();
   ImGui::PushStyleColor(ImGuiCol_Text, theme::kSub);
-  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), p, ImVec2(r, at.y + size.y), r, h.name, end, &size);
+  ImGui::RenderTextEllipsis(dl, p, ImVec2(nr, at.y + size.y), nr, h.name, end, &size);
   ImGui::PopStyleColor();
+  const ImVec4 clip(p.x, at.y, r, at.y + size.y);
+  float x = std::min(p.x + size.x, nr);
+  for (const auto &[s, c] : keys) {
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(x, at.y), ImGui::GetColorU32(c), s.c_str(), nullptr, 0.0f, &clip);
+    x += ImGui::CalcTextSize(s.c_str()).x;
+  }
   if (hovered)
     tip("%s", h.tip);
 }

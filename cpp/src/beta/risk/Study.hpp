@@ -17,6 +17,7 @@
 //     低开 = 次日开盘的超额中位 (毛 T+1开) ≤ kDeepGap 深 / ≤ kMidGap 中 / 否则浅; 严重 = 次日可卖率 (基准行次日 有成交 ∧ 最高 > 跌停) < kSevereSell
 //   卖出方案 (强度 ≥ 中): T+d开 / T+d收 (d ≤ kPlanDays) = 名义在第 d 日开盘 / 收盘卖 × 卖不出的顺延法 (首个可交易 / 首个可交易收盘); 各方案的 净超额中位 取最高 = 最优,
 //     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列)
+//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用; 统计按条件并行; 检验 (样本 / 自助区间 / 前后两半) 与重叠 (共窗 / 独占) 见 CondStat
 #pragma once
 
 #include "beta/risk/Event.hpp"
@@ -67,14 +68,18 @@ struct Cell {
   uint8_t eo = 0;                 // 收盘价点可成交码 (factor::stat::kEoBuy | kEoSell; 无成交 = 0)
 };
 
+// 窗 = (资产, 基准行) 一对: 同一对的事件 (多为一篇命中几个条件) 共一窗, 窗上的一切 (直读 / 基准组 / 持有路径) 只算一次
+inline constexpr uint32_t kNoWin = UINT32_MAX;
 struct Windows {
   std::shared_ptr<const Events> events;
   std::shared_ptr<const features::pool::Strip> strip;
-  std::vector<int32_t> b;                                                                 // [事件] 基准行 (−1 = 不在库内)
-  std::vector<uint16_t> sub;                                                              // [事件] all.bar 轴下标
-  std::vector<Cell> cell;                                                                 // [事件 · kW]
-  std::vector<float> night;                                                               // [行 · A] 当日隔夜收益 = 开盘 / 前收 − 1 (未读的行 / 无成交 = NaN)
-  const Cell &at(size_t e, int k) const { return cell[e * kW + static_cast<size_t>(k)]; } // k = 行 − b ∈ [0, kW)
+  std::vector<uint32_t> win; // [事件] 窗 (不在库内 = kNoWin)
+  std::vector<int32_t> wb;   // [窗] 基准行
+  std::vector<uint16_t> ws;  // [窗] all.bar 轴下标
+  std::vector<Cell> cell;    // [窗 · kW]
+  std::vector<float> night;  // [行 · A] 当日隔夜收益 = 开盘 / 前收 − 1 (未读的行 / 无成交 = NaN)
+  size_t wins() const { return wb.size(); }
+  const Cell &at(size_t v, int k) const { return cell[v * kW + static_cast<size_t>(k)]; } // 窗 v; k = 行 − 基准行 ∈ [0, kW)
 };
 // 各事件的窗: 只读窗所覆盖的行 (进度: 行数); 取消 / 库判废 → nullptr
 std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, std::shared_ptr<const Events> ev,
@@ -88,14 +93,14 @@ inline constexpr int kBk = kPre + kW;     // 收盘基准的 k 槽数 (下标 = 
 inline constexpr int kPlanDays = 20;      // 卖出方案看到第几日
 inline constexpr int kBo = kPlanDays + 1; // 开盘基准的 d 槽数 (下标 = d; 0 不用)
 struct Bench {
-  std::vector<int32_t> slot;  // [行] 基准行 → 槽 (−1 = 没有事件以它为基准行)
+  std::vector<int32_t> slot;  // [行] 基准行 → 槽 (−1 = 没有窗以它为基准行)
   std::vector<float> ret;     // [槽 · kGroups · kBk]
   std::vector<float> open;    // [槽 · kGroups · kBo]
-  std::vector<uint8_t> group; // [事件] 事件股所在组
-  // 事件 e (基准行 b) 的基准: 自 b 收盘到第 k 日收盘 ⇄ 到第 d 日开盘
-  size_t of(size_t e, int b) const { return static_cast<size_t>(slot[static_cast<size_t>(b)]) * kGroups + group[e]; }
-  float at(size_t e, int b, int k) const { return ret[of(e, b) * kBk + static_cast<size_t>(k + kPre)]; }
-  float at_open(size_t e, int b, int d) const { return open[of(e, b) * kBo + static_cast<size_t>(d)]; }
+  std::vector<uint8_t> group; // [窗] 窗中资产所在组
+  // 窗 v (基准行 b) 的基准: 自 b 收盘到第 k 日收盘 ⇄ 到第 d 日开盘
+  size_t of(size_t v, int b) const { return static_cast<size_t>(slot[static_cast<size_t>(b)]) * kGroups + group[v]; }
+  float at(size_t v, int b, int k) const { return ret[of(v, b) * kBk + static_cast<size_t>(k + kPre)]; }
+  float at_open(size_t v, int b, int d) const { return open[of(v, b) * kBo + static_cast<size_t>(d)]; }
 };
 Bench bench(const Windows &w, const features::pool::Picks *pk, features::PoolId p);
 
@@ -157,6 +162,19 @@ enum Band : int { kBandMed,
                   kBandHi, // 75%
                   kBands };
 
+// 检验 (读数 = 谷底期限上毛超额的中位; 条件一多, 单看中位挑强利空必有假的): 事件 < kMinEvents = 样本少 (不给卖出方案);
+//   区间 = 按事件日成簇 (同日事件同涨同跌, 年报季扎堆) 自助重抽 kBoot 次的中位 5% / 95% 分位, 上沿 ≥ 0 = 不显著;
+//   前后两半 (按事件日对半) 的中位有一半 ≥ 0 = 不稳; 都过 = 可信
+//   重叠: 计入事件的窗与别的条件共用 = 共窗 (多为同一篇命中几个条件); 独占 = 不与任何别的条件共窗 → 独占事件的读数 = 剥掉同篇别的条件后本条件自己的份
+inline constexpr uint32_t kMinEvents = 30;
+inline constexpr int kBoot = 500;
+inline constexpr size_t kOverlapTop = 8;  // 共窗最多的别的条件列几个
+enum Verdict : int8_t { kVerdictNa = -1,  // 无谷底
+                        kVerdictFew,      // 样本少
+                        kVerdictNoise,    // 不显著
+                        kVerdictUnstable, // 不稳
+                        kVerdictOk };     // 可信
+
 struct CondStat {
   uint32_t events = 0;  // 计入的事件
   uint32_t outside = 0; // 不在库内的 (不受池筛)
@@ -177,21 +195,35 @@ struct CondStat {
   float sell1 = kNaN; // 次日可卖率
   bool severe = false;
   float plan[kPlans]; // 各方案的净超额中位 (减卖出税佣)
-  int best = -1;      // 最优方案 (强度 < 中 / 无 = −1); plan_line(best) = 该条件的卖法
+  int best = -1;      // 最优方案 (强度 < 中 / 样本少 / 无 = −1); plan_line(best) = 该条件的卖法
+  // 检验 + 重叠 (读数一律在谷底期限)
+  Verdict verdict = kVerdictNa;
+  float ci[2] = {kNaN, kNaN};                       // 中位的自助区间 5% / 95%
+  float half[2] = {kNaN, kNaN};                     // 前半 / 后半事件的中位
+  uint32_t solo = 0;                                // 独占的事件
+  float solo_med = kNaN;                            // 独占事件的中位
+  std::vector<std::pair<CondId, uint32_t>> overlap; // 共窗最多的别的条件 → 共窗事件数 (降序, 至多 kOverlapTop)
 };
 
-struct Row {
-  uint32_t ev = 0;     // Events::events 下标
+// 一窗的持有路径 (与条件无关: 同窗的各条件事件共用)
+struct Path {
   float y[kLines][kH]; // 超额收益 (不可算 = NaN)
   Fill fill[kH];       // 名义价点的成交
   float plan[kPlans];  // 各方案的净超额 (不可算 = NaN)
+  float pre[kPre + 1]; // 理想 CAR 的第 −kPre … 0 日 (其后第 k 日 = 毛 T+k, 同一式)
   int8_t sell = -1;    // 首个可卖日 (0 = 窗内都不可卖, −1 = 窗被库末截断)
+  // 理想 CAR 第 k 日 (k ∈ [−kPre, kMaxDays])
+  float car(int k) const { return k <= 0 ? pre[k + kPre] : y[kGross][k]; }
 };
+static_assert(kTerms[1].n == 1 && !kTerms[1].open && kTerms[kMaxDays].n == kMaxDays, "Path::car: 期限 h ≥ 1 = 第 h 日收盘");
 
 struct Study {
   std::vector<CondStat> conds;   // [条件]
-  std::vector<Row> rows;         // 计入的事件, 条件序 (条件内事件日升序)
+  std::vector<uint32_t> rows;    // 计入的事件 (Events::events 下标), 条件序 (条件内事件日升序)
   uint32_t lo[kCondCount + 1]{}; // 条件 c 的行 = rows[lo[c], lo[c + 1])
+  std::vector<uint32_t> slot;    // [窗] → paths 下标 (未计入任何事件的窗 = kNoWin)
+  std::vector<Path> paths;
+  const Path &path_of(const Windows &w, uint32_t e) const { return paths[slot[w.win[e]]]; } // 计入的事件 e 的路径
 };
 Study study(const Windows &w, const Bench &bench, const features::pool::Picks *pk, const Filter &f);
 
