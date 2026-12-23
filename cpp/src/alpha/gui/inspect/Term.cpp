@@ -75,7 +75,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
     double ann = 0;
     void select(const BufGrid &g, BufMetric metric) {
       b = g.best(metric);
-      if (b.r >= 0)
+      if (b.valid())
         ann = g.at(b).value(metric);
     }
   };
@@ -101,7 +101,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
     if (c == kLs)
       return 100.0 * (q ? h.ls_pnl(amount_of(q), fee).ann() : factor::stat::ls_period(h) * factor::stat::span_per_year(h));
     const BufNode &x = buf_at(i, q);
-    return x.b.r < 0 ? std::nullopt : std::optional(100.0 * x.ann);
+    return x.b.valid() ? std::optional(100.0 * x.ann) : std::nullopt;
   };
   const char *rows[kIdx + 1] = {"多空", "缓冲多头", "池均"};
   const ImVec4 cols[kIdx] = {layers::kColLS, kColBuf};
@@ -304,7 +304,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
     const HoldEval &h = hs[pi];
     const BufStat &bs = h.buf;
     const BufAt b = pc == kBuf ? buf_at(pi, pq).b : BufAt{};
-    const rule::TurnFlow &f = pc == kBuf ? bs.flow[b.r][b.n] : h.turn.lv[0];
+    const rule::TurnFlow &f = pc == kBuf ? bs.at(b).flow : h.turn.lv[0];
     const rule::AmountId amount = amount_of(pq ? pq : 1);
     const factor::stat::Pnl p = pc == kLs ? h.ls_pnl(amount, fee) : h.buf_pnl(b, amount, fee);
     const double gross = p.gross, ppy = p.ppy;
@@ -326,8 +326,7 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
     if (pc == kLs)
       std::snprintf(note, sizeof(note), "½ (多头 %+.2f + 空头 %+.2f)", end_gross(kTop, pi) * bp, end_gross(kBot, pi) * bp);
     else
-      std::snprintf(note, sizeof(note), "前 %g%% · N %g, 日均 %.1f 只 (满仓 %.0f)", factor::stat::kBufRatios[b.r] * 100.0, factor::stat::buf_n(b.n), bs.hold[b.r][b.n],
-                    factor::stat::buf_cap(factor::stat::kBufRatios[b.r], h.cap));
+      std::snprintf(note, sizeof(note), "前 %g%% · N %g, 日均 %.1f 只 (满仓 %.0f)", b.in() * 100.0, factor::stat::buf_n(b.n), bs.at(b).hold, b.cap(h.cap));
     row("毛", v, note);
     double net = gross;
     if (pq > 0) {
@@ -388,7 +387,7 @@ void plot_buf(const EvalStat &e, const rule::Fee &fee, rule::AmountId amount, in
   }
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const BufAt at = buf_heat(g, metric, ImVec2(avail.x, std::max(40.f, avail.y)), true);
-  if (at.r >= 0) {
+  if (at.valid()) {
     ImGui::BeginTooltip();
     buf_cell_tip(g, at);
     ImGui::EndTooltip();

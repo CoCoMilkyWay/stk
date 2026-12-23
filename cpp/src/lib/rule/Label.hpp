@@ -344,7 +344,7 @@ struct HoldGeom {
 constexpr HoldGeom hold_geom_of(const Hold &x) {
   HoldGeom o;
   const int t0 = (hold_days(x.id) + 2) * x.g.S + x.h + 1, t1 = t0 + x.g.S; // 扫的行 [t0, t1)
-  int k0 = -1 << 30;                                                       // known(s), s = −1 时为 −∞
+  int k0 = -(1 << 30);                                                     // known(s), s = −1 时为 −∞
   for (int s = -1; k0 < t1; ++s) {
     const int k1 = x.known(s + 1);
     o.ok = o.ok && k1 >= k0;

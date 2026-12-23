@@ -92,7 +92,7 @@ void grid(TabInspectState &ui, app::KlineService &ksvc, const app::InspectResult
   const ImVec2 half(std::max(50.f, (cell.x - sp) * 0.5f), cell.y);
   const ImVec2 half_v(half.x, std::max(50.f, (half.y - ImGui::GetStyle().ItemSpacing.y) * 0.5f));
   const EvalStat *ev = res ? static_cast<const EvalStat *>(res) : row.has_stat && row.n_hold() == n_hold ? static_cast<const EvalStat *>(&row)
-                                                                                                       : nullptr;
+                                                                                                         : nullptr;
   const char *src = res ? "Inspect" : "Factors Run";
   constexpr const char *kNoStat = "无 stat (Factors 页 Run 或此处重算)";
   if (ev)

@@ -76,7 +76,7 @@ kit::SheetKey col_key(Col c, const FactorRow &r, rule::HoldId hold, const Factor
       return kit::kNoKey;
     const BufGrid g = h->grid(ctx.amount, ctx.fee);
     const BufAt b = g.best();
-    return b.r >= 0 ? g.at(b).pnl.ann() : kit::kNoKey;
+    return b.valid() ? g.at(b).pnl.ann() : kit::kNoKey;
   }
   case kColOps:
     return r.n_ops;
@@ -389,7 +389,7 @@ void buf_cell(const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
     return;
   ImGui::BeginTooltip();
   ImGui::Text("调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", hold_name(hold).c_str(), amount_name(ctx.amount).c_str());
-  if (const BufAt b = g.best(); b.r >= 0)
+  if (const BufAt b = g.best(); b.valid())
     ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g.at(b).pnl.ann(), g.at(b).pnl.turn(), g.at(b).hold);
   else
     ImGui::TextDisabled("无日均持仓 ≥ %.0f 只的本", kBufMinHold);

@@ -40,7 +40,7 @@ std::optional<Model> train(const FitIn &in, const std::atomic<bool> &cancel, bas
   prog.begin(base::Phase::Running, 1 + P * 2 + 2);
   const auto t_all = Clock::now();
   std::string md = detail::report_head(in);
-  CrashStat market_crash;
+  std::vector<uint32_t> bare;
   std::vector<CondStat> market_conds;
   std::vector<MarkPool> cal;
   double study_s = 0, crash_s = 0;
@@ -72,7 +72,7 @@ std::optional<Model> train(const FitIn &in, const std::atomic<bool> &cancel, bas
       crash_s += secs(mid, Clock::now());
       detail::report_pool(md, market ? "全市场" : pools[p].name_cn.c_str(), st, cr, pick);
       if (market) {
-        market_crash = std::move(cr.by_period[kAll]);
+        bare = std::move(cr.bare);
         market_conds = std::move(st[kAll].conds);
       }
       prog.publish(1);
@@ -82,7 +82,7 @@ std::optional<Model> train(const FitIn &in, const std::atomic<bool> &cancel, bas
     return std::nullopt;
   md += "\n## 找新条件 (全市场 · 全期)\n";
   const auto t_disc = Clock::now();
-  detail::discover(md, in, market_crash, cancel, prog);
+  detail::discover(md, in, bare, cancel, prog);
   if (cancelled())
     return std::nullopt;
   detail::report_spread(md, market_conds);

@@ -5,8 +5,7 @@
 // 标的前 (risk_mark): 名前恒留一枚的位 (无也留, 名对齐); 有在挂的 (beta/app/hub/RiskHub.hpp) → 最强一件的牌, 角标 = 另有的件数; 越近解除越淡; 悬停 = 在挂各件
 #pragma once
 
-#include "beta/app/hub/RiskHub.hpp"
-#include "beta/risk/Cond.hpp"  // glyph_of / kConds
+#include "beta/risk/Cond.hpp" // glyph_of / kConds
 #include "beta/risk/Marks.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"

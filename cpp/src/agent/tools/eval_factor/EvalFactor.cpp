@@ -66,7 +66,7 @@ Sweep sweep_of(alpha::factors::SearchTrace &&r) {
 std::vector<DayTrace> days_of(const alpha::factors::Factor &f, const alpha::factors::RunTrace &r) {
   std::vector<DayTrace> out;
   for (const alpha::factors::RunHold &x : r.holds) {
-    assert(x.nav.n == alpha::factors::kNavExcess && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
+    assert(x.nav.n == alpha::factors::kNavSet && x.nav.P == static_cast<int>(r.dates.size()) && x.ric.size() == r.dates.size());
     DayTrace d{.expr = f.find(x.hold)->expr, .dates = {}};
     for (const base::Ymd t : r.dates)
       d.dates.push_back(static_cast<int>(t));
@@ -77,7 +77,7 @@ std::vector<DayTrace> days_of(const alpha::factors::Factor &f, const alpha::fact
       d.cum.push_back(static_cast<float>(ic.s1));
     }
     d.ir = ic.sharpe();
-    for (int i = 0; i < alpha::factors::kNavExcess; ++i)
+    for (int i = 0; i < alpha::factors::kNavSet; ++i)
       (i < alpha::factors::kNavLayers ? d.lay : d.ls).emplace_back(x.nav.at(i), x.nav.at(i) + x.nav.P);
     d.turn.assign(std::begin(x.turn), std::end(x.turn));
     out.push_back(std::move(d));

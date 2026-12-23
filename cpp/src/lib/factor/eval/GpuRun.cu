@@ -11,7 +11,6 @@
 #include "lib/factor/stat/Gpu.cuh"
 #include "lib/factor/ts/Gpu.cuh"
 
-#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <utility>
@@ -448,7 +447,7 @@ struct DevLabels {
 
 } // namespace
 
-// Stat 常驻会话: 标签 + rx[Cmax] 工作区 + 一级 / 出口, open 时全部就位, load 可按同形状新块覆盖标签
+// Stat 常驻会话: rx[Cmax] 工作区; 做行统计才分配标签与出口, load 按同形状新块覆盖标签
 struct StatSession {
   factor::stat::Span s;
   int Cmax = 0;
@@ -469,8 +468,10 @@ StatSession *stat_open(const factor::stat::Span &sh, int Cmax, const rule::Holds
   s->Cmax = Cmax;
   const size_t n = s->s.n();
   const int H = hd.n, D = s->s.days();
-  s->lab.alloc(hd, sh.g.S, sh.T, n);
   s->rx.alloc(static_cast<size_t>(Cmax) * n);
+  if (!H)
+    return s;
+  s->lab.alloc(hd, sh.g.S, sh.T, n);
   s->rows.zalloc(static_cast<size_t>(H) * sh.T);
   s->ric.zalloc(static_cast<size_t>(H) * sh.T);
   s->day.zalloc(static_cast<size_t>(Cmax) * H * D);
@@ -479,7 +480,7 @@ StatSession *stat_open(const factor::stat::Span &sh, int Cmax, const rule::Holds
 }
 
 void stat_load(StatSession *s, const factor::stat::Labels &lab, double *prep_ms) {
-  assert(s);
+  assert(s && s->lab.H);
   const double pms = s->lab.load(lab, s->s, s->tm);
   if (prep_ms)
     *prep_ms = pms;
@@ -488,7 +489,8 @@ void stat_load(StatSession *s, const factor::stat::Labels &lab, double *prep_ms)
 
 void stat_eval(StatSession *ss, const DevPlane *const *x, int C, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::Sum *day,
                factor::stat::Row *rows, float *ric, uint16_t *rx, double *eval_ms) {
-  assert(ss && ss->loaded && x && C >= 1 && C <= ss->Cmax && g && g->m && (day || (!rows && !ric)));
+  assert(ss && x && C >= 1 && C <= ss->Cmax && g && g->m);
+  assert(day ? ss->loaded : (rx && !rows && !ric));
   assert((C == 1 || (!rows && !ric && !rx)) && "一级 / rIC / r16 只单候选可拷回");
   assert(s.T == ss->s.T && s.A == ss->s.A && s.g.S == ss->s.g.S && "块形与会话不符"); // 统计日数随 t_lo / t_back 只减 (open 按两者 = 0 的上界分配)
   factor::stat::assert_span(s);

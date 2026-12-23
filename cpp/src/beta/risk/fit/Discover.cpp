@@ -1,5 +1,5 @@
-#include "beta/risk/fit/Common.hpp"
 #include "beta/risk/Text.hpp"
+#include "beta/risk/fit/Common.hpp"
 
 #include "data/asset/Notice.hpp"
 #include "data/fund/Axis.hpp"
@@ -25,10 +25,10 @@ namespace beta::risk::detail {
 
 namespace {
 
-constexpr size_t kTmplTop = 100;            // 模板表列几行
-constexpr uint32_t kTmplMin = 5;            // 模板入表: 暴跌数下限
-constexpr size_t kDeep = 60;                // 最深的未覆盖暴跌列几个
-constexpr size_t kDeepTitles = 8;           // 每个列几篇
+constexpr size_t kTmplTop = 100;  // 模板表列几行
+constexpr uint32_t kTmplMin = 5;  // 模板入表: 暴跌数下限
+constexpr size_t kDeep = 60;      // 最深的未覆盖暴跌列几个
+constexpr size_t kDeepTitles = 8; // 每个列几篇
 
 std::string cell(std::string s) {
   std::ranges::replace(s, '|', '/');
@@ -73,7 +73,7 @@ struct Rec {
 
 } // namespace
 
-void discover(std::string &md, const FitIn &in, const CrashStat &all, const std::atomic<bool> &cancel, base::Progress &prog) {
+void discover(std::string &md, const FitIn &in, std::span<const uint32_t> bare, const std::atomic<bool> &cancel, base::Progress &prog) {
   const features::pool::Strip &t = *in.w.strip;
   const size_t R = t.days(), A = t.A();
   const auto day = [&](int r) { return t.dates[static_cast<size_t>(std::clamp(r, 0, static_cast<int>(R) - 1))]; };
@@ -83,17 +83,18 @@ void discover(std::string &md, const FitIn &in, const CrashStat &all, const std:
     uint8_t table;
   };
   std::vector<std::vector<Win>> wins(A);
-  for (const uint32_t i : all.bare) {
+  for (const uint32_t i : bare) {
     const Crash &c = in.cr.list[i];
     wins[c.a].push_back({day(c.s - 20), day(c.s + kDropDays - 1), i, 0});
   }
-  uint32_t n_crash[2] = {static_cast<uint32_t>(all.bare.size()), 0};
+  uint32_t n_crash[2] = {static_cast<uint32_t>(bare.size()), 0};
   for (uint32_t i = 0; i < in.cr.list.size(); ++i) {
     const Crash &c = in.cr.list[i];
     if (member(t, nullptr, features::kAllPool, static_cast<size_t>(c.s - 1), c.a))
       wins[c.a].push_back({day(c.s - kLead), day(c.s - 2), i, 1}), ++n_crash[1];
   }
-  const std::unordered_set<uint32_t> deep(all.bare.begin(), all.bare.begin() + static_cast<std::ptrdiff_t>(std::min(kDeep, all.bare.size())));
+  const auto deepest = bare.first(std::min(kDeep, bare.size()));
+  const std::unordered_set<uint32_t> deep(deepest.begin(), deepest.end());
   const std::vector<base::Ymd> months = data::asset::notice_months();
   const data::fund::AssetAxis &axis = data::fund::asset_axis();
   const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
@@ -177,12 +178,12 @@ void discover(std::string &md, const FitIn &in, const CrashStat &all, const std:
   }
 
   md += base::strf("\n### 最深的未覆盖暴跌 (前 %zu; 窗 [s − 20, s + 4] 内的标题, 至多 %zu 篇)\n\n", kDeep, kDeepTitles);
-  for (size_t i = 0; i < std::min(kDeep, all.bare.size()); ++i) {
-    const Crash &c = in.cr.list[all.bare[i]];
+  for (const uint32_t i : deepest) {
+    const Crash &c = in.cr.list[i];
     const uint32_t id = t.axis.global(c.a);
     md += base::strf("- **%s %s** 起跌 %s · %s · 深度 %s\n", code_of(id).c_str(), name_of(in.facts, id).c_str(), base::dash(t.dates[static_cast<size_t>(c.s)]).c_str(), kind_name(c.kind),
                      pct(c.depth).c_str());
-    std::vector<const Rec *> &ts = deep_titles[all.bare[i]];
+    std::vector<const Rec *> &ts = deep_titles[i];
     std::ranges::sort(ts, {}, [](const Rec *r) { return r->d; });
     for (size_t j = 0; j < std::min(kDeepTitles, ts.size()); ++j)
       md += base::strf("  - %s %s\n", base::dash(ts[j]->d).c_str(), ts[j]->title.c_str());

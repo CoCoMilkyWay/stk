@@ -179,7 +179,7 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
   const std::vector<FactorAt> fs = flat(*in_->fund);
   std::vector<std::string> sig;
   for (const FactorAt &a : fs)
-    sig.push_back(strf("%s|%d|%d", a.factor->key.c_str(), a.factor->e.m, a.factor->e.n));
+    sig.push_back(strf("%s|%d|%d", a.factor->key.c_str(), a.factor->e.book.r, a.factor->e.book.n));
   info_.update({sig, data}, [&](std::map<std::string, FactorInfo> &m) {
     m.clear();
     for (const FactorAt &a : fs) {
@@ -194,7 +194,7 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
         for (const alpha::factors::FactorHold &h : f.holds)
           if (h.weighted() && h.expr == e.expr && h.stat)
             if (const alpha::factors::HoldEval *hs = h.stat->find_hold(e.hold))
-              x.turn = factor::stat::turn_ann(*hs, hs->buf.flow[e.m][e.n]);
+              x.turn = factor::stat::turn_ann(*hs, hs->buf.at(e.book).flow);
       }
       m.emplace(a.factor->key, std::move(x));
     }
@@ -238,17 +238,16 @@ void LiveHub::tick(market::app::MarketHub &quote) {
       const alpha::portfolios::LiveScore *s = scored(scores[a.k], a);
       if (!s)
         continue;
-      const int cap = alpha::portfolios::live_cap(*s, a.leg, a.factor->e.m);
-      if (cap <= 0)
-        continue;
       std::vector<uint8_t> held(s->A(), 0);
       for (const auto &[code, n] : a.factor->theo)
         if (const size_t i = index_of(*s, code); i < s->A())
           held[i] = 1;
-      const std::vector<uint8_t> in = alpha::portfolios::live_book(*s, a.leg, a.factor->e.m, a.factor->e.n, held);
-      Inputs::Book b{.cap = cap};
+      const auto book = alpha::portfolios::live_book(*s, a.leg, a.factor->e.book, held);
+      if (book.cap <= 0)
+        continue;
+      Inputs::Book b{.cap = book.cap};
       for (size_t i = 0; i < s->A(); ++i)
-        if (in[i])
+        if (book.in[i])
           b.members.push_back(code_of(*s, i));
       books.emplace(a.factor->key, std::move(b));
     }

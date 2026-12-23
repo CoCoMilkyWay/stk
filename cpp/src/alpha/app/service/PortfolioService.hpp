@@ -37,9 +37,9 @@ struct FactorTask {
   factors::FactorScope scope;
   factors::FactorRef f; // 调仓时刻 f.at = 条目 stat 的 (择时口径取 peak 的)
   rule::HoldId hold = rule::kHoldT1;
-  int m = 0, n = 0; // 条目的缓冲本 (持仓率行 × 缓冲率档) = 账的那一本
+  factors::BufAt book;
   std::string sig() const {
-    return key + "|" + std::to_string(amount_wan(scope.cost.amount)) + "|" + std::to_string(scope.cost.top) + "|m" + std::to_string(m) + "n" + std::to_string(n) + "@" +
+    return key + "|" + std::to_string(amount_wan(scope.cost.amount)) + "|" + std::to_string(scope.cost.top) + "|m" + std::to_string(book.r) + "n" + std::to_string(book.n) + "@" +
            std::to_string(f.at.r[hold]);
   }
 };

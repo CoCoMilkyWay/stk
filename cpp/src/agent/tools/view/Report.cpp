@@ -1,3 +1,4 @@
+#include "agent/base/Config.hpp"
 #include "agent/tools/view/Factor.hpp"
 
 #include <algorithm>
@@ -18,7 +19,7 @@ std::string cum3(double x) { return std::fabs(x) < 5e-4 ? std::string("0") : tex
 // 金额段: 万元整亿写亿
 std::string amount_text(int wan) { return wan >= 10000 && wan % 10000 == 0 ? std::to_string(wan / 10000) + " 亿" : base::thou(wan) + " 万"; }
 // 缓冲本的写法: 持仓率 · N
-std::string book_name(int r, int n) { return "前 " + text::fmt("%g%%", st::kBufRatios[r] * 100) + " · N " + text::fmt("%g", st::buf_n(n)); }
+std::string book_name(st::BufAt b) { return "前 " + text::fmt("%g%%", b.in() * 100) + " · N " + text::fmt("%g", st::buf_n(b.n)); }
 constexpr size_t kEndCells = 100;
 std::string held_n(double x) { return x < 1.0 ? text::fmt("%.1f", x) : text::fmt("%.0f", x); }
 
@@ -152,10 +153,10 @@ void FactorScan::returns(ViewRes &R) const {
     std::vector<Cell> row{label, Cell(text::r3(x.mono), x.mono), Cell(text::r3(x.roll.med), x.roll.med), Cell(text::r4(x.ric.mean), x.ric.mean), text::f2(x.ric.ir), text::f2(x.rac.mean),
                           per(m.ls), Cell((h == ev.best_h ? "*" : "") + text::chg1(m.ls.ann()), m.ls.ann()), Cell(text::fmt("%+.1f", x.sharpe), x.sharpe), text::fmt("%+.2f", x.beta),
                           base::thou(m.ls.turn())};
-    if (m.br < 0)
+    if (!m.best.valid())
       row.insert(row.end(), {"— (没有日均持仓 ≥ " + text::num(alpha::factors::kBufMinHold) + " 只的本)", "—", "—", "—"});
     else
-      row.insert(row.end(), {book_name(m.br, m.bn), per(m.buf), Cell((h == ev.best_b ? "*" : "") + text::chg1(m.buf.ann()), m.buf.ann()), base::thou(m.buf.turn())});
+      row.insert(row.end(), {book_name(m.best), per(m.buf), Cell((h == ev.best_b ? "*" : "") + text::chg1(m.buf.ann()), m.buf.ann()), base::thou(m.buf.turn())});
     tt.rows.push_back(std::move(row));
   }
   pg.table(std::move(tt));
@@ -315,7 +316,8 @@ void FactorScan::holdings(ViewRes &R) const {
   for (size_t j = 0; j < pts.size(); ++j) {
     const auto at = [&](size_t e) {
       const auto &x = ends[e].path[j];
-      return pts[j].second == 0 ? std::string("0") : std::isfinite(x.mean) ? text::fmt("%+.1f", x.mean * 1e4) + " ± " + text::fmt("%.1f", x.se * 1e4) : "—";
+      return pts[j].second == 0 ? std::string("0") : std::isfinite(x.mean) ? text::fmt("%+.1f", x.mean * 1e4) + " ± " + text::fmt("%.1f", x.se * 1e4)
+                                                                           : "—";
     };
     rp.rows.push_back({pts[j].first, at(0), at(1)});
   }
@@ -323,7 +325,6 @@ void FactorScan::holdings(ViewRes &R) const {
       .bullets({how_of({"全池平均, 零点 = 开仓行收盘价", "两端各等距抽 " + base::thou(static_cast<double>(kEvents)) + " 段", "开仓前的点 = 该点到开仓的累计超额, 开仓后的点 = 开仓到该点的累计超额"}),
                 read_of({"前逆后顺 = 反转", "前后同向 = 动量", "期末前走平 = 持有期偏长"})})
       .table(std::move(rp));
-  const int br = me.br, bn = me.bn;
   pg.h4("调仓");
   Tab bt{{"持仓率 \\ 每期 bp"}, {}};
   for (int n = 0; n < st::kBufs; ++n)
@@ -332,8 +333,9 @@ void FactorScan::holdings(ViewRes &R) const {
   for (int r = 0; r < st::kBufRowN; ++r) {
     std::vector<Cell> row{"前 " + text::fmt("%g%%", st::kBufRatios[r] * 100) + " (满仓 " + base::thou(st::kBufRatios[r] * inpool) + " 只)"};
     for (int n = 0; n < st::kBufs; ++n) {
-      const st::Pnl &p = ev.grid.c[r][n].pnl;
-      row.emplace_back(std::string(r == br && n == bn ? "*" : "") + bp(p.gross) + " − " + text::fmt("%.1f", p.cost * 1e4) + " = " + bp(p.net()) + " (" + base::thou(p.turn()) + ")", p.net());
+      const st::BufAt b{r, n};
+      const st::Pnl &p = ev.grid.at(b).pnl;
+      row.emplace_back(std::string(b == me.best ? "*" : "") + bp(p.gross) + " − " + text::fmt("%.1f", p.cost * 1e4) + " = " + bp(p.net()) + " (" + base::thou(p.turn()) + ")", p.net());
     }
     bt.rows.push_back(std::move(row));
   }
@@ -355,7 +357,7 @@ void FactorScan::holdings(ViewRes &R) const {
                "细线一列一字: 持仓 + / − = 该列在 G20 / G1 端的本里 (按上一行的秩) · 成交额 ▁ → █ = 窗口内秩 · 因子分位 ▁ → █ = 0 ~ 1 · exprs ▁ → █ = 窗口内 min ~ max (写在右侧)",
                seg > 1 ? "代码 / 开平时刻交 view_stock {code, date, rows} (至多 " + std::to_string(kStockRows) + " 行) 或 view_book {code, date, time}" : std::string("代码 / 开平日期交 view_stock {code, from, to}")}),
        read_of({"开仓前已大涨 / 大跌 = 追涨 / 抄底", "持仓段内先逆后顺 = 开早了", "平仓后接着同向走 = 平早了", "成交额在开仓处放大 = 信号伴随放量", "两端形态互为镜像 = 同一机制的两面"}),
-       "本 " + book_name(cr, cn) + (br < 0 ? " (本会话没有有效的缓冲多头)" : "") + " · 年换手 " + base::thou(cturn) + " → 目标段长 " + base::thou(hb.target) + " 行 (上限 " + base::thou(hb.cap) + " 行); 入选 G20 " +
+       "本 " + book_name(chart_book) + (me.best.valid() ? "" : " (本会话没有有效的缓冲多头)") + " · 年换手 " + base::thou(cturn) + " → 目标段长 " + base::thou(hb.target) + " 行 (上限 " + base::thou(hb.cap) + " 行); 入选 G20 " +
            base::thou(static_cast<double>(n_seg[0])) + " 段 · G1 " + base::thou(static_cast<double>(n_seg[1])) + " 段"});
   for (int e2 = 0; e2 < 2; ++e2) {
     const char *nm = e2 == 0 ? "G20" : "G1";
@@ -384,7 +386,7 @@ void FactorScan::holdings(ViewRes &R) const {
       likes += (likes.empty() ? "" : ", ") + std::string(e == 0 ? "G20" : "G1") + " 偏向" + fav[e].first + " (" + (likes.empty() ? "提升 " : "") + text::f2(fav[e].second) + ")";
   if (!likes.empty())
     hold.push_back(likes);
-  hold.push_back(br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(alpha::factors::kBufMinHold) + " 只的本" : "缓冲多头最优 " + book_name(br, bn) + " 每期净 " + bp(me.buf.net()) + "bp");
+  hold.push_back(me.best.valid() ? "缓冲多头最优 " + book_name(me.best) + " 每期净 " + bp(me.buf.net()) + "bp" : "缓冲多头没有日均持仓 ≥ " + text::num(alpha::factors::kBufMinHold) + " 只的本");
   R.keys.push_back("持仓: " + base::str::join(hold, " · "));
 }
 

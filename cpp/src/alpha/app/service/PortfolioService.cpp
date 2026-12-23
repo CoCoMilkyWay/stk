@@ -57,7 +57,7 @@ void make_portfolio_req(const state::SharedData &data, std::vector<portfolios::P
     t.key = it.e.key();
     t.f = it.ref();
     t.hold = it.e.hold;
-    t.m = it.e.m, t.n = it.e.n;
+    t.book = it.e.book;
     req.factors.push_back(std::move(t));
   }
   BasketTask b;
@@ -222,33 +222,32 @@ factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors:
     refs.push_back(t->f);
   }
   factors::ForestPass<PortfolioProbes> p(sc, rule::Holds::of({ts.front()->hold}), factors::Roots(*sc.ft, refs));
+  std::vector<size_t> slot;
   for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
     factors::BufBookP &q = p.probes(e).at<factors::BufBookP>();
     const FactorTask &t = *ts[static_cast<size_t>(e)];
-    assert((q.m < 0 || (q.m == t.m && q.bn == t.n)) && "同根的条目须同一缓冲本");
-    q.m = t.m, q.bn = t.n;
+    slot.push_back(q.entries.size());
+    q.entries.push_back({.at = t.book});
   }
   factors::Job j;
-  const factors::Rc rc = factors::eval_job(F, sc, p, j);
-  if (factors::aborted(rc))
-    return rc;
-  const std::vector<base::Ymd> dates = rc == factors::Rc::Ok ? j.dm.stat_dates() : std::vector<base::Ymd>{};
+  const factors::Rc result = factors::eval_job(F, sc, p, j);
+  if (factors::aborted(result))
+    return result;
+  const std::vector<base::Ymd> dates = result == factors::Rc::Ok ? j.dm.stat_dates() : std::vector<base::Ymd>{};
   for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
     const FactorTask &t = *ts[static_cast<size_t>(e)];
     auto b = std::make_shared<PortfolioLedger>();
     b->lv = t.scope.lv;
-    if (b->error = p.why(e, rc, j); b->error.empty()) {
-      const int hi = j.hd().at(t.hold);
-      assert(hi >= 0);
+    if (b->error = p.why(e, result, j); b->error.empty()) {
       b->dates = dates;
       b->amount = t.scope.cost.amount;
       b->keys = {0};
-      static_cast<factors::BookLines &>(*b) = p.probes(e).at<factors::BufBookP>().books(hi);
+      static_cast<factors::BookLines &>(*b) = std::move(p.probes(e).at<factors::BufBookP>().entries[slot[e]].out);
     }
     if (on_book)
       on_book(static_cast<size_t>(e), std::move(b));
   }
-  return rc;
+  return result;
 }
 
 factors::Rc eval_basket_ledgers(const BasketTask &t, factors::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out) {

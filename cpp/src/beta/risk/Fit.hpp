@@ -21,7 +21,7 @@
 
 namespace beta::risk {
 
-inline constexpr uint32_t kPickMin = 30;      // 组合入选: 样本内事件数下限
+inline constexpr uint32_t kPickMin = 30; // 组合入选: 样本内事件数下限
 
 struct FitIn {
   const Windows &w;

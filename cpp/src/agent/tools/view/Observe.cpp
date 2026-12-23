@@ -119,8 +119,8 @@ std::vector<std::string> inputs_of(const FactorSpec &factor, const std::vector<s
 FactorScan::FactorScan(const ViewEnv &e, const Eval &v, const FactorSpec &f, const std::vector<std::string> &exprs, std::string c)
     : env(e), ev(v), factor(f), cut(std::move(c)), seg(e.fsc.ft->seg), s(e, true, inputs_of(f, exprs)), ps(parts_of(seg, e.ctx->open, e.ctx->clock)), pr(part_of_row(ps, seg)), by_tod(ps.size()),
       lag(seg > 1 ? std::max(6 * seg, 31) : 21), hold_rows(hold_on(e.ctx->hold, factor::geo_of(seg)).h), me(v.hs[static_cast<size_t>(e.ctx->hold)]),
-      cr(me.br >= 0 ? me.br : static_cast<int>(std::ranges::find(st::kBufRatios, 0.05) - std::begin(st::kBufRatios))), cn(me.br >= 0 ? me.bn : 0),
-      cturn(v.grid.at({cr, cn}).pnl.turn()), hb(cr, cn, cturn, seg), strong(st::rank_thr(1.0 - kChartTail)), salt(seed_of(f.e.canon)) {
+      chart_book(me.best.valid() ? me.best : st::kBufTop), cturn(v.grid.at(chart_book).pnl.turn()), hb(chart_book, cturn, seg),
+      strong(st::rank_thr(1.0 - kChartTail)), salt(seed_of(f.e.canon)) {
   if (seg > 1) {
     for (const int w : {5, 30})
       b_names.push_back("近 " + std::to_string(w) + " 行收益"), ret_lags.push_back(w);

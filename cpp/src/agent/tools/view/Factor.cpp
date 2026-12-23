@@ -19,34 +19,35 @@ using text::bp2;
 // 没成 = 坏因写进 why
 alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
   const alpha::factors::FactorRef f0{factor.e.canon, factor.frame, st::Ret::Excess};
-  alpha::factors::ForestPass<alpha::factors::DayProbes> fp(env.fsc, env.fsc.ft->y.holds, alpha::factors::Roots(*env.fsc.ft, std::span(&f0, 1)), [&](alpha::factors::DayProbes &q) {
-    q.at<alpha::factors::NavP>().only = env.ctx->hold;
-    q.at<alpha::factors::IcPdfP>().land = true;
-  });
+  const rule::Holds &hd = env.fsc.ft->y.holds;
+  const int hi = hd.at(env.ctx->hold);
+  if (hi < 0)
+    return alpha::factors::Rc::Ok;
+  alpha::factors::ForestPass<alpha::factors::RunProbes> fp(env.fsc, hd, alpha::factors::Roots(*env.fsc.ft, std::span(&f0, 1)));
+  const alpha::factors::RunProbes &q = fp.probes(0);
   alpha::factors::Job job;
-  const alpha::factors::Rc rc = alpha::factors::eval_job(F, env.fsc, fp, job);
+  alpha::factors::Rc rc = alpha::factors::open_job(F, env.fsc, fp.need(), job);
+  if (rc == alpha::factors::Rc::Ok)
+    rc = alpha::factors::run_job(F, job, fp, [&](const alpha::factors::Block &) {
+      const auto &line = q.at<alpha::factors::IcPdfP>().line;
+      const float *rr = line.at(hi);
+      for (int t = 0; t < line.P; ++t) {
+        ++ev.ric.n_total;
+        if (ev.ric.add(rr[t]))
+          ev.ric.smp.push_back(rr[t]);
+      }
+    });
   if (rc != alpha::factors::Rc::Ok) {
     why = fp.why(0, rc, job);
     return rc;
   }
   fp.fill(0, job, ev.est);
   ev.dates = job.dm.stat_dates();
-  const int hi = ev.est.index_of(env.ctx->hold);
-  if (hi < 0)
-    return rc;
   ev.H = &ev.est.by_hold[static_cast<size_t>(hi)];
-  const alpha::factors::DayProbes &q = fp.probes(0);
-  const alpha::factors::LedgerLines &nav = q.at<alpha::factors::NavP>().out; // [kNavExcess][日] 本持有期的超额线
-  assert(nav.P > 0 && static_cast<size_t>(nav.P) == ev.dates.size() && "有统计即有日净值");
-  const float *ls = nav.at(alpha::factors::kNavLayers); // 超额线序: 整组超额 LS 紧随超额分层
-  ev.ls.assign(ls, ls + nav.P);
-  const int T = job.rows();
-  const float *rr = q.at<alpha::factors::IcPdfP>().line.data() + static_cast<size_t>(hi) * static_cast<size_t>(T);
-  for (int t = 0; t < T; ++t) {
-    ++ev.ric.n_total;
-    if (ev.ric.add(rr[t]))
-      ev.ric.smp.push_back(rr[t]);
-  }
+  const auto &hp = q.at<alpha::factors::HoldP>();
+  assert(hp.day[hi].size() == ev.dates.size());
+  ev.ls.reserve(ev.dates.size());
+  st::ls_days(hp.day[hi], hp.hd(hi), 1, [&](double x) { ev.ls.push_back(static_cast<float>(x)); });
   const rule::Fee &fee = env.ctx->fee;
   const rule::AmountId amount = env.ctx->cost.amount;
   for (const alpha::factors::HoldEval &x : ev.est.by_hold) {
@@ -61,11 +62,12 @@ alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const F
     if (x.n < 3)
       continue;
     m.x = &x;
-    if (const auto b = g.best(); b.r >= 0)
-      m.br = b.r, m.bn = b.n, m.buf = g.at(b).pnl;
+    m.best = g.best();
+    if (m.best.valid())
+      m.buf = g.at(m.best).pnl;
     if (ev.best_h < 0 || m.ls.ann() > ev.hs[static_cast<size_t>(ev.best_h)].ls.ann())
       ev.best_h = h;
-    if (m.br >= 0 && (ev.best_b < 0 || m.buf.ann() > ev.hs[static_cast<size_t>(ev.best_b)].buf.ann()))
+    if (m.best.valid() && (ev.best_b < 0 || m.buf.ann() > ev.hs[static_cast<size_t>(ev.best_b)].buf.ann()))
       ev.best_b = h;
   }
   return rc;

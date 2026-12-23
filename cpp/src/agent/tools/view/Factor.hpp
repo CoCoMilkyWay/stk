@@ -1,6 +1,5 @@
 #pragma once
 
-#include "agent/base/Config.hpp"
 #include "agent/tools/view/Chart.hpp"
 #include "agent/tools/view/Scan.hpp"
 #include "agent/tools/view/View.hpp"
@@ -52,7 +51,7 @@ struct EndStats {
 struct Horizon {
   const alpha::factors::HoldEval *x = nullptr;
   st::Pnl ls, buf;
-  int br = -1, bn = -1; // 缓冲多头的本 (br < 0 = 无有效本)
+  st::BufAt best;
 };
 
 struct Eval {
@@ -61,9 +60,9 @@ struct Eval {
   Eval &operator=(const Eval &) = delete;
   alpha::factors::BufGrid grid; // 仅会话持有期的全格, 与调仓表同一份
   alpha::factors::EvalStat est;
-  std::vector<base::Ymd> dates;             // 评估期交易日
-  std::vector<float> ls;                    // [日] 本持有期整组超额 LS 的日收益 (毛)
-  Acc ric;                                  // 本持有期的逐行 rIC
+  std::vector<base::Ymd> dates; // 评估期交易日
+  std::vector<float> ls;        // [日] 本持有期整组超额 LS 的日收益 (毛)
+  Acc ric;                      // 本持有期的逐行 rIC
   const alpha::factors::HoldEval *H = nullptr;
   std::array<Horizon, rule::kHoldCount> hs; // 各持有期
   int best_h = -1, best_b = -1;             // 年化最高的多空 / 缓冲多头所在持有期
@@ -116,7 +115,7 @@ struct FactorScan {
   std::mt19937_64 rng{7};
   // 例图的持仓口径: 本会话的缓冲多头 (没有有效本取 前 5% · N 0 = G20) 逐票滞回; 目标段长按该本的年换手
   const Horizon &me;
-  const int cr, cn;
+  const st::BufAt chart_book;
   const double cturn;
   const HoldBook hb;
   const int strong;

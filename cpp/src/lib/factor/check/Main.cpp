@@ -334,6 +334,11 @@ void check_stat(int A, unsigned seed, Report &rep) {
   namespace sc = factor::stat::check; // 与 factor::check 同名的 Data / Tol 等, 全限定
   ++rep.ops;
   bool op_bad = false;
+  const Diff buf = sc::compare_buffer();
+  ++rep.cases;
+  if (!buf.ok())
+    ++rep.stream_bad;
+  emit(rep, "Stat.buffer", 1, Param{}, "handoff", "cpu", buf, op_bad);
   const int threads = base::exec::hw();
   for_segs(rep, [&](int S) {
     const int T = rows_of(rep, S);

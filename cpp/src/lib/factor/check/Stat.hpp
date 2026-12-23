@@ -3,6 +3,7 @@
 //   无 golden: cpu ↔ gpu 两方 match 即过. 一级 Row 逐 (h, t) 比 (ok / ok_rac / 计数逐位相等, 有效字段容差内),
 //   二级逐日 Sum 逐 (h, 日) 比, 三级 HoldStat 逐字段比 (n / n_rac 逐位相等; 两后端都由各自的逐日 Sum 按日序 stat_of).
 //   另比 账集 ↔ 行核 (compare_book): 因子两端 × 层级的账集批收益 (Book.hpp FactorBooks) = CPU Row 的端组 / 尾部 (绝对, ok 行).
+//   缓冲账 (compare_buffer): 封板跨块续持到结清窗, 全格整块 ⇄ 单本分块逐批核收益与流水。
 //   批: 候选 = 从 x 派生的 kCands 张平面 (CS {x, −x, x²}; TS {x, 1−x, x²}); 参考 = 单候选 CPU 逐张评; 另比 分块 (两块带前后带, 逐日拼回) ≡ 整块.
 //   造数沿用 lib/factor/check/Op.hpp 的 Profile, 两口径各一份 (Data::m.f):
 //     x     CS: Norm (按 profile); TS: 同一 Norm 经 Φ 映到 (0,1) 当分位 (TsRankRoll 的输出形状)
@@ -269,18 +270,66 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   Diff out;
   for (int i = 0; i < d.hd.n; ++i) {
     const Label lb = label_at(d, i, nullptr);
-    book_rows(ex, s, hold_on(d.hd.k[i], s.g), lb, d.eo.data(), FactorBooks{r.rx.data(), d.A, lb.cap}, Impact{}, [&](int, int t, const double *ret, const rule::TurnFlow *) {
+    const BookBlock q{s, d.m.at.on(d.hd.k[i], s.g), lb, d.eo.data()};
+    book_rows(ex, q, FactorBooks{r.rx.data(), d.A, lb.cap}, [&](int t, int b, const BookRow &x) {
       const int at = i * d.T + t;
       const Row &w = r.rows[static_cast<size_t>(at)];
-      if (!w.ok)
-        return;
-      for (int e = 0; e < kEnds; ++e) {
-        detail::cmp1(out, ret[e * kLevels], w.group[end_group(e)], tol, at);
-        for (int j = 0; j < kTails; ++j)
-          detail::cmp1(out, ret[e * kLevels + 1 + j], w.tail[e][j], tol, at);
-      }
+      const int e = b / kLevels, l = b % kLevels;
+      if (w.ok)
+        detail::cmp1(out, x.ret, l ? w.tail[e][l - 1] : w.group[end_group(e)], tol, at);
     });
   }
+  return out;
+}
+
+// 满仓一只: 同秩先取 0, 次日起 0 封板, 结清窗外改持 1。续持按名义收益, 换出前一批按顺延收益。
+inline Diff compare_buffer() {
+  constexpr int A = kGroups, start = 4, change = start + rule::kChainDays + 1, T = change + 2;
+  constexpr BufAt only{kBufTop.r, kBufs - 1};
+  const rule::Hold hd = hold_on(rule::kHoldT1, geo_of(1));
+  std::vector<uint16_t> rx(T * A, kRankNone);
+  std::vector<uint8_t> eo(T * A, kEoBuy | kEoSell);
+  LabelPlanes p;
+  p.assign(T, A, true);
+  std::ranges::fill(p.m, 1);
+  std::ranges::fill(p.cap, 1.f);
+  for (int t = start; t < T; ++t) {
+    rx[t * A] = rx[t * A + 1] = kRankMax;
+    p.lv[t * A] = f2h(0.25f);
+    p.nv[t * A] = f2h(0.125f);
+    if (t > start)
+      eo[t * A] = 0;
+  }
+  Diff out;
+  base::exec::Serial ex;
+  std::vector<BufHeld> held;
+  const auto check = [&](int first, int lo, int hi, int end, BufAt pick) {
+    const Span s{end - first, A, hd.g, lo - first, end - hi};
+    const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + first * A, {}, first};
+    const BufOrder order(ex, s, rx.data() + first * A);
+    int rows = 0;
+    buf_rows(ex, q, order, pick, held, [&](int, int u, BufAt b, const BufRow &x) {
+      if (b != only)
+        return;
+      if (u != lo + rows || x.count != (u >= start))
+        detail::bad(out, u);
+      ++rows;
+      const double ret = u < start || u >= change ? 0.0 : u == change - 1 ? 0.25
+                                                                          : 0.125;
+      detail::cmp1(out, x.ret, ret, {}, u);
+      detail::cmp1(out, x.inv, u >= start, {}, u);
+      detail::cmp1(out, x.flow[rule::kFlowBuy], u == start || u == change, {}, u);
+      detail::cmp1(out, x.flow[rule::kFlowSell], u == change, {}, u);
+      detail::cmp1(out, x.flow[rule::kFlowStuck], u == change, {}, u);
+    });
+    if (rows != hi - lo)
+      detail::bad(out, lo);
+  };
+  constexpr int cut = change - 2;
+  check(0, 0, T, T, {});
+  held.clear();
+  check(0, 0, cut, cut + 1, only);
+  check(cut - rule::kChainDays - 1, cut, T, T, only);
   return out;
 }
 

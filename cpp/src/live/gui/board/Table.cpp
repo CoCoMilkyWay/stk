@@ -1,6 +1,7 @@
 // Live 持仓 · 调仓页: 持仓表 + 事务日志 + 行情图
 #include "live/gui/board/Common.hpp"
 
+#include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/RiskBadge.hpp"
 #include "features/store/Lib.hpp" // kAllPoolName
 #include "lib/kit/table/Sheet.hpp"

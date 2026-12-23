@@ -240,7 +240,7 @@ void head(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int 
     if (const HS *h = row ? hold_of(*row, b.hold) : nullptr; h && h->n >= 3)
       best = h->grid(ctx.amount, ctx.fee).best();
     // 点了组合条目 → 表里只选该权重 (本池本层才有) 并滚到它
-    if (const int pick = alpha::gui::render_portfolio_boxes(pui, row, ctx.pool, ctx.lv, b.hold, best.r, best.n, ctx.fee, ctx.amount); pick >= 0) {
+    if (const int pick = alpha::gui::render_portfolio_boxes(pui, row, ctx.pool, ctx.lv, b.hold, best, ctx.fee, ctx.amount); pick >= 0) {
       const portfolios::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];
       const auto r = std::ranges::find_if(rows, [&](const FactorRow &x) { return e.pool == ctx.pool && e.lv == ctx.lv && x.file == e.file && x.expr == e.expr; });
       if (r != rows.end()) {

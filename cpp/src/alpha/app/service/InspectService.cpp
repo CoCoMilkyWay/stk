@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <numeric>
 #include <string>
 #include <vector>
 
@@ -35,20 +34,19 @@ struct RxAllP : factors::LandCellsP<uint16_t> {
   }
 };
 
-// 池等权逐行收益 → Realize 逐行期线 [hd][评估期行] (块上标签的池基准 mk: 池内全部有标签的格各自做多的等权批收益; 与因子无关, 与 NavP 同一净值引擎) → 各持有期的池均年化
-struct PoolP : factors::LinesP {
-  static constexpr factors::Bytes bytes(int H) { return {.row = static_cast<double>(sizeof(float)) * H}; }
-  void init(const factors::Job &j) {
-    lines(j, j.hd().n, 1, [&](int i) { return j.hd().k[i]; });
-  }
+// 池均年化只需期内已实现的批收益和。
+struct PoolP : factors::ProbeBase {
+  double sum[rule::kHoldCount] = {};
+  int rows = 0;
+  void init(const factors::Job &j) { rows = j.rows(); }
   void close(const factors::Ctx &c, const factors::RootView &) {
     const factor::stat::Span &s = c.b.s;
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const rule::Hold hd = c.m.at.on(c.L.hd.k[hi], s.g);
+      const factor::stat::Realize z(c.hd(hi), 1, rows);
       const float *mk = c.L.l[hi].mk;
       for (int t = s.t_lo; t < s.t_hi(); ++t)
-        if (hd.opens(t))
-          add(hi, t, mk[t]);
+        if (z.hd.opens(t) && z.period(c.b.u0 + t, true) >= 0)
+          sum[hi] += mk[t] / z.span;
     }
   }
 };
@@ -109,9 +107,13 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
       why = p.why(0, rc, j);
     }
   }
-  factors::ForestPass<InspectProbes> p(sc, hd, factors::Roots(ft, std::span(&fa, 1)), [](InspectProbes &q) { q.at<factors::IcPdfP>().land = true; }); // 逐行 rIC 落地 (与小图同一份暂存)
+  factors::ForestPass<InspectProbes> p(sc, hd, factors::Roots(ft, std::span(&fa, 1)));
   if (rc == factors::Rc::Ok)
-    rc = factors::run_job(F, j, p);
+    rc = factors::run_job(F, j, p, [&](const factors::Block &) {
+      factors::LedgerLines &line = p.probes(0).at<factors::IcPdfP>().line;
+      assert(line.P == j.rows());
+      res.ric = std::move(line.v);
+    });
   if (factors::aborted(rc))
     return rc;
 
@@ -131,7 +133,6 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
   res.dates = dm.stat_dates();
   res.read_scope = dm.rs;
   p.fill(0, j, res);
-  res.ric = std::move(q.at<factors::IcPdfP>().line);
   res.rx = std::move(q.at<RxP>().out);
   res.rx_all = std::move(q.at<RxAllP>().out);
   res.nav = std::move(q.at<factors::NavP>().out);
@@ -142,11 +143,8 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
     for (int s = 0; s < tod.S; ++s)
       res.tod_ic[static_cast<size_t>(hi) * static_cast<size_t>(tod.S) + static_cast<size_t>(s)] = tod.mean(hi, s);
   res.alpha_dist = std::move(q.at<factors::AlphaP>().d);
-  const factors::LedgerLines &pool = q.at<PoolP>().out;
-  for (int hi = 0; hi < res.n_hold(); ++hi) {
-    const float *v = pool.at(hi);
-    res.pool_ann[hi] = static_cast<float>(rule::per_year(std::accumulate(v, v + pool.P, 0.0), static_cast<double>(res.dates.size())));
-  }
+  for (int hi = 0; hi < res.n_hold(); ++hi)
+    res.pool_ann[hi] = static_cast<float>(rule::per_year(q.at<PoolP>().sum[hi], static_cast<double>(res.dates.size())));
   return factors::Rc::Ok;
 }
 

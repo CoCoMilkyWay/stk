@@ -50,10 +50,11 @@ void derive_hold(const app::InspectResult &res, int hi, bool absolute, HoldDer &
   const HoldEval &h = res.by_hold[static_cast<size_t>(hi)];
   const float *lay[layers::kLayerLines], *ls[layers::kLsLines];
   float turn[layers::kLsLines];
+  const int base = absolute ? 0 : kNavSet;
   for (int i = 0; i < layers::kLayerLines; ++i)
-    lay[i] = res.nav_at(hi, (absolute ? 0 : kNavLayers) + i);
+    lay[i] = res.nav_at(hi, base + i);
   for (int i = 0; i < layers::kLsLines; ++i) {
-    ls[i] = res.nav_at(hi, 2 * kNavLayers + (absolute ? 0 : kNavLs) + i);
+    ls[i] = res.nav_at(hi, base + kNavLayers + i);
     turn[i] = static_cast<float>(factor::stat::turn_ann(h, h.turn.lv[i]));
   }
   derive_layers(d, res.dates, lay, ls, turn);

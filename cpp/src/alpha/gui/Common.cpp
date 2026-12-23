@@ -253,7 +253,7 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
       const std::string s = strf("N %g", st::buf_n(n));
       dl->AddText(ImVec2(q.Min.x + (cw - ImGui::CalcTextSize(s.c_str()).x) * 0.5f, p0.y), text, s.c_str());
     }
-    if (const BufAt best = g.best(); best.r >= 0) {
+    if (const BufAt best = g.best(); best.valid()) {
       const ImRect q = rect(best.r, best.n);
       dl->AddRect(q.Min, q.Max, ImGui::GetColorU32(ImGuiCol_Text), 0.f, 0, 2.f);
     }
@@ -263,11 +263,11 @@ BufAt buf_heat(const BufGrid &g, BufMetric m, ImVec2 size, bool labels) {
 
 void buf_cell_tip(const BufGrid &g, BufAt at) {
   const BufCell &c = g.at(at);
-  const double M = st::kBufRatios[at.r], N = st::buf_n(at.n);
+  const double M = at.in(), N = st::buf_n(at.n);
   ImGui::Text("%s  N %g", buf_row_name(at.r).c_str(), N);
   ImGui::BulletText("满仓: %g%% 池内只数; 留仓优先占位, 过线的不足即部分空仓", M * 100.0);
   ImGui::BulletText("建仓: 秩进前 %g%%, 按秩补空位", M * 100.0);
-  ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * (1.0 - (1.0 - M) * (1.0 - N / 2)));
+  ImGui::BulletText("清仓: 秩跌出前 %.0f%%", 100.0 * at.out());
   ImGui::BulletText("留仓随价漂移, 偏离目标权超过总仓位 %g%% 才调回 (超配减 / 欠配补)", rule::kRebalBand * 100.0);
   ImGui::BulletText("封板不买也不卖");
   ImGui::Separator();

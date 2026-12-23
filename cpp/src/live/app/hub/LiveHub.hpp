@@ -43,7 +43,7 @@
 #include "lib/base/text/Format.hpp"
 #include "lib/base/thread/Stage.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/factor/stat/Book.hpp" // kBufRatios / buf_keep (缓冲本的进出线)
+#include "lib/factor/stat/Contract.hpp" // kRankNone
 #include "live/app/service/LiveFactorService.hpp"
 #include "live/broker/Broker.hpp"
 #include "live/broker/Trace.hpp"
@@ -137,18 +137,17 @@ struct Fund {
                         kKeep,
                         kOut };
   struct Factor {
-    alpha::portfolios::PortfolioEntry e; // 进 / 出线 = 缓冲本 e.m / e.n
-    std::string key;                     // 落盘键 = 组合名 + "|" + 条目键
+    alpha::portfolios::PortfolioEntry e;
+    std::string key; // 落盘键 = 组合名 + "|" + 条目键
     live::rebal::Bal theo;
-    live::rebal::Bal due;                  // 等成交的买入 (今日调仓已下、回写时未成; 迟到的成交对账补给它, 见 live/trade/Attrib.hpp)
-    std::string last;                      // 上次调仓 (MM-DD HH:MM); 空 = 没调过
-    double in() const { return e.in(); }   // 进线: 池内前 in
-    double out() const { return e.out(); } // 出线: 池内前 out
+    live::rebal::Bal due;                       // 等成交的买入 (今日调仓已下、回写时未成; 迟到的成交对账补给它, 见 live/trade/Attrib.hpp)
+    std::string last;                           // 上次调仓 (MM-DD HH:MM); 空 = 没调过
+    double in() const { return e.book.in(); }   // 进线: 池内前 in
+    double out() const { return e.book.out(); } // 出线: 池内前 out
     Band band(uint16_t r) const {
-      namespace st = factor::stat;
-      return r == st::kRankNone ? kOut : r >= st::buf_keep(in(), 0) ? kIn
-                                     : r >= st::buf_keep(in(), e.n) ? kKeep
-                                                                    : kOut;
+      return r == factor::stat::kRankNone ? kOut : r >= e.book.enter() ? kIn
+                                               : r >= e.book.keep()    ? kKeep
+                                                                       : kOut;
     }
   };
   struct Strat {

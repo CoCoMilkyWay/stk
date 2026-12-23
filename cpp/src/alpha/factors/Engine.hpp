@@ -442,26 +442,25 @@ private:
   const factor::eval::gpu::DevPlane *at(int i) const { return factor::eval::gpu::plane_at(*d_, dev_, dp_, i); }
 
   // Stat 常驻会话 (单候选): 形状 / 持有期变了才重开, 块换了才重传标签
-  void session() {
-    const YPlanes &y = block().y;
+  void session(const factor::stat::Labels &labels, bool stat) {
+    const rule::Holds hd = stat ? labels.hd : rule::Holds{};
     const Span &sh = c_->s;
-    const bool same = stat_ && st_T_ == sh.T && st_A_ == sh.A && st_seg_ == sh.g.S && st_hd_ == y.hd;
+    const bool same = stat_ && st_T_ == sh.T && st_A_ == sh.A && st_seg_ == sh.g.S && st_hd_ == hd;
     if (!same) {
       if (stat_)
         factor::eval::gpu::stat_close(stat_);
-      evict_unused_x(static_cast<size_t>((7 * y.hd.n + 4) * n_));
-      stat_ = factor::eval::gpu::stat_open(sh, 1, y.hd);
-      st_T_ = sh.T, st_A_ = sh.A, st_seg_ = sh.g.S, st_hd_ = y.hd, st_gen_ = 0;
+      evict_unused_x((7 * hd.n + 4) * n_);
+      stat_ = factor::eval::gpu::stat_open(sh, 1, hd);
+      st_T_ = sh.T, st_A_ = sh.A, st_seg_ = sh.g.S, st_hd_ = hd, st_gen_ = 0;
     }
-    if (st_gen_ != c_->gen) {
-      factor::eval::gpu::stat_load(stat_, labels_of(y));
+    if (stat && st_gen_ != c_->gen) {
+      factor::eval::gpu::stat_load(stat_, labels);
       st_gen_ = c_->gen;
     }
   }
 
-  // 逐根的会话 + 宿主工作区
+  // 探针的宿主工作区
   factor::stat::cpu::Workspace *work() {
-    session();
     w_.ensure(block().s.A, ex_.threads());
     return &w_;
   }
@@ -469,6 +468,7 @@ private:
   template <class Ps>
   RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p) {
     static_assert(!Ps::kCells, "真持有格只在宿主行核里交 (stat/Cpu.hpp sink.cell)");
+    session(cx.L, Ps::kStat);
     RootView v;
     const factor::stat::Span &s = c_->s;
     const int H = cx.L.hd.n;
@@ -652,18 +652,23 @@ public:
     const int R = static_cast<int>(ps_.size()), look = roots_.look(sc_.ft->seg);
     const FeatureTable &ft = *sc_.ft;
     const auto work = [&](const factor::expr::Dag &d) { return gpu_ ? Backend<Gpu>::work(d) : Backend<Cpu>::work(d); };
-    const auto dev = [&](const factor::expr::Dag &d) { return gpu_ ? Backend<Gpu>::dev(d, hd_.n) : Backend<Cpu>::dev(d, hd_.n); };
-    Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = (gpu_ ? Backend<Gpu>::kRanks : Backend<Cpu>::kRanks) && R > 0},
+    const int H = Ps::kStat ? hd_.n : 0;
+    const auto dev = [&](const factor::expr::Dag &d) { return gpu_ ? Backend<Gpu>::dev(d, H) : Backend<Cpu>::dev(d, H); };
+    const Bytes scratch = R > 0 ? Ps::scratch(hd_.n) : Bytes{};
+    Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = Ps::kStat && R > 0 && (gpu_ ? Backend<Gpu>::kRanks : Backend<Cpu>::kRanks)},
            .bands = R > 0 ? bands_of(look, hd_, ft.seg) : Bands{.front = (look + ft.seg - 1) / ft.seg},
            .work = work(factor::expr::Dag{}),
            .dev = dev(factor::expr::Dag{}),
-           .fixed = Ps::bytes(hd_.n) * R + Ps::scratch(hd_.n)};
+           .fixed = {.row = scratch.row, .day = scratch.day}};
+    for (const Ps &p : ps_)
+      n.fixed = n.fixed + p.bytes(hd_.n);
     for (const Forest &f : fs_) {
       for (const LeafId id : f.leaves)
         if (std::ranges::find(n.x, id) == n.x.end())
           n.x.push_back(id);
       n.work = std::max(n.work, work(f.d)), n.dev = std::max(n.dev, dev(f.d));
     }
+    n.work += scratch.cell;
     return n;
   }
   Rc init(Lease &, const Job &j) {

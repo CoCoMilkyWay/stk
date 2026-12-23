@@ -16,7 +16,9 @@ namespace {
 
 using features::pool::Strip;
 
-enum Flag : uint8_t { kBefore = 1, kSync = 2, kWarn = 4 };
+enum Flag : uint8_t { kBefore = 1,
+                      kSync = 2,
+                      kWarn = 4 };
 
 // 首日同步, 其后预警; 同股多件重叠时预警优先。只按交易日推进, 不在分界日截断。
 void mark(const Windows &w, std::vector<uint8_t> &flags, const std::vector<bool> *pick) {
@@ -35,8 +37,8 @@ void mark(const Windows &w, std::vector<uint8_t> &flags, const std::vector<bool>
 
 // 事件 (基准行 b) 相对起点 s 的召回类 (不在任何类 = kLeads)
 Lead lead_of(int b, int s) { return b >= s - kLead && b <= s - 2 ? kLeadWarn : b == s - 1                ? kLeadSync
-                                                                          : b >= s && b < s + kDropDays ? kLeadIn
-                                                                                                        : kLeads; }
+                                                                           : b >= s && b < s + kDropDays ? kLeadIn
+                                                                                                         : kLeads; }
 
 using AssetEvents = base::Csr<std::pair<int32_t, CondId>>;
 AssetEvents asset_events(const Windows &w) {
@@ -156,22 +158,27 @@ CrashReport crash_report(const Crashes &cr, const Windows &w, const CrashIndex &
       ++out.conds[cond].lead[k];
       first = std::min(first, k);
     }
+    if (first == kLeads && p == features::kAllPool)
+      out.bare.push_back(i);
     for (PeriodId k : {kAll, period_of(t.dates[r])}) {
       CrashStat &s = out.by_period[k];
       ++s.n, s.limit += (c.kind & kCrashLimit) != 0, s.drop += (c.kind & kCrashDrop) != 0;
       if (first < kLeads)
         ++s.cover[first];
-      else
-        s.bare.push_back(i);
       avoid(s.selected, selected[at]);
       avoid(s.every, index.flags[at]);
     }
   }
-  if (p == features::kAllPool)
-    std::ranges::sort(out.by_period[kAll].bare, {}, [&](uint32_t i) { return cr.list[i].depth; });
+  if (p == features::kAllPool) {
+    assert(out.bare.size() == out.by_period[kAll].bare());
+    std::ranges::sort(out.bare, {}, [&](uint32_t i) { return cr.list[i].depth; });
+  }
 
   // 每行只走一次成员, 只留被标者的有效前瞻收益。末 kAhead 行只进标记率, 不进基率与前瞻均值。
-  struct Forward { double ret; bool picked; };
+  struct Forward {
+    double ret;
+    bool picked;
+  };
   std::vector<Forward> marked;
   for (size_t r = 0; r < R; ++r) {
     const bool ahead = r + kAhead < R;
@@ -201,7 +208,7 @@ CrashReport crash_report(const Crashes &cr, const Windows &w, const CrashIndex &
         s.rows += rows, s.pre += pre;
       s.selected.rows += rows, s.selected.flagged += chosen;
       s.every.rows += rows, s.every.flagged += every;
-      for (const auto [ret, picked] : marked) {
+      for (const auto &[ret, picked] : marked) {
         s.every.fwd += ret - mean, ++s.every.fwd_n;
         if (picked)
           s.selected.fwd += ret - mean, ++s.selected.fwd_n;

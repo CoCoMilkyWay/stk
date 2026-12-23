@@ -14,10 +14,12 @@
 
 #include "beta/risk/Fact.hpp"
 #include "beta/risk/Study.hpp"
+#include "lib/base/container/Csr.hpp"
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace beta::risk {
@@ -47,7 +49,7 @@ enum Lead : int { kLeadWarn, // 预警
                   kLeadIn,   // 期内
                   kLeads };
 
-// 一个 (池, 期) 的统计
+// 单池全期的条件表
 struct CondCrash {
   uint32_t events = 0, hit = 0; // 计入的事件 / 其后 kAhead 日内起跌的
   uint32_t lead[kLeads] = {};   // 召回: 各类里有本条件事件的暴跌数
@@ -62,8 +64,8 @@ struct CrashStat {
   uint32_t n = 0, limit = 0, drop = 0; // 暴跌 / 其中连跌停 / 超额跌
   uint64_t rows = 0, pre = 0;          // 池内行 / 其后 kAhead 日内起跌的行 (基率 = pre / rows)
   uint32_t cover[kLeads] = {};         // 最早一类
-  std::vector<uint32_t> bare;          // 未覆盖的暴跌 (list 下标, 深度升序)
-  Guard selected, every;               // 样本内选 ⇄ 全部
+  uint32_t bare() const { return n - cover[kLeadWarn] - cover[kLeadSync] - cover[kLeadIn]; }
+  Guard selected, every; // 样本内选 ⇄ 全部
   float base() const { return rows ? static_cast<float>(static_cast<double>(pre) / static_cast<double>(rows)) : kNaN; }
 };
 
@@ -75,6 +77,7 @@ struct CrashIndex {
 struct CrashReport {
   std::array<CrashStat, kPeriodN> by_period;
   std::vector<CondCrash> conds; // 条件表只读全期
+  std::vector<uint32_t> bare;   // 只留全市场全期未覆盖的暴跌下标, 深度升序
 };
 CrashIndex crash_index(const Crashes &cr, const Windows &w);
 CrashReport crash_report(const Crashes &cr, const Windows &w, const CrashIndex &index, const Study &full, const std::vector<bool> &pick,

@@ -56,8 +56,8 @@ std::vector<PortfolioEntry> load_portfolio(const std::string &name) {
       const std::filesystem::path f(d.file);
       if (lv == kFactorLevels.end() || d.pool.empty() || f.extension() != ".json" || !valid_factor_name(f.stem().string()))
         return false;
-      PortfolioEntry e{.pool = d.pool, .lv = lv->id, .file = d.file, .expr = d.expr, .m = d.m, .n = d.n};
-      if (!hold_parse(d.hold, e.hold) || e.m < 0 || e.m >= factor::stat::kBufRowN || e.n < 0 || e.n >= factor::stat::kBufs)
+      PortfolioEntry e{.pool = d.pool, .lv = lv->id, .file = d.file, .expr = d.expr, .book = {d.m, d.n}};
+      if (!hold_parse(d.hold, e.hold) || !e.book.valid())
         return false;
       es.push_back(std::move(e));
     }
@@ -71,7 +71,7 @@ std::vector<PortfolioEntry> load_portfolio(const std::string &name) {
 void save_portfolio(const std::string &name, const std::vector<PortfolioEntry> &es) {
   PortfolioDoc d;
   for (const PortfolioEntry &e : es)
-    d.factors.push_back({e.pool, factor_level(e.lv).name, e.file, std::string(hold_token(e.hold)), e.m, e.n, e.expr});
+    d.factors.push_back({e.pool, factor_level(e.lv).name, e.file, std::string(hold_token(e.hold)), e.book.r, e.book.n, e.expr});
   disk::write_json(disk::PortfolioFile, portfolio_key(name), d);
 }
 
@@ -132,11 +132,11 @@ FactorRef PortfolioItem::ref() const {
 }
 
 std::optional<float> PortfolioItem::cap() const {
-  return stat ? std::optional(stat->buf.hold[e.m][e.n]) : std::nullopt;
+  return stat ? std::optional(stat->buf.at(e.book).hold) : std::nullopt;
 }
 
 std::optional<factor::stat::Pnl> PortfolioItem::pnl(const rule::Fee &fee, rule::AmountId amount) const {
-  return stat ? std::optional(stat->buf_pnl({e.m, e.n}, amount, fee)) : std::nullopt;
+  return stat ? std::optional(stat->buf_pnl(e.book, amount, fee)) : std::nullopt;
 }
 
 } // namespace alpha::portfolios

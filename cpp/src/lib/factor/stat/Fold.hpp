@@ -4,8 +4,7 @@
 //   【净值 Realize】协议表 2【净值】【记日】的唯一实现: 行 u 这一批的量 → 期 (实现行 / stride), 每批资金 1/h̄;
 //     实现行 = 平仓行 Hold::exit (收益, 钱按平仓日) | 建仓行 (成本, 即付). 日净值 LS / 账线 / 选池账 / 净值探针同一份.
 //     一期只收一个交易日开的批 (开仓行恒有 平仓日 = 建仓日 + hold_days) ⇒ 按日切线程直落期线无竞争; 按日的线直接平移 (ls_days)
-//   【期线】LedgerLines [线][期] (钱的唯一载体) ← 写端 Lines (每线一个 Realize 记日); 一组账线 BookLines = 收益 + 流水各字段, 净 = 毛 − Fee::cost
-//     ← 账线写端 BookSink (账集 book_rows 的 sink, 各账同一份)
+//   【期线】LedgerLines [线][期]; 一组账线 BookLines 逐批收 BookRow = 收益 + 流水, 净 = 毛 − Fee::cost
 //   【三级 HoldStat (每 hold)】只用 ok 行 (n) / ok_rac 行 (n_rac); n_all = 攒过的全部行:
 //     ric / rac / ls  逐行量沿 t 的矩 (MomAcc → Moments): mean / sd (ddof=1) / ir / pos / skew / kurt; t = ir · √(n / Hold::lap) (重叠折算)
 //     每期真实收益 (派生): 不 ok 的行记 0 补满 n_all 行 —— ls_period = Σls / n_all; ann / sharpe = 日净值 LS (Realize) 的复利年化 / Sharpe
@@ -283,50 +282,12 @@ struct LedgerLines {
   }
   float *at(int i) { return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P); }
   const float *at(int i) const { return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P); }
-  LedgerLines slice(int i0, int m) const {
-    assert(i0 >= 0 && m >= 0 && i0 + m <= n);
-    LedgerLines o;
-    o.n = m, o.P = P;
-    o.v.assign(at(i0), at(i0) + static_cast<size_t>(m) * static_cast<size_t>(P));
-    return o;
-  }
 };
 
-// 期线的写端: 线 i 的记日 = 持有期 rz[r] (Realize, 协议表 2【净值】【记日】唯一实现) × 记在平仓行 (收益) ⇄ 建仓行 (流水 / 成本, 即付);
-//   add(i, u, x) 把评估期行 u 这一批的量直落期线 (一期只收一日开的批: 按日切线程无竞争)
-struct Lines {
-  struct Line {
-    uint8_t r = 0;     // rz 下标
-    bool exit = false; // 记在平仓行
-  };
-  std::vector<Realize> rz; // [持有期]
-  std::vector<Line> ln;    // [线]
-  LedgerLines out;         // [线][期]
-  // n 条线, 线 i 的持有期 hold_of(i) (每行一批; 调仓时刻另经 on 给) / 记在平仓行 exit_of(i); seg = 层每日行数, stride = 每几行并一期, T = 评估期行数
-  template <class HoldOf, class ExitOf>
-  void reset(int n, int seg, int stride, int T, HoldOf &&hold_of, ExitOf &&exit_of) {
-    assert(n >= 1);
-    rz.clear(), ln.assign(static_cast<size_t>(n), {});
-    for (int i = 0; i < n; ++i) {
-      const rule::HoldId h = hold_of(i);
-      size_t r = 0;
-      while (r < rz.size() && rz[r].hd.id != h)
-        ++r;
-      if (r == rz.size())
-        rz.emplace_back(hold_on(h, geo_of(seg)), stride, T);
-      ln[static_cast<size_t>(i)] = {static_cast<uint8_t>(r), exit_of(i)};
-    }
-    out.reset(n, rz[0].periods());
-  }
-  // 各持有期换上调仓时刻 at (根的评估口径 Mode::at; 块前调, 各块同一份)
-  void on(const rule::HoldRows &at) {
-    for (Realize &z : rz)
-      z = Realize(at.on(z.hd.id, z.hd.g), z.stride, z.T);
-  }
-  void add(int i, int u, double x) {
-    const Line &l = ln[static_cast<size_t>(i)];
-    rz[l.r].add(u, x, l.exit, out.at(i));
-  }
+// 一本一批, 未按资金口径折算
+struct BookRow {
+  double ret = 0.0;
+  rule::TurnFlow flow;
 };
 
 // 一组账线 (每本一条): 收益线 ret (平仓行实现) | 流水 TurnFlow 各字段线 flow (lib/rule/Fee.hpp 字段表, 建仓行即付; 没装的字段空 n = 0);
@@ -334,6 +295,21 @@ struct Lines {
 struct BookLines {
   LedgerLines ret;
   LedgerLines flow[rule::kFlowFields];
+  void reset(int n, int periods, bool imp) {
+    ret.reset(n, periods);
+    for (int f = 0; f < rule::kFlowFields; ++f)
+      if (f < rule::flow_fields(imp))
+        flow[f].reset(n, periods);
+      else
+        flow[f] = {};
+  }
+  void add(const Realize &z, int i, int u, const BookRow &x) {
+    assert(i >= 0 && i < ret.n && u >= 0 && u < z.T && ret.P == z.periods());
+    z.add(u, x.ret, true, ret.at(i));
+    const int nf = rule::flow_fields(flow[rule::kFlowImp].n != 0);
+    for (int f = 0; f < nf; ++f)
+      z.add(u, x.flow[f], false, flow[f].at(i));
+  }
   rule::TurnFlow flow_at(int i, int p) const {
     rule::TurnFlow o;
     for (int f = 0; f < rule::kFlowFields; ++f)
@@ -347,44 +323,6 @@ struct BookLines {
       n += c.v.size();
     return n * sizeof(float);
   }
-};
-
-// 账线写端 = 账集 book_rows 的 sink (Book.hpp; 因子换手 / 因子组合 / 池篮子 / 个股 / Beta 选池同一份) → BookLines:
-//   B 本 × (收益 (有则记平仓行) + 流水有量的字段 [0, flow_fields(imp)) (量字段 + 装了冲击平面则各金额段的冲击; 记建仓行, 即付));
-//   期线 Lines 的线 = 槽 · B + 本 (收益槽在前, 流水字段按字段序占槽); 本 b 的持有期 hold_of(b)
-struct BookSink {
-  Lines ln;
-  int B = 0, r = 0, nf = 0; // r = 收益槽数 (0 / 1); nf = 记的流水字段数 (字段 [0, nf))
-  template <class HoldOf>
-  void reset(int B_, bool imp, bool ret, int seg, int stride, int T, HoldOf &&hold_of) {
-    B = B_, r = ret ? 1 : 0, nf = rule::flow_fields(imp);
-    ln.reset((r + nf) * B, seg, stride, T, [&](int i) { return hold_of(i % B); }, [&](int i) { return i < r * B; });
-  }
-  void on(const rule::HoldRows &at) { ln.on(at); } // 调仓时刻 (见 Lines::on)
-  // 本 [b0, b0 + nb) 收一块 (块内行 t = 评估期行 u0 + t) 的 book_rows 逐行 (ret / flow [nb])
-  auto at(int u0, int b0, int nb) {
-    return [this, u0, b0, nb](int, int t, const double *ret, const rule::TurnFlow *flow) {
-      for (int b = 0; b < nb; ++b) {
-        if (r)
-          ln.add(b0 + b, u0 + t, ret[b]);
-        for (int f = 0; f < nf; ++f)
-          ln.add((r + f) * B + b0 + b, u0 + t, flow[b][f]);
-      }
-    };
-  }
-  int periods() const { return ln.out.P; }
-  // 本 b 的流水字段 f 的期线 (不记 → nullptr)
-  const float *flow(int f, int b) const { return f < nf ? ln.out.at((r + f) * B + b) : nullptr; }
-  // 本 [b0, b0 + m) 的账线 (不记的流水字段空)
-  BookLines books(int b0, int m) const {
-    BookLines o;
-    if (r)
-      o.ret = ln.out.slice(b0, m);
-    for (int f = 0; f < nf; ++f)
-      o.flow[f] = ln.out.slice((r + f) * B + b0, m);
-    return o;
-  }
-  BookLines books() const { return books(0, B); }
 };
 
 // 逐日 d → 日净值 LS 的逐日收益: 建仓日 i 的 Σ ls_row / h̄ 记到平仓日 i + hold_days (Hold::money_lag; 序列首几日为 0, 越过末日的不计)

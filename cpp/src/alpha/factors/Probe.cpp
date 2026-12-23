@@ -2,6 +2,7 @@
 #include "alpha/factors/Probe.hpp"
 
 #include "lib/factor/stat/Book.hpp" // book_rows / FactorBooks
+#include "lib/math/order/Rank.hpp"
 #include "lib/math/stat/Stat.hpp"
 
 #include <algorithm>
@@ -12,52 +13,28 @@
 
 namespace alpha::factors {
 
-void cover_rows(base::exec::ForkJoin &ex, const uint16_t *rx, const uint8_t *m, const uint8_t *gate, int t0, int t1, int A, Cover &o) {
-  assert(A >= 1 && A <= factor::stat::kMaxA);
-  const int nt = ex.threads();
-  std::vector<Cover> part(static_cast<size_t>(nt));
-  ex.rows(t1 - t0, [&](int r0, int r1, int tid) {
-    uint16_t s0[factor::stat::kMaxA], s1[factor::stat::kMaxA];
-    int c0[256], c1[256];
+void cover_rows(base::exec::ForkJoin &ex, const factor::stat::BufOrder &order, const uint8_t *m, const uint8_t *gate, const Span &s, Cover &o) {
+  std::vector<Cover> part(static_cast<size_t>(ex.threads()));
+  ex.rows(s.t_hi() - s.t_lo, [&](int r0, int r1, int tid) {
     Cover &c = part[static_cast<size_t>(tid)];
-    for (int t = t0 + r0; t < t0 + r1; ++t) {
-      const uint16_t *r = rx + static_cast<size_t>(t) * A;
-      const uint8_t *mr = m + static_cast<size_t>(t) * A, *gr = gate + static_cast<size_t>(t) * A;
-      std::fill_n(c0, 256, 0);
-      std::fill_n(c1, 256, 0);
-      int nv = 0, nb = 0;
-      for (int a = 0; a < A; ++a) {
-        nv += mr[a] & gr[a];
-        c.all += gr[a];
-        if (const uint16_t x = r[a]; x != factor::stat::kRankNone) {
-          s0[nb++] = x;
-          ++c0[x & 0xFFu];
-          ++c1[x >> 8];
-        }
+    for (int t = s.t_lo + r0; t < s.t_lo + r1; ++t) {
+      const size_t row = static_cast<size_t>(t) * s.A;
+      int nv = 0;
+      for (int a = 0; a < s.A; ++a) {
+        nv += m[row + a] & gate[row + a];
+        c.all += gate[row + a];
       }
       c.on += static_cast<uint64_t>(nv);
-      assert(nb <= nv && "有秩格须在池内有效格里");
+      assert(order.count[t] <= nv && "有秩格须在池内有效格里");
       if (nv == 0)
         continue;
-      for (int b = 0, p0 = 0, p1 = 0; b < 256; ++b) {
-        const int n0 = c0[b], n1 = c1[b];
-        c0[b] = p0, p0 += n0;
-        c1[b] = p1, p1 += n1;
-      }
-      for (int i = 0; i < nb; ++i)
-        s1[c0[s0[i] & 0xFFu]++] = s0[i];
-      for (int i = 0; i < nb; ++i)
-        s0[c1[s1[i] >> 8]++] = s1[i];
       const int wmax = (nv + factor::stat::kGroups - 1) / factor::stat::kGroups;
       int good = 0;
-      for (int i = 0; i < nb;) {
-        int j = i + 1;
-        while (j < nb && s0[j] == s0[i])
-          ++j;
+      const auto rank = [&](int i) { return order.rx[row + order.ids[row + i]]; };
+      math::rank::runs(order.count[t], rank, [&](int i, int j) {
         if (j - i <= wmax)
           good += j - i;
-        i = j;
-      }
+      });
       c.sum += static_cast<double>(good) / nv;
       ++c.rows;
     }
@@ -106,7 +83,7 @@ MiniTod mini_tod_of(const Tod &t, int hi) {
 std::vector<YearStat> years_of(const std::vector<base::Ymd> &dates, const HoldP &h, const TurnP &c, int hi) {
   const std::vector<factor::stat::Sum> &ds = h.day[hi];
   const std::vector<double> &wins = h.wins[hi];
-  assert(ds.size() == dates.size() && static_cast<size_t>(c.bs.periods()) == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
+  assert(ds.size() == dates.size() && c.day[hi].size() == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
   std::vector<YearStat> out;
   by_year(dates, [&](int y, size_t a, size_t b) {
     const factor::stat::HoldStat s = factor::stat::stat_of(std::span(ds).subspan(a, b - a), h.hd(hi));

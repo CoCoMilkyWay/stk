@@ -35,22 +35,26 @@
 namespace features::pool {
 
 // 行 D 的排序键: 池名、显示、原料列与算法同一行。
-enum class KeyOp : uint8_t { None, Raw, Size, PerCap, Ratio };
-#define POOL_STYLES(X) \
-  X(kStyleSize, "size", "市值", "收盘 A+B 股市值 = close × ab_shares (不含 H 股等境外股)", {"小盘", "大盘"}, {"ab_shares", "close_day"}, KeyOp::Size) \
-  X(kStyleEp, "ep", "市盈", "EP = 归母净利 TTM / 收盘总市值 (亏损为负)", {"高市盈", "低市盈"}, {"pl_npp_ttm"}, KeyOp::PerCap) \
-  X(kStyleBp, "bp", "市净", "BP = 归母普通股权益 MRQ (扣永续债 / 优先股) / 收盘总市值 (负净资产为负)", {"高市净", "低市净"}, {"bs_eq"}, KeyOp::PerCap) \
+enum class KeyOp : uint8_t { None,
+                             Raw,
+                             Size,
+                             PerCap,
+                             Ratio };
+#define POOL_STYLES(X)                                                                                                                                     \
+  X(kStyleSize, "size", "市值", "收盘 A+B 股市值 = close × ab_shares (不含 H 股等境外股)", {"小盘", "大盘"}, {"ab_shares", "close_day"}, KeyOp::Size)      \
+  X(kStyleEp, "ep", "市盈", "EP = 归母净利 TTM / 收盘总市值 (亏损为负)", {"高市盈", "低市盈"}, {"pl_npp_ttm"}, KeyOp::PerCap)                              \
+  X(kStyleBp, "bp", "市净", "BP = 归母普通股权益 MRQ (扣永续债 / 优先股) / 收盘总市值 (负净资产为负)", {"高市净", "低市净"}, {"bs_eq"}, KeyOp::PerCap)     \
   X(kStyleDy, "dy", "股息", "股息率 TTM (税前分红 TTM / 收盘总市值; 分红按报告期归会计年度, 同利润表 TTM 写法)", {"低息", "高息"}, {"dy_ttm"}, KeyOp::Raw) \
-  X(kStyleRoe, "roe", "ROE", "单季归母净利 / 归母普通股权益 MRQ (权益 ≤ 0 记缺)", {"低ROE", "高ROE"}, {"pl_npp_q", "bs_eq"}, KeyOp::Ratio) \
-  X(kStyleInv, "inv", "投资", "总资产 MRQ 同比", {"低投资", "高投资"}, {"bs_ta_yoy"}, KeyOp::Raw) \
-  X(kStyleMom, "mom", "动量", "12-1 月动量 P_{D−20} / P_{D−250} − 1 (后复权)", {"低动量", "高动量"}, {"ret_12_1"}, KeyOp::Raw) \
-  X(kStyleRev, "rev", "反转", "20 日收益率 P_D / P_{D−20} − 1 (后复权)", {"输家", "赢家"}, {"ret_20d"}, KeyOp::Raw) \
-  X(kStyleTurn, "turn", "换手", "20 日均换手 / 250 日均换手", {"低换手", "高换手"}, {"turn_20_250"}, KeyOp::Raw) \
-  X(kStyleIvol, "ivol", "特波", "近 250 日对等权市场回归的残差标准差", {"低特波", "高特波"}, {"ivol"}, KeyOp::Raw) \
-  X(kStyleResvol, "resvol", "残波", "残差波动 (三项波动 z 合成, 对 β / log 市值正交; 活跃外缺)", {"低残波", "高残波"}, {"resvol"}, KeyOp::Raw) \
-  X(kStyleBeta, "beta", "β", "近 156 周周收益对等权市场的 β", {"低β", "高β"}, {"beta"}, KeyOp::Raw) \
-  X(kStyleTrend, "trend", "趋势", "均线截面回归的预期 20 日收益", {"低趋势", "高趋势"}, {"trend"}, KeyOp::Raw) \
-  X(kStylePrice, "price", "股价", "收盘价 (元, 不复权)", {"低价", "高价"}, {"close_day"}, KeyOp::Raw) \
+  X(kStyleRoe, "roe", "ROE", "单季归母净利 / 归母普通股权益 MRQ (权益 ≤ 0 记缺)", {"低ROE", "高ROE"}, {"pl_npp_q", "bs_eq"}, KeyOp::Ratio)                 \
+  X(kStyleInv, "inv", "投资", "总资产 MRQ 同比", {"低投资", "高投资"}, {"bs_ta_yoy"}, KeyOp::Raw)                                                          \
+  X(kStyleMom, "mom", "动量", "12-1 月动量 P_{D−20} / P_{D−250} − 1 (后复权)", {"低动量", "高动量"}, {"ret_12_1"}, KeyOp::Raw)                             \
+  X(kStyleRev, "rev", "反转", "20 日收益率 P_D / P_{D−20} − 1 (后复权)", {"输家", "赢家"}, {"ret_20d"}, KeyOp::Raw)                                        \
+  X(kStyleTurn, "turn", "换手", "20 日均换手 / 250 日均换手", {"低换手", "高换手"}, {"turn_20_250"}, KeyOp::Raw)                                           \
+  X(kStyleIvol, "ivol", "特波", "近 250 日对等权市场回归的残差标准差", {"低特波", "高特波"}, {"ivol"}, KeyOp::Raw)                                         \
+  X(kStyleResvol, "resvol", "残波", "残差波动 (三项波动 z 合成, 对 β / log 市值正交; 活跃外缺)", {"低残波", "高残波"}, {"resvol"}, KeyOp::Raw)             \
+  X(kStyleBeta, "beta", "β", "近 156 周周收益对等权市场的 β", {"低β", "高β"}, {"beta"}, KeyOp::Raw)                                                        \
+  X(kStyleTrend, "trend", "趋势", "均线截面回归的预期 20 日收益", {"低趋势", "高趋势"}, {"trend"}, KeyOp::Raw)                                             \
+  X(kStylePrice, "price", "股价", "收盘价 (元, 不复权)", {"低价", "高价"}, {"close_day"}, KeyOp::Raw)                                                      \
   X(kStyleMkt, "mkt", "全市场", "无键: 切片内在市全取 (端 / 只数不起作用)", {"全市场", "全市场"}, {}, KeyOp::None)
 #define STYLE_ID(id, ...) id,
 enum Style : uint8_t { POOL_STYLES(STYLE_ID) };
@@ -149,17 +153,18 @@ inline constexpr DimValue kMarginValues[kMargins] = {
     {"margin", "融资", "融资融券标的"},
 };
 // 过滤项: 取值、原料列与剔法同一行。非正剔除也剔缺失。
-enum class Drop : uint8_t { Flag, NonPositive };
+enum class Drop : uint8_t { Flag,
+                            NonPositive };
 struct FilterDef {
   DimValue value;
   const char *col;
   Drop drop;
 };
-#define POOL_FILTERS(X) \
-  X(kFltNew, {"nonew", "非次新", "剔上市龄 < 365 日历日 (flt_new = 1)"}, "flt_new", Drop::Flag) \
+#define POOL_FILTERS(X)                                                                                                 \
+  X(kFltNew, {"nonew", "非次新", "剔上市龄 < 365 日历日 (flt_new = 1)"}, "flt_new", Drop::Flag)                         \
   X(kFltWarn, {"nowarn", "无预警", "剔 交易 / 预亏 / 营收 / 分红 四项预警任一 (flt_warn = 1)"}, "flt_warn", Drop::Flag) \
-  X(kFltPb, {"pbpos", "PB>0", "剔 归母普通股权益 MRQ ≤ 0 或缺 (bs_eq)"}, "bs_eq", Drop::NonPositive) \
-  X(kFltPe, {"pepos", "PE>0", "剔 归母净利 TTM ≤ 0 或缺 (pl_npp_ttm)"}, "pl_npp_ttm", Drop::NonPositive) \
+  X(kFltPb, {"pbpos", "PB>0", "剔 归母普通股权益 MRQ ≤ 0 或缺 (bs_eq)"}, "bs_eq", Drop::NonPositive)                    \
+  X(kFltPe, {"pepos", "PE>0", "剔 归母净利 TTM ≤ 0 或缺 (pl_npp_ttm)"}, "pl_npp_ttm", Drop::NonPositive)                \
   X(kFltDiv, {"divstab", "分红稳定", "剔 近 3 个会计年度任一无现金分红, 或最少一年 < 最多一年 × 1/3 (flt_div = 1)"}, "flt_div", Drop::Flag)
 #define FILTER_ID(id, ...) id,
 enum Filter : uint8_t { POOL_FILTERS(FILTER_ID) };
@@ -192,7 +197,9 @@ inline constexpr int kSlices = kDims - kDimSt;
 enum DimKind : uint8_t { kKindSingle,
                          kKindPart,
                          kKindFilter };
-enum class Partition : uint8_t { ZeroBased, OneBased, Flag };
+enum class Partition : uint8_t { ZeroBased,
+                                 OneBased,
+                                 Flag };
 struct DimDef {
   const char *name_cn;              // 维名
   std::span<const DimValue> values; // 取值表 (单选维: 下标 = Spec::v; 集合维: 位 i = 第 i 类 / 项)

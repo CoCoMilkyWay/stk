@@ -161,8 +161,8 @@ Rc BasketPass::init(Lease &F, const Job &j) {
          "评估日 = 原料带的连续行");
   const int nl = static_cast<int>(features::pool::basket_table().size()), A = j.A(), P = j.days();
   // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水量字段 (建仓行即付, 不付冲击)
-  bs_.reset(nl + A, /*imp=*/false, true, 1, 1, P, [](int) { return rule::kHoldT1; });
-  books = Baskets{};
+  books.basket.reset(nl, P, false);
+  books.stock.reset(A, P, false);
   books.basket.pf.reset(nl, P, true);
   books.stock.pf.reset(A, P, false);
   return Rc::Ok;
@@ -203,8 +203,16 @@ Rc BasketPass::block(Lease &F, const Block &c) {
     weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
 
   // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 不付冲击. 逐行直落期线 (按日切线程)
+  Ledger &bk = books.basket, &sk = books.stock;
+  const st::BookBlock q{sp, hd, lb, eo, {}, c.u0};
+  const st::Realize z(hd, 1, static_cast<int>(ds_));
   const BasketBooks bb{bt, in.data(), s.ind.data() + o, lb.m, weight, t_w, static_cast<int>(A)};
-  st::book_rows(ex, sp, hd, lb, eo, bb, st::Impact{}, bs_.at(c.u0, 0, static_cast<int>(bb.size())));
+  st::book_rows(ex, q, bb, [&](int u, int i, const st::BookRow &x) {
+    if (i < bk.ret.n)
+      bk.add(z, i, u, x);
+    else
+      sk.add(z, i - bk.ret.n, u, x);
+  });
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口
   ValLeaves lf{};
@@ -212,7 +220,6 @@ Rc BasketPass::block(Lease &F, const Block &c) {
     lf[m] = c.x.find(val_[m]);
     assert(lf[m] && "估值叶未钉在块上");
   }
-  Ledger &bk = books.basket, &sk = books.stock;
   const auto mcap = [&](size_t r, size_t a) { return static_cast<double>(s.mcap[r * A + a]); };
   ex.rows(n_stat, [&](int u0, int u1, int) {
     rule::Members hold;
@@ -247,13 +254,6 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   });
   F.progress.publish(1);
   return Rc::Ok;
-}
-
-void BasketPass::finish(const Job &j) {
-  const int nl = static_cast<int>(features::pool::basket_table().size());
-  static_cast<BookLines &>(books.basket) = bs_.books(0, nl);
-  static_cast<BookLines &>(books.stock) = bs_.books(nl, j.A());
-  bs_ = BookSink{};
 }
 
 } // namespace alpha::portfolios

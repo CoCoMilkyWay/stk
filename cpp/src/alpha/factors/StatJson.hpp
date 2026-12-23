@@ -55,11 +55,11 @@ void io(Ar &ar, TurnStat &t) {
 // 调仓缓冲: 各本 (持仓率行 × 缓冲率档) × (收益和 + 流水 + 日均持仓只数)
 template <class Ar>
 void io(Ar &ar, BufStat &b) {
-  for (int r = 0; r < factor::stat::kBufRowN; ++r)
-    for (int n = 0; n < factor::stat::kBufs; ++n) {
-      ar(nullptr, b.ret[r][n]);
-      io(ar, b.flow[r][n]);
-      ar(nullptr, b.hold[r][n]);
+  for (auto &row : b.c)
+    for (BufTotal &x : row) {
+      ar(nullptr, x.ret);
+      io(ar, x.flow);
+      ar(nullptr, x.hold);
     }
 }
 template <class Ar>

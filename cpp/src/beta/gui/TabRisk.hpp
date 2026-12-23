@@ -51,16 +51,16 @@ struct TabRiskState {
     bool operator==(const ReviewKey &) const = default;
   };
 
-  risk::Filter filter;                      // 进请求 (费率每帧取 Config::fee)
-  features::gui::PoolMarks pools;           // 池下拉的行标 (打开时现数)
-  uint32_t train = 0;                       // 进请求: 训练次数 (点训练 = 已训练完的 + 1, 停止 = 拨回)
-  base::Sent<app::RiskRequest> sent;        // 上次发出的
-  int cond = 0;                             // 选中的条件
-  float cond_w = 0.0f;                      // 条件表上帧的内容宽 (左栏随之贴合; 0 = 未量)
-  std::string cond_search;                  // 条件表的检索 (条件名 / 组 / 关键词 / 情形含之)
-  int view = 0;                             // 右下: 0 = 事件表, 1 + risk::Review = 审阅清单
-  std::string review_search;                // 审阅清单的检索 (标题含之)
-  uint32_t fit_gen = 0;                     // CAR 图上次 fit 的 (结果, 条件)
+  risk::Filter filter;               // 进请求 (费率每帧取 Config::fee)
+  features::gui::PoolMarks pools;    // 池下拉的行标 (打开时现数)
+  uint32_t train = 0;                // 进请求: 训练次数 (点训练 = 已训练完的 + 1, 停止 = 拨回)
+  base::Sent<app::RiskRequest> sent; // 上次发出的
+  int cond = 0;                      // 选中的条件
+  float cond_w = 0.0f;               // 条件表上帧的内容宽 (左栏随之贴合; 0 = 未量)
+  std::string cond_search;           // 条件表的检索 (条件名 / 组 / 关键词 / 情形含之)
+  int view = 0;                      // 右下: 0 = 事件表, 1 + risk::Review = 审阅清单
+  std::string review_search;         // 审阅清单的检索 (标题含之)
+  uint32_t fit_gen = 0;              // CAR 图上次 fit 的 (结果, 条件)
   int fit_cond = -1;
 
   using Rows = std::vector<uint32_t>;

@@ -26,7 +26,7 @@ constexpr float kCumH = 150.0f;              // 累计 rIC 图的高
 constexpr float kLayersH = 300.0f;           // 分层图的高
 constexpr float kLineA = 0.55f;              // 非悬停线的不透明度
 constexpr float kBestW = 2.0f;               // score 最高的点 (= 写进的权重) 线宽
-constexpr const char *kLineName = "窗 mono"; // 窗 mono 线 (stat/Roll.hpp roll_of wins)
+constexpr const char *kLineName = "窗 mono"; // 窗 mono 线 (stat/Roll.hpp summarize 的 wins)
 
 // 线的首个有值日 (首个计入的窗之前 NaN)
 size_t first_of(const std::vector<float> &line) {

@@ -152,7 +152,7 @@ stk/
 │   │   │   │   ├── Label.hpp                           # 🔷 标签协议 (写端 features / 评估端 factor 同一份): 持有期表 HOLDS (HoldId / 集合唯一表示 IdList Holds; 持有期 × 层 = Hold, 可带调仓时刻 Hold::row = 只该段内行开仓, 各持有期一份 HoldRows) + 冲击金额段 AmountId (LABEL_AMTS = 冲击平面 / 流水的索引; 要冲击即全部金额段一起装, 口径段只在读流水时选) + 交易时钟 + 结清窗 (kPendDays / kChainDays)
 │   │   │   │   │                                       #    · 持有期 × 层 = Hold (hold_on): 行数 h / 开仓 opens / 交接 nets / 平仓行 exit (开盘型 = D+N 日 09:25 撮合所在行 open_row) / 记日一对 stat_day ⇄ money_day / 可知行 known · last /
 │   │   │   │   │                                       #      资金口径 span · 回看 reach (编译期表 kHoldGeom; 开仓行恒有 平仓日 = 建仓日 + hold_days, 表内核); 行号一律取段内行 (张量 / 分块恒以段首起);
-│   │   │   │   │                                       #      协议表 1 (开清仓价点) / 2 (开关仓策略; 整批平仓恒在撮合价; 记日: 排序统计记建仓日, 钱记平仓日)
+│   │   │   │   │                                       #      协议表 1 (开清仓价点) / 2 (开关仓策略; 排序统计与成本记建仓日, 收益记平仓日)
 │   │   │   │   │                                       #    · token (1m 5m 15m 30m 60m close t1o t1 t2 t3 t5 t20; 多日型 t2 t3 t5 t20 只在 15min 及更粗的层) = 列名片段 (lb_<h> / lb_nom_<h>) = 落盘写法 = 表达式 h= 写法
 │   │   │   │   ├── Fee.hpp                             # 🔷 成本 = 量 × 率: 成交侧 Side + 两侧流水 TurnFlow (一张字段表 FlowField: 两侧量 / 卖不出的量 / 各金额段冲击, 可合并; 账线列 / 落盘同一张) × 费率 Fee (佣金 / 印花税 / 过户费; Config 持有一份) → 一侧 side (唯一一式: 税佣 / 印花 / 冲击三项; 流水的 parts = 两侧之和) + 成本口径 CostSpec (口径段 + 冲击封顶); 因子换手 / 组合与篮子净线 / CTA / 实盘调仓同用
 │   │   │   │   ├── Sec.hpp                             # 🔷 证券代码口径 (全仓唯一): 交易所表 kExchDefs (名 / 新浪前缀) ⇄ 板块表 kBoardDefs (池名段 / 中文名 / 缩写 / 手数), 各带代码前缀; 判定 exch_of ⇄ board_of = 最长前缀命中;
@@ -160,7 +160,7 @@ stk/
 │   │   │   │   ├── Sweep.hpp                           # 🔷 吃单核 sweep (逐档吃 n 元 → 均价 + 余额, 余额不补): 成本模型目标样本 / 实盘滑点同一份
 │   │   │   │   ├── Annual.hpp                          # 🔷 年化口径 (一年 242 个交易日): per_year / ann_ir / ann_log / ann_geo + 逐日收益 Daily (可合并, 前缀相减即窗: 复利年化 / 波动 / Sharpe ddof 1 / Sortino) + 一条逐日序列 Path (前缀 + 净值 / 回撤);
 │   │   │   │   │                                       #    因子表 / Inspect / Market 线 / Beta Style / CTA (日内各根复利成逐日) 的年化与夏普全走它
-│   │   │   │   ├── ValRoll.hpp                         # 🔷 估值史滚动分位 (全仓唯一): N 自然年窗 × 窗尾指数降权 × 史满 1 年才出; 总权 / 键 ≤ m 的权 / 加权 q 分位 + band 档表 kBandQs;
+│   │   │   │   ├── ValRoll.hpp                         # 🔷 估值史滚动分位: N 自然年窗 × 窗尾指数降权 × 史满 1 年才出; 单点 percentile 按日累权 ⇄ 全线 Roll 按键序查累计权 / 加权 q 分位 + band 档表 kBandQs;
 │   │   │   │   │                                       #    特征估值史 (fund::Panel <口>_pct5y / _lo_curv) ⇄ Market VAL / MARGIN band 与当日分位 ⇄ CTA PB band 同一个核 (扩张期有序窗 / 满窗期树状数组)
 │   │   │   │   ├── Bench.hpp                           # 🔷 收益步的两件: 参考价链 RefPrice (日首换前收, 其后接有价的收盘; 日首复权一步) ⇄ 等权基准一步 BenchStep (门控过的资产 c / b − 1 的等权均值):
 │   │   │   │   │                                       #    Inspect K 线 (后复权乘子 + 池等权指数) / Agent 例图价线 / Agent view 超额步长同一式 (fund 市场收益 m_T 同式)
@@ -178,11 +178,11 @@ stk/
 │   │   │   │   │   │                                   #    一条链每环一头: rank (Contract) → pos (Pos) → row (Row 行核) ⇄ book (Book) → fold (Fold) → roll (Roll); 持有期几何与协议表在 lib/rule/Label.hpp
 │   │   │   │   │   ├── Contract.hpp                    # 🧬 语义契约: 视图 / r16 / Row / 尾部 (嵌套层级); 只做多账本, 方向 = 规范串的方向记号 (前导 - = 整体取反, Expr dir_of), 在 r16 源头一次定向; 评估口径 Mode (口径 × 方向 × 收益口径 = 因子 type × 调仓时刻 at) 逐根给, 与标签 Labels (含共用 eo) 分开; Row 恒绝对, 收益口径只在折进 Sum / 逐行读法 (唯一换算式 ret_as) 选; 两后端流程同参序 (x, g, Mode, Span, …)
 │   │   │   │   │   ├── Pos.hpp                         # 🧬 仓位感知唯一核: 交接链 Chain + walk (成员层级一次回走 → 真持有 held ⇄ 续持 cont) + 一格唯一出口 cell + 判据族 InRank / InMask / InBit / InInd; 池基准 (超额基准) = 池内全部有标签的格各自做多的等权批收益
-│   │   │   │   │   ├── Book.hpp                        # 🧬 账集唯一核 (宿主): 账集 = size / cap / each (本 = 判据 × 层级 × 目标权 × 满仓) → book_rows (本批 ⇄ 前一批格位 → turn_row) → 收益 + 流水 TurnFlow (整批平仓按平仓价点: E 付平仓行卖出冲击, 撮合价 0)
-│   │   │   │   │   │                                   #    · Flow = 两侧量 / 不可成交量 (各口径段同一份) + 各盘口段冲击 (已实现: ÷ h̄, 记建仓日), 成本按口径段与 Fee 现乘; 整批平仓恒在撮合价 (盘口冲击 0)
-│   │   │   │   │   │                                   #    · 账集 FactorBooks (两端 × 层级; 与 Row 端组 / 尾部对拍) + 调仓缓冲 buf_members (逐行逐档 = 单行核 buf_row, 实盘调仓名单同一份) → BufBooks (做多 × 持仓率 M (1 / 2 / 5 / 10 / 20%: 满仓 M × 池内只数; 跌破 (1 − M)(1 − N/2) 才卖, 留仓优先占位, 空位按秩补秩分位进前 M 的; 进出只看信号强度, TS / CS 同一判据, 过线的不足即部分空仓) × 缓冲率 N ∈ [0, 1]; 涨跌停都不交易) + 池基准 pool_mean; 篮子 / 个股 (Ledger.cpp) / Beta 选池 (pool/Select.cpp) 各写一个账集; 派生 一本的每期账目 Pnl (多空本 = 毛 ls_period + 两端均流水 ⇄ 缓冲本 = 该本收益和 + 流水, 同一式 pnl) / 年换手
-│   │   │   │   │   ├── Fold.hpp                        # 🧬 唯一累加单元 Sum (Row 的可合并和, 逐建仓日一份; 字段表 SUM_*_FIELDS 一份, merge / 前缀差 / 对拍逐项展开) → stat_of → HoldStat + 净值记日 Realize (协议表 2【净值】【记日】唯一实现) + 期线 Lines / LedgerLines / 账线 BookLines ← 账线写端 BookSink (book_rows 的 sink; 流水字段集 = 量字段 [+ 装了冲击平面则各金额段的冲击] flow_fields; 日净值 LS / 账线 / 选池账同一份); 主机 / 设备两用
-│   │   │   │   │   ├── Roll.hpp                        # 🧬 滚动窗目标 (逐日 Sum 的派生): 固定 h 下滚动窗 (评估期 / 10) 窗 mono (窗内组和的分层单调) 的中位 = Search 打分 / 因子表 score; 方向 = 它的号 (负 = 规范串翻转), 按号直接求 (roll_of sign)
+│   │   │   │   │   ├── Book.hpp                        # 🧬 一块一持有期 BookBlock → 一本一批 BookRow (绝对收益 + TurnFlow); 共用漂移 drift / 成交 Trades: 交接按净差, 整批平仓按漂移权 (E 付平仓行冲击, 撮合价只记量); 池基准 pool_mean / 账目 pnl / 年换手 turn_ann
+│   │   │   │   │   │                                   #    · 目标权 book_rows 按日并行: size / cap / each → 本批 ⇄ 前批格位 → turn_row; 因子两端 × 层级 FactorBooks / 篮子与个股 BasketBooks / 选池 PickBooks
+│   │   │   │   │   │                                   #    · 实持权 buf_rows 按链并行: 每根每行一份秩序 BufOrder → buf_row (实盘同核, 留仓线 (1 − M)(1 − N/2), 入场线 1 − M) → 偏离带调权; 预看一批定续持, 跨块只带各链末批成员和实持权; 不交接按日并行, 缓冲各档同算一次
+│   │   │   │   │   ├── Fold.hpp                        # 🧬 逐建仓日 Sum (Row 的可合并和, 字段表 SUM_*_FIELDS 共用) → stat_of → HoldStat; 期线 LedgerLines / 账线 BookLines 直收 BookRow: Realize 按 1/h̄ 折算, 收益记平仓行 ⇄ 流水记建仓行, 净 = 毛 − Fee::cost
+│   │   │   │   │   ├── Roll.hpp                        # 🧬 逐日 Sum → summarize: 窗 mono (评估期 / 10 窗内组和的分层单调) 的中位 = Search 打分 / 因子表 score; 按中位定向 (负 = 规范串翻转), 全期与滚动窗共用定向后的日净值
 │   │   │   │   │   ├── Row.hpp / Row.cuh               # 🧬 行核宿主版 / 设备版 (同名同参序)
 │   │   │   │   │   └── Cpu.hpp / Gpu.cuh               # 🧬 CPU / GPU 后端 (GPU 唯一累加核: 一 warp 一 (候选, 整日段, 持有期); 单候选按日撒满 / 批同块共标签行)
 │   │   │   │   ├── {ts,cs}/                            # 🧬 时序 / 截面算子三后端 (同名 struct, 缺一编译错): Stream.hpp 实盘流式 / Cpu.hpp 挖掘批算 / Gpu.cuh CUDA
@@ -198,7 +198,7 @@ stk/
 │   │   │   │   │   └── Space.hpp                       # 🧬 参数空间: 可搜槽 → 单调坐标 + 区间 → 低差异采样
 │   │   │   │   └── check/                              # 🧬 三后端对拍 (在全部算子与评估器之上; 消费者 = op_check CLI 与 GUI OperatorsService, 口径同一份; 各在被对拍者的 ::check)
 │   │   │   │       ├── Op.hpp                          # 🧬 算子对拍 (factor::check): 造数 / 输入配方 / 容差 / 比较 / 三后端驱动 (stream 为 golden)
-│   │   │   │       ├── Stat.hpp                        # 🧬 评估器对拍 (factor::stat::check): CPU ↔ GPU 三级出口 + 账集 ↔ 行核 + 批 ≡ 单候选 + 分块 ≡ 整块
+│   │   │   │       ├── Stat.hpp                        # 🧬 评估器对拍 (factor::stat::check): CPU ↔ GPU 三级出口 + 账集 ↔ 行核 + 缓冲账封板跨块交接 (全格 ⇄ 单本) + 批 ≡ 单候选 + 分块 ≡ 整块
 │   │   │   │       └── Main.cpp                        # 🧬 op_check 命令行 (独立 target): profile × d 全扫
 │   │   │   ├── disk/                                   # 💽 落盘: output/ 的唯一布局 + 唯一路径入口
 │   │   │   │   ├── Disk.hpp                            # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑);
@@ -354,7 +354,7 @@ stk/
 │   │   │   │   │                                       #    · 调仓日历 src_of / rebal_at (日频 / 周频) + 持仓权 Strip::omega (源行目标权随漂移序列: 价 grow = 行情价格指数 / 画像 ⇄ 账 gain = 账集前一批的续持收益链, 不换源的日无交易): 选股表 / 篮子账 / 行情篮子 / 回测池篮子同一份
 │   │   │   │   │                                       #    · 选股表 Picks (带原料带): 子池表各池在原料带每行的成员 → 子池库 / 篮子成员 (features/pool/Basket.hpp members: 行情篮子 / 回测池篮子);
 │   │   │   │   │                                       #      单日 picks_at (实盘的今天) 只读源行那一日, 同一份行核, 不建全史
-│   │   │   │   │                                       #    · 篮子账 perf → Perf = 账线 BookLines (线为权重; lib/factor/stat/Book.hpp 账集同一核 + 账线写端 BookSink, 与行情篮子账同形; 标签解码 metacol::lab_bits / 池基准 pool_mean 与评估装载同一份): Beta → Style 的参数网格回测; all_bar = Style / 行情篮子 / CTA 同一段开场
+│   │   │   │   │                                       #    · 篮子账 perf → Perf = 账线 BookLines (线为权重; book_rows 直落, 与行情篮子账同形; 标签解码 metacol::lab_bits / 池基准 pool_mean 与评估装载同一份): Beta → Style 的参数网格回测; all_bar = Style / 行情篮子 / CTA 同一段开场
 │   │   │   │   ├── Panel.hpp                           # 🧮 pool::Panel 池日频面板: 本库 A 轴 + 逐日成员 (→ cs_valid) + 轴外
 │   │   │   │   │                                       #    · 成员沿库树来自上游: all.bar = 当日活跃 (在市 ∧ 行业已知, 含 ST / 次新 / 北交所);
 │   │   │   │   │                                       #      子池 Bar = all.bar 选股表 (D 之前的调仓行选出); Lob = 同池 Bar 库当日 cs_valid (Lob 轴 ⊆ 同池 Bar 轴)
@@ -455,11 +455,11 @@ stk/
 │   │   │   │   ├── Study.hpp                           # 🧮 事件研究: 事件窗 (直读 all.bar 日行几列) × 原料带 → 持有视角: 各条件 × 期限 (T+1开, T+1 … T+250 逐日) 的超额收益分布 (毛 = 名义价点 / 净 · 首个可交易 = 日线近似顺延 / 净 · 首个可交易收盘) + 名义价点的可卖 / 停牌率 + 理想超额 CAR (到 100 日) + 首个可卖日; 超额基准 = 同期成员按前 60 日波动五分档、事件股所在档收益的截面中位; 分类 (强度 / 周期 / 次日危险) + 强度 ≥ 中的最优卖出方案 (T+d开 / T+d收 × 两种顺延法, d ≤ 20; 其顺延法 = 该条件的卖法; 附名义点的毛) + 预期卖出 (照最优方案执行的实际卖出时点中位 + 到它累计已卖出的占比);
 │   │   │   │   │                                       #    窗 = (资产, 基准行): 直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (同池各期共用路径), 统计按 (条件 × 列) 并行; 重叠 (独占事件的读数 / 共窗最多的别的条件);
 │   │   │   │   │                                       #    池成员 each_member ⇄ member (基准组 / 暴跌的池筛 / 找新条件的暴跌窗同一份)
-│   │   │   │   ├── Crash.hpp                           # 🧮 暴跌段 (2 日连续收盘封跌停 ∪ 5 日超额跌 ≤ −20%; 同股 20 日内不另起) × 条件: 精度 / 提升 / 召回 (预警 · 同步 · 期内) / 未覆盖; 一组条件当风控 (各按其标记日数) 的回避率 ⇄ 被标行代价
+│   │   │   │   ├── Crash.hpp                           # 🧮 暴跌段 (2 日连续收盘封跌停 ∪ 5 日超额跌 ≤ −20%; 同股 20 日内不另起) × 条件: 全市场共用前瞻标记与召回索引, 各池一次归约全期 / 样本内 / 样本外的暴跌覆盖、组合回避与被标行代价
 │   │   │   │   ├── Model.hpp                           # 🧮 风控模型 output/beta/risk.json: 各池的标定 (条件 → 档 / 次日危险 / 最大跌幅 / 解除日; 全市场不足 50 件或强度弱的不挂) + 训练样本; 读者经 cur / cur_gen (件变即重读, 同 alpha/cost/Model.hpp)
 │   │   │   │   ├── Marks.hpp                           # 🧮 日用: 各条件按跨池最长解除日取近期事件 (各池共用 output/run/beta/risk/marks.json) → 按池标定 (事件日后交易日数 ≤ 解除日) 得当日在挂牌; 同股同条件只取最近一件, 最强在前, 未标定的池按全市场
 │   │   │   │   ├── Text.hpp                            # 🧮 事件研究的读法 (Risk 页 ⇄ 实验报告同一份): 期限 term_name / 风险解除 release_name / 卖出方案 plan_name ⇄ 实际卖出时点 exit_name + 超额 pct · pct0 / 占比 share
-│   │   │   │   └── Fit.hpp                             # 🧮 训练 (一个入口): 各池的全期统计 → 标定 (模型) + 实验报告 output/run/beta/risk/report.md (评估): 各池 × 全期 / 样本内 / 样本外的条件表 + 暴跌覆盖 + 样本内选出的组合在样本外的回避 + 找新条件 (暴跌窗里提升高的标题模板 / 最深的未覆盖暴跌) + 全文缓存候选 (标题分不开轻重的条件)
+│   │   │   │   └── Fit.hpp                             # 🧮 训练: 逐池研究 → 全期标定 (模型) + 实验报告 output/run/beta/risk/report.md; fit/Report 条件表 / 暴跌覆盖 / 组合回避 / 全文缓存候选, fit/Discover 暴跌窗的高提升标题模板与最深的未覆盖暴跌
 │   │   │   ├── app/                                    # 🧩 风格择优 / 公告风控的服务: StyleService · RiskService · MarksService + 风控中枢 RiskHub
 │   │   │   │   ├── service/                            # 🧩 后台服务: 请求 → 计算 → 发布
 │   │   │   │   │   ├── StyleService.hpp                # 🧩 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)
@@ -621,12 +621,12 @@ stk/
 │   │   │       │                                       #    · ASSET = 个股表 + 行情; NAV / VAL / MARGIN / FLOW / CTA = 篮子 (池指数 / 行业 / 概念) + 因子组合 + 个股的 净值 / 估值 / 两融 / 资金流 / 择时
 │   │   │       ├── TaskMarket.hpp                      # 🖥️ Market 任务主界面
 │   │   │       ├── TabAsset.hpp                        # 🖥️ ASSET 页: 个股表 (列定义一张表 kColumns; 格 / 名次底色 / 走势列同 Lines 右表) + Quotes / Statistics (选中列的截面统计: 分板块统计 / 分布 / 首尾名次 | 分类计数)
-│   │   │       ├── asset/                              # 🖥️ Asset 页的件: View 过滤与排序 / Columns 列定义 / Table 个股表 / Notices 公告 / Stats 截面统计
+│   │   │       ├── asset/                              # 🖥️ Asset 页的件: View 过滤与排序 / Columns 列定义 / Table 个股表 / Notices 公告 / Stats 截面统计 (按所选列与表代缓存, 近况列随行情更新)
 │   │   │       ├── TabLines.hpp                        # 🖥️ 行情页 Lines: NAV / VAL / MARGIN / FLOW / CTA (一行一对线 Line: 可成交 = 账恒净 / 理想 = 价格, 缺一种来源的行两位放同一条主线; 五页同一份派生 / 选中 / 区间; NAV 账户线叠成交点: 日内栏 5 分钟 / 主图 30 分钟一档)
 │   │   │       │                                       #    · 右表 = 指数 / 行业 / 概念 / 外盘 / 自选 / 因子 / 策略 行 (类别条 = 页表的组集, 按组序) (篮子行可展开成分股; 名后走势列 = 本页叠加图该行的线, 随其档); 左 = 主图 + 日内栏 + 区间条;
 │   │   │       │                                       #      主图左上档位钮 10年 / 年 / 月 / 周 写当前区间按档分解的份数 (余日在后), 点 = 恰一份
 │   │   │       │                                       #    · 横轴 = 槽 (日 × 240 + 分钟槽; 集合竞价并入首槽): 日线 / 分钟线同一轴
-│   │   │       ├── lines/                              # 🖥️ 行情页的件 (TabLines 一头多件): 纯计算层 View + 内部件 Common; 实现分 View.cpp / Plot.cpp (主图) / Sheet.cpp (右表) / Cta.cpp (CTA 页)
+│   │   │       ├── lines/                              # 🖥️ 行情页的件: View 组行与切片 / Project 合成与投影 / Paint 聚类配色 / Valuation 估值分位 ⇄ Plot 主图 / Sheet 右表 / Cta 策略
 │   │   │       │   ├── View.hpp                        # 🖥️ 行情页纯计算层 (无 ImGui): 账 → 线 (腿集合成 mix: 日内求和 · 跨日复利, 与 Realize 同约 / 价格指数) → 日并集轴 → 当日尾 / 估值分位 → 视图; 行一种 LinesRow (扁平行表 + 组行号表, 下游各级按行号; 线按线源缓存)
 │   │   │       │   │                                   #    · 各级键 = 它读的东西: 上级整份以 gen 代表, 上级的部分以身份代表 (日轴 + 两类账 LinesAxis / 估值行 LinesVals / 线: 内容不变即沿用上一份的指针, 键持着它)
 │   │   │       │   │                                   #    · 估值 band 一个源 BandSrc (轴日 → 各档对价格的倍数 / 两融占比档) + 一个形 BandLines: VAL / MARGIN 主图 / CTA PB Band 与估值线同一份, 同一画法 plot_band_lines
@@ -658,7 +658,8 @@ stk/
 │   │   │   │   ├── Sample.hpp                          # 🎯 目标样本: 本地逐笔日按种子抽 60 天 × 300 只, 逐笔重放 (lob::Replay) 每 60 秒取两侧挂单逐金额吃单 (lib/rule/Sweep.hpp); 一日一件缓存 run/alpha/cost (lib/disk/Snap.hpp 快照件; 头带源 orders 日文件指纹, 重编即重采)
 │   │   │   │   └── Fit.hpp                             # 🎯 训练 (无超参): 样本 + 日线聚合 + 分钟 K (样本时刻 as-of, 与装载同一投影) → 观测 → PPML (Newton) → 留出最后一年评估 → 全样本拟合
 │   │   │   ├── factors/                                # 🎯 因子引擎 (⇄ FactorsService ⇄ TabFactors ⇄ output/alpha/factors): Alpha 各因子服务 / 组合 / Agent 回测与观察同一份
-│   │   │   │   ├── Table.hpp                           # 🎯 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPts / 两侧列 XCols ↔ YCols + K 线叶 BCols (开高低收 / 量额 / 前收 / 涨跌停 / 行业 / 股本: 列给直读的 Inspect K 线流 ⇄ 叶给经引擎的 Agent 观察, 全仓一处定位) + 估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat;
+│   │   │   │   ├── Table.hpp                           # 🎯 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPts / 两侧列 XCols ↔ YCols + K 线叶 BCols (开高低收 / 量额 / 前收 / 涨跌停 / 行业 / 股本: 列给直读的 Inspect K 线流 ⇄ 叶给经引擎的 Agent 观察, 全仓一处定位) + 估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限
+│   │   │   │   │                                       #    · EvalStat 按持有期聚合 HoldEval (统计 / 流水 / 调仓缓冲 / 分布 / 分年 / 滚动窗); 多空本与缓冲本共用 Pnl, 按金额段与费率派生 BufGrid 选本
 │   │   │   │   ├── Load.hpp                            # 🎯 评估域与装载层: Domain + Plan 分块 + 两侧平面 X ↔ Y (共享 read_days, 统一经 Store::pin 钉成 Block) + 进程唯一计算面 Store
 │   │   │   │   │                                       #    · 一日的装载核 leaf_day / gate_day (行段 [t0, t1); 门控因果 = cs_valid ∧ 当日至此已有成交) × 视图函数 PlanAt::of (as-of 唯一一处; 日源 = 盘上一日 disk_day ⇄ 内存 intraday::Bar): 回测块 ⇄ 实盘因子同一份
 │   │   │   │   │                                       #    · 门控 / 标签取因子池 Bar 库 (标签平面 = Stat LabelPlanes, 带逐行池基准 mk / 满仓 cap), 冲击平面 = 成本模型逐格现算 (要即全部金额段一张 [金额段][侧]; 日半按前一交易日列一资产一日一份, 行半逐行; 全市场 market 块前一次算好); 评估期 span_of = 落盘日交集最近 N 年 + 预热日 (10% 与单窗 kMaxD 行取大); 前带的交接链 kChainDays 日只在有同刻型持有期时加 (分钟型的链不出当日)
@@ -667,13 +668,13 @@ stk/
 │   │   │   │   │                                       #      → Job (= 需求 + 评估域 + 分块 Plan, 定后只读) ⇄ run_job(F, j, p, tap, 日窗 Days) = 唯一的块循环 = 一趟 (init → 只装窗内块 → Store::pin 钉住 (只给它) → block → 块后钩子 tap(块) → finish); eval_job = 两拍 (需求取自消费者 need());
 │   │   │   │   │                                       #      改需求或一个作业跑多趟的直调两拍 (Inspect 整期一块 / Agent 观察另加 K 线叶与前后带并核日段 / 择时两趟); 定域后按其形状改需求即 plan_job 重排 (Search 按评估域定每趟候选数); 一个作业可跑多趟 (Search 首块定参 = 日窗只含块 0 的几趟 (池内有效数一趟 = 只数门控的块消费者 GatePass), 再候选分趟); 块自述 (块号 k / 末块 last / 统计首行 u_lo);
 │   │   │   │   │                                       #      块消费者两种对仗, 构造即定, 不持计算句柄 (契约 need() / init(F, j) / block(F, 块) / finish(j)): ForestPass (Engine) ⇄ BasketPass (Ledger); 块后另有动作的 (Search 阈值槽分位表与装载用时 / Agent 观察段内归约) 交 tap
-│   │   │   │   ├── Probe.hpp                           # 🎯 探针层 (双层对仗; 只站在 Load 上, 与 Ledger 互不依赖): 趟级 init ⇄ finish (收 Job; 常驻 bytes) × 块级 open → row → close (暂存 scratch; Ctx = 块 (形 / 评估期行 u0 · u_lo / 末块) + 块上标签 + 逐根评估口径 Mode (含调仓时刻, 持有期几何一律按它取); 探针组即 Stat 行 sink; 每块要根交什么 = need(末块) 一个函数); 产出一律自持 (评前设参数字段, 评完 move 走); 落地三形 LandCellsP (逐格 out) / LinesP (期线 out, Lines 直落) / TurnP (账线写端 BookSink, 流水只记可算段下有量的字段); 评估探针组 EvalProbes::fill → EvalStat (作用域 / 子树 wall 由 ForestPass::fill 补); 全期 / 分年同一 finish (逐日 Sum ⇄ 逐日流水之和)
-│   │   │   │   │                                       #    · 通用六探针 HoldP (三级 + 逐日 (含组和) + 滚动窗; orient = 逐档自动定向, Search 候选趟只要它) / TurnP (账集流水 TurnStat 逐日, 只记流水, 各层级存两端均) / BufP (调仓缓冲 BufStat: 全部持有期 (锚点型不交接, 各缓冲档同一份) × 持仓率行 × 缓冲率档各一本做多账, 成员沿交接链路径依赖, 跨块带前带成员位; 逐行一本 BufBookP = 组合账线, 只取条目的那一本) / CoverP / AlphaP / IcPdfP (只要逐行 rIC: GPU 回传薄平面, 不搬整行; 分布 + 日内逐时刻均值 Tod → 择时 peak_rows / 因子表 tod~ 小图);
+│   │   │   │   ├── Probe.hpp                           # 🎯 探针层: 趟级 init ⇄ finish (常驻 bytes 按根设参计) × 块级 open → row → close (暂存 scratch); Ctx::hd / book 按逐根 Mode 取持有期与账块。EvalProbes::fill → EvalStat, ForestPass::fill 补作用域与子树 wall
+│   │   │   │   │                                       #    · 通用五探针 HoldP (逐日 Sum → 三级与滚动窗, Search 只要它) ⇄ TurnP (逐日 TurnStat, 各层级两端均) / RankP (同一份秩序 → 有效率与可秩率 + 缓冲全格 BufStat) / AlphaP / IcPdfP (逐行 rIC → 分布与日内均值 Tod; GPU 只要 rIC 时回传薄平面)
 │   │   │   │   │                                       #      探针组不要 Stat 行核 (kStat 假, 如组合账) → 根只秩化; 分年只在 years_of 由两份逐日汇成
-│   │   │   │   │                                       #    · 分层 / 尾部 / LS 日净值线 NavP: 全部持有期 (Inspect) 或只一个持有期的超额线 (Agent eval_factor / view 因子模式); 逐行 rIC 落地 IcPdfP::land (Inspect / view 因子模式)
+│   │   │   │   │                                       #    · NavP 每份 = 分层 / 尾部 / LS 日收益: Inspect 全持有期绝对与超额 ⇄ Agent eval_factor 单持有期超额; Agent view 只从逐日 Sum 取 ls_days。逐行 rIC 从 IcPdfP::line 整块取走 (Inspect) ⇄ 逐块归约 (Agent view)
 │   │   │   │   ├── Engine.hpp                          # 🎯 评估引擎: Forest (LeafId 一步到位, 因子根 + 纯表达式根; 调仓时刻逐根随评估口径) × Backend<Cpu | Gpu> (设备侧按块驻留 Y/X 复用); 择时 = 同一作业两趟 (每行一批那一趟的 ForestPass::peak = 日内 rIC 峰, 钉住的照钉 → 按调仓时刻再一趟; Run / Inspect 同一形)
 │   │   │   │   │                                       #    · 森林消费者 ForestPass<Ps> (⇄ BasketPass, 逐件对仗) = 块消费者 + 森林作业的全部状态: 构造 = 作用域 + 持有期 + 非空根集 Roots (按条目登记: 因子根按 规范串 × 口径 去重 + 纯表达式根) + 探针设参 (每个因子根一组);
-│   │   │   │   │                                       #      结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取); 评估探针组两口径 RunProbes ⇄ DayProbes (另出一个持有期的逐日: Run 逐日 / view 因子模式)
+│   │   │   │   │                                       #      结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取); 评估探针组两口径 RunProbes ⇄ DayProbes (另出一个持有期的逐日分层)
 │   │   │   │   │                                       #      构造即种森林批 (根号相接的若干张, 每张 ≤ kBatch 个因子根, 纯表达式根在末张之末; 各块共用) + 定后端; need() = 森林批的需求 (探针常驻按因子根数, 前带按本森林的回看), 调用方按需改了再交 open_job (Search 候选要等首块定参: 作业按模板的森林先开, 常驻按每趟候选数改, 候选齐了直接跑);
 │   │   │   │   │                                       #      块 = bind → 森林批逐张 eval_block (块内唯一评估); 后端运行时分派 with_backend<Ps> 只在块内 (要真持有格的探针组 / 有纯表达式根 → CPU, 其余按作用域), 调用方不见后端类型
 │   │   │   │   ├── File.hpp                            # 🎯 因子读写: 基 (全局, 人写) × 本池权重 (同名, 程序写: 一档一项 = Search 的评估期 + 权重式 + Run 的 stat (每行一批) / peak (择时口径: CS × 日内层, 各持有期只在 stat 的日内 rIC 最高的时刻调仓; 因子表 / Inspect 读它); 对不上基即强删); 盘 ⇄ 内存一一对应 Factor (基 × 各档 FactorHold), 唯一的读 load_factor ⇄ 唯一的写 save_factor; 表的行 rows_of;
@@ -681,13 +682,13 @@ stk/
 │   │   │   │   ├── Jobs.hpp                            # 🎯 因子的 Search ⇄ Run 两核同形 (收计算句柄 Lease, 一个作业森林走一遍、Stat 各档各一份, 结局直写 Factor, 不碰盘; 细节另出 SearchTrace ⇄ RunTrace, 都按档):
 │   │   │   │   │                                       #    Search 一个因子 × 一组档 × 力度 (落 h 后模板相同的档同一个作业: 首块定参 (门控的池内有效数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 现权重 + 采样 → 候选分趟评完 (只要逐日 Sum: 不装冲击平面, 不记流水) →
 │   │   │   │   │                                       #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (一个因子 × 全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列; 择时口径同一作业第二趟按 stat 那一趟同根的 peak 调仓 → peak)
-│   │   │   │   │                                       #    · 作业唯一入口 run_jobs (两核只给它; 文件作业表 FileJob = 文件 × Search 力度 × Run 另出逐日的持有期, 按序逐个: 要搜的 → Search 本层全部档落 → 动过即 Run 落 ⇄ 不搜的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 两核同一条: 开做 at(核) → 跑 → 动过 (细节 rc Ok) 即落 → 交钩子 searched(f, SearchTrace) ⇄ ran(f, RunTrace), 细节同形 Trace<档>):
+│   │   │   │   │                                       #    · 作业唯一入口 run_jobs: FileJob = 文件 × Search 力度 × 明细持有期 (Search 参数点与窗线 ⇄ Run 逐日序列); 要搜的 → Search 本层全部档 → 动过即 Run ⇄ 不搜的直接 Run; 两核同一条: 开做 at(核) → 跑 → 动过即落 → 明细移交 searched(f, SearchTrace) ⇄ ran(f, RunTrace)
 │   │   │   │   │                                       #      Factors 页 (app/service/FactorsService) / Agent eval_factor / Agent 重算同一份
 │   │   │   │   └── StatJson.hpp                        # 🎯 EvalStat 的 JSON 清单 io(Ar &, T &) (载体 lib/disk/Json.hpp, 4 位有效); stat_ver 不符整份作废, 其余只断言
 │   │   │   ├── portfolios/                             # 🎯 组合 (⇄ PortfolioService ⇄ PortfolioBoxes ⇄ output/alpha/portfolios; 在 factors/ 之上): 组合件 / 净值与账核 / 实盘因子
 │   │   │   │   ├── Portfolio.hpp                       # 🎯 因子组合: 盘上件 output/alpha/portfolios/<名>.json 的条目 PortfolioEntry ⇄ 对照因子文件的解析 PortfolioItem (resolve_portfolio); Market 组合 / 实盘因子 / 组合账同一份
-│   │   │   │   ├── Ledger.hpp                          # 🎯 净值与账核: 逐行批量 → 期线 Lines (lib/factor/stat/Fold.hpp, 经 Realize 直落, 按日切线程无竞争; 实现行 = Hold::exit / 建仓行) → LedgerLines; 账 Ledger = 账线 BookLines (收益线 + 流水 TurnFlow 各字段线, 净 = 毛 − Fee::cost) + 画像 (篮子 / 个股)
-│   │   │   │   │                                       #    · 收益与换手同一核 (stat/Book.hpp → 账线写端 BookSink): 因子组合 = 条目的调仓缓冲本 (buf_rows, Probe BufBookP; 择时口径按 peak 的调仓时刻); 池篮子 (book_rows) = 持仓权 Weigh::each 枚举 × BasketTable::judge 判据 + 个股 = 自身 (BasketBooks); 池均线 = 标签的池基准 mk 直接记日; 篮子消费者 BasketPass (⇄ ForestPass): need = 估值七叶 + 门控 + T+1 交接链前后带 / init 取选股表 / block 账集 + 画像 (标签取原料带 Strip, 与 Beta 选池账同一份) / finish 交出 books
+│   │   │   │   ├── Ledger.hpp                          # 🎯 账 Ledger = 账线 BookLines + 画像 (篮子 / 个股); 组合 BufBookP 用 buf_rows 按条目只算指定本, 同根共秩序, 择时按 peak 的调仓时刻
+│   │   │   │   │                                       #    · 篮子消费者 BasketPass (⇄ ForestPass): need 估值七叶 + 门控 + T+1 交接链前后带 / init 取选股表 / block 账集 + 画像 (标签取原料带 Strip, 与 Beta 选池账同一份); BasketBooks = 持仓权 Weigh::each × BasketTable::judge + 个股自身, book_rows 直落篮子与个股各自的账线
 │   │   │   │   └── LiveFactor.hpp                      # 🎯 实盘因子 (回测引擎的同一份件): 一池一份 LivePool = 所选组合的条目 (resolve_portfolio) → Roots 去重 / plant_forest 按层一张 (CPU walk 到根即评); 平面 = 尾窗 ⌈回看 / seg⌉ 日 (同前带) + 今日已收行 (只走到末收行),
 │   │   │   │                                           #    装载 = Load 日核 leaf_day / gate_day × PlanAt::of (尾窗 disk_day, 同回测块 ⇄ 今日 intraday::Bar, 逐拍只装新收的行); 各根末收行 → Stat rank_x_row → 池根秩 LiveRanks;
 │   │   │   │                                           #    池根秩 eval (含池内缺口只数) ⇄ 组合打分 score = 腿 → 根的定向分位等权 → rank_row 池内秩; 调仓名单 live_book = stat/Book.hpp buf_row (回测调仓缓冲同一行核); 叶在 Lob 库 / N 元回归不可实时
@@ -747,7 +748,7 @@ stk/
 │   │   │   │   ├── registry/                           # 🧩 工具登记表 (与 live/client/registry 对仗)
 │   │   │   │   │   └── Registry.hpp / Registry.cpp     # 🧩 全表: 自有结果类型的工具登记 ResFor (其余 = Res) → ResOf<T> / as<T> (只给展示与工具自己用) ⇄ 工具实现表 kSpecs (四形包成开拍 + 存档复原探 R::load)
 │   │   │   │   ├── help/                               # 🧩 find.help / doc.help / note.help: 组的完整说明 (三组共用一个实现 Help.cpp)
-│   │   │   │   ├── view/                               # 🧩 看表达式: 特征模式 ⇄ 因子模式 (同一版式); Scan / Chart 两模式共用, View.cpp 特征 / Factor.cpp 因子
+│   │   │   │   ├── view/                               # 🧩 看表达式: 特征模式 View ⇄ 因子模式 Factor (评估选本 → Observe 分块观察与归约 → Report 成文); 两模式共用 Scan / Chart
 │   │   │   │   ├── eval_factor/                        # 🧩 调参: 模板落成候选 → Search 全部参数 → 最佳权重全量回测
 │   │   │   │   ├── view_stock/                         # 🧩 看个股: 对着盘面看因子 / 特征何时高低
 │   │   │   │   ├── view_book/                          # 🧩 看盘口: 逐笔重放一只票一天里的一段
@@ -902,9 +903,9 @@ stk/
 #         (粗层读已收的上一行; 落到前一交易日只许 TS / 元列, 区间首日 NaN)
 #   - 两档都要: 节点类放 node/<分类>/, 两档各写各的 NODE_ / FIELDS_ (列名跨档不许重名, features/schema/Meta.cpp 编译期断言)
 #   - 新池:   不写节点; Beta → Style 点选后确认写 output/config/beta/pools.json (即进程内重启, 新池随即可算), 每个子池两档各一库
-#       · 新风格 (排序键) = features/schema/Pool.hpp 风格表加一行 + pool/Select.cpp 键表 kKeyDefs 对应一行
-#       · 新过滤项 = schema/Pool.hpp 过滤表 kFilterValues 加一项 + pool/Select.cpp 日行列表 kDayTail 过滤段加其列 (DayCol 同序) + 剔法表 kFilterDrop 加一项 (类号混合进制随之扩)
-#       · 新划分维 = schema/Pool.hpp 维表加一张类表 + pool/Select.cpp 日行列表 / fill_row 的类映射各加一项 + TabStyle 维条排进一行
+#       · 新风格 = features/schema/Pool.hpp 的 POOL_STYLES 加一行 (名称 / 两端 / 原料列 / 键算法)
+#       · 新过滤项 = POOL_FILTERS 加一行 (名称 / 原料列 / 剔法); 每项占一位, 资产类数翻倍
+#       · 新划分维 = Dim 加一维 + kDimDefs 给出类表 / 原料列 / 分类法 + Style 维条排进一行; Select 的日列计划与类号编解码按维序展开
 #   - 其他文件一律不改: CMake 按档扫描生成 <tier>/NodesGenerated.inc + FieldsGenerated.inc + MetaGenerated.hpp
 #
 # 规矩:

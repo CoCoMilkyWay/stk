@@ -57,7 +57,7 @@ void run(int op, int n_in, const float *const *v, const uint8_t *const *m, const
          int seg, const Param &p, double *kernel_ms = nullptr);
 
 // Stat 评估算子 (lib/factor/stat/Gpu.cuh; 契约 lib/factor/stat/Contract.hpp): 一个常驻会话 = 一块 (chunk) 的形状 (Span 的 T / A / g) + 候选上限 Cmax + 持有期,
-// 显存 open 时一次分配 (标签 / ry / rx[Cmax] / 一级 / 出口). 流程: open → 每块 load (上传宿主标签 hd.n 组 (含逐行 mk / cap) + 共用的 eo, ry 预处理; 各候选共用) →
+// 显存 open 时一次分配 (hd 空 = 只秩化, 只分配 rx[Cmax], 跳过 load). 流程: open → 每块 load (上传宿主标签 hd.n 组 (含逐行 mk / cap) + 共用的 eo, ry 预处理; 各候选共用) →
 // 每批 eval (C ≤ Cmax 张设备常驻候选平面 (DAG 根槽) + 池掩码 g (只用 g->m), 评估口径 m 逐批给) → close.
 //   与 CPU stat::cpu::run 同参序 (x, g, m, s, …): s = 本块 Span (形状同会话; t_lo / t_back = 契约【分块流式】, 整日对齐).
 //   出口 day[C][hd.n][D] 宿主 (D = 统计日数, 契约二级逐日 Sum; 收益口径 m.r 在折进时定, 调仓时刻 m.at 定行核的持有期几何; day 空 = 只秩化, 不跑行核); C = 1 另可拷回一级 rows[hd.n][T] /

@@ -93,9 +93,11 @@ private:
   std::shared_ptr<const LiveRanks> last_;
 };
 
-// 组合 s 第 leg 个权重 (实时的: root ≥ 0) 的调仓名单 (回测调仓缓冲 buf_row 同一份): held = [A] 此刻持有; 持仓率 kBufRatios[m] × 缓冲率档 n → [A] 成员
-std::vector<uint8_t> live_book(const LiveScore &s, size_t leg, int m, int n, const std::vector<uint8_t> &held);
-// 同上权重在持仓率 kBufRatios[m] 下的满仓只数 (池内有秩的只数 × M)
-int live_cap(const LiveScore &s, size_t leg, int m);
+// 实时权重 leg 的缓冲本: 此刻持有 → 满仓只数 (池内有秩只数 × M) 与调仓名单。
+struct LiveBook {
+  int cap = 0;
+  std::vector<uint8_t> in;
+};
+LiveBook live_book(const LiveScore &s, size_t leg, BufAt b, const std::vector<uint8_t> &held);
 
 } // namespace alpha::portfolios

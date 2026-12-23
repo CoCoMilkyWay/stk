@@ -20,7 +20,7 @@
 //     的占比自此到 T+kMaxDays 都 ≤ kReleaseBlock (无读数的期不算); 卖不出一直下不来 = 期限末仍未解除 (kH)
 //   卖出方案 (强度 ≥ 中): T+d开 / T+d收 (d ≤ kPlanDays) = 名义在第 d 日开盘 / 收盘卖 × 卖不出的顺延法 (首个可交易 / 首个可交易收盘); 各方案的 净超额中位 取最高 = 最优,
 //     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列); 最优方案名义点的毛 (理想) ⇄ 预期卖出 = 照最优方案执行的实际卖出时点的中位 + 到它累计已卖出的占比
-//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (同池各期共用路径, restrict); 统计按 (条件 × 列) 并行; 重叠 (共窗 / 独占) 见 CondStat
+//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (periods 按事件日分期, 同池各期共用路径); 统计按 (条件 × 列) 并行; 重叠 (共窗 / 独占) 见 CondStat
 #pragma once
 
 #include "beta/risk/Event.hpp"
@@ -247,7 +247,10 @@ struct Study {
 Study study(const Windows &w, const Bench &bench, const features::pool::Picks *pk, const Filter &f);
 
 inline constexpr base::Ymd kSplit = 20210101;
-enum PeriodId : int { kAll, kIn, kOut, kPeriodN };
+enum PeriodId : int { kAll,
+                      kIn,
+                      kOut,
+                      kPeriodN };
 constexpr PeriodId period_of(base::Ymd d) { return d < kSplit ? kIn : kOut; }
 using Studies = std::array<Study, kPeriodN>;
 Studies periods(const Windows &w, Study full);

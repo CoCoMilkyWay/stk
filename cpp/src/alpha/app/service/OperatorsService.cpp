@@ -212,6 +212,7 @@ constexpr factor::stat::Frame kFrames[2] = {factor::stat::Frame::Cs, factor::sta
 // cpu 即 golden; cpu_chk = 账集 ↔ 行核 (compare_book). 表列耗时 = 两口径 eval 之和; detail = prep 耗时 (CS 那轮) + 两口径每持有期的 cpu 侧二级汇总
 void run_stat(RoundCtx &R, OperatorRow &row) {
   using namespace factor::stat::check;
+  merge_diff(row.cpu_chk, compare_buffer());
   const bool has_gpu = factor::eval::gpu::available();
   row.gpu_ms = has_gpu ? 0 : -1;
   double prep_cpu = 0, prep_gpu = -1;
@@ -253,7 +254,7 @@ void run_stat(RoundCtx &R, OperatorRow &row) {
 
 // Stat 批 (参数搜索; 与 op_check check_batch 同口径): 两口径各造数 (kCands 张派生候选); golden = 单候选 CPU 每候选的三级与逐日.
 // cpu / gpu 各算 整块 + 两块 (带前后带): 整块 vs golden (三级 + 逐日) + 两块 merge vs 整块 + 两块逐日 vs golden. 表列耗时 = 两口径整块之和;
-// detail = 两口径每候选每持有期的 cpu 侧 rIC 均值 / 全期 mono / 中位窗目标 (整块逐日走 roll_of)
+// detail = 两口径每候选每持有期的 cpu 侧 rIC 均值 / 全期 mono / 中位窗目标 (整块逐日走 summarize)
 void run_search(RoundCtx &R, OperatorRow &row) {
   namespace sc = factor::stat::check;
   const bool has_gpu = factor::eval::gpu::available();

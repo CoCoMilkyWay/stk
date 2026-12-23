@@ -174,7 +174,7 @@ struct HoldBook {
   int enter = 0, keep = 0; // r16 入场线 / 留仓线 (与 Stat 调仓缓冲同一式)
   double target = 1.0;     // 目标段长 (行) = 一年行数 ÷ 年换手
   int cap = 1;             // 段长上限 (行): 2 × 目标, 封顶日内层 5 日 / 日层 60 日 (前后带按它定)
-  HoldBook(int r, int n, double turn, int seg) : enter(st::rank_thr(1.0 - st::kBufRatios[r])), keep(st::buf_keep(st::kBufRatios[r], n)) {
+  HoldBook(st::BufAt b, double turn, int seg) : enter(b.enter()), keep(b.keep()) {
     const int most = seg > 1 ? 5 * seg : 60;
     target = turn > 0.0 ? static_cast<double>(rule::kDaysPerYear) * seg / turn : most;
     cap = std::clamp(static_cast<int>(std::lround(2.0 * target)), 1, most);

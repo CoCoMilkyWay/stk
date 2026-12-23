@@ -66,7 +66,8 @@ uint16_t class_of(const Read &v) {
       }
     } else {
       const float x = v(col++);
-      const float y = d.part == Partition::Flag ? static_cast<float>(x > 0.5f) : d.part == Partition::OneBased ? x - 1 : x;
+      const float y = d.part == Partition::Flag ? static_cast<float>(x > 0.5f) : d.part == Partition::OneBased ? x - 1
+                                                                                                               : x;
       if (!(y >= 0 && y < static_cast<float>(radix)))
         return kOut;
       digit = static_cast<size_t>(y);
@@ -78,11 +79,16 @@ uint16_t class_of(const Read &v) {
 
 float key_of(KeyOp op, float x, float y, float cap) {
   switch (op) {
-  case KeyOp::None: return kNaN;
-  case KeyOp::Raw: return x;
-  case KeyOp::Size: return x > 0 && y > 0 ? x * y : kNaN;
-  case KeyOp::PerCap: return cap > 0 ? x / cap : kNaN;
-  case KeyOp::Ratio: return y > 0 ? x / y : kNaN;
+  case KeyOp::None:
+    return kNaN;
+  case KeyOp::Raw:
+    return x;
+  case KeyOp::Size:
+    return x > 0 && y > 0 ? x * y : kNaN;
+  case KeyOp::PerCap:
+    return cap > 0 ? x / cap : kNaN;
+  case KeyOp::Ratio:
+    return y > 0 ? x / y : kNaN;
   }
   assert(false);
   return kNaN;
@@ -520,15 +526,14 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
       mem[r * A + a] = 1;
   }
   // 篮子账 (键 = 权重; Stat 账集同一核): 收益 (持仓日 r + 1) / 流水; 不付冲击
-  //   日层每行一批 (h̄ = 1), 账线写端 BookSink 与行情篮子账同一份 (收益记平仓日 ⇄ 流水记建仓日, 协议表 2【记日】)
+  //   日层每行一批 (h̄ = 1), 收益记平仓日 ⇄ 流水记建仓日
   const st::Span sp{static_cast<int>(D), static_cast<int>(A), rule::geo_of(1)};
-  const rule::Hold hd = hold_on(rule::kHoldT1, sp.g);
-  const st::Label lb = st::label_of(t.t1);
+  const st::BookBlock q{sp, hold_on(rule::kHoldT1, sp.g), st::label_of(t.t1), t.eo.data()};
+  const st::Realize z(q.hd, 1, sp.T);
+  const PickBooks bk{t, mem.data(), src.data(), sp.A};
   base::exec::Serial ex;
-  st::BookSink bs;
-  bs.reset(kWeights, /*imp=*/false, true, 1, 1, static_cast<int>(D), [](int) { return rule::kHoldT1; });
-  st::book_rows(ex, sp, hd, lb, t.eo.data(), PickBooks{t, mem.data(), src.data(), static_cast<int>(A)}, st::Impact{}, bs.at(0, 0, kWeights));
-  static_cast<st::BookLines &>(b) = bs.books();
+  b.reset(kWeights, z.periods(), false);
+  st::book_rows(ex, q, bk, [&](int u, int i, const st::BookRow &x) { b.add(z, i, u, x); });
 }
 
 size_t Picks::src(PoolId p, base::Ymd d) const {

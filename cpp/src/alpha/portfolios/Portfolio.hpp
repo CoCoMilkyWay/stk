@@ -25,10 +25,8 @@ struct PortfolioEntry {
   std::string file;
   std::string expr; // 权重的具体规范串 (含方向)
   rule::HoldId hold = rule::kHoldT1;
-  int m = 0, n = 0; // 调仓缓冲本 (持仓率行 kBufRatios[m] × 缓冲率档 n; 组合账 / 实盘调仓名单同一本): 加入时取该权重缓冲热力图的最优格; 不入 key (同一权重)
+  BufAt book; // 加入时取热力图的最优格; 组合账与实盘同一本, 不入 key (同一权重)
   std::string key() const { return pool + "|" + factor_level(lv).name + "|" + file + "|" + expr + "|" + std::string(hold_token(hold)); }
-  double in() const { return factor::stat::kBufRatios[m]; }                        // 实盘进线: 池内前 in
-  double out() const { return 1 - (1 - in()) * (1 - factor::stat::buf_n(n) / 2); } // 实盘出线: 池内前 out
   auto operator<=>(const PortfolioEntry &) const = default;
 };
 std::vector<std::string> list_portfolios();

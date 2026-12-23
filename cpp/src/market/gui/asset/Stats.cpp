@@ -62,7 +62,10 @@ void distribution(AssetStats &s, std::span<const double> values) {
 // 数值直接读表的排序键。一次稳定排序同时定两端、板块中位与经验分布。
 AssetStats numbers(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, const AssetCells &cells, int col) {
   AssetStats s;
-  struct Point { double value; size_t id; };
+  struct Point {
+    double value;
+    size_t id;
+  };
   std::vector<Point> pts;
   pts.reserve(cells.rows());
   for (size_t i = 0; i < cells.rows(); ++i)

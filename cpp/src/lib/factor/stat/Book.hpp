@@ -1,4 +1,5 @@
-// Book — 账集唯一核 (因子两端 × 层级 / 调仓缓冲 (持仓率 × 缓冲率; 因子组合账 = 条目的那一本) / 池篮子 / 个股 / Beta 选池同一份; 契约 Contract.hpp, 仓位 Pos.hpp) + 池基准 pool_mean
+// Book — 一块一持有期 BookBlock → 逐本逐批 BookRow (契约 Contract.hpp, 仓位 Pos.hpp) + 池基准 pool_mean
+//   目标权按日并行 book_rows (因子两端 / 篮子 / 个股 / 选池) ⇄ 实持权沿链并行 buf_rows (调仓缓冲 / 组合); 两者同一份交接与平仓价点 Trades
 //   一本做多账 = 成员判据 (Pos.hpp) × 目标权 × 满仓; 一行一持有期的若干本 = 账集 (使用方唯一要写的, 鸭子类型):
 //     size()           本数 B
 //     cap(t, b)        块内行 t 本 b 的满仓权 (0 = 按真持有权和归一)
@@ -6,11 +7,10 @@
 //   格位 Slot = 资产 a 在本 b 里的一格: 本批 cur (r = 本批收益, 续持口径) ⇄ 前一批 pre (只交接时; r = 到交接点的名义收益)
 //   目标权 w̄ = w / max(Σ_b w, cap_b); 前一批漂移到交接点 w̃ = w̄' (1 + r') / V', V' = 1 + Σ w̄' r'; Δ = w̄ − w̃ 逐格:
 //     Δ⁺ 买 (本格不可买 → 加不了仓, 记 0) ⇄ Δ⁻ 卖; 本批平仓不与下一批交接 (settle) → 建仓时一并记整批平仓 w̄ (1 + r) / V (随价漂移)
-//   本批收益 ret[b] = Σ w̄ r (实现于 Hold::exit 行; 因子两端与 Row 的组 / 尾部同式, 对拍互证). 流水 TurnFlow (lib/rule/Fee.hpp 字段表) 两侧:
+//   本批收益 ret = Σ w̄ r (实现于 Hold::exit 行; 因子两端与 Row 的组 / 尾部同式, 对拍互证). 流水 TurnFlow (lib/rule/Fee.hpp 字段表) 两侧:
 //     成交量 + 卖不出的量 + 各金额段的冲击 (量 × 成本模型在该价点该侧的冲击, 封顶 top; 卖不出的量付 top). 交接点在本行价点; 整批平仓在平仓价点
 //     (lib/rule/Label.hpp 协议表 2): E (Hold::exit_e) 取平仓行的卖出冲击 (卖不出记 stuck)
 //   费率在 Fee::parts 现乘 (lib/rule/Fee.hpp 唯一一式). 派生量 (三级 HoldStat × 一本的已实现量): 每期账目 Pnl / 年换手, 费率与口径段现选.
-//   调仓缓冲本不走账集: 留仓守偏离带 (kRebalBand), 实持权沿交接链路径依赖, 另由 buf_rows 沿链逐批记 (同式同流水字段)
 //   宿主专用 (换手不上设备). 出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 #pragma once
 
@@ -18,10 +18,12 @@
 #include "lib/factor/stat/Fold.hpp"
 #include "lib/factor/stat/Pos.hpp"
 #include "lib/factor/stat/Row.hpp"
+#include "lib/math/order/Rank.hpp"
 #include "lib/rule/Fee.hpp"
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -41,124 +43,141 @@ struct Impact {
   }
 };
 
+// 交接按净差成交; 整批平仓按漂移权卖出。撮合价点只记量, E 价点另记卖不出与冲击。
+struct Price {
+  const uint8_t *eo = nullptr;
+  Impact imp;
+  void trade(rule::TurnFlow &f, uint32_t a, rule::Side side, double v) const {
+    f[rule::flow_volume(side)] += v;
+    if (!eo)
+      return;
+    const bool stuck = side == rule::kSell && !(eo[a] & kEoSell);
+    if (stuck)
+      f[rule::kFlowStuck] += v;
+    if (imp.p)
+      for (int k = 0; k < rule::kAmtCount; ++k)
+        f[flow_imp(static_cast<rule::AmountId>(k), side)] += v * (stuck ? static_cast<double>(imp.top) : imp.of(k, side, a));
+  }
+};
+inline double drift(double w, double r, double value) { return w * (1.0 + r) / value; }
+struct Trades {
+  Price entry, exit;
+  bool settle;
+  void rebalance(rule::TurnFlow &f, uint32_t a, double delta) const {
+    if (delta > 0.0 && (entry.eo[a] & kEoBuy))
+      entry.trade(f, a, rule::kBuy, delta);
+    else if (delta < 0.0)
+      entry.trade(f, a, rule::kSell, -delta);
+  }
+  void close(rule::TurnFlow &f, uint32_t a, double w, double r, double value) const { exit.trade(f, a, rule::kSell, drift(w, r, value)); }
+};
+
+struct BookBlock {
+  Span s;
+  rule::Hold hd;
+  Label lb;
+  const uint8_t *eo;
+  Impact imp{};
+  int u0 = 0; // 块行 t ↔ 评估期行 u0 + t
+
+  Price price(int t) const {
+    assert(t >= 0 && t < s.T && "价点须在块内");
+    const size_t i = static_cast<size_t>(t) * s.A;
+    return {eo + i, imp.at(i)};
+  }
+  Trades trades(int t) const {
+    const bool settle = !hd.nets(t + hd.h);
+    return {price(t), settle && hd.exit_e(t) ? price(hd.exit(t)) : Price{}, settle};
+  }
+};
+
 // 一格在一本账里: 资产 a / 本号 b / 目标权原值 w / 收益 r
 struct Slot {
   uint32_t a = 0, b = 0;
   float w = 0.f, r = 0.f;
+  uint64_t key() const { return static_cast<uint64_t>(a) << 32 | b; }
 };
-// 每线程的行工作区 (跨行复用)
-struct Work {
-  std::vector<double> W, PW, V, PV, cap; // [B] 本批 / 前一批的目标权和与资金 (1 + Σ w̄ r) / 本行满仓
-  std::vector<Slot> cur, pre;            // 一行的两列格位
+struct Slots {
+  std::vector<Slot> cells;
+  std::vector<double> den, value;
+  double weight(const Slot &x) const { return x.w / den[x.b]; }
+  void sum(std::span<const double> cap, BookRow *out) {
+    assert(std::ranges::is_sorted(cells, {}, &Slot::key) && "账集 each 须按本号升序给");
+    den.assign(cap.size(), 0.0);
+    value.assign(cap.size(), 1.0);
+    for (const Slot &x : cells)
+      den[x.b] += x.w;
+    for (size_t b = 0; b < cap.size(); ++b)
+      den[b] = book_den(den[b], cap[b]);
+    for (const Slot &x : cells) {
+      const double v = weight(x) * x.r;
+      value[x.b] += v;
+      if (out)
+        out[x.b].ret += v;
+    }
+  }
 };
 
-// 行 c.t 的两列格位 (各按 (a, b) 升序): lb / eo = 块首的标签视图 / 建仓可成交码
+// 本批按续持口径记收益 ⇄ 前批按交接价点算漂移
 template <class Bk>
-inline void book_slots(const Bk &bk, const Chain &c, const Label &lb, const uint8_t *eo, Work &w) {
-  w.cur.clear(), w.pre.clear();
-  const bool net = c.nets(c.t);
-  const Chain pc = c.back();
-  const size_t row = static_cast<size_t>(c.t) * c.A, prow = net ? static_cast<size_t>(pc.t) * c.A : row;
-  const Label lr = lb.at(row), lp = lb.at(prow);
-  const uint8_t *er = eo + row, *ep = eo + prow;
+inline void book_slots(const BookBlock &q, const Bk &bk, const Chain &c, const uint8_t *handoff, Slots &out) {
+  const size_t row = static_cast<size_t>(c.t) * c.A;
+  const Label lb = q.lb.at(row);
+  out.cells.clear();
   for (uint32_t a = 0; a < static_cast<uint32_t>(c.A); ++a) {
     bk.each(c.t, a, [&](uint32_t b0, float weight, const auto &in) {
       float y[2];
-      const Pos p = cell(c, lr, er, a, in, cpu::H2F{}, y);
+      const Pos p = cell(c, lb, q.eo + row, a, in, cpu::H2F{}, y);
       for (int l = 0; l <= p.held; ++l)
-        w.cur.push_back({a, b0 + static_cast<uint32_t>(l), weight, ret_at(p, l, y)});
+        out.cells.push_back({a, b0 + static_cast<uint32_t>(l), weight, handoff ? hold_ret(true, handoff[a], y) : ret_at(p, l, y)});
     });
-    if (net)
-      bk.each(pc.t, a, [&](uint32_t b0, float weight, const auto &in) {
-        float y[2];
-        const Pos p = cell(pc, lp, ep, a, in, cpu::H2F{}, y);
-        for (int l = 0; l <= p.held; ++l)
-          w.pre.push_back({a, b0 + static_cast<uint32_t>(l), weight, hold_ret(true, er[a], y)});
-      });
-  }
-  const auto key = [](const Slot &s) { return static_cast<uint64_t>(s.a) << 32 | s.b; };
-  assert(std::ranges::is_sorted(w.cur, {}, key) && std::ranges::is_sorted(w.pre, {}, key) && "账集 each 须按本号升序给");
-  (void)key;
-}
-
-// 价点 (eo / c 已偏到其行首) 上卖出 v: 可卖 → 各金额段冲击; 卖不出 → stuck, 各段付封顶 top
-inline void sell_at(rule::TurnFlow &o, double v, const uint8_t *eo, const Impact &c, uint32_t a) {
-  const bool stuck = !(eo[a] & kEoSell);
-  if (stuck)
-    o[rule::kFlowStuck] += v;
-  if (c.p)
-    for (int k = 0; k < rule::kAmtCount; ++k)
-      o[flow_imp(static_cast<rule::AmountId>(k), rule::kSell)] += v * (stuck ? static_cast<double>(c.top) : c.of(k, rule::kSell, a));
-}
-
-// 一行: 两列格位 → ret[b] += 本批收益, out[b] += 两侧流水. eo / c = 本行价点 (交接 / 建仓); xe / xc = 整批平仓的 E 价点 (平仓行; 不平仓或撮合价 → xe 空)
-inline void turn_row(Work &w, const uint8_t *eo, const Impact &c, const uint8_t *xe, const Impact &xc, bool settle, double *ret, rule::TurnFlow *out) {
-  const size_t B = w.cap.size();
-  w.W.assign(B, 0.0), w.PW.assign(B, 0.0), w.V.assign(B, 1.0), w.PV.assign(B, 1.0);
-  for (const Slot &s : w.cur)
-    w.W[s.b] += s.w;
-  for (const Slot &s : w.pre)
-    w.PW[s.b] += s.w;
-  const auto weight = [&](const Slot &s, const std::vector<double> &W) { return s.w / book_den(W[s.b], w.cap[s.b]); };
-  for (const Slot &s : w.cur) {
-    const double x = weight(s, w.W) * s.r;
-    w.V[s.b] += x, ret[s.b] += x;
-  }
-  for (const Slot &s : w.pre)
-    w.PV[s.b] += weight(s, w.PW) * s.r;
-  const auto key = [](const Slot &s) { return static_cast<uint64_t>(s.a) << 32 | s.b; };
-  for (size_t i = 0, j = 0; i < w.cur.size() || j < w.pre.size();) {
-    const bool has_c = i < w.cur.size() && (j == w.pre.size() || key(w.cur[i]) <= key(w.pre[j]));
-    const bool has_p = j < w.pre.size() && (i == w.cur.size() || key(w.pre[j]) <= key(w.cur[i]));
-    const Slot &s = has_c ? w.cur[i] : w.pre[j];
-    const double x = has_c ? weight(s, w.W) : 0.0, price = has_p ? weight(w.pre[j], w.PW) * (1.0 + w.pre[j].r) / w.PV[s.b] : 0.0;
-    const double d = x - price;
-    rule::TurnFlow &o = out[s.b];
-    if (d > 0.0 && (eo[s.a] & kEoBuy)) {
-      o[rule::kFlowBuy] += d;
-      if (c.p)
-        for (int k = 0; k < rule::kAmtCount; ++k)
-          o[flow_imp(static_cast<rule::AmountId>(k), rule::kBuy)] += d * c.of(k, rule::kBuy, s.a);
-    } else if (d < 0.0) {
-      o[rule::kFlowSell] -= d;
-      sell_at(o, -d, eo, c, s.a);
-    }
-    if (settle && has_c) {
-      const double v = x * (1.0 + s.r) / w.V[s.b];
-      o[rule::kFlowSell] += v;
-      if (xe)
-        sell_at(o, v, xe, xc, s.a);
-    }
-    i += has_c, j += has_p;
   }
 }
 
-// 账集一趟: 统计行 [t_lo, t_hi) 的开仓行 (Hold::opens) 逐行 book_slots + turn_row → sink(tid, t, ret[B], flow[B]).
-//   按日切线程 (同日的行同一线程, 行序; 期线可经 Realize 直落); lb / eo = 块首的标签视图 / 建仓可成交码 (一个持有期 hd);
-//   c = 块首的冲击平面 (Impact{} = 不付冲击, 只记量); 整批平仓的 E 价点在后带内 (平仓行 < T)
+inline void turn_row(const Trades &tr, const Slots &cur, const Slots &pre, BookRow *out) {
+  auto i = cur.cells.begin(), j = pre.cells.begin();
+  while (i != cur.cells.end() || j != pre.cells.end()) {
+    const uint64_t k = i == cur.cells.end() ? UINT64_MAX : i->key();
+    const uint64_t p = j == pre.cells.end() ? UINT64_MAX : j->key();
+    const Slot &s = k <= p ? *i : *j;
+    const double x = k <= p ? cur.weight(*i) : 0.0;
+    const double y = p <= k ? drift(pre.weight(*j), j->r, pre.value[s.b]) : 0.0;
+    tr.rebalance(out[s.b].flow, s.a, x - y);
+    if (tr.settle && k <= p)
+      tr.close(out[s.b].flow, s.a, x, s.r, cur.value[s.b]);
+    i += k <= p;
+    j += p <= k;
+  }
+}
+
+// 按建仓日切线程, 同日按行序 → sink(评估期行 u, 本号 b, 本批账)
 template <class Exec, class Bk, class Sink>
-inline void book_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label &lb, const uint8_t *eo, const Bk &bk, const Impact &c, Sink &&sink) {
+inline void book_rows(Exec &ex, const BookBlock &q, const Bk &bk, Sink &&sink) {
+  const Span &s = q.s;
   const size_t B = bk.size();
-  const int S = s.g.S;
-  ex.rows(s.days(), [&](int d0, int d1, int tid) {
-    Work w;
-    w.cap.resize(B);
-    std::vector<double> ret(B);
-    std::vector<rule::TurnFlow> flow(B);
-    for (int t = s.t_lo + d0 * S; t < s.t_lo + d1 * S; ++t) {
-      if (!hd.opens(t))
+  ex.rows(s.days(), [&](int d0, int d1, int) {
+    Slots cur, pre;
+    std::vector<double> cap(B);
+    std::vector<BookRow> out(B);
+    for (int t = s.t_lo + d0 * s.g.S; t < s.t_lo + d1 * s.g.S; ++t) {
+      if (!q.hd.opens(t))
         continue;
-      const size_t row = static_cast<size_t>(t) * s.A;
-      book_slots(bk, chain_of(t, s, hd), lb, eo, w);
+      const Chain c = chain_of(t, s, q.hd);
+      const Trades tr = q.trades(t);
       for (size_t b = 0; b < B; ++b)
-        w.cap[b] = bk.cap(t, b);
-      std::fill(ret.begin(), ret.end(), 0.0);
-      std::fill(flow.begin(), flow.end(), rule::TurnFlow{});
-      const bool settle = !hd.nets(t + hd.h), at_e = settle && hd.exit_e(t);
-      const size_t xrow = at_e ? static_cast<size_t>(hd.exit(t)) * s.A : row;
-      assert((!at_e || hd.exit(t) < s.T) && "整批平仓的 E 价点须在块内 (后带 ≥ hold_reach)");
-      turn_row(w, eo + row, c.at(row), at_e ? eo + xrow : nullptr, c.at(xrow), settle, ret.data(), flow.data());
-      sink(tid, t, ret.data(), flow.data());
+        cap[b] = bk.cap(t, b);
+      std::ranges::fill(out, BookRow{});
+      book_slots(q, bk, c, nullptr, cur);
+      cur.sum(cap, out.data());
+      if (c.nets(t)) {
+        book_slots(q, bk, c.back(), tr.entry.eo, pre);
+        pre.sum(cap, nullptr);
+      } else {
+        pre.cells.clear();
+      }
+      turn_row(tr, cur, pre, out.data());
+      for (size_t b = 0; b < B; ++b)
+        sink(q.u0 + t, static_cast<int>(b), out[b]);
     }
   });
 }
@@ -180,13 +199,13 @@ struct FactorBooks {
     const int g = group_of(rx[i]);
     for (int e = 0; e < kEnds; ++e)
       if (g == end_group(e))
-        put(static_cast<uint32_t>(e * kLevels), 1.f, InCap<InRank>{InRank{rx + i, g}, kLevels - 1});
+        put(static_cast<uint32_t>(e * kLevels), 1.f, InRank{rx + i, g});
   }
 };
 
 // ---- 调仓缓冲 (做多一本 × 持仓率行 × 缓冲率档; 全部持有期: 锚点型从不交接, 无前一批可留, 各缓冲率档同一份 = 持仓率前 M 整建整平) ----
 //   进出只看信号强度 (秩分位), 只数只设上限: 持仓率行 kBufRatios (升序) M × 缓冲率档 N, TS / CS 同一判据
-//     满仓 K = round(M · 池内标签有效数) 只 (buf_cap); 留仓优先占位, 空位才建仓 —
+//     满仓 K = round(M · 池内标签有效数) 只; 留仓优先占位, 空位才建仓 —
 //     留仓 = 前一批成员 ∧ 秩分位 ≥ (1 − M)(1 − N/2) (缓冲 = 入场线下方区域的 N/2), 按秩高留至满仓;
 //     建仓 = 未持有 ∧ 秩分位 ≥ 1 − M ∧ 本价点可买, 按秩高补空位至满仓; 过线的不足 K 只 = 部分空仓 (同组的【持仓口径】)
 //     留仓占位 ⇒ N 只降换手不拉宽持仓; 换因子时新因子下仍在留仓线以上的旧仓不动
@@ -207,46 +226,69 @@ constexpr int rank_thr(double q) {
   const int i = static_cast<int>(x);
   return i < x ? i + 1 : i;
 }
-// 持仓率 M 缓冲 n 的留仓线 (r16): 秩 ≥ 它才留; n = 0 即入场线
-constexpr int buf_keep(double M, int n) { return rank_thr((1.0 - M) * (1.0 - buf_n(n) / 2)); }
-static_assert(buf_keep(0.05, 0) * kGroups >= (kGroups - 1) * (kRankMax + 1) && (buf_keep(0.05, 0) - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
-              "持仓率 5% / N = 0 的留仓线 = G20 (group_of) 的下边界");
+// 一本 = 持仓率行 × 缓冲率档。展示读池内前 in / out, 选股读同一对线的 r16 阈值。
+struct BufAt {
+  int r = -1, n = -1;
+  auto operator<=>(const BufAt &) const = default;
+  constexpr bool valid() const { return r >= 0 && r < kBufRowN && n >= 0 && n < kBufs; }
+  constexpr double in() const { return kBufRatios[r]; }
+  constexpr double floor() const { return (1.0 - in()) * (1.0 - buf_n(n) / 2); }
+  constexpr double out() const { return 1.0 - floor(); }
+  constexpr int enter() const { return rank_thr(1.0 - in()); }
+  constexpr int keep() const { return rank_thr(floor()); }
+  constexpr double cap(float group_cap) const { return in() * kGroups * group_cap; }
+};
+inline constexpr BufAt kBufTop{2, 0};
+static_assert(kBufTop.in() * kGroups == 1.0 && kBufTop.keep() * kGroups >= (kGroups - 1) * (kRankMax + 1) &&
+                  (kBufTop.keep() - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
+              "无缓冲端组的留仓线 = G20 的下边界");
 // 价点封板 (涨跌停都不交易: 两侧都不成交)
 HOST_DEV inline constexpr bool frozen(uint8_t eo) { return !(eo & kEoBuy) || !(eo & kEoSell); }
-// 持仓率 M 的满仓只数 = M · 池内标签有效数 (= M · kGroups · Label::cap)
-inline double buf_cap(double M, float cap) { return M * kGroups * static_cast<double>(cap); }
 
-// 一行的缓冲候选: 有秩 (x 已定向) ∧ ok (nullptr = 不另限) 的格, 秩降序 (同秩按格序)
-inline void buf_cand(const uint16_t *x, const uint8_t *ok, int A, std::vector<uint32_t> &cand) {
-  cand.clear();
-  for (uint32_t a = 0; a < static_cast<uint32_t>(A); ++a)
-    if (x[a] != kRankNone && (!ok || ok[a]))
-      cand.push_back(a);
-  std::sort(cand.begin(), cand.end(), [&](uint32_t p, uint32_t q) { return x[p] != x[q] ? x[p] > x[q] : p < q; });
+// 秩降序, 同秩按格序。每根每行只排一次, 持有期的标签有效位在选入时判。
+inline int buf_order(const uint16_t *x, int A, uint16_t *ids) {
+  assert(A >= 1 && A <= kMaxA);
+  uint32_t key[kMaxA], tmp[kMaxA];
+  int n = 0;
+  for (int a = 0; a < A; ++a)
+    if (x[a] != kRankNone)
+      key[n++] = (static_cast<uint32_t>(kRankMax - x[a]) << 16) | static_cast<uint32_t>(a);
+  math::rank::radix_sort(key, tmp, n, 16, 16);
+  for (int i = 0; i < n; ++i)
+    ids[i] = static_cast<uint16_t>(key[i]);
+  return n;
 }
-// 一行一本的缓冲成员 (回测 buf_members 逐行逐档 ⇄ 实盘调仓名单同一份): cand = buf_cand; eo = 可成交码 (已改码); prev = 前一批成员 (nullptr = 无前一批);
-//   row = 本行成员 (调用前已清), 本的位 bit; K = 满仓只数; keep / enter = 留仓线 / 入场线 (r16); held(a) = 留下的前一批成员仍真持有 (否则撤回) → 本行成员只数
-template <class Held>
-inline int buf_row(std::span<const uint32_t> cand, const uint16_t *x, const uint8_t *eo, const uint8_t *prev, uint8_t *row, uint8_t bit, int K, int keep, int enter,
-                   Held &&held) {
+struct BufOrder {
+  const uint16_t *rx;
+  std::vector<uint16_t> ids;
+  std::vector<int> count;
+  template <class Exec>
+  BufOrder(Exec &ex, const Span &s, const uint16_t *x, int row = -1) : rx(x), ids(s.n()), count(s.T) {
+    ex.rows(s.T, [&](int a, int b, int) {
+      for (int t = a; t < b; ++t) {
+        if (row >= 0 && t % s.g.S != row)
+          continue;
+        const size_t i = static_cast<size_t>(t) * s.A;
+        count[t] = buf_order(x + i, s.A, ids.data() + i);
+      }
+    });
+  }
+};
+
+// 回测 ⇄ 实盘同一行核。prev 只含仍可续持的成员; row 调用前已清, 各档各占一位。
+inline void buf_row(std::span<const uint16_t> cand, const uint16_t *x, const uint8_t *eo, const uint8_t *prev, uint8_t *row, uint8_t bit, int K, BufAt b) {
+  const int keep = b.keep(), enter = b.enter();
   int k = 0;
-  const auto stay = [&](uint32_t a) {
-    row[a] |= bit;
-    if (held(a))
-      ++k;
-    else
-      row[a] &= static_cast<uint8_t>(~bit);
-  };
   // 留仓: 封板的必留 (不受满仓限); 其余秩 ≥ 留仓线的按秩高留, 至多满仓
   if (prev) {
     for (const uint32_t a : cand)
       if ((prev[a] & bit) && frozen(eo[a]))
-        stay(a);
+        row[a] |= bit, ++k;
     for (const uint32_t a : cand) {
       if (k >= K || x[a] < keep)
         break;
       if ((prev[a] & bit) && !frozen(eo[a]))
-        stay(a);
+        row[a] |= bit, ++k;
     }
   }
   // 建仓: 秩 ≥ 入场线的未持有 ∧ 可买, 按秩高补空位, 至多满仓
@@ -256,177 +298,176 @@ inline int buf_row(std::span<const uint32_t> cand, const uint16_t *x, const uint
     if (!(row[a] & bit) && (eo[a] & kEoBuy))
       row[a] |= bit, ++k;
   }
-  return k;
 }
 
-// 全部持仓率行的成员位平面 in[r] [T][A] (位 n = 缓冲 n 的成员) + 逐行成员只数 n [r][T][kBufs]: 行 [t0, T) 逐行定, 行 [0, t0) 由调用方给
-//   (前块带来; 首块 t0 = 0); 不开仓的行 (Hold::opens 假) 空. 成员只依赖同行 t − h 行: (持仓率行, 交接链 t mod h) 互不相干, 一对一线程
-//   (日层 T+1 只一条链, 并行全靠行); rx 已定向 (高 = 做多端), eo 建仓可成交码 (块形, 已改码)
-template <class Exec>
-inline void buf_members(Exec &ex, const Span &s, const rule::Hold &hd, const Label &lb, const uint8_t *eo, const uint16_t *rx, int t0, uint8_t *const *in,
-                        uint16_t *n) {
-  const int A = s.A, T = s.T, h = hd.h;
-  assert(h >= 1 && t0 >= 0 && t0 <= T);
-  ex.rows(kBufRowN * h, [&](int j0, int j1, int) {
-    std::vector<uint32_t> cand; // 本行有秩 ∧ 标签有效的格, 秩降序 (同秩按格序)
-    cand.reserve(static_cast<size_t>(A));
-    for (int j = j0; j < j1; ++j) {
-      const int ri = j / h, r = j % h;
-      const double M = kBufRatios[ri];
-      int thr[kBufs]; // 缓冲 n 的留仓线; thr[0] = 入场线
-      for (int n = 0; n < kBufs; ++n)
-        thr[n] = buf_keep(M, n);
-      for (int t = t0 + ((r - t0) % h + h) % h; t < T; t += h) {
-        const size_t o = static_cast<size_t>(t) * A;
-        uint8_t *row = in[ri] + o;
-        uint16_t *nc = n + (static_cast<size_t>(ri) * T + static_cast<size_t>(t)) * kBufs;
-        std::fill_n(row, A, uint8_t{0});
-        std::fill_n(nc, kBufs, uint16_t{0});
-        if (!hd.opens(t))
-          continue;
-        const uint16_t *x = rx + o;
-        const uint8_t *e = eo + o;
-        buf_cand(x, lb.m + o, A, cand);
-        const int K = static_cast<int>(std::lround(buf_cap(M, lb.cap[t])));
-        const uint8_t *prev = t >= h && hd.nets(t) ? row - static_cast<size_t>(h) * A : nullptr;
-        const Chain c = chain_of(t, s, hd);
-        for (int n = 0; n < kBufs; ++n) {
-          const uint8_t bit = static_cast<uint8_t>(1u << n);
-          nc[n] = static_cast<uint16_t>(buf_row(cand, x, e, prev, row, bit, K, thr[n], thr[0], [&](uint32_t a) { // 沿交接链核真持有
-            return walk(c, lb.m + o + a, e + a, InBit<uint8_t>{row + a, bit}).held >= 0;
-          }));
-        }
-      }
-    }
-  });
-}
-
-// 一条链 (持仓率行 × 交接链) 末一批的实持权: u = 该批的评估期行 (无 = INT_MIN), w[n] = 缓冲 n 的 (格, 建仓后实持权); 分块时随块带过去
+// 一条链只带末批成员与各档实持权。首块预热成员, 资金从统计首批起算。
 struct BufHeld {
   int u = std::numeric_limits<int>::min();
+  std::vector<uint8_t> in;
   std::vector<std::pair<uint32_t, double>> w[kBufs];
 };
 
-// 缓冲本逐批记账 (权见上【调仓缓冲】): 统计行 [t_lo, t_hi) 的开仓行, 链 = (持仓率行 r, 评估期行 mod h), 链内按行序 (路径依赖), 链间一对一线程.
-//   in = buf_members 的成员位平面 (块形); lb / eo / c = 块首的标签视图 / 建仓可成交码 (已改码) / 冲击平面; u0 = 块行 0 的评估期行;
-//   held [kBufRowN · h] 进出 (下标 r · h + 链); 整批平仓 (不交接) 同 book_rows: 建仓时记平仓量 (随价漂移), E 价点付平仓行卖出冲击.
-//   sink(tid, t, r, n, v, inv, k, flow): 绝对收益 v = Σ 实持权 · 收益 / 在仓比例 inv = Σ 实持权 (超额换算 v − inv · mk) / 成员只数 k / 两侧流水
+struct BufRow : BookRow {
+  double inv = 0.0;
+  int count = 0;
+};
+
+struct BufWork {
+  std::vector<uint16_t> cand;
+  std::vector<uint8_t> next, owned;
+  std::vector<uint32_t> mem, cur;
+  std::vector<double> pre, now, ret;
+  explicit BufWork(int A) : owned(A), pre(A), now(A), ret(A) {}
+
+  void select(const BookBlock &q, const BufOrder &order, int t, int r, int n0, int n1, const uint8_t *prev) {
+    const Chain c = chain_of(t, q.s, q.hd);
+    const size_t o = static_cast<size_t>(t) * c.A;
+    const uint8_t *m = q.lb.m + o, *eo = q.eo + o;
+    next.assign(c.A, 0);
+    cand.clear();
+    for (int i = 0; i < order.count[t]; ++i) {
+      const uint16_t a = order.ids[o + i];
+      if (!m[a])
+        continue;
+      // 前批成员已真持有到最近可买点。封板续持只须核该点仍在本批的结清窗内。
+      if (!(eo[a] & kEoBuy) && (!prev || !prev[a] || walk(c, m + a, eo + a, InMask{m + a}).held < 0))
+        continue;
+      cand.push_back(a);
+    }
+    const int K = static_cast<int>(std::lround(BufAt{r, n0}.cap(q.lb.cap[t])));
+    for (int n = n0; n < n1; ++n)
+      buf_row(cand, order.rx + o, eo, prev, next.data(), static_cast<uint8_t>(1u << n), K, {r, n});
+  }
+
+  // 超配减回目标, 封板或带内不动; 欠配补仓与新建仓共用卖后现金。
+  void weigh(const uint8_t *eo, double target) {
+    double kept = 0.0, ask = 0.0;
+    for (const uint32_t a : cur) {
+      const double gap = owned[a] && frozen(eo[a]) ? 0.0 : target - pre[a];
+      now[a] = gap < -rule::kRebalBand ? target : pre[a];
+      kept += now[a];
+      if (!owned[a] || gap > rule::kRebalBand)
+        ask += gap;
+    }
+    const double scale = ask > 0.0 ? std::min(1.0, std::max(0.0, 1.0 - kept) / ask) : 0.0;
+    for (const uint32_t a : cur)
+      if (!owned[a])
+        now[a] = (eo[a] & kEoBuy) ? target * scale : 0.0;
+      else if (!frozen(eo[a]) && target - pre[a] > rule::kRebalBand)
+        now[a] += (target - pre[a]) * scale;
+  }
+
+  BufRow book(const BookBlock &q, int t, const Trades &tr, BufHeld &st, BufAt b, bool ahead) {
+    const size_t o = static_cast<size_t>(t) * q.s.A;
+    const Label lb = q.lb.at(o);
+    const uint8_t bit = static_cast<uint8_t>(1u << b.n);
+    const uint8_t *eo = tr.entry.eo;
+    auto &prev = st.w[b.n];
+    if (st.u != q.u0 + t - q.hd.h || !q.hd.nets(t))
+      prev.clear();
+    if (!prev.empty()) {
+      assert(t >= q.hd.h);
+      const Label lp = q.lb.at(o - static_cast<size_t>(q.hd.h) * q.s.A);
+      double value = 1.0;
+      for (const auto &[a, w] : prev) {
+        float y[2];
+        label_cell(lp, a, cpu::H2F{}, y);
+        pre[a] = hold_ret(true, eo[a], y);
+        value += w * pre[a];
+      }
+      for (const auto &[a, w] : prev)
+        pre[a] = drift(w, pre[a], value), owned[a] = 1;
+    }
+    cur.clear();
+    for (const uint32_t a : mem)
+      if (st.in[a] & bit) {
+        float y[2];
+        label_cell(lb, a, cpu::H2F{}, y);
+        const bool cont = ahead && (next[a] & bit);
+        ret[a] = hold_ret(cont, cont ? eo[static_cast<size_t>(q.hd.h) * q.s.A + a] : 0, y);
+        cur.push_back(a);
+      }
+    const double cap = b.cap(lb.cap[t]);
+    if (!cur.empty())
+      weigh(eo, 1.0 / book_den(static_cast<double>(cur.size()), cap));
+    BufRow out;
+    out.count = static_cast<int>(cur.size());
+    for (const uint32_t a : cur) {
+      tr.rebalance(out.flow, a, now[a] - pre[a]);
+      out.ret += now[a] * ret[a];
+      out.inv += now[a];
+    }
+    for (const auto &[a, w] : prev) {
+      if (!(st.in[a] & bit))
+        tr.rebalance(out.flow, a, -pre[a]);
+      pre[a] = 0.0, owned[a] = 0;
+    }
+    prev.clear();
+    for (const uint32_t a : cur)
+      if (tr.settle)
+        tr.close(out.flow, a, now[a], ret[a], 1.0 + out.ret);
+      else if (now[a] > 0.0)
+        prev.emplace_back(a, now[a]);
+    return out;
+  }
+};
+
+inline bool buf_linked(const rule::Hold &hd) { return hold_offset(hd.id) && (hd.row < 0 || hd.h >= hd.g.S); }
+
+// 交接型按 (持仓率, 评估期行 mod h) 切链, 预看下一批定续持; 不交接按日切, 各缓冲档只算一次。
+// only = {} 评全格, 否则只评指定本。sink(tid, 评估期行, 本, 本批账)。
 template <class Exec, class Sink>
-inline void buf_rows(Exec &ex, const Span &s, const rule::Hold &hd, const Label &lb, const uint8_t *eo, const uint8_t *const *in, const Impact &c, int u0,
-                     BufHeld *held, Sink &&sink) {
-  const int A = s.A, h = hd.h;
-  ex.rows(kBufRowN * h, [&](int j0, int j1, int tid) {
-    std::vector<double> x(A), weight(A), ry(A);
-    std::vector<uint8_t> pre_in(A, 0);
-    std::vector<uint32_t> mem, cur;
+inline void buf_rows(Exec &ex, const BookBlock &q, const BufOrder &order, BufAt only, std::vector<BufHeld> &held, Sink &&sink) {
+  const Span &s = q.s;
+  const rule::Hold &hd = q.hd;
+  const bool all = only == BufAt{}, linked = buf_linked(hd);
+  assert(all || only.valid());
+  const int n0 = all ? 0 : only.n, n1 = all && linked ? kBufs : n0 + 1;
+  const int lanes = linked ? hd.h : s.days(), jobs = (all ? kBufRowN : 1) * lanes;
+  const bool first_block = held.empty(), last_block = s.t_back == 0;
+  const int start = linked && first_block ? 0 : s.t_lo;
+  if (linked && (!first_block || !last_block))
+    held.resize(jobs);
+  ex.rows(jobs, [&](int j0, int j1, int tid) {
+    BufWork w(s.A);
+    BufHeld local;
     for (int j = j0; j < j1; ++j) {
-      const int ri = j / h, ch = j % h;
-      const double M = kBufRatios[ri];
-      BufHeld &st = held[j];
-      for (int t = s.t_lo + ((ch - (u0 + s.t_lo)) % h + h) % h; t < s.t_hi(); t += h) {
+      const int r = all ? j / lanes : only.r, lane = j % lanes;
+      const int first = linked ? start + ((lane - (q.u0 + start)) % lanes + lanes) % lanes : start + lane * s.g.S;
+      const int end = linked ? s.t_hi() : first + s.g.S;
+      BufHeld &st = held.empty() ? local : held[j];
+      if (held.empty()) {
+        st.u = std::numeric_limits<int>::min();
+        for (auto &v : st.w)
+          v.clear();
+      }
+      bool ready = false;
+      for (int t = first; t < end; t += linked ? hd.h : 1) {
         if (!hd.opens(t))
           continue;
-        const size_t row = static_cast<size_t>(t) * A;
-        const Label lr = lb.at(row);
-        const uint8_t *er = eo + row;
-        const Chain cc = chain_of(t, s, hd);
-        const bool pre = cc.nets(t) && st.u == u0 + t - h;
-        assert((!pre || t >= h) && "前一批的价点须在块内 (前带 ≥ hold_reach)");
-        const Label lp = pre ? lb.at(row - static_cast<size_t>(h) * A) : lr;
-        const bool settle = !hd.nets(t + h), at_e = settle && hd.exit_e(t);
-        const size_t xrow = at_e ? static_cast<size_t>(hd.exit(t)) * A : row;
-        assert((!at_e || hd.exit(t) < s.T) && "整批平仓的 E 价点须在块内 (后带 ≥ hold_reach)");
-        const Impact ci = c.at(row), xc = c.at(xrow);
-        const uint8_t *xe = at_e ? eo + xrow : nullptr;
-        const double capb = buf_cap(M, lb.cap[t]);
-        const uint8_t *inr = in[ri] + row;
-        mem.clear();
-        for (uint32_t a = 0; a < static_cast<uint32_t>(A); ++a)
-          if (inr[a])
-            mem.push_back(a);
-        for (int n = 0; n < kBufs; ++n) {
-          const uint8_t bit = static_cast<uint8_t>(1u << n);
-          std::vector<std::pair<uint32_t, double>> &P = st.w[n];
-          cur.clear();
-          for (const uint32_t a : mem)
-            if (inr[a] & bit) {
-              float y[2];
-              const Pos p = cell(cc, lr, er, a, InBit<uint8_t>{inr + a, bit}, cpu::H2F{}, y);
-              assert(p.held >= 0 && "缓冲成员须真持有");
-              ry[a] = ret_at(p, 0, y);
-              cur.push_back(a);
-            }
-          // 前一批的实持权随价漂移到交接点: w̃ = w (1 + r') / V', V' = 1 + Σ w r' (余下现金不动)
-          if (pre) {
-            double PV = 1.0;
-            for (const auto &[a, w] : P) {
-              assert(lp.m[a] && "前一批成员须有标签");
-              float y[2];
-              label_cell(lp, a, cpu::H2F{}, y);
-              weight[a] = hold_ret(true, er[a], y);
-              PV += w * weight[a];
-            }
-            for (const auto &[a, w] : P)
-              weight[a] = w * (1.0 + weight[a]) / PV, pre_in[a] = 1;
-          }
-          // 本批实持权: 留仓偏离 ≤ 带 / 封板 → 不动, 超配 → 目标; 欠配补仓与建仓按卖后现金同比缩
-          const double tgt = 1.0 / book_den(static_cast<double>(cur.size()), capb);
-          double kept = 0.0, ask = 0.0;
-          for (const uint32_t a : cur)
-            if (pre_in[a]) {
-              const double g = frozen(er[a]) ? 0.0 : tgt - weight[a];
-              x[a] = g < -rule::kRebalBand ? tgt : weight[a];
-              kept += x[a];
-              ask += g > rule::kRebalBand ? g : 0.0;
-            } else {
-              ask += tgt;
-            }
-          const double sc = ask > 0.0 ? std::min(1.0, std::max(0.0, 1.0 - kept) / ask) : 0.0;
-          for (const uint32_t a : cur)
-            if (!pre_in[a])
-              x[a] = tgt * sc;
-            else if (!frozen(er[a]) && tgt - weight[a] > rule::kRebalBand)
-              x[a] = weight[a] + (tgt - weight[a]) * sc;
-          // 流水: 两侧 Δ (留仓的补 / 减, 建仓, 清仓) + 整批平仓
-          rule::TurnFlow o;
-          double v = 0.0, inv = 0.0;
-          for (const uint32_t a : cur) {
-            if (!(er[a] & kEoBuy) && x[a] > (pre_in[a] ? weight[a] : 0.0)) // 不可买 (链首批承接的封板成员) → 加不了仓
-              x[a] = pre_in[a] ? weight[a] : 0.0;
-            const double d = x[a] - (pre_in[a] ? weight[a] : 0.0);
-            if (d > 0.0) {
-              o[rule::kFlowBuy] += d;
-              if (ci.p)
-                for (int k = 0; k < rule::kAmtCount; ++k)
-                  o[flow_imp(static_cast<rule::AmountId>(k), rule::kBuy)] += d * ci.of(k, rule::kBuy, a);
-            } else if (d < 0.0) {
-              o[rule::kFlowSell] -= d;
-              sell_at(o, -d, er, ci, a);
-            }
-            v += x[a] * ry[a], inv += x[a];
-          }
-          if (pre)
-            for (const auto &[a, w] : P)
-              if (!(inr[a] & bit)) {
-                o[rule::kFlowSell] += weight[a];
-                sell_at(o, weight[a], er, ci, a);
-              }
-          if (settle)
-            for (const uint32_t a : cur) {
-              const double q = x[a] * (1.0 + ry[a]) / (1.0 + v);
-              o[rule::kFlowSell] += q;
-              if (xe)
-                sell_at(o, q, xe, xc, a);
-            }
-          sink(tid, t, ri, n, v, inv, static_cast<int>(cur.size()), o);
-          for (const auto &[a, w] : P)
-            pre_in[a] = 0;
-          P.clear();
-          for (const uint32_t a : cur)
-            if (x[a] > 0.0)
-              P.emplace_back(a, x[a]);
+        const Chain c = chain_of(t, s, hd);
+        if (!ready) {
+          w.select(q, order, t, r, n0, n1, c.nets(t) ? st.in.data() : nullptr);
+          st.in.swap(w.next);
         }
-        st.u = u0 + t;
+        const bool ahead = c.nets(t + hd.h);
+        if (ahead)
+          w.select(q, order, t + hd.h, r, n0, n1, st.in.data());
+        if (t >= s.t_lo) {
+          const Trades tr = q.trades(t);
+          w.mem.clear();
+          for (uint32_t a = 0; a < static_cast<uint32_t>(s.A); ++a)
+            if (st.in[a])
+              w.mem.push_back(a);
+          for (int n = n0; n < n1; ++n) {
+            const BufAt b{r, n};
+            sink(tid, q.u0 + t, b, w.book(q, t, tr, st, b, ahead));
+          }
+          st.u = q.u0 + t;
+        }
+        ready = ahead && t + hd.h < end;
+        if (ready)
+          st.in.swap(w.next);
       }
     }
   });

@@ -290,13 +290,18 @@ struct TurnStat {
       lv[l].merge(o.lv[l]);
   }
 };
-// 一个持有期的调仓缓冲 (stat/Book.hpp buf_members / buf_rows, Probe BufP): 持仓率行 kBufRatios × 缓冲率档 buf_n 各一本做多账 (留仓守偏离带 kRebalBand),
+// 一个持有期的调仓缓冲 (stat/Book.hpp buf_rows, Probe RankP): 持仓率行 kBufRatios × 缓冲率档 buf_n 各一本做多账 (留仓守偏离带 kRebalBand),
 //   收益和 (按收益口径) + 两侧流水 都已实现 (÷ h̄, 与 TurnStat 同约) + 日均持仓只数; 账目由 pnl 按口径段与 Fee 现算.
 //   锚点型持有期从不交接: 各缓冲率档同一份
+using factor::stat::BufAt;
+struct BufTotal {
+  double ret = 0;
+  rule::TurnFlow flow;
+  float hold = 0;
+};
 struct BufStat {
-  double ret[factor::stat::kBufRowN][factor::stat::kBufs] = {};
-  rule::TurnFlow flow[factor::stat::kBufRowN][factor::stat::kBufs];
-  float hold[factor::stat::kBufRowN][factor::stat::kBufs] = {};
+  BufTotal c[factor::stat::kBufRowN][factor::stat::kBufs];
+  const BufTotal &at(BufAt b) const { return c[b.r][b.n]; }
 };
 inline constexpr double kBufMinHold = 5.0; // 日均持仓不足此只数的本不参与比较 (因子表 / Inspect 的名次与最优格, Agent 的缓冲多头最优本)
 // 因子表迷你 PDF: Inspect 同款 Kll PDF (AggPdf) 线性插值到 [lo, hi] 上等距 kMiniPdfPts 点, y 按峰值归一到 [0, 1]; lo == hi → 无 (不画)
@@ -317,11 +322,11 @@ struct MiniTod {
 // 尾部分层 (Stat 契约【尾部】, Row::tail): 两端组内更极端的一截, 占该组 tail_frac(j)
 using factor::stat::kTails;
 // 分层净值线表 (Probe NavP 出, Inspect 左上 / agent eval_factor 的分层图): 分层 = 20 组 + 两端各 kTails 级尾部, LS = 整组 + 各级尾部;
-// 全量 = 绝对分层 / 超额分层 / 绝对 LS / 超额 LS 四段 (kNavLines), 只要超额 = 超额分层 / 超额 LS 两段 (kNavExcess)
+// 一份 kNavSet = 分层 | LS; 全量 kNavLines = 绝对 | 超额
 inline constexpr int kNavLayers = factor::stat::kGroups + factor::stat::kEnds * kTails;
 inline constexpr int kNavLs = 1 + kTails;
-inline constexpr int kNavLines = 2 * (kNavLayers + kNavLs);
-inline constexpr int kNavExcess = kNavLayers + kNavLs;
+inline constexpr int kNavSet = kNavLayers + kNavLs;
+inline constexpr int kNavLines = 2 * kNavSet;
 inline constexpr int layer_tail(int e, int j) { return factor::stat::kGroups + e * kTails + j; }
 // alpha 分布 (Inspect 左下右半图 / Run 落因子表小图, 同一份 Probe alpha_dist): 样本 = 池内有效格 (rx 有效 ∧ alpha 有效), 组号 = group_of(rx)
 // (与 Stat 同一组); 取值 = 规范串的值 (前导 '-' 即 −alpha, 组随之倒序, 与 oriented 同读法). 与持有期无关
@@ -336,27 +341,31 @@ struct AlphaDist {
   float gmean[factor::stat::kGroups] = {};            // 组均值
   std::vector<float> series;                          // 逐行截面均值 (有样本的行, 时序)
 };
-// 一个持有期一个自然年的分层统计 (Probe years_of: 年内逐日 Sum / 流水之和, 与全期同一 stat_of / turn_ann; 已定向, 毛收益): 只取判稳定性的几项
+// 一个持有期一个自然年的分层统计 (Probe years_of: 年内逐日 Sum / 流水之和, 与全期同一 Sum::finish / turn_ann; 已定向, 毛收益): 只取判稳定性的几项
 struct YearStat {
   int year = 0, n = 0, wins = 0;         // 年 / 年内有统计 (ok) 的行数 / 年内收尾的滚动窗数
   float mono = 0.f, ls = 0.f, ric = 0.f; // 分层单调性 / 每期毛多空均值 / rIC 均值
   float med = 0.f;                       // 年内收尾的滚动窗 mono 的中位 (wins = 0 → 0)
   float turn = 0.f;                      // 年换手 (倍, 整组两端单边均; turn_ann 同式, 不足一年的年同样年化)
 };
-struct BufAt {
-  int r = -1, n = -1;
-};
-enum class BufMetric : uint8_t { Turn, Gross, Net, Hold };
+enum class BufMetric : uint8_t { Turn,
+                                 Gross,
+                                 Net,
+                                 Hold };
 struct BufCell {
   factor::stat::Pnl pnl;
   float hold = 0;
   bool ok() const { return hold >= kBufMinHold; }
   double value(BufMetric metric) const {
     switch (metric) {
-    case BufMetric::Turn: return pnl.turn();
-    case BufMetric::Gross: return pnl.gross * pnl.ppy;
-    case BufMetric::Net: return pnl.ann();
-    case BufMetric::Hold: return hold;
+    case BufMetric::Turn:
+      return pnl.turn();
+    case BufMetric::Gross:
+      return pnl.gross * pnl.ppy;
+    case BufMetric::Net:
+      return pnl.ann();
+    case BufMetric::Hold:
+      return hold;
     }
     assert(false);
     return 0;
@@ -381,7 +390,8 @@ struct HoldEval : factor::stat::HoldStat {
     return factor::stat::pnl(*this, factor::stat::ls_period(*this), turn.lv[0], amount, fee);
   }
   factor::stat::Pnl buf_pnl(BufAt b, rule::AmountId amount, const rule::Fee &fee) const {
-    return factor::stat::pnl(*this, factor::stat::per_period(*this, buf.ret[b.r][b.n]), buf.flow[b.r][b.n], amount, fee);
+    const BufTotal &x = buf.at(b);
+    return factor::stat::pnl(*this, factor::stat::per_period(*this, x.ret), x.flow, amount, fee);
   }
   BufGrid grid(rule::AmountId amount, const rule::Fee &fee) const;
 };
@@ -390,9 +400,9 @@ struct HoldEval : factor::stat::HoldStat {
 struct EvalStat {
   StatScope scope;                       // stat 的作用域 (Load stat_scope)
   double eval_ms = 0;                    // 子树算子节点 wall 之和 (与 hold 无关: 因子平面只算一遍, Stat 按持有期复用它)
-  float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (Probe CoverP)
+  float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (Probe RankP)
   std::vector<HoldEval> by_hold;
-  MiniPdf alpha_pdf;                             // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
+  MiniPdf alpha_pdf; // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
   int n_hold() const { return static_cast<int>(by_hold.size()); }
   int index_of(rule::HoldId id) const {
     for (int i = 0; i < n_hold(); ++i)

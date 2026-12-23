@@ -1,5 +1,5 @@
-#include "market/gui/lines/View.hpp"
 #include "lib/math/stat/Stat.hpp"
+#include "market/gui/lines/View.hpp"
 
 #include <algorithm>
 #include <cassert>

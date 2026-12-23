@@ -1,3 +1,4 @@
+#include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/RiskBadge.hpp"
 #include "features/store/Lib.hpp"         // kAllPoolName
 #include "imgui_internal.h"               // TableGetHoveredRow / TableGetRowIndex

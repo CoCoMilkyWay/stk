@@ -16,7 +16,7 @@
 #include "alpha/factors/Load.hpp"
 #include "alpha/factors/Table.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/factor/stat/Roll.hpp"
+#include "lib/factor/stat/Fold.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -41,7 +41,7 @@ inline const char *core_name(Core c) { return c == Core::Search ? "Search" : "Ru
 // 指定档有窗的一个参数点 (统计已定向)
 struct SearchPoint {
   int sign;
-  std::vector<double> v;       // 各槽参数值 (SearchTrace::slots 同序; 整数槽取整, k / w 为规范串往返值)
+  std::vector<double> v; // 各槽参数值 (SearchTrace::slots 同序; 整数槽取整, k / w 为规范串往返值)
   double score;
   std::vector<float> line;     // [日] 窗 mono 线 (SearchTrace::dates 同长; 不计入的窗 NaN)
   factor::stat::HoldStat stat; // 全期三级 (mono / 毛多空 / rIC / 两端)
@@ -50,13 +50,13 @@ struct SearchPoint {
 struct SearchHold {
   rule::HoldId hold{};
   Rc rc = Rc::Cancel;
-  std::string why;               // 非空 = 无权重的原因 (Ok: 无点算得出窗; Empty / Broken: 放弃原因)
+  std::string why; // 非空 = 无权重的原因 (Ok: 无点算得出窗; Empty / Broken: 放弃原因)
 };
 // Run 一档 (有 stat 的权重) 在 FileJob::detail 上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
 struct RunHold {
   rule::HoldId hold{};
   std::vector<float> ric;  // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
-  LedgerLines nav;         // [kNavExcess][日] 日收益 (线序见 Table.hpp kNavExcess)
+  LedgerLines nav;         // [kNavSet][日] 超额日收益 (分层 | LS)
   float turn[kNavLs] = {}; // LS 线年换手 (倍; 整组 / 尾部各该级两端均)
 };
 // 一核的细节: rc = 结局 (Ok = 动过 f, 作业据它落盘) / 评估期 / 按档 (档序)

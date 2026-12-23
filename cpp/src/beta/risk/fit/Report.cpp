@@ -1,5 +1,5 @@
-#include "beta/risk/fit/Common.hpp"
 #include "beta/risk/Text.hpp"
+#include "beta/risk/fit/Common.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/disk/Disk.hpp"
 
@@ -61,7 +61,7 @@ void crash_table(std::string &md, const CrashReport &cr) {
   for (int k = 0; k < kPeriodN; ++k) {
     const CrashStat &c = cr.by_period[k];
     md += base::strf("| %s | %u | %u | %u | %s | %s | %s | %s | %s |\n", kPeriods[k], c.n, c.limit, c.drop, share(c.base()).c_str(), ratio(c.cover[kLeadWarn], c.n).c_str(),
-                     ratio(c.cover[kLeadSync], c.n).c_str(), ratio(c.cover[kLeadIn], c.n).c_str(), ratio(c.bare.size(), c.n).c_str());
+                     ratio(c.cover[kLeadSync], c.n).c_str(), ratio(c.cover[kLeadIn], c.n).c_str(), ratio(c.bare(), c.n).c_str());
   }
 }
 
@@ -70,7 +70,7 @@ void guard_row(std::string &md, const char *what, const char *period, size_t con
                    pct(g.fwd_n ? g.fwd / static_cast<double>(g.fwd_n) : static_cast<double>(kNaN)).c_str());
 }
 
- } // namespace
+} // namespace
 
 std::string report_head(const FitIn &in) {
   const auto &t = *in.w.strip;
@@ -80,7 +80,8 @@ std::string report_head(const FitIn &in) {
                    in.w.events->docs.size(), in.w.events->events.size(), 1000.0 * in.fee.tax(rule::kSell));
   md += base::strf("- 期: 全期 / 样本内 (事件日 < %s) / 样本外 (≥ %s)\n", base::dash(kSplit).c_str(), base::dash(kSplit).c_str());
   md += "- 收益一律超额 (同组波动档成员的截面中位), 毛 = 名义价点, 持有视角 (事件前已持有); 谷底 = 毛的中位曲线 (平滑) 的最低点; 口径同 Beta → Risk 页\n";
-  md += "- 判: 稳 = 内外谷底都 ≤ −5% · 半 = 一段 ≤ −5% 另一段 ≤ −2% · 反 = 有一段谷底 > 0 · 少 = 有一段事件 < 30\n";
+  md += base::strf("- 判: 稳 = 内外谷底都 ≤ %s · 半 = 一段 ≤ %s 另一段 ≤ −2%% · 反 = 有一段谷底 > 0 · 少 = 有一段事件 < %u\n",
+                   pct(kMidDrop).c_str(), pct(kMidDrop).c_str(), kPickMin);
   md += base::strf("- 暴跌: 连续 2 日收盘封跌停, 或 %d 日超额跌 ≤ %.0f%%; 同股 %d 日内不另起. 暴跌率 = 事件后 %d 日内起跌的占比, 提升 = 暴跌率 / 基率;\n", kDropDays, 100.0 * kDropExcess, kDedupDays, kAhead);
   md += base::strf("  召回 = 暴跌里有本条件事件的占比: 预警 (起跌前 %d ~ 2 日的基准行) / 同步 (反应日即起跌日) / 期内 (起跌后 %d 日内)\n", kLead, kDropDays);
   md += base::strf("- 组合: 各条件的事件起其标记日数 (条件表 hold 列) 标为回避; 回避 = 起跌前 hold ~ 2 日内有组内事件的暴跌占比, 被标行 = 池内行被标的占比, 前瞻超额 = 被标行其后 %d 日收益 − 同行池内均值的平均\n", kAhead);
@@ -89,18 +90,17 @@ std::string report_head(const FitIn &in) {
 }
 
 void report_pool(std::string &md, const char *name, const Studies &st, const CrashReport &cr, const std::vector<bool> &pick) {
-    md += base::strf("\n## %s\n\n### 条件 (按全期谷底升序)\n\n", name);
-    cond_table(md, st, cr);
-    md += "\n### 暴跌\n\n";
-    crash_table(md, cr);
-    // 组合: 样本内选 (本池) ⇄ 全部
-    std::string names;
-    size_t n_pick = 0;
-    for (size_t c = 0; c < kCondCount; ++c)
-      if (pick[c])
-        ++n_pick, names += (names.empty() ? "" : " · ") + std::string(kConds[c].name);
-    md += base::strf("\n### 组合\n\n样本内选出 (事件 ≥ %u ∧ 谷底 ≤ %.0f%%): %s\n\n", kPickMin, 100.0 * kMidDrop, names.empty() ? base::kNa : names.c_str());
-    md += "| 组合 | 期 | 条件数 | 暴跌回避 | 同步 | 被标行 | 被标行前瞻超额 |\n|---|---|---|---|---|---|---|\n";
+  md += base::strf("\n## %s\n\n### 条件 (按全期谷底升序)\n\n", name);
+  cond_table(md, st, cr);
+  md += "\n### 暴跌\n\n";
+  crash_table(md, cr);
+  std::string names;
+  size_t n_pick = 0;
+  for (size_t c = 0; c < kCondCount; ++c)
+    if (pick[c])
+      ++n_pick, names += (names.empty() ? "" : " · ") + std::string(kConds[c].name);
+  md += base::strf("\n### 组合\n\n样本内选出 (事件 ≥ %u ∧ 谷底 ≤ %.0f%%): %s\n\n", kPickMin, 100.0 * kMidDrop, names.empty() ? base::kNa : names.c_str());
+  md += "| 组合 | 期 | 条件数 | 暴跌回避 | 同步 | 被标行 | 被标行前瞻超额 |\n|---|---|---|---|---|---|---|\n";
   for (PeriodId k : {kIn, kOut})
     guard_row(md, "样本内选", kPeriods[k], n_pick, cr.by_period[k].selected, cr.by_period[k].n);
   for (PeriodId k : {kOut, kAll})

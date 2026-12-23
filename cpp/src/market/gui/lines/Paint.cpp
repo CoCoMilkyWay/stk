@@ -1,5 +1,5 @@
-#include "market/gui/lines/View.hpp"
 #include "features/store/Lib.hpp"
+#include "market/gui/lines/View.hpp"
 
 #include <algorithm>
 #include <cassert>

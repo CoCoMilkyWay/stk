@@ -168,13 +168,13 @@ struct Searcher {
   std::vector<space::Slot> slots;
   Job job;
   int A = 0, stride = 1;
-  int n_pts = 1;                 // 采样点数 (search::n_init; 具体式 = 1; 不含现权重)
-  int batch = 1;                 // 一趟的候选数上限 (kCandFrac; 作业按它开)
+  int n_pts = 1; // 采样点数 (search::n_init; 具体式 = 1; 不含现权重)
+  int batch = 1; // 一趟的候选数上限 (kCandFrac; 作业按它开)
   const int trace;
   std::vector<Candidate> cands;
   Ranking ranks[rule::kHoldCount];
-  std::set<std::string> seen;    // 候选的规范串
-  std::string why;               // 放弃原因 (Empty / Broken)
+  std::set<std::string> seen; // 候选的规范串
+  std::string why;            // 放弃原因 (Empty / Broken)
 
   Searcher(const FactorScope &s, Lease &l, Factor &x, factor::expr::Expr e, rule::Holds h, const FileJob &spec, SearchTrace &out, RunLog &log)
       : F(l), sc(s), ft(*s.ft), f(x), e0(std::move(e)), hd(h), seg(ft.seg), pts(spec.pts), tr(out), lg(log), trace(spec.detail ? h.at(*spec.detail) : -1) {
@@ -227,7 +227,7 @@ struct Searcher {
     n_pts = n_slots > 0 ? search::n_init(n_slots, pts) : 1;
     if (const Rc rc = open_job(F, sc, std::move(n), job); rc != Rc::Ok)
       return rc;
-    const Bytes cand = SearchProbes::bytes(hd.n);
+    const Bytes cand = SearchProbes{}.bytes(hd.n);
     const double per = cand.at(dom_shape(job.dm, seg));
     batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
     job.n.fixed = cand * batch + SearchProbes::scratch(hd.n);

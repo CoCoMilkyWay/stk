@@ -12,10 +12,10 @@ CompileFlags:
   Add: [-xc++-header, -std=c++23, -Wno-nan-infinity-disabled]
 
 ---
-# .cu/.cuh 在 compile_commands 里是 nvcc 命令行, clangd 只认 clang flag:
+# CUDA 与 CMake 同用 C++20: CUDA 构建去掉 nvcc 专用参数, Stub 构建不依赖 clangd 借来的语言标准
 If:
   PathMatch: .*\.cuh?
 CompileFlags:
   Compiler: clang++
-  Remove: [-forward-unknown-to-host-compiler, --generate-code=*, -Xcompiler=*, -arch=*]
-  Add: [-xcuda, --cuda-gpu-arch=sm_75, --cuda-host-only, -isystem/usr/local/cuda/include/cccl]
+  Remove: [-std=*, -forward-unknown-to-host-compiler, --generate-code=*, -Xcompiler=*, -arch=*]
+  Add: [-xcuda, -std=c++20, --cuda-gpu-arch=sm_75, --cuda-host-only, -isystem/usr/local/cuda/include/cccl]
