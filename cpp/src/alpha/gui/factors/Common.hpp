@@ -118,12 +118,12 @@ constexpr ColInfo kCols[kColN] = {
      "• 排序 = 最好一点的 rIC",
      true},
     {kColLayers, "layer~", "终期分层: G1 → G20 各组每期超额均值 (当前 Hold; 红 > 0, 绿 < 0; 按本行最大幅度缩放); 悬停放大\n• 排序 = mono", true},
-    {kColBuffer, "buf~",
+    {kColBuffer, "内buf~",
      "调仓缓冲热力图 (当前 Hold; 锚点型 close / T+1开 不交接, 各列同一份; 版式同 Inspect): 横 = 缓冲率 N (左 0 → 右 1), 纵 = 持仓率 (持秩前 1 / 2 / 5 / 10 / 20 / 40 / 60 / 80%, 自上而下)\n"
      "• 色 = 净多头 (扣 Config 费率与成本口径段) 的值: 年化 ≥ +30% 全红, ≤ −30% 全绿, 0 灰; 日均持仓不足 5 只暗灰; 涨跌停都不交易\n"
      "• 悬停放大 (带数值, 框 = 最优本); 排序 = 最优本的净多头",
      true},
-    {kColOos, "外buf~", "样本外净多头 (与 buf~ 同色标和布局), 只看小图, 不参与排序或过滤", false},
+    {kColOos, "外buf~", "样本外调仓缓冲热力图 (与内buf~ 同色标和布局)\n• 悬停放大 (带数值, 框 = 最优本); 不参与排序或过滤", false},
     {kColIcPdf, "ic~", "rIC 分布 (当前 Hold; 红 > 0, 绿 < 0); 悬停放大", false},
     {kColAlphaPdf, "alpha~", "因子值分布 (归一前; 红 > 0, 绿 < 0); 悬停放大", false},
     {kColOps, "ops", "算子节点数", true, M::Count, "%.0f"},
@@ -235,7 +235,7 @@ void build_order(FactorView &v, const TabFactorsState &ui, const FactorsUIContex
 void clipped_text(const std::string &s, float max_w, const ImVec4 &c);
 NumText num_text(Col c, const FactorRow &r, const HS *h);
 void num_cell(const NumText &t, float w, std::optional<ImVec4> color);
-void oos_cell(const app::OosBatch::Entry *entry);
+void oos_cell(const app::OosBatch::Entry *entry, const app::OosBatch &batch);
 void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool editing, bool folio, RowKind kind, rule::HoldId hold);
 
 } // namespace alpha::gui::detail

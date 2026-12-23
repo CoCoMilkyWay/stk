@@ -211,7 +211,7 @@ void table(FactorView &v, TabFactorsState &ui, const app::PortfolioState &pui, c
         ImGui::TableSetColumnIndex(c);
         if (c == kColOos) {
           if (ui.oos)
-            oos_cell(oos[static_cast<size_t>(idx)]);
+            oos_cell(oos[static_cast<size_t>(idx)], *ui.oos);
           continue;
         }
         if (const ColInfo &ci = kCols[c]; ci.fmt) {

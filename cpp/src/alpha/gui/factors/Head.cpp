@@ -35,9 +35,9 @@ void oos_controls(app::FactorsService &service, const FactorView &v, TabFactorsS
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      kit::tip("按当前表序临时查看样本外 BUF, 只跑通过过滤且有 buf~ 的显示行 (父子去重)\n"
+      kit::tip("按当前表序临时查看样本外 BUF, 只跑通过过滤且有内buf~ 的显示行 (父子去重)\n"
                "• 固定当前 Hold、权重和调仓时刻, 只取 Search 与 Run 都未覆盖的更早交易日\n"
-               "• 只显示迷你图, 不落盘。可暂停、继续或清除; 换 Hold、范围或重扫即清除");
+               "• 悬停放大查看数值和最优本, 不落盘。可暂停、继续或清除; 换 Hold、范围或重扫即清除");
     return;
   }
   const size_t done = ui.oos->done.load(std::memory_order_acquire), total = ui.oos->order.size();

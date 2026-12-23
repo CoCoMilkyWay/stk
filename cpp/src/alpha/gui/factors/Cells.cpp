@@ -376,19 +376,11 @@ void layers_cell(const HS *h, rule::HoldId hold) {
 }
 
 // buf~ 一格: 选定持有期的迷你热力图 (版式同 Inspect: 横 = 缓冲率, 纵 = 持仓率; 净多头按值上色, ±30% 饱和); 悬停放大 (带数值) + 最优格
-void buf_cell(const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
-  if (!h || h->n < 3) {
-    ImGui::TextDisabled("%s", base::kNa);
-    return;
-  }
-  const ImVec2 size = spark_size();
-  if (!kit::spark_visible(size))
-    return;
-  const BufGrid g = h->grid(ctx.amount, ctx.fee);
+void buf_plot(const BufGrid &g, ImVec2 size, rule::HoldId hold, rule::AmountId amount, const char *sample) {
   if (buf_heat(g, BufMetric::Net, size, false).r < 0)
     return;
   ImGui::BeginTooltip();
-  ImGui::Text("调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", hold_name(hold).c_str(), amount_name(ctx.amount).c_str());
+  ImGui::Text("%s调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", sample, hold_name(hold).c_str(), amount_name(amount).c_str());
   if (const BufAt b = g.best(); b.valid())
     ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g.at(b).pnl.ann(), g.at(b).pnl.turn(), g.at(b).hold);
   else
@@ -397,14 +389,22 @@ void buf_cell(const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
   ImGui::EndTooltip();
 }
 
-void oos_cell(const app::OosBatch::Entry *entry) {
+void buf_cell(const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
+  const ImVec2 size = spark_size();
+  if (!h || h->n < 3)
+    ImGui::TextDisabled("%s", base::kNa);
+  else if (kit::spark_visible(size))
+    buf_plot(h->grid(ctx.amount, ctx.fee), size, hold, ctx.amount, "样本内");
+}
+
+void oos_cell(const app::OosBatch::Entry *entry, const app::OosBatch &batch) {
   const ImVec2 size = spark_size();
   if (!entry)
     ImGui::Dummy(size);
   else if (!entry->grid)
     ImGui::TextDisabled("%s", base::kNa);
   else if (kit::spark_visible(size))
-    buf_heat(*entry->grid, BufMetric::Net, size, false);
+    buf_plot(*entry->grid, size, batch.hold, batch.cost.amount, "样本外");
 }
 
 // holds 列一格: 小按钮, 点开对比卡片 (弹窗, 头行首 ✕ 关); 无 stat → "-"
