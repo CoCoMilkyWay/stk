@@ -1,0 +1,658 @@
+// 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 render_overlay, 差异只在 kOverlayDefs) — 见 Chart.hpp
+#include "features/pool/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)
+#include "lib/base/text/Format.hpp"
+#include "lib/base/thread/Stage.hpp"
+#include "lib/kit/chart/Chart.hpp" // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
+#include "lib/kit/chart/HoverSync.hpp"
+#include "lib/kit/table/Columns.hpp"
+#include "lib/kit/widget/Tip.hpp"
+#include "lib/kit/widget/Widget.hpp" // btn_bar
+#include "market/gui/widget/chart/Common.hpp"
+
+#include "imgui.h"
+#include "implot.h"
+#include "implot_internal.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cfloat>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace market::gui {
+
+using namespace detail;
+
+namespace {
+
+constexpr const char *kFlowUnitName[] = {"占比", "金额"};
+constexpr ImVec4 kGridTag(0.62f, 0.62f, 0.62f, 0.8f); // 叠加图横网格的内标小字
+constexpr float kGridPx = 28.f;                       // 叠加图横网格约每格像素
+constexpr float kLineW = 1.5f;                        // 叠加图线宽 (悬停的条同宽, 只变白)
+
+// 资金流占比的分母: 日线末 kFlowRefDays 根 (新浪当日不算) 的日均成交额 [元]; 盘前已定, 开盘起即稳. 无日线 → 0
+constexpr size_t kFlowRefDays = 5;
+static_assert(kFlowRefDays <= kTailDays);
+double flow_ref(const Source &src) {
+  const auto d = src.daily().last(std::min(src.daily().size(), kFlowRefDays));
+  double s = 0;
+  for (const Candle &c : d)
+    s += c.amount;
+  return d.empty() ? 0.0 : s / static_cast<double>(d.size());
+}
+
+// 叠加图 0 轴上的净流入柱: 标的在日轴各日的每分钟净流入 (Bars::net, 分钟涨跌法) [元], x 同叠加图;
+//   历史日 = 历史分钟根, 当日 = 快照合成的根 (此刻所在根随快照动, 走完即与分钟 K 同值).
+//   柱高按像素, 不进 y 贴合: top (首 / 末根集合竞价之外的最大幅度) ↔ 图高 × kNetH, 首末根截在 kNetCap 倍; 半透明, 压在线下
+constexpr float kNetH = 0.2f, kNetCap = 1.5f, kNetAlpha = 0.3f;
+struct NetBars {
+  std::string name;
+  std::vector<double> x, v;
+  double top = 0;
+};
+NetBars net_bars(const Source &src, std::string name, std::span<const base::Ymd> days) {
+  NetBars n{std::move(name), {}, {}, 0};
+  src.each_minute_day(days, [&](size_t k, size_t, MinuteView b) {
+    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j)
+      if (b.has(j)) {
+        n.x.push_back(slot_x(k, static_cast<double>(j))), n.v.push_back(b.net(j));
+        if (j != 0 && j != static_cast<size_t>(kLastSlot))
+          n.top = std::max(n.top, std::abs(n.v.back()));
+      }
+  });
+  return n;
+}
+
+// 叠加图: x 视野 = 档窗口 (不缩放), y 贴合全部线, 0 轴居中 (上下取两侧较大者对称); 刻度区全空 (图框不变), 不画图例:
+//   x 只留网格; y 网格约每 kGridPx 一格 (步长 1 / 2 / 2.5 / 5 × 10^e, 0 恰在格上), 每格 y 值 (带单位 unit) 以小字内标在右壁 (格线上方, 顶格放不下 → 下方);
+//   线名 (线色小字) 贴各线末点右侧, 不越过刻度字列, 按 y 排开不重叠; 挨着估值点 (Overlay::est) 的段灰画 (同不交易的段), 提示里该点标 "估".
+//   带 cross 的线另画现价十字: 过末点的横 / 竖虚线 (当日涨跌色), 右壁标末点涨跌幅 (同 y 口径), 底壁标时刻 (色底黑字).
+//   十字光标: 竖线吸附到分钟, 横线随鼠标; 提示 = 时刻 + 光标处 y + 该处各条读数 (高 → 低).
+//   悬停联动 (HoverSync): hot = 原宽白线画在最上的条 (pick; −1 = 无; 图上悬停时其十字竖线处的读数点另标白圆点), near = 图上悬停的条 (pick; −1 = 无).
+//   net = 0 轴上的净流入柱 (nullptr = 不画): 左下角小字 "净流入 · 名" + 末根读数, 提示另列光标处的净流入.
+//   各线的成交点 (Overlay::dots): 小三角, 净买红 ▲ / 净卖绿 ▼, 大小随买卖总额; 鼠标近一点 (kNearPx 内) → 提示另列该分钟各只的买 / 卖额与股数.
+//   hint = 图正中的灰字 (nullptr = 无). 返回图上悬停的条 (pick; −1 = 无)
+//   ck = 24h 横轴变换 (nullptr = A 股钟): 竖网格改每 6 小时一条, x 右端接到各线末点 (收盘后的外盘), 读数 / 吸附按墙钟分;
+//     竖条底色标出开着的时段 (shade) 的竞价 / 休 / 常规段 (plot_sessions24); 图下方另留各时段的时段横条 (session_lanes)
+int plot_overlay(const std::vector<std::reference_wrapper<const Overlay>> &ls, const std::vector<base::Ymd> &days, const Clock24 *ck, bool slots, const SessionSet &shade, const SessionSet &lane,
+                 const ImVec2 &size, const char *unit, int hot, const char *hint, const NetBars *net) {
+  int near = -1;
+  const float rows = static_cast<float>(std::ranges::count(lane, true));
+  const float lanes = ck && rows > 0 ? rows * lane_h() + ImGui::GetStyle().ItemSpacing.y : 0.f; // 图下方时段横条 (连同与图的间距) 的高
+  const size_t nd = std::max<size_t>(1, days.size());
+  const double xlo = day_edge(0), xhi = day_edge(nd); // 日轴各日等宽 (24h = 各 24h 天, 见 Clock24 显示轴), 不随此刻滚动
+  const Overlay *one = nullptr;                       // 带现价十字的线
+  double hi = 0;
+  for (const Overlay &l : ls) {
+    if (l.cross)
+      one = &l;
+    hi = std::max(hi, l.peak);
+  }
+  const double lo = -hi;
+  const double pad = std::max(hi - lo, 0.2) * 0.04, ylo = lo - pad, yhi = hi + pad;
+  const double raw = (yhi - ylo) / std::max(2.0, std::floor(static_cast<double>(size.y / kGridPx))), e = std::floor(std::log10(raw)), m = raw / std::pow(10.0, e);
+  const double nice = m <= 1 ? 1 : m <= 2 ? 2
+                               : m <= 2.5 ? 2.5
+                               : m <= 5   ? 5
+                                          : 10,
+               step = nice * std::pow(10.0, e);
+  const int prec = std::max(0, static_cast<int>(-std::floor(std::log10(step) + 1e-9)) + (nice == 2.5 ? 1 : 0));
+  std::vector<double> yt;
+  for (double k = std::ceil(ylo / step); k * step <= yhi; ++k)
+    yt.push_back(k * step);
+  std::vector<double> grid, seps;
+  for (size_t k = 0; k < nd; ++k) {
+    if (slots)
+      for (int h = 0; h <= 4; ++h)
+        grid.push_back(slot_x(k, h * 60 + kEdge));
+    if (k)
+      seps.push_back(day_edge(k));
+  }
+  if (ck && !slots) // 墙钟每 6 小时 (A 股横轴照槽: 每小时一条)
+    for (double w = std::ceil(ck->wall(xlo) / 360) * 360; w <= ck->wall(xhi); w += 360)
+      grid.push_back(ck->axis(w));
+  bool drawn = false;
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(1, 1));
+  ImPlot::PushStyleVar(ImPlotStyleVar_LabelPadding, ImVec2(0, 0));
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotBorderSize, 0.f);
+  ImVec2 pp, ps; // 图区 (时段横条与它同宽同横轴)
+  if (ImPlot::BeginPlot("##overlay", ImVec2(size.x, size.y - lanes), ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoLegend | ImPlotFlags_NoMouseText)) {
+    ImPlot::SetupAxis(ImAxis_X1, nullptr, ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks);
+    ImPlot::SetupAxisLimits(ImAxis_X1, xlo, xhi, ImPlotCond_Always);
+    if (ck)
+      ImPlot::SetupAxisScale(ImAxis_X1, Clock24::fwd, Clock24::inv, const_cast<Clock24 *>(ck));
+    ImPlot::SetupAxisTicks(ImAxis_X1, grid.data(), static_cast<int>(grid.size()));
+    ImPlot::SetupAxis(ImAxis_Y1, nullptr, ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks);
+    ImPlot::SetupAxisLimits(ImAxis_Y1, ylo, yhi, ImPlotCond_Always);
+    ImPlot::SetupAxisTicks(ImAxis_Y1, yt.data(), static_cast<int>(yt.size()));
+    ImPlot::SetupFinish();
+    drawn = true, pp = ImPlot::GetPlotPos();
+    ps = ImPlot::GetPlotSize();
+    if (ck)
+      plot_sessions24(*ck, shade);
+    if (!seps.empty()) {
+      ImPlot::SetNextLineStyle(kRule, 1.f);
+      ImPlot::PlotInfLines("##sep", seps.data(), static_cast<int>(seps.size()));
+    }
+    const double zero = 0;
+    ImPlot::SetNextLineStyle(kRule, 1.f);
+    ImPlot::PlotInfLines("##ref", &zero, 1, ImPlotInfLinesFlags_Horizontal);
+    if (net && net->top > 0 && ImPlot::BeginItem("##net", ImPlotItemFlags_NoLegend)) {
+      ImDrawList *dl = ImPlot::GetPlotDrawList();
+      const float h = ImPlot::GetPlotSize().y * kNetH, y0 = ImPlot::PlotToPixels(0.0, 0.0).y;
+      // 柱宽恒按墙钟一分钟定 (24h 下槽之间夹着午休 / 隔夜, 按 A 股钟 ± 半格会把整段休市涂上): 柱 = 该分钟所在时刻 ± kBody 分
+      const auto edge = [&](double x, double d) { return ImPlot::PlotToPixels(ck ? ck->axis(ck->wall(x) + d) : x + d, 0.0).x; };
+      for (size_t i = 0; i < net->x.size(); ++i) {
+        const float d = std::clamp(static_cast<float>(net->v[i] / net->top) * h, -h * kNetCap, h * kNetCap);
+        const float x0 = edge(net->x[i], -kBody), x1 = std::max(edge(net->x[i], kBody), x0 + 1.f);
+        const ImVec4 c = net->v[i] >= 0 ? kit::kUp : kit::kDn;
+        dl->AddRectFilled(ImVec2(x0, std::min(y0, y0 - d)), ImVec2(x1, std::max(y0, y0 - d)), ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, kNetAlpha)));
+      }
+      ImPlot::EndItem();
+    }
+    for (size_t i = 0; i < ls.size(); ++i) {
+      const Overlay &l = ls[i];
+      const int n = static_cast<int>(l.x.size());
+      ImGui::PushID(static_cast<int>(i));
+      if (n == 1) // 只一点 (竞价根 / 首根) 连不成线: 画点
+        ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 3.f, l.col, IMPLOT_AUTO, l.col);
+      plot_path24("##l", l.path, l.col, kLineW);
+      ImGui::PopID();
+    }
+    const int k = kit::near_path(ls.size(), [&](size_t i) { return ls[i].get().x.size(); }, [&](size_t i, size_t j) {
+      const Overlay &l = ls[i];
+      return ImPlotPoint(l.x[j], l.y[j]); });
+    if (k >= 0)
+      near = static_cast<int>(ls[static_cast<size_t>(k)].get().pick);
+    // 十字光标: 竖线吸附到分钟; 各条的读数点 = 该处及之前的末点 (24h 须在同一分内), 无 → l.x.size()
+    const bool hover = ImPlot::IsPlotHovered();
+    const double cx = hover ? cross_x(ImPlot::GetPlotMousePos().x, nd, ck) : 0.0;
+    const auto read = [&](const Overlay &l) {
+      const auto it = std::upper_bound(l.x.begin(), l.x.end(), cx + 1e-9);
+      if (it == l.x.begin())
+        return l.x.size();
+      const size_t j = static_cast<size_t>(it - l.x.begin()) - 1;
+      return (ck ? ck->wall(cx) - ck->wall(l.x[j]) < 1.0 : l.x[j] == cx) && std::isfinite(l.y[j]) ? j : l.x.size();
+    };
+    for (const Overlay &l : ls)
+      if (static_cast<int>(l.pick) == hot) {
+        ImPlot::SetNextLineStyle(kit::kHotCol, kLineW);
+        ImPlot::PlotLine("##hot", l.x.data(), l.y.data(), static_cast<int>(l.x.size()));
+      }
+    std::vector<TradeDot> dots;
+    for (const Overlay &l : ls)
+      dots.insert(dots.end(), l.dots.begin(), l.dots.end());
+    const TradeDot *dot = plot_trade_dots(dots, false); // 鼠标近的成交点
+    for (const Overlay &l : ls)
+      if (const size_t j = hover && static_cast<int>(l.pick) == hot ? read(l) : l.x.size(); j < l.x.size())
+        kit::hot_dot({l.x[j], l.y[j]});
+    { // 内标小字 (压在线上方): 横网格涨跌幅贴右内壁; 现价十字; 线名贴线尾, 右缘不过刻度字列
+      ImDrawList *dl = ImPlot::GetPlotDrawList();
+      ImFont *font = ImGui::GetFont();
+      const ImVec2 pos = ImPlot::GetPlotPos(), psz = ImPlot::GetPlotSize();
+      const float fs = ImGui::GetFontSize() * kTagScale, top = pos.y, right = pos.x + psz.x - 2.f;
+      const ImU32 col = ImGui::ColorConvertFloat4ToU32(kGridTag);
+      float tw = 0;
+      for (const double v : yt) {
+        char buf[16];
+        if (v == 0)
+          std::snprintf(buf, sizeof(buf), "0%s", unit);
+        else
+          std::snprintf(buf, sizeof(buf), "%+.*f%s", prec, v, unit);
+        const ImVec2 sz = font->CalcTextSizeA(fs, FLT_MAX, 0.f, buf);
+        const float y = ImPlot::PlotToPixels(0.0, v).y;
+        dl->AddText(font, fs, ImVec2(right - sz.x, y - sz.y >= top ? y - sz.y : y), col, buf);
+        tw = std::max(tw, sz.x);
+      }
+      if (one) {
+        char y[24];
+        std::snprintf(y, sizeof(y), "%+.2f%%", one->y.back());
+        const auto [dd, mn] = when_of(one->now, days, ck);
+        const std::string x = (nd > 1 || ck) && dd ? md_hm(dd, mn) : hm(mn); // 只一日: 只标时刻
+        const kit::NowCross c{ImPlot::PlotToPixels(one->x.back(), one->y.back()), ImGui::ColorConvertFloat4ToU32(kit::tint(one->chg, 0)), y, x};
+        draw_now_cross(c, kTagScale, right);
+        tw = std::max(tw, kit::now_cross_width(c, kTagScale));
+      }
+      std::vector<kit::EndTag> tags;
+      for (const Overlay &l : ls)
+        if (!l.x.empty())
+          tags.push_back({ImPlot::PlotToPixels(l.x.back(), l.y.back()), ImGui::ColorConvertFloat4ToU32(l.col), l.name});
+      draw_end_tags(tags, kTagScale, right - tw - 6.f);
+      if (net) {
+        const std::string head = "净流入 · " + net->name;
+        const ImVec2 hs = font->CalcTextSizeA(fs, FLT_MAX, 0.f, head.c_str());
+        const ImVec2 at(pos.x + 4.f, pos.y + psz.y - hs.y - 2.f);
+        dl->AddText(font, fs, at, col, head.c_str());
+        if (!net->v.empty())
+          dl->AddText(font, fs, ImVec2(at.x + hs.x + 6.f, at.y), ImGui::ColorConvertFloat4ToU32(kit::tint(net->v.back(), 0)), base::money(net->v.back(), true).c_str());
+      }
+    }
+    if (hover) {
+      const ImPlotPoint m = ImPlot::GetPlotMousePos();
+      ImPlot::SetNextLineStyle(kCrossLine, 1.f);
+      ImPlot::PlotInfLines("##cx", &cx, 1);
+      ImPlot::SetNextLineStyle(kCrossLine, 1.f);
+      ImPlot::PlotInfLines("##cy", &m.y, 1, ImPlotInfLinesFlags_Horizontal);
+      const auto [dd, mn] = when_of(cx, days, ck);
+      std::vector<std::pair<size_t, const Overlay *>> at;
+      for (const Overlay &l : ls)
+        if (const size_t j = read(l); j < l.x.size())
+          at.emplace_back(j, &l);
+      std::sort(at.begin(), at.end(), [](const auto &a, const auto &b) { return a.second->y[a.first] > b.second->y[b.first]; });
+      ImGui::BeginTooltip();
+      if (dd)
+        ImGui::TextUnformatted(md_hm(dd, mn).c_str());
+      ImGui::TextDisabled("光标 %+.2f%s", m.y, unit);
+      for (const auto &[j, l] : at) {
+        const double y = l->y[j];
+        ImGui::TextColored(l->col, "%s", l->name.c_str());
+        ImGui::SameLine();
+        ImGui::TextColored(kit::tint(y, 0), "%+.2f%s", y, unit);
+        if (!l->est.empty() && l->est[j]) {
+          ImGui::SameLine();
+          ImGui::TextDisabled("%s", kEstTag);
+        }
+        if (!l->account.empty()) {
+          ImGui::Indent();
+          equity_tip(l->account[j]);
+          ImGui::Unindent();
+        }
+      }
+      if (net) { // 光标所在分钟的净流入
+        const auto it = std::lower_bound(net->x.begin(), net->x.end(), cx);
+        if (it != net->x.end() && *it == cx) {
+          const double v = net->v[static_cast<size_t>(it - net->x.begin())];
+          ImGui::TextColored(kit::tint(v, 0), "净流入 · %s %s", net->name.c_str(), base::money(v, true).c_str());
+        }
+      }
+      if (dot) {
+        ImGui::Separator();
+        trade_tip(*dot->m);
+      }
+      ImGui::EndTooltip();
+    }
+    if (hint)
+      kit::plot_hint(hint);
+    ImPlot::EndPlot();
+  }
+  ImPlot::PopStyleVar(3);
+  if (lanes > 0 && drawn) {
+    session_lanes(*ck, xlo, xhi, ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
+    ImGui::Dummy(ImVec2(size.x, rows * lane_h()));
+  }
+  return near;
+}
+
+// 篮子图的前置: 价格库用不了 / 未发布 → 画状态, false
+bool basket_ready(const app::MarketHub &mk) {
+  if (mk.now().view)
+    return true;
+  ImGui::TextWrapped("%s", mk.wait({}, Depth::Tail).c_str());
+  return false;
+}
+
+// 叠加图首行 (图上方单列一行, 首行字号 BarFont + 紧凑按钮): bars() 画各按钮 / 下拉, 行尾状态行
+template <class Tools>
+void overlay_head(app::MarketHub &mk, const Tools &bars) {
+  kit::BarFont font;
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 1));
+  bars();
+  status_line(mk, true);
+  ImGui::PopStyleVar();
+}
+
+// 涨跌幅: y = 收对本条在日轴内首日前收的涨跌幅 [%] (收盘线, 缺口的估值照收作估值点, 无估值的缺口处插 NaN 断开); 只一条另带现价十字; 账户线同步算前复权净资产与窗内回撤
+bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Overlay &l) {
+  const IntraWindow win(src, cx.ax.days);
+  const double base = win.base();
+  if (!(base > 0))
+    return false;
+  l.open.assign(cx.ax.days.size(), kNaN);
+  l.x.reserve(win.n * kSlots), l.y.reserve(win.n * kSlots), l.est.reserve(win.n * kSlots);
+  const auto pct = [&](double v) { return (v / base - 1.0) * 100.0; };
+  auto w = equity_walk(src.past.account.get(), p.hold.get(), src.equity, src.last() ? src.last()->close : 0.0);
+  if (w)
+    w->step(cx.ax.days[win.days().front().k], base, base);
+  double cut = -1; // 首个待断开的槽, x 从 0 起
+  float close = 0, ref = 0;
+  for (const auto &r : win.days()) {
+    const MinuteView b = r.bars;
+    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
+      const double x = slot_x(r.k, static_cast<double>(j));
+      if (!b.has(j) && !b.guess(j)) {
+        if (b.hole(j) && cut < 0 && !l.x.empty())
+          cut = x;
+        continue;
+      }
+      if (cut >= 0) {
+        l.x.push_back(cut), l.y.push_back(kNaN), l.est.push_back(false);
+        if (w)
+          l.account.push_back({});
+        cut = -1;
+      }
+      if (std::isnan(l.open[r.k]))
+        l.open[r.k] = pct(r.price(b.cell(j).open));
+      close = r.price(b.close(j)), ref = r.ref;
+      l.x.push_back(x), l.y.push_back(pct(close)), l.est.push_back(b.guess(j));
+      if (w)
+        l.account.push_back(w->step(cx.ax.days[r.k], close, ref));
+    }
+  }
+  if (cx.one && !l.x.empty())
+    l.cross = true, l.chg = ref > 0 ? (close / ref - 1.0) * 100.0 : 0.0, l.now = l.x.back();
+  return !l.x.empty();
+}
+// 累计净流入: 自日轴首日首根起逐槽累计, 跨日接续; y = 累计 / 单位 (占比 = 近 5 日日均成交额 %, 金额 = 亿元); 止于首个缺口 (其后的累计不可知)
+double flow_path(const OverlayAxis &ax, const Source &src, Overlay *line) {
+  const double unit = ax.unit == 0 ? flow_ref(src) / 100.0 : 1e8;
+  if (!(unit > 0))
+    return kNaN;
+  double net = 0;
+  bool cut = false, any = false;
+  if (line)
+    line->open.assign(ax.days.size(), kNaN);
+  src.each_minute_day(ax.days, [&](size_t k, size_t, MinuteView b) {
+    if (cut)
+      return;
+    if (line)
+      line->open[k] = net / unit;
+    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
+      if (b.hole(j)) {
+        cut = true;
+        break;
+      }
+      if (b.has(j) && (ax.ends || (j && j != kLastSlot))) {
+        net += b.net(j), any = true;
+        if (line)
+          line->x.push_back(slot_x(k, static_cast<double>(j))), line->y.push_back(net / unit);
+      }
+    }
+  });
+  return any ? net / unit : kNaN;
+}
+bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Overlay &l) {
+  return std::isfinite(flow_path(cx.ax, src, &l));
+}
+// ---- 墙钟横轴 (涨跌幅图, OverlayAxis::wall): 横轴按墙钟变换 (Clock24; 按日内横轴折叠), 线照在 A 股钟上 ----
+// 本图的线 → 24h: 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / account 随源点下标逐点同步)
+void hold_line(const Clock24 &ck, Overlay &l) {
+  Line24 h = hold24(ck, l.x, l.y, {}, {}, wall_live());
+  std::vector<bool> est;
+  std::vector<EquityPt> account;
+  for (const size_t j : h.src) {
+    est.push_back(!l.est.empty() && l.est[j]);
+    if (!l.account.empty())
+      account.push_back(l.account[j]);
+  }
+  l.x = std::move(h.x), l.y = std::move(h.y), l.gray = std::move(h.gray), l.est = std::move(est), l.account = std::move(account);
+}
+// 外盘一条 → 24h: 源的原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
+bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overlay &l) {
+  Line24 r = raw24(ck, src, ck.wall(day_edge(0)), wall_live(), HUGE_VAL);
+  if (!r.size() || !(r.y.front() > 0))
+    return false;
+  const double base = r.y.front();
+  l.x = std::move(r.x), l.y = std::move(r.y), l.gray = std::move(r.gray);
+  l.open.assign(cx.ax.days.size(), kNaN);
+  for (size_t j = 0; j < l.x.size(); ++j) {
+    l.y[j] = (l.y[j] / base - 1.0) * 100.0;
+    if (const long k = day_at(l.x[j]); k >= 0 && static_cast<size_t>(k) < cx.ax.days.size() && std::isnan(l.open[static_cast<size_t>(k)]))
+      l.open[static_cast<size_t>(k)] = l.y[j ? j - 1 : j];
+  }
+  if (cx.one)
+    l.cross = true, l.chg = l.y.back(), l.now = l.x.back();
+  return true;
+}
+
+// ---- 叠加图首行 (图上方单列一行, 不压图): 单选 = 一排紧凑按钮 (日数 / 横轴), 多选 = 下拉逐项勾 (时段), 资金流单位 = 下拉单选 ----
+// 下拉单选: 预览 = 头 + 选中项 (宽按最长项定, 不随选中跳); 改了 → true
+bool combo1(const char *id, const char *head, const char *const names[], int n, int &cur) {
+  float w = 0;
+  for (int i = 0; i < n; ++i)
+    w = std::max(w, ImGui::CalcTextSize((std::string(head) + " " + names[i]).c_str()).x);
+  ImGui::SetNextItemWidth(w + ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().FramePadding.x);
+  bool changed = false;
+  if (ImGui::BeginCombo(id, (std::string(head) + " " + names[cur]).c_str())) {
+    for (int i = 0; i < n; ++i)
+      if (ImGui::Selectable(names[i], i == cur))
+        changed = cur != i, cur = i;
+    ImGui::EndCombo();
+  }
+  return changed;
+}
+
+// 涨跌幅图的工具 (接在日数按钮后; NAV 主图 / 日内栏 / 右表走势列同一份): 横轴 = 单选按钮 (墙钟按该套的交易时段铺, 其余折叠; 默认按此刻所在时段, 选中由无到有外盘自动换墙钟系);
+//   时段 = 多选表 (交易时段表各行): 横条 (日内栏下方; 选中各条所属的时段恒有, 余可另开) / 底色 (竖条, 只在有横条的时段; 视野 ≤ kSessionDays 天才画)
+void intra_tools(OverlayState &st) {
+  ImGui::SameLine(0, 8);
+  ImGui::BeginGroup();
+  ImGui::PushID("##clock");
+  kit::btn_bar(kClockDefs, st.clock);
+  ImGui::PopID();
+  ImGui::EndGroup();
+  if (ImGui::IsItemHovered())
+    kit::tip("日内横轴按哪套交易时段铺, 其余时段折叠 (默认按此刻所在时段)");
+  ImGui::SameLine(0, 6);
+  const SessionSet lane = overlay_lanes(st);
+  std::string pv = "时段";
+  for (int m = 0; m < kSessionCount; ++m)
+    if (lane[static_cast<size_t>(m)])
+      pv += std::string(" ") + kSessions[m].name;
+  ImGui::SetNextItemWidth(ImGui::CalcTextSize(pv.c_str()).x + ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().FramePadding.x);
+  if (ImGui::BeginCombo("##lanes", pv.c_str(), ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginTable("##lane_tab", 3, ImGuiTableFlags_SizingFixedFit)) {
+      ImGui::TableSetupColumn("时段");
+      ImGui::TableSetupColumn("横条");
+      ImGui::TableSetupColumn("底色");
+      kit::head_row();
+      for (int m = 0; m < kSessionCount; ++m) {
+        ImGui::PushID(m);
+        const size_t i = static_cast<size_t>(m);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(kSessions[m].name);
+        ImGui::TableNextColumn();
+        bool on = lane[i];
+        ImGui::BeginDisabled(st.picked[i]); // 选中各条所属的时段恒有
+        if (ImGui::Checkbox("##lane", &on))
+          st.lane[i] = on;
+        ImGui::EndDisabled();
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(!lane[i]);
+        ImGui::Checkbox("##shade", &st.shade[i]);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+    ImGui::EndCombo();
+  }
+  if (ImGui::IsItemHovered())
+    kit::tip("时段横条 (选中各条所属的时段恒有, 余可另开) / 竖条底色 (视野 ≤ %d 天才画)", kSessionDays);
+}
+// 资金流的工具 (接在日数按钮后): 单位 = 单选 占比 / 金额; 开收盘 = 计入首根 09:31 (含开盘竞价) / 末根 15:00 (收盘竞价) (图与右表同一开关, 口径见 kPageDefs FLOW)
+void flow_tools(OverlayState &st) {
+  ImGui::SameLine(0, 6);
+  combo1("##unit", "单位", kFlowUnitName, 2, st.flow_unit);
+  ImGui::SameLine(0, 6);
+  ImGui::Checkbox("开收盘", &st.flow_ends);
+  if (ImGui::IsItemHovered())
+    kit::tip("计入开盘 / 收盘竞价");
+}
+
+// 叠加图表 [OverlayKind]: 两种的一切差异 (y 单位随口径, 见 OverlayAxis::suffix)
+struct OverlayDef {
+  const char *id;
+  bool net;                                                                         // 0 轴叠净流入柱
+  bool (*line)(const OverlayCtx &, const OverlayPick &, const Source &, Overlay &); // 一条 (false = 不画)
+  void (*tools)(OverlayState &);                                                    // 档位条之后的工具
+};
+constexpr OverlayDef kOverlayDefs[kOverlays] = {
+    {"intraday", true, pct_line, intra_tools},
+    {"flow", false, flow_line, flow_tools},
+};
+} // namespace
+
+// 排序只要末值: 休市持平不改末值, 涨跌幅只读末根, 资金流只累计不建线.
+double detail::overlay_last(const OverlayAxis &ax, const Source &src, const Clock24 *ck) {
+  if (!src.ref.a_clock())
+    return ck ? raw_change(src, ck->wall(day_edge(0))) : kNaN;
+  if (ax.kind == kOverlayFlow)
+    return flow_path(ax, src, nullptr);
+  const IntraWindow win(src, ax.days);
+  if (const double base = win.base(); base > 0)
+    for (size_t i = win.n; i-- > 0;) {
+      const auto &r = win.rows[i];
+      for (size_t j = kSlots; j-- > 0;)
+        if (r.bars.has(j) || r.bars.guess(j))
+          return (r.price(r.bars.close(j)) / base - 1.0) * 100.0;
+    }
+  return kNaN;
+}
+
+// 一条的线 (叠加图 / 走势格同一核): A 股钟 = 本图的线; 墙钟 (ck 非空) = Line24 的两个来处: 外盘 raw_line (源的原始根) ⇄ 其余 本图的线 + hold_line; false = 不画
+//   (外盘只画合成分钟: 其日挂本所的轴, 日轴的日可以全无其根, 如只看明天 / 周末)
+bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
+  if (!src.ref.a_clock()) // 外盘挂本轴本历: 只在墙钟上画原始根 (资金流无外盘)
+    return ck && raw_line(cx, src, *ck, l);
+  if (!kOverlayDefs[cx.ax.kind].line(cx, p, src, l))
+    return false;
+  if (ck)
+    hold_line(*ck, l);
+  gray_est(l.x.size(), [&](size_t j) { return !l.est.empty() && l.est[j]; }, l.gray);
+  return true;
+}
+
+// 各条 (LineCol 的行, 同走势列) 与净流入柱各自按键更新; 线上的成交点由键里的 pick 保活
+struct OverlayKey {
+  Source src;
+  OverlayPick pick;
+  bool one = false;
+  double minute = 0;
+  bool operator==(const OverlayKey &) const = default;
+};
+struct OverlayCache : LineCol<OverlayKey, Overlay> {
+  base::Stage<std::tuple<uint64_t, Source, std::string>, NetBars> net; // (口径 gen, 源, 名) → 0 轴净流入柱
+};
+
+int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot) {
+  const OverlayDef &def = kOverlayDefs[kind];
+  // 涨跌幅图的横轴默认按此刻所在的时段 (A 股 09:15–15:00 → A 股 / 美股开盘竞价至收盘竞价 → 美股 / 都不在 → 24h): 首次用到时定;
+  //   选中由无外盘到有外盘: 横轴还在 A 股 → 换成墙钟系 (美股时段 → 美股, 否则 24h), 竖条底色按此刻所在的时段开; 之后照手动
+  if (kind == kOverlayIntra) {
+    const SessionSet in = sessions_now();
+    if (!st.clock_set)
+      st.clock = in[static_cast<size_t>(SessionId::A)] ? kClockA : in[static_cast<size_t>(SessionId::Us)] ? kClockUS
+                                                                                                          : kClock24,
+      st.clock_set = true;
+    const bool fx = std::ranges::any_of(picks, [](const OverlayPick &p) { return !p.ref.a_clock(); });
+    if (fx && !st.foreign) {
+      if (st.clock == kClockA)
+        st.clock = in[static_cast<size_t>(SessionId::Us)] ? kClockUS : kClock24;
+    }
+    st.foreign = fx;
+    st.picked.fill(false);
+    for (const OverlayPick &p : picks)
+      st.picked[static_cast<size_t>(session_of(p.ref))] = true;
+  }
+  const OverlayAxis ax = overlay_axis_of(kind, mk, st);
+  const Ref all_eq{kBasket, static_cast<uint32_t>(features::pool::basket_table().at_pool(features::pool::kBasketBase))};
+  const bool one = picks.size() == 1;
+  const bool net = def.net && ax.clock == kClockA && (!one || picks.front().ref.kind < kMarkets);
+  std::vector<Ref> refs; // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
+  for (const OverlayPick &p : picks)
+    refs.push_back(p.ref);
+  if (net && !one)
+    refs.push_back(all_eq);
+  if (!basket_ready(mk))
+    return -1;
+  const Frame &f = mk.now();
+  if (!st.cache[kind])
+    st.cache[kind] = std::make_shared<OverlayCache>();
+  OverlayCache &c = *st.cache[kind];
+  c.begin(ax);
+  const Clock24 *ck = c.ck();
+  std::vector<std::reference_wrapper<const Overlay>> ls;
+  ls.reserve(picks.size());
+  for (size_t i = 0; i < picks.size(); ++i) {
+    const OverlayPick &p = picks[i];
+    const Source src = f.of(p.ref, Depth::Tail);
+    Overlay &l = c.row(p.ref, {src, p, one, c.minute}, [&](Overlay &o) {
+      o = {.name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
+      if (!overlay_path({ax, one}, p, src, ck, o)) {
+        o = {};
+        return;
+      }
+      if (p.trades)
+        o.dots = trade_dots(*p.trades, ax.days, o.x.size(), [&](size_t j) { return ImPlotPoint(o.x[j], o.y[j]); });
+      for (const double v : o.y)
+        o.peak = std::max(o.peak, std::abs(v));
+      o.path = split24(o.x, o.y, o.gray);
+    });
+    l.pick = i;
+    if (!l.x.empty())
+      ls.emplace_back(l);
+  }
+  if (net) {
+    const auto &name = one ? picks.front().name : features::pool::basket_table().name(all_eq.key);
+    c.net.update({c.gen, f.of(refs.back(), Depth::Tail), name}, [&](NetBars &b) { b = net_bars(std::get<1>(c.net.key), name, ax.days); });
+  }
+  char note[256];
+  const bool gap = coverage(*f.view, f.stock.get(), note, sizeof(note));
+  const std::string wait = mk.wait(refs, Depth::Tail);
+  ImGui::PushID(def.id);
+  overlay_head(mk, [&] {
+    ImGui::PushID("##span");
+    kit::btn_bar(kIntraSpans, st.span[kind]);
+    ImGui::PopID();
+    def.tools(st);
+  });
+  const char *hint = picks.empty()   ? "在右表选指数 / 行业 / 概念行或其成分股"
+                     : !wait.empty() ? wait.c_str()
+                     : gap           ? note
+                                     : nullptr;
+  const int near = plot_overlay(ls, ax.days, ck, ax.clock == kClockA, overlay_shade(st), overlay_lanes(st), ImGui::GetContentRegionAvail(), ax.suffix(), hot, hint,
+                                net ? &c.net.val : nullptr);
+  ImGui::PopID();
+  return near;
+}
+
+SessionSet overlay_lanes(const OverlayState &st) {
+  SessionSet o{};
+  for (size_t x = 0; x < o.size(); ++x)
+    o[x] = st.picked[x] || st.lane[x];
+  return o;
+}
+SessionSet overlay_shade(const OverlayState &st) {
+  SessionSet o = overlay_lanes(st);
+  for (size_t x = 0; x < o.size(); ++x)
+    o[x] = o[x] && st.shade[x];
+  return o;
+}
+
+OverlayAxis overlay_axis_of(OverlayKind kind, const app::MarketHub &mk, const OverlayState &st) {
+  OverlayAxis a{.kind = kind};
+  if (a.wall())
+    a.clock = st.clock;
+  else
+    a.unit = st.flow_unit, a.ends = st.flow_ends;
+  if (a.clock == kClockA) { // A 股横轴 = A 股交易日
+    a.days = intra_days(mk, st.span[kind]);
+    return a;
+  }
+  // 美股 / 24h: 自然日轴 (一周 7 天都当交易日, 时段照画, 无根处持平); 一个 24h 天止于当日 15:00 ⇒ 过了今天 15:00, 末日 = 明天 (今晚的外盘夜盘落在它里头)
+  const Wall now = wall_now();
+  const base::Ymd end = now.i >= kCloseMin ? base::add_days(now.date, 1) : now.date;
+  for (int k = kIntraSpans[st.span[kind]].days; k-- > 0;)
+    a.days.push_back(base::add_days(end, -k));
+  return a;
+}
+
+} // namespace market::gui

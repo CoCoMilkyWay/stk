@@ -1,7 +1,7 @@
 // compute::Dashboard —— 特征计算管线的采样线程 (拉取式, 发布到 compute::Board; 口径见 Dashboard.hpp)
 #include "features/compute/Dashboard.hpp"
 #include "features/compute/Layout.hpp" // compute::Stage (段序)
-#include "features/compute/Stages.hpp"
+#include "features/compute/TsSchedule.hpp"
 
 #include "features/store/Store.hpp"
 
@@ -25,9 +25,11 @@ Dashboard::Dashboard(const store::Ring &store, const TsSchedule &sched, const St
                      Board &board)
     : store_(store), unit_(unit), sched_(sched), stats_(stats), dates_(dates), board_(board), start_time_(std::chrono::steady_clock::now()) {
   assert(!dates_.empty() && "日期轴为空, 不应启动采样");
-  assert(stats_.ts.size() == sched_.frontier.size() && "stats 槽位数与 TS worker 数不符");
+  assert(stats_.stages[static_cast<size_t>(Stage::Ts)].size() == sched_.frontier.size() && "stats 槽位数与 TS worker 数不符");
 
-  const size_t n_cores = stats_.prefetch.size() + stats_.ts.size() + stats_.cs.size() + stats_.io.size(); // [预取..., ts..., 截面..., 落盘...]
+  size_t n_cores = 0;
+  for (const auto &stage : stats_.stages)
+    n_cores += stage.size();
   hist_work_.assign(n_cores * kWindow, 0);
   hist_idle_.assign(n_cores * kWindow, 0);
   hist_ms_.assign(kWindow, 0);
@@ -56,7 +58,6 @@ long long Dashboard::elapsed_ms() const {
 
 void Dashboard::sample() {
   const size_t total = dates_.size();
-  const std::array<const std::vector<Stats::Core> *, 4> groups = {&stats_.prefetch, &stats_.ts, &stats_.cs, &stats_.io};
   const long long now_ms = elapsed_ms();
 
   // ---- 采样 (原子读一轮快照; 各值间不要求一致, 展示用) ----
@@ -75,12 +76,23 @@ void Dashboard::sample() {
   const size_t oldest = tick_ < kWindow ? 0 : (tick_ + 1) % kWindow;
   const double win_s = tick_ == 0 ? 0.0 : static_cast<double>(now_ms - hist_ms_[oldest]) / 1000.0;
   PipeView v;
+  const auto date_of = [&](size_t days) { return days > 0 ? dates_[std::min(days, total) - 1] : base::Ymd{0}; };
+  const auto progress = [&](Stage kind, size_t done, size_t reached) {
+    PipeView::Stage &stage = v.stages[static_cast<size_t>(kind)];
+    stage.days = done;
+    stage.date = date_of(reached);
+  };
+  progress(Stage::Pf, pf_days, pf_days);
+  progress(Stage::Ts, lag, lead);
+  progress(Stage::Cs, cs_days, cs_days);
+  progress(Stage::Io, io_days, io_days);
+
   size_t c = 0; // 全局核序
-  for (size_t g = 0; g < groups.size(); ++g) {
+  for (size_t g = 0; g < stats_.stages.size(); ++g) {
     PipeView::Stage &st = v.stages[g];
-    st.cores.resize(groups[g]->size());
+    st.cores.resize(stats_.stages[g].size());
     for (size_t k = 0; k < st.cores.size(); ++k, ++c) {
-      const Stats::Core &src = (*groups[g])[k];
+      const Stats::Core &src = stats_.stages[g][k];
       PipeView::Core &o = st.cores[k];
       o.work = src.work.load(std::memory_order_relaxed);
       const size_t idle = src.idle_us.load(std::memory_order_relaxed);
@@ -92,12 +104,10 @@ void Dashboard::sample() {
       hist_work_[c * kWindow + slot] = o.work;
       hist_idle_[c * kWindow + slot] = idle;
       // 干完活线程已退出的核 idle 不再累计, busy 会假读成 1: 由各段完成天数另行判
-      if (g == static_cast<size_t>(Stage::Ts))
+      const bool ts = kStages[g].kind == Stage::Ts;
+      if (ts)
         o.frontier = frontier[k];
-      const size_t days = g == static_cast<size_t>(Stage::Prefetch) ? pf_days : g == static_cast<size_t>(Stage::Ts) ? o.frontier
-                                                                            : g == static_cast<size_t>(Stage::Cs)   ? cs_days
-                                                                                                                    : io_days;
-      o.done = days >= total;
+      o.done = (ts ? o.frontier : st.days) >= total;
       st.work += o.work;
       st.rate += o.rate;
     }
@@ -114,16 +124,6 @@ void Dashboard::sample() {
   }
   hist_ms_[slot] = now_ms;
   ++tick_;
-
-  const auto date_of = [&](size_t days) { return days > 0 ? dates_[std::min(days, total) - 1] : base::Ymd{0}; };
-  v.stages[static_cast<size_t>(Stage::Prefetch)].days = pf_days;
-  v.stages[static_cast<size_t>(Stage::Prefetch)].date = date_of(pf_days);
-  v.stages[static_cast<size_t>(Stage::Ts)].days = lag;
-  v.stages[static_cast<size_t>(Stage::Ts)].date = date_of(lead);
-  v.stages[static_cast<size_t>(Stage::Cs)].days = cs_days;
-  v.stages[static_cast<size_t>(Stage::Cs)].date = date_of(cs_days);
-  v.stages[static_cast<size_t>(Stage::Io)].days = io_days;
-  v.stages[static_cast<size_t>(Stage::Io)].date = date_of(io_days);
 
   v.unit = unit_;
   v.total = total;

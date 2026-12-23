@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "十五分尾段成本",
+ "expr": "$1 = TsConst(k=0.995); $2 = TsConst(k=0.5); $3 = TsConst(k=1); CsRank(TsWhere(TsSub(bar.1m.close, TsMul($1, bar.1d.lim_up)), TsConst(k=2), TsWhere(TsSub(bar.1d.lim_dn, TsMul($1, bar.1m.close)), TsConst(k=-2), TsSub(TsSub(TsMul($2, CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close))), TsAdd(CsZ(CsResid(TsAdd(TsAdd(TsLogRatio(TsAdd($3, bar.5m.ma_dev_5d), $3), TsLogRatio(bar.1m.close, bar.5m.close_5min)), TsMul(TsConst(k=0.28), bar.1m.pullback_intra)), bar.1d.beta)), TsRelu(TsSub(CsZ(bar.1d.amt_5d), $3)))), TsAdd(TsMul($2, CsZ(TsLogRatio(bar.1m.close, bar.15m.vwap_15min))), TsMul(TsConst(k=0.3), CsZ(TsLogRatio(bar.1m.close, bar.15m.low_15min))))))))",
+ "note": "上影修正成本，结合最近已结束十五分钟的均价与低点，赚偏离成交重心后的回归。"
+}

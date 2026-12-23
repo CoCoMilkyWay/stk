@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "成本下影时序",
+ "expr": "$1 = TsConst(k=1); $2 = TsConst(k=2.71828); $3 = TsSumCum(TsSub(TsPow($2, bar.1m.amount), $1)); $4 = TsSumCum(TsSub(TsPow($2, bar.1m.volume), $1)); TsRankRoll(CsZ(TsSub(TsSub(TsMul(TsConst(k=0.3), CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close))), TsAdd(CsZ(TsAdd(TsLogRatio(TsAdd($1, bar.5m.ma_dev_5d), $1), TsLogRatio(bar.1m.close, bar.5m.close_5min))), TsRelu(TsSub(CsZ(TsLog($3)), $1)))), TsMul(TsConst(k=0.5), TsAdd(CsZ(TsLogRatio(bar.1m.close, TsWhere($4, TsDiv($3, $4), bar.1d.pre_close))), CsZ(bar.1m.rebound_intra))))), d=255)",
+ "note": "成本折价、当日贴低且低于均价者强：合成偏离在自身近一日的极端处回归。"
+}

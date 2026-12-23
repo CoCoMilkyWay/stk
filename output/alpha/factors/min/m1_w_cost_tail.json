@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "成本股息尾段",
+ "expr": "$1 = TsConst(k=1); $2 = TsNeg(TsAdd(CsZ(TsAdd(TsLogRatio(TsAdd($1, bar.5m.ma_dev_5d), $1), TsLogRatio(bar.1m.close, bar.5m.close_5min))), TsRelu(TsSub(CsZ(bar.1d.amt_5d), $1)))); CsRank(TsSub(TsWhere($2, TsMul($2, TsAdd(TsConst(k=0.2), CsRank(bar.1d.dy_ttm_cs))), $2), CsRank(bar.1m.ret_lag30)))",
+ "note": "折价、买盘未过热且有股息支撑者强，结合半小时回落择时，赚成本修复。"
+}

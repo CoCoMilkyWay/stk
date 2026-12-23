@@ -1,4 +1,4 @@
-// Page — 工具结果的版式 (原文 ⇄ 展示同一份): 各工具只往 Page 里填, 原文 text() 与界面 (agent/gui/tools/Page.cpp draw_page) 都照它逐块出
+// Page — 工具结果的版式 (原文 ⇄ 展示同一份): 各工具只往 Page 里填, 原文 text() 与界面 (agent/gui/widget/tool_result/Page.cpp draw_page) 都照它逐块出
 //   结构: 节点 Node (级 0 = 标题之前的头 / 3 = ### 部分 / 4 = #### 节) × 块 Block (要点树 / 表 / 原样行 / 图)
 //   原文规则: 标题前空一行, 标题后紧接首块; 块间空一行 (相邻要点块并成一块); 交给 agent 的原文表不补位 (text(false); 按显示宽对齐的只给人读的 README); 图块只在界面上画
 //   展示: 部分 / 节标题 → 要点树 → 表 (数格按 tint 的号着色) → 原样行 → 图 (界面按编号画, 各工具一件)

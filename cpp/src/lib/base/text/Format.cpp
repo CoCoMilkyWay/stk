@@ -7,9 +7,9 @@
 #include <cstring>
 #include <iterator>
 
-// 本 TU 依赖 NaN / Inf 判定, 必须 precise-math (CMakeLists MATH_PRECISE 列表)
+// 本 TU 依赖 NaN / Inf 判定, 必须 precise-math (cmake/Math.cmake MATH_PRECISE 列表)
 #ifdef __FAST_MATH__
-#error "lib/base/text/Format.cpp 依赖 NaN/Inf 判定, 需加入 CMakeLists 的 MATH_PRECISE 列表"
+#error "lib/base/text/Format.cpp 依赖 NaN/Inf 判定, 需加入 cmake/Math.cmake 的 MATH_PRECISE 列表"
 #endif
 
 namespace base {

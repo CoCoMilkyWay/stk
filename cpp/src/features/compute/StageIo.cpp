@@ -14,7 +14,8 @@ namespace features::compute {
 // 本核发布槽 (单写者): work = 已落盘字节, idle_us = 累计等截面 close 微秒; 天数前沿 = store.query_io_done()
 // 第 lane 核只落日 lane, lane + lanes, ... (store::DayFile::Scratch 各核一份)
 template <class T>
-void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
+void io_loop(const StageCtx<T> &ctx) {
+  const size_t lane = ctx.lane, lanes = ctx.lanes;
   assert(lane < lanes);
   const int worker_id = ctx.worker_id;
   store::Store<T> &store = ctx.store;
@@ -29,7 +30,7 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
 
   const size_t total_dates = dates.size();
   const size_t lane_dates = total_dates > lane ? (total_dates - lane + lanes - 1) / lanes : 0;
-  size_t n_flushes = 0;
+  size_t completed_dates = 0;
 
   base::log::log("worker_" + std::to_string(worker_id), "Started: " + std::to_string(lane_dates) + " dates to flush");
 
@@ -64,21 +65,21 @@ void io_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes) {
       store.io_close(day);
     }
 
-    ++n_flushes;
+    ++completed_dates;
     cumulative_bytes += flushed_bytes;
     stat.work.store(cumulative_bytes, std::memory_order_relaxed);
-    base::log::log("worker_" + std::to_string(worker_id), "Flushed: " + std::to_string(n_flushes) + "/" + std::to_string(lane_dates));
+    base::log::log("worker_" + std::to_string(worker_id), "Flushed: " + std::to_string(completed_dates) + "/" + std::to_string(lane_dates));
 
     TRACE_FRAME;
   }
 
-  if (n_flushes < lane_dates)
-    base::log::log("worker_" + std::to_string(worker_id), "Cancelled after " + std::to_string(n_flushes) + " dates");
+  if (completed_dates < lane_dates)
+    base::log::log("worker_" + std::to_string(worker_id), "Cancelled after " + std::to_string(completed_dates) + " dates");
   else
     base::log::log("worker_" + std::to_string(worker_id), "Completed: " + std::to_string(lane_dates) + " dates flushed");
 }
 
-#define IO_LOOP_INSTANTIATE(T, ns) template void io_loop<ns::Tier>(const StageCtx<ns::Tier> &, size_t, size_t);
+#define IO_LOOP_INSTANTIATE(T, ns) template void io_loop<ns::Tier>(const StageCtx<ns::Tier> &);
 ALL_TIERS(IO_LOOP_INSTANTIATE)
 #undef IO_LOOP_INSTANTIATE
 

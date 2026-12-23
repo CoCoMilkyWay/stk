@@ -1,5 +1,5 @@
 // Catalog — 作用域目录 (读进程态, 不持状态) + 进程态 → 引擎的外部输入 Ground
-//   catalog   池 / 因子层 / 持有期的可选项 · 池下拉的本层因子数 (下拉本身 = features/gui/PoolTip.hpp pool_items) · GPU 可用 · 就绪判据 (Mine / Remote / 界面同一份)
+//   catalog   池 / 因子层 / 持有期的可选项 · 池下拉的本层因子数 (下拉本身 = features/gui/widget/PoolTip.hpp pool_items) · GPU 可用 · 就绪判据 (Mine / Remote / 界面同一份)
 //   ground_of 绑作用域 (Rig::bind) 的外部输入: 资产 · 特征元数据 · 费率 · 成本口径
 #pragma once
 

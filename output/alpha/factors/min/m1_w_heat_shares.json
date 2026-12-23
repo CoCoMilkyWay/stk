@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "周热度股息股本",
+ "expr": "$1 = CsZ(bar.1d.ret_sd_5d); $2 = TsConst(k=1); $3 = TsSub(TsSub(TsSub(TsSub($1, TsMul(TsConst(k=2.23146), TsRelu(TsSub($1, $2)))), TsMul(TsConst(k=0.884598), CsZ(bar.1d.pos_20d))), TsMul(TsConst(k=1.36194), TsRelu(TsSub(CsZ(bar.1d.amt_20d), $2)))), TsAdd(TsMul(TsConst(k=0.497363), CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close))), TsMul(TsConst(k=0.310234), CsZ(bar.1m.ret_lag30)))); CsRank(TsWhere($3, TsMul($3, TsMul(TsAdd(TsConst(k=0.2), CsRank(bar.1d.dy_ttm_cs)), TsSub($2, TsMul(TsConst(k=0.8), CsRank(bar.1d.shares_yoy))))), $3))",
+ "note": "偏低位且分红稳定、股本少扩张者强，过热拥挤者弱，赚供给压力较轻的回调修复。"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "均价收益振幅",
+ "expr": "$1 = TsConst(k=2.71828); $2 = TsConst(k=1); $3 = TsSumCum(TsSub(TsPow($1, bar.1m.volume), $2)); CsRank(TsAdd(CsZ(TsLogRatio(bar.1m.close, TsWhere($3, TsDiv(TsSumCum(TsSub(TsPow($1, bar.1m.amount), $2)), $3), bar.1d.pre_close))), TsAdd(TsMul(TsConst(k=0.2), CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close))), TsMul(TsConst(k=0.18), CsZ(TsLogRatio(TsMaxCum(bar.1m.high), TsMinCum(bar.1m.low)))))))",
+ "note": "均价上方拉升且振幅大的票弱：冲高消耗买盘，赚短线回吐。"
+}

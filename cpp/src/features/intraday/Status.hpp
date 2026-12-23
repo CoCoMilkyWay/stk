@@ -1,6 +1,6 @@
 #pragma once
 // 日内特征库 (临时库, features/intraday/Bar.hpp; 只在内存, 不入库) 的此刻状态 = 进程级公告板: 实盘因子服务 (live/app/service/LiveFactorService.hpp) 逐库写, 各页只读 ——
-//   Beta / Alpha → Compute 库表的「临时」列, Market 状态行的交易所表 (表下一节); 一句话 brief / 详情 detail 两处同一写法 (features/gui/IntradayLine.hpp)
+//   Beta / Alpha → Compute 库表的「临时」列, Market 状态行的交易所表 (表下一节); 一句话 brief / 详情 detail 两处同一写法 (features/gui/widget/IntradayLine.hpp)
 //   只记起了的库 (Live → Libs 选中组合所用的池, 子池另带上游 all.bar); 服务停 / 换行情日即清
 //   两段源不同: 临时整日 = bar1m 分片 + 基本面 (Data → Sync, BigQuant); 今天 = 新浪当日分钟根 (快照合成 + 分钟 K 补根)
 //   覆盖 = 临时整日数 + 今天已推进的分钟占比 (1.x 天); 滞后 = 最早一根到点而未推进的分钟已过去多久 (跟得上 = 0; 午休 / 收盘不计)

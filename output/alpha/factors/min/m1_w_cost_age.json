@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "热度成本股息龄",
+ "expr": "$1 = CsZ(bar.1d.ret_sd_5d); $2 = TsConst(k=1); $3 = TsSub(TsSub(TsSub(TsSub($1, TsMul(TsConst(k=2.23146), TsRelu(TsSub($1, $2)))), TsMul(TsConst(k=0.884598), CsZ(bar.1d.pos_20d))), TsMul(TsConst(k=1.36194), TsRelu(TsSub(CsZ(bar.1d.amt_20d), $2)))), CsZ(TsAdd(TsLogRatio(TsAdd($2, bar.5m.ma_dev_5d), $2), TsLogRatio(bar.1m.close, bar.5m.close_5min)))); CsRank(TsWhere($3, TsMul($3, TsMul(TsMul(TsAdd(TsConst(k=0.3), CsRank(bar.1d.hl_5d)), TsAdd(TsConst(k=0.2), CsRank(bar.1d.dy_ttm_cs))), TsAdd(TsConst(k=0.5), CsRank(bar.1d.list_age)))), $3))",
+ "note": "近期成本折价、波动适中且低位者强，股息、振幅和上市龄强化多端，赚超跌修复。"
+}

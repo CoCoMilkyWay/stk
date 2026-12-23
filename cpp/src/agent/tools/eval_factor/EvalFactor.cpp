@@ -1,5 +1,5 @@
 // eval_factor — 调参: 核验落盘 (GUI) → Search + Run (Lab) → 入表封存 (GUI 收尾 Commit)
-//   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 agent/gui/tools/EvalFactor.cpp
+//   → 有权重: 评估张量 / 表达式 / 调参 (判优表: 最佳 vs 全部参数点平均 · 累计分层 · 分年两张正负柱) ⇄ 无权重 / 没做成: 一行原因 → 版式; 展示的图见 agent/gui/widget/tool_result/EvalFactor.cpp
 #include "agent/tools/eval_factor/EvalFactor.hpp"
 #include "agent/base/Text.hpp"
 #include "agent/rig/Feed.hpp"

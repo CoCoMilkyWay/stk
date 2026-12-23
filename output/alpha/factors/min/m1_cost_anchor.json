@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "五日成本偏离",
+ "expr": "$1 = TsConst(k=1); CsRank(TsNeg(CsZ(TsAdd(TsLogRatio(TsAdd($1, bar.5m.ma_dev_5d), $1), TsLogRatio(bar.1m.close, bar.5m.close_5min)))))",
+ "note": "现价低于五日均线者强，高于者弱，赚短期成本回归。"
+}

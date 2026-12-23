@@ -1,7 +1,7 @@
 // eval_factor — 调参: Lab 形: 核验落盘 (GUI 备料) → Search + Run (Lab) → 入表封存 (GUI 收尾 Commit)
 //   三种结局 = 三个模式: 有权重 (最佳式 · 判优表 · 累计分层 · 分年) / 无权重 (一行原因 + 先看什么) / 没做成 (没落文件 / BROKEN / 复原时文件已不在或统计不在当前评估期上)
 //   账本作用 = 落下的候选文件 + 结局; 作废 = 删候选记未落; 存档复原; 以上随候选的结局由 redo 重排
-//   原文 ⇄ 展示同一份 Page (page()); 展示另画参数点窗目标线 / 累计 rIC / 分层图 (agent/gui/tools/EvalFactor.cpp); 说明 tools/eval_factor/README.md
+//   原文 ⇄ 展示同一份 Page (page()); 展示另画参数点窗目标线 / 累计 rIC / 分层图 (agent/gui/widget/tool_result/EvalFactor.cpp); 说明 tools/eval_factor/README.md
 #pragma once
 
 #include "agent/rig/Rig.hpp"

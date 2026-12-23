@@ -49,7 +49,7 @@ HIST_YEARS, READY_YEARS, HIST_K = (
     10.0,
 )  # fund/Hist.cpp kHistYears / lib/rule/ValRoll.hpp kReady / kK
 CURV_YEARS, CURV_MIN = 3, 120  # fund/Hist.cpp kCurvYears / kCurvMin
-CONTOUR_TRIM = 0.02  # market/gui/lines/View.hpp kContourTrim (最低等值线 = 全史倍数的此分位)
+CONTOUR_TRIM = 0.02  # market/gui/tab/lines/View.hpp kContourTrim (最低等值线 = 全史倍数的此分位)
 COVER = 0.8  # pool/Select.hpp kCover
 IND_COUNT = 32  # fund::SW2021_L1_COUNT
 SINA = "http://hq.sinajs.cn/list="

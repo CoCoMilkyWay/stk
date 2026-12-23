@@ -6,7 +6,7 @@ from pathlib import Path
 
 CPP_DIR = Path(__file__).resolve().parents[2] / "cpp"
 
-# run.py 的 MODE → CMakeLists 选择轴 BUILD_MODE
+# run.py 的 MODE → cmake/Options.cmake 选择轴 BUILD_MODE
 BUILD_MODE = {
     "tsan": "TSAN",
     "debug": "DEBUG",

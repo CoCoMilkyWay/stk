@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "成本高额归板",
+ "expr": "$1 = TsConst(k=0.995); $2 = TsConst(k=1); CsRank(TsWhere(TsSub(bar.1m.close, TsMul($1, bar.1d.lim_up)), TsConst(k=2), TsWhere(TsSub(bar.1d.lim_dn, TsMul($1, bar.1m.close)), TsConst(k=-2), TsNeg(TsAdd(CsZ(TsAdd(TsLogRatio(TsAdd($2, bar.5m.ma_dev_5d), $2), TsLogRatio(bar.1m.close, bar.5m.close_5min))), TsRelu(TsSub(CsZ(TsLog(TsSumCum(TsSub(TsPow(TsConst(k=2.71828), bar.1m.amount), $2)))), $2)))))))",
+ "note": "偏离成本和放量预示回吐，封板附近顺势，赚成本回归与封板延续。"
+}

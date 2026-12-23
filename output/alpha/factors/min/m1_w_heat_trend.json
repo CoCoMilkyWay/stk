@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "周热度趋势",
+ "expr": "$1 = CsZ(bar.1d.ret_sd_5d); $2 = TsConst(k=1); CsRank(TsSub(TsSub(TsSub(TsSub(TsSub($1, TsMul(TsConst(k=2.23146), TsRelu(TsSub($1, $2)))), TsMul(TsConst(k=0.884598), CsZ(bar.1d.pos_20d))), TsMul(TsConst(k=1.36194), TsRelu(TsSub(CsZ(bar.1d.amt_20d), $2)))), TsAdd(TsMul(TsConst(k=0.885173), CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close))), TsMul(TsConst(k=0.670809), CsZ(bar.1m.ret_lag30)))), TsMul(TsConst(k=0.188474), CsZ(bar.1d.trend))))",
+ "note": "高位且趋势过热者弱，结合当日与半小时回落，赚短期过度反应。"
+}

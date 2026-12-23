@@ -3,7 +3,7 @@
 //   挂股: secCode 里首个 A 股 6 位码 → 轴码 (lib/rule/Sec.hpp); 无 A 股码的行 (只挂债券 / B 股) 不收
 //   索引: output/run/data/notice/YYYY-MM.bin, 一月一件 = 该月 announcement 分片按轴码分组 (组内发布时刻降序);
 //         件头记源分片 (字节数 / mtime) 与规则指纹 —— 对不上即该月重建, 规则一改全部重建
-//   构建方 = asset::Info::build (每轮同步之后): refresh_notices 对齐各月, 顺带交出全市场风险类 (图2 事件 Alert); 读方 = GUI (market/gui/Notice.hpp: 资产页公告页 / 行情面板公告小栏) load_notices
+//   构建方 = asset::Info::build (每轮同步之后): refresh_notices 对齐各月, 顺带交出全市场风险类 (图2 事件 Alert); 读方 = GUI (market/gui/widget/Notice.hpp: 资产页公告页 / 行情面板公告小栏) load_notices
 //     ⇄ 公告风控 (beta/risk/Event.hpp) 整月读 month_notices
 #pragma once
 

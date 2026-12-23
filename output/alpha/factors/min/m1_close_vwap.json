@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "分钟均价偏离",
+ "expr": "$1 = TsConst(k=2.71828); $2 = TsConst(k=1); $3 = TsSumCum(TsSub(TsPow($1, bar.1m.volume), $2)); CsRank(TsNeg(TsLogRatio(bar.1m.close, TsWhere($3, TsDiv(TsSumCum(TsSub(TsPow($1, bar.1m.amount), $2)), $3), bar.1d.pre_close))))",
+ "note": "现价低于当日累计成交均价者强、高于者弱：浮亏回补、浮盈兑现，赚日内成本回归。"
+}

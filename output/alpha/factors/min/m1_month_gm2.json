@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "月度双毛利",
+ "expr": "$1 = CsNormRank(bar.1m.close); $2 = CsNormRank(TsDiv(TsSub(bar.1d.pl_rev_ttm, bar.1d.pl_cogs_ttm), bar.1d.pl_rev_ttm)); CsRank(TsAdd(TsSub(TsSub(TsSub(TsAdd(TsAdd(CsNormRank(bar.1d.pl_rev_q_yoy), CsNormRank(bar.5m.sp_ttm_cs)), TsAdd(CsNormRank(bar.5m.hl_pos_100d), CsNormRank(bar.1d.rebound_120d))), TsAdd(TsAdd(CsNormRank(bar.5m.ma_dev_100d), CsNormRank(bar.5m.mcap_cs)), TsAdd(CsNormRank(bar.1d.ps_pct5y), CsNormRank(bar.1d.shares_yoy)))), TsAdd(TsAdd(TsAdd(CsNormRank(bar.1d.holder_chg), CsNormRank(bar.5m.ma_dev_25d)), TsAdd(CsNormRank(bar.1d.lhb_n_20d), CsNormRank(bar.5m.ep_ttm_cs))), TsAdd(TsAdd(CsNormRank(bar.1d.ret_12_1), $1), TsMul(TsConst(k=0.5), TsMul($1, $1))))), CsNormRank(TsDiv(bar.1d.free_shares, bar.1d.total_shares))), TsAdd($2, $2)))",
+ "note": "高毛利、营收增长、筹码集中者强，股价过低或过高与长期过热者弱，赚质量与估值修复。"
+}

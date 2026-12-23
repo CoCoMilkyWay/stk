@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cassert>
+#include <cstddef>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -25,18 +27,40 @@ namespace features::compute {
 // stage 顺序 = UI 表格顺序 = 预取, TS..., CS, IO.
 // 进度不按行挂 worker: 仪表盘 (compute::Dashboard) 自行采样, 见 Dashboard.hpp.
 // ============================================================================
-enum class Stage : size_t {
-  Prefetch = 0,
-  Ts,
-  Cs,
-  Io,
+enum class Stage : size_t { Pf,
+                            Ts,
+                            Cs,
+                            Io };
+
+struct StageDef {
+  Stage kind;
+  const char *label;
 };
+inline constexpr StageDef kStages[] = {
+    {Stage::Pf, "预取"},
+    {Stage::Ts, "时序"},
+    {Stage::Cs, "截面"},
+    {Stage::Io, "落盘"},
+};
+static_assert([] {
+  for (size_t i = 0; i < std::size(kStages); ++i)
+    if (static_cast<size_t>(kStages[i].kind) != i)
+      return false;
+  return true;
+}());
+
+template <class T>
+using PerStage = std::array<T, std::size(kStages)>;
+
+// 日环按总内存预留余量, 格数下限由各档的悬挂日数与在飞核数决定。
+inline constexpr double kRingMemMargin = 0.25;
+inline constexpr size_t kMaxRingSlots = 64;
 
 struct Layout {
   using Topology = std::vector<std::vector<unsigned int>>; // [物理核][逻辑 CPU], 见 base::Affinity::physical_cores
 
   struct Seg { // 一段 (stage) 的布局
-    Stage kind = Stage::Prefetch;
+    Stage kind = Stage::Pf;
     const char *tag = ""; // 短名: 线程名 <tag>_<段内序号> (perf / top 按线程分核, 见 thread_name)
     const char *name = "";
     const char *desc = "";
@@ -46,8 +70,6 @@ struct Layout {
     int first_phys = 0;   // 物理核区间 [first_phys, last_phys]
     int last_phys = 0;
   };
-
-  static constexpr size_t kStageCount = 4;
 
   const Topology *topo = nullptr; // 进程级常驻 (physical_cores 的 static)
   int n_ts_phys = 0;              // TS 物理核数, 物理核 0..n_ts_phys-1
@@ -62,7 +84,7 @@ struct Layout {
   Seg stage(Stage kind) const {
     const int cs = n_ts_phys, io = cs + n_cs, pf = io + n_io;
     switch (kind) {
-    case Stage::Prefetch:
+    case Stage::Pf:
       return {kind, "pf", "预取 Prefetch", "顺日期备源 (Lob: 逐笔帧读进 page cache; Bar: 解码 bar1m 进源格), 领先计满日不超过日环格数 + 2 天; 多核按日轮转",
               n_pf, n_pf, n_ts + n_cs + n_io, pf, pf + n_pf - 1};
     case Stage::Ts:
@@ -79,8 +101,11 @@ struct Layout {
     return {};
   }
 
-  std::array<Seg, kStageCount> stages() const {
-    return {stage(Stage::Prefetch), stage(Stage::Ts), stage(Stage::Cs), stage(Stage::Io)};
+  PerStage<Seg> stages() const {
+    PerStage<Seg> result;
+    for (size_t i = 0; i < result.size(); ++i)
+      result[i] = stage(kStages[i].kind);
+    return result;
   }
 
   // stage 内第 i 个 worker pin 的逻辑 CPU: TS 单个逻辑 CPU (物理核序展开), 其余 = 所在物理核 (第 i 个) 全部逻辑 CPU

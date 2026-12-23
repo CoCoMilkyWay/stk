@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "前景均价",
+ "expr": "$1 = TsConst(k=2.71828); $2 = TsConst(k=1); $3 = TsSumCum(TsSub(TsPow($1, bar.1m.volume), $2)); $4 = TsLogRatio(bar.1m.close, bar.1d.pre_close); CsRank(TsAdd(CsZ(TsLogRatio(bar.1m.close, TsWhere($3, TsDiv(TsSumCum(TsSub(TsPow($1, bar.1m.amount), $2)), $3), bar.1d.pre_close))), CsZ(TsSub($4, TsMul(TsConst(k=1.25), TsRelu(TsNeg($4)))))))",
+ "note": "当日跌幅按损失厌恶放大，低于成交均价者强，赚过度抛售后的修复。"
+}

@@ -4,7 +4,7 @@
 //     因子 {factor, exprs}  因子作业一趟 (alpha::factors::eval_job 分块; 全部持有期, 与 Run 同一份 EvalStat) + 流式观察核一趟 (本持有期的行 / 真持有格 / 对照):
 //                           表达式 → 总览 → 分布 → 收益 (期限 · 尾部 · 时间) → 对照 (参照) → 持仓 (总体 · 盘面标签 · 开仓前后 · 调仓 · 例图)
 //   例图 (两种模式同一写法, tools/view/Chart.hpp): 一只票一段窗口的价 (3 行) + 细线, 权重随机抽样后按时间排
-//   from / to = 评估域截取 (FactorScope::clip); 原文 ⇄ 展示同一份 Page, 展示另画 20 组 / LS 累计 / 各式分布 (agent/gui/tools/View.cpp)
+//   from / to = 评估域截取 (FactorScope::clip); 原文 ⇄ 展示同一份 Page, 展示另画 20 组 / LS 累计 / 各式分布 (agent/gui/widget/tool_result/View.cpp)
 //   实现: tools/view/View.cpp (入口 / 张量头 / 特征部分) + Factor.cpp (因子部分); 说明 tools/view/README.md
 #pragma once
 

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "成本高额",
+ "expr": "$1 = TsConst(k=1); CsRank(TsNeg(TsAdd(CsZ(TsAdd(TsLogRatio(TsAdd($1, bar.5m.ma_dev_5d), $1), TsLogRatio(bar.1m.close, bar.5m.close_5min))), TsRelu(TsSub(CsZ(TsLog(TsSumCum(TsSub(TsPow(TsConst(k=2.71828), bar.1m.amount), $1)))), $1)))))",
+ "note": "现价低于近期成本者强，日内成交额高尾者弱，赚浮盈兑现和拥挤回吐。"
+}

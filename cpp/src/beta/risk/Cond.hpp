@@ -406,7 +406,7 @@ consteval bool groups_contiguous() {
 }
 static_assert(groups_contiguous(), "条件表: 同组须连排");
 
-// 组 → 风控类别的字 (风控标志 beta/gui/RiskBadge.hpp 牌里写它; 一组一字)
+// 组 → 风控类别的字 (风控标志 beta/gui/widget/RiskBadge.hpp 牌里写它; 一组一字)
 struct GroupGlyph {
   const char *group, *glyph;
 };

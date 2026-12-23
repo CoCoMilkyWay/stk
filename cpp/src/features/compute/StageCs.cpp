@@ -12,12 +12,13 @@ namespace features::compute {
 // 本核发布槽 (单写者): work = 累计已扫拍格, idle_us = 累计干等微秒; 天数前沿 = store.query_cs_done(), 渲染线程自取
 // 第 lane 核只做日 lane, lane + lanes, ... (core::Cs 日间无状态, 各核一个实例); clock = 本核截面用时 (退出时交出)
 template <class T>
-void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) {
+void cs_loop(const StageCtx<T> &ctx, CsClock &clock) {
+  const size_t lane = ctx.lane, lanes = ctx.lanes;
   assert(lane < lanes);
   const int worker_id = ctx.worker_id;
   store::Store<T> &store = ctx.store;
   const std::span<const base::Ymd> dates = ctx.dates;
-  const std::atomic<bool> &cancel_requested = ctx.cancel;
+  const std::atomic<bool> &cancel = ctx.cancel;
   Stats::Core &stat = ctx.stat;
   TRACE_NS("CSWorker", 5);
   TRACE_VALUE(worker_id);
@@ -35,7 +36,7 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
 
   // Date-first traversal
   for (size_t date_idx = lane; date_idx < total_dates; date_idx += lanes) {
-    if (cancel_requested.load(std::memory_order_relaxed))
+    if (cancel.load(std::memory_order_relaxed))
       break;
     TRACE_N("DateLoop");
     const base::Ymd date = dates[date_idx];
@@ -49,7 +50,7 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
     {
       TRACE_N("WaitSync");
       TRACE_COLOR(base::kTraceOrange);
-      day = wait_open(cancel_requested, stat, [&] { return store.cs_try_open(date_idx); });
+      day = wait_open(cancel, stat, [&] { return store.cs_try_open(date_idx); });
     }
     if (!day)
       break;
@@ -86,7 +87,7 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
   }
 
   clock.cols = core.col_cycles();
-  const bool cancelled = cancel_requested.load(std::memory_order_relaxed);
+  const bool cancelled = cancel.load(std::memory_order_relaxed);
 
   if (cancelled)
     base::log::log("worker_" + std::to_string(worker_id), "Cancelled after " + std::to_string(completed_dates) + " dates");
@@ -94,7 +95,7 @@ void cs_loop(const StageCtx<T> &ctx, size_t lane, size_t lanes, CsClock &clock) 
     base::log::log("worker_" + std::to_string(worker_id), "Completed: " + std::to_string(total_dates) + " dates processed");
 }
 
-#define CS_LOOP_INSTANTIATE(T, ns) template void cs_loop<ns::Tier>(const StageCtx<ns::Tier> &, size_t, size_t, CsClock &);
+#define CS_LOOP_INSTANTIATE(T, ns) template void cs_loop<ns::Tier>(const StageCtx<ns::Tier> &, CsClock &);
 ALL_TIERS(CS_LOOP_INSTANTIATE)
 #undef CS_LOOP_INSTANTIATE
 

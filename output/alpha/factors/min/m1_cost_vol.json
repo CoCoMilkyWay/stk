@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "波动锚高额",
+ "expr": "$1 = TsConst(k=0.995); $2 = TsConst(k=1); CsRank(TsWhere(TsSub(bar.1m.close, TsMul($1, bar.1d.lim_up)), TsConst(k=2), TsWhere(TsSub(bar.1d.lim_dn, TsMul($1, bar.1m.close)), TsConst(k=-2), TsNeg(TsAdd(TsMul(CsZ(TsAdd(TsLogRatio(TsAdd($2, bar.5m.ma_dev_5d), $2), TsLogRatio(bar.1m.close, bar.5m.close_5min))), TsAdd(TsConst(k=0.5), CsRank(bar.1d.hl_5d))), TsRelu(TsSub(CsZ(TsLog(TsSumCum(TsSub(TsPow(TsConst(k=2.71828), bar.1m.amount), $2)))), $2)))))))",
+ "note": "高波动时成本偏离更易回归，异常高额者弱、近板顺势，赚过热消退。"
+}

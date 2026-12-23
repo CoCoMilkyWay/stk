@@ -1,4 +1,4 @@
-// view_book — 看盘口: code / date / time → 逐笔重放 → 概况 (当日 · 窗口 · 火花线) / 逐时 / 大单 / 全簿 → 版式; 展示的图见 agent/gui/tools/ViewBook.cpp
+// view_book — 看盘口: code / date / time → 逐笔重放 → 概况 (当日 · 窗口 · 火花线) / 逐时 / 大单 / 全簿 → 版式; 展示的图见 agent/gui/widget/tool_result/ViewBook.cpp
 #include "agent/tools/view_book/ViewBook.hpp"
 #include "agent/base/Config.hpp"
 #include "agent/rig/Feed.hpp"

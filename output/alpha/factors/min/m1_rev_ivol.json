@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "反转特质波动",
+ "expr": "CsRank(TsNeg(TsAdd(CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close)), CsZ(bar.1d.ivol))))",
+ "note": "当日回落且特质波动低者强，赚短线反转与低波动溢价。"
+}

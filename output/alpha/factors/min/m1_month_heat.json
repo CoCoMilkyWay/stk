@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "月度热度",
+ "expr": "$1 = CsZ(bar.1d.ret_sd_5d); $2 = TsConst(k=1); CsRank(TsSub(TsSub(TsSub(TsSub(TsSub($1, TsRelu(TsSub($1, $2))), CsZ(bar.1d.pos_20d)), TsRelu(TsSub(CsZ(bar.1d.amt_20d), $2))), TsMul(TsConst(k=0.5), TsAdd(TsAdd(CsZ(bar.5m.ma_dev_25d), CsZ(bar.1d.ret_20d)), TsAdd(CsZ(bar.1d.turn_free_20d), TsRelu(TsSub(CsZ(bar.5m.ma_dev_100d), $2)))))), TsAdd(TsMul(TsConst(k=0.25), CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close))), TsMul(TsConst(k=0.15), CsZ(bar.1m.ret_lag30)))))",
+ "note": "近月涨幅、换手和均线偏离过高者弱，低位且近期回落者强，赚过热回吐。"
+}

@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "周热度回撤",
+ "expr": "$1 = CsZ(bar.1d.ret_sd_5d); $2 = TsConst(k=1); $3 = TsConst(k=0.5); $4 = TsSub(TsSub(TsSub(TsSub(TsSub($1, TsRelu(TsSub($1, $2))), CsZ(bar.1d.pos_20d)), TsRelu(TsSub(CsZ(bar.1d.amt_20d), $2))), TsAdd(TsMul($3, CsZ(TsLogRatio(bar.1m.close, bar.1d.pre_close))), TsMul(TsConst(k=0.31), CsZ(bar.1m.ret_lag30)))), TsMul($3, TsRelu(TsSub(CsZ(bar.5m.ma_dev_100d), $2)))); CsRank(TsWhere($4, TsMul($4, TsMul(TsMul(TsAdd(TsConst(k=0.3), CsRank(bar.1d.pos_250d)), TsSub(TsConst(k=1.3), CsRank(bar.1d.pullback_60d))), TsAdd(TsConst(k=0.2), CsRank(bar.1d.dy_ttm_cs)))), $4))",
+ "note": "百日偏离高尾者弱，年内位置高但近季回撤且有分红者强，赚趋势中的急跌修复。"
+}

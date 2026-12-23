@@ -1,5 +1,6 @@
 #pragma once
 
+#include "features/compute/Layout.hpp"
 #include "lib/base/time/Date.hpp"
 
 #include <array>
@@ -52,11 +53,12 @@ struct Stats {
     std::atomic<size_t> idle_us{0};
     std::atomic<size_t> edge_us{0};
   };
-  std::vector<Core> prefetch;
-  std::vector<Core> ts;
-  std::vector<Core> cs;
-  std::vector<Core> io;
-  Stats(size_t n_pf, size_t n_ts, size_t n_cs, size_t n_io) : prefetch(n_pf), ts(n_ts), cs(n_cs), io(n_io) {}
+  PerStage<std::vector<Core>> stages;
+
+  explicit Stats(const Layout &layout) {
+    for (const Layout::Seg &seg : layout.stages())
+      stages[static_cast<size_t>(seg.kind)] = std::vector<Core>(static_cast<size_t>(seg.threads));
+  }
 };
 
 enum class Step : uint8_t { Plan,
@@ -109,7 +111,7 @@ struct PipeView {
     double rate = 0.0;              // 段内速率和
     size_t work = 0;                // 段内累计
   };
-  std::array<Stage, 4> stages;
+  PerStage<Stage> stages;
   const char *unit = ""; // 时序工作量单位 (Lob "单" / Bar "bar")
   size_t total = 0;      // 管线日期轴天数
   size_t lead = 0;       // 领跑时序前沿
