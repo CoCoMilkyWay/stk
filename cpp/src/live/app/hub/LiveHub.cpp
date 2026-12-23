@@ -15,19 +15,47 @@ using namespace detail;
 
 namespace {
 
-// 策略 names 所用各池的 Bar 库轴 (全局 id 升序): 补分钟 K 插队的码; 不可实时的组合 / 池不计 (同 LiveFactorService 的判据)
-std::vector<uint32_t> pool_members(const std::vector<std::string> &names) {
+// 每个池只收一次，补分钟 K 与打分用同一组池。
+std::vector<uint32_t> pool_members(const LivePlan &plan) {
   std::vector<uint32_t> ids;
-  for (const std::string &n : names) {
-    const std::vector<alpha::portfolios::PortfolioEntry> es = alpha::portfolios::load_portfolio(n);
-    if (!alpha::portfolios::live_why(es).empty())
-      continue;
-    const features::store::Lib lib = features::store::load_lib(features::lib_id(features::store::pool_id(es.front().pool), features::TierId::Bar));
+  for (const auto &[name, roots] : plan.roots) {
+    const auto lib = features::store::load_lib(alpha::factors::label_lib(features::store::pool_id(name)));
     ids.insert(ids.end(), lib.axis.ids.begin(), lib.axis.ids.end());
   }
   std::ranges::sort(ids);
   ids.erase(std::ranges::unique(ids).begin(), ids.end());
   return ids;
+}
+
+// 策略按资金顺序，根按池内计算身份定序；同根的多条腿各自保留权重。
+LivePlan live_plan_of(const features::Feature &feature, const Fund &fund, std::map<std::string, LiveHub::FactorInfo> &info) {
+  alpha::portfolios::Resolver resolver(feature);
+  LivePlan plan;
+  info.clear();
+  for (const auto &pool : fund.pools) {
+    std::map<alpha::portfolios::LiveRoot, std::vector<std::pair<size_t, size_t>>> refs;
+    for (const auto &s : pool.strats) {
+      auto &port = plan.ports.emplace_back(alpha::portfolios::LivePortfolio{s.name, pool.name, s.why});
+      for (const auto &f : s.facs) {
+        const auto it = resolver.resolve(f.e);
+        info.emplace(f.key, LiveHub::FactorInfo{it.name_cn.empty() ? it.name_en : it.name_cn, it.note, it.turn});
+        if (!s.why.empty())
+          continue;
+        auto &leg = port.legs.emplace_back(alpha::portfolios::LiveLeg{f.key, it.missing.empty() ? it.live_block : it.missing});
+        if (leg.why.empty())
+          refs[{it.e.lv, it.e.expr, it.frame}].emplace_back(plan.ports.size() - 1, port.legs.size() - 1);
+      }
+      if (s.why.empty() && std::ranges::none_of(port.legs, [](const auto &l) { return l.why.empty(); }))
+        port.why = "无可实时的权重";
+    }
+    for (const auto &[root, legs] : refs) {
+      auto &roots = plan.roots[pool.name];
+      for (auto [i, j] : legs)
+        plan.ports[i].legs[j].root = static_cast<int>(roots.size());
+      roots.push_back(root);
+    }
+  }
+  return plan;
 }
 
 } // namespace
@@ -36,6 +64,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiFile, priv, cap)
 
 // ui.json (UiFile) + attrib.json (AttribFile) 读回: 界面态 ⇄ 策略序 / 份额 / 池的账 / 理论持股 / 上次调仓按名 / 键沿用
 LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
+  portfolio_gen_ = alpha::portfolios::portfolio_gen();
   auto in = std::make_shared<Inputs>();
   if (live::terms::Cache x = live::terms::load(); x.pulled)
     in->terms.raw = std::make_shared<const live::terms::Cache>(std::move(x));
@@ -110,6 +139,10 @@ void LiveHub::peek() {
 }
 
 void LiveHub::update(const data::asset::Info &info) {
+  if (portfolio_gen_ != alpha::portfolios::portfolio_gen() && !busy()) {
+    rebuild();
+    seen_snap_.reset();
+  }
   info_st_.update({info.pit_end, info.bar1m_end, static_cast<int64_t>(info.codes.size())}, [&](int &) {
     live::terms::Local l;
     std::string err = live::guard([&] { l = live::terms::local(info); });
@@ -161,44 +194,25 @@ void LiveHub::update(const data::asset::Info &info) {
 }
 
 void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &quote, uint64_t data) {
-  std::vector<std::string> names = strat_names(*in_->fund);
-  if (prefer_.update(names, [&](std::vector<uint32_t> &ids) { ids = pool_members(names); }))
-    quote.prefer(prefer_.val);
+  const auto files = alpha::factors::files_gen.load();
+  if (!live_plan_ || files != files_gen_) {
+    files_gen_ = files;
+    auto next = live_plan_of(feature, *in_->fund, info_);
+    if (!live_plan_ || *live_plan_ != next) {
+      live_plan_ = std::make_shared<const LivePlan>(std::move(next));
+      quote.prefer(pool_members(*live_plan_));
+    }
+  }
   const std::shared_ptr<const market::quote::Today> &y = quote.now().live;
-  if (!names.empty() && y && y->date && y->prev) {
+  std::shared_ptr<const LiveFactorResult> out;
+  if (!live_plan_->ports.empty() && y && y->date && y->prev) {
     if (!factors_)
       factors_ = std::make_unique<LiveFactorService>();
-    factor_sent_.send(*factors_, LiveFactorRequest{.names = std::move(names), .live = y, .feature = &feature, .data = data});
+    factor_sent_.send(*factors_, LiveFactorRequest{.plan = live_plan_, .live = y, .feature = &feature, .data = data});
+    if (auto o = base::latest(*factors_); o && o->plan == live_plan_ && o->date == y->date)
+      out = std::move(o);
   }
-  if (factors_)
-    if (std::shared_ptr<const LiveFactorResult> o = base::latest(*factors_); o != factor_out_) {
-      factor_out_ = std::move(o);
-      rebuild();
-    }
-  // 各因子文件: 中文名 / 说明 / 条目缓冲本的年换手 (Run 的统计 buf: 持有期 e.hold 下 (m, n) 那本的买量年化)
-  const std::vector<FactorAt> fs = flat(*in_->fund);
-  std::vector<std::string> sig;
-  for (const FactorAt &a : fs)
-    sig.push_back(strf("%s|%d|%d", a.factor->key.c_str(), a.factor->e.book.r, a.factor->e.book.n));
-  info_.update({sig, data}, [&](std::map<std::string, FactorInfo> &m) {
-    m.clear();
-    for (const FactorAt &a : fs) {
-      const alpha::portfolios::PortfolioEntry &e = a.factor->e;
-      FactorInfo x{.name = std::filesystem::path(e.file).stem().string()};
-      const alpha::factors::FactorDir dir = alpha::factors::factor_dir_of(e.pool, e.lv);
-      if (features::store::has_pool(e.pool) && std::filesystem::is_regular_file(dir.path(e.file))) {
-        const alpha::factors::Factor f = alpha::factors::load_factor(dir, e.file, *alpha::factors::table_of(feature, e.lv));
-        if (!f.name_cn.empty())
-          x.name = f.name_cn;
-        x.note = f.note;
-        for (const alpha::factors::FactorHold &h : f.holds)
-          if (h.weighted() && h.expr == e.expr && h.stat)
-            if (const alpha::factors::HoldEval *hs = h.stat->find_hold(e.hold))
-              x.turn = factor::stat::turn_ann(*hs, hs->buf.at(e.book).flow);
-      }
-      m.emplace(a.factor->key, std::move(x));
-    }
-  });
+  factor_out_ = std::move(out);
 }
 
 const std::string &LiveHub::name_of(const std::string &code, const std::string &fallback) const { return local_name(*in_->terms.local, code, fallback); }
@@ -225,17 +239,12 @@ void LiveHub::tick(market::app::MarketHub &quote) {
       in_ = inputs(c);
     }
   }
-  // 打分与摊平的策略对齐 (名对得上的那份) → 各因子的缓冲本 (前一批 = 理论持股; 腿须对得上条目) + 池的成分
-  factor_.update({factor_out_.get(), in_->fund.get()}, [&](std::vector<const alpha::portfolios::LiveScore *> &scores) {
-    const std::vector<std::string> names = strat_names(*in_->fund);
-    scores.assign(names.size(), nullptr);
-    for (size_t k = 0; factor_out_ && k < std::min(names.size(), factor_out_->scores.size()); ++k)
-      if (factor_out_->scores[k]->name == names[k])
-        scores[k] = factor_out_->scores[k].get();
+  // 计划按资金序建，打分按计划序发布。
+  factor_.update({factor_out_.get(), in_->fund.get()}, [&](int &) {
     std::map<std::string, Inputs::Book> books;
     std::map<std::string, std::set<std::string>> pools;
     for (const FactorAt &a : flat(*in_->fund)) {
-      const alpha::portfolios::LiveScore *s = scored(scores[a.k], a);
+      const alpha::portfolios::LiveScore *s = score(a);
       if (!s)
         continue;
       std::vector<uint8_t> held(s->A(), 0);
@@ -251,11 +260,12 @@ void LiveHub::tick(market::app::MarketHub &quote) {
           b.members.push_back(code_of(*s, i));
       books.emplace(a.factor->key, std::move(b));
     }
-    for (const alpha::portfolios::LiveScore *s : scores)
-      if (s && s->why.empty())
-        if (std::set<std::string> &p = pools[s->pool]; p.empty())
-          for (size_t i = 0; i < s->A(); ++i)
-            p.insert(code_of(*s, i));
+    if (factor_out_)
+      for (const auto &s : factor_out_->scores)
+        if (s->why.empty())
+          if (std::set<std::string> &p = pools[s->pool]; p.empty())
+            for (size_t i = 0; i < s->A(); ++i)
+              p.insert(code_of(*s, i));
     if (books != in_->books || pools != in_->pools) {
       if (pools != in_->pools)
         seen_snap_.reset(); // 池成分变了: 池外未分配进池的判据跟着变, 下一帧重对

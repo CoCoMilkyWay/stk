@@ -20,6 +20,8 @@ namespace features::node {
 
 // 两使用方同一副阈值轴 (列名的 4w / 20w / 100w · p50 … p98 与之逐一对应) + 分位回看日数
 inline constexpr size_t kSizeFixCount = 3, kSizeProbCount = 6, kSizeDays = 5;
+inline constexpr size_t kSizeCount = kSizeFixCount + kSizeProbCount;
+#define SIZE_SLOTS(T, side) T(side, 4w) T(side, 20w) T(side, 100w) T(side, p50) T(side, p80) T(side, p84) T(side, p93) T(side, p95) T(side, p98)
 inline constexpr float kSizeFix[kSizeFixCount] = {40000.0f, 200000.0f, 1000000.0f}; // 元, 升序
 inline constexpr float kSizeProbs[kSizeProbCount] = {0.50f, 0.80f, 0.84f, 0.93f, 0.95f, 0.98f};
 
@@ -153,10 +155,24 @@ struct SizeBins {
   SizeThresholds<kSizeFixCount, kSizeProbCount, kSizeDays> thr{kSizeFix, kSizeProbs};
   Cells cells{};
 
-  void clear() { cells = Cells{}; }
+  template <size_t N>
+  static void add(float (&cell)[N], float amount, float volume) {
+    static_assert(N >= 3);
+    cell[0] += amount;
+    cell[1] += volume;
+    cell[2] += 1.f;
+  }
+  template <size_t N, class Emit>
+  void flush(float (&y)[N], Emit emit) {
+    thr.flush_batch();
+    for (auto &x : y)
+      x = 0.f;
+    emit(thr.n());
+    cells = Cells{};
+  }
   void roll() {
     thr.roll();
-    clear();
+    cells = Cells{};
   }
   template <class Ar>
   void snap(Ar &ar) { thr.snap(ar); }

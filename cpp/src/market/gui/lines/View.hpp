@@ -42,23 +42,34 @@ using namespace quote;
 
 // 一条线 (全段原值: 净值 / 点位; 归一只在切片): 画图点 + 日并集轴上的日末视图 (年化 / 夏普 / 近况 / 配色同读它) + 年换手
 //   点: x 严格升序, 首点 = 首个活跃日日界 (kEdge) 上的起点 (前收 = 前一日末; 首行可在首根就有增量), 其后各点在所在日的行末槽;
-//   带日内形的线 (LineSrc::minutes) 各日换成该日各槽 (锚 = 当日末点, 末点不变 ⇒ 日末视图同不带);
+//   连续日线只存日末点, 稀疏 / 多拍线另存原点; 分钟形状只挂在画出的切片上
 //   日末视图: 活跃日 [f, l] (起点所在日 ~ 末点所在日); end(k) = 第 k − 1 日末点位 (k = f 为前收; 活跃日内无点的日持平, l 之后持平),
-//   d = 活跃日的日收益前缀 Daily (lib/rule/Annual.hpp; 下标同 e): 窗 = 前缀相减 → 复利年化 / Sharpe
+//   日收益每 kBlock 日记一份前缀, 窗端不足一块的从最近的前缀接着加
 struct Line {
   std::vector<double> x, y;
-  int f = 0, l = -1;          // 无点 = e 空; 只有起点 = l = f − 1
-  std::vector<double> e;      // [l − f + 2]: 下标 k − f
-  std::vector<rule::Daily> d; // 同上
-  double turn = kNaN;         // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
-  std::vector<uint32_t> lod;  // 带日内形: 各日的 首 / 低 / 高 / 末 点下标 (升序, 含起点; 主图一像素列 ≥ 一日时只抽它们); 空 = 不带 (一日至多一点)
+  int f = 0, l = -1;     // 无点 = e 空; 只有起点 = l = f − 1
+  std::vector<double> e; // [l − f + 2]: 下标 k − f
+  static constexpr size_t kBlock = 16;
+  std::vector<rule::Daily> prefix;
+  double turn = kNaN; // 年换手 (腿集增仓量自首次建仓起、在有腿的日上的日均 × 每年交易日, 倍/年; 价格指数 / 无仓位 = NaN)
+  size_t size() const { return x.empty() ? e.size() : x.size(); }
+  double x_at(size_t j) const { return !x.empty() ? x[j] : j ? slot_x(static_cast<size_t>(f) + j - 1, kLastSlot)
+                                                             : day_edge(static_cast<size_t>(f)); }
+  double y_at(size_t j) const { return y.empty() ? e[j] : y[j]; }
+  double ret(size_t i) const { return e[i - 1] > 0 ? e[i] / e[i - 1] - 1.0 : 0.0; }
+  rule::Daily daily(size_t i) const {
+    rule::Daily w = prefix[i / kBlock];
+    for (size_t j = i / kBlock * kBlock + 1; j <= i; ++j)
+      w.add(ret(j));
+    return w;
+  }
   double end(int k) const {
     if (e.empty() || k < f)
       return kNaN;
     return e[static_cast<size_t>(std::min(k, l + 1) - f)];
   }
   // 点 j 的点位所属日 (日并集轴下标): 起点 = 前一日 f − 1 (可为 −1 = 轴外)
-  int day(size_t j) const { return j == 0 ? f - 1 : static_cast<int>(day_at(x[j])); }
+  int day(size_t j) const { return j == 0 ? f - 1 : static_cast<int>(day_at(x_at(j))); }
 };
 // 线的当日尾 (理想线接当日, 见 LinesLive): 当日 k (日并集轴下标, 在线末日之后; < 0 = 无尾) 的点接在线末点之后 (带日内形 = 各有根槽, 否则此刻一点),
 //   r = 当日日收益 (对线末点); 日末视图: 线末日之后至 k 持平, k 末 = 尾末点
@@ -73,16 +84,16 @@ struct LineRef {
   const Line *c = nullptr;
   const LineTail *t = nullptr; // nullptr = 无尾
   bool tail() const { return t && t->k >= 0; }
-  size_t size() const { return c->x.size() + (tail() ? t->x.size() : 0); }
-  double x(size_t j) const { return j < c->x.size() ? c->x[j] : t->x[j - c->x.size()]; }
-  double y(size_t j) const { return j < c->x.size() ? c->y[j] : t->y[j - c->x.size()]; }
-  bool est(size_t j) const { return j >= c->x.size() && t->est[j - c->x.size()]; }
-  int day(size_t j) const { return j < c->x.size() ? c->day(j) : t->k; }
+  size_t size() const { return c->size() + (tail() ? t->x.size() : 0); }
+  double x(size_t j) const { return j < c->size() ? c->x_at(j) : t->x[j - c->size()]; }
+  double y(size_t j) const { return j < c->size() ? c->y_at(j) : t->y[j - c->size()]; }
+  bool est(size_t j) const { return j >= c->size() && t->est[j - c->size()]; }
+  int day(size_t j) const { return j < c->size() ? c->day(j) : t->k; }
   int l() const { return tail() ? t->k : c->l; }
   double end(int k) const { return tail() && k > t->k ? t->y.back() : c->end(k); }
   // 日收益前缀: 活跃日 [f, k) (k ∈ [f, l + 1])
   rule::Daily daily(int k) const {
-    rule::Daily o = c->d[static_cast<size_t>(std::min(k, c->l + 1) - c->f)];
+    rule::Daily o = c->daily(static_cast<size_t>(std::min(k, c->l + 1) - c->f));
     if (!tail())
       return o;
     for (int j = c->l + 1; j < std::min(k, t->k); ++j)
@@ -111,12 +122,10 @@ struct LinesLeg {
 inline const float *leg_val(const LinesLeg &lg, int m) { return lg.b->val_of(lg.line, m, lg.alt); }
 // 线源 (线的身份): 腿集合成 legs (恒净: 毛 − Fee::cost(该期流水, 账的口径段), 费率 = LinesDerived::fee) / 价格 price; 都空 = 空线.
 //   price = 该标的的全史 (前收链接续): legs 空 = 全由它 (篮子 = 价格指数, 个股 = 后复权), 否则接在腿集之后 (账末之后各日)
-//   minutes = 日内形 (该标的连分钟的全史; 有行情键的行两条都带, 见 LinesDerived::group): 有该日分钟根的日子按它画到分钟
 // 源对象由 LinesDerived 持有 (价格库发布), 地址活过下一次派生 ⇒ 按地址比即按对象比
 struct LineSrc {
   std::vector<LinesLeg> legs;
   const quote::Series *price = nullptr;
-  const quote::Series *minutes = nullptr; // minutes->minute
   auto operator<=>(const LineSrc &) const = default;
 };
 // 一行 = 一对线, 全段 (右表一行). 主图例列 = cn | 口径 | 区间年化 | 区间夏普 | 年换手 (补空格对齐);
@@ -206,7 +215,8 @@ static_assert(int{kNumTrade} == int{kTrade} && int{kNumIdeal} == int{kIdeal});
 
 // 配色的来源: 配色组各行的 (id, 理想线) + 成员重合 (篮子普查) + 可否定色; 与上一份同 → 色相照搬
 struct LinesPaintKey {
-  std::vector<std::pair<std::string, const Line *>> rows;
+  std::vector<std::string> rows;
+  std::vector<double> ends;
   const quote::Census *census = nullptr;
   bool ready = false;
   bool operator==(const LinesPaintKey &) const = default;
@@ -282,7 +292,11 @@ struct LinesDerived {
 struct LinesLive {
   std::vector<quote::Source> src; // [行] 有行情键的行: 其行情源 (当日尾 / 右表 / 走势列同读它, 见 LinesCtx::src); 其余行 = 空
   std::vector<LineTail> tail;     // [行]
-  double account_now = 0.0;       // 账户线末点对应的净资产 (接上当日 = Holdings::now, 否则回放末日 Equity::nav)
+  uint64_t der = 0, gen = 0;
+  std::vector<uint64_t> changed; // [行] 行情源末次变动
+  std::array<uint64_t, kRowGroups> group{};
+  std::shared_ptr<const quote::Holdings> hold;
+  double account_now = 0.0; // 账户线末点对应的净资产 (接上当日 = Holdings::now, 否则回放末日 Equity::nav)
 };
 
 // 二级: VAL / MARGIN 标的的滚动分位 (只随标的 / 窗长; 滚动窗 = lib/rule/ValRoll.hpp). 每口 v (估值五口 = 收益率 EP / BP / SP / CP / DY, 两融两口 = 余额占比 RZ / RQ)
@@ -307,6 +321,18 @@ struct LinesLastPct {
 };
 using LinesPcts = std::vector<std::array<LinesLastPct, kPoolVals>>; // [行][PoolVal]; 无估值腿的行全无
 
+// 日内形 = 视窗内各日的槽和收盘价, 锚在各日末点。两条线日槽相同即共用。
+struct MinutePath {
+  struct Point {
+    uint32_t slot;
+    float close;
+  };
+  std::vector<Point> points;
+  std::vector<float> anchor; // [日 - first]
+  std::vector<uint32_t> lod; // [切片下标] 各日首 / 低 / 高 / 末
+  int first = 0;
+};
+
 // 三级: 区间视图 (派生 / 滚动分位 / 区间变才重算), 与 LinesDerived 逐行对仗
 // 线 c (+ 尾) 在日段 [d0, d1) 的切片 (不拷数据): 源点 [j0, j1) = 区间前末点 (无则自身首点) + 区间内各点, 首点 x 钉到 x0, y / base (base = 区间起点前收) → 起点 1
 struct LinesSlice {
@@ -315,11 +341,22 @@ struct LinesSlice {
   double x0 = 0.0, base = 1.0;
   float ann = kNaN;    // 区间复利年化 (%; 不足一日 = NaN)
   float sharpe = kNaN; // 区间日频夏普年化 (不足两日 / 日收益无波动 = NaN)
-  size_t size() const { return j1 - j0; }
-  double x(size_t i) const { return std::max(c.x(j0 + i), x0); }
-  double y(size_t i) const { return c.y(j0 + i) / base; }
-  bool est(size_t i) const { return c.est(j0 + i); }
-  int day(size_t i) const { return c.day(j0 + i); }
+  uint64_t live = 0;
+  std::shared_ptr<const MinutePath> path;
+  size_t history() const { return std::min(j1, c.c->size()); }
+  size_t size() const { return path ? 1 + path->points.size() + j1 - history() : j1 - j0; }
+  bool minute(size_t i) const { return path && i && i <= path->points.size(); }
+  size_t raw(size_t i) const { return !path || !i ? j0 + i : history() + i - 1 - path->points.size(); }
+  double x(size_t i) const { return minute(i) ? path->points[i - 1].slot : std::max(c.x(raw(i)), x0); }
+  int day(size_t i) const { return minute(i) ? static_cast<int>(path->points[i - 1].slot / kSlots) : c.day(raw(i)); }
+  double level(size_t i) const {
+    if (!minute(i))
+      return c.y(raw(i));
+    const int k = day(i);
+    return c.c->end(k + 1) * (static_cast<double>(path->points[i - 1].close) / path->anchor[static_cast<size_t>(k - path->first)]);
+  }
+  double y(size_t i) const { return level(i) / base; }
+  bool est(size_t i) const { return !minute(i) && c.est(raw(i)); }
 };
 // MARGIN 右表的区间末数 (估值行; 区间内 (含起点前收日) 末个有总市值的日, 见 Ledger::cap): 总市值 | 两融两口余额 [亿元] | 两融两口余额占比; 只占比有名次
 enum MarginNum : int { kMarCap,
@@ -438,8 +475,7 @@ struct LinesDerKey {
   std::string open;                             // 展开行 (篮子 / 账户)
   std::vector<uint32_t> stocks;                 // 选中的个股 (升序; 成分组)
   std::vector<std::string> watch;               // 自选 (行 id, 自选序; 自选组, 其中的个股也进成分组)
-  std::string account;                          // 账户行的悬停
-  std::shared_ptr<const quote::Holdings> hold;  // 账户的持仓
+  std::shared_ptr<const quote::Holdings> hold;  // 展开账户时的成分
   bool operator==(const LinesDerKey &) const = default;
 };
 // 键 = 派生 gen + 本帧的历史 / 当日两件 (各行的源 Frame::of 只由它们定 ⇒ 帧间不变不重查; 换了才逐行查一次, 大篮子展开也只在行情发布时付 O(行))
@@ -453,6 +489,7 @@ struct LinesRollKey {
   std::shared_ptr<const LinesAxis> axis; // 日轴 + 两类账 (LinesDerived::axis; 持着 ⇒ 腿所指的账活着)
   LinesLeg leg;                          // VAL / MARGIN 标的在用的估值腿 (val_leg; 空腿 → 空)
   int years = 0;                         // 窗长
+  int lo = 0, hi = 0;                    // 本页所读口段
   bool operator==(const LinesRollKey &) const = default;
 };
 struct LinesPctKey {
@@ -462,13 +499,16 @@ struct LinesPctKey {
   int years = 0;                         // 窗长
   int d1 = 0;                            // 区间末 (日并集轴下标)
   WeighFlip flip;                        // 估值换权重的行 (val_leg)
+  int lo = 0, hi = 0;
   bool operator==(const LinesPctKey &) const = default;
 };
 struct LinesViewKey {
-  uint64_t der = 0, live = 0, roll = 0, pct = 0; // 派生 gen / 当日尾 gen / 滚动分位 gen / 末点分位 gen
-  int pin = -1;                                  // VAL / MARGIN 标的 (行号; −1 = 无)
-  int d0 = 0, d1 = 0;                            // 区间 (日并集轴下标)
-  WeighFlip flip;                                // 估值换权重的行 (MARGIN 区间末占比 / 标的 band)
+  uint64_t der = 0, roll = 0, pct = 0;
+  int pin = -1;       // VAL / MARGIN 标的 (行号; −1 = 无)
+  int d0 = 0, d1 = 0; // 区间 (日并集轴下标)
+  WeighFlip flip;     // 估值换权重的行 (MARGIN 区间末占比 / 标的 band)
+  int lo = 0, hi = 0;
+  std::vector<int> plot; // 画分钟形状的行
   bool operator==(const LinesViewKey &) const = default;
 };
 
@@ -485,11 +525,12 @@ void make_lines_roll(const LinesRollKey &key, LinesRolls &r);
 // 二级: 区间末之前各估值行各口的末个可算日; d = 行 (估值换权重按行 id)
 void make_lines_pct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p);
 // 三级: 区间视图; t = 当日尾, r / p = 二级的
-void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &r, const LinesPcts &p, LinesView &v);
+void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &r, const LinesPcts &p, LinesView &v, bool full);
 
 namespace detail {
 std::vector<size_t> days_on(const std::vector<base::Ymd> &axis, const std::vector<base::Ymd> &src);
 Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &fee);
+void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, LinesSlice &s, const LinesSlice *other);
 LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes);
 void paint(LinesDerived &d, const LinesDerived &o);
 } // namespace detail

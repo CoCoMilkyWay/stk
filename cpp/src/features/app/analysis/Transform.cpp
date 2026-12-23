@@ -28,19 +28,15 @@ float period_to_freq(float period) { return 2.0f / period; }
 // Runtime: worker 私有状态 (UI 不看)
 // ============================================================================
 
-struct Transform::Runtime {
+struct Transform::Runtime : AssetScan {
   static constexpr size_t kColBlock = 16; // CS 抢块粒度 (截面列数 = 批段 × R)
 
-  store::ReadScope scope;                        // 本次读取范围 (run 起手换入)
-  size_t R = 0;                                  // 段行数 (网格层定)
-  Stream<store::TsPlane> stream;                 // 输入 f16 [列][A][批段][R] ×2 + io 池 (列 0 = 特征, 1/2 = mcap/ind 旁读)
   std::vector<float> out;                        // 输出 [A][批段][R] float (NaN = 缺/预热)
   std::vector<math::stationary::TodProfile> tod; // [A] 跨天 TOD 轮廓 (season 开时)
   math::spectral::IIRCoeffs iir;                 // 带通系数 (一次设计)
   math::stationary::FFDWeights ffd;              // 分数差分权重 (一次算)
   cs::ColumnFn cs_fn = nullptr;
 
-  Sketches assets;                           // [A] 每资产累积 sketch
   std::vector<StatLine> stats;               // [A] 全程累积 (每批拷进 pub.stat_lines)
   Snap pub;                                  // 发布 staging (短锁与 snap swap)
   std::vector<float> series_raw, series_out; // 焦点资产全程序列 (首批发布时 swap 进 series, 之后经稳定指针续写)
@@ -80,18 +76,13 @@ struct Transform::Runtime {
     }
   };
   std::vector<Shard> shards; // [n_threads] 按 tid
-  std::unique_ptr<base::exec::ForkJoin> ex;
 
   // 容量准备 (幂等, 尺寸对得上零分配): 平面 / out / sketch / 统计按池轴, 线程数按扫描块数封顶; 返回计算执行器
-  base::exec::ForkJoin &prepare(const Spec &sp) {
+  base::exec::ForkJoin &prepare(const store::ReadScope &scope, const Spec &sp) {
     TRACE_N("TransformPrepare");
     const Params &p = sp.params;
-    const size_t A = scope.axis.size(), level = sp.plan.level, BS = batch_segs(level), n_threads = asset_threads(A);
-    R = store::seg_rows(level);
-
-    stream.prepare(threads_for(BS), sp.plan, scope.sizes(), SIZE_MAX);
-    for (store::TsPlane &pl : stream.buf)
-      pl.prepare(A, level, BS, sp.plan.n());
+    auto &pool = prepare_scan(scope, sp.plan);
+    const size_t A = scope.axis.size(), level = sp.plan.level, BS = batch_segs(level), R = store::seg_rows(level);
     out.resize(A * BS * R);
 
     if (p.season != Season::None) {
@@ -110,10 +101,9 @@ struct Transform::Runtime {
       ffd.compute(p.st[0], static_cast<int>(p.st[1]));
     cs_fn = p.cs_enabled() ? cs::column_fn(p.cs_tf, p.cs_method) : nullptr;
 
-    assets.prepare(A, kAssetKllCap, kAssetKllResolution);
     stats.assign(A, StatLine{});
 
-    shards.resize(n_threads);
+    shards.resize(static_cast<size_t>(pool.threads()));
     for (Shard &sh : shards) {
       sh.x.resize(R);
       sh.y.resize(R);
@@ -133,7 +123,7 @@ struct Transform::Runtime {
       sh.in.clear();
       sh.out.clear();
     }
-    return base::exec::ensure(ex, static_cast<int>(n_threads));
+    return pool;
   }
 };
 
@@ -152,8 +142,7 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
   if (!rt_)
     rt_ = std::make_unique<Runtime>();
   Runtime &rt = *rt_;
-  rt.scope = std::move(req.scope);
-  const store::ReadScope &scope = rt.scope;
+  const store::ReadScope &scope = req.scope;
   const size_t A = scope.axis.size(); // A 轴 = 池轴
   assert(req.spec.focus < A && "序列焦点越界 (池轴下标)");
   // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池轴变了 (槽位含义已变) 才重建
@@ -174,8 +163,8 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
     return true;
   total.store(n_segs, std::memory_order_release);
 
-  base::exec::ForkJoin &ex = rt.prepare(spec);
-  const size_t R = rt.R, BS = batch_segs(level), stride = BS * R; // stride = out 每资产步长 (按满批)
+  base::exec::ForkJoin &ex = rt.prepare(scope, spec);
+  const size_t R = store::seg_rows(level), stride = batch_segs(level) * R;
   const store::Readers rd = scope.readers(fr);
   rt.pub = snap; // 资产线 asset / draw 标记随之带过去 (之后每批整体覆写)
 
@@ -409,7 +398,7 @@ bool Transform::run(Req req, const PerLib<const store::Reader *> &fr, const std:
       series.tod_sd = rt.tod_sd;
     });
   };
-  return rt.stream.run(n_segs, BS, cancel, seg_loader<store::TsPlane>(rd, rp, plan, cancel), compute, publish_batch);
+  return rt.scan(rd, rp, plan, cancel, compute, publish_batch);
 }
 
 // ============================================================================

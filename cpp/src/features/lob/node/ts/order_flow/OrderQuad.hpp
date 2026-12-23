@@ -30,16 +30,15 @@
 namespace features::node {
 
 // 阈值枚举 (输出槽序): 前 3 = B 轴固定金额, 后 6 = q 轴分位; aq = 主动侧_象限 token (bid_bb …)
-#define ORDERQUAD_THRS(T, aq) T(aq, 4w) T(aq, 20w) T(aq, 100w) T(aq, p50) T(aq, p80) T(aq, p84) T(aq, p93) T(aq, p95) T(aq, p98)
 #define ORDERQUAD_ENUM(aq, b) amt_od_##aq##_##b, vol_od_##aq##_##b, n_od_##aq##_##b,
 
 class OrderQuad {
-  static constexpr size_t kNb = kSizeFixCount + kSizeProbCount, kNd = 3;
+  static constexpr size_t kNb = kSizeCount, kNd = 3;
 
 public:
   // 布局: 主动侧 外层 (bid, ask) × 象限 (bb, bs, sb, ss) × 阈值槽 × {amt, vol, n} 内层 —— y[((act·4 + quad)·kNb + j)·kNd + d]
-  enum Out : size_t { ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_bb) ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_bs) ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_sb) ORDERQUAD_THRS(ORDERQUAD_ENUM, bid_ss)
-                          ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_bb) ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_bs) ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_sb) ORDERQUAD_THRS(ORDERQUAD_ENUM, ask_ss) kCount };
+  enum Out : size_t { SIZE_SLOTS(ORDERQUAD_ENUM, bid_bb) SIZE_SLOTS(ORDERQUAD_ENUM, bid_bs) SIZE_SLOTS(ORDERQUAD_ENUM, bid_sb) SIZE_SLOTS(ORDERQUAD_ENUM, bid_ss)
+                          SIZE_SLOTS(ORDERQUAD_ENUM, ask_bb) SIZE_SLOTS(ORDERQUAD_ENUM, ask_bs) SIZE_SLOTS(ORDERQUAD_ENUM, ask_sb) SIZE_SLOTS(ORDERQUAD_ENUM, ask_ss) kCount };
   static_assert(kCount == 2 * 4 * kNb * kNd);
   float y[kCount] = {};
 
@@ -67,16 +66,19 @@ public:
     size_t k[2];
     k[act] = bins_.thr.bucket((static_cast<float>(f[act]) + v) * p);
     k[pas] = bins_.thr.bucket(static_cast<float>(lob.ord_orig[pas]) * lob.ord_price[pas]);
-    float (&bk)[kNd] = bins_.cells.v[act][k[0]][k[1]];
-    bk[0] += a, bk[1] += v, bk[2] += 1.0f;
+    bins_.add(bins_.cells.v[act][k[0]][k[1]], a, v);
   }
 
   // 格 (i, j) 对阈值 k (升序第 k 个, 1-based): 买 ≥ ⇔ i ≥ k, 卖 ≥ ⇔ j ≥ k → 象限 {0 bb, 1 bs, 2 sb, 3 ss}; 写到该阈值的输出槽
   inline void flush() {
-    bins_.thr.flush_batch();
-    const size_t n = bins_.thr.n();
-    for (auto &o : y)
-      o = 0.0f;
+    bins_.flush(y, [this](size_t n) { emit(n); });
+  }
+  void reset() { bins_.roll(); }
+  template <class Ar>
+  void snap(Ar &ar) { bins_.snap(ar); }
+
+private:
+  void emit(size_t n) {
     for (size_t act = 0; act < 2; ++act)
       for (size_t i = 0; i <= n; ++i)
         for (size_t j = 0; j <= n; ++j) {
@@ -90,15 +92,7 @@ public:
               o[d] += c[d];
           }
         }
-    bins_.clear();
   }
-
-  void reset() { bins_.roll(); }
-
-  template <class Ar>
-  void snap(Ar &ar) { bins_.snap(ar); }
-
-private:
   struct Cells {
     float v[2][kNb + 1][kNb + 1][kNd]; // [主动侧][买桶][卖桶][amt, vol, n]
   };

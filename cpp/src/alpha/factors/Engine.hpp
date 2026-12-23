@@ -715,14 +715,16 @@ public:
   Ps &probes(int e) { return ps_[factor_root(e)]; }
   const Ps &probes(int e) const { return ps_[factor_root(e)]; }
   // 好的因子条目 e 的 EvalStat (Ps = EvalProbes<...>, 作业跑完之后): 探针组填, 作用域与子树 wall 由本消费者补
-  void fill(int e, const Job &j, EvalStat &st) const {
+  const Tod &tod(int e) const { return probes(e).template at<IcPdfP>().tod; }
+  // 择时只改变调仓行，日内 rIC 始终取第一趟的全部开仓行。
+  void fill(int e, const Job &j, EvalStat &st, const Tod *all_rows = nullptr) const {
     const size_t k = factor_root(e);
-    ps_[k].fill(j, st);
+    ps_[k].fill(j, st, all_rows ? *all_rows : tod(e));
     st.scope = scope_;
     st.eval_ms = ms_[k];
   }
   // 好的因子条目 e 的择时调仓时刻 (Ps 含 IcPdfP, 每行一批那一趟跑完之后): 日内 rIC 峰 (Probe peak_rows; 钉住的档照钉 pin)
-  rule::HoldRows peak(int e, const rule::HoldRows &pin = {}) const { return peak_rows(probes(e).template at<IcPdfP>().tod, hd_, pin); }
+  rule::HoldRows peak(int e, const rule::HoldRows &pin = {}) const { return peak_rows(tod(e), hd_, pin); }
   // 纯表达式条目 e 在刚评完的块上的平面 (块后钩子里取; 坏根 = nullptr). 纯表达式根在末张之末, 宿主槽保根 (恒 CPU)
   const factor::HostPlane *plane(Lease &F, int e) const {
     const size_t R = roots_.r.size(), k = root(e);

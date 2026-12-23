@@ -79,8 +79,7 @@ struct TaskAlphaState {
   int years = 0;
   std::optional<AlphaUi> ui_saved; // ui.json 盘上那份 (disk::save_json)
   std::unique_ptr<app::FactorsService> factors_service;
-  base::Phase prev_factors_phase = base::Phase::Idle; // update 每帧: 进 Done → AlphaHub::files_gen +1
-  alpha::gui::FactorView factors_view;                // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
+  alpha::gui::FactorView factors_view; // Factors / Inspect 共看 (行快照 / 选中 / Hold / 显示序; 换作用域自己作废)
   alpha::gui::TabFactorsState factors_state;
   std::string factors_scanned_dir; // 上次扫描的目录 (池切换 → 自动重扫)
 
@@ -108,7 +107,6 @@ std::shared_ptr<const factors::FeatureTable> level_table(const state::SharedData
 // 换层: 层服务整体重建 (析构 stop() join worker; 下次 draw 按新层建)
 void reset_level_services(TaskAlphaState &s) {
   s.factors_service.reset();
-  s.prev_factors_phase = base::Phase::Idle;
   s.factors_scanned_dir.clear();
   s.kline_service.reset();
   s.inspect_service.reset();
@@ -150,16 +148,6 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
   };
 
   // 不设 on_collapse: 切走任务 worker 继续跑完 (左栏状态标签照常更新, 切回直接看表)
-
-  // 每帧 (无论是否选中): 因子表一轮收尾 (扫描 / Run / Search / Add / 删除后的 Rescan) → 因子文件可能改了, 因子文件代 +1 (组合重解析 / 层条重数)
-  handle.update = [state](state::SharedData &) {
-    if (!state->factors_service)
-      return;
-    const base::Phase fst = state->factors_service->phase.load(std::memory_order_acquire);
-    if (fst == base::Phase::Done && state->prev_factors_phase != base::Phase::Done)
-      ++state->engine->files_gen;
-    state->prev_factors_phase = fst;
-  };
 
   handle.status = [state, compute](const state::SharedData &, int idx) -> state::TaskStatus {
     assert(idx >= 0 && idx < kTabCount);
@@ -223,7 +211,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     case kTabInspect: {
       // 页顶条选想要的作用域; 已生效的 (pool, lv, years) 在所有服务空闲时追上: 换层 = 层服务整体重建
       // (目录 / Inspect 缓存都随层, 字段表按层常驻); 同层换池只换目录 (下方自动重扫); 有服务在跑 = 取消旧作用域, 停下再切
-      if (alpha::gui::scope_bar(state->want, data, state->engine->files_gen))
+      if (alpha::gui::scope_bar(state->want, data, factors::files_gen.load()))
         save_ui(*state);
       {
         const bool busy = (state->factors_service && state->factors_service->busy()) || (state->inspect_service && state->inspect_service->busy());
@@ -300,7 +288,6 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     state->operators_service.reset(); // 析构 stop() join worker
     state->cost_service.reset();      // 析构 stop() join worker
     state->factors_service.reset();   // 析构 stop() join worker
-    state->prev_factors_phase = base::Phase::Idle;
     state->factors_scanned_dir.clear();
     state->factors_view = alpha::gui::FactorView{}; // 快照随服务作废 (新服务 epoch 从头计)
     state->kline_service.reset();                   // 析构 stop() join worker

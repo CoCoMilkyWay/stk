@@ -1,13 +1,15 @@
 // 因子组合 (Market 组合 / 实盘因子 / 组合账同一份): 盘上件 output/alpha/portfolios/<名>.json 的条目 ⇄ 对照因子文件的解析结果
 #pragma once
 
-#include "alpha/factors/Table.hpp"
+#include "alpha/factors/File.hpp"
 #include "lib/factor/stat/Book.hpp" // Pnl / kBufRatios
 #include "lib/factor/stat/Contract.hpp"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace features {
@@ -30,6 +32,7 @@ struct PortfolioEntry {
   auto operator<=>(const PortfolioEntry &) const = default;
 };
 std::vector<std::string> list_portfolios();
+uint64_t portfolio_gen();
 std::vector<PortfolioEntry> load_portfolio(const std::string &name);
 void save_portfolio(const std::string &name, const std::vector<PortfolioEntry> &es);
 bool rename_portfolio(const std::string &from, const std::string &to);
@@ -38,18 +41,30 @@ void delete_portfolio(const std::string &name);
 // ---- 解析与请求 ----
 struct PortfolioItem {
   PortfolioEntry e;
-  std::string name_en, name_cn;
+  std::string name_en, name_cn, note;
   factor::stat::Frame frame = factor::stat::Frame::Cs;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
-  std::shared_ptr<const HoldEval> stat;              // 条目持有期的统计, 择时口径取 peak (没 Run = 空; 比较按指针)
+  std::shared_ptr<const HoldEval> stat;              // 展示与回测按调仓口径
+  std::optional<double> turn;                        // 实盘年换手按每行一批
+  features::LibMask libs = 0;
+  std::string live_block; // 仅实盘受限的叶
   std::string missing;
   FactorRef ref() const; // 调仓时刻 = stat 里持有期 hold 的 (择时口径 = peak 的调仓时刻; 没 Run = 每行一批)
   // 条目缓冲本 (m, n) 在持有期 hold 下: 容量 = 日均持仓只数 ⇄ 账目 (成本口径段 amount × 费率 fee): turn() = 年换手, ann() = 满仓净年化 (收益口径随 ret); 没统计 = 空
   std::optional<float> cap() const;
   std::optional<factor::stat::Pnl> pnl(const rule::Fee &fee, rule::AmountId amount) const;
-  auto operator<=>(const PortfolioItem &) const = default;
 };
-// 各条目对照其因子文件 (Market 组合 / 实盘因子同一份): missing = 用不了的原因 (文件 / 权重已不在, 持有期不在该层); stat 取该权重 Run 的统计 (择时口径取 peak)
-void resolve_portfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out);
+
+// 一批组合共用同一份 (池, 层, 文件)；持久条目、展示统计和执行口径各自独立。
+class Resolver {
+public:
+  explicit Resolver(const features::Feature &feature) : feature_(feature) {}
+  PortfolioItem resolve(const PortfolioEntry &entry);
+  std::vector<PortfolioItem> resolve(const std::vector<PortfolioEntry> &entries);
+
+private:
+  const features::Feature &feature_;
+  std::map<std::tuple<std::string, FactorLevelId, std::string>, Factor> loaded_;
+};
 
 } // namespace alpha::portfolios

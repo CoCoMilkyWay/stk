@@ -123,10 +123,10 @@ size_t LiveFactorService::feed(Pool &p, const market::quote::Today &live) {
 
 bool LiveFactorService::run(LiveFactorRequest &req) {
   const market::quote::Today &live = *req.live;
-  assert(live.date != 0 && live.prev != 0 && req.feature);
+  assert(live.date != 0 && live.prev != 0 && req.feature && req.plan && !req.plan->ports.empty());
   build_.store(false, std::memory_order_relaxed);
   if (live.date != date_) {
-    ports_.clear(), pools_.clear(), checks_.clear(), funds_.clear();
+    plan_.reset(), pools_.clear(), checks_.clear(), funds_.clear();
     features::intraday::status::clear();
     date_ = live.date;
   }
@@ -140,58 +140,39 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
           features::intraday::status::drop(*l);
         it = pools_.erase(it);
       }
-    std::erase_if(ports_, [](const auto &kv) { return kv.second.s && !kv.second.s->why.empty(); });
+    plan_.reset();
   }
-  std::erase_if(ports_, [&](const auto &kv) { return std::ranges::find(req.names, kv.first) == req.names.end(); });
-  // 组合 → 条目 + 所用的池 (不中途弃: 建好的日内特征库 / 实盘因子跨拍留着, 一拍总是评完)
-  std::vector<Pool *> of(req.names.size(), nullptr); // [组合] 所用的池 (不可实时 = 空)
-  std::map<Pool *, std::vector<alpha::portfolios::PortfolioItem>> used;
-  for (size_t k = 0; k < req.names.size(); ++k) {
-    std::vector<alpha::portfolios::PortfolioEntry> es = alpha::portfolios::load_portfolio(req.names[k]);
-    std::string why = alpha::portfolios::live_why(es);
-    Pool *p = why.empty() ? &pool(es.front().pool, live) : nullptr;
-    if (p)
-      why = p->why;
-    const auto [at, fresh] = ports_.try_emplace(req.names[k]);
-    Port &pt = at->second;
-    if (fresh || pt.es != es) {
-      pt.items.clear();
-      pt.s = nullptr;
-      if (why.empty())
-        alpha::portfolios::resolve_portfolio(*req.feature, es, pt.items);
-      else
-        pt.s = std::make_shared<const alpha::portfolios::LiveScore>(alpha::portfolios::LiveScore{.name = req.names[k], .pool = es.empty() ? std::string{} : es.front().pool, .why = why});
-      pt.es = std::move(es);
+  if (plan_ != req.plan) {
+    plan_ = req.plan;
+    last_.assign(plan_->ports.size(), nullptr);
+    for (const auto &[name, roots] : plan_->roots) {
+      Pool &p = pool(name, live);
+      if (p.why.empty() && (!p.factors || p.factors->roots() != roots)) {
+        build_.store(true, std::memory_order_relaxed);
+        p.factors = std::make_unique<alpha::portfolios::LivePool>(*req.feature, *p.bar, roots);
+      }
     }
-    if (!why.empty())
+  }
+  for (const auto &[name, roots] : plan_->roots) {
+    Pool &p = pools_.at(name);
+    if (p.why.empty())
+      p.ranks = p.factors->eval(ex_, feed(p, live));
+  }
+  bool changed = false;
+  for (size_t i = 0; i < last_.size(); ++i) {
+    const auto &port = plan_->ports[i];
+    const Pool *p = port.why.empty() ? &pools_.at(port.pool) : nullptr;
+    auto &s = last_[i];
+    if (s && (!p || s->at == p->ranks))
       continue;
-    of[k] = p;
-    std::ranges::copy(pt.items, std::back_inserter(used[p]));
+    changed = true;
+    if (p && p->why.empty())
+      s = p->factors->score(port, p->ranks);
+    else
+      s = std::make_shared<const alpha::portfolios::LiveScore>(alpha::portfolios::LiveScore{.name = port.name, .pool = port.pool, .why = p ? p->why : port.why});
   }
-  // 各池: 登记的条目集 (去重) 变了即重建实盘因子 → 推进一次 → 池根秩
-  std::map<const Pool *, std::shared_ptr<const alpha::portfolios::LiveRanks>> ranks;
-  for (auto &[p, items] : used) {
-    std::ranges::sort(items);
-    items.erase(std::ranges::unique(items).begin(), items.end());
-    if (!p->factors || items != p->factors->items()) {
-      build_.store(true, std::memory_order_relaxed);
-      p->factors = std::make_unique<alpha::portfolios::LivePool>(*req.feature, *p->bar, std::move(items));
-    }
-    const size_t holes = feed(*p, live);
-    ranks[p] = p->factors->eval(ex_, holes);
-  }
-  // 各组合: 所据的池根秩换了才另打分
-  std::vector<std::shared_ptr<const alpha::portfolios::LiveScore>> scores;
-  for (size_t k = 0; k < req.names.size(); ++k) {
-    Port &pt = ports_[req.names[k]];
-    if (const Pool *p = of[k]; p && (!pt.s || pt.s->at != ranks[p]))
-      pt.s = p->factors->score(req.names[k], pt.items, ranks[p]);
-    scores.push_back(pt.s);
-  }
-  if (scores != last_) {
-    last_ = scores;
-    post(std::make_shared<const LiveFactorResult>(LiveFactorResult{std::move(scores)}));
-  }
+  if (changed)
+    post(std::make_shared<const LiveFactorResult>(LiveFactorResult{plan_, date_, last_}));
   return true;
 }
 

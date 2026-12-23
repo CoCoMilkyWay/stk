@@ -118,7 +118,7 @@ struct SheetToday {
 //   键 = 区间无关的来源, 变了才整组重填; 读区间视图的段 (SegOps::part) 只随视图 gen 重填其列 + 名次 (过滤 / 排序 / 选中不在键里)
 struct LinesSheetKey {
   int g = -1;                  // 组
-  uint64_t der = 0, live = 0;  // 派生 gen (价格库发布: 行 / 近况 / 只数 / 总市值 / 成分 / 资金流历史日) / 当日尾 gen (当日: 近况 / 当日四列 / 资金流当日)
+  uint64_t der = 0;            // 派生 gen
   size_t infos = 0;            // 基本面档案数 (首次载入)
   std::vector<base::Ymd> days; // 本页走势列的叠加图日轴 (OverlayAxis; 资金流段同一条)
   bool ends = false;           // 资金流段计入开收盘
@@ -192,14 +192,25 @@ struct TabLinesState {
   base::Stage<LinesRollKey, LinesRolls> roll; // VAL / MARGIN 标的的滚动分位
   base::Stage<LinesPctKey, LinesPcts> pct;    // VAL / MARGIN 表格各格的末点
   base::Stage<LinesViewKey, LinesView> view;
-  kit::SheetStage<LinesSheetKey, uint64_t, LinesSheet> sheet[kPages]; // [LinesPage] 右表格
-  SparkCol spark[kPages];                                             // [LinesPage] 右表走势列
-  // [LinesPage] 钉住的展开行之下成分行的画序 (表头排序后): 格的代 × 排序 × (按走势排时的当日尾代) 不变即沿用 —— 大篮子 (全A 几千只) 不逐帧重排
-  struct KidOrder {
-    uint64_t sheet = ~0ull, live = 0;
+  struct SheetPart {
+    uint64_t view = 0, live = 0;
+    bool operator==(const SheetPart &) const = default;
+  };
+  kit::SheetStage<LinesSheetKey, SheetPart, LinesSheet> sheet[kPages];
+  SparkCol spark[kOverlays];
+  struct OrderKey {
+    uint64_t sheet = 0, spark = 0;
     kit::SheetSort so;
-    std::vector<size_t> t;
-  } kids[kPages];
+    size_t pin = SIZE_MAX;
+    std::vector<size_t> listed;
+    std::vector<features::PoolId> pools;
+    bool operator==(const OrderKey &) const = default;
+  };
+  struct Order {
+    std::vector<size_t> by, lines;
+    std::vector<int> pos;
+  };
+  base::Stage<OrderKey, Order> order[kPages];
   ClockCache clock;         // NAV 主图的墙钟横轴 (日并集轴 × ClockMode 的折叠)
   LinesRange range[kPages]; // [LinesPage] 区间 (各页一份; 视图按当前页的切)
   bool loaded = false;      // 读过选中文件与两份列表 (首帧)

@@ -4,6 +4,8 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <memory>
+#include <span>
 #include <utility>
 
 namespace market::gui::detail {
@@ -165,6 +167,19 @@ Levels levels(const quote::Series &k) {
   return s;
 }
 
+void finish(Line &c) {
+  rule::Daily w;
+  c.prefix.reserve(1 + c.e.size() / Line::kBlock);
+  c.prefix.push_back(w);
+  for (size_t i = 1; i < c.e.size(); ++i) {
+    if (std::isnan(c.e[i]))
+      c.e[i] = c.e[i - 1];
+    w.add(c.ret(i));
+    if (i % Line::kBlock == 0)
+      c.prefix.push_back(w);
+  }
+}
+
 // 点位 s → 日并集轴 axis 上的线 (见 Line): 只取 axis 范围内的点; 首个取到的点不是起点 → 补其前一点为起点 (所在日首根前);
 // 不在轴上的日只差点位, 收益自然并进下一个轴上的日. 同时建日末视图
 Line project(const std::vector<base::Ymd> &axis, const Levels &s) {
@@ -194,69 +209,60 @@ Line project(const std::vector<base::Ymd> &axis, const Levels &s) {
   c.e.assign(n, kNaN);
   for (size_t j = 0; j < c.x.size(); ++j)
     c.e[j == 0 ? 0 : static_cast<size_t>(day[j] - c.f + 1)] = c.y[j];
-  c.d.assign(n, rule::Daily{});
-  for (size_t k = 1; k < n; ++k) {
-    if (std::isnan(c.e[k]))
-      c.e[k] = c.e[k - 1];
-    const double r = c.e[k - 1] > 0 ? c.e[k] / c.e[k - 1] - 1.0 : 0.0;
-    c.d[k] = c.d[k - 1];
-    c.d[k].add(r);
-  }
+  finish(c);
   return c;
-}
-
-// 线 c (日末视图已建) 的点换成日内形 m: 各日以当日末点为锚, 锚 = 末点所在槽及以前的末个有根槽, 该日各有根槽 (至锚) 的点位 = 末点 × 收 / 锚处收;
-// m 无该日 / 锚前无根 → 该日照留原点. 起点 (前收) 与各日末点不动 ⇒ 日末视图不变, 切片的 base 仍落在点上
-void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, Line &c) {
-  if (c.x.size() < 2)
-    return;
-  std::vector<double> x{c.x[0]}, y{c.y[0]};
-  for (size_t j = 1, e = 1; j < c.x.size(); j = e) {
-    const int k = c.day(j);
-    while (e < c.x.size() && c.day(e) == k)
-      ++e;
-    const size_t i = m.find(axis[static_cast<size_t>(k)]);
-    const auto close = [&](int s) { return m.close(i, s); };
-    int a = i < m.daily.size() && m.has(i) ? slot_at(c.x[e - 1]) : -1;
-    while (a >= 0 && !(close(a) > 0))
-      --a;
-    if (a < 0) {
-      x.insert(x.end(), c.x.begin() + static_cast<std::ptrdiff_t>(j), c.x.begin() + static_cast<std::ptrdiff_t>(e));
-      y.insert(y.end(), c.y.begin() + static_cast<std::ptrdiff_t>(j), c.y.begin() + static_cast<std::ptrdiff_t>(e));
-      continue;
-    }
-    const double ly = c.y[e - 1], la = close(a);
-    for (int s = 0; s <= a; ++s)
-      if (const double v = close(s); v > 0)
-        x.push_back(slot_x(static_cast<size_t>(k), static_cast<double>(s))), y.push_back(ly * (v / la));
-  }
-  c.x = std::move(x), c.y = std::move(y);
-}
-// 线 c 各日的 首 / 低 / 高 / 末 点下标 (见 Line::lod)
-std::vector<uint32_t> day_lod(const Line &c) {
-  std::vector<uint32_t> o;
-  for (size_t j = 0, e = 0; j < c.x.size(); j = e) {
-    const int k = c.day(j);
-    size_t lo = j, hi = j;
-    for (e = j + 1; e < c.x.size() && c.day(e) == k; ++e) {
-      if (c.y[e] < c.y[lo])
-        lo = e;
-      if (c.y[e] > c.y[hi])
-        hi = e;
-    }
-    std::array<size_t, 4> q{j, lo, hi, e - 1};
-    std::ranges::sort(q);
-    for (size_t i = 0; i < q.size(); ++i)
-      if (i == 0 || q[i] != q[i - 1])
-        o.push_back(static_cast<uint32_t>(q[i]));
-  }
-  return o;
 }
 
 } // namespace
 
-// 线源 s 的历史段 → 日并集轴 axis 上的线: 价格 = 点位直投; 腿集 = mix 合成 (费率 fee, 带年换手), 有价格则接在其后再投;
-// 带日内形 → 各日换成分钟 (intraday) + 日抽样 (day_lod); 无源 / 日轴空 → 空线
+// 日线的起点与当日尾不动。各日以末个有根槽为锚, 无分钟的日仍画日末一点。
+void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, LinesSlice &s, const LinesSlice *other) {
+  const size_t begin = s.j0 + 1, end = s.history();
+  if (begin >= end)
+    return;
+  if (other && other->path && end - begin == other->history() - other->j0 - 1) {
+    size_t j = begin;
+    while (j < end && s.c.x(j) == other->c.x(other->j0 + 1 + j - begin))
+      ++j;
+    if (j == end) {
+      s.path = other->path;
+      return;
+    }
+  }
+  auto p = std::make_shared<MinutePath>();
+  p->first = s.c.day(begin);
+  p->anchor.resize(static_cast<size_t>(s.c.day(end - 1) - p->first + 1));
+  p->points.reserve((end - begin) * kSlots);
+  for (size_t j = begin; j < end; ++j) {
+    const int k = s.c.day(j);
+    assert(j == begin || k > s.c.day(j - 1));
+    const size_t i = m.find(axis[static_cast<size_t>(k)]);
+    const size_t first = p->points.size();
+    size_t lo = first, hi = first;
+    if (i < m.daily.size() && m.has(i)) {
+      const int last = slot_at(s.c.x(j));
+      for (int a = 0; a <= last; ++a)
+        if (const float v = m.close(i, a); v > 0) {
+          p->points.push_back({static_cast<uint32_t>(k * kSlots + a), v});
+          if (v < p->points[lo].close)
+            lo = p->points.size() - 1;
+          if (v > p->points[hi].close)
+            hi = p->points.size() - 1;
+        }
+    }
+    if (p->points.size() == first)
+      p->points.push_back({static_cast<uint32_t>(s.c.x(j)), 1.f});
+    p->anchor[static_cast<size_t>(k - p->first)] = p->points.back().close;
+    std::array<size_t, 4> q{first, lo, hi, p->points.size() - 1};
+    std::ranges::sort(q);
+    for (size_t a = 0; a < q.size(); ++a)
+      if (a == 0 || q[a] != q[a - 1])
+        p->lod.push_back(static_cast<uint32_t>(q[a] + 1));
+  }
+  s.path = std::move(p);
+}
+
+// 日账单腿在连续日轴上直接落日末, 与 mix 的一腿一格同式。
 Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &fee) {
   if (axis.empty() || (!s.price && s.legs.empty()))
     return {};
@@ -264,15 +270,35 @@ Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule
   if (s.legs.empty()) {
     c = project(axis, levels(*s.price));
   } else {
+    const LedgerLine leg(s.legs.front());
+    const auto &ds = leg.b.dates;
+    if (s.legs.size() == 1 && !s.price && !ds.empty() && leg.b.ret.P == static_cast<int>(ds.size())) {
+      const size_t f = static_cast<size_t>(std::ranges::lower_bound(axis, ds.front()) - axis.begin());
+      if (f + ds.size() <= axis.size() && axis[f + ds.size() - 1] == ds.back() && std::ranges::equal(ds, std::span(axis).subspan(f, ds.size()))) {
+        c.f = static_cast<int>(f), c.l = static_cast<int>(f + ds.size() - 1);
+        c.e.resize(ds.size() + 1);
+        c.e[0] = 1.0;
+        size_t start = ds.size();
+        double buy = 0;
+        for (size_t i = 0; i < ds.size(); ++i) {
+          c.e[i + 1] = c.e[i] * (1.0 + leg.inc(i, fee));
+          const double x = leg.buy(i);
+          if (start == ds.size() && x > 0)
+            start = i;
+          if (i >= start)
+            buy += x;
+        }
+        if (start < ds.size())
+          c.turn = rule::per_year(buy, static_cast<double>(ds.size() - start));
+        finish(c);
+        return c;
+      }
+    }
     Mix m = mix(axis, s, fee);
     if (s.price && !m.lv.lv.empty())
       chain(m.lv, *s.price, m.lv.date.back());
     c = project(axis, m.lv);
     c.turn = m.turn;
-  }
-  if (s.minutes) {
-    intraday(axis, *s.minutes, c);
-    c.lod = day_lod(c);
   }
   return c;
 }
@@ -288,7 +314,7 @@ LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes) {
   }
   assert(!minutes || y.bars.axis == quote::AxisId::A);
   o.k = static_cast<int>(k);
-  const double a = c.y.back() / y.candle.ref;
+  const double a = c.e.back() / y.candle.ref;
   const quote::Bars &b = y.bars;
   const quote::SlotBits at = b.has | b.guess;
   int last = kLastSlot;

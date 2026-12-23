@@ -47,12 +47,6 @@ inline Rows rows_in(const ImPlotRange &r, int lo, int hi) {
   return {a, std::clamp(static_cast<int>(std::ceil(r.Max)) + 1, a, hi)};
 }
 
-// r16 → R ∈ [0,1] (与组号同向: 1 = G20 侧); 无效 → −1
-inline float r_of(uint16_t r16) {
-  if (r16 == factor::stat::kRankNone)
-    return -1.f;
-  return static_cast<float>(r16) / static_cast<float>(factor::stat::kRankMax);
-}
 // R → 组色; 池外 (pooled = false, 秩来自 rx_all) 半透明淡化; 无值 → 暗灰 (比中段灰暗, 分得开)
 inline ImU32 r_color(float r, bool pooled = true) {
   if (r < 0.f)
@@ -61,7 +55,7 @@ inline ImU32 r_color(float r, bool pooled = true) {
   c.w = pooled ? 1.f : 0.45f;
   return ImGui::ColorConvertFloat4ToU32(c);
 }
-inline int r_group(float r) { return factor::stat::group_of(static_cast<unsigned>(std::lround(static_cast<double>(r) * factor::stat::kRankMax))); }
+inline int r_group(float r) { return factor::stat::group_of(factor::stat::r16_quant(r)); }
 
 // "代码-市场 名称"; 全局 id 不在资产轴内 → "#id"
 inline void asset_label(const FactorsUIContext &ctx, uint32_t gid, char *buf, size_t n) {

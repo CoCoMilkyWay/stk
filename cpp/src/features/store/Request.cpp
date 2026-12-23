@@ -7,11 +7,81 @@
 #include <algorithm>
 #include <cassert>
 #include <map>
+#include <mutex>
 #include <numeric>
 #include <random>
 #include <tuple>
 
 namespace features::store {
+
+std::vector<base::Ymd> landed_dates(const Lib &lib) {
+  std::vector<base::Ymd> out;
+  out.reserve(lib.dates.size());
+  for (base::Ymd d : lib.dates)
+    if (Reader::has_date(lib.id, d))
+      out.push_back(d);
+  return out;
+}
+
+struct Catalog::Entry {
+  explicit Entry(LibId id) : lib(load_lib(id)) {}
+  Lib lib;
+  mutable std::once_flag once;
+  mutable std::vector<base::Ymd> dates;
+};
+
+const Lib &Catalog::load(LibId id) {
+  auto &entry = entries_[id];
+  if (!entry)
+    entry = std::make_shared<Entry>(id);
+  return entry->lib;
+}
+
+const Lib &Catalog::operator[](LibId id) const {
+  static const Lib empty;
+  return entries_[id] ? entries_[id]->lib : empty;
+}
+
+const std::vector<base::Ymd> &Catalog::dates(LibId id) const {
+  assert(entries_[id] && entries_[id]->lib.ready());
+  const Entry &e = *entries_[id];
+  std::call_once(e.once, [&] { e.dates = landed_dates(e.lib); });
+  return e.dates;
+}
+
+Catalog Catalog::select(LibMask mask) const {
+  Catalog out;
+  for (LibId l : lib_ids())
+    if (mask & lib_bit(l)) {
+      assert(entries_[l]);
+      out.entries_[l] = entries_[l];
+    }
+  return out;
+}
+
+// 交集只过滤当日，承接日必须仍是主库清单的前一交易日，不能跨缺口回退。
+std::vector<Day> common_days(const Catalog &libs, LibId main, LibMask mask) {
+  assert(mask & lib_bit(main));
+  const auto &axis = libs[main].dates;
+  std::vector<LibMask> has(axis.size());
+  for (LibId l : lib_ids()) {
+    if (!(mask & lib_bit(l)))
+      continue;
+    size_t i = 0;
+    for (base::Ymd d : libs.dates(l)) {
+      while (i < axis.size() && axis[i] < d)
+        ++i;
+      if (i < axis.size() && axis[i] == d)
+        has[i] |= lib_bit(l);
+    }
+  }
+  std::vector<Day> out;
+  out.reserve(axis.size());
+  for (size_t i = 0; i < axis.size(); ++i)
+    if (has[i] == mask)
+      out.push_back({axis[i], i ? axis[i - 1] : 0, mask, i ? has[i - 1] : LibMask{0}});
+  return out;
+}
 
 void map_axis(ReadScope &s, std::vector<uint32_t> assets) {
   const bool own = assets.empty();
@@ -34,6 +104,16 @@ bool landed(const Lib &lib, base::Ymd d) {
   return std::binary_search(lib.dates.begin(), lib.dates.end(), d) && Reader::has_date(lib.id, d);
 }
 
+Day listed_day(const Lib &lib, size_t i) {
+  assert(i < lib.dates.size());
+  Day day{.date = lib.dates[i], .prev = i ? lib.dates[i - 1] : 0};
+  if (Reader::has_date(lib.id, day.date))
+    day.has = lib_bit(lib.id);
+  if (day.prev && Reader::has_date(lib.id, day.prev))
+    day.has_prev = lib_bit(lib.id);
+  return day;
+}
+
 namespace {
 // 第 d 天库集里落了盘的库
 LibMask landed_mask(const ReadScope &s, base::Ymd d) {
@@ -52,8 +132,7 @@ ReadScope read_scope(LibId main, const std::vector<ColRef> &cols, std::vector<ui
   const auto add = [&](LibId l) {
     if (s.has(l))
       return;
-    s.libs[l] = load_lib(l);
-    ready &= s.libs[l].ready();
+    ready &= s.libs.load(l).ready();
   };
   if (main != kAutoMain)
     add(main);
@@ -142,10 +221,9 @@ DateList enumerate_dates(const ReadScope &s) {
   for (const LibId l : lib_ids()) {
     if (!(s.days & lib_bit(l)))
       continue;
-    const Lib &lib = s.libs[l];
-    for (size_t k = base::lower(lib.dates, lo), e = base::upper(lib.dates, hi); k < e; ++k)
-      if (Reader::has_date(lib.id, lib.dates[k]))
-        axis.emplace_back(lib.dates[k], lib_bit(l));
+    const auto &dates = s.libs.dates(l);
+    for (size_t k = base::lower(dates, lo), e = base::upper(dates, hi); k < e; ++k)
+      axis.emplace_back(dates[k], lib_bit(l));
   }
   std::sort(axis.begin(), axis.end());
   DateList out;

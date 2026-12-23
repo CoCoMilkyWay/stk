@@ -51,7 +51,7 @@ void popups(TabFactorsState &ui, const FactorsUIContext &ctx, const Batch &b, co
       "保存", true,
       [&] {
         std::string save_err;
-        const std::string file = update_factor_file(ctx.dir, ft, ui.edit_file, ui.name_buf, ui.name_cn_buf, ps.canon, ui.note_buf, save_err);
+        const std::string file = update_factor_file(ctx.dir, ft, ui.edit_file, ui.name_buf, ui.name_cn_buf, ps.expr, ui.note_buf, save_err);
         if (file.empty()) { // 查重已过仍失败 = 目录被外部改了, 重扫即可
           ui.add_msg = "失败: " + save_err;
         } else {

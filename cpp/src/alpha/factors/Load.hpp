@@ -61,8 +61,6 @@ struct Domain {
   base::Ymd first() const { return dates[warm]; }
   std::vector<base::Ymd> stat_dates() const { return {dates.begin() + static_cast<std::ptrdiff_t>(warm), dates.end()}; }
 };
-// 规范串 canon (模板 / 具体式) 所用的库 = 标签库 ∪ 叶所在库: 同库集 = 同评估域 (组合按它分组共享森林)
-features::LibMask libs_of(const FeatureTable &ft, features::PoolId pool, std::string_view canon);
 // 叶集 leaves 在作用域 sc 上的评估期 (所用库落盘日交集的最近 years 年 + 预热, 再按 clip 截取; 不定 A 轴) ⇄ 评估域 (评估期 + A 轴); 不成 → false + why
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
 bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why);
@@ -116,74 +114,6 @@ struct Leaf : factor::HostPlane {
 };
 
 // ---- 一日的装载核 (回测块装载 ⇄ 实盘因子同一份): 源只在视图的日源 (盘上 DiskDay ⇄ 内存 intraday::Bar), 调度只在行段 [t0, t1) (回测整日 ⇄ 实盘逐拍接续) ----
-// 平面列 c 第 t 行的源视图: 值行 v / 同层门控行 g (nullptr = 不门控) / A → 源库轴 ids (nullptr = 同轴) / 门控语义; v nullptr = 无源
-struct View {
-  const features::FeatureFloat *v = nullptr, *g = nullptr;
-  const uint32_t *ids = nullptr;
-  data::orders::ValidType vt = data::orders::kValidAll;
-  // 格 a (A 轴) → 源格 x (+ 门控值, 不门控 = 1); 无源 / 资产不在该库轴 → false
-  bool get(size_t a, features::FeatureFloat &x) const {
-    const uint32_t i = !v ? features::store::kAbsent : ids ? ids[a]
-                                                           : static_cast<uint32_t>(a);
-    if (i == features::store::kAbsent)
-      return false;
-    x = v[i];
-    return true;
-  }
-  bool get(size_t a, features::FeatureFloat &x, float &gv) const {
-    if (!get(a, x))
-      return false;
-    gv = g ? static_cast<float>(g[ids ? ids[a] : a]) : 1.f;
-    return true;
-  }
-};
-// 日源契约: row(si, k, r, prev) = 源 si 读列表第 k 列 (k = 值列数 即门控列) 源行 r (prev = 前一交易日) 的全轴行首, 无源 nullptr; ids(库) = A → 该库轴
-// 盘上一日 = 该日各源已 load_day 的暂存 (回测块 / 实盘尾窗日)
-struct DiskDay {
-  const features::store::Readers &rd;
-  const features::store::IoSlot &sl;
-  const features::FeatureFloat *row(size_t si, size_t k, size_t r, bool prev) const {
-    const features::store::IoSlot::Buf &b = sl.src[si];
-    return (prev ? b.has_prev : b.has_cur) ? features::store::col_row(prev ? &b.prev : &b.cur, k, r) : nullptr;
-  }
-  const uint32_t *ids(features::LibId l) const { return rd.ids[l]; }
-};
-// 读计划的视图定址: 平面列 c → (源, 源内值列), 一次定; view = 网格行 t 经 as-of 落到源行 (−1 = 前一交易日末行) 取日源的值行 + 同层门控行 (as-of 唯一一处)
-struct PlanAt {
-  const features::store::ReadPlan &plan;
-  std::vector<std::pair<uint32_t, uint32_t>> at;
-  explicit PlanAt(const features::store::ReadPlan &p) : plan(p), at(p.n()) {
-    for (size_t si = 0; si < p.srcs.size(); ++si)
-      for (size_t k = 0; k < p.srcs[si].slot.size(); ++k)
-        at[p.srcs[si].slot[k]] = {static_cast<uint32_t>(si), static_cast<uint32_t>(k)};
-  }
-  template <class D>
-  View view(const D &day, size_t c, size_t t) const {
-    const auto [si, k] = at[c];
-    const features::store::Source &s = plan.srcs[si];
-    const bool prev = s.row[t] < 0;
-    const size_t r = prev ? features::level_valid_rows(s.level) - 1 : static_cast<size_t>(s.row[t]);
-    View w{.v = day.row(si, k, r, prev), .ids = day.ids(s.lib), .vt = s.cs.vts[k]};
-    if (w.v && s.cs.gated())
-      w.g = day.row(si, s.cs.n(), r, prev);
-    return w;
-  }
-  // 日源 day 上的视图函数 (c, t) → view (leaf_day / gate_day 收它; day 须活过它)
-  template <class D>
-  auto of(const D &day) const {
-    return [this, &day](size_t c, size_t t) { return view(day, c, t); };
-  }
-};
-// 盘上一日 (回测块 read_days ⇄ 实盘尾窗同一份): 读计划各源该日读进暂存 sl → fn(该日的视图函数); 读后库判废 (stale()) → 不调 fn, false
-template <class Stale, class Fn>
-bool disk_day(const features::store::Readers &rd, const PlanAt &pa, const features::store::Day &day, features::store::IoSlot &sl, Stale &&stale, Fn &&fn) {
-  features::store::load_day(rd, pa.plan, day, sl);
-  if (stale())
-    return false;
-  const DiskDay disk{rd, sl};
-  fn(pa.of(disk));
-  return true;
-}
 // 叶一日的行 [t0, t1) (平面列 [0, out.size()) = 各叶): 门控不过 / 无源 / 不合值域口径 (metacol::keep) = 无效格; off = 本日首行的格偏移
 template <class ViewFn>
 void leaf_day(const ViewFn &view, size_t t0, size_t t1, size_t A, std::span<Leaf> out, size_t off) {
@@ -192,7 +122,7 @@ void leaf_day(const ViewFn &view, size_t t0, size_t t1, size_t A, std::span<Leaf
   for (size_t t = t0; t < t1; ++t) {
     const size_t row = off + t * A;
     for (size_t i = 0; i < out.size(); ++i) {
-      const View w = view(i, t);
+      const features::store::RowView w = view(i, t);
       float *v = out[i].v.data() + row;
       uint8_t *m = out[i].m.data() + row;
       for (size_t a = 0; a < A; ++a) {
@@ -212,7 +142,7 @@ void gate_day(const ViewFn &view, size_t ts_i, size_t cs_i, size_t t0, size_t t1
     has.assign(A, 0);
   assert(has.size() == A);
   for (size_t t = t0; t < t1; ++t) {
-    const View weight = view(ts_i, t), wc = view(cs_i, t);
+    const features::store::RowView weight = view(ts_i, t), wc = view(cs_i, t);
     for (size_t a = 0; a < A; ++a) {
       has[a] |= weight.get(a, x) && features::metacol::data_valid(static_cast<float>(x));
       gate[t * A + a] = wc.get(a, x) && features::metacol::data_valid(static_cast<float>(x)) && has[a];

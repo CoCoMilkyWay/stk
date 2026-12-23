@@ -21,6 +21,7 @@
 #include <cassert>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -276,12 +277,17 @@ struct Realize {
 struct LedgerLines {
   int n = 0, P = 0;
   std::vector<float> v;
+  std::shared_ptr<const float> mapped; // 只读发布可借盘上连续列; 写向只用 v
   void reset(int n_, int P_, float fill = 0.f) {
+    mapped.reset();
     n = n_, P = P_;
     v.assign(static_cast<size_t>(n) * static_cast<size_t>(P), fill);
   }
-  float *at(int i) { return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P); }
-  const float *at(int i) const { return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P); }
+  float *at(int i) {
+    assert(!mapped);
+    return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P);
+  }
+  const float *at(int i) const { return (mapped ? mapped.get() : v.data()) + static_cast<size_t>(i) * static_cast<size_t>(P); }
 };
 
 // 一本一批, 未按资金口径折算

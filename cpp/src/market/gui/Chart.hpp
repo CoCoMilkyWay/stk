@@ -25,6 +25,7 @@
 
 #include "lib/base/thread/Stage.hpp" // SparkCol
 #include "lib/kit/chart/DayAxis.hpp" // XView
+#include "lib/kit/chart/Sparkline.hpp"
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/Notice.hpp"
 #include "market/gui/chart/Draw.hpp"
@@ -141,6 +142,8 @@ inline void spark_column(const char *name) { ImGui::TableSetupColumn(name, ImGui
 // 一行的线: 键 = 所读的源 (持着所读的存储; 只持本行的, 不持整帧; 未算 = 空源, 与任何行的源都不等)
 struct Spark {
   Source src;
+  bool visible = false;
+  kit::SparkBins bins;
   std::vector<double> x, y;  // x = 列的横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 墙钟 = Clock24 显示轴, 各 24h 天等宽); 空 = 无线
   std::vector<double> t;     // [x] 墙钟: 该点的墙钟绝对分 (读数用); A 股钟空
   std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段 = 本标的未开市 (休市持平, 灰色画); A 股钟空

@@ -8,12 +8,16 @@
 #include "agent/base/Enum.hpp"
 #include "lib/factor/stat/Contract.hpp" // Ret
 #include "lib/rule/Fee.hpp"
+#include "lib/rule/Label.hpp"
 
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
+namespace factor::expr {
+struct Expr;
+}
 namespace factor::stat {
 struct HoldStat;
 struct Pnl;
@@ -52,6 +56,9 @@ struct Weight : Perf {
   bool has = false;    // 有该持有期的统计且有滚动窗
   double inpool = 0.0; // 每行在池 (有标签) 只数的均值 (= 满仓 × 组数)
   std::vector<Year> years;
+  std::string fills;
+  std::vector<std::string> idle;
+  void bind(const factor::expr::Expr &base, const factor::expr::Expr &value, rule::HoldId hold);
 };
 
 enum class Verdict : uint8_t { Unstaged,
@@ -113,11 +120,10 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Gate, min, turn)
 const Weight *gate_weight(const Gate &g, const Result &r);
 
 // ---- 结局成文 ----
-std::string fills_of(const std::string &tmpl_canon, const std::string &expr_canon); // 具体式相对模板只写自由参数的取值 (两者都是规范串; 复用展开后逐处对齐; 方向记号不计)
-std::string sign_line(const Result &r);                                             // "符号: 正 / 负" (最佳权重; 无权重 → 空)
-std::string brief_of(const Result &r);                                              // 结局一句
-std::string detail_of(const Result &r);                                             // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
-std::string gate_cmp(const Gate &g, const Result &r);                               // 门槛权重对门槛: "全期 mono 0.912 ≥ 门槛 0.9 · 年换手 85 倍 < 上限 100"
-std::string gate_miss(const Gate &g, const Result &r);                              // 未达入库门槛的原因 (空 = 达)
+std::string sign_line(const Result &r);                // "符号: 正 / 负" (最佳权重; 无权重 → 空)
+std::string brief_of(const Result &r);                 // 结局一句
+std::string detail_of(const Result &r);                // 结局逐行: 有权重先一行符号, 再逐权重一行 (与最佳权重符号不同的才另标)
+std::string gate_cmp(const Gate &g, const Result &r);  // 门槛权重对门槛: "全期 mono 0.912 ≥ 门槛 0.9 · 年换手 85 倍 < 上限 100"
+std::string gate_miss(const Gate &g, const Result &r); // 未达入库门槛的原因 (空 = 达)
 
 } // namespace agent

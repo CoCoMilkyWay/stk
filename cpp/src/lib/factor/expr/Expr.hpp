@@ -536,39 +536,6 @@ inline std::string to_str(const Expr &e, int i = 0) {
   emit(emit, i, root);
   return defs + root;
 }
-// 规范串的展开写法 (方向记号 + 绑定逐处代入的根式; 只认规范串的句法, 不解析): 模板与其具体式展开后逐字对齐 (各处的参数各在各的位置)
-inline std::string expand_text(std::string_view canon) {
-  std::string_view s = canon;
-  const bool neg = s.starts_with('-');
-  if (neg)
-    s.remove_prefix(1);
-  std::vector<std::pair<std::string, std::string>> defs; // 名 → 展开后的定义体
-  const auto sub = [&](std::string_view t) {
-    std::string o;
-    for (size_t i = 0; i < t.size();) {
-      if (t[i] != '$') {
-        o += t[i++];
-        continue;
-      }
-      size_t j = i + 1;
-      while (j < t.size() && ((t[j] >= '0' && t[j] <= '9') || (t[j] >= 'A' && t[j] <= 'Z') || (t[j] >= 'a' && t[j] <= 'z') || t[j] == '_'))
-        ++j;
-      const auto it = std::ranges::find(defs, t.substr(i, j - i), [](const auto &d) { return std::string_view(d.first); });
-      assert(it != defs.end() && "规范串的引用须在定义之后");
-      o += it->second;
-      i = j;
-    }
-    return o;
-  };
-  for (size_t semi; (semi = s.find("; ")) != std::string_view::npos;) {
-    const std::string_view st = s.substr(0, semi);
-    const size_t eq = st.find(" = ");
-    assert(st.starts_with('$') && eq != std::string_view::npos);
-    defs.emplace_back(std::string(st.substr(0, eq)), sub(st.substr(eq + 3)));
-    s.remove_prefix(semi + 2);
-  }
-  return (neg ? "-" : "") + sub(s);
-}
 // 规范串里根式的起点 (方向记号与绑定之后; 根式里没有 ';')
 inline size_t body_at(std::string_view canon) {
   const size_t p = canon.rfind("; ");
@@ -610,9 +577,9 @@ inline Expr Expr::placeholder() const {
 }
 
 // x 是模板 t 的实例: 展开后结构 (算子 / 特征叶 / 子序) 相同, t 的固定参数在 x 里同值, t 的自由参数在 x 里已落值 (x 具体); 方向不论 (由 Search 定).
-//   两树展开后逐位置对应 (复用的各处各落各的值); 同名绑定 (键:名) 的各处不另核同值.
+//   两树展开后逐位置对应: 裸键各自落值, 同名绑定 (键:名) 的各处须同值.
 //   map 非空: 另交回节点对应 (t 的节点 → x 的节点)
-inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nullptr) {
+inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nullptr, const rule::HoldId *hold = nullptr) {
   if (x.is_template())
     return false;
   std::vector<int> local, &to = map ? *map : local;
@@ -620,7 +587,11 @@ inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nu
   const auto same = [&](const auto &self, int i, int j) -> bool {
     to[static_cast<size_t>(i)] = j;
     const Node &a = t.nodes[static_cast<size_t>(i)], &b = x.nodes[static_cast<size_t>(j)];
-    if (a.op != b.op || a.feature != b.feature || a.target != b.target || a.n_args != b.n_args)
+    // 自由 h 在具体式上多一个末元 (解析器按 h 生成的目标叶)。
+    const bool bind = a.free & kFreeH;
+    if (a.op != b.op || a.feature != b.feature || a.target != b.target || a.n_args + bind != b.n_args)
+      return false;
+    if (bind && (!hold || b.p.h != *hold || !x.nodes[b.args[a.n_args]].target))
       return false;
     for (int s = 0; s < a.n_args; ++s)
       if (!self(self, a.args[s], b.args[s]))
@@ -638,11 +609,30 @@ inline bool instance_of(const Expr &t, const Expr &x, std::vector<int> *map = nu
       return false;
     return !(declares(o.params, "w") && !(a.free & kFreeW) && !std::equal(a.p.w, a.p.w + a.n_args, b.p.w));
   };
-  return same(same, 0, 0);
+  if (!same(same, 0, 0))
+    return false;
+  // 同名参数只占一个搜索维，读回的各处也须同值。
+  std::map<std::string_view, const Node *> named[3];
+  for (size_t i = 0; i < t.nodes.size(); ++i) {
+    const Node &a = t.nodes[i], &b = x.nodes[to[i]];
+    for (int k = 0; k < 3; ++k)
+      if (!a.tag[k].empty()) {
+        const auto [it, fresh] = named[k].try_emplace(a.tag[k], &b);
+        const Param &p = it->second->p;
+        if (!fresh && (k == 0 ? p.d != b.p.d : k == 1 ? p.k != b.p.k
+                                                      : !std::equal(p.w, p.w + b.n_args, b.p.w)))
+          return false;
+      }
+  }
+  return true;
 }
 
 // 因子基的模板 (文件头 规矩): 参数全部交给 Search (写了数字的 d / k / k2 / w → false; 例外: TS 口径根的 d / h / 0 元算子的 ANY / GE0 域 k) + 写出的算子 ≤ kMaxOps
 inline bool tmpl_ok(const Expr &e, std::string &err) {
+  if (e.neg) {
+    err = "模板不带方向 (前导 -): 方向由 Search 定, 写进权重";
+    return false;
+  }
   if (e.n_ops > kMaxOps) {
     err = "写出的算子 " + std::to_string(e.n_ops) + " 个 (复用的只计一次), 上限 " + std::to_string(kMaxOps) + ": 换更直接的叶或写法, 不靠堆成分";
     return false;

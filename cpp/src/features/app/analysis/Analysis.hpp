@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cassert>
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -31,7 +32,7 @@ struct SharedData;
 //     bool run(Req, const PerLib<const store::Reader *> &, cancel);  worker: 起手换 spec 并 publish(), 再分批构建
 //     void clear();                                                 回收: 快照 / spec / Runtime 全释放, idle()
 //   };
-//   ReadScope 是 worker 的事 (Runtime 自持), 不进发布面; UI 要的身份 (主库 / 网格层 / 列) 都在 Spec
+//   ReadScope 随请求交 worker，不进发布面; UI 要的身份 (主库 / 网格层 / 列) 都在 Spec
 // 同一条流水线, 只是配置不同:  段序 (SegPlan) + 读计划 (ReadPlan) → IO + 门控 + as-of 投影 (平面, features/store/Plane.hpp)
 //   → 相 (phase: 一次 dispatch, 返回即栅栏; 资产相 run_assets = 资产独占写) → 可合并累加器
 //   (Integrity (features/schema/Integrity.hpp) / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
@@ -180,6 +181,27 @@ struct Sketches {
     out.resize(kll.size());
     for (size_t i = 0; i < kll.size(); ++i)
       out[i].fill(kll[i], min_samples);
+  }
+};
+
+// 按资产扫描的两端共用批平面、线程池与资产 sketch；段序和每批的归约由分析自己定。
+struct AssetScan {
+  store::Stream<store::TsPlane> stream;
+  Sketches assets;
+  std::unique_ptr<base::exec::ForkJoin> ex;
+
+  base::exec::ForkJoin &prepare_scan(const store::ReadScope &scope, const store::ReadPlan &plan) {
+    const size_t A = scope.axis.size(), bs = batch_segs(plan.level);
+    stream.prepare(threads_for(bs), plan, scope.sizes(), SIZE_MAX);
+    for (auto &pl : stream.buf)
+      pl.prepare(A, plan.level, bs, plan.n());
+    assets.prepare(A, kAssetKllCap, kAssetKllResolution);
+    return base::exec::ensure(ex, static_cast<int>(asset_threads(A)));
+  }
+
+  template <class Compute, class Publish>
+  bool scan(const store::Readers &rd, const store::ReadPlan &rp, const store::SegPlan &sp, const std::atomic<bool> &cancel, Compute &&compute, Publish &&publish) {
+    return stream.run(sp.size(), batch_segs(rp.level), cancel, seg_loader<store::TsPlane>(rd, rp, sp, cancel), compute, publish);
   }
 };
 

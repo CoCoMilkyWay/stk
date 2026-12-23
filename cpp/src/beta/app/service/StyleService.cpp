@@ -101,7 +101,7 @@ bool StyleService::run(StyleRequest &req) {
   const features::pool::AllBar bar = features::pool::all_bar("风格篮子由 all.bar 特征库选出");
   if (!bar.lack.empty())
     return base::reply(*this, req, bar.lack);
-  const std::shared_ptr<const features::pool::Strip> strip = features::pool::strip(bar.lib, cancel_, board());
+  const std::shared_ptr<const features::pool::Strip> strip = features::pool::strip(bar.lib, bar.dates, cancel_, board());
   if (!strip)
     return false;
   if (strip != strip_) {

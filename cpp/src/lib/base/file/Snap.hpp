@@ -15,12 +15,15 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <system_error>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include <sys/mman.h>
 
 namespace base::snap {
 
@@ -121,7 +124,7 @@ public:
     Tail t;
     const bool got = std::fseek(f_, static_cast<long>(n - sizeof(Tail)), SEEK_SET) == 0 && std::fread(&t, sizeof(t), 1, f_) == 1 && std::fseek(f_, 0, SEEK_SET) == 0;
     if (got && t.magic == Tail::kMagic && t.bytes == n - sizeof(Tail))
-      left_ = t.bytes, ok_ = true;
+      size_ = left_ = t.bytes, ok_ = true;
   }
   FileLoad(const FileLoad &) = delete;
   FileLoad &operator=(const FileLoad &) = delete;
@@ -139,9 +142,28 @@ public:
   }
   void raw(void *dst, size_t n) {
     want(n, 1);
-    if (std::fread(dst, 1, n, f_) != n)
+    if (map_)
+      std::memcpy(dst, map_.get() + (size_ - left_), n);
+    else if (std::fread(dst, 1, n, f_) != n)
       throw std::runtime_error("快照文件读取失败");
     left_ -= n;
+  }
+  // 连续定长列直接借用已核过头尾的同一件。首次取视图后, 余下的标量也走映射游标。
+  template <class T>
+  std::shared_ptr<const T> view(uint64_t n) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    want(n, sizeof(T));
+    if (!n)
+      return {};
+    if (!map_) {
+      void *p = ::mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, ::fileno(f_), 0);
+      assert(p != MAP_FAILED);
+      map_ = {static_cast<const std::byte *>(p), [p, bytes = size_](const std::byte *) { ::munmap(p, bytes); }};
+    }
+    const auto *p = map_.get() + (size_ - left_);
+    assert(reinterpret_cast<uintptr_t>(p) % alignof(T) == 0);
+    left_ -= n * sizeof(T);
+    return {map_, reinterpret_cast<const T *>(p)};
   }
   // 记录还剩至少 n 个 w 字节的项 (变长序列先核再分配)
   void want(uint64_t n, size_t w) const {
@@ -154,7 +176,8 @@ public:
 private:
   std::FILE *f_ = nullptr;
   bool there_ = false, ok_ = false;
-  uint64_t left_ = 0;
+  uint64_t size_ = 0, left_ = 0;
+  std::shared_ptr<const std::byte> map_;
 };
 
 // 读一件的结局: 无件 / 头不符 (过期) / 不完整或体与清单不符 (坏; 体可能已读进一半, 调用方整份重置) / 读回

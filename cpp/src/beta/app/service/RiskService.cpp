@@ -20,10 +20,10 @@ bool RiskService::run(RiskRequest &req) {
   std::shared_ptr<const features::pool::Picks> picks;
   std::shared_ptr<const features::pool::Strip> strip;
   if (features::store::feature_pools().size() > 1) {
-    if (!(picks = features::pool::picks(bar.lib, cancel_, board())))
+    if (!(picks = features::pool::picks(bar.lib, bar.dates, cancel_, board())))
       return false;
     strip = picks->strip;
-  } else if (!(strip = features::pool::strip(bar.lib, cancel_, board())))
+  } else if (!(strip = features::pool::strip(bar.lib, bar.dates, cancel_, board())))
     return false;
 
   if (!tape_ || tape_->strip != strip) {

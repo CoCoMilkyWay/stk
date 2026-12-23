@@ -21,16 +21,14 @@
 namespace features::node {
 
 // 阈值枚举 (输出槽序): 前 3 = B 轴固定金额, 后 6 = q 轴分位
-#define TRADESIZE_THRS(T) T(4w) T(20w) T(100w) T(p50) T(p80) T(p84) T(p93) T(p95) T(p98)
-#define TRADESIZE_ENUM_BID(b) amt_taker_bid_ge_##b, vol_taker_bid_ge_##b, n_taker_bid_ge_##b, dlogp_taker_bid_ge_##b,
-#define TRADESIZE_ENUM_ASK(b) amt_taker_ask_ge_##b, vol_taker_ask_ge_##b, n_taker_ask_ge_##b, dlogp_taker_ask_ge_##b,
+#define TRADESIZE_ENUM(s, b) amt_taker_##s##_ge_##b, vol_taker_##s##_ge_##b, n_taker_##s##_ge_##b, dlogp_taker_##s##_ge_##b,
 
 class TradeSize {
-  static constexpr size_t kNb = kSizeFixCount + kSizeProbCount, kNd = 4;
+  static constexpr size_t kNb = kSizeCount, kNd = 4;
 
 public:
   // 布局: 侧 外层 × 阈值槽 中层 × {amt, vol, n, dlogp} 内层 —— y[(s·kNb + j)·kNd + d]
-  enum Out : size_t { TRADESIZE_THRS(TRADESIZE_ENUM_BID) TRADESIZE_THRS(TRADESIZE_ENUM_ASK) kCount };
+  enum Out : size_t { SIZE_SLOTS(TRADESIZE_ENUM, bid) SIZE_SLOTS(TRADESIZE_ENUM, ask) kCount };
   static_assert(kCount == 2 * kNb * kNd);
   float y[kCount] = {};
 
@@ -46,16 +44,20 @@ public:
     bins_.thr.add(a);
     const size_t s = lob.order_dir == data::orders::kBid ? 0 : 1;
     float (&bk)[kNd] = bins_.cells.v[s][bins_.thr.bucket(a)];
-    bk[0] += a, bk[1] += v, bk[2] += 1.0f;
+    bins_.add(bk, a, v);
     bk[3] += taker_dlogp_; // TakerRet 同域已 flush; 首笔 = 0, 加零无影响
   }
 
   // ≥ 第 k 个 (升序) 阈值 ⇔ 桶 ≥ k+1: 后缀和写到该阈值的输出槽; 无阈值的 q 轴槽 (首日) 归 0 = 该桶无笔数
   inline void flush() {
-    bins_.thr.flush_batch();
-    const size_t n = bins_.thr.n();
-    for (auto &o : y)
-      o = 0.0f;
+    bins_.flush(y, [this](size_t n) { emit(n); });
+  }
+  void reset() { bins_.roll(); }
+  template <class Ar>
+  void snap(Ar &ar) { bins_.snap(ar); }
+
+private:
+  void emit(size_t n) {
     for (size_t s = 0; s < 2; ++s) {
       float run[kNd] = {};
       for (size_t k = n; k >= 1; --k) {
@@ -64,15 +66,7 @@ public:
           o[d] = run[d] += bins_.cells.v[s][k][d];
       }
     }
-    bins_.clear();
   }
-
-  void reset() { bins_.roll(); }
-
-  template <class Ar>
-  void snap(Ar &ar) { bins_.snap(ar); }
-
-private:
   struct Cells {
     float v[2][kNb + 1][kNd]; // [侧][桶][amt, vol, n, dlogp]
   };

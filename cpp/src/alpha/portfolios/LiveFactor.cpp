@@ -2,7 +2,7 @@
 #include "alpha/portfolios/LiveFactor.hpp"
 
 #include "alpha/factors/Engine.hpp" // Roots / Forest / plant_forest
-#include "alpha/factors/Load.hpp"   // disk_day / PlanAt / leaf_day / gate_day
+#include "alpha/factors/Load.hpp"   // leaf_day / gate_day
 #include "features/intraday/Bar.hpp"
 #include "features/schema/Feature.hpp"
 #include "features/store/Lib.hpp" // has_pool
@@ -22,23 +22,6 @@ namespace {
 namespace st = factor::stat;
 
 constexpr float kNoScore = std::numeric_limits<float>::quiet_NaN();
-
-// 已定向 r16 → 分位; 无 → NaN
-float pct16(uint16_t r) { return r == st::kRankNone ? kNoScore : static_cast<float>(r) / static_cast<float>(st::kRankMax); }
-
-// 实盘不可算的叶 (无逐笔 / 回归目标要标签); 可 → 空
-std::string leaf_why(const FeatureTable &ft, const factor::expr::Expr &e) {
-  for (const factor::expr::Node &n : e.nodes) {
-    if (n.op >= 0)
-      continue;
-    const FeatureCol &c = *ft.x.find(n.feature);
-    if (c.target)
-      return "N 元回归要标签 (目标叶 " + n.feature + "), 盘中不可算";
-    if (c.tier != features::TierId::Bar)
-      return "叶 " + n.feature + " 在 Lob 库 (实盘无逐笔)";
-  }
-  return {};
-}
 
 // 链日 i (临时整日 / 今天) = 日内特征库的内存张量 (与盘上日 DiskDay 同一日源契约): 源 si 读列表第 k 列 = 该层存储列 cs.io[k], 同轴; 承接日 = 前一链日
 struct LiveDay {
@@ -71,7 +54,7 @@ struct LivePool::Layer {
   Roots roots;
   Forest f;
   features::store::ReadPlan plan;
-  PlanAt at;
+  features::store::PlanAt at;
   size_t W;                  // 尾窗日数 (库日期轴 + 临时整日的末 W 日)
   std::vector<Leaf> x;       // [叶] [W · seg + done][A] (容量按 (W + 1) · seg 一次留足: 今日逐拍只接长, 不搬)
   std::vector<uint8_t> gate; // [W · seg + done][A]
@@ -125,7 +108,6 @@ struct LivePool::Layer {
     sizes[lib.id] = A;
     features::store::IoSlot sl;
     sl.prepare(plan, sizes, plan.n());
-    const features::LibMask bit = features::lib_bit(lib.id);
     const size_t n = lib.dates.size(), N = n + bar.days().size() - 2;
     for (size_t d = 0; d < W; ++d) {
       const size_t i = N - W + d;
@@ -134,8 +116,8 @@ struct LivePool::Layer {
         fill(d, 0, seg, at.of(tmp));
         continue;
       }
-      const features::store::Day day{lib.dates[i], i > 0 ? lib.dates[i - 1] : 0, bit, i > 0 ? bit : features::LibMask{0}};
-      assert(features::store::Reader::has_date(lib.id, day.date) && (!day.prev || features::store::Reader::has_date(lib.id, day.prev)) && "实盘: 尾窗日未落盘");
+      const auto day = features::store::listed_day(lib, i);
+      assert(day.has && (!day.prev || day.has_prev) && "实盘: 尾窗日未落盘");
       [[maybe_unused]] const bool ok = disk_day(rd, at, day, sl, [&] { return reader.stale(); }, [&](const auto &view) { fill(d, 0, seg, view); });
       assert(ok && "实盘: 库判废 (先重算特征)");
     }
@@ -148,11 +130,11 @@ size_t LiveScore::find(uint32_t id) const {
   return it != ids.end() && *it == id ? static_cast<size_t>(it - ids.begin()) : ids.size();
 }
 
-float LiveScore::pct(size_t a) const { return pct16(rank[a]); }
+float LiveScore::pct(size_t a) const { return st::rank_of_r16(rank[a]); }
 
 float LiveScore::part(size_t leg, size_t a) const {
   const int r = legs[leg].root;
-  return r < 0 ? kNoScore : pct16(at->r16[static_cast<size_t>(r)][a]);
+  return r < 0 ? kNoScore : st::rank_of_r16(at->r16[static_cast<size_t>(r)][a]);
 }
 
 std::string live_why(const std::vector<portfolios::PortfolioEntry> &es) {
@@ -166,30 +148,19 @@ std::string live_why(const std::vector<portfolios::PortfolioEntry> &es) {
   return {};
 }
 
-LivePool::LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<portfolios::PortfolioItem> items) : bar_(bar), items_(std::move(items)) {
-  assert(std::ranges::is_sorted(items_) && std::ranges::adjacent_find(items_) == items_.end() && "实盘: 条目升序去重");
-  [[maybe_unused]] const std::string &pool = features::store::pool_def(bar.lib().pool()).name;
-  for (const portfolios::PortfolioItem &it : items_) {
-    assert(it.e.pool == pool && "实盘: 条目不是本池的");
-    legs_.push_back({it});
-  }
-  for (FactorLevelId lv = 0; lv < kFactorLevelCount; ++lv) {
+LivePool::LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<LiveRoot> roots) : bar_(bar), roots_(std::move(roots)) {
+  assert(std::ranges::is_sorted(roots_) && std::ranges::adjacent_find(roots_) == roots_.end());
+  for (size_t i = 0; i < roots_.size();) {
+    const size_t base = i;
+    const FactorLevelId lv = roots_[i].lv;
     const std::shared_ptr<const FeatureTable> ft = table_of(feature, lv);
     Roots rs;
-    for (LiveLeg &l : legs_) {
-      if (l.it.e.lv != lv)
-        continue;
-      if (l.it.missing.empty())
-        l.it.missing = leaf_why(*ft, ft->reparse(l.it.e.expr));
-      if (!l.it.missing.empty())
-        continue;
-      rs.add(*ft, l.it.ref());
-      l.root = static_cast<int>(roots_) + rs.of.back();
+    while (i < roots_.size() && roots_[i].lv == lv) {
+      const auto &r = roots_[i++];
+      rs.add(*ft, {.expr = r.expr, .frame = r.frame});
     }
-    if (rs.r.empty())
-      continue;
-    layers_.push_back(std::make_unique<Layer>(feature, *ft, bar, roots_, std::move(rs)));
-    roots_ += layers_.back()->roots.r.size();
+    assert(rs.r.size() == i - base);
+    layers_.push_back(std::make_unique<Layer>(feature, *ft, bar, base, std::move(rs)));
   }
 }
 
@@ -200,7 +171,7 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
     return last_;
   const size_t A = bar_.A();
   auto out = last_ ? std::make_shared<LiveRanks>(*last_)
-                   : std::make_shared<LiveRanks>(LiveRanks{.ids = bar_.lib().axis.ids, .r16 = std::vector<std::vector<uint16_t>>(roots_, std::vector<uint16_t>(A, st::kRankNone))});
+                   : std::make_shared<LiveRanks>(LiveRanks{.ids = bar_.lib().axis.ids, .r16 = std::vector<std::vector<uint16_t>>(roots_.size(), std::vector<uint16_t>(A, st::kRankNone))});
   out->rows = bar_.rows(), out->replays = bar_.replays(), out->holes = holes;
   factor::stat::cpu::Scratch rs;
   rs.reserve(static_cast<int>(A));
@@ -237,17 +208,9 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
   return last_ = std::move(out);
 }
 
-std::shared_ptr<const LiveScore> LivePool::score(std::string name, const std::vector<portfolios::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const {
-  auto s = std::make_shared<LiveScore>(LiveScore{.name = std::move(name), .pool = features::store::pool_def(bar_.lib().pool()).name, .at = std::move(at)});
-  for (const portfolios::PortfolioItem &it : items) {
-    const auto i = std::ranges::lower_bound(items_, it);
-    assert(i != items_.end() && *i == it && "实盘: 组合的条目须已登记");
-    s->legs.push_back(legs_[static_cast<size_t>(i - items_.begin())]);
-  }
-  if (std::ranges::none_of(s->legs, [](const LiveLeg &l) { return l.root >= 0; })) {
-    s->why = "无可实时的权重";
-    return s;
-  }
+std::shared_ptr<const LiveScore> LivePool::score(const LivePortfolio &port, std::shared_ptr<const LiveRanks> at) const {
+  auto s = std::make_shared<LiveScore>(LiveScore{.name = port.name, .pool = port.pool, .legs = port.legs, .at = std::move(at)});
+  assert(port.why.empty() && s->at && s->at->r16.size() == roots_.size());
   const size_t A = s->A();
   s->score.assign(A, kNoScore);
   std::vector<uint8_t> ok(A, 0);

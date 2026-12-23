@@ -11,8 +11,20 @@
 #include "lib/rule/AClock.hpp"
 
 #include <cassert>
+#include <numeric>
 
 namespace rule {
+
+// 步长至少 want，与每日行数互素，避免抽样锁在固定几个时段。
+template <class I>
+constexpr I row_step(I want, I rows) {
+  assert(rows > 0);
+  I step = want > 0 ? want : 1;
+  while (std::gcd(step, rows) != 1)
+    ++step;
+  return step;
+}
+static_assert(row_step(6, 255) == 7 && row_step(0, 1) == 1);
 
 inline constexpr int kSegMax = aclock::span(aclock::kOpenCall) / 60;        // 一日分钟数 255 = 最大段长 (L_1min; GPU EXPAND 块容量 256 须盖住)
 inline constexpr int kOpenBin = (aclock::kAmOpen - aclock::kOpenCall) / 60; // 分钟箱首箱 [09:15, 09:30) 的分钟数 15

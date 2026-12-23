@@ -67,7 +67,7 @@ void sync_view(TabAssetState &ui, const data::asset::Asset &asset, const data::a
   const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
   const AssetCells &c = ui.cells.update(
       AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), ui.filter, kit::SheetStyle::now()}, qk,
-      [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, ui.filter); }, [&](AssetCells &o) { fill_part(o, asset, stock_info, q); },
+      [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, ui.filter); }, [&](AssetCells &o) { fill_part(o, asset, stock_info, q); return true; },
       [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
   spark_begin(ui.spark, mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
   ui.order.update(AssetOrderKey{ui.cells.gen, ui.sort}, [&](std::vector<size_t> &o) {

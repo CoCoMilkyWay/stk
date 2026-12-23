@@ -126,7 +126,7 @@ struct SheetStyle {
   bool operator==(const SheetStyle &) const = default;
 };
 // 两级键控的表 (T : SheetGrid; 逐帧重填是帧时间杀手, 只在键变时填): 整表键 K 变 → whole(t) 从空表起填列与全部格;
-//   否则部分键 P 变 → some(t) 只重填 part 列; 填过即 settle (块 = blocks(t)); gen 计填过次数 (显示序的键)
+//   否则部分键 P 变 → some(t) 重填变动格, 返回是否只改了 part 列; 填过即 settle (块 = blocks(t)); gen 计填过次数 (显示序的键)
 template <class K, class P, class T>
 struct SheetStage {
   base::Stage<K, T> full;
@@ -141,10 +141,9 @@ struct SheetStage {
     });
     if (!all && p == part)
       return full.val;
-    if (!all)
-      some(full.val);
+    const bool only_part = !all && some(full.val);
     part = p;
-    full.val.settle(blocks(full.val), !all);
+    full.val.settle(blocks(full.val), only_part);
     ++gen;
     return full.val;
   }

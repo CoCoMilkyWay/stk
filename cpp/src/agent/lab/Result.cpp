@@ -6,7 +6,7 @@
 #include "lib/factor/stat/Roll.hpp" // kTargetName
 
 #include <algorithm>
-#include <cctype>
+#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <utility>
@@ -35,46 +35,53 @@ const Weight *Result::best() const {
                                                                : &ws.front();
 }
 
-std::string fills_of(const std::string &tmpl_canon, const std::string &expr_canon) {
-  const std::string whole = "`" + expr_canon + "`";
-  const std::string tmpl = factor::expr::expand_text(tmpl_canon), expr = factor::expr::expand_text(expr_canon); // 复用的各处展开, 参数逐处对齐
-  std::string s;
-  std::vector<std::string> named;                        // 键:名 的同一个搜索维只写一次
-  size_t i = 0, j = factor::expr::negated(expr) ? 1 : 0; // 方向记号不计 (模板不带方向)
-  while (i < tmpl.size() && j < expr.size()) {
-    if (tmpl[i] == expr[j]) {
-      ++i, ++j;
+void Weight::bind(const factor::expr::Expr &base, const factor::expr::Expr &value, rule::HoldId hold) {
+  namespace fx = factor::expr;
+  static constexpr std::string_view windows[] = {"TsSumRoll", "TsMeanRoll", "TsMaxRoll", "TsMinRoll", "TsWmaRoll", "TsWMeanRoll", "TsQuantileRoll"};
+  std::vector<int> to;
+  [[maybe_unused]] const bool ok = fx::instance_of(base, value, &to, &hold);
+  assert(ok && fills.empty() && idle.empty());
+  std::vector<std::string> named;
+  for (size_t i = 0; i < base.nodes.size(); ++i) {
+    const fx::Node &n = base.nodes[i];
+    if (!n.free)
       continue;
+    const auto &p = value.nodes[to[i]].p;
+    const std::string op = fx::kOps[n.op].name;
+    const auto add = [&](std::string key, std::string val) {
+      const int k = fx::tag_index(key);
+      if (k >= 0 && !n.tag[k].empty()) {
+        key += ":" + n.tag[k];
+        if (std::ranges::contains(named, key))
+          return;
+        named.push_back(key);
+      } else
+        key = op + "." + key;
+      fills += (fills.empty() ? "" : ", ") + key + "=" + val;
+    };
+    if (n.free & fx::kFreeD) {
+      add("d", std::to_string(p.d));
+      if (p.d == 1 && std::ranges::contains(windows, op))
+        idle.push_back(op + ".d=1");
     }
-    const size_t e = expr.find_first_of(",)", j + 1 < expr.size() && expr[j + 1] == '[' ? expr.find(']', j) : j);
-    const size_t n = tmpl[i] == ':' ? tmpl.find_first_of(",)", i) : i;
-    if (expr[j] != '=' || n == std::string::npos || (tmpl[n] != ',' && tmpl[n] != ')') || e == std::string::npos)
-      return whole;
-    size_t k = i;
-    while (k > 0 && std::isalnum(static_cast<unsigned char>(tmpl[k - 1])))
-      --k;
-    if (n != i) { // 键:名 → "d:fast=20"
-      std::string f = tmpl.substr(k, n - k) + expr.substr(j, e - j);
-      if (!std::ranges::contains(named, f))
-        s += (s.empty() ? "" : ", ") + f, named.push_back(std::move(f));
-      i = n, j = e;
-      continue;
+    if (n.free & fx::kFreeK) {
+      add("k", fx::k_text(p.k));
+      if (p.k == 1 && op == "TsMeanEma")
+        idle.push_back(op + ".k=1");
     }
-    size_t p = k;
-    for (int depth = 0; p > 0; --p)
-      if (tmpl[p - 1] == ')')
-        ++depth;
-      else if (tmpl[p - 1] == '(' && depth-- == 0)
-        break;
-    size_t q = p > 0 ? p - 1 : 0;
-    while (q > 0 && std::isalnum(static_cast<unsigned char>(tmpl[q - 1])))
-      --q;
-    s += (s.empty() ? "" : ", ") + tmpl.substr(q, p > 0 ? p - 1 - q : 0) + "." + tmpl.substr(k, i - k) + expr.substr(j, e - j);
-    j = e;
+    if (n.free & fx::kFreeK2)
+      add("k2", fx::k_text(p.k2));
+    if (n.free & fx::kFreeH)
+      add("h", std::string(hold_token(p.h)));
+    if (n.free & fx::kFreeW) {
+      std::string w = "[";
+      for (int a = 0; a < n.n_args; ++a)
+        w += (a ? ", " : "") + fx::k_text(p.w[a]);
+      add("w", w + "]");
+    }
   }
-  if (i != tmpl.size() || j != expr.size())
-    return whole;
-  return s.empty() ? "(即模板)" : s;
+  if (fills.empty())
+    fills = "(即模板)";
 }
 
 std::string sign_line(const Result &r) {
@@ -98,7 +105,7 @@ std::string detail_of(const Result &r) {
   const bool neg = factor::expr::negated(r.best()->expr);
   std::string s = "- " + sign_line(r) + "\n";
   for (const Weight &w : r.ws)
-    s += "- 权重 " + fills_of(r.tmpl, w.expr) + (factor::expr::negated(w.expr) == neg ? "" : std::string(" (符号 ") + sign_cn(w) + ")") + ": " + weight_line(w) + "\n";
+    s += "- 权重 " + w.fills + (factor::expr::negated(w.expr) == neg ? "" : std::string(" (符号 ") + sign_cn(w) + ")") + ": " + weight_line(w) + "\n";
   return s;
 }
 

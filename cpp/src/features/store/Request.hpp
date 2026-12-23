@@ -34,11 +34,11 @@ inline constexpr LibId kAutoMain = UINT8_MAX; // 主库 = 列所在库里池轴�
 enum class DayAxis : uint8_t { Main,    // 主库日期轴首尾 × 主库 (流式分析: 主库日 = 样本日, 余库只旁读)
                                Union }; // 各库日期轴首尾 × 库集并集 (OrderFlow: 各库自画自的, 叠加)
 struct ReadScope {
-  std::vector<base::Ym> months;     // 升序 (日轴区间覆盖的月); 库集任一未建 → 空
-  LibId main = kAllBar;             // 主库: A 轴 (池轴) / K 线等主库列
-  LibMask days = 0;                 // 日轴库集 (DayAxis 定): 这些库落盘日的并集
-  data::fund::PoolAxis axis;        // A 轴 (平面资产维, 槽位 → 全局 id): 主库轴, 或指定资产 (OrderFlow 单资产)
-  PerLib<Lib> libs;                 // 档 / 池轴 / 目录, 与写端同一清单
+  std::vector<base::Ym> months; // 升序 (日轴区间覆盖的月); 库集任一未建 → 空
+  LibId main = kAllBar;         // 主库: A 轴 (池轴) / K 线等主库列
+  LibMask days = 0;             // 日轴库集 (DayAxis 定): 这些库落盘日的并集
+  data::fund::PoolAxis axis;    // A 轴 (平面资产维, 槽位 → 全局 id): 主库轴, 或指定资产 (OrderFlow 单资产)
+  Catalog libs;
   PerLib<std::vector<uint32_t>> to; // A 轴 a → 该库轴下标 (kAbsent = 不在该库轴); 与 A 轴同轴的库空
 
   bool has(LibId l) const { return !libs[l].dir.empty(); } // 在库集内
@@ -53,6 +53,9 @@ ReadScope read_scope(LibId main, const std::vector<ColRef> &cols, std::vector<ui
 void map_axis(ReadScope &s, std::vector<uint32_t> assets);
 // 库 lib 落了第 d 天 (按库清单日期轴 + 末层日文件, 与写端 commit 标记同一判据)
 bool landed(const Lib &lib, base::Ymd d);
+// 清单第 i 日及其前一交易日；首日无承接，缺盘不回退。
+Day listed_day(const Lib &lib, size_t i);
+std::vector<Day> common_days(const Catalog &libs, LibId main, LibMask mask);
 // 池轴 → 全局轴映射必须升序去重非空 (PoolAxis::ids)
 void check_axis(const std::vector<uint32_t> &global_ids);
 

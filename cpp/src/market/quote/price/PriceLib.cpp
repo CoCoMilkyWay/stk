@@ -205,8 +205,8 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
     return true;
   }
   at_ = {};
-  const std::shared_ptr<const features::pool::Picks> pk = features::pool::picks(lib, quit_, *this);
-  if (!pk || pk->strip->dates != dates) { // 库在落新日: 下趟再补
+  const std::shared_ptr<const features::pool::Picks> pk = features::pool::picks(lib, dates, quit_, *this);
+  if (!pk) {
     doing.store(Step::Wait, std::memory_order_relaxed);
     return false;
   }

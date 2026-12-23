@@ -445,7 +445,7 @@ MiniTod mini_tod_of(const Tod &t, int hi);
 // 评估探针组 (Run / Inspect / Agent 观察): 通用五探针 + 调用方另加的 X...; fill = 好根的 EvalStat (作业跑完之后; 作用域与子树 wall 由作业补)
 template <class... X>
 struct EvalProbes : Probes<HoldP, TurnP, RankP, AlphaP, IcPdfP, X...> {
-  void fill(const Job &j, EvalStat &st) const {
+  void fill(const Job &j, EvalStat &st, const Tod &all_rows) const {
     const HoldP &h = this->template at<HoldP>();
     const TurnP &c = this->template at<TurnP>();
     const RankP &rank = this->template at<RankP>();
@@ -458,7 +458,7 @@ struct EvalProbes : Probes<HoldP, TurnP, RankP, AlphaP, IcPdfP, X...> {
     st.rank_pct = cv.rows > 0 ? static_cast<float>(100.0 * cv.sum / static_cast<double>(cv.rows)) : 0.f;
     st.by_hold.reserve(static_cast<size_t>(h.hs.n));
     for (int hi = 0; hi < h.hs.n; ++hi)
-      st.by_hold.push_back({h.summary[hi].hold, c.turn(hi, 0, dates.size()), rank.stat(hi, h.hd(hi)), mini_pdf_of(ic.pdf[hi]), mini_tod_of(ic.tod, hi),
+      st.by_hold.push_back({h.summary[hi].hold, c.turn(hi, 0, dates.size()), rank.stat(hi, h.hd(hi)), mini_pdf_of(ic.pdf[hi]), mini_tod_of(all_rows, hi),
                             years_of(dates, h, c, hi), h.summary[hi].roll});
     st.alpha_pdf = mini_pdf_of(this->template at<AlphaP>().d.pdf);
   }

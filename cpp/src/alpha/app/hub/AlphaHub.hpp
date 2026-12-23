@@ -18,19 +18,19 @@ struct SharedData;
 namespace alpha::app {
 
 struct AlphaHub {
-  int backend = -1;       // 0 = CPU, 1 = GPU; -1 = 未定, 首帧按 GPU 可用性定 (有 GPU 默认 GPU)
-  uint64_t files_gen = 0; // 因子文件代: Alpha 的 FactorsService 每进一次 Done (扫描 / Run / Search / Add / 删除后的 Rescan) +1
+  int backend = -1; // 0 = CPU, 1 = GPU; -1 = 未定, 首帧按 GPU 可用性定 (有 GPU 默认 GPU)
 
   // 组合 (首次进 Factors / Inspect 页或 Market 行情页建)
   std::unique_ptr<PortfolioService> portfolio_service;
   app::PortfolioState portfolio;
   uint64_t portfolio_gen = ~0ull; // 已解析的 portfolio.content_gen
-  uint64_t portfolio_files = 0;   // 已解析时的 files_gen
   bool portfolio_dirty = false;   // 解析过, 请求还没发 (资产轴未就绪时挂着)
   std::string portfolio_sig;      // 上次请求的内容签名
   uint64_t portfolio_cost = 0;    // 上次请求时的成本模型代号 (cost::cur_gen)
-  uint64_t brief_gen = ~0ull;     // 组合小表总容量已算到的 portfolio.list_gen
-  uint64_t brief_files = ~0ull;   // 已算时的 files_gen
+  rule::CostSpec portfolio_spec;
+  bool portfolio_gpu = false;
+  uint64_t brief_gen = ~0ull; // 组合小表总容量已算到的 portfolio.list_gen
+  uint64_t files = ~0ull;     // 组合解析所据的正式库
 
   bool gpu() const { return backend == 1; }
   void reset(); // 析构 stop() join worker, 状态回初值

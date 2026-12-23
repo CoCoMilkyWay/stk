@@ -54,7 +54,7 @@ Wall wall_of(double w) {
 
 std::string foreign_sym(size_t k) {
   assert(k < kForeigns);
-  return std::string(data::api::sina::fut_def(kForeignDefs[k].api).prefix) + kForeignDefs[k].code;
+  return std::string(data::api::sina::fut_def(kForeignDefs[k].venue.api).prefix) + kForeignDefs[k].code;
 }
 
 size_t foreign_of(std::string_view sym) {
@@ -251,7 +251,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
     return nullptr;
   auto s = std::make_shared<Strip>();
   s->date = d;
-  const std::bitset<kMinutes> open = session_open(kForeignDefs[k].session, d);
+  const std::bitset<kMinutes> open = session_open(kForeignDefs[k].venue.session, d);
   float prev = 0; // 上一槽的值 (本槽的开)
   for (int i = 0; i < kMinutes; ++i) {
     const uint32_t t = base + static_cast<uint32_t>(i) + 1;
@@ -285,7 +285,7 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
 // 本轴的日
 // ============================================================================
 base::Ymd foreign_done(size_t k, double now) {
-  const AxisId x = kForeignDefs[k].axis;
+  const AxisId x = kForeignDefs[k].venue.axis;
   base::Ymd d = base::add_days(base::from_days(std::chrono::sys_days(std::chrono::days(static_cast<long>(std::floor(now / kMinutes))))), 2);
   while (!axis_trades(x, d) || axis_close(x, d) > now)
     d = base::add_days(d, -1);
@@ -302,7 +302,7 @@ ForeignIn foreign_in(std::shared_ptr<const ForeignView> raw) {
 }
 
 void foreign_day(size_t k, base::Ymd D, const RawOf &raw, double to, float ref, Day &out) {
-  const AxisId x = kForeignDefs[k].axis;
+  const AxisId x = kForeignDefs[k].venue.axis;
   out = Day{};
   Bars &b = out.bars;
   b.on(x);
@@ -396,7 +396,7 @@ struct StoreHead {
 };
 
 // 段形: 行 = 品种, 一日的槽数 = 所挂轴的槽数; 附件 = 24h 收盘序列
-int width_of(uint32_t k) { return axis_def(kForeignDefs[k].axis).slots; }
+int width_of(uint32_t k) { return axis_def(kForeignDefs[k].venue.axis).slots; }
 constexpr segment::Shape kShape{0, &width_of, true};
 
 // 品种表里合成所依的各列的指纹 (码 / 形连 '\0' 收尾)
@@ -406,7 +406,7 @@ uint64_t table_print() {
   const auto put = [&](const auto &x) { h = fnv_of(h, x); };
   for (const ForeignDef &d : kForeignDefs) {
     h = fnv(h, std::string_view(d.code, std::strlen(d.code) + 1)), h = fnv(h, std::string_view(d.form, std::strlen(d.form) + 1));
-    put(d.conv.kind), put(d.conv.years), put(d.api), put(d.tz), put(d.axis), put(d.session), put(d.close);
+    put(d.conv.kind), put(d.conv.years), put(d.venue.api), put(d.venue.tz), put(d.venue.axis), put(d.venue.session), put(d.venue.close);
   }
   return h;
 }
@@ -486,13 +486,20 @@ void check(Store &s, const ForeignView &v, base::Ymd origin) {
   wipe(s, origin);
 }
 
+struct Night {
+  std::vector<uint32_t> t;
+  std::vector<float> c;
+  std::vector<uint8_t> idle;
+};
+using Nights = std::array<Night, kForeigns>;
+
 // 一自然日合成的件: 各品种本轴交易日的日 (紧凑; 落段的一格) + 24h 收盘序列 (落段的附件)
 struct Made {
   std::array<segment::DayRec, kForeigns> rec{};
   std::array<uint8_t, kForeigns> has{}; // 有日根
   std::array<size_t, kForeigns> at{};   // 分钟根在 slots 的起位 (本轴槽数个)
   std::vector<Slot> slots;              // Series::mins 指进这里 (现合的日), 由 Series::hold 保活
-  std::array<ForeignClock, kForeigns> night;
+  Nights night;
   const Slot *min(size_t k) const { return slots.data() + at[k]; }
 };
 // 交易日 D 各品种合本轴的日 (c = 各品种的前收, 逐日接续)
@@ -519,7 +526,7 @@ void make_night(Made &a, base::Ymd d, const RawOf &raw) {
   if (const RawDay *r = raw(d))
     for (size_t k = 0; k < kForeigns; ++k)
       if (const Strip *s = r->s[k].get()) {
-        ForeignClock &c = a.night[k];
+        Night &c = a.night[k];
         for (int i = 0; i < kMinutes; ++i) {
           const size_t q = static_cast<size_t>(i);
           const bool edge = (q > 0 && s->idle[q] != s->idle[q - 1]) || (q + 1 < kMinutes && s->idle[q] != s->idle[q + 1]); // 休市段的两端
@@ -531,8 +538,8 @@ void make_night(Made &a, base::Ymd d, const RawOf &raw) {
 Candle candle_of(const segment::DayRec &r, base::Ymd D) { return {{r.open, r.high, r.low, r.close, r.amount}, D, r.ref, r.flow}; }
 
 // 一段 n 日的 24h 收盘序列 night(j) (日 j 的各品种) → 附件: 点数 [品种][日] (u32) + 各品种按日序接连的 时刻 (u32) | 收 (f32) | 休市段 (u8)
-template <class Night>
-std::vector<std::byte> night_blob(size_t n, Night &&night) {
+template <class Get>
+std::vector<std::byte> night_blob(size_t n, Get &&night) {
   std::vector<uint32_t> n_ticks(kForeigns * n);
   size_t N = 0;
   for (size_t k = 0; k < kForeigns; ++k)
@@ -558,9 +565,10 @@ std::vector<std::byte> night_blob(size_t n, Night &&night) {
   assert(p == out.data() + out.size());
   return out;
 }
-// 段 sg 的附件 → f(品种 k, 段内日 j, 点 [i0, i1) 在三列里的位置, 三列的首址) (品种主序, 品种内日序)
+// 以品种为单位读段尾三列, 封块和历史发布同取视图。
 template <class F>
-void night_each(const segment::Seg &sg, F &&f) {
+void night_each(const std::shared_ptr<const segment::Seg> &part, F &&f) {
+  const auto &sg = *part;
   const std::span<const std::byte> x = sg.extra();
   const size_t n = sg.days();
   std::vector<uint32_t> n_ticks(kForeigns * n);
@@ -571,22 +579,15 @@ void night_each(const segment::Seg &sg, F &&f) {
     N += m;
   const std::byte *t = x.data() + n_ticks.size() * sizeof(uint32_t), *c = t + N * sizeof(uint32_t), *g = c + N * sizeof(float);
   assert(g + N * sizeof(uint8_t) == x.data() + x.size() && "外盘全史: 段的附件损坏");
+  assert(reinterpret_cast<uintptr_t>(t) % alignof(uint32_t) == 0 && reinterpret_cast<uintptr_t>(c) % alignof(float) == 0);
   size_t at = 0;
-  for (size_t k = 0; k < kForeigns; ++k)
-    for (size_t j = 0; j < n; ++j) {
-      f(k, j, at, at + n_ticks[k * n + j], t, c, g);
+  for (size_t k = 0; k < kForeigns; ++k) {
+    const size_t first = at;
+    for (size_t j = 0; j < n; ++j)
       at += n_ticks[k * n + j];
-    }
-}
-// 点 [i0, i1) 接到 o 末
-void night_append(ForeignClock &o, size_t i0, size_t i1, const std::byte *t, const std::byte *c, const std::byte *g) {
-  const size_t m = i1 - i0, z = o.t.size();
-  if (!m)
-    return;
-  o.t.resize(z + m), o.c.resize(z + m), o.idle.resize(z + m);
-  std::memcpy(o.t.data() + z, t + i0 * sizeof(uint32_t), m * sizeof(uint32_t));
-  std::memcpy(o.c.data() + z, c + i0 * sizeof(float), m * sizeof(float));
-  std::memcpy(o.idle.data() + z, g + i0 * sizeof(uint8_t), m * sizeof(uint8_t));
+    if (const size_t m = at - first)
+      f(k, ForeignClock::Part{part, {reinterpret_cast<const uint32_t *>(t) + first, m}, {reinterpret_cast<const float *>(c) + first, m}, {reinterpret_cast<const uint8_t *>(g) + first, m}});
+  }
 }
 
 // 件 ds (日序) 落成一段 p
@@ -596,7 +597,7 @@ void write_made(const std::filesystem::path &p, std::span<const Made *const> ds)
   segment::write_seg(
       p, 0, ds.size(), keys, kShape, [&](size_t q, size_t j) { return ds[j]->has[q] ? &ds[j]->rec[q] : nullptr; },
       [&](size_t q, size_t j) { return ds[j]->has[q] ? ds[j]->min(q) : nullptr; },
-      night_blob(ds.size(), [&](size_t j) -> const std::array<ForeignClock, kForeigns> & { return ds[j]->night; }));
+      night_blob(ds.size(), [&](size_t j) -> const Nights & { return ds[j]->night; }));
 }
 // 末一块的单日段满了 → 并成块, 落头, 删单日段
 void seal(Store &s) {
@@ -606,13 +607,13 @@ void seal(Store &s) {
   const size_t at = s.b.sealed; // 块前各段都是块 ⇒ 首个单日段在 parts[sealed]
   assert(s.parts[at].day == B && s.parts[at + kB - 1].day == B + kB - 1);
   std::vector<const segment::Seg *> ds;
-  std::vector<std::array<ForeignClock, kForeigns>> ns(kB);
+  std::vector<std::array<ForeignClock::Part, kForeigns>> ns(kB);
   for (size_t j = 0; j < kB; ++j) {
     ds.push_back(s.parts[at + j].sg.get());
-    night_each(*ds.back(), [&](size_t k, size_t, size_t i0, size_t i1, const std::byte *t, const std::byte *c, const std::byte *g) { night_append(ns[j][k], i0, i1, t, c, g); });
+    night_each(s.parts[at + j].sg, [&](size_t k, ForeignClock::Part p) { ns[j][k] = std::move(p); });
   }
   const std::filesystem::path f = seg_path(true, day_at(s, B));
-  segment::seal_block(f, ds, kShape, night_blob(kB, [&](size_t j) -> const std::array<ForeignClock, kForeigns> & { return ns[j]; }));
+  segment::seal_block(f, ds, kShape, night_blob(kB, [&](size_t j) -> const auto & { return ns[j]; }));
   ++s.b.sealed;
   save_head(s);
   s.parts.erase(s.parts.begin() + static_cast<ptrdiff_t>(at), s.parts.begin() + static_cast<ptrdiff_t>(at + kB));
@@ -722,12 +723,12 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
         const segment::DayRec &d = p.sg->day(r, j);
         x.daily.push_back(candle_of(d, D));
         x.adj.push_back(1.0);
-        x.mins.push_back({p.sg->min(r, j), d.k, 1.0, kForeignDefs[r.key].axis});
+        x.mins.push_back({p.sg->min(r, j), d.k, 1.0, kForeignDefs[r.key].venue.axis});
       });
       if (x.daily.size() > n)
         x.hold.push_back(p.sg);
     }
-    night_each(*p.sg, [&](size_t k, size_t, size_t i0, size_t i1, const std::byte *t, const std::byte *cl, const std::byte *g) { night_append(all[k], i0, i1, t, cl, g); });
+    night_each(p.sg, [&](size_t k, ForeignClock::Part part) { all[k].parts.push_back(std::move(part)); });
   }
   for (base::Ymd D = q0; head && D <= q1; D = base::add_days(D, 1), pg.publish(1)) {
     auto a = std::make_shared<Made>();
@@ -739,7 +740,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
         Series &x = *se[k];
         x.daily.push_back(candle_of(a->rec[k], D));
         x.adj.push_back(1.0);
-        x.mins.push_back({a->min(k), a->rec[k].k, 1.0, kForeignDefs[k].axis});
+        x.mins.push_back({a->min(k), a->rec[k].k, 1.0, kForeignDefs[k].venue.axis});
         if (x.hold.empty() || x.hold.back() != a)
           x.hold.push_back(a);
       }
@@ -747,8 +748,8 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
     if (D >= head && D < today) {
       make_night(*a, D, raw);
       for (size_t k = 0; k < kForeigns; ++k)
-        all[k].t.insert(all[k].t.end(), a->night[k].t.begin(), a->night[k].t.end()), all[k].c.insert(all[k].c.end(), a->night[k].c.begin(), a->night[k].c.end()),
-            all[k].idle.insert(all[k].idle.end(), a->night[k].idle.begin(), a->night[k].idle.end());
+        if (const Night &n = a->night[k]; !n.t.empty())
+          all[k].parts.push_back({a, n.t, n.c, n.idle});
     }
   }
   auto t = std::make_shared<Tape>();
@@ -765,7 +766,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   }
   auto out = std::make_shared<ForeignClocks>();
   for (size_t k = 0; k < kForeigns; ++k)
-    if (!all[k].t.empty()) {
+    if (!all[k].parts.empty()) {
       const std::shared_ptr<const ForeignClock> o = was.extra ? was.extra->s[k] : nullptr;
       out->s[k] = o && *o == all[k] ? o : std::make_shared<const ForeignClock>(std::move(all[k]));
     }
@@ -902,29 +903,34 @@ Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now) {
   assert(src.ref.is(kForeign));
   const ForeignClock *h = src.past.foreign.get();
   const Strip *s = src.now.foreign.get();
-  std::vector<double> w, c; // 墙钟 w0 往前 kStaleDays 日起的收盘点: 历史 (今天之前) + 今天
+  std::vector<double> x, y;
   std::vector<uint8_t> g;
   const double from = w0 - static_cast<double>(kStaleDays) * kMinutes;
   const double cut = s ? wall_abs(s->date, 0) : HUGE_VAL;
-  if (h)
-    for (auto it = std::ranges::lower_bound(h->t, from); it != h->t.end() && *it <= cut; ++it)
-      w.push_back(*it), c.push_back(h->c[static_cast<size_t>(it - h->t.begin())]), g.push_back(h->idle[static_cast<size_t>(it - h->t.begin())]);
+  std::optional<float> prev;
+  const auto add = [&](double t, float price, bool idle) {
+    if (t <= w0) {
+      prev = price;
+      return;
+    }
+    if (x.empty() && prev)
+      x.push_back(ck.axis(w0)), y.push_back(*prev), g.push_back(0);
+    g.push_back(!x.empty() && idle ? kGrayIdle : 0);
+    x.push_back(ck.axis(t)), y.push_back(price);
+  };
+  if (h) {
+    const auto first = std::ranges::lower_bound(h->parts, from, {}, [](const auto &p) { return p.t.back(); });
+    for (auto p = first; p != h->parts.end() && p->t.front() <= cut; ++p) {
+      const auto it = std::ranges::lower_bound(p->t, from);
+      for (size_t i = static_cast<size_t>(it - p->t.begin()); i < p->t.size() && p->t[i] <= cut; ++i)
+        add(p->t[i], p->c[i], p->idle[i]);
+    }
+  }
   if (s)
     for (int i = 0; i < kMinutes; ++i)
       if (const double t = cut + i + 1; s->has[static_cast<size_t>(i)] && t >= from)
-        w.push_back(t), c.push_back(s->bar[static_cast<size_t>(i)].close), g.push_back(s->idle[static_cast<size_t>(i)]);
-  const size_t j0 = static_cast<size_t>(std::ranges::upper_bound(w, w0) - w.begin()); // 首个晚于 w0 的点
-  if (j0 == w.size())
-    return {};
-  std::vector<double> x, y;
-  std::vector<uint8_t> gg;
-  if (j0 > 0) // w0 处 = 其前末点的价
-    x.push_back(ck.axis(w0)), y.push_back(c[j0 - 1]), gg.push_back(0);
-  for (size_t j = j0; j < w.size(); ++j) {
-    gg.push_back(!x.empty() && g[j] ? kGrayIdle : 0);
-    x.push_back(ck.axis(w[j])), y.push_back(c[j]);
-  }
-  return hold24(ck, x, y, gg, {}, now);
+        add(t, s->bar[static_cast<size_t>(i)].close, s->idle[static_cast<size_t>(i)]);
+  return hold24(ck, x, y, g, {}, now);
 }
 
 void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy) {
@@ -965,7 +971,7 @@ void live24(std::span<const double> x, std::span<const double> y, std::span<cons
 }
 
 void foreign_today(size_t k, base::Ymd done, float close, const ForeignView &v, double to, Day &out) {
-  const AxisId x = kForeignDefs[k].axis;
+  const AxisId x = kForeignDefs[k].venue.axis;
   base::Ymd D = base::add_days(done, 1);
   while (!axis_trades(x, D))
     D = base::add_days(D, 1);

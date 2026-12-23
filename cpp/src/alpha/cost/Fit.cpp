@@ -4,6 +4,7 @@
 #include "features/schema/TimeIndex.hpp" // clock_to_L_sec
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
+#include "features/store/Request.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/math/fit/Lsq.hpp"
@@ -60,10 +61,13 @@ struct Bar {
   // D 与前一交易日都落了盘 → 读入; 否则 false
   bool load(Ymd d) {
     const size_t k = base::index(lib.dates, d);
-    if (k == lib.dates.size() || k == 0 || !rd.has_date(d) || !rd.has_date(lib.dates[k - 1]))
+    if (k == lib.dates.size())
       return false;
-    rd.read(lib.dates[k - 1], dc);
-    rd.read(d, rc);
+    const auto day = features::store::listed_day(lib, k);
+    if (!day.has || !day.has_prev)
+      return false;
+    rd.read(day.prev, dc);
+    rd.read(day.date, rc);
     mret = market(std::span<const Ymd>(&d, 1))[0];
     return true;
   }

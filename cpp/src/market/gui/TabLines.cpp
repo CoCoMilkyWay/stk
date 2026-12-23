@@ -222,7 +222,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
   const quote::Frame &f = mk.now();
   const quote::AccountView *account = f.live->extra.account.get();
   const std::shared_ptr<const quote::Holdings> hold = account ? account->hold : nullptr;
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, account ? account->note : std::string{}, hold};
+  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, ui.pick.open == "account" ? hold : nullptr};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::shared_ptr<const LinesAxis> was = dv.axis;
     make_lines_derived(dk, pf.items, res, infos, dv);
@@ -231,20 +231,35 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
         ui.range[p] = default_lines_range(p, dv.dates());
   });
   const LinesLiveKey lk{ui.der.gen, f.view, f.live};
-  ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, f, d, t); });
+  const bool live = ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, f, d, t); });
+  if (const int a = d.account(); live && a >= 0)
+    ui.der.val.rows[static_cast<size_t>(a)].hover = account ? account->note : std::string{};
   const std::map<std::string, quote::Ref> &one = ui.pick.rows[kPickOne];
   const int pin = one.empty() ? -1 : d.at(one.begin()->first); // VAL / MARGIN / CTA 标的
-  const LinesRollKey rk{d.axis, pin >= 0 ? val_leg(d.row(pin), ui.flip) : LinesLeg{}, ui.band_years};
-  ui.roll.update(rk, [&](LinesRolls &r) { make_lines_roll(rk, r); });
+  const bool vals = pd.vals() != kSetNone;
+  const ValSet set = vals ? kValSets[pd.vals()] : ValSet{};
+  const bool pb_only = pd.layout == kLayoutCta;
+  const LinesRollKey rk{d.axis, (vals || pb_only) && pin >= 0 ? val_leg(d.row(pin), ui.flip) : LinesLeg{}, ui.band_years,
+                        pb_only ? kValBp : set.lo, pb_only ? kValBp + 1 : set.hi};
+  if (vals || pb_only)
+    ui.roll.update(rk, [&](LinesRolls &r) { make_lines_roll(rk, r); });
   LinesRange &rg = ui.range[page];
   settle_lines_range(rg, d.dates());
   rg.cover(static_cast<int>(d.dates().size()), lines_edge);
-  const LinesPctKey pk{d.axis, d.vals, d.rows.size(), ui.band_years, rg.bar.d1, ui.flip};
-  ui.pct.update(pk, [&](LinesPcts &p) { make_lines_pct(pk, d, p); });
-  const LinesViewKey vk{ui.der.gen, ui.live.gen, ui.roll.gen, ui.pct.gen, pin, rg.bar.d0, rg.bar.d1, ui.flip};
-  ui.view.update(vk, [&](LinesView &v) { make_lines_view(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v); });
+  if (vals) {
+    const LinesPctKey pk{d.axis, d.vals, d.rows.size(), ui.band_years, rg.bar.d1, ui.flip, set.lo, set.hi};
+    ui.pct.update(pk, [&](LinesPcts &p) { make_lines_pct(pk, d, p); });
+  }
+  LinesViewKey vk{ui.der.gen, vals ? ui.roll.gen : 0, vals ? ui.pct.gen : 0, vals ? pin : -1, rg.bar.d0, rg.bar.d1, vals ? ui.flip : WeighFlip{}, set.lo, set.hi};
+  if (pd.layout == kLayoutPlot)
+    for (const auto &[id, ref] : ui.pick.rows[pd.pick])
+      if (const int i = d.at(id); ref.ok() && i >= 0)
+        vk.plot.push_back(i);
+  const auto refresh = [&](LinesView &v, bool full) { make_lines_view(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v, full); };
+  if (!ui.view.update(vk, [&](LinesView &v) { refresh(v, true); }) && live)
+    refresh(ui.view.val, false);
 
-  const BandSrc pb = band_src(*d.axis, rk.leg, kValBp, ui.roll.val);
+  const BandSrc pb = band_src(*d.axis, pb_only ? rk.leg : LinesLeg{}, kValBp, ui.roll.val);
   const OverlayAxis ax = overlay_axis_of(pd.spark(), mk, ui.overlay);
   const LinesCtx c{ui, page, pd, d, ui.view.val, ui.live.val.src, pin, pb, ax, mk, cta, infos, fee, account, risk};
   int action = 0;

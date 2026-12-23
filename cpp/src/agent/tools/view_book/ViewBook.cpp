@@ -2,7 +2,7 @@
 #include "agent/tools/view_book/ViewBook.hpp"
 #include "agent/base/Config.hpp"
 #include "agent/rig/Feed.hpp"
-#include "agent/rig/Stream.hpp"
+#include "agent/rig/Observe.hpp"
 
 #include "features/lob/book/Replay.hpp"
 #include "features/schema/TimeIndex.hpp"

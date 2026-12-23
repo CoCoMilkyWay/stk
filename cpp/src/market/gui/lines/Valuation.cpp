@@ -1,7 +1,6 @@
 #include "lib/math/stat/Stat.hpp"
 #include "market/gui/lines/View.hpp"
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 
@@ -94,7 +93,7 @@ void make_lines_roll(const LinesRollKey &key, LinesRolls &r) {
   if (!key.leg.b)
     return;
   const rule::valroll::Axis ax(key.axis->quotes[quote::kBasket]->dates, key.years);
-  for (int b = 0; b < kPoolVals; ++b) {
+  for (int b = key.lo; b < key.hi; ++b) {
     ValSeries s(ax, key.leg, b);
     roll_of(s, key.axis->val_at, r[b]);
   }
@@ -107,7 +106,7 @@ void make_lines_pct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p)
   const rule::valroll::Axis ax(key.axis->quotes[quote::kBasket]->dates, key.years);
   for (const std::pair<int, LinesLeg> &v : *key.vals) {
     const LinesLeg lg = val_leg(d.row(v.first), key.flip);
-    for (int b = 0; b < kPoolVals; ++b)
+    for (int b = key.lo; b < key.hi; ++b)
       p[static_cast<size_t>(v.first)][b] = last_pct(ax, lg, b, key.axis->val_at, key.d1);
   }
 }

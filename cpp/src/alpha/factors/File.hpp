@@ -35,6 +35,7 @@
 #include "alpha/factors/Table.hpp"  // FeatureTable / EvalStat
 #include "lib/factor/stat/Roll.hpp" // Roll (因子表 score 与 Search 同一份目标)
 
+#include <atomic>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +43,9 @@
 #include <vector>
 
 namespace alpha::factors {
+
+// 正式库整轮扫描 / 写入完成后发布，供各任务同步读盘派生物。
+inline std::atomic<uint64_t> files_gen{0};
 
 // 一档的 Search 结局 (文件 holds 一项的头): 搜时的评估期
 struct SearchMark {
@@ -59,6 +63,10 @@ struct FactorHold {
   std::optional<EvalStat> peak; // Run 的择时版 (只择时口径; 各持有期在 stat 的日内 rIC 最高的时刻调仓; tod 同 stat)
   std::string fail;             // 非空 = 本轮 Run 算不出 (stat / peak 空; 不落盘)
   bool weighted() const { return !expr.empty() && error.empty(); }
+  const EvalStat *evaluation(bool at_peak) const {
+    const auto &s = at_peak ? peak : stat;
+    return s ? &*s : nullptr;
+  }
 };
 // 一个因子 = 基 (人写, 各池共享) × 本池权重 (程序写, 同名); 文件级字段之外全在 holds
 struct Factor {
@@ -75,6 +83,7 @@ struct Factor {
   const FactorHold *find(rule::HoldId h) const; // 无 → nullptr
   FactorHold *find(rule::HoldId h) { return const_cast<FactorHold *>(std::as_const(*this).find(h)); }
   bool searchable() const { return error.empty() && !tmpl.empty(); }
+  const EvalStat *display(const FactorHold &weight, int seg) const { return weight.evaluation(timed(frame, seg)); }
 };
 
 // 唯一的读: 基 + 本池权重 → Factor; 基解析 / 校验失败 → error (基不动), 权重对不上基 → 强删
@@ -126,15 +135,15 @@ bool valid_factor_name_cn(std::string_view name);
 
 // 新因子基: 两个名字合法 (调用方保证, 断言) 且模板合法 (parse 过 + 不带方向 + root_frame 过) →
 // <基目录>/<name>.json = {"type": "excess", "name_cn": …, "expr": canon, "note"?}.
-// 返回文件名; 表达式不合法 / 同名已存在 → 空串 + err. GUI 线程调 (随后重扫)
-std::string add_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view name, std::string_view name_cn,
-                            std::string_view expr_src, std::string_view note, std::string &err);
+// 添加与编辑只接 FeatureTable::parse_template 的成品。返回文件名; 同名已存在 → 空串 + err.
+std::string add_factor_file(const FactorDir &dir, std::string_view name, std::string_view name_cn,
+                            const factor::expr::Expr &e, std::string_view note, std::string &err);
 
 // 编辑已有基 (file = 表格里的文件名, 含 .json): expr 换成 canon (模板规范串变了 → 删各池权重: 都是旧模板的实例), name_cn / note 覆盖
-// (note 空 = 删键), 其他键保留 (BROKEN 非对象文件从空重建, type 不合 → excess); new_name ≠ 主干 → 改名 (各池权重随之改名). 返回新文件名; 表达式不合法 / 改名目标已存在 → "" + err.
+// (note 空 = 删键), 其他键保留 (BROKEN 非对象文件从空重建, type 不合 → excess); new_name ≠ 主干 → 改名 (各池权重随之改名). 返回新文件名; 原件不存在 / 改名目标已存在 → "" + err.
 // 删除: 删基 + 各池权重. 换 type: 写新 type, 删各池权重 (旧口径的结果). 三者只在服务空闲时调 (作业会写回权重)
 std::string update_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view file, std::string_view new_name,
-                               std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err);
+                               std::string_view name_cn, const factor::expr::Expr &e, std::string_view note, std::string &err);
 void delete_factor_file(const FactorDir &dir, std::string_view file);
 void set_factor_type(const FactorDir &dir, std::string_view file, factor::stat::Ret ret);
 

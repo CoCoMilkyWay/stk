@@ -318,14 +318,7 @@ bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::a
   base::exec::ensure(rt.ex, static_cast<int>(n_threads));
 
   // 笼源: 当日适用值 = 盘中 as-of (与读端同一投影)
-  const FieldInfo *bar_day = level_info(TierId::Bar, L_1day).fields;
-  Source &cg = rt.cage;
-  cg = Source{.lib = kAllBar, .level = L_1day, .settle = bar_day[spec.cage[0]].settle};
-  assert(bar_day[spec.cage[1]].settle == cg.settle && "笼两列同盘后性 (同一源)");
-  cg.cs.io.assign(spec.cage.begin(), spec.cage.end());
-  cg.cs.vts.assign(2, data::orders::kValidAll);
-  cg.slot = {0, 1};
-  store::project_rows(cg, L_1day, level_valid_rows(L_1day));
+  rt.cage = store::daily_source(kAllBar, {spec.cage.begin(), spec.cage.end()});
 
   // 抽样: 固定种子洗牌序, 第 r 轮取第 r 片 (轮间旋转覆盖, 各层同一份)
   rt.n_draw = std::min(kDraw, A);
@@ -341,9 +334,9 @@ bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::a
   rt.shards.resize(n_threads);
   for (Runtime::Shard &sh : rt.shards) {
     sh.samples.reserve(rt.n_draw * kTradeMinutesPerDay);
-    if (cg.cur)
+    if (rt.cage.cur)
       sh.cage.cur.preallocate(As[kAllBar], L_1day, 2);
-    if (cg.carry)
+    if (rt.cage.carry)
       sh.cage.prev.preallocate(As[kAllBar], L_1day, 2);
   }
 

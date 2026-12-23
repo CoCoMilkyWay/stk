@@ -132,7 +132,7 @@ void plot_path24(const char *label, const Path24 &p, const ImVec4 &col, float w,
 inline constexpr int kSessionDays = 10; // 视野超此天数不涂竖条 (太密)
 // 当前图 (横轴已按 ck 变换) 视野内开着的时段 (on) 的竖条底色; 在线之前画 (压在线下)
 void plot_sessions24(const Clock24 &ck, const SessionSet &on);
-// 标的所属的时段: 个股 / 篮子 / 账户 = A 股, 外盘 = 品种表的 ForeignDef::session
+// 标的所属的时段: 个股 / 篮子 / 账户 = A 股, 外盘 = 品种表的 Venue::session
 SessionId session_of(Ref r);
 
 // 线上的一个成交点 (日内栏 / NAV 主图的账户线同一核): 线上的位置 + 所在的档 (调用方保活)

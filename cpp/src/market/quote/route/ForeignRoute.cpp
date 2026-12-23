@@ -37,7 +37,7 @@ double wall_of(std::time_t t) {
 // 品种 k 在墙钟 (w0, w1) 碰到开市段 (竞价 / 连续; 段尾延 kSlack)
 bool open_in(size_t k, double w0, double w1) {
   bool on = false;
-  session_each(kForeignDefs[k].session, w0 - ForeignRoute::kSlack, w1, true, [&](const SessionSeg &g, double, double, int) {
+  session_each(kForeignDefs[k].venue.session, w0 - ForeignRoute::kSlack, w1, true, [&](const SessionSeg &g, double, double, int) {
     on = on || g.kind == SessionKind::Call || g.kind == SessionKind::Trade;
   });
   return on;
@@ -67,7 +67,7 @@ bool due(size_t k, Lvl l, std::time_t seen, uint32_t gap, std::time_t now) {
   const long n0 = static_cast<long>(std::floor(w0 / kMinutes)), n1 = static_cast<long>(std::floor(w1 / kMinutes));
   for (long n = n0 - 3; n <= n1; ++n) { // 交易日 n 的收盘落在其后至多 3 日内 (收盘时刻可过 24 时 + 钟差)
     const base::Ymd D = base::from_days(std::chrono::sys_days(std::chrono::days(n)));
-    const double c = wall_abs(D, d.close + tz_shift(d.tz, D)) + ForeignRoute::kSlack;
+    const double c = wall_abs(D, d.venue.close + tz_shift(d.venue.tz, D)) + ForeignRoute::kSlack;
     if (c > w0 && c <= w1 && open_in(k, c - ForeignRoute::kSlack - kMinutes, c - ForeignRoute::kSlack))
       return true;
   }
@@ -155,9 +155,9 @@ KLine kline_of(const std::string &blob, bool &compact) {
 // 新浪的一根 → 一级的根 (分钟 K: t = 标号, 换成北京时间的终点 (族的钟 / 端见 FutDef::ny / start); 日 K: t = 交易日 + 收盘时刻)
 LevelBar bar_of(size_t k, Lvl l, const data::api::sina::FutBar &b) {
   const ForeignDef &d = kForeignDefs[k];
-  const data::api::sina::FutDef &f = data::api::sina::fut_def(d.api);
+  const data::api::sina::FutDef &f = data::api::sina::fut_def(d.venue.api);
   const int m = b.minute + (f.ny ? tz_shift(Tz::NewYork, b.date) : 0) + (f.start ? kLevelMin[l] : 0);
-  const double t = l == kL1d ? wall_abs(b.date, d.close + tz_shift(d.tz, b.date)) : wall_abs(b.date, m);
+  const double t = l == kL1d ? wall_abs(b.date, d.venue.close + tz_shift(d.venue.tz, b.date)) : wall_abs(b.date, m);
   return {static_cast<uint32_t>(t), b.open, b.high, b.low, b.close};
 }
 
@@ -170,10 +170,10 @@ const Houses &houses() {
   static const Houses h = [] {
     Houses o;
     for (size_t k = 0; k < kForeigns; ++k) {
-      const auto it = std::ranges::find(o.name, std::string_view(kForeignDefs[k].house), [](const char *s) { return std::string_view(s); });
+      const auto it = std::ranges::find(o.name, std::string_view(kForeignDefs[k].venue.house), [](const char *s) { return std::string_view(s); });
       o.row[k] = static_cast<size_t>(it - o.name.begin());
       if (it == o.name.end())
-        o.name.push_back(kForeignDefs[k].house);
+        o.name.push_back(kForeignDefs[k].venue.house);
     }
     return o;
   }();
@@ -189,8 +189,8 @@ struct ForeignRoute::Hosts {
   // 品种 k 级 l (须 foreign_has) 的 K: 分钟 K 走族的 bars host (最近 n 根, 见 Client::fut_bars), 日 K 走 daily host; 没取到 → nullopt
   std::optional<std::vector<data::api::sina::FutBar>> bars(size_t k, Lvl l, int n) {
     const ForeignDef &d = kForeignDefs[k];
-    const data::api::sina::FutDef &f = data::api::sina::fut_def(d.api);
-    return l == kL1d ? at(f.daily).fut_daily(d.api, d.code) : at(f.bars).fut_bars(d.api, d.code, kLevelMin[l], n);
+    const data::api::sina::FutDef &f = data::api::sina::fut_def(d.venue.api);
+    return l == kL1d ? at(f.daily).fut_daily(d.venue.api, d.code) : at(f.bars).fut_bars(d.venue.api, d.code, kLevelMin[l], n);
   }
 };
 
@@ -255,7 +255,7 @@ void ForeignRoute::take(const std::vector<data::api::sina::Tick> &ts) {
     assert(k < kForeigns && "外盘快照: 回包里有品种表外的码");
     if (t.last_close > 0 && t.last_close != ref_[k])
       ref_[k] = t.last_close, dirty_ = true;
-    const double wa = wall_abs(t.date, t.sec / 60.0 + (data::api::sina::fut_def(kForeignDefs[k].api).tick_ny ? tz_shift(Tz::NewYork, t.date) : 0)); // 快照时刻 → 北京墙钟
+    const double wa = wall_abs(t.date, t.sec / 60.0 + (data::api::sina::fut_def(kForeignDefs[k].venue.api).tick_ny ? tz_shift(Tz::NewYork, t.date) : 0)); // 快照时刻 → 北京墙钟
     const long wd = static_cast<long>(std::floor(wa / kMinutes));
     const Wall w{base::from_days(std::chrono::sys_days(std::chrono::days(wd))), static_cast<int>(wa - static_cast<double>(wd) * kMinutes)};
     if (std::abs(wall_minutes(w, now)) > kTickSlack)

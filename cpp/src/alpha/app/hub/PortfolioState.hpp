@@ -9,8 +9,9 @@
 
 namespace alpha::app {
 
-struct PortfolioBrief {           // 组合小表的一行
-  std::string name;               // 组合名 (主干)
+struct PortfolioBrief { // 组合小表的一行
+  std::string name;     // 组合名 (主干)
+  std::vector<portfolios::PortfolioEntry> entries;
   std::vector<std::string> pools; // 条目的池名 (去重, 首现序)
   size_t n = 0;                   // 条目数
   double cap = 0;                 // 总容量 = 各条目容量之和 (只, 不去重; sync_portfolio 按因子文件算, 没统计的条目不计)

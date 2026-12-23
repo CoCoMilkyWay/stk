@@ -6,6 +6,7 @@
 #include "lib/base/text/Format.hpp"
 #include "lib/factor/search/Config.hpp"
 #include "lib/factor/search/Space.hpp"
+#include "lib/rule/Geo.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -86,7 +87,6 @@ const char *coord_name(const space::Slot &s) {
   }
 }
 
-int stride_of(int T) { return std::max(1, T / factor::search::kQtabRows); }
 struct Samp {
   int t_first = 0, n_rows = 0;
 };
@@ -223,8 +223,8 @@ struct Searcher {
     //   按评估域形状算一个候选的常驻统计 → 一趟的候选数, 常驻按它改了重排
     Need n = ForestPass<SearchProbes>(sc, hd, std::move(r0)).need();
     n.bands = bands_of(look, hd, seg);
-    const int n_slots = space::n_slots(e0);
-    n_pts = n_slots > 0 ? search::n_init(n_slots, pts) : 1;
+    slots = space::slots_of(e0);
+    n_pts = slots.empty() ? 1 : search::n_init(static_cast<int>(slots.size()), pts);
     if (const Rc rc = open_job(F, sc, std::move(n), job); rc != Rc::Ok)
       return rc;
     const Bytes cand = SearchProbes{}.bytes(hd.n);
@@ -236,7 +236,7 @@ struct Searcher {
     const int days = static_cast<int>(job.dm.stat_days());
     const Plan &P = job.P;
     A = static_cast<int>(job.dm.rs.axis.size());
-    stride = stride_of(days * seg);
+    stride = rule::row_step<int>(days * seg / factor::search::kQtabRows, seg);
     if (trace >= 0)
       tr.dates = job.dm.stat_dates();
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", base::dash(job.dm.first()).c_str(),
@@ -256,7 +256,7 @@ struct Searcher {
     if (const Rc rc = run_job(F, job, gp, NoTap{}, kHead); rc != Rc::Ok)
       return rc;
     const double a_eff = gp.a_eff;
-    slots = space::slots_of(e0, seg, a_eff);
+    space::set_ranges(slots, e0, seg, a_eff);
     assert(slots.empty() == !e0.is_template());
     if (trace >= 0)
       for (const space::Slot &s : slots)
@@ -355,7 +355,6 @@ struct Searcher {
       assert(ok && "具体式恒合法");
       return Rc::Ok;
     }
-    assert(static_cast<int>(slots.size()) == space::n_slots(e0));
     int n_bad = 0;
     for (const std::vector<double> &u : space::design(slots, n_pts, space::seed_of(e0.canon)))
       n_bad += !add_cand(u);
@@ -476,16 +475,20 @@ RunHold day_of(const DayProbes &p, const EvalStat &st, rule::HoldId hold, rule::
   return o;
 }
 
-// 一趟的结局按条目写回 (条目 e ↔ 档 ws[e]): 坏 → fail (stat / peak 一并清) ⇄ 好 → 这一趟的 EvalStat 进 o.*out
+// 一趟的结局按条目写回。择时趟只接第一趟的好根及其全行日内统计。
 template <class Ps>
-void land(const ForestPass<Ps> &p, Rc rc, const Job &j, std::span<FactorHold *const> ws, std::optional<EvalStat> FactorHold::*out) {
+void land(const ForestPass<Ps> &p, Rc rc, const Job &j, std::span<FactorHold *const> ws, std::span<const Tod *const> all_rows = {}) {
+  assert(all_rows.empty() || all_rows.size() == ws.size());
   for (size_t k = 0; k < ws.size(); ++k) {
     const int e = static_cast<int>(k);
     FactorHold &o = *ws[k];
     if (!(o.fail = p.why(e, rc, j)).empty())
       o.stat.reset(), o.peak.reset();
-    else
-      p.fill(e, j, (o.*out).emplace());
+    else if (all_rows.empty()) {
+      o.peak.reset();
+      p.fill(e, j, o.stat.emplace());
+    } else
+      p.fill(e, j, o.peak.emplace(), all_rows[k]);
   }
 }
 
@@ -512,7 +515,7 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::Hold
   tr = RunTrace{.rc = eval_job(F, sc, p, j)};
   if (aborted(tr.rc))
     return tr.rc;
-  land(p, tr.rc, j, ws, &FactorHold::stat);
+  land(p, tr.rc, j, ws);
   if (tr.rc != Rc::Ok)
     return tr.rc;
   if constexpr (kDay) {
@@ -526,22 +529,20 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::Hold
 
   std::vector<FactorHold *> ok;
   std::vector<FactorRef> at;
+  std::vector<const Tod *> all_rows;
   for (size_t k = 0; k < ws.size(); ++k)
     if (ws[k]->stat) {
       ok.push_back(ws[k]), at.push_back(refs[k]);
+      all_rows.push_back(&p.tod(static_cast<int>(k)));
       at.back().at = p.peak(static_cast<int>(k));
     }
+  if (ok.empty())
+    return tr.rc;
   ForestPass<RunProbes> q(sc, hd, Roots(ft, at));
   tr.rc = run_job(F, j, q);
   if (aborted(tr.rc))
     return tr.rc;
-  land(q, tr.rc, j, ok, &FactorHold::peak);
-  for (FactorHold *o : ok)
-    if (o->peak) {
-      assert(o->peak->by_hold.size() == o->stat->by_hold.size());
-      for (size_t i = 0; i < o->peak->by_hold.size(); ++i)
-        o->peak->by_hold[i].tod = o->stat->by_hold[i].tod;
-    }
+  land(q, tr.rc, j, ok, all_rows);
   return tr.rc;
 }
 
@@ -557,14 +558,14 @@ Rc search_factor(const FactorScope &sc, Lease &F, Factor &f, const FileJob &spec
   assert(hd.n > 0 && "本层无标签档, 不能搜");
   tr = SearchTrace{};
   std::vector<std::pair<factor::expr::Expr, rule::Holds>> js; // 作业 = (落 h 后的模板, 其档); 档序
-  for (int i = 0; i < hd.n; ++i) {
+  for (int i = 0; i < hd.n; ++i)
     tr.holds.push_back({.hold = hd.k[i]});
-    factor::expr::Expr e = sc.ft->reparse_at(f.tmpl, hd.k[i]);
-    if (const auto it = std::ranges::find_if(js, [&](const auto &x) { return x.first.canon == e.canon; }); it != js.end())
-      it->second = it->second.with(hd.k[i]);
-    else
-      js.emplace_back(std::move(e), rule::Holds::of({hd.k[i]}));
-  }
+  factor::expr::Expr tmpl = sc.ft->reparse(f.tmpl);
+  if (factor::expr::free_hold(tmpl)) {
+    for (int i = 0; i < hd.n; ++i)
+      js.emplace_back(sc.ft->reparse(factor::expr::bind_hold(tmpl, hd.k[i])), rule::Holds::of({hd.k[i]}));
+  } else
+    js.emplace_back(std::move(tmpl), hd);
   RunLog lg = open_log(sc, f, hd, js.size());
   for (size_t g = 0; g < js.size(); ++g) {
     F.progress.at(base::ProgressLevel::Group, g + 1, js.size());
@@ -591,10 +592,10 @@ std::string lack_of(const FactorScope &sc, const Factor &f) {
   const features::PoolId pool = features::store::pool_id(sc.pool);
   if (!f.searchable() || !sc.libs[label_lib(pool)].ready()) // 作用域没建成 (资产轴 / 标签库): 整表本就不可评, 不逐个标
     return {};
-  for (const factor::expr::Node &n : sc.ft->reparse(f.tmpl).nodes)
-    if (n.op < 0 && !n.target)
-      if (const features::LibId l = features::lib_id(pool, sc.ft->x.find(n.feature)->tier); !sc.libs[l].ready())
-        return features::store::lib_name(l) + " 特征库未建";
+  const features::LibMask used = sc.ft->x.use(sc.ft->reparse(f.tmpl)).libs(pool);
+  for (const features::LibId l : features::lib_ids())
+    if ((used & features::lib_bit(l)) && !sc.libs[l].ready())
+      return features::store::lib_name(l) + " 特征库未建";
   return {};
 }
 

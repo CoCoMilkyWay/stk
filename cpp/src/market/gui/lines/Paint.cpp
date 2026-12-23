@@ -102,7 +102,7 @@ void paint(LinesDerived &d, const LinesDerived &o) {
         if (r.ref.is(quote::kBasket) && r.ref.key == features::pool::basket_table().at_pool(features::store::kAllAPool[features::pool::kWeightCap]))
           market = rs.size();
         rs.push_back(&r);
-        key.rows.emplace_back(r.id, r.line[kIdeal].get());
+        key.rows.push_back(r.id);
         r.hue = kNaN;
       }
   const size_t n = rs.size(), D = d.dates().size();
@@ -110,15 +110,20 @@ void paint(LinesDerived &d, const LinesDerived &o) {
   const quote::Census *bt = d.census();
   key.census = bt;
   key.ready = d.n_wait == 0 && bt && D >= 2;
+  if (!key.ready)
+    return;
+  const size_t T = std::min(kSimDays, D - 1), lo = D - T;
+  key.ends.reserve(n * (T + 1));
+  for (const LinesRow *r : rs)
+    for (size_t j = lo; j <= D; ++j) {
+      const double x = r->line[kIdeal]->end(static_cast<int>(j));
+      key.ends.push_back(x > 0 ? x : 0.0);
+    }
   if (key == o.paint) {
     for (LinesRow *r : rs)
       r->hue = o.row(o.at(r->id)).hue;
     return;
   }
-  if (!key.ready)
-    return;
-
-  const size_t T = std::min(kSimDays, D - 1), lo = D - T;
   const std::vector<double> m = rets_of(*rs[market]->line[kIdeal], lo, T);
   std::vector<std::vector<double>> res(n); // [行] 残差日收益
   for (size_t i = 0; i < n; ++i) {

@@ -86,7 +86,7 @@ void derive_day(const app::InspectResult &res, int day, DayDer &o) {
   for (int t = day * S; t < (day + 1) * S; ++t) {
     const uint16_t *row = res.rx.data() + static_cast<size_t>(t) * A;
     for (int a = 0; a < A; ++a) {
-      const float v = r_of(row[a]);
+      const float v = factor::stat::rank_of_r16(row[a], -1.f);
       mean[static_cast<size_t>(a)] += v < 0.f ? 0.f : v;
       n[static_cast<size_t>(a)] += v >= 0.f;
     }
@@ -114,8 +114,8 @@ void derive_asset(const app::InspectResult &res, int sub, AssetDer &o) {
   o.r_all.resize(static_cast<size_t>(T));
   for (int t = 0; t < T; ++t) {
     const size_t i = static_cast<size_t>(t) * A + static_cast<size_t>(sub);
-    o.r[static_cast<size_t>(t)] = r_of(res.rx[i]);
-    o.r_all[static_cast<size_t>(t)] = r_of(res.rx_all[i]);
+    o.r[static_cast<size_t>(t)] = factor::stat::rank_of_r16(res.rx[i], -1.f);
+    o.r_all[static_cast<size_t>(t)] = factor::stat::rank_of_r16(res.rx_all[i], -1.f);
   }
 }
 

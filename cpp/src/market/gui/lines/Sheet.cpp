@@ -176,7 +176,7 @@ StockMarks stock_marks(const LinesCtx &c, const LinesRow &r) {
   StockMarks m;
   if (!r.ref.is(quote::kStock))
     return m;
-  if (const quote::Holdings *hs = c.d.hold.get())
+  if (const quote::Holdings *hs = c.ui.live.val.hold.get())
     if (const auto it = std::ranges::find(hs->list, r.ref.key, &quote::Holding::id); it != hs->list.end())
       m.weight = hs->weight(*it);
   m.fin = c.account && c.account->fin && std::ranges::binary_search(*c.account->fin, r.ref.key);
@@ -186,7 +186,7 @@ StockMarks stock_marks(const LinesCtx &c, const LinesRow &r) {
 void draw_marks(const LinesCtx &c, const StockMarks &m, ImVec2 p0, float name_x) {
   ImDrawList *dl = ImGui::GetWindowDrawList();
   if (!std::isnan(m.weight)) {
-    const quote::Holdings &hs = *c.d.hold;
+    const quote::Holdings &hs = *c.ui.live.val.hold;
     const double top = hs.weight(hs.list.front()); // 市值降序
     assert(top > 0 && "持仓: 最重一只市值 > 0");
     const float x = p0.x - ImGui::GetStyle().CellPadding.x;
@@ -453,7 +453,7 @@ const kit::SheetCol kSparkCols[kOverlays] = {
     {"走势", "走势 = FLOW 图那条线的迷你图\n"
              "• 各日净流入红 / 净流出绿"},
 };
-// 段: 走势 (格列 0; 格只占位, 画 / 排序走 ui.spark[page], 见 table)
+// 段: 走势 (格列 0; 格只占位, 画 / 排序走对应口径的 ui.spark)
 void spark_cols(int, const LinesCtx &c, LinesSheet &p) { p.col(kSparkCols[c.ax.kind]); }
 void spark_cell(int, const LinesCtx &, const RowSrc &, size_t, LinesSheet &, kit::SheetCell *) {}
 // 段: 当日四列的前 n 列 (NAV / FLOW = 四列, VAL = 只数 / 总市值; 不排名次)
@@ -602,7 +602,8 @@ void flow_cols(int, const LinesCtx &c, LinesSheet &p) {
 // 有历史 → 无根的日即无成交 (合计照算); 只当日 → 各日都有根才算合计; 无行情键的行 (自选里的账户行) 全空
 void flow_cell(int, const LinesCtx &c, const RowSrc &x, size_t t, LinesSheet &p, kit::SheetCell *out) {
   const size_t nd = c.ax.days.size();
-  std::vector<Flow> fl(nd);
+  auto &fl = p.flow[t];
+  fl.assign(nd, {});
   bool whole = false;
   if (x.row->ref.ok()) {
     for (size_t k = 0; k < nd; ++k)
@@ -619,7 +620,6 @@ void flow_cell(int, const LinesCtx &c, const RowSrc &x, size_t t, LinesSheet &p,
   const double net = sum.amount > 0 ? sum.net / 1e8 : kNaN;
   out[nd] = kit::sheet_cell(net, kit::tint(net, 0.0), "%s", yi_text(net, true).c_str());
   out[nd + 1] = signed_cell(flow_pct(sum));
-  p.flow[t] = std::move(fl);
 }
 void flow_hover(const LinesSheet &p, size_t t, int k) {
   const std::vector<Flow> &fl = p.flow[t];
@@ -659,12 +659,17 @@ void fill_row(const LinesCtx &c, const RowSrc &x, size_t t, bool part, LinesShee
 }
 // 组 g 的列与格 (ui.sheet[page]; 两级同 ASSET 资产表, SheetStage): 键 (区间无关的来源 + 走势 / 资金流段的日轴 / 开收盘) 变 → 整表重填: 列 = 各段依次;
 // 表行 = 组内行 + 展开行在本组时其下的成分行 (成分组前 n_cons 行); 逐表行: 源 → 当日 + 各段依次填格;
-// 否则视图变 → 只重填读视图的段. 名次在两块 (组内行 [0, R) / 成分行 [R, n)) 各排
+// 否则行情变只填变动行, 区间变只填读视图的段。两次看表之间可跨多拍, 按行的末次变动判。
 const LinesSheet &sheet_of(const LinesCtx &c, int g) {
   TabLinesState &ui = c.ui;
   const LinesDerived &d = c.d;
   const quote::Frame &f = c.mk.now();
-  const LinesSheetKey k{g, ui.der.gen, ui.live.gen, c.infos.size(), c.ax.days, c.ax.ends, kit::SheetStyle::now()};
+  const auto &live = ui.live.val;
+  const int open = d.at(ui.pick.open);
+  const bool expanded = open >= 0 && std::ranges::find(d.group[g], open) != d.group[g].end();
+  const uint64_t changed = expanded ? std::max(live.group[g], live.group[kGroupKid]) : live.group[g];
+  const LinesSheetKey k{g, ui.der.gen, c.infos.size(), c.ax.days, c.ax.ends, kit::SheetStyle::now()};
+  auto &stage = ui.sheet[c.page];
   const quote::Census *bt = d.census();
   const auto whole = [&](LinesSheet &ps) {
     for_segs(c.page, [&](const SegDef &s, int) {
@@ -675,22 +680,30 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
     });
     ps.at = d.group[g];
     ps.R = ps.at.size();
-    if (std::ranges::any_of(d.group[g], [&](int i) { return d.row(i).id == ui.pick.open; }))
+    if (expanded)
       ps.at.insert(ps.at.end(), d.group[kGroupKid].begin(), d.group[kGroupKid].begin() + static_cast<std::ptrdiff_t>(d.n_cons));
     const size_t n = ps.at.size();
     ps.flow.assign(n, {});
     ps.cells.assign(n * ps.nc(), {});
     for (size_t t = 0; t < n; ++t) {
       const RowSrc x = src_of(c, ps.at[t]);
-      ps.today.push_back(today_of(bt, d.hold.get(), f.live.get(), x));
+      ps.today.push_back(today_of(bt, live.hold.get(), f.live.get(), x));
       fill_row(c, x, t, false, ps);
     }
   };
   const auto some = [&](LinesSheet &ps) {
-    for (size_t t = 0; t < ps.at.size(); ++t)
-      fill_row(c, src_of(c, ps.at[t]), t, true, ps);
+    for (size_t t = 0; t < ps.at.size(); ++t) {
+      const bool fresh = live.changed[static_cast<size_t>(ps.at[t])] > stage.part.live;
+      if (!fresh && ui.view.gen == stage.part.view)
+        continue;
+      const RowSrc x = src_of(c, ps.at[t]);
+      if (fresh)
+        ps.today[t] = today_of(bt, live.hold.get(), f.live.get(), x);
+      fill_row(c, x, t, !fresh, ps);
+    }
+    return changed == stage.part.live;
   };
-  return ui.sheet[c.page].update(k, ui.view.gen, whole, some, [](const LinesSheet &ps) { return std::array<size_t, 3>{0, ps.R, ps.at.size()}; });
+  return stage.update(k, {ui.view.gen, changed}, whole, some, [](const LinesSheet &ps) { return std::array<size_t, 3>{0, ps.R, ps.at.size()}; });
 }
 // 名列 [LinesPage] (表头 "名" + 说明, 由页表推出): 类别条含因子 / 策略组 = 行名, 否则篮子名; 多选 (画线) 的页另说字色
 const std::array<kit::SheetCol, kPages> kNameCols = [] {
@@ -729,7 +742,7 @@ void table(const LinesCtx &c) {
   const LinesDerived &d = c.d;
   const int page = c.page, g = ui.cat[page];
   const LinesSheet &ps = sheet_of(c, g);
-  SparkCol &sp = ui.spark[page];
+  SparkCol &sp = ui.spark[c.ax.kind];
   spark_begin(sp, c.mk, c.ax);
   const size_t nc = ps.nc(), R = ps.R; // 格列 / 组内行
   const bool weigh = c.pd.weigh();
@@ -739,15 +752,6 @@ void table(const LinesCtx &c) {
   const auto src_at = [&](size_t t) -> const Source & { return c.src[static_cast<size_t>(ps.at[t])]; }; // 表行 t 本帧的源
   const auto on = [&](size_t t) { return picked(ui, page, row_of(t)); };
   std::vector<size_t> order = listing(ui, ps, d, g, on);
-  std::vector<size_t> by(R); // 原序位 → 组内行
-  std::iota(by.begin(), by.end(), size_t{0});
-  if (g == features::pool::kGroupPool)
-    std::ranges::stable_sort(by, {}, [&](size_t r) { return state::pool_rank(row_of(r).pool); });
-  std::vector<int> pos(R); // 组内行 → 原序位 (= 拖动下标; 成分行 t ≥ R 不动, 下标取 t)
-  for (size_t k = 0; k < R; ++k)
-    pos[by[k]] = static_cast<int>(k);
-  std::ranges::sort(order, {}, [&](size_t r) { return pos[r]; });
-  const auto key = [&](size_t t) { return t < R ? pos[t] : static_cast<int>(t); };
   const auto pin_at = std::ranges::find_if(order, [&](size_t r) { return row_of(r).id == ui.pick.open; });
   const size_t pin = pin_at == order.end() ? SIZE_MAX : *pin_at; // 钉住的展开行
   if (pin != SIZE_MAX)
@@ -786,30 +790,37 @@ void table(const LinesCtx &c) {
     return ps.cols[static_cast<size_t>(x - c0)].head();
   });
   const kit::SheetSort so = kit::sheet_sort();
-  const auto spark = [&](size_t t) { return spark_last(sp, src_at(t)); };                                    // 走势列的排序键 (排序时全表的线都算)
-  sort_rows(order, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).hue, row_of(t).cn); }, spark); // 名列: 按色相 (相似的挨着), 同色相 / 未定色 (恒末) 按 cn 字典序
+  const auto spark = [&](size_t t) { return spark_last(sp, src_at(t)); }; // 走势列的排序键 (排序时全表的线都算)
+  TabLinesState::OrderKey ok{ui.sheet[page].gen, so.col == c0 ? sp.gen : 0, so, pin, std::move(order)};
+  if (g == features::pool::kGroupPool)
+    ok.pools = state::pool_order();
+  ui.order[page].update(ok, [&](TabLinesState::Order &o) {
+    o.by.resize(R), o.pos.resize(R);
+    std::iota(o.by.begin(), o.by.end(), size_t{0});
+    std::vector<size_t> rows = ok.listed;
+    if (!ok.pools.empty())
+      std::ranges::stable_sort(o.by, {}, [&](size_t r) { return state::pool_rank(row_of(r).pool); });
+    for (size_t k = 0; k < R; ++k)
+      o.pos[o.by[k]] = static_cast<int>(k);
+    if (!ok.pools.empty())
+      std::ranges::sort(rows, {}, [&](size_t r) { return o.pos[r]; });
+    sort_rows(rows, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).hue, row_of(t).cn); }, spark);
+    o.lines.resize(pin == SIZE_MAX ? 0 : ps.at.size() - R);
+    std::iota(o.lines.begin(), o.lines.end(), R);
+    sort_rows(o.lines, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).cn); }, spark);
+    o.lines.insert(o.lines.end(), rows.begin(), rows.end());
+  });
+  const auto &[by, lines, pos] = ui.order[page].val;
+  const auto key = [&](size_t t) { return t < R ? pos[t] : static_cast<int>(t); };
   // 拖动调序: 原序 (无表头排序) 下的子池 / 外盘 / 自选行; 全A 两行 / 自选里的账户行 / 钉住的展开行 / 成分行不动
   const bool drag = (g == features::pool::kGroupPool || g == kGroupWatch) && so.col < 0;
   const auto movable = [&](size_t t) {
     return drag && t < R && t != pin && (g != features::pool::kGroupPool || row_of(t).pool >= features::store::kPinnedPools) && (g != kGroupWatch || watchable(row_of(t)));
   };
   kit::Reorder rd((id + "##order").c_str());
-  std::vector<size_t> lines; // 钉行之下的画序: 钉行的成分行 t ≥ R (排好的留在 ui.kids), 再其余组内行 t < R
-  if (pin != SIZE_MAX) {
-    TabLinesState::KidOrder &ko = ui.kids[page];
-    const uint64_t live = so.col == c0 ? ui.live.gen : 0;
-    if (ko.sheet != ui.sheet[page].gen || ko.so != so || ko.live != live) {
-      ko.sheet = ui.sheet[page].gen, ko.so = so, ko.live = live;
-      ko.t.resize(ps.at.size() - R);
-      std::iota(ko.t.begin(), ko.t.end(), R);
-      sort_rows(ko.t, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).cn); }, spark); // 名列: 按简称
-    }
-    lines = ko.t;
-  }
-  lines.insert(lines.end(), order.begin(), order.end());
   // 图上悬停的行: 滚到其行居中 (钉住的展开行不滚)
   const std::optional<std::string> &plot_hot = ui.hover.plot;
-  const auto lit = std::ranges::find_if(lines, [&](size_t t) { return row_of(t).id == plot_hot; });
+  const auto lit = plot_hot ? std::ranges::find_if(lines, [&](size_t t) { return row_of(t).id == plot_hot; }) : lines.end();
   const int jump = ui.hover.follow(lit != lines.end() ? static_cast<int>(lit - lines.begin()) : -1);
   std::optional<std::string> hot;
   constexpr ImGuiTreeNodeFlags kNode = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_AllowOverlap; // 让后交的走势格判得到悬停

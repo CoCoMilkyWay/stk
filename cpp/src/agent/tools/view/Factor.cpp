@@ -18,12 +18,13 @@ using text::bp2;
 
 // 没成 = 坏因写进 why
 alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
-  const alpha::factors::FactorRef f0{factor.e.canon, factor.frame, st::Ret::Excess};
   const rule::Holds &hd = env.fsc.ft->y.holds;
   const int hi = hd.at(env.ctx->hold);
   if (hi < 0)
     return alpha::factors::Rc::Ok;
-  alpha::factors::ForestPass<alpha::factors::RunProbes> fp(env.fsc, hd, alpha::factors::Roots(*env.fsc.ft, std::span(&f0, 1)));
+  alpha::factors::Roots roots;
+  roots.add(factor.e, {factor.frame, fx::dir_of(factor.e), st::Ret::Excess});
+  alpha::factors::ForestPass<alpha::factors::RunProbes> fp(env.fsc, hd, std::move(roots));
   const alpha::factors::RunProbes &q = fp.probes(0);
   alpha::factors::Job job;
   alpha::factors::Rc rc = alpha::factors::open_job(F, env.fsc, fp.need(), job);
@@ -81,7 +82,6 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   FactorSpec factor;
   if (!resolve_factor(c.str("factor"), env, factor, err))
     return fail(err, factor.why);
-  factor.cells = true, factor.only_end = kAllGroups;
   alpha::factors::Lease F(bay.flow);
   if (!F)
     return {};

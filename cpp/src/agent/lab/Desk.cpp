@@ -114,11 +114,7 @@ struct SpanCache {
       }
   }
   const Period &for_expr(const alpha::factors::FeatureTable &ft, const fx::Expr &e) const {
-    if (has_lob)
-      for (const fx::Node &n : e.nodes)
-        if (n.op < 0 && !n.target && ft.x.find(n.feature)->tier == features::TierId::Lob)
-          return with_lob;
-    return bar_only;
+    return has_lob && ft.x.use(e).lob ? with_lob : bar_only;
   }
 };
 
@@ -141,8 +137,9 @@ Result res_of(const alpha::factors::FeatureTable &ft, const SpanCache &spans, co
   r.hay = base::str::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
   bool opened = true;
   Period now;
+  fx::Expr te;
   if (!f.tmpl.empty()) {
-    const fx::Expr te = ft.reparse(f.tmpl);
+    te = ft.reparse(f.tmpl);
     r.twin = twin_of_expr(te);
     now = spans.for_expr(ft, te);
     opened = open.all_open(ft, te);
@@ -162,12 +159,13 @@ Result res_of(const alpha::factors::FeatureTable &ft, const SpanCache &spans, co
     }
     if (w.expr.empty())
       continue;
-    const alpha::factors::EvalStat *st = w.stat ? &*w.stat : nullptr;
+    const alpha::factors::EvalStat *st = w.evaluation(false);
     run = run && st;
     fresh = fresh && st && now.same(st->scope.pool, st->scope.start_date, st->scope.end_date, st->scope.days);
     const alpha::factors::HoldEval *h = st ? st->find_hold(hold) : nullptr;
     const bool ok = h && h->roll.ok();
     Weight x{ok ? Perf::of(st::score_of(h->roll), *h, h->ls_pnl(cost.amount, fee)) : Perf{}, w.expr, ok};
+    x.bind(te, ft.reparse(w.expr), w.mark.hold);
     if (ok) {
       assert(h->n_all > 0);
       x.inpool = static_cast<double>(h->cap) * st::kGroups;
@@ -348,17 +346,6 @@ struct Desk::Impl {
     env_cache.reset();
   }
 
-  // 落文件前的全部查验 (空 = 可落); e = 解析好的式
-  // 式子本身: 解析 / 模板规矩 (tmpl: 参数全交 Search + 长度; 具体根式不查) / 根 / 本层叶 / 开放的叶与算子
-  std::string expr_err(const std::string &src, fx::Expr &e, bool tmpl) const {
-    const std::shared_ptr<const alpha::factors::FeatureTable> t = ft();
-    st::Frame frame = st::Frame::Cs;
-    std::string err;
-    if (!fx::parse(src, t->lookup(), t->seg, e, err) || (tmpl && !fx::tmpl_ok(e, err)) || !fx::root_frame(e, t->seg, frame, err) || !t->check_grid(e, err))
-      return err;
-    return open.closed_err(*t, e);
-  }
-
   // 名字与式子各查两处: 已试候选 ⇄ 正式库
   std::string vet(const Cand &c, fx::Expr &e) const {
     if (!alpha::factors::valid_factor_name(c.name))
@@ -375,7 +362,10 @@ struct Desk::Impl {
         if (r.name == c.name)
           return "名字 `" + c.name + "` 与" + s.who + "重名" + (r.visible ? "" : " (不在本作用域的可见范围, 列表里不列)") + ", 换个名字";
 
-    if (std::string err = expr_err(c.expr, e, true); !err.empty())
+    const auto t = ft();
+    st::Frame frame;
+    std::string err;
+    if (!t->parse_template(c.expr, e, frame, err) || !(err = open.closed_err(*t, e)).empty())
       return err;
 
     const std::string tw = twin_of_expr(e);
@@ -562,9 +552,12 @@ std::string Desk::vet(const Cand &c) const {
 std::string Desk::vet_root(const std::string &x) const {
   assert(impl_->g);
   fx::Expr e;
-  if (std::string err = impl_->expr_err(x, e, false); !err.empty())
+  const auto t = impl_->ft();
+  st::Frame frame;
+  std::string err;
+  if (!t->parse_value(x, e, err) || !t->check_root(e, frame, err))
     return err;
-  return e.is_template() ? "含自由参数" : std::string();
+  return impl_->open.closed_err(*t, e);
 }
 
 Result unstaged(const Cand &c, std::string why) {
@@ -581,7 +574,7 @@ Staged Desk::stage(Cand c) {
   if (std::string why = impl_->vet(c, e); !why.empty())
     return bad(std::move(why));
   std::string err;
-  const std::string file = alpha::factors::add_factor_file(impl_->dir, *impl_->ft(), c.name, c.name_cn, e.canon, c.note, err);
+  const std::string file = alpha::factors::add_factor_file(impl_->dir, c.name, c.name_cn, e, c.note, err);
   if (file.empty())
     return bad(std::move(err));
   impl_->fails.erase(file);
@@ -629,6 +622,7 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
   disk::write(formal.file, formal.of(r->file), *text); // 基进全局, 权重进本作用域的池
   if (const disk::Key k = impl_->dir.of(r->file); disk::exists(impl_->dir.weight, k))
     disk::write(formal.weight, formal.of(r->file), disk::read(impl_->dir.weight, k));
+  ++alpha::factors::files_gen;
   impl_->rescan_library();
   return {.is = Adopt::Kept, .r = r};
 }

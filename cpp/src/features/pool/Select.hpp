@@ -60,8 +60,6 @@ size_t src_of(Rebal rb, std::span<const base::Ymd> rows, base::Ymd d);
 // 相邻交易日 prev → d 换源 (d 起回到新源的目标权; 行情补段无原料带行时用)
 bool rebal_at(Rebal rb, base::Ymd prev, base::Ymd d);
 
-// all.bar 库的已落盘日 (清单日期轴可能还在算)
-std::vector<base::Ymd> landed(const store::Lib &lib);
 // 续算判据: 已做的日 done 是此刻日轴 now 的非空前缀
 bool extends(std::span<const base::Ymd> done, std::span<const base::Ymd> now);
 // all.bar 库 + 已落盘日 (Style 页 / 行情篮子 / CTA 同一段开场): lack 非空 = 用不了 (未建 / 落盘不足 2 日), 以用处 what 开头
@@ -141,7 +139,7 @@ struct Strip {
   float omega(size_t r, size_t q, size_t a, Weight w, Drift d) const;
 };
 // all.bar 库 lib 的原料带: 每进程代一份, 已落盘日多出的行增量补 (轴变 / 旧行不再是前缀 → 重建; 进度 Loading = 行数); 取消 / 库判废 → nullptr
-std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog);
+std::shared_ptr<const Strip> strip(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog);
 // 只读末尾 n 行 (风控日结), 不占全期原料带的缓存
 std::shared_ptr<const Strip> strip_tail(const AllBar &bar, size_t n, const std::atomic<bool> &cancel, base::Progress &prog);
 // 风格 st 的次序 rk 补到 t 的末行 (rk 已排的行 = t 的同谱系前缀行; 只用原料带的风格不读库; 进度 Loading = 行数); 取消 / 库判废 → false (rk 不变)
@@ -186,9 +184,9 @@ struct Picks {
   void pools(base::Ymd d, std::span<PoolMask> in) const;
 };
 // all.bar 库 lib 的选股表: 每进程代一份, 随原料带增量补行 (原料带重建 → 重建; 进度 Loading = 原料带行数 / 新行数); 取消 / 库判废 → nullptr
-std::shared_ptr<const Picks> picks(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog);
+std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog);
 // 子池 p (≥ 1) 在交易日 d 的成员 (= picks(lib)->of(p, d)): 只读源行那一日 (原料带行 / 键 / 选股都是逐行的, 同一份核), 不建全史; 无源 = 空; 库判废 → assert
 //   tmp = 实盘的临时日 (行接在已落盘日之后, 源行落在其上即读内存行)
-std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Tmp &tmp = {});
+std::vector<Aid> picks_at(const store::Lib &lib, std::span<const base::Ymd> rows, PoolId p, base::Ymd d, const Tmp &tmp);
 
 } // namespace features::pool

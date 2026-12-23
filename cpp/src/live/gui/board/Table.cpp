@@ -7,6 +7,8 @@
 #include "lib/kit/table/Sheet.hpp"
 #include "lib/kit/widget/Widget.hpp"
 
+#include <numeric>
+
 namespace live::gui::detail {
 
 // ---- 持仓表 ----
@@ -37,10 +39,7 @@ void info_line(app::LiveHub &hub, const std::set<std::string> &held) {
 }
 
 // 状态列: 今日成交 ●、挂单 ○, 按方向着色
-struct Flows {
-  std::map<std::string, std::vector<const live::Fill *>> fills;
-  std::map<std::string, std::vector<const live::Pending *>> pendings;
-};
+using Flows = TabBoardState::Flows;
 Flows flows_of(const live::Snapshot &s) {
   Flows f;
   for (const live::Fill &x : s.fills.rows)
@@ -265,13 +264,14 @@ kit::SheetKey sort_key(const live::board::Row &r, int c, const View &v, const ap
 }
 
 // 表头点选排序 (三态, 不排 = 帧序; sheet_order): 今日清仓恒在后 (组), 空值恒末
-std::vector<const live::board::Row *> sorted(const live::board::Frame &f, const View &v, const app::LiveHub &hub, const live::Snapshot &s) {
-  std::vector<const live::board::Row *> rows;
-  for (const live::board::Row &r : f.rows)
-    rows.push_back(&r);
+const std::vector<size_t> &sorted(TabBoardState &st, const live::board::Frame &f, const View &v, const app::LiveHub &hub, const live::Snapshot &s) {
   const kit::SheetSort so = kit::sheet_sort();
-  sheet_order(rows, so, [&](const live::board::Row *r) { return sort_key(*r, so.col, v, hub, s); }, [](const live::board::Row *r) { return r->closed; });
-  return rows;
+  st.order.update({hub.board_gen(), so.col == kColTgt ? hub.plan_gen() : 0, so}, [&](auto &rows) {
+    rows.resize(f.rows.size());
+    std::iota(rows.begin(), rows.end(), size_t{0});
+    sheet_order(rows, so, [&](size_t i) { return sort_key(f.rows[i], so.col, v, hub, s); }, [&](size_t i) { return f.rows[i].closed; });
+  });
+  return st.order.val;
 }
 
 void head_tip(int c, const live::board::Frame &f) {
@@ -445,7 +445,7 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     dot(factor_col(k));
     ImGui::SameLine(0, 0);
     const std::optional<float> p = hub.pct(v.fs[k], code);
-    const live::app::Fund::Band b = p ? v.fs[k].factor->band(static_cast<uint16_t>(std::lround(*p * factor::stat::kRankMax))) : live::app::Fund::kOut;
+    const live::app::Fund::Band b = p ? v.fs[k].factor->band(factor::stat::r16_quant(*p)) : live::app::Fund::kOut;
     text_col(b == live::app::Fund::kIn ? kAcc : b == live::app::Fund::kOut ? gray()
                                                                            : text(),
              p ? strf("%.0f", std::max(1.0f, (1 - *p) * 100)) : std::string("—"));
@@ -500,7 +500,8 @@ void bars_cell(const app::LiveHub &hub, const std::optional<double> &margin, con
 
 void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::RiskHub &risk, TabBoardState &st, const View &v, const live::board::Frame &f, bool can) {
   const live::Snapshot &s = *hub.board().snap;
-  const Flows flows = flows_of(s);
+  st.flows.update(hub.board().snap, [&](Flows &x) { x = flows_of(s); });
+  const Flows &flows = st.flows.val;
   const auto &plan = hub.plan().plan;
   const app::Focus &fo = hub.in().focus;
   const bool priv = hub.priv();
@@ -677,8 +678,8 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     if (right(kit::tint(*pct, 0), strf("%+.2f", *pct)) && amount_v)
       kit::tip("%s %s", what, live::app::wan(*amount_v, true).c_str());
   };
-  for (const live::board::Row *p : sorted(f, v, hub, s)) {
-    const live::board::Row &r = *p;
+  for (const size_t i : sorted(st, f, v, hub, s)) {
+    const live::board::Row &r = f.rows[i];
     if (sub && st.only && !in_focus(r.code))
       continue;
     ImGui::TableNextRow();
@@ -741,15 +742,13 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
   }
   // 表末: 账户目标里未持有的 (要买的), 再接名单里未持有的 (按名单序); 有行情的 (可买的) 照持仓出买入按钮与当日涨跌
   std::set<std::string> shown;
-  for (const live::board::Row &r : f.rows)
-    shown.insert(r.code);
   std::vector<std::string> tail;
   if (plan)
     for (const live::rebal::Target &t : plan->targets)
-      if (!shown.contains(t.code) && shown.insert(t.code).second)
+      if (!st.held.val.contains(t.code) && shown.insert(t.code).second)
         tail.push_back(t.code);
   for (const std::string &c : list.codes)
-    if (shown.insert(c).second)
+    if (!st.held.val.contains(c) && shown.insert(c).second)
       tail.push_back(c);
   const std::shared_ptr<const live::Quotes> &quotes = hub.board().quotes;
   assert(quotes && "帧出了即有行情");

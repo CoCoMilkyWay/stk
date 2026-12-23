@@ -164,6 +164,7 @@ StreamCfg FactorScan::cfg() {
   return {.factor = &factor,
           .features = &s.features,
           .bars = kViewBars,
+          .cells = true,
           .front = std::max({seg > 1 ? 7 : 22, (lag + seg - 1) / seg + 1, (hb.front() + seg - 1) / seg + 1}),
           .back = std::max(hold_rows, hb.back()) / seg + 2,
           .work = sizeof(double) + 3.0 * sizeof(float)};
@@ -181,9 +182,8 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
     by_month[cv.dates[static_cast<size_t>(u / seg)] / 100].add(cv.rows[static_cast<size_t>(r)], st::Ret::Excess);
   }
   const Price price(cv.blk, cv.bm, kViewBars, env.ctx->open);
-  const std::vector<float> e = block_excess_steps(F.S.ex, cv.blk, price, cv.blk.u0);
-  std::vector<double> cum(e.size());
-  std::vector<float> damt(e.size()), dhi(e.size()), dlo(e.size());
+  auto cum = block_excess_steps(F.S.ex, cv.blk, price);
+  std::vector<float> damt(cum.size()), dhi(cum.size()), dlo(cum.size());
   F.S.ex.rows(A, [&](int a0, int a1, int) {
     const size_t W = static_cast<size_t>(a1 - a0);
     std::vector<double> acc(W, 0.0), amount_s(W, 0.0);
@@ -192,7 +192,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
       const size_t row = static_cast<size_t>(t) * static_cast<size_t>(A);
       for (int a = a0; a < a1; ++a) {
         const size_t j = static_cast<size_t>(a - a0), k = row + static_cast<size_t>(a);
-        cum[k] = acc[j] += e[k];
+        cum[k] = acc[j] += cum[k];
         if (t % seg == 0)
           amount_s[j] = 0.0, h[j] = -INFINITY, l[j] = INFINITY;
         if (const double av = price(Amount, t, a); std::isfinite(av))
@@ -225,6 +225,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
       const int td = t - t % seg;
       const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
       fxv.clear(), ey.clear(), hy.clear(), buy.clear(), hg.clear();
+      std::span<const HeldCell> held = cv.cells[static_cast<size_t>(r)];
       for (std::vector<double> &v : bv)
         v.clear();
       for (int a = 0; a < A; ++a) {
@@ -246,7 +247,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
         if (!std::all_of(one.begin(), one.end(), [](double x) { return std::isfinite(x); }))
           continue;
         fxv.push_back(rank_of_r16(cv.rx[k])), ey.push_back(static_cast<double>(h2f(lb.lv[k])) - market);
-        const HeldCell *hc = held_cell(cv.cells[static_cast<size_t>(r)], a);
+        const HeldCell *hc = seek(held, a);
         hy.push_back(hc ? static_cast<double>(hc->ret) : 0.0), buy.push_back(hc ? 1 : 0), hg.push_back(hc ? hc->g : -1);
         for (size_t j = 0; j < M; ++j)
           bv[j].push_back(one[j]);
@@ -299,21 +300,24 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
   // 两端持仓的格 + 段首事件 (开仓前后)
   for (int r = 0; r < n_stat; ++r) {
     const float mk = cv.rows[static_cast<size_t>(r)].market;
+    const int t = cv.t_lo + r, u = cv.u0 + r;
+    std::span<const HeldCell> prev;
+    if (r && u % seg)
+      prev = cv.cells[static_cast<size_t>(r - 1)];
     for (const HeldCell &hc : cv.cells[static_cast<size_t>(r)]) {
       const int end = hc.g == kG20 ? 0 : hc.g == kG1 ? 1
                                                      : -1;
       if (end < 0)
         continue;
-      cells[static_cast<size_t>(end)].push_back({hc.a, cv.u0 + r, hc.ret - mk, mark_of(price, hc.t, hc.a).m});
-      const bool start = r == 0 || !std::ranges::any_of(cv.cells[static_cast<size_t>(r - 1)], [&](const HeldCell &x) { return x.a == hc.a && x.g == hc.g; }) || (cv.u0 + r) % seg == 0;
-      if (!start)
+      cells[static_cast<size_t>(end)].push_back({hc.a, u, hc.ret - mk, mark_of(price, t, hc.a).m});
+      if (const HeldCell *last = seek(prev, hc.a); last && last->g == hc.g)
         continue;
-      EvRec rec{.d0 = (cv.u0 + r) / seg};
+      EvRec rec{.d0 = u / seg};
       rec.v.fill(NAN);
       for (size_t j = 0; j < pts.size(); ++j) {
-        const int to = hc.t + pts[j].second, uto = cv.u0 + r + pts[j].second;
+        const int to = t + pts[j].second, uto = u + pts[j].second;
         if (to >= 0 && to < T && uto >= 0 && uto < total_T)
-          rec.v[j] = static_cast<float>(pts[j].second < 0 ? cum_step(e, A, hc.a, to, hc.t) : cum_step(e, A, hc.a, hc.t, to));
+          rec.v[j] = static_cast<float>(ret(hc.a, std::max(t, to), std::min(t, to)));
       }
       evs[static_cast<size_t>(end)].push_back(rec);
     }
@@ -366,7 +370,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
                  .end = g.end,
                  .u = u_s,
                  .head = "`" + data::fund::asset_axis().code(cv.job.dm.rs.axis.global(col)) + "` 开 " + when_of(cv, env, u_s) + " → 平 " + when_of(cv, env, u_s + n) + " · " + std::to_string(n) + " 行 · 收益 " +
-                         text::chg1(r) + " · 超额 " + bp(cum_step(e, A, g.a, g.s, g.e + 1)) + "bp",
+                         text::chg1(r) + " · 超额 " + bp(ret(g.a, g.e + 1, g.s)) + "bp",
                  .lines = L.done()};
   };
   std::vector<Seg> segs;

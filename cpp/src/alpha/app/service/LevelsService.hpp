@@ -14,7 +14,7 @@ namespace alpha::app {
 struct LevelsRequest {
   const features::Feature *feature = nullptr;
   std::string pool;
-  uint64_t files = 0; // AlphaHub::files_gen (因子文件代)
+  uint64_t files = 0; // 正式库文件代
   uint64_t gen = 0;   // base::Sent
   bool operator==(const LevelsRequest &) const = default;
 };

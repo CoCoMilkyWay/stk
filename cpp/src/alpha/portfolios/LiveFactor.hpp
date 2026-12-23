@@ -1,7 +1,7 @@
 // LiveFactor — 实盘因子 (Live → Board 各因子缓冲本的来源): 一池所选组合在今日盘中的打分与各权重的调仓名单; 回测因子引擎的同一份件, 只差源与调度
-//   一池一份 LivePool, 池的 Bar 库由日内特征库 intraday::Bar (features/intraday/Bar.hpp) 逐分钟推进; 所选组合在该池的条目全部登记进来:
-//     条目 = resolve_portfolio (Market 组合同一份: 文件 / 权重已不在 / 持有期不在该层 → 不计); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
-//     森林 = 按层一张, 各组合的根经 Roots (规范串 × 口径) 去重 (同回测同域共享森林) → plant_forest; CPU walk 到根即评 (同 BackendBase::eval)
+//   一池一份 LivePool, 池的 Bar 库由日内特征库 intraday::Bar (features/intraday/Bar.hpp) 逐分钟推进:
+//     条目 = Resolver (Market 组合同一份); 实盘另不计: 叶在 Lob 库 (无逐笔) / N 元回归 (目标叶 = 标签)
+//     森林 = 池内 LiveRoot 去重 → plant_forest 按层一张; CPU walk 到根即评 (同 BackendBase::eval)
 //     平面 = 尾窗 W 日 (库日期轴 + 临时整日的末 W 日) + 今日已收行 拼成 [W · seg + 已收][A] (算子因果: 只走到末收行, 今日未收的行不占算力);
 //       W = ⌈回看 / seg⌉ (Roots::look, 同回测前带) 且 ≥ 1 (今日尚无收行时取前一交易日末行)
 //     装载 = Load 的日核 leaf_day / gate_day × 视图函数 PlanAt::of: 尾窗日 = 盘上 disk_day (同回测块 read_days) ⇄ 临时整日 = 内存 intraday::Bar (建时一次) /
@@ -44,10 +44,22 @@ struct LiveRanks {
   std::vector<uint8_t> eo;                // [A] 此刻可成交码 (kEoBuy | kEoSell, 已按 eo_no_limit 改码)
 };
 
-// 一个权重 (组合条目) 的实盘口径
+// 池内根秩只依赖层与定向表达式。持有期、调仓时刻、收益口径、缓冲本不参与定秩。
+struct LiveRoot {
+  FactorLevelId lv;
+  std::string expr;
+  factor::stat::Frame frame;
+  auto operator<=>(const LiveRoot &) const = default;
+};
 struct LiveLeg {
-  portfolios::PortfolioItem it; // missing 空 = 参与打分 (解析的原因之外另补实盘不计的: Lob 叶 / N 元回归)
-  int root = -1;                // 池里的根号 (不计 = −1)
+  std::string key, why;
+  int root = -1;
+  bool operator==(const LiveLeg &) const = default;
+};
+struct LivePortfolio {
+  std::string name, pool, why;
+  std::vector<LiveLeg> legs;
+  bool operator==(const LivePortfolio &) const = default;
 };
 
 // 一个组合此刻的打分 (不可变发布)
@@ -67,29 +79,25 @@ struct LiveScore {
 // 组合 es 整组合不可实时的原因 (空 / 跨池 / 池不在池表); 可 → 空
 std::string live_why(const std::vector<portfolios::PortfolioEntry> &es);
 
-// 一池的实盘因子 (实盘服务的 worker 独占): 建时登记条目、读好各层尾窗, 之后每拍 eval (池根秩) → 各组合 score (打分)
+// 一池的实盘因子 (实盘服务的 worker 独占): 建时登记根、读好各层尾窗, 之后每拍 eval (池根秩) → 各组合 score (打分)
 class LivePool {
 public:
-  // items = 本池所选组合的条目之并 (升序去重; 同条目同根); bar = 该池的日内特征库 (活过本对象)
-  LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<portfolios::PortfolioItem> items);
+  LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<LiveRoot> roots);
   ~LivePool();
   LivePool(const LivePool &) = delete;
   LivePool &operator=(const LivePool &) = delete;
 
-  const std::vector<portfolios::PortfolioItem> &items() const { return items_; } // 登记的条目 (变了即重建)
+  const std::vector<LiveRoot> &roots() const { return roots_; }
   // 按 bar 此刻 (holes = 池内有缺口的只) 重评; 都没变 = 上一份
   std::shared_ptr<const LiveRanks> eval(base::exec::ForkJoin &ex, size_t holes);
-  // 一组合 (条目 ⊆ items) 在池根秩 at 上的打分; 无可实时的腿 → why
-  std::shared_ptr<const LiveScore> score(std::string name, const std::vector<portfolios::PortfolioItem> &items, std::shared_ptr<const LiveRanks> at) const;
+  std::shared_ptr<const LiveScore> score(const LivePortfolio &port, std::shared_ptr<const LiveRanks> at) const;
 
   struct Layer; // 一层一张森林 (实现件, 定义在 .cpp)
 
 private:
   const features::intraday::Bar &bar_;
   std::vector<std::unique_ptr<Layer>> layers_;
-  std::vector<portfolios::PortfolioItem> items_; // 登记的条目 (升序去重)
-  std::vector<LiveLeg> legs_;                    // [items_] 实盘口径 (根号 / 不计的原因; 登记时一次定)
-  size_t roots_ = 0;
+  std::vector<LiveRoot> roots_; // 按层有序，根号即下标
   std::shared_ptr<const LiveRanks> last_;
 };
 

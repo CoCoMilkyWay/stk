@@ -2,7 +2,7 @@
 #include "features/fund/Panel.hpp"
 #include "features/pool/Select.hpp" // 子池成员: all 库选股表
 #include "features/store/Lib.hpp"
-#include "features/store/Plane.hpp" // 上游读: Source / load_source / source_row (与读端同一份)
+#include "features/store/Plane.hpp" // 上游读: Source / load_src / src_row (与读端同一份)
 
 #include <algorithm>
 #include <cassert>
@@ -29,11 +29,7 @@ std::vector<uint8_t> live_members(const fund::Panel &fund, std::span<const base:
 // NaN (范围外) → 0 (本 TU precise-math)
 std::vector<uint8_t> parent_bits(const store::Lib &up, size_t col, std::span<const base::Ymd> dates) {
   assert(up.ready() && "上游库未建: 先算上游库");
-  store::Source s{.lib = up.id, .level = L_1day, .settle = level_info(up.tier(), L_1day).fields[col].settle};
-  s.cs.io = {col};
-  s.cs.vts = {data::orders::kValidAll};
-  s.slot = {0};
-  store::project_rows(s, L_1day, level_valid_rows(L_1day));
+  const store::Source s = store::daily_source(up.id, {col});
   assert(s.cur != s.carry && "L_1day 单行: as-of 落当日或前一交易日其一");
 
   store::Reader reader(up);
@@ -90,7 +86,12 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd
     // 实盘 / 单日只读源行那一日 (picks_at); 多日走进程级选股表 (随原料带增量补); 两路同一份核, 成员逐位相同
     const std::atomic<bool> never{false};
     base::Progress quiet; // 选股表随原料带增量补 (多为沿用进程级那份): 不取消, 不报进度
-    const std::shared_ptr<const Picks> pk = !tmp && dates.size() > 1 ? picks(up, never, quiet) : nullptr;
+    auto rows = store::landed_dates(up);
+    if (tmp) {
+      assert((tmp->dates.empty() || rows.empty() || rows.back() < tmp->dates.front()) && "临时日须接在已落盘日之后");
+      rows.insert(rows.end(), tmp->dates.begin(), tmp->dates.end());
+    }
+    const std::shared_ptr<const Picks> pk = !tmp && dates.size() > 1 ? picks(up, rows, never, quiet) : nullptr;
     assert((tmp || dates.size() == 1 || pk) && "上游库判废 (头不符): 重算上游库");
     full.assign(dates.size() * n, 0);
     std::vector<Aid> one;
@@ -99,7 +100,7 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd
       assert(parent->prev && k > 0 && "库日不晚于上游库首日 (无 D−1)");
       assert(((tmp && base::lower(tmp->dates, dates[i]) > 0) || store::Reader::has_date(up.id, up.dates[k - 1])) && "上游库缺 D−1: 先把上游库算完");
       if (!pk)
-        one = picks_at(up, lib_pool(lib), dates[i], tmp ? *tmp : Tmp{});
+        one = picks_at(up, rows, lib_pool(lib), dates[i], tmp ? *tmp : Tmp{});
       for (const Aid a : pk ? pk->of(lib_pool(lib), dates[i]) : std::span<const Aid>(one))
         full[i * n + up.axis.global(a)] = 1;
     }

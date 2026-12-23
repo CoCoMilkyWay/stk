@@ -22,7 +22,7 @@ std::string entry_name(const portfolios::PortfolioEntry &e, const std::string &n
 std::string entry_label(const portfolios::PortfolioEntry &e, const std::string &name_cn) { return entry_name(e, name_cn) + " (" + hold_name(e.hold) + ")"; }
 
 const portfolios::PortfolioItem *item_of(const PortfolioState &ui, size_t i) {
-  return ui.items.size() == ui.entries.size() && ui.items[i].e.key() == ui.entries[i].key() ? &ui.items[i] : nullptr;
+  return ui.items.size() == ui.entries.size() && ui.items[i].e == ui.entries[i] ? &ui.items[i] : nullptr;
 }
 
 int find_portfolio(const PortfolioState &ui, const std::string &name) {
@@ -31,7 +31,9 @@ int find_portfolio(const PortfolioState &ui, const std::string &name) {
 }
 
 void load_cur(PortfolioState &ui) {
-  ui.entries = ui.name.empty() ? std::vector<portfolios::PortfolioEntry>{} : portfolios::load_portfolio(ui.name);
+  const int k = find_portfolio(ui, ui.name);
+  assert(k >= 0 || ui.name.empty());
+  ui.entries = k < 0 ? std::vector<portfolios::PortfolioEntry>{} : ui.list[static_cast<size_t>(k)].entries;
   ui.items.clear();
   ++ui.items_gen;
   ui.sel = -1;
@@ -41,8 +43,9 @@ void load_cur(PortfolioState &ui) {
 void relist_portfolios(PortfolioState &ui, const std::string &want) {
   ui.list.clear();
   for (const std::string &n : portfolios::list_portfolios()) {
-    const std::vector<portfolios::PortfolioEntry> es = portfolios::load_portfolio(n);
-    ui.list.push_back({.name = n, .pools = entry_pools(es), .n = es.size()});
+    auto &b = ui.list.emplace_back(PortfolioBrief{.name = n, .entries = portfolios::load_portfolio(n)});
+    b.pools = entry_pools(b.entries);
+    b.n = b.entries.size();
   }
   ++ui.list_gen;
   ui.name = find_portfolio(ui, want) >= 0 ? want : ui.list.empty() ? std::string{}
@@ -56,6 +59,7 @@ void save_cur(PortfolioState &ui) {
   const int i = find_portfolio(ui, ui.name);
   assert(i >= 0);
   PortfolioBrief &b = ui.list[static_cast<size_t>(i)];
+  b.entries = ui.entries;
   b.pools = entry_pools(ui.entries);
   b.n = ui.entries.size();
   ++ui.list_gen;

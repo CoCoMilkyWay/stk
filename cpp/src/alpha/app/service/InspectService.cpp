@@ -127,17 +127,15 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
     return rc;
   }
   InspectProbes &q = p.probes(0);
-  if (tm)
-    q.at<factors::IcPdfP>().tod = std::move(stat_tod); // 日内 rIC 取每行一批那一趟的 (全部开仓行)
+  const factors::Tod &tod = tm ? stat_tod : p.tod(0);
   const factors::Domain &dm = j.dm;
   res.dates = dm.stat_dates();
   res.read_scope = dm.rs;
-  p.fill(0, j, res);
+  p.fill(0, j, res, &tod);
   res.rx = std::move(q.at<RxP>().out);
   res.rx_all = std::move(q.at<RxAllP>().out);
   res.nav = std::move(q.at<factors::NavP>().out);
   std::copy_n(q.at<factors::IcPdfP>().pdf, res.n_hold(), res.ic_agg);
-  const factors::Tod &tod = q.at<factors::IcPdfP>().tod;
   res.tod_ic.resize(static_cast<size_t>(res.n_hold()) * static_cast<size_t>(tod.S));
   for (int hi = 0; hi < res.n_hold(); ++hi)
     for (int s = 0; s < tod.S; ++s)

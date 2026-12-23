@@ -185,7 +185,7 @@ struct Transform : base::Published {
   void clear();
 
 private:
-  struct Runtime; // worker 私有 (读取范围 / 批平面 / TS 链状态 / 线程 shard), 定义在 Transform.cpp
+  struct Runtime; // worker 私有 (资产扫描 / TS 链状态 / staging / shard), 定义在 Transform.cpp
   std::unique_ptr<Runtime> rt_;
 };
 

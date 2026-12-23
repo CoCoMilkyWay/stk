@@ -41,6 +41,8 @@ static_assert([] {
 
 namespace alpha::factors {
 
+using features::store::RowView;
+
 // ============================================================================
 // 评估域 Domain 与分块计划 Plan
 // ============================================================================
@@ -55,24 +57,11 @@ constexpr size_t warm_days(int seg) { return static_cast<size_t>((factor::kMaxD 
 constexpr double kHostFrac = 0.8;
 constexpr double kVramFrac = 0.85;
 
-void open_libs(const FactorScope &sc, features::store::LibReaders &lr) {
-  features::PerLib<features::store::Lib> ready;
-  for (const features::LibId l : features::lib_ids())
-    if (sc.libs[l].ready())
-      ready[l] = sc.libs[l];
-  lr.open(ready, nullptr);
-}
-
 features::LibMask used_libs(const FeatureTable &ft, features::PoolId pool, std::span<const LeafId> leaves) {
-  const features::LibId lab = label_lib(pool);
-  assert(ft.y.ts.ref(pool).lib == lab && ft.y.cs.ref(pool).lib == lab && "门控 / 标签 / K 线在标签库");
-  features::LibMask m = features::lib_bit(lab);
-  for (const LeafId id : leaves) {
-    const FeatureCol &c = ft.x.leaves[id];
-    assert(c.allowed || c.target);
-    m |= features::lib_bit(c.ref(pool).lib);
-  }
-  return m;
+  XCols::Use use;
+  for (const LeafId id : leaves)
+    use.add(ft.x.leaves[id]);
+  return use.libs(pool);
 }
 
 double host_budget() {
@@ -96,45 +85,26 @@ std::string Domain::key() const {
   return k + "|" + std::to_string(dates.front()) + "-" + std::to_string(dates.back()) + "#" + std::to_string(dates.size());
 }
 
-features::LibMask libs_of(const FeatureTable &ft, features::PoolId pool, std::string_view canon) {
-  std::vector<std::string> features;
-  for (const factor::expr::Node &n : ft.reparse(canon).nodes)
-    if (n.op < 0 && !n.target)
-      features.push_back(n.feature);
-  return used_libs(ft, pool, ft.x.ids(features));
-}
-
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {
   assert(sc.lv == ft.lv && "作用域层与字段表层不符");
   const features::PoolId pool = features::store::pool_id(sc.pool);
   const features::LibId lab = label_lib(pool);
-  const features::PerLib<features::store::Lib> &libs = sc.libs;
+  const auto &libs = sc.libs;
   dm = Domain{};
   dm.pool = pool;
   dm.used = used_libs(ft, pool, leaves);
   for (const features::LibId l : features::lib_ids())
     if (dm.used & features::lib_bit(l)) {
-      assert(!libs[l].dir.empty() && "请求没带该库清单 (factor_libs)");
+      assert(!libs[l].dir.empty() && "请求没带该库清单");
       if (!libs[l].ready()) {
         why = features::store::lib_name(l) + " 特征库未建 (先算特征)";
         return false;
       }
-      dm.rs.libs[l] = libs[l];
     }
-  const features::store::Lib &L0 = libs[lab];
-  features::LibMask m_prev = 0;
-  for (size_t i = 0; i < L0.dates.size(); ++i) {
-    const base::Ymd d = L0.dates[i];
-    features::LibMask m = 0;
-    for (const features::LibId l : features::lib_ids())
-      if ((dm.used & features::lib_bit(l)) && features::store::landed(libs[l], d))
-        m |= features::lib_bit(l);
-    if (m == dm.used) {
-      dm.dates.push_back(d);
-      dm.days.push_back(features::store::Day{d, i > 0 ? L0.dates[i - 1] : 0, m, i > 0 ? m_prev : 0});
-    }
-    m_prev = m;
-  }
+  dm.days = features::store::common_days(libs, lab, dm.used);
+  dm.dates.reserve(dm.days.size());
+  for (const auto &d : dm.days)
+    dm.dates.push_back(d.date);
   if (dm.dates.empty()) {
     why = "所用特征库无共同落盘日";
     for (const features::LibId l : features::lib_ids())
@@ -181,6 +151,7 @@ bool domain_of(const FeatureTable &ft, const FactorScope &sc, std::span<const Le
   if (!span_of(ft, sc, leaves, dm, why))
     return false;
   dm.rs.main = label_lib(dm.pool);
+  dm.rs.libs = sc.libs.select(dm.used);
   dm.rs.days = dm.used;
   dm.rs.months = base::months_between(dm.dates.front(), dm.dates.back());
   features::store::map_axis(dm.rs, {});
@@ -234,13 +205,13 @@ template <>
 inline constexpr double kCellBytes<Leaf> = kPlaneBytes;
 
 // 一格建仓可成交码: 落盘码 → 因子评估口径 (涨跌停都不交易, Contract.hpp eo_no_limit)
-uint8_t eo_cell(const View &w, size_t a, bool in) {
+uint8_t eo_cell(const RowView &w, size_t a, bool in) {
   features::FeatureFloat x = {};
   const bool got = in && w.get(a, x);
   return factor::stat::eo_no_limit(features::metacol::entry_code(got, x));
 }
 // 一格标签: 做多 (w[0]) 与名义 (w[1], 只偏移型; nom = false 则不读), 解码同原料带 (metacol::lab_bits)
-void lab_cell(const View (&w)[2], bool nom, size_t a, bool in, LabelPlanes &p, size_t i) {
+void lab_cell(const RowView (&w)[2], bool nom, size_t a, bool in, LabelPlanes &p, size_t i) {
   features::FeatureFloat x[2] = {};
   const bool got = w[0].get(a, x[0]) && (!nom || w[1].get(a, x[1]));
   const features::metacol::LabBits b = features::metacol::lab_bits(in && got, x[0], x[1], nom);
@@ -284,7 +255,7 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_
   assert(n_cols > 0);
   F.progress.begin(base::Phase::Loading, k.d1 - k.d0);
   const features::store::ReadPlan plan = features::store::read_plan(*ft.feature, factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
-  const PlanAt pa(plan);
+  const features::store::PlanAt pa(plan);
   const features::store::Readers rd = dm.rs.readers(lr.ptr);
   std::vector<features::store::IoSlot> slots(static_cast<size_t>(ex.threads()));
   for (features::store::IoSlot &s : slots)
@@ -326,12 +297,12 @@ bool load_x(Lease &F, const Job &j, const Chunk &k, std::span<const LeafId> ids,
 
 // 相邻 N 列 [c0, c0 + N) 第 t 行的视图 ⇄ 其在格 a 的值 (任一列无源 → false)
 template <size_t N, class ViewFn>
-void views_at(const ViewFn &view, size_t c0, size_t t, View (&w)[N]) {
+void views_at(const ViewFn &view, size_t c0, size_t t, RowView (&w)[N]) {
   for (size_t i = 0; i < N; ++i)
     w[i] = view(c0 + i, t);
 }
 template <size_t N>
-bool cells_at(const View (&w)[N], size_t a, float (&o)[N]) {
+bool cells_at(const RowView (&w)[N], size_t a, float (&o)[N]) {
   bool on = true;
   for (size_t i = 0; i < N; ++i) {
     features::FeatureFloat x = {};
@@ -403,7 +374,7 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
     if (imp) {
       std::vector<std::optional<cost::Day>> &P = pri[tid];
       P.assign(A, std::nullopt);
-      View w[cost::kDayN];
+      RowView w[cost::kDayN];
       views_at(view, day_at, 0, w);
       for (size_t a = 0; a < A; ++a)
         if (float dy[cost::kDayN]; cells_at(w, a, dy))
@@ -412,20 +383,20 @@ bool load_y(Lease &F, const Job &j, const Chunk &k, const YCore *have, YCore &co
     for (size_t t = 0; t < VR; ++t) {
       const size_t row = (d * VR + t) * A;
       if (!have) {
-        const View w = view(eo_i, t);
+        const RowView w = view(eo_i, t);
         for (size_t a = 0; a < A; ++a)
           core.eo[row + a] = eo_cell(w, a, core.gate[row + a]);
       }
       for (size_t i = 0; i < H; ++i) {
         const bool nom = hold_offset(hd.k[i]);
-        const View w[2] = {view(lab_at[i], t), nom ? view(lab_at[i] + 1, t) : View{}};
+        const RowView w[2] = {view(lab_at[i], t), nom ? view(lab_at[i] + 1, t) : RowView{}};
         for (size_t a = 0; a < A; ++a)
           lab_cell(w, nom, a, g.gate[row + a], labels[i], row + a);
       }
       if (!imp)
         continue;
       const std::vector<std::optional<cost::Day>> &P = pri[tid];
-      View w[cost::kRowN];
+      RowView w[cost::kRowN];
       views_at(view, row_at, t, w);
       const size_t sec = features::level_end_sec(factor_level(ft.lv).level, t) - 1; // 本层行 t 收行的交易秒 (行半的 as-of 时刻)
       for (size_t a = 0; a < A; ++a) {
@@ -774,7 +745,7 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
     j.why = "成本模型未训练 (Alpha → Cost)";
     return Rc::Empty;
   }
-  open_libs(sc, F.S.lr);
+  F.S.lr.open(sc.libs, nullptr);
   return plan_job(F, j);
 }
 

@@ -30,40 +30,50 @@ void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
   });
   if (const PriceView *v = mk.now().view.get(); v && !(c.val.stamp == v->stamp))
     c.val.stamp = v->stamp, c.val.rows.clear();
+  std::erase_if(c.val.rows, [](const auto &x) { return !x.second.visible; });
+  for (auto &[ref, row] : c.val.rows)
+    row.visible = false;
 }
 
 namespace {
 
 // 行的线 (src = 该行本帧的源): 源换了 / 未算 → 算; 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
-const Spark &spark_of(SparkCol &c, const Source &src) {
+const Spark &spark_of(SparkCol &c, const Source &src, Spark *scratch = nullptr) {
   static const Spark kNone{};
   assert(c.mk && "spark_begin 未调");
   if (!c.mk->now().view || !src.ref.ok() || c.key.days.empty())
     return kNone;
   const Frame &f = c.mk->now();
   const Clock24 *ck = c.ck();
-  Spark &s = c.val.rows[src.ref];
+  // 排序扫全表只取末值, 不让屏外行的分钟序列进入绘图缓存。
+  Spark &s = scratch && !c.val.rows.contains(src.ref) ? *scratch : c.val.rows[src.ref];
+  if (!scratch)
+    s.visible = true;
   if (s.src == src)
     return s;
-  s = {.src = src};
+  s = {.src = src, .visible = s.visible};
   Overlay l;
   if (!overlay_path({f, c.key, false}, {.ref = src.ref}, s.src, ck, l))
+    return s;
+  s.y = std::move(l.y);
+  if (&s == scratch)
     return s;
   for (const double x : l.x) {
     s.x.push_back(ck ? ck->disp(ck->wall(x)) : x);
     if (ck)
       s.t.push_back(ck->wall(x));
   }
-  s.y = std::move(l.y);
   s.gray = std::move(l.gray);
   s.open = std::move(l.open);
+  s.bins.build(s.x, s.y, s.gray, c.val.x0, c.val.x1, kSparkCellW);
   return s;
 }
 
 } // namespace
 
 double spark_last(SparkCol &c, const Source &src) {
-  const Spark &s = spark_of(c, src);
+  Spark tmp;
+  const Spark &s = spark_of(c, src, &tmp);
   for (size_t j = s.y.size(); j-- > 0;)
     if (std::isfinite(s.y[j]))
       return s.y[j];
@@ -81,7 +91,7 @@ void spark_draw(SparkCol &c, const Source &src) {
     ImGui::Dummy(size);
     return;
   }
-  const int i = kit::sparkzero(s.x, s.y, d.x0, d.x1, d.seps, size, s.gray, s.open);
+  const int i = kit::sparkzero(s.x, s.y, d.x0, d.x1, d.seps, size, s.bins, s.open);
   if (i < 0)
     return;
   // 悬停 (同 Alpha 因子表的迷你图): 提示里放大画整条线 (日界 / 0 轴 / 未开市段灰 / 光标所在点), 标题 = 该点的时刻 + 读数 (同叠加图口径)

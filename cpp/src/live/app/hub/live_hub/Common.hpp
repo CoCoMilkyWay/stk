@@ -132,12 +132,10 @@ struct Trial {
 };
 
 // ---- 资金 (live_hub/Fund.cpp) ----
-std::vector<std::string> strat_names(const Fund &f);
 Saved saved_of(const Fund &f);
 Fund build(const std::vector<std::string> &order, const Saved &s);
 void save_attrib(const Fund &f, const std::set<std::string> &lock);
 std::vector<double> shares_of(const Fund &f, const live::Snapshot &s);
-const alpha::portfolios::LiveScore *scored(const alpha::portfolios::LiveScore *s, const FactorAt &a);
 Trial trial_of(const Inputs &in);
 std::optional<live::rebal::Plan> plan_of(const Inputs &in, const live::Snapshot &s, const Trial &t);
 // ---- 行情 (live_hub/Quote.cpp) ----

@@ -16,12 +16,16 @@ namespace alpha::portfolios {
 
 namespace {
 
+uint64_t generation = 0; // 组合编辑在 GUI 线程，行情拍不读文件
+
 disk::Key portfolio_key(const std::string &name) {
   assert(valid_factor_name(name) && "组合名: 仅 [A-Za-z0-9_]");
   return {.name = name};
 }
 
 } // namespace
+
+uint64_t portfolio_gen() { return generation; }
 
 std::vector<std::string> list_portfolios() {
   std::vector<std::string> names;
@@ -73,55 +77,77 @@ void save_portfolio(const std::string &name, const std::vector<PortfolioEntry> &
   for (const PortfolioEntry &e : es)
     d.factors.push_back({e.pool, factor_level(e.lv).name, e.file, std::string(hold_token(e.hold)), e.book.r, e.book.n, e.expr});
   disk::write_json(disk::PortfolioFile, portfolio_key(name), d);
+  ++generation;
 }
 
 bool rename_portfolio(const std::string &from, const std::string &to) {
   if (disk::exists(disk::PortfolioFile, portfolio_key(to)))
     return false;
   disk::rename(disk::PortfolioFile, portfolio_key(from), portfolio_key(to));
+  ++generation;
   return true;
 }
 
-void delete_portfolio(const std::string &name) { disk::remove(disk::PortfolioFile, portfolio_key(name)); }
+void delete_portfolio(const std::string &name) {
+  disk::remove(disk::PortfolioFile, portfolio_key(name));
+  ++generation;
+}
 
-void resolve_portfolio(const features::Feature &feature, const std::vector<PortfolioEntry> &es, std::vector<PortfolioItem> &out) {
-  out.clear();
-  std::map<std::string, Factor> loaded;
-  for (const PortfolioEntry &e : es) {
-    PortfolioItem it;
-    it.e = e;
-    it.name_en = std::filesystem::path(e.file).stem().string();
-    if (!features::store::has_pool(e.pool)) {
-      it.missing = "池不在池表: " + e.pool;
-      out.push_back(std::move(it));
-      continue;
-    }
-    const std::shared_ptr<const FeatureTable> ft = table_of(feature, e.lv);
-    const FactorDir dir = factor_dir_of(e.pool, e.lv);
-    const std::filesystem::path p = dir.path(e.file);
-    const bool exists = std::filesystem::is_regular_file(p);
-    auto [fit, fresh] = loaded.try_emplace(disk::path(dir.weight, dir.of(e.file)).string()); // 基各池共享: 按 (池, 基) = 权重文件分
-    if (fresh && exists)
-      fit->second = load_factor(dir, e.file, *ft);
-    const Factor &f = fit->second;
-    if (!exists) {
-      it.missing = "因子基不存在: " + p.string();
-    } else if (std::ranges::none_of(f.holds, [&](const FactorHold &h) { return h.weighted() && h.expr == e.expr; })) {
-      it.missing = "该池权重里没有这个权重 (规范串 (含方向) 已变 / 未搜)";
-    } else {
-      it.name_cn = f.name_cn;
-      it.frame = f.frame;
-      it.ret = f.ret;
-      if (!ft->y.has(e.hold))
-        it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
-      const bool tm = timed(f.frame, ft->seg);
-      for (const FactorHold &h : f.holds)
-        if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat; h.weighted() && h.expr == e.expr && st)
-          if (const HoldEval *x = st->find_hold(e.hold))
-            it.stat = std::make_shared<const HoldEval>(*x);
-    }
-    out.push_back(std::move(it));
+PortfolioItem Resolver::resolve(const PortfolioEntry &e) {
+  PortfolioItem it{.e = e, .name_en = std::filesystem::path(e.file).stem().string()};
+  if (!features::store::has_pool(e.pool)) {
+    it.missing = "池不在池表: " + e.pool;
+    return it;
   }
+  const auto ft = table_of(feature_, e.lv);
+  auto [at, fresh] = loaded_.try_emplace(std::tuple{e.pool, e.lv, e.file});
+  Factor &f = at->second;
+  if (fresh) {
+    const FactorDir dir = factor_dir_of(e.pool, e.lv);
+    if (std::filesystem::is_regular_file(dir.path(e.file)))
+      f = load_factor(dir, e.file, *ft);
+    else
+      f.error = "因子基不存在: " + dir.path(e.file).string();
+  }
+  it.name_cn = f.name_cn;
+  it.note = f.note;
+  it.frame = f.frame;
+  it.ret = f.ret;
+  if (!f.error.empty())
+    it.missing = f.error;
+  else if (!ft->y.has(e.hold))
+    it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
+  else {
+    for (const FactorHold &h : f.holds) {
+      if (!h.weighted() || h.expr != e.expr)
+        continue;
+      if (!it.libs) {
+        const auto use = ft->x.use(ft->reparse(e.expr));
+        it.libs = use.libs(features::store::pool_id(e.pool));
+        if (use.target)
+          it.live_block = "N 元回归要标签 (目标叶 " + use.target->code + "), 盘中不可算";
+        else if (use.lob)
+          it.live_block = "叶 " + use.lob->code + " 在 Lob 库 (实盘无逐笔)";
+      }
+      if (const EvalStat *s = f.display(h, ft->seg))
+        if (const HoldEval *x = s->find_hold(e.hold))
+          it.stat = std::make_shared<const HoldEval>(*x);
+      if (h.stat)
+        if (const HoldEval *x = h.stat->find_hold(e.hold))
+          it.turn = factor::stat::turn_ann(*x, x->buf.at(e.book).flow);
+    }
+    if (!it.libs)
+      it.missing = "该池权重里没有这个权重 (规范串 (含方向) 已变 / 未搜)";
+  }
+  return it;
+}
+
+std::vector<PortfolioItem> Resolver::resolve(const std::vector<PortfolioEntry> &entries) {
+  std::vector<PortfolioItem> out;
+  out.reserve(entries.size());
+  for (const auto &e : entries)
+    out.push_back(resolve(e));
+  return out;
 }
 
 FactorRef PortfolioItem::ref() const {

@@ -264,9 +264,12 @@ HOST_DEV inline uint16_t r16_of(int less, int eq, int n) {
   return r16_mid2(2LL * less + eq - 1, n);
 }
 
-// TS 口径: 分位 x ∈ [0,1] 直接量化 r16 = round(x · kRankMax). double 内精确
+// 分位 ⇄ r16。缺失格的展示哨兵由调用方指定。
+inline float rank_of_r16(uint16_t r, float missing = NAN) {
+  return r == kRankNone ? missing : static_cast<float>(r) / kRankMax;
+}
 HOST_DEV inline uint16_t r16_quant(float x) {
-  assert(x >= 0.f && x <= 1.f && "TS 口径的因子值须是分位 ∈ [0,1] (根 TsRankRoll)");
+  assert(x >= 0.f && x <= 1.f);
   return static_cast<uint16_t>(std::lround(static_cast<double>(x) * kRankMax));
 }
 
@@ -275,6 +278,7 @@ HOST_DEV inline int group_of(unsigned r16) {
   const int g = static_cast<int>(r16 * kGroups / (kRankMax + 1));
   return g < kGroups - 1 ? g : kGroups - 1;
 }
+inline int group_of_r16(uint16_t r) { return r == kRankNone ? -1 : group_of(r); }
 
 // 整数五和 + 计数 (rIC / rAC 的 Pearson 原料)
 enum : int { kSn,

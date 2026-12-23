@@ -1,6 +1,6 @@
 // Search 的参数空间 (纯逻辑, 无后端, 无 IO; 点从哪来, 点有多好见 Contract.hpp【目标】): 表达式 → 可搜参数槽 → 统一坐标 + 闭区间 → 低差异采样
 //   【槽】模板表达式 (Expr.hpp 自由参数: 裸键名 d / k / k2 / w) 每个节点的每个自由参数各一槽 (复用的写法展开后各是各的节点: 各处各自的槽), 裸 w 每个特征元一槽
-//     (N 元节点的输出只差方向 (proj) 时首元的权定为 1, 不是槽); 绑定的自由参数 (键:名) 同键同名的各节点合一槽 (首见节点定区间, 其余为 peers, 落值一并写);
+//     (整组 N 元节点的输出都只差方向 (proj) 时首元的权定为 1, 不是槽); 同键同名的各节点合一槽 (其余为 peers, 落值一并写);
 //     因子基的模板参数全部是槽 (Expr.hpp tmpl_ok); 写数字的只有定义 (TS 口径根的 d / TsConst 的 k), 不搜.
 //     h (N 元回归的持有期) 不是槽: 调用方先落到所搜持有期 (expr::bind_hold), 这里只收 h 已具体的树.
 //   【坐标与区间】每槽一维坐标 u, 单调; 区间两端全由已有常数推出 (不设跨度常数). 变换按参数含义选 (见 to_v):
@@ -127,10 +127,8 @@ inline bool is_proj(const expr::Expr &e, int i) {
   return true;
 }
 
-// 模板的可搜槽 = 自由参数 (节点序); 具体表达式 → 空. seg = 因子所在层 (TOD 区间按本层行); a = 池内平均有效资产数 (区间端点)
-inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
-  assert(a > 2.0);
-  const Geo g = geo_of(seg);
+// 装库前按节点序定槽、合并绑定组，槽数直接决定采样预算。
+inline std::vector<Slot> slots_of(const expr::Expr &e) {
   std::vector<Slot> out;
   for (size_t i = 0; i < e.nodes.size(); ++i) {
     const expr::Node &n = e.nodes[i];
@@ -146,10 +144,10 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
         for (Slot &q : out)
           if (q.key == key && q.wi == wi && q.tag == tg) {
             q.peers.push_back(static_cast<int>(i));
-            if (key == Key::D) { // 同绑一维的窗长取各处下限之大
+            if (key == Key::D)
               q.u_lo = std::max(q.u_lo, std::log2(static_cast<double>(roll_d_min(o.name))));
-              q.u0 = 0.5 * (q.u_lo + q.u_hi);
-            }
+            if (key == Key::W)
+              q.proj &= proj;
             return;
           }
       Slot s;
@@ -159,50 +157,10 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
       s.wi = wi;
       s.kdom = o.kdom;
       s.name = std::string(o.name) + "." + key_name(key) + (key == Key::W ? std::to_string(wi + 1) : "") + expr::tag_text(tg);
-      if (key == Key::D) {
-        s.integer = true;
-        s.u_lo = std::log2(static_cast<double>(roll_d_min(o.name))), s.u_hi = std::log2(static_cast<double>(kMaxD));
-      } else if (key == Key::W) {
+      if (key == Key::D)
+        s.u_lo = std::log2(static_cast<double>(roll_d_min(o.name)));
+      if (key == Key::W)
         s.proj = proj;
-        s.u_hi = proj ? std::atan(a) : 1.0, s.u_lo = -s.u_hi;
-      } else {
-        switch (o.kdom) {
-        case KDom::OPEN01: { // 分位所取的样本数: 截面 = A; 滚窗 = d (自由 d 取上界)
-          const double m = o.a == A::ALL ? a : static_cast<double>((n.free & expr::kFreeD) ? kMaxD : n.p.d);
-          s.u_hi = m > 2.0 ? logit(1.0 - 1.0 / m) : 0.0;
-          s.u_lo = -s.u_hi;
-          break;
-        }
-        case KDom::ANY:
-        case KDom::GE0:
-          s.u_hi = logit(1.0 - 1.0 / a);
-          s.u_lo = -s.u_hi;
-          break;
-        case KDom::OPEN0_CLOSED1:
-          s.u_lo = std::log2(2.0 / (kMaxD + 1)), s.u_hi = 0.0;
-          break;
-        case KDom::OPEN0_HALF:
-          s.u_lo = -std::log2(a), s.u_hi = -1.0;
-          break;
-        case KDom::POSINT_GROUP:
-          s.integer = true;
-          s.u_lo = 0.0, s.u_hi = std::log2(std::min(static_cast<double>(kMaxGroup), a));
-          break;
-        case KDom::GT0:
-          s.u_hi = std::log2(a);
-          s.u_lo = -s.u_hi;
-          break;
-        case KDom::TOD:
-          s.integer = true;
-          s.u_lo = 0.0, s.u_hi = static_cast<double>(g.S);
-          break;
-        case KDom::NONE:
-          assert(false);
-        }
-      }
-      s.u0 = key == Key::W                          ? (proj ? std::atan(1.0) : 1.0)
-             : o.kdom == KDom::TOD && key != Key::D ? (key == Key::K ? s.u_lo : s.u_hi)
-                                                    : 0.5 * (s.u_lo + s.u_hi);
       out.push_back(std::move(s));
     };
     if (n.free & expr::kFreeD)
@@ -212,42 +170,62 @@ inline std::vector<Slot> slots_of(const expr::Expr &e, int seg, double a) {
     if (n.free & expr::kFreeK2)
       add(Key::K2);
     if (n.free & expr::kFreeW)
-      for (int j = proj ? 1 : 0; j < n.n_args; ++j)
+      for (int j = 0; j < n.n_args; ++j)
         add(Key::W, j);
   }
+  std::erase_if(out, [](const Slot &s) { return s.proj && s.wi == 0; });
   return out;
 }
 
-// 模板的可搜槽数 (= slots_of(e, …).size(); 不依赖区间端点, 装库前定采样点数用). 绑定组只计一次
-inline int n_slots(const expr::Expr &e) {
-  int c = 0;
-  std::vector<std::string> seen; // 已计的绑定组 "键:名:元"
-  for (size_t i = 0; i < e.nodes.size(); ++i) {
-    const expr::Node &n = e.nodes[i];
-    if (n.op < 0 || !n.free)
-      continue;
-    const bool proj = (n.free & expr::kFreeW) && is_proj(e, static_cast<int>(i));
-    const auto one = [&](const char *key, int wi) {
-      const std::string &tg = n.tag[expr::tag_index(key)];
-      if (!tg.empty()) {
-        const std::string id = std::string(key) + ":" + tg + ":" + std::to_string(wi);
-        if (std::find(seen.begin(), seen.end(), id) != seen.end())
-          return;
-        seen.push_back(id);
+// 首块装好后按池内平均有效资产数 a 和本层每日行数 seg 定区间。
+inline void set_ranges(std::vector<Slot> &slots, const expr::Expr &e, int seg, double a) {
+  assert(a > 2.0);
+  for (Slot &s : slots) {
+    if (s.key == Key::D) {
+      s.integer = true;
+      s.u_hi = std::log2(static_cast<double>(kMaxD));
+    } else if (s.key == Key::W) {
+      s.u_hi = s.proj ? std::atan(a) : 1.0, s.u_lo = -s.u_hi;
+    } else {
+      switch (s.kdom) {
+      case KDom::OPEN01: {
+        const expr::Node &n = e.nodes[static_cast<size_t>(s.node)];
+        const double m = expr::kOps[n.op].a == A::ALL ? a : static_cast<double>((n.free & expr::kFreeD) ? kMaxD : n.p.d);
+        s.u_hi = m > 2.0 ? logit(1.0 - 1.0 / m) : 0.0;
+        s.u_lo = -s.u_hi;
+        break;
       }
-      ++c;
-    };
-    if (n.free & expr::kFreeD)
-      one("d", 0);
-    if (n.free & expr::kFreeK)
-      one("k", 0);
-    if (n.free & expr::kFreeK2)
-      ++c;
-    if (n.free & expr::kFreeW)
-      for (int j = proj ? 1 : 0; j < n.n_args; ++j)
-        one("w", j);
+      case KDom::ANY:
+      case KDom::GE0:
+        s.u_hi = logit(1.0 - 1.0 / a);
+        s.u_lo = -s.u_hi;
+        break;
+      case KDom::OPEN0_CLOSED1:
+        s.u_lo = std::log2(2.0 / (kMaxD + 1)), s.u_hi = 0.0;
+        break;
+      case KDom::OPEN0_HALF:
+        s.u_lo = -std::log2(a), s.u_hi = -1.0;
+        break;
+      case KDom::POSINT_GROUP:
+        s.integer = true;
+        s.u_lo = 0.0, s.u_hi = std::log2(std::min(static_cast<double>(kMaxGroup), a));
+        break;
+      case KDom::GT0:
+        s.u_hi = std::log2(a);
+        s.u_lo = -s.u_hi;
+        break;
+      case KDom::TOD:
+        s.integer = true;
+        s.u_lo = 0.0, s.u_hi = static_cast<double>(seg);
+        break;
+      case KDom::NONE:
+        assert(false);
+      }
+    }
+    s.u0 = s.key == Key::W                          ? (s.proj ? std::atan(1.0) : 1.0)
+           : s.kdom == KDom::TOD && s.key != Key::D ? (s.key == Key::K ? s.u_lo : s.u_hi)
+                                                    : 0.5 * (s.u_lo + s.u_hi);
   }
-  return c;
 }
 
 // 模板子树 i 的最长回看行数 = 沿各条到叶的路径累加窗长: ROLL 取 d (自由 d 取上界 kMaxD; 用 d 而非 d−1 以盖住 Delay / Delta 的 x_{t−d}),

@@ -205,9 +205,9 @@ inline std::string picked_text(const std::vector<std::string> &fs) { return fs.s
 // 编辑器源串的每帧解析 (编辑器窗口 / 保存弹窗同读)
 struct Parsed {
   bool blank = true;
-  std::string err, canon;
+  std::string err;
+  factor::expr::Expr expr;
   factor::stat::Frame frame = factor::stat::Frame::Cs;
-  bool is_tmpl = false; // 有自由参数 (Add / Save 后是"未搜索", 要 Search)
 };
 
 // ---- 1. 区 (factors/Head.cpp): act = 本帧要发的作业表 (件里置) ----

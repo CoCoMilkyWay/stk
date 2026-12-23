@@ -10,10 +10,8 @@ Parsed parse_expr(const TabFactorsState &ui, const FeatureTable &ft) {
   Parsed ps;
   const std::string_view src(ui.expr_buf);
   ps.blank = std::all_of(src.begin(), src.end(), fx::detail::is_ws);
-  if (fx::Expr e; !ps.blank && fx::parse(src, ft.lookup(), ft.seg, e, ps.err) && fx::tmpl_ok(e, ps.err) && ft.check_grid(e, ps.err) && fx::root_frame(e, ft.seg, ps.frame, ps.err)) {
-    ps.canon = e.canon;
-    ps.is_tmpl = e.is_template();
-  }
+  if (!ps.blank && !ft.parse_template(src, ps.expr, ps.frame, ps.err))
+    ps.expr = {};
   return ps;
 }
 
@@ -37,6 +35,7 @@ void clear_inputs(TabFactorsState &ui) {
 
 void editor(TabFactorsState &ui, const std::vector<FactorRow> &rows, const FactorsUIContext &ctx, const Batch &b, const Parsed &ps, std::optional<app::FactorsSpec> &act) {
   const FeatureTable &ft = *ctx.ft;
+  const std::string &canon = ps.expr.canon;
   // 编辑中文件的首行 (模板 / 名字 / note 文件级, 任一行都一样); 重扫完没了 (外部删了) → 自动回添加模式 (忙时 rows 可能还是旧的, 不判)
   const auto file_it = std::find_if(rows.begin(), rows.end(), [&](const FactorRow &r) { return !ui.edit_file.empty() && r.file == ui.edit_file; });
   const FactorRow *edit_row = file_it == rows.end() ? nullptr : &*file_it;
@@ -89,9 +88,9 @@ void editor(TabFactorsState &ui, const std::vector<FactorRow> &rows, const Facto
         ImGui::EndPopup();
       }
       ImGui::SameLine();
-      ImGui::BeginDisabled(ps.canon.empty());
+      ImGui::BeginDisabled(canon.empty());
       if (ImGui::Button("整理")) {
-        const std::string pretty = expr_pretty(ps.canon);
+        const std::string pretty = expr_pretty(canon);
         assert(pretty.size() < sizeof(ui.expr_buf) && "表达式源串超出编辑框容量");
         std::snprintf(ui.expr_buf, sizeof(ui.expr_buf), "%s", pretty.c_str());
         ui.sel_a = ui.sel_b = static_cast<int>(pretty.size());
@@ -120,14 +119,14 @@ void editor(TabFactorsState &ui, const std::vector<FactorRow> &rows, const Facto
       } else {
         ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Ready), "ok");
         ImGui::SameLine();
-        ImGui::TextDisabled("[%s%s]", factor::stat::frame_name(ps.frame), ps.is_tmpl ? ", 模板" : "");
+        ImGui::TextDisabled("[%s%s]", factor::stat::frame_name(ps.frame), ps.expr.is_template() ? ", 模板" : "");
         if (ImGui::IsItemHovered())
           kit::tip("%s%s", ps.frame == factor::stat::Frame::Cs ? "截面口径: 每期截面排序分 20 组" : "时序口径: 按自身时序分位分 20 组",
-                   ps.is_tmpl ? "\n模板含自由参数: 写入后先 Search" : "");
+                   ps.expr.is_template() ? "\n模板含自由参数: 写入后先 Search" : "");
       }
       kit::begin_panel("##card", kit::Tone::Mid, ImVec2(0.f, -ImGui::GetFrameHeightWithSpacing()), ImGuiWindowFlags_HorizontalScrollbar);
-      if (!ps.canon.empty())
-        expr_card(ps.canon, true);
+      if (!canon.empty())
+        expr_card(canon, true);
       else
         ImGui::TextDisabled("解析通过后这里显示着色树 (悬停算子 / 参数 / 编号看说明)");
       kit::end_panel();
@@ -138,22 +137,22 @@ void editor(TabFactorsState &ui, const std::vector<FactorRow> &rows, const Facto
         for (const FactorRow &r : rows) {
           if (edit_row && r.file == edit_row->file)
             continue;
-          if (r.file == new_file || (!r.tmpl.empty() && r.tmpl == ps.canon)) {
+          if (r.file == new_file || (!r.tmpl.empty() && r.tmpl == canon)) {
             ui.popup = Popup::Refuse;
-            ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串:\n" + ps.canon;
+            ui.popup_msg = r.file == new_file ? "已存在同名文件 " + r.file : "与 " + r.file + " 同一模板规范串:\n" + canon;
             return true;
           }
         }
         return false;
       };
-      ImGui::BeginDisabled(b.busy || ps.canon.empty() || !valid_factor_name(ui.name_buf) || !valid_factor_name_cn(ui.name_cn_buf));
+      ImGui::BeginDisabled(b.busy || canon.empty() || !valid_factor_name(ui.name_buf) || !valid_factor_name_cn(ui.name_cn_buf));
       if (edit_row) {
         if (kit::primary("保存", kit::btn_size()) && !refused()) {
           // 确认弹窗正文: 列出改动
           std::string &msg = ui.popup_msg;
           msg.clear();
-          if (edit_row->tmpl.empty() || edit_row->tmpl != ps.canon)
-            msg += "expr: " + (!edit_row->tmpl.empty() ? edit_row->tmpl : edit_row->expr_raw) + "\n   → " + ps.canon + "\n   (各池的权重 / stat 会被丢掉)" + "\n";
+          if (edit_row->tmpl.empty() || edit_row->tmpl != canon)
+            msg += "expr: " + (!edit_row->tmpl.empty() ? edit_row->tmpl : edit_row->expr_raw) + "\n   → " + canon + "\n   (各池的权重 / stat 会被丢掉)" + "\n";
           if (edit_row->file != new_file)
             msg += "name_en: " + edit_row->name_en + " → " + ui.name_buf + "\n";
           if (edit_row->name_cn != ui.name_cn_buf)
@@ -167,7 +166,7 @@ void editor(TabFactorsState &ui, const std::vector<FactorRow> &rows, const Facto
         }
       } else if (kit::primary("添加", kit::btn_size()) && !refused()) {
         std::string add_err;
-        const std::string file = add_factor_file(ctx.dir, ft, ui.name_buf, ui.name_cn_buf, ps.canon, ui.note_buf, add_err);
+        const std::string file = add_factor_file(ctx.dir, ui.name_buf, ui.name_cn_buf, ps.expr, ui.note_buf, add_err);
         if (file.empty()) { // 查重已过仍失败 = 目录被外部改了 (agent 加文件), 重扫即可
           ui.popup = Popup::Refuse;
           ui.popup_msg = add_err + " (目录有外部改动, 已重扫)";

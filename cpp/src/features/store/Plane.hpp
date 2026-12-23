@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace features::store {
@@ -65,6 +66,20 @@ struct Source {
   std::vector<uint32_t> at;   // 尾部行: [源层有效行] → 网格行 (行末秒 − 1 所在; 盘后 = 网格有效行数, 收盘之后)
   bool cur = false;           // 读当日 (网格: row 含 ≥ 0; 尾部: 恒读)
   bool carry = false;         // 读前一交易日 (网格: row 含 -1; 尾部: 要承接且开盘 as-of 落在前日)
+  struct Position {
+    size_t r;
+    bool prev;
+  };
+  Position position(size_t t) const {
+    const int32_t x = row[t];
+    return x < 0 ? Position{level_valid_rows(level) - 1, true} : Position{static_cast<size_t>(x), false};
+  }
+  static Source raw(LibId lib, size_t level, std::vector<size_t> cols, bool carry) {
+    Source s{.lib = lib, .level = level, .cur = true, .carry = carry};
+    s.cs.vts.assign(cols.size(), data::orders::kValidAll);
+    s.cs.io = std::move(cols);
+    return s;
+  }
 };
 // 网格行 (盘中): 网格层 grid 的 rows 个行 → level_asof(源层, 源盘后, grid, 盘中, t)
 inline void project_rows(Source &s, size_t grid, size_t rows) {
@@ -76,6 +91,17 @@ inline void project_rows(Source &s, size_t grid, size_t rows) {
     s.cur |= s.row[t] >= 0;
     s.carry |= s.row[t] < 0;
   }
+}
+// 日常量 (笼 / 成员位) 只读原值，不做额外门控。
+inline Source daily_source(LibId lib, std::vector<size_t> cols) {
+  assert(!cols.empty());
+  Source s = Source::raw(lib, L_1day, std::move(cols), false);
+  const auto *fields = level_info(lib_tier(lib), L_1day).fields;
+  s.settle = fields[s.cs.io.front()].settle;
+  for ([[maybe_unused]] size_t col : s.cs.io)
+    assert(fields[col].settle == s.settle);
+  project_rows(s, L_1day, 1);
+  return s;
 }
 // 尾部行: 源行 r → 网格层 grid 中含 level_end_sec(源层, r) − 1 的行; 盘后列 → 收盘之后 (网格末哨兵位 = 有效行数);
 // 承接 = carry 且网格开盘首行的 as-of 落在前一交易日 (该时刻源层尚无当日行, 已知值 = 前日末行)
@@ -109,26 +135,23 @@ struct Readers {
 // 库集 reader 组 (worker 线程按库清单开, 库集外 = 空清单): 拿到取消旗 (库判废时拉起);
 // 清单没变 (目录 + 池轴) 且未判废的库复用, 判废的重开 (重算后新库已落地, 新请求即自愈)
 struct LibReaders {
-  PerLib<Lib> libs;
+  Catalog libs;
   PerLib<std::optional<Reader>> at;
   PerLib<const Reader *> ptr{};
 
-  void open(const PerLib<Lib> &want, std::atomic<bool> *abort) {
+  void open(const Catalog &want, std::atomic<bool> *abort) {
     for (const LibId l : lib_ids()) {
       const Lib &w = want[l];
-      if (w.dir.empty()) {
+      if (!w.ready()) {
         at[l].reset();
-        libs[l] = Lib{};
         ptr[l] = nullptr;
         continue;
       }
-      assert(w.ready() && "库集含未建库 (请求方按 months 为空放弃)");
-      if (!at[l] || at[l]->stale() || libs[l].dir != w.dir || libs[l].axis.hash != w.axis.hash || libs[l].axis.size() != w.axis.size()) {
-        libs[l] = w;
-        at[l].emplace(libs[l], abort);
-      }
+      if (!at[l] || at[l]->stale() || libs[l].dir != w.dir || libs[l].axis.hash != w.axis.hash || libs[l].axis.size() != w.axis.size())
+        at[l].emplace(w, abort);
       ptr[l] = &*at[l];
     }
+    libs = want;
   }
   bool stale() const {
     return std::ranges::any_of(at.v, [](const std::optional<Reader> &r) { return r && r->stale(); });
@@ -184,13 +207,80 @@ inline const FeatureFloat *col_row(const Reader::DayColumns *dc, size_t k, size_
 }
 // 网格行 t → 源暂存 + 源行 r (nullptr = 无源)
 inline const Reader::DayColumns *src_row(const Source &s, const IoSlot::Buf &b, size_t t, size_t &r) {
-  const int32_t x = s.row[t];
-  if (x >= 0) {
-    r = static_cast<size_t>(x);
-    return b.has_cur ? &b.cur : nullptr;
+  const auto pos = s.position(t);
+  r = pos.r;
+  if (pos.prev)
+    return b.has_prev ? &b.prev : nullptr;
+  return b.has_cur ? &b.cur : nullptr;
+}
+
+// 平面列 c 第 t 行的源视图: 值行 v / 同层门控行 g (nullptr = 不门控) / A → 源库轴 ids (nullptr = 同轴) / 门控语义; v nullptr = 无源
+struct RowView {
+  const FeatureFloat *v = nullptr, *g = nullptr;
+  const uint32_t *ids = nullptr;
+  data::orders::ValidType vt = data::orders::kValidAll;
+  // 格 a (A 轴) → 源格 x (+ 门控值, 不门控 = 1); 无源 / 资产不在该库轴 → false
+  bool get(size_t a, FeatureFloat &x) const {
+    if (!v)
+      return false;
+    const uint32_t i = ids ? ids[a] : static_cast<uint32_t>(a);
+    if (i == kAbsent)
+      return false;
+    x = v[i];
+    return true;
   }
-  r = level_valid_rows(s.level) - 1;
-  return b.has_prev ? &b.prev : nullptr;
+  bool get(size_t a, FeatureFloat &x, float &gv) const {
+    if (!get(a, x))
+      return false;
+    gv = g ? static_cast<float>(g[ids ? ids[a] : a]) : 1.f;
+    return true;
+  }
+};
+// 日源契约: row(si, k, r, prev) = 源 si 读列表第 k 列 (k = 值列数 即门控列) 源行 r (prev = 前一交易日) 的全轴行首, 无源 nullptr; ids(库) = A → 该库轴
+// 盘上一日 = 该日各源已 load_day 的暂存 (回测块 / 实盘尾窗日)
+struct DiskDay {
+  const Readers &rd;
+  const IoSlot &sl;
+  const FeatureFloat *row(size_t si, size_t k, size_t r, bool prev) const {
+    const IoSlot::Buf &b = sl.src[si];
+    return (prev ? b.has_prev : b.has_cur) ? col_row(prev ? &b.prev : &b.cur, k, r) : nullptr;
+  }
+  const uint32_t *ids(LibId l) const { return rd.ids[l]; }
+};
+// 读计划的视图定址: 平面列 c → (源, 源内值列), 一次定; view = 网格行 t 经 as-of 落到源行 (−1 = 前一交易日末行) 取日源的值行 + 同层门控行 (as-of 唯一一处)
+struct PlanAt {
+  const ReadPlan &plan;
+  std::vector<std::pair<uint32_t, uint32_t>> at;
+  explicit PlanAt(const ReadPlan &p) : plan(p), at(p.n()) {
+    for (size_t si = 0; si < p.srcs.size(); ++si)
+      for (size_t k = 0; k < p.srcs[si].slot.size(); ++k)
+        at[p.srcs[si].slot[k]] = {static_cast<uint32_t>(si), static_cast<uint32_t>(k)};
+  }
+  template <class D>
+  RowView view(const D &day, size_t c, size_t t) const {
+    const auto [si, k] = at[c];
+    const Source &s = plan.srcs[si];
+    const auto [r, prev] = s.position(t);
+    RowView w{.v = day.row(si, k, r, prev), .ids = day.ids(s.lib), .vt = s.cs.vts[k]};
+    if (w.v && s.cs.gated())
+      w.g = day.row(si, s.cs.n(), r, prev);
+    return w;
+  }
+  // 日源 day 上的视图函数 (c, t) → view (leaf_day / gate_day 收它; day 须活过它)
+  template <class D>
+  auto of(const D &day) const {
+    return [this, &day](size_t c, size_t t) { return view(day, c, t); };
+  }
+};
+// 盘上一日 (回测块 read_days ⇄ 实盘尾窗同一份): 读计划各源该日读进暂存 sl → fn(该日的视图函数); 读后库判废 (stale()) → 不调 fn, false
+template <class Stale, class Fn>
+bool disk_day(const Readers &rd, const PlanAt &pa, const Day &day, IoSlot &sl, Stale &&stale, Fn &&fn) {
+  load_day(rd, pa.plan, day, sl);
+  if (stale())
+    return false;
+  const DiskDay disk{rd, sl};
+  fn(pa.of(disk));
+  return true;
 }
 
 // 一格原值 → 折叠哨兵 (g = 同层门控同一格, nullptr = 不门控)

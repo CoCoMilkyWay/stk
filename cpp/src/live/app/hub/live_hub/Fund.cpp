@@ -11,14 +11,6 @@ namespace detail {
 
 // ---- 资金 ----
 
-std::vector<std::string> strat_names(const Fund &f) {
-  std::vector<std::string> out;
-  for (const Fund::Pool &p : f.pools)
-    for (const Fund::Strat &s : p.strats)
-      out.push_back(s.name);
-  return out;
-}
-
 Saved saved_of(const Fund &f) {
   Saved s{.due_on = f.due_on};
   for (const Fund::Pool &p : f.pools) {
@@ -94,11 +86,6 @@ std::vector<double> shares_of(const Fund &f, const live::Snapshot &s) {
     o.push_back(assets > 0 ? v / assets : 0);
   }
   return o;
-}
-
-// 打分 s 里摊平的因子 a 那一腿: 整组合可实时、腿实时 (有根) 且对得上条目 → s; 否则空
-const alpha::portfolios::LiveScore *scored(const alpha::portfolios::LiveScore *s, const FactorAt &a) {
-  return s && s->why.empty() && a.leg < s->legs.size() && s->legs[a.leg].root >= 0 && s->legs[a.leg].it.e.key() == a.factor->e.key() ? s : nullptr;
 }
 
 Trial trial_of(const Inputs &in) {
@@ -253,6 +240,10 @@ void LiveHub::settle_wipe(bool apply) {
 }
 
 void LiveHub::rebuild() {
+  portfolio_gen_ = alpha::portfolios::portfolio_gen();
+  live_plan_.reset();
+  factor_out_.reset();
+  factor_ = {};
   const std::vector<std::string> have = alpha::portfolios::list_portfolios();
   std::erase_if(strats_, [&](const std::string &n) { return std::ranges::find(have, n) == have.end(); });
   edit_fund([&](Fund &f) { f = build(strats_, saved_of(f)); });
@@ -380,7 +371,15 @@ void LiveHub::set_lock(const std::string &code, bool on) {
   seen_snap_.reset(); // 解锁即回池外未分配: 下一帧重对 (在某池成分里即进池)
 }
 
-const alpha::portfolios::LiveScore *LiveHub::score(const FactorAt &a) const { return scored(a.k < factor_.val.size() ? factor_.val[a.k] : nullptr, a); }
+const alpha::portfolios::LiveScore *LiveHub::score(const FactorAt &a) const {
+  if (!factor_out_ || a.k >= factor_out_->scores.size())
+    return nullptr;
+  const auto &s = factor_out_->scores[a.k];
+  if (!s->why.empty() || a.leg >= s->legs.size())
+    return nullptr;
+  const auto &leg = s->legs[a.leg];
+  return leg.root >= 0 && leg.key == a.factor->key ? s.get() : nullptr;
+}
 
 std::optional<float> LiveHub::pct(const FactorAt &a, const std::string &code) const {
   const alpha::portfolios::LiveScore *s = score(a);
@@ -392,8 +391,8 @@ std::optional<float> LiveHub::pct(const FactorAt &a, const std::string &code) co
 }
 
 LiveHub::FactorInfo LiveHub::info(const Fund::Factor &f) const {
-  const auto i = info_.val.find(f.key);
-  return i != info_.val.end() ? i->second : FactorInfo{.name = std::filesystem::path(f.e.file).stem().string()};
+  const auto i = info_.find(f.key);
+  return i != info_.end() ? i->second : FactorInfo{.name = std::filesystem::path(f.e.file).stem().string()};
 }
 
 } // namespace live::app

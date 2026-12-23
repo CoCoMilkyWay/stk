@@ -138,7 +138,7 @@ struct Distribution : base::Published {
   void clear();
 
 private:
-  struct Runtime; // worker 私有 (读取范围 / 批平面 / sketch / staging / shard), 定义在 Distribution.cpp
+  struct Runtime; // worker 私有 (资产扫描 / staging / shard), 定义在 Distribution.cpp
   std::unique_ptr<Runtime> rt_;
 };
 

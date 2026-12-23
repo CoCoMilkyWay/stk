@@ -50,13 +50,17 @@
 #pragma once
 
 #include "lib/kit/table/Columns.hpp" // Fit (自适应表)
+#include "lib/kit/table/Sheet.hpp"
 #include "live/app/hub/LiveHub.hpp"
 #include "market/gui/Chart.hpp"
 
 #include <map>
+#include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace beta::app {
 class RiskHub;
@@ -71,6 +75,18 @@ inline constexpr double kSlipOk = 10, kSlipHi = 20; // [万分之一]
 inline constexpr float kFontScale = 0.85f;          // 左栏字号 / 基准字号
 
 struct TabBoardState {
+  struct OrderKey {
+    uint64_t board = 0, plan = 0;
+    kit::SheetSort sort;
+    bool operator==(const OrderKey &) const = default;
+  };
+  struct Flows {
+    std::map<std::string, std::vector<const live::Fill *>> fills;
+    std::map<std::string, std::vector<const live::Pending *>> pendings;
+  };
+  base::Stage<OrderKey, std::vector<size_t>> order;
+  base::Stage<uint64_t, std::set<std::string>> held;
+  base::Stage<std::shared_ptr<const live::Snapshot>, Flows> flows;
   std::string sel;                                   // 选中的代码 (行情图看它)
   bool fin = false;                                  // 持仓行买入走融资
   bool armed = false;                                // 解锁买卖

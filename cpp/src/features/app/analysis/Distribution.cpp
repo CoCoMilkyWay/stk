@@ -3,6 +3,7 @@
 #include "features/store/Plane.hpp"
 #include "features/store/Reader.hpp"
 #include "lib/base/log/Profiler.hpp"
+#include "lib/rule/Geo.hpp"
 
 #include <cmath>
 
@@ -58,7 +59,7 @@ constexpr size_t kMinAggSamples = 10;
 // Runtime: worker 私有状态 (UI 不看)
 // ============================================================================
 
-struct Distribution::Runtime {
+struct Distribution::Runtime : AssetScan {
   struct DayGroup {
     uint32_t begin, end;
     uint16_t month;
@@ -94,24 +95,16 @@ struct Distribution::Runtime {
     }
   };
 
-  store::ReadScope scope;        // 本次读取范围 (run 起手换入)
-  Stream<store::TsPlane> stream; // [A][批段][行] 资产主序批平面 ×2 (f16) + io 池
-  Sketches assets;               // [A] 每资产累积 sketch
-  Snap pub;                      // 发布 staging (资产相各写各资产线, 批末导出聚合槽; 短锁与 snap swap)
-  std::vector<Shard> shards;     // [n_threads] 按 tid
-  std::unique_ptr<base::exec::ForkJoin> ex;
+  Snap pub;                  // 发布 staging (资产相各写各资产线, 批末导出聚合槽; 短锁与 snap swap)
+  std::vector<Shard> shards; // [n_threads] 按 tid
 
   // 容量准备 (幂等, 尺寸对得上零分配), 返回计算执行器
-  base::exec::ForkJoin &prepare(const store::ReadPlan &plan, size_t agg_stride) {
+  base::exec::ForkJoin &prepare(const store::ReadScope &scope, const store::ReadPlan &plan, size_t agg_stride) {
     TRACE_N("DistributionPrepare"); // 首帧账目: 批平面 + 全资产 sketch + n_threads × 聚合 sketch
-    const size_t A = scope.axis.size(), n_threads = asset_threads(A);
+    auto &pool = prepare_scan(scope, plan);
     const size_t bs = batch_segs(plan.level), days = bs * store::seg_days(plan.level);
     const size_t asset_stride = bs * store::seg_rows(plan.level);
-    stream.prepare(threads_for(bs), plan, scope.sizes(), SIZE_MAX);
-    for (store::TsPlane &p : stream.buf)
-      p.prepare(A, plan.level, bs, 1);
-    assets.prepare(A, kAssetKllCap, kAssetKllResolution);
-    shards.resize(n_threads);
+    shards.resize(static_cast<size_t>(pool.threads()));
     for (Shard &sh : shards) {
       sh.samples.reserve(asset_stride);
       sh.agg_samples.reserve(asset_stride / agg_stride + 1);
@@ -122,7 +115,7 @@ struct Distribution::Runtime {
       sh.global.clear();
       sh.integrity.clear();
     }
-    return base::exec::ensure(ex, static_cast<int>(n_threads));
+    return pool;
   }
 };
 
@@ -140,8 +133,7 @@ bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const s
   if (!rt_)
     rt_ = std::make_unique<Runtime>();
   Runtime &rt = *rt_;
-  rt.scope = std::move(req.scope);
-  const store::ReadScope &scope = rt.scope;
+  const store::ReadScope &scope = req.scope;
   const size_t A = scope.axis.size(); // A 轴 = 池轴 (扫描 / 抽样预算 / 分母全按它)
   // 展示字段一律不清: 旧图留住, 首批 publish 整体覆盖. 池 / 区间变了 (槽位含义已变) 才重建
   edit([&] {
@@ -156,7 +148,7 @@ bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const s
   });
 
   const store::ReadPlan &rp = spec.plan;
-  const size_t level = rp.level, rpd = level_valid_rows(level), R = store::seg_rows(level), BS = batch_segs(level);
+  const size_t level = rp.level, rpd = level_valid_rows(level), R = store::seg_rows(level);
   const store::Readers rd = scope.readers(fr);
 
   // 预计算: 行 → 日内桶
@@ -173,11 +165,12 @@ bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const s
 
   // 聚合槽抽样 stride: 按总格子数 (有效样本的上界) 折到 kAggTargetSamples 量级.
   // 区间小 → stride=1, 全量进聚合槽, 小数据集下不会被抽到低于 kMinSamples.
-  size_t agg_stride = std::max<size_t>(1, (n_sel * A * R) / kAggTargetSamples);
-  while (agg_stride > 1 && rpd % agg_stride == 0)
-    ++agg_stride; // 与日内行数互质: 整除会让每天固定落在同一批行上, 扭曲日内分布
+  const size_t agg_stride = rule::row_step(n_sel * A * R / kAggTargetSamples, rpd);
+  std::vector<size_t> phase(A);
+  for (size_t a = 0; a < A; ++a)
+    phase[a] = a % agg_stride;
 
-  base::exec::ForkJoin &ex = rt.prepare(rp, agg_stride);
+  base::exec::ForkJoin &ex = rt.prepare(scope, rp, agg_stride);
   rt.pub = snap; // 资产线的 asset / draw 标记 + 各槽尺寸随之带过去 (之后每批整体覆写)
 
   // ==========================================================================
@@ -199,7 +192,7 @@ bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const s
 
       int cur_bin = -1;       // 日内桶 run 跨天延续 (同桶连续样本即一段)
       uint32_t run_begin = 0; // 索引 agg_samples
-      size_t agg_tick = 0;
+      size_t agg_tick = phase[a];
 
       for (size_t i = 0; i < bd; ++i) {
         for (size_t d = 0; d < plan.days; ++d) {
@@ -233,6 +226,7 @@ bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const s
             sh.day_groups.push_back({day_begin, static_cast<uint32_t>(sh.agg_samples.size()), plan.month[di], plan.weekday[di]});
         }
       }
+      phase[a] = agg_tick;
       if (cur_bin >= 0)
         sh.tod_runs.push_back({run_begin, static_cast<uint32_t>(sh.agg_samples.size()), static_cast<uint8_t>(cur_bin)});
 
@@ -276,7 +270,7 @@ bool Distribution::run(Req req, const PerLib<const store::Reader *> &fr, const s
     rt.pub.agg_stride = agg_stride;
     publish_swap(*this, snap, rt.pub, bd);
   };
-  return rt.stream.run(n_sel, BS, cancel, seg_loader<store::TsPlane>(rd, rp, plan, cancel), compute, publish_batch);
+  return rt.scan(rd, rp, plan, cancel, compute, publish_batch);
 }
 
 // ============================================================================

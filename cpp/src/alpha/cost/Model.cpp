@@ -2,6 +2,7 @@
 #include "features/schema/TimeIndex.hpp" // L_sec_to_clock
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
+#include "features/store/Request.hpp"
 #include "lib/base/thread/Epoch.hpp"
 #include "lib/disk/Json.hpp"
 #include "lib/disk/Mirror.hpp"
@@ -193,9 +194,10 @@ std::vector<double> market(std::span<const base::Ymd> dates) {
       continue;
     }
     const std::size_t e = base::lower(m.lib.dates, d);
-    if (m.rd && e >= 2 && m.rd->has_date(m.lib.dates[e - 1]) && m.rd->has_date(m.lib.dates[e - 2])) {
-      for (std::size_t k = 0; k < 2; ++k)
-        m.rd->read(m.lib.dates[e - 1 - k], m.c[k]);
+    const auto day = m.rd && e >= 2 ? features::store::listed_day(m.lib, e - 1) : features::store::Day{};
+    if (day.has && day.has_prev) {
+      m.rd->read(day.date, m.c[0]);
+      m.rd->read(day.prev, m.c[1]);
       r.clear();
       for (std::size_t a = 0; a < m.lib.axis.size(); ++a) {
         const double c1 = m.c[0].get(0, 0, a), v1 = m.c[0].get(0, 1, a), c2 = m.c[1].get(0, 0, a), v2 = m.c[1].get(0, 1, a);

@@ -83,7 +83,7 @@ features::PerLib<LibPlan> plan_libs(const state::SharedData &data) {
     p.lib = features::store::load_lib(l);
     std::vector<base::Ymd> landed; // 已落盘日 (升序)
     if (p.lib.ready()) {
-      std::ranges::copy_if(p.lib.dates, std::back_inserter(landed), [&](base::Ymd d) { return features::store::Reader::has_date(l, d); });
+      landed = features::store::landed_dates(p.lib);
       p.done = landed.size();
       p.resumable = features::compute::resumable(p.lib);
     }

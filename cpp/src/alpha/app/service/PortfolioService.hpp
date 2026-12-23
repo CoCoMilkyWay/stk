@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cassert>
 #include <cstdint>
 #include <functional>
@@ -34,13 +35,14 @@ namespace alpha::app {
 
 struct FactorTask {
   std::string key;
-  factors::FactorScope scope;
+  std::shared_ptr<const factors::FactorScope> scope;
+  features::LibMask libs = 0;
   factors::FactorRef f; // 调仓时刻 f.at = 条目 stat 的 (择时口径取 peak 的)
   rule::HoldId hold = rule::kHoldT1;
   factors::BufAt book;
   std::string sig() const {
-    return key + "|" + std::to_string(amount_wan(scope.cost.amount)) + "|" + std::to_string(scope.cost.top) + "|m" + std::to_string(book.r) + "n" + std::to_string(book.n) + "@" +
-           std::to_string(f.at.r[hold]);
+    return key + (scope->gpu ? "|gpu|" : "|cpu|") + std::to_string(amount_wan(scope->cost.amount)) + "|" + std::to_string(std::bit_cast<uint64_t>(scope->cost.top)) +
+           "|m" + std::to_string(book.r) + "n" + std::to_string(book.n) + "@" + std::to_string(f.at.r[hold]);
   }
 };
 inline constexpr factors::FactorLevelId kBasketLevel = factors::factor_level_of(features::L_1day);

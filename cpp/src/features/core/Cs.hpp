@@ -4,7 +4,7 @@
 #include "features/pool/Panel.hpp"     // pool::Panel (cs_valid 当日成员位)
 #include "features/schema/MetaCol.hpp" // metacol::data_valid
 #include "features/store/Lib.hpp"
-#include "features/store/Plane.hpp" // 上游读: Source / load_source (与读端同一份)
+#include "features/store/Plane.hpp" // 上游读: Source / load_src (与读端同一份)
 #include "features/store/Store.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include <algorithm>
@@ -385,12 +385,7 @@ private:
   void init_side_([[maybe_unused]] LibId lib, [[maybe_unused]] size_t As) {
     if constexpr (Side<SL>::N > 0) {
       store::Source &s = side_src_[SL];
-      s.lib = lib;
-      s.level = SL;
-      s.cs.io.assign(Side<SL>::kFields.begin(), Side<SL>::kFields.end());
-      s.cs.vts.assign(Side<SL>::N, data::orders::kValidAll);
-      s.cur = true;
-      s.carry = Side<SL>::kPrev;
+      s = store::Source::raw(lib, SL, {Side<SL>::kFields.begin(), Side<SL>::kFields.end()}, Side<SL>::kPrev);
       side_buf_[SL].cur.preallocate(As, SL, Side<SL>::N);
       if constexpr (Side<SL>::kPrev)
         side_buf_[SL].prev.preallocate(As, SL, Side<SL>::N);

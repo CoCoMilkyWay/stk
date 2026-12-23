@@ -110,6 +110,8 @@ bool FactorsService::run(FactorsRequest &req) {
                                        sync();
                                      }};
   const factors::Rc rc = factors::run_jobs(sc, flow(), fs, req.spec.jobs, /*save=*/true, hooks);
+  // 中断前也可能已有文件落盘；由实际完成这一轮的线程发布。
+  ++factors::files_gen;
   {
     std::lock_guard<std::mutex> lock(mutex);
     step.reset(), step_file.clear(), step_i = step_n = 0;

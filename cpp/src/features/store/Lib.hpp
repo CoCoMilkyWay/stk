@@ -26,6 +26,7 @@
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -102,5 +103,20 @@ std::string lib_day_file(LibId id, base::Ymd d, size_t level); // <库>/YYYY/MM/
 std::string lib_snap_file(LibId id);                           // <库>/snapshot.bin (续算点, features/store/Snap.hpp)
 Lib load_lib(LibId id);                                        // 读清单; 无清单 → 未建库 (id / dir 仍有效)
 void save_lib(const Lib &lib);                                 // 写清单 (原子替换)
+
+// 一份读请求的库集。清单在发请求时固定，整轴落盘日到 worker 真要用时才枚举。
+// 同一请求的子域只共享所选库；写端和单日旁读不构造整轴。
+class Catalog {
+public:
+  const Lib &load(LibId id);
+  const Lib &operator[](LibId id) const;
+  const std::vector<base::Ymd> &dates(LibId id) const;
+  Catalog select(LibMask mask) const;
+
+private:
+  struct Entry;
+  PerLib<std::shared_ptr<const Entry>> entries_;
+};
+std::vector<base::Ymd> landed_dates(const Lib &lib);
 
 } // namespace features::store

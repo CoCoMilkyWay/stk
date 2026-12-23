@@ -31,7 +31,7 @@ struct ScopeBarState {
   bool pool_defaulted = false;    // 首次进页已把所选池定成因子最多的池
 };
 
-// files_gen = AlphaHub::files_gen; 返回 true = 年数变了 (调用方落 ui.json)
+// files_gen = 正式库文件代; 返回 true = 年数变了 (调用方落 ui.json)
 bool scope_bar(ScopeBarState &s, state::SharedData &data, uint64_t files_gen);
 
 } // namespace alpha::gui

@@ -150,7 +150,7 @@ SessionSet detail::sessions_now() {
   return in;
 }
 
-SessionId session_of(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].session : SessionId::A; }
+SessionId session_of(Ref r) { return r.is(kForeign) ? kForeignDefs[r.key].venue.session : SessionId::A; }
 
 Path24 split24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray) {
   Path24 p;

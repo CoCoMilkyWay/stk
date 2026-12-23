@@ -121,8 +121,6 @@ struct FactorDir {
   bool operator==(const FactorDir &) const = default;
 };
 FactorDir factor_dir_of(const std::string &pool, FactorLevelId lv);
-// 请求的库清单 (GUI 线程读): 因子池两档库 (Bar = 标签库 / bar.* 叶 / 日频原料; Lob = lob.* 叶); 余库空. 未建库的清单 ready() == false
-features::PerLib<features::store::Lib> factor_libs(const std::string &pool);
 
 // ---- 字段表视图 (GUI 线程从 Feature 建一次, 每层一份全部页共享, worker 只读; 与池无关) ----
 // 一列 = (档, 层, 列下标), 库随因子池定 (lib_id(池, 档)): 叶 / 门控 / 标签 / 成本 / K 线 / 日频原料同一个类型, 进读计划同一个 ref
@@ -154,6 +152,15 @@ struct XCols {
   std::map<std::string, LeafId, std::less<>> index;                     // 叶名 → LeafId
   const FeatureCol *find(std::string_view code) const;                  // 不在 → nullptr
   std::vector<LeafId> ids(const std::vector<std::string> &codes) const; // 须都在
+  struct Use {
+    const FeatureCol *lob = nullptr, *target = nullptr;
+    size_t finest = features::kLevelCount;
+    features::LibMask libs(features::PoolId pool) const {
+      return features::lib_bit(label_lib(pool)) | (lob ? features::lib_bit(lob->ref(pool).lib) : 0);
+    }
+    void add(const FeatureCol &c);
+  };
+  Use use(const factor::expr::Expr &e) const;
 };
 // 池估值七口 (收益率口径 = 分子 / 市值, 按 Weight 平均: 等权 = 个股均值, 加权 = 整体法 Σ分子 / Σ市值; Ledger → Market VAL / MARGIN 页):
 //   估值五口 [kValEp, kValRz): EP = 净利, BP = 权益, SP = 营收, CP = 经营现金流, DY = 分红 (高 = 便宜, 分子过 0 连续; 个股不可算 → 不计入)
@@ -219,12 +226,12 @@ struct FeatureTable {
   factor::expr::FeatureLookup lookup() const; // 给 Expr::parse 注入 (比网格细的层 → FINER; 回归目标 = label_leaf)
   // 持有期 hold 的回归目标叶名 (y.lab 的做多列); 本层无该持有期 → 空串
   std::string label_leaf(rule::HoldId hold) const;
-  // 因子层 = 最细叶层: 无叶落在网格层 → false + err (该放更粗的层目录). parse 过的模板调 (目标叶不计)
-  bool check_grid(const factor::expr::Expr &e, std::string &err) const;
+  bool parse_template(std::string_view src, factor::expr::Expr &e, factor::stat::Frame &frame, std::string &err) const;
+  bool parse_value(std::string_view src, factor::expr::Expr &e, std::string &err) const;
+  // 模板与具体因子都要核根和最细叶层；普通子式只走 parse_value。
+  bool check_root(const factor::expr::Expr &e, factor::stat::Frame &frame, std::string &err) const;
   // 已校验过的规范串 (scan / 构建器出的模板 / 权重) 再解析; 不成 → assert
   factor::expr::Expr reparse(std::string_view canon) const;
-  // 模板的自由 h 落为 hold 再解析 (Search / 权重比对按所评持有期; 无自由 h 即 reparse)
-  factor::expr::Expr reparse_at(std::string_view canon, rule::HoldId hold) const;
 };
 // LB 列按协议表 (lib/rule/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok
 FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId lv);
@@ -238,20 +245,21 @@ std::string now_str();
 // 作用域: 各服务同一份; 评估期 / A 轴按因子在 worker 解析 (Scope domain_of)
 inline constexpr int kEvalYears = 1; // 评估期默认只留最近几年 (Alpha 页顶 / Agent Mine 页各自可改)
 struct FactorScope {
-  FactorLevelId lv = 0;                        // 因子层 (= ft->lv)
-  std::string pool;                            // 因子池
-  FactorDir dir;                               // factor_dir_of(pool, lv)
-  std::shared_ptr<const FeatureTable> ft;      // 该层字段表 (每层建一次, 各请求共享; worker 只读)
-  features::PerLib<features::store::Lib> libs; // factor_libs
-  int years = 0;                               // 评估期只留最近几年 (0 = 全期: Market 组合)
-  rule::CostSpec cost;                         // Config::cost (成本金额段 + 冲击封顶)
+  FactorLevelId lv = 0;                   // 因子层 (= ft->lv)
+  std::string pool;                       // 因子池
+  FactorDir dir;                          // factor_dir_of(pool, lv)
+  std::shared_ptr<const FeatureTable> ft; // 该层字段表 (每层建一次, 各请求共享; worker 只读)
+  features::store::Catalog libs;
+  int years = 0;       // 评估期只留最近几年 (0 = 全期: Market 组合)
+  rule::CostSpec cost; // Config::cost (成本金额段 + 冲击封顶)
   bool gpu = false;
   base::Ymd clip0 = 0, clip1 = 99999999; // 评估期再截取 [clip0, clip1] (含两端; 预热仍在截下的一段之前; 缺省 = 不截)
   bool clip_fit = false;                 // 截下的一段整期一块装不下: 真 = 起点逐年后移到装得下 (留紧挨 clip1 的一段), 假 = 报错
   bool clipped() const { return clip0 > 0 || clip1 < 99999999; }
 };
 // 层 / 池 / 目录 / 字段表 / 年数 / 封顶 / 成本口径 (cost) / 后端恒填; 资产轴未就绪 (axis_ready 假: 数据库未扫) / 标签库未建 → false (libs 不可用)
-bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc);
+bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc,
+                       features::store::Catalog *shared = nullptr);
 // 评估年数上限 (池 × 层; 本次运行内只降不升, 线程安全): 整期一块的作业装不下时记下装得下的最多年数, UI 年数随之封顶 (0 = 未触顶)
 void cap_years(const std::string &pool, FactorLevelId lv, int years);
 int year_cap(const std::string &pool, FactorLevelId lv);

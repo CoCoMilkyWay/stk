@@ -79,15 +79,47 @@ std::string FeatureTable::label_leaf(rule::HoldId hold) const {
   return std::string(features::tier_name(c.tier)) + "." + features::kLevelToken[c.level] + "." + feature->meta(c.tier).features[c.level][c.col].code;
 }
 
-bool FeatureTable::check_grid(const factor::expr::Expr &e, std::string &err) const {
-  const FactorLevel &l = factor_level(lv);
-  size_t finest = features::kLevelCount;
+void XCols::Use::add(const FeatureCol &c) {
+  assert(c.allowed || c.target);
+  if (c.target) {
+    if (!target)
+      target = &c;
+    return;
+  }
+  finest = std::min(finest, c.level);
+  if (!lob && c.tier == features::TierId::Lob)
+    lob = &c;
+}
+
+XCols::Use XCols::use(const factor::expr::Expr &e) const {
+  Use out;
   for (const factor::expr::Node &n : e.nodes)
-    if (n.op < 0 && !n.target) {
-      const FeatureCol *c = x.find(n.feature);
-      assert(c && "parse 过的叶须在字段表里");
-      finest = std::min(finest, c->level);
+    if (n.op < 0) {
+      const FeatureCol *c = find(n.feature);
+      assert(c);
+      out.add(*c);
     }
+  return out;
+}
+
+bool FeatureTable::parse_template(std::string_view src, factor::expr::Expr &e, factor::stat::Frame &frame, std::string &err) const {
+  return factor::expr::parse(src, lookup(), seg, e, err) && factor::expr::tmpl_ok(e, err) && check_root(e, frame, err);
+}
+
+bool FeatureTable::parse_value(std::string_view src, factor::expr::Expr &e, std::string &err) const {
+  if (!factor::expr::parse(src, lookup(), seg, e, err))
+    return false;
+  if (!e.is_template())
+    return true;
+  err = "含自由参数 (裸 d / k / k2 / h / w): 具体式须写数字，h 写持有期 token，w 写 [数字, ...]";
+  return false;
+}
+
+bool FeatureTable::check_root(const factor::expr::Expr &e, factor::stat::Frame &frame, std::string &err) const {
+  if (!factor::expr::root_frame(e, seg, frame, err))
+    return false;
+  const FactorLevel &l = factor_level(lv);
+  const size_t finest = x.use(e).finest;
   if (finest == features::kLevelCount || finest == l.level) // 无特征叶 (纯生成算子) 随目录层
     return true;
   assert(finest > l.level);
@@ -102,11 +134,6 @@ factor::expr::Expr FeatureTable::reparse(std::string_view canon) const {
   assert(ok && "已校验的规范串必可再解析");
   (void)ok;
   return e;
-}
-
-factor::expr::Expr FeatureTable::reparse_at(std::string_view canon, rule::HoldId hold) const {
-  const factor::expr::Expr t = reparse(canon);
-  return factor::expr::free_hold(t) ? reparse(factor::expr::bind_hold(t, hold)) : t;
 }
 
 FactorLevelId factor_level_of(std::string_view name) {
@@ -173,15 +200,6 @@ std::vector<std::string> FactorDir::files() const {
 }
 
 FactorDir factor_dir_of(const std::string &pool, FactorLevelId lv) { return {.key = {.pool = pool, .level = factor_level(lv).name}}; }
-
-features::PerLib<features::store::Lib> factor_libs(const std::string &pool) {
-  features::PerLib<features::store::Lib> libs;
-  for (const features::TierId t : features::kTierIds) {
-    const features::LibId l = features::lib_id(features::store::pool_id(pool), t);
-    libs[l] = features::store::load_lib(l);
-  }
-  return libs;
-}
 
 FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId id) {
   const FactorLevel &lv = factor_level(id);
@@ -280,7 +298,8 @@ std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, F
   return v[lv];
 }
 
-bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc) {
+bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_ptr<const FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorScope &sc,
+                       features::store::Catalog *shared) {
   assert(ft && years >= 0);
   const FactorLevelId lv = ft->lv;
   sc = FactorScope{};
@@ -293,8 +312,16 @@ bool make_factor_scope(bool axis_ready, const rule::CostSpec &cost, std::shared_
   sc.gpu = gpu;
   if (!axis_ready)
     return false; // 资产轴未就绪 (数据库未扫), 读不了特征库
-  sc.libs = factor_libs(pool);
-  return sc.libs[label_lib(features::store::pool_id(pool))].ready(); // 标签库未建 → false; 叶所在库未建由评估域报 (span_of)
+  const auto id = features::store::pool_id(pool);
+  features::LibMask mask = 0;
+  for (auto tier : features::kTierIds) {
+    const auto l = features::lib_id(id, tier);
+    (shared ? *shared : sc.libs).load(l);
+    mask |= features::lib_bit(l);
+  }
+  if (shared)
+    sc.libs = shared->select(mask);
+  return sc.libs[label_lib(id)].ready();
 }
 
 namespace {

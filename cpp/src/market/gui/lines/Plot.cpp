@@ -127,7 +127,7 @@ ImPlotPoint slice_pt(const LinesSlice &s, size_t i) { return {s.x(i), s.y(i)}; }
 // 线的日末视图点 (PlotLineG; p = Line, 共 e.size() 点): 0 = 起点 (前收), i = 活跃日 f + i − 1 的末点 (x = 该日末根)
 ImPlotPoint day_end_pt(int i, void *p) {
   const Line &c = *static_cast<const Line *>(p);
-  return i == 0 ? ImPlotPoint(c.x[0], c.y[0]) : ImPlotPoint(slot_x(static_cast<size_t>(c.f + i - 1), kLastSlot), c.e[static_cast<size_t>(i)]);
+  return i == 0 ? ImPlotPoint(c.x_at(0), c.e[0]) : ImPlotPoint(slot_x(static_cast<size_t>(c.f + i - 1), kLastSlot), c.e[static_cast<size_t>(i)]);
 }
 void push_tag(std::vector<kit::EndTag> &tags, const ImPlotRect &lim, const LinesSlice &s, ImU32 col, std::string text) {
   push_tag(tags, lim, s.size(), [&](size_t i) { return slice_pt(s, i); }, col, std::move(text));
@@ -188,6 +188,7 @@ struct PlotFrame {
 //      其余 抽稀后 hold24 (只在源里相邻处补持平); 该标的不交易的段 (gray24) 只淡灰画, 彩线让开 (live24); 区间含末日 = 各线末点持平到此刻 (PlotFrame::now) ----
 struct ThinKey {
   uint64_t view = 0;
+  uint64_t live = 0;
   const LinesSlice *s = nullptr;
   float w = 0;
   double now = 0; // 末点持平到的此刻 (按秒取整; 变了重抽)
@@ -239,7 +240,7 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
   const float pw = std::max(1.0f, pf.w);
   Thinned &th = pf.memo.thin[label];
   const double now = std::isfinite(pf.now) ? std::floor(pf.now * 60.0) / 60.0 : 0.0;
-  th.update({pf.view, &s, pw, now}, [&](Path24 &t) {
+  th.update({pf.view, s.live, &s, pw, now}, [&](Path24 &t) {
     t = {};
     std::vector<double> x, y; // 抽稀点
     std::vector<size_t> src;
@@ -257,13 +258,12 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
       market::quote::live24(x, y, g, t.cx, t.cy);
       return;
     }
-    std::vector<size_t> at;                                                                                           // 扫的点 (切片下标); 空 = 全扫
-    if (const std::vector<uint32_t> &lod = s.c.c->lod; !lod.empty() && x1 - x0 >= static_cast<double>(kSlots) * pw) { // 一列 ≥ 一日: 只扫起点 + 各日 首 / 低 / 高 / 末 (Line::lod) + 尾
+    std::vector<size_t> at; // 扫的点 (切片下标); 空 = 全扫
+    if (s.path && x1 - x0 >= static_cast<double>(kSlots) * pw) {
       at.push_back(0);
-      for (auto it = std::ranges::upper_bound(lod, static_cast<uint32_t>(s.j0)); it != lod.end() && *it < s.j1; ++it)
-        at.push_back(*it - s.j0);
-      for (size_t j = std::max(s.c.c->x.size(), s.j0 + 1); j < s.j1; ++j)
-        at.push_back(j - s.j0);
+      at.insert(at.end(), s.path->lod.begin(), s.path->lod.end());
+      for (size_t j = s.path->points.size() + 1; j < s.size(); ++j)
+        at.push_back(j);
     }
     const auto pk = [&](size_t k) { return at.empty() ? k : at[k]; };
     thin(at.empty() ? s.size() : at.size(), [&](size_t k) { return s.x(pk(k)); }, [&](size_t k) { return s.y(pk(k)); }, x0, x1, pw, pf.ck, x, y, src);

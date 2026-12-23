@@ -75,20 +75,6 @@ void drop_weights(const FactorDir &dir, std::string_view file) {
     disk::remove(dir.weight, k);
 }
 
-constexpr const char *kTmplNeg = "模板不带方向 (前导 -): 方向由 Search 定, 写进权重";
-
-// 模板源串 → 规范串 (parse + 参数全交 Search + 无方向 + 格点 + root_frame 过); 不合法 → false + err
-bool parse_template(const FeatureTable &features, std::string_view src, factor::expr::Expr &e, std::string &err) {
-  factor::stat::Frame fr;
-  if (!factor::expr::parse(src, features.lookup(), features.seg, e, err) || !factor::expr::tmpl_ok(e, err))
-    return false;
-  if (e.neg) {
-    err = kTmplNeg;
-    return false;
-  }
-  return features.check_grid(e, err) && factor::expr::root_frame(e, features.seg, fr, err);
-}
-
 } // namespace
 
 // ============================================================================
@@ -145,7 +131,6 @@ const FactorHold *Factor::find(rule::HoldId h) const {
 }
 
 Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTable &ft) {
-  const factor::expr::FeatureLookup fl = ft.lookup();
   Factor f;
   f.file = std::string(file);
   f.name_en = dir.of(file).name;
@@ -173,15 +158,9 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
     return f;
   }
   factor::expr::Expr t; // 模板
-  if (!factor::expr::parse(f.expr_raw, fl, ft.seg, t, f.error) || !factor::expr::tmpl_ok(t, f.error) || !ft.check_grid(t, f.error))
+  if (!ft.parse_template(f.expr_raw, t, f.frame, f.error))
     return f;
-  if (t.neg) {
-    f.error = kTmplNeg;
-    return f;
-  }
   f.tmpl = t.canon; // 表里显示规范串, 便于看根
-  if (!factor::expr::root_frame(t, ft.seg, f.frame, f.error))
-    return f;
   // 本池权重: 对得上基 (tmpl 按现行写法重解析后与基模板同一规范串 ∧ type = 基收益口径) 才用; 对不上 = 孤儿 (基的模板 / 口径换过), 同读不回 (按布局表处置: 删); 皆无权重.
   //   本层标签档逐档 (档序) 取头; 带 expr 的档核是模板的实例, 再取 stat
   if (!disk::load(dir.weight, dir.of(file), [&](const std::string &text) {
@@ -190,8 +169,9 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
         factor::stat::Ret r = factor::stat::Ret::Excess;
         disk::need(wj.is_object() && it != wj.end() && it->is_string() && json_ret(wj, r), "权重: 缺 tmpl / type");
         factor::expr::Expr wt;
+        factor::stat::Frame frame;
         std::string err;
-        disk::need(factor::expr::parse(it->get<std::string>(), fl, ft.seg, wt, err) && wt.canon == t.canon && r == f.ret, "权重: 与基的模板 / 收益口径对不上 (孤儿)");
+        disk::need(ft.parse_template(it->get<std::string>(), wt, frame, err) && wt.canon == t.canon && r == f.ret, "权重: 与基的模板 / 收益口径对不上 (孤儿)");
         const auto run = wj.find("run");
         const auto hs = wj.find("holds");
         for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
@@ -207,11 +187,11 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
           h.expr = e->get<std::string>();
           const std::string at = "holds." + std::string(hold_token(mk.hold));
           factor::expr::Expr w;
-          if (!factor::expr::parse(h.expr, fl, ft.seg, w, h.error)) {
+          if (!ft.parse_value(h.expr, w, h.error)) {
             h.error = at + ": " + h.error;
             continue;
           }
-          if (!factor::expr::instance_of(ft.reparse_at(t.canon, mk.hold), w)) {
+          if (!factor::expr::instance_of(t, w, nullptr, &mk.hold)) {
             h.error = at + " 不是模板的实例 (结构 / 固定参数须同模板, 自由参数须落值; 自由 h 落为该档)";
             continue;
           }
@@ -264,7 +244,6 @@ void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &ou
     out.push_back(std::move(x));
   };
   bool any = false;
-  const bool tm = timed(f.frame, ft.seg);
   for (const FactorHold &h : f.holds) {
     if (h.expr.empty())
       continue;
@@ -277,7 +256,7 @@ void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &ou
       const factor::expr::Dag d = factor::expr::build(e);
       w.expr = h.expr;
       w.n_ops = e.n_ops, w.n_features = static_cast<int>(d.features.size()), w.n_slots = d.n_slots;
-      if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat)
+      if (const EvalStat *st = f.display(h, ft.seg))
         static_cast<EvalStat &>(w) = *st, w.has_stat = true;
     }
     emit(std::move(w));
@@ -290,12 +269,9 @@ void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &ou
 // 写: 构建器 Add / Update / Delete / set_factor_type
 // ============================================================================
 
-std::string add_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view name, std::string_view name_cn,
-                            std::string_view expr_src, std::string_view note, std::string &err) {
-  assert(valid_factor_name(name) && valid_factor_name_cn(name_cn));
-  factor::expr::Expr e;
-  if (!parse_template(features, expr_src, e, err))
-    return "";
+std::string add_factor_file(const FactorDir &dir, std::string_view name, std::string_view name_cn,
+                            const factor::expr::Expr &e, std::string_view note, std::string &err) {
+  assert(valid_factor_name(name) && valid_factor_name_cn(name_cn) && !e.canon.empty() && !e.neg);
   const std::string file = std::string(name) + ".json";
   if (disk::exists(dir.file, dir.of(file))) {
     err = "已存在 " + file;
@@ -312,11 +288,8 @@ std::string add_factor_file(const FactorDir &dir, const FeatureTable &features, 
 }
 
 std::string update_factor_file(const FactorDir &dir, const FeatureTable &features, std::string_view file, std::string_view new_name,
-                               std::string_view name_cn, std::string_view expr_src, std::string_view note, std::string &err) {
-  assert(valid_factor_name(new_name) && valid_factor_name_cn(name_cn));
-  factor::expr::Expr e;
-  if (!parse_template(features, expr_src, e, err))
-    return "";
+                               std::string_view name_cn, const factor::expr::Expr &e, std::string_view note, std::string &err) {
+  assert(valid_factor_name(new_name) && valid_factor_name_cn(name_cn) && !e.canon.empty() && !e.neg);
   const std::string new_file = std::string(new_name) + ".json";
   if (!disk::exists(dir.file, dir.of(file))) {
     err = "已不在 " + std::string(file);
@@ -337,7 +310,8 @@ std::string update_factor_file(const FactorDir &dir, const FeatureTable &feature
   if (const auto old_expr = j.find("expr"); old_expr != j.end() && old_expr->is_string()) {
     factor::expr::Expr old_e;
     std::string old_err;
-    if (factor::expr::parse(old_expr->get<std::string>(), features.lookup(), features.seg, old_e, old_err))
+    factor::stat::Frame frame;
+    if (features.parse_template(old_expr->get<std::string>(), old_e, frame, old_err))
       expr_changed = old_e.canon != e.canon;
   }
   j["expr"] = e.canon;

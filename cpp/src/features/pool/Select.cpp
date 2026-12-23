@@ -261,14 +261,6 @@ size_t src_of(Rebal rb, std::span<const base::Ymd> rows, base::Ymd d) {
 
 bool rebal_at(Rebal rb, base::Ymd prev, base::Ymd d) { return rb == kRebalDay || week_of(prev) != week_of(d); }
 
-std::vector<base::Ymd> landed(const store::Lib &lib) {
-  std::vector<base::Ymd> v;
-  for (const base::Ymd d : lib.dates)
-    if (store::Reader::has_date(lib.id, d))
-      v.push_back(d);
-  return v;
-}
-
 bool extends(std::span<const base::Ymd> done, std::span<const base::Ymd> now) {
   return !done.empty() && done.size() <= now.size() && std::equal(done.begin(), done.end(), now.begin());
 }
@@ -279,7 +271,7 @@ AllBar all_bar(std::string_view what) {
     b.lack = std::string(what) + ": 先在 Beta → Compute 算好 all 池的 Bar 库.";
     return b;
   }
-  b.dates = landed(b.lib);
+  b.dates = store::landed_dates(b.lib);
   if (b.dates.size() < 2) // 首日只给成员 / 基准, 次日起才有收益
     b.lack = "all.bar 特征库落盘不足 2 日.";
   return b;
@@ -330,7 +322,7 @@ float Strip::omega(size_t r, size_t q, size_t a, Weight w, Drift d) const {
 
 namespace {
 
-std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::vector<base::Ymd> rows, const std::shared_ptr<const Strip> &cur,
+std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const base::Ymd> rows, const std::shared_ptr<const Strip> &cur,
                                          const std::atomic<bool> &cancel, base::Progress &prog) {
   assert(lib.id == kAllBar && lib.ready() && "原料带的源 = 已建的 all.bar 库");
   static std::atomic<uint64_t> lines{0};
@@ -342,7 +334,7 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::vector<base
   const size_t A = lib.axis.size(), lo = keep ? cur->days() : 0, R = rows.size();
   assert(A > 0 && A <= UINT16_MAX && R > lo);
   auto t = keep ? std::make_shared<Strip>(*cur) : std::make_shared<Strip>();
-  t->axis = lib.axis, t->dates = std::move(rows);
+  t->axis = lib.axis, t->dates.assign(rows.begin(), rows.end());
   if (!keep)
     t->line = ++lines;
   t->cls.resize(R * A), t->n_listed.resize(R * kClasses), t->ind.resize(R * A), t->mcap.resize(R * A), t->grow.resize(R * A), t->gain.resize(R * A), t->eo.resize(R * A);
@@ -399,11 +391,11 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::vector<base
 
 } // namespace
 
-std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog) {
+std::shared_ptr<const Strip> strip(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog) {
   static base::Epochal<Shelf<Strip>> shelf;
   auto &[mu, cur] = shelf.get();
   const std::lock_guard<std::mutex> lock(mu);
-  auto next = build_strip(lib, landed(lib), cur, cancel, prog);
+  auto next = build_strip(lib, dates, cur, cancel, prog);
   if (next)
     cur = next;
   return next;
@@ -411,7 +403,7 @@ std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool
 
 std::shared_ptr<const Strip> strip_tail(const AllBar &bar, size_t n, const std::atomic<bool> &cancel, base::Progress &prog) {
   assert(n > 0 && n <= bar.dates.size());
-  return build_strip(bar.lib, {bar.dates.end() - static_cast<std::ptrdiff_t>(n), bar.dates.end()}, nullptr, cancel, prog);
+  return build_strip(bar.lib, std::span(bar.dates).last(n), nullptr, cancel, prog);
 }
 
 bool rank(const store::Lib &lib, const Strip &t, Style st, base::exec::ForkJoin &ex, const std::atomic<bool> &cancel, base::Progress &prog, Orders &rk) {
@@ -555,11 +547,11 @@ void Picks::pools(base::Ymd d, std::span<PoolMask> in) const {
       in[a] |= pool_bit(p);
 }
 
-std::shared_ptr<const Picks> picks(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog) {
+std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog) {
   static base::Epochal<Shelf<Picks>> shelf;
   auto &[mu, cur] = shelf.get();
   const std::lock_guard<std::mutex> lock(mu);
-  std::shared_ptr<const Strip> t = strip(lib, cancel, prog);
+  std::shared_ptr<const Strip> t = strip(lib, dates, cancel, prog);
   if (!t)
     return nullptr;
   if (cur && cur->strip == t)
@@ -597,11 +589,8 @@ std::shared_ptr<const Picks> picks(const store::Lib &lib, const std::atomic<bool
   return cur;
 }
 
-std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Tmp &tmp) {
+std::vector<Aid> picks_at(const store::Lib &lib, std::span<const base::Ymd> rows, PoolId p, base::Ymd d, const Tmp &tmp) {
   assert(lib.id == kAllBar && lib.ready() && p != kAllPool && p < n_pools() && "选股: all.bar 库上的子池");
-  std::vector<base::Ymd> rows = landed(lib);
-  assert((tmp.dates.empty() || rows.empty() || rows.back() < tmp.dates.front()) && "临时日须接在已落盘日之后");
-  rows.insert(rows.end(), tmp.dates.begin(), tmp.dates.end());
   const size_t r = src_of(store::pool_def(p).spec.rebal(), rows, d);
   if (r == SIZE_MAX)
     return {};

@@ -907,7 +907,7 @@ struct KlineKey {
   bool operator==(const KlineKey &) const = default;
 };
 struct StockData {
-  PlotBars intra;                    // 日内 (未并根)
+  base::Stage<int, PlotBars> intra;  // 日内按并根档
   std::vector<Candle> days;          // K 线的日根 [k] (= 源的日序列)
   std::vector<base::Ymd> dates;      // [k] 日根的日 (K 线滚轮的日轴)
   base::Stage<KlineKey, PlotBars> k; // K 线视野的根 (视野 / 图宽变才重建)
@@ -917,13 +917,18 @@ struct StockSeries : base::Stage<StockKey, StockData> {};
 namespace {
 
 // 两图 (同一形: 档窗口 = 家; 界 = 日内的日轴 ⇄ K 线的全史): 日内 = 日轴各日
-void plot_intraday(const char *name, const PlotBars &intra, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
-  const size_t nd = std::max<size_t>(1, intra.days.size());
+void plot_intraday(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
+  const size_t nd = std::max<size_t>(1, c.key.days.size());
   const double lo = day_edge(0), hi = day_edge(nd);
   st.iv.x.reset({id, st.intraday, nd}, lo, hi);
   st.iv.x.settle({lo, hi, lo, hi, kMinSpan}); // 上帧记下的视野交互先落定: 本帧的根 / 图即按新视野
-  PlotBars s = intra;
-  merge(s, lod(st.iv.x.hi - st.iv.x.lo, size.x, false));
+  const int g = lod(st.iv.x.hi - st.iv.x.lo, size.x, false);
+  c.val.intra.update(g, [&](PlotBars &b) {
+    b = {};
+    intra_bars(c.key.src, c.key.days, b, false);
+    merge(b, g);
+  });
+  const PlotBars &s = c.val.intra.val;
   plot_chart(name, s, st.iv, size, [&] { kit::btn_bar(kIntraSpans, st.intraday); }, notice_marks(notices, s, sel.cats), sel);
 }
 // K 线: 家窗口 = 家档 (ChartState::kline) 的区间 (span_d0 ~ 末日, 与 Lines 主图同一档位条); 历史不足一档 → 左端按交易日外推, 历史靠右、左侧留空;
@@ -969,7 +974,7 @@ void charts(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   }
   const float iw = avail.x - bw - gap;
   const float top_h = std::floor((avail.y - gap) * 0.6f);
-  plot_intraday("##ichart", c.val.intra, id, st, ImVec2(iw, top_h), notices, sel);
+  plot_intraday("##ichart", c, id, st, ImVec2(iw, top_h), notices, sel);
   ImGui::SetCursorScreenPos(ImVec2(p0.x + iw + gap, p0.y));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::BeginChild("##book", ImVec2(bw, top_h), false);
@@ -1019,7 +1024,6 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     d = {.days = k_days(src)};
     for (const Candle &k : d.days)
       d.dates.push_back(k.date);
-    intra_bars(src, days, d.intra, false);
   });
 
   char note[256];

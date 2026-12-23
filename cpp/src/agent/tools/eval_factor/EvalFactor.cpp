@@ -29,20 +29,6 @@ namespace {
 
 namespace fx = factor::expr;
 
-// 搜出的不加窗点 (fills_of 的 "<Op>.<键>=<值>" 项): 窗长 1 的 Sum / Mean / Max / Min / Wma / WMean / Quantile 与 k = 1 的 MeanEma 即输入本身
-std::vector<std::string> idle_of(const std::string &fills) {
-  static constexpr std::string_view kIdle[] = {"TsSumRoll.d=1", "TsMeanRoll.d=1", "TsMaxRoll.d=1", "TsMinRoll.d=1", "TsWmaRoll.d=1", "TsWMeanRoll.d=1", "TsQuantileRoll.d=1", "TsMeanEma.k=1"};
-  std::vector<std::string> o;
-  for (size_t b = 0; b < fills.size();) {
-    const size_t e = std::min(fills.find(", ", b), fills.size());
-    const std::string_view f = std::string_view(fills).substr(b, e - b);
-    if (std::ranges::contains(kIdle, f))
-      o.emplace_back(f);
-    b = e + 2;
-  }
-  return o;
-}
-
 // 一档的扫参 (只有毛量: Search 不记流水)
 Sweep sweep_of(alpha::factors::SearchTrace &&r) {
   Sweep s{.slots = std::move(r.slots)};
@@ -185,7 +171,6 @@ Page TrialRes::page() const {
   static const Sweep kNoSweep;
   const Sweep &sw = r.sweep ? *r.sweep : kNoSweep;
   const size_t P = sw.pts.size();
-  const std::string fills = fills_of(r.tmpl, w->expr);
   const bool swept = !sw.slots.empty();
   const std::string gate_line = (gate_miss(gate, r).empty() ? "达入库门槛: " : "未达入库门槛: ") + gate_cmp(gate, r);
   const bool has_w = std::ranges::any_of(sw.slots, [](const std::string &s) { return s.find(".w") != std::string::npos; });
@@ -202,11 +187,11 @@ Page TrialRes::page() const {
   if (swept)
     head.push_back(read_of(std::move(read)));
   head.emplace_back(swept ? "Search: " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗" : std::string("Search: 没有自由参数, 只评模板本身这一点"));
-  if (const std::vector<std::string> idle = idle_of(fills); !idle.empty())
-    head.emplace_back("窗退化: " + base::str::join(idle, " / ") + " 即输入本身, 这一层没起作用 (去掉它, 或说明为什么要窗)");
+  if (!w->idle.empty())
+    head.emplace_back("窗退化: " + base::str::join(w->idle, " / ") + " 即输入本身, 这一层没起作用 (去掉它, 或说明为什么要窗)");
   head.emplace_back(gate_line);
   p.h3("调参").h4("判优").bullets(std::move(head));
-  Tab t{{"指标", swept && !fills.starts_with('`') ? "最佳 `" + fills + "`" : std::string("最佳")}, {}};
+  Tab t{{"指标", swept ? "最佳 `" + w->fills + "`" : std::string("最佳")}, {}};
   if (swept)
     t.head.push_back(std::to_string(P) + " 点平均");
   const auto row = [&](const char *name, const std::string &best, double bt, const std::string &av, double at) {

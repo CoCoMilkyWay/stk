@@ -89,12 +89,12 @@ rule::HoldId controls(FactorView &v, TabInspectState &ui, const app::InspectResu
   }
   ImGui::EndGroup();
   // 调仓时刻 (择时口径) = "调仓 ◂ HH:MM 手点|自动 ▸": ◂ ▸ 钉到前 / 后一个日内 rIC 有值的行 (自动重算); 钉住时点时刻 = 解钉回自动; 显示的是要算的 (钉了即换, 不等结果)
-  if (const factor::stat::HoldStat *hs = res ? res->find_hold(cur_hold) : nullptr; hs && hs->row >= 0) {
+  if (const int hi = res ? res->index_of(cur_hold) : -1; hi >= 0 && res->by_hold[hi].row >= 0) {
     ImGui::SameLine(0.f, kCtlGap);
     int16_t &pin = ui.pin.r[cur_hold];
     const bool pinned = pin >= 0;
-    const int S = factor_level(res->lv).seg, at = pinned ? pin : hs->row;
-    const float *tod = res->tod_at(static_cast<int>(hs - res->hold));
+    const int S = factor_level(res->lv).seg, at = pinned ? pin : res->by_hold[hi].row;
+    const float *tod = res->tod_at(hi);
     const int prev = tod_step(tod, S, at, -1), next = tod_step(tod, S, at, +1);
     const std::vector<std::string> clk = row_clocks(ft.lv);
     ImGui::BeginGroup();

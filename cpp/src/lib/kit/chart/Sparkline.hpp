@@ -89,17 +89,50 @@ inline bool sparkline(const float *xs, const float *ys, int n, ImVec2 size,
   return hovered;
 }
 
+// 同一条线在固定列宽下的相对像素列。缩放与悬停仍读原点。
+struct SparkBins {
+  struct Col {
+    int c;
+    double lo, hi, last;
+    bool gap, gray;
+  };
+  std::vector<Col> cols;
+  double peak = 0;
+  void build(std::span<const double> xs, std::span<const double> ys, std::span<const uint8_t> gray, double x0, double x1, float width) {
+    assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()));
+    cols.clear();
+    peak = 0;
+    bool gap = false;
+    for (size_t i = 0; i < xs.size(); ++i) {
+      if (!std::isfinite(ys[i])) {
+        gap = true;
+        continue;
+      }
+      peak = std::max(peak, std::fabs(ys[i]));
+      const int c = static_cast<int>(std::floor(static_cast<float>((xs[i] - x0) / (x1 - x0)) * width));
+      const bool g = !gray.empty() && gray[i];
+      if (!cols.empty() && cols.back().c == c && !gap && !g) {
+        Col &k = cols.back();
+        k.lo = std::min(k.lo, ys[i]), k.hi = std::max(k.hi, ys[i]), k.last = ys[i];
+        continue;
+      }
+      cols.push_back({c, ys[i], ys[i], ys[i], gap, g && !gap && !cols.empty()});
+      gap = false;
+    }
+  }
+};
+
 // 迷你 0 轴线 (行情各表走势列): 当前光标处 size 大小, 只画不占交互项 (spark_hover); x 按固定域 [x0, x1] 归一化,
 //   y 以 0 居中上下对称 (按 max|y| 缩放); 0 上 pos_color / 下 neg_color (以 0 轴裁剪分两段), NaN 断开;
 //   点多于像素列时按列聚合 (不逐点连: 列内高频震荡会糊成一片竖线, 看不出价位): 列内极值 = 淡色竖条 (振幅),
 //   列内末点连成实线 (价位); 0 轴与分隔线 (seps 各 x, 如日界) 淡画. 光标前进 size.
-//   gray [xs] (空 = 无) 非 0 = 该点前一段是未开市 (持平段): 那段灰色画, 不按涨跌着色.
+//   bins 中的未开市段灰色画, 不按涨跌着色.
 //   base [日] (空 = 全段以 0 为界) = 各日 (seps 切开的段) 红绿的分界值: 每日以当天开盘处为界 (淡横线标出), 高于红 / 低于绿.
 //   悬停 → 鼠标处最近的可算点画淡竖线, 返回其下标 (调用方出提示); 否则 −1
 inline int sparkzero(std::span<const double> xs, std::span<const double> ys, double x0, double x1, std::span<const double> seps, ImVec2 size,
-                     std::span<const uint8_t> gray = {}, std::span<const double> base = {}, const ImVec4 &pos_color = kit::kUp,
+                     const SparkBins &bins, std::span<const double> base = {}, const ImVec4 &pos_color = kit::kUp,
                      const ImVec4 &neg_color = kit::kDn) {
-  assert(xs.size() == ys.size() && x1 > x0 && (gray.empty() || gray.size() == xs.size()) && (base.empty() || base.size() == seps.size() + 1));
+  assert(xs.size() == ys.size() && x1 > x0 && (base.empty() || base.size() == seps.size() + 1));
   const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + size.x, p0.y + size.y);
   const bool hover = spark_hover(size);
   ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -133,10 +166,7 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
   };
   for (const double s : seps)
     dl->AddLine(ImVec2(px(s), p0.y), ImVec2(px(s), p1.y), faint);
-  double m = 0.0;
-  for (const double y : ys)
-    if (std::isfinite(y))
-      m = std::max(m, std::fabs(y));
+  const double m = bins.peak;
   if (!(m > 0.0)) {
     dl->AddLine(ImVec2(p0.x, mid), ImVec2(p1.x, mid), faint);
     return hit();
@@ -172,35 +202,15 @@ inline int sparkzero(std::span<const double> xs, std::span<const double> ys, dou
     }
   };
   // 一列: 像素列号 / 列内极值 / 末点; 相邻两列之间隔着 NaN → 断开 (gap); 自上一列到本列首点是未开市段 → 灰 (gray, 本列另起)
-  struct Col {
-    int c;
-    double lo, hi, last;
-    bool gap, gray;
-  };
-  static std::vector<Col> cols; // GUI 单线程, 帧内复用
+  using Col = SparkBins::Col;
+  const auto &cols = bins.cols;
   static std::vector<ImVec2> pts;
-  cols.clear();
-  bool gap = false;
-  for (size_t i = 0; i < xs.size(); ++i) {
-    if (!std::isfinite(ys[i])) {
-      gap = true;
-      continue;
-    }
-    const int c = static_cast<int>(std::floor(px(xs[i])));
-    const bool g = !gray.empty() && gray[i];
-    if (!cols.empty() && cols.back().c == c && !gap && !g) {
-      Col &k = cols.back();
-      k.lo = std::min(k.lo, ys[i]), k.hi = std::max(k.hi, ys[i]), k.last = ys[i];
-      continue;
-    }
-    cols.push_back({c, ys[i], ys[i], ys[i], gap, g && !gap && !cols.empty()});
-    gap = false;
-  }
-  const auto at = [&](const Col &k) { return ImVec2(static_cast<float>(k.c) + 0.5f, py(k.last)); };
+  const auto left = [&](const Col &k) { return p0.x + static_cast<float>(k.c); };
+  const auto at = [&](const Col &k) { return ImVec2(left(k) + 0.5f, py(k.last)); };
   both([&](ImU32 line, ImU32 band) {
     for (const Col &k : cols)
       if (py(k.hi) + 1.0f < py(k.lo))
-        dl->AddRectFilled(ImVec2(static_cast<float>(k.c), py(k.hi)), ImVec2(static_cast<float>(k.c) + 1.0f, py(k.lo)), band);
+        dl->AddRectFilled(ImVec2(left(k), py(k.hi)), ImVec2(left(k) + 1.0f, py(k.lo)), band);
     pts.clear();
     for (const Col &k : cols) {
       if ((k.gap || k.gray) && pts.size() >= 2)
