@@ -1,6 +1,6 @@
 // Jobs — 因子的 Search ⇄ Run:
 //   作业 run_jobs (唯一入口: Factors 页 / Agent eval_factor / Agent 重算同一份; 一核一个计算句柄, 核间让出计算权; 中断即返回, 已落的留着):
-//     文件作业 FileJob (算什么: 文件 × Search 力度 × Run 另出逐日的持有期) 按序逐个: 要搜的 → Search 本层全部档 → 动过即 Run ⇄ 不搜的直接 Run;
+//     文件作业 FileJob (文件 × Search 力度 × 明细持有期) 按序逐个: 要搜的 → Search 本层全部档 → 动过即 Run ⇄ 不搜的直接 Run;
 //     两核走同一条: 开做 at(核) → 持计算句柄跑 → 动过 (细节 rc Ok) 即落 → 中断即返回 ⇄ 交钩子 searched(f, SearchTrace) ⇄ ran(f, RunTrace);
 //     一个因子一个作业, 与因子无关的标签平面 / 已装过的叶走 Store 缓存 (同评估域整期一块即命中), 不重读
 //   两核同形 (收计算句柄 Lease, 一个作业森林只走一遍、Stat 各档各一份, 结局直写 Factor 内存, 不碰盘; 细节同形 Trace<档>: 结局 + 评估期 + 按档):
@@ -38,11 +38,11 @@ enum class Core : uint8_t { Search,
 inline const char *core_name(Core c) { return c == Core::Search ? "Search" : "Run"; }
 
 // ---- 两核的细节: SearchTrace ⇄ RunTrace (同形 Trace<档>: 结局 + 评估期 + 按档) ----
-// Search 评过的一个参数点 (统计已按 expr 的方向)
-struct SearchCand {
-  std::string expr;            // 具体规范串 (含 Search 定的方向: 号为负即加前导 '-')
+// 指定档有窗的一个参数点 (统计已定向)
+struct SearchPoint {
+  int sign;
   std::vector<double> v;       // 各槽参数值 (SearchTrace::slots 同序; 整数槽取整, k / w 为规范串往返值)
-  factor::stat::Roll roll;     // 滚动窗统计 (score = 中位窗 mono)
+  double score;
   std::vector<float> line;     // [日] 窗 mono 线 (SearchTrace::dates 同长; 不计入的窗 NaN)
   factor::stat::HoldStat stat; // 全期三级 (mono / 毛多空 / rIC / 两端)
 };
@@ -51,10 +51,8 @@ struct SearchHold {
   rule::HoldId hold{};
   Rc rc = Rc::Cancel;
   std::string why;               // 非空 = 无权重的原因 (Ok: 无点算得出窗; Empty / Broken: 放弃原因)
-  std::vector<SearchCand> cands; // 评过的点 (已按本档定向), score 降序 (无窗的在末)
-  const SearchCand *best() const { return rc == Rc::Ok && !cands.empty() && cands.front().roll.ok() ? &cands.front() : nullptr; }
 };
-// Run 一档 (有 stat 的权重) 在 FileJob::day 上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
+// Run 一档 (有 stat 的权重) 在 FileJob::detail 上的逐日序列 (已按权重方向): 逐日 rIC + 超额分层 / LS 日净值线 + 各 LS 线年换手
 struct RunHold {
   rule::HoldId hold{};
   std::vector<float> ric;  // [日] 当日 ok 行 rIC 均值 (无 ok 行 = NaN)
@@ -77,22 +75,23 @@ struct Trace {
 // Search: rc = 有档搜成即 Ok (中断前搜完的作业也算), 否则末个作业的 (Empty / Broken / 中断); 本层全部档的结局 + 自由参数
 struct SearchTrace : Trace<SearchHold> {
   std::vector<std::string> slots;
+  std::vector<SearchPoint> points; // 只出指定档, score 降序, 首点即权重
 };
-// Run: rc = 作业结局 (Ok / Empty / Broken / 中断; 各档 stat / peak / fail 已整份换进 f); 有 stat 的档的逐日序列 (FileJob::day 有才出)
+// Run: rc = 作业结局 (Ok / Empty / Broken / 中断; 各档 stat / peak / fail 已整份换进 f); 有 stat 的档的逐日序列 (FileJob::detail 有才出)
 using RunTrace = Trace<RunHold>;
 
 // ---- 作业: run_jobs ----
-// 一个文件的作业 (算什么): pts = Search 力度 (单槽采样点数, search/Config.hpp; 0 = 不搜, 只 Run) × day = Run 另出该持有期的逐日序列
+// 一个文件的作业: pts = Search 力度 (0 = 不搜, 只 Run); detail = 另出该持有期的 Search 参数点 ⇄ Run 逐日序列
 struct FileJob {
   std::string file;
   int pts = 0;
-  std::optional<rule::HoldId> day;
+  std::optional<rule::HoldId> detail;
 };
 // 作业的钩子 (都可空): at = 开做一核 (哪一核, 哪个因子, 第 i / 共 n 个文件作业); 做完一核 (中断不回调): searched ⇄ ran
 struct WorkHooks {
   std::function<void(Core, const std::string &file, size_t i, size_t n)> at;
-  std::function<void(const Factor &, const SearchTrace &)> searched;
-  std::function<void(const Factor &, const RunTrace &)> ran;
+  std::function<void(const Factor &, SearchTrace &&)> searched;
+  std::function<void(const Factor &, RunTrace &&)> ran;
 };
 // fs = 底稿 (作业按文件名对上; 对不上 / 缺库 / 要搜而不可搜的跳过); save = 落盘 (一核动过即落) → Ok 或中断
 Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h);

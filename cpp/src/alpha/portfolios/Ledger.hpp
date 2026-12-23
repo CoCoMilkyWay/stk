@@ -24,6 +24,7 @@ struct Profile {
   LedgerLines alt[kPoolVals];
   LedgerLines cap;
   LedgerLines bal[kMarginVals];
+  void reset(int lines, int days, bool alternate);
   size_t bytes() const {
     size_t n = cap.v.size() * sizeof(float);
     for (const LedgerLines *g : {val, alt})

@@ -109,26 +109,33 @@ void io(Ar &ar, EvalStat &s) {
   ar("valid_pct", s.valid_pct);
   ar("rank_pct", s.rank_pct);
   ar("eval_ms", s.eval_ms);
-  ar.arr("holds", s.n_hold, [&](int k) {
-    disk::need(k < rule::kHoldCount, "权重 stat: 持有期数超上限");
-    ar.row(nullptr, [&] { io(ar, s.hold[k]); });
+  if constexpr (Ar::kLoad)
+    s.by_hold.clear();
+  size_t count = s.by_hold.size();
+  ar.arr("holds", count, [&](size_t k) {
+    disk::need(count <= rule::kHoldCount, "权重 stat: 持有期数超上限");
+    if constexpr (Ar::kLoad)
+      if (k == 0)
+        s.by_hold.resize(count);
+    ar.row(nullptr, [&] { io(ar, static_cast<factor::stat::HoldStat &>(s.by_hold[k])); });
   });
-  const auto each = [&](const char *key, auto &&fn) { disk::fixed(ar, key, static_cast<size_t>(s.n_hold), fn); };
-  each("turn", [&](size_t k) { ar.row(nullptr, [&] { io(ar, s.turn[k]); }); });
-  each("buf", [&](size_t k) { ar.row(nullptr, [&] { io(ar, s.buf[k]); }); });
-  each("ic_pdf", [&](size_t k) { ar.obj(nullptr, [&] { io(ar, s.ic_pdf[k]); }); });
-  each("tod", [&](size_t k) { io(ar, s.tod[k]); });
+  const auto each = [&](const char *key, auto &&fn) { disk::fixed(ar, key, count, [&](size_t k) { fn(s.by_hold[k]); }); };
+  each("turn", [&](HoldEval &h) { ar.row(nullptr, [&] { io(ar, h.turn); }); });
+  each("buf", [&](HoldEval &h) { ar.row(nullptr, [&] { io(ar, h.buf); }); });
+  each("ic_pdf", [&](HoldEval &h) { ar.obj(nullptr, [&] { io(ar, h.ic_pdf); }); });
+  each("tod", [&](HoldEval &h) { io(ar, h.tod); });
   ar.obj("alpha_pdf", [&] { io(ar, s.alpha_pdf); });
-  each("years", [&](size_t k) {
-    std::vector<YearStat> &ys = s.years[k];
+  each("years", [&](HoldEval &h) {
+    std::vector<YearStat> &ys = h.years;
     size_t n = ys.size();
     ar.arr(nullptr, n, [&](size_t i) {
       if constexpr (Ar::kLoad)
-        ys.resize(n);
+        if (i == 0)
+          ys.resize(n);
       ar.row(nullptr, [&] { io(ar, ys[i]); });
     });
   });
-  each("roll", [&](size_t k) { ar.row(nullptr, [&] { io(ar, s.roll[k]); }); });
+  each("roll", [&](HoldEval &h) { ar.row(nullptr, [&] { io(ar, h.roll); }); });
 }
 
 // 一档的 stat 读回: run.stat_ver ≠ kStatSemver → false (整份 stat 作废, 下次 Run 覆盖); seg = 因子目录所在层
@@ -137,8 +144,8 @@ inline bool load_eval(const nlohmann::json &run, const nlohmann::json &j, int se
     return false;
   disk::json_to(run, dst.scope);
   disk::json_to(j, dst);
-  for (int k = 0; k < dst.n_hold; ++k)
-    dst.hold[k].seg = seg;
+  for (HoldEval &h : dst.by_hold)
+    h.seg = seg;
   return true;
 }
 

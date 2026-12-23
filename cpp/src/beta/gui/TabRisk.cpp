@@ -1,5 +1,5 @@
+#include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/risk/Common.hpp"
-#include "beta/risk/Marks.hpp" // horizon
 #include "beta/risk/Model.hpp"
 #include "features/gui/PoolTip.hpp"
 #include "features/store/Lib.hpp"   // feature_pools
@@ -92,7 +92,7 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
 }
 
 // 训练 (⇄ 停 = 次数拨回已训练完的) + 盘上模型的摘要
-void train_bar(const app::RiskService &service, TabRiskState &ui) {
+void train_bar(const app::RiskService &service, TabRiskState &ui, const risk::Model *m) {
   const uint32_t done = service.trained.load(std::memory_order_relaxed);
   if (ui.train != done) {
     if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
@@ -104,14 +104,13 @@ void train_bar(const app::RiskService &service, TabRiskState &ui) {
     kit::tip("用各池 (全市场 + 池表各子池) 的全期统计标定风控模型 (条件 → 档 / 次日危险 / 最大跌幅 / 解除日), 落盘 output/beta/risk.json;\n"
              "顺带写实验报告 output/run/beta/risk/report.md. 标的前的风控牌 (Board / 行情页 / ASSET) 按它挂, 当日警示表每日自动更新");
   ImGui::SameLine();
-  const std::shared_ptr<const risk::Model> m = risk::cur();
   if (!m) {
     ImGui::TextDisabled("还没有风控模型: 点训练 (标的前的风控牌按它挂)");
     return;
   }
   const auto hung = [](const risk::MarkPool &p) { return std::ranges::count_if(p.conds, [](const risk::MarkCond &c) { return c.tier >= 0; }); };
   ImGui::Text("模型: 库 %s ~ %s · 篇 %zu · 事件 %zu · 全市场挂 %td 条件 · 最长解除 T+%d", base::dash(m->sample.first).c_str(), base::dash(m->sample.last).c_str(), m->sample.docs, m->sample.events,
-              hung(m->pools.front()), risk::horizon(*m));
+              hung(m->pools.front()), std::max(0, std::ranges::max(m->limits())));
   if (ImGui::IsItemHovered()) {
     std::string tip = "各池挂的条件数:";
     for (const risk::MarkPool &p : m->pools)
@@ -122,24 +121,22 @@ void train_bar(const app::RiskService &service, TabRiskState &ui) {
 
 } // namespace
 
-void render_tab_risk(app::RiskService &service, TabRiskState &ui, state::SharedData &data) {
+void render_tab_risk(app::RiskService &service, app::RiskHub &hub, TabRiskState &ui, state::SharedData &data) {
   using namespace detail;
   const data::asset::Info &info = data.asset_info;
   ui.filter.fee = data.cfg.fee;
-  if (info.events.seq && (!ui.facts || ui.facts->events.seq != info.events.seq))
-    ui.facts = risk::facts_of(info);
-  ui.sent.send(service, {.filter = ui.filter, .facts = ui.facts, .train = ui.train});
+  train_bar(service, ui, hub.model());
+  pool_combo(ui, data);
+  ui.sent.send(service, {.filter = ui.filter, .facts = hub.facts(info), .train = ui.train});
   const std::shared_ptr<const app::RiskResult> r = base::latest(service);
   const app::RiskResult *show = r && r->lack.empty() && r->win ? r.get() : nullptr;
 
-  train_bar(service, ui);
-  pool_combo(ui, data);
   ImGui::SameLine(0, 16);
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
     kit::tip("%s", kRiskTip);
   ImGui::SameLine(0, 16);
-  status(service, r.get(), r && r->req.gen == ui.sent.req.gen);
+  status(service, r.get(), r && r->req.filter == ui.filter && r->req.facts == ui.sent.req.facts);
   if (!show)
     return;
 

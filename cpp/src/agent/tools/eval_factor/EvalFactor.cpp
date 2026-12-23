@@ -44,18 +44,14 @@ std::vector<std::string> idle_of(const std::string &fills) {
 }
 
 // 一档的扫参 (只有毛量: Search 不记流水)
-Sweep sweep_of(const alpha::factors::SearchTrace &r, rule::HoldId hold) {
-  Sweep s{.slots = r.slots};
+Sweep sweep_of(alpha::factors::SearchTrace &&r) {
+  Sweep s{.slots = std::move(r.slots)};
   for (const base::Ymd d : r.dates)
     s.dates.push_back(static_cast<int>(d));
-  const alpha::factors::SearchCand *w = nullptr; // 写进的权重 (cands 按 score 降序, 首个有窗的即权重)
-  for (const alpha::factors::SearchCand &c : r.at(hold).cands) {
-    if (!c.roll.ok())
-      continue;
-    if (!w)
-      w = &c;
-    Point p{Gross::of(c.roll.med, c.stat), c.v, c.line};
-    if (fx::negated(c.expr) != fx::negated(w->expr)) { // 按权重方向读
+  s.pts.reserve(r.points.size());
+  for (alpha::factors::SearchPoint &c : r.points) {
+    Point p{Gross::of(c.score, c.stat), std::move(c.v), std::move(c.line)};
+    if (c.sign != r.points.front().sign) { // 按权重方向读
       p.flip();
       for (float &x : p.line)
         x = -x;
@@ -106,12 +102,12 @@ Commit run_eval(const alpha::factors::FactorScope &fsc, const std::string &file,
   assert(f.searchable() && "候选已过 stage 查验");
   alpha::factors::SearchTrace st; // 没回调 (中断 / 没做) = 空
   alpha::factors::RunTrace rt;    // 同上
-  const alpha::factors::FileJob job{.file = file, .pts = factor::search::kInit, .day = hold};
+  const alpha::factors::FileJob job{.file = file, .pts = factor::search::kInit, .detail = hold};
   const alpha::factors::Rc rc = alpha::factors::run_jobs(
       fsc, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
       {.at = [&](alpha::factors::Core c, const std::string &, size_t, size_t) { bay.step(c == alpha::factors::Core::Search ? LabStep::Search : LabStep::Run); },
-       .searched = [&](const alpha::factors::Factor &, const alpha::factors::SearchTrace &x) { st = x; },
-       .ran = [&](const alpha::factors::Factor &, const alpha::factors::RunTrace &x) { rt = x; }});
+       .searched = [&](const alpha::factors::Factor &, alpha::factors::SearchTrace &&x) { st = std::move(x); },
+       .ran = [&](const alpha::factors::Factor &, alpha::factors::RunTrace &&x) { rt = std::move(x); }});
   if (bay.cancelled())
     return {};
   if (rc == alpha::factors::Rc::Stale)
@@ -119,8 +115,8 @@ Commit run_eval(const alpha::factors::FactorScope &fsc, const std::string &file,
   const alpha::factors::SearchHold *sh = st.holds.empty() ? nullptr : &st.at(hold);
   if (!sh || sh->rc != alpha::factors::Rc::Ok)
     return absorb(false, !sh || sh->why.empty() ? "Search 中止" : sh->why, {}, {});
-  Sweep sweep = sweep_of(st, hold);
-  if (!sh->best())
+  Sweep sweep = sweep_of(std::move(st));
+  if (sweep.pts.empty())
     return absorb(true, {}, std::move(sweep), {});
   if (rt.rc != alpha::factors::Rc::Ok)
     return absorb(false, "Run 中止", std::move(sweep), {});

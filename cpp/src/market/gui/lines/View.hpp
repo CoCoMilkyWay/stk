@@ -292,7 +292,7 @@ inline constexpr int kBandYearsDef = 1, kBandYearsMax = 15;
 // 绝对估值等值线的档: 标的全史倍数 m (= 1 / 收益率) 区间两头各剔 kContourTrim 分位 (近 0 收益率的日子倍数极大, 不让它撑开区间), kContours 等分
 inline constexpr int kContours = 20;
 inline constexpr double kContourTrim = 0.02;
-// 标的一口 [日并集轴]. 标的全日 ↔ 末点分位 LinesPcts 各行一日, 分位同一定义 (lines/View.cpp ValSeries::pct)
+// 标的一口 [日并集轴]. 标的全日 ↔ 末点分位 LinesPcts 各行一日 (lines/Valuation.cpp)
 struct LinesRoll {
   std::vector<float> q[rule::valroll::kBandQ]; // 窗内贵度 valroll::kBandQs 加权分位处的收益率 (便宜 → 贵 = 降序; NaN = 史不满 1 年 / 账无该日)
   std::vector<float> pct;                      // 当日键在窗内的加权分位 (%, 估值口高 = 贵 / 两融口高 = 占比高; NaN = 同上 / 当日不可算)
@@ -486,5 +486,12 @@ void make_lines_roll(const LinesRollKey &key, LinesRolls &r);
 void make_lines_pct(const LinesPctKey &key, const LinesDerived &d, LinesPcts &p);
 // 三级: 区间视图; t = 当日尾, r / p = 二级的
 void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &r, const LinesPcts &p, LinesView &v);
+
+namespace detail {
+std::vector<size_t> days_on(const std::vector<base::Ymd> &axis, const std::vector<base::Ymd> &src);
+Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &fee);
+LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes);
+void paint(LinesDerived &d, const LinesDerived &o);
+} // namespace detail
 
 } // namespace market::gui

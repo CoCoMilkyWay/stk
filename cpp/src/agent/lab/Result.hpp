@@ -16,6 +16,7 @@
 
 namespace factor::stat {
 struct HoldStat;
+struct Pnl;
 } // namespace factor::stat
 
 namespace agent {
@@ -43,8 +44,8 @@ struct Perf : Gross {
   double cost = 0.0;            // 每期成本 (= 两侧量 × 费率 (冲击 + 税佣))
   double buy = 0.0, sell = 0.0; // 每期单边换手: 增仓量 / 平仓量 ÷ 一批资金 (两端均; 不交接的批整开整平 = 1 / 1)
   double turn = 0.0;            // 年换手 (倍, 两端单边均) = buy × 每年满仓轮数
-  // 毛量 (Gross::of) + 整组多空本流水 f (= 两端均; 成本按口径段 amount 与费率) → 全部量
-  static Perf of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmountId amount, const rule::Fee &fee);
+  // 毛量 (Gross::of) + 整组多空本的每期账目 → 全部量
+  static Perf of(double score, const factor::stat::HoldStat &h, const factor::stat::Pnl &p);
 };
 struct Weight : Perf {
   std::string expr;    // 具体式 (含方向: 前导 '-' = 已整体取反)

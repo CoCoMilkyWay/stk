@@ -18,7 +18,6 @@ void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, 
     return;
   }
   assert(mk.started());
-  const Frame &quotes = mk.now();                                              // 本帧的个股行情 (近况列的源)
   const std::vector<base::Ymd> days = intra_days(mk, ui.stock.chart.intraday); // 走势列的日轴 = 右栏日内档
   sync_view(ui, asset, stock_info, mk, days);                                  // 过滤条的列出数也读它
 
@@ -56,7 +55,7 @@ void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, 
       }
       if (ImGui::BeginTabItem("统计")) {
         ui.quotes_page = false;
-        cross_section(asset, stock_info, ui, quotes);
+        cross_section(asset, stock_info, ui);
         ImGui::EndTabItem();
       }
       ImGui::EndTabBar();

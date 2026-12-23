@@ -52,6 +52,6 @@ void filter_bar(TabAssetState &ui, const std::vector<data::asset::Item> &assets,
 void data_table(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, TabAssetState &ui, const app::MarketHub &market, const std::vector<base::Ymd> &days,
                 const beta::app::RiskHub &risk);
 void notice_page(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::Info &info);
-void cross_section(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, const TabAssetState &ui, const Frame &quotes);
+void cross_section(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, TabAssetState &ui);
 
 } // namespace market::gui::detail

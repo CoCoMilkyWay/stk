@@ -28,19 +28,20 @@ bool RiskService::run(RiskRequest &req) {
 
   if (!tape_ || tape_->strip != strip) {
     stage.store(RiskStage::Tape, std::memory_order_relaxed);
-    std::shared_ptr<const risk::Tape> tape = risk::tape(bar.lib, strip, 0, cancel_, board());
+    std::shared_ptr<const risk::Tape> tape = risk::tape(bar.lib, strip, cancel_, board());
     if (!tape)
       return false;
     tape_ = std::move(tape);
-    crashes_ = risk::crashes(tape_);
+    crashes_.reset();
+    events_.reset();
   }
 
   const data::fund::Catalog cat;
   if (std::string lack = risk::notices_lack(cat); !lack.empty())
     return base::reply(*this, req, std::move(lack));
-  if (const uint64_t fp = risk::source_fp(risk::facts_fp(*req.facts, *strip)); !events_ || events_->fp != fp) {
+  if (const uint64_t fp = risk::source_fp(req.facts->events.seq); !events_ || events_->fp != fp) {
     stage.store(RiskStage::Scan, std::memory_order_relaxed);
-    std::shared_ptr<const risk::Events> events = risk::scan(cat, risk::fact_docs(*req.facts, *tape_), fp, 0, cancel_, board());
+    std::shared_ptr<const risk::Events> events = risk::scan(req.facts->trade, risk::fact_docs(*req.facts, *tape_), fp, cancel_, board());
     if (!events)
       return false;
     events_ = std::move(events), win_ = nullptr;
@@ -62,17 +63,22 @@ bool RiskService::run(RiskRequest &req) {
       it->second = risk::bench(*win_, p == features::kAllPool ? nullptr : picks.get(), p);
     return it->second;
   };
-  const features::pool::Picks *by = req.filter.pool == features::kAllPool ? nullptr : picks.get();
-  auto out = std::make_shared<RiskResult>();
-  out->win = win_;
-  out->study = risk::study(*win_, bench(req.filter.pool), by, req.filter);
-  const std::shared_ptr<const RiskResult> shown = out; // 训练沿用页面所选池的全期统计
-  base::reply(*this, req, {}, std::move(out));
+  auto shown = base::latest(*this);
+  if (!shown || shown->win != win_ || shown->req.filter != req.filter) {
+    const features::pool::Picks *by = req.filter.pool == features::kAllPool ? nullptr : picks.get();
+    auto out = std::make_shared<RiskResult>();
+    out->win = win_;
+    out->study = risk::study(*win_, bench(req.filter.pool), by, req.filter);
+    shown = out;
+    base::reply(*this, req, {}, std::move(out));
+  }
   publish(1);
 
   if (req.train == trained.load(std::memory_order_relaxed))
     return true;
   stage.store(RiskStage::Fit, std::memory_order_relaxed);
+  if (!crashes_)
+    crashes_ = risk::crashes(tape_);
   std::optional<risk::Model> model = risk::train({.w = *win_,
                                                   .cr = *crashes_,
                                                   .pk = picks.get(),
@@ -82,7 +88,7 @@ bool RiskService::run(RiskRequest &req) {
                                                   .have = &shown->study,
                                                   .have_pool = req.filter.pool},
                                                  cancel_, board());
-  if (!model)
+  if (!model || cancel_.load(std::memory_order_relaxed))
     return false;
   risk::save(*model);
   trained.store(req.train, std::memory_order_relaxed);

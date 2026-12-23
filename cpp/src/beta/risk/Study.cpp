@@ -407,20 +407,26 @@ void stats(const Windows &w, Study &out) {
 
 } // namespace
 
-Study restrict(const Windows &w, const Study &full, base::Ymd lo, base::Ymd hi) {
-  const Events &ev = *w.events;
-  Study out;
-  out.conds.resize(kCondCount);
-  out.paths = full.paths;
-  for (size_t c = 0; c < kCondCount; ++c) {
-    out.lo[c] = static_cast<uint32_t>(out.rows.size());
-    out.conds[c].outside = full.conds[c].outside, out.conds[c].market = full.conds[c].market;
-    for (uint32_t i = full.lo[c]; i < full.lo[c + 1]; ++i)
-      if (const base::Ymd d = ev.events[full.rows[i]].d; (!lo || d >= lo) && (!hi || d <= hi))
-        out.rows.push_back(full.rows[i]);
+Studies periods(const Windows &w, Study full) {
+  Studies out;
+  for (PeriodId k : {kIn, kOut}) {
+    out[k].conds.resize(kCondCount);
+    out[k].paths = full.paths;
   }
-  out.lo[kCondCount] = static_cast<uint32_t>(out.rows.size());
-  stats(w, out);
+  for (size_t c = 0; c < kCondCount; ++c) {
+    for (uint32_t i = full.lo[c]; i < full.lo[c + 1]; ++i) {
+      const uint32_t e = full.rows[i];
+      out[period_of(w.events->events[e].d)].rows.push_back(e);
+    }
+    for (PeriodId k : {kIn, kOut}) {
+      Study &s = out[k];
+      s.lo[c + 1] = static_cast<uint32_t>(s.rows.size());
+      s.conds[c].outside = full.conds[c].outside, s.conds[c].market = full.conds[c].market;
+    }
+  }
+  for (PeriodId k : {kIn, kOut})
+    stats(w, out[k]);
+  out[kAll] = std::move(full);
   return out;
 }
 

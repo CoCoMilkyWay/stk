@@ -115,7 +115,7 @@ void plot_dist(const DistView &v, const ImVec2 &size) {
 
 // 左下左半: rIC 分布 — 逐行 rank IC 当随机变量 (与顶部 stat 同一组样本); x 默认 ±0.5, 0 居中: 换持有期 / 因子时分布位置可直接比
 void plot_ic(const app::InspectResult &res, const HoldDer &d, int hi, const ImVec2 &size) {
-  plot_dist({"rIC 分布###ic", "IC", "rIC(t)", res.ic_agg[hi], d.ic_series, res.hold[hi].ric.mean, 0.5, nullptr}, size);
+  plot_dist({"rIC 分布###ic", "IC", "rIC(t)", res.ic_agg[hi], d.ic_series, res.by_hold[static_cast<size_t>(hi)].ric.mean, 0.5, nullptr}, size);
 }
 
 // 左下右半: 因子分布 — 池内有效格的 alpha; PDF 截 0.4% ~ 99.6% → x 半宽贴 PDF 两端 max |alpha| 即按主体缩放 (0 居中); 时序 = 逐行截面均值; 组边界竖切分组

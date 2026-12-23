@@ -45,15 +45,16 @@ void derive_res(const app::InspectResult &res, ResDer &o) {
 void derive_hold(const app::InspectResult &res, int hi, bool absolute, HoldDer &d) {
   d = HoldDer{};
   const int T = res.scope.T, days = res.scope.days, S = factor_level(res.lv).seg;
-  assert(hi >= 0 && hi < res.n_hold && T == days * S && days >= 1);
-  assert(res.nav.n == res.n_hold * kNavLines && res.nav.P == days);
+  assert(hi >= 0 && hi < res.n_hold() && T == days * S && days >= 1);
+  assert(res.nav.n == res.n_hold() * kNavLines && res.nav.P == days);
+  const HoldEval &h = res.by_hold[static_cast<size_t>(hi)];
   const float *lay[layers::kLayerLines], *ls[layers::kLsLines];
   float turn[layers::kLsLines];
   for (int i = 0; i < layers::kLayerLines; ++i)
     lay[i] = res.nav_at(hi, (absolute ? 0 : kNavLayers) + i);
   for (int i = 0; i < layers::kLsLines; ++i) {
     ls[i] = res.nav_at(hi, 2 * kNavLayers + (absolute ? 0 : kNavLs) + i);
-    turn[i] = static_cast<float>(factor::stat::turn_ann(res.hold[hi], res.turn[hi].lv[i]));
+    turn[i] = static_cast<float>(factor::stat::turn_ann(h, h.turn.lv[i]));
   }
   derive_layers(d, res.dates, lay, ls, turn);
   const float *ric = res.ric_at(hi);
@@ -72,7 +73,7 @@ void derive_hold(const app::InspectResult &res, int hi, bool absolute, HoldDer &
     d.ic_dd_max = std::max(d.ic_dd_max, d.ic_dd[static_cast<size_t>(t)]);
   }
   d.tod_ic.assign(res.tod_at(hi), res.tod_at(hi) + S);
-  d.tod_row = res.hold[hi].row;
+  d.tod_row = h.row;
 }
 
 // 光标日级 = 资产轴: 光标日 (day = 交易日下标) 各资产的日内均 R (有效刻平均) → 降序 (左 = G20 侧; 并列按池轴序); 当日无一有效刻的资产不列

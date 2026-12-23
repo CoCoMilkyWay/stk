@@ -45,7 +45,7 @@ kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> com
 
   kit::TaskHandle handle{.name = "Beta", .tabs = {"Compute", "Style", "Risk"}};
 
-  // 每帧: 推进 RiskHub (三任务共用; 日结 / 在挂)
+  // 日结由 Beta 推进, Market / Live 同帧读
   handle.update = [state](state::SharedData &data) {
     features::app::tick_compute(*state->compute, data);
     state->risk->frame(data);
@@ -71,7 +71,7 @@ kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> com
     } else if (idx == kTabRisk) {
       if (!state->risk_service)
         state->risk_service = std::make_unique<app::RiskService>();
-      beta::gui::render_tab_risk(*state->risk_service, state->risk_state, data);
+      beta::gui::render_tab_risk(*state->risk_service, *state->risk, state->risk_state, data);
     } else {
       beta::gui::sync_style_pools(state->style_state);
       if (!state->style_service)

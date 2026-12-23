@@ -67,6 +67,33 @@ struct AssetOrderKey {
   bool operator==(const AssetOrderKey &) const = default;
 };
 
+struct AssetStatsKey {
+  uint64_t gen; // 静态列随整表, 行情列随局部重填
+  int col;
+  bool operator==(const AssetStatsKey &) const = default;
+};
+struct AssetStats {
+  struct Board {
+    std::string name;
+    double mean, median, sd;
+    size_t n;
+  };
+  struct Pie {
+    std::string name;
+    std::vector<std::string> labels;
+    std::vector<float> counts;
+  };
+  struct End {
+    std::string name;
+    double value;
+  };
+  std::vector<Board> boards;
+  std::vector<End> top, bottom;
+  std::vector<Pie> pies; // 首张全体, 其后按板块
+  double lo = 0, hi = 0, bin = 0, ymax = 0;
+  std::vector<double> hx, hy, cx, pdf, cdf;
+};
+
 // 公告页: 选中标的的全部公告 (与行情页同一份 StockState::notices) ⇒ 筛出的行 ← (公告代, 类位, 搜索)
 struct NoticeRowsKey {
   uint64_t notices = 0; // StockState::notices.gen
@@ -97,6 +124,7 @@ struct TabAssetState {
   kit::SheetStage<AssetCellsKey, AssetQuoteKey, AssetCells> cells; // 格 (整表 ⇄ 行情列)
   SparkCol spark;                                                  // 走势列 (逐行按源留, 画到 / 排序到才算)
   base::Stage<AssetOrderKey, std::vector<size_t>> order;           // [显示位] 行 (cells 的行下标)
+  base::Stage<AssetStatsKey, AssetStats> stats;
 };
 
 void render_tab_asset(

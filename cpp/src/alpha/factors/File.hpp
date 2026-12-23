@@ -116,11 +116,6 @@ inline FactorRef factor_ref(const FactorRow &r) { return {r.expr, r.frame, r.ret
 // 有效权重行所在档的 Search 结局 (训练期 = 其评估期)
 const SearchMark &search_mark(const FactorRow &r);
 
-// 因子表的目标 (stat/Roll.hpp, 与 Search 打分同一份 score_of): stat 在持有期 hold 下的滚动窗统计 (中位窗目标 = score).
-// stat 无该持有期 / 无窗 → nullptr
-const factor::stat::Roll *roll_of(const EvalStat &st, rule::HoldId hold);
-inline const factor::stat::Roll *row_roll(const FactorRow &r, rule::HoldId hold) { return r.has_stat ? roll_of(r, hold) : nullptr; }
-
 // 行 r 所在基在本池还没搜过的持有期 (hd = 本层全部标签档 ft.y.holds; 不可搜的行 = 空): 因子表 "未搜" 标记
 rule::Holds unsearched(const FactorRow &r, rule::Holds hd);
 

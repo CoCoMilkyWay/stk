@@ -237,10 +237,8 @@ void head(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int 
     // 加入组合连同该权重在 Hold 下缓冲热力图的最优格 (实盘调仓的进 / 出线; 同 buf~ 列)
     const FactorRow *row = v.find(v.anchor);
     BufAt best;
-    if (BufGrid g; row) {
-      if (const HS *h = hold_of(*row, b.hold); h && buf_grid(*row, *h, ctx.fee, ctx.amount, g))
-        best = buf_best(g);
-    }
+    if (const HS *h = row ? hold_of(*row, b.hold) : nullptr; h && h->n >= 3)
+      best = h->grid(ctx.amount, ctx.fee).best();
     // 点了组合条目 → 表里只选该权重 (本池本层才有) 并滚到它
     if (const int pick = alpha::gui::render_portfolio_boxes(pui, row, ctx.pool, ctx.lv, b.hold, best.r, best.n, ctx.fee, ctx.amount); pick >= 0) {
       const portfolios::PortfolioEntry &e = pui.entries[static_cast<size_t>(pick)];

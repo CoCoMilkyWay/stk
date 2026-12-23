@@ -17,6 +17,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -46,7 +47,36 @@ struct Axis {
     }
   }
   int size() const { return static_cast<int>(dates.size()); }
+  bool ready(int first, int t) const { return dates[static_cast<size_t>(first)] <= years_before(dates[static_cast<size_t>(t)], kReady); }
+  int start(int first, int t) const { return std::max(d0[static_cast<size_t>(t)], dd[static_cast<size_t>(first)]); }
 };
+
+// 只问一天的含并列分位: 直接按日累加, 无需给整条历史排名。key(t) 须有效。
+template <class Key>
+std::optional<double> percentile(const Axis &ax, int t, const Key &key) {
+  assert(t >= 0 && t < ax.size());
+  const float last = key(t);
+  assert(std::isfinite(last));
+  int first = 0;
+  while (first < t && !std::isfinite(key(first)))
+    ++first;
+  if (!ax.ready(first, t))
+    return std::nullopt;
+  const int start = ax.start(first, t);
+  const double scale = -kK / (ax.dd[static_cast<size_t>(t)] - start);
+  double total = 0, le = 0;
+  for (int i = std::max(first, ax.lo[static_cast<size_t>(t)]); i <= t; ++i) {
+    const float x = key(i);
+    if (!std::isfinite(x))
+      continue;
+    const double w = 1.0 - std::exp(scale * (ax.dd[static_cast<size_t>(i)] - start));
+    total += w;
+    if (x <= last)
+      le += w;
+  }
+  assert(total > 0);
+  return le / total;
+}
 
 // 一条序列的滚动窗 (缓冲跨序列复用: reset 换序列)
 class Roll {
@@ -86,7 +116,7 @@ public:
     }
     const int dt = ax_.dd[z(t)], df = ax_.dd[z(first_)];
     ramp_ = ax_.d0[z(t)] < df;
-    T_ = dt - std::max(ax_.d0[z(t)], df);
+    T_ = dt - ax_.start(first_, t);
     const bool keep = fen_ && !ramp_ && T_ == fen_T_ && dt - ref_ <= T_ / 4;
     for (int u = t_ + 1; u <= t; ++u)
       if (ok(u)) {
@@ -108,7 +138,7 @@ public:
       }
     fen_ = keep;
     t_ = t;
-    if (n_ == 0 || ax_.dates[z(first_)] > years_before(ax_.dates[z(t)], kReady))
+    if (n_ == 0 || !ax_.ready(first_, t))
       return false;
     assert(T_ > 0);
     if (ramp_)

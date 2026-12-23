@@ -43,7 +43,7 @@ struct PortfolioItem {
   std::string name_en, name_cn;
   factor::stat::Frame frame = factor::stat::Frame::Cs;
   factor::stat::Ret ret = factor::stat::Ret::Excess; // 因子文件 type
-  std::shared_ptr<const EvalStat> stat;              // 该权重 Run 的统计, 择时口径 (Table.hpp timed) 取 peak (有持有期 hold 那份才留; 没 Run = 空; 比较按指针)
+  std::shared_ptr<const HoldEval> stat;              // 条目持有期的统计, 择时口径取 peak (没 Run = 空; 比较按指针)
   std::string missing;
   FactorRef ref() const; // 调仓时刻 = stat 里持有期 hold 的 (择时口径 = peak 的调仓时刻; 没 Run = 每行一批)
   // 条目缓冲本 (m, n) 在持有期 hold 下: 容量 = 日均持仓只数 ⇄ 账目 (成本口径段 amount × 费率 fee): turn() = 年换手, ann() = 满仓净年化 (收益口径随 ret); 没统计 = 空

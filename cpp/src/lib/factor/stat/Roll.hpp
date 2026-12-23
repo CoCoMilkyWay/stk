@@ -4,7 +4,7 @@
 //     · 滚动窗   窗长 W = round(D / kRollParts) 个交易日 (≥ 1; D = 评估期交易日数), 以每个交易日收尾一个窗 (满 W 日才计);
 //                ok 行 < kRollMinRows 的窗不计. 中位压得住少数窗的极端行情
 //     · 窗 = 逐日 Sum 的前缀之差 (组和) 与日净值 LS (Fold ls_days: 钱按平仓日) 的 Path 之差 (窗年化多空, 取各窗的中位; 只作展示)
-//   【方向】Search 自动定向: 号 = 正向中位窗 mono 的号 (sign_of); 号为负即逐日 oriented 反读再求窗 (窗 mono 精确变号, 复利年化随之精确),
+//   【方向】Search 自动定向: 号 = 正向中位窗 mono 的号; 反向时组倒序 ⇒ 窗 mono 变号, 复利按定向后的逐日收益累积,
 //     规范串加前导 '-' 落进 weights, Run 按它评一致.
 #pragma once
 
@@ -39,41 +39,72 @@ struct Roll {
   bool ok() const { return n > 0; }
 };
 
-// 逐日 d[D] (已按所读方向) → 滚动窗统计 (hd = 持有期落在因子层上的几何); wins 非空 → 收尾日的窗 mono [D] (不计入的窗 NaN)
-inline Roll roll_of(std::span<const Sum> d, const rule::Hold &hd, std::vector<double> *wins = nullptr) {
-  const int D = static_cast<int>(d.size());
-  Roll r;
-  r.win = roll_win(D);
-  if (wins)
-    wins->assign(static_cast<size_t>(D), std::numeric_limits<double>::quiet_NaN());
-  std::vector<Sum> P(static_cast<size_t>(D) + 1); // 前缀 (下标 = 日 + 1)
-  rule::Path L;                                   // 日净值 LS
-  const std::vector<double> ls = ls_days(d, hd);
-  for (size_t i = 0; i < d.size(); ++i) {
-    P[i + 1] = P[i];
-    P[i + 1].merge(d[i]);
-    L.add(ls[i]);
-  }
-  math::RunMedian<double> med_m, ann_m;
-  double med_s = 0.0;
-  for (int t = r.win - 1; t < D; ++t) {
-    const size_t a = static_cast<size_t>(t + 1 - r.win), b = static_cast<size_t>(t) + 1;
-    const Sum wd = P[b] - P[a];
-    if (wd.ok() < kRollMinRows)
-      continue;
-    const double w = mono_of(wd.group, kGroups);
-    ++r.n, med_s += w;
-    med_m.push(w), ann_m.push(L.win(a, b).ann());
-    if (wins)
-      (*wins)[static_cast<size_t>(t)] = w;
-  }
-  if (r.n > 0)
-    r.med = med_m.mid(), r.mean = med_s / r.n, r.ann_med = ann_m.mid();
-  return r;
-}
+struct Summary {
+  HoldStat hold;
+  Roll roll;
+  int sign = 1;
+};
 
-// 所评方向攒的滚动窗统计 → 号 (+1 = 照原 / −1 = 翻转)
-inline int sign_of(const Roll &fwd) { return fwd.med >= 0.0 ? 1 : -1; }
+// 前缀只留一个窗的组和与样本数。全期统计和窗年化共用定向后的日净值。
+inline Summary summarize(std::span<const Sum> d, const rule::Hold &hd, bool orient = false, std::vector<double> *wins = nullptr) {
+  Summary out;
+  Roll &r = out.roll;
+  r.win = roll_win(static_cast<int>(d.size()));
+  const size_t W = static_cast<size_t>(r.win);
+  if (wins)
+    wins->assign(d.size(), std::numeric_limits<double>::quiet_NaN());
+  struct Prefix {
+    int n = 0;
+    double group[kGroups] = {};
+  };
+  std::vector<Prefix> pre(W);
+  std::vector<size_t> ends;
+  ends.reserve(d.size());
+  math::RunMedian<double> med;
+  Sum sum;
+  for (size_t b = 1; b <= d.size(); ++b) {
+    sum.merge(d[b - 1]);
+    Prefix &p = pre[b % W];
+    const int n = sum.ok() - p.n;
+    p.n = sum.ok();
+    double group[kGroups];
+    for (int k = 0; k < kGroups; ++k) {
+      group[k] = sum.group[k] - p.group[k];
+      p.group[k] = sum.group[k];
+    }
+    if (b < W || n < kRollMinRows)
+      continue;
+    const double w = mono_of(group, kGroups);
+    ends.push_back(b);
+    med.push(w);
+    r.mean += w;
+    if (wins)
+      (*wins)[b - 1] = w;
+  }
+  r.n = static_cast<int>(ends.size());
+  if (r.ok()) {
+    r.med = med.mid();
+    r.mean /= r.n;
+    if (orient && r.med < 0) {
+      out.sign = -1;
+      sum = sum.reversed();
+      r.med = -r.med, r.mean = -r.mean;
+      if (wins)
+        for (size_t b : ends)
+          (*wins)[b - 1] = -(*wins)[b - 1];
+    }
+  }
+  rule::Path path;
+  path.pre.reserve(d.size() + 1);
+  ls_days(d, hd, out.sign, [&](double x) { path.add(x); });
+  out.hold = sum.finish(hd, path.pre.back());
+  math::RunMedian<double> ann;
+  for (size_t b : ends)
+    ann.push(path.win(b - W, b).ann());
+  if (r.ok())
+    r.ann_med = ann.mid();
+  return out;
+}
 
 // 打分 (Search 挑候选 / 因子表排序同一份): 定向后的中位窗 mono; 无窗 → −∞
 inline double score_of(const Roll &r) { return r.ok() ? r.med : -std::numeric_limits<double>::infinity(); }

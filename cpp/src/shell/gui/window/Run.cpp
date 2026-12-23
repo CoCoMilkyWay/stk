@@ -20,7 +20,32 @@
 #include <thread>
 #include <utility>
 
+#ifdef __linux__
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 namespace shell::gui {
+
+#ifdef __linux__
+static bool open_quietly(ImGuiContext *, const char *path) {
+  const auto check = []([[maybe_unused]] int rc) { assert(rc == 0); };
+  posix_spawn_file_actions_t actions;
+  check(posix_spawn_file_actions_init(&actions));
+  check(posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0));
+  check(posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO));
+  char cmd[] = "xdg-open";
+  char *args[] = {cmd, const_cast<char *>(path), nullptr};
+  pid_t pid;
+  const int rc = posix_spawnp(&pid, cmd, &actions, nullptr, args, environ);
+  check(posix_spawn_file_actions_destroy(&actions));
+  assert(rc == 0);
+  int status;
+  return rc == 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+#endif
 
 int run_gui() {
   // 建共享数据 (全部状态)
@@ -54,6 +79,9 @@ int run_gui() {
   load_fonts(dpi_scale);
   apply_theme(dpi_scale);
   backend::init(window, kVsyncEnable);
+#ifdef __linux__
+  ImGui::GetPlatformIO().Platform_OpenInShellFn = open_quietly;
+#endif
 
   // 主循环
   std::string title; // 上次设的窗口标题

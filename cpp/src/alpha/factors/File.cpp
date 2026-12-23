@@ -118,14 +118,6 @@ bool valid_factor_name_cn(std::string_view name) {
   return n <= 10;
 }
 
-const factor::stat::Roll *roll_of(const EvalStat &st, rule::HoldId hold) {
-  const factor::stat::HoldStat *h = st.find_hold(hold);
-  if (!h)
-    return nullptr;
-  const factor::stat::Roll &x = st.roll_of(*h);
-  return x.ok() ? &x : nullptr;
-}
-
 const SearchMark &search_mark(const FactorRow &r) {
   assert(inspectable(r));
   const auto it = std::find_if(r.searched.begin(), r.searched.end(), [&](const SearchMark &m) { return static_cast<int>(m.hold) == r.hold_src; });

@@ -38,14 +38,13 @@ struct Pick {
 // 净线 = 毛 − 该本该持有期均摊换手成本 (Stat 账集流水 (lib/factor/stat/Book.hpp) pnl(本, 金额段), 含税佣与冲击 (Fee); 成本都使线下移;
 // 多空本的流水 = 两端均): 纯派生, 现算. 均摊成本随 h 变 (交接与否 / 每期换手量随 h 变), 所以每 h 一份流水 (各金额段同一份量).
 //   毛 多空 的样本是 J ∧ ok 行, 成本的样本是端成员 ∧ 标签有效格 (与组计数同口径)
-// 缓冲多头: 每个 (持有期, 金额段) 一张 BufGrid (与因子表 buf~ / 左侧热力图同一份), 挑该段净多头最优的本 (buf_best; 毛列按毛挑); 锚点型从不交接, 即持仓率前 M 整建整平
-// e = 毛二级 hold[n_hold] + 换手流水 turn[n_hold] (各金额段冲击齐备) + 调仓缓冲 buf[n_hold]. n < 3 的持有期不作节点.
+// 缓冲多头: 每个 (持有期, 金额段) 一张 BufGrid (与因子表 buf~ / 左侧热力图同一份), 挑该段净多头最优的本 (best; 毛列按毛挑); 锚点型从不交接, 即持仓率前 M 整建整平
+// e.by_hold = 各持有期的毛统计、流水与调仓缓冲。n < 3 的持有期不作节点.
 // pool_ann[n_hold] = 池等权指数各持有期的算术年化 (InspectResult::pool_ann, 绝对口径; 与因子无关); nullptr = 不画 (Factors 表 stat 无此项)
 // 悬停: 就近命中一个可见数据点 (线 × 金额段 × 持有期, Pick) → 高亮圈 + 该点的账 (bp/期): 毛 → 费率 / 换手 → 均摊 → 净 → × 期数 = 画的年化
 void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, int sel_hold, const char *src, const ImVec2 &size) {
-  const factor::stat::HoldStat *hs = e.hold;
-  const TurnStat *turn = e.turn;
-  const int n_hold = e.n_hold;
+  const HoldEval *hs = e.by_hold.data();
+  const int n_hold = e.n_hold();
   assert(n_hold >= 1);
   char title[128];
   std::snprintf(title, sizeof(title), "期限结构(%s)###term", src);
@@ -70,28 +69,39 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
   const auto amount_of = [](int q) { return static_cast<rule::AmountId>(q - 1); }; // q ≥ 1
   // 端 s 的毛每期均值 (多空的两本): 多头 = 做多端组超额, 空头 = 做空端组 (−其做多超额)
   const auto end_gross = [&](int s, int i) { return s == kTop ? end_period(hs[i], kTop) : -end_period(hs[i], kBot); };
-  // 缓冲多头的本: [持有期 i][金额段 q] 一张 BufGrid (q = 0 毛 = 任一段的 gross) + 该段最优本 (q = 0 按毛, 其余按净); b.r < 0 = 无 (n < 3 / 无有效本)
+  // 每个金额段只建一次格表。毛收益与金额无关, 与首段共用格表。
   struct BufNode {
-    BufGrid g;
     BufAt b;
+    double ann = 0;
+    void select(const BufGrid &g, BufMetric metric) {
+      b = g.best(metric);
+      if (b.r >= 0)
+        ann = g.at(b).value(metric);
+    }
   };
   std::vector<BufNode> bufs(static_cast<size_t>(n_hold * n_tier));
-  for (int i = 0; i < n_hold; ++i)
-    for (int q = 0; q < n_tier; ++q)
-      if (BufNode &x = bufs[static_cast<size_t>(i * n_tier + q)]; buf_grid(e, hs[i], fee, amount_of(q ? q : 1), x.g))
-        x.b = buf_best(x.g, q ? BufMetric::Net : BufMetric::Gross);
-  const auto buf_at = [&](int i, int q) -> const BufNode & { return bufs[static_cast<size_t>(i * n_tier + q)]; };
+  const auto buf_at = [&](int i, int q) -> BufNode & { return bufs[static_cast<size_t>(i * n_tier + q)]; };
+  for (int i = 0; i < n_hold; ++i) {
+    if (hs[i].n < 3)
+      continue;
+    for (int q = 1; q < n_tier; ++q) {
+      const BufGrid g = hs[i].grid(amount_of(q), fee);
+      buf_at(i, q).select(g, BufMetric::Net);
+      if (q == 1)
+        buf_at(i, 0).select(g, BufMetric::Gross);
+    }
+  }
   // 线 c 在持有期 i 的节点 (满仓年化 %, 跨持有期可比): 每期均值 × 每年满仓轮数 (n < 3 的持有期不作节点); 池均 = pool_ann (与因子无关的绝对基准, 全部持有期作节点)
   const auto node = [&](int c, int q, int i) -> std::optional<double> {
-    const factor::stat::HoldStat &h = hs[i];
+    const HoldEval &h = hs[i];
     if (c == kIdx)
       return 100.0 * pool_ann[i];
     if (h.n < 3)
       return std::nullopt;
     if (c == kLs)
-      return 100.0 * factor::stat::span_per_year(h) * (q ? factor::stat::pnl(h, factor::stat::ls_period(h), turn[i].lv[0], amount_of(q), fee).net() : factor::stat::ls_period(h));
+      return 100.0 * (q ? h.ls_pnl(amount_of(q), fee).ann() : factor::stat::ls_period(h) * factor::stat::span_per_year(h));
     const BufNode &x = buf_at(i, q);
-    return x.b.r < 0 ? std::nullopt : std::optional(100.0 * (q ? x.g.at(x.b).net : x.g.at(x.b).gross));
+    return x.b.r < 0 ? std::nullopt : std::optional(100.0 * x.ann);
   };
   const char *rows[kIdx + 1] = {"多空", "缓冲多头", "池均"};
   const ImVec4 cols[kIdx] = {layers::kColLS, kColBuf};
@@ -291,12 +301,13 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
   } else if (pc >= 0) {
     // 账 (bp/期): 线的本 = 多空本 (毛 ls_period, 流水 = 两端均) · 缓冲多头 该段最优本 → 每期账目 pnl; 净 × 期数 = 画的 y
     constexpr double bp = 1e4;
-    const factor::stat::HoldStat &h = hs[pi];
-    const BufStat &bs = e.buf_of(h);
+    const HoldEval &h = hs[pi];
+    const BufStat &bs = h.buf;
     const BufAt b = pc == kBuf ? buf_at(pi, pq).b : BufAt{};
-    const rule::TurnFlow &f = pc == kBuf ? bs.flow[b.r][b.n] : turn[pi].lv[0];
-    const double gross = pc == kLs ? factor::stat::ls_period(h) : factor::stat::per_period(h, bs.ret[b.r][b.n]);
-    const double ppy = factor::stat::span_per_year(h);
+    const rule::TurnFlow &f = pc == kBuf ? bs.flow[b.r][b.n] : h.turn.lv[0];
+    const rule::AmountId amount = amount_of(pq ? pq : 1);
+    const factor::stat::Pnl p = pc == kLs ? h.ls_pnl(amount, fee) : h.buf_pnl(b, amount, fee);
+    const double gross = p.gross, ppy = p.ppy;
     const char *tier = tier_names[static_cast<size_t>(pq)].c_str();
     // 一行一项, 三列定位 (SameLine 绝对 x, 不靠 printf 补空格 —— 中文字节宽 ≠ 字形宽): 名目 | 数值 | 注
     constexpr float kXVal = 90.f, kXNote = 230.f;
@@ -320,8 +331,6 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
     row("毛", v, note);
     double net = gross;
     if (pq > 0) {
-      const rule::AmountId amount = amount_of(pq);
-      const factor::stat::Pnl p = factor::stat::pnl(h, gross, f, amount, fee);
       const char *both = pc == kLs ? "两端均" : "";
       net = p.net();
       ImGui::Spacing();
@@ -351,19 +360,19 @@ void plot_term(const EvalStat &e, const float *pool_ann, const rule::Fee &fee, i
   kit::thin_end();
 }
 
-// 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20 / 40 / 60 / 80%, 自上而下; buf_grid, 与因子表 buf~ 同一份;
+// 右下左半: 调仓缓冲热力图 = 选定 Hold 的全部本 (横 = 缓冲率 N, 纵 = 持仓率: 持秩前 1 / 2 / 5 / 10 / 20 / 40 / 60 / 80%, 自上而下; grid, 与因子表 buf~ 同一份;
 //   成本 = Config 口径段). 指标四选一 (头行紧凑单选按钮); 色 = 毛 / 净多头以 0 为中性 (±30% 饱和, 正红负绿), 年换手 / 持仓只数 (恒正) 中性 → 红 (按本图最大值), 日均持仓不足 kBufMinHold 只暗灰,
 //   框 = 最优本 (净多头); 悬停格 → 该本的账 (锚点型从不交接, 各列同一份). 选定 Hold 有效行不足 → 空图带原因
 void plot_buf(const EvalStat &e, const rule::Fee &fee, rule::AmountId amount, int sel_hold, BufMetric &metric, const ImVec2 &size) {
-  assert(sel_hold >= 0 && sel_hold < e.n_hold);
-  const factor::stat::HoldStat &h = e.hold[sel_hold];
+  assert(sel_hold >= 0 && sel_hold < e.n_hold());
+  const HoldEval &h = e.by_hold[static_cast<size_t>(sel_hold)];
   const std::string hname = hold_name(h.hold);
-  BufGrid g;
-  if (!buf_grid(e, h, fee, amount, g)) {
+  if (h.n < 3) {
     const std::string why = hname + ": 有效行不足 3";
     layers::empty_plot("调仓缓冲###buf", size, why.c_str());
     return;
   }
+  const BufGrid g = h.grid(amount, fee);
   // 定尺寸子窗: 头行再长也不撑宽本格 (右侧两图不被挤出)
   ImGui::BeginChild("##buf_box", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
   for (int i = 0; i < kBufMetrics; ++i) { // 指标单选: 紧凑按钮, 选中的高亮

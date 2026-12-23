@@ -343,50 +343,66 @@ struct YearStat {
   float med = 0.f;                       // 年内收尾的滚动窗 mono 的中位 (wins = 0 → 0)
   float turn = 0.f;                      // 年换手 (倍, 整组两端单边均; turn_ann 同式, 不足一年的年同样年化)
 };
-// 一个根的评估结果 (Run 行 / Inspect 结果 / Agent 观察同一份; Engine ForestPass::fill 填全部: 探针组 EvalProbes::fill 取探针, scope / eval_ms 取消费者;
-// 落盘两向同一份清单 StatJson io: json_of ⇄ load_eval)
+struct BufAt {
+  int r = -1, n = -1;
+};
+enum class BufMetric : uint8_t { Turn, Gross, Net, Hold };
+struct BufCell {
+  factor::stat::Pnl pnl;
+  float hold = 0;
+  bool ok() const { return hold >= kBufMinHold; }
+  double value(BufMetric metric) const {
+    switch (metric) {
+    case BufMetric::Turn: return pnl.turn();
+    case BufMetric::Gross: return pnl.gross * pnl.ppy;
+    case BufMetric::Net: return pnl.ann();
+    case BufMetric::Hold: return hold;
+    }
+    assert(false);
+    return 0;
+  }
+};
+struct BufGrid {
+  BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
+  const BufCell &at(BufAt b) const { return c[b.r][b.n]; }
+  BufAt best(BufMetric metric = BufMetric::Net) const;
+};
+
+// 计算按探针分平面, 发布按持有期聚合。择时与逐行共用同一份账目读法。
+struct HoldEval : factor::stat::HoldStat {
+  TurnStat turn;
+  BufStat buf;
+  MiniPdf ic_pdf;
+  MiniTod tod;
+  std::vector<YearStat> years;
+  factor::stat::Roll roll;
+
+  factor::stat::Pnl ls_pnl(rule::AmountId amount, const rule::Fee &fee) const {
+    return factor::stat::pnl(*this, factor::stat::ls_period(*this), turn.lv[0], amount, fee);
+  }
+  factor::stat::Pnl buf_pnl(BufAt b, rule::AmountId amount, const rule::Fee &fee) const {
+    return factor::stat::pnl(*this, factor::stat::per_period(*this, buf.ret[b.r][b.n]), buf.flow[b.r][b.n], amount, fee);
+  }
+  BufGrid grid(rule::AmountId amount, const rule::Fee &fee) const;
+};
+
+// 一个根的评估结果 (Run / Inspect / Agent 观察)。by_hold 与作业的持有期轴同序。
 struct EvalStat {
   StatScope scope;                       // stat 的作用域 (Load stat_scope)
   double eval_ms = 0;                    // 子树算子节点 wall 之和 (与 hold 无关: 因子平面只算一遍, Stat 按持有期复用它)
   float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (Probe CoverP)
-  int n_hold = 0;
-  factor::stat::HoldStat hold[rule::kHoldCount]; // [hold], 毛收益口径
-  TurnStat turn[rule::kHoldCount];               // [hold] 换手流水 (年换手 / 成本 / Inspect 净线从它算)
-  BufStat buf[rule::kHoldCount];                 // [hold] 调仓缓冲 (因子表 buf~ / Inspect 缓冲热力图)
-  MiniPdf ic_pdf[rule::kHoldCount];              // [hold] 逐行 rIC (ok 行) 分布 (Probe IcPdfP; 因子表小图)
-  MiniTod tod[rule::kHoldCount];                 // [hold] 日内逐时刻 rIC (全部开仓行, 与调仓时刻无关; Probe IcPdfP; 因子表小图)
-  std::vector<YearStat> years[rule::kHoldCount]; // [hold] 分年 (年升序, 只列有统计行 ≥ 3 的年)
-  factor::stat::Roll roll[rule::kHoldCount];     // [hold] 滚动窗统计 (Probe HoldP; 中位窗 mono = 父行代表权重的 score, stat/Roll.hpp)
+  std::vector<HoldEval> by_hold;
   MiniPdf alpha_pdf;                             // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
-  const factor::stat::HoldStat *find_hold(rule::HoldId hold_m) const {
-    for (int j = 0; j < n_hold; ++j)
-      if (hold[j].hold == hold_m)
-        return &hold[j];
-    return nullptr;
+  int n_hold() const { return static_cast<int>(by_hold.size()); }
+  int index_of(rule::HoldId id) const {
+    for (int i = 0; i < n_hold(); ++i)
+      if (by_hold[static_cast<size_t>(i)].hold == id)
+        return i;
+    return -1;
   }
-  const factor::stat::Roll &roll_of(const factor::stat::HoldStat &h) const { // h = 本行 hold[] 之一
-    assert(&h >= hold && &h < hold + n_hold);
-    return roll[&h - hold];
-  }
-  const MiniPdf *find_ic_pdf(rule::HoldId hold_m) const {
-    const factor::stat::HoldStat *h = find_hold(hold_m);
-    return h ? &ic_pdf[h - hold] : nullptr;
-  }
-  const MiniTod *find_tod(rule::HoldId hold_m) const {
-    const factor::stat::HoldStat *h = find_hold(hold_m);
-    return h ? &tod[h - hold] : nullptr;
-  }
-  const std::vector<YearStat> *find_years(rule::HoldId hold_m) const {
-    const factor::stat::HoldStat *h = find_hold(hold_m);
-    return h ? &years[h - hold] : nullptr;
-  }
-  const TurnStat &turn_of(const factor::stat::HoldStat &h) const { // h = 本行 hold[] 之一
-    assert(&h >= hold && &h < hold + n_hold);
-    return turn[&h - hold];
-  }
-  const BufStat &buf_of(const factor::stat::HoldStat &h) const { // h = 本行 hold[] 之一
-    assert(&h >= hold && &h < hold + n_hold);
-    return buf[&h - hold];
+  const HoldEval *find_hold(rule::HoldId id) const {
+    const int i = index_of(id);
+    return i < 0 ? nullptr : &by_hold[static_cast<size_t>(i)];
   }
 };
 

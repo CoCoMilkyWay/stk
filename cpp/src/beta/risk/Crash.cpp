@@ -16,14 +16,29 @@ namespace {
 
 using features::pool::Strip;
 
-bool within(base::Ymd d, base::Ymd lo, base::Ymd hi) { return (!lo || d >= lo) && (!hi || d <= hi); }
+enum Flag : uint8_t { kBefore = 1, kSync = 2, kWarn = 4 };
+
+// 首日同步, 其后预警; 同股多件重叠时预警优先。只按交易日推进, 不在分界日截断。
+void mark(const Windows &w, std::vector<uint8_t> &flags, const std::vector<bool> *pick) {
+  const size_t A = w.strip->A(), R = w.strip->days();
+  for (size_t e = 0; e < w.win.size(); ++e) {
+    const CondId c = w.events->events[e].cond;
+    const uint32_t v = w.win[e];
+    if (v == kNoWin || (pick && !(*pick)[c]))
+      continue;
+    const size_t first = static_cast<size_t>(w.wb[v]) + 1;
+    const size_t end = std::min(R, first + static_cast<size_t>(kConds[c].hold));
+    for (size_t r = first; r < end; ++r)
+      flags[r * A + w.ws[v]] |= r == first ? kSync : kWarn;
+  }
+}
+
 // 事件 (基准行 b) 相对起点 s 的召回类 (不在任何类 = kLeads)
-int lead_of(int b, int s) { return b >= s - kLead && b <= s - 2 ? kLeadWarn : b == s - 1                ? kLeadSync
+Lead lead_of(int b, int s) { return b >= s - kLead && b <= s - 2 ? kLeadWarn : b == s - 1                ? kLeadSync
                                                                           : b >= s && b < s + kDropDays ? kLeadIn
                                                                                                         : kLeads; }
 
-} // namespace
-
+using AssetEvents = base::Csr<std::pair<int32_t, CondId>>;
 AssetEvents asset_events(const Windows &w) {
   const Events &ev = *w.events;
   std::vector<std::pair<uint32_t, std::pair<int32_t, CondId>>> at;
@@ -33,6 +48,8 @@ AssetEvents asset_events(const Windows &w) {
   std::ranges::sort(at, [](const auto &x, const auto &y) { return std::tie(x.first, x.second.first) < std::tie(y.first, y.second.first); });
   return base::bucket(w.strip->A(), at, [](const auto &x) { return size_t{x.first}; }, [](const auto &x) { return x.second; });
 }
+
+} // namespace
 
 std::shared_ptr<const Crashes> crashes(std::shared_ptr<const Tape> tp) {
   const Strip &t = *tp->strip;
@@ -76,117 +93,122 @@ std::shared_ptr<const Crashes> crashes(std::shared_ptr<const Tape> tp) {
   });
   auto out = std::make_shared<Crashes>();
   out->tape = std::move(tp);
-  out->of.off.assign(1, 0);
-  for (std::vector<Crash> &p : per) {
-    for (const Crash &c : p) {
-      out->of.v.push_back(static_cast<uint32_t>(out->list.size()));
-      out->list.push_back(c);
-    }
-    out->of.off.push_back(static_cast<uint32_t>(out->of.v.size()));
-  }
+  for (const auto &v : per)
+    out->list.insert(out->list.end(), v.begin(), v.end());
   return out;
 }
 
-CrashStat crash_stat(const Crashes &cr, const Windows &w, const AssetEvents &evs, const Study &st, const features::pool::Picks *pk, features::PoolId p, base::Ymd lo,
-                     base::Ymd hi) {
-  const Strip &t = *w.strip;
+CrashIndex crash_index(const Crashes &cr, const Windows &w) {
   assert(cr.tape->strip == w.strip);
-  const size_t R = t.days(), A = t.A();
-  CrashStat o;
-  o.conds.resize(kCondCount);
-  // 暴跌: 覆盖 / 召回
-  std::vector<uint8_t> seen(kCondCount * kLeads);
-  for (uint32_t i = 0; i < cr.list.size(); ++i) {
-    const Crash &c = cr.list[i];
-    if (!within(t.dates[static_cast<size_t>(c.s)], lo, hi) || !member(t, pk, p, static_cast<size_t>(c.s - 1), c.a))
-      continue;
-    ++o.n, o.limit += (c.kind & kCrashLimit) != 0, o.drop += (c.kind & kCrashDrop) != 0;
-    std::fill(seen.begin(), seen.end(), 0);
-    int first = kLeads;
-    for (const auto &[b, cond] : evs[c.a]) {
-      const int k = lead_of(b, c.s);
-      if (k == kLeads)
-        continue;
-      first = std::min(first, k);
-      if (!seen[cond * kLeads + static_cast<size_t>(k)]++)
-        ++o.conds[cond].lead[k];
-    }
-    if (first < kLeads)
-      ++o.cover[first];
-    else
-      o.bare.push_back(i);
-  }
-  std::ranges::sort(o.bare, {}, [&](uint32_t i) { return cr.list[i].depth; });
-  // 精度: 计入的事件其后 kAhead 日内起跌
-  for (size_t c = 0; c < kCondCount; ++c)
-    for (uint32_t i = st.lo[c]; i < st.lo[c + 1]; ++i) {
-      const uint32_t v = w.win[st.rows[i]];
-      const size_t a = w.ws[v];
-      const int b = w.wb[v];
-      ++o.conds[c].events;
-      for (const uint32_t k : cr.of[a])
-        if (cr.list[k].s > b && cr.list[k].s <= b + kAhead) {
-          ++o.conds[c].hit;
-          break;
-        }
-    }
-  // 基率: 池内行里其后 kAhead 日内起跌的
-  std::vector<uint8_t> pre(R * A, 0);
-  for (const Crash &c : cr.list)
+  const size_t A = w.strip->A();
+  const AssetEvents events = asset_events(w);
+  CrashIndex index;
+  index.flags.resize(w.strip->days() * A);
+  mark(w, index.flags, nullptr);
+  for (const Crash &c : cr.list) {
     for (int r = std::max(0, c.s - kAhead); r < c.s; ++r)
-      pre[static_cast<size_t>(r) * A + c.a] = 1;
-  for (size_t r = 0; r + kAhead < R; ++r)
-    if (within(t.dates[r], lo, hi))
-      each_member(t, pk, p, r, [&](size_t a) { ++o.rows, o.pre += pre[r * A + a]; });
-  return o;
+      index.flags[static_cast<size_t>(r) * A + c.a] |= kBefore;
+    const auto rows = events[c.a];
+    auto it = std::ranges::lower_bound(rows, c.s - kLead, {}, [](const auto &x) { return x.first; });
+    bool seen[kCondCount][kLeads] = {};
+    for (; it != rows.end() && it->first < c.s + kDropDays; ++it) {
+      const auto [b, cond] = *it;
+      const Lead k = lead_of(b, c.s);
+      assert(k < kLeads);
+      if (!seen[cond][k]) {
+        index.leads.v.emplace_back(cond, k);
+        seen[cond][k] = true;
+      }
+    }
+    index.leads.off.push_back(static_cast<uint32_t>(index.leads.v.size()));
+  }
+  return index;
 }
 
-Guard guard(const Crashes &cr, const Windows &w, const AssetEvents &evs, const std::vector<bool> &in, const features::pool::Picks *pk, features::PoolId p, base::Ymd lo,
-            base::Ymd hi) {
+CrashReport crash_report(const Crashes &cr, const Windows &w, const CrashIndex &index, const Study &full, const std::vector<bool> &pick,
+                         const features::pool::Picks *pk, features::PoolId p) {
   const Strip &t = *w.strip;
   const size_t R = t.days(), A = t.A();
-  Guard o;
-  std::vector<uint8_t> flag(R * A, 0);
-  for (size_t a = 0; a < A; ++a)
-    for (const auto &[b, cond] : evs[a])
-      if (in[cond])
-        for (int r = b + 1; r <= b + kConds[cond].hold && r < static_cast<int>(R); ++r)
-          flag[static_cast<size_t>(r) * A + a] = 1;
-  for (const Crash &c : cr.list) {
-    if (!within(t.dates[static_cast<size_t>(c.s)], lo, hi) || !member(t, pk, p, static_cast<size_t>(c.s - 1), c.a))
-      continue;
-    bool warn = false, sync = false;
-    for (const auto &[b, cond] : evs[c.a])
-      if (in[cond])
-        warn |= b >= c.s - kConds[cond].hold && b <= c.s - 2, sync |= b == c.s - 1;
-    o.avoid += warn, o.sync += !warn && sync;
-  }
-  const auto fwd = [&](size_t r, size_t a) {
-    const float g0 = t.grow[r * A + a], g1 = t.grow[(r + kAhead) * A + a];
-    return g0 > 0.0f && g1 > 0.0f ? static_cast<double>(g1) / g0 - 1.0 : static_cast<double>(kNaN);
+  assert(pick.size() == kCondCount && index.flags.size() == R * A);
+  std::vector<uint8_t> selected(R * A);
+  mark(w, selected, &pick);
+  CrashReport out;
+  out.conds.resize(kCondCount);
+  for (size_t c = 0; c < kCondCount; ++c)
+    for (uint32_t i = full.lo[c]; i < full.lo[c + 1]; ++i) {
+      const uint32_t v = w.win[full.rows[i]];
+      ++out.conds[c].events;
+      out.conds[c].hit += (index.flags[static_cast<size_t>(w.wb[v]) * A + w.ws[v]] & kBefore) != 0;
+    }
+
+  // 暴跌按起点分期, 成员看前一行。召回看固定窗, 回避看各条件自己的标记日数。
+  const auto avoid = [](Guard &g, uint8_t bits) {
+    g.avoid += (bits & kWarn) != 0;
+    g.sync += !(bits & kWarn) && (bits & kSync);
   };
-  std::vector<size_t> mem;
-  for (size_t r = 0; r < R; ++r) {
-    if (!within(t.dates[r], lo, hi))
+  for (uint32_t i = 0; i < cr.list.size(); ++i) {
+    const Crash &c = cr.list[i];
+    const size_t r = static_cast<size_t>(c.s), at = r * A + c.a;
+    if (!member(t, pk, p, r - 1, c.a))
       continue;
-    mem.clear();
-    each_member(t, pk, p, r, [&](size_t a) { mem.push_back(a); });
-    o.rows += mem.size();
-    double s = 0.0;
-    size_t n = 0;
-    if (r + kAhead < R)
-      for (const size_t a : mem)
-        if (const double x = fwd(r, a); std::isfinite(x))
-          s += x, ++n;
-    for (const size_t a : mem) {
-      if (!flag[r * A + a])
-        continue;
-      ++o.flagged;
-      if (const double x = r + kAhead < R ? fwd(r, a) : static_cast<double>(kNaN); n && std::isfinite(x))
-        o.fwd += x - s / static_cast<double>(n), ++o.fwd_n;
+    Lead first = kLeads;
+    for (const auto &[cond, k] : index.leads[i]) {
+      ++out.conds[cond].lead[k];
+      first = std::min(first, k);
+    }
+    for (PeriodId k : {kAll, period_of(t.dates[r])}) {
+      CrashStat &s = out.by_period[k];
+      ++s.n, s.limit += (c.kind & kCrashLimit) != 0, s.drop += (c.kind & kCrashDrop) != 0;
+      if (first < kLeads)
+        ++s.cover[first];
+      else
+        s.bare.push_back(i);
+      avoid(s.selected, selected[at]);
+      avoid(s.every, index.flags[at]);
     }
   }
-  return o;
+  if (p == features::kAllPool)
+    std::ranges::sort(out.by_period[kAll].bare, {}, [&](uint32_t i) { return cr.list[i].depth; });
+
+  // 每行只走一次成员, 只留被标者的有效前瞻收益。末 kAhead 行只进标记率, 不进基率与前瞻均值。
+  struct Forward { double ret; bool picked; };
+  std::vector<Forward> marked;
+  for (size_t r = 0; r < R; ++r) {
+    const bool ahead = r + kAhead < R;
+    size_t rows = 0, pre = 0, every = 0, chosen = 0, n = 0;
+    double sum = 0;
+    marked.clear();
+    each_member(t, pk, p, r, [&](size_t a) {
+      const size_t i = r * A + a;
+      const bool flagged = (index.flags[i] & (kSync | kWarn)) != 0;
+      ++rows, pre += (index.flags[i] & kBefore) != 0, every += flagged, chosen += selected[i] != 0;
+      if (!ahead)
+        return;
+      const float x = t.grow[i], y = t.grow[i + kAhead * A];
+      if (!(x > 0 && y > 0))
+        return;
+      const double ret = static_cast<double>(y) / x - 1.0;
+      if (!std::isfinite(ret))
+        return;
+      sum += ret, ++n;
+      if (flagged)
+        marked.push_back({ret, selected[i] != 0});
+    });
+    const double mean = n ? sum / static_cast<double>(n) : 0.0;
+    for (PeriodId k : {kAll, period_of(t.dates[r])}) {
+      CrashStat &s = out.by_period[k];
+      if (ahead)
+        s.rows += rows, s.pre += pre;
+      s.selected.rows += rows, s.selected.flagged += chosen;
+      s.every.rows += rows, s.every.flagged += every;
+      for (const auto [ret, picked] : marked) {
+        s.every.fwd += ret - mean, ++s.every.fwd_n;
+        if (picked)
+          s.selected.fwd += ret - mean, ++s.selected.fwd_n;
+      }
+    }
+  }
+  return out;
 }
 
 } // namespace beta::risk

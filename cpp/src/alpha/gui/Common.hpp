@@ -72,14 +72,14 @@ struct FactorView {
 //   group  分组, 按重要性排: 覆盖 (有效 / 可秩 / 触发 / 利用) → 形态 (单调) → 目标 → LS (能不能赚) → rIC (整体相关) → rAC (留仓程度) → 换手 → 样本;
 //          卡片按组出标题行; 组底色卡片行 / 因子表列 / Inspect 面板共用; 覆盖组只在因子表的 cover% 列 (四项合一格, 无底色, 不进卡片)
 //   desc / range / best  说明 / 取值范围 / 最优 (卡片三列, 列提示 / 面板悬停也由它们拼); 文案压短, 卡片宽度由它们定
-//   get    (HoldStat (含平均满仓 cap), 该行 EvalStat: 行级 val% / rank%) → double (整数计数也走这里, fmt 用 %.0f)
+//   get    (HoldEval, 该行 EvalStat: 行级 val% / rank%) → double (整数计数也走这里, fmt 用 %.0f)
 //   grade  line(差端, 好端) (好端 < 差端 即越小越好); band(a, b) 中点最好 → 两端差; 默认不着色 (诊断量 / 尺度随 h 变的).
 //          固定区间着色 (区间外钳位到端色): cover% / 卡片 / Inspect 面板; 因子表 Stat 列只取 line 的好坏方向, 按本页截面最差 → 最好渐变
 //   lag    样本 = ok_rac 行 (n_rac; rAC 系), 否则 ok 行 (n); 对应行数 < 3 → 空
 //   公式见 lib/factor/stat/Contract.hpp【持仓口径】/ Fold.hpp【三级 HoldStat】(rIC / rAC 同一套矩; t 值按 n/h 折算重叠持有期; LS% / SR = 日净值 LS
 //   (不触发记 0, 每批 1/h̄) 的复利年化 / Sharpe, 与 Inspect 累计线 / Market / Beta 同一份 Daily)
 // ============================================================================
-using HS = factor::stat::HoldStat;
+using HS = HoldEval;
 enum class Group : uint8_t { Cover,
                              Shape,
                              Score,
@@ -151,35 +151,15 @@ ImVec4 bad_good(float t);
 std::optional<ImVec4> grade_color(const Metric &m, const HS *h, const EvalStat &e);
 // 一格: 无值 → "-"; 否则按 fmt 打印 (color 空 = 原色)
 void metric_cell(const HS *h, const Metric &m, const EvalStat &e, std::optional<ImVec4> color = std::nullopt);
-// 单个持有期的 stat 面板 (Inspect 顶部右栏): 关键指标按组分列 (rIC | LS | 覆盖 | 形态), 每格 指标名 + 值; 悬停值给说明. h = e.hold[] 之一; 占满当前可用宽
+// 单个持有期的 stat 面板 (Inspect 顶部右栏): 关键指标按组分列 (rIC | LS | 覆盖 | 形态), 每格 指标名 + 值; 悬停值给说明. h = e.by_hold[] 之一; 占满当前可用宽
 void hold_stat_panel(const EvalStat &e, const HS &h);
 
 // ============================================================================
-// 调仓缓冲本 (EvalStat::buf): 持仓率行 (秩前 M) × 缓冲率档 N 各一本做多账
+// 调仓缓冲本 (HoldEval::buf): 持仓率行 (秩前 M) × 缓冲率档 N 各一本做多账
 // ============================================================================
-struct BufAt { // 一本 (持仓率行 r, 缓冲率档 n); r < 0 = 无
-  int r = -1, n = -1;
-};
-struct BufCell { // 一本: 满仓年化 毛 / 成本 / 净 (比例) + 年换手 (倍, 单边) + 日均持仓只数
-  double gross = 0.0, cost = 0.0, net = 0.0, turn = 0.0, hold = 0.0;
-};
-struct BufGrid {                        // 一个持有期的全部本
-  rule::AmountId amount = rule::kAmt5w; // 成本金额段 (Config)
-  BufCell c[factor::stat::kBufRowN][factor::stat::kBufs];
-  const BufCell &at(BufAt b) const { return c[b.r][b.n]; }
-};
-// 指标 (Inspect 热力图切换; 因子表恒 Net)
-enum class BufMetric : uint8_t { Turn,
-                                 Gross,
-                                 Net,
-                                 Hold };
 inline constexpr int kBufMetrics = 4;
 inline constexpr const char *kBufMetricNames[kBufMetrics] = {"年换手", "毛多头", "净多头", "持仓只数"};
 inline constexpr double kBufColorSpan = 0.30; // 热力图毛 / 净多头的值色半幅: 年化 ±30% 即饱和
-// 持有期 h (e.hold[] 之一) 的全部本, 成本按所要的口径段 amount. 有效行 < 3 → false
-bool buf_grid(const EvalStat &e, const HS &h, const rule::Fee &fee, rule::AmountId amount, BufGrid &out);
-// 有效本 (日均持仓 ≥ kBufMinHold) 里 by 最优的 (年换手越低越好, 其余越高越好); 无有效本 → r < 0
-BufAt buf_best(const BufGrid &g, BufMetric by = BufMetric::Net);
 // 行名 "前 5%"
 std::string buf_row_name(int r);
 // 热力图 (当前光标处 size 大小, 不占交互项: spark_hover): 无效本暗灰; 色按指标 (因子表迷你 / 悬停 / Inspect 同一规则) —

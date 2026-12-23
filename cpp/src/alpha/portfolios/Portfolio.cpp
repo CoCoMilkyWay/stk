@@ -116,8 +116,9 @@ void resolve_portfolio(const features::Feature &feature, const std::vector<Portf
         it.missing = "持有期 " + hold_name(e.hold) + " 不在该层标签里";
       const bool tm = timed(f.frame, ft->seg);
       for (const FactorHold &h : f.holds)
-        if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat; h.weighted() && h.expr == e.expr && st && st->find_hold(e.hold))
-          it.stat = std::make_shared<const EvalStat>(*st);
+        if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat; h.weighted() && h.expr == e.expr && st)
+          if (const HoldEval *x = st->find_hold(e.hold))
+            it.stat = std::make_shared<const HoldEval>(*x);
     }
     out.push_back(std::move(it));
   }
@@ -125,22 +126,17 @@ void resolve_portfolio(const features::Feature &feature, const std::vector<Portf
 
 FactorRef PortfolioItem::ref() const {
   FactorRef o{.expr = e.expr, .frame = frame, .ret = ret};
-  if (const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr)
-    o.at.r[e.hold] = static_cast<int16_t>(hs->row);
+  if (stat)
+    o.at.r[e.hold] = static_cast<int16_t>(stat->row);
   return o;
 }
 
 std::optional<float> PortfolioItem::cap() const {
-  const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
-  return hs ? std::optional<float>(stat->buf_of(*hs).hold[e.m][e.n]) : std::nullopt;
+  return stat ? std::optional(stat->buf.hold[e.m][e.n]) : std::nullopt;
 }
 
 std::optional<factor::stat::Pnl> PortfolioItem::pnl(const rule::Fee &fee, rule::AmountId amount) const {
-  const factor::stat::HoldStat *hs = stat ? stat->find_hold(e.hold) : nullptr;
-  if (!hs)
-    return std::nullopt;
-  const BufStat &b = stat->buf_of(*hs);
-  return factor::stat::pnl(*hs, factor::stat::per_period(*hs, b.ret[e.m][e.n]), b.flow[e.m][e.n], amount, fee);
+  return stat ? std::optional(stat->buf_pnl({e.m, e.n}, amount, fee)) : std::nullopt;
 }
 
 } // namespace alpha::portfolios

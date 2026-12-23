@@ -165,13 +165,13 @@ Result res_of(const alpha::factors::FeatureTable &ft, const SpanCache &spans, co
     const alpha::factors::EvalStat *st = w.stat ? &*w.stat : nullptr;
     run = run && st;
     fresh = fresh && st && now.same(st->scope.pool, st->scope.start_date, st->scope.end_date, st->scope.days);
-    const st::Roll *rl = st ? alpha::factors::roll_of(*st, hold) : nullptr;
-    const st::HoldStat *h = rl ? st->find_hold(hold) : nullptr;
-    assert((!rl || (h && h->n_all > 0)) && "有滚动窗须有该持有期的统计行");
-    Weight x{rl ? Perf::of(st::score_of(*rl), *h, st->turn_of(*h).lv[0], cost.amount, fee) : Perf{}, w.expr, rl != nullptr};
-    if (rl) {
+    const alpha::factors::HoldEval *h = st ? st->find_hold(hold) : nullptr;
+    const bool ok = h && h->roll.ok();
+    Weight x{ok ? Perf::of(st::score_of(h->roll), *h, h->ls_pnl(cost.amount, fee)) : Perf{}, w.expr, ok};
+    if (ok) {
+      assert(h->n_all > 0);
       x.inpool = static_cast<double>(h->cap) * st::kGroups;
-      for (const alpha::factors::YearStat &y : *st->find_years(hold))
+      for (const alpha::factors::YearStat &y : h->years)
         x.years.push_back({y.year, y.ric, y.wins ? y.med : std::numeric_limits<double>::quiet_NaN(), y.turn});
     }
     r.ws.push_back(std::move(x));

@@ -27,7 +27,7 @@
 
 namespace features::pool {
 
-// all.bar L_1day 日行 (原料带 / 行情篮子合成同一张列表): 列序 = DayCol; 首段 = 日层 K 线列 (KCol 同序) + 前收 = 行情篮子日根读的前 kQuoteCols 列; 过滤项 f 的列 = kColFilter0 + f;
+// all.bar L_1day 日行 (原料带 / 行情篮子合成同一张列表): 列序 = DayCol; 首段 = 日层 K 线列 (KCol 同序) + 前收 = 行情篮子日根读的前 kQuoteCols 列; 切片列按维序, 过滤逐项一列;
 // 末四列 = 截面门控 cs_valid + T+1 标签 (lb_t1 做多 / lb_nom_t1 名义 / lb_entry_ok 建仓可成交码, lib/rule/Label.hpp): 选池回测的可成交账 (标签有效判据与评估装载同一份 metacol::lab_ok)
 enum DayCol : size_t { kColTs = kKTs,
                        kColOpen = kKOpen,
@@ -42,11 +42,8 @@ enum DayCol : size_t { kColTs = kKTs,
                        kColListAge,
                        kColDelistAge,
                        kColSusp,
-                       kColSt,
-                       kColBoard,
-                       kColMargin,
-                       kColFilter0,
-                       kColCs = kColFilter0 + kFilters,
+                       kColSlice,
+                       kColCs = kColSlice + kSlices - 1 + kFilters,
                        kColLab,
                        kColNom,
                        kColEntry,
@@ -83,6 +80,7 @@ inline constexpr size_t kClasses = [] {
     n *= slice_radix(k);
   return n;
 }();
+static_assert(kClasses <= UINT16_MAX, "类号与不在市标记须放得进 uint16_t");
 inline constexpr uint16_t kOut = static_cast<uint16_t>(kClasses); // 不在市
 bool covers(const Spec &s, size_t c);                             // 类 c 在 s 的切片内
 
@@ -144,6 +142,8 @@ struct Strip {
 };
 // all.bar 库 lib 的原料带: 每进程代一份, 已落盘日多出的行增量补 (轴变 / 旧行不再是前缀 → 重建; 进度 Loading = 行数); 取消 / 库判废 → nullptr
 std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog);
+// 只读末尾 n 行 (风控日结), 不占全期原料带的缓存
+std::shared_ptr<const Strip> strip_tail(const AllBar &bar, size_t n, const std::atomic<bool> &cancel, base::Progress &prog);
 // 风格 st 的次序 rk 补到 t 的末行 (rk 已排的行 = t 的同谱系前缀行; 只用原料带的风格不读库; 进度 Loading = 行数); 取消 / 库判废 → false (rk 不变)
 bool rank(const store::Lib &lib, const Strip &t, Style st, base::exec::ForkJoin &ex, const std::atomic<bool> &cancel, base::Progress &prog, Orders &rk);
 

@@ -28,7 +28,8 @@ GUI布局:
   ② 特征  orders | bar1m + fund::Panel + pool::Panel ─(ComputeService → pipeline<T>: 预取 → 时序 → 截面 → 落盘)─► output/features/<pool>/<tier> (特征库)
           特征库 ─(读端 Source: 选列读 + level_asof 行映射)─► Features 分析 / Alpha 因子引擎 / Market 篮子与组合 / Beta 选池 / Agent
   成本    orders 抽样还原盘口 (目标) + bar1d / bar1m (输入) ─(Alpha → Cost 手动训练, alpha/cost/Fit.hpp)─► output/alpha/cost.json (即时吃单成本模型)
-  风控    公告按股月件 + 个股历史事件 + all.bar (事件研究) ─(Beta → Risk 手动训练, beta/risk/Fit.hpp)─► output/beta/risk.json (各池标定) ─(日结: 模型 × 近期事件)─► 当日警示表 ─► 标的前的风控牌 (Board / 行情页 / ASSET)
+  风控    公告按股月件 + 个股历史事件 + all.bar (事件研究) ─(Beta → Risk 手动训练, beta/risk/Fit.hpp)─► output/beta/risk.json (各池标定)
+          模型 × 近期事件 × 交易日历 ─(后台日结, beta/risk/Marks.hpp)─► 池 × 标的 → 当日在挂的风控牌 (Board / 行情页 / ASSET; 不用进 Risk 页)
   ③ 因子  因子基 output/alpha/factors/<层> (全局, 只按基频分; 一因子一文件) × 因子引擎 (Search 按本层全部可评持有期搜模板的全部参数 (模板只写裸键), 力度可调, 各档一份权重, 重搜不退 / Run: 每行一批 + CS 日内层的择时版 (各持有期只在日内 rIC 最高的时刻调仓, 因子表 / Inspect 的展示口径)) ─► 权重 output/alpha/weights/<pool>/<层> (与基同名);
           Agent 候选 output/agent ─(达门槛)─► 基 + 本作用域权重进同上
   ④ 组合  因子 ─► output/alpha/portfolios (Market 组合)
@@ -348,7 +349,7 @@ stk/
 │   │   │   │   │                                       #    · 写端上游读 (core::Cs 旁读 / pool::Panel 成员) 与读端同一个 Source
 │   │   │   │   └── SparseCodec.hpp                     # 🧮 落盘编码: 稀疏位图
 │   │   │   ├── pool/                                   # 🧮 池: 选池引擎 / 池日频面板 (CS 的日频数据源; 与 fund/Panel.hpp 对仗) / 篮子表
-│   │   │   │   ├── Select.hpp                          # 🧮 选池引擎: all.bar L_1day 日行 → 原料带 Strip (进程内一份, 增量补; 类号 / 行业 / 市值 / 后复权 grow) → 次序 Order → 逐行成员 (一组 Spec)
+│   │   │   │   ├── Select.hpp                          # 🧮 选池引擎: all.bar L_1day 日行 → 原料带 Strip (全期进程内一份, 增量补; 风控日结 strip_tail 只取末段; 类号 / 行业 / 市值 / 后复权 grow) → 次序 Order → 逐行成员 (一组 Spec)
 │   │   │   │   │                                       #    · 次序 = 风格键升序 (同风格的池共用), 选股 Selector 自一端取前 N; 调优 rank (次序整列留存) 与落地 picks (当行即选) 同一条行扫
 │   │   │   │   │                                       #    · 调仓日历 src_of / rebal_at (日频 / 周频) + 持仓权 Strip::omega (源行目标权随漂移序列: 价 grow = 行情价格指数 / 画像 ⇄ 账 gain = 账集前一批的续持收益链, 不换源的日无交易): 选股表 / 篮子账 / 行情篮子 / 回测池篮子同一份
 │   │   │   │   │                                       #    · 选股表 Picks (带原料带): 子池表各池在原料带每行的成员 → 子池库 / 篮子成员 (features/pool/Basket.hpp members: 行情篮子 / 回测池篮子);
@@ -449,23 +450,23 @@ stk/
 │   │   │   ├── risk/                                   # 🧮 公告风控引擎 (与 alpha/cost 对仗: 训练 Fit → 模型 Model ⇄ 日用 Marks): 条件 (公告标题 ⊕ 数据判据) → 事件 → 收益分布 ⇄ 暴跌段的覆盖 → 各池标定 + 实验报告 (只读公告按股月件 / 个股历史事件 / all.bar 库)
 │   │   │   │   ├── Cond.hpp                            # 🧮 条件表 (唯一一份, 只收利空; 同组连排): 标题条件 = 关键词 (lib/base/text/Keys.hpp: 进入备选任一 ∧ 排除备选皆无, 备选内 & 连的词皆含) + 对应上市规则情形 + 正例 / 反例标题 (编译期核) + 标记日数 hold (当风控用时反应日起回避多久)
 │   │   │   │   │                                       #    ⇄ 数据条件 (Fact: 业绩预告 首亏 / 续亏 / 预减 / 略减 · 快报 转亏 / 续亏 / 小营收亏损 · 股东户数激增 · 停牌复牌 · 跌破面值 / 面值 10 日 · 市值 < 5 亿 / 3 亿 · 股价 < 2 元 · 跌停 · 涨停潮 · 摘帽 · 龙虎榜换手率 · 成交额放大 / 枯竭 · 净资产为负 · 负债率 > 90% · 亏损且营收 < 1 亿 · 应收 > 营收; 状态型亮着每 hold 日记一件)
-│   │   │   │   ├── Event.hpp                           # 🧮 公告按股月件 (data/asset/Notice 整月读) → 命中 / 被挡条件的公告 + 数据条件的合成篇 → 按 (资产, 条件) 去重并成的事件 (首篇起 20 个交易日内只记首次, 事件日 = 首篇发布日) + 各条件的审阅清单 (命中 / 被挡 / 同组他中); 源指纹不变即沿用
+│   │   │   │   ├── Event.hpp                           # 🧮 公告按股月件 + 数据条件 → 按 (资产, 条件) 并成事件 (首篇起 min(20, hold) 个交易日内只记首次, 事件日 = 首篇发布日); 研究保留原文与审阅清单 (命中 / 被挡 / 同组他中), 日结只取命中的标的 / 条件 / 日期
 │   │   │   │   ├── Fact.hpp                            # 🧮 数据条件的判据: 个股历史事件 (asset::Info 快照) ⇄ all.bar 收盘带 Tape (收盘 + 交易码, 全行全轴; 面值判据与暴跌段同读) → 合成篇 (标题 = 读数)
 │   │   │   │   ├── Study.hpp                           # 🧮 事件研究: 事件窗 (直读 all.bar 日行几列) × 原料带 → 持有视角: 各条件 × 期限 (T+1开, T+1 … T+250 逐日) 的超额收益分布 (毛 = 名义价点 / 净 · 首个可交易 = 日线近似顺延 / 净 · 首个可交易收盘) + 名义价点的可卖 / 停牌率 + 理想超额 CAR (到 100 日) + 首个可卖日; 超额基准 = 同期成员按前 60 日波动五分档、事件股所在档收益的截面中位; 分类 (强度 / 周期 / 次日危险) + 强度 ≥ 中的最优卖出方案 (T+d开 / T+d收 × 两种顺延法, d ≤ 20; 其顺延法 = 该条件的卖法; 附名义点的毛) + 预期卖出 (照最优方案执行的实际卖出时点中位 + 到它累计已卖出的占比);
 │   │   │   │   │                                       #    窗 = (资产, 基准行): 直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (同池各期共用路径), 统计按 (条件 × 列) 并行; 重叠 (独占事件的读数 / 共窗最多的别的条件);
 │   │   │   │   │                                       #    池成员 each_member ⇄ member (基准组 / 暴跌的池筛 / 找新条件的暴跌窗同一份)
 │   │   │   │   ├── Crash.hpp                           # 🧮 暴跌段 (2 日连续收盘封跌停 ∪ 5 日超额跌 ≤ −20%; 同股 20 日内不另起) × 条件: 精度 / 提升 / 召回 (预警 · 同步 · 期内) / 未覆盖; 一组条件当风控 (各按其标记日数) 的回避率 ⇄ 被标行代价
 │   │   │   │   ├── Model.hpp                           # 🧮 风控模型 output/beta/risk.json: 各池的标定 (条件 → 档 / 次日危险 / 最大跌幅 / 解除日; 全市场不足 50 件或强度弱的不挂) + 训练样本; 读者经 cur / cur_gen (件变即重读, 同 alpha/cost/Model.hpp)
-│   │   │   │   ├── Marks.hpp                           # 🧮 当日警示表 output/run/beta/risk/marks.json (模型的日用件): 模型里有池挂的条件 × 库末前最长解除日内的事件; 指纹 = 库末日 × 公告 × 个股事件 × 条件表 × 模型的挂法
+│   │   │   │   ├── Marks.hpp                           # 🧮 日用: 各条件按跨池最长解除日取近期事件 (各池共用 output/run/beta/risk/marks.json) → 按池标定 (事件日后交易日数 ≤ 解除日) 得当日在挂牌; 同股同条件只取最近一件, 最强在前, 未标定的池按全市场
 │   │   │   │   ├── Text.hpp                            # 🧮 事件研究的读法 (Risk 页 ⇄ 实验报告同一份): 期限 term_name / 风险解除 release_name / 卖出方案 plan_name ⇄ 实际卖出时点 exit_name + 超额 pct · pct0 / 占比 share
 │   │   │   │   └── Fit.hpp                             # 🧮 训练 (一个入口): 各池的全期统计 → 标定 (模型) + 实验报告 output/run/beta/risk/report.md (评估): 各池 × 全期 / 样本内 / 样本外的条件表 + 暴跌覆盖 + 样本内选出的组合在样本外的回避 + 找新条件 (暴跌窗里提升高的标题模板 / 最深的未覆盖暴跌) + 全文缓存候选 (标题分不开轻重的条件)
 │   │   │   ├── app/                                    # 🧩 风格择优 / 公告风控的服务: StyleService · RiskService · MarksService + 风控中枢 RiskHub
 │   │   │   │   ├── service/                            # 🧩 后台服务: 请求 → 计算 → 发布
 │   │   │   │   │   ├── StyleService.hpp                # 🧩 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)
-│   │   │   │   │   ├── RiskService.hpp                 # 🧩 公告风控: 原料带 + 选股表 + 收盘带 / 暴跌段 + 公告事件 (含数据条件) + 事件窗 各自留存, 只改池 / 费率只重算统计; 请求的训练次数 ≠ 已训练完的 → 统计发布后接着训练 (原料 / 基准与页面共用) → 模型落盘 output/beta/risk.json
-│   │   │   │   │   └── MarksService.hpp                # 🧩 风控标志的日结 (RiskHub 持有): 无模型不出表; 指纹 (库末日 × 公告 × 个股事件 × 条件表 × 模型的挂法) 不变即沿用; 否则只扫近期 (库末前最长解除日) 公告月件 + 只读近期 all.bar 行 (原料带与 Risk 页共用) → 当日警示表落盘
+│   │   │   │   │   ├── RiskService.hpp                 # 🧩 研究: 原料带 / 选股表 / 收盘带 / 事件 / 事件窗 / 基准留存, 只改池或费率只重算统计; 手动训练沿用页面统计, 按需算暴跌段 → 各池标定落盘 output/beta/risk.json
+│   │   │   │   │   └── MarksService.hpp                # 🧩 日结: 后台读近期事件缓存, 流程就绪后核对来源 (all.bar 清单与落盘日 / 资产轴 / 公告 / 个股事件 / 日历) 与规则 (条件表 / 各条件最长解除日); 未命中才读近期公告与行情, 整件发布各池当日标记
 │   │   │   │   └── hub/                                # 🧩 任务中枢: 编排与共享状态
-│   │   │   │       └── RiskHub.hpp                     # 🧩 风控标志 (Beta / Market / Live 共用一份; 任务级每帧推进): 模型 (risk::cur, 代号变了才重取) × 警示表 (读盘 ⇄ 日结) → 今日在挂的 (事件日后交易日数 ≤ 该池的解除日; 键不变即空转); 流程就绪即后台日结; 查 = 池名 × 标的 → 在挂各件 (最强在前)
+│   │   │   │       └── RiskHub.hpp                     # 🧩 Beta 推进, Market / Live 按池名 × 标的 (全局 id / 代码) 查快照; 有模型才起日结, 就绪 / 换日 / 模型或个股事件换代即派发; 研究与日结共用个股事件快照
 │   │   │   └── gui/                                    # 🖥️ Beta 任务 (风格择优 / 公告风控)
 │   │   │       ├── TaskBeta.hpp                        # 🖥️ Beta 任务主界面: Compute (只 all.bar) / Style / Risk
 │   │   │       ├── RiskBadge.hpp                       # 🖥️ 风控标志 (Risk 条件表 · Board 持仓表 · 行情页右表 · ASSET 资产表 名前同一份; 名前恒留一位, 在挂的读 RiskHub, 悬停牌 = 在挂各件): 一律字 + 描边 —— 字 = 风控类别 (退 警 罚 监 治 审 绩 股 组 经 量 财) · 边与字的色 = 强度 (品红 强 / 琥珀 中 / 灰 弱) · 红底 = 次日危险; 时长不上牌 (自事件起挂到风险解除, 越近越淡); 多件只显最强 + "+N"
@@ -857,7 +858,7 @@ stk/
         │       ├── features.json                       #    特征表预览
         │       ├── price/                              #    价格库 PriceLib (单元: 头与段互相才读得懂): {head,hand}.bin 日脊 · 篮子交接 + {stock,basket}/{b,d}<日>.bin (块库: 64 日一块 · 单日段)
         │       └── ledger/<指纹|basket>.bin            #    账线缓存 PortfolioService: 因子组合账 (落因子池 Bar 库) · 篮子 + 个股账 (落 all.bar)
-        ├── beta/risk/{report.md,marks.json}            # 🧮 公告风控的实验报告 (随训练, beta/risk/Fit.hpp) · 当日警示表 (日结, beta/risk/Marks.hpp)
+        ├── beta/risk/{report.md,marks.json}            # 🧮 公告风控的实验报告 (随训练, beta/risk/Fit.hpp) · 近期事件缓存 (日结, beta/risk/Marks.hpp)
         ├── alpha/                                      # ③
         │   ├── operators.json                          #    算子表快照 (对拍 + 耗时), 与当前 OpTable 不符则重算
         │   ├── cost/YYYYMMDD.bin                       #    成本模型的盘口样本 (一日一件; 不在所选日 / 头不符即删或重采)

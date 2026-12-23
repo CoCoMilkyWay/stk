@@ -7,7 +7,7 @@
 
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/risk/Cond.hpp"  // glyph_of / kConds
-#include "beta/risk/Study.hpp" // CondStat / Strength
+#include "beta/risk/Marks.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
@@ -28,8 +28,7 @@ struct Badge {
   int tier = risk::kWeak;      // Strength
   bool danger = false;         // 次日危险 (红底)
 };
-inline Badge badge_of(const risk::CondStat &cs, size_t cond) { return {.glyph = risk::glyph_of(cond), .tier = cs.strength, .danger = cs.severe}; }
-inline Badge badge_of(const app::MarkOn &m) { return {.glyph = risk::glyph_of(m.cond), .tier = m.cal.tier, .danger = m.cal.danger}; }
+inline Badge badge_of(const risk::MarkOn &m) { return {.glyph = risk::glyph_of(m.cond), .tier = m.cal.tier, .danger = m.cal.danger}; }
 
 inline constexpr float kBadgeMinAlpha = 0.45f; // 临近解除的不透明度
 inline constexpr float kBadgeGlyph = 0.78f;    // 字号 / 行高 (牌内留边)
@@ -67,9 +66,9 @@ inline void risk_badge(const Badge &b, float life = 1.0f, int more = 0) {
 }
 
 // 标的在挂各件的卡
-inline void mark_card(const app::Mark &m) {
+inline void mark_card(const risk::Mark &m) {
   kit::Card card{.title = "风控 (在挂 " + std::to_string(m.on.size()) + " 件)"};
-  for (const app::MarkOn &x : m.on)
+  for (const risk::MarkOn &x : m.on)
     card.row(base::strf("%s %s", risk::glyph_of(x.cond), risk::kConds[x.cond].name),
              base::strf("%s%s · 最大跌幅 %+.0f%% · %s 起 · 剩 %d 日解除 (T+%d)", kTierNames[x.cal.tier], x.cal.danger ? " · 次日危险" : "", 100.0 * x.cal.drop,
                         base::dash(x.d).c_str(), x.left, x.cal.release));
@@ -77,10 +76,10 @@ inline void mark_card(const app::Mark &m) {
   card.show();
 }
 // 名前的位于 p (左上): 有在挂 → 最强一件的牌; 指针在位上 → 卡 (返回 true: 调用方别再出行的悬停)
-inline bool draw_mark(ImDrawList *dl, ImVec2 p, const app::Mark *m) {
+inline bool draw_mark(ImDrawList *dl, ImVec2 p, const risk::Mark *m) {
   if (!m)
     return false;
-  const app::MarkOn &top = m->on.front();
+  const risk::MarkOn &top = m->on.front();
   draw_badge(dl, p, badge_of(top), std::clamp(static_cast<float>(top.left) / static_cast<float>(std::max(top.cal.release, 1)), 0.0f, 1.0f), static_cast<int>(m->on.size()) - 1);
   const float h = ImGui::GetTextLineHeight();
   if (!ImGui::IsMouseHoveringRect(p, ImVec2(p.x + badge_slot(), p.y + h)) || !ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
@@ -89,7 +88,7 @@ inline bool draw_mark(ImDrawList *dl, ImVec2 p, const app::Mark *m) {
   return true;
 }
 // 光标处名前的位 (item, 宽 = badge_slot; 无在挂也留), 其后 SameLine 接名; 返回同 draw_mark
-inline bool risk_mark(const app::Mark *m) {
+inline bool risk_mark(const risk::Mark *m) {
   const ImVec2 p = ImGui::GetCursorScreenPos();
   ImGui::Dummy(ImVec2(badge_slot() - ImGui::GetStyle().ItemSpacing.x, ImGui::GetTextLineHeight()));
   ImGui::SameLine();

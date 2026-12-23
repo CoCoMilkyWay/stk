@@ -170,9 +170,6 @@ constexpr bool exit_close(int8_t s) { return s % 2; }
 static_assert(exit_slot(rule::kChainDays + kPlanDays + rule::kDeferDays, true) < INT8_MAX, "exit_slot 是 8 位");
 
 // 分类
-enum Strength : int8_t { kWeak,
-                         kMidStrength,
-                         kStrong };
 inline constexpr uint32_t kMinEvents = 50;                      // 全市场计入不足它的条件不分类 (界面不列)
 inline constexpr float kStrongDrop = -0.10f, kMidDrop = -0.05f; // 强度: 毛的中位曲线谷底
 inline constexpr float kSevereSell = 0.6f;                      // 危险: 次日可卖率低于它
@@ -244,11 +241,15 @@ struct Study {
   std::vector<CondStat> conds;                                                                           // [条件]
   std::vector<uint32_t> rows;                                                                            // 计入的事件 (Events::events 下标), 条件序 (条件内事件日升序)
   uint32_t lo[kCondCount + 1]{};                                                                         // 条件 c 的行 = rows[lo[c], lo[c + 1])
-  std::shared_ptr<const Paths> paths;                                                                    // 路径 (restrict 出的各期共用)
+  std::shared_ptr<const Paths> paths;                                                                    // 同池各期共用
   const Path &path_of(const Windows &w, uint32_t e) const { return paths->path[paths->slot[w.win[e]]]; } // 计入的事件 e 的路径
 };
 Study study(const Windows &w, const Bench &bench, const features::pool::Picks *pk, const Filter &f);
-// 同池另一期: 只取 full 计入的事件里事件日 ∈ [lo, hi] 的 (0 = 不限) 重做统计, 路径共用 (不重算)
-Study restrict(const Windows &w, const Study &full, base::Ymd lo, base::Ymd hi);
+
+inline constexpr base::Ymd kSplit = 20210101;
+enum PeriodId : int { kAll, kIn, kOut, kPeriodN };
+constexpr PeriodId period_of(base::Ymd d) { return d < kSplit ? kIn : kOut; }
+using Studies = std::array<Study, kPeriodN>;
+Studies periods(const Windows &w, Study full);
 
 } // namespace beta::risk

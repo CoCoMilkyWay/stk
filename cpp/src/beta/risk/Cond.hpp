@@ -18,6 +18,10 @@
 
 namespace beta::risk {
 
+enum Strength : int8_t { kWeak,
+                         kMidStrength,
+                         kStrong };
+
 // 数据条件的源 (beta/risk/Fact.hpp 生成合成篇); Title = 标题条件
 enum class Fact : uint8_t { Title,
                             FcFirstLoss,  // 业绩预告 首亏
@@ -57,7 +61,7 @@ struct CondDef {
   std::string_view any, none;
   std::string_view yes, no;
   Fact fact = Fact::Title;
-  int hold = 20; // 风控标记的交易日数: 当风控用时, 事件反应日起这么多日回避 (beta/risk/Crash.hpp guard)
+  int hold = 20; // 风控标记的交易日数: 事件反应日起这么多日回避
 };
 
 // clang-format off

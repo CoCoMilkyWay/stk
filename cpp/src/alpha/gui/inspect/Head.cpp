@@ -199,7 +199,7 @@ void scope_row(app::InspectService &isvc, TabInspectState &ui, const FactorRow &
     ImGui::TextDisabled("%s  %s..%s  %d 天 × %d 资产%s", features::store::pool_def(sc.pool).name_cn.c_str(), base::dash(sc.start_date).c_str(),
                         base::dash(sc.end_date).c_str(), sc.days, sc.A, match ? "" : "  (旧结果, 新请求计算中…)");
     if (ImGui::IsItemHovered())
-      kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold ? static_cast<double>(res->hold[0].cap) : 0.0,
+      kit::tip("池 %s\n满仓 %.1f 只\n有效率 %.1f%%  可秩率 %.1f%%\n耗时 %.0f ms (%s, %s)", sc.pool.c_str(), res->n_hold() ? static_cast<double>(res->by_hold[static_cast<size_t>(0)].cap) : 0.0,
                res->valid_pct, res->rank_pct, res->eval_ms, sc.backend.c_str(), sc.time.c_str());
   } else {
     ImGui::TextDisabled("%s", busy ? "计算中…" : (ctx.axis_ready ? "尚未计算 (自动起算 / 重算)" : "资产轴未就绪, 先在 Data 页扫描"));

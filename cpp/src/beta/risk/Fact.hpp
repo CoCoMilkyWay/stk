@@ -24,8 +24,9 @@ namespace beta::risk {
 struct Facts {
   data::asset::Events events;     // [全局 id] → 个股历史事件 (seq = 构建代)
   std::vector<std::string> names; // [全局 id] 简称 (报告用)
+  std::vector<base::Ymd> trade;   // 交易日历 (升序)
 };
-// asset::Info 的快照 (GUI 线程; Risk 页 / 日结同一写法, 随 events.seq 换代)
+// asset::Info 的快照 (GUI 线程; Risk 页 / 日结共用, 随 events.seq 换代)
 std::shared_ptr<const Facts> facts_of(const data::asset::Info &info);
 
 // 交易码位
@@ -43,8 +44,8 @@ struct Tape {
   std::vector<uint8_t> code; // [行 · A] 交易码
   uint8_t at(size_t r, size_t a) const { return code[r * strip->A() + a]; }
 };
-// 原料带 t 的收盘带 (进度 Loading = 行数; 只读行 [r0, 末), 之前的行空 = 无成交; 近期的警示表用); 取消 / 库判废 → nullptr
-std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const std::atomic<bool> &cancel,
+// 收盘带与原料带同长 (全期 / 近期); 取消 / 库判废 → nullptr
+std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, const std::atomic<bool> &cancel,
                                  base::Progress &prog);
 
 inline constexpr int kFresh = 60;                                // 首次: 此前这么多个交易日内未曾触及
@@ -60,7 +61,8 @@ inline constexpr float kAmtSurge = 3.0f, kAmtDry = 5e6f;         // 放大倍数
 
 // 全部数据条件的合成篇 (发布时刻升序之前的原序; 只收 A 轴上的)
 std::vector<Doc> fact_docs(const Facts &f, const Tape &tp);
-// 数据条件的源指纹 (个股事件的构建代 + 原料带谱系与行数)
-uint64_t facts_fp(const Facts &f, const features::pool::Strip &t);
+// 日结只收命中的 (标的, 条件, 日期), 不构造审阅用的标题
+void fact_hits(const Facts &f, const Tape &tp, const CondDates &since, std::vector<Event> &out);
+uint64_t facts_fp(const Facts &f, uint64_t h);
 
 } // namespace beta::risk

@@ -135,15 +135,15 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
   res.rx = std::move(q.at<RxP>().out);
   res.rx_all = std::move(q.at<RxAllP>().out);
   res.nav = std::move(q.at<factors::NavP>().out);
-  std::copy_n(q.at<factors::IcPdfP>().pdf, res.n_hold, res.ic_agg);
+  std::copy_n(q.at<factors::IcPdfP>().pdf, res.n_hold(), res.ic_agg);
   const factors::Tod &tod = q.at<factors::IcPdfP>().tod;
-  res.tod_ic.resize(static_cast<size_t>(res.n_hold) * static_cast<size_t>(tod.S));
-  for (int hi = 0; hi < res.n_hold; ++hi)
+  res.tod_ic.resize(static_cast<size_t>(res.n_hold()) * static_cast<size_t>(tod.S));
+  for (int hi = 0; hi < res.n_hold(); ++hi)
     for (int s = 0; s < tod.S; ++s)
       res.tod_ic[static_cast<size_t>(hi) * static_cast<size_t>(tod.S) + static_cast<size_t>(s)] = tod.mean(hi, s);
   res.alpha_dist = std::move(q.at<factors::AlphaP>().d);
   const factors::LedgerLines &pool = q.at<PoolP>().out;
-  for (int hi = 0; hi < res.n_hold; ++hi) {
+  for (int hi = 0; hi < res.n_hold(); ++hi) {
     const float *v = pool.at(hi);
     res.pool_ann[hi] = static_cast<float>(rule::per_year(std::accumulate(v, v + pool.P, 0.0), static_cast<double>(res.dates.size())));
   }

@@ -69,7 +69,7 @@ std::string yi(float x) { return base::strf("%.2f 亿", x / 1e8); }
 
 } // namespace
 
-std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const std::atomic<bool> &cancel,
+std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, const std::atomic<bool> &cancel,
                                  base::Progress &prog) {
   const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
   const size_t R = t->days(), A = t->A();
@@ -78,17 +78,16 @@ std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_pt
   out->close.assign(R * A, 0.0f), out->amount.assign(R * A, 0.0f), out->code.assign(R * A, 0);
   const features::store::Reader rd(lib);
   const std::vector<size_t> cols = tape_cols();
-  base::exec::ForkJoin ex(base::exec::fit(R - r0));
+  base::exec::ForkJoin ex(base::exec::fit(R));
   std::vector<features::store::Reader::DayColumns> dc(static_cast<size_t>(ex.threads()));
   for (features::store::Reader::DayColumns &c : dc)
     c.bind(A, features::L_1day, cols);
-  assert(r0 < R);
-  prog.begin(base::Phase::Loading, R - r0);
-  ex.tasks(static_cast<int>(R - r0), [&](int i, int tid) {
+  prog.begin(base::Phase::Loading, R);
+  ex.tasks(static_cast<int>(R), [&](int i, int tid) {
     if (cancelled())
       return;
     features::store::Reader::DayColumns &c = dc[static_cast<size_t>(tid)];
-    const size_t r = r0 + static_cast<size_t>(i);
+    const size_t r = static_cast<size_t>(i);
     rd.read(t->dates[r], c);
     for (size_t a = 0; a < A; ++a) {
       const float cl = c.at(0, kTClose, a);
@@ -115,21 +114,35 @@ std::shared_ptr<const Facts> facts_of(const data::asset::Info &info) {
   f->events = info.events;
   for (const data::asset::StockInfo &x : info.stocks)
     f->names.push_back(x.name);
+  for (const data::asset::CalendarDay &x : info.days)
+    if (x.trading)
+      f->trade.push_back(x.date);
   return f;
 }
 
-uint64_t facts_fp(const Facts &f, const features::pool::Strip &t) {
-  return base::hash::fnv_u64(base::hash::fnv_u64(base::hash::fnv_u64(base::hash::kFnv, f.events.seq), t.line), t.days());
+uint64_t facts_fp(const Facts &f, uint64_t h) {
+  using data::asset::EventKind;
+  h = base::hash::fnv_bytes(h, f.trade.data(), f.trade.size() * sizeof(base::Ymd));
+  for (size_t g = 0; g < f.events.of.size(); ++g)
+    for (const data::asset::Event &e : f.events.of[g]) {
+      if (e.kind != EventKind::Forecast && e.kind != EventKind::Express && e.kind != EventKind::Holder && e.kind != EventKind::Risk &&
+          e.kind != EventKind::Dragon && e.kind != EventKind::Suspend)
+        continue;
+      h = base::hash::fnv_of(base::hash::fnv_u64(h, g), e.kind);
+      h = base::hash::fnv_of(base::hash::fnv_of(h, e.d0), e.d1);
+      h = base::hash::fnv_of(base::hash::fnv_of(h, e.ref), e.v);
+      h = base::hash::sep(base::hash::fnv(h, f.events.texts[e.text]));
+    }
+  return h;
 }
 
-std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
+namespace {
+
+template <class Put>
+void each_fact(const Facts &f, const Tape &tp, base::Ymd from, const Put &put) {
   using data::asset::EventKind;
   const features::pool::Strip &t = *tp.strip;
   const size_t R = t.days(), A = t.A();
-  std::vector<Doc> out;
-  const auto put = [&](uint32_t id, Fact fc, base::Ymd d, int minute, std::string title) {
-    out.push_back({id, d, minute, {cond_of(fc)}, {}, std::move(title), {}});
-  };
 
   // 个股历史事件
   const data::asset::Events &ev = f.events;
@@ -138,6 +151,11 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
     float holders = 0.0f; // 上一期股东户数 (0 = 无)
     int dragon_last = -1; // 上次因换手率上榜的行 (−1 = 无)
     for (const data::asset::Event &e : ev.of[g]) {
+      if (e.d1 < from) {
+        if (e.kind == EventKind::Holder && e.v[0] > 0.0f)
+          holders = e.v[0];
+        continue;
+      }
       const std::string_view text = ev.texts[e.text];
       switch (e.kind) {
       case EventKind::Forecast: {
@@ -146,12 +164,12 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
                                                          : text == "略减"   ? Fact::FcSlip
                                                                             : Fact::Title;
         if (fc != Fact::Title)
-          put(id, fc, e.d0, kAfterClose, base::strf("业绩预告 %s · %s 净利变动 %+.0f%% ~ %+.0f%%", std::string(text).c_str(), base::dash(e.ref).c_str(), e.v[0], e.v[1]));
+          put(id, fc, e.d0, kAfterClose, [&] { return base::strf("业绩预告 %s · %s 净利变动 %+.0f%% ~ %+.0f%%", std::string(text).c_str(), base::dash(e.ref).c_str(), e.v[0], e.v[1]); });
         break;
       }
       case EventKind::Express: {
         const float rev = e.v[0], ni = e.v[1], last = e.v[2];
-        const std::string what = base::strf("业绩快报 · %s 营收 %s 净利 %s 上年同期 %s", base::dash(e.ref).c_str(), yi(rev).c_str(), yi(ni).c_str(), yi(last).c_str());
+        const auto what = [&] { return base::strf("业绩快报 · %s 营收 %s 净利 %s 上年同期 %s", base::dash(e.ref).c_str(), yi(rev).c_str(), yi(ni).c_str(), yi(last).c_str()); };
         if (ni < 0.0f && last > 0.0f)
           put(id, Fact::ExTurnLoss, e.d0, kAfterClose, what);
         if (ni < 0.0f && last <= 0.0f)
@@ -164,7 +182,7 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
       }
       case EventKind::Holder:
         if (holders > 0.0f && e.v[0] >= holders * (1.0f + kHolderUp))
-          put(id, Fact::HolderUp, e.d0, kAfterClose, base::strf("股东户数 · %s %.0f 户, 较上期 %+.0f%%", base::dash(e.ref).c_str(), e.v[0], 100.0 * (e.v[0] / holders - 1.0f)));
+          put(id, Fact::HolderUp, e.d0, kAfterClose, [&] { return base::strf("股东户数 · %s %.0f 户, 较上期 %+.0f%%", base::dash(e.ref).c_str(), e.v[0], 100.0 * (e.v[0] / holders - 1.0f)); });
         if (e.v[0] > 0.0f)
           holders = e.v[0];
         break;
@@ -172,14 +190,14 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
         const size_t r = base::upper(t.dates, e.d1); // 警示结束后首个交易日行
         const size_t a = t.axis.sub_of(id);
         if (r < R && a < A && (tp.code[r * A + a] & kTraded))
-          put(id, Fact::Uncap, t.dates[r], 0, base::strf("摘帽: 风险警示 %s ~ %s (%.0f 个交易日) 结束", base::dash(e.d0).c_str(), base::dash(e.d1).c_str(), e.v[0]));
+          put(id, Fact::Uncap, t.dates[r], 0, [&] { return base::strf("摘帽: 风险警示 %s ~ %s (%.0f 个交易日) 结束", base::dash(e.d0).c_str(), base::dash(e.d1).c_str(), e.v[0]); });
         break;
       }
       case EventKind::Dragon:
         if (text.find("换手率") != std::string_view::npos) {
           const size_t r = base::lower(t.dates, e.d0);
           if (r < R && (dragon_last < 0 || static_cast<int>(r) - dragon_last > kLimitFresh))
-            put(id, Fact::DragonTurn, e.d0, kAfterClose, base::strf("龙虎榜: %s · 当日涨跌 %+.1f%%", std::string(text).c_str(), e.v[1]));
+            put(id, Fact::DragonTurn, e.d0, kAfterClose, [&] { return base::strf("龙虎榜: %s · 当日涨跌 %+.1f%%", std::string(text).c_str(), e.v[1]); });
           if (r < R)
             dragon_last = static_cast<int>(r);
         }
@@ -188,7 +206,7 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
         const size_t r = base::upper(t.dates, e.d1); // 复牌日行
         if (r < R && e.v[0] >= kHalt)
           put(id, e.v[0] >= kHaltLong ? Fact::ResumeLong : Fact::Resume, t.dates[r], 0,
-              base::strf("停牌 %.0f 个交易日后复牌 (%s ~ %s) %s", e.v[0], base::dash(e.d0).c_str(), base::dash(e.d1).c_str(), std::string(text).c_str()));
+              [&] { return base::strf("停牌 %.0f 个交易日后复牌 (%s ~ %s) %s", e.v[0], base::dash(e.d0).c_str(), base::dash(e.d1).c_str(), std::string(text).c_str()); });
         break;
       }
       default:
@@ -209,7 +227,7 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
     const auto state = [&](Fact f, int ri, size_t r, bool on, const auto &title) {
       int &l = last[static_cast<size_t>(f)];
       if (on && ri - l >= kConds[cond_of(f)].hold)
-        put(id, f, t.dates[r], kAfterClose, title()), l = ri;
+        put(id, f, t.dates[r], kAfterClose, title), l = ri;
     };
     double amt_short = 0.0, amt_long = 0.0, amt_mid = 0.0; // 近 kAmtShort / kAmtLong / kAmtMid 行的成交额和 (停牌计 0)
     for (size_t r = 0; r < R; ++r) {
@@ -238,10 +256,10 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
         state(Fact::LimitUpRun, ri, r, ups >= kUpRun, [&] { return base::strf("近 %d 个交易日收盘涨停 %d 次", kUpWin, ups); });
         if (cl < 1.0f) {
           if (ri >= kFresh && ri - par_last > kFresh)
-            put(id, Fact::ParBreak, t.dates[r], kAfterClose, base::strf("收盘 %.2f 元, 首次低于 1 元", cl));
+            put(id, Fact::ParBreak, t.dates[r], kAfterClose, [&] { return base::strf("收盘 %.2f 元, 首次低于 1 元", cl); });
           par_last = ri;
           if (++run == kParRun)
-            put(id, Fact::ParRun, t.dates[r], kAfterClose, base::strf("收盘 %.2f 元, 连续第 %d 个交易日低于 1 元", cl, kParRun));
+            put(id, Fact::ParRun, t.dates[r], kAfterClose, [&] { return base::strf("收盘 %.2f 元, 连续第 %d 个交易日低于 1 元", cl, kParRun); });
         } else
           run = 0;
       }
@@ -252,7 +270,23 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
       state(Fact::Cap3, ri, r, cap < 3.0f, [&] { return base::strf("总市值 %.2f 亿, 低于 3 亿", cap); });
     }
   }
+}
+
+} // namespace
+
+std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
+  std::vector<Doc> out;
+  each_fact(f, tp, 0, [&](uint32_t id, Fact fc, base::Ymd d, int minute, const auto &title) {
+    out.push_back({id, d, minute, {cond_of(fc)}, {}, title(), {}});
+  });
   return out;
+}
+
+void fact_hits(const Facts &f, const Tape &tp, const CondDates &since, std::vector<Event> &out) {
+  each_fact(f, tp, tp.strip->dates.front(), [&](uint32_t id, Fact fc, base::Ymd d, int, const auto &) {
+    if (const CondId c = cond_of(fc); since[c] && d >= since[c])
+      out.push_back({id, c, d});
+  });
 }
 
 } // namespace beta::risk

@@ -65,18 +65,18 @@ kit::SheetKey col_key(Col c, const FactorRow &r, rule::HoldId hold, const Factor
   case kColTime:
     return r.has_stat ? r.eval_ms : kit::kNoKey;
   case kColTod: {
-    const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
+    const MiniTod *t = h ? &h->tod : nullptr;
     const int b = t ? tod_best(*t, h ? h->row : -1, tod_bin(ctx.ft->seg)) : -1;
     return b >= 0 ? t->y[b] : kit::kNoKey;
   }
   case kColLayers:
     return h ? metric(M::Mono).get(*h, r) : kit::kNoKey;
   case kColBuffer: {
-    BufGrid g;
-    if (!h || !buf_grid(r, *h, ctx.fee, ctx.amount, g))
+    if (!h || h->n < 3)
       return kit::kNoKey;
-    const BufAt b = buf_best(g);
-    return b.r >= 0 ? g.at(b).net : kit::kNoKey;
+    const BufGrid g = h->grid(ctx.amount, ctx.fee);
+    const BufAt b = g.best();
+    return b.r >= 0 ? g.at(b).pnl.ann() : kit::kNoKey;
   }
   case kColOps:
     return r.n_ops;
@@ -154,8 +154,8 @@ void build_order(FactorView &v, const TabFactorsState &ui, const FactorsUIContex
           continue;
         if (first_ok < 0)
           first_ok = i;
-        if (const factor::stat::Roll *rl = row_roll(r, static_cast<rule::HoldId>(r.hold_src)))
-          if (const double sc = factor::stat::score_of(*rl); std::isfinite(sc) && (f.rep < 0 || sc > best))
+        if (const HS *h = hold_of(r, static_cast<rule::HoldId>(r.hold_src)))
+          if (const double sc = factor::stat::score_of(h->roll); std::isfinite(sc) && (f.rep < 0 || sc > best))
             f.rep = i, best = sc;
       }
       if (f.rep < 0)
@@ -187,15 +187,15 @@ void build_order(FactorView &v, const TabFactorsState &ui, const FactorsUIContex
 void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
   ImGui::TextDisabled("%s%s | %s %s%s %s..%s | 满仓 %.1f | %.3f ms", factor::stat::frame_name(r.frame),
                       !scope_matches(r, ctx) ? " (池≠当前, 需重跑)" : "", r.scope.pool.c_str(),
-                      years_text(r.scope.years).c_str(), years_match(r, ctx) ? "" : " (≠当前年数)", base::dash(r.scope.start_date).c_str(), base::dash(r.scope.end_date).c_str(), r.n_hold ? static_cast<double>(r.hold[0].cap) : 0.0,
+                      years_text(r.scope.years).c_str(), years_match(r, ctx) ? "" : " (≠当前年数)", base::dash(r.scope.start_date).c_str(), base::dash(r.scope.end_date).c_str(), r.n_hold() ? static_cast<double>(r.by_hold[static_cast<size_t>(0)].cap) : 0.0,
                       r.eval_ms);
-  if (!ImGui::BeginTable("HoldStatTip", 2 + r.n_hold, ImGuiTableFlags_SizingFixedFit))
+  if (!ImGui::BeginTable("HoldStatTip", 2 + r.n_hold(), ImGuiTableFlags_SizingFixedFit))
     return;
   ImGui::TableSetupColumn("指标");
   ImGui::TableSetupColumn("说明");
   std::string names[rule::kHoldCount];
-  for (int k = 0; k < r.n_hold; ++k) {
-    names[k] = hold_name(r.hold[k].hold);
+  for (int k = 0; k < r.n_hold(); ++k) {
+    names[k] = hold_name(r.by_hold[static_cast<size_t>(k)].hold);
     ImGui::TableSetupColumn(names[k].c_str());
   }
   kit::head_row();
@@ -218,9 +218,9 @@ void stat_card(const FactorRow &r, const FactorsUIContext &ctx) {
     ImGui::Text("  %s", m.name);
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(m.desc);
-    for (int k = 0; k < r.n_hold; ++k) {
+    for (int k = 0; k < r.n_hold(); ++k) {
       ImGui::TableNextColumn();
-      metric_cell(&r.hold[k], m, r, grade_color(m, &r.hold[k], r));
+      metric_cell(&r.by_hold[static_cast<size_t>(k)], m, r, grade_color(m, &r.by_hold[static_cast<size_t>(k)], r));
     }
   }
   ImGui::EndTable();
@@ -273,9 +273,9 @@ void mini_pdf_cell(const MiniPdf *p, const char *title, bool center) {
 
 // tod~ 一格: 选定持有期的日内 rIC 柱, 横轴 = 日内轴 kTodMin (同 Inspect: 09:15–15:00 全天, 午休压成一点; 柱右缘 = 点末时刻, 宽封顶轴宽 1 / kTodBars, 日层只末尾一柱),
 //   0 为界红绿, 最好的一点黄 (择时口径 = 调仓时刻所在点, 否则均值最高点); 悬停 ImPlot 放大
-void tod_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
+void tod_cell(const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
   static const ImVec4 kBest(1.f, 0.85f, 0.2f, 1.f);
-  const MiniTod *t = r.has_stat ? r.find_tod(hold) : nullptr;
+  const MiniTod *t = h ? &h->tod : nullptr;
   if (!t || !t->has()) {
     ImGui::TextDisabled("%s", base::kNa);
     return;
@@ -376,21 +376,21 @@ void layers_cell(const HS *h, rule::HoldId hold) {
 }
 
 // buf~ 一格: 选定持有期的迷你热力图 (版式同 Inspect: 横 = 缓冲率, 纵 = 持仓率; 净多头按值上色, ±30% 饱和); 悬停放大 (带数值) + 最优格
-void buf_cell(const FactorRow &r, const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
-  BufGrid g;
-  if (!h || !buf_grid(r, *h, ctx.fee, ctx.amount, g)) {
+void buf_cell(const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
+  if (!h || h->n < 3) {
     ImGui::TextDisabled("%s", base::kNa);
     return;
   }
   const ImVec2 size = spark_size();
   if (!kit::spark_visible(size))
     return;
+  const BufGrid g = h->grid(ctx.amount, ctx.fee);
   if (buf_heat(g, BufMetric::Net, size, false).r < 0)
     return;
   ImGui::BeginTooltip();
-  ImGui::Text("调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", hold_name(hold).c_str(), amount_name(g.amount).c_str());
-  if (const BufAt b = buf_best(g); b.r >= 0)
-    ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g.at(b).net, g.at(b).turn, g.at(b).hold);
+  ImGui::Text("调仓缓冲 (%s, 净多头 %%/年; 成本 %s)", hold_name(hold).c_str(), amount_name(ctx.amount).c_str());
+  if (const BufAt b = g.best(); b.r >= 0)
+    ImGui::Text("最优: %s  N=%g  →  %+.1f%%/年 (年换手 %.0f, 日均 %.1f 只)", buf_row_name(b.r).c_str(), factor::stat::buf_n(b.n), 100.0 * g.at(b).pnl.ann(), g.at(b).pnl.turn(), g.at(b).hold);
   else
     ImGui::TextDisabled("无日均持仓 ≥ %.0f 只的本", kBufMinHold);
   buf_heat(g, BufMetric::Net, ImVec2(ImGui::GetFontSize() * 20, ImGui::GetFontSize() * 14), true);
@@ -610,11 +610,11 @@ void fixed_cell(Col c, const FactorRow &r, const FactorsUIContext &ctx, bool edi
   case kColLayers:
     return layers_cell(h, hold);
   case kColBuffer:
-    return buf_cell(r, h, hold, ctx);
+    return buf_cell(h, hold, ctx);
   case kColIcPdf:
-    return mini_pdf_cell(r.has_stat ? r.find_ic_pdf(hold) : nullptr, ("rIC 分布 (" + hold_name(hold) + ", 峰值归一)").c_str(), true);
+    return mini_pdf_cell(h ? &h->ic_pdf : nullptr, ("rIC 分布 (" + hold_name(hold) + ", 峰值归一)").c_str(), true);
   case kColTod:
-    return tod_cell(r, h, hold, ctx);
+    return tod_cell(h, hold, ctx);
   case kColAlphaPdf:
     return mini_pdf_cell(r.has_stat ? &r.alpha_pdf : nullptr, "alpha 分布 (截尾, 峰值归一)", false);
   default:

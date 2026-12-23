@@ -252,16 +252,6 @@ struct Sum {
     return s;
   }
 };
-// 逐日 d 改读成方向 sign (±1; 正向原样)
-inline std::vector<Sum> oriented(std::span<const Sum> d, int sign) {
-  assert(sign == 1 || sign == -1);
-  std::vector<Sum> o(d.begin(), d.end());
-  if (sign < 0)
-    for (Sum &x : o)
-      x = x.reversed();
-  return o;
-}
-
 // ---- 净值记日 (协议表 2【净值】【记日】唯一实现) ----
 // 行 u (评估期行) 这一批的量 x → 期 (实现行 / stride) 累加 x / h̄; 实现行 = 平仓行 Hold::exit (exit, 收益) ⇄ 建仓行 (成本, 即付); 越过末期的不计
 struct Realize {
@@ -398,26 +388,21 @@ struct BookSink {
 };
 
 // 逐日 d → 日净值 LS 的逐日收益: 建仓日 i 的 Σ ls_row / h̄ 记到平仓日 i + hold_days (Hold::money_lag; 序列首几日为 0, 越过末日的不计)
-inline std::vector<double> ls_days(std::span<const Sum> d, const rule::Hold &hd) {
+template <class Sink>
+inline void ls_days(std::span<const Sum> d, const rule::Hold &hd, int sign, Sink &&sink) {
   const size_t D = d.size(), lag = static_cast<size_t>(hd.money_lag());
   const double span = hd.span();
-  std::vector<double> o(D, 0.0);
-  for (size_t i = 0; i + lag < D; ++i)
-    o[i + lag] = d[i].h.ls.s1 / span;
-  return o;
-}
-inline rule::Daily ls_daily(std::span<const Sum> d, const rule::Hold &hd) {
-  rule::Daily dl;
-  for (const double r : ls_days(d, hd))
-    dl.add(r);
-  return dl;
+  for (size_t i = 0; i < D; ++i)
+    sink(i < lag ? 0.0 : sign * d[i - lag].h.ls.s1 / span);
 }
 // 逐日 d (一个日段) → 三级 HoldStat: 日段之和 finish + 段内日净值 LS
 inline HoldStat stat_of(std::span<const Sum> d, const rule::Hold &hd) {
   Sum s;
   for (const Sum &x : d)
     s.merge(x);
-  return s.finish(hd, ls_daily(d, hd));
+  rule::Daily dl;
+  ls_days(d, hd, 1, [&](double r) { dl.add(r); });
+  return s.finish(hd, dl);
 }
 
 // ---- 派生量 ----

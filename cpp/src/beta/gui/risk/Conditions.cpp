@@ -199,7 +199,7 @@ void condition_sheet(TabRiskState &ui, const app::RiskResult &r) {
     const bool row_hot = ImGui::IsItemHovered();
     const auto hot = [&](int col) { return row_hot && ImGui::TableGetHoveredColumn() == col; };
     ImGui::SetCursorPos(at);
-    const Badge bd = badge_of(cs, c);
+    const Badge bd{.glyph = risk::glyph_of(c), .tier = cs.strength, .danger = cs.severe};
     risk_badge(bd);
     if (hot(kCMark))
       kit::tip("%s · %s · 强度 %s (最大跌幅 %s)%s · 解除 %s", bd.glyph, kConds[c].group, kTierNames[cs.strength], pct0(cs.drop).c_str(),

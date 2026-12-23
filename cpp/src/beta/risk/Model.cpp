@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <utility>
 
 namespace beta::risk {
@@ -26,16 +25,14 @@ std::vector<std::string> cond_names() {
 
 } // namespace
 
-MarkPool mark_pool(std::string pool, const Study &st) {
-  MarkPool o{.pool = std::move(pool), .conds = std::vector<MarkCond>(kCondCount)};
-  for (size_t c = 0; c < kCondCount; ++c) {
-    const CondStat &cs = st.conds[c];
-    if (cs.market < kMinEvents || cs.strength < kMidStrength)
-      continue;
-    assert(cs.release >= 0 && std::isfinite(cs.drop));
-    o.conds[c] = {.tier = cs.strength, .danger = cs.severe, .drop = cs.drop, .release = cs.release >= kH ? kMaxDays : kTerms[static_cast<size_t>(cs.release)].n};
-  }
-  return o;
+Model::Limits Model::limits() const {
+  Limits out;
+  out.fill(-1);
+  for (const MarkPool &p : pools)
+    for (size_t c = 0; c < kCondCount; ++c)
+      if (p.conds[c].tier >= 0)
+        out[c] = std::max(out[c], p.conds[c].release);
+  return out;
 }
 
 Model model(std::vector<MarkPool> pools, Model::Sample sample) {

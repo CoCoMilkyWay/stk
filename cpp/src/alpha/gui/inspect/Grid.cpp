@@ -91,7 +91,7 @@ void grid(TabInspectState &ui, app::KlineService &ksvc, const app::InspectResult
   // 右下一格分两半: 调仓缓冲热力图 | 期限结构 + 日内 rIC (上下). 缓冲 / 期限结构同一份 stat: Inspect 结果优先 (另带池指数), 否则 Factors 表的
   const ImVec2 half(std::max(50.f, (cell.x - sp) * 0.5f), cell.y);
   const ImVec2 half_v(half.x, std::max(50.f, (half.y - ImGui::GetStyle().ItemSpacing.y) * 0.5f));
-  const EvalStat *ev = res ? static_cast<const EvalStat *>(res) : row.has_stat && row.n_hold == n_hold ? static_cast<const EvalStat *>(&row)
+  const EvalStat *ev = res ? static_cast<const EvalStat *>(res) : row.has_stat && row.n_hold() == n_hold ? static_cast<const EvalStat *>(&row)
                                                                                                        : nullptr;
   const char *src = res ? "Inspect" : "Factors Run";
   constexpr const char *kNoStat = "无 stat (Factors 页 Run 或此处重算)";

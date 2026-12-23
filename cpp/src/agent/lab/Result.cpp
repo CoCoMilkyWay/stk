@@ -119,9 +119,7 @@ void Gross::flip() {
   gross = -gross;
 }
 
-Perf Perf::of(double score, const factor::stat::HoldStat &h, const rule::TurnFlow &f, rule::AmountId amount, const rule::Fee &fee) {
-  namespace st = factor::stat;
-  const st::Pnl p = st::pnl(h, st::ls_period(h), f, amount, fee);
+Perf Perf::of(double score, const factor::stat::HoldStat &h, const factor::stat::Pnl &p) {
   return {Gross::of(score, h), p.net(), p.cost, p.buy, p.sell, p.turn()};
 }
 

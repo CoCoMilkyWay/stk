@@ -10,6 +10,7 @@
 #include "lib/base/thread/Epoch.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cassert>
@@ -33,43 +34,59 @@ struct Shelf {
   std::shared_ptr<const T> cur;
 };
 
-// 日行 K 线列之后的各列 (自 kColPre 起, DayCol 同序)
-constexpr ColDef kDayTail[kDayCols - kColPre] = {{"pre_close"}, {"total_shares"}, {"ind_l1"}, {"list_age"}, {"delist_age"}, {"flt_susp"}, {"st_level"}, {"board"}, {"is_margin"}, {"flt_new"}, {"flt_warn"}, {"bs_eq"}, {"pl_npp_ttm"}, {"flt_div"}, {"cs_valid"}, {"lb_t1"}, {"lb_nom_t1"}, {"lb_entry_ok"}};
-static_assert(kFltNew == 0 && kFltWarn == 1 && kFltPb == 2 && kFltPe == 3 && kFltDiv == 4 && kFilters == 5, "过滤项 = kDayTail 自 kColFilter0 起五列, 同序");
+// 切片列、类号进位与 covers 退位共用同一维序。
+constexpr auto kDayTail = [] {
+  std::array<ColDef, kDayCols - kColPre> cols{{{"pre_close"}, {"total_shares"}, {"ind_l1"}, {"list_age"}, {"delist_age"}, {"flt_susp"}}};
+  size_t i = kColSlice - kColPre;
+  for (int d = kDimSt; d < kDims; ++d)
+    if (kDimDefs[d].kind == kKindPart)
+      cols[i++] = {kDimDefs[d].col};
+    else
+      for (const FilterDef &f : kFilterDefs)
+        cols[i++] = {f.col};
+  cols[i++] = {"cs_valid"};
+  cols[i++] = {"lb_t1"};
+  cols[i++] = {"lb_nom_t1"};
+  cols[i++] = {"lb_entry_ok"};
+  return cols;
+}();
 
-// 划分维的类: 列值 → 类 (−1 = 不在市)
-constexpr int flag(float x) { return x > 0.5f ? 1 : 0; }
-constexpr int non_pos(float x) { return x > 0.0f ? 0 : 1; } // 缺 (NaN) 亦剔
-// 过滤项 f 的剔法: 列值 → 1 = 剔
-constexpr int (*kFilterDrop[kFilters])(float) = {flag, flag, non_pos, non_pos, flag};
-constexpr int st_cls(float x) { return x >= 0.0f && x < static_cast<float>(kSts) ? static_cast<int>(x) : -1; }                     // st_level 0..3
-constexpr int board_cls(float x) { return x >= 1.0f && x < static_cast<float>(rule::kBoardCount) ? static_cast<int>(x) - 1 : -1; } // board 1..5
-static_assert(kDimSt + 1 == kDimBoard && kDimBoard + 1 == kDimMargin && kDimMargin + 1 == kDimFilter && kDimFilter + 1 == kDims, "资产类的进制按此维序");
+template <class Read>
+uint16_t class_of(const Read &v) {
+  size_t id = 0, col = kColSlice;
+  for (int k = 0; k < kSlices; ++k) {
+    const DimDef &d = kDimDefs[kDimSt + k];
+    const size_t radix = slice_radix(k);
+    size_t digit = 0;
+    if (d.kind == kKindFilter) {
+      for (int i = 0; i < kFilters; ++i) {
+        const float x = v(col++);
+        const bool drop = kFilterDefs[i].drop == Drop::Flag ? x > 0.5f : !(x > 0.0f);
+        digit |= static_cast<size_t>(drop) << i;
+      }
+    } else {
+      const float x = v(col++);
+      const float y = d.part == Partition::Flag ? static_cast<float>(x > 0.5f) : d.part == Partition::OneBased ? x - 1 : x;
+      if (!(y >= 0 && y < static_cast<float>(radix)))
+        return kOut;
+      digit = static_cast<size_t>(y);
+    }
+    id = id * radix + digit;
+  }
+  return static_cast<uint16_t>(id);
+}
 
-// 风格键 = f(列 0, 列 1, 收盘总市值); 列空 = 不读库 (只用原料带); 全市场无键 (次序空, Selector 整片取)
-struct KeyDef {
-  const char *col[2];
-  float (*f)(float x, float y, float mc);
-};
-constexpr float raw(float x, float, float) { return x; }
-constexpr float per_cap(float x, float, float mc) { return mc > 0.0f ? x / mc : kNaN; }
-constexpr KeyDef kKeyDefs[kStyles] = {
-    {{"ab_shares", "close_day"}, [](float x, float y, float) { return x > 0.0f && y > 0.0f ? x * y : kNaN; }},
-    {{"pl_npp_ttm"}, per_cap},
-    {{"bs_eq"}, per_cap},
-    {{"dy_ttm"}, raw},
-    {{"pl_npp_q", "bs_eq"}, [](float x, float y, float) { return y > 0.0f ? x / y : kNaN; }},
-    {{"bs_ta_yoy"}, raw},
-    {{"ret_12_1"}, raw},
-    {{"ret_20d"}, raw},
-    {{"turn_20_250"}, raw},
-    {{"ivol"}, raw},
-    {{"resvol"}, raw},
-    {{"beta"}, raw},
-    {{"trend"}, raw},
-    {{"close_day"}, raw},
-    {{}, [](float, float, float) { return kNaN; }},
-};
+float key_of(KeyOp op, float x, float y, float cap) {
+  switch (op) {
+  case KeyOp::None: return kNaN;
+  case KeyOp::Raw: return x;
+  case KeyOp::Size: return x > 0 && y > 0 ? x * y : kNaN;
+  case KeyOp::PerCap: return cap > 0 ? x / cap : kNaN;
+  case KeyOp::Ratio: return y > 0 ? x / y : kNaN;
+  }
+  assert(false);
+  return kNaN;
+}
 
 // 一组风格的键列 (同列只读一次)
 struct KeyCols {
@@ -77,7 +94,7 @@ struct KeyCols {
   size_t at[kStyles][2] = {}; // [风格][键列] 在 cols 里的位置
   void add(Style st) {
     for (int j = 0; j < 2; ++j)
-      if (const char *c = kKeyDefs[st].col[j]) {
+      if (const char *c = kStyleDefs[st].col[j]) {
         const size_t k = level_col(TierId::Bar, L_1day, c, ts::TfId::None);
         at[st][j] = static_cast<size_t>(std::ranges::find(cols, k) - cols.begin());
         if (at[st][j] == cols.size())
@@ -86,9 +103,9 @@ struct KeyCols {
   }
   // 风格 st 一行的键 [A] ← dc (cols 那天的读) + 该行收盘总市值 mc
   void row(Style st, const store::Reader::DayColumns &dc, const float *mc, size_t A, float *key) const {
-    const KeyDef &k = kKeyDefs[st];
+    const StyleDef &k = kStyleDefs[st];
     for (size_t a = 0; a < A; ++a)
-      key[a] = k.f(k.col[0] ? dc.at(0, at[st][0], a) : 0.0f, k.col[1] ? dc.at(0, at[st][1], a) : 0.0f, mc[a]);
+      key[a] = key_of(k.op, k.col[0] ? dc.at(0, at[st][0], a) : 0.0f, k.col[1] ? dc.at(0, at[st][1], a) : 0.0f, mc[a]);
   }
 };
 
@@ -126,17 +143,11 @@ void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre
     assert((!l.m[i] || t.eo[i]) && "标签有效格须有建仓可成交码");
     close[a] = v(kColTs) > 0.5f && price > 0.0f ? price : 0.0f;
     cls[a] = kOut;
-    if (!(mc > 0.0f && v(kColListAge) >= 0.0f && !(v(kColDelistAge) >= 0.0f) && !flag(v(kColSusp)) && t.ind[i]))
+    if (!(mc > 0.0f && v(kColListAge) >= 0.0f && !(v(kColDelistAge) >= 0.0f) && !(v(kColSusp) > 0.5f) && t.ind[i]))
       continue;
-    const int st = st_cls(v(kColSt)), bd = board_cls(v(kColBoard));
-    if (st < 0 || bd < 0)
-      continue;
-    int flt = 0;
-    for (int f = 0; f < kFilters; ++f)
-      flt |= kFilterDrop[f](v(kColFilter0 + static_cast<size_t>(f))) << f;
-    const size_t id = ((static_cast<size_t>(st) * slice_radix(1) + static_cast<size_t>(bd)) * slice_radix(2) + static_cast<size_t>(flag(v(kColMargin)))) * slice_radix(3) + static_cast<size_t>(flt);
-    cls[a] = static_cast<uint16_t>(id);
-    ++n[id];
+    cls[a] = class_of(v);
+    if (cls[a] != kOut)
+      ++n[cls[a]];
   }
 }
 
@@ -219,7 +230,7 @@ bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Sty
 std::vector<size_t> day_cols(size_t n) {
   assert(n >= kColPre && n <= kDayCols);
   std::vector<size_t> c = kline_cols(L_1day);
-  for (const size_t k : level_cols(TierId::Bar, L_1day, std::span(kDayTail, n - kColPre)))
+  for (const size_t k : level_cols(TierId::Bar, L_1day, std::span(kDayTail).first(n - kColPre)))
     c.push_back(k);
   return c;
 }
@@ -311,13 +322,12 @@ float Strip::omega(size_t r, size_t q, size_t a, Weight w, Drift d) const {
   return static_cast<float>(pool::omega(w, mcap[r * n + a], static_cast<double>(g[q * n + a]) / g[r * n + a]));
 }
 
-std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog) {
+namespace {
+
+std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::vector<base::Ymd> rows, const std::shared_ptr<const Strip> &cur,
+                                         const std::atomic<bool> &cancel, base::Progress &prog) {
   assert(lib.id == kAllBar && lib.ready() && "原料带的源 = 已建的 all.bar 库");
-  static base::Epochal<Shelf<Strip>> shelf;
   static std::atomic<uint64_t> lines{0};
-  auto &[mu, cur] = shelf.get();
-  const std::lock_guard<std::mutex> lock(mu);
-  std::vector<base::Ymd> rows = landed(lib);
   if (rows.empty()) // 库已判废删除 (调用方持的是删前的清单): 同 stale 收工, 调用方下趟按新库再来
     return nullptr;
   const bool keep = cur && cur->axis.hash == lib.axis.hash && extends(cur->dates, rows);
@@ -378,8 +388,24 @@ std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool
     }
   }
   t->pre.assign(pre.end() - static_cast<std::ptrdiff_t>(A), pre.end());
-  cur = std::move(t);
-  return cur;
+  return t;
+}
+
+} // namespace
+
+std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog) {
+  static base::Epochal<Shelf<Strip>> shelf;
+  auto &[mu, cur] = shelf.get();
+  const std::lock_guard<std::mutex> lock(mu);
+  auto next = build_strip(lib, landed(lib), cur, cancel, prog);
+  if (next)
+    cur = next;
+  return next;
+}
+
+std::shared_ptr<const Strip> strip_tail(const AllBar &bar, size_t n, const std::atomic<bool> &cancel, base::Progress &prog) {
+  assert(n > 0 && n <= bar.dates.size());
+  return build_strip(bar.lib, {bar.dates.end() - static_cast<std::ptrdiff_t>(n), bar.dates.end()}, nullptr, cancel, prog);
 }
 
 bool rank(const store::Lib &lib, const Strip &t, Style st, base::exec::ForkJoin &ex, const std::atomic<bool> &cancel, base::Progress &prog, Orders &rk) {

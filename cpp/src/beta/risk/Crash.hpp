@@ -15,6 +15,7 @@
 #include "beta/risk/Fact.hpp"
 #include "beta/risk/Study.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -37,7 +38,6 @@ struct Crash {
 struct Crashes {
   std::shared_ptr<const Tape> tape;
   std::vector<Crash> list; // (资产, 起点) 升序
-  base::Csr<uint32_t> of;  // [资产] → list 下标 (起点升序)
 };
 std::shared_ptr<const Crashes> crashes(std::shared_ptr<const Tape> tp);
 
@@ -55,7 +55,7 @@ struct CondCrash {
 struct Guard {                  // 组合的回避
   uint32_t avoid = 0, sync = 0; // 暴跌: 预警窗 (各条件的 hold) 内有组内事件 / 只有同步
   uint64_t rows = 0, flagged = 0;
-  double fwd = 0.0; // 被标行的前瞻 kAhead 日收益 − 同行池内均值, 之和 (/ flagged = 均值)
+  double fwd = 0.0; // 被标行的前瞻 kAhead 日收益 − 同行池内均值, 之和 (/ fwd_n = 均值)
   uint64_t fwd_n = 0;
 };
 struct CrashStat {
@@ -63,17 +63,21 @@ struct CrashStat {
   uint64_t rows = 0, pre = 0;          // 池内行 / 其后 kAhead 日内起跌的行 (基率 = pre / rows)
   uint32_t cover[kLeads] = {};         // 最早一类
   std::vector<uint32_t> bare;          // 未覆盖的暴跌 (list 下标, 深度升序)
-  std::vector<CondCrash> conds;        // [条件]
+  Guard selected, every;               // 样本内选 ⇄ 全部
   float base() const { return rows ? static_cast<float>(static_cast<double>(pre) / static_cast<double>(rows)) : kNaN; }
 };
-// 各资产的事件 (基准行, 条件), 基准行升序; 不在库内的不收 (crash_stat / guard 共用, 一份窗建一次)
-using AssetEvents = base::Csr<std::pair<int32_t, CondId>>;
-AssetEvents asset_events(const Windows &w);
-// 池 p (pk 空 = 全市场) 期 [lo, hi] (事件日 / 起点日; 0 = 不限); 精度只数 st 计入的事件 (同池同期的 Study)
-CrashStat crash_stat(const Crashes &cr, const Windows &w, const AssetEvents &evs, const Study &st, const features::pool::Picks *pk, features::PoolId p, base::Ymd lo,
-                     base::Ymd hi);
-// 条件组 in [条件] 当风控的回避 (池 / 期同上)
-Guard guard(const Crashes &cr, const Windows &w, const AssetEvents &evs, const std::vector<bool> &in, const features::pool::Picks *pk, features::PoolId p, base::Ymd lo,
-            base::Ymd hi);
+
+// 训练期共用: 逐格前瞻与全条件标记, 各暴跌的去重 (条件, 召回类)。
+struct CrashIndex {
+  std::vector<uint8_t> flags;
+  base::Csr<std::pair<CondId, Lead>> leads;
+};
+struct CrashReport {
+  std::array<CrashStat, kPeriodN> by_period;
+  std::vector<CondCrash> conds; // 条件表只读全期
+};
+CrashIndex crash_index(const Crashes &cr, const Windows &w);
+CrashReport crash_report(const Crashes &cr, const Windows &w, const CrashIndex &index, const Study &full, const std::vector<bool> &pick,
+                         const features::pool::Picks *pk, features::PoolId p);
 
 } // namespace beta::risk

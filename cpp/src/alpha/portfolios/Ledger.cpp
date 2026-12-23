@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <limits>
 #include <span>
 #include <utility>
@@ -34,6 +35,64 @@ std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr int kBasketFields = 1 + rule::flow_fields(false); // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (不付冲击)
 
+using ValLeaves = std::array<const Leaf *, kPoolVals>;
+
+// 当日市值作分母。股息率先按前日市值还原分红额, 两融余额另留原值。
+void stock_profile(Profile &out, size_t dst, const ValLeaves &leaf, size_t src, double cap, double prev) {
+  out.cap.v[dst] = static_cast<float>(cap);
+  for (size_t m = 0; m < kPoolVals; ++m) {
+    const Leaf &f = *leaf[m];
+    if (!f.m[src])
+      continue;
+    const float x = f.v[src];
+    out.val[m].v[dst] = static_cast<float>(x * (m == kValDy ? prev : 1.0) / cap);
+    if (margin_val(static_cast<int>(m)))
+      out.bal[m - kValRz].v[dst] = x;
+  }
+}
+
+struct Weighted {
+  double sum = 0, weight = 0;
+  void add(double x, double w) { sum += x * w, weight += w; }
+  float mean() const { return weight > 0 ? static_cast<float>(sum / weight) : kNaN; }
+};
+
+// 主权随持仓漂移, 替代权按当日市值 / 等权。两融缺失占权但不贡献余额, 全缺则不出。
+struct BasketProfile {
+  double cap = 0;
+  double bal[kMarginVals] = {};
+  bool has[kMarginVals] = {};
+  Weighted val[kPoolVals], alt[kPoolVals];
+
+  void add(const Profile &stock, size_t src, double mc, double w, double other) {
+    cap += mc;
+    for (size_t j = 0; j < kMarginVals; ++j)
+      if (const float x = stock.bal[j].v[src]; std::isfinite(x))
+        bal[j] += x, has[j] = true;
+    for (size_t m = 0; m < kPoolVals; ++m) {
+      const float x = stock.val[m].v[src];
+      if (!std::isfinite(x) && !margin_val(static_cast<int>(m)))
+        continue;
+      const double v = std::isfinite(x) ? x : 0.0;
+      val[m].add(v, w);
+      alt[m].add(v, other);
+    }
+  }
+  void write(Profile &out, size_t dst) const {
+    if (!(cap > 0))
+      return;
+    out.cap.v[dst] = static_cast<float>(cap);
+    for (size_t j = 0; j < kMarginVals; ++j)
+      if (has[j])
+        out.bal[j].v[dst] = static_cast<float>(bal[j]);
+    for (size_t m = 0; m < kPoolVals; ++m)
+      if (val[m].weight > 0 && (!margin_val(static_cast<int>(m)) || has[m - kValRz])) {
+        out.val[m].v[dst] = val[m].mean();
+        out.alt[m].v[dst] = alt[m].mean();
+      }
+  }
+};
+
 // 篮子 + 个股账集 (stat/Book.hpp): 本 = 篮子号 b (持仓权 Weigh::each 枚举, 判据 BasketTable::judge) | 个股 nl + a (自身, 权 1); 一律按真持有权和归一
 struct BasketBooks {
   const features::pool::BasketTable &bt;
@@ -56,6 +115,16 @@ struct BasketBooks {
 };
 
 } // namespace
+
+void Profile::reset(int lines, int days, bool alternate) {
+  cap.reset(lines, days, kNaN);
+  for (LedgerLines &x : bal)
+    x.reset(lines, days, kNaN);
+  for (LedgerLines &x : val)
+    x.reset(lines, days, kNaN);
+  for (LedgerLines &x : alt)
+    x.reset(alternate ? lines : 0, alternate ? days : 0, kNaN);
+}
 
 BasketPass::BasketPass(const FactorScope &sc) : sc_(sc) {
   assert(sc.ft->seg == 1 && features::store::pool_id(sc.pool) == features::kAllPool && "池篮子在 all 池日层评估域");
@@ -94,18 +163,8 @@ Rc BasketPass::init(Lease &F, const Job &j) {
   // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水量字段 (建仓行即付, 不付冲击)
   bs_.reset(nl + A, /*imp=*/false, true, 1, 1, P, [](int) { return rule::kHoldT1; });
   books = Baskets{};
-  Ledger &bk = books.basket, &sk = books.stock;
-  bk.pf.cap.reset(nl, P, kNaN);
-  sk.pf.cap.reset(A, P, kNaN);
-  for (int i = 0; i < kMarginVals; ++i) {
-    bk.pf.bal[i].reset(nl, P, kNaN);
-    sk.pf.bal[i].reset(A, P, kNaN);
-  }
-  for (int m = 0; m < kPoolVals; ++m) {
-    bk.pf.val[m].reset(nl, P, kNaN);
-    bk.pf.alt[m].reset(nl, P, kNaN);
-    sk.pf.val[m].reset(A, P, kNaN);
-  }
+  books.basket.pf.reset(nl, P, true);
+  books.stock.pf.reset(A, P, false);
   return Rc::Ok;
 }
 
@@ -148,7 +207,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   st::book_rows(ex, sp, hd, lb, eo, bb, st::Impact{}, bs_.at(c.u0, 0, static_cast<int>(bb.size())));
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口
-  const Leaf *lf[kPoolVals] = {};
+  ValLeaves lf{};
   for (int m = 0; m < kPoolVals; ++m) {
     lf[m] = c.x.find(val_[m]);
     assert(lf[m] && "估值叶未钉在块上");
@@ -157,74 +216,33 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   const auto mcap = [&](size_t r, size_t a) { return static_cast<double>(s.mcap[r * A + a]); };
   ex.rows(n_stat, [&](int u0, int u1, int) {
     rule::Members hold;
-    std::vector<double> cs_(nl), os(kPoolVals * nl), ow(kPoolVals * nl), xs(kPoolVals * nl), xw(kPoolVals * nl), mb(kMarginVals * nl), mn(kMarginVals * nl);
+    std::vector<BasketProfile> sums(nl);
     for (int t = t_lo + u0; t < t_lo + u1; ++t) {
       const size_t u = static_cast<size_t>(c.u0 + t), r = r_stat + u, row = static_cast<size_t>(t) * A;
       for (size_t a = 0; a < A; ++a) {
         const double mc = mcap(r, a);
         if (!(mc > 0.0))
           continue;
-        sk.pf.cap.v[a * ds_ + u] = static_cast<float>(mc);
-        for (size_t j = 0; j < kMarginVals; ++j)
-          if (const Leaf &f = *lf[kValRz + j]; f.m[row + a])
-            sk.pf.bal[j].v[a * ds_ + u] = f.v[row + a];
-        const double dy = r > 0 && mcap(r - 1, a) > 0.0 ? mcap(r - 1, a) : static_cast<double>(kNaN);
-        for (int m = 0; m < kPoolVals; ++m)
-          if (lf[m]->m[row + a])
-            sk.pf.val[m].v[a * ds_ + u] = static_cast<float>(lf[m]->v[row + a] * (m == kValDy ? dy : 1.0) / mc);
+        const double prev = r > 0 ? mcap(r - 1, a) : 0.0;
+        stock_profile(sk.pf, a * ds_ + u, lf, row + a, mc, prev > 0 ? prev : kNaN);
       }
       if (u == 0 || r == 0)
         continue;
       members(*pk_, s.dates[r], hold);
       hold.scale([&](uint32_t a) { return s.rel(r - 1, r, a); });
-      // 七口 = 个股七口的加权平均: val = 持仓权 (篮子自己的 Weight, 随价漂移), alt = 另一种权重 (篮子加权 → 等权 = 个股均值; 等权 → 加权 = 按市值);
-      // 估值口个股不可算不计入; 两融口有市值的成员都计入, 非两融标的占比计 0, 成员全无余额 → NaN. 总市值 / 两融余额 = 成员不加权求和
-      std::fill(cs_.begin(), cs_.end(), 0.0), std::fill(mb.begin(), mb.end(), 0.0), std::fill(mn.begin(), mn.end(), 0.0);
-      std::fill(os.begin(), os.end(), 0.0), std::fill(ow.begin(), ow.end(), 0.0), std::fill(xs.begin(), xs.end(), 0.0), std::fill(xw.begin(), xw.end(), 0.0);
+      std::ranges::fill(sums, BasketProfile{});
       for (size_t k = 0; k < hold.size(); ++k) {
         const uint32_t a = hold.id[k];
         const double mc = mcap(r, a);
         if (!(mc > 0.0))
           continue;
-        double x[kPoolVals], bal[kMarginVals];
-        bool ok[kPoolVals], has[kMarginVals];
-        for (size_t m = 0; m < kPoolVals; ++m) {
-          const float v = sk.pf.val[m].v[a * ds_ + u];
-          ok[m] = std::isfinite(v) || margin_val(static_cast<int>(m));
-          x[m] = std::isfinite(v) ? static_cast<double>(v) : 0.0;
-        }
-        for (size_t j = 0; j < kMarginVals; ++j) {
-          const float v = sk.pf.bal[j].v[a * ds_ + u];
-          has[j] = std::isfinite(v);
-          bal[j] = has[j] ? static_cast<double>(v) : 0.0;
-        }
         for (const rule::Members::Weight &e : hold.of(k)) {
           const double wx = bt.weight(e.key) == features::pool::kWeightCap ? 1.0 : mc;
-          cs_[e.key] += mc;
-          for (size_t m = 0; m < kPoolVals; ++m)
-            if (ok[m]) {
-              const size_t i = m * nl + e.key;
-              os[i] += e.w * x[m], ow[i] += e.w, xs[i] += wx * x[m], xw[i] += wx;
-            }
-          for (size_t j = 0; j < kMarginVals; ++j) {
-            const size_t i = j * nl + e.key;
-            mb[i] += bal[j], mn[i] += has[j] ? 1.0 : 0.0;
-          }
+          sums[e.key].add(sk.pf, a * ds_ + u, mc, e.w, wx);
         }
       }
-      for (size_t l = 0; l < nl; ++l) {
-        if (!(cs_[l] > 0.0))
-          continue;
-        bk.pf.cap.v[l * ds_ + u] = static_cast<float>(cs_[l]);
-        for (size_t j = 0; j < kMarginVals; ++j)
-          if (const size_t i = j * nl + l; mn[i] > 0.0)
-            bk.pf.bal[j].v[l * ds_ + u] = static_cast<float>(mb[i]);
-        for (size_t m = 0; m < kPoolVals; ++m)
-          if (const size_t i = m * nl + l; ow[i] > 0.0 && (!margin_val(static_cast<int>(m)) || mn[(m - kValRz) * nl + l] > 0.0)) {
-            bk.pf.val[m].v[l * ds_ + u] = static_cast<float>(os[i] / ow[i]);
-            bk.pf.alt[m].v[l * ds_ + u] = static_cast<float>(xs[i] / xw[i]);
-          }
-      }
+      for (size_t l = 0; l < nl; ++l)
+        sums[l].write(bk.pf, l * ds_ + u);
     }
   });
   F.progress.publish(1);

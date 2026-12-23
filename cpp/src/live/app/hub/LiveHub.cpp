@@ -193,8 +193,8 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
         x.note = f.note;
         for (const alpha::factors::FactorHold &h : f.holds)
           if (h.weighted() && h.expr == e.expr && h.stat)
-            if (const factor::stat::HoldStat *hs = h.stat->find_hold(e.hold))
-              x.turn = factor::stat::turn_ann(*hs, h.stat->buf_of(*hs).flow[e.m][e.n]);
+            if (const alpha::factors::HoldEval *hs = h.stat->find_hold(e.hold))
+              x.turn = factor::stat::turn_ann(*hs, hs->buf.flow[e.m][e.n]);
       }
       m.emplace(a.factor->key, std::move(x));
     }

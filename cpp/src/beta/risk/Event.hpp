@@ -4,16 +4,19 @@
 //   去重: 同资产同条件按发布时刻排, 只记首次触发: 落在首篇起 min(kDedupDays, 条件的标记日数 hold) 个交易日内 (交易日历 all_trading_days; 非交易日按其后首个交易日) 的并进该事件,
 //     之后的再起一件; 事件日 = 首篇的发布日
 //   审阅 (调关键词用): 各条件的 命中 ⇄ 被挡 (进入词中而被排除词挡下) ⇄ 同组他中 (同组别的条件命中而本条件未中) 的公告
-//   源指纹 = 公告月件的指纹 (data::asset::notices_fp) ⊕ 数据条件的源指纹 (facts_fp): 同则沿用 (服务按它判要不要重扫)
+//   源指纹 = 公告月件的指纹 (data::asset::notices_fp) ⊕ 数据源 (研究页用构建代, 日结用盘上可复核的指纹)
 #pragma once
 
 #include "beta/risk/Cond.hpp"
-#include "features/pool/Select.hpp"
 #include "lib/base/container/Csr.hpp"
+#include "lib/base/thread/Progress.hpp"
 #include "lib/base/time/Date.hpp"
 
+#include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -57,7 +60,10 @@ struct Events {
 uint64_t source_fp(uint64_t facts);
 // 本地巨潮公告 (announcement 分片 + 按股月件) 缺 → 原因, 齐 → 空 (Risk 页 / 日结同一判据)
 std::string notices_lack(const data::fund::Catalog &cat);
-// 月件并行扫 (进度 Loading = 月数; since ≠ 0 = 只扫含 since 起的月, 近期的警示表用) + 合成篇 facts 一并; fp = source_fp; 取消 → nullptr
-std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, base::Ymd since, const std::atomic<bool> &cancel, base::Progress &prog);
+// 研究: 全期公告 + 合成篇, 保留原文与审阅清单
+std::shared_ptr<const Events> scan(std::span<const base::Ymd> trade, std::vector<Doc> facts, uint64_t fp, const std::atomic<bool> &cancel, base::Progress &prog);
+// 日结: 各条件的最早事件日 (0 = 不挂); 公告与数据命中一起按首篇去重
+using CondDates = std::array<base::Ymd, kCondCount>;
+bool scan_hits(std::span<const base::Ymd> trade, const CondDates &since, std::vector<Event> &hits, const std::atomic<bool> &cancel, base::Progress &prog);
 
 } // namespace beta::risk

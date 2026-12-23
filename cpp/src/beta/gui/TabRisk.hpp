@@ -26,6 +26,9 @@
 namespace state {
 struct SharedData;
 }
+namespace beta::app {
+class RiskHub;
+}
 namespace beta::gui {
 
 struct TabRiskState {
@@ -50,7 +53,6 @@ struct TabRiskState {
 
   risk::Filter filter;                      // 进请求 (费率每帧取 Config::fee)
   features::gui::PoolMarks pools;           // 池下拉的行标 (打开时现数)
-  std::shared_ptr<const risk::Facts> facts; // 进请求: 个股历史事件的快照 (asset::Info 的事件换代才重拷)
   uint32_t train = 0;                       // 进请求: 训练次数 (点训练 = 已训练完的 + 1, 停止 = 拨回)
   base::Sent<app::RiskRequest> sent;        // 上次发出的
   int cond = 0;                             // 选中的条件
@@ -68,6 +70,6 @@ struct TabRiskState {
 };
 
 // 整页 (费率 = Config::fee, 个股事件 / 简称 = asset::Info, 池下拉调序 → move_pool); 过滤 / 费率变 → 发请求
-void render_tab_risk(app::RiskService &service, TabRiskState &ui, state::SharedData &data);
+void render_tab_risk(app::RiskService &service, app::RiskHub &hub, TabRiskState &ui, state::SharedData &data);
 
 } // namespace beta::gui

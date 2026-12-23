@@ -351,6 +351,8 @@ set(MATH_PRECISE
     beta/risk/Marks.cpp
     beta/risk/Model.cpp
     beta/risk/Study.cpp
+    beta/risk/fit/Discover.cpp
+    beta/risk/fit/Report.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
     live/broker/Base.cpp
     live/broker/Broker.cpp
@@ -433,6 +435,8 @@ set(MATH_PRECISE
     agent/tools/note/Note.cpp
     agent/tools/registry/Registry.cpp
     agent/tools/view/Factor.cpp
+    agent/tools/view/Observe.cpp
+    agent/tools/view/Report.cpp
     agent/tools/view/View.cpp
     agent/tools/view_book/ViewBook.cpp
     agent/tools/view_stock/ViewStock.cpp
@@ -569,8 +573,11 @@ set(MATH_PRECISE
     market/gui/chart/Spark.cpp
     market/gui/chart/Stock.cpp
     market/gui/lines/Cta.cpp
+    market/gui/lines/Paint.cpp
     market/gui/lines/Plot.cpp
+    market/gui/lines/Project.cpp
     market/gui/lines/Sheet.cpp
+    market/gui/lines/Valuation.cpp
     market/gui/lines/View.cpp
     shell/gui/window/Gui.cpp
     shell/gui/window/Tasks.cpp

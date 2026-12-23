@@ -69,13 +69,13 @@ std::optional<app::InspectAsk> render_tab_inspect(app::InspectService &isvc, app
   const int sel_hold = v.hold_idx;
   int k_sub = -1;
   if (res) {
-    assert(res->n_hold == ctx.ft->y.holds.n && "Inspect 与 FeatureTable 的标签组不一致");
+    assert(res->n_hold() == ctx.ft->y.holds.n && "Inspect 与 FeatureTable 的标签组不一致");
     k_sub = derive(*res, sel_hold, ui, ksvc);
   }
   scope_row(isvc, ui, *sel, row, snap, key, ctx, ask);
   ImGui::TableNextColumn();
   if (res)
-    hold_stat_panel(*res, res->hold[sel_hold]);
+    hold_stat_panel(*res, res->by_hold[static_cast<size_t>(sel_hold)]);
   ImGui::EndTable();
   ImGui::Spacing();
   grid(ui, ksvc, res, row, k_sub, sel_hold, cur_hold, isvc.busy(), ctx);

@@ -160,18 +160,16 @@ void by_year(const std::vector<base::Ymd> &dates, Fn &&fn) {
   }
 }
 
-// 逐日 Sum[H][评估期日] (各块按绝对日拼回) → 三级 HoldStat[H] (毛; Fold stat_of: 全期之和 + 日净值 LS) + 滚动窗 roll_of + 收尾日的窗 mono wins;
-//   读法 sign[hd]: 照所评方向 (+1) ⇄ orient = 自动定向 (Search): 逐档号 = 该档正向中位窗 mono 的号 (Roll.hpp sign_of), 为负即该档逐日反读, 其后一律按定向后的读
+// 逐日 Sum[H][评估期日] → 全期与窗统计。Run 各档留窗线供分年, Search 只留指定档。
 struct HoldP : ProbeBase {
   static constexpr bool kStat = true;
   bool orient = false;             // 调用方给: 自动定向
-  int sign[rule::kHoldCount] = {}; // [hd] 读法 (−1 = 该档逐日已反读: 规范串应加前导 '-')
-  int seg = 0, n_hold = 0;
+  int trace = -1;
+  int seg = 0;
   rule::Holds hs;                                       // 作业的持有期
   rule::HoldRows at;                                    // 根的调仓时刻 (块上 Ctx::m.at)
   std::vector<factor::stat::Sum> day[rule::kHoldCount]; // [hd][评估期日]
-  factor::stat::HoldStat hold[rule::kHoldCount];
-  factor::stat::Roll roll[rule::kHoldCount];
+  factor::stat::Summary summary[rule::kHoldCount];
   std::vector<double> wins[rule::kHoldCount]; // [hd][评估期日] 收尾日的窗 mono (不计入 = NaN)
   static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(factor::stat::Sum)) * H}; }
   void init(const Job &j) {
@@ -188,14 +186,8 @@ struct HoldP : ProbeBase {
   // 持有期 hi 落在因子层上的几何 (含调仓时刻)
   rule::Hold hd(int hi) const { return at.on(hs.k[hi], rule::geo_of(seg)); }
   void finish(const Job &) {
-    n_hold = hs.n;
-    for (int i = 0; i < n_hold; ++i) {
-      sign[i] = orient ? factor::stat::sign_of(factor::stat::roll_of(day[i], hd(i))) : 1;
-      if (sign[i] < 0)
-        day[i] = factor::stat::oriented(day[i], sign[i]);
-      hold[i] = factor::stat::stat_of(day[i], hd(i));
-      roll[i] = factor::stat::roll_of(day[i], hd(i), &wins[i]);
-    }
+    for (int i = 0; i < hs.n; ++i)
+      summary[i] = factor::stat::summarize(day[i], hd(i), orient, !orient || i == trace ? &wins[i] : nullptr);
   }
   // 持有期 hi 第 i 日 ok 行 rIC 均值 (无 ok 行 = NaN)
   float day_ric(int hi, size_t i) const { return static_cast<float>(day[hi][i].ric_mean()); }
@@ -562,16 +554,9 @@ struct EvalProbes : Probes<HoldP, TurnP, BufP, CoverP, AlphaP, IcPdfP, X...> {
     st = EvalStat{};
     st.valid_pct = cv.valid_pct;
     st.rank_pct = cv.rank_pct;
-    st.n_hold = h.n_hold;
-    std::copy_n(h.hold, h.n_hold, st.hold);
-    for (int hi = 0; hi < h.n_hold; ++hi) {
-      st.turn[hi] = c.turn(hi, 0, dates.size());
-      st.buf[hi] = bf.buf[hi];
-      st.ic_pdf[hi] = mini_pdf_of(ic.pdf[hi]);
-      st.tod[hi] = mini_tod_of(ic.tod, hi);
-      st.years[hi] = years_of(dates, h, c, hi);
-      st.roll[hi] = h.roll[hi];
-    }
+    st.by_hold.reserve(static_cast<size_t>(h.hs.n));
+    for (int hi = 0; hi < h.hs.n; ++hi)
+      st.by_hold.push_back({h.summary[hi].hold, c.turn(hi, 0, dates.size()), bf.buf[hi], mini_pdf_of(ic.pdf[hi]), mini_tod_of(ic.tod, hi), years_of(dates, h, c, hi), h.summary[hi].roll});
     st.alpha_pdf = mini_pdf_of(this->template at<AlphaP>().d.pdf);
   }
 };
