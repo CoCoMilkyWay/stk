@@ -699,7 +699,7 @@ stk/
 │   │   │   │   │   ├── FactorWorker.hpp                # 🧩 FactorWorker<D, Req>: 薄异步服务骨架 (计算请求 flow() / 计算句柄 lease() + 统一中断收尾 settle)
 │   │   │   │   │   ├── OperatorsService.hpp            # 🧩 算子表: 三后端对拍 + 计时 (stream 为 golden) + 快照 output/run/alpha/operators.json (构造即载入, 没有有效的才起算; 每轮结束落盘)
 │   │   │   │   │   ├── CostService.hpp                 # 🧩 成本模型: 进页载入 cost.json, 训练手动触发 (alpha/cost/Fit.hpp) → 落盘 → 整件发布
-│   │   │   │   │   ├── FactorsService.hpp              # 🧩 因子表的薄线程壳: 一个请求 = 扫描 + 作业表 → run_jobs (alpha/factors/Jobs.hpp), 每个单位做完即重发表
+│   │   │   │   │   ├── FactorsService.hpp              # 🧩 因子表的薄线程壳: 扫描 + 文件作业 → run_jobs 逐单位重发表 ⇄ 样本外 OosBatch 只读当前权重与调仓时刻, 平仓早于 Search 和 Run 起点, 只在内存逐行发布 BUF 图
 │   │   │   │   │   ├── InspectService.hpp              # 🧩 inspect_factor (整期一级平面 / 分层与尾部净值 / 池等权年化 / 日内逐时刻 rIC; 整期一块, 择时口径同一作业两趟: 每行一批定调仓时刻再评) + InspectService (不可变快照发布)
 │   │   │   │   │   ├── KlineService.hpp                # 🧩 Inspect K 线: 选中资产因子层 OHLC 逐日流式读 (按前收拼成后复权) + 同趟的池等权逐行指数 (K 线超额口径的分母 / 绝对口径的指数线)
 │   │   │   │   │   ├── LevelsService.hpp               # 🧩 页顶层条汇总 (后台读全部层, 整件发布): 各层没搜全的因子基数 → 层条标警示色
@@ -717,6 +717,7 @@ stk/
 │   │   │       │                                       #    行首勾选 → 各维一张图 (取值轴 + 分布背景; 实测 ⇄ 模型分箱均值看校准; 买卖同画, 金额 = 拖动条当前档), 恰两维可切联立热力图)
 │   │   │       ├── Common.hpp                          # 🖥️ Factors / Inspect 公共件: 共看态 (行快照 / 选中 / Hold / 显示序) + 指标表 + 调仓缓冲本 + 持有期控件 (Hold 前 (?) 悬停 = 因子层 × 持有期 矩阵) + 表达式卡片 (缩进树 + 复用子式的定义); 两页只依赖它
 │   │   │       ├── TabFactors.hpp                      # 🖥️ 因子表: 浮动编辑器 (源串 + 插入 + 着色树) + Run / Search + 过滤气泡; sync_factors 每帧写共看态 (列表一张 kCols, Stat 列指向指标表; 择时口径的行取 peak, tod~ = 日内 rIC 小图 + 调仓时刻)
+│   │   │       │                                       #    样本外 BUF: 手动按表序评过了过滤的显示行 × 当前 Hold, 可暂停 / 继续 / 清除; buf~ 后只画迷你图, 不出数值, 不进排序 / 过滤 / Agent
 │   │   │       ├── factors/                            # 🖥️ Factors 页的件 (一页多件): Common (列模型 kCols / 过滤字段 / 截面渐变 / 数值格 + 一帧的批量对象 Batch / 源串解析 Parsed) + Head (1. 区) / Editor (2. 编辑器 + 插入捷径) / Table (3. 表) / Popups (弹窗) / Cells (列提示 / 过滤 / 显示序 / 各格)
 │   │   │       ├── TabInspect.hpp                      # 🖥️ 单因子深看: 控件只切结果立方体, 不发请求; 派生四级 Stage (结果 → 持有期 → 光标日 → 资产); 超额 / 绝对一个开关管左上分层与右上 K 线 (超额 = 个股 ÷ 池等权); 择时口径点日内 rIC 的柱 (光标吸附到行) / 控件行 ◂ 时刻 ▸ = 钉调仓时刻重算
 │   │   │       ├── inspect/                            # 🖥️ Inspect 页的件 (一页多件): Common + Head (头信息 / 控件 / 作用域行) / Derive (派生四级) / Grid (2×2 布局) / Kline (资产轴 + K 线) / Dist (分布 + 日内 rIC) / Term (期限结构 + 调仓缓冲)

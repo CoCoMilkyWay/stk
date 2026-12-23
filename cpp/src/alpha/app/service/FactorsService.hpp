@@ -1,4 +1,4 @@
-// FactorsService — 因子表的薄线程壳 (FactorWorker<FactorsService, FactorsRequest>): 一个请求 = 扫描 + 作业表 → run_jobs (alpha/factors/Jobs.hpp), 每个单位做完即重发表
+// FactorsService — 因子表的薄线程壳: 扫描 + 文件作业 → 重发表; 样本外只读本轮行快照, 逐行发布临时缓冲图
 #pragma once
 
 #include "alpha/app/service/FactorWorker.hpp"
@@ -6,6 +6,7 @@
 #include "alpha/factors/Jobs.hpp"
 #include "alpha/factors/Table.hpp"
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,11 +18,27 @@ struct SharedData;
 
 namespace alpha::app {
 
+// 点击时定序, worker 只写未完成的后缀, GUI 只读 [0, done)。暂停释放计算权, 续算从 done 起。
+struct OosBatch {
+  struct Entry {
+    size_t idx; // 本次表快照的行号
+    std::unique_ptr<factors::BufGrid> grid;
+  };
+  uint64_t epoch = 0;
+  rule::HoldId hold = rule::kHoldT1;
+  rule::Fee fee;
+  rule::CostSpec cost;
+  uint64_t cost_gen = 0;
+  std::vector<Entry> order;
+  std::atomic<size_t> done{0};
+};
+
 struct FactorsSpec {
-  std::vector<factors::FileJob> jobs; // 按序做; 空 = 只扫描
+  std::vector<factors::FileJob> jobs;
+  std::shared_ptr<OosBatch> oos; // 与文件作业互斥; 两者皆空 = 只扫描
 };
 using FactorsRequest = factors::Request<FactorsSpec>;
-// 作用域建不成 (资产轴 / 标签库) → false, 只扫描 (jobs 空) 不受限
+// 作用域建不成 (资产轴 / 标签库) → false, 只扫描不受限
 bool make_factors_req(const state::SharedData &data, std::shared_ptr<const factors::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                       FactorsRequest &req);
 
@@ -33,7 +50,8 @@ public:
   FactorsService() : FactorWorker(factors::Prio::Batch) { start(); }
   ~FactorsService() { stop(); }
 
-  int broken() const; // BROKEN 行数
+  int broken() const;                  // BROKEN 行数
+  std::atomic<uint64_t> rows_epoch{0}; // 只在重发表时变, 不跟随块进度
 
   // 以下持 mutex 读
   std::vector<factors::FactorRow> rows;
@@ -46,6 +64,7 @@ public:
 private:
   static constexpr base::Phase kStart = base::Phase::Scanning;
   bool run(FactorsRequest &req);
+  bool run_oos(factors::FactorScope &sc, OosBatch &batch);
 };
 
 } // namespace alpha::app

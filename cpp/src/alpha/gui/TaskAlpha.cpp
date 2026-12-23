@@ -20,6 +20,7 @@
 #include "alpha/app/service/InspectService.hpp"
 #include "alpha/app/service/KlineService.hpp"
 #include "alpha/app/service/OperatorsService.hpp"
+#include "alpha/cost/Model.hpp"
 #include "alpha/gui/ScopeBar.hpp"
 #include "alpha/gui/TabCost.hpp"
 #include "alpha/gui/TabFactors.hpp"
@@ -225,6 +226,8 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
           }
           if (want_pool != state->pool)
             state->pool = want_pool;
+          if (state->years != want_years)
+            state->factors_state.oos.reset();
           state->years = want_years;
         } else if (want_lv != state->lv || want_pool != state->pool || want_years != state->years) { // 换作用域 = 取消旧作用域在跑的, 停下那帧再切
           if (state->factors_service)
@@ -243,11 +246,18 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
         state->factors_service = std::make_unique<app::FactorsService>();
       auto &fs = *state->factors_service;
       const alpha::gui::FactorsUIContext ctx = factors_ctx(data, ft, state->pool, state->years);
-      // 发作业表 (jobs 空 = 只扫描, 资产轴 / 标签库未就绪也发)
+      auto &oos = state->factors_state.oos;
       const auto send = [&](app::FactorsSpec spec) {
         app::FactorsRequest req;
-        if (app::make_factors_req(data, ft, state->pool, state->years, state->engine->gpu(), std::move(spec), req))
+        if (app::make_factors_req(data, ft, state->pool, state->years, state->engine->gpu(), std::move(spec), req)) {
+          if (req.spec.oos && req.spec.oos != oos) {
+            req.spec.oos->fee = ctx.fee;
+            req.spec.oos->cost = req.scope.cost;
+            req.spec.oos->cost_gen = cost::cur_gen();
+          }
+          oos = req.spec.oos;
           fs.request(std::move(req));
+        }
       };
       if (state->factors_scanned_dir != ctx.dir.dir()) {
         state->factors_scanned_dir = ctx.dir.dir();
@@ -260,6 +270,10 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       auto &is = *state->inspect_service;
       alpha::gui::FactorView &view = state->factors_view;
       alpha::gui::sync_factors(fs, view, state->factors_state, ctx);
+      if (oos && (oos->epoch != view.epoch || oos->hold != view.hold(*ft) || oos->fee != ctx.fee || oos->cost != data.cfg.cost || oos->cost_gen != cost::cur_gen())) {
+        fs.request_cancel();
+        oos.reset();
+      }
       std::optional<app::InspectAsk> ask; // Inspect 起算 (手动 Recompute, 否则自动)
       if (idx == kTabInspect)
         ask = alpha::gui::render_tab_inspect(is, *state->kline_service, view, state->inspect_state, ctx);
@@ -288,6 +302,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     state->operators_service.reset(); // 析构 stop() join worker
     state->cost_service.reset();      // 析构 stop() join worker
     state->factors_service.reset();   // 析构 stop() join worker
+    state->factors_state.oos.reset();
     state->factors_scanned_dir.clear();
     state->factors_view = alpha::gui::FactorView{}; // 快照随服务作废 (新服务 epoch 从头计)
     state->kline_service.reset();                   // 析构 stop() join worker

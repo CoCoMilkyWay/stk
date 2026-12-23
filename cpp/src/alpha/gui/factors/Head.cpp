@@ -8,6 +8,60 @@
 
 namespace alpha::gui::detail {
 
+namespace {
+
+void oos_controls(app::FactorsService &service, const FactorView &v, TabFactorsState &ui, const FactorsUIContext &ctx, const Batch &b, std::optional<app::FactorsSpec> &act) {
+  ImGui::SameLine();
+  if (!ui.oos) {
+    const auto eligible = [&](const Shown &s) {
+      const FactorRow &r = v.rows[static_cast<size_t>(s.idx)];
+      const HS *h = hold_of(r, b.hold);
+      return !s.out && inspectable(r) && scope_matches(r, ctx) && h && h->n >= 3;
+    };
+    ImGui::BeginDisabled(!b.can_eval || v.dir != ctx.dir || !std::ranges::any_of(v.order, eligible));
+    if (ImGui::SmallButton("样本外 BUF")) {
+      auto batch = std::make_shared<app::OosBatch>();
+      batch->epoch = v.epoch;
+      batch->hold = b.hold;
+      std::vector<bool> seen(v.rows.size());
+      for (const Shown &s : v.order) {
+        const size_t idx = static_cast<size_t>(s.idx);
+        if (!seen[idx] && eligible(s)) {
+          batch->order.push_back({idx, nullptr});
+          seen[idx] = true;
+        }
+      }
+      act = app::FactorsSpec{.oos = std::move(batch)};
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      kit::tip("按当前表序临时查看样本外 BUF, 只跑通过过滤且有 buf~ 的显示行 (父子去重)\n"
+               "• 固定当前 Hold、权重和调仓时刻, 只取 Search 与 Run 都未覆盖的更早交易日\n"
+               "• 只显示迷你图, 不落盘。可暂停、继续或清除; 换 Hold、范围或重扫即清除");
+    return;
+  }
+  const size_t done = ui.oos->done.load(std::memory_order_acquire), total = ui.oos->order.size();
+  if (b.busy) {
+    if (ImGui::SmallButton("暂停样本外"))
+      service.request_cancel();
+    ImGui::SameLine();
+  } else if (done < total) {
+    ImGui::BeginDisabled(!b.can_eval);
+    if (ImGui::SmallButton("继续样本外"))
+      act = app::FactorsSpec{.oos = ui.oos};
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+  }
+  ImGui::TextColored(kit::theme::kWarn, "样本外 BUF %zu/%zu", done, total);
+  ImGui::SameLine();
+  ImGui::BeginDisabled(b.busy);
+  if (ImGui::SmallButton("清除##oos"))
+    ui.oos.reset();
+  ImGui::EndDisabled();
+}
+
+} // namespace
+
 void head(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int &backend, app::PortfolioState &pui, const FactorsUIContext &ctx, const Batch &b,
           std::optional<app::FactorsSpec> &act) {
   const FeatureTable &ft = *ctx.ft;
@@ -72,7 +126,7 @@ void head(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int 
     service.request_cancel();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    kit::tip("取消整个请求 (已写回的文件保留)");
+    kit::tip("%s", ui.oos ? "暂停样本外 BUF, 已完成的图保留" : "取消整个请求 (已写回的文件保留)");
   ImGui::SameLine();
   ImGui::BeginDisabled(b.busy);
   if (ImGui::Button("重扫", kit::btn_size()))
@@ -149,8 +203,10 @@ void head(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int 
       ImGui::EndTooltip();
     }
   }
-  if (ft.y.holds.n > 0)
+  if (ft.y.holds.n > 0) {
     hold_pts_line(hold_pts(b.hold, ft.lv));
+    oos_controls(service, v, ui, ctx, b, act);
+  }
 
   // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作>选中 = 选中行所在文件 ⇄ <动作>全部 = 过了过滤的全部文件 (暗灰段不算);
   //      一对只差对象; 都按表的显示序; 六钮同宽 ----

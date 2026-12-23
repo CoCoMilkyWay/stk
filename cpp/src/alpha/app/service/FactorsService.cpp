@@ -1,11 +1,16 @@
-// FactorsService — 线程壳: 扫描 → run_jobs (alpha/factors/Jobs.hpp) → 逐单位重发表.
+// FactorsService — 文件作业与只读的样本外缓冲图共用一条 worker。
 #include "alpha/app/service/FactorsService.hpp"
 
+#include "alpha/cost/Model.hpp"
+#include "alpha/factors/Engine.hpp"
+#include "lib/base/time/Date.hpp"
 #include "lib/state/SharedData.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <map>
 #include <mutex>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,7 +56,9 @@ void rows_of(const factors::FactorScope &sc, const factors::Factor &f, std::vect
 bool make_factors_req(const state::SharedData &data, std::shared_ptr<const factors::FeatureTable> ft, const std::string &pool, int years, bool gpu, FactorsSpec spec,
                       FactorsRequest &req) {
   req = FactorsRequest{.spec = std::move(spec)};
-  return factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, std::move(ft), pool, years, gpu, req.scope) || req.spec.jobs.empty();
+  assert(!req.spec.oos || req.spec.jobs.empty());
+  return factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, std::move(ft), pool, req.spec.oos ? 0 : years, gpu, req.scope) ||
+         (!req.spec.oos && req.spec.jobs.empty());
 }
 
 int FactorsService::broken() const {
@@ -59,8 +66,60 @@ int FactorsService::broken() const {
   return static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const factors::FactorRow &r) { return !r.error.empty(); }));
 }
 
+bool FactorsService::run_oos(factors::FactorScope &sc, OosBatch &batch) {
+  if (batch.epoch != rows_epoch.load())
+    return false;
+  assert(sc.dir == cur.scope.dir && sc.years == 0);
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    msg.clear();
+  }
+  const auto &dates = sc.libs[factors::label_lib(features::store::pool_id(sc.pool))].dates;
+  const size_t lag = static_cast<size_t>(rule::hold_days(batch.hold));
+  for (size_t i = batch.done.load(); i < batch.order.size(); ++i) {
+    if (cancel_.load(std::memory_order_relaxed))
+      return false;
+    OosBatch::Entry &entry = batch.order[i];
+    assert(entry.idx < rows.size());
+    const factors::FactorRow &r = rows[entry.idx];
+    const factors::HoldEval *in = r.find_hold(batch.hold);
+    assert(in && in->n >= 3 && r.scope.start_date > 0);
+    // 标签记在建仓日。按标签库交易日回退持有期, 使平仓也早于 Search 和 Run 的起点。
+    const size_t end = base::lower(dates, std::min(factors::search_mark(r).start_date, r.scope.start_date));
+    if (end <= lag) {
+      batch.done.store(i + 1, std::memory_order_release);
+      continue;
+    }
+    sc.clip1 = dates[end - lag - 1];
+    factors::FactorRef f = factors::factor_ref(r);
+    f.at.r[batch.hold] = static_cast<int16_t>(in->row);
+    clear_at();
+    factors::Lease F = lease();
+    if (!F || cost::cur_gen() != batch.cost_gen)
+      return false;
+    using Probes = factors::Probes<factors::HoldP, factors::RankP>;
+    factors::ForestPass<Probes> p(sc, rule::Holds::of({batch.hold}), factors::Roots(*sc.ft, std::span(&f, 1)));
+    factors::Job j;
+    const factors::Rc rc = factors::eval_job(F, sc, p, j);
+    if (!settle(rc))
+      return false;
+    if (rc == factors::Rc::Ok) {
+      const Probes &q = p.probes(0);
+      const factors::HoldP &h = q.at<factors::HoldP>();
+      if (h.summary[0].hold.n >= 3) {
+        const factors::HoldEval out{h.summary[0].hold, {}, q.at<factors::RankP>().stat(0, h.hd(0))};
+        entry.grid = std::make_unique<factors::BufGrid>(out.grid(batch.cost.amount, batch.fee));
+      }
+    }
+    batch.done.store(i + 1, std::memory_order_release);
+  }
+  return true;
+}
+
 // 扫描 → run_jobs; fs 是 worker 的底稿 (work = 其行, 一个因子的行连续), rows 是它的发布: 每个单位做完即换上该因子的行重发
 bool FactorsService::run(FactorsRequest &req) {
+  if (req.spec.oos)
+    return run_oos(req.scope, *req.spec.oos);
   const factors::FactorScope &sc = req.scope;
   factors::prune_factor_dir(sc.dir);
   std::vector<factors::Factor> fs;
@@ -71,7 +130,10 @@ bool FactorsService::run(FactorsRequest &req) {
     rows_of(sc, f, work);
   const auto sync = [&] {
     mark_dups(work);
-    edit([&] { rows = work; });
+    edit([&] {
+      rows = work;
+      ++rows_epoch;
+    });
   };
   const auto refresh = [&](const factors::Factor &f) {
     const auto b = std::ranges::find(work, f.file, &factors::FactorRow::file);

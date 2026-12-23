@@ -21,9 +21,9 @@ void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsS
     v.hold_idx = hl.n ? hl.at(rule::kHoldT1) : 0;
     assert(v.hold_idx >= 0 && "T+1 各层皆落");
   }
-  if (const uint64_t ep = service.epoch.load(std::memory_order_acquire); ep != v.epoch) {
+  if (service.rows_epoch.load(std::memory_order_acquire) != v.epoch) {
     std::lock_guard<std::mutex> lock(service.mutex);
-    v.epoch = ep;
+    v.epoch = service.rows_epoch.load(std::memory_order_relaxed);
     v.rows = service.rows;
     v.dir = service.cur.scope.dir;
   }

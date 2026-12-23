@@ -88,6 +88,16 @@ void table(FactorView &v, TabFactorsState &ui, const app::PortfolioState &pui, c
     }
   }
 
+  // 行号跟随快照, 不跟随启动后的重排、展开或折叠。
+  std::vector<const app::OosBatch::Entry *> oos;
+  if (ui.oos) {
+    oos.resize(rows.size());
+    const size_t done = ui.oos->done.load(std::memory_order_acquire);
+    for (size_t i = 0; i < done; ++i) {
+      const auto &entry = ui.oos->order[i];
+      oos[entry.idx] = &entry;
+    }
+  }
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
   if (ImGui::BeginTable("FactorTable", kColN,
                         ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
@@ -95,10 +105,13 @@ void table(FactorView &v, TabFactorsState &ui, const app::PortfolioState &pui, c
                         ImVec2(0, 0))) {
     for (const ColInfo &c : kCols) // 列宽不可调, 每帧贴合内容; 默认排序 = mono 降序 (= TabFactorsState 初值)
       ImGui::TableSetupColumn(c.name, ImGuiTableColumnFlags_WidthFixed | (c.sortable ? 0 : ImGuiTableColumnFlags_NoSort) |
+                                          (c.id == kColOos && !ui.oos ? ImGuiTableColumnFlags_Disabled : 0) |
                                           (c.id == kColMono ? ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending : 0));
     ImGui::TableSetupScrollFreeze(0, 1);
-    kit::head_row(static_cast<int>(std::size(kCols)), [](int i) {
+    kit::head_row(static_cast<int>(std::size(kCols)), [&](int i) {
       const ColInfo &c = kCols[i];
+      if (c.id == kColOos && !ui.oos)
+        return kit::Head{""};
       return kit::Head{c.name, col_tip(c.id).c_str(), c.stat() ? group_bg(metric(c.metric).group) : 0, c.fmt != nullptr};
     });
     if (const kit::SheetSort so = kit::sheet_sort(); so != ui.sort) {
@@ -196,6 +209,11 @@ void table(FactorView &v, TabFactorsState &ui, const app::PortfolioState &pui, c
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.4f);
       for (int c = 0; c < kColN; ++c) {
         ImGui::TableSetColumnIndex(c);
+        if (c == kColOos) {
+          if (ui.oos)
+            oos_cell(oos[static_cast<size_t>(idx)]);
+          continue;
+        }
         if (const ColInfo &ci = kCols[c]; ci.fmt) {
           std::optional<ImVec4> color;
           if (ci.stat()) {

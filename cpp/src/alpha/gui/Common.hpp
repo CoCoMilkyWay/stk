@@ -33,7 +33,7 @@ struct FactorsUIContext {
   FactorDir dir;                                          // factor_dir_of(pool, lv) = 基 output/alpha/factors/<层名> × 权重 output/alpha/weights/<池>/<层名>
   std::string pool;                                       // 本页已生效的池名
   int years = 0;                                          // 本页已生效的评估年数 (评估期只留最近几年)
-  rule::Fee fee;                                          // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣; 纯显示平移, 不进请求, 改了即时生效)
+  rule::Fee fee;                                          // Config 费率 (缓冲本 / 期限结构净线的冲击 + 税佣)
   rule::AmountId amount = rule::kAmt5w;                   // Config 成本金额段 (缓冲本的净值)
   bool axis_ready = false;                                // 资产轴就绪 (数据库扫过) 才能读特征库评估
   const std::vector<data::asset::Item> *assets = nullptr; // 全局资产轴 (data.asset.items): Inspect 按全局 id 显示代码 / 名称
@@ -52,9 +52,9 @@ struct Shown {
   bool out = false; // 过滤掉的 (排在过的后面, 暗灰)
 };
 struct FactorView {
-  std::vector<FactorRow> rows;     // 服务行快照 (app::FactorsService::epoch 变才持锁拷; 本帧两页只读它)
+  std::vector<FactorRow> rows;     // 服务行快照 (app::FactorsService::rows_epoch 变才持锁拷; 本帧两页只读它)
   FactorDir dir;                   // 快照所属目录 (= 服务 current.scope.dir; ≠ 作用域 = 旧作用域的表还没换掉)
-  uint64_t epoch = ~0ull;          // 快照时的服务 epoch
+  uint64_t epoch = ~0ull;          // 快照时的 rows_epoch
   FactorDir scope;                 // 已跟上的作用域 (换作用域 → 选中作废, 快照重拷, 默认重定)
   bool defaulted = false;          // 本作用域已按扫出的表定过默认锚点 (当前 Hold 下 rIC 最高)
   int hold_idx = 0;                // ft.y.holds 下标 (换作用域 → T+1; 只随手改): 因子表 Stat 列 / Search / Inspect 各图同看

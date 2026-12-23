@@ -45,6 +45,7 @@ enum Col : int { kColType,
                  kColTod,
                  kColLayers,
                  kColBuffer,
+                 kColOos,
                  kColIcPdf,
                  kColAlphaPdf,
                  kColOps,
@@ -90,6 +91,7 @@ struct TabFactorsState {
   factor::stat::Ret ret_from = factor::stat::Ret::Excess; // 该文件现口径
   int search_pts = factor::search::kInit;                 // Search 力度 (单槽采样点数, 拖动条; Search selected / all 共用)
   // ---- 表 ----
+  std::shared_ptr<app::OosBatch> oos;           // 当前表与 Hold 的临时样本外图, 不进共看态
   std::vector<std::string> expanded;            // 展开的多权重因子文件
   kit::SheetSort sort{kColMono, true};          // 表头排序 (列 = Col); 默认 mono 降序 (分层是因子最要紧的)
   std::vector<FactorFilter> filters;            // 过滤条件 (气泡序)
@@ -98,11 +100,12 @@ struct TabFactorsState {
   bool scroll_anchor = false;                   // 表滚到锚点行 (组合条目点选的权重; 画到即清)
 };
 
-// 每帧两页之前调: 服务 epoch 变才拷行快照 → 换作用域即作废选中, Hold 回 T+1 → 本作用域的表扫完后定一次默认锚点 (当前 Hold 下
+// 每帧两页之前调: 服务 rows_epoch 变才拷行快照 → 换作用域即作废选中, Hold 回 T+1 → 本作用域的表扫完后定一次默认锚点 (当前 Hold 下
 // rIC 最高的有效权重, 都无该 Hold 的 stat → 表序第一个) → 修剪重扫后没了的选中 (忙时 rows 可能还是旧的, 不判) → 显示序 (过滤后; 按文件分组, 代表行 = 在自身 *h 下 score 最高的有效权重, 与 Hold 无关; 组按代表行排, 展开组的子行紧随按同一键排)
 void sync_factors(app::FactorsService &service, FactorView &v, const TabFactorsState &ui, const FactorsUIContext &ctx);
 
-// 返回本帧要发的作业表 (jobs 空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 service.request_cancel().
+// 返回本帧要发的请求 (空 = 只重扫: Rescan / Add / Save / 删除后); Cancel 就地 service.request_cancel().
+// 样本外 BUF 按显示序只评当前 Hold 的可见权重, 不走文件作业。
 // 作业 (因子级, 与当前 Hold 无关; 各按表的显示序; selected = 选中行所在文件, all = 过了过滤的全部文件 (暗灰段不算), 一对只差对象):
 //   · Run selected    选中的可评文件 × 不搜                               · Run all    过滤后的可评文件 × 不搜
 //   · Search selected 选中的可搜文件 × 本层全部持有期 × 拖动条的力度       · Search all 过滤后的可搜文件 × 同左

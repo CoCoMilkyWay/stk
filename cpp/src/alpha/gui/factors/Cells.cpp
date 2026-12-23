@@ -397,6 +397,16 @@ void buf_cell(const HS *h, rule::HoldId hold, const FactorsUIContext &ctx) {
   ImGui::EndTooltip();
 }
 
+void oos_cell(const app::OosBatch::Entry *entry) {
+  const ImVec2 size = spark_size();
+  if (!entry)
+    ImGui::Dummy(size);
+  else if (!entry->grid)
+    ImGui::TextDisabled("%s", base::kNa);
+  else if (kit::spark_visible(size))
+    buf_heat(*entry->grid, BufMetric::Net, size, false);
+}
+
 // holds 列一格: 小按钮, 点开对比卡片 (弹窗, 头行首 ✕ 关); 无 stat → "-"
 void hold_cmp_cell(const FactorRow &r, const FactorsUIContext &ctx) {
   if (!r.has_stat) {
