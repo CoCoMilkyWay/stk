@@ -741,7 +741,7 @@ void Chat::live(ChatLive &dst) const {
 
 void Inbox::send(ChatReq req) {
   assert(!busy_ && "外部 agent 还没交上一条的调用");
-  letter_ = req.fresh ? llm::flat(req.turns) : req.turns.back().text;
+  letter_ = req.fresh ? llm::flat(req.turns) : std::move(req.turns.back().text);
   t0_ = std::chrono::steady_clock::now();
   tick_.reset();
   busy_ = true;

@@ -1,5 +1,7 @@
 #include "agent/rig/Feed.hpp"
 
+#include "data/fund/Axis.hpp"
+#include "data/orders/Day.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/expr/Expr.hpp"
 
@@ -103,7 +105,7 @@ std::pair<std::string, std::string> Feed::span(int lo, int hi) {
   return {base::dash(ctx.days[static_cast<size_t>(d0)]), base::dash(ctx.days[static_cast<size_t>(d0 + n - 1)])};
 }
 
-std::string Feed::code() { return ctx.codes.empty() ? std::string("000001.SZ") : one(ctx.codes); }
+std::string Feed::code() { return ctx.assets.empty() ? std::string("000001.SZ") : data::fund::asset_axis().code(one(ctx.assets)); }
 std::string Feed::clock() {
   if (ctx.clock.size() <= 1)
     return {};
@@ -123,17 +125,26 @@ std::string Feed::tod(int cap, const std::string &around) {
 }
 
 Spot Feed::spot(bool lob) {
-  const size_t N = ctx.codes.size();
-  assert(ctx.traded.size() == ctx.days.size() * N);
-  if (!lob)
+  if (!lob || !ctx.orders || ctx.days.empty() || ctx.assets.empty())
     return {code(), day(), clock()};
-  const size_t n = static_cast<size_t>(std::ranges::count(ctx.traded, 1));
-  if (n == 0)
-    return {code(), day(), clock()}; // 评估期里没有一天有逐笔: 交出去由 view_book 报原因
-  size_t k = static_cast<size_t>(std::uniform_int_distribution<size_t>(0, n - 1)(rng));
-  for (size_t i = 0;; ++i)
-    if (ctx.traded[i] && k-- == 0)
-      return {ctx.codes[i % N], base::dash(ctx.days[i / N]), clock()};
+  const auto &oc = *ctx.orders;
+  const auto pick = [&](int d, uint32_t a) { return Spot{data::fund::asset_axis().code(a), base::dash(d), clock()}; };
+  // 在日 × 票上均匀抽有帧的格。逐笔稀疏时改用蓄水池, 不建整张位表。
+  for (int i = 0; i < 16; ++i) {
+    const int d = one(ctx.days);
+    const uint32_t a = one(ctx.assets);
+    if (!oc.at(oc.day_idx(d), a).empty())
+      return pick(d, a);
+  }
+  size_t n = 0;
+  int day_id = 0;
+  uint32_t asset = 0;
+  for (const int d : ctx.days)
+    if (const size_t i = oc.day_idx(d); i < oc.days.size())
+      for (const uint32_t a : ctx.assets)
+        if (!oc.at(i, a).empty() && std::uniform_int_distribution<size_t>(0, n++)(rng) == 0)
+          day_id = d, asset = a;
+  return n ? pick(day_id, asset) : Spot{code(), day(), clock()};
 }
 
 std::string Feed::weekend(const std::string &d) {

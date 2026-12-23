@@ -464,21 +464,19 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
   d.vals = o.vals && *o.vals == vals ? o.vals : std::make_shared<const LinesVals>(std::move(vals));
 }
 
-void make_lines_live(const LinesLiveKey &key, const LinesLiveKey &prior, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
-  assert(f.today() == d.live && f.view == d.view);
-  const bool full = prior.der != key.der;
+void make_lines_live(const LinesLiveKey &key, bool full, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
+  assert(f.today() == d.live && f.view == d.view && f.live == key.live);
   ++t.gen;
   t.src.resize(d.rows.size());
   t.tail.resize(d.rows.size());
   t.changed.resize(d.rows.size());
-  const auto *account = key.account.view.get();
+  const quote::AccountView *account = key.live.account.get();
   t.hold = account ? account->hold : nullptr;
   const size_t di = d.live ? base::index(d.dates(), d.live) : 0;
   assert(!d.live || di < d.dates().size());
-  const quote::PerKind<bool> same{prior.stocks == key.stocks, prior.baskets == key.baskets, prior.account == key.account, prior.foreign == key.foreign};
   for (size_t i = 0; i < d.rows.size(); ++i) {
     const LinesRow &w = d.rows[i];
-    if (!full && (!w.ref.ok() || same[w.ref.kind]))
+    if (!full && !w.ref.ok())
       continue;
     quote::Source s = w.ref.ok() ? f.of(w.ref) : quote::Source{};
     if (!full && s == t.src[i])
@@ -486,8 +484,8 @@ void make_lines_live(const LinesLiveKey &key, const LinesLiveKey &prior, const q
     t.changed[i] = t.group[w.g] = t.gen;
     t.tail[i] = {};
     if (d.live && w.src[kIdeal].price && s.joined) {
-      assert(s.se.get() == w.src[kIdeal].price && (w.ref.is(quote::kForeign) || s.today->candle.date == d.live));
-      t.tail[i] = detail::tail_of(*w.line[kIdeal], di, *s.today, s.se->minute && !w.ref.is(quote::kForeign));
+      assert(s.se.get() == w.src[kIdeal].price && (!w.ref.a_clock() || s.today->candle.date == d.live));
+      t.tail[i] = detail::tail_of(*w.line[kIdeal], di, *s.today, s.se->minute && w.ref.a_clock());
     }
     t.src[i] = std::move(s);
   }
@@ -532,7 +530,7 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   if (full)
     for (const int i : key.plot) {
       const auto &src = t.src[static_cast<size_t>(i)];
-      if (!src.se || !src.se->minute || src.ref.is(quote::kForeign))
+      if (!src.se || !src.se->minute || !src.ref.a_clock())
         continue;
       auto &pair = v.slice[static_cast<size_t>(i)];
       detail::intraday(d.dates(), *src.se, pair[kIdeal], nullptr);

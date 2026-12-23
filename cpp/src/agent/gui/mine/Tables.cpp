@@ -18,7 +18,7 @@ View view_of(const state::SharedData &data, TaskAgentState &s, const agent::Scop
   if (m.desk.scope() != sc)
     return {kNoCtx, kNoResults, kNoNames, kNoNames, m.desk.test(), m.notes, m.desk};
   const bool mine = m.held() && m.setup.sc == sc;
-  return {*m.desk.ctx(), m.desk.results(), mine ? fr.adopted : kNoNames, mine ? fr.staged : kNoNames, m.desk.test(), m.notes, m.desk};
+  return {*m.desk.ctx(), m.desk.results(), mine ? fr.all.adopted_names : kNoNames, mine ? fr.all.staged_files : kNoNames, m.desk.test(), m.notes, m.desk};
 }
 
 // 候选表 (等高行): 列头点了排序 (默认 = 本持有期 score (中位窗目标) 降序); 本会话落的标 ●; 点一行在下面看详情与 Search 日志

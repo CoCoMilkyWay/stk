@@ -7,7 +7,7 @@
 //   账户     资金流水账本 × 个股的根回放 (market/quote/base/Account.hpp; 库段 / 补段同一条)                  持仓 (Holdings) × 分钟收 (同一核)
 //   外盘     外盘原始 1 分钟根合成本所轴的日 (market/quote/base/Foreign.hpp; 挂本轴, 不在日脊上)             近日窗的原始根合到此刻 (同一核)
 //   库段 + 补段 = 日脊, 一趟合成落盘在 PriceLib (行情两类 + 账户同一条日脊; 外盘各按本轴交易日), 其 worker 每趟发布一份 PriceView (日脊 + 各类一 Tape).
-//   当日三处各自发布: StockLive (个股 / 篮子) ⇄ ForeignLive (外盘) ⇄ AccountLive (账户). Frame 持各路末份, 按 Ref 取本键的 Day.
+//   当日三处各自发布: StockLive (个股 / 篮子) ⇄ ForeignLive (外盘) ⇄ AccountLive (账户), 当日表同一形 Days; Frame 摊成 [类][键] (Live), 按 Ref 取本键的 Day.
 //   篮子 = 成员 × 个股的根过 Fold (历史取个股类落盘的根), 个股各段只差源 (Synth: LibDay / FundDay / SinaDay);
 //   账户 / 外盘 = 派生两类, 逐件对仗: 类核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today);
 //     输入一变整条重算 (Derived); 账户不落盘 ⇄ 外盘不再变的日落盘 (ForeignStore, 重开只合近日).
@@ -68,9 +68,10 @@ struct Calendar {
 
 // 一类的当日 [键]: 各只不可变, 与服务侧共享 (只拷指针); nullptr = 无 (个股不在全市场 / 当日无成交, 篮子未合成 / 成员无成交)
 using Days = std::vector<std::shared_ptr<const Day>>;
-inline const std::shared_ptr<const Day> &day_at(const Days &days, size_t key) {
+// 当日表 days (空 = 该路未发布 / 篮子未交接) 里键 key 的当日; 无 → 空
+inline const std::shared_ptr<const Day> &day_at(const std::shared_ptr<const Days> &days, size_t key) {
   static const std::shared_ptr<const Day> none;
-  return key < days.size() ? days[key] : none;
+  return days && key < days->size() ? (*days)[key] : none;
 }
 
 // 标的四类; 前 kMarkets 类是行情 (落盘 / 有成交额 / 进组合账), 账户由账本回放, 外盘由原始根合成本轴的日 (两类的全史整条随发布, 不经请求)
@@ -91,6 +92,8 @@ struct Ref {
   uint32_t key = kNone;
   bool ok() const { return key != kNone; }
   bool is(Kind s) const { return ok() && kind == s; }
+  // 在 A 股钟上: 日 = A 股交易日, 分钟 = A股轴的槽 (个股 / 篮子 / 账户); 外盘挂本轴本历 (自然日), 只经墙钟画
+  bool a_clock() const { return !is(kForeign); }
   auto operator<=>(const Ref &) const = default;
 };
 
@@ -215,24 +218,32 @@ struct PriceView {
 };
 // 各只的末快照 [全局 id] (nullptr = 不在全市场 / 未到); 一轮只换变了的, 其余与前几份共享
 using Quotes = std::vector<std::shared_ptr<const data::api::sina::Quote>>;
+// 当日三路各一份发布 (逐件对仗: 当日表 days + 本路专属件; 整表不变即沿用上一份的指针)
 struct StockLive {
   base::Ymd date = 0, prev = 0;                                     // A 股行情日 / 其前一交易日 (0 = 新浪未到)
   int sec = 0, low = 0;                                             // 行情时刻 (秒): 最新 (各批之最晚) / 各批都已到 (各批之最早; 其前的根只剩分钟 K 补改)
-  std::shared_ptr<const Days> stocks, baskets;                      // [全局 id] / [篮子]; 未交接时 baskets 空
+  PerMarket<std::shared_ptr<const Days>> days;                      // [个股 = 全局 id / 篮子 = 篮子下标]; 未交接时篮子空
   Quotes quotes;                                                    // 个股: 盘口
   std::shared_ptr<const std::vector<data::api::sina::Quote>> watch; // 个股: 订阅码 (StockRoute::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
-  const Day *at(uint32_t id) const { return day_at(*stocks, id).get(); }
+  const Day *at(uint32_t id) const { return day_at(days[kStock], id).get(); }
   const data::api::sina::Quote *quote(uint32_t id) const; // 个股的末快照; 不在全市场 / 未到 → nullptr
 };
 struct ForeignLive {
-  Days days;
-  std::shared_ptr<const ForeignView> raw;
+  std::shared_ptr<const Days> days;       // [品种]
+  std::shared_ptr<const ForeignView> raw; // 原始根
 };
 struct AccountLive {
-  std::shared_ptr<const Day> day;
-  std::shared_ptr<const AccountView> view;
-  double net = 0; // 当日接上的净资产 (未接为 0)
-  bool operator==(const AccountLive &) const = default;
+  std::shared_ptr<const Days> days;        // [0]; 空 = 未接上
+  std::shared_ptr<const AccountView> view; // 持仓 / 成交点
+  double net = 0;                          // 当日接上的净资产 (未接为 0)
+};
+// 当日三路摊平 (Frame::live): [类][键] 的当日表 + 派生两类本键专属件的来处 = Source 的全部当日输入 (都不可变, 只拷指针; == 比身份)
+struct Live {
+  PerKind<std::shared_ptr<const Days>> days;  // [类] = StockLive::days ⇄ AccountLive::days ⇄ ForeignLive::days
+  std::shared_ptr<const AccountView> account; // 账户: 持仓 / 成交点 (Source::now.account)
+  double net = 0;                             // 账户: 当日接上的净资产 (Source::equity)
+  std::shared_ptr<const ForeignView> raw;     // 外盘: 原始根 (Source::now.foreign = 本品种今天的合成分钟)
+  bool operator==(const Live &) const = default;
 };
 
 // 一个标的的源 (Frame::of 给): 日序列 = 日线 + 接得上的当日 (末项); 各处只经它读 (下标 / 分钟根 / 复权 / 外盘原始根同一口径), 接续不再自判.
@@ -341,9 +352,8 @@ struct Frame {
   PerRoute<RouteStatus> route;           // 当日两路的状态
   IpStatus ip;                           // 盘口快照的出口 (代理池)
   std::shared_ptr<const PriceView> view; // 历史; 空 = 价格库未发布 / 用不了 (见 lack)
-  std::shared_ptr<const StockLive> stock;
-  std::shared_ptr<const ForeignLive> foreign;
-  AccountLive account;
+  std::shared_ptr<const StockLive> stock; // A 股一路的发布 (行情日 / 盘口 / 订阅码)
+  Live live;                              // 当日三路摊平
   std::string lack;                      // 价格库用不了的原因 (以用处开头); 空 = 可用 / 未发布
   // A 股当日接在日脊之后 → 行情日, 否则 0 (个股 / 篮子 / 账户的整帧判据; 逐键见 of)
   base::Ymd today() const { return view && stock && view->joins(stock->prev) ? stock->date : 0; }

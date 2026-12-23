@@ -15,6 +15,7 @@
 #include "lib/factor/stat/Row.hpp"
 #include "lib/math/stat/Stat.hpp"
 #include "lib/rule/Geo.hpp"
+#include "lib/rule/Sec.hpp"
 
 #include <algorithm>
 #include <array>
@@ -64,7 +65,7 @@ inline std::string str(size_t n) { return std::to_string(n); }
 inline std::string gname(int k) { return "G" + std::to_string(k + 1); }
 
 // 参数 key 的日期 arg 在 dates (评估期交易日) 里的下标; 不在 = −1, 原因写进 err
-inline int day_index(const std::vector<base::Ymd> &dates, const char *key, const std::string &arg, std::string &err) {
+inline int day_index(std::span<const base::Ymd> dates, const char *key, const std::string &arg, std::string &err) {
   const size_t k = base::index(dates, base::parse_ymd(arg));
   if (k == dates.size()) {
     err = std::string(key) + ": " + arg + " 不是评估期 (" + base::dash(dates.front()) + " ~ " + base::dash(dates.back()) + ") 里的交易日";
@@ -195,14 +196,13 @@ inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpe
   const alpha::factors::FeatureTable &ft = *env.fsc.ft;
   std::string src = arg;
   out.arg = arg;
-  const auto it = env.cands.find(arg);
-  out.cand = it != env.cands.end();
+  out.cand = env.cand.has_value();
   if (out.cand) {
-    if (!it->second.error.empty()) {
-      err = "factor: " + it->second.error, out.why = it->second.error;
+    if (!env.cand->error.empty()) {
+      err = "factor: " + env.cand->error, out.why = env.cand->error;
       return false;
     }
-    src = it->second.expr;
+    src = env.cand->expr;
   }
   std::string e0;
   if (!ft.parse_value(src, out.e, e0)) {
@@ -217,7 +217,7 @@ inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpe
       return false;
     }
   }
-  if (!ft.check_root(out.e, out.frame, e0) || !(e0 = env.opened.closed_err(ft, out.e)).empty()) {
+  if (!ft.check_root(out.e, out.frame, e0) || !(e0 = env.ctx->opened.closed_err(ft, out.e)).empty()) {
     err = std::string("factor: ") + (out.cand ? "" : "不是候选英文名, 按根式解析: ") + e0, out.why = e0;
     return false;
   }
@@ -239,17 +239,16 @@ struct FeatureSpec {
   int entry = -1; // 森林的纯表达式条目 (-1 = 解析失败没入森林)
 };
 
-inline bool resolve_features(const std::vector<std::string> &xs, const ViewEnv &env, std::vector<FeatureSpec> &out) {
+inline std::vector<FeatureSpec> resolve_features(const std::vector<std::string> &xs, const ViewEnv &env) {
   const alpha::factors::FeatureTable &ft = *env.fsc.ft;
-  bool any = false;
+  std::vector<FeatureSpec> out;
+  out.reserve(xs.size());
   for (const std::string &x : xs) {
-    FeatureSpec f{.raw = x};
+    FeatureSpec &f = out.emplace_back(FeatureSpec{.raw = x});
     if (ft.parse_value(x, f.e, f.err))
-      f.err = f.e.neg ? "前导 - (整体取反) 只用于因子, 表达式按原值看" : env.opened.closed_err(ft, f.e);
-    any |= f.err.empty();
-    out.push_back(std::move(f));
+      f.err = f.e.neg ? "前导 - (整体取反) 只用于因子, 表达式按原值看" : env.ctx->opened.closed_err(ft, f.e);
   }
-  return any;
+  return out;
 }
 
 inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string &code, uint32_t &asset_id, std::string &err) {

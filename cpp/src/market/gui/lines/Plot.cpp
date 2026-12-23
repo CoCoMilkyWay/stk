@@ -243,7 +243,7 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
     th.end = {x1, s.size() ? s.y(s.size() - 1) : quote::kNaN};
     std::vector<double> x, y; // 抽稀点
     std::vector<size_t> src;
-    if (pf.ck && ref.is(quote::kForeign) && s.size() > 0) { // 灰段取原始根 (不抽稀), 彩段取抽稀点
+    if (pf.ck && !ref.a_clock() && s.size() > 0) { // 灰段取原始根 (不抽稀), 彩段取抽稀点
       quote::Line24 r = quote::raw24(*pf.ck, pf.f.of(ref), pf.ck->wall(s.x(0)), quote::kNaN, pf.until);
       for (double &v : r.y)
         v /= s.base;

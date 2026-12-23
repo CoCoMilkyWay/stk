@@ -239,10 +239,10 @@ void scope_row(state::SharedData &data, agent::Scope &o, features::gui::PoolMark
   ImGui::SameLine();
   ImGui::TextDisabled("bar +");
   ImGui::SameLine();
-  ImGui::BeginDisabled(c && !c->has_lob);
+  ImGui::BeginDisabled(c && !c->opened.has_lob);
   ImGui::Checkbox("lob##src", &o.lob);
   ImGui::EndDisabled();
-  tip(c && !c->has_lob ? "本层无 lob 叶, 或 lob 特征库未建" : "开放 lob (逐笔与盘口) 叶; bar (价量与基本面) 恒开放");
+  tip(c && !c->opened.has_lob ? "本层无 lob 叶, 或 lob 特征库未建" : "开放 lob (逐笔与盘口) 叶; bar (价量与基本面) 恒开放");
   gap();
   ImGui::TextUnformatted("评估期 近");
   ImGui::SameLine();

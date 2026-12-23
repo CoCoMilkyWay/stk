@@ -33,6 +33,11 @@ void from_json(const json &j, Act &a) {
   }
   j.at("ok").get_to(o.ok), j.at("title").get_to(o.title), j.at("fx").get_to(o.fx);
   j.at("out").get_to(o.text), j.at("fold").get_to(o.fold);
+  if (const auto it = j.find("res"); it != j.end()) {
+    const RestoreFn load = restore_tool(a.call.tool);
+    disk::need(load != nullptr, "存档: 工具不存结果却存了");
+    o.res = load(a.call, *it);
+  }
 }
 
 void to_json(json &j, const Step &sp) {
@@ -61,13 +66,18 @@ Tally tally_of(Steps ss, double now) {
     if (!sp.act || !sp.act->span.began())
       continue;
     const Act &a = *sp.act;
+    const Effect &fx = a.out.fx;
     ++t.calls[a.call.tool], t.act_s += a.span.len(now);
+    if (!fx.staged.empty())
+      t.staged_files.insert(fx.staged);
     if (!a.span.ended())
       continue;
     t.fails[a.call.tool] += !a.out.ok;
-    if (a.out.fx.verdict)
-      ++t.verdicts[*a.out.fx.verdict];
-    t.submitted += !a.out.fx.submitted.empty(), t.adopted += a.out.fx.adopted;
+    if (fx.verdict)
+      ++t.verdicts[*fx.verdict];
+    t.submitted += !fx.submitted.empty();
+    if (fx.adopted)
+      ++t.adopted, t.adopted_names.insert(fx.submitted);
   }
   return t;
 }
@@ -92,33 +102,13 @@ bool finished(Steps ss) {
 
 namespace {
 
-// 开拍了的调用的账本作用里取一项 (非空的; 作用开拍即有, 在跑的也算)
-template <class F>
-std::set<std::string> effects(Steps ss, F &&f) {
-  std::set<std::string> out;
-  for (const Step &sp : ss)
-    if (const std::optional<Act> &a = sp.act; a && a->span.began())
-      if (const std::string &x = f(a->out.fx); !x.empty())
-        out.insert(x);
-  return out;
-}
-
-} // namespace
-
-std::set<std::string> adopted_of(Steps ss) {
-  static const std::string kNone;
-  return effects(ss, [](const Effect &e) -> const std::string & { return e.adopted ? e.submitted : kNone; });
-}
-std::set<std::string> staged_of(Steps ss) {
-  return effects(ss, [](const Effect &e) -> const std::string & { return e.staged; });
-}
-
-namespace {
-
 void clip(std::string &s) {
-  const size_t n = base::str::chars(s), cut = base::str::fwd(s, 0, static_cast<size_t>(kOutChars));
+  if (s.size() <= kOutChars)
+    return;
+  const size_t cut = base::str::fwd(s, 0, kOutChars);
   if (cut == s.size())
     return;
+  const size_t n = kOutChars + base::str::chars(std::string_view(s).substr(cut));
   s.resize(cut);
   s += "\n…(截断: 共 " + std::to_string(n) + " 字, 只给前 " + std::to_string(kOutChars) + " 字; 缩小范围或分几次看)\n";
 }
@@ -220,8 +210,12 @@ bool Rig::open_act(Seat &s) {
     a.out.res->redo();
     a.out.fx = a.out.res->fx;
   }
-  if (p.task)
-    lab.send({.batch = m.batch(), .env = m.scope() ? desk.env() : nullptr, .task = std::move(p.task)});
+  if (p.task) {
+    LabReq req{.batch = m.batch(), .task = std::move(p.task)};
+    if (m.scope())
+      req.env = desk.env(a.call.args.contains("factor") ? std::string_view(a.call.str("factor")) : std::string_view{}, m.batch() && s.gpu);
+    lab.send(std::move(req));
+  }
   return false;
 }
 
@@ -277,16 +271,6 @@ void Rig::abort_act() {
   seal(a, now());
   assert(!a.out.ok && "作废后记没做成");
   flush();
-}
-
-void load_results(const json &saved, std::vector<Step> &timeline) {
-  disk::need(saved.size() == timeline.size(), "存档: 时间线步数不符");
-  for (size_t i = 0; i < timeline.size(); ++i)
-    if (std::optional<Act> &a = timeline[i].act; a && saved[i].at("act").contains("res")) {
-      const RestoreFn fn = restore_tool(a->call.tool);
-      disk::need(fn != nullptr, "存档: 工具不存结果却存了");
-      a->out.res = fn(a->call, saved[i].at("act").at("res"));
-    }
 }
 
 void Rig::restore(Seat &s) {

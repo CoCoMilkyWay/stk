@@ -204,9 +204,10 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
     return fail("time: " + w + " 有 " + std::to_string((n_secs + 59) / 60) + " 分钟交易时间, 至多 " + std::to_string(kBookMins) + " 分钟; 收窄窗口", "窗口超过 " + std::to_string(kBookMins) + " 分钟");
   const int at_clock = to - 1;
 
-  assert(env.orders && "逐笔帧目录未扫描");
-  const size_t didx = env.orders->day_idx(date);
-  const std::vector<base::Ymd> &ds = env.orders->days;
+  assert(env.ctx->orders && "逐笔帧目录未扫描");
+  const auto &orders = *env.ctx->orders;
+  const size_t didx = orders.day_idx(date);
+  const std::vector<base::Ymd> &ds = orders.days;
   if (didx == ds.size()) {
     const size_t k = base::lower(ds, date);
     static constexpr const char *kWeekend[] = {"周六", "周日"};
@@ -216,7 +217,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
     return fail("date: " + base::dash(date) + (wd >= 5 ? " 不是交易日 (" + std::string(kWeekend[wd - 5]) + ")" : std::string(" 没有逐笔数据")) + " (" + span + "); 前后最近有逐笔的日子 " + near,
                 base::dash(date) + " 没有逐笔数据");
   }
-  const data::orders::FrameRef &ref = env.orders->at(didx, asset_id);
+  const data::orders::FrameRef &ref = orders.at(didx, asset_id);
   data::orders::FrameView view;
   if (!ref.empty()) {
     data::orders::DayReader rd(date);
@@ -378,7 +379,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
       break;
     }
   };
-  if (!R.replay(view, asset_id, env.exchs[asset_id], upto, took))
+  if (!R.replay(view, asset_id, rule::exch_of(code), upto, took))
     return {};
   std::stable_sort(events.begin(), events.end(), [](const BookEvent &a, const BookEvent &b) { return std::pair(a.clock, a.cs) < std::pair(b.clock, b.cs); });
 

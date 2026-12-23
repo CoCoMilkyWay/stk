@@ -60,7 +60,7 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, const kit::SheetSo
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
 void sync_view(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const app::MarketHub &mk, const std::vector<base::Ymd> &days) {
   const Frame &q = mk.now();
-  const AssetQuoteKey qk{q.view ? q.view->tape[kStock] : nullptr, q.view ? q.view->tails[kStock] : nullptr, q.stock ? q.stock->stocks : nullptr};
+  const AssetQuoteKey qk{q.view ? q.view->tape[kStock] : nullptr, q.view ? q.view->tails[kStock] : nullptr, q.live.days[kStock]};
   const auto some = [&](AssetCells &o) {
     for (size_t i = 0; i < o.ids.size(); ++i) {
       if (qk.same(ui.cells.part, static_cast<uint32_t>(o.ids[i])))

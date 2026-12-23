@@ -82,7 +82,8 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
 }
 
 // 与 Factors 页的一个文件作业同一份 (run_jobs): Search 本层全部档落盘 → 有权重即 Run (顺带会话档的逐日序列) 落盘; 结局按会话的一档读
-Commit run_eval(const alpha::factors::FactorScope &fsc, const std::string &file, Bay &bay) {
+Commit run_eval(const std::string &file, Bay &bay) {
+  const auto &fsc = bay.env.fsc;
   const rule::HoldId hold = bay.env.ctx->hold;
   alpha::factors::Factor f = alpha::factors::load_factor(fsc.dir, file, *fsc.ft);
   assert(f.searchable() && "候选已过 stage 查验");
@@ -164,7 +165,7 @@ Page TrialRes::page() const {
   const std::string d0 = r.daily && !r.daily->dates.empty() ? base::dash(r.daily->dates.front()) : "", d1 = r.daily && !r.daily->dates.empty() ? base::dash(r.daily->dates.back()) : "";
   p.tensor("评估张量", {{"日", static_cast<double>(nd), (d0.empty() ? std::string() : d0 + " ~ " + d1 + "; ") + "评估期全段"},
                         {"行", static_cast<double>(cx.seg), rows_of(cx.level, cx.seg, cx.open) + "; 持有期 " + hold_where(cx.hold, cx.seg)},
-                        {"只", static_cast<double>(cx.codes.size()), "进过池的资产; 每行在池 ≈ " + base::thou(w->inpool)}});
+                        {"只", static_cast<double>(cx.assets.size()), "进过池的资产; 每行在池 ≈ " + base::thou(w->inpool)}});
   p.h3("表达式").bullets({"因子 `" + st.cand.name + "` → `" + w->expr + "` (最佳权重" + (fx::negated(w->expr) ? "; 已整体取反: 根的输入越低越做多, 以下各数都按此方向" : "; 按模板原样排序") + ")",
                           "思路: " + st.cand.note});
   // 判优: 最佳 vs 全部参数点平均
@@ -285,14 +286,6 @@ bool TrialRes::abort() {
 
 json TrialRes::save() const { return {{"cand", st.cand}, {"file", st.file}, {"error", st.res.error}}; }
 
-namespace {
-std::shared_ptr<TrialRes> fresh(Seat &s) {
-  auto k = std::make_shared<TrialRes>();
-  k->ctx = s.desk.ctx(), k->gate = s.gate;
-  return k;
-}
-} // namespace
-
 ResPtr TrialRes::load(const Call &, const json &j) {
   auto k = std::make_shared<TrialRes>();
   j.at("cand").get_to(k->st.cand);
@@ -312,11 +305,12 @@ void TrialRes::bind(Seat &s) {
 }
 
 Prep run_eval_factor(const Call &c, Seat &s) {
-  auto r = fresh(s);
+  auto r = std::make_shared<TrialRes>();
+  r->ctx = s.desk.ctx(), r->gate = s.gate;
   r->st = s.desk.stage({c.str("name"), c.str("name_cn"), c.str("expr"), c.str("note")});
   if (!r->st.ok())
     return {std::move(r), {}};
-  LabTask task = [fsc = s.desk.factor_scope(s.gpu), file = r->st.file](Bay &bay) { return run_eval(fsc, file, bay); };
+  LabTask task = [file = r->st.file](Bay &bay) { return run_eval(file, bay); };
   return {std::move(r), std::move(task)};
 }
 

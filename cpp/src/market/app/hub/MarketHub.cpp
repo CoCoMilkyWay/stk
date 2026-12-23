@@ -47,11 +47,11 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   std::ranges::sort(ws, {}, [](const quote::Want &w) { return std::tuple(w.ref.kind, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &quote::Want::ref).begin(), ws.end());
   f.stock = stock_->latest();
-  f.foreign = foreign_->latest();
+  const std::shared_ptr<const quote::ForeignLive> fx = foreign_->latest();
   want_.mark = mark;
   want_.live = f.route[quote::kRouteStock].date;
   want_.in.account = account_->in(data);
-  want_.in.foreign.raw = f.foreign->raw;
+  want_.in.foreign.raw = fx->raw;
   if (const quote::Wall w = quote::wall_now(); w != minute_) {
     minute_ = w;
     want_.in.foreign.done = quote::foreign_done(w);
@@ -64,7 +64,9 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   const std::shared_ptr<const quote::PriceView> v = base::latest(*price_);
   f.view = v && v->lack.empty() ? v : nullptr;
   f.lack = v ? v->lack : std::string{};
-  f.account = account_->today(want_.in.account, f.view.get(), f.stock.get());
+  const quote::AccountLive ac = account_->today(want_.in.account, f.view.get(), f.stock.get());
+  const quote::StockLive *sl = f.stock.get();
+  f.live = {{sl ? sl->days[quote::kStock] : nullptr, sl ? sl->days[quote::kBasket] : nullptr, ac.days, fx->days}, ac.view, ac.net, fx->raw};
 }
 
 bool MarketHub::want(quote::Ref r, bool minute) {

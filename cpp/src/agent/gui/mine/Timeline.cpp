@@ -192,7 +192,7 @@ std::string took(const agent::Act &a, double t) {
 
 // 第 i 步的工具调用: 结论 = 结果的一行 (回测接结局色, 入库另标); 在问的 ask_human 展开即答题. 返回 = 按了交答案
 bool call_entry(TaskAgentState &s, app::Mine &m, const Frame &fr, size_t i) {
-  const Names &adopted = fr.adopted;
+  const Names &adopted = fr.all.adopted_names;
   agent::Act &a = *m.timeline[i].act;
   const double t = m.now();
   const bool last = i + 1 == m.timeline.size(), edit = last && m.phase() == Phase::Choose;
@@ -309,7 +309,7 @@ void memo_entry(TaskAgentState &s, const app::Mine &m, const Cols &c, size_t i) 
 constexpr size_t kSummaryRows = 5;
 void summary_block(const app::Mine &m, const Frame &fr) {
   const agent::Tally &c = fr.all;
-  const Names &in = fr.adopted;
+  const Names &in = c.adopted_names;
   std::vector<const agent::Result *> hits;
   for (const agent::Step &sp : m.timeline)
     if (const agent::TrialRes *k = sp.act ? as<agent::Tool::EvalFactor>(*sp.act) : nullptr; k && k->st.res.verdict == agent::Verdict::Weights)

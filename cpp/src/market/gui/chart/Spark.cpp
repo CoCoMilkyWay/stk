@@ -7,7 +7,6 @@
 #include "implot.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -17,69 +16,57 @@ namespace market::gui {
 using namespace detail;
 
 void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
-  c.mk = &mk;
-  const Clock24 *ck = ax.wall() ? c.clock.of(ax.days, ax.fold()) : nullptr;
-  c.update(ax, [&](SparkData &d) {
-    d = {};
-    if (ax.days.empty())
-      return;
-    const auto at = [&](double x) { return ck ? ck->disp(ck->wall(x)) : x; }; // A 股钟 → 走势格横轴 (墙钟 = 显示轴: 各 24h 天等宽, 同叠加图)
-    d.x0 = at(day_edge(0)), d.x1 = at(day_edge(ax.days.size()));
-    for (size_t k = 1; k < ax.days.size(); ++k)
-      d.seps.push_back(at(day_edge(k)));
-  });
-  if (const PriceView *v = mk.now().view.get(); v && !(c.val.stamp == v->stamp))
-    c.val.stamp = v->stamp, c.val.rows.clear();
-  std::erase_if(c.val.rows, [](const auto &x) { return !x.second.visible; });
-  for (auto &[ref, row] : c.val.rows)
-    row.visible = false;
+  c.ready = mk.now().view != nullptr;
+  if (!c.begin(ax))
+    return;
+  c.x0 = c.x1 = 0, c.seps.clear();
+  if (ax.days.empty())
+    return;
+  const Clock24 *ck = c.ck();
+  const auto at = [&](double x) { return ck ? ck->disp(ck->wall(x)) : x; }; // A 股钟 → 走势格横轴 (墙钟 = 显示轴: 各 24h 天等宽, 同叠加图)
+  c.x0 = at(day_edge(0)), c.x1 = at(day_edge(ax.days.size()));
+  for (size_t k = 1; k < ax.days.size(); ++k)
+    c.seps.push_back(at(day_edge(k)));
 }
 
 namespace {
 
-// 行的线 (src = 该行本帧的源): 源换了 / 未算 → 算; 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
+// 行的线 (src = 该行本帧的源): 键变 → 算; 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
 const Spark &spark_of(SparkCol &c, const Source &src) {
   static const Spark kNone{};
-  assert(c.mk && "spark_begin 未调");
-  if (!c.mk->now().view || !src.ref.ok() || c.key.days.empty())
+  if (!c.ready || !src.ref.ok() || c.key.days.empty())
     return kNone;
   const Clock24 *ck = c.ck();
-  Spark &s = c.val.rows[src.ref];
-  s.visible = true;
-  if (s.src == src)
-    return s;
-  s = {.src = src, .visible = true};
-  Overlay l;
-  if (!overlay_path({c.key, false}, {.ref = src.ref}, s.src, ck, l))
-    return s;
-  s.y = std::move(l.y);
-  s.x = std::move(l.x);
-  if (ck) {
-    s.t.reserve(s.x.size());
-    for (double &x : s.x) {
-      const double t = ck->wall(x);
-      s.t.push_back(t);
-      x = ck->disp(t);
+  return c.row(src.ref, {src, c.minute}, [&](Spark &s) {
+    s = {};
+    Overlay l;
+    if (!overlay_path({c.key, false}, {.ref = src.ref}, src, ck, l))
+      return;
+    s.y = std::move(l.y);
+    s.x = std::move(l.x);
+    if (ck) {
+      s.t.reserve(s.x.size());
+      for (double &x : s.x) {
+        const double t = ck->wall(x);
+        s.t.push_back(t);
+        x = ck->disp(t);
+      }
     }
-  }
-  s.gray = std::move(l.gray);
-  s.open = std::move(l.open);
-  s.bins.build(s.x, s.y, s.gray, c.val.x0, c.val.x1, kSparkCellW);
-  return s;
+    s.gray = std::move(l.gray);
+    s.open = std::move(l.open);
+    s.bins.build(s.x, s.y, s.gray, c.x0, c.x1, kSparkCellW);
+  });
 }
 
 } // namespace
 
 double spark_last(SparkCol &c, const Source &src, SparkLast &last) {
-  last.update(c.gen, [&](double &v) {
-    v = c.mk->now().view && src.ref.ok() && !c.key.days.empty() ? overlay_last(c.key, src, c.ck()) : kNaN;
-  });
+  last.update(c.gen, [&](double &v) { v = c.ready && src.ref.ok() && !c.key.days.empty() ? overlay_last(c.key, src, c.ck()) : kNaN; });
   return last.val;
 }
 
 void spark_draw(SparkCol &c, const Source &src) {
   const Spark &s = spark_of(c, src);
-  const SparkData &d = c.val;
   const Clock24 *ck = c.ck();
   const OverlayAxis &ax = c.key;
   const std::vector<base::Ymd> &days = ax.days;
@@ -88,7 +75,7 @@ void spark_draw(SparkCol &c, const Source &src) {
     ImGui::Dummy(size);
     return;
   }
-  const int i = kit::sparkzero(s.x, s.y, d.x0, d.x1, d.seps, size, s.bins, s.open);
+  const int i = kit::sparkzero(s.x, s.y, c.x0, c.x1, c.seps, size, s.bins, s.open);
   if (i < 0)
     return;
   // 悬停 (同 Alpha 因子表的迷你图): 提示里放大画整条线 (日界 / 0 轴 / 未开市段灰 / 光标所在点), 标题 = 该点的时刻 + 读数 (同叠加图口径)
@@ -101,8 +88,8 @@ void spark_draw(SparkCol &c, const Source &src) {
   ImGui::TextColored(kit::tint(s.y[j], 0), "%+.2f%s", s.y[j], unit);
   std::vector<double> tx; // 横轴刻度 = 各日起点 (首日 = 域首, 其后 = 日界), 标日轴上该日
   std::vector<std::string> ts;
-  tx.push_back(d.x0);
-  tx.insert(tx.end(), d.seps.begin(), d.seps.end());
+  tx.push_back(c.x0);
+  tx.insert(tx.end(), c.seps.begin(), c.seps.end());
   for (size_t k = 0; k < tx.size() && k < days.size(); ++k)
     ts.push_back(md(days[k]));
   tx.resize(ts.size());
@@ -111,12 +98,12 @@ void spark_draw(SparkCol &c, const Source &src) {
     tp.push_back(t.c_str());
   if (ImPlot::BeginPlot("##spark_tip", kit::spark_tip_size(), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus | ImPlotFlags_NoInputs)) {
     ImPlot::SetupAxes(nullptr, nullptr, 0, ImPlotAxisFlags_AutoFit);
-    ImPlot::SetupAxisLimits(ImAxis_X1, d.x0, d.x1, ImPlotCond_Always);
+    ImPlot::SetupAxisLimits(ImAxis_X1, c.x0, c.x1, ImPlotCond_Always);
     ImPlot::SetupAxisTicks(ImAxis_X1, tx.data(), static_cast<int>(tx.size()), tp.data());
     ImPlot::SetupAxisFormat(ImAxis_Y1, std::string("%.2f").append(unit[0] == '%' ? "%%" : unit).c_str());
-    if (!d.seps.empty()) {
+    if (!c.seps.empty()) {
       ImPlot::SetNextLineStyle(kRule, 1.f);
-      ImPlot::PlotInfLines("##sep", d.seps.data(), static_cast<int>(d.seps.size()));
+      ImPlot::PlotInfLines("##sep", c.seps.data(), static_cast<int>(c.seps.size()));
     }
     const double zero = 0;
     ImPlot::SetNextLineStyle(kRule, 1.f);

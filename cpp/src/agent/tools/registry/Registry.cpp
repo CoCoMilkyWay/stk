@@ -17,26 +17,17 @@ namespace {
 
 using OpenFn = Prep (*)(const Call &, Seat &);
 
-// Sync / Human: 当场交出 (Human 交的是问卷)
-template <SyncSig *F>
-Prep now(const Call &c, Seat &s) {
-  return {F(c, s), {}};
-}
-
-// Pure: 备料 = 带上调用, 收尾 = 交出算好的结果
-template <PureSig *F>
-Prep pure(const Call &c, Seat &) {
-  return {nullptr, [c](Bay &bay) -> Commit { return [r = F(c, bay)](ResPtr, Desk &) { return r; }; }};
-}
-
+// 三种实现签名, 一种开拍。Human 与 Sync 只差何时封存。
 template <Form K, auto F>
-constexpr OpenFn open_of() {
-  if constexpr (K == Form::Pure)
-    return &pure<F>;
-  else if constexpr (K == Form::Lab)
-    return F;
+Prep open(const Call &c, Seat &s) {
+  if constexpr (K == Form::Lab)
+    return F(c, s);
+  else if constexpr (K == Form::Pure)
+    return {.task = [c](Bay &bay) -> Commit {
+      return [r = F(c, bay)](ResPtr, Desk &) mutable { return std::move(r); };
+    }};
   else
-    return &now<F>;
+    return {F(c, s), {}};
 }
 
 template <class R>
@@ -52,7 +43,7 @@ struct Spec {
   RestoreFn restore;
 };
 
-#define AGENT_TOOL_SPEC(T, id, cn, F, B, Fn, A) Spec{open_of<Form::F, &Fn>(), restore_of<ResOf<Tool::T>>()},
+#define AGENT_TOOL_SPEC(T, id, cn, F, B, Fn, A, R) Spec{&open<Form::F, &Fn>, restore_of<R>()},
 constexpr Per<Tool, Spec> kSpecs{{{AGENT_TOOLS(AGENT_TOOL_SPEC)}}};
 #undef AGENT_TOOL_SPEC
 

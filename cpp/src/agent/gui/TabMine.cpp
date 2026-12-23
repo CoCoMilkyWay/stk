@@ -32,7 +32,7 @@ void render_tab_mine(state::SharedData &data, TaskAgentState &s) {
   follow(s);
   m.chat.live(s.chat_live);
   m.lab.live(s.lab_live);
-  const Frame fr{.all = m.tally(), .adopted = adopted_of(m.timeline), .staged = staged_of(m.timeline), .flow = flow_of(s, m), .cols = cols_of()};
+  const Frame fr{.all = m.tally(), .flow = flow_of(s, m), .cols = cols_of()};
   now_row(s, m, fr.flow, fr.all);
   ImGui::Separator();
   const Phase ph = m.phase();

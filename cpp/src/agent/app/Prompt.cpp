@@ -191,47 +191,53 @@ std::string next_step(const Act &a, bool test, const std::string &left) {
 
 // 读数规则块去重 (rig/Page.hpp 文件头): 规则块 = "- 口径" / "- 读法" 一行 + 其下缩进更深的各行; 与 seen 里逐字相同的只写 "- 口径: 同 [#N]",
 // 头一回出现的记成本条 (step = 本条交回的调用编号). 只在原样留着的消息上依次走: 首次出现的那条折叠了, 首次随之后移 (前缀只在折叠点跳时变)
-std::string squeeze(std::string_view msg, int step, std::map<std::string, int, std::less<>> &seen) {
+using Rules = std::map<std::string, int, std::less<>>;
+
+std::string squeeze(std::string msg, int step, Rules &seen) {
+  static const std::string how = std::string("- ") + kHow, read = std::string("- ") + kRead;
+  if (!msg.contains(how) && !msg.contains(read))
+    return msg;
   const std::vector<std::string_view> ls = base::str::lines(msg);
   const auto indent = [](std::string_view l) { return l.find_first_not_of(' '); };
-  const std::string how = std::string("- ") + kHow, read = std::string("- ") + kRead;
-  std::vector<std::string> out;
+  std::string out;
+  size_t pos = 0;
   for (size_t i = 0; i < ls.size();) {
-    const size_t d = indent(ls[i]);
-    const bool rule = d != std::string_view::npos && (ls[i].substr(d) == how || ls[i].substr(d) == read);
-    size_t j = i + 1;
-    while (rule && j < ls.size() && indent(ls[j]) != std::string_view::npos && indent(ls[j]) > d)
-      ++j;
-    std::string block = std::string(ls[i]);
-    for (size_t k = i + 1; k < j; ++k)
-      block += "\n" + std::string(ls[k]);
-    if (const auto it = seen.find(block); rule && it != seen.end())
-      out.push_back(std::string(ls[i]) + ": 同 [" + step_tag(it->second) + "]");
-    else {
-      if (rule)
-        seen.emplace(block, step);
-      out.push_back(std::move(block));
+    const std::string_view head = ls[i++];
+    const size_t d = indent(head);
+    if (d == std::string_view::npos || (head.substr(d) != how && head.substr(d) != read))
+      continue;
+    while (i < ls.size() && indent(ls[i]) != std::string_view::npos && indent(ls[i]) > d)
+      ++i;
+    const std::string_view block(head.data(), ls[i - 1].data() + ls[i - 1].size());
+    if (const auto it = seen.find(block); it != seen.end()) {
+      const size_t start = static_cast<size_t>(head.data() - msg.data());
+      out.append(msg, pos, start + head.size() - pos);
+      out += ": 同 [" + step_tag(it->second) + "]";
+      pos = start + block.size();
+    } else {
+      seen.emplace(block, step);
     }
-    i = j;
   }
-  return base::str::join(out, "\n");
+  if (!pos)
+    return msg;
+  out.append(msg, pos);
+  return out;
 }
 
 // 第 2..fold 条消息 (下标 [1, fold)) 折成结论, 0 = 不折; 原样留着的 = 第 fold 条起的消息与回复 (首条恒原样, 不计; 字数按规则块去重后的算);
 // fold 取 kFoldSteps 的倍数里使之不超 kCtxChars 的最小者, 末条恒原样
 size_t fold_of(Steps ss) {
   const size_t n = ss.size();
-  const auto tail = [&](size_t from) {
-    std::map<std::string, int, std::less<>> seen;
-    size_t s = 0;
-    for (size_t i = from; i < n; ++i)
-      s += base::str::chars(squeeze(text_of(ss[i]), static_cast<int>(i), seen)) + base::str::chars(ss[i].reply.text);
-    return s;
-  };
-  constexpr size_t kJump = kFoldSteps;
   size_t fold = 0;
-  while (fold + kJump <= n - 1 && tail(std::max<size_t>(fold, 1)) > static_cast<size_t>(kCtxChars))
-    fold += kJump;
+  while (fold + kFoldSteps < n) {
+    Rules seen;
+    size_t chars = 0;
+    for (size_t i = std::max<size_t>(fold, 1); i < n && chars <= kCtxChars; ++i)
+      chars += base::str::chars(squeeze(text_of(ss[i]), static_cast<int>(i), seen)) + base::str::chars(ss[i].reply.text);
+    if (chars <= kCtxChars)
+      break;
+    fold += kFoldSteps;
+  }
   return fold;
 }
 
@@ -336,13 +342,20 @@ std::string memo_text(const std::string &memo) {
 
 std::string text_of(const Step &sp) { return sp.memo.empty() ? sp.user : sp.user + memo_text(sp.memo); }
 
-llm::Turns turns_of(Steps ss) {
+llm::Turns turns_of(Steps ss, bool last_only) {
   assert(!ss.empty());
   const size_t fold = fold_of(ss);
   llm::Turns t;
-  std::map<std::string, int, std::less<>> seen; // 读数规则块 → 首次交回它的调用编号
+  t.reserve(last_only ? 1 : ss.size() * 2 - 1);
+  Rules seen;
   for (size_t i = 0; i < ss.size(); ++i) {
-    t.push_back({true, i > 0 && i < fold ? folded(ss, i) : squeeze(text_of(ss[i]), static_cast<int>(i), seen)});
+    const bool compact = i > 0 && i < fold;
+    if (last_only && i + 1 < ss.size()) {
+      if (!compact)
+        squeeze(text_of(ss[i]), static_cast<int>(i), seen);
+      continue;
+    }
+    t.push_back({true, compact ? folded(ss, i) : squeeze(text_of(ss[i]), static_cast<int>(i), seen)});
     if (i + 1 == ss.size())
       break;
     assert(ss[i].span.ended() && (ss[i].act || !ss[i].error.empty()) && "此前各步都收成了回复");

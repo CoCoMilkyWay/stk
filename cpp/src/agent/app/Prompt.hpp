@@ -66,6 +66,6 @@ std::string res_msg(const Act &a, int step, bool test, const std::string &left);
 std::string retry_msg(const std::string &err, int step); // 上一条回复不合协议的重交要求 (err 一行一处; step = 它占的调用编号)
 std::string memo_text(const std::string &memo);
 std::string text_of(const Step &sp);
-llm::Turns turns_of(Steps ss); // 完整对话 (内置无状态后端每步用; 有状态的大脑只在新开一段对话时用, 其后只收本条)
+llm::Turns turns_of(Steps ss, bool last_only = false); // 完整对话或仅末条, 折叠点与规则引用一致
 
 } // namespace agent::app

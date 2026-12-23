@@ -2,7 +2,7 @@
 //   agent 会话层与界面只认这里与 Result.hpp 的值类型, 不碰 Factor / EvalStat / SearchTrace / LimitOrderBook
 //   Context   绑上即定的作用域上下文 (不可变, 共享: 观察口径 ViewEnv 与调参结果直接持着它)
 //   候选      已试候选 results (本作用域候选目录) ⇄ 正式库 library (本作用域正式因子目录); 四拍 stage → absorb → adopt / discard
-//   env       观察口径快照 (共享不可变 ViewEnv, 作用域 / 候选变了才重建; 随 LabReq 跨线程零拷贝, 见 Lab.hpp)
+//   env       一次请求的观察口径: 共享 Context, 只摘本次点名的候选
 //   删文件 discard 须在 Lab 闲着时 (见 Rig::flush)
 #pragma once
 
@@ -19,8 +19,8 @@
 #include <utility>
 #include <vector>
 
-namespace alpha::factors {
-struct FactorScope;
+namespace data::orders {
+struct Catalog;
 }
 
 namespace agent {
@@ -29,9 +29,10 @@ struct Res;
 struct Bay;
 class Desk;
 
-// ---- 交右翼 Lab 的一件活 (Lab.hpp): 后台计算 (只读台面 Bay) → 交回 GUI 线程的收尾 ----
-using Commit = std::function<std::shared_ptr<Res>(std::shared_ptr<Res>, Desk &)>; // 备料的结果 → 收尾的结果 (可动候选台; 不属调用的活两头都空); 空 = 取消了
-using LabTask = std::function<Commit(Bay &)>;
+// ---- 交右翼 Lab 的一件活: GUI → 后台计算 → GUI 收尾, 两次移交都只消费一次 ----
+using ResPtr = std::shared_ptr<Res>;
+using Commit = std::move_only_function<ResPtr(ResPtr, Desk &)>; // 备料的结果 → 收尾的结果 (重算两头都空); 空 = 取消了
+using LabTask = std::move_only_function<Commit(Bay &)>;
 
 // ---- 特征叶与算子说明 ----
 struct Leaf {
@@ -57,7 +58,7 @@ struct Context {
   rule::Fee fee;       // 费率 (Config::fee; 成本按金额段的成文)
   rule::CostSpec cost; // 成本口径 (Config::cost: 金额段 + 冲击封顶)
   std::string srcs;
-  bool has_lob = false;
+  Opened opened;
   int years = kEvalYears;
   std::string window;
   int first = 0, last = 0;        // 评估期首末日 YYYYMMDD
@@ -66,8 +67,8 @@ struct Context {
   std::vector<Leaf> leaves, all_leaves;
   std::vector<Op> ops, all_ops;
   std::vector<int> days;          // 评估期交易日 YYYYMMDD
-  std::vector<std::string> codes; // 池轴上的代码
-  std::vector<uint8_t> traded;    // [days × codes] 当日有逐笔帧 (逐笔目录里没有的日子全记 0; 工作台随机输入的取材)
+  std::vector<uint32_t> assets;   // 池轴上的全局资产号
+  std::shared_ptr<const data::orders::Catalog> orders;
   std::string grid;               // 网格层在叶名里的层段 (档.<层>.列; 同上: 因子须含本层的叶)
 };
 
@@ -127,8 +128,7 @@ public:
   Adopted adopt(const std::string &name, const Gate &g, bool dry); // dry = 只查门槛不拷进正式库 (工作台; 自检会话恒不拷)
   void discard(const std::string &file);
 
-  std::shared_ptr<const ViewEnv> env();                     // 观察口径快照 (作用域 / 候选变了才重建)
-  alpha::factors::FactorScope factor_scope(bool gpu) const; // 本作用域的评估域 (eval_factor 备料)
+  ViewEnv env(std::string_view factor = {}, bool gpu = false) const;
 
 private:
   struct Impl;

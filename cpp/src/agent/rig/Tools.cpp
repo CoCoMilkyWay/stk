@@ -98,7 +98,7 @@ constexpr ArgDef kFinishArgs[] = {{"name", "英文名", Arg::Str, sv{""}, 0, 0, 
 
 constexpr ArgDefs kNoArgs{};
 
-#define AGENT_TOOL_ARGS(T, id, cn, F, B, Fn, A) ArgDefs(A),
+#define AGENT_TOOL_ARGS(T, id, cn, F, B, Fn, A, R) ArgDefs(A),
 constexpr ArgDefs kArgs[] = {AGENT_TOOLS(AGENT_TOOL_ARGS)};
 #undef AGENT_TOOL_ARGS
 
@@ -353,7 +353,7 @@ json seed_json(const ArgDef &a) {
   return json::array();
 }
 
-std::string Call::str(const char *k) const { return args.at(k).get<std::string>(); }
+const std::string &Call::str(const char *k) const { return args.at(k).get_ref<const std::string &>(); }
 int Call::num(const char *k) const { return args.at(k).get<int>(); }
 std::vector<std::string> Call::strs(const char *k) const { return args.at(k).get<std::vector<std::string>>(); }
 

@@ -115,10 +115,6 @@ bool Mine::load(const state::SharedData &data, const disk::Key &key) {
   if (!disk::load(disk::AgentChatSession, key, [&](const std::string &text) { // 读不回 → 整个会话目录已删
         a = json::parse(text).get<Archive>();
         a.timeline.get_to(tl);
-        for (size_t i = 0; i < tl.size(); ++i)
-          if (tl[i].act)
-            disk::need(a.timeline[i].at("act").is_object(), "存档: 调用步缺 act");
-        load_results(a.timeline, tl);
         disk::need(disk::exists(disk::AgentChatSystem, key), "存档: 缺 system.md");
         sys = disk::read(disk::AgentChatSystem, key);
         return !tl.empty(); // 开会话即发首条
@@ -198,18 +194,19 @@ std::string Mine::unqueue() {
 }
 
 void Mine::save() {
-  const Tally c = tally();
-  log.save(json(Archive{setup, leg, log.head(), now(), memo, reason, nullptr}),
+  const double elapsed = now();
+  Tally c = tally_of(timeline, elapsed);
+  log.save(json(Archive{setup, leg, log.head(), elapsed, memo, reason, nullptr}),
            Summary{.sc = setup.sc,
                    .test = setup.test,
                    .steps = sent(),
                    .cands = c.staged(),
                    .weights = c.n(Verdict::Weights),
-                   .adopted = adopted_of(timeline),
+                   .adopted = std::move(c.adopted_names),
                    .reason = reason,
                    .brain = brain(),
                    .remark = setup.remark,
-                   .elapsed = now()},
+                   .elapsed = elapsed},
            timeline);
 }
 
@@ -245,7 +242,7 @@ void Mine::unsend() {
   sp = Step{.user = std::move(sp.user), .memo = std::move(sp.memo), .marks = std::move(sp.marks)};
 }
 
-std::set<std::string> Mine::staged_from(int k) const { return staged_of(Steps(timeline).subspan(static_cast<size_t>(k) - 1)); }
+std::set<std::string> Mine::staged_from(int k) const { return tally_of(Steps(timeline).subspan(static_cast<size_t>(k) - 1), now()).staged_files; }
 
 void Mine::discard(int k) {
   for (const std::string &f : staged_from(k))
@@ -378,7 +375,7 @@ void Mine::send() {
   }
   sp.span.begin(now());
   const bool f = fresh();
-  mind([&](auto &b) { b.send({leg.llm, system, turns_of(timeline), f}); });
+  mind([&](auto &b) { b.send({leg.llm, system, turns_of(timeline, setup.remote && !f), f}); });
   save();
 }
 

@@ -162,7 +162,7 @@ FactorScan::FactorScan(const ViewEnv &e, const Eval &v, const FactorSpec &f, con
 
 StreamCfg FactorScan::cfg() {
   return {.factor = &factor,
-          .features = &s.features,
+          .features = s.features,
           .bars = kViewBars,
           .cells = true,
           .front = std::max({seg > 1 ? 7 : 22, (lag + seg - 1) / seg + 1, (hb.front() + seg - 1) / seg + 1}),
@@ -172,7 +172,7 @@ StreamCfg FactorScan::cfg() {
 
 void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
   s.chunk(cv, F);
-  const int T = cv.blk.s.T, A = cv.blk.s.A, n_stat = cv.t_hi - cv.t_lo, total_T = static_cast<int>(cv.dates.size()) * seg;
+  const int T = cv.blk.s.T, A = cv.blk.s.A, n_stat = cv.size(), total_T = cv.job.rows();
   const size_t M = names.size();
   for (int r = 0; r < n_stat; ++r) {
     const int u = cv.u0 + r;
@@ -206,7 +206,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
   const auto ret = [&](int a, int t1, int t0) { return cum[static_cast<size_t>(t1) * static_cast<size_t>(A) + static_cast<size_t>(a)] - cum[static_cast<size_t>(std::max(0, t0)) * static_cast<size_t>(A) + static_cast<size_t>(a)]; };
   const alpha::factors::LabelPlanes &lb = *cv.blk.y.labels[0];
   // 对照 (抽样行)
-  const int rstep = row_step(std::max(1, (cv.w_rows() - lag) / kExplainRows), seg);
+  const int rstep = row_step(std::max(1, (total_T - lag) / kExplainRows), seg);
   std::vector<Contrast> ta(static_cast<size_t>(F.S.ex.threads()), Contrast(M));
   F.S.ex.rows(n_stat, [&](int r0, int r1, int tid) {
     Contrast &q = ta[static_cast<size_t>(tid)];
@@ -234,7 +234,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
           continue;
         size_t col = 0;
         for (const size_t i : refs)
-          one[col++] = cv.feature_pl[i] && cv.feature_pl[i]->m[k] ? static_cast<double>(cv.feature_pl[i]->v[k]) : kNaN;
+          one[col++] = cv.value(i, k);
         for (const int rw : ret_lags)
           one[col++] = ret(a, t, t - rw);
         if (seg > 1) {
@@ -323,7 +323,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
     }
   }
   // 池内格的盘面标签 (抽样)
-  const size_t want_b = std::max<size_t>(1, kBase * static_cast<size_t>(n_stat) / static_cast<size_t>(cv.w_rows()));
+  const size_t want_b = std::max<size_t>(1, kBase * static_cast<size_t>(n_stat) / static_cast<size_t>(total_T));
   std::uniform_int_distribution<int> pick_r(0, n_stat - 1), pick_a(0, A - 1);
   for (size_t got = 0, tries = 0; got < want_b && nb < kBase && tries < want_b * 20; ++tries) {
     const int r = pick_r(rng), t = cv.t_lo + r, a = pick_a(rng);
@@ -385,7 +385,6 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
 }
 
 void FactorScan::settle() {
-  s.settle();
   const st::HoldStat &H = *ev.H;
   mono = H.mono, med = ev.H->roll.med, ric = H.ric.mean;
   ls = me.ls;

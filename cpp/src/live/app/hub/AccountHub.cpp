@@ -128,7 +128,7 @@ market::quote::AccountLive AccountHub::today(const market::quote::AccountIn &in,
   const market::quote::AccountView *x = held_.val.get();
   if (!(x && x->hold && sina && eq->nav > 0 && view->joins(sina->prev)))
     return {nullptr, held_.val};
-  day_.update({held_.gen, sina->stocks, sina->date, market::quote::sec_slot(sina->sec), in.fee}, [&](auto &d) {
+  day_.update({held_.gen, sina->days[market::quote::kStock], sina->date, market::quote::sec_slot(sina->sec), in.fee}, [&](auto &d) {
     d.view = held_.val;
     market::quote::account_today(d, *eq, se->daily.back().close, f.snap ? &f.snap->fills : nullptr, *sina, in.fee);
   });

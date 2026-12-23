@@ -18,16 +18,18 @@ using text::bp2;
 
 // 没成 = 坏因写进 why
 alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
-  const rule::Holds &hd = env.fsc.ft->y.holds;
-  const int hi = hd.at(env.ctx->hold);
+  const auto &scope = env.fsc;
+  const auto &ctx = *env.ctx;
+  const rule::Holds &hd = scope.ft->y.holds;
+  const int hi = hd.at(ctx.hold);
   if (hi < 0)
     return alpha::factors::Rc::Ok;
   alpha::factors::Roots roots;
   roots.add(factor.e, {factor.frame, fx::dir_of(factor.e), st::Ret::Excess});
-  alpha::factors::ForestPass<alpha::factors::RunProbes> fp(env.fsc, hd, std::move(roots));
+  alpha::factors::ForestPass<alpha::factors::RunProbes> fp(scope, hd, std::move(roots));
   const alpha::factors::RunProbes &q = fp.probes(0);
   alpha::factors::Job job;
-  alpha::factors::Rc rc = alpha::factors::open_job(F, env.fsc, fp.need(), job);
+  alpha::factors::Rc rc = alpha::factors::open_job(F, scope, fp.need(), job);
   if (rc == alpha::factors::Rc::Ok)
     rc = alpha::factors::run_job(F, job, fp, [&](const alpha::factors::Block &) {
       const auto &line = q.at<alpha::factors::IcPdfP>().line;
@@ -49,16 +51,16 @@ alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const F
   assert(hp.day[hi].size() == ev.dates.size());
   ev.ls.reserve(ev.dates.size());
   st::ls_days(hp.day[hi], hp.hd(hi), 1, [&](double x) { ev.ls.push_back(static_cast<float>(x)); });
-  const rule::Fee &fee = env.ctx->fee;
-  const rule::AmountId amount = env.ctx->cost.amount;
+  const rule::Fee &fee = ctx.fee;
+  const rule::AmountId amount = ctx.cost.amount;
   for (const alpha::factors::HoldEval &x : ev.est.by_hold) {
-    if (x.n < 3 && x.hold != env.ctx->hold)
+    if (x.n < 3 && x.hold != ctx.hold)
       continue;
     const int h = static_cast<int>(x.hold);
     Horizon &m = ev.hs[static_cast<size_t>(h)];
     m.ls = x.ls_pnl(amount, fee);
     const auto g = x.grid(amount, fee);
-    if (x.hold == env.ctx->hold)
+    if (x.hold == ctx.hold)
       ev.grid = g;
     if (x.n < 3)
       continue;
@@ -94,15 +96,14 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   if (!ev.H)
     return fail("factor: 本持有期 (" + hold_name(env.ctx->hold) + ") 没有统计", "本持有期没有统计");
   FactorScan sc(env, ev, factor, c.strs("exprs"), cut);
-  std::vector<base::Ymd> dates;
-  alpha::factors::Job job;
-  if (run_stream(env, F, sc.cfg(), dates, job, err, [&](const ChunkView &cv) { sc.chunk(cv, F); }) != alpha::factors::Rc::Ok)
-    return fail(err);
+  Stream stream(F, env, sc.cfg());
+  if (!stream.run([&](const ChunkView &cv) { sc.chunk(cv, F); }))
+    return fail(stream.err);
   sc.settle();
   auto res = std::make_shared<ViewRes>();
   ViewRes &R = *res;
   R.mode = Mode::ViewFactor;
-  tensor_part(R.pg, dates, job, sc.s, cut);
+  tensor_part(R.pg, stream, sc.s, cut);
   R.pg.h3("表达式")
       .bullets({factor_line(factor, "因子值越大 = 预期收益越高", false),
                 factor.frame == st::Frame::Ts ? "评估口径: 时序 (根 `TsRankRoll`, 按各资产在自身近 N 行里的分位分 20 组)"

@@ -127,7 +127,6 @@ struct Cols {
 // 一帧的会话折叠 (帧首折一次, 各处只读): 账本 / 入库的 / 本会话落的候选 + 在收那步的样子 + 标题列宽
 struct Frame {
   agent::Tally all;
-  Names adopted, staged;
   Flow flow;
   Cols cols;
 };

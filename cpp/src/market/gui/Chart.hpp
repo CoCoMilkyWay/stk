@@ -18,22 +18,25 @@
 //     K 线滚轮 = 只缩放 x, 右端恒锚在最新一根; 日内不滚. 现价线左标价 / 右标当日涨跌幅, 日内另有前收线 (左价 / 右 0%)
 //   版面恒定: 标题 / 注恒两行, 各轴刻度区按样板定宽 (右轴无基准也留, 额图也留右轴位 → 两图图区对齐; 标签写法都不超样板, 十字移动 / 随出随没不撑),
 //     图框只随窗口变; 刻度 / 标签 / 五档小一号字, 五档定宽 (样板一行), 图占其余; 换标的 = 新历史到齐才整体换上, 其间照画旧的
-// 图的根 / 叠加图的线按源缓存 (键 = 所读各源 (持着所读的存储) + 选中 / 日轴 / 口径, 变才重建; 本标的的源不动 = 别的标的跳动不重建;
-//   K 线视野的根另随视野 / 图宽), 每帧只画
+// 图的根 / 线一律按键缓存 (键 = 所读各源 (持着所读的存储) + 日轴 / 口径 / 墙钟分钟, 变才重建; 本标的的源不动 = 别的标的跳动不重建):
+//   个股图两张 StockSeries (K 线另随视野 / 图宽; 视野不含当日 = 当日跳动不重建) ⇄ 叠加图各条 / 走势列各行同一件 LineCol; 每帧只画
 // 三件 (个股图 / 叠加图 / 走势列) 的实现: chart/Stock.cpp / chart/Overlay.cpp / chart/Spark.cpp; 各图共用的画件见 chart/Draw.hpp (实现 chart/Draw.cpp), 内部件见 chart/Common.hpp
 #pragma once
 
-#include "lib/base/thread/Stage.hpp" // SparkCol
+#include "lib/base/thread/Stage.hpp" // LineCol
 #include "lib/kit/chart/DayAxis.hpp" // XView
 #include "lib/kit/chart/Sparkline.hpp"
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/Notice.hpp"
 #include "market/gui/chart/Draw.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace data::asset {
@@ -123,6 +126,42 @@ struct OverlayAxis {
   const char *suffix() const { return kind == kOverlayFlow && unit == 1 ? "亿" : "%"; } // y 单位
   bool operator==(const OverlayAxis &) const = default;
 };
+// 叠加图 / 走势列的一列 (两者同一件): 口径 (Stage 键; 变 → 墙钟横轴重建、各行清空, gen +1 ⇒ 排序键随之失效) + 本帧墙钟分钟 + 按行情键留的线;
+//   行的键 = 该行读的全部: 源 (持着所读的存储; 别的行跳动不连累) + 墙钟分钟 (墙钟横轴下持平尾随此刻伸长; A 股钟恒 0) [+ 叠加的一条];
+//   每帧 begin 一次, 上帧没取的行清掉 (只持在画的行的源)
+template <class K, class V>
+struct LineCol : base::Stage<OverlayAxis, std::optional<Clock24>> {
+  struct Row {
+    base::Stage<K, V> s;
+    bool used = false;
+  };
+  double minute = 0;
+  std::map<Ref, Row> rows;
+  const Clock24 *ck() const { return val ? &*val : nullptr; } // 口径的墙钟横轴; 空 = A 股钟
+  // 每帧先调; 返回口径变了
+  bool begin(const OverlayAxis &ax) {
+    const bool fresh = update(ax, [&](std::optional<Clock24> &c) {
+      c.reset();
+      if (ax.wall() && !ax.days.empty())
+        c.emplace(ax.days, ax.fold());
+    });
+    if (fresh)
+      rows.clear();
+    std::erase_if(rows, [](const auto &r) { return !r.second.used; });
+    for (auto &[r, w] : rows)
+      w.used = false;
+    minute = ck() ? std::floor(wall_live()) : 0;
+    return fresh;
+  }
+  // 行 r 的线: 键 k 变才 f(V &) 重算
+  template <class F>
+  V &row(Ref r, const K &k, F &&f) {
+    Row &w = rows[r];
+    w.used = true;
+    w.s.update(k, std::forward<F>(f));
+    return w.s.val;
+  }
+};
 // kind 叠加图的口径 (st 的档位; 日轴取 mk 本帧的行情日 / 此刻)
 OverlayAxis overlay_axis_of(OverlayKind kind, const app::MarketHub &mk, const OverlayState &st);
 // picks 各条的 kind 叠加图, 占满当前区域 (口径 = overlay_axis_of, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴按钮 + 时段下拉 + 状态行, 小一号字单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
@@ -135,31 +174,28 @@ SessionSet overlay_shade(const OverlayState &st);
 
 // ---- 走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (与叠加图同一核 path; 涨跌幅 / 累计净流入), 口径 = OverlayAxis (与叠加图同一份),
 //      0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径).
-//      一列一份 SparkCol: 口径变 → 列的横轴 (墙钟变换 / 域 / 日界) 重建、各行的线清空; 各行的线按所读源的身份留 (源没换不重算), 画到 / 排序到才算 ----
+//      一列一份 SparkCol (LineCol, 同叠加图): 口径变 → 列的横轴 (墙钟变换 / 域 / 日界) 重建、各行的线清空; 各行的线按键留 (源 + 墙钟分钟), 画到 / 排序到才算 ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
 // 当前表 (表头之前) 设走势列: 定宽 kSparkCellW (格可见才画, 列宽不随画没画变; 表格格里只占位) — Lines 右表 / ASSET 表同一设法
 inline void spark_column(const char *name) { ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed, kSparkCellW); }
-// 一行的线: 键 = 所读的源 (持着所读的存储; 只持本行的, 不持整帧; 未算 = 空源, 与任何行的源都不等)
+// 一行的线
 struct Spark {
-  Source src;
-  bool visible = false;
   kit::SparkBins bins;
   std::vector<double> x, y;  // x = 列的横轴 (A 股钟 = 第 k 日 · kSlots + 槽; 墙钟 = Clock24 显示轴, 各 24h 天等宽); 空 = 无线
   std::vector<double> t;     // [x] 墙钟: 该点的墙钟绝对分 (读数用); A 股钟空
   std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段 = 本标的未开市 (休市持平, 灰色画); A 股钟空
   std::vector<double> open;  // [日轴] 各日红绿的基准 (当日开盘处的值; NaN = 该日无根)
 };
-// 列的横轴 (各行同一条, 只随口径) + 各行的线 (价格库换戳即清: 不跨戳持旧的日脊末段)
-struct SparkData {
-  double x0 = 0, x1 = 0;     // 横轴域
-  std::vector<double> seps;  // 日界
-  PriceStamp stamp;          // 各行的线所读的价格库戳
-  std::map<Ref, Spark> rows; // [行情键]
+struct SparkKey {
+  Source src;
+  double minute = 0;
+  bool operator==(const SparkKey &) const = default;
 };
-struct SparkCol : base::Stage<OverlayAxis, SparkData> {
-  const app::MarketHub *mk = nullptr;                                      // 本帧的行情 (spark_begin 定)
-  ClockCache clock;                                                        // 墙钟横轴 (涨跌幅)
-  const Clock24 *ck() const { return key.wall() ? clock.get() : nullptr; } // 口径的横轴变换; 空 = A 股钟
+// 列的横轴 (各行同一条, 只随口径) + 各行的线
+struct SparkCol : LineCol<SparkKey, Spark> {
+  bool ready = false;       // 价格库已发布 (spark_begin 定; 未发布 = 各行空线)
+  double x0 = 0, x1 = 0;    // 横轴域
+  std::vector<double> seps; // 日界
 };
 // 每帧画列前: 口径 ax 变 → 横轴重建、各行清空
 void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax);

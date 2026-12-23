@@ -13,10 +13,11 @@ Lab::Lab()
     : Async([](LabReq &r, const Pipe &pipe) -> Commit {
         pipe.face.begin(base::Phase::Loading, 0);
         alpha::factors::FactorFlow flow(pipe.cancel, pipe.face, r.batch ? alpha::factors::Prio::Batch : alpha::factors::Prio::Interactive);
-        static const ViewEnv kNoEnv;
-        Bay bay{r.env ? *r.env : kNoEnv, flow, pipe};
+        Bay bay{r.env, flow, pipe};
         Commit done = r.task(bay);
-        return bay.cancelled() ? Commit{} : done;
+        if (bay.cancelled())
+          return {};
+        return done;
       }) {}
 
 void Lab::live(LabLive &dst) const {

@@ -874,33 +874,43 @@ void detail::status_line(app::MarketHub &mk, bool after) {
   }
 }
 
-// 日内与 K 线各自按视野取根, K 线日期轴只随历史或换日变.
+// 两张图的根各按键: 日内 = 源 + 日轴 + 并根 ⇄ K 线 = 日序列 (横轴各日: 只随全史 / 日脊末段 / 日数变) + 视野含当日时的当日 + 视野 + 图宽
+struct SeqKey {
+  Ref ref;
+  std::shared_ptr<const Series> se;
+  std::shared_ptr<const Tails> tails;
+  size_t n = 0;       // 日序列长 (日线 + 接上的当日)
+  base::Ymd last = 0; // 末项的日
+  bool operator==(const SeqKey &) const = default;
+};
+struct IntraKey {
+  Source src;
+  std::vector<base::Ymd> days;
+  int g = 1;
+  bool operator==(const IntraKey &) const = default;
+};
 struct KlineKey {
+  SeqKey seq;
+  std::shared_ptr<const Day> today; // 视野含当日才进键 (视野外的当日跳动不重建)
   double lo = 0, hi = 0;
   float px = 0;
   bool operator==(const KlineKey &) const = default;
 };
 struct StockSeries {
-  Source src;
-  std::vector<base::Ymd> days;
-  base::Stage<int, PlotBars> intra;
+  Source src;                                       // 本帧的源
+  std::vector<base::Ymd> days;                      // 日内的日轴
+  base::Stage<SeqKey, std::vector<base::Ymd>> seq;  // K 线横轴各日 (日序列各项的日)
+  base::Stage<IntraKey, PlotBars> intra;
   base::Stage<KlineKey, PlotBars> k;
 
-  void set(const Source &s, std::vector<base::Ymd> axis) {
-    if (days != axis)
-      days = std::move(axis), intra.gen = 0;
-    if (s == src)
-      return;
-    auto &dates = k.val.days;
-    if (src.ref != s.ref || src.se != s.se || src.tails != s.tails || dates.size() != s.size() || (s.last() && dates.back() != s.last()->date)) {
-      dates.resize(s.size());
-      for (size_t i = 0; i < s.size(); ++i)
-        dates[i] = s.candle(i).date;
-      k.gen = 0;
-    } else if (s.joined && k.key.hi >= day_edge(s.daily.size()))
-      k.gen = 0;
-    src = s;
-    intra.gen = 0;
+  void set(Source s, std::vector<base::Ymd> axis) {
+    src = std::move(s), days = std::move(axis);
+    const Candle *last = src.last();
+    seq.update({src.ref, src.se, src.tails, src.size(), last ? last->date : 0}, [&](std::vector<base::Ymd> &d) {
+      d.resize(src.size());
+      for (size_t i = 0; i < d.size(); ++i)
+        d[i] = src.candle(i).date;
+    });
   }
 };
 
@@ -913,7 +923,7 @@ void plot_intraday(const char *name, StockSeries &c, uint32_t id, ChartState &st
   st.iv.x.reset({id, st.intraday, nd}, lo, hi);
   st.iv.x.settle({lo, hi, lo, hi, kMinSpan}); // 上帧记下的视野交互先落定: 本帧的根 / 图即按新视野
   const int g = lod(st.iv.x.hi - st.iv.x.lo, size.x, false);
-  c.intra.update(g, [&](PlotBars &b) {
+  c.intra.update({c.src, c.days, g}, [&](PlotBars &b) {
     b.clear();
     intra_bars(c.src, c.days, b);
     merge(b, g);
@@ -924,7 +934,7 @@ void plot_intraday(const char *name, StockSeries &c, uint32_t id, ChartState &st
 // K 线: 家窗口 = 家档 (ChartState::kline) 的区间 (span_d0 ~ 末日, 与 Lines 主图同一档位条); 历史不足一档 → 左端按交易日外推, 历史靠右、左侧留空;
 //   档位条 = 当前视野按档分解的长度 (随缩放 / 平移变), 点 = 换家档并回家; 滚轮一格 = 左端走到相邻刻度
 void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
-  const auto &dates = c.k.val.days;
+  const std::vector<base::Ymd> &dates = c.seq.val;
   const size_t nd = dates.size();
   const double hi = day_edge(nd);
   const auto home = [&](SpanId k) { // 家窗口左端
@@ -939,7 +949,11 @@ void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   st.kv.x.reset({id, st.kline, nd}, lo, hi);
   const kit::DayAxis ax{dates, static_cast<double>(kSlots), kEdge};
   st.kv.x.settle({lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan, 0, 0, &ax});
-  c.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(c.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
+  const bool today = c.src.joined && st.kv.x.hi >= day_edge(c.src.daily.size()); // 视野含当日
+  c.k.update({c.seq.key, today ? c.src.today : nullptr, st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) {
+    k_bars(c.src, st.kv.x.lo, st.kv.x.hi, size.x, b);
+    b.days = dates;
+  });
   const auto day_of = [&](double x) { return static_cast<int>(std::clamp(std::lround((x - kEdge) / kSlots), 0L, static_cast<long>(nd))); }; // 视野端 → 日界下标
   plot_chart(name, c.k.val, st.kv, size, [&] {
     if (const std::optional<SpanId> k = span_bar(dates, day_of(st.kv.x.lo), day_of(st.kv.x.hi))) {

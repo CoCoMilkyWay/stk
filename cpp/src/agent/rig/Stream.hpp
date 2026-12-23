@@ -1,7 +1,5 @@
-// Stream — 观察核的公共件 (view / view_stock / view_book 共用): 作业需求 / 装载 / 块视图 / 行内持仓
-//   run_stream (收计算句柄 Lease) = 森林作业 alpha::factors::ForestPass<LookProbes> 两拍: open_job (森林的需求 + 观察另加的) → 装载前核日段 (落成这一趟的统计日窗, 无关块不装)
-//     → run_job (全核 DAG + Stat 进 LookP) → 块后钩子把段内的行交 ChunkView 原地归约 (零中间 [T][A] 平面搬运)
-//   日段 = 评估域 (view 的 from / to 落成 FactorScope::clip0 / clip1, 由 span_of 截取, 预热在前); 各工具的入口与结果见 tools/<工具>/
+// Stream — view / view_stock 的观察作业: 定域 → 按日窗装块并原地归约。
+//   view 截评估域 (保留预热); view_stock 在定域后选票和统计日窗。只看行情不种森林。
 #pragma once
 
 #include "agent/rig/Price.hpp"
@@ -10,6 +8,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -34,14 +33,17 @@ struct ChunkView {
   const alpha::factors::Job &job;
   const alpha::factors::Block &blk;
   const alpha::factors::BCols &bm;
-  const std::vector<base::Ymd> &dates;             // stat_dates
+  std::span<const base::Ymd> dates;                // 评估期交易日
   int u0 = 0, t_lo = 0, t_hi = 0;                  // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
   const uint16_t *rx = nullptr;                    // [blk.T][A] 已定向 (高 = 做多端)
   std::span<const st::Row> rows;                   // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
   std::span<const std::vector<HeldCell>> cells;    // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
-  std::span<const factor::HostPlane *> feature_pl; // 与 features 对齐 (坏式或解析失败为 nullptr)
-  int w0 = 0, w1 = 0;                              // 日段的全局统计行 [w0, w1) (抽样步长按它定)
-  int w_rows() const { return w1 - w0; }
+  std::span<const factor::HostPlane *const> feature_pl; // 与 features 对齐 (坏式或解析失败为 nullptr)
+  int size() const { return t_hi - t_lo; }
+  double value(size_t i, size_t k) const {
+    const auto *p = feature_pl[i];
+    return p && p->m[k] ? static_cast<double>(p->v[k]) : kNaN;
+  }
 };
 
 // 一行的超额基准 = 池基准 (契约 Label::mk: 标签有效格的做多收益均值, 与因子无关); 有因子时行不 ok (rIC 不可算) = NaN
@@ -92,91 +94,91 @@ using LookProbes = alpha::factors::Probes<LookP>;
 // 观察的根 (因子 factor / 表达式 features) + 对需求的另加: K 线叶 bars / 前后带 front · back (日) / 每格宿主工作量 work (字节)
 struct StreamCfg {
   const FactorSpec *factor = nullptr;
-  std::vector<FeatureSpec> *features = nullptr;
+  std::span<FeatureSpec> features;
   BarMask bars = 0;
   bool cells = false; // 行核同出全部组的真持有格
   int front = 0, back = 0;
   double work = 0.0;
 };
 
-// 观察核 = 森林作业 (alpha::factors::ForestPass<LookProbes>: 因子根 0 / 1 + 表达式的纯表达式根; 恒 CPU) 两拍:
-//   open_job (森林的 need 并上 cfg 的另加) → range_fn(作业, 统计日, 段) 核定统计日段 [s_lo, s_hi) = 这一趟的统计日窗 (只装与它相交的块) → run_job, 块后钩子只把段内的行交给 chunk_fn;
-//   作业留在 job. 返回: Ok = 跑完 (body 由调用方填); Empty / Broken = 正常输入错误 (err 已填); Cancel / Stale = 中断
-template <class RangeFn, class ChunkFn>
-alpha::factors::Rc run_stream(const ViewEnv &env, alpha::factors::Lease &F, const StreamCfg &cfg, std::vector<base::Ymd> &stat_dates, alpha::factors::Job &job,
-                              std::string &err, RangeFn &&range_fn, ChunkFn &&chunk_fn) {
-  TRACE_N("AgentViewStream");
-  const alpha::factors::FeatureTable &ft = *env.fsc.ft;
-  const alpha::factors::BCols &bm = ft.b;
-  alpha::factors::Roots rs;
-  if (cfg.factor)
-    rs.add(cfg.factor->e, {cfg.factor->frame, fx::dir_of(cfg.factor->e), st::Ret::Excess});
-  if (cfg.features)
-    for (FeatureSpec &f : *cfg.features)
-      if (f.err.empty())
-        f.entry = rs.add_plain(f.e);
-  alpha::factors::ForestPass<LookProbes> p(env.fsc, rule::Holds::of({env.ctx->hold}), std::move(rs), [&](LookProbes &q) {
-    q.at<LookP>().want = cfg.cells;
-  });
-  alpha::factors::Need n = p.need();
-  for (int b = 0; b < alpha::factors::kBars; ++b)
-    if (const alpha::factors::LeafId id = bm.at[b].leaf; (cfg.bars & (1u << b)) && id != alpha::factors::kNoCol && std::ranges::find(n.x, id) == n.x.end())
-      n.x.push_back(id);
-  n.bands = {std::max(n.bands.front, cfg.front), std::max(n.bands.back, cfg.back)};
-  n.work += cfg.work;
-  if (cfg.cells) {
-    assert(cfg.factor);
-    n.work += sizeof(HeldCell);
-  }
-  if (const alpha::factors::Rc rc = alpha::factors::open_job(F, env.fsc, std::move(n), job); rc != alpha::factors::Rc::Ok) {
-    err = "没算成: " + job.why;
-    return rc;
-  }
-  stat_dates = job.dm.stat_dates();
-  size_t s_lo = 0, s_hi = stat_dates.size();
-  if (!range_fn(std::as_const(job), stat_dates, s_lo, s_hi, err))
-    return alpha::factors::Rc::Empty;
-  assert(s_lo < s_hi && s_hi <= stat_dates.size());
+struct Stream {
+  using Rc = alpha::factors::Rc;
+  alpha::factors::Lease &flow;
+  StreamCfg cfg;
+  alpha::factors::Job job;
+  std::optional<alpha::factors::ForestPass<LookProbes>> forest;
+  std::string err;
 
-  const LookP *fp = cfg.factor ? &p.probes(0).at<LookP>() : nullptr;
-  std::vector<const factor::HostPlane *> feature_pl;
-  const auto tap = [&](const alpha::factors::Block &blk) {
-    feature_pl.clear();
-    if (cfg.features)
-      for (FeatureSpec &f : *cfg.features) {
-        if (f.entry >= 0)
-          if (std::string why = p.why(f.entry, alpha::factors::Rc::Ok, job); !why.empty())
-            f.err = std::move(why);
-        feature_pl.push_back(f.entry >= 0 && f.err.empty() ? p.plane(F, f.entry) : nullptr);
+  Stream(alpha::factors::Lease &F, const ViewEnv &env, StreamCfg c) : flow(F), cfg(c) {
+    const auto &sc = env.fsc;
+    assert(!cfg.cells || cfg.factor);
+    alpha::factors::Roots roots;
+    if (cfg.factor)
+      roots.add(cfg.factor->e, {cfg.factor->frame, fx::dir_of(cfg.factor->e), st::Ret::Excess});
+    for (FeatureSpec &f : cfg.features)
+      if (f.err.empty())
+        f.entry = roots.add_plain(f.e);
+    const rule::Holds hd = rule::Holds::of({env.ctx->hold});
+    if (cfg.factor || !roots.plain.empty())
+      forest.emplace(sc, hd, std::move(roots), [&](LookProbes &q) { q.at<LookP>().want = cfg.cells; });
+    auto n = forest ? forest->need() : alpha::factors::Need{.y = {.hd = hd}};
+    for (int b = 0; b < alpha::factors::kBars; ++b)
+      if (const auto id = sc.ft->b.at[b].leaf; (cfg.bars & (1u << b)) && id != alpha::factors::kNoCol && !std::ranges::contains(n.x, id))
+        n.x.push_back(id);
+    n.bands = {std::max(n.bands.front, cfg.front), std::max(n.bands.back, cfg.back)};
+    n.work += cfg.work + (cfg.cells ? sizeof(HeldCell) : 0);
+    if (alpha::factors::open_job(flow, sc, std::move(n), job) != Rc::Ok)
+      err = "没算成: " + job.why;
+  }
+
+  std::span<const base::Ymd> dates() const { return std::span(job.dm.dates).subspan(job.dm.warm); }
+
+  template <class Fn>
+  bool run(Fn &&consume, alpha::factors::Days win = {}) {
+    TRACE_N("AgentViewStream");
+    if (!err.empty())
+      return false;
+    win.hi = std::min(win.hi, dates().size());
+    assert(win.lo < win.hi);
+    const int w0 = static_cast<int>(win.lo) * job.seg(), w1 = static_cast<int>(win.hi) * job.seg();
+    const LookP *fp = cfg.factor ? &forest->probes(0).at<LookP>() : nullptr;
+    std::vector<const factor::HostPlane *> planes(cfg.features.size());
+    const auto tap = [&](const alpha::factors::Block &blk) {
+      for (size_t i = 0; i < planes.size(); ++i) {
+        FeatureSpec &f = cfg.features[i];
+        if (f.err.empty()) {
+          f.err = forest->why(f.entry, Rc::Ok, job);
+          planes[i] = f.err.empty() ? forest->plane(flow, f.entry) : nullptr;
+          assert(planes[i] || !f.err.empty());
+        }
       }
-    const st::Span &span = blk.s;
-    const int t_lo = span.t_lo, n_stat = span.t_hi() - t_lo;
-    const int w0 = static_cast<int>(s_lo) * ft.seg, w1 = static_cast<int>(s_hi) * ft.seg, u_lo = blk.u_lo();
-    const int c0 = std::max(0, w0 - u_lo), c1 = std::min(n_stat, w1 - u_lo);
-    assert(c0 < c1 && "只装与日段相交的块");
-    const size_t n_in = static_cast<size_t>(c1 - c0);
-    const std::span<const st::Row> rows = fp ? std::span<const st::Row>(fp->rows).subspan(static_cast<size_t>(c0), n_in) : std::span<const st::Row>{};
-    const std::span<const std::vector<HeldCell>> cells =
-        fp && fp->want ? std::span<const std::vector<HeldCell>>(fp->cells).subspan(static_cast<size_t>(c0), n_in) : std::span<const std::vector<HeldCell>>{};
-    chunk_fn(ChunkView{job, blk, bm, stat_dates, u_lo + c0, t_lo + c0, t_lo + c1, fp ? fp->rx : nullptr, rows, cells, feature_pl, w0, w1});
-  };
-  const alpha::factors::Rc rc = alpha::factors::run_job(F, job, p, tap, alpha::factors::Days{s_lo, s_hi});
-  if (rc == alpha::factors::Rc::Broken)
-    err = "因子没算成: " + p.why(0, rc, job);
-  else if (rc == alpha::factors::Rc::Stale)
-    err = std::string("没算成: ") + alpha::factors::kStaleMsg;
-  return rc;
-}
-// 统计日段 = 评估域全段
-template <class ChunkFn>
-alpha::factors::Rc run_stream(const ViewEnv &env, alpha::factors::Lease &F, const StreamCfg &cfg, std::vector<base::Ymd> &stat_dates, alpha::factors::Job &job, std::string &err, ChunkFn &&chunk_fn) {
-  return run_stream(
-      env, F, cfg, stat_dates, job, err,
-      [](const alpha::factors::Job &, const std::vector<base::Ymd> &ds, size_t &lo, size_t &hi, std::string &) {
-        lo = 0, hi = ds.size();
-        return true;
-      },
-      std::forward<ChunkFn>(chunk_fn));
-}
+      const int t = blk.s.t_lo, u = blk.u_lo();
+      const int lo = std::max(0, w0 - u), hi = std::min(blk.s.t_hi() - t, w1 - u);
+      assert(lo < hi && "只装与日窗相交的块");
+      ChunkView cv{job, blk, job.ft().b, dates(), u + lo, t + lo, t + hi};
+      cv.feature_pl = planes;
+      if (fp) {
+        cv.rx = fp->rx;
+        cv.rows = std::span(fp->rows).subspan(lo, hi - lo);
+        if (fp->want)
+          cv.cells = std::span(fp->cells).subspan(lo, hi - lo);
+      }
+      consume(cv);
+    };
+    const Rc rc = alpha::factors::run_job(flow, job, *this, tap, win);
+    if (rc == Rc::Broken)
+      err = "因子没算成: " + forest->why(0, rc, job);
+    else if (rc == Rc::Stale)
+      err = std::string("没算成: ") + alpha::factors::kStaleMsg;
+    return rc == Rc::Ok;
+  }
+
+  Rc init(alpha::factors::Lease &F, const alpha::factors::Job &j) { return forest ? forest->init(F, j) : Rc::Ok; }
+  Rc block(alpha::factors::Lease &F, const alpha::factors::Block &b) { return forest ? forest->block(F, b) : Rc::Ok; }
+  void finish(const alpha::factors::Job &j) {
+    if (forest)
+      forest->finish(j);
+  }
+};
 
 } // namespace agent::stream

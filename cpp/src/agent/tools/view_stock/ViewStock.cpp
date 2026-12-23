@@ -15,14 +15,6 @@ constexpr const char *kFactorTail = "分位越高 / 组号越大 = 预期收益�
 
 std::string volume_wan(double x) { return fmt("%.1f万", x / 1e4); }
 
-// 这只票在评估域池轴里 (评估期内进过池); 不在 = 没做成
-bool in_domain(const alpha::factors::Job &job, uint32_t asset_id, const std::string &code, std::string &why) {
-  if (job.dm.rs.axis.sub_of(asset_id) < job.dm.rs.axis.size())
-    return true;
-  why = "code: " + code + " 评估期内没进过池; 代码从 view 因子模式的 持仓 · 例图 里取";
-  return false;
-}
-
 void expr_part(Page &pg, bool has_factor, const FactorSpec &factor, const std::vector<FeatureSpec> &features) {
   if (!has_factor && features.empty())
     return;
@@ -39,54 +31,31 @@ void expr_part(Page &pg, bool has_factor, const FactorSpec &factor, const std::v
 
 // 两种模式共用的输入: 票 (池轴上) + 叠加的因子与表达式; 一天 ⇄ 多日 两个模式
 struct Stock {
-  std::string code;
-  uint32_t asset_id = 0;
+  const ViewEnv &env;
+  std::string code, rows;
+  int a = -1;
   bool has_factor = false;
   FactorSpec factor;
   std::vector<FeatureSpec> features;
-  ResPtr one_day(const Call &c, Bay &bay);
-  ResPtr many_days(const Call &c, Bay &bay);
+  ResPtr one_day(Stream &stream, int day, int rk0_, int rk1_);
+  ResPtr many_days(Stream &stream, int d0, int d1);
 };
 
 // 一天: 那一天逐行
-ResPtr Stock::one_day(const Call &c, Bay &bay) {
-  const ViewEnv &env = bay.env;
-  const int seg = env.fsc.ft->seg;
-  std::string err;
-  int rk0_ = 0, rk1_ = 0;
-  if (!c.str("rows").empty() && !rows_in("rows", c.str("rows"), env.ctx->clock, kStockRows, rk0_, rk1_, err))
-    return fail(err, "rows 不成");
-
-  int target_d = -1;
+ResPtr Stock::one_day(Stream &stream, int day, int rk0_, int rk1_) {
+  const int seg = stream.job.seg();
+  const size_t d = static_cast<size_t>(day);
   const size_t S = static_cast<size_t>(seg);
   std::vector<double> close(S, kNaN), high(S, kNaN), low(S, kNaN), volume(S, kNaN), amount(S, kNaN), ex(S, kNaN), rank(S, kNaN);
   std::vector<int> group(S, -1);
   std::vector<std::vector<double>> fv(features.size(), std::vector<double>(S, kNaN));
   double pre = kNaN, lim_up = kNaN, lim_dn = kNaN;
   int in = 0;
-  std::vector<base::Ymd> dates;
-  alpha::factors::Job job;
-  StreamCfg cfg{.factor = has_factor ? &factor : nullptr, .features = &features, .bars = kViewBars};
-  alpha::factors::Lease F(bay.flow);
-  if (!F)
-    return {};
-  const alpha::factors::Rc rc = run_stream(
-      env, F, cfg, dates, job, err,
-      [&](const alpha::factors::Job &j, const std::vector<base::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
-        if (!in_domain(j, asset_id, code, why))
-          return false;
-        if ((target_d = day_index(ds, "date", c.str("date"), why)) < 0)
-          return false;
-        lo = static_cast<size_t>(target_d), hi = lo + 1;
-        return true;
-      },
+  const bool ok = stream.run(
       [&](const ChunkView &cv) {
-        const int u0 = target_d * seg;
-        if (u0 < cv.u0 || u0 >= cv.u0 + (cv.t_hi - cv.t_lo))
-          return;
-        const int a = static_cast<int>(cv.job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.s.A, t0 = cv.t_lo + (u0 - cv.u0);
-        assert(a < A && "日段核定时已查过在池轴里");
-        const Price price(cv.blk, cv.bm, cfg.bars, env.ctx->open);
+        assert(cv.u0 == day * seg && cv.size() == seg);
+        const int A = cv.blk.s.A, t0 = cv.t_lo;
+        const Price price(cv.blk, cv.bm, stream.cfg.bars, env.ctx->open);
         const factor::stat::LabelPlanes &lb = *cv.blk.y.labels[0];
         pre = price.pre(t0, a), lim_up = price(LimUp, t0, a), lim_dn = price(LimDn, t0, a);
         for (int k = 0; k < seg; ++k) {
@@ -96,21 +65,20 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
           if (!price.traded(t, a))
             high[q] = low[q] = kNaN;
           in += cv.blk.y.gate[ck];
-          ex[q] = lb.m[ck] && opens(u0 + k, env) ? static_cast<double>(h2f(lb.lv[ck])) - market_of(cv, t) : kNaN;
+          ex[q] = lb.m[ck] && opens(cv.u0 + k, env) ? static_cast<double>(h2f(lb.lv[ck])) - market_of(cv, t) : kNaN;
           if (has_factor)
             rank[q] = rank_of_r16(cv.rx[ck]), group[q] = group_of_r16(cv.rx[ck]);
           for (size_t i = 0; i < features.size(); ++i)
-            if (cv.feature_pl[i] && cv.feature_pl[i]->m[ck])
-              fv[i][q] = cv.feature_pl[i]->v[ck];
+            fv[i][q] = cv.value(i, ck);
         }
-      });
-  if (rc != alpha::factors::Rc::Ok)
-    return fail(err);
+      }, {d, d + 1});
+  if (!ok)
+    return fail(stream.err);
 
   auto res = std::make_shared<StockRes>();
   StockRes &R = *res;
   R.mode = Mode::StockDay;
-  const std::string date = base::dash(dates[static_cast<size_t>(target_d)]);
+  const std::string date = base::dash(stream.dates()[d]);
   int first = -1;
   double hi = -INFINITY, lo = INFINITY, last = kNaN, vsum = 0.0, asum = 0.0;
   for (int k = 0; k < seg; ++k) {
@@ -143,21 +111,22 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
     pt.head.push_back("E" + str(i + 1) + " 段末");
   for (const Slot &p : parts_of(seg, env.ctx->open, env.ctx->clock)) {
     double ph = -INFINITY, pl = INFINITY, pv = 0.0;
-    std::vector<double> prk;
+    math::MeanSd prk;
     int up = 0, dn = 0;
     for (int k = p.k0; k < p.k1; ++k) {
       const size_t q = static_cast<size_t>(k);
       if (std::isfinite(high[q]))
         ph = std::max(ph, high[q]), pl = std::min(pl, low[q]);
       pv += std::isfinite(volume[q]) ? volume[q] : 0.0;
-      prk.push_back(rank[q]), up += group[q] == kG20, dn += group[q] == kG1;
+      if (has_factor)
+        prk.add(rank[q]), up += group[q] == kG20, dn += group[q] == kG1;
     }
     const double from = p.k0 == 0 ? pre : close[static_cast<size_t>(p.k0 - 1)], end = close[static_cast<size_t>(p.k1 - 1)];
     const bool call = p.k0 == 0 && env.ctx->open > 0;
     std::vector<Cell> row{p.name, Cell(text::chg1(end / from - 1.0), end / from - 1.0), call ? Cell("—") : Cell(text::chg1(ph / from - 1.0), ph / from - 1.0),
                           call ? Cell("—") : Cell(text::chg1(pl / from - 1.0), pl / from - 1.0), vsum > 0.0 ? text::pct(pv / vsum) : "—"};
     if (has_factor)
-      row.emplace_back(rk(math::mean(prk))), row.emplace_back(std::to_string(up) + " / " + std::to_string(dn));
+      row.emplace_back(rk(prk.mean())), row.emplace_back(std::to_string(up) + " / " + std::to_string(dn));
     const double e = ex[static_cast<size_t>(p.k1 - 1)];
     row.emplace_back(text::bp(e), e);
     for (const std::vector<double> &f : fv)
@@ -169,7 +138,7 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
     part_how.emplace_back("多 / 空行 = 段内落在 G20 / G1 的行数");
   part_how.emplace_back("持有期超额 = 段末行开仓到平仓的收益 − 同期池内均值");
   R.pg.h4("分段").bullets({how_of(std::move(part_how))}).table(std::move(pt));
-  if (!c.str("rows").empty()) {
+  if (!rows.empty()) {
     Tab rt{{"行末", "收", "涨跌", "当日", "量", "额 万"}, {}};
     if (has_factor)
       rt.head.insert(rt.head.end(), {"因子分位", "组"});
@@ -188,11 +157,8 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
         row.emplace_back(text::num(f[q]));
       rt.rows.push_back(std::move(row));
     }
-    R.pg.h4("逐行").bullets({how_of({"各行按行末时刻", "涨跌对上一行收盘, 当日对昨收; 额 万元"}), "时段 " + c.str("rows")}).table(std::move(rt));
+    R.pg.h4("逐行").bullets({how_of({"各行按行末时刻", "涨跌对上一行收盘, 当日对昨收; 额 万元"}), "时段 " + rows}).table(std::move(rt));
   }
-  R.ticks = env.ctx->clock, R.close = close, R.high = high, R.low = low, R.volume = volume, R.fv = fv;
-  if (has_factor)
-    R.rank = rank;
   // 折叠: 当日收与成交额, 近涨跌停的那一端另写; 因子分位与落组, 持有期超额按上午 / 午后
   const bool near_dn = std::isfinite(lim_dn) && lo <= lim_dn * 1.005, near_up = std::isfinite(lim_up) && hi >= lim_up * 0.995;
   const auto edge = [&](const char *name, double x, const char *tag) { return std::string(" · ") + name + " " + text::f2(x) + " (" + text::chg1(x / pre - 1.0) + ", " + tag + ")"; };
@@ -213,56 +179,36 @@ ResPtr Stock::one_day(const Call &c, Bay &bay) {
     R.keys.push_back("因子: 分位 " + rk(a) + "~" + rk(b) + " · 落 G20 " + std::to_string(n20) + " 行 / G1 " + std::to_string(n1) + " 行 · 持有期超额 上午 " + span(am) + ", 午后 " + span(pm));
   }
   R.title = code + " · " + date + " · " + (first < 0 ? std::string("当日无成交") : "收 " + vs(last));
+  R.ticks = env.ctx->clock, R.close = std::move(close), R.high = std::move(high), R.low = std::move(low), R.volume = std::move(volume), R.fv = std::move(fv);
+  if (has_factor)
+    R.rank = std::move(rank);
   return res;
 }
 
 // 多日: 连续多日的日级走势
-ResPtr Stock::many_days(const Call &c, Bay &bay) {
-  const ViewEnv &env = bay.env;
-  const int seg = env.fsc.ft->seg;
-  std::string err;
-  int d0 = 0, d1 = 0, n_days = 0;
+ResPtr Stock::many_days(Stream &stream, int d0, int d1) {
+  const int seg = stream.job.seg(), n_days = d1 - d0 + 1;
+  const auto dates = stream.dates();
   struct DayRec {
     double close = kNaN, chg = kNaN, amp = kNaN, ex = kNaN, rank = kNaN, rank_close = kNaN, amount = 0.0;
     int in = 0, up = 0, dn = 0;
-    std::vector<double> fv;
   };
-  std::vector<DayRec> recs;
-  std::vector<base::Ymd> dates;
-  alpha::factors::Job job;
-  StreamCfg cfg{.factor = has_factor ? &factor : nullptr, .features = &features, .bars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose), .front = seg == 1 ? 1 : 0};
-  alpha::factors::Lease F(bay.flow);
-  if (!F)
-    return {};
-  const alpha::factors::Rc rc = run_stream(
-      env, F, cfg, dates, job, err,
-      [&](const alpha::factors::Job &j, const std::vector<base::Ymd> &ds, size_t &lo, size_t &hi, std::string &why) {
-        if (!in_domain(j, asset_id, code, why))
-          return false;
-        if ((d0 = day_index(ds, "from", c.str("from"), why)) < 0 || (d1 = day_index(ds, "to", c.str("to"), why)) < 0)
-          return false;
-        if (d0 > d1 || d1 - d0 + 1 > kStockDays) {
-          why = "from / to: 须先后有序且至多 " + std::to_string(kStockDays) + " 个交易日 (这里是 " + std::to_string(d1 - d0 + 1) + " 个)";
-          return false;
-        }
-        n_days = d1 - d0 + 1;
-        recs.resize(static_cast<size_t>(n_days));
-        lo = static_cast<size_t>(d0), hi = static_cast<size_t>(d1 + 1);
-        return true;
-      },
+  std::vector<DayRec> recs(static_cast<size_t>(n_days));
+  auto res = std::make_shared<StockRes>();
+  StockRes &R = *res;
+  auto &se = R.fv;
+  se.resize(features.size(), std::vector<double>(recs.size()));
+  const bool ok = stream.run(
       [&](const ChunkView &cv) {
-        const int a = static_cast<int>(cv.job.dm.rs.axis.sub_of(asset_id)), A = cv.blk.s.A, days_stat = (cv.t_hi - cv.t_lo) / seg, chunk_d0 = cv.u0 / seg;
-        assert(a < A && "日段核定时已查过在池轴里");
-        const Price price(cv.blk, cv.bm, cfg.bars, env.ctx->open);
+        const int A = cv.blk.s.A, days_stat = cv.size() / seg, chunk_d0 = cv.u0 / seg;
+        const Price price(cv.blk, cv.bm, stream.cfg.bars, env.ctx->open);
         const alpha::factors::LabelPlanes &lb = *cv.blk.y.labels[0];
         for (int cd = 0; cd < days_stat; ++cd) {
           const int d = chunk_d0 + cd;
-          if (d < d0 || d > d1)
-            continue;
           const int t0 = cv.t_lo + cd * seg, tl = t0 + seg - 1;
           DayRec &rec = recs[static_cast<size_t>(d - d0)];
           double hi = -INFINITY, lo = INFINITY;
-          std::vector<double> rks;
+          math::MeanSd rks;
           for (int t = t0; t <= tl; ++t) {
             const size_t ck = static_cast<size_t>(t) * static_cast<size_t>(A) + static_cast<size_t>(a);
             if (price.traded(t, a))
@@ -273,7 +219,7 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
               rec.close = x;
             rec.in += cv.blk.y.gate[ck];
             if (has_factor) {
-              rks.push_back(rank_of_r16(cv.rx[ck]));
+              rks.add(rank_of_r16(cv.rx[ck]));
               const int g = group_of_r16(cv.rx[ck]);
               rec.up += g == kG20, rec.dn += g == kG1;
             }
@@ -283,28 +229,26 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
           const size_t kl = static_cast<size_t>(tl) * static_cast<size_t>(A) + static_cast<size_t>(a);
           rec.ex = lb.m[kl] && opens(d * seg + seg - 1, env) ? static_cast<double>(h2f(lb.lv[kl])) - market_of(cv, tl) : kNaN;
           if (has_factor)
-            rec.rank = math::mean(rks), rec.rank_close = rank_of_r16(cv.rx[kl]);
+            rec.rank = rks.mean(), rec.rank_close = rank_of_r16(cv.rx[kl]);
           for (size_t j = 0; j < features.size(); ++j)
-            rec.fv.push_back(cv.feature_pl[j] && cv.feature_pl[j]->m[kl] ? static_cast<double>(cv.feature_pl[j]->v[kl]) : kNaN);
+            se[j][static_cast<size_t>(d - d0)] = cv.value(j, kl);
         }
-      });
-  if (rc != alpha::factors::Rc::Ok)
-    return fail(err);
+      }, {static_cast<size_t>(d0), static_cast<size_t>(d1 + 1)});
+  if (!ok)
+    return fail(stream.err);
 
-  auto res = std::make_shared<StockRes>();
-  StockRes &R = *res;
   R.mode = Mode::StockDays;
   const std::string a0 = base::dash(dates[static_cast<size_t>(d0)]), a1 = base::dash(dates[static_cast<size_t>(d1)]);
   int in_days = 0;
-  std::vector<double> sc, sg, sf;
-  std::vector<std::vector<double>> se(features.size());
+  auto &sc = R.close, &sf = R.rank;
+  std::vector<double> sg;
   for (int i = 0; i < n_days; ++i) {
     const DayRec &r = recs[static_cast<size_t>(i)];
     in_days += r.in > 0;
-    sc.push_back(r.close), sg.push_back(r.chg), sf.push_back(r.rank);
+    sc.push_back(r.close), sg.push_back(r.chg);
+    if (has_factor)
+      sf.push_back(r.rank);
     R.ticks.push_back(base::dash(dates[static_cast<size_t>(d0 + i)]).substr(5));
-    for (size_t j = 0; j < features.size(); ++j)
-      se[j].push_back(j < r.fv.size() ? r.fv[j] : kNaN);
   }
   R.pg.tensor("评估张量", {{"日", static_cast<double>(n_days), a0 + " ~ " + a1},
                            {"行", static_cast<double>(seg), rows_of(env.ctx->level, seg, env.ctx->open) + "; 下面按日汇总"},
@@ -346,9 +290,6 @@ ResPtr Stock::many_days(const Call &c, Bay &bay) {
     day_how.emplace_back("多 / 空行 = 当日落在 G20 / G1 的行数");
   day_how.emplace_back("收盘开仓超额 = 收盘行开仓到平仓的收益 − 同期池内均值");
   R.pg.h4("逐日").bullets({how_of(std::move(day_how))}).table(std::move(t));
-  R.close = sc, R.fv = se;
-  if (has_factor)
-    R.rank = sf;
   // 折叠: 收盘首末; 因子日均分位首末 + 落 G20 最多的一日; 收盘开仓超额均值 + 最高的一日
   const auto top = [&](auto key) {
     int k = 0;
@@ -389,14 +330,43 @@ ResPtr run_view_stock(const Call &c, Bay &bay) {
   std::string err;
   if (day ? !date_arg_ok(c, "date", err) : !date_arg_ok(c, "from", err) || !date_arg_ok(c, "to", err))
     return fail(err, "日期写法不对");
-  Stock st;
-  if (!resolve_code(c.str("code"), bay.env, st.code, st.asset_id, err))
+  Stock st{bay.env};
+  uint32_t asset_id = 0;
+  if (!resolve_code(c.str("code"), bay.env, st.code, asset_id, err))
     return fail(err, "code " + c.str("code") + " 不在池轴里");
   st.has_factor = !c.str("factor").empty();
   if (st.has_factor && !resolve_factor(c.str("factor"), bay.env, st.factor, err))
     return fail(err, st.factor.why);
-  resolve_features(c.strs("exprs"), bay.env, st.features);
-  return day ? st.one_day(c, bay) : st.many_days(c, bay);
+  st.features = resolve_features(c.strs("exprs"), bay.env);
+  int k0 = 0, k1 = 0;
+  st.rows = c.str("rows");
+  if (!st.rows.empty() && !rows_in("rows", st.rows, bay.env.ctx->clock, kStockRows, k0, k1, err))
+    return fail(err, "rows 不成");
+
+  alpha::factors::Lease F(bay.flow);
+  if (!F)
+    return {};
+  constexpr BarMask bars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose);
+  constexpr BarMask intraday = bars | bit(LimUp) | bit(LimDn);
+  Stream stream(F, bay.env, {.factor = st.has_factor ? &st.factor : nullptr, .features = st.features,
+                             .bars = day ? intraday : bars, .front = bay.env.ctx->seg == 1 ? 1 : 0});
+  if (!stream.err.empty())
+    return fail(stream.err);
+  st.a = static_cast<int>(stream.job.dm.rs.axis.sub_of(asset_id));
+  if (st.a == stream.job.A())
+    return fail("code: " + st.code + " 评估期内没进过池; 代码从 view 因子模式的 持仓 · 例图 里取");
+  const auto index = [&](const char *key) { return day_index(stream.dates(), key, c.str(key), err); };
+  const int d0 = index(day ? "date" : "from");
+  if (d0 < 0)
+    return fail(err);
+  if (day)
+    return st.one_day(stream, d0, k0, k1);
+  const int d1 = index("to");
+  if (d1 < 0)
+    return fail(err);
+  if (d0 > d1 || d1 - d0 + 1 > kStockDays)
+    return fail("from / to: 须先后有序且至多 " + std::to_string(kStockDays) + " 个交易日 (这里是 " + std::to_string(d1 - d0 + 1) + " 个)");
+  return st.many_days(stream, d0, d1);
 }
 
 template <>

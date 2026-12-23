@@ -228,7 +228,9 @@ void account_today(AccountLive &out, const Equity &e, float idx0, const live::Fi
   };
   Day day = day_of(d, e.nav, idx0, trades, n, of);
   day.prev = y.prev;
-  out.day = keep_day(out.day, day);
+  const std::shared_ptr<const Day> &was = day_at(out.days, 0);
+  if (std::shared_ptr<const Day> k = keep_day(was, day); k != was)
+    out.days = std::make_shared<const Days>(Days{std::move(k)});
 }
 
 } // namespace market::quote

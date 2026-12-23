@@ -52,7 +52,7 @@ struct PlotBars {
 //   dots = 线上的成交点 (m 指进 OverlayPick::trades, 缓存键里的 picks 保活);
 //   account = 账户线的读数 (与 x / y 逐点对应, 窗 = 日轴; 非账户空)
 struct Overlay {
-  size_t pick = 0; // picks 下标
+  size_t pick = 0; // 本帧 picks 下标 (不进线的键: 取线后写)
   std::string name;
   ImVec4 col;
   std::vector<double> x, y;

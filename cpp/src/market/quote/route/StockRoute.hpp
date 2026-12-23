@@ -152,7 +152,7 @@ private:
   void rewatch();      // 快照线程: 订阅批 (末一批); 订阅码换了即提前醒, 取到催发
   void fill();         // 分钟 K 线程
   void publish();
-  // y.stocks × 交接 h → y.baskets; [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
+  // y 的个股当日 × 交接 h → y 的篮子当日; [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
   void fold(StockLive &y, const std::shared_ptr<const BasketHandoff> &h, int slots, std::span<const int> freeze, std::span<const int> touched);
   // 以下须持 mu_
   bool stale() const { return date_ != 0 && (dirty_ || tails() != tails_); }

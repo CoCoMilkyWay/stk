@@ -110,24 +110,20 @@ Source Frame::of(Ref r) const {
       }
     }
   }
-  if (r.kind < kMarkets) {
-    if (stock)
-      if (const auto &days = r.is(kStock) ? stock->stocks : stock->baskets)
-        o.today = day_at(*days, r.key);
-  } else if (r.is(kAccount)) {
+  o.today = day_at(live.days[r.kind], r.key);
+  if (r.is(kAccount)) {
     assert(r.key == 0);
-    o.today = account.day;
-    o.past.account = view ? view->extra.account : nullptr, o.now.account = account.view;
-  } else {
-    assert(r.is(kForeign) && r.key < kForeigns);
+    o.past.account = view ? view->extra.account : nullptr, o.now.account = live.account;
+  } else if (r.is(kForeign)) {
+    assert(r.key < kForeigns);
     if (view && view->extra.foreign)
       o.past.foreign = view->extra.foreign->s[r.key];
-    if (foreign)
-      o.today = foreign->days[r.key], o.now.foreign = foreign->raw->now(r.key);
+    if (live.raw)
+      o.now.foreign = live.raw->now(r.key);
   }
   o.joined = o.today && (o.daily.empty() || o.today->prev == through);
   if (o.past.account)
-    o.equity = o.joined ? account.net : o.past.account->nav;
+    o.equity = o.joined ? live.net : o.past.account->nav;
   return o;
 }
 

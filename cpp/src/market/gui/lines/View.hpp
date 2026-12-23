@@ -477,12 +477,10 @@ struct LinesDerKey {
   std::shared_ptr<const quote::Holdings> hold;  // 展开账户时的成分
   bool operator==(const LinesDerKey &) const = default;
 };
-// 历史随派生 gen, 当日各看本类; 盘口和订阅码不进线的键.
+// 历史随派生 gen, 当日随帧的当日三路摊平 (盘口和订阅码不进线的键)
 struct LinesLiveKey {
   uint64_t der = 0;
-  std::shared_ptr<const quote::Days> stocks, baskets;
-  quote::AccountLive account;
-  std::shared_ptr<const quote::ForeignLive> foreign;
+  quote::Live live;
   bool operator==(const LinesLiveKey &) const = default;
 };
 struct LinesRollKey {
@@ -519,8 +517,8 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id (含盘上读回的不合写法 / 轴外下标) → 无
 std::string row_id(quote::Ref r);
 quote::Ref row_ref(const std::string &id);
-// 旁支: 各行的行情源 (逐行 Frame::of 一次) + 理想线的当日尾; f = 键所取的帧
-void make_lines_live(const LinesLiveKey &key, const LinesLiveKey &prior, const quote::Frame &f, const LinesDerived &d, LinesLive &t);
+// 旁支: 各行的行情源 (逐行 Frame::of 一次; 源没换的行不动) + 理想线的当日尾; f = 键所取的帧, full = 派生换了 (各行重算)
+void make_lines_live(const LinesLiveKey &key, bool full, const quote::Frame &f, const LinesDerived &d, LinesLive &t);
 // 二级: 标的估值腿各口 [PoolVal] 的滚动分位 (只读键)
 void make_lines_roll(const LinesRollKey &key, LinesRolls &r);
 // 二级: 区间末之前各估值行各口的末个可算日; d = 行 (估值换权重按行 id)

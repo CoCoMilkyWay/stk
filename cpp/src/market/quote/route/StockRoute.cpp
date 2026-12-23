@@ -280,7 +280,7 @@ void StockRoute::publish() {
         const auto *q = y->quote(i);
         if (const float p = call_price(q); p > 0) {
           if (old && old->call && old->candle.close == p && old->candle.ref == q->last_close) {
-            (*stocks)[i] = (*was->stocks)[i];
+            (*stocks)[i] = (*was->days[kStock])[i];
           } else {
             auto d = std::make_shared<Day>();
             d->prev = prev_, d->call = true;
@@ -295,7 +295,7 @@ void StockRoute::publish() {
       if (const auto [lo, hi] = tails_[k]; lo <= hi)
         freeze[i] = std::min(freeze[i], lo);
       if (old && !old->call && touched[i] == kSlots && tails_[k] == was_tails[k]) {
-        (*stocks)[i] = (*was->stocks)[i];
+        (*stocks)[i] = (*was->days[kStock])[i];
         continue;
       }
       redo.push_back({i, t.open, nullptr});
@@ -316,11 +316,11 @@ void StockRoute::publish() {
     net_flow(d->bars, d->candle.ref);
     d->candle.flow = day_flow(d->bars);
     const Day *old = was ? was->at(i) : nullptr;
-    (*stocks)[i] = old && *old == *d ? (*was->stocks)[i] : std::move(d);
+    (*stocks)[i] = old && *old == *d ? (*was->days[kStock])[i] : std::move(d);
   });
-  y->stocks = was && *stocks == *was->stocks ? was->stocks : std::move(stocks);
+  y->days[kStock] = was && *stocks == *was->days[kStock] ? was->days[kStock] : std::move(stocks);
   if (b) {
-    y->baskets = was ? was->baskets : nullptr;
+    y->days[kBasket] = was ? was->days[kBasket] : nullptr;
     fold(*y, b, slots, freeze, touched);
   }
   put(std::move(y));
@@ -361,16 +361,16 @@ void StockRoute::fold(StockLive &y, const std::shared_ptr<const BasketHandoff> &
   }
   g.carry = std::move(carry);
   g.fold->finish(y.date, g.day);
-  const auto &was = y.baskets;
+  const std::shared_ptr<const Days> &was = y.days[kBasket];
   auto out = std::make_shared<Days>(g.day.size());
   for (size_t k = 0; k < g.day.size(); ++k)
     if (Day &d = g.day[k]; d.candle.date) {
       rebase(d, h->level[k]);
       d.prev = y.prev;
-      (*out)[k] = keep_day(was ? day_at(*was, k) : nullptr, d);
+      (*out)[k] = keep_day(day_at(was, k), d);
     }
   if (!was || *out != *was)
-    y.baskets = std::move(out);
+    y.days[kBasket] = std::move(out);
 }
 
 // ============================================================================

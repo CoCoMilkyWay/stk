@@ -200,8 +200,11 @@ void Journal::save(json session, Summary brief, Steps timeline) {
   assert(!timeline.empty() && session.at("timeline").is_null());
   std::vector<Step> tl(timeline.begin(), timeline.end());
   for (Step &sp : tl)
-    if (sp.act && sp.act->out.res)
-      sp.act->out.res = std::make_shared<Kept>(sp.act->out.res->save());
+    if (sp.act && sp.act->out.res) {
+      ResPtr &r = sp.act->out.res;
+      json saved = r->save();
+      r = saved.is_null() ? nullptr : std::make_shared<Kept>(std::move(saved));
+    }
   writer_->request({key_, head_, std::move(session), std::move(brief), std::move(tl)});
 }
 

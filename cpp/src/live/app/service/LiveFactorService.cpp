@@ -82,7 +82,7 @@ std::shared_future<std::shared_ptr<const features::fund::Panel>> LiveFactorServi
 
 bool LiveFactorRequest::operator==(const LiveFactorRequest &o) const {
   return gen == o.gen && plan == o.plan && feature == o.feature && data == o.data &&
-         (live == o.live || (live && o.live && live->date == o.live->date && live->stocks == o.live->stocks &&
+         (live == o.live || (live && o.live && live->date == o.live->date && live->days[market::quote::kStock] == o.live->days[market::quote::kStock] &&
                              features::intraday::Bar::rows_at(live->low) == features::intraday::Bar::rows_at(o.live->low)));
 }
 

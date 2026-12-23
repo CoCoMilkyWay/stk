@@ -52,11 +52,10 @@ struct AssetCellsKey {
 struct AssetQuoteKey {
   std::shared_ptr<const quote::Tape> tape;  // 全史到达或逐出
   std::shared_ptr<const Tails> tails;       // 个股的日脊末段 (价格库变才换)
-  std::shared_ptr<const quote::Days> today; // 个股当日
+  std::shared_ptr<const quote::Days> today; // 个股当日 (Frame::live)
   bool operator==(const AssetQuoteKey &) const = default;
   bool same(const AssetQuoteKey &o, uint32_t id) const {
-    const auto day = [id](const auto &d) { return d ? quote::day_at(*d, id).get() : nullptr; };
-    return tails == o.tails && day(today) == day(o.today) && (tape == o.tape || (tape && o.tape && tape->line(id) == o.tape->line(id)));
+    return tails == o.tails && quote::day_at(today, id) == quote::day_at(o.today, id) && (tape == o.tape || (tape && o.tape && tape->line(id) == o.tape->line(id)));
   }
 };
 // 过滤后的行与全部格 (SheetGrid; 表格与截面分析共用; 每帧只画可见行): 名次 = 过滤后 pool 内, 只能跟行一起重填.

@@ -357,19 +357,21 @@ void ForeignRoute::publish() {
   // 当日 [品种]: 交接的末日之后已开窗的那日 (未交接 = 此刻已过完的末日之后) 合到此刻所在分钟的标号; 同值沿用上一份
   const auto done = h ? h->done : foreign_done(now);
   const bool same = o && o->asof == now && published_ == h;
-  auto out = std::make_shared<ForeignLive>();
-  out->days.resize(kForeigns);
+  auto days = std::make_shared<Days>(kForeigns);
   Day y;
   for (size_t k = 0; k < kForeigns; ++k) {
+    const std::shared_ptr<const Day> old = day_at(was ? was->days : nullptr, k);
     if (same && from[k] == INT32_MAX && o->ref[k] == v->ref[k]) {
-      out->days[k] = was->days[k];
+      (*days)[k] = old;
       continue;
     }
     foreign_today(k, done[k], h ? h->close[k] : 0.f, *v, to, y);
     if (y.candle.date)
-      out->days[k] = keep_day(was ? was->days[k] : nullptr, y);
+      (*days)[k] = keep_day(old, y);
   }
   published_ = std::move(h);
+  auto out = std::make_shared<ForeignLive>();
+  out->days = was && *days == *was->days ? was->days : std::move(days);
   out->raw = std::move(v);
   put(std::move(out));
 }

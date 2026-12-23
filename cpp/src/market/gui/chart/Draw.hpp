@@ -74,7 +74,7 @@ inline constexpr ClockDef kClockDefs[kClocks] = {
     {"美股", Clock24::Fold::Us},
     {"24h", Clock24::Fold::None},
 };
-// 墙钟横轴的变换 (NAV 主图 / 叠加图 / 走势列同一件, 各持一份): 日轴 / 折叠变才重建 (比对不拷: NAV 主图的日轴是全史日并集轴); 日轴空 → 无
+// NAV 主图的墙钟横轴变换 (叠加图 / 走势列随口径 LineCol 建): 日轴 / 折叠变才重建 (比对不拷: 日轴是全史日并集轴); 日轴空 → 无
 struct ClockCache {
   const Clock24 *of(std::span<const base::Ymd> days, Clock24::Fold fold) {
     if (fold != fold_ || !std::ranges::equal(days, days_)) {

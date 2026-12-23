@@ -22,6 +22,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -505,7 +506,7 @@ void segs(Overlay &l) { l.path = split24(l.x, l.y, l.gray); }
 
 // 排序只要末值: 休市持平不改末值, 涨跌幅只读末根, 资金流只累计不建线.
 double detail::overlay_last(const OverlayAxis &ax, const Source &src, const Clock24 *ck) {
-  if (src.ref.is(kForeign))
+  if (!src.ref.a_clock())
     return ck ? raw_change(src, ck->wall(day_edge(0))) : kNaN;
   if (ax.kind == kOverlayFlow)
     return flow_path(ax, src, nullptr);
@@ -523,7 +524,7 @@ double detail::overlay_last(const OverlayAxis &ax, const Source &src, const Cloc
 // 一条的线 (叠加图 / 走势格同一核): A 股钟 = 本图的线; 墙钟 (ck 非空) = Line24 的两个来处: 外盘 raw_line (源的原始根) ⇄ 其余 本图的线 + hold_line; false = 不画
 //   (外盘只画合成分钟: 其日挂本所的轴, 日轴的日可以全无其根, 如只看明天 / 周末)
 bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
-  if (src.ref.is(kForeign)) // 外盘的分钟挂本所的轴: 只在墙钟上画原始根 (资金流无外盘)
+  if (!src.ref.a_clock()) // 外盘挂本轴本历: 只在墙钟上画原始根 (资金流无外盘)
     return ck && raw_line(cx, src, *ck, l);
   if (!kOverlayDefs[cx.ax.kind].line(cx, p, src, l))
     return false;
@@ -533,7 +534,7 @@ bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Sour
   return true;
 }
 
-// 同一日轴下各条与净流入柱独立更新。线上的成交点由对应键的 pick 保活。
+// 各条 (LineCol 的行, 同走势列) 与净流入柱各自按键更新; 线上的成交点由键里的 pick 保活
 struct OverlayKey {
   Source src;
   OverlayPick pick;
@@ -541,12 +542,8 @@ struct OverlayKey {
   double minute = 0;
   bool operator==(const OverlayKey &) const = default;
 };
-struct OverlayData {
-  std::vector<base::Stage<OverlayKey, Overlay>> lines;
-  base::Stage<std::pair<Source, std::string>, NetBars> net;
-};
-struct OverlayCache : base::Stage<OverlayAxis, OverlayData> {
-  ClockCache clock; // 墙钟横轴 (涨跌幅图; 按横轴所铺时段折叠; 随口径的日轴, 线随之重建)
+struct OverlayCache : LineCol<OverlayKey, Overlay> {
+  base::Stage<std::tuple<uint64_t, Source, std::string>, NetBars> net; // (口径 gen, 源, 名) → 0 轴净流入柱
 };
 
 int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot) {
@@ -559,7 +556,7 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
       st.clock = in[static_cast<size_t>(SessionId::A)] ? kClockA : in[static_cast<size_t>(SessionId::Us)] ? kClockUS
                                                                                                           : kClock24,
       st.clock_set = true;
-    const bool fx = std::ranges::any_of(picks, [](const OverlayPick &p) { return p.ref.is(kForeign); });
+    const bool fx = std::ranges::any_of(picks, [](const OverlayPick &p) { return !p.ref.a_clock(); });
     if (fx && !st.foreign) {
       if (st.clock == kClockA)
         st.clock = in[static_cast<size_t>(SessionId::Us)] ? kClockUS : kClock24;
@@ -585,33 +582,31 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   const Frame &f = mk.now();
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
-  OverlayCache &cache = *st.cache[kind];
-  const Clock24 *ck = ax.wall() ? cache.clock.of(ax.days, ax.fold()) : nullptr;
-  cache.update(ax, [](OverlayData &c) { c = {}; });
-  OverlayData &c = cache.val;
-  c.lines.resize(picks.size());
-  const double minute = ck ? std::floor(wall_live()) : 0;
+  OverlayCache &c = *st.cache[kind];
+  c.begin(ax);
+  const Clock24 *ck = c.ck();
   std::vector<std::reference_wrapper<const Overlay>> ls;
   ls.reserve(picks.size());
   for (size_t i = 0; i < picks.size(); ++i) {
     const OverlayPick &p = picks[i];
     const Source src = f.of(p.ref);
-    c.lines[i].update({src, p, one, minute}, [&](Overlay &l) {
-      l = {.pick = i, .name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
-      if (!overlay_path({ax, one}, p, src, ck, l)) {
-        l = {};
+    Overlay &l = c.row(p.ref, {src, p, one, c.minute}, [&](Overlay &o) {
+      o = {.name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
+      if (!overlay_path({ax, one}, p, src, ck, o)) {
+        o = {};
         return;
       }
       if (p.trades)
-        l.dots = trade_dots(*p.trades, ax.days, l.x.size(), [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
-      segs(l);
+        o.dots = trade_dots(*p.trades, ax.days, o.x.size(), [&](size_t j) { return ImPlotPoint(o.x[j], o.y[j]); });
+      segs(o);
     });
-    if (!c.lines[i].val.x.empty())
-      ls.emplace_back(c.lines[i].val);
+    l.pick = i;
+    if (!l.x.empty())
+      ls.emplace_back(l);
   }
   if (net) {
     const auto &name = one ? picks.front().name : features::pool::basket_table().name(all_eq.key);
-    c.net.update({f.of(refs.back()), name}, [&](NetBars &b) { b = net_bars(c.net.key.first, name, ax.days); });
+    c.net.update({c.gen, f.of(refs.back()), name}, [&](NetBars &b) { b = net_bars(std::get<1>(c.net.key), name, ax.days); });
   }
   char note[256];
   const bool gap = coverage(*f.view, f.stock.get(), note, sizeof(note));

@@ -2,8 +2,8 @@
 //   时间线与账本:
 //     Step / Act      全会话唯一真相: 一步 = 发给大脑的一条消息 → 它交来的一个调用 → 执行 (调用编号 #<步>); Act = Call + Span + 分段 Lap + ToolOut
 //     ToolOut         一个调用的封存 = 结论 Outcome (做成与否 / 一行 / 账本作用 / 模式, 与结果 Res 同一份) + 收尾时成文的原文 / 折叠 (随存档) + 结果本身
-//     Tally           时间线的纯折叠 tally_of(Steps, now) (在跑的补到 now); finished / adopted_of / staged_of 同为纯函数; 账本只读 Effect, 不认具体工具
-//   工具契约: 一律 Call 进 → 结果 Res 出, 不碰 Act; 四形 = 四个函数类型, 清单 AGENT_TOOLS 按形声明各行实现列的函数 (同组可共用一个; 签名不合即编译错):
+//     Tally           时间线的纯折叠 tally_of(Steps, now) (在跑的补到 now); 次数与名单同一趟取, 账本只读 Effect
+//   工具契约: 一律 Call 进 → 结果 Res 出, 不碰 Act; 四种生命周期, 三种函数签名, 按 AGENT_TOOLS 声明:
 //     Sync   SyncSig   (Call, Seat) → ResPtr      当场做完
 //     Human  HumanSig  (Call, Seat) → ResPtr      同 Sync 形; 交出问卷 → 人点选 → 交答案即成文
 //     Pure   PureSig   (Call, Bay)  → ResPtr      纯后台, 算完即是结果
@@ -11,7 +11,7 @@
 //   结果 Res = 结论 Outcome (做成与否 ok / 一行 title / 账本作用 fx / 模式 mode: 落在模式表的哪一行, 空 = 本工具的 fail) + 版式 pg + 折叠 (gist + 逐行 keys, 或 keep 原文照留),
 //     由工具当场填齐; 没做成 Fail 也是一个 Res; 调用标题末尾的结局由模式表给 (ModeDef::tag);
 //     开拍后内容还会变的 (eval_factor 后台收尾 / ask_human 作答 / 作废 / 存档复原) 由 redo 按此刻重排; 成文 (原文 / 折叠 / 截断) 只在收尾一处
-//   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 只读快照 ViewEnv + 计算流), 见 Lab.hpp
+//   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 请求快照 ViewEnv + 计算流), 见 Lab.hpp
 //   Rig  实验台底座 (Desk + Lab + Notes + 时间线 + doomed + 钟 Watch): bind 绑作用域 (会话 / 工作台 / 输出样例 / Mine 页浏览同一处);
 //        末步调用的一生 open → pump (Lab) / answer (Human) → 收尾; abort 随时作废; restore 存档复原
 //        时段一律按 Rig 自己的钟落 (会话的钟可定格, 工作台恒走), 调用方不传时刻
@@ -105,7 +105,6 @@ struct Res : Outcome {
   virtual nlohmann::ordered_json save() const { return nullptr; }             // 存档 (null = 不存)
   void list(Mode m, std::string g) { mode = m, title = gist = std::move(g); } // 列表型 (find / doc / note): 一句关键数既是一行也是折叠
 };
-using ResPtr = std::shared_ptr<Res>;
 
 // 没做成: 原文一行原因 (含参数名与怎么改), 不给模式 (落本工具的 fail), 折叠后 "没做成: why" (不给 why = 原因的开头)
 ResPtr fail(std::string text, std::string why = {});
@@ -175,6 +174,7 @@ struct Tally {
   Per<Tool, int> calls{}, fails{};
   Per<Verdict, int> verdicts{};
   int submitted = 0, adopted = 0;
+  std::set<std::string> staged_files, adopted_names; // 含在跑的候选 / 去重的入库名
   double llm_s = 0.0, act_s = 0.0;
   llm::Usage usage;
 
@@ -184,7 +184,7 @@ struct Tally {
   template <class G = AnyTool>
   int failed(G g = {}) const { return sum(fails, g); }
   int n(Verdict v) const { return verdicts[v]; }
-  int staged() const { return n(Tool::EvalFactor) - n(Verdict::Unstaged); }
+  int staged() const { return static_cast<int>(staged_files.size()); }
   std::string by_cat() const; // 逐类调用数 "观察 3 · 调参 2 · …" (没有调用的类不写)
 
 private:
@@ -199,8 +199,6 @@ private:
 
 Tally tally_of(Steps ss, double now);       // 发出的回复与开始的调用 (在跑的计到 now; 失败 / 结局 / 提交 / 入库只计做完的)
 bool finished(Steps ss);                    // 末个发出的一步之前 finish 已做完且收了尾: 会话结束 (再发出一条即作罢)
-std::set<std::string> adopted_of(Steps ss); // 做成的入库的英文名
-std::set<std::string> staged_of(Steps ss);  // 开拍了的调用落下的候选文件 (回测备料即落, 在跑的也算)
 
 // ---- 台面与四形 ----
 struct Seat {
@@ -225,7 +223,7 @@ using LabSig = Prep(const Call &, Seat &);
 using HumanSig = SyncSig;
 
 // ---- 全部工具函数的声明 (清单一行 = 实现列按形的签名; 同组共用的重复声明无妨): 定义在 tools/<工具>/*.cpp ----
-#define AGENT_TOOL_DECL(T, id, cn, F, B, Fn, A) F##Sig Fn;
+#define AGENT_TOOL_DECL(T, id, cn, F, B, Fn, A, R) F##Sig Fn;
 AGENT_TOOLS(AGENT_TOOL_DECL)
 #undef AGENT_TOOL_DECL
 
@@ -234,9 +232,6 @@ AGENT_TOOLS(AGENT_TOOL_DECL)
 Prep open_tool(const Call &c, Seat &s);
 using RestoreFn = ResPtr (*)(const Call &, const nlohmann::ordered_json &);
 RestoreFn restore_tool(Tool t);
-
-// 存档的时间线 saved (与 timeline 逐步对应) 里各调用存了的结果读回 timeline (只读存档, 读不回即抛: 在存档的 disk::load 里调; 接上台面见 Rig::restore)
-void load_results(const nlohmann::ordered_json &saved, std::vector<Step> &timeline);
 
 // ---- 统一调用底座 Rig (Mine / Bench 共用): 只驱动末步的调用 ----
 struct Rig {
@@ -264,7 +259,7 @@ struct Rig {
   bool pump_act();        // 收 Lab 的 tick (分段 / 收尾; 重算收尾即重扫候选); true = 末步调用刚做完
   void answer_act();      // 交 ask_human 的答案
   void abort_act();       // 作废在跑的 (落了文件的回测删候选)
-  void restore(Seat &s);  // 载入的时间线里 load_results 读回的各结果在当前台面上复原 (bind + redo)
+  void restore(Seat &s);  // 读回的各结果在当前台面上复原 (bind + redo)
 
 private:
   bool refreshing_ = false;

@@ -103,12 +103,28 @@ void stack(Panel &p, const std::string &name, std::initializer_list<const char *
   p.names.push_back(name);
 }
 
-void lock(const fs::path &dir) {
+void lock(const fs::path &dir, const fs::path &projection) {
   Panel p(dir / "scores.csv");
   stack(p, "rank_book", {"book_blend", "diffusion_blend", "inventory_blend", "selling_blend", "liquidity_blend"});
   stack(p, "rank_joint",
         {"price_blend", "book_blend", "diffusion_blend", "inventory_blend", "selling_blend", "liquidity_blend",
          "combined_blend", "all_blend"});
+  if (!projection.empty()) {
+    Panel aux(projection);
+    assert(aux.rows.size() == p.rows.size());
+    for (size_t i = 0; i < p.rows.size(); ++i)
+      assert(aux.rows[i].date == p.rows[i].date && aux.rows[i].m == p.rows[i].m);
+    for (size_t i = 0; i < aux.names.size(); ++i) {
+      assert(std::ranges::find(p.names, aux.names[i]) == p.names.end());
+      p.names.push_back(aux.names[i]);
+      p.scores.push_back(std::move(aux.scores[i]));
+    }
+    stack(p, "rank_micro",
+          {"book_blend", "inventory_blend", "liquidity_blend", "micro_level", "micro_scale", "micro_shrink"});
+    stack(p, "combined_stack",
+          {"price_blend", "price_level", "combined_blend", "liquidity_blend", "all_shrink", "combined_cost_scale",
+           "micro_shrink"});
+  }
   int n = p.rows.size();
   int base = p.index("price_blend");
   std::ofstream stats(dir / "rank_ic.csv");
@@ -175,6 +191,6 @@ void lock(const fs::path &dir) {
 }
 } // namespace timing
 int main(int argc, char **argv) {
-  assert(argc == 2 && "lockic CHECKPOINT");
-  timing::lock(argv[1]);
+  assert((argc == 2 || argc == 3) && "lockic CHECKPOINT [RANKFIT_CSV]");
+  timing::lock(argv[1], argc == 3 ? argv[2] : "");
 }
