@@ -55,6 +55,7 @@
 #include "market/gui/Chart.hpp"
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -117,17 +118,23 @@ struct TabBoardState {
     }
   };
   struct Lines {
+    struct Amount {
+      live::Sides<double> yuan;
+      bool pending = false, failed = false, owed = false;
+      std::string tip;
+    };
     struct Legs {
       const live::rebal::Hold *hold = nullptr;
       const live::rebal::Target *target = nullptr;
       const live::Term *buy = nullptr; // 候选行可买的条款
+      Amount amount;
     };
     std::unordered_map<std::string, Legs> by_code;
     std::vector<live::board::Row> tail; // 目标在前, 名单在后
   };
   base::Stage<OrderKey, std::vector<size_t>> order;
   base::Stage<std::tuple<uint64_t, uint64_t, uint64_t>, Factors> factors;
-  base::Stage<std::pair<uint64_t, uint64_t>, Lines> lines;
+  base::Stage<std::tuple<uint64_t, uint64_t, std::shared_ptr<const app::WatchList>, bool>, Lines> lines;
   std::string sel;                                   // 选中的代码 (行情图看它)
   bool fin = false;                                  // 持仓行买入走融资
   bool armed = false;                                // 解锁买卖

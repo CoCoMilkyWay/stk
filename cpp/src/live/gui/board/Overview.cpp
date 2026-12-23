@@ -181,7 +181,7 @@ void free_row(app::LiveHub &hub, TabBoardState &st, const View &v, const std::st
   mark(fo.kind == K::Stock && free.contains(fo.id), false);
 }
 
-void strat_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::app::Fund::Pool &p, const live::app::Fund::Strat &s) {
+void strat_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::app::Fund::Pool &p, const live::app::Fund::Strat &s, size_t first) {
   ImGui::PushID(s.name.c_str());
   begin_box("##strat", kit::Tone::Light, focused(hub, K::Strat, s.name));
   const Seg head[] = {{text(), pc(p.e * s.e)}};
@@ -212,16 +212,17 @@ void strat_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::
     right(gray(), "持有");
     ImGui::TableSetColumnIndex(4);
     right(gray(), "换手");
-    for (size_t k = 0; k < v.data.fs.size(); ++k)
-      if (v.data.fs[k].strat == &s)
-        factor_row(hub, st, v, k);
+    for (size_t j = 0; j < s.facs.size(); ++j) {
+      assert(v.data.fs[first + j].factor == &s.facs[j]);
+      factor_row(hub, st, v, first + j);
+    }
     ImGui::EndTable();
   }
   ImGui::EndChild();
   ImGui::PopID();
 }
 
-void pool_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::app::Fund::Pool &p) {
+void pool_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::app::Fund::Pool &p, size_t &first) {
   begin_box("##pool", kit::Tone::Mid, focused(hub, K::Pool, p.name));
   const Seg head[] = {{text(), pc(p.e)}};
   if (box_head(hub, st, K::Pool, p.name, pool_name(st, p.name), kAcc, head)) {
@@ -232,8 +233,10 @@ void pool_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::a
       c.row("只数", strf("%zu", m->size()));
     c.show();
   }
-  for (const live::app::Fund::Strat &s : p.strats)
-    strat_box(hub, st, v, p, s);
+  for (const auto &s : p.strats) {
+    strat_box(hub, st, v, p, s, first);
+    first += s.facs.size();
+  }
   free_row(hub, st, v, p.name, p.cash);
   ImGui::EndChild();
 }
@@ -349,12 +352,14 @@ void overview(app::LiveHub &hub, TabBoardState &st, const View &v) {
       ImGui::TableSetupColumn(strf("##p%zu", i).c_str(), ImGuiTableColumnFlags_WidthStretch, static_cast<float>(pools[i].e) + 0.25f);
     ImGui::TableSetupColumn("##side", ImGuiTableColumnFlags_WidthFixed, em * 8);
     ImGui::TableNextRow();
+    size_t first = 0;
     for (size_t i = 0; i < pools.size(); ++i) {
       ImGui::TableSetColumnIndex(static_cast<int>(i));
       ImGui::PushID(static_cast<int>(i));
-      pool_box(hub, st, v, pools[i]);
+      pool_box(hub, st, v, pools[i], first);
       ImGui::PopID();
     }
+    assert(first == v.data.fs.size());
     ImGui::TableSetColumnIndex(static_cast<int>(pools.size()));
     lock_box(hub, st, v);
     begin_box("##out", kit::Tone::Mid, focused(hub, K::Free, ""));

@@ -149,9 +149,7 @@ void confirm_run(app::LiveHub &hub, TabBoardState &st) {
   if (!p) {
     ImGui::TextDisabled("试算已失效");
   } else {
-    int sell = 0, buy = 0;
-    for (const live::rebal::Order &o : p->orders)
-      (o.side < 0 ? sell : buy)++;
+    const int buy = p->picked, sell = static_cast<int>(p->orders.size()) - buy;
     ImGui::Text("范围 %s: 卖 %d 单、现金买 %d 单, 买入 %s, 成本约 %.0f 元?", focus_name(hub, st).c_str(), sell, buy, money(hub, p->use).c_str(), p->cost);
     ImGui::TextDisabled("先卖后买, 一单没下成只记下、接着下; 末了刷新一轮, 按持仓变动回写范围内的因子, 范围外的不动");
   }
@@ -226,7 +224,7 @@ ImGuiTableColumnFlags col_flags(int c) {
 }
 
 // 排序键: 代码 / 名称按串, 其余按数值 (空值 = kNoKey); 融资·可卖按融资占市值; 目标按目标市值
-kit::SheetKey sort_key(const live::board::Row &r, int c, const View &v, const app::LiveHub &hub) {
+kit::SheetKey sort_key(const live::board::Row &r, int c, const View &v) {
   const auto num = [](const std::optional<double> &x) { return x.value_or(kit::kNoKey); };
   switch (c) {
   case kColCode:
@@ -244,7 +242,7 @@ kit::SheetKey sort_key(const live::board::Row &r, int c, const View &v, const ap
   case kColMv:
     return num(r.market_value);
   case kColTgt:
-    return static_cast<double>(v.want(r)) * v.price(r.code, hub);
+    return v.value(r.code, v.want(r));
   case kColBars:
     return r.margin_value && r.market_value.value_or(0) > 0 ? *r.margin_value / *r.market_value : kit::kNoKey;
   default:
@@ -259,7 +257,7 @@ const std::vector<size_t> &sorted(TabBoardState &st, const live::board::Frame &f
   st.order.update({hub.board_gen(), so.col == kColTgt ? hub.plan_gen() : 0, so}, [&](auto &rows) {
     rows.resize(f.rows.size());
     std::iota(rows.begin(), rows.end(), size_t{0});
-    sheet_order(rows, so, [&](size_t i) { return sort_key(f.rows[i], so.col, v, hub); }, [&](size_t i) { return f.rows[i].closed; });
+    sheet_order(rows, so, [&](size_t i) { return sort_key(f.rows[i], so.col, v); }, [&](size_t i) { return f.rows[i].closed; });
   });
   return st.order.val;
 }
@@ -348,20 +346,12 @@ void sell_slider(app::LiveHub &hub, const live::rebal::Hold &h, bool priv) {
 }
 
 // 一行的调仓: 金额 (买 / 卖)、成本、悬停说明; 持仓行带卖 (h, 拖到 n 股), 要买的带一腿 (t)
-struct Amount {
-  double buy = 0, sell = 0;
-};
-struct RowPlan {
-  Amount amount;
+using Amount = TabBoardState::Lines::Amount;
+Amount amount_of(const live::rebal::Hold *h, int64_t n, const live::rebal::Target *t, bool priv) {
+  Amount p;
   double slip = 0, fee = 0;
-  bool pending = false, failed = false; // 拖了卖出而试算还没回算 / 有单不成或不可买
-  bool owed = false;                    // 卖的这只有融资负债 (回款先还它; 卖额标橙)
-  std::string tip;
-};
-RowPlan row_plan(const live::rebal::Hold *h, int64_t n, const live::rebal::Target *t, bool priv) {
-  RowPlan p;
   const auto line = [&](const std::string &s) { p.tip += (p.tip.empty() ? "" : "\n") + s; };
-  const auto take = [&](const live::rebal::Order &o) { p.slip += o.slip, p.fee += o.fee; };
+  const auto take = [&](const live::rebal::Order &o) { slip += o.slip, fee += o.fee; };
   std::vector<std::string> fails;
   if (t) {
     if (!t->why.empty())
@@ -369,7 +359,7 @@ RowPlan row_plan(const live::rebal::Hold *h, int64_t n, const live::rebal::Targe
     else if (!t->skip.empty())
       line("不补: " + t->skip);
     if (t->leg.order) {
-      p.amount.buy += t->leg.order->amount;
+      p.yuan[live::kBuy] = t->leg.order->amount;
       take(*t->leg.order);
     } else if (!t->leg.skip.empty())
       fails.push_back(strf("买 %s 不成单: %s", priv ? app::kMask : live::app::wan(t->leg.want).c_str(), t->leg.skip.c_str()));
@@ -377,7 +367,7 @@ RowPlan row_plan(const live::rebal::Hold *h, int64_t n, const live::rebal::Targe
   if (h && !h->stay.empty())
     line("不卖: " + h->stay);
   if (h && n) {
-    p.amount.sell = static_cast<double>(n) * h->price;
+    p.yuan[live::kSell] = static_cast<double>(n) * h->price;
     p.owed = h->debt > 0;
     if (n != std::min(h->sell, h->avail))
       p.pending = true;
@@ -388,24 +378,23 @@ RowPlan row_plan(const live::rebal::Hold *h, int64_t n, const live::rebal::Targe
     } else
       fails.push_back(strf("卖 %s 不成单: %s", priv ? app::kMask : live::app::wan(h->leg.want).c_str(), h->leg.skip.c_str()));
   }
-  if (p.slip || p.fee)
-    line(strf("成本 %.0f 元: 滑点 %.0f · 费 %.0f", p.slip + p.fee, p.slip, p.fee));
+  if (slip || fee)
+    line(strf("成本 %.0f 元: 滑点 %.0f · 费 %.0f", slip + fee, slip, fee));
   for (const std::string &s : fails)
     line(s);
   p.failed = !fails.empty();
   return p;
 }
 // 金额格: 买/卖 W, 买红卖绿 (owed = 卖的这只有融资负债: 卖额橙), 0 占位不着色; 拖了还没回算 …, 有单不成 ✗; 悬停出说明; 计入合计
-void amount_cell(const RowPlan &p, bool priv, Amount *sum) {
-  if (sum)
-    sum->buy += p.amount.buy, sum->sell += p.amount.sell;
+void amount_cell(const Amount &p, bool priv) {
+  const double buy = p.yuan[live::kBuy], sell = p.yuan[live::kSell];
   bool hover = false;
-  if (p.amount.buy || p.amount.sell) {
+  if (buy || sell) {
     if (priv)
       masked_num(), hover = ImGui::IsItemHovered();
     else {
       const auto num = [](double v, const ImVec4 &c) { return v ? Seg{c, strf("%.1f", v / 1e4)} : Seg{gray(), "0"}; };
-      hover = right_segs(std::array{num(p.amount.buy, side_col(live::kBuy)), Seg{gray(), "/"}, num(p.amount.sell, p.owed ? kHot : side_col(live::kSell)),
+      hover = right_segs(std::array{num(buy, side_col(live::kBuy)), Seg{gray(), "/"}, num(sell, p.owed ? kHot : side_col(live::kSell)),
                                     Seg{gray(), p.pending ? "W…" : p.failed ? "W✗"
                                                                             : "W"}});
     }
@@ -417,7 +406,7 @@ void amount_cell(const RowPlan &p, bool priv, Amount *sum) {
 }
 
 // 归属格: 持有 / 要持有它的各因子 (色点 + 排名 + ▲▼) 与未分配 (空心圈 + 金额); 锁仓的只写「锁仓」; 只说金额, 不说股数
-void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
+void own_cell(const app::LiveHub &hub, const View &v, const std::string &code, const TabBoardState::Factors::Stock &stock) {
   if (hub.in().cfg.lock.contains(code))
     return text_col(kHot, "锁仓");
   bool first = true;
@@ -426,16 +415,16 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
       ImGui::SameLine(0, ImGui::GetFontSize() * 0.4f);
     first = false;
   };
-  for (size_t k = 0; k < v.fs.size(); ++k) {
-    const int64_t th = at(v.fs[k].factor->theo, code), tg = at(v.target(k), code);
-    if (!th && !tg)
-      continue;
+  for (const Pick *pick : stock.owners) {
+    const size_t k = pick->factor;
+    const auto &a = v.data.fs[k];
+    const int64_t th = pick->theo, tg = pick->tgt;
     gap();
     ImGui::BeginGroup();
     dot(factor_col(k));
     ImGui::SameLine(0, 0);
-    const std::optional<float> p = hub.pct(v.fs[k], code);
-    const live::app::Fund::Band b = p ? v.fs[k].factor->band(factor::stat::r16_quant(*p)) : live::app::Fund::kOut;
+    const auto p = pick->pct;
+    const live::app::Fund::Band b = p ? a.factor->band(factor::stat::r16_quant(*p)) : live::app::Fund::kOut;
     text_col(b == live::app::Fund::kIn ? kAcc : b == live::app::Fund::kOut ? gray()
                                                                            : text(),
              p ? strf("%.0f", std::max(1.0f, (1 - *p) * 100)) : std::string("—"));
@@ -445,13 +434,13 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     }
     ImGui::EndGroup();
     if (ImGui::IsItemHovered())
-      kit::Card{.title = v.fs[k].strat->name + " › " + hub.info(*v.fs[k].factor).name}
-          .row("市值", tg != th ? money(hub, static_cast<double>(th) * v.price(code, hub)) + " → " + money(hub, static_cast<double>(tg) * v.price(code, hub))
-                                : money(hub, static_cast<double>(th) * v.price(code, hub)))
+      kit::Card{.title = a.strat->name + " › " + hub.info(*a.factor).name}
+          .row("市值", tg != th ? money(hub, v.value(code, th)) + " → " + money(hub, v.value(code, tg)) : money(hub, v.value(code, th)))
           .row("排名", rank_text(p))
           .show();
   }
-  if (const int64_t fr = v.free_at(code); fr > 0) {
+  if (stock.free > 0) {
+    const auto mv = money(hub, v.value(code, stock.free));
     gap();
     ImGui::BeginGroup();
     const float h = ImGui::GetTextLineHeight();
@@ -459,11 +448,11 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code) {
     ImGui::Dummy(ImVec2(h * 0.6f, h));
     ImGui::GetWindowDrawList()->AddCircle(ImVec2(p.x + h * 0.25f, p.y + h * 0.5f), h * 0.2f, ImGui::GetColorU32(gray()), 0, 1.2f);
     ImGui::SameLine(0, 0);
-    text_col(gray(), money(hub, static_cast<double>(fr) * v.price(code, hub)));
+    text_col(gray(), mv);
     ImGui::EndGroup();
     if (ImGui::IsItemHovered()) {
-      kit::Card{.title = "未分配 " + money(hub, static_cast<double>(fr) * v.price(code, hub)) + " · 调仓不动"}
-          .note(v.home(code).empty() ? "不在任何池" : "池持有里没被本池因子认领的 (仍算池资金)")
+      kit::Card{.title = "未分配 " + mv + " · 调仓不动"}
+          .note(stock.pooled ? "池持有里没被本池因子认领的 (仍算池资金)" : "不在任何池")
           .show();
     }
   }
@@ -494,7 +483,7 @@ TabBoardState::Lines lines_of(const app::LiveHub &hub, const live::board::Frame 
   const auto &in = hub.in();
   const auto &quotes = *hub.board().quotes;
   auto &by = out.by_code;
-  by.reserve(f.rows.size() + in.list->codes.size() + (plan ? plan->targets.size() : 0));
+  by.reserve(f.rows.size() + hub.list()->codes.size() + (plan ? plan->targets.size() : 0));
   for (const auto &r : f.rows)
     by.try_emplace(r.code);
   const auto add = [&](const std::string &code, const live::rebal::Target *t) {
@@ -520,21 +509,24 @@ TabBoardState::Lines lines_of(const app::LiveHub &hub, const live::board::Frame 
     for (const auto &t : plan->targets)
       add(t.code, &t);
   }
-  for (const auto &code : in.list->codes)
+  for (const auto &code : hub.list()->codes)
     add(code, nullptr);
+  for (auto &[code, x] : by)
+    if (x.hold || x.target)
+      x.amount = amount_of(x.hold, x.hold ? live::rebal::selling(*x.hold, in.cfg) : 0, x.target, hub.priv());
   return out;
 }
 
 void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::RiskHub &risk, TabBoardState &st, const View &v, const live::board::Frame &f, bool can) {
   const live::Snapshot &s = *hub.board().snap;
   const auto *plan = v.plan;
-  st.lines.update({hub.board_gen(), hub.plan_gen()}, [&](auto &x) { x = lines_of(hub, f, plan); });
+  st.lines.update({hub.board_gen(), hub.plan_gen(), hub.list(), hub.priv()}, [&](auto &x) { x = lines_of(hub, f, plan); });
   const auto &lines = st.lines.val;
   const app::Focus &fo = hub.in().focus;
   const bool priv = hub.priv();
   // 在不在选中的里: 账户 = 全部; 一只 = 只它 (不滤, 只亮); 未分配 = 其中的; 池 = 池持有 + 其内因子要持有的; 策略 / 因子 = 其内因子持有 / 要持有的
   const bool sub = fo.kind != K::Account && fo.kind != K::Stock;
-  const auto in_focus = [&](const std::string &code) {
+  const auto in_focus = [&](const std::string &code, const TabBoardState::Factors::Stock &stock) {
     if (fo.kind == K::Free || fo.kind == K::Pool) {
       const bool free = at(v.split.free_in(fo.id), code) > 0;
       if (fo.kind == K::Free || free)
@@ -542,14 +534,11 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     }
     if (fo.kind == K::Lock)
       return hub.in().cfg.lock.contains(code);
-    for (size_t k = 0; k < v.fs.size(); ++k)
-      if (app::in_scope(fo, U::Rebal, v.fs[k]) && (at(v.fs[k].factor->theo, code) > 0 || at(v.target(k), code) > 0))
-        return true;
-    return false;
+    return std::ranges::any_of(stock.owners, [&](const Pick *p) { return app::in_scope(fo, U::Rebal, v.data.fs[p->factor]); });
   };
   // 表上一行: 名单 · 只看选中的
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
-  const app::Inputs::List &list = *hub.in().list;
+  const app::WatchList &list = *hub.list();
   if (ImGui::BeginCombo("名单", list.name.empty() ? "(无)" : list.name.c_str())) {
     if (ImGui::Selectable("(无)", list.name.empty()))
       hub.set_list("");
@@ -572,8 +561,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     ImGui::SameLine();
     ImGui::Checkbox("只看选中的", &st.only);
   }
-  std::vector<const char *> heads(std::begin(kHeads), std::end(kHeads));
-  if (!kit::begin_fit("##pos", heads, kFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate, st.pos_fit))
+  if (!kit::begin_fit("##pos", kHeads, kFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate, st.pos_fit))
     return;
   for (int c = 0; c < kColCount; ++c)
     ImGui::TableSetupColumn(kHeads[c], col_flags(c));
@@ -604,7 +592,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
   }
   int held = 0, fin = 0;
   double pos_pct = 0, margin = 0, sellable = 0, tgt_sum = 0;
-  Amount amount;
+  Amount total;
   // 一行的公共格: 代码 (点 = 选中这只) · 名称 (悬停 = 总市值 / 归宿池 / 名单序 / 原因) · 状态 · 融 · 目标 · 归属 · 金额
   const auto code_cell = [&](const std::string &code, bool fade) {
     ImGui::TableSetColumnIndex(kColCode);
@@ -620,15 +608,9 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
       ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(fade ? ImVec4(0, 0, 0, 0.35f) : ImVec4(kAcc.x, kAcc.y, kAcc.z, 0.18f)));
   };
   // 名前的风控标志按持有它的池的标定 (首个持有它的池; 无 = 全市场)
-  const auto pool_of = [&](const std::string &code) -> std::string_view {
-    for (const live::app::Fund::Pool &p : hub.fund().pools)
-      if (p.held.contains(code))
-        return p.name;
-    return features::store::kAllPoolName;
-  };
-  const auto name_cell = [&](const ImVec4 &c, const std::string &code, const std::string &name, const RowPlan &rp) {
+  const auto name_cell = [&](const ImVec4 &c, const std::string &code, const std::string &name, const Amount &rp, const app::Fund::Pool *pool) {
     ImGui::TableSetColumnIndex(kColName);
-    const bool on_mark = beta::gui::risk_mark(risk.find(pool_of(code), code));
+    const bool on_mark = beta::gui::risk_mark(risk.find(pool ? std::string_view(pool->name) : features::store::kAllPoolName, code));
     if (priv)
       return masked();
     text_col(c, name);
@@ -663,7 +645,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     ImGui::TableSetColumnIndex(kColTgt);
     if (!w && !r.balance)
       return;
-    const double tv = static_cast<double>(w) * v.price(r.code, hub), d = tv - mv;
+    const double tv = v.value(r.code, w), d = tv - mv;
     tgt_sum += tv;
     if (priv)
       return masked_num();
@@ -690,7 +672,8 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
       kit::tip("%s %s", what, live::app::wan(*amount_v, true).c_str());
   };
   const auto draw = [&](const live::board::Row &r) {
-    const bool fade = sub && !in_focus(r.code);
+    const auto &stock = v.data.stock(r.code);
+    const bool fade = sub && !in_focus(r.code, stock);
     if (fade && st.only)
       return;
     ImGui::TableNextRow();
@@ -700,8 +683,11 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     margin += r.margin_value.value_or(0);
     sellable += r.sellable_value.value_or(0);
     const double mv = r.market_value.value_or(0);
-    const auto [h, t, buy] = lines.by_code.at(r.code);
-    const RowPlan rp = row_plan(h, h ? live::rebal::selling(*h, hub.in().cfg) : 0, t, priv);
+    const auto &legs = lines.by_code.at(r.code);
+    const auto *h = legs.hold;
+    const auto &rp = legs.amount;
+    for (const int side : live::kSides)
+      total.yuan[side] += rp.yuan[side];
 
     code_cell(r.code, fade);
     if (r.balance) {
@@ -710,8 +696,8 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     }
     const ImVec4 wc = weight_col(r.position_pct, f.top);
     const int64_t want = v.want(r);
-    const bool active = r.balance ? want > 0 : !r.closed && rp.amount.buy > 0;
-    name_cell(active ? kAcc : r.balance ? text() : gray(), r.code, r.name, rp);
+    const bool active = r.balance ? want > 0 : !r.closed && rp.yuan[live::kBuy] > 0;
+    name_cell(active ? kAcc : r.balance ? text() : gray(), r.code, r.name, rp, stock.pool);
     ImGui::TableSetColumnIndex(kColPosPct);
     if (r.position_pct)
       right(wc, strf("%.2f", *r.position_pct));
@@ -720,7 +706,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     if (h) {
       fin_cell(h->financeable, h->rate, h->ratio);
       fin += h->financeable;
-    } else if (buy)
+    } else if (const auto *buy = legs.buy)
       fin_cell(buy->financeable, buy->rate, buy->ratio);
     if (r.quote) {
       ImGui::TableSetColumnIndex(kColOrder);
@@ -740,7 +726,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
       right(wc, live::app::wan(mv));
     tgt_cell(r, want, mv);
     ImGui::TableSetColumnIndex(kColOwn);
-    own_cell(hub, v, r.code);
+    own_cell(hub, v, r.code, stock);
     ImGui::TableSetColumnIndex(kColBars);
     bars_cell(hub, r.margin_value, r.sellable_value, mv);
     if (h) {
@@ -748,7 +734,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
       sell_slider(hub, *h, priv);
     }
     ImGui::TableSetColumnIndex(kColAmt);
-    amount_cell(rp, priv, &amount);
+    amount_cell(rp, priv);
     ImGui::PopID();
   };
   for (const size_t i : sorted(st, f, v, hub))
@@ -803,12 +789,10 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
   ImGui::TableSetColumnIndex(kColBars);
   bars_cell(hub, margin, sellable, f.market_value);
   ImGui::TableSetColumnIndex(kColAmt);
-  RowPlan total;
-  total.amount = amount;
   if (plan && plan->cost)
     total.tip = strf("成本 %.0f 元", plan->cost);
-  amount_cell(total, priv, nullptr);
-  end_fit(heads, st.pos_fit);
+  amount_cell(total, priv);
+  end_fit(kHeads, st.pos_fit);
 }
 
 // 事务日志: 落盘文件 + 留给页面的尾巴, 跟到底

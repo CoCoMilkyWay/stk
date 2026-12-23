@@ -4,8 +4,7 @@
 //     持仓帧按 (Snapshot, 行情, 本地库) 重算, 试算按 (Snapshot, 行情, Inputs) 重算 (base::Stage); 只是在等 (行情没齐等) 即留着上一份照显
 //   每帧三个入口: update (任务级, 无论哪页) 本地库变了即重合条款、取快照、对账、两样拉取该拉了即起事务; factors (任务级, 无论哪页、连没连券商) 推进实盘因子;
 //     tick (Board 可见时, 前两者之后) 盯客户端、订阅行情、重算
-//   输入 Inputs 两融条款 + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
-//     改一样即整份换
+//   输入 Inputs 两融条款 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置, 改一样即整份换
 //   资金 Fund: 策略 = 组合 (output/alpha/portfolios, Board 加 / 移), 因子 = 其条目 (进 / 出线 = 条目的缓冲本 m / n, Portfolio 页加入时定), 池 = 条目所在的池;
 //     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/trade/Attrib.hpp) 按快照现价算池占比;
 //     策略与份额 / 池的账 / 理论持股 / 上次调仓 / 锁仓同落 output/live/attrib.json (一件, 同存同删): 新快照齐了即对账 (卖出价 = 当日成交均价 › 快照现价 › 行情现价, 都没有即不对)
@@ -237,7 +236,13 @@ inline bool in_scope(const Focus &f, Focus::Use u, const FactorAt &a) { return i
 // 选中 f 在资金树上的路径: 池 / 策略 / 因子 = 到它; 一份池内未分配 = 到其池; 其余 (或已不在树上) = 全空
 Path path_of(const Fund &fund, const Focus &f);
 
-// GUI 与事务共享的输入; 行情由各自的调用方提供
+// 手动名单只供页面看与下单, 不进试算
+struct WatchList {
+  std::string name, err;
+  std::vector<std::string> codes;
+};
+
+// GUI 与事务共享的试算输入; 行情由各自的调用方提供
 struct Inputs {
   // 两融条款: 券商的 (缓存) 合本地库的个股 → 合并的条款
   struct Terms {
@@ -246,13 +251,6 @@ struct Inputs {
     std::shared_ptr<const live::Terms> merged;       // raw 空 = 空
     std::string err;                                 // 本地库合不了 (没有两融明细等): 非空即不试算、不调仓
   } terms;
-  // 名单只供看与手动下单, 其中可买的随条款订阅
-  struct List {
-    std::string name; // 空 = 不看
-    std::vector<std::string> codes;
-    std::string err; // 读不出的原因
-  };
-  std::shared_ptr<const List> list = std::make_shared<const List>();
   std::shared_ptr<const Fund> fund;
   // 因子键 → 此刻的缓冲本 (alpha::portfolios::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
   //   + 池名 → 成分 (池的 Bar 库轴; 打分没到的不在): 池外未分配对账时进先含它的池 (黏性)
@@ -275,7 +273,6 @@ struct Inputs {
   }
   Focus focus;
   live::rebal::Cfg cfg;              // lock (锁仓) 随理论持股落 attrib.json
-  std::array<base::Ymd, 2> pulled{}; // kPulls 序 (0 = 还没拉过)
 };
 
 // 持仓帧 / 试算两样视图同形: 出了 (ready) / 在等 (wait) / 出错 (err); 出错 = 没出, 在等 = 留着上一份照显 (还没有即没出)
@@ -317,7 +314,7 @@ public:
   bool priv() const { return priv_; }
   void set_priv(bool on);
   // 每帧 (任务级): 本地库变了即重合条款 (合并的条款另交账户中枢, Market 个股名前的 R); 取快照 (新的即对账), 不算有人在看; 两样拉取该拉了即起事务
-  void update(const data::asset::Info &info);
+  void update(const data::asset::Info &info, const rule::Fee &fee);
   // 每帧 (任务级, update 之后; asset::Info 已建, quote 本帧已 frame): 策略所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分 (新的一份即重读组合文件);
   //   各因子文件的中文名 / 说明 / 年换手按条目与数据代重读; data = 数据代 (Asset::generation)
   void factors(const features::Feature &feature, market::app::MarketHub &quote, uint64_t data);
@@ -331,7 +328,7 @@ public:
   int quote_sec() const { return quote_sec_; }
   const live::attrib::Split &split() const { return split_.val; }
   const Inputs &in() const { return *in_; }
-  base::Ymd pulled(Pull p) const { return in_->pulled[static_cast<int>(p)]; } // 拉于 (0 = 还没拉过)
+  base::Ymd pulled(Pull p) const { return p == Pull::Ledger ? ledger_ : in_->terms.raw ? in_->terms.raw->pulled : 0; }
   const std::shared_ptr<const Task> &task() const { return task_; }           // 还没有事务 = 空
   const live::trace::Spot &task_at() const { return task_at_; }               // 事务线程此刻在哪 (段栈空 = 不在客户端操作里)
   const std::vector<OrderJob> &orders() const { return *jobs_; }              // 新在前
@@ -352,6 +349,7 @@ public:
   std::unique_ptr<live::Mirror> mirror() const;
 
   std::vector<std::string> lists() const;                          // 名单文件名 (新在前)
+  const std::shared_ptr<const WatchList> &list() const { return list_; }
   void set_list(const std::string &name);                          // 名单文件即重读; 空 = 不看
   void edit_cfg(const std::function<void(live::rebal::Cfg &)> &f); // 改调仓配置 (单票上限落 ui.json)
   void set_focus(Focus f);                                         // 选中 = 本次调仓范围
@@ -403,11 +401,20 @@ private:
   live::Refresh progress_;
   live::Orphans orphans_;
   Input in_;
+  std::shared_ptr<const WatchList> list_ = std::make_shared<const WatchList>();
+  base::Ymd ledger_ = 0;
   std::shared_ptr<const Task> task_;
   live::trace::Spot task_at_;
   std::shared_ptr<const std::vector<OrderJob>> jobs_;
   base::Stage<std::array<int64_t, 3>, int> info_st_;
-  base::Stage<std::pair<Snap, Input>, live::attrib::Split> split_;
+  struct SplitKey {
+    Snap snap;
+    Input in;
+    bool operator==(const SplitKey &o) const {
+      return snap == o.snap && (in == o.in || (in->fund == o.in->fund && in->cfg.lock == o.in->cfg.lock));
+    }
+  };
+  base::Stage<SplitKey, live::attrib::Split> split_;
   base::Stage<std::tuple<Snap, Prices, std::shared_ptr<const live::terms::Local>>, BoardView> board_;
   base::Stage<std::tuple<Snap, Prices, Input>, PlanView> plan_;
   struct Watch {
@@ -415,7 +422,7 @@ private:
     bool missing = false;
   };
   using WatchKey = std::tuple<Snap, std::shared_ptr<const Fund>, std::shared_ptr<const Inputs::Universe>,
-                              std::shared_ptr<const Inputs::List>, std::shared_ptr<const live::Terms>>;
+                              std::shared_ptr<const WatchList>, std::shared_ptr<const live::Terms>>;
   base::Stage<WatchKey, Watch> watch_;
   uint64_t sent_ = 0;
   std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_;

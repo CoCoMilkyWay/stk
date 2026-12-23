@@ -177,13 +177,13 @@ stk/
 │   │   │   │   ├── stat/                               # 🧬 因子评估器 (无流式后端): 因子 + 标签 → 三级出口 Row[H][T] (IC / 分组 / 尾部 / 多空) · 逐日 Sum[H][D] (唯一累加) · HoldStat
 │   │   │   │   │   │                                   #    一条链每环一头: rank (Contract) → pos (Pos) → row (Row 行核) ⇄ book (Book) → fold (Fold) → roll (Roll); 持有期几何与协议表在 lib/rule/Label.hpp
 │   │   │   │   │   ├── Contract.hpp                    # 🧬 语义契约: 视图 / r16 / Row / 尾部 (嵌套层级); 只做多账本, 方向 = 规范串的方向记号 (前导 - = 整体取反, Expr dir_of), 在 r16 源头一次定向; 评估口径 Mode (口径 × 方向 × 收益口径 = 因子 type × 调仓时刻 at) 逐根给, 与标签 Labels (含共用 eo) 分开; Row 恒绝对, 收益口径只在折进 Sum / 逐行读法 (唯一换算式 ret_as) 选; 两后端流程同参序 (x, g, Mode, Span, …)
-│   │   │   │   │   ├── Pos.hpp                         # 🧬 仓位感知唯一核: 交接链 Chain + walk (成员层级一次回走 → 真持有 held ⇄ 续持 cont) + 一格唯一出口 cell + 判据族 InRank / InMask / InBit / InInd; 池基准 (超额基准) = 池内全部有标签的格各自做多的等权批收益
+│   │   │   │   │   ├── Pos.hpp                         # 🧬 仓位感知唯一核: 交接链 Chain + held_level (嵌套成员一次回走) → cell; Payoff = 平仓 close ⇄ 漂移 mark, 只有交接点卖不出才查下一批续持层级; 判据 InRank / InMask / InBit / InInd / 选池位图 InPick
 │   │   │   │   │   ├── Book.hpp                        # 🧬 一块一持有期 BookBlock → 一本一批 BookRow (绝对收益 + TurnFlow); 共用漂移 drift / 成交 Trades: 交接按净差, 整批平仓按漂移权 (E 付平仓行冲击, 撮合价只记量); 池基准 pool_mean / 账目 pnl / 年换手 turn_ann
-│   │   │   │   │   │                                   #    · 目标权 book_rows 按日并行: size / cap / each → 本批 ⇄ 前批格位 → turn_row; 因子两端 × 层级 FactorBooks / 篮子与个股 BasketBooks / 选池 PickBooks
-│   │   │   │   │   │                                   #    · 实持权 buf_rows 按链并行: 每根每行一份秩序 BufOrder → buf_row (实盘同核, 留仓线 (1 − M)(1 − N/2), 入场线 1 − M) → 偏离带调权; 预看一批定续持, 跨块只带各链末批成员和实持权; 不交接按日并行, 缓冲各档同算一次
+│   │   │   │   │   │                                   #    · 目标权 book_rows 按日并行: 账集 size / cap / each → Targets 按 (资产, 本号) 收格位 → turn_row; 相邻批交接直接复用前批。因子两端 × 层级 FactorBooks / 篮子与个股 BasketBooks / 选池 PickBooks
+│   │   │   │   │   │                                   #    · 实持权 buf_rows 按链并行: 每根一份 RankOrder × 请求本 BufBooks (同持仓率各档共扫) → buf_row (实盘同核) → 偏离带调权; 预看一批定续持, 同刻型跨块只带各链末批成员和漂移权, 分钟型日内切链, 不交接的各档共用一本
 │   │   │   │   │   ├── Fold.hpp                        # 🧬 逐建仓日 Sum (Row 的可合并和, 字段表 SUM_*_FIELDS 共用) → stat_of → HoldStat; 期线 LedgerLines / 账线 BookLines 直收 BookRow: Realize 按 1/h̄ 折算, 收益记平仓行 ⇄ 流水记建仓行, 净 = 毛 − Fee::cost
 │   │   │   │   │   ├── Roll.hpp                        # 🧬 逐日 Sum → summarize: 窗 mono (评估期 / 10 窗内组和的分层单调) 的中位 = Search 打分 / 因子表 score; 按中位定向 (负 = 规范串翻转), 全期与滚动窗共用定向后的日净值
-│   │   │   │   │   ├── Row.hpp / Row.cuh               # 🧬 行核宿主版 / 设备版 (同名同参序)
+│   │   │   │   │   ├── Row.hpp / Row.cuh               # 🧬 行核宿主版 / 设备版: 标签秩用 ord16; 宿主 CS 按需随秩同出 RankOrder (定向降序, 并列按资产升序), TS / 设备回传 / 实盘从 r16 排
 │   │   │   │   │   └── Cpu.hpp / Gpu.cuh               # 🧬 CPU / GPU 后端 (GPU 唯一累加核: 一 warp 一 (候选, 整日段, 持有期); 单候选按日撒满 / 批同块共标签行)
 │   │   │   │   ├── {ts,cs}/                            # 🧬 时序 / 截面算子三后端 (同名 struct, 缺一编译错): Stream.hpp 实盘流式 / Cpu.hpp 挖掘批算 / Gpu.cuh CUDA
 │   │   │   │   ├── expr/                               # 🧬 因子表达式: 前缀式 ↔ DAG
@@ -198,7 +198,7 @@ stk/
 │   │   │   │   │   └── Space.hpp                       # 🧬 参数空间: slots_of 合并同名绑定、按槽数定预算 → set_ranges 按首块有效资产数定区间 → 低差异采样
 │   │   │   │   └── check/                              # 🧬 三后端对拍 (在全部算子与评估器之上; 消费者 = op_check CLI 与 GUI OperatorsService, 口径同一份; 各在被对拍者的 ::check)
 │   │   │   │       ├── Op.hpp                          # 🧬 算子对拍 (factor::check): 造数 / 输入配方 / 容差 / 比较 / 三后端驱动 (stream 为 golden)
-│   │   │   │       ├── Stat.hpp                        # 🧬 评估器对拍 (factor::stat::check): CPU ↔ GPU 三级出口 + 账集 ↔ 行核 + 缓冲账封板跨块交接 (全格 ⇄ 单本) + 批 ≡ 单候选 + 分块 ≡ 整块
+│   │   │   │       ├── Stat.hpp                        # 🧬 评估器对拍 (factor::stat::check): CPU ↔ GPU 三级出口 + 账集 ↔ 行核 + 封板交接 (平仓 ⇄ 漂移) / 缓冲跨块 (全格 ⇄ 单本, 择时 T+2 多本) + 批 ≡ 单候选 + 分块 ≡ 整块
 │   │   │   │       └── Main.cpp                        # 🧬 op_check 命令行 (独立 target): profile × d 全扫
 │   │   │   ├── disk/                                   # 💽 落盘: output/ 的唯一布局 + 唯一路径入口
 │   │   │   │   ├── Disk.hpp                            # 💽 段表 DISK_SEGS (字段 × 写法 × 值域) × 布局表 DISK_LAYOUT (一行一节点); name ⇄ parse / path ⇄ list / read ⇄ write (原子) · append / ensure ⇄ remove (墓碑);
@@ -354,7 +354,7 @@ stk/
 │   │   │   │   │                                       #    · 调仓日历 src_of / rebal_at (日频 / 周频) + 持仓权 Strip::omega (源行目标权随漂移序列: 价 grow = 行情价格指数 / 画像 ⇄ 账 gain = 账集前一批的续持收益链, 不换源的日无交易): 选股表 / 篮子账 / 行情篮子 / 回测池篮子同一份
 │   │   │   │   │                                       #    · 选股表 Picks (带原料带): 子池表各池在原料带每行的成员 → 子池库 / 篮子成员 (features/pool/Basket.hpp members: 行情篮子 / 回测池篮子);
 │   │   │   │   │                                       #      单日 picks_at (实盘的今天) 只读源行那一日, 同一份行核, 不建全史
-│   │   │   │   │                                       #    · 篮子账 perf → Perf = 账线 BookLines (线为权重; book_rows 直落, 与行情篮子账同形; 标签解码 metacol::lab_bits / 池基准 pool_mean 与评估装载同一份): Beta → Style 的参数网格回测; all_bar = Style / 行情篮子 / CTA 同一段开场
+│   │   │   │   │                                       #    · 篮子账 perf → Perf = 账线 BookLines (逐日成员位图, 等权 / 加权共用一次仓位判定; book_rows 直落, 与行情篮子账同形; 逐格标签 LabelData 解码 metacol::lab_bits): Beta → Style 的参数网格回测; all_bar = Style / 行情篮子 / CTA 同一段开场
 │   │   │   │   ├── Panel.hpp                           # 🧮 pool::Panel 池日频面板: 本库 A 轴 + 逐日成员 (→ cs_valid) + 轴外
 │   │   │   │   │                                       #    · 成员沿库树来自上游: all.bar = 当日活跃 (在市 ∧ 行业已知, 含 ST / 次新 / 北交所);
 │   │   │   │   │                                       #      子池 Bar = all.bar 选股表 (D 之前的调仓行选出); Lob = 同池 Bar 库当日 cs_valid (Lob 轴 ⊆ 同池 Bar 轴)
@@ -479,7 +479,7 @@ stk/
 │   │   │   ├── broker/                                 # 💹 券商无关的一层: 错误边界 / 买卖镜像 / 统一类型 + Driver + Broker / 画面复现接口 / 交互日志
 │   │   │   │   ├── Base.hpp                            # 💹 各层的底: 错误边界 (Fail / need / guard) + 当日秒 + 费率 fee (调仓试算与账户日内回推同用)
 │   │   │   │   ├── Sides.hpp                           # 💹 买卖镜像: 方向 ±1 + 对仗容器 Sides<T> (实盘各层与账户成交点同用)
-│   │   │   │   ├── Broker.hpp                          # 💹 统一类型, 按 读 / 拉 / 写 分节: 读 = 持仓 / 成交 · 按代码合计 / 挂单 / 负债 / 信用账户 / 一轮的快照 Snapshot (五样, 与五表对仗; 已清仓仍负债 orphans); 拉 = 两融条款 / 资金流水 + 历史成交 (账本 Ledger); 按代码的表 (持仓 / 挂单 / 负债 / 两融条款) 一律 Keyed; 写 = 请求 → 回报两对 (限价单 OrderReq → Placed / 现金还款 RepayReq → Repaid); 买卖镜像, 股数整型, 时刻当日秒
+│   │   │   │   ├── Broker.hpp                          # 💹 统一类型, 按 读 / 拉 / 写 分节: 读 = 一轮快照 Snapshot (持仓 / 成交 / 挂单 / 负债 / 信用账户; 已清仓仍负债 orphans); 成交与挂单共用 Activity (逐笔行号 + 买卖分侧合计), 与持仓 / 负债 / 两融条款同按代码索引 Keyed; 拉 = 两融条款 / 资金流水 + 历史成交 (账本 Ledger); 写 = 请求 → 回报两对 (限价单 OrderReq → Placed / 现金还款 RepayReq → Repaid); 买卖镜像, 股数整型, 时刻当日秒
 │   │   │   │   │                                       #    + Driver 适配接口 (同步: 接 / 一读 Snapshot 五样 / 事务 = 两样拉 (两融条款 / 账本) + 两样写 (限价单按股 / 现金还款按合约; 下单各步只有末步报出) / 可选画面 Mirror) + Broker (刷新线程整轮发布; refresh 取进度与末份成功快照 ⇄ sync 要一轮并取得快照; 事务调用线程跑, 两样写成功后同排定点刷新)
 │   │   │   │   ├── Mirror.hpp                          # 💹 客户端画面复现的券商无关接口: 窗口树 WinNode + 绘制层 / 控件子项 DrawLayer + 鼠键透传
 │   │   │   │   └── Trace.hpp                           # 💹 交互日志: Broker 流程 / 适配的命令 / 请求层 / 外部进程按段一行一事件; live::fail 先在当时的段下记一行; 段栈 + 实时一行 + 最近的命令另镜像进 Track (页面进度行逐段显示用时), Watch 可挂 Hooks 把事务的各条交给事务
@@ -512,7 +512,7 @@ stk/
 │   │   │   ├── trade/                                  # 💹 交易侧纯函数: 5 档盘口 / 持仓页一帧 / 一键调仓试算 / 资金归属
 │   │   │   │   ├── Quote.hpp                           # 💹 买卖镜像的定长 5 档盘口: 参考价 / 吃单滑点 slip (持仓表各额与试算各单同式) / 委托价 / 整手规则
 │   │   │   │   ├── Board.hpp                           # 💹 持仓页一帧: 持仓 × 当日成交 × 行情按代码对齐, 滑点按各档有效市值加权; 持仓 / 今日清仓 / 目标与名单候选同一种 Row
-│   │   │   │   ├── Rebal.hpp                           # 💹 一键调仓试算 (纯函数): Trial 借用条款 / 配置 / 池的账 / 因子理论持股与缓冲本 → Plan (目标 / 账户 / 各单); 先卖后现金补齐, 各池只花自己的钱; 手拖 / 按比例 / 按目标, 卖出回款先还本只融资负债; 可用保证金按读时校准; 卖出总 bar 读 ⇄ 写对仗 gauge ⇄ spread
+│   │   │   │   ├── Rebal.hpp                           # 💹 一键调仓试算 (纯函数): Trial 借用条款 / 配置 / 池的账 / 因子理论持股与缓冲本 → Plan (目标 / 账户 / 各单); 每只按资金序列出因子理论与目标 Allocation, 封顶 / 抵消 / 分摊 / 回写共用; 先卖后现金补齐, 各池只花自己的钱; 手拖 / 按比例 / 按目标, 卖出回款先还本只融资负债; 可用保证金按读时校准; 卖出总 bar 读 ⇄ 写对仗 gauge ⇄ spread
 │   │   │   │   └── Attrib.hpp                          # 💹 资金归属 (纯函数): 池的账 = 持有 (黏性) + 池现金 (默认黏性, 卖出回款全归池, 可与池外现金互划), 池资金纯派生; 对账 (让出的按卖出价进池现金 / 池外未分配进池) / 回写 (+ 各池跟上本池理论) / 认领; 归属的一帧 split (账户 = Rebal now_of 同式 + 现价 / 融资占比 + 各池与池外的未分配 free_of + 锁仓 + 池外现金): Board 总览 / 自动归属同读, 试算的未分配同一式
 │   │   │   ├── app/                                    # 🧩 实盘的服务: 中枢 LiveHub (页面只认它, 不碰 Broker) + 实盘因子服务 LiveFactorService + 下单盘口 QuoteFeed + 账户净值中枢 AccountHub
 │   │   │   │   ├── service/                            # 🧩 后台服务: 请求 → 计算 → 发布

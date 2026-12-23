@@ -90,7 +90,7 @@ __device__ __forceinline__ void lag_row(const uint16_t *rx, const uint16_t *rlag
 }
 
 // 标签侧 (t → t+h): rx = 本行 r16, lb / eo 已偏到行首 (交接链回看 / 前看同块其他行; 本行池基准 mk / 满仓 cap 按 c.t 取), c = 本行交接链
-// → r 的 ric / market / cap / group / n_held / ok (全 lane 同值, 绝对口径; 组与尾部按 Pos.hpp 一次 walk 出层级, 与 Row.hpp 同式). gs / gc = 本 warp 的分组槽,
+// → r 的 ric / market / cap / group / n_held / ok (全 lane 同值, 绝对口径; 组与尾部按 Pos.hpp 一次回走出层级, 与 Row.hpp 同式). gs / gc = 本 warp 的分组槽,
 // 连续调用间的槽复用由函数内首个 __syncwarp 保护. 调用方已排除段末尾部
 __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, Row &r, float (*gs)[32],
                                           uint16_t (*gc)[32], int lane) {
@@ -110,11 +110,10 @@ __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, c
     if (!ok)
       continue;
     const int g = factor::stat::group_of(x);
-    float yv[2];
-    const factor::stat::Pos p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{}, yv);
+    const auto p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{});
     if (p.held < 0)
       continue;
-    gs[g][lane] += factor::stat::ret_at(p, 0, yv); // 自己的槽, 无竞争
+    gs[g][lane] += p.ret(0); // 自己的槽, 无竞争
     gc[g][lane] += 1;
 #pragma unroll
     for (int e = 0; e < kEnds; ++e) {
@@ -123,7 +122,7 @@ __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, c
 #pragma unroll
       for (int j = 0; j < kTails; ++j)
         if (j < p.held) {
-          ts[e * kTails + j] += factor::stat::ret_at(p, 1 + j, yv);
+          ts[e * kTails + j] += p.ret(1 + j);
           tc[e * kTails + j] += 1;
         }
     }
@@ -186,7 +185,7 @@ struct KeyX { // 因子一行, 只看池内 g ∧ m 的格 (契约【截面池 g
 struct KeyY { // 做多标签一行 (fp16 位)
   const uint16_t *v;
   const uint8_t *m;
-  __device__ __forceinline__ unsigned key(int a) const { return m[a] ? factor::stat::ord(dev::h2f(v[a])) : kNoKey; }
+  __device__ __forceinline__ unsigned key(int a) const { return m[a] ? math::ord16(v[a]) : kNoKey; }
 };
 // ---- 行源: (候选, 行首格) → 取键器 ----
 struct SrcX { // 候选批 + 池

@@ -142,7 +142,7 @@ void fill_row(const store::Reader::DayColumns &c, Strip &t, size_t r, float *pre
     t.ind[i] = ind >= 1.0f && ind < static_cast<float>(data::fund::kSw2021L1Count) ? static_cast<uint8_t>(std::lround(ind)) : 0;
     pre[a] = v(kColPre) > 0.0f ? v(kColPre) : 0.0f;
     const bool gate = metacol::data_valid(v(kColTs)) && metacol::data_valid(v(kColCs));
-    factor::stat::LabelPlanes &l = t.t1;
+    factor::stat::LabelData &l = t.t1;
     const metacol::LabBits lb = metacol::lab_bits(gate, c.get(0, kColLab, a), c.get(0, kColNom, a), true);
     l.lv[i] = lb.lv, l.nv[i] = lb.nv, l.m[i] = lb.m;
     t.eo[i] = metacol::entry_code(gate, c.get(0, kColEntry, a));
@@ -338,7 +338,7 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const 
   if (!keep)
     t->line = ++lines;
   t->cls.resize(R * A), t->n_listed.resize(R * kClasses), t->ind.resize(R * A), t->mcap.resize(R * A), t->grow.resize(R * A), t->gain.resize(R * A), t->eo.resize(R * A);
-  t->t1.lv.resize(R * A), t->t1.nv.resize(R * A), t->t1.m.resize(R * A), t->t1.mk.resize(R), t->t1.cap.resize(R);
+  t->t1.lv.resize(R * A), t->t1.nv.resize(R * A), t->t1.m.resize(R * A);
   t->pre.resize(A);
   std::vector<float> pre((R - lo) * A), close((R - lo) * A); // [新行 · A]
   const store::Reader rd(lib);
@@ -369,8 +369,6 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const 
     for (size_t a = 0; a < A; ++a)
       g[a] = p[a] > 0.0f && c[a] > 0.0f ? static_cast<float>(static_cast<double>(g0[a]) * c[a] / p[a]) : g0[a];
   }
-  // 池基准: 新行 + 前一行 (其续持前看到了新行)
-  factor::stat::pool_mean(ex, t->t1, t->eo.data(), hold_on(rule::kHoldT1, rule::geo_of(1)), static_cast<int>(lo > 0 ? lo - 1 : 0), static_cast<int>(R));
   // 账的增长: 行 r−1 的续持收益 (行 r 价点可卖 → 做多值, 否则名义值; 与账集前一批的漂移同式)
   for (size_t r = lo; r < R; ++r) {
     float *g = t->gain.data() + r * A;
@@ -379,11 +377,9 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const 
       continue;
     }
     const float *g0 = g - A;
-    const size_t p = (r - 1) * A;
-    for (size_t a = 0; a < A; ++a) {
-      const float y[2] = {factor::stat::cpu::h2f(t->t1.lv[p + a]), factor::stat::cpu::h2f(t->t1.nv[p + a])};
-      g[a] = t->t1.m[p + a] ? static_cast<float>(static_cast<double>(g0[a]) * (1.0 + factor::stat::hold_ret(true, t->eo[r * A + a], y))) : g0[a];
-    }
+    const auto lb = t->t1.at((r - 1) * A);
+    for (size_t a = 0; a < A; ++a)
+      g[a] = lb.m[a] ? static_cast<float>(g0[a] * (1.0 + payoff(lb, a, t->eo[r * A + a], factor::stat::cpu::H2F{}).mark)) : g0[a];
   }
   t->pre.assign(pre.end() - static_cast<std::ptrdiff_t>(A), pre.end());
   return t;
@@ -477,22 +473,33 @@ void Selector::at(const Order &o, std::vector<Aid> &out) const {
 
 namespace {
 
-// 选池账集 (stat/Book.hpp): 本 = 权重 w; 行 r 的成员 mem (源行 src[r] 选出) 按 Strip::omega (账的漂移) 定目标权, 一律按真持有权和归一
+// 成员按日打包, 枚举只走置位格。沿链查同一资产时偏移量是整行。
+struct InPick {
+  const uint64_t *word;
+  uint64_t bit;
+  ptrdiff_t A, stride;
+  int level(ptrdiff_t o) const { return !o || (word[o / A * stride] & bit) ? 0 : -1; }
+};
+
 struct PickBooks {
   const Strip &t;
-  const uint8_t *mem;
+  const uint64_t *mem;
   const size_t *src;
-  int A = 0;
+  int stride;
   size_t size() const { return kWeights; }
   double cap(int, size_t) const { return 0.0; }
-  template <class Put>
-  void each(int r, uint32_t a, Put &&put) const {
-    const size_t i = static_cast<size_t>(r) * A + a;
-    if (!mem[i])
-      return;
-    for (int w = 0; w < kWeights; ++w)
-      if (const float om = t.omega(src[r], static_cast<size_t>(r), a, static_cast<Weight>(w), Drift::Book); om > 0.0f)
-        put(static_cast<uint32_t>(w), om, factor::stat::InMask{mem + i});
+  void each(int r, const factor::stat::Targets &row) const {
+    const uint64_t *bits = mem + static_cast<size_t>(r) * stride;
+    for (int i = 0; i < stride; ++i)
+      for (uint64_t m = bits[i]; m; m &= m - 1) {
+        const uint32_t a = 64 * i + std::countr_zero(m);
+        const auto p = row.pos(a, InPick{bits + i, m & -m, row.c.A, stride});
+        if (p.held < 0)
+          continue;
+        for (int w = 0; w < kWeights; ++w)
+          if (const float om = t.omega(src[r], r, a, static_cast<Weight>(w), Drift::Book); om > 0.0f)
+            row.add(a, w, om, p);
+      }
   }
 };
 
@@ -503,7 +510,8 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   const size_t D = t.days(), A = t.A();
   b.first = D;
   // 批 = 行 r 收盘建仓 (持仓日 r + 1): 成员位 mem / 源行 src
-  std::vector<uint8_t> mem(D * A, 0);
+  const size_t stride = (A + 63) / 64;
+  std::vector<uint64_t> mem(D * stride);
   std::vector<size_t> src(D, SIZE_MAX);
   std::vector<Aid> o;
   for (size_t r = 0; r + 1 < D; ++r) {
@@ -512,19 +520,23 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
       continue;
     if (b.first == D)
       b.first = r + 1;
-    if (r == 0 || src[r] != src[r - 1])
-      pick(src[r], o);
+    uint64_t *bits = mem.data() + r * stride;
+    if (r && src[r] == src[r - 1]) {
+      std::copy_n(bits - stride, stride, bits);
+      continue;
+    }
+    pick(src[r], o);
     for (const Aid a : o)
-      mem[r * A + a] = 1;
+      bits[a / 64] |= uint64_t{1} << (a % 64);
   }
   // 篮子账 (键 = 权重; Stat 账集同一核): 收益 (持仓日 r + 1) / 流水; 不付冲击
   //   日层每行一批 (h̄ = 1), 收益记平仓日 ⇄ 流水记建仓日
   const st::Span sp{static_cast<int>(D), static_cast<int>(A), rule::geo_of(1)};
-  const st::BookBlock q{sp, hold_on(rule::kHoldT1, sp.g), st::label_of(t.t1), t.eo.data()};
-  const st::Realize z(q.hd, 1, sp.T);
-  const PickBooks bk{t, mem.data(), src.data(), sp.A};
+  const st::BookBlock q{sp, hold_on(rule::kHoldT1, sp.g), t.t1.at(0), t.eo.data()};
+  const st::Realize z(q.hd, sp.T);
+  const PickBooks bk{t, mem.data(), src.data(), static_cast<int>(stride)};
   base::exec::Serial ex;
-  b.reset(kWeights, z.periods(), false);
+  b.reset(kWeights, sp.T, false);
   st::book_rows(ex, q, bk, [&](int u, int i, const st::BookRow &x) { b.add(z, i, u, x); });
 }
 

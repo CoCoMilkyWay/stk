@@ -74,7 +74,7 @@ public:
 
   // 成员规则 (一条两读): 子池 p = in 含 p; 行业 k = in 含母集 ∧ ind = k; 概念 k = in 含母集 ∧ k ∈ cs (概念成分恒定)
   //   each  枚举: 一只一日所属的篮子 fn(b) (b 升序; in = 当日所在的子池位集, ind = 源行行业, cs = 所属概念 (概念表下标升序))
-  //   judge 验证: 篮子 b 在一格的判据 fn(判据) (lib/factor/stat/Pos.hpp; in / ind = 该格的位集 / 行业指针; 概念只验母集)
+  //   judge 验证: 一只的各篮子共用当格位集 / 行业和母集仓位。概念成分恒定, 不必逐概念走交接链。
   template <class Fn>
   void each(PoolMask in, uint8_t ind, std::span<const uint16_t> cs, Fn &&fn) const {
     for (PoolMask r = in & ~pool_bit(kAllPool); r; r &= r - 1)
@@ -87,17 +87,17 @@ public:
       fn(at(kGroupConcept, k));
   }
   template <class Fn>
-  void judge(size_t b, const PoolMask *in, const uint8_t *ind, Fn &&fn) const {
+  auto judge(const PoolMask *in, const uint8_t *ind, Fn pos) const {
     namespace st = factor::stat;
     constexpr PoolMask base = pool_bit(kBasketBase);
-    switch (group(b)) {
-    case kGroupPool:
-      return fn(st::InBit<PoolMask>{in, pool_bit(pool_of(b))});
-    case kGroupInd:
-      return fn(st::InInd<PoolMask>{in, base, ind, static_cast<uint8_t>(b - lo_[kGroupInd] + 1)});
-    case kGroupConcept:
-      return fn(st::InBit<PoolMask>{in, base});
-    }
+    const auto mother = pos(st::InBit<PoolMask>{in, base});
+    return [this, in, ind, pos, mother](size_t b) {
+      if (b == at_pool(kBasketBase) || b >= lo_[kGroupConcept])
+        return mother;
+      if (b < lo_[kGroupInd])
+        return pos(st::InBit<PoolMask>{in, pool_bit(pool_of(b))});
+      return pos(st::InInd<PoolMask>{in, pool_bit(kBasketBase), ind, static_cast<uint8_t>(b - lo_[kGroupInd] + 1)});
+    };
   }
 
 private:

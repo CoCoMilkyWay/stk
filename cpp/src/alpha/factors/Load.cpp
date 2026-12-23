@@ -613,7 +613,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
       return fail();
     const uint8_t *eo = (core ? *core : got).eo.data();
     for (int i = 0; i < mh.n; ++i) // 池基准 / 满仓 (与因子无关; 交接链在块内走, 统计行由前后带盖住)
-      factor::stat::pool_mean(ex, labs[static_cast<size_t>(i)], eo, hold_on(mh.k[i], sh.g), 0, sh.T);
+      factor::stat::pool_mean(ex, labs[static_cast<size_t>(i)], eo, hold_on(mh.k[i], sh.g));
     if (!core)
       land(c, key('g', 0), std::move(got), n, set_core);
     for (int i = 0; i < mh.n; ++i)

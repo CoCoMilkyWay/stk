@@ -34,9 +34,18 @@ std::string quote_text(const live::Quote &q) {
               top(q.book(live::kBuy)).c_str(), top(q.book(live::kSell)).c_str(), live::auction(q) ? " · 竞价中" : "");
 }
 
-// 走到哪一步 (事务的第二级标签; 批量下单时即本单在批里的位置, 如「卖出 2/5」)
-void stage(Core &c, std::string s) {
-  edit(c, &Core::task, [&](Task &x) { x.step = std::move(s); });
+// 持 mu: 只有 GUI 仍在读时才复制, 同帧的进度与日志直接续在本份
+template <class T>
+T &writing(std::shared_ptr<T> &x) {
+  if (x.use_count() != 1)
+    x = std::make_shared<T>(*x);
+  return *x;
+}
+
+OrderJob *ordering(Core &c) {
+  if (c.jobs->empty() || c.jobs->front().st != JobSt::Run)
+    return nullptr;
+  return &writing(c.jobs).front();
 }
 
 // 事务里下一单: 「行情」从 feed 取盘口记一条、按 mode 定委托价 (yuan > 0 = 按额: 额定价、按委托价折股; 否则按 o.qty 股), 再交 broker 下.
@@ -50,17 +59,18 @@ OrderJob exec(Core &c, const Inputs &in, QuoteFeed &feed, live::OrderReq o, doub
   std::string label = yuan > 0 ? strf("%gW", yuan / 1e4) : strf("%lld股", static_cast<long long>(o.qty));
   live::trace::note("order", strf("%s %s %s %s %s · %s", live::side_name(o.side), live::credit_name(o.credit), o.code.c_str(), o.name.c_str(), label.c_str(), price_name),
                     {{"order", live::to_json(o)}, {"yuan", yuan}, {"mode", price_name}});
-  stage(c, at);
-
   OrderJob j;
   j.sec = live::sec_now();
   j.o = o;
   j.label = std::move(label);
-  edit(c, &Core::jobs, [&](std::vector<OrderJob> &v) {
+  {
+    Lock lk(c.mu);
+    writing(c.task).step = at;
+    auto &v = writing(c.jobs);
     v.insert(v.begin(), std::move(j));
     if (v.size() > kOrderCap)
       v.pop_back();
-  });
+  }
 
   live::Placed p;
   const std::string err = live::guard([&] {
@@ -79,17 +89,21 @@ OrderJob exec(Core &c, const Inputs &in, QuoteFeed &feed, live::OrderReq o, doub
       o.price = *price;
       if (yuan > 0)
         o.qty = live::shares_of(o.code, o.side, yuan, o.price);
-      ordering(c, [&](OrderJob &y) { y.o = o; });
+      Lock lk(c.mu);
+      writing(c.jobs).front().o = o;
     }
     p = c.broker->place(o);
   });
-  const std::optional<OrderJob> got = ordering(c, [&](OrderJob &y) {
+  OrderJob out;
+  {
+    Lock lk(c.mu);
+    OrderJob &y = writing(c.jobs).front();
+    assert(y.st == JobSt::Run);
     y.st = err.empty() ? JobSt::Ok : JobSt::Err;
-    y.got = p;
     y.msg = err.empty() ? p.msg : err;
-  });
-  assert(got && "本单在跑");
-  const OrderJob &out = *got;
+    y.got = std::move(p);
+    out = y;
+  }
   live::trace::note("job", strf("%s %s %s", job_name(out.st), out.live.c_str(), out.msg.c_str()),
                     {{"job", {{"state", job_name(out.st)}, {"live", out.live}, {"msg", out.msg}, {"qty", out.got.qty}, {"price", out.got.price}}}});
   return out;
@@ -110,20 +124,22 @@ std::optional<live::OrderReq> redo(const Core &c, const OrderJob &j) {
   return o;
 }
 
-// 两样拉取 (下标 kPulls 序): 拉 → 存, 换上 → 拉于
-base::Ymd terms_run(Core &c) {
+// 两样拉取 (下标 kPulls 序): 拉 → 存 → 发布
+void terms_run(Core &c) {
   auto x = std::make_shared<const live::terms::Cache>(live::terms::pull(*c.broker));
-  const base::Ymd d = x->pulled;
-  edit(c, &Core::in, [&](Inputs &in) {
+  edit_inputs(c, [&](Inputs &in) {
     in.terms.raw = std::move(x);
     derive(in);
   });
-  return d;
 }
-base::Ymd ledger_run(Core &c) { return live::ledger::pull(*c.broker).pulled; }
+void ledger_run(Core &c) {
+  const auto d = live::ledger::pull(*c.broker).pulled;
+  Lock lk(c.mu);
+  c.ledger = d;
+}
 
 struct PullDef : PullSpec {
-  base::Ymd (*run)(Core &);
+  void (*run)(Core &);
 };
 constexpr PullDef kPullDefs[] = {
     {{"更新两融名单", 7,
@@ -141,11 +157,7 @@ static_assert(std::size(kPullDefs) == std::size(kPulls));
 
 const PullDef &def(Pull p) { return kPullDefs[static_cast<int>(p)]; }
 
-// 拉 p (事务里), 记下拉于
-void pull_run(Core &c, Pull p) {
-  const base::Ymd d = def(p).run(c);
-  edit(c, &Core::in, [&](Inputs &x) { x.pulled[static_cast<int>(p)] = d; });
-}
+void pull_run(Core &c, Pull p) { def(p).run(c); }
 
 // 刷新一轮 (成交、持仓、挂单、信用账户), 记下账户
 std::shared_ptr<const live::Snapshot> sync(Core &c) {
@@ -166,7 +178,6 @@ struct Done {
   live::Quotes quotes;
   live::rebal::Trial t;
   live::rebal::Plan p;
-  std::vector<live::rebal::Bal> tgt; // 执行才展开为逐因子的账, 日志与回写共用
 };
 Done plan_now(Core &c, const live::Snapshot &snap) {
   live::trace::Span sp("试算");
@@ -174,25 +185,22 @@ Done plan_now(Core &c, const live::Snapshot &snap) {
   live::need(in->terms.err.empty(), "%s", in->terms.err.c_str());
   live::need(in->terms.merged != nullptr, "两融条款还没拉过");
   data::api::sina::Client cl(data::api::sina::kQuoteHost, market::quote::ip_pool().relay());
-  const auto secs = quote_set(&snap, *in, QuoteUse::Trial);
+  const auto secs = quote_set(&snap, *in, nullptr);
   auto q = quotes_of(cl, secs);
   live::need(q.has_value(), "新浪取不到行情 (%zu 只)", secs.size());
   auto t = trial_of(*in);
   auto p = live::rebal::plan(snap, *q, *q, t);
   live::need(p.has_value(), "新浪没给齐要的行情");
-  std::vector<live::rebal::Bal> tgt(t.factors.size());
+  nlohmann::json factors = nlohmann::json::array();
+  for (const auto &a : t.factors)
+    factors.push_back({{"key", a.key}, {"weight", a.weight}, {"on", a.on}, {"theo", a.theo}, {"tgt", nlohmann::json::object()}});
   for (const auto &[code, xs] : p->by_code)
     for (const auto &x : xs)
       if (x.tgt)
-        tgt[x.factor].emplace_hint(tgt[x.factor].end(), code, x.tgt);
-  nlohmann::json factors = nlohmann::json::array();
-  for (size_t k = 0; k < t.factors.size(); ++k) {
-    const auto &a = t.factors[k];
-    factors.push_back({{"key", a.key}, {"weight", a.weight}, {"on", a.on}, {"theo", a.theo}, {"tgt", tgt[k]}});
-  }
+        factors[x.factor]["tgt"][code] = x.tgt;
   live::trace::note("plan", strf("试算: 买入 %s · 补齐 %.0f%% · %zu 单 · 成本 %.0f", wan(p->use).c_str(), p->alpha * 100, p->orders.size(), p->cost),
                     {{"cfg", live::rebal::to_json(in->cfg)}, {"facs", factors}, {"codes", t.codes ? nlohmann::json(*t.codes) : nlohmann::json()}, {"plan", live::rebal::to_json(*p)}});
-  return {in, std::move(*q), std::move(t), std::move(*p), std::move(tgt)};
+  return {in, std::move(*q), std::move(t), std::move(*p)};
 }
 
 // 按成交回写 (live/trade/Attrib.hpp): 动的各只 bal0 → bal1 的变动分给范围内的因子 (按键找; 其间资金改了结构, 找不到的不计), 各池随后跟上本池理论
@@ -201,17 +209,15 @@ Done plan_now(Core &c, const live::Snapshot &snap) {
 void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Snapshot &s1) {
   const auto delta = [&](const std::string &code) { return s1.balance(code) - s0.balance(code); };
   const std::string stamp = strf("%s %s", base::dash(base::today_ymd()).substr(5).c_str(), base::hm(live::sec_now() / 60).c_str());
-  edit(c, &Core::in, [&](Inputs &x) {
+  edit_inputs(c, [&](Inputs &x) {
     auto f = std::make_shared<Fund>(*x.fund);
     std::map<std::string, Fund::Factor *> by;
     each(*f, [&](Fund::Pool &, Fund::Strat &, Fund::Factor &a) { by[a.key] = &a; });
-    std::vector<live::rebal::Bal *> theo, due;
-    std::vector<const live::rebal::Bal *> tgt;
+    std::vector<live::rebal::Bal *> theo(d.t.factors.size()), due(d.t.factors.size());
     for (size_t k = 0; k < d.t.factors.size(); ++k)
       if (const auto i = by.find(d.t.factors[k].key); d.t.factors[k].on && i != by.end()) {
-        theo.push_back(&i->second->theo);
-        due.push_back(&i->second->due);
-        tgt.push_back(&d.tgt[k]);
+        theo[k] = &i->second->theo;
+        due[k] = &i->second->due;
         if (!d.t.codes)
           i->second->last = stamp;
       }
@@ -222,7 +228,7 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
     std::map<std::string, int> traded;
     for (const auto &[code, w] : d.p.want) {
       const int64_t e = delta(code);
-      live::attrib::write_back(theo, tgt, code, e);
+      live::attrib::write_back(theo, d.p.by_code.at(code), code, e);
       traded[code] = e > 0 ? live::kBuy : e < 0 ? live::kSell
                                                 : 0;
       const std::optional<double> p = trade_px(s1, d.quotes, code, e >= 0 ? live::kBuy : live::kSell);
@@ -238,9 +244,15 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
     for (const live::rebal::Order &o : d.p.orders)
       if (o.side == live::kBuy) {
         int64_t left = o.qty - std::max<int64_t>(0, delta(o.code));
-        for (size_t j = 0; j < theo.size() && left > 0; ++j)
-          if (const int64_t n = std::min(left, at(*tgt[j], o.code) - at(*theo[j], o.code)); n > 0)
+        for (const auto &a : d.p.by_code.at(o.code)) {
+          if (left <= 0)
+            break;
+          const size_t j = a.factor;
+          if (!theo[j])
+            continue;
+          if (const int64_t n = std::min(left, a.tgt - at(*theo[j], o.code)); n > 0)
             (*due[j])[o.code] += n, left -= n;
+        }
       }
     x.fund = f;
     save_attrib(*f, x.cfg.lock);
@@ -291,8 +303,11 @@ void rebal_task(Core &c) {
         fails.push_back(failed(j));
     }
   });
-  edit(c, &Core::in, [](Inputs &x) { x.cfg.sells.clear(); });
-  stage(c, "");
+  edit_inputs(c, [](Inputs &x) { x.cfg.sells.clear(); });
+  {
+    Lock lk(c.mu);
+    writing(c.task).step.clear();
+  }
   const std::string after = live::guard([&] { write_back(c, done, *snap, *sync(c)); });
   if (!fails.empty()) {
     std::string s;
@@ -352,18 +367,26 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
           for (const auto &e : kw.items())
             line[e.key()] = e.value();
           disk::append(disk::RunLiveTaskLog, {.stamp = stamp}, line.dump(-1, ' ', false, live::trace::Kw::error_handler_t::replace));
-          edit(c, &Core::task, [&](Task &x) {
-            x.log.push_back({t, kind, std::move(text)});
-            if (x.log.size() > kLogTail)
-              x.log.pop_front();
-          }); },
+          Lock lk(c.mu);
+          auto &log = writing(c.task).log;
+          log.push_back({t, kind, std::move(text)});
+          if (log.size() > kLogTail)
+            log.pop_front();
+        },
         .on_span = [&](std::string_view s) {
           const std::vector<std::string> &n = c.steps;
-          if (const auto it = std::find(n.begin(), n.end(), s); it != n.end())
-            ordering(c, [&](OrderJob &j) { j.at = static_cast<size_t>(it - n.begin()); }); },
+          if (const auto it = std::find(n.begin(), n.end(), s); it != n.end()) {
+            Lock lk(c.mu);
+            if (auto *j = ordering(c))
+              j->at = static_cast<size_t>(it - n.begin());
+          }
+        },
         .on_live = [&](std::string line) {
-          ordering(c, [&](OrderJob &j) { j.live = line; });
-          edit(c, &Core::task, [&](Task &x) { x.live = std::move(line); }); },
+          Lock lk(c.mu);
+          if (auto *j = ordering(c))
+            j->live = line;
+          writing(c.task).live = std::move(line);
+        },
     };
     std::string msg;
     {
@@ -375,11 +398,11 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
       else
         live::trace::note("err", msg, {{"err", msg}});
     }
-    edit(c, &Core::task, [&](Task &t) {
-      t.st = msg.empty() ? JobSt::Ok : JobSt::Err;
-      t.msg = std::move(msg);
-      t.step.clear();
-    });
+    Lock lk(c.mu);
+    auto &t = writing(c.task);
+    t.st = msg.empty() ? JobSt::Ok : JobSt::Err;
+    t.msg = std::move(msg);
+    t.step.clear();
   });
   return true;
 }

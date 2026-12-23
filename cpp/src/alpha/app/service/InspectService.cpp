@@ -42,10 +42,10 @@ struct PoolP : factors::ProbeBase {
   void close(const factors::Ctx &c, const factors::RootView &) {
     const factor::stat::Span &s = c.b.s;
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const factor::stat::Realize z(c.hd(hi), 1, rows);
+      const factor::stat::Realize z(c.hd(hi), rows);
       const float *mk = c.L.l[hi].mk;
       for (int t = s.t_lo; t < s.t_hi(); ++t)
-        if (z.hd.opens(t) && z.period(c.b.u0 + t, true) >= 0)
+        if (z.hd.opens(t) && z.exit(c.b.u0 + t) >= 0)
           sum[hi] += mk[t] / z.span;
     }
   }

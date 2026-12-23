@@ -169,40 +169,43 @@ bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<st
   return changed;
 }
 
-void write_back(std::span<Bal *const> theo, std::span<const Bal *const> tgt, const std::string &code, int64_t e) {
-  assert(theo.size() == tgt.size());
-  const size_t n = theo.size();
-  const int64_t step = rule::kBoardDefs[rule::board_of(code)].lot.step;
-  std::vector<int64_t> d(n);
-  int64_t buy = 0, sell = 0;
-  for (size_t k = 0; k < n; ++k) {
-    d[k] = at(*tgt[k], code) - at(*theo[k], code);
-    (d[k] > 0 ? buy : sell) += std::abs(d[k]);
-  }
-  const int64_t moved = std::min(buy, sell); // 内部划转
-  // 一侧 (sign) 实现 real 股: 按各自缺口比例整步长向下, 余数依序补给没满的
-  const auto give = [&](int sign, int64_t total, int64_t real) {
-    if (!total || !real)
-      return;
-    std::vector<int64_t> q(n, 0);
-    int64_t rest = real;
-    for (size_t k = 0; k < n; ++k)
-      if (d[k] * sign > 0) {
-        q[k] = std::abs(d[k]) * real / total / step * step;
-        rest -= q[k];
-      }
-    for (size_t k = 0; k < n && rest > 0; ++k)
-      if (d[k] * sign > 0) {
-        const int64_t t = std::min(rest, std::abs(d[k]) - q[k]);
-        q[k] += t;
-        rest -= t;
-      }
-    for (size_t k = 0; k < n; ++k)
-      if (q[k])
-        add(*theo[k], code, sign * q[k]);
+void write_back(std::span<Bal *const> theo, std::span<const rebal::Allocation> xs, const std::string &code, int64_t e) {
+  struct Change {
+    Bal *book;
+    int side;
+    int64_t gap, qty;
   };
-  give(1, buy, moved + std::clamp<int64_t>(e, 0, buy - moved));
-  give(-1, sell, moved + std::clamp<int64_t>(-e, 0, sell - moved));
+  std::vector<Change> changes;
+  changes.reserve(xs.size());
+  Sides<int64_t> total, real;
+  for (const auto &x : xs) {
+    assert(x.factor < theo.size());
+    if (Bal *b = theo[x.factor]) {
+      const int64_t d = x.tgt - at(*b, code);
+      if (!d)
+        continue;
+      const int side = d > 0 ? kBuy : kSell;
+      total[side] += std::abs(d);
+      changes.push_back({b, side, std::abs(d), 0});
+    }
+  }
+  const int64_t moved = std::min(total[kBuy], total[kSell]); // 内部划转
+  for (const int side : kSides)
+    real[side] = moved + std::clamp<int64_t>(side * e, 0, total[side] - moved);
+  // 各侧先按缺口比例整步长向下, 余股再按资金序补给没满的
+  const int64_t step = rule::kBoardDefs[rule::board_of(code)].lot.step;
+  auto rest = real;
+  for (auto &x : changes) {
+    x.qty = x.gap * real[x.side] / total[x.side] / step * step;
+    rest[x.side] -= x.qty;
+  }
+  for (const auto &x : changes) {
+    const int64_t extra = std::min(rest[x.side], x.gap - x.qty);
+    rest[x.side] -= extra;
+    if (x.qty + extra)
+      add(*x.book, code, x.side * (x.qty + extra));
+  }
+  assert(!rest[kBuy] && !rest[kSell]);
 }
 
 Bal theo_of(const PoolRef &p) {

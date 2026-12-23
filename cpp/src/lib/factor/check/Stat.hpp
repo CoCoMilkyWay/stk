@@ -3,7 +3,7 @@
 //   无 golden: cpu ↔ gpu 两方 match 即过. 一级 Row 逐 (h, t) 比 (ok / ok_rac / 计数逐位相等, 有效字段容差内),
 //   二级逐日 Sum 逐 (h, 日) 比, 三级 HoldStat 逐字段比 (n / n_rac 逐位相等; 两后端都由各自的逐日 Sum 按日序 stat_of).
 //   另比 账集 ↔ 行核 (compare_book): 因子两端 × 层级的账集批收益 (Book.hpp FactorBooks) = CPU Row 的端组 / 尾部 (绝对, ok 行).
-//   缓冲账 (compare_buffer): 封板跨块续持到结清窗, 全格整块 ⇄ 单本分块逐批核收益与流水。
+//   交接账 (compare_buffer): 封板结清窗 / 平仓与漂移分腿 / 择时 T+2 跨块多本, 逐批核收益与流水。
 //   批: 候选 = 从 x 派生的 kCands 张平面 (CS {x, −x, x²}; TS {x, 1−x, x²}); 参考 = 单候选 CPU 逐张评; 另比 分块 (两块带前后带, 逐日拼回) ≡ 整块.
 //   造数沿用 lib/factor/check/Op.hpp 的 Profile, 两口径各一份 (Data::m.f):
 //     x     CS: Norm (按 profile); TS: 同一 Norm 经 Φ 映到 (0,1) 当分位 (TsRankRoll 的输出形状)
@@ -113,7 +113,7 @@ inline void make(Data &d, const Mode &mode, Profile pr, int T, int A, int seg, s
       L.m[i] = e.m[i];
     }
     base::exec::Serial ex;
-    pool_mean(ex, L, d.eo.data(), hold_on(d.hd.k[h], geo_of(seg)), 0, T);
+    pool_mean(ex, L, d.eo.data(), hold_on(d.hd.k[h], geo_of(seg)));
   }
 }
 
@@ -282,6 +282,62 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   return out;
 }
 
+// T+2 两条链, 切在奇数日。偶数链的 0 从前两名跌到第三, 无缓冲换出, 有缓冲只调回等权。
+inline void check_timed(Diff &out) {
+  constexpr int A = kGroups, S = 5, T = 6 * S, row = 2;
+  const auto hd = hold_on(rule::kHoldT2, geo_of(S), row);
+  const BufAt loose{3, kBufs - 1}, tight{3, 0};
+  assert(loose.in() * A == 2);
+  BufBooks books;
+  books.add(loose), books.add(tight);
+  LabelPlanes p;
+  p.assign(T, A, true);
+  std::ranges::fill(p.m, 1);
+  std::ranges::fill(p.cap, 1.f);
+  std::vector<uint8_t> eo(T * A, kEoBuy | kEoSell);
+  std::vector<float> v(T * A);
+  for (int d = 0; d < T / S; ++d) {
+    float *x = v.data() + (d * S + row) * A;
+    x[0] = d < 4 && d % 2 == 0 ? 2.f : 1.f;
+    x[1] = 2.f, x[2] = 3.f - x[0];
+  }
+  p.lv[(2 * S + row) * A] = f2h(0.5f);
+  base::exec::Serial ex;
+  cpu::Workspace w;
+  w.ensure(A, 1);
+  int rows = 0;
+  const auto block = [&](int first, int lo, int hi, int end) {
+    const Span s{end - first, A, hd.g, lo - first, end - hi};
+    const int off = first * A;
+    const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + off, {}, first};
+    std::vector<uint16_t> rx(s.n());
+    RankOrder order;
+    const Mode mode{Frame::Cs, first ? kRev : kFwd};
+    cpu::rank_x(ex, {v.data() + off, p.m.data() + off}, p.m.data() + off, mode, s, rx.data(), w, &order, row);
+    RankOrder sorted;
+    cpu::order_ranks(ex, s, rx.data(), sorted, row);
+    for (int t = row; t < s.T; t += S)
+      if (!std::ranges::equal(order.at(t), sorted.at(t)))
+        detail::bad(out, first + t);
+    buf_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
+      ++rows;
+      const int d = u / S;
+      if (u % S != row || x.count != 2)
+        detail::bad(out, u);
+      const double turn = d == 4 ? (b == loose ? 0.1 : 0.6) : 0.0;
+      detail::cmp1(out, x.ret, d == 2 ? 0.25 : 0.0, {}, u);
+      detail::cmp1(out, x.flow[rule::kFlowBuy], d < 2 ? 1.0 : turn, {1e-14, 0}, u);
+      detail::cmp1(out, x.flow[rule::kFlowSell], turn, {1e-14, 0}, u);
+    });
+  };
+  block(0, 0, 3 * S, 5 * S);
+  for (float &x : v)
+    x = -x;
+  block(S, 3 * S, T, T);
+  if (rows != 2 * T / S)
+    detail::bad(out, T);
+}
+
 // 满仓一只: 同秩先取 0, 次日起 0 封板, 结清窗外改持 1。续持按名义收益, 换出前一批按顺延收益。
 inline Diff compare_buffer() {
   constexpr int A = kGroups, start = 4, change = start + rule::kChainDays + 1, T = change + 2;
@@ -302,13 +358,14 @@ inline Diff compare_buffer() {
   }
   Diff out;
   base::exec::Serial ex;
-  std::vector<BufHeld> held;
-  const auto check = [&](int first, int lo, int hi, int end, BufAt pick) {
+  BufBooks books = BufBooks::grid();
+  const auto check = [&](int first, int lo, int hi, int end) {
     const Span s{end - first, A, hd.g, lo - first, end - hi};
     const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + first * A, {}, first};
-    const BufOrder order(ex, s, rx.data() + first * A);
+    RankOrder order;
+    cpu::order_ranks(ex, s, rx.data() + first * A, order);
     int rows = 0;
-    buf_rows(ex, q, order, pick, held, [&](int, int u, BufAt b, const BufRow &x) {
+    buf_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
       if (b != only)
         return;
       if (u != lo + rows || x.count != (u >= start))
@@ -326,10 +383,26 @@ inline Diff compare_buffer() {
       detail::bad(out, lo);
   };
   constexpr int cut = change - 2;
-  check(0, 0, T, T, {});
-  held.clear();
-  check(0, 0, cut, cut + 1, only);
-  check(cut - rule::kChainDays - 1, cut, T, T, only);
+  check(0, 0, T, T);
+  books = {};
+  books.add(only);
+  check(0, 0, cut, cut + 1);
+  check(cut - rule::kChainDays - 1, cut, T, T);
+  check_timed(out);
+
+  // 两只等权的端组: 0 换出且卖不出。收益按顺延 25%, 交接漂移按名义 12.5%。
+  rx[(start + 1) * A] = kRankNone;
+  const BookBlock q{{T, A, hd.g}, hd, label_of(p), eo.data()};
+  book_rows(ex, q, FactorBooks{rx.data(), A, p.cap.data()}, [&](int t, int b, const BookRow &x) {
+    if (b != kTop * kLevels)
+      return;
+    if (t == start)
+      detail::cmp1(out, x.ret, 0.125, {}, t);
+    if (t == start + 1) {
+      detail::cmp1(out, x.flow[rule::kFlowStuck], 9.0 / 17, {1e-14, 0}, t);
+      detail::cmp1(out, x.flow[rule::kFlowBuy], 9.0 / 17, {1e-14, 0}, t);
+    }
+  });
   return out;
 }
 

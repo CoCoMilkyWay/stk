@@ -1,7 +1,5 @@
 // 实盘: 一键调仓试算 — 各因子 (缓冲本成员等权) 的目标并成账户目标, 未分配的持仓不动; 先卖, 再现金补到目标 (纯函数)
 //
-// 名单: output/config/live/lists/<名>.csv, 每行首列一个 6 位代码 (可有 code 表头), 行序即排名 (首行最高); 按修改时间新在前.
-//   只供 Board 看与手动下单 (买了进未分配), 不进试算.
 // 因子 Factor (Board 的 池 › 策略 › 因子 摊平, 按优先级): 占池 weight (策略份额 / 因子数) · 满仓只数 cap · 缓冲本此刻的成员 members (无打分 = 空) · 理论持股 theo · 在不在本次范围 on · 所在池 pool.
 // 池 Pool (live/trade/Attrib.hpp 池的账): 池现金 cash · 持有 held; 池资金 = Σ 持有 × 现价 + 池现金 (与因子目标同一份行情现价); 买入只花各池自己的钱 (见「买」).
 //   因子目标: 范围内且有成员的 = 各成员等权一份 (池资金 × weight / cap, 按参考价取整步长); 否则 = 理论 (不动). 范围另限代码 codes 时只改那些代码.
@@ -9,9 +7,9 @@
 //   锁仓 Cfg::lock: 整只不进试算 — 不算未分配、不进因子目标 (成员里剔掉, 其槽空着), 不卖 (按目标 / 手拖 / 按比例都不动).
 //   账户目标 want = Σ 因子目标 + 未分配; 单票上限 Cfg::cap (占总资产): 超了按比例削范围内因子的目标 (整步长向下), 记 capped.
 //   动哪些: 限代码 = 那些; 因子全在范围且不限代码 = 全部; 否则 = 范围内因子持有 / 要持有的. want 只列动的 (含目标 0 的).
-// 配置 Cfg: 卖的方式 how + 卖一侧 sell (部分 × 范围) + 买的范围 buy, unit 最小调仓单元 (元, 不足即不做)、pct 本次用掉卖后现金的比例 (0–100)、
+// 配置 Cfg: 卖的方式 how 与部分 parts、买卖各自的范围 scope, unit 最小调仓单元 (元, 不足即不做)、pct 本次用掉卖后现金的比例 (0–100)、
 //   cap 单票上限、price 委托价、sells {代码: 卖出股数} (整步长、连同零股的整步长, 或全部可卖; 手拖与按比例用)、lock {锁仓的代码}.
-// 卖一侧 Side = 部分 × 范围:
+// 卖出部分与买卖范围:
 //   部分 Parts {own, fin}: 持仓的自有部分 / 融资部分 (融资部分 = min(负债数量, 持仓)); 自有卖了进现金, 融资卖了还负债.
 //   范围 Scope: 全部 / 融资标的 / 非融资标的 (按合并后的两融条款); 卖 = 动哪些持仓, 买 = 补哪些.
 // 卖的方式 How (kHows 一行一个):
@@ -75,7 +73,6 @@ inline int64_t at(const Bal &b, const std::string &c) {
 // 部分 (见文件头): 自有 / 融资
 struct Parts {
   bool own = true, fin = true;
-  bool any() const { return own || fin; }
 };
 // 范围 (见文件头): 全部 / 融资标的 / 非融资标的
 enum class Scope : uint8_t { All,
@@ -83,11 +80,6 @@ enum class Scope : uint8_t { All,
                              NonFin };
 inline constexpr const char *kScopeNames[3] = {"全部", "融资标的", "非融资标的"};
 inline bool in_scope(Scope s, bool financeable) { return s == Scope::All || (s == Scope::Fin) == financeable; }
-// 卖一侧 = 部分 × 范围
-struct Side {
-  Parts parts;
-  Scope scope = Scope::All;
-};
 
 // 卖的方式 (见文件头): name 单选的名字 / hint 悬停 / parts · scope 认不认卖一侧的部分 · 范围
 enum class How : uint8_t { Target,
@@ -111,8 +103,8 @@ inline const HowSpec &spec(How h) { return kHows[static_cast<int>(h)]; }
 
 struct Cfg {
   How how = How::Target;
-  Side sell;
-  Scope buy = Scope::All;
+  Parts parts;        // 只用于按比例卖出
+  Sides<Scope> scope; // 买卖各自的范围
   double unit = 5000, pct = 100, cap = 0.08;
   PriceMode price = PriceMode::Sweep;
   std::map<std::string, int64_t> sells; // 只存 > 0
@@ -245,8 +237,5 @@ std::map<std::string, int64_t> spread(const Plan &p, const Cfg &c, double pct);
 
 nlohmann::json to_json(const Plan &p);
 nlohmann::json to_json(const Cfg &c);
-
-std::vector<std::string> lists();                            // 名单名, 新在前
-std::vector<std::string> read_list(const std::string &name); // 名单 → 代码 (去重保序); 不在 / 读不回 (非 6 位代码: 报错, 不动) → Fail
 
 } // namespace live::rebal

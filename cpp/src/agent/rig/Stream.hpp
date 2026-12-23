@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -17,10 +19,10 @@ namespace agent::stream {
 
 // ---- 分块流式观察核: 装载前核日期 → 跳过无关块 → 块内全核 DAG + Stat → 原地归约 ----
 struct HeldCell {
-  int a = 0;       // 池轴列
-  int g = 0;       // 组号 (已定向)
-  float ret = 0.f; // 做多收益 (续持取名义值)
+  uint16_t a, g; // 池轴列 / 组号 (已定向)
+  float ret;     // 做多收益 (续持取名义值)
 };
+static_assert(st::kMaxA <= UINT16_MAX && st::kGroups <= UINT16_MAX);
 
 // 行核和消费方都按资产升序，游标只前进。
 inline const HeldCell *seek(std::span<const HeldCell> &row, int a) {
@@ -37,7 +39,7 @@ struct ChunkView {
   int u0 = 0, t_lo = 0, t_hi = 0;                  // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
   const uint16_t *rx = nullptr;                    // [blk.T][A] 已定向 (高 = 做多端)
   std::span<const st::Row> rows;                   // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
-  std::span<const std::vector<HeldCell>> cells;    // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
+  std::span<const std::span<const HeldCell>> cells; // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
   std::span<const factor::HostPlane *const> feature_pl; // 与 features 对齐 (坏式或解析失败为 nullptr)
   int size() const { return t_hi - t_lo; }
   double value(size_t i, size_t k) const {
@@ -57,37 +59,46 @@ inline float market_of(const ChunkView &cv, int t) {
 }
 
 // 观察流的因子根探针 (块级, alpha::factors::ForestPass 进, 只 CPU): 本块统计行的 Row (已定向, 含尾部) + rx + 真持有的格
-//   (cells 时; 行核 walk 时同出 sink.cell, 不另走链)
+//   (cells 时; 行核同出 sink.cell, 不另走链)
 struct LookP : alpha::factors::ProbeBase {
   static constexpr uint8_t need(bool) { return alpha::factors::kNeedRows | alpha::factors::kNeedRx; }
   static constexpr bool kCells = true;
   bool want = false; // 要真持有的格
-  int t_lo = 0;
-  std::vector<st::Row> rows;                // [本块统计行]
-  std::vector<std::vector<HeldCell>> cells; // [本块统计行] (不要格 = 空)
+  int t_lo = 0, A = 0;
+  std::vector<st::Row> rows;
+  std::unique_ptr<HeldCell[]> storage; // 每行独占 A 格, 只写持有前缀
+  size_t capacity = 0;
+  std::vector<std::span<const HeldCell>> cells;
   const uint16_t *rx = nullptr;             // [blk.T][A] 已定向 (高 = 做多端)
   static constexpr alpha::factors::Bytes scratch(int) { return {.row = sizeof(st::Row)}; }
   void open(const alpha::factors::Ctx &c) {
     const st::Span &s = c.b.s;
-    t_lo = s.t_lo;
-    rows.assign(static_cast<size_t>(s.t_hi() - s.t_lo), {});
+    t_lo = s.t_lo, A = s.A;
+    rows.resize(static_cast<size_t>(s.t_hi() - s.t_lo));
     if (want) {
-      cells.resize(rows.size());
-      for (auto &r : cells)
-        r.clear();
+      if (const size_t n = rows.size() * A; n > capacity) {
+        storage.reset();
+        storage = std::make_unique_for_overwrite<HeldCell[]>(n);
+        capacity = n;
+      }
+      cells.assign(rows.size(), {});
     }
   }
-  void row(int, int t, const st::Row &r) { rows[static_cast<size_t>(t - t_lo)] = r; }
-  void cell(int, int t, int a, int g, const st::Pos &p, const float *y) { // 观察只一个持有期; 行内格按 a 升序到 (同行同线程)
-    if (want)
-      cells[static_cast<size_t>(t - t_lo)].push_back({a, g, st::ret_at(p, 0, y)});
+  void row(int, int t, const st::Row &r) {
+    const size_t i = static_cast<size_t>(t - t_lo);
+    rows[i] = r;
+    if (want && !r.ok)
+      cells[i] = {};
   }
-  void close(const alpha::factors::Ctx &, const alpha::factors::RootView &v) {
-    rx = v.rx;
-    for (size_t r = 0; r < cells.size(); ++r) // 行不 ok (rIC 不可算) 不收格
-      if (!rows[r].ok)
-        cells[r].clear();
+  void cell(int, int t, int a, int g, float ret) {
+    if (!want)
+      return;
+    const size_t i = static_cast<size_t>(t - t_lo), n = cells[i].size();
+    HeldCell *dst = storage.get() + i * A;
+    dst[n] = {static_cast<uint16_t>(a), static_cast<uint16_t>(g), ret};
+    cells[i] = {dst, n + 1};
   }
+  void close(const alpha::factors::Ctx &, const alpha::factors::RootView &v) { rx = v.rx; }
 };
 using LookProbes = alpha::factors::Probes<LookP>;
 

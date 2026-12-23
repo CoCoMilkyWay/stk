@@ -244,12 +244,12 @@ private:
     const factor::HostPlane *rp = plane(i);
     rx_.resize(s.n());
     RootView v;
+    const int row = !Ps::kStat && (need & kNeedOrder) ? cx.hd(0).row : -1;
+    factor::stat::cpu::rank_x(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, rx_.data(), w_, need & kNeedOrder ? &v.order : nullptr, row);
     if constexpr (Ps::kStat) {
       day_.resize(static_cast<size_t>(cx.L.hd.n) * s.days());
-      factor::stat::cpu::run(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, cx.L, rx_.data(), w_, day_.data(), p);
+      factor::stat::cpu::accum(ex_, s, rx_.data(), cx.L, cx.m, day_.data(), p);
       v.day = day_.data();
-    } else {
-      factor::stat::cpu::rank_x(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, rx_.data(), w_);
     }
     v.x = {(need & kNeedX) != 0 ? rp->v.data() : nullptr, (need & kNeedMask) != 0 ? rp->m.data() : nullptr};
     v.rx = (need & kNeedRx) != 0 ? rx_.data() : nullptr;
@@ -500,6 +500,8 @@ private:
                                  rx ? rx_.data() : nullptr);
     v.day = Ps::kStat ? day_.data() : nullptr;
     v.rx = rx ? rx_.data() : nullptr;
+    if (need & kNeedOrder)
+      factor::stat::cpu::order_ranks(ex_, s, v.rx, v.order, Ps::kStat ? -1 : cx.hd(0).row);
     if (rows || ric) // 与 CPU 行核同交法: 按日切线程, 同日的行同一线程行序
       ex_.rows(s.days(), [&](int d0, int d1, int) {
         for (int t = s.t_lo + d0 * s.g.S; t < s.t_lo + d1 * s.g.S; ++t)

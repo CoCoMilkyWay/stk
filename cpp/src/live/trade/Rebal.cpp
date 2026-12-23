@@ -1,20 +1,14 @@
 #include "live/trade/Rebal.hpp"
 
-#include "lib/base/text/Str.hpp"
-#include "lib/disk/Disk.hpp"
 #include "live/broker/Base.hpp"
 #include "live/trade/Attrib.hpp" // free_of
 
 #include <algorithm>
 #include <cassert>
-#include <cctype>
 #include <cmath>
 #include <cstdlib>
-#include <filesystem>
 #include <numeric>
-#include <ranges>
-#include <set>
-#include <unordered_set>
+#include <utility>
 
 namespace live::rebal {
 
@@ -80,7 +74,7 @@ void sells_of(Plan &pl, const Snapshot &s, const Quotes &quotes, const Trial &tr
              .lot = lt,
              .step = step};
     const bool locked = cfg.lock.contains(h.code);
-    const bool allowed = !locked && in_scope(cfg.sell.scope, row.financeable);
+    const bool allowed = !locked && in_scope(cfg.scope[kSell], row.financeable);
     if (cfg.how == How::Target) {
       const int64_t want = pl.target(h.code, row.bal), over = row.bal - want;
       if (allowed && over > 0) {
@@ -96,7 +90,7 @@ void sells_of(Plan &pl, const Snapshot &s, const Quotes &quotes, const Trial &tr
       row.sell = at(cfg.sells, h.code);
     // 按比例: 卖的范围内即计入 bar 全长; 所选部分 part 与其今日卖得满的 full (只融资: 盖住融资部分的最少整步长股数, 超过可卖即全部可卖)
     if (cfg.how == How::Bar && allowed) {
-      const Parts p = cfg.sell.parts;
+      const Parts p = cfg.parts;
       const int64_t fin = row.bal - row.own;
       row.span = row.bal;
       row.part = p.own && p.fin ? row.bal : p.own ? (row.own > 0 ? row.bal : 0)
@@ -467,8 +461,8 @@ std::optional<Plan> plan(const Snapshot &s, const Quotes &px0, const Quotes &quo
       const int64_t n = least(r, cfg.unit, lt, step);
       const double min = static_cast<double>(n) * buy_price(q, cfg.price, n);
       const double need = static_cast<double>(w - h1) * r;
-      if (!in_scope(cfg.buy, t->financeable))
-        row.skip = strf("不在买的范围 (%s)", kScopeNames[static_cast<int>(cfg.buy)]);
+      if (!in_scope(cfg.scope[kBuy], t->financeable))
+        row.skip = strf("不在买的范围 (%s)", kScopeNames[static_cast<int>(cfg.scope[kBuy])]);
       else if (h1 > 0 && need <= band)
         row.skip = strf("缺口在偏离带内 (总资产 %g%%)", rule::kRebalBand * 100);
       else if (need < min)
@@ -578,45 +572,9 @@ nlohmann::json to_json(const Plan &p) {
 }
 
 nlohmann::json to_json(const Cfg &c) {
-  const nlohmann::json sell{{"own", c.sell.parts.own}, {"fin", c.sell.parts.fin}, {"scope", kScopeNames[static_cast<int>(c.sell.scope)]}};
-  return {{"how", spec(c.how).name}, {"sell", sell}, {"buy", kScopeNames[static_cast<int>(c.buy)]}, {"unit", c.unit}, {"pct", c.pct}, {"cap", c.cap}, {"px", kPriceModeNames[static_cast<int>(c.price)]}, {"sells", c.sells}, {"lock", c.lock}};
-}
-
-std::vector<std::string> lists() {
-  std::vector<std::pair<std::filesystem::file_time_type, std::string>> v;
-  for (const disk::Key &k : disk::list(disk::LiveListFile))
-    v.emplace_back(std::filesystem::last_write_time(disk::path(disk::LiveListFile, k)), k.name);
-  std::stable_sort(v.begin(), v.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
-  std::vector<std::string> out;
-  for (auto &[t, n] : v)
-    out.push_back(std::move(n));
-  return out;
-}
-
-std::vector<std::string> read_list(const std::string &name) {
-  std::vector<std::string> out;
-  const bool ok = disk::load(disk::LiveListFile, {.name = name}, [&](const std::string &file) {
-    std::string_view text = file;
-    if (text.starts_with("\xEF\xBB\xBF"))
-      text.remove_prefix(3);
-    std::vector<std::string> rows;
-    for (const std::string_view line : base::str::lines(text))
-      if (!base::str::trim(line).empty())
-        rows.emplace_back(base::str::trim(line.substr(0, line.find(','))));
-    if (!rows.empty() && base::str::lower(rows[0]) == "code")
-      rows.erase(rows.begin());
-    std::vector<std::string> v;
-    std::unordered_set<std::string> seen;
-    for (const std::string &r : rows) {
-      disk::need(r.size() == 6 && std::all_of(r.begin(), r.end(), [](unsigned char c) { return std::isdigit(c) != 0; }), "名单里有非 6 位代码");
-      if (seen.insert(r).second)
-        v.push_back(r);
-    }
-    out = std::move(v);
-    return true;
-  });
-  need(ok, "名单 %s 不在或读不回 (人写的件, 未动: 请修正)", name.c_str());
-  return out;
+  const auto scope = [&](int side) { return kScopeNames[static_cast<int>(c.scope[side])]; };
+  const nlohmann::json sell{{"own", c.parts.own}, {"fin", c.parts.fin}, {"scope", scope(kSell)}};
+  return {{"how", spec(c.how).name}, {"sell", sell}, {"buy", scope(kBuy)}, {"unit", c.unit}, {"pct", c.pct}, {"cap", c.cap}, {"px", kPriceModeNames[static_cast<int>(c.price)]}, {"sells", c.sells}, {"lock", c.lock}};
 }
 
 } // namespace live::rebal

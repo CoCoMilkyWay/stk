@@ -2,12 +2,12 @@
 //   定位: 无 GPU 时的评估路径, 与 GPU 后端对拍 (无 golden, 两边必须 match). 不 include Gpu.cuh.
 //   【分层】算子 = 行核 (Row.hpp) + 流程 (本文件), 无线程 / 无分配 / 无所有权; 谁出线程由 Exec 定 (lib/base/thread/Exec.hpp).
 //   与 stat/Gpu.cuh 同名同参序 (契约【视图】Plane / Batch / Mode / Labels / Span; 出口逐日 Sum[H][D]):
-//     rank_x_rows / rank_y_rows   行区间核 [t0,t1) (单线程, 绝对 t)
+//     rank_y_rows   标签行区间核 [t0,t1) (单线程, 绝对 t)
 //     prep_label    ry[T][A]                                     ← exec.rows(rank_y_rows)
-//     rank_x        rx[T][A] (按 Mode 口径 / 方向, 已定向)       ← exec.rows(rank_x_rows)
+//     rank_x        rx[T][A] (按 Mode 口径 / 方向, 已定向) + 可选的 RankOrder
 //     accum         rx × 标签集 → 统计日 [0, D) 的 Row (绝对) 按 Mode 收益口径折进 Sum[H][D]  ← exec.rows(按日切: 每日由一个线程独占, 日内行序累加)
 //                   sink.row(i, t, r) 每行一次 (线程内, 按日切: 同日的行同一线程, 行序): DropRows 丢弃 / LandRows 落地 rows[i·T + t] / 调用方自定 (引擎直接给探针组);
-//                   sink 带 kCells = true 时另收真持有格 sink.cell(i, t, a, g, pos, y) (行核内一次 walk 同出, 不另走链)
+//                   sink 带 kCells = true 时另收真持有格 sink.cell(i, t, a, g, ret) (行核同出, 不另走链)
 //     run           = rank_x + accum (一个候选的完整评估); HoldStat 由 Fold stat_of
 //     run_batch     一批候选: 候选串行, 候选内全核切日 (C 小也能跑满核, 只留一张 [T][A] 的 r16)
 //   换手 (账集) 走 stat/Book.hpp book_rows. 标签秩 ry / r16(x) 平面 rx 由调用方持有; Workspace (Scratch [tid]) 由调用方持有, ensure 幂等.
@@ -18,6 +18,7 @@
 #include "lib/factor/stat/Fold.hpp"
 #include "lib/factor/stat/Row.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <type_traits>
@@ -36,13 +37,6 @@ using factor::stat::Sum;
 // ============================================================================
 // 行区间核 (单线程, 绝对 t; 下标同 [T][A] 布局)
 // ============================================================================
-
-inline void rank_x_rows(Plane x, const uint8_t *g, Frame f, int d, int t0, int t1, int A, uint16_t *rx, Scratch &sc) {
-  for (int t = t0; t < t1; ++t) {
-    const size_t base = static_cast<size_t>(t) * A;
-    rank_x_row(KeyX{x.v + base, x.m + base, g + base}, f, d, A, rx + base, sc);
-  }
-}
 
 inline void rank_y_rows(const Label &lb, int t0, int t1, int A, uint16_t *ry, Scratch &sc) {
   for (int t = t0; t < t1; ++t) {
@@ -70,28 +64,22 @@ struct Workspace {
   }
 };
 
-// sink 要不要真持有格 (Sink::kCells; 不声明 = 不要)
-template <class S>
-inline constexpr bool kSinkCells = [] {
-  if constexpr (requires { S::kCells; })
-    return S::kCells;
-  else
-    return false;
-}();
 // 持有期 i 的格回调转给 sink.cell
 template <class S>
 struct SinkCells {
   S &s;
   int i;
-  static constexpr bool on = kSinkCells<S>;
-  void cell(int t, int a, int g, const factor::stat::Pos &p, const float *y) const { s.cell(i, t, a, g, p, y); }
+  static constexpr bool on = S::kCells;
+  void cell(int t, int a, int g, float ret) const { s.cell(i, t, a, g, ret); }
 };
 
 // sink 的两个常用件: 丢弃 / 落地 rows[i·T + t] (rows = Row[H][T])
 struct DropRows {
+  static constexpr bool kCells = false;
   void row(int, int, const Row &) const {}
 };
 struct LandRows {
+  static constexpr bool kCells = false;
   Row *rows = nullptr;
   int T = 0;
   void row(int i, int t, const Row &r) const { rows[static_cast<size_t>(i) * T + t] = r; }
@@ -104,12 +92,41 @@ inline void prep_label(Exec &ex, const Label &lb, const Span &s, uint16_t *ry, W
   ex.rows(s.T, [&](int t0, int t1, int tid) { rank_y_rows(lb, t0, t1, s.A, ry, w.sc[static_cast<size_t>(tid)]); });
 }
 
-// 阶段 1: r16(x) 按口径 m.f / 方向 m.d → rx [T][A] (块内全部行, 含前后带)
+// 逐行填秩序, 每行一批 ⇄ 每日固定一批。fn(t, ids, tid) 只写本行, 返回有效只数。
+template <class Exec, class Fn>
+inline void order_rows(Exec &ex, const Span &s, const uint16_t *rx, RankOrder &order, int row, Fn &&fn) {
+  assert(rx && row < s.g.S);
+  order.reset(s, rx, row);
+  ex.rows(s.T / order.stride, [&](int i0, int i1, int tid) {
+    for (int i = i0; i < i1; ++i) {
+      const int t = i * order.stride + std::max(0, row);
+      order.count[i] = fn(t, order.dest(t), tid);
+    }
+  });
+}
+
+// 阶段 1: r16(x) 按口径 m.f / 方向 m.d → rx [T][A]。只有单时刻组合跳过其余行。
 template <class Exec>
-inline void rank_x(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const Span &s, uint16_t *rx, Workspace &w) {
+inline void rank_x(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const Span &s, uint16_t *rx, Workspace &w, RankOrder *order = nullptr, int row = -1) {
   assert(s.T >= 1 && s.A >= 1 && s.A <= kMaxA);
   assert(x.v && x.m && g && rx && w.A == s.A && w.threads >= ex.threads());
-  ex.rows(s.T, [&](int t0, int t1, int tid) { rank_x_rows(x, g, m.f, m.d, t0, t1, s.A, rx, w.sc[static_cast<size_t>(tid)]); });
+  const auto rank = [&](int t, uint16_t *ids, int tid) {
+    const size_t base = static_cast<size_t>(t) * s.A;
+    return rank_x_row({x.v + base, x.m + base, g + base}, m.f, m.d, s.A, rx + base, w.sc[tid], ids);
+  };
+  if (order)
+    return order_rows(ex, s, rx, *order, row, rank);
+  assert(row < 0);
+  ex.rows(s.T, [&](int t0, int t1, int tid) {
+    for (int t = t0; t < t1; ++t)
+      rank(t, nullptr, tid);
+  });
+}
+
+// 已有定向秩的路径 (设备回传 / 对拍)。
+template <class Exec>
+inline void order_ranks(Exec &ex, const Span &s, const uint16_t *rx, RankOrder &order, int row = -1) {
+  order_rows(ex, s, rx, order, row, [&](int t, uint16_t *ids, int) { return order_row(rx + static_cast<size_t>(t) * s.A, s.A, ids); });
 }
 
 // 阶段 2: rx × L 组标签 → 统计行 [t_lo, t_hi) 的 Row (绝对), 每行先 sink.row 再按收益口径 m.r 折进 day[i·D + 日] (覆盖; D = s.days(); 一日一线程, 行序累加)
@@ -119,6 +136,9 @@ inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, 
   factor::stat::assert_labels(L, s.g.S, true);
   const int H = L.hd.n, A = s.A, S = s.g.S, D = s.days();
   assert(rx && day);
+  rule::Hold holds[rule::kHoldCount];
+  for (int i = 0; i < H; ++i)
+    holds[i] = m.at.on(L.hd.k[i], s.g);
   ex.rows(D, [&](int d0, int d1, int) {
     for (int dd = d0; dd < d1; ++dd) {
       for (int i = 0; i < H; ++i)
@@ -126,7 +146,7 @@ inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, 
       for (int t = s.t_lo + dd * S; t < s.t_lo + (dd + 1) * S; ++t) {
         const size_t base = static_cast<size_t>(t) * A;
         for (int i = 0; i < H; ++i) {
-          const rule::Hold hd = m.at.on(L.hd.k[i], s.g);
+          const rule::Hold &hd = holds[i];
           const Row r = row_stat(rx + base, t >= hd.h ? rx + base - static_cast<size_t>(hd.h) * A : nullptr, L.l[i].at(base), L.eo + base,
                                  factor::stat::chain_of(t, s, hd), hd.opens(t), SinkCells<std::remove_reference_t<Sink>>{sink, i});
           sink.row(i, t, r);

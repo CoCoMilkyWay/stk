@@ -8,8 +8,7 @@ namespace live::app::detail {
 // ---- 行情 ----
 
 // 试算只取持仓、负债、池持有与范围内成员; 页面另看今日清仓、全部成员与可买名单
-std::vector<live::Sec> quote_set(const live::Snapshot *snap, const Inputs &in, QuoteUse use) {
-  const bool board = use == QuoteUse::Board;
+std::vector<live::Sec> quote_set(const live::Snapshot *snap, const Inputs &in, const WatchList *board) {
   std::vector<live::Sec> v;
   std::unordered_set<std::string> seen;
   const auto add = [&](const live::Sec &s) {
@@ -37,7 +36,7 @@ std::vector<live::Sec> quote_set(const live::Snapshot *snap, const Inputs &in, Q
         add_code(c);
   });
   if (board && in.terms.merged)
-    for (const auto &code : in.list->codes)
+    for (const auto &code : board->codes)
       if (const auto *t = in.terms.merged->find(code); live::rebal::why(t).empty())
         add(*t);
   return v;

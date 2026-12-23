@@ -64,7 +64,6 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr auto kTick = 100ms;
 constexpr double kEvery = 60;     // 定时刷新周期缺省 [s]
 constexpr int kKicks[] = {1, 6};  // 写成功后隔几秒各刷新一次 (限价单可能稍后才成交)
 constexpr int kSyncTries = 2;     // 一轮里成交与持仓对不上 (读的那一刻之间又成交) 时最多读几遍
@@ -82,7 +81,7 @@ struct Broker::Core : base::Detached {
   uint64_t asked = 0, done = 0;          // 要过 / 刷完的轮号
   std::optional<Clock::time_point> last; // 上一轮结束时刻
   std::vector<Clock::time_point> kicks;
-  Clock::time_point touched{};
+  Clock::time_point watching_until{};
 
   // 要一轮 → 轮号
   uint64_t want() {
@@ -101,6 +100,7 @@ struct Broker::Core : base::Detached {
     for (const int k : kKicks)
       kicks.push_back(now + std::chrono::seconds(k));
     std::sort(kicks.begin(), kicks.end());
+    cv.notify_all();
   }
 
   // 接上客户端, 记下是谁
@@ -129,20 +129,34 @@ struct Broker::Core : base::Detached {
 
   // ---- 刷新线程 ----
 
-  // 该刷新一轮了 → 起因; 不该 → 空 (须持 mu)
-  const char *due(Clock::time_point now) {
-    if (asked > done)
-      return "请求";
-    if (hushed || now - touched >= kWatchLinger)
-      return nullptr;
-    if (!kicks.empty() && now >= kicks.front()) {
-      kicks.erase(kicks.begin());
-      return "写后";
+  // 显式请求随时可起。自动刷新只等最近的期限, 已到期的写后刷新合为一轮。
+  const char *await(std::unique_lock<std::mutex> &lk) {
+    while (!stop) {
+      const auto now = Clock::now();
+      if (asked > done)
+        return "请求";
+      if (hushed || now >= watching_until) {
+        cv.wait(lk);
+        continue;
+      }
+      if (!kicks.empty() && now >= kicks.front()) {
+        kicks.erase(kicks.begin(), std::upper_bound(kicks.begin(), kicks.end(), now));
+        return "写后";
+      }
+      if (!last)
+        return "首轮";
+      auto next = kicks.empty() ? Clock::time_point::max() : kicks.front();
+      if (progress.every > 0) {
+        const auto at = *last + std::chrono::ceil<Clock::duration>(std::chrono::duration<double>(progress.every));
+        if (now >= at)
+          return "定时";
+        next = std::min(next, at);
+      }
+      if (next == Clock::time_point::max())
+        cv.wait(lk);
+      else
+        cv.wait_until(lk, next);
     }
-    if (!last)
-      return "首轮";
-    if (progress.every > 0 && now - *last >= std::chrono::duration<double>(progress.every))
-      return "定时";
     return nullptr;
   }
 
@@ -163,13 +177,14 @@ struct Broker::Core : base::Detached {
     }
   }
 
-  void tick() {
+  bool tick() {
     uint64_t n = 0;
     const char *why = nullptr;
     {
       std::unique_lock lk(mu);
-      if (!cv.wait_for(lk, kTick, [&] { return stop || (why = due(Clock::now())) != nullptr; }) || stop)
-        return;
+      why = await(lk);
+      if (!why)
+        return false;
       n = asked;
     }
     const trace::Watch watch(track);
@@ -188,14 +203,14 @@ struct Broker::Core : base::Detached {
     progress.down = std::move(down);
     progress.err = progress.down.empty() ? std::move(msg) : "";
     cv.notify_all();
+    return true;
   }
 };
 
 Broker::Broker(std::unique_ptr<Driver> d) : c_(std::make_shared<Core>()) {
   c_->d = std::move(d);
   base::detach(c_, [](Core &c) {
-    while (!c.stopped())
-      c.tick();
+    while (c.tick()) {}
   });
 }
 
@@ -213,7 +228,10 @@ Refresh Broker::refresh() const {
 
 void Broker::touch() {
   std::lock_guard lk(c_->mu);
-  c_->touched = Clock::now();
+  const auto now = Clock::now();
+  if (now >= c_->watching_until)
+    c_->cv.notify_all();
+  c_->watching_until = now + kWatchLinger;
 }
 
 void Broker::req() { c_->want(); }
@@ -266,6 +284,7 @@ void Broker::batch(const std::function<void()> &fn) {
     ~Guard() {
       std::lock_guard lk(c.mu);
       c.hushed = false;
+      c.cv.notify_all();
     }
   } g{*c_};
   fn();

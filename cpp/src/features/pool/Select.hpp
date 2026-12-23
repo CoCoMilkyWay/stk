@@ -122,7 +122,7 @@ struct Strip {
   std::vector<float> mcap;        // [行 · A] 收盘总市值 = close_day × total_shares (缺 → 0)
   std::vector<float> grow;        // [行 · A] 累计增长 Π_{0 < k ≤ 行} (1 + 日收益) (首行 1) = 后复权收盘价 (除权除息日不断)
   std::vector<float> gain;        // [行 · A] 账的累计增长 Π_{0 < k ≤ 行} (1 + 行 k−1 的续持收益) (首行 1; 行 k−1 无标签 → 不变): 账集前一批漂移的同一式
-  factor::stat::LabelPlanes t1;   // 行收盘建仓的 T+1 标签 (与评估端标签平面同一型; 解码 metacol::lab_bits, 池基准 pool_mean)
+  factor::stat::LabelData t1;     // 行收盘建仓的 T+1 逐格标签 (解码 metacol::lab_bits)
   std::vector<uint8_t> eo;        // [行 · A] 建仓价点的可成交码 (kEoBuy | kEoSell; 门控外 = 0)
   std::vector<float> pre;         // [A] 末行前收 (续行的收益)
   size_t A() const { return axis.size(); }

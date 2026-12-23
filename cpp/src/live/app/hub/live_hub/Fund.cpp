@@ -179,7 +179,7 @@ std::vector<FactorAt> flat(const Fund &f) {
 
 // 改动只进核心, in_ 下一帧取快照才换 (本帧页面手里的引用不失效)
 void LiveHub::edit_fund(const std::function<void(Fund &)> &f) {
-  edit(*c_, &Core::in, [&](Inputs &x) {
+  edit_inputs(*c_, [&](Inputs &x) {
     auto y = std::make_shared<Fund>(*x.fund);
     f(*y);
     x.fund = y;
@@ -217,7 +217,7 @@ bool LiveHub::reconcile(const std::shared_ptr<const live::Snapshot> &s, bool for
   wipe_snap_.reset();
   const bool stale = std::ranges::any_of(in_->cfg.lock, [&](const std::string &c) { return !bal.contains(c); });
   if (changed || stale)
-    edit(*c_, &Core::in, [&](Inputs &x) {
+    edit_inputs(*c_, [&](Inputs &x) {
       if (changed)
         x.fund = f;
       std::erase_if(x.cfg.lock, [&](const std::string &c) { return !bal.contains(c); });
@@ -350,7 +350,7 @@ bool LiveHub::can_attribute() const { return snapshot() && snapshot() == seen_sn
 
 void LiveHub::set_lock(const std::string &code, bool on) {
   assert(snapshot() && snapshot()->positions.find(code));
-  edit(*c_, &Core::in, [&](Inputs &x) {
+  edit_inputs(*c_, [&](Inputs &x) {
     if (on) { // 退出归属: 出各池的持有与理论持股 (池资金随之少了这份市值)
       auto f = std::make_shared<Fund>(*x.fund);
       for (Fund::Pool &p : f->pools)

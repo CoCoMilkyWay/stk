@@ -1,7 +1,7 @@
 // Fold — Stat 的二级 / 三级 (契约 lib/factor/stat/Contract.hpp): 唯一累加单元 Sum → HoldStat + 净值记日 Realize + 派生量
 //   【二级 Sum】一份 Row 的可合并和 (行序累加, 两后端逐位同; 逐统计日一份 = 建仓日 Hold::stat_day): 任一日段 = merge / 前缀相减,
 //     全期 / 分年 / 滚动窗 / 观察分段同一 finish. 头 Head (GPU 核 lane 0 攒) + 组 group / n_held (lane q 攒组 q). 收益口径在折进时定 (add(r, ret), Row 恒绝对).
-//   【净值 Realize】协议表 2【净值】【记日】的唯一实现: 行 u 这一批的量 → 期 (实现行 / stride), 每批资金 1/h̄;
+//   【净值 Realize】协议表 2【净值】【记日】: 每批资金 1/h̄, 逐行账线 ⇄ 逐日净值;
 //     实现行 = 平仓行 Hold::exit (收益, 钱按平仓日) | 建仓行 (成本, 即付). 日净值 LS / 账线 / 选池账 / 净值探针同一份.
 //     一期只收一个交易日开的批 (开仓行恒有 平仓日 = 建仓日 + hold_days) ⇒ 按日切线程直落期线无竞争; 按日的线直接平移 (ls_days)
 //   【期线】LedgerLines [线][期]; 一组账线 BookLines 逐批收 BookRow = 收益 + 流水, 净 = 毛 − Fee::cost
@@ -253,23 +253,16 @@ struct Sum {
   }
 };
 // ---- 净值记日 (协议表 2【净值】【记日】唯一实现) ----
-// 行 u (评估期行) 这一批的量 x → 期 (实现行 / stride) 累加 x / h̄; 实现行 = 平仓行 Hold::exit (exit, 收益) ⇄ 建仓行 (成本, 即付); 越过末期的不计
+// 评估期行 u 的收益在平仓行实现, 越过末行的不计; 流水恒在 u 即付。
 struct Realize {
   rule::Hold hd;
   double span = 1.0; // h̄
-  int stride = 1, T = 0;
+  int T = 0;
   Realize() = default;
-  Realize(const rule::Hold &h, int stride_, int T_) : hd(h), span(hd.span()), stride(stride_), T(T_) { assert(stride >= 1 && T % stride == 0 && T % hd.g.S == 0); }
-  int periods() const { return T / stride; }
-  // 行 u 的实现期 (越过末期 → −1)
-  int period(int u, bool exit) const {
-    const int v = exit ? hd.exit(u) : u;
-    return v < T ? v / stride : -1;
-  }
-  template <class D>
-  void add(int u, double x, bool exit, D *dst) const {
-    if (const int p = period(u, exit); p >= 0)
-      dst[p] += static_cast<D>(x / span);
+  Realize(const rule::Hold &h, int rows) : hd(h), span(hd.span()), T(rows) { assert(T % hd.g.S == 0); }
+  int exit(int u) const {
+    const int v = hd.exit(u);
+    return v < T ? v : -1;
   }
 };
 // ---- 期线 (钱的唯一载体: 因子组合账 / 篮子账 / 个股账 / Beta 选池账 / 净值探针 / 因子账集流水同一份) ----
@@ -310,11 +303,13 @@ struct BookLines {
         flow[f] = {};
   }
   void add(const Realize &z, int i, int u, const BookRow &x) {
-    assert(i >= 0 && i < ret.n && u >= 0 && u < z.T && ret.P == z.periods());
-    z.add(u, x.ret, true, ret.at(i));
+    assert(i >= 0 && i < ret.n && u >= 0 && u < z.T && ret.P == z.T);
+    if (const int v = z.exit(u); v >= 0 && x.ret != 0.0)
+      ret.at(i)[v] += static_cast<float>(x.ret / z.span);
     const int nf = rule::flow_fields(flow[rule::kFlowImp].n != 0);
     for (int f = 0; f < nf; ++f)
-      z.add(u, x.flow[f], false, flow[f].at(i));
+      if (x.flow[f] != 0.0)
+        flow[f].at(i)[u] += static_cast<float>(x.flow[f] / z.span);
   }
   rule::TurnFlow flow_at(int i, int p) const {
     rule::TurnFlow o;

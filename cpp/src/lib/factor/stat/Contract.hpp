@@ -9,7 +9,7 @@
 //           nv       名义收益 (lb_nom_<h>, 只偏移型): 名义价点即平不顺延 —— 交接续持的估值 (Pos.hpp); 锚点型无此列 (空指针)
 //           m        标签有效位
 //           ry       预处理: 做多标签逐行截面 rank (r16), 与因子无关, 常驻期算一次 (prep_label)
-//           mk       池基准 [T]: 逐行 池内全部有标签的格各自做多 (可买才建仓, 续持取名义值) 的等权收益 = 池均线的批收益 (Pos.hpp pool_mean),
+//           mk       池基准 [T]: 逐行 池内全部有标签的格各自做多 (可买才建仓, 续持取名义值) 的等权收益 = 池均线的批收益 (Book.hpp pool_mean),
 //                    与因子无关, 装载时一次 (超额的基准)
 //           cap      满仓 [T]: 逐行 标签有效格数 / kGroups (【持仓口径】), 与 mk 同时算
 //         + 各持有期共用的 eo  建仓可成交码 kEoBuy | kEoSell (features lb_entry_ok)
@@ -155,10 +155,13 @@ struct Label {
     return {lv + i, nv ? nv + i : nullptr, m + i, ry ? ry + i : nullptr, mk, cap};
   }
 };
-// 一个持有期的宿主标签平面 (评估装载 / 选池原料带 / 对拍造数同一型): lv / nv (只偏移型) / m [T·A] + 逐行池属性 mk / cap [T] (Pos.hpp pool_mean)
-struct LabelPlanes {
+// 账只需逐格标签; 截面统计另有逐行池属性 mk / cap (Book.hpp pool_mean)。
+struct LabelData {
   std::vector<uint16_t> lv, nv;
   std::vector<uint8_t> m;
+  Label at(size_t i) const { return {lv.data() + i, nv.empty() ? nullptr : nv.data() + i, m.data() + i}; }
+};
+struct LabelPlanes : LabelData {
   std::vector<float> mk, cap;
   void assign(size_t T, size_t A, bool nom) {
     lv.assign(T * A, 0), m.assign(T * A, 0), mk.assign(T, 0.f), cap.assign(T, 0.f);
@@ -169,13 +172,10 @@ struct LabelPlanes {
 // 平面 p 自第 t0 行起的契约视图 (ry 是与 p 同形的整平面, 同偏; 空 = 未预处理)
 inline Label label_of(const LabelPlanes &p, const uint16_t *ry = nullptr, size_t t0 = 0) {
   const size_t o = t0 * p.A();
-  return {p.lv.data() + o, p.nv.empty() ? nullptr : p.nv.data() + o, p.m.data() + o, ry ? ry + o : nullptr, p.mk.data() + t0, p.cap.data() + t0};
-}
-// 本格两侧标签 {lv, nv} (fp16 位 → float; nv 空 = 0)
-template <class H2F>
-HOST_DEV inline void label_cell(const Label &lb, ptrdiff_t a, const H2F &h2f, float (&y)[2]) {
-  y[0] = h2f(lb.lv[a]);
-  y[1] = lb.nv ? h2f(lb.nv[a]) : 0.f;
+  Label l = p.at(o);
+  l.ry = ry ? ry + o : nullptr;
+  l.mk = p.mk.data() + t0, l.cap = p.cap.data() + t0;
+  return l;
 }
 
 // ---- 视图 ----

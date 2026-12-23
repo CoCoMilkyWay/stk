@@ -88,8 +88,6 @@ View view_of(const app::LiveHub &hub, TabBoardState &st) {
 
 void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, const beta::app::RiskHub &risk, TabBoardState &ui) {
   assert(hub.connected());
-  if (hub.in().cfg.fee != data.cfg.fee) // 调仓试算的费率 = 系统配置 (同一份费率表)
-    hub.edit_cfg([&](live::rebal::Cfg &c) { c.fee = data.cfg.fee; });
   const app::BoardView &bv = hub.board();
   const View v = view_of(hub, ui);
 

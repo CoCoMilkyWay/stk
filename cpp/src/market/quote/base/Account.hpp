@@ -155,7 +155,7 @@ using Minutes = std::function<std::shared_ptr<const Series>(uint32_t id, size_t 
 Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<base::Ymd> &dates, const Minutes &minutes);
 
 // ---- 当日 (AccountFeed 每帧; ⇄ foreign_today) ----
-// 接在回放末日之后: 持仓按 y 的分钟收, 末槽 = out.net; 券商持仓时今日成交 f (可空) 按时刻回推
+// 接在回放末日之后: 持仓按 y 的分钟收, 末槽 = out.net; 券商持仓时今日成交 fills 按时刻回推
 void account_today(AccountLive &out, const Equity &e, float idx0, std::span<const live::Fill> fills, const StockLive &y, const rule::Fee &fee);
 
 // ---- 当日的来处 (MarketHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignRoute) ----

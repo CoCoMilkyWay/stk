@@ -67,7 +67,7 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
   handle.init = [state](state::SharedData &) { state->hub = std::make_unique<app::LiveHub>(); };
 
   handle.update = [state](state::SharedData &data) {
-    state->hub->update(data.asset_info);
+    state->hub->update(data.asset_info, data.cfg.fee);
     state->account->feed(state->hub->snapshot(), state->hub->in().terms.merged);
     state->quote->frame(data, ImGui::GetFrameCount());
     if (data.task_state.ready())
@@ -107,13 +107,12 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
     app::LiveHub &h = *state->hub;
     ImGui::BeginChild("LiveTab", ImVec2(0, 0), false);
     ImGui::Spacing();
-    if (idx == kTabBoard)
-      h.tick(*state->quote);
     if (!h.connected())
       connect_panel(h);
-    else if (idx == kTabBoard)
+    else if (idx == kTabBoard) {
+      h.tick(*state->quote);
       live::gui::render_tab_board(data, h, *state->quote, *state->risk, state->board_state);
-    else
+    } else
       live::gui::render_tab_client(h, state->client_state);
     ImGui::EndChild();
   };

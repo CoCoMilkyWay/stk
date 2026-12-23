@@ -21,11 +21,12 @@ struct LiveHub::Core {
   std::vector<std::string> steps;       // 下单各步: 「行情」+ broker 的各步, 同 broker 建一次; 只有末步报出委托
   live::trace::Track track;             // 事务线程此刻在哪
 
-  // mu: 三份快照 (改 = 抄一份改了换上)
+  // mu: 输入整份换; 事务与各单单线程写, GUI 取走的版本只读
   std::mutex mu;
   std::shared_ptr<const Inputs> in;
-  std::shared_ptr<const Task> task;
-  std::shared_ptr<const std::vector<OrderJob>> jobs = std::make_shared<const std::vector<OrderJob>>();
+  base::Ymd ledger = 0; // 账本拉于
+  std::shared_ptr<Task> task;
+  std::shared_ptr<std::vector<OrderJob>> jobs = std::make_shared<std::vector<OrderJob>>();
 };
 
 namespace detail {
@@ -37,25 +38,13 @@ using Lock = std::lock_guard<std::mutex>;
 
 inline double mono() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-// 改核心的一份快照 m: 抄一份, f 改了换上
-template <class T, class F>
-inline void edit(Core &c, std::shared_ptr<const T> Core::*m, F &&f) {
-  Lock lk(c.mu);
-  auto x = std::make_shared<T>(*(c.*m));
-  f(*x);
-  c.*m = std::move(x);
-}
-
-// 改正下着的那单 (最近几单之首, 在跑): 同 edit → 改后的本单; 不在下单即不动 → 空
+// 输入改完才发布; 试算和执行借用的引用始终指向同一份
 template <class F>
-inline std::optional<OrderJob> ordering(Core &c, F &&f) {
+inline void edit_inputs(Core &c, F &&f) {
   Lock lk(c.mu);
-  if (c.jobs->empty() || c.jobs->front().st != JobSt::Run)
-    return std::nullopt;
-  auto v = std::make_shared<std::vector<OrderJob>>(*c.jobs);
-  f(v->front());
-  c.jobs = std::move(v);
-  return c.jobs->front();
+  auto x = std::make_shared<Inputs>(*c.in);
+  f(*x);
+  c.in = std::move(x);
 }
 
 inline std::shared_ptr<const Inputs> inputs(Core &c) {
@@ -126,8 +115,7 @@ void save_attrib(const Fund &f, const std::set<std::string> &lock);
 std::vector<double> shares_of(const Fund &f, const live::attrib::Split &sp);
 live::rebal::Trial trial_of(const Inputs &in);
 // ---- 行情 (live_hub/Quote.cpp) ----
-enum class QuoteUse { Board, Trial };
-std::vector<live::Sec> quote_set(const live::Snapshot *snap, const Inputs &in, QuoteUse use);
+std::vector<live::Sec> quote_set(const live::Snapshot *snap, const Inputs &in, const WatchList *board);
 std::optional<double> trade_px(const live::Snapshot &s, const live::Quotes &quotes, const std::string &code, int side);
 // ---- 事务 (live_hub/Txn.cpp) ----
 void pull_run(Core &c, Pull p);

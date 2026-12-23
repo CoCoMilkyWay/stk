@@ -237,11 +237,11 @@ LiveBook live_book(const LiveScore &s, size_t leg, BufAt b, const std::vector<ui
   const std::vector<uint16_t> &rank = s.at->r16[static_cast<size_t>(s.legs[leg].root)];
   assert(held.size() == A && rank.size() == A);
   std::vector<uint16_t> cand(A);
-  cand.resize(st::buf_order(rank.data(), static_cast<int>(A), cand.data()));
+  cand.resize(st::cpu::order_row(rank.data(), static_cast<int>(A), cand.data()));
   LiveBook out;
   out.cap = static_cast<int>(std::lround(b.cap(static_cast<float>(cand.size()) / st::kGroups)));
   out.in.resize(A);
-  st::buf_row(cand, rank.data(), s.at->eo.data(), held.data(), out.in.data(), uint8_t{1}, out.cap, b);
+  st::buf_row(cand, rank.data(), s.at->eo.data(), held.data(), out.in.data(), out.cap, {b.r, 1, {b.n}});
   return out;
 }
 

@@ -18,7 +18,31 @@
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <span>
 #include <vector>
+
+namespace factor::stat {
+
+// 已定向秩降序, 并列按资产升序。只在调仓时刻用的组合仅存每日一行下标。
+struct RankOrder {
+  const uint16_t *rx = nullptr;
+  int stride = 1, A = 0;
+  std::unique_ptr<uint16_t[]> ids;
+  std::vector<int> count;
+  void reset(const Span &s, const uint16_t *x, int row) {
+    rx = x, A = s.A, stride = row < 0 ? 1 : s.g.S;
+    count.resize(s.T / stride);
+    ids = std::make_unique_for_overwrite<uint16_t[]>(count.size() * A);
+  }
+  uint16_t *dest(int t) { return ids.get() + static_cast<size_t>(t / stride) * A; }
+  std::span<const uint16_t> at(int t) const {
+    const size_t i = static_cast<size_t>(t / stride);
+    return {ids.get() + i * A, static_cast<size_t>(count[i])};
+  }
+};
+
+} // namespace factor::stat
 
 namespace factor::stat::cpu {
 
@@ -44,15 +68,17 @@ struct H2F {
 
 // ---- 取键器: 格 a (指针已偏到行首) → 保序键 / kNoKey ----
 struct KeyX { // 因子一行, 只看池内 g ∧ m 的格 (契约【截面池 g】); g = m 即不看池
+  static constexpr int bits = 32;
   const float *v;
   const uint8_t *m, *g;
   bool on(int a) const { return (m[a] & g[a]) != 0; }
   unsigned key(int a) const { return on(a) ? factor::stat::ord(v[a]) : kNoKey; }
 };
 struct KeyY { // 做多收益一行 (fp16 位)
+  static constexpr int bits = 16;
   const uint16_t *v;
   const uint8_t *m;
-  unsigned key(int a) const { return m[a] ? factor::stat::ord(h2f(v[a])) : kNoKey; }
+  unsigned key(int a) const { return m[a] ? math::ord16(v[a]) : kNoKey; }
 };
 
 // 每线程排序暂存 (2 × A × 8B), 跨行 / 跨因子复用
@@ -65,9 +91,24 @@ struct Scratch {
   }
 };
 
-// 一行的精确并列均秩: key.key(a) 给保序键或 kNoKey; out[a] = r16 / kRankNone
+// TS / 设备回传 / 实盘已有 r16, 只排有效格。
+inline int order_row(const uint16_t *x, int A, uint16_t *ids) {
+  assert(A >= 1 && A <= kMaxA);
+  uint32_t key[kMaxA], tmp[kMaxA];
+  int n = 0;
+  for (int a = 0; a < A; ++a)
+    if (x[a] != kRankNone)
+      key[n++] = (static_cast<uint32_t>(kRankMax - x[a]) << 16) | static_cast<uint32_t>(a);
+  math::rank::radix_sort(key, tmp, n, 16, 16);
+  for (int i = 0; i < n; ++i)
+    ids[i] = static_cast<uint16_t>(key[i]);
+  return n;
+}
+
+// 一行精确并列均秩。CS 顺带出降序下标: 只翻转段序, 不翻转段内资产序。
+static_assert(kMaxA - 1 < kRankMax, "相邻不同均秩量化后仍可分");
 template <class Key>
-inline void rank_row(const Key &key, int A, uint16_t *out, Scratch &sc) {
+inline int rank_row(const Key &key, int A, uint16_t *out, Scratch &sc, int d = kFwd, uint16_t *ids = nullptr) {
   assert(sc.a.size() >= static_cast<size_t>(A));
   int n = 0;
   for (int a = 0; a < A; ++a) {
@@ -77,29 +118,32 @@ inline void rank_row(const Key &key, int A, uint16_t *out, Scratch &sc) {
   }
   std::fill(out, out + A, kRankNone);
   if (n < 2)
-    return;
-  math::rank::radix_sort(sc.a.data(), sc.b.data(), n, 16, 32); // 键在位 16..47 (32 位)
+    return 0;
+  math::rank::radix_sort(sc.a.data(), sc.b.data(), n, 16, Key::bits);
   const uint64_t *src = sc.a.data();
   const auto key_at = [&](int i) { return static_cast<unsigned>(src[i] >> 16); };
   if (!(key_at(n - 1) > key_at(0))) // 全并列 = spread 为假
-    return;
+    return 0;
   math::rank::runs(n, key_at, [&](int i, int j) {
-    const uint16_t r = factor::stat::r16_of(i, j - i, n);
-    for (int p = i; p < j; ++p)
-      out[src[p] & 0xFFFFu] = r;
+    const uint16_t r = factor::stat::oriented(factor::stat::r16_of(i, j - i, n), d);
+    const int base = d == kFwd ? n - j : i;
+    for (int p = i; p < j; ++p) {
+      const auto a = static_cast<uint16_t>(src[p]);
+      out[a] = r;
+      if (ids)
+        ids[base + p - i] = a;
+    }
   });
+  return n;
 }
 
 // 因子一行 (口径 f, 方向 d) → 已定向的 r16
-inline void rank_x_row(const KeyX &key, Frame f, int d, int A, uint16_t *out, Scratch &sc) {
+inline int rank_x_row(const KeyX &key, Frame f, int d, int A, uint16_t *out, Scratch &sc, uint16_t *ids = nullptr) {
   if (f == Frame::Cs)
-    rank_row(key, A, out, sc);
-  else
-    for (int a = 0; a < A; ++a)
-      out[a] = key.on(a) ? factor::stat::r16_quant(key.v[a]) : kRankNone;
-  if (d != factor::stat::kFwd)
-    for (int a = 0; a < A; ++a)
-      out[a] = factor::stat::oriented(out[a], d);
+    return rank_row(key, A, out, sc, d, ids);
+  for (int a = 0; a < A; ++a)
+    out[a] = key.on(a) ? factor::stat::oriented(factor::stat::r16_quant(key.v[a]), d) : kRankNone;
+  return ids ? order_row(out, A, ids) : 0;
 }
 
 // 换手侧 (t−h → t): rx = 本行 r16, rlag = t−h 行 r16 → r.rac / r.ok_rac. 也是两候选同行截面相关的核 (rlag 换成另一候选)
@@ -112,10 +156,9 @@ inline void lag_row(const uint16_t *rx, const uint16_t *rlag, int A, Row &r) {
   r.ok_rac = ok ? 1u : 0u;
 }
 
-// 真持有格的回调 (宿主路径的可选出口, 观察工具要两端组的格时给): cell(t, a, g, p, y) = 行 t 格 a 在组 g 真持有, 仓位 p, 两腿 y; on = false 整段编译期消失
+// 观察工具只收真持有格的组号与实际收益。
 struct NoCells {
   static constexpr bool on = false;
-  void cell(int, int, int, const factor::stat::Pos &, const float *) const {}
 };
 
 // 标签侧 (t → t+h): rx = 本行 r16 (已定向), lb / eo 已偏到行首 (交接链回看 / 前看同块其他行; 本行池基准 mk / 满仓 cap 按 c.t 取), c = 本行交接链
@@ -131,20 +174,19 @@ inline void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, co
     if (!ok)
       continue;
     const int g = factor::stat::group_of(rx[a]);
-    float y[2];
-    const factor::stat::Pos p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{}, y);
+    const auto p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{});
     if (p.held < 0)
       continue;
     if constexpr (Cells::on)
-      cs.cell(c.t, a, g, p, y);
-    gs[g] += factor::stat::ret_at(p, 0, y);
+      cs.cell(c.t, a, g, p.ret(0));
+    gs[g] += p.ret(0);
     ++gc[g];
     const int e = g == factor::stat::end_group(factor::stat::kTop) ? factor::stat::kTop : g == factor::stat::end_group(factor::stat::kBot) ? factor::stat::kBot
                                                                                                                                            : -1;
     if (e < 0)
       continue;
     for (int j = 0; j < kTails && j < p.held; ++j) {
-      ts[e][j] += factor::stat::ret_at(p, 1 + j, y);
+      ts[e][j] += p.ret(1 + j);
       ++tc[e][j];
     }
   }

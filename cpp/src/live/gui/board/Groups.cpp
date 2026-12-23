@@ -208,13 +208,13 @@ void bar_sell(app::LiveHub &hub) {
 }
 
 // 范围下拉 (卖买同形)
-void scope_ctl(app::LiveHub &hub, const char *id, live::rebal::Scope live::rebal::Cfg::*m, bool on, const char *hint) {
+void scope_ctl(app::LiveHub &hub, int side, bool on, const char *hint) {
   ImGui::TableNextColumn();
-  int scope = static_cast<int>(hub.in().cfg.*m);
+  int scope = static_cast<int>(hub.in().cfg.scope[side]);
   ImGui::BeginDisabled(!on);
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
-  if (ImGui::Combo(id, &scope, live::rebal::kScopeNames, IM_ARRAYSIZE(live::rebal::kScopeNames)))
-    hub.edit_cfg([m, scope](live::rebal::Cfg &c) { c.*m = static_cast<live::rebal::Scope>(scope); });
+  if (ImGui::Combo(side == live::kBuy ? "##scope_buy" : "##scope_sell", &scope, live::rebal::kScopeNames, IM_ARRAYSIZE(live::rebal::kScopeNames)))
+    hub.edit_cfg([&](live::rebal::Cfg &c) { c.scope[side] = static_cast<live::rebal::Scope>(scope); });
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     kit::tip("%s", hint);
@@ -246,10 +246,10 @@ void rebal_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   }
   ImGui::TableNextColumn();
   const auto box = [&](const char *name, bool Parts::*part, const char *hint) {
-    bool on = cfg.sell.parts.*part;
+    bool on = cfg.parts.*part;
     ImGui::BeginDisabled(!how.parts);
     if (ImGui::Checkbox(strf("%s##sell", name).c_str(), &on))
-      hub.edit_cfg([part, on](live::rebal::Cfg &c) { c.sell.parts.*part = on; });
+      hub.edit_cfg([part, on](live::rebal::Cfg &c) { c.parts.*part = on; });
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       kit::tip("%s", hint);
@@ -257,17 +257,7 @@ void rebal_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   box("自有", &Parts::own, "卖自有部分: 回款进现金\n只选自有 = 有自有部分的持仓整只卖: 混合持仓 (有负债也有自有部分) 回款先还其负债, 只卖自有部分做不到\n两部分都选 = 整只卖");
   ImGui::SameLine();
   box("融资", &Parts::fin, "卖融资部分: 卖到盖住融资部分, 回款先还本只负债 (去杠杆)\n两部分都选 = 整只卖");
-  ImGui::TableNextColumn();
-  {
-    int scope = static_cast<int>(cfg.sell.scope);
-    ImGui::BeginDisabled(!how.scope);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
-    if (ImGui::Combo("##scope_sell", &scope, live::rebal::kScopeNames, IM_ARRAYSIZE(live::rebal::kScopeNames)))
-      hub.edit_cfg([scope](live::rebal::Cfg &c) { c.sell.scope = static_cast<live::rebal::Scope>(scope); });
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      kit::tip("卖的范围: 只动这些持仓 (按两融条款); 按目标与按比例认它, 手拖不看");
-  }
+  scope_ctl(hub, live::kSell, how.scope, "卖的范围: 只动这些持仓 (按两融条款); 按目标与按比例认它, 手拖不看");
   ImGui::TableNextColumn();
   bar_sell(hub);
   ImGui::TableNextColumn();
@@ -293,7 +283,7 @@ void rebal_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   ImGui::TextDisabled("现金");
   if (ImGui::IsItemHovered())
     kit::tip("调仓只用现金买: 融资有成本, 杠杆手动融资买入加");
-  scope_ctl(hub, "##scope_buy", &live::rebal::Cfg::buy, true, "买的范围: 只补这些 (按两融条款)");
+  scope_ctl(hub, live::kBuy, true, "买的范围: 只补这些 (按两融条款)");
   ImGui::TableNextColumn();
   int pct = static_cast<int>(std::lround(cfg.pct));
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);

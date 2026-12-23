@@ -240,8 +240,7 @@ factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors:
   for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
     factors::BufBookP &q = p.probes(e).at<factors::BufBookP>();
     const FactorTask &t = *ts[static_cast<size_t>(e)];
-    slot.push_back(q.entries.size());
-    q.entries.push_back({.at = t.book});
+    slot.push_back(q.add(t.book));
   }
   factors::Job j;
   const factors::Rc result = factors::eval_job(F, sc, p, j);
@@ -255,7 +254,7 @@ factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors:
       b->dates = dates;
       b->amount = sc.cost.amount;
       b->keys = {0};
-      static_cast<factors::BookLines &>(*b) = std::move(p.probes(e).at<factors::BufBookP>().entries[slot[e]].out);
+      static_cast<factors::BookLines &>(*b) = std::move(p.probes(e).at<factors::BufBookP>().out[slot[e]]);
     }
     if (on_book)
       on_book(static_cast<size_t>(e), std::move(b));

@@ -98,19 +98,22 @@ struct BasketBooks {
   const features::pool::BasketTable &bt;
   const features::PoolMask *in; // 块首 [T][A] 各建仓行对应持仓日的子池位集 (门控外 0)
   const uint8_t *ind;           // 块首 [T][A] 源行行业
-  const uint8_t *m;             // 块首 [T][A] 标签有效位
   const std::vector<features::pool::Weigh> &weight;
   int t_w = 0, A = 0;
   size_t size() const { return bt.size() + static_cast<size_t>(A); }
   double cap(int, size_t) const { return 0.0; }
-  template <class Put>
-  void each(int t, uint32_t a, Put &&put) const {
-    const size_t i = static_cast<size_t>(t) * A + a;
-    weight[static_cast<size_t>(t - t_w)].each(a, in[i], [&](size_t b, float w) {
-      bt.judge(b, in + i, ind + i, [&](const auto &j) { put(static_cast<uint32_t>(b), w, j); });
-    });
-    if (m[i])
-      put(static_cast<uint32_t>(bt.size() + a), 1.f, st::InMask{m + i});
+  void each(int t, const st::Targets &row) const {
+    const auto &day = weight[static_cast<size_t>(t - t_w)];
+    for (int a = 0; a < A; ++a) {
+      if (!row.lb.m[a])
+        continue;
+      const size_t i = static_cast<size_t>(t) * A + a;
+      if (in[i]) {
+        const auto judge = bt.judge(in + i, ind + i, [&](const auto &j) { return row.pos(a, j); });
+        day.each(a, in[i], [&](size_t b, float w) { row.add(a, b, w, judge(b)); });
+      }
+      row.add(a, bt.size() + a, 1.f, row.pos(a, st::InMask{row.lb.m + a}));
+    }
   }
 };
 
@@ -181,7 +184,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   const size_t T = static_cast<size_t>(sp.T), A = static_cast<size_t>(sp.A), nl = bt.size();
   const size_t rc = r0_ + c.ck.d0, r_stat = r0_ + warm_;
   const size_t o = rc * A; // 块首在原料带上的格
-  const st::Label lb = st::label_of(s.t1, nullptr, rc);
+  const st::Label lb = s.t1.at(o);
   const uint8_t *eo = s.eo.data() + o;
   const int t_lo = sp.t_lo, t_hi = sp.t_hi(), n_stat = t_hi - t_lo;
 
@@ -205,8 +208,8 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 不付冲击. 逐行直落期线 (按日切线程)
   Ledger &bk = books.basket, &sk = books.stock;
   const st::BookBlock q{sp, hd, lb, eo, {}, c.u0};
-  const st::Realize z(hd, 1, static_cast<int>(ds_));
-  const BasketBooks bb{bt, in.data(), s.ind.data() + o, lb.m, weight, t_w, static_cast<int>(A)};
+  const st::Realize z(hd, static_cast<int>(ds_));
+  const BasketBooks bb{bt, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A)};
   st::book_rows(ex, q, bb, [&](int u, int i, const st::BookRow &x) {
     if (i < bk.ret.n)
       bk.add(z, i, u, x);

@@ -36,7 +36,7 @@ struct Cover {
   long long rows = 0;
   void merge(const Cover &o) { on += o.on, all += o.all, sum += o.sum, rows += o.rows; }
 };
-void cover_rows(base::exec::ForkJoin &ex, const factor::stat::BufOrder &order, const uint8_t *m, const uint8_t *gate, const Span &s, Cover &o);
+void cover_rows(base::exec::ForkJoin &ex, const factor::stat::RankOrder &order, const uint8_t *m, const uint8_t *gate, const Span &s, Cover &o);
 void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, const uint16_t *rx, int T, int A, int d, AlphaDist &o);
 MiniPdf mini_pdf_of(const math::distribution::AggPdf &p);
 
@@ -48,7 +48,8 @@ enum NeedBit : uint8_t {
   kNeedMask = 4,
   kNeedAlpha = 8,
   kNeedX = 16,
-  kNeedRic = 32
+  kNeedRic = 32,
+  kNeedOrder = 64
 };
 
 // 日内逐时刻 rIC: [hd][段内行] 的 ok 行 rIC 之和 / 行数 (择时据每行一批那一趟的它定调仓时刻; 因子表小图 / Inspect 日内 rIC 读它)
@@ -79,6 +80,7 @@ struct RootView {
   factor::stat::Plane x;
   factor::stat::Plane alpha;
   const uint16_t *rx = nullptr;
+  factor::stat::RankOrder order;
   const factor::stat::Sum *day = nullptr; // [H][D] 本块逐日 Sum (已定向, D = 本块统计日数)
 };
 
@@ -123,8 +125,8 @@ struct Probes {
   void ric(int hi, int t, float v) {
     std::apply([&](P &...q) { (q.ric(hi, t, v), ...); }, p);
   }
-  void cell(int hi, int t, int a, int g, const factor::stat::Pos &x, const float *y) {
-    std::apply([&](P &...q) { (q.cell(hi, t, a, g, x, y), ...); }, p);
+  void cell(int hi, int t, int a, int g, float ret) {
+    std::apply([&](P &...q) { (q.cell(hi, t, a, g, ret), ...); }, p);
   }
   void close(const Ctx &c, const RootView &v) {
     std::apply([&](P &...q) { (q.close(c, v), ...); }, p);
@@ -146,7 +148,7 @@ struct ProbeBase {
   void open(const Ctx &) {}
   void row(int, int, const factor::stat::Row &) {}
   void ric(int, int, float) {}
-  void cell(int, int, int, int, const factor::stat::Pos &, const float *) {}
+  void cell(int, int, int, int, float) {}
   void close(const Ctx &, const RootView &) {}
   void finish(const Job &) {}
 };
@@ -255,10 +257,11 @@ struct TurnP : BookP {
 
 // 调仓缓冲: 因子按持有期收全格汇总 ⇄ 组合按条目收单本账线。
 struct BufferP : BookP {
+  static constexpr uint8_t need(bool) { return kNeedRx | kNeedOrder; }
   static constexpr Bytes scratch(int) { return {.cell = sizeof(uint16_t), .row = sizeof(int)}; }
 };
 struct RankP : BufferP {
-  static constexpr uint8_t need(bool) { return kNeedRx | kNeedMask; }
+  static constexpr uint8_t need(bool) { return kNeedRx | kNeedOrder | kNeedMask; }
   Cover cover;
   struct Sum {
     double ret = 0, held = 0;
@@ -268,38 +271,38 @@ struct RankP : BufferP {
     Sum c[factor::stat::kBufRowN][factor::stat::kBufs];
     int rows = 0;
   };
-  std::vector<factor::stat::BufHeld> held[rule::kHoldCount];
+  factor::stat::BufBooks books[rule::kHoldCount];
   Grid sum[rule::kHoldCount];
   void init(const Job &j) {
     cover = {};
     for (int hi = 0; hi < j.hd().n; ++hi)
-      held[hi].clear(), sum[hi] = {};
+      books[hi] = factor::stat::BufBooks::grid(), sum[hi] = {};
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
-    const st::BufOrder order(c.ex, c.b.s, v.rx);
-    cover_rows(c.ex, order, v.x.m, c.b.y.gate, c.b.s, cover);
+    cover_rows(c.ex, v.order, v.x.m, c.b.y.gate, c.b.s, cover);
+    std::vector<Grid> part(static_cast<size_t>(c.ex.threads()));
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
       const st::BookBlock q = c.book(hi);
-      std::vector<Grid> part(static_cast<size_t>(c.ex.threads()));
-      st::buf_rows(c.ex, q, order, {}, held[hi], [&](int tid, int u, BufAt b, const st::BufRow &x) {
+      if (hi)
+        std::ranges::fill(part, Grid{});
+      st::buf_rows(c.ex, q, v.order, books[hi], [&](int tid, int u, BufAt b, const st::BufRow &x) {
         Sum &p = part[tid].c[b.r][b.n];
+        part[tid].rows += b.r == 0 && b.n == 0;
         p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * q.lb.mk[u - q.u0];
         p.held += x.count;
         p.flow.merge(x.flow);
       });
       Grid &g = sum[hi];
-      for (int t = q.s.t_lo; t < q.s.t_hi(); ++t)
-        g.rows += q.hd.opens(t);
-      for (const Grid &p : part)
+      for (const Grid &p : part) {
+        g.rows += p.rows;
         for (int r = 0; r < st::kBufRowN; ++r)
           for (int n = 0; n < st::kBufs; ++n) {
             const Sum &a = p.c[r][n];
             Sum &o = g.c[r][n];
             o.ret += a.ret, o.held += a.held, o.flow.merge(a.flow);
           }
-      if (c.b.last)
-        held[hi].clear();
+      }
     }
   }
   BufStat stat(int hi, const rule::Hold &hd) const {
@@ -308,7 +311,7 @@ struct RankP : BufferP {
     BufStat out;
     for (int r = 0; r < factor::stat::kBufRowN; ++r)
       for (int n = 0; n < factor::stat::kBufs; ++n) {
-        const Sum &x = g.c[r][factor::stat::buf_linked(hd) ? n : 0];
+        const Sum &x = g.c[r][n];
         BufTotal &o = out.c[r][n];
         o.ret = x.ret / span;
         o.hold = g.rows ? static_cast<float>(x.held / g.rows) : 0.f;
@@ -319,33 +322,33 @@ struct RankP : BufferP {
   }
 };
 
-// 组合一组一个持有期。同根共用秩序, 各条目只算自己的本。偏移型平仓行唯一, 锚点型按日切, 均可直落。
+// 组合一组一个持有期。同根共用秩序与交接链, 同本只算一次。偏移型平仓行唯一, 锚点型按日切, 均可直落。
 struct BufBookP : BufferP {
-  struct Entry {
-    BufAt at;
-    std::vector<factor::stat::BufHeld> held;
-    BookLines out;
-  };
-  std::vector<Entry> entries;
-  Bytes bytes(int) const { return {.row = static_cast<double>(entries.size()) * sizeof(float) * (1 + rule::kFlowFields)}; }
+  factor::stat::BufBooks books;
+  std::vector<BookLines> out;
+  std::vector<size_t> slots[factor::stat::kBufRowN][factor::stat::kBufs];
+  size_t add(BufAt b) {
+    books.add(b);
+    const size_t i = out.size();
+    slots[b.r][b.n].push_back(i);
+    out.emplace_back();
+    return i;
+  }
+  Bytes bytes(int) const { return {.row = static_cast<double>(out.size()) * sizeof(float) * (1 + rule::kFlowFields)}; }
   void init(const Job &j) {
-    assert(j.hd().n == 1 && !entries.empty());
-    for (Entry &e : entries) {
-      assert(e.at.valid());
-      e.held.clear();
-      e.out.reset(1, j.rows(), j.imp());
-    }
+    assert(j.hd().n == 1 && !out.empty());
+    books.held.clear();
+    for (BookLines &e : out)
+      e.reset(1, j.rows(), j.imp());
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const st::BookBlock q = c.book(0);
-    const st::BufOrder order(c.ex, q.s, v.rx, q.hd.row);
-    for (Entry &e : entries) {
-      const st::Realize z(q.hd, 1, e.out.ret.P);
-      st::buf_rows(c.ex, q, order, e.at, e.held, [&](int, int u, BufAt, const st::BookRow &x) { e.out.add(z, 0, u, x); });
-      if (c.b.last)
-        e.held.clear();
-    }
+    const st::Realize z(q.hd, out.front().ret.P);
+    st::buf_rows(c.ex, q, v.order, books, [&](int, int u, BufAt b, const st::BookRow &x) {
+      for (size_t i : slots[b.r][b.n])
+        out[i].add(z, 0, u, x);
+    });
   }
 };
 
@@ -410,15 +413,16 @@ struct NavP : ProbeBase {
     u0 = c.b.u0;
     const int S = c.b.s.g.S;
     for (int hi = 0; hi < c.L.hd.n; ++hi)
-      z[hi] = factor::stat::Realize(c.hd(hi), S, out.P * S);
+      z[hi] = factor::stat::Realize(c.hd(hi), out.P * S);
   }
   void row(int hi, int t, const factor::stat::Row &r) {
     namespace st = factor::stat;
     if (!r.ok || (sel >= 0 && hi != sel))
       return;
-    const int p = z[hi].period(u0 + t, true);
-    if (p < 0)
+    const int exit = z[hi].exit(u0 + t);
+    if (exit < 0)
       return;
+    const int p = exit / z[hi].hd.g.S;
     const auto put = [&](int base, st::Ret to) {
       const auto add = [&](int i, double v) { out.at(base + i)[p] += static_cast<float>(v / z[hi].span); };
       for (int k = 0; k < st::kGroups; ++k)

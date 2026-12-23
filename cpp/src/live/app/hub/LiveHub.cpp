@@ -2,6 +2,8 @@
 
 #include "alpha/factors/File.hpp"
 #include "data/asset/Info.hpp"
+#include "lib/base/text/Str.hpp"
+#include "lib/disk/Disk.hpp"
 #include "lib/disk/Json.hpp"
 #include "live/app/service/QuoteFeed.hpp"
 #include "live/broker/Base.hpp"
@@ -9,11 +11,40 @@
 #include "market/app/hub/MarketHub.hpp"
 #include "market/quote/base/Quote.hpp"
 
+#include <cctype>
+#include <filesystem>
+#include <unordered_set>
+
 namespace live::app {
 
 using namespace detail;
 
 namespace {
+
+// 首列代码, 去重保留文件序
+std::vector<std::string> read_list(const std::string &name) {
+  std::vector<std::string> out;
+  const bool ok = disk::load(disk::LiveListFile, {.name = name}, [&](const std::string &file) {
+    std::string_view text = file;
+    if (text.starts_with("\xEF\xBB\xBF"))
+      text.remove_prefix(3);
+    std::unordered_set<std::string> seen;
+    bool first = true;
+    for (const std::string_view line : base::str::lines(text)) {
+      if (base::str::trim(line).empty())
+        continue;
+      std::string code(base::str::trim(line.substr(0, line.find(','))));
+      if (std::exchange(first, false) && base::str::lower(code) == "code")
+        continue;
+      disk::need(code.size() == 6 && std::ranges::all_of(code, [](unsigned char c) { return std::isdigit(c) != 0; }), "名单里有非 6 位代码");
+      if (seen.insert(code).second)
+        out.push_back(std::move(code));
+    }
+    return true;
+  });
+  need(ok, "名单 %s 不在或读不回 (人写的件, 未动: 请修正)", name.c_str());
+  return out;
+}
 
 // 每个池只收一次，补分钟 K 与打分用同一组池。
 std::vector<uint32_t> pool_members(const LivePlan &plan) {
@@ -70,7 +101,7 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
     in->terms.raw = std::make_shared<const live::terms::Cache>(std::move(x));
   in->terms.local = std::make_shared<const live::terms::Local>();
   derive(*in);
-  in->pulled = {in->terms.raw ? in->terms.raw->pulled : 0, live::ledger::load().pulled};
+  c_->ledger = live::ledger::load().pulled;
   in->fund = std::make_shared<const Fund>();
   Saved saved;
   if (UiFile u{.cap = in->cfg.cap}; disk::load_json(disk::LiveUiFile, u)) {
@@ -89,11 +120,11 @@ LiveHub::LiveHub() : c_(std::make_shared<Core>()) {
     in->cfg.lock = std::move(a.lock);
   }
   c_->in = std::move(in);
-  if (const std::vector<std::string> names = live::rebal::lists(); !names.empty())
+  if (const auto names = lists(); !names.empty())
     set_list(names[0]);
   const std::vector<std::string> have = alpha::portfolios::list_portfolios();
   std::erase_if(strats_, [&](const std::string &n) { return std::ranges::find(have, n) == have.end(); });
-  edit(*c_, &Core::in, [&](Inputs &x) { x.fund = std::make_shared<const Fund>(build(strats_, saved)); });
+  edit_inputs(*c_, [&](Inputs &x) { x.fund = std::make_shared<const Fund>(build(strats_, saved)); });
   peek();
 }
 
@@ -128,6 +159,7 @@ void LiveHub::peek() {
   {
     Lock lk(c_->mu);
     in_ = c_->in;
+    ledger_ = c_->ledger;
     task_ = c_->task;
     jobs_ = c_->jobs;
   }
@@ -143,8 +175,8 @@ void LiveHub::peek() {
 }
 
 void LiveHub::watch() {
-  watch_.update({snapshot(), in_->fund, in_->universe, in_->list, in_->terms.merged}, [&](Watch &w) {
-    const auto secs = quote_set(snapshot().get(), *in_, QuoteUse::Board);
+  watch_.update({snapshot(), in_->fund, in_->universe, list_, in_->terms.merged}, [&](Watch &w) {
+    const auto secs = quote_set(snapshot().get(), *in_, list_.get());
     w.syms.clear();
     w.syms.reserve(secs.size());
     for (const live::Sec &s : secs)
@@ -154,7 +186,9 @@ void LiveHub::watch() {
   });
 }
 
-void LiveHub::update(const data::asset::Info &info) {
+void LiveHub::update(const data::asset::Info &info, const rule::Fee &fee) {
+  if (in_->cfg.fee != fee)
+    edit_cfg([&](live::rebal::Cfg &c) { c.fee = fee; });
   if (portfolio_gen_ != alpha::portfolios::portfolio_gen() && !busy()) {
     rebuild();
     seen_snap_.reset();
@@ -163,7 +197,7 @@ void LiveHub::update(const data::asset::Info &info) {
     live::terms::Local l;
     std::string err = live::guard([&] { l = live::terms::local(info); });
     auto lp = std::make_shared<const live::terms::Local>(std::move(l));
-    edit(*c_, &Core::in, [&](Inputs &x) {
+    edit_inputs(*c_, [&](Inputs &x) {
       x.terms.local = std::move(lp);
       x.terms.err = std::move(err);
       derive(x);
@@ -195,7 +229,7 @@ void LiveHub::update(const data::asset::Info &info) {
     const auto es = shares_of(*in_->fund, sp);
     if (std::ranges::equal(es, in_->fund->pools, {}, {}, &Fund::Pool::e))
       return;
-    edit(*c_, &Core::in, [&](Inputs &x) {
+    edit_inputs(*c_, [&](Inputs &x) {
       if (x.fund != in_->fund)
         return;
       auto f = std::make_shared<Fund>(*x.fund);
@@ -244,11 +278,7 @@ const std::string &LiveHub::name_of(const std::string &code, const std::string &
 
 void LiveHub::tick(market::app::MarketHub &quote) {
   Core &c = *c_;
-  if (!c.broker) {
-    board_.val = BoardView{.wait = "未连接"};
-    plan_.val = PlanView{.wait = "未连接"};
-    return;
-  }
+  assert(c.broker);
   c.broker->touch();
   // 计划按资金序建，打分按计划序发布。
   factor_.update({factor_out_, in_->fund}, [&](int &) {
@@ -280,7 +310,7 @@ void LiveHub::tick(market::app::MarketHub &quote) {
     if (changed || u.books != in_->universe->books) {
       if (changed)
         seen_snap_.reset(); // 池成分变了: 池外未分配进池的判据跟着变, 下一帧重对
-      edit(c, &Core::in, [&](Inputs &x) {
+      edit_inputs(c, [&](Inputs &x) {
         x.universe = std::make_shared<const Inputs::Universe>(std::move(u));
       });
       in_ = inputs(c);
@@ -356,19 +386,29 @@ std::unique_ptr<live::Mirror> LiveHub::mirror() const {
   return c_->broker->mirror();
 }
 
-std::vector<std::string> LiveHub::lists() const { return live::rebal::lists(); }
+std::vector<std::string> LiveHub::lists() const {
+  std::vector<std::pair<std::filesystem::file_time_type, std::string>> v;
+  for (const disk::Key &k : disk::list(disk::LiveListFile))
+    v.emplace_back(std::filesystem::last_write_time(disk::path(disk::LiveListFile, k)), k.name);
+  std::ranges::stable_sort(v, std::greater{}, [](const auto &x) { return x.first; });
+  std::vector<std::string> out;
+  out.reserve(v.size());
+  for (auto &[t, name] : v)
+    out.push_back(std::move(name));
+  return out;
+}
 
 void LiveHub::set_list(const std::string &name) {
-  auto list = std::make_shared<Inputs::List>();
+  auto list = std::make_shared<WatchList>();
   list->name = name;
   if (!name.empty())
-    list->err = live::guard([&] { list->codes = live::rebal::read_list(name); });
-  edit(*c_, &Core::in, [&](Inputs &x) { x.list = std::move(list); });
+    list->err = live::guard([&] { list->codes = read_list(name); });
+  list_ = std::move(list);
 }
 
 void LiveHub::edit_cfg(const std::function<void(live::rebal::Cfg &)> &f) {
   bool cap = false;
-  edit(*c_, &Core::in, [&](Inputs &x) {
+  edit_inputs(*c_, [&](Inputs &x) {
     const double was = x.cfg.cap;
     f(x.cfg);
     assert(x.cfg.unit >= 0 && x.cfg.pct >= 0 && x.cfg.pct <= 100 && x.cfg.cap > 0 && x.cfg.cap <= 1);
@@ -379,7 +419,7 @@ void LiveHub::edit_cfg(const std::function<void(live::rebal::Cfg &)> &f) {
 }
 
 void LiveHub::set_focus(Focus f) {
-  edit(*c_, &Core::in, [&](Inputs &x) { x.focus = std::move(f); });
+  edit_inputs(*c_, [&](Inputs &x) { x.focus = std::move(f); });
 }
 
 } // namespace live::app

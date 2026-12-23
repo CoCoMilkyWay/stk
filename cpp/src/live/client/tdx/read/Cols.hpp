@@ -149,12 +149,11 @@ struct Unique {
   }
   template <class Row>
   static Keyed<Row> build(const char *tab, std::vector<Row> rows) {
-    Keyed<Row> out;
-    out.list.reserve(rows.size());
-    out.at.reserve(rows.size());
-    for (Row &r : rows) {
-      const std::string k = key(r);
-      need(out.add(k, std::move(r)), "%s键 %s 有重复", tab, k.c_str());
+    Keyed<Row> out{.list = std::move(rows)};
+    out.at.reserve(out.list.size());
+    for (size_t i = 0; i < out.list.size(); ++i) {
+      const auto [it, fresh] = out.at.try_emplace(key(out.list[i]), i);
+      need(fresh, "%s键 %s 有重复", tab, it->first.c_str());
     }
     return out;
   }

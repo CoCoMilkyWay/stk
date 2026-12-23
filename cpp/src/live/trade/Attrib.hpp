@@ -76,8 +76,8 @@ Bal filled(std::span<const PoolRef> pools, const Bal &bal, const std::set<std::s
 bool reconcile(std::span<const PoolMut> pools, const Bal &bal, const std::set<std::string> &lock, const Prices &sell, const Prices &buy, const rule::Fee &fee,
                const std::function<size_t(const std::string &)> &home, std::vector<std::string> *cleared = nullptr);
 
-// 回写: 范围内的各因子 (theo / tgt 同序) 在 code 上实际变动 e 股
-void write_back(std::span<Bal *const> theo, std::span<const Bal *const> tgt, const std::string &code, int64_t e);
+// 回写: 账按试算的因子序对齐, 范围外或已移除的为空; 本只实际变动 e 股
+void write_back(std::span<Bal *const> theo, std::span<const rebal::Allocation> xs, const std::string &code, int64_t e);
 // 回写后池 p 跟上本池理论 (见文件头): was = 回写前本池 Σ 理论; px = 变动各只的成交价; traded[c] = 账户在 c 上实际成交的方向 (+1 买 / −1 卖 / 0 = 只内部划转, 不付税费)
 void follow(const PoolMut &p, const Bal &was, const Prices &px, const std::map<std::string, int> &traded, const rule::Fee &fee);
 // 池 p 的 Σ 理论
