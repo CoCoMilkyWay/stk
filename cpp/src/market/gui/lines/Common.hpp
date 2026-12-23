@@ -71,8 +71,6 @@ struct PageDef {
   constexpr PageWork work() const { return layout == kLayoutPlot ? kWorkPrice : layout == kLayoutCta ? kWorkCta
                                                                                                      : kWorkPortfolio; }
   constexpr PageWork rest() const { return layout == kLayoutCta ? kWorkCta : kWorkPortfolio; }
-  // 主图和 CTA 只登记本页的分钟。叠加图由 render_overlay 登记。
-  constexpr bool minutes(int m) const { return layout != kLayoutOverlay && m == pick; }
   constexpr bool nums() const {
     for (const SegDef &s : segs)
       if (s.kind == kSegNum)

@@ -294,7 +294,9 @@ void StockRoute::publish() {
       const size_t k = batch_[i];
       if (const auto [lo, hi] = tails_[k]; lo <= hi)
         freeze[i] = std::min(freeze[i], lo);
-      if (old && !old->call && touched[i] == kSlots && tails_[k] == was_tails[k]) {
+      // 无新增成交时盘口中间价仍可改变日根, 不因此撤销分钟冻结段.
+      if (old && !old->call && touched[i] == kSlots && tails_[k] == was_tails[k] && old->candle.ref == t.ref &&
+          static_cast<const Cell &>(old->candle) == candle_of(t) && old->auction == t.auction) {
         (*stocks)[i] = (*was->days[kStock])[i];
         continue;
       }
@@ -313,64 +315,62 @@ void StockRoute::publish() {
       if (!d->bars.has[static_cast<size_t>(s)])
         d->bars.hole.set(static_cast<size_t>(s));
     guess_holes(d->bars, open, d->candle.ref);
-    net_flow(d->bars, d->candle.ref);
-    d->candle.flow = day_flow(d->bars);
-    const Day *old = was ? was->at(i) : nullptr;
-    (*stocks)[i] = old && *old == *d ? (*was->days[kStock])[i] : std::move(d);
+    d->candle.flow = net_flow(d->bars, d->candle.ref, d->bars.net);
+    (*stocks)[i] = was ? retain((*was->days[kStock])[i], std::move(d)) : std::move(d);
   });
-  y->days[kStock] = was && *stocks == *was->days[kStock] ? was->days[kStock] : std::move(stocks);
-  if (b) {
-    y->days[kBasket] = was ? was->days[kBasket] : nullptr;
-    fold(*y, b, slots, freeze, touched);
-  }
+  y->days[kStock] = retain(was ? was->days[kStock] : nullptr, std::move(stocks));
+  if (b)
+    fold(*y, was.get(), b, slots, freeze, touched);
   put(std::move(y));
 }
 
-void StockRoute::fold(StockLive &y, const std::shared_ptr<const BasketHandoff> &h, int slots, std::span<const int> freeze, std::span<const int> touched) {
-  static const Bars kNoBars{};
+void StockRoute::fold(StockLive &y, const StockLive *was, const std::shared_ptr<const BasketHandoff> &h, int slots, std::span<const int> freeze, std::span<const int> touched) {
   const rule::Members &M = h->mem;
   Folding &g = folding_;
-  if (g.hand != h || g.date != y.date)
-    g = {h, y.date, std::make_unique<Fold>(h->level.size()), std::vector<Fold::Carry>(M.size()), std::vector<Day>(h->level.size())};
-  const auto restart = [&] {
-    g.fold->reset();
-    std::ranges::fill(g.carry, Fold::Carry{});
+  const auto base = [](const StockLive &v, uint32_t i, const Day *s) {
+    const auto *q = v.quote(i);
+    return q ? q->last_close : s ? s->candle.ref : 0.f;
   };
-  for (size_t k = 0; k < M.size(); ++k) // 有一只的冻结段被改写 / 冻结线回退 → 从头
-    if (const uint32_t i = M.id[k]; touched[i] < g.carry[k].at || freeze[i] < g.carry[k].at) {
-      restart();
+  if (g.hand != h || g.date != y.date) {
+    g = {h, y.date, std::make_unique<Fold>(h->level.size()), std::vector<Fold::Carry>(M.size()), std::vector<Fold::Carry>(M.size()), std::vector<Day>(h->level.size())};
+  } else {
+    assert(was);
+    y.days[kBasket] = was->days[kBasket];
+    // 盘口 / 订阅码单独跳动不合篮子. 无成交的成员也依赖快照昨收.
+    if (std::ranges::all_of(M.id, [&](uint32_t i) {
+          const Day *s = y.at(i);
+          return s == was->at(i) && base(y, i, s) == base(*was, i, s);
+        }))
+      return;
+  }
+  for (size_t k = 0; k < M.size(); ++k) { // 冻结段被改写 / 冻结线回退 / 基准修正 → 从头
+    const uint32_t i = M.id[k];
+    const auto &c = g.carry[k];
+    if (c.at && (touched[i] < c.at || freeze[i] < c.at || c.base != base(y, i, y.at(i)))) {
+      g.fold->reset();
+      std::ranges::fill(g.carry, Fold::Carry{});
       break;
     }
+  }
   // 第 k 行: 有成交 = 其当日 Day 的日根 + 分钟根, 否则无根
   const auto leg = [&](size_t k) {
     const uint32_t i = M.id[k];
     const Day *s = y.at(i);
-    const data::api::sina::Quote *q = y.quote(i);
-    return Leg{q ? q->last_close : s ? s->candle.ref
-                                     : 0.f,
-               s ? &s->candle : nullptr, s ? &s->bars : &kNoBars};
+    return Leg{base(y, i, s), s ? &s->candle : nullptr, {.live = s ? &s->bars : nullptr}};
   };
   const auto fz = [&](size_t k) { return freeze[M.id[k]]; };
-  std::vector<Fold::Carry> carry(M.size());
   g.fold->open(slots);
-  if (!g.fold->add(pool_, M, leg, fz, g.carry, carry)) { // 冻结段所用的基准变了 → 从头
-    restart();
-    g.fold->open(slots);
-    [[maybe_unused]] const bool ok = g.fold->add(pool_, M, leg, fz, g.carry, carry);
-    assert(ok);
-  }
-  g.carry = std::move(carry);
+  g.fold->add(pool_, M, leg, fz, g.carry, g.next);
+  g.carry.swap(g.next);
   g.fold->finish(y.date, g.day);
-  const std::shared_ptr<const Days> &was = y.days[kBasket];
   auto out = std::make_shared<Days>(g.day.size());
   for (size_t k = 0; k < g.day.size(); ++k)
     if (Day &d = g.day[k]; d.candle.date) {
       rebase(d, h->level[k]);
       d.prev = y.prev;
-      (*out)[k] = keep_day(day_at(was, k), d);
+      (*out)[k] = keep_day(row_at(y.days[kBasket], k), d);
     }
-  if (!was || *out != *was)
-    y.days[kBasket] = std::move(out);
+  y.days[kBasket] = retain(y.days[kBasket], std::move(out));
 }
 
 // ============================================================================
@@ -561,6 +561,8 @@ void StockRoute::schedule() {
       t.holed(dn) ? todo_.push_front(i) : todo_.push_back(i);
     }
   }
+  if (todo_.empty())
+    return;
   for (const uint32_t i : prefer_) // 插队码 (实盘因子的池成分) 插队, 次于订阅码
     if (tracks_[i].fill == Fill::Queued) {
       todo_.erase(std::ranges::find(todo_, i));
@@ -575,8 +577,7 @@ void StockRoute::schedule() {
     todo_.erase(std::find(todo_.begin(), todo_.end(), sel_));
     todo_.push_front(sel_);
   }
-  if (!todo_.empty())
-    cv_.notify_all();
+  cv_.notify_all();
 }
 
 void StockRoute::fill() {

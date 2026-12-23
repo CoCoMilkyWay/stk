@@ -261,12 +261,12 @@ double day_amount(const RowSrc &x) { return x.day && x.day->candle.amount > 0 ? 
 double day_net(const RowSrc &x) { return x.day ? x.day->candle.flow.net : kNaN; }
 // 篮子行: 只数 / 总市值 = Census::members / cap (加权线的总市值当日接上 × 当日涨跌 = 成员总市值的当日变化; 等权线停在末日收盘); 成交额 / 流入 = 当日 Day (不看接续)
 SheetToday basket_today(const quote::Census &t, const RowSrc &x) {
-  if (!x.src->se || t.members.empty())
+  if (!x.src->history || t.members.empty())
     return {};
   const size_t l = x.row->ref.key;
   assert(l < t.members.size());
   double w = t.cap[l];
-  if (features::pool::basket_table().weight(l) == features::pool::kWeightCap && x.src->joined)
+  if (features::pool::basket_table().weight(l) == features::pool::kWeightCap && x.src->joined())
     w *= x.day->candle.close / x.day->candle.ref;
   return sheet_today(t.members[l], w, day_amount(x), day_net(x));
 }
@@ -286,7 +286,7 @@ SheetToday today_of(const quote::Census *bt, const RowSrc &x) {
     return stock_today(x);
   if (const auto &a = x.src->now.account; a && a->hold) {
     const auto &h = *a->hold;
-    return sheet_today(static_cast<double>(h.list.size()), (x.src->joined ? x.src->equity : h.net) / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
+    return sheet_today(static_cast<double>(h.list.size()), (x.src->joined() ? x.src->equity : h.net) / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
   }
   return {};
 }
@@ -579,7 +579,7 @@ void margin_cell(int, const LinesCtx &c, const RowSrc &x, size_t, LinesSheet &, 
   }
 }
 // 资金流段: 日轴各日 (MM-DD) 净流入占当日成交额 | 档内合计净流入 (亿) | 合计占比; 按正负着色, 悬停格看净流入 / 成交额.
-//   净流入同 FLOW 页 (见 kPageDefs); 该日无分钟根 → -; 选中的成分行 = 个股历史各日齐, 其余只当日 (历史日 -). 合计占比 = Σ 净流入 / Σ 成交额 (≠ 左图占比的分母)
+//   净流入同 FLOW 页 (见 kPageDefs); 个股 / 篮子同读日根摘要, 该日无分钟根 → -. 合计占比 = Σ 净流入 / Σ 成交额 (≠ 左图占比的分母)
 // 列: 一日 (表头 = 该日 MM-DD, 拼在说明前) / 合计两列
 const std::string kFlowDayTip = " = 该日净流入 / 成交额";
 const kit::SheetCol kFlowSumCols[2] = {
@@ -605,7 +605,7 @@ void flow_cell(int, const LinesCtx &c, const RowSrc &x, size_t t, LinesSheet &p,
   if (x.row->ref.ok()) {
     for (size_t k = 0; k < nd; ++k)
       fl[k] = x.src->flow_of(c.ax.days[k], c.ax.ends);
-    whole = x.src->se || std::ranges::all_of(fl, [](const Flow &y) { return y.amount > 0; });
+    whole = x.src->history || std::ranges::all_of(fl, [](const Flow &y) { return y.amount > 0; });
   }
   Flow sum;
   if (whole)

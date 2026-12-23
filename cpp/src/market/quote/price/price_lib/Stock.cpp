@@ -17,19 +17,13 @@ namespace market::quote {
 
 namespace {
 
-// 篮子的源 = 个股类一日的件 (库段同趟, 内存里, keep; 与落盘后的 SegDay 同值: 分钟根 = 件里留的还原, 不逐块再解)
+// 篮子的源 = 同趟的个股件 (与落盘后的 SegDay 同值)
 struct BuildDay {
   base::Ymd date;
   const DayBuild &b;
   size_t size() const { return b.keys.size(); }
   uint32_t id(size_t r) const { return b.keys[r]; }
-  Leg leg(size_t r, Cell &c, Bars &, int, int) const {
-    static const Bars kNone{};
-    assert(b.keep);
-    const DayRec &d = b.recs[r];
-    c = cell(d.open, d.high, d.low, d.close, d.amount);
-    return {d.ref, &c, b.at[r] >= 0 ? &b.full[static_cast<size_t>(b.at[r])] : &kNone};
-  }
+  Leg leg(size_t r, Cell &c) const { return leg_of(b.recs[r], b.minute(r), c); }
 };
 
 // 库段一趟的一件 (每线程一份, 逐日复用): 日根行 / 分钟的读 (+ 按组读的分钟根) + 个股一日的件 + 篮子合成件 (同趟时)
@@ -37,7 +31,6 @@ struct LibWork {
   LibWork(size_t A, size_t baskets) : lane(baskets) {
     row_bind(dc, A);
     minute_bind(mc, A);
-    b.keep = baskets > 0;
   }
   features::store::Reader::DayColumns dc, mc;
   MinuteBlock mb;
@@ -87,8 +80,6 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
   for (size_t t = 0; t < T; ++t)
     works.push_back(std::make_unique<LibWork>(A, NB));
   std::vector<DayBuild> sb(T); // [批内日] 个股件 (单日段)
-  for (DayBuild &b : sb)
-    b.keep = pk != nullptr;
   // 一批的整块数 G: 核多于一块的日数时多块同批 (各日任务够分给全部线程); 两批的块件至多占此刻可用内存的一半 (映像按行表满估, 连篮子件)
   const size_t G = [&] {
     const base::MemUsage mu = base::mem_usage();

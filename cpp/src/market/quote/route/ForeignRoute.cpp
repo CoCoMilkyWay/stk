@@ -121,7 +121,7 @@ static_assert(sizeof(LevelBar) == 20, "外盘 K 盘上一根定宽: 改根布局
 disk::Key key_of(size_t k, Lvl l) { return {.level = kLevelName[l], .name = kForeignDefs[k].code}; }
 
 // 一截根 → 追加段
-std::string bytes_of(std::span<const LevelBar> bs) { return {reinterpret_cast<const char *>(bs.data()), bs.size_bytes()}; }
+std::string_view bytes_of(std::span<const LevelBar> bs) { return {reinterpret_cast<const char *>(bs.data()), bs.size_bytes()}; }
 // 整份 (只基段)
 std::string blob_of(const KLine &q) {
   size_t n = 0;
@@ -280,7 +280,8 @@ void ForeignRoute::take(size_t k, Lvl l, const std::vector<data::api::sina::FutB
   for (const data::api::sina::FutBar &b : bars)
     if (b.close > 0)
       got.push_back(bar_of(k, l, b));
-  std::ranges::sort(got, {}, &LevelBar::t);
+  if (!std::ranges::is_sorted(got, {}, &LevelBar::t))
+    std::ranges::stable_sort(got, {}, &LevelBar::t);
   if (l == kL1m && std::ranges::binary_search(got, tick_[k].t, {}, &LevelBar::t)) // 1 分钟 K 取到暂根那刻: 撤暂根
     mark(k, std::exchange(tick_[k], {}).t);
   // 断链待补起点: 1 分钟 K = 回包首根晚于原末根时的原末根; 粗级 = 带着的. 首根晚于它 = 没补上, 交给粗一级 (先于落根: 崩在其间照样交出)
@@ -342,26 +343,51 @@ void ForeignRoute::publish() {
       if (const uint32_t t = std::exchange(since_[k], 0))
         from[k] = touched_from(k_[k][kL1m], std::min(t, cap));
     }
-    past_ += low_ < wall_abs(today, 0), old_ += low_ < wall_abs(first, 0);
+    v->old = (o ? o->old : 0) + (low_ <= wall_abs(first, 0));
+    v->past = o ? o->past : 0;
     low_ = UINT32_MAX;
-    v->past = past_, v->old = old_;
   }
+  bool past = o && o->old != v->old;
+  std::array<bool, kForeigns> changed{};
   v->days.resize(static_cast<size_t>(kWindow));
   for (size_t j = 0; j < static_cast<size_t>(kWindow); ++j) {
     RawDay &r = v->days[j];
     r.date = base::add_days(first, static_cast<int>(j));
     const RawDay *od = o ? o->day(r.date) : nullptr;
-    for (size_t k = 0; k < kForeigns; ++k)
-      r.s[k] = od && r.date < from[k] ? od->s[k] : foreign_compose(*v, k, r.date);
+    for (size_t k = 0; k < kForeigns; ++k) {
+      if (od && r.date < from[k]) {
+        r.s[k] = od->s[k];
+        continue;
+      }
+      auto s = foreign_compose(*v, k, r.date);
+      if (od && od->s[k] && s && *od->s[k] == *s)
+        s = od->s[k];
+      r.s[k] = std::move(s);
+      if (!od || r.s[k] != od->s[k]) {
+        changed[k] = true;
+        past |= r.date < today;
+      }
+    }
   }
   // 当日 [品种]: 交接的末日之后已开窗的那日 (未交接 = 此刻已过完的末日之后) 合到此刻所在分钟的标号; 同值沿用上一份
-  const auto done = h ? h->done : foreign_done(now);
+  const auto closed = foreign_done(now);
+  const auto &done = h ? h->done : closed;
   const bool same = o && o->asof == now && published_ == h;
   auto days = std::make_shared<Days>(kForeigns);
   Day y;
   for (size_t k = 0; k < kForeigns; ++k) {
-    const std::shared_ptr<const Day> old = day_at(was ? was->days : nullptr, k);
-    if (same && from[k] == INT32_MAX && o->ref[k] == v->ref[k]) {
+    const auto old = was ? (*was->days)[k] : nullptr;
+    // 日 K 终值可能晚于收盘到达. 只比较已经归入历史的分钟, 不让夜盘暂根触发全史合成.
+    if (!past && changed[k] && o && o->asof.date == today) {
+      const int end = static_cast<int>(axis_close(kForeignDefs[k].venue.axis, closed[k]) - wall_abs(today, 0));
+      const auto &a = o->now(k), &b = v->now(k);
+      for (int i = 0; i < end && !past; ++i) {
+        const size_t j = static_cast<size_t>(i);
+        const bool x = a && a->has[j], z = b && b->has[j];
+        past = x != z || (x && (a->bar[j] != b->bar[j] || a->exact[j] != b->exact[j]));
+      }
+    }
+    if (same && !changed[k] && o->ref[k] == v->ref[k]) {
       (*days)[k] = old;
       continue;
     }
@@ -369,9 +395,10 @@ void ForeignRoute::publish() {
     if (y.candle.date)
       (*days)[k] = keep_day(old, y);
   }
+  v->past += past;
   published_ = std::move(h);
   auto out = std::make_shared<ForeignLive>();
-  out->days = was && *days == *was->days ? was->days : std::move(days);
+  out->days = retain(was ? was->days : nullptr, std::move(days));
   out->raw = std::move(v);
   put(std::move(out));
 }
@@ -535,9 +562,15 @@ void ForeignRoute::load() {
 
 void ForeignRoute::store(size_t k, Lvl l, std::span<const LevelBar> changed, bool fresh) {
   const disk::Key key = key_of(k, l);
-  const std::string s = fresh ? blob_of(k_[k][static_cast<size_t>(l)]) : bytes_of(changed);
-  fresh ? disk::write(disk::ForeignK, key, s) : disk::extend(disk::ForeignK, key, s);
-  disk_.files += fresh, disk_.bytes += s.size(), disk_.saved = std::time(nullptr);
+  if (fresh) {
+    const auto blob = blob_of(k_[k][static_cast<size_t>(l)]);
+    disk::write(disk::ForeignK, key, blob);
+    ++disk_.files, disk_.bytes += blob.size();
+  } else {
+    disk::extend(disk::ForeignK, key, bytes_of(changed));
+    disk_.bytes += changed.size_bytes();
+  }
+  disk_.saved = std::time(nullptr);
 }
 
 } // namespace market::quote

@@ -207,8 +207,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
 
 bool PriceLib::run(PriceRequest &req) {
   assert(req.wants.size() <= kKeep && "请求超出留存");
-  assert(std::ranges::all_of(req.wants, [](const Want &w) { return w.ref.kind == kStock || (w.ref.kind == kBasket && w.minute); }) &&
-         "账户 / 外盘一类整条随发布, 篮子日根恒在全表");
+  assert(std::ranges::all_of(req.wants, [](Ref r) { return r.ok() && r.kind < kMarkets; }));
   const auto to = [&](Step s) { doing.store(s, std::memory_order_relaxed); };
   // 读清单 → 补库 (请求只在流程就绪后发: 与写库 / 全量清库连 cache/price 一起删不同代)
   const features::pool::AllBar ab = features::pool::all_bar("行情历史由 all.bar 特征库合成");
@@ -234,28 +233,24 @@ bool PriceLib::run(PriceRequest &req) {
       to(s), d = history(in);
   };
   derive(derived_.account, req.in.account, Step::Replay, [&](const AccountIn &in) {
-    return account_history(in, dates_, [&](uint32_t id, size_t from, Series &s) { return series({kStock, id}, true, s, from); });
+    return account_history(in, dates_, [&](uint32_t id, size_t from) { return series({kStock, id}, Depth::Minute, from); });
   });
   derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) {
     Derived<ForeignIn, ForeignClocks> o = foreign_history(in, derived_.foreign, fstore_, board());
     ForeignHandoff h{.done = in.done};
     for (size_t k = 0; k < kForeigns; ++k)
-      if (const Series *s = o.tape->line(static_cast<uint32_t>(k)))
+      if (const auto &s = (*o.tape)[k])
         h.close[k] = s->daily.back().close;
     binds_.foreign(h);
     return o;
   });
   to(Step::Read);
   begin(base::Phase::Running, req.wants.size());
-  for (const Want &w : req.wants) {
+  for (Ref r : req.wants) {
     if (cancel_.load(std::memory_order_relaxed))
       return false;
-    const auto read = [&](bool minute) {
-      auto s = std::make_shared<Series>();
-      return series(w.ref, minute, *s) ? s : nullptr;
-    };
-    if (const std::shared_ptr<const Series> s = kept_.get(w.ref, [&] { return read(w.minute); }, kKeep); s && w.minute && !s->minute)
-      kept_.put(w.ref, read(true));
+    if (row_at(resident_[r.kind], r.key))
+      kept_.get(r, [&] { return series(r, Depth::Minute); }, kKeep);
     publish(1);
   }
   to(Step::Idle);
@@ -264,41 +259,24 @@ bool PriceLib::run(PriceRequest &req) {
 }
 
 void PriceLib::offer() {
-  static const std::shared_ptr<const Tape> none = std::make_shared<const Tape>();
-  using Item = std::pair<uint32_t, std::shared_ptr<const Series>>;
-  std::vector<Item> ks, bm;
-  kept_.each([&](const Ref &r, const std::shared_ptr<const Series> &s) { (r.kind == kStock ? ks : bm).emplace_back(r.key, s); });
-  std::ranges::sort(ks, {}, &Item::first);
+  const PriceView *o = res && res->lack.empty() && res->stamp == at_ ? res.get() : nullptr;
   auto v = std::make_shared<PriceView>();
   v->stamp = at_;
   v->dates = spine_;
-  v->tails = tails_, v->census = census_, v->extra = {derived_.account.extra, derived_.foreign.extra};
-  auto st = std::make_shared<Tape>();
-  st->keys.reserve(ks.size()), st->list.reserve(ks.size());
-  for (auto &[k, s] : ks)
-    st->keys.push_back(k), st->list.push_back(std::move(s));
-  std::shared_ptr<const Tape> bt = baskets_;
-  if (!bm.empty()) {
-    auto t = std::make_shared<Tape>(*baskets_);
-    for (auto &[k, s] : bm)
-      if (s) {
-        assert(k < t->list.size());
-        t->list[k] = std::move(s);
-      }
-    bt = std::move(t);
-  }
-  const PriceView *o = res && res->lack.empty() && res->stamp == at_ ? res.get() : nullptr;
-  v->tape[kStock] = std::move(st);
-  v->tape[kBasket] = std::move(bt);
-  v->tape[kAccount] = derived_.account.tape ? derived_.account.tape : none;
-  v->tape[kForeign] = derived_.foreign.tape ? derived_.foreign.tape : none;
-  if (o) {
-    for (int k = 0; k < kMarkets; ++k)
-      if (o->tape[k] != v->tape[k] && *o->tape[k] == *v->tape[k])
-        v->tape[k] = o->tape[k];
-    if (o->tape == v->tape && o->extra == v->extra && o->tails == v->tails && o->census == v->census)
-      return;
-  }
+  v->census = census_, v->extra = {derived_.account.extra, derived_.foreign.extra};
+  PerMarket<std::shared_ptr<Tape>> loaded;
+  kept_.each([&](Ref r, const auto &s) {
+    auto &t = loaded[r.kind];
+    if (!t)
+      t = std::make_shared<Tape>(*resident_[r.kind]);
+    (*t)[r.key] = s;
+  });
+  for (int k = 0; k < kMarkets; ++k)
+    v->tape[k] = loaded[k] ? retain(o ? o->tape[k] : nullptr, std::move(loaded[k])) : resident_[k];
+  v->tape[kAccount] = derived_.account.tape;
+  v->tape[kForeign] = derived_.foreign.tape;
+  if (o && o->tape == v->tape && o->extra == v->extra)
+    return;
   post(std::move(v));
 }
 
@@ -307,93 +285,70 @@ void PriceLib::rebuild() {
   kept_.clear();
   derived_.account = {};
   spine_ = std::make_shared<const std::vector<base::Ymd>>(dates_);
-  tails_ = {tails_of<kStock>(), tails_of<kBasket>()};
-  auto b = std::make_shared<Tape>();
-  b->list.resize(rows(kBasket));
-  pool_.tasks(static_cast<int>(b->list.size()), [&](int j, int) {
-    if (auto s = std::make_shared<Series>(); series({kBasket, static_cast<uint32_t>(j)}, false, *s))
-      b->list[static_cast<size_t>(j)] = std::move(s);
-  });
-  baskets_ = std::move(b);
+  for (Kind kind : {kStock, kBasket}) {
+    auto t = std::make_shared<Tape>(rows(kind));
+    const Depth depth = resident_depth(kind);
+    pool_.tasks(static_cast<int>(t->size()), [&](int j, int) {
+      (*t)[static_cast<size_t>(j)] = series({kind, static_cast<uint32_t>(j)}, depth);
+    });
+    resident_[kind] = std::move(t);
+  }
   census_ = std::make_shared<const Census>(census(mem_, rows(kBasket)));
 }
 
-template <Kind S>
-std::shared_ptr<const Tails> PriceLib::tails_of() const {
-  struct Got {
-    Candle c;
-    Series::Mins m;
-  };
-  const size_t N = rows(S);
-  std::vector<std::array<Got, kTailDays>> g(N); // [行] 新 → 旧
-  std::vector<uint8_t> n(N, 0);
-  auto t = std::make_shared<Tails>();
-  t->through = dates_.back();
-  for (auto p = store_->kind[S].rbegin(); p != store_->kind[S].rend(); ++p) {
-    const Seg &sg = *p->seg;
-    bool used = false;
-    for (const RowAt &r : sg.rows()) {
-      assert(r.key < N);
-      for (uint64_t m = r.day; m && n[r.key] < kTailDays;) {
-        used = true;
-        const size_t j = static_cast<size_t>(63 - std::countl_zero(m));
-        const DayRec &x = sg.day(r, j);
-        g[r.key][n[r.key]++] = {candle_of<S>(x, dates_[p->day + j]), {sg.min(r, j), x.k, scale_of<S>(x)}};
-        m &= ~(uint64_t{1} << j);
-      }
-    }
-    if (used)
-      t->hold.push_back(p->seg);
-  }
-  t->daily.off.reserve(N + 1);
-  t->daily.v.reserve(N * kTailDays), t->mins.reserve(N * kTailDays);
-  for (size_t key = 0; key < N; ++key) {
-    for (size_t k = n[key]; k-- > 0;)
-      t->daily.v.push_back(g[key][k].c), t->mins.push_back(g[key][k].m);
-    t->daily.off.push_back(static_cast<uint32_t>(t->daily.v.size()));
-  }
-  return t;
-}
-
-bool PriceLib::series(Ref ref, bool minute, Series &out, size_t from) const {
+std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from) const {
   assert(ref.ok() && ref.kind < kMarkets);
-  if (ref.key >= rows(ref.kind))
-    return false;
-  out.through = dates_.back();
-  out.minute = minute;
-  each_kind([&]<Kind S>() {
-    if (S != ref.kind)
-      return;
-    std::vector<std::pair<const Part *, const RowAt *>> on;
-    on.reserve(store_->kind[S].size());
-    size_t count = 0;
-    for (const Part &p : store_->kind[S])
-      if (p.day + p.seg->days() > from)
-        if (const RowAt *r = p.seg->row(ref.key)) {
-          p.seg->will(*r, minute);
-          on.emplace_back(&p, r);
-          count += static_cast<size_t>(std::popcount(r->day));
-        }
-    out.daily.reserve(count), out.adj.reserve(count);
-    if (minute)
-      out.mins.reserve(count), out.hold.reserve(on.size());
-    for (const auto &[part, row] : on) {
-      const Part &p = *part;
-      const RowAt &r = *row;
-      if (minute && r.min)
-        out.hold.push_back(p.seg);
-      bits(r.day, [&](size_t j) {
-        if (const size_t i = p.day + j; i >= from) {
-          const DayRec &x = p.seg->day(r, j);
-          out.daily.push_back(candle_of<S>(x, dates_[i]));
-          out.adj.push_back(S == kStock ? x.f : 1.0);
-          if (minute)
-            out.mins.push_back({p.seg->min(r, j), x.k, scale_of<S>(x)});
-        }
-      });
+  struct Run {
+    const Part &part;
+    const RowAt &row;
+    uint64_t mask;
+  };
+  const auto &parts = store_->kind[ref.kind];
+  std::vector<Run> runs;
+  runs.reserve(depth == Depth::Tail ? kTailDays : parts.size());
+  size_t count = 0;
+  for (auto p = parts.rbegin(); p != parts.rend() && p->day + p->seg->days() > from; ++p) {
+    const RowAt *r = p->seg->row(ref.key);
+    if (!r)
+      continue;
+    uint64_t mask = from > p->day ? r->day & ~below(from - p->day) : r->day;
+    if (!mask)
+      continue;
+    count += static_cast<size_t>(std::popcount(mask));
+    if (depth == Depth::Tail) {
+      while (count > kTailDays)
+        mask &= mask - 1, --count;
+    } else {
+      p->seg->will(*r, depth == Depth::Minute);
     }
-  });
-  return !out.daily.empty();
+    runs.push_back({*p, *r, mask});
+    if (depth == Depth::Tail && count == kTailDays)
+      break;
+  }
+  if (!count)
+    return nullptr;
+  auto out = std::make_shared<Series>();
+  out->through = dates_.back(), out->depth = depth;
+  const size_t minutes = depth == Depth::Minute ? count : std::min(count, kTailDays);
+  out->daily.reserve(count), out->mins.reserve(minutes), out->hold.reserve(std::min(minutes, runs.size()));
+  if (ref.kind == kStock)
+    out->adj.reserve(count);
+  for (auto i = runs.rbegin(); i != runs.rend(); ++i) {
+    const auto &[p, r, mask] = *i;
+    if (out->daily.size() + static_cast<size_t>(std::popcount(mask)) > count - minutes && (r.min & mask))
+      out->hold.push_back(p.seg);
+    bits(mask, [&](size_t j) {
+      const DayRec &x = p.seg->day(r, j);
+      const base::Ymd d = dates_[p.day + j];
+      const double a = ref.kind == kStock ? 1.0 : x.f;
+      out->daily.push_back(candle_of(x, d, a));
+      if (ref.kind == kStock)
+        out->adj.push_back(x.f);
+      if (out->daily.size() > count - minutes)
+        out->mins.push_back({p.seg->min(r, j), x.k, a});
+    });
+  }
+  return out;
 }
 
 } // namespace market::quote

@@ -92,6 +92,7 @@ struct TrackRec {
   uint8_t busy = 0;
 
   bool traded() const { return volume > 0 && close > 0; } // 当日有成交
+  bool operator==(const TrackRec &) const = default;
 };
 
 class StockRoute : public Route<StockRoute, StockLive> {
@@ -145,6 +146,7 @@ private:
     base::Ymd date = 0;
     std::unique_ptr<Fold> fold;
     std::vector<Fold::Carry> carry; // [成员表行] 冻结段
+    std::vector<Fold::Carry> next;
     std::vector<Day> day;           // [篮子] 本轮合成的格 (跨轮复用; 发布的是与上一份比过的)
   };
 
@@ -153,7 +155,7 @@ private:
   void fill();         // 分钟 K 线程
   void publish();
   // y 的个股当日 × 交接 h → y 的篮子当日; [全局 id] 本轮冻结线 freeze / 上次发布后改写过的最早槽 touched
-  void fold(StockLive &y, const std::shared_ptr<const BasketHandoff> &h, int slots, std::span<const int> freeze, std::span<const int> touched);
+  void fold(StockLive &y, const StockLive *was, const std::shared_ptr<const BasketHandoff> &h, int slots, std::span<const int> freeze, std::span<const int> touched);
   // 以下须持 mu_
   bool stale() const { return date_ != 0 && (dirty_ || tails() != tails_); }
   std::vector<std::pair<int, int>> tails() const; // [批] 此刻的尾 [lo, hi] (lo > hi = 无; 行情日不是今天 / 本批未停滞 / 未取到过 → 无)
@@ -176,13 +178,15 @@ private:
   template <class F>
   void touch(uint32_t i, F &&f) {
     Track &t = tracks_[i];
+    const TrackRec before = t;
     holes_ -= t.bars.hole.any();
     const auto [lo, hi] = f(t);
     holes_ += t.bars.hole.any();
-    store(i, lo, hi);
-    if (lo > hi)
+    if (lo > hi && before == t)
       return;
-    t.touched = std::min(t.touched, lo), dirty_ = true;
+    store(i, lo, hi);
+    if (lo <= hi)
+      t.touched = std::min(t.touched, lo), dirty_ = true;
   }
   void take(size_t k, const std::vector<data::api::sina::Quote> &qs);                     // 第 k 批取到的快照并入 (换日 / 断档 / 合成分钟 K / 排补取)
   void take(uint32_t i, int lo, int live, const std::vector<data::api::sina::Bar> &bars); // 第 i 只自 lo 起取到的分钟 K 并入 (取时此刻所在根 live)

@@ -88,13 +88,6 @@ inline disk::Key at_day(const disk::Key &lib, base::Ymd d) {
   return k;
 }
 
-// 两类逐个: f.template operator()<类>()
-template <class F>
-inline void each_kind(F &&f) {
-  f.template operator()<kStock>();
-  f.template operator()<kBasket>();
-}
-
 // 一行一日过链 z: base = 当日前收 (存价口径), close = 当日收; origin = 首个有根日的因子. 返回当日因子
 inline double step(PriceLib::Link &z, float base, float close, double origin) {
   assert(close > 0);
@@ -111,25 +104,15 @@ constexpr double origin() { return S == kStock ? 1.0 : PriceLib::kBase; }
 // 一行一日的 收 / 前收: 成员过日的漂移比
 inline float rel_of(const DayRec &r) { return r.ref > 0 ? r.close / r.ref : 1.f; }
 
-// 存价 → 有效价的倍数: 个股 1 (原价), 篮子 = 因子
-template <Kind S>
-inline double scale_of(const DayRec &r) { return S == kBasket ? r.f : 1.0; }
-
-template <Kind S>
-inline Candle candle_of(const DayRec &r, base::Ymd d) {
-  const double a = scale_of<S>(r);
+inline Candle candle_of(const DayRec &r, base::Ymd d, double a) {
   const auto at = [a](float v) { return static_cast<float>(v * a); };
   return {{at(r.open), at(r.high), at(r.low), at(r.close), r.amount}, d, at(r.ref), r.flow};
 }
 
-// 一只一日 (个股类存的日根 d + 分钟根 m, nullptr = 无) → 篮子合成的 Leg (基准 = 存的前收, 根 = 存价即原价); 分钟根只解槽 [lo, hi)
-inline Leg leg_of(const DayRec &d, const Slot *m, Cell &c, Bars &b, int lo, int hi) {
+// 个股存价即原价, 内存件与映射段给同一份视图
+inline Leg leg_of(const DayRec &d, const Slot *m, Cell &c) {
   c = cell(d.open, d.high, d.low, d.close, d.amount);
-  if (m)
-    unpack(m, AxisId::A, d.k, 1.0, b, lo, hi);
-  else
-    b.has.reset();
-  return {d.ref, &c, &b};
+  return {d.ref, &c, {{m, d.k}}};
 }
 
 // 篮子的源 = 个股类一段的段内第 j 日 (行 = 全局 id; 该日无根的行 = 无日根无分钟根)
@@ -139,13 +122,9 @@ struct SegDay {
   size_t j;
   size_t size() const { return sg.rows().size(); }
   uint32_t id(size_t r) const { return sg.rows()[r].key; }
-  Leg leg(size_t r, Cell &c, Bars &b, int lo, int hi) const {
+  Leg leg(size_t r, Cell &c) const {
     const RowAt &x = sg.rows()[r];
-    if (!(x.day >> j & 1)) {
-      b.has.reset();
-      return {1.f, nullptr, &b};
-    }
-    return leg_of(sg.day(x, j), sg.min(x, j), c, b, lo, hi);
+    return x.day >> j & 1 ? leg_of(sg.day(x, j), sg.min(x, j), c) : Leg{1.f};
   }
 };
 
@@ -171,8 +150,6 @@ struct DayBuild {
   std::vector<DayRec> recs;
   std::vector<int32_t> at; // [行] 分钟根在 mins 的下标 (−1 = 无)
   std::vector<Packed> mins;
-  bool keep = false;      // 另留分钟根的还原 (库段同趟合成篮子用: 一只一日只解一次, 与 leg_of 解出的逐位相同)
-  std::vector<Bars> full; // [分钟根] mins 的还原 (keep; 只增不减, 逐日复用前 mins.size() 个)
 
   void clear() { keys.clear(), recs.clear(), at.clear(), mins.clear(); }
   // 第 q 行的分钟根; 无 → nullptr
@@ -186,20 +163,14 @@ struct DayBuild {
     const size_t q = find_key(keys, key);
     return q < keys.size() ? minute(q) : nullptr;
   }
-  // 一行: 日根 c (存价口径) + 前收 ref + 资金流摘要 + 分钟根 b (nullptr / 无根 = 无; 各根净流入 net)
+  // 一行: 日根 c (存价口径) + 前收 ref + 资金流摘要 + 分钟根 b
   template <Kind S>
-  void add(uint32_t key, const Cell &c, float ref, const DayFlow &flow, const Bars *b, std::span<const double> net) {
+  void add(uint32_t key, const Cell &c, float ref, const DayFlow &flow, const Bars &b, std::span<const double> net) {
     assert(keys.empty() || keys.back() < key);
     DayRec r{0, c.open, c.high, c.low, c.close, ref, static_cast<float>(c.amount), flow, {}};
-    const bool m = b && b->has.any();
-    if (m) {
-      r.k = pack(*b, net, S == kStock, mins.emplace_back());
-      if (keep) {
-        if (full.size() < mins.size())
-          full.emplace_back();
-        unpack(mins.back(), r.k, 1.0, full[mins.size() - 1]);
-      }
-    }
+    const bool m = b.has.any();
+    if (m)
+      r.k = pack(b, net, S == kStock, mins.emplace_back());
     keys.push_back(key), recs.push_back(r), at.push_back(m ? static_cast<int32_t>(mins.size()) - 1 : -1);
   }
   // 个股各行 ← 源的一日 (无成交不收; 净流入 = 本只分钟涨跌法)
@@ -209,17 +180,16 @@ struct DayBuild {
     Bars b;
     std::array<double, kSlots> net;
     for (size_t j = 0; j < src.size(); ++j)
-      if (const Leg g = src.leg(j, c, b); g.day) {
-        net.fill(0);
-        net_flow(*g.bars, g.base, net);
-        add<kStock>(src.id(j), *g.day, g.base, day_flow(*g.bars, net), g.bars, net);
+      if (const auto g = src.row(j, c, b); g.day) {
+        const DayFlow flow = net_flow(g.bars, g.base, net);
+        add<kStock>(src.id(j), *g.day, g.base, flow, g.bars, net);
       }
   }
   // 篮子各行 ← Lane 的一日 (前日 = 1)
   void put_baskets(std::span<const Day> ys) {
     for (size_t b = 0; b < ys.size(); ++b)
       if (const Day &y = ys[b]; y.candle.date)
-        add<kBasket>(static_cast<uint32_t>(b), y.candle, 1.f, y.candle.flow, &y.bars, y.bars.net);
+        add<kBasket>(static_cast<uint32_t>(b), y.candle, 1.f, y.candle.flow, y.bars, y.bars.net);
   }
   // 落成单日段 (tag 见 SegHead)
   void write(const std::filesystem::path &p, uint64_t tag) const {

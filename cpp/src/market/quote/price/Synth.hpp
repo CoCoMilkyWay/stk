@@ -1,9 +1,8 @@
 // 价格库的合成件 (PriceLib): 个股源 → 个股的根; 成员 (features/pool/Basket.hpp members ⇄ drift) × 个股的根 → Lane (Fold 一日一份) → 各篮子一日; 普查 census 出发布的成员统计.
-//   个股源 (每只一日的 Leg) 三种对仗: LibDay  = all.bar L_1day 日行 (基准 = D−1 行 pre_close) + L_1min 分钟根
+//   个股源 (每只一日的 StockRow): LibDay  = all.bar L_1day 日行 (基准 = D−1 行 pre_close) + L_1min 分钟根
 //                                     FundDay = 基本面 bar1d 行 (基准 = 当行 pre_close) + bar1m 分钟根
 //                                     SinaDay = 新浪归档的末快照 (基准 = 昨收) + 分钟根
-//   篮子的源 = 价格库个股类的一日 (落盘的段 / 库段同趟时内存里的件; 同一个形: date / size / id / leg; leg 另带槽段 [lo, hi),
-//     只解这段的分钟根) ⇒ 篮子不碰个股源, 个股类一份根两类共用;
+//   篮子的源 = 价格库个股类的一日 (落盘的段 / 库段同趟时内存里的件; 同一个形: date / size / id / leg), 均按槽解紧凑根.
 //   当日 (新浪快照) 的增量合成在 StockRoute (Fold 增量).
 //   资产一律全局 id (成员表 / 源 / 漂移比同一下标): 库源逐库轴行给其全局 id, 补段源稠密在资产轴上.
 #pragma once
@@ -67,7 +66,12 @@ void each_daily(data::fund::Scratch &xs, const data::fund::Shard &sh, const data
 void bars_of(const features::bar::Bar1m *m, Bars &b);
 
 // 源 (同形): date = 交易日; size() 行, 行 j 的全局 id = id(j) (升序);
-//   leg(j, c, b) = 一行的 Leg (c / b = 调用方给的格, Leg 可指向它们)
+//   row(j, c, b) = 待打包的一行 (c / b = 调用方给的格)
+struct StockRow {
+  float base;
+  const Cell *day;
+  const Bars &bars;
+};
 // all.bar 库源 (行 = 库轴): 基准 = 前一行 prev 的 pre_close, 日根 = 当日行 cur, 分钟根 = mc 的 L_1min (经 mb 按组读)
 struct LibDay {
   base::Ymd date;
@@ -77,7 +81,7 @@ struct LibDay {
   MinuteBlock &mb;
   size_t size() const { return cur.trade.size(); }
   uint32_t id(size_t j) const { return axis.global(j); }
-  Leg leg(size_t j, Cell &c, Bars &b) const;
+  StockRow row(size_t j, Cell &c, Bars &b) const;
 };
 // 基本面源 (行 = 全局 id): 基准 / 日根 = bar1d 行 price (ref = pre_close; 无行 → 收 0), 分钟根 = bar1m (bd 已载 date, 资产同序)
 struct FundDay {
@@ -86,7 +90,7 @@ struct FundDay {
   const features::bar::Bar1mDay &bd;
   size_t size() const { return price.size(); }
   uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
-  Leg leg(size_t j, Cell &c, Bars &b) const;
+  StockRow row(size_t j, Cell &c, Bars &b) const;
 };
 // 新浪归档源 (archived_day 的读; 行 = 全局 id): 基准 / 日根 = 末快照 price (ref = 昨收; 归档无该只 → 收 0), 分钟根 = bars
 struct SinaDay {
@@ -95,7 +99,7 @@ struct SinaDay {
   std::span<const Bars> bars;
   size_t size() const { return price.size(); }
   uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
-  Leg leg(size_t j, Cell &c, Bars &b) const;
+  StockRow row(size_t j, Cell &c, Bars &b) const;
 };
 
 // 一日合成件 (逐日复用): 成员表 × 源 → Fold → day [篮子]
@@ -108,23 +112,21 @@ struct Lane {
   void run(const rule::Members &mem, const Src &src);
 
 private:
-  Cell cell_;
-  Bars bars_;
-  std::vector<size_t> row_; // [成员表行] 源的行 (无 = 源长)
+  std::vector<Cell> cells_;
+  std::vector<Leg> legs_;
 };
 
 template <class Src>
 void Lane::run(const rule::Members &mem, const Src &src) {
-  static const Bars kNone{};
-  const Leg idle{1.f, nullptr, &kNone};
-  row_.resize(mem.size());
+  cells_.resize(mem.size());
+  legs_.resize(mem.size());
   size_t j = 0;
   for (size_t k = 0; k < mem.size(); ++k) {
     while (j < src.size() && src.id(j) < mem.id[k])
       ++j;
-    row_[k] = j < src.size() && src.id(j) == mem.id[k] ? j : src.size();
+    legs_[k] = j < src.size() && src.id(j) == mem.id[k] ? src.leg(j, cells_[k]) : Leg{1.f};
   }
-  fold.day(mem, [&](size_t k, int lo, int hi) { return row_[k] < src.size() ? src.leg(row_[k], cell_, bars_, lo, hi) : idle; }, src.date, day);
+  fold.day(mem, legs_, src.date, day);
 }
 
 // 普查: 成员表 m 在篮子全表 [0, K) 上 (见 Census)

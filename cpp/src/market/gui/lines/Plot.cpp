@@ -457,7 +457,7 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *
 }
 
 // 行 r 的日内形已有结论 (无行情键恒是; 本帧 f 的 Frame::covers): 未到时其线只有日线, 主图等它到了一次画成分钟线
-bool minute_ready(const quote::Frame &f, const LinesRow &r) { return !r.ref.ok() || f.covers(r.ref, true); }
+bool minute_ready(const quote::Frame &f, const LinesRow &r) { return !r.ref.ok() || f.covers(r.ref, quote::Depth::Minute); }
 
 // NAV 主图画的行: 选中行 (pick: 画层序, 见 picks; 策略在最上层) 里日内形已有结论的 (minute_ready; 本帧 f)
 std::vector<NavRow> nav_rows(const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, const quote::Frame &f) {
@@ -884,7 +884,7 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
       plot_band(ui, d, v, pin, pf, vals);
     range.track(!(nav ? pf.memo.nav_box : pf.memo.band_hl[vals].box).Contains(ImGui::GetMousePos()));
     if (wait)
-      kit::plot_hint(mk.wait(waits).c_str());
+      kit::plot_hint(mk.wait(waits, quote::Depth::Minute).c_str());
     thin_prune(pf.memo);
     kit::NowCross cross{};
     const bool crossed = now_cross(pf, dates, cross);

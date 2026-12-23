@@ -147,8 +147,8 @@ inline std::optional<EquityWalk> equity_walk(const Equity *eq, const Holdings *h
 }
 
 // ---- 全史 (价格库 worker; ⇄ foreign_history) ----
-// minutes(全局 id, 自日脊第 from 日, out) = 个股连分钟的全史 (价格库给; 无 → false)
-using Minutes = std::function<bool(uint32_t id, size_t from, Series &out)>;
+// minutes(全局 id, 自日脊第 from 日) = 个股连分钟的全史
+using Minutes = std::function<std::shared_ptr<const Series>(uint32_t id, size_t from)>;
 // 账本 (in.ledger 代) × 日脊 dates → 账户全史 (键 {0}; 无账本 / 日脊上无日 → 键 0 无全史) + 回放摘要 (同有同无)
 Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<base::Ymd> &dates, const Minutes &minutes);
 

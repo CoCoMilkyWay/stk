@@ -6,7 +6,6 @@
 #include <cassert>
 #include <cstdio>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace market::app {
@@ -41,11 +40,11 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   f.lib = lib();
   f.route = {stock_->status(), foreign_->status()};
   f.ip = quote::ip_pool().status();
-  std::vector<quote::Want> &ws = want_.wants;
-  if (ws.empty() && sent_) // 上帧没有页登记 (切走了): 照旧要, 价格库留着的不换
-    ws = sent_->wants;
-  std::ranges::sort(ws, {}, [](const quote::Want &w) { return std::tuple(w.ref.kind, w.ref.key, !w.minute); });
-  ws.erase(std::ranges::unique(ws, {}, &quote::Want::ref).begin(), ws.end());
+  auto &ws = want_.wants;
+  if (ws.size() > 1) {
+    std::ranges::sort(ws);
+    ws.erase(std::ranges::unique(ws).begin(), ws.end());
+  }
   f.stock = stock_->latest();
   const std::shared_ptr<const quote::ForeignLive> fx = foreign_->latest();
   want_.mark = mark;
@@ -69,11 +68,11 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   f.live = {{sl ? sl->days[quote::kStock] : nullptr, sl ? sl->days[quote::kBasket] : nullptr, ac.days, fx->days}, ac.view, ac.net, fx->raw};
 }
 
-bool MarketHub::want(quote::Ref r, bool minute) {
+bool MarketHub::want(quote::Ref r) {
   assert(r.ok());
-  if (r.kind < quote::kMarkets && (minute || r.kind == quote::kStock))
-    want_.wants.push_back({r, minute});
-  return now_.covers(r, minute);
+  if (r.kind < quote::kMarkets)
+    want_.wants.push_back(r);
+  return now_.covers(r, quote::Depth::Minute);
 }
 
 quote::LibStatus MarketHub::lib() const {
@@ -84,15 +83,15 @@ quote::LibStatus MarketHub::lib() const {
           n ? price_->total.load(std::memory_order_relaxed) : 0, d.unit};
 }
 
-std::string MarketHub::wait(std::span<const quote::Ref> refs) const {
+std::string MarketHub::wait(std::span<const quote::Ref> refs, quote::Depth depth) const {
   const quote::Frame &f = now_;
   if (!f.lack.empty())
     return f.lack + " (建好即自动接上)";
   if (!f.view)
     return "备价格库 (all.bar 特征库 + 补段) · " + f.lib.text();
   std::string s = f.route[quote::kRouteStock].date == 0 ? "内盘: 等待首轮快照…" : "";
-  if (const auto n = std::ranges::count_if(refs, [&](const quote::Ref &r) { return !f.covers(r, true); }); n > 0)
-    s += (s.empty() ? "" : " · ") + std::string("分钟全史未到 ") + std::to_string(n) + " 条 · " + f.lib.text();
+  if (const auto n = std::ranges::count_if(refs, [&](quote::Ref r) { return !f.covers(r, depth); }); n > 0)
+    s += (s.empty() ? "" : " · ") + std::string(depth == quote::Depth::Minute ? "分钟全史未到 " : "历史未到 ") + std::to_string(n) + " 条 · " + f.lib.text();
   return s;
 }
 

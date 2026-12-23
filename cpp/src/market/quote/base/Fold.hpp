@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <span>
@@ -37,7 +36,7 @@ void rebase(Day &y, double level);
 struct Leg {
   float base = 0;             // 基准 (当日前收); 0 = 不计
   const Cell *day = nullptr;  // 日根; nullptr = 当日无成交
-  const Bars *bars = nullptr; // 分钟根; 合成分钟的日必给
+  MinuteView bars;            // 历史读紧凑根, 当日读发布的根
 };
 
 class Fold {
@@ -56,16 +55,11 @@ public:
   void open(int slots);
   // 冻结累加清零 (各只的 Carry 须一并回 {})
   void reset();
-  // 历史一日 (成员表 m 全进, 合成分钟根) → out (同 finish): leg(k, lo, hi) = 第 k 行的 Leg (分钟根只须槽 [lo, hi) 有效)
-  template <class LegOf>
-  void day(const rule::Members &m, LegOf &&leg, base::Ymd d, std::span<Day> out);
-  // 一只: freeze = 本只本轮的冻结线 (k.at ≤ freeze ≤ slots); k = 本只的冻结段 (入出).
-  //   false = 冻结段所用的基准与本轮的不符 (本只未计; 调用方须 reset 后重合)
-  bool add(const Leg &g, std::span<const rule::Members::Weight> ws, int freeze, Carry &k);
-  // 整张成员表 m 一趟 (同逐行 add; 整表并行见文件头): leg(k) / freeze(k) = 第 k 行的 Leg / 冻结线,
-  //   was / now [m 行] = 各行冻结段 入 / 出 (now 由该行首键所在的段写). false = 同 add
+  // 历史一日: legs 与成员表同行, 逐块读各行的分钟根
+  void day(const rule::Members &m, std::span<const Leg> legs, base::Ymd d, std::span<Day> out);
+  // 当日整表并行: 同一份交接内, 各行按所属篮子分段; 首键所在段写该行的接续
   template <class LegOf, class FreezeOf>
-  bool add(base::exec::ForkJoin &ex, const rule::Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now);
+  void add(base::exec::ForkJoin &ex, const rule::Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now);
   // 交易日 d 的各篮子: 无成员 / 无成交的 out[b].candle.date = 0; bars.net = 各根净流入 (只合日根 = 0)
   void finish(base::Ymd d, std::span<Day> out);
 
@@ -73,78 +67,48 @@ private:
   // 一格 = 开 高 低 收 (比 × 权) / 额 / 净流入 / 无估值的缺口成员数 / 估值成员数; 格 0 = 日根 (第 6 量 = 有日根的成员数), 格 1 + s = 槽 s
   static constexpr size_t kQ = 8, kCells = 1 + kSlots;
   static constexpr size_t kCache = size_t{256} << 10; // day 一块的累加格 [字节]
-  using Row = std::array<double, kCells * kQ>;        // 一只的各格 (比未乘权)
-  // 一只 (基准 base, 0 = 不计) 的格 r: 日根 + 槽 [k.at, slots); k 推进到 freeze; end / fend 取有根末槽 (全部 / 冻结累加) 之极.
-  //   返回 −1 = 冻结段所用的基准不符, 0 = 不计 (r 未填), 1 = r 已填
-  int row(const Leg &g, float base, int freeze, Carry &k, Row &r, int &end, int &fend) const;
-  // r 按 ws 各键的权累加: 槽 [from, freeze) 进冻结, 日根与 [freeze, slots) 进活跃
-  void put(const Row &r, int from, int freeze, std::span<const rule::Members::Weight> ws);
+  // 一只按 ws 散进篮子: [k.at, freeze) 进冻结, 日根与 [freeze, slots_) 进活跃; k 推进到 freeze
+  void scatter(const Leg &g, std::span<const rule::Members::Weight> ws, bool daily, int freeze, Carry &k, int &end, int &fend);
   int slots_ = 0;
   int touch_ = 0;             // 本轮活跃累加写过的槽 [touch_, slots_) (+ 日根): 下次 open 只清它们
   int end_ = -1, fend_ = -1;  // 有根的末槽: 全部 / 冻结累加
   std::vector<double> sw_;    // [篮子] Σ w (本轮)
   std::vector<double> froze_; // [篮子][kCells][kQ] 冻结累加
   std::vector<double> live_;  // [篮子][kCells][kQ] 活跃累加
-  std::vector<Carry> carry_;  // day: [成员表行] 逐块的接续
+  std::vector<Carry> carry_;  // 历史: [成员表行] 逐块的接续
+  std::vector<uint32_t> cut_; // 当日: 各线程的篮子分界
+  void split(const rule::Members &m, size_t threads);
 };
 
-template <class LegOf>
-void Fold::day(const rule::Members &m, LegOf &&leg, base::Ymd d, std::span<Day> out) {
-  const int w = static_cast<int>(std::clamp<size_t>(kCache / (std::max<size_t>(sw_.size(), 1) * kQ * sizeof(double)), 1, kSlots));
-  reset();
-  carry_.assign(m.size(), Carry{});
-  for (int lo = 0; lo < kSlots; lo += w) {
-    const int hi = std::min(lo + w, kSlots);
-    open(hi);
-    for (size_t k = 0; k < m.size(); ++k) {
-      [[maybe_unused]] const bool ok = add(leg(k, lo, hi), m.of(k), hi, carry_[k]);
-      assert(ok);
-    }
-  }
-  finish(d, out);
-}
-
 template <class LegOf, class FreezeOf>
-bool Fold::add(base::exec::ForkJoin &ex, const rule::Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now) {
+void Fold::add(base::exec::ForkJoin &ex, const rule::Members &m, LegOf &&leg, FreezeOf &&freeze, std::span<const Carry> was, std::span<Carry> now) {
   assert(was.size() == m.size() && now.size() == m.size());
-  const size_t T = static_cast<size_t>(ex.threads()), B = sw_.size();
-  std::vector<size_t> cum(B + 1, 0); // [键] 键更小的权数
-  for (const rule::Members::Weight &w : m.ws)
-    ++cum[w.key + 1];
-  for (size_t b = 0; b < B; ++b)
-    cum[b + 1] += cum[b];
-  std::vector<uint32_t> cut(T + 1, static_cast<uint32_t>(B)); // 段 t = 键 [cut[t], cut[t + 1])
-  cut[0] = 0;
-  for (size_t t = 1; t < T; ++t)
-    cut[t] = static_cast<uint32_t>(std::lower_bound(cum.begin(), cum.end(), cum[B] * t / T) - cum.begin());
+  const size_t T = static_cast<size_t>(ex.threads());
+  if (cut_.empty())
+    split(m, T);
+  assert(cut_.size() == T + 1);
   std::vector<int> end(T, end_), fend(T, fend_), touch(T, touch_);
-  std::atomic<bool> ok{true};
   ex.tasks(static_cast<int>(T), [&](int ti, int) {
     const size_t t = static_cast<size_t>(ti);
-    Row r;
-    for (size_t k = 0; k < m.size() && ok.load(std::memory_order_relaxed); ++k) {
+    for (size_t k = 0; k < m.size(); ++k) {
       const std::span<const rule::Members::Weight> ws = m.of(k);
-      const auto lo = std::ranges::lower_bound(ws, cut[t], {}, &rule::Members::Weight::key);
-      const auto hi = std::ranges::lower_bound(lo, ws.end(), cut[t + 1], {}, &rule::Members::Weight::key);
+      const auto lo = std::ranges::lower_bound(ws, cut_[t], {}, &rule::Members::Weight::key);
+      const auto hi = std::ranges::lower_bound(lo, ws.end(), cut_[t + 1], {}, &rule::Members::Weight::key);
       if (lo == hi)
         continue;
       const Leg g = leg(k);
       const int fz = freeze(k);
-      touch[t] = std::min(touch[t], fz);
       Carry c = was[k];
-      const int x = row(g, g.base > 0 ? g.base : 0.f, fz, c, r, end[t], fend[t]);
-      if (x < 0) {
-        ok.store(false, std::memory_order_relaxed);
-        return;
-      }
-      if (x > 0)
-        put(r, was[k].at, fz, {lo, hi});
+      if (g.base > 0) {
+        touch[t] = std::min(touch[t], fz);
+        scatter(g, {lo, hi}, true, fz, c, end[t], fend[t]);
+      } else
+        c = {};
       if (lo == ws.begin())
         now[k] = c;
     }
   });
   end_ = *std::ranges::max_element(end), fend_ = *std::ranges::max_element(fend), touch_ = *std::ranges::min_element(touch);
-  return ok.load(std::memory_order_relaxed);
 }
 
 // 当日合成的交接 (篮子一侧; ⇄ 外盘 ForeignHandoff, Foreign.hpp): 末个历史日之后那个交易日的成员表 (全局 id) + 各篮子末日点位

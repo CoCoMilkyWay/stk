@@ -51,57 +51,72 @@ void Fold::reset() {
   end_ = fend_ = -1;
 }
 
-bool Fold::add(const Leg &g, std::span<const rule::Members::Weight> ws, int freeze, Carry &k) {
-  Row r;
-  const int from = k.at;
-  touch_ = std::min(touch_, freeze);
-  const int x = row(g, ws.empty() || !(g.base > 0) ? 0.f : g.base, freeze, k, r, end_, fend_);
-  if (x > 0)
-    put(r, from, freeze, ws);
-  return x >= 0;
+void Fold::split(const rule::Members &m, size_t threads) {
+  const size_t n = sw_.size();
+  std::vector<size_t> cum(n + 1, 0);
+  for (const auto &w : m.ws)
+    ++cum[w.key + 1];
+  for (size_t b = 0; b < n; ++b)
+    cum[b + 1] += cum[b];
+  cut_.resize(threads + 1);
+  cut_.back() = static_cast<uint32_t>(n);
+  for (size_t t = 1; t < threads; ++t)
+    cut_[t] = static_cast<uint32_t>(std::ranges::lower_bound(cum, cum[n] * t / threads) - cum.begin());
 }
 
-int Fold::row(const Leg &g, float base, int freeze, Carry &k, Row &r, int &end, int &fend) const {
-  assert((g.bars != nullptr) == (slots_ > 0) && "Fold: 合成分钟的日每只都给分钟根");
+void Fold::day(const rule::Members &m, std::span<const Leg> legs, base::Ymd d, std::span<Day> out) {
+  assert(legs.size() == m.size());
+  const int w = static_cast<int>(std::clamp<size_t>(kCache / (std::max<size_t>(sw_.size(), 1) * kQ * sizeof(double)), 1, kSlots));
+  reset();
+  open(kSlots);
+  carry_.assign(m.size(), Carry{});
+  for (int lo = 0; lo < kSlots; lo += w) {
+    slots_ = std::min(lo + w, kSlots);
+    for (size_t k = 0; k < m.size(); ++k)
+      if (legs[k].base > 0)
+        scatter(legs[k], m.of(k), lo == 0, slots_, carry_[k], end_, fend_);
+  }
+  finish(d, out);
+}
+
+void Fold::scatter(const Leg &g, std::span<const rule::Members::Weight> ws, bool daily, int freeze, Carry &k, int &end, int &fend) {
+  std::array<double, kCells * kQ> r;
+  const int from = k.at;
+  const float base = g.base;
+  assert(g.bars.slots() == kSlots);
+  assert(base > 0 && (!k.at || k.base == base));
   assert(k.at <= freeze && freeze <= slots_);
   if (k.at == 0)
     k = {base, 0, 0, 1, base};
-  else if (k.base != base)
-    return -1;
-  if (!(base > 0)) {
-    k.at = freeze;
-    return 0;
-  }
   const double inv = 1.0 / base;
-  ratio(g.day, inv, 1, r.data());
-  r[6] = g.day != nullptr;
+  if (daily) {
+    ratio(g.day, inv, 1, r.data());
+    r[6] = g.day != nullptr;
+  }
   double c = k.c, price = k.price;
   int dir = k.dir;
   for (int s = k.at; s < slots_; ++s) {
     if (s == freeze)
       k = {base, freeze, dir, c, price};
     const size_t j = static_cast<size_t>(s);
-    const bool gs = g.bars->guess[j];
-    const Cell *b = g.bars->has[j] || gs ? &g.bars->cell[j] : nullptr;
+    const bool gs = g.bars.guess(j);
+    const bool has = g.bars.has(j) || gs;
+    const Cell b = has ? g.bars.cell(j) : Cell{};
     double *q = r.data() + (1 + j) * kQ;
-    ratio(b, inv, c, q);
-    q[6] = g.bars->hole[j] && !gs, q[7] = gs;
-    if (b) {
+    ratio(has ? &b : nullptr, inv, c, q);
+    q[6] = g.bars.hole(j) && !gs, q[7] = gs;
+    if (has) {
       c = q[3], end = std::max(end, s);
       if (s < freeze)
         fend = std::max(fend, s);
     }
-    if (b && !gs) {
-      dir = tick_dir(b->close, price, dir);
-      q[5] = dir * b->amount, price = b->close;
+    if (has && !gs) {
+      dir = tick_dir(b.close, price, dir);
+      q[5] = dir * b.amount, price = b.close;
     }
   }
   if (freeze == slots_)
     k = {base, freeze, dir, c, price};
-  return 1;
-}
-
-void Fold::put(const Row &r, int from, int freeze, std::span<const rule::Members::Weight> ws) {
   // 格内前 4 量 (开 高 低 收) 乘权, 其余直加; 一段连续格一趟 (可向量化)
   static constexpr std::array<bool, kCells * kQ> kPriced = [] {
     std::array<bool, kCells * kQ> p{};
@@ -111,7 +126,6 @@ void Fold::put(const Row &r, int from, int freeze, std::span<const rule::Members
   }();
   const size_t a = (1 + static_cast<size_t>(from)) * kQ, z = (1 + static_cast<size_t>(freeze)) * kQ, e = (1 + static_cast<size_t>(slots_)) * kQ;
   for (const rule::Members::Weight &w : ws) {
-    sw_[w.key] += w.w;
     const double ww = w.w;
     const size_t o = static_cast<size_t>(w.key) * kCells * kQ;
     const auto at = [&](std::vector<double> &acc, size_t i0, size_t i1) {
@@ -119,7 +133,10 @@ void Fold::put(const Row &r, int from, int freeze, std::span<const rule::Members
       for (size_t i = i0; i < i1; ++i)
         x[i] += r[i] * (kPriced[i] ? ww : 1.0);
     };
-    at(live_, 0, kQ);
+    if (daily) {
+      sw_[w.key] += w.w;
+      at(live_, 0, kQ);
+    }
     at(froze_, a, z);
     at(live_, z, e);
   }

@@ -158,7 +158,6 @@ inline constexpr uint16_t kNoBar = 0xFFFF;
 struct Packed {
   Slot s[kSlots];
 };
-inline const Slot *slots_of(const Packed *m) { return m ? m->s : nullptr; } // nullptr = 无根
 // 一日的价基 / 步长
 struct Scale {
   float lo = 0, step = 0;
@@ -174,9 +173,27 @@ inline Scale pack(const Bars &b, std::span<const double> net, bool half, Packed 
 // 一槽 (须有根) → 一根, 价 × a / 净流入 [元]
 Cell unpack(const Slot &x, Scale k, double a);
 double unpack_net(const Slot &x);
-// 轴 x 一日的紧凑根 m (该轴槽数个) 的槽 [lo, hi) → b (挂到 x; 价 × a; 段内 cell / net / has 逐槽写, 段外 cell / net 不动; 标记先清空); hi < 0 = 到末槽. 返回段内有根
-bool unpack(const Slot *m, AxisId x, Scale k, double a, Bars &b, int lo = 0, int hi = -1);
-inline bool unpack(const Packed &m, Scale k, double a, Bars &b, int lo = 0, int hi = kSlots) { return unpack(m.s, AxisId::A, k, a, b, lo, hi); }
+
+// 一日紧凑根的视图: p 指向本轴槽数个根, a 为存价到报价的倍数 (篮子 = 前日点位).
+struct Mins {
+  const Slot *p = nullptr;
+  Scale k;
+  double a = 1;
+  AxisId axis = AxisId::A;
+};
+// 历史按槽解码, 当日直接读. 篮子合成、账户回放和绘图共用.
+struct MinuteView {
+  Mins packed;
+  const Bars *live = nullptr;
+  explicit operator bool() const { return live || packed.p; }
+  int slots() const { return live ? live->slots() : axis_def(packed.axis).slots; }
+  bool has(size_t s) const { return live ? live->has[s] : packed.p && packed.p[s].c != kNoBar; }
+  bool hole(size_t s) const { return live && live->hole[s]; }
+  bool guess(size_t s) const { return live && live->guess[s]; }
+  Cell cell(size_t s) const { return live ? live->cell[s] : unpack(packed.p[s], packed.k, packed.a); }
+  float close(size_t s) const { return live ? live->cell[s].close : packed.k.price(packed.p[s].c, packed.a); }
+  double net(size_t s) const { return live ? live->net[s] : unpack_net(packed.p[s]); }
+};
 
 // 分钟涨跌法的方向: 收 > 上一价 → +1, < → −1, 平 → 随上一方向 dir (之前无方向 = 0, 不计)
 constexpr int tick_dir(double close, double price, int dir) {
@@ -187,10 +204,8 @@ constexpr int tick_dir(double close, double price, int dir) {
 //   段后有根 → 按槽线性走到段后首根收, 段后无根 → 持平; 起点价 ≤ 0 → 不估
 void guess_holes(Bars &b, float open, float ref);
 // 个股一日的净流入: 逐个有成交的根 net[s] = 方向 × 该根额 (首根对基准 base = 当日前收; 无根 = 0); base ≤ 0 → 全 0
-void net_flow(const Bars &b, float base, std::span<double> net);
-inline void net_flow(Bars &b, float base) { net_flow(b, base, b.net); }
-// 一日分钟根 b (各根净流入 net) 的摘要
-DayFlow day_flow(const Bars &b, std::span<const double> net);
-inline DayFlow day_flow(const Bars &b) { return day_flow(b, b.net); }
+DayFlow net_flow(const Bars &b, float base, std::span<double> net);
+// 篮子已逐根合好净流入, 只取摘要
+DayFlow day_flow(const Bars &b);
 
 } // namespace market::quote

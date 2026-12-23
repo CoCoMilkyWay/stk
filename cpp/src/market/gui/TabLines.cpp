@@ -210,13 +210,10 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
     ui.pick.save();
   }
   const std::vector<uint32_t> stocks = ui.pick.stocks();
-  for (const uint32_t id : stocks) // 选中的个股 → 全史; 有行情键的选中行 → 连分钟 (PageDef::minutes)
-    mk.want({quote::kStock, id}, false);
-  for (int m = 0; m < kPicks; ++m)
-    if (pd.minutes(m))
-      for (const auto &[id, ref] : ui.pick.rows[m])
-        if (ref.ok())
-          mk.want(ref, true);
+  if (pd.layout != kLayoutOverlay)
+    for (const auto &[id, ref] : ui.pick.rows[pd.pick])
+      if (ref.ok())
+        mk.want(ref);
   const quote::Frame &f = mk.now();
   const quote::AccountView *account = f.live.account.get();
   const std::shared_ptr<const quote::Holdings> hold = account ? account->hold : nullptr;

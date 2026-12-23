@@ -99,21 +99,21 @@ void bars_of(const features::bar::Bar1m *m, Bars &b) {
       b.add(row_slot(t), c);
 }
 
-Leg LibDay::leg(size_t j, Cell &c, Bars &) const {
+StockRow LibDay::row(size_t j, Cell &c, Bars &) const {
   const float x = cur.price[3][j];
   c = cell(cur.price[0][j], cur.price[1][j], cur.price[2][j], x, cur.amount[j]);
-  return {prev.pre[j], traded_row(cur, j) ? &c : nullptr, &mb.of(mc, j)};
+  return {prev.pre[j], traded_row(cur, j) ? &c : nullptr, mb.of(mc, j)};
 }
 
-Leg FundDay::leg(size_t j, Cell &, Bars &b) const {
+StockRow FundDay::row(size_t j, Cell &, Bars &b) const {
   const Candle &c = price[j];
   bars_of(bd.asset(j), b);
-  return {c.ref, traded(c) ? &c : nullptr, &b};
+  return {c.ref, traded(c) ? &c : nullptr, b};
 }
 
-Leg SinaDay::leg(size_t j, Cell &, Bars &) const {
+StockRow SinaDay::row(size_t j, Cell &, Bars &) const {
   const Candle &c = price[j];
-  return {c.ref, traded(c) ? &c : nullptr, &bars[j]};
+  return {c.ref, traded(c) ? &c : nullptr, bars[j]};
 }
 
 Census census(const rule::Members &m, size_t K) {

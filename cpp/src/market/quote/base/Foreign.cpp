@@ -103,19 +103,6 @@ const Strip *ForeignView::strip(size_t k, base::Ymd d) const {
 // ============================================================================
 namespace {
 
-// 块 k 里与 b 同 t 的根同值
-bool same(const KLine::Block &k, const LevelBar &b) {
-  const auto it = std::ranges::lower_bound(k, b.t, {}, &LevelBar::t);
-  return it != k.end() && bit_eq(*it, b);
-}
-// b 并入块 k (同 t 盖旧的)
-void put(KLine::Block &k, const LevelBar &b) {
-  const auto it = std::ranges::lower_bound(k, b.t, {}, &LevelBar::t);
-  if (it != k.end() && it->t == b.t)
-    *it = b;
-  else
-    k.insert(it, b);
-}
 // t 升序的一段根 → 块 (每块至多 kBlock 根), 依次插在 at 处
 void chunk(std::span<const LevelBar> k, std::vector<std::shared_ptr<const KLine::Block>> &bs, size_t at) {
   std::vector<std::shared_ptr<const KLine::Block>> nb;
@@ -152,14 +139,28 @@ std::vector<LevelBar> kline_merge(KLine &into, std::span<const LevelBar> got) {
     size_t e = i;
     while (e < got.size() && (tail || got[e].t <= bs[j]->back().t))
       ++e;
-    const std::span<const LevelBar> seg = got.subspan(i, e - i);
-    i = e;
-    if (j < bs.size() && std::ranges::all_of(seg, [&](const LevelBar &b) { return same(*bs[j], b); }))
+    const std::span<const LevelBar> old = j < bs.size() ? std::span<const LevelBar>(*bs[j]) : std::span<const LevelBar>{};
+    auto at = std::ranges::lower_bound(old, got[i].t, {}, &LevelBar::t);
+    const size_t first = changed.size();
+    for (; i < e; ++i) {
+      if (i + 1 < e && got[i].t == got[i + 1].t)
+        continue;
+      const LevelBar &b = got[i];
+      while (at != old.end() && at->t < b.t)
+        ++at;
+      if (at == old.end() || !bit_eq(*at, b))
+        changed.push_back(b);
+    }
+    if (first == changed.size())
       continue;
-    KLine::Block k = j < bs.size() ? *bs[j] : KLine::Block{};
-    for (const LevelBar &b : seg)
-      if (!same(k, b))
-        put(k, b), changed.push_back(b);
+    const auto patch = std::span(changed).subspan(first);
+    KLine::Block k;
+    k.reserve(old.size() + patch.size());
+    std::ranges::set_union(patch, old, std::back_inserter(k), {}, &LevelBar::t, &LevelBar::t);
+    if (j < bs.size() && k.size() <= KLine::kBlock) {
+      bs[j] = std::make_shared<const KLine::Block>(std::move(k));
+      continue;
+    }
     if (j < bs.size())
       bs.erase(bs.begin() + static_cast<ptrdiff_t>(j));
     chunk(k, bs, j);
@@ -463,9 +464,9 @@ bool load(Store &s) {
     return false;
   return kFiles.open(s.parts, {}, s.b.days, s.b.sealed, [&](size_t i) { return day_at(s, i); });
 }
-// 首趟 / 原始根近日窗之前的值变过: 盘上件对不上此刻 (品种表 / origin / 各品种指纹) → 清空
+// 首趟 / 起日变了 / 近日窗之前的值变过: 核对品种表、起日与各品种指纹
 void check(Store &s, const ForeignView &v, base::Ymd origin) {
-  if (s.checked && s.old == v.old)
+  if (s.checked && s.b.origin == origin && s.old == v.old)
     return;
   const bool first = !s.checked;
   s.checked = true, s.old = v.old;
@@ -601,7 +602,7 @@ bool same_series(const Series &a, const Series &b) {
   if (a.through != b.through || a.daily != b.daily || a.mins.size() != b.mins.size())
     return false;
   for (size_t i = 0; i < a.mins.size(); ++i) {
-    const Series::Mins &x = a.mins[i], &y = b.mins[i];
+    const Mins &x = a.mins[i], &y = b.mins[i];
     if (x.axis != y.axis || !(x.k == y.k) || (x.p != y.p && std::memcmp(x.p, y.p, static_cast<size_t>(axis_def(x.axis).slots) * sizeof(Slot)) != 0))
       return false;
   }
@@ -674,7 +675,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   // 全史 = 盘上的日 (分钟根 = 段映射的视图) + 其后现合的日; 24h 收盘序列同序接连
   std::array<std::shared_ptr<Series>, kForeigns> se;
   for (std::shared_ptr<Series> &x : se)
-    x = std::make_shared<Series>(), x->minute = true;
+    x = std::make_shared<Series>();
   std::array<ForeignClock, kForeigns> all;
   for (const segment::Part &p : s.parts) {
     for (const segment::RowAt &r : p.seg->rows()) {
@@ -686,7 +687,6 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
           return;
         const segment::DayRec &d = p.seg->day(r, j);
         x.daily.push_back(candle_of(d, D));
-        x.adj.push_back(1.0);
         x.mins.push_back({p.seg->min(r, j), d.k, 1.0, kForeignDefs[r.key].venue.axis});
       });
       if (x.daily.size() > n)
@@ -703,7 +703,6 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
           continue;
         Series &x = *se[k];
         x.daily.push_back(candle_of(a->rec[k], D));
-        x.adj.push_back(1.0);
         x.mins.push_back({a->min(k), a->rec[k].k, 1.0, kForeignDefs[k].venue.axis});
         if (x.hold.empty() || x.hold.back() != a)
           x.hold.push_back(a);
@@ -716,13 +715,12 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
           all[k].parts.push_back({a, n.t, n.c, n.idle});
     }
   }
-  auto t = std::make_shared<Tape>();
-  t->list.resize(kForeigns);
+  auto t = std::make_shared<Tape>(kForeigns);
   for (size_t k = 0; k < kForeigns; ++k) {
     if (!se[k]->daily.empty()) {
       se[k]->through = in.done[k];
-      const auto o = was.tape ? was.tape->list[k] : nullptr;
-      t->list[k] = o && same_series(*o, *se[k]) ? o : std::move(se[k]);
+      const auto &o = row_at(was.tape, k);
+      (*t)[k] = o && same_series(*o, *se[k]) ? o : std::move(se[k]);
     }
   }
   auto out = std::make_shared<ForeignClocks>();
@@ -731,7 +729,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
       const std::shared_ptr<const ForeignClock> o = was.extra ? was.extra->s[k] : nullptr;
       out->s[k] = o && *o == all[k] ? o : std::make_shared<const ForeignClock>(std::move(all[k]));
     }
-  return {in, was.tape && *t == *was.tape ? was.tape : std::move(t), was.extra && out->s == was.extra->s ? was.extra : std::move(out)};
+  return {in, retain(was.tape, std::move(t)), retain(was.extra, std::move(out))};
 }
 
 int tz_shift(Tz z, base::Ymd d) {

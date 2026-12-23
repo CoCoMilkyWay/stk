@@ -58,13 +58,14 @@ struct Overlay {
   std::vector<double> x, y;
   std::vector<bool> est;
   bool cross = false;
+  double peak = 0; // 最大绝对值 (对称纵轴)
   double chg = 0;
   double now = 0;
   std::vector<TradeDot> dots;
   std::vector<EquityPt> account;
   std::vector<double> open;  // [日轴] 当日开盘处的值 (涨跌幅 = 开盘价, 资金流 = 前一日末累计; NaN = 该日无根): 走势格按日分红绿的基准
   std::vector<uint8_t> gray; // [x] 该点前一段灰画 (Line24::gray): 墙钟上本标的不交易 / 挨着估值点 (kGrayHold); 都没有 = 空
-  Path24 path;               // 画法的段 (segs 一次定, 每帧只画): 彩 ⇄ 灰 (split24)
+  Path24 path;               // 画法的段 (建线时一次定, 每帧只画): 彩 ⇄ 灰 (split24)
 };
 // 一条叠加线的公共输入: 口径 / 只一条
 struct OverlayCtx {

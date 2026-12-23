@@ -17,7 +17,7 @@
 //     码表同本次 (逐行同码) 即就地续用, 否则按本次品种表重写 (⇄ A 股 live.bin 同布局就地续用)).
 //     盘上目录随对象独占 (base::DirLock: 另一进程正用着即断言).
 //   发布: 有变 (并入 / 暂根 / 昨收 / 换日 / 交接) 即发; 持 mu_ 只拷出变了的级 (KLine 块链: 只拷块指针) 与暂根 / 昨收 / 交接, 合成不持 mu_:
-//     原始根 ForeignView = 各级 K (未变的与上一份共享) + 暂根 + 近日窗的合成分钟 + 末快照的昨收 + 今天之前 / 近日窗之前的值变的次数 (只数真变了的根);
+//     原始根 ForeignView = 各级 K (未变的与上一份共享) + 暂根 + 近日窗的合成分钟 + 末快照的昨收 + 历史 / 近日窗之前的变动次数;
 //     合成分钟各品种只重合受波及的日 (余与上一份共享): 根 / 暂根自 t 起变了 ⇒ 锚点只在 t 前一个日 K 跨度 (粗根取舍的最大跨度) 之内变,
 //     其前末个 1 分钟根 (恒为锚点) 之前的槽两端锚点都没变 ⇒ 自该根所在日起重合 (无此根 = 全窗; 在途的根钉在此刻 ⇒ t 取不晚于此刻); 昨收不进合成.
 //     当日 [品种] = foreign_today: 交接 (PriceLib 每次定下即 bind: ForeignHandoff, ⇄ A 股一路的 BasketHandoff) 的末日之后已开窗的那日合到此刻, 前收 = 交接的末日收;
@@ -93,7 +93,6 @@ private:
   std::array<uint32_t, kForeigns> since_{};                         // [品种] 上次发布后变了的根 / 暂根的最早 t (0 = 没变): 近日窗受波及的日重合
   base::Ymd win_ = 0;                                               // 上次发布的近日窗末日 (换日即待发布)
   uint32_t low_ = UINT32_MAX;                                       // 上次发布后变了的根的最早 t
-  uint64_t past_ = 0, old_ = 0;                                     // ForeignView::past / old
   std::shared_ptr<const ForeignHandoff> hand_;                      // 交接; 空 = 未 bind
   std::array<std::array<std::time_t, kLvls>, kForeigns> fetched_{}; // [品种][级] 末次取到 (请求发出的本机时刻; 0 = 从未 / 盘上无根)
   std::array<std::array<uint32_t, kLvls>, kForeigns> gap_{};        // [品种][级] 断链待补起点 (墙钟绝对分: 细级覆盖止于此; 0 = 无; 只粗分钟级有)

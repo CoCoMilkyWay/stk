@@ -41,7 +41,7 @@ constexpr float kLineW = 1.5f;                        // 叠加图线宽 (悬停
 constexpr size_t kFlowRefDays = 5;
 static_assert(kFlowRefDays <= kTailDays);
 double flow_ref(const Source &src) {
-  const std::span<const Candle> d = src.daily.last(std::min(src.daily.size(), kFlowRefDays));
+  const auto d = src.daily().last(std::min(src.daily().size(), kFlowRefDays));
   double s = 0;
   for (const Candle &c : d)
     s += c.amount;
@@ -89,14 +89,13 @@ int plot_overlay(const std::vector<std::reference_wrapper<const Overlay>> &ls, c
   const size_t nd = std::max<size_t>(1, days.size());
   const double xlo = day_edge(0), xhi = day_edge(nd); // 日轴各日等宽 (24h = 各 24h 天, 见 Clock24 显示轴), 不随此刻滚动
   const Overlay *one = nullptr;                       // 带现价十字的线
-  double lo = 0, hi = 0;
+  double hi = 0;
   for (const Overlay &l : ls) {
     if (l.cross)
       one = &l;
-    for (const double y : l.y)
-      lo = std::min(lo, y), hi = std::max(hi, y);
+    hi = std::max(hi, l.peak);
   }
-  hi = std::max(hi, -lo), lo = -hi;
+  const double lo = -hi;
   const double pad = std::max(hi - lo, 0.2) * 0.04, ylo = lo - pad, yhi = hi + pad;
   const double raw = (yhi - ylo) / std::max(2.0, std::floor(static_cast<double>(size.y / kGridPx))), e = std::floor(std::log10(raw)), m = raw / std::pow(10.0, e);
   const double nice = m <= 1 ? 1 : m <= 2 ? 2
@@ -295,7 +294,7 @@ int plot_overlay(const std::vector<std::reference_wrapper<const Overlay>> &ls, c
 bool basket_ready(const app::MarketHub &mk) {
   if (mk.now().view)
     return true;
-  ImGui::TextWrapped("%s", mk.wait({}).c_str());
+  ImGui::TextWrapped("%s", mk.wait({}, Depth::Tail).c_str());
   return false;
 }
 
@@ -499,9 +498,6 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
     {"intraday", true, pct_line, intra_tools},
     {"flow", false, flow_line, flow_tools},
 };
-// 一条的画法的段 (Overlay::path; 叠加图建线时一次定)
-void segs(Overlay &l) { l.path = split24(l.x, l.y, l.gray); }
-
 } // namespace
 
 // 排序只要末值: 休市持平不改末值, 涨跌幅只读末根, 资金流只累计不建线.
@@ -575,8 +571,6 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
     refs.push_back(p.ref);
   if (net && !one)
     refs.push_back(all_eq);
-  for (const Ref &r : refs)
-    mk.want(r, true);
   if (!basket_ready(mk))
     return -1;
   const Frame &f = mk.now();
@@ -598,7 +592,9 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
       }
       if (p.trades)
         o.dots = trade_dots(*p.trades, ax.days, o.x.size(), [&](size_t j) { return ImPlotPoint(o.x[j], o.y[j]); });
-      segs(o);
+      for (const double v : o.y)
+        o.peak = std::max(o.peak, std::abs(v));
+      o.path = split24(o.x, o.y, o.gray);
     });
     l.pick = i;
     if (!l.x.empty())
@@ -610,7 +606,7 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   }
   char note[256];
   const bool gap = coverage(*f.view, f.stock.get(), note, sizeof(note));
-  const std::string wait = mk.wait(refs);
+  const std::string wait = mk.wait(refs, Depth::Tail);
   ImGui::PushID(def.id);
   overlay_head(mk, [&] {
     ImGui::PushID("##span");

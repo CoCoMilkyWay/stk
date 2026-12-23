@@ -261,7 +261,8 @@ void push_quote(LinesDerived &d, int g, LinesRow r) {
     r.src[kTrade].legs = legs_of(r.val);
   }
   if (d.view)
-    r.src[kIdeal].price = d.view->series(r.ref);
+    if (const auto &h = d.view->at(r.ref); h && h->depth >= quote::Depth::Daily)
+      r.src[kIdeal].price = h.get();
   if (r.ref.kind >= quote::kMarkets)
     r.src[kTrade] = r.src[kIdeal];
   push(d, g, std::move(r));
@@ -455,7 +456,7 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
   derive_books(its, key.name, d);
   for (size_t k = 0; k < quote::kForeigns; ++k) // 外盘组 = 品种表序
     push_quote(d, kGroupForeign, foreign_row(k));
-  if (d.view && d.view->series({quote::kAccount, 0}))
+  if (d.view && d.view->at({quote::kAccount, 0}))
     push_quote(d, kGroupAccount, account_row());
   build_lines(d, o);
   detail::paint(d, o);
@@ -476,16 +477,16 @@ void make_lines_live(const LinesLiveKey &key, bool full, const quote::Frame &f, 
   assert(!d.live || di < d.dates().size());
   for (size_t i = 0; i < d.rows.size(); ++i) {
     const LinesRow &w = d.rows[i];
-    if (!full && !w.ref.ok())
+    if (!full && (!w.ref.ok() || (w.ref.kind < quote::kMarkets && t.src[i].today == quote::row_at(f.live.days[w.ref.kind], w.ref.key))))
       continue;
     quote::Source s = w.ref.ok() ? f.of(w.ref) : quote::Source{};
     if (!full && s == t.src[i])
       continue;
     t.changed[i] = t.group[w.g] = t.gen;
     t.tail[i] = {};
-    if (d.live && w.src[kIdeal].price && s.joined) {
-      assert(s.se.get() == w.src[kIdeal].price && (!w.ref.a_clock() || s.today->candle.date == d.live));
-      t.tail[i] = detail::tail_of(*w.line[kIdeal], di, *s.today, s.se->minute && w.ref.a_clock());
+    if (d.live && w.src[kIdeal].price && s.joined()) {
+      assert(s.history.get() == w.src[kIdeal].price && (!w.ref.a_clock() || s.today->candle.date == d.live));
+      t.tail[i] = detail::tail_of(*w.line[kIdeal], di, *s.today, s.history->depth == quote::Depth::Minute && w.ref.a_clock());
     }
     t.src[i] = std::move(s);
   }
@@ -530,12 +531,12 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   if (full)
     for (const int i : key.plot) {
       const auto &src = t.src[static_cast<size_t>(i)];
-      if (!src.se || !src.se->minute || !src.ref.a_clock())
+      if (!src.history || src.history->depth != quote::Depth::Minute || !src.ref.a_clock())
         continue;
       auto &pair = v.slice[static_cast<size_t>(i)];
-      detail::intraday(d.dates(), *src.se, pair[kIdeal], nullptr);
+      detail::intraday(d.dates(), *src.history, pair[kIdeal], nullptr);
       if (!vals)
-        detail::intraday(d.dates(), *src.se, pair[kTrade], &pair[kIdeal]);
+        detail::intraday(d.dates(), *src.history, pair[kTrade], &pair[kIdeal]);
     }
 
   // ---- 账户线的读数 (与账户理想线切片逐点对仗, 从此刻净资产往前推; 起点 = 首日前收, 前收即该点) ----

@@ -133,8 +133,7 @@ Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const li
 } // namespace
 
 Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<base::Ymd> &dates, const Minutes &minutes) {
-  auto tape = std::make_shared<Tape>();
-  tape->list.resize(1);
+  auto tape = std::make_shared<Tape>(1);
   Derived<AccountIn, Equity> o{in, tape, nullptr};
   const live::ledger::Cache cache = live::ledger::load();
   const live::Ledger &l = cache.ledger;
@@ -144,12 +143,12 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     return o;
   // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)
   const data::fund::AssetAxis &ax = data::fund::asset_axis();
-  std::unordered_map<std::string, Series> held;
+  std::unordered_map<std::string, std::shared_ptr<const Series>> held;
   live::nav::Closes price;
   for (const std::string &s : live::nav::securities(l.flows))
     if (const size_t id = ax.find(code_ex(s, rule::exch_of(s))); id < ax.size())
-      if (Series se; minutes(static_cast<uint32_t>(id), i0, se)) {
-        for (const Candle &c : se.daily)
+      if (auto se = minutes(static_cast<uint32_t>(id), i0)) {
+        for (const Candle &c : se->daily)
           price[s][c.date] = c.close;
         held.emplace(s, std::move(se));
       }
@@ -164,8 +163,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     }
   auto block = std::make_shared<std::vector<Packed>>(ds.size());
   auto se = std::make_shared<Series>();
-  se->minute = true;
-  se->daily.reserve(ds.size()), se->adj.reserve(ds.size()), se->mins.reserve(ds.size());
+  se->daily.reserve(ds.size()), se->mins.reserve(ds.size());
   std::array<double, kSlots> flat; // 首日: 平于首日指数
   flat.fill(ds.front().index);
   for (size_t k = 0; k < ds.size(); ++k) {
@@ -174,7 +172,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
       const auto it = held.find(code);
       if (it == held.end())
         return {};
-      const Series &h = it->second;
+      const Series &h = *it->second;
       const size_t j = h.find(d.date);
       return j < h.daily.size() ? LegPrice{h.minutes(j), h.daily[j].ref} : LegPrice{};
     };
@@ -182,8 +180,8 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     const std::span<const live::nav::Trade> ts = t != trades.end() ? std::span<const live::nav::Trade>(t->second) : std::span<const live::nav::Trade>{};
     const Day y = k > 0 ? day_of(d, ds[k - 1].nav, ds[k - 1].index, ts, static_cast<size_t>(kSlots), of) : path_day(d.date, 1.f, flat);
     Packed &m = (*block)[k];
-    se->daily.push_back(y.candle), se->adj.push_back(1.0);
-    se->mins.push_back(y.bars.has.any() ? Series::Mins{m.s, pack(y.bars, y.bars.net, false, m), 1.0} : Series::Mins{});
+    se->daily.push_back(y.candle);
+    se->mins.push_back(y.bars.has.any() ? Mins{m.s, pack(y.bars, y.bars.net, false, m)} : Mins{});
   }
   se->hold = {block};
   auto eq = std::make_shared<Equity>();
@@ -200,7 +198,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     eq->hold.push_back(holding(h));
   eq->trades = rebin(marks, 1);
   se->through = dates.back();
-  tape->list[0] = std::move(se);
+  (*tape)[0] = std::move(se);
   o.extra = std::move(eq);
   return o;
 }
@@ -228,7 +226,7 @@ void account_today(AccountLive &out, const Equity &e, float idx0, const live::Fi
   };
   Day day = day_of(d, e.nav, idx0, trades, n, of);
   day.prev = y.prev;
-  const std::shared_ptr<const Day> &was = day_at(out.days, 0);
+  const std::shared_ptr<const Day> &was = row_at(out.days, 0);
   if (std::shared_ptr<const Day> k = keep_day(was, day); k != was)
     out.days = std::make_shared<const Days>(Days{std::move(k)});
 }

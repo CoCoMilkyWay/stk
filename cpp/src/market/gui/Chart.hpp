@@ -1,6 +1,6 @@
 // 行情图 (个股图 + 叠加图; 两者同一套根 / 日内日轴 / 来源注 / 新浪补分钟条), 数据 = 全史 Series + 当日 Day (见 Quote.hpp);
 //   一个标的的源 Source 只经本帧 Frame::of 取 (app::MarketHub::now; 叠加图 / Lines 右表 / ASSET 表同一查法); 状态行 = app::MarketHub::wait
-//   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (Want), 日内 (右挂盘口: 当日最新快照五档, 其下余高 = 公告小栏 market/gui/Notice.hpp) + K 线;
+//   个股 = ASSET 右栏 (Live 持仓页右栏同一面板): 选中标的 (want), 日内 (右挂盘口: 当日最新快照五档, 其下余高 = 公告小栏 market/gui/Notice.hpp) + K 线;
 //   叠加图 (OverlayState; 两种 OverlayKind 同一入口 render_overlay, 同一份选中 / 首行工具): 条 = 篮子线 / 个股 (右表点中的成分股: 个股历史 + 新浪当日);
 //     y 以 0 轴居中 (上下对称); 刻度区全空: 横网格 (含 0 轴) y 值小字内标在右壁, 线名小字贴线尾; 不画量, 读数看十字光标;
 //     涨跌幅 (NAV 日内栏) = 对首日前收的涨跌幅; 恒画收盘线, 单条另带现价十字 (虚线, 标涨跌幅 / 时刻);
@@ -165,7 +165,7 @@ struct LineCol : base::Stage<OverlayAxis, std::optional<Clock24>> {
 // kind 叠加图的口径 (st 的档位; 日轴取 mk 本帧的行情日 / 此刻)
 OverlayAxis overlay_axis_of(OverlayKind kind, const app::MarketHub &mk, const OverlayState &st);
 // picks 各条的 kind 叠加图, 占满当前区域 (口径 = overlay_axis_of, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴按钮 + 时段下拉 + 状态行, 小一号字单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
-//   各条 (与 0 轴净流入柱的标的) 登记连分钟全史, 到了才有历史日.
+//   各条与 0 轴净流入柱只用常驻的末段分钟.
 // hot = 原宽白线画在最上的条 (picks 下标, −1 = 无; lib/kit/chart/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
 // 日内栏的时段横条 = 选中各条所属的时段 ∪ 另开的; 竖条底色 = 其中勾了底色的

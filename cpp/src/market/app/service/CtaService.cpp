@@ -30,7 +30,7 @@ void push(cta::Series &se, size_t t, const quote::Cell &b, double f) {
 
 bool CtaService::run(CtaRequest &req) {
   const cta::Spec &sp = req.spec;
-  assert(req.ref.ok() && req.dates && req.series && req.series->minute && "CTA 请求须有标的与其连分钟的全史");
+  assert(req.ref.ok() && req.dates && req.series && req.series->depth == quote::Depth::Minute && "CTA 请求须有标的与其连分钟的全史");
   const std::vector<base::Ymd> &spine = *req.dates;
   if (!(stamp_ == req.stamp))
     kept_.clear(), stamp_ = req.stamp;
@@ -46,7 +46,7 @@ bool CtaService::run(CtaRequest &req) {
             assert(b.slots() == quote::kSlots);
             for (size_t k = 0; k < static_cast<size_t>(quote::kSlots); ++k)
               if (b.has(k))
-                push(*s, i * quote::kSlots + k, b.cell(k), m.adj[j]);
+                push(*s, i * quote::kSlots + k, b.cell(k), m.factor(j));
           }
         }
         return s;

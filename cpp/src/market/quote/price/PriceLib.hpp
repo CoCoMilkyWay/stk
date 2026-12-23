@@ -39,12 +39,12 @@
 //   否则清目录从头. 篮子段不齐 → 只清篮子类. 段齐 = 头所述的段都在且完整 (头 + 长度对得上; 掉电截断的当作缺). 每批落一次头 (取消不丢已合成的)
 //   篮子表换了 → 篮子类截到库段之内, 逐段按新表重排 (refold): 身份对得上的篮子搬旧行 (根与链照旧), 其余各日合成 (只收这些篮子的成员);
 //     逐段换上, 末了落头. 段头指纹 = 新表的段已换过 (中断后接着换: 链照它重放); 混进第三张表的 (换到一半表又变) → 只清篮子类
-// 读: series = 一行全史 (日根 + 复权倍数; minute = 分钟紧凑根的视图: 指进段的映射, 不解码不拷)
+// 读: series 按深度取日根 + 分钟视图 (指进段的映射, 不解码不拷)
 // 派生两类 (两类同形 Derived: 输入一变整条重算; 账户依日脊, 换戳也重放 ⇄ 外盘不依日脊, 跨戳沿用):
 //   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核; 不落盘) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
 //   不再变的日落盘 ForeignStore (output/run/market/foreign/, 段与个股 / 篮子两类同一套), 重开即读映射, 只合近日; 逐品种同值即沿用上一份) → 外盘交接
-// 服务 (lib/base/thread/Service.hpp, 随对象): 请求 = 要的全史 (标的 × 连不连分钟) + 基本面段末日 + 行情日 + 派生两类的输入 AccountIn ⇄ ForeignIn (MarketHub 每帧并成; 变了即补);
-//   每趟: 补库 (请求只在流程就绪后发, 与写库不同代; 只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 篮子全表 (+ 交接的普查) / 两类日脊末段 (日根 + 分钟根视图)
+// 服务 (lib/base/thread/Service.hpp, 随对象): 请求 = 要分钟全史的标的 + 基本面段末日 + 行情日 + 派生两类的输入 AccountIn ⇄ ForeignIn (MarketHub 每帧并成; 变了即补);
+//   每趟: 补库 (请求只在流程就绪后发, 与写库不同代; 只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 两类常驻历史 / 普查
 //   → 派生两类有要重算的即先发一份 (篮子 / 个股不等它们; 本戳未算的那类 = 空带) → 账户 → 外盘 (+ 外盘交接) → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
 //   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子类重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
 //   此刻在做哪一步 = doing (GUI 状态行)
@@ -82,15 +82,9 @@ struct Picks;
 
 namespace market::quote {
 
-// 要一个标的的全史 (篮子不连分钟的恒在, 不必要)
-struct Want {
-  Ref ref;
-  bool minute = false;
-  bool operator==(const Want &) const = default;
-};
 // 一次请求 (MarketHub 每帧并成)
 struct PriceRequest {
-  std::vector<Want> wants;          // (类, 键) 升序, 一个标的一项 (连分钟的盖过不连的)
+  std::vector<Ref> wants;           // 分钟全史, 升序不重
   base::Ymd mark = 0;               // 基本面段末日 (asset::Info::quote_end)
   base::Ymd live = 0;               // 新浪行情日 (换日 = 可能多一份归档)
   Derives<AccountIn, ForeignIn> in; // 派生两类的输入 (Feed::in)
@@ -115,7 +109,7 @@ public:
   static constexpr const char *kName = "PriceLib";
   static constexpr size_t kKeep = 32; // 留在内存的全史数 (两类同一份; 请求的上限)
   static constexpr size_t kBlock = 64;
-  static constexpr size_t kThreadBytes = size_t{128} << 20; // 每个合成线程的工作区 (分钟读 + 一日的件 (同趟连分钟根的还原) + 篮子合成件)
+  static constexpr size_t kThreadBytes = size_t{128} << 20; // 每个合成线程的工作区 (分钟读 + 一日的件 + 篮子合成件)
   static constexpr double kBase = 1000;
   // 一行的因子链: 末日因子 (0 = 尚无根) / 参考价 (末个收盘, 按前收滚动; 0 = 尚无)
   struct Link {
@@ -196,12 +190,8 @@ private:
   template <Kind S>
   void seal();        // 该类库段满 kBlock 日的单日段并成块
   void cut(size_t D); // 日脊截到 D 日 (删两类其后的单日段)
-  // 一行自第 from 日起的全史 (minute = 连分钟根); 无根 → false
-  bool series(Ref ref, bool minute, Series &s, size_t from = 0) const;
-  // 一类的日脊末段: 自末段往前, 各行取够 kTailDays 个有根日 (日根 + 分钟根视图, 指进段的映射)
-  template <Kind S>
-  std::shared_ptr<const Tails> tails_of() const;
-  void rebuild(); // 库变了: 日脊 / 篮子全表 (+ 普查) / 两类日脊末段
+  std::shared_ptr<const Series> series(Ref r, Depth depth, size_t from = 0) const;
+  void rebuild(); // 库变了: 日脊 / 两类常驻历史 / 普查
 
   const std::shared_ptr<const Calendar> cal_;
   const Binds binds_;
@@ -223,15 +213,14 @@ private:
   std::vector<double> level_; // 篮子交接: [篮子] 末日点位
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   base::exec::ForkJoin pool_{threads()};
-  // worker 私有: 本戳 (built_) 的日脊 / 篮子全表 / 两类日脊末段 / 普查 / 派生两类 + 沿用的读
+  // worker 私有: 本戳的日脊 / 两类常驻历史 / 普查 / 派生两类 + 沿用的读
   PriceStamp built_;
   std::shared_ptr<const std::vector<base::Ymd>> spine_;
-  std::shared_ptr<const Tape> baskets_;
-  PerMarket<std::shared_ptr<const Tails>> tails_;
+  PerMarket<std::shared_ptr<const Tape>> resident_;
   std::shared_ptr<const Census> census_;
   Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClocks>> derived_; // 账本的回放 (tape 空 = 本戳未算) ⇄ 原始根合的本轴的日 (tape 空 = 未算; 跨戳沿用)
   ForeignStore fstore_;                                                            // 外盘不再变的日 (盘上件; 跨戳沿用)
-  base::Lru<Ref, Series> kept_;                                                    // 本戳读出的全史 (两类; 一标的一份, 要连分钟时就地升级; 留 kKeep 个; 换戳即清)
+  base::Lru<Ref, Series> kept_; // 本戳读出的分钟全史, 留 kKeep 个
 };
 
 } // namespace market::quote

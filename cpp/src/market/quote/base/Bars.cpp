@@ -69,23 +69,10 @@ double unpack_net(const Slot &x) {
   return x.n / kNet * amount_of(x.a);
 }
 
-bool unpack(const Slot *m, AxisId ax, Scale k, double a, Bars &b, int lo, int hi) {
-  if (b.axis != ax || b.slots() != axis_def(ax).slots)
-    b.on(ax);
-  if (hi < 0)
-    hi = b.slots();
-  assert(0 <= lo && lo <= hi && hi <= b.slots());
-  b.has.reset(), b.hole.reset(), b.guess.reset();
-  for (size_t s = static_cast<size_t>(lo); s < static_cast<size_t>(hi); ++s)
-    if (const Slot &x = m[s]; x.c != kNoBar)
-      b.cell[s] = unpack(x, k, a), b.net[s] = unpack_net(x), b.has.set(s);
-    else
-      b.net[s] = 0;
-  return b.has.any();
-}
-
 void guess_holes(Bars &b, float open, float ref) {
   b.guess.reset();
+  if (b.hole.none())
+    return;
   float pa = open > 0 ? open : ref; // 段前末收 (点 l = 槽 l − 1 收; 点 0 = 今开)
   const int N = b.slots();
   for (int s = 0; s < N;) {
@@ -112,21 +99,6 @@ void guess_holes(Bars &b, float open, float ref) {
   }
 }
 
-void net_flow(const Bars &b, float base, std::span<double> net) {
-  assert(net.size() == static_cast<size_t>(b.slots()));
-  std::ranges::fill(net, 0.0);
-  if (!(base > 0))
-    return;
-  double price = base;
-  int dir = 0;
-  for (size_t s = 0; s < net.size(); ++s)
-    if (b.has[s]) {
-      const Cell &c = b.cell[s];
-      dir = tick_dir(c.close, price, dir);
-      net[s] = dir * c.amount, price = c.close;
-    }
-}
-
 bool Day::operator==(const Day &b) const {
   const Bars &x = bars, &y = b.bars;
   if (candle != b.candle || prev != b.prev || call != b.call || auction != b.auction || x.axis != y.axis || x.has != y.has || x.hole != y.hole || x.guess != y.guess)
@@ -142,16 +114,40 @@ std::shared_ptr<const Day> keep_day(const std::shared_ptr<const Day> &was, const
   return was && *was == now ? was : std::make_shared<const Day>(now);
 }
 
-DayFlow day_flow(const Bars &b, std::span<const double> net) {
-  assert(net.size() == static_cast<size_t>(b.slots()));
+namespace {
+template <class Net>
+DayFlow summarize(const Bars &b, Net net) {
   double n = 0, a = 0;
-  for (size_t s = 0; s < net.size(); ++s)
+  DayFlow o;
+  for (size_t s = 0; s < b.cell.size(); ++s)
     if (b.has[s])
-      n += net[s], a += b.cell[s].amount;
-  DayFlow o{static_cast<float>(n), static_cast<float>(a), 0, 0};
-  for (const size_t s : {size_t{0}, net.size() - 1})
+      n += net(s), a += b.cell[s].amount;
+  o.net = static_cast<float>(n), o.amount = static_cast<float>(a);
+  for (const size_t s : {size_t{0}, b.cell.size() - 1})
     if (b.has[s])
-      o.edge_net += static_cast<float>(net[s]), o.edge_amount += static_cast<float>(b.cell[s].amount);
+      o.edge_amount += static_cast<float>(b.cell[s].amount);
+  return o;
+}
+} // namespace
+
+DayFlow net_flow(const Bars &b, float base, std::span<double> net) {
+  assert(net.size() == b.cell.size());
+  std::ranges::fill(net, 0.0);
+  double price = base;
+  int dir = 0;
+  DayFlow o = summarize(b, [&](size_t s) {
+    const Cell &c = b.cell[s];
+    if (base > 0)
+      dir = tick_dir(c.close, price, dir), price = c.close;
+    return net[s] = dir * c.amount;
+  });
+  o.edge_net = static_cast<float>(net.front()) + static_cast<float>(net.back());
+  return o;
+}
+
+DayFlow day_flow(const Bars &b) {
+  DayFlow o = summarize(b, [&](size_t s) { return b.net[s]; });
+  o.edge_net = static_cast<float>(b.net.front()) + static_cast<float>(b.net.back());
   return o;
 }
 

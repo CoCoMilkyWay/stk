@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "营收回撤A",
+ "expr": "$1 = TsAdd(TsSub(TsAdd(TsSub(TsAdd(CsRank(bar.1d.pl_rev_q_yoy), CsRank(TsDiv(TsSub(bar.1d.pl_rev_ttm, bar.1d.pl_cogs_ttm), bar.1d.pl_rev_ttm))), TsAdd(CsRank(bar.1d.holder_chg), CsRank(bar.1d.shares_yoy))), TsSub(TsAdd(CsRank(bar.1d.dy_ttm_cs), CsRank(bar.5m.hl_pos_100d)), TsAdd(CsRank(bar.5m.mcap), CsRank(bar.1m.close)))), TsAdd(CsZ(bar.5m.ma_dev_25d), TsRelu(CsZ(bar.1d.amt_20d)))), TsSub(CsRank(TsDiv(bar.1d.pl_rev_ttm, bar.5m.mcap)), CsRank(TsDiv(bar.1d.pl_np_ttm, bar.5m.mcap)))); CsRank(TsSub(TsMul($1, TsAbs($1)), TsAdd(CsRank(bar.1m.ret_lag30), CsRank(bar.1m.rebound_intra))))",
+ "note": "高毛利、营收增长且相对市值销售充足，筹码集中、月内不过热者强：慢分保号平方稳定两端，日内贴低点和半小时回落改善入场，赚质量溢价与短线修复。"
+}

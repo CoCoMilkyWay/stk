@@ -880,9 +880,9 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
   const int pin = x.pin;
   const quote::Ref q = pin >= 0 ? d.row(pin).ref : quote::Ref{};
   const quote::Frame &f = mk.now();
-  const auto se = q.ok() ? x.src[static_cast<size_t>(pin)].se : nullptr;
-  const auto m = se && se->minute ? se : nullptr;
-  const bool off = f.view && q.ok() && !se && f.covers(q, true); // 个股在库轴外 (篮子恒在)
+  const bool ready = q.ok() && f.covers(q, quote::Depth::Minute);
+  const auto m = ready ? x.src[static_cast<size_t>(pin)].history : nullptr;
+  const bool off = f.view && ready && !m;
   if (m)
     gate_of(c, x.pb, f.view->dates, ui.roll.gen);
   if (m && !c.editing)
@@ -906,7 +906,7 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
   else if (show) {
     plots(c, *show, d.row(pin).cn.c_str(), x.pb, ui.band_years, ImGui::GetContentRegionAvail());
   } else if (!m && !off)
-    ImGui::TextDisabled("%s", mk.wait({&q, 1}).c_str());
+    ImGui::TextDisabled("%s", mk.wait({&q, 1}, quote::Depth::Minute).c_str());
   else if (m && (!mine || r->req.gen != c.sent.req.gen))
     ImGui::TextDisabled("计算中…");
   ImGui::EndChild();

@@ -21,45 +21,34 @@ base::Ymd Calendar::prev(base::Ymd d) const {
 size_t Series::find(base::Ymd d) const { return find_key(daily, d, &Candle::date); }
 
 size_t Source::find(base::Ymd d) const {
-  if (joined && today->candle.date == d)
-    return daily.size();
-  const size_t i = find_key(daily, d, &Candle::date);
-  return i < daily.size() ? i : size();
+  if (joined() && today->candle.date == d)
+    return daily().size();
+  const size_t i = find_key(daily(), d, &Candle::date);
+  return i < daily().size() ? i : size();
 }
 
 MinuteView Source::minutes(size_t i) const {
-  if (i >= size())
+  if (i < daily().size())
+    return history->minutes(i);
+  if (i != daily().size() || !joined())
     return {};
-  if (i == daily.size()) {
-    const Bars &b = today->bars;
-    return b.has.any() || b.guess.any() ? MinuteView{.live = &b} : MinuteView{};
-  }
-  if (se && se->minute)
-    return se->minutes(i);
-  const size_t first = daily.size() - tail.size();
-  return i >= first ? MinuteView{&tail[i - first]} : MinuteView{};
+  const Bars &b = today->bars;
+  return b.has.any() || b.guess.any() ? MinuteView{.live = &b} : MinuteView{};
 }
 
 double Source::adj(size_t i) const {
   assert(i < size());
-  if (se && i < daily.size())
-    return se->adj[i];
-  size_t k = se ? daily.size() - 1 : 0;
-  double f = se ? se->adj[k] : 1.0;
-  for (; k < i; ++k)
-    if (const Candle &c = candle(k + 1); c.ref > 0)
-      f *= candle(k).close / c.ref;
-  return f;
+  if (!history)
+    return 1.0;
+  if (i < daily().size())
+    return history->factor(i);
+  const float ref = today->candle.ref;
+  return history->factor(i - 1) * (ref > 0 ? daily().back().close / ref : 1.f);
 }
 
 Flow Source::flow_of(base::Ymd d, bool ends) const {
   const size_t i = find(d);
   return i < size() ? candle(i).flow.of(ends) : Flow{};
-}
-
-const Series *PriceView::series(Ref r) const {
-  assert(r.ok() && lack.empty());
-  return tape[r.kind]->line(r.key);
 }
 
 const data::api::sina::Quote *StockLive::quote(uint32_t id) const { return id < quotes.size() ? quotes[id].get() : nullptr; }
@@ -84,36 +73,22 @@ RouteCell RouteStatus::sum() const {
 
 bool RouteStatus::stalled() const { return std::chrono::steady_clock::now() - oldest > std::chrono::seconds(stall); }
 
-bool Frame::covers(Ref r, bool minute) const {
+bool Frame::covers(Ref r, Depth depth) const {
   assert(r.ok());
   if (!view)
     return !lack.empty();
-  const auto *s = view->tape[r.kind]->find(r.key);
-  return s && (!*s || !minute || (*s)->minute);
+  const auto &s = view->at(r);
+  return view->tape[r.kind] && (!s || s->depth >= depth);
 }
 
 Source Frame::of(Ref r) const {
   assert(r.ok());
-  Source o{.ref = r};
-  base::Ymd through = 0; // 日线所覆盖的末日
-  if (view) {
-    if (const auto *s = view->tape[r.kind]->find(r.key); s && *s)
-      o.se = *s, o.daily = o.se->daily, through = o.se->through;
-    if (r.kind < kMarkets && !(o.se && o.se->minute)) {
-      const Tails &t = *view->tails[r.kind];
-      if (r.key < t.daily.size() && !t.daily[r.key].empty()) {
-        o.tails = view->tails[r.kind];
-        if (!o.se)
-          o.daily = t.daily[r.key], through = t.through;
-        o.tail = std::span(t.mins).subspan(t.daily.off[r.key], t.daily[r.key].size());
-        assert(o.tail.size() <= o.daily.size() && o.daily.back().date == t.daily[r.key].back().date && "日脊末段须与全史同尾");
-      }
-    }
-  }
-  o.today = day_at(live.days[r.kind], r.key);
+  Source o{.ref = r, .history = view ? view->at(r) : nullptr, .today = row_at(live.days[r.kind], r.key)};
   if (r.is(kAccount)) {
     assert(r.key == 0);
     o.past.account = view ? view->extra.account : nullptr, o.now.account = live.account;
+    if (o.past.account)
+      o.equity = o.joined() ? live.net : o.past.account->nav;
   } else if (r.is(kForeign)) {
     assert(r.key < kForeigns);
     if (view && view->extra.foreign)
@@ -121,9 +96,6 @@ Source Frame::of(Ref r) const {
     if (live.raw)
       o.now.foreign = live.raw->now(r.key);
   }
-  o.joined = o.today && (o.daily.empty() || o.today->prev == through);
-  if (o.past.account)
-    o.equity = o.joined ? live.net : o.past.account->nav;
   return o;
 }
 

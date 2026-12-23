@@ -353,12 +353,14 @@ long wall_minutes(Wall a, Wall b); // b − a [分]
 
 struct RawBar {
   float open = 0, high = 0, low = 0, close = 0;
+  bool operator==(const RawBar &) const = default;
 };
 // 一品种一自然日 date 的合成分钟 (稠密)
 struct Strip {
   base::Ymd date = 0;
   std::bitset<kMinutes> has, exact, idle; // 有值 (原根或插值) / 原根 / 插值处休市 (不在时段表的开市段, 或两锚点隔得超过 kIdleGap: 此时不交易, 灰画)
   std::array<RawBar, kMinutes> bar;
+  bool operator==(const Strip &) const = default;
 };
 // 一自然日 [品种] (不可变; 未变的品种与前后几份共享); nullptr = 该日该品种无值
 struct RawDay {
@@ -411,7 +413,7 @@ struct KLine {
 // 品种 k 的原值 → 显示口径 (ForeignDef::conv; 原值须 > 0, 收益率 > −100): 一个值 / 一根 (减函数的换算交换高低)
 double foreign_conv(size_t k, double v);
 LevelBar foreign_conv(size_t k, const LevelBar &b);
-// got (t 升序; 同 t 后者盖前者) 并入 (同 t 新的盖旧的; 碰到的块换成新块, 超 kBlock 的切开); 返回变了的根 (got 序; 空 = 没变)
+// got (t 升序; 同 t 取末根) 并入, 只换有变的块; 返回值有变的根 (t 升序不重)
 std::vector<LevelBar> kline_merge(KLine &into, std::span<const LevelBar> got);
 
 // 外盘的原始根 (ForeignLive::raw): 各级 K / 各日各品种的合成分钟未变的与上一份共享
@@ -420,7 +422,7 @@ struct ForeignView {
   std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
   std::array<LevelBar, kForeigns> tick{};                                   // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
   std::vector<RawDay> days;                                                 // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
-  uint64_t past = 0;                                                        // 今天之前的值变的次数 (价格库的全史随它)
+  uint64_t past = 0;                                                        // 往日或已收盘时段变动的次数 (价格库的全史随它)
   uint64_t old = 0;                                                         // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
   std::array<float, kForeigns> ref{};                                       // [品种] 末快照的昨收 (0 = 未到): 当日的前收无值时的退路
   const RawDay *day(base::Ymd d) const;                                     // 不在窗内 → nullptr
@@ -431,8 +433,8 @@ struct ForeignView {
 std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, base::Ymd d);
 
 // ---- 输入 (价格库请求的外盘类; ⇄ AccountIn) ----
-// 原始根 = 外盘一路的末份 (恒非空) + 各品种窗已过完的末个交易日 done; 价格库只认今天之前的根 (今天的随当日) ⇒
-//   往日根变的次数 past / 今天 / done 都相同即同一输入 (done 一日各轴换一次: 那时全史收进刚过完的日; 换日: 24h 收盘序列收进昨天)
+// 原始根 = 外盘一路的末份 (恒非空) + 各品种窗已过完的末个交易日 done; 价格库收已过完的交易日与今天之前的 24h 线 ⇒
+//   历史变动次数 past / 今天 / done 都相同即同一输入 (done 变: 全史收进刚过完的日; 换日: 24h 收盘序列收进昨天)
 struct ForeignIn {
   std::shared_ptr<const ForeignView> raw;
   std::array<base::Ymd, kForeigns> done{};
@@ -468,6 +470,7 @@ struct ForeignClock {
 // 各品种的 24h 收盘序列 (不可变; 同值的品种与上一份共享)
 struct ForeignClocks {
   std::array<std::shared_ptr<const ForeignClock>, kForeigns> s; // [品种] (nullptr = 无)
+  bool operator==(const ForeignClocks &) const = default;
 };
 // A 股钟 x (日轴第 k 日 · kSlots + 槽) ⇄ 墙钟绝对分 (分段线性, 两向严格升序): 日 k 占 x ∈ [k · kSlots − 0.5, (k + 1) · kSlots − 0.5):
 //   [−0.5, 0] = 前一交易日 15:00 (+ 半分) → 本日 09:31 (隔夜 / 周末 / 长假), 槽 s = 其标号时刻 (午休 11:30 → 13:01 线性);

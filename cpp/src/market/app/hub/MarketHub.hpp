@@ -7,7 +7,7 @@
 //   当日三处各自发布: A 股 StockRoute ⇄ 外盘 ForeignRoute (本对象持有, 同起同拆) / 账户 AccountFeed (外面给); 进帧摊成 [类][键] 的当日表 Frame::live (A 股一路另整份进 Frame::stock).
 //     派生两类的输入 (账户 = AccountFeed::in ⇄ 外盘 = 原始根 + 各轴末日) 进价格库请求 PriceRequest::in.
 //   每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want, 当场答本帧是否已有结论), 下帧首并成一个价格库请求
-//     (连同基本面段末日 / 行情日 / 两类输入), 变了才发; 一帧无页登记 = 照旧要;
+//     (连同基本面段末日 / 行情日 / 两类输入), 变了才发; 无页登记时只维护常驻历史和派生两类;
 //     价格库发布的是它留着的全部 (不只本帧要的), 切页不闪
 //   交易日历一份 (asset::Info 的交易日), 新浪与价格库共用
 #pragma once
@@ -37,11 +37,11 @@ struct MarketHub {
   //   上帧登记的要求 + 基本面段末日 + 行情日 + 两类输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
   void frame(const state::SharedData &data, int frame_no);
   const quote::Frame &now() const { return now_; } // 本帧 (GUI 线程)
-  // 本帧要 r 的全史 (minute = 连分钟; 账户 / 外盘 / 篮子日根恒随发布, 不进请求); 返回本帧已有其结论 (Frame::covers)
-  bool want(quote::Ref r, bool minute);
+  // 登记分钟全史; 返回本帧已有其结论 (Frame::covers)
+  bool want(quote::Ref r);
   // 状态行 (各图同一写法): refs 各条的行情未就绪 → 一行 (价格库未发布 + 在做 / 用不了 / 新浪首轮快照未到 / 分钟全史未到 n 条 + 在做),
   //   就绪 → 空 (就绪之前各图恒显它, 不留空白); 在做 = 续算 n / N 天 / 核对 / 等 all.bar 落新日 / 重建 / 回放账户 / 合外盘 / 读全史 n / N / 空闲
-  std::string wait(std::span<const quote::Ref> refs) const;
+  std::string wait(std::span<const quote::Ref> refs, quote::Depth depth) const;
 
   // 服务 (任意时刻; 以下除 started 须已起)
   bool started() const { return stock_ != nullptr; }

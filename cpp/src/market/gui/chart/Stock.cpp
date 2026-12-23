@@ -569,8 +569,8 @@ void k_bars(const Source &src, double lo, double hi, float px, PlotBars &s) {
     k0 -= k0 % (g / kSlots);
   if (const Candle *last = src.last())
     s.ref = last->ref;
-  if (g <= kSlots && src.joined && src.today->call)
-    s.call = static_cast<int>(src.daily.size());
+  if (g <= kSlots && src.joined() && src.today->call)
+    s.call = static_cast<int>(src.daily().size());
   for (long k = k0; k < k1; ++k) {
     const size_t kk = static_cast<size_t>(k);
     const Candle &d = src.candle(kk);
@@ -877,8 +877,7 @@ void detail::status_line(app::MarketHub &mk, bool after) {
 // 两张图的根各按键: 日内 = 源 + 日轴 + 并根 ⇄ K 线 = 日序列 (横轴各日: 只随全史 / 日脊末段 / 日数变) + 视野含当日时的当日 + 视野 + 图宽
 struct SeqKey {
   Ref ref;
-  std::shared_ptr<const Series> se;
-  std::shared_ptr<const Tails> tails;
+  std::shared_ptr<const Series> history;
   size_t n = 0;       // 日序列长 (日线 + 接上的当日)
   base::Ymd last = 0; // 末项的日
   bool operator==(const SeqKey &) const = default;
@@ -906,7 +905,7 @@ struct StockSeries {
   void set(Source s, std::vector<base::Ymd> axis) {
     src = std::move(s), days = std::move(axis);
     const Candle *last = src.last();
-    seq.update({src.ref, src.se, src.tails, src.size(), last ? last->date : 0}, [&](std::vector<base::Ymd> &d) {
+    seq.update({src.ref, src.history, src.size(), last ? last->date : 0}, [&](std::vector<base::Ymd> &d) {
       d.resize(src.size());
       for (size_t i = 0; i < d.size(); ++i)
         d[i] = src.candle(i).date;
@@ -949,7 +948,7 @@ void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   st.kv.x.reset({id, st.kline, nd}, lo, hi);
   const kit::DayAxis ax{dates, static_cast<double>(kSlots), kEdge};
   st.kv.x.settle({lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan, 0, 0, &ax});
-  const bool today = c.src.joined && st.kv.x.hi >= day_edge(c.src.daily.size()); // 视野含当日
+  const bool today = c.src.joined() && st.kv.x.hi >= day_edge(c.src.daily().size()); // 视野含当日
   c.k.update({c.seq.key, today ? c.src.today : nullptr, st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) {
     k_bars(c.src, st.kv.x.lo, st.kv.x.hi, size.x, b);
     b.days = dates;
@@ -1004,7 +1003,7 @@ void want(app::MarketHub &mk, StockState &st, uint32_t id) {
   }
   if (id == Ref::kNone)
     st.shown = Ref::kNone;
-  else if (mk.want({kStock, id}, true))
+  else if (mk.want({kStock, id}))
     st.shown = id;
 }
 
@@ -1016,7 +1015,7 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     if (st.want == Ref::kNone)
       ImGui::TextWrapped("点表格中的一行查看行情.");
     else
-      ImGui::TextWrapped("读取历史… %s", mk.wait({&r, 1}).c_str());
+      ImGui::TextWrapped("读取历史… %s", mk.wait({&r, 1}, Depth::Minute).c_str());
     return;
   }
   const uint32_t id = st.shown;
@@ -1032,7 +1031,7 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     std::snprintf(note, sizeof(note), "只画当日 · %s", f.lack.c_str());
   else {
     coverage(*f.view, f.stock.get(), note, sizeof(note));
-    if (!src.se)
+    if (!src.history)
       std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 本只无历史, 只画当日");
   }
   if (!mk.listed(id))
