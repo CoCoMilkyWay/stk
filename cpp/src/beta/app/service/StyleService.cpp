@@ -85,30 +85,30 @@ void StyleService::rank_pct(std::vector<StyleLine> &lines, size_t d0, size_t d1)
   }
 }
 
-std::shared_ptr<const features::pool::Orders> StyleService::ranks(const features::store::Lib &lib, features::pool::Style st) {
-  const auto *hit = ranks_.find(st);
+std::shared_ptr<const features::pool::Orders> StyleService::ranks(const features::store::Lib &lib, features::pool::Style style) {
+  const auto *hit = ranks_.find(style);
   if (hit && (*hit)->rows() == strip_->days())
     return *hit;
-  auto rk = hit ? std::make_shared<features::pool::Orders>(**hit) : std::make_shared<features::pool::Orders>();
-  if (!features::pool::rank(lib, *strip_, st, pool_, cancel_, board(), *rk))
+  auto orders = hit ? std::make_shared<features::pool::Orders>(**hit) : std::make_shared<features::pool::Orders>();
+  if (!features::pool::rank(lib, *strip_, style, pool_, cancel_, board(), *orders))
     return nullptr;
-  ranks_.put(st, rk);
+  ranks_.put(style, orders);
   ranks_.trim([](double c) { return c > static_cast<double>(kKeepRanks); });
-  return rk;
+  return orders;
 }
 
 bool StyleService::run(StyleRequest &req) {
-  const features::pool::AllBar ab = features::pool::all_bar("风格篮子由 all.bar 特征库选出");
-  if (!ab.lack.empty())
-    return base::reply(*this, req, ab.lack);
-  const std::shared_ptr<const features::pool::Strip> t = features::pool::strip(ab.lib, cancel_, board());
-  if (!t)
+  const features::pool::AllBar bar = features::pool::all_bar("风格篮子由 all.bar 特征库选出");
+  if (!bar.lack.empty())
+    return base::reply(*this, req, bar.lack);
+  const std::shared_ptr<const features::pool::Strip> strip = features::pool::strip(bar.lib, cancel_, board());
+  if (!strip)
     return false;
-  if (t != strip_) {
-    if (!(strip_ && strip_->line == t->line))
+  if (strip != strip_) {
+    if (!(strip_ && strip_->line == strip->line))
       ranks_.clear();
     perfs_.clear(), bench_ = nullptr;
-    strip_ = t;
+    strip_ = strip;
   }
   const features::pool::Style style = req.grid.style();
 
@@ -131,8 +131,8 @@ bool StyleService::run(StyleRequest &req) {
       perfs[i] = *p;
     else
       todo.push_back(i);
-  std::shared_ptr<const features::pool::Orders> rk;
-  if (!todo.empty() && !(rk = ranks(ab.lib, style)))
+  std::shared_ptr<const features::pool::Orders> orders;
+  if (!todo.empty() && !(orders = ranks(bar.lib, style)))
     return false;
   const bool bench = !bench_;
   begin(base::Phase::Running, todo.size() + bench);
@@ -146,7 +146,7 @@ bool StyleService::run(StyleRequest &req) {
     } else {
       const size_t i = todo[static_cast<size_t>(k)];
       const features::pool::Selector sel(sets[i]);
-      features::pool::perf(*strip_, sets[i].rebal(), [&](size_t r, std::vector<features::pool::Aid> &out) { sel.at(rk->row(*strip_, r), out); }, *b);
+      features::pool::perf(*strip_, sets[i].rebal(), [&](size_t r, std::vector<features::pool::Aid> &out) { sel.at(orders->row(*strip_, r), out); }, *b);
       perfs[i] = std::move(b);
     }
     publish(1);

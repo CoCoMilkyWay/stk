@@ -8,17 +8,17 @@
 namespace alpha::app {
 
 CostService::CostService() {
-  if (std::optional<cost::Model> m = cost::load())
-    post(std::make_shared<const cost::Model>(std::move(*m)));
+  if (std::optional<cost::Model> model = cost::load())
+    post(std::make_shared<const cost::Model>(std::move(*model)));
   start();
 }
 
 bool CostService::run(CostRequest &) {
-  std::optional<cost::Model> m = cost::train(*this, cancel_);
-  if (!m)
+  std::optional<cost::Model> model = cost::train(*this, cancel_);
+  if (!model)
     return false;
-  cost::save(*m);
-  post(std::make_shared<const cost::Model>(std::move(*m)));
+  cost::save(*model);
+  post(std::make_shared<const cost::Model>(std::move(*model)));
   return true;
 }
 

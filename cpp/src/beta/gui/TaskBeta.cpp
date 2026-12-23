@@ -43,10 +43,7 @@ kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> com
   state->compute = std::move(compute);
   state->risk = std::move(risk);
 
-  kit::TaskHandle handle;
-  handle.name = "Beta";
-  handle.storage = state;
-  handle.tabs = {"Compute", "Style", "Risk"};
+  kit::TaskHandle handle{.name = "Beta", .tabs = {"Compute", "Style", "Risk"}};
 
   // 每帧: 推进 RiskHub (三任务共用; 日结 / 在挂)
   handle.update = [state](state::SharedData &data) {

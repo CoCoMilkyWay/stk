@@ -14,7 +14,7 @@ struct TabSystemState {
 };
 
 // 页切进: 清空曲线 (关着的这段没有采样, 留着旧数据会被误读成"刚刚发生的") 并开始采样
-void enter_tab_system(TabSystemState &s);
-void render_tab_system(TabSystemState &s);
+void enter_tab_system(TabSystemState &ui);
+void render_tab_system(TabSystemState &ui);
 
 } // namespace tools::gui

@@ -1,12 +1,11 @@
 #include "beta/risk/Model.hpp"
 
 #include "lib/disk/Json.hpp"
+#include "lib/disk/Mirror.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <filesystem>
-#include <mutex>
 #include <utility>
 
 namespace beta::risk {
@@ -23,29 +22,6 @@ std::vector<std::string> cond_names() {
   for (const CondDef &d : kConds)
     o.emplace_back(d.name);
   return o;
-}
-
-// 盘上件的进程内镜像: 件的有无 / 写时刻变了才重读 (读不成 = 空, 同一份件不反复解析), 每变一次代号 +1
-struct Disk {
-  std::mutex mu;
-  bool present = false;
-  std::filesystem::file_time_type at{};
-  std::shared_ptr<const Model> cur;
-  uint64_t gen = 0;
-};
-Disk &disk_state() {
-  static Disk d;
-  return d;
-}
-// 持 mu 调
-void refresh(Disk &d) {
-  const bool present = disk::exists(disk::RiskModel);
-  const std::filesystem::file_time_type t = present ? std::filesystem::last_write_time(disk::path(disk::RiskModel)) : std::filesystem::file_time_type{};
-  if (d.gen > 0 && present == d.present && t == d.at)
-    return;
-  std::optional<Model> m = present ? load() : std::nullopt;
-  d.cur = m ? std::make_shared<const Model>(std::move(*m)) : nullptr;
-  d.present = present && disk::exists(disk::RiskModel), d.at = d.present ? t : std::filesystem::file_time_type{}, ++d.gen; // 读不回已删 = 无件
 }
 
 } // namespace
@@ -77,18 +53,14 @@ std::optional<Model> load() {
   return ok ? std::optional<Model>(std::move(m)) : std::nullopt;
 }
 
-std::shared_ptr<const Model> cur() {
-  Disk &d = disk_state();
-  std::lock_guard<std::mutex> lock(d.mu);
-  refresh(d);
-  return d.cur;
+namespace {
+disk::Mirror<Model> &mirror() {
+  static disk::Mirror<Model> cache(disk::RiskModel, load);
+  return cache;
 }
+} // namespace
 
-uint64_t cur_gen() {
-  Disk &d = disk_state();
-  std::lock_guard<std::mutex> lock(d.mu);
-  refresh(d);
-  return d.gen;
-}
+std::shared_ptr<const Model> cur() { return mirror().get(); }
+uint64_t cur_gen() { return mirror().generation(); }
 
 } // namespace beta::risk

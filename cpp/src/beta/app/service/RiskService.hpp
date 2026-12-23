@@ -53,7 +53,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;
-  Progress &board() { return *this; }
   bool run(RiskRequest &req);
 
   std::shared_ptr<const risk::Tape> tape_;          // 收盘带 (原料带换了重读)

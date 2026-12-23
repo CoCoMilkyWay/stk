@@ -481,9 +481,9 @@ void draw_tree_node(const MirrorFrame &fr, const TreeView &tv, size_t idx, TabCl
 
 } // namespace
 
-void render_tab_client(app::LiveHub &hub, TabClientState &st) {
+void render_tab_client(app::LiveHub &hub, TabClientState &ui) {
   assert(hub.connected());
-  TabClientState::Impl &im = *st.impl;
+  TabClientState::Impl &im = *ui.impl;
   if (!im.mirror) {
     std::unique_ptr<Mirror> m = hub.mirror();
     if (!m) {
@@ -501,8 +501,8 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
     std::lock_guard lk(im.mu);
     im.touched = Clock::now();
     im.hold = hold;
-    im.live = st.live;
-    im.want_detail = st.show_detail;
+    im.live = ui.live;
+    im.want_detail = ui.show_detail;
     fr = im.frame;
     err = im.err;
   }
@@ -516,28 +516,28 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
     im.cv.notify_all();
   }
   ImGui::SameLine();
-  ImGui::Checkbox("实时", &st.live);
+  ImGui::Checkbox("实时", &ui.live);
   if (ImGui::IsItemHovered())
     kit::tip("走 gdiwatch 增量推流 + 窗口树代数变化自动更新");
   ImGui::SameLine();
-  const bool hot = st.interact; // 勾选本帧即改了 st.interact: Push / Pop 须按同一个值配对
+  const bool hot = ui.interact; // 勾选本帧即改了 ui.interact: Push / Pop 须按同一个值配对
   if (hot)
     ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(1.0f, 0.35f, 0.35f, 1.0f));
-  ImGui::Checkbox("交互透传", &st.interact);
+  ImGui::Checkbox("交互透传", &ui.interact);
   if (hot)
     ImGui::PopStyleColor();
   if (ImGui::IsItemHovered())
     kit::tip("勾选后, 画布上的鼠标点击/滚轮与键盘输入直接投递给客户端 (不动真实光标)");
   ImGui::SameLine();
-  ImGui::Checkbox("GDI层", &st.show_gdi);
+  ImGui::Checkbox("GDI层", &ui.show_gdi);
   ImGui::SameLine();
-  ImGui::Checkbox("控件项", &st.show_detail);
+  ImGui::Checkbox("控件项", &ui.show_detail);
   ImGui::SameLine();
-  ImGui::Checkbox("边框", &st.show_box);
+  ImGui::Checkbox("边框", &ui.show_box);
   ImGui::SameLine();
-  ImGui::Checkbox("自适应", &st.fit);
+  ImGui::Checkbox("自适应", &ui.fit);
   ImGui::SameLine();
-  ImGui::Checkbox("检查器", &st.inspector);
+  ImGui::Checkbox("检查器", &ui.inspector);
   if (hold) {
     ImGui::SameLine();
     ImGui::TextColored(kit::theme::kWarn, "· 有事务在跑: 画面暂停、透传关闭 (不与下单抢客户端)");
@@ -548,19 +548,19 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
     std::string cur_top = "全部可见顶层";
-    if (!st.top_hwnd.empty()) {
+    if (!ui.top_hwnd.empty()) {
       for (const WinNode &n : fr->nodes)
-        if (n.hwnd == st.top_hwnd)
+        if (n.hwnd == ui.top_hwnd)
           cur_top = n.title.empty() ? n.cls : n.title;
     }
     if (ImGui::BeginCombo("##top", cur_top.c_str())) {
-      if (ImGui::Selectable("全部可见顶层", st.top_hwnd.empty()))
-        st.top_hwnd.clear();
+      if (ImGui::Selectable("全部可见顶层", ui.top_hwnd.empty()))
+        ui.top_hwnd.clear();
       for (const WinNode &n : fr->nodes)
         if (n.depth == 0 && n.vis && n.rect[2] > n.rect[0] && n.rect[3] > n.rect[1]) {
           const std::string label = strf("%s %s (%dx%d)##%s", n.cls.c_str(), n.title.c_str(), n.rect[2] - n.rect[0], n.rect[3] - n.rect[1], n.hwnd.c_str());
-          if (ImGui::Selectable(label.c_str(), st.top_hwnd == n.hwnd))
-            st.top_hwnd = n.hwnd;
+          if (ImGui::Selectable(label.c_str(), ui.top_hwnd == n.hwnd))
+            ui.top_hwnd = n.hwnd;
         }
       ImGui::EndCombo();
     }
@@ -591,7 +591,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
     const WinNode &n = fr->nodes[r];
     if (!n.vis || n.rect[2] <= n.rect[0] || n.rect[3] <= n.rect[1])
       continue;
-    if (!st.top_hwnd.empty() && n.hwnd != st.top_hwnd)
+    if (!ui.top_hwnd.empty() && n.hwnd != ui.top_hwnd)
       continue;
     tops.push_back(r);
     min_x = std::min(min_x, n.rect[0]);
@@ -600,20 +600,20 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
     max_y = std::max(max_y, n.rect[3]);
   }
   if (tops.empty()) {
-    st.top_hwnd.clear();
+    ui.top_hwnd.clear();
     ImGui::TextDisabled("没有可见顶层窗口");
     return;
   }
 
   const float avail_w = ImGui::GetContentRegionAvail().x;
-  const float left_w = st.inspector ? avail_w * st.split : avail_w;
+  const float left_w = ui.inspector ? avail_w * ui.split : avail_w;
 
   // ---- 左区: GDI 复现画布 ----
-  kit::begin_panel("##client_canvas", kit::Tone::Mid, ImVec2(left_w, 0), st.fit ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_HorizontalScrollbar);
+  kit::begin_panel("##client_canvas", kit::Tone::Mid, ImVec2(left_w, 0), ui.fit ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_HorizontalScrollbar);
   const ImVec2 view = ImGui::GetContentRegionAvail();
   const float src_w = static_cast<float>(std::max(1, max_x - min_x));
   const float src_h = static_cast<float>(std::max(1, max_y - min_y));
-  const float scale = st.fit ? std::min(view.x / src_w, view.y / src_h) : 1.0f;
+  const float scale = ui.fit ? std::min(view.x / src_w, view.y / src_h) : 1.0f;
   const ImVec2 canvas_size(src_w * scale, src_h * scale);
   const ImVec2 origin = ImGui::GetCursorScreenPos();
 
@@ -626,7 +626,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
   ImDrawList *dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(origin, ImVec2(origin.x + canvas_size.x, origin.y + canvas_size.y), IM_COL32(16, 18, 22, 255));
 
-  PaintCtx ctx{.fr = *fr, .tv = tv, .st = st, .dl = dl, .origin = origin, .bx = min_x, .by = min_y, .scale = scale, .mouse = io.MousePos, .mouse_in = hovered};
+  PaintCtx ctx{.fr = *fr, .tv = tv, .st = ui, .dl = dl, .origin = origin, .bx = min_x, .by = min_y, .scale = scale, .mouse = io.MousePos, .mouse_in = hovered};
   const ImVec2 clip_b(origin.x + canvas_size.x, origin.y + canvas_size.y);
   for (auto it = tops.rbegin(); it != tops.rend(); ++it)
     ctx.paint(*it, origin, clip_b);
@@ -635,7 +635,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
   if (hovered) {
     const int sx = min_x + static_cast<int>(std::lround((io.MousePos.x - origin.x) / scale));
     const int sy = min_y + static_cast<int>(std::lround((io.MousePos.y - origin.y) / scale));
-    if (st.interact && !hold) {
+    if (ui.interact && !hold) {
       unsigned mk = 0;
       if (io.KeyShift)
         mk |= 0x0004;
@@ -656,9 +656,9 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
       if (io.MouseWheel != 0)
         im.push_input({InputEv::kMouse, "wheel", sx, sy, static_cast<int>(io.MouseWheel * 120), mk, 0});
     } else if (ImGui::IsMouseClicked(0) && !ctx.hover_hwnd.empty()) {
-      st.sel_hwnd = ctx.hover_hwnd;
+      ui.sel_hwnd = ctx.hover_hwnd;
     }
-    if (!st.interact && !ctx.hover_hwnd.empty()) {
+    if (!ui.interact && !ctx.hover_hwnd.empty()) {
       for (const WinNode &n : fr->nodes)
         if (n.hwnd == ctx.hover_hwnd) {
           const auto gi = fr->gdi.find(n.hwnd);
@@ -669,7 +669,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
         }
     }
   }
-  if (st.interact && !hold && focused) {
+  if (ui.interact && !hold && focused) {
     for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
       const unsigned vk = vk_of(static_cast<ImGuiKey>(k));
       if (vk && ImGui::IsKeyPressed(static_cast<ImGuiKey>(k)))
@@ -681,28 +681,28 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
   }
   kit::end_panel();
 
-  if (!st.inspector)
+  if (!ui.inspector)
     return;
 
   // ---- 右区: 窗口树 + GDI 绘制层图元检查器 ----
   ImGui::SameLine();
   kit::begin_panel("##client_inspect", kit::Tone::Mid, ImVec2(0, 0));
   ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 5);
-  ImGui::InputTextWithHint("##flt", "过滤 类/标题/hwnd", st.filter, sizeof(st.filter));
+  ImGui::InputTextWithHint("##flt", "过滤 类/标题/hwnd", ui.filter, sizeof(ui.filter));
   ImGui::SameLine();
-  ImGui::Checkbox("仅可见", &st.only_vis);
+  ImGui::Checkbox("仅可见", &ui.only_vis);
 
   const float h_half = ImGui::GetContentRegionAvail().y * 0.48f;
   kit::begin_panel("##win_tree", kit::Tone::Light, ImVec2(0, h_half));
   for (const size_t r : tv.roots)
-    draw_tree_node(*fr, tv, r, st, st.filter);
+    draw_tree_node(*fr, tv, r, ui, ui.filter);
   kit::end_panel();
 
-  st.sel_item = -1;
+  ui.sel_item = -1;
   kit::begin_panel("##gdi_items", kit::Tone::Light, ImVec2(0, 0));
   const WinNode *sel = nullptr;
   for (const WinNode &n : fr->nodes)
-    if (n.hwnd == st.sel_hwnd) {
+    if (n.hwnd == ui.sel_hwnd) {
       sel = &n;
       break;
     }
@@ -730,7 +730,7 @@ void render_tab_client(app::LiveHub &hub, TabClientState &st) {
           ImGui::TableSetColumnIndex(0);
           ImGui::Selectable(strf("%zu##gi%zu", i, i).c_str(), false, ImGuiSelectableFlags_SpanAllColumns);
           if (ImGui::IsItemHovered())
-            st.sel_item = static_cast<int>(i);
+            ui.sel_item = static_cast<int>(i);
           ImGui::TableSetColumnIndex(1);
           const unsigned r = it.v & 0xFFu, g = (it.v >> 8) & 0xFFu, b = (it.v >> 16) & 0xFFu;
           ImGui::ColorButton(strf("##c%zu", i).c_str(), ImVec4(r / 255.f, g / 255.f, b / 255.f, 1.f),

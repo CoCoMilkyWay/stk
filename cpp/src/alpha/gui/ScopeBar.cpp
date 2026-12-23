@@ -40,7 +40,7 @@ bool scope_bar(ScopeBarState &s, state::SharedData &data, uint64_t files_gen) {
   ImGui::SameLine(0, kit::em(1.0f));
   ImGui::TextDisabled("层");
   const std::string key = features::store::pool_def(s.pool).name;
-  std::shared_ptr<const app::Levels> lvs; // 层条汇总 (所选池的; 别的池的 / 未出 = 空: 不标色)
+  std::shared_ptr<const app::LevelsResult> lvs; // 层条汇总 (所选池的; 别的池的 / 未出 = 空: 不标色)
   {
     if (!s.levels_service)
       s.levels_service = std::make_unique<app::LevelsService>();

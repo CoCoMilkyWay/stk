@@ -103,7 +103,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Scanning;
-  Progress &board() { return *this; }
   bool run(ScanRequest &req);
 
   state::SharedData &data_;

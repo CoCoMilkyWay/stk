@@ -18,12 +18,12 @@ struct LevelsRequest {
   uint64_t gen = 0;   // base::Sent
   bool operator==(const LevelsRequest &) const = default;
 };
-struct Levels {
+struct LevelsResult {
   LevelsRequest req;                          // 汇总所按的请求
   factors::PerFactorLevel<size_t> unsearched; // [层] 没搜全的因子基数 (> 0 = 层条警示色)
 };
 
-class LevelsService : public base::Service<LevelsService, LevelsRequest>, public base::Latest<Levels> {
+class LevelsService : public base::Service<LevelsService, LevelsRequest>, public base::Latest<LevelsResult> {
   friend base::Service<LevelsService, LevelsRequest>;
 
 public:
@@ -33,7 +33,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Scanning;
-  Progress &board() { return *this; }
   bool run(LevelsRequest &req);
 };
 

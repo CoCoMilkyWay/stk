@@ -15,11 +15,11 @@
 #include "beta/app/service/RiskService.hpp"
 #include "features/gui/PoolTip.hpp"    // PoolMarks
 #include "lib/base/thread/Service.hpp" // Sent
-#include "lib/kit/table/Sheet.hpp"     // SheetSort
+#include "lib/base/thread/Stage.hpp"
+#include "lib/kit/table/Sheet.hpp" // SheetSort
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +29,25 @@ struct SharedData;
 namespace beta::gui {
 
 struct TabRiskState {
+  struct CondKey {
+    uint32_t gen;
+    kit::SheetSort sort;
+    std::string search;
+    bool operator==(const CondKey &) const = default;
+  };
+  struct EventKey {
+    uint32_t gen;
+    int cond;
+    kit::SheetSort sort;
+    bool operator==(const EventKey &) const = default;
+  };
+  struct ReviewKey {
+    uint32_t gen;
+    int cond, view;
+    std::string search;
+    bool operator==(const ReviewKey &) const = default;
+  };
+
   risk::Filter filter;                      // 进请求 (费率每帧取 Config::fee)
   features::gui::PoolMarks pools;           // 池下拉的行标 (打开时现数)
   std::shared_ptr<const risk::Facts> facts; // 进请求: 个股历史事件的快照 (asset::Info 的事件换代才重拷)
@@ -38,25 +57,17 @@ struct TabRiskState {
   float cond_w = 0.0f;                      // 条件表上帧的内容宽 (左栏随之贴合; 0 = 未量)
   std::string cond_search;                  // 条件表的检索 (条件名 / 组 / 关键词 / 情形含之)
   int view = 0;                             // 右下: 0 = 事件表, 1 + risk::Review = 审阅清单
-  std::string rv_search;                    // 审阅清单的检索 (标题含之)
+  std::string review_search;                // 审阅清单的检索 (标题含之)
   uint32_t fit_gen = 0;                     // CAR 图上次 fit 的 (结果, 条件)
-  int fit_key = -1;
-  // 派生: 条件表随 (结果, 表头排序, 检索), 事件表随 (结果, 条件, 表头排序), 审阅清单随 (结果, 条件, 清单, 检索)
-  uint32_t of_gen = 0;
-  std::optional<kit::SheetSort> of_sort;
-  std::string of_search;
-  std::vector<uint32_t> order; // 条件表行序 (条件下标, 检索过)
-  uint32_t ev_gen = 0;
-  int ev_key = -1;
-  std::optional<kit::SheetSort> ev_sort;
-  std::vector<uint32_t> events; // 事件表行序 (Study::rows 下标)
-  uint32_t rv_gen = 0;
-  int rv_key = -1, rv_view = -1;
-  std::string rv_of;
-  std::vector<uint32_t> rv_rows; // 审阅清单行序 (Events::docs 下标, 发布时刻降序)
+  int fit_cond = -1;
+
+  using Rows = std::vector<uint32_t>;
+  base::Stage<CondKey, Rows> cond_rows;     // 条件下标
+  base::Stage<EventKey, Rows> event_rows;   // Study::rows 下标
+  base::Stage<ReviewKey, Rows> review_rows; // Events::docs 下标
 };
 
 // 整页 (费率 = Config::fee, 个股事件 / 简称 = asset::Info, 池下拉调序 → move_pool); 过滤 / 费率变 → 发请求
-void render_tab_risk(app::RiskService &service, TabRiskState &s, state::SharedData &data);
+void render_tab_risk(app::RiskService &service, TabRiskState &ui, state::SharedData &data);
 
 } // namespace beta::gui

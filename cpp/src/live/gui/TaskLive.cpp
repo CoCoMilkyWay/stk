@@ -62,10 +62,7 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
   state->account = std::move(account);
   state->risk = std::move(risk);
 
-  kit::TaskHandle handle;
-  handle.name = "Live";
-  handle.storage = state;
-  handle.tabs = {"Board", "Client"};
+  kit::TaskHandle handle{.name = "Live", .tabs = {"Board", "Client"}};
 
   handle.init = [state](state::SharedData &) { state->hub = std::make_unique<app::LiveHub>(); };
 

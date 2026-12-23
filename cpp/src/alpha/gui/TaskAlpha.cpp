@@ -143,10 +143,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
     state->factors_state.filters = std::move(u.filters);
   }
 
-  kit::TaskHandle handle;
-  handle.name = "Alpha";
-  handle.storage = state;
-  handle.tabs = {"Compute", "Operators", "Cost", "Factors", "Inspect"};
+  kit::TaskHandle handle{.name = "Alpha", .tabs = {"Compute", "Operators", "Cost", "Factors", "Inspect"}};
 
   handle.enabled = [compute](const state::SharedData &data, int idx) {
     return idx == kTabCompute ? compute->service != nullptr : idx == kTabOperators || data.task_state.ready();

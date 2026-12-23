@@ -76,6 +76,6 @@ struct TabLatexState {
   ~TabLatexState();
 };
 
-void render_tab_latex(TabLatexState &state);
+void render_tab_latex(TabLatexState &ui);
 
 } // namespace tools::gui

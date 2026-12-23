@@ -47,8 +47,7 @@ TaskTree create_all_tasks(state::SharedData &data) {
   TaskTree tree;
   tree.tasks.reserve(9);
 
-  // 跨任务共用的四个 Hub: 行情 (Data 的 Sync 页读状态, Market 各页 / Live 行情图用), 计算 (Beta / Alpha 两个 Compute 页, Features 读轮次),
-  // 因子引擎 (Alpha 写因子 / 编辑组合, Market 画), 账户净值 (Live 交快照、拉资金流水; 行情经 market::quote::AccountFeed 取其输入与当日, Market 经行情的帧画)
+  // 跨任务中枢: 账户供行情读, 行情供 Data / Market / Live 读; 计算、因子、风控由各自的任务推进。
   const auto account = std::make_shared<live::app::AccountHub>();
   const auto quote = std::make_shared<market::app::MarketHub>(account);
   const auto compute = std::make_shared<features::app::FeaturesHub>();
@@ -83,21 +82,9 @@ TaskTree create_all_tasks(state::SharedData &data) {
 
 void cleanup_all_tasks(TaskTree &tree) {
   for (auto &handle : tree.tasks) {
-    if (handle.destroy) {
+    if (handle.destroy)
       handle.destroy();
-    }
-
-    handle.init = {};
-    handle.update = {};
-    handle.on_expand = {};
-    handle.on_collapse = {};
-    handle.destroy = {};
-    handle.status = {};
-    handle.enabled = {};
-    handle.draw = {};
-    handle.tabs.clear();
-    handle.selected_tab = -1;
-    handle.storage.reset();
+    handle = {};
   }
   tree.tasks.clear();
   tree.selected = 0;

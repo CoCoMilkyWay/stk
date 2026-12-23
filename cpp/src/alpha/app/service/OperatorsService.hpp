@@ -133,7 +133,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Running;
-  Progress &board() { return *this; }
   bool run(OperatorsRequest &req);
   // 快照: 落盘 (worker 轮末; ok = 跑完 ⇄ 取消) ⇄ 载入 (构造时; 无件 / 读不回 (已删) → false, 读回即摆成 Done)
   void save(bool ok);

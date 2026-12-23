@@ -19,7 +19,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;
-  Progress &board() { return *this; }
   bool run(CostRequest &req);
 };
 

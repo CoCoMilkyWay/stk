@@ -159,7 +159,6 @@ private:
     bool operator==(const Head &) const = default;
   };
 
-  Progress &board() { return *this; }
   bool run(PriceRequest &req);
   // 发布 = 本戳留着的全部 (不只本次要的: 切页不闪), 键升序; 派生一类本戳未算 = 空带 (Frame::covers 假: 尚无结论); 与上份同则不发
   void offer();

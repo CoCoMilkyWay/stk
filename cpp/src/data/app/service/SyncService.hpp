@@ -140,7 +140,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;
-  Progress &board() { return *this; }
   bool run(SyncRequest &req);
   bool run_sync(const SyncRequest &req);
   bool run_audit(const SyncRequest &req);

@@ -34,6 +34,6 @@ struct TabClientState {
   void stop();
 };
 
-void render_tab_client(app::LiveHub &hub, TabClientState &st);
+void render_tab_client(app::LiveHub &hub, TabClientState &ui);
 
 } // namespace live::gui

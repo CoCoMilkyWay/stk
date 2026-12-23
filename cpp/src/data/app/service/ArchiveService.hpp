@@ -36,7 +36,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Scanning;
-  Progress &board() { return *this; }
   bool run(ArchiveRequest &req);
   void check(const std::string &archive_dir);
   void repair(const std::vector<archive::check::Finding> &findings);

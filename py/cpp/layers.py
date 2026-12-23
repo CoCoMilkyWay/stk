@@ -2,7 +2,8 @@
   [依赖]     模块之间的 include 恰为依赖表 DEPS 所列: 表外的边 = 违例, 表里没人用的边 = 陈旧; 表序即分层序 (下 → 上), 只许依赖排在前面的
   [子目录序] 目录内各子目录按子目录序 SUBDIRS 分层 (下 → 上, 同层互不 include); 有两个以上子目录的目录都须声明, 声明与实际子目录一一对上
   [目录纯一] 一个目录要么只放子目录, 要么只放文件 (件组不算子目录; src/ 根只放入口 Main.cpp)
-  [界面]     只有界面 (lib/kit / <体系>/gui) 碰 imgui; 页 Tab<页>.hpp ⇄ 页态 Tab<页>State ⇄ 入口 render_tab_<页>;
+  [服务]     后台 *Service 放 app/service/, 编排 *Hub 放 app/hub/
+  [界面]     只有界面 (lib/kit / <体系>/gui) 碰 imgui; 页 Tab<页>.hpp ⇄ 页态 Tab<页>State &ui ⇄ 入口 render_tab_<页>;
              任务 Task<名>.hpp ⇄ 任务态 Task<名>State ⇄ create_<名>_task; 多页的任务有子行下标 enum TabIdx { kTab<页>…, kTabCount }
   [命名空间] 每个文件在路径定下的命名空间里定义东西: 按路径逐段进, 归类目录 FLAT 与件组不进, ALIAS 改道;
              文件可再分一级 <ns>::<同目录某头的名> (设备侧 .cuh / .cu 另可 <ns>::gpu); EXTRA 另许
@@ -121,7 +122,8 @@ IMGUI = re.compile(r'^\s*#\s*include\s+[<"](imgui|implot)', re.M)
 NS_OPEN = re.compile(r"^namespace ([\w:]*) ?\{")
 NS_CLOSE = re.compile(r"^\} // (?:anonymous namespace|namespace ?([\w:]*))$")
 STATE_DEF = re.compile(r"^(?:struct|class) (Tab|Task)(\w+)State\b[^;]*$", re.M)
-RENDER_DECL = re.compile(r"^void render_tab_(\w+)\(", re.M)
+RENDER_DECL = re.compile(r"^[\w:<>]+ render_tab_(\w+)\(([^;{}]*)\)", re.M)
+TASK_DECL = re.compile(r"^kit::TaskHandle create_(\w+)_task\(", re.M)
 TAB_IDX = re.compile(r"\benum TabIdx \{([^}]*)\}")
 
 RANK = {m: i for i, m in enumerate(DEPS)}
@@ -309,17 +311,27 @@ def check_ui(texts: dict[str, str]) -> list[str]:
                 bad.append(
                     f"[界面] {r}: {kind}{name}State 须定义在 {kind}{name}.hpp / .cpp"
                 )
-        for name in RENDER_DECL.findall(r.endswith(".hpp") and t or ""):
+        pages = RENDER_DECL.findall(t)
+        tasks = TASK_DECL.findall(t)
+        for name, params in pages:
             if stem != "Tab" + camel(name):
                 bad.append(
-                    f"[界面] {r}: render_tab_{name} 须声明在 Tab{camel(name)}.hpp"
+                    f"[界面] {r}: render_tab_{name} 须在 Tab{camel(name)}.hpp / .cpp"
+                )
+            for state, var in re.findall(r"\b(Tab\w+State)\s*&\s*(\w+)", params):
+                if state != stem + "State" or var != "ui":
+                    bad.append(f"[界面] {r}: 页态参数须为 {stem}State &ui")
+        for name in tasks:
+            if stem != "Task" + camel(name):
+                bad.append(
+                    f"[界面] {r}: create_{name}_task 须在 Task{camel(name)}.hpp / .cpp"
                 )
         tab, task = re.fullmatch(r"Tab([A-Z]\w*)", stem), re.fullmatch(
             r"Task([A-Z]\w*)", stem
         )
-        if r.endswith(".hpp") and tab and f"render_tab_{snake(tab[1])}(" not in t:
+        if tab and snake(tab[1]) not in [name for name, _ in pages]:
             bad.append(f"[界面] {r}: 缺入口 render_tab_{snake(tab[1])}")
-        if r.endswith(".hpp") and task and f"create_{snake(task[1])}_task(" not in t:
+        if task and snake(task[1]) not in tasks:
             bad.append(f"[界面] {r}: 缺入口 create_{snake(task[1])}_task")
         if (
             r.endswith(".cpp")

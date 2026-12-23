@@ -275,12 +275,14 @@ set(MATH_FAST
     data/app/service/ArchiveService.cpp
     data/app/service/EncodeService.cpp
     features/app/analysis/Analysis.cpp
-    features/app/service/ComputeService.cpp
     features/app/hub/FeaturesHub.cpp
+    features/app/service/ComputeService.cpp
     shell/app/service/NetworkService.cpp
     # 界面
     data/gui/TabCalendar.cpp
     data/gui/TabSync.cpp
+    data/gui/sync/Cards.cpp
+    data/gui/sync/Tables.cpp
     features/gui/BoardView.cpp
     features/gui/TabCompute.cpp
     features/gui/TaskFeatures.cpp
@@ -442,6 +444,7 @@ set(MATH_PRECISE
     agent/app/Prompt.cpp
     agent/app/Remote.cpp
     alpha/app/hub/AlphaHub.cpp
+    alpha/app/hub/PortfolioState.cpp
     alpha/app/service/CostService.cpp
     alpha/app/service/FactorsService.cpp
     alpha/app/service/InspectService.cpp
@@ -449,9 +452,8 @@ set(MATH_PRECISE
     alpha/app/service/LevelsService.cpp
     alpha/app/service/OperatorsService.cpp
     alpha/app/service/PortfolioService.cpp
-    alpha/app/hub/PortfolioState.cpp
-    beta/app/service/MarksService.cpp
     beta/app/hub/RiskHub.cpp
+    beta/app/service/MarksService.cpp
     beta/app/service/RiskService.cpp
     beta/app/service/StyleService.cpp
     data/app/hub/DataHub.cpp
@@ -460,20 +462,20 @@ set(MATH_PRECISE
     features/app/analysis/Correlation.cpp
     features/app/analysis/Distribution.cpp
     features/app/analysis/OrderFlow.cpp
-    features/app/service/OrderFlowService.cpp
     features/app/analysis/Preview.cpp
     features/app/analysis/Transform.cpp
+    features/app/service/OrderFlowService.cpp
     lib/state/Config.cpp
     lib/state/TaskState.cpp
     live/app/hub/AccountHub.cpp
-    live/app/service/LiveFactorService.cpp
     live/app/hub/LiveHub.cpp
-    live/app/service/QuoteFeed.cpp
     live/app/hub/live_hub/Fund.cpp
     live/app/hub/live_hub/Quote.cpp
     live/app/hub/live_hub/Txn.cpp
-    market/app/service/CtaService.cpp
+    live/app/service/LiveFactorService.cpp
+    live/app/service/QuoteFeed.cpp
     market/app/hub/MarketHub.cpp
+    market/app/service/CtaService.cpp
     # 界面: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
     agent/gui/Common.cpp
@@ -514,8 +516,22 @@ set(MATH_PRECISE
     beta/gui/TabRisk.cpp
     beta/gui/TabStyle.cpp
     beta/gui/TaskBeta.cpp
+    beta/gui/risk/Car.cpp
+    beta/gui/risk/Conditions.cpp
+    beta/gui/risk/Events.cpp
+    beta/gui/risk/Reviews.cpp
+    beta/gui/risk/Term.cpp
+    beta/gui/style/Controls.cpp
+    beta/gui/style/Plot.cpp
+    beta/gui/style/Table.cpp
+    beta/gui/style/View.cpp
     data/gui/TabEncode.cpp
     data/gui/TaskData.cpp
+    data/gui/encode/ByAsset.cpp
+    data/gui/encode/ByDate.cpp
+    data/gui/encode/Checks.cpp
+    data/gui/encode/Controls.cpp
+    data/gui/encode/Tables.cpp
     features/gui/Common.cpp
     features/gui/TabCorrelation.cpp
     features/gui/TabDistribution.cpp
@@ -526,6 +542,10 @@ set(MATH_PRECISE
     features/gui/order_flow/Controls.cpp
     features/gui/order_flow/Min.cpp
     features/gui/order_flow/Sec.cpp
+    features/gui/table/Columns.cpp
+    features/gui/table/Export.cpp
+    features/gui/table/Filter.cpp
+    features/gui/table/Order.cpp
     lib/kit/task/Task.cpp
     lib/kit/widget/Latex.cpp
     live/gui/TabBoard.cpp
@@ -539,6 +559,11 @@ set(MATH_PRECISE
     market/gui/TabAsset.cpp
     market/gui/TabLines.cpp
     market/gui/TaskMarket.cpp
+    market/gui/asset/Columns.cpp
+    market/gui/asset/Notices.cpp
+    market/gui/asset/Stats.cpp
+    market/gui/asset/Table.cpp
+    market/gui/asset/View.cpp
     market/gui/chart/Draw.cpp
     market/gui/chart/Overlay.cpp
     market/gui/chart/Spark.cpp

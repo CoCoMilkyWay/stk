@@ -17,7 +17,8 @@
 #pragma once
 
 #include "beta/app/service/StyleService.hpp" // StyleRequest
-#include "features/schema/Pool.hpp"  // Spec / Grid
+#include "features/schema/Pool.hpp"          // Spec / Grid
+#include "lib/base/thread/Stage.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/kit/chart/DayAxis.hpp" // DayRange
 #include "lib/kit/chart/HoverSync.hpp"
@@ -25,7 +26,6 @@
 
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,6 +33,34 @@ namespace beta::gui {
 
 // 打开的风格 + 参数网格 (进请求) + 选池的落地 (= pools.json) / 改动中的选中 + 悬停 / 视图 + 结果派生
 struct TabStyleState {
+  enum Mark : uint8_t { kMarkNone,
+                        kMarkGone,
+                        kMarkKept,
+                        kMarkNew };
+  using Rows = std::vector<uint32_t>;
+  struct ViewKey {
+    uint32_t gen;
+    bool late;
+    bool operator==(const ViewKey &) const = default;
+  };
+  struct MarkKey {
+    uint32_t gen;
+    uint64_t pick_gen;
+    bool operator==(const MarkKey &) const = default;
+  };
+  struct OrderKey {
+    uint64_t view_gen, marks_gen;
+    kit::SheetSort sort;
+    bool operator==(const OrderKey &) const = default;
+  };
+  struct View {
+    size_t n_late = 0;
+    Rows shown;                                        // 列出的线 (表 / 图只看这些)
+    std::array<float, features::pool::kParts> slots{}; // 各名段最宽 (字号倍数)
+    std::vector<float> ranks;                          // [线 · 绩效列] 组内名次 (0 最好, 1 最差, NaN = 不可算 / 未列)
+    Rows paint;                                        // 按中位夏普从差到好画
+  };
+
   int open = -1;                            // 打开的风格 (pool::Style; −1 = 无)
   features::pool::Grid grid;                // 风格维 = 打开的风格
   base::Sent<app::StyleRequest> sent;       // 上次发出的
@@ -47,25 +75,17 @@ struct TabStyleState {
   kit::DayRange range;                      // 区间条 (d0 / d1 每帧由 lo / hi 在结果日轴上换算) + 拖动态
   bool late = false;                        // 列晚起的组 (晚于区间起点与本风格最早建仓一个月仍未建仓, 如纯科创板; 缺省不列: 起点不同, 绩效不可比)
   uint32_t fit_gen = 0;                     // 上次 fit 的结果 (gen)
-  // 结果派生: 名随结果, 列出的线 / 名段宽 / 名次 / 画序随 (结果, 晚起), 选池态随选中, 表序随以上 + 表头排序
-  uint32_t of_gen = 0;                               // 派生所属的结果 (gen)
-  int of_late = -1;                                  // 列出的线所属的 late (−1 = 未派生)
-  uint64_t of_pick = 0;                              // 选池态所属的选中 (pick_gen)
-  std::optional<kit::SheetSort> of_sort;             // 表序所属的表头排序 (空 = 未排)
-  std::vector<std::string> names;                    // [线] 中文名
-  std::vector<uint8_t> marks;                        // [线] 选池态
-  size_t n_late = 0;                                 // 晚起的线数
-  std::vector<uint32_t> shown;                       // 列出的线 (表 / 图只看这些; late 关 = 去掉晚起的)
-  std::array<float, features::pool::kParts> slots{}; // [名段] 列出的线里该段最宽 (字号倍数): 表里线名各段占此宽, 上下对齐
-  std::vector<float> ranks;                          // [线 · 绩效列] 列出的线内的名次 (0 = 最好 → 1 = 最差; NaN = 不可算 / 未列)
-  std::vector<uint32_t> paint;                       // 画序 (列出的线, 中位夏普升序: 好的画在上)
-  std::vector<uint32_t> order;                       // 右表行序 (列出的线; 有选池态的在前, 其余按表头排序)
+
+  base::Stage<uint32_t, std::vector<std::string>> names;
+  base::Stage<ViewKey, View> view;
+  base::Stage<MarkKey, std::vector<Mark>> marks;
+  base::Stage<OrderKey, Rows> order;
 };
 
 // GUI 线程每帧: 首次读 output/config/beta/pools.json (落地 = 选中)
 void sync_style_pools(TabStyleState &ui);
 // 整页 (左 = 网格条 / 状态 / 改动 + 累计中位夏普图 + 区间条, 右 = 风格表); 打开的风格 / 网格 / 区间 / 费率 (Config::fee, 篮子线一律净) 变 → 发请求.
 // 返回 本帧写了 pools.json (调用方请求进程内重启)
-bool render_tab_style(app::StyleService &service, TabStyleState &s, const rule::Fee &fee);
+bool render_tab_style(app::StyleService &service, TabStyleState &ui, const rule::Fee &fee);
 
 } // namespace beta::gui

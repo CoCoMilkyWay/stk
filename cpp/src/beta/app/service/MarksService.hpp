@@ -35,7 +35,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;
-  Progress &board() { return *this; }
   bool run(MarksRequest &req);
 
   uint64_t fp_ = 0; // 上次发布的指纹 (0 = 未发)

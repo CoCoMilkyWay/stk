@@ -17,8 +17,7 @@ public:
 
 protected:
   explicit FactorWorker(factors::Prio prio) : prio_(prio) {}
-  base::Progress &board() { return *this; }
-  factors::FactorFlow flow() { return factors::FactorFlow(this->cancel_, board(), prio_); }
+  factors::FactorFlow flow() { return factors::FactorFlow(this->cancel_, *this, prio_); }
   factors::Lease lease() { return factors::Lease(flow()); }
   bool settle(factors::Rc rc) {
     if (!factors::aborted(rc))

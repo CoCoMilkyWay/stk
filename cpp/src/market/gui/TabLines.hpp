@@ -9,9 +9,9 @@
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
+#include "alpha/app/hub/PortfolioState.hpp" // PortfolioState (当前组合)
 #include "alpha/app/service/PortfolioService.hpp"
-#include "alpha/app/hub/PortfolioState.hpp"   // PortfolioState (当前组合)
-#include "beta/app/hub/RiskHub.hpp"           // 个股名前的风控标志
+#include "beta/app/hub/RiskHub.hpp"       // 个股名前的风控标志
 #include "features/pool/Basket.hpp"       // kGroupPool / kBasketGroups
 #include "lib/base/container/Reorder.hpp" // Move (右表拖动调序)
 #include "lib/base/thread/Stage.hpp"      // 各级缓存
@@ -19,10 +19,10 @@
 #include "lib/kit/chart/DayAxis.hpp"      // DayRange (区间条)
 #include "lib/kit/chart/HoverSync.hpp"    // 图 ↔ 右表悬停联动
 #include "lib/kit/table/Sheet.hpp"        // SheetCell (右表格)
-#include "market/app/service/CtaService.hpp"      // cta::Spec / CtaRequest (CTA 页)
 #include "market/app/hub/MarketHub.hpp"
-#include "market/gui/Chart.hpp"      // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
-#include "market/gui/lines/View.hpp" // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
+#include "market/app/service/CtaService.hpp" // cta::Spec / CtaRequest (CTA 页)
+#include "market/gui/Chart.hpp"              // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
+#include "market/gui/lines/View.hpp"         // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
 
 #include <algorithm>
 #include <cstdint>

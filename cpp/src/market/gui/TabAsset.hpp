@@ -102,7 +102,7 @@ struct TabAssetState {
 void render_tab_asset(
     data::asset::Asset &asset,
     const data::asset::Info &info,
-    TabAssetState &asset_state,
+    TabAssetState &ui,
     app::MarketHub &mk,
     const beta::app::RiskHub &risk);
 

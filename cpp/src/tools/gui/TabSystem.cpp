@@ -394,11 +394,11 @@ struct TabSystemState::Panel {
 TabSystemState::TabSystemState() : panel(std::make_unique<Panel>()) {}
 TabSystemState::~TabSystemState() = default;
 
-void enter_tab_system(TabSystemState &s) {
-  s.panel->reset();
-  s.live = true;
+void enter_tab_system(TabSystemState &ui) {
+  ui.panel->reset();
+  ui.live = true;
 }
 
-void render_tab_system(TabSystemState &s) { s.panel->draw(); }
+void render_tab_system(TabSystemState &ui) { ui.panel->draw(); }
 
 } // namespace tools::gui

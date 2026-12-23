@@ -344,7 +344,7 @@ void render_tab_calendar(
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,
-    TabCalendarState &calendar_state) {
+    TabCalendarState &ui) {
 
   // 由 info.days 建日历
   CalendarData calendar;
@@ -356,14 +356,14 @@ void render_tab_calendar(
   }
 
   // 逐日统计: 建或复用缓存
-  if (calendar_state.generation != asset_data.generation) {
-    calendar_state.generation = asset_data.generation;
-    calendar_state.daily_stats_cache = build_daily_stats(info, asset_data, backtest_start, backtest_end);
+  if (ui.generation != asset_data.generation) {
+    ui.generation = asset_data.generation;
+    ui.daily_stats_cache = build_daily_stats(info, asset_data, backtest_start, backtest_end);
   }
 
   // 工具行: 刷新 · 图层开关 (色块 = 该层的填色) · 完整度边框开关
   if (ImGui::Button("刷新", kit::btn_size()))
-    calendar_state.daily_stats_cache = build_daily_stats(info, asset_data, backtest_start, backtest_end);
+    ui.daily_stats_cache = build_daily_stats(info, asset_data, backtest_start, backtest_end);
   const auto layer = [](const char *label, const ImVec4 &col, bool &on, const char *hint) {
     ImGui::SameLine(0, kit::em(0.8f));
     ImGui::TextColored(on ? col : theme::kDim, "■");
@@ -373,7 +373,7 @@ void render_tab_calendar(
     if (ImGui::IsItemHovered())
       kit::tip("%s", hint);
   };
-  LayerVisibility &ly = calendar_state.layers;
+  LayerVisibility &ly = ui.layers;
   const std::string div_hint = base::strf("除权除息\n叠加层: 当日事件越多越黄, ≥ %d 只满黄", static_cast<int>(kDividendSaturationCount));
   layer("除权除息", kDivCol, ly.show_dividend_split, div_hint.c_str());
   layer("节假日", kHolidayCol, ly.show_holiday, "节假日\n不交易的工作日");
@@ -388,7 +388,7 @@ void render_tab_calendar(
   float mean_completeness = 0.0f;
   int backtest_days = 0;
 
-  for (const auto &[date, stats] : calendar_state.daily_stats_cache) {
+  for (const auto &[date, stats] : ui.daily_stats_cache) {
     if (stats.is_trading_day) {
       total_trading_days++;
     }
@@ -415,7 +415,7 @@ void render_tab_calendar(
   for (int year = calendar.start_year; year <= calendar.end_year; ++year) {
     if (year > calendar.start_year)
       ImGui::Separator();
-    render_year_row(year, calendar_state.daily_stats_cache, calendar_state);
+    render_year_row(year, ui.daily_stats_cache, ui);
   }
 
   kit::end_panel();

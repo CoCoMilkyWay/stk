@@ -289,20 +289,19 @@ void draw(state::Config &c) {
 } // namespace
 
 kit::TaskHandle create_settings_task() {
-  kit::TaskHandle h;
-  h.name = "Settings";
+  kit::TaskHandle handle{.name = "Settings"};
   // 先于其他任务 init (Tasks.cpp 的 push 序): settings.json 落到内存, Data 等在第一帧前拿到真实配置
-  h.init = [](state::SharedData &data) { data.cfg.init(); };
+  handle.init = [](state::SharedData &data) { data.cfg.init(); };
   // 每帧 (无论选中): 落了盘即请求进程内重启
-  h.update = [](state::SharedData &data) {
+  handle.update = [](state::SharedData &data) {
     if (data.cfg.auto_sync())
       data.reinit.requested = true;
   };
-  h.status = [](const state::SharedData &data, int) {
+  handle.status = [](const state::SharedData &data, int) {
     return data.cfg.dirty ? state::TaskStatus{state::TaskStatus::Kind::Busy, "syncing"} : state::TaskStatus{state::TaskStatus::Kind::Ready, "done"};
   };
-  h.draw = [](state::SharedData &data, int) { draw(data.cfg); };
-  return h;
+  handle.draw = [](state::SharedData &data, int) { draw(data.cfg); };
+  return handle;
 }
 
 } // namespace settings::gui

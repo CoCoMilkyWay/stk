@@ -124,7 +124,6 @@ public:
 
 private:
   static constexpr base::Phase kStart = base::Phase::Running;
-  Progress &board() { return *this; }
   bool run(ComputeRequest &cfg);
 
   state::SharedData &data_;

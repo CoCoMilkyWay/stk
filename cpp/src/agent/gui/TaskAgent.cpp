@@ -95,10 +95,7 @@ void ensure(TaskAgentState &s) {
 kit::TaskHandle create_agent_task() {
   auto state = std::make_shared<TaskAgentState>();
 
-  kit::TaskHandle handle;
-  handle.name = "Agent";
-  handle.storage = state;
-  handle.tabs = {"Mine"};
+  kit::TaskHandle handle{.name = "Agent", .tabs = {"Mine"}};
   for (const agent::Tool t : agent::kVals<agent::Tool>)
     handle.tabs.push_back(std::string("Tools/") + agent::def(agent::def(t).cat()).cn + "/" + (agent::def(t).grouped() ? pascal(agent::def(agent::def(t).box).id) + "/" + pascal(agent::def(t).op()) : pascal(agent::def(t).id)));
   handle.tabs.push_back("Config");

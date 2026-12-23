@@ -8,7 +8,6 @@
 
 namespace data::app {
 class DataHub;
-class SyncService;
 } // namespace data::app
 namespace data::gui {
 
@@ -19,13 +18,9 @@ struct TabSyncState {
 };
 
 // Sync 状态标签 (左栏子行 / 状态头 / TabSync 共用)
-state::TaskStatus sync_status(const app::DataHub &sm, const app::SyncService &sync_service);
+state::TaskStatus sync_status(const app::DataHub &hub);
 
 // routes = 当日两路的状态 (nullptr = 行情未起)
-void render_tab_sync(
-    data::app::DataHub &sm,
-    data::app::SyncService &sync_service,
-    const market::quote::PerRoute<market::quote::RouteStatus> *routes,
-    TabSyncState &ui);
+void render_tab_sync(app::DataHub &hub, TabSyncState &ui, const market::quote::PerRoute<market::quote::RouteStatus> *routes);
 
 } // namespace data::gui

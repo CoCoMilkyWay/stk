@@ -2,9 +2,9 @@
 //   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
 //   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "features/gui/TaskFeatures.hpp"
+#include "features/app/hub/FeaturesHub.hpp"
 #include "features/app/service/OrderFlowService.hpp"
 #include "features/app/service/StreamService.hpp"
-#include "features/app/hub/FeaturesHub.hpp"
 #include "features/gui/TabCorrelation.hpp"
 #include "features/gui/TabDistribution.hpp"
 #include "features/gui/TabNodeTime.hpp"
@@ -113,10 +113,7 @@ kit::TaskHandle create_features_task(std::shared_ptr<::features::app::FeaturesHu
   auto state = std::make_shared<TaskFeaturesState>();
   state->compute = std::move(compute);
 
-  kit::TaskHandle handle;
-  handle.name = "Features";
-  handle.storage = state; // 析构即各服务 stop (join worker) + 释放发布面与构建内存
-  handle.tabs = {"Table", "Distribution", "Transform", "Correlation", "OrderFlow", "NodeTime"};
+  kit::TaskHandle handle{.name = "Features", .tabs = {"Table", "Distribution", "Transform", "Correlation", "OrderFlow", "NodeTime"}};
 
   // 切出 Features 任务才回收流式分析的构建内存 (任务内切 tab 不回收; 预览成品保留, 重进直接换回);
   // 重进按 "初次进 tab" 走自动重算

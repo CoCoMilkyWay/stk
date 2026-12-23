@@ -3,7 +3,6 @@
 #include "lib/state/TaskState.hpp"
 
 #include <functional>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -33,7 +32,7 @@ void text_progress(const base::Progress &p);
 //   enabled(data, idx) -> 该行是否可点 (缺省可点)
 //   draw(data, idx)    -> 右栏内容 (选中行才调; 无子项任务 idx == -1)
 //
-// 生命周期 (对仗):
+// 生命周期 (各回调共享持有任务态, 释放最后一个回调即析构):
 //   init(data)    创建后立即一次, 与选中态解耦 (后台任务提前起)
 //   update(data)  每帧一次, 无论是否选中 —— 状态标签/使能在这里更新,
 //                 左栏渲染同帧读取 (无一帧延迟, 无 "打开页面才更新" 的陈旧标签)
@@ -57,8 +56,6 @@ struct TaskHandle {
   std::function<state::TaskStatus(const state::SharedData &, int)> status;
   std::function<bool(const state::SharedData &, int)> enabled;
   std::function<void(state::SharedData &, int)> draw;
-
-  std::shared_ptr<void> storage;
 };
 
 // 左栏行标签的唯一入口. 有子项任务的任务行 = 子行聚合: 档位 Busy > Error > Warn > Ready > Muted

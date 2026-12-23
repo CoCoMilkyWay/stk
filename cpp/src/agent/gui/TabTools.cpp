@@ -1,10 +1,10 @@
 #include "agent/gui/TabTools.hpp"
 #include "agent/app/Prompt.hpp"
-#include "agent/base/Text.hpp"
 #include "agent/gui/Common.hpp"
 #include "agent/rig/Feed.hpp"
 #include "agent/tools/registry/Registry.hpp"
 #include "lib/base/text/Format.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include "imgui.h"
 #include "lib/kit/widget/Widget.hpp"
@@ -161,13 +161,13 @@ float fill_lines(float keep) { return std::max(3.0f, ImGui::GetContentRegionAvai
 
 } // namespace
 
-void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked) {
-  TabToolsState::Impl &b = *s.impl_;
+void render_tab_tools(TabToolsState &ui, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked) {
+  TabToolsState::Impl &b = *ui.impl_;
   if (b.tool != tool)
     b.tool = tool, b.json_err.clear();
   const bool held = b.busy();
   // ---- 作用域 = Mine 页的那份 (不在这里改; 变了就重绑, 工作台的调用清空); 不能用的只给警告 ----
-  const auto warn = [](const std::string &s) { wrapped(color(state::TaskStatus::Kind::Warn), s); };
+  const auto warn = [](const std::string &message) { wrapped(color(state::TaskStatus::Kind::Warn), message); };
   const std::string where = "作用域 (Mine 页) " + sc.label() + ": ";
   if (const std::string miss = app::catalog::hold_miss(data, sc); !miss.empty()) {
     warn(where + miss + "; 到 Mine 页改");

@@ -13,19 +13,13 @@
 
 namespace features {
 struct Feature;
-}
-namespace features {
 struct ColMeta;
-}
+} // namespace features
 namespace state {
 struct SharedData;
 }
 
 namespace features::gui {
-
-// ============================================================================
-// Table Tab UI State
-// ============================================================================
 
 struct TabTableState {
   // 基序 = cat_l1 分组 + 组内拓扑聚类 (凝聚聚类较重, 只在档 / 层 / 过滤行集变化时重算); 重算即触发列宽贴合
@@ -36,6 +30,8 @@ struct TabTableState {
     bool operator==(const OrderKey &) const = default;
   };
   base::Stage<OrderKey, std::vector<int>> order;
+  std::vector<int> rows; // 过滤后的元数据下标
+  std::vector<int> view; // 基序按表头重排后的显示下标
 
   // 列宽贴合: 预览列 (Cat2 / Stat / Range / Dist / PSD) 定宽, 其余列 FixedFit 只在列首次出现那几帧量内容, 之后宽度冻结;
   // 且 ScrollX 下视野外的列被跳过提交, 根本量不到 → 行集变了必须显式 TableSetColumnWidthAutoAll
@@ -44,11 +40,7 @@ struct TabTableState {
   int fit_frames = 0; // >0 = 贴合窗剩余帧数 (每帧递减, 窗内全行提交)
 };
 
-// ============================================================================
-// Render Function
-// ============================================================================
-
-void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableState &ui_state);
+void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableState &ui);
 
 // (需持 preview 锁) 一列的有效 Cat2: 字段表人工 token 覆盖, 否则按预览值域探测 (无预览 = "?"); 指向静态串或字段表串 (稳定).
 // Table 页显示 / 过滤 / 排序与 OrderFlow legend 标注 / 轴归类同一口径

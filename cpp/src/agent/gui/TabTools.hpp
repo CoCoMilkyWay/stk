@@ -33,10 +33,10 @@ public:
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
-  friend void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked);
+  friend void render_tab_tools(TabToolsState &ui, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked);
 };
 
 // sc = Mine 页的作用域; blocked = Mine 页的会话在走 (不能 Run)
-void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked);
+void render_tab_tools(TabToolsState &ui, const state::SharedData &data, agent::Tool tool, const agent::Scope &sc, const agent::Gate &gate, bool gpu, bool blocked);
 
 } // namespace agent::gui

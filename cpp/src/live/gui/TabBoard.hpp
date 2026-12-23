@@ -88,6 +88,6 @@ struct TabBoardState {
   kit::Fit pos_fit, account_fit, plan_fit; // 持仓 / 账户 / 试算表
 };
 
-void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, const beta::app::RiskHub &risk, TabBoardState &st);
+void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, const beta::app::RiskHub &risk, TabBoardState &ui);
 
 } // namespace live::gui

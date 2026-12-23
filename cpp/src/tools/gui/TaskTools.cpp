@@ -22,10 +22,7 @@ struct TaskToolsState {
 kit::TaskHandle create_tools_task() {
   auto state = std::make_shared<TaskToolsState>();
 
-  kit::TaskHandle handle;
-  handle.name = "Tools";
-  handle.tabs = {"LaTeX", "System"};
-  handle.storage = state;
+  kit::TaskHandle handle{.name = "Tools", .tabs = {"LaTeX", "System"}};
 
   handle.on_expand = [state]() {
     // LaTeX引擎全局初始化一次

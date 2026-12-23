@@ -28,7 +28,7 @@ namespace base {
 // Derived 提供:
 //   static constexpr const char *kName;   线程名 (profiler)
 //   run(Req &req)                         有进度面: bool (false = 取消: 在抢任务处查 cancel_ 放弃) ⇄ 无进度面: void
-//   Progress &board();                    进度面 (流式分析 = 自持的目标; 其余服务 = 自身); 无进度面的 (Agent 两翼 / 会话落盘) 不写
+//   Progress &board();                    继承 Progress 即用自身; 持有外部进度面才另写 (流式分析 / K 线 / 订单流)
 //   static constexpr Phase kStart;        起始阶段 (随进度面)
 //   ~Derived() { stop(); }                先停线程再拆成员 (worker 正用着它们)
 // 生命周期二选一: 随对象 (ctor start / dtor stop) 或随任务 (UI 输入就绪 start(), 流式分析)
@@ -78,6 +78,10 @@ public:
   bool is_running() const { return thread_.joinable(); }
 
 protected:
+  Progress &board()
+    requires std::is_base_of_v<Progress, Derived>
+  { return static_cast<Derived &>(*this); }
+
   std::atomic<bool> cancel_{false};
 
 private:

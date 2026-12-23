@@ -14,8 +14,8 @@
 #include "lib/kit/task/Task.hpp"
 #include "lib/state/PoolOrder.hpp"
 #include "lib/state/SharedData.hpp" // config, asset, asset_info, task_state.data
-#include "market/app/service/CtaService.hpp"
 #include "market/app/hub/MarketHub.hpp"
+#include "market/app/service/CtaService.hpp"
 #include "market/gui/TabAsset.hpp"
 #include "market/gui/TabLines.hpp"
 
@@ -50,10 +50,7 @@ kit::TaskHandle create_market_task(std::shared_ptr<app::MarketHub> quote, std::s
   state->engine = std::move(engine);
   state->risk = std::move(risk);
 
-  kit::TaskHandle handle;
-  handle.name = "Market";
-  handle.storage = state;
-  handle.tabs = {"ASSET"};
+  kit::TaskHandle handle{.name = "Market", .tabs = {"ASSET"}};
   for (int p = 0; p < market::gui::kPages; ++p)
     handle.tabs.emplace_back(market::gui::lines_page_name(p));
 

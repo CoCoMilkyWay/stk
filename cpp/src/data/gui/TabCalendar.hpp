@@ -72,6 +72,6 @@ void render_tab_calendar(
     const asset::Asset &asset_data,
     base::Ymd backtest_start,
     base::Ymd backtest_end,
-    TabCalendarState &dates_state);
+    TabCalendarState &ui);
 
 } // namespace data::gui
