@@ -37,7 +37,7 @@ std::vector<const Bal *> helds(std::span<const P> pools) {
 std::string whole(const Snapshot &s) {
   double mv = 0;
   for (const Position &h : s.positions.list) {
-    if (!synced(h, s.fills.by_code.find(h.code)))
+    if (!synced(h, s.activity.find(h.code)))
       return strf("%s 的今买 / 今卖与当日成交对不上 (两问之间又有成交)", h.code.c_str());
     mv += h.market_value;
   }
@@ -48,16 +48,12 @@ std::string whole(const Snapshot &s) {
 }
 
 Bal free_of(const Bal &bal, std::span<const Bal *const> parts, const std::set<std::string> &lock) {
-  Bal out;
-  for (const auto &[c, n] : bal) {
-    if (lock.contains(c))
-      continue;
-    int64_t v = n;
-    for (const Bal *t : parts)
-      v -= at(*t, c);
-    if (v > 0)
-      out[c] = v;
-  }
+  Bal out = bal;
+  for (const Bal *part : parts)
+    for (const auto &[c, n] : *part)
+      if (auto i = out.find(c); i != out.end())
+        i->second -= n;
+  std::erase_if(out, [&](const auto &x) { return x.second <= 0 || lock.contains(x.first); });
   return out;
 }
 

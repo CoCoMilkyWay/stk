@@ -166,6 +166,7 @@ struct Done {
   live::Quotes quotes;
   live::rebal::Trial t;
   live::rebal::Plan p;
+  std::vector<live::rebal::Bal> tgt; // 执行才展开为逐因子的账, 日志与回写共用
 };
 Done plan_now(Core &c, const live::Snapshot &snap) {
   live::trace::Span sp("试算");
@@ -173,20 +174,25 @@ Done plan_now(Core &c, const live::Snapshot &snap) {
   live::need(in->terms.err.empty(), "%s", in->terms.err.c_str());
   live::need(in->terms.merged != nullptr, "两融条款还没拉过");
   data::api::sina::Client cl(data::api::sina::kQuoteHost, market::quote::ip_pool().relay());
-  const auto secs = watch_set(&snap, *in);
+  const auto secs = quote_set(&snap, *in, QuoteUse::Trial);
   auto q = quotes_of(cl, secs);
   live::need(q.has_value(), "新浪取不到行情 (%zu 只)", secs.size());
   auto t = trial_of(*in);
   auto p = live::rebal::plan(snap, *q, *q, t);
   live::need(p.has_value(), "新浪没给齐要的行情");
+  std::vector<live::rebal::Bal> tgt(t.factors.size());
+  for (const auto &[code, xs] : p->by_code)
+    for (const auto &x : xs)
+      if (x.tgt)
+        tgt[x.factor].emplace_hint(tgt[x.factor].end(), code, x.tgt);
   nlohmann::json factors = nlohmann::json::array();
   for (size_t k = 0; k < t.factors.size(); ++k) {
     const auto &a = t.factors[k];
-    factors.push_back({{"key", a.key}, {"weight", a.weight}, {"on", a.on}, {"theo", a.theo}, {"tgt", p->tgt[k]}});
+    factors.push_back({{"key", a.key}, {"weight", a.weight}, {"on", a.on}, {"theo", a.theo}, {"tgt", tgt[k]}});
   }
   live::trace::note("plan", strf("试算: 买入 %s · 补齐 %.0f%% · %zu 单 · 成本 %.0f", wan(p->use).c_str(), p->alpha * 100, p->orders.size(), p->cost),
                     {{"cfg", live::rebal::to_json(in->cfg)}, {"facs", factors}, {"codes", t.codes ? nlohmann::json(*t.codes) : nlohmann::json()}, {"plan", live::rebal::to_json(*p)}});
-  return {in, std::move(*q), std::move(t), std::move(*p)};
+  return {in, std::move(*q), std::move(t), std::move(*p), std::move(tgt)};
 }
 
 // 按成交回写 (live/trade/Attrib.hpp): 动的各只 bal0 → bal1 的变动分给范围内的因子 (按键找; 其间资金改了结构, 找不到的不计), 各池随后跟上本池理论
@@ -205,7 +211,7 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
       if (const auto i = by.find(d.t.factors[k].key); d.t.factors[k].on && i != by.end()) {
         theo.push_back(&i->second->theo);
         due.push_back(&i->second->due);
-        tgt.push_back(&d.p.tgt[k]);
+        tgt.push_back(&d.tgt[k]);
         if (!d.t.codes)
           i->second->last = stamp;
       }
@@ -219,7 +225,7 @@ void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Sn
       live::attrib::write_back(theo, tgt, code, e);
       traded[code] = e > 0 ? live::kBuy : e < 0 ? live::kSell
                                                 : 0;
-      const std::optional<double> p = trade_px(s1, &d.quotes, code, e >= 0 ? live::kBuy : live::kSell);
+      const std::optional<double> p = trade_px(s1, d.quotes, code, e >= 0 ? live::kBuy : live::kSell);
       live::need(p.has_value(), "%s 取不到成交价, 池的账没回写", code.c_str());
       px[code] = *p;
     }
@@ -259,11 +265,11 @@ void rebal_task(Core &c) {
   const auto snap = sync(c);
   const std::string doubt = live::attrib::whole(*snap);
   live::need(doubt.empty(), "持仓不全, 不调仓 (免得按读漏的持仓买回): %s", doubt.c_str());
-  if (!snap->pendings.list.empty()) {
+  if (!snap->pendings.empty()) {
     std::string s;
-    for (const live::Pending &r : snap->pendings.list)
-      s += strf("%s%s %s %lld股", s.empty() ? "" : "、", r.code.c_str(), r.name.c_str(), static_cast<long long>(r.qty - r.filled));
-    live::fail(strf("还有 %zu 笔未成交委托 (%s), 撤掉或等成交后再调仓", snap->pendings.list.size(), s.c_str()));
+    for (const live::Pending &r : snap->pendings)
+      s += strf("%s%s %s %lld股", s.empty() ? "" : "、", r.code.c_str(), r.name.c_str(), static_cast<long long>(r.left()));
+    live::fail(strf("还有 %zu 笔未成交委托 (%s), 撤掉或等成交后再调仓", snap->pendings.size(), s.c_str()));
   }
   const Done done = plan_now(c, *snap);
   const live::rebal::Plan &p = done.p;
@@ -382,21 +388,13 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
 
 const PullSpec &spec(Pull p) { return def(p); }
 
-void LiveHub::submit(const std::string &code, int side, double size, live::Credit credit) {
-  assert(size > 0);
-  const live::Sec *sec = snapshot() ? snapshot()->positions.find(code) : nullptr;
-  if (!sec && snapshot())
-    sec = snapshot()->fills.by_code.find(code);
-  if (!sec) {
-    assert(in_->terms.merged);
-    const auto *t = in_->terms.merged->find(code);
-    assert(side == live::kBuy && live::rebal::why(t).empty());
-    sec = t;
-  }
-  const live::OrderReq o{*sec, side, credit};
-  start(c_, "下单", [o, size, in = in_](Core &c) {
+void LiveHub::submit(const live::board::Row &row, int side, double yuan, live::Credit credit) {
+  assert(yuan > 0 && row.quote && !row.closed && snapshot() && board().snap == snapshot());
+  assert(row.balance > 0 || (side == live::kBuy && in_->terms.merged && live::rebal::why(in_->terms.merged->find(row.code)).empty()));
+  const live::OrderReq o{row, side, credit};
+  start(c_, "下单", [o, yuan, in = in_](Core &c) {
     QuoteFeed feed(std::vector<live::Sec>{});
-    const OrderJob j = exec(c, *in, feed, o, size, "");
+    const OrderJob j = exec(c, *in, feed, o, yuan, "");
     live::need(j.st == JobSt::Ok, failed(j));
   });
 }

@@ -203,16 +203,16 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   return o;
 }
 
-void account_today(AccountLive &out, const Equity &e, float idx0, const live::Fills *f, const StockLive &y, const rule::Fee &fee) {
+void account_today(AccountLive &out, const Equity &e, float idx0, std::span<const live::Fill> fills, const StockLive &y, const rule::Fee &fee) {
   const Holdings &h = *out.view->hold;
   out.net = h.now(y);
   const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
   live::nav::Day d{y.date, out.net, e.today_flow(h.broker), 1, std::vector<live::nav::Hold>(h.list.begin(), h.list.end())};
   const auto &id = out.view->legs;
   std::vector<live::nav::Trade> trades; // 今日成交 → 日内回推 (槽至多到此刻的槽)
-  if (h.broker && f) {
-    trades.reserve(f->rows.size());
-    for (const live::Fill &x : f->rows)
+  if (h.broker) {
+    trades.reserve(fills.size());
+    for (const live::Fill &x : fills)
       trades.push_back(trade_of(x, static_cast<int>(n) - 1, fee));
   }
   const auto of = [&](const std::string &code) -> LegPrice {

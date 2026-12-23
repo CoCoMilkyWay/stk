@@ -31,32 +31,6 @@ void mark(bool hl, bool on) {
     dl->AddRectFilled(a, ImVec2(a.x + 2, b.y), ImGui::GetColorU32(kAcc));
 }
 
-// 两本股数都按代码有序, 归并一遍再按池内排名排。总览与选中面板共用。
-View view_of(const app::LiveHub &hub, TabBoardState &st) {
-  const auto &pv = hub.plan();
-  const auto *plan = pv.plan && pv.fund == hub.in().fund ? &*pv.plan : nullptr;
-  st.factors.update({hub.plan_gen(), hub.factor_gen()}, [&](TabBoardState::Factors &x) {
-    x.fs = app::flat(hub.fund());
-    assert(!plan || plan->tgt.size() == x.fs.size());
-    x.picks.resize(x.fs.size());
-    for (size_t k = 0; k < x.fs.size(); ++k) {
-      const auto &a = x.fs[k];
-      const Bal &now = a.factor->theo, &tgt = plan ? plan->tgt[k] : now;
-      auto &ps = x.picks[k];
-      ps.clear();
-      auto i = now.begin(), j = tgt.begin();
-      while (i != now.end() || j != tgt.end()) {
-        const auto &code = j == tgt.end() || (i != now.end() && i->first < j->first) ? i->first : j->first;
-        const int64_t n = i != now.end() && i->first == code ? (i++)->second : 0;
-        const int64_t t = j != tgt.end() && j->first == code ? (j++)->second : 0;
-        ps.push_back({code, hub.pct(a, code), n, t});
-      }
-      std::ranges::sort(ps, std::greater{}, [](const Pick &p) { return p.pct.value_or(-1); });
-    }
-  });
-  const auto &x = st.factors.val;
-  return {hub.split(), x.fs, x.picks, plan};
-}
 const char *act_text(const Pick &p) { return !p.theo ? "新进" : !p.tgt       ? "卖出"
                                                             : p.tgt > p.theo ? "加"
                                                             : p.tgt < p.theo ? "减"
@@ -99,24 +73,17 @@ void factor_bar(const View &v, const std::vector<Pick> &ps, const app::Fund::Fac
   }
 }
 
-// 因子 k 此刻的实际权重 = 理论持股 (exp = 试算的目标) 的市值占总资产; 目标权重 = 策略内等权 (FactorAt::share), 不可配
-double actual(const app::LiveHub &hub, const View &v, size_t k, bool exp) {
-  double mv = 0;
-  for (const auto &[c, n] : exp ? v.target(k) : v.fs[k].factor->theo)
-    mv += static_cast<double>(n) * v.price(c, hub);
-  return v.split.account.assets > 0 ? mv / v.split.account.assets : 0;
-}
-
 // 因子行: 名 · 实际权重 · 持仓条 · 持有 / 满仓 · 年换手; 整行可点, 各格悬停各一张卡
 void factor_row(app::LiveHub &hub, TabBoardState &st, const View &v, size_t k) {
-  const app::FactorAt &a = v.fs[k];
+  const app::FactorAt &a = v.data.fs[k];
   const app::Fund::Factor &f = *a.factor;
   const app::LiveHub::FactorInfo info = hub.info(f);
   const app::Inputs::Book *book = hub.in().book(f.key);
   const int cap = book ? book->cap : 0;
-  const double share = a.share(), money_f = share * v.split.account.assets, act = actual(hub, v, k, st.exp);
-  const auto &ps = v.picks[k];
-  const auto held = std::ranges::count_if(ps, [&](const Pick &p) { return (st.exp ? p.tgt : p.theo) > 0; });
+  const double share = a.share(), money_f = share * v.split.account.assets, act = v.actual(k, st.exp);
+  const auto &row = v.data.rows[k];
+  const auto &ps = row.picks;
+  const auto held = (st.exp ? row.exp : row.now).count;
   const ImVec4 col = factor_col(k);
   const app::Focus &fo = hub.in().focus;
 
@@ -181,14 +148,11 @@ void factor_row(app::LiveHub &hub, TabBoardState &st, const View &v, size_t k) {
 // 策略的自有 / 融资 / 现金: 各因子理论持股按持仓的融资占比拆, 现金 = 资金高出持仓的
 kit::Card money_card(const app::LiveHub &hub, const View &v, const std::string &title, const std::function<bool(const app::FactorAt &)> &in) {
   double own = 0, fin = 0, cash = 0, all = 0;
-  for (const app::FactorAt &a : v.fs) {
+  for (size_t k = 0; k < v.data.fs.size(); ++k) {
+    const auto &a = v.data.fs[k];
     if (!in(a))
       continue;
-    double mv = 0, f = 0;
-    for (const auto &[c, n] : a.factor->theo) {
-      const double x = static_cast<double>(n) * v.price(c, hub);
-      mv += x, f += x * v.split.fin_of(c);
-    }
+    const double mv = v.data.rows[k].now.mv, f = v.data.rows[k].fin;
     const double m = a.share() * v.split.account.assets;
     own += mv - f, fin += f, cash += std::max(0.0, m - mv), all += m;
   }
@@ -198,7 +162,7 @@ kit::Card money_card(const app::LiveHub &hub, const View &v, const std::string &
 // 一份未分配 (池 home 的 / 空 = 池外的) 与同处的现金 (池现金 ⇄ 池外现金), 两处同形: 只数 · 持仓占比 · 现金占比, 悬停逐只; 选中即调仓范围
 void free_row(app::LiveHub &hub, TabBoardState &st, const View &v, const std::string &home, double cash) {
   const Bal &free = v.split.free_in(home);
-  const double A = v.split.account.assets, held = A > 0 ? v.free_mv(home, hub) / A : 0;
+  const double A = v.split.account.assets, held = A > 0 ? v.data.pools.at(home).free / A : 0;
   const Seg segs[] = {{text(), pc(held)}, {cash < 0 ? kHot : gray(), " 现金 " + pc(A > 0 ? cash / A : 0)}};
   const std::string name = (home.empty() ? std::string("池外未分配") : std::string("未分配")) + strf(" %zu 只", free.size());
   if (box_head(hub, st, K::Free, home, name, gray(), segs, !home.empty())) {
@@ -208,7 +172,7 @@ void free_row(app::LiveHub &hub, TabBoardState &st, const View &v, const std::st
     size_t j = 0;
     for (const auto &[x, n] : free)
       if (j++ < kCardRows)
-        c.row(name_text(hub, x), money(hub, static_cast<double>(n) * v.price(x, hub)) + (v.split.fin_of(x) > 0 ? " · 融" : ""));
+        c.row(name_text(hub, x), money(hub, v.value(x, n)) + (v.split.fin_of(x) > 0 ? " · 融" : ""));
     if (free.size() > kCardRows)
       c.note(strf("另 %zu 只", free.size() - kCardRows));
     c.show();
@@ -248,8 +212,8 @@ void strat_box(app::LiveHub &hub, TabBoardState &st, const View &v, const live::
     right(gray(), "持有");
     ImGui::TableSetColumnIndex(4);
     right(gray(), "换手");
-    for (size_t k = 0; k < v.fs.size(); ++k)
-      if (v.fs[k].strat == &s)
+    for (size_t k = 0; k < v.data.fs.size(); ++k)
+      if (v.data.fs[k].strat == &s)
         factor_row(hub, st, v, k);
     ImGui::EndTable();
   }
@@ -279,11 +243,8 @@ void lock_box(app::LiveHub &hub, TabBoardState &st, const View &v) {
   const auto &locks = v.split.locks;
   if (locks.empty())
     return;
-  double mv = 0;
-  for (const std::string &c : locks)
-    mv += static_cast<double>(hub.snapshot()->balance(c)) * v.price(c, hub);
   begin_box("##lock", kit::Tone::Mid, focused(hub, K::Lock));
-  const Seg segs[] = {{text(), pc(v.split.account.assets > 0 ? mv / v.split.account.assets : 0)}};
+  const Seg segs[] = {{text(), pc(v.split.account.assets > 0 ? v.data.locked / v.split.account.assets : 0)}};
   const bool hover = box_head(hub, st, K::Lock, "", strf("锁仓 %zu 只", locks.size()), kHot, segs);
   const app::Focus &fo = hub.in().focus;
   mark(fo.kind == K::Stock && std::ranges::find(locks, fo.id) != locks.end(), false);
@@ -293,7 +254,7 @@ void lock_box(app::LiveHub &hub, TabBoardState &st, const View &v) {
   kit::Card c{.title = "锁仓 · 调仓不动"};
   c.note("退出了归属 (出了各池的持有, 池资金随之少了这份); 解锁回池外未分配, 在某池成分里即随对账进池");
   for (size_t j = 0; j < std::min(locks.size(), kCardRows); ++j)
-    c.row(name_text(hub, locks[j]), money(hub, static_cast<double>(hub.snapshot()->balance(locks[j])) * v.price(locks[j], hub)));
+    c.row(name_text(hub, locks[j]), money(hub, v.value(locks[j], hub.snapshot()->balance(locks[j]))));
   if (locks.size() > kCardRows)
     c.note(strf("另 %zu 只", locks.size() - kCardRows));
   c.show();
@@ -308,21 +269,14 @@ void account_bar(const app::LiveHub &hub, TabBoardState &st, const View &v) {
     ImVec4 col;
   };
   std::vector<Part> parts;
-  const auto val = [&](const std::string &c, int64_t n) { return static_cast<double>(n) * v.price(c, hub); };
+  parts.reserve(hub.fund().pools.size() + 3);
   for (size_t i = 0; i < hub.fund().pools.size(); ++i) {
     const live::app::Fund::Pool &p = hub.fund().pools[i];
-    Part x{.name = pool_name(st, p.name), .free = v.free_mv(p.name, hub), .cash = p.cash, .col = kPoolCols[i % kPoolCols.size()]};
-    for (const app::FactorAt &a : v.fs)
-      if (a.pool == &p)
-        for (const auto &[c, n] : a.factor->theo)
-          x.own += val(c, n);
-    parts.push_back(std::move(x));
+    const auto &pool = v.data.pools.at(p.name);
+    parts.push_back({pool_name(st, p.name), pool.held, pool.free, p.cash, kPoolCols[i % kPoolCols.size()]});
   }
-  Part lock{.name = "锁仓", .col = kHot};
-  for (const std::string &c : v.split.locks)
-    lock.own += val(c, hub.snapshot()->balance(c));
-  parts.push_back(std::move(lock));
-  parts.push_back({.name = "池外未分配", .free = v.free_mv("", hub), .col = gray()});
+  parts.push_back({.name = "锁仓", .own = v.data.locked, .col = kHot});
+  parts.push_back({.name = "池外未分配", .free = v.data.pools.at("").free, .col = gray()});
   parts.push_back({.name = "池外现金", .own = std::max(0.0, v.split.out_cash), .col = ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered)});
   const double assets = v.split.account.assets;
   const float h = ImGui::GetTextLineHeight() * 0.5f, w = ImGui::GetContentRegionAvail().x;

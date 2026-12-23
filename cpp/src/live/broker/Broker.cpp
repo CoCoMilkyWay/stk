@@ -7,11 +7,38 @@
 #include <cassert>
 #include <chrono>
 #include <mutex>
+#include <tuple>
 #include <utility>
 
 namespace live {
 
-bool synced(const Position &h, const Traded *f) { return h.balance <= 0 || h.traded == (f ? f->qty : Sides<int64_t>{}); }
+Snapshot::Snapshot(std::vector<Fill> f, Keyed<Position> h, std::vector<Pending> o, Keyed<Debt> d, Account a)
+    : fills(std::move(f)), positions(std::move(h)), pendings(std::move(o)), debts(std::move(d)), account(a) {
+  std::ranges::stable_sort(fills, {}, [](const Fill &x) { return std::tie(x.sec, x.fill_id); });
+  const auto group = [&](const Sec &s) -> Activity & {
+    const auto [i, fresh] = activity.at.try_emplace(s.code, activity.list.size());
+    if (fresh)
+      activity.list.push_back(Activity{s});
+    return activity.list[i->second];
+  };
+  for (size_t i = 0; i < fills.size(); ++i) {
+    const Fill &x = fills[i];
+    Activity &r = group(x);
+    need(r.exch == x.exch, "成交 %s 沪深标志不一致", x.code.c_str());
+    r.filled.rows.push_back(i);
+    r.filled.qty[x.side] += x.qty;
+    r.amount[x.side] += x.amount;
+  }
+  n_traded_ = activity.list.size();
+  for (size_t i = 0; i < pendings.size(); ++i) {
+    const Pending &x = pendings[i];
+    Activity &r = group(x);
+    r.open.rows.push_back(i);
+    r.open.qty[x.side] += x.left();
+  }
+}
+
+bool synced(const Position &h, const Activity *a) { return h.balance <= 0 || h.traded == (a ? a->filled.qty : Sides<int64_t>{}); }
 
 Orphans orphans(const Snapshot &s) {
   Orphans out;
@@ -121,20 +148,19 @@ struct Broker::Core : base::Detached {
 
   // 一轮读进一份局部的 Snapshot: 成交与持仓读的那一刻之间又有成交即对不上, 重读至多 kSyncTries 遍, 仍不对留给上层标出
   Snapshot round() {
-    Snapshot s;
     for (int i = 1;; ++i) {
-      {
+      Snapshot s = [&] {
         trace::Span sp("读");
-        s = d->read();
-      }
-      const bool ok = std::all_of(s.positions.list.begin(), s.positions.list.end(), [&](const Position &h) { return synced(h, s.fills.by_code.find(h.code)); });
+        return d->read();
+      }();
+      const bool ok = std::ranges::all_of(s.positions.list, [&](const Position &h) { return synced(h, s.activity.find(h.code)); });
       if (!ok)
         trace::ev("unsynced", {{"try", i}});
-      if (ok || i == kSyncTries)
-        break;
+      if (ok || i == kSyncTries) {
+        s.at = sec_now();
+        return s;
+      }
     }
-    s.at = sec_now();
-    return s;
   }
 
   void tick() {

@@ -382,8 +382,8 @@ public:
   };
   FactorInfo info(const Fund::Factor &f) const;
 
-  // 持仓页 code 那只 (持仓 / 今日成交里的, 或表末可作担保品买入的只许买) 按 size 元下一单, 委托价随配置; 有事务在跑即不收
-  void submit(const std::string &code, int side, double size, live::Credit credit);
+  // 持仓行可买卖, 表末可作担保品买入的只许买; 按额下一单, 委托价随配置
+  void submit(const live::board::Row &row, int side, double yuan, live::Credit credit);
   void pull(Pull p);      // 后台拉 p
   void run();             // 后台执行调仓 (快照须齐、无待确认的清掉)
   void repay(double cap); // 后台现金还款: 已清仓仍负债 (live::orphans, 欠款少的先还) 的融资合约, 共至多 cap 元 (∞ = 全部还清; 客户端另以可用金额封顶)

@@ -26,8 +26,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace live {
@@ -66,12 +68,17 @@ struct Fill : Entrust {
 struct Pending : Entrust {
   std::string status; // 已报 · 部成 …
   int64_t filled = 0; // 已成 [股]
+  int64_t left() const { return qty - filled; }
 };
 
-// 一只当日成交的合计: {方向: Σ 股} / {方向: Σ 元}
-struct Traded : Sec {
-  Sides<int64_t> qty;
-  Sides<double> amount;
+// 一只的成交 / 挂单: 逐笔保留原表行号, 汇总按买卖分侧
+struct Activity : Sec {
+  struct Flow {
+    std::vector<size_t> rows;
+    Sides<int64_t> qty;
+  };
+  Flow filled, open;
+  Sides<double> amount; // 成交额 [元]
 };
 
 // 一只融资负债
@@ -97,13 +104,8 @@ struct Keyed {
   }
 };
 
-struct Fills {
-  std::vector<Fill> rows; // 时间序
-  Keyed<Traded> by_code;
-};
-
-// 持仓 h 的今买 / 今卖与成交合计 f (空 = 今日没有成交) 相符; 余额为 0 的不核. 不符 = 两问之间又有成交, 其一旧了
-bool synced(const Position &h, const Traded *f);
+// 持仓 h 的今买 / 今卖与成交合计相符; 余额为 0 的不核
+bool synced(const Position &h, const Activity *a);
 
 // 信用账户 (读时)
 struct Account {
@@ -113,17 +115,24 @@ struct Account {
 
 // 客户端读到的一份: 五样同一轮读齐才整份发布 (见文件头); 负债、信用账户与持仓同轮, 可用保证金按读时校准即以这一份为准
 struct Snapshot {
-  Fills fills;
+  std::vector<Fill> fills; // 时间序
   Keyed<Position> positions;
-  Keyed<Pending> pendings;
+  std::vector<Pending> pendings;
   Keyed<Debt> debts; // 按代码
   Account account;
   int at = -1; // 本轮读完于 (当日秒); Driver::read 不填, Broker 填
+  Keyed<Activity> activity; // 成交首见序, 其后为只有挂单的
+
+  Snapshot(std::vector<Fill> f, Keyed<Position> h, std::vector<Pending> o, Keyed<Debt> d, Account a);
+  std::span<const Activity> traded() const { return {activity.list.data(), n_traded_}; }
 
   int64_t balance(const std::string &code) const {
     const Position *p = positions.find(code);
     return p ? p->balance : 0;
   }
+
+private:
+  size_t n_traded_ = 0;
 };
 
 // 已清仓仍负债: 融资负债里本只已无持仓 (余额 0) 的, 负债金额升序 (现金还款按此序还)

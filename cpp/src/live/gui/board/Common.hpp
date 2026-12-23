@@ -101,40 +101,24 @@ inline ImVec4 weight_col(const std::optional<double> &w, double top) {
 //   摊平的因子与各自的目标 (试算对得上即其目标, 否则理论) · 试算
 struct View {
   const live::attrib::Split &split;
-  const std::vector<app::FactorAt> &fs;
-  const std::vector<std::vector<Pick>> &picks;
+  const TabBoardState::Factors &data;
+  const live::Quotes *quotes;
   const live::rebal::Plan *plan = nullptr;
-  const Bal &target(size_t k) const { return plan ? plan->tgt[k] : fs[k].factor->theo; }
+  double actual(size_t k, bool exp) const {
+    const auto &r = data.rows[k];
+    return split.account.assets > 0 ? (exp ? r.exp : r.now).mv / split.account.assets : 0;
+  }
   int64_t want(const live::board::Row &r) const { return plan ? plan->target(r.code, r.balance) : r.balance; }
   // 持仓的取快照现价, 其余取行情
-  double price(const std::string &c, const app::LiveHub &hub) const {
+  double price(const std::string &c) const {
     if (const auto i = split.prices.find(c); i != split.prices.end())
       return i->second;
-    const auto &q = hub.board().quotes;
-    const auto j = q ? q->find(c) : live::Quotes::const_iterator{};
-    return q && j != q->end() ? j->second.price : 0;
+    if (quotes)
+      if (const auto i = quotes->find(c); i != quotes->end())
+        return i->second.price;
+    return 0;
   }
-  // 一份未分配 (池名, 空 = 池外) 的市值
-  double free_mv(const std::string &home, const app::LiveHub &hub) const {
-    double mv = 0;
-    for (const auto &[c, n] : split.free_in(home))
-      mv += static_cast<double>(n) * price(c, hub);
-    return mv;
-  }
-  // c 的未分配: 各处之和 / 所在的那份 (先池后池外; 没有 = 空)
-  int64_t free_at(const std::string &c) const {
-    int64_t n = 0;
-    for (const auto &[home, b] : split.free)
-      if (const auto i = b.find(c); i != b.end())
-        n += i->second;
-    return n;
-  }
-  std::string home(const std::string &c) const {
-    for (const auto &[h, b] : split.free)
-      if (!h.empty() && b.contains(c))
-        return h;
-    return {};
-  }
+  double value(const std::string &c, int64_t n) const { return static_cast<double>(n) * price(c); }
 };
 using live::rebal::at;
 
@@ -195,8 +179,6 @@ inline void dot(const ImVec4 &c) {
 inline std::string rank_text(const std::optional<float> &p) { return p ? strf("前 %.0f%%", std::max(1.0f, (1 - *p) * 100)) : "无分"; }
 
 // ---- 各件入口 (实现: board/Overview.cpp · Select.cpp · Groups.cpp · Table.cpp) ----
-View view_of(const app::LiveHub &hub, TabBoardState &st);
-double actual(const app::LiveHub &hub, const View &v, size_t k, bool exp);
 void overview(app::LiveHub &hub, TabBoardState &st, const View &v);
 void lock_btn(app::LiveHub &hub, const std::string &code);
 void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v);

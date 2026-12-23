@@ -1,5 +1,5 @@
 // 实盘: 持仓页一帧 — 快照的持仓 × 当日成交 × 行情, 按代码对齐 (纯函数, 只出数字, 格式化归 UI)
-//   三张表同以代码为键: 持仓 pos、成交合计 fills.by_code、行情 quotes; 对齐成 (h, f):
+//   三张表同以代码为键: 持仓 positions、成交与挂单 activity、行情 quotes; 对齐成 (h, f):
 //     h 空 = 今日清仓 (持仓表已无此行或余额为 0, 只有当日列), f 空 = 今日该只没有成交
 //   一行由几组列拼成, 缺了某组要的输入即整组空:
 //     标识: 代码 / 名称 / 是否今日清仓 / 行情 (现价、盘口, 行情图也用);
@@ -23,8 +23,7 @@ namespace live::board {
 template <class T>
 using Grid = Sides<std::array<T, kNotionals.size()>>;
 
-struct Row {
-  std::string code, name;
+struct Row : Sec {
   int64_t balance = 0;
   bool closed = false; // 无持仓: 今日清仓 ⇄ 表末候选
   const Quote *quote = nullptr;
@@ -45,6 +44,6 @@ struct Frame {
 // 持仓 (余额 > 0) 在前、今日清仓在后; 有一只没行情 → 无; 两表市场不一致 → Fail. Row::quote 指向 quotes
 std::optional<Frame> view(const Snapshot &s, const Quotes &quotes);
 // 目标 / 名单的候选行: 可买且有行情才给盘口与当日涨跌, 否则只出标识
-Row candidate(const std::string &code, const std::string &name, const Quote *q);
+Row candidate(Sec sec, const Quote *q);
 
 } // namespace live::board

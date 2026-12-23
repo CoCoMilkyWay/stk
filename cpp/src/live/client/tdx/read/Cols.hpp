@@ -2,7 +2,7 @@
 //   应答 = 各行各列的串, 列序即协议字典里该功能号的出参序;
 //   kFuncs 各布局应答它的功能号; kCols 行的各成员 ← 各布局的列号 (kNone = 该布局没有) 经转型 as::*,
 //     各列带客户端字段名 (shim test fields 对协议字典核); check(行) 行级交叉校验; Index 各行 → 读出的样子
-//   Unique<键> 键不重 → Keyed<行> / Tally 成交 → 时间序 + 按代码合计 (Fills) / Pairs 名称不重 → 名称 → 数值原文 / Plain 行原序
+//   Unique<键> 键不重 → Keyed<行> / Pairs 名称不重 → 名称 → 数值原文 / Plain 行原序
 //   逐格转型的校验在热路径上 (担保品近万行): 原因只在不符时才拼 (need 的格式形)
 #pragma once
 
@@ -151,16 +151,13 @@ struct Unique {
   static Keyed<Row> build(const char *tab, std::vector<Row> rows) {
     Keyed<Row> out;
     out.list.reserve(rows.size());
+    out.at.reserve(rows.size());
     for (Row &r : rows) {
       const std::string k = key(r);
       need(out.add(k, std::move(r)), "%s键 %s 有重复", tab, k.c_str());
     }
     return out;
   }
-};
-
-struct Tally {
-  static Fills build(const char *tab, std::vector<Fill> rows);
 };
 
 struct Pairs {

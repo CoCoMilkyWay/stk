@@ -113,8 +113,8 @@ std::map<std::string, double> holdings(const std::vector<CashFlow> &rows) {
 // 流水累计的持仓 + 今日成交 对 券商持仓: 对不上的各只 "代码 流水/券商" (对上 → 空)
 std::string reconcile(const std::vector<CashFlow> &rows, const Snapshot &s) {
   std::map<std::string, double> want = holdings(rows), got;
-  for (const Traded &f : s.fills.by_code.list)
-    want[f.code] += static_cast<double>(f.qty[kBuy] - f.qty[kSell]);
+  for (const Activity &a : s.traded())
+    want[a.code] += static_cast<double>(a.filled.qty[kBuy] - a.filled.qty[kSell]);
   for (const Position &p : s.positions.list)
     got[p.code] += static_cast<double>(p.balance);
   std::set<std::string> codes;

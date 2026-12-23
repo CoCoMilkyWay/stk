@@ -55,9 +55,9 @@
 #include "market/gui/Chart.hpp"
 
 #include <map>
-#include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -74,10 +74,9 @@ namespace live::gui {
 inline constexpr double kSlipOk = 10, kSlipHi = 20; // [万分之一]
 inline constexpr float kFontScale = 0.85f;          // 左栏字号 / 基准字号
 
-struct Pick {
+struct Pick : live::rebal::Allocation {
   std::string code;
   std::optional<float> pct;
-  int64_t theo = 0, tgt = 0;
 };
 
 struct TabBoardState {
@@ -86,13 +85,36 @@ struct TabBoardState {
     kit::SheetSort sort;
     bool operator==(const OrderKey &) const = default;
   };
-  struct Flows {
-    std::map<std::string, std::vector<const live::Fill *>> fills;
-    std::map<std::string, std::vector<const live::Pending *>> pendings;
-  };
   struct Factors {
+    struct Exposure {
+      double mv = 0;
+      size_t count = 0;
+    };
+    struct Row {
+      std::vector<Pick> picks; // 排名序
+      Exposure now, exp;
+      double fin = 0;
+    };
+    struct Stock {
+      std::vector<const Pick *> owners; // 指向排好序的 picks, 按资金序
+      const app::Fund::Pool *pool = nullptr; // 风控取首个持有它的池
+      int64_t free = 0;
+      bool pooled = false;
+    };
+    struct Pool {
+      double held = 0, free = 0;
+      std::vector<std::pair<std::string, double>> unassigned; // 市值序
+    };
     std::vector<app::FactorAt> fs;
-    std::vector<std::vector<Pick>> picks; // [因子] 理论与目标的并, 池内排名序
+    std::vector<Row> rows;
+    std::unordered_map<std::string, Stock> stocks;
+    std::map<std::string, Pool> pools;
+    double locked = 0;
+    const Stock &stock(const std::string &code) const {
+      static const Stock none;
+      const auto i = stocks.find(code);
+      return i == stocks.end() ? none : i->second;
+    }
   };
   struct Lines {
     struct Legs {
@@ -104,9 +126,8 @@ struct TabBoardState {
     std::vector<live::board::Row> tail; // 目标在前, 名单在后
   };
   base::Stage<OrderKey, std::vector<size_t>> order;
-  base::Stage<std::pair<uint64_t, uint64_t>, Factors> factors;
+  base::Stage<std::tuple<uint64_t, uint64_t, uint64_t>, Factors> factors;
   base::Stage<std::pair<uint64_t, uint64_t>, Lines> lines;
-  base::Stage<std::shared_ptr<const live::Snapshot>, Flows> flows;
   std::string sel;                                   // 选中的代码 (行情图看它)
   bool fin = false;                                  // 持仓行买入走融资
   bool armed = false;                                // 解锁买卖

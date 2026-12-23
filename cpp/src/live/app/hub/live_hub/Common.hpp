@@ -126,8 +126,9 @@ void save_attrib(const Fund &f, const std::set<std::string> &lock);
 std::vector<double> shares_of(const Fund &f, const live::attrib::Split &sp);
 live::rebal::Trial trial_of(const Inputs &in);
 // ---- 行情 (live_hub/Quote.cpp) ----
-std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in);
-std::optional<double> trade_px(const live::Snapshot &s, const live::Quotes *quotes, const std::string &code, int side);
+enum class QuoteUse { Board, Trial };
+std::vector<live::Sec> quote_set(const live::Snapshot *snap, const Inputs &in, QuoteUse use);
+std::optional<double> trade_px(const live::Snapshot &s, const live::Quotes &quotes, const std::string &code, int side);
 // ---- 事务 (live_hub/Txn.cpp) ----
 void pull_run(Core &c, Pull p);
 bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(Core &)> fn);

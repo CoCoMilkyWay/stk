@@ -7,8 +7,9 @@ namespace live::app::detail {
 
 // ---- 行情 ----
 
-// 持仓、今日成交、负债、各因子的成员与理论持股、名单里可买的, 按代码去重 (因子的取本地库的市场)
-std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
+// 试算只取持仓、负债、池持有与范围内成员; 页面另看今日清仓、全部成员与可买名单
+std::vector<live::Sec> quote_set(const live::Snapshot *snap, const Inputs &in, QuoteUse use) {
+  const bool board = use == QuoteUse::Board;
   std::vector<live::Sec> v;
   std::unordered_set<std::string> seen;
   const auto add = [&](const live::Sec &s) {
@@ -20,19 +21,22 @@ std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
       add(h);
     for (const live::Debt &d : snap->debts.list)
       add(d);
-    for (const live::Traded &f : snap->fills.by_code.list)
-      add(f);
+    if (board)
+      for (const live::Activity &a : snap->traded())
+        add(a);
   }
   const auto add_code = [&](const std::string &c) { add({c, {}, rule::exch_of(c)}); };
   for (const Fund::Pool &p : in.fund->pools) // 池持有 ⊇ 本池各因子的理论持股
     for (const auto &[c, n] : p.held)
       add_code(c);
-  each(*in.fund, [&](const Fund::Pool &, const Fund::Strat &, const Fund::Factor &a) {
+  each(*in.fund, [&](const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a) {
+    if (!board && !in_scope(in.focus, Focus::Use::Rebal, p, s, a))
+      return;
     if (const Inputs::Book *b = in.book(a.key))
       for (const std::string &c : b->members)
         add_code(c);
   });
-  if (in.terms.merged)
+  if (board && in.terms.merged)
     for (const auto &code : in.list->codes)
       if (const auto *t = in.terms.merged->find(code); live::rebal::why(t).empty())
         add(*t);
@@ -40,14 +44,13 @@ std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in) {
 }
 
 // code 的成交价 (池的账用): 快照 s 里当日 side 方向的成交均价 › s 的持仓现价 › 行情现价; 都没有 → 空
-std::optional<double> trade_px(const live::Snapshot &s, const live::Quotes *quotes, const std::string &code, int side) {
-  if (const live::Traded *f = s.fills.by_code.find(code); f && f->qty[side] > 0)
-    return f->amount[side] / static_cast<double>(f->qty[side]);
+std::optional<double> trade_px(const live::Snapshot &s, const live::Quotes &quotes, const std::string &code, int side) {
+  if (const live::Activity *a = s.activity.find(code); a && a->filled.qty[side] > 0)
+    return a->amount[side] / static_cast<double>(a->filled.qty[side]);
   if (const live::Position *h = s.positions.find(code); h && h->price > 0)
     return h->price;
-  if (quotes)
-    if (const auto i = quotes->find(code); i != quotes->end() && i->second.price > 0)
-      return i->second.price;
+  if (const auto i = quotes.find(code); i != quotes.end() && i->second.price > 0)
+    return i->second.price;
   return std::nullopt;
 }
 

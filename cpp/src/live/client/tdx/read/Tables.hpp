@@ -68,7 +68,7 @@ struct Fills {
       col<&Row::order_id, as::Text>("委托编号", 11),
       col<&Row::exch, as::Flag>("账号类别", 13), // 与列 12 股东代码同市场
   };
-  using Index = cols::Tally;
+  using Index = cols::Plain;
   static void check(const Row &r); // 价 / 量为正、额 ≈ 价 × 量
 };
 

@@ -155,7 +155,7 @@ Account account_of(const std::map<std::string, std::string> &c) {
 
 Snapshot reads() {
   auto [fills, positions, pendings, debts, assets] = read(kReads);
-  return {std::move(fills), std::move(positions), std::move(pendings), std::move(debts), account_of(assets)};
+  return {std::move(fills), std::move(positions), std::move(pendings.list), std::move(debts), account_of(assets)};
 }
 
 Terms terms() {

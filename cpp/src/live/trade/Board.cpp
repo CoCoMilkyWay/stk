@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace live::board {
 
@@ -32,9 +33,9 @@ void hold(Row &r, const Position &h) {
   depth(r);
 }
 
-void today(Row &r, const Traded *f) {
+void today(Row &r, const Activity *f) {
   const double bal = static_cast<double>(r.balance);
-  const double traded = f ? static_cast<double>(f->qty[kBuy] - f->qty[kSell]) : 0;
+  const double traded = f ? static_cast<double>(f->filled.qty[kBuy] - f->filled.qty[kSell]) : 0;
   const double bought = f ? f->amount[kBuy] : 0, sold = f ? f->amount[kSell] : 0;
   const double base = (bal - traded) * r.quote->last_close;
   r.day_pnl = bal * r.quote->price - base - (bought - sold);
@@ -47,16 +48,16 @@ double cents(double x) { return std::round(x * 100) / 100; }
 
 std::optional<Frame> view(const Snapshot &s, const Quotes &quotes) {
   Frame fr;
-  fr.rows.reserve(s.positions.list.size() + s.fills.by_code.list.size());
+  fr.rows.reserve(s.positions.list.size() + s.traded().size());
   const Position *top = nullptr;
   double held = 0;
   Grid<double> num, den;
-  const auto append = [&](const Sec &sec, const Position *h, const Traded *f) {
+  const auto append = [&](const Sec &sec, const Position *h, const Activity *f) {
     const auto q = quotes.find(sec.code);
     if (q == quotes.end())
       return false;
-    Row &r = fr.rows.emplace_back();
-    r.code = sec.code, r.name = sec.name, r.closed = !h, r.quote = &q->second;
+    Row &r = fr.rows.emplace_back(sec);
+    r.closed = !h, r.quote = &q->second;
     if (h) {
       hold(r, *h);
       fr.market_value += *r.market_value;
@@ -81,13 +82,13 @@ std::optional<Frame> view(const Snapshot &s, const Quotes &quotes) {
       top = &h;
     if (h.balance <= 0)
       continue;
-    const Traded *f = s.fills.by_code.find(h.code);
-    if (f)
+    const Activity *f = s.activity.find(h.code);
+    if (f && !f->filled.rows.empty())
       need(h.exch == f->exch, "%s %s 成交与持仓的市场不一致 (持仓 %s, 成交 %s)", h.code.c_str(), h.name.c_str(), rule::kExchDefs[h.exch].name, rule::kExchDefs[f->exch].name);
     if (!append(h, &h, f))
       return std::nullopt;
   }
-  for (const Traded &f : s.fills.by_code.list)
+  for (const Activity &f : s.traded())
     if (s.balance(f.code) <= 0 && !append(f, nullptr, &f))
       return std::nullopt;
 
@@ -111,8 +112,9 @@ std::optional<Frame> view(const Snapshot &s, const Quotes &quotes) {
   return fr;
 }
 
-Row candidate(const std::string &code, const std::string &name, const Quote *q) {
-  Row r{.code = code, .name = name, .quote = q};
+Row candidate(Sec sec, const Quote *q) {
+  Row r{std::move(sec)};
+  r.quote = q;
   if (q) {
     if (q->last_close > 0)
       r.day_pnl_pct = (q->price / q->last_close - 1) * 100;

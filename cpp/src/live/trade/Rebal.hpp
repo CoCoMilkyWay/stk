@@ -138,10 +138,9 @@ struct Leg {
 };
 
 struct Hold {
-  std::string code, name;
+  std::string code;
   bool financeable = false;
-  std::optional<double> ratio, rate; // 融资保证金比例 / 担保折算率 (同 Target: 不在两融条款即无)
-  double value = 0, sellable = 0;
+  std::optional<double> ratio, rate; // 融资保证金比例 / 担保折算率
   // 持仓 / 可卖 / 非融资持仓 (= 持仓 − 融资部分, 融资部分 = min(负债数量, 持仓)) [股]; 可卖不含今日买入的 (T+1)
   int64_t bal = 0, avail = 0, own = 0;
   double debt = 0; // 本只融资负债额 [元]; > 0 即卖出回款先还它 (见文件头「卖出还款」)
@@ -187,9 +186,7 @@ struct Trial {
 
 // 要买的一只 (动的各只里目标高于卖后持仓的): 不可买 why / 不补 skip / 补的一腿
 struct Target {
-  std::string code, name, why, skip;
-  bool financeable = false;
-  std::optional<double> ratio, rate, held, need; // held = 卖后市值, need = 缺口额
+  std::string code, why, skip;
   Leg leg;
 };
 
@@ -201,6 +198,12 @@ struct Sheet {
   std::optional<double> maint;
 };
 
+// 同一只的各因子按资金序排列; 缺一侧即 0
+struct Allocation {
+  size_t factor;
+  int64_t theo, tgt;
+};
+
 struct Plan {
   Sheet now, exp;
   double use = 0, cost = 0, R = 0;  // 买入额 / 成本 / 卖出还款
@@ -209,8 +212,8 @@ struct Plan {
   double alpha = 1, save = 0;       // 总补齐率 / 抵消
   std::vector<double> budget, fill; // [池] 预算 (池现金 + 归本池的卖出回款) × pct / 补齐率 (含合计的缩)
   int picked = 0, gaps = 0;         // 下了买单的只数 / 补得了的缺口只数
-  std::vector<Bal> tgt;             // [因子] 目标股数
-  Bal free, want;                   // 未分配 / 账户目标 (只列动的)
+  std::map<std::string, std::vector<Allocation>> by_code;
+  Bal want;                         // 账户目标 (只列动的)
   std::set<std::string> capped, frozen;
   std::vector<Hold> holds;
   std::vector<Target> targets;

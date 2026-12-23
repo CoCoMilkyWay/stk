@@ -23,11 +23,11 @@ void info_line(app::LiveHub &hub) {
   const auto &snap = *v.snap;
   std::string s;
   int n = 0;
-  for (const live::Pending &o : snap.pendings.list)
-    if (!snap.balance(o.code) && !snap.fills.by_code.find(o.code)) {
+  for (const live::Pending &o : snap.pendings)
+    if (!snap.balance(o.code) && snap.activity.find(o.code)->filled.rows.empty()) {
       ++n;
       s += strf("%s%s %s %lld股 @%.3f %s", s.empty() ? "" : "、", live::side_name(o.side), sec_text(hub, o).c_str(),
-                static_cast<long long>(o.qty - o.filled), o.price, o.status.c_str());
+                static_cast<long long>(o.left()), o.price, o.status.c_str());
     }
   if (!n && v.frame->rows.empty())
     return ImGui::TextDisabled("无持仓");
@@ -39,27 +39,16 @@ void info_line(app::LiveHub &hub) {
 }
 
 // 状态列: 今日成交 ●、挂单 ○, 按方向着色
-using Flows = TabBoardState::Flows;
-Flows flows_of(const live::Snapshot &s) {
-  Flows f;
-  for (const live::Fill &x : s.fills.rows)
-    f.fills[x.code].push_back(&x);
-  for (const live::Pending &x : s.pendings.list)
-    f.pendings[x.code].push_back(&x);
-  return f;
-}
-void flow_cell(const Flows &f, const std::string &code, bool priv) {
-  const auto fi = f.fills.find(code);
-  const auto oi = f.pendings.find(code);
-  if (priv) {
-    if (fi != f.fills.end() || oi != f.pendings.end())
-      masked();
+void flow_cell(const live::Snapshot &snap, const std::string &code, bool priv) {
+  const auto *a = snap.activity.find(code);
+  if (!a)
     return;
-  }
+  if (priv)
+    return masked();
   bool any = false, hover = false;
-  const auto mark_side = [&](const char *m, auto &xs) {
+  const auto mark_side = [&](const char *m, const live::Activity::Flow &xs) {
     for (const int s : live::kSides)
-      if (std::any_of(xs.begin(), xs.end(), [&](auto *x) { return x->side == s; })) {
+      if (xs.qty[s]) {
         if (any)
           ImGui::SameLine(0, 0);
         text_col(side_col(s), m);
@@ -67,23 +56,25 @@ void flow_cell(const Flows &f, const std::string &code, bool priv) {
         any = true;
       }
   };
-  if (fi != f.fills.end())
-    mark_side("●", fi->second);
-  if (oi != f.pendings.end())
-    mark_side("○", oi->second);
+  mark_side("●", a->filled);
+  mark_side("○", a->open);
   if (!hover)
     return;
   std::string tips;
-  if (fi != f.fills.end()) {
-    tips += strf("成交 %zu 笔\n", fi->second.size());
-    for (const live::Fill *x : fi->second)
-      tips += strf("  %s %s %lld股 @%.3f\n", live::side_name(x->side), base::hms(x->sec).c_str(), static_cast<long long>(x->qty), x->price);
+  if (!a->filled.rows.empty()) {
+    tips += strf("成交 %zu 笔\n", a->filled.rows.size());
+    for (const size_t i : a->filled.rows) {
+      const auto &x = snap.fills[i];
+      tips += strf("  %s %s %lld股 @%.3f\n", live::side_name(x.side), base::hms(x.sec).c_str(), static_cast<long long>(x.qty), x.price);
+    }
   }
-  if (oi != f.pendings.end()) {
-    tips += strf("挂单 %zu 笔\n", oi->second.size());
-    for (const live::Pending *x : oi->second)
-      tips += strf("  %s %s %lld%s股 @%.3f %s\n", live::side_name(x->side), base::hms(x->sec).c_str(), static_cast<long long>(x->qty - x->filled),
-                   x->filled ? strf("/%lld", static_cast<long long>(x->qty)).c_str() : "", x->price, x->status.c_str());
+  if (!a->open.rows.empty()) {
+    tips += strf("挂单 %zu 笔\n", a->open.rows.size());
+    for (const size_t i : a->open.rows) {
+      const auto &x = snap.pendings[i];
+      tips += strf("  %s %s %lld%s股 @%.3f %s\n", live::side_name(x.side), base::hms(x.sec).c_str(), static_cast<long long>(x.left()),
+                   x.filled ? strf("/%lld", static_cast<long long>(x.qty)).c_str() : "", x.price, x.status.c_str());
+    }
   }
   kit::tip("%s", tips.c_str());
 }
@@ -140,7 +131,7 @@ void order_cell(app::LiveHub &hub, TabBoardState &st, const live::board::Row &r,
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       kit::tip("%s", btn_tip(x, s).c_str());
     if (hit)
-      hub.submit(r.code, s, n, s > 0 && st.fin ? live::Credit::Margin : live::Credit::Plain);
+      hub.submit(r, s, n, s > 0 && st.fin ? live::Credit::Margin : live::Credit::Plain);
   }
   ImGui::PopStyleVar();
   ImGui::EndDisabled();
@@ -520,7 +511,7 @@ TabBoardState::Lines lines_of(const app::LiveHub &hub, const live::board::Frame 
       if (const auto j = quotes.find(code); j != quotes.end())
         q = &j->second;
     }
-    out.tail.push_back(live::board::candidate(code, hub.name_of(code, t ? t->name : code), q));
+    out.tail.push_back(live::board::candidate({code, hub.name_of(code, term ? term->name : code), term ? term->exch : rule::exch_of(code)}, q));
   };
   if (plan) {
     for (const auto &h : plan->holds)
@@ -536,8 +527,6 @@ TabBoardState::Lines lines_of(const app::LiveHub &hub, const live::board::Frame 
 
 void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::RiskHub &risk, TabBoardState &st, const View &v, const live::board::Frame &f, bool can) {
   const live::Snapshot &s = *hub.board().snap;
-  st.flows.update(hub.board().snap, [&](Flows &x) { x = flows_of(s); });
-  const Flows &flows = st.flows.val;
   const auto *plan = v.plan;
   st.lines.update({hub.board_gen(), hub.plan_gen()}, [&](auto &x) { x = lines_of(hub, f, plan); });
   const auto &lines = st.lines.val;
@@ -727,7 +716,7 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     if (r.position_pct)
       right(wc, strf("%.2f", *r.position_pct));
     ImGui::TableSetColumnIndex(kColFlow);
-    flow_cell(flows, r.code, priv);
+    flow_cell(s, r.code, priv);
     if (h) {
       fin_cell(h->financeable, h->rate, h->ratio);
       fin += h->financeable;
@@ -776,8 +765,8 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
   if (priv)
     masked();
   else {
-    ImGui::Text("●%zu", s.fills.rows.size());
-    ImGui::Text("○%zu", s.pendings.list.size());
+    ImGui::Text("●%zu", s.fills.size());
+    ImGui::Text("○%zu", s.pendings.size());
   }
   ImGui::TableSetColumnIndex(kColFin);
   if (plan)

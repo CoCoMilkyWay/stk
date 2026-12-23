@@ -128,24 +128,4 @@ std::array<std::pair<std::string, std::string>, 3> Groups::get(const char *, con
 
 } // namespace as
 
-// ---- 索引 ----
-
-Fills Tally::build(const char *tab, std::vector<Fill> rows) {
-  std::stable_sort(rows.begin(), rows.end(), [](const Fill &a, const Fill &b) { return std::tie(a.sec, a.fill_id) < std::tie(b.sec, b.fill_id); });
-  Keyed<Traded> by;
-  for (const Fill &r : rows) {
-    const auto [it, fresh] = by.at.emplace(r.code, by.list.size());
-    if (fresh) {
-      Traded t;
-      static_cast<Sec &>(t) = r;
-      by.list.push_back(t);
-    }
-    Traded &t = by.list[it->second];
-    need(t.exch == r.exch, "%s %s 沪深标志不一致", tab, r.code.c_str());
-    t.qty[r.side] += r.qty;
-    t.amount[r.side] += r.amount;
-  }
-  return {std::move(rows), std::move(by)};
-}
-
 } // namespace live::tdx::cols

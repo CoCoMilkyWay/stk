@@ -198,7 +198,7 @@ bool LiveHub::reconcile(const std::shared_ptr<const live::Snapshot> &s, bool for
   live::rebal::Prices sell, buy;
   for (const auto &[want, side, px] : {std::tuple{live::attrib::sold(bs, bal), live::kSell, &sell}, std::tuple{live::attrib::filled(bs, bal, in_->cfg.lock), live::kBuy, &buy}})
     for (const auto &[c, n] : want) {
-      const std::optional<double> p = trade_px(*s, quotes_.get(), c, side);
+      const std::optional<double> p = trade_px(*s, *quotes_, c, side);
       if (!p) {
         doubt_ = strf("%s 要%s却取不到%s价 (等行情)", c.c_str(), side < 0 ? "让出" : "补成", live::side_name(side));
         return false;

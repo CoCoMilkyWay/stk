@@ -144,7 +144,7 @@ void LiveHub::peek() {
 
 void LiveHub::watch() {
   watch_.update({snapshot(), in_->fund, in_->universe, in_->list, in_->terms.merged}, [&](Watch &w) {
-    const auto secs = watch_set(snapshot().get(), *in_);
+    const auto secs = quote_set(snapshot().get(), *in_, QuoteUse::Board);
     w.syms.clear();
     w.syms.reserve(secs.size());
     for (const live::Sec &s : secs)

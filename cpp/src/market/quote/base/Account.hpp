@@ -12,7 +12,7 @@
 
 #include "lib/base/time/Date.hpp"
 #include "lib/rule/Fee.hpp"
-#include "live/broker/Broker.hpp" // Fill / Fills
+#include "live/broker/Broker.hpp" // Fill
 #include "live/broker/Sides.hpp"
 #include "live/pull/Nav.hpp"
 #include "market/quote/base/Quote.hpp"
@@ -156,7 +156,7 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
 
 // ---- 当日 (AccountFeed 每帧; ⇄ foreign_today) ----
 // 接在回放末日之后: 持仓按 y 的分钟收, 末槽 = out.net; 券商持仓时今日成交 f (可空) 按时刻回推
-void account_today(AccountLive &out, const Equity &e, float idx0, const live::Fills *f, const StockLive &y, const rule::Fee &fee);
+void account_today(AccountLive &out, const Equity &e, float idx0, std::span<const live::Fill> fills, const StockLive &y, const rule::Fee &fee);
 
 // ---- 当日的来处 (MarketHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignRoute) ----
 //   in = 价格库请求的账户类输入 (变了 → 价格库重放账户全史);
