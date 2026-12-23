@@ -44,8 +44,7 @@ enum TapeCol : size_t { kTTs,
 
 std::vector<size_t> tape_cols() {
   const std::vector<size_t> k = features::kline_cols(features::L_1day);
-  constexpr features::ColDef kTail[] = {{"cs_valid"}, {"lb_entry_ok"}, {"bs_eq"}, {"bs_tl"}, {"bs_ta"}, {"bs_ar"}, {"pl_rev_ttm"}, {"pl_npp_ttm"},
-                                        {"turn_day"}, {"pre_close"}, {"list_age"}, {"st_level"}, {"flt_warn"}};
+  constexpr features::ColDef kTail[] = {{"cs_valid"}, {"lb_entry_ok"}, {"bs_eq"}, {"bs_tl"}, {"bs_ta"}, {"bs_ar"}, {"pl_rev_ttm"}, {"pl_npp_ttm"}, {"turn_day"}, {"pre_close"}, {"list_age"}, {"st_level"}, {"flt_warn"}};
   std::vector<size_t> c = {k[features::kKTs], k[features::kKOpen], k[features::kKClose], k[features::kKAmount]};
   for (const size_t x : features::level_cols(features::TierId::Bar, features::L_1day, kTail))
     c.push_back(x);

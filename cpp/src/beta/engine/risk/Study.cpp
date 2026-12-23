@@ -345,7 +345,8 @@ void classify(CondStat &cs, const CondDef &def) {
     }
     return;
   }
-  cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength : kWeak;
+  cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength
+                                                                       : kWeak;
   if (cs.strength < kMidStrength)
     return;
   float low = kNaN;

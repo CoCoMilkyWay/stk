@@ -54,7 +54,17 @@ enum class Fact : uint8_t { Title,
 
 inline constexpr size_t kFactCount = static_cast<size_t>(Fact::Count);
 
-enum class Gate : uint8_t { None, TwoReplies, TurnSurge, RallyWarning, RallyGap, MultiLimit, TurnPeak, BusyRally, LimitReply, SellPeak60, SellPeak20 };
+enum class Gate : uint8_t { None,
+                            TwoReplies,
+                            TurnSurge,
+                            RallyWarning,
+                            RallyGap,
+                            MultiLimit,
+                            TurnPeak,
+                            BusyRally,
+                            LimitReply,
+                            SellPeak60,
+                            SellPeak20 };
 inline constexpr int kJointHold = 10;
 inline constexpr size_t kJointHistory = 60;
 inline constexpr base::keys::Rule kMoveReply{"异常波动&问询函&回复|异常波动&问询函&回函", "可转债|债券|可转换|更正|补充"};

@@ -171,12 +171,12 @@ constexpr bool exit_close(int8_t s) { return s % 2; }
 static_assert(exit_slot(rule::kChainDays + kPlanDays + rule::kDeferDays, true) < INT8_MAX, "exit_slot 是 8 位");
 
 // 分类
-inline constexpr uint32_t kMinEvents = 50;                      // 全市场计入不足它的条件不分类 (界面不列)
+inline constexpr uint32_t kMinEvents = 50; // 全市场计入不足它的条件不分类 (界面不列)
 inline constexpr float kStrongDrop = -0.10f, kMidDrop = -0.05f;
-inline constexpr float kJointNeg = 0.70f;                       // 联合条件: 本池 T+20 跑输率下限
-inline constexpr float kSevereSell = 0.6f;                      // 危险: 次日可卖率低于它
-inline constexpr float kReleaseLeft = 0.03f;                    // 解除: 预期剩余最大跌幅低于它
-inline constexpr float kReleaseBlock = 0.1f;                    // 解除: 卖不出的占比自此都不高于它
+inline constexpr float kJointNeg = 0.70f;    // 联合条件: 本池 T+20 跑输率下限
+inline constexpr float kSevereSell = 0.6f;   // 危险: 次日可卖率低于它
+inline constexpr float kReleaseLeft = 0.03f; // 解除: 预期剩余最大跌幅低于它
+inline constexpr float kReleaseBlock = 0.1f; // 解除: 卖不出的占比自此都不高于它
 // 期限曲线的平滑 (逐日中位在长期限上事件少而抖; 分类与显示同一份): 期 h 取 [h − k, h + k] 内有限值的中位, k = ⌊日数 / 10⌋ (T+10 之前与 T+1开 不动)
 void smooth(const float *y, float *out);
 

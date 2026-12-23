@@ -161,7 +161,7 @@ struct EvalStat {
   double eval_ms = 0;                    // 子树算子节点 wall 之和 (与 hold 无关: 因子平面只算一遍, Stat 按持有期复用它)
   float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (CoverP)
   std::vector<HoldEval> by_hold;
-  MiniPdf alpha_pdf; // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
+  MiniPdf alpha_pdf;  // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
   bool trial = false; // 会话单档判优: 只含逐行统计、流水、分年与滚动窗
   int n_hold() const { return static_cast<int>(by_hold.size()); }
   int index_of(rule::HoldId id) const {

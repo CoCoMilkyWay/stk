@@ -51,7 +51,9 @@ void cond_table(std::string &md, const Studies &st, const CrashReport &cr) {
     md += " " + pct(a.drop) + " @" + term_name(a.trough) + " | " + pct(i.drop) + " | " + pct(x.drop) + " | " + verdict(i, x) + " |";
     const Dist &d = a.gross[20];
     md += base::strf(" %u | %s | %s | %s | %s | %s |", d.n, pct(d.mean).c_str(), pct(d.p25).c_str(), share(d.neg).c_str(),
-                     a.strength == kStrong ? "强" : a.strength == kMidStrength ? "中" : "—", share(a.sell1).c_str());
+                     a.strength == kStrong ? "强" : a.strength == kMidStrength ? "中"
+                                                                               : "—",
+                     share(a.sell1).c_str());
     md += a.best < 0 ? std::string(" — |") : " " + plan_name(a.best) + " " + pct(a.plan[a.best]) + " |";
     const double prec = k.events ? static_cast<double>(k.hit) / k.events : static_cast<double>(kNaN);
     md += " " + share(prec) + " | " + (std::isfinite(prec) && cs.base() > 0.0f ? base::strf("%.1f", prec / cs.base()) : std::string(base::kNa)) + " |";

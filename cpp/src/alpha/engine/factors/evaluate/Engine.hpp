@@ -669,7 +669,7 @@ public:
       const int candidates = fs_.front().candidates;
       n.work.cell += ((bits & kNeedX) ? sizeof(float) : 0) + ((bits & kNeedMask) ? sizeof(uint8_t) : 0) + ((bits & kNeedAlpha) ? kPlaneBytes : 0);
       n.dev.cell += candidates * ranks + 3.0 + 7.0 * H; // 门控、成交码、暂存与各档标签
-      n.dev.row = 2.0 * H * sizeof(float); // mk / cap
+      n.dev.row = 2.0 * H * sizeof(float);              // mk / cap
       if (Ps::kRows) {
         n.work.row += H * sizeof(factor::stat::Row);
         n.dev.row += H * sizeof(factor::stat::Row);

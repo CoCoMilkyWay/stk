@@ -43,9 +43,9 @@ struct NoticeDay {
 };
 struct Tape {
   std::shared_ptr<const features::pool::Strip> strip;
-  std::vector<float> close;  // [行 · A] 收盘 (不复权; 无成交 = 0)
-  std::vector<float> amount; // [行 · A] 成交额 [元] (无成交 = 0)
-  std::vector<uint8_t> code; // [行 · A] 交易码
+  std::vector<float> close;      // [行 · A] 收盘 (不复权; 无成交 = 0)
+  std::vector<float> amount;     // [行 · A] 成交额 [元] (无成交 = 0)
+  std::vector<uint8_t> code;     // [行 · A] 交易码
   std::vector<NoticeDay> notice; // [行 · A] 公告联合条件
   uint8_t at(size_t r, size_t a) const { return code[r * strip->A() + a]; }
 };

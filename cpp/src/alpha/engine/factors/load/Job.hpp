@@ -34,11 +34,11 @@ struct Plan {
   std::vector<Chunk> chunks;
   int D = 0; // 每块统计日上限
   double load = 0.0, work = 0.0, fixed = 0.0;
-  double host = 0.0;  // 宿主可用预算 (字节, 已扣 fixed)
-  double vram = 0.0;  // 显存可用预算 (字节; 无显存需求 → 0)
-  double cache = 0.0; // 全部块的装载量 (字节)
+  double host = 0.0;                        // 宿主可用预算 (字节, 已扣 fixed)
+  double vram = 0.0;                        // 显存可用预算 (字节; 无显存需求 → 0)
+  double cache = 0.0;                       // 全部块的装载量 (字节)
   double peak_work = 0.0, peak_bytes = 0.0; // 最大工作区、单块装载与工作区合计峰值
-  size_t cells = 0; // 含前后带, 逐块实际格数之和
+  size_t cells = 0;                         // 含前后带, 逐块实际格数之和
 };
 
 // ---- 两侧规格与平面: X ↔ Y 同形 (形状 = 契约 Span, 整块 t_lo = t_back = 0) ----
