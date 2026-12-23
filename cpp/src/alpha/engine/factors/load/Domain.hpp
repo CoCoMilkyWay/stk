@@ -20,7 +20,7 @@ struct Domain {
   std::vector<base::Ymd> dates;               // 装载日 = 预热 [0, warm) + 评估期 [warm, n) (升序; 评估期非空)
   std::vector<features::store::Day> days;     // [dates] 当日 + 承接日及其落盘位
   size_t warm = 0;                            // 预热日数 (只给时序回看, 不计统计)
-  std::string key() const;                    // 缓存键: 池 | 所用库目录 + 池轴 | 装载日首末 + 天数
+  std::string key(features::LibId lib, size_t d0, size_t d1) const; // 源库身份与实际读日 (含承接日)
   size_t stat_days() const { return dates.size() - warm; }
   base::Ymd first() const { return dates[warm]; }
   std::vector<base::Ymd> stat_dates() const { return {dates.begin() + static_cast<std::ptrdiff_t>(warm), dates.end()}; }

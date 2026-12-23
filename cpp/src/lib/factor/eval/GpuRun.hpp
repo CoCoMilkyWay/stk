@@ -74,6 +74,7 @@ struct StatSession;
 StatSession *stat_open(const factor::stat::Span &s, int Cmax, const rule::Holds &hd);
 void stat_load(StatSession *s, const factor::stat::Labels &lab, double *prep_ms = nullptr);
 void stat_eval(StatSession *ss, const DevPlane *x, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::StatOut out);
+void stat_batch(StatSession *ss, const DevPlane *const *x, int count, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::StatOut out);
 void stat_close(StatSession *s);
 size_t stat_bytes(const StatSession *s);
 void run_stat(const factor::stat::Batch &x, const uint8_t *g, const factor::stat::Mode &m, const factor::stat::Span &s,

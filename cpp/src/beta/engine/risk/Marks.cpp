@@ -2,6 +2,7 @@
 #include "features/engine/store/file/Pools.hpp"
 
 #include "beta/engine/risk/Fact.hpp"
+#include "data/engine/asset/Notice.hpp"
 #include "data/engine/fund/Axis.hpp"
 #include "data/engine/fund/Store.hpp"
 #include "features/engine/store/file/Lib.hpp"
@@ -16,17 +17,21 @@
 
 namespace beta::risk {
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Event, id, cond, d)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Event, id, cond, d, minute)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MarkList, end, rules, source, events)
 
 namespace {
 
 uint64_t rules_fp(const Model::Limits &limits) {
   uint64_t h = base::hash::fnv_u64(base::hash::kFnv, kDedupDays);
+  h = base::hash::fnv_u64(h, kJointHistory);
+  for (const std::string_view s : {kMoveReply.any, kMoveReply.none})
+    h = base::hash::sep(base::hash::fnv(h, s));
   for (const CondDef &d : kConds) {
     for (const std::string_view s : {std::string_view(d.name), d.any, d.none})
       h = base::hash::sep(base::hash::fnv(h, s));
     h = base::hash::fnv_of(base::hash::fnv_of(h, d.fact), d.hold);
+    h = base::hash::fnv_of(h, d.gate);
   }
   return base::hash::fnv_of(h, limits);
 }
@@ -55,17 +60,20 @@ bool recent(const features::pool::AllBar &bar, const Facts &facts, const Model::
     from[c] = bar.dates[last - std::min(last, n + kDedupDays)];
     if (kConds[c].fact != Fact::Title)
       rows = std::max(rows, n + 1 + 2 * kFresh);
+    if (kConds[c].gate != Gate::None)
+      rows = std::max(rows, n + kDedupDays + kJointHistory + 2);
   }
+  std::shared_ptr<const Tape> tp;
   if (rows) {
     auto strip = features::pool::strip_tail(bar, std::min(rows, bar.dates.size()), cancel, prog);
     if (!strip)
       return false;
-    auto tp = tape(bar.lib, std::move(strip), cancel, prog);
+    tp = tape(bar.lib, std::move(strip), cancel, prog);
     if (!tp)
       return false;
     fact_hits(facts, *tp, from, out);
   }
-  if (!scan_hits(facts.trade, from, out, cancel, prog))
+  if (!scan_hits(facts.trade, tp.get(), from, out, cancel, prog))
     return false;
   std::erase_if(out, [&](const Event &e) { return e.d < since[e.cond]; });
   return true;
@@ -112,7 +120,7 @@ std::shared_ptr<const Marks> marks(MarkList &list, std::shared_ptr<const Model> 
   if (list.rules != rules)
     return out;
 
-  const auto upto = std::ranges::upper_bound(facts.trade, today);
+  const size_t upto = base::upper(facts.trade, today);
   for (const MarkPool &p : out->model->pools)
     out->pools.try_emplace(p.pool);
   const Event *last = nullptr;
@@ -120,14 +128,15 @@ std::shared_ptr<const Marks> marks(MarkList &list, std::shared_ptr<const Model> 
     if (e.d > today || (last && last->cond == e.cond && last->id == e.id))
       continue;
     last = &e; // 同股同条件只取最近一件, 各池共用日龄
-    const int elapsed = static_cast<int>(upto - std::ranges::upper_bound(facts.trade.begin(), upto, e.d));
+    const size_t start = kConds[e.cond].gate == Gate::None ? base::upper(facts.trade, e.d) : data::asset::react_at(facts.trade, e.d, e.minute);
+    const int elapsed = static_cast<int>(upto - start);
     for (const MarkPool &p : out->model->pools)
       if (const MarkCond &cal = p.conds[e.cond]; cal.tier >= 0 && elapsed <= cal.release)
         out->pools.at(p.pool)[e.id].on.push_back({.cond = e.cond, .d = e.d, .left = cal.release - elapsed, .cal = cal});
   }
   for (auto &[name, pool] : out->pools)
     for (auto &[id, mark] : pool)
-      std::ranges::sort(mark.on, std::greater{}, [](const MarkOn &x) { return std::tuple(x.cal.tier, x.cal.danger, x.d); });
+      std::ranges::sort(mark.on, std::greater{}, [](const MarkOn &x) { return std::tuple(x.cal.tier, x.cal.danger, x.d, kConds[x.cond].gate != Gate::None); });
   return out;
 }
 

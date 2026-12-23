@@ -28,12 +28,16 @@ features::LibMask used_libs(const FeatureTable &ft, features::PoolId pool, std::
 
 } // namespace
 
-std::string Domain::key() const {
-  std::string k = std::to_string(pool);
-  for (const features::LibId l : features::lib_ids())
-    if (used & features::lib_bit(l))
-      k += "|" + rs.libs[l].dir + "#" + std::to_string(rs.libs[l].axis.hash);
-  return k + "|" + std::to_string(dates.front()) + "-" + std::to_string(dates.back()) + "#" + std::to_string(dates.size());
+std::string Domain::key(features::LibId lib, size_t d0, size_t d1) const {
+  assert(rs.has(lib) && d0 < d1 && d1 <= days.size());
+  const auto &src = rs.libs[lib];
+  std::string k = std::to_string(lib) + "|" + src.dir + "#" + std::to_string(src.axis.hash);
+  for (size_t i = d0; i < d1; ++i) {
+    const auto &d = days[i];
+    assert(d.has & features::lib_bit(lib));
+    k += "|" + std::to_string(d.date) + ":" + std::to_string(d.has_prev & features::lib_bit(lib) ? d.prev : 0);
+  }
+  return k;
 }
 
 bool span_of(const FeatureTable &ft, const FactorScope &sc, std::span<const LeafId> leaves, Domain &dm, std::string &why) {

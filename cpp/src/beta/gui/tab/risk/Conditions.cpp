@@ -76,6 +76,8 @@ void cond_tip(const risk::CondStat &cs, size_t c) {
     years += base::strf("%s%d: %u", years.empty() ? "" : " · ", y, n);
   kit::Card card{.title = std::string(d.name) + "  ·  " + d.group};
   card.row("情形", d.clause).row("标记日", base::strf("%d 个交易日 (当风控用时事件反应日起回避这么久)", d.hold));
+  if (d.gate != risk::Gate::None)
+    card.row("联合条件", "开盘前已知 · 基准日非 ST、无预警、上市满 365 日 · 此前 N 日不含基准日");
   if (d.fact == risk::Fact::Title)
     card.row("进入词", std::string(d.any)).row("排除词", d.none.empty() ? std::string(base::kNa) : std::string(d.none));
   else
@@ -113,7 +115,7 @@ void condition_sheet(TabRiskState &ui, const app::RiskResult &r) {
   kit::head_row(kCCols, [&](int c) -> kit::Head {
     switch (c) {
     case kCMark:
-      return {"标", "风控标志 (Board / NAV 的标的前同此; 一律字 + 描边):\n• 字 = 风控类别 (条件所在组: 退 警 罚 监 治 审 绩 股 组 经 量 财)\n"
+      return {"标", "风控标志 (Board / NAV 的标的前同此; 一律字 + 描边):\n• 字 = 风控类别 (条件所在组: 退 警 罚 监 治 审 绩 股 组 经 量 财 异 减)\n"
                     "• 边与字的色 = 强度: 品红 = 强 / 琥珀 = 中 / 灰 = 弱\n• 红底 = 次日危险 (多半卖不掉)\n"
                     "• 时长不上牌: 标的上自事件起挂到风险解除 (解除列), 越近解除越淡; 多件同时挂着只显最强的一件, 其后 +N = 另有的件数",
               0, false};
@@ -122,12 +124,12 @@ void condition_sheet(TabRiskState &ui, const app::RiskResult &r) {
     case kCEvents:
       return {"事件", "计入的事件数 (过滤后; 少于 50 件标红) + 括号里的过滤比例 = 计入 / 该条件去重后的全部事件\n不在库内 / 反应日不在市 / 不在池的不计", 0, true};
     case kCStrength:
-      return {"强度", "毛的超额中位曲线 (平滑) 的谷底: ≤ −10% 强 / ≤ −5% 中 / 否则弱 (弱 = 整行淡出, 不给卖出方案); 悬停格 = 谷底读数"};
+      return {"强度", "毛的超额中位曲线 (平滑) 的谷底: ≤ −10% 强 / ≤ −5% 中 / 否则弱\n异动组合、减持组合按本池 T+20 中位定档, 须有 50 件、均值为负、跑输率 ≥ 70%"};
     case kCDrop:
       return {"最大跌幅", "预期最大跌幅 = 毛的超额中位曲线 (平滑) 的谷底; 悬停格 = 谷底所在期限", 0, true};
     case kCRelease:
       return {"解除", "风险解除的期限 (强度 ≥ 中): 预期剩余最大跌幅 (中位曲线此后的最低点到此期之差) < 3% ⇄ 卖出图里卖不出 (封跌停 + 停牌) 的占比自此到 T+250 都 ≤ 10%, 两者都满足的最早一期\n"
-                      "卖不出一直下不来 = T+250后; 悬停格 = 两项各自的期限"};
+                      "卖不出一直下不来 = T+250后; 异动组合、减持组合按固定标记日解除"};
     case kCSevere:
       return {"次日", "基准行次日可卖 (有成交且最高 > 跌停) 的占比 < 60% = 危险; 悬停格 = 占比"};
     case kCBest:
@@ -221,8 +223,13 @@ void condition_sheet(TabRiskState &ui, const app::RiskResult &r) {
     ImGui::TableSetColumnIndex(kCStrength);
     if (cs.trough >= 0) {
       ImGui::TextColored(kTierCols[cs.strength], "%s", kTierNames[cs.strength]);
-      if (hot(kCStrength))
-        kit::tip("谷底 %+.1f%% @ %s (毛的超额中位, 平滑)", 100.0 * cs.drop, term_name(cs.trough).c_str());
+      if (hot(kCStrength)) {
+        if (kConds[c].gate != risk::Gate::None) {
+          const risk::Dist &d = cs.gross[20];
+          kit::tip("T+20 · %u 件 · 中位 %s · 均值 %s · 跑输 %s", d.n, pct(d.med).c_str(), pct(d.mean).c_str(), share(d.neg).c_str());
+        } else
+          kit::tip("谷底 %+.1f%% @ %s (毛的超额中位, 平滑)", 100.0 * cs.drop, term_name(cs.trough).c_str());
+      }
     } else
       ImGui::TextDisabled("%s", base::kNa);
     ImGui::TableSetColumnIndex(kCDrop);
@@ -235,9 +242,13 @@ void condition_sheet(TabRiskState &ui, const app::RiskResult &r) {
     ImGui::TableSetColumnIndex(kCRelease);
     if (cs.release >= 0) {
       ImGui::TextUnformatted(release_name(cs.release).c_str());
-      if (hot(kCRelease))
-        kit::tip("预期剩余最大跌幅 < 3%%: %s (最大跌幅 %s @ %s)\n卖不出自此 ≤ 10%%: %s", term_name(cs.release_left).c_str(), pct0(cs.drop).c_str(), term_name(cs.trough).c_str(),
-                 release_name(cs.release_block).c_str());
+      if (hot(kCRelease)) {
+        if (kConds[c].gate != risk::Gate::None)
+          kit::tip("反应日起标记 %d 个交易日, 不按远期谷底延长", kConds[c].hold);
+        else
+          kit::tip("预期剩余最大跌幅 < 3%%: %s (最大跌幅 %s @ %s)\n卖不出自此 ≤ 10%%: %s", term_name(cs.release_left).c_str(), pct0(cs.drop).c_str(), term_name(cs.trough).c_str(),
+                   release_name(cs.release_block).c_str());
+      }
     } else
       ImGui::TextDisabled("%s", base::kNa);
     ImGui::TableSetColumnIndex(kCSevere);

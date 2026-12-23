@@ -6,7 +6,7 @@ import polars as pl
 from common import CACHE
 from conds import parse, hit, has, expr
 
-conds = parse()
+conds = parse(include_joint=True)
 bad = 0
 for c in conds:
     for y in c['yes'].split('|'):
@@ -22,7 +22,8 @@ if len(sys.argv) > 1:
         if c['name'] not in want: continue
         hs = titles.filter(expr(c['any']) & ~expr(c['none']))['title'].to_list()
         nb = titles.filter(expr(c['any']) & expr(c['none'])).height
-        print(f"\n=== {c['name']}  命中 {len(hs)}  被挡 {nb}")
+        label = '标题初筛 (未判行情或前序)' if c['gate'] else '命中'
+        print(f"\n=== {c['name']}  {label} {len(hs)}  被挡 {nb}")
         for t, n in collections.Counter(map(norm, hs)).most_common(12): print(f'  {n:6d} {t[:90]}')
         random.seed(1)
         for t in random.sample(hs, min(6, len(hs))): print('   ~', t[:100])

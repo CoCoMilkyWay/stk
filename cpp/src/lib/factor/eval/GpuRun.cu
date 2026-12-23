@@ -532,8 +532,17 @@ static void eval_batch(StatSession *ss, const stat::Batch &B, const uint8_t *g, 
 }
 
 void stat_eval(StatSession *ss, const DevPlane *x, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::StatOut out) {
-  assert(x && x->v && x->m && g);
-  eval_batch(ss, {1, {{x->v, x->m}}}, g->m, m, s, out, nullptr);
+  stat_batch(ss, &x, 1, g, m, s, out);
+}
+
+void stat_batch(StatSession *ss, const DevPlane *const *x, int count, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::StatOut out) {
+  assert(count >= 1 && count <= stat::kMaxBatch && g);
+  stat::Batch batch{count};
+  for (int i = 0; i < count; ++i) {
+    assert(x[i] && x[i]->v && x[i]->m);
+    batch.x[i] = {x[i]->v, x[i]->m};
+  }
+  eval_batch(ss, batch, g->m, m, s, out, nullptr);
 }
 
 void stat_close(StatSession *s) {

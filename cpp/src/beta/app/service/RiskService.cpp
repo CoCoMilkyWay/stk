@@ -41,7 +41,7 @@ bool RiskService::run(RiskRequest &req) {
     return base::reply(*this, req, std::move(lack));
   if (const uint64_t fp = risk::source_fp(req.facts->events.seq); !events_ || events_->fp != fp) {
     stage.store(RiskStage::Scan, std::memory_order_relaxed);
-    std::shared_ptr<const risk::Events> events = risk::scan(req.facts->trade, risk::fact_docs(*req.facts, *tape_), fp, cancel_, board());
+    std::shared_ptr<const risk::Events> events = risk::scan(req.facts->trade, *tape_, risk::fact_docs(*req.facts, *tape_), fp, cancel_, board());
     if (!events)
       return false;
     events_ = std::move(events), win_ = nullptr;

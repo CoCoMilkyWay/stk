@@ -70,6 +70,7 @@ struct BookBlock {
 
   bool cross() const { return hold_kind(hd.id) == rule::HoldKind::Same; }
   int stride() const { return hd.row < 0 ? 1 : s.g.S; }
+  bool linked() const { return hold_offset(hd.id) && hd.h >= stride(); }
   int first(int day) const { return day + std::max(0, hd.row); }
   Chain chain(int t) const { return {s, hd, lb, eo, t}; }
   Price price(int t) const {
@@ -313,6 +314,28 @@ struct BufBooks {
   BufBands rows[kBufRowN];
   int size = 0;
   std::vector<BufHeld> held;
+  // 跨块留存的是上一批的成员与漂移权。下一块的前带包含上一批, 不允许丢仓。
+  void remap(std::span<const uint32_t> to, size_t A) {
+    BufMembers tmp;
+    for (BufHeld &state : held) {
+      BufMembers &old = state.members;
+      if (old.in.empty())
+        continue;
+      assert(old.in.size() == to.size());
+      tmp.reset(A);
+      old.each([&](uint32_t a) {
+        assert(to[a] < A);
+        tmp.mark(to[a], old.in[a]);
+      });
+      std::copy_n(old.count, kBufs, tmp.count);
+      std::swap(old, tmp);
+      for (auto &weights : state.w)
+        for (auto &x : weights) {
+          assert(to[x.first] < A);
+          x.first = to[x.first];
+        }
+    }
+  }
   void add(BufAt b) {
     assert(b.valid() && held.empty());
     int i = 0;
@@ -326,10 +349,10 @@ struct BufBooks {
         return;
     v.n[v.size++] = b.n;
   }
-  static BufBooks grid() {
+  static BufBooks grid(int bands = kBufs) {
     BufBooks b;
     for (int r = 0; r < kBufRowN; ++r)
-      for (int n = 0; n < kBufs; ++n)
+      for (int n = 0; n < bands; ++n)
         b.add({r, n});
     return b;
   }
@@ -365,6 +388,28 @@ struct BufWork {
   void members(const Chain &c, const BufHeld &st) {
     mem.clear();
     st.members.each([&](uint32_t a) { mem.push_back({a, payoff(c.lb, a, c.next(a), cpu::H2F{})}); });
+  }
+
+  // 无交接时只会选中可买的新仓。与 book 同序累加买入需求, 不构造漂移权和调仓单。
+  BufRow fresh(const Trades &tr, double cap) const {
+    assert(tr.settle);
+    BufRow out;
+    out.count = static_cast<int>(mem.size());
+    if (mem.empty())
+      return out;
+    const double target = 1.0 / book_den(out.count, cap);
+    double ask = 0.0;
+    for (int i = 0; i < out.count; ++i)
+      ask += target;
+    const double w = target * std::min(1.0, 1.0 / ask);
+    for (const Member &m : mem) {
+      tr.rebalance(out.flow, m.a, w);
+      out.ret += w * m.y.close;
+      out.inv += w;
+    }
+    for (const Member &m : mem)
+      tr.close(out.flow, m.a, w, m.y.close, 1.0 + out.ret);
+    return out;
   }
 
   // 超配减回目标, 封板或带内不动; 欠配补仓与新建仓共用卖后现金。
@@ -425,7 +470,7 @@ struct BufWork {
 struct BufBatch {
   BookBlock q;
   BufBooks &books;
-  bool linked = hold_offset(q.hd.id) && q.hd.h >= q.stride();
+  bool linked = q.linked();
   int lanes = linked ? q.hd.h / q.stride() : 1;
   int jobs = books.size * lanes * (q.cross() ? 1 : q.s.days());
   int start = q.cross() && books.held.empty() ? 0 : q.s.t_lo;
@@ -461,7 +506,7 @@ struct BufBatch {
           const Trades tr = q.trades(t);
           const double cap = bands.at(0).cap(q.lb.cap[t]);
           w.members(c, st);
-          const BufRow x = w.book(tr, st, 0, cap, c.ahead);
+          const BufRow x = linked ? w.book(tr, st, 0, cap, c.ahead) : w.fresh(tr, cap);
           sink(q.u0 + t, bands.at(0), x);
           for (int i = 1; i < bands.size; ++i)
             sink(q.u0 + t, bands.at(i), linked ? w.book(tr, st, i, cap, c.ahead) : x);

@@ -3,15 +3,19 @@ import re
 import polars as pl
 from common import COND
 
-def parse(path=COND):
-    """标题条件 → [dict(name, group, any, none, yes, no, hold)]; 数据条件 (any 空) 不收"""
+def parse(path=COND, *, include_joint=False):
+    """默认只取纯标题条件。联合条件的标题只是初筛，不能当成事件或原规则挂牌。"""
     src = open(path).read()
     body = src[src.index('kConds[] = {'):src.index('// clang-format on', src.index('kConds[] = {'))]
+    joint_hold = int(re.search(r'kJointHold = (\d+);', src).group(1))
     out = []
-    for m in re.finditer(r'\{("(?:[^"\\]|\\.)*"(?:\s*,\s*"(?:[^"\\]|\\.)*")*)\s*(?:,\s*Fact::\w+(?:,\s*(\d+))?)?\}', body):
+    for m in re.finditer(r'\{("(?:[^"\\]|\\.)*"(?:\s*,\s*"(?:[^"\\]|\\.)*")*)\s*(?:,\s*Fact::\w+(?:,\s*(\d+|kJointHold))?(?:,\s*Gate::(\w+))?)?\}', body):
         lits = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))
-        if len(lits) == 7 and lits[3]:
-            out.append(dict(name=lits[0], group=lits[1], any=lits[3], none=lits[4], yes=lits[5], no=lits[6], hold=int(m.group(2) or 20)))
+        if len(lits) == 7 and lits[3] and (include_joint or not m.group(3)):
+            hold = joint_hold if m.group(2) == 'kJointHold' else int(m.group(2) or 20)
+            out.append(dict(name=lits[0], group=lits[1], any=lits[3], none=lits[4], yes=lits[5], no=lits[6], hold=hold, gate=m.group(3)))
+    if include_joint:
+        assert sum(bool(c['gate']) for c in out) == body.count('Gate::')
     return out
 
 def alts(keys):

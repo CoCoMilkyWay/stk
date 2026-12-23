@@ -24,6 +24,7 @@ namespace {
 using data::asset::kAfterClose;
 
 enum TapeCol : size_t { kTTs,
+                        kTOpen,
                         kTClose,
                         kTAmount,
                         kTCs,
@@ -34,12 +35,18 @@ enum TapeCol : size_t { kTTs,
                         kTAr,
                         kTRev,
                         kTNp,
+                        kTTurn,
+                        kTPre,
+                        kTAge,
+                        kTSt,
+                        kTWarn,
                         kTCols };
 
 std::vector<size_t> tape_cols() {
   const std::vector<size_t> k = features::kline_cols(features::L_1day);
-  constexpr features::ColDef kTail[] = {{"cs_valid"}, {"lb_entry_ok"}, {"bs_eq"}, {"bs_tl"}, {"bs_ta"}, {"bs_ar"}, {"pl_rev_ttm"}, {"pl_npp_ttm"}};
-  std::vector<size_t> c = {k[features::kKTs], k[features::kKClose], k[features::kKAmount]};
+  constexpr features::ColDef kTail[] = {{"cs_valid"}, {"lb_entry_ok"}, {"bs_eq"}, {"bs_tl"}, {"bs_ta"}, {"bs_ar"}, {"pl_rev_ttm"}, {"pl_npp_ttm"},
+                                        {"turn_day"}, {"pre_close"}, {"list_age"}, {"st_level"}, {"flt_warn"}};
+  std::vector<size_t> c = {k[features::kKTs], k[features::kKOpen], k[features::kKClose], k[features::kKAmount]};
   for (const size_t x : features::level_cols(features::TierId::Bar, features::L_1day, kTail))
     c.push_back(x);
   assert(c.size() == kTCols);
@@ -76,6 +83,7 @@ std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_pt
   auto out = std::make_shared<Tape>();
   out->strip = t;
   out->close.assign(R * A, 0.0f), out->amount.assign(R * A, 0.0f), out->code.assign(R * A, 0);
+  out->notice.resize(R * A);
   const features::store::Reader rd(lib);
   const std::vector<size_t> cols = tape_cols();
   base::exec::ForkJoin ex(base::exec::fit(R));
@@ -90,6 +98,8 @@ std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_pt
     const size_t r = static_cast<size_t>(i);
     rd.read(t->dates[r], c);
     for (size_t a = 0; a < A; ++a) {
+      out->notice[r * A + a] = {c.get(0, kTTurn, a), c.get(0, kTOpen, a), c.get(0, kTPre, a),
+                                c.at(0, kTAge, a) >= 365.0f && c.at(0, kTSt, a) == 0.0f && c.at(0, kTWarn, a) == 0.0f};
       const float cl = c.at(0, kTClose, a);
       if (!features::metacol::data_valid(c.at(0, kTTs, a)) || !(cl > 0.0f))
         continue;
@@ -283,9 +293,9 @@ std::vector<Doc> fact_docs(const Facts &f, const Tape &tp) {
 }
 
 void fact_hits(const Facts &f, const Tape &tp, const CondDates &since, std::vector<Event> &out) {
-  each_fact(f, tp, tp.strip->dates.front(), [&](uint32_t id, Fact fc, base::Ymd d, int, const auto &) {
+  each_fact(f, tp, tp.strip->dates.front(), [&](uint32_t id, Fact fc, base::Ymd d, int minute, const auto &) {
     if (const CondId c = cond_of(fc); since[c] && d >= since[c])
-      out.push_back({id, c, d});
+      out.push_back({id, c, d, minute});
   });
 }
 

@@ -14,7 +14,7 @@
 //   首个可卖日 = b 之后首个 有成交 ∧ 最高 > 跌停 的交易日是第几日; 价一律取 f16 落盘值 (跌停上方一档可能与跌停同值, 判可卖偏严)
 //   CAR = 理想路径: 自行 b 收盘起的后复权收盘累计超额收益 (不看可成交; 基准同上), 窗 [−kPre, kMaxDays] 日
 //   分类 (各条件, 按毛的中位曲线 (smooth 平滑) 的谷底 = 预期最大跌幅; 全市场计入不足 kMinEvents 件的条件不分类, 按全市场数 ⇒ 小池里次数少的不因此滤掉):
-//     强度 = 谷底 ≤ kStrongDrop 强 / ≤ kMidDrop 中 / 否则弱;
+//     强度 = 谷底 ≤ kStrongDrop 强 / ≤ kMidDrop 中 / 否则弱; 联合条件单看本池 T+20 分布, 按 hold 解除
 //     危险 = 次日可卖率 (基准行次日 有成交 ∧ 最高 > 跌停) < kSevereSell
 //   风险解除 (强度 ≥ 中): 两个都满足的最早期限 —— 预期剩余最大跌幅 (毛的中位曲线此后的最低点到此期之差) < kReleaseLeft ⇄ 卖出期限结构 (界面卖出图) 里卖不出 (封跌停 + 停牌)
 //     的占比自此到 T+kMaxDays 都 ≤ kReleaseBlock (无读数的期不算); 卖不出一直下不来 = 期限末仍未解除 (kH)
@@ -172,7 +172,8 @@ static_assert(exit_slot(rule::kChainDays + kPlanDays + rule::kDeferDays, true) <
 
 // 分类
 inline constexpr uint32_t kMinEvents = 50;                      // 全市场计入不足它的条件不分类 (界面不列)
-inline constexpr float kStrongDrop = -0.10f, kMidDrop = -0.05f; // 强度: 毛的中位曲线谷底
+inline constexpr float kStrongDrop = -0.10f, kMidDrop = -0.05f;
+inline constexpr float kJointNeg = 0.70f;                       // 联合条件: 本池 T+20 跑输率下限
 inline constexpr float kSevereSell = 0.6f;                      // 危险: 次日可卖率低于它
 inline constexpr float kReleaseLeft = 0.03f;                    // 解除: 预期剩余最大跌幅低于它
 inline constexpr float kReleaseBlock = 0.1f;                    // 解除: 卖不出的占比自此都不高于它

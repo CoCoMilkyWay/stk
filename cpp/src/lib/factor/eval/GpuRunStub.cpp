@@ -62,6 +62,9 @@ void stat_load(StatSession *, const factor::stat::Labels &, double *) { assert(f
 void stat_eval(StatSession *, const DevPlane *, const DevPlane *, const factor::stat::Mode &, const factor::stat::Span &, factor::stat::StatOut) {
   assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
 }
+void stat_batch(StatSession *, const DevPlane *const *, int, const DevPlane *, const factor::stat::Mode &, const factor::stat::Span &, factor::stat::StatOut) {
+  assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
+}
 void stat_close(StatSession *) { assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)"); }
 size_t stat_bytes(const StatSession *) { return 0; }
 void run_stat(const factor::stat::Batch &, const uint8_t *, const factor::stat::Mode &, const factor::stat::Span &,

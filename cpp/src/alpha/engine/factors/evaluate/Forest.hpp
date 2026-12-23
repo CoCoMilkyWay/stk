@@ -22,6 +22,7 @@ struct Forest {
   std::vector<Root> r;               // [k] 因子根 ↔ d.roots[k] (k < r.size()); 其后 d.roots[r.size()..] 为纯表达式根
   std::vector<std::vector<int>> at;  // [node] → 因子根 k
   std::vector<std::vector<int>> sub; // [根] → 子树节点 (种时一次; 值域核 / 子树 wall 逐块复用)
+  int candidates = 1;                // 设备 Stat 会话容量; 多候选须保留根槽
   size_t size() const { return r.size(); }
 };
 

@@ -4,7 +4,9 @@
 
 #include "features/engine/schema/Levels.hpp"
 #include "features/engine/schema/MetaCol.hpp" // metacol::valid / keep / finite
+#include "features/engine/schema/Schema.hpp"
 #include "features/engine/store/read/Load.hpp"
+#include "features/engine/store/read/Reader.hpp"
 #include "features/engine/store/read/Request.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/os/Sys.hpp" // memory_usage
@@ -68,13 +70,6 @@ double vram_budget() {
 
 } // namespace
 
-int Plan::max_days() const {
-  int m = 0;
-  for (const Chunk &k : chunks)
-    m = std::max(m, k.days());
-  return m;
-}
-
 // ============================================================================
 // 两侧规格与逐天并行装载: load_x ↔ load_y
 // ============================================================================
@@ -83,7 +78,7 @@ std::string YSpec::key() const {
   std::string k = "h";
   for (int i = 0; i < hd.n; ++i)
     k += "," + std::to_string(hd.k[i]);
-  return imp ? k + "|i" + std::to_string(cost::cur_gen()) : k; // 冲击平面随成本模型: 重训即另一份
+  return k;
 }
 
 namespace {
@@ -134,7 +129,7 @@ struct ColList {
 Span shape_of(const Job &j, const Chunk &k) {
   assert(k.d0 < k.d1 && k.d1 <= j.dm.days.size());
   Span s;
-  s.A = j.A();
+  s.A = k.width(j.A());
   s.g = factor::geo_of(j.seg());
   s.T = k.days() * j.seg();
   assert(s.A >= 2 && s.A <= factor::stat::kMaxA && "资产轴超 Stat 容量 (kMaxA)");
@@ -153,7 +148,21 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_
   F.progress.begin(base::Phase::Loading, k.d1 - k.d0);
   const features::store::ReadPlan plan = features::store::read_plan(factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
   const features::store::PlanAt pa(plan);
-  const features::store::Readers rd = dm.rs.readers(lr.ptr);
+  features::store::Readers rd = dm.rs.readers(lr.ptr);
+  features::PerLib<std::vector<uint32_t>> to;
+  if (!k.axis.empty())
+    for (const features::LibId l : features::lib_ids()) {
+      if (!rd.rd[l])
+        continue;
+      if (!rd.ids[l])
+        rd.ids[l] = k.axis.data();
+      else {
+        to[l].reserve(k.axis.size());
+        for (const uint32_t a : k.axis)
+          to[l].push_back(rd.ids[l][a]);
+        rd.ids[l] = to[l].data();
+      }
+    }
   std::vector<features::store::IoSlot> slots(static_cast<size_t>(ex.threads()));
   for (features::store::IoSlot &s : slots)
     s.prepare(plan, dm.rs.sizes(), n_cols);
@@ -443,6 +452,43 @@ Rc Store::fail() {
   return Rc::Stale;
 }
 
+// cs_valid 在同一交易日的所有层相同。只取日层一行, 复用到同域的全部文件。
+Rc Store::prepare_members(Lease &F, Job &j) {
+  own();
+  if (j.members || j.seg() == 1 || j.dm.pool == features::kAllPool)
+    return Rc::Ok;
+  const std::string key = "members|" + j.dm.key(j.dm.rs.main, 0, j.dm.days.size());
+  j.members = find<Members>(key);
+  if (j.members)
+    return Rc::Ok;
+  const auto &rd = *lr.ptr[j.dm.rs.main];
+  Members days(j.dm.days.size());
+  const size_t cs = features::level_col(features::TierId::Bar, features::L_1day, "cs_valid");
+  F.progress.begin(base::Phase::Loading, days.size());
+  ex.rows(static_cast<int>(days.size()), [&](int lo, int hi, int) {
+    features::store::Reader::DayColumns dc;
+    dc.bind(j.dm.rs.axis.size(), features::L_1day, {cs});
+    for (int d = lo; d < hi; ++d) {
+      if (F.cancel.load(std::memory_order_relaxed) || rd.stale())
+        return;
+      rd.read(j.dm.days[d].date, dc);
+      if (rd.stale())
+        return;
+      for (uint32_t a = 0; a < dc.A; ++a)
+        if (features::metacol::data_valid(dc.at(0, 0, a)))
+          days[d].push_back(a);
+      F.progress.publish(1);
+    }
+  });
+  if (F.cancel.load(std::memory_order_relaxed) || rd.stale())
+    return fail();
+  size_t bytes = days.capacity() * sizeof(Members::value_type);
+  for (const auto &v : days)
+    bytes += v.capacity() * sizeof(uint32_t);
+  j.members = put(key, std::move(days), static_cast<double>(bytes));
+  return Rc::Ok;
+}
+
 Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   TRACE_N("FactorsPin");
   own();
@@ -450,8 +496,13 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   const Chunk &k = j.P.chunks[ki];
   assert(k.d0 <= k.s0 && k.s0 < k.s1 && k.s1 <= k.d1 && k.d1 <= j.dm.days.size());
   const FeatureTable &ft = j.ft();
-  const std::string dom = std::string(factor_level(ft.lv).name) + "|" + j.dm.key();
-  const std::string base = dom + "|" + std::to_string(k.d0) + "-" + std::to_string(k.d1) + "|";
+  // 公共门控、标签、冲击与 Bar 叶只看主库。同一日段不因旁读 Lob 或作业起点不同而重装。
+  const auto main = j.dm.rs.main;
+  const std::string base = std::string(factor_level(ft.lv).name) + "|" + j.dm.key(main, k.d0, k.d1) + (k.axis.empty() ? "|" : "|members|");
+  std::string side;
+  for (const features::LibId l : features::lib_ids())
+    if (l != main && j.dm.rs.has(l))
+      side += j.dm.key(l, k.d0, k.d1) + "|";
   const Span sh = shape_of(j, k);
   const double n = static_cast<double>(sh.n());
   c = Block{};
@@ -462,7 +513,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   c.s = sh;
   c.u0 = (static_cast<int>(k.d0) - static_cast<int>(j.dm.warm)) * ft.seg;
   c.s.t_lo = static_cast<int>(k.s0 - k.d0) * ft.seg, c.s.t_back = static_cast<int>(k.d1 - k.s1) * ft.seg;
-  c.x_gen = std::hash<std::string>{}(base + "#" + std::to_string(epoch_));
+  c.x_gen = std::hash<std::string>{}(base + side + "#" + std::to_string(epoch_));
   c.gen = std::hash<std::string>{}(base + j.n.y.key() + "#" + std::to_string(epoch_));
   c.x.v.assign(ft.x.leaves.size(), nullptr);
   YPlanes &y = c.y;
@@ -470,7 +521,12 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   if (y.hd.n > 0)
     factor::stat::assert_holds(y.hd, sh.g.S);
 
-  const auto key = [&](char role, long long id) { return base + role + std::to_string(id); };
+  const auto key = [&](char role, uint64_t id) { return base + role + std::to_string(id); };
+  const auto leaf_key = [&](LeafId id) {
+    const auto &leaf = ft.x.leaves[id];
+    return leaf.ref(j.dm.pool).lib == main ? key('x', id) : key('x', id) + "|" + side;
+  };
+  const auto impact_key = j.imp() ? key('i', cost::cur_gen()) : std::string{};
   const YCore *core = nullptr;
   const auto set_core = [&](const YCore &p) { core = &p, y.gate = p.gate.data(), y.eo = p.eo.data(); };
   const auto set_hold = [&y](int i) { return [&y, i](const LabelPlanes &p) { y.labels[i] = &p; }; };
@@ -488,9 +544,9 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
     if (j.n.y.ry && !hit<U16>(c, key('r', y.hd.k[i]), set_rank(i)))
       mr.push_back(i);
   }
-  const bool mi = j.imp() && !hit<U16>(c, key('i', 0), set_imp);
+  const bool mi = j.imp() && !hit<U16>(c, impact_key, set_imp);
   for (const LeafId id : j.n.x)
-    if (!hit<Leaf>(c, key('x', id), set_leaf(id)))
+    if (!hit<Leaf>(c, leaf_key(id), set_leaf(id)))
       mx.push_back(id);
 
   const double need = n * ((core ? 0.0 : kCellBytes<YCore>)+kCellBytes<LabelPlanes> * mh.n + kCellBytes<U16> * static_cast<double>((mi ? kImpPlanes : 0) + mr.size()) +
@@ -516,7 +572,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
     for (int i = 0; i < mh.n; ++i)
       land(c, key('h', mh.k[i]), std::move(labs[static_cast<size_t>(i)]), n, set_hold(mh_at[static_cast<size_t>(i)]));
     if (mi)
-      land(c, key('i', 0), std::move(cs), kImpPlanes * n, set_imp);
+      land(c, impact_key, std::move(cs), kImpPlanes * n, set_imp);
   }
   if (!mx.empty()) {
     std::vector<Leaf> xs;
@@ -524,7 +580,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
     if (!load_x(F, j, k, mx, xs))
       return fail();
     for (size_t i = 0; i < mx.size(); ++i)
-      land(c, key('x', mx[i]), std::move(xs[i]), n, set_leaf(mx[i]));
+      land(c, leaf_key(mx[i]), std::move(xs[i]), n, set_leaf(mx[i]));
   }
   if (!mr.empty()) {
     const Measure elapsed_rank{c.ms.eval.rank, &c.ms.load};
@@ -547,27 +603,69 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
 namespace {
 
 // 块级按整日折算: 宿主装载 + 工作区 ⇄ 显存。趟级常驻只扣一次。
-Plan plan_chunks(const Domain &dm, int seg, const Need &n, double host, double vram) {
+Plan plan_chunks(const Job &j, double host, double vram) {
+  const Domain &dm = j.dm;
+  const Need &n = j.n;
+  const int seg = j.seg();
   const int days = static_cast<int>(dm.days.size()), A = static_cast<int>(dm.rs.axis.size()), warm = static_cast<int>(dm.warm);
   const Bands &bd = n.bands;
   assert(days > warm && A > 0 && bd.front >= 0 && bd.back >= 0);
-  const Span day{seg, A, factor::geo_of(seg)};
   Plan P;
-  P.load = day.n() * cell_bytes(n);
-  P.work = n.work.at(day);
   P.fixed = n.fixed.at(dom_shape(dm, seg));
   P.host = host - P.fixed;
   P.vram = vram;
-  if (bd.whole) {
-    P.chunks = {Chunk{0, static_cast<size_t>(warm), static_cast<size_t>(days), static_cast<size_t>(days)}};
-    P.D = days - warm;
-    P.cache = days * P.load;
+  const auto append = [&](Chunk k) {
+    const Span day{seg, k.width(A), factor::geo_of(seg)};
+    const double load = day.n() * cell_bytes(n), work = n.work.at(day);
+    if (k.days() * (load + work) > P.host || k.days() * n.dev.at(day) > vram)
+      return false;
+    P.load = std::max(P.load, load);
+    P.work = std::max(P.work, work);
+    P.D = std::max(P.D, static_cast<int>(k.s1 - k.s0));
+    P.cache += k.days() * load;
+    P.peak_work = std::max(P.peak_work, k.days() * work);
+    P.peak_bytes = std::max(P.peak_bytes, k.days() * (load + work));
+    P.cells += k.days() * day.n();
+    P.chunks.push_back(std::move(k));
+    return true;
+  };
+  if (j.members) {
+    assert(!bd.whole && j.members->size() == dm.days.size());
+    // 固定统计日界让不同森林共用装载面。超预算只对当前段二分, 不挪动后面的界。
+    constexpr size_t kTile = 128;
+    const size_t end = dm.days.size();
+    for (size_t s = dm.warm; s < end;) {
+      const size_t edge = std::min(end, dm.warm + ((s - dm.warm) / kTile + 1) * kTile);
+      const size_t lo = s == dm.warm ? 0 : s - std::min(s, static_cast<size_t>(bd.front));
+      for (size_t stop = edge;; stop = s + (stop - s) / 2) {
+        Chunk k{lo, s, stop, std::min(end, stop + bd.back)};
+        std::vector<uint8_t> seen(static_cast<size_t>(A));
+        for (size_t d = lo; d < k.d1; ++d)
+          for (const uint32_t a : (*j.members)[d])
+            seen[a] = 1;
+        for (uint32_t a = 0; a < seen.size(); ++a)
+          if (seen[a])
+            k.axis.push_back(a);
+        if (k.axis.size() < 2) {
+          assert(A >= 2);
+          const uint32_t last = k.axis.empty() ? 0 : k.axis.front();
+          k.axis = {0, std::max(1u, last)};
+        }
+        if (append(std::move(k))) {
+          s = stop;
+          break;
+        }
+        if (stop == s + 1)
+          return {};
+      }
+    }
     return P;
   }
-  [[maybe_unused]] const int least = bd.min_days(days, warm);
-  const double day_host = P.load + P.work, day_dev = n.dev.at(day);
-  assert(P.host >= least * day_host && "内存预算装不下最小的块 (1 统计日 + 前后带)");
-  assert(P.vram >= least * day_dev && "显存预算装不下最小的块 (1 统计日 + 前后带)");
+  const Span day{seg, A, factor::geo_of(seg)};
+  const double day_host = day.n() * cell_bytes(n) + n.work.at(day), day_dev = n.dev.at(day);
+  const int least = bd.min_days(days, warm);
+  if (P.host < least * day_host || vram < least * day_dev)
+    return {};
   int capacity = static_cast<int>(std::min<double>(days, P.host / day_host));
   if (day_dev > 0.0)
     capacity = static_cast<int>(std::min<double>(capacity, P.vram / day_dev));
@@ -578,9 +676,8 @@ Plan plan_chunks(const Domain &dm, int seg, const Need &n, double host, double v
     const int s1 = d1 == days ? days : d1 - bd.back;
     assert(s0 < s1);
     const Chunk k{static_cast<size_t>(d0), static_cast<size_t>(s0), static_cast<size_t>(s1), static_cast<size_t>(d1)};
-    P.chunks.push_back(k);
-    P.D = std::max(P.D, s1 - s0);
-    P.cache += k.days() * P.load;
+    [[maybe_unused]] const bool ok = append(k);
+    assert(ok);
     s0 = s1;
   }
   return P;
@@ -657,7 +754,11 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
 Rc plan_job(Lease &F, Job &j) {
   if (j.n.bands.whole && !fit_years(F, j))
     return Rc::Empty;
-  j.P = plan_chunks(j.dm, j.seg(), j.n, F.S.budget(), j.n.dev.empty() ? 0.0 : F.S.vram());
+  j.P = plan_chunks(j, F.S.budget(), j.n.dev.empty() ? 0.0 : F.S.vram());
+  if (j.P.chunks.empty()) {
+    j.why = "预算装不下最小的块 (1 统计日 + 前后带)";
+    return Rc::Empty;
+  }
   return Rc::Ok;
 }
 

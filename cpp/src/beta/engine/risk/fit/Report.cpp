@@ -38,8 +38,8 @@ void cond_table(std::string &md, const Studies &st, const CrashReport &cr) {
     const float x = st.full.conds[a].drop, y = st.full.conds[b].drop;
     return std::isfinite(x) && (!std::isfinite(y) || x < y);
   });
-  md += "| 条件 | 组 | 标记日 | 事件 全/内/外 | T+1开 | T+5 | T+20 | T+60 | 谷底 | 内谷底 | 外谷底 | 判 | T+20 25% | T+20 负 | 次日可卖 | 最优卖出 (净) | 暴跌率 | 提升 | 召回 预警/同步/期内 |\n";
-  md += "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n";
+  md += "| 条件 | 组 | 标记日 | 事件 全/内/外 | T+1开 | T+5 | T+20 | T+60 | 谷底 | 内谷底 | 外谷底 | 判 | T+20 数 | T+20 均 | T+20 25% | T+20 负 | 挂牌 | 次日可卖 | 最优卖出 (净) | 暴跌率 | 提升 | 召回 预警/同步/期内 |\n";
+  md += "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n";
   const CrashStat &cs = cr.by_period[kAll];
   for (const size_t c : order) {
     const CondStat &a = st.full.conds[c];
@@ -49,7 +49,9 @@ void cond_table(std::string &md, const Studies &st, const CrashReport &cr) {
     for (const int h : kTermCols)
       md += " " + pct(a.gross[h].med) + " |";
     md += " " + pct(a.drop) + " @" + term_name(a.trough) + " | " + pct(i.drop) + " | " + pct(x.drop) + " | " + verdict(i, x) + " |";
-    md += " " + pct(a.gross[20].p25) + " | " + share(a.gross[20].neg) + " | " + share(a.sell1) + " |";
+    const Dist &d = a.gross[20];
+    md += base::strf(" %u | %s | %s | %s | %s | %s |", d.n, pct(d.mean).c_str(), pct(d.p25).c_str(), share(d.neg).c_str(),
+                     a.strength == kStrong ? "强" : a.strength == kMidStrength ? "中" : "—", share(a.sell1).c_str());
     md += a.best < 0 ? std::string(" — |") : " " + plan_name(a.best) + " " + pct(a.plan[a.best]) + " |";
     const double prec = k.events ? static_cast<double>(k.hit) / k.events : static_cast<double>(kNaN);
     md += " " + share(prec) + " | " + (std::isfinite(prec) && cs.base() > 0.0f ? base::strf("%.1f", prec / cs.base()) : std::string(base::kNa)) + " |";
@@ -81,6 +83,8 @@ std::string report_head(const FitIn &in) {
                    in.w.events->docs.size(), in.w.events->events.size(), 1000.0 * in.fee.tax(rule::kSell));
   md += base::strf("- 期: 全期 / 样本内 (事件日 < %s) / 样本外 (≥ %s)\n", base::dash(kSplit).c_str(), base::dash(kSplit).c_str());
   md += "- 收益一律超额 (同组波动档成员的截面中位), 毛 = 名义价点, 持有视角 (事件前已持有); 谷底 = 毛的中位曲线 (平滑) 的最低点; 口径同 Beta → Risk 页\n";
+  md += base::strf("- 异动组合 / 减持组合: 本池 T+20 有效样本 ≥ %u、均值 < 0、负占比 ≥ %.0f%% 时按 T+20 中位定档 (≤ %s 强、≤ %s 中), 反应日起标记 %d 日。内外谷底及组合回测只作对照。\n",
+                   kMinEvents, 100.0 * kJointNeg, pct(kStrongDrop).c_str(), pct(kMidDrop).c_str(), kJointHold);
   md += base::strf("- 判: 稳 = 内外谷底都 ≤ %s · 半 = 一段 ≤ %s 另一段 ≤ −2%% · 反 = 有一段谷底 > 0 · 少 = 有一段事件 < %u\n",
                    pct(kMidDrop).c_str(), pct(kMidDrop).c_str(), kPickMin);
   md += base::strf("- 暴跌: 连续 2 日收盘封跌停, 或 %d 日超额跌 ≤ %.0f%%; 同股 %d 日内不另起. 暴跌率 = 事件后 %d 日内起跌的占比, 提升 = 暴跌率 / 基率;\n", kDropDays, 100.0 * kDropExcess, kDedupDays, kAhead);

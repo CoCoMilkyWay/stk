@@ -80,6 +80,45 @@ inline void order_ranks(Exec &ex, const Span &s, const uint16_t *rx, RankGrid gr
   });
 }
 
+// 择时和反向都不改变逐行 rAC。只重算开仓行的标签侧, 仍按整日行数折算。
+template <class Exec>
+inline void replay(Exec &ex, const Span &s, const Labels &L, const Mode &m, const uint16_t *rx, const Sum *base, StatOut out, Workspace &w) {
+  assert(rx && base && out.day && out.ric && out.pitch >= s.days());
+  const int S = s.g.S;
+  w.ensure(s.A, ex.threads());
+  ex.rows(s.days(), [&](int lo, int hi, int tid) {
+    uint16_t ry[kMaxA];
+    for (int i = 0; i < L.hd.n; ++i) {
+      const rule::Hold hd = m.at.on(L.hd.k[i], s.g);
+      for (int d = lo; d < hi; ++d) {
+        const size_t j = static_cast<size_t>(i) * out.pitch + d;
+        Sum &day = out.day[j];
+        day = {};
+        float *ric = out.ric + static_cast<size_t>(i) * s.rows() + d * S;
+        std::fill_n(ric, S, std::numeric_limits<float>::quiet_NaN());
+        const int start = s.t_lo + d * S;
+        for (int r = std::max(0, hd.row); r < S; r += hd.row < 0 ? 1 : S) {
+          const int t = start + r;
+          if (!hd.opens(t))
+            continue;
+          Chain c{s, hd, L.l[i], L.eo, t};
+          if (!c.lb.ry) {
+            rank_row(KeyY{c.lb.lv, c.lb.m}, s.A, ry, w.sc[tid]);
+            c.lb.ry = ry;
+          }
+          Row row;
+          label_row<false>(rx + static_cast<size_t>(t) * s.A, c, row, nullptr);
+          day.add(row, m.r);
+          if (row.ok)
+            ric[r] = row.ric;
+        }
+        day.h.rows = base[j].h.rows;
+        day.h.rac = base[j].h.rac;
+      }
+    }
+  });
+}
+
 // 逐行相关不依赖邻行。只收 rIC 时不排前后带, 每线程只用一行秩。
 template <class Exec, class Sink = void>
 inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, Workspace &w, RankOrder *order = nullptr, Sink *sink = nullptr) {

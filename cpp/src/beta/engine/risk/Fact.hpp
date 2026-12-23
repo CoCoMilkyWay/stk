@@ -37,11 +37,16 @@ inline constexpr uint8_t kTraded = 1, // 当日有成交
     kHighLev = 16,                    // 资产负债率 > kLevMax (MRQ)
     kLossSmall = 32,                  // 归母净利 TTM < 0 ∧ 营收 TTM < kRevSmall
     kArHeavy = 64;                    // 应收账款 (MRQ) > 营收 TTM
+struct NoticeDay {
+  _Float16 turn, open, pre; // 换手 / 开盘 / 下一交易日的除权前收, 保留日行原精度
+  bool ordinary;            // 下一交易日已上市满 365 日, 非 ST 且无预警
+};
 struct Tape {
   std::shared_ptr<const features::pool::Strip> strip;
   std::vector<float> close;  // [行 · A] 收盘 (不复权; 无成交 = 0)
   std::vector<float> amount; // [行 · A] 成交额 [元] (无成交 = 0)
   std::vector<uint8_t> code; // [行 · A] 交易码
+  std::vector<NoticeDay> notice; // [行 · A] 公告联合条件
   uint8_t at(size_t r, size_t a) const { return code[r * strip->A() + a]; }
 };
 // 收盘带与原料带同长 (全期 / 近期); 取消 / 库判废 → nullptr

@@ -22,7 +22,7 @@ constexpr const char *kViewNames[] = {"事件", "命中", "被挡", "同组他�
 constexpr const char *kViewTips[] = {
     "本条件计入的事件 (受池筛, 同股 20 个交易日内去重)",
     "标题命中本条件的全部公告 (不受池筛, 不去重): 看误报; 词 = 命中的进入词",
-    "进入词中了但被排除词挡下的公告: 看误杀; 词 = 进入词 · 排除词",
+    "进入词中了但被排除词或联合条件挡下的公告: 看误杀; 词 = 进入词 · 排除原因",
     "同组别的条件命中而本条件没中的公告: 看漏召; 词 = 命中的同组条件"};
 static_assert(std::size(kViewNames) == size_t{risk::kReviews} + 1 && std::size(kViewTips) == size_t{risk::kReviews} + 1);
 
@@ -121,7 +121,8 @@ void review_sheet(TabRiskState &ui, const app::RiskResult &r, const data::asset:
       else if (kind == risk::kReviewBlocked) {
         ImGui::TextUnformatted(std::string(base::keys::first_key(x.title, d.any)).c_str());
         ImGui::SameLine();
-        ImGui::TextColored(kit::theme::kBad, "· %s", std::string(base::keys::first_key(x.title, d.none)).c_str());
+        const std::string why(base::keys::first_key(x.title, d.none));
+        ImGui::TextColored(kit::theme::kBad, "· %s", why.empty() ? "联合条件未满足" : why.c_str());
       } else {
         std::vector<risk::CondId> peer;
         for (const risk::CondId o : x.conds)

@@ -18,8 +18,11 @@ namespace alpha::factors {
 // 一块 = 评估域日 [d0, d1): 前带 [d0, s0) 只给回看 / lag / 交接链, 统计日 [s0, s1), 后带 [s1, d1) 只给续持; 首块 d0 = 0 (含整段预热)
 struct Chunk {
   size_t d0 = 0, s0 = 0, s1 = 0, d1 = 0;
+  std::vector<uint32_t> axis; // 块内列 → 主库列, 覆盖含带各日在池成员的并集; 空 = 主库全轴
   int days() const { return static_cast<int>(d1 - d0); }
+  int width(int full) const { return axis.empty() ? full : static_cast<int>(axis.size()); }
 };
+using Members = std::vector<std::vector<uint32_t>>; // [装载日] 主库列号
 // 前后带日数; whole = 整期一块 (无带)
 struct Bands {
   int front = 0, back = 0;
@@ -34,8 +37,8 @@ struct Plan {
   double host = 0.0;  // 宿主可用预算 (字节, 已扣 fixed)
   double vram = 0.0;  // 显存可用预算 (字节; 无显存需求 → 0)
   double cache = 0.0; // 全部块的装载量 (字节)
-  int max_days() const;
-  double max_work() const { return max_days() * work; }
+  double peak_work = 0.0, peak_bytes = 0.0; // 最大工作区、单块装载与工作区合计峰值
+  size_t cells = 0; // 含前后带, 逐块实际格数之和
 };
 
 // ---- 两侧规格与平面: X ↔ Y 同形 (形状 = 契约 Span, 整块 t_lo = t_back = 0) ----
@@ -55,7 +58,7 @@ struct YSpec {
   rule::Holds hd;          // 标签的持有期
   bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
   bool ry = false;         // 标签秩 (Stat 根 · CPU)
-  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击 (含成本模型代号)
+  std::string key() const; // 设备常驻标签的持有期轴; 冲击和宿主标签秩单独缓存
 };
 inline constexpr double kPlaneBytes = 5.0;
 
@@ -144,10 +147,11 @@ struct Job {
   const FactorScope *sc = nullptr;
   Need n;
   Domain dm;
+  std::shared_ptr<const Members> members;
   Plan P;
   std::string why;
   const FeatureTable &ft() const { return *sc->ft; }
-  double reserve() const { return P.max_work() + P.fixed; }
+  double reserve() const { return P.peak_work + P.fixed; }
   // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 冲击平面
   int seg() const { return ft().seg; }
   int A() const { return static_cast<int>(dm.rs.axis.size()); }

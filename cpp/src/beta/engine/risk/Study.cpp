@@ -323,7 +323,7 @@ float trough(const float *med, float *curve, int &at) {
   return drop;
 }
 
-void classify(CondStat &cs) {
+void classify(CondStat &cs, const CondDef &def) {
   cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
   cs.open1 = cs.gross[0].med;
   for (auto &line : cs.curve)
@@ -335,9 +335,17 @@ void classify(CondStat &cs) {
     gm[h] = cs.gross[h].med;
   float *gs = cs.curve[0];
   cs.drop = trough(gm, gs, cs.trough);
-  cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength
-                                                                       : kWeak;
   cs.severe = cs.sell1 < kSevereSell;
+  // 短窗组合不拿远期谷底定档。中位虽跌、均值却为正的反弹型样本不挂牌。
+  if (def.gate != Gate::None) {
+    const Dist &d = cs.gross[20];
+    if (d.n >= kMinEvents && d.neg >= kJointNeg && d.mean < 0 && d.med <= kMidDrop) {
+      cs.strength = d.med <= kStrongDrop ? kStrong : kMidStrength;
+      cs.release = def.hold;
+    }
+    return;
+  }
+  cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength : kWeak;
   if (cs.strength < kMidStrength)
     return;
   float low = kNaN;
@@ -416,7 +424,7 @@ void page_stats(const Windows &w, Study &out, size_t npaths, base::exec::ForkJoi
     if (h)
       car(c, kPre + h, d); });
   columns(ex, out, kPre + 1, [&](size_t, uint32_t i) { return path(i).pre; }, [&](size_t c, int j, std::span<float> v) { car(c, j, dist_of(v)); });
-  ex.tasks(static_cast<int>(kCondCount), [&](int ci, int) { classify(out.conds[static_cast<size_t>(ci)]); });
+  ex.tasks(static_cast<int>(kCondCount), [&](int ci, int) { classify(out.conds[static_cast<size_t>(ci)], kConds[ci]); });
   plan_stats(ex, out, [&](size_t, uint32_t i) { return path(i).plan; });
   bool enabled[kCondCount];
   for (size_t c = 0; c < kCondCount; ++c)
@@ -677,7 +685,7 @@ void fit_stats(const Windows &w, Studies &st, std::span<const Holding *const> ro
     const size_t c = static_cast<size_t>(ci);
     CondStat &cs = full.conds[c];
     if (!page)
-      classify(cs);
+      classify(cs, kConds[c]);
     if (cs.market < kMinEvents || !cs.events)
       return;
     if (!st.in[c].events)

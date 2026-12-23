@@ -269,18 +269,38 @@ struct BufGridP : BufferP {
   };
   factor::stat::BufBooks books[rule::kHoldCount];
   Grid sum[rule::kHoldCount];
+  std::vector<uint32_t> axis;
   void init(const Job &j) {
+    axis.clear();
     for (int hi = 0; hi < j.hd().n; ++hi)
-      books[hi] = factor::stat::BufBooks::grid(), sum[hi] = {};
+      books[hi] = {}, sum[hi] = {};
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const Measure elapsed{c.b.ms.buf};
     const int H = c.L.hd.n, parts = c.ex.threads();
+    const auto &next = c.b.ck.axis;
+    if (!axis.empty() && axis != next) {
+      std::vector<uint32_t> to(axis.size(), UINT32_MAX);
+      size_t i = 0;
+      for (uint32_t a = 0; a < next.size(); ++a) {
+        while (i < axis.size() && axis[i] < next[a])
+          ++i;
+        if (i < axis.size() && axis[i] == next[a])
+          to[i] = a;
+      }
+      for (int hi = 0; hi < H; ++hi)
+        books[hi].remap(to, next.size());
+    }
+    axis = next;
     std::vector<st::BufBatch> batch;
     batch.reserve(H);
-    for (int hi = 0; hi < H; ++hi)
-      batch.push_back({c.book(hi), books[hi]});
+    for (int hi = 0; hi < H; ++hi) {
+      const st::BookBlock q = c.book(hi);
+      if (!books[hi].size)
+        books[hi] = st::BufBooks::grid(q.linked() ? st::kBufs : 1);
+      batch.push_back({q, books[hi]});
+    }
     std::vector<Grid> part(static_cast<size_t>(H) * parts);
     st::buffer_rows(c.ex, *v.order, batch, [&](int hi, int i, int u, BufAt b, const st::BufRow &x) {
       Grid &g = part[hi * parts + i];
@@ -295,7 +315,7 @@ struct BufGridP : BufferP {
       for (const Grid &p : std::span(part).subspan(hi * parts, parts)) {
         g.rows += p.rows;
         for (int r = 0; r < st::kBufRowN; ++r)
-          for (int n = 0; n < st::kBufs; ++n) {
+          for (int n = 0; n < books[hi].rows[r].size; ++n) {
             const Sum &a = p.c[r][n];
             Sum &o = g.c[r][n];
             o.ret += a.ret, o.held += a.held, o.flow.merge(a.flow);
@@ -309,7 +329,7 @@ struct BufGridP : BufferP {
     BufStat out;
     for (int r = 0; r < factor::stat::kBufRowN; ++r)
       for (int n = 0; n < factor::stat::kBufs; ++n) {
-        const Sum &x = g.c[r][n];
+        const Sum &x = g.c[r][books[hi].rows[r].size == 1 ? 0 : n];
         BufTotal &o = out.c[r][n];
         o.ret = x.ret / span;
         o.hold = g.rows ? static_cast<float>(x.held / g.rows) : 0.f;

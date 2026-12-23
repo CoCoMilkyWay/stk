@@ -349,11 +349,52 @@ inline void check_timed(Diff &out) {
     });
   };
   block(0, 0, 3 * S, 5 * S);
+  // 第二块多了一个低编号资产, 末列退出; 旧仓和漂移权应一起移到右一列。
+  uint32_t to[A];
+  for (int a = 0; a < A; ++a)
+    to[a] = a + 1 < A ? static_cast<uint32_t>(a + 1) : UINT32_MAX;
+  books.remap(to, A);
+  for (int t = 0; t < T; ++t) {
+    const int i = t * A;
+    std::rotate(v.begin() + i, v.begin() + i + A - 1, v.begin() + i + A);
+    std::rotate(p.lv.begin() + i, p.lv.begin() + i + A - 1, p.lv.begin() + i + A);
+  }
   for (float &x : v)
     x = -x;
   block(S, 3 * S, T, T);
   if (rows != 2 * T / S)
     detail::bad(out, T);
+}
+
+// 不交接: 现金缩放、漂移平仓、卖不出与冲击均须和逐档调仓核一致。
+inline void check_fresh(Diff &out) {
+  constexpr int A = 9;
+  uint8_t buy[A], sell[A];
+  std::fill_n(buy, A, kEoBuy | kEoSell);
+  std::fill_n(sell, A, kEoBuy | kEoSell);
+  sell[2] = 0;
+  std::vector<uint16_t> imp(rule::kAmtCount * rule::kSideCount * A, f2h(0.001f));
+  const Impact cost{imp.data(), A, 0.05f};
+  const Trades tr{{buy, cost}, {sell, cost}, true};
+  BufWork w;
+  BufHeld st;
+  st.members.reset(A);
+  for (int i = 0; i <= A; ++i) {
+    for (const double cap : {1.0, 5.5}) {
+      const auto x = w.fresh(tr, cap), ref = w.book(tr, st, 0, cap, false);
+      if (x.count != ref.count)
+        detail::bad(out, i);
+      detail::cmp1(out, x.ret, ref.ret, {}, i);
+      detail::cmp1(out, x.inv, ref.inv, {}, i);
+      for (int f = 0; f < rule::kFlowFields; ++f)
+        detail::cmp1(out, x.flow[f], ref.flow[f], {}, i);
+    }
+    if (i < A) {
+      st.members.mark(i, 1);
+      ++st.members.count[0];
+      w.mem.push_back({static_cast<uint32_t>(i), {(i - 3) * 0.01f, 0.f}});
+    }
+  }
 }
 
 // 满仓一只: 同秩先取 0, 次日起 0 封板, 结清窗外改持 1。续持按名义收益, 换出前一批按顺延收益。
@@ -408,6 +449,7 @@ inline Diff compare_buffer() {
   check(0, 0, cut, cut + 1);
   check(cut - rule::kChainDays - 1, cut, T, T);
   check_timed(out);
+  check_fresh(out);
 
   // 两只等权的端组: 0 换出且卖不出。收益按顺延 25%, 交接漂移按名义 12.5%。
   rx[(start + 1) * A] = kRankNone;
@@ -545,12 +587,33 @@ inline BatchCheck batch_cpu(const Data &d, const Result *ref, Tol tol, int threa
   for (int i = 0; i < H; ++i)
     factor::stat::cpu::prep_label(ex, label_at(d, i, nullptr), all, ry[static_cast<size_t>(i)].data(), w);
   std::vector<uint16_t> rx(all.n());
-  return check_batches(d, ref, tol, ry, [&](const Batch &x, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, double *ms) {
+  BatchCheck result = check_batches(d, ref, tol, ry, [&](const Batch &x, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, double *ms) {
     const auto t0 = std::chrono::steady_clock::now();
     cpu::run_batch(ex, x, g, m, s, L, out, w, rx.data());
     if (ms)
       *ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   });
+  // 反向逐行、反向择时: 从原秩和日和回放, 与独立定秩并完整逐行评估对拍。
+  Mode m = d.m;
+  m.d = m.d == kFwd ? kRev : kFwd;
+  std::vector<uint16_t> flip(all.n());
+  std::ranges::transform(ref[0].rx, flip.begin(), [](uint16_t x) { return oriented(x, kRev); });
+  std::vector<Sum> want(ref[0].day.size()), got(want.size());
+  std::vector<float> full(static_cast<size_t>(H) * d.T), line(full.size());
+  for (const bool peak : {false, true}) {
+    if (peak)
+      for (int i = 0; i < H; ++i)
+        m.at.r[d.hd.k[i]] = static_cast<int16_t>(i % d.seg);
+    cpu::evaluate(ex, d.batch(0, 0, 1).x[0], d.g.m.data(), m, all, labels_of(d, ry),
+                  {.day = want.data(), .ric = full.data(), .rx = rx.data()}, w);
+    const Labels lab = peak ? labels_of(d, {}) : labels_of(d, ry);
+    cpu::replay(ex, all, lab, m, flip.data(), ref[0].day.data(), {.day = got.data(), .pitch = all.days(), .ric = line.data()}, w);
+    merge_into(result.single, compare_days(want.data(), got.data(), got.size(), tol));
+    for (size_t i = 0; i < line.size(); ++i)
+      if (line[i] != full[i] && !(std::isnan(line[i]) && std::isnan(full[i])))
+        detail::bad(result.single, static_cast<int>(i));
+  }
+  return result;
 }
 
 inline BatchCheck batch_gpu(const Data &d, const Result *ref, Tol tol) {

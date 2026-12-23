@@ -58,6 +58,8 @@ public:
 
   double budget() const;
   double vram() const;
+  uint64_t epoch() const { return epoch_; }
+  Rc prepare_members(Lease &F, Job &j);
   void clear();
   Rc fail(); // 读库中断的结局: 库判废 → 弃缓存 Stale, 否则 Cancel
 

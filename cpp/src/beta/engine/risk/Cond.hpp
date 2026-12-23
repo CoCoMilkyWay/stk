@@ -1,6 +1,6 @@
 // Cond — 公告风控的条件表 (唯一一份, 只收利空): 一行一个条件, 两源:
 //   标题条件 = 公告标题的关键词规则 (lib/base/text/Keys.hpp): 命中 = 标题含 any 任一备选 ∧ 不含 none 任一备选 (备选以 '|' 分隔, 备选内以 '&' 连的词皆含);
-//     被挡 = 含 any ∧ 含 none (审阅用); 一篇可同时命中多个条件 (各条件各记一件; 同条件的去重见 beta/engine/risk/Event.hpp)
+//     联合条件还须通过 Gate (公告前的量价或同股前序); 被挡 = 含 any 但被 none 或 Gate 排除。各条件独立去重 (beta/engine/risk/Event.hpp)
 //     正例 yes / 反例 no = 标题样例 ('|' 分隔; 正例至少一条): 编译期核 (正例须命中, 反例须不中), 改关键词即核
 //   数据条件 (fact ≠ Title) = 个股历史事件 / all.bar 行情与基本面的判据 (beta/engine/risk/Fact.hpp), 每次触发合成一篇 (标题 = 读数), 其后与标题条件同一条路; 关键词与样例皆空
 //     事件型 = 触发一次记一件; 状态型 = 状态亮着即每 hold 个交易日记一件 (风控按 hold 标记恰好覆盖状态全程)
@@ -54,6 +54,12 @@ enum class Fact : uint8_t { Title,
 
 inline constexpr size_t kFactCount = static_cast<size_t>(Fact::Count);
 
+enum class Gate : uint8_t { None, TwoReplies, TurnSurge, RallyWarning, RallyGap, MultiLimit, TurnPeak, BusyRally, LimitReply, SellPeak60, SellPeak20 };
+inline constexpr int kJointHold = 10;
+inline constexpr size_t kJointHistory = 60;
+inline constexpr base::keys::Rule kMoveReply{"异常波动&问询函&回复|异常波动&问询函&回函", "可转债|债券|可转换|更正|补充"};
+static_assert(base::keys::hit("关于股票交易异常波动问询函的回复", kMoveReply) && !base::keys::hit("异常波动问询函的补充回复", kMoveReply));
+
 struct CondDef {
   const char *name;
   const char *group;
@@ -62,6 +68,7 @@ struct CondDef {
   std::string_view yes, no;
   Fact fact = Fact::Title;
   int hold = 20; // 风控标记的交易日数: 事件反应日起这么多日回避
+  Gate gate = Gate::None;
 };
 
 // clang-format off
@@ -365,6 +372,37 @@ inline constexpr CondDef kConds[] = {
     {"负债率>90%",     "财务数据", "状态: 资产负债率 (MRQ) > 90% (亮着每 60 个交易日记一件)", "", "", "", "", Fact::HighLeverage, 60},
     {"亏损且营收<1亿", "财务数据", "状态: 归母净利 TTM < 0 且营收 TTM < 1 亿元 (财务类 *ST 的口径; 亮着每 60 个交易日记一件)", "", "", "", "", Fact::LossSmallRev, 60},
     {"应收>营收",      "财务数据", "状态: 应收账款 (MRQ) > 营收 TTM (亮着每 60 个交易日记一件)", "", "", "", "", Fact::ArHeavy, 60},
+    // ---- 联合条件: 基准日 = 反应日前一交易日; 此前 N 日不含基准日 ----
+    {"两回复后提示", "异动组合", "此前 60 个交易日内至少两个不同反应日有异动问询回复, 再发异常波动并提示风险",
+     "异常波动&风险提示", "可转债|债券|可转换|问询|回函|回复|复函|更正|停牌|核查|严重",
+     "股票交易异常波动暨风险提示公告|股票交易异常波动及风险提示公告", "股票交易严重异常波动暨风险提示公告", Fact::Title, kJointHold, Gate::TwoReplies},
+    {"交易风险换手突增", "异动组合", "交易风险提示或严重异常波动, 基准日换手 ≥ 此前 20 日均值的 4 倍, 此前 5 日均换手 ≥ 10%",
+     "交易风险提示|严重异常波动", "",
+     "股票交易风险提示公告|股票交易严重异常波动公告", "股票交易异常波动暨风险提示公告", Fact::Title, kJointHold, Gate::TurnSurge},
+    {"高位交易警示", "异动组合", "单独交易风险提示, 基准日换手 ≥ 20%, 20 日涨幅 > 60%",
+     "股票交易风险提示|股价风险提示", "可转债|债券|可转换|问询|回函|回复|复函|更正|停牌|核查|退市|异常波动|警示",
+     "关于股票交易风险提示的公告", "股票交易异常波动暨股票交易风险提示公告", Fact::Title, kJointHold, Gate::RallyWarning},
+    {"普通异动高位低开", "异动组合", "普通异动, 基准日低开超过 4%, 截至其收盘 10 日涨幅 > 60%",
+     "交易异常波动|股价异常波动|股价异动|股票异动", "可转债|债券|可转换|问询|回函|回复|复函|更正|停牌|核查|严重|风险提示",
+     "股票交易异常波动公告", "股票交易异常波动暨风险提示公告", Fact::Title, kJointHold, Gate::RallyGap},
+    {"异动前多板", "异动组合", "交易异常波动, 基准日换手 ≥ 30%, 此前 20 日至少两次收盘涨停",
+     "交易异常波动", "",
+     "股票交易异常波动公告", "股价异动公告", Fact::Title, kJointHold, Gate::MultiLimit},
+    {"普通异动峰值", "异动组合", "普通异动, 基准日换手超过此前 20 日最高, 此前 5 日均换手 ≥ 10%",
+     "交易异常波动|股价异常波动|股价异动|股票异动", "可转债|债券|可转换|问询|回函|回复|复函|更正|停牌|核查|严重|风险提示",
+     "股价异常波动公告", "关于股票交易异常波动的问询函", Fact::Title, kJointHold, Gate::TurnPeak},
+    {"异动高换手月涨", "异动组合", "股价异常波动, 此前 5 日均换手 ≥ 10%, 截至基准日 20 日涨幅 > 30%",
+     "交易异常波动|股价异动|股票异动|异常波动公告|异常波动的公告", "问询|回函|复函|更正|核查|严重异常波动|停牌",
+     "股票交易异常波动公告", "股票交易严重异常波动公告", Fact::Title, kJointHold, Gate::BusyRally},
+    {"异动复函前涨停", "异动组合", "异动回函、复函或回复, 基准日换手 ≥ 15%, 基准日前一交易日收盘涨停",
+     "异常波动&回函|异常波动&复函|异常波动&回复", "可转债|债券|可转换|更正",
+     "关于股票交易异常波动问询函的回复", "股票交易异常波动公告", Fact::Title, kJointHold, Gate::LimitReply},
+    {"减持计划换手新高", "减持组合", "股东拟减持或计划预披露 (不含进展、终止及完成), 基准日换手 ≥ 10% 且超过此前 60 日最高",
+     "股东减持&预披露|股东减持&计划|股东拟减持", "进展|完成|届满|完毕|已实施|期限|被动|终止|结果|过半|未减持|承诺|更正|补充",
+     "关于股东减持股份计划的预披露公告", "股东减持计划实施完毕公告|关于股东减持计划时间过半的进展公告", Fact::Title, kJointHold, Gate::SellPeak60},
+    {"大股东预披露新高", "减持组合", "大股东减持预披露 (标题排除控股股东、实际控制人), 基准日换手 ≥ 10% 且超过此前 20 日最高",
+     "持股&以上股东&减持&预披露|大股东&减持&预披露", "被动|控股股东|实际控制人|终止|完成|进展|届满",
+     "关于持股5%以上股东减持股份的预披露公告", "关于控股股东及大股东减持股份的预披露公告", Fact::Title, kJointHold, Gate::SellPeak20},
 };
 // clang-format on
 inline constexpr size_t kCondCount = std::size(kConds);
@@ -410,7 +448,7 @@ static_assert(groups_contiguous(), "条件表: 同组须连排");
 struct GroupGlyph {
   const char *group, *glyph;
 };
-inline constexpr GroupGlyph kGroupGlyphs[] = {{"警示", "警"}, {"退市", "退"}, {"处罚", "罚"}, {"监管", "监"}, {"治理", "治"}, {"审计", "审"}, {"业绩", "绩"}, {"股东", "股"}, {"重组", "组"}, {"经营", "经"}, {"业绩数据", "绩"}, {"交易数据", "量"}, {"财务数据", "财"}};
+inline constexpr GroupGlyph kGroupGlyphs[] = {{"警示", "警"}, {"退市", "退"}, {"处罚", "罚"}, {"监管", "监"}, {"治理", "治"}, {"审计", "审"}, {"业绩", "绩"}, {"股东", "股"}, {"重组", "组"}, {"经营", "经"}, {"业绩数据", "绩"}, {"交易数据", "量"}, {"财务数据", "财"}, {"异动组合", "异"}, {"减持组合", "减"}};
 constexpr const char *glyph_of(size_t c) {
   for (const GroupGlyph &g : kGroupGlyphs)
     if (std::string_view(g.group) == kConds[c].group)
@@ -431,6 +469,7 @@ inline const base::keys::Rules &cond_rules() {
     std::vector<base::keys::Rule> r;
     for (size_t c = 0; c < kCondCount; ++c)
       r.push_back(cond_rule(c));
+    r.push_back(kMoveReply); // 仅供前序检索, 不单独成事件
     return base::keys::Rules(r);
   }();
   return k;
