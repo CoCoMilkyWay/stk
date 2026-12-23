@@ -59,7 +59,8 @@ private:
   std::shared_ptr<const risk::Crashes> crashes_;    // 暴跌段 (随收盘带)
   std::shared_ptr<const risk::Events> events_;      // 上次扫的事件 (源指纹不变即沿用)
   std::shared_ptr<const risk::Windows> win_;        // 上次读的事件窗 (事件 / 原料带换了重读)
-  std::map<features::PoolId, risk::Bench> benches_; // [池] 基准 (随 win_ 换代清空)
+  std::map<features::PoolId, risk::Bench> benches_; // [成员池] 基准 (随 win_ 换代清空)
+  std::unique_ptr<base::exec::ForkJoin> exec_;      // 页面 / 训练各池共用
 };
 
 } // namespace beta::app

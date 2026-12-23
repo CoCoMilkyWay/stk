@@ -18,7 +18,7 @@ constexpr size_t kSpreadTop = 20;
 
 std::string ratio(uint64_t a, uint64_t b) { return share(b ? static_cast<double>(a) / static_cast<double>(b) : static_cast<double>(kNaN)); }
 // 内外是否同向: 稳 = 两段谷底都 ≤ kMidDrop; 半 = 一段 ≤ kMidDrop 另一段 ≤ −2%; 反 = 有一段谷底 > 0; 少 = 有一段事件 < kPickMin
-const char *verdict(const CondStat &a, const CondStat &b) {
+const char *verdict(const PeriodStat &a, const PeriodStat &b) {
   if (a.events < kPickMin || b.events < kPickMin)
     return "少";
   if (!(a.drop <= 0.0f) || !(b.drop <= 0.0f))
@@ -35,20 +35,21 @@ void cond_table(std::string &md, const Studies &st, const CrashReport &cr) {
   for (size_t c = 0; c < kCondCount; ++c)
     order[c] = c;
   std::ranges::stable_sort(order, [&](size_t a, size_t b) {
-    const float x = st[kAll].conds[a].drop, y = st[kAll].conds[b].drop;
+    const float x = st.full.conds[a].drop, y = st.full.conds[b].drop;
     return std::isfinite(x) && (!std::isfinite(y) || x < y);
   });
   md += "| 条件 | 组 | 标记日 | 事件 全/内/外 | T+1开 | T+5 | T+20 | T+60 | 谷底 | 内谷底 | 外谷底 | 判 | T+20 25% | T+20 负 | 次日可卖 | 最优卖出 (净) | 暴跌率 | 提升 | 召回 预警/同步/期内 |\n";
   md += "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n";
   const CrashStat &cs = cr.by_period[kAll];
   for (const size_t c : order) {
-    const CondStat &a = st[kAll].conds[c], &i = st[kIn].conds[c], &x = st[kOut].conds[c];
+    const CondStat &a = st.full.conds[c];
+    const PeriodStat &i = st.in[c], &x = st.out[c];
     const CondCrash &k = cr.conds[c];
     md += base::strf("| %s | %s | %d | %u/%u/%u |", kConds[c].name, kConds[c].group, kConds[c].hold, a.events, i.events, x.events);
     for (const int h : kTermCols)
-      md += " " + pct(a.d[kGross][h].med) + " |";
+      md += " " + pct(a.gross[h].med) + " |";
     md += " " + pct(a.drop) + " @" + term_name(a.trough) + " | " + pct(i.drop) + " | " + pct(x.drop) + " | " + verdict(i, x) + " |";
-    md += " " + pct(a.d[kGross][20].p25) + " | " + share(a.d[kGross][20].neg) + " | " + share(a.sell1) + " |";
+    md += " " + pct(a.gross[20].p25) + " | " + share(a.gross[20].neg) + " | " + share(a.sell1) + " |";
     md += a.best < 0 ? std::string(" — |") : " " + plan_name(a.best) + " " + pct(a.plan[a.best]) + " |";
     const double prec = k.events ? static_cast<double>(k.hit) / k.events : static_cast<double>(kNaN);
     md += " " + share(prec) + " | " + (std::isfinite(prec) && cs.base() > 0.0f ? base::strf("%.1f", prec / cs.base()) : std::string(base::kNa)) + " |";
@@ -89,8 +90,8 @@ std::string report_head(const FitIn &in) {
   return md;
 }
 
-void report_pool(std::string &md, const char *name, const Studies &st, const CrashReport &cr, const std::vector<bool> &pick) {
-  md += base::strf("\n## %s\n\n### 条件 (按全期谷底升序)\n\n", name);
+void report_pool(std::string &md, const Studies &st, const CrashReport &cr, const std::vector<bool> &pick) {
+  md += "\n### 条件 (按全期谷底升序)\n\n";
   cond_table(md, st, cr);
   md += "\n### 暴跌\n\n";
   crash_table(md, cr);
@@ -112,12 +113,12 @@ void report_spread(std::string &md, const std::vector<CondStat> &conds) {
   md += "| 条件 | 事件 | T+20 中位 | 25% | 5% | 负占比 | 分歧 |\n|---|---|---|---|---|---|---|\n";
   std::vector<std::pair<float, size_t>> spread;
   for (size_t c = 0; c < kCondCount; ++c)
-    if (const CondStat &x = conds[c]; kConds[c].fact == Fact::Title && x.events >= kSpreadMin && std::isfinite(x.d[kGross][20].p25))
-      spread.push_back({x.d[kGross][20].med - x.d[kGross][20].p25, c});
+    if (const CondStat &x = conds[c]; kConds[c].fact == Fact::Title && x.events >= kSpreadMin && std::isfinite(x.gross[20].p25))
+      spread.push_back({x.gross[20].med - x.gross[20].p25, c});
   std::ranges::sort(spread, [](const auto &a, const auto &b) { return a.first > b.first; });
   for (size_t i = 0; i < std::min(kSpreadTop, spread.size()); ++i) {
     const size_t c = spread[i].second;
-    const Dist &d = conds[c].d[kGross][20];
+    const Dist &d = conds[c].gross[20];
     md += base::strf("| %s | %u | %s | %s | %s | %s | %s |\n", kConds[c].name, d.n, pct(d.med).c_str(), pct(d.p25).c_str(), pct(d.p5).c_str(), share(d.neg).c_str(), pct(spread[i].first).c_str());
   }
 }

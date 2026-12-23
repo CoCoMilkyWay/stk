@@ -20,11 +20,12 @@
 //     的占比自此到 T+kMaxDays 都 ≤ kReleaseBlock (无读数的期不算); 卖不出一直下不来 = 期限末仍未解除 (kH)
 //   卖出方案 (强度 ≥ 中): T+d开 / T+d收 (d ≤ kPlanDays) = 名义在第 d 日开盘 / 收盘卖 × 卖不出的顺延法 (首个可交易 / 首个可交易收盘); 各方案的 净超额中位 取最高 = 最优,
 //     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列); 最优方案名义点的毛 (理想) ⇄ 预期卖出 = 照最优方案执行的实际卖出时点的中位 + 到它累计已卖出的占比
-//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (periods 按事件日分期, 同池各期共用路径); 统计按 (条件 × 列) 并行; 重叠 (共窗 / 独占) 见 CondStat
+//   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用; 页面取全分布, 训练按事件日分期共取毛中位, 只为中强条件求卖出方案
 #pragma once
 
 #include "beta/risk/Event.hpp"
 #include "features/pool/Select.hpp"
+#include "lib/base/thread/Exec.hpp"
 #include "lib/rule/Fee.hpp"
 #include "lib/rule/Label.hpp"
 
@@ -76,11 +77,14 @@ inline constexpr uint32_t kNoWin = UINT32_MAX;
 struct Windows {
   std::shared_ptr<const Events> events;
   std::shared_ptr<const features::pool::Strip> strip;
-  std::vector<uint32_t> win; // [事件] 窗 (不在库内 = kNoWin)
-  std::vector<int32_t> wb;   // [窗] 基准行
-  std::vector<uint16_t> ws;  // [窗] all.bar 轴下标
-  std::vector<Cell> cell;    // [窗 · kW]
-  std::vector<float> night;  // [行 · A] 当日隔夜收益 = 开盘 / 前收 − 1 (未读的行 / 无成交 = NaN)
+  std::vector<uint32_t> win;                 // [事件] 窗 (不在库内 = kNoWin)
+  std::vector<int32_t> wb;                   // [窗] 基准行
+  std::vector<uint16_t> ws;                  // [窗] all.bar 轴下标
+  std::vector<Cell> cell;                    // [窗 · kW]
+  std::vector<float> night;                  // [行 · A] 当日隔夜收益 = 开盘 / 前收 − 1 (未读的行 / 无成交 = NaN)
+  std::vector<float> vol;                    // [行 · A] 近 kVolDays 日波动率, 各池共用
+  base::Csr<uint32_t> by_base;               // 基准行 → 反应日在市的窗
+  std::array<uint32_t, kCondCount> market{}; // 全市场计入的事件数
   size_t wins() const { return wb.size(); }
   const Cell &at(size_t v, int k) const { return cell[v * kW + static_cast<size_t>(k)]; } // 窗 v; k = 行 − 基准行 ∈ [0, kW)
 };
@@ -95,20 +99,18 @@ inline constexpr int kGroups = kVolBins + 1, kAllGroup = kVolBins;
 inline constexpr int kBk = kPre + kW;     // 收盘基准的 k 槽数 (下标 = k + kPre)
 inline constexpr int kPlanDays = 20;      // 卖出方案看到第几日
 inline constexpr int kBo = kPlanDays + 1; // 开盘基准的 d 槽数 (下标 = d; 0 不用)
-struct Bench {
-  std::vector<int32_t> slot;  // [行] 基准行 → 槽 (−1 = 没有窗以它为基准行)
-  std::vector<float> ret;     // [槽 · kGroups · kBk]
-  std::vector<float> open;    // [槽 · kGroups · kBo]
-  std::vector<uint8_t> group; // [窗] 窗中资产所在组
-  // 窗 v (基准行 b) 的基准: 自 b 收盘到第 k 日收盘 ⇄ 到第 d 日开盘
-  size_t of(size_t v, int b) const { return static_cast<size_t>(slot[static_cast<size_t>(b)]) * kGroups + group[v]; }
-  float at(size_t v, int b, int k) const { return ret[of(v, b) * kBk + static_cast<size_t>(k + kPre)]; }
-  float at_open(size_t v, int b, int d) const { return open[of(v, b) * kBo + static_cast<size_t>(d)]; }
+struct Baseline {
+  float ret[kBk], open[kBo];
+  float at(int k) const { return ret[k + kPre]; }
 };
-Bench bench(const Windows &w, const features::pool::Picks *pk, features::PoolId p);
+struct Bench {
+  std::vector<std::unique_ptr<Baseline>> groups; // [行 · kGroups] 只建有计入窗的组
+  std::vector<const Baseline *> of;              // [窗] 未计入 = 空
+};
+features::PoolId member_pool(features::PoolId p); // 成员相同的池取池表里第一份
+Bench bench(const Windows &w, const features::pool::Picks *pk, features::PoolId p, base::exec::ForkJoin &ex);
 
-enum Line : int { kGross, // 毛 (理想)
-                  kFirst, // 净 · 首个可交易
+enum Line : int { kFirst, // 净 · 首个可交易
                   kClose, // 净 · 首个可交易收盘
                   kLines };
 // 名义价点的成交状态
@@ -137,7 +139,6 @@ inline bool member(const features::pool::Strip &t, const features::pool::Picks *
 struct Filter {
   features::PoolId pool = features::kAllPool; // 全市场 = 不按池筛, 基准全A
   rule::Fee fee;
-  base::Ymd lo = 0, hi = 0; // 只计事件日 ∈ [lo, hi] 的事件 (0 = 不限; 样本内外分段)
   bool operator==(const Filter &) const = default;
 };
 
@@ -190,11 +191,12 @@ struct CondStat {
   uint32_t events = 0;  // 计入的事件
   uint32_t outside = 0; // 不在库内的 (不受池筛)
   uint32_t market = 0;  // 全市场全期计入的 (不受池 / 期筛; 分类门槛 kMinEvents 按它)
-  Dist d[kLines][kH];
-  float curve[2][kH];  // 收益图的显示曲线 (smooth 平滑后的中位; 统计时算一次, 界面每帧只画): [0] = 毛 / [1] = 净 (最优方案的卖法; 无方案 = NaN)
-  float ok[kH];        // 名义价点可卖率 (无事件 = NaN)
-  float halt[kH];      // 名义价点停牌率
-  uint32_t sell_n = 0; // 首个可卖日可判的事件数 (窗未被库末截断)
+  Dist gross[kH];       // 毛超额分布
+  float net[kH];        // 最优卖法逐期净超额中位
+  float curve[2][kH];   // 收益图的显示曲线 (smooth 平滑后的中位; 统计时算一次, 界面每帧只画): [0] = 毛 / [1] = 净 (最优方案的卖法; 无方案 = NaN)
+  float ok[kH];         // 名义价点可卖率 (无事件 = NaN)
+  float halt[kH];       // 名义价点停牌率
+  uint32_t sell_n = 0;  // 首个可卖日可判的事件数 (窗未被库末截断)
   uint32_t sell[kSellBins] = {};
   float car[kBands][kCarW];                    // 理想路径
   std::vector<std::pair<int, uint32_t>> years; // 事件日年 → 事件数 (升序)
@@ -219,32 +221,35 @@ struct CondStat {
 };
 
 // 一窗的持有路径 (与条件无关: 同窗的各条件事件共用)
-struct Path {
-  float y[kLines][kH]; // 超额收益 (不可算 = NaN)
-  Fill fill[kH];       // 名义价点的成交
-  float plan[kPlans];  // 各方案的净超额 (不可算 = NaN)
-  int8_t exit[kPlans]; // 各方案的实际卖出时点 (exit_slot; 不可算 = −1)
-  float ideal[kIdeal]; // 各名义点的毛超额 (理想, 不看可成交; 不可算 = NaN)
-  float pre[kPre + 1]; // 理想 CAR 的第 −kPre … 0 日 (其后第 k 日 = 毛 T+k, 同一式)
-  int8_t sell = -1;    // 首个可卖日 (0 = 窗内都不可卖, −1 = 窗被库末截断)
-  // 理想 CAR 第 k 日 (k ∈ [−kPre, kMaxDays])
-  float car(int k) const { return k <= 0 ? pre[k + kPre] : y[kGross][k]; }
+struct Holding {
+  float gross[kH]; // 名义价点的毛超额
+  Fill fill[kH];   // 名义价点的成交
+  int8_t sell;     // 首个可卖日 (0 = 窗内都不可卖, −1 = 窗被库末截断)
 };
-static_assert(kTerms[1].n == 1 && !kTerms[1].open && kTerms[kMaxDays].n == kMaxDays, "Path::car: 期限 h ≥ 1 = 第 h 日收盘");
+struct Plans {
+  float plan[kPlans]; // 各方案的净超额
+};
+struct Path : Holding, Plans {
+  float net[kLines][kH];
+  int8_t exit[kPlans]; // 各方案的实际卖出时点 (exit_slot; 不可算 = −1)
+  float ideal[kIdeal]; // 各名义点的毛超额
+  float pre[kPre + 1]; // 理想 CAR 的第 −kPre … 0 日 (其后第 k 日 = 毛 T+k)
+};
+static_assert(kTerms[1].n == 1 && !kTerms[1].open && kTerms[kMaxDays].n == kMaxDays, "CAR: 期限 h ≥ 1 = 第 h 日收盘");
 
 // 持有路径 (与期无关: 同池各期的统计共用一份)
 struct Paths {
   std::vector<uint32_t> slot; // [窗] → path 下标 (未计入任何事件的窗 = kNoWin)
-  std::vector<Path> path;
+  std::unique_ptr<Path[]> path;
 };
 struct Study {
   std::vector<CondStat> conds;                                                                           // [条件]
   std::vector<uint32_t> rows;                                                                            // 计入的事件 (Events::events 下标), 条件序 (条件内事件日升序)
   uint32_t lo[kCondCount + 1]{};                                                                         // 条件 c 的行 = rows[lo[c], lo[c + 1])
-  std::shared_ptr<const Paths> paths;                                                                    // 同池各期共用
+  std::shared_ptr<const Paths> paths;                                                                    // 页面留存
   const Path &path_of(const Windows &w, uint32_t e) const { return paths->path[paths->slot[w.win[e]]]; } // 计入的事件 e 的路径
 };
-Study study(const Windows &w, const Bench &bench, const features::pool::Picks *pk, const Filter &f);
+Study study(const Windows &w, const Bench &bm, const rule::Fee &fee, base::exec::ForkJoin &ex);
 
 inline constexpr base::Ymd kSplit = 20210101;
 enum PeriodId : int { kAll,
@@ -252,7 +257,17 @@ enum PeriodId : int { kAll,
                       kOut,
                       kPeriodN };
 constexpr PeriodId period_of(base::Ymd d) { return d < kSplit ? kIn : kOut; }
-using Studies = std::array<Study, kPeriodN>;
-Studies periods(const Windows &w, Study full);
+struct PeriodStat {
+  uint32_t events = 0;
+  float drop = kNaN;
+};
+struct Studies {
+  Study full;
+  std::array<PeriodStat, kCondCount> in, out;
+};
+struct StudyTime {
+  double path = 0, stats = 0;
+};
+Studies fit_study(const Windows &w, const Bench &bm, const rule::Fee &fee, const Study *have, base::exec::ForkJoin &ex, StudyTime &time);
 
 } // namespace beta::risk

@@ -7,9 +7,9 @@
 //   二 · 找新条件 (全市场全期): 标题模板 (去公司名前缀 / 数字 → #) 在暴跌窗里相对全体公告的提升: 未覆盖暴跌的 [s − 20, s + kDropDays − 1] ⇄ 全部暴跌的预警窗 [s − kLead, s − 2]
 //      + 最深的未覆盖暴跌逐个列窗内标题
 //   三 · 全文缓存候选: 标题条件里事件间分歧大 (T+20 毛超额 25% 分位远低于中位) 的 —— 标题分不开轻重, 正文才分得开
-//   末尾 = 各段用时 (统计 / 暴跌 / 组合 / 找新条件)
+//   末尾 = 各段用时 (基准 / 路径 / 统计 / 暴跌与组合 / 找新条件)
 //   标定取各池的全期统计, 不另算
-//   算法: 每池只算一次全期路径 (页面所选池沿用页面的统计), 按事件日分期重做分布; 暴跌与两组回避共用一次成员扫描; 公告月件只读一遍
+//   算法: 按成员池共用全期标定与报告 (所选池沿用页面统计), 分期只取事件数与谷底; 暴跌与两组回避共用一次成员扫描
 //   进度 Running = 步数; cancel 置位 → 弃, 返回无
 #pragma once
 
@@ -29,6 +29,7 @@ struct FitIn {
   const features::pool::Picks *pk; // 选股表 (子池用)
   const Facts &facts;
   rule::Fee fee;
+  base::exec::ForkJoin &ex;
   std::function<const Bench &(features::PoolId)> bench; // 池 → 基准 (服务留存)
   const Study *have = nullptr;                          // 已算好的全期统计 (页面所选池, 同费率; 空 = 无), 其池 = have_pool
   features::PoolId have_pool = features::kAllPool;

@@ -43,37 +43,50 @@ std::optional<Model> train(const FitIn &in, const std::atomic<bool> &cancel, bas
   std::vector<uint32_t> bare;
   std::vector<CondStat> market_conds;
   std::vector<MarkPool> cal;
-  double study_s = 0, crash_s = 0;
+  cal.reserve(P);
+  StudyTime time;
+  double bench_s = 0, crash_s = 0;
   {
     const CrashIndex index = crash_index(in.cr, in.w);
     crash_s = secs(t_all, Clock::now());
     prog.publish(1);
+    std::vector<std::string> reports(P);
     for (size_t p = 0; p < P; ++p) {
       if (cancelled())
         return std::nullopt;
       const PoolId pid = static_cast<PoolId>(p);
       const bool market = pid == features::kAllPool;
+      md += base::strf("\n## %s\n", market ? "全市场" : pools[p].name_cn.c_str());
+      const PoolId source = member_pool(pid);
+      if (source != pid) {
+        cal.push_back({.pool = pools[p].name, .conds = cal[source].conds});
+        md += reports[source];
+        prog.publish(2);
+        continue;
+      }
       const features::pool::Picks *pk = market ? nullptr : in.pk;
       assert(market || pk);
       const auto start = Clock::now();
-      Studies st = periods(in.w, in.have && in.have_pool == pid ? *in.have : study(in.w, in.bench(pid), pk, {.pool = pid, .fee = in.fee}));
-      cal.push_back(mark_pool(pools[p].name, st[kAll]));
+      const Bench &bm = in.bench(pid);
+      bench_s += secs(start, Clock::now());
+      Studies st = fit_study(in.w, bm, in.fee, in.have_pool == pid ? in.have : nullptr, in.ex, time);
+      cal.push_back(mark_pool(pools[p].name, st.full));
       std::vector<bool> pick(kCondCount);
       for (size_t c = 0; c < kCondCount; ++c) {
-        const CondStat &x = st[kIn].conds[c];
+        const PeriodStat &x = st.in[c];
         pick[c] = x.events >= kPickMin && x.drop <= kMidDrop;
       }
-      const auto mid = Clock::now();
-      study_s += secs(start, mid);
       prog.publish(1);
       if (cancelled())
         return std::nullopt;
-      CrashReport cr = crash_report(in.cr, in.w, index, st[kAll], pick, pk, pid);
+      const auto mid = Clock::now();
+      CrashReport cr = crash_report(in.cr, in.w, index, st.full, pick, pk, pid);
       crash_s += secs(mid, Clock::now());
-      detail::report_pool(md, market ? "全市场" : pools[p].name_cn.c_str(), st, cr, pick);
+      detail::report_pool(reports[p], st, cr, pick);
+      md += reports[p];
       if (market) {
         bare = std::move(cr.bare);
-        market_conds = std::move(st[kAll].conds);
+        market_conds = std::move(st.full.conds);
       }
       prog.publish(1);
     }
@@ -87,7 +100,8 @@ std::optional<Model> train(const FitIn &in, const std::atomic<bool> &cancel, bas
     return std::nullopt;
   detail::report_spread(md, market_conds);
   const auto end = Clock::now();
-  md += base::strf("\n## 用时\n\n统计 %s · 暴跌与组合 %s · 找新条件 %s (共 %s)\n", base::dur(study_s).c_str(), base::dur(crash_s).c_str(), base::dur(secs(t_disc, end)).c_str(), base::dur(secs(t_all, end)).c_str());
+  md += base::strf("\n## 用时\n\n基准 %.3fs · 路径 %.3fs · 统计 %.3fs · 暴跌与组合 %.3fs · 找新条件 %.3fs (共 %.3fs)\n", bench_s, time.path, time.stats, crash_s,
+                   secs(t_disc, end), secs(t_all, end));
   disk::write(disk::RunRiskReport, {}, md);
   return model(std::move(cal), {.first = t.dates.front(), .last = t.dates.back(), .docs = in.w.events->docs.size(), .events = in.w.events->events.size()});
 }

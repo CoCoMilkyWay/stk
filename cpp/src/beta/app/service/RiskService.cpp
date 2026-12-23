@@ -57,18 +57,22 @@ bool RiskService::run(RiskRequest &req) {
 
   stage.store(RiskStage::Study, std::memory_order_relaxed);
   begin(base::Phase::Running, 1);
+  auto &ex = base::exec::ensure(exec_, base::exec::hw());
   const auto bench = [&](features::PoolId p) -> const risk::Bench & {
     auto [it, fresh] = benches_.try_emplace(p);
     if (fresh)
-      it->second = risk::bench(*win_, p == features::kAllPool ? nullptr : picks.get(), p);
+      it->second = risk::bench(*win_, p == features::kAllPool ? nullptr : picks.get(), p, ex);
     return it->second;
   };
+  const features::PoolId pool = risk::member_pool(req.filter.pool);
   auto shown = base::latest(*this);
   if (!shown || shown->win != win_ || shown->req.filter != req.filter) {
-    const features::pool::Picks *by = req.filter.pool == features::kAllPool ? nullptr : picks.get();
     auto out = std::make_shared<RiskResult>();
     out->win = win_;
-    out->study = risk::study(*win_, bench(req.filter.pool), by, req.filter);
+    if (shown && shown->win == win_ && shown->req.filter.fee == req.filter.fee && risk::member_pool(shown->req.filter.pool) == pool)
+      out->study = shown->study;
+    else
+      out->study = risk::study(*win_, bench(pool), req.filter.fee, ex);
     shown = out;
     base::reply(*this, req, {}, std::move(out));
   }
@@ -84,9 +88,10 @@ bool RiskService::run(RiskRequest &req) {
                                                   .pk = picks.get(),
                                                   .facts = *req.facts,
                                                   .fee = req.filter.fee,
+                                                  .ex = ex,
                                                   .bench = bench,
                                                   .have = &shown->study,
-                                                  .have_pool = req.filter.pool},
+                                                  .have_pool = pool},
                                                  cancel_, board());
   if (!model || cancel_.load(std::memory_order_relaxed))
     return false;

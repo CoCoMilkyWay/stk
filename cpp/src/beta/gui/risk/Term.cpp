@@ -141,8 +141,7 @@ ImVec2 spark_size() { return ImVec2(kit::spark_width() * 4.0f / 3.0f, ImGui::Get
 void condition_terms(const risk::CondStat &cs, size_t c, int ret_col, int fill_col) {
   // 毛 + 净 (最优卖法; 无 = 只画毛): 中位曲线, 图上平滑 (统计时算好的 CondStat::curve), 悬停原值
   const int nl = net_line(cs);
-  const auto med = [&](int k, int hh) { return k == 0 ? cs.d[risk::kGross][hh].med : nl < 0 ? risk::kNaN
-                                                                                            : cs.d[nl][hh].med; };
+  const auto med = [&](int k, int hh) { return k == 0 ? cs.gross[hh].med : cs.net[hh]; };
   const auto ret_at = [&](ImVec2 p, ImVec2 sz) { ret_draw(p, sz, cs.curve[0], nl < 0 ? nullptr : cs.curve[1]); };
   ImGui::TableSetColumnIndex(ret_col);
   if (spark_cell(ret_at))
@@ -150,7 +149,7 @@ void condition_terms(const risk::CondStat &cs, size_t c, int ret_col, int fill_c
       if (k < 2)
         ret_text(med(k, hh));
       else
-        ImGui::Text("%u", cs.d[risk::kGross][hh].n);
+        ImGui::Text("%u", cs.gross[hh].n);
     });
   const auto fill_at = [&](ImVec2 p, ImVec2 sz) { fill_draw(p, sz, cs.ok, cs.halt); };
   ImGui::TableSetColumnIndex(fill_col);
@@ -163,12 +162,12 @@ void condition_terms(const risk::CondStat &cs, size_t c, int ret_col, int fill_c
 }
 
 void event_terms(const risk::Path &w, int nl, const risk::Event &x, const data::asset::Info &info) {
-  const float *net = nl < 0 ? nullptr : w.y[nl];
-  const auto ret_at = [&](ImVec2 p, ImVec2 sz) { ret_draw(p, sz, w.y[risk::kGross], net); };
+  const float *net = nl < 0 ? nullptr : w.net[nl];
+  const auto ret_at = [&](ImVec2 p, ImVec2 sz) { ret_draw(p, sz, w.gross, net); };
   if (spark_cell(ret_at))
     term_tip(name_of(info, x.id) + "  " + base::dash(x.d) + "  ·  超额收益", ret_at, {kGrossName, kNetName, "名义价点"}, [&](int kk, int hh) {
       if (kk == 0)
-        ret_text(w.y[risk::kGross][hh]);
+        ret_text(w.gross[hh]);
       else if (kk == 1)
         ret_text(net ? net[hh] : risk::kNaN);
       else if (w.fill[hh] == risk::kFillNa)
