@@ -43,9 +43,6 @@
 #include <utility>
 #include <vector>
 
-namespace features {
-struct Feature;
-}
 namespace factor::expr {
 struct Expr;
 }
@@ -160,6 +157,6 @@ void prune_factor_dir(const FactorDir &dir);
 
 // 层汇总 (Alpha 页顶层条; 每次现读, 不落盘): [层] 本池该层没搜全的因子基数 — 搜全 = 每个因子基都在本层全部标签档上有 Search 结局
 //   (搜过无权重也算, 评估期不论; BROKEN / 缺库搜不了 = 没搜全); > 0 的层在层条标警示色
-PerFactorLevel<size_t> unsearched_levels(const features::Feature &feature, const std::string &pool);
+PerFactorLevel<size_t> unsearched_levels(const std::string &pool);
 
 } // namespace alpha::factors

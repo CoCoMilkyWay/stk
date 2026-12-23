@@ -1,5 +1,6 @@
 // 记录 (note.insight / note.feature / note.issue): 三个子操作共用一个实现 FileNote, 落记录 → 编号一行; ref 不成 = 没做成
 #include "agent/engine/tools/note/Note.hpp"
+#include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/rig/Feed.hpp"
 #include "agent/engine/rig/Notes.hpp"
 

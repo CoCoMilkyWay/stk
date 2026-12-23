@@ -170,7 +170,7 @@ void render_tab_tools(const state::SharedData &data, agent::Tool tool, const age
   // ---- 作用域 = Mine 页的那份 (不在这里改; 变了就重绑, 工作台的调用清空); 不能用的只给警告 ----
   const auto warn = [](const std::string &message) { wrapped(color(state::TaskStatus::Kind::Warn), message); };
   const std::string where = "作用域 (Mine 页) " + sc.label() + ": ";
-  if (const std::string miss = app::catalog::hold_miss(data, sc); !miss.empty()) {
+  if (const std::string miss = app::catalog::hold_miss(sc); !miss.empty()) {
     warn(where + miss + "; 到 Mine 页改");
     return;
   }
@@ -186,7 +186,7 @@ void render_tab_tools(const state::SharedData &data, agent::Tool tool, const age
   const agent::Context &ctx = *b.desk.ctx();
   if (ctx.days.empty())
     warn(where + "评估期未就绪 (开放的叶与标签库没有共同的落盘日): 观察与回测不能跑");
-  if (const std::string miss = app::catalog::open_miss(data, sc); !miss.empty())
+  if (const std::string miss = app::catalog::open_miss(sc); !miss.empty())
     warn(miss);
 
   // ---- 一行: 工具 (悬浮看说明) · 工作台 (下一个调用的编号 / 门槛) · 清空 ----

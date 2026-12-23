@@ -22,7 +22,7 @@
 #include "lib/base/time/Date.hpp"
 #include "shared/gui/chart/DayAxis.hpp" // DayRange
 #include "shared/gui/chart/HoverSync.hpp"
-#include "shared/gui/table/Sheet.hpp" // SheetSort
+#include "shared/gui/table/Sort.hpp" // SheetSort
 
 #include <array>
 #include <cstdint>

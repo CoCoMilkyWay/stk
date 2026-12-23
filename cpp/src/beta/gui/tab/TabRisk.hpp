@@ -16,7 +16,7 @@
 #include "features/gui/widget/PoolTip.hpp" // PoolMarks
 #include "lib/base/thread/Service.hpp"     // Sent
 #include "lib/base/thread/Stage.hpp"
-#include "shared/gui/table/Sheet.hpp" // SheetSort
+#include "shared/gui/table/Sort.hpp" // SheetSort
 
 #include <cstdint>
 #include <memory>

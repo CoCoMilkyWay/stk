@@ -54,10 +54,10 @@ struct PerTier {
   bool operator==(const PerTier &) const = default;
 };
 
-// 池: 池表 feature_pools() 下标 (features/engine/store/file/Lib.hpp; [0] = all, 其余 = 子池)
+// 池: 池表 feature_pools() 下标 (features/engine/store/file/Pools.hpp; [0] = all, 其余 = 子池)
 using PoolId = uint8_t;
 inline constexpr PoolId kAllPool = 0;
-size_t n_pools();     // 池表长 (= 1 + 子池表; 定义在 store/file/Lib.cpp)
+size_t n_pools();     // 池表长 (= 1 + 子池表; 定义在 store/file/Pools.cpp)
 uint64_t pool_hash(); // 池表指纹 (各池名依序; 按池下标存的缓存以此判废)
 inline auto pool_ids() { return std::views::iota(PoolId{0}, static_cast<PoolId>(n_pools())); }
 

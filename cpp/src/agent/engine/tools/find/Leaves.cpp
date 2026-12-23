@@ -1,4 +1,5 @@
 // find.leaves — 查特征叶: query / n / skip → 命中的组行 (同族只差计量 / 侧 / 阈值的叶合成一行) → 列表版式
+#include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/rig/Feed.hpp"
 #include "agent/engine/rig/List.hpp"
 

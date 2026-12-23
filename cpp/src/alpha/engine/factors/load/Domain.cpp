@@ -1,5 +1,7 @@
 #include "alpha/engine/factors/load/Domain.hpp"
 #include "alpha/engine/factors/model/Result.hpp"
+#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "features/engine/store/read/Request.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/time/Date.hpp"

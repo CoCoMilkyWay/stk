@@ -183,19 +183,18 @@ std::string dim_label(const app::Distribution::Snap &dist, const data::asset::As
 // 第 2 行: 通用焦点滑条: 作用于 selected_dimension, 各维度焦点独立记忆
 // ============================================================================
 
-void render_window_control(app::DistributionService &service, state::SharedData &data, TabDistributionState &ui) {
+void render_window_control(app::StreamService<app::Distribution> &service, state::SharedData &data, const ColRef *feature, TabDistributionState &ui) {
   const app::Distribution &dist = service.target;
 
   // 第 1 行: 计算 | 取消 | 状态 (天是唯一流式维度: 每批扫全部资产, 全资产逐批收敛) | 特征
-  const ColRef *feature = data.feature.selection.primary();
   const int action = render_stream_control(dist, feature != nullptr, "天");
   if (action > 0)
-    service.request_compute(data);
+    service.request_compute(feature);
   else if (action < 0)
     service.request_cancel();
   if (feature) {
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", col_label(data, *feature).c_str());
+    ImGui::TextDisabled("%s", col_label(*feature).c_str());
   }
 
   // 第 2 行: 焦点滑条
@@ -775,7 +774,7 @@ void render_asset_info(const app::Distribution::Snap &dist, const data::asset::A
 // 页入口
 // ============================================================================
 
-void render_tab_distribution(app::DistributionService &service, state::SharedData &data, TabDistributionState &ui) {
+void render_tab_distribution(app::StreamService<app::Distribution> &service, state::SharedData &data, const ColRef *feature, TabDistributionState &ui) {
   const app::Distribution &dist = service.target;
   const app::Distribution::Snap &snap = dist.snap;
   ui.fit.watch(dist);
@@ -792,7 +791,7 @@ void render_tab_distribution(app::DistributionService &service, state::SharedDat
   // 控制面板 (高度自适应: 2 行 + 边距)
   float ctrl_height = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetStyle().WindowPadding.y * 1.5;
   kit::begin_panel("WindowCtrl", kit::Tone::Mid, ImVec2(0, ctrl_height));
-  render_window_control(service, data, ui);
+  render_window_control(service, data, feature, ui);
   kit::end_panel();
 
   // 主体: 左 (着色模式 + 资产信息) | 右 (PDF)

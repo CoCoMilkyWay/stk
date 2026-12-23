@@ -22,12 +22,10 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-namespace features {
-struct Feature;
-}
 namespace features::store {
 struct Lib;
 }
@@ -52,8 +50,7 @@ struct LiveFactorRequest {
   uint64_t gen = 0;
   std::shared_ptr<const LivePlan> plan;
   std::shared_ptr<const market::quote::StockLive> live;
-  const features::Feature *feature = nullptr; // SharedData::feature (常驻)
-  uint64_t data = 0;                          // 数据代 (Asset::generation)
+  uint64_t data = 0; // 数据代 (Asset::generation)
   bool operator==(const LiveFactorRequest &o) const;
 };
 
@@ -65,6 +62,7 @@ struct LiveFactorResult {
 };
 
 // 券商代码 (6 位) ⇄ 打分 s 的下标 (资产轴查法同账户一侧): 不在 → s.A()
+std::optional<uint32_t> asset_id_of(const std::string &code);
 size_t index_of(const alpha::portfolios::LiveScore &s, const std::string &code);
 std::string code_of(const alpha::portfolios::LiveScore &s, size_t a);
 

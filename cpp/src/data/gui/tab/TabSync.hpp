@@ -2,7 +2,7 @@
 #pragma once
 
 #include "market/engine/quote/base/Quote.hpp"
-#include "shared/app/TaskState.hpp"
+#include "shared/app/TaskStatus.hpp"
 
 #include <cstdint>
 

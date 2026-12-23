@@ -1,4 +1,5 @@
 #include "features/engine/pool/Panel.hpp"
+#include "data/engine/fund/Axis.hpp"
 #include "features/engine/fund/Panel.hpp"
 #include "features/engine/pool/Select.hpp" // 子池成员: all 库选股表
 #include "features/engine/store/file/Lib.hpp"

@@ -2,7 +2,7 @@
 #include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/base/Text.hpp"
 #include "agent/engine/lab/Lab.hpp"
-#include "features/engine/schema/Feature.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "alpha/engine/factors/jobs/Jobs.hpp"
 #include "alpha/engine/factors/library/File.hpp"
@@ -11,7 +11,6 @@
 #include "features/engine/schema/Integrity.hpp" // cat2_manual
 #include "features/engine/schema/Levels.hpp"
 #include "features/engine/schema/Meta.hpp"
-#include "features/engine/store/file/Lib.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/factor/expr/Expr.hpp"
@@ -49,7 +48,7 @@ std::optional<alpha::factors::FactorScope> factor_scope_of(const Ground &g, cons
   return factor_scope;
 }
 
-const features::ColMeta &meta_of(const alpha::factors::FeatureTable &ft, const alpha::factors::FeatureCol &c) { return ft.feature->meta(c.tier).features[c.level][c.col]; }
+const features::ColMeta &meta_of(const alpha::factors::FeatureCol &c) { return features::meta::features(c.tier, c.level)[c.col]; }
 
 bool measure_word(const std::string &w) {
   return w == "amt" || w == "vol" || w == "n" || w == "all" || std::any_of(w.begin(), w.end(), [](char ch) { return ch >= '0' && ch <= '9'; });
@@ -346,7 +345,7 @@ void Desk::bind(const Ground &g, const Scope &sc, bool test) {
     impl_->fails.clear(), impl_->sweeps.clear(), impl_->days.clear();
 
   auto &ft = impl_->ft;
-  ft = alpha::factors::table_of(*g.feature, alpha::factors::factor_level_id(sc.level));
+  ft = alpha::factors::table_of(alpha::factors::factor_level_id(sc.level));
   auto &factor_scope = impl_->factor_scope;
   factor_scope = factor_scope_of(g, ft, sc);
   if (factor_scope)
@@ -369,7 +368,7 @@ void Desk::bind(const Ground &g, const Scope &sc, bool test) {
     if (!l.allowed)
       continue;
     const Src src = src_of(l);
-    const features::ColMeta &m = meta_of(*ft, l);
+    const features::ColMeta &m = meta_of(l);
     Leaf x{.code = l.code,
            .name_cn = m.name_cn,
            .formula = m.formula,

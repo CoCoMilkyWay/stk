@@ -210,7 +210,10 @@ std::span<const char *const> cats_l1(TierId tier) { return tier_meta(tier).cat1;
 
 std::span<const char *const> cats_l2(TierId tier) { return tier_meta(tier).cat2; }
 
-std::array<std::vector<std::string>, kLevelCount> deps(TierId t) {
+namespace {
+using LevelDeps = std::array<std::vector<std::string>, kLevelCount>;
+
+LevelDeps build_deps(TierId t) {
   const TierMeta &tm = tier_meta(t);
   // 1. 节点上游依赖表: node name → 直接依赖项 (来自 CMake 生成的 <tier>::node_deps::kTable)
   //    项 = "Up" (整节点: Up.out() / Up.member) 或 "Up.port" (单口: Up.out(Up.port) / Up.y[Up.port])
@@ -273,10 +276,23 @@ std::array<std::vector<std::string>, kLevelCount> deps(TierId t) {
       }
     }
   };
-  std::array<std::vector<std::string>, kLevelCount> out;
+  LevelDeps out;
   for (size_t level = 0; level < kLevelCount; ++level)
     resolve_level((*tm.srcs)[level], out[level]);
   return out;
+}
+
+} // namespace
+
+std::span<const std::string> deps(TierId tier, size_t level) {
+  static const PerTier<LevelDeps> by_tier = [] {
+    PerTier<LevelDeps> out;
+    for (const TierId t : kTierIds)
+      out[t] = build_deps(t);
+    return out;
+  }();
+  assert(level < kLevelCount);
+  return by_tier[tier][level];
 }
 
 } // namespace meta

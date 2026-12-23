@@ -1,7 +1,7 @@
 // StreamService<Target> — Features 页流式分析目标的单 worker 编排 (目标即全部配置, 不派生)
 //
 // 线程模型 (骨架见 lib/base/thread/Service.hpp; 目标形状与发布协议见 features/app/analysis/Analysis.hpp):
-//   - GUI 线程: request_compute(args...) = Target::request(data, args...) 解析参数快照成 Req = store::Request<Target::Spec>
+//   - GUI 线程: request_compute(args...) = Target::request(args...) 解析参数快照成 Req = store::Request<Target::Spec>
 //     (ReadScope: 月份表 + 池轴 + 库目录, worker 不碰 config; Spec: 目标自己的输入) → 覆盖挂起请求 + 取消在跑
 //   - worker 线程: 库集各库 store::Reader (常驻; 清单没变复用) → target.run(req, readers)
 //     (run 内部用 Runtime 常驻 ForkJoin 分批流式, 批末发布; 新请求 / Cancel 置 cancel_, 每个任务开头检查后放弃)
@@ -12,10 +12,6 @@
 //   挂起的请求跨 stop / start 存活, 重进自动续算.
 #pragma once
 
-#include "features/app/analysis/Correlation.hpp"
-#include "features/app/analysis/Distribution.hpp"
-#include "features/app/analysis/Preview.hpp"
-#include "features/app/analysis/Transform.hpp"
 #include "features/engine/store/read/Load.hpp"
 #include "lib/base/thread/Service.hpp"
 
@@ -68,12 +64,5 @@ private:
 
   std::optional<store::LibReaders> readers_; // worker 私有常驻读端
 };
-
-using DistributionService = StreamService<Distribution>;
-using TransformService = StreamService<Transform>;
-using PreviewService = StreamService<Preview>;
-using CorrelationService = StreamService<Correlation>;
-using CorrelationLagService = StreamService<CorrelationLag>;
-using CorrelationPairService = StreamService<CorrelationPair>;
 
 } // namespace features::app

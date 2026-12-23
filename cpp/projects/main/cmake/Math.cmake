@@ -42,7 +42,6 @@ set(MATH_FAST
     features/engine/compute/batch/StageCs.cpp
     features/engine/compute/batch/StageIo.cpp
     features/engine/compute/intraday/BarCs.cpp
-    features/engine/schema/Feature.cpp
     features/engine/schema/Meta.cpp
     # beta
     # live
@@ -84,6 +83,7 @@ set(MATH_PRECISE
     # math
     lib/math/distribution/Kll.cpp
     # rule
+    lib/rule/Amount.cpp
     lib/rule/Label.cpp
     # factor: 因子契约头的消费者
     lib/factor/check/Main.cpp
@@ -94,6 +94,8 @@ set(MATH_PRECISE
     lib/factor/expr/Expr.cpp
     lib/factor/expr/Format.cpp
     lib/factor/expr/Parse.cpp
+    lib/factor/stat/model/Lines.cpp
+    lib/factor/stat/model/Mode.cpp
     lib/factor/stat/reduce/Fold.cpp
     lib/factor/stat/score/Summary.cpp
     # disk
@@ -130,7 +132,10 @@ set(MATH_PRECISE
     features/engine/schema/Pool.cpp
     features/engine/store/file/Day.cpp
     features/engine/store/file/Lib.cpp
+    features/engine/store/file/Pools.cpp
     features/engine/store/read/Catalog.cpp
+    features/engine/store/read/Load.cpp
+    features/engine/store/read/Plan.cpp
     features/engine/store/read/Plane.cpp
     features/engine/store/read/Reader.cpp
     features/engine/store/read/Request.cpp
@@ -279,7 +284,7 @@ set(MATH_PRECISE
     market/app/service/CtaService.cpp
     shared/app/Config.cpp
     shared/app/PoolOrder.cpp
-    shared/app/TaskState.cpp
+    shared/app/TaskStatus.cpp
     # 界面: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
     agent/gui/tab/TabConfig.cpp
@@ -354,6 +359,7 @@ set(MATH_PRECISE
     features/gui/widget/Analysis.cpp
     features/gui/widget/FeatureFilter.cpp
     features/gui/widget/PoolTip.cpp
+    features/gui/widget/Selection.cpp
     live/gui/tab/TabBoard.cpp
     live/gui/tab/TabClient.cpp
     live/gui/tab/board/Groups.cpp
@@ -384,7 +390,11 @@ set(MATH_PRECISE
     market/gui/widget/chart/Stock.cpp
     shared/gui/chart/Chart.cpp
     shared/gui/chart/DayAxis.cpp
+    shared/gui/chart/Palette.cpp
+    shared/gui/chart/Sparkline.cpp
     shared/gui/table/Columns.cpp
+    shared/gui/table/Sheet.cpp
+    shared/gui/table/Sort.cpp
     shared/gui/task/Task.cpp
     shared/gui/widget/Latex.cpp
     shared/gui/widget/Tip.cpp

@@ -36,7 +36,7 @@ void session_row(const state::SharedData &data, Workspace &workspace, const agen
   app::Mine &m = *workspace.mine;
   const auto blocked = [&] { return tools_busy(workspace, tools_running); };
   const AgentOptions &o = workspace.opt;
-  const bool has_hold = !app::catalog::holds(data, active_sc.level).empty();
+  const bool has_hold = !app::catalog::holds(active_sc.level).empty();
   const bool keyed = has_key(o.backend);
   const bool bound = m.desk.scope() == active_sc;
   const bool has_leaves = bound && !m.desk.ctx()->leaves.empty(), has_ops = bound && !m.desk.ctx()->ops.empty();

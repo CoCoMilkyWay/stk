@@ -1,7 +1,8 @@
 #include "alpha/gui/tab/TabOperators.hpp"
 #include "lib/base/text/Format.hpp"
-#include "lib/factor/eval/GpuRun.hpp"  // device_name: GPU 型号显示
-#include "shared/gui/table/Sheet.hpp"  // sheet_sort / sheet_order: 表头排序
+#include "lib/factor/eval/GpuRun.hpp" // device_name: GPU 型号显示
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/table/Sort.hpp"   // sheet_sort / sheet_order: 表头排序
 #include "shared/gui/task/Task.hpp"    // status_color: 全局色表, 行状态着色不自配颜色
 #include "shared/gui/widget/Latex.hpp" // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 

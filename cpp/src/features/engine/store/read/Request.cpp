@@ -1,5 +1,6 @@
 #include "features/engine/store/read/Request.hpp"
-#include "features/engine/schema/Feature.hpp"
+#include "features/engine/schema/Meta.hpp"
+#include "features/engine/store/file/Lib.hpp"
 #include "features/engine/store/read/Reader.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/time/Date.hpp"
@@ -12,6 +13,8 @@
 #include <tuple>
 
 namespace features::store {
+
+bool ReadScope::has(LibId l) const { return !libs[l].dir.empty(); }
 
 // 交集只过滤当日，承接日必须仍是主库清单的前一交易日，不能跨缺口回退。
 std::vector<Day> common_days(const Catalog &libs, LibId main, LibMask mask) {
@@ -141,17 +144,16 @@ Readers ReadScope::readers(const PerLib<const Reader *> &fr) const {
   return rd;
 }
 
-bool read_req(const Feature &feature, ReadSpec rs, ReadScope &scope, ReadPlan &plan) {
+bool read_req(ReadSpec rs, ReadScope &scope, ReadPlan &plan) {
   scope = read_scope(rs.main, rs.cols, std::move(rs.assets), rs.days);
   if (scope.months.empty())
     return false;
-  plan = read_plan(feature, rs.level, rs.rows, rs.carry, std::move(rs.cols));
+  plan = read_plan(rs.level, rs.rows, rs.carry, std::move(rs.cols));
   return true;
 }
 
-metacol::ColumnSet column_set(const Feature &feature, TierId tier, size_t level, std::vector<size_t> cols) {
-  const auto &meta = feature.meta(tier);
-  const auto &list = meta.features[level];
+metacol::ColumnSet column_set(TierId tier, size_t level, std::vector<size_t> cols) {
+  const auto list = meta::features(tier, level);
   assert(!cols.empty());
   metacol::ColumnSet cs;
   cs.vts.reserve(cols.size());
@@ -196,7 +198,7 @@ DateList enumerate_dates(const ReadScope &s) {
 }
 
 // 同 (库, 层, 盘后) 的列并成一个源 (槽 = 请求序; prior 列按盘后归组), 源行由 rows 定
-ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, std::vector<ColRef> cols, std::span<const uint32_t> prior) {
+ReadPlan read_plan(size_t level, Rows rows, bool carry, std::vector<ColRef> cols, std::span<const uint32_t> prior) {
   assert(!cols.empty() && level < kLevelCount);
   assert((rows == Rows::Tail || carry) && "网格行恒承接 (as-of 投影到 -1 即前日末行)");
   assert((rows == Rows::AsOf || prior.empty()) && "按前一交易日读只给网格行");
@@ -220,7 +222,7 @@ ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, 
     io.reserve(slot.size());
     for (const uint32_t c : slot)
       io.push_back(p.cols[c].col);
-    s.cs = column_set(feature, lib_tier(s.lib), s.level, std::move(io));
+    s.cs = column_set(lib_tier(s.lib), s.level, std::move(io));
     s.slot = std::move(slot);
     if (rows == Rows::AsOf)
       project_rows(s, level, rpd);

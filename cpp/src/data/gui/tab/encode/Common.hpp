@@ -2,7 +2,7 @@
 
 #include "data/engine/asset/Asset.hpp"
 #include "data/gui/tab/TabEncode.hpp"
-#include "shared/gui/table/Sheet.hpp"
+#include "shared/gui/table/Sort.hpp"
 
 #include <vector>
 

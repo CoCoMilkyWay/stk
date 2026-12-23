@@ -1,6 +1,6 @@
 #include "shared/gui/task/Task.hpp"
 #include "imgui.h"
-#include "shared/app/SharedData.hpp"
+#include "lib/base/thread/Progress.hpp"
 #include "shared/gui/theme/Theme.hpp"
 
 #include <cassert>

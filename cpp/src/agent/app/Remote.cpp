@@ -374,10 +374,10 @@ struct Remote::Impl {
       s.sc.pool = p->name;
     if (const std::optional<Choice> l = pick("level", catalog::levels()))
       s.sc.level = l->key;
-    if (const std::optional<Choice> h = pick("hold", catalog::holds(data, s.sc.level)))
+    if (const std::optional<Choice> h = pick("hold", catalog::holds(s.sc.level)))
       s.sc.hold = static_cast<rule::HoldId>(h->key);
     else
-      catalog::fit(data, s.sc);
+      catalog::fit(s.sc);
     if (!why.empty())
       return fail("没开成, 参数不合: " + why);
     if (x.contains("years"))

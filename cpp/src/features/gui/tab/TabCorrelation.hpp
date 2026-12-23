@@ -3,10 +3,10 @@
 // UI Layout:
 //   1. 状态行: Compute | Cancel | Status (天进度) | 矩阵边长 / 空格数
 //   2. 选项行: 色标 (带符号 ρ / |ρ|) | 阈值 (|ρ| < thr 按 0 画) | 排序 (特征表序 / 相关性聚类)
-//              | Lag 图 (按 |ρ| 最大的 lag 着色, 0 中性, ±K 两端两色; CorrelationLagService 单独算)
+//              | Lag 图 (按 |ρ| 最大的 lag 着色, 0 中性, ±K 两端两色; StreamService<CorrelationLag> 单独算)
 //   3. 左: 下三角热图 (含对角; 上三角是镜像不画). hover 出对名 + ρ + 样本数, 并自动触发该对的
 //         lead-lag 曲线 (换格子即换请求, 在跑的立刻止损)
-//      右: 悬停对详情 + lead-lag 曲线 ρ(lag) (CorrelationPairService 单独跑, 不打断矩阵构建)
+//      右: 悬停对详情 + lead-lag 曲线 ρ(lag) (StreamService<CorrelationPair> 单独跑, 不打断矩阵构建)
 //
 // 显示序与矩阵下标是两回事: 矩阵下标恒为 corr.spec.plan.cols 的升序位置, 显示序 (order) 只是一层
 // 重排. 聚类序选中即自动算 (O(n³), n 几百卡一帧): 边长变了立刻重算, 构建中基于早期快照
@@ -15,6 +15,8 @@
 // Threading: UI 主线程, 渲染帧内持三个服务各自 target.mutex (矩阵 / Lag / Pair)
 #pragma once
 
+#include "features/app/analysis/Correlation.hpp"
+#include "features/app/analysis/Preview.hpp"
 #include "features/app/service/StreamService.hpp"
 #include "features/engine/schema/Levels.hpp" // ColRef
 
@@ -22,11 +24,9 @@
 #include <optional>
 #include <vector>
 
-namespace state {
-struct SharedData;
-}
-
 namespace features::gui {
+
+struct Selection;
 
 struct TabCorrelationState {
   // ---- 显示选项 ----
@@ -54,8 +54,8 @@ struct TabCorrelationState {
 };
 
 // Render tab (进 tab / 行集变更时自动提交计算请求); 三个服务同序: 矩阵 / Lag / Pair
-void render_tab_correlation(app::CorrelationService &corr_service, app::CorrelationLagService &lag_service, app::CorrelationPairService &pair_service,
-                            state::SharedData &data, const app::Preview &pv, TabCorrelationState &ui);
+void render_tab_correlation(app::StreamService<app::Correlation> &corr_service, app::StreamService<app::CorrelationLag> &lag_service, app::StreamService<app::CorrelationPair> &pair_service,
+                            const Selection &sel, const app::Preview &pv, TabCorrelationState &ui);
 
 // 清掉请求快照 (池 / 区间 / 新库落盘 / 切回 tab): 下一帧按当前行集自发重新提交
 void invalidate_correlation_reqs(TabCorrelationState &ui);

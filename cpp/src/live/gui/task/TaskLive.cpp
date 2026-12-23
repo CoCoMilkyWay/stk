@@ -72,7 +72,7 @@ kit::TaskHandle create_live_task(std::shared_ptr<market::app::MarketHub> quote, 
     state->account->feed(state->hub->snapshot(), state->hub->in().terms.merged);
     state->quote->frame(data, ImGui::GetFrameCount());
     if (data.task_state.ready())
-      state->hub->factors(data.feature, *state->quote, data.asset.generation);
+      state->hub->factors(*state->quote, data.asset.generation);
   };
 
   // 页状态: Client 只报连接; Board 另报实盘因子 / 事务 / 刷新. 例行的 (实盘因子逐拍打分 / 刷新) 标 quiet 不弹气泡, 只有在建 / 事务弹

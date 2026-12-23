@@ -126,8 +126,9 @@ GENERATED = {
 READ_HEADERS = {
     f"features/engine/{d}/{name}.hpp"
     for d, names in (
-        ("schema", "Identity TimeIndex Levels Schema Feature Meta MetaCol"),
-        ("store/file", "Lib Day SparseCodec"),
+        ("method", "CsId TsId"),
+        ("schema", "Identity TimeIndex Levels Schema PoolSpec Meta MetaCol"),
+        ("store/file", "Pools Lib Day SparseCodec"),
         ("store/read", "Catalog Scope Plan Request Reader Load Plane Stream"),
     )
     for name in names.split()

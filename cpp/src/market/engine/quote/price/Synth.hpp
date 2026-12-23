@@ -7,7 +7,7 @@
 //   资产一律全局 id (成员表 / 源 / 漂移比同一下标): 库源逐库轴行给其全局 id, 补段源稠密在资产轴上.
 #pragma once
 
-#include "data/engine/fund/Axis.hpp"
+#include "data/engine/fund/PoolAxis.hpp"
 #include "features/engine/store/read/Reader.hpp"
 #include "market/engine/quote/base/Fold.hpp"
 #include "market/engine/quote/base/Quote.hpp"

@@ -15,7 +15,6 @@
 #pragma once
 
 #include "data/engine/api/SinaFut.hpp"
-#include "lib/base/thread/Progress.hpp"
 #include "lib/base/time/Date.hpp"
 #include "market/engine/quote/base/Axis.hpp"
 #include "market/engine/quote/base/Quote.hpp"
@@ -37,6 +36,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace base {
+struct Progress;
+}
 
 namespace market::quote {
 

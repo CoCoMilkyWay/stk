@@ -1,6 +1,6 @@
 #include "features/gui/widget/BoardView.hpp"
 #include "features/engine/compute/batch/Dashboard.hpp" // kIdleBusy
-#include "features/engine/store/file/Lib.hpp"          // lib_name / lib_cn
+#include "features/engine/store/file/Pools.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
 #include "shared/gui/task/Task.hpp" // status_color

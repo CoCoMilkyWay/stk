@@ -1,11 +1,11 @@
 // LiveFactor — 因子契约头 (isfinite 入口 / 出口) 与 CPU 后端 / Stat 行核的消费者: CMake MATH_PRECISE 源.
 #include "alpha/engine/portfolios/live/LiveFactor.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "features/engine/store/read/Load.hpp"
 
 #include "alpha/engine/factors/evaluate/Forest.hpp"
 #include "alpha/engine/factors/load/Input.hpp" // leaf_day / gate_day
 #include "features/engine/compute/intraday/Bar.hpp"
-#include "features/engine/schema/Feature.hpp"
 #include "features/engine/store/file/Lib.hpp" // has_pool
 #include "features/engine/store/read/Request.hpp"
 #include "lib/factor/eval/Cpu.hpp"
@@ -41,13 +41,13 @@ struct LiveDay {
 };
 
 // 一层的读计划: 平面列 [0, 叶) 叶 / 叶 = ts_valid / 叶 + 1 = cs_valid (同回测 X 叶 + Y 门控), 都在池 Bar 库
-features::store::ReadPlan plan_of(const features::Feature &feature, const FeatureTable &ft, const Forest &f, features::PoolId pool) {
+features::store::ReadPlan plan_of(const FeatureTable &ft, const Forest &f, features::PoolId pool) {
   std::vector<features::ColRef> cols;
   for (const LeafId id : f.leaves)
     cols.push_back(ft.x.leaves[id].ref(pool));
   cols.push_back(ft.y.ts.ref(pool));
   cols.push_back(ft.y.cs.ref(pool));
-  return features::store::read_plan(feature, factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols));
+  return features::store::read_plan(factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols));
 }
 
 } // namespace
@@ -70,9 +70,9 @@ struct LivePool::Layer {
   size_t done = 0;  // 今日已装的本层行
   uint64_t replays; // 今日段装的是 intraday::Bar 哪一代重放
 
-  Layer(const features::Feature &feature, const FeatureTable &ft, const features::intraday::Bar &bar, size_t base, Roots rs)
+  Layer(const FeatureTable &ft, const features::intraday::Bar &bar, size_t base, Roots rs)
       : level(factor_level(ft.lv).level), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r, false)),
-        plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
+        plan(plan_of(ft, f, bar.lib().pool())), at(plan),
         W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
         x(f.leaves.size()), replays(bar.replays()) {
     for ([[maybe_unused]] const features::store::Source &s : plan.srcs)
@@ -153,19 +153,19 @@ std::string live_why(const std::vector<portfolios::PortfolioEntry> &es) {
   return {};
 }
 
-LivePool::LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<LiveRoot> roots) : bar_(bar), roots_(std::move(roots)) {
+LivePool::LivePool(const features::intraday::Bar &bar, std::vector<LiveRoot> roots) : bar_(bar), roots_(std::move(roots)) {
   assert(std::ranges::is_sorted(roots_) && std::ranges::adjacent_find(roots_) == roots_.end());
   for (size_t i = 0; i < roots_.size();) {
     const size_t base = i;
     const FactorLevelId lv = roots_[i].lv;
-    const std::shared_ptr<const FeatureTable> ft = table_of(feature, lv);
+    const std::shared_ptr<const FeatureTable> ft = table_of(lv);
     Roots rs;
     while (i < roots_.size() && roots_[i].lv == lv) {
       const auto &r = roots_[i++];
       rs.add(*ft, {.expr = r.expr, .frame = r.frame});
     }
     assert(rs.r.size() == i - base);
-    layers_.push_back(std::make_unique<Layer>(feature, *ft, bar, base, std::move(rs)));
+    layers_.push_back(std::make_unique<Layer>(*ft, bar, base, std::move(rs)));
   }
 }
 

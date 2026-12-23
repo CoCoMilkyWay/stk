@@ -27,8 +27,8 @@
 #include <cstdint>
 #include <memory>
 
-namespace state {
-struct SharedData;
+namespace data::asset {
+struct Asset;
 }
 
 namespace features::app {
@@ -39,16 +39,16 @@ public:
   ~OrderFlowService();
 
   // Lifecycle (幂等)
-  void start(state::SharedData &data);
+  void start(const data::asset::Asset &assets);
   void stop();
 
   // GUI 线程: 期望态键 (最新覆盖旧请求; gen 调用方 Want 自持, 与发布面配对). 库集未建 → 不提交 (算完库后服务重起再来)
   //   Min:  key.features 只收 ≥ L_1min 的列
   //   Sec:  key.main = 主库 (VWAP 尾挂)
   //   Pick: key.main = 主库 (候选轴)
-  void request(const state::SharedData &data, uint32_t gen, const OrderFlow::MinKey &key);
-  void request(const state::SharedData &data, uint32_t gen, const OrderFlow::SecKey &key);
-  void request(const state::SharedData &data, uint32_t gen, const OrderFlow::PickKey &key);
+  void request(uint32_t gen, const OrderFlow::MinKey &key);
+  void request(uint32_t gen, const OrderFlow::SecKey &key);
+  void request(uint32_t gen, const OrderFlow::PickKey &key);
 
   bool is_running() const { return min_ != nullptr; }
 

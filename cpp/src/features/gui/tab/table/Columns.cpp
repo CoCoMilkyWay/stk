@@ -285,12 +285,12 @@ const Column kDefs[] = {
 constinit const std::span<const Column> kColumns{kDefs};
 
 // (需持 preview 锁)
-Row make_row(const Feature &feature, const app::Preview &pv, ColRef ref, Feature::Selection *sel) {
-  const Feature::Metadata &m = feature.meta(ref.tier());
-  assert(ref.col < m.features[ref.level].size() && m.deps[ref.level].size() == m.features[ref.level].size());
-  const ColMeta &f = m.features[ref.level][ref.col];
+Row make_row(const app::Preview &pv, ColRef ref, Selection *sel) {
+  const ColMeta &f = meta::column(ref);
+  const auto deps = meta::deps(ref.tier(), ref.level);
+  assert(ref.col < deps.size());
   const Cell &cell = pv.cell(ref);
-  return {ref, f, m.deps[ref.level][ref.col], cell, effective_cat2(f, cell), sel};
+  return {ref, f, deps[ref.col], cell, effective_cat2(f, cell), sel};
 }
 
 } // namespace features::gui::detail

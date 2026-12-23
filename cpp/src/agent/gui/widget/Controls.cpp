@@ -213,7 +213,7 @@ void scope_row(state::SharedData &data, agent::Scope &o, features::gui::PoolMark
     if (kit::toggle_btn((l.name + "##lv").c_str(), o.level == l.key))
       o.level = l.key;
   }
-  const std::vector<app::Choice> hs = app::catalog::holds(data, o.level);
+  const std::vector<app::Choice> hs = app::catalog::holds(o.level);
   gap();
   ImGui::TextUnformatted("持有期");
   if (hs.empty()) {
@@ -222,7 +222,7 @@ void scope_row(state::SharedData &data, agent::Scope &o, features::gui::PoolMark
     ImGui::EndDisabled();
     return;
   }
-  app::catalog::fit(data, o);
+  app::catalog::fit(o);
   for (size_t i = 0; i < hs.size(); ++i) {
     const app::Choice &h = hs[i];
     ImGui::SameLine(0, i ? 2.0f : -1.0f);

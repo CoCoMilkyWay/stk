@@ -4,6 +4,8 @@
 #include "agent/engine/base/Text.hpp"
 #include "agent/engine/lab/Lab.hpp"
 #include "agent/engine/rig/Tools.hpp"
+#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "alpha/engine/factors/evaluate/Engine.hpp"
 #include "data/engine/fund/Axis.hpp"

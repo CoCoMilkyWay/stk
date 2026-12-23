@@ -8,13 +8,15 @@
 //     拖动的下标 = 待生效序的位置 (显示序分组不影响移动的语义); 行标 PoolMarks 在下拉打开时现数 (因子数的口径页面可换)
 
 #include "features/engine/schema/Identity.hpp"
-#include "features/engine/schema/Pool.hpp"
 
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
+namespace features::pool {
+struct Spec;
+}
 namespace state {
 struct SharedData;
 }

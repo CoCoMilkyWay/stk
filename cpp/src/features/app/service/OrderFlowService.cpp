@@ -1,14 +1,16 @@
 // OrderFlowService — 线程模型见头文件, 发布物形状见 features/app/analysis/OrderFlow.hpp
 #include "features/app/service/OrderFlowService.hpp"
 
+#include "data/engine/asset/Asset.hpp"
 #include "data/engine/fund/Derive.hpp"
+#include "data/engine/orders/Day.hpp"
+#include "features/engine/schema/Meta.hpp"
 #include "features/engine/store/read/Plane.hpp" // ReadPlan / RowPlane
 #include "features/engine/store/read/Request.hpp"
 #include "features/engine/store/read/Stream.hpp"
 #include "features/engine/tier/lob/book/Replay.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/thread/Service.hpp"
-#include "shared/app/SharedData.hpp"
 
 #include <algorithm>
 #include <array>
@@ -52,8 +54,8 @@ std::vector<ColRef> lines_of(const RowSpec &sp) { return std::vector<ColRef>(sp.
 struct LaneDef {
   size_t grid; // 网格层 (行末对齐到此层的行)
   bool carry;  // 粗层开盘承接前日末行
-  std::vector<ColRef> (*fixed)(const Feature &, LibId main);
-  std::vector<ColRef> (*extra)(const Feature &, LibId main);
+  std::vector<ColRef> (*fixed)(LibId main);
+  std::vector<ColRef> (*extra)(LibId main);
 };
 
 enum MinCol : size_t { kMinTs = kKTs,
@@ -68,29 +70,29 @@ enum PickCol : size_t { kPickRiskWarn = 0,
                         kPickIndustry,
                         kPickCount };
 
-std::vector<ColRef> refs(const Feature &f, LibId lib, size_t level, std::initializer_list<const char *> codes) {
+std::vector<ColRef> refs(LibId lib, size_t level, std::initializer_list<const char *> codes) {
   std::vector<ColRef> out;
   for (const char *code : codes)
-    out.push_back(f.ref(lib, level, code));
+    out.push_back(meta::ref(lib, level, code));
   return out;
 }
-std::vector<ColRef> min_cols(const Feature &, LibId) {
+std::vector<ColRef> min_cols(LibId) {
   std::vector<ColRef> out;
   for (const size_t c : kline_cols(L_1day))
     out.push_back({kAllBar, static_cast<uint8_t>(L_1day), static_cast<uint16_t>(c)});
   return out;
 }
-std::vector<ColRef> sec_cols(const Feature &f, LibId main) {
-  return refs(f, main, L_1min, {"ts_valid"});
+std::vector<ColRef> sec_cols(LibId main) {
+  return refs(main, L_1min, {"ts_valid"});
 }
-std::vector<ColRef> pick_cols(const Feature &f, LibId) {
-  return refs(f, kAllBar, L_1day, {"st_level", "list_age", "delist_age", "ind_l1"});
+std::vector<ColRef> pick_cols(LibId) {
+  return refs(kAllBar, L_1day, {"st_level", "list_age", "delist_age", "ind_l1"});
 }
-std::vector<ColRef> no_cols(const Feature &, LibId) {
+std::vector<ColRef> no_cols(LibId) {
   return {};
 }
-std::vector<ColRef> sec_extra(const Feature &f, LibId main) {
-  return lib_tier(main) == TierId::Lob ? refs(f, main, L_1min, {"vwap"}) : std::vector<ColRef>{};
+std::vector<ColRef> sec_extra(LibId main) {
+  return lib_tier(main) == TierId::Lob ? refs(main, L_1min, {"vwap"}) : std::vector<ColRef>{};
 }
 
 //                    网格     承接   固定列     尾挂
@@ -99,29 +101,28 @@ const LaneDef kSecDef{L_sec, true, sec_cols, sec_extra};
 const LaneDef kPickDef{L_1min, true, pick_cols, no_cols};
 
 // 第 i 位 = overlay 线 i 是其层 ts_valid (展示幅值 = micro price)
-uint32_t ts_price_of(const Feature &feature, const std::vector<ColRef> &lines) {
+uint32_t ts_price_of(const std::vector<ColRef> &lines) {
   uint32_t m = 0;
   for (size_t i = 0; i < lines.size(); ++i)
-    if (std::strcmp(feature.meta(lines[i]).code, "ts_valid") == 0)
+    if (std::strcmp(meta::column(lines[i]).code, "ts_valid") == 0)
       m |= 1u << i;
   return m;
 }
 
 // 路表 + 主库 + 选中列 + A 轴 → 请求: 固定列在前, overlay (选中 + 尾挂) 在后; 尾部行 (各列按自己的层, 网格定行末对齐与开盘承接); 日轴 = 库集并集.
 // 库集未建 → false (不提交); 主库未建 → 退回 all 并丢 overlay (主库本就是 all 则不退)
-bool make(const Feature &f, RowReq &req, const LaneDef &def, LibId main, const std::vector<ColRef> &features, std::vector<uint32_t> assets) {
+bool make(RowReq &req, const LaneDef &def, LibId main, const std::vector<ColRef> &features, std::vector<uint32_t> assets) {
   assert(features.size() <= orderflow::kMaxFeatures);
   const auto attempt = [&](LibId m, std::vector<ColRef> lines) {
-    for (const ColRef &c : def.extra(f, m))
+    for (const ColRef &c : def.extra(m))
       if (std::ranges::find(lines, c) == lines.end())
         lines.push_back(c);
     assert(lines.size() <= orderflow::kMaxLines);
-    std::vector<ColRef> cols = def.fixed(f, m);
+    std::vector<ColRef> cols = def.fixed(m);
     req.spec.k0 = cols.size();
-    req.spec.ts_price = ts_price_of(f, lines);
+    req.spec.ts_price = ts_price_of(lines);
     cols.insert(cols.end(), lines.begin(), lines.end());
-    return store::read_req(f,
-                           {.main = m,
+    return store::read_req({.main = m,
                             .days = store::DayAxis::Union,
                             .level = def.grid,
                             .rows = store::Rows::Tail,
@@ -403,7 +404,7 @@ class OrderFlowService::MinLane : public base::Service<MinLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_MinLane";
-  MinLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { start(); }
+  explicit MinLane(OrderFlow &of) : of_(of) { start(); }
   ~MinLane() { stop(); }
 
 private:
@@ -415,7 +416,6 @@ private:
   void emit(const store::RowPlane &p, size_t b0, size_t bd); // 批 [b0, b0 + bd) → 追加 OHLC + overlay
   void publish(size_t b0, size_t bd);                        // overlay 计数 / 值域 → pub word
 
-  state::SharedData &data_;
   OrderFlow &of_;
   RowRead read_;
   RowReq cur_{};
@@ -429,7 +429,7 @@ class OrderFlowService::SecLane : public base::Service<SecLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_SecLane";
-  SecLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { start(); }
+  SecLane(const data::asset::Asset &assets, OrderFlow &of) : assets_(assets), of_(of) { start(); }
   ~SecLane() { stop(); }
 
 private:
@@ -442,7 +442,7 @@ private:
   bool run(RowReq &req);                                              // 重放 + overlay → 整件发布
   void replay(OrderFlow::Sec &out, size_t asset_idx, base::Ymd date); // 日文件逐笔重放 → 秒序列 + 热力图
 
-  state::SharedData &data_;
+  const data::asset::Asset &assets_;
   OrderFlow &of_;
   std::optional<Res> res_; // 首个请求时在 worker 线程建
   RowRead read_;
@@ -454,7 +454,7 @@ class OrderFlowService::PickLane : public base::Service<PickLane, RowReq> {
 
 public:
   static constexpr const char *kName = "OF_PickLane";
-  PickLane(state::SharedData &data, OrderFlow &of) : data_(data), of_(of) { start(); }
+  PickLane(size_t asset_count, OrderFlow &of) : asset_count_(asset_count), of_(of) { start(); }
   ~PickLane() { stop(); }
 
 private:
@@ -462,7 +462,7 @@ private:
   base::Progress &board() { return of_.pick; }
   bool run(RowReq &req); // 承接日状态列 → 全资产状态 → 整件发布
 
-  state::SharedData &data_;
+  const size_t asset_count_;
   OrderFlow &of_;
   RowRead read_; // A 轴 = 主库轴 (候选范围); 状态列读 all Bar 库 (全轴)
   RowReq cur_{};
@@ -478,12 +478,12 @@ OrderFlowService::~OrderFlowService() {
   stop();
 }
 
-void OrderFlowService::start(state::SharedData &data) {
+void OrderFlowService::start(const data::asset::Asset &assets) {
   if (min_)
     return;
-  min_ = std::make_unique<MinLane>(data, target);
-  sec_ = std::make_unique<SecLane>(data, target);
-  pick_ = std::make_unique<PickLane>(data, target);
+  min_ = std::make_unique<MinLane>(target);
+  sec_ = std::make_unique<SecLane>(assets, target);
+  pick_ = std::make_unique<PickLane>(assets.items.size(), target);
 }
 
 void OrderFlowService::stop() { // worker 析构即 stop (join)
@@ -496,25 +496,25 @@ void OrderFlowService::stop() { // worker 析构即 stop (join)
 // Requests (GUI 线程; 最新覆盖旧的). A 轴: Min / Sec = 选中资产, Pick = 主库轴
 // ============================================================================
 
-void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::MinKey &key) {
+void OrderFlowService::request(uint32_t gen, const OrderFlow::MinKey &key) {
   assert(min_ && "request 先于 start");
   assert(std::ranges::all_of(key.features, [](const ColRef &c) { return c.level >= L_1min; }) && "Min 网格 = L_1min, 细层列不进");
   RowReq req{.spec = {.gen = gen}};
-  if (make(data.feature, req, kMinDef, kAllBar, key.features, {static_cast<uint32_t>(key.asset)}))
+  if (make(req, kMinDef, kAllBar, key.features, {static_cast<uint32_t>(key.asset)}))
     min_->request(std::move(req));
 }
 
-void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::SecKey &key) {
+void OrderFlowService::request(uint32_t gen, const OrderFlow::SecKey &key) {
   assert(sec_ && "request 先于 start");
   RowReq req{.spec = {.gen = gen, .date = key.date}};
-  if (make(data.feature, req, kSecDef, key.main, key.features, {static_cast<uint32_t>(key.asset)}))
+  if (make(req, kSecDef, key.main, key.features, {static_cast<uint32_t>(key.asset)}))
     sec_->request(std::move(req));
 }
 
-void OrderFlowService::request(const state::SharedData &data, uint32_t gen, const OrderFlow::PickKey &key) {
+void OrderFlowService::request(uint32_t gen, const OrderFlow::PickKey &key) {
   assert(pick_ && "request 先于 start");
   RowReq req{.spec = {.gen = gen, .date = key.date}};
-  if (make(data.feature, req, kPickDef, key.main, {}, {}))
+  if (make(req, kPickDef, key.main, {}, {}))
     pick_->request(std::move(req));
 }
 
@@ -646,8 +646,8 @@ bool OrderFlowService::SecLane::run(RowReq &req) {
 // 当天日文件里这个资产的帧 (无帧 = 停牌/未编码/早于逐笔, 留空). 帧目录快照定位 (与 TS worker 同一条路); 快照与重扫描并发安全, 本请求期间持有.
 void OrderFlowService::SecLane::replay(OrderFlow::Sec &out, size_t asset_idx, base::Ymd date) {
   Res &res = *res_;
-  const data::asset::Item &asset = data_.asset.items[asset_idx];
-  const std::shared_ptr<const data::orders::Catalog> orders = data_.asset.catalog();
+  const data::asset::Item &asset = assets_.items[asset_idx];
+  const std::shared_ptr<const data::orders::Catalog> orders = assets_.catalog();
   const data::orders::FrameRef &ref = orders->at(orders->day_idx(date), asset_idx);
   if (ref.empty())
     return;
@@ -724,7 +724,7 @@ bool OrderFlowService::PickLane::run(RowReq &req) {
   out->gen = sp.gen;
   out->date = sp.date;
   // meta 槽位 = 全局轴下标; 只填主库轴内的资产, 轴外恒 has_data = false (自然被候选过滤掉)
-  out->meta.assign(data_.asset.items.size(), OrderFlow::Pick::Meta{});
+  out->meta.assign(asset_count_, OrderFlow::Pick::Meta{});
 
   const store::RowPlane &p = read_.stream.front();
   const data::fund::PoolAxis &axis = cur_.scope.axis;

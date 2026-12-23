@@ -110,7 +110,7 @@ kit::TaskHandle create_agent_task() {
       return;
     Workspace &s = state->workspace;
     ensure(s);
-    app::catalog::fit(data, s.opt.sc);
+    app::catalog::fit(s.opt.sc);
     poll_sniff(s);
     s.mine->update();
     if (state->tools_state)

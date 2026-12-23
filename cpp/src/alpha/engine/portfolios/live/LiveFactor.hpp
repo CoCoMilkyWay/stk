@@ -24,9 +24,6 @@
 #include <string>
 #include <vector>
 
-namespace features {
-struct Feature;
-}
 namespace features::intraday {
 class Bar;
 }
@@ -85,7 +82,7 @@ std::string live_why(const std::vector<portfolios::PortfolioEntry> &es);
 // 一池的实盘因子 (实盘服务的 worker 独占): 建时登记根、读好各层尾窗, 之后每拍 eval (池根秩) → 各组合 score (打分)
 class LivePool {
 public:
-  LivePool(const features::Feature &feature, const features::intraday::Bar &bar, std::vector<LiveRoot> roots);
+  LivePool(const features::intraday::Bar &bar, std::vector<LiveRoot> roots);
   ~LivePool();
   LivePool(const LivePool &) = delete;
   LivePool &operator=(const LivePool &) = delete;

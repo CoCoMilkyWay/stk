@@ -20,40 +20,17 @@
 //   all bar 轴 = 全部出现过的标的 (cs_valid = 在市), 其余库轴 = 本库日期段内进过池的标的. 不做跨池并集轴.
 //   一般只算一个库, 不为"多库一起算"做共享优化 (与库无关的全市场基本面面板除外: 写库段各轮同起点即沿用).
 
-#include "data/engine/fund/Axis.hpp"           // PoolAxis
+#include "data/engine/fund/PoolAxis.hpp"       // PoolAxis
 #include "features/engine/schema/Identity.hpp" // TierId / PoolId / LibId
-#include "features/engine/schema/Pool.hpp"     // pool::Spec
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Key.hpp"
 #include <cstddef>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace features::store {
-
-inline constexpr const char *kAllPoolName = "all"; // 全市场池的池名 (= 目录名)
-inline constexpr const char *kAllPoolTip = "all = 全市场: 当日活跃 (在市 ∧ 行业已知, 含 ST / 次新 / 北交所)";
-// 全A 两池 (子池表表首 pool::all_a, 按权重): 各页的基准, 行业 / 概念篮子的母集; [0, kPinnedPools) 钉在池表首, 不随调序动
-inline constexpr PoolId kAllAPool[pool::kWeights] = {1, 2};
-inline constexpr PoolId kPinnedPools = 3;
-
-// 池表 (全部池唯一一份, 每进程代读一次: 子池表一落地即进程内重启): [0] = all, 其余 = 子池表 (pool::load_pools, 表序; 首两池 = kAllAPool)
-struct PoolDef {
-  std::string name;    // 池名 = 目录名 (子池 = 规范串 pool::code)
-  std::string name_cn; // 显示名 (all = 全市场; 子池 = pool::aliases)
-  pool::Spec spec;     // 子池参数 (all 不用; 悬停 = 逐维拆解 pool::detail)
-};
-std::span<const PoolDef> feature_pools(); // 下标 = PoolId
-bool has_pool(std::string_view name);     // 在池表里 (盘上 / 组合条目的池名可能已不在)
-const PoolDef &pool_def(PoolId pool);
-const PoolDef &pool_def(std::string_view name); // 不是池名 → assert
-PoolId pool_id(std::string_view name);          // 不是池名 → assert
-std::string lib_name(LibId lib);                // "<池>.<档>" (日志 / 悬停)
-std::string lib_cn(LibId lib);                  // "<显示名>.<档>" (UI 正文)
 
 struct Lib {
   LibId id = kAllBar;
@@ -75,26 +52,11 @@ struct LibParent {
   LibId lib;
   bool prev;
 };
-inline std::optional<LibParent> lib_parent(LibId l) {
-  if (axis_lib(l) != l)
-    return LibParent{axis_lib(l), false};
-  if (lib_pool(l) != kAllPool)
-    return LibParent{lib_id(kAllPool, lib_tier(l)), true};
-  return std::nullopt;
-}
+std::optional<LibParent> lib_parent(LibId l);
 // 本库日 d 可算于上游日期轴 up (升序, lib_parent 的 prev 一并判)
-inline bool parent_covers(std::span<const base::Ymd> up, bool prev, base::Ymd d) {
-  const size_t i = base::index(up, d);
-  return i < up.size() && (!prev || i > 0);
-}
+bool parent_covers(std::span<const base::Ymd> up, bool prev, base::Ymd d);
 // 规划序 (上游在前): 池序 (all 先) × 档的依赖序 (kTierOrder); 规划 / 库表行 / 自动续算同序
-inline std::vector<LibId> lib_order() {
-  std::vector<LibId> o;
-  for (const PoolId p : pool_ids())
-    for (const TierId t : kTierOrder)
-      o.push_back(lib_id(p, t));
-  return o;
-}
+std::vector<LibId> lib_order();
 // 库目录 output/features/<池>/<档>: 各库并存, 重算一个不清别的库. 库内节点 (disk::Lib 之下) 的键都从 lib_key 起
 disk::Key lib_key(LibId id);
 std::string lib_dir(LibId id);

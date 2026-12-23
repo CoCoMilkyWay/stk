@@ -4,6 +4,7 @@
 #include "alpha/gui/widget/ExprCard.hpp"
 #include "imgui_internal.h"
 #include "lib/base/text/Format.hpp"
+#include "shared/gui/table/Columns.hpp"
 #include "shared/gui/widget/Tip.hpp"
 
 #include "lib/base/text/Str.hpp"

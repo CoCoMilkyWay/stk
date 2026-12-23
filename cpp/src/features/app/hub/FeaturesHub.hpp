@@ -10,7 +10,7 @@
 #include "features/app/service/ComputeService.hpp"
 #include "features/engine/schema/Identity.hpp" // LibId / PerLib
 #include "shared/app/Reinit.hpp"               // LibWrite
-#include "shared/app/TaskState.hpp"            // TaskStatus
+#include "shared/app/TaskStatus.hpp"           // TaskStatus
 
 #include <cstdint>
 #include <memory>

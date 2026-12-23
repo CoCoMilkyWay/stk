@@ -9,6 +9,7 @@
 
 #include "data/engine/asset/Asset.hpp"
 #include "lib/base/thread/Exec.hpp"
+#include "lib/base/thread/Mailbox.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/base/time/Date.hpp"
 

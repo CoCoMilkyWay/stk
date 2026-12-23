@@ -11,9 +11,10 @@
 //   5. 输出分布 (全局 + 绘制子集资产 PDF, 焦点高亮) | 单日 PSD 均值 (周期轴, 带通光标拖动即调参)
 //      | 单日 ACF/PACF 均值 (Bartlett 参考带)
 //
-// Threading: UI 渲染帧内持 transform.mutex; 计算在 TransformService 单 worker (批末发布快照)
+// Threading: UI 渲染帧内持 transform.mutex; 计算在 StreamService<Transform> 单 worker (批末发布快照)
 #pragma once
 
+#include "features/app/analysis/Transform.hpp"
 #include "features/app/service/StreamService.hpp"
 #include "features/gui/widget/Analysis.hpp"
 
@@ -47,6 +48,6 @@ struct TabTransformState {
   double series_y_min = -1.0, series_y_max = 1.0;
 };
 
-void render_tab_transform(app::TransformService &service, state::SharedData &data, TabTransformState &ui);
+void render_tab_transform(app::StreamService<app::Transform> &service, state::SharedData &data, const ColRef *feature, TabTransformState &ui);
 
 } // namespace features::gui

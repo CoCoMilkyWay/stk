@@ -1,5 +1,7 @@
 #include "features/gui/widget/PoolTip.hpp"
-#include "features/engine/store/file/Lib.hpp" // pool_def / kAllPoolTip / lib_key
+#include "features/engine/schema/Pool.hpp"
+#include "features/engine/store/file/Lib.hpp" // lib_key
+#include "features/engine/store/file/Pools.hpp"
 #include "imgui.h"
 #include "lib/disk/Disk.hpp" // WeightFile (各池的正式因子权重) / LibManifest (库清单)
 #include "shared/app/PoolOrder.hpp"

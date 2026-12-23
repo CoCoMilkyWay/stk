@@ -1,6 +1,6 @@
 #include "alpha/gui/widget/ScopeBar.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
-#include "features/engine/store/file/Lib.hpp"
 #include "shared/app/PoolOrder.hpp"
 #include "shared/app/SharedData.hpp"
 #include "shared/gui/theme/Theme.hpp"
@@ -45,7 +45,7 @@ bool scope_bar(ScopeBarState &s, state::SharedData &data, uint64_t files_gen) {
   {
     if (!s.levels_service)
       s.levels_service = std::make_unique<app::LevelsService>();
-    s.levels_sent.send(*s.levels_service, {.feature = &data.feature, .pool = key, .files = files_gen});
+    s.levels_sent.send(*s.levels_service, {.pool = key, .files = files_gen});
     if (lvs = base::latest(*s.levels_service); lvs && lvs->req.pool != key)
       lvs.reset();
     const bool repool = key != s.counted_key;

@@ -3,6 +3,7 @@
 #include "features/engine/fund/Panel.hpp"
 #include "features/engine/pool/Panel.hpp"
 #include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "features/engine/store/read/Catalog.hpp"
 #include "features/engine/store/read/Reader.hpp"
 #include "lib/base/file/Parquet.hpp"

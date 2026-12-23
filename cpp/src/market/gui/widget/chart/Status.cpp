@@ -1,3 +1,4 @@
+#include "features/engine/store/file/Pools.hpp"
 #include "features/gui/widget/IntradayLine.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"

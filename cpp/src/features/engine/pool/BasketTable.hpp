@@ -4,7 +4,8 @@
 //   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (lib/rule/Members.hpp, 键 = b)
 #pragma once
 
-#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/schema/PoolSpec.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include <array>
 #include <cassert>
 #include <cstddef>

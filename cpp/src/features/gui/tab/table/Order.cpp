@@ -106,8 +106,8 @@ int natural_compare(std::string_view a, std::string_view b) {
 //   2. 平均链接凝聚聚类, 平局取 (簇代表自然序名次) 最小对 (确定性); 簇代表 = 自然序最小成员
 //   3. 聚类树线性化: 依赖定向 (被依赖侧在前), 无依赖按代表自然序
 //   4. 粘性 Kahn 拓扑修复: 优先取上一节点的提议后继 (保簇邻接), 否则取提议序最靠前的就绪节点; 无就绪节点 = 依赖成环 (assert)
-std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::vector<ColMeta> &features,
-                                    const std::vector<std::string> &deps_list) {
+std::vector<int> topo_cluster_group(const std::vector<int> &group, std::span<const ColMeta> features,
+                                    std::span<const std::string> deps_list) {
   const int n = static_cast<int>(group.size());
   if (n <= 1)
     return group;
@@ -255,8 +255,8 @@ std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::ve
 } // namespace
 
 // 基序: cat_l1 升序分组 (同组相邻), 组内拓扑聚类
-std::vector<int> base_order(std::vector<int> rows, const std::vector<ColMeta> &features,
-                            const std::vector<std::string> &deps_list) {
+std::vector<int> base_order(std::vector<int> rows, std::span<const ColMeta> features,
+                            std::span<const std::string> deps_list) {
   const auto cat = [&](int i) { return std::string_view(features[i].cat_l1); };
   std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) { return cat(a) < cat(b); });
   for (auto it = rows.begin(), g_end = it; it != rows.end(); it = g_end) {

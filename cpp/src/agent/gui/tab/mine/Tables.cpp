@@ -3,12 +3,12 @@
 #include "lib/factor/stat/model/Roll.hpp"
 
 #include "shared/gui/table/Columns.hpp"
-#include "shared/gui/table/Sheet.hpp"
+#include "shared/gui/table/Sort.hpp"
 
 namespace agent::gui::detail {
 
 View view_of(const state::SharedData &data, app::Mine &m, const agent::Scope &sc, const Frame &fr) {
-  if (!m.held() && !m.lab.busy() && m.desk.scope() != sc && !app::catalog::holds(data, sc.level).empty())
+  if (!m.held() && !m.lab.busy() && m.desk.scope() != sc && !app::catalog::holds(sc.level).empty())
     m.bind(app::ground_of(data), sc, false);
   if (!m.notes.loaded(m.desk.test()))
     m.notes.load(m.desk.test());

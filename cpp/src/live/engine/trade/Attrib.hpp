@@ -17,6 +17,7 @@
 //     划拨  池现金 ⇄ 池外现金 (上层直改池现金)
 #pragma once
 
+#include "lib/rule/Fee.hpp"
 #include "live/engine/trade/Rebal.hpp" // Bal / Prices
 
 #include <cstddef>

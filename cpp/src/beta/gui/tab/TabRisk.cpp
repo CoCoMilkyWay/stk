@@ -1,7 +1,7 @@
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/engine/risk/Model.hpp"
 #include "beta/gui/tab/risk/Common.hpp"
-#include "features/engine/store/file/Lib.hpp" // feature_pools
+#include "features/engine/store/file/Pools.hpp"
 #include "features/gui/widget/PoolTip.hpp"
 #include "shared/app/SharedData.hpp" // 费率 / asset::Info / 池调序
 #include "shared/gui/task/Task.hpp"  // status_color

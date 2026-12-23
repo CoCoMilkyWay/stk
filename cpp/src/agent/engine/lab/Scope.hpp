@@ -20,10 +20,6 @@ namespace data::asset {
 struct Asset;
 }
 
-namespace features {
-struct Feature;
-}
-
 namespace alpha::factors {
 struct FeatureTable;
 struct FeatureCol;
@@ -78,7 +74,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Scope, pool, level, hold, lob, years, leaves,
 // 外部输入: 资产 (轴 / 逐笔帧目录) · 特征元数据 · 费率 · 成本口径; 指针随进程代存活 (换代即进程内重启, 会话随之重绑)
 struct Ground {
   const data::asset::Asset *asset = nullptr;
-  const features::Feature *feature = nullptr;
   rule::Fee fee;
   rule::CostSpec cost;
 };

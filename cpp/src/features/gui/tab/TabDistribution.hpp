@@ -11,9 +11,10 @@
 //
 // Threading:
 //   - UI runs on main thread, 渲染帧内持 dist.mutex
-//   - Computation via DistributionService 单 worker 线程 (分批流式, 批末发布快照)
+//   - Computation via StreamService<Distribution> 单 worker 线程 (分批流式, 批末发布快照)
 #pragma once
 
+#include "features/app/analysis/Distribution.hpp"
 #include "features/app/service/StreamService.hpp"
 #include "features/gui/widget/Analysis.hpp"
 
@@ -68,6 +69,6 @@ struct TabDistributionState {
 // API
 // ============================================================================
 
-void render_tab_distribution(app::DistributionService &service, state::SharedData &data, TabDistributionState &ui);
+void render_tab_distribution(app::StreamService<app::Distribution> &service, state::SharedData &data, const ColRef *feature, TabDistributionState &ui);
 
 } // namespace features::gui

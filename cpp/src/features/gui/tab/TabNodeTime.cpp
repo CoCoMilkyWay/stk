@@ -1,11 +1,10 @@
 #include "features/gui/tab/TabNodeTime.hpp"
 #include "features/engine/compute/batch/NodeTime.hpp"
-#include "features/engine/schema/Feature.hpp"
 #include "features/engine/schema/Meta.hpp"
-#include "features/engine/store/file/Lib.hpp" // lib_key / lib_name
-#include "features/gui/widget/Analysis.hpp"   // 作用域条
+#include "features/engine/store/file/Lib.hpp" // lib_key
+#include "features/engine/store/file/Pools.hpp"
+#include "features/gui/widget/Selection.hpp"
 #include "lib/disk/Disk.hpp"
-#include "shared/app/SharedData.hpp"
 
 #include "imgui.h"
 #include "shared/gui/widget/Widget.hpp"
@@ -222,25 +221,24 @@ void render_node_time_bar(const char *id, std::vector<NodeTimeRow> &rows, uint64
 
 // 两段 (时序 / 截面) 各一条堆叠条, 各自成 100%. 全部 = 全档文件 + 非节点行 (合计 100%);
 // 只看本层 = 只留本层字段所在文件 / 本层截面列, 去掉非节点行 (占比仍按本段全量, 节点可能同时服务别的层, 各层视图不互斥)
-void render_node_time(const Feature &feature) {
+void render_node_time(const Selection &sel) {
   static NodeTimeFile s_nt;
   static bool s_level_only = false;
-  const LibId lib = feature.selection.lib();
+  const LibId lib = sel.lib();
   load_node_time(s_nt, lib);
   if (!s_nt.ok) {
     ImGui::TextDisabled("%s 尚无用时: 重建 / 续算跑完即有", store::lib_name(lib).c_str());
     return;
   }
-  const auto &meta = feature.meta().features;
-  const size_t level = static_cast<size_t>(feature.selection.selected_level);
+  const size_t level = static_cast<size_t>(sel.level);
   std::vector<std::string_view> level_files;
-  for (const ColMeta &f : meta[level])
+  for (const ColMeta &f : meta::features(sel.tier, level))
     if (std::find(level_files.begin(), level_files.end(), f.file) == level_files.end())
       level_files.push_back(f.file);
   const auto in_level = [&](std::string_view file) { return std::find(level_files.begin(), level_files.end(), file) != level_files.end(); };
   std::string_view label_file;
-  for (const auto &fs : meta)
-    for (const ColMeta &f : fs)
+  for (size_t l = 0; l < kLevelCount; ++l)
+    for (const ColMeta &f : meta::features(sel.tier, l))
       if (f.data_type == FeatureDataType::LB && label_file.empty())
         label_file = f.file;
 
@@ -287,7 +285,7 @@ void render_node_time(const Feature &feature) {
     cs_named += c.cycles;
     if (s_level_only && c.level != level)
       continue;
-    const auto &fs = meta[c.level];
+    const auto fs = meta::features(sel.tier, c.level);
     const auto it = std::find_if(fs.begin(), fs.end(), [&](const ColMeta &f) { return c.code == f.code; });
     NodeTimeRow &r = it != fs.end() ? node_time_row(cs_rows, it->file) : cs_rows.emplace_back(NodeTimeRow{{}, c.code});
     r.cycles += c.cycles;
@@ -313,9 +311,9 @@ void render_node_time(const Feature &feature) {
 
 } // namespace
 
-void render_tab_node_time(state::SharedData &data) {
-  render_scope(data);
-  render_node_time(data.feature);
+void render_tab_node_time(state::SharedData &data, Selection &sel) {
+  render_scope(data, sel);
+  render_node_time(sel);
 }
 
 } // namespace features::gui

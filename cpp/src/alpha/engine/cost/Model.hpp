@@ -16,7 +16,8 @@
 #include "features/engine/schema/Schema.hpp" // ColDef (列集)
 #include "lib/base/time/Date.hpp"
 #include "lib/rule/AClock.hpp"
-#include "lib/rule/Fee.hpp" // Side / AmtId
+#include "lib/rule/Amount.hpp"
+#include "lib/rule/Side.hpp"
 
 #include <algorithm>
 #include <array>

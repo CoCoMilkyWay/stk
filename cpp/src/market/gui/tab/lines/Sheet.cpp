@@ -1,5 +1,6 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 lines/Common.hpp
 #include "beta/app/hub/RiskHub.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "market/gui/tab/lines/Common.hpp"
 
 #include "beta/gui/widget/RiskBadge.hpp"        // 个股名前的风控标志

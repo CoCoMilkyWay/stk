@@ -75,11 +75,11 @@ Budget::Left Mine::left() const { return leg.budget.left(sent() - from_.step, no
 
 std::string Mine::try_open(const state::SharedData &data, Setup s, Leg l) {
   assert(!live() && idle());
-  if (std::string miss = catalog::hold_miss(data, s.sc); !miss.empty())
+  if (std::string miss = catalog::hold_miss(s.sc); !miss.empty())
     return miss;
   if (!catalog::ready(data, s.sc, l.gpu))
     return "作用域 " + s.sc.label() + " 的数据未就绪 (资产轴未扫或标签库未建)";
-  if (std::string miss = catalog::open_miss(data, s.sc); !miss.empty())
+  if (std::string miss = catalog::open_miss(s.sc); !miss.empty())
     return miss;
   if (held())
     close();

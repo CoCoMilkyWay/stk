@@ -32,11 +32,7 @@ struct LedgerLines {
   int n = 0, P = 0;
   std::vector<float> v;
   std::shared_ptr<const float> mapped; // 只读发布可借盘上连续列; 写向只用 v
-  void reset(int n_, int P_, float fill = 0.f) {
-    mapped.reset();
-    n = n_, P = P_;
-    v.assign(static_cast<size_t>(n) * static_cast<size_t>(P), fill);
-  }
+  void reset(int n_, int P_, float fill = 0.f);
   float *at(int i) {
     assert(!mapped);
     return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P);
@@ -55,27 +51,8 @@ struct BookRow {
 struct BookLines {
   LedgerLines ret;
   LedgerLines flow[rule::kFlowFields];
-  void reset(int n, int periods, bool imp) {
-    ret.reset(n, periods);
-    for (int f = 0; f < rule::kFlowFields; ++f)
-      if (f < rule::flow_fields(imp))
-        flow[f].reset(n, periods);
-      else
-        flow[f] = {};
-  }
-  void add(const Realize &z, int u, std::span<const BookRow> batch) {
-    assert(batch.size() == static_cast<size_t>(ret.n) && u >= 0 && u < z.T && ret.P == z.T);
-    const int v = z.exit(u);
-    const int nf = rule::flow_fields(flow[rule::kFlowImp].n != 0);
-    for (int i = 0; i < ret.n; ++i) {
-      const BookRow &x = batch[i];
-      if (v >= 0 && x.ret != 0.0)
-        ret.at(i)[v] += static_cast<float>(x.ret / z.span);
-      for (int f = 0; f < nf; ++f)
-        if (x.flow[f] != 0.0)
-          flow[f].at(i)[u] += static_cast<float>(x.flow[f] / z.span);
-    }
-  }
+  void reset(int n, int periods, bool imp);
+  void add(const Realize &z, int u, std::span<const BookRow> batch);
   rule::TurnFlow flow_at(int i, int p) const {
     rule::TurnFlow o;
     for (int f = 0; f < rule::kFlowFields; ++f)
@@ -83,12 +60,7 @@ struct BookLines {
     return o;
   }
   double net(int i, int p, const rule::Fee &fee, rule::AmountId a) const { return ret.at(i)[p] - fee.cost(flow_at(i, p), a); }
-  size_t bytes() const {
-    size_t n = ret.v.size();
-    for (const LedgerLines &c : flow)
-      n += c.v.size();
-    return n * sizeof(float);
-  }
+  size_t bytes() const;
 };
 
 } // namespace factor::stat

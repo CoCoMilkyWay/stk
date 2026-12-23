@@ -97,7 +97,7 @@ struct Preview : base::Published {
   ~Preview();
 
   // GUI 线程: 当前档每层非 META 特征列 (+ ts_valid 门控列, 按 valid_type) + price 笼两列; 不看选中; 库集未建 → 空
-  static std::optional<Req> request(const state::SharedData &data);
+  static std::optional<Req> request(LibId lib);
   // 起手换 spec 并发布 (主库有成品则换回收工, 否则 cells 清空逐块填回); 笼相 + 块相各一次 dispatch;
   // 被取消返回 false; 跑完存成品
   bool run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel);

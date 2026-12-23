@@ -12,10 +12,6 @@
 #include <tuple>
 #include <vector>
 
-namespace features {
-struct Feature;
-}
-
 namespace alpha::portfolios {
 
 using namespace factors;
@@ -40,12 +36,10 @@ struct PortfolioItem {
 // 一批组合共用同一份 (池, 层, 文件)；持久条目、展示统计和执行口径各自独立。
 class Resolver {
 public:
-  explicit Resolver(const features::Feature &feature) : feature_(feature) {}
   PortfolioItem resolve(const PortfolioEntry &entry);
   std::vector<PortfolioItem> resolve(const std::vector<PortfolioEntry> &entries);
 
 private:
-  const features::Feature &feature_;
   std::map<std::tuple<std::string, FactorLevelId, std::string>, Factor> loaded_;
 };
 

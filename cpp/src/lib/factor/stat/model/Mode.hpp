@@ -119,26 +119,10 @@ struct Mode {
 };
 
 // ---- 持有期集合在层上 (几何见 lib/rule/Label.hpp Hold) ----
-inline rule::Holds holds_on(int seg) {
-  rule::Holds s;
-  for (int i = 0; i < rule::kHoldCount; ++i)
-    if (hold_ok(static_cast<rule::HoldId>(i), geo_of(seg)))
-      s = s.with(static_cast<rule::HoldId>(i));
-  return s;
-}
-inline void assert_holds(const rule::Holds &hd, int seg) {
-  assert(hd.n >= 1 && hd.n <= rule::kHoldCount);
-  for (int i = 0; i < hd.n; ++i)
-    assert(hold_ok(hd.k[i], geo_of(seg)) && "持有期在本层不合法 (分钟型须是行长整数倍且尾部不吞整段; 日层无 close)");
-  (void)seg;
-}
+rule::Holds holds_on(int seg);
+void assert_holds(const rule::Holds &hd, int seg);
 // 最长持有期的行数 (rAC 的 lag / 续持前看 / 前一批的链; 分块前后带都按它)
-inline int hold_reach(const rule::Holds &hd, int seg) {
-  int m = 0;
-  for (int i = 0; i < hd.n; ++i)
-    m = std::max(m, hold_on(hd.k[i], geo_of(seg)).h);
-  return m;
-}
+int hold_reach(const rule::Holds &hd, int seg);
 
 // ---- 尾部 (见契约【尾部】) ----
 inline constexpr int kTails = 3;

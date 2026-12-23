@@ -1,11 +1,12 @@
 #include "alpha/gui/widget/PortfolioBoxes.hpp"
 #include "alpha/engine/factors/model/Result.hpp" // kBufMinHold
+#include "features/engine/store/file/Pools.hpp"
+#include "shared/gui/table/Columns.hpp"
 
-#include "features/engine/store/file/Lib.hpp" // pool_def: 池显示名
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
 #include "shared/gui/chart/Palette.hpp" // kUp / kDn
-#include "shared/gui/table/Sheet.hpp"   // sheet_sort / sheet_order: 两表的表头排序
+#include "shared/gui/table/Sort.hpp"    // sheet_sort / sheet_order: 两表的表头排序
 #include "shared/gui/task/Task.hpp"     // status_color
 #include "shared/gui/widget/Widget.hpp"
 

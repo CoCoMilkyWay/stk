@@ -52,7 +52,7 @@
 #include "live/app/hub/LiveHub.hpp"
 #include "market/gui/widget/Chart.hpp"
 #include "shared/gui/table/Columns.hpp" // Fit (自适应表)
-#include "shared/gui/table/Sheet.hpp"
+#include "shared/gui/table/Sort.hpp"
 
 #include <map>
 #include <memory>

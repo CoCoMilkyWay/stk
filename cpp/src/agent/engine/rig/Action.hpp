@@ -14,8 +14,8 @@
 //   台面: 当场 Seat (GUI 线程, 可写候选台 Desk 与全局记录) ⇄ 后台 Bay (Lab 线程, 请求快照 ViewEnv + 计算流), 见 Lab.hpp
 #pragma once
 
-#include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/lab/Step.hpp"
+#include "agent/engine/lab/Task.hpp"
 #include "agent/engine/mind/Mind.hpp"
 #include "agent/engine/rig/Notes.hpp"
 #include "agent/engine/rig/Page.hpp"
@@ -85,6 +85,7 @@ struct Outcome {
   std::optional<Mode> mode; // 落在模式表的哪一行 (结果: 空 = 没做成, 收尾落本工具的 fail; 封存: 空 = 未收尾)
 };
 
+struct Gate;
 struct Seat;
 
 // 工具的结构化结果 = 结论 + 版式 + 折叠的料 (唯一类型: Mine 时间线与 Bench 工作台共用);

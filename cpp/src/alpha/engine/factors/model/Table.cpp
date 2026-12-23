@@ -1,6 +1,7 @@
 #include "alpha/engine/factors/model/Table.hpp"
-#include "features/engine/schema/Feature.hpp"
+#include "features/engine/schema/Meta.hpp"
 #include "lib/base/thread/Epoch.hpp"
+#include "lib/factor/expr/Expr.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -105,17 +106,16 @@ factor::expr::Expr FeatureTable::reparse(std::string_view canon) const {
   return e;
 }
 
-FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId id) {
+FeatureTable build_feature_table(FactorLevelId id) {
   const FactorLevel &lv = factor_level(id);
   FeatureTable t;
   t.lv = id;
   t.seg = lv.seg;
-  t.feature = &feature;
   for (const features::TierId tier : {features::TierId::Lob, features::TierId::Bar}) {
     for (size_t l = lv.level; l < features::kLevelCount; ++l) {
       if (!features::has_level(tier, l))
         continue;
-      const auto &list = feature.meta(tier).features[l];
+      const auto list = features::meta::features(tier, l);
       const std::string pre = std::string(features::tier_name(tier)) + "." + features::kLevelToken[l] + ".";
       for (size_t i = 0; i < list.size(); ++i) {
         const features::ColMeta &f = list[i];
@@ -132,7 +132,7 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
   t.y.cs = named("cs_valid");
   // K 线叶: Bar 档 level 层的列 code (缺 = 空); 叶 = 可作因子输入的
   const auto kcol = [&](size_t level, const std::string &code) -> BarCol {
-    const auto &list = feature.meta(features::TierId::Bar).features[level];
+    const auto list = features::meta::features(features::TierId::Bar, level);
     for (size_t i = 0; i < list.size(); ++i)
       if (code == list[i].code) {
         const FeatureCol *c = t.x.find(std::string(features::tier_name(features::TierId::Bar)) + "." + features::kLevelToken[level] + "." + code);
@@ -155,7 +155,7 @@ FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId
   t.y.entry = named("lb_entry_ok");
   // 档 tier 网格层的列 code 的下标; 无 → −1
   const auto find = [&](features::TierId tier, const std::string &code) {
-    const auto &list = feature.meta(tier).features[lv.level];
+    const auto list = features::meta::features(tier, lv.level);
     for (size_t i = 0; i < list.size(); ++i)
       if (code == list[i].code)
         return static_cast<int>(i);
@@ -193,12 +193,12 @@ struct TableShelf {
 };
 } // namespace
 
-std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, FactorLevelId lv) {
+std::shared_ptr<const FeatureTable> table_of(FactorLevelId lv) {
   static base::Epochal<TableShelf> shelf;
   auto &[mu, v] = shelf.get();
   std::lock_guard<std::mutex> lock(mu);
   if (!v[lv])
-    v[lv] = std::make_shared<FeatureTable>(build_feature_table(feature, lv));
+    v[lv] = std::make_shared<FeatureTable>(build_feature_table(lv));
   return v[lv];
 }
 

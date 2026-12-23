@@ -9,14 +9,9 @@
 #include <cstdint>
 #include <string>
 
-namespace features {
-struct Feature;
-}
-
 namespace alpha::app {
 
 struct LevelsRequest {
-  const features::Feature *feature = nullptr;
   std::string pool;
   uint64_t files = 0; // 正式库文件代
   uint64_t gen = 0;   // base::Sent

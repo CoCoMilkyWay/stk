@@ -70,9 +70,6 @@
 namespace data::asset {
 struct Info;
 }
-namespace features {
-struct Feature;
-}
 namespace market::app {
 struct MarketHub;
 }
@@ -318,7 +315,7 @@ public:
   void update(const data::asset::Info &info, const rule::Fee &fee);
   // 每帧 (任务级, update 之后; asset::Info 已建, quote 本帧已 frame): 策略所用池的成分交新浪插队 + 新浪当日交实盘因子服务, 取末份打分 (新的一份即重读组合文件);
   //   各因子文件的中文名 / 说明 / 年换手按条目与数据代重读; data = 数据代 (Asset::generation)
-  void factors(const features::Feature &feature, market::app::MarketHub &quote, uint64_t data);
+  void factors(market::app::MarketHub &quote, uint64_t data);
   // 每帧 (Board 页可见时, factors 之后; quote 本帧已 frame): 有人在看 + 订阅行情, 输入变了即重算各因子缓冲本 / 持仓帧 / 试算
   void tick(market::app::MarketHub &quote);
 

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace kit {
 
@@ -22,33 +21,16 @@ inline constexpr float kCursorBandA = 0.11f;
 inline constexpr ImVec4 kRefLine(0.6f, 0.6f, 0.6f, 0.8f); // 参照线 (零线 / 基准 / 噪声底, 1 px)
 
 // 好 → 差色: u ∈ [0, 1] (0 = 最便宜 / 名次最好 绿 → 1 = 最贵 / 最差 红) 按色相渐变 (VAL band / 各右表名次底色同一份)
-inline ImVec4 band_col(double u, float a) {
-  ImVec4 c(0.f, 0.f, 0.f, a);
-  ImGui::ColorConvertHSVtoRGB(0.33f * static_cast<float>(1.0 - u), 0.8f, 0.9f, c.x, c.y, c.z);
-  return c;
-}
+ImVec4 band_col(double u, float a);
 // 表格名次底色 (各表同一口径): 只铺两头 (名次 u 在最好 / 最差 kRankTail 内), 中间留空, 一眼看到两端; alpha = kRankA (格里的字仍读得清)
 inline constexpr float kRankA = 0.30f;
 inline constexpr double kRankTail = 0.2;
 inline bool rank_tail(double u) { return u <= kRankTail || u >= 1.0 - kRankTail; }
 
 // OKLCH (感知均匀: 同 L / C 的色环上两色的感知距离 = OKLab 弦长, 小角度 ∝ 色相差) → sRGB; 分量截到 [0, 1] 只吸收舍入
-inline ImVec4 oklch(float L, float C, float hue) {
-  const float h = 2.0f * std::numbers::pi_v<float> * hue, a = C * std::cos(h), b = C * std::sin(h);
-  const float l = std::pow(L + 0.3963377774f * a + 0.2158037573f * b, 3.0f), m = std::pow(L - 0.1055613458f * a - 0.0638541728f * b, 3.0f),
-              s = std::pow(L - 0.0894841775f * a - 1.2914855480f * b, 3.0f);
-  const auto gamma = [](float x) {
-    x = std::clamp(x, 0.0f, 1.0f);
-    return x <= 0.0031308f ? 12.92f * x : 1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f;
-  };
-  return {gamma(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s), gamma(-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s),
-          gamma(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s), 1.0f};
-}
+ImVec4 oklch(float L, float C, float hue);
 inline constexpr float kRowL = 0.75f, kRowC = 0.125f; // 行色的 OKLCH 亮度 / 艳度: 该亮度下整环都在 sRGB 色域内的艳度上限附近 (环不被截变形)
 // 系列色: 第 i 条线 = 行色环上按黄金角步进的一点 (起于暖橙; 前几条彼此最远, 条数不限也不重色)
-inline ImVec4 ring(int i) {
-  constexpr float kStart = 0.15f, kGolden = 0.6180339887f;
-  return oklch(kRowL, kRowC, std::fmod(kStart + kGolden * static_cast<float>(i), 1.0f));
-}
+ImVec4 ring(int i);
 
 } // namespace kit

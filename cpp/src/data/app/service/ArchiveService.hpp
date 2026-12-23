@@ -6,6 +6,7 @@
 #pragma once
 
 #include "data/engine/archive/Check.hpp"
+#include "lib/base/thread/Mailbox.hpp"
 #include "lib/base/thread/Service.hpp"
 
 #include <string>

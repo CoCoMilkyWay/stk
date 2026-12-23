@@ -159,7 +159,9 @@ stk/
 │   │   │   │   │   ├── Service.hpp                     # 🔧 Service<Derived,Req> 单 worker 单挂起槽: request 覆盖未摘件并取消在跑件, request_cancel 只断在跑件, drain 等清空; 派生析构先 stop 再拆成员
 │   │   │   │   │   │                                   # · Sent<Req> 按内容去重递增 gen ⇄ Reply<Req> 带原请求与 lack, 算不了也回件。分段改用 Published::edit, 整件换用 Latest<T>::post
 │   │   │   │   │   ├── Stage.hpp                       # 🔧 Stage<Key,Val> 键变才重算, 上级 gen 入下级键即级联失效
-│   │   │   │   │   ├── Progress.hpp                    # 🔧 Progress 原子进度与取消 ⇄ PrefixPub 单调发布已完成前缀
+│   │   │   │   │   ├── Progress.hpp                    # 🔧 Progress 原子进度与取消, Published 短锁发布快照
+│   │   │   │   │   ├── PrefixPub.hpp                   # 🔧 按代单调发布已完成的天数与点数
+│   │   │   │   │   ├── Mailbox.hpp                     # 🔧 worker 交最新一件, GUI 帧首取走
 │   │   │   │   │   ├── Detach.hpp                      # 🔧 Detached 封装停机与唤醒, 供券商刷新、盘口流、画面与事务
 │   │   │   │   │   ├── Exec.hpp                        # 🔧 批内执行器 Serial ⇄ ForkJoin, 结果须逐位一致
 │   │   │   │   │   └── Epoch.hpp                       # 🔧 next_epoch 换进程代, Epochal<T> 下次取时按盘重建
@@ -185,6 +187,7 @@ stk/
 │   │   │   │   │                                       # · hold_on(持有期, 层) → Hold: 段内行决定 opens / nets / exit / known, row 可限每天一批。分钟价点取其后首个有成交连续分钟 VWAP
 │   │   │   │   │                                       # · 偏移型 (分钟 / T+N 同刻) 可交接, 另存名义收益 ⇄ 锚点型 (收盘 / T+1 开) 不交接。多日型只在 15min 及更粗层
 │   │   │   │   │                                       # · stat_day 记建仓统计与成本 ⇄ money_day 记平仓收益; span 定资金折算, reach 与 kChainDays 定前后带, kPendDays 定结清窗
+│   │   │   │   ├── Side.hpp                            # 🔷 买卖方向与流水、冲击平面的侧下标
 │   │   │   │   ├── Amount.hpp                          # 🔷 LABEL_AMTS 定 AmountId, 冲击平面与流水同序, 装载取全部金额段、读账才选口径段
 │   │   │   │   ├── Fee.hpp                             # 🔷 TurnFlow 按 FlowField 合并两侧量、卖不出的量与各段冲击; Fee::parts 现乘税佣, CostSpec 定金额段与冲击封顶
 │   │   │   │   ├── Sec.hpp                             # 🔷 最长前缀命中 kExchDefs / kBoardDefs → 交易所与板块; code_ex 轴码 ⇄ sina_sym 新浪码, 板块序即 board 列值, 另定手数
@@ -255,9 +258,10 @@ stk/
 │   │   ├── shared/                                     # 🧩 应用与界面公共层; 不由引擎引用
 │   │   │   ├── app/                                    # 🧩 进程态: 引擎只收所需输入, 服务与界面才读 SharedData
 │   │   │   │   ├── Reinit.hpp                          # 🧩 进程内重启携 online 与可选 LibWrite 过代
-│   │   │   │   ├── SharedData.hpp                      # 🧩 Config + TaskState + Asset / Info + Feature; 帧首处理 Reinit
+│   │   │   │   ├── SharedData.hpp                      # 🧩 Config + TaskState + Asset / Info; 帧首处理 Reinit
 │   │   │   │   ├── Config.hpp                          # 🧩 同步、回测与费率配置
-│   │   │   │   ├── TaskState.hpp                       # 🧩 Flow 与任务就绪 / 在飞位; TaskStatus::Kind 按声明序聚合, 业务文字由任务给
+│   │   │   │   ├── TaskState.hpp                       # 🧩 Flow 与任务就绪 / 在飞位
+│   │   │   │   ├── TaskStatus.hpp                      # 🧩 左栏标签与进度映射; Kind 按声明序聚合, 业务文字由任务给
 │   │   │   │   └── PoolOrder.hpp                       # 🧩 move_pool 写盘, pool_order 先改各页显示序, 换页才换代
 │   │   │   └── gui/                                    # 🖥️ 无业务界面件: theme 定语义色, chart / table / widget 定画法, task 定外壳接口; 认得业务的数据展示随所属体系
 │   │   │       ├── chart/                              # 🖥️ 坐标与读数共用, 业务页只给数据和落点
@@ -267,6 +271,7 @@ stk/
 │   │   │       │   └── HoverSync.hpp                   # 🖥️ 图上近线定位表行 ⇄ 表行反亮图线
 │   │   │       ├── table/                              # 🖥️ 列定布局, 格带显示值与排序键
 │   │   │       │   ├── Columns.hpp                     # 🖥️ head_cell → head_row; Fit 先收内边距再折表头
+│   │   │       │   ├── Sort.hpp                        # 🖥️ SheetSort 取表头方向, sheet_order 按组稳定排序, 非有限值恒末
 │   │   │       │   └── Sheet.hpp                       # 🖥️ SheetGrid 格 = 文本 + 键 + 名次底色; SheetStage 分整表填与局部列重填, 同步更新名次与列宽
 │   │   │       │                                       # · sheet_order 按 SheetSort 取 SheetKey, 固定组间序、组内稳定排; 数值优先, 不可算恒末
 │   │   │       ├── widget/                             # 🖥️ 通用交互与公式
@@ -301,7 +306,8 @@ stk/
 │   │   │   │   ├── fund/                               # 📊 基本面: 新表先加 kSpecs 一行, 源差异止于取表; 写侧同步、核侧审计、读侧扫描共用分片键与日历
 │   │   │   │   │   ├── Spec.hpp                        # 📊 Spec = Shape × Snap × src; vd 定归属日, drop 等定因果裁剪。键 at: 0 整表 / YYYYMM00 月 / YYYYMMDD 日, 贯穿槽、指纹与账本
 │   │   │   │   │   │                                   # · Track 按源分连接与配额, Lane = 源 × 形类; kLaneDefs 同定并发路数、开关、进度与 Sync 页分组
-│   │   │   │   │   ├── Axis.hpp                        # 📊 AssetAxis 只增不删, PoolAxis::ids 从库轴映回全局; axis_chain 校验注册表、池轴与概念成分的码序
+│   │   │   │   │   ├── Axis.hpp                        # 📊 全局 AssetAxis 只增不删; axis_chain 校验注册表、池轴与概念成分的码序
+│   │   │   │   │   ├── PoolAxis.hpp                    # 📊 池轴下标与全局 id 的双向映射、子集判定和轴指纹
 │   │   │   │   │   ├── Store.hpp                       # 📊 Round 冻结 Catalog / 时刻 / 日历, slots 按键对分片, read ⇄ put; 空月也落以区别未拉
 │   │   │   │   │   ├── Remote.hpp                      # 📊 每路独占 Client, kEndpoints 按轨取连接, 三源 fetch_src 同出 Arrow 表
 │   │   │   │   │   ├── Sync.hpp                        # 📊 写侧 plan → Task (表 × 键 × 窗口 × 写法), 同件驱动 fetch 与 put
@@ -340,7 +346,7 @@ stk/
 │   │   │                                               # · Lob 随轴: orders → 订单簿 → L_sec / L_1min; 自回测日历起, 止于首个待编码日之前。两档均止于源齐处
 │   │   │                                               # · TS 不跨档; 写端 CS 只许 Lob 旁读同池 Bar (TIER_SIDES), 读端按列自由跨库。TS / CS 列名跨档唯一, META 同名同义
 │   │   │   ├── engine/                                 # 🧮 特征契约、存储与计算
-│   │   │   │   ├── method/                             # 🧮 TsId.hpp 定变换名, Ts.hpp 用 ts::apply ⇄ ts::raw 编解码; Cs.hpp 先变换 Tf 再归一 Method
+│   │   │   │   ├── method/                             # 🧮 TsId / CsId 定编号和名称; Ts 用 apply ⇄ raw 编解码, Cs 先变换 Tf 再归一 Method
 │   │   │   │   ├── schema/                             # 🧮 契约与元数据: 写端按编译期表折叠定址 ⇄ 读端按运行时表查列, 稳定头不直接或间接引节点与生成表
 │   │   │   │   │   ├── Identity.hpp                    # 🧮 池、档、库与轴归属, 定下旁读和库依赖序
 │   │   │   │   │   ├── Wiring.hpp                      # 🧮 NODE_ 接线、FIELDS_ 定列; SRC 推出类型 / 门控 / 变换, TIER_LEVELS 注册档 × 层
@@ -353,12 +359,12 @@ stk/
 │   │   │   │   │   │                                   # · emit 全序 = (行末秒, 层, 盘后); level_asof 取不晚于目标的最近源行, −1 承接前一交易日末行
 │   │   │   │   │   │                                   # · 日内读日层恒取前日; 日层盘中网格读 onClose 取当日, 读 onSettle 仍取前日。别再人为延迟一行
 │   │   │   │   │   ├── Tier.hpp                        # 🧮 写端 Tier::kLevels: 字段行 → 列号 / 门控 / 指纹
-│   │   │   │   │   ├── Feature.hpp                     # 🧮 picked = set<ColRef>, 按档 / 库 / 层 / 列定序, 首项为 primary
 │   │   │   │   │   ├── Meta.hpp                        # 🧮 Meta.cpp 集中展开各档列、分类与依赖, 向读端暴露运行时表
 │   │   │   │   │   ├── Close.hpp                       # 🧮 分钟收行表, for_each_close 细 → 粗级联, level_closed 数已收行
 │   │   │   │   │   ├── MetaCol.hpp                     # 🧮 metacol 编解码有效位与标签 (lab_bits); ColumnSet 给值列配门控, 仅需时追加同层 ts_valid
 │   │   │   │   │   ├── Integrity.hpp                   # 🧮 Integrity 合并门控、缺失与值域账目, 推断二级分类 cat2 (手定优先); Preview ⇄ Agent view
-│   │   │   │   │   └── Pool.hpp                        # 🧮 pool::Spec = 单选维下标 (风格 / 端 / 只数 / 周期 / 权重) + 集合维位集 (划分取类之并, 过滤取剔除项); 维表同驱动选池与 Style
+│   │   │   │   │   ├── PoolSpec.hpp                    # 🧮 pool::Spec = 单选维下标 (风格 / 端 / 只数 / 周期 / 权重) + 集合维位集 (划分取类之并, 过滤取剔除项)
+│   │   │   │   │   └── Pool.hpp                        # 🧮 风格、维表与参数网格同驱动选池与 Style
 │   │   │   │   │                                       # · 池名 = 维段以 . 连, 集合内以 + 连; 显示名用简称与权重, 重名按表序区分。盘上身份用池名, 不用显示名
 │   │   │   │   │                                       # · Grid 每维一组勾选, specs_of 展开 Spec; 集合维测单项与整体, 过滤另测不剔
 │   │   │   │   ├── fund/                               # 🧮 TS 日频源 fund::Panel: 全交易日历 × 全局 A 轴 + 逐资产事件链; 按库首日 origin 切片定复权锚, 同起点跨池复用
@@ -370,7 +376,8 @@ stk/
 │   │   │   │   ├── node/<分类>/                          # 🧮 两档共用类与 helper 宏, 不写接线; stat/ 的 DayWin 管长窗, RetMoments 累收益幂和, SizeBins 共用大小单阈值与跨日滚动
 │   │   │   │   ├── store/                              # 🧮 特征存储: file 定盘上契约; write 按拍写行、按日转列 ⇄ read 按需选列、按目标轴投影。写端取上游也走 read
 │   │   │   │   │   ├── file/                           # 🧮 轴与列由清单解释, 日文件可独立选列
-│   │   │   │   │   │   ├── Lib.hpp                     # 🧮 lib.json = A 轴 / 日期轴 / 轴外 / 各层列名与指纹; 无清单即未建。feature_pools 每代定一次: [0] all, 其后子池表 (首两项固定全A 等权 / 加权)
+│   │   │   │   │   │   ├── Pools.hpp                   # 🧮 feature_pools 每代定一次: [0] all, 其后子池表 (首两项固定全A 等权 / 加权)
+│   │   │   │   │   │   ├── Lib.hpp                     # 🧮 lib.json = A 轴 / 日期轴 / 轴外 / 各层列名与指纹; 无清单即未建
 │   │   │   │   │   │   │                               # · lib_parent: all.bar → 子池 Bar, 每个 Bar → 同池 Lob; 本库日须在上游轴内, 需前日者不能取上游首日
 │   │   │   │   │   │   │                               # · lib_order 上游先, 规划 / 库表 / 续算同序。全量只重建该库, 续算不改轴
 │   │   │   │   │   │   ├── Day.hpp                     # 🧮 日 × 层一件: 头 + ColSpan[F] + 独立列载荷 [T][A], 逐列定编码; 末层日文件兼作本日 commit 标记
@@ -468,6 +475,7 @@ stk/
 │   │   │   └── gui/                                    # 🖥️ Features 读分析结果, Beta / Alpha 共用 Compute 写库页
 │   │   │       ├── widget/                             # 🖥️ 跨任务读池、读进度
 │   │   │       │   ├── Analysis.hpp                    # 🖥️ 分析页共用件
+│   │   │       │   ├── Selection.hpp                   # 🖥️ 任务自持池、档、层、过滤与跨库选择; picked 按档 / 库 / 层 / 列定序, 首项为 primary
 │   │   │       │   ├── BoardView.hpp                   # 🖥️ 整轮用时 ⇄ 四段核表与瓶颈
 │   │   │       │   ├── PoolTip.hpp                     # 🖥️ pool_items 列池与因子数, 子池悬停按维拆 Spec, 拖序交 PoolOrder
 │   │   │       │   ├── IntradayLine.hpp                # 🖥️ 日内库状态短句与详情 (Compute ⇄ Market)
@@ -748,7 +756,8 @@ stk/
 │   │   │   │   │   ├── Text.hpp                        # 🧩 工具成文: match 查各项 hay (全中 → 任一 → 分词计数), page_head ⇄ page_tail 分页, Table 排 Markdown 表
 │   │   │   │   │   └── Async.hpp                       # 🧩 Async<Req, Step, Out, Face>: send 交件 ⇄ poll 取步与结局; Face 只看在跑的活面 (Chat 流 ⇄ Lab 进度)
 │   │   │   │   ├── lab/                                # 🧩 右翼 · 问数据: GUI 线程持 Desk, 后台 Lab 接快照、还 Commit; 会话只见候选值类型, 不碰 Factor / EvalStat
-│   │   │   │   │   ├── Step.hpp                        # 🧩 后台阶段与显示名, 与请求快照分离
+│   │   │   │   │   ├── Step.hpp                        # 🧩 后台阶段、评估结局与显示名
+│   │   │   │   │   ├── Task.hpp                        # 🧩 LabTask 后台计算 → Commit 回 GUI 收尾
 │   │   │   │   │   ├── Lab.hpp                         # 🧩 ViewEnv = 共享只读 Context + 本次口径与点名候选; Bay 持环境与计算流, 分段交 LabStep, 收尾交 Commit
 │   │   │   │   │   ├── Desk.hpp                        # 🧩 候选台 results ⇄ 正式库 library: stage 备选 → absorb 收评估 → adopt 查重 / 核门槛 / 入库; discard 等 Lab 空闲
 │   │   │   │   │   ├── Scope.hpp                       # 🧩 Scope = 池 × 层 × 持有期 × 年数 × 开放集; Opened 映射到叶 / 算子位表, Ground 从进程态摘资产 / 元数据 / 费率与成本口径

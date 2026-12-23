@@ -2,6 +2,7 @@
 #include "features/gui/tab/table/Common.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -10,6 +11,16 @@
 namespace features::gui::detail {
 
 namespace {
+
+template <class E>
+constexpr auto norm_enum_all() {
+  std::array<E, static_cast<size_t>(E::Count)> a{};
+  for (size_t i = 0; i < a.size(); ++i)
+    a[i] = static_cast<E>(i);
+  return a;
+}
+inline constexpr auto kTsTfIds = norm_enum_all<ts::TfId>();
+inline constexpr auto kCsMethodIds = norm_enum_all<cs::MethodId>();
 
 // 多选过滤下拉: 按钮 (全部 / 已选数) → 弹窗逐项勾选; text(v) = 项的显示名
 template <class Set, class Items, class Text>
@@ -60,7 +71,7 @@ std::span<const char *const> cat2_items() {
   return v;
 }
 
-void filter_bar(Feature::Selection &sel) {
+void filter_bar(Selection &sel) {
   // ---- 2. 筛选 (各维 = 表的同名列) ----
   ImGui::TextColored(kit::theme::kAcc, "2. 筛选");
   ImGui::SameLine(0, kit::em(1.0f));

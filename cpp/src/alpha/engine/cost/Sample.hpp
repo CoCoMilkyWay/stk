@@ -30,7 +30,7 @@ enum RecFlag : uint32_t {
   kHasAsk = 1u << 1, // 卖盘有挂单 (可买)
 };
 
-// 一只个股在一个连续竞价时刻 T 的盘口; 两侧下标同 Fee.hpp Side (kBuy = 吃卖盘, kSell = 吃买盘)
+// 一只个股在一个连续竞价时刻 T 的盘口; 两侧下标同 rule::Side (kBuy = 吃卖盘, kSell = 吃买盘)
 struct Rec {
   base::Ymd date;
   uint32_t asset; // 全局 id (asset_axis 下标)

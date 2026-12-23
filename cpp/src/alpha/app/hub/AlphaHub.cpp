@@ -18,7 +18,7 @@ void ensure_portfolio(AlphaHub &e) {
 void sync_portfolio(const state::SharedData &data, AlphaHub &e, bool reload) {
   app::PortfolioState &pui = e.portfolio;
   const uint64_t files = factors::files_gen.load();
-  portfolios::Resolver resolver(data.feature);
+  portfolios::Resolver resolver;
   if (reload || pui.content_gen != e.portfolio_gen || files != e.files) {
     e.portfolio_gen = pui.content_gen;
     pui.items = resolver.resolve(pui.entries);

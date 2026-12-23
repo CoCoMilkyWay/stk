@@ -1,5 +1,5 @@
 #include "beta/gui/tab/style/Common.hpp"
-#include "features/engine/store/file/Lib.hpp" // pool_def / kAllAPool (全A 基准)
+#include "features/engine/store/file/Pools.hpp"
 #include "lib/base/text/Format.hpp"
 #include "shared/gui/chart/HoverSync.hpp"
 #include "shared/gui/chart/Palette.hpp"

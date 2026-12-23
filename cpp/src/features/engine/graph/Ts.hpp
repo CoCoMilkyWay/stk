@@ -1,6 +1,6 @@
 #pragma once
 
-#include "data/engine/fund/Axis.hpp"       // PoolAxis
+#include "data/engine/fund/PoolAxis.hpp"   // PoolAxis
 #include "features/engine/fund/Panel.hpp"  // fund::Panel
 #include "features/engine/graph/Graph.hpp" // core::kBinData (分钟箱层 + L_1day 输入)
 #include "features/engine/graph/Resample.hpp"

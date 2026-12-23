@@ -54,46 +54,15 @@ struct Source {
     const int32_t x = row[t];
     return x < 0 ? Position{level_valid_rows(level) - 1, true} : Position{static_cast<size_t>(x), false};
   }
-  static Source raw(LibId lib, size_t level, std::vector<size_t> cols, bool carry) {
-    Source s{.lib = lib, .level = level, .cur = true, .carry = carry};
-    s.cs.vts.assign(cols.size(), data::orders::kValidAll);
-    s.cs.io = std::move(cols);
-    return s;
-  }
+  static Source raw(LibId lib, size_t level, std::vector<size_t> cols, bool carry);
 };
 // 网格行 (盘中): 网格层 grid 的 rows 个行 → level_asof(源层, 源盘后, grid, 盘中, t)
-inline void project_rows(Source &s, size_t grid, size_t rows) {
-  s.row.resize(rows);
-  s.at.clear();
-  s.cur = s.carry = false;
-  for (size_t t = 0; t < rows; ++t) {
-    s.row[t] = static_cast<int32_t>(level_asof(s.level, s.settle, grid, false, t));
-    s.cur |= s.row[t] >= 0;
-    s.carry |= s.row[t] < 0;
-  }
-}
+void project_rows(Source &s, size_t grid, size_t rows);
 // 日常量 (笼 / 成员位) 只读原值，不做额外门控。
-inline Source daily_source(LibId lib, std::vector<size_t> cols) {
-  assert(!cols.empty());
-  Source s = Source::raw(lib, L_1day, std::move(cols), false);
-  const auto *fields = level_info(lib_tier(lib), L_1day).fields;
-  s.settle = fields[s.cs.io.front()].settle;
-  for ([[maybe_unused]] size_t col : s.cs.io)
-    assert(fields[col].settle == s.settle);
-  project_rows(s, L_1day, 1);
-  return s;
-}
+Source daily_source(LibId lib, std::vector<size_t> cols);
 // 尾部行: 源行 r → 网格层 grid 中含 level_end_sec(源层, r) − 1 的行; 盘后列 → 收盘之后 (网格末哨兵位 = 有效行数);
 // 承接 = carry 且网格开盘首行的 as-of 落在前一交易日 (该时刻源层尚无当日行, 已知值 = 前日末行)
-inline void tail_rows(Source &s, size_t grid, bool carry) {
-  const size_t R = level_valid_rows(s.level);
-  s.row.clear();
-  s.at.resize(R);
-  for (size_t r = 0; r < R; ++r)
-    s.at[r] = static_cast<uint32_t>(s.settle ? level_valid_rows(grid) : level_row_of_sec(grid, level_end_sec(s.level, r) - 1));
-  s.cur = true;
-  s.carry = carry && level_asof(s.level, s.settle, grid, false, 0) < 0;
-}
+void tail_rows(Source &s, size_t grid, bool carry);
 // 读计划: 一组 ColRef → 网格层上的平面列 (GUI 线程构建, 见 store::read_plan); 源库 = 列所在库, 主库在 ReadScope
 struct ReadPlan {
   size_t level = L_1min;    // 网格层 (尾部行: 定 at 与开盘承接)

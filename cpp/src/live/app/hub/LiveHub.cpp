@@ -1,3 +1,4 @@
+#include "features/engine/store/file/Pools.hpp"
 #include "live/app/hub/live_hub/Common.hpp"
 #include <utility>
 
@@ -62,8 +63,8 @@ std::vector<uint32_t> pool_members(const LivePlan &plan) {
 }
 
 // 策略按资金顺序，根按池内计算身份定序；同根的多条腿各自保留权重。
-LivePlan live_plan_of(const features::Feature &feature, const Fund &fund, std::map<std::string, LiveHub::FactorInfo> &info) {
-  alpha::portfolios::Resolver resolver(feature);
+LivePlan live_plan_of(const Fund &fund, std::map<std::string, LiveHub::FactorInfo> &info) {
+  alpha::portfolios::Resolver resolver;
   LivePlan plan;
   info.clear();
   for (const auto &pool : fund.pools) {
@@ -255,11 +256,11 @@ void LiveHub::update(const data::asset::Info &info, const rule::Fee &fee) {
   }
 }
 
-void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &quote, uint64_t data) {
+void LiveHub::factors(market::app::MarketHub &quote, uint64_t data) {
   const auto files = alpha::factors::files_gen.load();
   if (!live_plan_ || files != files_gen_) {
     files_gen_ = files;
-    auto next = live_plan_of(feature, *in_->fund, info_);
+    auto next = live_plan_of(*in_->fund, info_);
     if (!live_plan_ || *live_plan_ != next) {
       live_plan_ = std::make_shared<const LivePlan>(std::move(next));
       quote.prefer(pool_members(*live_plan_));
@@ -270,7 +271,7 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
   if (!live_plan_->ports.empty() && y && y->date && y->prev) {
     if (!factors_)
       factors_ = std::make_unique<LiveFactorService>();
-    factor_sent_.send(*factors_, LiveFactorRequest{.plan = live_plan_, .live = y, .feature = &feature, .data = data});
+    factor_sent_.send(*factors_, LiveFactorRequest{.plan = live_plan_, .live = y, .data = data});
     if (auto o = base::latest(*factors_); o && o->plan == live_plan_ && o->date == y->date)
       out = std::move(o);
   }

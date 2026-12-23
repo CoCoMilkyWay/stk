@@ -1,4 +1,5 @@
 #include "features/engine/pool/Select.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "features/engine/store/read/Catalog.hpp"
 
 #include "data/engine/fund/Derive.hpp"

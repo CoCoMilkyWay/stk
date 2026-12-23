@@ -1,4 +1,5 @@
 #include "market/engine/quote/base/Foreign.hpp"
+#include "lib/base/thread/Progress.hpp"
 
 #include "lib/base/hash/Hash.hpp"
 #include "lib/disk/Snap.hpp"

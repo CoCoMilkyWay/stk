@@ -1,11 +1,12 @@
 #pragma once
 
-#include "features/engine/schema/Feature.hpp"
+#include "features/engine/schema/Meta.hpp"
 #include "features/gui/tab/TabTable.hpp"
 #include "features/gui/widget/FeatureFilter.hpp"
+#include "features/gui/widget/Selection.hpp"
 #include "imgui.h"
 #include "nlohmann/json.hpp"
-#include "shared/gui/table/Sheet.hpp" // SheetKey / sheet_order: 表头排序
+#include "shared/gui/table/Sort.hpp" // SheetKey / sheet_order: 表头排序
 #include "shared/gui/widget/Widget.hpp"
 
 #include <span>
@@ -13,6 +14,11 @@
 #include <vector>
 
 namespace features::gui::detail {
+
+using features::to_str;
+inline constexpr EnumStr to_str(ts::TfId t) { return {ts::kTfTokens[static_cast<size_t>(t)], ts::kTfNames[static_cast<size_t>(t)]}; }
+inline constexpr EnumStr to_str(cs::TfId t) { return {cs::kTfTokens[static_cast<size_t>(t)], cs::kTfNames[static_cast<size_t>(t)]}; }
+inline constexpr EnumStr to_str(cs::MethodId m) { return {cs::kMethodTokens[static_cast<size_t>(m)], cs::kMethodNames[static_cast<size_t>(m)]}; }
 
 using Json = nlohmann::ordered_json; // 保插入序: 键序 = 列序
 using Cell = app::Preview::Cell;
@@ -24,7 +30,7 @@ struct Row {
   const std::string &deps;
   const Cell &cell;
   const char *cat2;
-  Feature::Selection *sel;
+  Selection *sel;
 };
 struct Column {
   const char *name;                             // 表头
@@ -39,9 +45,9 @@ struct Column {
 inline float text_width(const char *s) { return ImGui::CalcTextSize(s).x; }
 
 extern const std::span<const Column> kColumns;
-Row make_row(const Feature &feature, const app::Preview &preview, ColRef ref, Feature::Selection *selection);
+Row make_row(const app::Preview &preview, ColRef ref, Selection *selection);
 std::span<const char *const> cat2_items();
-void filter_bar(Feature::Selection &selection);
-std::vector<int> base_order(std::vector<int> rows, const std::vector<ColMeta> &features, const std::vector<std::string> &deps);
+void filter_bar(Selection &selection);
+std::vector<int> base_order(std::vector<int> rows, std::span<const ColMeta> features, std::span<const std::string> deps);
 
 } // namespace features::gui::detail

@@ -209,7 +209,7 @@ void plot_heat(const app::OrderFlow::Sec &sc, const std::vector<uint32_t> &color
 // L_sec Plot Renderer (图1: 现件)
 // ============================================================================
 
-void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
+void render_sec_plot(const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec) {
   if (!sec) {
     ImGui::TextDisabled("等盘口回放…");
     return;
@@ -221,7 +221,7 @@ void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::Order
     return;
   }
   static std::vector<FeatureCat> cats; // GUI 单线程, 帧内复用
-  collect_feature_cats(data.feature, pv, ov.refs, cats);
+  collect_feature_cats(pv, ov.refs, cats);
 
   // 新件 (gen 变了) → 重置视图 + 热力图阈值回到当日自动初值 (之后尊重用户拖动)
   const bool fresh = v.shown != sc.gen;
@@ -292,7 +292,7 @@ void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::Order
     // ------------------------------------------------------------------------
     // 特征 overlay (多选 + 尾挂 vwap; 轴按 Cat2 分流, legend = 中文名 (cat2) 库 层)
     // ------------------------------------------------------------------------
-    plot_overlay(data.feature, ov, cats);
+    plot_overlay(sel, ov, cats);
 
     // ------------------------------------------------------------------------
     // Anchor: 锚在秒级时间 (跨日/换资产稳定); DragLineX + 双击, 落点吸附有效秒

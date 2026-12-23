@@ -1,6 +1,6 @@
 #include "shared/app/PoolOrder.hpp"
 #include "features/engine/schema/Pool.hpp"
-#include "features/engine/store/file/Lib.hpp" // pool_ids / pool_def / kPinnedPools
+#include "features/engine/store/file/Pools.hpp"
 #include "lib/base/container/Reorder.hpp"
 #include "lib/base/thread/Epoch.hpp"
 #include "shared/app/SharedData.hpp"

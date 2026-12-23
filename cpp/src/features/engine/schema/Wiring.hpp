@@ -104,7 +104,7 @@ namespace features {
 // CMake (projects/main/cmake/Features.cmake) 逐档扫描 features/engine/tier/<tier>/node/{ts,cs}/<分类>/**/*.hpp, 按 inputs 引用
 // 分层拓扑排序, 生成 build/generated/features/<tier>/ 的宏片段 NodesGenerated.inc / FieldsGenerated.inc: 本档全部 #include + <Tier>_NODES(N) +
 // <Tier>_FIELDS_<LVL>_<Owner>(X, CAT1) (每文件每落盘层一张) + <Tier>_<LVL>_FIELDS(X) (各层拼接表). 基建 ({lob,bar}/{Core,Graph}.hpp / core/* /
-// store::Store / Feature.hpp GUI 元数据) 全部由这几张表展开, 不需要手改. 改动后下次 build 自动重新 configure.
+// store::Store / Meta.hpp GUI 元数据) 全部由这几张表展开, 不需要手改. 改动后下次 build 自动重新 configure.
 //
 // 加特征 = 改 (或新建) 一个节点文件. 删特征 = 删几行 / 删文件. 其他地方不动.
 // 顺序保证: DAG 按拓扑序声明成一条链, 节点只看得到排在自己前面的节点 → 引用了排后面的节点 = 编译错误.

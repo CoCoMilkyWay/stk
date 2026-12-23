@@ -1,21 +1,19 @@
 #pragma once
 
-#include "features/engine/method/Cs.hpp"     // CS 行 Tf / Method
+#include "features/engine/method/CsId.hpp"   // CS 行 Tf / Method
 #include "features/engine/method/TsId.hpp"   // TS 行 Tf
 #include "features/engine/schema/Levels.hpp" // TierId / kLevelCount
 #include "features/engine/schema/Schema.hpp" // FeatureDataType / data::orders::ValidType
-#include <array>
 #include <cassert>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace features {
 
 // ============================================================================
-// 特征元数据 (界面显示用)
+// 只读列描述 (读计划、因子叶与界面共用)
 // ============================================================================
 
 struct ColMeta {
@@ -49,11 +47,19 @@ inline std::string node_family(std::string_view f) {
 // ============================================================================
 namespace meta {
 std::span<const ColMeta> features(TierId tier, size_t level); // 该档该层字段表 (行序 = 列序; 档缺的层为空)
-std::span<const char *const> cats_l1(TierId tier);            // <tier>/node/{ts,cs}/<分类> 目录名 (排序)
-std::span<const char *const> cats_l2(TierId tier);            // 字段表二级分类 token (排序)
+inline const ColMeta &column(const ColRef &ref) {
+  const auto cols = features(ref.tier(), ref.level);
+  assert(ref.col < cols.size());
+  return cols[ref.col];
+}
+inline ColRef ref(LibId lib, size_t level, std::string_view code) {
+  return {lib, static_cast<uint8_t>(level), static_cast<uint16_t>(level_col(lib_tier(lib), level, code))};
+}
+std::span<const char *const> cats_l1(TierId tier); // <tier>/node/{ts,cs}/<分类> 目录名 (排序)
+std::span<const char *const> cats_l2(TierId tier); // 字段表二级分类 token (排序)
 // 每层每字段的直接依赖 (字段 code, 分号分隔), 与 features(tier, level) 平行
 //   TS 字段 = 上游节点产出的字段 (单口引用只取该口); CS 字段 = 源字段
-std::array<std::vector<std::string>, kLevelCount> deps(TierId tier);
+std::span<const std::string> deps(TierId tier, size_t level);
 } // namespace meta
 
 } // namespace features

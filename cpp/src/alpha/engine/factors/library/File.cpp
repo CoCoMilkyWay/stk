@@ -356,10 +356,10 @@ void prune_factor_dir(const FactorDir &dir) {
         disk::remove(n, k);
 }
 
-PerFactorLevel<size_t> unsearched_levels(const features::Feature &feature, const std::string &pool) {
+PerFactorLevel<size_t> unsearched_levels(const std::string &pool) {
   PerFactorLevel<size_t> out;
   for (const FactorLevel &l : kFactorLevels) {
-    const FeatureTable &ft = *table_of(feature, l.id);
+    const FeatureTable &ft = *table_of(l.id);
     const FactorDir dir = factor_dir_of(pool, l.id);
     for (const std::string &file : dir.files()) {
       const Factor b = load_factor(dir, file, ft);

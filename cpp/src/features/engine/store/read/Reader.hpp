@@ -2,7 +2,7 @@
 
 #include "features/engine/schema/Levels.hpp"
 #include "features/engine/store/file/Day.hpp"
-#include "features/engine/store/file/Lib.hpp"
+#include "lib/base/time/Date.hpp"
 #include <atomic>
 #include <cassert>
 #include <cstdint>
@@ -10,6 +10,8 @@
 #include <vector>
 
 namespace features::store {
+
+struct Lib;
 
 // ============================================================================
 // FEATURE READER — 特征库 (目录 + 池轴期望 + 判废), 单日读委托 store::DayFile::read
@@ -33,10 +35,7 @@ class Reader {
 public:
   // lib = 特征库 (档 / 期望 A 轴 / 目录, 与写端同一清单; 须已建库)
   // abort = 可选, 构建的取消旗 (StreamService::cancel_): 库判废时一并拉起, 在跑的构建就地收工
-  explicit Reader(const Lib &lib, std::atomic<bool> *abort = nullptr)
-      : lib_(lib.id), tier_(lib.tier()), axis_A_(lib.axis.size()), axis_hash_(lib.axis.hash), abort_(abort) {
-    assert(axis_A_ > 0 && "期望池轴为空 (库未建: 先 lib.ready())");
-  }
+  explicit Reader(const Lib &lib, std::atomic<bool> *abort = nullptr);
 
   // 进程级判废登记 (按库): reader 头不符删库时登记, ComputeService 开始重算时撤销;
   // GUI 左栏 Compute 行据此提示 stale. reader 各自的 stale_ 随请求生灭, 不能给 UI 用.

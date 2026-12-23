@@ -1,4 +1,5 @@
 #include "live/app/service/LiveFactorService.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "data/engine/fund/Axis.hpp"
 #include "features/engine/compute/intraday/Bar.hpp"
@@ -51,9 +52,15 @@ std::optional<features::LibId> bar_lib(const std::string &name) {
 
 } // namespace
 
+std::optional<uint32_t> asset_id_of(const std::string &code) {
+  const auto &axis = data::fund::asset_axis();
+  const size_t id = axis.find(code_ex(code, rule::exch_of(code)));
+  return id < axis.size() ? std::optional<uint32_t>(static_cast<uint32_t>(id)) : std::nullopt;
+}
+
 size_t index_of(const alpha::portfolios::LiveScore &s, const std::string &code) {
-  const size_t g = data::fund::asset_axis().find(code_ex(code, rule::exch_of(code)));
-  return g < data::fund::asset_axis().size() ? s.find(static_cast<uint32_t>(g)) : s.A();
+  const auto id = asset_id_of(code);
+  return id ? s.find(*id) : s.A();
 }
 
 std::string code_of(const alpha::portfolios::LiveScore &s, size_t a) {
@@ -81,7 +88,7 @@ std::shared_future<std::shared_ptr<const features::fund::Panel>> LiveFactorServi
 }
 
 bool LiveFactorRequest::operator==(const LiveFactorRequest &o) const {
-  return gen == o.gen && plan == o.plan && feature == o.feature && data == o.data &&
+  return gen == o.gen && plan == o.plan && data == o.data &&
          (live == o.live || (live && o.live && live->date == o.live->date && live->days[market::quote::kStock] == o.live->days[market::quote::kStock] &&
                              features::intraday::Bar::rows_at(live->low) == features::intraday::Bar::rows_at(o.live->low)));
 }
@@ -128,7 +135,7 @@ size_t LiveFactorService::feed(Pool &p, const market::quote::StockLive &live) {
 
 bool LiveFactorService::run(LiveFactorRequest &req) {
   const market::quote::StockLive &live = *req.live;
-  assert(live.date != 0 && live.prev != 0 && req.feature && req.plan && !req.plan->ports.empty());
+  assert(live.date != 0 && live.prev != 0 && req.plan && !req.plan->ports.empty());
   build_.store(false, std::memory_order_relaxed);
   if (live.date != date_) {
     plan_.reset(), pools_.clear(), checks_.clear(), funds_.clear();
@@ -154,7 +161,7 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
       Pool &p = pool(name, live.date);
       if (p.why.empty() && (!p.factors || p.factors->roots() != roots)) {
         build_.store(true, std::memory_order_relaxed);
-        p.factors = std::make_unique<alpha::portfolios::LivePool>(*req.feature, *p.bar, roots);
+        p.factors = std::make_unique<alpha::portfolios::LivePool>(*p.bar, roots);
       }
     }
   }

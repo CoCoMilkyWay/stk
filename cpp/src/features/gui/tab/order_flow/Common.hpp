@@ -3,10 +3,11 @@
 #pragma once
 
 #include "features/app/service/OrderFlowService.hpp"
-#include "features/engine/schema/Feature.hpp"
-#include "features/engine/store/file/Lib.hpp" // lib_name (legend 库名)
+#include "features/engine/schema/Meta.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "features/gui/tab/TabOrderFlow.hpp"
 #include "features/gui/widget/FeatureFilter.hpp" // effective_cat2 (legend 标注)
+#include "features/gui/widget/Selection.hpp"
 #include "shared/gui/chart/Chart.hpp"
 #include "shared/gui/chart/Palette.hpp"
 
@@ -53,7 +54,7 @@ inline int depth_percent_formatter(double value, char *buff, int size, void *use
 
 // 选中特征列 (跨库跨层): 多选集合 (ColRef 序) 中不细于图网格 min_level 的列, 截断 MAX_FEATURES.
 // 各列读自己的库, 资产不在该库轴 / 该库缺这天 = 无点
-inline std::vector<ColRef> collect_features(const Feature::Selection &sel, size_t min_level) {
+inline std::vector<ColRef> collect_features(const Selection &sel, size_t min_level) {
   std::vector<ColRef> v;
   for (const ColRef &c : sel.picked) {
     if (v.size() >= app::orderflow::kMaxFeatures)
@@ -70,12 +71,12 @@ struct FeatureCat {
   float val_min = 1.0f, val_max = 0.0f;
 };
 // cols → [i] FeatureCat (短锁读 preview cells)
-inline void collect_feature_cats(const Feature &feature, const app::Preview &pv, const std::vector<ColRef> &cols, std::vector<FeatureCat> &out) {
+inline void collect_feature_cats(const app::Preview &pv, const std::vector<ColRef> &cols, std::vector<FeatureCat> &out) {
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
   out.resize(cols.size());
   for (size_t i = 0; i < cols.size(); ++i) {
     const app::Preview::Cell &cell = pv.cell(cols[i]);
-    out[i] = FeatureCat{effective_cat2(feature.meta(cols[i]), cell), cell.integrity.val_min, cell.integrity.val_max};
+    out[i] = FeatureCat{effective_cat2(meta::column(cols[i]), cell), cell.integrity.val_min, cell.integrity.val_max};
   }
 }
 
@@ -161,8 +162,8 @@ inline void setup_overlay_axes(const app::OrderFlow::Overlay &ov, const std::vec
 
 // 画线: legend = "中文名 (cat2) 库 层" (同列不同库靠库名区分); 线色 = 列在选中集里的序位 (不用 ImPlot 的 item 序 / 线下标:
 // 两图各截各的网格, 同一列才能两图同色), 尾挂列 (未选中, 即 vwap) = 紫; price 类共用主图 Y1, NoFit 保证主图自动 / 双击缩放口径不被特征撑大
-inline void plot_overlay(const Feature &feature, const app::OrderFlow::Overlay &ov, const std::vector<FeatureCat> &cats) {
-  const auto &picked = feature.selection.picked;
+inline void plot_overlay(const Selection &sel, const app::OrderFlow::Overlay &ov, const std::vector<FeatureCat> &cats) {
+  const auto &picked = sel.picked;
   for (size_t i = 0; i < cats.size(); ++i) {
     const size_t n = ov.count(i);
     if (n == 0)
@@ -171,7 +172,7 @@ inline void plot_overlay(const Feature &feature, const app::OrderFlow::Overlay &
     const FeatureAxisKind kind = feature_axis_of(cats[i]);
     const auto it = picked.find(c);
     char label[128];
-    std::snprintf(label, sizeof(label), "%s (%s) %s %s", feature.meta(c).name_cn, cats[i].cat2, store::lib_name(c.lib).c_str(), level_name(c.level));
+    std::snprintf(label, sizeof(label), "%s (%s) %s %s", meta::column(c).name_cn, cats[i].cat2, store::lib_name(c.lib).c_str(), level_name(c.level));
     ImPlot::SetAxes(ImAxis_X1, kind == kFeatAxisPrice ? ImAxis_Y1 : kind <= kFeatAxisFlag ? ImAxis_Y2
                                                                                           : ImAxis_Y3);
     ImPlot::SetNextLineStyle(it == picked.end() ? ImVec4(0.9f, 0.5f, 1.0f, 0.9f) : ImPlot::GetColormapColor(static_cast<int>(std::distance(picked.begin(), it))));
@@ -204,8 +205,8 @@ static_assert(std::size(kEventColor) == data::asset::kEventKinds, "kEventColor �
 
 // ---- 各件入口 (实现: order_flow/Sec.cpp · Min.cpp · Controls.cpp) ----
 void render_depth_panel(app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec &sc, size_t row);
-void render_sec_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec);
-void render_min_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height);
+void render_sec_plot(const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec);
+void render_min_plot(state::SharedData &data, const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height);
 void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick);
 void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick);
 void render_status_bar(const app::OrderFlow &of, const app::OrderFlow::Sec *sec);

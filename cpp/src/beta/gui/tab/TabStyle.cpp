@@ -1,5 +1,6 @@
 #include "beta/gui/tab/style/Common.hpp"
 #include "lib/base/time/Date.hpp"
+#include "shared/gui/table/Sheet.hpp"
 #include "shared/gui/task/Task.hpp"
 #include "shared/gui/widget/Widget.hpp"
 

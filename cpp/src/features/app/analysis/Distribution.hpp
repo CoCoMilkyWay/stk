@@ -131,7 +131,7 @@ struct Distribution : base::Published {
   ~Distribution();
 
   // GUI 线程: 选中特征列 (+ ts_valid 门控列, 按特征 valid_type); 无选中 / 库集未建 → 空
-  static std::optional<Req> request(const state::SharedData &data);
+  static std::optional<Req> request(const ColRef *feature);
   // 起手换 spec 并发布 (展示字段不清, 池轴 / 月份表变了才重建槽表), 再全区间分批流式 (每批 IO → 扫描 → 归约 → W2 → 发布);
   // 被取消返回 false
   bool run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel);

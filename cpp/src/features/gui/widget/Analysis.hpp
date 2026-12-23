@@ -1,4 +1,4 @@
-// Features 页公共 UI 件: 作用域条 (Table / NodeTime 页顶) + 流式分析 (Distribution / Transform / Correlation / Table 页预览) 的展示件
+// Features 页公共 UI 件: 流式分析 (Distribution / Transform / Correlation / Table 页预览) 的展示件
 // 对仗 features/app/analysis/Analysis.hpp: 状态面 (Published) / 值账目 (Integrity) / autofit 记账的展示都只有这一份
 #pragma once
 
@@ -13,21 +13,15 @@
 #include <string>
 
 struct ImVec4;
-namespace state {
-struct SharedData;
-}
 
 namespace features::gui {
-
-// ---- 作用域条 (Table / NodeTime 页顶): 池 × 档 = 库, 层 = 视图; Features 自持, 不与 Alpha 同步; 池下拉可拖动调池表序 ----
-void render_scope(state::SharedData &data);
 
 // ---- 状态面 (阶段名/颜色走 shell/gui/window/Tasks.hpp text_phase) ----
 // 一行: 重算 | 停止 | 阶段 (unit done/total); 输入齐 (can_compute) 且不忙才可重算, 忙时才可停止.
 // 返回值: 1 = 重算, -1 = 停止, 0 = 无 (三个流式分析页同一行, 页面自己的主语接在其后)
 int render_stream_control(const base::Progress &st, bool can_compute, const char *unit);
 // 列名 + (库 层): "code  (lib level)" (列可跨库跨层)
-std::string col_label(const state::SharedData &data, const ColRef &c);
+std::string col_label(const ColRef &c);
 
 // ---- 粘滞 autofit (N 张图各自记账): 数据变了 (epoch 变) 即 arm, 该图有数据且 BeginPlot 成功那帧才消费 ----
 // run 起手只 +epoch 不填数据 (首次构建槽表全空), 子窗被裁剪时 BeginPlot 失败会静默丢掉 SetNextAxesToFit:

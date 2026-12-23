@@ -6,6 +6,7 @@
 
 #include "data/engine/asset/Info.hpp"
 #include "data/engine/fund/Spec.hpp"
+#include "lib/base/thread/Mailbox.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/base/time/Date.hpp"
 

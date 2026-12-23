@@ -4,6 +4,7 @@
 //   原文 ⇄ 展示同一份 Page (page()); 展示另画参数点窗目标线 / 累计 rIC / 分层图 (agent/gui/widget/tool_result/EvalFactor.cpp); 说明 tools/eval_factor/README.md
 #pragma once
 
+#include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/rig/Action.hpp"
 
 #include <memory>

@@ -1,11 +1,12 @@
 // Live 持仓 · 调仓页: 持仓表 + 事务日志 + 行情图
+#include "features/engine/store/file/Pools.hpp"
+#include "live/app/service/LiveFactorService.hpp"
 #include "live/gui/tab/board/Common.hpp"
 #include "shared/app/SharedData.hpp"
 
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/widget/RiskBadge.hpp"
-#include "features/engine/store/file/Lib.hpp" // kAllPoolName
-#include "shared/gui/table/Sheet.hpp"
+#include "shared/gui/table/Sort.hpp"
 #include "shared/gui/widget/Widget.hpp"
 
 #include <numeric>
@@ -189,11 +190,7 @@ constexpr const char *kHeads[kColCount] = {"锁", "代码", "名称", "仓位%",
 
 // 代码 → 全局 id (资产轴, 账户一侧同一查法); 资产库没就绪或本地库没有 → 无
 std::optional<uint32_t> id_of(const state::SharedData &data, const std::string &code) {
-  if (!data.task_state.data.asset_info_ready)
-    return std::nullopt;
-  const data::fund::AssetAxis &ax = data::fund::asset_axis();
-  const size_t id = ax.find(code_ex(code, rule::exch_of(code)));
-  return id < ax.size() ? std::optional<uint32_t>(static_cast<uint32_t>(id)) : std::nullopt;
+  return data.task_state.data.asset_info_ready ? app::asset_id_of(code) : std::nullopt;
 }
 
 // 本地库最新收盘的总市值 [亿元], 只在悬停时查

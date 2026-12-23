@@ -1,7 +1,7 @@
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/widget/RiskBadge.hpp"
-#include "features/engine/store/file/Lib.hpp" // kAllPoolName
-#include "imgui_internal.h"                   // TableGetHoveredRow / TableGetRowIndex
+#include "features/engine/store/file/Pools.hpp"
+#include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/asset/Common.hpp"
 #include "shared/gui/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)

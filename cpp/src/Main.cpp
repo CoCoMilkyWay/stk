@@ -4,7 +4,7 @@
 #include "data/engine/fund/Axis.hpp"             // asset_axis
 #include "data/engine/fund/Spec.hpp"             // kSpecs
 #include "features/engine/schema/Levels.hpp"     // kTierIds / has_level
-#include "features/engine/store/file/Lib.hpp"    // feature_pools
+#include "features/engine/store/file/Pools.hpp"
 #include "features/engine/store/read/Reader.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/disk/Tidy.hpp"

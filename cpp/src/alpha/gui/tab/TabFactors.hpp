@@ -9,7 +9,7 @@
 #include "alpha/app/service/FactorsService.hpp"
 #include "alpha/gui/widget/FactorView.hpp"
 #include "lib/factor/search/Config.hpp"
-#include "shared/gui/table/Sheet.hpp" // SheetSort
+#include "shared/gui/table/Sort.hpp" // SheetSort
 
 #include <cstdint>
 #include <optional>

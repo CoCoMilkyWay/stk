@@ -1,4 +1,5 @@
-#include "shared/app/TaskState.hpp"
+#include "shared/app/TaskStatus.hpp"
+#include "lib/base/thread/Progress.hpp"
 
 #include <cassert>
 #include <utility>

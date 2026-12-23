@@ -1,6 +1,6 @@
 // 任务行协议 (左栏一行的接口 + 状态标签的色表): 各任务与外壳 (shell/gui/window/Tasks.hpp 任务树) 同认这一份
 #pragma once
-#include "shared/app/TaskState.hpp"
+#include "shared/app/TaskStatus.hpp"
 
 #include <functional>
 #include <string>
@@ -13,7 +13,7 @@ struct ImVec4;
 
 namespace kit {
 
-// 状态标签 (shared/app/TaskState.hpp TaskStatus) 的唯一色表: 颜色只由 Kind 决定, 不允许各任务自配颜色
+// 状态标签 (shared/app/TaskStatus.hpp TaskStatus) 的唯一色表: 颜色只由 Kind 决定, 不允许各任务自配颜色
 ImVec4 status_color(state::TaskStatus::Kind kind);
 
 // 后台进度的唯一展示口径, 全部 Service 共用 (档 / 行标签见 phase_kind / progress_status):

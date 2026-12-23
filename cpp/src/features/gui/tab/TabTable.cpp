@@ -1,9 +1,8 @@
 #include "features/engine/schema/Integrity.hpp"
-#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "features/gui/tab/table/Common.hpp"
-#include "features/gui/widget/Analysis.hpp" // 作用域条 / 账目着色
-#include "imgui_internal.h"                 // TableSetColumnWidthAutoAll (强制列宽贴合)
-#include "shared/app/SharedData.hpp"
+#include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
+#include "shared/gui/table/Columns.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -25,22 +24,20 @@ ImU32 cat_color(std::string_view cat) {
 
 } // namespace
 
-void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableState &ui) {
+void render_tab_table(state::SharedData &data, Selection &sel, const app::Preview &pv, TabTableState &ui) {
   using namespace detail;
-  Feature &feature = data.feature;
-  Feature::Selection &sel = feature.selection;
-  render_scope(data);
+  render_scope(data, sel);
   filter_bar(sel);
 
   // ---- 3. 特征 (持 preview 锁覆盖 过滤 + 排序 + 行循环: 三者都读 cells; worker 只在块末短锁发布, 不会长等) ----
-  const size_t level = static_cast<size_t>(sel.selected_level);
-  const auto &features = feature.meta().features[level];
+  const size_t level = static_cast<size_t>(sel.level);
+  const auto features = meta::features(sel.tier, level);
   const LibId lib = sel.lib();
   std::lock_guard<std::mutex> preview_lock(pv.mutex);
-  const auto row = [&](int i) { return make_row(feature, pv, {lib, static_cast<uint8_t>(level), static_cast<uint16_t>(i)}, &sel); };
+  const auto row = [&](int i) { return make_row(pv, {lib, static_cast<uint8_t>(level), static_cast<uint16_t>(i)}, &sel); };
   auto &rows = ui.rows;
   auto &view = ui.view;
-  filtered_feature_indices_locked(feature, pv, rows);
+  filtered_feature_indices_locked(sel, pv, rows);
 
   ImGui::TextColored(kit::theme::kAcc, "3. 特征");
   ImGui::SameLine(0, kit::em(1.0f));
@@ -51,7 +48,7 @@ void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableS
   }
 
   // 基序变了 (档 / 层 / 过滤行集) → 列宽贴合窗 (5 帧, 递减后 4→1 共 4 帧全行提交: 喂测量 / 请求 ×2 / 落定)
-  if (ui.order.update({sel.tier, sel.selected_level, rows}, [&](std::vector<int> &out) { out = base_order(rows, features, feature.meta().deps[level]); }))
+  if (ui.order.update({sel.tier, sel.level, rows}, [&](std::vector<int> &out) { out = base_order(rows, features, meta::deps(sel.tier, level)); }))
     ui.fit_frames = 5;
 
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
@@ -115,7 +112,7 @@ void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableS
     if (ImGui::IsItemHovered()) {
       kit::Card card{.title = "已选的列"};
       for (const ColRef &c : sel.picked)
-        card.row(feature.meta(c).code, store::lib_name(c.lib) + " " + level_name(c.level));
+        card.row(meta::column(c).code, store::lib_name(c.lib) + " " + level_name(c.level));
       card.show();
     }
   }

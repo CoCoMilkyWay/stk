@@ -23,15 +23,8 @@ static_assert([] {
 }(),
               "LABEL_AMTS 须严格升序");
 constexpr int amount_wan(AmountId a) { return kAmountWan[a]; } // 万元
-inline std::string amount_name(AmountId a) { return std::to_string(amount_wan(a)) + "w"; }
+std::string amount_name(AmountId a);
 // 万元 → 金额段; 不在表里 → false
-inline bool amount_of_wan(int wan, AmountId &a) {
-  for (int i = 0; i < kAmtCount; ++i)
-    if (kAmountWan[i] == wan) {
-      a = static_cast<AmountId>(i);
-      return true;
-    }
-  return false;
-}
+bool amount_of_wan(int wan, AmountId &a);
 
 } // namespace rule

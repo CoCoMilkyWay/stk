@@ -2,7 +2,7 @@
 
 #include "beta/gui/tab/TabStyle.hpp"
 #include "imgui.h"
-#include "shared/gui/table/Sheet.hpp" // SheetSort
+#include "shared/gui/table/Sort.hpp" // SheetSort
 
 #include <cstdint>
 #include <vector>

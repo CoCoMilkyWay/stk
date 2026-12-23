@@ -5,7 +5,7 @@
 #pragma once
 
 #include "agent/engine/base/Config.hpp" // kGateMin / kGateTurn / kGateName
-#include "agent/engine/base/Enum.hpp"
+#include "agent/engine/lab/Step.hpp"
 #include "lib/factor/stat/model/Mode.hpp" // Ret
 #include "lib/rule/Fee.hpp"
 #include "lib/rule/Label.hpp"
@@ -60,18 +60,6 @@ struct Weight : Perf {
   std::vector<std::string> idle;
   void bind(const factor::expr::Expr &base, const factor::expr::Expr &value, rule::HoldId hold);
 };
-
-enum class Verdict : uint8_t { Unstaged,
-                               Broken,
-                               Weights,
-                               Null,
-                               Pending };
-struct VerdictDef {
-  const char *id, *cn;
-  const char *out; // 结局一词 (候选列表): 有权重 / 无权重 / 未评完 / 没做成
-};
-inline constexpr VerdictDef kVerdicts[] = {{"unstaged", "未落文件", "没做成"}, {"broken", "出错", "没做成"}, {"weights", "有权重", "有权重"}, {"null", "无权重", "无权重"}, {"pending", "未评完", "未评完"}};
-AGENT_ROWS(Verdict, kVerdicts, Pending);
 
 // Search 评过的一个参数点 (按写进的权重的方向读: 方向相反的点 score 为负; Search 不记流水, 只有毛量)
 struct Point : Gross {

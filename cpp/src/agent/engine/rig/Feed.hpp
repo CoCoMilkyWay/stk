@@ -3,6 +3,7 @@
 //   定义在该工具的 tools/<工具>/*.cpp (与工具函数同处); 本组说明 (help) 无输入, 由表直接给. 工作台的 "随机" 与输出样例同用
 #pragma once
 
+#include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/rig/Action.hpp"
 
 #include <optional>

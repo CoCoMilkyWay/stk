@@ -4,6 +4,7 @@
 //   各入口同收 LinesCtx: 只读缓存末级 (d / v), 写 ui 的交互态 (选中 / 展开 / 区间 / 显隐)
 #pragma once
 
+#include "features/engine/store/file/Pools.hpp"
 #include "features/gui/widget/PoolTip.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"

@@ -235,7 +235,7 @@ void plot_event_lanes(const app::OrderFlow::EventMarks &em, const data::asset::E
 // L_1min Plot Renderer (图2: Min 已发布前缀)
 // ============================================================================
 
-void render_min_plot(state::SharedData &data, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
+void render_min_plot(state::SharedData &data, const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
   using Min = app::OrderFlow::Min;
   // 发布代追上请求代 = 数组前缀可读 (未就绪: 计数归零, 旧代计数不可用于本帧)
   const base::PrefixPub::Prefix pre = mn.prefix(v.want.gen);
@@ -257,7 +257,7 @@ void render_min_plot(state::SharedData &data, const app::Preview &pv, app::Order
   const app::OrderFlow::Overlay &ov = mn.feature;
   static const std::vector<ColRef> kNone;
   static std::vector<FeatureCat> cats; // GUI 单线程, 帧内复用
-  collect_feature_cats(data.feature, pv, pre.ready ? ov.refs : kNone, cats);
+  collect_feature_cats(pv, pre.ready ? ov.refs : kNone, cats);
 
   // Y1: 发布范围变化 (换代 / 流式追加) 或上帧 X 视野变了 → 按可见 X 区间内的 K 线贴合 (RangeFit); 只动 Y 轴不重贴
   if ((pre.pts > 0 && v.fit_days != pre.days) || v.fit_y)
@@ -322,7 +322,7 @@ void render_min_plot(state::SharedData &data, const app::Preview &pv, app::Order
       ImPlot::FitPointX(std::max(v.x_max, 1.0));
     }
 
-    plot_overlay(data.feature, ov, cats);
+    plot_overlay(sel, ov, cats);
 
     // 事件标注: (请求代, 事件构建代) 变了才重建 (dates 只在 ready 时可读)
     if (pre.ready) {

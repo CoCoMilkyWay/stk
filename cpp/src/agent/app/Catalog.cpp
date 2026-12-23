@@ -1,9 +1,9 @@
 #include "agent/app/Catalog.hpp"
 #include "agent/engine/base/Text.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "alpha/engine/factors/model/Scope.hpp"
 #include "alpha/engine/factors/model/Table.hpp"
-#include "features/engine/store/file/Lib.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
 #include "shared/app/PoolOrder.hpp"
 #include "shared/app/SharedData.hpp"
@@ -13,7 +13,7 @@
 
 namespace agent::app {
 
-Ground ground_of(const state::SharedData &data) { return {.asset = &data.asset, .feature = &data.feature, .fee = data.cfg.fee, .cost = data.cfg.cost}; }
+Ground ground_of(const state::SharedData &data) { return {.asset = &data.asset, .fee = data.cfg.fee, .cost = data.cfg.cost}; }
 
 namespace catalog {
 
@@ -39,39 +39,39 @@ std::vector<Choice> levels() {
     out.push_back({l.id, l.name});
   return out;
 }
-std::shared_ptr<const alpha::factors::FeatureTable> table(const state::SharedData &data, int level) { return alpha::factors::table_of(data.feature, alpha::factors::factor_level_id(level)); }
-std::vector<Choice> holds(const state::SharedData &data, int level) {
+std::shared_ptr<const alpha::factors::FeatureTable> table(int level) { return alpha::factors::table_of(alpha::factors::factor_level_id(level)); }
+std::vector<Choice> holds(int level) {
   std::vector<Choice> out;
-  const rule::Holds hl = table(data, level)->y.holds;
+  const rule::Holds hl = table(level)->y.holds;
   for (int i = 0; i < hl.n; ++i)
     out.push_back({hl.k[i], hold_name(hl.k[i])});
   return out;
 }
 std::string hold_desc(rule::HoldId hold, int level) { return alpha::factors::hold_desc(hold, alpha::factors::factor_level_id(level)); }
-void fit(const state::SharedData &data, Scope &sc) {
+void fit(Scope &sc) {
   if (const std::vector<Choice> ps = pools(); !std::ranges::contains(ps, sc.pool, &Choice::name))
     sc.pool = ps.front().name;
   if (const std::vector<Choice> ls = levels(); !std::ranges::contains(ls, sc.level, &Choice::key))
     sc.level = ls.front().key;
-  if (const std::vector<Choice> hs = holds(data, sc.level); !hs.empty() && !std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
+  if (const std::vector<Choice> hs = holds(sc.level); !hs.empty() && !std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
     sc.hold = static_cast<rule::HoldId>(hs.front().key);
 }
 bool gpu() { return factor::eval::gpu::available(); }
 
 bool ready(const state::SharedData &data, const Scope &sc, bool gpu) {
   alpha::factors::FactorScope probe;
-  return alpha::factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, table(data, sc.level), sc.pool, sc.years, gpu, probe);
+  return alpha::factors::make_factor_scope(!data.asset.items.empty(), data.cfg.cost, table(sc.level), sc.pool, sc.years, gpu, probe);
 }
-std::string hold_miss(const state::SharedData &data, const Scope &sc) {
-  const std::vector<Choice> hs = holds(data, sc.level);
+std::string hold_miss(const Scope &sc) {
+  const std::vector<Choice> hs = holds(sc.level);
   if (hs.empty())
     return "该层无可搜持有期 (标签未建)";
   if (std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
     return {};
   return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + base::str::join(hs, " / ", &Choice::name) + ")";
 }
-std::string open_miss(const state::SharedData &data, const Scope &sc) {
-  const std::shared_ptr<const alpha::factors::FeatureTable> ft = table(data, sc.level);
+std::string open_miss(const Scope &sc) {
+  const std::shared_ptr<const alpha::factors::FeatureTable> ft = table(sc.level);
   const Opened o = Opened::of(*ft, sc, false);
   const size_t grid = alpha::factors::factor_level(ft->lv).level;
   bool own = false;

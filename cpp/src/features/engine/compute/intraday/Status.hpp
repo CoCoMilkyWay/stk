@@ -5,7 +5,7 @@
 //   两段源不同: 临时整日 = bar1m 分片 + 基本面 (Data → Sync, BigQuant); 今天 = 新浪当日分钟根 (快照合成 + 分钟 K 补根)
 //   覆盖 = 临时整日数 + 今天已推进的分钟占比 (1.x 天); 滞后 = 最早一根到点而未推进的分钟已过去多久 (跟得上 = 0; 午休 / 收盘不计)
 #include "features/engine/schema/TimeIndex.hpp"
-#include "features/engine/store/file/Lib.hpp" // LibId / pool_def
+#include "features/engine/store/file/Pools.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
 

@@ -5,7 +5,7 @@
 #include "data/engine/orders/Validity.hpp"
 #include "features/engine/method/TsId.hpp"
 #include "features/engine/schema/Levels.hpp"
-#include "lib/factor/expr/Expr.hpp"
+#include "lib/factor/stat/model/Mode.hpp"
 #include <cassert>
 #include <cstdint>
 #include <map>
@@ -14,13 +14,14 @@
 #include <string_view>
 #include <vector>
 
-namespace features {
-struct Feature;
-}
+namespace factor::expr {
+struct Expr;
+struct FeatureLookup;
+} // namespace factor::expr
 
 namespace alpha::factors {
 
-// ---- 字段表视图 (GUI 线程从 Feature 建一次, 每层一份全部页共享, worker 只读; 与池无关) ----
+// ---- 字段表视图 (从只读字段表建一次, 每层一份全部页共享, worker 只读; 与池无关) ----
 // 一列 = (档, 层, 列下标), 库随因子池定 (lib_id(池, 档)): 叶 / 门控 / 标签 / 成本 / K 线 / 日频原料同一个类型, 进读计划同一个 ref
 inline constexpr uint32_t kNoCol = UINT32_MAX; // 无此列 (锚点型持有期的名义列 / 空叶位)
 struct Col {
@@ -100,9 +101,8 @@ struct BCols {
   const BarCol &operator[](Bar b) const { return at[static_cast<int>(b)]; }
 };
 struct FeatureTable {
-  FactorLevelId lv = 0;                       // 因子层
-  int seg = 0;                                // = factor_level(lv).seg (张量形 / 解析的每日行数)
-  const features::Feature *feature = nullptr; // 元数据 (读计划 store::read_plan; SharedData 常驻)
+  FactorLevelId lv = 0; // 因子层
+  int seg = 0;          // = factor_level(lv).seg (张量形 / 解析的每日行数)
   XCols x;
   YCols y;
   BCols b;
@@ -117,8 +117,8 @@ struct FeatureTable {
   factor::expr::Expr reparse(std::string_view canon) const;
 };
 // LB 列按协议表 (lib/rule/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok
-FeatureTable build_feature_table(const features::Feature &feature, FactorLevelId lv);
+FeatureTable build_feature_table(FactorLevelId lv);
 // 按层缓存的字段表 (每进程代一份, Alpha / Market / Agent 线程安全共享): 首次用到该层时建
-std::shared_ptr<const FeatureTable> table_of(const features::Feature &feature, FactorLevelId lv);
+std::shared_ptr<const FeatureTable> table_of(FactorLevelId lv);
 
 } // namespace alpha::factors

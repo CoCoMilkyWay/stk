@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lib/rule/Amount.hpp"
+#include "lib/rule/Side.hpp"
 
 #include <algorithm>
 
@@ -11,10 +12,6 @@ namespace rule {
 //   成交两侧 Side (下标; Stat 账集流水 / 冲击平面 / 费率同一下标); 实盘的方向 ±1 经 live::side_of 映到它
 //   税佣: 佣金双边 + 过户费双边 + 印花税卖出单边; 冲击: 金额段 a 的流水冲击和 = Σ 量 · 成本模型在价点的该侧冲击 (封顶 CostSpec::top; 账集 Book 逐格记),
 //   价点卖不出 (封跌停) 的卖出量按封顶 top 计入各段 (另记 stuck 量); 不装冲击平面的账 (篮子 / 选池) 冲击字段恒 0
-enum Side : int { kBuy = 0,
-                  kSell = 1 };
-inline constexpr int kSideCount = 2;
-
 // 成本分项 (下标; CTA 净值图叠放序同此)
 enum CostPart : int { kCostTax,
                       kCostStamp,

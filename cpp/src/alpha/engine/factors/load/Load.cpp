@@ -152,7 +152,7 @@ bool read_days(Lease &F, const Job &j, const Chunk &k, ColList cols, OnDay &&on_
   const size_t n_cols = cols.refs.size();
   assert(n_cols > 0);
   F.progress.begin(base::Phase::Loading, k.d1 - k.d0);
-  const features::store::ReadPlan plan = features::store::read_plan(*ft.feature, factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
+  const features::store::ReadPlan plan = features::store::read_plan(factor_level(ft.lv).level, features::store::Rows::AsOf, /*carry=*/true, std::move(cols.refs), cols.prior);
   const features::store::PlanAt pa(plan);
   const features::store::Readers rd = dm.rs.readers(lr.ptr);
   std::vector<features::store::IoSlot> slots(static_cast<size_t>(ex.threads()));

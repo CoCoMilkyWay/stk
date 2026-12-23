@@ -41,12 +41,15 @@ set(SRC_OP_CHECK lib/factor/check/Main.cpp)
 set(SRC_FACTOR_CORE
     lib/base/text/Str.cpp
     lib/base/thread/Exec.cpp
+    lib/rule/Amount.cpp
     lib/rule/Label.cpp
     lib/factor/contract/Scalar.cpp
     lib/factor/expr/Dag.cpp
     lib/factor/expr/Expr.cpp
     lib/factor/expr/Format.cpp
     lib/factor/expr/Parse.cpp
+    lib/factor/stat/model/Lines.cpp
+    lib/factor/stat/model/Mode.cpp
     lib/factor/stat/reduce/Fold.cpp
     lib/factor/stat/score/Summary.cpp
 )

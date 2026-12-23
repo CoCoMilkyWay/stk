@@ -1,5 +1,7 @@
 // Jobs — include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/reduce/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/engine/factors/jobs/Jobs.hpp"
+#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "alpha/engine/factors/evaluate/Engine.hpp"
 #include "lib/base/log/Profiler.hpp"

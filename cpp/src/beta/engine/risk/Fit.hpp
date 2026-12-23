@@ -1,5 +1,5 @@
 // 风控模型的训练 (一个入口): 各池的全期事件研究 → 标定 (beta/engine/risk/Model.hpp) + 实验报告 (评估; markdown, output/run/beta/risk/report.md): 研究者读它挑条件 / 调关键词 / 定全文缓存
-//   期 = 全期 / 样本内 (事件日 < kSplit) / 样本外 (≥ kSplit); 池 = 全市场 + 池表各子池 (features/engine/store/file/Lib.hpp feature_pools)
+//   期 = 全期 / 样本内 (事件日 < kSplit) / 样本外 (≥ kSplit); 池 = 全市场 + 池表各子池 (features/engine/store/file/Pools.hpp feature_pools)
 //   一 · 各池的条件表 (按全期谷底升序): 事件数 (全 / 内 / 外) · 毛超额中位 (T+1开 / T+5 / T+20 / T+60) · 谷底 · 内外各自的谷底 · 判 (内外是否同向) ·
 //        T+20 的 25% 分位与负占比 · 次日可卖 · 最优卖出的净 · 暴跌的 精度 / 提升 / 召回 (预警 · 同步 · 期内) (口径 beta/engine/risk/Crash.hpp)
 //      各池各期的暴跌: 段数 (连跌停 / 超额跌) · 基率 · 覆盖 (预警 / 同步 / 期内 / 未覆盖)

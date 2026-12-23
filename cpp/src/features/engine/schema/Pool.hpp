@@ -11,7 +11,7 @@
 //       切片 = 各划分维之交 − 各过滤项
 //   在市 = 已上市 ∧ 未退市 ∧ 收盘总市值 > 0 ∧ 次日不停牌 ∧ 申万一级行业已知 (固定, 不进维)
 //   键 / 切片的原料全是 all.bar L_1day 的基础列 (行 D = D+1 盘前态, 见 node/fund/Fund.hpp), 成员由 features/engine/pool/Select.hpp 现算 (选股表 Picks)
-//   子池表 = output/config/beta/pools.json (Beta → Style 页确认后写; 无文件 = default_pools()); 计算与各页的池表 feature_pools() (features/engine/store/file/Lib.hpp)
+//   子池表 = output/config/beta/pools.json (Beta → Style 页确认后写; 无文件 = default_pools()); 计算与各页的池表 feature_pools() (features/engine/store/file/Pools.hpp)
 //     = all + 子池表, 每进程代读一次 (Style 页落地即进程内重启)
 //     子池表恒以全A 等权 / 加权两池 (all_a) 起头: 读 / 写都把它们搬到表首 (缺则补), 各页的基准与行业 / 概念篮子的母集即此
 //
@@ -23,6 +23,7 @@
 //   显示名 (各页) = 简称 short_cn = 端名 + 只数 + 权重后缀 (.等 / .加) (低β200.等; 全市场 = 起作用的切片段, 无则 全A: 沪主板.等 / 全A.加);
 //     同简称的池按池表序在只数后加 A / B / C … 区分 (aliases);
 //     逐维拆解 (悬停) 见 detail
+#include "features/engine/schema/PoolSpec.hpp"
 #include "lib/rule/Sec.hpp"
 
 #include <array>
@@ -60,28 +61,6 @@ enum class KeyOp : uint8_t { None,
 enum Style : uint8_t { POOL_STYLES(STYLE_ID) };
 #undef STYLE_ID
 
-enum End : uint8_t { kEndLow,
-                     kEndHigh };
-inline constexpr int kEnds = 2;
-// 只数 (取值下标): 风格池在端头取前 N
-enum Count : uint8_t { kCount100,
-                       kCount200,
-                       kCount400,
-                       kCount800 };
-inline constexpr int kNCounts = 4;
-inline constexpr int kCounts[kNCounts] = {100, 200, 400, 800};
-// 周期: 成员源行的日历 (pool/Select.hpp src_of); 两次调仓之间成员不变, 篮子权随价漂移
-enum Rebal : uint8_t { kRebalDay,
-                       kRebalWeek };
-inline constexpr int kRebals = 2;
-// 权重: 成分各自的权 (等权 = 1, 加权 = 总市值)
-enum Weight : uint8_t { kWeightEq,
-                        kWeightCap };
-inline constexpr int kWeights = 2;
-// 权重后缀 (简称 / 篮子名的尾)
-constexpr const char *weight_suffix(Weight w) { return w == kWeightEq ? ".等" : ".加"; }
-// 持仓权 (选股表 / 篮子账 / 行情篮子 / 回测池篮子同一式): 源行的目标权 (等权 1 / 加权 源行收盘总市值 cap) × 源行至今的价格路径比 path
-constexpr double omega(Weight w, double cap, double path) { return (w == kWeightEq ? 1.0 : cap) * path; }
 // ST 的类 (行 D 的 st_level)
 enum St : uint8_t { kStNone,
                     kStSt,
@@ -181,18 +160,6 @@ inline constexpr auto kFilterValues = [] {
   return values;
 }();
 
-// 维 (维序 = 池名段序); 切片维 = 集合维 = [kDimSt, kDims), 第 k 个切片维 = kDimSt + k
-enum Dim : uint8_t { kDimStyle,
-                     kDimEnd,
-                     kDimN,
-                     kDimRebal,
-                     kDimWeight,
-                     kDimSt,
-                     kDimBoard,
-                     kDimMargin,
-                     kDimFilter };
-inline constexpr int kDims = kDimFilter + 1;
-inline constexpr int kSlices = kDims - kDimSt;
 // 维的种类: 单选 (Spec 存下标) / 划分 (存类的位集, 全部类归 0) / 过滤 (存项的位集)
 enum DimKind : uint8_t { kKindSingle,
                          kKindPart,
@@ -237,15 +204,6 @@ constexpr int slot_union(int d) { return dim_size(d); }
 constexpr int slot_none(int d) { return dim_size(d) + 1; }
 static_assert(kStyles <= 16 && kNCounts <= 16, "取值槽存进 uint16_t");
 
-struct Spec {
-  std::array<uint8_t, kDims> v{}; // [维] 单选维 = 取值下标, 集合维 = 位集
-  Style style() const { return static_cast<Style>(v[kDimStyle]); }
-  End end() const { return static_cast<End>(v[kDimEnd]); }
-  int n() const { return kCounts[v[kDimN]]; }
-  Rebal rebal() const { return static_cast<Rebal>(v[kDimRebal]); }
-  Weight weight() const { return static_cast<Weight>(v[kDimWeight]); }
-  auto operator<=>(const Spec &) const = default;
-};
 Spec canon(Spec s);                         // 划分维全部类 → 0, 全市场的端 / 只数 → 0 (同一池同一份)
 Spec unweighted(Spec s);                    // 权重归 0: 成员身份 (只差权重的池成员相同)
 Spec all_a(Weight w);                       // 全A: 全市场 × 日 × w, 各切片维全

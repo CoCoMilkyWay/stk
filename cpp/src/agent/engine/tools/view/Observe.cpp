@@ -1,5 +1,6 @@
 #include "agent/engine/lab/Lab.hpp"
 #include "agent/engine/tools/view/Factor.hpp"
+#include "data/engine/fund/Axis.hpp"
 #include "lib/math/fit/Lsq.hpp"
 
 #include <algorithm>

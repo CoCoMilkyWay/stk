@@ -10,12 +10,6 @@
 #include <span>
 #include <vector>
 
-namespace features {
-
-struct Feature;
-
-} // namespace features
-
 namespace features::store {
 
 // ============================================================================
@@ -47,7 +41,7 @@ struct Request {
 };
 
 // GUI 线程: 该档该层元数据 → 列描述 (vt 查元数据; 任一列需门控才追加该层 ts_valid)
-metacol::ColumnSet column_set(const Feature &feature, TierId tier, size_t level, std::vector<size_t> cols);
+metacol::ColumnSet column_set(TierId tier, size_t level, std::vector<size_t> cols);
 
 // 日轴 (升序): scope.days 各库落盘日 (按库清单日期轴) 的并集 ∩ months + 每日所属月下标 + 每日落了盘的日轴库
 // (余库的位由 plan_segs 只对入选的日补判)
@@ -63,7 +57,7 @@ enum class Rows : uint8_t { AsOf,   // gather: 网格行 t ← 源行 level_asof
                             Tail }; // scatter: 源行 r → 网格行 (行末秒 − 1 所在; 盘后 = 收盘之后), 原生行  (RowPlane)
 // GUI 线程: 一组 ColRef → 读计划. 同 (库, 层, 盘后) 的列并成一个源 (column_set 定门控). carry = 开盘承接前日末行 (AsOf 必须);
 //   prior = 按前一交易日读的平面列 (只 AsOf; 源行同盘后列: as-of 恒落前一交易日末行, 网格层与之同层亦然)
-ReadPlan read_plan(const Feature &feature, size_t level, Rows rows, bool carry, std::vector<ColRef> cols, std::span<const uint32_t> prior = {});
+ReadPlan read_plan(size_t level, Rows rows, bool carry, std::vector<ColRef> cols, std::span<const uint32_t> prior = {});
 
 // 读请求 = 主库 × 日轴 × A 轴 × 行映射 × 列
 struct ReadSpec {
@@ -76,7 +70,7 @@ struct ReadSpec {
   std::vector<uint32_t> assets; // 空 = 主库轴
 };
 // 统一请求构建 (= read_scope + read_plan): 库集未建 → false (请求方放弃)
-bool read_req(const Feature &feature, ReadSpec rs, ReadScope &scope, ReadPlan &plan);
+bool read_req(ReadSpec rs, ReadScope &scope, ReadPlan &plan);
 
 // ---- 段序 (全部读端唯一一份): 日轴 (enumerate_dates) 按 seg_days(level) 连续成段, 再排段 ----
 //   Shuffle:    固定种子洗牌取前 limit 段 —— 无偏, 首批即覆盖全区间 (Distribution / Preview / Correlation*)

@@ -3,6 +3,7 @@
 #include "features/app/service/ComputeService.hpp"
 #include "features/engine/compute/batch/Layout.hpp" // compute::Layout
 #include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "features/engine/store/read/Reader.hpp"
 #include "features/gui/widget/BoardView.hpp"
 #include "features/gui/widget/IntradayLine.hpp"

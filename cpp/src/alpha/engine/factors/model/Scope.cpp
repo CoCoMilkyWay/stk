@@ -1,6 +1,7 @@
 #include "alpha/engine/factors/model/Scope.hpp"
 #include "alpha/engine/factors/model/Table.hpp"
 #include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "lib/disk/Disk.hpp"
 #include <algorithm>
 #include <cassert>

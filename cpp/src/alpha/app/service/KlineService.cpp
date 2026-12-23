@@ -1,4 +1,5 @@
 #include "alpha/app/service/KlineService.hpp"
+#include "features/engine/store/file/Lib.hpp"
 #include "features/engine/store/read/Plan.hpp"
 
 #include "features/engine/schema/MetaCol.hpp" // metacol::data_valid

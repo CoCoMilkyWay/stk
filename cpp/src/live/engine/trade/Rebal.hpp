@@ -48,6 +48,7 @@
 //   持仓里不在条款表的 (已调出担保品 / 标的) 折算率 0; 负债没动的那只其比例项前后抵消, 还款的票缺融资保证金比例时只留空卖后 X'.
 #pragma once
 
+#include "lib/rule/Fee.hpp"
 #include "live/engine/broker/Broker.hpp"
 #include "live/engine/trade/Quote.hpp"
 

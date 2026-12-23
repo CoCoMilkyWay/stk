@@ -1,6 +1,7 @@
 #include "beta/gui/tab/style/Common.hpp"
 #include "features/gui/widget/PoolTip.hpp"
 #include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/table/Sheet.hpp"
 #include "shared/gui/task/Task.hpp"
 #include "shared/gui/theme/Theme.hpp"
 

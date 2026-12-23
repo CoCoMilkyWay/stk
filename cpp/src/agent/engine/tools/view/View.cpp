@@ -4,8 +4,9 @@
 #include "agent/engine/rig/Feed.hpp"
 #include "agent/engine/tools/view/Chart.hpp"
 #include "agent/engine/tools/view/Scan.hpp"
+#include "data/engine/fund/Axis.hpp"
 #include "data/engine/fund/Derive.hpp"
-#include "features/engine/schema/Feature.hpp"
+#include "features/engine/schema/Meta.hpp"
 #include "lib/math/order/Rank.hpp"
 
 #include "lib/math/stationary/Verdict.hpp"
@@ -447,7 +448,7 @@ void dist_parts(Page &pg, const Scan &s) {
   Tab lt{{"", "叶", "用在", "中文名", "英文名", "TS / CS", "Cat1", "Cat2", "invld,nan,zero,-inf,+inf", "min,-1std,mean,median,+1std,max", "dist(pdf)", "公式"}, {}};
   for (const LeafTerm &it : s.leaves) {
     const alpha::factors::FeatureCol &c = ft.x.leaves[it.id];
-    const features::ColMeta &m = ft.feature->meta(c.tier).features[c.level][c.col];
+    const features::ColMeta &m = features::meta::features(c.tier, c.level)[c.col];
     const std::string_view c1 = m.cat_l1;
     lt.rows.push_back({it.tag, "`" + it.raw + "`", it.used, m.name_cn, m.name_en, m.data_type == features::FeatureDataType::CS ? "CS" : "TS", std::string(c1.substr(c1.rfind('/') + 1)), cat2_of(it.acc, &m),
                        bad5(it.acc), stats6(it.acc, d2), pdf(it.acc, false), "$" + std::string(m.formula) + "$"});

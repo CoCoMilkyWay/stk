@@ -1,4 +1,5 @@
 // find.library — 列正式库: query / n / skip → 同评估期、命中 query、本持有期有统计的正式因子 (中位 mono 降序) → 列表版式
+#include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/rig/Feed.hpp"
 #include "agent/engine/rig/List.hpp"
 

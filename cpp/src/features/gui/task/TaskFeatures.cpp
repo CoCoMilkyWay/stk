@@ -1,7 +1,11 @@
 // TaskFeatures — 特征面板与调试工具: 特征表 / 分布 / 变换 / 相关 / 订单流 / 节点用时.
-//   作用域 (池 / 档 / 层) 在 Table 页自选 (Feature::Selection, 与 Alpha 页顶条互不相干); 库由 Beta / Alpha → Compute 算,
+//   作用域 (池 / 档 / 层) 由 Table 和 NodeTime 共用 (Selection); 库由 Beta / Alpha → Compute 算,
 //   各页读库, 流程就绪 (TaskState::ready) 才可进: 写库在其前的写库段, 就绪后再写即进程内重启, 本任务随之按新库重建.
 #include "features/gui/task/TaskFeatures.hpp"
+#include "features/app/analysis/Correlation.hpp"
+#include "features/app/analysis/Distribution.hpp"
+#include "features/app/analysis/Preview.hpp"
+#include "features/app/analysis/Transform.hpp"
 #include "features/app/hub/FeaturesHub.hpp"
 #include "features/app/service/OrderFlowService.hpp"
 #include "features/app/service/StreamService.hpp"
@@ -11,6 +15,7 @@
 #include "features/gui/tab/TabOrderFlow.hpp"
 #include "features/gui/tab/TabTable.hpp"
 #include "features/gui/tab/TabTransform.hpp"
+#include "features/gui/widget/Selection.hpp"
 #include "shared/app/SharedData.hpp"
 #include "shared/gui/task/Task.hpp"
 
@@ -37,14 +42,15 @@ enum TabIdx {
 
 struct TaskFeaturesState {
   std::shared_ptr<app::FeaturesHub> compute; // 与 Beta / Alpha 共用
+  Selection selection;
 
   // 流式分析 (随任务: 输入就绪即 start; 切走 tab 只中断; 切出任务 shutdown 回收). UI 经 service.target 读发布面
-  app::DistributionService distribution_service;
-  app::TransformService transform_service;
-  app::PreviewService preview_service;
-  app::CorrelationService correlation_service;
-  app::CorrelationLagService correlation_lag_service;
-  app::CorrelationPairService correlation_pair_service;
+  app::StreamService<app::Distribution> distribution_service;
+  app::StreamService<app::Transform> transform_service;
+  app::StreamService<app::Preview> preview_service;
+  app::StreamService<app::Correlation> correlation_service;
+  app::StreamService<app::CorrelationLag> correlation_lag_service;
+  app::StreamService<app::CorrelationPair> correlation_pair_service;
   // OrderFlow 三路 lane: 进 tab 起, 切 tab 不停 (流式后台继续, 切回即全)
   app::OrderFlowService order_flow_service;
 
@@ -88,7 +94,7 @@ struct TaskFeaturesState {
       break;
     }
   }
-  void enter(int t, state::SharedData &data) {
+  void enter(int t) {
     const auto resumable = [](const base::Progress &p) {
       const base::Phase ph = p.phase.load(std::memory_order_acquire);
       return ph == base::Phase::Idle || ph == base::Phase::Cancelled;
@@ -96,11 +102,11 @@ struct TaskFeaturesState {
     switch (t) {
     case kTabDistribution:
       if (resumable(distribution_service.target))
-        distribution_service.request_compute(data);
+        distribution_service.request_compute(selection.primary());
       break;
     case kTabTransform:
       if (resumable(transform_service.target))
-        transform_service.request_compute(data, transform_state.params, transform_state.focus);
+        transform_service.request_compute(selection.primary(), transform_state.params, transform_state.focus);
       break;
     case kTabCorrelation: // 请求内容 (过滤行集) 只有 TabCorrelation 算得出 → 清快照, 由它下一帧自发提交
       if (resumable(correlation_service.target))
@@ -127,13 +133,11 @@ kit::TaskHandle create_features_task(std::shared_ptr<app::FeaturesHub> compute) 
     state->correlation_state = TabCorrelationState{}; // 行集快照也清, 重进必然重算
   };
 
-  // 每帧 (无论选中): 选中态 + 预览落地 —— 左栏标签 / 使能同帧读 (流程已由 Beta 的 update 先推进)
-  handle.update = [state](state::SharedData &data) {
-    data.task_state.features.has_selection = data.feature.selection.primary() != nullptr;
+  handle.update = [state](state::SharedData &) {
     // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 run/features/<池>/<档>/cache/features.json (空库 0 块也有文件)
     const base::Phase ph = state->preview_service.target.phase.load(std::memory_order_acquire);
     if (ph == base::Phase::Done && state->preview_phase != base::Phase::Done)
-      save_feature_table_json(data, state->preview_service.target);
+      save_feature_table_json(state->selection.lib(), state->preview_service.target);
     state->preview_phase = ph;
   };
 
@@ -144,7 +148,7 @@ kit::TaskHandle create_features_task(std::shared_ptr<app::FeaturesHub> compute) 
     assert(idx < kTabCount);
     if (!state->compute->inputs_ready || !data.task_state.ready())
       return false;
-    return (idx != kTabDistribution && idx != kTabTransform) || data.task_state.features.has_selection; // 相关矩阵按过滤行集算, 不看选中
+    return (idx != kTabDistribution && idx != kTabTransform) || state->selection.primary() != nullptr;
   };
 
   // 子行状态标签 = 各 tab 实际进展 (任务行由子行聚合)
@@ -153,8 +157,8 @@ kit::TaskHandle create_features_task(std::shared_ptr<app::FeaturesHub> compute) 
     case kTabTable: // 主 feature 选没选
       if (!state->compute->inputs_ready || !data.task_state.ready())
         return {};
-      return data.task_state.features.has_selection ? state::TaskStatus{state::TaskStatus::Kind::Ready, "selected"}
-                                                    : state::TaskStatus{state::TaskStatus::Kind::Warn, "unselected"};
+      return state->selection.primary() ? state::TaskStatus{state::TaskStatus::Kind::Ready, "selected"}
+                                        : state::TaskStatus{state::TaskStatus::Kind::Warn, "unselected"};
     case kTabDistribution:
       return state::progress_status(state->distribution_service.target);
     case kTabTransform:
@@ -184,23 +188,23 @@ kit::TaskHandle create_features_task(std::shared_ptr<app::FeaturesHub> compute) 
       state->started = true;
     }
     // 库变了 (含起手): 预览重算 (目录 / 文件列序 / 日期轴都跟着库走); 相关矩阵也跟着库走, 清请求快照由 TabCorrelation 下一帧自发
-    const LibId lib = data.feature.selection.lib();
+    const LibId lib = state->selection.lib();
     if (state->started && state->preview_lib != lib) {
       state->preview_lib = lib;
-      state->preview_service.request_compute(data);
+      state->preview_service.request_compute(lib);
       invalidate_correlation_reqs(state->correlation_state);
     }
     // 选中变了 → Distribution / Transform 重算 (选中列绑定池: 切池不改既有选中, 换池即换列; 选了就算, 切进 tab 直接看结果)
-    const ColRef *feature = data.feature.selection.primary();
+    const ColRef *feature = state->selection.primary();
     const std::optional<ColRef> primary = feature ? std::optional<ColRef>(*feature) : std::nullopt;
     if (primary && primary != state->primary) {
-      state->distribution_service.request_compute(data);
-      state->transform_service.request_compute(data, state->transform_state.params, state->transform_state.focus);
+      state->distribution_service.request_compute(feature);
+      state->transform_service.request_compute(feature, state->transform_state.params, state->transform_state.focus);
     }
     state->primary = primary;
     if (idx != state->tab) {
       state->leave(state->tab);
-      state->enter(idx, data);
+      state->enter(idx);
       state->tab = idx;
     }
 
@@ -208,23 +212,23 @@ kit::TaskHandle create_features_task(std::shared_ptr<app::FeaturesHub> compute) 
     ImGui::Spacing();
     switch (idx) {
     case kTabTable:
-      render_tab_table(data, state->preview_service.target, state->table_state);
+      render_tab_table(data, state->selection, state->preview_service.target, state->table_state);
       break;
     case kTabDistribution:
-      render_tab_distribution(state->distribution_service, data, state->distribution_state);
+      render_tab_distribution(state->distribution_service, data, feature, state->distribution_state);
       break;
     case kTabTransform:
-      render_tab_transform(state->transform_service, data, state->transform_state);
+      render_tab_transform(state->transform_service, data, feature, state->transform_state);
       break;
     case kTabCorrelation:
-      render_tab_correlation(state->correlation_service, state->correlation_lag_service, state->correlation_pair_service, data,
+      render_tab_correlation(state->correlation_service, state->correlation_lag_service, state->correlation_pair_service, state->selection,
                              state->preview_service.target, state->correlation_state);
       break;
     case kTabOrderFlow:
-      render_tab_order_flow(state->order_flow_service, data, state->preview_service.target);
+      render_tab_order_flow(state->order_flow_service, data, state->selection, state->preview_service.target);
       break;
     case kTabNodeTime:
-      render_tab_node_time(data);
+      render_tab_node_time(data, state->selection);
       break;
     }
     ImGui::EndChild();

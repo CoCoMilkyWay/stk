@@ -1,4 +1,5 @@
 #include "beta/engine/risk/Study.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "data/engine/asset/Notice.hpp"       // react_at
 #include "features/engine/schema/MetaCol.hpp" // entry_code / data_valid

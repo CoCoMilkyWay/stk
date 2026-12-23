@@ -6,10 +6,6 @@
 
 #include <cstdint>
 
-namespace state {
-struct SharedData;
-}
-
 // ============================================================================
 // analysis — Features 页流式分析 (Distribution / Transform / Preview / Correlation<矩阵 / Lag / Pair>) 的公共骨架
 // ============================================================================
@@ -19,7 +15,7 @@ struct SharedData;
 //     struct Spec;  Spec spec;   本次构建的输入 = 快照身份 (run 起手持锁写; UI 持锁读)
 //     struct Snap;  Snap snap;   发布成品 (批末持锁 swap; UI 渲染帧内持锁只画)
 //     using Req = store::Request<Spec>;
-//     static std::optional<Req> request(const SharedData &, ...);   GUI 线程: 参数快照 → 读取范围 + Spec (空 = 不提交)
+//     static std::optional<Req> request(...);   GUI 线程: 参数快照 → 读取范围 + Spec (空 = 不提交)
 //     bool run(Req, const PerLib<const store::Reader *> &, cancel);  worker: 起手换 spec 并 publish(), 再分批构建
 //     void clear();                                                 回收: 快照 / spec / Runtime 全释放, idle()
 //   };

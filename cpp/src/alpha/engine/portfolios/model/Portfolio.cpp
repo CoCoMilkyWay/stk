@@ -1,10 +1,10 @@
 #include "alpha/engine/portfolios/model/Portfolio.hpp"
 #include "alpha/engine/factors/library/File.hpp"
 #include "alpha/engine/factors/model/Table.hpp"
-#include "features/engine/schema/Feature.hpp"
-#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/disk/Json.hpp"
+#include "lib/factor/expr/Expr.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -100,7 +100,7 @@ PortfolioItem Resolver::resolve(const PortfolioEntry &e) {
     it.missing = "池不在池表: " + e.pool;
     return it;
   }
-  const auto ft = table_of(feature_, e.lv);
+  const auto ft = table_of(e.lv);
   auto [at, fresh] = loaded_.try_emplace(std::tuple{e.pool, e.lv, e.file});
   Factor &f = at->second;
   if (fresh) {

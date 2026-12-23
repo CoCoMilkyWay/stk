@@ -2,6 +2,7 @@
 #include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/inspect/Common.hpp"
 #include "alpha/gui/widget/ExprCard.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Tip.hpp"

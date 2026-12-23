@@ -1,7 +1,7 @@
 #include "features/gui/tab/TabTransform.hpp"
 #include "data/engine/asset/Asset.hpp"
-#include "features/engine/schema/Feature.hpp"
 #include "features/engine/schema/Integrity.hpp"
+#include "features/engine/schema/Meta.hpp"
 #include "features/gui/widget/Analysis.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/text/Format.hpp"
@@ -59,16 +59,15 @@ bool render_knobs(app::Transform::Params &p) {
 // Row 1: Recompute | Cancel | Status | 特征 | 完整性
 // ============================================================================
 
-void render_control(app::TransformService &service, state::SharedData &data, TabTransformState &ui) {
-  const ColRef *feature = data.feature.selection.primary();
+void render_control(app::StreamService<app::Transform> &service, const ColRef *feature, TabTransformState &ui) {
   const int action = render_stream_control(service.target, feature != nullptr, "天");
   if (action > 0)
-    service.request_compute(data, ui.params, ui.focus);
+    service.request_compute(feature, ui.params, ui.focus);
   else if (action < 0)
     service.request_cancel();
   ImGui::SameLine(0, 20);
   if (feature)
-    ImGui::Text("%s", col_label(data, *feature).c_str());
+    ImGui::Text("%s", col_label(*feature).c_str());
   else
     ImGui::TextDisabled("无特征");
 }
@@ -594,13 +593,12 @@ void render_dist_and_psd(const app::Transform &tf, TabTransformState &ui, float 
 // Main
 // ============================================================================
 
-void render_tab_transform(app::TransformService &service, state::SharedData &data, TabTransformState &ui) {
+void render_tab_transform(app::StreamService<app::Transform> &service, state::SharedData &data, const ColRef *feature, TabTransformState &ui) {
   TRACE_N("UI:render_tab_transform");
   const app::Transform &tf = service.target;
 
   // 控件 (不持锁)
-  render_control(service, data, ui);
-  const ColRef *feature = data.feature.selection.primary();
+  render_control(service, feature, ui);
   bool changed = render_pipeline(ui.params, feature ? feature->level : L_1min);
 
   // 数据 / 焦点变了 → 各图 autofit. focus 快照必须在渲染前比 (滑条/热力条点选在下面的渲染里改 ui.focus):
@@ -632,7 +630,7 @@ void render_tab_transform(app::TransformService &service, state::SharedData &dat
     if (released || due) {
       ui.dirty = false;
       ui.last_req_time = now;
-      service.request_compute(data, ui.params, ui.focus);
+      service.request_compute(feature, ui.params, ui.focus);
     }
   }
 }

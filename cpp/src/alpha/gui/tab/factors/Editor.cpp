@@ -6,6 +6,8 @@
 
 #include "shared/gui/widget/Widget.hpp"
 
+#include <cstdio>
+
 namespace alpha::gui::detail {
 
 Parsed parse_expr(const TabFactorsState &ui, const FeatureTable &ft) {

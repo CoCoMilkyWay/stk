@@ -2,7 +2,7 @@
 #include "features/gui/tab/TabCorrelation.hpp"
 #include "features/gui/widget/Analysis.hpp"
 #include "features/gui/widget/FeatureFilter.hpp"
-#include "shared/app/SharedData.hpp"
+#include "features/gui/widget/Selection.hpp"
 #include "shared/gui/task/Task.hpp" // text_phase
 
 #include "imgui.h"
@@ -173,11 +173,11 @@ uint64_t disp_key(const app::Correlation &corr, const app::CorrelationLag *lag, 
 const ImVec4 kColorA{0.4f, 0.8f, 1.0f, 1.0f}, kColorB{1.0f, 0.8f, 0.3f, 1.0f}; // 对的前者 / 后者
 
 // 列名 + (库 层): 列集可跨库跨层
-void text_col(state::SharedData &data, const ImVec4 &color, const ColRef &c) {
-  ImGui::TextColored(color, "%s", col_label(data, c).c_str());
+void text_col(const ImVec4 &color, const ColRef &c) {
+  ImGui::TextColored(color, "%s", col_label(c).c_str());
 }
 
-void render_pair_panel(state::SharedData &data, const app::Correlation &corr, const app::CorrelationPair &pair, const app::CorrelationLag *lag,
+void render_pair_panel(const app::Correlation &corr, const app::CorrelationPair &pair, const app::CorrelationLag *lag,
                        TabCorrelationState &ui) {
   const size_t n = corr.spec.n();
   if (ui.sel_i < 0 || ui.sel_j < 0 || (size_t)ui.sel_i >= n || (size_t)ui.sel_j >= n) {
@@ -185,8 +185,8 @@ void render_pair_panel(state::SharedData &data, const app::Correlation &corr, co
     return;
   }
   const ColRef ca = corr.spec.col(ui.sel_i), cb = corr.spec.col(ui.sel_j);
-  text_col(data, kColorA, ca);
-  text_col(data, kColorB, cb);
+  text_col(kColorA, ca);
+  text_col(kColorB, cb);
   const size_t o = (size_t)ui.sel_i * n + ui.sel_j;
   const float r0 = corr.snap.rho[o];
   if (r0 == r0)
@@ -258,40 +258,39 @@ void render_pair_panel(state::SharedData &data, const app::Correlation &corr, co
 // Main Render
 // ============================================================================
 
-void render_tab_correlation(app::CorrelationService &corr_service, app::CorrelationLagService &lag_service, app::CorrelationPairService &pair_service,
-                            state::SharedData &data, const app::Preview &pv, TabCorrelationState &ui) {
+void render_tab_correlation(app::StreamService<app::Correlation> &corr_service, app::StreamService<app::CorrelationLag> &lag_service, app::StreamService<app::CorrelationPair> &pair_service,
+                            const Selection &sel, const app::Preview &pv, TabCorrelationState &ui) {
   const app::Correlation &corr = corr_service.target;
   const app::CorrelationLag &lag_target = lag_service.target;
 
   // ---- 列集: 选中 ≥ 2 列 (跨库跨层) = 选中; 否则跟随 Table 页当前 (库, 层) 的过滤行集. 变了就重算 ----
   static std::vector<ColRef> cols; // GUI 单线程, 帧内复用
   cols.clear();
-  const Feature::Selection &sel = data.feature.selection;
   if (sel.picked.size() >= 2) {
     cols.assign(sel.picked.begin(), sel.picked.end());
   } else {
     static std::vector<int> rows;
-    filtered_feature_indices(data.feature, pv, rows);
+    filtered_feature_indices(sel, pv, rows);
     for (const int i : rows)
-      cols.push_back(ColRef{sel.lib(), static_cast<uint8_t>(sel.selected_level), static_cast<uint16_t>(i)});
+      cols.push_back(ColRef{sel.lib(), static_cast<uint8_t>(sel.level), static_cast<uint16_t>(i)});
   }
   if (ui.req_cols != cols) {
     ui.req_cols = cols;
     ui.sel_i = ui.sel_j = -1;
     ui.cluster_n = 0; // 列集变了, 旧聚类序作废
-    corr_service.request_compute(data, cols);
+    corr_service.request_compute(cols);
   }
   // lag 图跟同一列集, 但只在勾选时算 (重); 勾着且请求快照过期 → 提交
   if (ui.lag_mode && ui.lag_req_cols != cols) {
     ui.lag_req_cols = cols;
-    lag_service.request_compute(data, cols);
+    lag_service.request_compute(cols);
   }
 
   // ---- 1. 状态行 ----
   const bool building = corr.busy();
   const int action = render_stream_control(corr, true, "天");
   if (action > 0)
-    corr_service.request_compute(data, cols);
+    corr_service.request_compute(cols);
   else if (action < 0)
     corr_service.request_cancel();
 
@@ -444,8 +443,8 @@ void render_tab_correlation(app::CorrelationService &corr_service, app::Correlat
           const float r = corr.snap.rho[i * n + j];
           const uint32_t pn = corr.snap.pair_n[i * n + j];
           ImGui::BeginTooltip();
-          text_col(data, kColorA, corr.spec.col(i));
-          text_col(data, kColorB, corr.spec.col(j));
+          text_col(kColorA, corr.spec.col(i));
+          text_col(kColorB, corr.spec.col(j));
           if (r == r)
             ImGui::Text("rho = %+.3f   n = %u", r, pn);
           else
@@ -462,7 +461,7 @@ void render_tab_correlation(app::CorrelationService &corr_service, app::Correlat
             ui.sel_i = (int)i;
             ui.sel_j = (int)j;
             if (i != j)
-              pair_service.request_compute(data, corr.spec.main, corr.spec.level(), corr.spec.col(i), corr.spec.col(j));
+              pair_service.request_compute(corr.spec.main, corr.spec.level(), corr.spec.col(i), corr.spec.col(j));
           }
         }
       }
@@ -477,7 +476,7 @@ void render_tab_correlation(app::CorrelationService &corr_service, app::Correlat
 
   ImGui::SameLine();
   kit::begin_panel("##corr_pair", kit::Tone::Mid, ImVec2(0, 0));
-  render_pair_panel(data, corr, pair_service.target, lag, ui);
+  render_pair_panel(corr, pair_service.target, lag, ui);
   kit::end_panel();
 }
 

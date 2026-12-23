@@ -4,6 +4,7 @@
 // 编码期间读 data_.asset (回测日历 / 资产表): DataHub 只在无扫描 / 同步在飞时发请求, 编码在飞时不发扫描
 #pragma once
 
+#include "lib/base/thread/Mailbox.hpp"
 #include "lib/base/thread/Service.hpp"
 
 #include <cstdint>

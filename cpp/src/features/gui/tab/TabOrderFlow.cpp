@@ -3,6 +3,7 @@
 //   2. 期望态: 三路 Want (MinKey / SecKey / PickKey) 键变 → gen++ → request
 //   3. 渲染: Min 画已发布前缀 (gen 配对), Sec 画现件 (新代在途时旧件照画)
 #include "features/gui/tab/TabOrderFlow.hpp"
+#include "features/engine/store/file/Pools.hpp"
 #include "shared/app/SharedData.hpp"
 
 #include "features/gui/tab/order_flow/Common.hpp"
@@ -17,7 +18,7 @@ using namespace detail;
 // Main Orchestration
 // ============================================================================
 
-void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &data, const app::Preview &pv) {
+void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &data, const Selection &sel, const app::Preview &pv) {
   auto &of = service.target;
   auto &ui = of.ui;
   const size_t n_assets = data.asset.items.size();
@@ -26,7 +27,7 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
     return;
   }
 
-  service.start(data); // 幂等: 首帧启动 worker
+  service.start(data.asset); // 幂等: 首帧启动 worker
 
   // 帧首取件: 本帧一致快照 (新代在途时旧件照画)
   const std::shared_ptr<const app::OrderFlow::Sec> sec = base::latest(of.sec);
@@ -35,7 +36,6 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   // ==========================================================================
   // 期望态检测 → 请求 (gen++ 即"停止消费旧代", 发布追上后自动恢复渲染)
   // ==========================================================================
-  const auto &sel = data.feature.selection;
 
   // 主库 = 选中列所在的唯一库 (无选中 = all Bar): 图1 VWAP / 候选轴; 选中跨库 → 不画, 提示重选
   LibMask picked_libs = 0;
@@ -63,7 +63,7 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
     ui.min.fit_days = SIZE_MAX; // 换代: 重置轴管理
     // dates 会被重扫 (或首次建) → 期间不可读; 粘到新代落定 (重扫请求可能被后一请求覆盖, 粘住才不漏)
     ui.min.rescan |= repool || ui.min.x_max <= 0.0;
-    service.request(data, ui.min.want.gen, *ui.min.want.key);
+    service.request(ui.min.want.gen, *ui.min.want.key);
   }
 
   // Min 发布状态 (anchor 默认值需要 dates)
@@ -91,9 +91,9 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   // 图1 / Pick 只取锚点日 (日轴重扫在途时不发: 锚点日待核对); 图1 特征 = 同一组选中列 (≥ L_sec)
   const bool anchored = ui.min.anchor_date && !ui.min.rescan;
   if (anchored && ui.sec.want.set({main_lib, ui.min.anchor_date, ui.asset, sec_features}))
-    service.request(data, ui.sec.want.gen, *ui.sec.want.key);
+    service.request(ui.sec.want.gen, *ui.sec.want.key);
   if (anchored && ui.pick.want.set({main_lib, ui.min.anchor_date}))
-    service.request(data, ui.pick.want.gen, *ui.pick.want.key);
+    service.request(ui.pick.want.gen, *ui.pick.want.key);
 
   // ==========================================================================
   // 候选: 资产表 → 显示序 / 板块 (资产数变才重建); (件代, 筛选版本, 显示序代) 变才重筛
@@ -124,7 +124,7 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   // ==========================================================================
   ImGui::BeginChild("TopSection", ImVec2(0, top_view_height), false);
   ImGui::BeginChild("SecChart", ImVec2(chart_width, -1), false);
-  render_sec_plot(data, pv, ui.sec, sec.get());
+  render_sec_plot(sel, pv, ui.sec, sec.get());
   ImGui::EndChild();
 
   ImGui::SameLine();
@@ -149,7 +149,7 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   render_status_bar(of, sec.get());
 
   const float min_height = ImGui::GetContentRegionAvail().y;
-  render_min_plot(data, pv, ui.min, of.min, min_height);
+  render_min_plot(data, sel, pv, ui.min, of.min, min_height);
 
   kit::end_panel(); // BottomSection
 }

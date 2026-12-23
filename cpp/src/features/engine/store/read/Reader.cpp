@@ -1,4 +1,5 @@
 #include "features/engine/store/read/Reader.hpp"
+#include "features/engine/store/file/Lib.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/thread/Epoch.hpp"
 #include "lib/disk/Disk.hpp"
@@ -9,6 +10,11 @@
 #include <set>
 
 namespace features::store {
+
+Reader::Reader(const Lib &lib, std::atomic<bool> *abort)
+    : lib_(lib.id), tier_(lib.tier()), axis_A_(lib.axis.size()), axis_hash_(lib.axis.hash), abort_(abort) {
+  assert(axis_A_ > 0 && "期望池轴为空 (库未建: 先 lib.ready())");
+}
 
 namespace {
 struct StaleRegistry {

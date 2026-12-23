@@ -1,5 +1,5 @@
 // TabTable — 特征表 (Table 页)
-//   1. Scope: 池 / 档 / 层下拉 (Analysis.hpp render_scope, 与 NodeTime 页同一份 Feature::Selection, Features 自持)
+//   1. Scope: 池 / 档 / 层下拉 (Selection.hpp render_scope, 与 NodeTime 页同一份 Selection, Features 自持)
 //   2. Filters: 多维过滤
 //   3. Features: 选主特征与对比特征 (Distribution / Transform 的输入); 列表一行一列 (表头 / 提示 / 绘制 / 排序 / 落地 JSON
 //      同一份), Cat2 / Stat / Range / Dist / PSD 列 = Preview 成品
@@ -16,6 +16,8 @@ struct SharedData;
 }
 
 namespace features::gui {
+
+struct Selection;
 
 struct TabTableState {
   // 基序 = cat_l1 分组 + 组内拓扑聚类 (凝聚聚类较重, 只在档 / 层 / 过滤行集变化时重算); 重算即触发列宽贴合
@@ -36,11 +38,11 @@ struct TabTableState {
   int fit_frames = 0; // >0 = 贴合窗剩余帧数 (每帧递减, 窗内全行提交)
 };
 
-void render_tab_table(state::SharedData &data, const app::Preview &pv, TabTableState &ui);
+void render_tab_table(state::SharedData &data, Selection &sel, const app::Preview &pv, TabTableState &ui);
 
 // 特征表落地 JSON (给人看, 一行一特征): run/features/<池>/<档>/cache/features.json (各层全部行, 元数据下标序,
 // 不受过滤/排序影响; 键 = 列表的 JSON 键 (Stat / Range 无预览不落键, Dist / PSD 曲线不落)).
 // 预览跑完 (→ Done) 时由 TaskFeatures 调
-void save_feature_table_json(const state::SharedData &data, const app::Preview &pv);
+void save_feature_table_json(LibId id, const app::Preview &pv);
 
 } // namespace features::gui

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/engine/store/file/Lib.hpp"
+#include "data/engine/fund/PoolAxis.hpp"
 #include "features/engine/store/read/Catalog.hpp"
 #include <cstdint>
 #include <vector>
@@ -23,7 +23,7 @@ struct ReadScope {
   Catalog libs;
   PerLib<std::vector<uint32_t>> to; // A 轴 a → 该库轴下标 (kAbsent = 不在该库轴); 与 A 轴同轴的库空
 
-  bool has(LibId l) const { return !libs[l].dir.empty(); } // 在库集内
+  bool has(LibId l) const; // 在库集内
   const Lib &lib() const { return libs[main]; }
   PerLib<size_t> sizes() const;                            // 各库的池轴长 (源暂存按源库开)
   Readers readers(const PerLib<const Reader *> &fr) const; // fr: 库集各库 reader (LibReaders::ptr)

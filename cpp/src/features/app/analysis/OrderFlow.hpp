@@ -16,8 +16,9 @@
 #include "data/engine/asset/Event.hpp"          // EventMarks
 #include "features/engine/schema/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
 #include "features/engine/schema/TimeIndex.hpp" // kLSecRows / kL1minRows (稳定形状常量, 不依赖字段表)
-#include "lib/base/thread/Progress.hpp"         // PrefixPub
-#include "lib/base/thread/Service.hpp"          // Latest
+#include "lib/base/thread/PrefixPub.hpp"
+#include "lib/base/thread/Progress.hpp"
+#include "lib/base/thread/Service.hpp" // Latest
 #include "lib/base/thread/Stage.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/rule/Sec.hpp"

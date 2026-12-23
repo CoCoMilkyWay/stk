@@ -4,8 +4,8 @@
 
 #include "data/engine/archive/Check.hpp"
 #include "lib/base/thread/Stage.hpp"
-#include "shared/app/TaskState.hpp"
-#include "shared/gui/table/Sheet.hpp" // SheetSort
+#include "shared/app/TaskStatus.hpp"
+#include "shared/gui/table/Sort.hpp" // SheetSort
 
 #include <cstdint>
 #include <vector>

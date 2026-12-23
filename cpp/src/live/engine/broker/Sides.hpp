@@ -1,8 +1,8 @@
 // 买 / 卖镜像: 方向 买 +1 / 卖 −1, 对仗容器 Sides<T> (下标 s < 0); 实盘各层与账户成交点同用
-//   方向 ⇄ 成交侧下标 (lib/rule/Fee.hpp Side: 费率 / 换手账同一下标) 经 side_of
+//   方向 ⇄ 成交侧下标 (lib/rule/Side.hpp: 费率 / 换手账同一下标) 经 side_of
 #pragma once
 
-#include "lib/rule/Fee.hpp"
+#include "lib/rule/Side.hpp"
 
 namespace live {
 

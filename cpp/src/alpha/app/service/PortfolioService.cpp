@@ -1,5 +1,6 @@
 // PortfolioService — include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/reduce/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/app/service/PortfolioService.hpp"
+#include "features/engine/store/file/Pools.hpp"
 
 #include "alpha/engine/cost/Model.hpp" // current_gen (因子账的内存留存键)
 #include "alpha/engine/factors/evaluate/Engine.hpp"
@@ -48,7 +49,7 @@ void make_portfolio_req(const state::SharedData &data, std::vector<portfolios::P
     auto [at, fresh] = scopes.try_emplace(std::pair{it.e.pool, it.e.lv});
     if (fresh) {
       auto sc = std::make_shared<factors::FactorScope>();
-      if (factors::make_factor_scope(true, data.cfg.cost, factors::table_of(data.feature, it.e.lv), it.e.pool, 0, gpu, *sc, &catalog))
+      if (factors::make_factor_scope(true, data.cfg.cost, factors::table_of(it.e.lv), it.e.pool, 0, gpu, *sc, &catalog))
         at->second = std::move(sc);
     }
     if (!at->second) {
@@ -62,7 +63,7 @@ void make_portfolio_req(const state::SharedData &data, std::vector<portfolios::P
     req.factors.push_back({it.e.key(), at->second, it.libs, it.ref(), it.e.hold, it.e.book});
   }
   BasketTask b;
-  if (factors::make_factor_scope(true, data.cfg.cost, factors::table_of(data.feature, kBasketLevel), features::store::pool_def(features::kAllPool).name, 0, false, b.scope, &catalog))
+  if (factors::make_factor_scope(true, data.cfg.cost, factors::table_of(kBasketLevel), features::store::pool_def(features::kAllPool).name, 0, false, b.scope, &catalog))
     req.baskets = std::move(b);
 }
 

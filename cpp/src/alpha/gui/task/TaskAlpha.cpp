@@ -27,10 +27,10 @@
 #include "alpha/gui/tab/TabInspect.hpp"
 #include "alpha/gui/tab/TabOperators.hpp"
 #include "alpha/gui/widget/ScopeBar.hpp"
-#include "features/engine/store/file/Lib.hpp" // pool_def (已生效的池名)
+#include "features/engine/store/file/Pools.hpp"
 #include "features/gui/tab/TabCompute.hpp"
 #include "lib/disk/Json.hpp"         // AlphaUiFile (页顶评估年数)
-#include "shared/app/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
+#include "shared/app/SharedData.hpp" // 池 / 日期区间, asset.items
 #include "shared/gui/task/Task.hpp"
 
 #include "imgui.h"
@@ -101,9 +101,9 @@ enum TabIdx {
 };
 
 // 本页已生效层的字段表
-std::shared_ptr<const factors::FeatureTable> level_table(const state::SharedData &data, TaskAlphaState &s) {
+std::shared_ptr<const factors::FeatureTable> level_table(const TaskAlphaState &s) {
   assert(s.lv);
-  return factors::table_of(data.feature, *s.lv);
+  return factors::table_of(*s.lv);
 }
 
 // 换层: 层服务整体重建 (析构 stop() join worker; 下次 draw 按新层建)
@@ -243,7 +243,7 @@ kit::TaskHandle create_alpha_task(std::shared_ptr<features::app::FeaturesHub> co
       }
       assert(state->lv); // 有服务在跑 ⇒ 之前已生效过
       // 首次进页 / 换层: 只扫描不算 (字段表视图按层建一次, 编译期字段表, 不随运行变); 池切换 → 目录变 → 自动重扫
-      const std::shared_ptr<const factors::FeatureTable> ft = level_table(data, *state);
+      const std::shared_ptr<const factors::FeatureTable> ft = level_table(*state);
       if (!state->factors_service)
         state->factors_service = std::make_unique<app::FactorsService>();
       auto &fs = *state->factors_service;

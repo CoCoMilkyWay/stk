@@ -6,7 +6,8 @@
 #include "lib/factor/stat/model/Roll.hpp"
 #include "shared/gui/chart/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
 #include "shared/gui/chart/HoverSync.hpp" // near_line / hot_row / kHotCol
-#include "shared/gui/table/Sheet.hpp"     // sheet_sort / sheet_order: 参数点表的表头排序
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/table/Sort.hpp" // sheet_sort / sheet_order: 参数点表的表头排序
 
 #include "implot.h"
 
