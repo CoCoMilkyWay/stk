@@ -5,9 +5,8 @@
 //   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
 #pragma once
 
-#include "alpha/factors/Load.hpp"      // Block / Domain / 账线
-#include "features/pool/Select.hpp"    // pool::Picks
-#include "market/quote/base/Quote.hpp" // PerMarket
+#include "alpha/factors/Load.hpp"   // Block / Domain / 账线
+#include "features/pool/Select.hpp" // pool::Picks
 
 #include <cstddef>
 #include <memory>
@@ -35,12 +34,15 @@ struct Profile {
     return n;
   }
 };
-// 账核 (因子 / 篮子 kBasket / 个股 kStock 完全同形) = 账线 BookLines (收益 + 流水, 净 = 毛 − Fee::cost) + 画像 (只篮子 / 个股有)
+// 账核 (因子 / 篮子 / 个股完全同形) = 账线 BookLines (收益 + 流水, 净 = 毛 − Fee::cost) + 画像 (只篮子 / 个股有)
 struct Ledger : BookLines {
   Profile pf;
   size_t bytes() const { return pf.bytes() + BookLines::bytes(); }
 };
-using Baskets = market::quote::PerMarket<Ledger>;
+// 篮子消费者的两本账 (同形): 篮子 ⇄ 个股
+struct Baskets {
+  Ledger basket, stock;
+};
 
 // 池篮子与个股账的块消费者 (⇄ ForestPass; 构造: all 池日层作用域 sc): 需求 = 估值七叶 (bar.1d.<kPoolValCols[m]>) + 门控 (标签取原料带 Strip, 与 Beta 选池账同一份; 不装标签秩 / 冲击平面)
 //   + T+1 交接链的前后带; init 取选股表 → 篮子 / 个股账 books

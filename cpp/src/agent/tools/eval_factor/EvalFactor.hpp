@@ -28,7 +28,6 @@ struct TrialRes final : Res {
   nlohmann::ordered_json save() const override;
   static ResPtr load(const Call &c, const nlohmann::ordered_json &j);
   void bind(Seat &s) override; // 候选的结局取候选台此刻的
-  void draw() const override;
 };
 
 } // namespace agent

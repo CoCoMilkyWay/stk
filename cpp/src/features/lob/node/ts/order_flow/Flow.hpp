@@ -58,7 +58,7 @@ public:
   static_assert(vol_maker_lim_bid == kNg * 2);
   float y[kCount] = {};
 
-  Flow(const lob::book::TickData &td, const MinuteData &md, const Port &taker_dlogp, const Port &lim_up, const Port &lim_dn)
+  Flow(const lob::TickData &td, const MinuteData &md, const Port &taker_dlogp, const Port &lim_up, const Port &lim_dn)
       : td_(td), md_(md), taker_dlogp_(taker_dlogp), lim_up_(lim_up), lim_dn_(lim_dn) {}
 
   inline void compute() {
@@ -147,7 +147,7 @@ private:
     volume_lim_[0] = volume_lim_[1] = 0.0f;
   }
 
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   const MinuteData &md_;
   const Port &taker_dlogp_;      // TakerRet 输出口 (onTaker 先于 onTick, 即本笔值)
   const Port &lim_up_, &lim_dn_; // Fund 日频口: 当日涨 / 跌停价 (元)

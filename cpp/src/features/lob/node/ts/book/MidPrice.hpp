@@ -15,7 +15,7 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  MidPrice(const lob::book::TickData &tick_data,
+  MidPrice(const lob::TickData &tick_data,
            const Port &bid_price_0,
            const Port &ask_price_0)
       : tick_data_(tick_data), bid_price_0_(bid_price_0), ask_price_0_(ask_price_0) {}
@@ -26,7 +26,7 @@ public:
   }
 
 private:
-  const lob::book::TickData &tick_data_;
+  const lob::TickData &tick_data_;
   const Port &bid_price_0_;
   const Port &ask_price_0_;
 };

@@ -29,8 +29,9 @@ struct SharedData;
 }
 
 namespace agent {
+struct Act;
 struct Asked;
-}
+} // namespace agent
 
 namespace agent::gui {
 
@@ -114,6 +115,7 @@ void scope_row(state::SharedData &data, agent::Scope &o, features::gui::PoolMark
 bool edit_asked(agent::Asked &a);
 
 // ---- 工具展示 ----
+void draw_res(const agent::Act &a);                               // 一步调用的结构化结果 (须有): 有图的工具按工具画, 其余画版式 (agent/gui/tools/)
 void heading(const std::string &s);                               // 节标题
 bool grid(const char *id, const std::vector<std::string> &heads); // 自适应高的表 (不滚; 末列不伸)
 void cell(const std::string &s);

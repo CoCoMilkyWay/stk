@@ -274,8 +274,8 @@ factors::Rc eval_basket_ledgers(const BasketTask &t, factors::Lease &F, market::
     std::iota(q[market::quote::kBasket]->keys.begin(), q[market::quote::kBasket]->keys.end(), 0u);
     q[market::quote::kStock]->keys = j.dm.rs.axis.ids;
     assert(std::ranges::is_sorted(q[market::quote::kStock]->keys) && "池轴 sub → 全局 id 升序 (line_of 二分)");
-    for (int k = 0; k < market::quote::kMarkets; ++k)
-      static_cast<portfolios::Ledger &>(*q[k]) = std::move(p.books[k]);
+    static_cast<portfolios::Ledger &>(*q[market::quote::kBasket]) = std::move(p.books.basket);
+    static_cast<portfolios::Ledger &>(*q[market::quote::kStock]) = std::move(p.books.stock);
   }
   for (int k = 0; k < market::quote::kMarkets; ++k)
     out[k] = std::move(q[k]);

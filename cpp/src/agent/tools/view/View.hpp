@@ -24,8 +24,7 @@ struct ViewRes final : Res {
     std::vector<double> hist;
     double lo = 0, hi = 0;
   };
-  std::vector<Dist> dists;         // 各表达式的分布 (展示)
-  void plot(int i) const override; // 0 = 20 组 / 1 = LS 累计 / 2 = 各式分布
+  std::vector<Dist> dists; // 各表达式的分布 (展示)
 };
 
 } // namespace agent

@@ -1,16 +1,15 @@
-// Page 的展示: 与原文同一组节点与块 (原文见 agent/rig/Page.cpp)
-#include "agent/rig/Page.hpp"
+// 工具结果的展示: 版式 Page 与原文同一组节点与块 (原文见 agent/rig/Page.cpp) + 按调用的工具分派 (有图的工具各一件)
 #include "agent/base/Text.hpp"
 #include "agent/gui/Common.hpp"
+#include "agent/gui/tools/Common.hpp"
+#include "agent/tools/registry/Registry.hpp"
 
 #include "imgui.h"
 #include "implot.h"
 
 #include <string>
 
-namespace agent {
-
-using namespace gui;
+namespace agent::gui {
 
 namespace {
 
@@ -29,12 +28,12 @@ void bullet_draw(const Item &it) {
 
 } // namespace
 
-void Page::draw(const std::function<void(int)> &plot) const {
+void draw_page(const Page &pg, const std::function<void(int)> &plot) {
   int &zoom = ImPlot::GetInputMap().ZoomMod; // 图不接滚轮 (缩放要按住全部修饰键 = 不缩): 滚轮恒滚外层的交互历史, 不卡在图上
   const int zoom0 = zoom;
   zoom = ImGuiMod_Mask_;
   int id = 0;
-  for (const Node &n : nodes) {
+  for (const Node &n : pg.nodes) {
     ImGui::PushID(id++);
     if (n.level == 3)
       heading(plain(n.title));
@@ -79,4 +78,17 @@ void Page::draw(const std::function<void(int)> &plot) const {
   zoom = zoom0;
 }
 
-} // namespace agent
+void draw_res(const Act &a) {
+  if (const TrialRes *k = as<Tool::EvalFactor>(a))
+    return draw_trial(*k);
+  draw_page(a.out.res->pg, [&](int i) {
+    if (const ViewRes *v = as<Tool::View>(a))
+      plot_view(*v, i);
+    else if (const StockRes *s = as<Tool::ViewStock>(a))
+      plot_stock(*s);
+    else if (const BookRes *b = as<Tool::ViewBook>(a))
+      plot_book(*b, i);
+  });
+}
+
+} // namespace agent::gui

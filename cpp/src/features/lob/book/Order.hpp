@@ -11,7 +11,7 @@
 #include "data/orders/Order.hpp"
 #include "lib/base/container/Ring.hpp"
 
-namespace features::lob::book {
+namespace features::lob {
 
 // ============================================================================
 // 剖析开关宏
@@ -562,4 +562,4 @@ inline bool ord_filled_before(const LobFeature &lob, size_t s, uint32_t &f) {
   }
 }
 
-} // namespace features::lob::book
+} // namespace features::lob

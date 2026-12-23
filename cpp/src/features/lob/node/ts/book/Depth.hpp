@@ -29,7 +29,7 @@ public:
   // 源层节点: 无标量输出口 (kCount = 0), 自持 4 组 N 个价位, 下游按 Depth.bid_qty 等直接引用
   enum Out : size_t { kCount = 0 };
 
-  Depth(const lob::book::TickData &tick_data, const Port &lim_up, const Port &lim_dn)
+  Depth(const lob::TickData &tick_data, const Port &lim_up, const Port &lim_dn)
       : tick_data_(tick_data), lim_up_(lim_up), lim_dn_(lim_dn) {}
 
   Ports<N_LEVELS> bid_price{};
@@ -39,15 +39,15 @@ public:
 
   // compute 与 flush 同域 (onDepth) 且相邻, 直接写当前簿
   inline void compute() {
-    const lob::book::LobFeature &lob = tick_data_.lob;
+    const lob::LobFeature &lob = tick_data_.lob;
     const auto &depth = lob.depth_buf;
     const float lim_up = lim_up_, lim_dn = lim_dn_;
     const float lim_up_eps = lim_up + kPriceEps;
     const float lim_dn_eps = lim_dn - kPriceEps;
 
     for (size_t i = 0; i < N_LEVELS; ++i) {
-      const lob::book::Level *bid_level = depth[data::orders::kLobDepth + i];     // 买 i+1 价位
-      const lob::book::Level *ask_level = depth[data::orders::kLobDepth - 1 - i]; // 卖 i+1 价位
+      const lob::Level *bid_level = depth[data::orders::kLobDepth + i];     // 买 i+1 价位
+      const lob::Level *ask_level = depth[data::orders::kLobDepth - 1 - i]; // 卖 i+1 价位
 
       float bp = lob.price_of(bid_level);
       float ap = lob.price_of(ask_level);
@@ -82,7 +82,7 @@ public:
   }
 
 private:
-  const lob::book::TickData &tick_data_;
+  const lob::TickData &tick_data_;
   const Port &lim_up_, &lim_dn_; // Fund 日频口: 当日涨 / 跌停价 (元)
 };
 

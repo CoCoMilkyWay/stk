@@ -34,7 +34,7 @@ namespace features::node {
 #define ORDERQUAD_ENUM(aq, b) amt_od_##aq##_##b, vol_od_##aq##_##b, n_od_##aq##_##b,
 
 class OrderQuad {
-  static constexpr size_t kNfix = kSizeFixCount, kNq = kSizeProbCount, kNb = kNfix + kNq, kNDays = kSizeDays, kNd = 3;
+  static constexpr size_t kNb = kSizeFixCount + kSizeProbCount, kNd = 3;
 
 public:
   // 布局: 主动侧 外层 (bid, ask) × 象限 (bb, bs, sb, ss) × 阈值槽 × {amt, vol, n} 内层 —— y[((act·4 + quad)·kNb + j)·kNd + d]
@@ -43,7 +43,7 @@ public:
   static_assert(kCount == 2 * 4 * kNb * kNd);
   float y[kCount] = {};
 
-  explicit OrderQuad(const lob::book::TickData &td) : td_(td), thr_(kSizeFix, kSizeProbs) {}
+  explicit OrderQuad(const lob::TickData &td) : td_(td) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -53,7 +53,7 @@ public:
     if (a <= 0.0f) [[unlikely]] // 零价 (市价委托 / 深交所零价撤单) / 零量: 无金额可分
       return;
     if (lob.order_type == data::orders::kMaker) {
-      thr_.add(a); // 委托申报额样本 → 次日起的 q 阈值
+      bins_.thr.add(a); // 委托申报额样本 → 次日起的 q 阈值
       return;
     }
     if (lob.order_type != data::orders::kTaker)
@@ -62,56 +62,49 @@ public:
     const size_t act = lob.order_dir == data::orders::kBid ? 0 : 1; // 主动方所在侧 (0 = 买方委托, 1 = 卖方委托)
     const size_t pas = 1 - act;
     uint32_t f[2]; // 两侧此前累计成交量 (两侧都要可信; 被动方还必须在簿: Aggressor 无申报量)
-    if (!ord_filled_before(lob, act, f[act]) || !ord_filled_before(lob, pas, f[pas]) || lob.ord_role[pas] != lob::book::OrderRole::Resting)
+    if (!ord_filled_before(lob, act, f[act]) || !ord_filled_before(lob, pas, f[pas]) || lob.ord_role[pas] != lob::OrderRole::Resting)
       return;
     size_t k[2];
-    k[act] = thr_.bucket((static_cast<float>(f[act]) + v) * p);
-    k[pas] = thr_.bucket(static_cast<float>(lob.ord_orig[pas]) * lob.ord_price[pas]);
-    float (&bk)[kNd] = bucket_[act][k[0]][k[1]];
+    k[act] = bins_.thr.bucket((static_cast<float>(f[act]) + v) * p);
+    k[pas] = bins_.thr.bucket(static_cast<float>(lob.ord_orig[pas]) * lob.ord_price[pas]);
+    float (&bk)[kNd] = bins_.cells.v[act][k[0]][k[1]];
     bk[0] += a, bk[1] += v, bk[2] += 1.0f;
   }
 
   // 格 (i, j) 对阈值 k (升序第 k 个, 1-based): 买 ≥ ⇔ i ≥ k, 卖 ≥ ⇔ j ≥ k → 象限 {0 bb, 1 bs, 2 sb, 3 ss}; 写到该阈值的输出槽
   inline void flush() {
-    thr_.flush_batch();
-    const size_t n = thr_.n();
+    bins_.thr.flush_batch();
+    const size_t n = bins_.thr.n();
     for (auto &o : y)
       o = 0.0f;
     for (size_t act = 0; act < 2; ++act)
       for (size_t i = 0; i <= n; ++i)
         for (size_t j = 0; j <= n; ++j) {
-          const float (&c)[kNd] = bucket_[act][i][j];
+          const float (&c)[kNd] = bins_.cells.v[act][i][j];
           if (c[2] == 0.0f)
             continue;
           for (size_t k = 1; k <= n; ++k) {
             const size_t quad = (i >= k ? 0 : 2) + (j >= k ? 0 : 1);
-            float *o = &y[((act * 4 + quad) * kNb + thr_.slot(k - 1)) * kNd];
+            float *o = &y[((act * 4 + quad) * kNb + bins_.thr.slot(k - 1)) * kNd];
             for (size_t d = 0; d < kNd; ++d)
               o[d] += c[d];
           }
         }
-    clear();
+    bins_.clear();
   }
 
-  void reset() {
-    thr_.roll();
-    clear();
-  }
+  void reset() { bins_.roll(); }
 
   template <class Ar>
-  void snap(Ar &ar) { thr_.snap(ar); }
+  void snap(Ar &ar) { bins_.snap(ar); }
 
 private:
-  void clear() {
-    for (auto &side : bucket_)
-      for (auto &row : side)
-        for (auto &c : row)
-          c[0] = c[1] = c[2] = 0.0f;
-  }
+  struct Cells {
+    float v[2][kNb + 1][kNb + 1][kNd]; // [主动侧][买桶][卖桶][amt, vol, n]
+  };
 
-  const lob::book::TickData &td_;
-  SizeThresholds<kNfix, kNq, kNDays> thr_;
-  float bucket_[2][kNb + 1][kNb + 1][kNd] = {}; // [主动侧][买桶][卖桶][amt, vol, n]
+  const lob::TickData &td_;
+  SizeBins<Cells> bins_;
 };
 
 // ---- 节点实例 + 落盘列 (CMake 扫描汇总到 NodesGenerated.inc, 格式见 features/schema/Schema.hpp) ----

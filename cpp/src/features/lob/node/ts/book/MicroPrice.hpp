@@ -14,7 +14,7 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  MicroPrice(const lob::book::TickData &tick_data,
+  MicroPrice(const lob::TickData &tick_data,
              const Port &bid_price_0,
              const Port &ask_price_0,
              const Port &bid_qty_0,
@@ -39,7 +39,7 @@ public:
   }
 
 private:
-  const lob::book::TickData &tick_data_;
+  const lob::TickData &tick_data_;
   const Port &bid_price_0_;
   const Port &ask_price_0_;
   const Port &bid_qty_0_;

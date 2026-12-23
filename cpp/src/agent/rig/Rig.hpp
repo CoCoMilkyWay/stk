@@ -99,14 +99,10 @@ struct Res : Outcome {
   std::vector<std::string> keys; // 折叠后逐行的关键数
   bool keep = false;             // 折叠后原文照留 (问答 / 说明)
   virtual ~Res() = default;
-  virtual void bind(Seat &) {}                                    // 存档复原: load 读回的结果接上当前台面 (随后 redo)
-  virtual void redo() {}                                          // 按此刻的状态重排以上各项 (开拍 / 收尾 / 复原时调; 当场填齐的不用)
-  virtual bool abort() { return false; }                          // 作废: true = 已改成作废后的样子 (原文照它, 记没做成); false = 换成一句没做完
-  virtual nlohmann::ordered_json save() const { return nullptr; } // 存档 (null = 不存)
-  virtual void plot(int) const {}                                 // 版式里的图块 (按编号)
-  virtual void draw() const {                                     // 结构化展示
-    pg.draw([this](int i) { plot(i); });
-  }
+  virtual void bind(Seat &) {}                                                // 存档复原: load 读回的结果接上当前台面 (随后 redo)
+  virtual void redo() {}                                                      // 按此刻的状态重排以上各项 (开拍 / 收尾 / 复原时调; 当场填齐的不用)
+  virtual bool abort() { return false; }                                      // 作废: true = 已改成作废后的样子 (原文照它, 记没做成); false = 换成一句没做完
+  virtual nlohmann::ordered_json save() const { return nullptr; }             // 存档 (null = 不存)
   void list(Mode m, std::string g) { mode = m, title = gist = std::move(g); } // 列表型 (find / doc / note): 一句关键数既是一行也是折叠
 };
 using ResPtr = std::shared_ptr<Res>;

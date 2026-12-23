@@ -5,6 +5,7 @@
 //     首日无历史 → n() = NFIX, q 轴槽消费方归 0.
 //   用法: add(a) 逐样本 (a > 0), flush_batch() 每分钟入 sketch, roll() 每日 reset. 使用方: TradeSize (单笔成交额), OrderQuad (委托申报额).
 //   续算点 (snap): 当日先归档 (早于次日 roll 归档, 结果相同), 记录只有日环分位 —— sketch 不入快照.
+//   SizeBins<Cells> = 两使用方的分钟累加同一件: 同一副阈值轴 thr + 本分钟的格 cells (形归使用方); 分钟末出完 clear, 跨天 roll, 续算点只有阈值.
 #pragma once
 
 #include "lib/math/distribution/Kll.hpp"
@@ -144,6 +145,21 @@ private:
   float thr_[kNb] = {};   // 当日生效阈值, 升序
   size_t slot_[kNb] = {}; // thr_[k] 对应的输出槽
   size_t n_ = 0;
+};
+
+// Cells = 使用方的格 (平凡聚合, 值初始化即全 0)
+template <class Cells>
+struct SizeBins {
+  SizeThresholds<kSizeFixCount, kSizeProbCount, kSizeDays> thr{kSizeFix, kSizeProbs};
+  Cells cells{};
+
+  void clear() { cells = Cells{}; }
+  void roll() {
+    thr.roll();
+    clear();
+  }
+  template <class Ar>
+  void snap(Ar &ar) { thr.snap(ar); }
 };
 
 } // namespace features::node

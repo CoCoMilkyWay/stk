@@ -8,6 +8,7 @@
              文件可再分一级 <ns>::<同目录某头的名> (设备侧 .cuh / .cu 另可 <ns>::gpu); EXTRA 另许
   [私有头]   Common.hpp 只给所在目录 (件组的另给其头); PRIVATE 所列只给所列目录
   [README]   README 目录树与 cpp/src · py 一一对上: 写了的都在; 每个目录与头 (.hpp / .cuh) · .py 都写了 (列成叶的目录 = 整个写了; <…> = 任一段)
+  [重复]     两个文件不许有连续 DUP_LINES 行相同 (去注释 / 去空白后比; 空行 · 只有括号的行 · 预处理行不计): 共用的抽成一份
 
 模块 = src/ 下的首段目录 (lib/ 下取两段: lib/<共用件>), 其下 app / gui 另成模块 (<体系>/app / <体系>/gui)
 目录内的边 = 两文件的最近公共目录下各自所在的子目录; src/ 与 lib/ 两层及体系根下的 app / gui 归 DEPS 管
@@ -36,7 +37,7 @@ DEPS = {
     "beta": "lib/base lib/math lib/rule lib/factor lib/disk data features",
     "live": "lib/base lib/rule lib/disk data",
     "market": "lib/base lib/math lib/rule lib/disk data features live",
-    "alpha": "lib/base lib/math lib/rule lib/factor lib/disk data features market",
+    "alpha": "lib/base lib/math lib/rule lib/factor lib/disk data features",
     "agent": "lib/base lib/math lib/rule lib/factor lib/disk data features alpha",
     "lib/state": "lib/base lib/rule lib/disk data features",
     "shell/app": "lib/base",
@@ -69,9 +70,9 @@ SUBDIRS = {
     "data": "api,archive,orders → fund → asset → encode",
     "features": "method → schema → fund → node → store → pool → core → lob,bar → compute → intraday",
     "features/node": "basic,fund,label,meta,stat",
-    "features/lob": "book → core,node",
+    "features/lob": "book → node → core",
     "features/lob/node/ts": "auction,basic,book,fund,meta,order_flow,volatility",
-    "features/bar": "minute,node → core",
+    "features/bar": "minute → node → core",
     "features/bar/node": "ts,cs",
     "features/bar/node/ts": "basic,fund,label,meta",
     "features/bar/node/cs": "basic,fund",
@@ -91,7 +92,7 @@ SUBDIRS = {
 FLAT = """
 lib/base/{container,file,log,net,os,text,thread,time} lib/math/{order,stat,fit} lib/factor/{contract,check}
 lib/kit/{chart,table,widget,task} features/{schema,method} features/app/{compute,analysis}
-features/{lob,bar}/core features/bar/minute features/node/* features/{lob,bar}/node/{ts,cs} features/{lob,bar}/node/{ts,cs}/*
+features/{lob,bar}/core features/lob/book features/bar/minute features/node/* features/{lob,bar}/node/{ts,cs} features/{lob,bar}/node/{ts,cs}/*
 live/{broker,client,pull,trade} live/client/registry live/client/tdx/{link,probe,req,ui,read,write,driver,shim}
 market/quote/{base,route,price} agent/{base,lab,mind,rig,tools} agent/tools/* shell/gui/window
 """
@@ -100,13 +101,15 @@ ALIAS = {"features/{lob,bar}/node": "features::node"}
 # 另许: 目录 → 其文件还可定义在的命名空间
 EXTRA = {
     "lib/factor/check": "factor::check factor::stat::check",  # 对拍各在被对拍者的 ::check
-    "agent/gui/tools": "agent",  # 工具结果的展示 (Res::plot) 定义在 agent 引擎类型上
 }
 # 私有头 → 只许其下文件 include 的目录
 PRIVATE = {
     "features/fund/Data.hpp": "features/fund",
     "features/fund/State.hpp": "features/fund",
 }
+
+# [重复] 的窗口: 两文件连续这么多行 (计数行) 相同即违例
+DUP_LINES = 8
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
 IMGUI = re.compile(r'^\s*#\s*include\s+[<"](imgui|implot)', re.M)
@@ -127,7 +130,11 @@ def expand(s: str) -> list[str]:
     m = re.search(r"\{([^{}]*)\}", s)
     if not m:
         return [s]
-    return [y for x in m.group(1).split(",") for y in expand(s[: m.start()] + x + s[m.end() :])]
+    return [
+        y
+        for x in m.group(1).split(",")
+        for y in expand(s[: m.start()] + x + s[m.end() :])
+    ]
 
 
 # 逐段匹配: * 与 <…> = 任一段
@@ -194,15 +201,21 @@ def real_subdirs(d: Path) -> list[str]:
 
 
 def code_files() -> list[Path]:
-    return sorted(p for p in SRC.rglob("*") if p.suffix in CODE and "win32" not in p.parts)
+    return sorted(
+        p for p in SRC.rglob("*") if p.suffix in CODE and "win32" not in p.parts
+    )
 
 
 # ---- [目录纯一] ----
 def check_pure() -> list[str]:
     bad = []
     for d in sorted(p for p in SRC.rglob("*") if p.is_dir()):
-        files = sorted(f.name for f in d.iterdir() if f.is_file() and not f.name.startswith("."))
-        dirs = sorted(c.name for c in d.iterdir() if c.is_dir() and unit(d, c.name) != ".")
+        files = sorted(
+            f.name for f in d.iterdir() if f.is_file() and not f.name.startswith(".")
+        )
+        dirs = sorted(
+            c.name for c in d.iterdir() if c.is_dir() and unit(d, c.name) != "."
+        )
         if files and dirs:
             bad.append(
                 f"[目录纯一] {rel(d)}/: 文件与子目录同处 (文件 {' '.join(files)}; 子目录 {' '.join(dirs)})"
@@ -217,7 +230,9 @@ def check_deps(edges: list[tuple[str, str]]) -> list[str]:
         ma, mb = module(a), module(b)
         if ma and mb and ma != mb:
             used.setdefault((ma, mb), f"{a} → {b}")
-    for (ma, mb), eg in sorted(used.items(), key=lambda x: (RANK[x[0][0]], RANK[x[0][1]])):
+    for (ma, mb), eg in sorted(
+        used.items(), key=lambda x: (RANK[x[0][0]], RANK[x[0][1]])
+    ):
         if mb not in DEPS[ma].split():
             bad.append(f"[依赖] {ma} → {mb} 不在依赖表 ({eg})")
     for m, ds in DEPS.items():
@@ -273,21 +288,41 @@ def check_ui(texts: dict[str, str]) -> list[str]:
         stem = Path(r).stem
         for kind, name in STATE_DEF.findall(t):
             if stem != kind + name:
-                bad.append(f"[界面] {r}: {kind}{name}State 须定义在 {kind}{name}.hpp / .cpp")
+                bad.append(
+                    f"[界面] {r}: {kind}{name}State 须定义在 {kind}{name}.hpp / .cpp"
+                )
         for name in RENDER_DECL.findall(r.endswith(".hpp") and t or ""):
             if stem != "Tab" + camel(name):
-                bad.append(f"[界面] {r}: render_tab_{name} 须声明在 Tab{camel(name)}.hpp")
-        tab, task = re.fullmatch(r"Tab([A-Z]\w*)", stem), re.fullmatch(r"Task([A-Z]\w*)", stem)
+                bad.append(
+                    f"[界面] {r}: render_tab_{name} 须声明在 Tab{camel(name)}.hpp"
+                )
+        tab, task = re.fullmatch(r"Tab([A-Z]\w*)", stem), re.fullmatch(
+            r"Task([A-Z]\w*)", stem
+        )
         if r.endswith(".hpp") and tab and f"render_tab_{snake(tab[1])}(" not in t:
             bad.append(f"[界面] {r}: 缺入口 render_tab_{snake(tab[1])}")
         if r.endswith(".hpp") and task and f"create_{snake(task[1])}_task(" not in t:
             bad.append(f"[界面] {r}: 缺入口 create_{snake(task[1])}_task")
-        if r.endswith(".cpp") and task and len(set(re.findall(r"\brender_tab_(\w+)\(", t))) > 1:
+        if (
+            r.endswith(".cpp")
+            and task
+            and len(set(re.findall(r"\brender_tab_(\w+)\(", t))) > 1
+        ):
             m = TAB_IDX.search(t)
-            names = [re.match(r"\s*(\w*)", x).group(1) for x in m.group(1).split(",")] if m else []
+            names = (
+                [re.match(r"\s*(\w*)", x).group(1) for x in m.group(1).split(",")]
+                if m
+                else []
+            )
             names = [x for x in names if x]
-            if not names or names[-1] != "kTabCount" or any(not x.startswith("kTab") for x in names):
-                bad.append(f"[界面] {r}: 多页的任务须有 enum TabIdx {{ kTab<页>…, kTabCount }}")
+            if (
+                not names
+                or names[-1] != "kTabCount"
+                or any(not x.startswith("kTab") for x in names)
+            ):
+                bad.append(
+                    f"[界面] {r}: 多页的任务须有 enum TabIdx {{ kTab<页>…, kTabCount }}"
+                )
     return bad
 
 
@@ -301,7 +336,9 @@ def namespaces(text: str) -> set[str]:
         m = NS_OPEN.match(line)
         if m:
             name = m.group(1)
-            full = [x for x in "::".join([*stack, name]).split("::") if x and x != "detail"]
+            full = [
+                x for x in "::".join([*stack, name]).split("::") if x and x != "detail"
+            ]
             if name and full:
                 out.add("::".join(full))
             if line.rstrip().endswith("}"):
@@ -313,7 +350,9 @@ def namespaces(text: str) -> set[str]:
             continue
         m = NS_CLOSE.match(line)
         if m:
-            assert stack and stack[-1] == (m.group(1) or ""), f"第 {i + 1} 行: {line} ⇄ {stack}"
+            assert stack and stack[-1] == (
+                m.group(1) or ""
+            ), f"第 {i + 1} 行: {line} ⇄ {stack}"
             stack.pop()
     return out
 
@@ -328,7 +367,10 @@ def home(d: str) -> str:
         alias = next((v for p, v in ALIAS_PATS if seg_match(p, cur)), None)
         if alias:
             ns = alias.split("::")
-        elif not any(seg_match(p, cur) for p in FLAT_PATS) and unit(SRC / "/".join(s[:k]), s[k]) != ".":
+        elif (
+            not any(seg_match(p, cur) for p in FLAT_PATS)
+            and unit(SRC / "/".join(s[:k]), s[k]) != "."
+        ):
             ns.append(s[k])
     return "::".join(ns)
 
@@ -349,7 +391,9 @@ def check_namespaces(texts: dict[str, str]) -> list[str]:
             subs.add("gpu")
         ok = {h} | {f"{h}::{s}" for s in subs} | set(EXTRA.get(d, "").split())
         if not got & ok:
-            bad.append(f"[命名空间] {r}: 须在 {h} (或 {h}::<同目录头名>), 实为 {' '.join(sorted(got))}")
+            bad.append(
+                f"[命名空间] {r}: 须在 {h} (或 {h}::<同目录头名>), 实为 {' '.join(sorted(got))}"
+            )
     return bad
 
 
@@ -363,7 +407,11 @@ def check_private(edges: list[tuple[str, str]]) -> list[str]:
             d = b.rsplit("/", 1)[0]
             pd, name = d.rsplit("/", 1)
             head = unit(SRC / pd, name) == "." and a.rsplit("/", 1)[0] == pd
-            ok = a.startswith(d + "/") or head and Path(a).stem in (camel(name), "Tab" + camel(name))
+            ok = (
+                a.startswith(d + "/")
+                or head
+                and Path(a).stem in (camel(name), "Tab" + camel(name))
+            )
         else:
             continue
         if not ok:
@@ -382,7 +430,9 @@ def readme_tree() -> tuple[set[str], set[str], set[str]]:
         m = re.search(r"(├── |└── )", line)
         if m:
             name = line[m.end() :].split("#")[0].strip()
-            items = [e for part in name.split(" / ") for t in part.split() for e in expand(t)]
+            items = [
+                e for part in name.split(" / ") for t in part.split() for e in expand(t)
+            ]
             rows.append((m.start() // 4, items))
     files, dirs, leaves, stack = set(), set(), set(), [(-1, "")]
     for i, (depth, items) in enumerate(rows):
@@ -409,30 +459,85 @@ def readme_tree() -> tuple[set[str], set[str], set[str]]:
 def check_readme() -> list[str]:
     files, dirs, leaves = readme_tree()
     out = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "cpp/src", "py"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "cpp/src",
+            "py",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     have = sorted(p for p in out.split("\0") if p and (ROOT / p).exists())
-    have_dirs = sorted({"/".join(p.split("/")[:k]) for p in have for k in range(1, p.count("/") + 1)})
+    have_dirs = sorted(
+        {"/".join(p.split("/")[:k]) for p in have for k in range(1, p.count("/") + 1)}
+    )
     covered = lambda r: any(
-        seg_match(lf, "/".join(r.split("/")[:k])) for k in range(1, r.count("/") + 1) for lf in leaves
+        seg_match(lf, "/".join(r.split("/")[:k]))
+        for k in range(1, r.count("/") + 1)
+        for lf in leaves
     )
     bad = []
     for d in have_dirs:
-        if d not in ("cpp",) and not covered(d) and not any(seg_match(x, d) for x in dirs):
+        if (
+            d not in ("cpp",)
+            and not covered(d)
+            and not any(seg_match(x, d) for x in dirs)
+        ):
             bad.append(f"[README] 目录没写: {d}/")
     for p in have:
         name = Path(p).name
-        if Path(p).suffix in (".hpp", ".cuh", ".py") and name != "__init__.py" and not covered(p):
+        if (
+            Path(p).suffix in (".hpp", ".cuh", ".py")
+            and name != "__init__.py"
+            and not covered(p)
+        ):
             if not any(seg_match(x, p) for x in files):
                 bad.append(f"[README] 没写: {p}")
     for e in sorted(files | dirs):
         if not e.startswith(("cpp/src", "py")):
             continue
-        hit = any(seg_match(e, x) for x in have + have_dirs) if "<" in e else (ROOT / e).exists()
+        hit = (
+            any(seg_match(e, x) for x in have + have_dirs)
+            if "<" in e
+            else (ROOT / e).exists()
+        )
         if not hit:
             bad.append(f"[README] 写了但不存在: {e}")
     return bad
+
+
+# ---- [重复] ----
+# 一行的比较形: 去 // 注释与首尾空白, 连续空白并一; 不计的行 (空 / 只有括号 / 预处理) → None
+def dup_form(line: str) -> str | None:
+    s = re.sub(r"\s+", " ", line.split("//", 1)[0]).strip()
+    return (
+        None if not s or s.startswith("#") or re.fullmatch(r"[{}()\[\];, ]*", s) else s
+    )
+
+
+def check_dups(texts: dict[str, str]) -> list[str]:
+    first, hits = {}, {}
+    for r, t in texts.items():
+        rows = [
+            (i + 1, s) for i, line in enumerate(t.split("\n")) if (s := dup_form(line))
+        ]
+        for k in range(len(rows) - DUP_LINES + 1):
+            a, la = first.setdefault(
+                "\n".join(s for _, s in rows[k : k + DUP_LINES]), (r, rows[k][0])
+            )
+            if a != r:
+                hits.setdefault((a, r), (la, rows[k][0]))
+    return [
+        f"[重复] {a}:{la} ⇄ {b}:{lb}: 连续 {DUP_LINES} 行相同"
+        for (a, b), (la, lb) in sorted(hits.items())
+    ]
 
 
 def main() -> int:
@@ -447,6 +552,7 @@ def main() -> int:
         + check_namespaces(texts)
         + check_private(edges)
         + check_readme()
+        + check_dups(texts)
     )
     print("\n".join(bad))
     print(f"{len(bad)} 处违例")

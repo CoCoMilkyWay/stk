@@ -35,7 +35,7 @@ public:
   static_assert(px1_maker_bid == kNe * kNk * 2 && kCount == kNe * kNk * 2 + 6);
   float y[kCount] = {};
 
-  explicit Moment(const lob::book::TickData &td) : td_(td) {}
+  explicit Moment(const lob::TickData &td) : td_(td) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -90,7 +90,7 @@ private:
     od2_[0] = od2_[1] = 0.0f;
   }
 
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   float acc_[kNe][kNk][2] = {}; // [事件][幂-2][侧]
   float price_[2][2] = {};      // [幂-1][侧] 委托价 ΣP / ΣP²
   float od2_[2] = {};           // [侧] 委托累计成交额平方增量

@@ -66,13 +66,13 @@ stk/
 │   │   ├── push.py                                     # 🐍 output/ → Cloudflare R2 选择性镜像 (本地为准; 按组选, 只依赖 rclone; 先列改动与月费, 有删除逐条确认, 先传后删)
 │   │   ├── pull.py                                     # 🐍 R2 → output/ 增量拉取 (push.py 的对端, 纯标准库): 缺 / 大小或 mtime 不同即下 (云端为准), 只增不删
 │   │   └── common.py                                   # 🐍 两端共用 (纯标准库): 凭据 / 同步口径 / 列本地 / SigV4 / 分阶段列云端 / ETag / 清单归组 / 单行状态
-│   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (架构检查, 改完代码即跑; 依赖表 / 子目录序 / 归类目录与各项规矩都在文件里: 依赖 · 子目录序 · 目录纯一 · 界面 · 命名空间 · 私有头 · README 目录树) + common
+│   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (架构检查, 改完代码即跑; 依赖表 / 子目录序 / 归类目录与各项规矩都在文件里: 依赖 · 子目录序 · 目录纯一 · 界面 · 命名空间 · 私有头 · README 目录树 · 重复) + common
 ├── cpp/
 │   ├── src/                                            # 源码: X.hpp 与 X.cpp 同目录 (include 根 = src/), 一体系一目录 (= 左栏任务 = output/ 节点); 体系 = 引擎子目录 → 服务 app/ → 界面 gui/ (体系根不放文件); 目录纯一: 一个目录要么只放子目录, 要么只放文件 (件组不算; src/ 根只放入口 Main.cpp); 模块间的 include 恰为依赖表, 目录内各子目录按子目录序分层 (件组并入其头); 本段规矩由 py/cpp/layers.py 核
 │   │   │                                               #    分层 (下 → 上): 底座 lib/{base,math,rule,factor,disk} → 引擎 data features beta live market alpha agent → 服务 lib/state + <体系>/app → 界面 lib/kit + <体系>/gui (shell/gui 在顶)
 │   │   │                                               #    服务 = 各体系的服务壳 (*Service: 后台线程 + 持锁发布, 请求 <X>Request ⇄ 结果 <X>Result) 与中枢 (*Hub: 跨任务共用); 只有服务与界面读进程态 lib/state
 │   │   │                                               #    界面 (ImGui, 只有界面碰): 只画; 每帧持锁读服务发布的结果, 不拷贝大块数据, 不在本层算; 跨任务共用的页 / 件随其体系 (Compute 页 · 池悬停 · 日内特征库一句话 features / 行情图 market / 组合框 · 分层图 alpha); lib/kit 只放无业务件
-│   │   │                                               #    命名空间到子系统为止: 底座 / 引擎按路径 (features/store → features::store), 单文件可再分一级 (lib/base/hash/Hash.hpp → base::hash); 归类目录 (只把同一命名空间的件按主题分放) 不进命名空间: 共用件 lib/ · 档目录 features/{lob,bar} → features::{lob,bar} (与字段表生成物同一命名空间; 其下 core / minute 同, book 进: features::lob::book; 两档的节点 node/ 改道 features::node, 同两档共用节点);
+│   │   │                                               #    命名空间到子系统为止: 底座 / 引擎按路径 (features/store → features::store), 单文件可再分一级 (lib/base/hash/Hash.hpp → base::hash); 归类目录 (只把同一命名空间的件按主题分放) 不进命名空间: 共用件 lib/ · 档目录 features/{lob,bar} → features::{lob,bar} (与字段表生成物同一命名空间; 其下 book / minute / core 同; 两档的节点 node/ 改道 features::node, 同两档共用节点);
 │   │   │                                               #      lib/base/{container,file,log,net,os,text,thread,time} · lib/math/{order,stat,fit} · lib/factor/{contract,check} (对拍各在被对拍者的 ::check) · lib/kit/{chart,table,widget,task} · features/{schema,method} · features/app/{compute,analysis} · live/{broker,client,pull,trade} · live/client/{registry,tdx/{link,probe,req,ui,read,write,driver,shim}} · market/quote/{base,route,price} · agent/{base,lab,mind,rig,tools} · agent/tools/<工具> · shell/gui/window · 节点分类 node/<分类> · {lob,bar}/node/{ts,cs}/<分类> · 一页多件的件组;
 │   │   │                                               #    服务 / 界面 = <体系>::app / <体系>::gui (alpha/app → alpha::app), 层内共用按叶 (lib/state / lib/kit); 后端目录与命名空间同向 (lib/factor/ts/Cpu.hpp → factor::ts::cpu); 私有件一律 <所在命名空间>::detail
 │   │   │                                               #    命名: 类型 PascalCase / 函数 · 方法 · 变量 · 数据成员 snake_case / 编译期常量 · 非限定枚举值 kCamel (enum class 值 PascalCase) / 宏 UPPER_CASE;
@@ -362,9 +362,9 @@ stk/
 │   │   │   │   ├── Graph.hpp                           # 🧮 core::Node 节点实例 (y[] 即输出口; 跨天 reset (日内) / carry (日频)) + 档 DAG 公共体 TIER_DAG (节点表由 CMake 扫描生成 <tier>/NodesGenerated.inc)
 │   │   │   │   └── Resample.hpp                        # 🧮 重采样: 行内累加器 BarAcc (三源同一 emit 口径) + 分钟 → 本层 bar Min2Bin; 源 → 稠密分钟 K 的两个推进器随其档 (lob::ResamplerTick2Min ⇄ bar::ResamplerBar2Min, 各在其 Core.hpp)
 │   │   │   ├── lob/                                    # 🧮 Lob 档 (namespace features::lob; 与 bar/ 逐件对仗): 源 = 逐笔经订单簿 book/ + 核 core/ (单资产核 Core + 计算图 Graph) + 节点 node/
-│   │   │   │   ├── book/                               # 🧮 限价订单簿引擎 (namespace features::lob::book; 在 core/ 之下: 只经 bind 模板的两件 tick_data / compute_and_store 认 lob::Core): LimitOrderBook.hpp (买卖盘维护 + 撮合; 全簿两读法 walk_levels 净量剖面 ⇄ walk_sides 两侧挂单) /
+│   │   │   │   ├── book/                               # 🧮 限价订单簿引擎 (归类目录, 命名空间 features::lob; 在 core/ 之下: 只经 bind 模板的两件 tick_data / compute_and_store 认 lob::Core): LimitOrderBook.hpp (买卖盘维护 + 撮合; 全簿两读法 walk_levels 净量剖面 ⇄ walk_sides 两侧挂单) /
 │   │   │   │   │                                       #    Order.hpp (订单 / 价位结构; 节流盘口 quote_price / quote_amount; 写出口 TickData = Lob 档的源, 与 bar/minute/Bar1mDay.hpp 对仗; LobFeature::ord_* 解码) /
-│   │   │   │   │                                       #    Replay.hpp (逐笔重放工作区 lob::book::Replay = 解码器 + 订单簿 + 盘口写出口; 回测 Lob 管线 / OrderFlow 秒序列 / Agent view_book / 成本样本同一份: replay(帧, upto 结算早于本笔的时刻, took 本笔进簿后)) /
+│   │   │   │   │                                       #    Replay.hpp (逐笔重放工作区 lob::Replay = 解码器 + 订单簿 + 盘口写出口; 回测 Lob 管线 / OrderFlow 秒序列 / Agent view_book / 成本样本同一份: replay(帧, upto 结算早于本笔的时刻, took 本笔进簿后)) /
 │   │   │   │   │                                       #    README.md 撮合反推与各市场行情口径笔记
 │   │   │   │   ├── core/                               # 🧮 Lob 档的核 (与 features/core 骨架对仗): 单资产核 Core + 计算图 Graph
 │   │   │   │   │   ├── Core.hpp                        # 🧮 lob::Core: 逐笔 → 订单簿 → L_sec → 重采样 L_1min (逐笔 → 分钟 ResamplerTick2Min, 与 bar::ResamplerBar2Min 同构)
@@ -635,7 +635,7 @@ stk/
 │   │   │   │   ├── Model.hpp                           # 🎯 输入与暴露按来源两半: 日 (前一交易日 L_1day: 20 日 ADV · 振幅 / 昨量比 / 流通市值 + 全市场昨日收益 market) ⇄ 行 (L_1min: 股价 / 近 30 根分钟振幅 / 今日涨跌 + 日内时刻 tod_of: 距本段开盘 · 距收盘 · 下午);
 │   │   │   │   │                                       #    列值 → 输入 day_of ⇄ row_of, 列 / 暴露同按两半 Half 切 (暴露半界 kExpoAt), 线性预测子 = 日半 Day (一资产一日一份) + 行半 (逐格); 两个出口 全网格 curve (训练评估 / 可视化) ⇄ 冲击金额段格点 impact (因子评估装载); 式 = 价差 + 两侧 × 各金额档 (系数 coef[式]):
 │   │   │   │   │                                       #    h = tick/(2·px)·(1 + exp(x·θ_0)), e_s,k = exp(x·θ_form(s,k)) (1 … 500 万); 封顶 2%, 沿金额累计最大, ln Q 插值 (冲击金额段取格点); model.json 读写
-│   │   │   │   ├── Sample.hpp                          # 🎯 目标样本: 本地逐笔日按种子抽 60 天 × 300 只, 逐笔重放 (lob::book::Replay) 每 60 秒取两侧挂单逐金额吃单 (lib/rule/Sweep.hpp); 一日一件缓存 run/alpha/cost (lib/disk/Snap.hpp 快照件; 头带源 orders 日文件指纹, 重编即重采)
+│   │   │   │   ├── Sample.hpp                          # 🎯 目标样本: 本地逐笔日按种子抽 60 天 × 300 只, 逐笔重放 (lob::Replay) 每 60 秒取两侧挂单逐金额吃单 (lib/rule/Sweep.hpp); 一日一件缓存 run/alpha/cost (lib/disk/Snap.hpp 快照件; 头带源 orders 日文件指纹, 重编即重采)
 │   │   │   │   └── Fit.hpp                             # 🎯 训练 (无超参): 样本 + 日线聚合 + 分钟 K (样本时刻 as-of, 与装载同一投影) → 观测 → PPML (Newton) → 留出最后一年评估 → 全样本拟合
 │   │   │   ├── factors/                                # 🎯 因子引擎 (⇄ FactorsService ⇄ TabFactors ⇄ output/alpha/factors): Alpha 各因子服务 / 组合 / Agent 回测与观察同一份
 │   │   │   │   ├── Table.hpp                           # 🎯 因子层公共类型: 层表 FACTOR_LEVELS + 持有期开关仓 HoldPts / 两侧列 XCols ↔ YCols + K 线叶 BCols (开高低收 / 量额 / 前收 / 涨跌停 / 行业 / 股本: 列给直读的 Inspect K 线流 ⇄ 叶给经引擎的 Agent 观察, 全仓一处定位) + 估值七叶 (估值五口 + 两融两口; 每进程代按层一份 table_of) / 作用域与年数上限 / EvalStat;
@@ -711,7 +711,7 @@ stk/
 │   │   │   ├── rig/                                    # 🧩 工具底座 (在具体工具之下, 不认具体工具): 时间线 Step/Act (一步一个调用, 编号 #<步>) + 账本 = 时间线的纯折叠 (只读产出的 Effect) + 统一调用底座 Rig (bind 绑作用域; open → pump / answer, abort, restore; Mine 直接用, 工作台 / 输出样例经 Drill)
 │   │   │   │   │                                       #    · 工具契约: 一律 Call 进 → 结果 Res 出 (Lab 形另带后台任务 Prep, 收尾 Commit: 备料的结果 → 收尾的结果); 四形 = 四个函数类型 Sync (Call, Seat) / Pure (Call, Bay) / Lab (Call, Seat) / Human (同 Sync), 清单按形生成声明与实现表; 调用的封存 ToolOut 只由收尾成文
 │   │   │   │   │                                       #    · Res (唯一结果类型) = 结论 Outcome (做成与否 ok / 一行 title / 账本作用 fx / 模式 mode: 落在模式表哪一行, 空 = 本工具的 fail, 收尾定, 标题末尾的结局由模式表给; 封存 ToolOut 收尾时整份取它) + 版式 pg + 折叠 gist + 逐行 keys (或 keep 原文照留), 工具当场填齐; 内容开拍后还会变的 (eval_factor / ask_human) 由 redo 重排;
-│   │   │   │   │                                       #      钩子只留真差异: 作废 abort / 存档 save / 图 plot / 展示 draw; 收尾一处成文: 原文 (截断) + 折叠 = 调用一行 [— gist] + 关键数; 没做成 Fail 也是一个 Res
+│   │   │   │   │                                       #      钩子只留真差异: 作废 abort / 存档 save (展示在界面 agent/gui/tools, 按工具分派); 收尾一处成文: 原文 (截断) + 折叠 = 调用一行 [— gist] + 关键数; 没做成 Fail 也是一个 Res
 │   │   │   │   │                                       #    · 版式 Page.hpp: ### 部分 / #### 节 × 要点 / 对齐表 / 原样行 / 图 + 张量头 tensor (观察 / 调参 / 盘口同一写法) + 火花线行; 原文 ⇄ 展示同一份; 列表型 (find.* / doc.reports / doc.factors) 同一副骨架 List.hpp: 项的序列 → 命中 (Text.hpp match) → 工具滤 / 并组成项 → found (项数 + 计数写法 Head: 在哪 / 名词 / 补充 / 排序 / 首项) → ### 命中 → [### 版图] → ### 列表 (page = 窗口 skip / n 里的项) → 没列完
 │   │   │   │   │                                       #    · 观察核 Stream.hpp (分块流式 run_stream = 森林作业两拍 (需求另加 K 线叶 / 前后带) + 统计日窗 + 块后归约 / 因子参数 resolve_factor / K 线直读 Px / 盘面标签; from / to = FactorScope::clip); view 因子模式另跑一趟分块因子作业 (EvalProbes<NavP>: 与 Run 同一份 EvalStat + 本持有期超额日净值 + 逐行 rIC)
 │   │   │   │   │                                       #    · 随机输入 Feed.hpp: 模式表一行一个 sample<模式>(Feed&) → Draw (调度单元 + 参数 + 门槛改写; help 由表给; 工具本身无后门) + 底座 Drill (Rig + 随机源, 不落记录): 工作台与输出样例同一个
@@ -748,7 +748,7 @@ stk/
 │   │   │   │   ├── remote/                             # 🧩 外部 agent 挖因子的入口, 两种接法一份一个, 逐节对仗 (接入 / 会话怎么走 / 守的规矩), 各只写自己那条:
 │   │   │   │   │                                       #    agent_mcp.md MCP 接法 = initialize 的 instructions (每次现读) / agent_cli.md 命令行接法 = python py/agent/cli.py 不带参数打印的
 │   │   │   │   └── Output.hpp                          # 🧩 输出样例 (Mine 页 样例): 自有 Rig 把每个工具的每个模式按随机输入各调一次, 落 output/run/agent/tools/ (tools.md + <工具>/README.md + NN_<模式>.md)
-│   │   │   └── gui/                                    # 🖥️ 结果的画法 tools/: 版式的展示 Page.cpp (⇄ agent/rig/Page.hpp) + 有图的工具 <工具>.cpp (Res::plot, Mine 与 Tools 同源; ⇄ agent/tools/<工具>/) + 三页: TabMine (自检 旁 样例 = 输出样例) / TabTools 工作台 TabToolsState (主栏按类别 → 工具一页) / TabConfig + 共享台面 = 任务态 TaskAgentState (TaskAgent.hpp) + 控件与版式 Common (三页同一套表单列宽 / 按钮 / 字宽尺寸)
+│   │   │   └── gui/                                    # 🖥️ 结果的画法 tools/: 版式的展示 Page.cpp (⇄ agent/rig/Page.hpp) + 有图的工具 <工具>.cpp (draw_res 按工具分派, Mine 与 Tools 同源; ⇄ agent/tools/<工具>/) + 三页: TabMine (自检 旁 样例 = 输出样例) / TabTools 工作台 TabToolsState (主栏按类别 → 工具一页) / TabConfig + 共享台面 = 任务态 TaskAgentState (TaskAgent.hpp) + 控件与版式 Common (三页同一套表单列宽 / 按钮 / 字宽尺寸)
 │   │   │       │                                       #    · 看不见不算 (Common 一套): 悬浮全文悬停时才成文 / 过滤的检索面有过滤词才成串 / 列表一律等高行 (长文只画首行) 只填视野内的 / 过程页一步一块, 视野外按上帧的高占位;
 │   │   │       │                                       #      Mine 页帧首把时间线折一次 (账本 / 入库 / 本会话落的候选 / 在收那步), 各处只读
 │   │   │       ├── TaskAgent.hpp                       # 🖥️ Agent 任务界面外壳 (页签 / 每帧推进 / 选项落盘): Mine (作用域 / 会话控制 / 调用流 (一步一行, 调用为主体, 大脑那一侧折在里面) / 因子 / 全局记录 / 开放的特征与算子; 两种大脑同一个页) / Tools / Config, 各页 Tab<页>.cpp
@@ -756,7 +756,7 @@ stk/
 │   │   │       ├── TabMine.hpp                         # 🖥️ Mine 页: 作用域 / 会话控制 / 调用流 / 因子 / 全局记录
 │   │   │       ├── mine/                               # 🖥️ Mine 页的件 (一页多件): Common (在收那步 / 结局成文 / 一帧的会话折叠 / 三页数据) + Session / Now / Timeline / Tables / Refs
 │   │   │       ├── TabTools.hpp                        # 🖥️ Tools 工作台 TabToolsState: 主栏按类折叠, 一工具一页 (输入 ↔ 原文 + 展示), 执行与会话同一条路径
-│   │   │       ├── tools/                              # 🖥️ 工具结果的展示 (TabTools 的件组): 版式 Page.cpp (⇄ agent/rig/Page.hpp) + 有图的工具 <工具>.cpp (Res::plot, ⇄ agent/tools/<工具>/)
+│   │   │       ├── tools/                              # 🖥️ 工具结果的展示 (TabTools 的件组; 入口 draw_res 按调用的工具分派): 内部件 Common.hpp + 版式 Page.cpp (⇄ agent/rig/Page.hpp) + 有图的工具 <工具>.cpp (⇄ agent/tools/<工具>/)
 │   │   │       └── TabConfig.hpp                       # 🖥️ Config 页: 后端 / 模型 / 入库门槛 / ask_human / 预算
 │   │   ├── settings/                                   # ⚙️ 设置 (只有界面)
 │   │   │   └── gui/                                    # 🖥️ settings.json 的编辑面

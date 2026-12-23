@@ -134,7 +134,7 @@ public:
   static_assert(rv_15s == kNg && path_len == 2 * kNg);
   float y[kCount] = {};
 
-  Realized(const lob::book::TickData &td, const MinuteData &md, const Port &taker_dlogp) : td_(td), md_(md), taker_dlogp_(taker_dlogp) {}
+  Realized(const lob::TickData &td, const MinuteData &md, const Port &taker_dlogp) : td_(td), md_(md), taker_dlogp_(taker_dlogp) {}
 
   inline void compute() {
     const float p = td_.lob.price;
@@ -185,7 +185,7 @@ private:
     y[base + RetMoments::kCount + 3] = has_theta ? g.big_dn : 0.0f;
   }
 
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   const MinuteData &md_;
   const Port &taker_dlogp_; // TakerRet 输出口 (同域 onTaker, 拓扑序在前, 即本笔值)
   Grid<3> g3_;

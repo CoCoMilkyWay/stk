@@ -26,7 +26,7 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  explicit MakerSeq(const lob::book::TickData &td) : td_(td) {}
+  explicit MakerSeq(const lob::TickData &td) : td_(td) {}
 
   inline void compute() {
     const int8_t d = td_.lob.order_dir == data::orders::kBid ? 1 : -1;
@@ -78,7 +78,7 @@ public:
   void snap(Ar &ar) { ar(run_last_); }
 
 private:
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   int8_t ring_[kRing] = {};
   size_t head_ = 0, n_seen_ = 0;
   float s_[kNk] = {}, n_[kNk] = {};

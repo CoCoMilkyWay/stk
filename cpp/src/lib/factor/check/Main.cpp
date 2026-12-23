@@ -180,9 +180,9 @@ int gen_tree(std::vector<GenNode> &pool, std::mt19937 &rng, int depth, int S) {
     std::vector<int> r;
     for (int i = 0; i < factor::expr::kOpCount; ++i) {
       const factor::expr::OpInfo &o = factor::expr::kOps[i];
-      const int k = o.arity == factor::kNary       ? -1 // N 元 (元数由表达式定) 不进随机树
-                    : factor::detail::pointwise(i) ? 0
-                                                   : (o.a == factor::A::SELF ? 1 : (o.a == factor::A::ALL ? 2 : -1));
+      const int k = o.arity == factor::kNary             ? -1 // N 元 (元数由表达式定) 不进随机树
+                    : factor::expr::detail::pointwise(i) ? 0
+                                                         : (o.a == factor::A::SELF ? 1 : (o.a == factor::A::ALL ? 2 : -1));
       if (k == kind)
         r.push_back(i);
     }
@@ -263,24 +263,24 @@ void check_fuse(int A, unsigned seed, Report &rep) {
       }
       for (int c = 0; c < kFuseCases; ++c) {
         factor::expr::Expr e;
-        factor::Dag df;
+        factor::expr::Dag df;
         int fused = 0, steps = 0;
         while (fused == 0) {
           std::vector<GenNode> pool;
           const int root = gen_tree(pool, rng, kFuseDepth, S);
           e = factor::expr::Expr{};
           emit_expr(e, pool, root);
-          df = factor::build(e);
-          for (const factor::DagNode &nd : df.nodes)
+          df = factor::expr::build(e);
+          for (const factor::expr::DagNode &nd : df.nodes)
             if (nd.fu.n > 0)
               ++fused, steps += nd.fu.n;
         }
-        const factor::Dag du = factor::build(e, /*fuse=*/false);
+        const factor::expr::Dag du = factor::expr::build(e, /*fuse=*/false);
         char tag[32];
         std::snprintf(tag, sizeof(tag), "Fuse.%d", c);
         bool bad = false;
 
-        const auto cpu_in = [&](const factor::Dag &d) {
+        const auto cpu_in = [&](const factor::expr::Dag &d) {
           std::vector<const HostPlane *> in(d.features.size());
           for (size_t k = 0; k < in.size(); ++k)
             in[k] = &feature[fi(d.features[k])];
@@ -295,7 +295,7 @@ void check_fuse(int A, unsigned seed, Report &rep) {
         emit(rep, tag, S, p0, kProfName[pi], "cpu", dc, op_bad);
 
         if (gs) {
-          const auto gpu_in = [&](const factor::Dag &d) {
+          const auto gpu_in = [&](const factor::expr::Dag &d) {
             std::vector<const gpu::DevPlane *> in(d.features.size());
             for (size_t k = 0; k < in.size(); ++k)
               in[k] = dfeat[fi(d.features[k])];

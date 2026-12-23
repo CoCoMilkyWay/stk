@@ -1,7 +1,7 @@
-// Page — 工具结果的版式 (原文 ⇄ 展示同一份): 各工具只往 Page 里填, 原文 text() 与界面 draw() 都照它逐块出
+// Page — 工具结果的版式 (原文 ⇄ 展示同一份): 各工具只往 Page 里填, 原文 text() 与界面 (agent/gui/tools/Page.cpp draw_page) 都照它逐块出
 //   结构: 节点 Node (级 0 = 标题之前的头 / 3 = ### 部分 / 4 = #### 节) × 块 Block (要点树 / 表 / 原样行 / 图)
 //   原文规则: 标题前空一行, 标题后紧接首块; 块间空一行 (相邻要点块并成一块); 交给 agent 的原文表不补位 (text(false); 按显示宽对齐的只给人读的 README); 图块只在界面上画
-//   展示: 部分 / 节标题 → 要点树 → 表 (数格按 tint 的号着色) → 原样行 → 图 (Res::plot 按编号画)
+//   展示: 部分 / 节标题 → 要点树 → 表 (数格按 tint 的号着色) → 原样行 → 图 (界面按编号画, 各工具一件)
 //   张量头 tensor (结果的首块, 观察 / 调参 / 盘口同一写法): "<名>: 维 数 × 维 数 … = N 格" + 每维一行 "- 维 数: 说明"
 //   读数规则 (全部工具同一写法): 节首先 how_of (口径: 怎么算的, 列 / 术语的定义可嵌套) 再 read_of (读法: 数怎么读), 只写规则 ——
 //     同一工具 / 模式 / 作用域下逐字不变 (不写本次调用算出的数); 本次的数一律写在规则之后的要点、表或原样行里;
@@ -10,7 +10,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,8 +66,7 @@ struct Page {
   Page &line(std::string s) { return lines({std::move(s)}); }
   Page &tensor(const std::string &name, const std::vector<Dim> &dims);
   Page &plot(int i);
-  std::string text(bool aligned = true) const;           // aligned 假 = 表不按显示宽补空格 (超长时省字)
-  void draw(const std::function<void(int)> &plot) const; // agent/gui/tools/Page.cpp
+  std::string text(bool aligned = true) const; // aligned 假 = 表不按显示宽补空格 (超长时省字)
 };
 
 // 带子要点的一项 (要点 / 规则里的定义)

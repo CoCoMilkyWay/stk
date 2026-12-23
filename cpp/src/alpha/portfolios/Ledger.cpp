@@ -94,7 +94,7 @@ Rc BasketPass::init(Lease &F, const Job &j) {
   // 本 = 篮子 | 个股; 收益 (平仓行实现) + 流水量字段 (建仓行即付, 不付冲击)
   bs_.reset(nl + A, /*imp=*/false, true, 1, 1, P, [](int) { return rule::kHoldT1; });
   books = Baskets{};
-  Ledger &bk = books[market::quote::kBasket], &sk = books[market::quote::kStock];
+  Ledger &bk = books.basket, &sk = books.stock;
   bk.pf.cap.reset(nl, P, kNaN);
   sk.pf.cap.reset(A, P, kNaN);
   for (int i = 0; i < kMarginVals; ++i) {
@@ -153,7 +153,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
     lf[m] = c.x.find(val_[m]);
     assert(lf[m] && "估值叶未钉在块上");
   }
-  Ledger &bk = books[market::quote::kBasket], &sk = books[market::quote::kStock];
+  Ledger &bk = books.basket, &sk = books.stock;
   const auto mcap = [&](size_t r, size_t a) { return static_cast<double>(s.mcap[r * A + a]); };
   ex.rows(n_stat, [&](int u0, int u1, int) {
     rule::Members hold;
@@ -233,8 +233,8 @@ Rc BasketPass::block(Lease &F, const Block &c) {
 
 void BasketPass::finish(const Job &j) {
   const int nl = static_cast<int>(features::pool::basket_table().size());
-  static_cast<BookLines &>(books[market::quote::kBasket]) = bs_.books(0, nl);
-  static_cast<BookLines &>(books[market::quote::kStock]) = bs_.books(nl, j.A());
+  static_cast<BookLines &>(books.basket) = bs_.books(0, nl);
+  static_cast<BookLines &>(books.stock) = bs_.books(nl, j.A());
   bs_ = BookSink{};
 }
 

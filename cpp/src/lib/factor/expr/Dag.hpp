@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace factor {
+namespace factor::expr {
 
 struct DagNode {
   int op = -1;          // expr::kOps 下标; -1 = 特征叶; 融合节点 = 组末步的算子 (显示 / 归类用, 执行看 fu)
@@ -293,4 +293,4 @@ inline Dag build_forest(const std::vector<const expr::Expr *> &es, bool keep_roo
   return d;
 }
 
-} // namespace factor
+} // namespace factor::expr

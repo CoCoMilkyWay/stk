@@ -38,19 +38,19 @@ std::string out_of_dom(base::exec::ForkJoin &ex, const factor::HostPlane &p, fac
 } // namespace
 
 int plan_forest(base::exec::ForkJoin &ex, const Block &c, const Forest &F, std::span<std::string> why, std::vector<uint8_t> &need) {
-  const factor::Dag &d = F.d;
+  const factor::expr::Dag &d = F.d;
   assert(!d.roots.empty() && d.features.size() == F.leaves.size());
   assert(why.size() == d.roots.size() && "why = 各根的已知坏因 (空 = 未坏)");
   const size_t N = d.nodes.size();
   std::vector<std::string> err(N);
   for (size_t i = 0; i < N; ++i) {
-    const factor::DagNode &nd = d.nodes[i];
+    const factor::expr::DagNode &nd = d.nodes[i];
     if (nd.op < 0 || nd.fu.n > 0)
       continue;
     const factor::expr::OpInfo &o = factor::expr::kOps[nd.op];
     assert(nd.n_in == o.arity || factor::expr::nary(o));
     for (int s = 0; s < nd.n_in && err[i].empty(); ++s) {
-      const factor::DagNode &g = d.nodes[static_cast<size_t>(nd.in[s])];
+      const factor::expr::DagNode &g = d.nodes[static_cast<size_t>(nd.in[s])];
       const factor::Dom in = factor::expr::in_of(o, s);
       if (g.op >= 0 || !factor::dom_strict(in))
         continue;

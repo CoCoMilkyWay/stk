@@ -80,7 +80,7 @@ struct TierFeed<lob::Tier> {
         return 0;
       const base::Ymd date = feed_.dates[d];
 
-      lob::book::LimitOrderBook &lob = rp_.lob;
+      lob::LimitOrderBook &lob = rp_.lob;
       lob.bind(&core, sub, feed_.asset.items[feed_.axis.global(sub)].exch); // 工作区换绑本资产 (簿此刻是干净的)
 
       // 帧的位置/条数/价位基准都在扫描灌好的帧目录里, 不读任何头; 同一天的
@@ -138,7 +138,7 @@ struct TierFeed<lob::Tier> {
     // per-asset 常驻簿的 ~3MB/资产地板 (价位数组 + 池块粒度 + 桶表) 由此消失.
     // 容量按最忙资产奢侈预留 (见 data::orders::kLobOrderCap 注释). 解码结果在下一次 frame 前已被
     // run_frame 消费完, 零拷贝契约天然满足; 缓冲自动长到本 worker 最忙资产的单日条数后稳定 (零分配稳态).
-    lob::book::Replay rp_;
+    lob::Replay rp_;
     // 当天日文件的 fd, 换天才重建 (领养回填会切到旧日, 回来再切回)
     std::optional<data::orders::DayReader> reader_;
   };

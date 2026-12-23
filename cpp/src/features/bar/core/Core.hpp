@@ -14,37 +14,16 @@ namespace features::bar {
 // ----------------------------------------------------------------------------
 // BAR1M -> MINUTE (与 lob::ResamplerTick2Min 同构: 源 = bar1m 分钟 K; 两档共用的累加 / 分钟 → 本层在 core/Resample.hpp)
 // ----------------------------------------------------------------------------
-class ResamplerBar2Min {
+class ResamplerBar2Min : public core::ResamplerToMin {
 public:
-  explicit ResamplerBar2Min(MinuteData &output) : output_(output) {}
-
-  bool roll(size_t min_end) noexcept {
-    if (next_min_ >= min_end) [[likely]]
-      return false;
-    acc_.emit(output_, next_min_++, last_price_);
-    acc_.clear();
-    return true;
-  }
-
-  void reset() noexcept {
-    next_min_ = 0;
-    acc_.clear();
-    last_price_ = 0.0f;
-  }
+  using ResamplerToMin::ResamplerToMin;
 
   // 本分钟 bar1m 收进当前分钟 (roll 之后调); 无成交 (volume 0 / 无价) 不收 → 出携带价 bar
   void accumulate(const Bar1m &bar) noexcept {
     if (bar.volume == 0 || bar.close <= 0.0f)
       return;
-    acc_.add(bar.open, bar.high, bar.low, bar.close, bar.volume, 0u, bar.amount, 0.0f);
-    last_price_ = bar.close;
+    add(bar.open, bar.high, bar.low, bar.close, bar.volume, 0u, bar.amount, 0.0f);
   }
-
-private:
-  MinuteData &output_;
-  core::BarAcc<uint32_t, float> acc_;
-  size_t next_min_{0};
-  float last_price_{0.0f};
 };
 
 // ============================================================================

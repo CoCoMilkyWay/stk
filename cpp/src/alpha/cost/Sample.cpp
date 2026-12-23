@@ -20,7 +20,7 @@ namespace alpha::cost {
 
 // 每线程常驻的工作区: 重放工作区 + 一次快照的整侧价位
 struct Sampler::Lane {
-  features::lob::book::Replay rp;
+  features::lob::Replay rp;
   std::vector<float> lpx[rule::kSideCount], lq[rule::kSideCount];
   std::vector<int32_t> grid;
   std::vector<Rec> out;

@@ -18,7 +18,7 @@ public:
                       kCount };
   float y[kCount] = {};
 
-  explicit TakerRet(const lob::book::TickData &td) : td_(td) {}
+  explicit TakerRet(const lob::TickData &td) : td_(td) {}
 
   inline void compute() {
     const float p = td_.lob.price;
@@ -37,7 +37,7 @@ public:
   }
 
 private:
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   float p_prev_ = 0.0f; // 上一笔有效成交价 (元)
 };
 

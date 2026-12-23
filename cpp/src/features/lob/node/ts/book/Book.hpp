@@ -87,7 +87,7 @@ public:
   static_assert(kNtw <= 64, "ok_ 位图 uint64_t");
   float y[kCount] = {};
 
-  Book(const lob::book::TickData &td, const MinuteData &md,
+  Book(const lob::TickData &td, const MinuteData &md,
        const DepthPorts &bid_price, const DepthPorts &ask_price,
        const DepthPorts &bid_qty, const DepthPorts &ask_qty,
        const Port &mid_price, const Port &micro_price,
@@ -230,7 +230,7 @@ private:
     return k;
   }
 
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   const MinuteData &md_;
   const DepthPorts &bp_, &ap_, &bq_, &aq_;
   const Port &mid_, &micro_;

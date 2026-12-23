@@ -75,7 +75,7 @@ public:
   static_assert(qty_imb_auc2 == n_snap_auc1 + 15);
   float y[kCount] = {};
 
-  Auction(const lob::book::TickData &td, const Port &pre_close) : td_(td), pre_close_(pre_close) {}
+  Auction(const lob::TickData &td, const Port &pre_close) : td_(td), pre_close_(pre_close) {}
 
   inline void compute() {
     const uint32_t t_sec = td_.sec_index;
@@ -182,7 +182,7 @@ public:
   }
 
 private:
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   const Port &pre_close_; // Fund 日频口: 当日前收 (元); 全日无委托时的簿价兜底
 
   float maker_volume_[2][2] = {}, maker_n_[2][2] = {}; // [阶段][侧]

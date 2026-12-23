@@ -183,7 +183,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
   TRACE_N("AgentBookReplay");
   const ViewEnv &env = bay.env;
   alpha::factors::FactorFlow &F = bay.flow;
-  thread_local features::lob::book::Replay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
+  thread_local features::lob::Replay R; // 每个 Lab worker 线程一份, 首次 view_book 时建
   std::string err, code;
   uint32_t asset_id = 0;
   if (!resolve_code(c.str("code"), env, code, asset_id, err))
@@ -252,7 +252,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
   std::vector<BookEvent> events;
   std::vector<std::pair<float, float>> profile;
 
-  const features::lob::book::LobFeature &lf = R.book();
+  const features::lob::LobFeature &lf = R.book();
   const auto sec_at = [&](int t) -> BookSec & { return secs[static_cast<size_t>(t - s0)]; };
 
   BookSec cur;
@@ -304,7 +304,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
   size_t seen = 0;
   int t = 0; // 本笔所在交易秒
   const auto upto = [&](int clock) {
-    if (clock == features::lob::book::Replay::kEnd) {
+    if (clock == features::lob::Replay::kEnd) {
       close_sweep();
       settle_until(s1);
       return true;
@@ -344,7 +344,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
       const float p = price > 0.f ? price : lf.ord_price[sd];
       x->cancel[sd] += p * volume;
       if (p > 0.f && p * volume >= big)
-        push_ev(o.tick, kBookCancel, sd, 0, p, p, p * volume, features::lob::book::ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
+        push_ev(o.tick, kBookCancel, sd, 0, p, p, p * volume, features::lob::ord_reliable(lf, sd) ? life_of(lf.ord_tick[sd], o.tick) : -1.f);
       break;
     }
     case data::orders::kTaker: {
@@ -358,7 +358,7 @@ ResPtr run_view_book(const Call &c, Bay &bay) {
         x->last = price;
         if (continuous(lf.market_state))
           x->taker[sd] += price * volume;
-        if (features::lob::book::ord_reliable(lf, p) && lf.ord_rest[p] <= o.volume)
+        if (features::lob::ord_reliable(lf, p) && lf.ord_rest[p] <= o.volume)
           if (const float a = lf.ord_price[p] * static_cast<float>(lf.ord_orig[p]); a >= big)
             push_ev(o.tick, kBookFilled, p, 0, lf.ord_price[p], lf.ord_price[p], a, life_of(lf.ord_tick[p], o.tick));
       }

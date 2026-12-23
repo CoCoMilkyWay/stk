@@ -35,7 +35,7 @@ struct DevPool {
 };
 
 // in[a] (a < nd.n_in) 输入平面; kernel_ms 口径同 run_dev
-inline void run_node(Session *s, const DagNode &nd, const DevPlane *const in[kFuseIn], DevPlane *out, int T, int A, int seg, const DevPlane *cs_gate,
+inline void run_node(Session *s, const expr::DagNode &nd, const DevPlane *const in[kFuseIn], DevPlane *out, int T, int A, int seg, const DevPlane *cs_gate,
                      double *kernel_ms = nullptr) {
   assert(nd.op >= 0);
   for (int a = 0; a < nd.n_in; ++a)
@@ -48,14 +48,14 @@ inline void run_node(Session *s, const DagNode &nd, const DevPlane *const in[kFu
 }
 
 // 节点 i 的平面: 叶 = inputs[feature], 算子 = 池槽 (复用口径同 eval/Cpu.hpp plane_at)
-inline const DevPlane *plane_at(const Dag &d, const std::vector<const DevPlane *> &inputs, const DevPool &dp, int i) {
-  const DagNode &nd = d.nodes[static_cast<size_t>(i)];
+inline const DevPlane *plane_at(const expr::Dag &d, const std::vector<const DevPlane *> &inputs, const DevPool &dp, int i) {
+  const expr::DagNode &nd = d.nodes[static_cast<size_t>(i)];
   return nd.op < 0 ? inputs[static_cast<size_t>(nd.feature)] : dp.slots[static_cast<size_t>(nd.slot)];
 }
 
 // 顺序走 Dag, 回调口径同 eval/Cpu.hpp walk: visit(i, at, ms) → bool, ms = 算子纯 kernel (叶 0); dp 按 Dag 补齐
 template <class Visit>
-inline bool walk(Session *s, const Dag &d, const std::vector<const DevPlane *> &inputs, DevPool &dp, int T, int A, int seg, const DevPlane *cs_gate,
+inline bool walk(Session *s, const expr::Dag &d, const std::vector<const DevPlane *> &inputs, DevPool &dp, int T, int A, int seg, const DevPlane *cs_gate,
                  const uint8_t *need, Visit &&visit) {
   assert(inputs.size() == d.features.size());
   for (const DevPlane *p : inputs)
@@ -65,7 +65,7 @@ inline bool walk(Session *s, const Dag &d, const std::vector<const DevPlane *> &
   for (int i = 0; i < static_cast<int>(d.nodes.size()); ++i) {
     if (need && !need[i])
       continue;
-    const DagNode &nd = d.nodes[static_cast<size_t>(i)];
+    const expr::DagNode &nd = d.nodes[static_cast<size_t>(i)];
     double ms = 0.0;
     if (nd.op >= 0) {
       const DevPlane *in[kFuseIn] = {};
@@ -79,7 +79,7 @@ inline bool walk(Session *s, const Dag &d, const std::vector<const DevPlane *> &
   return true;
 }
 
-inline const DevPlane *eval(const Dag &d, const std::vector<const DevPlane *> &inputs, DevPool &dp, Session *s, int T, int A, int seg,
+inline const DevPlane *eval(const expr::Dag &d, const std::vector<const DevPlane *> &inputs, DevPool &dp, Session *s, int T, int A, int seg,
                             const DevPlane *cs_gate, double *kernel_ms = nullptr) {
   assert(d.roots.empty() && "eval 只给单树; 森林用 walk 逐根消费");
   double total = 0.0;

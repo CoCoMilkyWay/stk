@@ -65,7 +65,7 @@ inline constexpr float kPriceEps = 1e-4f;
 //   enum Out : size_t { <名>..., kCount };   // 输出口; 单输出用 { value, kCount }; 无输出 (源层) kCount = 0
 //   float y[kCount] = {};                    // 输出值 = 输出口本体: compute()/flush()/carry() 写 y[口], 下游与落盘直接读 y
 //   <NodeType>(<输入引用>...);               // 只接输入 (const Port & / const Ports<K> & / const DepthPorts & / 数据结构引用), 不接输出
-// 输入红线: 只准接本资产的数据 (Port/DepthPorts/lob::book::TickData/MinuteData/BinData) 与日频 PIT (fund::Panel).
+// 输入红线: 只准接本资产的数据 (Port/DepthPorts/lob::TickData/MinuteData/BinData) 与日频 PIT (fund::Panel).
 // 跨资产 / 全局状态 / CS 结果一律禁止 —— TS 必须保持资产局部纯函数, 回测重放可任意重排
 // (串行/并行/分片) 且与实盘推流逐值一致, 全系于此; 截面信息的表达一律走 CS 层与因子层.
 //   void compute();                          // 采样型: 直接写 y

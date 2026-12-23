@@ -282,7 +282,7 @@ void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &ou
     w.error = h.error.empty() ? h.fail : h.error;
     if (w.error.empty()) {
       const factor::expr::Expr e = ft.reparse(h.expr);
-      const factor::Dag d = factor::build(e);
+      const factor::expr::Dag d = factor::expr::build(e);
       w.expr = h.expr;
       w.n_ops = e.n_ops, w.n_features = static_cast<int>(d.features.size()), w.n_slots = d.n_slots;
       if (const std::optional<EvalStat> &st = tm ? h.peak : h.stat)

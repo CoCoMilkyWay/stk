@@ -794,7 +794,7 @@ __global__ void extreme(const float *xv, const uint8_t *xm, E *ws, float *ov, ui
 //    **一 block 一 (资产 a, 时间块 [c0, cend))**. 块内所有查询窗 ⊂ [base0, cend), N = cend − base0 ≤ NCAP:
 //      EXPAND: 块 = 一段, base0 = 段首, N ≤ S ≤ kSegMax;  ROLL: 块长 C = NCAP − d + 1, base0 = max(0, c0−d+1).
 //    建 (每块一次, 摊到 C 个查询上):
-//      1. 读 N 格 → 保序 uint32 键 (无效 = 全 1, 排到最后), cub::BlockRadixSort (键, 时间位) →
+//      1. 读 N 格 → 保序 uint32 键 dev::ukey (无效 = dev::kPadKey, 排到最后), cub::BlockRadixSort (键, 时间位) →
 //         sorted[] (升序键) 与 rk[i] (时间位 i 的名次); nvalid = 首个无效键的位置.
 //      2. 在序列 rk[0..N) 上建 wavelet matrix (L = log₂NCAP 层位向量, 每字带 popcount 前缀):
 //         区间 [l,r) 内 "名次 < v 的个数" (count_less) 与 "第 k 小的名次" (quantile) 都是 L 步 × 2 次 rank1.
@@ -807,27 +807,6 @@ __global__ void extreme(const float *xv, const uint8_t *xm, E *ws, float *ov, ui
 //          d ≤ 3072 → 4096 (512 × 8, ≈ 43 KB, 每 SM 1 块; 因子侧 d ≤ kMaxD 用不到, op_check 扫边界会到). 键把 ±0 归一为 +0 (与 float 判等一致).
 // ============================================================================
 constexpr int ilog2(int n) { return n <= 1 ? 0 : 1 + ilog2(n >> 1); }
-inline constexpr uint32_t kBadKey = 0xffffffffu; // 无效样本的键 (有限 float 的键 ≤ 0xff800000)
-
-// float → 保序 uint32 (a < b ⟺ fkey(a) < fkey(b)); ±0 归一为 +0
-__device__ __forceinline__ uint32_t fkey(float f) {
-  const uint32_t u = __float_as_uint(f + 0.f);
-  return (u & 0x80000000u) ? ~u : (u | 0x80000000u);
-}
-__device__ __forceinline__ float funkey(uint32_t k) { return __uint_as_float((k & 0x80000000u) ? (k & 0x7fffffffu) : ~k); }
-
-// 首个 ≥ key 的下标 ∈ [0, n]
-__device__ __forceinline__ int lower_bound(const uint32_t *s, int n, uint32_t key) {
-  int lo = 0, hi = n;
-  while (lo < hi) {
-    const int mid = (lo + hi) >> 1;
-    if (s[mid] < key)
-      lo = mid + 1;
-    else
-      hi = mid;
-  }
-  return lo;
-}
 
 // ---- 位向量 + 每字前缀: rank1(i) = [0, i) 内 1 的个数 ----
 template <int NCAP>
@@ -939,19 +918,6 @@ __device__ inline void build_wm(WMat<NCAP> &wm, uint16_t *seq, int N, typename c
   }
 }
 
-// 首个 > key 的下标 ∈ [0, n]
-__device__ __forceinline__ int upper_bound(const uint32_t *s, int n, uint32_t key) {
-  int lo = 0, hi = n;
-  while (lo < hi) {
-    const int mid = (lo + hi) >> 1;
-    if (s[mid] <= key)
-      lo = mid + 1;
-    else
-      hi = mid;
-  }
-  return lo;
-}
-
 // pct rank (并列均秩, 契约【序统计】). 键 < key(x_t) / ≤ key(x_t) 的名次界二分得, 窗内计数各一次 count_less;
 // 相对型: x_t 无效则无效 (x_t 有效 ⇒ 窗含它自身); 全并列 → pct_of 自然给 0.5
 struct ORank {
@@ -960,8 +926,8 @@ struct ORank {
     m = xin;
     if (!m)
       return;
-    const uint32_t kx = fkey(x);
-    const int vl = lower_bound(sorted, nvalid, kx), vu = upper_bound(sorted, nvalid, kx);
+    const uint32_t kx = dev::ukey(x);
+    const int vl = dev::lower_bound(sorted, nvalid, kx), vu = dev::upper_bound(sorted, nvalid, kx);
     const int less = vl >= nvalid ? n : wm.count_less(l, r, vl);
     const int le = vu >= nvalid ? n : wm.count_less(l, r, vu);
     v = dev::pct_of(less, le - less, n);
@@ -972,7 +938,7 @@ struct OQuantile {
   template <int NCAP>
   __device__ static void emit(const WMat<NCAP> &wm, const uint32_t *sorted, int, int l, int r, int n, float, bool, const Param &p, float &v, bool &m) {
     m = n >= 1;
-    v = n >= 1 ? funkey(sorted[wm.quantile(l, r, q_rank(p.k, n))]) : 0.f;
+    v = n >= 1 ? dev::unkey(sorted[wm.quantile(l, r, q_rank(p.k, n))]) : 0.f;
   }
 };
 
@@ -1014,11 +980,11 @@ __global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))
 #pragma unroll
   for (int j = 0; j < kIpt; ++j) {
     const int i = tid * kIpt + j;
-    uint32_t kk = kBadKey;
+    uint32_t kk = dev::kPadKey;
     if (i < N) {
       const int g = (base0 + i) * A + a;
       if (xm[g])
-        kk = fkey(xv[g]);
+        kk = dev::ukey(xv[g]);
     }
     key[j] = kk;
     idx[j] = static_cast<uint16_t>(i);
@@ -1040,7 +1006,7 @@ __global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))
 #pragma unroll
   for (int j = 0; j < kIpt; ++j) { // nvalid = 首个无效键的位置 (边界唯一); 全有效 → N
     const int pos = tid * kIpt + j;
-    if (key[j] == kBadKey && (pos == 0 || sorted[pos - 1] != kBadKey))
+    if (key[j] == dev::kPadKey && (pos == 0 || sorted[pos - 1] != dev::kPadKey))
       s_nvalid = pos;
   }
   __syncthreads();
@@ -1057,7 +1023,7 @@ __global__ void __launch_bounds__(NT, (NCAP <= 256 ? 4 : (NCAP <= 2048 ? 2 : 1))
     const int n = sh.h.vb.rank1(r) - sh.h.vb.rank1(l);
     const int ri = sh.h.rk[i];
     const bool xin = ri < nvalid;
-    const float x = funkey(sorted[ri]);
+    const float x = dev::unkey(sorted[ri]);
     float v = 0.f;
     bool m = false;
     Op::emit(sh.h.wm, sorted, nvalid, l, r, n, x, xin, p, v, m);

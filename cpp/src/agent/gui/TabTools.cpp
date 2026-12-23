@@ -329,7 +329,7 @@ void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::To
     if (!a.out.ok)
       wrapped(color(state::TaskStatus::Kind::Warn), a.out.res ? "没做成 (原文见上)" : a.out.text);
     if (a.out.res)
-      a.out.res->draw();
+      draw_res(a);
   }
   kit::end_panel();
 }

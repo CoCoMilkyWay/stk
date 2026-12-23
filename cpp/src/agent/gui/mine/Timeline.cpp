@@ -224,7 +224,7 @@ bool call_entry(TaskAgentState &s, app::Mine &m, const Frame &fr, size_t i) {
         if (edit)
           start = edit_asked(as<agent::Tool::AskHuman>(a)->asked);
         else if (a.out.res)
-          a.out.res->draw();
+          draw_res(a);
         else if (a.span.ended())
           box(a.out.text, false, kBoxLines, false);
         else

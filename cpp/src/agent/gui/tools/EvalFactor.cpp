@@ -1,7 +1,7 @@
 // eval_factor 的展示: 与原文同一份版式 (TrialRes::page), 累计分层一节另画
 //   左栏三图 (各参数点的窗目标线 / 写进的权重的累计 rIC / 分层图, Inspect 同一份) | 右栏参数点表 (缺省 score 降序; 窗目标线图 ↔ 表悬停联动)
-#include "agent/tools/eval_factor/EvalFactor.hpp"
 #include "agent/gui/Common.hpp"
+#include "agent/gui/tools/Common.hpp"
 #include "alpha/gui/Layers.hpp"
 #include "lib/kit/chart/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
 #include "lib/kit/chart/HoverSync.hpp" // near_line / hot_row / kHotCol
@@ -17,9 +17,7 @@
 #include <numeric>
 #include <vector>
 
-namespace agent {
-
-using namespace gui;
+namespace agent::gui {
 
 namespace {
 
@@ -188,13 +186,13 @@ void charts_view(const TrialRes &k) {
 
 } // namespace
 
-void TrialRes::draw() const {
-  ImGui::PushID(this);
-  pg.draw([this](int) {
-    if (st.res.visible)
-      charts_view(*this);
+void draw_trial(const TrialRes &k) {
+  ImGui::PushID(&k);
+  draw_page(k.pg, [&](int) {
+    if (k.st.res.visible)
+      charts_view(k);
   });
   ImGui::PopID();
 }
 
-} // namespace agent
+} // namespace agent::gui

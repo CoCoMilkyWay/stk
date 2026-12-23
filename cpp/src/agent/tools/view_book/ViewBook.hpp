@@ -48,10 +48,9 @@ struct BookRes final : Res {      // 模式 = 窗口含集合竞价段 BookAucti
     int rank = 0;
     double price = 0, amount = 0;
   };
-  std::vector<Level> profile;      // 卖 (远 → 近) 再买 (近 → 远)
-  void build();                    // 填版式 (先 brief)
-  void brief();                    // 一行 + 折叠的关键数 (竞价 / 窗口 · 大单)
-  void plot(int i) const override; // 0 = 逐秒成交价 / 累计主动净额; 1 = 全簿剖面
+  std::vector<Level> profile; // 卖 (远 → 近) 再买 (近 → 远)
+  void build();               // 填版式 (先 brief)
+  void brief();               // 一行 + 折叠的关键数 (竞价 / 窗口 · 大单)
 };
 
 } // namespace agent

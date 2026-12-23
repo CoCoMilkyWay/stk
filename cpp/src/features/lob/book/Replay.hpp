@@ -1,4 +1,4 @@
-// 逐笔重放工作区 lob::book::Replay: 一线程一份, 资产串行复用 = 解码器 + 订单簿 + 无特征侧的盘口写出口
+// 逐笔重放工作区 lob::Replay: 一线程一份, 资产串行复用 = 解码器 + 订单簿 + 无特征侧的盘口写出口
 //   取帧 frame(日文件读端, 帧引用): 解出的逐笔在解码器缓冲里, 下一次 frame 前有效; 读端归调用方 (换天才重开 / 一请求一开)
 //   回测 (特征侧, features/compute/FeedLob.cpp): lob.bind(core) → lob.run_frame → core 收盘 → lob.unbind (收盘结算还读簿, 解绑归调用方)
 //   重放 (无特征侧) replay(帧, 资产, 所, upto, took): 每笔进簿前 upto(该笔时刻) 结算早于它的时刻 (此刻簿 = 前面各笔之后), 进簿后 took(该笔);
@@ -15,7 +15,7 @@
 #include <climits>
 #include <cstddef>
 
-namespace features::lob::book {
+namespace features::lob {
 
 class Replay {
 public:
@@ -57,4 +57,4 @@ private:
   TickData sink_;
 };
 
-} // namespace features::lob::book
+} // namespace features::lob

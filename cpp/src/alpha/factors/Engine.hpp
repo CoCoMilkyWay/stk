@@ -41,7 +41,7 @@ struct Root {
 };
 
 struct Forest {
-  factor::Dag d;
+  factor::expr::Dag d;
   std::vector<LeafId> leaves;        // d.features 对应的 LeafId
   std::vector<Root> r;               // [k] 因子根 ↔ d.roots[k] (k < r.size()); 其后 d.roots[r.size()..] 为纯表达式根
   std::vector<std::vector<int>> at;  // [node] → 因子根 k
@@ -58,7 +58,7 @@ inline Forest plant_forest(const FeatureTable &ft, std::span<const Root> rs, std
     es.push_back(x.e);
   for (const factor::expr::Expr *e : plain)
     es.push_back(e);
-  Forest o{factor::build_forest(es, !plain.empty()), {}, {rs.begin(), rs.end()}, {}, {}};
+  Forest o{factor::expr::build_forest(es, !plain.empty()), {}, {rs.begin(), rs.end()}, {}, {}};
   o.leaves = ft.x.ids(o.d.features);
   o.at.resize(o.d.nodes.size());
   for (size_t k = 0; k < o.r.size(); ++k) {
@@ -167,7 +167,7 @@ protected:
 
   base::exec::ForkJoin &ex_;
   const Block *c_ = nullptr;
-  const factor::Dag *d_ = nullptr;
+  const factor::expr::Dag *d_ = nullptr;
 
 private:
   // 同一节点到根的因子根 ks: 逐根 open → view (Stat 出 RootView) → close
@@ -197,8 +197,8 @@ public:
 
   explicit Backend(base::exec::ForkJoin &ex) : BackendBase(ex) {}
 
-  static double work(const factor::Dag &d) { return kPlaneBytes * d.n_slots + 3.0; }
-  static double dev(const factor::Dag &, int) { return 0.0; }
+  static double work(const factor::expr::Dag &d) { return kPlaneBytes * d.n_slots + 3.0; }
+  static double dev(const factor::expr::Dag &, int) { return 0.0; }
 
   void bind(const Block &c) { c_ = &c; }
   void drop() {
@@ -221,7 +221,7 @@ public:
   }
 
   template <class Visit>
-  bool walk_dag(const std::atomic<bool> &cancel, const factor::Dag &d, std::span<const LeafId> leaves, const uint8_t *need, Visit &&visit) {
+  bool walk_dag(const std::atomic<bool> &cancel, const factor::expr::Dag &d, std::span<const LeafId> leaves, const uint8_t *need, Visit &&visit) {
     in_ = leaves_of(block(), leaves);
     d_ = &d;
     const Span &sh = c_->s;
@@ -282,8 +282,8 @@ public:
   Backend(const Backend &) = delete;
   Backend &operator=(const Backend &) = delete;
 
-  static double work(const factor::Dag &) { return 4.0 + kPlaneBytes; }
-  static double dev(const factor::Dag &d, int H) { return kPlaneBytes * (static_cast<double>(d.features.size()) + d.n_slots) + 5.0 + 7.0 * H; }
+  static double work(const factor::expr::Dag &) { return 4.0 + kPlaneBytes; }
+  static double dev(const factor::expr::Dag &d, int H) { return kPlaneBytes * (static_cast<double>(d.features.size()) + d.n_slots) + 5.0 + 7.0 * H; }
 
   void bind(const Block &c) {
     c_ = &c;
@@ -332,7 +332,7 @@ public:
   }
 
   template <class Visit>
-  bool walk_dag(const std::atomic<bool> &cancel, const factor::Dag &d, std::span<const LeafId> leaves, const uint8_t *need, Visit &&visit) {
+  bool walk_dag(const std::atomic<bool> &cancel, const factor::expr::Dag &d, std::span<const LeafId> leaves, const uint8_t *need, Visit &&visit) {
     inputs(leaves);
     if (d.n_slots > static_cast<int>(dp_.slots.size()))
       evict_unused_x((static_cast<size_t>(d.n_slots) - dp_.slots.size()) * (sizeof(float) + 1) * n_);
@@ -513,7 +513,7 @@ private:
       });
     if ((need & kNeedAlpha) != 0) {
       const int in0 = F.d.nodes[static_cast<size_t>(i)].in[0];
-      const factor::DagNode &an = F.d.nodes[static_cast<size_t>(in0)];
+      const factor::expr::DagNode &an = F.d.nodes[static_cast<size_t>(in0)];
       if (an.op < 0) {
         const factor::HostPlane *q = c_->x.find(F.leaves[static_cast<size_t>(an.feature)]);
         v.alpha = {q->v.data(), q->m.data()};
@@ -597,7 +597,7 @@ int plan_forest(base::exec::ForkJoin &ex, const Block &c, const Forest &F, std::
 template <class E, class Ps>
 Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std::string> dead, std::span<Ps> ps, std::span<double> ms) {
   assert(ps.size() == Fr.size() && ms.size() == Fr.size() && dead.size() == Fr.d.roots.size());
-  const std::vector<factor::DagNode> &nd = Fr.d.nodes;
+  const std::vector<factor::expr::DagNode> &nd = Fr.d.nodes;
   std::vector<uint8_t> need;
   if (plan_forest(eng.ex(), c, Fr, dead, need) == 0)
     return Rc::Ok;
@@ -651,12 +651,12 @@ public:
   Need need() const {
     const int R = static_cast<int>(ps_.size()), look = roots_.look(sc_.ft->seg);
     const FeatureTable &ft = *sc_.ft;
-    const auto work = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::work(d) : Backend<Cpu>::work(d); };
-    const auto dev = [&](const factor::Dag &d) { return gpu_ ? Backend<Gpu>::dev(d, hd_.n) : Backend<Cpu>::dev(d, hd_.n); };
+    const auto work = [&](const factor::expr::Dag &d) { return gpu_ ? Backend<Gpu>::work(d) : Backend<Cpu>::work(d); };
+    const auto dev = [&](const factor::expr::Dag &d) { return gpu_ ? Backend<Gpu>::dev(d, hd_.n) : Backend<Cpu>::dev(d, hd_.n); };
     Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = (gpu_ ? Backend<Gpu>::kRanks : Backend<Cpu>::kRanks) && R > 0},
            .bands = R > 0 ? bands_of(look, hd_, ft.seg) : Bands{.front = (look + ft.seg - 1) / ft.seg},
-           .work = work(factor::Dag{}),
-           .dev = dev(factor::Dag{}),
+           .work = work(factor::expr::Dag{}),
+           .dev = dev(factor::expr::Dag{}),
            .fixed = Ps::bytes(hd_.n) * R + Ps::scratch(hd_.n)};
     for (const Forest &f : fs_) {
       for (const LeafId id : f.leaves)

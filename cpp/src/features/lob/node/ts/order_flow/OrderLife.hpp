@@ -33,7 +33,7 @@ public:
   static_assert(n_marketable_bid == 2 * kNt * 2 * kNd && kCount == 2 * kNt * 2 * kNd + 2);
   float y[kCount] = {};
 
-  explicit OrderLife(const lob::book::TickData &td) : td_(td) {}
+  explicit OrderLife(const lob::TickData &td) : td_(td) {}
 
   inline void compute() {
     const auto &lob = td_.lob;
@@ -48,11 +48,11 @@ public:
       if (ord_reliable(lob, pas))
         hit(bucket_[0][age_bucket(now, lob.ord_tick[pas])][pas], lob.price, v);
       switch (lob.ord_role[act]) { // 主动方首笔成交 → 一张到达即成交的委托
-      case lob::book::OrderRole::Aggressor:
+      case lob::OrderRole::Aggressor:
         if (lob.ord_rest[act] == 0)
           market_[act] += 1.0f;
         break;
-      case lob::book::OrderRole::Resting:
+      case lob::OrderRole::Resting:
         if (ord_reliable(lob, act) && lob.ord_rest[act] == lob.ord_orig[act])
           market_[act] += 1.0f;
         break;
@@ -106,7 +106,7 @@ private:
     market_[0] = market_[1] = 0.0f;
   }
 
-  const lob::book::TickData &td_;
+  const lob::TickData &td_;
   float bucket_[2][kNt + 1][2][kNd] = {}; // [事件 fill/cancel][桶][侧][amt, vol, n]
   float market_[2] = {};
 };

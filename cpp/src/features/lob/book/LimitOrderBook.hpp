@@ -13,7 +13,7 @@
 #include "lib/rule/AClock.hpp"
 #include "lib/rule/Sec.hpp"
 
-namespace features::lob::book {
+namespace features::lob {
 
 // ============================================================================
 // 订单簿
@@ -46,7 +46,7 @@ public:
 
   // 生命周期 (成对): core.begin_day → bind → run_frame → core.end_day → unbind
   //   core 收盘之后才 unbind: 写出口的盘口 (depth_buf) 指向本簿价位, 收盘末分钟的结算还要读
-  //   无特征侧重放 (lob::book::Replay, features/lob/book/Replay.hpp): bind(sink) → begin_frame → process… → unbind
+  //   无特征侧重放 (lob::Replay, features/lob/book/Replay.hpp): bind(sink) → begin_frame → process… → unbind
   // 换绑资产. 前置条件: 未绑定 (刚构造或已 unbind(), 簿因此是干净的).
   // 每单内部的时序编排 (update_depth → 特征 → update_lob) 是本类的不变量,
   // 特征侧只是一个可换绑的出口 —— 这是回测/实盘一致性的一部分.
@@ -62,7 +62,7 @@ public:
     assert(tick_data_->asset_id == static_cast<uint32_t>(asset_id) && "bind: core/asset 不匹配");
   }
 
-  // 无特征侧绑定 (lob::book::Replay 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
+  // 无特征侧绑定 (lob::Replay 重放): 盘口写出口指向调用方的 TickData, 不跑 DAG.
   // 与回测绑定的唯一差异是 core_ == nullptr → 特征侧出口全部跳过 (if (core_), 恒真
   // 指针在回测热路径上是被完美预测的分支). 撮合/簿维护逐字节同一条路径.
   void bind(TickData *sink, size_t asset_id, rule::Exch exch) {
@@ -1339,4 +1339,4 @@ private:
   }
 };
 
-} // namespace features::lob::book
+} // namespace features::lob
