@@ -160,19 +160,29 @@ struct Hold {
 //   零股: 沪深主板 / 创业板步长 100, 不足 100 的零股只能一次卖完 ⇒ 部分卖出的股数 ≡ 0 或 ≡ 可卖 % 100 (连同全部零股); 科创板步长 1
 int64_t snap(const Hold &h, double unit, double x, bool down = false, bool by_bar = false);
 
-// 一个因子 (见文件头)
+// 池与因子只借用本次试算的输入, 目标才持有自己的股数
 struct Factor {
+  const std::string &key; // 回写按键认因子
   double weight = 0; // 占池 (策略份额 / 因子数)
   int cap = 0;       // 满仓只数
-  std::optional<std::vector<std::string>> members;
-  Bal theo;
+  const std::vector<std::string> *members = nullptr;
+  const Bal &theo;
   bool on = false;
   size_t pool = 0; // 所在池 (plan 的 pools 下标)
 };
 // 一个池 (见文件头)
 struct Pool {
   double cash = 0;
-  Bal held;
+  const Bal &held;
+};
+
+// 一次试算的截面: 资金序, 只借用同一份输入。codes 无 = 不限, 空集 = 不动。
+struct Trial {
+  const Terms &terms;
+  const Cfg &cfg;
+  std::vector<Pool> pools;
+  std::vector<Factor> factors;
+  std::optional<std::set<std::string>> codes;
 };
 
 // 要买的一只 (动的各只里目标高于卖后持仓的): 不可买 why / 不补 skip / 补的一腿
@@ -206,16 +216,18 @@ struct Plan {
   std::vector<Target> targets;
   std::vector<Order> orders; // 卖单在前
   int sec = -1;              // 行情最新当日秒
+
+  int64_t target(const std::string &code, int64_t balance) const {
+    const auto i = want.find(code);
+    return i == want.end() ? balance : i->second;
+  }
 };
 
-// codes = 范围另限的代码 (选中一只 / 一份未分配); 行情还没覆盖到 (持仓 / 负债 / 范围内因子的成员) → 无
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Pool> &pools,
-                         const std::vector<Factor> &factors, const std::optional<std::set<std::string>> &codes, const Cfg &cfg);
+bool covers(const Snapshot &s, const Quotes &quotes); // 持仓与负债各只的行情齐了
+// 读时与此刻的行情 (执行时同一份); 行情还没覆盖到 → 无
+std::optional<Plan> plan(const Snapshot &s, const Quotes &px0, const Quotes &quotes, const Trial &trial);
 // 读时的账户 (与试算的「现」栏同一式, 价 = 快照里的券商现价; 可用保证金 = 客户端的): 试算没出时的「现」栏 / 归属的一帧 (live/trade/Attrib.hpp split)
 Sheet now_of(const Snapshot &s);
-// codes 里可作担保品买入的 (行情订阅 / 名单行的买入按钮)
-std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &terms);
-
 // 卖出股数: 按目标 = 试算自定的, 否则 c.sells 里的; 至多可卖 (试算未随配置重算时, 滑杆照配置显示)
 int64_t selling(const Hold &h, const Cfg &c);
 // 卖出总 bar (按比例) 的读 ⇄ 写, 三段口径见 Hold::span / part / full:

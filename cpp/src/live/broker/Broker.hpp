@@ -119,12 +119,19 @@ struct Snapshot {
   Keyed<Debt> debts; // 按代码
   Account account;
   int at = -1; // 本轮读完于 (当日秒); Driver::read 不填, Broker 填
+
+  int64_t balance(const std::string &code) const {
+    const Position *p = positions.find(code);
+    return p ? p->balance : 0;
+  }
 };
 
-// 账户里的各只: 持仓 ∪ 融资负债, 按代码去重 (持仓在前)
-std::vector<const Sec *> held(const Snapshot &s);
 // 已清仓仍负债: 融资负债里本只已无持仓 (余额 0) 的, 负债金额升序 (现金还款按此序还)
-std::vector<const Debt *> orphans(const Snapshot &s);
+struct Orphans {
+  std::vector<const Debt *> list;
+  double amount = 0;
+};
+Orphans orphans(const Snapshot &s);
 
 // ---- 拉: 两融条款 / 账本 ----
 
@@ -215,8 +222,9 @@ public:
   virtual std::unique_ptr<Mirror> mirror() { return nullptr; } // 不支持复现画面 = 空
 };
 
-// 刷新进度
+// 刷新进度与末份成功快照一并取
 struct Refresh {
+  std::shared_ptr<const Snapshot> snap; // 还没成功刷过 = 空
   trace::Spot at;   // 刷新线程此刻在哪 (段栈空 = 闲)
   std::string who;  // 最近一次接入的客户端标识
   std::string err;  // 上一轮失败原因
@@ -234,13 +242,12 @@ public:
   Broker(const Broker &) = delete;
   Broker &operator=(const Broker &) = delete;
 
-  std::shared_ptr<const Snapshot> snapshot() const; // nullptr = 还没成功刷过
   Refresh refresh() const;
 
-  void touch();         // GUI 每帧: 有人在看
-  void req();           // 要一轮 (不等)
-  void sync();          // 要一轮并等完; 失败 → Fail
-  void every(double s); // 定时周期 [s], 0 = 不定时
+  void touch();                           // GUI 每帧: 有人在看
+  void req();                             // 要一轮 (不等)
+  std::shared_ptr<const Snapshot> sync(); // 要一轮并等到快照; 失败 → Fail
+  void every(double s);                   // 定时周期 [s], 0 = 不定时
 
   Terms terms();
   Ledger ledger(base::Ymd from);

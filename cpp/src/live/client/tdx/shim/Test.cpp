@@ -73,12 +73,10 @@ std::string debts() {
   std::apply([](auto... t) { ((std::ignore = ui::open(decltype(t)::kOpen)), ...); }, tables::kReads);
   const Snapshot r = tables::reads();
   std::string s;
-  double sum = 0;
-  for (const Debt *d : orphans(r)) {
+  const Orphans os = orphans(r);
+  for (const Debt *d : os.list)
     s += strf("\n    %s %s %.2f", d->code.c_str(), d->name.c_str(), d->amount);
-    sum += d->amount;
-  }
-  return strf("负债 %zu 只 · 持仓 %zu 只 · 现金 %.2f · 负债 %.2f; 已清仓仍负债 %.2f:%s", r.debts.list.size(), r.positions.list.size(), r.account.cash, r.account.debt, sum, s.c_str());
+  return strf("负债 %zu 只 · 持仓 %zu 只 · 现金 %.2f · 负债 %.2f; 已清仓仍负债 %.2f:%s", r.debts.list.size(), r.positions.list.size(), r.account.cash, r.account.debt, os.amount, s.c_str());
 }
 
 // 账本一段 (资金流水与历史成交同窗), 逐 (日, 代码) 对上

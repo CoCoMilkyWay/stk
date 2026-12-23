@@ -133,9 +133,25 @@ void LiveHub::peek() {
   }
   task_at_ = c_->track.now();
   if (c_->broker) {
-    snap_ = c_->broker->snapshot();
+    const auto prev = snapshot();
     progress_ = c_->broker->refresh();
+    if (snapshot() != prev) {
+      orphans_ = live::orphans(*snapshot());
+      px0_.reset();
+    }
   }
+}
+
+void LiveHub::watch() {
+  watch_.update({snapshot(), in_->fund, in_->universe, in_->list, in_->terms.merged}, [&](Watch &w) {
+    const auto secs = watch_set(snapshot().get(), *in_);
+    w.syms.clear();
+    w.syms.reserve(secs.size());
+    for (const live::Sec &s : secs)
+      w.syms.push_back(sina_sym(s.code, s.exch));
+    const auto &t = in_->terms;
+    w.missing = t.raw && live::terms::missing(t.raw->terms, *t.local, secs);
+  });
 }
 
 void LiveHub::update(const data::asset::Info &info) {
@@ -155,7 +171,8 @@ void LiveHub::update(const data::asset::Info &info) {
     in_ = inputs(*c_);
   });
   peek();
-  if (!connected() || !snap_)
+  const auto &snap = snapshot();
+  if (!snap)
     return;
   // 隔日: 各因子等成交的买入作废 (当日委托收盘即撤)
   if (const base::Ymd d = base::today_ymd(); in_->fund->due_on != d && in_->fund->due_on) {
@@ -166,26 +183,34 @@ void LiveHub::update(const data::asset::Info &info) {
     in_ = inputs(*c_);
   }
   // 新快照齐了即对账 (缺价的下一帧再试, 对上了才算看过); 有事务在跑不对: 执行调仓末了自己回写, 先对会让错因子
-  if (snap_ != seen_snap_ && !busy()) {
-    doubt_ = live::attrib::whole(*snap_);
-    if (!doubt_.empty() || reconcile(snap_, false))
-      seen_snap_ = snap_;
+  if (snap != seen_snap_ && !busy()) {
+    doubt_ = live::attrib::whole(*snap);
+    if (!doubt_.empty() || reconcile(snap, false))
+      seen_snap_ = snap;
     in_ = inputs(*c_);
   }
   // 池占比随快照现价 / 池的账: 变了才换 (派生, 不落盘)
-  if (std::vector<double> es = shares_of(*in_->fund, *snap_); !std::ranges::equal(es, in_->fund->pools, {}, {}, &Fund::Pool::e)) {
+  split_.update({snap, in_}, [&](live::attrib::Split &sp) {
+    sp = live::attrib::split(*snap, books(*in_->fund), in_->cfg.lock);
+    const auto es = shares_of(*in_->fund, sp);
+    if (std::ranges::equal(es, in_->fund->pools, {}, {}, &Fund::Pool::e))
+      return;
     edit(*c_, &Core::in, [&](Inputs &x) {
+      if (x.fund != in_->fund)
+        return;
       auto f = std::make_shared<Fund>(*x.fund);
-      for (size_t k = 0; k < es.size() && k < f->pools.size(); ++k)
+      for (size_t k = 0; k < es.size(); ++k)
         f->pools[k].e = es[k];
       x.fund = f;
     });
     in_ = inputs(*c_);
-  }
+  });
+  watch();
   const base::Ymd d = base::today_ymd();
   for (const Pull p : kPulls) {
     base::Ymd &tried = tried_[static_cast<int>(p)];
-    if (tried < d && due(*c_, p, *snap_, d)) {
+    const auto at = pulled(p);
+    if (tried < d && (!at || base::add_days(at, spec(p).age) <= d || (p == Pull::Terms && watch_.val.missing))) {
       if (start(c_, spec(p).name, [p](Core &c) { pull_run(c, p); }))
         tried = d;
       return;
@@ -225,24 +250,9 @@ void LiveHub::tick(market::app::MarketHub &quote) {
     return;
   }
   c.broker->touch();
-  if (quote.started()) {
-    std::vector<std::string> syms;
-    for (const live::Sec &s : watch_set(snap_.get(), *in_))
-      syms.push_back(sina_sym(s.code, s.exch));
-    if (syms != watch_)
-      quote.watch(watch_ = std::move(syms));
-    if (const auto &y = quote.now().stock; y && y->watch && y->watch != seen_) {
-      seen_ = y->watch;
-      auto q = std::make_shared<live::Quotes>();
-      merge(*q, *y->watch);
-      take(c, snap_, std::move(q));
-      in_ = inputs(c);
-    }
-  }
   // 计划按资金序建，打分按计划序发布。
-  factor_.update({factor_out_.get(), in_->fund.get()}, [&](int &) {
-    std::map<std::string, Inputs::Book> books;
-    std::map<std::string, std::set<std::string>> pools;
+  factor_.update({factor_out_, in_->fund}, [&](int &) {
+    Inputs::Universe u;
     for (const FactorAt &a : flat(*in_->fund)) {
       const alpha::portfolios::LiveScore *s = score(a);
       if (!s)
@@ -258,32 +268,50 @@ void LiveHub::tick(market::app::MarketHub &quote) {
       for (size_t i = 0; i < s->A(); ++i)
         if (book.in[i])
           b.members.push_back(code_of(*s, i));
-      books.emplace(a.factor->key, std::move(b));
+      u.books.emplace(a.factor->key, std::move(b));
     }
     if (factor_out_)
       for (const auto &s : factor_out_->scores)
         if (s->why.empty())
-          if (std::set<std::string> &p = pools[s->pool]; p.empty())
+          if (std::set<std::string> &p = u.pools[s->pool]; p.empty())
             for (size_t i = 0; i < s->A(); ++i)
               p.insert(code_of(*s, i));
-    if (books != in_->books || pools != in_->pools) {
-      if (pools != in_->pools)
+    const bool changed = u.pools != in_->universe->pools;
+    if (changed || u.books != in_->universe->books) {
+      if (changed)
         seen_snap_.reset(); // 池成分变了: 池外未分配进池的判据跟着变, 下一帧重对
       edit(c, &Core::in, [&](Inputs &x) {
-        x.books = std::move(books);
-        x.pools = std::move(pools);
+        x.universe = std::make_shared<const Inputs::Universe>(std::move(u));
       });
       in_ = inputs(c);
     }
   });
+  const auto &snap = snapshot();
+  if (quote.started()) {
+    watch();
+    if (sent_ != watch_.gen) {
+      quote.watch(watch_.val.syms);
+      sent_ = watch_.gen;
+    }
+    if (const auto &y = quote.now().stock; y && y->watch && y->watch != seen_) {
+      seen_ = y->watch;
+      auto q = std::make_shared<live::Quotes>();
+      q->reserve(seen_->size());
+      merge(*q, *seen_);
+      quotes_ = std::move(q);
+      quote_sec_ = -1;
+      for (const auto &x : *seen_)
+        quote_sec_ = std::max(quote_sec_, x.sec);
+    }
+  }
   const Inputs &in = *in_;
 
-  board_.update({snap_.get(), in.price.quotes.get(), in.terms.local.get()}, [&](BoardView &cur) {
-    BoardView b{.snap = snap_, .quotes = in.price.quotes};
+  board_.update({snap, quotes_, in.terms.local}, [&](BoardView &cur) {
+    BoardView b{.snap = snap, .quotes = quotes_};
     b.err = live::guard([&] {
-      if (!snap_)
+      if (!snap)
         b.wait = "还没读到持仓与成交 (等刷新)";
-      else if (!in.price.quotes || !(b.frame = live::board::view(*snap_, *in.price.quotes)))
+      else if (!(b.frame = live::board::view(*snap, *quotes_)))
         b.wait = "等行情";
     });
     if (b.frame)
@@ -292,25 +320,23 @@ void LiveHub::tick(market::app::MarketHub &quote) {
     settle(cur, std::move(b));
   });
 
-  plan_.update({snap_.get(), in_.get()}, [&](PlanView &cur) {
-    PlanView p;
+  plan_.update({snap, quotes_, in_}, [&](PlanView &cur) {
+    if (snap && !px0_ && live::rebal::covers(*snap, *quotes_))
+      px0_ = quotes_;
+    PlanView p{.fund = in.fund};
     if (!in.terms.err.empty())
       p.err = in.terms.err;
     else if (!in.terms.merged)
       p.wait = strf("两融条款还没拉过 (%s)", spec(Pull::Terms).name);
-    else if (!snap_)
+    else if (!snap)
       p.wait = "还没读到信用账户 (等刷新)";
-    else if (in.price.snap != snap_ || !in.price.quotes)
+    else if (!px0_)
       p.wait = "等账户各只的行情";
     else
       p.err = live::guard([&] {
-        if (!(p.plan = plan_of(in, *snap_, trial_of(in))))
+        if (!(p.plan = live::rebal::plan(*snap, *px0_, *quotes_, trial_of(in))))
           p.wait = "等行情";
       });
-    if (p.plan)
-      p.now = p.plan->now;
-    else if (snap_)
-      p.now = live::rebal::now_of(*snap_);
     settle(cur, std::move(p));
   });
 }
@@ -333,14 +359,11 @@ std::unique_ptr<live::Mirror> LiveHub::mirror() const {
 std::vector<std::string> LiveHub::lists() const { return live::rebal::lists(); }
 
 void LiveHub::set_list(const std::string &name) {
-  std::vector<std::string> codes;
-  std::string err = name.empty() ? std::string{} : live::guard([&] { codes = live::rebal::read_list(name); });
-  edit(*c_, &Core::in, [&](Inputs &x) {
-    x.list.name = name;
-    x.list.codes = std::move(codes);
-    x.list.err = std::move(err);
-    derive_list(x);
-  });
+  auto list = std::make_shared<Inputs::List>();
+  list->name = name;
+  if (!name.empty())
+    list->err = live::guard([&] { list->codes = live::rebal::read_list(name); });
+  edit(*c_, &Core::in, [&](Inputs &x) { x.list = std::move(list); });
 }
 
 void LiveHub::edit_cfg(const std::function<void(live::rebal::Cfg &)> &f) {

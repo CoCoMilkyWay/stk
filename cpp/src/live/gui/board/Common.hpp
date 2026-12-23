@@ -99,13 +99,16 @@ inline ImVec4 weight_col(const std::optional<double> &w, double top) {
 
 // 归属的一帧 (live::attrib::split: 账户 · 持仓现价与融资占比 · 各池 / 池外的未分配 · 锁仓 · 池外现金; 没读到快照 = 空的一帧) + 页面的派生:
 //   摊平的因子与各自的目标 (试算对得上即其目标, 否则理论) · 试算
-struct View : live::attrib::Split {
-  std::vector<app::FactorAt> fs;
-  std::vector<const Bal *> tgt; // [因子]
+struct View {
+  const live::attrib::Split &split;
+  const std::vector<app::FactorAt> &fs;
+  const std::vector<std::vector<Pick>> &picks;
   const live::rebal::Plan *plan = nullptr;
+  const Bal &target(size_t k) const { return plan ? plan->tgt[k] : fs[k].factor->theo; }
+  int64_t want(const live::board::Row &r) const { return plan ? plan->target(r.code, r.balance) : r.balance; }
   // 持仓的取快照现价, 其余取行情
   double price(const std::string &c, const app::LiveHub &hub) const {
-    if (const auto i = prices.find(c); i != prices.end())
+    if (const auto i = split.prices.find(c); i != split.prices.end())
       return i->second;
     const auto &q = hub.board().quotes;
     const auto j = q ? q->find(c) : live::Quotes::const_iterator{};
@@ -114,41 +117,26 @@ struct View : live::attrib::Split {
   // 一份未分配 (池名, 空 = 池外) 的市值
   double free_mv(const std::string &home, const app::LiveHub &hub) const {
     double mv = 0;
-    for (const auto &[c, n] : free_in(home))
+    for (const auto &[c, n] : split.free_in(home))
       mv += static_cast<double>(n) * price(c, hub);
     return mv;
   }
   // c 的未分配: 各处之和 / 所在的那份 (先池后池外; 没有 = 空)
   int64_t free_at(const std::string &c) const {
     int64_t n = 0;
-    for (const auto &[home, b] : free)
+    for (const auto &[home, b] : split.free)
       if (const auto i = b.find(c); i != b.end())
         n += i->second;
     return n;
   }
   std::string home(const std::string &c) const {
-    for (const auto &[h, b] : free)
+    for (const auto &[h, b] : split.free)
       if (!h.empty() && b.contains(c))
         return h;
     return {};
   }
 };
-inline int64_t at(const Bal &b, const std::string &c) {
-  const auto i = b.find(c);
-  return i == b.end() ? 0 : i->second;
-}
-inline View view_of(const app::LiveHub &hub) {
-  View v;
-  v.fs = app::flat(hub.fund());
-  const app::PlanView &pv = hub.plan();
-  v.plan = pv.plan ? &*pv.plan : nullptr;
-  const bool ok = v.plan && v.plan->tgt.size() == v.fs.size();
-  for (size_t k = 0; k < v.fs.size(); ++k)
-    v.tgt.push_back(ok ? &v.plan->tgt[k] : &v.fs[k].factor->theo);
-  if (const live::Snapshot *s = hub.snapshot().get())
-    static_cast<live::attrib::Split &>(v) = live::attrib::split(*s, app::books(hub.fund()), hub.in().cfg.lock);
-  return v;
-}
+using live::rebal::at;
 
 inline bool focused(const app::LiveHub &hub, K k, const std::string &id = {}) {
   const app::Focus &f = hub.in().focus;
@@ -204,23 +192,17 @@ inline void dot(const ImVec4 &c) {
   ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + h * 0.25f, p.y + h * 0.5f), h * 0.22f, ImGui::GetColorU32(c));
 }
 
-// 因子 k 的各只 (理论 ∪ 目标), 按池内排名降序; 无排名的在后
-struct Pick {
-  std::string code;
-  std::optional<float> pct;
-  int64_t theo = 0, tgt = 0;
-};
 inline std::string rank_text(const std::optional<float> &p) { return p ? strf("前 %.0f%%", std::max(1.0f, (1 - *p) * 100)) : "无分"; }
 
 // ---- 各件入口 (实现: board/Overview.cpp · Select.cpp · Groups.cpp · Table.cpp) ----
-std::vector<Pick> picks_of(const app::LiveHub &hub, const View &v, size_t k);
+View view_of(const app::LiveHub &hub, TabBoardState &st);
 double actual(const app::LiveHub &hub, const View &v, size_t k, bool exp);
 void overview(app::LiveHub &hub, TabBoardState &st, const View &v);
 void lock_btn(app::LiveHub &hub, const std::string &code);
 void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v);
 void groups(app::LiveHub &hub, TabBoardState &st, const View &v);
 void confirm_repay(app::LiveHub &hub, TabBoardState &st);
-void info_line(app::LiveHub &hub, const std::set<std::string> &held);
+void info_line(app::LiveHub &hub);
 void confirm_run(app::LiveHub &hub, TabBoardState &st);
 void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::RiskHub &risk, TabBoardState &st, const View &v, const live::board::Frame &f, bool can);
 void journal(app::LiveHub &hub, bool priv);

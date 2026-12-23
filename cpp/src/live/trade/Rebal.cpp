@@ -38,7 +38,7 @@ std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double
     return std::nullopt;
   }
   const double amount = static_cast<double>(n) * *ref(q);
-  const auto [slip, full] = cost(q, s, amount);
+  const auto impact = slip(q, s, amount);
   Order o;
   static_cast<Sec &>(o) = x;
   o.side = s;
@@ -46,9 +46,9 @@ std::optional<Order> leg(const Quote &q, int s, int64_t n, int64_t min_n, double
   o.qty = n;
   o.price = price;
   o.amount = amount;
-  o.slip = slip.value_or(0);
+  o.slip = impact ? impact->cost : 0;
   o.fee = fee(amount, s, f);
-  o.full = full;
+  o.full = impact && impact->full;
   return o;
 }
 
@@ -150,36 +150,20 @@ Sheet sheet(double assets, double net, double debt, double cash, double fin, std
   return {assets, net, debt, cash, assets - cash, fin, X, (assets - cash) / net, debt ? std::optional<double>(assets / debt) : std::nullopt};
 }
 
-Prices prices(const Bal &bal, const Keyed<Debt> &debts, const Quotes &quotes) {
-  Prices price;
-  for (const auto &[c, n] : bal)
-    price[c] = quote_at(quotes, c).price;
-  for (const Debt &d : debts.list)
-    price[d.code] = quote_at(quotes, d.code).price;
-  return price;
-}
-
-Bal balances(const Keyed<Position> &positions) {
-  Bal out;
-  for (const Position &h : positions.list)
-    out[h.code] = h.balance;
-  return out;
-}
-
-// 总资产 = 现金 + Σ 持仓 × 价 (px 须含各持仓; 试算 = 行情现价 ⇄ 读时 = 券商现价)
-double assets_of(const Snapshot &s, const Prices &price) {
-  double v = s.account.cash;
-  for (const Position &h : s.positions.list)
-    v += static_cast<double>(h.balance) * price.at(h.code);
-  return v;
-}
-
-// 融资持仓市值: Σ 融资部分 min(负债数量, 持仓) × 价 (px 须含持仓里有负债的各只)
-double fin_mv(const Bal &bal, const Keyed<Debt> &debts, const Prices &price) {
+// 融资持仓市值: Σ min(负债数量, 持仓) × 价
+double fin_mv(const Bal &bal, const Keyed<Debt> &debts, const Quotes &quotes) {
   double v = 0;
   for (const Debt &d : debts.list)
     if (const auto b = bal.find(d.code); b != bal.end())
-      v += static_cast<double>(std::min(d.qty, b->second)) * price.at(d.code);
+      v += static_cast<double>(std::min(d.qty, b->second)) * quote_at(quotes, d.code).price;
+  return v;
+}
+
+// 读时 ⇄ 试算: 券商现价 ⇄ 行情现价
+double assets_of(const Snapshot &s, const Quotes *quotes) {
+  double v = s.account.cash;
+  for (const Position &h : s.positions.list)
+    v += static_cast<double>(h.balance) * (quotes ? quote_at(*quotes, h.code).price : h.price);
   return v;
 }
 
@@ -198,20 +182,14 @@ nlohmann::json to_json(const Sheet &s) {
 // 持仓部分 S (见文件头「可用保证金」) = 担保部分 pledge − Σ 负债金额 × 融资保证金比例; 校准只用差, 两项各自成差:
 //   pledge: Σ 折算率 × 非融资部分市值 + Σ g(融资部分市值 − 负债金额); px 须含 bal 与 debts 各只; 不在条款表 (已调出担保品) = 折算率 0
 //   margin_delta: 负债金额从 debts0 变到 debts1 的那部分 × 比例 (没变的抵消); 变动的负债缺比例时无法算出卖后保证金
-double pledge(const Bal &bal, const Keyed<Debt> &debts, const Prices &price, const Terms &terms) {
-  std::set<std::string> codes;
-  for (const auto &[c, n] : bal)
-    codes.insert(c);
-  for (const Debt &d : debts.list)
-    codes.insert(d.code);
+double pledge(const Bal &bal, const Keyed<Debt> &debts, const Quotes &quotes, const Terms &terms) {
   double s = 0;
-  for (const std::string &code : codes) {
-    const auto b = bal.find(code);
+  for (const auto &[code, qty] : bal) {
     const Debt *d = debts.find(code);
-    const double n = static_cast<double>(b == bal.end() ? 0 : b->second);
+    const double n = static_cast<double>(qty);
     const double dq = static_cast<double>(d ? d->qty : 0), amount = d ? d->amount : 0;
     const Term *t = terms.find(code);
-    const double rate = t ? t->rate : 0, p = price.at(code), fin = std::min(dq, n);
+    const double rate = t ? t->rate : 0, p = quote_at(quotes, code).price, fin = std::min(dq, n);
     const double x = fin * p - amount;
     s += rate * (n - fin) * p + (x > 0 ? rate * x : x);
   }
@@ -313,19 +291,16 @@ std::string why(const Term *t) {
   return "";
 }
 
-std::vector<Sec> buyable(const std::vector<std::string> &codes, const Terms &terms) {
-  std::vector<Sec> out;
-  for (const std::string &c : codes)
-    if (const Term *t = terms.find(c); why(t).empty())
-      out.push_back(*t);
-  return out;
+bool covers(const Snapshot &s, const Quotes &quotes) {
+  const auto has = [&](const Sec &x) { return quotes.contains(x.code); };
+  return std::ranges::all_of(s.positions.list, has) && std::ranges::all_of(s.debts.list, has);
 }
 
-std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quotes, const Terms &terms, const std::vector<Pool> &pools,
-                         const std::vector<Factor> &factors, const std::optional<std::set<std::string>> &codes, const Cfg &cfg) {
+std::optional<Plan> plan(const Snapshot &s, const Quotes &px0, const Quotes &quotes, const Trial &trial) {
+  const auto &[terms, cfg, pools, factors, codes] = trial;
   assert(std::ranges::all_of(factors, [&](const Factor &f) { return f.pool < pools.size(); }));
   const auto has = [&](const std::string &c) { return quotes.contains(c); };
-  if (!std::ranges::all_of(held(s), [&](const Sec *x) { return has(x->code); }))
+  if (!covers(s, quotes))
     return std::nullopt;
   std::set<std::string> all; // 涉及的代码: 持仓 ∪ 各因子理论 ∪ 范围内因子的成员, 锁仓的除外
   for (const Position &h : s.positions.list)
@@ -342,9 +317,13 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     return std::nullopt;
   const Account &account = s.account;
   const Keyed<Position> &positions = s.positions;
-  const Bal bal0 = balances(positions);
-  const Prices px = prices(bal0, s.debts, quotes);
-  const double assets = assets_of(s, px);
+  // 保证金按持仓与负债的并集算; 只有负债的记 0 股, 不因此列入调仓范围
+  Bal bal0;
+  for (const Position &h : positions.list)
+    bal0.emplace(h.code, h.balance);
+  for (const Debt &d : s.debts.list)
+    bal0.try_emplace(d.code, 0);
+  const double assets = assets_of(s, &quotes);
   const double band = rule::kRebalBand * assets;
   const auto price = [&](const std::string &c) { return quote_at(quotes, c).price; };
   std::vector<double> money; // [池] 池资金
@@ -358,7 +337,9 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   Plan pl;
   // ---- 因子目标: 范围内且有成员的 = 各成员等权一份, 否则 = 理论 ----
   for (const Factor &f : factors) {
-    Bal t = f.theo;
+    Bal t;
+    if (!f.on || !f.members || codes)
+      t = f.theo;
     if (f.on && f.members) {
       assert(f.cap > 0);
       Bal m;
@@ -475,9 +456,9 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
   // 可用保证金按读时校准: 读时客户端 X 已含读时的现金与利息, 只把持仓部分 S 从 (读时持仓, 读时负债, 读时现价 px0) 换到 (持仓, 负债, 现价 px);
   //   卖前卖后同一组代码 (卖光的留 0 股, 还清的留 0 负债), 现价同一份
   const double S0 = pledge(bal0, s.debts, px0, terms);
-  const double X_now = account.avail + pledge(bal0, s.debts, px, terms) - S0;
+  const double X_now = &quotes == &px0 ? account.avail : account.avail + pledge(bal0, s.debts, quotes, terms) - S0;
   if (const auto delta = margin_delta(debts1, s.debts, terms))
-    pl.X = account.avail + pledge(bal, debts1, px, terms) - *delta - S0 + proceeds - pl.R;
+    pl.X = account.avail + pledge(bal, debts1, quotes, terms) - *delta - S0 + proceeds - pl.R;
 
   // ---- 池的钱: 卖单回款归池 (见文件头) → 各池预算 ----
   const size_t P = pools.size();
@@ -589,8 +570,8 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
     pl.use += o.amount, buy_cost += o.slip + o.fee;
   pl.cost += buy_cost;
   const double net = assets - account.debt;
-  pl.now = sheet(assets, net, account.debt, account.cash, fin_mv(bal0, s.debts, px), X_now);
-  pl.exp = sheet(assets - pl.cost - pl.R, net - pl.cost, account.debt - pl.R, pl.C - pl.use - buy_cost, fin_mv(bal, debts1, px),
+  pl.now = sheet(assets, net, account.debt, account.cash, fin_mv(bal0, s.debts, quotes), X_now);
+  pl.exp = sheet(assets - pl.cost - pl.R, net - pl.cost, account.debt - pl.R, pl.C - pl.use - buy_cost, fin_mv(bal, debts1, quotes),
                  bought.empty() ? pl.X : std::nullopt);
   // ---- 抵消: 各因子各自下单 − 净额下单 ----
   for (const auto &[c, w] : pl.want) {
@@ -609,11 +590,12 @@ std::optional<Plan> plan(const Snapshot &s, const Prices &px0, const Quotes &quo
 
 Sheet now_of(const Snapshot &s) {
   const Account &a = s.account;
-  Prices price;
-  for (const Position &h : s.positions.list)
-    price[h.code] = h.price;
-  const double assets = assets_of(s, price);
-  return sheet(assets, assets - a.debt, a.debt, a.cash, fin_mv(balances(s.positions), s.debts, price), a.avail);
+  const double assets = assets_of(s, nullptr);
+  double fin = 0;
+  for (const Debt &d : s.debts.list)
+    if (const Position *h = s.positions.find(d.code))
+      fin += static_cast<double>(std::min(d.qty, h->balance)) * h->price;
+  return sheet(assets, assets - a.debt, a.debt, a.cash, fin, a.avail);
 }
 
 nlohmann::json to_json(const Plan &p) {

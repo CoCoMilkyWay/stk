@@ -75,40 +75,35 @@ size_t home_of(const Inputs &in, const std::string &code) {
 }
 
 // 各池占总资产 (池序; Fund::Pool::e) 按快照 s 的现价: (Σ 持有 × 现价 + 现金) / 总资产
-std::vector<double> shares_of(const Fund &f, const live::Snapshot &s) {
-  const double assets = live::rebal::now_of(s).assets;
+std::vector<double> shares_of(const Fund &f, const live::attrib::Split &sp) {
+  const double assets = sp.account.assets;
   std::vector<double> o;
   for (const Fund::Pool &p : f.pools) {
     double v = p.cash;
     for (const auto &[c, n] : p.held)
-      if (const live::Position *h = s.positions.find(c))
-        v += static_cast<double>(n) * h->price;
+      if (const auto it = sp.prices.find(c); it != sp.prices.end())
+        v += static_cast<double>(n) * it->second;
     o.push_back(assets > 0 ? v / assets : 0);
   }
   return o;
 }
 
-Trial trial_of(const Inputs &in) {
+live::rebal::Trial trial_of(const Inputs &in) {
   using K = Focus::Kind;
   const Focus &f = in.focus;
-  Trial t;
+  live::rebal::Trial t{*in.terms.merged, in.cfg};
+  t.pools.reserve(in.fund->pools.size());
   for (const Fund::Pool &p : in.fund->pools)
     t.pools.push_back({p.cash, p.held});
-  for (const FactorAt &a : flat(*in.fund)) {
-    const Fund::Factor &x = *a.factor;
-    live::rebal::Factor r{.weight = a.strat->e / static_cast<double>(a.strat->facs.size()), .theo = x.theo, .on = in_scope(f, Focus::Use::Rebal, a), .pool = static_cast<size_t>(a.pool - in.fund->pools.data())};
-    if (const Inputs::Book *b = in.book(x.key))
-      r.cap = b->cap, r.members = b->members;
-    t.keys.push_back(x.key);
-    t.facs.push_back(std::move(r));
-  }
+  each(*in.fund, [&](const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a) {
+    const Inputs::Book *b = in.book(a.key);
+    t.factors.push_back({.key = a.key, .weight = s.e / static_cast<double>(s.facs.size()),
+                         .cap = b ? b->cap : 0, .members = b ? &b->members : nullptr, .theo = a.theo,
+                         .on = in_scope(f, Focus::Use::Rebal, p, s, a), .pool = static_cast<size_t>(&p - in.fund->pools.data())});
+  });
   if (f.kind == K::Stock || f.kind == K::Free || f.kind == K::Lock)
     t.codes = f.kind == K::Stock ? std::set<std::string>{f.id} : std::set<std::string>{};
   return t;
-}
-
-std::optional<live::rebal::Plan> plan_of(const Inputs &in, const live::Snapshot &s, const Trial &t) {
-  return live::rebal::plan(s, *in.price.px0, *in.price.quotes, *in.terms.merged, t.pools, t.facs, t.codes, in.cfg);
 }
 
 } // namespace detail
@@ -203,7 +198,7 @@ bool LiveHub::reconcile(const std::shared_ptr<const live::Snapshot> &s, bool for
   live::rebal::Prices sell, buy;
   for (const auto &[want, side, px] : {std::tuple{live::attrib::sold(bs, bal), live::kSell, &sell}, std::tuple{live::attrib::filled(bs, bal, in_->cfg.lock), live::kBuy, &buy}})
     for (const auto &[c, n] : want) {
-      const std::optional<double> p = trade_px(*s, *in_, c, side);
+      const std::optional<double> p = trade_px(*s, quotes_.get(), c, side);
       if (!p) {
         doubt_ = strf("%s 要%s却取不到%s价 (等行情)", c.c_str(), side < 0 ? "让出" : "补成", live::side_name(side));
         return false;
@@ -294,7 +289,7 @@ void LiveHub::attribute(const Focus &f) {
   assert(can_attribute());
   const Inputs &in = *in_;
   const std::vector<FactorAt> fs = flat(*in.fund);
-  const live::attrib::Split sp = live::attrib::split(*snap_, books(*in.fund), in.cfg.lock);
+  const live::attrib::Split &sp = split();
   const double assets = sp.account.assets;
   std::vector<std::pair<std::string, live::attrib::Claim>> got; // (因子键, 认领)
   for (const Fund::Pool &p : in.fund->pools) {
@@ -351,10 +346,10 @@ void LiveHub::release(const Focus &f) {
 
 const LiveFactorService *LiveHub::factor_service() const { return factors_.get(); }
 
-bool LiveHub::can_attribute() const { return snap_ && snap_ == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy(); }
+bool LiveHub::can_attribute() const { return snapshot() && snapshot() == seen_snap_ && doubt_.empty() && wipe_.empty() && !busy(); }
 
 void LiveHub::set_lock(const std::string &code, bool on) {
-  assert(snap_ && snap_->positions.find(code));
+  assert(snapshot() && snapshot()->positions.find(code));
   edit(*c_, &Core::in, [&](Inputs &x) {
     if (on) { // 退出归属: 出各池的持有与理论持股 (池资金随之少了这份市值)
       auto f = std::make_shared<Fund>(*x.fund);

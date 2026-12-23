@@ -13,22 +13,14 @@ namespace live {
 
 bool synced(const Position &h, const Traded *f) { return h.balance <= 0 || h.traded == (f ? f->qty : Sides<int64_t>{}); }
 
-std::vector<const Sec *> held(const Snapshot &s) {
-  std::vector<const Sec *> out;
-  for (const Position &p : s.positions.list)
-    out.push_back(&p);
+Orphans orphans(const Snapshot &s) {
+  Orphans out;
   for (const Debt &d : s.debts.list)
-    if (!s.positions.find(d.code))
-      out.push_back(&d);
-  return out;
-}
-
-std::vector<const Debt *> orphans(const Snapshot &s) {
-  std::vector<const Debt *> out;
-  for (const Debt &d : s.debts.list)
-    if (const Position *p = s.positions.find(d.code); d.amount > 0 && (!p || p->balance == 0))
-      out.push_back(&d);
-  std::ranges::stable_sort(out, {}, &Debt::amount);
+    if (d.amount > 0 && !s.balance(d.code))
+      out.list.push_back(&d);
+  std::ranges::stable_sort(out.list, {}, &Debt::amount);
+  for (const Debt *d : out.list)
+    out.amount += d->amount;
   return out;
 }
 
@@ -58,7 +50,6 @@ struct Broker::Core : base::Detached {
   std::unique_ptr<Driver> d;
   trace::Track track;
 
-  std::shared_ptr<const Snapshot> shown;
   Refresh progress{.every = kEvery};
   bool hushed = false;                   // 批量下单期间, 不自起刷新 (事务一次一件, 不嵌套)
   uint64_t asked = 0, done = 0;          // 要过 / 刷完的轮号
@@ -165,7 +156,7 @@ struct Broker::Core : base::Detached {
       msg = guard([&] { next = std::make_shared<const Snapshot>(round()); });
     std::lock_guard lk(mu);
     if (next)
-      shown = std::move(next);
+      progress.snap = std::move(next);
     last = Clock::now();
     done = n;
     progress.down = std::move(down);
@@ -184,11 +175,6 @@ Broker::Broker(std::unique_ptr<Driver> d) : c_(std::make_shared<Core>()) {
 
 Broker::~Broker() { c_->halt(); }
 
-std::shared_ptr<const Snapshot> Broker::snapshot() const {
-  std::lock_guard lk(c_->mu);
-  return c_->shown;
-}
-
 Refresh Broker::refresh() const {
   Refresh r;
   {
@@ -206,13 +192,15 @@ void Broker::touch() {
 
 void Broker::req() { c_->want(); }
 
-void Broker::sync() {
+std::shared_ptr<const Snapshot> Broker::sync() {
   const uint64_t n = c_->want();
   std::unique_lock lk(c_->mu);
   c_->cv.wait(lk, [&] { return c_->done >= n || c_->stop; });
   need(!c_->stop, "已断开");
   need(c_->progress.down.empty(), "接不上客户端: " + c_->progress.down);
   need(c_->progress.err.empty(), "刷新失败: " + c_->progress.err);
+  assert(c_->progress.snap);
+  return c_->progress.snap;
 }
 
 void Broker::every(double s) {

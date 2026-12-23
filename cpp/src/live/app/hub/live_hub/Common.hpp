@@ -78,12 +78,9 @@ inline const std::string &local_name(const live::terms::Local &l, const std::str
   return i != l.end() && i->second.exch == rule::exch_of(code) && !i->second.name.empty() ? i->second.name : fallback;
 }
 
-// 名单的派生: 其中可买的 (随条款)
-inline void derive_list(Inputs &x) { x.list.buy = x.terms.merged ? live::rebal::buyable(x.list.codes, *x.terms.merged) : std::vector<live::Sec>{}; }
-// 两组的派生: 条款 = 券商的合本地库; 名单
+// 条款 = 券商的合本地库
 inline void derive(Inputs &x) {
   x.terms.merged = x.terms.raw ? std::make_shared<const live::Terms>(live::terms::merged(x.terms.raw->terms, *x.terms.local)) : nullptr;
-  derive_list(x);
 }
 
 // 落盘的两本账 (对仗): 池的 (持有 / 现金; 池占比派生不落) ⇄ 因子的 (理论持股 / 等成交的买入 / 上次调仓)
@@ -122,29 +119,16 @@ struct AttribFile {
 };
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(AttribFile, strats, pools, facs, lock, due_on)
 
-// 试算的池 (池的账: 现金 / 持有) 与因子 (见 live/trade/Rebal.hpp; 占池 = 策略份额 / 因子数) + 范围另限的代码, 随选中 (因子 = 调仓范围 in_scope Rebal):
-//   一只 = 只这只; 一份未分配 / 锁仓 = 空 (调仓本就不动它们); 其余不限
-struct Trial {
-  std::vector<live::rebal::Pool> pools;
-  std::vector<std::string> keys; // [因子] 键
-  std::vector<live::rebal::Factor> facs;
-  std::optional<std::set<std::string>> codes;
-};
-
 // ---- 资金 (live_hub/Fund.cpp) ----
 Saved saved_of(const Fund &f);
 Fund build(const std::vector<std::string> &order, const Saved &s);
 void save_attrib(const Fund &f, const std::set<std::string> &lock);
-std::vector<double> shares_of(const Fund &f, const live::Snapshot &s);
-Trial trial_of(const Inputs &in);
-std::optional<live::rebal::Plan> plan_of(const Inputs &in, const live::Snapshot &s, const Trial &t);
+std::vector<double> shares_of(const Fund &f, const live::attrib::Split &sp);
+live::rebal::Trial trial_of(const Inputs &in);
 // ---- 行情 (live_hub/Quote.cpp) ----
 std::vector<live::Sec> watch_set(const live::Snapshot *snap, const Inputs &in);
-std::optional<double> trade_px(const live::Snapshot &s, const Inputs &in, const std::string &code, int side);
-void take(Core &c, const std::shared_ptr<const live::Snapshot> &snap, std::shared_ptr<const live::Quotes> q);
-void fetch(Core &c, data::api::sina::Client &cl, const std::shared_ptr<const live::Snapshot> &snap, const std::vector<live::Sec> &secs);
+std::optional<double> trade_px(const live::Snapshot &s, const live::Quotes *quotes, const std::string &code, int side);
 // ---- 事务 (live_hub/Txn.cpp) ----
-bool due(Core &c, Pull p, const live::Snapshot &s, base::Ymd d);
 void pull_run(Core &c, Pull p);
 bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(Core &)> fn);
 

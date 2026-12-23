@@ -122,11 +122,11 @@ Terms merged(const Terms &raw, const Local &local) {
   return out;
 }
 
-bool missing(const Terms &raw, const Local &local, const std::vector<std::string> &codes) {
-  return std::ranges::any_of(codes, [&](const std::string &code) {
-    if (raw.find(code))
+bool missing(const Terms &raw, const Local &local, const std::vector<Sec> &secs) {
+  return std::ranges::any_of(secs, [&](const Sec &s) {
+    if (raw.find(s.code))
       return false;
-    const auto i = local.find(code);
+    const auto i = local.find(s.code);
     return i == local.end() || (i->second.listed && i->second.exch != rule::kExchBj);
   });
 }

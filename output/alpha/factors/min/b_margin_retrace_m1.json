@@ -1,0 +1,6 @@
+{
+ "type": "excess",
+ "name_cn": "融资回撤B",
+ "expr": "$1 = CsZ(TsAdd(TsSub(TsAdd(TsSub(CsRank(bar.1d.list_age), CsRank(bar.1d.shares_yoy)), TsSub(CsRank(TsDiv(bar.1d.rz_bal, bar.5m.mcap)), CsRank(bar.1d.holder_chg))), CsRank(bar.1d.amt_20d)), CsRank(bar.1d.ret_12_1))); CsRank(TsSub(TsMul($1, TsMul($1, $1)), CsZ(TsAdd(CsRank(bar.1m.ret_lag30), CsRank(TsLogRatio(bar.1m.close, bar.1d.pre_close))))))",
+ "note": "上市久、筹码集中且股本稳定，融资持仓较高、长势强而月成交清淡者优先：慢分立方稳定两端，半小时与日内回落择时，赚趋势中的短线修复。"
+}

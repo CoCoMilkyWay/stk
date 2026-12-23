@@ -211,13 +211,12 @@ Cache pull(Broker &b) {
   l.flows = merge(l.flows, from, std::move(fresh.flows));
   l.deals = splice("历史成交", l.deals, from, std::move(fresh.deals));
   match(l.flows, l.deals);
+  std::shared_ptr<const Snapshot> s;
   {
     trace::Span sp("核对");
     trace::live("刷新持仓, 核对资金流水…");
-    b.sync();
+    s = b.sync();
   }
-  const std::shared_ptr<const Snapshot> s = b.snapshot();
-  need(s != nullptr, "持仓 / 成交 / 信用账户没读到");
   const std::string off = reconcile(l.flows, *s);
   need(off.empty(), "资金流水累计的持仓 + 今日成交对不上券商持仓 (代码 流水/券商): " + off);
   c.pulled = base::today_ymd();

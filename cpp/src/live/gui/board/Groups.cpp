@@ -43,7 +43,7 @@ void progress(app::LiveHub &hub) {
   const live::Refresh &g = hub.refresh();
   const auto &snap = hub.snapshot();
   ImGui::Text("%s · 读于 %s · 行情 %s · %s", hub.client().name, base::hms(snap ? snap->at : -1).c_str(),
-              base::hms(hub.in().price.sec).c_str(), g.who.empty() ? "未接入" : g.who.c_str());
+              base::hms(hub.quote_sec()).c_str(), g.who.empty() ? "未接入" : g.who.c_str());
   bool any = false;
   const auto sep = [&] {
     if (any)
@@ -314,10 +314,9 @@ void rebal_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
   if (ImGui::IsItemHovered())
     kit::tip("范围 = 选中的对象 (总览 / 持仓表里点); 范围外的因子不动");
   if (v.plan) {
-    const live::Snapshot *s = hub.snapshot().get();
     int n = 0;
     for (const auto &[c, w] : v.plan->want)
-      if (const live::Position *h = s ? s->positions.find(c) : nullptr; w != (h ? h->balance : 0))
+      if (w != hub.snapshot()->balance(c))
         ++n;
     ImGui::SameLine();
     ImGui::TextDisabled("动 %d 只", n);
@@ -503,14 +502,6 @@ void sheet(const live::rebal::Sheet *n, const live::rebal::Sheet *e, bool priv, 
   end_fit(kHeads, fit);
 }
 
-// 已清仓仍负债 (快照的, 欠款升序; 可空) 与其合计
-std::vector<const live::Debt *> orphans_of(const live::Snapshot *s, double &owe) {
-  std::vector<const live::Debt *> os = s ? live::orphans(*s) : std::vector<const live::Debt *>{};
-  owe = 0;
-  for (const live::Debt *d : os)
-    owe += d->amount;
-  return os;
-}
 // 还款比例 (全长 = 已清仓仍负债合计): top = 现金够还到的 [%]; pct = 拖过的 (截到 top), 否则 top;
 //   pct 到 100% = 全部还清 (cap = ∞: 各合约还到应还, 含其后计的利息, 不留尾巴), 否则 cap = pct × 合计 [元]
 struct Pay {
@@ -532,8 +523,7 @@ Pay pay_of(const TabBoardState &st, const live::Snapshot *s, double owe) {
 // 现金还款一行: 已清仓仍负债 只数 · 合计 (悬停列各只) · 还款比例 bar · 现金还款 (点了先确认)
 void repay_ctl(app::LiveHub &hub, TabBoardState &st) {
   const live::Snapshot *s = hub.snapshot().get();
-  double owe = 0;
-  const std::vector<const live::Debt *> os = orphans_of(s, owe);
+  const auto &[os, owe] = hub.orphans();
   const bool priv = hub.priv();
   ImGui::TextUnformatted("已清仓仍负债");
   ImGui::SameLine();
@@ -576,8 +566,7 @@ void confirm_repay(app::LiveHub &hub, TabBoardState &st) {
   if (!ImGui::BeginPopupModal("确认现金还款", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     return;
   const live::Snapshot *s = hub.snapshot().get();
-  double owe = 0;
-  const std::vector<const live::Debt *> os = orphans_of(s, owe);
+  const auto &[os, owe] = hub.orphans();
   const Pay pay = pay_of(st, s, owe);
   const bool priv = hub.priv();
   if (pay.full())
@@ -631,8 +620,8 @@ void groups(app::LiveHub &hub, TabBoardState &st, const View &v) {
   plan_sheet(hub, st);
   task_line(hub);
   row("账户");
-  const app::PlanView &pv = hub.plan();
-  sheet(pv.now ? &*pv.now : nullptr, pv.plan ? &pv.plan->exp : nullptr, hub.priv(), st.account_fit);
+  const auto *now = v.plan ? &v.plan->now : hub.snapshot() ? &v.split.account : nullptr;
+  sheet(now, v.plan ? &v.plan->exp : nullptr, hub.priv(), st.account_fit);
   repay_ctl(hub, st);
   ImGui::EndTable();
 }

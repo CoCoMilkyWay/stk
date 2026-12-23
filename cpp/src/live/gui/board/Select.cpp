@@ -37,7 +37,7 @@ void share_slider(app::LiveHub &hub, TabBoardState &st, const live::app::Fund::P
     kit::tip("%s", p.strats.size() == 1 ? "池里只这一个策略: 恒占池 100%" : "占池份额: 拖一个, 同池其余策略按比例跟着变 (恒和 100%)\n想留钱不动 = 把池现金划回池外");
 }
 void cash_slider(app::LiveHub &hub, TabBoardState &st, const View &v, const live::app::Fund::Pool &p) {
-  drag_slider(st, "cash|" + p.name, p.cash * 1e-4, (p.cash + std::max(0.0, v.out_cash)) * 1e-4, hub.priv() ? app::kMask : "%.1fW", [&](double x) { hub.set_cash(p.name, x * 1e4); });
+  drag_slider(st, "cash|" + p.name, p.cash * 1e-4, (p.cash + std::max(0.0, v.split.out_cash)) * 1e-4, hub.priv() ? app::kMask : "%.1fW", [&](double x) { hub.set_cash(p.name, x * 1e4); });
   if (ImGui::IsItemHovered())
     kit::tip("池现金 (默认黏性: 卖出回款全归本池): 拖 = 与池外现金互划, 至多划到池外现金用尽");
 }
@@ -46,7 +46,7 @@ void lock_btn(app::LiveHub &hub, const std::string &code) {
   const bool on = hub.in().cfg.lock.contains(code);
   const float h = ImGui::GetTextLineHeight();
   const ImVec2 p = ImGui::GetCursorScreenPos();
-  ImGui::BeginDisabled(!hub.snapshot() || hub.busy());
+  ImGui::BeginDisabled(!hub.snapshot() || !hub.snapshot()->balance(code) || hub.busy());
   if (ImGui::InvisibleButton(("##lock" + code).c_str(), ImVec2(h * 0.8f, h)))
     hub.set_lock(code, !on);
   const bool hover = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
@@ -134,7 +134,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
         kit::tip("池资金 = 持有 (黏性) + 池现金, 占总资产; 派生, 不可配");
     }
     flow(em * 10);
-    ImGui::TextDisabled("池外 %s · 现金 %s", pc(hub.fund().idle()).c_str(), money(hub, v.out_cash).c_str());
+    ImGui::TextDisabled("池外 %s · 现金 %s", pc(hub.fund().idle()).c_str(), money(hub, v.split.out_cash).c_str());
     if (ImGui::IsItemHovered())
       kit::tip("池外 = 池外未分配 + 锁仓 + 池外现金 (占总资产)\n池外现金 = 账户现金 − Σ 池现金 (池现金超出账户现金即负: 融资垫的); 选中池可与之互划");
     flow(em * 14);
@@ -179,7 +179,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     if (!p)
       return;
     flow(em * 10);
-    ImGui::TextDisabled("池资金 %s · 占总资产 %s", money(hub, p->e * v.account.assets).c_str(), pc(p->e).c_str());
+    ImGui::TextDisabled("池资金 %s · 占总资产 %s", money(hub, p->e * v.split.account.assets).c_str(), pc(p->e).c_str());
     flow(em * 10);
     ImGui::TextDisabled("池现金");
     cash_slider(hub, st, v, *p);
@@ -241,19 +241,19 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     const app::Inputs::Book *book = hub.in().book(x.key);
     const int cap = book ? book->cap : 0;
     const app::LiveHub::FactorInfo info = hub.info(x);
-    const double m = fa->share() * v.account.assets;
+    const double m = fa->share() * v.split.account.assets;
     flow(em * 30);
     ImGui::TextDisabled("进前 %s · 出前 %s · 满仓 %s 只 · 年换手 %s · 每只 %s · 上次调仓 %s", pc(x.in()).c_str(), pc(x.out()).c_str(), cap ? std::to_string(cap).c_str() : "—",
                         info.turn ? strf("%.0fx", *info.turn).c_str() : "—", cap ? money(hub, m / cap).c_str() : "—", x.last.empty() ? "—" : x.last.c_str());
     // 持有的各只 (排名降序)
     ImGui::TextDisabled("持有");
-    for (const Pick &q : picks_of(hub, v, k)) {
+    for (const Pick &q : v.picks[k]) {
       if (!q.theo)
         continue;
       flow(em * 12);
       link(hub, st, K::Stock, q.code, name_text(hub, q.code));
       ImGui::SameLine();
-      ImGui::TextDisabled("%s · %s%s", money(hub, static_cast<double>(q.theo) * v.price(q.code, hub)).c_str(), rank_text(q.pct).c_str(), v.fin_of(q.code) > 0 ? " · 融" : "");
+      ImGui::TextDisabled("%s · %s%s", money(hub, static_cast<double>(q.theo) * v.price(q.code, hub)).c_str(), rank_text(q.pct).c_str(), v.split.fin_of(q.code) > 0 ? " · 融" : "");
     }
     break;
   }
@@ -272,7 +272,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
       text_col(kHot, "锁仓: 退出归属、调仓不动");
     }
     for (size_t k = 0; k < v.fs.size(); ++k) {
-      const int64_t th = at(v.fs[k].factor->theo, code), tg = at(*v.tgt[k], code);
+      const int64_t th = at(v.fs[k].factor->theo, code), tg = at(v.target(k), code);
       if (!th && !tg)
         continue;
       flow(em * 14);
@@ -282,7 +282,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
       ImGui::SameLine();
       right_segs(std::array{Seg{text(), std::to_string(th)}, Seg{gray(), "→"}, Seg{kit::tint(static_cast<double>(tg - th), 0), std::to_string(tg)}});
     }
-    for (const auto &[home, b] : v.free)
+    for (const auto &[home, b] : v.split.free)
       if (const int64_t fr = at(b, code); fr > 0) {
         flow(em * 16);
         link(hub, st, K::Free, home, home.empty() ? "池外未分配" : pool_name(st, home) + " 未分配");
@@ -299,18 +299,15 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
           kit::tip("自动换手不卖它 (卖了回款先还负债, 被迫降杠杆); 手动卖掉后再进循环");
       }
     if (v.plan) {
-      const live::Snapshot *s = hub.snapshot().get();
-      const live::Position *h = s ? s->positions.find(code) : nullptr;
-      const int64_t bal = h ? h->balance : 0;
-      const auto w = v.plan->want.find(code);
-      const int64_t want = w == v.plan->want.end() ? bal : w->second;
+      const int64_t bal = hub.snapshot()->balance(code);
+      const int64_t want = v.plan->target(code, bal);
       const bool capped = v.plan->capped.contains(code);
       flow(em * 20);
       ImGui::TextDisabled("账户");
       ImGui::SameLine();
       ImGui::Text("%s → %s", money(hub, static_cast<double>(bal) * v.price(code, hub)).c_str(), money(hub, static_cast<double>(want) * v.price(code, hub)).c_str());
       ImGui::SameLine();
-      text_col(capped ? kRed : gray(), "/ 上限 " + money(hub, hub.in().cfg.cap * v.account.assets) + (capped ? " 封顶" : ""));
+      text_col(capped ? kRed : gray(), "/ 上限 " + money(hub, hub.in().cfg.cap * v.split.account.assets) + (capped ? " 封顶" : ""));
     }
     break;
   }
@@ -318,7 +315,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     const live::app::Fund::Pool *p = node.pool;
     ImGui::SameLine(0, 0);
     ImGui::TextDisabled(" › %s", p ? "未分配" : "池外未分配");
-    const Bal &free = v.free_in(f.id);
+    const Bal &free = v.split.free_in(f.id);
     std::vector<std::string> codes;
     for (const auto &[c, n] : free)
       codes.push_back(c);
@@ -332,7 +329,7 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
       flow(em * 14);
       link(hub, st, K::Stock, c, name_text(hub, c));
       ImGui::SameLine();
-      ImGui::TextDisabled("%s%s", money(hub, mv(c)).c_str(), v.fin_of(c) > 0 ? " · 融" : "");
+      ImGui::TextDisabled("%s%s", money(hub, mv(c)).c_str(), v.split.fin_of(c) > 0 ? " · 融" : "");
     }
     if (codes.empty()) {
       flow(em * 8);
@@ -345,15 +342,15 @@ void sel_ctl(app::LiveHub &hub, TabBoardState &st, const View &v) {
     ImGui::TextDisabled(" › 锁仓");
     flow(em * 20);
     ImGui::TextDisabled("退出归属、调仓不动; 点小锁 = 解锁, 回池外未分配");
-    for (const std::string &c : v.locks) {
+    for (const std::string &c : v.split.locks) {
       flow(em * 12);
       lock_btn(hub, c);
       ImGui::SameLine();
       link(hub, st, K::Stock, c, name_text(hub, c));
       ImGui::SameLine();
-      ImGui::TextDisabled("%s%s", money(hub, static_cast<double>(hub.snapshot()->positions.find(c)->balance) * v.price(c, hub)).c_str(), v.fin_of(c) > 0 ? " · 融" : "");
+      ImGui::TextDisabled("%s%s", money(hub, static_cast<double>(hub.snapshot()->balance(c)) * v.price(c, hub)).c_str(), v.split.fin_of(c) > 0 ? " · 融" : "");
     }
-    if (v.locks.empty()) {
+    if (v.split.locks.empty()) {
       flow(em * 8);
       ImGui::TextDisabled("无锁仓");
     }

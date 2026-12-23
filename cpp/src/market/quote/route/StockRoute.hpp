@@ -189,6 +189,8 @@ private:
     changes_[i].limit = limit(t);
     if (lo <= hi)
       mark(i, lo);
+    else if (before.traded() != t.traded())
+      mark(i, 0);
     else
       changes_[i].touched = std::min(changes_[i].touched, kSlots);
   }

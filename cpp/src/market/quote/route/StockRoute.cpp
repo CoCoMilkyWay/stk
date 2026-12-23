@@ -447,7 +447,7 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
     std::shared_ptr<const data::api::sina::Quote> &o = last_[i];
     if (o && o->date == q.date && o->sec == q.sec) // 快照时刻没动 = 本只没变
       continue;
-    if (call_price(o.get()) != call_price(&q) || (o && o->date == date_ && q.date != date_))
+    if (call_price(o.get()) != call_price(&q))
       mark(i, 0);
     o = std::make_shared<const data::api::sina::Quote>(q);
     quoted_ = dirty_ = true; // 盘口随快照时刻

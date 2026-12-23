@@ -57,8 +57,8 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -74,6 +74,12 @@ namespace live::gui {
 inline constexpr double kSlipOk = 10, kSlipHi = 20; // [万分之一]
 inline constexpr float kFontScale = 0.85f;          // 左栏字号 / 基准字号
 
+struct Pick {
+  std::string code;
+  std::optional<float> pct;
+  int64_t theo = 0, tgt = 0;
+};
+
 struct TabBoardState {
   struct OrderKey {
     uint64_t board = 0, plan = 0;
@@ -84,8 +90,22 @@ struct TabBoardState {
     std::map<std::string, std::vector<const live::Fill *>> fills;
     std::map<std::string, std::vector<const live::Pending *>> pendings;
   };
+  struct Factors {
+    std::vector<app::FactorAt> fs;
+    std::vector<std::vector<Pick>> picks; // [因子] 理论与目标的并, 池内排名序
+  };
+  struct Lines {
+    struct Legs {
+      const live::rebal::Hold *hold = nullptr;
+      const live::rebal::Target *target = nullptr;
+      const live::Term *buy = nullptr; // 候选行可买的条款
+    };
+    std::unordered_map<std::string, Legs> by_code;
+    std::vector<live::board::Row> tail; // 目标在前, 名单在后
+  };
   base::Stage<OrderKey, std::vector<size_t>> order;
-  base::Stage<uint64_t, std::set<std::string>> held;
+  base::Stage<std::pair<uint64_t, uint64_t>, Factors> factors;
+  base::Stage<std::pair<uint64_t, uint64_t>, Lines> lines;
   base::Stage<std::shared_ptr<const live::Snapshot>, Flows> flows;
   std::string sel;                                   // 选中的代码 (行情图看它)
   bool fin = false;                                  // 持仓行买入走融资

@@ -1,13 +1,13 @@
 // Live 任务的中枢: 一个 Broker (客户端适配表 live/client/registry/Registry.hpp 里选一个, 点「连接」才建) + 新浪行情 + 两融条款 + 下单 / 调仓 / 拉取事务, 券商无关;
 //   页面只认中枢, 不碰 Broker (刷新 / 定时 / 画面都经中枢转)
 //   快照: 后台改、GUI 每帧取, 一律不可变 shared_ptr (指针换了 = 换了一份): Broker 的 Snapshot, 中枢的 Inputs / Task / 最近几单;
-//     持仓帧按 (Snapshot, 行情, 本地库) 变了才重算 (名称: 本地库有的个股换本地简称, 否则券商的长简称), 试算按 (Snapshot, Inputs) 变了才重算 (base::Stage); 重算出的只是在等 (行情没齐等) 即留着上一份照显, 页面不跳
+//     持仓帧按 (Snapshot, 行情, 本地库) 重算, 试算按 (Snapshot, 行情, Inputs) 重算 (base::Stage); 只是在等 (行情没齐等) 即留着上一份照显
 //   每帧三个入口: update (任务级, 无论哪页) 本地库变了即重合条款、取快照、对账、两样拉取该拉了即起事务; factors (任务级, 无论哪页、连没连券商) 推进实盘因子;
 //     tick (Board 可见时, 前两者之后) 盯客户端、订阅行情、重算
-//   输入 Inputs 两组同形 (行情 / 两融条款: 原料 → 派生) + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
+//   输入 Inputs 两融条款 + 名单 + 资金 (池 › 策略 › 因子 + 理论持股) 与其此刻的缓冲本 + 选中 (= 调仓范围) + 调仓配置 + 两样拉取的拉于,
 //     改一样即整份换
 //   资金 Fund: 策略 = 组合 (output/alpha/portfolios, Board 加 / 移), 因子 = 其条目 (进 / 出线 = 条目的缓冲本 m / n, Portfolio 页加入时定), 池 = 条目所在的池;
-//     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/trade/Attrib.hpp) 每帧按快照现价重算池占比;
+//     池的账 (持有黏性 + 现金默认黏性, 池资金纯派生; 口径见 live/trade/Attrib.hpp) 按快照现价算池占比;
 //     策略与份额 / 池的账 / 理论持股 / 上次调仓 / 锁仓同落 output/live/attrib.json (一件, 同存同删): 新快照齐了即对账 (卖出价 = 当日成交均价 › 快照现价 › 行情现价, 都没有即不对)
 //     (不齐即不对、不调仓; 一次要清掉多只的全部归属即停下等页面确认, 其间不调仓; 锁仓里已不在持仓的随之清掉);
 //     自动归属 / 解除归属由页面点 (按选中的范围; 只此一种算法, 没有逐只的手动处理), 池现金与池外现金页面上划拨,
@@ -18,7 +18,7 @@
 //   实盘因子: 有策略 (attrib.json 读回即有) 即起 LiveFactorService, 每帧把新浪当日交它 —— 日内特征库开程序即建、后台一直推进, 不等 Board / 券商;
 //     所用各池的成分交新浪补分钟 K 插队 (重开后停机那段的缺口先补它们); 打分不进输入 (score(因子), 与摊平的策略对齐), 由之派生的各因子缓冲本成员与池的成分
 //     按 (打分, 资金) 变了才重算 (base::Stage; alpha::portfolios::live_book 按条目), 结果变了才换; 年换手 / 中文名 / 说明与组合计划同时解析
-//   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 每帧订阅给 MarketHub (与 Market 同一路新浪轮询, 改了即提前一轮), 订阅码的快照 (StockLive::watch) 换了才取用;
+//   行情: 要的码 (持仓、今日清仓、负债、各因子的成员与理论持股、名单里可买的) 订阅给 MarketHub, 订阅快照 (StockLive::watch) 与 Inputs 独立发布;
 //     事务另取: 试算现取此刻的; 单笔下单现取该只; 批量下单起一路只取这批盘口的连续流 (见执行调仓). 三处同一个取法 (live/app/service/QuoteFeed.hpp). 盘口列同帧复用其 5 档.
 //     快照读到后头一次取齐其各只的行情记作读时现价 (可用保证金按它校准, 见 live/trade/Rebal.hpp). 事务里取行情一律有界 (取不到即该步失败, 不卡)
 //   拉取 Pull: 两融条款 (live/pull/Terms.hpp) 与资金流水账本 (live/pull/Ledger.hpp) 同形 — 一件事务里 拉 → 存, 记下拉于; 人点即拉;
@@ -63,6 +63,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -236,15 +237,8 @@ inline bool in_scope(const Focus &f, Focus::Use u, const FactorAt &a) { return i
 // 选中 f 在资金树上的路径: 池 / 策略 / 因子 = 到它; 一份池内未分配 = 到其池; 其余 (或已不在树上) = 全空
 Path path_of(const Fund &fund, const Focus &f);
 
-// 持仓帧 / 试算的输入: 两组同形 (原料 → 派生; 合不了 / 读不出的原因) + 名单 + 资金与其缓冲本 + 选中 + 调仓配置; 另带两样拉取的拉于
+// GUI 与事务共享的输入; 行情由各自的调用方提供
 struct Inputs {
-  // 行情: 订阅的或事务现取的, 最新一份 → 最新时刻 / 快照的读时现价
-  struct Price {
-    std::shared_ptr<const live::Quotes> quotes;
-    int sec = -1;                               // 最新时刻 (当日秒)
-    std::shared_ptr<const live::Snapshot> snap; // px0 是哪份快照的读时现价
-    std::shared_ptr<const live::rebal::Prices> px0;
-  } price;
   // 两融条款: 券商的 (缓存) 合本地库的个股 → 合并的条款
   struct Terms {
     std::shared_ptr<const live::terms::Cache> raw;   // 还没拉过 = 空
@@ -252,13 +246,13 @@ struct Inputs {
     std::shared_ptr<const live::Terms> merged;       // raw 空 = 空
     std::string err;                                 // 本地库合不了 (没有两融明细等): 非空即不试算、不调仓
   } terms;
-  // 名单 (只供看与手动下单): 名单文件名 → 代码 → 其中可买的 (随条款)
+  // 名单只供看与手动下单, 其中可买的随条款订阅
   struct List {
     std::string name; // 空 = 不看
     std::vector<std::string> codes;
-    std::vector<live::Sec> buy;
     std::string err; // 读不出的原因
-  } list;
+  };
+  std::shared_ptr<const List> list = std::make_shared<const List>();
   std::shared_ptr<const Fund> fund;
   // 因子键 → 此刻的缓冲本 (alpha::portfolios::live_book 按条目: 前一批 = 理论持股, 留仓优先、满仓 cap 只、封板不动; 打分没到 / 不可实时的不在)
   //   + 池名 → 成分 (池的 Bar 库轴; 打分没到的不在): 池外未分配对账时进先含它的池 (黏性)
@@ -267,10 +261,13 @@ struct Inputs {
     int cap = 0;
     bool operator==(const Book &) const = default;
   };
-  std::map<std::string, Book> books;
-  std::map<std::string, std::set<std::string>> pools;
-  const Book *book(const std::string &key) const { return find(books, key); }                    // 因子键 → 缓冲本 (没有 = 空)
-  const std::set<std::string> *pool(const std::string &name) const { return find(pools, name); } // 池名 → 成分 (没有 = 空)
+  struct Universe {
+    std::map<std::string, Book> books;
+    std::map<std::string, std::set<std::string>> pools;
+  };
+  std::shared_ptr<const Universe> universe = std::make_shared<const Universe>();
+  const Book *book(const std::string &key) const { return find(universe->books, key); }
+  const std::set<std::string> *pool(const std::string &name) const { return find(universe->pools, name); }
   template <class M>
   static const typename M::mapped_type *find(const M &m, const std::string &k) {
     const auto i = m.find(k);
@@ -290,8 +287,8 @@ struct BoardView {
   bool ready() const { return frame.has_value(); }
 };
 struct PlanView {
+  std::shared_ptr<const Fund> fund; // 目标按这份资金的因子序排列
   std::optional<live::rebal::Plan> plan;
-  std::optional<live::rebal::Sheet> now; // 账户「现」: 试算的, 试算没出即读时的; 没读到快照 = 无
   std::string wait, err;
   bool ready() const { return plan.has_value(); }
 };
@@ -328,8 +325,11 @@ public:
   void tick(market::app::MarketHub &quote);
 
   // update / tick 取的快照
-  const std::shared_ptr<const live::Snapshot> &snapshot() const { return snap_; } // 还没成功刷过 = 空
+  const std::shared_ptr<const live::Snapshot> &snapshot() const { return progress_.snap; }
   const live::Refresh &refresh() const { return progress_; }
+  const live::Orphans &orphans() const { return orphans_; }
+  int quote_sec() const { return quote_sec_; }
+  const live::attrib::Split &split() const { return split_.val; }
   const Inputs &in() const { return *in_; }
   base::Ymd pulled(Pull p) const { return in_->pulled[static_cast<int>(p)]; } // 拉于 (0 = 还没拉过)
   const std::shared_ptr<const Task> &task() const { return task_; }           // 还没有事务 = 空
@@ -340,6 +340,7 @@ public:
   const PlanView &plan() const { return plan_.val; }
   uint64_t board_gen() const { return board_.gen; }
   uint64_t plan_gen() const { return plan_.gen; }
+  uint64_t factor_gen() const { return factor_.gen; }
   // 显示名: 本地库有的个股 (交易所 + 代码对得上) 取本地简称 (券商表给的是长简称), 否则 fallback
   const std::string &name_of(const std::string &code, const std::string &fallback) const;
   bool busy() const { return task_ && task_->st == JobSt::Run; } // 有事务在跑
@@ -388,25 +389,38 @@ public:
   void repay(double cap); // 后台现金还款: 已清仓仍负债 (live::orphans, 欠款少的先还) 的融资合约, 共至多 cap 元 (∞ = 全部还清; 客户端另以可用金额封顶)
 
 private:
-  using PtrPair = std::pair<const void *, const void *>;
+  using Snap = std::shared_ptr<const live::Snapshot>;
+  using Prices = std::shared_ptr<const live::Quotes>;
+  using Input = std::shared_ptr<const Inputs>;
 
   void peek(); // 取核心与 broker 的快照
+  void watch(); // 订阅与条款查缺共用的代码集
 
   std::shared_ptr<Core> c_;
   const live::Client *client_ = nullptr;
   bool priv_ = false;
   std::array<base::Ymd, 2> tried_{}; // 两样拉取 (kPulls 序) 上次自动拉的日子
-  std::shared_ptr<const live::Snapshot> snap_;
   live::Refresh progress_;
-  std::shared_ptr<const Inputs> in_;
+  live::Orphans orphans_;
+  Input in_;
   std::shared_ptr<const Task> task_;
   live::trace::Spot task_at_;
   std::shared_ptr<const std::vector<OrderJob>> jobs_;
-  base::Stage<std::array<int64_t, 3>, int> info_st_;          // asset::Info 的 (pit_end, bar1m_end, 代码数): 变了即重合条款
-  base::Stage<std::array<const void *, 3>, BoardView> board_; // (Snapshot, 行情, 本地库个股) → 持仓帧 (名称换本地简称)
-  base::Stage<PtrPair, PlanView> plan_;                       // (Snapshot, Inputs) → 试算
-  std::vector<std::string> watch_;                            // 订阅给 MarketHub 的码 (变了才交: 交要过服务的锁)
-  std::shared_ptr<const void> seen_;                          // 取用过的订阅码快照 (StockLive::watch)
+  base::Stage<std::array<int64_t, 3>, int> info_st_;
+  base::Stage<std::pair<Snap, Input>, live::attrib::Split> split_;
+  base::Stage<std::tuple<Snap, Prices, std::shared_ptr<const live::terms::Local>>, BoardView> board_;
+  base::Stage<std::tuple<Snap, Prices, Input>, PlanView> plan_;
+  struct Watch {
+    std::vector<std::string> syms;
+    bool missing = false;
+  };
+  using WatchKey = std::tuple<Snap, std::shared_ptr<const Fund>, std::shared_ptr<const Inputs::Universe>,
+                              std::shared_ptr<const Inputs::List>, std::shared_ptr<const live::Terms>>;
+  base::Stage<WatchKey, Watch> watch_;
+  uint64_t sent_ = 0;
+  std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_;
+  Prices quotes_ = std::make_shared<const live::Quotes>(), px0_; // 订阅最新一份 ⇄ 当前快照首次取齐的一份
+  int quote_sec_ = -1;
   std::unique_ptr<LiveFactorService> factors_;                // 实盘因子 (首次有策略且新浪当日到了即起)
   base::Sent<LiveFactorRequest> factor_sent_;
   uint64_t portfolio_gen_ = 0;
@@ -414,7 +428,7 @@ private:
   std::shared_ptr<const LivePlan> live_plan_;
   std::shared_ptr<const LiveFactorResult> factor_out_; // 末份打分 (空 = 未到)
   std::vector<std::string> strats_;                    // 策略 (读回 = 资金序, 新加的接末尾)
-  base::Stage<PtrPair, int> factor_;                   // (末份打分, 资金) → 各因子缓冲本 / 池的成分
+  base::Stage<std::pair<std::shared_ptr<const LiveFactorResult>, std::shared_ptr<const Fund>>, int> factor_;
   std::map<std::string, FactorInfo> info_;
   std::shared_ptr<const live::Snapshot> seen_snap_, wipe_snap_; // 看过的快照 / 待确认的清掉据的那份
   std::string doubt_;
