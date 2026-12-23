@@ -384,8 +384,8 @@ void plan_sheet(app::LiveHub &hub, TabBoardState &st) {
   if (v.plan) {
     const live::rebal::Plan &p = *v.plan;
     const auto w = [&](double x) { return money(hub, x); };
-    const std::array<std::string, kN> cells{w(p.R), w(p.C), w(p.X), w(p.use), pc(p.alpha), strf("%d/%d", p.picked, p.gaps), strf("%zu 只", p.frozen.size()), w(p.save), strf("%.0f", p.cost)};
-    const std::array<ImVec4, kN> cols{p.R > 0 ? kHot : text(), text(), text(), text(), p.alpha < 0.999 ? kHot : text(), text(), p.frozen.empty() ? gray() : kHot, text(), text()};
+    const std::array<std::string, kN> cells{w(p.R), w(p.C), p.X ? w(*p.X) : "—", w(p.use), pc(p.alpha), strf("%d/%d", p.picked, p.gaps), strf("%zu 只", p.frozen.size()), w(p.save), strf("%.0f", p.cost)};
+    const std::array<ImVec4, kN> cols{p.R > 0 ? kHot : text(), text(), p.X ? text() : gray(), text(), p.alpha < 0.999 ? kHot : text(), text(), p.frozen.empty() ? gray() : kHot, text(), text()};
     for (int c = 0; c < kN; ++c) {
       ImGui::TableSetColumnIndex(c);
       if (!right(cols[c], cells[c]))
@@ -393,6 +393,15 @@ void plan_sheet(app::LiveHub &hub, TabBoardState &st) {
       switch (c) {
       case 0:
         kit::tip("手动卖的票里有融资负债的, 担保品卖出回款先还本只负债 (券商自动, 每只至多还清): 这部分不进现金, 负债等额减\n卖后现金 / 保证金与账户「调仓后」都已按它算");
+        break;
+      case 2:
+        if (!p.X) {
+          std::string t = "以下卖出还款的股票缺融资保证金比例, 无法估算卖后可用保证金:";
+          for (const auto &h : p.holds)
+            if (h.leg.order && h.leg.order->fin > 0 && !h.ratio)
+              t += "\n  " + name_text(hub, h.code);
+          kit::tip("%s", t.c_str());
+        }
         break;
       case 4:
         if (p.fill.size() == hub.fund().pools.size()) {

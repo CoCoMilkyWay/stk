@@ -122,9 +122,13 @@ inline bool begin_fit(const char *id, std::span<const char *const> heads, ImGuiT
         w += std::max(f.body[c], f.extra[c] + detail::name_w(heads[c], wrap));
       return w;
     };
-    f.wrap = avail - need(false) < 2 * n;
+    // 单行放不下就折, 多出一字宽才展开, 避免读数位数变化时反复折行。
+    const float slack = avail - need(false) - 2 * n;
+    f.wrap = slack < (f.wrap ? ImGui::GetFontSize() : 0.0f);
     pad = std::clamp((avail - need(f.wrap)) / (2 * n), 1.0f, pad0.x);
   }
+  // 相邻列之间是两份 pad。间距取整像素, 避免小数列坐标回流到下一帧的列宽量度。
+  pad = std::floor(2 * pad) * 0.5f;
   ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(pad, pad0.y));
   const bool began = ImGui::BeginTable(id, n, flags);
   ImGui::PopStyleVar();

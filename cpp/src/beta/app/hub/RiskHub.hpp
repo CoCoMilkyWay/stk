@@ -22,7 +22,7 @@ public:
   const risk::Model *model() const { return model_.get(); }
   std::shared_ptr<const risk::Facts> facts(const data::asset::Info &info); // 研究与日结共用
   const risk::Mark *find(std::string_view pool, uint32_t id) const;
-  const risk::Mark *find(std::string_view pool, const std::string &code) const;
+  const risk::Mark *find(std::string_view pool, const std::string &code) const; // Live 的 6 位代码
 
 private:
   std::shared_ptr<const risk::Model> model_;

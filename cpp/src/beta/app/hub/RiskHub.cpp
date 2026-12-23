@@ -4,6 +4,7 @@
 #include "data/asset/Info.hpp"
 #include "data/fund/Axis.hpp"
 #include "lib/base/time/Date.hpp"
+#include "lib/rule/Sec.hpp"
 #include "lib/state/SharedData.hpp"
 
 namespace beta::app {
@@ -42,7 +43,7 @@ const risk::Mark *RiskHub::find(std::string_view pool, const std::string &code) 
   if (!marks_)
     return nullptr;
   const auto &axis = data::fund::asset_axis();
-  const size_t id = axis.find(code);
+  const size_t id = axis.find(rule::code_ex(code, rule::exch_of(code)));
   return id < axis.size() ? find(pool, static_cast<uint32_t>(id)) : nullptr;
 }
 
