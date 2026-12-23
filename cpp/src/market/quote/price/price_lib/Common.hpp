@@ -34,8 +34,7 @@ struct HandHead {
 constexpr size_t kB = PriceLib::kBlock;
 static_assert(kB == kMaxDays, "封块 = 段的日位图满");
 constexpr disk::Node kKindDir[kMarkets] = {disk::RunLibPriceStock, disk::RunLibPriceBasket}; // [类]
-constexpr disk::Node kBlockFile[kMarkets] = {disk::RunLibPriceStockBlock, disk::RunLibPriceBasketBlock};
-constexpr disk::Node kDayFile[kMarkets] = {disk::RunLibPriceStockDay, disk::RunLibPriceBasketDay};
+constexpr Files kFiles[kMarkets] = {{disk::RunLibPriceStockBlock, disk::RunLibPriceStockDay}, {disk::RunLibPriceBasketBlock, disk::RunLibPriceBasketDay}};
 
 // 一段的直写 (库段个股整块): 文件映像在 4K 对齐的内存里, tmp 先定长 (能预分配则预分配) 到对齐长, 各片绕过页缓存并发写
 //   (缓冲写同一文件在 inode 写锁上排队; 界内对齐直写只拿共享锁), done 截到实长换上 (lib/base/file/TmpFile.hpp 直写; 没 done 即弃 tmp)
@@ -156,10 +155,6 @@ using namespace detail;
 
 // 两类的段 (各自日序): 一段 = 首日下标 + 映射 (与读出的全史共持)
 struct PriceStore {
-  struct Part {
-    size_t day = 0;
-    std::shared_ptr<const Seg> seg;
-  };
   PerMarket<std::vector<Part>> kind;
   // 一类日 i 所在的段 + 段内日
   std::pair<const Seg *, size_t> at(Kind s, size_t i) const {
@@ -269,7 +264,7 @@ void PriceLib::commit(base::Ymd d, DayBuild &b, std::vector<Link> &z) {
   const size_t i = days(S);
   assert(S == kStock || (i < dates_.size() && dates_[i] == d));
   chain<S>(b, z);
-  const std::filesystem::path f = disk::path(kDayFile[S], at_day(lib_, d));
+  const std::filesystem::path f = disk::path(kFiles[S].day, at_day(lib_, d));
   b.write(f, S == kBasket ? table_ : 0);
   b.clear();
   store_->kind[S].push_back({i, std::make_shared<const Seg>(f)});
@@ -281,23 +276,9 @@ void PriceLib::commit(base::Ymd d, DayBuild &b, std::vector<Link> &z) {
 
 template <Kind S>
 void PriceLib::seal() {
-  std::vector<PriceStore::Part> &ps = store_->kind[S];
   size_t &n = sealed_[S];
-  while ((n + 1) * kB <= std::min(days(S), lib_days_)) {
-    const size_t i0 = n * kB, at = n; // 块前各段都是块 ⇒ 首个单日段在 ps[n]
-    assert(ps[at].day == i0 && ps[at + kB - 1].day == i0 + kB - 1);
-    std::vector<const Seg *> ds;
-    for (size_t j = 0; j < kB; ++j)
-      ds.push_back(ps[at + j].seg.get());
-    const std::filesystem::path f = disk::path(kBlockFile[S], at_day(lib_, dates_[i0]));
-    seal_block(f, ds);
-    ++n;
-    save_head();
-    ps.erase(ps.begin() + static_cast<ptrdiff_t>(at), ps.begin() + static_cast<ptrdiff_t>(at + kB));
-    ps.insert(ps.begin() + static_cast<ptrdiff_t>(at), PriceStore::Part{i0, std::make_shared<const Seg>(f)});
-    for (size_t j = 0; j < kB; ++j)
-      disk::remove(kDayFile[S], at_day(lib_, dates_[i0 + j]));
-  }
+  while ((n + 1) * kB <= std::min(days(S), lib_days_))
+    kFiles[S].seal(store_->kind[S], lib_, n, [&](size_t i) { return dates_[i]; }, [&] { ++n; save_head(); });
 }
 
 } // namespace market::quote

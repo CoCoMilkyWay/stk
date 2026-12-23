@@ -115,7 +115,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     }
     publish(pk ? 2 : 1);
   };
-  const auto block_path = [&](Kind s, const LibBlock &x) { return disk::path(kBlockFile[s], at_day(lib_, dates[x.i0])); };
+  const auto block_path = [&](Kind s, const LibBlock &x) { return disk::path(kFiles[s].block, at_day(lib_, dates[x.i0])); };
   // 整块 x 备件: 行表 = 库轴行 (全局 id 升序) 在块内有日根的日 (判据同 LibDay) ⇒ 各行的格先定, 映像定长;
   //   映像的各格恰由其日填一次 (合成时断言行表与当日的根相符), 尾补零到 4K
   const auto prepare = [&](LibBlock &x) {

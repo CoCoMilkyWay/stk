@@ -38,7 +38,7 @@ bool PriceLib::refold(const features::pool::Picks &pk) {
       from[b] = it->second, fresh[b] = 0;
   // 段 = 篮子类现有各段 (中断前已换上的只重放链)
   std::vector<BasketSeg> outs;
-  for (const PriceStore::Part &p : store_->kind[kBasket])
+  for (const Part &p : store_->kind[kBasket])
     outs.push_back({p.day, p.seg->days(), p.seg, p.seg->tag() == bt.hash(), p.day < sealed_[kBasket] * kB});
   std::vector<Link> z(NB); // fresh 的链
   if (!basket_pass(pk, fresh, from, nullptr, outs, [&](size_t i, DayBuild *b) { b ? chain<kBasket>(*b, z) : rechain<kBasket>(*store_, i, z); }))
@@ -199,7 +199,7 @@ bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint
         for (size_t x = 0; x < NB; ++x)
           old[x] = fresh(x) ? nullptr : sg->row(from[x]);
       }
-      const std::filesystem::path f = disk::path(s.block ? kBlockFile[kBasket] : kDayFile[kBasket], at_day(lib_, dates_[s.day]));
+      const std::filesystem::path f = disk::path(s.block ? kFiles[kBasket].block : kFiles[kBasket].day, at_day(lib_, dates_[s.day]));
       write_seg(
           f, tag, s.n, keys, kShapeA,
           [&](size_t x, size_t j) -> const DayRec * { return fresh(x) ? bb[o + j].rec(static_cast<uint32_t>(x)) : old[x] && (old[x]->day >> j & 1) ? &sg->day(*old[x], j)
@@ -224,7 +224,7 @@ bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint
   };
   // 批 k 落成的段按段序换上: 旧段原位换掉; 新段接到篮子类末尾 (单日段满块即并), 落头
   const auto adopt = [&](size_t k) {
-    std::vector<PriceStore::Part> &ps = store_->kind[kBasket];
+    auto &ps = store_->kind[kBasket];
     bool grew = false;
     for (size_t q = plan[k].q0; q < plan[k].q1; ++q) {
       const BasketSeg &s = outs[q];
@@ -232,7 +232,7 @@ bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint
         continue;
       std::shared_ptr<const Seg> sg = std::move(made[q - plan[k].q0]);
       if (s.old) {
-        const auto it = std::ranges::lower_bound(ps, s.day, {}, &PriceStore::Part::day);
+        const auto it = std::ranges::lower_bound(ps, s.day, {}, &Part::day);
         assert(it != ps.end() && it->day == s.day && it->seg == s.old);
         it->seg = std::move(sg);
         continue;

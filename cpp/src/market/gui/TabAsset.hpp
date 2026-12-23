@@ -52,10 +52,10 @@ struct AssetCellsKey {
 struct AssetQuoteKey {
   std::shared_ptr<const quote::Tape> tape;  // 全史到达或逐出
   std::shared_ptr<const Tails> tails;       // 个股的日脊末段 (价格库变才换)
-  std::shared_ptr<const quote::Days> today; // 个股的当日 (Today::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
+  std::shared_ptr<const quote::Days> today; // 个股当日
   bool operator==(const AssetQuoteKey &) const = default;
   bool same(const AssetQuoteKey &o, uint32_t id) const {
-    const auto day = [id](const auto &d) { return d && id < d->size() ? (*d)[id].get() : nullptr; };
+    const auto day = [id](const auto &d) { return d ? quote::day_at(*d, id).get() : nullptr; };
     return tails == o.tails && day(today) == day(o.today) && (tape == o.tape || (tape && o.tape && tape->line(id) == o.tape->line(id)));
   }
 };

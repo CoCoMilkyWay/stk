@@ -315,10 +315,13 @@ void ForeignRoute::bind(const ForeignHandoff &h) {
 }
 
 void ForeignRoute::publish() {
-  const base::Ymd today = base::today_ymd(), first = base::add_days(today, 1 - kWindow);
   auto v = std::make_shared<ForeignView>();
-  const std::shared_ptr<const Today> was = latest();
-  const ForeignView *o = was ? was->extra.foreign.get() : nullptr;
+  const auto was = latest();
+  const ForeignView *o = was ? was->raw.get() : nullptr;
+  const Wall now = wall_now();
+  v->asof = now;
+  const base::Ymd today = now.date, first = base::add_days(today, 1 - kWindow);
+  const double to = wall_abs(today, now.i + 1);
   std::shared_ptr<const ForeignHandoff> h;
   std::array<base::Ymd, kForeigns> from; // [品种] 近日窗的合成分钟自此日起重合 (见头文件; INT32_MAX = 不重合, 0 = 全窗)
   from.fill(INT32_MAX);
@@ -329,7 +332,7 @@ void ForeignRoute::publish() {
     dirty_ = false, win_ = today;
     h = hand_;
     v->tick = tick_, v->ref = ref_;
-    const uint32_t cap = static_cast<uint32_t>(wall_live()) + 1; // 此刻所在分钟的标号
+    const uint32_t cap = static_cast<uint32_t>(to);
     for (size_t k = 0; k < kForeigns; ++k) {
       for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
         const bool c = std::exchange(changed_[k][l], false);
@@ -352,19 +355,22 @@ void ForeignRoute::publish() {
       r.s[k] = od && r.date < from[k] ? od->s[k] : foreign_compose(*v, k, r.date);
   }
   // 当日 [品种]: 交接的末日之后已开窗的那日 (未交接 = 此刻已过完的末日之后) 合到此刻所在分钟的标号; 同值沿用上一份
-  const Wall now = wall_now();
-  const double at = wall_abs(now.date, now.i), to = wall_abs(now.date, now.i + 1);
-  const Days *od = was ? was->days[kForeign].get() : nullptr;
-  auto days = std::make_shared<Days>(kForeigns);
+  const auto done = h ? h->done : foreign_done(now);
+  const bool same = o && o->asof == now && published_ == h;
+  auto out = std::make_shared<ForeignLive>();
+  out->days.resize(kForeigns);
   Day y;
   for (size_t k = 0; k < kForeigns; ++k) {
-    foreign_today(k, h ? h->done[k] : foreign_done(k, at), h ? h->close[k] : 0.f, *v, to, y);
-    if (!y.candle.date)
+    if (same && from[k] == INT32_MAX && o->ref[k] == v->ref[k]) {
+      out->days[k] = was->days[k];
       continue;
-    (*days)[k] = keep_day(od ? (*od)[k] : nullptr, y);
+    }
+    foreign_today(k, done[k], h ? h->close[k] : 0.f, *v, to, y);
+    if (y.candle.date)
+      out->days[k] = keep_day(was ? was->days[k] : nullptr, y);
   }
-  auto out = std::make_shared<Today>();
-  out->days[kForeign] = std::move(days), out->extra.foreign = std::move(v);
+  published_ = std::move(h);
+  out->raw = std::move(v);
   put(std::move(out));
 }
 
@@ -466,22 +472,23 @@ void ForeignRoute::load() {
   for (size_t k = 0; k < kForeigns; ++k)
     for (int l = 0; l < kLvls; ++l) {
       const disk::Key key = key_of(k, static_cast<Lvl>(l));
-      std::string blob;
+      size_t bytes = 0;
       bool compact = false;
       KLine &q = k_[k][static_cast<size_t>(l)];
       if (!disk::load(disk::ForeignK, key, [&](const std::string &text) { // 坏 → 已删 (接口还给得出的近段下轮重拉)
             q = kline_of(text, compact);
-            blob = text;
+            bytes = text.size();
             return true;
           }) ||
           q.empty())
         continue;
       changed_[k][static_cast<size_t>(l)] = dirty_ = true, low_ = std::min(low_, q.first());
       if (compact) {
-        blob = blob_of(q);
+        const auto blob = blob_of(q);
         disk::write(disk::ForeignK, key, blob);
+        bytes = blob.size();
       }
-      ++disk_.files, disk_.bytes += blob.size();
+      ++disk_.files, disk_.bytes += bytes;
     }
   // 末次取到 / 断链待补: seen.bin 按码认 (盘上无根的级当作从未); 逐行同本次品种表 = 同布局: 就地续用
   const std::filesystem::path p = disk::path(disk::ForeignSeen);

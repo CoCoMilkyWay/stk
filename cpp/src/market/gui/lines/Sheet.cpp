@@ -231,21 +231,19 @@ const kit::SheetCol kTodayCols[kTodays] = {
              "• 账户行 = (买入 − 卖出) / 成交额"},
 };
 // 表行的源: 行号 / 行 + 基本面档案 (个股才有, 无 → nullptr) + 行情源 (本帧的, LinesCtx::src; 无行情键 = 空)
-// + 当日 (源的当日有成交才有, 否则 nullptr) 及其前一交易日
+// + 当日 (源的当日有成交才有, 否则 nullptr)
 struct RowSrc {
   size_t at = 0;
   const LinesRow *row = nullptr;
   const data::asset::StockInfo *info = nullptr;
   const Source *src = nullptr;
   const quote::Day *day = nullptr;
-  base::Ymd prev = 0;
 };
 RowSrc src_of(const LinesCtx &c, int i) {
   const size_t at = static_cast<size_t>(i);
   RowSrc x{at, &c.d.row(i), nullptr, &c.src[at], c.src[at].today.get()};
   if (const quote::Ref q = x.row->ref; q.is(quote::kStock) && q.key < c.infos.size() && c.infos[q.key].known)
     x.info = &c.infos[q.key];
-  x.prev = x.day ? c.mk.now().live->prev : 0;
   return x;
 }
 // 当日四列 (各种行同一式): 只数 / 总市值 [亿元] / 成交额 / 净流入 [元] (不可知 = NaN) → 换手 = 成交额 / 总市值, 流入 = 净流入 / 成交额 (无成交 = NaN)
@@ -275,23 +273,22 @@ SheetToday basket_today(const quote::Census &t, const RowSrc &x) {
 // 个股行: 总市值 = 档案末日收盘总市值 (当日接上档案末日再 × 当日涨跌); 成交额 / 流入 = 当日 Day; 无只数 (只数格画板块, 见 board_cell)
 SheetToday stock_today(const RowSrc &x) {
   double cap = x.info ? x.info->mcap : kNaN;
-  if (x.info && x.day && x.prev == x.info->update_date && x.day->candle.ref > 0)
+  if (x.info && x.day && x.day->prev == x.info->update_date && x.day->candle.ref > 0)
     cap *= x.day->candle.close / x.day->candle.ref;
   return sheet_today(kNaN, cap, day_amount(x), day_net(x));
 }
-// 账户行 (账户自身口径): 只数 = 持仓只数; 总市值 = 此刻净资产 (Holdings::now, y = 接上的当日; 空 = 计价日);
-// 成交额 = 今日券商成交 (未连券商 = 不可知), 净流入 = 买入 − 卖出
-SheetToday account_today(const quote::Holdings &h, const quote::Today *y) {
-  return sheet_today(static_cast<double>(h.list.size()), h.now(y) / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
-}
-// 表行的当日: 按行情键 (篮子 = 价格库篮子史的该线 + 当日; 个股 = 档案 + 当日; 账户 = 持仓 hold + 账户的当日接上则 × 当日 y; 外盘 / 无 / 篮子史未到 / 无持仓 = 全不可算)
-SheetToday today_of(const quote::Census *bt, const quote::Holdings *hold, const quote::Today *y, const RowSrc &x) {
+// 账户行: 当日未接用持仓计价日净资产, 未连券商无成交额.
+SheetToday today_of(const quote::Census *bt, const RowSrc &x) {
   const quote::Ref q = x.row->ref;
   if (q.is(quote::kBasket))
     return bt ? basket_today(*bt, x) : SheetToday{};
   if (q.is(quote::kStock))
     return stock_today(x);
-  return q.is(quote::kAccount) && hold ? account_today(*hold, x.src->joined ? y : nullptr) : SheetToday{};
+  if (const auto &a = x.src->now.account; a && a->hold) {
+    const auto &h = *a->hold;
+    return sheet_today(static_cast<double>(h.list.size()), (x.src->joined ? x.src->equity : h.net) / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
+  }
+  return {};
 }
 // 表行的近况 (market::quote::recent_of 同一核): 有行情键 = 行情源 (篮子 / 个股同 ASSET 一查法); 无 = 可成交线日末
 Recent recent_row(const RowSrc &x) { return x.row->ref.ok() ? market::quote::recent_of(*x.src) : line_recent(*x.row->line[kTrade]); }
@@ -663,7 +660,6 @@ void fill_row(const LinesCtx &c, const RowSrc &x, size_t t, bool part, LinesShee
 const LinesSheet &sheet_of(const LinesCtx &c, int g) {
   TabLinesState &ui = c.ui;
   const LinesDerived &d = c.d;
-  const quote::Frame &f = c.mk.now();
   const auto &live = ui.live.val;
   const int open = d.at(ui.pick.open);
   const bool expanded = open >= 0 && std::ranges::find(d.group[g], open) != d.group[g].end();
@@ -688,7 +684,7 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
     ps.cells.assign(n * ps.nc(), {});
     for (size_t t = 0; t < n; ++t) {
       const RowSrc x = src_of(c, ps.at[t]);
-      ps.today.push_back(today_of(bt, live.hold.get(), f.live.get(), x));
+      ps.today.push_back(today_of(bt, x));
       fill_row(c, x, t, false, ps);
     }
   };
@@ -700,7 +696,7 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
       const RowSrc x = src_of(c, ps.at[t]);
       if (fresh) {
         ps.last[t] = {};
-        ps.today[t] = today_of(bt, live.hold.get(), f.live.get(), x);
+        ps.today[t] = today_of(bt, x);
       }
       fill_row(c, x, t, !fresh, ps);
     }

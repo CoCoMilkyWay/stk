@@ -1,5 +1,4 @@
-// 外盘的当日一路 (见 Foreign.hpp; 与 A 股一路 StockRoute 对仗, 同一骨架 Route.hpp): 品种表全部品种的各级 K, 常驻内存 + 盘上件, 有变即发布一份 Today (latest();
-//   只填外盘的部分: days[kForeign] + 原始根 extra.foreign).
+// 外盘的当日一路 (与 A 股 StockRoute 同一骨架 Route.hpp): 各品种各级 K 常驻内存 + 盘上件, 有变即发布 ForeignLive (当日 + 原始根).
 //   取数 (新浪, 一拍一试, 取不到就是这一拍没有; 缺的由下一拍补回); 在不在市一律按时段表 (Session.hpp; 段尾延 kSlack: 段末未全核 / 末根与结算价晚到):
 //     快照线程 (snap; 一批): 每 kTick 一批此刻在市的品种 + 尚无昨收的 (休市的快照不变, 不取) (hq.sinajs.cn, 经代理池 IpPool.hpp, 与 A 股快照共用出口) →
 //       此刻所在分钟的暂根 (ForeignView::tick: 自同刻的 1 分钟根起, 高 / 低取极, 收取后; 1 分钟 K 取到该刻即撤); 末快照的昨收另记;
@@ -46,8 +45,8 @@
 
 namespace market::quote {
 
-class ForeignRoute : public Route<ForeignRoute, Today> {
-  friend Route<ForeignRoute, Today>;
+class ForeignRoute : public Route<ForeignRoute, ForeignLive> {
+  friend Route<ForeignRoute, ForeignLive>;
 
 public:
   static constexpr const char *kPubName = "ForeignPublish";
@@ -69,7 +68,7 @@ private:
 
   void snap();    // 快照线程
   void fill();    // K 线程
-  void publish(); // 有变 → 一份 Today (原始根 + 当日); 发布线程 (或起线程之前) 调
+  void publish(); // 发布线程 (或起线程之前) 调
   // 以下须持 mu_
   bool stale() const { return dirty_ || base::today_ymd() != win_; }
   void state(RouteStatus &s) const;
@@ -110,6 +109,7 @@ private:
   std::array<std::array<bool, kForeigns>, kLvls> miss_{}; // [级][品种] 末次没取到
   std::array<std::array<bool, kForeigns>, kLvls> due_{};  // [级][品种] 到点待取 (含在取)
 
+  std::shared_ptr<const ForeignHandoff> published_; // 发布线程独占: 末份所用的交接
   std::thread snap_;
   std::vector<std::thread> fillers_;
 };

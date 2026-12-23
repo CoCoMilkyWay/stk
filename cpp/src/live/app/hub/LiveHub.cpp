@@ -203,7 +203,7 @@ void LiveHub::factors(const features::Feature &feature, market::app::MarketHub &
       quote.prefer(pool_members(*live_plan_));
     }
   }
-  const std::shared_ptr<const market::quote::Today> &y = quote.now().live;
+  const auto &y = quote.now().stock;
   std::shared_ptr<const LiveFactorResult> out;
   if (!live_plan_->ports.empty() && y && y->date && y->prev) {
     if (!factors_)
@@ -231,7 +231,7 @@ void LiveHub::tick(market::app::MarketHub &quote) {
       syms.push_back(sina_sym(s.code, s.exch));
     if (syms != watch_)
       quote.watch(watch_ = std::move(syms));
-    if (const std::shared_ptr<const market::quote::Today> &y = quote.now().live; y && y->watch && y->watch != seen_) {
+    if (const auto &y = quote.now().stock; y && y->watch && y->watch != seen_) {
       seen_ = y->watch;
       auto q = std::make_shared<live::Quotes>();
       merge(*q, *y->watch);

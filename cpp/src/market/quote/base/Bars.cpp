@@ -61,8 +61,7 @@ Scale pack(const Bars &b, std::span<const double> net, bool half, std::span<Slot
 
 Cell unpack(const Slot &x, Scale k, double a) {
   assert(x.c != kNoBar);
-  const auto price = [&](uint16_t q) { return static_cast<float>((k.lo + static_cast<float>(q) * k.step) * a); };
-  return {price(x.o), price(x.h), price(x.l), price(x.c), amount_of(x.a)};
+  return {k.price(x.o, a), k.price(x.h, a), k.price(x.l, a), k.price(x.c, a), amount_of(x.a)};
 }
 
 double unpack_net(const Slot &x) {
@@ -128,18 +127,19 @@ void net_flow(const Bars &b, float base, std::span<double> net) {
     }
 }
 
-std::shared_ptr<const Day> keep_day(const std::shared_ptr<const Day> &was, const Day &now) {
-  const auto same = [](const Day &a, const Day &b) { // 两日同值 (无根的格不比)
-    const Bars &x = a.bars, &y = b.bars;
-    if (!(a.candle == b.candle) || a.prev != b.prev || a.call != b.call || !(a.auction == b.auction) || x.axis != y.axis || x.has != y.has || x.hole != y.hole || x.guess != y.guess)
+bool Day::operator==(const Day &b) const {
+  const Bars &x = bars, &y = b.bars;
+  if (candle != b.candle || prev != b.prev || call != b.call || auction != b.auction || x.axis != y.axis || x.has != y.has || x.hole != y.hole || x.guess != y.guess)
+    return false;
+  const SlotBits on = x.has | x.guess;
+  for (size_t s = 0; s < static_cast<size_t>(x.slots()); ++s)
+    if (on[s] && (x.cell[s] != y.cell[s] || x.net[s] != y.net[s]))
       return false;
-    const SlotBits on = x.has | x.guess;
-    for (size_t s = 0; s < static_cast<size_t>(x.slots()); ++s)
-      if (on[s] && (!(x.cell[s] == y.cell[s]) || x.net[s] != y.net[s]))
-        return false;
-    return true;
-  };
-  return was && same(*was, now) ? was : std::make_shared<const Day>(now);
+  return true;
+}
+
+std::shared_ptr<const Day> keep_day(const std::shared_ptr<const Day> &was, const Day &now) {
+  return was && *was == now ? was : std::make_shared<const Day>(now);
 }
 
 DayFlow day_flow(const Bars &b, std::span<const double> net) {

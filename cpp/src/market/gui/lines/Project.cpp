@@ -247,11 +247,11 @@ void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, LinesS
     const size_t i = m.find(axis[static_cast<size_t>(k)]);
     const size_t first = p->points.size();
     size_t lo = first, hi = first;
-    if (i < m.daily.size() && m.has(i)) {
-      const int last = slot_at(s.c.x(j));
-      for (int a = 0; a <= last; ++a)
-        if (const float v = m.close(i, a); v > 0) {
-          p->points.push_back({static_cast<uint32_t>(k * kSlots + a), v});
+    if (const auto b = m.minutes(i)) {
+      const size_t last = static_cast<size_t>(slot_at(s.c.x(j)));
+      for (size_t a = 0; a <= last; ++a)
+        if (const float v = b.has(a) ? b.close(a) : 0.f; v > 0) {
+          p->points.push_back({static_cast<uint32_t>(static_cast<size_t>(k) * kSlots + a), v});
           if (v < p->points[lo].close)
             lo = p->points.size() - 1;
           if (v > p->points[hi].close)

@@ -4,9 +4,8 @@
 //   读 ⇄ 登记两分: 读 = 一帧一份 Frame (任务级 Update 里 frame 换上, 各页 Draw 只 now 取; 各处只读, 读行情只经 Frame::of, 接续判据只此一处; 价格库用不了的发布不进帧, 只转述 lack);
 //     登记 = want (要的全史) / select (选中) / watch (订阅码)
 //   状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::route [A 股 ⇄ 外盘] (RouteStatus); 各图状态行 / Sync 页 / 任务状态同读帧
-//   当日三处各出本类 (同形 Today): A 股一路 StockRoute ⇄ 外盘一路 ForeignRoute (本对象持有, 同起同拆; 各在发布线程合成本类) / 账户 AccountFeed (外面给);
-//     派生两类同一问法 (成对放进 Derives): 每帧各取一次输入 (账户 = AccountFeed::in ⇄ 外盘 = foreign_in(外盘一路的原始根)) 进价格库请求 PriceRequest::in;
-//     三份有一份换了才另拼一份 Today (外盘 / 账户不等新浪)
+//   当日三处各自进帧: A 股 StockRoute ⇄ 外盘 ForeignRoute (本对象持有, 同起同拆) / 账户 AccountFeed (外面给).
+//     派生两类的输入 (账户 = AccountFeed::in ⇄ 外盘 = 原始根 + 各轴末日) 进价格库请求 PriceRequest::in.
 //   每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want, 当场答本帧是否已有结论), 下帧首并成一个价格库请求
 //     (连同基本面段末日 / 行情日 / 两类输入), 变了才发; 一帧无页登记 = 照旧要;
 //     价格库发布的是它留着的全部 (不只本帧要的), 切页不闪
@@ -17,7 +16,6 @@
 #include "market/quote/route/ForeignRoute.hpp"
 #include "market/quote/route/StockRoute.hpp"
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -51,7 +49,7 @@ struct MarketHub {
   const quote::Calendar &calendar() const { return *cal_; }                     // 交易日历
   bool listed(uint32_t id) const { return stock_->listed(id); }                 // 在新浪全市场
   void select(uint32_t id) { stock_->select(id); }                              // 选中标的 (~0u = 无): 新浪先补它的分钟 K
-  void watch(std::vector<std::string> syms) { stock_->watch(std::move(syms)); } // 订阅码 (新浪码): 快照进 Today::watch
+  void watch(std::vector<std::string> syms) { stock_->watch(std::move(syms)); } // 订阅码 (新浪码): 快照进 StockLive::watch
   void prefer(std::vector<uint32_t> ids) { stock_->prefer(std::move(ids)); }    // 补分钟 K 插队的全局 id (实盘因子的池成分)
   void kick() { stock_->kick(), foreign_->kick(); }                             // 两路快照即刻再取 (状态行的刷新)
 
@@ -60,7 +58,7 @@ private:
 
   const std::shared_ptr<quote::AccountFeed> account_;
   quote::Frame now_;
-  std::array<std::shared_ptr<const quote::Today>, 3> parts_; // 拼进 now_.live 的三份: A 股一路 / 外盘一路 / 账户
+  quote::Wall minute_; // 外盘各轴已过完的交易日按墙钟分钟更新
   std::shared_ptr<const quote::Calendar> cal_;
   std::unique_ptr<quote::StockRoute> stock_;
   std::unique_ptr<quote::ForeignRoute> foreign_;

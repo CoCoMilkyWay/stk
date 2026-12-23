@@ -58,7 +58,7 @@ struct Holdings {
   std::vector<Holding> list;                                              // 市值 (股 × 计价) 降序
   double amount = 0, buy = 0;                                             // 今日成交额 / 其中买入 [元] (券商成交; 回放 = 0)
   double weight(const Holding &h) const { return h.qty * h.price / net; } // 仓位 = 市值 / 净资产 (融资可合计超 1)
-  double now(const Today *y) const;                                       // 此刻净资产; y 空 = net
+  double now(const StockLive &y) const;
   bool operator==(const Holdings &) const = default;
 };
 
@@ -92,7 +92,7 @@ live::nav::Trade trade_of(const live::Fill &x, int last, const rule::Fee &fee);
 // d 日的一笔成交 → 成交点 (一分钟一档)
 TradeMark mark_of(base::Ymd d, const live::Fill &x);
 
-// ---- 当日专属件 (Today::extra.account; ⇄ ForeignView): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
+// ---- 当日专属件 (AccountLive::view): AccountHub 按 (回放, 快照) 拼, 一变才换; 无账户全史 = 空 ----
 struct AccountView {
   std::shared_ptr<const Holdings> hold;             // 持仓 (Market 账户行的成分 / 当日四列; 空 = 无; 内容不变不换)
   std::shared_ptr<const std::vector<uint32_t>> fin; // 融资标的的全局 id (升序; 合并的两融条款 = Live Board 的 R; Market 个股名前的 R; 条款没拉过 = 空)
@@ -118,8 +118,6 @@ struct Equity {
   // 当日的外部进出 (同 nav::growth: 券商持仓计入末日后进出 after, 回放持仓不计) / 资金基数
   double today_flow(bool broker) const { return broker ? after : 0.0; }
   double today_base(bool broker) const { return fund_base(nav, today_flow(broker)); }
-  // 此刻净资产: 当日接上 (y = 接上的当日; 空 = 未接) 且有持仓 = 持仓 × 当日 (Holdings::now), 否则回放末日净值
-  double now(const Holdings *h, const Today *y) const { return h && y ? h->now(y) : nav; }
   // 日 day 指数 idx (该日前收指数 ref) 时的累计真实盈亏 (剔除出入金): 前日末累计 + 当日资金基数 × (idx / ref − 1);
   //   day 在回放日内 = 回放, 之后 = 当日 (基数 today_base(broker)); 基数 / 前收缺 → 当日末 (回放) / 前日末 (当日)
   double pnl(base::Ymd day, double idx, double ref, bool broker) const;
@@ -148,13 +146,6 @@ inline std::optional<EquityWalk> equity_walk(const Equity *eq, const Holdings *h
   return EquityWalk{eq, now / idx, h && h->broker};
 }
 
-// ---- 一日 (历史 / 当日同一核; ⇄ project) ----
-// 一只当日的根 (日根 ref = 前收 + 分钟根; 指针用到下次调用为止); nullptr = 无 (该只不动)
-using DayOf = std::function<const Day *(const std::string &code)>;
-// 账户一日 d (前一日净值 nav0 / 指数 idx0 = 本日前收) 的槽 [0, n): 持仓 d.hold 按 of 的分钟收计价, 槽晚于 s 的成交 trades 退回,
-//   点位 = idx0 × growth(nav0, nav_s, d.flow) (nav::intraday)
-Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const live::nav::Trade> trades, size_t n, const DayOf &of);
-
 // ---- 全史 (价格库 worker; ⇄ foreign_history) ----
 // minutes(全局 id, 自日脊第 from 日, out) = 个股连分钟的全史 (价格库给; 无 → false)
 using Minutes = std::function<bool(uint32_t id, size_t from, Series &out)>;
@@ -162,16 +153,16 @@ using Minutes = std::function<bool(uint32_t id, size_t from, Series &out)>;
 Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<base::Ymd> &dates, const Minutes &minutes);
 
 // ---- 当日 (AccountFeed 每帧; ⇄ foreign_today) ----
-// 回放 (摘要 e, 末日指数 idx0) 之后的当日 y (须接在日脊之后) → out (prev = y.prev): 持仓 h 按 y 的分钟收, 末槽 = h.now; 券商持仓时今日成交 f (可空) 按时刻回推
-void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Today &y, const rule::Fee &fee, Day &out);
+// 接在回放末日之后: 持仓按 y 的分钟收, 末槽 = out.net; 券商持仓时今日成交 f (可空) 按时刻回推
+void account_today(AccountLive &out, const Equity &e, float idx0, const live::Fills *f, const StockLive &y, const rule::Fee &fee);
 
-// ---- 当日的来处 (MarketHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignRoute: 输入 foreign_in / 当日在其发布线程) ----
+// ---- 当日的来处 (MarketHub 每帧先 in 后 today; ⇄ 外盘一路 ForeignRoute) ----
 //   in = 价格库请求的账户类输入 (变了 → 价格库重放账户全史);
-//   today = (输入, 本帧历史, A 股一路的当日; 后两者可空) → 账户一类的当日 (同形 Today, 只填 days[kAccount] / extra.account; 恒非空, 内容不变不换)
+//   today = (输入, 本帧历史, A 股一路的当日; 后两者可空) → 账户的当日与持仓
 struct AccountFeed {
   virtual ~AccountFeed() = default;
   virtual AccountIn in(const state::SharedData &data) = 0;
-  virtual std::shared_ptr<const Today> today(const AccountIn &in, const std::shared_ptr<const PriceView> &view, const std::shared_ptr<const Today> &sina) = 0;
+  virtual AccountLive today(const AccountIn &in, const PriceView *view, const StockLive *sina) = 0;
 };
 
 } // namespace market::quote

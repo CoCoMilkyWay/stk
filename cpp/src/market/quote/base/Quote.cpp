@@ -2,6 +2,7 @@
 
 #include "data/api/Sina.hpp"
 #include "features/pool/Select.hpp"      // pool::next_day
+#include "market/quote/base/Account.hpp"
 #include "market/quote/base/Foreign.hpp" // ForeignClocks / ForeignView: 外盘本键的两件
 
 #include <algorithm>
@@ -19,51 +20,24 @@ base::Ymd Calendar::prev(base::Ymd d) const {
 
 size_t Series::find(base::Ymd d) const { return find_key(daily, d, &Candle::date); }
 
-float Series::close(size_t i, int s) const {
-  assert(has(i));
-  const Mins &m = mins[i];
-  const Slot &x = m.p[static_cast<size_t>(s)];
-  return x.c == kNoBar ? 0.f : unpack(x, m.k, m.a).close;
-}
-
-bool Series::bar(size_t i, int s, Cell &c) const {
-  assert(has(i));
-  const Mins &m = mins[i];
-  const Slot &x = m.p[static_cast<size_t>(s)];
-  if (x.c == kNoBar)
-    return false;
-  c = unpack(x, m.k, m.a);
-  return true;
-}
-
-bool Series::Mins::bars(Bars &b) const {
-  if (p)
-    return unpack(p, axis, k, a, b);
-  b.axis == axis ? b.clear() : b.on(axis);
-  return false;
-}
-
-bool Series::bars(size_t i, Bars &b) const {
-  assert(minute && i < daily.size());
-  return mins[i].bars(b);
-}
-
 size_t Source::find(base::Ymd d) const {
-  if (const size_t i = find_key(daily, d, &Candle::date); i < daily.size())
-    return i;
-  return joined && today->candle.date == d ? daily.size() : size();
+  if (joined && today->candle.date == d)
+    return daily.size();
+  const size_t i = find_key(daily, d, &Candle::date);
+  return i < daily.size() ? i : size();
 }
 
-bool Source::bars(size_t i, Bars &b) const {
+MinuteView Source::minutes(size_t i) const {
   if (i >= size())
-    return false;
+    return {};
   if (i == daily.size()) {
-    b = today->bars;
-    return (b.has | b.guess).any();
+    const Bars &b = today->bars;
+    return b.has.any() || b.guess.any() ? MinuteView{.live = &b} : MinuteView{};
   }
   if (se && se->minute)
-    return se->bars(i, b);
-  return i + tail.size() >= daily.size() && tail[i + tail.size() - daily.size()].bars(b);
+    return se->minutes(i);
+  const size_t first = daily.size() - tail.size();
+  return i >= first ? MinuteView{&tail[i - first]} : MinuteView{};
 }
 
 double Source::adj(size_t i) const {
@@ -83,25 +57,12 @@ Flow Source::flow_of(base::Ymd d, bool ends) const {
   return i < size() ? candle(i).flow.of(ends) : Flow{};
 }
 
-size_t Tails::find(uint32_t key) const { return find_key(ids, key); }
-
-const Series *Tape::line(uint32_t key) const {
-  const size_t k = find(key);
-  return k < keys.size() ? list[k].get() : nullptr;
-}
-
 const Series *PriceView::series(Ref r) const {
   assert(r.ok() && lack.empty());
   return tape[r.kind]->line(r.key);
 }
 
-const Day *Today::at(Ref r) const {
-  assert(r.ok());
-  const Days *x = days[r.kind].get();
-  return x && r.key < x->size() ? (*x)[r.key].get() : nullptr;
-}
-
-const data::api::sina::Quote *Today::quote(uint32_t id) const { return quotes && id < quotes->size() ? (*quotes)[id].get() : nullptr; }
+const data::api::sina::Quote *StockLive::quote(uint32_t id) const { return id < quotes.size() ? quotes[id].get() : nullptr; }
 
 RouteCell RouteStatus::col(int l) const {
   RouteCell o;
@@ -127,38 +88,46 @@ bool Frame::covers(Ref r, bool minute) const {
   assert(r.ok());
   if (!view)
     return !lack.empty();
-  const Tape &t = *view->tape[r.kind];
-  const size_t k = t.find(r.key);
-  return k < t.keys.size() && (!t.list[k] || !minute || t.list[k]->minute);
+  const auto *s = view->tape[r.kind]->find(r.key);
+  return s && (!*s || !minute || (*s)->minute);
 }
 
 Source Frame::of(Ref r) const {
   assert(r.ok());
   Source o{.ref = r};
-  if (const Days *x = live ? live->days[r.kind].get() : nullptr; x && r.key < x->size())
-    o.today = (*x)[r.key];
   base::Ymd through = 0; // 日线所覆盖的末日
   if (view) {
-    const Tape &t = *view->tape[r.kind];
-    if (const size_t k = t.find(r.key); k < t.keys.size() && t.list[k])
-      o.se = t.list[k], o.daily = o.se->daily, through = o.se->through;
-    if (const Tails *tl = r.kind < kMarkets ? view->tails[r.kind].get() : nullptr)
-      if (const size_t k = tl->find(r.key); k < tl->ids.size()) {
+    if (const auto *s = view->tape[r.kind]->find(r.key); s && *s)
+      o.se = *s, o.daily = o.se->daily, through = o.se->through;
+    if (r.kind < kMarkets && !(o.se && o.se->minute)) {
+      const Tails &t = *view->tails[r.kind];
+      if (r.key < t.daily.size() && !t.daily[r.key].empty()) {
         o.tails = view->tails[r.kind];
         if (!o.se)
-          o.daily = tl->daily[k], through = tl->through;
-        o.tail = tl->mins[k];
-        assert(o.tail.size() <= o.daily.size() && o.daily.back().date == tl->daily[k].back().date && "日脊末段须与全史同尾");
+          o.daily = t.daily[r.key], through = t.through;
+        o.tail = std::span(t.mins).subspan(t.daily.off[r.key], t.daily[r.key].size());
+        assert(o.tail.size() <= o.daily.size() && o.daily.back().date == t.daily[r.key].back().date && "日脊末段须与全史同尾");
       }
+    }
   }
-  if (r.is(kAccount))
-    o.past.account = view ? view->extra.account : nullptr, o.now.account = live ? live->extra.account : nullptr;
-  if (r.is(kForeign)) {
-    const ForeignClocks *clocks = view ? view->extra.foreign.get() : nullptr;
-    const ForeignView *raw = live ? live->extra.foreign.get() : nullptr;
-    o.past.foreign = clocks ? clocks->s[r.key] : nullptr, o.now.foreign = raw ? raw->now(r.key) : nullptr;
+  if (r.kind < kMarkets) {
+    if (stock)
+      if (const auto &days = r.is(kStock) ? stock->stocks : stock->baskets)
+        o.today = day_at(*days, r.key);
+  } else if (r.is(kAccount)) {
+    assert(r.key == 0);
+    o.today = account.day;
+    o.past.account = view ? view->extra.account : nullptr, o.now.account = account.view;
+  } else {
+    assert(r.is(kForeign) && r.key < kForeigns);
+    if (view && view->extra.foreign)
+      o.past.foreign = view->extra.foreign->s[r.key];
+    if (foreign)
+      o.today = foreign->days[r.key], o.now.foreign = foreign->raw->now(r.key);
   }
   o.joined = o.today && (o.daily.empty() || o.today->prev == through);
+  if (o.past.account)
+    o.equity = o.joined ? account.net : o.past.account->nav;
   return o;
 }
 

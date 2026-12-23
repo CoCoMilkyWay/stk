@@ -17,13 +17,6 @@ namespace market::quote {
 
 namespace {
 
-// 逐槽收 out[s] (槽 [0, out.size())): 有根 / 缺口的估值取收, 无根沿用上一根, 首根前 = ref
-void closes(const Bars &b, float ref, std::span<float> out) {
-  float c = ref;
-  for (size_t s = 0; s < out.size(); ++s)
-    out[s] = c = b.has[s] || b.guess[s] ? b.cell[s].close : c;
-}
-
 // 一条逐槽点位 v (前收 ref) 成一日 (见文件头); guess 的槽成估值 (缺口带估价)
 Day path_day(base::Ymd d, float ref, std::span<const double> v, const SlotBits &guess = {}) {
   assert(v.size() <= static_cast<size_t>(kSlots));
@@ -50,12 +43,11 @@ Holding holding(live::nav::Hold h) {
   return {std::move(h), id < ax.size() ? static_cast<uint32_t>(id) : Ref::kNone};
 }
 
-double Holdings::now(const Today *y) const {
+double Holdings::now(const StockLive &y) const {
   double v = net;
-  if (y)
-    for (const Holding &h : list)
-      if (const Day *d = h.id != Ref::kNone ? y->at({kStock, h.id}) : nullptr)
-        v += h.qty * (d->candle.close - h.price);
+  for (const Holding &h : list)
+    if (const Day *d = y.at(h.id))
+      v += h.qty * (d->candle.close - h.price);
   return v;
 }
 
@@ -106,18 +98,31 @@ double Equity::pnl(base::Ymd day, double idx, double ref, bool broker) const {
   return it != days.begin() && it->base > 0.0 && ref > 0.0 ? std::prev(it)->pnl + it->base * (idx / ref - 1.0) : it->pnl;
 }
 
-Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const live::nav::Trade> trades, size_t n, const DayOf &of) {
+namespace {
+
+struct LegPrice {
+  MinuteView bars;
+  float ref = 0;
+};
+
+// 历史与当日都只取分钟收: 无根沿用上一根, 首根前 = 前收.
+template <class Of>
+Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const live::nav::Trade> trades, size_t n, const Of &of) {
   assert(n >= 1 && n <= static_cast<size_t>(kSlots));
   std::array<float, kSlots> p;
   std::array<double, kSlots> idx;
   const std::span<float> ps = std::span(p).first(n);
   SlotBits guess; // 有一只取了估值的槽
   const auto path = [&](const std::string &code) -> std::span<const float> {
-    const Day *s = of(code);
-    if (!s)
+    const auto [b, ref] = of(code);
+    if (!b)
       return {};
-    closes(s->bars, s->candle.ref, ps);
-    guess |= s->bars.guess;
+    assert(n <= static_cast<size_t>(b.slots()));
+    float c = ref;
+    for (size_t s = 0; s < n; ++s)
+      ps[s] = c = b.has(s) || b.guess(s) ? b.close(s) : c;
+    if (b.live)
+      guess |= b.live->guess;
     return ps;
   };
   const std::span<double> is = std::span(idx).first(n);
@@ -125,8 +130,12 @@ Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const li
   return path_day(d.date, static_cast<float>(idx0), is, guess);
 }
 
+} // namespace
+
 Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vector<base::Ymd> &dates, const Minutes &minutes) {
-  Derived<AccountIn, Equity> o{in, std::make_shared<const Tape>(Tape{{0}, {nullptr}}), nullptr};
+  auto tape = std::make_shared<Tape>();
+  tape->list.resize(1);
+  Derived<AccountIn, Equity> o{in, tape, nullptr};
   const live::ledger::Cache cache = live::ledger::load();
   const live::Ledger &l = cache.ledger;
   const size_t D = dates.size();
@@ -157,21 +166,17 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   auto se = std::make_shared<Series>();
   se->minute = true;
   se->daily.reserve(ds.size()), se->adj.reserve(ds.size()), se->mins.reserve(ds.size());
-  Day at;                          // of 的格
   std::array<double, kSlots> flat; // 首日: 平于首日指数
   flat.fill(ds.front().index);
   for (size_t k = 0; k < ds.size(); ++k) {
     const live::nav::Day &d = ds[k];
-    const auto of = [&](const std::string &code) -> const Day * {
+    const auto of = [&](const std::string &code) -> LegPrice {
       const auto it = held.find(code);
       if (it == held.end())
-        return nullptr;
+        return {};
       const Series &h = it->second;
       const size_t j = h.find(d.date);
-      if (j == h.daily.size() || !h.bars(j, at.bars))
-        return nullptr;
-      at.candle = h.daily[j];
-      return &at;
+      return j < h.daily.size() ? LegPrice{h.minutes(j), h.daily[j].ref} : LegPrice{};
     };
     const auto t = trades.find(d.date);
     const std::span<const live::nav::Trade> ts = t != trades.end() ? std::span<const live::nav::Trade>(t->second) : std::span<const live::nav::Trade>{};
@@ -195,14 +200,16 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     eq->hold.push_back(holding(h));
   eq->trades = rebin(marks, 1);
   se->through = dates.back();
-  o.tape = std::make_shared<const Tape>(Tape{{0}, {std::move(se)}});
+  tape->list[0] = std::move(se);
   o.extra = std::move(eq);
   return o;
 }
 
-void account_today(const Equity &e, float idx0, const Holdings &h, const live::Fills *f, const Today &y, const rule::Fee &fee, Day &out) {
+void account_today(AccountLive &out, const Equity &e, float idx0, const live::Fills *f, const StockLive &y, const rule::Fee &fee) {
+  const Holdings &h = *out.view->hold;
+  out.net = h.now(y);
   const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
-  live::nav::Day d{y.date, h.now(&y), e.today_flow(h.broker), 1, std::vector<live::nav::Hold>(h.list.begin(), h.list.end())};
+  live::nav::Day d{y.date, out.net, e.today_flow(h.broker), 1, std::vector<live::nav::Hold>(h.list.begin(), h.list.end())};
   std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)
   for (const Holding &x : h.list)
     if (x.id != Ref::kNone)
@@ -214,12 +221,14 @@ void account_today(const Equity &e, float idx0, const Holdings &h, const live::F
       if (const Holding k = holding({x.code}); k.id != Ref::kNone)
         id.emplace(x.code, k.id);
     }
-  const DayOf of = [&](const std::string &code) -> const Day * {
+  const auto of = [&](const std::string &code) -> LegPrice {
     const auto it = id.find(code);
-    return it != id.end() ? y.at({kStock, it->second}) : nullptr;
+    const Day *s = it != id.end() ? y.at(it->second) : nullptr;
+    return s ? LegPrice{{.live = &s->bars}, s->candle.ref} : LegPrice{};
   };
-  out = day_of(d, e.nav, idx0, trades, n, of);
-  out.prev = y.prev;
+  Day day = day_of(d, e.nav, idx0, trades, n, of);
+  day.prev = y.prev;
+  out.day = keep_day(out.day, day);
 }
 
 } // namespace market::quote

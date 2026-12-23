@@ -80,12 +80,18 @@ std::shared_future<std::shared_ptr<const features::fund::Panel>> LiveFactorServi
   return it->second;
 }
 
-LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, const market::quote::Today &live) {
+bool LiveFactorRequest::operator==(const LiveFactorRequest &o) const {
+  return gen == o.gen && plan == o.plan && feature == o.feature && data == o.data &&
+         (live == o.live || (live && o.live && live->date == o.live->date && live->stocks == o.live->stocks &&
+                             features::intraday::Bar::rows_at(live->low) == features::intraday::Bar::rows_at(o.live->low)));
+}
+
+LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, base::Ymd date) {
   auto [it, fresh] = pools_.try_emplace(name);
   Pool &p = it->second;
   if (!fresh)
     return p;
-  if (!(p.why = features::intraday::Bar::why(name, live.date)).empty()) {
+  if (!(p.why = features::intraday::Bar::why(name, date)).empty()) {
     if (const std::optional<features::LibId> l = bar_lib(name))
       features::intraday::status::put(*l, {.why = p.why});
     return p;
@@ -94,22 +100,21 @@ LiveFactorService::Pool &LiveFactorService::pool(const std::string &name, const 
   const features::store::Lib lib = features::store::load_lib(features::lib_id(features::store::pool_id(name), features::TierId::Bar));
   auto fund = fund_of(lib); // 先起建: 与上游的日内特征库重叠
   const std::optional<features::store::LibParent> up = features::store::lib_parent(lib.id);
-  const features::intraday::Bar *u = up ? pool(features::store::pool_def(features::lib_pool(up->lib)).name, live).bar.get() : nullptr;
+  const features::intraday::Bar *u = up ? pool(features::store::pool_def(features::lib_pool(up->lib)).name, date).bar.get() : nullptr;
   assert((!up || u) && "上游 all.bar 的日内特征库没建成 (why 已核)");
-  p.bar = std::make_unique<features::intraday::Bar>(ex_, lib, live.date, std::move(fund), u);
+  p.bar = std::make_unique<features::intraday::Bar>(ex_, lib, date, std::move(fund), u);
   return p;
 }
 
-size_t LiveFactorService::feed(Pool &p, const market::quote::Today &live) {
+size_t LiveFactorService::feed(Pool &p, const market::quote::StockLive &live) {
   features::intraday::Bar &bar = *p.bar;
   src_.reset(live.date, bar.A());
   size_t holes = 0;
-  if (const market::quote::Days *days = live.days[market::quote::kStock].get())
-    for (size_t a = 0; a < src_.A; ++a)
-      if (const uint32_t g = bar.lib().axis.global(a); g < days->size() && (*days)[g]) {
-        put_day(*(*days)[g], a, src_);
-        holes += (*days)[g]->bars.hole.any();
-      }
+  for (size_t a = 0; a < src_.A; ++a)
+    if (const auto *d = live.at(bar.lib().axis.global(a))) {
+      put_day(*d, a, src_);
+      holes += d->bars.hole.any();
+    }
   bar.feed(src_, features::intraday::Bar::rows_at(live.low));
   features::intraday::status::put(bar.lib().id, bar.state(true, holes));
   if (!p.checked)
@@ -122,7 +127,7 @@ size_t LiveFactorService::feed(Pool &p, const market::quote::Today &live) {
 }
 
 bool LiveFactorService::run(LiveFactorRequest &req) {
-  const market::quote::Today &live = *req.live;
+  const market::quote::StockLive &live = *req.live;
   assert(live.date != 0 && live.prev != 0 && req.feature && req.plan && !req.plan->ports.empty());
   build_.store(false, std::memory_order_relaxed);
   if (live.date != date_) {
@@ -146,7 +151,7 @@ bool LiveFactorService::run(LiveFactorRequest &req) {
     plan_ = req.plan;
     last_.assign(plan_->ports.size(), nullptr);
     for (const auto &[name, roots] : plan_->roots) {
-      Pool &p = pool(name, live);
+      Pool &p = pool(name, live.date);
       if (p.why.empty() && (!p.factors || p.factors->roots() != roots)) {
         build_.store(true, std::memory_order_relaxed);
         p.factors = std::make_unique<alpha::portfolios::LivePool>(*req.feature, *p.bar, roots);

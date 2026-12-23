@@ -38,15 +38,16 @@ bool CtaService::run(CtaRequest &req) {
       req.ref, [&] {
         auto s = std::make_shared<cta::Series>();
         const quote::Series &m = *req.series;
-        quote::Cell b;
         for (size_t j = 0, i = 0; j < m.daily.size(); ++j, ++i) { // 有根的日 ⊂ 日脊: 同向走
-          while (spine[i] < m.daily[j].date)
+          while (i < spine.size() && spine[i] < m.daily[j].date)
             ++i;
-          assert(spine[i] == m.daily[j].date && "全史的日不在日脊上");
-          if (m.has(j))
-            for (int k = 0; k < quote::kSlots; ++k)
-              if (m.bar(j, k, b))
-                push(*s, static_cast<size_t>(quote::slot_x(i, k)), b, m.adj[j]); // t = 多日横轴的整数槽
+          assert(i < spine.size() && spine[i] == m.daily[j].date && "全史的日不在日脊上");
+          if (const auto b = m.minutes(j)) {
+            assert(b.slots() == quote::kSlots);
+            for (size_t k = 0; k < static_cast<size_t>(quote::kSlots); ++k)
+              if (b.has(k))
+                push(*s, i * quote::kSlots + k, b.cell(k), m.adj[j]);
+          }
         }
         return s;
       },

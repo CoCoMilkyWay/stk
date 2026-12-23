@@ -218,7 +218,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
         if (ref.ok())
           mk.want(ref, true);
   const quote::Frame &f = mk.now();
-  const quote::AccountView *account = f.live ? f.live->extra.account.get() : nullptr;
+  const quote::AccountView *account = f.account.view.get();
   const std::shared_ptr<const quote::Holdings> hold = account ? account->hold : nullptr;
   const LinesDerKey dk{ui.books.key, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v,
                        ui.pick.open == row_id({quote::kAccount, 0}) ? hold : nullptr};
@@ -233,9 +233,9 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
       for (int p = 0; p < kPages; ++p)
         ui.range[p] = default_lines_range(p, dv.dates());
   });
-  const LinesLiveKey lk{ui.der.gen, f.view, f.live};
-  const auto prior = ui.live.key.live;
-  const bool live = ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, f, prior.get(), d, t); });
+  const LinesLiveKey lk{ui.der.gen, f.stock ? f.stock->stocks : nullptr, f.stock ? f.stock->baskets : nullptr, f.account, f.foreign};
+  const auto prior = ui.live.key;
+  const bool live = ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, prior, f, d, t); });
   if (const int a = d.account(); live && a >= 0)
     ui.der.val.rows[static_cast<size_t>(a)].hover = account ? account->note : std::string{};
   const std::map<std::string, quote::Ref> &one = ui.pick.rows[kPickOne];

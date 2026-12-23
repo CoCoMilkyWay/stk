@@ -5,7 +5,7 @@
 //     新浪在 asset::Info 建好即起, 组合账 / 价格库在流程就绪 (TaskState::ready) 即起 (任务级 update, 不等点开), 重开程序后切来即备好.
 //   CTA 单标的回测 = CtaService (读 app::MarketHub 的价格库; 行情起了, 首次画行情页建).
 //   个股名前的风控标志 (ASSET 资产表 / 行情页右表) 读 beta::app::RiskHub (Beta 推进, 与 Live 共用).
-//   自选首行 = 账户 (行情的账户一侧: 价格库回放 + live/app 拼的当日; 持仓 / 成交点 / 悬停随行情的帧 market::quote::Today::extra.account).
+//   自选首行 = 账户 (价格库回放 + live/app 合成的当日; 持仓 / 成交点 / 悬停见 Frame::account).
 //   样式 (各页同一套, lib/kit/widget/Widget.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
 //     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_btn; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
 #include "market/gui/TaskMarket.hpp"

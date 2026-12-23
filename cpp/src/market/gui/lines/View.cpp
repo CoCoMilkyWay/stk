@@ -464,34 +464,24 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
   d.vals = o.vals && *o.vals == vals ? o.vals : std::make_shared<const LinesVals>(std::move(vals));
 }
 
-void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const quote::Today *prior, const LinesDerived &d, LinesLive &t) {
-  assert(key.view == f.view && key.live == f.live && f.today() == d.live && f.view == d.view);
-  const bool full = t.der != key.der;
-  t.der = key.der;
+void make_lines_live(const LinesLiveKey &key, const LinesLiveKey &prior, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
+  assert(f.today() == d.live && f.view == d.view);
+  const bool full = prior.der != key.der;
   ++t.gen;
   t.src.resize(d.rows.size());
   t.tail.resize(d.rows.size());
   t.changed.resize(d.rows.size());
-  const auto *account = f.live ? f.live->extra.account.get() : nullptr;
+  const auto *account = key.account.view.get();
   t.hold = account ? account->hold : nullptr;
-  const quote::Equity *eq = d.view ? d.view->extra.account.get() : nullptr;
   const size_t di = d.live ? base::index(d.dates(), d.live) : 0;
   assert(!d.live || di < d.dates().size());
-  quote::PerKind<bool> same{};
-  const bool same_prev = prior && f.live && prior->prev == f.live->prev;
-  if (!full && prior && f.live) {
-    for (int k = 0; k < quote::kKinds; ++k)
-      same[k] = prior->days[k] == f.live->days[k];
-    same[quote::kStock] &= same_prev;
-    same[quote::kAccount] &= prior->extra.account == f.live->extra.account;
-    same[quote::kForeign] &= prior->extra.foreign == f.live->extra.foreign;
-  }
+  const quote::PerKind<bool> same{prior.stocks == key.stocks, prior.baskets == key.baskets, prior.account == key.account, prior.foreign == key.foreign};
   for (size_t i = 0; i < d.rows.size(); ++i) {
     const LinesRow &w = d.rows[i];
     if (!full && (!w.ref.ok() || same[w.ref.kind]))
       continue;
     quote::Source s = w.ref.ok() ? f.of(w.ref) : quote::Source{};
-    if (!full && s == t.src[i] && (same_prev || !w.ref.is(quote::kStock)))
+    if (!full && s == t.src[i])
       continue;
     t.changed[i] = t.group[w.g] = t.gen;
     t.tail[i] = {};
@@ -501,12 +491,6 @@ void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const quote
     }
     t.src[i] = std::move(s);
   }
-  const int a = d.account();
-  const bool joined = a >= 0 && t.tail[static_cast<size_t>(a)].k >= 0;
-  const double now = eq ? eq->now(t.hold.get(), joined ? f.live.get() : nullptr) : 0.0;
-  if (a >= 0 && now != t.account_now)
-    t.changed[static_cast<size_t>(a)] = t.group[kGroupAccount] = t.gen;
-  t.account_now = now;
   for (const int i : d.group[kGroupWatch])
     t.group[kGroupWatch] = std::max(t.group[kGroupWatch], t.changed[static_cast<size_t>(i)]);
 }
@@ -562,7 +546,9 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
     v.account.clear();
   if (!vals && a >= 0 && dirty(a) && std::ranges::find(key.plot, a) != key.plot.end()) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
-    std::optional<quote::EquityWalk> w = quote::equity_walk(d.view->extra.account.get(), t.hold.get(), t.account_now, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
+    const auto &src = t.src[static_cast<size_t>(a)];
+    const double net = t.tail[static_cast<size_t>(a)].k >= 0 ? src.equity : src.past.account ? src.past.account->nav : 0;
+    auto w = quote::equity_walk(src.past.account.get(), t.hold.get(), net, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
     for (size_t j = 0; w && j < sl.size(); ++j) {
       const double idx = sl.level(j);
       const bool first = !j && !sl.j0;

@@ -8,7 +8,7 @@
 //   源 = 新浪当日分钟根 (StockRoute) → Bar1mDay, 与 bar1m 分片同一写法 put(a, stamp_row(时间戳), bar): 槽 s 的时间戳 = 槽标号;
 //     9:25 撮合 (Day::auction) 单出一根, 从首根里扣掉 (没盯住即仍并在首根); 缺口 (未补到) 当无成交, 补到 (或分钟 K 补精确) 即 intraday::Bar 逐只重放;
 //     池内有缺口的只数随池根秩发布 (LiveRanks::holes, Board 标出: 此刻的分不准); 池成分由 LiveHub 交新浪补分钟 K 插队
-//   调度 = intraday::Bar::rows_at(Today::low) (各批快照都已走过的 L_1min 行: 其前的根只剩分钟 K 补改); 末行 (收盘集合竞价) 盘中不收
+//   调度 = intraday::Bar::rows_at(StockLive::low) (各批快照都已走过的 L_1min 行: 其前的根只剩分钟 K 补改); 末行 (收盘集合竞价) 盘中不收
 //   一池不可实时 (intraday::Bar::why) / 一组合不可实时 (live_why): 整组带原因发布, 不建
 #pragma once
 
@@ -38,7 +38,7 @@ namespace features::fund {
 class Panel;
 }
 namespace market::quote {
-struct Today;
+struct StockLive;
 }
 
 namespace live::app {
@@ -51,10 +51,10 @@ struct LivePlan {
 struct LiveFactorRequest {
   uint64_t gen = 0;
   std::shared_ptr<const LivePlan> plan;
-  std::shared_ptr<const market::quote::Today> live; // 新浪当日 (行情日 + 个股的当日根)
+  std::shared_ptr<const market::quote::StockLive> live;
   const features::Feature *feature = nullptr;       // SharedData::feature (常驻)
   uint64_t data = 0;                                // 数据代 (Asset::generation)
-  bool operator==(const LiveFactorRequest &) const = default;
+  bool operator==(const LiveFactorRequest &o) const;
 };
 
 // 发布与请求共享同一份计划，组合顺序与根号只在该计划内有效。
@@ -88,8 +88,8 @@ private:
     std::shared_ptr<const alpha::portfolios::LiveRanks> ranks;
     bool checked = false; // 已盘后对拍
   };
-  Pool &pool(const std::string &name, const market::quote::Today &live); // 首次用到即建日内特征库 (可否见 intraday::Bar::why; 子池先建上游 all.bar 的)
-  size_t feed(Pool &p, const market::quote::Today &live);                // 新浪当日 → 推进到各批齐处 + 盘后对拍; → 池内有缺口的只
+  Pool &pool(const std::string &name, base::Ymd date); // 首次用到即建日内特征库
+  size_t feed(Pool &p, const market::quote::StockLive &live);
   // 库 lib 的实盘面板 (fund::Panel::build_live(库日期轴 + 临时整日)): 面板只随网格切片起点 (fund::Panel::origin) 变, 同起点的库共用一份; 首个用到即后台起建
   std::shared_future<std::shared_ptr<const features::fund::Panel>> fund_of(const features::store::Lib &lib);
 

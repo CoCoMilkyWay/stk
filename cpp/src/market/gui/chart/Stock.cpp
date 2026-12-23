@@ -557,45 +557,35 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
   ImGui::PopStyleVar();
 }
 
-// K 线的日根 = 源的日序列
-std::vector<Candle> k_days(const Source &src) {
-  std::vector<Candle> o(src.size());
-  for (size_t i = 0; i < o.size(); ++i)
-    o[i] = src.candle(i);
-  return o;
-}
-
-// K 线视野 [lo, hi] 的根 (px = 图宽; days = k_days, 分钟根读 src 同下标): g = lod (可几日一根); 涨跌基准 = 末根前收.
+// K 线视野 [lo, hi] 的根 (px = 图宽): g = lod (可几日一根); 涨跌基准 = 末根前收.
 //   g < kSlots → 各日的分钟根 (该日无分钟 → 空), 否则日根; 视野左侧多取最长均线的根数 (均线起得来), 再按 g 并根
-void k_bars(std::span<const Candle> days, const Source &src, double lo, double hi, float px, PlotBars &s) {
-  s = {};
+void k_bars(const Source &src, double lo, double hi, float px, PlotBars &s) {
+  s.clear();
   const int g = lod(hi - lo, px, true);
-  const long nd = static_cast<long>(days.size());
+  const long nd = static_cast<long>(src.size());
   long k0 = std::clamp(day_at(lo - static_cast<double>(std::end(kMaDefs)[-1].n) * g), 0L, nd);
   const long k1 = std::clamp(day_at(hi) + 1, k0, nd);
   if (g > kSlots)
     k0 -= k0 % (g / kSlots);
-  for (const Candle &c : days)
-    s.days.push_back(c.date);
-  if (nd)
-    s.ref = days.back().ref;
+  if (const Candle *last = src.last())
+    s.ref = last->ref;
   if (g <= kSlots && src.joined && src.today->call)
     s.call = static_cast<int>(src.daily.size());
-  Bars b;
   for (long k = k0; k < k1; ++k) {
     const size_t kk = static_cast<size_t>(k);
-    const Candle &d = days[kk];
+    const Candle &d = src.candle(kk);
     if (g >= kSlots) {
       s.push(d, slot_x(kk, kLastSlot * 0.5));
       continue;
     }
-    if (!src.bars(kk, b))
+    const MinuteView b = src.minutes(kk);
+    if (!b)
       continue;
-    for (int j = 0; j < kSlots; ++j)
-      if (b.has[static_cast<size_t>(j)])
-        s.push({b.cell[static_cast<size_t>(j)], d.date, d.ref}, slot_x(kk, j));
-      else if (b.hole[static_cast<size_t>(j)])
-        s.cut.push_back(slot_x(kk, j));
+    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j)
+      if (b.has(j))
+        s.push({b.cell(j), d.date, d.ref}, slot_x(kk, static_cast<double>(j)));
+      else if (b.hole(j))
+        s.cut.push_back(slot_x(kk, static_cast<double>(j)));
   }
   merge(s, g);
 }
@@ -785,43 +775,32 @@ void route_table(const Frame &f) {
 
 } // namespace
 
-// 日内的根 = 日轴各日的分钟 (源的日序列; 某日无源 → 留空; 缺口记进 cut, guess = 带估值的缺口改收作估值根), x = 第 k 日 · kSlots + 槽;
-//   价前复权到末个有根日 (末日真价; Source::adj); 分钟根的前收 = 同日日根的 (同乘); 涨跌基准 = 末个有根日的前收
-void detail::intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s, bool guess) {
+namespace {
+
+void intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s) {
   s.intraday = true;
   s.days.assign(days.begin(), days.end());
-  struct Got {
-    size_t k, i; // 日轴 / 日序列下标
-    Bars b;
-  };
-  std::vector<Got> got;
-  src.each_day(days, [&](size_t k, size_t i, const Bars &b) { got.push_back({k, i, b}); });
-  if (got.empty())
-    return;
-  const double end = src.adj(got.back().i); // 末个有根日的复权倍数
-  for (const auto &[k, i, b] : got) {
-    if (i == src.daily.size() && src.today->call)
+  const IntraWindow win(src, days);
+  s.bars.reserve(win.n * kSlots), s.x.reserve(win.n * kSlots);
+  for (const auto &[k, b, a, ref] : win.days()) {
+    if (b.live && src.today->call)
       s.call = static_cast<int>(k);
-    const double a = src.adj(i) / end;
-    const float ref = static_cast<float>(src.candle(i).ref * a);
     s.ref = ref;
     for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
       const double x = slot_x(k, static_cast<double>(j));
-      const bool est = guess && b.guess[j];
-      if (b.has[j] || est) {
-        s.push({scaled(b.cell[j], a), days[k], ref}, x);
-        if (guess)
-          s.est.push_back(est);
-      } else if (b.hole[j]) {
+      if (b.has(j))
+        s.push({scaled(b.cell(j), a), days[k], ref}, x);
+      else if (b.hole(j))
         s.cut.push_back(x);
-      }
     }
   }
 }
 
+} // namespace
+
 // 来源注 (个股 / 篮子同一行; 只历史, 当日两路的时刻在状态行): all.bar 库末日 · 基本面段末日 · 新浪归档末日;
 //   行情日 (y = 当日; nullptr = 未到) 在日脊之后却接不上 (历史落后) → 注明, 返回 true
-bool detail::coverage(const PriceView &v, const quote::Today *y, char *buf, size_t size) {
+bool detail::coverage(const PriceView &v, const StockLive *y, char *buf, size_t size) {
   assert(size >= 160);
   const base::Ymd a = v.lib_last(), f = v.fund_last(), b = v.last();
   const auto at = [&] { return static_cast<size_t>(std::strlen(buf)); };
@@ -895,67 +874,78 @@ void detail::status_line(app::MarketHub &mk, bool after) {
   }
 }
 
-// 个股图的两级键控缓存: 外级 = 标的的源 (持着所读的存储) + 日内日轴 → 内级 = K 线视野 / 图宽
-struct StockKey {
-  Source src;
-  std::vector<base::Ymd> days;
-  bool operator==(const StockKey &) const = default;
-};
+// 日内与 K 线各自按视野取根, K 线日期轴只随历史或换日变.
 struct KlineKey {
   double lo = 0, hi = 0;
   float px = 0;
   bool operator==(const KlineKey &) const = default;
 };
-struct StockData {
-  base::Stage<int, PlotBars> intra;  // 日内按并根档
-  std::vector<Candle> days;          // K 线的日根 [k] (= 源的日序列)
-  std::vector<base::Ymd> dates;      // [k] 日根的日 (K 线滚轮的日轴)
-  base::Stage<KlineKey, PlotBars> k; // K 线视野的根 (视野 / 图宽变才重建)
+struct StockSeries {
+  Source src;
+  std::vector<base::Ymd> days;
+  base::Stage<int, PlotBars> intra;
+  base::Stage<KlineKey, PlotBars> k;
+
+  void set(const Source &s, std::vector<base::Ymd> axis) {
+    if (days != axis)
+      days = std::move(axis), intra.gen = 0;
+    if (s == src)
+      return;
+    auto &dates = k.val.days;
+    if (src.ref != s.ref || src.se != s.se || src.tails != s.tails || dates.size() != s.size() || (s.last() && dates.back() != s.last()->date)) {
+      dates.resize(s.size());
+      for (size_t i = 0; i < s.size(); ++i)
+        dates[i] = s.candle(i).date;
+      k.gen = 0;
+    } else if (s.joined && k.key.hi >= day_edge(s.daily.size()))
+      k.gen = 0;
+    src = s;
+    intra.gen = 0;
+  }
 };
-struct StockSeries : base::Stage<StockKey, StockData> {};
 
 namespace {
 
 // 两图 (同一形: 档窗口 = 家; 界 = 日内的日轴 ⇄ K 线的全史): 日内 = 日轴各日
 void plot_intraday(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
-  const size_t nd = std::max<size_t>(1, c.key.days.size());
+  const size_t nd = std::max<size_t>(1, c.days.size());
   const double lo = day_edge(0), hi = day_edge(nd);
   st.iv.x.reset({id, st.intraday, nd}, lo, hi);
   st.iv.x.settle({lo, hi, lo, hi, kMinSpan}); // 上帧记下的视野交互先落定: 本帧的根 / 图即按新视野
   const int g = lod(st.iv.x.hi - st.iv.x.lo, size.x, false);
-  c.val.intra.update(g, [&](PlotBars &b) {
-    b = {};
-    intra_bars(c.key.src, c.key.days, b, false);
+  c.intra.update(g, [&](PlotBars &b) {
+    b.clear();
+    intra_bars(c.src, c.days, b);
     merge(b, g);
   });
-  const PlotBars &s = c.val.intra.val;
+  const PlotBars &s = c.intra.val;
   plot_chart(name, s, st.iv, size, [&] { kit::btn_bar(kIntraSpans, st.intraday); }, notice_marks(notices, s, sel.cats), sel);
 }
 // K 线: 家窗口 = 家档 (ChartState::kline) 的区间 (span_d0 ~ 末日, 与 Lines 主图同一档位条); 历史不足一档 → 左端按交易日外推, 历史靠右、左侧留空;
 //   档位条 = 当前视野按档分解的长度 (随缩放 / 平移变), 点 = 换家档并回家; 滚轮一格 = 左端走到相邻刻度
 void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const ImVec2 &size, const std::vector<data::asset::Notice> *notices, NoticeSel &sel) {
-  StockData &v = c.val;
-  const size_t nd = v.days.size();
+  const auto &dates = c.k.val.days;
+  const size_t nd = dates.size();
   const double hi = day_edge(nd);
   const auto home = [&](SpanId k) { // 家窗口左端
     if (nd == 0)
       return hi;
-    const size_t d0 = static_cast<size_t>(span_d0(v.dates, k));
+    const size_t d0 = static_cast<size_t>(span_d0(dates, k));
     const SpanDef &d = kSpanDefs[k];
     const double cal = d.days + d.months * 365.0 / 12.0;
     return d0 > 0 ? day_edge(d0) : std::min(day_edge(0), hi - std::ceil(cal * kTradePerCal) * kSlots);
   };
   const double lo = home(static_cast<SpanId>(st.kline));
   st.kv.x.reset({id, st.kline, nd}, lo, hi);
-  const kit::DayAxis ax{v.dates, static_cast<double>(kSlots), kEdge};
+  const kit::DayAxis ax{dates, static_cast<double>(kSlots), kEdge};
   st.kv.x.settle({lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan, 0, 0, &ax});
-  v.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(v.days, c.key.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
+  c.k.update({st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) { k_bars(c.src, st.kv.x.lo, st.kv.x.hi, size.x, b); });
   const auto day_of = [&](double x) { return static_cast<int>(std::clamp(std::lround((x - kEdge) / kSlots), 0L, static_cast<long>(nd))); }; // 视野端 → 日界下标
-  plot_chart(name, v.k.val, st.kv, size, [&] {
-    if (const std::optional<SpanId> k = span_bar(v.dates, day_of(st.kv.x.lo), day_of(st.kv.x.hi))) {
+  plot_chart(name, c.k.val, st.kv, size, [&] {
+    if (const std::optional<SpanId> k = span_bar(dates, day_of(st.kv.x.lo), day_of(st.kv.x.hi))) {
       st.kline = *k;
       st.kv.x.lo = home(*k), st.kv.x.hi = hi;
-    } }, notice_marks(notices, v.k.val, sel.cats), sel);
+    } }, notice_marks(notices, c.k.val, sel.cats), sel);
 }
 
 // 个股行情的图区: 上 日内 (右挂五档, 定宽 = 样板一行; 其下余高 = 公告小栏; 上下 6 : 4) / 下 K 线; 图占其余, 是主体.
@@ -1017,14 +1007,9 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
   }
   const uint32_t id = st.shown;
   const Source src = f.of({kStock, id});
-  const std::vector<base::Ymd> days = intra_days(mk, st.chart.intraday);
   if (!st.series)
     st.series = std::make_shared<StockSeries>();
-  st.series->update({src, days}, [&](StockData &d) {
-    d = {.days = k_days(src)};
-    for (const Candle &k : d.days)
-      d.dates.push_back(k.date);
-  });
+  st.series->set(src, intra_days(mk, st.chart.intraday));
 
   char note[256];
   if (st.want != id)
@@ -1032,7 +1017,7 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
   else if (!f.view)
     std::snprintf(note, sizeof(note), "只画当日 · %s", f.lack.c_str());
   else {
-    coverage(*f.view, f.live.get(), note, sizeof(note));
+    coverage(*f.view, f.stock.get(), note, sizeof(note));
     if (!src.se)
       std::snprintf(note + std::strlen(note), sizeof(note) - std::strlen(note), " · 本只无历史, 只画当日");
   }
@@ -1045,13 +1030,13 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     notices_of(st.notices, info->codes[id], info->events.seq);
   }
   st.notice_sel.claimed = false;
-  charts("stock", *st.series, id, st.chart, f.live ? f.live->quote(id) : nullptr, f.live ? f.live->date : 0, info ? &st.notices.val : nullptr, st.notice_sel);
+  charts("stock", *st.series, id, st.chart, f.stock ? f.stock->quote(id) : nullptr, f.stock ? f.stock->date : 0, info ? &st.notices.val : nullptr, st.notice_sel);
   if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !st.notice_sel.claimed) // 单击落在标记 / 小栏行以外 (面板内外皆算) → 取消点中
     st.notice_sel.clear();
 }
 
 std::vector<base::Ymd> intra_days(const app::MarketHub &mk, int span) {
-  const quote::Today *y = mk.now().live.get();
+  const StockLive *y = mk.now().stock.get();
   if (!y || !y->date) // 行情日未知 (首轮快照前)
     return {};
   const std::vector<base::Ymd> &trading = mk.calendar().days;

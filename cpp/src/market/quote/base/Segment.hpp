@@ -8,6 +8,7 @@
 #pragma once
 
 #include "lib/base/file/TmpFile.hpp"
+#include "lib/disk/Disk.hpp"
 #include "market/quote/base/Quote.hpp" // Slot / Scale / DayFlow / find_key
 
 #include <fcntl.h>
@@ -24,6 +25,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
+#include <numeric>
 #include <span>
 #include <system_error>
 #include <vector>
@@ -106,7 +109,7 @@ public:
       return false;
     SegHead h{};
     bool ok = std::fread(&h, sizeof(h), 1, f) == 1 && h.magic == kSegMagic && h.days == days && core_bytes(h, 0) <= n;
-    uint64_t slots = ok ? h.recs * kSlots : 0, extra = 0;
+    uint64_t slots = 0, extra = 0;
     if (ok && sh.fixed == 0) {
       std::vector<RowAt> rows(h.rows);
       ok = h.rows == 0 || std::fread(rows.data(), sizeof(RowAt), h.rows, f) == h.rows;
@@ -120,7 +123,7 @@ public:
     std::fclose(f);
     return ok && n == core + (sh.extra ? extra + sizeof(uint64_t) : 0);
   }
-  explicit Seg(const std::filesystem::path &p, const Shape &sh = kShapeA) {
+  explicit Seg(const std::filesystem::path &p, Shape sh = kShapeA) : shape_(sh) {
     const int fd = ::open(p.c_str(), O_RDONLY);
     assert(fd >= 0 && "price/: 段打不开");
     struct stat sb{};
@@ -137,13 +140,13 @@ public:
     rows_ = {reinterpret_cast<const RowAt *>(h_ + 1), h_->rows};
     recs_ = reinterpret_cast<const DayRec *>(rows_.data() + rows_.size());
     mins_ = reinterpret_cast<const Slot *>(recs_ + h_->recs);
-    w_.resize(rows_.size()), mo_.resize(rows_.size());
-    uint64_t at = 0;
-    for (size_t r = 0; r < rows_.size(); ++r) {
-      w_[r] = static_cast<uint32_t>(sh.width(rows_[r].key)), mo_[r] = at;
-      at += static_cast<uint64_t>(std::popcount(rows_[r].day)) * w_[r];
+    // 定宽行的分钟偏移就是日根偏移乘行宽, 只有混轴段需要前缀表.
+    if (!sh.fixed) {
+      mo_.resize(rows_.size() + 1);
+      for (size_t r = 0; r < rows_.size(); ++r)
+        mo_[r + 1] = mo_[r] + static_cast<size_t>(std::popcount(rows_[r].day)) * width(rows_[r]);
     }
-    const size_t core = core_bytes(*h_, at);
+    const size_t core = core_bytes(*h_, sh.fixed ? h_->recs * static_cast<size_t>(sh.fixed) : mo_.back());
     uint64_t extra = 0;
     if (sh.extra) {
       assert(n_ >= core + sizeof(uint64_t) && "price/: 段损坏");
@@ -169,16 +172,17 @@ public:
     return recs_[slot(r, j)];
   }
   const Slot *min(const RowAt &r, size_t j) const {
-    const size_t i = index(r);
-    return r.min >> j & 1 ? mins_ + mo_[i] + static_cast<uint64_t>(std::popcount(r.day & below(j))) * w_[i] : nullptr;
+    if (!(r.min >> j & 1))
+      return nullptr;
+    return mins_ + offset(r) + static_cast<size_t>(std::popcount(r.day & below(j))) * width(r);
   }
   std::span<const std::byte> extra() const { return extra_; } // 附件 (段形无附件 = 空)
   // 行 r 的记录先一并发出读
   void will(const RowAt &r, bool minute) const {
-    const size_t i = index(r), n = static_cast<size_t>(std::popcount(r.day));
+    const size_t n = static_cast<size_t>(std::popcount(r.day));
     advise(recs_ + r.at, n * sizeof(DayRec));
-    if (minute)
-      advise(mins_ + mo_[i], n * w_[i] * sizeof(Slot));
+    if (minute && r.min)
+      advise(mins_ + offset(r), n * width(r) * sizeof(Slot));
   }
   // 键 keys (升序) 的行 (连分钟根) 先一并发出读: 段内相邻的行并成一次
   void will(std::span<const uint32_t> keys) const {
@@ -200,10 +204,9 @@ public:
   void will() const { will_rows(0, rows_.size()); }
 
 private:
-  size_t index(const RowAt &r) const {
-    const size_t i = static_cast<size_t>(&r - rows_.data());
-    assert(i < rows_.size() && "price/: 行不在本段行表里");
-    return i;
+  size_t width(const RowAt &r) const { return static_cast<size_t>(shape_.width(r.key)); }
+  size_t offset(const RowAt &r) const {
+    return shape_.fixed ? r.at * static_cast<size_t>(shape_.fixed) : mo_[static_cast<size_t>(&r - rows_.data())];
   }
   // 行 [r0, r1) 的日根 / 分钟根 (段内各自连续)
   void will_rows(size_t r0, size_t r1) const {
@@ -211,8 +214,8 @@ private:
       return;
     const size_t a = rows_[r0].at, z = rows_[r1 - 1].at + static_cast<size_t>(std::popcount(rows_[r1 - 1].day));
     advise(recs_ + a, (z - a) * sizeof(DayRec));
-    const uint64_t m1 = mo_[r1 - 1] + static_cast<uint64_t>(std::popcount(rows_[r1 - 1].day)) * w_[r1 - 1];
-    advise(mins_ + mo_[r0], (m1 - mo_[r0]) * sizeof(Slot));
+    const size_t m0 = offset(rows_[r0]), m1 = shape_.fixed ? z * static_cast<size_t>(shape_.fixed) : mo_[r1];
+    advise(mins_ + m0, (m1 - m0) * sizeof(Slot));
   }
   static void advise(const void *p, size_t n) {
     static const uintptr_t pg = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
@@ -226,8 +229,8 @@ private:
   std::span<const RowAt> rows_;
   const DayRec *recs_ = nullptr;
   const Slot *mins_ = nullptr;
-  std::vector<uint32_t> w_;  // [行] 一日的槽数
-  std::vector<uint64_t> mo_; // [行] 分钟根的起槽
+  Shape shape_;
+  std::vector<size_t> mo_; // 混轴段 [行] 分钟根的起槽
   std::span<const std::byte> extra_;
 };
 
@@ -272,18 +275,83 @@ void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span
   o.done();
 }
 
-// 单日段 ds (日序, 同段形) 并成一段 p; extra = 并好的附件 (段形有附件才给)
-inline void seal_block(const std::filesystem::path &p, std::span<const Seg *const> ds, const Shape &sh = kShapeA, std::span<const std::byte> extra = {}) {
-  std::vector<uint32_t> keys;
-  for (const Seg *d : ds)
-    for (const RowAt &r : d->rows())
-      keys.push_back(r.key);
-  std::ranges::sort(keys);
-  keys.erase(std::ranges::unique(keys).begin(), keys.end());
-  write_seg(
-      p, ds[0]->tag(), ds.size(), keys, sh,
-      [&](size_t q, size_t j) -> const DayRec * { const RowAt *r = ds[j]->row(keys[q]); return r ? &ds[j]->day(*r, 0) : nullptr; },
-      [&](size_t q, size_t j) -> const Slot * { const RowAt *r = ds[j]->row(keys[q]); return r ? ds[j]->min(*r, 0) : nullptr; }, extra);
-}
+struct Part {
+  size_t day; // 段首在本库日轴的下标
+  std::shared_ptr<const Seg> seg;
+};
+
+// 各库只给日轴、段形和落头动作. 头是唯一提交点: 先写块, 再落头, 最后撤单日段.
+struct Files {
+  disk::Node block, day;
+  Shape shape = kShapeA;
+
+  template <class Date>
+  bool open(std::vector<Part> &parts, disk::Key key, size_t days, size_t sealed, Date date) const {
+    const size_t end = sealed * kMaxDays;
+    assert(end <= days);
+    parts.clear();
+    parts.reserve(sealed + days - end);
+    for (const bool full : {true, false}) {
+      const auto file = full ? block : day;
+      const size_t n = full ? kMaxDays : 1;
+      const size_t begin = full ? 0 : end, stop = full ? end : days;
+      std::vector<base::Ymd> dates;
+      dates.reserve((stop - begin) / n);
+      for (size_t i = begin; i < stop; i += n)
+        dates.push_back(date(i));
+      for (const auto &k : disk::list(file, key))
+        if (!std::ranges::binary_search(dates, k.date))
+          disk::remove(file, k);
+      size_t i = begin;
+      for (const auto d : dates) {
+        key.date = d;
+        const auto path = disk::path(file, key);
+        if (!Seg::whole(path, n, shape)) {
+          if (std::filesystem::exists(path))
+            disk::bad(file, key, "段不完整");
+          return false;
+        }
+        parts.push_back({i, std::make_shared<const Seg>(path, shape)});
+        i += n;
+      }
+      key.date = 0;
+    }
+    return true;
+  }
+
+  template <class Date, class Save>
+  void seal(std::vector<Part> &parts, disk::Key key, size_t at, Date date, Save save, std::span<const std::byte> extra = {}) const {
+    const size_t first = at * kMaxDays;
+    assert(at + kMaxDays <= parts.size());
+    const auto ds = std::span(parts).subspan(at, kMaxDays);
+    const uint64_t tag = ds.front().seg->tag();
+    // 各日的行表只扫一次, 按键转置为块内的日序, 写日根 / 分钟根共用.
+    size_t count = 0;
+    for (size_t j = 0; j < kMaxDays; ++j) {
+      assert(ds[j].day == first + j && ds[j].seg->days() == 1 && ds[j].seg->tag() == tag);
+      if (const auto rows = ds[j].seg->rows(); !rows.empty())
+        count = std::max(count, static_cast<size_t>(rows.back().key) + 1);
+    }
+    std::vector<std::array<const RowAt *, kMaxDays>> rows(count);
+    for (size_t j = 0; j < kMaxDays; ++j)
+      for (const RowAt &r : ds[j].seg->rows())
+        rows[r.key][j] = &r;
+    std::vector<uint32_t> keys(count);
+    std::iota(keys.begin(), keys.end(), 0u);
+    key.date = date(first);
+    const auto path = disk::path(block, key);
+    write_seg(
+        path, tag, kMaxDays, keys, shape,
+        [&](size_t q, size_t j) { const auto *r = rows[q][j]; return r ? &ds[j].seg->day(*r, 0) : nullptr; },
+        [&](size_t q, size_t j) { const auto *r = rows[q][j]; return r ? ds[j].seg->min(*r, 0) : nullptr; }, extra);
+    save();
+    parts[at].seg = std::make_shared<const Seg>(path, shape);
+    parts.erase(parts.begin() + static_cast<ptrdiff_t>(at + 1), parts.begin() + static_cast<ptrdiff_t>(at + kMaxDays));
+    for (size_t j = 0; j < kMaxDays; ++j) {
+      key.date = date(first + j);
+      disk::remove(day, key);
+    }
+  }
+};
 
 } // namespace market::quote::segment

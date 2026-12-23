@@ -38,30 +38,29 @@ void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
 namespace {
 
 // 行的线 (src = 该行本帧的源): 源换了 / 未算 → 算; 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
-const Spark &spark_of(SparkCol &c, const Source &src, Spark *scratch = nullptr) {
+const Spark &spark_of(SparkCol &c, const Source &src) {
   static const Spark kNone{};
   assert(c.mk && "spark_begin 未调");
   if (!c.mk->now().view || !src.ref.ok() || c.key.days.empty())
     return kNone;
-  const Frame &f = c.mk->now();
   const Clock24 *ck = c.ck();
-  // 排序扫全表只取末值, 不让屏外行的分钟序列进入绘图缓存。
-  Spark &s = scratch && !c.val.rows.contains(src.ref) ? *scratch : c.val.rows[src.ref];
-  if (!scratch)
-    s.visible = true;
+  Spark &s = c.val.rows[src.ref];
+  s.visible = true;
   if (s.src == src)
     return s;
-  s = {.src = src, .visible = s.visible};
+  s = {.src = src, .visible = true};
   Overlay l;
-  if (!overlay_path({f, c.key, false}, {.ref = src.ref}, s.src, ck, l))
+  if (!overlay_path({c.key, false}, {.ref = src.ref}, s.src, ck, l))
     return s;
   s.y = std::move(l.y);
-  if (&s == scratch)
-    return s;
-  for (const double x : l.x) {
-    s.x.push_back(ck ? ck->disp(ck->wall(x)) : x);
-    if (ck)
-      s.t.push_back(ck->wall(x));
+  s.x = std::move(l.x);
+  if (ck) {
+    s.t.reserve(s.x.size());
+    for (double &x : s.x) {
+      const double t = ck->wall(x);
+      s.t.push_back(t);
+      x = ck->disp(t);
+    }
   }
   s.gray = std::move(l.gray);
   s.open = std::move(l.open);
@@ -73,14 +72,7 @@ const Spark &spark_of(SparkCol &c, const Source &src, Spark *scratch = nullptr) 
 
 double spark_last(SparkCol &c, const Source &src, SparkLast &last) {
   last.update(c.gen, [&](double &v) {
-    Spark tmp;
-    const Spark &s = spark_of(c, src, &tmp);
-    v = kNaN;
-    for (size_t j = s.y.size(); j-- > 0;)
-      if (std::isfinite(s.y[j])) {
-        v = s.y[j];
-        break;
-      }
+    v = c.mk->now().view && src.ref.ok() && !c.key.days.empty() ? overlay_last(c.key, src, c.ck()) : kNaN;
   });
   return last.val;
 }

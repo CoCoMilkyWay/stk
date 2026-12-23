@@ -414,8 +414,9 @@ LevelBar foreign_conv(size_t k, const LevelBar &b);
 // got (t 升序; 同 t 后者盖前者) 并入 (同 t 新的盖旧的; 碰到的块换成新块, 超 kBlock 的切开); 返回变了的根 (got 序; 空 = 没变)
 std::vector<LevelBar> kline_merge(KLine &into, std::span<const LevelBar> got);
 
-// 外盘的原始根 (ForeignRoute 每次有变即发, 随外盘一路的当日 = 当日专属件 Today::extra.foreign; ⇄ AccountView; 不可变, 只拷指针; 各级 K / 各日各品种的合成分钟未变的与上一份共享)
+// 外盘的原始根 (ForeignLive::raw): 各级 K / 各日各品种的合成分钟未变的与上一份共享
 struct ForeignView {
+  Wall asof;                                                                // 同份合成共用的墙钟分钟
   std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
   std::array<LevelBar, kForeigns> tick{};                                   // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
   std::vector<RawDay> days;                                                 // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
@@ -437,10 +438,8 @@ struct ForeignIn {
   std::array<base::Ymd, kForeigns> done{};
   bool operator==(const ForeignIn &o) const { return raw->past == o.raw->past && raw->days.back().date == o.raw->days.back().date && done == o.done; }
 };
-// 品种 k 窗在墙钟 now (绝对分) 及之前过完的末个交易日 (本轴的交易日 axis_trades; 假日也算一日, 其窗内无根)
-base::Ymd foreign_done(size_t k, double now);
-// 原始根 raw (外盘一路的末份) 在此刻的输入 (MarketHub 每帧; ⇄ AccountFeed::in)
-ForeignIn foreign_in(std::shared_ptr<const ForeignView> raw);
+// 各品种在墙钟 now 已过完的末个交易日, 同轴只算一次 (假日也算一日, 其窗内无根)
+std::array<base::Ymd, kForeigns> foreign_done(Wall now);
 
 // ---- 一日: 本轴的日 (历史 / 当日同一核; ⇄ day_of; 见文件头) ----
 // 自然日 → 原始根 (nullptr = 无)
@@ -515,6 +514,7 @@ Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const doub
 // 外盘源 src (Source::past.foreign 历史 + Source::now.foreign 今天; 均可空) 墙钟 w0 起的原始根: 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
 //   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 历史视窗只读到墙钟 w1。无点 → 空
 Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now = kNaN, double w1 = HUGE_VAL);
+double raw_change(const Source &src, double w0); // 与 raw24 同一首末点的涨跌幅 [%], 无点 → NaN
 // 两者出的点列 x 恒不降 (断开处 = 前一点的 x, y = NaN): 横向二分 / 选线 (near_path) 照用
 // 点列 (x 升序) 的灰段里 x 落在 [x0, x1] 的 → (gx, gy) 追加: 连着的 kGrayIdle 并成一段只留两端, kGrayHold 各自一段; 段间断开
 void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy);

@@ -106,8 +106,7 @@ void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap, const s
 
 market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::ledger::generation(), fed_.val.spot, data.cfg.fee}; }
 
-std::shared_ptr<const market::quote::Today> AccountHub::today(const market::quote::AccountIn &in, const std::shared_ptr<const market::quote::PriceView> &view,
-                                                              const std::shared_ptr<const market::quote::Today> &sina) {
+market::quote::AccountLive AccountHub::today(const market::quote::AccountIn &in, const market::quote::PriceView *view, const market::quote::StockLive *sina) {
   const std::shared_ptr<const market::quote::Tape> t = view ? view->tape[market::quote::kAccount] : nullptr;
   const market::quote::Series *se = t ? t->line(0) : nullptr;
   const market::quote::Equity *eq = t ? view->extra.account.get() : nullptr;
@@ -127,22 +126,13 @@ std::shared_ptr<const market::quote::Today> AccountHub::today(const market::quot
     x = std::move(v);
   });
   const market::quote::AccountView *x = held_.val.get();
-  day_.update({held_.gen, sina ? sina->days[market::quote::kStock] : nullptr, in.fee}, [&](std::shared_ptr<const market::quote::Days> &d) {
-    if (!(x && x->hold && sina && eq->nav > 0 && view->joins(sina->prev))) {
-      d = nullptr;
-      return;
-    }
-    market::quote::Day y;
-    market::quote::account_today(*eq, se->daily.back().close, *x->hold, f.snap ? &f.snap->fills : nullptr, *sina, in.fee, y);
-    if (std::shared_ptr<const market::quote::Day> k = market::quote::keep_day(d ? (*d)[0] : nullptr, y); !d || k != (*d)[0])
-      d = std::make_shared<const market::quote::Days>(market::quote::Days{std::move(k)});
+  if (!(x && x->hold && sina && eq->nav > 0 && view->joins(sina->prev)))
+    return {nullptr, held_.val};
+  day_.update({held_.gen, sina->stocks, sina->date, market::quote::sec_slot(sina->sec), in.fee}, [&](auto &d) {
+    d.view = held_.val;
+    market::quote::account_today(d, *eq, se->daily.back().close, f.snap ? &f.snap->fills : nullptr, *sina, in.fee);
   });
-  out_.update({held_.gen, day_.gen}, [&](std::shared_ptr<const market::quote::Today> &y) {
-    auto j = std::make_shared<market::quote::Today>();
-    j->days[market::quote::kAccount] = day_.val, j->extra.account = held_.val;
-    y = std::move(j);
-  });
-  return out_.val;
+  return day_.val;
 }
 
 } // namespace live::app

@@ -880,8 +880,8 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
   const int pin = x.pin;
   const quote::Ref q = pin >= 0 ? d.row(pin).ref : quote::Ref{};
   const quote::Frame &f = mk.now();
-  const quote::Series *se = f.view && q.ok() ? f.view->series(q) : nullptr;
-  const std::shared_ptr<const quote::Series> m = se && se->minute ? std::shared_ptr<const quote::Series>(f.view, se) : nullptr;
+  const auto se = q.ok() ? x.src[static_cast<size_t>(pin)].se : nullptr;
+  const auto m = se && se->minute ? se : nullptr;
   const bool off = f.view && q.ok() && !se && f.covers(q, true); // 个股在库轴外 (篮子恒在)
   if (m)
     gate_of(c, x.pb, f.view->dates, ui.roll.gen);

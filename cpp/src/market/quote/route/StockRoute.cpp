@@ -89,7 +89,7 @@ Cell candle_of(const TrackRec &r) { return cell(r.open, r.high, r.low, r.close, 
 
 StockRoute::StockRoute(const std::vector<uint32_t> &ids, base::Ymd fund_end, std::shared_ptr<const Calendar> cal)
     : cal_(std::move(cal)), syms_(data::fund::asset_axis().size()), own_(disk::path(disk::QuoteLive).parent_path()), fund_end_(fund_end), tracks_(data::fund::asset_axis().size()),
-      last_(std::make_shared<const Quotes>(data::fund::asset_axis().size())) {
+      last_(tracks_.size()) {
   assert(!ids.empty() && cal_ && !cal_->days.empty());
   index_.reserve(ids.size());
   for (const uint32_t id : ids) {
@@ -189,14 +189,15 @@ void StockRoute::see(std::vector<data::api::sina::Quote> fresh) {
   };
   const auto when = [](const data::api::sina::Quote &q) { return std::pair(q.date, q.sec); };
   auto seen = std::make_shared<std::vector<data::api::sina::Quote>>();
+  seen->reserve(watch_.size());
   for (const std::string &s : watch_) {
     const data::api::sina::Quote *f = at(fresh, s), *o = seen_ ? at(*seen_, s) : nullptr;
     if (f || o)
       seen->push_back(*(f && (!o || when(*f) >= when(*o)) ? f : o));
   }
   const auto key = [](const data::api::sina::Quote &q) { return std::tuple(std::string_view(q.sym), q.date, q.sec); };
-  dirty_ = dirty_ || !seen_ || !std::ranges::equal(*seen, *seen_, {}, key, key);
-  seen_ = std::move(seen);
+  if (!seen_ || !std::ranges::equal(*seen, *seen_, {}, key, key))
+    seen_ = std::move(seen), dirty_ = true;
 }
 
 std::chrono::seconds StockRoute::tick() const {
@@ -241,12 +242,21 @@ void StockRoute::bind(const BasketHandoff &h) {
 }
 
 void StockRoute::publish() {
-  auto y = std::make_shared<Today>();
-  auto stocks = std::make_shared<Days>(tracks_.size());
-  const std::shared_ptr<const Today> was = latest();
+  struct Pending {
+    uint32_t id;
+    float open;
+    std::shared_ptr<Day> day;
+  };
+  const auto was = latest();
+  auto y = std::make_shared<StockLive>();
+  const size_t n = tracks_.size();
+  auto stocks = std::make_shared<Days>(n);
+  std::vector<Pending> redo;
+  redo.reserve(n);
+  y->quotes.reserve(n);
   std::shared_ptr<const BasketHandoff> b;
   int slots = 0;
-  std::vector<int> freeze, touched; // [全局 id]
+  std::vector<int> freeze(n), touched(n);
   {
     std::lock_guard<std::mutex> lock(mu_);
     if (!stale())
@@ -254,67 +264,71 @@ void StockRoute::publish() {
     dirty_ = false;
     std::vector<std::pair<int, int>> was_tails = std::exchange(tails_, tails());
     y->date = date_, y->prev = prev_, y->sec = sec_, y->low = *std::ranges::min_element(bsec_), y->quotes = last_, y->watch = seen_;
-    const Quotes &qs = *last_;
-    std::vector<uint32_t> redo; // 当日快照待建的只: 有成交而待建 / 本批的尾变了 / 竞价段而匹配价变了
-    for (uint32_t i = 0; i < tracks_.size(); ++i) {
-      const Track &t = tracks_[i];
-      const data::api::sina::Quote *q = qs[i].get();
-      const Day *d = t.day.get();
-      assert(!(t.traded() && d && d->call) && "首笔成交未作废竞价的 Day");
-      if (t.traded() ? !d || tails_[batch_[i]] != was_tails[batch_[i]] : call_price(q) > 0 && !(d && d->candle.close == call_price(q)))
-        redo.push_back(i);
-    }
-    pool_.tasks(static_cast<int>(redo.size()), [&](int j, int) {
-      const uint32_t i = redo[static_cast<size_t>(j)];
-      Track &t = tracks_[i];
-      auto d = std::make_shared<Day>();
-      d->prev = prev_;
-      if (const data::api::sina::Quote *q = qs[i].get(); !t.traded()) { // 竞价段
-        const float p = call_price(q);
-        d->candle = {cell(p, p, p, p, 0), date_, q->last_close};
-        d->bars.add(0, d->candle);
-        d->call = true;
-      } else {
-        d->candle = {candle_of(t), date_, t.ref};
-        d->bars = t.bars;
-        d->auction = t.auction;
-        for (int s = tails_[batch_[i]].first; s <= tails_[batch_[i]].second; ++s) // 尾: 没盯住的根成缺口
-          if (!d->bars.has[static_cast<size_t>(s)])
-            d->bars.hole.set(static_cast<size_t>(s));
-        guess_holes(d->bars, t.open, t.ref);
-        net_flow(d->bars, d->candle.ref);
-        d->candle.flow = day_flow(d->bars);
-      }
-      t.day = std::move(d);
-    });
+    const bool same = was && was->date == date_;
     int fz = 0;
     if ((b = hand_)) {
       slots = std::max(live_slot(), sec_slot(sec_)) + 1;
       fz = std::min(settled() + 1, slots);
     }
     const bool fill = date_ > fund_end_; // 待补的根还会被分钟 K 改写; 不取分钟 K 的日, 缺口的估值也随段后首根变
-    freeze.resize(tracks_.size()), touched.resize(tracks_.size());
-    for (size_t i = 0; i < tracks_.size(); ++i) {
+    for (uint32_t i = 0; i < n; ++i) {
       Track &t = tracks_[i];
-      if (t.traded() || call_price(qs[i].get()) > 0)
-        (*stocks)[i] = t.day;
-      freeze[i] = t.gap() && (fill || t.bars.hole.any()) ? std::min(fz, t.lo) : fz;
-      if (const auto [lo, hi] = tails_[batch_[i]]; t.traded() && lo <= hi)
-        freeze[i] = std::min(freeze[i], lo);
       touched[i] = std::exchange(t.touched, kSlots);
+      freeze[i] = t.gap() && (fill || t.bars.hole.any()) ? std::min(fz, t.lo) : fz;
+      const Day *old = same ? was->at(i) : nullptr;
+      if (!t.traded()) {
+        const auto *q = y->quote(i);
+        if (const float p = call_price(q); p > 0) {
+          if (old && old->call && old->candle.close == p && old->candle.ref == q->last_close) {
+            (*stocks)[i] = (*was->stocks)[i];
+          } else {
+            auto d = std::make_shared<Day>();
+            d->prev = prev_, d->call = true;
+            d->candle = {cell(p, p, p, p, 0), date_, q->last_close};
+            d->bars.add(0, d->candle);
+            (*stocks)[i] = std::move(d);
+          }
+        }
+        continue;
+      }
+      const size_t k = batch_[i];
+      if (const auto [lo, hi] = tails_[k]; lo <= hi)
+        freeze[i] = std::min(freeze[i], lo);
+      if (old && !old->call && touched[i] == kSlots && tails_[k] == was_tails[k]) {
+        (*stocks)[i] = (*was->stocks)[i];
+        continue;
+      }
+      redo.push_back({i, t.open, nullptr});
     }
+    pool_.tasks(static_cast<int>(redo.size()), [&](int j, int) {
+      Pending &p = redo[static_cast<size_t>(j)];
+      const Track &t = tracks_[p.id];
+      p.day = std::make_shared<Day>(Day{{candle_of(t), date_, t.ref}, t.bars, prev_, false, t.auction});
+    });
   }
-  if (b)
-    fold(*y, *stocks, b, was ? was->days[kBasket].get() : nullptr, slots, freeze, touched);
-  y->days[kStock] = std::move(stocks);
+  pool_.tasks(static_cast<int>(redo.size()), [&](int j, int) {
+    auto &[i, open, d] = redo[static_cast<size_t>(j)];
+    const auto [lo, hi] = tails_[batch_[i]]; // 尾: 没盯住的根成缺口
+    for (int s = lo; s <= hi; ++s)
+      if (!d->bars.has[static_cast<size_t>(s)])
+        d->bars.hole.set(static_cast<size_t>(s));
+    guess_holes(d->bars, open, d->candle.ref);
+    net_flow(d->bars, d->candle.ref);
+    d->candle.flow = day_flow(d->bars);
+    const Day *old = was ? was->at(i) : nullptr;
+    (*stocks)[i] = old && *old == *d ? (*was->stocks)[i] : std::move(d);
+  });
+  y->stocks = was && *stocks == *was->stocks ? was->stocks : std::move(stocks);
+  if (b) {
+    y->baskets = was ? was->baskets : nullptr;
+    fold(*y, b, slots, freeze, touched);
+  }
   put(std::move(y));
 }
 
-void StockRoute::fold(Today &y, const Days &stocks, const std::shared_ptr<const BasketHandoff> &h, const Days *was, int slots, std::span<const int> freeze,
-                      std::span<const int> touched) {
+void StockRoute::fold(StockLive &y, const std::shared_ptr<const BasketHandoff> &h, int slots, std::span<const int> freeze, std::span<const int> touched) {
   static const Bars kNoBars{};
   const rule::Members &M = h->mem;
-  const Quotes &qs = *y.quotes;
   Folding &g = folding_;
   if (g.hand != h || g.date != y.date)
     g = {h, y.date, std::make_unique<Fold>(h->level.size()), std::vector<Fold::Carry>(M.size()), std::vector<Day>(h->level.size())};
@@ -330,8 +344,8 @@ void StockRoute::fold(Today &y, const Days &stocks, const std::shared_ptr<const 
   // 第 k 行: 有成交 = 其当日 Day 的日根 + 分钟根, 否则无根
   const auto leg = [&](size_t k) {
     const uint32_t i = M.id[k];
-    const Day *s = stocks[i].get();
-    const data::api::sina::Quote *q = qs[i].get();
+    const Day *s = y.at(i);
+    const data::api::sina::Quote *q = y.quote(i);
     return Leg{q ? q->last_close : s ? s->candle.ref
                                      : 0.f,
                s ? &s->candle : nullptr, s ? &s->bars : &kNoBars};
@@ -347,14 +361,16 @@ void StockRoute::fold(Today &y, const Days &stocks, const std::shared_ptr<const 
   }
   g.carry = std::move(carry);
   g.fold->finish(y.date, g.day);
+  const auto &was = y.baskets;
   auto out = std::make_shared<Days>(g.day.size());
   for (size_t k = 0; k < g.day.size(); ++k)
     if (Day &d = g.day[k]; d.candle.date) {
       rebase(d, h->level[k]);
       d.prev = y.prev;
-      (*out)[k] = keep_day(was && k < was->size() ? (*was)[k] : nullptr, d);
+      (*out)[k] = keep_day(was ? day_at(*was, k) : nullptr, d);
     }
-  y.days[kBasket] = std::move(out);
+  if (!was || *out != *was)
+    y.baskets = std::move(out);
 }
 
 // ============================================================================
@@ -415,10 +431,9 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
       cur = std::max(cur, q.sec);
   const int was = bsec_[k];
   const int gap = was > 0 && cur > 0 && sec_slot(cur) != sec_slot(was) && rule::aclock::fold(cur, rule::aclock::kAmOpen) - rule::aclock::fold(was, rule::aclock::kAmOpen) > kGap ? sec_slot(was) : -1;
-  auto last = std::make_shared<Quotes>(*last_);
   for (const data::api::sina::Quote &q : qs) {
     const uint32_t i = index_.at(q.sym);
-    std::shared_ptr<const data::api::sina::Quote> &o = (*last)[i];
+    std::shared_ptr<const data::api::sina::Quote> &o = last_[i];
     if (o && o->date == q.date && o->sec == q.sec) // 快照时刻没动 = 本只没变
       continue;
     o = std::make_shared<const data::api::sina::Quote>(q);
@@ -432,7 +447,6 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
       return t.absorb(q, gap) ? std::pair(from, s) : std::pair(1, 0);
     });
   }
-  last_ = std::move(last);
   bsec_[k] = std::max(was, cur);
   int low = 0; // 落盘的末轮时刻 = 各批取到过的之最早 (重启按它判断档; 都没取到过 = 0)
   for (const int s : bsec_)

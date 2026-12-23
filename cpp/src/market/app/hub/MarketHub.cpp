@@ -3,7 +3,6 @@
 #include "lib/state/SharedData.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -47,10 +46,16 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
     ws = sent_->wants;
   std::ranges::sort(ws, {}, [](const quote::Want &w) { return std::tuple(w.ref.kind, w.ref.key, !w.minute); });
   ws.erase(std::ranges::unique(ws, {}, &quote::Want::ref).begin(), ws.end());
-  const std::shared_ptr<const quote::Today> y = stock_->latest(), x = foreign_->latest();
+  f.stock = stock_->latest();
+  f.foreign = foreign_->latest();
   want_.mark = mark;
   want_.live = f.route[quote::kRouteStock].date;
-  want_.in = {account_->in(data), quote::foreign_in(x->extra.foreign)};
+  want_.in.account = account_->in(data);
+  want_.in.foreign.raw = f.foreign->raw;
+  if (const quote::Wall w = quote::wall_now(); w != minute_) {
+    minute_ = w;
+    want_.in.foreign.done = quote::foreign_done(w);
+  }
   if (data.task_state.ready() && (!sent_ || !(*sent_ == want_))) {
     sent_ = want_;
     price_->request(want_);
@@ -59,17 +64,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   const std::shared_ptr<const quote::PriceView> v = base::latest(*price_);
   f.view = v && v->lack.empty() ? v : nullptr;
   f.lack = v ? v->lack : std::string{};
-  const std::shared_ptr<const quote::Today> a = account_->today(want_.in.account, f.view, y);
-  assert(a && "AccountFeed::today 恒非空");
-  const std::array parts{y, x, a};
-  if (parts == parts_)
-    return;
-  parts_ = parts;
-  // 三处各出本类: A 股一路 = 行情日 / 个股 / 篮子 / 盘口 / 订阅码, 外盘一路 = 外盘 + 原始根, 账户 = 账户 + 持仓 / 成交点
-  auto j = std::make_shared<quote::Today>(y ? *y : quote::Today{});
-  j->days[quote::kForeign] = x->days[quote::kForeign], j->extra.foreign = x->extra.foreign;
-  j->days[quote::kAccount] = a->days[quote::kAccount], j->extra.account = a->extra.account;
-  f.live = std::move(j);
+  f.account = account_->today(want_.in.account, f.view.get(), f.stock.get());
 }
 
 bool MarketHub::want(quote::Ref r, bool minute) {

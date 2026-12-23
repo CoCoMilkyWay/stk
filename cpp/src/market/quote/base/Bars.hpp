@@ -143,6 +143,7 @@ struct Day {
   base::Ymd prev = 0;
   bool call = false;
   Cell auction;
+  bool operator==(const Day &other) const;
 };
 // 各路当日逐键沿用上一份 (内容不变不换指针): was 与 now 同值 (无根的格不比) → was, 否则 now 另存一份
 std::shared_ptr<const Day> keep_day(const std::shared_ptr<const Day> &was, const Day &now);
@@ -161,6 +162,7 @@ inline const Slot *slots_of(const Packed *m) { return m ? m->s : nullptr; } // n
 // 一日的价基 / 步长
 struct Scale {
   float lo = 0, step = 0;
+  float price(uint16_t q, double a) const { return static_cast<float>((lo + static_cast<float>(q) * step) * a); }
   bool operator==(const Scale &) const = default;
 };
 // b (各根净流入 net) → m (b 的槽数个); half = f16 口径 (个股). 返回价基 / 步长

@@ -1,10 +1,12 @@
 // 行情图 (Chart.hpp) 的内部件 (Stock / Overlay / Spark / Chart 共用):
 //   Stock = 个股图 + 日内的根 / 来源注 / 状态行; Overlay = 叠加图两种; Spark = 走势列; Chart = 各图共用的画件 (+ 时段横条 / 横轴读数)
-//   个股图与叠加图同一份日内的根 intra_bars, 叠加图与走势列同一核 overlay_path (一条的线)
+//   个股图与叠加图同一份日内窗 IntraWindow, 叠加图与走势列同一核 overlay_path (一条的线)
 #pragma once
 
 #include "market/gui/Chart.hpp"
 
+#include <array>
+#include <cassert>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -26,11 +28,14 @@ struct PlotBars {
   std::vector<Candle> bars;
   std::vector<double> x;
   std::vector<double> cut;     // 缺口槽的 x (升序; Bars::hole): 不画根, 线在此断开, 并根时含缺口的组整组不画
-  std::vector<bool> est;       // [bars] 估值根 (缺口的估价, Bars::guess; 只 intraday 带估值时收, 否则空)
   std::vector<base::Ymd> days; // [k]
   double ref = 0;              // 涨跌幅轴基准 (末日前收); 0 = 无
   int g = 1;
   int call = -1; // 竞价的日 (Day::call) 的 k: 该日只一根竞价根 (空心, 无额); −1 = 无
+  void clear() {
+    bars.clear(), x.clear(), cut.clear();
+    ref = 0, call = -1;
+  }
   void push(const Candle &b, double at) {
     bars.push_back(b);
     x.push_back(at);
@@ -61,25 +66,50 @@ struct Overlay {
   std::vector<uint8_t> gray; // [x] 该点前一段灰画 (Line24::gray): 墙钟上本标的不交易 / 挨着估值点 (kGrayHold); 都没有 = 空
   Path24 path;               // 画法的段 (segs 一次定, 每帧只画): 彩 ⇄ 灰 (split24)
 };
-// 一张叠加图 (或一格走势) 的公共输入: 本帧 (价格库已发布; 账户前复权净资产与回撤 / 外盘 24h 原始根) / 口径 (日轴: 各条按日落位, 某条缺的日留空, 当日未接上 → 当日空;
-//   资金流单位 / 开收盘) / 只一条
+// 一条叠加线的公共输入: 口径 / 只一条
 struct OverlayCtx {
-  const Frame &f;
   const OverlayAxis &ax;
   bool one;
 };
 
+// 各日挂到同一日轴, 价与前收前复权到末个有根日. K 线取整根, 涨跌幅线取收, 排序只取首日前收与末价.
+struct IntraWindow {
+  struct Row {
+    size_t k;
+    MinuteView bars;
+    double adj;
+    float ref;
+    float price(float p) const { return static_cast<float>(p * adj); }
+  };
+  std::array<Row, kTailDays> rows;
+  size_t n = 0;
+
+  IntraWindow(const Source &src, std::span<const base::Ymd> days) {
+    assert(days.size() <= rows.size());
+    src.each_day(days, [&](size_t k, size_t i, MinuteView b) {
+      assert(b.slots() == kSlots);
+      rows[n++] = {k, b, src.adj(i), src.candle(i).ref};
+    });
+    if (n) {
+      const double end = rows[n - 1].adj;
+      for (Row &r : std::span(rows).first(n))
+        r.adj /= end, r.ref = r.price(r.ref);
+    }
+  }
+  std::span<const Row> days() const { return std::span(rows).first(n); }
+  double base() const { return n ? rows[0].ref : 0; }
+};
+
 // ---- 个股图 (chart/Stock.cpp) ----
-// 日内的根 (个股日内图 / 涨跌幅线同一份): 日轴 days 各日的分钟; guess = 带估值的缺口收作估值根
-void intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s, bool guess);
 // 来源注 (个股 / 篮子同一行) 写进 buf; 当日在日脊之后却接不上 → true
-bool coverage(const PriceView &v, const quote::Today *y, char *buf, size_t size);
+bool coverage(const PriceView &v, const StockLive *y, char *buf, size_t size);
 // 状态行 (个股图 / 叠加图同一条; 点开常驻, 可手动刷新快照 = mk.kick); after = 接在上一项行尾
 void status_line(app::MarketHub &mk, bool after);
 
 // ---- 叠加图 (chart/Overlay.cpp) ----
 // 一条的线 (叠加图 / 走势格同一核); false = 不画
 bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l);
+double overlay_last(const OverlayAxis &ax, const Source &src, const Clock24 *ck);
 
 // ---- 时段横条 (chart/Draw.cpp) ----
 // 时段横条一条的高
