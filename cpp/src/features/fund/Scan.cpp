@@ -173,16 +173,21 @@ void add_event(data::fund::Scan &scan, Part<Hits<Ev>> &out, EvTable t, std::vect
 template <std::size_t N>
 void add_stmt(data::fund::Scan &scan, Part<Hits<StmtEv<N>>> &out, const Axes &axes, const StmtSrc<N> &src) {
   static constexpr std::uint32_t kUnset = 0x7FDEAD00u; // 未写项的 NaN 记号 (每项须恰被写一次)
+  std::vector<std::size_t> direct;                     // 直取项 (源列非空)
+  for (std::size_t k = 0; k < N; ++k)
+    if (!src.cols[k].empty())
+      direct.push_back(k);
   std::vector<std::string> cols{"report_date"};
-  for (const std::span<const ItemCol> t : {src.direct, src.parts})
-    for (const ItemCol &c : t)
-      cols.emplace_back(c.col);
-  add_event(scan, out, src.t, std::move(cols), [&axes, src](const Rows &r, Hits<StmtEv<N>> &h) {
+  for (const std::size_t k : direct)
+    cols.emplace_back(src.cols[k]);
+  for (const PartCol &c : src.parts)
+    cols.emplace_back(c.col);
+  add_event(scan, out, src.t, std::move(cols), [&axes, src, direct](const Rows &r, Hits<StmtEv<N>> &h) {
     const pq::Col rd = r.col("report_date");
     std::vector<pq::Col> dc, pc;
-    for (const ItemCol &c : src.direct)
-      dc.push_back(r.col(c.col));
-    for (const ItemCol &c : src.parts)
+    for (const std::size_t k : direct)
+      dc.push_back(r.col(src.cols[k]));
+    for (const PartCol &c : src.parts)
       pc.push_back(r.col(c.col));
     std::vector<float> pv(pc.size());
     each_event(r, axes, [&](std::int64_t i, std::uint32_t a, Ymd d, int row) {
@@ -194,7 +199,7 @@ void add_stmt(data::fund::Scan &scan, Part<Hits<StmtEv<N>>> &out, const Axes &ax
       ev.report_date = p;
       std::fill_n(ev.x, N, std::bit_cast<float>(kUnset));
       for (std::size_t j = 0; j < dc.size(); ++j)
-        ev.x[src.direct[j].k] = dc[j].f32(i);
+        ev.x[direct[j]] = dc[j].f32(i);
       for (std::size_t j = 0; j < pc.size(); ++j)
         pv[j] = pc[j].f32(i);
       src.compose(pv.data(), ev.x);

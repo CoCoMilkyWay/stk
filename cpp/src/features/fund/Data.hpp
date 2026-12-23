@@ -312,91 +312,14 @@ struct FinancialTtmEv {
   float net_cffoa_ttm;
   float net_cffoa_ttm_ly; // 同一公告里的去年同期
 };
-// 三表项 (下标即项). 资产负债表与 Row::bs_ta.. 同序 (MRQ 直出); 合成项在读入时 NaN→0 求和, 全缺 → NaN
-enum BalanceItem : std::size_t {
-  bs_ta,       // 总资产
-  bs_tl,       // 总负债
-  bs_ncl,      // 非流动负债
-  bs_ibd,      // 有息负债 = 短期借款 + 一年内到期非流动负债 + 长期借款 + 应付债券
-  bs_ca,       // 流动资产
-  bs_cl,       // 流动负债
-  bs_cash,     // 货币资金
-  bs_inv,      // 存货
-  bs_ar,       // 应收账款
-  bs_ap,       // 应付账款
-  bs_fa_cip,   // 固定资产 + 在建工程
-  bs_intang,   // 无形资产
-  bs_eq,       // 归母普通股权益 = 归母权益 − 其他权益工具 (永续债 / 优先股; 缺 → 0)
-  bs_minority, // 少数股东权益
-  bs_nr,       // 应收票据 + 应收款项融资
-  bs_prepay,   // 预付款项
-  bs_oar,      // 其他应收款 (合计口径优先)
-  bs_ctr_a,    // 合同资产
-  bs_fin_a,    // 金融投资 = 交易性 + 可供出售 + 持有至到期 + 债权 + 其他债权 + 其他权益工具 + 其他非流动金融资产
-  bs_lt_eqi,   // 长期股权投资
-  bs_inv_re,   // 投资性房地产
-  bs_gw,       // 商誉
-  bs_dev,      // 开发支出
-  bs_rou,      // 使用权资产
-  bs_np,       // 应付票据
-  bs_adv,      // 预收款项 + 合同负债 (2018 新收入准则后预收转合同负债, 合并跨口径)
-  bs_emp,      // 应付职工薪酬
-  bs_tax,      // 应交税费
-  bs_oap,      // 其他应付款 (合计口径优先)
-  bs_stb,      // 短期借款
-  bs_ncl1y,    // 一年内到期的非流动负债
-  bs_ltb,      // 长期借款
-  bs_bond,     // 应付债券
-  bs_lease,    // 租赁负债
-  bs_share,    // 股本
-  bs_capr,     // 资本公积
-  bs_re,       // 留存收益 = 盈余公积 + 未分配利润
-  bs_treas,    // 库存股
-  kBalanceCount
-};
-// 利润表 / 现金流量表: 值 = 报告期年初至今累计 (YTD); 三口径 (Q 单季 / TTM / LYR) 在 YtdState 里由报告期差分得到; 与 Row::pl_* / cf_* 三口一组同序
-enum IncomeItem : std::size_t {
-  inc_rev,       // 营业总收入
-  inc_cogs,      // 营业成本
-  inc_cost,      // 营业总成本
-  inc_op,        // 营业利润
-  inc_ebit,      // 利润总额 + 利息费用 (利息费用缺 → 财务费用)
-  inc_int,       // 利息费用 (同上回退)
-  inc_tax,       // 所得税
-  inc_np,        // 净利润 (含少数)
-  inc_np_parent, // 归母净利润
-  inc_eps,       // 基本 EPS [元]
-  inc_sell,      // 销售费用
-  inc_admin,     // 管理费用
-  inc_rd,        // 研发费用
-  inc_finexp,    // 财务费用
-  inc_levy,      // 税金及附加
-  inc_impair,    // 减值损失 = 资产减值损失 + 信用减值损失 (源表损失为正)
-  inc_invest,    // 投资收益
-  inc_fv,        // 公允价值变动收益
-  inc_oinc,      // 其他收益
-  inc_nonop,     // 营业外收支净额 = 营业外收入 − 营业外支出
-  kIncomeCount
-};
-enum CashflowItem : std::size_t {
-  cf_ocf,      // 经营活动现金流净额
-  cf_icf,      // 投资活动现金流净额
-  cf_fin,      // 筹资活动现金流净额
-  cf_net,      // 现金及等价物净增加
-  cf_capex,    // 购建固定/无形/长期资产支付
-  cf_div,      // 分配股利利润或偿付利息支付
-  cf_da,       // 折旧 + 无形摊销 + 长期待摊摊销 (间接法附表, 多为年报/半年报)
-  cf_sales,    // 销售商品提供劳务收到的现金
-  cf_goods,    // 购买商品接受劳务支付的现金
-  cf_emp,      // 支付给职工以及为职工支付的现金
-  cf_inv_paid, // 投资支付的现金
-  cf_acq,      // 取得子公司及其他营业单位支付的现金净额
-  cf_disp,     // 处置固定 / 无形 / 长期资产收回的现金净额
-  cf_equity,   // 吸收投资收到的现金
-  cf_borrow,   // 取得借款收到的现金
-  cf_repay,    // 偿还债务支付的现金
-  kCashflowCount
-};
+// 三表项 (下标即项; Row.hpp 真相表展开, 与 Row 的三表口同序): 资产负债表 MRQ 直出; 利润表 / 现金流量表值 = YTD, 三口径在 YtdState 里由报告期差分得到
+#define FUND_ITEM_BS(X, CAT1, item, ...) bs_##item,
+#define FUND_ITEM_PL(X, CAT1, item, ...) pl_##item,
+#define FUND_ITEM_CF(X, CAT1, item, ...) cf_##item,
+#define FUND_ITEM_COL(X, CAT1, item, col, ...) col,
+enum BalanceItem : std::size_t { FUND_BS(FUND_ITEM_BS, , ) kBalanceCount };
+enum IncomeItem : std::size_t { FUND_PL(FUND_ITEM_PL, , ) kIncomeCount };
+enum CashflowItem : std::size_t { FUND_CF(FUND_ITEM_CF, , ) kCashflowCount };
 // 三表事件 (每公告每报告期一行, 含追溯重述行)
 template <std::size_t N>
 struct StmtEv {
@@ -407,38 +330,34 @@ struct StmtEv {
 using BalanceEv = StmtEv<kBalanceCount>;
 using IncomeEv = StmtEv<kIncomeCount>;
 using CashflowEv = StmtEv<kCashflowCount>;
-static_assert(Row::bs_treas == Row::bs_ta + std::size_t{bs_treas} && bs_treas + 1 == kBalanceCount, "资产负债表项序须与 Row::Out 一致");
-static_assert(Row::pl_nonop_lyr == Row::pl_rev_q + 3 * std::size_t{kIncomeCount} - 1, "利润表项序须与 Row::Out 一致");
-static_assert(Row::cf_repay_lyr == Row::cf_ocf_q + 3 * std::size_t{kCashflowCount} - 1, "现金流量表项序须与 Row::Out 一致");
 // 单季同比 / SUE 的项: 与 Row::pl_rev_q_yoy.. / cf_ocf_q_yoy.. 每项 {yoy, sue} 一对同序
-constexpr IncomeItem kQInc[] = {inc_rev, inc_op, inc_np_parent};
+constexpr IncomeItem kQInc[] = {pl_rev, pl_op, pl_npp};
 constexpr CashflowItem kQCf[] = {cf_ocf};
 static_assert(Row::pl_npp_q_sue == Row::pl_rev_q_yoy + 2 * std::size(kQInc) - 1, "利润表单季同比项序须与 Row::Out 一致");
 static_assert(Row::cf_ocf_q_sue == Row::cf_ocf_q_yoy + 2 * std::size(kQCf) - 1, "现金流量表单季同比项序须与 Row::Out 一致");
 static_assert(Row::pl_eps_g5y == Row::pl_rev_g5y + 1, "5 年增长两项 {营收, EPS} 须与 Row::Out 同序");
 
-// 三表取值表 (StmtEv 同形, 一张表一份 add_stmt): 直取项 direct (项 ← 一列) + 分项列 parts (下标 = 槽) → compose 由分项与直取项算合成项.
+// 三表取值表 (StmtEv 同形, 一张表一份 add_stmt): 直取项 = 真相表的源列 cols (下标 = 项; "" = 合成项) + 分项列 parts (下标 = 槽) → compose 由分项与直取项算合成项.
 //   合成: sum_nan0 = 分项缺失视为 0, 全缺 → NaN; first_finite = 首选缺失 → 回退; 直加 = 任一缺 → NaN. 每项恰被写一次 (add_stmt 断言)
-struct ItemCol {
-  std::size_t k; // 直取: 项; 分项: 槽
+struct PartCol {
+  std::size_t slot;
   std::string_view col;
 };
 template <std::size_t N>
 struct StmtSrc {
   EvTable t;
-  std::span<const ItemCol> direct, parts;
+  std::array<std::string_view, N> cols;
+  std::span<const PartCol> parts;
   void (*compose)(const float *p, float *x);
 };
 template <std::size_t N>
-constexpr bool slots_ok(const ItemCol (&parts)[N]) {
+constexpr bool slots_ok(const PartCol (&parts)[N]) {
   for (std::size_t i = 0; i < N; ++i)
-    if (parts[i].k != i)
+    if (parts[i].slot != i)
       return false;
   return true;
 }
 
-constexpr ItemCol kBsDirect[] = {
-    {bs_ta, "total_assets"}, {bs_tl, "total_liabilities"}, {bs_ncl, "total_noncurr_liabilities"}, {bs_ca, "total_current_assets"}, {bs_cl, "total_current_liabilities"}, {bs_cash, "moneytary_assets"}, {bs_inv, "inventories"}, {bs_ar, "accounts_receivable"}, {bs_ap, "accounts_payable"}, {bs_intang, "intangible_assets"}, {bs_minority, "minority_interests"}, {bs_prepay, "prepayments"}, {bs_ctr_a, "contract_assets"}, {bs_lt_eqi, "longterm_equity_investments"}, {bs_inv_re, "investment_property"}, {bs_gw, "goodwill"}, {bs_dev, "development_costs"}, {bs_rou, "right_of_use_assets"}, {bs_np, "notes_payable"}, {bs_emp, "employee_benefits_payable"}, {bs_tax, "taxes_and_levies_payable"}, {bs_stb, "shortterm_borrowings"}, {bs_ncl1y, "noncurr_liabilities_due_within_1y"}, {bs_ltb, "longterm_borrowings"}, {bs_bond, "bonds_payable"}, {bs_lease, "lease_liabilities"}, {bs_share, "share_capital"}, {bs_capr, "capital_reserves"}, {bs_treas, "treasury_shares"}};
 enum BsPart : std::size_t { bp_tep,
                             bp_oei,
                             bp_fa,
@@ -462,7 +381,7 @@ enum BsPart : std::size_t { bp_tep,
                             bp_oap_sum,
                             bp_sr,
                             bp_up };
-constexpr ItemCol kBsParts[] = {
+constexpr PartCol kBsParts[] = {
     {bp_tep, "total_equity_to_parent_shareholders"}, {bp_oei, "other_equity_instruments"},
     // 2018 报表格式后 fixed_assets / construction_in_progress 半数为空, 值在 *_sum (固定资产合计 / 在建工程合计); 旧年份反之
     {bp_fa, "fixed_assets"},
@@ -486,8 +405,8 @@ constexpr ItemCol kBsParts[] = {
     {bp_oap_sum, "other_payables_sum"},
     {bp_sr, "surplus_reserve"},
     {bp_up, "undistributed_profit"}};
-static_assert(slots_ok(kBsParts) && std::size(kBsDirect) + 9 == kBalanceCount);
-constexpr StmtSrc<kBalanceCount> kBalance{e_balance, kBsDirect, kBsParts, [](const float *p, float *x) {
+static_assert(slots_ok(kBsParts));
+constexpr StmtSrc<kBalanceCount> kBalance{e_balance, {FUND_BS(FUND_ITEM_COL, , )}, kBsParts, [](const float *p, float *x) {
                                             x[bs_ibd] = sum_nan0({x[bs_stb], x[bs_ncl1y], x[bs_ltb], x[bs_bond]});
                                             x[bs_fa_cip] = sum_nan0({first_finite(p[bp_fa_sum], p[bp_fa]), first_finite(p[bp_cip_sum], p[bp_cip])});
                                             x[bs_eq] = p[bp_tep] - first_finite(p[bp_oei], 0.0f);
@@ -499,31 +418,27 @@ constexpr StmtSrc<kBalanceCount> kBalance{e_balance, kBsDirect, kBsParts, [](con
                                             x[bs_re] = sum_nan0({p[bp_sr], p[bp_up]});
                                           }};
 
-constexpr ItemCol kIncDirect[] = {
-    {inc_rev, "total_operating_revenue"}, {inc_cogs, "operating_costs"}, {inc_cost, "total_operating_costs"}, {inc_op, "operating_profit"}, {inc_tax, "income_tax_expense"}, {inc_np, "net_profit"}, {inc_np_parent, "net_profit_to_parent_shareholders"}, {inc_eps, "eps_basic"}, {inc_sell, "selling_epense"}, {inc_admin, "administrative_expense"}, {inc_rd, "research_and_development_expense"}, {inc_finexp, "finance_expense"}, {inc_levy, "taxes_and_levies"}, {inc_invest, "invest_income"}, {inc_fv, "fair_value_chg_gain"}, {inc_oinc, "other_income"}};
 enum IncPart : std::size_t { ip_tp,
                              ip_fie,
                              ip_ail,
                              ip_cil,
                              ip_noi,
                              ip_noc };
-constexpr ItemCol kIncParts[] = {{ip_tp, "total_profit"}, {ip_fie, "fin_interest_expense"}, {ip_ail, "asset_impairment_loss"}, {ip_cil, "credit_impairment_loss"}, {ip_noi, "nonoperating_income"}, {ip_noc, "nonoperating_costs"}};
-static_assert(slots_ok(kIncParts) && std::size(kIncDirect) + 4 == kIncomeCount);
-constexpr StmtSrc<kIncomeCount> kIncome{e_income, kIncDirect, kIncParts, [](const float *p, float *x) {
-                                          x[inc_int] = first_finite(p[ip_fie], x[inc_finexp]);
-                                          x[inc_ebit] = p[ip_tp] + x[inc_int];
-                                          x[inc_impair] = sum_nan0({p[ip_ail], p[ip_cil]});
-                                          x[inc_nonop] = sum_nan0({p[ip_noi], -p[ip_noc]});
+constexpr PartCol kIncParts[] = {{ip_tp, "total_profit"}, {ip_fie, "fin_interest_expense"}, {ip_ail, "asset_impairment_loss"}, {ip_cil, "credit_impairment_loss"}, {ip_noi, "nonoperating_income"}, {ip_noc, "nonoperating_costs"}};
+static_assert(slots_ok(kIncParts));
+constexpr StmtSrc<kIncomeCount> kIncome{e_income, {FUND_PL(FUND_ITEM_COL, , )}, kIncParts, [](const float *p, float *x) {
+                                          x[pl_int] = first_finite(p[ip_fie], x[pl_finexp]);
+                                          x[pl_ebit] = p[ip_tp] + x[pl_int];
+                                          x[pl_impair] = sum_nan0({p[ip_ail], p[ip_cil]});
+                                          x[pl_nonop] = sum_nan0({p[ip_noi], -p[ip_noc]});
                                         }};
 
-constexpr ItemCol kCfDirect[] = {
-    {cf_ocf, "net_cffoa"}, {cf_icf, "net_cffia"}, {cf_fin, "net_cfffa"}, {cf_net, "netinc_in_cce"}, {cf_capex, "cash_paid_for_filt_assets"}, {cf_div, "cash_paid_for_dividends_profits_interests"}, {cf_sales, "cash_received_from_sales_and_services"}, {cf_goods, "cash_paid_for_goods_and_services"}, {cf_emp, "cash_paid_for_employees"}, {cf_inv_paid, "cash_paid_for_investments"}, {cf_acq, "cash_paid_by_acquiring_subsidiaries"}, {cf_disp, "net_cash_received_from_disposal_filt_assets"}, {cf_equity, "capital_contributions_received"}, {cf_borrow, "cash_received_from_borrowings"}, {cf_repay, "cash_paid_for_debt_repayment"}};
 enum CfPart : std::size_t { cp_dep,
                             cp_am_ia,
                             cp_am_ld };
-constexpr ItemCol kCfParts[] = {{cp_dep, "depreciation_of_fa_oga_pba"}, {cp_am_ia, "amorization_of_intangible_assets"}, {cp_am_ld, "amortization_of_longterm_deferred_expenses"}};
-static_assert(slots_ok(kCfParts) && std::size(kCfDirect) + 1 == kCashflowCount);
-constexpr StmtSrc<kCashflowCount> kCashflow{e_cashflow, kCfDirect, kCfParts, [](const float *p, float *x) {
+constexpr PartCol kCfParts[] = {{cp_dep, "depreciation_of_fa_oga_pba"}, {cp_am_ia, "amorization_of_intangible_assets"}, {cp_am_ld, "amortization_of_longterm_deferred_expenses"}};
+static_assert(slots_ok(kCfParts));
+constexpr StmtSrc<kCashflowCount> kCashflow{e_cashflow, {FUND_CF(FUND_ITEM_COL, , )}, kCfParts, [](const float *p, float *x) {
                                               x[cf_da] = sum_nan0({p[cp_dep], p[cp_am_ia], p[cp_am_ld]});
                                             }};
 

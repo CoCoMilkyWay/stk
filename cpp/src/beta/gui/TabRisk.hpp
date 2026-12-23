@@ -1,5 +1,6 @@
 // Beta→Risk: 公告风控的事件研究 (RiskService; 引擎 beta/risk): 条件表 (beta/risk/Cond.hpp) 的各条件 × 日层持有期 → 收益 / 卖出期限结构 / CAR / 首个可卖日
-//   持有视角 (事件前已持有), 收益一律超额; 顶条 = 池 (与费率 Config::fee 进请求) + 状态 (算完另写实验报告 output/run/beta/risk/report.md); 迷你图的图例 = 列名后括号里的单字 (收益: 毛 净 损 · 卖出: 可 封 停)
+//   持有视角 (事件前已持有), 收益一律超额; 顶两条 = 训练 (⇄ 停止; 风控模型 output/beta/risk.json + 实验报告 output/run/beta/risk/report.md) + 盘上模型的摘要 (同 Alpha → Cost 页)
+//     ⇄ 池 (与费率 Config::fee 进请求) + 状态; 迷你图的图例 = 列名后括号里的单字 (收益: 毛 净 损 · 卖出: 可 封 停)
 //   两表同因子表的紧凑版式: 一行一字高, 格里只写档 / 名, 读数一律在悬停
 //   迷你期限图 (格内一字高; 横轴 = 期限 T+1开, T+1 … T+250 逐日, 对数刻度 + 刻度竖线; 收益图纵轴各图自己铺满, 零线在范围内才画; 悬停 = 放大图 + 刻度期限的读数表):
 //     收益期限 = 毛 (理想) 自零线起的面积 + 净细线 (最优卖出方案的卖法; 两种卖法不单列, 无方案只画毛) + 毛 → 净 的损耗带 ⇄ 卖出期限 = 名义价点的成交占比柱 (底起 可卖 / 封跌停 / 停牌, 合计 100%)
@@ -31,6 +32,7 @@ struct TabRiskState {
   risk::Filter filter;                      // 进请求 (费率每帧取 Config::fee)
   features::gui::PoolMarks pools;           // 池下拉的行标 (打开时现数)
   std::shared_ptr<const risk::Facts> facts; // 进请求: 个股历史事件的快照 (asset::Info 的事件换代才重拷)
+  uint32_t train = 0;                       // 进请求: 训练次数 (点训练 = 已训练完的 + 1, 停止 = 拨回)
   base::Sent<app::RiskRequest> sent;        // 上次发出的
   int cond = 0;                             // 选中的条件
   float cond_w = 0.0f;                      // 条件表上帧的内容宽 (左栏随之贴合; 0 = 未量)

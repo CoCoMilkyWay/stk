@@ -2,8 +2,8 @@
 //   Compute: 库表的 Beta 段 (只 all.bar; 见 FeaturesHub.hpp). 计算服务全局一份 (FeaturesHub), 输入就绪即建, update 每帧推进流程 (写库段不等进页);
 //     Alpha → Compute 管其余各库.
 //   Style: 风格篮子参数优选 (StyleService, 原料直接读 all.bar 库; 流程就绪后首次进页建), 选中落地 = output/config/beta/pools.json (= 子池表 feature_pools()), 落地即进程内重启.
-//   Risk: 公告风控的事件研究 (RiskService, 公告 = 巨潮 announcement 分片 × 行情 = all.bar 库; 流程就绪后首次进页建);
-//     算完报告顺带的风控标志模型每帧交给 RiskHub (与 Market / Live 共用: Board / 行情页右表 / ASSET 名前的风控标志; 当日警示表由 RiskHub 日结).
+//   Risk: 公告风控的事件研究 + 风控模型的手动训练 (RiskService, 公告 = 巨潮 announcement 分片 × 行情 = all.bar 库; 流程就绪后首次进页建);
+//     模型落盘 output/beta/risk.json, RiskHub 经 risk::cur 换上 (与 Market / Live 共用: Board / 行情页右表 / ASSET 名前的风控标志; 当日警示表由 RiskHub 日结).
 #include "beta/gui/TaskBeta.hpp"
 #include "beta/app/RiskHub.hpp"
 #include "beta/app/RiskService.hpp"
@@ -48,12 +48,9 @@ kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> com
   handle.storage = state;
   handle.tabs = {"Compute", "Style", "Risk"};
 
-  // 每帧: Risk 页算完的风控标志模型交给 RiskHub (三任务共用), 推进它 (日结 / 在挂)
+  // 每帧: 推进 RiskHub (三任务共用; 日结 / 在挂)
   handle.update = [state](state::SharedData &data) {
     features::app::tick_compute(*state->compute, data);
-    if (state->risk_service)
-      if (std::shared_ptr<const risk::MarkModel> m = base::latest(state->risk_service->model))
-        state->risk->set(std::move(m));
     state->risk->frame(data);
   };
 

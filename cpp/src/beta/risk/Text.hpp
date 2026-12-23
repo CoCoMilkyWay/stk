@@ -1,4 +1,4 @@
-// Text — 事件研究的读法 (Beta → Risk 页 ⇄ 实验报告 beta/risk/Report.hpp 同一份): 期限 / 风险解除 / 卖出方案 / 实际卖出时点的名字 + 超额 / 占比的写法 (不可算 = —)
+// Text — 事件研究的读法 (Beta → Risk 页 ⇄ 实验报告 beta/risk/Fit.hpp 同一份): 期限 / 风险解除 / 卖出方案 / 实际卖出时点的名字 + 超额 / 占比的写法 (不可算 = —)
 #pragma once
 
 #include "beta/risk/Study.hpp"

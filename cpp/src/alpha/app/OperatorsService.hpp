@@ -6,9 +6,8 @@
 //   - worker:   run = 全行复位 Pending → 逐算子 Running → 算 → 持锁写回 Done, publish(1)
 //   - UI:       持 mutex 读 rows 快照; 进度走原子, 免锁
 //
-// 默认不自动跑: 进页先由 TabOperators 的 load_operator_table_json 吃本地 operators.json (校验静态列
-// 与整轮完整性, 不过就删文件), 命中的话经 adopt_snapshot 直接摆成 Done, worker 空等; 只有手动
-// Run (或本地无有效快照) 才真算, 一轮结束由 TaskAlpha 落盘.
+// 快照 output/run/alpha/operators.json (给人看, 一行一算子; 与池 / 日期区间无关, 全局一份): 构造即载入 (只吃整轮跑完且静态列逐行
+// 对得上当前 OpTable 的, 不过就删文件), 命中直接摆成 Done, worker 空等; 没有有效快照才起算一轮. 每轮结束 (跑完 / 取消) worker 落盘覆盖.
 //
 // 对拍口径与 op_check 完全一致 (同一份 lib/factor/check/Op.hpp, check/Stat.hpp): Plain profile, 配方按算子,
 // d/k 按每算子默认表 (kDParams / kKParams), 容差 tol_of(name, gpu, Plain). 差别只在
@@ -25,8 +24,11 @@
 #include "lib/factor/check/Op.hpp"
 #include "lib/factor/contract/Contract.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace alpha::app {
@@ -76,7 +78,39 @@ struct OperatorRow {
   factor::check::Diff cpu_chk, gpu_chk;           // 见上
   double cpu_ms = 0, stream_ms = -1, gpu_ms = -1; // wall / wall / 纯 kernel; < 0 = 无该后端
   std::string detail;                             // 跑手的附带文本 (表列放不下的: prep 耗时 / 二级汇总 / 候选得分), 悬停 e_name 看, 落盘 detail 键
+
+  // 三维分类列的文本: 不在分类里的行 (Stat / Search) 空着
+  const char *cls_t() const { return classified ? factor::t_name(T) : ""; }
+  const char *cls_a() const { return classified ? factor::a_name(A) : ""; }
+  const char *cls_kern() const { return classified ? factor::kern_name(kern) : ""; }
+  // 逐个走参数列 ("d,k" 等) 的字段, 取本轮实际值: fn(name, value). 只允许 d / k / k2 / h / w (h = 持有期键; w 按对拍的 kNaryIn 个特征元拆成 w1.. 逐个给)
+  template <class Fn>
+  void each_param(Fn &&fn) const;
 };
+
+template <class Fn>
+void OperatorRow::each_param(Fn &&fn) const {
+  static_assert(factor::check::kNaryIn <= 9, "w 的键名 w1..w9 一位数");
+  for (std::string_view ps = params; !ps.empty();) {
+    const std::string_view p = ps.substr(0, std::min(ps.find(','), ps.size()));
+    ps.remove_prefix(std::min(p.size() + 1, ps.size()));
+    if (p == "d")
+      fn("d", static_cast<double>(param.d));
+    else if (p == "k")
+      fn("k", static_cast<double>(param.k));
+    else if (p == "k2")
+      fn("k2", static_cast<double>(param.k2));
+    else if (p == "h")
+      fn("h", static_cast<double>(param.h));
+    else if (p == "w")
+      for (int i = 0; i < factor::check::kNaryIn; ++i) {
+        const char name[] = {'w', static_cast<char>('1' + i), '\0'};
+        fn(name, static_cast<double>(param.w[i]));
+      }
+    else
+      assert(false && "OpTable 参数列只允许 d / k / k2 / h / w");
+  }
+}
 
 // 进度面 = 自身 (Published): done/total = 行
 class OperatorsService : public base::Service<OperatorsService, OperatorsRequest>, public base::Published {
@@ -84,14 +118,11 @@ class OperatorsService : public base::Service<OperatorsService, OperatorsRequest
 
 public:
   static constexpr const char *kName = "OperatorsWorker";
-  OperatorsService(); // 由 OpTable 展开静态行 (顺序 = 表序: TS 逐点 / TS 有窗 / CS), 末尾 start
+  OperatorsService(); // 由 OpTable 展开静态行 (顺序 = 表序: TS 逐点 / TS 有窗 / CS), start, 载入快照 (没有有效的即起算一轮)
   ~OperatorsService() { stop(); }
 
   // GUI 线程: 填时间戳种子后转 Service::request
   void request(OperatorsRequest req);
-  // 直接吃一份落盘快照当"已跑完"(进页载入 operators.json 用, 不算不落盘):
-  // snap 由调用方从 rows 拷出后只填动态列 (静态列原样), 校验过了才进来; 仅允许一轮都没跑过时调.
-  void adopt_snapshot(const OperatorsRequest &req, std::vector<OperatorRow> &&snap, int failed);
 
   int failed() const { return failed_.load(std::memory_order_relaxed); }
 
@@ -104,6 +135,9 @@ private:
   static constexpr base::Phase kStart = base::Phase::Running;
   Progress &board() { return *this; }
   bool run(OperatorsRequest &req);
+  // 快照: 落盘 (worker 轮末; ok = 跑完 ⇄ 取消) ⇄ 载入 (构造时; 无件 / 读不回 (已删) → false, 读回即摆成 Done)
+  void save(bool ok);
+  bool load();
 
   // 每行一个跑手 (rows[i] ↔ runners_[i]): 只算动态列 (静态列 worker 不碰). OpTable 行 = 宏实例化的模板, 输入 / 输出缓冲 /
   // GPU 会话全从 RoundCtx 取 (一轮一份), 跑手内部不分配不造数: 计时外零 overhead; 评估算子行 = run_stat / run_search (自带造数, 只取 R.rq)

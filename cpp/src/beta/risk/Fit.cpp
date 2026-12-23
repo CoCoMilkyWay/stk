@@ -1,4 +1,4 @@
-#include "beta/risk/Report.hpp"
+#include "beta/risk/Fit.hpp"
 #include "beta/risk/Text.hpp"
 
 #include "data/asset/Notice.hpp"
@@ -14,12 +14,14 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace beta::risk {
 
@@ -153,7 +155,7 @@ struct Rec {
   base::Ymd d;
   uint32_t id;
 };
-void discover(std::string &md, const ReportIn &in, const CrashStat &all, const std::atomic<bool> &cancel, base::Progress &prog) {
+void discover(std::string &md, const FitIn &in, const CrashStat &all, const std::atomic<bool> &cancel, base::Progress &prog) {
   const features::pool::Strip &t = *in.w.strip;
   const size_t R = t.days(), A = t.A();
   const auto day = [&](int r) { return t.dates[static_cast<size_t>(std::clamp(r, 0, static_cast<int>(R) - 1))]; };
@@ -273,7 +275,7 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const s
 
 } // namespace
 
-bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<bool> &cancel, base::Progress &prog) {
+std::optional<Model> train(const FitIn &in, const std::atomic<bool> &cancel, base::Progress &prog) {
   const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
   const features::pool::Strip &t = *in.w.strip;
   const std::span<const features::store::PoolDef> pools = features::store::feature_pools();
@@ -295,13 +297,14 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<
   md += base::strf("- 组合: 各条件的事件起其标记日数 (条件表 hold 列) 标为回避; 回避 = 起跌前 hold ~ 2 日内有组内事件的暴跌占比, 被标行 = 池内行被标的占比, 前瞻超额 = 被标行其后 %d 日收益 − 同行池内均值的平均\n", kAhead);
 
   PoolOut all_market;
+  std::vector<MarkPool> cal; // [0] = 全市场, 其后池表序
   for (size_t p = 0; p < P; ++p) {
     const PoolId pid = static_cast<PoolId>(p);
     const features::pool::Picks *pk = pid == features::kAllPool ? nullptr : in.pk;
     PoolOut o;
     for (int k = 0; k < kPeriodN; ++k) {
       if (cancelled())
-        return false;
+        return std::nullopt;
       const auto t0 = Clock::now();
       if (k != kAll)
         o.st[k] = restrict(in.w, o.st[kAll], kPeriods[k].lo, kPeriods[k].hi); // 各期共用全期的路径
@@ -314,7 +317,7 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<
       prog.publish(1);
     }
     md += base::strf("\n## %s\n\n### 条件 (按全期谷底升序)\n\n", pid == features::kAllPool ? "全市场" : pools[p].name_cn.c_str());
-    marks.push_back(mark_pool(pools[p].name, o.st[kAll]));
+    cal.push_back(mark_pool(pools[p].name, o.st[kAll]));
     cond_table(md, o);
     md += "\n### 暴跌\n\n";
     crash_table(md, o);
@@ -340,7 +343,7 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<
     run("全部", every, kCondCount, kOut);
     run("全部", every, kCondCount, kAll);
     if (cancelled())
-      return false;
+      return std::nullopt;
     if (pid == features::kAllPool)
       all_market = std::move(o);
   }
@@ -350,7 +353,7 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<
   discover(md, in, all_market.cs[kAll], cancel, prog);
   took[kTookDiscover] = secs(t_disc, Clock::now());
   if (cancelled())
-    return false;
+    return std::nullopt;
 
   md += base::strf("\n## 全文缓存候选 (全市场 · 全期 · 标题条件 · 事件 ≥ %u): T+20 毛超额 中位 − 25%% 分位 最大的 %zu 个\n\n", kSpreadMin, kSpreadTop);
   md += "| 条件 | 事件 | T+20 中位 | 25% | 5% | 负占比 | 分歧 |\n|---|---|---|---|---|---|---|\n";
@@ -369,7 +372,7 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<
     md += base::strf("%s%s %s", k ? " · " : "", kTookNames[k], base::dur(took[k]).c_str());
   md += base::strf(" (共 %s)\n", base::dur(secs(t_all, Clock::now())).c_str());
   disk::write(disk::RunRiskReport, {}, md);
-  return true;
+  return model(std::move(cal), {.first = t.dates.front(), .last = t.dates.back(), .docs = in.w.events->docs.size(), .events = in.w.events->events.size()});
 }
 
 } // namespace beta::risk

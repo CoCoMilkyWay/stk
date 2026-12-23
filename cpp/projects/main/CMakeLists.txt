@@ -341,12 +341,13 @@ set(MATH_PRECISE
     features/schema/Pool.cpp
     features/store/Lib.cpp
     features/store/Request.cpp
-    # beta: 公告风控的事件研究 / 暴跌段 / 数据条件 / 报告 (parquet 缺失值 / 标签与价格不可算 = NaN)
+    # beta: 公告风控的事件研究 / 暴跌段 / 数据条件 / 训练 (parquet 缺失值 / 标签与价格不可算 = NaN)
     beta/risk/Crash.cpp
     beta/risk/Event.cpp
     beta/risk/Fact.cpp
+    beta/risk/Fit.cpp
     beta/risk/Marks.cpp
-    beta/risk/Report.cpp
+    beta/risk/Model.cpp
     beta/risk/Study.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
     live/broker/Base.cpp
@@ -667,10 +668,12 @@ endfunction()
 
 # node/ 只放两档共用 class: 有 NODE_ / FIELDS_ 宏即配置期报错 (实例必须落在某一档).
 # 其 #define/#undef 行 (两档共用的 helper 宏, 如 LABEL_GROUPS) 先内联进每档 FieldsGenerated: 字段表宏可引用它们, 而 FieldsGenerated 不 include 节点头.
+# fund/Row.hpp 同此 (三表项真相表 FUND_BS / FUND_PL / FUND_CF: Row 的口与落盘列同一张表展开).
 # 不进 NodesGenerated 的 #undef 清单: 共用节点头 #pragma once, 若已被 include 过, 撤掉就再也定义不回来;
 # 两处定义同出一源逐字一致, 重复定义合法.
 file(GLOB_RECURSE DAG_COMMON_FILES CONFIGURE_DEPENDS ${DAG_SCAN_ROOT}/node/*.hpp)
 list(SORT DAG_COMMON_FILES)
+list(PREPEND DAG_COMMON_FILES ${DAG_SCAN_ROOT}/fund/Row.hpp)
 set(DAG_COMMON_MACROS "")
 foreach(common_file ${DAG_COMMON_FILES})
     file(RELATIVE_PATH common_rel ${SRC_ROOT} ${common_file})

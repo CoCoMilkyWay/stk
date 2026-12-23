@@ -24,7 +24,7 @@
 //   config/    人定的输入 (settings / beta / alpha / market / agent / live); 本机件由 output/.gitignore 逐项列出
 //   data/      ① 数据: 外部源原样 + 编码                  run/data/      编码日志 / 归档修复 / 公告索引
 //   features/  ② 特征库 ← data (<池>/<档>)                 run/features/  计算日志 / 节点用时 / 库的缓存 (价格库 / 账线 / 预览, 同库的 <池>/<档>)
-//                                                         run/beta/      公告风控的实验报告 + 风控标志的模型 / 当日警示表
+//   beta/      风控模型 (公告风控各池的标定)               run/beta/      公告风控的实验报告 (随训练) + 当日警示表
 //   alpha/     ③ 因子: 成本模型 + 因子基 (<层>, 全局) × 权重 (<池>/<层>) + 组合
 //                                                         run/alpha/     算子表 / 成本样本 / Search 日志 (同权重的 <池>/<层>)
 //   agent/     ③ 旁路: 与 alpha/ 同形的候选 → 入库         run/agent/     接口地址 / 工具样例 / Search 日志 (同会话作用域)
@@ -167,6 +167,9 @@ enum class Seg : std::uint8_t {
   X(LibMonth,          LibYear,           Dir,    Month,     "",                  "",         false, Nil,   false) \
   X(LibDay,            LibMonth,          Dir,    Day,       "",                  "",         false, Nil,   false) \
   X(LibDayFile,        LibDay,            File,   Lvl,       "features_",         ".bin",     false, Cache, false) \
+  /* 风控模型 */                                                                                           \
+  X(Beta,              Output,            Dir,    Lit,       "beta",              "",         false, Nil,   false) \
+  X(RiskModel,         Beta,              File,   Lit,       "risk.json",         "",         false, Cache, false) \
   /* ③ 因子 = 成本模型 + 全局因子基 (按基频分层) × 各池权重 + 组合 */                                               \
   X(Alpha,             Output,            Dir,    Lit,       "alpha",             "",         false, Nil,   false) \
   X(CostModel,         Alpha,             File,   Lit,       "cost.json",         "",         false, Cache, false) \
@@ -237,7 +240,6 @@ enum class Seg : std::uint8_t {
   X(RunBeta,           Run,               Dir,    Lit,       "beta",              "",         false, Nil,   false) \
   X(RunRisk,           RunBeta,           Dir,    Lit,       "risk",              "",         false, Nil,   false) \
   X(RunRiskReport,     RunRisk,           File,   Lit,       "report.md",         "",         false, Nil,   false) \
-  X(RunRiskModel,      RunRisk,           File,   Lit,       "model.json",        "",         false, Cache, false) \
   X(RunRiskMarks,      RunRisk,           File,   Lit,       "marks.json",        "",         false, Cache, false) \
   X(RunAlpha,          Run,               Dir,    Lit,       "alpha",             "",         false, Nil,   false) \
   X(RunOperators,      RunAlpha,          File,   Lit,       "operators.json",    "",         false, Cache, false) \

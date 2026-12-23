@@ -1,9 +1,10 @@
 #include "beta/app/RiskService.hpp"
 
-#include "beta/risk/Report.hpp"
+#include "beta/risk/Fit.hpp"
 #include "data/fund/Store.hpp"
 #include "features/store/Lib.hpp" // feature_pools
 
+#include <optional>
 #include <utility>
 
 namespace beta::app {
@@ -65,21 +66,19 @@ bool RiskService::run(RiskRequest &req) {
   auto out = std::make_shared<RiskResult>();
   out->win = win_;
   out->study = risk::study(*win_, bench(req.filter.pool), by, req.filter);
-  const std::shared_ptr<const RiskResult> shown = out; // 报告沿用页面所选池的全期统计
+  const std::shared_ptr<const RiskResult> shown = out; // 训练沿用页面所选池的全期统计
   base::reply(*this, req, {}, std::move(out));
   publish(1);
 
-  if (report_win_.lock() != win_ || report_fee_ != req.filter.fee) {
-    stage.store(RiskStage::Report, std::memory_order_relaxed);
-    std::vector<risk::MarkPool> cal;
-    if (!risk::report({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench, .have = &shown->study, .have_pool = req.filter.pool}, cal, cancel_, board()))
-      return false;
-    report_win_ = win_, report_fee_ = req.filter.fee;
-    auto m = std::make_shared<risk::MarkModel>(risk::mark_model(std::move(cal)));
-    risk::save_model(*m);
-    model.post(std::move(m));
-  }
-  reported.store(req.gen, std::memory_order_relaxed);
+  if (req.train == trained.load(std::memory_order_relaxed))
+    return true;
+  stage.store(RiskStage::Fit, std::memory_order_relaxed);
+  std::optional<risk::Model> m =
+      risk::train({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench, .have = &shown->study, .have_pool = req.filter.pool}, cancel_, board());
+  if (!m)
+    return false;
+  risk::save(*m);
+  trained.store(req.train, std::memory_order_relaxed);
   return true;
 }
 

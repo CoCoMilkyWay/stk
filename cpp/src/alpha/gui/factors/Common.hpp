@@ -1,5 +1,6 @@
-// Alpha → Factors 页 (TabFactors) 的内部件 (TabFactors / factors/*.cpp 共用): 列模型 kCols / 过滤字段 / 截面渐变 / 数值格 + 编辑器与表格各件的入口
-//   TabFactors = 顶条 / 编辑器窗口 / 表循环 / 弹窗; Editor = 源串的插入捷径; Cells = 列提示 / 过滤 / 显示序 / 各格的画法
+// Alpha → Factors 页 (TabFactors) 的内部件 (TabFactors / factors/*.cpp 共用): 列模型 kCols / 过滤字段 / 截面渐变 / 数值格 + 一帧的批量对象 / 源串解析 + 各件的入口
+//   TabFactors = sync_factors + 骨架 (批量对象 / 源串解析 → 各件的序); Head = 1. 区 (作用域 / 后端 / Hold / 停止 · 重扫 / 状态 / 三组批量 + 组合小框);
+//   Editor = 2. 因子编辑器 (浮动窗口 + 插入捷径); Table = 3. 表 (计数 / 编辑器开关 / 过滤气泡 + 行循环); Popups = 弹窗; Cells = 列提示 / 过滤 / 显示序 / 各格的画法
 #pragma once
 
 #include "alpha/gui/TabFactors.hpp"
@@ -184,11 +185,48 @@ struct NumText {
   bool has;
 };
 
-// ---- 编辑器 (factors/Editor.cpp) ----
+// 一帧的批量对象 (骨架算一次, 各件同读): 都是因子级 (整个文件的全部档, 与当前 Hold 无关), 按文件去重, 恒按表的显示序;
+//   <动作>选中 = 选中行所在文件 ⇄ <动作>全部 = 过了过滤的全部文件 (暗灰段不算), 一对只差对象
+struct Batch {
+  bool busy = false;                                                   // 有请求在跑: 它要写因子文件, 改文件 / 发新请求都让路
+  rule::HoldId hold{};                                                 // 当前 Hold
+  bool can_eval = false;                                               // 可发评估作业 (不忙 + 资产轴就绪 + 本层有标签)
+  int broken = 0, n_files = 0;                                         // BROKEN 行数 / 全部因子数
+  std::vector<std::string> picked_files, pick_files, all_files;        // 选中行所在文件 (选中序) / 其按显示序 / 过了过滤的全部文件
+  std::vector<std::string> run_pick, run_all, search_pick, search_all; // 其中可 Run (有有效权重) / 可 Search (模板解析过) 的
+  std::string holds_desc;                                              // Search 所搜的档 = 本层全部标签档 (标签组序)
+};
+Batch batch_of(const FactorView &v, const FactorsUIContext &ctx, bool busy);
+// 文件 → 作业表 (search = 按力度 pts Search 本层全部档后 Run ⇄ 只 Run)
+app::FactorsSpec jobs_of(const std::vector<std::string> &fs, bool search, int pts);
+// 批量对象的说法: 一个 → 文件名, 多个 → 个数
+inline std::string picked_text(const std::vector<std::string> &fs) { return fs.size() == 1 ? fs.front() : "选中的 " + std::to_string(fs.size()) + " 个因子"; }
+
+// 编辑器源串的每帧解析 (编辑器窗口 / 保存弹窗同读)
+struct Parsed {
+  bool blank = true;
+  std::string err, canon;
+  factor::stat::Frame frame = factor::stat::Frame::Cs;
+  bool is_tmpl = false; // 有自由参数 (Add / Save 后是"未搜索", 要 Search)
+};
+
+// ---- 1. 区 (factors/Head.cpp): act = 本帧要发的作业表 (件里置) ----
+void head(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int &backend, app::PortfolioState &pui, const FactorsUIContext &ctx, const Batch &b,
+          std::optional<app::FactorsSpec> &act);
+// ---- 2. 编辑器 (factors/Editor.cpp) ----
+Parsed parse_expr(const TabFactorsState &ui, const FeatureTable &ft);
+// 载入一个因子基 (edit = 进编辑模式, 否则 = 复制为新因子): 模板解析过 → 多行缩进, 否则文件原串
+void load_factor(TabFactorsState &ui, const FactorRow &r, bool edit);
+void clear_inputs(TabFactorsState &ui);
+void editor(TabFactorsState &ui, const std::vector<FactorRow> &rows, const FactorsUIContext &ctx, const Batch &b, const Parsed &ps, std::optional<app::FactorsSpec> &act);
 int expr_input_cb(ImGuiInputTextCallbackData *d);
 void insert_op(TabFactorsState &ui, const fx::OpInfo &o);
 void insert_picker(TabFactorsState &ui, const FeatureTable &ft);
-// ---- 表 (factors/Cells.cpp) ----
+// ---- 3. 表 (factors/Table.cpp) ----
+void table(FactorView &v, TabFactorsState &ui, const app::PortfolioState &pui, const FactorsUIContext &ctx, const Batch &b);
+// ---- 弹窗 (factors/Popups.cpp): 保存确认 / 删除确认 / 不能加 / 换收益口径确认; 成功 → 重扫 ----
+void popups(TabFactorsState &ui, const FactorsUIContext &ctx, const Batch &b, const Parsed &ps, std::optional<app::FactorsSpec> &act);
+// ---- 格 (factors/Cells.cpp) ----
 const std::string &col_tip(Col c);
 const FilterField *filter_field(std::string_view name);
 const char *filter_desc(const FilterField &f);

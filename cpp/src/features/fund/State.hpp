@@ -342,9 +342,9 @@ struct State {
   void ann(const IncomeEv &e) {
     ann_y = std::max(ann_y, year_of(e.report_date));
     std::array<float, kFyCount> &g = fy.try_emplace(year_of(e.report_date), std::array<float, kFyCount>{kNaNF, kNaNF, kNaNF}).first->second;
-    g[fy_rev] = first_finite(e.x[inc_rev], g[fy_rev]);
-    g[fy_eps] = first_finite(e.x[inc_eps], g[fy_eps]);
-    g[fy_np] = first_finite(e.x[inc_np_parent], g[fy_np]);
+    g[fy_rev] = first_finite(e.x[pl_rev], g[fy_rev]);
+    g[fy_eps] = first_finite(e.x[pl_eps], g[fy_eps]);
+    g[fy_np] = first_finite(e.x[pl_npp], g[fy_np]);
   }
   // 会计年度 ann_y − k 的年报项 i (缺 → NaN)
   float fy_at(int k, std::size_t i) const {
@@ -606,17 +606,17 @@ struct State {
     // ---- 利润表 / 现金流量表 三口径 (亿元; eps 元) ----
     float ttm_i[kIncomeCount], ttm_c[kCashflowCount];
     std::int32_t rd_i[kIncomeCount], rd_c[kCashflowCount];
-    ytd_inc.put(out + Row::pl_rev_q, inc_eps, ttm_i, rd_i);
+    ytd_inc.put(out + Row::pl_rev_q, pl_eps, ttm_i, rd_i);
     ytd_cf.put(out + Row::cf_ocf_q, kCashflowCount, ttm_c, rd_c);
     // 扣非归母 = 归母 (差分口径) − 非经常性损益 (notes 表 latest); 报告期不一致 → NaN:
     //   TTM 对归母 TTM 实际所取的报告期; 单季 / 上年 只在利润表链最新报告期 R 上 (不退季; 上年 = ≤ R 的最近年报, 同 LYR)
-    const bool same = last_nr && rd_i[inc_np_parent] != 0 && last_nr->report_date == rd_i[inc_np_parent];
-    out[Row::pl_npd_ttm] = sat((same ? ttm_i[inc_np_parent] - last_nr->nonrecurring_ttm : kNaNF) * 1e-8f);
+    const bool same = last_nr && rd_i[pl_npp] != 0 && last_nr->report_date == rd_i[pl_npp];
+    out[Row::pl_npd_ttm] = sat((same ? ttm_i[pl_npp] - last_nr->nonrecurring_ttm : kNaNF) * 1e-8f);
     float npd_q = kNaNF, npd_lyr = kNaNF;
     if (last_nr && ytd_inc.top >= 0 && last_nr->report_date == quarter_end(ytd_inc.top)) {
-      npd_q = ytd_inc.q_at(0, inc_np_parent) - last_nr->nonrecurring_q;
+      npd_q = ytd_inc.q_at(0, pl_npp) - last_nr->nonrecurring_q;
       if (const float *lyr = ytd_inc.base(0).lyr_row)
-        npd_lyr = lyr[inc_np_parent] - last_nr->nonrecurring_lyr;
+        npd_lyr = lyr[pl_npp] - last_nr->nonrecurring_lyr;
     }
     out[Row::pl_npd_q] = sat(npd_q * 1e-8f);
     out[Row::pl_npd_lyr] = sat(npd_lyr * 1e-8f);

@@ -243,6 +243,19 @@ enum class Kern { MAP,
                   EXTREME,
                   ORDER,
                   RECUR };
+// 三维分类的名 (算子表 / operators.json 同一写法)
+inline constexpr const char *t_name(T t) {
+  constexpr const char *kNames[] = {"POINT", "EXPAND", "ROLL", "EXPO"};
+  return kNames[static_cast<int>(t)];
+}
+inline constexpr const char *a_name(A a) {
+  constexpr const char *kNames[] = {"SELF", "ALL", "GROUP"};
+  return kNames[static_cast<int>(a)];
+}
+inline constexpr const char *kern_name(Kern k) {
+  constexpr const char *kNames[] = {"MAP", "SHIFT", "MOMENT", "EXTREME", "ORDER", "RECUR"};
+  return kNames[static_cast<int>(k)];
+}
 
 // ---- ROLL 窗长下限 (parse 拒收更短的 d, Search 的 d 区间由它起): 窗内样本不足时统计量按【退化】第 6 条恒为中性值 ----
 //   2: d = 1 时 Std / Z / Cov / Corr / Beta / Resid / Slope / ArgMax / ArgMin 恒 0, Rank 恒 0.5; 偏度 3 / 峰度 4 同理.

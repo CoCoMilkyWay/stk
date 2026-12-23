@@ -122,4 +122,31 @@ app::KlineRequest kline_req(const app::InspectResult &res, int sub, uint64_t gen
   return {.gen = static_cast<uint32_t>(gen), .scope = res.read_scope, .dates = res.dates, .sub = sub, .level = factor_level(res.lv).level};
 }
 
+// 四级 Stage 按现结果推进 (资产级换代即发 K 线请求)
+int derive(const app::InspectResult &res, int sel_hold, TabInspectState &ui, app::KlineService &ksvc) {
+  int k_sub = -1;
+  const uint64_t g = res.gen;
+  ui.by_res.update(g, [&](ResDer &o) { derive_res(res, o); });
+  ui.by_hold.update({g, sel_hold, ui.absolute}, [&](HoldDer &d) { derive_hold(res, sel_hold, ui.absolute, d); });
+  if (ui.cursor_day < 0 || ui.cursor_day > res.scope.days)
+    ui.cursor_day = res.scope.days;
+  const int day = std::max(ui.cursor_day, 1) - 1; // 起点 (0) 也按首日排
+  ui.by_day.update({g, day}, [&](DayDer &a) { derive_day(res, day, a); });
+  const data::fund::PoolAxis &axis = res.read_scope.axis;
+  size_t sub = axis.sub_of(ui.asset_gid); // 未选 / 不在本池轴内 → 光标日 R 最高者 (光标日无池内资产 → 全区间有效刻最多者), 结果一到就有 K 线
+  if (sub >= axis.size()) {
+    const int pick = !ui.by_day.val.order.empty() ? ui.by_day.val.order.front() : ui.by_res.val.fallback;
+    if (pick >= 0) {
+      sub = static_cast<size_t>(pick);
+      ui.asset_gid = axis.global(sub);
+    }
+  }
+  if (sub < axis.size()) {
+    k_sub = static_cast<int>(sub);
+    if (ui.by_asset.update({g, k_sub}, [&](AssetDer &a) { derive_asset(res, k_sub, a); })) // 换结果 / 换资产 → 新代从头流
+      ksvc.request(kline_req(res, k_sub, ui.by_asset.gen));
+  }
+  return k_sub;
+}
+
 } // namespace alpha::gui::detail

@@ -12,13 +12,13 @@ namespace beta::app {
 void RiskHub::frame(const state::SharedData &data) {
   if (!loaded_) {
     loaded_ = true;
-    if (risk::MarkModel m; risk::load_model(m))
-      model_ = std::make_shared<const risk::MarkModel>(std::move(m));
     if (risk::MarkList l; risk::load_list(l))
       list_ = std::make_shared<const risk::MarkList>(std::move(l));
   }
+  if (const uint64_t g = risk::cur_gen(); g != model_gen_)
+    model_gen_ = g, model_ = risk::cur();
   const data::asset::Info &info = data.asset_info;
-  // 日结: 刚就绪 / 个股事件换代 / 每 kRound 一轮
+  // 日结: 刚就绪 / 个股事件换代 / 模型换代 / 每 kRound 一轮
   const bool ready = data.task_state.ready() && info.events.seq;
   if (ready) {
     if (!service_)
@@ -28,7 +28,7 @@ void RiskHub::frame(const state::SharedData &data) {
       ++round_, last_ = now;
     if (!facts_ || facts_->events.seq != info.events.seq)
       facts_ = risk::facts_of(info);
-    sent_.send(*service_, {.round = round_, .facts = facts_});
+    sent_.send(*service_, {.round = round_, .model = model_gen_, .facts = facts_});
   }
   ready_ = ready;
   if (service_)
@@ -40,11 +40,14 @@ void RiskHub::frame(const state::SharedData &data) {
 void RiskHub::build(const state::SharedData &data) {
   const data::asset::Info &info = data.asset_info;
   const base::Ymd today = base::today_ymd();
-  if (!model_ || !list_ || info.days.empty() ||
-      (model_ == built_model_ && list_ == built_list_ && today == today_ && info.codes.size() == axis_ && info.days.size() == days_))
+  if (!model_ || !list_ || info.days.empty()) {
+    on_.clear(), built_model_ = nullptr; // 模型删了 / 读不回: 不挂
+    return;
+  }
+  if (model_ == built_model_ && list_ == built_list_ && today == today_ && info.codes.size() == axis_ && info.days.size() == days_)
     return;
   built_model_ = model_, built_list_ = list_, today_ = today, axis_ = info.codes.size(), days_ = info.days.size();
-  const risk::MarkModel &m = *model_;
+  const risk::Model &m = *model_;
   std::vector<base::Ymd> trade; // 交易日 (升序)
   for (const data::asset::CalendarDay &x : info.days)
     if (x.trading)

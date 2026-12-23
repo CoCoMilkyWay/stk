@@ -1,9 +1,96 @@
 // fund::Row — 日频 PIT 当日行的布局 (一处定义): fund::Stream 按 Row::<口> 写 out[Row::kCount], 节点 node::Fund 继承它 = 输出口 (Fund::<口> 即此)
 //   单位: 股本 [亿股], 金额 [亿元], 价格 [元] — 与 L_1min 特征输出单位直接对齐 (mcap = close × total_shares 即为亿元). 缺失 = NaN.
 //   各口的更新时点 / 与源表的对齐见 node/fund/Fund.hpp
+//   三表项真相表 FUND_BS / FUND_PL / FUND_CF (一处定义: 项 × 源列 × 显示), 行形 M(X, CAT1, 项, 源列, 英文名, 中文名, 说明, [单位,] 符号):
+//     X / CAT1 原样透传给 M (落盘列展开用); 源列 "" = 合成项 (由分项算, fund/Data.hpp 取值表 compose)
+//     资产负债表 = MRQ 直出 Row::bs_<项>; 利润表 / 现金流量表 = 报告期年初至今累计 (YTD), 三口径 Row::{pl,cf}_<项>_{q,ttm,lyr}
+//     展开处: Row 的三表口 (本文件) · fund 的三表项与源列 (fund/Data.hpp) · 落盘列 (bar/node/ts/fund/Fund.hpp; 本文件的宏由 CMake 内联进两档 FieldsGenerated)
 #pragma once
 
 #include <cstddef>
+
+#define FUND_BS(M, X, CAT1)                                                                                                                         \
+  M(X, CAT1, ta, "total_assets", "Total Assets", "总资产", "总资产", R"(TA)")                                                                       \
+  M(X, CAT1, tl, "total_liabilities", "Total Liabilities", "总负债", "总负债", R"(TL)")                                                             \
+  M(X, CAT1, ncl, "total_noncurr_liabilities", "Noncurrent Liabilities", "非流动负债", "非流动负债", R"(NCL)")                                      \
+  M(X, CAT1, ibd, "", "Interest Bearing Debt", "有息负债", "短期借款+一年内到期非流动负债+长期借款+应付债券", R"(IBD)")                             \
+  M(X, CAT1, ca, "total_current_assets", "Current Assets", "流动资产", "流动资产", R"(CA)")                                                         \
+  M(X, CAT1, cl, "total_current_liabilities", "Current Liabilities", "流动负债", "流动负债", R"(CL)")                                               \
+  M(X, CAT1, cash, "moneytary_assets", "Cash", "货币资金", "货币资金", R"(Cash)")                                                                   \
+  M(X, CAT1, inv, "inventories", "Inventories", "存货", "存货", R"(Inv)")                                                                           \
+  M(X, CAT1, ar, "accounts_receivable", "Accounts Receivable", "应收账款", "应收账款", R"(AR)")                                                     \
+  M(X, CAT1, ap, "accounts_payable", "Accounts Payable", "应付账款", "应付账款", R"(AP)")                                                           \
+  M(X, CAT1, fa_cip, "", "Fixed Assets + CIP", "固定资产及在建", "固定资产+在建工程", R"(FA{+}CIP)")                                                \
+  M(X, CAT1, intang, "intangible_assets", "Intangible Assets", "无形资产", "无形资产", R"(IA)")                                                     \
+  M(X, CAT1, eq, "", "Parent Equity", "归母权益", "归母普通股权益 = 归母股东权益-其他权益工具(永续债/优先股)", R"(EQ)")                             \
+  M(X, CAT1, minority, "minority_interests", "Minority Interests", "少数股东权益", "少数股东权益", R"(MI)")                                         \
+  M(X, CAT1, nr, "", "Notes Receivable", "应收票据", "应收票据+应收款项融资", R"(NR)")                                                              \
+  M(X, CAT1, prepay, "prepayments", "Prepayments", "预付款项", "预付款项", R"(Prepay)")                                                             \
+  M(X, CAT1, oar, "", "Other Receivables", "其他应收款", "其他应收款(含应收利息/股利)", R"(OAR)")                                                   \
+  M(X, CAT1, ctr_a, "contract_assets", "Contract Assets", "合同资产", "合同资产", R"(CtrA)")                                                        \
+  M(X, CAT1, fin_a, "", "Financial Investments", "金融投资", "交易性+可供出售+持有至到期+债权+其他债权+其他权益工具+其他非流动金融资产", R"(FinA)") \
+  M(X, CAT1, lt_eqi, "longterm_equity_investments", "LT Equity Investments", "长期股权投资", "长期股权投资", R"(LTEI)")                             \
+  M(X, CAT1, inv_re, "investment_property", "Investment Property", "投资性房地产", "投资性房地产", R"(InvRE)")                                      \
+  M(X, CAT1, gw, "goodwill", "Goodwill", "商誉", "商誉", R"(GW)")                                                                                   \
+  M(X, CAT1, dev, "development_costs", "Development Costs", "开发支出", "开发支出(资本化研发)", R"(Dev)")                                           \
+  M(X, CAT1, rou, "right_of_use_assets", "Right-of-use Assets", "使用权资产", "使用权资产", R"(ROU)")                                               \
+  M(X, CAT1, np, "notes_payable", "Notes Payable", "应付票据", "应付票据", R"(NP^{bill})")                                                          \
+  M(X, CAT1, adv, "", "Advances", "预收款项", "预收款项+合同负债", R"(Adv)")                                                                        \
+  M(X, CAT1, emp, "employee_benefits_payable", "Employee Payables", "应付职工薪酬", "应付职工薪酬", R"(EmpP)")                                      \
+  M(X, CAT1, tax, "taxes_and_levies_payable", "Taxes Payable", "应交税费", "应交税费", R"(TaxP)")                                                   \
+  M(X, CAT1, oap, "", "Other Payables", "其他应付款", "其他应付款(含应付利息/股利)", R"(OAP)")                                                      \
+  M(X, CAT1, stb, "shortterm_borrowings", "Short-term Borrowings", "短期借款", "短期借款", R"(STB)")                                                \
+  M(X, CAT1, ncl1y, "noncurr_liabilities_due_within_1y", "Noncurrent Due 1Y", "一年内到期非流动负债", "一年内到期的非流动负债", R"(NCL_{1y})")      \
+  M(X, CAT1, ltb, "longterm_borrowings", "Long-term Borrowings", "长期借款", "长期借款", R"(LTB)")                                                  \
+  M(X, CAT1, bond, "bonds_payable", "Bonds Payable", "应付债券", "应付债券", R"(Bond)")                                                             \
+  M(X, CAT1, lease, "lease_liabilities", "Lease Liabilities", "租赁负债", "租赁负债", R"(Lease)")                                                   \
+  M(X, CAT1, share, "share_capital", "Share Capital", "股本", "股本(实收资本)", R"(ShCap)")                                                         \
+  M(X, CAT1, capr, "capital_reserves", "Capital Reserves", "资本公积", "资本公积", R"(CapR)")                                                       \
+  M(X, CAT1, re, "", "Retained Earnings", "留存收益", "盈余公积+未分配利润", R"(RE)")                                                               \
+  M(X, CAT1, treas, "treasury_shares", "Treasury Shares", "库存股", "库存股", R"(Treas)")
+#define FUND_PL(M, X, CAT1)                                                                                                  \
+  M(X, CAT1, rev, "total_operating_revenue", "Revenue", "营业总收入", "营业总收入", "亿元", R"(Rev)")                        \
+  M(X, CAT1, cogs, "operating_costs", "COGS", "营业成本", "营业成本", "亿元", R"(COGS)")                                     \
+  M(X, CAT1, cost, "total_operating_costs", "Total Cost", "营业总成本", "营业总成本", "亿元", R"(Cost)")                     \
+  M(X, CAT1, op, "operating_profit", "Operating Profit", "营业利润", "营业利润", "亿元", R"(OP)")                            \
+  M(X, CAT1, ebit, "", "EBIT", "息税前利润", "利润总额+利息费用", "亿元", R"(EBIT)")                                         \
+  M(X, CAT1, int, "", "Interest Expense", "利息费用", "利息费用(缺→财务费用)", "亿元", R"(Int)")                             \
+  M(X, CAT1, tax, "income_tax_expense", "Income Tax", "所得税", "所得税费用", "亿元", R"(Tax)")                              \
+  M(X, CAT1, np, "net_profit", "Net Profit", "净利润", "净利润(含少数)", "亿元", R"(NP)")                                    \
+  M(X, CAT1, npp, "net_profit_to_parent_shareholders", "Net Profit Parent", "归母净利润", "归母净利润", "亿元", R"(NP^{p})") \
+  M(X, CAT1, eps, "eps_basic", "EPS Basic", "基本每股收益", "基本每股收益", "元", R"(EPS)")                                  \
+  M(X, CAT1, sell, "selling_epense", "Selling Expense", "销售费用", "销售费用", "亿元", R"(Sell)")                           \
+  M(X, CAT1, admin, "administrative_expense", "Admin Expense", "管理费用", "管理费用", "亿元", R"(Admin)")                   \
+  M(X, CAT1, rd, "research_and_development_expense", "R&D Expense", "研发费用", "研发费用", "亿元", R"(RD)")                 \
+  M(X, CAT1, finexp, "finance_expense", "Finance Expense", "财务费用", "财务费用", "亿元", R"(FinExp)")                      \
+  M(X, CAT1, levy, "taxes_and_levies", "Taxes and Levies", "税金及附加", "税金及附加", "亿元", R"(Levy)")                    \
+  M(X, CAT1, impair, "", "Impairment Loss", "减值损失", "资产减值损失+信用减值损失(损失为正)", "亿元", R"(Impair)")          \
+  M(X, CAT1, invest, "invest_income", "Investment Income", "投资收益", "投资收益", "亿元", R"(InvInc)")                      \
+  M(X, CAT1, fv, "fair_value_chg_gain", "Fair Value Change", "公允价值变动", "公允价值变动收益", "亿元", R"(FV)")            \
+  M(X, CAT1, oinc, "other_income", "Other Income", "其他收益", "其他收益(政府补助等)", "亿元", R"(OInc)")                    \
+  M(X, CAT1, nonop, "", "Non-operating Net", "营业外收支", "营业外收入-营业外支出", "亿元", R"(NonOp)")
+#define FUND_CF(M, X, CAT1)                                                                                                                                              \
+  M(X, CAT1, ocf, "net_cffoa", "Operating Cash Flow", "经营现金流", "经营活动现金流净额", "亿元", R"(CFO)")                                                              \
+  M(X, CAT1, icf, "net_cffia", "Investing Cash Flow", "投资现金流", "投资活动现金流净额", "亿元", R"(CFI)")                                                              \
+  M(X, CAT1, fin, "net_cfffa", "Financing Cash Flow", "筹资现金流", "筹资活动现金流净额", "亿元", R"(CFF)")                                                              \
+  M(X, CAT1, net, "netinc_in_cce", "Net Cash Change", "现金净增加", "现金及等价物净增加额", "亿元", R"(\Delta Cash)")                                                    \
+  M(X, CAT1, capex, "cash_paid_for_filt_assets", "Capex", "资本开支", "购建固定/无形/长期资产支付现金", "亿元", R"(Capex)")                                              \
+  M(X, CAT1, div, "cash_paid_for_dividends_profits_interests", "Dividends Paid", "分红付息", "分配股利利润或偿付利息支付现金", "亿元", R"(Div)")                         \
+  M(X, CAT1, da, "", "D&A", "折旧摊销", "固定资产折旧+无形资产摊销+长期待摊摊销(间接法附表)", "亿元", R"(DA)")                                                           \
+  M(X, CAT1, sales, "cash_received_from_sales_and_services", "Sales Cash", "销售收现", "销售商品提供劳务收到的现金", "亿元", R"(CF^{sales})")                            \
+  M(X, CAT1, goods, "cash_paid_for_goods_and_services", "Purchase Cash", "购货付现", "购买商品接受劳务支付的现金", "亿元", R"(CF^{goods})")                              \
+  M(X, CAT1, emp, "cash_paid_for_employees", "Employee Cash", "职工付现", "支付给职工以及为职工支付的现金", "亿元", R"(CF^{emp})")                                       \
+  M(X, CAT1, inv_paid, "cash_paid_for_investments", "Investment Paid", "投资付现", "投资支付的现金", "亿元", R"(CF^{inv,out})")                                          \
+  M(X, CAT1, acq, "cash_paid_by_acquiring_subsidiaries", "Acquisition Cash", "收购付现", "取得子公司及其他营业单位支付的现金净额", "亿元", R"(CF^{acq})")                \
+  M(X, CAT1, disp, "net_cash_received_from_disposal_filt_assets", "Asset Disposal Cash", "处置资产收现", "处置固定/无形/长期资产收回的现金净额", "亿元", R"(CF^{disp})") \
+  M(X, CAT1, equity, "capital_contributions_received", "Equity Raised", "吸收投资", "吸收投资收到的现金", "亿元", R"(CF^{eq})")                                          \
+  M(X, CAT1, borrow, "cash_received_from_borrowings", "Borrowing Cash", "借款收现", "取得借款收到的现金", "亿元", R"(CF^{borrow})")                                      \
+  M(X, CAT1, repay, "cash_paid_for_debt_repayment", "Debt Repaid", "偿债付现", "偿还债务支付的现金", "亿元", R"(CF^{repay})")
+
+// 三表项 → Row 的口: 资产负债表一口 / 利润表 · 现金流量表三口
+#define FUND_OUT_BS(X, CAT1, item, ...) bs_##item,
+#define FUND_OUT_PL(X, CAT1, item, ...) pl_##item##_q, pl_##item##_ttm, pl_##item##_lyr,
+#define FUND_OUT_CF(X, CAT1, item, ...) cf_##item##_q, cf_##item##_ttm, cf_##item##_lyr,
 
 namespace features::fund {
 
@@ -120,105 +207,9 @@ struct Row {
     roe_lo_curv,
     roa_lo_curv,
     // ---- 资产负债表 MRQ [亿元] ----
-    bs_ta,       // 总资产
-    bs_tl,       // 总负债
-    bs_ncl,      // 非流动负债
-    bs_ibd,      // 有息负债 (短借 + 一年内到期非流动 + 长借 + 应付债券)
-    bs_ca,       // 流动资产
-    bs_cl,       // 流动负债
-    bs_cash,     // 货币资金
-    bs_inv,      // 存货
-    bs_ar,       // 应收账款
-    bs_ap,       // 应付账款
-    bs_fa_cip,   // 固定资产 + 在建工程
-    bs_intang,   // 无形资产
-    bs_eq,       // 归母普通股权益 (归母权益 − 其他权益工具: 永续债 / 优先股)
-    bs_minority, // 少数股东权益
-    bs_nr,       // 应收票据 + 应收款项融资
-    bs_prepay,   // 预付款项
-    bs_oar,      // 其他应收款 (含应收利息 / 股利)
-    bs_ctr_a,    // 合同资产
-    bs_fin_a,    // 金融投资 (交易性 + 可供出售 + 持有至到期 + 债权 + 其他债权 + 其他权益工具 + 其他非流动金融资产)
-    bs_lt_eqi,   // 长期股权投资
-    bs_inv_re,   // 投资性房地产
-    bs_gw,       // 商誉
-    bs_dev,      // 开发支出
-    bs_rou,      // 使用权资产
-    bs_np,       // 应付票据
-    bs_adv,      // 预收款项 + 合同负债
-    bs_emp,      // 应付职工薪酬
-    bs_tax,      // 应交税费
-    bs_oap,      // 其他应付款 (含应付利息 / 股利)
-    bs_stb,      // 短期借款
-    bs_ncl1y,    // 一年内到期的非流动负债
-    bs_ltb,      // 长期借款
-    bs_bond,     // 应付债券
-    bs_lease,    // 租赁负债
-    bs_share,    // 股本
-    bs_capr,     // 资本公积
-    bs_re,       // 留存收益 = 盈余公积 + 未分配利润
-    bs_treas,    // 库存股
+    FUND_BS(FUND_OUT_BS, , )
     // ---- 利润表 × {Q 单季, TTM, LYR} [亿元; eps 元] ----
-    pl_rev_q,
-    pl_rev_ttm,
-    pl_rev_lyr, // 营业总收入
-    pl_cogs_q,
-    pl_cogs_ttm,
-    pl_cogs_lyr, // 营业成本
-    pl_cost_q,
-    pl_cost_ttm,
-    pl_cost_lyr, // 营业总成本
-    pl_op_q,
-    pl_op_ttm,
-    pl_op_lyr, // 营业利润
-    pl_ebit_q,
-    pl_ebit_ttm,
-    pl_ebit_lyr, // 利润总额 + 利息费用
-    pl_int_q,
-    pl_int_ttm,
-    pl_int_lyr, // 利息费用 (缺 → 财务费用)
-    pl_tax_q,
-    pl_tax_ttm,
-    pl_tax_lyr, // 所得税
-    pl_np_q,
-    pl_np_ttm,
-    pl_np_lyr, // 净利润 (含少数)
-    pl_npp_q,
-    pl_npp_ttm,
-    pl_npp_lyr, // 归母净利润
-    pl_eps_q,
-    pl_eps_ttm,
-    pl_eps_lyr, // 基本 EPS
-    pl_sell_q,
-    pl_sell_ttm,
-    pl_sell_lyr, // 销售费用
-    pl_admin_q,
-    pl_admin_ttm,
-    pl_admin_lyr, // 管理费用
-    pl_rd_q,
-    pl_rd_ttm,
-    pl_rd_lyr, // 研发费用
-    pl_finexp_q,
-    pl_finexp_ttm,
-    pl_finexp_lyr, // 财务费用
-    pl_levy_q,
-    pl_levy_ttm,
-    pl_levy_lyr, // 税金及附加
-    pl_impair_q,
-    pl_impair_ttm,
-    pl_impair_lyr, // 减值损失 (资产 + 信用; 损失为正)
-    pl_invest_q,
-    pl_invest_ttm,
-    pl_invest_lyr, // 投资收益
-    pl_fv_q,
-    pl_fv_ttm,
-    pl_fv_lyr, // 公允价值变动收益
-    pl_oinc_q,
-    pl_oinc_ttm,
-    pl_oinc_lyr, // 其他收益 (政府补助等)
-    pl_nonop_q,
-    pl_nonop_ttm,
-    pl_nonop_lyr, // 营业外收支净额
+    FUND_PL(FUND_OUT_PL, , )
     // ---- 扣非归母 × {Q, TTM, LYR} = 归母净利 − 非经常性损益 (notes 表同报告期; 报告期不一致 → NaN) ----
     pl_npd_q,
     pl_npd_ttm,
@@ -234,54 +225,7 @@ struct Row {
     pl_rev_g5y, // 营业总收入
     pl_eps_g5y, // 基本 EPS
     // ---- 现金流量表 × {Q 单季, TTM, LYR} [亿元] ----
-    cf_ocf_q,
-    cf_ocf_ttm,
-    cf_ocf_lyr, // 经营
-    cf_icf_q,
-    cf_icf_ttm,
-    cf_icf_lyr, // 投资
-    cf_fin_q,
-    cf_fin_ttm,
-    cf_fin_lyr, // 筹资 (fin = financing; 不叫 fcf, 免与 free cash flow 混淆)
-    cf_net_q,
-    cf_net_ttm,
-    cf_net_lyr, // 现金净增加
-    cf_capex_q,
-    cf_capex_ttm,
-    cf_capex_lyr, // 购建长期资产支付
-    cf_div_q,
-    cf_div_ttm,
-    cf_div_lyr, // 分配股利利息支付
-    cf_da_q,
-    cf_da_ttm,
-    cf_da_lyr, // 折旧摊销
-    cf_sales_q,
-    cf_sales_ttm,
-    cf_sales_lyr, // 销售商品提供劳务收到的现金
-    cf_goods_q,
-    cf_goods_ttm,
-    cf_goods_lyr, // 购买商品接受劳务支付的现金
-    cf_emp_q,
-    cf_emp_ttm,
-    cf_emp_lyr, // 支付给职工的现金
-    cf_inv_paid_q,
-    cf_inv_paid_ttm,
-    cf_inv_paid_lyr, // 投资支付的现金
-    cf_acq_q,
-    cf_acq_ttm,
-    cf_acq_lyr, // 取得子公司及其他营业单位支付的现金净额
-    cf_disp_q,
-    cf_disp_ttm,
-    cf_disp_lyr, // 处置固定 / 无形 / 长期资产收回的现金净额
-    cf_equity_q,
-    cf_equity_ttm,
-    cf_equity_lyr, // 吸收投资收到的现金
-    cf_borrow_q,
-    cf_borrow_ttm,
-    cf_borrow_lyr, // 取得借款收到的现金
-    cf_repay_q,
-    cf_repay_ttm,
-    cf_repay_lyr, // 偿还债务支付的现金
+    FUND_CF(FUND_OUT_CF, , )
     // ---- 单季同比 × {经营现金流} (fund/Data.hpp kQCf 序; 口径同利润表单季同比) ----
     cf_ocf_q_yoy,
     cf_ocf_q_sue,

@@ -1,5 +1,7 @@
 #include "beta/gui/TabRisk.hpp"
 #include "beta/gui/RiskBadge.hpp"
+#include "beta/risk/Marks.hpp" // horizon
+#include "beta/risk/Model.hpp"
 #include "beta/risk/Text.hpp"
 
 #include "data/asset/Info.hpp"
@@ -90,7 +92,8 @@ constexpr const char *kRiskTip =
     "• 右下档位条: 事件表 ⇄ 审阅清单 (调关键词用; 不受池筛, 不去重): 命中 = 看误报 · 被挡 = 进入词中而被排除词挡下, 看误杀 · 同组他中 = 同组别的条件中而本条件没中, 看漏召\n"
     "• 条件两源: 标题条件 (公告标题关键词; 备选以 | 分隔, 备选内以 & 连的词皆含) ⇄ 数据条件 (业绩预告 / 快报 / 股东户数 / 停复牌 / 面值 / 市值; 每次触发合成一篇, 标题 = 读数)\n"
     "• 条件改关键词 = beta/risk/Cond.hpp (每条带正例 / 反例标题, 编译期核; 重编后进页即重扫)\n"
-    "• 每次算完另写实验报告 output/run/beta/risk/report.md: 各池 × 全期 / 样本内 / 样本外的条件表 + 暴跌段的覆盖 + 样本内选出的组合在样本外的回避 + 找新条件的标题模板 + 全文缓存候选";
+    "• 训练 = 各池 (全市场 + 池表各子池) 的全期统计 → 风控模型 output/beta/risk.json (条件 → 档 / 次日危险 / 最大跌幅 / 解除日; 标的前的风控牌按它挂, 当日警示表每日自动更新)\n"
+    "  顺带写实验报告 output/run/beta/risk/report.md: 各池 × 全期 / 样本内 / 样本外的条件表 + 暴跌段的覆盖 + 样本内选出的组合在样本外的回避 + 找新条件的标题模板 + 全文缓存候选";
 
 ImVec4 ret_col(float x) { return std::isfinite(x) ? kit::tint(x, 0.0) : kit::theme::kDim; }
 
@@ -871,20 +874,49 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
   const size_t done = service.done.load(std::memory_order_relaxed), total = service.total.load(std::memory_order_relaxed);
   const ImVec4 busy = kit::status_color(state::TaskStatus::Kind::Busy);
   if (ph == base::Phase::Loading) {
-    constexpr const char *kWhat[] = {"读 all.bar 原料", "读收盘带", "扫公告月件", "读事件窗", "统计", "写报告"};
+    constexpr const char *kWhat[] = {"读 all.bar 原料", "读收盘带", "扫公告月件", "读事件窗", "统计", "训练"};
     ImGui::TextColored(busy, "%s %zu/%zu", kWhat[static_cast<size_t>(service.stage.load(std::memory_order_relaxed))], done, total);
-  } else if (ph == base::Phase::Running && service.stage.load(std::memory_order_relaxed) == app::RiskStage::Report)
-    ImGui::TextColored(busy, "写实验报告 %zu/%zu", done, total);
+  } else if (ph == base::Phase::Running && service.stage.load(std::memory_order_relaxed) == app::RiskStage::Fit)
+    ImGui::TextColored(busy, "训练 (各池统计 + 实验报告) %zu/%zu", done, total);
   else if (ph == base::Phase::Running)
     ImGui::TextColored(busy, "统计中…");
   else if (r && !r->lack.empty())
     ImGui::TextColored(kit::status_color(state::TaskStatus::Kind::Warn), "%s", r->lack.c_str());
   else if (r && fresh) {
     const features::pool::Strip &t = *r->win->strip;
-    ImGui::TextDisabled("篇 %zu (公告命中或被挡 + 数据条件) · 事件 %zu · 库 %s ~ %s%s", r->win->events->docs.size(), r->win->events->events.size(), base::dash(t.dates.front()).c_str(),
-                        base::dash(t.dates.back()).c_str(), service.reported.load(std::memory_order_relaxed) == r->req.gen ? " · 报告 output/run/beta/risk/report.md" : "");
+    ImGui::TextDisabled("篇 %zu (公告命中或被挡 + 数据条件) · 事件 %zu · 库 %s ~ %s", r->win->events->docs.size(), r->win->events->events.size(), base::dash(t.dates.front()).c_str(),
+                        base::dash(t.dates.back()).c_str());
   } else
     ImGui::TextDisabled("计算中…");
+}
+
+// 训练 (⇄ 停 = 次数拨回已训练完的) + 盘上模型的摘要
+void train_bar(const app::RiskService &service, TabRiskState &s) {
+  const uint32_t done = service.trained.load(std::memory_order_relaxed);
+  if (s.train != done) {
+    if (kit::tone("停止", kit::theme::kBad, kit::btn_size()))
+      s.train = done;
+  } else if (kit::primary("训练", kit::btn_size())) {
+    s.train = done + 1;
+  }
+  if (ImGui::IsItemHovered())
+    kit::tip("用各池 (全市场 + 池表各子池) 的全期统计标定风控模型 (条件 → 档 / 次日危险 / 最大跌幅 / 解除日), 落盘 output/beta/risk.json;\n"
+             "顺带写实验报告 output/run/beta/risk/report.md. 标的前的风控牌 (Board / 行情页 / ASSET) 按它挂, 当日警示表每日自动更新");
+  ImGui::SameLine();
+  const std::shared_ptr<const risk::Model> m = risk::cur();
+  if (!m) {
+    ImGui::TextDisabled("还没有风控模型: 点训练 (标的前的风控牌按它挂)");
+    return;
+  }
+  const auto hung = [](const risk::MarkPool &p) { return std::ranges::count_if(p.conds, [](const risk::MarkCond &c) { return c.tier >= 0; }); };
+  ImGui::Text("模型: 库 %s ~ %s · 篇 %zu · 事件 %zu · 全市场挂 %td 条件 · 最长解除 T+%d", base::dash(m->sample.first).c_str(), base::dash(m->sample.last).c_str(), m->sample.docs, m->sample.events,
+              hung(m->pools.front()), risk::horizon(*m));
+  if (ImGui::IsItemHovered()) {
+    std::string tip = "各池挂的条件数:";
+    for (const risk::MarkPool &p : m->pools)
+      tip += base::strf("\n  %s  %td", p.pool.c_str(), hung(p));
+    kit::tip("%s", tip.c_str());
+  }
 }
 
 } // namespace
@@ -894,10 +926,11 @@ void render_tab_risk(app::RiskService &service, TabRiskState &s, state::SharedDa
   s.filter.fee = data.cfg.fee;
   if (info.events.seq && (!s.facts || s.facts->events.seq != info.events.seq))
     s.facts = risk::facts_of(info);
-  s.sent.send(service, {.filter = s.filter, .facts = s.facts});
+  s.sent.send(service, {.filter = s.filter, .facts = s.facts, .train = s.train});
   const std::shared_ptr<const app::RiskResult> r = base::latest(service);
   const app::RiskResult *show = r && r->lack.empty() && r->win ? r.get() : nullptr;
 
+  train_bar(service, s);
   pool_combo(s, data);
   ImGui::SameLine(0, 16);
   ImGui::TextDisabled("(?)");

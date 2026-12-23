@@ -3,6 +3,7 @@
 #include "alpha/app/OperatorsService.hpp"
 
 #include "lib/base/text/Format.hpp"
+#include "lib/disk/Json.hpp" // sig4 / json_*: 快照的写 ⇄ 宽松读
 #include "lib/factor/check/Stat.hpp"
 #include "lib/factor/contract/OpTable.hpp"
 #include "lib/factor/cs/Cpu.hpp"
@@ -20,8 +21,10 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <random>
 #include <span>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -402,6 +405,8 @@ OperatorsService::OperatorsService() {
   for (OperatorRow &r : rows)
     r.param = param_of(r);
   start();
+  if (!load())
+    request(OperatorsRequest{});
 }
 
 void OperatorsService::request(OperatorsRequest req) {
@@ -409,21 +414,6 @@ void OperatorsService::request(OperatorsRequest req) {
   // 时间戳做种子: 不做复现, 同一轮内所有算子共享同一张量 (run_op 都从 req.seed 造数)
   req.seed = static_cast<unsigned>(std::chrono::system_clock::now().time_since_epoch().count());
   Service::request(std::move(req));
-}
-
-void OperatorsService::adopt_snapshot(const OperatorsRequest &req, std::vector<OperatorRow> &&snap, int failed) {
-  assert(phase.load() == base::Phase::Idle && "载入只在一轮都没跑过时做");
-  assert(snap.size() == rows.size());
-  {
-    std::lock_guard<std::mutex> lock(mutex);
-    rows = std::move(snap);
-    cur = req;
-    from_json = true;
-  }
-  failed_.store(failed, std::memory_order_relaxed);
-  begin(base::Phase::Running, rows.size()); // 一轮瞬间跑完
-  publish(rows.size());
-  end(true);
 }
 
 bool OperatorsService::run(OperatorsRequest &req) {
@@ -457,9 +447,12 @@ bool OperatorsService::run(OperatorsRequest &req) {
   // 执行序 = 行序 (评估算子在前, 然后 OpTable 表序), 每行一个跑手, 不分种类.
   // 一轮的输入缓存 / 输出缓冲 / GPU 会话都在 R 里, 轮末 (含取消) 析构释放
   RoundCtx R(req, factor::eval::gpu::available());
+  bool ok = true;
   for (size_t i = 0; i < rows.size(); ++i) {
-    if (cancel_.load(std::memory_order_relaxed))
-      return false;
+    if (cancel_.load(std::memory_order_relaxed)) {
+      ok = false;
+      break;
+    }
     edit([&] { rows[i].status = RowState::Running; });
 
     OperatorRow r = rows[i]; // 静态列 + Running + 已复位的动态列; 只有本线程写 rows, 无锁读安全
@@ -469,6 +462,204 @@ bool OperatorsService::run(OperatorsRequest &req) {
       failed_.fetch_add(1, std::memory_order_relaxed);
     edit([&] { rows[i] = r; }, 1);
   }
+  save(ok); // 取消也落: 已跑完的行不白算
+  return ok;
+}
+
+// ============================================================================
+// 快照 operators.json: 手写外层, 一行一算子, ordered_json 保键序 = 列序
+// ============================================================================
+
+namespace {
+
+const char *row_status_name(RowState st) {
+  constexpr const char *kNames[] = {"pending", "running", "done"};
+  return kNames[static_cast<int>(st)];
+}
+
+nlohmann::ordered_json diff_json(const factor::check::Diff &d) {
+  return {{"ok", d.ok()}, {"worst", disk::sig4(d.worst)}, {"mask_bad", d.mask_bad}, {"val_bad", d.val_bad}, {"compared", d.compared}};
+}
+
+// 文件是上次运行留下的 (可能格式不符 / 半截崩的), 故取值全走 find + 类型判定 (lib/disk/Json.hpp json_*): 任一环节不合就整份判废, 不做部分接受
+bool load_diff(const nlohmann::json &j, factor::check::Diff &out) {
+  if (!j.is_object())
+    return false;
+  factor::check::Diff d;
+  if (!disk::json_int(j, "mask_bad", d.mask_bad) || !disk::json_int(j, "val_bad", d.val_bad) || !disk::json_int(j, "compared", d.compared) ||
+      !disk::json_num(j, "worst", d.worst))
+    return false;
+  d.worst_at = -1; // 落盘不记下标 (只 op_check 的 CLI 用), ok() 由 mask_bad / val_bad 现推
+  out = d;
+  return true;
+}
+
+// 一行: 静态列逐个对当前 OpTable, 对上了才把动态列灌进 dst (dst 进来时是 rows[i] 的拷贝).
+// 参数比实际值不只比键名: kDParams / kKParams 改过 → 旧耗时作废. operand / operator 比 (语义列, 改了即算子含义变); c_name / note 不比 (纯文字)
+bool load_row(const nlohmann::json &j, OperatorRow &dst) {
+  if (!j.is_object())
+    return false;
+  if (!disk::json_str_is(j, "e_name", dst.e_name) || !disk::json_str_is(j, "T", dst.cls_t()) || !disk::json_str_is(j, "A", dst.cls_a()) ||
+      !disk::json_str_is(j, "kernel", dst.cls_kern()) || !disk::json_str_is(j, "operand", dst.operand.c_str()) || !disk::json_str_is(j, "out", factor::dom_name(dst.out)) ||
+      !disk::json_str_is(j, "operator", dst.op))
+    return false;
+  int arity = -1;
+  if (!disk::json_int(j, "arity", arity) || arity != dst.arity)
+    return false;
+  const auto pit = j.find("params");
+  if (pit == j.end() || !pit->is_object())
+    return false;
+  size_t np = 0;
+  bool param_ok = true;
+  dst.each_param([&](const char *name, double v) { // dst.param = 构造期填的当轮默认
+    double got = 0;
+    param_ok = param_ok && disk::json_num(*pit, name, got) && got == v;
+    np++;
+  });
+  if (!param_ok || pit->size() != np)
+    return false;
+  // 动态列: 只认跑完的行 (取消 / 半截留下的 pending 行 → 整份判废)
+  if (!disk::json_str_is(j, "status", "done"))
+    return false;
+  if (!disk::json_num(j, "cpu_ms", dst.cpu_ms))
+    return false;
+  const auto cit = j.find("cpu_chk"); // 每行必有 (Stat 落的是空 Diff)
+  if (cit == j.end() || !load_diff(*cit, dst.cpu_chk))
+    return false;
+  // stream 后端是静态的: 分类内的行必有, 评估算子行必无
+  if (dst.classified) {
+    if (!disk::json_num(j, "stream_ms", dst.stream_ms) || dst.stream_ms < 0)
+      return false;
+  } else {
+    if (j.find("stream_ms") != j.end())
+      return false;
+    dst.stream_ms = -1;
+  }
+  const auto git = j.find("gpu_chk"); // 落盘那轮没 GPU 后端 → 无 gpu_* 键, 载入后 GPU 列显示 n/a
+  if (git == j.end()) {
+    if (j.find("gpu_ms") != j.end())
+      return false;
+    dst.gpu_chk = {}, dst.gpu_ms = -1;
+  } else if (!load_diff(*git, dst.gpu_chk) || !disk::json_num(j, "gpu_ms", dst.gpu_ms) || dst.gpu_ms < 0) {
+    return false;
+  }
+  const auto dit = j.find("detail"); // 跑手的附带文本, 可无
+  if (dit == j.end()) {
+    dst.detail.clear();
+  } else if (!dit->is_string()) {
+    return false;
+  } else {
+    dst.detail = dit->get<std::string>();
+  }
+  dst.status = RowState::Done;
+  return true;
+}
+
+} // namespace
+
+// 表头 = 本轮张量参数 + 总体状态; 行 = 静态列 + 对拍 / 耗时 (未跑完的行只落静态列 + status), 按 OpTable 表序
+void OperatorsService::save(bool ok) {
+  using json = nlohmann::json;
+  std::ostringstream file;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const char *gname = factor::eval::gpu::device_name();
+    file << "{\n";
+    file << " \"tensor\": {\"times\": " << cur.times << ", \"assets\": " << cur.A << "},\n";
+    file << " \"gpu\": " << (gname ? json(gname).dump() : "false") << ",\n";
+    file << " \"status\": " << json(base::phase_name(ok ? base::Phase::Done : base::Phase::Cancelled)).dump() << ", \"done\": " << done.load()
+         << ", \"total\": " << total.load() << ", \"failed\": " << failed() << ",\n";
+    file << " \"tol\": {\"cpu_chk\": \"cpu 对 golden (OpTable 行 = stream; Search = Stat CPU + 分块 ≡ 整块; Stat 无): |Δ| ≤ 1e-5 + 1e-4·max(|a|,|b|), mask / 计数逐位相等\","
+            " \"gpu_chk\": \"gpu 对 cpu: OpTable 行 |Δ| ≤ 1e-3 + 1e-3·max (CsNormRank / 三四阶矩单独放宽); 评估算子 |Δ| ≤ 1e-5 + 1e-4·max\"},\n";
+    file << " \"rows\": [\n";
+    for (size_t i = 0; i < rows.size(); ++i) {
+      const OperatorRow &r = rows[i];
+      // 键序 = 表格列序 (operand 落原始模板, 占位符 ⟨d⟩⟨k⟩⟨k2⟩⟨h⟩⟨w⟩; 实际值在 params 键, w 拆成 w1..)
+      nlohmann::ordered_json j;
+      j["idx"] = i;
+      j["e_name"] = r.e_name;
+      j["c_name"] = r.c_name;
+      j["arity"] = r.arity;
+      j["T"] = r.cls_t();
+      j["A"] = r.cls_a();
+      j["kernel"] = r.cls_kern();
+      j["operand"] = r.operand;
+      nlohmann::ordered_json params = nlohmann::ordered_json::object();
+      r.each_param([&](const char *name, double v) { params[name] = v; });
+      j["params"] = params;
+      j["out"] = factor::dom_name(r.out);
+      j["operator"] = r.op;
+      j["note"] = r.note;
+      j["status"] = row_status_name(r.status);
+      // 动态列只落跑完的行; 没有的后端 (ms < 0) 不落其耗时 / 对拍键; detail 非空才落
+      if (r.status == RowState::Done) {
+        const bool has_stream = r.stream_ms >= 0, has_gpu = r.gpu_ms >= 0;
+        j["cpu_chk"] = diff_json(r.cpu_chk);
+        if (has_gpu)
+          j["gpu_chk"] = diff_json(r.gpu_chk);
+        j["cpu_ms"] = disk::sig4(r.cpu_ms);
+        if (has_stream)
+          j["stream_ms"] = disk::sig4(r.stream_ms);
+        if (has_gpu) {
+          j["gpu_ms"] = disk::sig4(r.gpu_ms);
+          if (has_stream && r.gpu_ms > 0)
+            j["stream_over_gpu"] = disk::sig4(r.stream_ms / r.gpu_ms);
+        }
+        if (!r.detail.empty())
+          j["detail"] = r.detail;
+      }
+      file << "  " << j.dump() << (i + 1 < rows.size() ? ",\n" : "\n");
+    }
+    file << " ]\n";
+    file << "}\n";
+  }
+  disk::write(disk::RunOperators, {}, file.str());
+}
+
+// 只吃整轮跑完 + 静态列对得上当前 OpTable 的快照; 读回即一轮瞬间跑完 (不算不落盘)
+bool OperatorsService::load() {
+  assert(phase.load() == base::Phase::Idle && "载入只在一轮都没跑过时做");
+  OperatorsRequest req;
+  std::vector<OperatorRow> snap;
+  int failed = 0;
+  const bool got = disk::load(disk::RunOperators, {}, [&](const std::string &file) {
+    const nlohmann::json j = nlohmann::json::parse(file);
+    if (!j.is_object())
+      return false;
+    if (!disk::json_str_is(j, "status", "done")) // cancelled / running 的半截快照不吃
+      return false;
+    int n_total = 0, n_done = 0;
+    if (!disk::json_int(j, "total", n_total) || !disk::json_int(j, "done", n_done) || n_total != static_cast<int>(rows.size()) || n_done != n_total)
+      return false;
+    const auto tit = j.find("tensor");
+    if (tit == j.end() || !tit->is_object() || !disk::json_int(*tit, "times", req.times) || !disk::json_int(*tit, "assets", req.A))
+      return false;
+    if (req.times < 2 * factor::kSegMax || req.times % factor::kSegMax != 0 || req.A < 2) // request 的前置条件
+      return false;
+    const auto rit = j.find("rows");
+    if (rit == j.end() || !rit->is_array() || rit->size() != rows.size())
+      return false;
+    snap = rows; // 静态列 + 构造期默认参数原样带过去, load_row 只改动态列
+    for (size_t i = 0; i < snap.size(); ++i)
+      if (!load_row((*rit)[i], snap[i]))
+        return false;
+    for (const OperatorRow &r : snap) // 表头的 failed 不信, 按行现算
+      if (!r.cpu_chk.ok() || (r.gpu_ms >= 0 && !r.gpu_chk.ok()))
+        failed++;
+    return true;
+  });
+  if (!got)
+    return false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    rows = std::move(snap);
+    cur = req;
+    from_json = true;
+  }
+  failed_.store(failed, std::memory_order_relaxed);
+  begin(base::Phase::Running, rows.size());
+  publish(rows.size());
+  end(true);
   return true;
 }
 
