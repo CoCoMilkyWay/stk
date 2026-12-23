@@ -31,9 +31,9 @@ namespace market::quote {
 
 // 一只一日 (合成的输入), 各源各自填
 struct Leg {
-  float base = 0;             // 基准 (当日前收); 0 = 不计
-  const Cell *day = nullptr;  // 日根; nullptr = 当日无成交
-  MinuteView bars;            // 历史读紧凑根, 当日读发布的根
+  float base = 0;            // 基准 (当日前收); 0 = 不计
+  const Cell *day = nullptr; // 日根; nullptr = 当日无成交
+  MinuteView bars;           // 历史读紧凑根, 当日读发布的根
 };
 
 class Fold {
@@ -67,11 +67,11 @@ private:
   // 一只按 ws 散进篮子: [k.at, freeze) 进冻结, 日根与 [freeze, slots_) 进活跃; k 推进到 freeze
   void scatter(const Leg &g, std::span<const rule::Members::Weight> ws, bool daily, int freeze, Carry &k, int &end, int &fend);
   int slots_ = 0;
-  int touch_ = 0;             // 本轮活跃累加写过的槽 [touch_, slots_) (+ 日根): 下次 open 只清它们
-  int end_ = -1, fend_ = -1;  // 有根的末槽: 全部 / 冻结累加
-  std::vector<double> sw_;    // [篮子] Σ w (本轮)
-  std::vector<double> froze_; // [篮子][kCells][kQ] 冻结累加
-  std::vector<double> live_;  // [篮子][kCells][kQ] 活跃累加
+  int touch_ = 0;                   // 本轮活跃累加写过的槽 [touch_, slots_) (+ 日根): 下次 open 只清它们
+  int end_ = -1, fend_ = -1;        // 有根的末槽: 全部 / 冻结累加
+  std::vector<double> sw_;          // [篮子] Σ w (本轮)
+  std::vector<double> froze_;       // [篮子][kCells][kQ] 冻结累加
+  std::vector<double> live_;        // [篮子][kCells][kQ] 活跃累加
   std::vector<Carry> carry_, next_; // [成员表行] 逐块 / 逐轮的接续
   struct Slice {
     uint32_t row, lo, hi; // 成员表行, 所属权 [lo, hi)

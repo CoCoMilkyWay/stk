@@ -66,10 +66,10 @@ struct Context {
   std::vector<std::string> clock; // [seg] 行末时刻 HH:MM
   std::vector<Leaf> leaves, all_leaves;
   std::vector<Op> ops, all_ops;
-  std::vector<int> days;          // 评估期交易日 YYYYMMDD
-  std::vector<uint32_t> assets;   // 池轴上的全局资产号
+  std::vector<int> days;        // 评估期交易日 YYYYMMDD
+  std::vector<uint32_t> assets; // 池轴上的全局资产号
   std::shared_ptr<const data::orders::Catalog> orders;
-  std::string grid;               // 网格层在叶名里的层段 (档.<层>.列; 同上: 因子须含本层的叶)
+  std::string grid; // 网格层在叶名里的层段 (档.<层>.列; 同上: 因子须含本层的叶)
 };
 
 // ---- 候选四拍的值 ----

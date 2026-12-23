@@ -125,11 +125,11 @@ private:
                               Busy };
   // 一只的当日: 落盘的状态 (TrackRec: 待补区间 + 快照累计基线) + 快照合成 + 分钟 K 补的根
   struct Track : TrackRec {
-    Bars bars;                      // 当日的根 (含缺口)
-    std::bitset<kSlots> exact;      // 来自分钟 K 的根 (含确认无成交的); 快照不写
-    Fill fill = Fill::Idle;         // 以下运行态, 不落盘
+    Bars bars;                            // 当日的根 (含缺口)
+    std::bitset<kSlots> exact;            // 来自分钟 K 的根 (含确认无成交的); 快照不写
+    Fill fill = Fill::Idle;               // 以下运行态, 不落盘
     std::list<uint32_t>::iterator queued; // 仅 Queued 时有效
-    bool failed = false;            // 分钟 K 末次没取到
+    bool failed = false;                  // 分钟 K 末次没取到
 
     bool gap() const { return lo <= hi; }
     void mark(int l, int h) { lo = std::min(lo, l), hi = std::max(hi, h); }
@@ -223,14 +223,14 @@ private:
   std::vector<Track> tracks_;                                       // [全局 id]
   Quotes last_;                                                     // [全局 id] 各批只换变了的只
   bool quoted_ = false;                                             // 发布后盘口有变
-  std::vector<Change> changes_;                                      // [全局 id]
+  std::vector<Change> changes_;                                     // [全局 id]
   std::vector<std::string> watch_;                                  // 订阅码 (升序)
   std::vector<uint32_t> watch_ids_;                                 // 其中全市场内的 (全局 id): 补分钟 K 插队
   std::vector<uint32_t> prefer_;                                    // 插队码 (全局 id 升序, 全市场内的)
   bool rewatch_ = false;                                            // 订阅码换了, 订阅批未取
   std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_; // 订阅码的末快照 (StockLive::watch)
-  std::list<uint32_t> todo_; // 各优先级插队只摘挂节点
-  Clock::time_point scan_{}; // 分钟 K 线程下次扫待补的时刻
+  std::list<uint32_t> todo_;                                        // 各优先级插队只摘挂节点
+  Clock::time_point scan_{};                                        // 分钟 K 线程下次扫待补的时刻
   uint32_t sel_ = ~0u;
   size_t inflight_ = 0, fetched_ = 0;         // 在取 / 累计已取 (RouteStatus 的格: n = 已取 + 待取 + 在取, got = 已取)
   size_t holes_ = 0;                          // 有缺口的只 (RouteStatus 的格的缺)

@@ -117,8 +117,8 @@ bool AccountHub::DayKey::operator==(const DayKey &o) const {
   if (view != o.view || date != o.date || slot != o.slot || fee != o.fee)
     return false;
   return stocks == o.stocks || std::ranges::all_of(view->legs, [&](const auto &x) {
-    return market::quote::row_at(stocks, x.second) == market::quote::row_at(o.stocks, x.second);
-  });
+           return market::quote::row_at(stocks, x.second) == market::quote::row_at(o.stocks, x.second);
+         });
 }
 
 market::quote::AccountLive AccountHub::today(const market::quote::AccountIn &in, const market::quote::PriceView *view, const market::quote::StockLive *sina) {

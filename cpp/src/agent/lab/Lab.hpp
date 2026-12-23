@@ -44,7 +44,7 @@ inline constexpr LabStepDef kLabSteps[] = {{"search", "Search"}, {"run", "Run"},
 AGENT_ROWS(LabStep, kLabSteps, End);
 
 struct LabReq {
-  bool batch = false;                 // 计算权优先级: 批量 (回测) / 交互 (其余)
+  bool batch = false; // 计算权优先级: 批量 (回测) / 交互 (其余)
   ViewEnv env;
   LabTask task;
 };

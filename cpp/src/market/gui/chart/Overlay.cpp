@@ -566,7 +566,7 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   const Ref all_eq{kBasket, static_cast<uint32_t>(features::pool::basket_table().at_pool(features::pool::kBasketBase))};
   const bool one = picks.size() == 1;
   const bool net = def.net && ax.clock == kClockA && (!one || picks.front().ref.kind < kMarkets);
-  std::vector<Ref> refs;                           // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
+  std::vector<Ref> refs; // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
   for (const OverlayPick &p : picks)
     refs.push_back(p.ref);
   if (net && !one)

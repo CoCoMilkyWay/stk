@@ -89,7 +89,7 @@ struct Watermark {
 };
 
 struct PriceRequest {
-  std::vector<Ref> wants;           // 分钟全史, 升序不重
+  std::vector<Ref> wants; // 分钟全史, 升序不重
   Watermark water;
   Derives<AccountIn, ForeignIn> in; // 派生两类的输入 (Feed::in)
   bool operator==(const PriceRequest &) const = default;
@@ -224,7 +224,7 @@ private:
   std::shared_ptr<const Census> census_;
   Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClocks>> derived_; // 账本的回放 (tape 空 = 本戳未算) ⇄ 原始根合的本轴的日 (tape 空 = 未算; 跨戳沿用)
   ForeignStore fstore_;                                                            // 外盘不再变的日 (盘上件; 跨戳沿用)
-  base::Lru<Ref, Series> kept_; // 本戳读出的分钟全史, 留 kKeep 个
+  base::Lru<Ref, Series> kept_;                                                    // 本戳读出的分钟全史, 留 kKeep 个
 };
 
 } // namespace market::quote

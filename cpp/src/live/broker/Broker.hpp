@@ -120,7 +120,7 @@ struct Snapshot {
   std::vector<Pending> pendings;
   Keyed<Debt> debts; // 按代码
   Account account;
-  int at = -1; // 本轮读完于 (当日秒); Driver::read 不填, Broker 填
+  int at = -1;              // 本轮读完于 (当日秒); Driver::read 不填, Broker 填
   Keyed<Activity> activity; // 成交首见序, 其后为只有挂单的
 
   Snapshot(std::vector<Fill> f, Keyed<Position> h, std::vector<Pending> o, Keyed<Debt> d, Account a);
@@ -234,11 +234,11 @@ public:
 // 刷新进度与末份成功快照一并取
 struct Refresh {
   std::shared_ptr<const Snapshot> snap; // 还没成功刷过 = 空
-  trace::Spot at;   // 刷新线程此刻在哪 (段栈空 = 闲)
-  std::string who;  // 最近一次接入的客户端标识
-  std::string err;  // 上一轮失败原因
-  std::string down; // 上一轮接不上原因 (空 = 在线)
-  double every = 0; // 定时周期 [s], 0 = 不定时
+  trace::Spot at;                       // 刷新线程此刻在哪 (段栈空 = 闲)
+  std::string who;                      // 最近一次接入的客户端标识
+  std::string err;                      // 上一轮失败原因
+  std::string down;                     // 上一轮接不上原因 (空 = 在线)
+  double every = 0;                     // 定时周期 [s], 0 = 不定时
 };
 
 // 券商无关的客户端 (见文件头); 刷新线程持核心的 shared_ptr, 析构只置停 (在途的一问做完即退)

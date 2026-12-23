@@ -418,14 +418,14 @@ std::vector<LevelBar> kline_merge(KLine &into, std::span<const LevelBar> got);
 
 // 外盘的原始根 (ForeignLive::raw): 各级 K / 各日各品种的合成分钟未变的与上一份共享
 struct ForeignView {
-  Wall asof;                                                                // 同份合成共用的墙钟分钟
-  std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
-  std::array<LevelBar, kForeigns> tick{};                                   // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
-  std::vector<RawDay> days;                                                 // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
-  std::array<uint64_t, kForeigns> past{};                                   // 各品种的往日或已收盘时段变动次数
-  uint64_t old = 0;                                                         // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
-  std::array<float, kForeigns> ref{};                                       // [品种] 末快照的昨收 (0 = 未到): 当日的前收无值时的退路
-  const RawDay *day(base::Ymd d) const;                                     // 不在窗内 → nullptr
+  Wall asof;                                                                           // 同份合成共用的墙钟分钟
+  std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k;            // [品种][级] (nullptr = 无)
+  std::array<LevelBar, kForeigns> tick{};                                              // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
+  std::vector<RawDay> days;                                                            // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
+  std::array<uint64_t, kForeigns> past{};                                              // 各品种的往日或已收盘时段变动次数
+  uint64_t old = 0;                                                                    // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
+  std::array<float, kForeigns> ref{};                                                  // [品种] 末快照的昨收 (0 = 未到): 当日的前收无值时的退路
+  const RawDay *day(base::Ymd d) const;                                                // 不在窗内 → nullptr
   const std::shared_ptr<const Strip> &now(size_t k) const { return days.back().s[k]; } // 品种 k 今天的合成分钟 (Source::now.foreign)
 };
 // 品种 k 自然日 d 的合成分钟 (见文件头; 无值 = nullptr)

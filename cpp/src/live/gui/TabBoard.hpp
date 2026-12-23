@@ -97,7 +97,7 @@ struct TabBoardState {
       double fin = 0;
     };
     struct Stock {
-      std::vector<const Pick *> owners; // 指向排好序的 picks, 按资金序
+      std::vector<const Pick *> owners;      // 指向排好序的 picks, 按资金序
       const app::Fund::Pool *pool = nullptr; // 风控取首个持有它的池
       int64_t free = 0;
       bool pooled = false;

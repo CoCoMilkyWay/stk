@@ -97,9 +97,7 @@ live::rebal::Trial trial_of(const Inputs &in) {
     t.pools.push_back({p.cash, p.held});
   each(*in.fund, [&](const Fund::Pool &p, const Fund::Strat &s, const Fund::Factor &a) {
     const Inputs::Book *b = in.book(a.key);
-    t.factors.push_back({.key = a.key, .weight = s.e / static_cast<double>(s.facs.size()),
-                         .cap = b ? b->cap : 0, .members = b ? &b->members : nullptr, .theo = a.theo,
-                         .on = in_scope(f, Focus::Use::Rebal, p, s, a), .pool = static_cast<size_t>(&p - in.fund->pools.data())});
+    t.factors.push_back({.key = a.key, .weight = s.e / static_cast<double>(s.facs.size()), .cap = b ? b->cap : 0, .members = b ? &b->members : nullptr, .theo = a.theo, .on = in_scope(f, Focus::Use::Rebal, p, s, a), .pool = static_cast<size_t>(&p - in.fund->pools.data())});
   });
   if (f.kind == K::Stock || f.kind == K::Free || f.kind == K::Lock)
     t.codes = f.kind == K::Stock ? std::set<std::string>{f.id} : std::set<std::string>{};

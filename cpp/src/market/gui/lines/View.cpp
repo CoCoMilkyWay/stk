@@ -549,7 +549,8 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   if (!vals && a >= 0 && dirty(a) && std::ranges::find(key.plot, a) != key.plot.end()) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
     const auto &src = t.src[static_cast<size_t>(a)];
-    const double net = t.tail[static_cast<size_t>(a)].k >= 0 ? src.equity : src.past.account ? src.past.account->nav : 0;
+    const double net = t.tail[static_cast<size_t>(a)].k >= 0 ? src.equity : src.past.account ? src.past.account->nav
+                                                                                             : 0;
     auto w = quote::equity_walk(src.past.account.get(), t.hold.get(), net, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
     for (size_t j = 0; w && j < sl.size(); ++j) {
       const double idx = sl.level(j);

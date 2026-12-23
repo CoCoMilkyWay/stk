@@ -272,7 +272,7 @@ struct Inputs {
     return i == m.end() ? nullptr : &i->second;
   }
   Focus focus;
-  live::rebal::Cfg cfg;              // lock (锁仓) 随理论持股落 attrib.json
+  live::rebal::Cfg cfg; // lock (锁仓) 随理论持股落 attrib.json
 };
 
 // 持仓帧 / 试算两样视图同形: 出了 (ready) / 在等 (wait) / 出错 (err); 出错 = 没出, 在等 = 留着上一份照显 (还没有即没出)
@@ -328,11 +328,12 @@ public:
   int quote_sec() const { return quote_sec_; }
   const live::attrib::Split &split() const { return split_.val; }
   const Inputs &in() const { return *in_; }
-  base::Ymd pulled(Pull p) const { return p == Pull::Ledger ? ledger_ : in_->terms.raw ? in_->terms.raw->pulled : 0; }
-  const std::shared_ptr<const Task> &task() const { return task_; }           // 还没有事务 = 空
-  const live::trace::Spot &task_at() const { return task_at_; }               // 事务线程此刻在哪 (段栈空 = 不在客户端操作里)
-  const std::vector<OrderJob> &orders() const { return *jobs_; }              // 新在前
-  const std::vector<std::string> &steps() const;                              // 下单各步: 「行情」+ broker 的各步
+  base::Ymd pulled(Pull p) const { return p == Pull::Ledger ? ledger_ : in_->terms.raw ? in_->terms.raw->pulled
+                                                                                       : 0; }
+  const std::shared_ptr<const Task> &task() const { return task_; } // 还没有事务 = 空
+  const live::trace::Spot &task_at() const { return task_at_; }     // 事务线程此刻在哪 (段栈空 = 不在客户端操作里)
+  const std::vector<OrderJob> &orders() const { return *jobs_; }    // 新在前
+  const std::vector<std::string> &steps() const;                    // 下单各步: 「行情」+ broker 的各步
   const BoardView &board() const { return board_.val; }
   const PlanView &plan() const { return plan_.val; }
   uint64_t board_gen() const { return board_.gen; }
@@ -348,7 +349,7 @@ public:
   void every(double s);
   std::unique_ptr<live::Mirror> mirror() const;
 
-  std::vector<std::string> lists() const;                          // 名单文件名 (新在前)
+  std::vector<std::string> lists() const; // 名单文件名 (新在前)
   const std::shared_ptr<const WatchList> &list() const { return list_; }
   void set_list(const std::string &name);                          // 名单文件即重读; 空 = 不看
   void edit_cfg(const std::function<void(live::rebal::Cfg &)> &f); // 改调仓配置 (单票上限落 ui.json)
@@ -391,7 +392,7 @@ private:
   using Prices = std::shared_ptr<const live::Quotes>;
   using Input = std::shared_ptr<const Inputs>;
 
-  void peek(); // 取核心与 broker 的快照
+  void peek();  // 取核心与 broker 的快照
   void watch(); // 订阅与条款查缺共用的代码集
 
   std::shared_ptr<Core> c_;
@@ -428,7 +429,7 @@ private:
   std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_;
   Prices quotes_ = std::make_shared<const live::Quotes>(), px0_; // 订阅最新一份 ⇄ 当前快照首次取齐的一份
   int quote_sec_ = -1;
-  std::unique_ptr<LiveFactorService> factors_;                // 实盘因子 (首次有策略且新浪当日到了即起)
+  std::unique_ptr<LiveFactorService> factors_; // 实盘因子 (首次有策略且新浪当日到了即起)
   base::Sent<LiveFactorRequest> factor_sent_;
   uint64_t portfolio_gen_ = 0;
   uint64_t files_gen_ = 0;

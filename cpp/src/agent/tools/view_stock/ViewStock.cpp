@@ -71,7 +71,8 @@ ResPtr Stock::one_day(Stream &stream, int day, int rk0_, int rk1_) {
           for (size_t i = 0; i < features.size(); ++i)
             fv[i][q] = cv.value(i, ck);
         }
-      }, {d, d + 1});
+      },
+      {d, d + 1});
   if (!ok)
     return fail(stream.err);
 
@@ -233,7 +234,8 @@ ResPtr Stock::many_days(Stream &stream, int d0, int d1) {
           for (size_t j = 0; j < features.size(); ++j)
             se[j][static_cast<size_t>(d - d0)] = cv.value(j, kl);
         }
-      }, {static_cast<size_t>(d0), static_cast<size_t>(d1 + 1)});
+      },
+      {static_cast<size_t>(d0), static_cast<size_t>(d1 + 1)});
   if (!ok)
     return fail(stream.err);
 
@@ -348,8 +350,7 @@ ResPtr run_view_stock(const Call &c, Bay &bay) {
     return {};
   constexpr BarMask bars = bit(Close) | bit(High) | bit(Low) | bit(Volume) | bit(Amount) | bit(PreClose);
   constexpr BarMask intraday = bars | bit(LimUp) | bit(LimDn);
-  Stream stream(F, bay.env, {.factor = st.has_factor ? &st.factor : nullptr, .features = st.features,
-                             .bars = day ? intraday : bars, .front = bay.env.ctx->seg == 1 ? 1 : 0});
+  Stream stream(F, bay.env, {.factor = st.has_factor ? &st.factor : nullptr, .features = st.features, .bars = day ? intraday : bars, .front = bay.env.ctx->seg == 1 ? 1 : 0});
   if (!stream.err.empty())
     return fail(stream.err);
   st.a = static_cast<int>(stream.job.dm.rs.axis.sub_of(asset_id));

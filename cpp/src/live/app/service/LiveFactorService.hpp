@@ -52,8 +52,8 @@ struct LiveFactorRequest {
   uint64_t gen = 0;
   std::shared_ptr<const LivePlan> plan;
   std::shared_ptr<const market::quote::StockLive> live;
-  const features::Feature *feature = nullptr;       // SharedData::feature (常驻)
-  uint64_t data = 0;                                // 数据代 (Asset::generation)
+  const features::Feature *feature = nullptr; // SharedData::feature (常驻)
+  uint64_t data = 0;                          // 数据代 (Asset::generation)
   bool operator==(const LiveFactorRequest &o) const;
 };
 

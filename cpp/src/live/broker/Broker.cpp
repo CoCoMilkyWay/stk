@@ -210,7 +210,8 @@ struct Broker::Core : base::Detached {
 Broker::Broker(std::unique_ptr<Driver> d) : c_(std::make_shared<Core>()) {
   c_->d = std::move(d);
   base::detach(c_, [](Core &c) {
-    while (c.tick()) {}
+    while (c.tick()) {
+    }
   });
 }
 

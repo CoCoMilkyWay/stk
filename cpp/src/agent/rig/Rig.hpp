@@ -197,8 +197,8 @@ private:
   }
 };
 
-Tally tally_of(Steps ss, double now);       // 发出的回复与开始的调用 (在跑的计到 now; 失败 / 结局 / 提交 / 入库只计做完的)
-bool finished(Steps ss);                    // 末个发出的一步之前 finish 已做完且收了尾: 会话结束 (再发出一条即作罢)
+Tally tally_of(Steps ss, double now); // 发出的回复与开始的调用 (在跑的计到 now; 失败 / 结局 / 提交 / 入库只计做完的)
+bool finished(Steps ss);              // 末个发出的一步之前 finish 已做完且收了尾: 会话结束 (再发出一条即作罢)
 
 // ---- 台面与四形 ----
 struct Seat {

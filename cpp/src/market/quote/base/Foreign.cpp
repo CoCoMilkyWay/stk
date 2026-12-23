@@ -587,8 +587,7 @@ void seal(Store &s) {
   std::vector<std::array<ForeignClock::Part, kForeigns>> ns(kB);
   for (size_t j = 0; j < kB; ++j)
     night_each(s.parts[at + j].seg, [&](size_t k, ForeignClock::Part p) { ns[j][k] = std::move(p); });
-  kFiles.seal(s.parts, {}, at, [&](size_t i) { return day_at(s, i); }, [&] { ++s.b.sealed; save_head(s); },
-              night_blob(kB, [&](size_t j) -> const auto & { return ns[j]; }));
+  kFiles.seal(s.parts, {}, at, [&](size_t i) { return day_at(s, i); }, [&] { ++s.b.sealed; save_head(s); }, night_blob(kB, [&](size_t j) -> const auto & { return ns[j]; }));
 }
 
 // 两份外盘全史同值 (恒带分钟 / 复权 1; 分钟根逐槽比, 指同一块即同)

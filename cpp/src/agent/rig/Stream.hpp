@@ -35,11 +35,11 @@ struct ChunkView {
   const alpha::factors::Job &job;
   const alpha::factors::Block &blk;
   const alpha::factors::BCols &bm;
-  std::span<const base::Ymd> dates;                // 评估期交易日
-  int u0 = 0, t_lo = 0, t_hi = 0;                  // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
-  const uint16_t *rx = nullptr;                    // [blk.T][A] 已定向 (高 = 做多端)
-  std::span<const st::Row> rows;                   // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
-  std::span<const std::span<const HeldCell>> cells; // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
+  std::span<const base::Ymd> dates;                     // 评估期交易日
+  int u0 = 0, t_lo = 0, t_hi = 0;                       // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
+  const uint16_t *rx = nullptr;                         // [blk.T][A] 已定向 (高 = 做多端)
+  std::span<const st::Row> rows;                        // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
+  std::span<const std::span<const HeldCell>> cells;     // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
   std::span<const factor::HostPlane *const> feature_pl; // 与 features 对齐 (坏式或解析失败为 nullptr)
   int size() const { return t_hi - t_lo; }
   double value(size_t i, size_t k) const {
@@ -69,7 +69,7 @@ struct LookP : alpha::factors::ProbeBase {
   std::unique_ptr<HeldCell[]> storage; // 每行独占 A 格, 只写持有前缀
   size_t capacity = 0;
   std::vector<std::span<const HeldCell>> cells;
-  const uint16_t *rx = nullptr;             // [blk.T][A] 已定向 (高 = 做多端)
+  const uint16_t *rx = nullptr; // [blk.T][A] 已定向 (高 = 做多端)
   static constexpr alpha::factors::Bytes scratch(int) { return {.row = sizeof(st::Row)}; }
   void open(const alpha::factors::Ctx &c) {
     const st::Span &s = c.b.s;

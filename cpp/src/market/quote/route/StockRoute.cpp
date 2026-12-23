@@ -346,7 +346,8 @@ void StockRoute::fold(StockLive &y, const StockLive *was, const std::shared_ptr<
   Folding &g = folding_;
   const auto base = [](const StockLive &v, uint32_t i, const Day *s) {
     const auto *q = v.quote(i);
-    return q ? q->last_close : s ? s->candle.ref : 0.f;
+    return q ? q->last_close : s ? s->candle.ref
+                                 : 0.f;
   };
   if (g.hand != h || g.date != y.date) {
     g = {h, y.date, std::make_unique<Fold>(h->level.size()), std::vector<Fold::Update>(M.size())};
@@ -451,7 +452,7 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
       mark(i, 0);
     o = std::make_shared<const data::api::sina::Quote>(q);
     quoted_ = dirty_ = true; // 盘口随快照时刻
-    if (q.date != date_) // 停牌等: 只留快照
+    if (q.date != date_)     // 停牌等: 只留快照
       continue;
     sec_ = std::max(sec_, q.sec);
     touch(i, [&](Track &t) { // 改到的根: 首快照 / 断档的缺口起, 至所在根

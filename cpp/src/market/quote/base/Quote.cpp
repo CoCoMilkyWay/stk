@@ -1,6 +1,6 @@
 #include "market/quote/base/Quote.hpp"
 
-#include "features/pool/Select.hpp"      // pool::next_day
+#include "features/pool/Select.hpp" // pool::next_day
 #include "market/quote/base/Account.hpp"
 #include "market/quote/base/Foreign.hpp" // ForeignClocks / ForeignView: 外盘本键的两件
 

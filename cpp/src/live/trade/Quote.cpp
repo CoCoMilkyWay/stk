@@ -61,8 +61,7 @@ std::optional<Slip> slip(const Quote &q, int s, double notional) {
   const auto side = q.book(s);
   const rule::Swept o = rule::sweep(static_cast<int>(side.size()), [&](int i, double &p, double &v) {
     const Level &l = side[static_cast<size_t>(i)];
-    p = l.price, v = l.volume;
-  }, notional);
+    p = l.price, v = l.volume; }, notional);
   if (!o.price)
     return std::nullopt;
   const double rel = s * (o.price - q.price) / q.price;

@@ -252,9 +252,7 @@ quote::Line24 past_path(const PlotFrame &pf, const PastKey &key, const quote::So
     auto r = quote::raw24(*pf.ck, src, pf.ck->wall(key.x0), quote::kNaN, to);
     if (r.size() <= static_cast<size_t>(key.w) * 4)
       return r;
-    thin(r.size(), [&](size_t i) { return r.x[i]; }, [&](size_t i) { return r.y[i]; }, key.w, pf.ck, [&](size_t i) {
-      out.x.push_back(r.x[i]), out.y.push_back(r.y[i]), out.gray.push_back(r.gray[i]), out.src.push_back(r.src[i]);
-    }, r.gray);
+    thin(r.size(), [&](size_t i) { return r.x[i]; }, [&](size_t i) { return r.y[i]; }, key.w, pf.ck, [&](size_t i) { out.x.push_back(r.x[i]), out.y.push_back(r.y[i]), out.gray.push_back(r.gray[i]), out.src.push_back(r.src[i]); }, r.gray);
     return out;
   }
   const size_t n = key.n;
@@ -262,8 +260,7 @@ quote::Line24 past_path(const PlotFrame &pf, const PastKey &key, const quote::So
   const auto at = [&](size_t j) -> size_t { return lod && j ? s.path->lod[j - 1] : j; };
   thin(lod ? 1 + s.path->lod.size() : n, [&](size_t j) { return s.x(at(j)); }, [&](size_t j) { return s.y(at(j)); }, key.w, pf.ck, [&](size_t j) {
     const size_t i = at(j);
-    out.x.push_back(s.x(i)), out.y.push_back(s.y(i)), out.src.push_back(i);
-  });
+    out.x.push_back(s.x(i)), out.y.push_back(s.y(i)), out.src.push_back(i); });
   return out;
 }
 

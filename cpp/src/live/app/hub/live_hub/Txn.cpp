@@ -371,22 +371,19 @@ bool start(const std::shared_ptr<Core> &c, const char *name, std::function<void(
           auto &log = writing(c.task).log;
           log.push_back({t, kind, std::move(text)});
           if (log.size() > kLogTail)
-            log.pop_front();
-        },
+            log.pop_front(); },
         .on_span = [&](std::string_view s) {
           const std::vector<std::string> &n = c.steps;
           if (const auto it = std::find(n.begin(), n.end(), s); it != n.end()) {
             Lock lk(c.mu);
             if (auto *j = ordering(c))
               j->at = static_cast<size_t>(it - n.begin());
-          }
-        },
+          } },
         .on_live = [&](std::string line) {
           Lock lk(c.mu);
           if (auto *j = ordering(c))
             j->live = line;
-          writing(c.task).live = std::move(line);
-        },
+          writing(c.task).live = std::move(line); },
     };
     std::string msg;
     {

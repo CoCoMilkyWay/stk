@@ -896,9 +896,9 @@ struct KlineKey {
   bool operator==(const KlineKey &) const = default;
 };
 struct StockSeries {
-  Source src;                                       // 本帧的源
-  std::vector<base::Ymd> days;                      // 日内的日轴
-  base::Stage<SeqKey, std::vector<base::Ymd>> seq;  // K 线横轴各日 (日序列各项的日)
+  Source src;                                      // 本帧的源
+  std::vector<base::Ymd> days;                     // 日内的日轴
+  base::Stage<SeqKey, std::vector<base::Ymd>> seq; // K 线横轴各日 (日序列各项的日)
   base::Stage<IntraKey, PlotBars> intra;
   base::Stage<KlineKey, PlotBars> k;
 

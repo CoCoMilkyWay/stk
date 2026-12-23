@@ -697,7 +697,9 @@ void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::Ri
     const ImVec4 wc = weight_col(r.position_pct, f.top);
     const int64_t want = v.want(r);
     const bool active = r.balance ? want > 0 : !r.closed && rp.yuan[live::kBuy] > 0;
-    name_cell(active ? kAcc : r.balance ? text() : gray(), r.code, r.name, rp, stock.pool);
+    name_cell(active ? kAcc : r.balance ? text()
+                                        : gray(),
+              r.code, r.name, rp, stock.pool);
     ImGui::TableSetColumnIndex(kColPosPct);
     if (r.position_pct)
       right(wc, strf("%.2f", *r.position_pct));

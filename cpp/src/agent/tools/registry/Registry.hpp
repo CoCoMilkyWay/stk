@@ -13,7 +13,11 @@ namespace agent {
 
 template <Tool>
 struct ResFor;
-#define AGENT_TOOL_RESULT(T, id, cn, F, B, Fn, A, R) template <> struct ResFor<Tool::T> { using type = R; };
+#define AGENT_TOOL_RESULT(T, id, cn, F, B, Fn, A, R) \
+  template <>                                        \
+  struct ResFor<Tool::T> {                           \
+    using type = R;                                  \
+  };
 AGENT_TOOLS(AGENT_TOOL_RESULT)
 #undef AGENT_TOOL_RESULT
 

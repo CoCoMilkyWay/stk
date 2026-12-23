@@ -61,9 +61,9 @@ struct Term {
   std::vector<double> sa;
   std::vector<size_t> na;
   std::vector<std::array<math::PairSums, kLags + 1>> lag; // [资产][滞后 1..kLags, 额外的日滞后]
-  size_t st_n = 0, st_ok = 0;                   // 平稳段: 测了几段 / 平稳几段
-  std::vector<double> med;                      // [统计行] 截面中位数
-  double ind = 0, mcap = 0;                     // 行业 / 市值解释度 (行和)
+  size_t st_n = 0, st_ok = 0;                             // 平稳段: 测了几段 / 平稳几段
+  std::vector<double> med;                                // [统计行] 截面中位数
+  double ind = 0, mcap = 0;                               // 行业 / 市值解释度 (行和)
   size_t ind_n = 0, mcap_n = 0;
   double res_hit = 0;
   size_t res_n = 0;
@@ -90,9 +90,9 @@ struct Scan {
   Scan(const ViewEnv &env, bool factor, const std::vector<std::string> &raws); // 解析表达式 (exprs 不收根式 / 候选名) → 叶与表达式项
   Scan(const Scan &) = delete;
   size_t chunk(const ChunkView &cv, alpha::factors::Lease &F); // 本块在池格数
-  std::vector<Item> expr_items() const;     // 表达式一节的逐项 (因子模式的根的输入由因子一行写)
-  std::vector<ViewRes::Dist> dists() const; // 算成的表达式的分布 (展示)
-  bool has_daily_leaf() const;              // 日内层用到了日层叶
+  std::vector<Item> expr_items() const;                        // 表达式一节的逐项 (因子模式的根的输入由因子一行写)
+  std::vector<ViewRes::Dist> dists() const;                    // 算成的表达式的分布 (展示)
+  bool has_daily_leaf() const;                                 // 日内层用到了日层叶
 };
 
 void tensor_part(Page &pg, const Stream &stream, const Scan &s, const std::string &cut);

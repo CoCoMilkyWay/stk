@@ -610,7 +610,8 @@ void groups(app::LiveHub &hub, TabBoardState &st, const View &v) {
   plan_sheet(hub, st);
   task_line(hub);
   row("账户");
-  const auto *now = v.plan ? &v.plan->now : hub.snapshot() ? &v.split.account : nullptr;
+  const auto *now = v.plan ? &v.plan->now : hub.snapshot() ? &v.split.account
+                                                           : nullptr;
   sheet(now, v.plan ? &v.plan->exp : nullptr, hub.priv(), st.account_fit);
   repay_ctl(hub, st);
   ImGui::EndTable();

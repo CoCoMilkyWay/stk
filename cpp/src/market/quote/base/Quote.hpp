@@ -103,14 +103,17 @@ struct Ref {
 };
 
 // 历史深度: 末段 / 日线全史 + 末段分钟 / 日线与分钟全史. 个股常驻末段, 篮子常驻日线, 账户与外盘恒带分钟全史.
-enum class Depth : uint8_t { Tail, Daily, Minute };
-constexpr Depth resident_depth(Kind k) { return k == kStock ? Depth::Tail : k == kBasket ? Depth::Daily : Depth::Minute; }
+enum class Depth : uint8_t { Tail,
+                             Daily,
+                             Minute };
+constexpr Depth resident_depth(Kind k) { return k == kStock ? Depth::Tail : k == kBasket ? Depth::Daily
+                                                                                         : Depth::Minute; }
 // 价 = 个股原价 / 篮子点位 / 账户指数 / 外盘报价; 价 × factor = 复权价 (跨日连续)
 //   分钟 = 各日紧凑根 (Packed) 的视图, 读时解码: 个股 / 篮子指进价格库段的映射, 账户 / 外盘指进自持的块; 所指的存储由 hold 保活
 struct Series {
-  std::vector<Candle> daily;                     // 日升序, 无成交的日不收
-  std::vector<double> adj;                       // [daily] 个股后复权因子; 其余空 = 1
-  base::Ymd through = 0;                         // 覆盖到的末日 (接续判据): 个股 / 篮子 / 账户 = 日脊末日, 外盘 = 本轴已过完的末日
+  std::vector<Candle> daily; // 日升序, 无成交的日不收
+  std::vector<double> adj;   // [daily] 个股后复权因子; 其余空 = 1
+  base::Ymd through = 0;     // 覆盖到的末日 (接续判据): 个股 / 篮子 / 账户 = 日脊末日, 外盘 = 本轴已过完的末日
   Depth depth = Depth::Minute;
   std::vector<Mins> mins;                        // 对应 daily 的末 mins.size() 日
   std::vector<std::shared_ptr<const void>> hold; // mins 所指的存储
@@ -169,8 +172,8 @@ struct PriceView {
   std::shared_ptr<const std::vector<base::Ymd>> dates; // 日脊 (各类同一条; 一戳一份): 库段 [0, stamp.lib) + 基本面段 + 新浪段
   PerKind<std::shared_ptr<const Tape>> tape;           // [类][键] 常驻历史
   using Full = std::pair<Ref, std::shared_ptr<const Series>>;
-  std::vector<Full> full;                              // 按键升序, 只含按需读出的分钟全史
-  std::shared_ptr<const Census> census;          // 篮子: 交接成员表的普查 (一戳一份)
+  std::vector<Full> full;               // 按键升序, 只含按需读出的分钟全史
+  std::shared_ptr<const Census> census; // 篮子: 交接成员表的普查 (一戳一份)
   // 账户: 回放的摘要 (无账本 = 空) ⇄ 外盘: 各品种的 24h 收盘序列 (今天之前; 24h 显示的外盘线)
   Derives<std::shared_ptr<const Equity>, std::shared_ptr<const ForeignClocks>> extra;
   base::Ymd last() const { return stamp.last; }
@@ -221,7 +224,7 @@ struct Live {
 struct Source {
   Ref ref;
   std::shared_ptr<const Series> history;
-  std::shared_ptr<const Day> today;   // 当日 (有成交才有; 当日列不看接续)
+  std::shared_ptr<const Day> today; // 当日 (有成交才有; 当日列不看接续)
   // 派生两类本键的专属件 (其余类空): 全史 = 账户回放摘要 ⇄ 本品种 24h 收盘序列 (今天之前) / 当日 = 账户持仓 / 成交点 ⇄ 本品种今天的合成分钟 (24h 横轴的线)
   Derives<std::shared_ptr<const Equity>, std::shared_ptr<const ForeignClock>> past;
   Derives<std::shared_ptr<const AccountView>, std::shared_ptr<const Strip>> now;
@@ -233,7 +236,7 @@ struct Source {
   size_t size() const { return daily().size() + joined(); }
   const Candle &candle(size_t i) const { return i < daily().size() ? daily()[i] : today->candle; }
   const Candle *last() const { return size() ? &candle(size() - 1) : nullptr; } // 最新一根; 无 → nullptr
-  MinuteView minutes(size_t i) const; // 第 i 项的分钟根 (当日 / 全史 / 日脊末段); 越界或无根 → 空
+  MinuteView minutes(size_t i) const;                                           // 第 i 项的分钟根 (当日 / 全史 / 日脊末段); 越界或无根 → 空
   // 升序日轴与日序列求交: 一次定位, 顺序推进. 日根不要求有分钟根.
   template <class F>
   void each_day(std::span<const base::Ymd> days, F &&f) const {
@@ -323,13 +326,13 @@ struct LibStatus {
 
 // 一帧的行情 (MarketHub::frame 每帧一份, 各处只读; 都不可变, 只拷指针): 读到当日的各处只经它, 接续只在这里判
 struct Frame {
-  LibStatus lib;                         // 历史一路的状态
-  PerRoute<RouteStatus> route;           // 当日两路的状态
-  IpStatus ip;                           // 盘口快照的出口 (代理池)
-  std::shared_ptr<const PriceView> view; // 历史; 空 = 价格库未发布 / 用不了 (见 lack)
+  LibStatus lib;                          // 历史一路的状态
+  PerRoute<RouteStatus> route;            // 当日两路的状态
+  IpStatus ip;                            // 盘口快照的出口 (代理池)
+  std::shared_ptr<const PriceView> view;  // 历史; 空 = 价格库未发布 / 用不了 (见 lack)
   std::shared_ptr<const StockLive> stock; // A 股一路的发布 (行情日 / 盘口 / 订阅码)
   Live live;                              // 当日三路摊平
-  std::string lack;                      // 价格库用不了的原因 (以用处开头); 空 = 可用 / 未发布
+  std::string lack;                       // 价格库用不了的原因 (以用处开头); 空 = 可用 / 未发布
   // A 股当日接在日脊之后 → 行情日, 否则 0 (个股 / 篮子 / 账户的整帧判据; 逐键见 of)
   base::Ymd today() const { return view && stock && view->joins(stock->prev) ? stock->date : 0; }
   // 读到了指定深度, 或确定没有 (价格库用不了 = 都没有)

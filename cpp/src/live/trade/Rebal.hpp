@@ -154,8 +154,8 @@ int64_t snap(const Hold &h, double unit, double x, bool down = false, bool by_ba
 // 池与因子只借用本次试算的输入, 目标才持有自己的股数
 struct Factor {
   const std::string &key; // 回写按键认因子
-  double weight = 0; // 占池 (策略份额 / 因子数)
-  int cap = 0;       // 满仓只数
+  double weight = 0;      // 占池 (策略份额 / 因子数)
+  int cap = 0;            // 满仓只数
   const std::vector<std::string> *members = nullptr;
   const Bal &theo;
   bool on = false;
@@ -205,7 +205,7 @@ struct Plan {
   std::vector<double> budget, fill; // [池] 预算 (池现金 + 归本池的卖出回款) × pct / 补齐率 (含合计的缩)
   int picked = 0, gaps = 0;         // 下了买单的只数 / 补得了的缺口只数
   std::map<std::string, std::vector<Allocation>> by_code;
-  Bal want;                         // 账户目标 (只列动的)
+  Bal want; // 账户目标 (只列动的)
   std::set<std::string> capped, frozen;
   std::vector<Hold> holds;
   std::vector<Target> targets;
