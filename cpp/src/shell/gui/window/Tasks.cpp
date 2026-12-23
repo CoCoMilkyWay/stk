@@ -2,6 +2,7 @@
 #include "agent/gui/TaskAgent.hpp"
 #include "alpha/app/AlphaHub.hpp"
 #include "alpha/gui/TaskAlpha.hpp"
+#include "beta/app/RiskHub.hpp"
 #include "beta/gui/TaskBeta.hpp"
 #include "data/gui/TaskData.hpp"
 #include "features/app/compute/FeaturesHub.hpp"
@@ -52,12 +53,13 @@ TaskTree create_all_tasks(state::SharedData &data) {
   const auto quote = std::make_shared<market::app::MarketHub>(account);
   const auto compute = std::make_shared<features::app::FeaturesHub>();
   const auto engine = std::make_shared<alpha::app::AlphaHub>();
+  const auto risk = std::make_shared<beta::app::RiskHub>();
   tree.tasks.push_back(settings::gui::create_settings_task());
   tree.tasks.push_back(data::gui::create_data_task(quote));
-  tree.tasks.push_back(beta::gui::create_beta_task(compute));
+  tree.tasks.push_back(beta::gui::create_beta_task(compute, risk));
   tree.tasks.push_back(alpha::gui::create_alpha_task(compute, engine));
-  tree.tasks.push_back(market::gui::create_market_task(quote, engine));
-  tree.tasks.push_back(live::gui::create_live_task(quote, account));
+  tree.tasks.push_back(market::gui::create_market_task(quote, engine, risk));
+  tree.tasks.push_back(live::gui::create_live_task(quote, account, risk));
   tree.tasks.push_back(features::gui::create_features_task(compute));
   tree.tasks.push_back(agent::gui::create_agent_task());
   tree.tasks.push_back(tools::gui::create_tools_task());

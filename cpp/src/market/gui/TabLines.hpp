@@ -11,6 +11,7 @@
 
 #include "alpha/app/PortfolioService.hpp"
 #include "alpha/app/PortfolioState.hpp"   // PortfolioState (当前组合)
+#include "beta/app/RiskHub.hpp"           // 个股名前的风控标志
 #include "features/pool/Basket.hpp"       // kGroupPool / kBasketGroups
 #include "lib/base/container/Reorder.hpp" // Move (右表拖动调序)
 #include "lib/base/thread/Stage.hpp"      // 各级缓存
@@ -221,6 +222,7 @@ struct TabLinesState {
 // 本页要的个股全历史 / 分钟价登记给它; 账户行的悬停 / 持仓 (成分 + 当日四列) / 成交点两档 (「交易」开时叠在日内栏 / 主图的账户线上) 取本帧 Today::extra.account);
 // infos = 基本面档案 (成分行名 / 估值); cta = CTA 页的服务 (算 mk 价格库发布的分钟价).
 // 返回值: 1 = Recompute (弃缓存重算), -1 = Cancel, 0 = 无
-int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee, app::MarketHub &mk, const data::asset::StockInfos &infos);
+int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee, app::MarketHub &mk, const data::asset::StockInfos &infos,
+                     const beta::app::RiskHub &risk);
 
 } // namespace market::gui

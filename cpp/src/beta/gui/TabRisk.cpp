@@ -254,7 +254,6 @@ enum CondCol : int { kCMark,
                      kCFill,
                      kCCols };
 // 分类的显示: 格里只写档, 读数在悬停
-constexpr const char *kStrengthNames[] = {"弱", "中", "强"};
 constexpr ImVec4 kTierCols[] = {kit::theme::kDim, kit::theme::kWarn, kit::theme::kRisk}; // 弱 → 中 → 强 (同风控标志)
 constexpr float kWeakAlpha = 0.35f;                                                      // 弱利空的行整行淡出
 std::string plan_name(int q) { return base::strf("T+%d%s", risk::plan_day(q), risk::plan_open(q) ? "开" : "收"); }
@@ -439,7 +438,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     const Badge bd = badge_of(cs, c);
     risk_badge(bd);
     if (hot(kCMark))
-      kit::tip("%s · %s · 强度 %s (最大跌幅 %s)%s · 解除 %s", bd.glyph, kConds[c].group, kStrengthNames[cs.strength], ret_pct(cs.drop).c_str(),
+      kit::tip("%s · %s · 强度 %s (最大跌幅 %s)%s · 解除 %s", bd.glyph, kConds[c].group, kTierNames[cs.strength], ret_pct(cs.drop).c_str(),
                bd.danger ? base::strf(" · 红底 = 次日危险 (次日可卖 %.0f%%)", 100.0 * cs.sell1).c_str() : "", release_name(cs.release).c_str());
     ImGui::TableSetColumnIndex(kCName);
     ImGui::TextUnformatted(kConds[c].name);
@@ -454,7 +453,7 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
     // 分类: 格里只写档 (无 = −), 读数在悬停
     ImGui::TableSetColumnIndex(kCStrength);
     if (cs.trough >= 0) {
-      ImGui::TextColored(kTierCols[cs.strength], "%s", kStrengthNames[cs.strength]);
+      ImGui::TextColored(kTierCols[cs.strength], "%s", kTierNames[cs.strength]);
       if (hot(kCStrength))
         kit::tip("谷底 %+.1f%% @ %s (毛的超额中位, 平滑)", 100.0 * cs.drop, term_name(cs.trough).c_str());
     } else
@@ -535,7 +534,7 @@ void car_head(const risk::CondStat &cs, size_t c) {
       ImGui::SameLine();
       ImGui::TextColored(col, "%s", s);
     };
-    tag(kTierCols[cs.strength], (std::string(kStrengthNames[cs.strength]) + "利空").c_str());
+    tag(kTierCols[cs.strength], (std::string(kTierNames[cs.strength]) + "利空").c_str());
     if (cs.release >= 0)
       tag(kit::theme::kText, ("解除 " + release_name(cs.release)).c_str());
     if (cs.severe)

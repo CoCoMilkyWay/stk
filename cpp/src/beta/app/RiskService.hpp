@@ -2,12 +2,13 @@
 //   原料 = 原料带 + 选股表 (pool::picks, 与 Style 共用; 无子池只取原料带) + 收盘带 / 暴跌段 (原料带换了重读) + 公告事件 (标题条件 ⊕ 数据条件; 源指纹不变即沿用)
 //     + 事件窗 (原料带或事件换了才重读)
 //   请求 = 过滤 (池 / 费率) + 个股历史事件的快照 (数据条件的源); 只改过滤 = 原料全在, 只重算统计 (基准 = 各基准行分波动档的成员收益中位, 按池留存, 随事件窗换代清空)
-//   统计发布后接着写实验报告 (beta/risk/Report.hpp; 事件窗或费率换了才重写, 新请求即取消)
+//   统计发布后接着写实验报告 (beta/risk/Report.hpp; 事件窗或费率换了才重写, 新请求即取消), 报告顺带的风控标志簿落盘并另路发布 (marks; RiskHub 换上)
 //   进度: Loading = 原料带行 / 收盘带行 / 公告月件 / 窗覆盖的行 (stage 指明哪一段), Running = 统计 / 报告各步
 // 线程模型 (lib/base/thread/Service.hpp, 随对象): 整件发布 Latest<RiskResult> (UI 经 latest)
 #pragma once
 
 #include "beta/risk/Crash.hpp"
+#include "beta/risk/Marks.hpp"
 #include "lib/base/thread/Progress.hpp"
 #include "lib/base/thread/Service.hpp"
 
@@ -51,7 +52,8 @@ public:
   ~RiskService() { stop(); }
 
   std::atomic<RiskStage> stage{RiskStage::Strip};
-  std::atomic<uint32_t> reported{0}; // 报告已按这一代请求写好 (0 = 未写)
+  std::atomic<uint32_t> reported{0};  // 报告已按这一代请求写好 (0 = 未写)
+  base::Latest<risk::MarkBook> marks; // 风控标志簿 (随报告; 已落盘)
 
 private:
   static constexpr base::Phase kStart = base::Phase::Loading;

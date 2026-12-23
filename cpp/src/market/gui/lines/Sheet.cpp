@@ -1,6 +1,7 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 lines/Common.hpp
 #include "market/gui/lines/Common.hpp"
 
+#include "beta/gui/RiskBadge.hpp"   // 个股名前的风控标志
 #include "features/pool/Basket.hpp" // basket_table
 #include "imgui.h"
 #include "imgui_internal.h" // TableFindByID (右表内容宽)
@@ -158,9 +159,10 @@ void weigh_cell(TabLinesState &ui, const LinesRow &h) {
     kit::tip("篮子 %s, 现按 %s", features::pool::weight_suffix(own), features::pool::weight_suffix(flip ? other_weight(own) : own));
 }
 
-// ---- 个股行名格的两个记号 (字色已是线色, 记号不动字): 左缘竖条 = 持仓 (同账户行的成分; 浓淡 = 仓位 / 最重一只的仓位),
-//      名前 R = 融资标的 (AccountView::fin; 字与色同 Live Board 的 R; 两融条款没拉过 / 无账户全史即不标).
-//      个股名前恒留一个箭头位 (= 非框 TreeNode 名前的箭头位: 成分行本有, 其余个股行缩进让出; 名与篮子行对齐), R 右对齐在里面 ----
+// ---- 个股行名格的三个记号 (字色已是线色, 记号不动字): 左缘竖条 = 持仓 (同账户行的成分; 浓淡 = 仓位 / 最重一只的仓位),
+//      名前 R = 融资标的 (AccountView::fin; 字与色同 Live Board 的 R; 两融条款没拉过 / 无账户全史即不标),
+//      R 之后 = 风控标志 (beta/gui/RiskBadge.hpp; 同 Board / ASSET; 成分行按所在篮子的池标定, 其余按全市场).
+//      个股名前恒留一个箭头位 (= 非框 TreeNode 名前的箭头位: 成分行本有, 其余个股行缩进让出) + 一枚风控标志位; R 右对齐在箭头位里 ----
 constexpr ImVec4 kHoldBar = kit::theme::kGrab;
 constexpr const char *kFinMark = "R";
 // 非框 TreeNode 名前的箭头位宽 (imgui TreeNodeBehavior 的 text_offset_x)
@@ -828,15 +830,17 @@ void table(const LinesCtx &c) {
       weigh_cell(ui, h);
     ImGui::TableSetColumnIndex(1);
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const float name_x = p0.x + arrow_w() + (t >= R ? ImGui::GetStyle().IndentSpacing : 0.f); // 个股名的起点 (成分行另有一级 Indent)
+    const float name_x = p0.x + arrow_w() + (t >= R ? ImGui::GetStyle().IndentSpacing : 0.f); // 个股名的起点 (成分行另有一级 Indent); 个股的风控标志位在此, 名再后移一位
     const StockMarks sm = stock_marks(c, h);
-    const bool slot = t < R && h.ref.is(quote::kStock); // 成分行之外的个股行: 缩进让出箭头位
+    const bool stock = h.ref.is(quote::kStock);
+    const float badge = stock ? beta::gui::badge_slot() : 0.f;
+    const bool slot = t < R && stock; // 成分行之外的个股行: 缩进让出箭头位
     const std::string label = h.cn + "##" + h.id;
     ImGui::PushStyleColor(ImGuiCol_Text, row_color(d, ps.at[t], kTrade));
     if (t >= R) {
-      ImGui::Indent();
+      ImGui::Indent(ImGui::GetStyle().IndentSpacing + badge);
       ImGui::TreeNodeEx(label.c_str(), kNode | ImGuiTreeNodeFlags_Leaf | (on(t) ? ImGuiTreeNodeFlags_Selected : 0));
-      ImGui::Unindent();
+      ImGui::Unindent(ImGui::GetStyle().IndentSpacing + badge);
       rd.item(key(t), false);
       if (rd.tapped(key(t)))
         pick(ui, page, h);
@@ -853,10 +857,10 @@ void table(const LinesCtx &c) {
       }
     } else {
       if (slot)
-        ImGui::Indent(arrow_w());
+        ImGui::Indent(arrow_w() + badge);
       ImGui::Selectable(label.c_str(), on(t), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap);
       if (slot)
-        ImGui::Unindent(arrow_w());
+        ImGui::Unindent(arrow_w() + badge);
       rd.item(key(t), movable(t));
       if (rd.tapped(key(t)))
         pick(ui, page, h);
@@ -867,7 +871,11 @@ void table(const LinesCtx &c) {
     const int hover = ImGui::IsItemHovered() ? ImGui::TableGetHoveredColumn() - c0 : -1; // 行跨全列: 悬停的格列
     if (ImGui::IsItemHovered())
       hot = h.id;
-    name_tip(h, sm);
+    // 风控标志: 成分行按所在篮子 (钉住的展开行) 的池标定, 其余按全市场; 指着牌 = 牌的卡 (不出行的悬停)
+    const bool on_mark = stock && beta::gui::draw_mark(ImGui::GetWindowDrawList(), ImVec2(name_x, p0.y),
+                                                       c.risk.find(features::store::pool_def(t >= R && pin != SIZE_MAX ? row_of(pin).pool : features::kAllPool).name, h.ref.key));
+    if (!on_mark)
+      name_tip(h, sm);
     if (watchable(h) && ImGui::BeginPopupContextItem("##watch")) {
       if (ImGui::MenuItem(ui.watch.has(h.id) ? "移出自选" : "加入自选"))
         ui.watch.flip(h.id);

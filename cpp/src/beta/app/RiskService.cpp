@@ -81,9 +81,14 @@ bool RiskService::run(RiskRequest &req) {
   if (report_win_.lock() != win_ || report_fee_ != req.filter.fee) {
     stage.store(RiskStage::Report, std::memory_order_relaxed);
     const features::pool::Tick rt{[this](size_t n) { begin(base::Phase::Running, n); }, [this] { publish(1); }};
-    if (!risk::report({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench, .have = &shown->study, .have_pool = req.filter.pool}, &cancel_, rt))
+    std::vector<risk::MarkPool> cal;
+    if (!risk::report({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench, .have = &shown->study, .have_pool = req.filter.pool}, cal, &cancel_, rt))
       return false;
     report_win_ = win_, report_fee_ = req.filter.fee;
+    // 风控标志簿: 近期 = 库末前 kMaxDays 个交易日起
+    auto book = std::make_shared<risk::MarkBook>(risk::mark_book(std::move(cal), *events_, t->dates[t->days() > static_cast<size_t>(risk::kMaxDays) ? t->days() - 1 - risk::kMaxDays : 0]));
+    risk::save_marks(*book);
+    marks.post(std::move(book));
   }
   reported.store(req.gen, std::memory_order_relaxed);
   return true;

@@ -276,7 +276,7 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
 
 } // namespace
 
-bool report(const ReportIn &in, const features::pool::Cancel *cancel, const features::pool::Tick &tick) {
+bool report(const ReportIn &in, std::vector<MarkPool> &marks, const features::pool::Cancel *cancel, const features::pool::Tick &tick) {
   const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
   const features::pool::Strip &t = *in.w.strip;
   const std::span<const features::store::PoolDef> pools = features::store::feature_pools();
@@ -322,6 +322,7 @@ bool report(const ReportIn &in, const features::pool::Cancel *cancel, const feat
       step();
     }
     md += base::strf("\n## %s\n\n### 条件 (按全期谷底升序)\n\n", pid == features::kAllPool ? "全市场" : pools[p].name_cn.c_str());
+    marks.push_back(mark_pool(pools[p].name, o.st[kAll]));
     cond_table(md, o);
     md += "\n### 暴跌\n\n";
     crash_table(md, o);

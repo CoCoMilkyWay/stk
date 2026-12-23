@@ -13,7 +13,7 @@ namespace live::gui {
 
 using namespace detail;
 
-void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, TabBoardState &st) {
+void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, const beta::app::RiskHub &risk, TabBoardState &st) {
   assert(hub.connected());
   if (hub.in().cfg.fee != data.cfg.fee) // 调仓试算的费率 = 系统配置 (同一份费率表)
     hub.edit_cfg([&](live::rebal::Cfg &c) { c.fee = data.cfg.fee; });
@@ -35,7 +35,7 @@ void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::M
   groups(hub, st, v);
   info_line(hub, held);
   if (bv.frame)
-    table(data, hub, st, v, *bv.frame, st.armed && !hub.busy());
+    table(data, hub, risk, st, v, *bv.frame, st.armed && !hub.busy());
   journal(hub, hub.priv());
   ImGui::PopStyleVar(3);
   ImGui::PopFont();

@@ -573,6 +573,12 @@ void Book::put(const Unit &u, Sheet part, const std::string &at) {
   disk::write_json(disk::FundAuditSheet, {.name = u.spec->name}, t);
 }
 
+void Book::clear(const Spec &s) {
+  Sheet &t = sheets_[s.name];
+  t = {};
+  disk::write_json(disk::FundAuditSheet, {.name = s.name}, t);
+}
+
 Sheet Book::sheet(const Spec &s, const Round &r) const {
   Sheet out;
   const auto it = sheets_.find(s.name);

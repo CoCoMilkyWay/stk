@@ -416,7 +416,9 @@ bool SyncService::run_audit(const SyncRequest &req) {
   for (const Spec &s : fund::kSpecs) {
     if (!fund::audited(s) || (!req.table.empty() && s.name != req.table))
       continue;
-    const Sheet done = req.incremental ? book_->sheet(s, r) : Sheet{};
+    if (!req.incremental)
+      book_->clear(s);
+    const Sheet done = book_->sheet(s, r);
     tables[fund::lane_of(s)].push_back(
         fund::audit::plan(s, r, [&](const Slot &sl) { return !done.months.contains(group_of(Grain::Month, sl.at)); }));
   }

@@ -189,7 +189,7 @@ PageWork lines_page_work(int page) { return kPageDefs[page].work(); }
 PageWork lines_page_rest(int page) { return kPageDefs[page].rest(); }
 
 int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaService &cta, const alpha::app::PortfolioState &pf, TabLinesState &ui, const rule::Fee &fee,
-                     app::MarketHub &mk, const data::asset::StockInfos &infos) {
+                     app::MarketHub &mk, const data::asset::StockInfos &infos, const beta::app::RiskHub &risk) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
   alpha::app::PortfolioResult res;
@@ -248,7 +248,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
 
   const BandSrc pb = band_src(*d.axis, rk.leg, kValBp, ui.roll.val);
   const OverlayAxis ax = overlay_axis_of(pd.spark(), mk, ui.overlay);
-  const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, account};
+  const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, account, risk};
   int action = 0;
   {
     kit::BarFont font; // 与日内栏首行同一号

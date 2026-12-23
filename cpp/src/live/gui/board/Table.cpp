@@ -1,6 +1,8 @@
 // Live 持仓 · 调仓页: 持仓表 + 事务日志 + 行情图
 #include "live/gui/board/Common.hpp"
 
+#include "beta/gui/RiskBadge.hpp"
+#include "features/store/Lib.hpp" // kAllPoolName
 #include "lib/kit/table/Sheet.hpp"
 #include "lib/kit/widget/Widget.hpp"
 
@@ -278,7 +280,7 @@ void head_tip(int c, const live::board::Frame &f) {
   case kColCode:
     return kit::tip("点代码 = 选中这只 (调仓范围 = 本只); 点行别处 = 看行情");
   case kColName:
-    return kit::tip("名称: 青 = 在账户目标里, 灰 = 今日清仓 / 这次不入的\n表末 = 账户目标里未持有的, 再接名单里未持有的; 悬停看总市值、归宿池、名单序与不补 / 不卖的原因");
+    return kit::tip("名称: 青 = 在账户目标里, 灰 = 今日清仓 / 这次不入的\n名前 = 风控标志 (字 = 类别 · 边色 = 强度 · 红底 = 次日危险; 按持有它的池的标定, 无 = 全市场; 悬停牌 = 在挂各件)\n表末 = 账户目标里未持有的, 再接名单里未持有的; 悬停看总市值、归宿池、名单序与不补 / 不卖的原因");
   case kColFlow:
     return kit::tip("● 今日成交 · ○ 挂单, 买红卖绿; 悬停看逐笔");
   case kColFin:
@@ -495,7 +497,7 @@ void bars_cell(const app::LiveHub &hub, const std::optional<double> &margin, con
     kit::Card{}.row("融资", money(hub, margin.value_or(0)) + " · " + pc(margin.value_or(0) / mv)).row("可卖", money(hub, sellable.value_or(0)) + " · " + pc(sellable.value_or(0) / mv)).show();
 }
 
-void table(const state::SharedData &data, app::LiveHub &hub, TabBoardState &st, const View &v, const live::board::Frame &f, bool can) {
+void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::RiskHub &risk, TabBoardState &st, const View &v, const live::board::Frame &f, bool can) {
   const live::Snapshot &s = *hub.board().snap;
   const Flows flows = flows_of(s);
   const auto &plan = hub.plan().plan;
@@ -603,12 +605,20 @@ void table(const state::SharedData &data, app::LiveHub &hub, TabBoardState &st, 
     if (fade || (fo.kind == K::Stock && fo.id == code))
       ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(fade ? ImVec4(0, 0, 0, 0.35f) : ImVec4(kAcc.x, kAcc.y, kAcc.z, 0.18f)));
   };
+  // 名前的风控标志按持有它的池的标定 (首个持有它的池; 无 = 全市场)
+  const auto pool_of = [&](const std::string &code) -> std::string_view {
+    for (const live::app::Fund::Pool &p : hub.fund().pools)
+      if (p.held.contains(code))
+        return p.name;
+    return features::store::kAllPoolName;
+  };
   const auto name_cell = [&](const ImVec4 &c, const std::string &code, const std::string &name, const RowPlan &rp) {
     ImGui::TableSetColumnIndex(kColName);
+    const bool on_mark = beta::gui::risk_mark(risk.find(pool_of(code), code));
     if (priv)
       return masked();
     text_col(c, name);
-    if (!ImGui::IsItemHovered())
+    if (on_mark || !ImGui::IsItemHovered())
       return;
     kit::Card card{.title = name};
     if (const auto i = caps.find(code); i != caps.end())

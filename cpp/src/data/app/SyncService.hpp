@@ -43,7 +43,7 @@ struct SyncRequest {
   Lanes on{};               // Sync: 联网同步哪几道 (全关 = 只本地构建)
   bool keep = false;        // Sync: 一张没拉即沿用已换进的 asset::Info (交接 rebuilt = false; 启动的联网一轮)
   std::string table;        // Audit (空 = 全部表) / Repair (目标表)
-  bool incremental = false; // Audit: 跳过仍有效的已核月
+  bool incremental = false; // Audit: 跳过仍有效的已核月; 否则先清空所核表的账本再核
 };
 
 enum class LaneRun : std::uint8_t { Idle,

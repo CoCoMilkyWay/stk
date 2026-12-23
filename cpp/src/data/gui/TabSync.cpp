@@ -304,7 +304,8 @@ void audit_card(const Ctx &cx, const AuditSum &a, const state::TaskStatus &st) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
       kit::tip("全部表全部冻结月重核\n"
                "先逐月指纹扫描 (BigQuant: 行数 + 逐列内容; 巨潮: 每栏篇数), 不一致的月自动下钻定位到日\n"
-               "各道并行 (道内多路, 表间轮转); 只报告不改盘; 每单元覆盖该表状态文件里的月, 只留最新状态\n"
+               "各道并行 (道内多路, 表间轮转); 只报告不改盘; 开核先清空各表状态, 每单元核完即写回\n"
+               "中断后用增量核对接着核\n"
                "单表核对见清单 \"操作\" 列; 同步 / 修复进行中 / 未开联网不可用");
     ImGui::SameLine();
     ImGui::BeginDisabled(cx.disable_audit || a.pend == 0);
@@ -390,7 +391,7 @@ constexpr Col kCols[] = {
     {"行差", "行差占比 (按本地总行数) · 远端比本地多 (+, 晚到回填) / 少 (−, 删除)", 2},
     {"修复流量", "重拉不一致分片的 BigQuant cells · 占周配额\n• 1 cell / 条查询: 月表每差异月整月覆盖一条, 分钟线每差异日一条; 巨潮不计配额", 2},
     {"全表流量", "重拉全部已核月的 BigQuant cells · 占周配额", 2},
-    {"操作", "单表核对 / 修复\n• 核对 = 只核该表全部冻结月 (月级扫描 + 日级定位), 覆盖该表状态; 不改盘\n"
+    {"操作", "单表核对 / 修复\n• 核对 = 先清空该表状态, 再核其全部冻结月 (月级扫描 + 日级定位); 不改盘\n"
              "• 修复 = 重拉不一致分片 → 复核这些月 → 重建 asset::Info; 不可取消\n• 同步 / 核对 / 修复进行中或未开联网不可用",
      2},
     {"内容", "", 3},
@@ -463,7 +464,8 @@ void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx
     cx.act = {Act::AuditOne, name};
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    kit::tip("只核这张表的全部冻结月 (月级扫描 + 日级定位), 覆盖该表状态; 不改盘\n"
+    kit::tip("先清空这张表的状态, 再核其全部冻结月 (月级扫描 + 日级定位); 不改盘\n"
+             "中断后用增量核对接着核\n"
              "同步 / 核对 / 修复进行中或未开联网不可用");
   if (a.bad_months == 0)
     return;

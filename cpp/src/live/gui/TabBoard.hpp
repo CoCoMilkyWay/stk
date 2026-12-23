@@ -24,7 +24,7 @@
 //     账户: 现 / 调仓后 / 变动% (净资产 / 负债 / 总资产 / 现金 / 持仓市值 / 融资持仓 / 自有持仓 / 可用保证金 / 杠杆 / 维持担保), 调仓后与现不同的格标色, 变动按该列好坏着色 (好红坏绿; 现值近 0 时超 ±1000% 只写 >+1000% / <-1000%);
 //       其下一行现金还款: 已清仓仍负债 (live::orphans: 持仓里已无、融资负债还在; 只数 · 合计, 悬停列各只) · 还款比例 bar (全长 = 合计, 默认 现金够还到的, 灰 = 现金不够; 100% = 全部还清不留利息尾巴) · 现金还款 (欠款少的先还; 先确认; 事务见 LiveHub.hpp)
 //   持仓表: 持仓 × 当日成交 × 行情 (live/trade/Board.hpp), 今日清仓的排在后、名称灰; 在账户目标里的名称青. 上方一行 = 名单 · 只看选中的 (选中池 / 策略 / 因子 / 未分配 / 锁仓时)
-//     名称 = 本地库简称 (交易所 + 代码对得上的个股; LiveHub::name_of), 本地库没有的 (ETF / REIT 等) 取券商的长简称; 负债 / 表外挂单的名称同
+//     名称 = 本地库简称 (交易所 + 代码对得上的个股; LiveHub::name_of), 名前 = 风控标志 (beta/gui/RiskBadge.hpp; 按持有它的池的标定, 无 = 全市场), 本地库没有的 (ETF / REIT 等) 取券商的长简称; 负债 / 表外挂单的名称同
 //     表末 = 账户目标里未持有的, 再接名单里未持有的 (按名单序), 能出的列照持仓出, 可买的 (有行情) 另出买入按钮 (卖出按钮禁用) 与当日%; 这次不入的名称灰.
 //     选中池 / 策略 / 因子 / 未分配 / 锁仓时不相干的行淡 (勾「只看选中的」即不出); 选中一只只亮它. 点代码 = 选中这只 (调仓范围 = 本只), 点行 = 看行情.
 //     首列小锁 (持仓行才有): 点 = 锁仓 / 解锁, 即时生效 (口径见 LiveHub.hpp 锁仓); 锁仓的归属格只写「锁仓」, 卖出滑杆禁用.
@@ -58,6 +58,9 @@
 #include <string>
 #include <utility>
 
+namespace beta::app {
+class RiskHub;
+}
 namespace state {
 struct SharedData;
 }
@@ -85,6 +88,6 @@ struct TabBoardState {
   kit::Fit pos_fit, account_fit, plan_fit; // 持仓 / 账户 / 试算表
 };
 
-void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, TabBoardState &st);
+void render_tab_board(state::SharedData &data, app::LiveHub &hub, market::app::MarketHub &quote, const beta::app::RiskHub &risk, TabBoardState &st);
 
 } // namespace live::gui

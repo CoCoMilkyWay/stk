@@ -2,6 +2,8 @@
 //   列定义一张表 (kCols): 列 (表头 + 说明) / 取值 / 文本 / 格 / 悬停; 格 / 排序 / 名次底色 / 截面分析都只读它
 
 #include "market/gui/TabAsset.hpp"
+#include "beta/gui/RiskBadge.hpp"
+#include "features/store/Lib.hpp" // kAllPoolName
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "implot.h"
@@ -418,6 +420,7 @@ const Column kCols[] = {
      }},
 };
 constexpr int kNumCols = static_cast<int>(std::size(kCols));
+constexpr int kColName = 1; // 简称列 (名前挂风控标志)
 
 // 列 c 在行 r 的格: 文本 = c.cell / Number 按 fmt / 走势 = 占位 (画 / 排序走 TabAssetState::spark, 同 Lines 右表走势段) / 其余按 text; 键 = c.num
 kit::SheetCell cell_of(const Column &c, const Row &r) {
@@ -534,7 +537,8 @@ void filter_bar(TabAssetState &state, const std::vector<data::asset::Item> &asse
 }
 
 // 资产表: 只画可见的行 (clipper; 走势格可见才算, 日轴 days); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
-void data_table(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, TabAssetState &asset_state, const app::MarketHub &mk, const std::vector<base::Ymd> &days) {
+void data_table(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, TabAssetState &asset_state, const app::MarketHub &mk, const std::vector<base::Ymd> &days,
+                const beta::app::RiskHub &risk) {
   const Frame &quotes = mk.now();
   const ImGuiTableFlags flags = kit::kSheetFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Reorderable |
                                 ImGuiTableFlags_NoSavedSettings;
@@ -572,13 +576,14 @@ void data_table(const data::asset::Asset &asset_data, const data::asset::StockIn
           kit::sel_row();
         const Column &c = kCols[ci];
         const kit::SheetCell &x = cs.row(at)[ci];
+        const bool on_mark = ci == kColName && beta::gui::risk_mark(risk.find(features::store::kAllPoolName, static_cast<uint32_t>(id))); // 名前的风控标志 (全市场标定)
         if (c.kind != Kind::Spark)
           draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
         else if (vis)
           spark_draw(asset_state.spark, quotes.of({kStock, static_cast<uint32_t>(id)}));
         if (!asset_state.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色
           ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kHoverCol));
-        if (c.hover && ImGui::IsItemHovered()) // StockInfo 现查 (基本面可能整体重载, 不缓存指针)
+        if (c.hover && !on_mark && ImGui::IsItemHovered()) // StockInfo 现查 (基本面可能整体重载, 不缓存指针)
           c.hover(make_row(asset_data, stock_info, quotes, id));
       }
     }
@@ -928,7 +933,7 @@ void notice_page(TabAssetState &st, const data::asset::Asset &asset, const data:
 
 } // namespace
 
-void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, TabAssetState &asset_state, app::MarketHub &mk) {
+void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, TabAssetState &asset_state, app::MarketHub &mk, const beta::app::RiskHub &risk) {
   const data::asset::StockInfos &stock_info = info.stocks;
   const std::vector<data::asset::Item> &assets = asset.items;
   // 每资产统计由扫描一次算好 (见 ScanService::run), 这里只等它到位
@@ -947,7 +952,7 @@ void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, 
   begin_panel("LeftTable", kit::Tone::Mid, ImVec2(left, avail.y), ImGuiWindowFlags_HorizontalScrollbar);
   filter_bar(asset_state, assets, stock_info);
   ImGui::Spacing();
-  data_table(asset, stock_info, asset_state, mk, days);
+  data_table(asset, stock_info, asset_state, mk, days, risk);
   kit::end_panel();
 
   if (asset_state.show_right_panel) {

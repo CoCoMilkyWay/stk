@@ -345,6 +345,7 @@ set(MATH_PRECISE
     beta/risk/Crash.cpp
     beta/risk/Event.cpp
     beta/risk/Fact.cpp
+    beta/risk/Marks.cpp
     beta/risk/Report.cpp
     beta/risk/Study.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
@@ -448,6 +449,7 @@ set(MATH_PRECISE
     alpha/app/OperatorsService.cpp
     alpha/app/PortfolioService.cpp
     alpha/app/PortfolioState.cpp
+    beta/app/RiskHub.cpp
     beta/app/RiskService.cpp
     beta/app/StyleService.cpp
     data/app/DataHub.cpp

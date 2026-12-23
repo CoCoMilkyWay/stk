@@ -2,8 +2,10 @@
 //   Compute: 库表的 Beta 段 (只 all.bar; 见 FeaturesHub.hpp). 计算服务全局一份 (FeaturesHub), 输入就绪即建, update 每帧推进流程 (写库段不等进页);
 //     Alpha → Compute 管其余各库.
 //   Style: 风格篮子参数优选 (StyleService, 原料直接读 all.bar 库; 流程就绪后首次进页建), 选中落地 = output/config/beta/pools.json (= 子池表 feature_pools()), 落地即进程内重启.
-//   Risk: 公告风控的事件研究 (RiskService, 公告 = 巨潮 announcement 分片 × 行情 = all.bar 库; 流程就绪后首次进页建).
+//   Risk: 公告风控的事件研究 (RiskService, 公告 = 巨潮 announcement 分片 × 行情 = all.bar 库; 流程就绪后首次进页建);
+//     算完报告顺带的风控标志簿每帧交给 RiskHub (与 Market / Live 共用: Board / 行情页右表 / ASSET 名前的风控标志).
 #include "beta/gui/TaskBeta.hpp"
+#include "beta/app/RiskHub.hpp"
 #include "beta/app/RiskService.hpp"
 #include "beta/app/StyleService.hpp"
 #include "beta/gui/TabRisk.hpp"
@@ -31,20 +33,29 @@ struct TaskBetaState {
   std::shared_ptr<features::app::FeaturesHub> compute;
   std::unique_ptr<app::StyleService> style_service;
   beta::gui::TabStyleState style_state;
+  std::shared_ptr<app::RiskHub> risk; // 风控标志 (与 Market / Live 任务共用)
   std::unique_ptr<app::RiskService> risk_service;
   beta::gui::TabRiskState risk_state;
 };
 
-kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> compute) {
+kit::TaskHandle create_beta_task(std::shared_ptr<features::app::FeaturesHub> compute, std::shared_ptr<app::RiskHub> risk) {
   auto state = std::make_shared<TaskBetaState>();
   state->compute = std::move(compute);
+  state->risk = std::move(risk);
 
   kit::TaskHandle handle;
   handle.name = "Beta";
   handle.storage = state;
   handle.tabs = {"Compute", "Style", "Risk"};
 
-  handle.update = [state](state::SharedData &data) { features::app::tick_compute(*state->compute, data); };
+  // 每帧: Risk 页算完的风控标志簿交给 RiskHub (三任务共用), 推进它的在挂
+  handle.update = [state](state::SharedData &data) {
+    features::app::tick_compute(*state->compute, data);
+    if (state->risk_service)
+      if (std::shared_ptr<const risk::MarkBook> b = base::latest(state->risk_service->marks))
+        state->risk->set(std::move(b));
+    state->risk->frame(data);
+  };
 
   handle.enabled = [state](const state::SharedData &data, int idx) { return idx == kTabCompute ? state->compute->service != nullptr : data.task_state.ready(); };
 

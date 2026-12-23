@@ -222,7 +222,7 @@ void groups(app::LiveHub &hub, TabBoardState &st, const View &v);
 void confirm_repay(app::LiveHub &hub, TabBoardState &st);
 void info_line(app::LiveHub &hub, const std::set<std::string> &held);
 void confirm_run(app::LiveHub &hub, TabBoardState &st);
-void table(const state::SharedData &data, app::LiveHub &hub, TabBoardState &st, const View &v, const live::board::Frame &f, bool can);
+void table(const state::SharedData &data, app::LiveHub &hub, const beta::app::RiskHub &risk, TabBoardState &st, const View &v, const live::board::Frame &f, bool can);
 void journal(app::LiveHub &hub, bool priv);
 void chart(state::SharedData &data, market::app::MarketHub &quote, TabBoardState &st, bool priv);
 

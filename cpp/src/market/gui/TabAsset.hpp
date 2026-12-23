@@ -3,6 +3,7 @@
 //   走势列 (板块与涨幅之间) = Lines 右表走势列同一件 SparkCol (涨跌幅, A 股横轴, 日轴 = 右栏日内档), 逐行按源留, 画到才算
 //   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (lib/kit/table/Sheet.hpp, kit::rank_by / sheet_order); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
 //   公告页 = 选中标的的公告 (data/asset/Notice.hpp 月件): 按月分段, 类按钮筛 (默认藏程序类) + 标题搜索, 双击一行 = 浏览器开附件
+//   简称前 = 风控标志 (beta/gui/RiskBadge.hpp risk_mark; 全市场标定, 同 Board / 行情页右表)
 
 #pragma once
 
@@ -21,6 +22,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace beta::app {
+class RiskHub;
+}
 
 namespace market::gui {
 
@@ -98,6 +103,7 @@ void render_tab_asset(
     data::asset::Asset &asset,
     const data::asset::Info &info,
     TabAssetState &asset_state,
-    app::MarketHub &mk);
+    app::MarketHub &mk,
+    const beta::app::RiskHub &risk);
 
 } // namespace market::gui
