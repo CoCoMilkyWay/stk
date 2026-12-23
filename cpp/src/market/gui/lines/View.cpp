@@ -1005,7 +1005,10 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
 }
 
 void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
-  assert(key.src.size() == d.rows.size() && f.today() == d.live && f.view == d.view);
+  assert(key.view == f.view && key.live == f.live && f.today() == d.live && f.view == d.view);
+  t.src.clear();
+  for (const LinesRow &w : d.rows)
+    t.src.push_back(w.ref.ok() ? f.of(w.ref) : quote::Source{});
   t.tail.assign(d.rows.size(), {});
   const quote::Equity *eq = d.view ? d.view->extra.account.get() : nullptr;
   t.account_now = eq ? eq->nav : 0.0;
@@ -1018,7 +1021,7 @@ void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const Lines
     const LinesRow &w = d.rows[i];
     if (!w.src[kIdeal].price)
       continue;
-    if (const quote::Source &s = key.src[i]; s.joined) {
+    if (const quote::Source &s = t.src[i]; s.joined) {
       assert(s.se.get() == w.src[kIdeal].price && (w.ref.is(quote::kForeign) || s.today->candle.date == d.live));
       t.tail[i] = tail_of(*w.line[kIdeal], di, *s.today, w.src[kIdeal].minutes != nullptr);
     }

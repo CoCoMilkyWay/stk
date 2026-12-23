@@ -797,11 +797,17 @@ void table(const LinesCtx &c) {
     return drag && t < R && t != pin && (g != features::pool::kGroupPool || row_of(t).pool >= features::store::kPinnedPools) && (g != kGroupWatch || watchable(row_of(t)));
   };
   kit::Reorder rd((id + "##order").c_str());
-  std::vector<size_t> lines; // 钉行之下的画序: 钉行的成分行 t ≥ R, 再其余组内行 t < R
+  std::vector<size_t> lines; // 钉行之下的画序: 钉行的成分行 t ≥ R (排好的留在 ui.kids), 再其余组内行 t < R
   if (pin != SIZE_MAX) {
-    for (size_t t = R; t < ps.at.size(); ++t)
-      lines.push_back(t);
-    sort_rows(lines, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).cn); }, spark); // 名列: 按简称
+    TabLinesState::KidOrder &ko = ui.kids[page];
+    const uint64_t live = so.col == c0 ? ui.live.gen : 0;
+    if (ko.sheet != ui.sheet[page].gen || ko.so != so || ko.live != live) {
+      ko.sheet = ui.sheet[page].gen, ko.so = so, ko.live = live;
+      ko.t.resize(ps.at.size() - R);
+      std::iota(ko.t.begin(), ko.t.end(), R);
+      sort_rows(ko.t, so, c0, ps, [&](size_t t) { return kit::SheetKey(row_of(t).cn); }, spark); // 名列: 按简称
+    }
+    lines = ko.t;
   }
   lines.insert(lines.end(), order.begin(), order.end());
   // 图上悬停的行: 滚到其行居中 (钉住的展开行不滚)

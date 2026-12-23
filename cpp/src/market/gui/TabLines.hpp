@@ -194,9 +194,15 @@ struct TabLinesState {
   base::Stage<LinesViewKey, LinesView> view;
   kit::SheetStage<LinesSheetKey, uint64_t, LinesSheet> sheet[kPages]; // [LinesPage] 右表格
   SparkCol spark[kPages];                                             // [LinesPage] 右表走势列
-  ClockCache clock;                                                   // NAV 主图的墙钟横轴 (日并集轴 × ClockMode 的折叠)
-  LinesRange range[kPages];                                           // [LinesPage] 区间 (各页一份; 视图按当前页的切)
-  bool loaded = false;                                                // 读过选中文件与两份列表 (首帧)
+  // [LinesPage] 钉住的展开行之下成分行的画序 (表头排序后): 格的代 × 排序 × (按走势排时的当日尾代) 不变即沿用 —— 大篮子 (全A 几千只) 不逐帧重排
+  struct KidOrder {
+    uint64_t sheet = ~0ull, live = 0;
+    kit::SheetSort so;
+    std::vector<size_t> t;
+  } kids[kPages];
+  ClockCache clock;         // NAV 主图的墙钟横轴 (日并集轴 × ClockMode 的折叠)
+  LinesRange range[kPages]; // [LinesPage] 区间 (各页一份; 视图按当前页的切)
+  bool loaded = false;      // 读过选中文件与两份列表 (首帧)
   LinesPick pick;
   LinesList watch{disk::WatchFile, "watch"};                        // 自选
   LinesList foreign_watch{disk::ForeignWatchFile, "foreign_watch"}; // 外盘自选

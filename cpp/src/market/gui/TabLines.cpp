@@ -230,9 +230,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
       for (int p = 0; p < kPages; ++p)
         ui.range[p] = default_lines_range(p, dv.dates());
   });
-  LinesLiveKey lk{ui.der.gen};
-  for (const LinesRow &w : d.rows)
-    lk.src.push_back(w.ref.ok() ? f.of(w.ref) : quote::Source{});
+  const LinesLiveKey lk{ui.der.gen, f.view, f.live};
   ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, f, d, t); });
   const std::map<std::string, quote::Ref> &one = ui.pick.rows[kPickOne];
   const int pin = one.empty() ? -1 : d.at(one.begin()->first); // VAL / MARGIN / CTA 标的
@@ -248,7 +246,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
 
   const BandSrc pb = band_src(*d.axis, rk.leg, kValBp, ui.roll.val);
   const OverlayAxis ax = overlay_axis_of(pd.spark(), mk, ui.overlay);
-  const LinesCtx c{ui, page, pd, d, ui.view.val, lk.src, pin, pb, ax, mk, cta, infos, fee, account, risk};
+  const LinesCtx c{ui, page, pd, d, ui.view.val, ui.live.val.src, pin, pb, ax, mk, cta, infos, fee, account, risk};
   int action = 0;
   {
     kit::BarFont font; // 与日内栏首行同一号
