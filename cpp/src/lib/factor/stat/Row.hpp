@@ -1,6 +1,6 @@
 // Stat 行核的宿主版 (CPU; 契约 lib/factor/stat/Contract.hpp): 一行的 rank / 一 (t, hold) 的 Row
-//   stat/Cpu.hpp 用, 与 stat/Dev.cuh 对仗 (同一组行核同名同参序, 一边宿主一边设备). 单线程, 无流程 / 无分配.
-//     KeyX / KeyY 取键器 (行视图, 与 Dev.cuh 同名同形): 因子一行 (只看池内 g ∧ m 的格) / 做多收益一行 (fp16 位) → 保序键 / kNoKey
+//   stat/Cpu.hpp 用, 与 stat/Row.cuh 对仗 (同一组行核同名同参序, 一边宿主一边设备). 单线程, 无流程 / 无分配.
+//     KeyX / KeyY 取键器 (行视图, 与 Row.cuh 同名同形): 因子一行 (只看池内 g ∧ m 的格) / 做多收益一行 (fp16 位) → 保序键 / kNoKey
 //     rank_row    精确并列均秩: key(a) → 稳定基数排序 + 等值段 (lib/math/order/Rank.hpp, 宿主截面秩同一份) → r16_of → out
 //     rank_x_row  因子一行: CS rank_row(KeyX) / TS 直接量化 —— 口径分叉只在这里; 方向在此一次定 (契约【方向 Dir】)
 //     row_stat    一 (t, hold) 完整行 = 换手侧 lag_row (t−h → t) + 标签侧 label_row (t → t+h, 开仓行才算):

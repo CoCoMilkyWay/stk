@@ -192,7 +192,7 @@ std::string next_step(const Act &a, bool test, const std::string &left) {
 // 读数规则块去重 (rig/Page.hpp 文件头): 规则块 = "- 口径" / "- 读法" 一行 + 其下缩进更深的各行; 与 seen 里逐字相同的只写 "- 口径: 同 [#N]",
 // 头一回出现的记成本条 (step = 本条交回的调用编号). 只在原样留着的消息上依次走: 首次出现的那条折叠了, 首次随之后移 (前缀只在折叠点跳时变)
 std::string squeeze(std::string_view msg, int step, std::map<std::string, int, std::less<>> &seen) {
-  const std::vector<std::string_view> ls = text::lines(msg);
+  const std::vector<std::string_view> ls = base::str::lines(msg);
   const auto indent = [](std::string_view l) { return l.find_first_not_of(' '); };
   const std::string how = std::string("- ") + kHow, read = std::string("- ") + kRead;
   std::vector<std::string> out;
@@ -214,7 +214,7 @@ std::string squeeze(std::string_view msg, int step, std::map<std::string, int, s
     }
     i = j;
   }
-  return text::join(out, "\n");
+  return base::str::join(out, "\n");
 }
 
 // 第 2..fold 条消息 (下标 [1, fold)) 折成结论, 0 = 不折; 原样留着的 = 第 fold 条起的消息与回复 (首条恒原样, 不计; 字数按规则块去重后的算);
@@ -225,7 +225,7 @@ size_t fold_of(Steps ss) {
     std::map<std::string, int, std::less<>> seen;
     size_t s = 0;
     for (size_t i = from; i < n; ++i)
-      s += text::chars(squeeze(text_of(ss[i]), static_cast<int>(i), seen)) + text::chars(ss[i].reply.text);
+      s += base::str::chars(squeeze(text_of(ss[i]), static_cast<int>(i), seen)) + base::str::chars(ss[i].reply.text);
     return s;
   };
   constexpr size_t kJump = kFoldSteps;
@@ -328,7 +328,7 @@ std::string res_msg(const Act &a, int step, bool test, const std::string &left) 
   return fill(Msg::Result, {{"result", res_text(a, step)}, {"next", next_step(a, test, left)}});
 }
 
-std::string retry_msg(const std::string &err, int step) { return fill(Msg::Retry, {{"step", step_tag(step)}, {"errors", "- " + text::join(text::lines(err), "\n- ")}}); }
+std::string retry_msg(const std::string &err, int step) { return fill(Msg::Retry, {{"step", step_tag(step)}, {"errors", "- " + base::str::join(base::str::lines(err), "\n- ")}}); }
 
 std::string memo_text(const std::string &memo) {
   return "\n# 研究员插话\n\n" + memo + "\n\n这是研究员在会话中途给的意见: 与上文的做法冲突处以它为准, 调用协议照旧.\n";

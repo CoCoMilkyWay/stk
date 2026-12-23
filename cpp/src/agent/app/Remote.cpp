@@ -367,7 +367,7 @@ struct Remote::Impl {
       const auto it = std::ranges::find(cs, x[key].get_ref<const std::string &>(), &Choice::name);
       if (it != cs.end())
         return *it;
-      why += (why.empty() ? "" : "; ") + (std::string(key) + " 须是这些之一: " + text::join(cs, " / ", &Choice::name));
+      why += (why.empty() ? "" : "; ") + (std::string(key) + " 须是这些之一: " + base::str::join(cs, " / ", &Choice::name));
       return std::nullopt;
     };
     if (const std::optional<Choice> p = pick("pool", catalog::pools()))
@@ -385,7 +385,7 @@ struct Remote::Impl {
     if (x.contains("lob"))
       s.sc.lob = x["lob"].get<bool>();
     s.test = x["test"].get<bool>();
-    s.remark = std::string(text::trim(x["remark"].get_ref<const std::string &>()));
+    s.remark = std::string(base::str::trim(x["remark"].get_ref<const std::string &>()));
     if (std::string err = m.try_open(data, std::move(s), leg); !err.empty())
       return fail(std::move(err));
     if (working(m))
@@ -397,10 +397,10 @@ struct Remote::Impl {
     const auto fail = [&](std::string why) { a.answer({true, std::move(why)}); };
     const std::optional<Api> api = find_id<Api>(a.tool);
     if (!api)
-      return fail("没有工具 " + a.tool + " (只有 " + text::join(kApis, " / ", &ApiDef::id) + "; 研究工具经 run 的 tool / args 交)");
+      return fail("没有工具 " + a.tool + " (只有 " + base::str::join(kApis, " / ", &ApiDef::id) + "; 研究工具经 run 的 tool / args 交)");
     json x;
     if (std::vector<std::string> errs; !args_of(def(*api).args, a.tool, a.args, a.tool, x, errs))
-      return fail(a.tool + " 的参数不合: " + text::join(errs, "; "));
+      return fail(a.tool + " 的参数不合: " + base::str::join(errs, "; "));
     if (*api == Api::Open)
       return open(data, m, base, leg, bench, x, a.answer);
     if (!m.remote())

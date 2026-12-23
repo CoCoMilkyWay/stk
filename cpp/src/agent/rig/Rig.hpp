@@ -18,7 +18,7 @@
 #pragma once
 
 #include "agent/lab/Lab.hpp"
-#include "agent/mind/Llm.hpp"
+#include "agent/mind/Mind.hpp"
 #include "agent/rig/Notes.hpp"
 #include "agent/rig/Page.hpp"
 #include "agent/rig/Tools.hpp"

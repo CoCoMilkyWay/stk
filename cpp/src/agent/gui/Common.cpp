@@ -62,7 +62,7 @@ void wrapped(const ImVec4 &c, const std::string &s) {
 }
 void wrapped_dim(const std::string &s) { wrapped(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), s); }
 void one_line(const ImVec4 &c, const std::string &s) {
-  const std::string_view l = agent::text::first_line(s);
+  const std::string_view l = base::str::first_line(s);
   ImGui::PushStyleColor(ImGuiCol_Text, c);
   ImGui::TextUnformatted(l.data(), l.data() + l.size());
   ImGui::PopStyleColor();
@@ -167,7 +167,7 @@ bool fold(const char *id, ImGuiTreeNodeFlags flags, const std::string &label, co
 
 // ---- 量 ----
 // 字数
-std::string chars(const std::string &s) { return base::count(static_cast<double>(agent::text::chars(s))) + " 字"; }
+std::string chars(const std::string &s) { return base::count(static_cast<double>(base::str::chars(s))) + " 字"; }
 // 状态色; 进行中的随时间明暗呼吸 (一眼看出哪在动)
 ImVec4 color(state::TaskStatus::Kind k) {
   if (k == state::TaskStatus::Kind::None)

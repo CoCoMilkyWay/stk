@@ -106,7 +106,7 @@ void results_table(TaskAgentState &s, const View &v) {
       ImGui::Text("%.0f", w->turn);
     ImGui::TableNextColumn();
     if (!r.note.empty()) {
-      ImGui::TextUnformatted(agent::text::head(agent::text::first_line(r.note), 16).c_str());
+      ImGui::TextUnformatted(base::str::head(base::str::first_line(r.note), 16).c_str());
       tip_long(r.note);
     }
     ImGui::TableNextColumn();
@@ -174,9 +174,9 @@ void notes_table(TaskAgentState &s, const View &v, agent::NoteKind k) {
     ImGui::TableNextColumn();
     const std::string title = x.title();
     ImGui::BeginGroup();
-    ImGui::TextColored(kit::theme::kAcc, "%s", agent::text::flat(title).c_str());
+    ImGui::TextColored(kit::theme::kAcc, "%s", base::str::flat(title).c_str());
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", agent::text::flat(x.body()).c_str());
+    ImGui::TextDisabled("%s", base::str::flat(x.body()).c_str());
     ImGui::EndGroup();
     tip_long([&] { return title + "\n\n" + x.body(); });
     ImGui::PopID();
@@ -194,7 +194,7 @@ void notes_table(TaskAgentState &s, const View &v, agent::NoteKind k) {
     ImGui::EndPopup();
     return;
   }
-  ImGui::Text("删除 %s %s ?", x->id.c_str(), agent::text::head(x->title(), 24).c_str());
+  ImGui::Text("删除 %s %s ?", x->id.c_str(), base::str::head(x->title(), 24).c_str());
   if (ImGui::Button("删除", btn_size())) {
     v.notes.erase(k, s.note_erase);
     ImGui::CloseCurrentPopup();
@@ -223,7 +223,7 @@ void memo_bar(TaskAgentState &s, app::Mine &m) {
   }
   kit::input_multiline("##memo", s.memo, ImVec2(-(em(kit::kBtnEm) + ImGui::GetStyle().ItemSpacing.x), ImGui::GetTextLineHeightWithSpacing() * 2.6f));
   ImGui::SameLine();
-  const std::string_view text = agent::text::trim(s.memo);
+  const std::string_view text = base::str::trim(s.memo);
   ImGui::BeginDisabled(text.empty());
   if (ImGui::Button("插话", btn_size())) {
     m.queue(std::string(text));

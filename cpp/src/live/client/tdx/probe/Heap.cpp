@@ -1,6 +1,7 @@
 #include "live/client/tdx/probe/Heap.hpp"
 
 #include "lib/base/os/Sys.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/disk/Disk.hpp"
 #include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"
@@ -33,11 +34,6 @@ constexpr const char *kPtraceScope = "/proc/sys/kernel/yama/ptrace_scope";
 
 // 打不开 → 空 (进程可随时退出)
 std::string slurp(const fs::path &p) { return base::file_read_all(p.c_str()).value_or(std::string()); }
-
-std::string lower(std::string s) {
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  return s;
-}
 
 int ptrace_scope() {
   const std::string s = slurp(kPtraceScope);
@@ -161,10 +157,8 @@ int find_pid() {
     const std::string n = e.path().filename().string();
     if (n.empty() || !std::all_of(n.begin(), n.end(), [](unsigned char c) { return std::isdigit(c); }))
       continue;
-    std::string comm = lower(slurp(e.path() / "comm"));
-    while (!comm.empty() && comm.back() == '\n')
-      comm.pop_back();
-    const std::string cmd = lower(slurp(e.path() / "cmdline"));
+    const std::string comm(base::str::trim(base::str::lower(slurp(e.path() / "comm"))));
+    const std::string cmd = base::str::lower(slurp(e.path() / "cmdline"));
     const std::string argv0 = cmd.substr(0, cmd.find('\0'));
     if (comm == "tdxw.exe" || argv0.ends_with("tdxw.exe"))
       return std::stoi(n);

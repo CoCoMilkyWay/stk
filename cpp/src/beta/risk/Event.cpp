@@ -16,11 +16,14 @@
 
 namespace beta::risk {
 
+std::string notices_lack(const data::fund::Catalog &cat) {
+  return cat.shards("announcement").empty() || data::asset::notice_months().empty() ? "本地无巨潮公告 (announcement 分片 / 按股月件): 先在 Data → Sync 同步巨潮资讯." : std::string();
+}
+
 uint64_t source_fp(uint64_t facts) { return base::hash::fnv_u64(base::hash::fnv_u64(base::hash::kFnv, data::asset::notices_fp()), facts); }
 
-std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, base::Ymd since, const features::pool::Cancel *cancel,
-                                   const features::pool::Tick &tick) {
-  const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, base::Ymd since, const std::atomic<bool> &cancel, base::Progress &prog) {
+  const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
   auto out = std::make_shared<Events>();
   out->fp = fp;
   std::vector<base::Ymd> months = data::asset::notice_months();
@@ -28,8 +31,7 @@ std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<D
   const data::fund::AssetAxis &axis = data::fund::asset_axis();
   const base::keys::Rules &rules = cond_rules();
   std::vector<std::vector<Doc>> part(months.size());
-  if (tick.begin)
-    tick.begin(months.size());
+  prog.begin(base::Phase::Loading, months.size());
   base::exec::ForkJoin ex(base::exec::fit(months.size()));
   ex.tasks(static_cast<int>(months.size()), [&](int i, int) {
     if (cancelled())
@@ -50,8 +52,7 @@ std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<D
                                                 std::vector<CondId>(blocked.begin(), blocked.end()), n.title, n.url});
       }
     }
-    if (tick.step)
-      tick.step();
+    prog.publish(1);
   });
   if (cancelled())
     return nullptr;

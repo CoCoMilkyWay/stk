@@ -1,7 +1,7 @@
 # 前向逐步选: 在一段上按池年化选因子, 另一段检验 (两折)
-import numpy as np, polars as pl, cands2, statefx as s, warnings, sys
+import numpy as np, polars as pl, cands_ext, statefx as s, warnings, sys
 warnings.filterwarnings('ignore')
-F = cands2.build()
+F = cands_ext.build()
 names = list(F)
 fit, test = sys.argv[1], sys.argv[2]  # '内' '外'
 base = s.fast_bt()

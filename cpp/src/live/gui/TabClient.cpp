@@ -1,5 +1,6 @@
 #include "live/gui/TabClient.hpp"
 
+#include "lib/base/text/Str.hpp"
 #include "lib/base/thread/Detach.hpp"
 #include "lib/kit/table/Columns.hpp"
 #include "lib/kit/widget/Widget.hpp"
@@ -133,13 +134,7 @@ struct TreeView {
   }
 };
 
-bool icontains(std::string_view hay, std::string_view ndl) {
-  if (ndl.empty())
-    return true;
-  auto it = std::search(hay.begin(), hay.end(), ndl.begin(), ndl.end(),
-                        [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
-  return it != hay.end();
-}
+bool icontains(std::string_view hay, std::string_view ndl) { return base::str::lower(std::string(hay)).find(base::str::lower(std::string(ndl))) != std::string::npos; }
 
 } // namespace
 

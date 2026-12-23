@@ -19,7 +19,7 @@
 #include "agent/app/Remote.hpp"
 #include "agent/base/Config.hpp"
 #include "agent/gui/TabTools.hpp"
-#include "agent/mind/Llm.hpp"
+#include "agent/mind/Mind.hpp"
 #include "features/gui/PoolTip.hpp" // PoolMarks
 
 #include "imgui.h"

@@ -597,7 +597,7 @@ void FactorScan::overview(ViewRes &R) const {
     std::vector<std::string> worst;
     for (size_t i = 0; i < std::min<size_t>(4, bad_m.size()); ++i)
       worst.push_back(base::dash_ym(bad_m[i].second) + " " + text::f2(sg * bad_m[i].first));
-    notes.emplace_back("月份: " + std::to_string(bad_m.size()) + " / " + std::to_string(m_mono.size()) + " 个月 mono 比各月中位 " + text::f2(m_mid) + " " + lower + " 0.3 以上, 最差 " + text::join(worst, " · ") +
+    notes.emplace_back("月份: " + std::to_string(bad_m.size()) + " / " + std::to_string(m_mono.size()) + " 个月 mono 比各月中位 " + text::f2(m_mid) + " " + lower + " 0.3 以上, 最差 " + base::str::join(worst, " · ") +
                        (bad_m.size() > 4 ? " …" : "") + " (收益 · 时间)");
   }
   if (sg * t3 < sg * t2)
@@ -707,7 +707,7 @@ void FactorScan::returns(ViewRes &R) const {
     how.emplace_back("端组占用 = G20 / G1 各自每行平均只数占全池之比, 均匀 = " + text::pct(1.0 / kGroups) + (seg > 1 ? " (时段表一列)" : ""));
   std::vector<Item> tb{how_of(std::move(how)), read_of({"某时段 mono 低 = 该段失效", "与因子方向反号的月份 (下面列出) 连成片 = 只在部分行情成立"}),
                        "各月 mono " + base::dash_ym(months.front().first) + " → " + base::dash_ym(months.back().first) + " " + text::bars(mm, mm.size()) + " · 各月 mono 的中位 " + text::r3(math::median(mm_s)) + " · " + rev +
-                           " 的月份 " + std::to_string(neg.size()) + " 个" + (neg.empty() ? "" : " (" + text::join(neg, " · ") + ")")};
+                           " 的月份 " + std::to_string(neg.size()) + " 个" + (neg.empty() ? "" : " (" + base::str::join(neg, " · ") + ")")};
   const auto occupy = [](const st::Sum &x) {
     if (!x.ok() || x.h.cap <= 0)
       return std::string("—");
@@ -747,18 +747,18 @@ void FactorScan::returns(ViewRes &R) const {
   if (!weak.empty())
     w2.push_back(weak);
   if (!neg.empty())
-    w2.push_back(text::join(neg, " / ") + " " + rev);
+    w2.push_back(base::str::join(neg, " / ") + " " + rev);
   for (size_t j = 0; j < names.size(); ++j)
     if (split(j))
       w2.push_back(plain(names[j]) + " 高 1/3 rIC " + text::r3(ct.third[j][2].mean()) + " (低 1/3 " + text::r3(ct.third[j][0].mean()) + ")");
   if (!w2.empty())
-    R.keys.push_back("弱处: " + text::join(w2, " · "));
+    R.keys.push_back("弱处: " + base::str::join(w2, " · "));
 }
 
 // ---- 对照: 参照; 折叠 = 影子一行 ----
 void FactorScan::contrast(ViewRes &R) const {
   const size_t M = names.size();
-  R.pg.h3("对照").h4("参照").bullets({how_of({"参照 = 内置 (" + text::join(b_names, " / ") + ") + exprs", "ρ 按因子方向", "下表与剥后分层在同一组抽样行上算",
+  R.pg.h3("对照").h4("参照").bullets({how_of({"参照 = 内置 (" + base::str::join(b_names, " / ") + ") + exprs", "ρ 按因子方向", "下表与剥后分层在同一组抽样行上算",
                                               nest("剥后 rIC", {"因子秩对它的秩逐行截面回归, 残差与收益秩的协方差按因子秩 σ 归一 (= rIC 里它解释不掉的那份; 同一份信息 → 0)", "末行全部一起扣"}),
                                               nest("三等分 rIC", {"按它的值逐行分低 / 中 / 高三段"}),
                                               nest("三等分两端", {"同一三段里, 真持有于因子 G20 / G1 的格每期超额 (与 20 组同一份持仓, 计可成交); 落进的格不足 " + std::to_string(kEndCells) + " 个写 —"}),
@@ -855,7 +855,7 @@ void FactorScan::holdings(ViewRes &R) const {
     gt.rows.push_back(std::move(row));
   }
   pg.h4("盘面标签")
-      .bullets({how_of({"本端真持有格 vs 池内全部格", "标签: " + text::join(tag_defs, " · "), "提升 = 本端格占比 ÷ 池内格占比", "带 / 不带 = 带该标签的格与其余格的超额"}), read_of({"提升 > 1 = 偏爱这类格", "带 / 不带差得多 = 收益来源", "两端偏爱相反 = 对称的反转 / 动量"})})
+      .bullets({how_of({"本端真持有格 vs 池内全部格", "标签: " + base::str::join(tag_defs, " · "), "提升 = 本端格占比 ÷ 池内格占比", "带 / 不带 = 带该标签的格与其余格的超额"}), read_of({"提升 > 1 = 偏爱这类格", "带 / 不带差得多 = 收益来源", "两端偏爱相反 = 对称的反转 / 动量"})})
       .table(std::move(gt));
   Tab rp{{"时点", "G20 累计超额 bp ± 标准误", "G1 累计超额 bp ± 标准误"}, {}};
   std::array<std::vector<std::string>, 2> col;
@@ -946,7 +946,7 @@ void FactorScan::holdings(ViewRes &R) const {
   if (!likes.empty())
     hold.push_back(likes);
   hold.push_back(br < 0 ? "缓冲多头没有日均持仓 ≥ " + text::num(alpha::factors::kBufMinHold) + " 只的本" : "缓冲多头最优 " + book_name(br, bn) + " 每期净 " + bp(me.buf.net()) + "bp");
-  R.keys.push_back("持仓: " + text::join(hold, " · "));
+  R.keys.push_back("持仓: " + base::str::join(hold, " · "));
 }
 
 } // namespace
@@ -966,7 +966,7 @@ ResPtr view_factor(const Call &c, Bay &bay, const std::string &cut) {
   if (bay.cancelled())
     return {};
   if (rc != alpha::factors::Rc::Ok)
-    return fail("factor: 没算成: " + err, "没算成: " + text::head(err, 30));
+    return fail("factor: 没算成: " + err, "没算成: " + base::str::head(err, 30));
   if (!ev.H)
     return fail("factor: 本持有期 (" + hold_name(env.ctx->hold) + ") 没有统计", "本持有期没有统计");
   FactorScan sc(env, ev, factor, c.strs("exprs"), cut);

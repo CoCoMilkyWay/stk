@@ -1,6 +1,6 @@
-import numpy as np, polars as pl, cands2, statefx as s, warnings
+import numpy as np, polars as pl, cands_ext, statefx as s, warnings
 warnings.filterwarnings('ignore')
-F = cands2.build()
+F = cands_ext.build()
 A = ['近5日有跌停', '近20日复牌 (停≥5日)', '可能终止上市≤60d', '股价<2元', '近60日曾ST', '审计非标≤250d', '日均额<500万', '龙虎榜净卖>10%≤20d',
      '市值<6亿', '额放大>3倍', '净资产<0', '近250日曾ST', '无法按期披露≤120d', '应收/营收>100%']
 B = ['快报净资产<0≤120d', '可能暂停上市≤250d', '内控否定≤250d', '亏损且营收<1亿 (TTM)', '延期披露定期报告≤60d', '股份司法拍卖≤120d', '龙虎榜3日涨幅≤20d',

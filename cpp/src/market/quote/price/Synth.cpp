@@ -1,4 +1,4 @@
-#include "market/quote/price/BasketRow.hpp"
+#include "market/quote/price/Synth.hpp"
 
 #include "data/fund/Scan.hpp"
 #include "features/bar/minute/Bar1mDay.hpp"

@@ -1,6 +1,6 @@
 # 条件表的核: 标题条件的正反例 (同 Cond.hpp 编译期核) + 可选对全部公告标题的命中 / 被挡统计
-#   python py/risk/check.py              只核正反例
-#   python py/risk/check.py all | 名…    另对 cache/notices.parquet 的标题统计命中 / 被挡 + 高频模板 + 抽样
+#   python py/beta/risk/check.py              只核正反例
+#   python py/beta/risk/check.py all | 名…    另对 cache/notices.parquet 的标题统计命中 / 被挡 + 高频模板 + 抽样
 import re, sys, random, collections
 import polars as pl
 from common import CACHE

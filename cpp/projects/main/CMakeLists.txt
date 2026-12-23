@@ -384,8 +384,8 @@ set(MATH_PRECISE
     market/quote/base/Fold.cpp
     market/quote/base/Foreign.cpp
     market/quote/base/Quote.cpp
-    market/quote/price/BasketRow.cpp
     market/quote/price/PriceLib.cpp
+    market/quote/price/Synth.cpp
     market/quote/price/price_lib/Basket.cpp
     market/quote/price/price_lib/Stock.cpp
     market/quote/route/ForeignRoute.cpp
@@ -409,7 +409,7 @@ set(MATH_PRECISE
     agent/lab/Lab.cpp
     agent/lab/Result.cpp
     agent/lab/Scope.cpp
-    agent/mind/Llm.cpp
+    agent/mind/Mind.cpp
     agent/rig/Feed.cpp
     agent/rig/Notes.cpp
     agent/rig/Page.cpp
@@ -490,7 +490,7 @@ set(MATH_PRECISE
     agent/gui/tools/View.cpp
     agent/gui/tools/ViewBook.cpp
     agent/gui/tools/ViewStock.cpp
-    alpha/gui/FactorView.cpp
+    alpha/gui/Common.cpp
     alpha/gui/Layers.cpp
     alpha/gui/PortfolioBoxes.cpp
     alpha/gui/TabCost.cpp
@@ -951,7 +951,7 @@ target_link_libraries(factor_gpu PUBLIC ${GPU_BACKEND_LINK})
 add_executable(op_check ${SRC_ROOT}/${SRC_OP_CHECK})
 target_link_libraries(op_check PRIVATE factor_gpu)
 
-# OpenSSL: lib/base/net/Http 的 HTTPS (asio ssl::stream; data/api/Kdl / agent/Llm)
+# OpenSSL: lib/base/net/Http 的 HTTPS (asio ssl::stream; data/api/Kdl / agent/mind/Mind)
 #   须链在 arrow 前: vendored libparquet 静态打包了一份 libcrypto 并导出无版本符号 (X509_* / EVP_* / ERR_* …),
 #   排在前面会抢占全局符号查找, asio / libssl 调到它 → 结构体不对位崩溃. NEEDED 序 = 链接序
 find_package(OpenSSL REQUIRED)

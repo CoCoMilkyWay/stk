@@ -23,7 +23,7 @@ namespace {
 
 std::string quote_md(const std::string &s) {
   std::string o;
-  for (const std::string_view line : text::lines(s))
+  for (const std::string_view line : base::str::lines(s))
     o += "> " + std::string(line) + "\n";
   return o;
 }
@@ -55,7 +55,7 @@ std::string reply_log(int n, const llm::Reply &r, const std::string &err) {
     s += " · 输入 " + std::to_string(r.usage.prompt) + " [缓存 " + std::to_string(r.usage.cached) + "] / 输出 " + std::to_string(r.usage.completion);
   s += ")\n\n";
   if (!r.thinking.empty())
-    s += "<details>\n<summary>思考过程 (" + std::to_string(text::chars(r.thinking)) + " 字)</summary>\n\n" + r.thinking +
+    s += "<details>\n<summary>思考过程 (" + std::to_string(base::str::chars(r.thinking)) + " 字)</summary>\n\n" + r.thinking +
          (r.thinking.ends_with('\n') ? "" : "\n") + "\n</details>\n\n";
   if (!err.empty()) {
     s += "> **未通过**: " + err + "\n\n";
@@ -111,7 +111,7 @@ std::string log_head(const Mine &m) {
        text::num(st.gate.min) + " 且年换手 < " + text::num(st.gate.turn) + " 倍 · 提问: " + (st.ask ? "可" : "关") + "\n";
   h += "- 来源: " + c.srcs + " · 开放: 叶 " + std::to_string(c.leaves.size()) + " 个, 算子 " + std::to_string(c.ops.size()) + " 个 · 评估期: " + c.window + "\n";
   if (!st.remark.empty())
-    h += "- 本会话要求: " + text::flat(st.remark) + "\n";
+    h += "- 本会话要求: " + base::str::flat(st.remark) + "\n";
   return h;
 }
 
@@ -125,7 +125,7 @@ std::string stop_report(const Mine &m) {
   for (size_t i = 0; i < m.timeline.size(); ++i)
     if (const std::optional<Act> &a = m.timeline[i].act; a && a->span.ended() && !a->out.fx.submitted.empty()) {
       const bool adopted = a->out.fx.adopted;
-      (adopted ? in : out) += "- " + step_tag(static_cast<int>(i) + 1) + " " + a->out.fx.submitted + (adopted ? "" : " — " + std::string(text::first_line(a->out.text))) + "\n";
+      (adopted ? in : out) += "- " + step_tag(static_cast<int>(i) + 1) + " " + a->out.fx.submitted + (adopted ? "" : " — " + std::string(base::str::first_line(a->out.text))) + "\n";
     }
   r += std::string(test ? "## 达门槛 (" : "## 入库 (") + std::to_string(c.adopted) + ")\n\n" + (in.empty() ? "(无)\n" : in) + "\n";
   r += "## 未入库的提交 (" + std::to_string(c.submitted - c.adopted) + ")\n\n" + (out.empty() ? "(无)\n" : out);

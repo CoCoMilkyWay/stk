@@ -1,7 +1,7 @@
 # 扩展候选: cands + 新标题条件窗 + 价量 / 流动性
 import numpy as np, polars as pl, core, facs, cands, os
 from common import CACHE
-OUT = f'{CACHE}/cands2.npz'
+OUT = f'{CACHE}/cands_ext.npz'
 def build():
     if os.path.exists(OUT):
         z = np.load(OUT); return {k: z[k] for k in z.files}

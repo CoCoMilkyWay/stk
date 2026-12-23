@@ -182,7 +182,7 @@ bool check(const ArgDef &a, const json &v, const std::string &path, std::string 
       return true;
     if (!a.choices.empty()) {
       if (!std::ranges::contains(a.choices, sv(s)))
-        return fail("须是 " + text::join(a.choices, "|") + " 之一");
+        return fail("须是 " + base::str::join(a.choices, "|") + " 之一");
     } else if (s.empty()) {
       return fail("不能为空");
     }
@@ -216,7 +216,7 @@ bool check(const ArgDef &a, const json &v, const std::string &path, std::string 
 std::string arg_type(const ArgDef &a) {
   switch (a.type) {
   case Arg::Str:
-    return !a.choices.empty() ? "取 " + text::join(a.choices, "|") : "字符串";
+    return !a.choices.empty() ? "取 " + base::str::join(a.choices, "|") : "字符串";
   case Arg::Int:
     return "整数 " + std::to_string(a.lo) + ".." + std::to_string(a.hi);
   case Arg::Bool:
@@ -252,7 +252,7 @@ bool is_default(const ArgDef &a, const json &v) {
 // 一个参数值在调用一行里的写法
 std::string value_text(const ArgDef &a, const json &v) {
   if (v.is_string())
-    return a.show == Show::Head ? text::head(text::flat(v.get<std::string>()), kHeadChars) : text::flat(v.get<std::string>());
+    return a.show == Show::Head ? base::str::head(base::str::flat(v.get<std::string>()), kHeadChars) : base::str::flat(v.get<std::string>());
   if (v.is_array() && a.type == Arg::Strs) {
     std::string s;
     for (size_t i = 0; i < v.size(); ++i)
@@ -284,7 +284,7 @@ bool shown(Box b, bool ask) { return b != Box::AskHuman || ask; }
 // 说明原文的各级标题降一级 (系统提示里挂在 "# 工具" 下)
 std::string demoted(const std::string &s) {
   bool fence = false;
-  return text::join(text::lines(s), "\n", [&](sv line) {
+  return base::str::join(base::str::lines(s), "\n", [&](sv line) {
     fence ^= line.starts_with("```");
     return (!fence && line.starts_with("#") ? "#" : "") + std::string(line);
   });
@@ -365,7 +365,7 @@ std::string Call::text() const {
       continue;
     const json &v = args.at(a.key);
     if (a.type == Arg::Questions) {
-      s += (s.empty() ? "" : ", ") + std::to_string(v.size()) + " 个问题 · " + text::head(v[0].at("prompt").get<std::string>(), kAskChars);
+      s += (s.empty() ? "" : ", ") + std::to_string(v.size()) + " 个问题 · " + base::str::head(v[0].at("prompt").get<std::string>(), kAskChars);
       continue;
     }
     if (is_default(a, v))
@@ -383,7 +383,7 @@ bool args_of(ArgDefs spec, std::string_view owner, const json &args, const std::
   const size_t n0 = errs.size();
   for (const auto &[k, v] : args.items())
     if (std::none_of(spec.begin(), spec.end(), [&](const ArgDef &a) { return k == a.key; }))
-      errs.push_back(path + "." + k + ": " + std::string(owner) + " 没有这个参数 (它的参数: " + (spec.empty() ? "无" : text::join(spec, " / ", &ArgDef::key)) + ")");
+      errs.push_back(path + "." + k + ": " + std::string(owner) + " 没有这个参数 (它的参数: " + (spec.empty() ? "无" : base::str::join(spec, " / ", &ArgDef::key)) + ")");
   out = json::object();
   for (const ArgDef &a : spec) {
     const std::string ap = path + "." + a.key;
@@ -485,7 +485,7 @@ CallCheck parse_call(std::string_view reply, bool ask) {
   }
   std::vector<std::string> errs;
   if (!call_of(*tid, args, "args", out.call, errs))
-    out.error = text::join(errs, "\n");
+    out.error = base::str::join(errs, "\n");
   return out;
 }
 

@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 FUND = str(ROOT / 'output' / 'data' / 'fund')
 COND = str(ROOT / 'cpp' / 'src' / 'beta' / 'risk' / 'Cond.hpp')
 CACHE = str(Path(__file__).resolve().parent / 'cache')

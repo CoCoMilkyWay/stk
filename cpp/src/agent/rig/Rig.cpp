@@ -116,7 +116,7 @@ std::set<std::string> staged_of(Steps ss) {
 namespace {
 
 void clip(std::string &s) {
-  const size_t n = text::chars(s), cut = text::fwd(s, 0, static_cast<size_t>(kOutChars));
+  const size_t n = base::str::chars(s), cut = base::str::fwd(s, 0, static_cast<size_t>(kOutChars));
   if (cut == s.size())
     return;
   s.resize(cut);

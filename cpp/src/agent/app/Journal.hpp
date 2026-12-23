@@ -2,7 +2,7 @@
 //   成文两层对仗: 给 agent 的 (系统提示 / 消息 / 上下文) 在 Prompt.hpp ⇄ 给人的 (日志头 · 每步 · 停下报告) 在这里
 //   存档 save: GUI 线程只拷一份时间线快照 (结构化结果随台面变, 先各取 Res::save 摘下), 序列化 / 成文 / 写盘在落盘线程;
 //     只留最新一份 (后到的顶掉还没写的), 读本会话存档前 flush, 析构前写完
-//   会话目录 output/agent/<模式>/sessions/<池>/<层>/<持有期>/chat/<时间>/ (disk::AgentChat 单元, 各文件一个节点, 一律经 disk:: 读写;
+//   会话目录 output/agent/<模式>/sessions/<池>/<层>/<持有期>/chats/<时间>/ (disk::AgentChat 单元, 各文件一个节点, 一律经 disk:: 读写;
 //     system.md / session.json / brief.json 任一读不回 (含存了的结构化结果) 即整个会话目录删):
 //     system.md     系统提示 (开会话时写一次)
 //     session.json  整份存档 (Mine 的设置 + 时间线; 调用的结构化结果只存 Res::save 给的, 载入时读回 (load_results) 再在当前台面上复原 (Rig::restore))

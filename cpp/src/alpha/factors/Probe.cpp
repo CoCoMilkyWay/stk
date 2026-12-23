@@ -2,6 +2,7 @@
 #include "alpha/factors/Probe.hpp"
 
 #include "lib/factor/stat/Book.hpp" // book_rows / FactorBooks
+#include "lib/math/stat/Stat.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -117,8 +118,7 @@ std::vector<YearStat> years_of(const std::vector<base::Ymd> &dates, const HoldP 
       if (!std::isnan(wins[i]))
         w.push_back(wins[i]);
     }
-    std::sort(w.begin(), w.end());
-    const double med = w.empty() ? 0.0 : 0.5 * (w[(w.size() - 1) / 2] + w[w.size() / 2]);
+    const double med = w.empty() ? 0.0 : math::median(w);
     out.push_back({.year = y,
                    .n = s.n,
                    .wins = static_cast<int>(w.size()),

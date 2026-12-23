@@ -32,7 +32,7 @@ ResPtr run_find_tried(const Call &c, Seat &s) {
     t.rows.push_back({r.name, r.name_cn, def(r.verdict).out, w ? "`" + w->expr + "`" : "—", w ? Cell(text::r3(w->score), w->score) : Cell("—"),
                       w ? Cell(text::r3(w->mono), w->mono) : Cell("—"), w ? Cell(text::fmt("%.0f", w->turn), w->turn) : Cell("—"),
                       !g ? std::string("—") : miss.empty() ? std::string("达")
-                                                           : "未达 (" + text::join(miss, " · ") + ")",
+                                                           : "未达 (" + base::str::join(miss, " · ") + ")",
                       shelved ? "已在库" : "—", "`" + r.tmpl + "`", r.note});
   }
   ls.table(*res, "候选",

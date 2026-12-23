@@ -4,6 +4,7 @@
 #include "features/schema/Integrity.hpp"
 #include "features/store/Lib.hpp"
 #include "lib/base/text/Format.hpp"    // base::fmt_width
+#include "lib/base/text/Str.hpp"       // split
 #include "lib/disk/Json.hpp"           // sig4
 #include "lib/kit/chart/Sparkline.hpp" // 迷你图 (分布 / 日内频谱 列)
 #include "lib/kit/table/Sheet.hpp"     // SheetKey / sheet_order: 表头排序
@@ -137,18 +138,9 @@ std::string str_text(const char *v) { return v; }
 // (由自然序排 1,5,10), 而不会被 "_1"/"10" 的 bigram 巧合干扰.
 // ============================================================================
 
-// 按 sep 切分 (空段丢弃)
-std::vector<std::string> split(std::string_view s, char sep) {
-  std::vector<std::string> out;
-  for (size_t start = 0; start <= s.size();) {
-    const size_t e = std::min(s.find(sep, start), s.size());
-    if (e > start)
-      out.emplace_back(s.substr(start, e - start));
-    start = e + 1;
-  }
-  return out;
-}
+// 非空段的升序去重集
 std::vector<std::string> sorted_set(std::vector<std::string> v) {
+  std::erase(v, std::string());
   std::sort(v.begin(), v.end());
   v.erase(std::unique(v.begin(), v.end()), v.end());
   return v;
@@ -164,7 +156,10 @@ std::string strip_digits(std::string_view s) {
   return b == std::string::npos ? std::string() : out.substr(b, e - b + 1);
 }
 // token 集合 (按 '_' 切, 聚类主信号: mcap / mcap_cs 共享 "mcap") / bigram 集合 (次信号: mcap ↔ fmcap 靠此靠近)
-std::vector<std::string> token_set(const std::string &s) { return sorted_set(split(s, '_')); }
+std::vector<std::string> token_set(const std::string &s) {
+  const std::vector<std::string_view> t = base::str::split(s, "_");
+  return sorted_set(std::vector<std::string>(t.begin(), t.end()));
+}
 std::vector<std::string> bigram_set(const std::string &s) {
   std::vector<std::string> out;
   for (size_t i = 0; i + 1 < s.size(); ++i)
@@ -246,7 +241,7 @@ std::vector<int> topo_cluster_group(const std::vector<int> &group, const std::ve
     local_of.emplace(code(i), i);
   std::vector<std::vector<int>> deps(n);
   for (int i = 0; i < n; ++i)
-    for (const std::string &c : split(deps_list[group[i]], ';'))
+    for (const std::string_view c : base::str::split(deps_list[group[i]], ";"))
       if (const auto it = local_of.find(c); it != local_of.end())
         deps[i].push_back(it->second);
 
@@ -667,7 +662,12 @@ const Column kColumns[] = {
        if (r.deps.empty())
          ImGui::TextDisabled("—");
        else
-         text_tip(r.deps.c_str(), r.deps.c_str()); }, .sort = [](const Row &r) -> kit::SheetKey { return r.deps; }, .key = "deps", .dump = [](const Row &r) -> json { return split(r.deps, ';'); }},
+         text_tip(r.deps.c_str(), r.deps.c_str()); }, .sort = [](const Row &r) -> kit::SheetKey { return r.deps; }, .key = "deps", .dump = [](const Row &r) -> json {
+       json j = json::array();
+       if (!r.deps.empty())
+         for (const std::string_view d : base::str::split(r.deps, ";"))
+           j.push_back(std::string(d));
+       return j; }},
 };
 constexpr int kNumCols = static_cast<int>(std::size(kColumns));
 

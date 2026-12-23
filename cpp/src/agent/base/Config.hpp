@@ -1,5 +1,5 @@
 // agent 配置 (自成一体, 不进 lib/state/Config.hpp)
-//   内置大脑三后端 (agent/mind/Llm.hpp), 端点 / key / 默认连接见后端表 kBackends; key 不进仓库, 放本机 output/config/agent/keys.json:
+//   内置大脑三后端 (agent/mind/Mind.hpp), 端点 / key / 默认连接见后端表 kBackends; key 不进仓库, 放本机 output/config/agent/keys.json:
 //     智谱    HTTPS 443 对话补全 chat/completions; key = 开放平台 API Keys
 //     Cursor  HTTPS 443 Cloud Agents API; key = Dashboard → API Keys 的 user API key (一段对话一个无仓库 agent, 首次起 VM 分钟级)
 //     Devin   本机 devin acp 子进程 (Agent Client Protocol, stdio JSON-RPC); key = app.devin.ai Settings → Devin API → PATs 的 cog_ token
@@ -87,7 +87,7 @@ inline const ConstDef *const_of(std::string_view key) {
 // ---- 落盘 (disk::, 布局见 lib/disk/Disk.hpp; <模式> = main | test, test = 自检会话) ----
 //   output/agent/<模式>/sessions/<池>/<层>/<持有期>/
 //     factors/ × weights/               候选因子基 × 本作用域的权重 (与正式的基 / 权重同格式; 入库 = 基进 output/alpha/factors/<层>/, 权重进 output/alpha/weights/<池>/<层>/)
-//     chat/<时间>/                      一段会话的存档与可读日志 (session.json / brief.json / system.md / log.md / report.md)
+//     chats/<时间>/                     一段会话的存档与可读日志 (session.json / brief.json / system.md / log.md / report.md)
 //   output/agent/<模式>/notes/<类>.jsonl 全局记录, 一类一个文件 (发现 / 反馈 / 特征申请; agent/rig/Notes.hpp)
 //   output/run/agent/
 //     remote.json                       外部 agent 的 MCP 地址 {"url": …} (程序一开即写; py/agent/cli.py 读它)

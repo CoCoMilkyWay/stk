@@ -44,6 +44,7 @@
 //   出错策略: 表达式来自人 / agent / 落盘文件, 不合法是**正常输入** → parse 返回 false + err, 不 assert; 内部不变量照旧 assert.
 #pragma once
 
+#include "lib/base/text/Str.hpp"
 #include "lib/factor/contract/Contract.hpp"
 #include "lib/factor/contract/OpTable.hpp"
 #include "lib/factor/stat/Contract.hpp" // Frame / ts_norm_d (root_frame)
@@ -832,19 +833,9 @@ private:
   }
 
   // 原因前附位置与其前后片段 (‸ 指位; 片段端点退到 UTF-8 码点首字节)
-  bool lead(size_t i) const { return i >= s_.size() || (static_cast<unsigned char>(s_[i]) & 0xC0) != 0x80; }
-  std::string_view char_at(size_t i) const { // i 处的一个完整 UTF-8 字
-    size_t j = i + 1;
-    while (!lead(j))
-      ++j;
-    return s_.substr(i, j - i);
-  }
+  std::string_view char_at(size_t i) const { return s_.substr(i, base::str::fwd(s_, i, 1) - i); } // i 处的一个完整 UTF-8 字
   bool fail(size_t pos, const std::string &msg) {
-    size_t a = pos > 24 ? pos - 24 : 0, b = std::min(s_.size(), pos + 16);
-    while (!lead(a))
-      --a;
-    while (!lead(b))
-      ++b;
+    const size_t a = base::str::back(s_, pos > 24 ? pos - 24 : 0), b = base::str::back(s_, std::min(s_.size(), pos + 16));
     err_ = "位置 " + std::to_string(pos) + " (" + (a ? "…" : "") + std::string(s_.substr(a, pos - a)) + "‸" + std::string(s_.substr(pos, b - pos)) + (b < s_.size() ? "…" : "") +
            "): " + msg;
     return false;

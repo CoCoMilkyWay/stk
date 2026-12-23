@@ -25,7 +25,7 @@ std::string hay_in(const json &fields) {
   std::string hay;
   for (const auto &[k, v] : fields.items())
     hay += v.get_ref<const std::string &>() + '\n';
-  return text::lower(hay);
+  return base::str::lower(hay);
 }
 
 } // namespace

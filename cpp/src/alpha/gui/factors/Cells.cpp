@@ -1,6 +1,7 @@
 // Alpha → Factors 页: 表 —— 列提示 / 过滤 / 显示序 / 各格的画法
 #include "alpha/gui/factors/Common.hpp"
 
+#include "lib/base/text/Str.hpp"
 #include "lib/kit/chart/Sparkline.hpp"
 #include "lib/kit/chart/TodAxis.hpp"
 
@@ -485,12 +486,8 @@ void clipped_text(const std::string &s, float max_w, const ImVec4 &c) {
   }
   const float room = max_w - ImGui::CalcTextSize("…").x;
   size_t n = 0;
-  for (size_t j = 1; n < s.size(); n = j++) {
-    while (j < s.size() && (static_cast<unsigned char>(s[j]) & 0xC0) == 0x80)
-      ++j;
-    if (ImGui::CalcTextSize(s.data(), s.data() + j).x > room)
-      break;
-  }
+  for (size_t j = base::str::fwd(s, 0, 1); n < s.size() && ImGui::CalcTextSize(s.data(), s.data() + j).x <= room; j = base::str::fwd(s, j, 1))
+    n = j;
   ImGui::TextColored(c, "%.*s…", static_cast<int>(n), s.data());
 }
 

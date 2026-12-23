@@ -3,7 +3,7 @@
 
 #include "features/pool/Basket.hpp"
 #include "features/pool/Select.hpp"
-#include "market/quote/price/BasketRow.hpp"
+#include "market/quote/price/Synth.hpp"
 
 namespace market::quote {
 

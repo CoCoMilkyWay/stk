@@ -10,6 +10,7 @@
 #include "features/store/Lib.hpp"
 #include "lib/base/container/Csr.hpp"
 #include "lib/base/thread/Exec.hpp"
+#include "lib/base/thread/Progress.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/stat/Contract.hpp" // LabelPlanes
 #include "lib/factor/stat/Fold.hpp"     // BookLines (选池账)
@@ -85,13 +86,6 @@ inline constexpr size_t kClasses = [] {
 inline constexpr uint16_t kOut = static_cast<uint16_t>(kClasses); // 不在市
 bool covers(const Spec &s, size_t c);                             // 类 c 在 s 的切片内
 
-using Cancel = std::atomic<bool>;
-// 进度: 开工报待做行数 / 每做完一行报一次 (都可空)
-struct Tick {
-  std::function<void(size_t)> begin;
-  std::function<void()> step;
-};
-
 using Aid = uint16_t; // all.bar 轴下标
 
 // 一行的次序: seq [len] = 有限键资产按 (键, 下标) 升序 + 在市者在 seq 里的位置 pos 按 (类, 位置) 升序 (类段长 n [kClasses])
@@ -148,10 +142,10 @@ struct Strip {
   // 资产 a 在行 q 收盘的持仓权 = 源行 r 的目标权 (等权 1 / 加权 mcap) × 漂移 d 的 r → q 增长比 (r ≤ q; r = q → 目标权)
   float omega(size_t r, size_t q, size_t a, Weight w, Drift d) const;
 };
-// all.bar 库 lib 的原料带: 每进程代一份, 已落盘日多出的行增量补 (轴变 / 旧行不再是前缀 → 重建); 取消 / 库判废 → nullptr
-std::shared_ptr<const Strip> strip(const store::Lib &lib, const Cancel *cancel = nullptr, const Tick &tick = {});
-// 风格 st 的次序 rk 补到 t 的末行 (rk 已排的行 = t 的同谱系前缀行; 只用原料带的风格不读库); 取消 / 库判废 → false (rk 不变)
-bool rank(const store::Lib &lib, const Strip &t, Style st, base::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, Orders &rk);
+// all.bar 库 lib 的原料带: 每进程代一份, 已落盘日多出的行增量补 (轴变 / 旧行不再是前缀 → 重建; 进度 Loading = 行数); 取消 / 库判废 → nullptr
+std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog);
+// 风格 st 的次序 rk 补到 t 的末行 (rk 已排的行 = t 的同谱系前缀行; 只用原料带的风格不读库; 进度 Loading = 行数); 取消 / 库判废 → false (rk 不变)
+bool rank(const store::Lib &lib, const Strip &t, Style st, base::exec::ForkJoin &ex, const std::atomic<bool> &cancel, base::Progress &prog, Orders &rk);
 
 // 选股: 次序 = s 的风格的; 行内切片, 有限键覆盖率 (次序内 / 切片内在市) < kCover → 空 (键未到齐时不按残缺截面截两端, 不建仓);
 //   否则自次序的一端往里取前 N: 低端 / 高端 (并列时低端取下标小的, 高端取下标大的; 不足 N 则全取)
@@ -191,8 +185,8 @@ struct Picks {
   // 交易日 d 所在的子池: in [A] |= 各子池 d 的成员之位
   void pools(base::Ymd d, std::span<PoolMask> in) const;
 };
-// all.bar 库 lib 的选股表: 每进程代一份, 随原料带增量补行 (原料带重建 → 重建); 取消 / 库判废 → nullptr
-std::shared_ptr<const Picks> picks(const store::Lib &lib, const Cancel *cancel = nullptr, const Tick &tick = {});
+// all.bar 库 lib 的选股表: 每进程代一份, 随原料带增量补行 (原料带重建 → 重建; 进度 Loading = 原料带行数 / 新行数); 取消 / 库判废 → nullptr
+std::shared_ptr<const Picks> picks(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog);
 // 子池 p (≥ 1) 在交易日 d 的成员 (= picks(lib)->of(p, d)): 只读源行那一日 (原料带行 / 键 / 选股都是逐行的, 同一份核), 不建全史; 无源 = 空; 库判废 → assert
 //   tmp = 实盘的临时日 (行接在已落盘日之后, 源行落在其上即读内存行)
 std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Tmp &tmp = {});

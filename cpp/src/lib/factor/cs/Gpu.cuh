@@ -22,8 +22,8 @@
 //   全程 branchless, 出口 dev::store 保证 ov/om 永不含 NaN/inf.
 #pragma once
 
+#include "lib/factor/contract/Contract.cuh"
 #include "lib/factor/contract/Contract.hpp"
-#include "lib/factor/contract/Gpu.cuh"
 #include "lib/factor/contract/OpTable.hpp"
 #include "lib/factor/stat/Contract.hpp"
 

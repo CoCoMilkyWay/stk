@@ -138,7 +138,7 @@ Result res_of(const alpha::factors::FeatureTable &ft, const SpanCache &spans, co
     if (const auto it = mem->find(file); it != mem->end() && same_weights(it->second, f))
       f = it->second;
   Result r{.file = f.file, .name = f.name_en, .name_cn = f.name_cn, .tmpl = f.tmpl, .note = f.note, .ret = f.ret};
-  r.hay = text::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
+  r.hay = base::str::lower(r.name + '\n' + r.name_cn + '\n' + r.tmpl + '\n' + r.note);
   bool opened = true;
   Period now;
   if (!f.tmpl.empty()) {
@@ -255,8 +255,8 @@ std::string kin_name(const std::vector<const Leaf *> &g) {
   for (const std::vector<std::string> &v : at)
     all *= v.size();
   if (all != g.size())
-    return text::join(g, ", ", [](const Leaf *l) { return leaf_col(l->code); });
-  return text::join(at, "_", [](const std::vector<std::string> &v) { return v.size() > 1 ? "{" + text::join(v, ",") + "}" : v.front(); });
+    return base::str::join(g, ", ", [](const Leaf *l) { return leaf_col(l->code); });
+  return base::str::join(at, "_", [](const std::vector<std::string> &v) { return v.size() > 1 ? "{" + base::str::join(v, ",") + "}" : v.front(); });
 }
 
 // ============================================================================
@@ -429,7 +429,7 @@ void Desk::bind(const Ground &g, const Scope &sc, bool test) {
            .family = features::node_family(m.file),
            .src = src};
     x.kin = leaf_kin(x.code) + "|" + x.tf;
-    x.hay = text::lower(x.code + "\n" + x.name_cn + "\n" + x.formula + "\n" + x.desc + "\n" + x.tf + "\n" + x.family);
+    x.hay = base::str::lower(x.code + "\n" + x.name_cn + "\n" + x.formula + "\n" + x.desc + "\n" + x.tf + "\n" + x.family);
     if (impl_->open.leaves[i]) {
       on[src] = true;
       opened_ids.push_back(static_cast<alpha::factors::LeafId>(i));

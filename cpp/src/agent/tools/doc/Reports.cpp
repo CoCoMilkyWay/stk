@@ -60,8 +60,8 @@ ResPtr run_doc_reports(const Call &c, Bay &) {
     for (const std::string &a : d.approaches)
       if (std::ranges::find(aps, L.cn.at(a)) == aps.end())
         aps.push_back(L.cn.at(a));
-    t.rows.push_back({"`" + d.id + "`", value_cn(d.value), d.primary, text::join(aps, " · "), std::to_string(d.factors.size()),
-                      d.findings.empty() ? "—" : text::head(text::flat(d.findings[0]), kBrief)});
+    t.rows.push_back({"`" + d.id + "`", value_cn(d.value), d.primary, base::str::join(aps, " · "), std::to_string(d.factors.size()),
+                      d.findings.empty() ? "—" : base::str::head(base::str::flat(d.findings[0]), kBrief)});
   }
   ls.table(R, "研报", {"结论是标注卡的第一条"}, std::move(t));
   return res;

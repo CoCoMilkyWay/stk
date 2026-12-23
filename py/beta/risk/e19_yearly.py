@@ -1,7 +1,7 @@
 # 逐年: 基准池 vs 剔 A 组 (非价量 / 全部) 的年收益差
-import numpy as np, polars as pl, cands2, statefx as s, core, warnings
+import numpy as np, polars as pl, cands_ext, statefx as s, core, warnings
 warnings.filterwarnings('ignore')
-F = cands2.build()
+F = cands_ext.build()
 A = ['近5日有跌停', '近20日复牌 (停≥5日)', '可能终止上市≤60d', '股价<2元', '近60日曾ST', '审计非标≤250d', '日均额<500万', '龙虎榜净卖>10%≤20d',
      '市值<6亿', '额放大>3倍', '净资产<0', '近250日曾ST', '无法按期披露≤120d', '应收/营收>100%']
 NP = ['可能终止上市≤60d', '近60日曾ST', '审计非标≤250d', '净资产<0', '近250日曾ST', '无法按期披露≤120d', '应收/营收>100%', '快报净资产<0≤120d', '可能暂停上市≤250d',

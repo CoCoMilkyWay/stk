@@ -1,10 +1,11 @@
 #include "beta/risk/Study.hpp"
 
+#include "data/asset/Notice.hpp"        // react_at
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
 #include "features/store/Reader.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/factor/stat/Contract.hpp" // kEoSell
-#include "lib/math/stat/Stat.hpp"       // quantile_sorted
+#include "lib/math/stat/Stat.hpp"       // quantile_sorted / median
 
 #include <algorithm>
 #include <array>
@@ -65,8 +66,8 @@ Dist dist_of(std::vector<float> &v) {
 } // namespace
 
 std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::shared_ptr<const Strip> t, std::shared_ptr<const Events> ev,
-                                       const features::pool::Cancel *cancel, const features::pool::Tick &tick) {
-  const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+                                       const std::atomic<bool> &cancel, base::Progress &prog) {
+  const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
   const size_t E = ev->events.size(), R = t->days(), A = t->A();
   auto w = std::make_shared<Windows>();
   w->events = ev, w->strip = t;
@@ -75,7 +76,7 @@ std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::sha
   for (size_t e = 0; e < E; ++e) {
     const Event &x = ev->events[e];
     const Doc &d = ev->docs[ev->of[e][0]];
-    const size_t a = t->axis.sub_of(x.id), cut = d.minute >= kAfterClose ? base::upper(t->dates, d.d) : base::lower(t->dates, d.d); // cut = 反应日行
+    const size_t a = t->axis.sub_of(x.id), cut = data::asset::react_at(t->dates, d.d, d.minute); // cut = 反应日行
     if (a == A || cut == 0 || cut >= R)
       continue;
     const int b = static_cast<int>(cut) - 1;
@@ -103,8 +104,7 @@ std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::sha
   std::vector<features::store::Reader::DayColumns> dc(static_cast<size_t>(ex.threads()));
   for (features::store::Reader::DayColumns &c : dc)
     c.bind(A, features::L_1day, cols);
-  if (tick.begin)
-    tick.begin(rows.size());
+  prog.begin(base::Phase::Loading, rows.size());
   ex.tasks(static_cast<int>(rows.size()), [&](int i, int tid) {
     if (cancelled())
       return;
@@ -123,8 +123,7 @@ std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::sha
       const bool ts = features::metacol::data_valid(c.at(0, kWTs, a)), gate = ts && features::metacol::data_valid(c.at(0, kWCs, a));
       w->cell[g] = {c.at(0, kWOpen, a), c.at(0, kWHigh, a), c.at(0, kWLim, a), c.at(0, kWPre, a), static_cast<uint8_t>(ts), features::metacol::entry_code(gate, c.get(0, kWEo, a))};
     }
-    if (tick.step)
-      tick.step();
+    prog.publish(1);
   });
   if (cancelled() || rd.stale())
     return nullptr;
@@ -160,13 +159,6 @@ int group_of(float v, const float *cut) {
     ++g;
   return g;
 }
-float median_of(std::vector<float> &v) {
-  if (v.empty())
-    return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
 
 } // namespace
 
@@ -178,7 +170,7 @@ void smooth(const float *y, float *out) {
     for (int j = std::max(1, h - k); j <= std::min(kH - 1, h + k); ++j)
       if (std::isfinite(y[j]))
         v.push_back(y[j]);
-    out[h] = h == 0 || k == 0 || v.empty() ? y[h] : median_of(v);
+    out[h] = h == 0 || k == 0 || v.empty() ? y[h] : static_cast<float>(math::median(v));
   }
 }
 
@@ -200,13 +192,7 @@ Bench bench(const Windows &w, const features::pool::Picks *pk, features::PoolId 
     const int b = rows[static_cast<size_t>(i)];
     // 成员 + 波动 → 组 (各成员恒在全体组)
     std::vector<features::pool::Aid> mem;
-    if (pk) {
-      const std::span<const features::pool::Aid> m = pk->of(p, t.dates[static_cast<size_t>(b)]);
-      mem.assign(m.begin(), m.end());
-    } else
-      for (size_t a = 0; a < A; ++a)
-        if (t.cls[static_cast<size_t>(b) * A + a] != features::pool::kOut)
-          mem.push_back(static_cast<features::pool::Aid>(a));
+    each_member(t, pk, p, static_cast<size_t>(b), [&](size_t a) { mem.push_back(static_cast<features::pool::Aid>(a)); });
     std::vector<float> vol(mem.size()), fin;
     for (size_t j = 0; j < mem.size(); ++j)
       if (std::isfinite(vol[j] = vol_at(t, mem[j], b)))
@@ -229,7 +215,7 @@ Bench bench(const Windows &w, const features::pool::Picks *pk, features::PoolId 
     };
     const auto settle = [&](float *dst, size_t stride) {
       for (int g = 0; g < kGroups; ++g) {
-        dst[static_cast<size_t>(g) * stride] = median_of(by[g]);
+        dst[static_cast<size_t>(g) * stride] = static_cast<float>(math::median(by[g]));
         by[g].clear();
       }
     };

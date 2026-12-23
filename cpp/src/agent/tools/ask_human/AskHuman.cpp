@@ -54,8 +54,8 @@ void AskRes::redo() {
       v.emplace_back("没照你的推荐: " + picked(q, q.recommended));
     p.h4(std::to_string(i + 1) + ". " + q.prompt).bullets(std::move(v));
   }
-  p.h4("附言").bullets({asked.note.empty() ? std::string("(无)") : text::flat(asked.note)});
-  title = std::to_string(asked.qs.size()) + " 个问题 · " + text::head(asked.qs.front().prompt, kTitleChars);
+  p.h4("附言").bullets({asked.note.empty() ? std::string("(无)") : base::str::flat(asked.note)});
+  title = std::to_string(asked.qs.size()) + " 个问题 · " + base::str::head(asked.qs.front().prompt, kTitleChars);
   gist = "原文照留 (问答不折)", keep = true;
 }
 

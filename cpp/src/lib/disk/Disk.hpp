@@ -190,7 +190,7 @@ enum class Seg : std::uint8_t {
   X(AgentFactorFile,   AgentFactors,      File,   Factor,    "",                  ".json",    false, Hand,  false) \
   X(AgentWeights,      AgentScope,        Dir,    Lit,       "weights",           "",         false, Nil,   false) \
   X(AgentWeightFile,   AgentWeights,      File,   Factor,    "",                  ".json",    false, Cache, false) \
-  X(AgentChats,        AgentScope,        Dir,    Lit,       "chat",              "",         false, Nil,   false) \
+  X(AgentChats,        AgentScope,        Dir,    Lit,       "chats",             "",         false, Nil,   false) \
   X(AgentChat,         AgentChats,        Unit,   Stamp,     "",                  "",         false, Nil,   false) \
   X(AgentChatSystem,   AgentChat,         File,   Lit,       "system.md",         "",         false, Cache, false) \
   X(AgentChatSession,  AgentChat,         File,   Lit,       "session.json",      "",         false, Cache, false) \

@@ -1,17 +1,17 @@
 // Stat 行核的设备版 (CUDA, sm_75; 契约 lib/factor/stat/Contract.hpp): 一行的 rank 核 / 一 warp 一 (t, hold) 的 Row
-//   stat/Gpu.cuh 用, 与 stat/Host.hpp 对仗 (同一组行核同名同参序, 一边宿主一边设备).
+//   stat/Gpu.cuh 用, 与 stat/Row.hpp 对仗 (同一组行核同名同参序, 一边宿主一边设备).
 //   契约公式 (ord / r16 / group_of / tail / pair_add / pearson_int / finish_row) 是 HOST_DEV, 设备直接调主机那一份, 这里不复刻;
 //   视图 (Plane / Batch / Labels / Span) 也是契约那一份.
 //
 //   【布局】SoA 行主序 [T][A]; 一行 = 一个截面. 候选批 Batch = C 张 Plane (kernel 参数区, 128 × 16 B = 2 KB);
 //           r16 工作区 rx[c][T][A] (u16). Stat 是 C = 1 的特例.
-//   【rank_rows】grid (T, C) 一行一 block (kRB = 512 线程): 一行的保序键经片上排序核 factor::gpu::dev::sort_keys (lib/factor/contract/Gpu.cuh, CS 序统计族同一核) (cub::BlockRadixSort, 只排键)
+//   【rank_rows】grid (T, C) 一行一 block (kRB = 512 线程): 一行的保序键经片上排序核 factor::gpu::dev::sort_keys (lib/factor/contract/Contract.cuh, CS 序统计族同一核) (cub::BlockRadixSort, 只排键)
 //     排好进 shared, 每格以自己的键二分查 less / eq → r16. 无效键 = kNoKey (= factor::gpu::dev::kPadKey) 排最后, n = 首个 kNoKey 的位置.
 //     ITEMS (每线程元素数) 按 A 分四级 2 / 6 / 10 / 16 (A ≤ 1024 / 3072 / 5120 / 8192).
 //     同一个核给因子批 (SrcX: 池内 g ∧ m) 与标签 (SrcY: fp16 平面, C = 1) 用, 只换行源; 行源 row(c, 行首) 给出取键器
-//     KeyX / KeyY (行视图, 与 Host.hpp 同名同形).
+//     KeyX / KeyY (行视图, 与 Row.hpp 同名同形).
 //   【quant_rows】TS: 分位直接量化 (r16_quant), 逐格无关, grid (·, C). 两核出口按方向 d 定向 (契约【方向 Dir】).
-//   【row_stat】= 换手侧 lag_row + 标签侧 label_row (与 Host.hpp 同构; 尾部和在寄存器里攒, 下标编译期定). 一 warp 算一 (t, hold) 行 → Row, **全 lane 同值**
+//   【row_stat】= 换手侧 lag_row + 标签侧 label_row (与 Row.hpp 同构; 尾部和在寄存器里攒, 下标编译期定). 一 warp 算一 (t, hold) 行 → Row, **全 lane 同值**
 //     (收尾 finish_row 在 32 lane 冗余算: SIMT 下与 lane 0 独算同耗时,
 //     省掉 lane 间搬运; 消费端 lane 0 落 Row 或 lane k 取 group[k] 都直接从寄存器拿). 一行只有 A ≤ kMaxA 格, 块级归约是纯栅栏延迟瓶颈,
 //     所以一遍 A 轴 lane 跨步 32, 累加器全在寄存器 + 每 lane **独占**的 smem 分组槽 (Slots, [warp][组][lane] 布局, 32 lane 落 32 连续字,
@@ -21,7 +21,7 @@
 //   【禁用】--use_fast_math: pearson_int 的除法 / 开方要与 host 逐位一致.
 #pragma once
 
-#include "lib/factor/contract/Gpu.cuh" // 片上排序核 factor::gpu::dev::sort_keys (GPU 后端内 CS 序统计族与 Stat 秩同一份)
+#include "lib/factor/contract/Contract.cuh" // 片上排序核 factor::gpu::dev::sort_keys (GPU 后端内 CS 序统计族与 Stat 秩同一份)
 #include "lib/factor/stat/Contract.hpp"
 #include "lib/factor/stat/Pos.hpp"
 
@@ -90,7 +90,7 @@ __device__ __forceinline__ void lag_row(const uint16_t *rx, const uint16_t *rlag
 }
 
 // 标签侧 (t → t+h): rx = 本行 r16, lb / eo 已偏到行首 (交接链回看 / 前看同块其他行; 本行池基准 mk / 满仓 cap 按 c.t 取), c = 本行交接链
-// → r 的 ric / market / cap / group / n_held / ok (全 lane 同值, 绝对口径; 组与尾部按 Pos.hpp 一次 walk 出层级, 与 Host.hpp 同式). gs / gc = 本 warp 的分组槽,
+// → r 的 ric / market / cap / group / n_held / ok (全 lane 同值, 绝对口径; 组与尾部按 Pos.hpp 一次 walk 出层级, 与 Row.hpp 同式). gs / gc = 本 warp 的分组槽,
 // 连续调用间的槽复用由函数内首个 __syncwarp 保护. 调用方已排除段末尾部
 __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, Row &r, float (*gs)[32],
                                           uint16_t (*gc)[32], int lane) {
@@ -176,7 +176,7 @@ __device__ __forceinline__ Row row_stat(const uint16_t *rx, const uint16_t *rlag
 
 namespace k {
 
-// ---- 取键器: 格 a (指针已偏到行首) → 保序键 / kNoKey (与 Host.hpp 同名同形) ----
+// ---- 取键器: 格 a (指针已偏到行首) → 保序键 / kNoKey (与 Row.hpp 同名同形) ----
 struct KeyX { // 因子一行, 只看池内 g ∧ m 的格 (契约【截面池 g】); g = m 即不看池
   const float *v;
   const uint8_t *m, *g;

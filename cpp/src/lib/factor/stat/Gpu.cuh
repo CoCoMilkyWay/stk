@@ -1,5 +1,5 @@
 // Stat 评估算子的 GPU 后端 (CUDA, sm_75 / RTX 2060 6GB / 336 GB·s⁻¹; nvcc)
-//   语义契约见 lib/factor/stat/Contract.hpp, 行核见 stat/Dev.cuh (rank_rows / quant_rows / row_stat). 本文件与 stat/Cpu.hpp 完全独立,
+//   语义契约见 lib/factor/stat/Contract.hpp, 行核见 stat/Row.cuh (rank_rows / quant_rows / row_stat). 本文件与 stat/Cpu.hpp 完全独立,
 //   流程同名同参序 (出口逐日 Sum[C][H][D]; 三级 = 宿主 Fold stat_of 按日序 merge, 与 CPU 同序). 唯一的累加核:
 //     stat_days  grid (⌈C · NB / kWarps⌉, H) × kWB, 一 warp 一 (候选, 整日段, 持有期): 段内逐行 row_stat → 当日 Sum (lane 0 攒头, lane q 攒组 q,
 //                与 Sum::add 同式) → day[c][h][d]; 段长 = 一日 (C = 1: 按日撒满 warp) / 整日 R ≥ kRows (C > 1: 同块 kWarps 个候选同一 (t, h),
@@ -9,8 +9,8 @@
 #pragma once
 
 #include "lib/factor/stat/Contract.hpp"
-#include "lib/factor/stat/Dev.cuh"
 #include "lib/factor/stat/Fold.hpp"
+#include "lib/factor/stat/Row.cuh"
 
 #include <cassert>
 #include <cstdint>

@@ -4,6 +4,8 @@
 //   fail  = "[源] 对象: 原因"                          一次性故障 (放弃 / 断言前)
 //   retry = "[源] 对象: 原因 (第 n 次失败, Ns 后重试)"  首次必报, 之后至多每分钟一行
 //   原因只留一句 (错误码 / 消息); 回包正文先经 clip 压成一行, 不带源码位置与整段回包
+#include "lib/base/text/Str.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -15,9 +17,7 @@ inline constexpr size_t kClip = 200; // clip 的截断长度 [字节]
 
 // 正文 → 一行 (换行 / 制表 → 空格); 超 kClip 截在 UTF-8 字边界并补 "…"
 inline std::string clip(std::string_view s) {
-  size_t n = std::min(s.size(), kClip);
-  while (n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80)
-    --n;
+  const size_t n = str::back(s, std::min(s.size(), kClip));
   std::string o(s.substr(0, n));
   std::ranges::replace_if(o, [](char c) { return c == '\n' || c == '\r' || c == '\t'; }, ' ');
   return n < s.size() ? o + "…" : o;

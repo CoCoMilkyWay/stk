@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,11 @@ struct Notice {
   std::string title;
   std::string url; // 附件完整地址
 };
+
+// 反应日 (公告风控的基准行 ⇄ 价图的公告标记同一份): 交易日轴 days (升序) 上首个能对公告作出反应的交易日的下标 (没有 = days.size()):
+//   发布时刻 ≥ kAfterClose (收盘后) → 发布日之后的首个; 否则 (盘前 / 盘中 / 只有日期的 0 点: 巨潮把当晚披露的记在次一交易日的 0 点) → 不早于发布日的首个
+inline constexpr int kAfterClose = 15 * 60;
+inline std::size_t react_at(std::span<const base::Ymd> days, base::Ymd d, int minute) { return minute >= kAfterClose ? base::upper(days, d) : base::lower(days, d); }
 
 // 一只 (轴码 "688511.SH") 的全部公告, 发布时刻降序; 读不回的月件跳过 (下轮同步重建)
 std::vector<Notice> load_notices(std::string_view code);

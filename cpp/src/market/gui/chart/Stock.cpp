@@ -153,11 +153,10 @@ void merge(PlotBars &s, int g) {
 }
 
 // ---- 公告标记 (只标开着的类, StockState::notice_sel): 衬底圆 + 类色单字 (同 OrderFlow 图2 事件道的画法, 小一号), 圆心 = 公告前最后一笔 (价 / 时刻) ⇒ 其右下一根即公告的冲击 ----
-//   生效日 = 收盘 (15:00) 及以后发布 → 次一交易日, 其余 → 当日或其后首个交易日 (非交易日顺延); 早于首日 → 不标
+//   生效日 = 反应日 (data::asset::react_at: 收盘 (15:00) 及以后发布 → 次一交易日, 其余 → 当日或其后首个交易日); 早于首日 → 不标
 //   圆心 = 生效日首根的上一根收 (无上一根 = 生效日日界上的前收); 晚于末日 (今晚的公告) = 末根收; 生效日的根不在本图 (视野外) → 不标
 //   只并同圆心的 (同一根: 同日 / 并根里的几日; 字 = 其中最要紧的类), 别的各画各的 (价 / 时刻两维, 极少相压); 相压时要紧的在上, 点中的最上;
 //   悬停列出鼠标下各标记的各条, 单击 = 点中标亮, 双击 = 开附件 (标记上不起框选 / 双击回家)
-constexpr int kCloseMinute = 15 * 60;
 constexpr size_t kMarkTipLines = 12;
 struct NoticeMark {
   size_t k; // 生效日 (日轴下标; = 日数 → 晚于末日)
@@ -171,8 +170,7 @@ std::vector<NoticeMark> notice_marks(const std::vector<data::asset::Notice> *all
   for (const data::asset::Notice &n : *all) {
     if (!(cats & notice_bit(n.cat)) || n.d < days.front())
       continue;
-    const auto it = n.minute >= kCloseMinute ? std::upper_bound(days.begin(), days.end(), n.d) : std::lower_bound(days.begin(), days.end(), n.d);
-    out.push_back({static_cast<size_t>(it - days.begin()), &n});
+    out.push_back({data::asset::react_at(days, n.d, n.minute), &n});
   }
   std::ranges::stable_sort(out, {}, &NoticeMark::k);
   return out;

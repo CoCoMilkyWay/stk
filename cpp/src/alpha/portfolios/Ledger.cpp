@@ -79,7 +79,7 @@ Rc BasketPass::init(Lease &F, const Job &j) {
   const Domain &dm = j.dm;
   assert(dm.pool == features::kAllPool && j.seg() == 1 && dm.rs.has(features::kAllBar));
   assert(j.n.x.size() == kPoolVals && "篮子作业的 X 叶 = 估值七叶 (need)");
-  pk_ = features::pool::picks(dm.rs.libs[features::kAllBar], &F.cancel);
+  pk_ = features::pool::picks(dm.rs.libs[features::kAllBar], F.cancel, F.progress);
   if (!pk_)
     return F.S.fail();
   assert(features::n_pools() <= static_cast<size_t>(features::kPoolBits));

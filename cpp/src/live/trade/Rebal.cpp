@@ -1,5 +1,6 @@
 #include "live/trade/Rebal.hpp"
 
+#include "lib/base/text/Str.hpp"
 #include "lib/disk/Disk.hpp"
 #include "live/broker/Base.hpp"
 #include "live/trade/Attrib.hpp" // free_of
@@ -656,28 +657,12 @@ std::vector<std::string> read_list(const std::string &name) {
     std::string_view text = file;
     if (text.starts_with("\xEF\xBB\xBF"))
       text.remove_prefix(3);
-    const auto trim = [](std::string_view s) {
-      const size_t a = s.find_first_not_of(" \t\r");
-      return a == std::string_view::npos ? std::string_view{} : s.substr(a, s.find_last_not_of(" \t\r") - a + 1);
-    };
     std::vector<std::string> rows;
-    size_t at = 0;
-    while (at < text.size()) {
-      size_t e = text.find('\n', at);
-      if (e == std::string_view::npos)
-        e = text.size();
-      const std::string_view line = text.substr(at, e - at);
-      at = e + 1;
-      if (trim(line).empty())
-        continue;
-      rows.emplace_back(trim(line.substr(0, line.find(','))));
-    }
-    if (!rows.empty()) {
-      std::string h = rows[0];
-      std::transform(h.begin(), h.end(), h.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-      if (h == "code")
-        rows.erase(rows.begin());
-    }
+    for (const std::string_view line : base::str::lines(text))
+      if (!base::str::trim(line).empty())
+        rows.emplace_back(base::str::trim(line.substr(0, line.find(','))));
+    if (!rows.empty() && base::str::lower(rows[0]) == "code")
+      rows.erase(rows.begin());
     std::vector<std::string> v;
     std::unordered_set<std::string> seen;
     for (const std::string &r : rows) {

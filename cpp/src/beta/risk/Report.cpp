@@ -1,4 +1,5 @@
 #include "beta/risk/Report.hpp"
+#include "beta/risk/Text.hpp"
 
 #include "data/asset/Notice.hpp"
 #include "data/fund/Axis.hpp"
@@ -43,11 +44,7 @@ constexpr size_t kDeepTitles = 8;           // 每个列几篇
 constexpr uint32_t kSpreadMin = 50;         // 全文缓存候选: 事件数下限
 constexpr size_t kSpreadTop = 20;
 
-std::string pc(float x) { return std::isfinite(x) ? base::strf("%+.1f%%", 100.0 * x) : std::string(base::kNa); }
-std::string share(double x) { return std::isfinite(x) ? base::strf("%.0f%%", 100.0 * x) : std::string(base::kNa); }
-std::string ratio(uint64_t a, uint64_t b) { return b ? share(static_cast<double>(a) / static_cast<double>(b)) : std::string(base::kNa); }
-std::string term(int h) { return h < 0 ? std::string(base::kNa) : h == 0 ? std::string("T+1开")
-                                                                         : "T+" + std::to_string(kTerms[static_cast<size_t>(h)].n); }
+std::string ratio(uint64_t a, uint64_t b) { return share(b ? static_cast<double>(a) / static_cast<double>(b) : static_cast<double>(kNaN)); }
 std::string cell(std::string s) {
   std::ranges::replace(s, '|', '/');
   return s;
@@ -124,10 +121,10 @@ void cond_table(std::string &md, const PoolOut &o) {
     const CondCrash &k = cs.conds[c];
     md += base::strf("| %s | %s | %d | %u/%u/%u |", kConds[c].name, kConds[c].group, kConds[c].hold, a.events, i.events, x.events);
     for (const int h : kTermCols)
-      md += " " + pc(a.d[kGross][h].med) + " |";
-    md += " " + pc(a.drop) + " @" + term(a.trough) + " | " + pc(i.drop) + " | " + pc(x.drop) + " | " + verdict(i, x) + " |";
-    md += " " + pc(a.d[kGross][20].p25) + " | " + share(a.d[kGross][20].neg) + " | " + share(a.sell1) + " |";
-    md += a.best < 0 ? std::string(" — |") : base::strf(" T+%d%s %s |", plan_day(a.best), plan_open(a.best) ? "开" : "收", pc(a.plan[a.best]).c_str());
+      md += " " + pct(a.d[kGross][h].med) + " |";
+    md += " " + pct(a.drop) + " @" + term_name(a.trough) + " | " + pct(i.drop) + " | " + pct(x.drop) + " | " + verdict(i, x) + " |";
+    md += " " + pct(a.d[kGross][20].p25) + " | " + share(a.d[kGross][20].neg) + " | " + share(a.sell1) + " |";
+    md += a.best < 0 ? std::string(" — |") : " " + plan_name(a.best) + " " + pct(a.plan[a.best]) + " |";
     const double prec = k.events ? static_cast<double>(k.hit) / k.events : static_cast<double>(kNaN);
     md += " " + share(prec) + " | " + (std::isfinite(prec) && cs.base() > 0.0f ? base::strf("%.1f", prec / cs.base()) : std::string(base::kNa)) + " |";
     md += " " + ratio(k.lead[kLeadWarn], cs.n) + " / " + ratio(k.lead[kLeadSync], cs.n) + " / " + ratio(k.lead[kLeadIn], cs.n) + " |\n";
@@ -145,7 +142,7 @@ void crash_table(std::string &md, const PoolOut &o) {
 
 void guard_row(std::string &md, const char *what, const char *period, size_t conds, const Guard &g, uint32_t crashes) {
   md += base::strf("| %s | %s | %zu | %s | %s | %s | %s |\n", what, period, conds, ratio(g.avoid, crashes).c_str(), ratio(g.sync, crashes).c_str(), ratio(g.flagged, g.rows).c_str(),
-                   g.fwd_n ? pc(static_cast<float>(g.fwd / static_cast<double>(g.fwd_n))).c_str() : base::kNa);
+                   pct(g.fwd_n ? g.fwd / static_cast<double>(g.fwd_n) : static_cast<double>(kNaN)).c_str());
 }
 
 // 找新条件: 两张模板表 (未覆盖暴跌的窗 ⇄ 全部暴跌的预警窗) + 最深的未覆盖暴跌的窗内标题
@@ -156,7 +153,7 @@ struct Rec {
   base::Ymd d;
   uint32_t id;
 };
-void discover(std::string &md, const ReportIn &in, const CrashStat &all, const features::pool::Cancel *cancel, const std::function<void()> &step) {
+void discover(std::string &md, const ReportIn &in, const CrashStat &all, const std::atomic<bool> &cancel, base::Progress &prog) {
   const features::pool::Strip &t = *in.w.strip;
   const size_t R = t.days(), A = t.A();
   const auto day = [&](int r) { return t.dates[static_cast<size_t>(std::clamp(r, 0, static_cast<int>(R) - 1))]; };
@@ -173,13 +170,13 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
   uint32_t n_crash[2] = {static_cast<uint32_t>(all.bare.size()), 0};
   for (uint32_t i = 0; i < in.cr.list.size(); ++i) {
     const Crash &c = in.cr.list[i];
-    if (t.cls[static_cast<size_t>(c.s - 1) * A + c.a] != features::pool::kOut)
+    if (member(t, nullptr, features::kAllPool, static_cast<size_t>(c.s - 1), c.a))
       wins[c.a].push_back({day(c.s - kLead), day(c.s - 2), i, 1}), ++n_crash[1];
   }
   const std::unordered_set<uint32_t> deep(all.bare.begin(), all.bare.begin() + static_cast<std::ptrdiff_t>(std::min(kDeep, all.bare.size())));
   const std::vector<base::Ymd> months = data::asset::notice_months();
   const data::fund::AssetAxis &axis = data::fund::asset_axis();
-  const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+  const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
 
   // 一遍: 全体公告的模板数 (按模板串的指纹计) + 暴跌窗内各篇的模板
   std::vector<std::vector<Rec>> part(months.size());
@@ -209,7 +206,7 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
   });
   if (cancelled())
     return;
-  step();
+  prog.publish(1);
   std::unordered_map<uint64_t, uint32_t> all_cnt;
   uint64_t n_all = 0;
   for (size_t m = 0; m < months.size(); ++m) {
@@ -240,7 +237,7 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
       x.eg = &r, x.all = all_cnt[base::hash::fnv(base::hash::kFnv, r.key)];
     ++x.crash, ++n_pairs[r.table];
   }
-  step();
+  prog.publish(1);
 
   constexpr const char *kTables[] = {"未覆盖暴跌的窗 [s − 20, s + 4] (起因多在其中)", "全部暴跌的预警窗 [s − 60, s − 2] (反应日在起跌之前, 可提前回避)"};
   for (int k = 0; k < 2; ++k) {
@@ -264,7 +261,7 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
     const Crash &c = in.cr.list[all.bare[i]];
     const uint32_t id = t.axis.global(c.a);
     md += base::strf("- **%s %s** 起跌 %s · %s · 深度 %s\n", code_of(id).c_str(), name_of(in.facts, id).c_str(), base::dash(t.dates[static_cast<size_t>(c.s)]).c_str(), kind_name(c.kind),
-                     pc(c.depth).c_str());
+                     pct(c.depth).c_str());
     std::vector<const Rec *> &ts = deep_titles[all.bare[i]];
     std::ranges::sort(ts, {}, [](const Rec *r) { return r->d; });
     for (size_t j = 0; j < std::min(kDeepTitles, ts.size()); ++j)
@@ -276,17 +273,12 @@ void discover(std::string &md, const ReportIn &in, const CrashStat &all, const f
 
 } // namespace
 
-bool report(const ReportIn &in, std::vector<MarkPool> &marks, const features::pool::Cancel *cancel, const features::pool::Tick &tick) {
-  const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<bool> &cancel, base::Progress &prog) {
+  const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
   const features::pool::Strip &t = *in.w.strip;
   const std::span<const features::store::PoolDef> pools = features::store::feature_pools();
   const size_t P = pools.size();
-  if (tick.begin)
-    tick.begin(P * (2 * kPeriodN + 4) + 2);
-  const auto step = [&] {
-    if (tick.step)
-      tick.step();
-  };
+  prog.begin(base::Phase::Running, P * (2 * kPeriodN + 4) + 2);
 
   const auto t_all = Clock::now();
   double took[kTooks] = {};
@@ -316,10 +308,10 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const features::po
       else
         o.st[k] = in.have && in.have_pool == pid ? *in.have : study(in.w, in.bench(pid), pk, {.pool = pid, .fee = in.fee});
       const auto t1 = Clock::now();
-      step();
+      prog.publish(1);
       o.cs[k] = crash_stat(in.cr, in.w, evs, o.st[k], pk, pid, kPeriods[k].lo, kPeriods[k].hi);
       took[kTookStudy] += secs(t0, t1), took[kTookCrash] += secs(t1, Clock::now());
-      step();
+      prog.publish(1);
     }
     md += base::strf("\n## %s\n\n### 条件 (按全期谷底升序)\n\n", pid == features::kAllPool ? "全市场" : pools[p].name_cn.c_str());
     marks.push_back(mark_pool(pools[p].name, o.st[kAll]));
@@ -341,7 +333,7 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const features::po
       const auto t0 = Clock::now();
       guard_row(md, what, kPeriods[k].name, n, guard(in.cr, in.w, evs, set, pk, pid, kPeriods[k].lo, kPeriods[k].hi), o.cs[k].n);
       took[kTookGuard] += secs(t0, Clock::now());
-      step();
+      prog.publish(1);
     };
     run("样本内选", pick, n_pick, kIn);
     run("样本内选", pick, n_pick, kOut);
@@ -355,7 +347,7 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const features::po
 
   md += "\n## 找新条件 (全市场 · 全期)\n";
   const auto t_disc = Clock::now();
-  discover(md, in, all_market.cs[kAll], cancel, step);
+  discover(md, in, all_market.cs[kAll], cancel, prog);
   took[kTookDiscover] = secs(t_disc, Clock::now());
   if (cancelled())
     return false;
@@ -370,7 +362,7 @@ bool report(const ReportIn &in, std::vector<MarkPool> &marks, const features::po
   for (size_t i = 0; i < std::min(kSpreadTop, spread.size()); ++i) {
     const size_t c = spread[i].second;
     const Dist &d = all_market.st[kAll].conds[c].d[kGross][20];
-    md += base::strf("| %s | %u | %s | %s | %s | %s | %s |\n", kConds[c].name, d.n, pc(d.med).c_str(), pc(d.p25).c_str(), pc(d.p5).c_str(), share(d.neg).c_str(), pc(spread[i].first).c_str());
+    md += base::strf("| %s | %u | %s | %s | %s | %s | %s |\n", kConds[c].name, d.n, pct(d.med).c_str(), pct(d.p25).c_str(), pct(d.p5).c_str(), share(d.neg).c_str(), pct(spread[i].first).c_str());
   }
   md += "\n## 用时\n\n";
   for (int k = 0; k < kTooks; ++k)

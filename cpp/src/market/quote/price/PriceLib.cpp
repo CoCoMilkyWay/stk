@@ -6,7 +6,7 @@
 #include "features/pool/Select.hpp"
 #include "features/store/Lib.hpp"
 #include "lib/disk/Snap.hpp"
-#include "market/quote/price/BasketRow.hpp"
+#include "market/quote/price/Synth.hpp"
 #include "market/quote/route/StockRoute.hpp"
 
 #include <set>
@@ -205,7 +205,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
     return true;
   }
   at_ = {};
-  const std::shared_ptr<const features::pool::Picks> pk = features::pool::picks(lib, &quit_);
+  const std::shared_ptr<const features::pool::Picks> pk = features::pool::picks(lib, quit_, *this);
   if (!pk || pk->strip->dates != dates) { // 库在落新日: 下趟再补
     doing.store(Step::Wait, std::memory_order_relaxed);
     return false;

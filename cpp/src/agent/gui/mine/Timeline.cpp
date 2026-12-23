@@ -198,14 +198,14 @@ bool call_entry(TaskAgentState &s, app::Mine &m, const Frame &fr, size_t i) {
   const bool last = i + 1 == m.timeline.size(), edit = last && m.phase() == Phase::Choose;
   const agent::TrialRes *k = as<agent::Tool::EvalFactor>(a);
   const agent::ToolMeta &meta = agent::def(a.call.tool);
-  const std::string full = a.call.text(), call = agent::text::head(full, kCallChars);
-  const std::string what = agent::text::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
+  const std::string full = a.call.text(), call = base::str::head(full, kCallChars);
+  const std::string what = base::str::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
                                                                                             : call);
   Head h{tool_col(a.call.tool), meta.id, meta.cn, base::dur(m.timeline[i].span.len(t)), a.span.began() ? base::dur(a.span.len(t)) : std::string(), what, color(state::TaskStatus::Kind::None),
          full + "\n\n思考 " + base::dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};
   if (a.span.ended()) {
     if (!a.out.ok && a.out.title.empty())
-      h.line = "没做成: " + std::string(agent::text::first_line(a.out.text));
+      h.line = "没做成: " + std::string(base::str::first_line(a.out.text));
     if (k && adopted.count(k->st.res.name))
       h.line += " · 已入库";
     h.tone = color(k ? kind_of(adopted, k->st.res) : a.out.ok ? state::TaskStatus::Kind::None
@@ -237,7 +237,7 @@ bool call_entry(TaskAgentState &s, app::Mine &m, const Frame &fr, size_t i) {
 // 第 i 步的回复不合协议: 展示 = 不合之处; prompt = 原回复与交回的重交要求
 void retry_entry(TaskAgentState &s, const app::Mine &m, const Cols &c, size_t i) {
   const agent::Step &sp = m.timeline[i];
-  const Head h{kColRetry, agent::def(Lane::Retry).id, agent::def(Lane::Retry).cn, base::dur(sp.span.len(m.now())), "", std::string(agent::text::first_line(sp.error)), color(state::TaskStatus::Kind::Error), sp.error};
+  const Head h{kColRetry, agent::def(Lane::Retry).id, agent::def(Lane::Retry).cn, base::dur(sp.span.len(m.now())), "", std::string(base::str::first_line(sp.error)), color(state::TaskStatus::Kind::Error), sp.error};
   entry(s, m, c, h, static_cast<int>(i) + 1, i + 1 == m.timeline.size(), [&] { wrapped(color(state::TaskStatus::Kind::Error), sp.error); }, [&] { exch(s, m, i); });
 }
 
@@ -282,7 +282,7 @@ void start_entry(TaskAgentState &s, const app::Mine &m, const Cols &c) {
   const app::Mine::Setup &st = m.setup;
   assert(m.system && "开会话即有系统提示");
   const std::string scope = std::string(st.test ? "自检 · " : "") + st.sc.label() + " · 近 " + std::to_string(st.sc.years) + " 年 · " + m.brain();
-  const Head h{kColStart, agent::def(Lane::Start).id, agent::def(Lane::Start).cn, "", "", scope + (st.remark.empty() ? "" : " · 要求: " + agent::text::flat(st.remark)), color(state::TaskStatus::Kind::None),
+  const Head h{kColStart, agent::def(Lane::Start).id, agent::def(Lane::Start).cn, "", "", scope + (st.remark.empty() ? "" : " · 要求: " + base::str::flat(st.remark)), color(state::TaskStatus::Kind::None),
                st.remark};
   entry(
       s, m, c, h, 1, false,
@@ -301,7 +301,7 @@ void start_entry(TaskAgentState &s, const app::Mine &m, const Cols &c) {
 // 研究员插话: 随第 i 条消息发出
 void memo_entry(TaskAgentState &s, const app::Mine &m, const Cols &c, size_t i) {
   const std::string &memo = m.timeline[i].memo;
-  const Head h{kColMemo, agent::def(Lane::Memo).id, agent::def(Lane::Memo).cn, "", "", agent::text::flat(memo), color(state::TaskStatus::Kind::None), memo};
+  const Head h{kColMemo, agent::def(Lane::Memo).id, agent::def(Lane::Memo).cn, "", "", base::str::flat(memo), color(state::TaskStatus::Kind::None), memo};
   entry(s, m, c, h, static_cast<int>(i) + 1, false, [&] { wrapped(memo); }, [&] { raw_part("memo", "附在消息末尾", app::memo_text(memo)); });
 }
 
@@ -341,7 +341,7 @@ void summary_block(const app::Mine &m, const Frame &fr) {
 // 流程的一笔 (停下 / 继续 / 作废的回复): 展示 = 一行 (停着时末一笔停下 = 停下汇总); prompt = 日志里的一节 (作废的回复原文在这)
 void beat_entry(TaskAgentState &s, const app::Mine &m, const Frame &fr, int n, const agent::LogMark &x, bool cur) {
   const bool drop = x.kind == agent::Beat::Drop;
-  const Head h{drop ? kColDrop : kColBeat, agent::def(x.kind).id, agent::def(x.kind).cn, "", "", agent::text::flat(x.line),
+  const Head h{drop ? kColDrop : kColBeat, agent::def(x.kind).id, agent::def(x.kind).cn, "", "", base::str::flat(x.line),
                color(drop ? state::TaskStatus::Kind::Error : cur ? state::TaskStatus::Kind::Ready
                                                                  : state::TaskStatus::Kind::None),
                x.line};

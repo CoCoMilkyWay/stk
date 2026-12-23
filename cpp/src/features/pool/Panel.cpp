@@ -88,7 +88,9 @@ Panel Panel::build(LibId lib, const fund::Panel &fund, std::span<const base::Ymd
     up = store::load_lib(parent->lib);
     assert(up.ready() && "上游库未建: 先算上游库");
     // 实盘 / 单日只读源行那一日 (picks_at); 多日走进程级选股表 (随原料带增量补); 两路同一份核, 成员逐位相同
-    const std::shared_ptr<const Picks> pk = !tmp && dates.size() > 1 ? picks(up) : nullptr;
+    const std::atomic<bool> never{false};
+    base::Progress quiet; // 选股表随原料带增量补 (多为沿用进程级那份): 不取消, 不报进度
+    const std::shared_ptr<const Picks> pk = !tmp && dates.size() > 1 ? picks(up, never, quiet) : nullptr;
     assert((tmp || dates.size() == 1 || pk) && "上游库判废 (头不符): 重算上游库");
     full.assign(dates.size() * n, 0);
     std::vector<Aid> one;

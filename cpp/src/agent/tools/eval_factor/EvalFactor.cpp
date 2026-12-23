@@ -207,7 +207,7 @@ Page TrialRes::page() const {
     head.push_back(read_of(std::move(read)));
   head.emplace_back(swept ? "Search: " + std::to_string(sw.slots.size()) + " 个自由参数, " + std::to_string(P) + " 个参数点算出了滚动窗" : std::string("Search: 没有自由参数, 只评模板本身这一点"));
   if (const std::vector<std::string> idle = idle_of(fills); !idle.empty())
-    head.emplace_back("窗退化: " + text::join(idle, " / ") + " 即输入本身, 这一层没起作用 (去掉它, 或说明为什么要窗)");
+    head.emplace_back("窗退化: " + base::str::join(idle, " / ") + " 即输入本身, 这一层没起作用 (去掉它, 或说明为什么要窗)");
   head.emplace_back(gate_line);
   p.h3("调参").h4("判优").bullets(std::move(head));
   Tab t{{"指标", swept && !fills.starts_with('`') ? "最佳 `" + fills + "`" : std::string("最佳")}, {}};

@@ -28,6 +28,7 @@
 #include "lib/rule/Fee.hpp"
 #include "lib/rule/Label.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -83,9 +84,9 @@ struct Windows {
   size_t wins() const { return wb.size(); }
   const Cell &at(size_t v, int k) const { return cell[v * kW + static_cast<size_t>(k)]; } // 窗 v; k = 行 − 基准行 ∈ [0, kW)
 };
-// 各事件的窗: 只读窗所覆盖的行 (进度: 行数); 取消 / 库判废 → nullptr
+// 各事件的窗: 只读窗所覆盖的行 (进度 Loading = 行数); 取消 / 库判废 → nullptr
 std::shared_ptr<const Windows> windows(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, std::shared_ptr<const Events> ev,
-                                       const features::pool::Cancel *cancel, const features::pool::Tick &tick);
+                                       const std::atomic<bool> &cancel, base::Progress &prog);
 
 // 基准: 逐个用到的基准行 b, 成员 (全A = pk 空: 行 b 在市 / 池 p 行 b 当日成员) 按波动率 (b 之前 kVolDays 日后复权日对数收益的标准差, 不足 kVolMin 日 = 缺) 分 kVolBins 档
 //   + 全体一组 (波动缺的事件股比它); 每组: 自 b 收盘起到第 k 日收盘 (k ∈ [−kPre, kW)) ⇄ 到第 d 日开盘 (d ∈ [1, kPlanDays]) 的后复权收益中位
@@ -115,6 +116,23 @@ enum Fill : int8_t { kFillNa = -1, // 不在库内 / 名义日已不在市 (退�
                      kFillOk,      // 可卖
                      kFillLimit,   // 封跌停
                      kFillHalt };  // 停牌
+
+// 池 p 在行 r 的成员 (pk 空 = 全A在市): 依次 fn(a) ⇄ a 是否成员 (基准组 / 暴跌的池筛 / 找新条件的暴跌窗同一份)
+template <class Fn>
+void each_member(const features::pool::Strip &t, const features::pool::Picks *pk, features::PoolId p, size_t r, Fn &&fn) {
+  if (pk) {
+    for (const features::pool::Aid a : pk->of(p, t.dates[r]))
+      fn(static_cast<size_t>(a));
+    return;
+  }
+  const size_t A = t.A();
+  for (size_t a = 0; a < A; ++a)
+    if (t.cls[r * A + a] != features::pool::kOut)
+      fn(a);
+}
+inline bool member(const features::pool::Strip &t, const features::pool::Picks *pk, features::PoolId p, size_t r, size_t a) {
+  return pk ? std::ranges::binary_search(pk->of(p, t.dates[r]), static_cast<features::pool::Aid>(a)) : t.cls[r * t.A() + a] != features::pool::kOut;
+}
 
 struct Filter {
   features::PoolId pool = features::kAllPool; // 全市场 = 不按池筛, 基准全A

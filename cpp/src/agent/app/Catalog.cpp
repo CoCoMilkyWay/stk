@@ -67,7 +67,7 @@ std::string hold_miss(const state::SharedData &data, const Scope &sc) {
     return "该层无可搜持有期 (标签未建)";
   if (std::ranges::contains(hs, static_cast<int>(sc.hold), &Choice::key))
     return {};
-  return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + text::join(hs, " / ", &Choice::name) + ")";
+  return "持有期 " + hold_name(sc.hold) + " 在该层不可搜 (可选 " + base::str::join(hs, " / ", &Choice::name) + ")";
 }
 std::string open_miss(const state::SharedData &data, const Scope &sc) {
   const std::shared_ptr<const alpha::factors::FeatureTable> ft = table(data, sc.level);

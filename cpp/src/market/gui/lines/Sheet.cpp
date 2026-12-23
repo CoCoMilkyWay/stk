@@ -6,6 +6,7 @@
 #include "imgui.h"
 #include "imgui_internal.h" // TableFindByID (右表内容宽)
 #include "lib/base/text/Format.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/kit/chart/HoverSync.hpp"
 #include "lib/kit/chart/Palette.hpp" // tint
 #include "lib/kit/table/Sheet.hpp"   // SheetCol / draw_cell
@@ -307,12 +308,8 @@ void today_cells(const SheetToday &t, kit::SheetCell *out) {
 kit::SheetCell board_cell(const RowSrc &x) {
   const rule::Board b = rule::board_of(x.row->en);
   std::string s = rule::kBoardDefs[b].abbr;
-  if (x.info && !x.info->ind_name.empty()) {
-    size_t n = 1; // UTF-8 首字的字节数
-    while (n < x.info->ind_name.size() && (static_cast<unsigned char>(x.info->ind_name[n]) & 0xC0) == 0x80)
-      ++n;
-    s += "." + x.info->ind_name.substr(0, n);
-  }
+  if (x.info && !x.info->ind_name.empty())
+    s += "." + x.info->ind_name.substr(0, base::str::fwd(x.info->ind_name, 0, 1));
   return {kit::num_cell(ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", s.c_str()), static_cast<double>(b)};
 }
 // 悬停四列第 k 列 (k 不在 [0, kTodays) = 别的列) → 换手 / 流入的分子分母

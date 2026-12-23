@@ -1,4 +1,4 @@
-#include "agent/mind/Llm.hpp"
+#include "agent/mind/Mind.hpp"
 #include "agent/base/Text.hpp"
 #include "lib/base/net/Http.hpp"
 #include "lib/base/net/NetLog.hpp"
@@ -436,7 +436,7 @@ struct Acp {
       if (const size_t nl = buf.find('\n'); nl != std::string::npos) {
         const std::string line = buf.substr(0, nl);
         buf.erase(0, nl + 1);
-        if (line.find_first_not_of(" \t\r") == std::string::npos)
+        if (base::str::trim(line).empty())
           continue;
         m = parse_json(line);
         return End::Ok;

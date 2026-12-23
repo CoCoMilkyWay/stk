@@ -1,4 +1,4 @@
-// FactorView — Alpha→Factors / Inspect 两页的公共件 (两页只依赖它, 互不依赖):
+// Common — Alpha→Factors / Inspect 两页的公共件 (两页只依赖它, 互不依赖):
 //   · 作用域 FactorsUIContext (GUI 线程每帧从 SharedData 取)
 //   · 共看态 FactorView = 服务行快照 + 选中 (锚点 / 多选) + 持有期 + 显示序: TabFactors sync_factors 每帧先写, 两页读同一份
 //   · 指标表 kMetrics: 因子表 Stat 列 / 持有期对比卡片 / Inspect stat 面板同一份 (定义 / 格式 / 着色区间)
@@ -211,7 +211,7 @@ void hold_help(const FeatureTable &ft, rule::HoldId cur);
 inline constexpr int kTodBars = 40; // 柱宽封顶 = 轴宽的 1 / kTodBars (粗层 / 日层只占行末一截)
 
 // ============================================================================
-// 表达式显示 (s = 解析通过的规范串; 按语法着色, 写法见 FactorView.cpp)
+// 表达式显示 (s = 解析通过的规范串; 按语法着色, 写法见 Common.cpp)
 // ============================================================================
 // 一行 (根式, 复用的子式写名): 接在当前行后占满剩余宽, 过宽截断补 …; 悬停 = 卡片, 点击 = 卡片常驻 (点外面关)
 void expr_line(std::string_view s);

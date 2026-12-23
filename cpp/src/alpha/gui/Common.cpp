@@ -1,4 +1,4 @@
-#include "alpha/gui/FactorView.hpp"
+#include "alpha/gui/Common.hpp"
 #include "imgui_internal.h" // ImRect / ImLerp
 #include "lib/base/text/Format.hpp"
 #include "lib/factor/expr/Expr.hpp"    // kOps / op_index (表达式着色)

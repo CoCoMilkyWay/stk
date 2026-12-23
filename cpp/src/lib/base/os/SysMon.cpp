@@ -1,5 +1,6 @@
 #include "lib/base/os/SysMon.hpp"
 #include "lib/base/os/Sys.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -343,10 +344,7 @@ void detect_x86_identity(StaticInfo &info) {
       cpuid_count(0x80000002u + i, 0, r);
       std::memcpy(brand + i * 16, r, sizeof(r));
     }
-    std::string model = brand;
-    const std::size_t b = model.find_first_not_of(" \t");
-    const std::size_t e = model.find_last_not_of(" \t");
-    info.cpu_model = (b == std::string::npos) ? "" : model.substr(b, e - b + 1);
+    info.cpu_model = str::trim(brand);
   }
 #else
   (void)info;

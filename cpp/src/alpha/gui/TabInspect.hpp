@@ -75,7 +75,7 @@
 
 #include "alpha/app/InspectService.hpp"
 #include "alpha/app/KlineService.hpp"
-#include "alpha/gui/FactorView.hpp"
+#include "alpha/gui/Common.hpp"
 #include "alpha/gui/Layers.hpp"
 #include "lib/base/thread/Stage.hpp"
 

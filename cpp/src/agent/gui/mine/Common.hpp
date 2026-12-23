@@ -28,18 +28,18 @@ inline std::string topic(std::string_view s, bool live) {
   for (size_t end = s.size(); end > 0;) {
     const size_t nl = s.rfind('\n', end - 1);
     const size_t b = nl == std::string_view::npos ? 0 : nl + 1;
-    const std::string_view line = agent::text::trim(s.substr(b, end - b));
+    const std::string_view line = base::str::trim(s.substr(b, end - b));
     end = b == 0 ? 0 : nl;
     if (line.empty())
       continue;
     if (line.size() > 4 && line.starts_with("**") && line.ends_with("**"))
-      return agent::text::head(agent::text::trim(line.substr(2, line.size() - 4)), kTopicChars);
+      return base::str::head(base::str::trim(line.substr(2, line.size() - 4)), kTopicChars);
     if (const size_t h = line.find_first_not_of('#'); h > 0 && h <= 6 && h < line.size() && line[h] == ' ')
-      return agent::text::head(agent::text::trim(line.substr(h)), kTopicChars);
+      return base::str::head(base::str::trim(line.substr(h)), kTopicChars);
     if (tail.empty())
       tail = line;
   }
-  return live ? agent::text::head(tail, kTopicChars) : std::string();
+  return live ? base::str::head(tail, kTopicChars) : std::string();
 }
 
 // 在收那一步此刻的样子 (每帧量): 等首包 → 思考 → 正文; quiet = 多久没来新增量

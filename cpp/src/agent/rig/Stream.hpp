@@ -14,8 +14,8 @@
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/expr/Expr.hpp"
 #include "lib/factor/stat/Fold.hpp"
-#include "lib/factor/stat/Host.hpp"
 #include "lib/factor/stat/Pos.hpp"
+#include "lib/factor/stat/Row.hpp"
 #include "lib/math/stat/Stat.hpp"
 #include "lib/rule/Bench.hpp"
 

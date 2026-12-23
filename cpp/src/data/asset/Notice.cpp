@@ -12,6 +12,7 @@
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/os/Sys.hpp"
 #include "lib/base/text/Keys.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/rule/Sec.hpp"
@@ -204,11 +205,6 @@ std::string code_of(std::string_view sec) {
   return {};
 }
 
-std::string_view trim(std::string_view s) {
-  const std::size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
-  return a == std::string_view::npos ? std::string_view() : s.substr(a, b - a + 1);
-}
-
 // 源分片 sh → 月件 p (头 = head)
 void build(const data::fund::Shard &sh, const std::filesystem::path &p, const Head &head) {
   const pq::TableView t(data::fund::read(sh, {"secCode", "announcementTitle", "announcementTime", "adjunctUrl", "adjunctSize", "announcementType"}));
@@ -242,7 +238,7 @@ void build(const data::fund::Shard &sh, const std::filesystem::path &p, const He
     for (const Row &r : rows) {
       if (codes.empty() || codes.back().code != r.code)
         codes.push_back({r.code, static_cast<std::uint32_t>(recs.size())});
-      const std::string_view s = trim(title.str(r.i)), u = url.str(r.i);
+      const std::string_view s = base::str::trim(title.str(r.i)), u = url.str(r.i);
       assert(s.size() <= UINT16_MAX && u.size() <= UINT8_MAX && text.size() + s.size() + u.size() <= UINT32_MAX && "公告月件: 字段超宽");
       recs.push_back({r.d, static_cast<std::uint32_t>(text.size()), static_cast<std::uint32_t>(std::max(kb.i32(r.i, 0), 0)), static_cast<std::uint16_t>(r.minute),
                       static_cast<std::uint16_t>(s.size()), static_cast<std::uint8_t>(u.size()), r.cat, 0});

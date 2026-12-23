@@ -3,7 +3,7 @@
 //   矩 MeanSd: 个数 / Σx / Σx², 可合并 (线程内各一份, 块后并起): 均值 · 样本标准差 (ddof 1); mean(v) = 一次性的均值
 //   成对矩 PairSums: n / Σx / Σy / Σx² / Σy² / Σxy, 合 += ⇄ 窗 = 前缀相减; 中心化 cxx · cyy · cxy (按本对均值, 或给定中心) → 相关 rho
 //     (截面秩相关的跨切片累加 / 池内去资产均值的自相关 / 滚动回归的 β 与残差同用)
-//   分位 quantile(v, q): 有限值升序第 q·(n − 1) 位, 相邻两位线性插值 (偶数个的中位 = 中间两个的均值); 就地 (重排 v, 不改长);
+//   分位 quantile(v, q): 有限值升序第 q·(n − 1) 位, 相邻两位线性插值 (偶数个的中位 = 中间两个的均值); 就地 (重排 v, 不改长); v 为 double / float 两种;
 //     median(v) = quantile(v, 0.5); 已升序且全有限的表 quantile_sorted (不重排)
 //   秩 ranks(x, out, center): 并列均秩 (0 起 rank::mid; center = 减 (n − 1) / 2; x 须全有限) ⇄ spearman(x, y) = 两侧秩的 pearson (对数 < 3 → NaN);
 //     核 = lib/math/order/Rank.hpp value_runs (截面秩全仓一份)
@@ -78,9 +78,11 @@ double quantile_sorted(std::span<const T> sorted, double q) {
   const size_t i = std::min(static_cast<size_t>(x), sorted.size() - 1);
   return i + 1 < sorted.size() ? sorted[i] + (static_cast<double>(sorted[i + 1]) - sorted[i]) * (x - static_cast<double>(i)) : static_cast<double>(sorted[i]);
 }
-inline double quantile(std::span<double> v, double q) {
+namespace detail {
+template <class T>
+double quantile(std::span<T> v, double q) {
   assert(q >= 0.0 && q <= 1.0);
-  const auto end = std::partition(v.begin(), v.end(), [](double x) { return std::isfinite(x); });
+  const auto end = std::partition(v.begin(), v.end(), [](T x) { return std::isfinite(x); });
   const size_t n = static_cast<size_t>(end - v.begin());
   if (n == 0)
     return NAN;
@@ -88,12 +90,17 @@ inline double quantile(std::span<double> v, double q) {
   const size_t i = std::min(static_cast<size_t>(x), n - 1);
   const auto at = v.begin() + static_cast<std::ptrdiff_t>(i);
   std::nth_element(v.begin(), at, end);
+  const double lo = *at;
   if (i + 1 == n)
-    return *at;
+    return lo;
   const double hi = *std::min_element(at + 1, end); // nth_element 后其后各位皆 ≥ *at
-  return *at + (hi - *at) * (x - static_cast<double>(i));
+  return lo + (hi - lo) * (x - static_cast<double>(i));
 }
+} // namespace detail
+inline double quantile(std::span<double> v, double q) { return detail::quantile(v, q); }
+inline double quantile(std::span<float> v, double q) { return detail::quantile(v, q); }
 inline double median(std::span<double> v) { return quantile(v, 0.5); }
+inline double median(std::span<float> v) { return quantile(v, 0.5); }
 
 inline double pearson(std::span<const double> a, std::span<const double> b, size_t min_n = 2) {
   assert(a.size() == b.size());

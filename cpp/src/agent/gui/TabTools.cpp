@@ -133,8 +133,8 @@ bool form(agent::Tool t, json &args) {
           s += (s.empty() ? "" : "\n") + (x.is_string() ? x.get<std::string>() : x.dump());
       if (kit::input_multiline("##v", s, ImVec2(-1, ImGui::GetTextLineHeightWithSpacing() * 2.6f))) {
         json arr = json::array();
-        for (const std::string_view line : agent::text::lines(s))
-          if (const std::string_view t = agent::text::trim(line); !t.empty())
+        for (const std::string_view line : base::str::lines(s))
+          if (const std::string_view t = base::str::trim(line); !t.empty())
             arr.push_back(std::string(t));
         v = std::move(arr), changed = true;
       }
@@ -280,7 +280,7 @@ void render_tab_tools(TabToolsState &s, const state::SharedData &data, agent::To
   }
   tip("调用 = 当前输入: 工作台里跑过同样参数的显示它的编号与结局, 原文与展示随之; 下拉选跑过的一次即载入它的参数");
   if (!b.json_err.empty() || !errs.empty())
-    wrapped(color(state::TaskStatus::Kind::Error), b.json_err.empty() ? agent::text::join(errs, "\n") : b.json_err);
+    wrapped(color(state::TaskStatus::Kind::Error), b.json_err.empty() ? base::str::join(errs, "\n") : b.json_err);
   ImGui::BeginChild("##form", ImVec2(0, 0));
   if (b.json_mode) {
     if (kit::input_multiline("##raw", b.raw[b.tool], ImVec2(-1, -1))) {

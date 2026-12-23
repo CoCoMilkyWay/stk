@@ -8,7 +8,7 @@
 #pragma once
 
 #include "beta/risk/Cond.hpp"
-#include "features/pool/Select.hpp" // Cancel / Tick
+#include "features/pool/Select.hpp"
 #include "lib/base/container/Csr.hpp"
 #include "lib/base/time/Date.hpp"
 
@@ -22,8 +22,7 @@ class Catalog;
 }
 namespace beta::risk {
 
-inline constexpr int kDedupDays = 20;       // 同资产同条件: 首篇起这么多个交易日内只记首次
-inline constexpr int kAfterClose = 15 * 60; // 发布时刻 ≥ 它 = 收盘后
+inline constexpr int kDedupDays = 20; // 同资产同条件: 首篇起这么多个交易日内只记首次
 
 struct Doc {
   uint32_t id = 0;             // 全局 A 轴 id
@@ -56,8 +55,9 @@ struct Events {
 };
 
 uint64_t source_fp(uint64_t facts);
-// 月件并行扫 (进度: 月数; since ≠ 0 = 只扫含 since 起的月, 近期的警示表用) + 合成篇 facts 一并; fp = source_fp; 取消 → nullptr
-std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, base::Ymd since, const features::pool::Cancel *cancel,
-                                   const features::pool::Tick &tick);
+// 本地巨潮公告 (announcement 分片 + 按股月件) 缺 → 原因, 齐 → 空 (Risk 页 / 日结同一判据)
+std::string notices_lack(const data::fund::Catalog &cat);
+// 月件并行扫 (进度 Loading = 月数; since ≠ 0 = 只扫含 since 起的月, 近期的警示表用) + 合成篇 facts 一并; fp = source_fp; 取消 → nullptr
+std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, base::Ymd since, const std::atomic<bool> &cancel, base::Progress &prog);
 
 } // namespace beta::risk

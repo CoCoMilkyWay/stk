@@ -1,6 +1,7 @@
 #include "beta/risk/Crash.hpp"
 
 #include "lib/base/thread/Exec.hpp"
+#include "lib/math/stat/Stat.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -13,37 +14,8 @@ namespace beta::risk {
 
 namespace {
 
-using features::pool::Aid;
 using features::pool::Strip;
 
-float median_of(std::vector<float> &v) {
-  if (v.empty())
-    return kNaN;
-  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
-  std::nth_element(v.begin(), mid, v.end());
-  return *mid;
-}
-
-// 池 p 在行 r 的成员 (pk 空 = 全A在市) 依次 fn(a)
-template <class Fn>
-void each_member(const Strip &t, const features::pool::Picks *pk, features::PoolId p, size_t r, Fn &&fn) {
-  if (pk) {
-    for (const Aid a : pk->of(p, t.dates[r]))
-      fn(static_cast<size_t>(a));
-    return;
-  }
-  const size_t A = t.A();
-  for (size_t a = 0; a < A; ++a)
-    if (t.cls[r * A + a] != features::pool::kOut)
-      fn(a);
-}
-bool member(const Strip &t, const features::pool::Picks *pk, features::PoolId p, size_t r, size_t a) {
-  if (pk) {
-    const std::span<const Aid> m = pk->of(p, t.dates[r]);
-    return std::ranges::binary_search(m, static_cast<Aid>(a));
-  }
-  return t.cls[r * t.A() + a] != features::pool::kOut;
-}
 bool within(base::Ymd d, base::Ymd lo, base::Ymd hi) { return (!lo || d >= lo) && (!hi || d <= hi); }
 // 事件 (基准行 b) 相对起点 s 的召回类 (不在任何类 = kLeads)
 int lead_of(int b, int s) { return b >= s - kLead && b <= s - 2 ? kLeadWarn : b == s - 1                ? kLeadSync
@@ -78,7 +50,7 @@ std::shared_ptr<const Crashes> crashes(std::shared_ptr<const Tape> tp) {
     for (size_t a = 0; a < A; ++a)
       if (listed(s - 1, a) && g(s - 1, a) > 0.0f && g(s + kDropDays - 1, a) > 0.0f)
         v.push_back(g(s + kDropDays - 1, a) / g(s - 1, a) - 1.0f);
-    med[static_cast<size_t>(s)] = median_of(v);
+    med[static_cast<size_t>(s)] = static_cast<float>(math::median(v));
   });
   const auto limit_at = [&](int s, size_t a) { return s + 1 < R && (tp->at(static_cast<size_t>(s), a) & kLimitDown) && (tp->at(static_cast<size_t>(s + 1), a) & kLimitDown); };
   const auto drop_at = [&](int s, size_t a) {

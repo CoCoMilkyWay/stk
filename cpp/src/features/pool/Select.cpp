@@ -171,21 +171,11 @@ void load_row(const store::Reader &rd, const Tmp &tmp, base::Ymd d, store::Reade
   }
 }
 
-bool cancelled(const Cancel *c) { return c && c->load(std::memory_order_relaxed); }
-void begin(const Tick &tick, size_t n) {
-  if (tick.begin)
-    tick.begin(n);
-}
-void step(const Tick &tick) {
-  if (tick.step)
-    tick.step();
-}
-
 // 行扫 (调优 rank / 落地 picks 同一条): 原料带 t 的行 [lo, 末行] 逐行并行, 每行为 sts 各风格现排一行次序 → visit(行, 风格, 次序, 线程);
 //   键读库 (各风格的键列同列只读一次; 临时日 tmp 读内存行); 取消 / 库判废 → false
 template <class Visit>
-bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Style> sts, base::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, const Tmp &tmp,
-           Visit &&visit) {
+bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Style> sts, base::exec::ForkJoin &ex, const std::atomic<bool> &cancel, base::Progress &prog,
+           const Tmp &tmp, Visit &&visit) {
   const size_t R = t.days(), A = t.A();
   assert(lo <= R);
   KeyCols kc;
@@ -205,9 +195,9 @@ bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Sty
     l.key.resize(A), l.a.resize(A), l.b.resize(A), l.seq.resize(A), l.pos.resize(A), l.n.resize(kClasses);
   }
   const store::Reader rd(lib);
-  begin(tick, R - lo);
+  prog.begin(base::Phase::Loading, R - lo);
   ex.tasks(static_cast<int>(R - lo), [&](int i, int tid) {
-    if (cancelled(cancel))
+    if (cancel.load(std::memory_order_relaxed))
       return;
     Lane &l = lanes[static_cast<size_t>(tid)];
     const size_t r = lo + static_cast<size_t>(i);
@@ -219,9 +209,9 @@ bool sweep(const store::Lib &lib, const Strip &t, size_t lo, std::span<const Sty
       order_row(o.cls, o.seq, o.len, l.n.data(), l.pos.data());
       visit(r, st, o, tid);
     }
-    step(tick);
+    prog.publish(1);
   });
-  return !cancelled(cancel) && !rd.stale();
+  return !cancel.load(std::memory_order_relaxed) && !rd.stale();
 }
 
 } // namespace
@@ -321,7 +311,7 @@ float Strip::omega(size_t r, size_t q, size_t a, Weight w, Drift d) const {
   return static_cast<float>(pool::omega(w, mcap[r * n + a], static_cast<double>(g[q * n + a]) / g[r * n + a]));
 }
 
-std::shared_ptr<const Strip> strip(const store::Lib &lib, const Cancel *cancel, const Tick &tick) {
+std::shared_ptr<const Strip> strip(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog) {
   assert(lib.id == kAllBar && lib.ready() && "原料带的源 = 已建的 all.bar 库");
   static base::Epochal<Shelf<Strip>> shelf;
   static std::atomic<uint64_t> lines{0};
@@ -349,17 +339,17 @@ std::shared_ptr<const Strip> strip(const store::Lib &lib, const Cancel *cancel, 
   std::vector<store::Reader::DayColumns> dc(static_cast<size_t>(ex.threads()));
   for (store::Reader::DayColumns &c : dc)
     c.bind(A, L_1day, cols);
-  begin(tick, R - lo);
+  prog.begin(base::Phase::Loading, R - lo);
   ex.tasks(static_cast<int>(R - lo), [&](int i, int tid) {
-    if (cancelled(cancel))
+    if (cancel.load(std::memory_order_relaxed))
       return;
     store::Reader::DayColumns &c = dc[static_cast<size_t>(tid)];
     const size_t k = static_cast<size_t>(i);
     rd.read(t->dates[lo + k], c);
     fill_row(c, *t, lo + k, pre.data() + k * A, close.data() + k * A);
-    step(tick);
+    prog.publish(1);
   });
-  if (cancelled(cancel) || rd.stale())
+  if (cancel.load(std::memory_order_relaxed) || rd.stale())
     return nullptr;
   for (size_t r = lo; r < R; ++r) {
     float *g = t->grow.data() + r * A;
@@ -392,10 +382,10 @@ std::shared_ptr<const Strip> strip(const store::Lib &lib, const Cancel *cancel, 
   return cur;
 }
 
-bool rank(const store::Lib &lib, const Strip &t, Style st, base::exec::ForkJoin &ex, const Cancel *cancel, const Tick &tick, Orders &rk) {
+bool rank(const store::Lib &lib, const Strip &t, Style st, base::exec::ForkJoin &ex, const std::atomic<bool> &cancel, base::Progress &prog, Orders &rk) {
   const size_t lo = rk.rows(), A = t.A();
   rk.resize(t.days(), A);
-  if (sweep(lib, t, lo, {&st, 1}, ex, cancel, tick, {}, [&](size_t r, Style, const Order &o, int) {
+  if (sweep(lib, t, lo, {&st, 1}, ex, cancel, prog, {}, [&](size_t r, Style, const Order &o, int) {
         std::copy_n(o.seq, o.len, rk.seq.data() + r * A);
         std::copy_n(o.n, kClasses, rk.n.data() + r * kClasses);
         std::copy_n(o.pos, A, rk.pos.data() + r * A);
@@ -534,11 +524,11 @@ void Picks::pools(base::Ymd d, std::span<PoolMask> in) const {
       in[a] |= pool_bit(p);
 }
 
-std::shared_ptr<const Picks> picks(const store::Lib &lib, const Cancel *cancel, const Tick &tick) {
+std::shared_ptr<const Picks> picks(const store::Lib &lib, const std::atomic<bool> &cancel, base::Progress &prog) {
   static base::Epochal<Shelf<Picks>> shelf;
   auto &[mu, cur] = shelf.get();
   const std::lock_guard<std::mutex> lock(mu);
-  std::shared_ptr<const Strip> t = strip(lib, cancel, tick);
+  std::shared_ptr<const Strip> t = strip(lib, cancel, prog);
   if (!t)
     return nullptr;
   if (cur && cur->strip == t)
@@ -560,7 +550,7 @@ std::shared_ptr<const Picks> picks(const store::Lib &lib, const Cancel *cancel, 
 
   base::exec::ForkJoin ex(base::exec::fit(R - lo));
   std::vector<std::vector<std::vector<Aid>>> got(R - lo, std::vector<std::vector<Aid>>(NP - 1)); // [新行][p − 1]
-  if (!sweep(lib, *t, lo, sts, ex, cancel, tick, {}, [&](size_t r, Style st, const Order &o, int) {
+  if (!sweep(lib, *t, lo, sts, ex, cancel, prog, {}, [&](size_t r, Style st, const Order &o, int) {
         for (const PoolId p : by[st])
           sel[p - 1u].at(o, got[r - lo][p - 1u]);
       }))
@@ -599,8 +589,10 @@ std::vector<Aid> picks_at(const store::Lib &lib, PoolId p, base::Ymd d, const Tm
   const Selector sel(store::pool_def(p).spec);
   const Style st = sel.style();
   base::exec::ForkJoin ex(1);
+  const std::atomic<bool> never{false};
+  base::Progress quiet; // 单行: 不取消, 不报进度
   std::vector<Aid> out;
-  [[maybe_unused]] const bool ok = sweep(lib, t, 0, {&st, 1}, ex, nullptr, {}, tmp, [&](size_t, Style, const Order &o, int) { sel.at(o, out); });
+  [[maybe_unused]] const bool ok = sweep(lib, t, 0, {&st, 1}, ex, never, quiet, tmp, [&](size_t, Style, const Order &o, int) { sel.at(o, out); });
   assert(ok && !rd.stale() && "上游库判废 (头不符): 重算上游库");
   return out;
 }

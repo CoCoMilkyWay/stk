@@ -56,7 +56,11 @@ IMGUI = re.compile(r'^\s*#\s*include\s+[<"](imgui|implot)', re.M)
 
 def module(rel: str) -> str | None:
     parts = rel.split("/")
-    key = "/".join(parts[:2]) if len(parts) > 2 and parts[1] in ("app", "gui") or parts[0] == "lib" else parts[0]
+    key = (
+        "/".join(parts[:2])
+        if len(parts) > 2 and parts[1] in ("app", "gui") or parts[0] == "lib"
+        else parts[0]
+    )
     return key if key in RANK else None
 
 
@@ -70,7 +74,11 @@ def camel(snake: str) -> str:
 
 # 目录 d 下的子目录 c 是件组 (头在 d: X.hpp / TabX.hpp) → 并进 "."
 def unit(d: Path, c: str) -> str:
-    return "." if (d / f"{camel(c)}.hpp").exists() or (d / f"Tab{camel(c)}.hpp").exists() else c
+    return (
+        "."
+        if (d / f"{camel(c)}.hpp").exists() or (d / f"Tab{camel(c)}.hpp").exists()
+        else c
+    )
 
 
 def cycles(edges: dict[str, dict[tuple[str, str], str]]) -> list[str]:
@@ -87,8 +95,12 @@ def cycles(edges: dict[str, dict[tuple[str, str], str]]) -> list[str]:
             stack.append(v)
             for w in sorted(g.get(v, ())):
                 if state.get(w) == 1:
-                    loop = stack[stack.index(w):] + [w]
-                    bad.append(f"{d}/: 子目录成环 {' → '.join(loop)} (" + "; ".join(es[(x, y)] for x, y in zip(loop, loop[1:])) + ")")
+                    loop = stack[stack.index(w) :] + [w]
+                    bad.append(
+                        f"{d}/: 子目录成环 {' → '.join(loop)} ("
+                        + "; ".join(es[(x, y)] for x, y in zip(loop, loop[1:]))
+                        + ")"
+                    )
                 elif w not in state:
                     visit(w)
             stack.pop()
@@ -104,10 +116,16 @@ def cycles(edges: dict[str, dict[tuple[str, str], str]]) -> list[str]:
 def mixed() -> list[str]:
     bad = []
     for d in sorted(p for p in SRC.rglob("*") if p.is_dir()):
-        files = sorted(f.name for f in d.iterdir() if f.is_file() and not f.name.startswith("."))
-        dirs = sorted(c.name for c in d.iterdir() if c.is_dir() and unit(d, c.name) != ".")
+        files = sorted(
+            f.name for f in d.iterdir() if f.is_file() and not f.name.startswith(".")
+        )
+        dirs = sorted(
+            c.name for c in d.iterdir() if c.is_dir() and unit(d, c.name) != "."
+        )
         if files and dirs:
-            bad.append(f"{d.relative_to(SRC).as_posix()}/: 文件与子目录同处 (文件 {' '.join(files)}; 子目录 {' '.join(dirs)})")
+            bad.append(
+                f"{d.relative_to(SRC).as_posix()}/: 文件与子目录同处 (文件 {' '.join(files)}; 子目录 {' '.join(dirs)})"
+            )
     return bad
 
 
@@ -134,7 +152,9 @@ def main() -> int:
                 ca = unit(d, pa[n]) if n < len(pa) else "."
                 cb = unit(d, pb[n]) if n < len(pb) else "."
                 if ca != cb:
-                    edges.setdefault("/".join(pa[:n]), {}).setdefault((ca, cb), f"{rel} → {inc}")
+                    edges.setdefault("/".join(pa[:n]), {}).setdefault(
+                        (ca, cb), f"{rel} → {inc}"
+                    )
             it = module(inc)
             if it is None or it == me:
                 continue

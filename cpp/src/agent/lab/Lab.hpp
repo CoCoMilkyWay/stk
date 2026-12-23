@@ -1,4 +1,4 @@
-// Lab — 右翼 · 问数据 / 引擎的单线程异步管道 (与左翼 Llm.hpp 的 Chat 逐字同构: send / poll / live / busy / cancel)
+// Lab — 右翼 · 问数据 / 引擎的单线程异步管道 (与左翼 Mind.hpp 的 Chat 逐字同构: send / poll / live / busy / cancel)
 //   左右两翼同形: Chat = Async<ChatReq, ChatStep, Reply, ChatStream> → 镜像 ChatLive ⇄ Lab = Async<LabReq, LabStep, Commit, Progress> → 镜像 LabLive;
 //     请求带的不可变上下文: system + Turns ⇄ 观察口径 ViewEnv; 有状态的一侧 (对话 Link ⇄ 候选台 Desk) 各自在管道外
 //   ViewEnv  观察口径不可变快照 (Desk 缓存 shared_ptr<const ViewEnv>, 仅作用域 / 候选变动时刷新, 跨线程零拷贝); 作用域上下文直接持 Context, 开放位表 Opened 见 Scope.hpp

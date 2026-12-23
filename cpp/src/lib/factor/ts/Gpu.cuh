@@ -35,8 +35,8 @@
 //   【禁用】--use_fast_math / __logf / __fdividef: 逐点算子要与 host 侧位级一致.
 #pragma once
 
+#include "lib/factor/contract/Contract.cuh"
 #include "lib/factor/contract/Contract.hpp"
-#include "lib/factor/contract/Gpu.cuh"
 #include "lib/factor/contract/OpTable.hpp"
 
 #include <cassert>

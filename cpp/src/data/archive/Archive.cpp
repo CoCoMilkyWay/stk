@@ -1,5 +1,7 @@
 #include "data/archive/Archive.hpp"
 
+#include "lib/base/text/Str.hpp"
+
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -11,25 +13,12 @@ namespace data::archive {
 
 namespace {
 
-// 去掉行尾 \r\n 与两端空白
-std::string trim(const char *begin, const char *end) {
-  while (begin < end && (*begin == ' ' || *begin == '\t'))
-    ++begin;
-  while (end > begin && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
-    --end;
-  return std::string(begin, static_cast<std::size_t>(end - begin));
-}
-
-// "   Name: xxx" → 若前缀匹配 key, 返回值部分, 否则空 optional 语义 (empty + found=false)
+// "   Name: xxx" → 若前缀匹配 key, 返回值部分 (去两端空白), 否则 false
 bool field(const char *line, const char *key, std::string &out) {
-  const char *p = line;
-  while (*p == ' ' || *p == '\t')
-    ++p;
-  const std::size_t klen = std::strlen(key);
-  if (std::strncmp(p, key, klen) != 0)
+  const std::string_view s = base::str::trim(line);
+  if (!s.starts_with(key))
     return false;
-  p += klen;
-  out = trim(p, p + std::strlen(p));
+  out = base::str::trim(s.substr(std::strlen(key)));
   return true;
 }
 

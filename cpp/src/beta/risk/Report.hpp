@@ -32,7 +32,7 @@ struct ReportIn {
   const Study *have = nullptr;                          // 已算好的全期统计 (页面所选池, 同费率; 空 = 无), 其池 = have_pool
   features::PoolId have_pool = features::kAllPool;
 };
-// 算并写出 (进度: 步数) + 各池的标志标定 → marks ([0] = 全市场, 其后池表序); 取消 → false
-bool report(const ReportIn &in, std::vector<MarkPool> &marks, const features::pool::Cancel *cancel, const features::pool::Tick &tick);
+// 算并写出 (进度 Running = 步数) + 各池的标志标定 → marks ([0] = 全市场, 其后池表序); 取消 → false
+bool report(const ReportIn &in, std::vector<MarkPool> &marks, const std::atomic<bool> &cancel, base::Progress &prog);
 
 } // namespace beta::risk

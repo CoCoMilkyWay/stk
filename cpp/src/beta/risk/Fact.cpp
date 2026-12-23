@@ -1,6 +1,7 @@
 #include "beta/risk/Fact.hpp"
 
 #include "data/asset/Info.hpp"
+#include "data/asset/Notice.hpp" // kAfterClose
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
 #include "features/store/Reader.hpp"
 #include "lib/base/hash/Hash.hpp"
@@ -19,6 +20,8 @@
 namespace beta::risk {
 
 namespace {
+
+using data::asset::kAfterClose;
 
 enum TapeCol : size_t { kTTs,
                         kTClose,
@@ -66,9 +69,9 @@ std::string yi(float x) { return base::strf("%.2f 亿", x / 1e8); }
 
 } // namespace
 
-std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const features::pool::Cancel *cancel,
-                                 const features::pool::Tick &tick) {
-  const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
+std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const std::atomic<bool> &cancel,
+                                 base::Progress &prog) {
+  const auto cancelled = [&] { return cancel.load(std::memory_order_relaxed); };
   const size_t R = t->days(), A = t->A();
   auto out = std::make_shared<Tape>();
   out->strip = t;
@@ -80,8 +83,7 @@ std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_pt
   for (features::store::Reader::DayColumns &c : dc)
     c.bind(A, features::L_1day, cols);
   assert(r0 < R);
-  if (tick.begin)
-    tick.begin(R - r0);
+  prog.begin(base::Phase::Loading, R - r0);
   ex.tasks(static_cast<int>(R - r0), [&](int i, int tid) {
     if (cancelled())
       return;
@@ -101,8 +103,7 @@ std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_pt
       out->code[r * A + a] = kTraded | (eo == factor::stat::kEoBuy ? kLimitDown : 0) | (eo == factor::stat::kEoSell ? kLimitUp : 0) | (eq < 0.0f ? kNegEquity : 0) |
                              (ta > 0.0f && tl > kLevMax * ta ? kHighLev : 0) | (np < 0.0f && rev < kRevSmall ? kLossSmall : 0) | (rev > 0.0f && ar > rev ? kArHeavy : 0);
     }
-    if (tick.step)
-      tick.step();
+    prog.publish(1);
   });
   if (cancelled() || rd.stale())
     return nullptr;

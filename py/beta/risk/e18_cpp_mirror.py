@@ -1,8 +1,8 @@
 # C++ 新增数据条件的 Python 镜像: 首次触及 (此前 fresh 行未亮) 的事件 → 事件研究 + 按 hold 标记的池剔除
-import numpy as np, polars as pl, core, evalr, statefx as s, facs, cands2, warnings
+import numpy as np, polars as pl, core, evalr, statefx as s, facs, cands_ext, warnings
 from common import CACHE
 warnings.filterwarnings('ignore')
-F = cands2.build()
+F = cands_ext.build()
 D, N = core.D, core.N
 def first_entry(M, fresh=60):
     """M 由灭转亮且此前 fresh 行未亮的行 → 事件 (i, b = 该行)"""

@@ -16,8 +16,8 @@
 
 #include "lib/factor/stat/Contract.hpp"
 #include "lib/factor/stat/Fold.hpp"
-#include "lib/factor/stat/Host.hpp"
 #include "lib/factor/stat/Pos.hpp"
+#include "lib/factor/stat/Row.hpp"
 #include "lib/rule/Fee.hpp"
 
 #include <algorithm>

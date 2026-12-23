@@ -1,5 +1,6 @@
 #include "data/api/Cninfo.hpp"
 #include "lib/base/net/NetLog.hpp"
+#include "lib/base/text/Str.hpp"
 #include "nlohmann/json.hpp"
 
 #include <arrow/array/builder_binary.h>
@@ -99,17 +100,6 @@ base::Ymd day_of(std::int64_t ms) {
   return base::from_days(floor<days>(sys_time<milliseconds>(milliseconds(ms + kBeijingMs))));
 }
 
-std::vector<std::string> split(std::string_view s, std::string_view sep) {
-  std::vector<std::string> out;
-  for (std::size_t i = 0;;) {
-    const std::size_t j = s.find(sep, i);
-    out.emplace_back(s.substr(i, j == std::string_view::npos ? std::string_view::npos : j - i));
-    if (j == std::string_view::npos)
-      return out;
-    i = j + sep.size();
-  }
-}
-
 const std::string &str(const json &r, const char *k) {
   assert(r.contains(k) && r[k].is_string() && "cninfo: 字段不是串");
   return r[k].get_ref<const std::string &>();
@@ -118,7 +108,8 @@ const std::string &str(const json &r, const char *k) {
 // 行挂的各代码 (secCode 空 / null → {""}) / 首码 (sortName=code 的排序键; 空排最前)
 std::vector<std::string> codes(const json &r) {
   assert(r.contains("secCode") && (r["secCode"].is_string() || r["secCode"].is_null()) && "cninfo: secCode 不是串");
-  return split(r["secCode"].is_string() ? r["secCode"].get_ref<const std::string &>() : std::string(), ",");
+  const std::vector<std::string_view> c = base::str::split(r["secCode"].is_string() ? std::string_view(r["secCode"].get_ref<const std::string &>()) : std::string_view(), ",");
+  return std::vector<std::string>(c.begin(), c.end());
 }
 std::string lead(const json &r) { return codes(r).front(); }
 
@@ -231,7 +222,7 @@ Ann convert(const json &r, base::Ymd d, std::string_view tab) {
 
 std::string_view tab_of(std::string_view type) {
   bool any = false, all = true;
-  for (const std::string &s : split(type, "||")) {
+  for (const std::string_view s : base::str::split(type, "||")) {
     const bool rel = s.starts_with(kRelationType);
     any |= rel, all &= rel;
   }

@@ -1,6 +1,7 @@
 #include "live/client/tdx/req/Schema.hpp"
 
 #include "lib/base/os/Sys.hpp"
+#include "lib/base/text/Str.hpp"
 #include "live/broker/Base.hpp"
 #include "live/client/tdx/link/Shim.hpp"
 #include "live/client/tdx/probe/Heap.hpp"
@@ -29,9 +30,7 @@ fs::path client_dir(int pid) {
     const size_t slash = line.find('/');
     if (slash == std::string::npos)
       continue;
-    std::string low = line.substr(slash);
-    std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (low.ends_with("/tdxw.exe"))
+    if (base::str::lower(line.substr(slash)).ends_with("/tdxw.exe"))
       return fs::path(line.substr(slash)).parent_path();
   }
   fail("进程映射里没有 TdxW.exe");

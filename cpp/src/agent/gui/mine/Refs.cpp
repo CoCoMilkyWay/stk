@@ -175,7 +175,7 @@ void tools_panel(TaskAgentState &s) {
       keys += (keys.empty() ? "" : " ") + std::string(a.key);
     ImGui::TextUnformatted(keys.empty() ? "—" : keys.c_str());
     if (!keys.empty())
-      tip_long([&] { return agent::text::join(args_of_tool(t), "\n", [](const agent::ArgDef &a) { return arg_text(a); }); });
+      tip_long([&] { return base::str::join(args_of_tool(t), "\n", [](const agent::ArgDef &a) { return arg_text(a); }); });
     ImGui::TableNextColumn();
     ImGui::TextUnformatted((std::string(agent::def(m.cat()).cn) + (t == agent::Tool::AskHuman ? " (只在可提问的会话里给)" : "")).c_str());
   });

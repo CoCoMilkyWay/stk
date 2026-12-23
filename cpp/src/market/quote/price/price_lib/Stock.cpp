@@ -10,7 +10,7 @@
 #include "features/store/Day.hpp"
 #include "features/store/Lib.hpp"
 #include "features/store/Reader.hpp"
-#include "market/quote/price/BasketRow.hpp"
+#include "market/quote/price/Synth.hpp"
 #include "market/quote/route/StockRoute.hpp"
 
 namespace market::quote {

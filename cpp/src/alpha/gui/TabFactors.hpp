@@ -7,7 +7,7 @@
 #pragma once
 
 #include "alpha/app/FactorsService.hpp"
-#include "alpha/gui/FactorView.hpp"
+#include "alpha/gui/Common.hpp"
 #include "lib/factor/search/Config.hpp"
 #include "lib/kit/table/Sheet.hpp" // SheetSort
 

@@ -1,6 +1,6 @@
 // Fact — 数据条件 (beta/risk/Cond.hpp fact ≠ Title) 的判据: 每次触发合成一篇 Doc (标题 = 读数, 无附件), 并进公告事件后与标题条件同一条路 (去重 / 窗 / 统计 / 审阅)
 //   源两路: 个股历史事件 data::asset::Events (GUI 线程从 asset::Info 拷出的快照 Facts, 随 seq 换代) ⇄ all.bar 日行 (原料带 Strip + 收盘带 Tape)
-//   发布时刻: 业绩预告 / 快报 / 股东户数 / 龙虎榜只有日期 → 记作收盘后 (kAfterClose, 基准行 = 发布日; 实为盘前发布的则漏掉首日反应, 偏保守);
+//   发布时刻: 业绩预告 / 快报 / 股东户数 / 龙虎榜只有日期 → 记作收盘后 (data::asset::kAfterClose, 基准行 = 发布日; 实为盘前发布的则漏掉首日反应, 偏保守);
 //     复牌 / 摘帽 = 当日 0 点 (基准行 = 停牌末日 / 警示末日); 行情判据 = 判据行收盘后 (基准行 = 判据行)
 //   各判据的口径见条件表的情形; 事件型的首次 = 此前 kFresh 个交易日内未曾触及; 状态型 = 状态亮着即每 hold (条件表) 个交易日记一件
 // Tape — all.bar 日行的收盘 (不复权) / 成交额 + 交易码 (含几项基本面状态位), 全行全轴 (行情 / 基本面判据与暴跌段 beta/risk/Crash.hpp 同读)
@@ -43,9 +43,9 @@ struct Tape {
   std::vector<uint8_t> code; // [行 · A] 交易码
   uint8_t at(size_t r, size_t a) const { return code[r * strip->A() + a]; }
 };
-// 原料带 t 的收盘带 (进度: 行数; 只读行 [r0, 末), 之前的行空 = 无成交; 近期的警示表用); 取消 / 库判废 → nullptr
-std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const features::pool::Cancel *cancel,
-                                 const features::pool::Tick &tick);
+// 原料带 t 的收盘带 (进度 Loading = 行数; 只读行 [r0, 末), 之前的行空 = 无成交; 近期的警示表用); 取消 / 库判废 → nullptr
+std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const std::atomic<bool> &cancel,
+                                 base::Progress &prog);
 
 inline constexpr int kFresh = 60;                                // 首次: 此前这么多个交易日内未曾触及
 inline constexpr int kParRun = 10;                               // 面值: 连续第几个交易日

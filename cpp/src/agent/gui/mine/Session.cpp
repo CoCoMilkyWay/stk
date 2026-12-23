@@ -22,7 +22,7 @@ void saved_menu(const state::SharedData &data, TaskAgentState &s, const agent::S
   for (const app::Saved &x : s.saved) {
     const app::Summary &b = x.brief;
     const std::string why = b.reason.empty() ? "没停稳就退出了" : b.reason;
-    const std::string label = stamp_text(x.key.stamp) + (x.key.test ? " · 自检" : "") + " · " + std::to_string(b.steps) + " 步 · " + agent::text::head(why, 24) + " · 候选 " +
+    const std::string label = stamp_text(x.key.stamp) + (x.key.test ? " · 自检" : "") + " · " + std::to_string(b.steps) + " 步 · " + base::str::head(why, 24) + " · 候选 " +
                               std::to_string(b.cands) + " · 入库 " + std::to_string(b.adopted.size()) + " · " + b.brain + "###" + x.dir;
     if (ImGui::Selectable(label.c_str())) {
       load_session(data, s, x);
@@ -54,7 +54,7 @@ void session_row(const state::SharedData &data, TaskAgentState &s, const agent::
     app::Mine::Setup st = setup_of(o);
     st.sc = active_sc;
     st.test = test;
-    st.remark = std::string(agent::text::trim(s.remark));
+    st.remark = std::string(base::str::trim(s.remark));
     if (std::string err = m.try_open(data, std::move(st), leg_of(o, use_gpu(s))); !err.empty())
       s.msg = std::move(err);
   };

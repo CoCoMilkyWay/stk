@@ -1,10 +1,11 @@
-// Text — agent 成文的公共件: 字 (UTF-8 码点) / 串 / 检索词 / Markdown 表 / 占位 {{键}} / 时刻 / 文件 / 数 / 列表 (命中 · 没列完) / 火花线 / 价格图 / 正负柱
-//   字数一律按码点算 (结果上限 kOutChars / 标题截断 / 研报片段都是字, 不是字节); 截断只落在码点边界
+// Text — agent 成文的公共件: 原因 / 反引号 / Markdown 表 / 检索词 / 占位 {{键}} / 时刻 / 文件 / 数 / 列表 (命中 · 没列完) / 火花线 / 价格图 / 正负柱
+//   字 / 裁边 / 切连 / 小写 = lib/base/text/Str.hpp: 字数一律按码点算 (结果上限 kOutChars / 标题截断 / 研报片段都是字, 不是字节); 截断只落在码点边界
 //   检索 (find.* / doc.reports / doc.factors) 同一套: 词空白隔开、ASCII 小写, 按子串命中 (至多 kShortWord 个字母数字的短词只认整词),
 //   词全中才命中; 全中的没有且词 ≥ 2 个时放宽为含任一词, 仍零命中报各词单独的命中数 (Match); 没列完给接着看的 skip (tail)
 #pragma once
 
 #include "lib/base/text/Format.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/math/order/Rank.hpp"
 
 #include <algorithm>
@@ -27,65 +28,10 @@
 
 namespace agent::text {
 
-// ---- 字与串 ----
-inline bool lead(char ch) { return (static_cast<unsigned char>(ch) & 0xC0) != 0x80; } // 码点首字节
-inline size_t chars(std::string_view s) { return static_cast<size_t>(std::count_if(s.begin(), s.end(), lead)); }
-
-// 字节位 i 起前进 n 字 (到头为止)
-inline size_t fwd(std::string_view s, size_t i, size_t n) {
-  for (; i < s.size() && n > 0; --n)
-    for (++i; i < s.size() && !lead(s[i]);)
-      ++i;
-  return i;
-}
-// 前 n 字, 截了补 …
-inline std::string head(std::string_view s, size_t n) {
-  const size_t e = fwd(s, 0, n);
-  return std::string(s.substr(0, e)) + (e < s.size() ? "…" : "");
-}
-
-inline std::string_view trim(std::string_view s) {
-  const size_t b = s.find_first_not_of(" \t\r\n");
-  return b == std::string_view::npos ? std::string_view() : s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
-}
-inline std::string_view first_line(std::string_view s) { return trim(s.substr(0, s.find('\n'))); }
-// 按 \n 切成行 (不含换行; 末尾的 \n 之后另有一个空行, 空串 = 一个空行)
-inline std::vector<std::string_view> lines(std::string_view s) {
-  std::vector<std::string_view> o;
-  for (size_t i = 0; i <= s.size();) {
-    const size_t e = std::min(s.find('\n', i), s.size());
-    o.push_back(s.substr(i, e - i));
-    i = e + 1;
-  }
-  return o;
-}
+// ---- 串 (字 / 裁边 / 切连 / 小写 = lib/base/text/Str.hpp) ----
 // 一句原因: 首行的前 kWhyChars 字 (没做成的一行结论 / 折叠后的重交原因)
 inline constexpr size_t kWhyChars = 40;
-inline std::string why(std::string_view s) { return head(first_line(s), kWhyChars); }
-// 空白压成单个空格
-inline std::string flat(std::string_view s) {
-  std::string o;
-  for (const char ch : s) {
-    const bool sp = ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t';
-    if (sp && (o.empty() || o.back() == ' '))
-      continue;
-    o += sp ? ' ' : ch;
-  }
-  return o;
-}
-// 一列逐项 (经投影 p 取串) 以 sep 连
-template <class R, class P = std::identity>
-std::string join(const R &v, std::string_view sep, P p = {}) {
-  std::string s;
-  bool first = true;
-  for (const auto &x : v) {
-    if (!first)
-      s += sep;
-    first = false;
-    s += std::invoke(p, x);
-  }
-  return s;
-}
+inline std::string why(std::string_view s) { return base::str::head(base::str::first_line(s), kWhyChars); }
 // 去掉反引号 (界面展示 / 折叠后的一句里的名字与式子)
 inline std::string plain(std::string s) {
   std::erase(s, '`');
@@ -102,29 +48,6 @@ inline std::string cell(std::string_view s) {
       o += ch == '\n' ? ' ' : ch;
   }
   return o;
-}
-
-// 显示宽 (等宽字体下的格数): 东亚宽字符 2, 其余 1
-inline size_t width(std::string_view s) {
-  size_t w = 0;
-  for (size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    uint32_t cp = c;
-    size_t n = 1;
-    if (c >= 0xF0)
-      cp = c & 0x07u, n = 4;
-    else if (c >= 0xE0)
-      cp = c & 0x0Fu, n = 3;
-    else if (c >= 0xC0)
-      cp = c & 0x1Fu, n = 2;
-    for (size_t k = 1; k < n && i + k < s.size(); ++k)
-      cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
-    i += n;
-    const bool wide = (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF) || (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF) ||
-                      (cp >= 0xFE30 && cp <= 0xFE4F) || (cp >= 0xFF00 && cp <= 0xFF60) || (cp >= 0xFFE0 && cp <= 0xFFE6) || (cp >= 0x20000 && cp <= 0x3FFFD);
-    w += wide ? 2 : 1;
-  }
-  return w;
 }
 
 // ---- Markdown 表: str 紧凑 (系统提示里的大表) / pretty 按显示宽对齐 (结果与样例) ----
@@ -162,14 +85,14 @@ struct Table {
   std::string pretty() const {
     std::vector<size_t> w(head.size(), 3);
     for (size_t i = 0; i < head.size(); ++i)
-      w[i] = std::max(w[i], width(cell(head[i])));
+      w[i] = std::max(w[i], base::str::width(cell(head[i])));
     for (const std::vector<std::string> &r : rows)
       for (size_t i = 0; i < r.size(); ++i)
-        w[i] = std::max(w[i], width(r[i]));
+        w[i] = std::max(w[i], base::str::width(r[i]));
     const auto line = [&](const std::vector<std::string> &r) {
       std::string o = "|";
       for (size_t i = 0; i < r.size(); ++i)
-        o += " " + r[i] + std::string(w[i] - width(r[i]), ' ') + " |";
+        o += " " + r[i] + std::string(w[i] - base::str::width(r[i]), ' ') + " |";
       return o + "\n";
     };
     std::vector<std::string> h;
@@ -186,19 +109,14 @@ struct Table {
 };
 
 // ---- 检索 ----
-inline std::string lower(std::string s) { // 只动 ASCII, 字节长不变
-  for (char &ch : s)
-    if (ch >= 'A' && ch <= 'Z')
-      ch = static_cast<char>(ch - 'A' + 'a');
-  return s;
-}
 // 检索词: 空白隔开, 小写
 inline std::vector<std::string> words(std::string_view q) {
+  using base::str::kSpace;
   std::vector<std::string> ws;
-  for (size_t a = q.find_first_not_of(" \t\r\n"); a != std::string_view::npos;) {
-    const size_t b = std::min(q.find_first_of(" \t\r\n", a), q.size());
-    ws.push_back(lower(std::string(q.substr(a, b - a))));
-    a = q.find_first_not_of(" \t\r\n", b);
+  for (size_t a = q.find_first_not_of(kSpace); a != std::string_view::npos;) {
+    const size_t b = std::min(q.find_first_of(kSpace, a), q.size());
+    ws.push_back(base::str::lower(std::string(q.substr(a, b - a))));
+    a = q.find_first_not_of(kSpace, b);
   }
   return ws;
 }

@@ -1,8 +1,8 @@
 # 单因子剔除 (晚一日): 小盘池 (已剔系统预警) 年化 / 回撤 / 被剔行占比 的变化, 内外两段
-import numpy as np, polars as pl, cands2, statefx as s, warnings
+import numpy as np, polars as pl, cands_ext, statefx as s, warnings
 from common import CACHE
 warnings.filterwarnings('ignore')
-F = cands2.build()
+F = cands_ext.build()
 base = s.fast_bt()
 U = s.universe('real')
 rows = []

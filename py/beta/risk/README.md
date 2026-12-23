@@ -1,29 +1,31 @@
-# 风控因子研究 (py/risk)
+# 风控因子研究 (py/beta/risk)
 
 目标: 在全市场与小盘池里找出**干净、不过拟合**的风控因子, 用来提前避开个股的暴跌 / 清空; 结论落到 C++ 公告风控引擎 (`cpp/src/beta/risk`, Beta → Risk 页)。
 
 ## 1. 环境与复现
 
 - 依赖: `pip install --user polars pyarrow numpy` (只读 `output/data/fund` 的 parquet, 不依赖 C++ 程序)
-- 建缓存: `python py/risk/build.py` → `py/risk/cache/` (gitignore, 约 3 GB, 首次几分钟; 已在的件跳过, 源数据或条件表变了删掉对应件或整个 cache 重建)
-- 核条件表: `python py/risk/check.py` (正反例, 同 Cond.hpp 编译期核) / `python py/risk/check.py 名…` (对 650 万条标题的命中 / 被挡 / 高频模板 / 抽样)
-- 跑实验: `python py/risk/eNN_*.py` (依赖关系: e05b ← e05; view_states ← e03 / e04; view_real ← e08)
+- 建缓存: `python py/beta/risk/build.py` → `py/beta/risk/cache/` (gitignore, 约 3 GB, 首次几分钟; 已在的件跳过, 源数据或条件表变了删掉对应件或整个 cache 重建)
+- 核条件表: `python py/beta/risk/check.py` (正反例, 同 Cond.hpp 编译期核) / `python py/beta/risk/check.py 名…` (对 650 万条标题的命中 / 被挡 / 高频模板 / 抽样)
+- 跑实验: `python py/beta/risk/eNN_*.py` (查看: view_templates ← e05; view_real ← e08; view_states ← e03 / e04)
 
-| 文件                                 | 作用                                                                                    |
-| ------------------------------------ | --------------------------------------------------------------------------------------- |
-| `common.py`                          | 路径: 源数据 / 条件表 / 缓存                                                            |
-| `panel.py`                           | 日线 + 状态 + 股本 → 稠密 [日 × 股] 面板                                                |
-| `notices.py`                         | 巨潮公告 → (股, 日, 分, 标题)                                                           |
-| `fund.py`                            | 基本面 PIT 面板 (TTM / 年度 / 资产负债表 / 连续亏损年数; 可见行 = 发布日之后首个交易日) |
-| `warn.py`                            | 系统已有预警过滤 flt_warn 的近似 (预亏 / 营收 / 交易类; 分红类未做)                     |
-| `core.py`                            | 派生量 + 事件研究 `study` + 波动档基准 + 暴跌段 + 小盘池                                |
-| `conds.py`                           | Cond.hpp 标题条件的解析 + 关键词规则 (同 Keys.hpp, 含 `&` 合取)                         |
-| `events.py`                          | 标题条件 → 事件 (去重), 候选标题条件 `EXTRA`                                            |
-| `structured.py`                      | 业绩预告 / 快报 / 股东户数 / 龙虎榜 / 预约披露 → 事件                                   |
-| `facs.py` / `cands.py` / `cands2.py` | 状态因子库 / 候选因子矩阵 (状态 + 事件窗)                                               |
-| `evalr.py`                           | 事件研究的汇总表 (全期 / 样本内 / 样本外)                                               |
-| `statefx.py`                         | 状态因子评估 (前瞻超额 / 暴跌提升) + 小盘池剔除回测 `fast_bt`                           |
-| `e01` … `e19`                        | 各实验 (见第 4 节标注)                                                                  |
+| 文件                                                    | 作用                                                                                    |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `common.py`                                             | 路径: 源数据 / 条件表 / 缓存                                                            |
+| `panel.py`                                              | 日线 + 状态 + 股本 → 稠密 [日 × 股] 面板                                                |
+| `notices.py`                                            | 巨潮公告 → (股, 日, 分, 标题)                                                           |
+| `fund.py`                                               | 基本面 PIT 面板 (TTM / 年度 / 资产负债表 / 连续亏损年数; 可见行 = 发布日之后首个交易日) |
+| `warn.py`                                               | 系统已有预警过滤 flt_warn 的近似 (预亏 / 营收 / 交易类; 分红类未做)                     |
+| `core.py`                                               | 派生量 + 事件研究 `study` + 波动档基准 + 暴跌段 + 小盘池                                |
+| `conds.py`                                              | Cond.hpp 标题条件的解析 + 关键词规则 (同 Keys.hpp, 含 `&` 合取)                         |
+| `events.py`                                             | 标题条件 → 事件 (去重), 候选标题条件 `EXTRA`                                            |
+| `structured.py`                                         | 业绩预告 / 快报 / 股东户数 / 龙虎榜 / 预约披露 → 事件                                   |
+| `facs.py`                                               | 状态因子库                                                                              |
+| `cands.py` / `cands_ext.py`                             | 候选因子矩阵 (状态 + 事件窗) / 扩展 (+ 新标题条件窗 + 价量 / 流动性)                    |
+| `evalr.py`                                              | 事件研究的汇总表 (全期 / 样本内 / 样本外)                                               |
+| `statefx.py`                                            | 状态因子评估 (前瞻超额 / 暴跌提升) + 小盘池剔除回测 `fast_bt`                           |
+| `e01` … `e19`                                           | 各实验 (见第 4 节标注)                                                                  |
+| `view_templates.py` / `view_real.py` / `view_states.py` | 实验结果的查看 (依次接 e05 / e08 / e03 · e04)                                           |
 
 ## 2. 思路
 

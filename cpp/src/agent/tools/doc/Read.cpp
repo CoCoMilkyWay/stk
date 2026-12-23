@@ -20,7 +20,7 @@ std::string strs_of(const nlohmann::json &j, std::string (*cn)(const std::string
   std::vector<std::string> v;
   for (const std::string &x : j.get<std::vector<std::string>>())
     v.push_back(cn(x));
-  return text::join(v, " + ");
+  return base::str::join(v, " + ");
 }
 
 // 各阶段设定里第一处给出的 股票池 / 数据
@@ -35,7 +35,7 @@ std::string setup_field(const Doc &d, const char *key) {
 }
 
 // 第 k 节的字数
-size_t sec_chars(const corpus::Text &t, size_t k) { return text::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k])); }
+size_t sec_chars(const corpus::Text &t, size_t k) { return base::str::chars(std::string_view(t.body).substr(t.at[k], t.end(k) - t.at[k])); }
 // 目录里列的节: 第 0 节 (节前的引子) 空着不列
 bool listed(const corpus::Text &t, size_t k) { return k > 0 || sec_chars(t, k) > 0; }
 size_t n_secs(const corpus::Text &t) {
@@ -48,7 +48,7 @@ size_t n_secs(const corpus::Text &t) {
 std::string sec_title(const corpus::Text &t, size_t k) {
   std::string s = t.title(k);
   const size_t h = s.find_first_not_of('#');
-  return h != std::string::npos && h > 0 ? std::string(text::trim(std::string_view(s).substr(h))) : s;
+  return h != std::string::npos && h > 0 ? std::string(base::str::trim(std::string_view(s).substr(h))) : s;
 }
 
 } // namespace
@@ -69,7 +69,7 @@ ResPtr run_doc_read(const Call &c, Bay &) {
   auto res = std::make_shared<Res>();
   Res &R = *res;
   const corpus::Text &t = L.text_at(*di);
-  const size_t chars = text::chars(t.body);
+  const size_t chars = base::str::chars(t.body);
   if (part == "card") {
     const size_t nf = d.factors.size();
     if (skip >= nf && skip > 0)
@@ -85,12 +85,12 @@ ResPtr run_doc_read(const Call &c, Bay &) {
         std::vector<std::string> aps;
         for (const std::string &a : v.at("approach").get<std::vector<std::string>>())
           aps.push_back(L.cn.at(a));
-        st.emplace_back(k + ": " + text::join(aps, " · "));
+        st.emplace_back(k + ": " + base::str::join(aps, " · "));
       }
       R.pg.h4("涉及阶段").bullets(std::move(st));
       std::vector<std::string> fs;
       for (size_t i = 0; i < d.findings.size(); ++i)
-        fs.push_back(std::to_string(i + 1) + ". " + text::flat(d.findings[i]));
+        fs.push_back(std::to_string(i + 1) + ". " + base::str::flat(d.findings[i]));
       R.pg.h4("结论").lines(fs.empty() ? std::vector<std::string>{"(无)"} : std::move(fs));
       Tab cite{{"关系", "研报"}, {}};
       for (const std::string &b : d.builds_on)
@@ -112,11 +112,11 @@ ResPtr run_doc_read(const Call &c, Bay &) {
       return res;
     }
     Tab ft{{"序", "因子", "公式", "摘录"}, {}};
-    size_t used = text::chars(R.pg.text(false)), k = skip;
+    size_t used = base::str::chars(R.pg.text(false)), k = skip;
     for (; k < nf; ++k) {
       const corpus::Factor &fa = L.factors[d.factors[k]];
-      const std::string ev = "\"" + text::head(text::flat(fa.evidence), kEvidence) + "\"", fm = "$" + text::flat(fa.formula) + "$";
-      const size_t add = text::chars(fa.name) + text::chars(ev) + text::chars(fm) + 20;
+      const std::string ev = "\"" + base::str::head(base::str::flat(fa.evidence), kEvidence) + "\"", fm = "$" + base::str::flat(fa.formula) + "$";
+      const size_t add = base::str::chars(fa.name) + base::str::chars(ev) + base::str::chars(fm) + 20;
       if (k > skip && used + add > static_cast<size_t>(kOutChars) - kReadTail)
         break;
       used += add;
@@ -139,11 +139,11 @@ ResPtr run_doc_read(const Call &c, Bay &) {
   }
   if (sec >= t.at.size())
     return fail("sec: " + std::to_string(sec) + " 超出, 本篇共 " + std::to_string(t.at.size()) + " 节 (0.." + std::to_string(t.at.size() - 1) + ")", "sec 超出节数");
-  const size_t p = text::fwd(t.body, t.at[sec], skip), e = t.end(sec);
+  const size_t p = base::str::fwd(t.body, t.at[sec], skip), e = t.end(sec);
   if (skip > 0 && p >= e)
-    return fail("skip: " + std::to_string(skip) + " 超出, 第 " + std::to_string(sec) + " 节共 " + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], e - t.at[sec]))) + " 字",
+    return fail("skip: " + std::to_string(skip) + " 超出, 第 " + std::to_string(sec) + " 节共 " + std::to_string(base::str::chars(std::string_view(t.body).substr(t.at[sec], e - t.at[sec]))) + " 字",
                 "skip 超出本节字数");
-  size_t q = std::min(e, text::fwd(t.body, p, static_cast<size_t>(kOutChars) - kReadTail));
+  size_t q = std::min(e, base::str::fwd(t.body, p, static_cast<size_t>(kOutChars) - kReadTail));
   if (q < e)
     if (const size_t nl = t.body.rfind('\n', q); nl != std::string::npos && nl > p)
       q = nl + 1;
@@ -151,8 +151,8 @@ ResPtr run_doc_read(const Call &c, Bay &) {
   std::string_view s = std::string_view(t.body).substr(p, q - p);
   if (skip == 0 && sec > 0) // 节首的标题行已写在节名里
     s = s.substr(std::min(s.size(), s.find('\n') == std::string_view::npos ? s.size() : s.find('\n') + 1));
-  for (const std::string_view l : text::lines(s))
-    if (const std::string_view line = text::trim(l); !line.empty())
+  for (const std::string_view l : base::str::lines(s))
+    if (const std::string_view line = base::str::trim(l); !line.empty())
       body.push_back(std::string(line)), body.emplace_back();
   if (!body.empty())
     body.pop_back();
@@ -160,7 +160,7 @@ ResPtr run_doc_read(const Call &c, Bay &) {
   R.pg.h3("原文").h4("第 " + std::to_string(sec) + " 节 " + sec_title(t, sec)).bullets({how_of({"原文照录; 每次至多 " + std::to_string(kOutChars - static_cast<int>(kReadTail)) + " 字"})});
   R.pg.lines(body.empty() ? std::vector<std::string>{"(本节无正文)"} : std::move(body));
   if (q < e)
-    R.pg.bullets({"没读完: 接着读 sec=" + std::to_string(sec) + " skip=" + std::to_string(text::chars(std::string_view(t.body).substr(t.at[sec], q - t.at[sec])))});
+    R.pg.bullets({"没读完: 接着读 sec=" + std::to_string(sec) + " skip=" + std::to_string(base::str::chars(std::string_view(t.body).substr(t.at[sec], q - t.at[sec])))});
   return res;
 }
 

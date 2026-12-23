@@ -1,6 +1,6 @@
-// Stat 评估算子的 CPU 后端 (factor::stat::cpu; 语义契约见 lib/factor/stat/Contract.hpp, 行核见 stat/Host.hpp)
+// Stat 评估算子的 CPU 后端 (factor::stat::cpu; 语义契约见 lib/factor/stat/Contract.hpp, 行核见 stat/Row.hpp)
 //   定位: 无 GPU 时的评估路径, 与 GPU 后端对拍 (无 golden, 两边必须 match). 不 include Gpu.cuh.
-//   【分层】算子 = 行核 (Host.hpp) + 流程 (本文件), 无线程 / 无分配 / 无所有权; 谁出线程由 Exec 定 (lib/base/thread/Exec.hpp).
+//   【分层】算子 = 行核 (Row.hpp) + 流程 (本文件), 无线程 / 无分配 / 无所有权; 谁出线程由 Exec 定 (lib/base/thread/Exec.hpp).
 //   与 stat/Gpu.cuh 同名同参序 (契约【视图】Plane / Batch / Mode / Labels / Span; 出口逐日 Sum[H][D]):
 //     rank_x_rows / rank_y_rows   行区间核 [t0,t1) (单线程, 绝对 t)
 //     prep_label    ry[T][A]                                     ← exec.rows(rank_y_rows)
@@ -16,7 +16,7 @@
 
 #include "lib/factor/stat/Contract.hpp"
 #include "lib/factor/stat/Fold.hpp"
-#include "lib/factor/stat/Host.hpp"
+#include "lib/factor/stat/Row.hpp"
 
 #include <cassert>
 #include <cstdint>

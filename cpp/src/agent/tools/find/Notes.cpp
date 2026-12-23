@@ -80,7 +80,7 @@ ResPtr run_find_notes(const Call &c, Seat &s) {
       const int b = s.notes.backers(*x);
       std::vector<Item> v{x->time.substr(0, 10) + " · " + scope_text(x->scope) + (x->ref.empty() ? "" : " · 附议 " + x->ref) + (b > 0 ? " · 有 " + std::to_string(b) + " 条附议" : "")};
       const std::string body = x->body();
-      for (const std::string_view line : text::lines(body))
+      for (const std::string_view line : base::str::lines(body))
         if (!line.empty())
           v.emplace_back(std::string(line));
       R.pg.bullets(std::move(v));

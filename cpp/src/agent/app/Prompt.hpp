@@ -14,7 +14,7 @@
 #pragma once
 
 #include "agent/lab/Desk.hpp"
-#include "agent/mind/Llm.hpp"
+#include "agent/mind/Mind.hpp"
 #include "agent/rig/Rig.hpp"
 
 #include <cstdint>
