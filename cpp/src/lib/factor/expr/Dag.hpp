@@ -277,18 +277,21 @@ inline Dag build(const expr::Expr &e, bool fuse = true) {
   return d;
 }
 
-// 多 Expr 合一: 节点按各 Expr 的后序依次追加 (仍是拓扑序), 公共子式命中 memo 不重建
-inline Dag build_forest(const std::vector<const expr::Expr *> &es, bool keep_roots = false, bool fuse = true) {
+// 按指定子树种根, 不复制或重解析表达式。
+struct DagRoot {
+  const Expr &e;
+  int node = 0;
+};
+inline Dag build_forest(const std::vector<DagRoot> &es, bool keep_roots = false) {
   assert(!es.empty());
   Dag d;
   std::map<std::string, int> memo, feature_idx;
-  for (const expr::Expr *e : es) {
-    assert(e && !e->nodes.empty() && !e->is_template());
-    detail::DagBuilder b{*e, d, memo, feature_idx};
-    d.roots.push_back(b.visit(0));
+  for (const auto &[e, node] : es) {
+    assert(static_cast<size_t>(node) < e.nodes.size() && !e.is_template());
+    detail::DagBuilder b{e, d, memo, feature_idx};
+    d.roots.push_back(b.visit(node));
   }
-  if (fuse)
-    detail::fuse_pts(d);
+  detail::fuse_pts(d);
   plan(d, keep_roots);
   return d;
 }

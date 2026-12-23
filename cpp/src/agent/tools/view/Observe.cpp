@@ -225,7 +225,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
       const int td = t - t % seg;
       const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
       fxv.clear(), ey.clear(), hy.clear(), buy.clear(), hg.clear();
-      std::span<const HeldCell> held = cv.cells[static_cast<size_t>(r)];
+      std::span<const HeldCell> held = cv.cells(r);
       for (std::vector<double> &v : bv)
         v.clear();
       for (int a = 0; a < A; ++a) {
@@ -303,8 +303,8 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
     const int t = cv.t_lo + r, u = cv.u0 + r;
     std::span<const HeldCell> prev;
     if (r && u % seg)
-      prev = cv.cells[static_cast<size_t>(r - 1)];
-    for (const HeldCell &hc : cv.cells[static_cast<size_t>(r)]) {
+      prev = cv.cells(r - 1);
+    for (const HeldCell &hc : cv.cells(r)) {
       const int end = hc.g == kG20 ? 0 : hc.g == kG1 ? 1
                                                      : -1;
       if (end < 0)

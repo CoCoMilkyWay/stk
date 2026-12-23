@@ -24,16 +24,21 @@
 
 namespace factor::stat {
 
-// 已定向秩降序, 并列按资产升序。只在调仓时刻用的组合仅存每日一行下标。
+// 已定向秩降序, 并列按资产升序。秩与下标共用采样轴。
+struct Ranked {
+  std::span<const uint16_t> x;
+  std::span<const uint16_t> ids;
+};
 struct RankOrder {
   const uint16_t *rx = nullptr;
-  int stride = 1, A = 0;
+  RankGrid grid;
+  int A = 0;
   size_t capacity = 0;
   std::unique_ptr<uint16_t[]> ids;
   std::vector<int> count;
-  void reset(const Span &s, const uint16_t *x, int row) {
-    rx = x, A = s.A, stride = row < 0 ? 1 : s.g.S;
-    count.resize(s.T / stride);
+  void reset(const Span &s, const uint16_t *x, RankGrid g) {
+    rx = x, A = s.A, grid = g;
+    count.resize(grid.rows(s));
     if (const size_t n = count.size() * A; n > capacity) {
       ids.reset();
       ids = std::make_unique_for_overwrite<uint16_t[]>(n);
@@ -41,10 +46,10 @@ struct RankOrder {
     }
   }
   size_t bytes() const { return capacity * sizeof(uint16_t) + count.capacity() * sizeof(int); }
-  uint16_t *dest(int t) { return ids.get() + static_cast<size_t>(t / stride) * A; }
-  std::span<const uint16_t> at(int t) const {
-    const size_t i = static_cast<size_t>(t / stride);
-    return {ids.get() + i * A, static_cast<size_t>(count[i])};
+  uint16_t *dest(int i) { return ids.get() + static_cast<size_t>(i) * A; }
+  Ranked at(int t) const {
+    const size_t i = static_cast<size_t>(grid.index(t));
+    return {{rx + i * A, static_cast<size_t>(A)}, {ids.get() + i * A, static_cast<size_t>(count[i])}};
   }
 };
 
@@ -160,15 +165,10 @@ inline float corr_row(const uint16_t *x, const uint16_t *y, int A, bool &ok) {
   return pearson_int(s, ok);
 }
 
-// 观察工具只收真持有格的组号与实际收益。
-struct NoCells {
-  static constexpr bool on = false;
-};
-
 // 标签侧 (t → t+h): rx = 本行 r16 (已定向), c = 本行交接链
 //   → r 的 ric / market / cap / group / n_held / tail / ok. ric 在 J 上 (与可成交无关); 组与尾部只收真持有的格 (一格一次 cell 出层级), 收益按续持取名义值
-template <class Cells = NoCells>
-inline void label_row(const uint16_t *rx, const Chain &c, Row &r, const Cells &cs = {}) {
+template <bool Cells>
+inline void label_row(const uint16_t *rx, const Chain &c, Row &r, HeldCell *dst) {
   const Label &lb = c.lb;
   unsigned long long s[kSums] = {};
   double gs[kGroups] = {}, ts[kEnds][kTails] = {};
@@ -182,8 +182,8 @@ inline void label_row(const uint16_t *rx, const Chain &c, Row &r, const Cells &c
     const auto p = c.cell(a, InRank{rx + a, g}, H2F{});
     if (p.held < 0)
       continue;
-    if constexpr (Cells::on)
-      cs.cell(c.t, a, g, p.ret(0));
+    if constexpr (Cells)
+      *dst++ = {static_cast<uint16_t>(a), static_cast<uint16_t>(g), p.ret(0)};
     gs[g] += p.ret(0);
     ++gc[g];
     const int e = group_end(g);
@@ -198,16 +198,19 @@ inline void label_row(const uint16_t *rx, const Chain &c, Row &r, const Cells &c
 }
 
 // rAC 逐行算, 标签侧只算开仓行。
-template <class Cells = NoCells>
-inline Row row_stat(const uint16_t *rx, const Chain &c, const Cells &cs = {}) {
+inline Row row_stat(const uint16_t *rx, const Chain &c, HeldCell *dst) {
   Row r;
   if (c.t >= c.hd.h) {
     bool ok;
     r.rac = corr_row(rx, rx - c.step, c.A, ok);
     r.ok_rac = ok;
   }
-  if (c.hd.opens(c.t))
-    label_row(rx, c, r, cs);
+  if (c.hd.opens(c.t)) {
+    if (dst)
+      label_row<true>(rx, c, r, dst);
+    else
+      label_row<false>(rx, c, r, nullptr);
+  }
   return r;
 }
 

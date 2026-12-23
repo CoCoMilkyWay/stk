@@ -30,14 +30,15 @@ inline int n_parts(const Span &s, int C) { return (s.rows() + part_rows(s.g.S, C
 
 namespace k {
 
-__global__ void stat_ric(const uint16_t *rx, Span s, Labels L, Mode m, float *ric) {
+__global__ void stat_ric(const uint16_t *rx, Span s, Labels L, Mode m, RankGrid grid, float *ric) {
   const int lane = threadIdx.x & 31, i = blockIdx.x * kWarps + (threadIdx.x >> 5), hi = blockIdx.y;
   if (i >= s.rows())
     return;
   const int t = s.t_lo + i;
-  const size_t base = static_cast<size_t>(t) * s.A;
   bool ok = false;
-  const float v = m.at.on(L.hd.k[hi], s.g).opens(t) ? dev::corr_row(rx + base, L.l[hi].ry + base, s.A, ok, lane) : 0.f;
+  float v = 0.f;
+  if (m.at.on(L.hd.k[hi], s.g).opens(t))
+    v = dev::corr_row(rx + static_cast<size_t>(grid.index(t)) * s.A, L.l[hi].ry + static_cast<size_t>(t) * s.A, s.A, ok, lane);
   if (lane == 0)
     ric[static_cast<size_t>(hi) * s.rows() + i] = ok ? v : __int_as_float(0x7fc00000);
 }
@@ -101,9 +102,10 @@ inline void accum(const Span &s, const uint16_t *rx, int C, const Labels &L, con
   const bool only = !out.day && !out.rows;
   const int n = only ? s.rows() : n_parts(s, C);
   const dim3 grid(static_cast<unsigned>((C * n + kWarps - 1) / kWarps), static_cast<unsigned>(L.hd.n));
-  if (only)
-    k::stat_ric<<<grid, kWB, 0, stream>>>(rx, s, L, m, out.ric);
-  else
+  if (only) {
+    assert(out.grid.step == 1 || (L.hd.n == 1 && m.at.on(L.hd.k[0], s.g).row == out.grid.first));
+    k::stat_ric<<<grid, kWB, 0, stream>>>(rx, s, L, m, out.grid, out.ric);
+  } else
     k::stat_days<<<grid, kWB, 0, stream>>>(rx, C, s, L, m, part_rows(s.g.S, C), n, out);
   FACTOR_CUDA_OK(cudaGetLastError());
 }

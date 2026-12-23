@@ -187,7 +187,12 @@ struct KeyY { // 做多标签一行 (fp16 位)
 struct SrcX { // 候选批 + 池
   Batch B;
   const uint8_t *g;
-  __device__ __forceinline__ KeyX row(int c, size_t base) const { return {B.x[c].v + base, B.x[c].m + base, g + base}; }
+  RankGrid grid;
+  int A;
+  __device__ __forceinline__ KeyX row(int c, size_t base) const {
+    base = static_cast<size_t>(grid.first) * A + base * grid.step;
+    return {B.x[c].v + base, B.x[c].m + base, g + base};
+  }
 };
 struct SrcY { // 做多标签平面, 单张
   const uint16_t *v;
@@ -230,7 +235,8 @@ __global__ void __launch_bounds__(kRB) quant_rows(SrcX src, uint16_t *out, size_
   uint16_t *o = out + static_cast<size_t>(c) * plane;
   const KeyX key = src.row(c, 0);
   for (size_t i = static_cast<size_t>(blockIdx.x) * kRB + threadIdx.x; i < plane; i += static_cast<size_t>(gridDim.x) * kRB) {
-    const int a = static_cast<int>(i);
+    const int j = static_cast<int>(i);
+    const int a = src.grid.step == 1 ? j : j + (j / src.A) * src.A * (src.grid.step - 1);
     o[i] = factor::stat::oriented(key.on(a) ? factor::stat::r16_quant(key.v[a]) : kRankNone, d);
   }
 }
@@ -256,18 +262,18 @@ inline void rank_launch(const Src &src, uint16_t *out, int T, int A, int C, int 
   FACTOR_CUDA_OK(cudaGetLastError());
 }
 
-// 阶段 1: 候选批 B (口径 m.f, 方向 m.d, 只看池内 g ∧ 有效位) → 已定向的 rx[c][T][A] (块内全部行, 含前后带). 口径分叉 / 定向只在这里
-inline void rank_x(const Batch &B, const uint8_t *g, const factor::stat::Mode &m, const Span &s, uint16_t *rx, cudaStream_t stream) {
+// 阶段 1: 候选批 B → 已定向的 rx[c][采样行][A] (含前后带)。
+inline void rank_x(const Batch &B, const uint8_t *g, const factor::stat::Mode &m, const Span &s, RankGrid sample, uint16_t *rx, cudaStream_t stream) {
   assert(s.T >= 1 && s.A >= 1 && s.A <= kMaxA);
   assert(B.C >= 1 && B.C <= kMaxBatch && g && rx);
   for (int c = 0; c < B.C; ++c)
     assert(B.x[c].v && B.x[c].m);
-  const k::SrcX src{B, g};
+  const k::SrcX src{B, g, sample, s.A};
   if (m.f == Frame::Cs) {
-    rank_launch(src, rx, s.T, s.A, B.C, m.d, stream);
+    rank_launch(src, rx, sample.rows(s), s.A, B.C, m.d, stream);
     return;
   }
-  const size_t plane = s.n();
+  const size_t plane = sample.cells(s);
   const size_t nb = (plane + kRB - 1) / kRB;
   const dim3 grid(static_cast<unsigned>(nb < 4096 ? nb : 4096), static_cast<unsigned>(B.C));
   k::quant_rows<<<grid, kRB, 0, stream>>>(src, rx, plane, m.d);

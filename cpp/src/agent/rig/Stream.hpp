@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -18,11 +20,7 @@
 namespace agent::stream {
 
 // ---- 分块流式观察核: 装载前核日期 → 跳过无关块 → 块内全核 DAG + Stat → 原地归约 ----
-struct HeldCell {
-  uint16_t a, g; // 池轴列 / 组号 (已定向)
-  float ret;     // 做多收益 (续持取名义值)
-};
-static_assert(st::kMaxA <= UINT16_MAX && st::kGroups <= UINT16_MAX);
+using st::HeldCell;
 
 // 行核和消费方都按资产升序，游标只前进。
 inline const HeldCell *seek(std::span<const HeldCell> &row, int a) {
@@ -35,13 +33,19 @@ struct ChunkView {
   const alpha::factors::Job &job;
   const alpha::factors::Block &blk;
   const alpha::factors::BCols &bm;
-  std::span<const base::Ymd> dates;                     // 评估期交易日
-  int u0 = 0, t_lo = 0, t_hi = 0;                       // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
-  const uint16_t *rx = nullptr;                         // [blk.T][A] 已定向 (高 = 做多端)
-  std::span<const st::Row> rows;                        // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
-  std::span<const std::span<const HeldCell>> cells;     // [t_hi - t_lo] 真持有的格 (行内 a 升序; 不要格 = 空)
+  std::span<const base::Ymd> dates; // 评估期交易日
+  int u0 = 0, t_lo = 0, t_hi = 0;   // 本块落在日段内的统计行 [t_lo, t_hi) 对应全局统计行 u0 + (t - t_lo)
+  const uint16_t *rx = nullptr;     // [blk.T][A] 已定向 (高 = 做多端)
+  std::span<const st::Row> rows;    // [t_hi - t_lo] 已定向 (含尾部 Row::tail)
+  std::span<const float> ric;       // 个股观察只判 rIC 有效性
+  const HeldCell *held = nullptr;
   std::span<const factor::HostPlane *const> feature_pl; // 与 features 对齐 (坏式或解析失败为 nullptr)
   int size() const { return t_hi - t_lo; }
+  std::span<const HeldCell> cells(size_t r) const {
+    assert(held && r < rows.size());
+    const auto &n = rows[r].n;
+    return {held + r * blk.s.A, std::accumulate(n, n + st::kGroups, size_t{0})};
+  }
   double value(size_t i, size_t k) const {
     const auto *p = feature_pl[i];
     return p && p->m[k] ? static_cast<double>(p->v[k]) : kNaN;
@@ -51,51 +55,40 @@ struct ChunkView {
 // 一行的超额基准 = 池基准 (契约 Label::mk: 标签有效格的做多收益均值, 与因子无关); 有因子时行不 ok (rIC 不可算) = NaN
 inline float market_of(const ChunkView &cv, int t) {
   const float mk = cv.blk.y.labels[0]->mk[static_cast<size_t>(t)];
-  if (cv.rows.empty())
+  if (!cv.rx)
     return mk;
   const int r = t - cv.t_lo;
-  assert(r >= 0 && r < static_cast<int>(cv.rows.size()) && "行须在本块的日段内");
-  return cv.rows[static_cast<size_t>(r)].ok ? mk : NAN;
+  assert(r >= 0 && r < cv.size() && "行须在本块的日段内");
+  const bool ok = cv.rows.empty() ? !std::isnan(cv.ric[r]) : cv.rows[r].ok;
+  return ok ? mk : NAN;
 }
 
-// 观察流的因子根探针 (块级, alpha::factors::ForestPass 进, 只 CPU): 本块统计行的 Row (已定向, 含尾部) + rx + 真持有的格
-//   (cells 时; 行核同出 sink.cell, 不另走链)
+// 个股只收秩和 rIC; 因子观察随整行直收真持有格。
 struct LookP : alpha::factors::ProbeBase {
-  static constexpr uint8_t need(bool) { return alpha::factors::kNeedRows | alpha::factors::kNeedRx; }
+  static constexpr uint8_t need(bool) { return alpha::factors::kNeedRx; }
   static constexpr bool kCells = true;
   bool want = false; // 要真持有的格
-  int t_lo = 0, A = 0;
   std::vector<st::Row> rows;
+  std::vector<float> ric;
   std::unique_ptr<HeldCell[]> storage; // 每行独占 A 格, 只写持有前缀
   size_t capacity = 0;
-  std::vector<std::span<const HeldCell>> cells;
   const uint16_t *rx = nullptr; // [blk.T][A] 已定向 (高 = 做多端)
   void open(const alpha::factors::Ctx &c, st::StatOut &out) {
     assert(c.L.hd.n == 1 && !out.rows);
     const st::Span &s = c.b.s;
-    t_lo = s.t_lo, A = s.A;
+    if (!want) {
+      ric.resize(s.rows());
+      out.ric = ric.data();
+      return;
+    }
     rows.resize(static_cast<size_t>(s.rows()));
     out.rows = rows.data();
-    if (want) {
-      if (const size_t n = rows.size() * A; n > capacity) {
-        storage.reset();
-        storage = std::make_unique_for_overwrite<HeldCell[]>(n);
-        capacity = n;
-      }
-      cells.assign(rows.size(), {});
+    if (const size_t n = rows.size() * s.A; n > capacity) {
+      storage.reset();
+      storage = std::make_unique_for_overwrite<HeldCell[]>(n);
+      capacity = n;
     }
-  }
-  void row(int, int t, const st::Row &r) {
-    if (want && !r.ok)
-      cells[static_cast<size_t>(t - t_lo)] = {};
-  }
-  void cell(int, int t, int a, int g, float ret) {
-    if (!want)
-      return;
-    const size_t i = static_cast<size_t>(t - t_lo), n = cells[i].size();
-    HeldCell *dst = storage.get() + i * A;
-    dst[n] = {static_cast<uint16_t>(a), static_cast<uint16_t>(g), ret};
-    cells[i] = {dst, n + 1};
+    out.held = storage.get();
   }
   void close(const alpha::factors::Ctx &, const alpha::factors::RootView &v) { rx = v.rx; }
 };
@@ -138,7 +131,7 @@ struct Stream {
     n.bands = {std::max(n.bands.front, cfg.front), std::max(n.bands.back, cfg.back)};
     n.work.cell += cfg.work + (cfg.cells ? sizeof(HeldCell) : 0);
     if (cfg.factor)
-      n.work.row += sizeof(st::Row) + (cfg.cells ? sizeof(std::span<const HeldCell>) : 0);
+      n.work.row += cfg.cells ? sizeof(st::Row) : sizeof(float);
     if (alpha::factors::open_job(flow, sc, std::move(n), job) != Rc::Ok)
       err = "没算成: " + job.why;
   }
@@ -171,9 +164,11 @@ struct Stream {
       cv.feature_pl = planes;
       if (fp) {
         cv.rx = fp->rx;
-        cv.rows = std::span(fp->rows).subspan(lo, hi - lo);
-        if (fp->want)
-          cv.cells = std::span(fp->cells).subspan(lo, hi - lo);
+        if (fp->want) {
+          cv.rows = std::span(fp->rows).subspan(lo, hi - lo);
+          cv.held = fp->storage.get() + static_cast<size_t>(lo) * blk.s.A;
+        } else
+          cv.ric = std::span(fp->ric).subspan(lo, hi - lo);
       }
       consume(cv);
     };

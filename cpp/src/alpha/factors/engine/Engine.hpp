@@ -2,7 +2,7 @@
 //   森林 Forest: 去重算子 DAG + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat);
 //     根集 Roots 按条目登记 (一次 add 一个条目; 因子根按 规范串 × 口径 去重, 纯表达式根随后) 后种成森林批 (每张 ≤ kBatch 个因子根, 纯表达式根在末张之末).
 //   双后端同构 Backend<Cpu | Gpu> (挂在进程唯一 Store::exec 上跨文件 / 跨趟常驻复用, 内存与显存纳入 Store 统一预算):
-//     work(d, need) ⇄ dev(d, H) (每格宿主工作区 ⇄ 显存字节) / kBatch / kRanks
+//     kBatch / kRanks (森林批大小 / 宿主定秩)
 //     bind(blk) / release() / drop()
 //     walk_dag(cancel, d, leaves, need, visit) / eval<Ps>(cancel, F, need, ps, on_node, on_step)
 //     with_backend<Ps>: 运行时分派, 只在块内 (要真持有格的探针组恒 CPU); 调用方不见后端类型
@@ -38,6 +38,7 @@ namespace alpha::factors {
 struct Root {
   const factor::expr::Expr *e = nullptr;
   factor::stat::Mode m; // 评估口径 (口径 / 方向 = 规范串的方向记号 / 收益口径 = 因子文件 type / 调仓时刻; Stat 契约【视图】)
+  int alpha = -1;       // 森林中归一前的节点
 };
 
 struct Forest {
@@ -50,20 +51,26 @@ struct Forest {
 };
 
 // 纯表达式根的平面在走完后按根取 → 有纯表达式根即保根槽 (Dag.hpp keep_roots)
-inline Forest plant_forest(const FeatureTable &ft, std::span<const Root> rs, std::span<const factor::expr::Expr *const> plain = {}) {
+inline Forest plant_forest(const FeatureTable &ft, std::span<const Root> rs, bool need_x, std::span<const factor::expr::Expr *const> plain = {}) {
   assert(!rs.empty() || !plain.empty());
-  std::vector<const factor::expr::Expr *> es;
+  std::vector<factor::expr::DagRoot> es;
   es.reserve(rs.size() + plain.size());
-  for (const Root &x : rs)
-    es.push_back(x.e);
+  for (const Root &x : rs) {
+    const auto &root = x.e->root();
+    assert(root.op >= 0 && root.n_args >= 1 && "因子根须是归一算子");
+    // 同一池内 CsRank 保序、保并列、保掩码。Stat 直接排原值; 要池外分位时仍须先算根值。
+    constexpr int rank = factor::expr::op_index("CsRank");
+    const bool direct = !need_x && root.op == rank && x.m.f == factor::stat::Frame::Cs;
+    es.push_back({*x.e, direct ? root.args[0] : 0});
+  }
   for (const factor::expr::Expr *e : plain)
-    es.push_back(e);
+    es.push_back({*e});
   Forest o{factor::expr::build_forest(es, !plain.empty()), {}, {rs.begin(), rs.end()}, {}, {}};
   o.leaves = ft.x.ids(o.d.features);
   o.at.resize(o.d.nodes.size());
   for (size_t k = 0; k < o.r.size(); ++k) {
     const int i = o.d.roots[k];
-    assert(o.d.nodes[static_cast<size_t>(i)].op >= 0 && o.d.nodes[static_cast<size_t>(i)].n_in >= 1 && "因子根须是归一算子");
+    o.r[k].alpha = es[k].node ? i : o.d.nodes[i].in[0];
     o.at[static_cast<size_t>(i)].push_back(static_cast<int>(k));
   }
   for (const int i : o.d.roots)
@@ -118,12 +125,12 @@ struct Roots {
     return look;
   }
   // 种成森林批: 因子根每张 ≤ batch 根, 纯表达式根在末张之末 (无根 = 无森林)
-  std::vector<Forest> plant(const FeatureTable &ft, int batch) const {
+  std::vector<Forest> plant(const FeatureTable &ft, int batch, bool need_x) const {
     const size_t R = r.size(), b = static_cast<size_t>(batch), n = std::max((R + b - 1) / b, plain.empty() ? size_t{0} : size_t{1});
     std::vector<Forest> fs;
     for (size_t i = 0; i < n; ++i) {
       const size_t b0 = i * b;
-      fs.push_back(plant_forest(ft, std::span<const Root>(r).subspan(b0, std::min(b, R - b0)),
+      fs.push_back(plant_forest(ft, std::span<const Root>(r).subspan(b0, std::min(b, R - b0)), need_x,
                                 i + 1 == n ? std::span<const factor::expr::Expr *const>(plain) : std::span<const factor::expr::Expr *const>{}));
     }
     return fs;
@@ -186,17 +193,19 @@ private:
     const uint8_t need = Ps::need(block().last);
     if (D::kRanks || (need & kNeedX))
       w_.ensure(block().s.A, ex_.threads());
-    if (D::kRanks || (need & kNeedRx))
-      rx_.resize(block().s.n());
     for (const int k : ks) {
       Ps &p = ps[static_cast<size_t>(k)];
       const Ctx cx{ex_, block(), L, w_, F.r[static_cast<size_t>(k)].m};
       auto out = p.open(cx);
-      if (need & kNeedRx)
+      if (Ps::kOrderOnly && L.hd.n == 1 && cx.hd(0).row >= 0)
+        out.grid = factor::stat::RankGrid::daily(block().s, cx.hd(0).row);
+      if ((need & (kNeedRx | kNeedOrder)) || (D::kRanks && (Ps::kRows || out.day || out.rows))) {
+        if (const size_t n = out.grid.cells(block().s); rx_.size() < n)
+          rx_.resize(n);
         out.rx = rx_.data();
-      const int row = !Ps::kStat && (need & kNeedOrder) ? cx.hd(0).row : -1;
-      RootView v = self().view(F, k, cx, need, p, out, row);
-      v.rx = out.rx;
+      }
+      RootView v = self().view(F, k, cx, need, p, out);
+      v.rx = need & kNeedRx ? out.rx : nullptr;
       v.order = need & kNeedOrder ? &order_ : nullptr;
       p.close(cx, v);
       on_step(k);
@@ -214,9 +223,6 @@ public:
   static constexpr bool kRanks = true;
 
   explicit Backend(base::exec::ForkJoin &ex) : BackendBase(ex) {}
-
-  static double work(const factor::expr::Dag &d, uint8_t) { return kPlaneBytes * d.n_slots + 3.0; }
-  static double dev(const factor::expr::Dag &, int) { return 0.0; }
 
   void bind(const Block &c) { c_ = &c; }
   void drop() {
@@ -249,17 +255,20 @@ public:
 
 private:
   template <class Ps>
-  RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p, factor::stat::StatOut out, int row) {
+  RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p, factor::stat::StatOut out) {
     const int i = F.d.roots[static_cast<size_t>(k)];
     const factor::stat::Span &s = c_->s;
     const factor::HostPlane *rp = plane(i);
     RootView v;
-    factor::stat::cpu::rank_x(ex_, {rp->v.data(), rp->m.data()}, c_->y.gate, cx.m, s, rx_.data(), w_, need & kNeedOrder ? &order_ : nullptr, row);
-    if constexpr (Ps::kStat)
-      factor::stat::cpu::accum(ex_, s, rx_.data(), cx.L, cx.m, out, p);
+    const factor::stat::Plane x{rp->v.data(), rp->m.data()};
+    auto *order = need & kNeedOrder ? &order_ : nullptr;
+    if constexpr (Ps::kRows)
+      factor::stat::cpu::evaluate(ex_, x, c_->y.gate, cx.m, s, cx.L, out, w_, order, &p);
+    else
+      factor::stat::cpu::evaluate(ex_, x, c_->y.gate, cx.m, s, cx.L, out, w_, order);
     v.x = {(need & kNeedX) != 0 ? rp->v.data() : nullptr, (need & kNeedMask) != 0 ? rp->m.data() : nullptr};
     if ((need & kNeedAlpha) != 0) {
-      const factor::HostPlane *ap = plane(F.d.nodes[static_cast<size_t>(i)].in[0]);
+      const factor::HostPlane *ap = plane(F.r[k].alpha);
       v.alpha = {ap->v.data(), ap->m.data()};
     }
     return v;
@@ -283,12 +292,6 @@ public:
   ~Backend() { release_vram(); }
   Backend(const Backend &) = delete;
   Backend &operator=(const Backend &) = delete;
-
-  static double work(const factor::expr::Dag &, uint8_t need) {
-    return ((need & kNeedRx) ? sizeof(uint16_t) : 0) + ((need & kNeedX) ? sizeof(float) : 0) +
-           ((need & kNeedMask) ? sizeof(uint8_t) : 0) + ((need & kNeedAlpha) ? kPlaneBytes : 0);
-  }
-  static double dev(const factor::expr::Dag &d, int H) { return kPlaneBytes * (static_cast<double>(d.features.size()) + d.n_slots) + 5.0 + 7.0 * H; }
 
   void bind(const Block &c) {
     c_ = &c;
@@ -461,8 +464,8 @@ private:
   }
 
   template <class Ps>
-  RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p, factor::stat::StatOut out, int row) {
-    static_assert(!Ps::kCells, "真持有格只在宿主行核里交 (stat/Cpu.hpp sink.cell)");
+  RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p, factor::stat::StatOut out) {
+    static_assert(!Ps::kCells, "真持有格只在宿主行核里交");
     session(cx.L, Ps::kStat);
     RootView v;
     const factor::stat::Span &s = c_->s;
@@ -475,22 +478,9 @@ private:
       rows_.resize(static_cast<size_t>(H) * s.rows());
       dst.rows = rows_.data(), dst.ric = nullptr;
     }
-    if ((need & kNeedX) != 0)
-      xv_.resize(n);
-    if ((need & kNeedMask) != 0)
-      mask_.resize(n);
-    if ((need & kNeedAlpha) != 0)
-      av_.resize(n), am_.resize(n);
-    const factor::eval::gpu::DevPlane *rp = at(i);
-    if ((need & (kNeedX | kNeedMask)) != 0) {
-      float *xv = (need & kNeedX) != 0 ? xv_.data() : nullptr;
-      uint8_t *xm = (need & kNeedMask) != 0 ? mask_.data() : nullptr;
-      factor::eval::gpu::download(session_, rp, xv, xm);
-      v.x = {xv, xm};
-    }
-    factor::eval::gpu::stat_eval(stat_, rp, gate_, cx.m, s, dst);
+    factor::eval::gpu::stat_eval(stat_, at(i), gate_, cx.m, s, dst);
     if (need & kNeedOrder)
-      factor::stat::cpu::order_ranks(ex_, s, out.rx, order_, row);
+      factor::stat::cpu::order_ranks(ex_, s, out.rx, out.grid, order_);
     if constexpr (Ps::kRows)
       ex_.rows(s.days(), [&](int d0, int d1, int) {
         for (int t = s.t_lo + d0 * s.g.S; t < s.t_lo + d1 * s.g.S; ++t)
@@ -500,17 +490,25 @@ private:
             p.row(hi, t, rows_[at]);
           }
       });
-    if ((need & kNeedAlpha) != 0) {
-      const int in0 = F.d.nodes[static_cast<size_t>(i)].in[0];
-      const factor::expr::DagNode &an = F.d.nodes[static_cast<size_t>(in0)];
-      if (an.op < 0) {
-        const factor::HostPlane *q = c_->x.find(F.leaves[static_cast<size_t>(an.feature)]);
-        v.alpha = {q->v.data(), q->m.data()};
-      } else {
-        factor::eval::gpu::download(session_, at(in0), av_.data(), am_.data());
-        v.alpha = {av_.data(), am_.data()};
+    const auto read = [&](int node, std::vector<float> &values, std::vector<uint8_t> &mask, bool want_v, bool want_m) -> factor::stat::Plane {
+      const auto &nd = F.d.nodes[node];
+      if (nd.op < 0) {
+        const auto *src = c_->x.find(F.leaves[nd.feature]);
+        return {want_v ? src->v.data() : nullptr, want_m ? src->m.data() : nullptr};
       }
-    }
+      if (want_v)
+        values.resize(n);
+      if (want_m)
+        mask.resize(n);
+      float *x = want_v ? values.data() : nullptr;
+      uint8_t *m = want_m ? mask.data() : nullptr;
+      factor::eval::gpu::download(session_, at(node), x, m);
+      return {x, m};
+    };
+    if (need & kNeedAlpha)
+      v.alpha = read(F.r[k].alpha, av_, am_, true, true);
+    if (need & (kNeedX | kNeedMask))
+      v.x = v.alpha.m && F.r[k].alpha == i ? v.alpha : read(i, xv_, mask_, need & kNeedX, need & kNeedMask);
     return v;
   }
 
@@ -561,7 +559,7 @@ struct EngineSpace final : ExecSpace {
 
 EngineSpace &engine_space(Store &S);
 
-// 后端 (运行时分派, 块内): 真持有格只在 CPU 行核交 (stat/Cpu.hpp sink.cell) → 要格的探针组 (Ps::kCells) 恒 CPU; 其余按 gpu
+// 真持有格由宿主行核直写 StatOut::held, 其余按 gpu 分派。
 template <class Ps, class Fn>
 auto with_backend(Lease &F, bool gpu, Fn &&fn) {
   EngineSpace &es = engine_space(F.S);
@@ -625,7 +623,8 @@ class ForestPass {
 public:
   template <class Set = NoSet>
   ForestPass(const FactorScope &sc, const rule::Holds &hd, Roots rs, Set &&set = {})
-      : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty()), fs_(roots_.plant(*sc.ft, batch_of(gpu_))), ps_(roots_.r.size()) {
+      : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty()),
+        fs_(roots_.plant(*sc.ft, batch_of(gpu_), Ps::need(true) & kNeedX)), ps_(roots_.r.size()) {
     assert(hd_.n > 0 && !fs_.empty() && "森林须有根");
     for (Ps &p : ps_)
       set(p);
@@ -646,15 +645,24 @@ public:
       for (const LeafId id : f.leaves)
         if (std::ranges::find(n.x, id) == n.x.end())
           n.x.push_back(id);
-      n.work.cell = std::max(n.work.cell, gpu_ ? Backend<Gpu>::work(f.d, bits) : Backend<Cpu>::work(f.d, bits));
-      n.dev.cell = std::max(n.dev.cell, gpu_ ? Backend<Gpu>::dev(f.d, H) : Backend<Cpu>::dev(f.d, H));
+      if (gpu_)
+        n.dev.cell = std::max(n.dev.cell, kPlaneBytes * (f.d.features.size() + f.d.n_slots));
+      else
+        n.work.cell = std::max(n.work.cell, kPlaneBytes * f.d.n_slots);
     }
-    // 秩序与设备回传区按根复用; 探针的 rIC 线留到块后 tap。
+    // 同一张工作平面跨根复用。只有各根均固定调仓时, 才按每日一行排预算。
+    const bool daily = Ps::kOrderOnly && hd_.n == 1 && std::ranges::all_of(roots_.r, [&](const Root &r) { return r.m.at.r[hd_.k[0]] >= 0; });
+    const double frac = daily ? 1.0 / ft.seg : 1.0;
+    const double ranks = frac * sizeof(uint16_t);
+    if ((bits & (kNeedRx | kNeedOrder)) || (!gpu_ && (bits & (kNeedRows | kNeedDay))))
+      n.work.cell += ranks;
     if (bits & kNeedOrder)
-      n.work = n.work + Bytes{.cell = sizeof(uint16_t), .row = sizeof(int)};
+      n.work = n.work + Bytes{.cell = ranks, .row = frac * sizeof(int)};
     if (bits & kNeedRic)
       n.work.row += static_cast<double>(R) * H * sizeof(float);
     if (gpu_) {
+      n.work.cell += ((bits & kNeedX) ? sizeof(float) : 0) + ((bits & kNeedMask) ? sizeof(uint8_t) : 0) + ((bits & kNeedAlpha) ? kPlaneBytes : 0);
+      n.dev.cell += ranks + 3.0 + 7.0 * H; // 门控、成交码、暂存与各档标签
       n.dev.row = 2.0 * H * sizeof(float); // mk / cap
       if (Ps::kRows) {
         n.work.row += H * sizeof(factor::stat::Row);
@@ -663,7 +671,8 @@ public:
         n.dev.row += H * sizeof(float);
       if (bits & kNeedDay)
         n.dev.day = H * sizeof(factor::stat::Sum);
-    }
+    } else
+      n.work.cell += 1.0; // 宿主暂存
     return n;
   }
   Rc init(Lease &, const Job &j) {

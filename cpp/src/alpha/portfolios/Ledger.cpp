@@ -105,7 +105,6 @@ struct BasketBooks {
   const std::vector<features::pool::Weigh> &weight;
   int t_w = 0, A = 0;
   size_t size() const { return bt.size() + static_cast<size_t>(A); }
-  double cap(const st::Chain &, size_t) const { return 0.0; }
   void each(const st::Targets &row) const {
     const int t = row.c.t;
     const auto &day = weight[static_cast<size_t>(t - t_w)];
@@ -215,11 +214,9 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   const st::BookBlock q{sp, hd, lb, eo, {}, c.u0};
   const st::Realize z(hd, static_cast<int>(ds_));
   const BasketBooks bb{bt, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A)};
-  st::target_rows(ex, q, bb, [&](int, int u, int i, const st::BookRow &x) {
-    if (i < bk.ret.n)
-      bk.add(z, i, u, x);
-    else
-      sk.add(z, i - bk.ret.n, u, x);
+  st::target_rows(ex, q, bb, [&](int u, std::span<const st::BookRow> batch) {
+    bk.add(z, u, batch.first(nl));
+    sk.add(z, u, batch.subspan(nl));
   });
 
   // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口

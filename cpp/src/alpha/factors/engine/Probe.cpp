@@ -13,7 +13,7 @@
 namespace alpha::factors {
 
 void cover_rows(base::exec::ForkJoin &ex, const factor::stat::RankOrder &order, const uint8_t *m, const uint8_t *gate, const Span &s, Cover &o) {
-  assert(order.stride == 1);
+  assert(order.grid.step == 1);
   std::vector<Cover> part(static_cast<size_t>(ex.threads()));
   ex.rows(s.rows(), [&](int r0, int r1, int tid) {
     Cover &c = part[static_cast<size_t>(tid)];
@@ -25,13 +25,13 @@ void cover_rows(base::exec::ForkJoin &ex, const factor::stat::RankOrder &order, 
         c.all += gate[row + a];
       }
       c.on += static_cast<uint64_t>(nv);
-      const auto ids = order.at(t);
+      const auto [x, ids] = order.at(t);
       assert(static_cast<int>(ids.size()) <= nv && "有秩格须在池内有效格里");
       if (nv == 0)
         continue;
       const int wmax = (nv + factor::stat::kGroups - 1) / factor::stat::kGroups;
       int good = 0;
-      const auto rank = [&](int i) { return order.rx[row + ids[i]]; };
+      const auto rank = [&](int i) { return x[ids[i]]; };
       math::rank::runs(static_cast<int>(ids.size()), rank, [&](int i, int j) {
         if (j - i <= wmax)
           good += j - i;

@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -37,12 +38,13 @@ using factors::FactorLevelId;
 
 // 一池此刻的根秩 (不可变发布)
 struct LiveRanks {
-  size_t rows = 0;                        // 已推进的 L_1min 行 (各层末收行 = level_closed(层, rows) − 1; −1 = 前一交易日末行)
-  uint64_t replays = 0;                   // 日内特征库有重放的拍数
-  size_t holes = 0;                       // 池内当日有缺口的只 (快照没盯住、分钟 K 未补到: 缺的根当无成交算, 补到即重放)
-  std::vector<uint32_t> ids;              // [A] 全局 id (池 Bar 库轴, 升序)
-  std::vector<std::vector<uint16_t>> r16; // [根][A] 本层末收行的已定向秩 (kRankNone = 无)
-  std::vector<uint8_t> eo;                // [A] 此刻可成交码 (kEoBuy | kEoSell, 已按 eo_no_limit 改码)
+  size_t rows = 0;                          // 已推进的 L_1min 行 (各层末收行 = level_closed(层, rows) − 1; −1 = 前一交易日末行)
+  uint64_t replays = 0;                     // 日内特征库有重放的拍数
+  size_t holes = 0;                         // 池内当日有缺口的只 (快照没盯住、分钟 K 未补到: 缺的根当无成交算, 补到即重放)
+  std::vector<uint32_t> ids;                // [A] 全局 id (池 Bar 库轴, 升序)
+  std::vector<std::vector<uint16_t>> r16;   // [根][A] 本层末收行的已定向秩 (kRankNone = 无)
+  std::vector<std::vector<uint16_t>> order; // [根][有效资产] 秩降序, 同根各腿共用
+  std::vector<uint8_t> eo;                  // [A] 此刻可成交码 (kEoBuy | kEoSell, 已按 eo_no_limit 改码)
 };
 
 // 池内根秩只依赖层与定向表达式。持有期、调仓时刻、收益口径、缓冲本不参与定秩。
@@ -105,8 +107,8 @@ private:
 // 实时权重 leg 的缓冲本: 此刻持有 → 满仓只数 (池内有秩只数 × M) 与调仓名单。
 struct LiveBook {
   int cap = 0;
-  std::vector<uint8_t> in;
+  std::vector<uint32_t> members; // 池轴下标升序
 };
-LiveBook live_book(const LiveScore &s, size_t leg, BufAt b, const std::vector<uint8_t> &held);
+LiveBook live_book(const LiveScore &s, size_t leg, BufAt b, std::span<const uint32_t> held);
 
 } // namespace alpha::portfolios

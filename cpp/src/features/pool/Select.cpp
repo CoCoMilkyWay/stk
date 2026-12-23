@@ -488,7 +488,6 @@ struct PickBooks {
   const size_t *src;
   int stride;
   size_t size() const { return kWeights; }
-  double cap(const factor::stat::Chain &, size_t) const { return 0.0; }
   void each(const factor::stat::Targets &row) const {
     const int r = row.c.t;
     const uint64_t *bits = mem + static_cast<size_t>(r) * stride;
@@ -539,7 +538,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   const PickBooks bk{t, mem.data(), src.data(), static_cast<int>(stride)};
   base::exec::Serial ex;
   b.reset(kWeights, sp.T, false);
-  st::target_rows(ex, q, bk, [&](int, int u, int i, const st::BookRow &x) { b.add(z, i, u, x); });
+  st::target_rows(ex, q, bk, [&](int u, std::span<const st::BookRow> batch) { b.add(z, u, batch); });
 }
 
 size_t Picks::src(PoolId p, base::Ymd d) const {

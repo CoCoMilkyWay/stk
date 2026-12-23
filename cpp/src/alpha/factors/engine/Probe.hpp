@@ -100,15 +100,12 @@ struct Ctx {
 template <class... P>
 struct Probes {
   std::tuple<P...> p;
-  static constexpr uint8_t need(bool last) {
-    const uint8_t bits = (uint8_t{0} | ... | P::need(last));
-    return bits & kNeedOrder ? bits | kNeedRx : bits;
-  }
+  static constexpr uint8_t need(bool last) { return (uint8_t{0} | ... | P::need(last)); }
   static constexpr bool imp = (false || ... || P::imp);       // 有探针要冲击平面
-  static constexpr bool kCells = (false || ... || P::kCells); // 有探针要真持有格 (只 CPU 路径交; stat/Cpu.hpp sink.cell)
+  static constexpr bool kCells = (false || ... || P::kCells); // 观察根可取真持有格 (仅宿主)
   static constexpr bool kRows = (need(true) & kNeedRows) != 0;
-  static constexpr bool kStat = (need(true) & (kNeedDay | kNeedRows | kNeedRic)) != 0;
-  static_assert(!kCells || kRows);
+  static constexpr bool kStat = kCells || (need(true) & (kNeedDay | kNeedRows | kNeedRic)) != 0;
+  static constexpr bool kOrderOnly = (need(true) & ~kNeedRic) == kNeedOrder;
   template <class Q>
   Q &at() { return std::get<Q>(p); }
   template <class Q>
@@ -122,14 +119,12 @@ struct Probes {
   factor::stat::StatOut open(const Ctx &c) {
     factor::stat::StatOut out;
     std::apply([&](P &...q) { (q.open(c, out), ...); }, p);
-    assert(bool(out.day) == bool(need(true) & kNeedDay) && bool(out.ric) == bool(need(true) & kNeedRic));
+    assert(bool(out.day) == bool(need(true) & kNeedDay));
+    assert(kCells ? (out.rows && out.held) || out.ric : bool(out.ric) == bool(need(true) & kNeedRic));
     return out;
   }
   void row(int hi, int t, const factor::stat::Row &r) {
     std::apply([&](P &...q) { (q.row(hi, t, r), ...); }, p);
-  }
-  void cell(int hi, int t, int a, int g, float ret) {
-    std::apply([&](P &...q) { (q.cell(hi, t, a, g, ret), ...); }, p);
   }
   void close(const Ctx &c, const RootView &v) {
     std::apply([&](P &...q) { (q.close(c, v), ...); }, p);
@@ -148,7 +143,6 @@ struct ProbeBase {
   void init(const Job &) {}
   void open(const Ctx &, factor::stat::StatOut &) {}
   void row(int, int, const factor::stat::Row &) {}
-  void cell(int, int, int, int, float) {}
   void close(const Ctx &, const RootView &) {}
   void finish(const Job &) {}
 };
@@ -242,10 +236,11 @@ struct TurnP : ProbeBase {
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
       const st::BookBlock q = c.book(hi);
       const double scale = 1.0 / (q.hd.span() * st::kEnds);
-      st::target_rows(c.ex, q, st::FactorBooks{v.rx}, [&](int, int u, int b, const st::BookRow &x) {
-        rule::TurnFlow &o = day[hi][q.hd.stat_day(u)].lv[b % st::kLevels];
-        for (int f = 0; f < rule::kFlowFields; ++f)
-          o[f] += x.flow[f] * scale;
+      st::target_rows(c.ex, q, st::FactorBooks{v.rx}, [&](int u, std::span<const st::BookRow> batch) {
+        TurnStat &d = day[hi][q.hd.stat_day(u)];
+        for (int b = 0; b < st::kFactorBooks; ++b)
+          for (int f = 0; f < rule::kFlowFields; ++f)
+            d.lv[b % st::kLevels][f] += batch[b].flow[f] * scale;
       });
     }
   }
@@ -279,20 +274,23 @@ struct BufGridP : BufferP {
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
-    std::vector<Grid> part(static_cast<size_t>(c.ex.threads()));
-    for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const st::BookBlock q = c.book(hi);
-      if (hi)
-        std::ranges::fill(part, Grid{});
-      st::buffer_rows(c.ex, q, *v.order, books[hi], [&](int tid, int u, BufAt b, const st::BufRow &x) {
-        Sum &p = part[tid].c[b.r][b.n];
-        part[tid].rows += b.r == 0 && b.n == 0;
-        p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * q.lb.mk[u - q.u0];
-        p.held += x.count;
-        p.flow.merge(x.flow);
-      });
+    const int H = c.L.hd.n, parts = c.ex.threads();
+    std::vector<st::BufBatch> batch;
+    batch.reserve(H);
+    for (int hi = 0; hi < H; ++hi)
+      batch.push_back({c.book(hi), books[hi]});
+    std::vector<Grid> part(static_cast<size_t>(H) * parts);
+    st::buffer_rows(c.ex, *v.order, batch, [&](int hi, int i, int u, BufAt b, const st::BufRow &x) {
+      Grid &g = part[hi * parts + i];
+      Sum &p = g.c[b.r][b.n];
+      g.rows += b.r == 0 && b.n == 0;
+      p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * c.L.l[hi].mk[u - c.b.u0];
+      p.held += x.count;
+      p.flow.merge(x.flow);
+    });
+    for (int hi = 0; hi < H; ++hi) {
       Grid &g = sum[hi];
-      for (const Grid &p : part) {
+      for (const Grid &p : std::span(part).subspan(hi * parts, parts)) {
         g.rows += p.rows;
         for (int r = 0; r < st::kBufRowN; ++r)
           for (int n = 0; n < st::kBufs; ++n) {
@@ -328,7 +326,8 @@ struct TodP : ProbeBase {
   void init(const Job &j) { tod.reset(j.hd().n, j.seg()); }
   void open(const Ctx &c, factor::stat::StatOut &out) {
     assert(!out.ric);
-    line.reset(c.L.hd.n, c.b.s.rows());
+    line.n = c.L.hd.n, line.P = c.b.s.rows();
+    line.v.resize(static_cast<size_t>(line.n) * line.P);
     out.ric = line.v.data();
   }
   void collect(std::span<math::distribution::Kll> pdf) {

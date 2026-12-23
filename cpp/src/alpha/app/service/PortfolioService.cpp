@@ -117,9 +117,9 @@ struct BufBookP : factors::BufferP {
   }
   void close(const factors::Ctx &c, const factors::RootView &v) {
     namespace st = factor::stat;
-    const st::BookBlock q = c.book(0);
-    const st::Realize z(q.hd, rows);
-    st::buffer_rows(c.ex, q, *v.order, books, [&](int, int u, factors::BufAt b, const st::BookRow &x) { out[b.r][b.n]->add(z, 0, u, x); });
+    const st::BufBatch batch[] = {{c.book(0), books}};
+    const st::Realize z(c.hd(0), rows);
+    st::buffer_rows(c.ex, *v.order, batch, [&](int, int, int u, factors::BufAt b, const st::BookRow &x) { out[b.r][b.n]->add(z, u, {&x, 1}); });
   }
 };
 using PortfolioProbes = factors::Probes<BufBookP>;

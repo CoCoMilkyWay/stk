@@ -4,8 +4,7 @@
 //   与 stat/Gpu.cuh 共用视图 (Plane / Batch / Mode / Labels / Span → StatOut):
 //     rank_y_rows   标签行区间核 [t0,t1) (单线程, 绝对 t)
 //     prep_label    ry[T][A]                                     ← exec.rows(rank_y_rows)
-//     rank_x        rx[T][A] (按 Mode 口径 / 方向, 已定向) + 可选的 RankOrder
-//     accum         rx × 标签集 → 按日切, 直写 StatOut; 探针另可逐行 / 逐格收。只取 rIC 时只算相关。
+//     evaluate      一根 → 定向秩与可选秩序 → 按日切, 直写 StatOut; 探针另可逐行 / 逐格收。只取 rIC 时逐行即算即弃。
 //     run_batch     一批候选: 候选串行, 候选内全核切日 (C 小也能跑满核, 只留一张 [T][A] 的 r16)
 //   换手 (账集) 走 stat/Book.hpp. 标签秩 ry / r16(x) 平面 rx 由调用方持有; Workspace (Scratch [tid]) 由调用方持有, ensure 幂等.
 //   出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
@@ -19,6 +18,7 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 #include <vector>
 
 namespace factor::stat::cpu {
@@ -52,6 +52,8 @@ struct Workspace {
   int A = 0, threads = 0;
   void ensure(int A_, int threads_) {
     assert(A_ >= 1 && A_ <= kMaxA && threads_ >= 1);
+    if (A == A_ && threads >= threads_)
+      return;
     if (sc.size() < static_cast<size_t>(threads_))
       sc.resize(static_cast<size_t>(threads_));
     for (Scratch &s : sc)
@@ -61,20 +63,6 @@ struct Workspace {
   }
 };
 
-// 持有期 i 的格回调转给 sink.cell
-template <class S>
-struct SinkCells {
-  S &s;
-  int i;
-  static constexpr bool on = S::kCells;
-  void cell(int t, int a, int g, float ret) const { s.cell(i, t, a, g, ret); }
-};
-
-// 只写平面, 不逐行 / 逐格消费。
-struct DropRows {
-  static constexpr bool kRows = false, kCells = false;
-};
-
 // 标签预处理: 一组标签的做多侧 (lb.lv / lb.m) → ry [T][A]. 常驻期算一次 (用 w.sc)
 template <class Exec>
 inline void prep_label(Exec &ex, const Label &lb, const Span &s, uint16_t *ry, Workspace &w) {
@@ -82,53 +70,60 @@ inline void prep_label(Exec &ex, const Label &lb, const Span &s, uint16_t *ry, W
   ex.rows(s.T, [&](int t0, int t1, int tid) { rank_y_rows(lb, t0, t1, s.A, ry, w.sc[static_cast<size_t>(tid)]); });
 }
 
-// 逐行填秩序, 每行一批 ⇄ 每日固定一批。fn(t, ids, tid) 只写本行, 返回有效只数。
-template <class Exec, class Fn>
-inline void order_rows(Exec &ex, const Span &s, const uint16_t *rx, RankOrder &order, int row, Fn &&fn) {
-  assert(rx && row < s.g.S);
-  order.reset(s, rx, row);
-  ex.rows(s.T / order.stride, [&](int i0, int i1, int tid) {
-    for (int i = i0; i < i1; ++i) {
-      const int t = i * order.stride + std::max(0, row);
-      order.count[i] = fn(t, order.dest(t), tid);
-    }
-  });
-}
-
-// 阶段 1: r16(x) 按口径 m.f / 方向 m.d → rx [T][A]。只有单时刻组合跳过其余行。
-template <class Exec>
-inline void rank_x(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const Span &s, uint16_t *rx, Workspace &w, RankOrder *order = nullptr, int row = -1) {
-  assert(s.T >= 1 && s.A >= 1 && s.A <= kMaxA);
-  assert(x.v && x.m && g && rx && w.A == s.A && w.threads >= ex.threads());
-  const auto rank = [&](int t, uint16_t *ids, int tid) {
-    const size_t base = static_cast<size_t>(t) * s.A;
-    return rank_x_row({x.v + base, x.m + base, g + base}, m.f, m.d, s.A, rx + base, w.sc[tid], ids);
-  };
-  if (order)
-    return order_rows(ex, s, rx, *order, row, rank);
-  assert(row < 0);
-  ex.rows(s.T, [&](int t0, int t1, int tid) {
-    for (int t = t0; t < t1; ++t)
-      rank(t, nullptr, tid);
-  });
-}
-
 // 已有定向秩的路径 (设备回传 / 对拍)。
 template <class Exec>
-inline void order_ranks(Exec &ex, const Span &s, const uint16_t *rx, RankOrder &order, int row = -1) {
-  order_rows(ex, s, rx, order, row, [&](int t, uint16_t *ids, int) { return order_row(rx + static_cast<size_t>(t) * s.A, s.A, ids); });
+inline void order_ranks(Exec &ex, const Span &s, const uint16_t *rx, RankGrid grid, RankOrder &order) {
+  order.reset(s, rx, grid);
+  ex.rows(grid.rows(s), [&](int i0, int i1, int) {
+    for (int i = i0; i < i1; ++i)
+      order.count[i] = order_row(rx + static_cast<size_t>(i) * s.A, s.A, order.dest(i));
+  });
 }
 
-// 阶段 2: rx × L 组标签 → StatOut。行核按块行 t 读, 按统计行 t − t_lo 写。
-template <class Exec, class Sink>
-inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, const Mode &m, StatOut out, Sink &sink) {
+// 逐行相关不依赖邻行。只收 rIC 时不排前后带, 每线程只用一行秩。
+template <class Exec, class Sink = void>
+inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, Workspace &w, RankOrder *order = nullptr, Sink *sink = nullptr) {
   factor::stat::assert_span(s);
-  factor::stat::assert_labels(L, s.g.S, true);
+  out.check(1, s);
+  assert(x.v && x.m && g && w.A == s.A && w.threads >= ex.threads());
+  constexpr bool consume = !std::is_void_v<Sink>;
+  assert(bool(sink) == consume);
+  const bool full = consume || out.day || out.rows;
+  const bool ric = !full && out.ric;
+  assert(out.rx || (ric && !order));
+  assert(!full || out.grid.step == 1);
+  if (full || ric)
+    factor::stat::assert_labels(L, s.g.S, true);
   const int H = L.hd.n, S = s.g.S, D = s.days(), pitch = out.stride(s);
-  assert(rx && pitch >= D && (out.day || out.rows || out.ric || Sink::kRows));
   rule::Hold holds[rule::kHoldCount];
   for (int i = 0; i < H; ++i)
     holds[i] = m.at.on(L.hd.k[i], s.g);
+  if (ric && out.grid.step > 1) {
+    assert(H == 1 && holds[0].row == out.grid.first);
+    std::fill_n(out.ric, s.rows(), std::numeric_limits<float>::quiet_NaN());
+  }
+  if (order)
+    order->reset(s, out.rx, out.grid);
+  const int start = out.rx ? 0 : s.t_lo;
+  ex.rows(out.rx ? out.grid.rows(s) : s.rows() / out.grid.step, [&](int i0, int i1, int tid) {
+    uint16_t tmp[kMaxA];
+    for (int i = i0; i < i1; ++i) {
+      const int t = start + out.grid.time(i);
+      const size_t base = static_cast<size_t>(t) * s.A;
+      uint16_t *r = out.rx ? out.rx + static_cast<size_t>(i) * s.A : tmp;
+      const int n = rank_x_row({x.v + base, x.m + base, g + base}, m.f, m.d, s.A, r, w.sc[tid], order ? order->dest(i) : nullptr);
+      if (order)
+        order->count[i] = n;
+      if (ric && t >= s.t_lo && t < s.t_hi())
+        for (int h = 0; h < H; ++h) {
+          bool ok = false;
+          const float v = holds[h].opens(t) ? corr_row(r, L.l[h].ry + base, s.A, ok) : 0.f;
+          out.ric[static_cast<size_t>(h) * s.rows() + t - s.t_lo] = ok ? v : std::numeric_limits<float>::quiet_NaN();
+        }
+    }
+  });
+  if (!full)
+    return;
   ex.rows(D, [&](int d0, int d1, int) {
     for (int dd = d0; dd < d1; ++dd) {
       if (out.day)
@@ -139,16 +134,10 @@ inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, 
         for (int i = 0; i < H; ++i) {
           const rule::Hold &hd = holds[i];
           const size_t j = static_cast<size_t>(i) * s.rows() + (t - s.t_lo);
-          if (!Sink::kRows && !out.day && !out.rows) {
-            bool ok = false;
-            const float v = hd.opens(t) ? corr_row(rx + base, L.l[i].ry + base, s.A, ok) : 0.f;
-            out.ric[j] = ok ? v : std::numeric_limits<float>::quiet_NaN();
-            continue;
-          }
-          const Row r = row_stat(rx + base, Chain{s, hd, L.l[i], L.eo, t}, SinkCells<Sink>{sink, i});
+          const Row r = row_stat(out.rx + base, Chain{s, hd, L.l[i], L.eo, t}, out.held ? out.held + j * s.A : nullptr);
           out.land(j, r);
-          if constexpr (Sink::kRows)
-            sink.row(i, t, r);
+          if constexpr (consume)
+            sink->row(i, t, r);
           if (out.day)
             out.day[static_cast<size_t>(i) * pitch + dd].add(r, m.r);
         }
@@ -161,13 +150,10 @@ inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, 
 template <class Exec>
 inline void run_batch(Exec &ex, const Batch &B, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, Workspace &w, uint16_t *scratch = nullptr) {
   out.check(B.C, s);
-  uint16_t *rx = out.rx ? out.rx : scratch;
-  assert(rx && g);
-  DropRows sink;
+  if (!out.rx && (out.rows || out.day))
+    out.rx = scratch;
   for (int c = 0; c < B.C; ++c) {
-    rank_x(ex, B.x[c], g, m, s, rx, w);
-    if (out.stats())
-      accum(ex, s, rx, L, m, out, sink);
+    evaluate(ex, B.x[c], g, m, s, L, out, w);
     if (c + 1 < B.C)
       out.day += static_cast<size_t>(L.hd.n) * out.stride(s);
   }

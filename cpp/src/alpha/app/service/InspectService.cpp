@@ -30,7 +30,7 @@ struct RxAllP : factors::LandCellsP<uint16_t> {
     const factor::stat::Span &s = c.b.s;
     const size_t o = static_cast<size_t>(s.t_lo) * s.A;
     const factor::stat::Plane x{v.x.v + o, v.x.m + o};
-    factor::stat::cpu::rank_x(c.ex, x, x.m, c.m, factor::stat::Span{s.rows(), s.A, s.g}, at(c), c.w);
+    factor::stat::cpu::evaluate(c.ex, x, x.m, c.m, {s.rows(), s.A, s.g}, {}, {.rx = at(c)}, c.w);
   }
 };
 

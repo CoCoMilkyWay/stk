@@ -195,13 +195,13 @@ stk/
 │   │   │   │   │   ├── Pos.hpp                         # 🧬 Chain::held_level 从本格沿交接链回走到可买, 一次判各嵌套层; cell 区分真平仓与续持, 交接卖不出但续持用名义收益估值
 │   │   │   │   │   ├── Buffer.hpp                      # 🧬 缓冲本 BufAt = 持仓率 M × 缓冲率 N: 入场线 1−M, 留仓线 (1−M)(1−N/2); N 只降换手、不扩容量, 留仓调权另守 kRebalBand
 │   │   │   │   │   ├── Book.hpp                        # 🧬 每块每档 BookBlock → 每本每批 BookRow (绝对收益 + TurnFlow); Trades 按目标与前批漂移权净差成交, 整批平仓按漂移权卖
-│   │   │   │   │   │                                   #    · 目标权 target_rows 按日并行; 新账集照 FactorBooks / BasketBooks 写 size / cap / each, 按 (资产, 本号) 枚举, 同成员共判仓位
-│   │   │   │   │   │                                   #    · 实持权 buffer_rows 按交接链并行, 同持仓率共扫 RankOrder, buf_row 封板必留 → 留仓优先 → 补新仓; 跨块只带链末成员与漂移权
-│   │   │   │   │   ├── Fold.hpp                        # 🧬 StatOut 按需写: rx[T][A] 含前后带, Row / rIC [H][统计行] 不含带, Sum[C][H][D] 可用 pitch 直落全期; 多候选只出 Sum, 任意日段合并 → HoldStat
+│   │   │   │   │   │                                   #    · 目标权 target_rows 按日并行, 每批交一段 BookRow; 账集写 size / each, 按 (资产, 本号) 枚举, row.limit 可指定满仓权
+│   │   │   │   │   │                                   #    · 实持权 buffer_rows 各持有期合派交接链, 同持仓率共读 RankOrder; buf_row 查旧仓封板 → 留仓 → 补仓, 跨块只带链末成员与漂移权
+│   │   │   │   │   ├── Fold.hpp                        # 🧬 StatOut 按需写: rx[采样行][A] 含前后带, Row / rIC [H][统计行] 不含带, Sum[C][H][D] 可用 pitch 直落全期; 多候选只出 Sum, 任意日段合并 → HoldStat
 │   │   │   │   │   ├── Pnl.hpp                         # 🧬 Realize 按重叠资金折算后, Pnl 由毛收益与流水按费率 / 金额段派生净收益、年化与换手
 │   │   │   │   │   ├── Roll.hpp                        # 🧬 summarize 从逐日 Sum 取滚动窗分层单调性 mono, 中位定方向与 Search 分; 全期与各窗共用定向日线
 │   │   │   │   │   ├── Row.hpp / Row.cuh               # 🧬 宿主 ⇄ 设备行核: 精确并列均秩, 整数五和算相关; 组收益分母 max(真持有只数, 标签有效数 / 20), 空仓得 0
-│   │   │   │   │   └── Cpu.hpp / Gpu.cuh               # 🧬 先定秩再按日归约, 标签秩预处理后跨根共用; CPU 可旁收行 / 格, GPU 批内共标签行
+│   │   │   │   │   └── Cpu.hpp / Gpu.cuh               # 🧬 标签秩跨根共用; 单时刻组合与样本外按日排一行, 完整统计逐行算 rAC 再按日归约; CPU 可随行写持仓格
 │   │   │   │   ├── {ts,cs}/                            # 🧬 算子按域分目录: Stream.hpp 逐点因果 ⇄ Cpu.hpp 整张量批算 ⇄ Gpu.cuh CUDA; 新算子与 OpTable 同名补齐三端
 │   │   │   │   ├── expr/                               # 🧬 前缀串 ↔ Expr 前序树 → Dag; $名 复用写法, 键:名 绑定搜索维, 具体子式才共享计算
 │   │   │   │   │   ├── Expr.hpp                        # 🧬 FeatureLookup 注入叶与标签查询; 模板不带方向, 可调参数写裸键, $ 引用展开后各处独立。回归目标由 h 补末元, 只吃 Hold::known 已实现行
@@ -645,7 +645,7 @@ stk/
 │   │   │   │       │                                   #    · HoldP 直收逐日 Sum (Search 只要它), TurnP 记两端流水, AlphaP / IcPdfP 记分布与日内 rIC, NavP 收分层 / 尾部 / 多空日线
 │   │   │   │       │                                   #    · CoverP 看覆盖, BufGridP 扫缓冲全格, 同根共用 RankOrder; 只要秩不跑统计行核。EvalProbes::fill 按持有期汇入 EvalStat
 │   │   │   │       ├── Engine.hpp                      # 🎯 ForestPass<Ps>: Roots::add 返回条目号 → 根号 → 森林批; 因子根按规范串 × Mode 去重, 纯表达式根排末尾, 子树与 LeafId 表跨根共享
-│   │   │   │       │                                   #    · 每块 bind → eval_block 核值域、走 DAG; 因子根经 Stat 入探针 (按条目读 why / fill / peak), 纯表达式根保槽给 tap 取 plane
+│   │   │   │       │                                   #    · 每块 bind → eval_block 核值域、走 DAG; CsRank 根只取池内秩时由 Stat 直接排根输入, 需根值则完整求值; 纯表达式根保槽给 tap 取 plane
 │   │   │   │       │                                   #    · with_backend 只在块内分派 CPU / GPU; 要真持有格或纯表达式根必走 CPU, 其余随作用域
 │   │   │   │       │                                   #    · 多趟复用同一 Job: Search 首块定参后分趟换候选, Run / Inspect 首趟定时后换 Mode::at
 │   │   │   │       └── Jobs.hpp                        # 🎯 文件作业 run_jobs (Factors / Agent): FileJob 按序, 一核一 Lease, 核间让权; 核只改 Factor, 作业按改动落盘、按档交 Trace

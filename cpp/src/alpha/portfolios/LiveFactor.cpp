@@ -68,7 +68,7 @@ struct LivePool::Layer {
   uint64_t replays; // 今日段装的是 intraday::Bar 哪一代重放
 
   Layer(const features::Feature &feature, const FeatureTable &ft, const features::intraday::Bar &bar, size_t base, Roots rs)
-      : level(factor_level(ft.lv).level), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r)),
+      : level(factor_level(ft.lv).level), A(bar.A()), seg(static_cast<size_t>(ft.seg)), base(base), roots(std::move(rs)), f(plant_forest(ft, roots.r, false)),
         plan(plan_of(feature, ft, f, bar.lib().pool())), at(plan),
         W(std::min(std::max<size_t>((static_cast<size_t>(roots.look(ft.seg)) + seg - 1) / seg, 1), bar.lib().dates.size() + bar.days().size() - 2)),
         x(f.leaves.size()), replays(bar.replays()) {
@@ -172,8 +172,10 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
   if (last_ && last_->rows == bar_.rows() && last_->replays == bar_.replays() && last_->holes == holes)
     return last_;
   const size_t A = bar_.A();
-  auto out = last_ ? std::make_shared<LiveRanks>(*last_)
-                   : std::make_shared<LiveRanks>(LiveRanks{.ids = bar_.lib().axis.ids, .r16 = std::vector<std::vector<uint16_t>>(roots_.size(), std::vector<uint16_t>(A, st::kRankNone))});
+  auto out = std::make_shared<LiveRanks>();
+  out->ids = bar_.lib().axis.ids;
+  out->r16.resize(roots_.size());
+  out->order.resize(roots_.size());
   out->rows = bar_.rows(), out->replays = bar_.replays(), out->holes = holes;
   factor::stat::cpu::Scratch rs;
   rs.reserve(static_cast<int>(A));
@@ -185,8 +187,13 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
       if (r1 > 0)
         L.done = 0;
     }
-    if (last_ && L.done == r1)
+    if (last_ && L.done == r1) {
+      for (size_t i = L.base; i < L.base + L.f.size(); ++i) {
+        out->r16[i] = last_->r16[i];
+        out->order[i] = last_->order[i];
+      }
       continue;
+    }
     L.rows(r1);
     const LiveDay today{bar_, L.plan, bar_.days().size() - 1};
     L.fill(L.W, L.done, r1, L.at.of(today));
@@ -199,7 +206,10 @@ std::shared_ptr<const LiveRanks> LivePool::eval(base::exec::ForkJoin &ex, size_t
                               for (const int k : L.f.at[static_cast<size_t>(i)]) {
                                 const factor::HostPlane &p = *at(i);
                                 const st::Mode &m = L.f.r[static_cast<size_t>(k)].m;
-                                factor::stat::cpu::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), out->r16[L.base + static_cast<size_t>(k)].data(), rs);
+                                const size_t r = L.base + static_cast<size_t>(k);
+                                auto &rank = out->r16[r], &ids = out->order[r];
+                                rank.resize(A), ids.resize(A);
+                                ids.resize(st::cpu::rank_x_row({p.v.data() + t * A, p.m.data() + t * A, g}, m.f, m.d, static_cast<int>(A), rank.data(), rs, ids.data()));
                               }
                               return true;
                             });
@@ -232,18 +242,26 @@ std::shared_ptr<const LiveScore> LivePool::score(const LivePortfolio &port, std:
   return s;
 }
 
-LiveBook live_book(const LiveScore &s, size_t leg, BufAt b, const std::vector<uint8_t> &held) {
+LiveBook live_book(const LiveScore &s, size_t leg, BufAt b, std::span<const uint32_t> held) {
   assert(s.why.empty() && leg < s.legs.size() && s.legs[leg].root >= 0);
   assert(b.valid());
   const size_t A = s.A();
-  const std::vector<uint16_t> &rank = s.at->r16[static_cast<size_t>(s.legs[leg].root)];
-  assert(held.size() == A && rank.size() == A);
-  std::vector<uint16_t> cand(A);
-  cand.resize(st::cpu::order_row(rank.data(), static_cast<int>(A), cand.data()));
+  const size_t r = static_cast<size_t>(s.legs[leg].root);
+  const auto &rank = s.at->r16[r], &cand = s.at->order[r];
+  assert(rank.size() == A);
   LiveBook out;
   out.cap = static_cast<int>(std::lround(b.cap(static_cast<float>(cand.size()) / st::kGroups)));
-  out.in.resize(A);
-  st::buf_row(cand, rank.data(), s.at->eo.data(), held.data(), out.in.data(), out.cap, {b.r, 1, {b.n}});
+  st::BufMembers prev, next;
+  if (!held.empty()) {
+    prev.reset(A);
+    for (const uint32_t a : held) {
+      assert(a < A);
+      prev.mark(a, 1);
+    }
+  }
+  st::buf_row({rank, cand}, s.at->eo.data(), held.empty() ? nullptr : &prev, next, out.cap, {b.r, 1, {b.n}}, [](uint32_t) { return true; });
+  out.members.reserve(next.count[0]);
+  next.each([&](uint32_t a) { out.members.push_back(a); });
   return out;
 }
 

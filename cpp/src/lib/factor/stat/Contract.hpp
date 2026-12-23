@@ -16,7 +16,7 @@
 //
 //   【只做多】一切组合 (组 / 尾部 / 多空两端 / 池篮子 / 单只) 都是做多账本: 收益取 lv (续持取名义值), 建仓要价点可买, 冲击取买入冲击.
 //   【多空 LS】两端 End = 最高组 G20 (kTop) 与最低组 G1 (kBot), 各是一本做多账本; 多空 = ½ (G20 − G1) (资金 1 两本各半, 不做空).
-//   【方向 Dir】方向随规范串 (前导 '-' = 整体取反, Expr.hpp dir_of), 树不变, 在源头一次定: rank_x 出的 r16 已定向 (反向 = kRankMax − r16, 高 = 做多端),
+//   【方向 Dir】方向随规范串 (前导 '-' = 整体取反, Expr.hpp dir_of), 树不变, 在源头一次定: r16 已定向 (反向 = kRankMax − r16, 高 = 做多端),
 //     其后 Row / Sum / 尾部 / 换手全部只按"高端做多"读. rIC 精确变号; 组边界上 group_of(kRankMax − r) 与 K−1−group_of(r) 至多差一个 r16 取值.
 //     Search 只正向评一遍 (模板不带方向), 由 summarize 按中位窗定向 (号为负即规范串加前导 '-' 写进 weights, Run 在源头按它精确评).
 //   输出  三级:
@@ -36,7 +36,7 @@
 //     rIC / rAC / market 与口径无关 (截面秩不受每 t 的平移影响; market 与因子无关, 各因子同一基准); 满仓组两口径只差同一个 market, LS / mono 近乎不变,
 //     差别主要在 TS 口径 (组随时间不满).
 //   【调仓时刻 Mode::at】逐持有期一个段内行 (lib/rule/Label.hpp Hold::row): 缺省每行一批; 给了即只该行开仓 (每日一批), 其余行不 ok (标签侧全 0),
-//     交接 (Hold::nets) / 资金口径 h̄ / 记日 / 重叠折算 (Hold::lap) 全随 Hold 走, 行核与账集照旧. 秩与 rAC 仍逐行算 (与调仓时刻无关).
+//     交接 (Hold::nets) / 资金口径 h̄ / 记日 / 重叠折算 (Hold::lap) 全随 Hold 走. 完整统计的 rAC 仍逐行算; 单时刻缓冲本与 rIC 可只排调仓行.
 //
 //   【持仓口径】每组资金固定为 1, 满仓 cap = Label::cap[t] 只 (当行池内标签有效格数 / kGroups, 与因子无关), 每只 1/cap:
 //     真持有 n 只 → 持仓 min(n, cap) / cap, 超过 cap 满仓在 n 只里均分 → 组收益 = Σe / max(n, cap) (book_den); 未持有 → 0.
@@ -58,7 +58,7 @@
 //   【分块流式】超大张量沿 T 切块 (Span; 块首恒在段首, Hold 只看段内行): 统计行 [t_lo, T − t_back), 前带只给因子回看 /
 //     rAC lag / 交接链 (≥ 回看 + hold_reach + kChainDays 日), 后带只给续持 / 平仓行冲击 (≥ hold_reach); 两者按整日对齐. 分块 ≡ 整张量 (逐日 Sum 按绝对日拼回).
 //   【视图】Plane (因子平面) · Batch (C 个同形候选; 交互 C = 1) · Mode (评估口径, 逐根) ⇄ Labels (持有期 hd 与其标签 l[] + 共用的 eo 同处; 同块各根共用) · Span.
-//     流程 (rank_x / accum / run_batch / stat_eval) 收 Mode: 秩收口径与方向, 行核的持有期几何收调仓时刻, 折进二级收收益口径, 行核不收口径.
+//     流程 (evaluate / run_batch / stat_eval) 收 Mode: 秩收口径与方向, 行核的持有期几何收调仓时刻, 折进二级收收益口径, 行核不收口径.
 //   【数值】整数和精确 (r16 ≤ 65534, A ≤ kMaxA); 浮点和两后端求和序不同, 走对拍容差. Row 以 ok 标有效, 独立 rIC 线无效记 NaN.
 //   【一份公式】契约公式标 HOST_DEV (lib/base/os/HostDev.hpp): CPU / GPU 两后端直接调用这一份, 后端只剩访存与并行.
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
@@ -205,6 +205,24 @@ struct Span { // 块形 + 层几何 + 分块流式; 整张量 t_lo = t_back = 0
   HOST_DEV int days() const { return rows() / g.S; } // 统计日数 (二级逐日 Sum 的条数)
 };
 
+// 秩平面按采样行密排。行统计需要全轴; 只调仓可直接在每日同一行采样。
+struct RankGrid {
+  int first = 0, step = 1;
+  static RankGrid daily(const Span &s, int row) {
+    assert(row >= 0 && row < s.g.S);
+    return {row, s.g.S};
+  }
+  HOST_DEV int time(int i) const { return first + i * step; }
+  HOST_DEV int index(int t) const {
+    if (step == 1)
+      return t;
+    assert(t % step == first);
+    return t / step;
+  }
+  int rows(const Span &s) const { return s.T / step; }
+  size_t cells(const Span &s) const { return s.n() / step; }
+};
+
 inline void assert_span(const Span &s) {
   assert(s.T >= 1 && s.A >= 1 && s.A <= kMaxA && static_cast<long long>(s.T) * s.A < (1LL << 31));
   assert(is_seg(s.g.S) && geo_of(s.g.S).N == s.g.N && geo_of(s.g.S).M0 == s.g.M0 && "Span::g 须是 kGeos 之一");
@@ -246,6 +264,12 @@ struct Row {
   uint16_t tail_n[kEnds][kTails] = {}; // 两端尾部真持有只数
   uint8_t ok = 0, ok_rac = 0;
 };
+// 行内按资产升序, 有效前缀长度 = 各组真持有数之和。
+struct HeldCell {
+  uint16_t a, g;
+  float ret;
+};
+static_assert(kMaxA <= UINT16_MAX && kGroups <= UINT16_MAX);
 // r16 改读成方向 d: 反向 = kRankMax − x (高 = 做多端), 无效不动
 HOST_DEV inline uint16_t oriented(uint16_t x, int d) { return x == kRankNone || d == kFwd ? x : static_cast<uint16_t>(kRankMax - x); }
 

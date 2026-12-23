@@ -14,7 +14,6 @@
 #pragma once
 
 #include "lib/factor/stat/Contract.hpp"
-#include "lib/math/order/Rank.hpp"
 #include "lib/rule/Annual.hpp"
 #include "lib/rule/Fee.hpp"
 
@@ -94,23 +93,19 @@ struct HoldStat {
   }
 };
 
-// 组号 0..K−1 与 g[k] 的 Spearman (g 并列均秩 rank::mid); g 全并列 → 0
-inline double mono_of(const double *g, int K) {
-  assert(K <= kGroups);
-  double rk[kGroups];
-  [[maybe_unused]] const int m = math::rank::value_runs(static_cast<size_t>(K), [&](size_t i) { return g[i]; }, [&](std::span<const uint32_t> ids, int i, int j, int) {
-    for (const uint32_t k : ids)
-      rk[k] = math::rank::mid<double>(i, j); });
-  assert(m == K && "组收益须全有限");
-  const double mu = (K - 1) * 0.5;
-  double cxy = 0.0, vx = 0.0, vy = 0.0;
-  for (int i = 0; i < K; ++i) {
-    const double dx = i - mu, dy = rk[i] - mu;
-    cxy += dx * dy;
-    vx += dx * dx;
+// 固定 20 组的 Spearman: 小于数 − 大于数 = 两倍居中均秩。直接比较, 无须每窗排序与回填。
+inline double mono_of(const double (&g)[kGroups]) {
+  constexpr int vx = kGroups * (kGroups * kGroups - 1) / 3;
+  int cxy = 0, vy = 0;
+  for (int i = 0; i < kGroups; ++i) {
+    assert(std::isfinite(g[i]));
+    int dy = 0;
+    for (int j = 0; j < kGroups; ++j)
+      dy += (g[j] < g[i]) - (g[j] > g[i]);
+    cxy += (2 * i + 1 - kGroups) * dy;
     vy += dy * dy;
   }
-  return vy > 0.0 ? cxy / std::sqrt(vx * vy) : 0.0;
+  return vy ? cxy / std::sqrt(static_cast<double>(vx) * vy) : 0.0;
 }
 
 // ---- 可合并字段的逐字段运算 (Sum 字段表 SUM_HEAD_FIELDS / SUM_BODY_FIELDS 逐项展开; 数组逐元素递归) ----
@@ -209,7 +204,7 @@ struct Sum {
   double held(int k) const { return ok() ? n_held[k] / ok() : kNaN; }
   double tail_held(int e, int j) const { return ok() ? h.tail_n[e][j] / ok() : kNaN; }
   double ls_of() const { return (group_of(end_group(kTop)) - group_of(end_group(kBot))) / 2.0; }
-  double mono() const { return ok() ? mono_of(group, kGroups) : kNaN; }
+  double mono() const { return ok() ? mono_of(group) : kNaN; }
   double ric_mean() const { return ok() ? h.ric.mean() : kNaN; }
   double ric_t() const { // mean / sd (ddof 1) · √n
     const int n = ok();
@@ -244,7 +239,7 @@ struct Sum {
       s.beta = static_cast<float>((h.slm - h.ls.s1 * mmk) / vmk);
     for (int k = 0; k < kGroups; ++k)
       s.group[k] = static_cast<float>(g[k]);
-    s.mono = static_cast<float>(mono_of(g, kGroups));
+    s.mono = static_cast<float>(mono_of(g));
     const double ne = n_held[end_group(kTop)] + n_held[end_group(kBot)];
     s.end_n = s.n_trig > 0 ? static_cast<float>(ne / (2.0 * s.n_trig)) : 0.f;
     return s;
@@ -256,12 +251,16 @@ struct StatOut {
   int pitch = 0;          // 相邻持有期的日距, 0 = 本块 D
   Row *rows = nullptr;    // [H][统计行]
   float *ric = nullptr;   // [H][统计行], 无效 = NaN
-  uint16_t *rx = nullptr; // [T][A]
+  uint16_t *rx = nullptr; // [grid.rows(s)][A]
+  RankGrid grid;
+  HeldCell *held = nullptr; // 宿主行核随 rows 写 [H][统计行][A] 的各行前缀
 
   bool stats() const { return day || rows || ric; }
   void check([[maybe_unused]] int C, [[maybe_unused]] const Span &s) const {
     assert(C >= 1 && C <= kMaxBatch && stride(s) >= s.days());
     assert(C == 1 ? stats() || rx : day && !rows && !ric && !rx);
+    assert(!held || rows);
+    assert(grid.first >= 0 && grid.first < grid.step && (grid.step == 1 || (!day && !rows && grid.step == s.g.S)));
   }
   int stride(const Span &s) const { return pitch ? pitch : s.days(); }
   void land(size_t i, const Row &r) const {
@@ -322,14 +321,18 @@ struct BookLines {
       else
         flow[f] = {};
   }
-  void add(const Realize &z, int i, int u, const BookRow &x) {
-    assert(i >= 0 && i < ret.n && u >= 0 && u < z.T && ret.P == z.T);
-    if (const int v = z.exit(u); v >= 0 && x.ret != 0.0)
-      ret.at(i)[v] += static_cast<float>(x.ret / z.span);
+  void add(const Realize &z, int u, std::span<const BookRow> batch) {
+    assert(batch.size() == static_cast<size_t>(ret.n) && u >= 0 && u < z.T && ret.P == z.T);
+    const int v = z.exit(u);
     const int nf = rule::flow_fields(flow[rule::kFlowImp].n != 0);
-    for (int f = 0; f < nf; ++f)
-      if (x.flow[f] != 0.0)
-        flow[f].at(i)[u] += static_cast<float>(x.flow[f] / z.span);
+    for (int i = 0; i < ret.n; ++i) {
+      const BookRow &x = batch[i];
+      if (v >= 0 && x.ret != 0.0)
+        ret.at(i)[v] += static_cast<float>(x.ret / z.span);
+      for (int f = 0; f < nf; ++f)
+        if (x.flow[f] != 0.0)
+          flow[f].at(i)[u] += static_cast<float>(x.flow[f] / z.span);
+    }
   }
   rule::TurnFlow flow_at(int i, int p) const {
     rule::TurnFlow o;

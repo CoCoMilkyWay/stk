@@ -19,6 +19,7 @@
 #include "lib/factor/stat/Contract.hpp"
 #include "lib/factor/stat/Cpu.hpp"
 #include "lib/factor/stat/Fold.hpp"
+#include "lib/math/stat/Stat.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <random>
+#include <span>
 #include <vector>
 
 namespace factor::stat::check {
@@ -284,12 +286,14 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   for (int i = 0; i < d.hd.n; ++i) {
     const Label lb = label_at(d, i, nullptr);
     const BookBlock q{s, d.m.at.on(d.hd.k[i], s.g), lb, d.eo.data()};
-    target_rows(ex, q, FactorBooks{r.rx.data()}, [&](int, int t, int b, const BookRow &x) {
+    target_rows(ex, q, FactorBooks{r.rx.data()}, [&](int t, std::span<const BookRow> batch) {
       const int at = i * d.T + t;
       const Row &w = r.rows[static_cast<size_t>(at)];
-      const int e = b / kLevels, l = b % kLevels;
       if (w.ok)
-        detail::cmp1(out, x.ret, l ? w.tail[e][l - 1] : w.group[end_group(e)], tol, at);
+        for (int b = 0; b < kFactorBooks; ++b) {
+          const int e = b / kLevels, l = b % kLevels;
+          detail::cmp1(out, batch[b].ret, l ? w.tail[e][l - 1] : w.group[end_group(e)], tol, at);
+        }
     });
   }
   return out;
@@ -323,16 +327,18 @@ inline void check_timed(Diff &out) {
     const Span s{end - first, A, hd.g, lo - first, end - hi};
     const int off = first * A;
     const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + off, {}, first};
-    std::vector<uint16_t> rx(s.n());
+    const RankGrid grid = RankGrid::daily(s, row);
+    std::vector<uint16_t> rx(grid.cells(s));
     RankOrder order;
     const Mode mode{Frame::Cs, first ? kRev : kFwd};
-    cpu::rank_x(ex, {v.data() + off, p.m.data() + off}, p.m.data() + off, mode, s, rx.data(), w, &order, row);
+    cpu::evaluate(ex, {v.data() + off, p.m.data() + off}, p.m.data() + off, mode, s, {}, {.rx = rx.data(), .grid = grid}, w, &order);
     RankOrder sorted;
-    cpu::order_ranks(ex, s, rx.data(), sorted, row);
+    cpu::order_ranks(ex, s, rx.data(), grid, sorted);
     for (int t = row; t < s.T; t += S)
-      if (!std::ranges::equal(order.at(t), sorted.at(t)))
+      if (!std::ranges::equal(order.at(t).ids, sorted.at(t).ids))
         detail::bad(out, first + t);
-    buffer_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
+    const BufBatch batch[] = {{q, books}};
+    buffer_rows(ex, order, batch, [&](int, int, int u, BufAt b, const BufRow &x) {
       ++rows;
       const int d = u / S;
       if (u % S != row || x.count != 2)
@@ -376,9 +382,10 @@ inline Diff compare_buffer() {
     const Span s{end - first, A, hd.g, lo - first, end - hi};
     const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + first * A, {}, first};
     RankOrder order;
-    cpu::order_ranks(ex, s, rx.data() + first * A, order);
+    cpu::order_ranks(ex, s, rx.data() + first * A, {}, order);
     int rows = 0;
-    buffer_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
+    const BufBatch batch[] = {{q, books}};
+    buffer_rows(ex, order, batch, [&](int, int, int u, BufAt b, const BufRow &x) {
       if (b != only)
         return;
       if (u != lo + rows || x.count != (u >= start))
@@ -406,9 +413,8 @@ inline Diff compare_buffer() {
   // 两只等权的端组: 0 换出且卖不出。收益按顺延 25%, 交接漂移按名义 12.5%。
   rx[(start + 1) * A] = kRankNone;
   const BookBlock q{{T, A, hd.g}, hd, label_of(p), eo.data()};
-  target_rows(ex, q, FactorBooks{rx.data()}, [&](int, int t, int b, const BookRow &x) {
-    if (b != kTop * kLevels)
-      return;
+  target_rows(ex, q, FactorBooks{rx.data()}, [&](int t, std::span<const BookRow> batch) {
+    const BookRow &x = batch[kTop * kLevels];
     if (t == start)
       detail::cmp1(out, x.ret, 0.125, {}, t);
     if (t == start + 1) {
@@ -454,7 +460,7 @@ struct BatchCheck {
 };
 
 template <class Run>
-inline BatchCheck check_batches(const Data &d, const Result *ref, Tol tol, Run &&run) {
+inline BatchCheck check_batches(const Data &d, const Result *ref, Tol tol, const std::vector<std::vector<uint16_t>> &ry, Run &&run) {
   const int H = d.hd.n, S = d.seg, D = d.T / S, cut = D / 2;
   const int reach = (hold_reach(d.hd, S) + S - 1) / S;
   const int back = std::min(reach, D - cut), front = std::min(reach + rule::kChainDays, cut);
@@ -466,7 +472,7 @@ inline BatchCheck check_batches(const Data &d, const Result *ref, Tol tol, Run &
     const int t = (lo - pre) * S;
     const size_t off = static_cast<size_t>(t) * d.A;
     const Span s{(hi - lo + pre + post) * S, d.A, geo_of(S), pre * S, post * S};
-    run(d.batch(off, 0, kCands), d.g.m.data() + off, s, t, StatOut{.day = day + lo, .pitch = D}, ms);
+    run(d.batch(off, 0, kCands), d.g.m.data() + off, d.m, s, labels_of(d, ry, t), StatOut{.day = day + lo, .pitch = D}, ms);
   };
   block(0, D, 0, 0, r.day.data(), &r.ms);
   block(0, cut, 0, back, split.data(), nullptr);
@@ -475,7 +481,33 @@ inline BatchCheck check_batches(const Data &d, const Result *ref, Tol tol, Run &
   const int t0 = (cut - 1) * S;
   const size_t off = static_cast<size_t>(t0) * d.A;
   std::vector<float> ric(static_cast<size_t>(H) * S);
-  run(d.batch(off, 0, 1), d.g.m.data() + off, Span{2 * S, d.A, geo_of(S), S}, t0, StatOut{.ric = ric.data()}, nullptr);
+  const Batch one = d.batch(off, 0, 1);
+  const auto *gate = d.g.m.data() + off;
+  const Labels labs = labels_of(d, ry, t0);
+  run(one, gate, d.m, Span{2 * S, d.A, geo_of(S), S}, labs, StatOut{.ric = ric.data()}, nullptr);
+  // 固定调仓: 秩按日密排, rIC 仍按行, 非调仓行无效。
+  const Span two{2 * S, d.A, geo_of(S)};
+  const RankGrid grid = RankGrid::daily(two, S / 2);
+  const int h = d.hd.at(rule::kHoldT1);
+  assert(h >= 0);
+  Mode timed = d.m;
+  timed.at.r[rule::kHoldT1] = static_cast<int16_t>(grid.first);
+  Labels single{rule::Holds::of({rule::kHoldT1}), labs.eo, {labs.l[h]}};
+  std::vector<uint16_t> rx(grid.cells(two));
+  std::vector<float> line(two.T);
+  run(one, gate, timed, two, single, StatOut{.ric = line.data(), .rx = rx.data(), .grid = grid}, nullptr);
+  for (int t = 0; t < two.T; ++t) {
+    const Row &x = ref[0].rows[static_cast<size_t>(h) * d.T + t0 + t];
+    const bool ok = t % S == grid.first && x.ok;
+    if (std::isnan(line[t]) != !ok)
+      detail::bad(r.single, t);
+    else if (ok)
+      detail::cmp1(r.single, x.ric, line[t], {}, t);
+  }
+  for (int i = 0; i < grid.rows(two); ++i)
+    for (int a = 0; a < d.A; ++a)
+      if (rx[i * d.A + a] != ref[0].rx[off + grid.time(i) * d.A + a])
+        detail::bad(r.single, i * d.A + a);
   for (int hi = 0; hi < H; ++hi)
     for (int t = 0; t < S; ++t) {
       const int i = hi * S + t;
@@ -487,6 +519,14 @@ inline BatchCheck check_batches(const Data &d, const Result *ref, Tol tol, Run &
     }
   for (int c = 0; c < kCands; ++c) {
     const Sum *a = r.day.data() + c * n, *b = split.data() + c * n;
+    double index[kGroups];
+    for (int i = 0; i < kGroups; ++i)
+      index[i] = i;
+    for (int i = 0; i < H; ++i) {
+      const auto &g = a[i * D].group;
+      const double rho = math::spearman(index, g);
+      detail::cmp1(r.single, mono_of(g), std::isnan(rho) ? 0.0 : rho, {}, i);
+    }
     const auto stats = stats_of(d, a, D);
     merge_into(r.single, compare_days(ref[c].day.data(), a, n, tol));
     merge_into(r.single, compare_stat(ref[c].stat.data(), stats.data(), H, tol));
@@ -506,17 +546,17 @@ inline BatchCheck batch_cpu(const Data &d, const Result *ref, Tol tol, int threa
   for (int i = 0; i < H; ++i)
     factor::stat::cpu::prep_label(ex, label_at(d, i, nullptr), all, ry[static_cast<size_t>(i)].data(), w);
   std::vector<uint16_t> rx(all.n());
-  return check_batches(d, ref, tol, [&](const Batch &x, const uint8_t *g, const Span &s, int t, StatOut out, double *ms) {
+  return check_batches(d, ref, tol, ry, [&](const Batch &x, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, double *ms) {
     const auto t0 = std::chrono::steady_clock::now();
-    cpu::run_batch(ex, x, g, d.m, s, labels_of(d, ry, t), out, w, rx.data());
+    cpu::run_batch(ex, x, g, m, s, L, out, w, rx.data());
     if (ms)
       *ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   });
 }
 
 inline BatchCheck batch_gpu(const Data &d, const Result *ref, Tol tol) {
-  return check_batches(d, ref, tol, [&](const Batch &x, const uint8_t *g, const Span &s, int t, StatOut out, double *ms) {
-    factor::eval::gpu::run_stat(x, g, d.m, s, labels_of(d, {}, t), out, nullptr, ms);
+  return check_batches(d, ref, tol, {}, [&](const Batch &x, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, double *ms) {
+    factor::eval::gpu::run_stat(x, g, m, s, L, out, nullptr, ms);
   });
 }
 

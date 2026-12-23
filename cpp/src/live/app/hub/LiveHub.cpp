@@ -289,17 +289,17 @@ void LiveHub::tick(market::app::MarketHub &quote) {
       const alpha::portfolios::LiveScore *s = score(a);
       if (!s)
         continue;
-      std::vector<uint8_t> held(s->A(), 0);
+      std::vector<uint32_t> held;
+      held.reserve(a.factor->theo.size());
       for (const auto &[code, n] : a.factor->theo)
         if (const size_t i = index_of(*s, code); i < s->A())
-          held[i] = 1;
+          held.push_back(static_cast<uint32_t>(i));
       const auto book = alpha::portfolios::live_book(*s, a.leg, a.factor->e.book, held);
       if (book.cap <= 0)
         continue;
       Inputs::Book b{.cap = book.cap};
-      for (size_t i = 0; i < s->A(); ++i)
-        if (book.in[i])
-          b.members.push_back(code_of(*s, i));
+      for (const uint32_t i : book.members)
+        b.members.push_back(code_of(*s, i));
       u.books.emplace(a.factor->key, std::move(b));
     }
     if (factor_out_)

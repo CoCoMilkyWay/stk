@@ -354,9 +354,10 @@ struct DevBuf {
     CU(cudaMalloc(&p, bytes()));
   }
   E *ensure(size_t count) {
-    if (!p)
+    if (n < count) {
+      free_();
       alloc(count);
-    assert(n >= count);
+    }
     return p;
   }
   void up(const E *h, size_t n_) {
@@ -466,7 +467,6 @@ StatSession *stat_open(const factor::stat::Span &sh, int Cmax, const rule::Holds
   s->s = {sh.T, sh.A, sh.g};
   s->Cmax = Cmax;
   const size_t n = s->s.n();
-  s->rx.alloc(static_cast<size_t>(Cmax) * n);
   if (hd.n)
     s->lab.alloc(hd, sh.g.S, sh.T, n);
   return s;
@@ -483,11 +483,14 @@ void stat_load(StatSession *s, const factor::stat::Labels &lab, double *prep_ms)
 static void eval_batch(StatSession *ss, const stat::Batch &B, const uint8_t *g, const factor::stat::Mode &m, const factor::stat::Span &s,
                        factor::stat::StatOut out, double *eval_ms) {
   out.check(B.C, s);
-  assert(ss && B.C <= ss->Cmax && g && (!out.stats() || ss->loaded));
+  assert(ss && B.C <= ss->Cmax && g && !out.held && (!out.stats() || ss->loaded));
   assert(s.T == ss->s.T && s.A == ss->s.A && s.g.S == ss->s.g.S && "块形与会话不符"); // 统计日数随 t_lo / t_back 只减 (open 按两者 = 0 的上界分配)
   factor::stat::assert_span(s);
   const size_t H = ss->lab.H, lines = B.C * H;
+  const size_t ranks = out.grid.cells(s);
+  ss->rx.ensure(ss->Cmax * ranks);
   factor::stat::StatOut dev;
+  dev.grid = out.grid;
   if (out.day)
     dev.day = ss->day.ensure(ss->Cmax * H * ss->s.days());
   if (out.rows)
@@ -496,7 +499,7 @@ static void eval_batch(StatSession *ss, const stat::Batch &B, const uint8_t *g, 
     dev.ric = ss->ric.ensure(H * s.T);
   if (eval_ms)
     ss->tm.begin();
-  stat::rank_x(B, g, m, s, ss->rx.p, nullptr);
+  stat::rank_x(B, g, m, s, out.grid, ss->rx.p, nullptr);
   if (out.stats())
     stat::accum(s, ss->rx.p, B.C, ss->lab.L, m, dev, nullptr);
   if (eval_ms)
@@ -510,7 +513,7 @@ static void eval_batch(StatSession *ss, const stat::Batch &B, const uint8_t *g, 
   if (out.ric)
     ss->ric.down(out.ric, H * s.rows());
   if (out.rx)
-    ss->rx.down(out.rx, s.n());
+    ss->rx.down(out.rx, ranks);
 }
 
 void stat_eval(StatSession *ss, const DevPlane *x, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::StatOut out) {

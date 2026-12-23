@@ -74,7 +74,7 @@ inline Summary summarize(std::span<const Sum> d, const rule::Hold &hd, bool orie
     }
     if (b < W || n < kRollMinRows)
       continue;
-    const double w = mono_of(group, kGroups);
+    const double w = mono_of(group);
     ends.push_back(b);
     med.push(w);
     r.mean += w;
