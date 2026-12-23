@@ -14,7 +14,7 @@
 //   - Computation via DistributionService 单 worker 线程 (分批流式, 批末发布快照)
 #pragma once
 
-#include "features/app/analysis/StreamService.hpp"
+#include "features/app/service/StreamService.hpp"
 #include "features/gui/Common.hpp"
 
 #include <string>

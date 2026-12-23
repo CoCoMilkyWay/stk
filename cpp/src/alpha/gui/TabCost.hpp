@@ -7,7 +7,7 @@
 //   行首勾选 → 下方各维一张图: x = 该维取值 (对数维对数轴), 背景 = 样本分布, 点 = 实测分箱均值, 线 = 模型分箱均值 (同一批观测的逐条预测: 校准); 恰勾两维可切联立热力图 (模型, 买 | 卖)
 #pragma once
 
-#include "alpha/app/CostService.hpp"
+#include "alpha/app/service/CostService.hpp"
 #include "alpha/cost/Model.hpp"
 
 #include <vector>

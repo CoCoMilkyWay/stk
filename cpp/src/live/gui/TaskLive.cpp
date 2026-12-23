@@ -7,14 +7,14 @@
 //   账户净值 (live/app): 每帧交快照与合并的两融条款 (行情经 AccountHub 取其当日与库外持仓的现价); 两融条款与资金流水由 LiveHub 每天自动拉, 也可人点
 //   实盘因子 (日内特征库 + 打分): 流程就绪 (TaskState::ready) 起任务级每帧推进 (LiveHub::factors), 不论哪页、连没连券商
 #include "live/gui/TaskLive.hpp"
-#include "beta/app/RiskHub.hpp"
+#include "beta/app/hub/RiskHub.hpp"
 #include "lib/kit/task/Task.hpp"
 #include "lib/state/SharedData.hpp"
-#include "live/app/AccountHub.hpp"
-#include "live/app/LiveHub.hpp"
+#include "live/app/hub/AccountHub.hpp"
+#include "live/app/hub/LiveHub.hpp"
 #include "live/gui/TabBoard.hpp"
 #include "live/gui/TabClient.hpp"
-#include "market/app/MarketHub.hpp"
+#include "market/app/hub/MarketHub.hpp"
 
 #include "imgui.h"
 #include "lib/kit/widget/Widget.hpp"

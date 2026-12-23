@@ -76,7 +76,12 @@ SUBDIRS = {
     "features/bar/node": "ts,cs",
     "features/bar/node/ts": "basic,fund,label,meta",
     "features/bar/node/cs": "basic,fund",
-    "features/app": "compute,analysis",
+    "data/app": "service → hub",
+    "features/app": "analysis → service → hub",
+    "beta/app": "service → hub",
+    "live/app": "service → hub",
+    "market/app": "service → hub",
+    "alpha/app": "service → hub",
     "live": "broker → pull,trade → client",
     "live/client": "tdx → registry",
     "live/client/tdx": "link → probe → req → ui → read,write → driver,shim",
@@ -91,7 +96,7 @@ SUBDIRS = {
 # 归类目录 (只把同一命名空间的件按主题分放, 不进命名空间); {a,b} 展开, * = 任一段
 FLAT = """
 lib/base/{container,file,log,net,os,text,thread,time} lib/math/{order,stat,fit} lib/factor/{contract,check}
-lib/kit/{chart,table,widget,task} features/{schema,method} features/app/{compute,analysis}
+lib/kit/{chart,table,widget,task} features/{schema,method} features/app/analysis */app/{service,hub}
 features/{lob,bar}/core features/lob/book features/bar/minute features/node/* features/{lob,bar}/node/{ts,cs} features/{lob,bar}/node/{ts,cs}/*
 live/{broker,client,pull,trade} live/client/registry live/client/tdx/{link,probe,req,ui,read,write,driver,shim}
 market/quote/{base,route,price} agent/{base,lab,mind,rig,tools} agent/tools/* shell/gui/window
@@ -220,6 +225,19 @@ def check_pure() -> list[str]:
             bad.append(
                 f"[目录纯一] {rel(d)}/: 文件与子目录同处 (文件 {' '.join(files)}; 子目录 {' '.join(dirs)})"
             )
+    return bad
+
+
+# ---- [服务] ----
+def check_app(files: list[Path]) -> list[str]:
+    bad = []
+    for p in files:
+        parts = p.relative_to(SRC).parts
+        if len(parts) < 3 or parts[1] != "app":
+            continue
+        for suffix in ("Service", "Hub"):
+            if p.stem.endswith(suffix) and parts[2:-1] != (suffix.lower(),):
+                bad.append(f"[服务] {rel(p)}: *{suffix} 须放在 app/{suffix.lower()}/")
     return bad
 
 
@@ -548,6 +566,7 @@ def main() -> int:
         check_deps(edges)
         + check_subdirs(edges)
         + check_pure()
+        + check_app(files)
         + check_ui(texts)
         + check_namespaces(texts)
         + check_private(edges)

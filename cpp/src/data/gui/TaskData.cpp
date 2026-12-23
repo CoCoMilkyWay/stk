@@ -1,9 +1,9 @@
 #include "data/gui/TaskData.hpp"
-#include "data/app/ArchiveService.hpp"
-#include "data/app/DataHub.hpp"
-#include "data/app/EncodeService.hpp"
-#include "data/app/ScanService.hpp"
-#include "data/app/SyncService.hpp"
+#include "data/app/service/ArchiveService.hpp"
+#include "data/app/hub/DataHub.hpp"
+#include "data/app/service/EncodeService.hpp"
+#include "data/app/service/ScanService.hpp"
+#include "data/app/service/SyncService.hpp"
 #include "data/gui/TabCalendar.hpp"
 #include "data/gui/TabEncode.hpp"
 #include "data/gui/TabSync.hpp"
@@ -12,7 +12,7 @@
 #include "lib/kit/task/Task.hpp"
 #include "lib/kit/widget/Widget.hpp"
 #include "lib/state/SharedData.hpp"
-#include "market/app/MarketHub.hpp"
+#include "market/app/hub/MarketHub.hpp"
 #include <cassert>
 #include <memory>
 #include <mutex>

@@ -7,7 +7,7 @@
 //     选中与 Factors 表高光行同步: 点条目 → 表里选中该权重 (本池本层才有), 表里换了高光行 → 条目跟到该权重 (不在组合里 = 不选). 组合选择在内存, 内容即文件.
 #pragma once
 
-#include "alpha/app/PortfolioState.hpp"
+#include "alpha/app/hub/PortfolioState.hpp"
 #include "alpha/factors/File.hpp" // FactorRow
 
 #include <string>

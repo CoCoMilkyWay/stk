@@ -4,7 +4,7 @@
 //   年数: 封顶于 alpha::factors::year_cap (Inspect 整期装不下时记下)
 #pragma once
 
-#include "alpha/app/LevelsService.hpp"
+#include "alpha/app/service/LevelsService.hpp"
 #include "features/gui/PoolTip.hpp" // PoolMarks
 
 #include <cstdint>

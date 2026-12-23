@@ -16,7 +16,7 @@
 //   右表与 Market 各页同宽 (sheet_width)
 #pragma once
 
-#include "beta/app/StyleService.hpp" // StyleRequest
+#include "beta/app/service/StyleService.hpp" // StyleRequest
 #include "features/schema/Pool.hpp"  // Spec / Grid
 #include "lib/base/time/Date.hpp"
 #include "lib/kit/chart/DayAxis.hpp" // DayRange

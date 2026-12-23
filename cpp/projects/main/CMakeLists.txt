@@ -272,12 +272,12 @@ set(MATH_FAST
     # alpha
     # agent
     # 服务
-    data/app/ArchiveService.cpp
-    data/app/EncodeService.cpp
+    data/app/service/ArchiveService.cpp
+    data/app/service/EncodeService.cpp
     features/app/analysis/Analysis.cpp
-    features/app/compute/ComputeService.cpp
-    features/app/compute/FeaturesHub.cpp
-    shell/app/NetworkService.cpp
+    features/app/service/ComputeService.cpp
+    features/app/hub/FeaturesHub.cpp
+    shell/app/service/NetworkService.cpp
     # 界面
     data/gui/TabCalendar.cpp
     data/gui/TabSync.cpp
@@ -441,39 +441,39 @@ set(MATH_PRECISE
     agent/app/Output.cpp
     agent/app/Prompt.cpp
     agent/app/Remote.cpp
-    alpha/app/AlphaHub.cpp
-    alpha/app/CostService.cpp
-    alpha/app/FactorsService.cpp
-    alpha/app/InspectService.cpp
-    alpha/app/KlineService.cpp
-    alpha/app/LevelsService.cpp
-    alpha/app/OperatorsService.cpp
-    alpha/app/PortfolioService.cpp
-    alpha/app/PortfolioState.cpp
-    beta/app/MarksService.cpp
-    beta/app/RiskHub.cpp
-    beta/app/RiskService.cpp
-    beta/app/StyleService.cpp
-    data/app/DataHub.cpp
-    data/app/ScanService.cpp
-    data/app/SyncService.cpp
+    alpha/app/hub/AlphaHub.cpp
+    alpha/app/service/CostService.cpp
+    alpha/app/service/FactorsService.cpp
+    alpha/app/service/InspectService.cpp
+    alpha/app/service/KlineService.cpp
+    alpha/app/service/LevelsService.cpp
+    alpha/app/service/OperatorsService.cpp
+    alpha/app/service/PortfolioService.cpp
+    alpha/app/hub/PortfolioState.cpp
+    beta/app/service/MarksService.cpp
+    beta/app/hub/RiskHub.cpp
+    beta/app/service/RiskService.cpp
+    beta/app/service/StyleService.cpp
+    data/app/hub/DataHub.cpp
+    data/app/service/ScanService.cpp
+    data/app/service/SyncService.cpp
     features/app/analysis/Correlation.cpp
     features/app/analysis/Distribution.cpp
     features/app/analysis/OrderFlow.cpp
-    features/app/analysis/OrderFlowService.cpp
+    features/app/service/OrderFlowService.cpp
     features/app/analysis/Preview.cpp
     features/app/analysis/Transform.cpp
     lib/state/Config.cpp
     lib/state/TaskState.cpp
-    live/app/AccountHub.cpp
-    live/app/LiveFactorService.cpp
-    live/app/LiveHub.cpp
-    live/app/QuoteFeed.cpp
-    live/app/live_hub/Fund.cpp
-    live/app/live_hub/Quote.cpp
-    live/app/live_hub/Txn.cpp
-    market/app/CtaService.cpp
-    market/app/MarketHub.cpp
+    live/app/hub/AccountHub.cpp
+    live/app/service/LiveFactorService.cpp
+    live/app/hub/LiveHub.cpp
+    live/app/service/QuoteFeed.cpp
+    live/app/hub/live_hub/Fund.cpp
+    live/app/hub/live_hub/Quote.cpp
+    live/app/hub/live_hub/Txn.cpp
+    market/app/service/CtaService.cpp
+    market/app/hub/MarketHub.cpp
     # 界面: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
     agent/gui/Common.cpp
@@ -494,6 +494,7 @@ set(MATH_PRECISE
     alpha/gui/Common.cpp
     alpha/gui/Layers.cpp
     alpha/gui/PortfolioBoxes.cpp
+    alpha/gui/ScopeBar.cpp
     alpha/gui/TabCost.cpp
     alpha/gui/TabFactors.cpp
     alpha/gui/TabInspect.cpp
@@ -501,8 +502,13 @@ set(MATH_PRECISE
     alpha/gui/TaskAlpha.cpp
     alpha/gui/factors/Cells.cpp
     alpha/gui/factors/Editor.cpp
+    alpha/gui/factors/Head.cpp
+    alpha/gui/factors/Popups.cpp
+    alpha/gui/factors/Table.cpp
     alpha/gui/inspect/Derive.cpp
     alpha/gui/inspect/Dist.cpp
+    alpha/gui/inspect/Grid.cpp
+    alpha/gui/inspect/Head.cpp
     alpha/gui/inspect/Kline.cpp
     alpha/gui/inspect/Term.cpp
     beta/gui/TabRisk.cpp

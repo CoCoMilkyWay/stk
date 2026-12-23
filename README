@@ -78,7 +78,7 @@ stk/
 │   │   │                                               #    服务 / 界面 = <体系>::app / <体系>::gui (alpha/app → alpha::app), 层内共用按叶 (lib/state / lib/kit); 后端目录与命名空间同向 (lib/factor/ts/Cpu.hpp → factor::ts::cpu); 私有件一律 <所在命名空间>::detail
 │   │   │                                               #    命名: 类型 PascalCase / 函数 · 方法 · 变量 · 数据成员 snake_case / 编译期常量 · 非限定枚举值 kCamel (enum class 值 PascalCase) / 宏 UPPER_CASE;
 │   │   │                                               #      界面对仗: 页 Tab<页>.hpp ⇄ 页态 Tab<页>State ⇄ 入口 render_tab_<页>, 任务 Task<名>.cpp ⇄ 任务态 Task<名>State ⇄ create_<名>_task, 子行下标 enum TabIdx { kTab<页>…, kTabCount }
-│   │   │                                               #      一件多文件 (件大即拆): X.cpp = 骨架与各件的序 + 件组 x/ (x = 件名 snake_case, 页去 Tab 前缀; Common.hpp 内部件 + 各件 .cpp; 私有件在 <所在命名空间>::detail): 页 market/gui/lines · 件 market/gui/chart · 服务 live/app/live_hub · 引擎 market/quote/price/price_lib
+│   │   │                                               #      一件多文件 (件大即拆): X.cpp = 骨架与各件的序 + 件组 x/ (x = 件名 snake_case, 页去 Tab 前缀; Common.hpp 内部件 + 各件 .cpp; 私有件在 <所在命名空间>::detail): 页 market/gui/lines · 件 market/gui/chart · 服务 live/app/hub/live_hub · 引擎 market/quote/price/price_lib
 │   │   │                                               #      目录名对仗: 子树之底一律 base/ (lib/base · agent/base · market/quote/base), core/ 只给单资产核 (features/core 骨架 ⇄ features/{lob,bar}/core 各档 Core); 引擎目录与 output/ 同名 (alpha/{factors,portfolios} ⇄ output/alpha/{factors,portfolios} · live/pull/{Terms,Ledger} ⇄ output/live/{terms.csv,ledger/})
 │   │   ├── Main.cpp                                    # 💾 程序入口: 接上落盘段的值域 (各模块真相表 → disk::bind_known) → 开机整理 → 主循环
 │   │   ├── lib/                                        # 📚 共用件 (归类目录, 不进命名空间): 底座 base · math · rule · factor · disk ⇄ 服务层共用 state ⇄ 界面层共用 kit; 各体系只往下 include 它们
@@ -664,7 +664,7 @@ stk/
 │   │   │   │   │                                       #    Search 一个因子 × 一组档 × 力度 (落 h 后模板相同的档同一个作业: 首块定参 (门控的池内有效数 + 阈值槽输入 = 纯表达式根, 日窗只含块 0) → 现权重 + 采样 → 候选分趟评完 (只要逐日 Sum: 不装冲击平面, 不记流水) →
 │   │   │   │   │                                       #    逐点逐档自动定向 (HoldP::orient) 按中位窗 mono (stat/Roll.hpp) 打分 → 各档最高的一个 = 该档权重; 候选与档无关) ⇄ Run (一个因子 × 全部有效权重档共享森林 → stat / fail; 可另出一个持有期的逐日序列; 择时口径同一作业第二趟按 stat 那一趟同根的 peak 调仓 → peak)
 │   │   │   │   │                                       #    · 作业唯一入口 run_jobs (两核只给它; 文件作业表 FileJob = 文件 × Search 力度 × Run 另出逐日的持有期, 按序逐个: 要搜的 → Search 本层全部档落 → 动过即 Run 落 ⇄ 不搜的直接 Run 落; 一因子一作业, 标签 / 已装的叶走 Store 缓存不重读; 两核同一条: 开做 at(核) → 跑 → 动过 (细节 rc Ok) 即落 → 交钩子 searched(f, SearchTrace) ⇄ ran(f, RunTrace), 细节同形 Trace<档>):
-│   │   │   │   │                                       #      Factors 页 (app/FactorsService) / Agent eval_factor / Agent 重算同一份
+│   │   │   │   │                                       #      Factors 页 (app/service/FactorsService) / Agent eval_factor / Agent 重算同一份
 │   │   │   │   └── StatJson.hpp                        # 🎯 EvalStat 的 JSON 清单 io(Ar &, T &) (载体 lib/disk/Json.hpp, 4 位有效); stat_ver 不符整份作废, 其余只断言
 │   │   │   ├── portfolios/                             # 🎯 组合 (⇄ PortfolioService ⇄ PortfolioBoxes ⇄ output/alpha/portfolios; 在 factors/ 之上): 组合件 / 净值与账核 / 实盘因子
 │   │   │   │   ├── Portfolio.hpp                       # 🎯 因子组合: 盘上件 output/alpha/portfolios/<名>.json 的条目 PortfolioEntry ⇄ 对照因子文件的解析 PortfolioItem (resolve_portfolio); Market 组合 / 实盘因子 / 组合账同一份
@@ -777,7 +777,7 @@ stk/
 │   │           │   ├── Gui.hpp                         # 🖥️ 画整页 (左栏宽按字宽) + 字体 / 主题 (边距 / 间距 / 圆角整体按 DPI 缩放; ImPlot 全局样式随主题); 主循环 run_gui (Run.cpp: 窗口 + 帧节拍)
 │   │           │   ├── Frame.hpp                       # 🖥️ 帧率 (常态 / 计算中低帧) / VSync / 初始窗口尺寸
 │   │           │   ├── Tasks.hpp                       # 🖥️ 任务树: 左栏选中 / 状态标签 / 生命周期; 子行名按 '/' 分组折叠; 任务注册时建共享模块 MarketHub / FeaturesHub / AlphaHub
-│   │           │   └── IconBar.hpp                     # 🖥️ 左下图标栏: 网络 (shell/app/NetworkService) / CPU / 内存 / FPS
+│   │           │   └── IconBar.hpp                     # 🖥️ 左下图标栏: 网络 (shell/app/service/NetworkService) / CPU / 内存 / FPS
 │   │           └── backend/                            # 🖥️ 渲染后端的五件 hint / init / begin / present / shutdown (Backend.hpp; OpenGL.cpp / Vulkan.cpp 各一份, GUI_BACKEND 选一入链; 帧配置 VSync 由 init 收, 不读外壳的 Frame.hpp)
 │   ├── package/                                        # 📚 第三方库 (源码内置)
 │   │   ├── boost/                                      # 📚 asio / beast / optional

@@ -1,7 +1,7 @@
 // Alpha → Factors 页: 3. 表 (显示序 = v.order, sync_factors 已按上帧的排序 / 展开排好; 本帧点了排序当帧重排) + 表头行 (计数 / 编辑器开关 / 过滤气泡)
 #include "alpha/gui/factors/Common.hpp"
 
-#include "alpha/app/PortfolioState.hpp"
+#include "alpha/app/hub/PortfolioState.hpp"
 #include "alpha/portfolios/Portfolio.hpp"
 #include "lib/kit/widget/Widget.hpp"
 

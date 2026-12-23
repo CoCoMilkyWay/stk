@@ -1,6 +1,6 @@
-// Marks — 当日警示表 (风控模型的日用件, 同成本模型: 模型随缘训练 ⇄ 警示表按日更新): 模型 (beta/risk/Model.hpp) × 近期事件 → 会挂出来的事件; 在挂与否按今日现算 (beta/app/RiskHub.hpp)
+// Marks — 当日警示表 (风控模型的日用件, 同成本模型: 模型随缘训练 ⇄ 警示表按日更新): 模型 (beta/risk/Model.hpp) × 近期事件 → 会挂出来的事件; 在挂与否按今日现算 (beta/app/hub/RiskHub.hpp)
 //   近期 = 事件日不早于库末前 horizon (模型最长的解除日) 个交易日的事件 (含库末之后、还没有窗的); 只收模型里任一池挂的条件
-//   落盘 output/run/beta/risk/marks.json; 日结 (beta/app/MarksService.hpp) 后台默认跑: 只扫近期的公告月件 + 只读近期的 all.bar 行;
+//   落盘 output/run/beta/risk/marks.json; 日结 (beta/app/service/MarksService.hpp) 后台默认跑: 只扫近期的公告月件 + 只读近期的 all.bar 行;
 //     指纹 (库末日 / 公告 / 个股事件 / 条件表 / 模型的挂法) 不变不重算
 //   读回: 坏件 = 删件同无件 (等下次日结)
 #pragma once

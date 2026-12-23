@@ -3,7 +3,7 @@
 // 顶部一行参数 + Run / Cancel. 表的快照 (operators.json) 归服务: 构造即载入, 每轮结束落盘.
 #pragma once
 
-#include "alpha/app/OperatorsService.hpp"
+#include "alpha/app/service/OperatorsService.hpp"
 
 #include <cstdint>
 

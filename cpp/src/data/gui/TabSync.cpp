@@ -9,8 +9,8 @@
 // 静态元描述取自 fund::kSpecs, 动态状态取自与 kSpecs 等长同序的 SyncState::tables (O(1) 对齐, 帧内零 IO).
 #include "data/gui/TabSync.hpp"
 
-#include "data/app/DataHub.hpp"
-#include "data/app/SyncService.hpp"
+#include "data/app/hub/DataHub.hpp"
+#include "data/app/service/SyncService.hpp"
 #include "data/fund/Spec.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"

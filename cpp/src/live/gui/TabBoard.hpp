@@ -50,7 +50,7 @@
 #pragma once
 
 #include "lib/kit/table/Columns.hpp" // Fit (自适应表)
-#include "live/app/LiveHub.hpp"
+#include "live/app/hub/LiveHub.hpp"
 #include "market/gui/Chart.hpp"
 
 #include <map>

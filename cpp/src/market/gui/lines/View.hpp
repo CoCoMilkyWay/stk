@@ -15,7 +15,7 @@
 #include "lib/rule/Annual.hpp"
 #include "lib/rule/ValRoll.hpp" // 估值滚动窗 / band 档表
 
-#include "alpha/app/PortfolioService.hpp"
+#include "alpha/app/service/PortfolioService.hpp"
 #include "data/asset/Info.hpp"           // StockInfos (成分行名 / 悬停)
 #include "features/pool/Basket.hpp"      // kGroupPool / kBasketGroups
 #include "market/quote/base/Account.hpp" // Holdings / Equity (账户行)

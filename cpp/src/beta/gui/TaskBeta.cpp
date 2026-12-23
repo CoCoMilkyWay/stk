@@ -5,9 +5,9 @@
 //   Risk: 公告风控的事件研究 + 风控模型的手动训练 (RiskService, 公告 = 巨潮 announcement 分片 × 行情 = all.bar 库; 流程就绪后首次进页建);
 //     模型落盘 output/beta/risk.json, RiskHub 经 risk::cur 换上 (与 Market / Live 共用: Board / 行情页右表 / ASSET 名前的风控标志; 当日警示表由 RiskHub 日结).
 #include "beta/gui/TaskBeta.hpp"
-#include "beta/app/RiskHub.hpp"
-#include "beta/app/RiskService.hpp"
-#include "beta/app/StyleService.hpp"
+#include "beta/app/hub/RiskHub.hpp"
+#include "beta/app/service/RiskService.hpp"
+#include "beta/app/service/StyleService.hpp"
 #include "beta/gui/TabRisk.hpp"
 #include "beta/gui/TabStyle.hpp"
 #include "features/gui/TabCompute.hpp"

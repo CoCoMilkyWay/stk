@@ -6,7 +6,7 @@
 // 表的模型 (快照 / 默认 / 选中修剪 / 显示序) 由 sync_factors 每帧写进 FactorView, 两页读同一份
 #pragma once
 
-#include "alpha/app/FactorsService.hpp"
+#include "alpha/app/service/FactorsService.hpp"
 #include "alpha/gui/Common.hpp"
 #include "lib/factor/search/Config.hpp"
 #include "lib/kit/table/Sheet.hpp" // SheetSort
@@ -18,7 +18,7 @@
 #include <vector>
 
 namespace alpha::app {
-struct PortfolioState; // alpha/app/PortfolioState.hpp
+struct PortfolioState; // alpha/app/hub/PortfolioState.hpp
 }
 
 namespace alpha::gui {

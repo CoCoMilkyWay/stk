@@ -1,4 +1,4 @@
-// TaskAlpha — 因子挖掘: 子池张量 → 算子 → 因子 → 单因子展示. 与 Market 共用的字段表 / 后端 / 组合见 alpha/app/AlphaHub.hpp.
+// TaskAlpha — 因子挖掘: 子池张量 → 算子 → 因子 → 单因子展示. 与 Market 共用的字段表 / 后端 / 组合见 alpha/app/hub/AlphaHub.hpp.
 //   Compute: 库表的 Alpha 段 (all.lob + 子池各档, 因子的张量库), 与 Beta → Compute 同一个计算服务 (见 FeaturesHub.hpp).
 //   Operators: OpTable 全部算子对拍 + 计时. 不依赖特征库 / 数据库扫描 (合成张量), 故任何时候可进.
 //     快照 operators.json 归服务 (构造即载入, 没有有效的才起算一轮; 每轮结束落盘覆盖).
@@ -14,12 +14,12 @@
 //   作用域 (池 + 因子层 + 评估年数): 页顶条 (ScopeBar.hpp) 选想要的, 所有服务空闲时生效 (lv / pool / years); 换层 = 层服务 (Factors / Inspect / Kline) 整体重建,
 //   同层换池只换目录, 换年数只换此后请求的评估期.
 #include "alpha/gui/TaskAlpha.hpp"
-#include "alpha/app/AlphaHub.hpp"
-#include "alpha/app/CostService.hpp"
-#include "alpha/app/FactorsService.hpp"
-#include "alpha/app/InspectService.hpp"
-#include "alpha/app/KlineService.hpp"
-#include "alpha/app/OperatorsService.hpp"
+#include "alpha/app/hub/AlphaHub.hpp"
+#include "alpha/app/service/CostService.hpp"
+#include "alpha/app/service/FactorsService.hpp"
+#include "alpha/app/service/InspectService.hpp"
+#include "alpha/app/service/KlineService.hpp"
+#include "alpha/app/service/OperatorsService.hpp"
 #include "alpha/gui/ScopeBar.hpp"
 #include "alpha/gui/TabCost.hpp"
 #include "alpha/gui/TabFactors.hpp"

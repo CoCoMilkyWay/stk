@@ -14,7 +14,7 @@
 // Threading: UI 渲染帧内持 transform.mutex; 计算在 TransformService 单 worker (批末发布快照)
 #pragma once
 
-#include "features/app/analysis/StreamService.hpp"
+#include "features/app/service/StreamService.hpp"
 #include "features/gui/Common.hpp"
 
 namespace state {

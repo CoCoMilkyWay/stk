@@ -1,7 +1,7 @@
 // TaskMarket — 行情面: 个股 (ASSET) 与篮子 / 组合的曲线、估值、两融、资金流、单标的回测 (NAV · VAL · MARGIN · FLOW · CTA).
 //   ASSET: 资产表 + 右栏 Quotes / Statistics (见 TabAsset.hpp), asset::Info 建好且扫描过才可进.
 //   NAV / VAL / MARGIN / FLOW: 篮子账 (all 标签库建好即算) + 因子 / 策略两组 (Alpha → Factors 页编辑的组合, 无组合时只少这两组),
-//     走 AlphaHub 的 PortfolioService (见 alpha/app/AlphaHub.hpp); 日内栏 / 近况列 / 分钟线取 app::MarketHub 行情 (新浪当日 + 价格库);
+//     走 AlphaHub 的 PortfolioService (见 alpha/app/hub/AlphaHub.hpp); 日内栏 / 近况列 / 分钟线取 app::MarketHub 行情 (新浪当日 + 价格库);
 //     新浪在 asset::Info 建好即起, 组合账 / 价格库在流程就绪 (TaskState::ready) 即起 (任务级 update, 不等点开), 重开程序后切来即备好.
 //   CTA 单标的回测 = CtaService (读 app::MarketHub 的价格库; 行情起了, 首次画行情页建).
 //   个股名前的风控标志 (ASSET 资产表 / 行情页右表) 读 beta::app::RiskHub (与 Beta / Live 共用, 任务级每帧推进).
@@ -9,13 +9,13 @@
 //   样式 (各页同一套, lib/kit/widget/Widget.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
 //     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_btn; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
 #include "market/gui/TaskMarket.hpp"
-#include "alpha/app/AlphaHub.hpp"
-#include "beta/app/RiskHub.hpp"
+#include "alpha/app/hub/AlphaHub.hpp"
+#include "beta/app/hub/RiskHub.hpp"
 #include "lib/kit/task/Task.hpp"
 #include "lib/state/PoolOrder.hpp"
 #include "lib/state/SharedData.hpp" // config, asset, asset_info, task_state.data
-#include "market/app/CtaService.hpp"
-#include "market/app/MarketHub.hpp"
+#include "market/app/service/CtaService.hpp"
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/TabAsset.hpp"
 #include "market/gui/TabLines.hpp"
 

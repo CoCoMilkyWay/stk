@@ -1,6 +1,6 @@
 #include "features/gui/TabCompute.hpp"
 #include "data/fund/Spec.hpp"
-#include "features/app/compute/ComputeService.hpp"
+#include "features/app/service/ComputeService.hpp"
 #include "features/compute/Layout.hpp" // compute::Layout
 #include "features/compute/Stages.hpp" // kRingMemMargin
 #include "features/gui/BoardView.hpp"

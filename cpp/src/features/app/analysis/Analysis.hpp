@@ -21,7 +21,7 @@ struct SharedData;
 // ============================================================================
 // analysis — Features 页流式分析 (Distribution / Transform / Preview / Correlation<矩阵 / Lag / Pair>) 的公共骨架
 // ============================================================================
-// 各目标同一个形状 (服务 = features/app/analysis/StreamService.hpp 的 StreamService<X>, 不派生):
+// 各目标同一个形状 (服务 = features/app/service/StreamService.hpp 的 StreamService<X>, 不派生):
 //   struct X : Published {
 //     static constexpr const char *kName;   worker 线程名
 //     struct Spec;  Spec spec;   本次构建的输入 = 快照身份 (run 起手持锁写; UI 持锁读)

@@ -2,7 +2,7 @@
 //   完全券商无关, 只经 live::Mirror 驱动 (LiveHub::mirror); 后台线程收 gdiwatch 增量流与窗口树变化, 发布不可变 MirrorFrame 给 GUI 60fps 绘制
 #pragma once
 
-#include "live/app/LiveHub.hpp"
+#include "live/app/hub/LiveHub.hpp"
 
 #include <memory>
 #include <string>

@@ -25,7 +25,7 @@
 
 #include "lib/base/thread/Stage.hpp" // SparkCol
 #include "lib/kit/chart/DayAxis.hpp" // XView
-#include "market/app/MarketHub.hpp"
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/Notice.hpp"
 #include "market/gui/chart/Draw.hpp"
 

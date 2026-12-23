@@ -73,8 +73,8 @@
 //   即开算, 不等切页; 缓存命中只补特征); Recompute 按钮 = 弃缓存整体重读.
 #pragma once
 
-#include "alpha/app/InspectService.hpp"
-#include "alpha/app/KlineService.hpp"
+#include "alpha/app/service/InspectService.hpp"
+#include "alpha/app/service/KlineService.hpp"
 #include "alpha/gui/Common.hpp"
 #include "alpha/gui/Layers.hpp"
 #include "lib/base/thread/Stage.hpp"

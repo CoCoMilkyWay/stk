@@ -14,7 +14,7 @@ namespace state {
 
 struct TaskState {
   // ==========================================================================
-  // 流程 (唯一的流程锁; FeaturesHub 帧首推进, 见 features/app/compute/FeaturesHub.hpp): 每进程代自 Data 单调走到 Ready
+  // 流程 (唯一的流程锁; FeaturesHub 帧首推进, 见 features/app/hub/FeaturesHub.hpp): 每进程代自 Data 单调走到 Ready
   //   Data  数据层: 本地构建 asset::Info → 联网同步 (首代 / 配置保存后) → 覆盖扫描
   //   Write 写库段: 重启带来的写库请求 → 依次续算可续算的库 (同一计算服务, 不重启); 共享数据冻结 (Data 件留邮箱, 不发编码)
   //   Ready 读特征库的 (价格库 / 实盘因子 / Style / Features / Alpha 因子页 / Market 组合 / Agent) 只在此起;

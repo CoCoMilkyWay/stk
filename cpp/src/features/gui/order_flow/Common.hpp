@@ -2,7 +2,7 @@
 //   TabOrderFlow = 取件 / 期望态 / 布局; Sec = 图1 秒图 + 深度; Min = 图2 分钟 K + 事件道; Controls = 筛选 / 滑条 / 状态栏 / 热力图与事件控件
 #pragma once
 
-#include "features/app/analysis/OrderFlowService.hpp"
+#include "features/app/service/OrderFlowService.hpp"
 #include "features/gui/TabOrderFlow.hpp"
 #include "features/gui/TabTable.hpp" // effective_cat2 (legend 标注)
 #include "features/store/Lib.hpp"    // lib_name (legend 库名)

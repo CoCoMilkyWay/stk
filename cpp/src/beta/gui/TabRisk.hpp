@@ -12,7 +12,7 @@
 //     审阅清单 (调关键词; 不受池筛, 不去重): 命中 (看误报) / 被挡 (看误杀) / 同组他中 (看漏召): 发布日 | 代码 | 名称 | 词 | 标题 (末列吃余宽截断, 无横滚; 发布日降序, 可检索标题); 悬停标题 = 该篇命中 / 被挡的各条件, 双击开附件
 #pragma once
 
-#include "beta/app/RiskService.hpp"
+#include "beta/app/service/RiskService.hpp"
 #include "features/gui/PoolTip.hpp"    // PoolMarks
 #include "lib/base/thread/Service.hpp" // Sent
 #include "lib/kit/table/Sheet.hpp"     // SheetSort
