@@ -2,7 +2,7 @@
 
 #include "features/app/analysis/Analysis.hpp"
 #include "features/method/Cs.hpp"
-#include "features/method/Ts.hpp"
+#include "features/method/TsId.hpp"
 #include "features/schema/Integrity.hpp"
 #include "features/schema/Schema.hpp"
 #include "lib/base/thread/Progress.hpp"

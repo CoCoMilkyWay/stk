@@ -2,7 +2,7 @@
 #include "alpha/app/service/InspectService.hpp"
 #include "lib/state/SharedData.hpp"
 
-#include "alpha/factors/Engine.hpp"
+#include "alpha/factors/engine/Engine.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/factor/stat/Cpu.hpp"
 #include "lib/rule/Annual.hpp"

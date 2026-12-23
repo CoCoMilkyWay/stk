@@ -1,8 +1,9 @@
 #include "agent/app/Catalog.hpp"
 #include "agent/base/Text.hpp"
 
-#include "alpha/factors/Table.hpp"
-#include "features/store/Lib.hpp"
+#include "alpha/factors/model/Scope.hpp"
+#include "alpha/factors/model/Table.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
 #include "lib/state/PoolOrder.hpp"
 #include "lib/state/SharedData.hpp"

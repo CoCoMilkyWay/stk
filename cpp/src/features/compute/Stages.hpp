@@ -41,10 +41,10 @@ namespace features::compute {
 //   截面 K 线程: CS 只读张量第 t 行, 要整个截面到齐 ⇒ 日内沿 T 逐拍串行; 日间无状态 ⇒ 按日轮转
 //   落盘 K 线程: 逐列编码 + 写盘 (见 store::DayFile); 日间无状态 ⇒ 按日轮转
 //   (按日轮转 = 日 d 归第 d % K 个, 核内日序递增; 各独占一个物理核)
-// 段间握手只经 store::Store 的日窗 (日环, 见 store/Store.hpp).
+// 段间握手只经 store::Store 的日窗 (日环, 见 store/write/Store.hpp).
 //
 // StageCtx = 四角色共有的面; 预取另带 TierFeed, 时序另带 TsContext (见 StagePf.hpp / StageTs.hpp).
-// dates = 本库日期轴 (本档源日历 ∩ 上游库日期轴; 见 store/Lib.hpp lib_parent), 四角色的 date_idx 都是它的下标.
+// dates = 本库日期轴 (本档源日历 ∩ 上游库日期轴; 见 store/file/Lib.hpp lib_parent), 四角色的 date_idx 都是它的下标.
 //   续算: dates = 库末 tail 日 (尾窗) + 新日; 尾窗日张量启动前已读回日环 (store::Store::seed),
 //   预取 / 截面对它们只 close, 时序从 tail 起 (核由续算点接回, core::Ts::resume), 落盘照常重写 (标签此轮才结清).
 // worker_id = 全局 worker 序号 (TS 0..N−1 在前, 见 compute::Layout), 与 pin 的 CPU 号无关; 用于日志与 TS 处置权。

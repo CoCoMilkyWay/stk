@@ -5,8 +5,8 @@
 #include "features/gui/widget/BoardView.hpp"
 #include "features/gui/widget/IntradayLine.hpp"
 #include "features/gui/widget/PoolTip.hpp"
-#include "features/store/Lib.hpp"
-#include "features/store/Reader.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/read/Reader.hpp"
 #include "lib/base/os/Affinity.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/disk/Disk.hpp"       // 因子列: output/alpha/weights/<池>/ 下的权重文件

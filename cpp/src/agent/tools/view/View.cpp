@@ -61,7 +61,7 @@ void Acc::merge(const Acc &o) {
 }
 
 Scan::Scan(const ViewEnv &e, bool f, const std::vector<std::string> &raws) : env(e), factor(f), features(resolve_features(raws, e)) {
-  const alpha::factors::FeatureTable &ft = *env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *env.factor_scope.ft;
   exprs.reserve(features.size());
   for (size_t i = 0; i < features.size(); ++i) {
     FeatureSpec &x = features[i];
@@ -103,7 +103,7 @@ std::vector<ViewRes::Dist> Scan::dists() const {
 }
 
 bool Scan::has_daily_leaf() const {
-  const alpha::factors::FeatureTable &ft = *env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *env.factor_scope.ft;
   return ft.seg > 1 && std::ranges::any_of(leaves, [&](const LeafTerm &it) { return ft.x.leaves[it.id].level == features::L_1day; });
 }
 
@@ -437,7 +437,7 @@ std::string var3(const Term &it, int seg) {
 }
 
 void dist_parts(Page &pg, const Scan &s) {
-  const alpha::factors::FeatureTable &ft = *s.env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *s.env.factor_scope.ft;
   const bool factor = s.factor;
   pg.h3("分布").h4("叶").bullets({how_of({factor ? "根的输入与 exprs 用到的全部特征叶" : "表达式里用到的全部特征叶", "统计在因子层的行上算 (与表达式表同口径)"}),
                                   read_of({"Cat2 不同的叶不能直接加减", "dist 双峰 = 混了两类状态"})});
@@ -516,7 +516,7 @@ bool flat_of(const Term &it, int seg) { return seg == 1 || var_of(it).intra < kI
 
 void structure_parts(Page &pg, const Scan &s, std::span<const base::Ymd> dates, ViewRes &R) {
   const ViewEnv &env = s.env;
-  const int seg = env.fsc.ft->seg, D = static_cast<int>(dates.size());
+  const int seg = env.factor_scope.ft->seg, D = static_cast<int>(dates.size());
   const auto &ex = s.exprs;
   assert(R.keys.size() == ex.size() && "折叠行与表达式一一对应");
   // 时间
@@ -678,7 +678,7 @@ ResPtr view_feature(const Call &c, Bay &bay, const std::string &cut) {
       e += (i ? "; " : "") + ("exprs[" + std::to_string(i) + "]: " + s.features[i].err);
     return fail(e, s.features.front().err);
   }
-  const int seg = env.fsc.ft->seg;
+  const int seg = env.factor_scope.ft->seg;
   // 例图: 窗口 = 选点前 span + 后 2 span 行
   const int span = std::max(hold_on(env.ctx->hold, factor::geo_of(seg)).h, kChartCols / 3);
   StreamCfg cfg{.features = s.features,
@@ -781,7 +781,7 @@ ResPtr run_view(const Call &c, Bay &bay) {
     return fail(err, "from / to 写法不对");
   if (std::ranges::none_of(bay.env.ctx->days, [&](int d) { return d >= win.ymd0 && d <= win.ymd1; }))
     return fail("from / to: " + win.text() + " 里没有评估期 (" + base::dash(bay.env.ctx->first) + " ~ " + base::dash(bay.env.ctx->last) + ") 的交易日; 在评估期里取一段", "from / to 不在评估期里");
-  bay.env.fsc.clip0 = win.ymd0, bay.env.fsc.clip1 = win.ymd1;
+  bay.env.factor_scope.clip0 = win.ymd0, bay.env.factor_scope.clip1 = win.ymd1;
   return c.str("factor").empty() ? view::view_feature(c, bay, win.given()) : view::view_factor(c, bay, win.given());
 }
 

@@ -3,7 +3,7 @@
 #include "agent/rig/Feed.hpp"
 #include "agent/rig/List.hpp"
 
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 
 namespace agent {
 

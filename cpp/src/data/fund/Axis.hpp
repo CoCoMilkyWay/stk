@@ -85,7 +85,7 @@ AssetAxis &asset_axis();
 //
 // ids = 池内资产在全局轴上的下标 (升序去重), hash = 按池轴顺序对码表做同一条码表链 (axis_chain).
 // 写端规划 (池的自然轴 / 冻结轴, 见 features/pool/Panel.hpp; all 全轴的 hash == asset_axis().hash_at(size), 同一条链的前缀值)
-// 后码表落库清单 (见 store/Lib.hpp), 读端从清单重建同一池轴. 特征文件头存 (A_sub, hash), 不符 = 库内文件与清单
+// 后码表落库清单 (见 store/file/Lib.hpp), 读端从清单重建同一池轴. 特征文件头存 (A_sub, hash), 不符 = 库内文件与清单
 // 不一致 → 读端删库判废, 等重算 (见 store::Reader).
 //
 // 整条特征管线 (日环 / 落盘 / 读端 / Distribution / Transform / OrderFlow 特征读)

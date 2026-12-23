@@ -12,6 +12,7 @@
 //   挂起的请求跨 stop / start 存活, 重进自动续算.
 #pragma once
 
+#include "features/store/read/Load.hpp"
 #include "features/app/analysis/Correlation.hpp"
 #include "features/app/analysis/Distribution.hpp"
 #include "features/app/analysis/Preview.hpp"

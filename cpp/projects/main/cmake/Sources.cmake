@@ -24,6 +24,7 @@ endfunction()
 # ============================================================================
 # 源表: src/ 全量按目标分区 (配置期断言不重不漏)
 #   SRC_OP_CHECK            因子算子对拍 CLI
+#   SRC_FACTOR_CORE         并行执行与因子表达式 (op_check / app 共用)
 #   SRC_MAIN                GUI 主程序入口
 #   SRC_SHIM                shim 独立程序 (live/client/tdx/shim/: 通达信客户端的命令转发 / 探内存 / 录制 / 虚表追踪 / 在线用例)
 #   <轴>_<取值>_SRC          GUI_BACKEND / GPU_BACKEND 每个取值一份, 当前取值入链
@@ -37,12 +38,13 @@ file(GLOB_RECURSE SRC_ALL CONFIGURE_DEPENDS RELATIVE ${SRC_ROOT}
 list(FILTER SRC_ALL EXCLUDE REGEX "(^|/)win32/")
 
 set(SRC_OP_CHECK lib/factor/check/Main.cpp)
+set(SRC_FACTOR_CORE lib/base/thread/Exec.cpp lib/factor/expr/Expr.cpp lib/factor/expr/Format.cpp lib/factor/expr/Parse.cpp)
 set(SRC_MAIN Main.cpp)
 set(SRC_SHIM ${SRC_ALL})
 list(FILTER SRC_SHIM INCLUDE REGEX "^live/client/tdx/shim/")
 set(SRC_APP ${SRC_ALL})
-set(SRC_PARTS SRC_APP SRC_OP_CHECK SRC_MAIN SRC_SHIM)
-list(REMOVE_ITEM SRC_APP ${SRC_OP_CHECK} ${SRC_MAIN} ${SRC_SHIM})
+set(SRC_PARTS SRC_APP SRC_FACTOR_CORE SRC_OP_CHECK SRC_MAIN SRC_SHIM)
+list(REMOVE_ITEM SRC_APP ${SRC_FACTOR_CORE} ${SRC_OP_CHECK} ${SRC_MAIN} ${SRC_SHIM})
 foreach(axis GUI_BACKEND GPU_BACKEND)
     foreach(value ${${axis}_VALUES})
         list(REMOVE_ITEM SRC_APP ${${axis}_${value}_SRC})

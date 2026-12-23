@@ -1,5 +1,6 @@
 #include "alpha/gui/widget/ScopeBar.hpp"
 
+#include "features/store/file/Lib.hpp"
 #include "lib/kit/theme/Theme.hpp"
 #include "lib/kit/widget/Widget.hpp"
 #include "lib/state/PoolOrder.hpp"

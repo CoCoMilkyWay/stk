@@ -20,7 +20,7 @@ namespace features::compute {
 //     void release()                    组内 core 收盘之后归还工作区
 //     std::string day_log()             自上次取走以来 (含领养回填) 的源诊断, 接在本日日志行尾 (无 = 空); 取走即清
 // 一个组日 (骨架唯一一份): 各 core.begin_day → runner.feed → 各 core.end_day → runner.release.
-//   与实盘同一路径 (TS → CS 同趟), 回测才能与实盘逐位一致 (见 store/Lib.hpp 文件头).
+//   与实盘同一路径 (TS → CS 同趟), 回测才能与实盘逐位一致 (见 store/file/Lib.hpp 文件头).
 // 截面 / 落盘档无关 (cs_loop / io_loop, 各自 TU).
 template <class T>
 struct TierFeed;

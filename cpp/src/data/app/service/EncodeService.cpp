@@ -1,3 +1,4 @@
+#include "data/orders/Day.hpp"
 #include "data/app/service/EncodeService.hpp"
 #include "data/encode/Pipeline.hpp"
 #include "lib/base/log/Log.hpp"

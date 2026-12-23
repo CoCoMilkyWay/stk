@@ -2,7 +2,7 @@
 #include "alpha/app/service/FactorsService.hpp"
 
 #include "alpha/cost/Model.hpp"
-#include "alpha/factors/Engine.hpp"
+#include "alpha/factors/engine/Engine.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/state/SharedData.hpp"
 

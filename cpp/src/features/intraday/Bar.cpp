@@ -9,9 +9,9 @@
 #include "features/fund/Panel.hpp"
 #include "features/intraday/Status.hpp"
 #include "features/schema/MetaCol.hpp"
-#include "features/store/Day.hpp"
-#include "features/store/Reader.hpp"
-#include "features/store/Snap.hpp"
+#include "features/store/file/Day.hpp"
+#include "features/store/read/Reader.hpp"
+#include "features/store/write/Snap.hpp"
 #include "lib/base/file/Snap.hpp"
 
 #include <algorithm>

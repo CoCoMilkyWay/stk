@@ -44,21 +44,8 @@ struct Serial {
 
 class ForkJoin {
 public:
-  explicit ForkJoin(int threads) : n_(std::max(1, threads)) {
-    th_.reserve(static_cast<size_t>(n_ - 1));
-    for (int tid = 1; tid < n_; ++tid)
-      th_.emplace_back([this, tid] { worker(tid); });
-  }
-  ~ForkJoin() {
-    {
-      std::lock_guard<std::mutex> lock(mu_);
-      stop_ = true;
-      ++gen_;
-    }
-    cv_.notify_all();
-    for (std::thread &t : th_)
-      t.join();
-  }
+  explicit ForkJoin(int threads);
+  ~ForkJoin();
   ForkJoin(const ForkJoin &) = delete;
   ForkJoin &operator=(const ForkJoin &) = delete;
 
@@ -116,23 +103,7 @@ private:
     busy_ = false;
   }
 
-  void worker(int tid) {
-    uint64_t seen = 0;
-    while (true) {
-      void (*call)(void *, int);
-      void *ctx;
-      {
-        std::unique_lock<std::mutex> lock(mu_);
-        cv_.wait(lock, [&] { return stop_ || gen_ != seen; });
-        if (stop_)
-          return;
-        seen = gen_;
-        call = call_, ctx = ctx_;
-      }
-      call(ctx, tid);
-      pending_.fetch_sub(1, std::memory_order_acq_rel);
-    }
-  }
+  void worker(int tid);
 
   const int n_;
   std::vector<std::thread> th_;
@@ -147,10 +118,6 @@ private:
 };
 
 // 常驻池按需 (重) 建: 空或线程数不符才建 (宿主跨请求存活, 首个 dispatch 的线程自当 tid 0)
-inline ForkJoin &ensure(std::unique_ptr<ForkJoin> &ex, int threads) {
-  if (!ex || ex->threads() != std::max(1, threads))
-    ex = std::make_unique<ForkJoin>(threads);
-  return *ex;
-}
+ForkJoin &ensure(std::unique_ptr<ForkJoin> &ex, int threads);
 
 } // namespace base::exec

@@ -1,19 +1,26 @@
-// Ledger — 净值与账核 (Inspect 分层 / Portfolio 因子组合 / 池篮子 / 个股 / 池均线同一份): Load 之上.
-//   逐行批量 BookRow → 账线 BookLines (经 Realize 直落: 每批资金 1/h̄, 收益在平仓行 Hold::exit 实现 / 成本在建仓行即付).
-//   账 Ledger = 账线 BookLines (收益线 ret + 流水 TurnFlow 各字段线 flow; 净 = 毛 − Fee::cost) + 画像 Profile (只篮子账 / 个股账有).
-//   因子组合 = 条目的调仓缓冲本 (buf_rows, Probe.hpp BufBookP); 篮子 = 持仓权 Weigh (features/pool/Basket.hpp, book_rows); 个股 = 自身.
-//   篮子消费者 BasketPass (与森林消费者 Engine.hpp ForestPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); eval_job 两拍).
 #pragma once
 
-#include "alpha/factors/Load.hpp"   // Block / Domain / 账线
-#include "features/pool/Select.hpp" // pool::Picks
+#include "lib/factor/stat/Fold.hpp"
 
 #include <cstddef>
-#include <memory>
 
 namespace alpha::portfolios {
 
-using namespace factors;
+using factor::stat::BookLines;
+using factor::stat::LedgerLines;
+
+// 池估值七口 (收益率口径 = 分子 / 市值, 按 Weight 平均: 等权 = 个股均值, 加权 = 整体法 Σ分子 / Σ市值; Ledger → Market VAL / MARGIN 页):
+//   估值五口 [kValEp, kValRz): EP = 净利, BP = 权益, SP = 营收, CP = 经营现金流, DY = 分红 (高 = 便宜, 分子过 0 连续; 个股不可算 → 不计入)
+//   两融两口 [kValRz, kPoolVals): RZ = 融资余额, RQ = 融券余额 (非两融标的计 0 照入平均; 成员全无余额 → NaN)
+enum PoolVal : int { kValEp,
+                     kValBp,
+                     kValSp,
+                     kValCp,
+                     kValDy,
+                     kValRz,
+                     kValRq };
+inline constexpr int kPoolVals = 7, kMarginVals = kPoolVals - kValRz;
+inline constexpr bool margin_val(int m) { return m >= kValRz; }
 
 // 篮子 / 个股的画像线 (只篮子账与个股账有): 估值七口 (主权重 val / 另一种权重 alt) + 总市值 cap + 两融余额 bal
 //   篮子: val = 持仓按权平均的七口 (EP / BP / SP / CP / DY / RZ / RQ); alt = 同成员按另一种权重平均 (篮子加权 → 等权; 等权 → 加权);
@@ -43,26 +50,6 @@ struct Ledger : BookLines {
 // 篮子消费者的两本账 (同形): 篮子 ⇄ 个股
 struct Baskets {
   Ledger basket, stock;
-};
-
-// 池篮子与个股账的块消费者 (⇄ ForestPass; 构造: all 池日层作用域 sc): 需求 = 估值七叶 (bar.1d.<kPoolValCols[m]>) + 门控 (标签取原料带 Strip, 与 Beta 选池账同一份; 不装标签秩 / 冲击平面)
-//   + T+1 交接链的前后带; init 取选股表 → 篮子 / 个股账 books
-class BasketPass {
-public:
-  Baskets books;
-
-  explicit BasketPass(const FactorScope &sc);
-  static Bytes bytes(); // 趟级常驻: 篮子 + 个股的账线与画像 (日层)
-  Need need() const;
-  Rc init(Lease &F, const Job &j);
-  Rc block(Lease &F, const Block &c);
-  void finish(const Job &) { pk_.reset(); }
-
-private:
-  const FactorScope &sc_;
-  std::shared_ptr<const features::pool::Picks> pk_;
-  LeafId val_[kPoolVals] = {};
-  size_t r0_ = 0, warm_ = 0, ds_ = 0, n_ = 0;
 };
 
 } // namespace alpha::portfolios

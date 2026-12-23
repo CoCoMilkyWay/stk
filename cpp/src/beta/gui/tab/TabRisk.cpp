@@ -2,7 +2,7 @@
 #include "beta/gui/tab/risk/Common.hpp"
 #include "beta/risk/Model.hpp"
 #include "features/gui/widget/PoolTip.hpp"
-#include "features/store/Lib.hpp"   // feature_pools
+#include "features/store/file/Lib.hpp"   // feature_pools
 #include "lib/kit/task/Task.hpp"    // status_color
 #include "lib/state/SharedData.hpp" // 费率 / asset::Info / 池调序
 

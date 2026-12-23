@@ -1,6 +1,6 @@
 #include "features/compute/NodeTime.hpp"
 
-#include "features/store/Lib.hpp" // lib_key
+#include "features/store/file/Lib.hpp" // lib_key
 #include "lib/disk/Json.hpp"
 
 namespace features::compute {

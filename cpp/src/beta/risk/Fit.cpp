@@ -1,5 +1,5 @@
 #include "beta/risk/fit/Common.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/disk/Disk.hpp"
 

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "lib/math/distribution/Kll.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -22,19 +20,19 @@ struct PdfSnap {
   float sd() const { return std::sqrt(std::max(0.0f, var)); }
 
   // n > 0 → 矩; n ≥ min_samples → PDF 折线; 否则 n_pts = 0
-  void fill(const math::distribution::Kll &kll, size_t min_samples) {
-    n = kll.count();
+  void fill(const auto &sketch, size_t min_samples) {
+    n = sketch.count();
     n_pts = 0;
     if (n == 0)
       return;
-    const math::distribution::Kll::Moments &m = kll.moments();
+    const auto &m = sketch.moments();
     mean = static_cast<float>(m.mean);
     var = static_cast<float>(m.var);
     skew = static_cast<float>(m.skew);
     kurt = static_cast<float>(m.kurt);
     if (n < min_samples)
       return;
-    const math::distribution::Kll::Line pdf = kll.pdf();
+    const auto pdf = sketch.pdf();
     assert(pdf.n <= x.size());
     n_pts = static_cast<uint32_t>(pdf.n);
     std::copy_n(pdf.x, pdf.n, x.data());

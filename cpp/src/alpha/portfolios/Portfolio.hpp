@@ -1,8 +1,8 @@
 // 因子组合 (Market 组合 / 实盘因子 / 组合账同一份): 盘上件 output/alpha/portfolios/<名>.json 的条目 ⇄ 对照因子文件的解析结果
 #pragma once
 
-#include "alpha/factors/File.hpp"
-#include "lib/factor/stat/Book.hpp" // Pnl / kBufRatios
+#include "alpha/factors/library/File.hpp"
+#include "alpha/portfolios/Entry.hpp"
 #include "lib/factor/stat/Contract.hpp"
 
 #include <map>
@@ -19,24 +19,6 @@ struct Feature;
 namespace alpha::portfolios {
 
 using namespace factors;
-
-// ---- 组合文件 (GUI 线程读写) ----
-struct PortfolioEntry {
-  std::string pool;
-  FactorLevelId lv = 0;
-  std::string file;
-  std::string expr; // 权重的具体规范串 (含方向)
-  rule::HoldId hold = rule::kHoldT1;
-  BufAt book; // 加入时取热力图的最优格; 组合账与实盘同一本, 不入 key (同一权重)
-  std::string key() const { return pool + "|" + factor_level(lv).name + "|" + file + "|" + expr + "|" + std::string(hold_token(hold)); }
-  auto operator<=>(const PortfolioEntry &) const = default;
-};
-std::vector<std::string> list_portfolios();
-uint64_t portfolio_gen();
-std::vector<PortfolioEntry> load_portfolio(const std::string &name);
-void save_portfolio(const std::string &name, const std::vector<PortfolioEntry> &es);
-bool rename_portfolio(const std::string &from, const std::string &to);
-void delete_portfolio(const std::string &name);
 
 // ---- 解析与请求 ----
 struct PortfolioItem {

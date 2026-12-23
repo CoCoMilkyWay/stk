@@ -5,7 +5,7 @@
 #include "features/app/service/OrderFlowService.hpp"
 #include "features/gui/tab/TabOrderFlow.hpp"
 #include "features/gui/widget/FeatureFilter.hpp" // effective_cat2 (legend 标注)
-#include "features/store/Lib.hpp"                // lib_name (legend 库名)
+#include "features/store/file/Lib.hpp"                // lib_name (legend 库名)
 #include "lib/kit/chart/Chart.hpp"
 #include "lib/kit/chart/Palette.hpp"
 #include "lib/state/SharedData.hpp"

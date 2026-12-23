@@ -5,29 +5,25 @@
 
 namespace data::fund::sync {
 
-std::vector<Task> plan(const Spec &s, const Round &r) {
-  std::vector<Task> out;
+void plan(const Spec &s, const Round &r, std::vector<Task> &out) {
   for (const Slot &sl : slots(s, r)) {
     if (sl.st == State::Frozen || (sl.st == State::Open && s.shape == Shape::Daily))
       continue;
     if (sl.sh && r.now.at - sl.sh->mtime < std::chrono::seconds(kDedupSecs))
       continue;
-    Task t{&s, sl.at, sl.w, Write::Replace};
+    Task t = sl.replace(s);
     if (sl.st == State::Open) {
       const Ymd m = mark(s, *sl.sh);
-      if (m != 0) {
-        if (s.shape == Shape::Month && s.snap == Snap::Day)
-          continue; // 月初快照已入盘
+      if (m && s.shape == Shape::Month && s.snap == Snap::Day)
+        continue;
+      if (m) {
         t.w.lo = base::add_days(m, 1);
-        if (s.shape == Shape::Month)
-          t.how = Write::Append;
+        t.how = s.shape == Shape::Month ? Write::Append : Write::Replace;
       }
     }
-    if (!s.vd.empty() && t.w.lo > t.w.hi)
-      continue;
-    out.push_back(t);
+    if (t.w.lo <= t.w.hi)
+      out.push_back(t);
   }
-  return out;
 }
 
 std::string label(const Task &t) {

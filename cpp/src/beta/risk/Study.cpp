@@ -2,8 +2,8 @@
 
 #include "data/asset/Notice.hpp"       // react_at
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
-#include "features/store/Lib.hpp"
-#include "features/store/Reader.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/read/Reader.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/factor/stat/Contract.hpp" // kEoSell
 #include "lib/math/stat/Stat.hpp"       // quantile_sorted / median

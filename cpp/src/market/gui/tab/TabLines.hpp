@@ -223,7 +223,7 @@ struct TabLinesState {
   int fcat = 0, fsub = 0;                                           // 外盘组两级标签: 一级 (0 = 外盘自选, 余 = 类型一级按品种表序) / 二级 (该一级下的二级按品种表序)
   std::optional<base::Move> pool_move;                              // 右表指数组拖定的池表移动 (pool_order 的位置; 由 TaskMarket 交 move_pool)
   int band_years = kBandYearsDef;                                   // VAL / MARGIN 滚动窗 N (年; 右图例滑条, 两页同一份)
-  int margin_on = kValRz;                                           // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
+  int margin_on = alpha::portfolios::kValRz;                        // MARGIN 主图在画的口 (两口单选, 主图例切; −1 = 都关)
   WeighFlip flip;                                                   // VAL / MARGIN 估值换权重的篮子行 (右表权重钮切; 各页同一份, 不存盘)
   bool log_y = false;
   bool nav_lg_open = false;                                                                                                                                       // NAV 主图例展开 (净 / 毛与夏普列; 折起只留年换手)

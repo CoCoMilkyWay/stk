@@ -8,7 +8,7 @@
 
 #include "agent/base/Async.hpp"
 #include "agent/lab/Desk.hpp"
-#include "alpha/factors/Table.hpp"
+#include "alpha/factors/model/Scope.hpp"
 #include "lib/base/thread/Progress.hpp"
 
 #include <atomic>
@@ -29,7 +29,7 @@ struct CandRef {
 
 struct ViewEnv {
   std::shared_ptr<const Context> ctx; // 作用域上下文 (持有期 / 费率 / 层 / 行末时刻 / 竞价行数 / 评估期首末日与全段交易日)
-  alpha::factors::FactorScope fsc;
+  alpha::factors::FactorScope factor_scope;
   std::optional<CandRef> cand; // factor 是候选名时才有
 };
 

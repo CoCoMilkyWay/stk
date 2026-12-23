@@ -14,7 +14,7 @@
 //   每拍只重走今日有新收行 / intraday::Bar 重放过且今日已有收行的层; 推进 / 重放 / 缺口都没变 = 上一份 (同一指针)
 #pragma once
 
-#include "alpha/portfolios/Portfolio.hpp"
+#include "alpha/portfolios/Entry.hpp"
 #include "lib/base/thread/Exec.hpp"
 
 #include <cstddef>
@@ -32,7 +32,8 @@ class Bar;
 
 namespace alpha::portfolios {
 
-using namespace factors;
+using factor::stat::BufAt;
+using factors::FactorLevelId;
 
 // 一池此刻的根秩 (不可变发布)
 struct LiveRanks {

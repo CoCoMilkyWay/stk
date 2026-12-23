@@ -1,7 +1,7 @@
 #include "features/gui/tab/table/Common.hpp"
 #include "features/gui/widget/Analysis.hpp" // 作用域条 / 账目着色
 #include "features/schema/Integrity.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
 #include "lib/state/SharedData.hpp"
 

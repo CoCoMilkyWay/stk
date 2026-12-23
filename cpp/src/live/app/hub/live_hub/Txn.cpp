@@ -2,6 +2,7 @@
 #include "live/app/hub/live_hub/Common.hpp"
 
 #include "lib/base/thread/Detach.hpp"
+#include "lib/disk/Disk.hpp"
 #include "live/app/service/QuoteFeed.hpp"
 #include "live/broker/Base.hpp"
 #include "live/broker/Trace.hpp"

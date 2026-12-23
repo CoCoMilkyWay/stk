@@ -27,7 +27,7 @@
 #include "alpha/gui/tab/TabOperators.hpp"
 #include "alpha/gui/widget/ScopeBar.hpp"
 #include "features/gui/tab/TabCompute.hpp"
-#include "features/store/Lib.hpp" // pool_def (已生效的池名)
+#include "features/store/file/Lib.hpp" // pool_def (已生效的池名)
 #include "lib/disk/Json.hpp"      // AlphaUiFile (页顶评估年数)
 #include "lib/kit/task/Task.hpp"
 #include "lib/state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items

@@ -7,7 +7,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -108,13 +107,11 @@ struct Slot {
   State st = State::Missing;
 
   constexpr Ym ym() const { return base::ym_of(at); }
+  Task replace(const Spec &s) const { return {&s, at, w, Write::Replace}; }
 };
 
 // s 的全部槽位 (at 升序): Meta = {0}; Month = [ym(kSyncStart), ym(today)]; Daily = [kSyncStart, horizon] 交易日
 std::vector<Slot> slots(const Spec &s, const Round &r);
-
-// slots 中 Frozen 的 Month / Daily 槽 (at 升序; Meta → assert) —— audit 与本地清点的唯一来源
-std::vector<Slot> frozen(const Spec &s, const Round &r);
 
 // 水位 = 分片内 max(vd); 0 行 / 全 null / 读不回 (已删) → 0. 只读 footer 列统计 (vd 空 → assert)
 Ymd mark(const Spec &s, const Shard &sh);

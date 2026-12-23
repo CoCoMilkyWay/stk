@@ -14,6 +14,7 @@
 //   宿主专用 (换手不上设备). 出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 #pragma once
 
+#include "lib/factor/stat/Buffer.hpp"
 #include "lib/factor/stat/Contract.hpp"
 #include "lib/factor/stat/Fold.hpp"
 #include "lib/factor/stat/Pos.hpp"
@@ -217,45 +218,6 @@ struct FactorBooks {
   }
 };
 
-// ---- 调仓缓冲 (做多一本 × 持仓率行 × 缓冲率档; 全部持有期: 锚点型从不交接, 无前一批可留, 各缓冲率档同一份 = 持仓率前 M 整建整平) ----
-//   进出只看信号强度 (秩分位), 只数只设上限: 持仓率行 kBufRatios (升序) M × 缓冲率档 N, TS / CS 同一判据
-//     满仓 K = round(M · 池内标签有效数) 只; 留仓优先占位, 空位才建仓 —
-//     留仓 = 前一批成员 ∧ 秩分位 ≥ (1 − M)(1 − N/2) (缓冲 = 入场线下方区域的 N/2), 按秩高留至满仓;
-//     建仓 = 未持有 ∧ 秩分位 ≥ 1 − M ∧ 本价点可买, 按秩高补空位至满仓; 过线的不足 K 只 = 部分空仓 (同组的【持仓口径】)
-//     留仓占位 ⇒ N 只降换手不拉宽持仓; 换因子时新因子下仍在留仓线以上的旧仓不动
-//   缓冲率档 N = n / (kBufs − 1), n ∈ [0, kBufs); N = 0 的本 = 秩进前 M 即持, 跌出即卖 (持仓率 5% 的进出线 = G20 下边界)
-//   持仓率 40% 起的行 = 拿池子的大半, 只剔秩最低的一截 (缓冲同式: 入场线 = 1 − M 分位, 留仓线随 N 再往下)
-//   【涨跌停都不交易】(eo 已按 eo_no_limit 改码): 封板的持仓照持 (秩跌出也不卖), 封板的不买
-//   成员 ≡ 真持有 (Pos.hpp held_level 同一判据): 成员只数即账里持仓只数
-//   权 (buf_rows): 目标权 = 1 / max(成员只数, 满仓); 前一批的实持权随价漂移到交接点, 留仓的偏离目标权超过 kRebalBand (总仓位的比例) 才调回目标
-//     (超配减 / 欠配补), 否则不动; 封板的留仓不动; 清仓 = 全卖, 建仓 = 目标权; 补仓与建仓按卖后现金同比缩 (不加杠杆)
-inline constexpr double kBufRatios[] = {0.01, 0.02, 0.05, 0.10, 0.20, 0.40, 0.60, 0.80};
-inline constexpr int kBufRowN = static_cast<int>(sizeof(kBufRatios) / sizeof(kBufRatios[0]));
-inline constexpr int kBufs = 6;
-static_assert(kBufs >= 2 && kBufs <= 8, "两档起; 一行的成员位集用 uint8_t");
-constexpr double buf_n(int n) { return static_cast<double>(n) / (kBufs - 1); }
-// 秩分位 q → r16 阈 (r ≥ 阈 ⟺ 分位 ≥ q; 与 group_of / tail_thr 同口径)
-constexpr int rank_thr(double q) {
-  const double x = q * (kRankMax + 1.0);
-  const int i = static_cast<int>(x);
-  return i < x ? i + 1 : i;
-}
-// 一本 = 持仓率行 × 缓冲率档。展示读池内前 in / out, 选股读同一对线的 r16 阈值。
-struct BufAt {
-  int r = -1, n = -1;
-  auto operator<=>(const BufAt &) const = default;
-  constexpr bool valid() const { return r >= 0 && r < kBufRowN && n >= 0 && n < kBufs; }
-  constexpr double in() const { return kBufRatios[r]; }
-  constexpr double floor() const { return (1.0 - in()) * (1.0 - buf_n(n) / 2); }
-  constexpr double out() const { return 1.0 - floor(); }
-  constexpr int enter() const { return rank_thr(1.0 - in()); }
-  constexpr int keep() const { return rank_thr(floor()); }
-  constexpr double cap(float group_cap) const { return in() * kGroups * group_cap; }
-};
-inline constexpr BufAt kBufTop{2, 0};
-static_assert(kBufTop.in() * kGroups == 1.0 && kBufTop.keep() * kGroups >= (kGroups - 1) * (kRankMax + 1) &&
-                  (kBufTop.keep() - 1) * kGroups < (kGroups - 1) * (kRankMax + 1),
-              "无缓冲端组的留仓线 = G20 的下边界");
 // 价点封板 (涨跌停都不交易: 两侧都不成交)
 HOST_DEV inline constexpr bool frozen(uint8_t eo) { return !(eo & kEoBuy) || !(eo & kEoSell); }
 
@@ -542,22 +504,5 @@ inline void pool_mean(Exec &ex, LabelPlanes &p, const uint8_t *eo, const rule::H
     }
   });
 }
-
-// ---- 派生量 (三级 HoldStat × 一本的已实现量; 流水已实现: 逐日 ÷ h̄ 记建仓日, 与 Realize 同约; 口径段与费率现选) ----
-//   本 = 毛 + 流水: 多空本 (毛 ls_period, 流水 = 两端均) ⇄ 缓冲本 (毛 per_period(该本收益和), 流水 = 该本), 账目同一式 pnl
-// 已实现的量 x (全期之和) 折成每期 (一批) 均值, 与 ls_period 同分母 n_all
-inline double per_period(const HoldStat &s, double x) { return s.n_all > 0 ? x * s.hd().span() / static_cast<double>(s.n_all) : 0.0; }
-// 一本的每期账目: 毛 / 成本 (两侧量 × 费率, 口径段 a) / 两侧量 + 每年满仓轮数 ppy (= span_per_year); 年化 = 每期 × ppy (净 ann ⇄ 买量 turn = 年换手)
-struct Pnl {
-  double gross = 0.0, cost = 0.0, buy = 0.0, sell = 0.0, ppy = 0.0;
-  double net() const { return gross - cost; }
-  double ann() const { return net() * ppy; }
-  double turn() const { return buy * ppy; }
-};
-inline Pnl pnl(const HoldStat &s, double gross, const rule::TurnFlow &f, rule::AmountId a, const rule::Fee &fee) {
-  return {gross, per_period(s, fee.cost(f, a)), per_period(s, f.volume(rule::kBuy)), per_period(s, f.volume(rule::kSell)), span_per_year(s)};
-}
-// 年化换手 (倍/年, 单边, 每本资金 1; 不涉费率的读者用) = 每期买量 × 每年满仓轮数 (与 Pnl::turn 同式)
-inline double turn_ann(const HoldStat &s, const rule::TurnFlow &f) { return per_period(s, f.volume(rule::kBuy)) * span_per_year(s); }
 
 } // namespace factor::stat

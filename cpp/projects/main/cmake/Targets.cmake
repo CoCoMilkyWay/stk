@@ -2,7 +2,7 @@
 # Targets
 #   factor_gpu  因子 GPU 后端 (GpuRun.hpp 的唯一实现): 一份 object, 各可执行文件共用, 只编一次
 #   op_check    因子算子三方对拍 (stream 实盘流式 / cpu 挖掘向量 / gpu 挖掘 CUDA; OpTable.hpp 展开)
-#               只依赖 lib/factor/*.hpp, 无 GUI / Arrow / Python; 退化判据 (disp_ok / den_ok) 与 guard 依赖受控浮点 → PRECISE
+#               只依赖因子库, 无 GUI / Arrow / Python; 退化判据 (disp_ok / den_ok) 与 guard 依赖受控浮点 → PRECISE
 #   app         SRC_APP 的 object (含 GUI 后端), app_main 与 shim 共用, 只编一次
 #   app_main    GUI 主程序: Factors→Operators 页经同一 GpuRun.hpp 调 GPU
 #   shim        通达信客户端的独立调试程序 (live/client/tdx/shim/Main.cpp 文件头): 直接用适配代码, 不起 GUI
@@ -10,8 +10,11 @@
 add_library(factor_gpu OBJECT ${SRC_ROOT}/${GPU_BACKEND_SRC})
 target_link_libraries(factor_gpu PUBLIC ${GPU_BACKEND_LINK})
 
+list(TRANSFORM SRC_FACTOR_CORE PREPEND ${SRC_ROOT}/)
+add_library(factor_core STATIC ${SRC_FACTOR_CORE})
+
 add_executable(op_check ${SRC_ROOT}/${SRC_OP_CHECK})
-target_link_libraries(op_check PRIVATE factor_gpu)
+target_link_libraries(op_check PRIVATE factor_gpu factor_core)
 
 # OpenSSL: lib/base/net/Http 的 HTTPS (asio ssl::stream; data/api/Kdl / agent/mind/Mind)
 #   须链在 arrow 前: vendored libparquet 静态打包了一份 libcrypto 并导出无版本符号 (X509_* / EVP_* / ERR_* …),
@@ -21,6 +24,7 @@ find_package(OpenSSL REQUIRED)
 # object 库的 object 只并进直接链它的目标 (不经 app 传递): factor_gpu / tracy 与 app 一样逐个可执行文件直链
 set(APP_LINK
     factor_gpu
+    factor_core
     libzstd_static
     z
     implot

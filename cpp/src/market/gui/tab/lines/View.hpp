@@ -36,6 +36,10 @@
 namespace market::gui {
 
 using namespace alpha::factors;
+using enum alpha::portfolios::PoolVal;
+using alpha::portfolios::kMarginVals;
+using alpha::portfolios::kPoolVals;
+using alpha::portfolios::margin_val;
 using namespace quote;
 
 // 横轴 x = 日并集轴的多日横轴 (Bars.hpp slot_x: 日下标 · kSlots + 分钟槽, 同叠加图 / CTA / 价格库; 竞价并入首根)

@@ -1,12 +1,12 @@
 // LiveFactor — 因子契约头 (isfinite 入口 / 出口) 与 CPU 后端 / Stat 行核的消费者: CMake MATH_PRECISE 源.
 #include "alpha/portfolios/LiveFactor.hpp"
 
-#include "alpha/factors/Engine.hpp" // Roots / Forest / plant_forest
-#include "alpha/factors/Load.hpp"   // leaf_day / gate_day
+#include "alpha/factors/engine/Engine.hpp" // Roots / Forest / plant_forest
+#include "alpha/factors/engine/Load.hpp"   // leaf_day / gate_day
 #include "features/intraday/Bar.hpp"
 #include "features/schema/Feature.hpp"
-#include "features/store/Lib.hpp" // has_pool
-#include "features/store/Request.hpp"
+#include "features/store/file/Lib.hpp" // has_pool
+#include "features/store/read/Request.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -16,6 +16,8 @@
 #include <utility>
 
 namespace alpha::portfolios {
+
+using namespace factors;
 
 namespace {
 

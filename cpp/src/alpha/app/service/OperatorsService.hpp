@@ -19,7 +19,6 @@
 // 预触页后跨算子复用, GPU 走常驻 Session; 算子之间只剩一张输出的 D2H (宿主 pin 过, DMA) 与 compare.
 #pragma once
 
-#include "alpha/factors/Table.hpp" // RowState
 #include "lib/base/thread/Service.hpp"
 #include "lib/factor/check/Op.hpp"
 #include "lib/factor/contract/Contract.hpp"
@@ -33,7 +32,9 @@
 
 namespace alpha::app {
 
-using namespace factors;
+enum class RowState : uint8_t { Pending,
+                                Running,
+                                Done };
 
 struct RoundCtx; // 一轮的常驻件 (输入缓存 / 输出缓冲 / GPU 会话), 定义在 .cpp
 

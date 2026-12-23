@@ -7,9 +7,9 @@
 #include "features/bar/minute/Bar1mDay.hpp"
 #include "features/pool/Basket.hpp"
 #include "features/pool/Select.hpp"
-#include "features/store/Day.hpp"
-#include "features/store/Lib.hpp"
-#include "features/store/Reader.hpp"
+#include "features/store/file/Day.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/read/Reader.hpp"
 #include "market/quote/price/Synth.hpp"
 #include "market/quote/route/StockRoute.hpp"
 

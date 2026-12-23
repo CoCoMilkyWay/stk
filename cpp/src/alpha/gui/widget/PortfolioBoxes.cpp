@@ -1,7 +1,7 @@
 #include "alpha/gui/widget/PortfolioBoxes.hpp"
-#include "alpha/factors/Table.hpp" // kBufMinHold
+#include "alpha/factors/model/Result.hpp" // kBufMinHold
 
-#include "features/store/Lib.hpp" // pool_def: 池显示名
+#include "features/store/file/Lib.hpp" // pool_def: 池显示名
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
 #include "lib/kit/chart/Palette.hpp" // kUp / kDn

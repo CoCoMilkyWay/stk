@@ -5,7 +5,6 @@
 #pragma once
 
 #include "alpha/app/service/FactorWorker.hpp"
-#include "alpha/factors/Table.hpp"
 #include "alpha/portfolios/Ledger.hpp"
 #include "alpha/portfolios/Portfolio.hpp"
 #include "lib/base/container/Lru.hpp"

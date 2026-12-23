@@ -4,7 +4,7 @@
 #include "data/fund/Store.hpp"
 #include "features/pool/Basket.hpp"
 #include "features/pool/Select.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/disk/Snap.hpp"
 #include "market/quote/price/Synth.hpp"
 #include "market/quote/route/StockRoute.hpp"

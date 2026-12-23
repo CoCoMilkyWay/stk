@@ -1,7 +1,8 @@
 #include "alpha/portfolios/Portfolio.hpp"
-#include "alpha/factors/File.hpp"
+#include "alpha/factors/model/Table.hpp"
+#include "alpha/factors/library/File.hpp"
 #include "features/schema/Feature.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/disk/Json.hpp"
 

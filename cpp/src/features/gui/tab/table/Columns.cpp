@@ -1,7 +1,7 @@
 #include "features/gui/tab/table/Common.hpp"
 #include "features/gui/widget/Analysis.hpp" // 作用域条 / 账目着色
 #include "features/schema/Integrity.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "implot.h"
 #include "lib/base/text/Format.hpp"    // base::fmt_width
 #include "lib/base/text/Str.hpp"       // split

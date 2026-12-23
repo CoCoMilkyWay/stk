@@ -5,7 +5,7 @@
 #include "agent/lab/Lab.hpp"
 #include "agent/rig/Tools.hpp"
 
-#include "alpha/factors/Engine.hpp"
+#include "alpha/factors/engine/Engine.hpp"
 #include "data/fund/Axis.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/time/Date.hpp"
@@ -171,7 +171,7 @@ inline bool rows_in(const char *key, const std::string &s, const std::vector<std
 }
 using rule::row_step;
 // 全局统计行 u 开仓: 段末尾部 (清仓点越过收盘竞价前最后可成交锚点, Hold::opens) 的行回测不开仓, 观察里的标签统计同样不计
-inline bool opens(int u, const ViewEnv &env) { return hold_on(env.ctx->hold, factor::geo_of(env.fsc.ft->seg)).opens(u); }
+inline bool opens(int u, const ViewEnv &env) { return hold_on(env.ctx->hold, factor::geo_of(env.factor_scope.ft->seg)).opens(u); }
 
 // 一段的 20 组每期超额 (行和 = Stat 的唯一累加 Sum, 与三级同分母)
 inline std::vector<double> groups_of(const st::Sum &b) {
@@ -193,7 +193,7 @@ struct FactorSpec {
 
 // factor 参数: 候选名 (取最佳权重, 含方向) / 根式 / 裸子式 (没套归一根的自动套 CsRank)
 inline bool resolve_factor(const std::string &arg, const ViewEnv &env, FactorSpec &out, std::string &err) {
-  const alpha::factors::FeatureTable &ft = *env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *env.factor_scope.ft;
   std::string src = arg;
   out.arg = arg;
   out.cand = env.cand.has_value();
@@ -240,7 +240,7 @@ struct FeatureSpec {
 };
 
 inline std::vector<FeatureSpec> resolve_features(const std::vector<std::string> &xs, const ViewEnv &env) {
-  const alpha::factors::FeatureTable &ft = *env.fsc.ft;
+  const alpha::factors::FeatureTable &ft = *env.factor_scope.ft;
   std::vector<FeatureSpec> out;
   out.reserve(xs.size());
   for (const std::string &x : xs) {
@@ -253,7 +253,7 @@ inline std::vector<FeatureSpec> resolve_features(const std::vector<std::string> 
 
 inline bool resolve_code(const std::string &arg, const ViewEnv &env, std::string &code, uint32_t &asset_id, std::string &err) {
   const data::fund::AssetAxis &ax = data::fund::asset_axis();
-  const data::fund::PoolAxis &pa = env.fsc.libs[alpha::factors::label_lib(features::store::pool_id(env.fsc.pool))].axis;
+  const data::fund::PoolAxis &pa = env.factor_scope.libs[alpha::factors::label_lib(features::store::pool_id(env.factor_scope.pool))].axis;
   std::vector<std::string> cs{arg};
   for (int e = 0; e < rule::kExchCount; ++e)
     cs.push_back(code_ex(arg, static_cast<rule::Exch>(e)));

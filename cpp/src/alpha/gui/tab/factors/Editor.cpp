@@ -10,7 +10,7 @@ namespace alpha::gui::detail {
 Parsed parse_expr(const TabFactorsState &ui, const FeatureTable &ft) {
   Parsed ps;
   const std::string_view src(ui.expr_buf);
-  ps.blank = std::all_of(src.begin(), src.end(), fx::detail::is_ws);
+  ps.blank = std::all_of(src.begin(), src.end(), fx::is_space);
   if (!ps.blank && !ft.parse_template(src, ps.expr, ps.frame, ps.err))
     ps.expr = {};
   return ps;

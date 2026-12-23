@@ -14,9 +14,8 @@
 #include <cstdint>
 #include <ctime>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace data::api::bigquant {
@@ -60,7 +59,7 @@ struct LaneStat {
   std::string time;                // 收尾时刻 "MM-DD HH:MM"
 };
 
-// 单表核对统计 (仅 fund::audit::audited(spec) 表有效; 分母只计已核月)
+// 单表核对统计 (仅 fund::audited(spec) 表有效; 分母只计已核月)
 struct AuditStat {
   std::int64_t local_days = 0;
   std::int64_t local_rows = 0;
@@ -145,16 +144,12 @@ private:
   bool run_audit(const SyncRequest &req);
   bool run_repair(const SyncRequest &req);
 
-  // 一相 = 一个 Round 下 plan 本相各道 → 各道并行落盘; 返回本相任务数
-  std::size_t pass(const Lanes &on, bool calendar);
-  // 各道计划项计入道状态与进度面; 返回总数
-  std::size_t queue(const std::vector<fund::Task> (&tasks)[fund::kLanes]);
-  // 一道的任务落盘 (Sync 各相 / Repair 同一条; 道内 sync_ways 路); 返回是否跑完
-  bool lane(fund::Lane l, const std::vector<fund::Task> &tasks);
-  // 一道的单元远端核对 → 记账本 → 刷新逐表快照 (Audit 各道 / Repair 复核同一条; 道内 audit_ways 路); 返回是否跑完
-  bool audit(fund::Lane l, const std::vector<fund::audit::Unit> &units, std::string_view tag, const fund::Round &r);
-  void quota(api::bigquant::Client &c);           // 读周配额进 state (本轮首读 = preflight, 记起点)
-  void snap(const fund::Round &r, std::size_t n); // 逐表快照 (持账本锁) 进 state (done += n)
+  template <class T>
+  using Batch = std::array<std::vector<T>, fund::kLanes>;
+
+  bool sync(const Batch<fund::Task> &tasks);
+  bool audit(const Batch<fund::audit::Unit> &units);
+  void quota(api::bigquant::Client &c);
   SyncResult build(std::uint64_t seq, const fund::Round &r);
 
   // 持锁改 state 并发布 (done += n)
@@ -166,8 +161,7 @@ private:
     edit([&](SyncState &s) { s.msg = std::move(m); });
   }
 
-  std::unique_ptr<fund::audit::Book> book_; // worker 及其各路共用 (book_mu_ 下读写), 首次 run 载入
-  std::mutex book_mu_;
+  std::unique_ptr<fund::audit::Book> book_;
 };
 
 } // namespace data::app

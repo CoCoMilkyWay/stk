@@ -2,7 +2,7 @@
 
 #include "beta/risk/Fit.hpp"
 #include "data/fund/Store.hpp"
-#include "features/store/Lib.hpp" // feature_pools
+#include "features/store/file/Lib.hpp" // feature_pools
 
 #include <optional>
 #include <utility>

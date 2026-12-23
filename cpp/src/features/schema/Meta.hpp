@@ -1,7 +1,7 @@
 #pragma once
 
 #include "features/method/Cs.hpp"     // CS 行 Tf / Method
-#include "features/method/Ts.hpp"     // TS 行 Tf / Method
+#include "features/method/TsId.hpp"   // TS 行 Tf
 #include "features/schema/Levels.hpp" // TierId / kLevelCount
 #include "features/schema/Schema.hpp" // FeatureDataType / data::orders::ValidType
 #include <array>

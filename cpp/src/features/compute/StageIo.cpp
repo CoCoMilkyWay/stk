@@ -1,7 +1,7 @@
 #include "features/compute/Stages.hpp"
 
-#include "features/store/Day.hpp"
-#include "features/store/Store.hpp"
+#include "features/store/file/Day.hpp"
+#include "features/store/write/Store.hpp"
 #include "lib/base/log/Log.hpp"
 #include "lib/base/log/Profiler.hpp"
 

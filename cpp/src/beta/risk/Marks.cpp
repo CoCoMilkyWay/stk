@@ -3,7 +3,7 @@
 #include "beta/risk/Fact.hpp"
 #include "data/fund/Axis.hpp"
 #include "data/fund/Store.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/disk/Json.hpp"
 

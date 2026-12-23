@@ -4,11 +4,11 @@
 //   level_info(tier, level)   运行时层表 (定义在 features/schema/Meta.cpp, 指向编译期 <tier>::kLevels)
 //   编译期 <tier>::kLevels[] (写端定址折叠用) 在 features/schema/Tier.hpp, 仅写端 include.
 // 层号 / 行数 / 层名 (文件名) 与档无关 (L_sec 秒 / L_1min 分钟 / L_5min .. L_60min 分钟箱 / L_1day 日, 全档同一套), 是这里的常量; 字段数 / 字段表 / 指纹才随档.
-// 日文件格式 / 落盘编码在 store/Day.hpp.
+// 日文件格式 / 落盘编码在 store/file/Day.hpp.
 #pragma once
 
 #include "data/orders/Order.hpp"         // data::orders::ValidType (FieldInfo.valid)
-#include "features/method/Ts.hpp"        // ts::TfId (FieldInfo.ts_tf)
+#include "features/method/TsId.hpp"      // ts::TfId (FieldInfo.ts_tf)
 #include "features/schema/Schema.hpp"    // FeatureDataType / ALL_TIERS
 #include "features/schema/TimeIndex.hpp" // kLSecRows / kL1minRows / bin_rows / kL1dayRows
 #include <array>
@@ -68,10 +68,10 @@ struct PerTier {
   bool operator==(const PerTier &) const = default;
 };
 
-// 池: 池表 feature_pools() 下标 (features/store/Lib.hpp; [0] = all, 其余 = 子池)
+// 池: 池表 feature_pools() 下标 (features/store/file/Lib.hpp; [0] = all, 其余 = 子池)
 using PoolId = uint8_t;
 inline constexpr PoolId kAllPool = 0;
-size_t n_pools();     // 池表长 (= 1 + 子池表; 定义在 store/Lib.cpp)
+size_t n_pools();     // 池表长 (= 1 + 子池表; 定义在 store/file/Lib.cpp)
 uint64_t pool_hash(); // 池表指纹 (各池名依序; 按池下标存的缓存以此判废)
 inline auto pool_ids() { return std::views::iota(PoolId{0}, static_cast<PoolId>(n_pools())); }
 

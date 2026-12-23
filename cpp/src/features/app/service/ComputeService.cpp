@@ -1,9 +1,10 @@
+#include "features/store/read/Catalog.hpp"
 #include "features/app/service/ComputeService.hpp"
 #include "data/fund/Axis.hpp"
 #include "features/fund/Panel.hpp"
 #include "features/pool/Panel.hpp"
-#include "features/store/Lib.hpp"
-#include "features/store/Reader.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/read/Reader.hpp"
 #include "lib/base/file/Parquet.hpp"
 #include "lib/base/log/Log.hpp"
 #include "lib/disk/Disk.hpp"
@@ -143,13 +144,13 @@ void ComputeService::release() {
 }
 
 // 每库同一流程: 本轮规划 (lib_run) → 基本面面板 (起点同上轮即沿用) → 池面板 (A 轴 + 逐日成员 + 轴外) → 清库 + 落清单 → 日志 → 档的管线 (tier_ops)
-// 一库一趟 TS + CS, 不拆不跨池共享 (约束与理由见 store/Lib.hpp 文件头)
+// 一库一趟 TS + CS, 不拆不跨池共享 (约束与理由见 store/file/Lib.hpp 文件头)
 // 续算同一流程, 只差: 轴冻结为旧清单轴, 管线日期轴 = 尾窗 + 新日, 不清库, 跑完才落新清单
 // 只在写库段跑 (TaskState::flow): 读端未起, 规划读旧清单 → 落新清单无人并发读
 bool ComputeService::run(ComputeRequest &cfg) {
   const float wait = static_cast<float>(secs(cfg.asked, Clock::now()));
   round_.open(wait);
-  // 写库清单 = 读端唯一来源 (见 store/Lib.hpp); 张量/调度/落盘全按本库 A 轴, 需要 items/码表/基本面时经 axis.global() 映射.
+  // 写库清单 = 读端唯一来源 (见 store/file/Lib.hpp); 张量/调度/落盘全按本库 A 轴, 需要 items/码表/基本面时经 axis.global() 映射.
   // 库集 = 本库 + 同池旁读档的库, 余档空
   const features::PoolId pool = features::lib_pool(cfg.lib);
   const features::TierId tier = features::lib_tier(cfg.lib);

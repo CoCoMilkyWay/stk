@@ -3,7 +3,7 @@
 #include "agent/tools/view/Chart.hpp"
 #include "agent/tools/view/Scan.hpp"
 #include "agent/tools/view/View.hpp"
-#include "lib/factor/stat/Book.hpp"
+#include "lib/factor/stat/Pnl.hpp"
 
 #include <array>
 #include <map>

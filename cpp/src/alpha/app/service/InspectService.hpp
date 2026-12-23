@@ -5,8 +5,8 @@
 
 #include "alpha/app/service/FactorWorker.hpp"
 #include "alpha/cost/Model.hpp" // current_gen (结果的身份)
-#include "alpha/factors/File.hpp"
-#include "features/store/Request.hpp"
+#include "alpha/factors/library/File.hpp"
+#include "features/store/read/Request.hpp"
 #include "lib/factor/stat/Contract.hpp"
 #include "lib/math/distribution/PdfSnap.hpp"
 
@@ -61,7 +61,7 @@ struct InspectResult : factors::EvalStat {
   std::vector<float> ric;                              // [H][T] 逐行 rIC (无 ok = NaN; 择时口径只调仓时刻那行有)
   std::vector<float> tod_ic;                           // [H][S] 日内逐时刻 rIC (全部开仓行, 择时据它定调仓时刻 = HoldStat::row; 无样本 NaN)
   std::vector<uint16_t> rx, rx_all;                    // [T][A] 池内已定向秩 / 不看池的秩 (kRankNone = 无)
-  factors::LedgerLines nav;                            // [H · kNavLines][days] 分层 / 尾部 / LS 日收益 (线序 Table.hpp kNavLines)
+  factors::LedgerLines nav;                            // [H · kNavLines][days] 分层 / 尾部 / LS 日收益 (线序 Result.hpp kNavLines)
   float pool_ann[rule::kHoldCount] = {};               // [H] 池等权做多算术年化 (池基准批收益经与分层同一净值引擎)
   math::distribution::AggPdf ic_agg[rule::kHoldCount]; // [H] 逐行 rIC (ok 行) 分布
   factors::AlphaDist alpha_dist;                       // alpha 分布 (与持有期无关)

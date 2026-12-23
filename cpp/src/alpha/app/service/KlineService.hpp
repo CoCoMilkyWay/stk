@@ -11,7 +11,7 @@
 // 线程模型 (lib/base/thread/Service.hpp, 随对象). worker 只在 "GUI 请求代 ≠ 发布代" 时重建数组 (此刻 GUI 不读前缀), 免锁.
 #pragma once
 
-#include "features/store/Request.hpp"   // ReadScope
+#include "features/store/read/Request.hpp"   // ReadScope
 #include "lib/base/thread/Progress.hpp" // PrefixPub
 #include "lib/base/thread/Service.hpp"
 

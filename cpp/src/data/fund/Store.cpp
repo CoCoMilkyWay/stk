@@ -42,10 +42,6 @@ Ymd synced(const Spec &s, const Shard &sh) {
   return horizon(s.avail_hour, {sh.mtime, l.date, l.sec / 3600});
 }
 
-bool closed(Ym m, Ymd today) {
-  return base::last_day(m) < base::add_days(today, -kLookbackDays);
-}
-
 fs::path shard_path(const Spec &s, Ymd at) {
   switch (s.shape) {
   case Shape::Meta:
@@ -98,18 +94,25 @@ const Shard *Catalog::find(std::string_view name, Ymd at) const {
   return (it != v.end() && it->at == at) ? &*it : nullptr;
 }
 
-Round::Round() : now(data::fund::now()) {
-  if (!cat.shards("all_trading_days").empty())
-    days = calendar(cat, now.today);
-}
+Round::Round() : now(data::fund::now()), days(calendar(cat, now.today)) {}
 
 std::vector<Slot> slots(const Spec &s, const Round &r) {
   assert(kSyncStart > 0 && kSyncStart <= r.now.today);
   const Ymd hz = horizon(s.avail_hour, r.now);
+  const Ym open = base::ym_of(base::add_days(r.now.today, -kLookbackDays));
+  const auto &shards = r.cat.shards(s.name);
+  auto it = shards.begin();
+  // 槽和分片都按 at 升序, 只走一遍。
+  const auto match = [&](Ymd at) -> const Shard * {
+    while (it != shards.end() && it->at < at)
+      ++it;
+    return it != shards.end() && it->at == at ? &*it : nullptr;
+  };
   std::vector<Slot> out;
+  out.reserve(shards.size());
   switch (s.shape) {
   case Shape::Meta: {
-    const Shard *sh = r.cat.find(s.name, 0);
+    const Shard *sh = match(0);
     if (s.vd.empty()) {
       const State st = !sh ? State::Missing : synced(s, *sh) >= hz ? State::Frozen
                                                                    : State::Stale;
@@ -120,15 +123,15 @@ std::vector<Slot> slots(const Spec &s, const Round &r) {
     return out;
   }
   case Shape::Month:
-    for (const Ym m : base::months_between(kSyncStart, r.now.today)) {
+    for (Ym m = base::ym_of(kSyncStart); m <= base::ym_of(r.now.today); m = base::next_ym(m)) {
       const Ymd at = month_at(m);
-      const bool cl = closed(m, r.now.today);
-      const Window w{std::max(base::first_day(m), kSyncStart), cl ? base::last_day(m) : std::min(base::last_day(m), hz)};
-      const Shard *sh = r.cat.find(s.name, at);
-      const State st = !sh                                                                   ? State::Missing
-                       : !cl                                                                 ? State::Open
-                       : write_date(*sh) >= base::add_days(base::last_day(m), kLookbackDays) ? State::Frozen
-                                                                                             : State::Stale;
+      const Ymd end = base::last_day(m);
+      const Window w{std::max(kSyncStart, base::first_day(m)), std::min(end, hz)};
+      const Shard *sh = match(at);
+      const State st = !sh                                                    ? State::Missing
+                       : m >= open                                            ? State::Open
+                       : write_date(*sh) < base::add_days(end, kLookbackDays) ? State::Stale
+                                                                              : State::Frozen;
       out.push_back({at, w, sh, st});
     }
     return out;
@@ -138,23 +141,13 @@ std::vector<Slot> slots(const Spec &s, const Round &r) {
         break;
       if (d < kSyncStart)
         continue;
-      const Shard *sh = r.cat.find(s.name, d);
-      const State st = !sh ? State::Missing : closed(base::ym_of(d), r.now.today) ? State::Frozen
-                                                                                  : State::Open;
+      const Shard *sh = match(d);
+      const State st = !sh ? State::Missing : base::ym_of(d) >= open ? State::Open : State::Frozen;
       out.push_back({d, {d, d}, sh, st});
     }
     return out;
   }
   assert(false && "slots: 未知形态");
-  return out;
-}
-
-std::vector<Slot> frozen(const Spec &s, const Round &r) {
-  assert(s.shape != Shape::Meta && "frozen: Meta 无冻结槽");
-  std::vector<Slot> out;
-  for (const Slot &sl : slots(s, r))
-    if (sl.st == State::Frozen)
-      out.push_back(sl);
   return out;
 }
 
@@ -175,18 +168,23 @@ Ymd covered(const Spec &s, const Catalog &cat, bool dense) {
                                   : mark(s, *sh);
   }
   Ymd out = 0;
-  for (Ym m = base::ym_of(kSyncStart);; m = base::next_ym(m)) {
-    const Shard *sh = cat.find(s.name, month_at(m));
-    if (!sh)
-      return out;
-    const Ymd end = base::last_day(m);
-    if (synced(s, *sh) >= end || (s.snap == Snap::Day && mark(s, *sh) > 0)) {
-      out = end;
+  Ym m = base::ym_of(kSyncStart);
+  for (const Shard &sh : cat.shards(s.name)) {
+    if (sh.at < month_at(m))
       continue;
+    if (sh.at != month_at(m))
+      break;
+    const Ymd end = base::last_day(m);
+    const Ymd through = synced(s, sh);
+    if (through < end) {
+      const Ymd last = mark(s, sh);
+      if (s.snap != Snap::Day || !last)
+        return std::max(out, std::min(end, dense ? last : std::max(last, through)));
     }
-    const Ymd c = dense ? mark(s, *sh) : std::max(mark(s, *sh), synced(s, *sh));
-    return std::max(out, std::min(c, end));
+    out = end;
+    m = base::next_ym(m);
   }
+  return out;
 }
 
 std::shared_ptr<arrow::Table> read(const Shard &sh, const std::vector<std::string> &cols,

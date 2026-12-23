@@ -5,6 +5,7 @@
 #pragma once
 
 #include "alpha/app/service/LevelsService.hpp"
+#include "alpha/factors/model/Scope.hpp"
 #include "features/gui/widget/PoolTip.hpp" // PoolMarks
 
 #include <cstdint>

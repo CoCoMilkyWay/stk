@@ -1,7 +1,8 @@
 #include "agent/lab/Scope.hpp"
 #include "agent/base/Text.hpp"
 
-#include "alpha/factors/Table.hpp"
+#include "alpha/factors/model/Scope.hpp"
+#include "alpha/factors/model/Table.hpp"
 #include "lib/factor/expr/Expr.hpp"
 
 #include <algorithm>

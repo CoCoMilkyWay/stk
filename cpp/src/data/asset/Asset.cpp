@@ -1,6 +1,7 @@
 #include "data/asset/Asset.hpp"
 #include "data/asset/Info.hpp"
 #include "data/fund/Axis.hpp"
+#include "data/orders/Day.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/base/thread/Progress.hpp"
 #include "lib/disk/Disk.hpp"
@@ -16,6 +17,9 @@
 #include <vector>
 
 namespace data::asset {
+
+Asset::Asset() : catalog_(std::make_shared<const orders::Catalog>()) {}
+Scan::Scan() : catalog(std::make_shared<const orders::Catalog>()) {}
 
 // ============================================================================
 // asset::Item Implementation

@@ -4,6 +4,7 @@
 
 #include "data/fund/Derive.hpp"
 
+#include <bit>
 #include <numeric>
 
 namespace features::fund::detail {

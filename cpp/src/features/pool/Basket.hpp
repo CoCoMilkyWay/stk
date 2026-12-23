@@ -9,7 +9,7 @@
 #include "data/asset/Concept.hpp"   // concepts
 #include "data/fund/Derive.hpp"     // kSw2021L1Count / NAMES
 #include "features/pool/Select.hpp" // pool::Picks / Strip
-#include "features/store/Lib.hpp"   // n_pools / pool_def / kAllAPool / PoolMask
+#include "features/store/file/Lib.hpp"   // n_pools / pool_def / kAllAPool / PoolMask
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/thread/Epoch.hpp"
 #include "lib/base/time/Date.hpp"

@@ -2,7 +2,7 @@
 #include "agent/base/Text.hpp"
 
 #include "lib/factor/expr/Expr.hpp" // negated
-#include "lib/factor/stat/Book.hpp"
+#include "lib/factor/stat/Pnl.hpp"
 #include "lib/factor/stat/Roll.hpp" // kTargetName
 
 #include <algorithm>

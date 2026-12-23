@@ -7,7 +7,8 @@
 //   · 日内 rIC 柱 (kTodBars, 横轴 = 日内轴 kTodMin): Inspect 日内 rIC 与因子表 tod~ 同一套
 #pragma once
 
-#include "alpha/factors/File.hpp" // FactorRow
+#include "alpha/factors/library/File.hpp" // FactorRow
+#include "alpha/factors/model/Table.hpp"
 #include "imgui.h"
 
 #include <cstdint>

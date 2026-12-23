@@ -13,60 +13,79 @@ namespace data::orders {
 
 namespace {
 
-// 快速整数解析 (免 std::stoul / stoull 的开销)
-template <typename T>
-inline T fast_parse(std::string_view s) {
-  T val = 0;
-  for (char c : s) {
-    if (c >= '0' && c <= '9') {
-      val = val * 10 + static_cast<T>(c - '0');
+// 每次读取消费一列及其逗号. 行末有逗号时仍有一列 (空值), 不能用 pos == end 判缺列.
+class CsvCursor {
+public:
+  explicit CsvCursor(std::string_view line) : pos_(line.data()), end_(pos_ + line.size()) {}
+
+  bool has_field() const { return has_field_; }
+
+  std::string_view text() {
+    const char *start = pos_;
+    while (pos_ < end_ && *pos_ != ',')
+      ++pos_;
+    const std::string_view field(start, static_cast<size_t>(pos_ - start));
+    advance();
+    return field;
+  }
+
+  void skip(size_t n = 1) {
+    for (size_t i = 0; i < n; ++i)
+      text();
+  }
+
+  char flag(char empty) {
+    const auto field = text();
+    return field.empty() ? empty : field.front();
+  }
+
+  // 日期、时刻、委托号取整列中的数字, 忽略分隔符.
+  template <typename T>
+  T integer() {
+    T value = 0;
+    while (pos_ < end_ && *pos_ != ',') {
+      const char c = *pos_++;
+      if (c >= '0' && c <= '9')
+        value = value * 10 + static_cast<T>(c - '0');
     }
-  }
-  return val;
-}
-
-// 数值串解析 (容忍空白): 整数部分 / divisor
-inline uint64_t parse_numeric_field(std::string_view str, uint32_t divisor) {
-  if (str.empty())
-    return 0;
-
-  const char *p = str.data();
-  const char *end = p + str.size();
-
-  // 跳过前导空白 (\x20 / \x00 / \t / \n / \r)
-  while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == '\0'))
-    ++p;
-  if (p == end)
-    return 0;
-
-  // 整数部分
-  uint64_t value = 0;
-  while (p < end && *p >= '0' && *p <= '9') {
-    value = value * 10 + (*p - '0');
-    ++p;
+    advance();
+    return value;
   }
 
-  // 小数部分跳过 (不用)
-  if (p < end && *p == '.') {
-    ++p;
-    while (p < end && *p >= '0' && *p <= '9')
-      ++p;
+  // 价量只取前导空白后的整数部分. 指数标记只可能在这个前缀之后.
+  uint64_t numeric(bool *scientific = nullptr) {
+    while (pos_ < end_ && (*pos_ == ' ' || *pos_ == '\t' || *pos_ == '\n' || *pos_ == '\r' || *pos_ == '\0'))
+      ++pos_;
+    uint64_t value = 0;
+    while (pos_ < end_ && *pos_ >= '0' && *pos_ <= '9') {
+      value = value * 10 + (*pos_ - '0');
+      ++pos_;
+    }
+    while (pos_ < end_ && *pos_ != ',') {
+      if (scientific && (*pos_ == 'e' || *pos_ == 'E'))
+        *scientific = true;
+      ++pos_;
+    }
+    advance();
+    return value;
   }
 
-  return value == 0 ? 0 : value / divisor;
-}
+  uint32_t price(bool *scientific = nullptr) {
+    // 0.0001 元 → 分. 不限价哨兵可达亿元, 先在 64 位里钳住再窄化.
+    return clamp_to_bound(numeric(scientific) / 100, kPriceBound);
+  }
 
-// 价格字段是否用了科学计数法 (如 1.7226e+006 = 1722600).
-// parse_numeric_field 不认 'e', 只读 '.' 之前的整数位就停, 再 /divisor 得到 0
-// 或错误值 —— 这种源数据不该入库, 由 kPriceScientific 拦下.
-// 在 parse_order_line/parse_trade_line 里与 bad_lines 同处一行内计数 (对仗),
-// 不另起独立扫描, 也不进 CSVOrder (不污染下游).
-inline bool price_is_scientific(std::string_view str) {
-  for (const char c : str)
-    if (c == 'e' || c == 'E')
-      return true;
-  return false;
-}
+private:
+  void advance() {
+    has_field_ = pos_ < end_;
+    if (has_field_)
+      ++pos_;
+  }
+
+  const char *pos_;
+  const char *const end_;
+  bool has_field_ = true;
+};
 
 // 代码字段 ("000001.SZ") 的交易所: 按后缀 (lib/rule/Sec.hpp exch_named); 不成形 = kExchCount.
 //
@@ -127,21 +146,6 @@ uint32_t Encoder::parse_tick(uint32_t time_int) {
                    clamp_to_bound(sec, kSecondBound), clamp_to_bound(ms / 10, kMillisecondBound));
 }
 
-// 价格字段 (CSV 单位 0.0001 元 → 0.01 元)
-//
-// 先在 64 位里钳到 kPriceBound 再窄化: 委托里存在"不限价"哨兵, 数值可达亿元
-// 量级, 直接窄化成 uint32 会回绕成一个既非真值也非哨兵的数. 钳住至少保住了
-// "要多高有多高"的语义, 而这类价格随后都会被 park_price 折到窗口边缘.
-inline uint32_t Encoder::parse_price_to_fen(std::string_view str) {
-  const uint64_t fen = parse_numeric_field(str, 100);
-  return static_cast<uint32_t>(fen > kPriceBound ? kPriceBound : fen);
-}
-
-// 量字段 (股, 不换算)
-inline uint32_t Encoder::parse_volume(std::string_view str) {
-  return static_cast<uint32_t>(parse_numeric_field(str, 1));
-}
-
 namespace {
 
 // Helper: 逐行回调解析内存里的整块 CSV.
@@ -161,16 +165,13 @@ bool parse_csv_buf(const char *data, size_t len, ParseFn parse_fn) {
   const char *const end = data + len;
   const char *pos = data;
 
-  // 行结束符先探一次, 再拿它 memchr 扫全文 —— 归档里 CRLF 和裸 CR 两种都有.
-  // 只认 '\n' 会把裸 CR 的文件整个读成一行: 表头被当成唯一一行跳掉, 余下所有
-  // 记录粘成一坨, split_csv_line 取走开头十来个字段, 于是"成功"解析出恰好
-  // 一条记录 —— 既不报坏行也不报空文件, 产物静默地只剩一条.
-  const char *const first_lf =
-      static_cast<const char *>(std::memchr(data, '\n', len));
-  const char *const first_cr =
-      static_cast<const char *>(std::memchr(data, '\r', len));
-  const char delim =
-      (first_cr != nullptr && (first_lf == nullptr || first_cr < first_lf)) ? '\r' : '\n';
+  // 只探到第一个行结束符, CRLF 和裸 CR 都按 CR 分行.
+  const char *first = data;
+  while (first < end && *first != '\r' && *first != '\n')
+    ++first;
+  if (first == end)
+    return false;
+  const char delim = *first;
 
   auto next_line = [&](std::string_view &out) -> bool {
     // 跳过上一行残留的另一半分隔符 (CRLF 的 '\n') 以及空行
@@ -202,85 +203,77 @@ bool parse_csv_buf(const char *data, size_t len, ParseFn parse_fn) {
   return n_lines > 0;
 }
 
-// 逐笔委托单行 → CSVOrder. 坏行只计数不解析 (见 field_exch).
-// n_sci 与 bad_lines 对仗: 同一行内计数"价格字段用了科学计数法"的记录,
-// 不另起独立扫描, 也不进 CSVOrder (见 kPriceScientific).
+// 委托、成交的前五列相同. 盘后固定价格交易不入簿, 但截断行仍算源损坏.
+bool read_prefix(CsvCursor &c, bool szse, uint32_t &time, size_t min_fields, size_t &bad_lines) {
+  const auto code = c.text();
+  c.skip(2);
+  time = c.integer<uint32_t>();
+  if (time >= kAuctionCloseTime) {
+    c.skip(min_fields - 4 - 1); // 已读四列, 跳到最后一列判缺列
+    if (!c.has_field())
+      ++bad_lines;
+    return false;
+  }
+  if (field_exch(code) != (szse ? rule::kExchSz : rule::kExchSh)) {
+    ++bad_lines;
+    return false;
+  }
+  c.skip();
+  return true;
+}
+
 void parse_order_line(std::string_view line, bool szse, std::vector<CSVOrder> &orders,
                       size_t &bad_lines, size_t &n_sci) {
-  std::string_view fields[Encoder::kCsvFields];
-  if (Encoder::split_csv_line(line, fields) < 10) {
-    ++bad_lines;
-    return;
-  }
-
+  CsvCursor c(line);
   CSVOrder order = {};
-  order.time = fast_parse<uint32_t>(fields[3]);
-  if (order.time >= kAuctionCloseTime)
-    return; // 盘后固定价格交易, 见 kAuctionCloseTime
-  order.exch_order_id = fast_parse<uint64_t>(fields[5]);
+  if (!read_prefix(c, szse, order.time, 10, bad_lines))
+    return;
+  order.exch_order_id = c.integer<uint64_t>();
+  order.order_type = c.flag(' ');
+  if (order.order_type == ' ' || order.order_type == '\0')
+    order.order_type = szse ? '0' : 'A';
+  order.order_side = c.flag(' ');
+  if (order.order_side == '\0')
+    order.order_side = ' ';
 
-  if (field_exch(fields[0]) != (szse ? rule::kExchSz : rule::kExchSh)) {
+  bool scientific = false;
+  order.price = c.price(&scientific);
+  if (!c.has_field()) {
     ++bad_lines;
     return;
   }
-
-  // 委托类型与方向 (两所格式不同)
-  if (!fields[6].empty() && fields[6][0] != ' ' && fields[6][0] != '\0') {
-    order.order_type = fields[6][0];
-  } else {
-    order.order_type = szse ? '0' : 'A'; // 缺省: 普通 (深) / 新增 (沪)
-  }
-
-  if (!fields[7].empty() && fields[7][0] != ' ' && fields[7][0] != '\0') {
-    order.order_side = fields[7][0];
-  } else {
-    order.order_side = ' '; // 撤单无方向
-  }
-
-  order.price = Encoder::parse_price_to_fen(fields[8]);
-  order.volume = Encoder::parse_volume(fields[9]);
-  if (price_is_scientific(fields[8]))
+  order.volume = static_cast<uint32_t>(c.numeric());
+  if (scientific)
     ++n_sci;
-
   orders.push_back(order);
 }
 
-// 逐笔成交单行 → CSVTrade. 坏行只计数不解析 (见 field_exch).
-// n_sci 与 bad_lines 对仗 (见 parse_order_line).
 void parse_trade_line(std::string_view line, bool szse, std::vector<CSVTrade> &trades,
                       size_t &bad_lines, size_t &n_sci) {
-  std::string_view fields[Encoder::kCsvFields];
-  if (Encoder::split_csv_line(line, fields) < 12) {
-    ++bad_lines;
-    return;
-  }
-
+  CsvCursor c(line);
   CSVTrade trade = {};
-  trade.time = fast_parse<uint32_t>(fields[3]);
-  if (trade.time >= kAuctionCloseTime)
-    return; // 盘后固定价格交易, 见 kAuctionCloseTime
+  if (!read_prefix(c, szse, trade.time, 12, bad_lines))
+    return;
+  const char code = c.flag('0');
+  trade.trade_code = szse ? code : '0';
+  c.skip();
+  trade.bs_flag = c.flag(' ');
 
-  if (field_exch(fields[0]) != (szse ? rule::kExchSz : rule::kExchSh)) {
+  bool scientific = false;
+  trade.price = c.price(&scientific);
+  trade.volume = static_cast<uint32_t>(c.numeric());
+  trade.ask_order_id = c.integer<uint64_t>();
+  if (!c.has_field()) {
     ++bad_lines;
     return;
   }
-
-  // 成交代码 (沪市不用)
-  trade.trade_code = (szse && !fields[5].empty()) ? fields[5][0] : '0';
-
-  trade.price = Encoder::parse_price_to_fen(fields[8]);
-  trade.volume = Encoder::parse_volume(fields[9]);
-  trade.ask_order_id = fast_parse<uint64_t>(fields[10]);
-  trade.bid_order_id = fast_parse<uint64_t>(fields[11]);
-
-  // BS flag: 深市撤单的源字段为空, 按非零 id 侧补齐 —— 之后与委托的 order_side 同一解法
-  trade.bs_flag = !fields[7].empty() ? fields[7][0] : ' ';
-  if (szse && (trade.bs_flag == ' ' || trade.bs_flag == '\0'))
-    trade.bs_flag = (trade.bid_order_id != 0) ? 'B' : 'S';
-
-  if (price_is_scientific(fields[8]))
+  trade.bid_order_id = c.integer<uint64_t>();
+  if (scientific)
     ++n_sci;
 
+  // BS flag: 深市撤单的源字段为空, 按非零 id 侧补齐 —— 之后与委托的 order_side 同一解法
+  if (szse && (trade.bs_flag == ' ' || trade.bs_flag == '\0'))
+    trade.bs_flag = (trade.bid_order_id != 0) ? 'B' : 'S';
   trades.push_back(trade);
 }
 
@@ -295,7 +288,7 @@ constexpr size_t kMarketCumTurnover = 12;
 constexpr size_t kMarketHigh = 13;
 constexpr size_t kMarketLow = 14;
 
-// kMarketTurnoverBrokenYuan 的文本形式, 只算一次 —— parse_numeric_field 不认
+// kMarketTurnoverBrokenYuan 的文本形式, 只算一次 —— numeric 不认
 // 负号, 判定"卡死哨兵值"只能在换算前拿原始字段文本直接比对.
 const std::string kTurnoverBrokenText = std::to_string(kMarketTurnoverBrokenYuan);
 } // namespace
@@ -308,7 +301,7 @@ bool Encoder::parse_market_tail(const char *data, size_t len, MarketSummary &sum
     return false;
 
   // 从尾部往前逐行回扫. 停牌日的 行情.csv 只有表头, 回扫到表头就停 —— 表头
-  // 的"自然日"列不含数字, fast_parse 给 0, 以此与数据行区分.
+  // 的"自然日"列不含数字, 读出 0, 以此与数据行区分.
   //
   // 但"最后一行"不等于"收盘行": 部分板块收盘后还会再推若干行占位快照, 其当日
   // 累计量与成交额都是 0. 取到这种行, 当日累计量就成了 0, 逐笔累加与它的差恰好
@@ -330,18 +323,19 @@ bool Encoder::parse_market_tail(const char *data, size_t len, MarketSummary &sum
 
     const std::string_view line(line_begin, static_cast<size_t>(line_end - line_begin));
     std::string_view fields[kCsvFields];
-    if (split_csv_line(line, fields) >= kMarketFieldCount && fast_parse<uint32_t>(fields[kMarketDate]) != 0) {
-      const auto cum_volume = parse_numeric_field(fields[kMarketCumVolume], 1);
+    const auto field = [&](size_t i) { return CsvCursor(fields[i]); };
+    if (split_csv_line(line, fields) >= kMarketFieldCount && field(kMarketDate).integer<uint32_t>() != 0) {
+      const auto cum_volume = field(kMarketCumVolume).numeric();
       if (cum_volume != 0 || !have_fallback) {
         summary.valid = true;
-        summary.last_price = parse_price_to_fen(fields[kMarketLastPrice]);
-        summary.high = parse_price_to_fen(fields[kMarketHigh]);
-        summary.low = parse_price_to_fen(fields[kMarketLow]);
+        summary.last_price = field(kMarketLastPrice).price();
+        summary.high = field(kMarketHigh).price();
+        summary.low = field(kMarketLow).price();
         summary.cum_volume = cum_volume;
-        // parse_numeric_field 只认数字, 不认负号 —— 卡死哨兵值 (-2147483648) 会被
+        // numeric 只认数字, 不认负号 —— 卡死哨兵值 (-2147483648) 会被
         // 它读成 0, 所以要在换算前拿原始字段文本单独判一次.
         summary.turnover_broken = fields[kMarketCumTurnover] == kTurnoverBrokenText;
-        summary.cum_turnover = parse_numeric_field(fields[kMarketCumTurnover], 1);
+        summary.cum_turnover = field(kMarketCumTurnover).numeric();
         summary.turnover_capped = summary.cum_turnover == kMarketTurnoverCapYuan;
         if (cum_volume != 0)
           return true;
@@ -496,9 +490,7 @@ Outcome Encoder::finish(const std::string &tag) {
   // 也必须先于转换: 价位窗口的基准由校验算出, 转换要拿它折价.
   validator_.run(csv_orders_, csv_trades_, market_, report_);
 
-  // 科学计数法价格在 parse_numeric_field 里被解析成 0, 校验器拿到的 CSVOrder 已无原始
-  // 字符串, 无法在 run() 里判 (price=0 与市价单('1'/'U') 不可区分). 这里用 feed 阶段
-  // 独立扫描原始缓冲累计的计数补进 report_, 命中即拦 (见 kPriceScientific).
+  // 校验器拿到的价格已无原始文本, 科学计数法只能在读价时识别.
   if (sci_price_count_ > 0) {
     report_.price_scientific = sci_price_count_;
     report_.flags |= kPriceScientific;

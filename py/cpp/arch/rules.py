@@ -54,6 +54,7 @@ SUBDIRS = {
     "data": "api,archive,orders → fund → asset → encode",
     "features": "method → schema → fund → node → store → pool → core → lob,bar → compute → intraday",
     "features/node": "basic,fund,label,meta,stat",
+    "features/store": "file → read,write",
     "features/lob": "book → node → core",
     "features/lob/node/ts": "auction,basic,book,fund,meta,order_flow,volatility",
     "features/bar": "minute → node → core",
@@ -66,6 +67,7 @@ SUBDIRS = {
     "market": "quote,cta",
     "market/quote": "base → route → price",
     "alpha": "cost → factors → portfolios",
+    "alpha/factors": "model → library → engine",
     "agent": "base → lab,mind → rig → tools",
     "agent/tools": "ask_human,doc,eval_factor,find,finish,help,note,view,view_book,view_stock → registry",
     **{f"{name}/app": "service → hub" for name in ("data", "beta", "live", "market", "alpha")},
@@ -80,6 +82,7 @@ FLAT = """
 lib/base/{container,file,log,net,os,text,thread,time} lib/math/{order,stat,fit} lib/factor/{contract,check}
 lib/kit/{chart,table,widget,task} features/{schema,method} features/app/analysis */app/{service,hub} */gui/{widget,tab,task}
 features/{lob,bar}/core features/lob/book features/bar/minute features/node/* features/{lob,bar}/node/{ts,cs} features/{lob,bar}/node/{ts,cs}/*
+features/store/{file,read,write} alpha/factors/{model,library,engine}
 live/{broker,client,pull,trade} live/client/registry live/client/tdx/{link,probe,req,ui,read,write,driver,shim}
 market/quote/{base,route,price} agent/{base,lab,mind,rig,tools} agent/tools/* shell/gui/window
 """
@@ -91,6 +94,10 @@ EXTRA = {
 }
 # 私有头 → 只许其下文件 include 的目录
 PRIVATE = {
+    "lib/factor/expr/Shape.hpp": "lib/factor/expr",
+    "alpha/factors/library/StatJson.hpp": "alpha/factors/library",
+    "features/store/file/SparseCodec.hpp": "features/store/file",
+    "features/app/analysis/Runtime.hpp": "features/app/analysis",
     "features/fund/Data.hpp": "features/fund",
     "features/fund/State.hpp": "features/fund",
 }
@@ -108,7 +115,8 @@ READ_HEADERS = {
     f"features/{d}/{name}.hpp"
     for d, names in (
         ("schema", "Levels Feature Meta MetaCol"),
-        ("store", "Lib Day Reader Plane Request"),
+        ("store/file", "Lib Day SparseCodec"),
+        ("store/read", "Catalog Plan Request Reader Load Plane Stream"),
     )
     for name in names.split()
 }

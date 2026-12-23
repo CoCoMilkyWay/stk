@@ -1,7 +1,6 @@
 #pragma once
 
 #include "data/orders/Order.hpp"
-#include "features/schema/Input.hpp"     // Trigger
 #include "features/schema/TimeIndex.hpp" // kBinLens / kBinLevels (分钟箱层)
 #include <array>
 #include <cstdint>
@@ -175,6 +174,28 @@ inline constexpr EnumStr to_str(data::orders::ValidType t) {
 // ----------------------------------------------------------------------------
 // NODE_ 行触发域: N(name, type, args, trigger[, flush]) → 消费者用 NODE_COMPUTE(__VA_ARGS__) / NODE_FLUSH(__VA_ARGS__)
 // ----------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
+// TRIGGER: 节点 compute()/flush() 的采样域. 每个节点在节点文件末尾的 NODE_ 宏里
+// 声明 (compute 触发, flush 触发), 档的 DAG (lob/core/Graph.hpp / bar/core/Graph.hpp) 按 CMake 汇总的 NODES 表展开成直线调度代码.
+// ----------------------------------------------------------------------------
+enum class Trigger : uint8_t {
+  onTaker,  // 成交单
+  onMaker,  // 挂单
+  onCancel, // 撤单
+  onTick,   // 每笔订单 (增/删/改/成交)
+  onDepth,  // 盘口更新 (depth_updated)
+  onMinute, // 分钟边界 (L_1min 每分钟一次, 含无成交分钟: 降频型节点对空分钟按自身约定归零 / 延续, 不产 NaN)
+  on5Min,   // n 分钟箱末 (L_<n>min 每箱一次, 箱末分钟 onMinute 之后, 细箱先于粗箱; 含无成交箱, 同 onMinute 约定)
+  on15Min,
+  on30Min,
+  on60Min,
+  onClose,  // 收盘 (L_1day 一日一次, 末分钟 on60Min 之后; 整日箱, 含无成交日, 同 onMinute 约定)
+  onSettle, // 盘后 (onClose 之后, L_1day 行写之前): 日频 PIT 推进到次日盘前 (Fund); 本域节点读到的是本日收盘全部节点值
+};
+// onMinute .. onClose = 层 L_1min .. L_1day 的收行节拍 (同序连续, 见 features/schema/Schema.hpp beat_of)
+// 日频节点 = flush 域 onClose / onSettle: 输出口跨天保留 (不 reset), 盘中下游读到的 = 前一交易日 L_1day 行的值
+inline constexpr bool is_day_trigger(Trigger t) { return t == Trigger::onClose || t == Trigger::onSettle; }
+
 #define NODE_COMPUTE(ct, ...) Trigger::ct
 #define NODE_FLUSH(ct, ...) NODE_FLUSH_I(__VA_ARGS__ __VA_OPT__(, ) ct)
 #define NODE_FLUSH_I(ft, ...) Trigger::ft
@@ -284,7 +305,7 @@ constexpr data::orders::ValidType valid_of(size_t level, Trigger flush) {
 //            onSettle 节点的列 (+ 同层继承它的 CS) 是盘后列 (FieldInfo::settle): 含收盘后信息 (次日盘前态), 本层盘中网格
 //            (读端日层 / 非盘后截面) 也读前一交易日行 (= 当日适用), 不必手工 TsDelayRoll; onClose 节点的列本层读当日行
 //            本身是日频的数据 (基本面 / 状态 / 池) 放这里, 不在分钟层逐分钟复写
-//   每层每天一个日文件, 内带列目录, 按列选读 (见 store/Day.hpp; 列是否沿 T 轴 XOR 差分由写端逐列按数据定)
+//   每层每天一个日文件, 内带列目录, 按列选读 (见 store/file/Day.hpp; 列是否沿 T 轴 XOR 差分由写端逐列按数据定)
 #define TIER_LEVELS(X) \
   X(Lob, lob, L_sec)   \
   X(Lob, lob, L_1min)  \

@@ -1,3 +1,4 @@
+#include "data/orders/Day.hpp"
 #include "data/app/service/ScanService.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/state/SharedData.hpp"

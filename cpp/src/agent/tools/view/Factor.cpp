@@ -18,7 +18,7 @@ using text::bp2;
 
 // 没成 = 坏因写进 why
 alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
-  const auto &scope = env.fsc;
+  const auto &scope = env.factor_scope;
   const auto &ctx = *env.ctx;
   const rule::Holds &hd = scope.ft->y.holds;
   const int hi = hd.at(ctx.hold);

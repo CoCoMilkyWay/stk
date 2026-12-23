@@ -2,9 +2,9 @@
 #include "alpha/cost/Sample.hpp"
 #include "data/fund/Axis.hpp"
 #include "features/schema/TimeIndex.hpp" // clock_to_L_sec
-#include "features/store/Lib.hpp"
-#include "features/store/Reader.hpp"
-#include "features/store/Request.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/read/Reader.hpp"
+#include "features/store/read/Request.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/math/fit/Lsq.hpp"

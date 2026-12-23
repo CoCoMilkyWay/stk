@@ -16,9 +16,11 @@ set(MATH_FAST
     lib/base/log/Log.cpp
     lib/base/log/Tick.cpp
     lib/base/net/NetRx.cpp
+    lib/base/os/Sys.cpp
     lib/base/os/SysMon.cpp
     lib/base/text/Keys.cpp
     lib/base/text/Pinyin.cpp
+    lib/base/thread/Exec.cpp
     # math
     # rule
     # factor
@@ -78,11 +80,15 @@ set(MATH_PRECISE
     lib/base/text/Format.cpp
     lib/base/time/Date.cpp
     # math
+    lib/math/distribution/Kll.cpp
     # rule
-    # factor: 因子契约头的消费者 = GPU 后端与 op_check 本体
+    # factor: 因子契约头的消费者
     lib/factor/check/Main.cpp
     lib/factor/eval/GpuRun.cu
     lib/factor/eval/GpuRunStub.cpp
+    lib/factor/expr/Expr.cpp
+    lib/factor/expr/Format.cpp
+    lib/factor/expr/Parse.cpp
     # disk
     lib/disk/Disk.cpp
     lib/disk/Tidy.cpp
@@ -116,8 +122,12 @@ set(MATH_PRECISE
     features/pool/Panel.cpp
     features/pool/Select.cpp
     features/schema/Pool.cpp
-    features/store/Lib.cpp
-    features/store/Request.cpp
+    features/store/file/Day.cpp
+    features/store/file/Lib.cpp
+    features/store/read/Catalog.cpp
+    features/store/read/Plane.cpp
+    features/store/read/Reader.cpp
+    features/store/read/Request.cpp
     # beta: 公告风控的事件研究 / 暴跌段 / 数据条件 / 训练 (parquet 缺失值 / 标签与价格不可算 = NaN)
     beta/risk/Crash.cpp
     beta/risk/Event.cpp
@@ -175,12 +185,15 @@ set(MATH_PRECISE
     alpha/cost/Fit.cpp
     alpha/cost/Model.cpp
     alpha/cost/Sample.cpp
-    alpha/factors/Engine.cpp
-    alpha/factors/File.cpp
-    alpha/factors/Jobs.cpp
-    alpha/factors/Load.cpp
-    alpha/factors/Probe.cpp
-    alpha/factors/Table.cpp
+    alpha/factors/engine/Engine.cpp
+    alpha/factors/engine/Jobs.cpp
+    alpha/factors/engine/Load.cpp
+    alpha/factors/engine/Probe.cpp
+    alpha/factors/library/File.cpp
+    alpha/factors/model/Level.cpp
+    alpha/factors/model/Result.cpp
+    alpha/factors/model/Scope.cpp
+    alpha/factors/model/Table.cpp
     alpha/portfolios/Ledger.cpp
     alpha/portfolios/LiveFactor.cpp
     alpha/portfolios/Portfolio.cpp
@@ -245,6 +258,7 @@ set(MATH_PRECISE
     features/app/analysis/Transform.cpp
     features/app/service/OrderFlowService.cpp
     lib/state/Config.cpp
+    lib/state/PoolOrder.cpp
     lib/state/TaskState.cpp
     live/app/hub/AccountHub.cpp
     live/app/hub/LiveHub.cpp
@@ -328,6 +342,7 @@ set(MATH_PRECISE
     features/gui/tab/table/Order.cpp
     features/gui/widget/Analysis.cpp
     features/gui/widget/FeatureFilter.cpp
+    features/gui/widget/PoolTip.cpp
     lib/kit/task/Task.cpp
     lib/kit/widget/Latex.cpp
     live/gui/tab/TabBoard.cpp

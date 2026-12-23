@@ -1,6 +1,5 @@
 #include "data/fund/Audit.hpp"
 
-#include "data/fund/Remote.hpp"
 #include "lib/base/file/Parquet.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/disk/Json.hpp"
@@ -18,6 +17,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -207,16 +207,16 @@ std::string i128_str(i128 v) {
   return s;
 }
 
-Cols cols_of(Clients &c, const Unit &u) {
+Cols cols_of(Client &c, const Spec &s, Window w) {
   Cols L;
-  if (const Cn *cn = std::get_if<Cn>(&u.spec->src)) {
+  if (const Cn *cn = std::get_if<Cn>(&s.src)) {
     for (const std::string &tab : cn->tabs)
       L.push_back({tab, Kind::Null, {}});
     return L;
   }
-  const std::vector<std::string> &drop = u.spec->drop;
-  for (const auto &f : schema(c, *u.spec, u.w)->fields())
-    if (std::ranges::find(drop, f->name()) == drop.end())
+  const auto schema = std::get<kTrackBq>(c).query(select(s, "*", w, " LIMIT 0"))->schema();
+  for (const auto &f : schema->fields())
+    if (std::ranges::find(s.drop, f->name()) == s.drop.end())
       dispatch(*f->type(), [&]<class A, class K>() {
         if constexpr (K::kind == Kind::Null)
           L.push_back({f->name(), K::kind, {}});
@@ -241,7 +241,7 @@ Cells cells_of(const Cols &L, const std::set<int> &cs) {
 // Remote ↔ Local 同签名对偶: fps(cells, g, w) = 窗口 w 内 g 级各非空组的格值; 远端按源分派, 远端故障 (巨潮) → 空
 // ============================================================================
 struct Remote {
-  Clients &c;
+  Client &c;
   const Spec &s;
   const Cols &L;
 
@@ -257,7 +257,7 @@ struct Remote {
                                       : "COUNT(" + ident(L[static_cast<std::size_t>(x.col)].name) + ")";
       cols += ", CAST(COALESCE(" + e + ", 0) AS VARCHAR) AS f" + std::to_string(k);
     }
-    pq::TableView tv(c.bq.query(select(s, cols, w, " GROUP BY 1")));
+    pq::TableView tv(std::get<kTrackBq>(c).query(select(s, cols, w, " GROUP BY 1")));
     const pq::Col gc = tv.col("g");
     std::vector<pq::Col> fc;
     fc.reserve(cells.size());
@@ -283,7 +283,7 @@ struct Remote {
       Fp per(L.size(), 0);
       i128 n = 0;
       for (std::size_t t = 0; t < L.size(); ++t) {
-        const std::optional<std::int64_t> k = c.cn.count(L[t].name, lo, hi);
+        const auto k = std::get<kTrackCn>(c).count(L[t].name, lo, hi);
         if (!k)
           return std::nullopt;
         per[t] = *k, n += *k;
@@ -357,15 +357,24 @@ std::vector<Ymd> days_of(const arrow::Table &t, const Spec &s, Ym ym) {
 // 本地: 一单元的全部槽一次并行读盘 → 逐日基格 (各槽日不相交)
 class Local {
 public:
-  Local(const Spec &s, const Cols &L, const std::vector<Slot> &slots) : width_(1 + 2 * L.size()) {
-    std::vector<std::map<Ymd, Fp>> parts(slots.size());
-    base::exec::ForkJoin ex(base::exec::fit(slots.size()));
-    ex.tasks(static_cast<int>(slots.size()), [&](int k, int) {
-      parts[static_cast<std::size_t>(k)] = base(s, L, slots[static_cast<std::size_t>(k)]);
+  Local(const Unit &u, const Cols &L) : width_(1 + 2 * L.size()) {
+    std::vector<Fps> parts(u.slots.size());
+    base::exec::ForkJoin ex(base::exec::fit(parts.size()));
+    ex.tasks(static_cast<int>(parts.size()), [&](int k, int) {
+      const auto i = static_cast<std::size_t>(k);
+      parts[i] = base(u.table->spec, L, *u.slots[i]);
     });
-    for (std::map<Ymd, Fp> &p : parts) {
+    for (Fps &p : parts) {
       days_.merge(p);
       assert(p.empty() && "audit: 两槽同日");
+    }
+  }
+
+  void tally_days(Sheet &out) const {
+    for (const auto &[d, fp] : days_) {
+      Month &m = out.months.at(group_of(Grain::Month, d));
+      m.rows += static_cast<std::int64_t>(fp[0]);
+      ++m.days;
     }
   }
 
@@ -382,9 +391,9 @@ public:
 
 private:
   // 一槽读盘一次: 每行 n +1, 各列逐值累加 (巨潮按栏计数)
-  std::map<Ymd, Fp> base(const Spec &s, const Cols &L, const Slot &sl) const {
+  Fps base(const Spec &s, const Cols &L, const Slot &sl) const {
     const auto t = read(*sl.sh);
-    std::map<Ymd, Fp> out;
+    Fps out;
     if (t->num_rows() == 0) // 0 行 / 读不回 (已删): 本地全无, 与远端对不上即修
       return out;
     const std::vector<Ymd> d = days_of(*t, s, sl.ym());
@@ -409,7 +418,7 @@ private:
   }
 
   std::size_t width_;
-  std::map<Ymd, Fp> days_;
+  Fps days_;
 };
 
 // 一组两侧的格值 (缺组按全 0)
@@ -470,86 +479,96 @@ bool locate(const Remote &rm, const Local &lc, const Cells &all, const Probe &to
   return true;
 }
 
-// 各月冻结槽的版本 (各槽 mtime 之和), 月键
-std::map<Ymd, std::uint64_t> versions(const std::vector<Slot> &slots) {
-  std::map<Ymd, std::uint64_t> out;
-  for (const Slot &sl : slots)
-    out[group_of(Grain::Month, sl.at)] += static_cast<std::uint64_t>(sl.sh->mtime.time_since_epoch().count());
-  return out;
-}
-
 } // namespace
 
-std::vector<Unit> plan(const Spec &s, const Round &r, const Keep &keep) {
-  assert(audited(s) && "audit::plan: 表不参与核对");
+struct Columns {
+  std::once_flag once;
+  Cols cols;
+  Cells cells;
+};
+
+Frozen::Frozen(const Spec &s, const Round &r) : spec(s), slots(fund::slots(s, r)) {
+  assert(audited(s) && "audit: 表不参与核对");
+  std::erase_if(slots, [](const Slot &sl) { return sl.st != State::Frozen; });
+  for (const Slot &sl : slots)
+    versions[month_at(sl.ym())] += static_cast<std::uint64_t>(sl.sh->mtime.time_since_epoch().count());
+}
+
+std::vector<Unit> plan(const Frozen &f, const std::function<bool(Ymd)> &keep) {
   std::vector<Unit> out;
-  for (const Slot &sl : frozen(s, r)) {
-    if (!keep(sl))
+  const auto columns = std::make_shared<Columns>();
+  for (const Slot &sl : f.slots) {
+    if (!keep(month_at(sl.ym())))
       continue;
-    const int year = sl.ym() / 100;
+    const int year = base::year_of(sl.at);
     if (out.empty() || out.back().year != year)
-      out.push_back({&s, year, {}, {sl.w.lo, 0}});
-    out.back().slots.push_back(sl);
-    out.back().w.hi = sl.w.hi;
+      out.push_back({&f, columns, year});
+    out.back().slots.push_back(&sl);
   }
   return out;
 }
 
-std::optional<Sheet> run(Clients &c, const Unit &u) {
-  assert(u.spec && audited(*u.spec) && !u.slots.empty());
-  const Cols L = cols_of(c, u);
-  std::set<int> every;
-  for (std::size_t k = 0; k < L.size(); ++k)
-    every.insert(static_cast<int>(k));
-  const Cells all = cells_of(L, every);
-  const Remote rm{c, *u.spec, L};
+std::optional<Sheet> run(Client &c, const Unit &u) {
+  assert(u.table && u.columns && !u.slots.empty());
+  const Spec &s = u.table->spec;
+  const Window w = u.window();
+  assert(c.index() == s.src.index());
+  Columns &columns = *u.columns;
+  std::call_once(columns.once, [&] {
+    columns.cols = cols_of(c, s, w);
+    std::set<int> every;
+    for (std::size_t k = 0; k < columns.cols.size(); ++k)
+      every.insert(static_cast<int>(k));
+    columns.cells = cells_of(columns.cols, every);
+  });
+  const Cells &all = columns.cells;
+  const Remote rm{c, s, columns.cols};
 
   // 月级: 远端整单元一次 (Bq 一次查询 / Cn 逐月逐栏 count) 与本地读盘重叠
-  std::future<std::optional<Fps>> rf = std::async(std::launch::async, [&] { return rm.fps(all, Grain::Month, u.w); });
-  const Local lc(*u.spec, L, u.slots);
+  auto rf = std::async(std::launch::async, [&] { return rm.fps(all, Grain::Month, w); });
+  const Local lc(u, columns.cols);
 
   Sheet out;
-  for (const Slot &sl : u.slots)
-    out.months[group_of(Grain::Month, sl.at)];
-  for (const auto &[d, n] : lc.fps({Cell{}}, Grain::Day, u.w)) {
-    Month &m = out.months.at(group_of(Grain::Month, d));
-    m.rows += static_cast<std::int64_t>(n[0]);
-    ++m.days;
-  }
+  for (const Slot *sl : u.slots)
+    out.months[month_at(sl->ym())];
+  lc.tally_days(out);
 
   const std::optional<Fps> rmf = rf.get();
   if (!rmf)
     return std::nullopt;
-  const Fps lmf = lc.fps(all, Grain::Month, u.w);
+  const Fps lmf = lc.fps(all, Grain::Month, w);
   for (const auto &[k, _] : out.months) {
     const Probe top = probe(k, lmf, *rmf, all.size());
     if (!top.bad())
       continue;
     const Ym m = base::ym_of(k);
-    if (!locate(rm, lc, all, top, {std::max(base::first_day(m), u.w.lo), std::min(base::last_day(m), u.w.hi)}, out.rows))
+    if (!locate(rm, lc, all, top, {std::max(base::first_day(m), w.lo), std::min(base::last_day(m), w.hi)}, out.rows))
       return std::nullopt;
   }
   return out;
 }
 
-std::string label(const Unit &u) { return u.spec->name + " " + std::to_string(u.year); }
+std::string label(const Unit &u) { return u.table->spec.name + " " + std::to_string(u.year); }
 
-std::vector<Task> repair(const Spec &s, const Round &r, const Sheet &t) {
-  std::set<Ymd> keys, hit;
-  for (const Row &row : t.rows)
-    keys.insert(row.key);
+std::vector<Task> repair(const Frozen &f, const Sheet &t) {
+  // 行与槽同序: 月表的日差异归月, 日表的月差异展开到该月全部冻结日。
   std::vector<Task> out;
-  for (const Slot &sl : frozen(s, r)) {
-    bool any = false;
-    for (const Ymd k : keys)
-      if (overlap(k, sl.at)) {
-        hit.insert(k);
-        any = true;
-      }
-    if (any)
-      out.push_back({&s, sl.at, sl.w, Write::Replace});
+  auto it = f.slots.begin();
+  Ymd prev = 0;
+  for (const Row &row : t.rows) {
+    const Ymd key = f.spec.shape == Shape::Month ? group_of(Grain::Month, row.key) : row.key;
+    if (key == prev)
+      continue;
+    assert(key > prev);
+    prev = key;
+    while (it != f.slots.end() && it->at < key)
+      ++it;
+    assert(it != f.slots.end() && overlap(key, it->at) && "repair: 差异键不在冻结槽里");
+    while (it != f.slots.end() && overlap(key, it->at)) {
+      out.push_back(it->replace(f.spec));
+      ++it;
+    }
   }
-  assert(hit == keys && "repair: 差异键不全落在冻结槽里");
   return out;
 }
 
@@ -560,17 +579,17 @@ Book::Book() {
 }
 
 void Book::put(const Unit &u, Sheet part, const std::string &at) {
-  Sheet &t = sheets_[u.spec->name];
-  const std::map<Ymd, std::uint64_t> ver = versions(u.slots);
+  const Frozen &f = *u.table;
+  Sheet &t = sheets_[f.spec.name];
   std::erase_if(t.rows, [&](const Row &r) { return part.months.contains(group_of(Grain::Month, r.key)); });
   for (auto &[k, m] : part.months) {
     m.at = at;
-    m.ver = ver.at(k);
+    m.ver = f.versions.at(k);
     t.months[k] = m;
   }
   t.rows.insert(t.rows.end(), std::make_move_iterator(part.rows.begin()), std::make_move_iterator(part.rows.end()));
   std::ranges::stable_sort(t.rows, {}, &Row::key);
-  disk::write_json(disk::FundAuditSheet, {.name = u.spec->name}, t);
+  disk::write_json(disk::FundAuditSheet, {.name = f.spec.name}, t);
 }
 
 void Book::clear(const Spec &s) {
@@ -579,14 +598,13 @@ void Book::clear(const Spec &s) {
   disk::write_json(disk::FundAuditSheet, {.name = s.name}, t);
 }
 
-Sheet Book::sheet(const Spec &s, const Round &r) const {
+Sheet Book::sheet(const Frozen &f) const {
   Sheet out;
-  const auto it = sheets_.find(s.name);
+  const auto it = sheets_.find(f.spec.name);
   if (it == sheets_.end())
     return out;
-  const std::map<Ymd, std::uint64_t> ver = versions(frozen(s, r));
   for (const auto &[k, m] : it->second.months)
-    if (const auto v = ver.find(k); v != ver.end() && v->second == m.ver)
+    if (const auto v = f.versions.find(k); v != f.versions.end() && v->second == m.ver)
       out.months.insert({k, m});
   for (const Row &row : it->second.rows)
     if (out.months.contains(group_of(Grain::Month, row.key)))

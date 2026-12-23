@@ -3,7 +3,7 @@
 
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/widget/RiskBadge.hpp"
-#include "features/store/Lib.hpp" // kAllPoolName
+#include "features/store/file/Lib.hpp" // kAllPoolName
 #include "lib/kit/table/Sheet.hpp"
 #include "lib/kit/widget/Widget.hpp"
 

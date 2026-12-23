@@ -2,9 +2,8 @@
 #pragma once
 
 #include "alpha/app/service/FactorWorker.hpp"
-#include "alpha/factors/File.hpp"
-#include "alpha/factors/Jobs.hpp"
-#include "alpha/factors/Table.hpp"
+#include "alpha/factors/library/File.hpp"
+#include "alpha/factors/engine/Jobs.hpp"
 
 #include <atomic>
 #include <memory>

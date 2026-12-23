@@ -1,9 +1,9 @@
 #pragma once
 
 #include "features/schema/Levels.hpp" // PerTier / ALL_TIERS
-#include "features/store/Day.hpp"
-#include "features/store/Lib.hpp"
-#include "features/store/Snap.hpp"
+#include "features/store/file/Day.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/write/Snap.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
 
@@ -41,7 +41,7 @@ namespace features::compute {
 // 特征管线入口 (两档同一骨架 pipeline<T>, 定义见 Pipeline.hpp, 经档入口表 TierOps 调): ComputeService 备好共享前置
 // (日期轴 / 写读库 / 基本面面板 / 池面板 / 清库 / 日志) 后调用, 返回 = 未取消. on_io(n) = 已落盘天数 (协调线程每 100ms 调, 进度面镜像);
 // board = 本轮进度面: 管线走源 → 日环 → 尾窗 → 快照读 → 计算 → 快照写各步, 计算步内的实况由采样线程发布 (见 Dashboard.hpp)
-// 跑完 (未取消) 即落本库续算点 (末日 = dates.back(), 见 store/Snap.hpp); tail > 0 = 续算, 从 dates[tail − 1] 的续算点接着算
+// 跑完 (未取消) 即落本库续算点 (末日 = dates.back(), 见 store/write/Snap.hpp); tail > 0 = 续算, 从 dates[tail − 1] 的续算点接着算
 // ============================================================================
 // 源的上下文 (数据层产物, ComputeService 从进程态取): 资产表 (Lob 逐笔帧目录 / 回测日历) · 资产元数据 (Bar 交易日历 / 源末日) · 回测日历起点
 struct SourceCtx {
@@ -73,7 +73,7 @@ struct TierOps {
   const char *unit;                                                // 时序工作量单位 (TierFeed::kUnit)
   size_t pend_days;                                                // 悬挂日数 = 续算尾窗上限 (core::Ts::kHeldDays: Bar = kPendDays, Lob = 1)
   std::vector<base::Ymd> (*src_dates)(const SourceCtx &);          // 源日历: 本档原始数据现在能服务的交易日 (TierFeed::src_dates)
-  store::SnapHeader (*snap_header)(const store::Lib &, base::Ymd); // 续算点头: 库截到某日可续算的全部前提 (见 store/Snap.hpp)
+  store::SnapHeader (*snap_header)(const store::Lib &, base::Ymd); // 续算点头: 库截到某日可续算的全部前提 (见 store/write/Snap.hpp)
   bool (*pipeline)(const PipelineArgs &);                          // 管线, 返回 = 未取消
 };
 #define TIER_OPS_DECL(T, ns) extern const TierOps ns##_ops;
@@ -89,7 +89,7 @@ inline const TierOps &tier_ops(TierId t) {
   __builtin_unreachable();
 }
 
-// 可续算: 库清单末日的续算点在, 且对得上清单轴 + 当前状态指纹 (见 store/Snap.hpp), 尾窗日的日文件完整; 随轴库另须清单轴 ⊆ 同池定轴库清单轴; 否则只能全量.
+// 可续算: 库清单末日的续算点在, 且对得上清单轴 + 当前状态指纹 (见 store/write/Snap.hpp), 尾窗日的日文件完整; 随轴库另须清单轴 ⊆ 同池定轴库清单轴; 否则只能全量.
 //   续算点 / 尾窗日文件在而不完整 = 坏件, 按布局表处置 (Cache: 删整库, 同未建库)
 // 续算 ≡ 同清单全量 (逐位一致): 轴随清单冻结 (轴外见 store::Lib::outside), 日频面板按库首日起建, 尾窗日标签此轮结清后重落盘.
 // 回测续算 (ComputeService lib_run) 与实盘接回 (features/intraday/Bar.hpp) 同一判据

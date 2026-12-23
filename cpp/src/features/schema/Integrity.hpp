@@ -1,7 +1,7 @@
 // 特征值体检 (Features 看板 Table / Distribution / Transform ⇄ Agent view 同一份): 值账目 Integrity → 二级分类探测 cat2
 //   账目: 格数 n_total 由调用方按格记 (门控不过 / 无值的格只记数, 门控不过 = n_total − 已分账, 推导得出);
 //     入账返回 true = 有限值 (调用方收样本):
-//       add(_Float16) f16 平面格: 哨兵 (门控不过, 见 features/store/Plane.hpp) 不分账 / NaN / ±inf / 有限 按位分账
+//       add(_Float16) f16 平面格: 哨兵 (门控不过, 见 features/store/read/Plane.hpp) 不分账 / NaN / ±inf / 有限 按位分账
 //       add(float)    值: NaN / ±inf / 有限
 //     有限值另记 零 / 极值 / 全整数 int_only; 价格笼 cage(x, 跌停, 涨停) 由调用方按当日涨跌停另记 (受检 / 笼外; 只在 precise TU 调)
 //     可合并 (merge_from / clear, 与 Features 累加器同一组动词)

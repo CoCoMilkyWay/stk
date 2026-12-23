@@ -3,7 +3,7 @@
 #include "features/compute/Layout.hpp" // compute::Stage (段序)
 #include "features/compute/TsSchedule.hpp"
 
-#include "features/store/Store.hpp"
+#include "features/store/write/Store.hpp"
 
 #include <algorithm>
 #include <array>

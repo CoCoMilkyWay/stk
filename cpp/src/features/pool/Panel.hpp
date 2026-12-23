@@ -1,7 +1,7 @@
 #pragma once
 // pool — 池日频面板: 本库 A 轴 + 逐日成员 (PIT) + 轴外; 两档库 Meta 的 cs_valid 数据源, 每池同一形状. 与 fund::Panel (基本面日频面板) 对仗.
 //
-//   每库一份, 成员沿库树自上游来 (features/store/Lib.hpp lib_parent):
+//   每库一份, 成员沿库树自上游来 (features/store/file/Lib.hpp lib_parent):
 //   逐日成员 (第 D 日, 只是 (资产, 日) 的 bool; 各层同一成员, 整日常量, 含 L_1day):
 //     all 定轴库   = 当日活跃 (fund::Panel::live, D 日盘前态; 与 Fund live 口同一份)
 //     子池定轴库   = 上游 all Bar 库的选股表 (features/pool/Select.hpp Picks): 池参数 (features/schema/Pool.hpp) 在 D 之前的

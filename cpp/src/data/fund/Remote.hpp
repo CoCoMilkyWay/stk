@@ -8,43 +8,33 @@
 
 #include <arrow/table.h>
 
-#include <functional>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace data::fund {
 
 // ============================================================================
-// Remote — 远端传输面 (Store 的对偶上游): Clients 聚合三源连接 + 远端表 schema 缓存; kPeer 各轨收数据的对端
-//   Clients 一路一份 (一道 sync_ways / audit_ways 路, 见 Spec.hpp LaneDef): 连接 / 远端故障判定各路自持, 只用本道数据源的成员; schemas 一道各路共用 (只核侧用)
-//   fetch(clients, task) : 断言 Task 形状 → 远端查询 → Table → 剥 Spec::drop; Tushare / 巨潮远端故障 → nullptr (该任务跳过;
-//                          同一 Clients 其后的同源任务也不再发, 见 tushare::Client::query / cninfo::Client::day)
-//   schema(clients, s, w): BigQuant 表 LIMIT 0 schema (同一份 Schemas 内每表查一次)
+// Remote — 一路一个 Client (轨号与 Spec::src 同序), 连接与远端故障判定各路自持。
+//   fetch(client, task): 断言 Task 形状 → 远端查询 → Table → 剥 Spec::drop; Tushare / 巨潮远端故障 → nullptr
 //
 // 落盘行序: Bq Month / Meta 按 vd (按日成块), Daily 按 (资产键, vd) (日文件内逐资产成段), vd 空不定; Cn 按 (vd, announcementId)
 // 配额: Bq 每条查询收成一格 (bigquant::Client::query), 1 cell / 条, 与行列数无关
 // ============================================================================
-// 远端表 schema 缓存 (各路并发查, 持锁取 / 填)
-struct Schemas {
-  std::mutex mu;
-  std::map<std::string, std::shared_ptr<arrow::Schema>, std::less<>> by_name;
+using Client = std::variant<api::bigquant::Client, api::tushare::Client, api::cninfo::Client>;
+
+struct Endpoint {
+  base::netrx::Peer peer;
+  Client (*connect)();
 };
-struct Clients {
-  api::bigquant::Client bq;
-  api::tushare::Client tu;
-  api::cninfo::Client cn;
-  Schemas &schemas;
+inline constexpr Endpoint kEndpoints[kTracks] = {
+    {{api::bigquant::kHost, api::bigquant::kPort}, [] { return Client(std::in_place_index<kTrackBq>); }},
+    {{api::tushare::kHost, api::tushare::kPort}, [] { return Client(std::in_place_index<kTrackTu>); }},
+    {{api::cninfo::kHost, api::cninfo::kPort}, [] { return Client(std::in_place_index<kTrackCn>); }},
 };
 
-// [轨] 收数据的对端 (终端底行附收字节)
-inline constexpr base::netrx::Peer kPeer[kTracks] = {{api::bigquant::kHost, api::bigquant::kPort}, {api::tushare::kHost, api::tushare::kPort}, {api::cninfo::kHost, api::cninfo::kPort}};
-
-std::shared_ptr<arrow::Table> fetch(Clients &c, const Task &t);
-
-std::shared_ptr<arrow::Schema> schema(Clients &c, const Spec &s, Window w);
+std::shared_ptr<arrow::Table> fetch(Client &c, const Task &t);
 
 // ============================================================================
 // DAI SQL 唯一构造点 — fetch 与 audit 只差 SELECT 什么、尾部接什么:

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "data/orders/Day.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/rule/Sec.hpp"
 
@@ -11,7 +10,9 @@
 #include <unordered_map>
 #include <vector>
 
-// 前向声明
+namespace data::orders {
+struct Catalog;
+}
 namespace base {
 struct Progress;
 }
@@ -55,6 +56,8 @@ struct Item {
 // ============================================================================
 
 struct Asset {
+  Asset();
+
   // ==========================================================================
   // 核心数据
   // ==========================================================================
@@ -242,15 +245,17 @@ struct Asset {
 
 private:
   mutable std::mutex catalog_mutex_;
-  std::shared_ptr<const orders::Catalog> catalog_ = std::make_shared<const orders::Catalog>();
+  std::shared_ptr<const orders::Catalog> catalog_;
 };
 
 // 一趟扫描的全部产物 = Asset 里扫描负责的那几块 + 帧目录快照 (Scan worker 私有算出, Asset::adopt 换进)
 struct Scan {
+  Scan();
+
   Asset::Orders orders;
   Asset::Archive archive;
   Asset::Backtest backtest;
-  std::shared_ptr<const orders::Catalog> catalog = std::make_shared<const orders::Catalog>();
+  std::shared_ptr<const orders::Catalog> catalog;
   std::unordered_map<base::Ymd, Asset::DateStats> date_stats;
   std::vector<Asset::DateGap> date_gaps;
   std::vector<Asset::AssetStats> asset_stats;

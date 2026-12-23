@@ -1,3 +1,4 @@
+#include "features/store/read/Catalog.hpp"
 #include "features/pool/Select.hpp"
 
 #include "data/fund/Derive.hpp"
@@ -6,7 +7,7 @@
 #include "lib/math/order/Rank.hpp"
 
 #include "features/schema/MetaCol.hpp" // metacol::lab_ok (标签有效判据, 与评估装载同一份)
-#include "features/store/Reader.hpp"
+#include "features/store/read/Reader.hpp"
 #include "lib/base/thread/Epoch.hpp"
 
 #include <algorithm>

@@ -9,9 +9,9 @@
 #include "features/compute/TierOps.hpp"
 #include "features/core/Graph.hpp" // core::NodeClock (节点用时抽样)
 #include "features/pool/Panel.hpp"
-#include "features/store/Lib.hpp"
-#include "features/store/Snap.hpp"
-#include "features/store/Store.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/write/Snap.hpp"
+#include "features/store/write/Store.hpp"
 #include "lib/base/file/Snap.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/log/Log.hpp"
@@ -83,7 +83,7 @@ bool pipeline(const PipelineArgs &args) {
   TsSchedule sched(n_assets, n_ts, tail, TierFeed<T>::kGroup);
   sched.assign(feed, tail, dates.size());
 
-  // 日环深 P 启动时一次定死 (定长序号环, 无扩格, 见 store/Store.hpp):
+  // 日环深 P 启动时一次定死 (定长序号环, 无扩格, 见 store/write/Store.hpp):
   //   上限 = 内存预算 (一格 = 张量 + 源格; 此刻已用与常驻开销之外, 用到总内存 1 − kRingMemMargin) ∧ kMaxRingSlots ∧ 日期轴天数
   //   下限 = kMinRingSlots (标签悬挂 + 时序下一日 + 截面跨日) + 截面/落盘在飞核数 + 1, 不足死锁;
   //   预算不到下限则按下限开 (余量让给下限, 只要实际可用内存装得下);

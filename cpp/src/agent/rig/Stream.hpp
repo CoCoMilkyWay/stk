@@ -3,7 +3,7 @@
 #pragma once
 
 #include "agent/rig/Price.hpp"
-#include "alpha/factors/Engine.hpp"
+#include "alpha/factors/engine/Engine.hpp"
 #include "lib/base/log/Profiler.hpp"
 
 #include <algorithm>
@@ -121,7 +121,7 @@ struct Stream {
   std::string err;
 
   Stream(alpha::factors::Lease &F, const ViewEnv &env, StreamCfg c) : flow(F), cfg(c) {
-    const auto &sc = env.fsc;
+    const auto &sc = env.factor_scope;
     assert(!cfg.cells || cfg.factor);
     alpha::factors::Roots roots;
     if (cfg.factor)

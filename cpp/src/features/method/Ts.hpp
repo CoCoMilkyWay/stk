@@ -9,24 +9,17 @@
 //     cs::Log 的 "非 finite → NaN" 在 precise TU 里, 此处 ±inf 原样传
 //
 //   消费方式:
-//     编译期: store::RowWriter (store/Store.hpp) 按 TS(node, port, Tf) 展开 ts::Tf::apply(值) 写槽位
+//     编译期: store::RowWriter (store/write/Store.hpp) 按 TS(node, port, Tf) 展开 ts::Tf::apply(值) 写槽位
 //     运行期: raw(TfId, 落盘值) 按列的 Tf 还原原值 (引擎外要原价 / 原量的读端: K 线叶 alpha::factors::BCols) ⇄ apply(TfId, 原值) 正向 (Features → Transform 的 TS 一步)
 //     元数据: FieldInfo.ts_tf (features/schema/Tier.hpp, 进指纹) / ColMeta.ts_tf (Feature.hpp, GUI 列)
 #pragma once
 
+#include "features/method/TsId.hpp"
+
 #include <cassert>
 #include <cmath>
-#include <cstdint>
 
 namespace features::ts {
-
-// ---- 全集 (X-macro: enum + 名字表 + 运行期逆 由此展开; 加项 = 加一行 + 一个 struct) ----
-#define TS_TFS(X)   \
-  X(None, "无")     \
-  X(Log, "对数")    \
-  X(Asinh, "asinh") \
-  X(Tanh, "tanh")   \
-  X(Sqrt, "开方")
 
 // ---- 元素预变换 apply ⇄ 逆 raw (逐值; 落盘热路径内联) ----
 struct None {
@@ -49,19 +42,6 @@ struct Sqrt {
   static inline float apply(float x) { return std::copysign(std::sqrt(std::fabs(x)), x); }
   static inline float raw(float y) { return std::copysign(y * y, y); }
 };
-
-// ---- 枚举 + 名字表 (元数据 / GUI) ----
-#define TS_ENUM_ONE(name, label) name,
-enum class TfId : uint8_t { TS_TFS(TS_ENUM_ONE) Count };
-#undef TS_ENUM_ONE
-
-#define TS_NAME_ONE(name, label) label,
-inline constexpr const char *kTfNames[] = {TS_TFS(TS_NAME_ONE)};
-#undef TS_NAME_ONE
-
-#define TS_TOKEN_ONE(name, label) #name,
-inline constexpr const char *kTfTokens[] = {TS_TFS(TS_TOKEN_ONE)};
-#undef TS_TOKEN_ONE
 
 // ---- 运行期两向: 列的 Tf → 原值 x 的落盘值 apply ⇄ 落盘值 y 的原值 raw ----
 #define TS_RUN_ONE(name, label, fn, v) \

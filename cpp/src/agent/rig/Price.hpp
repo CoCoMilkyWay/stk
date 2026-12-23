@@ -2,6 +2,7 @@
 #pragma once
 
 #include "agent/rig/Observe.hpp"
+#include "features/method/Ts.hpp"
 #include "lib/rule/Bench.hpp"
 
 #include <cmath>

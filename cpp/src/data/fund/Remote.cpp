@@ -6,9 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iterator>
-#include <mutex>
 #include <numeric>
-#include <optional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -119,23 +117,23 @@ std::shared_ptr<arrow::Table> fetch_concept(api::tushare::Client &tu, Window w) 
   return arrow::Table::Make(sch, {a_td, a_sym, a_code, a_name});
 }
 
-std::shared_ptr<arrow::Table> fetch_src(Clients &c, const Spec &s, const Bq &, const Task &t) {
-  api::bigquant::Query q = select(s, "*", t.w);
+std::shared_ptr<arrow::Table> fetch_src(api::bigquant::Client &c, const Spec &s, Window w) {
+  api::bigquant::Query q = select(s, "*", w);
   q.order = order(s);
-  return c.bq.query(q);
+  return c.query(q);
 }
 
-std::shared_ptr<arrow::Table> fetch_src(Clients &c, const Spec &, const Tu &src, const Task &t) {
+std::shared_ptr<arrow::Table> fetch_src(api::tushare::Client &c, const Spec &s, Window w) {
+  const Tu &src = std::get<Tu>(s.src);
   if (src.mode == TuMode::Concept)
-    return fetch_concept(c.tu, t.w);
+    return fetch_concept(c, w);
+  if (src.mode == TuMode::Range)
+    return c.query({src.api, {{"start_date", base::dense(w.lo)}, {"end_date", base::dense(w.hi)}}, src.num});
+
   std::vector<api::tushare::Query> qs;
-  if (src.mode == TuMode::Range) {
-    qs.push_back({src.api, {{"start_date", base::dense(t.w.lo)}, {"end_date", base::dense(t.w.hi)}}, src.num});
-  } else {
-    for (Ymd d = t.w.lo; d <= t.w.hi; d = base::add_days(d, 1))
-      qs.push_back({src.api, {{src.param, base::dense(d)}}, src.num});
-  }
-  const std::vector<std::shared_ptr<arrow::Table>> parts = c.tu.batch(qs);
+  for (Ymd d = w.lo; d <= w.hi; d = base::add_days(d, 1))
+    qs.push_back({src.api, {{src.param, base::dense(d)}}, src.num});
+  const auto parts = c.batch(qs);
   assert(!parts.empty());
   if (std::ranges::any_of(parts, [](const auto &p) { return !p; }))
     return nullptr;
@@ -145,11 +143,12 @@ std::shared_ptr<arrow::Table> fetch_src(Clients &c, const Spec &, const Tu &src,
 }
 
 // 窗口内逐日 × 各栏 → 一张表 (按 (vd, announcementId) 排); 各栏编号不相交
-std::shared_ptr<arrow::Table> fetch_src(Clients &c, const Spec &, const Cn &src, const Task &t) {
+std::shared_ptr<arrow::Table> fetch_src(api::cninfo::Client &c, const Spec &s, Window w) {
+  const Cn &src = std::get<Cn>(s.src);
   std::vector<api::cninfo::Ann> rows;
-  for (Ymd d = t.w.lo; d <= t.w.hi; d = base::add_days(d, 1))
+  for (Ymd d = w.lo; d <= w.hi; d = base::add_days(d, 1))
     for (const std::string &tab : src.tabs) {
-      std::optional<std::vector<api::cninfo::Ann>> part = c.cn.day(tab, d);
+      auto part = c.day(tab, d);
       if (!part)
         return nullptr;
       std::ranges::move(*part, std::back_inserter(rows));
@@ -163,22 +162,15 @@ std::shared_ptr<arrow::Table> fetch_src(Clients &c, const Spec &, const Cn &src,
 
 } // namespace
 
-std::shared_ptr<arrow::Table> fetch(Clients &c, const Task &t) {
+std::shared_ptr<arrow::Table> fetch(Client &c, const Task &t) {
+  assert(t.spec && c.index() == t.spec->src.index());
   const Spec &s = *t.spec;
   assert((t.how != Write::Append || (s.shape == Shape::Month && s.snap == Snap::All)) &&
          "fetch: Append 只用于 Month·All");
   assert((s.shape != Shape::Daily || (t.how == Write::Replace && t.w.lo == t.at && t.w.hi == t.at)) &&
          "fetch: Daily 一日一任务, 整日 Replace");
-  std::shared_ptr<arrow::Table> table = std::visit([&](const auto &src) { return fetch_src(c, s, src, t); }, s.src);
+  auto table = std::visit([&](auto &client) { return fetch_src(client, s, t.w); }, c);
   return table ? strip(s, std::move(table)) : nullptr;
-}
-
-std::shared_ptr<arrow::Schema> schema(Clients &c, const Spec &s, Window w) {
-  std::lock_guard lk(c.schemas.mu);
-  auto &cached = c.schemas.by_name[s.name];
-  if (!cached)
-    cached = c.bq.query(select(s, "*", w, " LIMIT 0"))->schema();
-  return cached;
 }
 
 std::string ident(std::string_view c) { return "\"" + std::string(c) + "\""; }

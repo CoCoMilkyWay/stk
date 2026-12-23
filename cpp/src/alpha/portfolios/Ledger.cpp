@@ -1,8 +1,8 @@
 // Ledger — include 因子 Stat 账集头 (book_rows), 依赖受控浮点: CMake MATH_PRECISE 源.
-#include "alpha/portfolios/Ledger.hpp"
+#include "alpha/portfolios/Basket.hpp"
 
 #include "features/pool/Basket.hpp" // basket_table / Weigh / members
-#include "features/store/Lib.hpp"   // pool_id
+#include "features/store/file/Lib.hpp"   // pool_id
 #include "lib/factor/stat/Book.hpp" // book_rows
 #include "lib/rule/Members.hpp"
 
@@ -19,6 +19,10 @@ namespace alpha::portfolios {
 namespace st = factor::stat;
 
 namespace {
+
+// 各口的日频输入叶 (Ledger pool_val_leaves 的下标 = PoolVal, bar.1d.<列>): 归母净利 TTM / 归母普通股权益 MRQ / 营业总收入 TTM / 经营现金流 TTM / 股息率 TTM
+// / 融资余额 / 融券余额
+constexpr const char *kPoolValCols[kPoolVals] = {"pl_npp_ttm", "bs_eq", "pl_rev_ttm", "cf_ocf_ttm", "dy_ttm", "rz_bal", "rq_bal"};
 
 // 估值七口的日频输入叶 (bar.1d.<kPoolValCols[m]>, 日层叶表里)
 std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {

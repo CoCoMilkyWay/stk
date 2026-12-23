@@ -2,10 +2,10 @@
 #include "features/app/service/OrderFlowService.hpp"
 
 #include "data/fund/Derive.hpp"
-#include "features/app/analysis/Analysis.hpp" // threads_for
+#include "features/store/read/Stream.hpp"
 #include "features/lob/book/Replay.hpp"
-#include "features/store/Plane.hpp" // ReadPlan / RowPlane / Stream
-#include "features/store/Request.hpp"
+#include "features/store/read/Plane.hpp" // ReadPlan / RowPlane
+#include "features/store/read/Request.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/state/SharedData.hpp"
@@ -151,7 +151,7 @@ struct RowRead {
   void reset(const store::ReadScope &scope, const store::ReadPlan &plan, size_t segs, std::atomic<bool> *abort) {
     libs.open(scope.libs, abort);
     rd = scope.readers(libs.ptr);
-    stream.prepare(analysis::threads_for(segs), plan, scope.sizes(), SIZE_MAX);
+    stream.prepare(static_cast<size_t>(base::exec::fit(segs)), plan, scope.sizes(), SIZE_MAX);
     for (store::RowPlane &p : stream.buf)
       p.prepare(scope.axis.size(), plan, segs);
   }

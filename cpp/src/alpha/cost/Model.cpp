@@ -1,8 +1,8 @@
 #include "alpha/cost/Model.hpp"
 #include "features/schema/TimeIndex.hpp" // L_sec_to_clock
-#include "features/store/Lib.hpp"
-#include "features/store/Reader.hpp"
-#include "features/store/Request.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/read/Reader.hpp"
+#include "features/store/read/Request.hpp"
 #include "lib/base/thread/Epoch.hpp"
 #include "lib/disk/Json.hpp"
 #include "lib/disk/Mirror.hpp"

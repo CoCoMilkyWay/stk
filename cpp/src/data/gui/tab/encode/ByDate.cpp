@@ -1,3 +1,4 @@
+#include "data/orders/Day.hpp"
 #include "data/gui/tab/encode/Common.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"

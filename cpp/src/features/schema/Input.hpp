@@ -18,28 +18,6 @@ namespace features {
 // - 节点输出持各口最新值 (Port); 历史由消费方自持窗口
 // ============================================================================
 
-// ----------------------------------------------------------------------------
-// TRIGGER: 节点 compute()/flush() 的采样域. 每个节点在节点文件末尾的 NODE_ 宏里
-// 声明 (compute 触发, flush 触发), 档的 DAG (lob/core/Graph.hpp / bar/core/Graph.hpp) 按 CMake 汇总的 NODES 表展开成直线调度代码.
-// ----------------------------------------------------------------------------
-enum class Trigger : uint8_t {
-  onTaker,  // 成交单
-  onMaker,  // 挂单
-  onCancel, // 撤单
-  onTick,   // 每笔订单 (增/删/改/成交)
-  onDepth,  // 盘口更新 (depth_updated)
-  onMinute, // 分钟边界 (L_1min 每分钟一次, 含无成交分钟: 降频型节点对空分钟按自身约定归零 / 延续, 不产 NaN)
-  on5Min,   // n 分钟箱末 (L_<n>min 每箱一次, 箱末分钟 onMinute 之后, 细箱先于粗箱; 含无成交箱, 同 onMinute 约定)
-  on15Min,
-  on30Min,
-  on60Min,
-  onClose,  // 收盘 (L_1day 一日一次, 末分钟 on60Min 之后; 整日箱, 含无成交日, 同 onMinute 约定)
-  onSettle, // 盘后 (onClose 之后, L_1day 行写之前): 日频 PIT 推进到次日盘前 (Fund); 本域节点读到的是本日收盘全部节点值
-};
-// onMinute .. onClose = 层 L_1min .. L_1day 的收行节拍 (同序连续, 见 features/schema/Schema.hpp beat_of)
-// 日频节点 = flush 域 onClose / onSettle: 输出口跨天保留 (不 reset), 盘中下游读到的 = 前一交易日 L_1day 行的值
-inline constexpr bool is_day_trigger(Trigger t) { return t == Trigger::onClose || t == Trigger::onSettle; }
-
 // 缺失值约定 (全部节点 / 标签 / Fund 同一口径): "无定义" (空盘口 / 零分母 / 无标签 / PIT 缺失) 一律 NaN,
 // 不用 0 —— 0 是合法取值 (零收益 / 完全均衡), 消费端无法区分. 【fast-math 契约】只生产 NaN, 不 isnan.
 inline constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();

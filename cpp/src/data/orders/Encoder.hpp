@@ -148,16 +148,12 @@ public:
     return price < top ? price : top;
   }
 
-  // 一行 CSV 切成字段, 定长不分配 (逐行一次堆分配在千万行量级上不可接受):
-  // 只存前 kCsvFields 个, 返回总字段数. 下游最远只读到第 15 列 (行情.csv 的
-  // 最低价), 更后面的列只需要计数 (行完整性门槛, 见 kMarketFieldCount).
+  // 行情.csv 只取前 kCsvFields 列, 返回总列数用于校验行完整性.
   static constexpr size_t kCsvFields = 16;
   static size_t split_csv_line(std::string_view line, std::string_view (&fields)[kCsvFields]);
 
   // HHMMSSmmm → tick (见 make_tick), 各段钳到上界
   static uint32_t parse_tick(uint32_t time_int);
-  static inline uint32_t parse_price_to_fen(std::string_view str);
-  static inline uint32_t parse_volume(std::string_view str);
 
 private:
   // --------------------------------------------------------------------------
@@ -178,10 +174,7 @@ private:
   // 判定源损坏, finish 报 Corrupt 并带上行数, 方便定位到具体资产.
   size_t bad_line_count_ = 0;
 
-  // 当前资产累计的"价格字段用了科学计数法"的记录数 (见 kPriceScientific).
-  // parse_numeric_field 不认 'e', 这种价格会被解析成 0 — 高价股整天的逐笔价格失真.
-  // 在 parse_order_line/parse_trade_line 里与 bad_lines 同一行内计数 (对仗),
-  // 不另起独立扫描, 也不进 CSVOrder (不污染下游).
+  // 逐笔读价时累计的科学计数法记录数 (见 kPriceScientific).
   size_t sci_price_count_ = 0;
 
   // 准入校验 (见 orders/Validator.hpp). validator_ 内部的哈希表跨资产复用.

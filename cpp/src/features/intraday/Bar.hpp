@@ -3,8 +3,8 @@
 #include "features/bar/minute/Bar1mDay.hpp"
 #include "features/intraday/Status.hpp" // intraday::status::State
 #include "features/pool/Panel.hpp"      // pool::Temp
-#include "features/store/Lib.hpp"
-#include "features/store/Store.hpp" // store::Slot / store::Handle
+#include "features/store/file/Lib.hpp"
+#include "features/store/write/Store.hpp" // store::Slot / store::Handle
 #include "lib/base/thread/Exec.hpp"
 #include "lib/base/time/Date.hpp"
 
@@ -37,7 +37,7 @@ namespace features::intraday {
 //   源 = 今日 Bar1mDay (与 bar1m 分片同一写法); 调度 = rows_at (行情时刻 → 已走完的 L_1min 行); 末行 (收盘集合竞价, 连同 L_1day 收行 / 盘后推进基本面) 盘中不收: n ≤ kRows
 //   日句柄环: 链日各一格 (库末日盘上读回; CS 跨日 as-of / 读端承接读前一链日) + 更早尾窗日共用一个垫格 (只收标签回填, 无人读; 实盘不结算标签)
 //   重放 (TS 是资产局部纯函数): 已推进行的源变了 (缺口补到 / 分钟 K 补精确) 的那几只从续算点 (有临时整日 = 临时续算点) 重建、重推到此刻; 截面从最早变动的拍起重算 (截面只读张量行)
-//   读端: 日源 (features/store/Plane.hpp PlanAt::view 的契约, 与盘上日 DiskDay 对仗) 经 col 取链日的行 (今天只取已收行)
+//   读端: 日源 (features/store/read/Load.hpp PlanAt::view 的契约, 与盘上日 DiskDay 对仗) 经 col 取链日的行 (今天只取已收行)
 //   数学档: TS 一侧 (intraday/Bar.cpp) 与 FeedBar 同为 PRECISE, CS 一侧 (intraday/BarCs.cpp) 与 StageCs 同为 FAST —— 逐位同回测全系于此
 // ============================================================================
 class Bar {

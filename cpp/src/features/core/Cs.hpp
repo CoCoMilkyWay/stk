@@ -3,9 +3,9 @@
 #include "features/method/Cs.hpp"      // cs::<Tf> / cs::<Method> + NeutralRank::Ctx + NEUTRAL_RANK_* 源列
 #include "features/pool/Panel.hpp"     // pool::Panel (cs_valid 当日成员位)
 #include "features/schema/MetaCol.hpp" // metacol::data_valid
-#include "features/store/Lib.hpp"
-#include "features/store/Plane.hpp" // 上游读: Source / load_src (与读端同一份)
-#include "features/store/Store.hpp"
+#include "features/store/file/Lib.hpp"
+#include "features/store/read/Load.hpp" // 上游读: Source / load_src (与读端同一份)
+#include "features/store/write/Store.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include <algorithm>
 #include <array>
@@ -43,7 +43,7 @@ namespace features::core {
 //   一致性锚 (回测 = 实盘): CS 只通过秒网格张量行 (cs_col + cs_valid) 看世界,
 //   看不到 tick / 订单簿 / 事件到达顺序. TS 行是资产局部纯函数 (见 lob/core/Core.hpp),
 //   所以 CS 在 t 的输入对重放调度不变 —— 一致性由这个输入契约保证, 与"CS 是流式
-//   伴随还是整日后扫"无关. 回测按日流控 (cs_try_open 等全部 TS 写完, 见 store/Store.hpp),
+//   伴随还是整日后扫"无关. 回测按日流控 (cs_try_open 等全部 TS 写完, 见 store/write/Store.hpp),
 //   实盘由 feed 层按墙钟逐秒驱动 —— 两种调度下每行的输入相同, 输出逐值相同.
 //
 //   无回环: 特征层是单向 DAG (逐笔 → TS → 张量 → CS 列 = 终端输出, TS 不回读 CS).

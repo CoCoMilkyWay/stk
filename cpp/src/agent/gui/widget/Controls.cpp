@@ -203,8 +203,7 @@ void scope_row(state::SharedData &data, agent::Scope &o, features::gui::PoolMark
       marks = features::gui::pool_marks();
       marks.factors = app::catalog::pool_factors(o.level);
     }
-    if (const std::optional<features::PoolId> p = features::gui::pool_items(data, features::store::pool_id(o.pool), marks, "##pool_order", {.tiers = true, .code = true}))
-      o.pool = features::store::pool_def(*p).name;
+    features::gui::pool_items(data, o.pool, marks, "##pool_order", {.tiers = true, .code = true});
     ImGui::EndCombo();
   }
   const std::vector<app::Choice> lvs = app::catalog::levels();

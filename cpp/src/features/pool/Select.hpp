@@ -7,7 +7,7 @@
 //   交易日 d 的收益 = close_d / 前收 − 1 (前收 = 行 d−1 的 pre_close, 已除权; d 无成交 → 0) ⇒ grow = 后复权收盘价, 不看可成交 (与行情侧价格指数同口径)
 #include "features/pool/Panel.hpp" // Temp (实盘临时日)
 #include "features/schema/Pool.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/base/container/Csr.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/base/thread/Progress.hpp"

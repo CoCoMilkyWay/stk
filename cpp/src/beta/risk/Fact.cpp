@@ -3,7 +3,7 @@
 #include "data/asset/Info.hpp"
 #include "data/asset/Notice.hpp"       // kAfterClose
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
-#include "features/store/Reader.hpp"
+#include "features/store/read/Reader.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/thread/Exec.hpp"

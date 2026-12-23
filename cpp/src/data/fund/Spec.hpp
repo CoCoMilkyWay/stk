@@ -3,11 +3,11 @@
 //   Spec   元描述 (本文件): 落盘形态 Shape × 快照 Snap × 数据源 src, 写读两侧共用
 //          因果安全 (vd / drop) 在 Spec 层; 传输细节 (表名 / 键列 / 参数 / 列型) 在 src 层
 //   Task   一次抓取 (本文件): 表 × 分片键 at × 窗口 × 写法 —— Remote::fetch 与 Store::put 的共同输入
-//   Store  本地: 清单 Catalog + 轮视图 Round + 分片槽 slots / frozen + 唯一读点 read / 唯一写点 put (Store.hpp)
-//   Remote 远端: Clients + fetch(clients, task) → Table, 各源同骨架 (Remote.hpp)
-//   sync   写侧: plan(s, r) → Task 列表, 逐个 put(fetch) (Sync.hpp)
+//   Store  本地: 清单 Catalog + 轮视图 Round + 分片槽 slots + read / put (Store.hpp)
+//   Remote 远端: Client + fetch(client, task) → Table, 各源同骨架 (Remote.hpp)
+//   sync   写侧: plan(s, r, out) → Task, 逐个 put(fetch) (Sync.hpp)
 //   Lane   道 (本文件): 数据源 × 形类, 同步开关 / 进度 / Sync 页分节的同一单位
-//   audit  核侧: plan(s, r, keep) → Unit 列表, run(clients, unit) → Sheet, repair → Task 列表, Book (Audit.hpp)
+//   audit  核侧: plan(frozen, keep) → Unit, 逐个 put(run), repair → Task (Audit.hpp)
 //   Scan   读侧: split → fold → merge; Month / Meta / 最新日 / Daily 同一 Rows 视图 (Scan.hpp)
 //
 // 依赖单向: fund → api/{bigquant, tushare, cninfo}::Client (纯传输, 不知 Spec)
@@ -179,7 +179,7 @@ constexpr bool overlap(Ymd a, Ymd b) { return a == b || group_of(Grain::Month, a
 enum class Write { Replace,
                    Append };
 
-// 一次抓取 = 表 × 分片键 × 窗口 × 写法; 落盘 = put(t, fetch(clients, t))
+// 一次抓取 = 表 × 分片键 × 窗口 × 写法; 落盘 = put(t, fetch(client, t))
 //   at: 0 = _meta, m * 100 = Month (YYYYMM00), d = Daily (YYYYMMDD)
 //   Append: 仅 Month·All 开放月, w.lo = 水位 + 1
 //   Daily : 一日一任务, at = d, w = [d, d], 恒 Replace

@@ -7,7 +7,7 @@
 #include "features/node/label/LabelRows.hpp" // LabelRows (标签列落盘行)
 #include "features/node/meta/Meta.hpp"       // MetaTracker (ts_valid)
 #include "features/schema/Input.hpp"
-#include "features/store/Store.hpp"
+#include "features/store/write/Store.hpp"
 #include "lib/base/file/Snap.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/time/Date.hpp"

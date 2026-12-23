@@ -4,7 +4,7 @@
 #include "features/fund/Panel.hpp"
 #include "features/intraday/Bar.hpp"
 #include "features/intraday/Status.hpp"
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/rule/Sec.hpp"
 #include "market/quote/base/Quote.hpp"

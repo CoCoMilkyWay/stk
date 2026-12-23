@@ -9,7 +9,7 @@
 #include "features/compute/TierOps.hpp"   // tier_ops
 #include "features/fund/Panel.hpp"
 #include "features/schema/Levels.hpp" // TierId / PerTier / PerLib
-#include "features/store/Lib.hpp"
+#include "features/store/file/Lib.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/base/time/Date.hpp"
 
@@ -71,7 +71,7 @@ void remove_lib(features::LibId id);
 // ============================================================================
 
 // 核布局: 按档. 预取 / 截面 / 落盘核数: 各自按日轮转, 从时序让核 (Lob 时序是瓶颈, 不让).
-// 日环深 / 领养不在这里: 环深启动时按内存预算一次定死, 领养由领跑核在日环边自收敛 (见 store/Store.hpp / TsSchedule)
+// 日环深 / 领养不在这里: 环深启动时按内存预算一次定死, 领养由领跑核在日环边自收敛 (见 store/write/Store.hpp / TsSchedule)
 struct Cores {
   features::PerTier<int> pf{{1, 1}};
   features::PerTier<int> cs{{1, 1}};

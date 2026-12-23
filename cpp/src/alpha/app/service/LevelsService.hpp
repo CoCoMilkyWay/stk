@@ -2,12 +2,16 @@
 //   要读全部层的权重文件, 不占 GUI 线程; 新请求覆盖旧的 (lib/base/thread/Service.hpp).
 #pragma once
 
-#include "alpha/factors/Table.hpp"
+#include "alpha/factors/model/Level.hpp"
 #include "lib/base/thread/Service.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
+
+namespace features {
+struct Feature;
+}
 
 namespace alpha::app {
 

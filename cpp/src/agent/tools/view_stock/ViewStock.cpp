@@ -323,7 +323,7 @@ ResPtr run_view_stock(const Call &c, Bay &bay) {
   const bool day = !c.str("date").empty();
   if (day && !(c.str("from").empty() && c.str("to").empty()))
     return fail("date: 给了 date 看那一天, 不给 from / to (看多日不给 date)", "date 与 from / to 不同给");
-  if (day && bay.env.fsc.ft->seg == 1)
+  if (day && bay.env.factor_scope.ft->seg == 1)
     return fail("date: 日层每天只有一行, 不给 date (看多日)", "日层不看一天");
   if (!day && !c.str("rows").empty())
     return fail("rows: 只在给了 date 时用 (看那一天的逐行)", "rows 只在一天模式用");
