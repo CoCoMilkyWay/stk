@@ -1,6 +1,6 @@
 #include "agent/app/Catalog.hpp"
-#include "agent/engine/base/Text.hpp"
 #include "features/engine/store/file/Pools.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include "alpha/engine/factors/model/Scope.hpp"
 #include "alpha/engine/factors/model/Table.hpp"
@@ -9,6 +9,7 @@
 #include "shared/app/SharedData.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 namespace agent::app {
@@ -39,7 +40,9 @@ std::vector<Choice> levels() {
     out.push_back({l.id, l.name});
   return out;
 }
+namespace {
 std::shared_ptr<const alpha::factors::FeatureTable> table(int level) { return alpha::factors::table_of(alpha::factors::factor_level_id(level)); }
+} // namespace
 std::vector<Choice> holds(int level) {
   std::vector<Choice> out;
   const rule::Holds hl = table(level)->y.holds;

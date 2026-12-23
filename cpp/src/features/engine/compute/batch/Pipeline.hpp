@@ -12,10 +12,7 @@
 #include "features/engine/store/file/Lib.hpp"
 #include "features/engine/store/write/Snap.hpp"
 #include "features/engine/store/write/Store.hpp"
-#include "lib/base/file/Snap.hpp"
 #include "lib/base/hash/Hash.hpp"
-#include "lib/base/log/Log.hpp"
-#include "lib/base/log/Profiler.hpp"
 #include "lib/base/os/Affinity.hpp"
 #include "lib/base/os/Sys.hpp" // memory_usage (日环内存预算)
 
@@ -30,8 +27,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
-#include <utility>
 #include <vector>
 
 namespace features::compute {

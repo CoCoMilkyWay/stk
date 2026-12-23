@@ -1,7 +1,5 @@
 #pragma once
 
-#include "features/engine/schema/TimeIndex.hpp"
-#include "features/engine/store/read/Request.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
 #include "lib/math/distribution/PdfSnap.hpp"
 
 #include <cstdint>

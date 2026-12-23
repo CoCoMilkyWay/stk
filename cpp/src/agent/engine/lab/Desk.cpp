@@ -1,8 +1,8 @@
 // Desk — 评估路径调 run_jobs (alpha/engine/factors/jobs/Jobs.hpp), CMake 列入 MATH_PRECISE 源.
 #include "agent/engine/lab/Desk.hpp"
-#include "agent/engine/base/Text.hpp"
 #include "agent/engine/lab/Lab.hpp"
 #include "features/engine/store/file/Pools.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include "alpha/engine/factors/jobs/Jobs.hpp"
 #include "alpha/engine/factors/library/File.hpp"

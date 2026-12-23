@@ -123,7 +123,8 @@ PortfolioItem Resolver::resolve(const PortfolioEntry &e) {
       if (!h.weighted() || h.expr != e.expr)
         continue;
       if (!it.libs) {
-        const auto use = ft->x.use(ft->reparse(e.expr));
+        const factor::expr::Expr expr = ft->reparse(e.expr);
+        const auto use = ft->x.use(expr);
         it.libs = use.libs(features::store::pool_id(e.pool));
         if (use.target)
           it.live_block = "N 元回归要标签 (目标叶 " + use.target->code + "), 盘中不可算";

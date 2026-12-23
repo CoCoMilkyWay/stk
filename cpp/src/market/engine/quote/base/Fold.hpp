@@ -20,8 +20,6 @@
 #include "lib/rule/Members.hpp"
 #include "market/engine/quote/base/Bars.hpp"
 
-#include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstddef>
 #include <span>

@@ -13,7 +13,6 @@
 #include "lib/base/thread/Progress.hpp"
 
 #include <atomic>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>

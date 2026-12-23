@@ -2,6 +2,7 @@
 #include "alpha/engine/factors/model/Result.hpp" // kBufMinHold
 #include "features/engine/store/file/Pools.hpp"
 #include "shared/gui/table/Columns.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"

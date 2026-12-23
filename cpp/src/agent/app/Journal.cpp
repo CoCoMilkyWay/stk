@@ -2,6 +2,7 @@
 #include "agent/app/Mine.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/engine/base/Text.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/disk/Json.hpp"
 

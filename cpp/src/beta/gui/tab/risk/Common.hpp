@@ -2,14 +2,13 @@
 
 #include "beta/engine/risk/Text.hpp"
 #include "beta/gui/tab/TabRisk.hpp"
-#include "beta/gui/widget/RiskBadge.hpp"
 #include "data/engine/asset/Info.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
-#include "lib/base/time/Date.hpp"
 #include "shared/gui/chart/Palette.hpp"
 #include "shared/gui/table/Columns.hpp"
-#include "shared/gui/widget/Widget.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include <cassert>
 #include <string>

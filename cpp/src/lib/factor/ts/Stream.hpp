@@ -24,7 +24,6 @@
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
 #pragma once
 
-#include "lib/factor/contract/Call.hpp"
 #include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
 #include "lib/factor/contract/Scalar.hpp"

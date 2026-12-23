@@ -11,7 +11,6 @@
 #include "shared/gui/table/Columns.hpp"
 #include "shared/gui/table/Sort.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>

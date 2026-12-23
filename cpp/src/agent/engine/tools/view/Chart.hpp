@@ -10,7 +10,6 @@
 
 #include "lib/base/hash/Hash.hpp"
 #include "lib/factor/search/Space.hpp"
-#include "lib/factor/stat/book/Book.hpp"
 #include "lib/rule/Annual.hpp"
 
 #include <random>

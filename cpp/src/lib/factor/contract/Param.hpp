@@ -1,7 +1,6 @@
 #pragma once
 
 #include "lib/rule/Label.hpp"
-#include <cstdint>
 
 namespace factor {
 

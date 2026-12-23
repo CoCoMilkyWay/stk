@@ -1,4 +1,5 @@
 #include "market/gui/widget/Notice.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "shared/gui/widget/Widget.hpp"
 

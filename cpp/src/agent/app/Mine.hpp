@@ -12,7 +12,6 @@
 #pragma once
 
 #include "agent/app/Journal.hpp"
-#include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/mind/Mind.hpp"
 #include "agent/engine/rig/Rig.hpp"
 #include "nlohmann/json.hpp"

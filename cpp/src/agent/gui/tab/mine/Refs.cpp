@@ -1,5 +1,6 @@
 // Agent → Mine 页: 参考 —— 发给 agent 的特征表 / 算子表 / 工具表 + 本会话要求
 #include "agent/gui/tab/mine/Common.hpp"
+#include "lib/base/text/Str.hpp"
 
 namespace agent::gui::detail {
 

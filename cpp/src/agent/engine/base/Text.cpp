@@ -1,4 +1,5 @@
 #include "agent/engine/base/Text.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/math/order/Rank.hpp"
 #include <chrono>
 #include <ctime>

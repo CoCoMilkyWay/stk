@@ -1,4 +1,5 @@
 #include "shared/gui/chart/DayAxis.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 namespace kit {
 

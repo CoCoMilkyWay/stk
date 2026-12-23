@@ -1,4 +1,5 @@
 // Ledger — 依赖受控浮点: CMake MATH_PRECISE 源.
+#include "alpha/engine/factors/load/Load.hpp"
 #include "alpha/engine/portfolios/ledger/Basket.hpp"
 #include "features/engine/store/file/Pools.hpp"
 
@@ -25,9 +26,9 @@ namespace {
 constexpr const char *kPoolValCols[kPoolVals] = {"pl_npp_ttm", "bs_eq", "pl_rev_ttm", "cf_ocf_ttm", "dy_ttm", "rz_bal", "rq_bal"};
 
 // 估值七口的日频输入叶 (bar.1d.<kPoolValCols[m]>, 日层叶表里)
-std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
+std::array<factors::LeafId, kPoolVals> pool_val_leaves(const factors::FeatureTable &ft) {
   const std::string pre = std::string(features::tier_name(features::TierId::Bar)) + "." + features::kLevelToken[features::L_1day] + ".";
-  std::array<LeafId, kPoolVals> v{};
+  std::array<factors::LeafId, kPoolVals> v{};
   for (int m = 0; m < kPoolVals; ++m) {
     const auto it = ft.x.index.find(pre + kPoolValCols[m]);
     assert(it != ft.x.index.end() && "估值列不在 bar.1d 叶表里");
@@ -39,13 +40,13 @@ std::array<LeafId, kPoolVals> pool_val_leaves(const FeatureTable &ft) {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr int kBasketFields = 1 + rule::flow_fields(false); // 篮子 / 个股账的线字段: 收益 + 两侧量 + 卖不出的量 (不付冲击)
 
-using ValLeaves = std::array<const Leaf *, kPoolVals>;
+using ValLeaves = std::array<const factors::Leaf *, kPoolVals>;
 
 // 当日市值作分母。股息率先按前日市值还原分红额, 两融余额另留原值。
 void stock_profile(Profile &out, size_t dst, const ValLeaves &leaf, size_t src, double cap, double prev) {
   out.cap.v[dst] = static_cast<float>(cap);
   for (size_t m = 0; m < kPoolVals; ++m) {
-    const Leaf &f = *leaf[m];
+    const factors::Leaf &f = *leaf[m];
     if (!f.m[src])
       continue;
     const float x = f.v[src];
@@ -133,26 +134,26 @@ void Profile::reset(int lines, int days, bool alternate) {
     x.reset(alternate ? lines : 0, alternate ? days : 0, kNaN);
 }
 
-BasketPass::BasketPass(const FactorScope &sc) : sc_(sc) {
+BasketPass::BasketPass(const factors::FactorScope &sc) : sc_(sc) {
   assert(sc.ft->seg == 1 && features::store::pool_id(sc.pool) == features::kAllPool && "池篮子在 all 池日层评估域");
   assert(sc.ft->y.has(rule::kHoldT1) && "篮子须有 T+1 标签 (日层: 池指数 C(行) → C(D+1); 标签取原料带)");
 }
 
-Need BasketPass::need() const {
-  const FeatureTable &ft = *sc_.ft;
-  const std::array<LeafId, kPoolVals> val = pool_val_leaves(ft);
+factors::Need BasketPass::need() const {
+  const factors::FeatureTable &ft = *sc_.ft;
+  const std::array<factors::LeafId, kPoolVals> val = pool_val_leaves(ft);
   // Y 只装门控 (标签取原料带 Strip, 与 Beta 选池账同一份); 前后带按 T+1 的交接链
-  return {.x = {val.begin(), val.end()}, .bands = bands_of(0, rule::Holds::of({rule::kHoldT1}), ft.seg), .work = {.cell = sizeof(features::PoolMask)}, .fixed = bytes()};
+  return {.x = {val.begin(), val.end()}, .bands = factors::bands_of(0, rule::Holds::of({rule::kHoldT1}), ft.seg), .work = {.cell = sizeof(features::PoolMask)}, .fixed = bytes()};
 }
 
-Bytes BasketPass::bytes() {
+factors::Bytes BasketPass::bytes() {
   const double nl = static_cast<double>(features::pool::basket_table().size());
   constexpr double f = sizeof(float);
   return {.cell = (kBasketFields + 2 + kPoolVals + kMarginVals) * f, .day = nl * (kBasketFields + 2 + 2 * kPoolVals + kMarginVals) * f};
 }
 
-Rc BasketPass::init(Lease &F, const Job &j) {
-  const Domain &dm = j.dm;
+factors::Rc BasketPass::init(factors::Lease &F, const factors::Job &j) {
+  const factors::Domain &dm = j.dm;
   assert(dm.pool == features::kAllPool && j.seg() == 1 && dm.rs.has(features::kAllBar));
   assert(j.n.x.size() == kPoolVals && "篮子作业的 X 叶 = 估值七叶 (need)");
   pk_ = features::pool::picks(dm.rs.lib(), dm.rs.libs.dates(features::kAllBar), F.cancel, F.progress);
@@ -172,16 +173,17 @@ Rc BasketPass::init(Lease &F, const Job &j) {
   books.stock.reset(A, P, false);
   books.basket.pf.reset(nl, P, true);
   books.stock.pf.reset(A, P, false);
-  return Rc::Ok;
+  return factors::Rc::Ok;
 }
 
-Rc BasketPass::block(Lease &F, const Block &c) {
-  base::exec::ForkJoin &ex = F.S.ex;
+factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
+  factors::Store &store = F.S;
+  base::exec::ForkJoin &ex = store.ex;
   F.progress.begin(base::Phase::Running, n_);
   F.progress.publish(c.k);
   const features::pool::Strip &s = *pk_->strip;
   const features::pool::BasketTable &bt = features::pool::basket_table();
-  const YPlanes &y = c.y;
+  const factors::YPlanes &y = c.y;
   const st::Span &sp = c.s;
   assert(sp.g.S == 1 && y.hd.n == 0 && y.gate);
   const rule::Hold hd = hold_on(rule::kHoldT1, sp.g);
@@ -258,7 +260,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
     }
   });
   F.progress.publish(1);
-  return Rc::Ok;
+  return factors::Rc::Ok;
 }
 
 } // namespace alpha::portfolios

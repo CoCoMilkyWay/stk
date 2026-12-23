@@ -3,11 +3,11 @@
 
 #include "agent/engine/rig/Action.hpp"
 #include "agent/engine/rig/Tools.hpp"
-#include "agent/engine/tools/ask_human/AskHuman.hpp"
-#include "agent/engine/tools/eval_factor/EvalFactor.hpp"
-#include "agent/engine/tools/view/View.hpp"
-#include "agent/engine/tools/view_book/ViewBook.hpp"
-#include "agent/engine/tools/view_stock/ViewStock.hpp"
+#include "agent/engine/tools/ask_human/AskHuman.hpp"     // IWYU pragma: export
+#include "agent/engine/tools/eval_factor/EvalFactor.hpp" // IWYU pragma: export
+#include "agent/engine/tools/view/View.hpp"              // IWYU pragma: export
+#include "agent/engine/tools/view_book/ViewBook.hpp"     // IWYU pragma: export
+#include "agent/engine/tools/view_stock/ViewStock.hpp"   // IWYU pragma: export
 
 namespace agent {
 

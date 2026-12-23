@@ -1,5 +1,6 @@
 #include "agent/engine/rig/Notes.hpp"
 #include "agent/engine/base/Text.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/disk/Disk.hpp"
 
 #include <algorithm>

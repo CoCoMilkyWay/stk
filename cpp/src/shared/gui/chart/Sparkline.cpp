@@ -1,5 +1,8 @@
 #include "shared/gui/chart/Sparkline.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace kit {
 
 bool spark_visible(ImVec2 size) {

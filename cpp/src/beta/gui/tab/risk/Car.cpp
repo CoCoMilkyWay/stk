@@ -1,5 +1,7 @@
 #include "beta/gui/tab/risk/Common.hpp"
+#include "beta/gui/widget/RiskBadge.hpp"
 #include "implot.h"
+#include "shared/gui/theme/Theme.hpp"
 
 #include <cmath>
 

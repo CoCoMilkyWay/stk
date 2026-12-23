@@ -1,6 +1,6 @@
 // Features → OrderFlow 页: 筛选栏 / 资产滑条 / 状态栏 / 热力图与事件控件
+#include "data/engine/asset/Asset.hpp"
 #include "features/gui/tab/order_flow/Common.hpp"
-#include "shared/app/SharedData.hpp"
 
 #include "data/engine/fund/Derive.hpp"
 #include "shared/gui/chart/DayAxis.hpp"
@@ -15,7 +15,7 @@ namespace features::gui::detail {
 // Asset Filter + Selector (筛选口径同 Market → ASSET, 数据换成锚点日的逐日 PIT)
 // ============================================================================
 
-void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
+void render_asset_filter_bar(size_t asset_count, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
   app::OrderFlow::Filter &f = v.filter;
 
   // ST/Listed/Board 与 Market → ASSET 共用控件 (shared/gui/widget/AssetFilter.hpp);
@@ -39,7 +39,7 @@ void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickVi
   // 候选数 / 锚点日
   ImGui::SameLine();
   if (pick && pick->gen == v.want.gen && !pick->meta.empty()) {
-    ImGui::TextColored(kit::theme::kOk, "%zu/%zu", v.cands.val.idx.size(), data.asset.items.size());
+    ImGui::TextColored(kit::theme::kOk, "%zu/%zu", v.cands.val.idx.size(), asset_count);
     if (ImGui::IsItemHovered())
       kit::tip("%s 通过筛选的资产数 / 总数\n"
                "• 状态取自前一交易日 L_1day 行 (ST / 上市 / 行业)\n"
@@ -53,7 +53,7 @@ void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickVi
 
 // 资产选择 = 候选序位拖动条 (无下拉菜单): 条面覆盖显示 "代码-市场-名称[ST] 序位/总数",
 // 与筛选栏同行右侧; 滚轮在条上 ±1 个价位微调 (拖动条一像素可能跨多个资产)
-void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick) {
+void render_asset_slider(const data::asset::Asset &assets, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick) {
   const std::vector<size_t> &cands = ui.pick.cands.val.idx;
 
   ImGui::SameLine();
@@ -70,7 +70,7 @@ void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const 
 
   // 候选可能建于上一件 (新代在途), ST 标记按现件尽力显示
   const uint8_t rw = pick && ui.asset < pick->meta.size() ? pick->meta[ui.asset].risk_warn : 0;
-  const auto &asset = data.asset.items[ui.asset];
+  const auto &asset = assets.items[ui.asset];
   char overlay[256];
   std::snprintf(overlay, sizeof(overlay), "%s-%s-%s%s  %d/%d",
                 asset.asset_code.c_str(), rule::kExchDefs[asset.exch].name, asset.asset_name.c_str(),

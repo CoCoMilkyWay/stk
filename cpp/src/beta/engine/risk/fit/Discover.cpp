@@ -6,12 +6,10 @@
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/thread/Exec.hpp"
-#include "lib/disk/Disk.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cassert>
-#include <cmath>
 #include <iterator>
 #include <span>
 #include <string>

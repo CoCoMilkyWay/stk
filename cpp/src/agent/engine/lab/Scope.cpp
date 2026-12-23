@@ -1,5 +1,4 @@
 #include "agent/engine/lab/Scope.hpp"
-#include "agent/engine/base/Text.hpp"
 
 #include "alpha/engine/factors/model/Scope.hpp"
 #include "alpha/engine/factors/model/Table.hpp"

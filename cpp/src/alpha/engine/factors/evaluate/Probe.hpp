@@ -9,6 +9,7 @@
 #pragma once
 
 #include "alpha/engine/factors/load/Job.hpp" // Block / Job / LedgerLines
+#include "alpha/engine/factors/model/Result.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/stat/book/Book.hpp"
@@ -19,7 +20,6 @@
 #include "lib/math/distribution/Kll.hpp"
 #include "lib/math/distribution/PdfSnap.hpp" // AggPdf
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>

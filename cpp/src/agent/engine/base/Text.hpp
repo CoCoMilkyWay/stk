@@ -7,13 +7,9 @@
 #include "lib/base/text/Format.hpp"
 #include "lib/base/text/Str.hpp"
 
-#include <algorithm>
 #include <cassert>
-#include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <filesystem>
-#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <span>

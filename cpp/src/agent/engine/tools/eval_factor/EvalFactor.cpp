@@ -5,6 +5,7 @@
 #include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/lab/Lab.hpp"
 #include "agent/engine/rig/Feed.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include "alpha/engine/factors/jobs/Jobs.hpp"
 #include "alpha/engine/factors/library/File.hpp"

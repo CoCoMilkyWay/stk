@@ -2,6 +2,7 @@
 #include "agent/engine/base/Text.hpp"
 #include "lib/base/net/Http.hpp"
 #include "lib/base/net/NetLog.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/disk/Json.hpp"
 #include "nlohmann/json.hpp"
 

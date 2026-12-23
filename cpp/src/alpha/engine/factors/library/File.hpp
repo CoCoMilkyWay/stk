@@ -34,7 +34,6 @@
 
 #include "alpha/engine/factors/model/Result.hpp"
 #include "alpha/engine/factors/model/Scope.hpp"
-#include "lib/factor/stat/model/Roll.hpp" // Roll (因子表 score 与 Search 同一份目标)
 
 #include <atomic>
 #include <optional>

@@ -1,6 +1,7 @@
 #include "features/gui/widget/Selection.hpp"
 #include "features/engine/store/file/Pools.hpp"
 #include "features/gui/widget/PoolTip.hpp"
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Widget.hpp"
 
 #include <cstdio>

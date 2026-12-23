@@ -7,10 +7,8 @@
 #include "agent/engine/base/Config.hpp" // kGateMin / kGateTurn / kGateName
 #include "agent/engine/lab/Step.hpp"
 #include "lib/factor/stat/model/Mode.hpp" // Ret
-#include "lib/rule/Fee.hpp"
 #include "lib/rule/Label.hpp"
 
-#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>

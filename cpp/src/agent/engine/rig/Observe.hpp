@@ -4,34 +4,28 @@
 #include "agent/engine/base/Text.hpp"
 #include "agent/engine/lab/Lab.hpp"
 #include "agent/engine/rig/Tools.hpp"
+#include "alpha/engine/factors/model/Result.hpp"
+#include "alpha/engine/factors/model/Table.hpp"
 #include "features/engine/store/file/Lib.hpp"
 #include "features/engine/store/file/Pools.hpp"
 
-#include "alpha/engine/factors/evaluate/Engine.hpp"
 #include "data/engine/fund/Axis.hpp"
-#include "lib/base/log/Profiler.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/expr/Expr.hpp"
-#include "lib/factor/stat/rank/Pos.hpp"
-#include "lib/factor/stat/rank/Row.hpp"
 #include "lib/factor/stat/reduce/Fold.hpp"
 #include "lib/math/stat/Stat.hpp"
 #include "lib/rule/Geo.hpp"
 #include "lib/rule/Sec.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <iterator>
-#include <numeric>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace agent {

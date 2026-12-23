@@ -9,13 +9,11 @@
 #include "alpha/engine/portfolios/model/Portfolio.hpp"
 #include "lib/base/container/Lru.hpp"
 
-#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cassert>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>

@@ -1,5 +1,7 @@
 #include "features/engine/schema/Integrity.hpp"
 #include "features/gui/tab/table/Common.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <array>

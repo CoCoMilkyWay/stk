@@ -1,4 +1,5 @@
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include <array>
 #include <cstdio>

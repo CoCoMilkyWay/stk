@@ -27,7 +27,7 @@ APP_NAME = "main"
 #   "production"  -O2   -         关    直接运行 (NDEBUG)            -
 MODE = "assert"
 
-BUILD = False
+BUILD = True
 FORMAT = True
 LINT = False
 

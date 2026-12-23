@@ -62,7 +62,6 @@
 #include "lib/base/time/Date.hpp"
 #include "market/engine/quote/base/Fold.hpp"
 #include "market/engine/quote/base/Quote.hpp"
-#include "market/engine/quote/base/Timing.hpp"
 #include "market/engine/quote/route/Route.hpp"
 
 #include <algorithm>

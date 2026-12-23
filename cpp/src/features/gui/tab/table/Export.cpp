@@ -4,6 +4,7 @@
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
 
+#include <atomic>
 #include <cassert>
 #include <mutex>
 #include <sstream>
@@ -15,9 +16,12 @@ namespace features::gui {
 // 特征表落地 JSON (给人看: 列表的 JSON 列, 一行一特征; 手写外层, 一行一 dump)
 // ============================================================================
 
-void save_feature_table_json(LibId id, const app::Preview &pv) {
+void save_feature_table_json(const app::Preview &pv) {
   using namespace detail;
-  const store::Lib lib = store::load_lib(id);
+  std::lock_guard<std::mutex> preview_lock(pv.mutex);
+  if (pv.phase.load(std::memory_order_acquire) != base::Phase::Done)
+    return;
+  const store::Lib lib = store::load_lib(pv.spec.lib);
   assert(lib.ready() && "features.json: 当前库未建");
 
   std::ostringstream file;
@@ -28,7 +32,6 @@ void save_feature_table_json(LibId id, const app::Preview &pv) {
   file << " \"end_date\": " << Json(base::dash(lib.dates.back())).dump() << ",\n";
   file << " \"preview\": {\"rounds\": " << app::Preview::kRounds << ", \"assets_per_round\": " << app::Preview::kDraw << "},\n";
 
-  std::lock_guard<std::mutex> preview_lock(pv.mutex);
   bool first_level = true;
   for (size_t level = 0; level < kLevelCount; ++level) {
     if (!has_level(lib.tier(), level))

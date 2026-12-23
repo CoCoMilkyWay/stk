@@ -1,8 +1,9 @@
 // doc.read — 读研报: id / part / sec / skip → 标注卡 (元信息 · 阶段 · 结论 · 引用 · 因子) / 目录 / 某节原文 → 列表版式 ⇄ 没做成 (id / sec / skip 不成)
 #include "agent/engine/base/Config.hpp"
-#include "agent/engine/base/Text.hpp"
 #include "agent/engine/rig/Feed.hpp"
 #include "agent/engine/tools/doc/Corpus.hpp"
+#include "lib/base/text/Format.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include "lib/base/time/Date.hpp"
 

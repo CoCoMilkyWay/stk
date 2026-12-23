@@ -1,5 +1,7 @@
 // Agent → Mine 页: 现在在干什么 + 会话累计 + 工具用量条
 #include "agent/gui/tab/mine/Common.hpp"
+#include "lib/base/text/Str.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "shared/gui/table/Columns.hpp"
 #include "shared/gui/widget/Widget.hpp" // text_right

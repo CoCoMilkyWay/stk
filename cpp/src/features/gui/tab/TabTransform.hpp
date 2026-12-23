@@ -18,9 +18,9 @@
 #include "features/app/service/StreamService.hpp"
 #include "features/gui/widget/Analysis.hpp"
 
-namespace state {
-struct SharedData;
-}
+namespace data::asset {
+struct Asset;
+} // namespace data::asset
 
 namespace features::gui {
 
@@ -48,6 +48,6 @@ struct TabTransformState {
   double series_y_min = -1.0, series_y_max = 1.0;
 };
 
-void render_tab_transform(app::StreamService<app::Transform> &service, state::SharedData &data, const ColRef *feature, TabTransformState &ui);
+void render_tab_transform(app::StreamService<app::Transform> &service, const data::asset::Asset &assets, const ColRef *feature, TabTransformState &ui);
 
 } // namespace features::gui

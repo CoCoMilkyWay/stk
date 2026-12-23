@@ -17,10 +17,8 @@
 //   只依赖主题与 ImGui (不含非有限值的用法): -ffast-math 档的页面也可放心引
 
 #include "imgui.h"
-#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Tip.hpp"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>

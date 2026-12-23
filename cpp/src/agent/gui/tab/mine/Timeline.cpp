@@ -1,6 +1,8 @@
 // Agent → Mine 页: 时间线 (与 agent 的全部交互, 一件一条)
 #include "agent/gui/tab/mine/Common.hpp"
 #include "agent/gui/widget/ToolResult.hpp"
+#include "lib/base/text/Str.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "agent/engine/tools/eval_factor/EvalFactor.hpp"
 #include "agent/engine/tools/registry/Registry.hpp"

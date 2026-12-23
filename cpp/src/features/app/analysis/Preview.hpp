@@ -1,7 +1,7 @@
 #pragma once
 
-#include "features/app/analysis/Analysis.hpp"
 #include "features/engine/schema/Integrity.hpp"
+#include "features/engine/store/read/Request.hpp"
 #include "lib/base/thread/Progress.hpp"
 
 #include <array>
@@ -76,7 +76,7 @@ struct Preview : base::Published {
   };
 
   struct Spec {
-    TierId tier = TierId::Lob;                      // 预览的档 (= 主库档; UI 按 (档, 层) 取格)
+    LibId lib = kAllBar;                            // 快照所属主库, 也是导出目标
     std::array<store::ReadPlan, kLevelCount> plans; // 每层预览列 (主库该层, metadata 下标升序, 不含 META 类); 空 = 该层不跑
     std::array<size_t, kLevelCount> n_features{};   // 每层特征总数 (cells 尺寸)
     std::array<size_t, 2> cage{};                   // price 笼 {lim_dn, lim_up}: all Bar 库 L_1day 字段表下标
@@ -89,9 +89,9 @@ struct Preview : base::Published {
   Spec spec;
   Snap snap;
 
-  // (持锁) (档, 层, 列) 的格; 非预览档 / 越界 = 空格
-  const Cell &cell(TierId t, size_t level, size_t col) const;
-  const Cell &cell(const ColRef &c) const { return cell(c.tier(), c.level, c.col); }
+  // (持锁) (库, 层, 列) 的格; 非预览库 / 越界 = 空格
+  const Cell &cell(LibId lib, size_t level, size_t col) const;
+  const Cell &cell(const ColRef &c) const { return cell(c.lib, c.level, c.col); }
 
   Preview();
   ~Preview();

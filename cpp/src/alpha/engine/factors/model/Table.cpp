@@ -46,7 +46,7 @@ std::string FeatureTable::label_leaf(rule::HoldId hold) const {
   if (!y.has(hold))
     return {};
   const Col &c = y.lab[hold].lv;
-  return std::string(features::tier_name(c.tier)) + "." + features::kLevelToken[c.level] + "." + feature->meta(c.tier).features[c.level][c.col].code;
+  return std::string(features::tier_name(c.tier)) + "." + features::kLevelToken[c.level] + "." + features::meta::features(c.tier, c.level)[c.col].code;
 }
 
 void XCols::Use::add(const FeatureCol &c) {
@@ -106,12 +106,15 @@ factor::expr::Expr FeatureTable::reparse(std::string_view canon) const {
   return e;
 }
 
+namespace {
+
+// LB 列按协议表 (lib/rule/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok
 FeatureTable build_feature_table(FactorLevelId id) {
   const FactorLevel &lv = factor_level(id);
   FeatureTable t;
   t.lv = id;
   t.seg = lv.seg;
-  for (const features::TierId tier : {features::TierId::Lob, features::TierId::Bar}) {
+  for (const features::TierId tier : features::kTierIds) {
     for (size_t l = lv.level; l < features::kLevelCount; ++l) {
       if (!features::has_level(tier, l))
         continue;
@@ -186,7 +189,6 @@ FeatureTable build_feature_table(FactorLevelId id) {
   return t;
 }
 
-namespace {
 struct TableShelf {
   std::mutex mu;
   PerFactorLevel<std::shared_ptr<const FeatureTable>> v;

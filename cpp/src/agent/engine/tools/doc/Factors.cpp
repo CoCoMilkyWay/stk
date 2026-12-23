@@ -2,6 +2,7 @@
 #include "agent/engine/rig/Feed.hpp"
 #include "agent/engine/rig/List.hpp"
 #include "agent/engine/tools/doc/Corpus.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include <algorithm>
 #include <cmath>

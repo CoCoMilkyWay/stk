@@ -6,6 +6,7 @@
 #include "agent/gui/widget/ToolResult.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/text/Str.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "nlohmann/json.hpp"

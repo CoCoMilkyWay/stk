@@ -4,6 +4,7 @@
 #include "lib/base/os/SysMon.hpp"
 #include "shared/gui/chart/Palette.hpp" // ring / band_col
 #include "shared/gui/table/Columns.hpp" // head_row
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Widget.hpp"
 
 #include <array>

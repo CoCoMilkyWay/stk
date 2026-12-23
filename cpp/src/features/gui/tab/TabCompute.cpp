@@ -16,6 +16,7 @@
 #include "shared/gui/chart/Chart.hpp" // kThinFont
 #include "shared/gui/table/Columns.hpp"
 #include "shared/gui/task/Task.hpp"
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Reorder.hpp"
 
 #include "imgui.h"

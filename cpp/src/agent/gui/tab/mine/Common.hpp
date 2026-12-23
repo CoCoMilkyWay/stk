@@ -2,11 +2,11 @@
 //   TabMine = 页签与布局; Session = 会话行; Now = 现在在干什么 + 工具用量条; Timeline = 时间线; Tables = 候选 / 全局记录 / 插话 / 回退; Refs = 特征 / 算子 / 工具表 + 本会话要求
 #pragma once
 
-#include "agent/engine/base/Text.hpp"
 #include "agent/gui/tab/TabMine.hpp"
 #include "agent/gui/tab/Workspace.hpp"
 #include "agent/gui/widget/Controls.hpp"
 #include "lib/base/text/Format.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include <cassert>
 #include <cstdint>

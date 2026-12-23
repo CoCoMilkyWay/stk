@@ -116,8 +116,6 @@ struct FeatureTable {
   // 已校验过的规范串 (scan / 构建器出的模板 / 权重) 再解析; 不成 → assert
   factor::expr::Expr reparse(std::string_view canon) const;
 };
-// LB 列按协议表 (lib/rule/Label.hpp) 拼名定位: Bar 档 lb_<token> / lb_nom_<token> 标签 + lb_entry_ok
-FeatureTable build_feature_table(FactorLevelId lv);
 // 按层缓存的字段表 (每进程代一份, Alpha / Market / Agent 线程安全共享): 首次用到该层时建
 std::shared_ptr<const FeatureTable> table_of(FactorLevelId lv);
 

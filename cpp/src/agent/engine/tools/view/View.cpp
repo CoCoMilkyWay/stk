@@ -7,6 +7,7 @@
 #include "data/engine/fund/Axis.hpp"
 #include "data/engine/fund/Derive.hpp"
 #include "features/engine/schema/Meta.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/math/order/Rank.hpp"
 
 #include "lib/math/stationary/Verdict.hpp"

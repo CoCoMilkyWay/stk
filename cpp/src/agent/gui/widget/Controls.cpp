@@ -1,9 +1,10 @@
 #include "agent/gui/widget/Controls.hpp"
-#include "agent/engine/base/Text.hpp"
 #include "agent/engine/tools/ask_human/AskHuman.hpp"
 #include "lib/base/text/Format.hpp"
+#include "lib/base/text/Str.hpp"
 #include "shared/gui/chart/Palette.hpp"
 #include "shared/gui/table/Columns.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "implot.h"
 #include "shared/gui/widget/Widget.hpp"
@@ -13,7 +14,6 @@
 #include <cstdio>
 #include <functional>
 #include <iterator>
-#include <optional>
 #include <string_view>
 #include <unordered_map>
 

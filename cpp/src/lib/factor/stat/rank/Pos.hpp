@@ -12,7 +12,8 @@
 //   池基准 pool_mean (与因子无关, 装载 / 造数同一份): 池内全部有标签的格各自做多 (InMask), 逐行等权 = 池均线的批收益 mk + 满仓 cap
 #pragma once
 
-#include "lib/factor/stat/rank/Rank.hpp"
+#include "lib/base/os/HostDev.hpp"
+#include "lib/factor/stat/model/View.hpp"
 
 #include <cstddef>
 #include <cstdint>

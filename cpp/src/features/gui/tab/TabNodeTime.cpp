@@ -5,6 +5,7 @@
 #include "features/engine/store/file/Pools.hpp"
 #include "features/gui/widget/Selection.hpp"
 #include "lib/disk/Disk.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "shared/gui/widget/Widget.hpp"

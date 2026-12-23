@@ -7,7 +7,6 @@
 #include "live/engine/client/tdx/probe/Heap.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>

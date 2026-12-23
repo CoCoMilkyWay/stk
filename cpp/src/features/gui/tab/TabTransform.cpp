@@ -1,11 +1,10 @@
 #include "features/gui/tab/TabTransform.hpp"
 #include "data/engine/asset/Asset.hpp"
 #include "features/engine/schema/Integrity.hpp"
-#include "features/engine/schema/Meta.hpp"
 #include "features/gui/widget/Analysis.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/text/Format.hpp"
-#include "shared/app/SharedData.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -593,7 +592,7 @@ void render_dist_and_psd(const app::Transform &tf, TabTransformState &ui, float 
 // Main
 // ============================================================================
 
-void render_tab_transform(app::StreamService<app::Transform> &service, state::SharedData &data, const ColRef *feature, TabTransformState &ui) {
+void render_tab_transform(app::StreamService<app::Transform> &service, const data::asset::Asset &assets, const ColRef *feature, TabTransformState &ui) {
   TRACE_N("UI:render_tab_transform");
   const app::Transform &tf = service.target;
 
@@ -614,8 +613,8 @@ void render_tab_transform(app::StreamService<app::Transform> &service, state::Sh
   {
     std::lock_guard<std::mutex> lock(tf.mutex);
     render_chain_integrity(tf.snap.in, tf.snap.out);
-    render_focus_and_heatmap(tf, data.asset, ui);
-    render_series(tf, data.asset, ui, plot_h);
+    render_focus_and_heatmap(tf, assets, ui);
+    render_series(tf, assets, ui, plot_h);
     render_dist_and_psd(tf, ui, plot_h, bp_changed);
   }
 

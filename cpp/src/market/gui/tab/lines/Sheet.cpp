@@ -2,6 +2,7 @@
 #include "beta/app/hub/RiskHub.hpp"
 #include "features/engine/store/file/Pools.hpp"
 #include "market/gui/tab/lines/Common.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "beta/gui/widget/RiskBadge.hpp"        // 个股名前的风控标志
 #include "features/engine/pool/BasketTable.hpp" // basket_table

@@ -7,7 +7,6 @@
 #include "market/gui/widget/chart/Common.hpp"
 #include "shared/gui/table/Columns.hpp"
 #include "shared/gui/task/Task.hpp"
-#include "shared/gui/widget/Widget.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cmath>

@@ -3,8 +3,8 @@
 //   2. 期望态: 三路 Want (MinKey / SecKey / PickKey) 键变 → gen++ → request
 //   3. 渲染: Min 画已发布前缀 (gen 配对), Sec 画现件 (新代在途时旧件照画)
 #include "features/gui/tab/TabOrderFlow.hpp"
+#include "data/engine/asset/Asset.hpp"
 #include "features/engine/store/file/Pools.hpp"
-#include "shared/app/SharedData.hpp"
 
 #include "features/gui/tab/order_flow/Common.hpp"
 #include "shared/gui/theme/Theme.hpp"
@@ -18,16 +18,16 @@ using namespace detail;
 // Main Orchestration
 // ============================================================================
 
-void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &data, const Selection &sel, const app::Preview &pv) {
+void render_tab_order_flow(app::OrderFlowService &service, const data::asset::Asset &assets, const data::asset::Events &events, const Selection &sel, const app::Preview &pv) {
   auto &of = service.target;
   auto &ui = of.ui;
-  const size_t n_assets = data.asset.items.size();
+  const size_t n_assets = assets.items.size();
   if (n_assets == 0) {
     ImGui::TextDisabled("无资产");
     return;
   }
 
-  service.start(data.asset); // 幂等: 首帧启动 worker
+  service.start(assets); // 幂等: 首帧启动 worker
 
   // 帧首取件: 本帧一致快照 (新代在途时旧件照画)
   const std::shared_ptr<const app::OrderFlow::Sec> sec = base::latest(of.sec);
@@ -81,7 +81,7 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   // 默认锚点 = 日轴上末个已编码日 (图1 / 深度图有逐笔可重放; 无已编码日 = 末日). 不取轴首: 无承接日, Pick 状态读不到
   if (!ui.min.anchor_date && min_ready && !of.min.dates.empty()) {
     const auto &dates = of.min.dates;
-    const std::set<base::Ymd> &encoded = data.asset.orders.dates;
+    const std::set<base::Ymd> &encoded = assets.orders.dates;
     const auto it = std::find_if(dates.rbegin(), dates.rend(), [&](base::Ymd d) { return encoded.contains(d); });
     const size_t d = it == dates.rend() ? dates.size() - 1 : static_cast<size_t>(dates.rend() - it) - 1;
     ui.min.anchor_x = app::OrderFlow::Min::day_x(d);
@@ -99,14 +99,14 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   // 候选: 资产表 → 显示序 / 板块 (资产数变才重建); (件代, 筛选版本, 显示序代) 变才重筛
   // ==========================================================================
   auto &pk = ui.pick;
-  pk.roster.update(n_assets, [&](app::OrderFlow::Roster &r) { r.build(data.asset.items); });
+  pk.roster.update(n_assets, [&](app::OrderFlow::Roster &r) { r.build(assets.items); });
   if (pick && pick->gen == pk.want.gen && pick->meta.size() == n_assets)
     pk.cands.update({pick->gen, pk.filter.epoch, pk.roster.gen}, [&](app::OrderFlow::Cands &c) { c.build(*pick, pk.roster.val, pk.filter); });
 
   // 初始资产: 候选里代码编号最小的 (默认筛选已排除退市/未上市; 仅首次自动选)
   const std::vector<size_t> &cands = pk.cands.val.idx;
   if (!ui.asset_chosen && !cands.empty()) {
-    ui.asset = *std::min_element(cands.begin(), cands.end(), [&](size_t a, size_t b) { return data.asset.items[a].asset_code < data.asset.items[b].asset_code; });
+    ui.asset = *std::min_element(cands.begin(), cands.end(), [&](size_t a, size_t b) { return assets.items[a].asset_code < assets.items[b].asset_code; });
     ui.asset_chosen = true;
   }
 
@@ -142,14 +142,14 @@ void render_tab_order_flow(app::OrderFlowService &service, state::SharedData &da
   // ==========================================================================
   kit::begin_panel("BottomSection", kit::Tone::Mid, ImVec2(0, bottom_view_height));
 
-  render_asset_filter_bar(data, ui.pick, pick.get());
-  render_asset_slider(data, ui, pick.get()); // 同行右侧 (筛选控件之后剩余宽度)
+  render_asset_filter_bar(n_assets, ui.pick, pick.get());
+  render_asset_slider(assets, ui, pick.get()); // 同行右侧 (筛选控件之后剩余宽度)
   render_heatmap_controls(ui.sec);
   render_event_controls(ui.min);
   render_status_bar(of, sec.get());
 
   const float min_height = ImGui::GetContentRegionAvail().y;
-  render_min_plot(data, sel, pv, ui.min, of.min, min_height);
+  render_min_plot(assets, events, sel, pv, ui.min, of.min, min_height);
 
   kit::end_panel(); // BottomSection
 }

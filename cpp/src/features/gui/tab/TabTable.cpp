@@ -1,8 +1,9 @@
-#include "features/engine/schema/Integrity.hpp"
 #include "features/engine/store/file/Pools.hpp"
 #include "features/gui/tab/table/Common.hpp"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
 #include "shared/gui/table/Columns.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <mutex>

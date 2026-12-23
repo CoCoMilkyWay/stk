@@ -22,7 +22,9 @@
 #include "imgui.h"
 #include "implot.h"
 
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -75,8 +77,8 @@ struct TaskFeaturesState {
   std::optional<ColRef> primary;
   // 预览跟库走: 库变了 (含起手) 即请求 (跑完过的库由 Preview 换回成品)
   std::optional<LibId> preview_lib;
-  // 预览阶段 (→ Done 那一帧把特征表落地 features.json)
-  base::Phase preview_phase = base::Phase::Idle;
+  // 缓存命中时相邻两帧都可能是 Done, 以发布计数区分轮次
+  uint64_t preview_epoch = 0;
 
   // 切 tab: 切走的流式页只中断在跑构建 (内存与 worker 保留), 切进的 Idle / Cancelled 才重算 (Done 直接复用)
   void leave(int t) {
@@ -135,10 +137,12 @@ kit::TaskHandle create_features_task(std::shared_ptr<app::FeaturesHub> compute) 
 
   handle.update = [state](state::SharedData &) {
     // 预览跑完 (→ Done) 即把特征表 (元数据 + 账目/值域) 落地 run/features/<池>/<档>/cache/features.json (空库 0 块也有文件)
-    const base::Phase ph = state->preview_service.target.phase.load(std::memory_order_acquire);
-    if (ph == base::Phase::Done && state->preview_phase != base::Phase::Done)
-      save_feature_table_json(state->selection.lib(), state->preview_service.target);
-    state->preview_phase = ph;
+    const app::Preview &preview = state->preview_service.target;
+    const uint64_t epoch = preview.epoch.load(std::memory_order_acquire);
+    if (state->preview_epoch != epoch && preview.phase.load(std::memory_order_acquire) == base::Phase::Done) {
+      save_feature_table_json(preview);
+      state->preview_epoch = epoch;
+    }
   };
 
   // 左栏子行可点: 输入就绪 + 流程就绪 (各页读库) + 各页前提 (分布 / 变换要选中)
@@ -215,17 +219,17 @@ kit::TaskHandle create_features_task(std::shared_ptr<app::FeaturesHub> compute) 
       render_tab_table(data, state->selection, state->preview_service.target, state->table_state);
       break;
     case kTabDistribution:
-      render_tab_distribution(state->distribution_service, data, feature, state->distribution_state);
+      render_tab_distribution(state->distribution_service, data.asset, data.asset_info, feature, state->distribution_state);
       break;
     case kTabTransform:
-      render_tab_transform(state->transform_service, data, feature, state->transform_state);
+      render_tab_transform(state->transform_service, data.asset, feature, state->transform_state);
       break;
     case kTabCorrelation:
       render_tab_correlation(state->correlation_service, state->correlation_lag_service, state->correlation_pair_service, state->selection,
                              state->preview_service.target, state->correlation_state);
       break;
     case kTabOrderFlow:
-      render_tab_order_flow(state->order_flow_service, data, state->selection, state->preview_service.target);
+      render_tab_order_flow(state->order_flow_service, data.asset, data.asset_info.events, state->selection, state->preview_service.target);
       break;
     case kTabNodeTime:
       render_tab_node_time(data, state->selection);

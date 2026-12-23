@@ -1,6 +1,8 @@
 // Agent → Mine 页: 候选表 / 全局记录表 / 插话栏 / 回退确认
 #include "agent/gui/tab/mine/Common.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/factor/stat/model/Roll.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "shared/gui/table/Columns.hpp"
 #include "shared/gui/table/Sort.hpp"

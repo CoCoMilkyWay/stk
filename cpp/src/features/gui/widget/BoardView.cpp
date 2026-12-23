@@ -4,6 +4,7 @@
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
 #include "shared/gui/task/Task.hpp" // status_color
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h"             // ImLerp

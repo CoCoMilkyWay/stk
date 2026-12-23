@@ -1,6 +1,7 @@
 #include "agent/engine/tools/doc/Corpus.hpp"
 #include "agent/engine/base/Text.hpp"
 #include "lib/base/os/Sys.hpp" // file_text
+#include "lib/base/text/Str.hpp"
 #include "lib/disk/Disk.hpp"
 
 #include <algorithm>

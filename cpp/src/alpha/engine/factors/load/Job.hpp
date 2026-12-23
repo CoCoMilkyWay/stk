@@ -2,7 +2,6 @@
 
 #include "alpha/engine/factors/load/Domain.hpp"
 #include "alpha/engine/factors/load/Input.hpp"
-#include "alpha/engine/factors/model/Result.hpp"
 #include "lib/factor/stat/model/View.hpp"
 
 #include <cstddef>

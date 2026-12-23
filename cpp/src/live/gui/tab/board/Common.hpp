@@ -3,6 +3,7 @@
 #pragma once
 
 #include "live/gui/tab/TabBoard.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "features/engine/schema/Pool.hpp" // 池的显示名 (子池表的别名)
 #include "live/engine/trade/Attrib.hpp"    // split: 归属的一帧
@@ -17,9 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <span>
-#include <unordered_map>
 #include <vector>
 
 namespace live::gui::detail {

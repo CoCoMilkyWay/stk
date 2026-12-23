@@ -1,6 +1,5 @@
 #include "agent/engine/rig/Notes.hpp"            // kNoteKinds
 #include "alpha/engine/factors/library/File.hpp" // valid_factor_name
-#include "alpha/engine/factors/model/Table.hpp"  // kFactorLevels
 #include "data/engine/fund/Axis.hpp"             // asset_axis
 #include "data/engine/fund/Spec.hpp"             // kSpecs
 #include "features/engine/schema/Levels.hpp"     // kTierIds / has_level

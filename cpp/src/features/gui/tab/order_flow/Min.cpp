@@ -1,6 +1,6 @@
 // Features → OrderFlow 页: 图2 —— 分钟 K + 事件道
+#include "data/engine/asset/Asset.hpp"
 #include "features/gui/tab/order_flow/Common.hpp"
-#include "shared/app/SharedData.hpp"
 
 #include "shared/gui/chart/Chart.hpp"
 #include "shared/gui/chart/DayAxis.hpp"
@@ -235,7 +235,7 @@ void plot_event_lanes(const app::OrderFlow::EventMarks &em, const data::asset::E
 // L_1min Plot Renderer (图2: Min 已发布前缀)
 // ============================================================================
 
-void render_min_plot(state::SharedData &data, const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
+void render_min_plot(const data::asset::Asset &assets, const data::asset::Events &events, const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height) {
   using Min = app::OrderFlow::Min;
   // 发布代追上请求代 = 数组前缀可读 (未就绪: 计数归零, 旧代计数不可用于本帧)
   const base::PrefixPub::Prefix pre = mn.prefix(v.want.gen);
@@ -326,9 +326,8 @@ void render_min_plot(state::SharedData &data, const Selection &sel, const app::P
 
     // 事件标注: (请求代, 事件构建代) 变了才重建 (dates 只在 ready 时可读)
     if (pre.ready) {
-      const data::asset::Events &events = data.asset_info.events;
       v.events.update({v.want.gen, events.seq}, [&](app::OrderFlow::EventMarks &e) {
-        e.build(mn.dates, events.of[data.asset.items[v.want.key->asset].asset_id]);
+        e.build(mn.dates, events.of[assets.items[v.want.key->asset].asset_id]);
       });
       plot_event_lanes(v.events.val, events, v.event_groups);
     }

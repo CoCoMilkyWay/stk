@@ -4,6 +4,7 @@
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
 
 #include <map>

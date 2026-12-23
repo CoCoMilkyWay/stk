@@ -5,9 +5,6 @@
 
 #include "imgui.h"
 
-#include <algorithm>
-#include <cmath>
-
 namespace kit {
 
 // 涨跌色: 涨红 / 跌绿 / 平灰

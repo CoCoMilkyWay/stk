@@ -1,5 +1,7 @@
 #include "shared/gui/chart/Palette.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <numbers>
 
 namespace kit {

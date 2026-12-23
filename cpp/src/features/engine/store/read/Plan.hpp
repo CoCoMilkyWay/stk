@@ -6,7 +6,6 @@
 #include "lib/base/time/Date.hpp"
 #include <cassert>
 #include <cstdint>
-#include <utility>
 #include <vector>
 
 namespace features::store {

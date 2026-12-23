@@ -10,7 +10,6 @@
 //   出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 #pragma once
 
-#include "lib/factor/stat/rank/Rank.hpp"
 #include "lib/factor/stat/rank/Row.hpp"
 #include "lib/factor/stat/reduce/Fold.hpp"
 

@@ -3,8 +3,11 @@
 #include "beta/gui/tab/risk/Common.hpp"
 #include "features/engine/store/file/Pools.hpp"
 #include "features/gui/widget/PoolTip.hpp"
+#include "lib/base/time/Date.hpp"
 #include "shared/app/SharedData.hpp" // 费率 / asset::Info / 池调序
 #include "shared/gui/task/Task.hpp"  // status_color
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cfloat>

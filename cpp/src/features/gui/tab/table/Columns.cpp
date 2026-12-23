@@ -1,18 +1,18 @@
 #include "features/engine/schema/Integrity.hpp"
-#include "features/engine/store/file/Lib.hpp"
 #include "features/gui/tab/table/Common.hpp"
-#include "features/gui/widget/Analysis.hpp" // 作用域条 / 账目着色
+#include "features/gui/widget/Analysis.hpp" // 账目着色
 #include "implot.h"
 #include "lib/base/text/Format.hpp"       // base::fmt_width
 #include "lib/base/text/Str.hpp"          // split
 #include "lib/disk/Json.hpp"              // sig4
 #include "shared/gui/chart/Sparkline.hpp" // 迷你图 (分布 / 日内频谱 列)
-#include "shared/gui/widget/Latex.hpp"    // 公式渲染 (Name CN 悬停)
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Latex.hpp" // 公式渲染 (Name CN 悬停)
+#include "shared/gui/widget/Tip.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

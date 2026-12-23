@@ -1,5 +1,6 @@
 #include "implot.h"
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
 #include <cassert>

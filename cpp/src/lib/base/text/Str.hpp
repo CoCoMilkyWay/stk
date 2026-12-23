@@ -8,7 +8,6 @@
 //   lower: ASCII 小写 (字节长不变, 非 ASCII 原样)
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>

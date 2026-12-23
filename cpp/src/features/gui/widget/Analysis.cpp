@@ -4,6 +4,7 @@
 #include "features/engine/store/file/Pools.hpp"
 #include "lib/base/text/Format.hpp" // kNa
 #include "shared/gui/task/Task.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "implot.h"

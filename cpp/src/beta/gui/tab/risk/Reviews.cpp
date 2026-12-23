@@ -1,5 +1,8 @@
 #include "beta/gui/tab/risk/Common.hpp"
 #include "lib/base/text/Keys.hpp" // first_key (审阅清单的词)
+#include "lib/base/time/Date.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <iterator>
 #include <span>

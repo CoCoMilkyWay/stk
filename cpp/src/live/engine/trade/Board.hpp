@@ -15,7 +15,6 @@
 
 #include <array>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace live::board {

@@ -1,5 +1,7 @@
 #include "beta/gui/tab/risk/Common.hpp"
+#include "lib/base/time/Date.hpp"
 #include "shared/gui/chart/Sparkline.hpp" // spark_visible / spark_hover
+#include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
 #include <cmath>

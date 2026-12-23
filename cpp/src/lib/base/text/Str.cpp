@@ -1,5 +1,7 @@
 #include "lib/base/text/Str.hpp"
 
+#include <cstdint>
+
 namespace base::str {
 
 size_t fwd(std::string_view s, size_t i, size_t n) {

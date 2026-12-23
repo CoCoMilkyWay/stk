@@ -1,4 +1,5 @@
 #include "live/gui/tab/TabClient.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "lib/base/text/Str.hpp"
 #include "lib/base/thread/Detach.hpp"
@@ -10,7 +11,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>

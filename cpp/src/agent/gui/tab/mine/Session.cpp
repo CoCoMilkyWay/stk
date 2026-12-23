@@ -1,5 +1,6 @@
 // Agent → Mine 页: 会话行 (开 / 控 / MCP + 续行)
 #include "agent/gui/tab/mine/Common.hpp"
+#include "lib/base/text/Str.hpp"
 
 namespace agent::gui::detail {
 

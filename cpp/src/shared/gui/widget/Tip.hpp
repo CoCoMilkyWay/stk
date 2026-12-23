@@ -5,7 +5,6 @@
 //   "名\t值" 一行 = 一对读数 (名淡、值右对齐, 连着的几行成一张两列小表); 其余行照常
 // Card = 同一张卡的结构化写法 (标题 · 读数 · 注), 读数多 / 值要算时用它
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 

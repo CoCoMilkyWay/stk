@@ -3,6 +3,7 @@
 #include "features/app/analysis/Analysis.hpp"
 #include "features/engine/schema/Integrity.hpp"
 #include "features/engine/schema/TimeIndex.hpp"
+#include "features/engine/store/read/Request.hpp"
 #include "lib/base/thread/Progress.hpp"
 
 #include <array>

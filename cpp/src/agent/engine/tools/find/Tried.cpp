@@ -2,6 +2,7 @@
 #include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/rig/Feed.hpp"
 #include "agent/engine/rig/List.hpp"
+#include "lib/base/text/Str.hpp"
 
 namespace agent {
 

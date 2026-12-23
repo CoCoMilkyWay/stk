@@ -1,6 +1,5 @@
 #include "features/engine/pool/Basket.hpp"
 #include "data/engine/fund/Derive.hpp"
-#include "features/engine/schema/Pool.hpp"
 #include "features/engine/store/file/Pools.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/thread/Epoch.hpp"

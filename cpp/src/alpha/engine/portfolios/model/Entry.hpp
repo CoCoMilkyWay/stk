@@ -2,7 +2,6 @@
 
 #include "alpha/engine/factors/model/Level.hpp"
 #include "lib/factor/stat/model/Buffer.hpp"
-#include <compare>
 #include <cstdint>
 #include <string>
 #include <vector>

@@ -1,7 +1,7 @@
 #include "market/engine/quote/base/Quote.hpp"
-
-#include "features/engine/pool/Select.hpp" // pool::next_day
 #include "market/engine/quote/base/Account.hpp"
+
+#include "features/engine/pool/Select.hpp"      // pool::next_day
 #include "market/engine/quote/base/Foreign.hpp" // ForeignClocks / ForeignView: 外盘本键的两件
 
 #include <algorithm>
@@ -72,8 +72,8 @@ Source Frame::of(Ref r, Depth depth) const {
   if (r.is(kAccount)) {
     assert(r.key == 0);
     o.past.account = view ? view->extra.account : nullptr, o.now.account = live.account;
-    if (o.past.account)
-      o.equity = o.joined() ? live.net : o.past.account->nav;
+    if (const Equity *past = o.past.account.get())
+      o.equity = o.joined() ? live.net : past->nav;
   } else if (r.is(kForeign)) {
     assert(r.key < kForeigns);
     if (view && view->extra.foreign)

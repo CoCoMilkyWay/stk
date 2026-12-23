@@ -1,8 +1,8 @@
 // Alpha → Factors 页: 1. 区 (作用域 / 后端 / Hold + 停止 · 重扫 + 状态 + 三组批量; 右侧组合两小框)
 #include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/factors/Common.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
-#include "alpha/engine/portfolios/model/Portfolio.hpp"
 #include "alpha/gui/widget/PortfolioBoxes.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
 #include "shared/gui/widget/Widget.hpp"

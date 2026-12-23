@@ -1,8 +1,9 @@
 #include "features/gui/tab/TabDistribution.hpp"
 #include "data/engine/asset/Asset.hpp"
+#include "data/engine/asset/Info.hpp"
 #include "features/gui/widget/Analysis.hpp"
 #include "lib/base/time/Date.hpp"
-#include "shared/app/SharedData.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "implot.h"
@@ -183,7 +184,7 @@ std::string dim_label(const app::Distribution::Snap &dist, const data::asset::As
 // 第 2 行: 通用焦点滑条: 作用于 selected_dimension, 各维度焦点独立记忆
 // ============================================================================
 
-void render_window_control(app::StreamService<app::Distribution> &service, state::SharedData &data, const ColRef *feature, TabDistributionState &ui) {
+void render_window_control(app::StreamService<app::Distribution> &service, const data::asset::Asset &assets, const ColRef *feature, TabDistributionState &ui) {
   const app::Distribution &dist = service.target;
 
   // 第 1 行: 计算 | 取消 | 状态 (天是唯一流式维度: 每批扫全部资产, 全资产逐批收敛) | 特征
@@ -203,7 +204,7 @@ void render_window_control(app::StreamService<app::Distribution> &service, state
   if (n > 0) {
     int &focus = ui.focus[dim];
     focus = std::clamp(focus, 0, n - 1);
-    const std::string label = dim_label(dist.snap, data.asset, dim, focus);
+    const std::string label = dim_label(dist.snap, assets, dim, focus);
     ImGui::SetNextItemWidth(-1);
     ImGui::SliderInt("##Focus", &focus, 0, n - 1, label.c_str());
     ui.focus_active = ImGui::IsItemActive(); // 按住拖动中 → 该维度的图高亮焦点
@@ -774,7 +775,7 @@ void render_asset_info(const app::Distribution::Snap &dist, const data::asset::A
 // 页入口
 // ============================================================================
 
-void render_tab_distribution(app::StreamService<app::Distribution> &service, state::SharedData &data, const ColRef *feature, TabDistributionState &ui) {
+void render_tab_distribution(app::StreamService<app::Distribution> &service, const data::asset::Asset &assets, const data::asset::Info &info, const ColRef *feature, TabDistributionState &ui) {
   const app::Distribution &dist = service.target;
   const app::Distribution::Snap &snap = dist.snap;
   ui.fit.watch(dist);
@@ -791,7 +792,7 @@ void render_tab_distribution(app::StreamService<app::Distribution> &service, sta
   // 控制面板 (高度自适应: 2 行 + 边距)
   float ctrl_height = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetStyle().WindowPadding.y * 1.5;
   kit::begin_panel("WindowCtrl", kit::Tone::Mid, ImVec2(0, ctrl_height));
-  render_window_control(service, data, feature, ui);
+  render_window_control(service, assets, feature, ui);
   kit::end_panel();
 
   // 主体: 左 (着色模式 + 资产信息) | 右 (PDF)
@@ -801,8 +802,8 @@ void render_tab_distribution(app::StreamService<app::Distribution> &service, sta
 
   // 左栏: 着色模式 + 资产信息 (悬停优先, 否则焦点资产; 剩余空间)
   ImGui::BeginChild("LeftSection", ImVec2(0, content_height), false);
-  render_color_mode_selector(ui, data.asset, data.asset_info);
-  render_asset_info(snap, data.asset, data.asset_info, ui.hovered_line, focus_asset_of(snap, ui.focus[kDimAssets]));
+  render_color_mode_selector(ui, assets, info);
+  render_asset_info(snap, assets, info, ui.hovered_line, focus_asset_of(snap, ui.focus[kDimAssets]));
   ImGui::EndChild();
 
   ImGui::NextColumn();
@@ -824,7 +825,7 @@ void render_tab_distribution(app::StreamService<app::Distribution> &service, sta
   for (int dim = kDimMonth; dim <= kDimTod; ++dim) {
     if (dim != kDimMonth)
       ImGui::NextColumn();
-    render_pdf_by_dim(snap, ui, data.asset, dim, clicked_dimension);
+    render_pdf_by_dim(snap, ui, assets, dim, clicked_dimension);
   }
 
   ImGui::Columns(1);
@@ -833,7 +834,7 @@ void render_tab_distribution(app::StreamService<app::Distribution> &service, sta
 
   // 下: 资产 PDF (出 ui.hovered_line)
   kit::begin_panel("AssetsPDFSection", kit::Tone::Mid, ImVec2(0, 0));
-  render_assets_pdf(snap, data.asset, data.asset_info, ui, clicked_dimension, ui.hovered_line);
+  render_assets_pdf(snap, assets, info, ui, clicked_dimension, ui.hovered_line);
   kit::end_panel();
 
   // 点图 → 选中该维度 (顶部滑条切到它的焦点)

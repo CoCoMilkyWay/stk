@@ -14,6 +14,7 @@
 #include "shared/app/SharedData.hpp"
 #include "shared/gui/table/Columns.hpp"
 #include "shared/gui/task/Task.hpp"
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Widget.hpp"
 
 #include <cstdio>

@@ -32,7 +32,6 @@
 #include <tuple>
 
 #include "lib/factor/contract/Call.hpp"
-#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
 #include "lib/factor/contract/Scalar.hpp"
 #include "lib/math/order/Ord.hpp"

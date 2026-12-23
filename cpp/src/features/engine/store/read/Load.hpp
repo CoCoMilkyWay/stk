@@ -3,7 +3,6 @@
 #include "features/engine/store/read/Catalog.hpp"
 #include "features/engine/store/read/Plan.hpp"
 #include "features/engine/store/read/Reader.hpp"
-#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <optional>

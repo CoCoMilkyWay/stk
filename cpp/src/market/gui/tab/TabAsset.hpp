@@ -12,7 +12,6 @@
 #include "lib/base/thread/Stage.hpp"
 #include "lib/rule/Sec.hpp"
 #include "market/gui/widget/Chart.hpp"
-#include "market/gui/widget/Notice.hpp"
 #include "shared/gui/table/Sheet.hpp"
 
 #include <array>

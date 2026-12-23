@@ -1,5 +1,8 @@
 #include "beta/gui/tab/risk/Common.hpp"
+#include "beta/gui/widget/RiskBadge.hpp"
 #include "imgui_internal.h" // TableFindByID (条件表内容宽)
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cmath>

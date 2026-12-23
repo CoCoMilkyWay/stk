@@ -3,6 +3,7 @@
 //   → 表达式 / 总览 / 分布 / 收益 (期限 · 尾部 · 时间) / 对照 (参照) / 持仓 (总体 · 盘面标签 · 开仓前后 · 调仓 · 例图) → 版式; 各节自带折叠的那一行
 #include "agent/engine/tools/view/Factor.hpp"
 #include "agent/engine/lab/Lab.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include <cassert>
 #include <span>

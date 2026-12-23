@@ -19,7 +19,6 @@
 #include "shared/gui/table/Sort.hpp" // SheetSort
 
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <vector>
 

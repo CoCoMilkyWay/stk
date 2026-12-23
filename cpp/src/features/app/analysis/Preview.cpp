@@ -247,9 +247,9 @@ struct Preview::Runtime {
 Preview::Preview() = default;
 Preview::~Preview() = default;
 
-const Preview::Cell &Preview::cell(TierId t, size_t level, size_t col) const {
+const Preview::Cell &Preview::cell(LibId lib, size_t level, size_t col) const {
   static const Cell kEmpty{};
-  return t == spec.tier && level < kLevelCount && col < snap.cells[level].size() ? snap.cells[level][col] : kEmpty;
+  return lib == spec.lib && level < kLevelCount && col < snap.cells[level].size() ? snap.cells[level][col] : kEmpty;
 }
 
 namespace {
@@ -277,13 +277,14 @@ void ffill_seg(float *s, size_t n) {
 
 bool Preview::run(Req req, const PerLib<const store::Reader *> &fr, const std::atomic<bool> &cancel) {
   TRACE_N("Preview");
+  assert(req.scope.main == req.spec.lib);
   for (size_t l = 0; l < kLevelCount; ++l) {
     const store::ReadPlan &p = req.spec.plans[l];
     if (p.n() == 0)
       continue;
     assert(p.level == l && std::is_sorted(p.cols.begin(), p.cols.end()));
     assert(p.cols.back().level == l && p.cols.back().col < req.spec.n_features[l]);
-    assert(lib_tier(req.scope.main) == req.spec.tier && std::ranges::all_of(p.srcs, [&](const Source &s) { return s.lib == req.scope.main; }));
+    assert(std::ranges::all_of(p.srcs, [&](const Source &s) { return s.lib == req.scope.main; }));
   }
   assert(req.scope.has(kAllBar) && "price 笼读 all Bar 库");
   assert(req.scope.axis.size() > 0 && !req.scope.months.empty());

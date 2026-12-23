@@ -1,10 +1,11 @@
 #pragma once
 
 #include "data/app/service/SyncService.hpp"
-#include "data/gui/tab/TabSync.hpp"
+#include "data/gui/tab/TabSync.hpp" // IWYU pragma: export
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
 #include "shared/gui/task/Task.hpp"
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Widget.hpp"
 
 #include <cstdint>

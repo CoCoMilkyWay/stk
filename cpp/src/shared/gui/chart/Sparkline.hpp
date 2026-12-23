@@ -5,9 +5,7 @@
 #include "imgui.h"
 #include "shared/gui/chart/Palette.hpp"
 
-#include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <cstdint>
 #include <span>
 #include <vector>

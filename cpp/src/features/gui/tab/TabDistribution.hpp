@@ -21,9 +21,10 @@
 #include <string>
 #include <vector>
 
-namespace state {
-struct SharedData;
-}
+namespace data::asset {
+struct Asset;
+struct Info;
+} // namespace data::asset
 
 namespace features::gui {
 
@@ -69,6 +70,6 @@ struct TabDistributionState {
 // API
 // ============================================================================
 
-void render_tab_distribution(app::StreamService<app::Distribution> &service, state::SharedData &data, const ColRef *feature, TabDistributionState &ui);
+void render_tab_distribution(app::StreamService<app::Distribution> &service, const data::asset::Asset &assets, const data::asset::Info &info, const ColRef *feature, TabDistributionState &ui);
 
 } // namespace features::gui

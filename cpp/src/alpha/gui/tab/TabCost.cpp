@@ -3,7 +3,8 @@
 #include "shared/gui/chart/Palette.hpp" // kUp / kDn
 #include "shared/gui/chart/TodAxis.hpp" // kTodCont (日内时刻维)
 #include "shared/gui/table/Columns.hpp"
-#include "shared/gui/task/Task.hpp"     // text_phase
+#include "shared/gui/task/Task.hpp" // text_phase
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Widget.hpp" // tip
 
 #include "imgui.h"

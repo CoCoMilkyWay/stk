@@ -7,7 +7,6 @@
 #include "implot_internal.h" // ImPlotTicker / 轴的 Locator (日轴刻度)
 #include "lib/base/time/Date.hpp"
 #include "shared/gui/chart/Chart.hpp" // push_range_style / x_ticks_inside (区间条)
-#include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -17,7 +16,6 @@
 #include <limits>
 #include <ranges>
 #include <span>
-#include <string>
 #include <vector>
 
 namespace kit {

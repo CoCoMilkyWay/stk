@@ -4,6 +4,7 @@
 #include "features/app/analysis/Distribution.hpp"
 #include "features/app/analysis/Preview.hpp"
 #include "features/app/analysis/Transform.hpp"
+#include "features/engine/method/Cs.hpp"
 #include "features/engine/schema/Meta.hpp"
 
 #include <algorithm>
@@ -53,7 +54,7 @@ std::optional<Preview::Req> Preview::request(LibId lib) {
   req.scope = store::read_scope(lib, cage);
   if (req.scope.months.empty())
     return std::nullopt;
-  req.spec.tier = tier;
+  req.spec.lib = lib;
   for (size_t l = 0; l < kLevelCount; ++l) {
     const auto meta_list = meta::features(tier, l);
     req.spec.n_features[l] = meta_list.size();

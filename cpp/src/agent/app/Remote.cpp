@@ -2,7 +2,7 @@
 #include "agent/app/Catalog.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/engine/base/Config.hpp"
-#include "agent/engine/base/Text.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include "lib/disk/Json.hpp"
 #include "nlohmann/json.hpp"

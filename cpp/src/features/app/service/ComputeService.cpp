@@ -18,7 +18,6 @@
 #include <cstddef>
 #include <cstdio>
 #include <iostream>
-#include <iterator>
 #include <mutex>
 #include <string>
 #include <vector>

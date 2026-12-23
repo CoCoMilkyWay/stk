@@ -1,5 +1,4 @@
 #include "beta/gui/tab/style/Common.hpp"
-#include "features/engine/schema/Levels.hpp" // kMaxPools
 #include "features/gui/widget/PoolTip.hpp"
 #include "lib/disk/Disk.hpp"
 #include "shared/gui/chart/Palette.hpp"

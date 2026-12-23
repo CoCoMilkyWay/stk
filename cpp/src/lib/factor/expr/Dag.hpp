@@ -17,9 +17,7 @@
 #include "lib/factor/contract/Fuse.hpp"
 #include "lib/factor/expr/Expr.hpp"
 
-#include <algorithm>
 #include <cassert>
-#include <cstdint>
 #include <string>
 #include <vector>
 

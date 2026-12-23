@@ -1,4 +1,5 @@
 #include "shared/gui/widget/Widget.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 namespace kit {
 

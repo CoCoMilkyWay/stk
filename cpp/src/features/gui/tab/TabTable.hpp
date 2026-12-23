@@ -43,6 +43,6 @@ void render_tab_table(state::SharedData &data, Selection &sel, const app::Previe
 // 特征表落地 JSON (给人看, 一行一特征): run/features/<池>/<档>/cache/features.json (各层全部行, 元数据下标序,
 // 不受过滤/排序影响; 键 = 列表的 JSON 键 (Stat / Range 无预览不落键, Dist / PSD 曲线不落)).
 // 预览跑完 (→ Done) 时由 TaskFeatures 调
-void save_feature_table_json(LibId id, const app::Preview &pv);
+void save_feature_table_json(const app::Preview &pv);
 
 } // namespace features::gui

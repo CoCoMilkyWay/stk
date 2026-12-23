@@ -1,5 +1,6 @@
 #include "agent/engine/base/Config.hpp"
 #include "agent/engine/tools/view/Factor.hpp"
+#include "lib/base/text/Str.hpp"
 
 #include <algorithm>
 #include <cmath>

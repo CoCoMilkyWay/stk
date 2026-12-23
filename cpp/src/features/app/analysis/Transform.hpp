@@ -1,10 +1,10 @@
 #pragma once
 
 #include "features/app/analysis/Analysis.hpp"
-#include "features/engine/method/Cs.hpp"
+#include "features/engine/method/CsId.hpp"
 #include "features/engine/method/TsId.hpp"
 #include "features/engine/schema/Integrity.hpp"
-#include "features/engine/schema/Schema.hpp"
+#include "features/engine/store/read/Request.hpp"
 #include "lib/base/thread/Progress.hpp"
 #include "lib/math/spectral/IirBandpass.hpp"
 #include "lib/math/stationary/TodProfile.hpp"
@@ -122,7 +122,7 @@ struct Transform : base::Published {
         st[k] = kStationary[static_cast<size_t>(stationary)].knobs[k].init;
     }
     bool cs_enabled() const { return cs_tf != cs::TfId::None || cs_method != cs::MethodId::None; }
-    bool cs_neutral() const { return cs::method_neutral(cs_method); }
+    bool cs_neutral() const;
   };
 
   using AssetLine = analysis::AssetLine; // 每资产链末输出的累积分布 (槽位 == 池轴下标)

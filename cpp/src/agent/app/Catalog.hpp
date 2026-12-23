@@ -3,20 +3,14 @@
 //   ground_of 绑作用域 (Rig::bind) 的外部输入: 资产 · 费率 · 成本口径
 #pragma once
 
-#include "agent/engine/base/Enum.hpp"
 #include "agent/engine/lab/Scope.hpp"
 #include "lib/rule/Label.hpp"
 
-#include <memory>
 #include <string>
 #include <vector>
 
 namespace state {
 struct SharedData;
-}
-
-namespace alpha::factors {
-struct FeatureTable;
 }
 
 namespace agent::app {
@@ -33,7 +27,6 @@ std::vector<Choice> pools();
 std::vector<size_t> pool_factors(int level); // [PoolId] 正式因子库在该层的因子数 (池下拉的因子数口径)
 std::string pool_cn(const std::string &pool);
 std::vector<Choice> levels();
-std::shared_ptr<const alpha::factors::FeatureTable> table(int level); // 该层的特征表
 std::vector<Choice> holds(int level);
 std::string hold_desc(rule::HoldId hold, int level);
 void fit(Scope &sc); // 池 / 层 / 持有期不在目录里的取首个 (该层无可搜持有期则持有期不动)

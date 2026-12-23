@@ -2,9 +2,9 @@
 #include "data/gui/tab/sync/Common.hpp"
 #include "imgui_internal.h"
 #include "lib/base/time/Date.hpp"
-#include "lib/disk/Disk.hpp"
 #include "market/engine/quote/base/Timing.hpp"
 #include "shared/gui/table/Columns.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -12,7 +12,6 @@
 #include <cstdio>
 #include <iterator>
 #include <string>
-#include <utility>
 #include <variant>
 
 namespace data::gui::detail {

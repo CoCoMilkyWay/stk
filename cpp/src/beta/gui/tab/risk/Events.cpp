@@ -1,4 +1,5 @@
 #include "beta/gui/tab/risk/Common.hpp"
+#include "lib/base/time/Date.hpp"
 #include <algorithm>
 #include <span>
 

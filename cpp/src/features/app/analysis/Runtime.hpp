@@ -2,6 +2,7 @@
 
 #include "features/app/analysis/Analysis.hpp"
 #include "features/engine/store/read/Plane.hpp"
+#include "features/engine/store/read/Request.hpp"
 #include "features/engine/store/read/Stream.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/thread/Exec.hpp"

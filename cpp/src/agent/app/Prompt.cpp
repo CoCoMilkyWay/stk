@@ -2,9 +2,9 @@
 #include "agent/engine/base/Config.hpp"
 #include "agent/engine/base/Text.hpp"
 #include "lib/base/os/Sys.hpp" // file_text
+#include "lib/base/text/Str.hpp"
 
 #include "features/engine/schema/Meta.hpp"
-#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/search/Config.hpp"
 #include "lib/factor/stat/model/Mode.hpp"
 #include "lib/factor/stat/model/Roll.hpp"

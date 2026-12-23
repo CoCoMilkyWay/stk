@@ -206,9 +206,9 @@ static_assert(std::size(kEventColor) == data::asset::kEventKinds, "kEventColor �
 // ---- 各件入口 (实现: order_flow/Sec.cpp · Min.cpp · Controls.cpp) ----
 void render_depth_panel(app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec &sc, size_t row);
 void render_sec_plot(const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::SecView &v, const app::OrderFlow::Sec *sec);
-void render_min_plot(state::SharedData &data, const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height);
-void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick);
-void render_asset_slider(state::SharedData &data, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick);
+void render_min_plot(const data::asset::Asset &assets, const data::asset::Events &events, const Selection &sel, const app::Preview &pv, app::OrderFlow::UI::MinView &v, const app::OrderFlow::Min &mn, float height);
+void render_asset_filter_bar(size_t asset_count, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick);
+void render_asset_slider(const data::asset::Asset &assets, app::OrderFlow::UI &ui, const app::OrderFlow::Pick *pick);
 void render_status_bar(const app::OrderFlow &of, const app::OrderFlow::Sec *sec);
 void render_heatmap_controls(app::OrderFlow::UI::SecView &v);
 void render_event_controls(app::OrderFlow::UI::MinView &v);

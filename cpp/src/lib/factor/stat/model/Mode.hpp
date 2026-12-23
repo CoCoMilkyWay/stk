@@ -65,7 +65,6 @@
 #pragma once
 
 #include "lib/factor/contract/Param.hpp"
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>

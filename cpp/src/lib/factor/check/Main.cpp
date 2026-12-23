@@ -20,10 +20,8 @@
 
 #include "lib/factor/check/Op.hpp"
 #include "lib/factor/check/Stat.hpp"
-#include "lib/factor/contract/Call.hpp"
 #include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
-#include "lib/factor/contract/Scalar.hpp"
 #include "lib/factor/cs/Cpu.hpp"
 #include "lib/factor/cs/Stream.hpp"
 #include "lib/factor/eval/Cpu.hpp"

@@ -7,7 +7,7 @@
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/widget/chart/Common.hpp"
 #include "shared/gui/chart/DayAxis.hpp" // DayAxis; 经 Chart.hpp: pin_axis / plot_candles, 经 Palette.hpp: kUp / kDn / tint
-#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/Widget.hpp" // 面板 / 表格样式 / btn_bar
 
 #include "imgui.h"

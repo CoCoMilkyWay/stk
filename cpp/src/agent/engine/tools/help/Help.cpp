@@ -1,6 +1,6 @@
 // find.help / doc.help / note.help — 组的完整说明 (三组共用一个实现): 无输入 → 该组 README 原文, 折叠后原文照留
-#include "agent/engine/base/Text.hpp"
 #include "agent/engine/rig/Action.hpp"
+#include "lib/base/text/Str.hpp"
 
 namespace agent {
 

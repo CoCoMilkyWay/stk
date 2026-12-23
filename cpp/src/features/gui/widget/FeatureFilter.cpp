@@ -35,7 +35,7 @@ void filtered_feature_indices_locked(const Selection &sel, const app::Preview &p
   const auto features = meta::features(sel.tier, static_cast<size_t>(sel.level));
   out.clear();
   for (size_t i = 0; i < features.size(); ++i)
-    if (passes(sel, features[i], effective_cat2(features[i], pv.cell(sel.tier, sel.level, i))))
+    if (passes(sel, features[i], effective_cat2(features[i], pv.cell(sel.lib(), sel.level, i))))
       out.push_back(static_cast<int>(i));
 }
 

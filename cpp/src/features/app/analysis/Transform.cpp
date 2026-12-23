@@ -1,5 +1,6 @@
 #include "features/app/analysis/Transform.hpp"
 #include "features/app/analysis/Runtime.hpp"
+#include "features/engine/method/Cs.hpp"
 #include "features/engine/method/Ts.hpp"
 #include "features/engine/schema/Integrity.hpp"
 #include "features/engine/store/read/Reader.hpp"
@@ -127,6 +128,8 @@ struct Transform::Runtime : AssetScan {
     return pool;
   }
 };
+
+bool Transform::Params::cs_neutral() const { return cs::method_neutral(cs_method); }
 
 Transform::Transform() = default;
 Transform::~Transform() = default;

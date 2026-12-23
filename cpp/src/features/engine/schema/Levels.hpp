@@ -4,7 +4,6 @@
 #include "features/engine/schema/Identity.hpp"
 #include "features/engine/schema/TimeIndex.hpp"
 #include <cassert>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <tuple>

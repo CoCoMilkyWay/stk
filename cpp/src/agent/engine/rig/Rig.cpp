@@ -1,6 +1,7 @@
 #include "agent/engine/rig/Rig.hpp"
 #include "agent/engine/base/Config.hpp"
 #include "agent/engine/base/Text.hpp"
+#include "lib/base/text/Str.hpp"
 #include "lib/disk/Disk.hpp" // need
 
 #include <cassert>

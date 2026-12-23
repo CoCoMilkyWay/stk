@@ -6,10 +6,8 @@
 #include "implot.h"
 #include "implot_internal.h" // ImPlotTicker (刻度区定尺 / 图内刻度字)
 #include "shared/gui/chart/Palette.hpp"
-#include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <initializer_list>
 #include <span>

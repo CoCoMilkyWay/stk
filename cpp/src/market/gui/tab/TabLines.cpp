@@ -4,6 +4,7 @@
 #include "alpha/app/service/PortfolioService.hpp"
 #include "lib/disk/Json.hpp"
 #include "market/app/hub/MarketHub.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include "imgui.h"
 #include "market/gui/tab/lines/Common.hpp"
