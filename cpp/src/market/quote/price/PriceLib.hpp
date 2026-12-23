@@ -40,7 +40,7 @@
 //   篮子表换了 → 篮子类截到库段之内, 逐段按新表重排 (refold): 身份对得上的篮子搬旧行 (根与链照旧), 其余各日合成 (只收这些篮子的成员);
 //     逐段换上, 末了落头. 段头指纹 = 新表的段已换过 (中断后接着换: 链照它重放); 混进第三张表的 (换到一半表又变) → 只清篮子类
 // 读: series 按深度取日根 + 分钟视图 (指进段的映射, 不解码不拷)
-// 派生两类 (两类同形 Derived: 输入一变整条重算; 账户依日脊, 换戳也重放 ⇄ 外盘不依日脊, 跨戳沿用):
+// 派生两类 (同形 Derived: 账户依日脊, 换戳也重放 ⇄ 外盘不依日脊, 跨戳沿用):
 //   账户 = 资金流水账本 × 个股连分钟的全史回放 (Account.hpp account_history, 与当日同一核; 不落盘) ⇄ 外盘 = 原始根逐交易日合各品种本轴的日 (Foreign.hpp foreign_history, 与当日同一核;
 //   不再变的日落盘 ForeignStore (output/run/market/foreign/, 段与个股 / 篮子两类同一套), 重开即读映射, 只合近日; 逐品种同值即沿用上一份) → 外盘交接
 // 服务 (lib/base/thread/Service.hpp, 随对象): 请求 = 要分钟全史的标的 + 基本面段末日 + 行情日 + 派生两类的输入 AccountIn ⇄ ForeignIn (MarketHub 每帧并成; 变了即补);
@@ -82,11 +82,15 @@ struct Picks;
 
 namespace market::quote {
 
-// 一次请求 (MarketHub 每帧并成)
+// 同一进程代内 all.bar 只读, 只有这两个水位影响补段.
+struct Watermark {
+  base::Ymd fund = 0, live = 0; // 基本面段末日 / 新浪行情日 (换日可能多一份归档)
+  bool operator==(const Watermark &) const = default;
+};
+
 struct PriceRequest {
   std::vector<Ref> wants;           // 分钟全史, 升序不重
-  base::Ymd mark = 0;               // 基本面段末日 (asset::Info::quote_end)
-  base::Ymd live = 0;               // 新浪行情日 (换日 = 可能多一份归档)
+  Watermark water;
   Derives<AccountIn, ForeignIn> in; // 派生两类的输入 (Feed::in)
   bool operator==(const PriceRequest &) const = default;
 };
@@ -214,7 +218,7 @@ private:
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   base::exec::ForkJoin pool_{threads()};
   // worker 私有: 本戳的日脊 / 两类常驻历史 / 普查 / 派生两类 + 沿用的读
-  PriceStamp built_;
+  Watermark synced_;
   std::shared_ptr<const std::vector<base::Ymd>> spine_;
   PerMarket<std::shared_ptr<const Tape>> resident_;
   std::shared_ptr<const Census> census_;

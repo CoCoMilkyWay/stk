@@ -422,11 +422,10 @@ struct ForeignView {
   std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
   std::array<LevelBar, kForeigns> tick{};                                   // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
   std::vector<RawDay> days;                                                 // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
-  uint64_t past = 0;                                                        // 往日或已收盘时段变动的次数 (价格库的全史随它)
+  std::array<uint64_t, kForeigns> past{};                                   // 各品种的往日或已收盘时段变动次数
   uint64_t old = 0;                                                         // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
   std::array<float, kForeigns> ref{};                                       // [品种] 末快照的昨收 (0 = 未到): 当日的前收无值时的退路
   const RawDay *day(base::Ymd d) const;                                     // 不在窗内 → nullptr
-  const Strip *strip(size_t k, base::Ymd d) const;
   const std::shared_ptr<const Strip> &now(size_t k) const { return days.back().s[k]; } // 品种 k 今天的合成分钟 (Source::now.foreign)
 };
 // 品种 k 自然日 d 的合成分钟 (见文件头; 无值 = nullptr)
@@ -438,7 +437,9 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
 struct ForeignIn {
   std::shared_ptr<const ForeignView> raw;
   std::array<base::Ymd, kForeigns> done{};
-  bool operator==(const ForeignIn &o) const { return raw->past == o.raw->past && raw->days.back().date == o.raw->days.back().date && done == o.done; }
+  bool operator==(const ForeignIn &o) const {
+    return done == o.done && (raw == o.raw || (raw && o.raw && raw->asof.date == o.raw->asof.date && raw->old == o.raw->old && raw->past == o.raw->past));
+  }
 };
 // 各品种在墙钟 now 已过完的末个交易日, 同轴只算一次 (假日也算一日, 其窗内无根)
 std::array<base::Ymd, kForeigns> foreign_done(Wall now);
@@ -515,8 +516,8 @@ struct Line24 {
 //   now (墙钟绝对分, 非 NaN) 晚于末点 → 末点再持平到此刻 (kGrayHold: 该标的此刻未交易, 灰线随此刻伸长)
 Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g = {}, std::span<const size_t> at = {}, double now = kNaN);
 // 外盘源 src (Source::past.foreign 历史 + Source::now.foreign 今天; 均可空) 墙钟 w0 起的原始根: 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
-//   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 历史视窗只读到墙钟 w1。无点 → 空
-Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now = kNaN, double w1 = HUGE_VAL);
+//   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 历史视窗只读到墙钟 w1. prefix 非空 = 已画到历史末点, 只接今天.
+Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now, double w1, Line24 prefix = {});
 double raw_change(const Source &src, double w0); // 与 raw24 同一首末点的涨跌幅 [%], 无点 → NaN
 // 两者出的点列 x 恒不降 (断开处 = 前一点的 x, y = NaN): 横向二分 / 选线 (near_path) 照用
 // 点列 (x 升序) 的灰段里 x 落在 [x0, x1] 的 → (gx, gy) 追加: 连着的 kGrayIdle 并成一段只留两端, kGrayHold 各自一段; 段间断开

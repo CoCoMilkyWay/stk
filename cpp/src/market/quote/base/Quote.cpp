@@ -1,6 +1,5 @@
 #include "market/quote/base/Quote.hpp"
 
-#include "data/api/Sina.hpp"
 #include "features/pool/Select.hpp"      // pool::next_day
 #include "market/quote/base/Account.hpp"
 #include "market/quote/base/Foreign.hpp" // ForeignClocks / ForeignView: 外盘本键的两件
@@ -20,13 +19,6 @@ base::Ymd Calendar::prev(base::Ymd d) const {
 
 size_t Series::find(base::Ymd d) const { return find_key(daily, d, &Candle::date); }
 
-size_t Source::find(base::Ymd d) const {
-  if (joined() && today->candle.date == d)
-    return daily().size();
-  const size_t i = find_key(daily(), d, &Candle::date);
-  return i < daily().size() ? i : size();
-}
-
 MinuteView Source::minutes(size_t i) const {
   if (i < daily().size())
     return history->minutes(i);
@@ -45,13 +37,6 @@ double Source::adj(size_t i) const {
   const float ref = today->candle.ref;
   return history->factor(i - 1) * (ref > 0 ? daily().back().close / ref : 1.f);
 }
-
-Flow Source::flow_of(base::Ymd d, bool ends) const {
-  const size_t i = find(d);
-  return i < size() ? candle(i).flow.of(ends) : Flow{};
-}
-
-const data::api::sina::Quote *StockLive::quote(uint32_t id) const { return id < quotes.size() ? quotes[id].get() : nullptr; }
 
 RouteCell RouteStatus::col(int l) const {
   RouteCell o;
@@ -77,13 +62,13 @@ bool Frame::covers(Ref r, Depth depth) const {
   assert(r.ok());
   if (!view)
     return !lack.empty();
-  const auto &s = view->at(r);
+  const auto &s = view->at(r, depth);
   return view->tape[r.kind] && (!s || s->depth >= depth);
 }
 
-Source Frame::of(Ref r) const {
+Source Frame::of(Ref r, Depth depth) const {
   assert(r.ok());
-  Source o{.ref = r, .history = view ? view->at(r) : nullptr, .today = row_at(live.days[r.kind], r.key)};
+  Source o{.ref = r, .history = view ? view->at(r, depth) : nullptr, .today = row_at(live.days[r.kind], r.key)};
   if (r.is(kAccount)) {
     assert(r.key == 0);
     o.past.account = view ? view->extra.account : nullptr, o.now.account = live.account;

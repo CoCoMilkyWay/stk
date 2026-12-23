@@ -43,6 +43,11 @@ struct DayRec {
   DayFlow flow;
   Scale k;
 };
+// 一行一日, 两列同位. 写段期间由调用方持有.
+struct Entry {
+  const DayRec *day = nullptr;
+  const Slot *min = nullptr;
+};
 // tag = 篮子类所依的篮子表指纹 (个股 / 外盘 0)
 struct SegHead {
   uint64_t magic, tag;
@@ -176,6 +181,9 @@ public:
       return nullptr;
     return mins_ + offset(r) + static_cast<size_t>(std::popcount(r.day & below(j))) * width(r);
   }
+  Entry entry(const RowAt *r, size_t j) const {
+    return r && (r->day >> j & 1) ? Entry{&day(*r, j), min(*r, j)} : Entry{};
+  }
   std::span<const std::byte> extra() const { return extra_; } // 附件 (段形无附件 = 空)
   // 行 r 的记录先一并发出读
   void will(const RowAt &r, bool minute) const {
@@ -234,39 +242,36 @@ private:
   std::span<const std::byte> extra_;
 };
 
-// 一段 n 日写到 p (段形 sh): 行 = 键 keys (升序) 里有根的; rec(q, j) / min(q, j) = 第 q 个键段内第 j 日的日根 / 分钟根 (该行宽个槽; nullptr = 无; 分钟根只随日根);
-//   extra = 附件 (段形有附件才给)
-template <class Rec, class Min>
-void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span<const uint32_t> keys, const Shape &sh, Rec &&rec, Min &&min,
-               std::span<const std::byte> extra = {}) {
+// 各键升序, 每个行日只定位一次. 同一份稀疏索引依次写行表、日根、分钟根.
+template <class Get>
+void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span<const uint32_t> keys, const Shape &sh, Get &&get, std::span<const std::byte> extra = {}) {
   assert(n >= 1 && n <= kMaxDays && (sh.extra || extra.empty()));
   std::vector<RowAt> rows;
-  std::vector<size_t> qs; // [行] 键位
-  uint64_t recs = 0;
+  std::vector<Entry> entries;
+  rows.reserve(keys.size());
+  entries.reserve(keys.size() * n);
   for (size_t q = 0; q < keys.size(); ++q) {
-    RowAt x{keys[q], static_cast<uint32_t>(recs), 0, 0};
+    RowAt x{keys[q], static_cast<uint32_t>(entries.size()), 0, 0};
     for (size_t j = 0; j < n; ++j)
-      if (rec(q, j)) {
+      if (const Entry e = get(q, j); e.day) {
+        entries.push_back(e);
         x.day |= uint64_t{1} << j;
-        if (min(q, j))
+        if (e.min)
           x.min |= uint64_t{1} << j;
       }
-    if (!x.day)
-      continue;
-    recs += static_cast<uint64_t>(std::popcount(x.day));
-    rows.push_back(x), qs.push_back(q);
+    if (x.day)
+      rows.push_back(x);
   }
   base::TmpFile o(p);
-  o.put(SegHead{kSegMagic, tag, static_cast<uint32_t>(n), static_cast<uint32_t>(rows.size()), recs});
-  o.put(rows.data(), rows.size() * sizeof(RowAt));
-  for (size_t r = 0; r < rows.size(); ++r)
-    bits(rows[r].day, [&](size_t j) { o.put(*rec(qs[r], j)); });
-  for (size_t r = 0; r < rows.size(); ++r) {
-    const size_t w = static_cast<size_t>(sh.width(rows[r].key));
-    bits(rows[r].day, [&](size_t j) {
-      const Slot *m = min(qs[r], j);
-      o.put(m ? m : void_slots(), w * sizeof(Slot));
-    });
+  o.put(SegHead{kSegMagic, tag, static_cast<uint32_t>(n), static_cast<uint32_t>(rows.size()), entries.size()});
+  if (!rows.empty())
+    o.put(rows.data(), rows.size() * sizeof(RowAt));
+  for (const Entry &e : entries)
+    o.put(*e.day);
+  for (const RowAt &r : rows) {
+    const size_t bytes = static_cast<size_t>(sh.width(r.key)) * sizeof(Slot);
+    for (const Entry &e : std::span(entries).subspan(r.at, static_cast<size_t>(std::popcount(r.day))))
+      o.put(e.min ? e.min : void_slots(), bytes);
   }
   if (sh.extra) {
     o.put(extra.data(), extra.size());
@@ -340,10 +345,7 @@ struct Files {
     std::iota(keys.begin(), keys.end(), 0u);
     key.date = date(first);
     const auto path = disk::path(block, key);
-    write_seg(
-        path, tag, kMaxDays, keys, shape,
-        [&](size_t q, size_t j) { const auto *r = rows[q][j]; return r ? &ds[j].seg->day(*r, 0) : nullptr; },
-        [&](size_t q, size_t j) { const auto *r = rows[q][j]; return r ? ds[j].seg->min(*r, 0) : nullptr; }, extra);
+    write_seg(path, tag, kMaxDays, keys, shape, [&](size_t q, size_t j) { return ds[j].seg->entry(rows[q][j], 0); }, extra);
     save();
     parts[at].seg = std::make_shared<const Seg>(path, shape);
     parts.erase(parts.begin() + static_cast<ptrdiff_t>(at + 1), parts.begin() + static_cast<ptrdiff_t>(at + kMaxDays));

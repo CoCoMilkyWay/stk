@@ -93,11 +93,6 @@ const RawDay *ForeignView::day(base::Ymd d) const {
   return i < days.size() ? &days[i] : nullptr;
 }
 
-const Strip *ForeignView::strip(size_t k, base::Ymd d) const {
-  const RawDay *r = day(d);
-  return r ? r->s[k].get() : nullptr;
-}
-
 // ============================================================================
 // 各级 K
 // ============================================================================
@@ -492,9 +487,9 @@ struct Made {
   const Slot *min(size_t k) const { return slots.data() + at[k]; }
 };
 // 交易日 D 各品种合本轴的日 (c = 各品种的前收, 逐日接续)
-void make_day(Made &a, base::Ymd D, const RawOf &raw, std::array<float, kForeigns> &c) {
+void make_day(Made &a, base::Ymd D, const RawOf &raw, std::array<float, kForeigns> &c, std::span<const size_t> keys) {
   Day y;
-  for (size_t k = 0; k < kForeigns; ++k) {
+  for (const size_t k : keys) {
     foreign_day(k, D, raw, HUGE_VAL, c[k], y);
     const Candle &x = y.candle;
     if (!x.date)
@@ -507,10 +502,10 @@ void make_day(Made &a, base::Ymd D, const RawOf &raw, std::array<float, kForeign
   }
 }
 // 自然日 d 各品种的 24h 收盘序列: 原根全收, 插值的每 kLerpStep 分一点 + 休市段两端
-void make_night(Made &a, base::Ymd d, const RawOf &raw) {
+void make_night(Made &a, base::Ymd d, const RawOf &raw, std::span<const size_t> keys) {
   const uint32_t base = static_cast<uint32_t>(wall_abs(d, 0));
   if (const RawDay *r = raw(d))
-    for (size_t k = 0; k < kForeigns; ++k)
+    for (const size_t k : keys)
       if (const Strip *s = r->s[k].get()) {
         Night &c = a.night[k];
         for (int i = 0; i < kMinutes; ++i) {
@@ -581,8 +576,7 @@ void write_made(const std::filesystem::path &p, std::span<const Made> ds) {
   std::array<uint32_t, kForeigns> keys;
   std::iota(keys.begin(), keys.end(), 0u);
   segment::write_seg(
-      p, 0, ds.size(), keys, kShape, [&](size_t q, size_t j) { return ds[j].has[q] ? &ds[j].rec[q] : nullptr; },
-      [&](size_t q, size_t j) { return ds[j].has[q] ? ds[j].min(q) : nullptr; },
+      p, 0, ds.size(), keys, kShape, [&](size_t q, size_t j) { return ds[j].has[q] ? segment::Entry{&ds[j].rec[q], ds[j].min(q)} : segment::Entry{}; },
       night_blob(ds.size(), [&](size_t j) -> const Nights & { return ds[j].night; }));
 }
 // 末一块的单日段满了 → 并成块, 落头, 删单日段
@@ -623,6 +617,18 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   const base::Ymd head = t0 == UINT32_MAX ? 0 : base::from_days(std::chrono::sys_days(std::chrono::days(t0 / kMinutes)));
   const base::Ymd origin = head ? base::add_days(head, -1) : 0; // 段日 0 (首根 K 所在日的前一日: 合本轴的日自此起)
   check(s, fv, origin);
+  const base::Ymd last = head ? base::add_days(fixed, -3) : 0, end = head ? *std::ranges::max_element(in.done) : 0;
+  const size_t keep = n_days(origin, last);
+  if (s.b.days > keep)
+    wipe(s, origin);
+  // 续段 / 换窗是整库操作. 窗内各品种独立, 跨过多份发布也只合自上次请求以来变过的品种.
+  const ForeignView *prev = was.in.raw.get();
+  const bool full = !prev || s.b.days != keep || prev->asof.date != today || prev->old != fv.old;
+  std::vector<size_t> keys;
+  keys.reserve(kForeigns);
+  for (size_t k = 0; k < kForeigns; ++k)
+    if (full || in.done[k] != was.in.done[k] || fv.past[k] != prev->past[k])
+      keys.push_back(k);
   std::map<base::Ymd, RawDay> made; // 本趟现合的日 (只留近用的 kMade 份; 刚合的那份恒留: 调用方正拿着它)
   constexpr size_t kMade = 2 * kStaleDays;
   const RawOf raw = [&](base::Ymd d) -> const RawDay * {
@@ -635,19 +641,15 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
                        ? made.begin()
                        : std::prev(made.end()));
       RawDay r{.date = d};
-      for (size_t k = 0; k < kForeigns; ++k)
+      for (const size_t k : keys)
         r.s[k] = foreign_compose(fv, k, d);
       it = made.emplace(d, std::move(r)).first;
     }
     return &it->second;
   };
   // 不再变的日 [origin, last] (D + 2 < fixed: 各轴的窗至迟止于次日, 窗全早于近日窗) 落盘; 其后至 end (合本轴的日) / 今天之前 (24h 收盘序列) 每趟现合
-  const base::Ymd last = head ? base::add_days(fixed, -3) : 0, end = head ? *std::ranges::max_element(in.done) : 0;
-  const size_t keep = n_days(origin, last);
-  if (s.b.days > keep) // 本机钟往回拨过
-    wipe(s, origin);
-  const base::Ymd q0 = head ? day_at(s, std::max<size_t>(s.b.days, keep)) : 0, q1 = head ? std::max(end, base::add_days(today, -1)) : 0;
-  pg.begin(base::Phase::Loading, keep - std::min(keep, static_cast<size_t>(s.b.days)) + n_days(q0, q1));
+  const base::Ymd q0 = head ? day_at(s, keep) : 0, q1 = head ? std::max(end, base::add_days(today, -1)) : 0;
+  pg.begin(base::Phase::Loading, keep - s.b.days + n_days(q0, q1));
   std::array<float, kForeigns> c = s.b.close; // 各品种的前收 (自盘上末日接续)
   if (s.b.days < keep) {
     disk::ensure(disk::RunForeign);
@@ -658,8 +660,8 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
       std::vector<Made> ms(block ? kB : 1);
       for (size_t j = 0; j < ms.size(); ++j, pg.publish(1)) {
         const base::Ymd d = day_at(s, i + j);
-        make_day(ms[j], d, raw, c);
-        make_night(ms[j], d, raw);
+        make_day(ms[j], d, raw, c, keys);
+        make_night(ms[j], d, raw, keys);
       }
       const auto f = disk::path(block ? kFiles.block : kFiles.day, {.date = day_at(s, i)});
       write_made(f, ms);
@@ -674,11 +676,13 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   }
   // 全史 = 盘上的日 (分钟根 = 段映射的视图) + 其后现合的日; 24h 收盘序列同序接连
   std::array<std::shared_ptr<Series>, kForeigns> se;
-  for (std::shared_ptr<Series> &x : se)
-    x = std::make_shared<Series>();
+  for (const size_t k : keys)
+    se[k] = std::make_shared<Series>();
   std::array<ForeignClock, kForeigns> all;
   for (const segment::Part &p : s.parts) {
     for (const segment::RowAt &r : p.seg->rows()) {
+      if (!se[r.key])
+        continue;
       Series &x = *se[r.key];
       const size_t n = x.daily.size();
       segment::bits(r.day, [&](size_t j) {
@@ -692,43 +696,49 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
       if (x.daily.size() > n)
         x.hold.push_back(p.seg);
     }
-    night_each(p.seg, [&](size_t k, ForeignClock::Part part) { all[k].parts.push_back(std::move(part)); });
+    night_each(p.seg, [&](size_t k, ForeignClock::Part part) {
+      if (se[k])
+        all[k].parts.push_back(std::move(part));
+    });
   }
   for (base::Ymd D = q0; head && D <= q1; D = base::add_days(D, 1), pg.publish(1)) {
     auto a = std::make_shared<Made>();
     if (D <= end) {
-      make_day(*a, D, raw, c);
-      for (size_t k = 0; k < kForeigns; ++k) {
+      make_day(*a, D, raw, c, keys);
+      for (const size_t k : keys) {
         if (!a->has[k] || D > in.done[k])
           continue;
         Series &x = *se[k];
         x.daily.push_back(candle_of(a->rec[k], D));
         x.mins.push_back({a->min(k), a->rec[k].k, 1.0, kForeignDefs[k].venue.axis});
-        if (x.hold.empty() || x.hold.back() != a)
-          x.hold.push_back(a);
+        x.hold.push_back(a);
       }
     }
     if (D >= head && D < today) {
-      make_night(*a, D, raw);
-      for (size_t k = 0; k < kForeigns; ++k)
+      make_night(*a, D, raw, keys);
+      for (const size_t k : keys)
         if (const Night &n = a->night[k]; !n.t.empty())
           all[k].parts.push_back({a, n.t, n.c, n.idle});
     }
   }
   auto t = std::make_shared<Tape>(kForeigns);
+  auto out = std::make_shared<ForeignClocks>();
   for (size_t k = 0; k < kForeigns; ++k) {
+    if (!se[k]) {
+      (*t)[k] = (*was.tape)[k];
+      out->s[k] = was.extra->s[k];
+      continue;
+    }
     if (!se[k]->daily.empty()) {
       se[k]->through = in.done[k];
       const auto &o = row_at(was.tape, k);
       (*t)[k] = o && same_series(*o, *se[k]) ? o : std::move(se[k]);
     }
-  }
-  auto out = std::make_shared<ForeignClocks>();
-  for (size_t k = 0; k < kForeigns; ++k)
     if (!all[k].parts.empty()) {
       const std::shared_ptr<const ForeignClock> o = was.extra ? was.extra->s[k] : nullptr;
       out->s[k] = o && *o == all[k] ? o : std::make_shared<const ForeignClock>(std::move(all[k]));
     }
+  }
   return {in, retain(was.tape, std::move(t)), retain(was.extra, std::move(out))};
 }
 
@@ -868,14 +878,13 @@ struct Path24 {
 
 // 点按墙钟升序. 只有窗内有点才补窗首, 之前只取末点.
 template <class Put>
-void raw_points(const Source &src, double w0, double w1, Put put) {
+void raw_points(const Source &src, double w0, double w1, bool first, Put put) {
   assert(src.ref.is(kForeign));
   const ForeignClock *h = src.past.foreign.get();
   const Strip *s = src.now.foreign.get();
   const double from = w0 - static_cast<double>(kStaleDays) * kMinutes;
   const double cut = s ? wall_abs(s->date, 0) : HUGE_VAL;
   float prev = 0;
-  bool first = true;
   const auto add = [&](double t, float price, bool idle) {
     if (t <= w0) {
       prev = price;
@@ -886,10 +895,10 @@ void raw_points(const Source &src, double w0, double w1, Put put) {
     put(t, price, idle && (!first || prev > 0));
     first = false;
   };
-  if (h) {
-    const auto first = std::ranges::lower_bound(h->parts, from, {}, [](const auto &p) { return p.t.back(); });
+  if (first && h) {
+    const auto begin = std::ranges::lower_bound(h->parts, from, {}, [](const auto &p) { return p.t.back(); });
     const double end = std::min(cut, w1);
-    for (auto p = first; p != h->parts.end() && p->t.front() <= end; ++p) {
+    for (auto p = begin; p != h->parts.end() && p->t.front() <= end; ++p) {
       const auto it = std::ranges::upper_bound(p->t, w0);
       if (it != p->t.begin() && it[-1] >= from)
         prev = p->c[static_cast<size_t>(it - p->t.begin() - 1)];
@@ -913,9 +922,11 @@ Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const doub
   return path.finish(now);
 }
 
-Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now, double w1) {
-  Path24 path{ck};
-  raw_points(src, w0, w1, [&](double t, float price, bool idle) {
+Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now, double w1, Line24 prefix) {
+  Path24 path{ck, std::move(prefix)};
+  if (path.line.size())
+    path.n = path.line.src.back() + 1, path.was = std::round(ck.wall(path.line.x.back()));
+  raw_points(src, w0, w1, !path.n, [&](double t, float price, bool idle) {
     path.add(t, ck.axis(t), price, idle ? kGrayIdle : 0);
   });
   return path.finish(now);
@@ -923,7 +934,7 @@ Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now, double
 
 double raw_change(const Source &src, double w0) {
   double first = 0, last = 0;
-  raw_points(src, w0, HUGE_VAL, [&](double, float price, bool) {
+  raw_points(src, w0, HUGE_VAL, true, [&](double, float price, bool) {
     if (!first)
       first = price;
     last = price;

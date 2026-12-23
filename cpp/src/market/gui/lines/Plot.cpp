@@ -166,7 +166,7 @@ struct PlotFrame {
   std::vector<const LinesSlice *> lines;
   uint64_t view = 0;                  // 视图 gen (切片的身份随它)
   const quote::Clock24 *ck = nullptr; // 24h 横轴变换 (nullptr = A 股钟)
-  const quote::Frame &f;              // 本帧 (24h 下外盘行画其源的原始根)
+  int clock = -1;                     // 横轴折叠模式
   double now = quote::kNaN;           // 24h 且区间含末日: 此刻的墙钟 (各线末点持平到此刻, 右端锚在此); NaN = 不延
   double until = HUGE_VAL;            // 历史视窗的右端墙钟
   // 图例项 label 显示 → 该项 (Color = 实际线色), 否则 nullptr
@@ -182,16 +182,25 @@ struct PlotFrame {
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
 //      x 段 = 切片全段 (视野恒含整段; 抽好的点即 y 轴贴合所收的点); 一列 ≥ 一日 → 只扫各日 首 / 低 / 高 / 末 (MinutePath::lod).
 //      抽好的点按 label 留到下帧, 键 (视图, 行情源, 切片, 图宽) 同 → 复用; 隐着的线不抽;
-//      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀); 线 = Line24 的两个来处 (同日内栏): 外盘行 raw24 (切片起点起, 同切片口径: 价 / base) 再抽稀 ⇄
+//      24h (PlotFrame::ck): 按显示轴像素列分; 外盘行 raw24 的历史抽稀一次, 逐拍只接今日 ⇄
 //      其余 抽稀后 hold24 (只在源里相邻处补持平); 该标的不交易的段 (gray24) 只淡灰画, 彩线让开 (live24); 区间含末日 = 各线末点持平到此刻 (PlotFrame::now) ----
-struct ThinKey {
+struct PastKey {
   uint64_t view = 0;
-  uint64_t live = 0;
   const LinesSlice *s = nullptr;
+  size_t n = 0;
+  double x0 = 0;
   float w = 0;
+  int clock = -1;
+  base::Ymd cut = 0;
+  bool operator==(const PastKey &) const = default;
+};
+struct ThinKey {
+  uint64_t past = 0, live = 0;
+  std::shared_ptr<const quote::Strip> today;
   bool operator==(const ThinKey &) const = default;
 };
 struct Thinned : base::Stage<ThinKey, Path24> {
+  base::Stage<PastKey, quote::Line24> past;
   int frame = 0; // 末次画到的帧
   ImPlotPoint end;
   size_t gray = 0;
@@ -206,20 +215,19 @@ struct PlotMemo {
 
 namespace {
 
-// n 点 (px / py, x 升序) 在 [x0, x1] 上抽稀进 ox / oy; src = 抽好的点各是源的第几点
-template <class PX, class PY>
-void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, const quote::Clock24 *ck, std::vector<double> &ox, std::vector<double> &oy, std::vector<size_t> &src) {
-  ox.clear(), oy.clear(), src.clear();
-  const auto key = [&](double x) { return ck ? ck->wall(x) : x; };
-  const auto r = std::views::iota(size_t{0}, n);
-  size_t i = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return px(k) < x0; }) - r.begin());
-  size_t e = static_cast<size_t>(std::ranges::partition_point(r, [&](size_t k) { return px(k) <= x1; }) - r.begin());
-  i = i > 0 ? i - 1 : 0, e = std::min(e + 1, n);
-  const double k0 = key(x0), k1 = key(x1), bw = k1 > k0 ? (k1 - k0) / static_cast<double>(w) : 0.0;
-  while (i < e) {
+// 整段按像素列留首低高末; 灰段单独分组, 两端必留.
+template <class PX, class PY, class Put>
+void thin(size_t n, const PX &px, const PY &py, float w, const quote::Clock24 *ck, Put put, std::span<const uint8_t> gray = {}) {
+  if (!n)
+    return;
+  const auto key = [&](double x) { return ck ? ck->disp(ck->wall(x)) : x; };
+  const double k0 = key(px(0)), k1 = key(px(n - 1)), bw = (k1 - k0) / w;
+  for (size_t i = 0; i < n;) {
     size_t j = i + 1, lo = i, hi = i;
     if (bw > 0)
-      for (const double b = std::floor((key(px(i)) - k0) / bw); j < e && std::floor((key(px(j)) - k0) / bw) == b; ++j) {
+      for (const double b = std::floor((key(px(i)) - k0) / bw); j < n && std::floor((key(px(j)) - k0) / bw) == b; ++j) {
+        if (!gray.empty() && (gray[j] != gray[i] || gray[j] == quote::kGrayHold))
+          break;
         if (py(j) < py(lo))
           lo = j;
         if (py(j) > py(hi))
@@ -229,50 +237,63 @@ void thin(size_t n, const PX &px, const PY &py, double x0, double x1, float w, c
     std::sort(k.begin(), k.end());
     for (size_t q = 0; q < k.size(); ++q)
       if (q == 0 || k[q] != k[q - 1])
-        ox.push_back(px(k[q])), oy.push_back(py(k[q])), src.push_back(k[q]);
+        put(k[q]);
     i = j;
   }
 }
-// 切片 s 抽稀成 item label 的两种段 (setup 锁定前后都可调); ref = 该线的行情键 (24h 下外盘行改取原始根; 无键 = 照切片)
-const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice &s, quote::Ref ref) {
+// 历史与当日分开取点. 外盘留原价和休市边界, 其余留切片下标 (跨过省略的点不补持平).
+quote::Line24 past_path(const PlotFrame &pf, const PastKey &key, const quote::Source *fx) {
+  const LinesSlice &s = *key.s;
+  quote::Line24 out;
+  if (pf.ck && fx && s.size()) {
+    quote::Source src = *fx;
+    src.now.foreign.reset();
+    const double to = key.cut ? std::min(pf.until, quote::wall_abs(key.cut, 0)) : pf.until;
+    auto r = quote::raw24(*pf.ck, src, pf.ck->wall(key.x0), quote::kNaN, to);
+    if (r.size() <= static_cast<size_t>(key.w) * 4)
+      return r;
+    thin(r.size(), [&](size_t i) { return r.x[i]; }, [&](size_t i) { return r.y[i]; }, key.w, pf.ck, [&](size_t i) {
+      out.x.push_back(r.x[i]), out.y.push_back(r.y[i]), out.gray.push_back(r.gray[i]), out.src.push_back(r.src[i]);
+    }, r.gray);
+    return out;
+  }
+  const size_t n = key.n;
+  const bool lod = n && s.path && s.x(n - 1) - key.x0 >= static_cast<double>(kSlots) * key.w;
+  const auto at = [&](size_t j) -> size_t { return lod && j ? s.path->lod[j - 1] : j; };
+  thin(lod ? 1 + s.path->lod.size() : n, [&](size_t j) { return s.x(at(j)); }, [&](size_t j) { return s.y(at(j)); }, key.w, pf.ck, [&](size_t j) {
+    const size_t i = at(j);
+    out.x.push_back(s.x(i)), out.y.push_back(s.y(i)), out.src.push_back(i);
+  });
+  return out;
+}
+
+// 切片 s 抽稀成 item label 的两种段 (setup 锁定前后都可调); 外盘两条线同读该行的原始根.
+const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice &s, const quote::Source *fx) {
   const double x0 = s.size() ? s.x(0) : 0.0, x1 = s.size() ? s.x(s.size() - 1) : 0.0;
   const float pw = std::max(1.0f, pf.w);
   Thinned &th = pf.memo.thin[label];
-  const bool fresh = th.update({pf.view, s.live, &s, pw}, [&](Path24 &t) {
-    t = {};
+  const auto strip = fx ? fx->now.foreign : nullptr;
+  const auto today = strip && quote::wall_abs(strip->date, 0) < pf.until ? strip : nullptr;
+  const PastKey key{pf.view, &s, s.size() ? s.past_size() : 0, x0, pw, pf.clock, strip ? strip->date : 0};
+  th.past.update(key, [&](auto &p) { p = past_path(pf, key, fx); });
+  const bool fresh = th.update({th.past.gen, s.live, today}, [&](Path24 &t) {
     th.end = {x1, s.size() ? s.y(s.size() - 1) : quote::kNaN};
-    std::vector<double> x, y; // 抽稀点
-    std::vector<size_t> src;
-    if (pf.ck && !ref.a_clock() && s.size() > 0) { // 灰段取原始根 (不抽稀), 彩段取抽稀点
-      quote::Line24 r = quote::raw24(*pf.ck, pf.f.of(ref), pf.ck->wall(s.x(0)), quote::kNaN, pf.until);
+    if (pf.ck && fx && s.size() > 0) {
+      quote::Line24 r = quote::raw24(*pf.ck, *fx, pf.ck->wall(x0), quote::kNaN, pf.until, th.past.val);
       for (double &v : r.y)
         v /= s.base;
       th.end = r.size() ? ImPlotPoint(r.x.back(), r.y.back()) : ImPlotPoint(0, quote::kNaN);
-      const double e = r.size() ? std::max(x1, r.x.back()) : x1;
-      thin(r.size(), [&](size_t k) { return r.x[k]; }, [&](size_t k) { return r.y[k]; }, x0, e, pw, pf.ck, x, y, src);
-      std::vector<uint8_t> g; // [抽稀点] 该点前一段不交易
-      for (size_t j = 0; j < src.size(); ++j)
-        g.push_back(j > 0 ? r.gray[src[j]] : 0);
-      market::quote::gray24(r.x, r.y, r.gray, x0, e, t.gx, t.gy);
-      market::quote::live24(x, y, g, t.cx, t.cy);
+      t = split24(r.x, r.y, r.gray);
       return;
     }
-    std::vector<size_t> at; // 扫的点 (切片下标); 空 = 全扫
-    if (s.path && x1 - x0 >= static_cast<double>(kSlots) * pw) {
-      at.push_back(0);
-      at.insert(at.end(), s.path->lod.begin(), s.path->lod.end());
-      for (size_t j = s.path->points.size() + 1; j < s.size(); ++j)
-        at.push_back(j);
-    }
-    const auto pk = [&](size_t k) { return at.empty() ? k : at[k]; };
-    thin(at.empty() ? s.size() : at.size(), [&](size_t k) { return s.x(pk(k)); }, [&](size_t k) { return s.y(pk(k)); }, x0, x1, pw, pf.ck, x, y, src);
-    for (size_t &k : src)
-      k = pk(k);
-    std::vector<uint8_t> g; // [抽稀点] 灰 (挨着估值点的段)
+    quote::Line24 r = th.past.val;
+    auto &[x, y, g, src] = r;
+    for (size_t i = key.n; i < s.size(); ++i)
+      x.push_back(s.x(i)), y.push_back(s.y(i)), src.push_back(i);
     gray_est(x.size(), [&](size_t j) { return s.est(src[j]); }, g);
     if (!pf.ck) {
       if (g.empty())
-        t.cx = std::move(x), t.cy = std::move(y);
+        t = {std::move(x), std::move(y)};
       else
         t = split24(x, y, g);
       return;
@@ -294,8 +315,8 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
   return th.val;
 }
 // 切片 s 画成 item label (col, 宽 w, flags; thin_path → plot_path24)
-const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, const ImVec4 &col, float w, ImPlotItemFlags flags = 0, quote::Ref ref = {}) {
-  const Path24 &p = thin_path(pf, label, s, ref);
+const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, const ImVec4 &col, float w, ImPlotItemFlags flags = 0, const quote::Source *fx = nullptr) {
+  const Path24 &p = thin_path(pf, label, s, fx);
   plot_path24(label, p, col, w, flags);
   return &p;
 }
@@ -339,6 +360,7 @@ bool now_cross(const PlotFrame &pf, const std::vector<base::Ymd> &dates, kit::No
 //      悬停一行 = 联动 (ui.hover), 名格另出行的悬停提示; 返回矩阵框 ----
 struct NavRow {
   const LinesRow *row;
+  const quote::Source *fx;
   const LinesSlice *s[kPairLines];
   ImVec4 col[kPairLines];
   std::string lb[kPairLines]; // 各线 item label (须有可显示的名, 同 val_item; ###线 ID 定 ID)
@@ -460,13 +482,14 @@ void nav_cross(const LinesDerived &d, const LinesView &v, const quote::Clock24 *
 bool minute_ready(const quote::Frame &f, const LinesRow &r) { return !r.ref.ok() || f.covers(r.ref, quote::Depth::Minute); }
 
 // NAV 主图画的行: 选中行 (pick: 画层序, 见 picks; 策略在最上层) 里日内形已有结论的 (minute_ready; 本帧 f)
-std::vector<NavRow> nav_rows(const LinesDerived &d, const LinesView &v, const std::vector<int> &pick, const quote::Frame &f) {
+std::vector<NavRow> nav_rows(const LinesCtx &c, const std::vector<int> &pick) {
+  const auto &d = c.d;
   std::vector<NavRow> rows;
   for (const int i : pick)
-    if (const LinesRow &row = d.row(i); minute_ready(f, row)) {
-      NavRow x{&row, {}, {}, {}};
+    if (const LinesRow &row = d.row(i); minute_ready(c.mk.now(), row)) {
+      NavRow x{&row, row.ref.is(quote::kForeign) ? &c.src[static_cast<size_t>(i)] : nullptr, {}, {}, {}};
       for (int l = 0; l < kPairLines; ++l) {
-        x.s[l] = &v.slice[static_cast<size_t>(i)][l];
+        x.s[l] = &c.v.slice[static_cast<size_t>(i)][l];
         x.col[l] = row_color(d, i, l);
         x.lb[l] = row.cn + " " + pair_name(row, l) + "###" + line_id(row, l);
       }
@@ -495,7 +518,7 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
       static const Path24 kNone; // 隐着的线不抽稀, 只登记 item (图例开关)
       const Path24 *th = &kNone;
       if (shown)
-        th = plot_slice(pf, lb, *x.s[l], x.col[l], row_width(*x.row), 0, x.row->ref);
+        th = plot_slice(pf, lb, *x.s[l], x.col[l], row_width(*x.row), 0, x.fx);
       else
         plot_path24(lb, kNone, x.col[l], row_width(*x.row));
       if (pf.item(lb)) {
@@ -843,12 +866,12 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
       ImPlot::SetupAxisScale(px, ImPlotScale_Log10);
     if (!ui.plot)
       ui.plot = std::make_shared<PlotMemo>();
-    PlotFrame pf{.memo = *ui.plot, .w = ui.plot->w > 0.0f ? ui.plot->w : size.x, .view = ui.view.gen, .ck = ck, .f = fr};
+    PlotFrame pf{.memo = *ui.plot, .w = ui.plot->w > 0.0f ? ui.plot->w : size.x, .view = ui.view.gen, .ck = ck, .clock = nav ? ui.overlay.clock : -1};
     if (ck && rg.d1 == static_cast<int>(dates.size()))
       pf.now = quote::wall_live();
     else if (ck)
       pf.until = ck->wall(slot_x(static_cast<size_t>(rg.d1), 0));
-    const std::vector<NavRow> rows = nav ? nav_rows(d, v, pick, fr) : std::vector<NavRow>{};
+    const std::vector<NavRow> rows = nav ? nav_rows(c, pick) : std::vector<NavRow>{};
     // 轴范围 (setup 锁定前定, 本帧画线即按它):
     //   x = 区间, 右端再扩一段: 区间末点 (24h 且含末日 = 此刻) 右侧留出线尾小字 / 刻度 + 十字标签的宽度 (上帧量的 memo.room), 按显示轴 (墙钟折叠后) 算像素;
     //   y = 本帧显示的进 fit 的线 (NAV 各线 / band_fit) + 留白, 各轴各留
@@ -868,7 +891,7 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
     for (const NavRow &x : rows)
       for (int l = 0; l < kPairLines; ++l)
         if (nav_shown(ui, x, l))
-          fy[0].add(thin_path(pf, x.lb[l].c_str(), *x.s[l], x.row->ref).cy);
+          fy[0].add(thin_path(pf, x.lb[l].c_str(), *x.s[l], x.fx).cy);
     if (!nav && pin >= 0 && !wait)
       band_fit(pf, v, pin, kValSets[vals], fy);
     fy[0].setup(ImAxis_Y1);

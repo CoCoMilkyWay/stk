@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -78,14 +79,19 @@ std::shared_ptr<const std::vector<uint32_t>> fin_of(const live::Terms &t) {
   return o;
 }
 
-// 成交点两档: 历史 h (回放的, 今日不取; 可空) + 今日成交 f (可空) 并起来, 各按档聚合; 都没有 → 空
-market::quote::TradeBins trades_of(const market::quote::Trades *h, const live::Fills *f) {
-  const base::Ymd today = base::today_ymd();
+// 成交点与回推只依赖这些字段, 券商刷新现价不重聚历史成交.
+bool same_fills(const live::Snapshot *a, const live::Snapshot *b) {
+  const auto fields = [](const live::Fill &x) { return std::tie(x.code, x.name, x.sec, x.side, x.qty, x.price, x.amount); };
+  return a == b || (a && b && std::ranges::equal(a->fills.rows, b->fills.rows, {}, fields, fields));
+}
+
+// 成交点两档: 回放的今日前成交 + 券商今日成交
+market::quote::TradeBins trades_of(const market::quote::Trades &h, const live::Fills *f, base::Ymd today) {
   market::quote::Trades all;
-  if (h)
-    for (const market::quote::TradeMark &m : h->marks)
-      if (m.date < today)
-        all.marks.push_back(m);
+  all.marks.reserve(h.marks.size() + (f ? f->rows.size() : 0));
+  for (const market::quote::TradeMark &m : h.marks)
+    if (m.date < today)
+      all.marks.push_back(m);
   if (f)
     for (const live::Fill &x : f->rows) {
       assert(x.sec >= 0);
@@ -101,38 +107,66 @@ market::quote::TradeBins trades_of(const market::quote::Trades *h, const live::F
 } // namespace
 
 void AccountHub::feed(const std::shared_ptr<const live::Snapshot> &snap, const std::shared_ptr<const live::Terms> &terms) {
-  fed_.update({snap.get(), terms.get()}, [&](Fed &f) { f = {snap, snap ? spot_of(*snap) : nav::Spot{}, terms ? fin_of(*terms) : nullptr}; });
+  spot_.update(snap, [&](auto &s) { s = snap ? spot_of(*snap) : nav::Spot{}; });
+  fin_.update(terms, [&](auto &f) { f = terms ? fin_of(*terms) : nullptr; });
 }
 
-market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::ledger::generation(), fed_.val.spot, data.cfg.fee}; }
+market::quote::AccountIn AccountHub::in(const state::SharedData &data) { return {live::ledger::generation(), spot_.val, data.cfg.fee}; }
+
+bool AccountHub::DayKey::operator==(const DayKey &o) const {
+  if (view != o.view || date != o.date || slot != o.slot || fee != o.fee)
+    return false;
+  return stocks == o.stocks || std::ranges::all_of(view->legs, [&](const auto &x) {
+    return market::quote::row_at(stocks, x.second) == market::quote::row_at(o.stocks, x.second);
+  });
+}
 
 market::quote::AccountLive AccountHub::today(const market::quote::AccountIn &in, const market::quote::PriceView *view, const market::quote::StockLive *sina) {
   const std::shared_ptr<const market::quote::Tape> t = view ? view->tape[market::quote::kAccount] : nullptr;
   const market::quote::Series *se = market::quote::row_at(t, 0).get();
   const market::quote::Equity *eq = t ? view->extra.account.get() : nullptr;
   assert(!se == !eq && "账户全史与回放摘要同有同无");
-  const Fed &f = fed_.val;
-  held_.update({t, fed_.gen}, [&](std::shared_ptr<const market::quote::AccountView> &x) {
+  const ViewKey cur{t, spot_.key, fin_.val, base::today_ymd()};
+  const ViewKey &prev = held_.key;
+  const auto *snap = cur.snap.get();
+  const bool reuse = t == prev.tape && cur.date == prev.date && same_fills(snap, prev.snap.get());
+  held_.update(cur, [&](std::shared_ptr<const market::quote::AccountView> &x) {
     if (!se) {
       x = nullptr;
       return;
     }
+    auto h = holdings_of(*eq, snap);
+    if (h && x && x->hold && *h == *x->hold)
+      h = x->hold;
+    if (reuse && x->hold == h && x->fin == cur.fin)
+      return;
     auto v = std::make_shared<market::quote::AccountView>();
-    std::shared_ptr<const market::quote::Holdings> h = holdings_of(*eq, f.snap.get());
-    v->hold = h && x && x->hold && *h == *x->hold ? x->hold : std::move(h);
-    v->fin = f.fin;
+    v->hold = std::move(h);
+    if (v->hold) {
+      for (const auto &p : v->hold->list)
+        if (p.id != market::quote::Ref::kNone)
+          v->legs.emplace(p.code, p.id);
+      if (v->hold->broker)
+        for (const auto &p : snap->fills.rows)
+          if (!v->legs.contains(p.code))
+            if (const auto k = market::quote::holding({p.code}); k.id != market::quote::Ref::kNone)
+              v->legs.emplace(p.code, k.id);
+    }
+    v->fin = cur.fin;
     v->note = note_of(*se, *eq, v->hold.get());
-    v->trades = trades_of(&eq->trades, f.snap ? &f.snap->fills : nullptr);
+    v->trades = reuse ? x->trades : trades_of(eq->trades, snap ? &snap->fills : nullptr, cur.date);
     x = std::move(v);
   });
   const market::quote::AccountView *x = held_.val.get();
   if (!(x && x->hold && sina && eq->nav > 0 && view->joins(sina->prev)))
     return {nullptr, held_.val};
-  day_.update({held_.gen, sina->days[market::quote::kStock], sina->date, market::quote::sec_slot(sina->sec), in.fee}, [&](auto &d) {
-    d.view = held_.val;
-    market::quote::account_today(d, *eq, se->daily.back().close, f.snap ? &f.snap->fills : nullptr, *sina, in.fee);
-  });
-  return day_.val;
+  DayKey key{held_.val, sina->days[market::quote::kStock], sina->date, market::quote::sec_slot(sina->sec), in.fee};
+  if (key != key_) {
+    day_.view = held_.val;
+    market::quote::account_today(day_, *eq, se->daily.back().close, snap ? &snap->fills : nullptr, *sina, in.fee);
+  }
+  key_ = std::move(key); // 非持仓股变化也推进整表身份, 同一份行情只比一次持仓
+  return day_;
 }
 
 } // namespace live::app

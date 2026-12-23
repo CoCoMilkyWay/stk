@@ -588,7 +588,7 @@ const kit::SheetCol kFlowSumCols[2] = {
 };
 // 一段的净流入占成交额 (无根 → NaN)
 double flow_pct(const Flow &x) { return x.amount > 0 ? x.net / x.amount : kNaN; }
-// 段: 日轴各日净流入占比 + 档内合计两列 (Source::flow_of, 篮子 / 个股同一条; 日轴 / 开收盘 = 走势段的口径 c.ax; 不排名次); 各行流水记进 p.flow[行] (末项 = 合计; 悬停看金额)
+// 段: 日轴各日净流入占比 + 档内合计两列 (日轴 / 开收盘 = 走势段的口径 c.ax; 不排名次); 各行流水记进 p.flow[行] (末项 = 合计; 悬停看金额)
 void flow_cols(int, const LinesCtx &c, LinesSheet &p) {
   assert(c.ax.kind == kOverlayFlow && "资金流段的日轴 = 资金流叠加图的");
   for (const base::Ymd day : c.ax.days)
@@ -603,8 +603,7 @@ void flow_cell(int, const LinesCtx &c, const RowSrc &x, size_t t, LinesSheet &p,
   fl.assign(nd, {});
   bool whole = false;
   if (x.row->ref.ok()) {
-    for (size_t k = 0; k < nd; ++k)
-      fl[k] = x.src->flow_of(c.ax.days[k], c.ax.ends);
+    x.src->each_day(c.ax.days, [&](size_t k, size_t i) { fl[k] = x.src->candle(i).flow.of(c.ax.ends); });
     whole = x.src->history || std::ranges::all_of(fl, [](const Flow &y) { return y.amount > 0; });
   }
   Flow sum;

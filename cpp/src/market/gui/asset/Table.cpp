@@ -106,7 +106,7 @@ void data_table(const data::asset::Asset &asset_data, const data::asset::StockIn
         if (c.kind != Kind::Spark)
           draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
         else if (vis)
-          spark_draw(ui.spark, quotes.of({kStock, static_cast<uint32_t>(id)}));
+          spark_draw(ui.spark, quotes.of({kStock, static_cast<uint32_t>(id)}, quote::Depth::Tail));
         if (!ui.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色
           ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kHoverCol));
         if (c.hover && !on_mark && ImGui::IsItemHovered()) // StockInfo 现查 (基本面可能整体重载, 不缓存指针)

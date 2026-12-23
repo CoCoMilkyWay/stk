@@ -1019,7 +1019,7 @@ void render_stock_panel(app::MarketHub &mk, StockState &st, const std::string &t
     return;
   }
   const uint32_t id = st.shown;
-  const Source src = f.of({kStock, id});
+  const Source src = f.of({kStock, id}, Depth::Minute);
   if (!st.series)
     st.series = std::make_shared<StockSeries>();
   st.series->set(src, intra_days(mk, st.chart.intraday));

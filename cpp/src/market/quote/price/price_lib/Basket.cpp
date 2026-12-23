@@ -200,12 +200,9 @@ bool PriceLib::basket_pass(const features::pool::Picks &pk, std::span<const uint
           old[x] = fresh(x) ? nullptr : sg->row(from[x]);
       }
       const std::filesystem::path f = disk::path(s.block ? kFiles[kBasket].block : kFiles[kBasket].day, at_day(lib_, dates_[s.day]));
-      write_seg(
-          f, tag, s.n, keys, kShapeA,
-          [&](size_t x, size_t j) -> const DayRec * { return fresh(x) ? bb[o + j].rec(static_cast<uint32_t>(x)) : old[x] && (old[x]->day >> j & 1) ? &sg->day(*old[x], j)
-                                                                                                                                                   : nullptr; },
-          [&](size_t x, size_t j) -> const Slot * { return fresh(x) ? bb[o + j].min(static_cast<uint32_t>(x)) : old[x] ? sg->min(*old[x], j)
-                                                                                                                       : nullptr; });
+      write_seg(f, tag, s.n, keys, kShapeA, [&](size_t x, size_t j) {
+        return fresh(x) ? bb[o + j].entry(static_cast<uint32_t>(x)) : sg->entry(old[x], j);
+      });
       made[jb.a - b.q0] = std::make_shared<const Seg>(f);
       return publish(s.n);
     }

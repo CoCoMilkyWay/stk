@@ -79,7 +79,7 @@ void sync_view(TabAssetState &ui, const data::asset::Asset &asset, const data::a
   const bool part = col >= 0 && kColumns[col].part, spark = col >= 0 && kColumns[col].kind == Kind::Spark;
   ui.order.update(AssetOrderKey{part ? ui.cells.gen : ui.cells.full.gen, ui.sort, spark ? ui.spark.gen : 0}, [&](std::vector<size_t> &o) {
     fill_order(o, c, ui.sort, [&](size_t i) {
-      return spark_last(ui.spark, q.of({kStock, static_cast<uint32_t>(c.ids[i])}), c.last[i]);
+      return spark_last(ui.spark, q.of({kStock, static_cast<uint32_t>(c.ids[i])}, quote::Depth::Tail), c.last[i]);
     });
   });
 }

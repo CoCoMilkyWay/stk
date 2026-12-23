@@ -47,8 +47,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   }
   f.stock = stock_->latest();
   const std::shared_ptr<const quote::ForeignLive> fx = foreign_->latest();
-  want_.mark = mark;
-  want_.live = f.route[quote::kRouteStock].date;
+  want_.water = {mark, f.route[quote::kRouteStock].date};
   want_.in.account = account_->in(data);
   want_.in.foreign.raw = fx->raw;
   if (const quote::Wall w = quote::wall_now(); w != minute_) {

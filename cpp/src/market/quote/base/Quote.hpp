@@ -10,7 +10,7 @@
 //   当日三处各自发布: StockLive (个股 / 篮子) ⇄ ForeignLive (外盘) ⇄ AccountLive (账户), 当日表同一形 Days; Frame 摊成 [类][键] (Live), 按 Ref 取本键的 Day.
 //   篮子 = 成员 × 个股的根过 Fold (历史取个股类落盘的根), 个股各段只差源 (Synth: LibDay / FundDay / SinaDay);
 //   账户 / 外盘 = 派生两类, 逐件对仗: 类核 Account.hpp ⇄ Foreign.hpp (输入 AccountIn ⇄ ForeignIn / 全史 account_history ⇄ foreign_history / 当日 account_today ⇄ foreign_today);
-//     输入一变整条重算 (Derived); 账户不落盘 ⇄ 外盘不再变的日落盘 (ForeignStore, 重开只合近日).
+//     账户按账本回放, 不落盘 ⇄ 外盘逐品种合成, 不再变的日落盘 (ForeignStore, 重开只合近日).
 //   交接 (价格库定下即交给当日一路, 先于发布; 篮子 BasketHandoff Fold.hpp ⇄ 外盘 ForeignHandoff Foreign.hpp): 篮子 = 下一交易日的成员表 + 末日点位 → A 股一路 ⇄ 外盘 = 各品种全史覆盖到的末日 + 末日收 → 外盘一路.
 // 历史 / 当日按同一键直取, 表与行各自共享. 键未变的行沿用指针, 渲染只持本行.
 // 读: 一帧一份 Frame, 一个标的 = Source (日序列 = 日线 + 接得上的当日; 下标 / 分钟根 / 复权同一口径):
@@ -147,7 +147,7 @@ struct Derives {
   F foreign;
   bool operator==(const Derives &) const = default;
 };
-// 派生一类 (账户 / 外盘) 的全史 (价格库 worker 按输入整条重算; 外盘不再变的日读盘上件; 两类同形): 所依的输入 + 本类 Tape + 类专属件
+// 派生一类 (账户 / 外盘) 的全史: 所依的输入 + 本类 Tape + 类专属件
 //   账户 = Derived<AccountIn, Equity> (account_history) ⇄ 外盘 = Derived<ForeignIn, ForeignClocks> (foreign_history)
 template <class In, class X>
 struct Derived {
@@ -167,7 +167,9 @@ struct PriceView {
   std::string lack;
   PriceStamp stamp;
   std::shared_ptr<const std::vector<base::Ymd>> dates; // 日脊 (各类同一条; 一戳一份): 库段 [0, stamp.lib) + 基本面段 + 新浪段
-  PerKind<std::shared_ptr<const Tape>> tape;           // [类][键] 常驻历史 + 请求过的全史
+  PerKind<std::shared_ptr<const Tape>> tape;           // [类][键] 常驻历史
+  using Full = std::pair<Ref, std::shared_ptr<const Series>>;
+  std::vector<Full> full;                              // 按键升序, 只含按需读出的分钟全史
   std::shared_ptr<const Census> census;          // 篮子: 交接成员表的普查 (一戳一份)
   // 账户: 回放的摘要 (无账本 = 空) ⇄ 外盘: 各品种的 24h 收盘序列 (今天之前; 24h 显示的外盘线)
   Derives<std::shared_ptr<const Equity>, std::shared_ptr<const ForeignClocks>> extra;
@@ -176,7 +178,13 @@ struct PriceView {
   base::Ymd fund_last() const { return (*dates)[stamp.lib + stamp.fund - 1]; } // 基本面段末日 (无该段 = 库末日)
   // 前一交易日为 prev 的 A 股当日接在日脊之后
   bool joins(base::Ymd prev) const { return prev == stamp.last; }
-  const std::shared_ptr<const Series> &at(Ref r) const { return row_at(tape[r.kind], r.key); }
+  // 取满足所需深度的最浅一份; 全史未到仍可读常驻段, 是否齐备看 Frame::covers.
+  const std::shared_ptr<const Series> &at(Ref r, Depth depth) const {
+    if (depth > resident_depth(r.kind))
+      if (const size_t i = find_key(full, r, &Full::first); i < full.size())
+        return full[i].second;
+    return row_at(tape[r.kind], r.key);
+  }
 };
 // 各只的末快照 [全局 id] (nullptr = 不在全市场 / 未到); 一轮只换变了的, 其余与前几份共享
 using Quotes = Rows<data::api::sina::Quote>;
@@ -185,10 +193,10 @@ struct StockLive {
   base::Ymd date = 0, prev = 0;                                     // A 股行情日 / 其前一交易日 (0 = 新浪未到)
   int sec = 0, low = 0;                                             // 行情时刻 (秒): 最新 (各批之最晚) / 各批都已到 (各批之最早; 其前的根只剩分钟 K 补改)
   PerMarket<std::shared_ptr<const Days>> days;                      // [个股 = 全局 id / 篮子 = 篮子下标]; 未交接时篮子空
-  Quotes quotes;                                                    // 个股: 盘口
+  std::shared_ptr<const Quotes> quotes;                             // 个股: 盘口
   std::shared_ptr<const std::vector<data::api::sina::Quote>> watch; // 个股: 订阅码 (StockRoute::watch; 全市场内外皆可) 的末快照, 新浪码升序; 未到的不收
   const Day *at(uint32_t id) const { return row_at(days[kStock], id).get(); }
-  const data::api::sina::Quote *quote(uint32_t id) const; // 个股的末快照; 不在全市场 / 未到 → nullptr
+  const data::api::sina::Quote *quote(uint32_t id) const { return row_at(quotes, id).get(); }
 };
 struct ForeignLive {
   std::shared_ptr<const Days> days;       // [品种]
@@ -225,20 +233,31 @@ struct Source {
   size_t size() const { return daily().size() + joined(); }
   const Candle &candle(size_t i) const { return i < daily().size() ? daily()[i] : today->candle; }
   const Candle *last() const { return size() ? &candle(size() - 1) : nullptr; } // 最新一根; 无 → nullptr
-  size_t find(base::Ymd d) const;                                               // d 在日序列的下标; 无 → size()
   MinuteView minutes(size_t i) const; // 第 i 项的分钟根 (当日 / 全史 / 日脊末段); 越界或无根 → 空
-  // 日轴 days (升序) 逐日: 该日在日序列上有分钟根 → f(k = 日轴下标, i = 日序列下标, 分钟根) (行情各图按日轴取根同一条)
+  // 升序日轴与日序列求交: 一次定位, 顺序推进. 日根不要求有分钟根.
   template <class F>
   void each_day(std::span<const base::Ymd> days, F &&f) const {
-    for (size_t k = 0; k < days.size(); ++k) {
-      const size_t i = find(days[k]);
+    if (days.empty())
+      return;
+    const auto d = daily();
+    size_t i = static_cast<size_t>(std::ranges::lower_bound(d, days.front(), {}, &Candle::date) - d.begin());
+    const size_t n = size();
+    for (size_t k = 0; k < days.size() && i < n; ++k) {
+      while (i < n && candle(i).date < days[k])
+        ++i;
+      if (i < n && candle(i).date == days[k])
+        f(k, i);
+    }
+  }
+  template <class F>
+  void each_minute_day(std::span<const base::Ymd> days, F &&f) const {
+    each_day(days, [&](size_t k, size_t i) {
       if (const MinuteView b = minutes(i))
         f(k, i, b);
-    }
+    });
   }
   // 前复权到末项 = adj(i) / adj(size() − 1); 当日沿前收链接续
   double adj(size_t i) const;
-  Flow flow_of(base::Ymd d, bool ends) const; // d 日的资金流 (= 该项日根的 flow); 无 → amount 0
 };
 
 // 当日的两路: A 股 StockRoute (个股 / 篮子) ⇄ 外盘 ForeignRoute (外盘); 两路同形 (快照 + K 补根 + 盘上缓存 + 发布线程合成本类当日 + 接价格库的交接), 状态同一型 RouteStatus;
@@ -316,7 +335,7 @@ struct Frame {
   // 读到了指定深度, 或确定没有 (价格库用不了 = 都没有)
   bool covers(Ref r, Depth depth) const;
   // r 的源: 历史 + 当日 + 派生两类本键的专属件
-  Source of(Ref r) const;
+  Source of(Ref r, Depth depth) const;
 };
 
 // 近况 (标的 / 净值线同一核; ASSET 表 / Lines 右表): 最新一根对前收 / 最新收对 MA5 (含最新一根; 各日收按前收链前复权到最新一日), 各 − 1; 不可算 = NaN

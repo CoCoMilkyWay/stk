@@ -261,7 +261,7 @@ void push_quote(LinesDerived &d, int g, LinesRow r) {
     r.src[kTrade].legs = legs_of(r.val);
   }
   if (d.view)
-    if (const auto &h = d.view->at(r.ref); h && h->depth >= quote::Depth::Daily)
+    if (const auto &h = d.view->at(r.ref, quote::Depth::Minute); h && h->depth >= quote::Depth::Daily)
       r.src[kIdeal].price = h.get();
   if (r.ref.kind >= quote::kMarkets)
     r.src[kTrade] = r.src[kIdeal];
@@ -456,7 +456,7 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
   derive_books(its, key.name, d);
   for (size_t k = 0; k < quote::kForeigns; ++k) // 外盘组 = 品种表序
     push_quote(d, kGroupForeign, foreign_row(k));
-  if (d.view && d.view->at({quote::kAccount, 0}))
+  if (d.view && d.view->at({quote::kAccount, 0}, quote::Depth::Minute))
     push_quote(d, kGroupAccount, account_row());
   build_lines(d, o);
   detail::paint(d, o);
@@ -479,14 +479,16 @@ void make_lines_live(const LinesLiveKey &key, bool full, const quote::Frame &f, 
     const LinesRow &w = d.rows[i];
     if (!full && (!w.ref.ok() || (w.ref.kind < quote::kMarkets && t.src[i].today == quote::row_at(f.live.days[w.ref.kind], w.ref.key))))
       continue;
-    quote::Source s = w.ref.ok() ? f.of(w.ref) : quote::Source{};
+    quote::Source s = w.ref.ok() ? f.of(w.ref, quote::Depth::Minute) : quote::Source{};
     if (!full && s == t.src[i])
       continue;
     t.changed[i] = t.group[w.g] = t.gen;
-    t.tail[i] = {};
+    LineTail &tail = t.tail[i];
+    tail.k = -1, tail.r = 0;
+    tail.x.clear(), tail.y.clear(), tail.est.clear();
     if (d.live && w.src[kIdeal].price && s.joined()) {
       assert(s.history.get() == w.src[kIdeal].price && (!w.ref.a_clock() || s.today->candle.date == d.live));
-      t.tail[i] = detail::tail_of(*w.line[kIdeal], di, *s.today, s.history->depth == quote::Depth::Minute && w.ref.a_clock());
+      detail::append_tail(tail, *w.line[kIdeal], di, *s.today, s.history->depth == quote::Depth::Minute && w.ref.a_clock());
     }
     t.src[i] = std::move(s);
   }
@@ -515,7 +517,8 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
       if (full && key.nums)
         pair[kTrade] = slice_of({r.line[kTrade].get(), nullptr}, key.d0, key.d1);
       LinesSlice sl = slice_of({r.line[kIdeal].get(), &t.tail[i]}, key.d0, key.d1);
-      sl.live = t.changed[i];
+      if (sl.j1 > sl.history())
+        sl.live = t.changed[i];
       if (!full)
         sl.path = std::move(pair[kIdeal].path);
       pair[kIdeal] = std::move(sl);

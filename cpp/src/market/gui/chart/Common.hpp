@@ -87,7 +87,7 @@ struct IntraWindow {
 
   IntraWindow(const Source &src, std::span<const base::Ymd> days) {
     assert(days.size() <= rows.size());
-    src.each_day(days, [&](size_t k, size_t i, MinuteView b) {
+    src.each_minute_day(days, [&](size_t k, size_t i, MinuteView b) {
       assert(b.slots() == kSlots);
       rows[n++] = {k, b, src.adj(i), src.candle(i).ref};
     });

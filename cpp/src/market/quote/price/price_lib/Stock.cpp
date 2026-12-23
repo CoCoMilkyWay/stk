@@ -151,9 +151,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
       assert(bdays_ + d * kB == x.i0 && (sealed_[kBasket] + d) * kB == x.i0);
       for (DayBuild &b : x.bb)
         chain<kBasket>(b, link_[kBasket]);
-      write_seg(
-          block_path(kBasket, x), table_, kB, bkeys, kShapeA, [&](size_t q, size_t i) { return x.bb[i].rec(static_cast<uint32_t>(q)); },
-          [&](size_t q, size_t i) { return x.bb[i].min(static_cast<uint32_t>(q)); });
+      write_seg(block_path(kBasket, x), table_, kB, bkeys, kShapeA, [&](size_t q, size_t i) { return x.bb[i].entry(static_cast<uint32_t>(q)); });
     }
   };
   //   分钟根第 c 片落盘 (映像在合成时已齐, 各片与上面两件并发)

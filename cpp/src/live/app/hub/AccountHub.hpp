@@ -6,7 +6,7 @@
 //     + 融资标的 (合并的两融条款里融资标的且状态正常的, 换成资产轴上的全局 id)
 //     + 成交点 (NAV 日内栏 / 主图的账户线) = 回放的历史成交点 (今日前) + 券商今日成交, 按两档 (market::quote::TradeBin: 5 / 30 分钟) 各聚合一份 + 账户行的悬停
 //   当日: 接在回放末日之后才有 (market::quote::account_today, 与历史同一核 day_of); 券商持仓时今日成交 (同一份快照) 按时刻回推; 同值沿用上一份 (market::quote::keep_day, ⇄ 两路)
-//   三级键控缓存: (快照, 条款) → 现价 + 融资标的; (回放, 前者) → 专属件; (专属件, 个股当日, 行情日与槽, 费率) → 账户的当日
+//   三级键控缓存: (快照, 条款) → 现价 + 融资标的; (回放, 前者) → 专属件; (专属件, 持仓与今日成交的根, 行情日与槽, 费率) → 账户的当日
 #pragma once
 
 #include "lib/base/thread/Stage.hpp"
@@ -15,8 +15,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <tuple>
-#include <utility>
 #include <vector>
 
 namespace live::app {
@@ -32,14 +30,26 @@ public:
   market::quote::AccountLive today(const market::quote::AccountIn &in, const market::quote::PriceView *view, const market::quote::StockLive *sina) override;
 
 private:
-  struct Fed {
+  struct ViewKey {
+    std::shared_ptr<const market::quote::Tape> tape;
     std::shared_ptr<const live::Snapshot> snap;
-    nav::Spot spot;
-    std::shared_ptr<const std::vector<uint32_t>> fin; // 融资标的的全局 id (见 AccountView::fin)
+    std::shared_ptr<const std::vector<uint32_t>> fin;
+    base::Ymd date;
+    bool operator==(const ViewKey &) const = default;
   };
-  base::Stage<std::pair<const void *, const void *>, Fed> fed_;                                                                              // (快照, 条款) →
-  base::Stage<std::pair<std::shared_ptr<const market::quote::Tape>, uint64_t>, std::shared_ptr<const market::quote::AccountView>> held_;     // (回放, fed_ 的 gen) →
-  base::Stage<std::tuple<uint64_t, std::shared_ptr<const market::quote::Days>, base::Ymd, int, rule::Fee>, market::quote::AccountLive> day_;
+  struct DayKey {
+    std::shared_ptr<const market::quote::AccountView> view;
+    std::shared_ptr<const market::quote::Days> stocks;
+    base::Ymd date;
+    int slot;
+    rule::Fee fee;
+    bool operator==(const DayKey &o) const;
+  };
+  base::Stage<std::shared_ptr<const live::Snapshot>, nav::Spot> spot_;
+  base::Stage<std::shared_ptr<const live::Terms>, std::shared_ptr<const std::vector<uint32_t>>> fin_;
+  base::Stage<ViewKey, std::shared_ptr<const market::quote::AccountView>> held_;
+  DayKey key_{};
+  market::quote::AccountLive day_;
 };
 
 } // namespace live::app

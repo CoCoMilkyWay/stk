@@ -208,17 +208,13 @@ void account_today(AccountLive &out, const Equity &e, float idx0, const live::Fi
   out.net = h.now(y);
   const size_t n = static_cast<size_t>(std::clamp(sec_slot(y.sec), 0, kSlots - 1)) + 1;
   live::nav::Day d{y.date, out.net, e.today_flow(h.broker), 1, std::vector<live::nav::Hold>(h.list.begin(), h.list.end())};
-  std::unordered_map<std::string, uint32_t> id; // 代码 → 全局 id (资产轴上的)
-  for (const Holding &x : h.list)
-    if (x.id != Ref::kNone)
-      id.emplace(x.code, x.id);
+  const auto &id = out.view->legs;
   std::vector<live::nav::Trade> trades; // 今日成交 → 日内回推 (槽至多到此刻的槽)
-  if (h.broker && f)
-    for (const live::Fill &x : f->rows) {
+  if (h.broker && f) {
+    trades.reserve(f->rows.size());
+    for (const live::Fill &x : f->rows)
       trades.push_back(trade_of(x, static_cast<int>(n) - 1, fee));
-      if (const Holding k = holding({x.code}); k.id != Ref::kNone)
-        id.emplace(x.code, k.id);
-    }
+  }
   const auto of = [&](const std::string &code) -> LegPrice {
     const auto it = id.find(code);
     const Day *s = it != id.end() ? y.at(it->second) : nullptr;

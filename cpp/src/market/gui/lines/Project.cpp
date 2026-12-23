@@ -241,13 +241,18 @@ void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, LinesS
   p->first = s.c.day(begin);
   p->anchor.resize(static_cast<size_t>(s.c.day(end - 1) - p->first + 1));
   p->points.reserve((end - begin) * kSlots);
+  p->ends.reserve(end - begin);
+  p->lod.reserve((end - begin) * 4);
+  size_t i = static_cast<size_t>(std::ranges::lower_bound(m.daily, axis[static_cast<size_t>(p->first)], {}, &quote::Candle::date) - m.daily.begin());
   for (size_t j = begin; j < end; ++j) {
     const int k = s.c.day(j);
     assert(j == begin || k > s.c.day(j - 1));
-    const size_t i = m.find(axis[static_cast<size_t>(k)]);
+    const base::Ymd date = axis[static_cast<size_t>(k)];
+    while (i < m.daily.size() && m.daily[i].date < date)
+      ++i;
     const size_t first = p->points.size();
     size_t lo = first, hi = first;
-    if (const auto b = m.minutes(i)) {
+    if (const auto b = m.minutes(i); b && m.daily[i].date == date) {
       const size_t last = static_cast<size_t>(slot_at(s.c.x(j)));
       for (size_t a = 0; a <= last; ++a)
         if (const float v = b.has(a) ? b.close(a) : 0.f; v > 0) {
@@ -313,13 +318,12 @@ Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule
 }
 // 线 c 接当日 y 于日轴第 k 日 (y 接得上日脊 ⇒ c 止于 k 之前; 外盘挂本轴, 末日并进 k 则无尾) 的尾: 锚 = 末点, 点位 = 锚 × 收 / 前收; minutes = 各有根 / 估值槽一点 (同日内形),
 // 否则此刻 (末个有根 / 估值槽; 都无 = 末根) 一点. 空线 / 无前收 → 无尾
-LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes) {
-  LineTail o;
+void append_tail(LineTail &o, const Line &c, size_t k, const quote::Day &y, bool minutes) {
   if (c.e.empty() || !(y.candle.ref > 0))
-    return o;
+    return;
   if (c.l >= static_cast<int>(k)) { // 外盘本轴的末日可并进日轴的当日 (不在轴上的日并进其后首个轴日): 无尾
     assert(y.bars.axis != quote::AxisId::A);
-    return o;
+    return;
   }
   assert(!minutes || y.bars.axis == quote::AxisId::A);
   o.k = static_cast<int>(k);
@@ -330,6 +334,7 @@ LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes) {
   while (y.bars.axis == quote::AxisId::A && last >= 0 && !at[static_cast<size_t>(last)]) // 别的轴的槽不在日轴格上: 此刻一点落在末格
     --last;
   if (minutes && last >= 0) {
+    o.x.reserve(kSlots), o.y.reserve(kSlots), o.est.reserve(kSlots);
     for (int s = 0; s <= last; ++s)
       if (at[static_cast<size_t>(s)])
         o.x.push_back(slot_x(k, s)), o.y.push_back(a * b.cell[static_cast<size_t>(s)].close), o.est.push_back(b.guess[static_cast<size_t>(s)]);
@@ -337,7 +342,6 @@ LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes) {
     o.x.push_back(slot_x(k, last >= 0 ? last : kLastSlot)), o.y.push_back(a * y.candle.close), o.est.push_back(last >= 0 && b.guess[static_cast<size_t>(last)]);
   }
   o.r = c.e.back() > 0 ? o.y.back() / c.e.back() - 1.0 : 0.0;
-  return o;
 }
 
 } // namespace market::gui::detail

@@ -154,14 +154,10 @@ struct DayBuild {
   void clear() { keys.clear(), recs.clear(), at.clear(), mins.clear(); }
   // 第 q 行的分钟根; 无 → nullptr
   const Slot *minute(size_t q) const { return at[q] >= 0 ? mins[static_cast<size_t>(at[q])].s : nullptr; }
-  // 键 key 的日根 / 分钟根; 无 → nullptr
-  const DayRec *rec(uint32_t key) const {
-    const size_t q = find_key(keys, key);
-    return q < keys.size() ? &recs[q] : nullptr;
-  }
-  const Slot *min(uint32_t key) const {
-    const size_t q = find_key(keys, key);
-    return q < keys.size() ? minute(q) : nullptr;
+  // 稠密行直接取, 稀疏行按键定位一次.
+  Entry entry(uint32_t key) const {
+    const size_t q = key < keys.size() && keys[key] == key ? key : find_key(keys, key);
+    return q < keys.size() ? Entry{&recs[q], minute(q)} : Entry{};
   }
   // 一行: 日根 c (存价口径) + 前收 ref + 资金流摘要 + 分钟根 b
   template <Kind S>
@@ -193,7 +189,7 @@ struct DayBuild {
   }
   // 落成单日段 (tag 见 SegHead)
   void write(const std::filesystem::path &p, uint64_t tag) const {
-    write_seg(p, tag, 1, keys, kShapeA, [&](size_t q, size_t) { return &recs[q]; }, [&](size_t q, size_t) { return minute(q); });
+    write_seg(p, tag, 1, keys, kShapeA, [&](size_t q, size_t) { return Entry{&recs[q], minute(q)}; });
   }
 };
 

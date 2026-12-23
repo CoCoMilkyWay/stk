@@ -209,22 +209,25 @@ bool PriceLib::run(PriceRequest &req) {
   assert(req.wants.size() <= kKeep && "请求超出留存");
   assert(std::ranges::all_of(req.wants, [](Ref r) { return r.ok() && r.kind < kMarkets; }));
   const auto to = [&](Step s) { doing.store(s, std::memory_order_relaxed); };
-  // 读清单 → 补库 (请求只在流程就绪后发: 与写库 / 全量清库连 cache/price 一起删不同代)
-  const features::pool::AllBar ab = features::pool::all_bar("行情历史由 all.bar 特征库合成");
-  if (!ab.lack.empty()) {
-    to(Step::Idle);
-    if (!res || res->lack != ab.lack)
-      post(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
-    return true;
+  if (!spine_ || synced_ != req.water) {
+    to(Step::Check);
+    const features::pool::AllBar ab = features::pool::all_bar("行情历史由 all.bar 特征库合成");
+    if (!ab.lack.empty()) {
+      to(Step::Idle);
+      if (!res || res->lack != ab.lack)
+        post(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
+      return true;
+    }
+    const PriceStamp before = at_;
+    if (!sync(ab.lib, ab.dates, req.water.fund))
+      return false;
+    synced_ = req.water;
+    if (!spine_ || before != at_) {
+      to(Step::Rebuild);
+      rebuild();
+    }
   }
-  to(Step::Check);
-  if (!sync(ab.lib, ab.dates, req.mark))
-    return false;
-  if (!(built_ == at_)) {
-    to(Step::Rebuild);
-    rebuild();
-  }
-  // 派生一类 d: 未算 / 输入变了 → 整条重算 (步 s); 有要重算的即先发一份: 篮子 / 个股 / 日脊末段不等账户回放与合外盘 (本戳未算的那类随后补上)
+  // 派生类有更新即先发常驻历史, 个股和篮子不等账户回放与外盘合成.
   const auto stale = [](const auto &d, const auto &in) { return !d.tape || !(d.in == in); };
   if (stale(derived_.account, req.in.account) || stale(derived_.foreign, req.in.foreign))
     offer();
@@ -264,24 +267,16 @@ void PriceLib::offer() {
   v->stamp = at_;
   v->dates = spine_;
   v->census = census_, v->extra = {derived_.account.extra, derived_.foreign.extra};
-  PerMarket<std::shared_ptr<Tape>> loaded;
-  kept_.each([&](Ref r, const auto &s) {
-    auto &t = loaded[r.kind];
-    if (!t)
-      t = std::make_shared<Tape>(*resident_[r.kind]);
-    (*t)[r.key] = s;
-  });
-  for (int k = 0; k < kMarkets; ++k)
-    v->tape[k] = loaded[k] ? retain(o ? o->tape[k] : nullptr, std::move(loaded[k])) : resident_[k];
-  v->tape[kAccount] = derived_.account.tape;
-  v->tape[kForeign] = derived_.foreign.tape;
-  if (o && o->tape == v->tape && o->extra == v->extra)
+  v->tape = {resident_[kStock], resident_[kBasket], derived_.account.tape, derived_.foreign.tape};
+  v->full.reserve(kKeep);
+  kept_.each([&](Ref r, const auto &s) { v->full.emplace_back(r, s); });
+  std::ranges::sort(v->full, {}, &PriceView::Full::first);
+  if (o && o->tape == v->tape && o->full == v->full && o->extra == v->extra)
     return;
   post(std::move(v));
 }
 
 void PriceLib::rebuild() {
-  built_ = at_;
   kept_.clear();
   derived_.account = {};
   spine_ = std::make_shared<const std::vector<base::Ymd>>(dates_);

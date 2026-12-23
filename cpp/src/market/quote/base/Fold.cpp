@@ -22,15 +22,6 @@ Cell weighed(const double *a, double f) {
 
 } // namespace
 
-void rebase(Day &y, double level) {
-  assert(y.candle.date != 0 && level > 0);
-  static_cast<Cell &>(y.candle) = scaled(y.candle, level);
-  y.candle.ref = static_cast<float>(level);
-  for (size_t s = 0; s < static_cast<size_t>(kSlots); ++s)
-    if (y.bars.has[s] || y.bars.guess[s])
-      y.bars.cell[s] = scaled(y.bars.cell[s], level);
-}
-
 Fold::Fold(size_t baskets) : sw_(baskets), froze_(baskets * kCells * kQ), live_(baskets * kCells * kQ) {}
 
 void Fold::open(int slots) {
@@ -58,10 +49,58 @@ void Fold::split(const rule::Members &m, size_t threads) {
     ++cum[w.key + 1];
   for (size_t b = 0; b < n; ++b)
     cum[b + 1] += cum[b];
-  cut_.resize(threads + 1);
-  cut_.back() = static_cast<uint32_t>(n);
+  std::vector<size_t> cut(threads, n);
   for (size_t t = 1; t < threads; ++t)
-    cut_[t] = static_cast<uint32_t>(std::ranges::lower_bound(cum, cum[n] * t / threads) - cum.begin());
+    cut[t - 1] = static_cast<size_t>(std::ranges::lower_bound(cum, cum[n] * t / threads) - cum.begin());
+  shards_.resize(threads);
+  for (uint32_t k = 0; k < m.size(); ++k) {
+    size_t t = 0;
+    for (uint32_t i = m.at[k]; i < m.at[k + 1];) {
+      while (m.ws[i].key >= cut[t])
+        ++t;
+      const uint32_t lo = i++;
+      while (i < m.at[k + 1] && m.ws[i].key < cut[t])
+        ++i;
+      shards_[t].slices.push_back({k, lo, i});
+    }
+  }
+  carry_.resize(m.size());
+  next_.resize(m.size());
+}
+
+void Fold::update(base::exec::ForkJoin &ex, const rule::Members &m, std::span<const Update> legs, int slots) {
+  if (shards_.empty())
+    split(m, static_cast<size_t>(ex.threads()));
+  assert(legs.size() == m.size() && carry_.size() == legs.size());
+  for (size_t k = 0; k < legs.size(); ++k) {
+    const auto &[g, freeze, touched] = legs[k];
+    const Carry &c = carry_[k];
+    if (c.at && (touched < c.at || freeze < c.at || g.base != c.base)) {
+      reset();
+      std::ranges::fill(carry_, Carry{});
+      break;
+    }
+  }
+  open(slots);
+  ex.tasks(static_cast<int>(shards_.size()), [&](int ti, int) {
+    Shard &s = shards_[static_cast<size_t>(ti)];
+    int end = end_, fend = fend_, touch = slots;
+    for (const auto &[k, lo, hi] : s.slices) {
+      const Update &u = legs[k];
+      Carry c = carry_[k];
+      if (u.leg.base > 0) {
+        touch = std::min(touch, u.freeze);
+        scatter(u.leg, std::span(m.ws).subspan(lo, hi - lo), true, u.freeze, c, end, fend);
+      } else
+        c = {};
+      if (lo == m.at[k]) // 首键所在段独写该成员的接续
+        next_[k] = c;
+    }
+    s.end = end, s.fend = fend, s.touch = touch;
+  });
+  carry_.swap(next_);
+  for (const Shard &s : shards_)
+    end_ = std::max(end_, s.end), fend_ = std::max(fend_, s.fend), touch_ = std::min(touch_, s.touch);
 }
 
 void Fold::day(const rule::Members &m, std::span<const Leg> legs, base::Ymd d, std::span<Day> out) {
@@ -76,7 +115,9 @@ void Fold::day(const rule::Members &m, std::span<const Leg> legs, base::Ymd d, s
       if (legs[k].base > 0)
         scatter(legs[k], m.of(k), lo == 0, slots_, carry_[k], end_, fend_);
   }
-  finish(d, out);
+  assert(out.size() == sw_.size());
+  for (size_t b = 0; b < out.size(); ++b)
+    finish(b, d, 1.0, out[b]);
 }
 
 void Fold::scatter(const Leg &g, std::span<const rule::Members::Weight> ws, bool daily, int freeze, Carry &k, int &end, int &fend) {
@@ -142,38 +183,37 @@ void Fold::scatter(const Leg &g, std::span<const rule::Members::Weight> ws, bool
   }
 }
 
-void Fold::finish(base::Ymd d, std::span<Day> out) {
-  assert(out.size() == sw_.size());
-  for (size_t b = 0; b < sw_.size(); ++b) {
-    Day &o = out[b];
-    const double *f = froze_.data() + b * kCells * kQ, *l = live_.data() + b * kCells * kQ;
-    if (!(sw_[b] > 0 && l[6] > 0)) {
-      o.candle.date = 0;
+void Fold::finish(size_t b, base::Ymd d, double level, Day &o) const {
+  const double *f = froze_.data() + b * kCells * kQ, *l = live_.data() + b * kCells * kQ;
+  if (!(sw_[b] > 0 && l[6] > 0)) {
+    o.candle.date = 0;
+    return;
+  }
+  assert(level > 0);
+  const double w = 1.0 / sw_[b];
+  const auto price = [&](const double *q) {
+    const Cell c = weighed(q, w);
+    return level == 1.0 ? c : scaled(c, level);
+  };
+  o.candle = {price(l), d, static_cast<float>(level)};
+  o.call = !(l[4] > 0);
+  o.bars.clear();
+  for (int s = 0; s <= end_; ++s) {
+    const size_t i = static_cast<size_t>(s), j = (1 + i) * kQ;
+    double q[kQ];
+    for (size_t a = 0; a < kQ; ++a)
+      q[a] = f[j + a] + l[j + a];
+    if (q[6] > 0) {
+      o.bars.hole.set(i);
       continue;
     }
-    const double w = 1.0 / sw_[b];
-    o.candle = {weighed(l, w), d, 1.f};
-    o.call = !(l[4] > 0);
-    o.bars.clear();
-    for (int s = 0; s <= end_; ++s) {
-      const size_t j = (1 + static_cast<size_t>(s)) * kQ;
-      double q[kQ];
-      for (size_t i = 0; i < kQ; ++i)
-        q[i] = f[j + i] + l[j + i];
-      if (q[6] > 0) {
-        o.bars.hole.set(static_cast<size_t>(s));
-        continue;
-      }
-      if (q[7] > 0) {
-        o.bars.hole.set(static_cast<size_t>(s)), o.bars.guess.set(static_cast<size_t>(s));
-        o.bars.cell[static_cast<size_t>(s)] = weighed(q, w);
-        continue;
-      }
-      o.bars.add(s, weighed(q, w));
-      o.bars.net[static_cast<size_t>(s)] = q[5];
-    }
-    o.candle.flow = day_flow(o.bars);
+    o.bars.cell[i] = price(q);
+    if (q[7] > 0)
+      o.bars.hole.set(i), o.bars.guess.set(i);
+    else
+      o.bars.has.set(i), o.bars.net[i] = q[5];
   }
+  o.candle.flow = day_flow(o.bars);
 }
 
 } // namespace market::quote

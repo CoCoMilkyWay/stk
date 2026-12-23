@@ -59,7 +59,7 @@ struct NetBars {
 };
 NetBars net_bars(const Source &src, std::string name, std::span<const base::Ymd> days) {
   NetBars n{std::move(name), {}, {}, 0};
-  src.each_day(days, [&](size_t k, size_t, MinuteView b) {
+  src.each_minute_day(days, [&](size_t k, size_t, MinuteView b) {
     for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j)
       if (b.has(j)) {
         n.x.push_back(slot_x(k, static_cast<double>(j))), n.v.push_back(b.net(j));
@@ -358,7 +358,7 @@ double flow_path(const OverlayAxis &ax, const Source &src, Overlay *line) {
   bool cut = false, any = false;
   if (line)
     line->open.assign(ax.days.size(), kNaN);
-  src.each_day(ax.days, [&](size_t k, size_t, MinuteView b) {
+  src.each_minute_day(ax.days, [&](size_t k, size_t, MinuteView b) {
     if (cut)
       return;
     if (line)
@@ -395,7 +395,7 @@ void hold_line(const Clock24 &ck, Overlay &l) {
 }
 // 外盘一条 → 24h: 源的原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
 bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overlay &l) {
-  Line24 r = raw24(ck, src, ck.wall(day_edge(0)), wall_live());
+  Line24 r = raw24(ck, src, ck.wall(day_edge(0)), wall_live(), HUGE_VAL);
   if (!r.size() || !(r.y.front() > 0))
     return false;
   const double base = r.y.front();
@@ -583,7 +583,7 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   ls.reserve(picks.size());
   for (size_t i = 0; i < picks.size(); ++i) {
     const OverlayPick &p = picks[i];
-    const Source src = f.of(p.ref);
+    const Source src = f.of(p.ref, Depth::Tail);
     Overlay &l = c.row(p.ref, {src, p, one, c.minute}, [&](Overlay &o) {
       o = {.name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
       if (!overlay_path({ax, one}, p, src, ck, o)) {
@@ -602,7 +602,7 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   }
   if (net) {
     const auto &name = one ? picks.front().name : features::pool::basket_table().name(all_eq.key);
-    c.net.update({c.gen, f.of(refs.back()), name}, [&](NetBars &b) { b = net_bars(std::get<1>(c.net.key), name, ax.days); });
+    c.net.update({c.gen, f.of(refs.back(), Depth::Tail), name}, [&](NetBars &b) { b = net_bars(std::get<1>(c.net.key), name, ax.days); });
   }
   char note[256];
   const bool gap = coverage(*f.view, f.stock.get(), note, sizeof(note));

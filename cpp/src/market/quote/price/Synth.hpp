@@ -106,7 +106,7 @@ struct SinaDay {
 struct Lane {
   explicit Lane(size_t baskets) : fold(baskets), day(baskets) {}
   Fold fold;
-  std::vector<Day> day; // [篮子] 前日 = 1 (rebase 接到点位上)
+  std::vector<Day> day; // [篮子] 前日 = 1
   // 合成源 src 的一日 (Fold::day; mem = 交易日 src.date 的成员表): 成员与源的行按全局 id 归并, 源里没有的成员 = 当日无根 (比 1)
   template <class Src>
   void run(const rule::Members &mem, const Src &src);

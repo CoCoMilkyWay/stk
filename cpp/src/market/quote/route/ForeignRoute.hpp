@@ -70,7 +70,7 @@ private:
   void fill();    // K 线程
   void publish(); // 发布线程 (或起线程之前) 调
   // 以下须持 mu_
-  bool stale() const { return dirty_ || base::today_ymd() != win_; }
+  bool stale(Wall now = wall_now()) const { return dirty_ || now.date != asof_.date || (pending_ && now.i != asof_.i); }
   void state(RouteStatus &s) const;
   std::chrono::seconds tick() const { return std::chrono::seconds(kTick); }                              // 此刻的快照节拍
   void scan(std::time_t now);                                                                            // 到点的 (品种, 级) 入队 (不在队 / 在取的), 唤醒 K 线程
@@ -91,7 +91,8 @@ private:
   std::array<LevelBar, kForeigns> tick_{};                          // ForeignView::tick
   std::array<float, kForeigns> ref_{};                              // ForeignView::ref (末快照的昨收; 快照时刻陈旧也记)
   std::array<uint32_t, kForeigns> since_{};                         // [品种] 上次发布后变了的根 / 暂根的最早 t (0 = 没变): 近日窗受波及的日重合
-  base::Ymd win_ = 0;                                               // 上次发布的近日窗末日 (换日即待发布)
+  Wall asof_;                                                       // 上次发布的墙钟分钟
+  bool pending_ = false;                                           // 仍有在途根钉在该分钟
   uint32_t low_ = UINT32_MAX;                                       // 上次发布后变了的根的最早 t
   std::shared_ptr<const ForeignHandoff> hand_;                      // 交接; 空 = 未 bind
   std::array<std::array<std::time_t, kLvls>, kForeigns> fetched_{}; // [品种][级] 末次取到 (请求发出的本机时刻; 0 = 从未 / 盘上无根)

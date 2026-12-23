@@ -349,7 +349,7 @@ const data::asset::StockInfo *find_info(const data::asset::Item &asset, const da
 
 Row make_row(const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const Frame &quotes, size_t id) {
   const data::asset::Item &a = asset.items[id];
-  return {a, find_info(a, stock_info), asset.asset_stats[id], quote::recent_of(quotes.of({kStock, static_cast<uint32_t>(a.asset_id)}))};
+  return {a, find_info(a, stock_info), asset.asset_stats[id], quote::recent_of(quotes.of({kStock, static_cast<uint32_t>(a.asset_id)}, quote::Depth::Tail))};
 }
 
 // 列 c 在行 r 的格: 文本 = c.cell / Number 按 fmt / 走势 = 占位 (画 / 排序走 TabAssetState::spark, 同 Lines 右表走势段) / 其余按 text; 键 = c.num

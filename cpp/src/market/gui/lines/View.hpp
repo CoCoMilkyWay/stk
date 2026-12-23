@@ -343,6 +343,7 @@ struct LinesSlice {
   uint64_t live = 0;
   std::shared_ptr<const MinutePath> path;
   size_t history() const { return std::min(j1, c.c->size()); }
+  size_t past_size() const { return path ? 1 + path->points.size() : std::max(j0, history()) - j0; }
   size_t size() const { return path ? 1 + path->points.size() + j1 - history() : j1 - j0; }
   bool minute(size_t i) const { return path && i && i <= path->points.size(); }
   size_t raw(size_t i) const { return !path || !i ? j0 + i : history() + i - 1 - path->points.size(); }
@@ -530,7 +531,7 @@ namespace detail {
 std::vector<size_t> days_on(const std::vector<base::Ymd> &axis, const std::vector<base::Ymd> &src);
 Line build_line(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &fee);
 void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, LinesSlice &s, const LinesSlice *other);
-LineTail tail_of(const Line &c, size_t k, const quote::Day &y, bool minutes);
+void append_tail(LineTail &o, const Line &c, size_t k, const quote::Day &y, bool minutes);
 void paint(LinesDerived &d, const LinesDerived &o);
 } // namespace detail
 

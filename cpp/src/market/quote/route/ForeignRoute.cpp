@@ -328,27 +328,35 @@ void ForeignRoute::publish() {
   from.fill(INT32_MAX);
   {
     std::lock_guard<std::mutex> lock(mu_);
-    if (!stale())
+    if (!stale(now))
       return;
-    dirty_ = false, win_ = today;
+    dirty_ = pending_ = false;
+    asof_ = now;
     h = hand_;
     v->tick = tick_, v->ref = ref_;
     const uint32_t cap = static_cast<uint32_t>(to);
+    const uint32_t prev = o ? static_cast<uint32_t>(wall_abs(o->asof.date, o->asof.i + 1)) : cap;
     for (size_t k = 0; k < kForeigns; ++k) {
+      uint32_t last = tick_[k].t;
       for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
         const bool c = std::exchange(changed_[k][l], false);
         v->k[k][l] = o && !c ? o->k[k][l] : k_[k][l].empty() ? nullptr
                                                              : std::make_shared<const KLine>(k_[k][l]);
+        if (v->k[k][l])
+          last = std::max(last, v->k[k][l]->last());
       }
-      if (const uint32_t t = std::exchange(since_[k], 0))
-        from[k] = touched_from(k_[k][kL1m], std::min(t, cap));
+      pending_ |= last > cap;
+      // 在途根随墙钟移动, 撤掉暂根也要从它上次实际落下的位置算起.
+      const uint32_t t = std::exchange(since_[k], 0), edge = std::min(prev, cap);
+      if (t || (prev != cap && last > edge))
+        from[k] = touched_from(k_[k][kL1m], t ? std::min(t, edge) : edge);
     }
     v->old = (o ? o->old : 0) + (low_ <= wall_abs(first, 0));
-    v->past = o ? o->past : 0;
+    if (o)
+      v->past = o->past;
     low_ = UINT32_MAX;
   }
-  bool past = o && o->old != v->old;
-  std::array<bool, kForeigns> changed{};
+  std::array<bool, kForeigns> changed{}, past{};
   v->days.resize(static_cast<size_t>(kWindow));
   for (size_t j = 0; j < static_cast<size_t>(kWindow); ++j) {
     RawDay &r = v->days[j];
@@ -365,29 +373,31 @@ void ForeignRoute::publish() {
       r.s[k] = std::move(s);
       if (!od || r.s[k] != od->s[k]) {
         changed[k] = true;
-        past |= r.date < today;
+        past[k] |= r.date < today;
       }
     }
   }
   // 当日 [品种]: 交接的末日之后已开窗的那日 (未交接 = 此刻已过完的末日之后) 合到此刻所在分钟的标号; 同值沿用上一份
   const auto closed = foreign_done(now);
   const auto &done = h ? h->done : closed;
-  const bool same = o && o->asof == now && published_ == h;
+  const bool same = o && o->asof.date == today && published_ == h;
   auto days = std::make_shared<Days>(kForeigns);
   Day y;
   for (size_t k = 0; k < kForeigns; ++k) {
     const auto old = was ? (*was->days)[k] : nullptr;
     // 日 K 终值可能晚于收盘到达. 只比较已经归入历史的分钟, 不让夜盘暂根触发全史合成.
-    if (!past && changed[k] && o && o->asof.date == today) {
+    if (!past[k] && changed[k] && o && o->asof.date == today) {
       const int end = static_cast<int>(axis_close(kForeignDefs[k].venue.axis, closed[k]) - wall_abs(today, 0));
       const auto &a = o->now(k), &b = v->now(k);
-      for (int i = 0; i < end && !past; ++i) {
+      assert(end <= kMinutes);
+      for (int i = 0; i < end && !past[k]; ++i) {
         const size_t j = static_cast<size_t>(i);
         const bool x = a && a->has[j], z = b && b->has[j];
-        past = x != z || (x && (a->bar[j] != b->bar[j] || a->exact[j] != b->exact[j]));
+        past[k] = x != z || (x && (a->bar[j] != b->bar[j] || a->exact[j] != b->exact[j]));
       }
     }
-    if (same && !changed[k] && o->ref[k] == v->ref[k]) {
+    v->past[k] += past[k];
+    if (same && !changed[k] && o->ref[k] == v->ref[k] && (o->asof == now || (h && old && o->asof < now))) {
       (*days)[k] = old;
       continue;
     }
@@ -395,7 +405,6 @@ void ForeignRoute::publish() {
     if (y.candle.date)
       (*days)[k] = keep_day(old, y);
   }
-  v->past += past;
   published_ = std::move(h);
   auto out = std::make_shared<ForeignLive>();
   out->days = retain(was ? was->days : nullptr, std::move(days));
