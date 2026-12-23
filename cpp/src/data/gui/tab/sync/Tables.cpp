@@ -2,7 +2,9 @@
 #include "data/gui/tab/sync/Common.hpp"
 #include "imgui_internal.h"
 #include "lib/base/time/Date.hpp"
+#include "market/engine/quote/base/Quote.hpp"
 #include "market/engine/quote/base/Timing.hpp"
+#include "shared/app/TaskStatus.hpp"
 #include "shared/gui/table/Columns.hpp"
 #include "shared/gui/theme/Theme.hpp"
 

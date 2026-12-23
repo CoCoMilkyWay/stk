@@ -1,7 +1,9 @@
 // TabAsset — 资产表 + 右栏 行情 (选中标的) / 公告 (选中标的) / 统计 (选中列的截面分析)
 //   列定义一张表 (kColumns): 列 (表头 + 说明) / 取值 / 文本 / 格 / 悬停; 格 / 排序 / 名次底色 / 截面分析都只读它
+#include "imgui.h"
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <cassert>
 

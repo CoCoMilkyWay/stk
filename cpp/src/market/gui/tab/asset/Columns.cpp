@@ -1,5 +1,9 @@
+#include "imgui.h"
+#include "lib/base/text/Format.hpp"
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/chart/Palette.hpp"
 #include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include <cassert>
 #include <chrono>

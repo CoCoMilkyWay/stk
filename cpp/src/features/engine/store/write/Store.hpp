@@ -415,7 +415,7 @@ public:
 //   ts_write<L>(day, t, field, a, value)   单资产单列 (TS: 列间跨步 A)
 //   ts_write_row<L>(day, t, a, dag)        按字段表 SRC 列写一行全部 TS 列
 //   cs_col<L>(day, t, field)               单列全部资产的连续段 (CS 读源列 / 就地写目标列)
-//   TS(node, port, Tf) → ts::Tf::apply(dag.node.out(dag.node.port)); CS/LB/META 不在 row 写
+//   TS(node, port, Tf) → ts::apply(TfId::Tf, dag.node.out(dag.node.port)); CS/LB/META 不在 row 写
 // ============================================================================
 
 // 唯一真正需要逐档逐层宏展开的东西: 按字段表 SRC 列写一行全部 TS 列
@@ -432,7 +432,7 @@ struct RowWriter;
     }                                                                                                                  \
   };
 
-#define STORE_ROW_TS(code, node, port, tf) row[FO::code * A] = ts::tf::apply(dag.node.out(dag.node.port));
+#define STORE_ROW_TS(code, node, port, tf) row[FO::code * A] = ts::apply(ts::TfId::tf, dag.node.out(dag.node.port));
 #define STORE_ROW_CS(code, ...)
 #define STORE_ROW_LB(code, port)
 #define STORE_ROW_META(code, port)

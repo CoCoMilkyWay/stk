@@ -8,6 +8,8 @@
 #include "agent/engine/rig/Tools.hpp"
 #include "nlohmann/json.hpp"
 
+#include <type_traits>
+
 namespace agent {
 
 using json = nlohmann::ordered_json;
@@ -45,6 +47,10 @@ struct Spec {
 #define AGENT_TOOL_SPEC(T, id, cn, F, B, Fn, A, R) Spec{&open<Form::F, &Fn>, restore_of<R>()},
 constexpr Per<Tool, Spec> kSpecs{{{AGENT_TOOLS(AGENT_TOOL_SPEC)}}};
 #undef AGENT_TOOL_SPEC
+
+#define AGENT_TOOL_RESULT(T, id, cn, F, B, Fn, A, R) static_assert(std::is_same_v<R, ResOf<Tool::T>>);
+AGENT_TOOLS(AGENT_TOOL_RESULT)
+#undef AGENT_TOOL_RESULT
 
 } // namespace
 

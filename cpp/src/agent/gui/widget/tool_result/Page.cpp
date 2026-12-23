@@ -2,6 +2,7 @@
 #include "agent/engine/base/Text.hpp"
 #include "agent/engine/tools/registry/Registry.hpp"
 #include "agent/gui/widget/Controls.hpp"
+#include "agent/gui/widget/ToolResult.hpp"
 #include "agent/gui/widget/tool_result/Common.hpp"
 
 #include "imgui.h"

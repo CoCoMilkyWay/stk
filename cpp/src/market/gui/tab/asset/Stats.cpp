@@ -1,6 +1,9 @@
+#include "imgui.h"
 #include "implot.h"
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/chart/Palette.hpp"
 #include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>

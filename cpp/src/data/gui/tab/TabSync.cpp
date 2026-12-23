@@ -12,6 +12,8 @@
 #include "data/engine/fund/Spec.hpp"
 #include "data/gui/tab/sync/Common.hpp"
 #include "imgui.h"
+#include "market/engine/quote/base/Quote.hpp"
+#include "shared/app/TaskStatus.hpp"
 
 #include <atomic>
 #include <mutex>

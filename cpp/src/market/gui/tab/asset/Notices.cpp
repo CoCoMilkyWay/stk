@@ -1,5 +1,8 @@
+#include "imgui.h"
 #include "market/gui/tab/asset/Common.hpp"
 #include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Tip.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <array>
 #include <cstdio>

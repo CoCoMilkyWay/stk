@@ -1,11 +1,15 @@
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/widget/RiskBadge.hpp"
 #include "features/engine/store/file/Pools.hpp"
+#include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow / TableGetRowIndex
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/chart/Palette.hpp"
 #include "shared/gui/theme/Theme.hpp"
 #include "shared/gui/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
+#include "shared/gui/widget/Tip.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <map>
 

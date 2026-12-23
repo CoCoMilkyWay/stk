@@ -1,6 +1,5 @@
 // 工具结果展示的内部件 (ToolResult 的件组 tool_result/): 版式 Page.cpp + 有图的工具各一件; 入口 draw_res (agent/gui/widget/ToolResult.hpp) 在 Page.cpp 按调用的工具分派
 #pragma once
-#include "agent/gui/widget/ToolResult.hpp" // IWYU pragma: export
 
 #include "agent/engine/rig/Page.hpp"
 #include "agent/engine/tools/eval_factor/EvalFactor.hpp"

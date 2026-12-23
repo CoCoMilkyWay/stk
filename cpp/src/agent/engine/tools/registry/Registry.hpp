@@ -1,25 +1,40 @@
-// AGENT_TOOLS 的结果列 → 展示用的类型。失败与取消可以只交回普通 Res。
+// 调度单元 → 结果类型 (同 AGENT_TOOLS 的结果列, Registry.cpp 对表)。失败与取消可以只交回普通 Res。
 #pragma once
 
 #include "agent/engine/rig/Action.hpp"
 #include "agent/engine/rig/Tools.hpp"
-#include "agent/engine/tools/ask_human/AskHuman.hpp"     // IWYU pragma: export
-#include "agent/engine/tools/eval_factor/EvalFactor.hpp" // IWYU pragma: export
-#include "agent/engine/tools/view/View.hpp"              // IWYU pragma: export
-#include "agent/engine/tools/view_book/ViewBook.hpp"     // IWYU pragma: export
-#include "agent/engine/tools/view_stock/ViewStock.hpp"   // IWYU pragma: export
+#include "agent/engine/tools/ask_human/AskHuman.hpp"
+#include "agent/engine/tools/eval_factor/EvalFactor.hpp"
+#include "agent/engine/tools/view/View.hpp"
+#include "agent/engine/tools/view_book/ViewBook.hpp"
+#include "agent/engine/tools/view_stock/ViewStock.hpp"
 
 namespace agent {
 
 template <Tool>
-struct ResFor;
-#define AGENT_TOOL_RESULT(T, id, cn, F, B, Fn, A, R) \
-  template <>                                        \
-  struct ResFor<Tool::T> {                           \
-    using type = R;                                  \
-  };
-AGENT_TOOLS(AGENT_TOOL_RESULT)
-#undef AGENT_TOOL_RESULT
+struct ResFor {
+  using type = Res;
+};
+template <>
+struct ResFor<Tool::View> {
+  using type = ViewRes;
+};
+template <>
+struct ResFor<Tool::EvalFactor> {
+  using type = TrialRes;
+};
+template <>
+struct ResFor<Tool::ViewStock> {
+  using type = StockRes;
+};
+template <>
+struct ResFor<Tool::ViewBook> {
+  using type = BookRes;
+};
+template <>
+struct ResFor<Tool::AskHuman> {
+  using type = AskRes;
+};
 
 template <Tool T>
 using ResOf = typename ResFor<T>::type;

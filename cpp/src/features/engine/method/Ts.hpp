@@ -9,7 +9,7 @@
 //     cs::Log 的 "非 finite → NaN" 在 precise TU 里, 此处 ±inf 原样传
 //
 //   消费方式:
-//     编译期: store::RowWriter (store/write/Store.hpp) 按 TS(node, port, Tf) 展开 ts::Tf::apply(值) 写槽位
+//     编译期: store::RowWriter (store/write/Store.hpp) 按 TS(node, port, Tf) 展开 ts::apply(TfId::Tf, 值) 写槽位
 //     运行期: raw(TfId, 落盘值) 按列的 Tf 还原原值 (引擎外要原价 / 原量的读端: K 线叶 alpha::factors::BCols) ⇄ apply(TfId, 原值) 正向 (Features → Transform 的 TS 一步)
 //     元数据: FieldInfo.ts_tf (features/engine/schema/Tier.hpp, 进指纹) / ColMeta.ts_tf (Meta.hpp, GUI 列)
 #pragma once
@@ -47,7 +47,7 @@ struct Sqrt {
 #define TS_RUN_ONE(name, label, fn, v) \
   case TfId::name:                     \
     return name::fn(v);
-inline float apply(TfId tf, float x) {
+[[gnu::always_inline]] inline float apply(TfId tf, float x) {
   switch (tf) {
 #define TS_APPLY_ONE(name, label) TS_RUN_ONE(name, label, apply, x)
     TS_TFS(TS_APPLY_ONE)

@@ -1,11 +1,7 @@
 #pragma once
 
-#include "imgui.h"                  // IWYU pragma: export
-#include "lib/base/text/Format.hpp" // IWYU pragma: export
 #include "market/gui/tab/TabAsset.hpp"
-#include "shared/gui/chart/Palette.hpp" // IWYU pragma: export
-#include "shared/gui/table/Sheet.hpp"   // SheetCol / SheetCell / draw_cell
-#include "shared/gui/widget/Widget.hpp" // IWYU pragma: export
+#include "shared/gui/table/Sheet.hpp" // SheetCol / SheetCell / draw_cell
 
 #include <span>
 #include <string_view>

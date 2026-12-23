@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
+#include "shared/app/TaskStatus.hpp"
 #include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
