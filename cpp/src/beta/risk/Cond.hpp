@@ -402,6 +402,25 @@ consteval bool groups_contiguous() {
 }
 static_assert(groups_contiguous(), "条件表: 同组须连排");
 
+// 组 → 风控类别的字 (风控标志 beta/gui/RiskBadge.hpp 牌里写它; 一组一字)
+struct GroupGlyph {
+  const char *group, *glyph;
+};
+inline constexpr GroupGlyph kGroupGlyphs[] = {{"警示", "警"}, {"退市", "退"}, {"处罚", "罚"}, {"监管", "监"}, {"治理", "治"}, {"审计", "审"}, {"业绩", "绩"}, {"股东", "股"}, {"重组", "组"}, {"经营", "经"}, {"业绩数据", "绩"}, {"交易数据", "量"}, {"财务数据", "财"}};
+constexpr const char *glyph_of(size_t c) {
+  for (const GroupGlyph &g : kGroupGlyphs)
+    if (std::string_view(g.group) == kConds[c].group)
+      return g.glyph;
+  return nullptr;
+}
+consteval bool glyphs_cover() {
+  for (size_t c = 0; c < kCondCount; ++c)
+    if (!glyph_of(c))
+      return false;
+  return true;
+}
+static_assert(glyphs_cover(), "条件表: 每组须有风控类别的字 (kGroupGlyphs)");
+
 // 全部条件的批量匹配 (一篇标题扫一遍出各条件的 命中 / 被挡)
 inline const base::keys::Rules &cond_rules() {
   static const base::keys::Rules k = [] {

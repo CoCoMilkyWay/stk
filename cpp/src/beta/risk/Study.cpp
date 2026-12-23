@@ -334,7 +334,7 @@ void stats(const Windows &w, Study &out) {
     }
     cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
     cs.open1 = cs.d[kGross][0].med;
-    if (cs.events < kMinEvents)
+    if (cs.market < kMinEvents)
       return;
     // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度; 次日可卖率 → 危险
     float gm[kH], gs[kH];
@@ -347,21 +347,23 @@ void stats(const Windows &w, Study &out) {
     cs.strength = cs.drop <= kStrongDrop ? kStrong : cs.drop <= kMidDrop ? kMidStrength
                                                                          : kWeak;
     cs.severe = cs.sell1 < kSevereSell;
-    // 风险解除: 走完谷底的 kReleaseDrop ⇄ 卖不出占比自此都 ≤ kReleaseBlock (无读数的期不算数)
+    // 风险解除: 预期剩余最大跌幅 (此后最低点到此期之差) < kReleaseLeft ⇄ 卖不出 (卖出图的 封跌停 + 停牌) 自此都 ≤ kReleaseBlock
     if (cs.strength >= kMidStrength) {
-      cs.release_drop = cs.trough;
-      for (int h = 0; h < cs.trough; ++h)
-        if (gs[h] <= kReleaseDrop * cs.drop) {
-          cs.release_drop = h;
-          break;
-        }
+      float low = kNaN; // 自 h 到期限末的最低点
+      cs.release_left = cs.trough;
+      for (int h = kH - 1; h >= 0; --h) {
+        if (std::isfinite(gs[h]) && !(gs[h] >= low))
+          low = gs[h];
+        if (h <= cs.trough && gs[h] - low < kReleaseLeft)
+          cs.release_left = h;
+      }
       cs.release_block = 0;
       for (int h = kH - 1; h >= 0; --h)
         if (std::isfinite(cs.ok[h]) && 1.0f - cs.ok[h] > kReleaseBlock) {
           cs.release_block = h + 1;
           break;
         }
-      cs.release = std::max(cs.release_drop, cs.release_block);
+      cs.release = std::max(cs.release_left, cs.release_block);
     }
     // 卖出方案: 强度 ≥ 中 取净超额中位最高的
     for (int q = 0; q < kPlans; ++q)
@@ -417,7 +419,7 @@ Study restrict(const Windows &w, const Study &full, base::Ymd lo, base::Ymd hi) 
   out.paths = full.paths;
   for (size_t c = 0; c < kCondCount; ++c) {
     out.lo[c] = static_cast<uint32_t>(out.rows.size());
-    out.conds[c].outside = full.conds[c].outside;
+    out.conds[c].outside = full.conds[c].outside, out.conds[c].market = full.conds[c].market;
     for (uint32_t i = full.lo[c]; i < full.lo[c + 1]; ++i)
       if (const base::Ymd d = ev.events[full.rows[i]].d; (!lo || d >= lo) && (!hi || d <= hi))
         out.rows.push_back(full.rows[i]);
@@ -449,7 +451,10 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
         ++out.conds[c].outside;
         continue;
       }
-      if (!(w.at(v, 0).pre > 0.0f) || (f.lo && ev.events[e].d < f.lo) || (f.hi && ev.events[e].d > f.hi))
+      if (!(w.at(v, 0).pre > 0.0f))
+        continue;
+      ++out.conds[c].market;
+      if ((f.lo && ev.events[e].d < f.lo) || (f.hi && ev.events[e].d > f.hi))
         continue;
       if (pk) {
         const std::span<const features::pool::Aid> m = pk->of(f.pool, t.dates[static_cast<size_t>(w.wb[v])]);
@@ -486,7 +491,7 @@ Study study(const Windows &w, const Bench &bm, const features::pool::Picks *pk, 
     const auto fill_at = [&](int n, bool open) {
       const Cell &cn = w.at(v, n), &cp = w.at(v, n - 1);
       if (!cn.ts)
-        return kFillHalt;
+        return cp.pre > 0.0f ? kFillHalt : kFillNa; // 无成交: 在市 = 停牌, 已不在市 (退市) = 不计
       return (open ? cn.open <= cp.lim : !(cn.eo & factor::stat::kEoSell)) ? kFillLimit : kFillOk;
     };
     const auto first_exit = [&](int n, bool open, Fill fl, int8_t *at) {

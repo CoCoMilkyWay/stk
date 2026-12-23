@@ -13,10 +13,11 @@
 //   卖出期限结构: 名义价点的 可卖 (有成交 ∧ 未封跌停; T+1开 = 开盘 > 跌停, T+N = 收盘价点可卖) ⇄ 停牌 两率 (互斥, 余下 = 封跌停)
 //   首个可卖日 = b 之后首个 有成交 ∧ 最高 > 跌停 的交易日是第几日; 价一律取 f16 落盘值 (跌停上方一档可能与跌停同值, 判可卖偏严)
 //   CAR = 理想路径: 自行 b 收盘起的后复权收盘累计超额收益 (不看可成交; 基准同上), 窗 [−kPre, kMaxDays] 日
-//   分类 (各条件, 按毛的中位曲线 (smooth 平滑) 的谷底; 计入不足 kMinEvents 件的条件不分类): 强度 = 谷底 ≤ kStrongDrop 强 / ≤ kMidDrop 中 / 否则弱;
+//   分类 (各条件, 按毛的中位曲线 (smooth 平滑) 的谷底 = 预期最大跌幅; 全市场计入不足 kMinEvents 件的条件不分类, 按全市场数 ⇒ 小池里次数少的不因此滤掉):
+//     强度 = 谷底 ≤ kStrongDrop 强 / ≤ kMidDrop 中 / 否则弱;
 //     危险 = 次日可卖率 (基准行次日 有成交 ∧ 最高 > 跌停) < kSevereSell
-//   风险解除 (强度 ≥ 中): 两个条件都满足的最早期限 —— 毛的中位曲线已走完谷底的 kReleaseDrop (≤ kReleaseDrop × 谷底) ⇄ 名义价点卖不出 (封跌停 + 停牌) 的占比
-//     自此到 T+kMaxDays 都 ≤ kReleaseBlock; 卖不出一直下不来 = 不解除 (到期限末仍在风控, 由其后的风控事件接力)
+//   风险解除 (强度 ≥ 中): 两个都满足的最早期限 —— 预期剩余最大跌幅 (毛的中位曲线此后的最低点到此期之差) < kReleaseLeft ⇄ 卖出期限结构 (界面卖出图) 里卖不出 (封跌停 + 停牌)
+//     的占比自此到 T+kMaxDays 都 ≤ kReleaseBlock (无读数的期不算); 卖不出一直下不来 = 期限末仍未解除 (kH)
 //   卖出方案 (强度 ≥ 中): T+d开 / T+d收 (d ≤ kPlanDays) = 名义在第 d 日开盘 / 收盘卖 × 卖不出的顺延法 (首个可交易 / 首个可交易收盘); 各方案的 净超额中位 取最高 = 最优,
 //     其顺延法 = 该条件的卖法 (界面的净线只画它, 两种顺延法不单列); 最优方案名义点的毛 (理想) ⇄ 预期卖出 = 照最优方案执行的实际卖出时点的中位 + 到它累计已卖出的占比
 //   窗 (资产, 基准行) 上的直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (同池各期共用路径, restrict); 统计按 (条件 × 列) 并行; 重叠 (共窗 / 独占) 见 CondStat
@@ -110,7 +111,7 @@ enum Line : int { kGross, // 毛 (理想)
                   kClose, // 净 · 首个可交易收盘
                   kLines };
 // 名义价点的成交状态
-enum Fill : int8_t { kFillNa = -1, // 不在库内
+enum Fill : int8_t { kFillNa = -1, // 不在库内 / 名义日已不在市 (退市; 不进可卖 / 封跌停 / 停牌三率)
                      kFillOk,      // 可卖
                      kFillLimit,   // 封跌停
                      kFillHalt };  // 停牌
@@ -154,11 +155,11 @@ static_assert(exit_slot(rule::kChainDays + kPlanDays + rule::kDeferDays, true) <
 enum Strength : int8_t { kWeak,
                          kMidStrength,
                          kStrong };
-inline constexpr uint32_t kMinEvents = 20;                      // 计入不足它的条件不分类 (界面不列)
+inline constexpr uint32_t kMinEvents = 50;                      // 全市场计入不足它的条件不分类 (界面不列)
 inline constexpr float kStrongDrop = -0.10f, kMidDrop = -0.05f; // 强度: 毛的中位曲线谷底
 inline constexpr float kSevereSell = 0.6f;                      // 危险: 次日可卖率低于它
-inline constexpr float kReleaseDrop = 0.7f;                     // 解除: 已走完谷底的这一成
-inline constexpr float kReleaseBlock = 0.1f;                    // 解除: 名义价点卖不出的占比自此都不高于它
+inline constexpr float kReleaseLeft = 0.03f;                    // 解除: 预期剩余最大跌幅低于它
+inline constexpr float kReleaseBlock = 0.1f;                    // 解除: 卖不出的占比自此都不高于它
 // 期限曲线的平滑 (逐日中位在长期限上事件少而抖; 分类与显示同一份): 期 h 取 [h − k, h + k] 内有限值的中位, k = ⌊日数 / 10⌋ (T+10 之前与 T+1开 不动)
 void smooth(const float *y, float *out);
 
@@ -173,6 +174,7 @@ inline constexpr size_t kOverlapTop = 8; // 共窗最多的别的条件列几个
 struct CondStat {
   uint32_t events = 0;  // 计入的事件
   uint32_t outside = 0; // 不在库内的 (不受池筛)
+  uint32_t market = 0;  // 全市场全期计入的 (不受池 / 期筛; 分类门槛 kMinEvents 按它)
   Dist d[kLines][kH];
   float ok[kH];        // 名义价点可卖率 (无事件 = NaN)
   float halt[kH];      // 名义价点停牌率
@@ -184,8 +186,7 @@ struct CondStat {
   float drop = kNaN; // 毛的中位曲线 (平滑) 谷底
   int trough = -1;   // 谷底所在期限下标 (−1 = 无)
   Strength strength = kWeak;
-  // 风险解除 (期限下标; −1 = 不进风控 (强度弱) / kH = 到 T+kMaxDays 仍未解除) = max(release_drop, release_block)
-  int release = -1, release_drop = -1, release_block = -1; // 走完谷底 kReleaseDrop 的 ⇄ 卖不出占比自此 ≤ kReleaseBlock 的 (kH = 下不来)
+  int release = -1, release_left = -1, release_block = -1; // 风险解除的期限下标 = max(预期剩余最大跌幅 < kReleaseLeft 的, 卖不出自此 ≤ kReleaseBlock 的); −1 = 不进风控 (强度弱), kH = 期限末仍未解除
   float open1 = kNaN;                                      // 次日开盘的超额中位 (= 毛 T+1开)
   float sell1 = kNaN;                                      // 次日可卖率
   bool severe = false;                                     // 危险
