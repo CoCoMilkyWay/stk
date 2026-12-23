@@ -2,6 +2,7 @@
 #include "agent/gui/mine/Common.hpp"
 
 #include "lib/kit/table/Columns.hpp"
+#include "lib/kit/widget/Widget.hpp" // text_right
 
 namespace agent::gui::detail {
 
@@ -78,10 +79,7 @@ void tools_bar(const agent::Tally &c) {
       ImGui::TableSetupColumn(head);
     kit::head_row();
     const ImVec4 bad = color(state::TaskStatus::Kind::Error), dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-    const auto right = [](const ImVec4 &col, const char *s) {
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetColumnWidth() - ImGui::CalcTextSize(s).x);
-      ImGui::TextColored(col, "%s", s);
-    };
+    const auto right = [](const ImVec4 &col, const char *s) { kit::text_right(ImGui::GetColumnWidth(), col, s); };
     const auto row = [&](const ImVec4 &col, const char *name, const char *cn, int n, int fail) {
       char b[32];
       ImGui::TableNextRow();

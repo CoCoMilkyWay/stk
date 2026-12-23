@@ -54,10 +54,7 @@ struct StyleLine {
   StyleStat stat;
 };
 
-struct StyleResult {
-  uint32_t gen = 0; // = 请求的
-  features::pool::Grid grid;
-  std::string lack;                          // 算不了的原因 (空 = 有结果)
+struct StyleResult : base::Reply<StyleRequest> {
   std::vector<base::Ymd> dates;              // 日轴 (全程)
   size_t d0 = 0, d1 = 0;                     // 回测区间 [d0, d1) (dates 下标; = 请求的 [lo, hi])
   std::vector<float> nav;                    // [日] 全A 等权全程净值 (区间条底线)
@@ -79,11 +76,10 @@ private:
   static constexpr size_t kKeepRanks = 3, kKeepPerfs = 1024; // 留在内存的风格次序数 / 篮子账数
   Progress &board() { return *this; }
   bool run(StyleRequest &req);
-  bool reply(const StyleRequest &req, std::string lack, std::shared_ptr<StyleResult> out = nullptr); // 盖上请求的身份 + 原因 → post
   // 区间 [d0, d1) 内逐日: 有累计中位夏普的线按其截面排名 (并列取均秩) → 分位 (1 = 最高); 各线对有值的日取平均 → stat.sharpe_pct
   void rank_pct(std::vector<StyleLine> &lines, size_t d0, size_t d1);
   // 风格 st 补到 strip_ 末行的次序 (提到最新); 取消 / 库判废 → nullptr
-  std::shared_ptr<const features::pool::Orders> ranks(const features::store::Lib &lib, features::pool::Style st, const features::pool::Tick &tick);
+  std::shared_ptr<const features::pool::Orders> ranks(const features::store::Lib &lib, features::pool::Style st);
 
   base::exec::ForkJoin pool_{base::exec::hw()};                    // 键: 每线程一行的列读 + 排序; 篮子: 每线程一组参数的成员 / 权
   std::shared_ptr<const features::pool::Strip> strip_;             // 上次用的原料带 (空 = 未装)

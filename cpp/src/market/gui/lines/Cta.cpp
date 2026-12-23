@@ -36,7 +36,7 @@ static_assert(std::size(kCostCol) == cta::kNC, "成本带色");
 constexpr float kCostA = 0.22f, kCostHotA = 0.6f;
 
 // 有效根 i 所在日 / 槽
-base::Ymd day_of(const app::CtaResult &r, size_t i) { return r.dates[r.se->t[i] / kSlots]; }
+base::Ymd day_of(const app::CtaResult &r, size_t i) { return (*r.req.dates)[r.se->t[i] / kSlots]; }
 int slot_of(const app::CtaResult &r, size_t i) { return static_cast<int>(r.se->t[i] % kSlots); }
 // 有效根 i 的时刻 "YYYY-MM-DD hh:mm" (标号 = 根结束分钟)
 std::string when(const app::CtaResult &r, size_t i) { return ymd_hm(day_of(r, i), quote::slot_label(slot_of(r, i))); }
@@ -53,7 +53,7 @@ struct XAxis {
     const size_t d0 = r.se->t[0] / kSlots;
     for (size_t d = 0; d < ds.size(); ++d)
       if (ds.off[d] < ds.off[d + 1])
-        dates.push_back(r.dates[d0 + d]), xs.push_back(static_cast<double>(ds.off[d]) - 0.5), last.push_back(ds.off[d + 1] - 1);
+        dates.push_back((*r.req.dates)[d0 + d]), xs.push_back(static_cast<double>(ds.off[d]) - 0.5), last.push_back(ds.off[d + 1] - 1);
     ax = {dates, 1.0, 0.0, xs, [&r, &c](double v) {
             if (v < 0 || v > static_cast<double>(r.se->c.size()) - 1)
               return kit::When{};
@@ -401,15 +401,15 @@ void dd_plot(CtaFrame &f, float h) {
 // 左栏 (size): 标题 (标的 name 高亮 · 模型 · 窗 · 视野 · 粒度) + 三图 + 区间条; 视野交互在三图之前落定, 光标在三图之后, 都改 c
 void plots(CtaState &c, const app::CtaResult &r, const char *name, const BandSrc &pb, int years, const ImVec2 &size) {
   const size_t n = r.se->c.size();
-  if (c.view.reset(r.ref, -0.5, static_cast<double>(n) - 0.5)) // 换标的: 回全段, 光标重放
+  if (c.view.reset(r.req.ref, -0.5, static_cast<double>(n) - 0.5)) // 换标的: 回全段, 光标重放
     c.cursor = -1;
   const XAxis xd(r, c);
   c.view.settle(cta_limits(n, xd.ax)); // 上帧三图记下的视野交互先落定: 本帧取样 / 三图即按新视野
   CtaFrame f(c, r, xd, size.x);
   const Flips fl = flips_of(f);
 
-  const std::string model = std::string(cta::Band::kinds[r.spec.band.kind].name) + " / " + cta::Reduce::kinds[r.spec.reduce.kind].name + " / " +
-                            cta::Follow::kinds[r.spec.follow.kind].name + " / " + cta::kDirs[r.spec.dir].name;
+  const std::string model = std::string(cta::Band::kinds[r.req.spec.band.kind].name) + " / " + cta::Reduce::kinds[r.req.spec.reduce.kind].name + " / " +
+                            cta::Follow::kinds[r.req.spec.follow.kind].name + " / " + cta::kDirs[r.req.spec.dir].name;
   char gran[96];
   if (f.step == 1)
     std::snprintf(gran, sizeof(gran), "逐根, 买 %d 次 / 卖 %d 次", fl.buys, fl.sells);
@@ -417,7 +417,7 @@ void plots(CtaState &c, const app::CtaResult &r, const char *name, const BandSrc
     std::snprintf(gran, sizeof(gran), fl.daily ? "每点 %zu 根, 买 %d 次 / 卖 %d 次" : "每点 %zu 根 (放大到日刻度才标买卖), 买 %d 次 / 卖 %d 次", f.step, fl.buys, fl.sells);
   ImGui::TextColored(kit::theme::kAcc, "%s", name ? name : "");
   ImGui::SameLine();
-  ImGui::TextDisabled("%s  ·  窗 %d / %d / %d 年  ·  %s ~ %s  ·  %s", model.c_str(), r.spec.band.win, r.spec.reduce.win, r.spec.follow.win,
+  ImGui::TextDisabled("%s  ·  窗 %d / %d / %d 年  ·  %s ~ %s  ·  %s", model.c_str(), r.req.spec.band.win, r.req.spec.reduce.win, r.req.spec.follow.win,
                       base::dash(day_of(r, f.first())).c_str(), base::dash(day_of(r, f.last())).c_str(), gran);
 
   const ImGuiStyle &st = ImGui::GetStyle();
@@ -468,19 +468,13 @@ const StatRow kStatRows[] = {
     {"年成本", &cta::Stat::cost, "%.2f%%", 100, -1, "每年占净值"},
 };
 
-// 单元格内右对齐, 以 col 色显
-void right(const char *s, const ImVec4 &col) {
-  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(s).x));
-  ImGui::TextColored(col, "%s", s);
-}
-
 // 名 | 持有 (灰, 作对照) | 策略 (比持有好 → kUp / 差 → kDn, 不论优劣的行 = 文字色); 数值右对齐
 //   指标 = 视野 [x0, x1] 内的根段 (同左侧三图 / 区间条), 按日复利成逐日收益再年化 (lib/rule/Annual.hpp); 段变了才重算 (CtaState::seg 缓存)
 void stat_table(CtaState &c, const app::CtaResult &r) {
   const size_t n = r.se->c.size();
   const size_t i0 = static_cast<size_t>(std::clamp(std::ceil(c.view.lo), 0.0, static_cast<double>(n - 1)));
   const size_t i1 = static_cast<size_t>(std::clamp(std::floor(c.view.hi), static_cast<double>(i0), static_cast<double>(n - 1))) + 1;
-  c.seg.update({&r, r.gen, i0, i1}, [&](CtaSeg &g) { g = {cta::stat_of(r.tr->hold.run, r.tr->days, i0, i1), cta::stat_of(r.tr->strat.run, r.tr->days, i0, i1)}; });
+  c.seg.update({&r, r.req.gen, i0, i1}, [&](CtaSeg &g) { g = {cta::stat_of(r.tr->hold.run, r.tr->days, i0, i1), cta::stat_of(r.tr->strat.run, r.tr->days, i0, i1)}; });
   const CtaSeg &sg = c.seg.val;
   constexpr int nc = 2; // 数值列: 持有 / 策略
   if (!ImGui::BeginTable("##cta_stat", 1 + nc, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH))
@@ -494,7 +488,7 @@ void stat_table(CtaState &c, const app::CtaResult &r) {
   static const char *const kHead[] = {"持有", "策略"};
   for (int k = 0; k < nc; ++k) {
     ImGui::TableNextColumn();
-    right(kHead[k], dim);
+    kit::text_right(ImGui::GetContentRegionAvail().x, dim, kHead[k]);
   }
   // tree = 名作可展开的节点 (默认折叠), 返回是否展开
   const auto row = [&](const char *name, const std::string &note, const StatRow &x, auto get, bool tree = false) {
@@ -514,8 +508,9 @@ void stat_table(CtaState &c, const app::CtaResult &r) {
       char t[32] = "-";
       if (std::isfinite(u))
         std::snprintf(t, sizeof(t), x.fmt, u * x.mul);
-      right(t, !k ? dim : x.better && std::isfinite(h) && std::isfinite(u) ? kit::tint(x.better * u, x.better * h)
-                                                                           : text);
+      kit::text_right(ImGui::GetContentRegionAvail().x, !k ? dim : x.better && std::isfinite(h) && std::isfinite(u) ? kit::tint(x.better * u, x.better * h)
+                                                                                                                    : text,
+                      t);
     }
     return open;
   };
@@ -591,7 +586,7 @@ void path_plot(CtaState &c, const app::CtaResult &r) {
   constexpr size_t kRows = 3; // band / 减仓 / 跟随
   std::vector<PathLine> ls[kRows];
   std::string names[kRows];
-  names[0] = std::string("band ") + cta::Band::kinds[r.spec.band.kind].name;
+  names[0] = std::string("band ") + cta::Band::kinds[r.req.spec.band.kind].name;
   {
     PathLine l{"band###cta_path_band", "band", "档线间距 (相对首日)", std::vector<double>(xs.size(), cta::kNaN), {}, "-"};
     double v0 = cta::kNaN;
@@ -788,7 +783,7 @@ void panel(const app::CtaService &service, const base::Progress &lib, CtaState &
   };
   const auto tuned = [&](const char *name, std::span<const cta::Kind> kinds, cta::Pick &pk, size_t k) { // 节标题 + 各轴 + 模型 | 窗
     head(name, kinds[pk.kind]);
-    axes(kinds[pk.kind], r && (k ? r->spec.follow : r->spec.reduce).kind == pk.kind ? at[k] : nullptr);
+    axes(kinds[pk.kind], r && (k ? r->req.spec.follow : r->req.spec.reduce).kind == pk.kind ? at[k] : nullptr);
     pick(name, kinds, pk);
   };
 
@@ -900,7 +895,7 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
                           .up = c.gate.val.up,
                           .dn = c.gate.val.dn});
   const std::shared_ptr<const app::CtaResult> r = base::latest(service);
-  const bool mine = q.ok() && r && r->ref == q; // 本标的的 (设定改了时新的还在算, 先显旧的)
+  const bool mine = q.ok() && r && r->req.ref == q; // 本标的的 (设定改了时新的还在算, 先显旧的)
   const app::CtaResult *show = mine && r->lack.empty() ? r.get() : nullptr;
 
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -912,7 +907,7 @@ void render_lines_cta(const LinesCtx &x, const ImVec2 &plots_size, const ImVec2 
     plots(c, *show, d.row(pin).cn.c_str(), x.pb, ui.band_years, ImGui::GetContentRegionAvail());
   } else if (!m && !off)
     ImGui::TextDisabled("%s", mk.wait({&q, 1}).c_str());
-  else if (m && (!mine || r->gen != c.sent.req.gen))
+  else if (m && (!mine || r->req.gen != c.sent.req.gen))
     ImGui::TextDisabled("计算中…");
   ImGui::EndChild();
   ImGui::SameLine();

@@ -200,7 +200,7 @@ bool call_entry(TaskAgentState &s, app::Mine &m, const Frame &fr, size_t i) {
   const agent::ToolMeta &meta = agent::def(a.call.tool);
   const std::string full = a.call.text(), call = base::str::head(full, kCallChars);
   const std::string what = base::str::flat(!a.out.title.empty() ? a.out.title : a.out.res ? a.out.res->title
-                                                                                            : call);
+                                                                                          : call);
   Head h{tool_col(a.call.tool), meta.id, meta.cn, base::dur(m.timeline[i].span.len(t)), a.span.began() ? base::dur(a.span.len(t)) : std::string(), what, color(state::TaskStatus::Kind::None),
          full + "\n\n思考 " + base::dur(m.timeline[i].span.len(t)) + " (agent 拿到上一条到交来本调用)" + (a.span.began() ? " · 执行 " + took(a, t) : std::string())};
   if (a.span.ended()) {

@@ -66,14 +66,14 @@ stk/
 │   │   ├── push.py                                     # 🐍 output/ → Cloudflare R2 选择性镜像 (本地为准; 按组选, 只依赖 rclone; 先列改动与月费, 有删除逐条确认, 先传后删)
 │   │   ├── pull.py                                     # 🐍 R2 → output/ 增量拉取 (push.py 的对端, 纯标准库): 缺 / 大小或 mtime 不同即下 (云端为准), 只增不删
 │   │   └── common.py                                   # 🐍 两端共用 (纯标准库): 凭据 / 同步口径 / 列本地 / SigV4 / 分阶段列云端 / ETag / 清单归组 / 单行状态
-│   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (分层检查: 只许往下 include / 目录内各子目录无环 / 目录纯一 / 只有界面碰 imgui / 只有服务与界面读进程态) + common
+│   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (架构检查, 改完代码即跑; 依赖表 / 子目录序 / 归类目录与各项规矩都在文件里: 依赖 · 子目录序 · 目录纯一 · 界面 · 命名空间 · 私有头 · README 目录树) + common
 ├── cpp/
-│   ├── src/                                            # 源码: X.hpp 与 X.cpp 同目录 (include 根 = src/), 一体系一目录 (= 左栏任务 = output/ 节点); 体系 = 引擎子目录 → 服务 app/ → 界面 gui/ (体系根不放文件); 目录纯一: 一个目录要么只放子目录, 要么只放文件 (件组不算; src/ 根只放入口 Main.cpp); 只许往下 include, 任一目录下的各子目录互相 include 无环 (件组并入其头; py/cpp/layers.py 核)
+│   ├── src/                                            # 源码: X.hpp 与 X.cpp 同目录 (include 根 = src/), 一体系一目录 (= 左栏任务 = output/ 节点); 体系 = 引擎子目录 → 服务 app/ → 界面 gui/ (体系根不放文件); 目录纯一: 一个目录要么只放子目录, 要么只放文件 (件组不算; src/ 根只放入口 Main.cpp); 模块间的 include 恰为依赖表, 目录内各子目录按子目录序分层 (件组并入其头); 本段规矩由 py/cpp/layers.py 核
 │   │   │                                               #    分层 (下 → 上): 底座 lib/{base,math,rule,factor,disk} → 引擎 data features beta live market alpha agent → 服务 lib/state + <体系>/app → 界面 lib/kit + <体系>/gui (shell/gui 在顶)
 │   │   │                                               #    服务 = 各体系的服务壳 (*Service: 后台线程 + 持锁发布, 请求 <X>Request ⇄ 结果 <X>Result) 与中枢 (*Hub: 跨任务共用); 只有服务与界面读进程态 lib/state
 │   │   │                                               #    界面 (ImGui, 只有界面碰): 只画; 每帧持锁读服务发布的结果, 不拷贝大块数据, 不在本层算; 跨任务共用的页 / 件随其体系 (Compute 页 · 池悬停 · 日内特征库一句话 features / 行情图 market / 组合框 · 分层图 alpha); lib/kit 只放无业务件
-│   │   │                                               #    命名空间到子系统为止: 底座 / 引擎按路径 (features/store → features::store), 单文件可再分一级 (lib/base/hash/Hash.hpp → base::hash); 归类目录 (只把同一命名空间的件按主题分放) 不进命名空间: 共用件 lib/ · 档目录 features/{lob,bar} → features::{lob,bar} (与字段表生成物同一命名空间; 其下 book / minute / core 同);
-│   │   │                                               #      lib/base/{container,file,log,net,os,text,thread,time} · lib/math/{order,stat,fit} · lib/factor/{contract,check} (对拍各在被对拍者的 ::check) · lib/kit/{chart,table,widget,task} · features/{schema,method} · live/{broker,client,pull,trade} · live/client/{registry,tdx/{link,probe,req,ui,read,write,driver}} · market/quote/{base,route,price} · agent/{base,lab,mind,rig,tools} · agent/tools/{registry,help} · shell/gui/window · 节点分类 node/ts/<分类> · 一页多件的件组;
+│   │   │                                               #    命名空间到子系统为止: 底座 / 引擎按路径 (features/store → features::store), 单文件可再分一级 (lib/base/hash/Hash.hpp → base::hash); 归类目录 (只把同一命名空间的件按主题分放) 不进命名空间: 共用件 lib/ · 档目录 features/{lob,bar} → features::{lob,bar} (与字段表生成物同一命名空间; 其下 core / minute 同, book 进: features::lob::book; 两档的节点 node/ 改道 features::node, 同两档共用节点);
+│   │   │                                               #      lib/base/{container,file,log,net,os,text,thread,time} · lib/math/{order,stat,fit} · lib/factor/{contract,check} (对拍各在被对拍者的 ::check) · lib/kit/{chart,table,widget,task} · features/{schema,method} · features/app/{compute,analysis} · live/{broker,client,pull,trade} · live/client/{registry,tdx/{link,probe,req,ui,read,write,driver,shim}} · market/quote/{base,route,price} · agent/{base,lab,mind,rig,tools} · agent/tools/<工具> · shell/gui/window · 节点分类 node/<分类> · {lob,bar}/node/{ts,cs}/<分类> · 一页多件的件组;
 │   │   │                                               #    服务 / 界面 = <体系>::app / <体系>::gui (alpha/app → alpha::app), 层内共用按叶 (lib/state / lib/kit); 后端目录与命名空间同向 (lib/factor/ts/Cpu.hpp → factor::ts::cpu); 私有件一律 <所在命名空间>::detail
 │   │   │                                               #    命名: 类型 PascalCase / 函数 · 方法 · 变量 · 数据成员 snake_case / 编译期常量 · 非限定枚举值 kCamel (enum class 值 PascalCase) / 宏 UPPER_CASE;
 │   │   │                                               #      界面对仗: 页 Tab<页>.hpp ⇄ 页态 Tab<页>State ⇄ 入口 render_tab_<页>, 任务 Task<名>.cpp ⇄ 任务态 Task<名>State ⇄ create_<名>_task, 子行下标 enum TabIdx { kTab<页>…, kTabCount }
@@ -108,15 +108,17 @@ stk/
 │   │   │   │   │   ├── SysMon.hpp                      # 🔧 系统监控采集
 │   │   │   │   │   ├── Affinity.hpp                    # 🔧 CPU 亲和性 / 线程命名
 │   │   │   │   │   └── HostDev.hpp                     # 🔧 主机 / 设备两用函数标注 HOST_DEV
-│   │   │   │   ├── text/                               # 🔧 成文: 数值与串 / 拼音 / 关键词规则
-│   │   │   │   │   ├── Format.hpp                      # 🔧 成文 (全仓唯一): printf 格式成串 strf / vstrf + 数值成文 (底座 fin / 金额 money / 计数 count / 字节 bytes / 千分位 thou / 时长 dur; 不可算一律 kNa "—"; GUI 各页 / Agent 文本 / 状态行同一份) + 定宽数值 fmt_width
+│   │   │   │   ├── text/                               # 🔧 成文: 数值 / 串 / 拼音 / 关键词规则
+│   │   │   │   │   ├── Format.hpp                      # 🔧 数值成文 (全仓唯一): printf 格式成串 strf / vstrf + 数值成文 (底座 fin / 金额 money / 计数 count / 字节 bytes / 千分位 thou / 时长 dur; 不可算一律 kNa "—"; GUI 各页 / Agent 文本 / 状态行同一份) + 定宽数值 fmt_width
+│   │   │   │   │   ├── Str.hpp                         # 🔧 串 (全仓唯一, base::str): 字 (UTF-8 码点: lead / chars / fwd ⇄ back / head, 截断只落在码点边界) / 显示宽 width / 空白 trim · first_line · flat / 切 split (保留空段, 视图) ⇄ 连 join, lines = 按 \n 切 / ASCII 小写 lower
 │   │   │   │   │   ├── Pinyin.hpp                      # 🔧 拼音首字母检索 (Market → ASSET 搜索框: 宁德时代 ← ndsd / dsd)
 │   │   │   │   │   └── Keys.hpp                        # 🔧 关键词规则 (全仓唯一; 公告分类 / 公告风控条件同一份): 含进入备选任一 ∧ 不含排除备选任一 (备选以 | 分隔, 备选内以 & 连的词皆含); 口径 has_any (constexpr, 条件表正反例编译期核) ⇄ 批量 Rules (Aho-Corasick 一串扫一遍出各规则的命中 / 被挡)
 │   │   │   │   ├── thread/                             # 🔧 线程骨架: 后台服务 / 键控缓存 / 进度面 / 脱离线程 / 执行器 / 进程代
 │   │   │   │   │   ├── Service.hpp                     # 🔧 后台单线程骨架 base::Service<Derived, Req> (CRTP): 一个槽, 新件覆盖旧件 (drain = 等挂起的跑完); 有进度面的由骨架报 begin / end; 全部 GUI 服务 / Agent 两翼 Async / 会话落盘共用
-│   │   │   │   │   │                                   #    · 发布面: worker 一律经 Published::edit 持锁改 → 推进度; 整件发布 Latest<T>::post (一服务多路时各路一份); UI 侧两件: latest (持锁取结果) / Sent<Req> (内容变才发, 代 +1)
+│   │   │   │   │   │                                   #    · 发布面: worker 一律经 Published::edit 持锁改 → 推进度; 整件发布 Latest<T>::post (一服务多路时各路一份); 算不了也发一件: 结果带回原请求 Reply<Req> (身份 = gen + 键) + 原因 lack, reply 收尾;
+│   │   │   │   │   │                                   #      UI 侧两件: latest (持锁取结果) / Sent<Req> (内容变才发, 代 +1)
 │   │   │   │   │   ├── Stage.hpp                       # 🔧 键控缓存 Stage<Key, Val>: 键变才重算, gen 计重算次数 (下级把上级 gen 放进键即级联失效)
-│   │   │   │   │   ├── Progress.hpp                    # 🔧 后台计算进度面 (原子量, UI 免锁读) + 单调前缀发布 PrefixPub
+│   │   │   │   │   ├── Progress.hpp                    # 🔧 后台计算进度面 (原子量, UI 免锁读; 引擎一律收 const atomic<bool> &cancel + Progress &, 阶段由引擎按做的事定 Loading / Running) + 单调前缀发布 PrefixPub
 │   │   │   │   │   ├── Detach.hpp                      # 🔧 脱离线程的核 Detached (mu / cv / stop + halt) + detach: 券商刷新 / 下单盘口流 / 客户端画面与透传 / 实盘事务同一份
 │   │   │   │   │   ├── Exec.hpp                        # 🔧 执行器 (全仓唯一批内并行抽象): Serial / ForkJoin 逐位一致
 │   │   │   │   │   └── Epoch.hpp                       # 🔧 进程代 + Epochal<T>: 读盘派生的进程级缓存每代重建 (进程内重启换代)
@@ -130,7 +132,7 @@ stk/
 │   │   │   │   │                                       #    段扫 runs + 均秩 mid ⇄ 分位 pct 两条路径同一份
 │   │   │   │   ├── stat/                               # 📐 统计: 描述统计 Stat · 累计中位 Median
 │   │   │   │   │   ├── Stat.hpp                        # 📐 宿主侧描述统计 (全仓唯一): 矩 MeanSd / 成对矩 PairSums (可合并 / 前缀相减即窗 → 中心化 / 相关; Features 截面秩相关 ⇄ Agent view 池内自相关 ⇄ fund::Panel β / ivol 同一份) /
-│   │   │   │   │   │                                   #    分位 quantile (线性插值, 就地) · median · quantile_sorted / 秩 ranks (并列均秩) · spearman (核 = lib/math/order/Rank.hpp) / 相关 pearson
+│   │   │   │   │   │                                   #    分位 quantile (线性插值, 就地; double / float 两种) · median · quantile_sorted / 秩 ranks (并列均秩) · spearman (核 = lib/math/order/Rank.hpp) / 相关 pearson
 │   │   │   │   │   └── Median.hpp                      # 📐 累计中位 RunMedian<T> (双堆, 逐个 push 随时取中位): Beta 选池的累计中位夏普 / Search 的中位窗目标
 │   │   │   │   ├── fit/                                # 📐 拟合: 最小二乘 Lsq · 单调三次 Pchip
 │   │   │   │   │   ├── Lsq.hpp                         # 📐 最小二乘的线性代数核 (全仓唯一, 主机 / 设备两用): 上三角矩 tri_index / 岭 ridge / Cholesky chol ⇄ chol_solve;
@@ -227,7 +229,7 @@ stk/
 │   │   │       │                                       #    一张表的格 SheetGrid + 两级键控 SheetStage (整表 ⇄ 只重填部分列, 填过即名次 / 列宽);
 │   │   │       │                                       #    表头排序 (全部可排序的表同一入口) sheet_order(行序, 键, 组): 表头 SheetSort → 每行一个键 SheetKey (先数值, 不可算恒末; 再文本) → 组 (恒在前后) 内稳定重排
 │   │   │       ├── widget/                             # 🖥️ 控件: 小件 / 悬停卡 / 拖动调序 / 资产筛选 / LaTeX
-│   │   │       │   ├── Widget.hpp                      # 🖥️ 界面小件: 尺寸按字宽 em / 面板 / 节 / 按钮 (定宽 btn_size, 主操作 primary ⇄ 语义色 tone (停止 / 删除 = 坏色) / 单选一律档位按钮条 btn_bar)
+│   │   │       │   ├── Widget.hpp                      # 🖥️ 界面小件: 尺寸按字宽 em / 右对齐的字 text_right / 面板 / 节 / 按钮 (定宽 btn_size, 主操作 primary ⇄ 语义色 tone (停止 / 删除 = 坏色) / 单选一律档位按钮条 btn_bar)
 │   │   │       │   ├── Tip.hpp                         # 🖥️ 悬停提示 = 小卡 (各页同一种): 固定宽度处折行
 │   │   │       │   ├── Reorder.hpp                     # 🖥️ 列表拖动调序 (子池 / 自选; 一次移动的写法在 lib/base/container/Reorder.hpp)
 │   │   │       │   ├── AssetFilter.hpp                 # 🖥️ 资产筛选栏 (ASSET / OrderFlow 同一件)
@@ -267,7 +269,8 @@ stk/
 │   │   │   │   ├── Asset.hpp / Info.hpp                # 📊 资产定义 / 元数据 (按全局 id 稠密: 一对一 vector, 一对多 Csr); A 轴物化 Asset::materialize: asset::Info::codes (含退市) → AssetAxis → items (下标 = asset_id)
 │   │   │   │   ├── Event.hpp                           # 📊 个股历史事件 (asset::Info 内)
 │   │   │   │   ├── Concept.hpp                         # 📊 东财题材概念成分视图: 读 _meta/concept.parquet 映射到全局 A 轴 (进程内唯一)
-│   │   │   │   └── Notice.hpp                          # 📊 个股公告: 巨潮 announcement 表的按股索引 + 标题分类 (关键词规则表, lib/base/text/Keys.hpp); 一月一件 output/run/data/notice/YYYY-MM.bin (源分片 / 规则指纹对不上即该月重建); 建 = asset::Info::build ⇄ 读 = market/gui/Notice.hpp · beta/risk/Event.hpp 整月读
+│   │   │   │   └── Notice.hpp                          # 📊 个股公告: 巨潮 announcement 表的按股索引 + 标题分类 (关键词规则表, lib/base/text/Keys.hpp); 一月一件 output/run/data/notice/YYYY-MM.bin (源分片 / 规则指纹对不上即该月重建); 建 = asset::Info::build ⇄ 读 = market/gui/Notice.hpp · beta/risk/Event.hpp 整月读;
+│   │   │   │                                           #    反应日 react_at (收盘后发布 → 次一交易日; 公告风控的基准行 ⇄ 价图的公告标记同一份)
 │   │   │   ├── encode/                                 # 📊 逐笔编码管线 (与 features/compute 的特征计算管线对仗): 归档 archive × 资产 asset → orders 日文件
 │   │   │   │   └── Pipeline.hpp                        # 📊 encode::pipeline: 1 producer 按天列举 → N worker 各开 unrar 并行解码落盘; 不齐备的天只补编缺的
 │   │   │   ├── app/                                    # 🧩 数据任务的服务: 流水线编排 DataHub + 同步 / 扫描 / 编码 / 归档核查四服务
@@ -440,9 +443,11 @@ stk/
 │   │   │   │   ├── Event.hpp                           # 🧮 公告按股月件 (data/asset/Notice 整月读) → 命中 / 被挡条件的公告 + 数据条件的合成篇 → 按 (资产, 条件) 去重并成的事件 (首篇起 20 个交易日内只记首次, 事件日 = 首篇发布日) + 各条件的审阅清单 (命中 / 被挡 / 同组他中); 源指纹不变即沿用
 │   │   │   │   ├── Fact.hpp                            # 🧮 数据条件的判据: 个股历史事件 (asset::Info 快照) ⇄ all.bar 收盘带 Tape (收盘 + 交易码, 全行全轴; 面值判据与暴跌段同读) → 合成篇 (标题 = 读数)
 │   │   │   │   ├── Study.hpp                           # 🧮 事件研究: 事件窗 (直读 all.bar 日行几列) × 原料带 → 持有视角: 各条件 × 期限 (T+1开, T+1 … T+250 逐日) 的超额收益分布 (毛 = 名义价点 / 净 · 首个可交易 = 日线近似顺延 / 净 · 首个可交易收盘) + 名义价点的可卖 / 停牌率 + 理想超额 CAR (到 100 日) + 首个可卖日; 超额基准 = 同期成员按前 60 日波动五分档、事件股所在档收益的截面中位; 分类 (强度 / 周期 / 次日危险) + 强度 ≥ 中的最优卖出方案 (T+d开 / T+d收 × 两种顺延法, d ≤ 20; 其顺延法 = 该条件的卖法; 附名义点的毛) + 预期卖出 (照最优方案执行的实际卖出时点中位 + 到它累计已卖出的占比);
-│   │   │   │   │                                       #    窗 = (资产, 基准行): 直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (同池各期共用路径), 统计按 (条件 × 列) 并行; 重叠 (独占事件的读数 / 共窗最多的别的条件)
+│   │   │   │   │                                       #    窗 = (资产, 基准行): 直读 / 基准组 / 持有路径只算一次, 各条件的事件只引用 (同池各期共用路径), 统计按 (条件 × 列) 并行; 重叠 (独占事件的读数 / 共窗最多的别的条件);
+│   │   │   │   │                                       #    池成员 each_member ⇄ member (基准组 / 暴跌的池筛 / 找新条件的暴跌窗同一份)
 │   │   │   │   ├── Crash.hpp                           # 🧮 暴跌段 (2 日连续收盘封跌停 ∪ 5 日超额跌 ≤ −20%; 同股 20 日内不另起) × 条件: 精度 / 提升 / 召回 (预警 · 同步 · 期内) / 未覆盖; 一组条件当风控 (各按其标记日数) 的回避率 ⇄ 被标行代价
 │   │   │   │   ├── Marks.hpp                           # 🧮 风控标志的两件底 (同成本模型: 模型随缘更新 ⇄ 警示表按日更新): 模型 model.json = 各池的标定 (条件 → 档 / 次日危险 / 最大跌幅 / 解除日; 取自报告里各池的全期统计, Risk 页算完即写) ⇄ 当日警示表 marks.json = 近 250 个交易日的事件 (日结写, 带指纹)
+│   │   │   │   ├── Text.hpp                            # 🧮 事件研究的读法 (Risk 页 ⇄ 实验报告同一份): 期限 term_name / 风险解除 release_name / 卖出方案 plan_name ⇄ 实际卖出时点 exit_name + 超额 pct · pct0 / 占比 share
 │   │   │   │   └── Report.hpp                          # 🧮 实验报告 output/run/beta/risk/report.md: 各池 × 全期 / 样本内 / 样本外的条件表 + 暴跌覆盖 + 样本内选出的组合在样本外的回避 + 找新条件 (暴跌窗里提升高的标题模板 / 最深的未覆盖暴跌) + 全文缓存候选 (标题分不开轻重的条件)
 │   │   │   ├── app/                                    # 🧩 风格择优 / 公告风控的服务: StyleService · RiskService
 │   │   │   │   ├── StyleService.hpp                    # 🧩 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)
@@ -570,6 +575,7 @@ stk/
 │   │   │   │       │                                   #    · 派生两类 (同形 Derived; 输入变才重算; 账户不落盘 ⇄ 外盘不再变的日落盘 ForeignStore; 账户依日脊, 换戳也重放 ⇄ 外盘跨戳沿用): 账户 = 账本 × 日脊个股连分钟的全史回放 (account_history) ⇄ 外盘 = 原始根 (近日窗 + 往日归档) 合本轴的日 (foreign_history, 逐品种同值沿用)
 │   │   │   │       │                                   #    · 库只 worker 碰, 外面 (行情各页 / CTA) 只读发布; 交接两份对仗 (Binds, 一变即直交当日一路, 先于发布): 篮子 BasketHandoff (下一交易日成员表 + 末日点位) → StockRoute::bind ⇄ 外盘 ForeignHandoff (各品种覆盖到的末日 + 末日收) → ForeignRoute::bind;
 │   │   │   │       │                                   #      篮子交接连同所对的戳落 hand.bin: 库与补段都没变 (重开程序) 即直接交, 不读选股表
+│   │   │   │       ├── price_lib/                      # 📈 PriceLib 的件组: 内部件 Common.hpp + 个股类 Stock.cpp / 篮子类 Basket.cpp
 │   │   │   │       └── Synth.hpp                       # 📈 价格库合成件: 个股源 LibDay (all.bar 日行 + L_1min) / FundDay (bar1d + bar1m) / SinaDay (新浪归档);
 │   │   │   │                                           #    一日合成件 Lane<源> (成员见 features/pool/Basket.hpp members ⇄ drift; 篮子源 = 个股类的段); 普查 census (只数 / 权 / 成分 / 重合)
 │   │   │   ├── cta/                                    # 📈 CTA 单资产 band + 减仓 + 跟随 分层择时 (header-only 纯计算; Market → CTA 页的模型层)
@@ -693,7 +699,7 @@ stk/
 │   │   │   ├── base/                                   # 🧩 共用底: 配置 Config / 枚举表 Enum / 成文 Text / 异步管道 Async
 │   │   │   │   ├── Config.hpp                          # 🧩 配置: 后端表 / 超时重试 / 各上限 + 常量占位表 kConsts (提示词模板与工具说明共用) / 入库门槛默认值 / 各目录 + 原文 (随代码的提示词 / 入口 / 工具说明) 的定位 text_path ⇄ 读 load_text
 │   │   │   │   ├── Enum.hpp                            # 🧩 枚举表 (一个枚举一行 AGENT_ROWS): def 取行 / kNum 个数 / kVals 序列 / Per<E,V> 定长表 / id_of 反查; Named 枚举 JSON 一律写 id
-│   │   │   │   ├── Text.hpp                            # 🧩 成文公共件: UTF-8 码点 / 检索 match (可列的项一律自带检索面 hay, 一趟逐项逐词: 全中 → 放宽为含任一词 → 各词单独命中数) / 列表首尾 page_head ⇄ page_tail / 按行切分 lines / 文件写 write_file (读 = lib/base/os/Sys.hpp file_text) / 数的写法 (唯一底座 fin) / 火花线 / Markdown 表格建表器 Table
+│   │   │   │   ├── Text.hpp                            # 🧩 成文公共件 (字 / 裁边 / 切连 = lib/base/text/Str.hpp): 一句原因 why / 检索 match (可列的项一律自带检索面 hay, 一趟逐项逐词: 全中 → 放宽为含任一词 → 各词单独命中数) / 列表首尾 page_head ⇄ page_tail / 文件写 write_file (读 = lib/base/os/Sys.hpp file_text) / 数的写法 (唯一底座 fin) / 火花线 / Markdown 表格建表器 Table
 │   │   │   │   └── Async.hpp                           # 🧩 单件异步管道 Async<Req, Step, Out, Face> (线程骨架 = lib/base/thread/Service.hpp): Chat 与 Lab 共用同一套 Tick / send / poll / busy / cancel + 活面 Face (在跑那件此刻的样子: Chat 流 ⇄ Lab 进度; worker 写, 各翼 live 同形读)
 │   │   │   ├── lab/                                    # 🧩 右翼 · 问数据: 数据核 Lab + 候选台 Desk + 作用域 Scope + 候选的结局 Result
 │   │   │   │   ├── Lab.hpp                             # 🧩 右翼 · 问数据 / 引擎 (与 Mind.hpp 的 Chat 逐字同构): Async<LabReq, LabStep, Commit, Progress> (活面 = 进度面); 请求带观察口径快照 ViewEnv (持共享 Context + 开放位表 Opened) ⇄ worker 台面 Bay (env / flow / pipe: 分段 step · 取消 cancelled) → 收尾 Commit
@@ -718,7 +724,15 @@ stk/
 │   │   │   │   ├── registry/                           # 🧩 工具登记表 (与 live/client/registry 对仗)
 │   │   │   │   │   └── Registry.hpp / Registry.cpp     # 🧩 全表: 自有结果类型的工具登记 ResFor (其余 = Res) → ResOf<T> / as<T> (只给展示与工具自己用) ⇄ 工具实现表 kSpecs (四形包成开拍 + 存档复原探 R::load)
 │   │   │   │   ├── help/                               # 🧩 find.help / doc.help / note.help: 组的完整说明 (三组共用一个实现 Help.cpp)
-│   │   │   │   └── doc/Corpus.hpp                      # 🧩 研报库工具 (只读 output/data/doc, 全文按篇懒加载): doc.reports / doc.factors / doc.read
+│   │   │   │   ├── view/                               # 🧩 看表达式: 特征模式 ⇄ 因子模式 (同一版式); Scan / Chart 两模式共用, View.cpp 特征 / Factor.cpp 因子
+│   │   │   │   ├── eval_factor/                        # 🧩 调参: 模板落成候选 → Search 全部参数 → 最佳权重全量回测
+│   │   │   │   ├── view_stock/                         # 🧩 看个股: 对着盘面看因子 / 特征何时高低
+│   │   │   │   ├── view_book/                          # 🧩 看盘口: 逐笔重放一只票一天里的一段
+│   │   │   │   ├── find/                               # 🧩 查系统 (组工具): 叶 Leaves / 正式库 Library / 全局记录 Notes / 已试候选 Tried
+│   │   │   │   ├── doc/                                # 🧩 查研报 (组工具, 只读 output/data/doc, 全文按篇懒加载): 研报库 Corpus + doc.reports / doc.factors / doc.read
+│   │   │   │   ├── note/                               # 🧩 提全局记录 (组工具)
+│   │   │   │   ├── ask_human/                          # 🧩 问研究员: 关键分岔一次至多 8 题, 点选后交回
+│   │   │   │   └── finish/                             # 🧩 收尾: 最好版本提交入库, 会话结束
 │   │   │   ├── app/                                    # 🧩 会话 (服务层: agent 读进程态的只此一层): 作用域目录 Catalog (+ 引擎外部输入 ground_of) + 主循环 Mine + 存档与成文 Journal + 给 agent 的成文 Prompt (+ 原文 prompt/) + 外部接口 Remote (+ 入口 remote/) + 输出样例 Output
 │   │   │   │   ├── Catalog.hpp                         # 🧩 作用域目录 catalog (池 / 因子层 / 持有期的可选项 · 池下拉的本层因子数 (下拉本身 = features/gui/PoolTip.hpp pool_items) · GPU 可用 · 就绪判据; Mine / Remote / 界面同一份) + 进程态 → 引擎外部输入 ground_of (lab/Scope.hpp Ground)
 │   │   │   │   ├── Mine.hpp                            # 🧩 挖掘会话 (唯一一套) 的主循环 advance (Mine : Rig): 只认时间线, 一步一个调用 (未发 → 发; 在等 → 等; 调用 → 做; 做完 → 下一条);
@@ -737,8 +751,13 @@ stk/
 │   │   │   └── gui/                                    # 🖥️ 结果的画法 tools/: 版式的展示 Page.cpp (⇄ agent/rig/Page.hpp) + 有图的工具 <工具>.cpp (Res::plot, Mine 与 Tools 同源; ⇄ agent/tools/<工具>/) + 三页: TabMine (自检 旁 样例 = 输出样例) / TabTools 工作台 TabToolsState (主栏按类别 → 工具一页) / TabConfig + 共享台面 = 任务态 TaskAgentState (TaskAgent.hpp) + 控件与版式 Common (三页同一套表单列宽 / 按钮 / 字宽尺寸)
 │   │   │       │                                       #    · 看不见不算 (Common 一套): 悬浮全文悬停时才成文 / 过滤的检索面有过滤词才成串 / 列表一律等高行 (长文只画首行) 只填视野内的 / 过程页一步一块, 视野外按上帧的高占位;
 │   │   │       │                                       #      Mine 页帧首把时间线折一次 (账本 / 入库 / 本会话落的候选 / 在收那步), 各处只读
+│   │   │       ├── TaskAgent.hpp                       # 🖥️ Agent 任务界面外壳 (页签 / 每帧推进 / 选项落盘): Mine (作用域 / 会话控制 / 调用流 (一步一行, 调用为主体, 大脑那一侧折在里面) / 因子 / 全局记录 / 开放的特征与算子; 两种大脑同一个页) / Tools / Config, 各页 Tab<页>.cpp
+│   │   │       ├── Common.hpp                          # 🖥️ 三页与各工具展示的界面公共件: 表单 / 文本 / 看不见不算 / 量 / 作用域行 / 展示
+│   │   │       ├── TabMine.hpp                         # 🖥️ Mine 页: 作用域 / 会话控制 / 调用流 / 因子 / 全局记录
 │   │   │       ├── mine/                               # 🖥️ Mine 页的件 (一页多件): Common (在收那步 / 结局成文 / 一帧的会话折叠 / 三页数据) + Session / Now / Timeline / Tables / Refs
-│   │   │       └── TaskAgent.hpp                       # 🖥️ Agent 任务界面外壳 (页签 / 每帧推进 / 选项落盘): Mine (作用域 / 会话控制 / 调用流 (一步一行, 调用为主体, 大脑那一侧折在里面) / 因子 / 全局记录 / 开放的特征与算子; 两种大脑同一个页) / Tools / Config, 各页 Tab<页>.cpp
+│   │   │       ├── TabTools.hpp                        # 🖥️ Tools 工作台 TabToolsState: 主栏按类折叠, 一工具一页 (输入 ↔ 原文 + 展示), 执行与会话同一条路径
+│   │   │       ├── tools/                              # 🖥️ 工具结果的展示 (TabTools 的件组): 版式 Page.cpp (⇄ agent/rig/Page.hpp) + 有图的工具 <工具>.cpp (Res::plot, ⇄ agent/tools/<工具>/)
+│   │   │       └── TabConfig.hpp                       # 🖥️ Config 页: 后端 / 模型 / 入库门槛 / ask_human / 预算
 │   │   ├── settings/                                   # ⚙️ 设置 (只有界面)
 │   │   │   └── gui/                                    # 🖥️ settings.json 的编辑面
 │   │   │       └── TaskSettings.hpp                    # 🖥️ 设置: settings.json 的编辑面 (数据 / L2 归档 / 交易成本 / 只读四节); 改完即落盘, 落了盘即进程内重启

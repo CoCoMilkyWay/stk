@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -125,6 +126,21 @@ struct Latest : Published {
     edit([&] { res = std::move(r); });
   }
 };
+
+// ---- 算不了也发一件: 结果带回原请求 (身份 = gen + 键) + 原因 lack (空 = 有结果); run 里 reply(*this, req, 原因) ⇄ reply(*this, req, {}, 结果) 收尾 ----
+template <class Req>
+struct Reply {
+  Req req;
+  std::string lack;
+};
+template <class T, class Req>
+bool reply(Latest<T> &to, const Req &req, std::string lack, std::shared_ptr<T> out = nullptr) {
+  if (!out)
+    out = std::make_shared<T>();
+  out->req = req, out->lack = std::move(lack);
+  to.post(std::move(out));
+  return true;
+}
 
 // ---- GUI 侧两件 ----
 // 最新发布: 持锁拷 shared_ptr 即放锁 (不拷内容)

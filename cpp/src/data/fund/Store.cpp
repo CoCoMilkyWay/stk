@@ -1,7 +1,6 @@
 #include "data/fund/Store.hpp"
 
 #include "lib/base/file/Parquet.hpp"
-#include "lib/base/os/Sys.hpp"
 #include "lib/disk/Disk.hpp"
 
 #include <arrow/chunked_array.h>
@@ -22,12 +21,7 @@ namespace {
 
 const std::vector<Shard> kNoShards;
 
-std::tm local_tm(fs::file_time_type t) {
-  const std::time_t tt = std::chrono::system_clock::to_time_t(std::chrono::clock_cast<std::chrono::system_clock>(t));
-  return base::local_tm(tt);
-}
-
-Ymd ymd_of(const std::tm &tm) { return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday; }
+base::Local local_of(fs::file_time_type t) { return base::local_at(std::chrono::system_clock::to_time_t(std::chrono::clock_cast<std::chrono::system_clock>(t))); }
 
 // avail_hour 0 → 恒 today (排程提前); 24 → 恒昨天 (全天涓流, 次日才完整)
 Ymd horizon(int avail_hour, const Now &now) {
@@ -40,12 +34,12 @@ Ymd trade_hz(Ymd hz, const std::vector<Ymd> &days) {
   return k == 0 ? hz : days[k - 1];
 }
 
-Ymd write_date(const Shard &sh) { return ymd_of(local_tm(sh.mtime)); }
+Ymd write_date(const Shard &sh) { return local_of(sh.mtime).date; }
 
 // 分片末次写盘时的 horizon = 该次同步已拉到的日
 Ymd synced(const Spec &s, const Shard &sh) {
-  const std::tm tm = local_tm(sh.mtime);
-  return horizon(s.avail_hour, {sh.mtime, ymd_of(tm), tm.tm_hour});
+  const base::Local l = local_of(sh.mtime);
+  return horizon(s.avail_hour, {sh.mtime, l.date, l.sec / 3600});
 }
 
 bool closed(Ym m, Ymd today) {
@@ -72,8 +66,8 @@ fs::path shard_path(const Spec &s, Ymd at) {
 
 Now now() {
   const fs::file_time_type at = fs::file_time_type::clock::now();
-  const std::tm tm = local_tm(at);
-  return {at, ymd_of(tm), tm.tm_hour};
+  const base::Local l = local_of(at);
+  return {at, l.date, l.sec / 3600};
 }
 
 Catalog::Catalog() {

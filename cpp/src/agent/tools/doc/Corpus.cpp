@@ -20,9 +20,9 @@ namespace {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 using base::str::flat;
-using text::fmt;
 using base::str::join;
 using base::str::lower;
+using text::fmt;
 
 std::vector<std::string> strs(const json &j) { return j.get<std::vector<std::string>>(); }
 

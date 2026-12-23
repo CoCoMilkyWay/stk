@@ -1,7 +1,7 @@
 #pragma once
 
 // 界面小件 (各页同一套, 色取 Theme.hpp; 悬停卡见 Tip.hpp):
-//   尺寸一律按字宽 em (随字号 / DPI 缩放), 不写像素
+//   尺寸一律按字宽 em (随字号 / DPI 缩放), 不写像素; 右对齐的字 text_right
 //   面板 = 圆角淡底 + 很浅的边, 层级靠底色深浅 (外层深 → 内层浅): begin_panel = 定尺 / 撑满 (尺寸同 BeginChild), begin_box = 高随内容的块 (可选中, 选中描白细边);
 //     outline = 白细边描住上一项 (块里被选中的一行)
 //   选中行 (各表 / 列表同一种) = 选中底 + 左缘一道点睛色竖条: accent = 给上一项 (整行的 Selectable) 描竖条, sel_row = 表格的一行 (首列格内调)
@@ -20,15 +20,22 @@
 #include "lib/kit/theme/Theme.hpp"
 #include "lib/kit/widget/Tip.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace kit {
 
 inline float em(float n) { return ImGui::GetFontSize() * n; }
+// 右对齐的字: 右缘 = 光标 + w (格内撑满 = GetContentRegionAvail().x; 同列各格同一 w ⇒ 右缘对齐), col 色
+inline void text_right(float w, const ImVec4 &col, std::string_view s) {
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, w - ImGui::CalcTextSize(s.data(), s.data() + s.size()).x));
+  ImGui::TextColored(col, "%.*s", static_cast<int>(s.size()), s.data());
+}
 inline constexpr float kBtnEm = 5.0f; // 定宽按钮 [字宽] (容四字)
 inline ImVec2 btn_size(float n = kBtnEm) { return ImVec2(em(n), 0.0f); }
 

@@ -1,7 +1,7 @@
 #include "beta/risk/Fact.hpp"
 
 #include "data/asset/Info.hpp"
-#include "data/asset/Notice.hpp" // kAfterClose
+#include "data/asset/Notice.hpp"       // kAfterClose
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
 #include "features/store/Reader.hpp"
 #include "lib/base/hash/Hash.hpp"

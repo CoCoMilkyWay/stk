@@ -28,14 +28,6 @@ void push(cta::Series &se, size_t t, const quote::Cell &b, double f) {
 
 } // namespace
 
-bool CtaService::reply(const CtaRequest &req, std::string lack, std::shared_ptr<CtaResult> out) {
-  if (!out)
-    out = std::make_shared<CtaResult>();
-  out->gen = req.gen, out->ref = req.ref, out->spec = req.spec, out->lack = std::move(lack);
-  post(std::move(out));
-  return true;
-}
-
 bool CtaService::run(CtaRequest &req) {
   const cta::Spec &sp = req.spec;
   assert(req.ref.ok() && req.dates && req.series && req.series->minute && "CTA 请求须有标的与其连分钟的全史");
@@ -62,9 +54,8 @@ bool CtaService::run(CtaRequest &req) {
   const cta::Days days = cta::days_of(*se, quote::kSlots);
   const size_t nd = days.size();
   if (nd < 2)
-    return reply(req, "有效根只跨 " + std::to_string(nd) + " 日, 至少 2 日.");
+    return base::reply(*this, req, "有效根只跨 " + std::to_string(nd) + " 日, 至少 2 日.");
   auto out = std::make_shared<CtaResult>();
-  out->dates = spine;
   out->se = se;
   cta::Col hi(nd, cta::kNaN), lo(nd, cta::kNaN); // 估值线 [日]: 日 d 盘中用前一个有根的日收盘时的 (收盘 × 倍数), 不看当日
   if (req.up && req.dn) {
@@ -85,7 +76,7 @@ bool CtaService::run(CtaRequest &req) {
   if (!tr)
     return false;
   out->tr = std::make_shared<const cta::Track>(std::move(*tr));
-  return reply(req, {}, std::move(out));
+  return base::reply(*this, req, {}, std::move(out));
 }
 
 } // namespace market::app

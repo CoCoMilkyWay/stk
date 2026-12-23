@@ -157,8 +157,8 @@ ImVec4 dim_col(uint16_t bits, int v) {
 // ---- 结果派生 (见 TabStyleState): 名随结果, 列出的线 / 名段宽 / 名次 / 画序随 (结果, 晚起), 选池态随选中 ----
 void derive(TabStyleState &s, const app::StyleResult &r) {
   const size_t n = r.lines.size();
-  if (s.of_gen != r.gen) {
-    s.of_gen = r.gen, s.of_late = -1, s.of_pick = 0;
+  if (s.of_gen != r.req.gen) {
+    s.of_gen = r.req.gen, s.of_late = -1, s.of_pick = 0;
     s.names.resize(n);
     for (size_t i = 0; i < n; ++i)
       s.names[i] = features::pool::name_cn(r.lines[i].spec);
@@ -438,9 +438,9 @@ void line_tip(const TabStyleState &s, const app::StyleResult &r, size_t i) {
 // 未选细线 (合计点数超上限按步长抽点), 有选池态的粗线, 悬停白粗线; 点悬停的线 = 选中 ↔ 去掉; 图上悬停的线 → s.sync.plot
 void plot(TabStyleState &s, const app::StyleResult &r, const ImVec2 &size) {
   const size_t E = r.d1, n = r.lines.size(); // E = 区间末日 + 1
-  if (s.fit_gen != r.gen)
+  if (s.fit_gen != r.req.gen)
     ImPlot::SetNextAxesToFit();
-  s.fit_gen = r.gen;
+  s.fit_gen = r.req.gen;
   if (!ImPlot::BeginPlot("##style_med", size, ImPlotFlags_NoTitle | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus))
     return;
   ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_None, ImPlotAxisFlags_None);
@@ -459,7 +459,7 @@ void plot(TabStyleState &s, const app::StyleResult &r, const ImVec2 &size) {
       tags.push_back({ImPlot::PlotToPixels(static_cast<double>(E - 1), l.med[E - 1]), ImGui::ColorConvertFloat4ToU32(col), *tag});
   };
   for (int w = 0; w < features::pool::kWeights; ++w)
-    if (r.grid.bits[features::pool::kDimWeight] >> w & 1) {
+    if (r.req.grid.bits[features::pool::kDimWeight] >> w & 1) {
       const std::string name = features::store::pool_def(features::store::kAllAPool[w]).name_cn;
       std::snprintf(id, sizeof(id), "##bench%d", w);
       draw(r.bench[w], kBenchCol, 1.5f, 1, &name);
@@ -478,7 +478,7 @@ void plot(TabStyleState &s, const app::StyleResult &r, const ImVec2 &size) {
   if (near >= 0)
     s.sync.plot = static_cast<uint32_t>(near);
   const int hot = s.sync.hot() ? static_cast<int>(*s.sync.hot()) : -1;
-  const uint16_t bits = s.dim >= 0 ? r.grid.slots(s.dim) : 0;
+  const uint16_t bits = s.dim >= 0 ? r.req.grid.slots(s.dim) : 0;
   const auto color = [&](size_t i, Mark m) {
     if (s.dim >= 0)
       return dim_col(bits, features::pool::slot(r.lines[i].spec, s.dim));
@@ -587,7 +587,7 @@ void sheet(TabStyleState &s, const app::StyleResult *r) {
       continue;
     }
     for (int w = 0; w < features::pool::kWeights; ++w)
-      if (r->grid.bits[features::pool::kDimWeight] >> w & 1)
+      if (r->req.grid.bits[features::pool::kDimWeight] >> w & 1)
         rows.push_back({kRowBench, static_cast<uint32_t>(w)});
     for (const uint32_t i : s.order)
       rows.push_back({kRowLine, i});
@@ -695,7 +695,7 @@ bool render_tab_style(app::StyleService &service, TabStyleState &s, const rule::
   if (s.open >= 0)
     s.sent.send(service, {.grid = s.grid, .lo = s.lo, .hi = s.hi, .fee = fee});
   const std::shared_ptr<const app::StyleResult> r = base::latest(service);
-  const bool mine = s.open >= 0 && r && r->grid.bits[features::pool::kDimStyle] == s.grid.bits[features::pool::kDimStyle]; // 本风格的 (网格改了时新的还在算, 先显旧的)
+  const bool mine = s.open >= 0 && r && r->req.grid.bits[features::pool::kDimStyle] == s.grid.bits[features::pool::kDimStyle]; // 本风格的 (网格改了时新的还在算, 先显旧的)
   const app::StyleResult *show = mine && r->lack.empty() ? r.get() : nullptr;
   if (show)
     derive(s, *show);
@@ -703,7 +703,7 @@ bool render_tab_style(app::StyleService &service, TabStyleState &s, const rule::
 
   ImGui::BeginChild("##style_left", ImVec2(left, h));
   grid_bar(s);
-  status(service, s, mine ? r.get() : nullptr, mine && r->gen == s.sent.req.gen);
+  status(service, s, mine ? r.get() : nullptr, mine && r->req.gen == s.sent.req.gen);
   const bool landed = changes(s);
   if (show) {
     ImGui::SameLine(0, 16);

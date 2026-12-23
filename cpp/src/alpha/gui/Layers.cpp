@@ -5,6 +5,7 @@
 #include "lib/factor/stat/Contract.hpp"
 #include "lib/kit/chart/Palette.hpp"
 #include "lib/kit/theme/Theme.hpp"
+#include "lib/kit/widget/Widget.hpp" // text_right
 #include "lib/math/stat/Stat.hpp"
 #include "lib/rule/Annual.hpp"
 
@@ -111,15 +112,13 @@ int hovered_slot(const LayerRange &year, int ns) {
 void slot_tip(const LayerDerived &d, const Slot &s, int cursor_day) {
   const LayerBox &b = d.box[s.line];
   const float ann = d.lay_ann[s.line][static_cast<size_t>(cursor_day)];
-  const auto signed_col = [](float v) { return v > 0.f ? kit::kUp : v < 0.f ? kit::kDn
-                                                                            : kit::theme::kText; };
   ImGui::BeginTooltip();
   ImGui::TextColored(s.col, "%s", s.tag);
   ImGui::SameLine();
   if (std::isnan(ann))
     ImGui::TextColored(kit::kDn, "爆仓");
   else
-    ImGui::TextColored(signed_col(ann), "年化 %+.1f%%", ann);
+    ImGui::TextColored(kit::tint(ann, 0.0), "年化 %+.1f%%", ann);
   ImGui::SameLine();
   if (cursor_day == d.days && d.win == d.days)
     ImGui::TextDisabled("全段");
@@ -136,8 +135,7 @@ void slot_tip(const LayerDerived &d, const Slot &s, int cursor_day) {
         ImGui::TableNextColumn();
         ImGui::TextColored(kit::theme::kDim, "%s", k);
         ImGui::TableNextColumn();
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(t).x));
-        ImGui::TextColored(pct ? signed_col(v) : kit::theme::kText, "%s", t);
+        kit::text_right(ImGui::GetContentRegionAvail().x, pct ? kit::tint(v, 0.0) : kit::theme::kText, t);
       };
       cell("均值", b.mean, true), cell("中位", b.q[3], true);
       cell("P5", b.q[1], true), cell("P95", b.q[5], true);

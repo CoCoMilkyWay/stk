@@ -85,20 +85,12 @@ void StyleService::rank_pct(std::vector<StyleLine> &lines, size_t d0, size_t d1)
   }
 }
 
-bool StyleService::reply(const StyleRequest &req, std::string lack, std::shared_ptr<StyleResult> out) {
-  if (!out)
-    out = std::make_shared<StyleResult>();
-  out->gen = req.gen, out->grid = req.grid, out->lack = std::move(lack);
-  post(std::move(out));
-  return true;
-}
-
-std::shared_ptr<const features::pool::Orders> StyleService::ranks(const features::store::Lib &lib, features::pool::Style st, const features::pool::Tick &tick) {
+std::shared_ptr<const features::pool::Orders> StyleService::ranks(const features::store::Lib &lib, features::pool::Style st) {
   const auto *hit = ranks_.find(st);
   if (hit && (*hit)->rows() == strip_->days())
     return *hit;
   auto rk = hit ? std::make_shared<features::pool::Orders>(**hit) : std::make_shared<features::pool::Orders>();
-  if (!features::pool::rank(lib, *strip_, st, pool_, &cancel_, tick, *rk))
+  if (!features::pool::rank(lib, *strip_, st, pool_, cancel_, board(), *rk))
     return nullptr;
   ranks_.put(st, rk);
   ranks_.trim([](double c) { return c > static_cast<double>(kKeepRanks); });
@@ -108,9 +100,8 @@ std::shared_ptr<const features::pool::Orders> StyleService::ranks(const features
 bool StyleService::run(StyleRequest &req) {
   const features::pool::AllBar ab = features::pool::all_bar("风格篮子由 all.bar 特征库选出");
   if (!ab.lack.empty())
-    return reply(req, ab.lack);
-  const features::pool::Tick tick{[this](size_t n) { begin(base::Phase::Loading, n); }, [this] { publish(1); }};
-  const std::shared_ptr<const features::pool::Strip> t = features::pool::strip(ab.lib, &cancel_, tick);
+    return base::reply(*this, req, ab.lack);
+  const std::shared_ptr<const features::pool::Strip> t = features::pool::strip(ab.lib, cancel_, board());
   if (!t)
     return false;
   if (t != strip_) {
@@ -141,7 +132,7 @@ bool StyleService::run(StyleRequest &req) {
     else
       todo.push_back(i);
   std::shared_ptr<const features::pool::Orders> rk;
-  if (!todo.empty() && !(rk = ranks(ab.lib, style, tick)))
+  if (!todo.empty() && !(rk = ranks(ab.lib, style)))
     return false;
   const bool bench = !bench_;
   begin(base::Phase::Running, todo.size() + bench);
@@ -197,7 +188,7 @@ bool StyleService::run(StyleRequest &req) {
   });
   rank_pct(out->lines, d0, d1);
   out->dates = dates;
-  return reply(req, {}, std::move(out));
+  return base::reply(*this, req, {}, std::move(out));
 }
 
 } // namespace beta::app

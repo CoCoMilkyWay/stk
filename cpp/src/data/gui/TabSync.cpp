@@ -102,10 +102,7 @@ AuditSum audit_sum(const app::SyncState &state) {
 
 // 右对齐到样板串 tpl 的字宽 (定宽: 列宽恒 = 内容, 不随上帧列宽回涨)
 constexpr const char *kTplShards = "0000000", *kTplBytes = "0000.0MB", *kTplPct = "100.00%", *kTplCells = "000.0K";
-void text_right(const char *tpl, const ImVec4 &col, const char *s) {
-  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::CalcTextSize(tpl).x - ImGui::CalcTextSize(s).x));
-  ImGui::TextColored(col, "%s", s);
-}
+float tpl_w(const char *tpl) { return ImGui::CalcTextSize(tpl).x; }
 
 // 占比 p [%] 的色: 0 = 好, < 10 = 提醒, 其余 = 坏
 ImVec4 pct_color(double p) {
@@ -116,10 +113,10 @@ ImVec4 pct_color(double p) {
 // 配额 cells 一格: 数 (右对齐) + 占周配额 (≥ 100% 坏, ≥ 30% 提醒); 0 = 不需
 void cells_text(std::int64_t cells, std::int64_t weekly) {
   if (cells == 0) {
-    text_right(kTplCells, dim(), base::kNa);
+    kit::text_right(tpl_w(kTplCells), dim(), base::kNa);
     return;
   }
-  text_right(kTplCells, ink(), base::count(static_cast<double>(cells)).c_str());
+  kit::text_right(tpl_w(kTplCells), ink(), base::count(static_cast<double>(cells)));
   if (weekly <= 0)
     return;
   const double p = 100.0 * static_cast<double>(cells) / static_cast<double>(weekly);
@@ -437,12 +434,12 @@ void audit_cells(const std::string &name, const app::AuditStat &a, const Ctx &cx
     kit::tip("已核 / 冻结 月\n最近核对\t%s", a.audited() ? a.updated.c_str() : base::kNa);
   if (a.audited()) {
     ImGui::TableNextColumn();
-    text_right(kTplPct, pct_color(a.bad_pct()), base::strf("%.2f%%", a.bad_pct()).c_str());
+    kit::text_right(tpl_w(kTplPct), pct_color(a.bad_pct()), base::strf("%.2f%%", a.bad_pct()));
     ImGui::SameLine();
     ImGui::TextDisabled("%zu / %lld", a.bad_days, static_cast<long long>(a.local_days + a.remote_only_days));
 
     ImGui::TableNextColumn();
-    text_right(kTplPct, pct_color(a.row_pct()), base::strf("%.2f%%", a.row_pct()).c_str());
+    kit::text_right(tpl_w(kTplPct), pct_color(a.row_pct()), base::strf("%.2f%%", a.row_pct()));
     if (a.added || a.removed) {
       ImGui::SameLine();
       ImGui::TextDisabled("+%s / −%s", base::count(static_cast<double>(a.added)).c_str(), base::count(static_cast<double>(a.removed)).c_str());
@@ -501,13 +498,13 @@ void table_row(const RowMeta &m, const app::TableStat *stat, bool busy, const ap
 
   ImGui::TableNextColumn();
   if (!stat)
-    text_right(kTplShards, dim(), "…");
+    kit::text_right(tpl_w(kTplShards), dim(), "…");
   else if (!present)
-    text_right(kTplShards, theme::kBad, "缺");
+    kit::text_right(tpl_w(kTplShards), theme::kBad, "缺");
   else if (m.meta_single)
-    text_right(kTplShards, dim(), "_meta");
+    kit::text_right(tpl_w(kTplShards), dim(), "_meta");
   else
-    text_right(kTplShards, ink(), std::to_string(stat->shards).c_str());
+    kit::text_right(tpl_w(kTplShards), ink(), std::to_string(stat->shards));
 
   ImGui::TableNextColumn();
   const base::Ymd last = present ? stat->last_at : 0;
@@ -516,7 +513,7 @@ void table_row(const RowMeta &m, const app::TableStat *stat, bool busy, const ap
              : na();
 
   ImGui::TableNextColumn();
-  present ? text_right(kTplBytes, ink(), base::bytes(static_cast<double>(stat->bytes)).c_str()) : text_right(kTplBytes, dim(), base::kNa);
+  present ? kit::text_right(tpl_w(kTplBytes), ink(), base::bytes(static_cast<double>(stat->bytes))) : kit::text_right(tpl_w(kTplBytes), dim(), base::kNa);
 
   ImGui::TableNextColumn();
   present && !stat->mtime.empty() ? ImGui::TextUnformatted(stat->mtime.c_str()) : na();

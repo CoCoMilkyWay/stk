@@ -1,6 +1,6 @@
 #include "beta/risk/Study.hpp"
 
-#include "data/asset/Notice.hpp"        // react_at
+#include "data/asset/Notice.hpp"       // react_at
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
 #include "features/store/Reader.hpp"
 #include "lib/base/thread/Exec.hpp"

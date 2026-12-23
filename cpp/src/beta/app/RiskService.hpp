@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <string>
 
 namespace beta::app {
 
@@ -27,10 +26,7 @@ struct RiskRequest {
   bool operator==(const RiskRequest &) const = default;
 };
 
-struct RiskResult {
-  uint32_t gen = 0; // = 请求的
-  risk::Filter filter;
-  std::string lack;                         // 算不了的原因 (空 = 有结果)
+struct RiskResult : base::Reply<RiskRequest> {
   std::shared_ptr<const risk::Windows> win; // 事件 / 原料带 / 窗
   risk::Study study;
 };
@@ -59,7 +55,6 @@ private:
   static constexpr base::Phase kStart = base::Phase::Loading;
   Progress &board() { return *this; }
   bool run(RiskRequest &req);
-  bool reply(const RiskRequest &req, std::string lack); // 盖上请求的身份 + 原因 → post
 
   std::shared_ptr<const risk::Tape> tape_;          // 收盘带 (原料带换了重读)
   std::shared_ptr<const risk::Crashes> crashes_;    // 暴跌段 (随收盘带)

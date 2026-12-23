@@ -33,14 +33,9 @@ struct CtaRequest {
   bool operator==(const CtaRequest &) const = default;
 };
 
-struct CtaResult {
-  uint32_t gen = 0; // = 请求的
-  quote::Ref ref;
-  cta::Spec spec;
-  std::string lack;                      // 算不了的原因 (空 = 有轨迹)
-  std::vector<base::Ymd> dates;          // 日轴: 有效根的日下标 = t / kSlots
-  std::shared_ptr<const cta::Series> se; // 有效根
-  std::shared_ptr<const cta::Track> tr;  // [有效根] 轨迹 (策略 / 持有两本账)
+struct CtaResult : base::Reply<CtaRequest> { // 日轴 = req.dates: 有效根的日下标 = t / kSlots
+  std::shared_ptr<const cta::Series> se;     // 有效根
+  std::shared_ptr<const cta::Track> tr;      // [有效根] 轨迹 (策略 / 持有两本账)
 };
 
 class CtaService : public base::Service<CtaService, CtaRequest>, public base::Latest<CtaResult> {
@@ -57,7 +52,6 @@ private:
   static constexpr int kThreads = 8; // 网格线程 (一个配置一个任务)
   Progress &board() { return *this; }
   bool run(CtaRequest &req);
-  bool reply(const CtaRequest &req, std::string lack, std::shared_ptr<CtaResult> out = nullptr); // 盖上请求的身份 + 原因 → post
 
   base::exec::ForkJoin pool_{base::exec::fit(kThreads)};
   quote::PriceStamp stamp_;
