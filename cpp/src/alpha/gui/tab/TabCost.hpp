@@ -1,4 +1,4 @@
-// Alpha→Cost: 成本模型 (alpha/cost/Model.hpp) 的训练 + 看板. 买卖两侧同显 (买红卖绿)
+// Alpha→Cost: 成本模型 (alpha/engine/cost/Model.hpp) 的训练 + 看板. 买卖两侧同显 (买红卖绿)
 //   顶行: 训练 / 取消 + 进度; 模型摘要 (样本 + 留出年成绩, 对照固定千 1)
 //   金额档 = 拖动条 (停在成本网格各档上): 表 / 各维图 / 热力图同一口径
 //   表: 三组列 自变量 | 买 | 卖, 各 1% · 中位 · 均值 · 99% (组内同一底色)
@@ -8,7 +8,7 @@
 #pragma once
 
 #include "alpha/app/service/CostService.hpp"
-#include "alpha/cost/Model.hpp"
+#include "alpha/engine/cost/Model.hpp"
 
 #include <vector>
 

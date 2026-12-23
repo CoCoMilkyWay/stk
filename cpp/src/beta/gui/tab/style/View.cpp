@@ -1,8 +1,8 @@
 #include "beta/gui/tab/style/Common.hpp"
 #include "features/gui/widget/PoolTip.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/theme/Theme.hpp"
+#include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
 #include <array>

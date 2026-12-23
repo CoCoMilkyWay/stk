@@ -11,9 +11,9 @@
 //     report.md     停下报告
 #pragma once
 
-#include "agent/lab/Scope.hpp"
-#include "agent/rig/Rig.hpp"
-#include "lib/disk/Disk.hpp"
+#include "agent/engine/lab/Scope.hpp"
+#include "agent/engine/rig/Action.hpp"
+#include "lib/disk/Key.hpp"
 #include "nlohmann/json.hpp"
 
 #include <memory>

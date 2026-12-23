@@ -1,15 +1,15 @@
-#include "agent/rig/Notes.hpp"            // kNoteKinds
-#include "alpha/factors/library/File.hpp" // valid_factor_name
-#include "alpha/factors/model/Table.hpp"  // kFactorLevels
-#include "data/fund/Axis.hpp"             // asset_axis
-#include "data/fund/Spec.hpp"             // kSpecs
-#include "features/schema/Levels.hpp"     // kTierIds / has_level
-#include "features/store/file/Lib.hpp"    // feature_pools
-#include "features/store/read/Reader.hpp"
+#include "agent/engine/rig/Notes.hpp"            // kNoteKinds
+#include "alpha/engine/factors/library/File.hpp" // valid_factor_name
+#include "alpha/engine/factors/model/Table.hpp"  // kFactorLevels
+#include "data/engine/fund/Axis.hpp"             // asset_axis
+#include "data/engine/fund/Spec.hpp"             // kSpecs
+#include "features/engine/schema/Levels.hpp"     // kTierIds / has_level
+#include "features/engine/store/file/Lib.hpp"    // feature_pools
+#include "features/engine/store/read/Reader.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/disk/Tidy.hpp"
-#include "lib/rule/Label.hpp"            // hold_parse
-#include "market/quote/base/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
+#include "lib/rule/Label.hpp"                   // hold_parse
+#include "market/engine/quote/base/Foreign.hpp" // kLvlName / kForeignDefs (外盘 K 的级 / 品种码)
 #include "shell/gui/window/Gui.hpp"
 
 #include <algorithm>

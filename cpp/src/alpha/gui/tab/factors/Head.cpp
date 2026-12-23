@@ -1,10 +1,11 @@
 // Alpha → Factors 页: 1. 区 (作用域 / 后端 / Hold + 停止 · 重扫 + 状态 + 三组批量; 右侧组合两小框)
+#include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/factors/Common.hpp"
 
+#include "alpha/engine/portfolios/model/Portfolio.hpp"
 #include "alpha/gui/widget/PortfolioBoxes.hpp"
-#include "alpha/portfolios/Portfolio.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace alpha::gui::detail {
 
@@ -211,7 +212,7 @@ void head(app::FactorsService &service, FactorView &v, TabFactorsState &ui, int 
   // ---- 三组批量, 一组一对, 都是因子级 (整个文件的全部档, 与当前 Hold 无关): <动作>选中 = 选中行所在文件 ⇄ <动作>全部 = 过了过滤的全部文件 (暗灰段不算);
   //      一对只差对象; 都按表的显示序; 六钮同宽 ----
   //   Run    读特征库 → 共享 DAG eval → Stat, 结果回写各权重文件 holds[档].stat
-  //   Search 逐个搜模板的全部参数 × 本层全部标签档 (stat/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
+  //   Search 逐个搜模板的全部参数 × 本层全部标签档 (stat/model/Roll.hpp: 目标 = 中位窗 mono, 不看成本 / 多空, 方向随它的号;
   //          现权重 + n_init(P, 力度) 个低差异点一趟评完, 各档最高的一个写成该档权重, 同分留现权重); 力度 = 拖动条; 每个文件搜完即只 Run 它
   //   删除   删因子基 (连同各池权重), 弹窗确认; 红钮
   {

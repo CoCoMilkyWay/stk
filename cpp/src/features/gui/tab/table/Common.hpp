@@ -1,12 +1,12 @@
 #pragma once
 
+#include "features/engine/schema/Feature.hpp"
 #include "features/gui/tab/TabTable.hpp"
 #include "features/gui/widget/FeatureFilter.hpp"
-#include "features/schema/Feature.hpp"
 #include "imgui.h"
-#include "lib/kit/table/Sheet.hpp" // SheetKey / sheet_order: 表头排序
-#include "lib/kit/widget/Widget.hpp"
 #include "nlohmann/json.hpp"
+#include "shared/gui/table/Sheet.hpp" // SheetKey / sheet_order: 表头排序
+#include "shared/gui/widget/Widget.hpp"
 
 #include <span>
 #include <string>

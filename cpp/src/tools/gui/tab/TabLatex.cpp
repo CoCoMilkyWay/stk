@@ -1,10 +1,10 @@
 #include "tools/gui/tab/TabLatex.hpp"
 #include "imgui.h"
 #include "latex.h"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Latex.hpp"
 #include "platform/imgui/graphic_imgui.h"
 #include "render.h"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Latex.hpp"
 
 namespace tools::gui {
 

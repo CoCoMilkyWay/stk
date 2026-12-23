@@ -1,8 +1,9 @@
 // TabInspect — 内部件见 inspect/Common.hpp
 #include "alpha/gui/tab/TabInspect.hpp"
+#include "alpha/engine/factors/model/Table.hpp"
 
 #include "alpha/gui/tab/inspect/Common.hpp"
-#include "lib/kit/theme/Theme.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 namespace alpha::gui {
 

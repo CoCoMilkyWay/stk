@@ -11,7 +11,7 @@ struct ColMeta;
 
 namespace features::gui {
 
-// Cat2: 人工赋值 / 按预览账目探测 (features/schema/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
+// Cat2: 人工赋值 / 按预览账目探测 (features/engine/schema/Integrity.hpp cat2_of; 人工赋值绿字显示); 无预览 (非预览档 / 未就绪 / 无有效样本) → "?"
 inline constexpr const char *kCat2Unknown = "?";
 
 // (需持 preview 锁) 一列的有效 Cat2: 字段表人工 token 覆盖, 否则按预览值域探测 (无预览 = "?"); 指向静态串或字段表串 (稳定).

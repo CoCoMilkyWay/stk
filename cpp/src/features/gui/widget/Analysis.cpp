@@ -1,15 +1,15 @@
 #include "features/gui/widget/Analysis.hpp"
+#include "features/engine/schema/Feature.hpp"
+#include "features/engine/schema/Integrity.hpp"
+#include "features/engine/store/file/Lib.hpp" // lib_name / pool_def
 #include "features/gui/widget/PoolTip.hpp"
-#include "features/schema/Feature.hpp"
-#include "features/schema/Integrity.hpp"
-#include "features/store/file/Lib.hpp" // lib_name / pool_def
-#include "lib/base/text/Format.hpp"    // kNa
-#include "lib/kit/task/Task.hpp"
-#include "lib/state/SharedData.hpp"
+#include "lib/base/text/Format.hpp" // kNa
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/task/Task.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <cstdio>
 #include <optional>

@@ -2,7 +2,7 @@
 
 #include "imgui.h"
 #include "implot.h"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
 #include "shell/gui/backend/Backend.hpp"
 #include "shell/gui/window/Frame.hpp"
 #include "shell/gui/window/Gui.hpp"

@@ -1,7 +1,7 @@
 // 证券代码口径 (全仓唯一一份): 代码 → 交易所 / 板块
 //   两表对仗, 一行一类, 各带代码前缀 (空格分隔); 判定 = 最长前缀命中, 空前缀兜底: exch_of ⇄ board_of
 //     交易所表盖住全部 6 位码 (ETF / 债券也要知交易所: 实盘下单 / 新浪码); 板块表只认 A 股, 其余记未知
-//     板块下标 = 落盘列 board 的取值 (features/node/fund/Fund.hpp), 次序不可动
+//     板块下标 = 落盘列 board 的取值 (features/engine/node/fund/Fund.hpp), 次序不可动
 //   轴码 = 代码 + "." + 交易所名 ("600000.SH", code_ex); 新浪码 = 新浪前缀 + 代码 ("sh600000", sina_sym)
 #pragma once
 
@@ -39,7 +39,7 @@ struct Lot {
   std::int64_t first, step; // 起买股数 / 递增步长
 };
 struct BoardDef {
-  const char *code; // 池名段 (features/schema/Pool.hpp 板块维)
+  const char *code; // 池名段 (features/engine/schema/Pool.hpp 板块维)
   const char *name; // 中文名
   const char *abbr; // 交易所名.板块字
   Lot lot;

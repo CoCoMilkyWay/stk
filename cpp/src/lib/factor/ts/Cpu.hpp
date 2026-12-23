@@ -35,8 +35,10 @@
 #include <tuple>
 #include <type_traits>
 
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Call.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
+#include "lib/factor/contract/Scalar.hpp"
 
 namespace factor::ts::cpu {
 

@@ -1,5 +1,5 @@
 // TS 轴挖掘后端 (CUDA, sm_75 / RTX  / 336 GB·s⁻¹; clang -x cuda)
-//   语义契约见 lib/factor/contract/Contract.hpp, 算子真相表见 lib/factor/contract/OpTable.hpp.
+//   语义契约见 lib/factor/contract/Domain.hpp, 算子真相表见 lib/factor/contract/OpTable.hpp.
 //   本文件与 ts/Cpu.hpp / ts/Stream.hpp **完全独立** (对拍才有意义), 只依赖 Contract + CUDA/CUB.
 //
 //   【布局】SoA 行主序 [T][A], 下标 t*A + a. 同一时刻的资产在内存里连续
@@ -35,9 +35,11 @@
 //   【禁用】--use_fast_math / __logf / __fdividef: 逐点算子要与 host 侧位级一致.
 #pragma once
 
+#include "lib/factor/contract/Call.hpp"
 #include "lib/factor/contract/Contract.cuh"
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
+#include "lib/factor/contract/Scalar.hpp"
 
 #include <cassert>
 #include <cfloat>

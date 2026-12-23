@@ -1,11 +1,10 @@
-#include "data/fund/Spec.hpp"
+#include "data/engine/fund/Spec.hpp"
 #include "data/gui/tab/sync/Common.hpp"
 #include "imgui_internal.h"
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
-#include "lib/kit/table/Columns.hpp"
-#include "market/quote/route/ForeignRoute.hpp"
-#include "market/quote/route/StockRoute.hpp"
+#include "market/engine/quote/base/Timing.hpp"
+#include "shared/gui/table/Columns.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -261,9 +260,9 @@ struct RouteDef {
 };
 constexpr RouteDef kRouteDefs[market::quote::kRoutes] = {
     {"新浪 A 股", "live", "分钟 K 补根", "当日分钟 K (快照合成 + 分钟 K 补根) + 五档, 只存行情日一天, output/data/quote/",
-     market::quote::StockRoute::kTick, market::quote::StockRoute::kIdleTick, ", 收完即停到下一段开"},
+     market::quote::timing::kStockTick, market::quote::timing::kStockIdle, ", 收完即停到下一段开"},
     {"新浪 外盘", "foreign", "各级 K", "外盘各级 K (1 / 5 / 15 / 30 / 60 分钟 + 日 K), 一品种一级一文件, 只并不删, 末次取到记 seen.bin, output/data/foreign/",
-     market::quote::ForeignRoute::kTick, market::quote::ForeignRoute::kTick, " (只取在市的); K 按时段表到点才取"},
+     market::quote::timing::kForeignTick, market::quote::timing::kForeignTick, " (只取在市的); K 按时段表到点才取"},
 };
 constexpr const char *kRouteNote = "Market 任务起后常驻轮询; 不在更新内, 不参与核对";
 

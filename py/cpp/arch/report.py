@@ -1,11 +1,46 @@
 """编译规模、热点排名与报告行数分配。"""
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 
 from .graph import Includes
 from .impact import Impact
 from .rules import HEADERS, UNITS
+
+
+def directory_report(graph: Includes, directory: str) -> None:
+    prefix = "" if directory == "." else directory.rstrip("/") + "/"
+    groups = defaultdict(set)
+    for path in graph.code:
+        if path.startswith(prefix):
+            child, sep, _ = path[len(prefix):].partition("/")
+            groups[child if sep else "."].add(path)
+    assert groups, directory
+    incoming = defaultdict(set)
+    for source, targets in graph.direct.items():
+        for target in targets:
+            incoming[target].add(source)
+    print(f"[{directory}] 对外头 = 子树外直接引用; 重编 = 任一头变化时受影响 TU 的并集")
+    for name, files in sorted(groups.items()):
+        headers = {r for r in files if r.endswith(HEADERS)}
+        public = {r for r in headers if incoming[r] - files}
+        affected = set().union(*(graph.users[r] for r in headers))
+        print(f"{name}: {len(files - headers)} TU · {len(headers)} 头 · 对外 {len(public)} · 重编 {len(affected)} TU (外部 {len(affected - files)})")
+        print("  接口:", " ".join(
+            sorted(r[len(prefix):] for r in public)) or "-")
+        # 按源文件去重, 传递量包含直接引用; 头文件子树即使没有独立 TU 也参与。
+        direct = {r: graph.direct[r] for r in files}
+        closure = {r: graph.reach(r) for r in files}
+        for other, targets in sorted(groups.items()):
+            if other == name:
+                continue
+            readers = sum(not deps.isdisjoint(targets)
+                          for deps in closure.values())
+            if readers:
+                count = sum(not deps.isdisjoint(targets)
+                            for deps in direct.values())
+                print(f"  → {other}: 直接 {count} · 含传递 {readers} 文件")
 
 
 @dataclass
@@ -42,8 +77,10 @@ MAX_LINES = 1000
 MIN_BODY = 5
 PREPROCESSOR = re.compile(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", re.M)
 FUNCTION = re.compile(r"(?P<name>[\w:~]+)\s*\(")
-NOT_FUNCTION = re.compile(r"[A-Z_][A-Z_0-9]*|if|for|while|switch|catch|alignas|decltype|static_assert")
-FIXED = re.compile(r"\b(?:template|constexpr|consteval|__device__|__global__|HOST_DEV)\b")
+NOT_FUNCTION = re.compile(
+    r"[A-Z_][A-Z_0-9]*|if|for|while|switch|catch|alignas|decltype|static_assert")
+FIXED = re.compile(
+    r"\b(?:template|constexpr|consteval|__device__|__global__|HOST_DEV)\b")
 
 
 def functions(code: str):
@@ -51,7 +88,7 @@ def functions(code: str):
     code = PREPROCESSOR.sub(lambda m: "\n" * m[0].count("\n"), code)
     stack, start, line = [], 0, 1
     for token in re.finditer(r"[{};]", code):
-        part = code[start : token.start()]
+        part = code[start: token.start()]
         start = token.end()
         line += part.count("\n")
         if token[0] == ";":
@@ -66,7 +103,8 @@ def functions(code: str):
         nested, fixed, _ = stack[-1] if stack else (False, False, None)
         fn = None
         if not nested:
-            head = re.sub(r"^\s*(?:public|private|protected):", "", part).strip()
+            head = re.sub(r"^\s*(?:public|private|protected):",
+                          "", part).strip()
             fixed = fixed or bool(FIXED.search(head))
             m = FUNCTION.search(head)
             if (
@@ -90,7 +128,8 @@ def rankings(graph: Includes, impact: Impact) -> list[Ranking]:
         r: sum(bool(s.strip()) for s in t.splitlines())
         for r, t in graph.code.items()
     }
-    ranking("改动 · 影响 TU", 0, ((len(us), r, "") for r, us in impact.affected.items()))
+    ranking("改动 · 影响 TU", 0, ((len(us), r, "")
+            for r, us in impact.affected.items()))
     ranking(
         "重编范围 · TU",
         (len(graph.units) + 9) // 10,
@@ -113,7 +152,8 @@ def rankings(graph: Includes, impact: Impact) -> list[Ranking]:
             for size, line, name, movable in defs
             if movable and size >= MIN_BODY
         ]
-        lines, count = sum(size for size, _, _ in candidates), len(graph.users[r])
+        lines, count = sum(
+            size for size, _, _ in candidates), len(graph.users[r])
         if lines and count:
             size, line, name = candidates[0]
             info = f"{lines} 行 × {count} TU · {len(candidates)} 个候选, 最长 :{line} {name} ({size} 行)"
@@ -136,7 +176,8 @@ def rankings(graph: Includes, impact: Impact) -> list[Ranking]:
         "传递重量 · TU 与递归头的有效行, 生成表只计头数",
         10000,
         (
-            (sum(loc.get(r, 0) for r in graph.deps[u]), u, f"{len(graph.deps[u]) - 1} 头")
+            (sum(loc.get(r, 0)
+             for r in graph.deps[u]), u, f"{len(graph.deps[u]) - 1} 头")
             for u in graph.units
         ),
     )
@@ -148,26 +189,26 @@ def rankings(graph: Includes, impact: Impact) -> list[Ranking]:
 def report(graph: Includes, impact: Impact, bad: list[str]) -> None:
     sections = rankings(graph, impact)
     totals = summary(graph, impact)
-    # 留出标题、空行和汇总。先排违例与改动, 其余各榜均分, 短榜余量让给长榜。
+    # 留出标题、空行和汇总。先排违例, 各榜均分, 短榜余量让给长榜。
     lines = ["[专项] 全仓 · 条件分支与后端取并集, 不计三方头"]
     room = MAX_LINES - len(lines) - 2 * len(sections) - len(totals) - 2
     violations = bad[:room]
     room -= len(violations)
     counts = [len(section.rows) for section in sections]
-    counts[0] = min(counts[0], room)
-    room -= counts[0]
-    order = sorted(range(1, len(counts)), key=counts.__getitem__)
+    order = sorted(range(len(counts)), key=counts.__getitem__)
     for used, i in enumerate(order):
         counts[i] = min(counts[i], room // (len(order) - used))
         room -= counts[i]
 
     for section, count in zip(sections, counts):
         threshold = f" · ≥{section.minimum}" if section.minimum else ""
-        lines.extend(["", f"[{section.title}{threshold}] 展示 {count} · 命中 {len(section.rows)} · 共 {section.total}"])
+        lines.extend(
+            ["", f"[{section.title}{threshold}] 展示 {count} · 命中 {len(section.rows)} · 共 {section.total}"])
         for value, path, info in section.rows[:count]:
             lines.append(f"  {value:>8}  {path}  {info}".rstrip())
     lines.extend(["", *totals, *violations])
     omitted = len(bad) - len(violations)
-    lines.append(f"{len(bad)} 处违例" + (f" (另有 {omitted} 处未展示)" if omitted else ""))
+    lines.append(f"{len(bad)} 处违例" +
+                 (f" (另有 {omitted} 处未展示)" if omitted else ""))
     assert len(lines) <= MAX_LINES
     print("\n".join(lines))

@@ -4,7 +4,8 @@
 #pragma once
 
 #include "alpha/gui/tab/TabFactors.hpp"
-#include "lib/kit/task/Task.hpp" // status_color / text_progress
+#include "lib/factor/expr/Expr.hpp"
+#include "shared/gui/task/Task.hpp" // status_color / text_progress
 
 #include "imgui.h"
 

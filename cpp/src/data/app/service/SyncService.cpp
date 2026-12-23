@@ -4,12 +4,12 @@
 //   Repair : repair 差异分片 → sync → plan 涉及月 → audit → build
 #include "data/app/service/SyncService.hpp"
 
-#include "data/api/Bigquant.hpp"
-#include "data/fund/Audit.hpp"
-#include "data/fund/Remote.hpp"
-#include "data/fund/Store.hpp"
-#include "data/fund/Sync.hpp"
-#include "features/fund/Panel.hpp" // last_day
+#include "data/engine/api/Bigquant.hpp"
+#include "data/engine/fund/Audit.hpp"
+#include "data/engine/fund/Remote.hpp"
+#include "data/engine/fund/Store.hpp"
+#include "data/engine/fund/Sync.hpp"
+#include "features/engine/fund/Panel.hpp" // last_day
 #include "lib/base/log/Tick.hpp"
 #include "lib/base/os/Sys.hpp"
 #include "lib/base/time/Date.hpp"
@@ -270,7 +270,7 @@ SyncResult SyncService::build(std::uint64_t seq, const Round &r) {
     say(std::move(m));
   });
   if (out.ok)
-    out.asset_info.pit_end = features::fund::last_day(r.cat, r.days); // 基本面齐备的末个库日 = 日频面板 (features/fund/Panel) 所读各表之齐
+    out.asset_info.pit_end = features::fund::last_day(r.cat, r.days); // 基本面齐备的末个库日 = 日频面板 (features/engine/fund/Panel) 所读各表之齐
   auto tables = snapshot_tables(*book_, r);
   edit([&](SyncState &s) {
     s.tables = std::move(tables);

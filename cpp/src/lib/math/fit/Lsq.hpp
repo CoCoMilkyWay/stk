@@ -4,7 +4,7 @@
 //   矩: 对称阵只存上三角, 按行展开 tri_index (tri(n) 个); 累加什么 (原矩 / 去均值 / 秩) 归调用方, 解前落成稠密 A [n][n] 的下三角
 //   岭 ridge: 对角加 k · 平均对角 (迹非正 = 窗内无样本 → false)
 //   解 chol ⇄ chol_solve: 就地 Cholesky 成下三角 L (主元 ≤ tol · 对角 → false = 非正定) → L Lᵀ x = b 就地 (b 带步长: 多右端按列解)
-//   N 元回归 lr_solve (lib/factor/contract/Contract.hpp, 三后端) / fund::Panel 趋势与曲度回归 / CTA 岭回归曲面 / 成本模型 PPML 的 Newton 步 / Agent 剥参照残差 / ADF 同用
+//   N 元回归 lr_solve (lib/factor/contract/Domain.hpp, 三后端) / fund::Panel 趋势与曲度回归 / CTA 岭回归曲面 / 成本模型 PPML 的 Newton 步 / Agent 剥参照残差 / ADF 同用
 #include "lib/base/os/HostDev.hpp"
 
 #include <cmath>

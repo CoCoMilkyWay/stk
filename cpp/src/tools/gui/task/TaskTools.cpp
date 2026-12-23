@@ -1,8 +1,8 @@
 #include "tools/gui/task/TaskTools.hpp"
 #include "imgui.h"
 #include "latex.h"
-#include "lib/kit/task/Task.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/task/Task.hpp"
 #include "tools/gui/tab/TabLatex.hpp"
 #include "tools/gui/tab/TabSystem.hpp"
 

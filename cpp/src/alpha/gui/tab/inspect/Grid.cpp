@@ -1,7 +1,8 @@
 // Alpha → Inspect 页: 下面 2×2 图 (左上分层 / 右上资产轴 + K 线 / 左下分布 / 右下调仓缓冲 + 期限结构 + 日内 rIC)
+#include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/inspect/Common.hpp"
 
-#include "lib/kit/widget/Tip.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 namespace alpha::gui::detail {
 

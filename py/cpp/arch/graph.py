@@ -4,14 +4,15 @@ import posixpath
 import re
 from collections import deque
 
-from .rules import GENERATED, READ_HEADERS, TIERS, UNITS
+from .rules import GENERATED, GUI_IMPLEMENTATIONS, READ_HEADERS, TIERS, UNITS
 
 DIRECTIVE = re.compile(
     r'^[ \t]*#[ \t]*(?:(if|ifdef|ifndef|endif)\b|include[ \t]*([<"])([^>"\n]+)[>"])',
     re.M,
 )
 NODE_DEF = re.compile(r"^[ \t]*#define (?:NODE|FIELDS)_\w+\(", re.M)
-NODE_FILE = re.compile(rf"features/({'|'.join(TIERS)})/node/(?:ts|cs)/.+\.hpp")
+NODE_FILE = re.compile(
+    rf"features/(?:\w+/)*({'|'.join(TIERS)})/node/(?:ts|cs)/.+\.hpp")
 
 
 # 保留行号与 include 路径, 隐去注释和字面量里的伪指令 / 括号。
@@ -42,7 +43,7 @@ def generated(texts: dict[str, str], templates: dict[str, str]) -> dict[str, str
         includes = "".join(
             f'#include "{r}"\n'
             for r, t in sorted(texts.items())
-            if r.startswith(prefix) and NODE_FILE.fullmatch(r) and NODE_DEF.search(t)
+            if (node := NODE_FILE.fullmatch(r)) and node[1] == tier and NODE_DEF.search(t)
         )
         for name, template in templates.items():
             out[prefix + name] = template.replace("@DAG_NS@", tier).replace(
@@ -55,7 +56,8 @@ class Includes:
     def __init__(self, texts: dict[str, str], templates: dict[str, str]):
         self.code = {r: clean(t) for r, t in texts.items()}
         self.generated = generated(self.code, templates)
-        self.direct = {r: set() for r in self.code.keys() | self.generated.keys()}
+        self.direct = {r: set()
+                       for r in self.code.keys() | self.generated.keys()}
         self.edges = []
         self.bad = []
         for r, t in self.code.items():
@@ -77,7 +79,8 @@ class Includes:
                 continue
             b = posixpath.normpath(path)
             if quote == '"':
-                local = posixpath.normpath(posixpath.join(posixpath.dirname(r), b))
+                local = posixpath.normpath(
+                    posixpath.join(posixpath.dirname(r), b))
                 if local in self.direct:
                     b = local
             if b in self.direct:
@@ -134,9 +137,16 @@ class Includes:
                 # 同一强连通分量只报一个实际环。
                 reported.update(b for b in self.reach(r) if r in self.reach(b))
         write = self.generated.keys() | {
-            r for r in headers if r.startswith("features/node/") or NODE_FILE.fullmatch(r)
+            r for r in headers if r.startswith("features/engine/node/") or NODE_FILE.fullmatch(r)
         }
-        for r in sorted(READ_HEADERS & self.direct.keys()):
+        for r in sorted(READ_HEADERS):
+            if r not in self.direct:
+                bad.append(f"[读写隔离] 未找到读端契约: {r}")
+                continue
             if path := self.path(r, write):
                 bad.append(f"[读写隔离] {path}")
+        implementations = {r for r in headers if r.startswith(GUI_IMPLEMENTATIONS)}
+        for unit, deps in self.deps.items():
+            if "/gui/" in unit and not deps.isdisjoint(implementations):
+                bad.append(f"[界面隔离] {self.path(unit, implementations)}")
         return bad

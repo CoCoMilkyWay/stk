@@ -1,4 +1,4 @@
-// Search 的参数空间 (纯逻辑, 无后端, 无 IO; 点从哪来, 点有多好见 Contract.hpp【目标】): 表达式 → 可搜参数槽 → 统一坐标 + 闭区间 → 低差异采样
+// Search 的参数空间 (纯逻辑, 无后端, 无 IO; 点从哪来, 点有多好见 stat/model/Roll.hpp【目标】): 表达式 → 可搜参数槽 → 统一坐标 + 闭区间 → 低差异采样
 //   【槽】模板表达式 (Expr.hpp 自由参数: 裸键名 d / k / k2 / w) 每个节点的每个自由参数各一槽 (复用的写法展开后各是各的节点: 各处各自的槽), 裸 w 每个特征元一槽
 //     (整组 N 元节点的输出都只差方向 (proj) 时首元的权定为 1, 不是槽); 同键同名的各节点合一槽 (其余为 peers, 落值一并写);
 //     因子基的模板参数全部是槽 (Expr.hpp tmpl_ok); 写数字的只有定义 (TS 口径根的 d / TsConst 的 k), 不搜.
@@ -28,7 +28,7 @@
 #pragma once
 
 #include "lib/base/hash/Hash.hpp"
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/expr/Expr.hpp"
 #include "lib/math/stat/Stat.hpp"
 

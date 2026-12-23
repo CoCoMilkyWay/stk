@@ -1,15 +1,15 @@
 #include "agent/gui/tab/TabTools.hpp"
 #include "agent/app/Prompt.hpp"
+#include "agent/engine/rig/Drill.hpp"
+#include "agent/engine/tools/registry/Registry.hpp"
 #include "agent/gui/widget/Controls.hpp"
 #include "agent/gui/widget/ToolResult.hpp"
-#include "agent/rig/Feed.hpp"
-#include "agent/tools/registry/Registry.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/text/Str.hpp"
 
 #include "imgui.h"
-#include "lib/kit/widget/Widget.hpp"
 #include "nlohmann/json.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>

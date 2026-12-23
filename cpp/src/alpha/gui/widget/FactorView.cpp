@@ -1,10 +1,12 @@
 #include "alpha/gui/widget/FactorView.hpp"
+#include "alpha/engine/factors/model/Table.hpp"
 #include "imgui_internal.h" // ImRect / ImLerp
 #include "lib/base/text/Format.hpp"
-#include "lib/kit/chart/Sparkline.hpp" // spark_hover; 经 Palette.hpp: kUp / kDn (热力图色)
-#include "lib/kit/table/Columns.hpp"   // head_row
-#include "lib/kit/task/Task.hpp"       // status_color
-#include "lib/kit/widget/Tip.hpp"
+#include "shared/gui/chart/Sparkline.hpp" // spark_hover; 经 Palette.hpp: kUp / kDn (热力图色)
+#include "shared/gui/table/Columns.hpp"   // head_row
+#include "shared/gui/task/Task.hpp"       // status_color
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -16,6 +18,8 @@
 #include <vector>
 
 namespace alpha::gui {
+
+rule::HoldId FactorView::hold(const FeatureTable &ft) const { return ft.y.holds.n ? ft.y.holds.k[hold_idx] : rule::kHoldT1; }
 
 // ============================================================================
 // 共看态

@@ -1,4 +1,4 @@
-// TS 流式实现 (实盘: 每分钟一次 push, O(1) 或 O(d) 状态; 语义契约见 lib/factor/contract/Contract.hpp)
+// TS 流式实现 (实盘: 每分钟一次 push, O(1) 或 O(d) 状态; 语义契约见 lib/factor/contract/Domain.hpp)
 //   统一接口 (Contract【调用形状】; 每个资产一个对象, 各自推进, 晚到的资产不拖别人):
 //     explicit Op(const Param &);  Val step(const Val (&x)[kMaxIn], int n, int t_seg);  static constexpr T kT (op_check 对表)
 //     x 前 n 个是输入 (定元算子 n = 元数, 只读前三个), 其余槽恒 Val{}; t_seg = 段内位置 (t % S, Contract【层几何】),
@@ -24,8 +24,10 @@
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
 #pragma once
 
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Call.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
+#include "lib/factor/contract/Scalar.hpp"
 
 #include <algorithm>
 #include <cmath>

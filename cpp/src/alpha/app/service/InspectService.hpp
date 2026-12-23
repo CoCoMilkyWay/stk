@@ -4,10 +4,10 @@
 #pragma once
 
 #include "alpha/app/service/FactorWorker.hpp"
-#include "alpha/cost/Model.hpp" // current_gen (结果的身份)
-#include "alpha/factors/library/File.hpp"
-#include "features/store/read/Request.hpp"
-#include "lib/factor/stat/Contract.hpp"
+#include "alpha/engine/factors/library/File.hpp"
+#include "alpha/engine/factors/model/Result.hpp"
+#include "features/engine/store/read/Scope.hpp"
+#include "lib/factor/stat/model/Mode.hpp"
 #include "lib/math/distribution/PdfSnap.hpp"
 
 #include <cstdint>
@@ -28,14 +28,7 @@ struct InspectSpec {
 using InspectRequest = factors::Request<InspectSpec>;
 
 // 结果的身份: 层 / 权重行 / 表达式 / 收益口径 / 池 / 年数 (样本外 = 截止日 oos, 不看年数) + 成本模型代号 (期限结构净线依它: 重训 / 首次训成即重起算) + 钉住的调仓时刻 (<持有期>@行)
-inline std::string inspect_key(factors::FactorLevelId lv, const std::string &pool, int years, base::Ymd oos, const std::string &row, const factors::FactorRef &f) {
-  std::string k = std::string(factors::factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" +
-                  (oos ? "oos" + std::to_string(oos) : std::to_string(years) + "y") + "|c" + std::to_string(cost::cur_gen());
-  for (int h = 0; h < rule::kHoldCount; ++h)
-    if (f.at.r[h] >= 0)
-      k += "|" + std::string(hold_token(static_cast<rule::HoldId>(h))) + "@" + std::to_string(f.at.r[h]);
-  return k;
-}
+std::string inspect_key(factors::FactorLevelId lv, const std::string &pool, int years, base::Ymd oos, const std::string &row, const factors::FactorRef &f);
 // 样本外截止 (含, 不必是交易日) = 该权重训练期 (所在档 Search 时的评估期) 首日的前一天
 inline base::Ymd oos_end(const factors::FactorRow &r) { return factors::search_mark(r).start_date - 1; }
 // GUI 的一次起算 (自动 / Recompute): 权重行 + 钉住的调仓时刻 (择时口径; 各持有期 −1 = 取日内 rIC 最高) + 弃缓存重读

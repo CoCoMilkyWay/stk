@@ -1,10 +1,14 @@
 // Alpha → Factors 页: 表 —— 列提示 / 过滤 / 显示序 / 各格的画法
+#include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/factors/Common.hpp"
 #include "alpha/gui/widget/ExprCard.hpp"
+#include "imgui_internal.h"
+#include "lib/base/text/Format.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include "lib/base/text/Str.hpp"
-#include "lib/kit/chart/Sparkline.hpp"
-#include "lib/kit/chart/TodAxis.hpp"
+#include "shared/gui/chart/Sparkline.hpp"
+#include "shared/gui/chart/TodAxis.hpp"
 
 #include "implot.h"
 

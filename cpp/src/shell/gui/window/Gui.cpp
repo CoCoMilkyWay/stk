@@ -1,10 +1,10 @@
 #include "shell/gui/window/Gui.hpp"
 #include "imgui.h"
 #include "implot.h"
-#include "lib/kit/chart/Chart.hpp" // kPlotTint / kGridAlpha; 经 Palette.hpp: ring
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Widget.hpp" // accent / tip / em
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/chart/Chart.hpp" // kPlotTint / kGridAlpha; 经 Palette.hpp: ring
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp" // accent / tip / em
 #include "shell/gui/window/IconBar.hpp"
 #include "shell/gui/window/Tasks.hpp"
 #include <algorithm>
@@ -259,7 +259,7 @@ void apply_theme(float dpi_scale) {
   c[ImGuiCol_TabDimmed] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TabDimmedSelected] = kFrame;
   c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0, 0, 0, 0);
-  // 表头 = 一层薄底 + 下沿实线 (列名次要色, 见 lib/kit/table/Columns.hpp)
+  // 表头 = 一层薄底 + 下沿实线 (列名次要色, 见 shared/gui/table/Columns.hpp)
   c[ImGuiCol_TableHeaderBg] = rgb(0x171a20);
   c[ImGuiCol_TableBorderStrong] = rgb(0x363c48); // 表头下沿 / 表格外沿
   c[ImGuiCol_TableBorderLight] = kLineFaint;

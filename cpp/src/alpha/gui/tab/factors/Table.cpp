@@ -2,8 +2,8 @@
 #include "alpha/gui/tab/factors/Common.hpp"
 
 #include "alpha/app/hub/PortfolioState.hpp"
-#include "alpha/portfolios/Portfolio.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "alpha/engine/portfolios/model/Portfolio.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace alpha::gui::detail {
 

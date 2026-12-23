@@ -2,9 +2,9 @@
 
 // 分层对数累计图 (Alpha→Inspect 左上 / agent eval_factor 同一份) 及其公共件 (分层色 / 紧凑图例 / 可缩放视野 + 变了才贴合 / 空图占位):
 //   一个持有期的分层 / LS 日收益 (Result.hpp kNavSet 线序) → derive_layers (前缀对数和 + 夏普 / 年换手) → roll_layers (按窗口折年)
-//   → plot_layers (1×3 子图共 y 轴: 左 时序 + 可拖光标, 中 光标日截面柱, 右 光标日窗口内日收益分布); 各图细框, 刻度在图外小一号 (lib/kit/chart/Chart.hpp ThinPlot)
+//   → plot_layers (1×3 子图共 y 轴: 左 时序 + 可拖光标, 中 光标日截面柱, 右 光标日窗口内日收益分布); 各图细框, 刻度在图外小一号 (shared/gui/chart/Chart.hpp ThinPlot)
 
-#include "alpha/factors/model/Result.hpp"
+#include "alpha/engine/factors/model/Result.hpp"
 #include "imgui.h"
 #include "implot.h"
 #include "lib/base/time/Date.hpp"

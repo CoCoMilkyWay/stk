@@ -13,11 +13,11 @@
 // 买卖对仗 = 下标 Side (Bid / Ask), 不写两份: 一档价 best[s] / 深度累计 cum[s] / 内沿 edge[s]
 #pragma once
 
-#include "data/asset/Event.hpp"          // EventMarks
-#include "features/schema/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
-#include "features/schema/TimeIndex.hpp" // kLSecRows / kL1minRows (稳定形状常量, 不依赖字段表)
-#include "lib/base/thread/Progress.hpp"  // PrefixPub
-#include "lib/base/thread/Service.hpp"   // Latest
+#include "data/engine/asset/Event.hpp"          // EventMarks
+#include "features/engine/schema/Levels.hpp"    // ColRef / LibId / LibMask (稳定层, 不依赖字段表)
+#include "features/engine/schema/TimeIndex.hpp" // kLSecRows / kL1minRows (稳定形状常量, 不依赖字段表)
+#include "lib/base/thread/Progress.hpp"         // PrefixPub
+#include "lib/base/thread/Service.hpp"          // Latest
 #include "lib/base/thread/Stage.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/rule/Sec.hpp"

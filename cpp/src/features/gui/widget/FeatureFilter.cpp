@@ -1,6 +1,6 @@
 #include "features/gui/widget/FeatureFilter.hpp"
-#include "features/schema/Feature.hpp"
-#include "features/schema/Integrity.hpp"
+#include "features/engine/schema/Feature.hpp"
+#include "features/engine/schema/Integrity.hpp"
 
 #include <mutex>
 #include <set>

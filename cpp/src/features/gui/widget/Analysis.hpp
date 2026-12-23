@@ -3,8 +3,8 @@
 #pragma once
 
 #include "features/app/analysis/Analysis.hpp"
-#include "features/schema/Integrity.hpp"
-#include "features/schema/Levels.hpp" // ColRef
+#include "features/engine/schema/Integrity.hpp"
+#include "features/engine/schema/Levels.hpp" // ColRef
 #include "lib/base/thread/Progress.hpp"
 
 #include <array>

@@ -1,5 +1,6 @@
 // Live 持仓 · 调仓页: 选中 —— 所选对象的参数与归属
 #include "live/gui/tab/board/Common.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 namespace live::gui::detail {
 

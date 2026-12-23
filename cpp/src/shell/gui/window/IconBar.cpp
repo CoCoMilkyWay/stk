@@ -2,8 +2,8 @@
 #include "imgui.h"
 #include "lib/base/os/SysMon.hpp"
 #include "lib/base/text/Format.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Tip.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Tip.hpp"
 #include "shell/app/service/NetworkService.hpp"
 #include "shell/gui/window/Frame.hpp"
 #include <algorithm>

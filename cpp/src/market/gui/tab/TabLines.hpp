@@ -5,24 +5,20 @@
 //   横轴 (主图 / 叠加图 / CTA / 价格库同一编码): x = 日下标 · kSlots + 行末槽 (竞价并入首根), 刻度只到日
 //   左栏 (PageLayout): 主图 + 区间条 (NAV 上方可叠日内栏) | 只一张叠加图 (FLOW) | CTA 三图 + 区间条 + 中栏; 右栏 = 右表 (各页同一骨架, 定宽)
 //   选中 (PickMode): 多选 (NAV / FLOW, 落盘) | 单选标的 (VAL / MARGIN / CTA); 展开行 / 自选 / 估值换权重 / log 各页同一份, 区间各页一份
-//   各图 ↔ 右表悬停联动 (lib/kit/chart/HoverSync.hpp); 主图 y 恒贴合本帧显示的线, x = 区间 (两轴范围画线前定)
+//   各图 ↔ 右表悬停联动 (shared/gui/chart/HoverSync.hpp); 主图 y 恒贴合本帧显示的线, x = 区间 (两轴范围画线前定)
 //   区间 = 视野所含的整日段 (ViewBar: 主图 / CTA 同一件, 视野为主, 区间条由它推出)
 #pragma once
 
-#include "alpha/app/hub/PortfolioState.hpp" // PortfolioState (当前组合)
-#include "alpha/app/service/PortfolioService.hpp"
-#include "beta/app/hub/RiskHub.hpp"       // 个股名前的风控标志
-#include "features/pool/Basket.hpp"       // kGroupPool / kBasketGroups
-#include "lib/base/container/Reorder.hpp" // Move (右表拖动调序)
-#include "lib/base/thread/Stage.hpp"      // 各级缓存
-#include "lib/disk/Disk.hpp"              // Node (右表序文件)
-#include "lib/kit/chart/DayAxis.hpp"      // DayRange (区间条)
-#include "lib/kit/chart/HoverSync.hpp"    // 图 ↔ 右表悬停联动
-#include "lib/kit/table/Sheet.hpp"        // SheetCell (右表格)
-#include "market/app/hub/MarketHub.hpp"
-#include "market/app/service/CtaService.hpp" // cta::Spec / CtaRequest (CTA 页)
-#include "market/gui/tab/lines/View.hpp"     // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
-#include "market/gui/widget/Chart.hpp"       // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
+#include "features/engine/pool/BasketTable.hpp" // kGroupPool / kBasketGroups
+#include "lib/base/container/Reorder.hpp"       // Move (右表拖动调序)
+#include "lib/base/thread/Stage.hpp"            // 各级缓存
+#include "lib/disk/Disk.hpp"                    // Node (右表序文件)
+#include "market/app/service/CtaService.hpp"    // cta::Spec / CtaRequest (CTA 页)
+#include "market/gui/tab/lines/View.hpp"        // 派生 → 当日尾 / 滚动分位 / 末点分位 → 视图
+#include "market/gui/widget/Chart.hpp"          // OverlayState (NAV 日内栏 / FLOW 页 / 资金流段)
+#include "shared/gui/chart/DayAxis.hpp"         // DayRange (区间条)
+#include "shared/gui/chart/HoverSync.hpp"       // 图 ↔ 右表悬停联动
+#include "shared/gui/table/Sheet.hpp"           // SheetCell (右表格)
 
 #include <algorithm>
 #include <cstdint>
@@ -33,6 +29,14 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace alpha::app {
+class PortfolioService;
+struct PortfolioState;
+} // namespace alpha::app
+namespace beta::app {
+class RiskHub;
+}
 
 namespace market::gui {
 
@@ -137,7 +141,7 @@ struct LinesSheet : kit::SheetGrid {
 };
 
 // 多选行之外预留单选标的与两处个股面板 (ASSET / Live) 的全史
-inline constexpr size_t kQuotedPicks = quote::PriceLib::kKeep - 4;
+inline constexpr size_t kQuotedPicks = quote::kMinuteHistories - 4;
 // 行选中 (LinesRow::id → 行情键; 默认空): 属于组合 of, 换组合 → 整份清空; 多选 (NAV / FLOW) = 选中文件, 改了即存
 //   选中文件 output/config/market/ui.json (GUI 线程读写; NAV / FLOW 点行 / Clear / 换组合即存): { "portfolio": "<组合>", "nav": [ "pf_sw01_cap", "stk_123", … ] }
 //   portfolio = of, nav = 多选的行 id (一条目一行; 行情键读时由 row_ref 还原); 单选 / 展开不存

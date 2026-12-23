@@ -1,6 +1,5 @@
 #pragma once
 
-#include "lib/base/log/Profiler.hpp"
 #include "lib/base/thread/Progress.hpp"
 
 #include <atomic>
@@ -15,6 +14,8 @@
 #include <utility>
 
 namespace base {
+
+void name_worker(const char *name);
 
 // ============================================================================
 // Service — GUI 后台单线程的骨架: 一个槽, 新件覆盖未摘的旧件 (全部 GUI 服务 / Agent 两翼 Async / 会话落盘同一份)
@@ -86,7 +87,7 @@ protected:
 
 private:
   void loop() {
-    TRACE_THREAD(Derived::kName);
+    name_worker(Derived::kName);
     Derived &d = static_cast<Derived &>(*this);
     while (true) {
       std::optional<Req> req;

@@ -15,10 +15,10 @@
 #include "lib/base/thread/Exec.hpp"
 #include "lib/factor/check/Op.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
-#include "lib/factor/stat/Book.hpp"
-#include "lib/factor/stat/Contract.hpp"
-#include "lib/factor/stat/Cpu.hpp"
-#include "lib/factor/stat/Fold.hpp"
+#include "lib/factor/stat/book/Book.hpp"
+#include "lib/factor/stat/rank/Rank.hpp"
+#include "lib/factor/stat/reduce/Cpu.hpp"
+#include "lib/factor/stat/reduce/Fold.hpp"
 #include "lib/math/stat/Stat.hpp"
 
 #include <algorithm>

@@ -2,9 +2,9 @@
 
 #include "lib/base/text/Str.hpp"
 #include "lib/base/thread/Detach.hpp"
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/widget/Widget.hpp"
-#include "live/broker/Base.hpp"
+#include "live/engine/broker/Base.hpp"
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include "imgui.h"
 

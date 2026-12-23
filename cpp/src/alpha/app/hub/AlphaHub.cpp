@@ -1,7 +1,7 @@
 #include "alpha/app/hub/AlphaHub.hpp"
 
-#include "alpha/cost/Model.hpp" // current_gen
-#include "lib/state/SharedData.hpp"
+#include "alpha/engine/cost/Model.hpp" // current_gen
+#include "shared/app/SharedData.hpp"
 
 #include <utility>
 

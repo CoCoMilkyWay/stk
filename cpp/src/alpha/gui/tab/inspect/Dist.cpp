@@ -1,11 +1,11 @@
 // Alpha → Inspect 页: 左下 —— rIC / alpha 分布 + 日内逐时刻 rIC
 #include "alpha/gui/tab/inspect/Common.hpp"
 
-#include "lib/kit/chart/Chart.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/kit/chart/TodAxis.hpp"
-#include "lib/kit/widget/Tip.hpp"
 #include "lib/math/distribution/PdfFit.hpp"
+#include "shared/gui/chart/Chart.hpp"
+#include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/chart/TodAxis.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 namespace alpha::gui::detail {
 

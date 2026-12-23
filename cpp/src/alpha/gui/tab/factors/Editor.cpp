@@ -1,9 +1,10 @@
 // Alpha → Factors 页: 2. 因子编辑器 (浮动窗口; 表头行的 编辑器 开关, 关了即清空): 源串手写 → 每帧解析 (规范串 / 口径 / 是否模板) → 着色树卡片
 //   添加模式: Add 新文件 (名 / 规范串查重, 重了弹窗不加); 编辑模式 (双击行 / 右键 编辑): Save 覆盖 (弹窗确认) / 删除 (弹窗确认); 插入 ▾ = 打字的捷径 (算子 / 特征)
+#include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/factors/Common.hpp"
 #include "alpha/gui/widget/ExprCard.hpp"
 
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace alpha::gui::detail {
 

@@ -1,4 +1,4 @@
-# 条件表 (cpp/src/beta/risk/Cond.hpp) 的 Python 镜像: 解析标题条件 + 关键词规则 (同 lib/base/text/Keys.hpp: 备选以 '|' 分隔, 备选内以 '&' 连的词皆含)
+# 条件表 (cpp/src/beta/engine/risk/Cond.hpp) 的 Python 镜像: 解析标题条件 + 关键词规则 (同 lib/base/text/Keys.hpp: 备选以 '|' 分隔, 备选内以 '&' 连的词皆含)
 import re
 import polars as pl
 from common import COND

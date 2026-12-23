@@ -31,7 +31,8 @@ STYLE_FILE = CPP_DIR / ".clang-format"
 
 # Hash of each file's content after a successful format; unchanged files are skipped.
 # Invalidated when clang-format version or .clang-format changes.
-CACHE_FILE = Path(__file__).resolve().parent / "__pycache__" / "format_cache.json"
+CACHE_FILE = Path(__file__).resolve().parent / \
+    "__pycache__" / "format_cache.json"
 
 
 # ============================================================================
@@ -85,10 +86,12 @@ def main():
 
     work = check if dry_run else apply
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
-        results = list(pool.map(lambda rel: work(binary, rel, hashes[rel]), todo))
+        results = list(pool.map(lambda rel: work(
+            binary, rel, hashes[rel]), todo))
 
     tag = "CHANGED" if dry_run else "FORMATTED"
-    new_cache = {rel: hashes[rel] for rel in files if cache.get(rel) == hashes[rel]}
+    new_cache = {rel: hashes[rel]
+                 for rel in files if cache.get(rel) == hashes[rel]}
     changed = 0
     for rel, (diff, new_hash) in zip(todo, results):
         if diff:

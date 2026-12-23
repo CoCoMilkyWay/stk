@@ -1,10 +1,10 @@
-#include "data/asset/Asset.hpp"
+#include "data/engine/asset/Asset.hpp"
 #include "data/gui/tab/encode/Common.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <string>
 #include <vector>

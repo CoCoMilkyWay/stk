@@ -1,8 +1,8 @@
-// 工具结果的展示: 版式 Page 与原文同一组节点与块 (原文见 agent/rig/Page.cpp) + 按调用的工具分派 (有图的工具各一件)
-#include "agent/base/Text.hpp"
+// 工具结果的展示: 版式 Page 与原文同一组节点与块 (原文见 agent/engine/rig/Page.cpp) + 按调用的工具分派 (有图的工具各一件)
+#include "agent/engine/base/Text.hpp"
+#include "agent/engine/tools/registry/Registry.hpp"
 #include "agent/gui/widget/Controls.hpp"
 #include "agent/gui/widget/tool_result/Common.hpp"
-#include "agent/tools/registry/Registry.hpp"
 
 #include "imgui.h"
 #include "implot.h"

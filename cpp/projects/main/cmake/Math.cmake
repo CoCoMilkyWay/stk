@@ -10,7 +10,7 @@
 set(MATH_FAST_FLAGS -ffast-math)
 set(MATH_PRECISE_FLAGS -fno-fast-math -fno-math-errno)
 
-# 两表同一段序 (= 分层序: 底座 lib/{base, math, rule, factor, disk} → 引擎 data → features → beta → live → market → alpha → agent → 服务 (lib/state · <体系>/app) → 界面 (lib/kit · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
+# 两表同一段序 (= 分层序: 底座 lib/{base, math, rule, factor, disk} → 引擎 data → features → beta → live → market → alpha → agent → 服务 (shared/app · <体系>/app) → 界面 (shared/gui · <体系>/gui) → 入口), 段内按路径序; 某档无文件的段留空
 set(MATH_FAST
     # base
     lib/base/log/Log.cpp
@@ -21,28 +21,29 @@ set(MATH_FAST
     lib/base/text/Keys.cpp
     lib/base/text/Pinyin.cpp
     lib/base/thread/Exec.cpp
+    lib/base/thread/Service.cpp
     # math
     # rule
     # factor
     # disk
     # data
-    data/archive/Archive.cpp
-    data/archive/Check.cpp
-    data/archive/Repair.cpp
-    data/asset/Asset.cpp
-    data/encode/Pipeline.cpp
-    data/orders/Day.cpp
-    data/orders/Encoder.cpp
-    data/orders/Frame.cpp
-    data/orders/Validator.cpp
+    data/engine/archive/Archive.cpp
+    data/engine/archive/Check.cpp
+    data/engine/archive/Repair.cpp
+    data/engine/asset/Asset.cpp
+    data/engine/encode/Pipeline.cpp
+    data/engine/orders/Day.cpp
+    data/engine/orders/Encoder.cpp
+    data/engine/orders/Frame.cpp
+    data/engine/orders/Validator.cpp
     # features: Lob 档管线 + 档无关的截面 / 落盘; 日内特征库的截面一侧 (同 StageCs)
-    features/compute/Dashboard.cpp
-    features/compute/FeedLob.cpp
-    features/compute/StageCs.cpp
-    features/compute/StageIo.cpp
-    features/intraday/BarCs.cpp
-    features/schema/Feature.cpp
-    features/schema/Meta.cpp
+    features/engine/compute/batch/Dashboard.cpp
+    features/engine/compute/batch/FeedLob.cpp
+    features/engine/compute/batch/StageCs.cpp
+    features/engine/compute/batch/StageIo.cpp
+    features/engine/compute/intraday/BarCs.cpp
+    features/engine/schema/Feature.cpp
+    features/engine/schema/Meta.cpp
     # beta
     # live
     # market
@@ -78,156 +79,166 @@ set(MATH_PRECISE
     lib/base/file/Parquet.cpp
     lib/base/net/Http.cpp
     lib/base/text/Format.cpp
+    lib/base/text/Str.cpp
     lib/base/time/Date.cpp
     # math
     lib/math/distribution/Kll.cpp
     # rule
+    lib/rule/Label.cpp
     # factor: 因子契约头的消费者
     lib/factor/check/Main.cpp
+    lib/factor/contract/Scalar.cpp
     lib/factor/eval/GpuRun.cu
     lib/factor/eval/GpuRunStub.cpp
+    lib/factor/expr/Dag.cpp
     lib/factor/expr/Expr.cpp
     lib/factor/expr/Format.cpp
     lib/factor/expr/Parse.cpp
+    lib/factor/stat/reduce/Fold.cpp
+    lib/factor/stat/score/Summary.cpp
     # disk
     lib/disk/Disk.cpp
     lib/disk/Tidy.cpp
     # data: 数据源回包与基本面 (parquet 缺失值 = NaN) / 资产元数据
-    data/api/Bigquant.cpp
-    data/api/Cninfo.cpp
-    data/api/Kdl.cpp
-    data/api/Sina.cpp
-    data/api/Tushare.cpp
-    data/asset/Concept.cpp
-    data/asset/Info.cpp
-    data/asset/Notice.cpp
-    data/fund/Audit.cpp
-    data/fund/Axis.cpp
-    data/fund/Remote.cpp
-    data/fund/Scan.cpp
-    data/fund/Spec.cpp
-    data/fund/Store.cpp
-    data/fund/Sync.cpp
+    data/engine/api/Bigquant.cpp
+    data/engine/api/Cninfo.cpp
+    data/engine/api/Kdl.cpp
+    data/engine/api/Sina.cpp
+    data/engine/api/Tushare.cpp
+    data/engine/asset/Concept.cpp
+    data/engine/asset/Info.cpp
+    data/engine/asset/Notice.cpp
+    data/engine/fund/Audit.cpp
+    data/engine/fund/Axis.cpp
+    data/engine/fund/Remote.cpp
+    data/engine/fund/Scan.cpp
+    data/engine/fund/Spec.cpp
+    data/engine/fund/Store.cpp
+    data/engine/fund/Sync.cpp
     # features: Bar 档管线 (TS: Fund 缺失值 / cs_valid 依赖 NaN 比较); 节点用时件 (nlohmann); 日内特征库的时序一侧 (同 FeedBar); 面板 / 存储
-    features/bar/minute/Bar1mDay.cpp
-    features/compute/FeedBar.cpp
-    features/compute/NodeTime.cpp
-    features/fund/Hist.cpp
-    features/fund/Market.cpp
-    features/fund/Panel.cpp
-    features/fund/Scan.cpp
-    features/intraday/Bar.cpp
-    features/method/Cs.cpp
-    features/pool/Basket.cpp
-    features/pool/Panel.cpp
-    features/pool/Select.cpp
-    features/schema/Pool.cpp
-    features/store/file/Day.cpp
-    features/store/file/Lib.cpp
-    features/store/read/Catalog.cpp
-    features/store/read/Plane.cpp
-    features/store/read/Reader.cpp
-    features/store/read/Request.cpp
+    features/engine/compute/batch/FeedBar.cpp
+    features/engine/compute/batch/NodeTime.cpp
+    features/engine/compute/intraday/Bar.cpp
+    features/engine/fund/Hist.cpp
+    features/engine/fund/Market.cpp
+    features/engine/fund/Panel.cpp
+    features/engine/fund/Scan.cpp
+    features/engine/method/Cs.cpp
+    features/engine/pool/Basket.cpp
+    features/engine/pool/Panel.cpp
+    features/engine/pool/Select.cpp
+    features/engine/schema/Pool.cpp
+    features/engine/store/file/Day.cpp
+    features/engine/store/file/Lib.cpp
+    features/engine/store/read/Catalog.cpp
+    features/engine/store/read/Plane.cpp
+    features/engine/store/read/Reader.cpp
+    features/engine/store/read/Request.cpp
+    features/engine/tier/bar/minute/Bar1mDay.cpp
     # beta: 公告风控的事件研究 / 暴跌段 / 数据条件 / 训练 (parquet 缺失值 / 标签与价格不可算 = NaN)
-    beta/risk/Crash.cpp
-    beta/risk/Event.cpp
-    beta/risk/Fact.cpp
-    beta/risk/Fit.cpp
-    beta/risk/Marks.cpp
-    beta/risk/Model.cpp
-    beta/risk/Study.cpp
-    beta/risk/fit/Discover.cpp
-    beta/risk/fit/Report.cpp
+    beta/engine/risk/Crash.cpp
+    beta/engine/risk/Event.cpp
+    beta/engine/risk/Fact.cpp
+    beta/engine/risk/Fit.cpp
+    beta/engine/risk/Marks.cpp
+    beta/engine/risk/Model.cpp
+    beta/engine/risk/Study.cpp
+    beta/engine/risk/fit/Discover.cpp
+    beta/engine/risk/fit/Report.cpp
     # live: 实盘 (nlohmann 落盘 / 回包 JSON; 行情与账户缺失 = 无); 账户净值 (资金流水回放)
-    live/broker/Base.cpp
-    live/broker/Broker.cpp
-    live/broker/Trace.cpp
-    live/client/registry/Registry.cpp
-    live/client/tdx/driver/Tdx.cpp
-    live/client/tdx/link/Proc.cpp
-    live/client/tdx/link/Shim.cpp
-    live/client/tdx/probe/Heap.cpp
-    live/client/tdx/read/Cols.cpp
-    live/client/tdx/read/Tables.cpp
-    live/client/tdx/req/Req.cpp
-    live/client/tdx/req/Schema.cpp
-    live/client/tdx/shim/Main.cpp
-    live/client/tdx/shim/Probe.cpp
-    live/client/tdx/shim/Rec.cpp
-    live/client/tdx/shim/Test.cpp
-    live/client/tdx/shim/Vt.cpp
-    live/client/tdx/ui/Ui.cpp
-    live/client/tdx/ui/Win.cpp
-    live/client/tdx/write/Order.cpp
-    live/client/tdx/write/Repay.cpp
-    live/pull/Ledger.cpp
-    live/pull/Nav.cpp
-    live/pull/Pulled.cpp
-    live/pull/Terms.cpp
-    live/trade/Attrib.cpp
-    live/trade/Board.cpp
-    live/trade/Quote.cpp
-    live/trade/Rebal.cpp
+    live/engine/broker/Base.cpp
+    live/engine/broker/Broker.cpp
+    live/engine/broker/Trace.cpp
+    live/engine/client/registry/Registry.cpp
+    live/engine/client/tdx/driver/Tdx.cpp
+    live/engine/client/tdx/link/Proc.cpp
+    live/engine/client/tdx/link/Shim.cpp
+    live/engine/client/tdx/probe/Heap.cpp
+    live/engine/client/tdx/read/Cols.cpp
+    live/engine/client/tdx/read/Tables.cpp
+    live/engine/client/tdx/req/Req.cpp
+    live/engine/client/tdx/req/Schema.cpp
+    live/engine/client/tdx/shim/Main.cpp
+    live/engine/client/tdx/shim/Probe.cpp
+    live/engine/client/tdx/shim/Rec.cpp
+    live/engine/client/tdx/shim/Test.cpp
+    live/engine/client/tdx/shim/Vt.cpp
+    live/engine/client/tdx/ui/Ui.cpp
+    live/engine/client/tdx/ui/Win.cpp
+    live/engine/client/tdx/write/Order.cpp
+    live/engine/client/tdx/write/Repay.cpp
+    live/engine/pull/Ledger.cpp
+    live/engine/pull/Nav.cpp
+    live/engine/pull/Pulled.cpp
+    live/engine/pull/Terms.cpp
+    live/engine/trade/Attrib.cpp
+    live/engine/trade/Board.cpp
+    live/engine/trade/Quote.cpp
+    live/engine/trade/Rebal.cpp
     # market: 行情 (缺口 = NaN) / CTA 模型 (NaN = 未就绪)
-    market/quote/base/Account.cpp
-    market/quote/base/Bars.cpp
-    market/quote/base/Fold.cpp
-    market/quote/base/Foreign.cpp
-    market/quote/base/Quote.cpp
-    market/quote/price/PriceLib.cpp
-    market/quote/price/Synth.cpp
-    market/quote/price/price_lib/Basket.cpp
-    market/quote/price/price_lib/Stock.cpp
-    market/quote/route/ForeignRoute.cpp
-    market/quote/route/IpPool.cpp
-    market/quote/route/StockRoute.cpp
-    # alpha: 因子契约头 (Contract.hpp: isfinite 入口 / 出口) 的消费者; 成本模型 (parquet 缺失值 / 目标不可算 = NaN)
-    alpha/cost/Fit.cpp
-    alpha/cost/Model.cpp
-    alpha/cost/Sample.cpp
-    alpha/factors/engine/Engine.cpp
-    alpha/factors/engine/Jobs.cpp
-    alpha/factors/engine/Load.cpp
-    alpha/factors/engine/Probe.cpp
-    alpha/factors/library/File.cpp
-    alpha/factors/model/Level.cpp
-    alpha/factors/model/Result.cpp
-    alpha/factors/model/Scope.cpp
-    alpha/factors/model/Table.cpp
-    alpha/portfolios/Ledger.cpp
-    alpha/portfolios/LiveFactor.cpp
-    alpha/portfolios/Portfolio.cpp
+    market/engine/quote/base/Account.cpp
+    market/engine/quote/base/Bars.cpp
+    market/engine/quote/base/Fold.cpp
+    market/engine/quote/base/Foreign.cpp
+    market/engine/quote/base/Quote.cpp
+    market/engine/quote/price/PriceLib.cpp
+    market/engine/quote/price/Synth.cpp
+    market/engine/quote/price/price_lib/Basket.cpp
+    market/engine/quote/price/price_lib/Stock.cpp
+    market/engine/quote/route/ForeignRoute.cpp
+    market/engine/quote/route/IpPool.cpp
+    market/engine/quote/route/StockRoute.cpp
+    # alpha: 因子计算与读写; 成本模型 (parquet 缺失值 / 目标不可算 = NaN)
+    alpha/engine/cost/Fit.cpp
+    alpha/engine/cost/Model.cpp
+    alpha/engine/cost/Sample.cpp
+    alpha/engine/factors/evaluate/Engine.cpp
+    alpha/engine/factors/evaluate/Forest.cpp
+    alpha/engine/factors/evaluate/Probe.cpp
+    alpha/engine/factors/jobs/Jobs.cpp
+    alpha/engine/factors/library/File.cpp
+    alpha/engine/factors/load/Domain.cpp
+    alpha/engine/factors/load/Load.cpp
+    alpha/engine/factors/model/Level.cpp
+    alpha/engine/factors/model/Result.cpp
+    alpha/engine/factors/model/Scope.cpp
+    alpha/engine/factors/model/Table.cpp
+    alpha/engine/portfolios/ledger/Ledger.cpp
+    alpha/engine/portfolios/live/LiveFactor.cpp
+    alpha/engine/portfolios/model/Portfolio.cpp
     # agent: 因子契约头与观察统计的消费者 / 研报统计 (原文没给 = NaN) / nlohmann 消费者 (请求 / 回复 / 落盘 JSON, isfinite)
-    agent/lab/Desk.cpp
-    agent/lab/Lab.cpp
-    agent/lab/Result.cpp
-    agent/lab/Scope.cpp
-    agent/mind/Mind.cpp
-    agent/rig/Feed.cpp
-    agent/rig/Notes.cpp
-    agent/rig/Page.cpp
-    agent/rig/Rig.cpp
-    agent/rig/Tools.cpp
-    agent/tools/ask_human/AskHuman.cpp
-    agent/tools/doc/Corpus.cpp
-    agent/tools/doc/Factors.cpp
-    agent/tools/doc/Read.cpp
-    agent/tools/doc/Reports.cpp
-    agent/tools/eval_factor/EvalFactor.cpp
-    agent/tools/find/Leaves.cpp
-    agent/tools/find/Library.cpp
-    agent/tools/find/Notes.cpp
-    agent/tools/find/Tried.cpp
-    agent/tools/finish/Finish.cpp
-    agent/tools/help/Help.cpp
-    agent/tools/note/Note.cpp
-    agent/tools/registry/Registry.cpp
-    agent/tools/view/Factor.cpp
-    agent/tools/view/Observe.cpp
-    agent/tools/view/Report.cpp
-    agent/tools/view/View.cpp
-    agent/tools/view_book/ViewBook.cpp
-    agent/tools/view_stock/ViewStock.cpp
+    agent/engine/base/Config.cpp
+    agent/engine/base/Text.cpp
+    agent/engine/lab/Desk.cpp
+    agent/engine/lab/Lab.cpp
+    agent/engine/lab/Result.cpp
+    agent/engine/lab/Scope.cpp
+    agent/engine/mind/Mind.cpp
+    agent/engine/rig/Feed.cpp
+    agent/engine/rig/Notes.cpp
+    agent/engine/rig/Page.cpp
+    agent/engine/rig/Rig.cpp
+    agent/engine/rig/Tools.cpp
+    agent/engine/tools/ask_human/AskHuman.cpp
+    agent/engine/tools/doc/Corpus.cpp
+    agent/engine/tools/doc/Factors.cpp
+    agent/engine/tools/doc/Read.cpp
+    agent/engine/tools/doc/Reports.cpp
+    agent/engine/tools/eval_factor/EvalFactor.cpp
+    agent/engine/tools/find/Leaves.cpp
+    agent/engine/tools/find/Library.cpp
+    agent/engine/tools/find/Notes.cpp
+    agent/engine/tools/find/Tried.cpp
+    agent/engine/tools/finish/Finish.cpp
+    agent/engine/tools/help/Help.cpp
+    agent/engine/tools/note/Note.cpp
+    agent/engine/tools/registry/Registry.cpp
+    agent/engine/tools/view/Factor.cpp
+    agent/engine/tools/view/Observe.cpp
+    agent/engine/tools/view/Report.cpp
+    agent/engine/tools/view/View.cpp
+    agent/engine/tools/view_book/ViewBook.cpp
+    agent/engine/tools/view_stock/ViewStock.cpp
     # 服务: 服务壳 (同其引擎)
     agent/app/Catalog.cpp
     agent/app/Journal.cpp
@@ -257,9 +268,6 @@ set(MATH_PRECISE
     features/app/analysis/Preview.cpp
     features/app/analysis/Transform.cpp
     features/app/service/OrderFlowService.cpp
-    lib/state/Config.cpp
-    lib/state/PoolOrder.cpp
-    lib/state/TaskState.cpp
     live/app/hub/AccountHub.cpp
     live/app/hub/LiveHub.cpp
     live/app/hub/live_hub/Fund.cpp
@@ -269,6 +277,9 @@ set(MATH_PRECISE
     live/app/service/QuoteFeed.cpp
     market/app/hub/MarketHub.cpp
     market/app/service/CtaService.cpp
+    shared/app/Config.cpp
+    shared/app/PoolOrder.cpp
+    shared/app/TaskState.cpp
     # 界面: 表格 / 图表公共件头 (Sheet.hpp / Palette.hpp / DayAxis.hpp: 非有限值 = 不可算 / NaN = 未在框选 / 平移) 与统计展示 (NaN = 缺) 的消费者;
     #      microtex 头 (nums.h: POS_INF = infinity()) 的消费者, -ffinite-math-only 下是 UB
     agent/gui/tab/TabConfig.cpp
@@ -343,8 +354,6 @@ set(MATH_PRECISE
     features/gui/widget/Analysis.cpp
     features/gui/widget/FeatureFilter.cpp
     features/gui/widget/PoolTip.cpp
-    lib/kit/task/Task.cpp
-    lib/kit/widget/Latex.cpp
     live/gui/tab/TabBoard.cpp
     live/gui/tab/TabClient.cpp
     live/gui/tab/board/Groups.cpp
@@ -371,7 +380,15 @@ set(MATH_PRECISE
     market/gui/widget/chart/Draw.cpp
     market/gui/widget/chart/Overlay.cpp
     market/gui/widget/chart/Spark.cpp
+    market/gui/widget/chart/Status.cpp
     market/gui/widget/chart/Stock.cpp
+    shared/gui/chart/Chart.cpp
+    shared/gui/chart/DayAxis.cpp
+    shared/gui/table/Columns.cpp
+    shared/gui/task/Task.cpp
+    shared/gui/widget/Latex.cpp
+    shared/gui/widget/Tip.cpp
+    shared/gui/widget/Widget.cpp
     shell/gui/window/Gui.cpp
     shell/gui/window/Tasks.cpp
     tools/gui/tab/TabLatex.cpp

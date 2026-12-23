@@ -24,11 +24,10 @@
 #pragma once
 
 #include "lib/base/thread/Stage.hpp" // LineCol
-#include "lib/kit/chart/DayAxis.hpp" // XView
-#include "lib/kit/chart/Sparkline.hpp"
-#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/widget/Notice.hpp"
 #include "market/gui/widget/chart/Draw.hpp"
+#include "shared/gui/chart/DayAxis.hpp" // XView
+#include "shared/gui/chart/Sparkline.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -41,6 +40,9 @@
 
 namespace data::asset {
 struct Info;
+}
+namespace market::app {
+struct MarketHub;
 }
 namespace market::gui {
 
@@ -166,7 +168,7 @@ struct LineCol : base::Stage<OverlayAxis, std::optional<Clock24>> {
 OverlayAxis overlay_axis_of(OverlayKind kind, const app::MarketHub &mk, const OverlayState &st);
 // picks 各条的 kind 叠加图, 占满当前区域 (口径 = overlay_axis_of, 当日未接上 → 当日空 + 提示; 首行 = 日数 / 横轴按钮 + 时段下拉 + 状态行, 小一号字单列一行不压图); 篮子源未就绪 / 读取中 → 提示; 无历史又无当日的条不画;
 //   各条与 0 轴净流入柱只用常驻的末段分钟.
-// hot = 原宽白线画在最上的条 (picks 下标, −1 = 无; lib/kit/chart/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
+// hot = 原宽白线画在最上的条 (picks 下标, −1 = 无; shared/gui/chart/HoverSync.hpp). 返回图上悬停的条 (鼠标 x 处纵向最近; −1 = 无)
 int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const std::vector<OverlayPick> &picks, int hot);
 // 日内栏的时段横条 = 选中各条所属的时段 ∪ 另开的; 竖条底色 = 其中勾了底色的
 SessionSet overlay_lanes(const OverlayState &st);

@@ -3,6 +3,7 @@
 // ============================================================================
 
 #include "lib/factor/eval/GpuRun.hpp"
+#include "lib/factor/stat/reduce/Fold.hpp"
 
 #include <cassert>
 

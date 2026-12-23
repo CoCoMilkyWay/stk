@@ -15,11 +15,11 @@
 #include "lib/rule/Annual.hpp"
 #include "lib/rule/ValRoll.hpp" // 估值滚动窗 / band 档表
 
-#include "alpha/app/service/PortfolioService.hpp"
-#include "data/asset/Info.hpp"           // StockInfos (成分行名 / 悬停)
-#include "features/pool/Basket.hpp"      // kGroupPool / kBasketGroups
-#include "market/quote/base/Account.hpp" // Holdings / Equity (账户行)
-#include "market/quote/base/Quote.hpp"   // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
+#include "alpha/app/service/PortfolioResult.hpp"
+#include "data/engine/asset/Info.hpp"           // StockInfos (成分行名 / 悬停)
+#include "features/engine/pool/BasketTable.hpp" // kGroupPool / kBasketGroups
+#include "market/engine/quote/base/Account.hpp" // Holdings / Equity (账户行)
+#include "market/engine/quote/base/Quote.hpp"   // Frame / PriceView / Series / Kind / 槽代数 (价格指数 / 日内形 / 行情键 / 横轴)
 
 #include <algorithm>
 #include <array>
@@ -32,6 +32,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace alpha::portfolios {
+struct PortfolioItem;
+}
 
 namespace market::gui {
 
@@ -260,7 +264,7 @@ struct LinesDerived {
                                                                          //   因子 = [items 序, 只含算成的] 该因子单独的缓冲多头 (条目的缓冲本 m × n); id = PortfolioEntry::key,
                                                                          //     en | cn = 因子文件主干 | 中文名 (超长截断), hover = en + 全名 + 池 层 持有期 冲击段 规范串
                                                                          //   策略 = 一行, 组合缓冲多头; en | cn = 组合名 | 缓冲多头
-                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/quote/base/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
+                                                                         //   外盘 = [品种表序 (固定)] 各品种 (market/engine/quote/base/Foreign.hpp; 价格库没有该品种的历史也列, 线空); en | cn = 新浪码 | 简称, hover = 全名 / 类型 / 所名 / 形 / 复权;
                                                                          //     线只取本轴的日根 (不在日脊上的日并进其后首个轴日; 墙钟上另画原始根); 色相按品种号散开
                                                                          //   账户 = 价格库有账户全史才一行 (时间加权净值指数, 带日内形; 当日尾同别的行情键; 可展开 = 持仓); 色相固定
                                                                          //   自选 = 账户行 (有则钉首) + [自选序] 可自选组里同 id 的行 (引原行的行号: 选中 / 展开 / 线 / 色即原行; 主图只按原组画);

@@ -1,5 +1,5 @@
 #include "alpha/app/service/CostService.hpp"
-#include "alpha/cost/Fit.hpp"
+#include "alpha/engine/cost/Fit.hpp"
 
 #include <memory>
 #include <optional>

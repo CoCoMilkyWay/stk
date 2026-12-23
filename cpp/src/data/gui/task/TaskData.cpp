@@ -4,10 +4,10 @@
 #include "data/gui/tab/TabEncode.hpp"
 #include "data/gui/tab/TabSync.hpp"
 #include "imgui.h"
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Widget.hpp"
-#include "lib/state/SharedData.hpp"
 #include "market/app/hub/MarketHub.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Widget.hpp"
 #include <cassert>
 #include <memory>
 #include <mutex>

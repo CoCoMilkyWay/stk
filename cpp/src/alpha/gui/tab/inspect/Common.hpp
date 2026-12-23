@@ -4,8 +4,9 @@
 #pragma once
 
 #include "alpha/gui/tab/TabInspect.hpp"
-#include "data/asset/Asset.hpp"  // asset::Item (资产代码 / 名称)
-#include "lib/kit/task/Task.hpp" // status_color
+#include "data/engine/asset/Asset.hpp" // asset::Item (资产代码 / 名称)
+#include "lib/factor/stat/model/Mode.hpp"
+#include "shared/gui/task/Task.hpp" // status_color
 
 #include "imgui.h"
 #include "implot.h"

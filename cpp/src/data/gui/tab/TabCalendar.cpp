@@ -3,7 +3,7 @@
 #include "data/gui/tab/TabCalendar.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cmath>

@@ -1,10 +1,10 @@
 #include "alpha/gui/tab/TabCost.hpp"
-#include "alpha/cost/Model.hpp"
-#include "lib/kit/chart/Palette.hpp" // kUp / kDn
-#include "lib/kit/chart/TodAxis.hpp" // kTodCont (日内时刻维)
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/task/Task.hpp"     // text_phase
-#include "lib/kit/widget/Widget.hpp" // tip
+#include "alpha/engine/cost/Model.hpp"
+#include "shared/gui/chart/Palette.hpp" // kUp / kDn
+#include "shared/gui/chart/TodAxis.hpp" // kTodCont (日内时刻维)
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/task/Task.hpp"     // text_phase
+#include "shared/gui/widget/Widget.hpp" // tip
 
 #include "imgui.h"
 #include "implot.h"

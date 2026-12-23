@@ -1,13 +1,13 @@
 #include "agent/app/Prompt.hpp"
-#include "agent/base/Config.hpp"
-#include "agent/base/Text.hpp"
+#include "agent/engine/base/Config.hpp"
+#include "agent/engine/base/Text.hpp"
 #include "lib/base/os/Sys.hpp" // file_text
 
-#include "features/schema/Meta.hpp"
-#include "lib/factor/contract/Contract.hpp"
+#include "features/engine/schema/Meta.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/search/Config.hpp"
-#include "lib/factor/stat/Contract.hpp"
-#include "lib/factor/stat/Roll.hpp"
+#include "lib/factor/stat/model/Mode.hpp"
+#include "lib/factor/stat/model/Roll.hpp"
 
 #include <algorithm>
 #include <cassert>

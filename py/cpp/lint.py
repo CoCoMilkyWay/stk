@@ -55,9 +55,11 @@ COMPILE_COMMANDS = CPP_DIR / "compile_commands.json"
 
 # Per file: [hash of itself + its transitive project #includes + its own compile flags, diagnostic counts by severity].
 # Invalidated when clangd version, .clangd or the set of compile flags changes.
-CACHE_FILE = Path(__file__).resolve().parent / "__pycache__" / "lint_cache.json"
+CACHE_FILE = Path(__file__).resolve().parent / \
+    "__pycache__" / "lint_cache.json"
 
-INCLUDE_RE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]', re.MULTILINE)
+INCLUDE_RE = re.compile(
+    rb'^[ \t]*#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]', re.MULTILINE)
 
 # Concurrent preamble/AST builds inside clangd. Lower if memory runs out.
 CLANGD_JOBS = os.cpu_count()
@@ -90,7 +92,8 @@ def compile_flags() -> tuple:
     #   前者进总键 (改宏 / 选项即全失效; 头文件借别的 TU 的命令行), 后者进该文件的键 (文件在数学档间挪动 = 换了参数, 只重查它)
     flags, own = set(), {}
     for e in json.loads(COMPILE_COMMANDS.read_text()):
-        args = e["arguments"] if "arguments" in e else shlex.split(e["command"])
+        args = e["arguments"] if "arguments" in e else shlex.split(
+            e["command"])
         drop = {i + 1 for i, a in enumerate(args) if a == "-o"}
         line = "\0".join(
             a
@@ -98,9 +101,12 @@ def compile_flags() -> tuple:
             if i not in drop and a not in ("-o", "-c", e["file"])
         )
         flags.add(line)
-        path = Path(e["file"]) if Path(e["file"]).is_absolute() else Path(e["directory"]) / e["file"]
-        own[str(path.resolve())] = hashlib.blake2b(line.encode(), digest_size=16).hexdigest()
-    total = hashlib.blake2b("\n".join(sorted(flags)).encode(), digest_size=16).hexdigest()
+        path = Path(e["file"]) if Path(
+            e["file"]).is_absolute() else Path(e["directory"]) / e["file"]
+        own[str(path.resolve())] = hashlib.blake2b(
+            line.encode(), digest_size=16).hexdigest()
+    total = hashlib.blake2b(
+        "\n".join(sorted(flags)).encode(), digest_size=16).hexdigest()
     return total, own
 
 
@@ -142,7 +148,8 @@ def dep_hashes(sources: list) -> dict:
                 seen.add(d)
                 stack.append(d)
         joined = "".join(own[d] for d in sorted(seen)).encode()
-        hashes[rel_str(p)] = hashlib.blake2b(joined, digest_size=16).hexdigest()
+        hashes[rel_str(p)] = hashlib.blake2b(
+            joined, digest_size=16).hexdigest()
     return hashes
 
 
@@ -178,7 +185,8 @@ class LspClient:
     def request(self, method: str, params: dict) -> int:
         msg_id = self._next_id
         self._next_id += 1
-        self._send({"jsonrpc": "2.0", "id": msg_id, "method": method, "params": params})
+        self._send({"jsonrpc": "2.0", "id": msg_id,
+                   "method": method, "params": params})
         return msg_id
 
     def notify(self, method: str, params: dict) -> None:
@@ -299,7 +307,7 @@ def count_by_severity(diags: list) -> list:
 
 def print_diags(rel: str, counts: list, include_errors: bool) -> int:
     min_sev = SEV_ERROR if include_errors else SEV_WARNING
-    n = sum(counts[min_sev - 1 :])
+    n = sum(counts[min_sev - 1:])
     if not n:
         return 0
     # clear the bottom status line, print the file result above it, then
@@ -380,7 +388,8 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     target = (PROJECT_ROOT / args[0]).resolve() if args else CPP_DIR
     assert target.exists(), f"target not found: {target}"
-    files = list(iter_sources(target, LINT_EXTENSIONS)) if target.is_dir() else [target]
+    files = list(iter_sources(target, LINT_EXTENSIONS)
+                 ) if target.is_dir() else [target]
     assert files, f"No C/C++ source files to lint under {target}"
     print(f"Linting {len(files)} file(s) with clangd ...", flush=True)
 
@@ -391,7 +400,8 @@ def main():
     print(f"Using: {version}")
 
     assert CLANGD_FILE.is_file(), f"clangd config not found: {CLANGD_FILE}"
-    assert COMPILE_COMMANDS.is_file(), f"compile database not found: {COMPILE_COMMANDS}"
+    assert COMPILE_COMMANDS.is_file(
+    ), f"compile database not found: {COMPILE_COMMANDS}"
     flags_total, flags_own = compile_flags()
     cache_key = "|".join([version, file_hash(CLANGD_FILE), flags_total])
     cache = load_cache(CACHE_FILE, cache_key)
@@ -399,7 +409,8 @@ def main():
     deps = dep_hashes(sources)
     for p in sources:
         deps[rel_str(p)] += flags_own.get(str(p.resolve()), "")
-    assert all(rel_str(p) in deps for p in files), "target outside the lintable sources"
+    assert all(
+        rel_str(p) in deps for p in files), "target outside the lintable sources"
     valid = {rel: v for rel, v in cache.items() if deps.get(rel) == v[0]}
     todo = [p for p in files if rel_str(p) not in valid]
     print(f"{len(files) - len(todo)} cached, {len(todo)} to check")

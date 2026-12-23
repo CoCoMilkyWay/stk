@@ -2,14 +2,17 @@
 //   两个消费者共用同一份 (口径必须一致, 否则 GUI 里"过"而 op_check 里"挂"):
 //     lib/factor/check/Main.cpp                     命令行三方对拍 (profile × d 全扫)
 //     src/alpha/app/service/OperatorsService  GUI Operators 表 (单张量, 逐算子对拍 + 计时)
-//   本头只依赖 Contract.hpp / OpTable.hpp (按名字的参数表在编译期对表, 名字不在 OpTable 即编译错);
+//   算子配方依赖 contract/ 与 OpTable.hpp (按名字的参数表在编译期对表, 名字不在 OpTable 即编译错);
 //   驱动是模板, 具体的 Stream / Cpu struct 由消费者 include 后实例化.
 //   依赖受控浮点: 消费者 TU 必须编进 -fno-fast-math (CMake MATH_PRECISE).
 #pragma once
 
 #include "lib/base/thread/Exec.hpp"
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/check/Diff.hpp"
+#include "lib/factor/contract/Call.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
+#include "lib/factor/contract/Scalar.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -188,8 +191,6 @@ inline Gen gen_of(Dom d) {
   assert(false && "该 Dom 作输入尚无造数: 在 gen_of 补一支");
   return Gen::Norm;
 }
-// 对拍里的输入数: 定元 = 元数; N 元 = kNaryIn 个特征元 (+ 回归目标)
-inline constexpr int kNaryIn = 3;
 inline int n_in_of(T t, int arity) { return arity == kNary ? kNaryIn + (has_h(t, arity) ? 1 : 0) : arity; }
 // N 元定权的对拍权: 正负相间且量级不等 (元序 / 符号 / 比例错了都现形)
 inline constexpr float kWParams[kNaryIn] = {1.f, -0.5f, 0.25f};
@@ -288,13 +289,6 @@ inline Tol tol_of(const std::string &name, bool gpu, Profile pr) {
     t.atol *= kTinyScale;
   return t;
 }
-
-struct Diff {
-  int mask_bad = 0, val_bad = 0, compared = 0;
-  double worst = 0.0;
-  int worst_at = -1;
-  bool ok() const { return mask_bad == 0 && val_bad == 0; }
-};
 
 inline Diff compare(const HostPlane &ref, const HostPlane &got, Tol tol) {
   Diff d;

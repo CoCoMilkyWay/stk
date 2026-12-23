@@ -1,4 +1,5 @@
 #include "lib/base/text/Pinyin.hpp" // 首字母搜索
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/asset/Common.hpp"
 
 #include <array>

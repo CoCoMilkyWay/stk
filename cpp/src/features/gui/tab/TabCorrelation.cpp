@@ -2,13 +2,13 @@
 #include "features/gui/tab/TabCorrelation.hpp"
 #include "features/gui/widget/Analysis.hpp"
 #include "features/gui/widget/FeatureFilter.hpp"
-#include "lib/kit/task/Task.hpp" // text_phase
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/task/Task.hpp" // text_phase
 
 #include "imgui.h"
 #include "implot.h"
-#include "lib/kit/chart/Palette.hpp" // kRefLine
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/chart/Palette.hpp" // kRefLine
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <array>

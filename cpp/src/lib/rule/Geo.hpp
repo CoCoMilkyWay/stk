@@ -4,7 +4,7 @@
 //     分钟箱 n (kBinMinutes)  S = 1 + 240/n, N = n, M0 = 14 (首箱 = 09:15–09:30 集合竞价 15 分钟, 其后每箱 n 分钟)
 //     日     S 1,   N 255, M0 254 (收盘行)
 //   行的时刻: 首 begin_clock = 覆盖的第一分钟之首 ⇄ 末 end_clock = 末分钟之尾 (= bar 终点, 行的时刻标号; 日层 = 15:00)
-//   S 两两不同, 故 S 唯一确定层 (geo_of). 算子 / 标签协议 (lib/rule/Label.hpp Hold) / 评估 / 引擎 / 特征时间索引 (features/schema/TimeIndex.hpp) 同一份
+//   S 两两不同, 故 S 唯一确定层 (geo_of). 算子 / 标签协议 (lib/rule/Label.hpp Hold) / 评估 / 引擎 / 特征时间索引 (features/engine/schema/TimeIndex.hpp) 同一份
 #pragma once
 
 #include "lib/base/os/HostDev.hpp"

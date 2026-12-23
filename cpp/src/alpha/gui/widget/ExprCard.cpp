@@ -1,8 +1,8 @@
 #include "alpha/gui/widget/ExprCard.hpp"
 #include "imgui.h"
 #include "lib/factor/expr/Expr.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Tip.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include <algorithm>
 #include <cassert>

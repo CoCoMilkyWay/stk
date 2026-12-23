@@ -1,12 +1,13 @@
 // Features → OrderFlow 页: 筛选栏 / 资产滑条 / 状态栏 / 热力图与事件控件
 #include "features/gui/tab/order_flow/Common.hpp"
+#include "shared/app/SharedData.hpp"
 
-#include "data/fund/Derive.hpp"
-#include "lib/kit/chart/DayAxis.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/AssetFilter.hpp"
-#include "lib/kit/widget/Tip.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "data/engine/fund/Derive.hpp"
+#include "shared/gui/chart/DayAxis.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/AssetFilter.hpp"
+#include "shared/gui/widget/Tip.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace features::gui::detail {
 
@@ -17,7 +18,7 @@ namespace features::gui::detail {
 void render_asset_filter_bar(state::SharedData &data, app::OrderFlow::UI::PickView &v, const app::OrderFlow::Pick *pick) {
   app::OrderFlow::Filter &f = v.filter;
 
-  // ST/Listed/Board 与 Market → ASSET 共用控件 (lib/kit/widget/AssetFilter.hpp);
+  // ST/Listed/Board 与 Market → ASSET 共用控件 (shared/gui/widget/AssetFilter.hpp);
   // risk_warn 有 3=退市整理期, 所以 ST 要全 4 个价位
   bool changed = kit::assetfilter::common_filters("of", true, f.st, f.listed, f.board);
 

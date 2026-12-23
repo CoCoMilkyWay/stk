@@ -1,3 +1,4 @@
+#include "lib/rule/Geo.hpp"
 #include "market/gui/tab/lines/View.hpp"
 
 #include <algorithm>
@@ -55,11 +56,11 @@ Mix mix(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &f
   const size_t D = axis.size();
   assert(D > 0);
   // 腿层 g 的行 ts → 槽
-  const auto slot_of = [](const factor::Geo &g, int ts) { return static_cast<size_t>(row_slot(static_cast<size_t>(g.minute(ts)))); };
+  const auto slot_of = [](const rule::Geo &g, int ts) { return static_cast<size_t>(row_slot(static_cast<size_t>(g.minute(ts)))); };
   std::array<int, kSlots> col; // [槽] 格列 (−1 = 无腿在此收行)
   col.fill(-1);
   for (const LinesLeg &lg : legs) {
-    const factor::Geo g = factor_level(lg.b->lv).geo();
+    const rule::Geo g = factor_level(lg.b->lv).geo();
     for (int ts = 0; ts < g.S; ++ts)
       col[slot_of(g, ts)] = 0;
   }
@@ -88,7 +89,7 @@ Mix mix(const std::vector<base::Ymd> &axis, const LineSrc &s, const rule::Fee &f
   std::vector<double> buy(D, 0.0);
   for (size_t q = 0; q < legs.size(); ++q) {
     const alpha::app::PortfolioLedger &b = *legs[q].b;
-    const factor::Geo g = factor_level(b.lv).geo();
+    const rule::Geo g = factor_level(b.lv).geo();
     const size_t S = static_cast<size_t>(g.S);
     assert(static_cast<size_t>(b.ret.P) == b.dates.size() * S);
     const LedgerLine bl(legs[q]);

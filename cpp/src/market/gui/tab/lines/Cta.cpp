@@ -1,14 +1,15 @@
 // Market→CTA 页: 左 = 三图 (价格与中线 / 档线, 底色 = 仓位 / 净值 / 回撤, 共一条 x) + 区间条, 其右 = 中栏 (设定 / 参数轨迹 / 光标处参数 / 视野内指标; 与右表分右栏) — 见 TabLines.hpp
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/lines/Common.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "implot_internal.h"         // GetItem (图例显隐)
-#include "lib/base/time/Date.hpp"    // dash
-#include "lib/kit/chart/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
-#include "lib/kit/chart/Legend.hpp"  // 参数轨迹图例矩阵
-#include "lib/kit/task/Task.hpp"     // status_color
-#include "lib/kit/widget/Widget.hpp" // 面板 / 表格样式 / btn_bar
+#include "implot_internal.h"            // GetItem (图例显隐)
+#include "lib/base/time/Date.hpp"       // dash
+#include "shared/gui/chart/DayAxis.hpp" // DayAxis / range_plot; 经 Chart.hpp: 图内刻度字, 经 Palette.hpp: kUp / kDn
+#include "shared/gui/chart/Legend.hpp"  // 参数轨迹图例矩阵
+#include "shared/gui/task/Task.hpp"     // status_color
+#include "shared/gui/widget/Widget.hpp" // 面板 / 表格样式 / btn_bar
 
 #include <algorithm>
 #include <cassert>
@@ -787,7 +788,7 @@ void panel(const app::CtaService &service, const base::Progress &lib, CtaState &
     pick(name, kinds, pk);
   };
 
-  // 机制 (悬停只讲模型含义, 细节见 market/cta/Model.hpp · Tune.hpp · Trace.hpp):
+  // 机制 (悬停只讲模型含义, 细节见 market/engine/cta/Model.hpp · Tune.hpp · Trace.hpp):
   //   band = 档线间距, 日频, 日内线性过渡到前一交易日收盘时的值; 止损 / 跟随线漂移都以它计
   //   减仓 = 快线 (固定 5 日, 不调) 往逆向挪一个 band 为中线, 第 j 份的预期卖出线 = 中线 − j × band; 选参窗只管就绪 (窗内根数不足一半 = 买入持有)
   //   跟随 = 跟随买入 / 卖出线朝价漂的模型 (两向镜像, 各份成交时定参); 每日以窗内卖出各笔的中位夏普拟岭回归曲面选参, 5 日阻尼

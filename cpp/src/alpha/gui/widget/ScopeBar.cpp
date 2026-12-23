@@ -1,10 +1,10 @@
 #include "alpha/gui/widget/ScopeBar.hpp"
 
-#include "features/store/file/Lib.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Widget.hpp"
-#include "lib/state/PoolOrder.hpp"
-#include "lib/state/SharedData.hpp"
+#include "features/engine/store/file/Lib.hpp"
+#include "shared/app/PoolOrder.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include "imgui.h"
 
@@ -55,7 +55,7 @@ bool scope_bar(ScopeBarState &s, state::SharedData &data, uint64_t files_gen) {
       for (const factors::FactorLevel &l : factors::kFactorLevels) {
         const factors::FactorDir d = factors::factor_dir_of(key, l.id);
         s.level_files[l.id] = d.files().size();
-        s.level_weights[l.id] = disk::list(d.weight, d.key).size();
+        s.level_weights[l.id] = d.weight_count();
       }
     }
     if (repool) { // 进页 / 换池: 切到该池最低频的有权重的层, 都没有则最低频的有因子基的层 (都没有 → 不动)

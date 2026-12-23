@@ -1,12 +1,12 @@
 #include "agent/gui/widget/Controls.hpp"
-#include "agent/base/Text.hpp"
-#include "agent/tools/ask_human/AskHuman.hpp"
+#include "agent/engine/base/Text.hpp"
+#include "agent/engine/tools/ask_human/AskHuman.hpp"
 #include "lib/base/text/Format.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/kit/table/Columns.hpp"
+#include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/table/Columns.hpp"
 
 #include "implot.h"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -4,10 +4,9 @@
 
 #include "live/gui/tab/TabBoard.hpp"
 
-#include "features/schema/Pool.hpp" // 池的显示名 (子池表的别名)
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/state/SharedData.hpp"
-#include "live/trade/Attrib.hpp" // split: 归属的一帧
+#include "features/engine/schema/Pool.hpp" // 池的显示名 (子池表的别名)
+#include "live/engine/trade/Attrib.hpp"    // split: 归属的一帧
+#include "shared/gui/chart/Palette.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h"

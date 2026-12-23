@@ -2,10 +2,10 @@
 
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
-#include "lib/kit/chart/Palette.hpp" // tint / band_col
-#include "lib/kit/table/Sheet.hpp"   // SheetCol / SheetCell / draw_cell
-#include "lib/kit/widget/Widget.hpp" // 面板 / 表格样式
 #include "market/gui/tab/TabAsset.hpp"
+#include "shared/gui/chart/Palette.hpp" // tint / band_col
+#include "shared/gui/table/Sheet.hpp"   // SheetCol / SheetCell / draw_cell
+#include "shared/gui/widget/Widget.hpp" // 面板 / 表格样式
 
 #include <span>
 #include <string_view>

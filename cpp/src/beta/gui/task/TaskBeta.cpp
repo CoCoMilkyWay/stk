@@ -11,8 +11,8 @@
 #include "beta/gui/tab/TabRisk.hpp"
 #include "beta/gui/tab/TabStyle.hpp"
 #include "features/gui/tab/TabCompute.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/task/Task.hpp"
 
 #include "imgui.h"
 

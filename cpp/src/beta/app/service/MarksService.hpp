@@ -1,7 +1,7 @@
 // MarksService — 后台持有近期事件, 整件发布各池当日在挂的标记
 #pragma once
 
-#include "beta/risk/Marks.hpp"
+#include "beta/engine/risk/Marks.hpp"
 #include "lib/base/thread/Progress.hpp"
 #include "lib/base/thread/Service.hpp"
 

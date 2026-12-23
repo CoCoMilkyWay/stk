@@ -1,0 +1,141 @@
+#pragma once
+
+#include "alpha/engine/factors/load/Domain.hpp"
+#include "alpha/engine/factors/load/Input.hpp"
+#include "alpha/engine/factors/model/Result.hpp"
+#include "lib/factor/stat/model/View.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace alpha::factors {
+
+// 一块 = 评估域日 [d0, d1): 前带 [d0, s0) 只给回看 / lag / 交接链, 统计日 [s0, s1), 后带 [s1, d1) 只给续持; 首块 d0 = 0 (含整段预热)
+struct Chunk {
+  size_t d0 = 0, s0 = 0, s1 = 0, d1 = 0;
+  int days() const { return static_cast<int>(d1 - d0); }
+};
+// 前后带日数; whole = 整期一块 (无带)
+struct Bands {
+  int front = 0, back = 0;
+  bool whole = false;
+};
+// 分块计划: 每日装载 / 工作区按块计, 常驻按全期计。
+struct Plan {
+  std::vector<Chunk> chunks;
+  int D = 0; // 每块统计日上限
+  double load = 0.0, work = 0.0, fixed = 0.0;
+  double host = 0.0;  // 宿主可用预算 (字节, 已扣 fixed)
+  double vram = 0.0;  // 显存可用预算 (字节; 无显存需求 → 0)
+  double cache = 0.0; // 全部块的装载量 (字节)
+  int max_days() const;
+  double max_work() const { return max_days() * work; }
+};
+
+// ---- 两侧规格与平面: X ↔ Y 同形 (形状 = 契约 Span, 整块 t_lo = t_back = 0) ----
+using factor::stat::Span;
+// 评估域全段 (含预热) 的形状
+inline Span dom_shape(const Domain &dm, int seg) { return {static_cast<int>(dm.days.size()) * seg, static_cast<int>(dm.rs.axis.size()), factor::geo_of(seg)}; }
+// 线性字节式 (探针 / 账的常驻与暂存; 按评估域形状现乘): cell · T·A + row · T + day · 日数
+struct Bytes {
+  double cell = 0.0, row = 0.0, day = 0.0;
+  constexpr Bytes operator+(const Bytes &o) const { return {cell + o.cell, row + o.row, day + o.day}; }
+  constexpr Bytes operator*(double k) const { return {cell * k, row * k, day * k}; }
+  constexpr bool empty() const { return !cell && !row && !day; }
+  double at(const Span &sh) const { return cell * static_cast<double>(sh.n()) + row * sh.T + day * sh.days(); }
+};
+// Y 规格 (门控恒装; X 一侧 = 叶表 Need::x)
+struct YSpec {
+  rule::Holds hd;          // 标签的持有期
+  bool imp = false;        // 冲击平面 (全部金额段; 成本模型现算)
+  bool ry = false;         // 标签秩 (Stat 根 · CPU)
+  std::string key() const; // Y 的身份 (装载 / 缓存 / 设备标签会话按它) = 持有期 + 冲击 (含成本模型代号)
+};
+inline constexpr double kPlaneBytes = 5.0;
+
+struct YCore {
+  std::vector<uint8_t> gate;
+  std::vector<uint8_t> eo;
+};
+// 一个持有期的标签平面 = 契约 LabelPlanes (做多 lv / 名义 nv (只偏移型) / 有效位 m + 逐行池基准 mk / 满仓 cap)
+using factor::stat::LabelPlanes;
+
+struct XPlanes {
+  std::vector<const Leaf *> v; // [LeafId] 钉住的叶; nullptr = 不在块上
+  const Leaf *find(LeafId id) const { return id < v.size() ? v[id] : nullptr; }
+};
+struct YPlanes {
+  const uint8_t *gate = nullptr;
+  const uint8_t *eo = nullptr;
+  rule::Holds hd;
+  const LabelPlanes *labels[rule::kHoldCount] = {}; // [hd 下标]
+  const uint16_t *ry[rule::kHoldCount] = {};        // [hd 下标]
+  factor::stat::Impact imp;                         // 块首的冲击平面 [金额段][侧] (账集 Book.hpp; 不装 = 空) + 封顶 (作用域成本口径 CostSpec::top)
+};
+// 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
+factor::stat::Labels labels_of(const YPlanes &y);
+
+// 块视图 (自述): 评估域日段 ck 的钉住平面, 块号 k / 末块 last (止于评估期末) (x_gen = 层|域|日段|代, gen = x_gen + YSpec); s = 块形 + 统计行 [t_lo, t_hi) (X ↔ Y 同形);
+//   u0 = 块行 0 的评估期行 (块行 t ↔ 评估期行 u0 + t; 首块含预热, 为负), u_lo() = 统计首行的评估期行; load_s = 本块装载用时 (秒; 全部命中缓存 = 0)
+struct Block {
+  Chunk ck;
+  size_t k = 0;
+  bool last = false;
+  Span s;
+  int u0 = 0;
+  uint64_t x_gen = 0, gen = 0;
+  double load_s = 0.0;
+  XPlanes x;
+  YPlanes y;
+  std::vector<std::shared_ptr<const void>> pins;
+  int u_lo() const { return u0 + s.t_lo; }
+};
+std::vector<const factor::HostPlane *> leaves_of(const Block &c, std::span<const LeafId> ids);
+
+// 统计日窗 [lo, hi) (评估期日; 缺省 = 全期): 一趟只装统计日与之相交的块
+struct Days {
+  size_t lo = 0, hi = SIZE_MAX;
+};
+
+// 前后带: 前带 = 回看 look 行 + 最长持有期 (rAC lag / 前一批) 折日 + 交接链 kChainDays 日 (只同刻型的链跨日; 分钟型的链不出当日, 锚点型不交接);
+//   后带 = 最长持有期折日 (续持 / 整批平仓的 E 价点)
+inline Bands bands_of(int look, const rule::Holds &hd, int seg) {
+  const int h = factor::stat::hold_reach(hd, seg);
+  bool same = false;
+  for (int i = 0; i < hd.n; ++i)
+    same = same || hold_kind(hd.k[i]) == rule::HoldKind::Same;
+  return {(look + h + seg - 1) / seg + (same ? rule::kChainDays : 0), (h + seg - 1) / seg};
+}
+
+// 一个作业对装载与预算的全部要求 (块消费者 need() 给: ForestPass ⇄ BasketPass; 交给 open_job 前可改: Inspect 整期一块 / Agent 观察另加 K 线叶 / 前后带 / 工作量; 定域后改了交 plan_job 重排)
+struct Need {
+  std::vector<LeafId> x; // X 叶
+  YSpec y;               // Y 规格
+  Bands bands;           // 前后带 (whole = 整期一块: 装不下即封顶年数)
+  Bytes work, dev;       // 块级宿主工作区 / 显存
+  Bytes fixed;           // 趟级宿主常驻
+};
+
+// 一个作业 = 需求 n + 评估域 dm + 分块 P (open_job 定后只读; 块消费者 / 探针的 init ⇄ finish 读它; 可跑多趟); 作用域 sc 须活过作业
+struct Job {
+  const FactorScope *sc = nullptr;
+  Need n;
+  Domain dm;
+  Plan P;
+  std::string why;
+  const FeatureTable &ft() const { return *sc->ft; }
+  double reserve() const { return P.max_work() + P.fixed; }
+  // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 冲击平面
+  int seg() const { return ft().seg; }
+  int A() const { return static_cast<int>(dm.rs.axis.size()); }
+  int days() const { return static_cast<int>(dm.stat_days()); }
+  int rows() const { return days() * seg(); }
+  const rule::Holds &hd() const { return n.y.hd; }
+  bool imp() const { return n.y.imp; }
+};
+
+} // namespace alpha::factors

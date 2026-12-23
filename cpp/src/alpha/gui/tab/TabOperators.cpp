@@ -1,13 +1,13 @@
 #include "alpha/gui/tab/TabOperators.hpp"
 #include "lib/base/text/Format.hpp"
-#include "lib/factor/eval/GpuRun.hpp" // device_name: GPU 型号显示
-#include "lib/kit/table/Sheet.hpp"    // sheet_sort / sheet_order: 表头排序
-#include "lib/kit/task/Task.hpp"      // status_color: 全局色表, 行状态着色不自配颜色
-#include "lib/kit/widget/Latex.hpp"   // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
+#include "lib/factor/eval/GpuRun.hpp"  // device_name: GPU 型号显示
+#include "shared/gui/table/Sheet.hpp"  // sheet_sort / sheet_order: 表头排序
+#include "shared/gui/task/Task.hpp"    // status_color: 全局色表, 行状态着色不自配颜色
+#include "shared/gui/widget/Latex.hpp" // Operands / Operator 列 LaTeX 渲染 (与特征表共用缓存)
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableSetColumnWidthAutoAll (强制列宽贴合)
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -72,7 +72,7 @@ constexpr OpCol kOpCols[] = {
      "• ORDER    序统计\n"
      "• RECUR    递推\n"
      "• 复合算子标最重一级\n"
-     "• 详见 lib/factor/contract/Contract.hpp【分类】"},
+     "• 详见 lib/factor/contract/Domain.hpp【分类】"},
     {"Stream ms", true,
      "stream (实盘路径, 逐资产逐点 push) 的 wall time\n"
      "• OpTable 算子的 golden: 正确性基准 + 耗时上界\n"
@@ -119,7 +119,7 @@ constexpr OpCol kOpCols[] = {
      "    ◦ 组 id 元只收 BIN / INT\n"
      "    ◦ 透传与取大取小一律写 REAL"},
     {"operator", false,
-     "算子定义 (OpTable.hpp, LaTeX); 符号沿用 features/schema/Schema.hpp\n"
+     "算子定义 (OpTable.hpp, LaTeX); 符号沿用 features/engine/schema/Schema.hpp\n"
      "• x_t / x_a  本资产 t 分钟值 / 同时刻资产 a 的值; t_D 段内位置\n"
      "• W_t        窗: EXPAND {s: 同日, s ≤ t}; ROLL {s: t−d < s ≤ t}\n"
      "• n / N      窗内 / 截面有效样本数\n"
@@ -132,7 +132,7 @@ constexpr OpCol kOpCols[] = {
      "用途与选型一句话 (给 agent 检索)\n"
      "• 写: 量什么; 怎么用 / 配什么\n"
      "• 不含实现 / 退化细节\n"
-     "• 退化与数值契约 → lib/factor/contract/Contract.hpp"},
+     "• 退化与数值契约 → lib/factor/contract/Domain.hpp"},
 };
 constexpr int kNumCols = static_cast<int>(std::size(kOpCols));
 

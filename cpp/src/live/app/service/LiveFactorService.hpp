@@ -1,6 +1,6 @@
-// 实盘因子服务 (Live → Board 各因子缓冲本的来源): Board 的各策略 (组合) × 新浪当日 → 各组合此刻的打分 (alpha/portfolios/LiveFactor.hpp)
-//   流程就绪 (lib/state/TaskState.hpp Flow) 后才有请求: 与写库不同代, 读库盘不加锁
-//   worker 独占, 一张池表: 池 → 日内特征库 intraday::Bar (features/intraday/Bar.hpp; 实盘面板按网格切片起点一份, 首个用到即后台起建, 与各库读盘重叠;
+// 实盘因子服务 (Live → Board 各因子缓冲本的来源): Board 的各策略 (组合) × 新浪当日 → 各组合此刻的打分 (alpha/engine/portfolios/live/LiveFactor.hpp)
+//   流程就绪 (shared/app/TaskState.hpp Flow) 后才有请求: 与写库不同代, 读库盘不加锁
+//   worker 独占, 一张池表: 池 → 日内特征库 intraday::Bar (features/engine/compute/intraday/Bar.hpp; 实盘面板按网格切片起点一份, 首个用到即后台起建, 与各库读盘重叠;
 //     子池先建上游 all.bar 的, 其临时整日供子池选股) + 实盘因子 LivePool (池内根集变了即重建);
 //     一个线程池; 换行情日即全部重建 (池 / 组合两表同清: 组合不可实时的原因只随条目与池变);
 //     数据代变了 (同步换进新数据, 不一定续算重启) 即不可实时的池与组合重判, 可实时的不动 (库没变, 临时整日已在内存)
@@ -12,8 +12,8 @@
 //   一池不可实时 (intraday::Bar::why) / 一组合不可实时 (live_why): 整组带原因发布, 不建
 #pragma once
 
-#include "alpha/portfolios/LiveFactor.hpp"
-#include "features/bar/minute/Bar1mDay.hpp"
+#include "alpha/engine/portfolios/live/LiveFactor.hpp"
+#include "features/engine/tier/bar/minute/Bar1mDay.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/base/time/Date.hpp"

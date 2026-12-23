@@ -6,7 +6,7 @@
 //         --T 是目标行数, 每层向上取整到整段数
 //   stream 是语义锚 (实盘路径); cpu 整张量一次算出参考平面, stream 与 gpu 各自与它比
 //   (cpu↔stream 紧容差互证, gpu↔cpu 松容差 —— 传递闭包覆盖三方).
-//   三份实现互不可见 (各自只 include Contract.hpp), 所以这套对拍不会空转.
+//   三份实现互不可见 (只共享算子契约), 所以这套对拍不会空转.
 //   分派表由 OpTable.hpp 展开: 表里有名字而某个后端没有同名 struct → 此处编译错.
 //
 //   比较口径 (契约): 掩码必须**逐位相等**; 有效位上 |Δ| ≤ atol + rtol·max(|a|,|b|).
@@ -20,8 +20,10 @@
 
 #include "lib/factor/check/Op.hpp"
 #include "lib/factor/check/Stat.hpp"
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Call.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
+#include "lib/factor/contract/Scalar.hpp"
 #include "lib/factor/cs/Cpu.hpp"
 #include "lib/factor/cs/Stream.hpp"
 #include "lib/factor/eval/Cpu.hpp"
@@ -180,9 +182,9 @@ int gen_tree(std::vector<GenNode> &pool, std::mt19937 &rng, int depth, int S) {
     std::vector<int> r;
     for (int i = 0; i < factor::expr::kOpCount; ++i) {
       const factor::expr::OpInfo &o = factor::expr::kOps[i];
-      const int k = o.arity == factor::kNary             ? -1 // N 元 (元数由表达式定) 不进随机树
-                    : factor::expr::detail::pointwise(i) ? 0
-                                                         : (o.a == factor::A::SELF ? 1 : (o.a == factor::A::ALL ? 2 : -1));
+      const int k = o.arity == factor::kNary     ? -1 // N 元 (元数由表达式定) 不进随机树
+                    : factor::expr::pointwise(i) ? 0
+                                                 : (o.a == factor::A::SELF ? 1 : (o.a == factor::A::ALL ? 2 : -1));
       if (k == kind)
         r.push_back(i);
     }

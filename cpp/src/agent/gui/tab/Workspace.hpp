@@ -4,8 +4,8 @@
 #include "agent/app/Output.hpp"
 #include "agent/app/Prompt.hpp"
 #include "agent/app/Remote.hpp"
-#include "agent/base/Config.hpp"
-#include "agent/mind/Mind.hpp"
+#include "agent/engine/base/Config.hpp"
+#include "agent/engine/mind/Mind.hpp"
 
 #include <atomic>
 #include <future>

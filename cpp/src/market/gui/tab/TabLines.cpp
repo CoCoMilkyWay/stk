@@ -1,11 +1,14 @@
 // Market 行情页 Lines: 头 / 布局 / 三级缓存 — 主图 / 区间条 = lines/Plot.cpp, 右图例 = lines/Sheet.cpp
 #include "market/gui/tab/TabLines.hpp"
+#include "alpha/app/hub/PortfolioState.hpp"
+#include "alpha/app/service/PortfolioService.hpp"
 #include "lib/disk/Json.hpp"
+#include "market/app/hub/MarketHub.hpp"
 
 #include "imgui.h"
-#include "lib/kit/task/Task.hpp"     // status_color
-#include "lib/kit/widget/Widget.hpp" // 面板
 #include "market/gui/tab/lines/Common.hpp"
+#include "shared/gui/task/Task.hpp"     // status_color
+#include "shared/gui/widget/Widget.hpp" // 面板
 
 #include <algorithm>
 #include <cassert>

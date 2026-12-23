@@ -1,10 +1,10 @@
 #include "beta/gui/tab/style/Common.hpp"
-#include "features/store/file/Lib.hpp" // pool_def / kAllAPool (全A 基准)
+#include "features/engine/store/file/Lib.hpp" // pool_def / kAllAPool (全A 基准)
 #include "lib/base/text/Format.hpp"
-#include "lib/kit/chart/HoverSync.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/widget/Tip.hpp"
+#include "shared/gui/chart/HoverSync.hpp"
+#include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include <algorithm>
 #include <array>

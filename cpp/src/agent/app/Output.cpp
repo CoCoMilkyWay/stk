@@ -1,10 +1,10 @@
 #include "agent/app/Output.hpp"
 #include "agent/app/Catalog.hpp"
 #include "agent/app/Prompt.hpp"
-#include "agent/base/Text.hpp"
-#include "agent/rig/Feed.hpp"
-#include "agent/tools/ask_human/AskHuman.hpp"
-#include "agent/tools/registry/Registry.hpp"
+#include "agent/engine/base/Text.hpp"
+#include "agent/engine/rig/Drill.hpp"
+#include "agent/engine/tools/ask_human/AskHuman.hpp"
+#include "agent/engine/tools/registry/Registry.hpp"
 
 #include "lib/disk/Disk.hpp"
 

@@ -20,8 +20,9 @@
 #pragma once
 
 #include "lib/base/thread/Service.hpp"
-#include "lib/factor/check/Op.hpp"
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/check/Diff.hpp"
+#include "lib/factor/contract/Domain.hpp"
+#include "lib/factor/contract/Param.hpp"
 
 #include <algorithm>
 #include <atomic>

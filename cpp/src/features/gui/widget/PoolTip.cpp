@@ -1,11 +1,11 @@
 #include "features/gui/widget/PoolTip.hpp"
-#include "features/store/file/Lib.hpp" // pool_def / kAllPoolTip / lib_key
+#include "features/engine/store/file/Lib.hpp" // pool_def / kAllPoolTip / lib_key
 #include "imgui.h"
 #include "lib/disk/Disk.hpp" // WeightFile (各池的正式因子权重) / LibManifest (库清单)
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Reorder.hpp"
-#include "lib/kit/widget/Tip.hpp"
-#include "lib/state/PoolOrder.hpp"
+#include "shared/app/PoolOrder.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Reorder.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include <algorithm>
 #include <array>

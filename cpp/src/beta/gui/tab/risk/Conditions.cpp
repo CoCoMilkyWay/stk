@@ -76,7 +76,7 @@ void cond_tip(const risk::CondStat &cs, size_t c) {
   if (d.fact == risk::Fact::Title)
     card.row("进入词", std::string(d.any)).row("排除词", d.none.empty() ? std::string(base::kNa) : std::string(d.none));
   else
-    card.row("源", "数据条件 (beta/risk/Fact.hpp): 每次触发合成一篇, 标题 = 读数");
+    card.row("源", "数据条件 (beta/engine/risk/Fact.hpp): 每次触发合成一篇, 标题 = 读数");
   card.row("库外事件", std::to_string(cs.outside));
   overlap_rows(card, cs);
   card.note(years.empty() ? "无事件" : "按年: " + years);
@@ -115,7 +115,7 @@ void condition_sheet(TabRiskState &ui, const app::RiskResult &r) {
                     "• 时长不上牌: 标的上自事件起挂到风险解除 (解除列), 越近解除越淡; 多件同时挂着只显最强的一件, 其后 +N = 另有的件数",
               0, false};
     case kCName:
-      return {"条件", "条件表 beta/risk/Cond.hpp (悬停 = 情形 / 关键词 / 重叠 / 按年事件数); 点行 = 选中\n强度弱的行淡出 (不给卖出方案)"};
+      return {"条件", "条件表 beta/engine/risk/Cond.hpp (悬停 = 情形 / 关键词 / 重叠 / 按年事件数); 点行 = 选中\n强度弱的行淡出 (不给卖出方案)"};
     case kCEvents:
       return {"事件", "计入的事件数 (过滤后; 少于 50 件标红) + 括号里的过滤比例 = 计入 / 该条件去重后的全部事件\n不在库内 / 反应日不在市 / 不在池的不计", 0, true};
     case kCStrength:

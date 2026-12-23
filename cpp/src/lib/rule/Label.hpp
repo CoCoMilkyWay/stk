@@ -1,4 +1,4 @@
-// 标签协议的唯一真相: 持有期表 HOLDS / 冲击金额段 LABEL_AMTS / 交易时钟与结清窗 / 持有期 × 层 Hold + 协议表 1 / 2
+// 标签协议的唯一真相: 持有期表 HOLDS / 交易时钟与结清窗 / 持有期 × 层 Hold + 协议表 1 / 2
 //   写端 (features 标签节点; 字段表宏经 FieldsGenerated 引入本头) 与评估端 (factor Stat / 算子 / gui engine) 同一份, 本头只依赖标准库与 lib/rule/Geo.hpp / lib/rule/AClock.hpp.
 //   持有期的身份 = HoldId (表下标 = LB 组序 = 时间序); 族 / 天数由 hold_kind / hold_n 取 (主机 / 设备两用), 文字由 token 表取;
 //   落在一层上的全部几何 (行数 / 开仓 / 交接 / 平仓行 / 记日 / 可知行 / 资金口径) = Hold (hold_on; 扫出的导出量 span / reach 查编译期表 kHoldGeom).
@@ -107,54 +107,9 @@ inline constexpr const char *kHoldToken[] = {HOLDS(HOLD_TOKEN_ONE)};
 static_assert(sizeof(kHoldToken) / sizeof(kHoldToken[0]) == kHoldCount);
 inline std::string_view hold_token(HoldId h) { return kHoldToken[h]; }
 // 显示名: "5m" / "close" / "T+1开" / "T+2"
-inline std::string hold_name(HoldId h) {
-  switch (hold_kind(h)) {
-  case HoldKind::Open:
-    return "T+" + std::to_string(hold_n(h)) + "开";
-  case HoldKind::Same:
-    return "T+" + std::to_string(hold_n(h));
-  default:
-    return kHoldToken[h];
-  }
-}
+std::string hold_name(HoldId h);
 // token → 持有期; 不在表里 → false
-inline bool hold_parse(std::string_view s, HoldId &h) {
-  for (int i = 0; i < kHoldCount; ++i)
-    if (s == kHoldToken[i]) {
-      h = static_cast<HoldId>(i);
-      return true;
-    }
-  return false;
-}
-
-// ---- 冲击金额段 AmountId (= 每笔吃单金额, 万元升序; 成本口径只选其一): 冲击平面 = 成本模型 (alpha/cost/Model.hpp) 在各价点吃该金额的两侧冲击;
-//   平面 / 流水一律按它索引, 要冲击即全部金额段一起装 (口径段只在读流水时选)
-#define LABEL_AMTS(X, ...) X(5, __VA_ARGS__) X(30, __VA_ARGS__)
-#define AMT_ID_ONE(a, ...) kAmt##a##w,
-enum AmountId : uint8_t { LABEL_AMTS(AMT_ID_ONE) kAmtCount };
-#undef AMT_ID_ONE
-#define AMT_WAN_ONE(a, ...) a,
-inline constexpr int kAmountWan[] = {LABEL_AMTS(AMT_WAN_ONE)};
-#undef AMT_WAN_ONE
-static_assert(sizeof(kAmountWan) / sizeof(kAmountWan[0]) == kAmtCount);
-static_assert([] {
-  for (int k = 1; k < kAmtCount; ++k)
-    if (kAmountWan[k] <= kAmountWan[k - 1])
-      return false;
-  return true;
-}(),
-              "LABEL_AMTS 须严格升序");
-constexpr int amount_wan(AmountId a) { return kAmountWan[a]; } // 万元
-inline std::string amount_name(AmountId a) { return std::to_string(amount_wan(a)) + "w"; }
-// 万元 → 金额段; 不在表里 → false
-inline bool amount_of_wan(int wan, AmountId &a) {
-  for (int i = 0; i < kAmtCount; ++i)
-    if (kAmountWan[i] == wan) {
-      a = static_cast<AmountId>(i);
-      return true;
-    }
-  return false;
-}
+bool hold_parse(std::string_view s, HoldId &h);
 
 // ---- 集合 = IdList (唯一表示: 成员按 id 升序, 下标 i ↔ 第 i 个成员; 评估端的紧凑数组按它排) ----
 template <class Id, int N>
@@ -236,7 +191,7 @@ static_assert(kPendDays == 26, "LABEL_DELAY_NOTE 的天数随 kPendDays − 1 �
 //     | 环节       | 规则                                                                                                      | 落在              |
 //     |------------|-----------------------------------------------------------------------------------------------------------|-------------------|
 //     | 可成交判据 | 分钟价点 (Tradable): 可买 = low < 涨停 − ε, 可卖 = high > 跌停 + ε; 开盘 / 收盘撮合价同式; 涨跌停 NaN → 可成交 | LabelBar          |
-//     |            | 因子评估 (Stat) 另取【涨跌停都不交易】: 任一侧封板的价点两侧都不成交 (lib/factor/stat/Contract.hpp eo_no_limit)  | Load eo_cell      |
+//     |            | 因子评估 (Stat) 另取【涨跌停都不交易】: 任一侧封板的价点两侧都不成交 (lib/factor/stat/model/Mode.hpp eo_no_limit)  | Load eo_cell      |
 //     | 开仓       | 组合只做多: E 价点可买才新建; 交接的续持者不必成交 (真持有); 不顺延开仓                                  | Stat【仓位感知】  |
 //     | 续持       | 下一批交接且同组合 → 不真平仓, 名义价点估值 (lv 或 nv)                                                    | Stat【仓位感知】  |
 //     | 平仓       | 名义价点卖不出或名义日停牌 → 顺延到之后首个可卖价点; 行所在日起 kPendDays − 1 个交易日仍未平 → 最近收盘价结清 | 标签              |

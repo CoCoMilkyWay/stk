@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/rule/Label.hpp" // AmtId
+#include "lib/rule/Amount.hpp"
 
 #include <algorithm>
 
@@ -73,7 +73,7 @@ struct Fee {
 };
 
 // 留仓偏离带 (总仓位的比例, 定死): 留仓的票偏离目标权超过它才调回目标 (超配减 / 欠配补), 否则不动; 建仓 / 清仓不受它限.
-//   回测调仓缓冲本 (lib/factor/stat/Book.hpp) ⇄ 实盘一键调仓 (live/trade/Rebal.hpp) 同一条
+//   回测调仓缓冲本 (lib/factor/stat/book/Book.hpp) ⇄ 实盘一键调仓 (live/engine/trade/Rebal.hpp) 同一条
 inline constexpr double kRebalBand = 0.01;
 
 // 成本口径 (Config 持有一份; 因子评估 / 组合 / 篮子 / Agent 同读): 金额段 amount (每笔吃单金额) + 冲击封顶 top (比率; 账集 Book 逐格 min(冲击, top), 卖不出量付 top)

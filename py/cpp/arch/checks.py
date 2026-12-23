@@ -6,7 +6,7 @@ from pathlib import Path
 from .graph import Includes
 from .layout import camel, home, module, real_subdirs, rel, snake, ui, unit
 from .readme import check_readme
-from .rules import DEPS, DUP_LINES, EXTRA, LEVELS, PRIVATE, RANK, ROOTS, SRC, SUBDIRS
+from .rules import DEPS, DUP_LINES, EXTRA, LEVELS, PRIVATE, RANK, ROOTS, SRC, SUBDIRS, TEMPLATES
 
 IMGUI = re.compile(r'^\s*#\s*include\s+[<"](imgui|implot)', re.M)
 NS_OPEN = re.compile(r"^namespace ([\w:]*) ?\{")
@@ -53,6 +53,8 @@ def check_deps(edges: list[tuple[str, str]]) -> list[str]:
     bad, used = [], {}
     for a, b in edges:
         ma, mb = module(a), module(b)
+        if mb and not (SRC / b).is_file():
+            bad.append(f"[引用] {a} → {b} 不存在")
         if ma and mb and ma != mb:
             used.setdefault((ma, mb), f"{a} → {b}")
     for (ma, mb), eg in sorted(
@@ -137,7 +139,8 @@ def check_ui(texts: dict[str, str]) -> list[str]:
                     ret == result and fn == name and args.split() == params.split()
                     for ret, fn, args in definitions
                 ):
-                    bad.append(f"[界面] {r} ⇄ {impl}: render_tab_{name} 声明与定义须一致")
+                    bad.append(
+                        f"[界面] {r} ⇄ {impl}: render_tab_{name} 声明与定义须一致")
             for state, var in re.findall(r"\b(Tab\w+State)\s*&\s*(\w+)", params):
                 if state != stem + "State" or var != "ui" or not params.rstrip().endswith("&ui"):
                     bad.append(f"[界面] {r}: 末参数须为 {stem}State &ui")
@@ -157,7 +160,8 @@ def check_ui(texts: dict[str, str]) -> list[str]:
         ):
             m = TAB_IDX.search(t)
             names = (
-                [re.match(r"\s*(\w*)", x).group(1) for x in m.group(1).split(",")]
+                [re.match(r"\s*(\w*)", x).group(1)
+                 for x in m.group(1).split(",")]
                 if m
                 else []
             )
@@ -230,7 +234,8 @@ def check_namespaces(texts: dict[str, str]) -> list[str]:
         if not got:
             continue
         h = home(d)
-        subs = {q.stem.lower() for q in p.parent.glob("*.hpp")} | {p.stem.lower()}
+        subs = {q.stem.lower()
+                for q in p.parent.glob("*.hpp")} | {p.stem.lower()}
         if p.suffix in (".cuh", ".cu"):
             subs.add("gpu")
         ok = {h} | {f"{h}::{s}" for s in subs} | set(EXTRA.get(d, "").split())
@@ -268,7 +273,8 @@ def check_private(edges: list[tuple[str, str]]) -> list[str]:
 def dup_form(line: str) -> str | None:
     s = re.sub(r"\s+", " ", line.split("//", 1)[0]).strip()
     return (
-        None if not s or s.startswith("#") or re.fullmatch(r"[{}()\[\];, ]*", s) else s
+        None if not s or s.startswith("#") or re.fullmatch(
+            r"[{}()\[\];, ]*", s) else s
     )
 
 
@@ -280,7 +286,8 @@ def check_dups(texts: dict[str, str]) -> list[str]:
         ]
         for k in range(len(rows) - DUP_LINES + 1):
             a, la = first.setdefault(
-                "\n".join(s for _, s in rows[k : k + DUP_LINES]), (r, rows[k][0])
+                "\n".join(
+                    s for _, s in rows[k: k + DUP_LINES]), (r, rows[k][0])
             )
             if a != r:
                 hits.setdefault((a, r), (la, rows[k][0]))
@@ -290,9 +297,56 @@ def check_dups(texts: dict[str, str]) -> list[str]:
     ]
 
 
+def check_sources(units: list[str]) -> list[str]:
+    cmake = TEMPLATES.parent / "cmake"
+    bad = []
+
+    def tables(name, keys):
+        text = re.sub(r"#.*", "", (cmake / name).read_text())
+        return {
+            key: body.split()
+            for key, body in re.findall(rf"set\(({keys})\s+([^()]*)\)", text)
+        }
+
+    def partition(label, groups):
+        owners = {}
+        for group, paths in groups.items():
+            for path in paths:
+                if path in owners:
+                    bad.append(
+                        f"[{label}] 重复: {path} ({owners[path]} / {group})")
+                owners[path] = group
+        for path in sorted(set(units) ^ owners.keys()):
+            reason = "缺少源码" if path in owners else "未归档"
+            bad.append(f"[{label}] {reason}: {path}")
+
+    partition("数学档", tables("Math.cmake", r"MATH_(?:FAST|PRECISE)"))
+    # 只读显式清单。shim 由目录确定，app 收余集；配置期仍以 assert_partition 为准。
+    targets = tables("Sources.cmake", r"SRC_(?:FACTOR_CORE|OP_CHECK|MAIN)")
+    options = (cmake / "Options.cmake").read_text()
+    variants = tables("Options.cmake", r"(?:GUI|GPU)_BACKEND_\w+_SRC")
+    for axis, values in re.findall(r"^axis\(((?:GUI|GPU)_BACKEND)\s+([^)]+)\)", options, re.M):
+        for value in values.split():
+            key = f"{axis}_{value}_SRC"
+            if len(variants.get(key, [])) != 1:
+                bad.append(f"[源表] {key} 须有一个后端实现")
+            targets[key] = variants.pop(key, [])
+    for key in variants:
+        bad.append(f"[源表] 未注册后端: {key}")
+    targets["SRC_SHIM"] = [p for p in units if p.startswith(
+        "live/engine/client/tdx/shim/")]
+    for key in ("SRC_MAIN", "SRC_OP_CHECK", "SRC_FACTOR_CORE", "SRC_SHIM"):
+        if not targets.get(key):
+            bad.append(f"[源表] 缺少目标源码: {key}")
+    targets["SRC_APP"] = sorted(set(units).difference(*targets.values()))
+    partition("源表", targets)
+    return bad
+
+
 def violations(texts: dict[str, str], graph: Includes) -> list[str]:
     return (
-        check_deps(graph.edges)
+        [f"[模块] {r} 未归属" for r in texts if r != "Main.cpp" and not module(r)]
+        + check_deps(graph.edges)
         + check_subdirs(graph.edges)
         + check_pure()
         + check_app(texts)
@@ -300,6 +354,7 @@ def violations(texts: dict[str, str], graph: Includes) -> list[str]:
         + check_tabs(graph.edges)
         + check_namespaces(texts)
         + check_private(graph.edges)
+        + check_sources(graph.units)
         + graph.check()
         + check_readme()
         + check_dups(texts)

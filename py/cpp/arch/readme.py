@@ -8,15 +8,17 @@ from .layout import expand, seg_match
 from .rules import ROOT
 
 # README 目录树 (首个 stk/ 代码块) → 写了的文件 / 目录 / 叶目录 (相对仓库根, 可含 <…>)
+
+
 def readme_tree() -> tuple[set[str], set[str], set[str]]:
     text = (ROOT / "README").read_text(encoding="utf-8")
-    block = text[text.index("\nstk/\n") + 6 :]
+    block = text[text.index("\nstk/\n") + 6:]
     block = block[: block.index("```")]
     rows = []
     for line in block.split("\n"):
         m = re.search(r"(├── |└── )", line)
         if m:
-            name = line[m.end() :].split("#")[0].strip()
+            name = line[m.end():].split("#")[0].strip()
             items = [
                 e for part in name.split(" / ") for t in part.split() for e in expand(t)
             ]
@@ -55,6 +57,7 @@ def check_readme() -> list[str]:
             "--exclude-standard",
             "cpp/src",
             "py",
+            "micro400",
         ],
         cwd=ROOT,
         capture_output=True,
@@ -63,9 +66,11 @@ def check_readme() -> list[str]:
     ).stdout
     have = sorted(p for p in out.split("\0") if p and (ROOT / p).exists())
     have_dirs = sorted(
-        {"/".join(p.split("/")[:k]) for p in have for k in range(1, p.count("/") + 1)}
+        {"/".join(p.split("/")[:k])
+         for p in have for k in range(1, p.count("/") + 1)}
     )
-    covered = lambda r: any(
+
+    def covered(r): return any(
         seg_match(lf, "/".join(r.split("/")[:k]))
         for k in range(1, r.count("/") + 1)
         for lf in leaves
@@ -88,7 +93,7 @@ def check_readme() -> list[str]:
             if not any(seg_match(x, p) for x in files):
                 bad.append(f"[README] 没写: {p}")
     for e in sorted(files | dirs):
-        if not e.startswith(("cpp/src", "py")):
+        if not e.startswith(("cpp/src", "py", "micro400")):
             continue
         hit = (
             any(seg_match(e, x) for x in have + have_dirs)

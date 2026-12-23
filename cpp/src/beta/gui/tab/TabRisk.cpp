@@ -1,10 +1,10 @@
 #include "beta/app/hub/RiskHub.hpp"
+#include "beta/engine/risk/Model.hpp"
 #include "beta/gui/tab/risk/Common.hpp"
-#include "beta/risk/Model.hpp"
+#include "features/engine/store/file/Lib.hpp" // feature_pools
 #include "features/gui/widget/PoolTip.hpp"
-#include "features/store/file/Lib.hpp" // feature_pools
-#include "lib/kit/task/Task.hpp"       // status_color
-#include "lib/state/SharedData.hpp"    // 费率 / asset::Info / 池调序
+#include "shared/app/SharedData.hpp" // 费率 / asset::Info / 池调序
+#include "shared/gui/task/Task.hpp"  // status_color
 
 #include <algorithm>
 #include <cfloat>
@@ -48,7 +48,7 @@ constexpr const char *kRiskTip =
     "• 条件表: 缺省按强度排 (强在前); 检索框 = 条件名 / 组 / 关键词 / 情形含之\n"
     "• 右下档位条: 事件表 ⇄ 审阅清单 (调关键词用; 不受池筛, 不去重): 命中 = 看误报 · 被挡 = 进入词中而被排除词挡下, 看误杀 · 同组他中 = 同组别的条件中而本条件没中, 看漏召\n"
     "• 条件两源: 标题条件 (公告标题关键词; 备选以 | 分隔, 备选内以 & 连的词皆含) ⇄ 数据条件 (业绩预告 / 快报 / 股东户数 / 停复牌 / 面值 / 市值; 每次触发合成一篇, 标题 = 读数)\n"
-    "• 条件改关键词 = beta/risk/Cond.hpp (每条带正例 / 反例标题, 编译期核; 重编后进页即重扫)\n"
+    "• 条件改关键词 = beta/engine/risk/Cond.hpp (每条带正例 / 反例标题, 编译期核; 重编后进页即重扫)\n"
     "• 训练 = 各池 (全市场 + 池表各子池) 的全期统计 → 风控模型 output/beta/risk.json (条件 → 档 / 次日危险 / 最大跌幅 / 解除日; 标的前的风控牌按它挂, 当日警示表每日自动更新)\n"
     "  顺带写实验报告 output/run/beta/risk/report.md: 各池 × 全期 / 样本内 / 样本外的条件表 + 暴跌段的覆盖 + 样本内选出的组合在样本外的回避 + 找新条件的标题模板 + 全文缓存候选";
 

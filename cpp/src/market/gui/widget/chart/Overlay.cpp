@@ -1,13 +1,14 @@
 // 行情图的叠加图两种 (涨跌幅 = NAV 日内栏 / 累计净流入 = FLOW 页; 同一入口 render_overlay, 差异只在 kOverlayDefs) — 见 Chart.hpp
-#include "features/pool/Basket.hpp" // 0 轴净流入柱的默认标的 (全A.等)
+#include "features/engine/pool/BasketTable.hpp" // 0 轴净流入柱的默认标的 (全A.等)
 #include "lib/base/text/Format.hpp"
 #include "lib/base/thread/Stage.hpp"
-#include "lib/kit/chart/Chart.hpp" // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
-#include "lib/kit/chart/HoverSync.hpp"
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/widget/Tip.hpp"
-#include "lib/kit/widget/Widget.hpp" // btn_bar
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/widget/chart/Common.hpp"
+#include "shared/gui/chart/Chart.hpp" // EndTag / NowCross; 经 Palette.hpp: kUp / kDn / tint
+#include "shared/gui/chart/HoverSync.hpp"
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/widget/Tip.hpp"
+#include "shared/gui/widget/Widget.hpp" // btn_bar
 
 #include "imgui.h"
 #include "implot.h"

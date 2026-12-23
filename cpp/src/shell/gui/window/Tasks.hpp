@@ -1,5 +1,5 @@
 #pragma once
-#include "lib/kit/task/Task.hpp"
+#include "shared/gui/task/Task.hpp"
 
 #include <vector>
 

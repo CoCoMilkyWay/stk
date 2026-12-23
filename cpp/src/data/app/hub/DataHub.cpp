@@ -1,5 +1,5 @@
 #include "data/app/hub/DataHub.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

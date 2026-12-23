@@ -1,12 +1,12 @@
 #include "features/gui/tab/TabDistribution.hpp"
-#include "data/asset/Asset.hpp"
+#include "data/engine/asset/Asset.hpp"
 #include "features/gui/widget/Analysis.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cmath>

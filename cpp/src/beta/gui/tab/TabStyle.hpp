@@ -1,5 +1,5 @@
 // Beta→Style: 风格篮子的参数优选 (StyleService; 原料 = all.bar 库), 选定的子池写 output/config/beta/pools.json.
-//   右表 = 风格 (features/schema/Pool.hpp kStyleDefs, 名后计 落地 / 选中 的池数),
+//   右表 = 风格 (features/engine/schema/Pool.hpp kStyleDefs, 名后计 落地 / 选中 的池数),
 //     点一行 = 打开 (至多一个) = 按左上参数网格 (单选维 (端 / 只数 / 周期 / 权重) / 划分维 (ST / 板块 / 融资) / 过滤维 各维多选, 笛卡尔积; 见 schema/Pool.hpp Grid) 逐组选池回测,
 //     其下列全A 两条 (池表首两池, 行情页同一条, 随网格勾选的权重) + 各组的线 (全程切片为空的组不列):
 //     中文名 (各段按维, 不起作用的段灰; 落地蓝 / 新选橙 / 去掉红) | 平均年化 | 中位年化 | 平均夏普 | 中位夏普 (滚动一年窗) | 夏普分位 (累计中位夏普逐日截面分位的平均) | 最大回撤 | 年换手 (区间整段), 底色 = 组内名次;
@@ -12,17 +12,17 @@
 //     线色 = 中位夏普组内名次 (绿好 → 红差; 好的画在上), 悬停网格条某一维 = 按该维取值着色 (两值 = 蓝 / 橙, 多值 = 色环等分; 按钮字色即图例),
 //       悬停到其中一个取值 = 该取值的线提到最上 (不透明加粗), 其余淡出;
 //     细线 = 未选 (合计点数超上限按步长抽点), 粗线 = 有选池态 (缺省按态着色), 灰 = 全A, 悬停 (图上最近一条 / 表行) = 白粗线 + 逐维拆解提示 (features/gui/widget/PoolTip.hpp) + 表行亮, 粗线 / 悬停线尾标名;
-//       图上悬停时右表滚到该行居中, 悬停止回原位 (lib/kit/chart/HoverSync.hpp)
+//       图上悬停时右表滚到该行居中, 悬停止回原位 (shared/gui/chart/HoverSync.hpp)
 //   右表与 Market 各页同宽 (sheet_width)
 #pragma once
 
 #include "beta/app/service/StyleService.hpp" // StyleRequest
-#include "features/schema/Pool.hpp"          // Spec / Grid
+#include "features/engine/schema/Pool.hpp"   // Spec / Grid
 #include "lib/base/thread/Stage.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/chart/DayAxis.hpp" // DayRange
-#include "lib/kit/chart/HoverSync.hpp"
-#include "lib/kit/table/Sheet.hpp" // SheetSort
+#include "shared/gui/chart/DayAxis.hpp" // DayRange
+#include "shared/gui/chart/HoverSync.hpp"
+#include "shared/gui/table/Sheet.hpp" // SheetSort
 
 #include <array>
 #include <cstdint>

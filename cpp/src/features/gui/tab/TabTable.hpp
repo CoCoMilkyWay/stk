@@ -6,7 +6,7 @@
 #pragma once
 
 #include "features/app/analysis/Preview.hpp"
-#include "features/schema/Levels.hpp" // TierId
+#include "features/engine/schema/Identity.hpp" // TierId
 #include "lib/base/thread/Stage.hpp"
 
 #include <vector>

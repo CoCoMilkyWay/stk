@@ -3,11 +3,22 @@
 //   未开 CUDA 时链接 GpuRunStub.cpp, available() = false.
 #pragma once
 
-#include "lib/factor/contract/Contract.hpp"
-#include "lib/factor/stat/Contract.hpp"
-#include "lib/factor/stat/Fold.hpp"
+#include "lib/rule/Label.hpp"
 
+#include <cstddef>
 #include <cstdint>
+
+namespace factor {
+struct Fuse;
+struct Param;
+} // namespace factor
+namespace factor::stat {
+struct Span;
+struct Labels;
+struct Mode;
+struct Batch;
+struct StatOut;
+} // namespace factor::stat
 
 namespace factor::eval::gpu {
 
@@ -56,7 +67,7 @@ void run_fused(Session *s, const Fuse &f, const DevPlane *const *in, int n_in, D
 void run(int op, int n_in, const float *const *v, const uint8_t *const *m, const uint8_t *gm, float *ov, uint8_t *om, int T, int A,
          int seg, const Param &p, double *kernel_ms = nullptr);
 
-// Stat 评估算子 (lib/factor/stat/Gpu.cuh; 契约 lib/factor/stat/Contract.hpp): 一个常驻会话 = 一块 (chunk) 的形状 (Span 的 T / A / g) + 候选上限 Cmax + 持有期,
+// Stat 评估算子 (lib/factor/stat/reduce/Gpu.cuh; 契约 lib/factor/stat/model/Mode.hpp): 一个常驻会话 = 一块 (chunk) 的形状 (Span 的 T / A / g) + 候选上限 Cmax + 持有期,
 //   open → 每块 load 标签 (hd 空 = 只秩化, 跳过 load) → 每根 eval → close。StatOut 指向宿主, 设备出口按需分配复用。
 //   run_stat 一次性版 (op_check): 与 cpu::run_batch 同一份 Batch → StatOut; prep_ms / eval_ms 只计 kernel。
 struct StatSession;

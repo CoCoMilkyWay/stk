@@ -3,7 +3,7 @@
 #pragma once
 
 #include "live/app/hub/LiveHub.hpp"
-#include "live/broker/Trace.hpp"
+#include "live/engine/broker/Trace.hpp"
 
 #include <algorithm>
 #include <cassert>

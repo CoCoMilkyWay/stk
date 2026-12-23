@@ -1,10 +1,10 @@
-// 公告的界面件 (资产页公告页 / 个股行情面板五档下的小栏同一套; 数据 = data/asset/Notice.hpp 月件):
+// 公告的界面件 (资产页公告页 / 个股行情面板五档下的小栏同一套; 数据 = data/engine/asset/Notice.hpp 月件):
 //   类色 notice_col · 上一项的悬停卡 + 双击开附件 notice_hover · 选中标的的公告 Notices (键 = 轴码 + asset::Info 构建代: 每轮同步后月件可能重建)
 //   小栏 notice_strip = 占满当前区域余下的高: 首行类按钮 (一类一字, 开着的类 = 小栏列出 ∧ 个股日内 / K 线上标记 (chart/Stock.cpp), 默认 kNoticeMarks),
 //     其下新 → 旧, 一行 "月-日 · 类色点 · 标题" (超宽截掉), 风险类标红; 点中的一条 (NoticeSel) 小栏行与图上标记同亮
 #pragma once
 
-#include "data/asset/Notice.hpp"
+#include "data/engine/asset/Notice.hpp"
 #include "lib/base/thread/Stage.hpp"
 
 #include "imgui.h"

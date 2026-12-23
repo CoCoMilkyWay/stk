@@ -4,7 +4,7 @@
 #pragma once
 
 #include "features/app/hub/FeaturesHub.hpp"
-#include "features/compute/Layout.hpp" // compute::Layout
+#include "features/engine/compute/batch/Layout.hpp" // compute::Layout
 
 #include <vector>
 

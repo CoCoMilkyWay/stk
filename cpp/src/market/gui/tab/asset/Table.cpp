@@ -1,9 +1,10 @@
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/widget/RiskBadge.hpp"
-#include "features/store/file/Lib.hpp"    // kAllPoolName
-#include "imgui_internal.h"               // TableGetHoveredRow / TableGetRowIndex
-#include "lib/kit/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
+#include "features/engine/store/file/Lib.hpp" // kAllPoolName
+#include "imgui_internal.h"                   // TableGetHoveredRow / TableGetRowIndex
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/asset/Common.hpp"
+#include "shared/gui/widget/AssetFilter.hpp" // 筛选控件 (与 OrderFlow 共用)
 
 #include <map>
 
@@ -19,7 +20,7 @@ void filter_bar(TabAssetState &ui, const std::vector<data::asset::Item> &assets,
   if (ImGui::InputTextWithHint("##Search", "搜代码 / 名称 / 拼音首字母…", ui.search_buf.data(), ui.search_buf.size()))
     ui.filter.search = ui.search_buf.data();
 
-  // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (lib/kit/widget/AssetFilter.hpp).
+  // ST/Listed/Board: 与 Features → OrderFlow 共用控件 (shared/gui/widget/AssetFilter.hpp).
   // ST 只有 0..2 (st_level 口径, 无退市整理期一级); Listed 看 out_date 是否为 0
   ImGui::SameLine();
   kit::assetfilter::common_filters("Assets", false, ui.filter.st, ui.filter.listed, ui.filter.board);

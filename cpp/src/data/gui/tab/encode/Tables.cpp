@@ -1,8 +1,8 @@
 #include "data/gui/tab/encode/Common.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace data::gui::detail {
 

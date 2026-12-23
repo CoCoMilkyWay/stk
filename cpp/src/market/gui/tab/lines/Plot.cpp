@@ -1,16 +1,17 @@
 // Market 行情页主图 (NAV 资金曲线 ↔ VAL 估值 / MARGIN 两融 band) + 区间条 — 见 lines/Common.hpp
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/lines/Common.hpp"
 
 #include "imgui.h"
 #include "implot.h"
 #include "implot_internal.h" // GetItem (主图例显隐 / 线色)
 #include "lib/base/text/Format.hpp"
-#include "lib/base/time/Date.hpp"    // dash (现价十字时刻) / 日历日运算 (区间档位)
-#include "lib/kit/chart/DayAxis.hpp" // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
-#include "lib/kit/chart/HoverSync.hpp"
-#include "lib/kit/chart/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
-#include "lib/kit/widget/Tip.hpp"
-#include "market/quote/base/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
+#include "lib/base/time/Date.hpp"               // dash (现价十字时刻) / 日历日运算 (区间档位)
+#include "market/engine/quote/base/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
+#include "shared/gui/chart/DayAxis.hpp"         // range_plot; 经 Chart.hpp: EndTag / NowCross, 经 Palette.hpp: tint
+#include "shared/gui/chart/HoverSync.hpp"
+#include "shared/gui/chart/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
+#include "shared/gui/widget/Tip.hpp"
 
 #include <algorithm>
 #include <array>

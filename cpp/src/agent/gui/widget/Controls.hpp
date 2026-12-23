@@ -10,10 +10,10 @@
 #pragma once
 
 #include "agent/app/Catalog.hpp"
-#include "agent/lab/Desk.hpp"
+#include "agent/engine/lab/Desk.hpp"
 #include "features/gui/widget/PoolTip.hpp" // PoolMarks / pool_items
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include "imgui.h"
 

@@ -1,4 +1,4 @@
-// 列表调序: 一次移动 Move (下标 from → to) 的唯一写法 apply_move; 拖动的交互在 lib/kit/widget/Reorder.hpp, 落定的序 (池表 / 自选) 各存各的
+// 列表调序: 一次移动 Move (下标 from → to) 的唯一写法 apply_move; 拖动的交互在 shared/gui/widget/Reorder.hpp, 落定的序 (池表 / 自选) 各存各的
 #pragma once
 
 #include <algorithm>

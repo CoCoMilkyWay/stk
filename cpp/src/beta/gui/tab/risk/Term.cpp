@@ -1,5 +1,5 @@
 #include "beta/gui/tab/risk/Common.hpp"
-#include "lib/kit/chart/Sparkline.hpp" // spark_visible / spark_hover
+#include "shared/gui/chart/Sparkline.hpp" // spark_visible / spark_hover
 
 #include <algorithm>
 #include <cmath>

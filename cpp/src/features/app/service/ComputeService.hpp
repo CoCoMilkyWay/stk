@@ -1,15 +1,15 @@
 // ComputeService — 特征计算服务: 一轮 = 一个库, 档的管线多核并行
-// 四角色: Prefetch + TS / CS / IO workers (两档同一管线, 见 features/compute/Pipeline.hpp)
-// 线程模型 (lib/base/thread/Service.hpp, 随对象): 进度面 = 自身 (done/total = 已落盘天 / 档的日期轴) + 本轮步骤与管线实况 round() (见 features/compute/Dashboard.hpp);
+// 四角色: Prefetch + TS / CS / IO workers (两档同一管线, 见 features/engine/compute/batch/Pipeline.hpp)
+// 线程模型 (lib/base/thread/Service.hpp, 随对象): 进度面 = 自身 (done/total = 已落盘天 / 档的日期轴) + 本轮步骤与管线实况 round() (见 features/engine/compute/batch/Dashboard.hpp);
 //   store / 调度面 / 采样线程全是档的管线 (tier_ops) 的局部, 一轮一建; 收尾的各轮记进进程级轮次表 (compute_rounds, 跨进程内重启)
 //   基本面面板跨轮复用: 写库段各轮网格切片起点 (fund::Panel::origin) 相同即沿用 (续算链 all.bar → 子池同一份), 段末 release
 #pragma once
 
-#include "features/compute/Dashboard.hpp" // compute::Board / compute::Step
-#include "features/compute/TierOps.hpp"   // tier_ops
-#include "features/fund/Panel.hpp"
-#include "features/schema/Levels.hpp" // TierId / PerTier / PerLib
-#include "features/store/file/Lib.hpp"
+#include "features/engine/compute/batch/Dashboard.hpp" // compute::Board / compute::Step
+#include "features/engine/compute/batch/TierOps.hpp"   // tier_ops
+#include "features/engine/fund/Panel.hpp"
+#include "features/engine/schema/Identity.hpp" // TierId / PerTier / PerLib
+#include "features/engine/store/file/Lib.hpp"
 #include "lib/base/thread/Service.hpp"
 #include "lib/base/time/Date.hpp"
 
@@ -40,7 +40,7 @@ struct LibPlan {
   features::store::Lib lib;               // 现清单 (load_lib; 未建库 = 空轴)
   size_t done = 0;                        // 已落盘日数 (以档内末层日文件为 commit 标记, 见 store::Reader::has_date)
   size_t pending = 0;                     // 未落盘: 规划日期轴上尚未落盘的日数 (未建库 = 整轴)
-  bool resumable = false;                 // 续算点对得上 (features/compute/TierOps.hpp resumable)
+  bool resumable = false;                 // 续算点对得上 (features/engine/compute/batch/TierOps.hpp resumable)
   std::vector<base::Ymd> plan;            // 规划日期轴 (空 = 不可算), 末日 > 库末日即落后
   std::optional<features::LibId> blocked; // 未落盘齐的上游库 (非空 ⇒ plan 空)
   bool complete() const { return lib.ready() && done == lib.dates.size(); }
@@ -52,7 +52,7 @@ struct LibPlan {
 features::PerLib<LibPlan> plan_libs(const state::SharedData &data); // 按规划序 (lib_order, 上游先) 逐库规划
 
 // 一轮的写端规划 (worker 线程; 请求 = 规划日期轴快照 + 全量 / 续算):
-//   lib   新清单 = 本库 + 规划日期轴 (A 轴 / 轴外由池面板定, 见 features/pool/Panel.hpp)
+//   lib   新清单 = 本库 + 规划日期轴 (A 轴 / 轴外由池面板定, 见 features/engine/pool/Panel.hpp)
 //   old   旧清单 (续算; 全量 = 未建库)
 //   dates 管线日期轴 = 规划日期轴从尾窗起; 尾窗 tail = 旧末 min(悬挂日环, 旧日数) 日 (标签可能仍悬挂, 此轮结清; 全量 0 = 整轴)
 // 越出上游库 / 不可续算 / 旧日期轴不是规划的真前缀 → assert

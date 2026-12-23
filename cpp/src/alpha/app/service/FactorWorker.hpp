@@ -2,7 +2,7 @@
 //   计算请求 flow() (本服务的取消 / 进度 / 优先级; 作业逐核自取句柄) / 计算句柄 lease() (按优先级排计算权; 取消即不成) + 统一中断收尾 settle(Rc).
 #pragma once
 
-#include "alpha/factors/engine/Flow.hpp"
+#include "alpha/engine/factors/load/Flow.hpp"
 #include "lib/base/thread/Service.hpp"
 
 #include <mutex>

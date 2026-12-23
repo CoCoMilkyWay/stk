@@ -1,4 +1,4 @@
-# 系统已有的预警过滤 flt_warn 的近似 (features/fund/State.hpp): profit_st / revenue_st / trading_st (dividend_st 未做)
+# 系统已有的预警过滤 flt_warn 的近似 (features/engine/fund/State.hpp): profit_st / revenue_st / trading_st (dividend_st 未做)
 import numpy as np, polars as pl, core, structured, os, facs
 from common import CACHE
 OUT = f'{CACHE}/warn.npz'

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "lib/base/time/Date.hpp"
+#include "lib/disk/Key.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -58,15 +58,6 @@ enum class Cls : std::uint8_t { Nil,
                                 Cache,
                                 State,
                                 Hand };
-
-// 键: 一个节点实例的全部段值; 只填路上用到的字段 (designated initializer 按声明序)
-struct Key {
-  std::string pool, tier, lvl, level, hold;
-  bool test = false;
-  base::Ymd date = 0; // 日期段逐级细化: YYYY0000 → YYYYMM00 → YYYYMMDD
-  std::string stamp, name;
-  bool operator==(const Key &) const = default;
-};
 
 // 写法: Lit 字面 (前缀即全名) / Flag Key::test ⇄ main / test / Date 模式串, Y M D 位载 Key::date 的年 / 月 / 日, 其余字面
 //       / Shape 模式串, # 位为数字 / Word [A-Za-z0-9_]+ / Dotted 以 "." / "+" 连的 Word 或 "-"

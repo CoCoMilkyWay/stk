@@ -1,20 +1,20 @@
-// Settings 页: settings.json (lib/state/Config.hpp) 的编辑面
+// Settings 页: settings.json (shared/app/Config.hpp) 的编辑面
 //   版式: 四节 (数据 / L2 归档 / 交易成本 / 只读), 节内一行一项: 左列项名 (悬浮看说明), 右列控件; 尺寸按字宽 (em)
 //   生效: 改完 (失焦) 即记脏, 静置 200ms 落盘, 落了盘即进程内重启 (Config::auto_sync); 任务行 syncing = 待落盘
 #include "settings/gui/task/TaskSettings.hpp"
-#include "data/api/Bigquant.hpp"
-#include "data/api/Cninfo.hpp"
-#include "data/api/Kdl.hpp"
-#include "data/api/Tushare.hpp"
-#include "data/fund/Spec.hpp"
+#include "data/engine/api/Bigquant.hpp"
+#include "data/engine/api/Cninfo.hpp"
+#include "data/engine/api/Kdl.hpp"
+#include "data/engine/api/Tushare.hpp"
+#include "data/engine/fund/Spec.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
 #include "lib/disk/Disk.hpp"
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Widget.hpp"
-#include "lib/state/SharedData.hpp"
-#include "market/quote/route/IpPool.hpp"
+#include "market/engine/quote/route/IpPool.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <cstdio>
 #include <initializer_list>
@@ -273,7 +273,7 @@ void draw(state::Config &c) {
   row("仓库", "仓库根: 其下 output/ 的布局固定 (lib/disk/Disk.hpp), 换盘用符号链接\n"
               "• 海量小文件: 宜 GPT 分区 + XFS");
   value(repo);
-  row("同步口径", "联网同步的起点与节流 (data/fund/Spec.hpp)\n"
+  row("同步口径", "联网同步的起点与节流 (data/engine/fund/Spec.hpp)\n"
                   "• 起点: 基本面历史为特征表全周期服务, 不随回测起点收窄\n"
                   "• 回看: 月末仍在窗口内的月视为开放月 (兜服务端回填修订)\n"
                   "• 去重: parquet mtime 距今小于它则本轮跳过 (连跑零网络)");

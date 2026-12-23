@@ -1,5 +1,6 @@
 // TabFactors — 内部件见 factors/Common.hpp
 #include "alpha/gui/tab/TabFactors.hpp"
+#include "alpha/engine/factors/model/Table.hpp"
 
 #include "alpha/gui/tab/factors/Common.hpp"
 

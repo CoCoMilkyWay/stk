@@ -1,4 +1,4 @@
-// 关键词规则 (全仓唯一): 一条规则 Rule = 含 any 任一 ∧ 不含 none 任一; 公告分类 (data/asset/Notice) 与公告风控条件 (beta/risk/Cond) 同一份
+// 关键词规则 (全仓唯一): 一条规则 Rule = 含 any 任一 ∧ 不含 none 任一; 公告分类 (data/engine/asset/Notice) 与公告风控条件 (beta/engine/risk/Cond) 同一份
 //   备选以 '|' 分隔, 一个备选 = 以 '&' 连的若干词, 各词皆含 (按字节的子串) 即含该备选: "控股股东&减持|大股东减持"
 //   口径 = has_any / hit (constexpr: 条件表的正反例在编译期核); 批量 = Rules: 全部词一张 Aho-Corasick 自动机, 一串扫一遍出各规则的 命中 ⇄ 被挡 (含 any 任一 ∧ 含 none 任一)
 #pragma once

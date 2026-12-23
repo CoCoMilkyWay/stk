@@ -5,7 +5,7 @@
 #               只依赖因子库, 无 GUI / Arrow / Python; 退化判据 (disp_ok / den_ok) 与 guard 依赖受控浮点 → PRECISE
 #   app         SRC_APP 的 object (含 GUI 后端), app_main 与 shim 共用, 只编一次
 #   app_main    GUI 主程序: Factors→Operators 页经同一 GpuRun.hpp 调 GPU
-#   shim        通达信客户端的独立调试程序 (live/client/tdx/shim/Main.cpp 文件头): 直接用适配代码, 不起 GUI
+#   shim        通达信客户端的独立调试程序 (live/engine/client/tdx/shim/Main.cpp 文件头): 直接用适配代码, 不起 GUI
 # ============================================================================
 add_library(factor_gpu OBJECT ${SRC_ROOT}/${GPU_BACKEND_SRC})
 target_link_libraries(factor_gpu PUBLIC ${GPU_BACKEND_LINK})
@@ -16,7 +16,7 @@ add_library(factor_core STATIC ${SRC_FACTOR_CORE})
 add_executable(op_check ${SRC_ROOT}/${SRC_OP_CHECK})
 target_link_libraries(op_check PRIVATE factor_gpu factor_core)
 
-# OpenSSL: lib/base/net/Http 的 HTTPS (asio ssl::stream; data/api/Kdl / agent/mind/Mind)
+# OpenSSL: lib/base/net/Http 的 HTTPS (asio ssl::stream; data/engine/api/Kdl / agent/engine/mind/Mind)
 #   须链在 arrow 前: vendored libparquet 静态打包了一份 libcrypto 并导出无版本符号 (X509_* / EVP_* / ERR_* …),
 #   排在前面会抢占全局符号查找, asio / libssl 调到它 → 结构体不对位崩溃. NEEDED 序 = 链接序
 find_package(OpenSSL REQUIRED)

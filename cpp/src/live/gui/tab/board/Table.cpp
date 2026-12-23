@@ -1,11 +1,12 @@
 // Live 持仓 · 调仓页: 持仓表 + 事务日志 + 行情图
 #include "live/gui/tab/board/Common.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include "beta/app/hub/RiskHub.hpp"
 #include "beta/gui/widget/RiskBadge.hpp"
-#include "features/store/file/Lib.hpp" // kAllPoolName
-#include "lib/kit/table/Sheet.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "features/engine/store/file/Lib.hpp" // kAllPoolName
+#include "shared/gui/table/Sheet.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <numeric>
 
@@ -424,7 +425,7 @@ void own_cell(const app::LiveHub &hub, const View &v, const std::string &code, c
     dot(factor_col(k));
     ImGui::SameLine(0, 0);
     const auto p = pick->pct;
-    const live::app::Fund::Band b = p ? a.factor->band(factor::stat::r16_quant(*p)) : live::app::Fund::kOut;
+    const live::app::Fund::Band b = p ? a.factor->band_at(*p) : live::app::Fund::kOut;
     text_col(b == live::app::Fund::kIn ? kAcc : b == live::app::Fund::kOut ? gray()
                                                                            : text(),
              p ? strf("%.0f", std::max(1.0f, (1 - *p) * 100)) : std::string("—"));

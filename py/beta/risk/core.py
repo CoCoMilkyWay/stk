@@ -1,4 +1,4 @@
-# 研究核: 面板派生量 + 事件研究 + 暴跌段 + 小盘池回测 (口径尽量同 beta/risk)
+# 研究核: 面板派生量 + 事件研究 + 暴跌段 + 小盘池回测 (口径尽量同 beta/engine/risk)
 import numpy as np, polars as pl, os, pickle
 from common import CACHE
 P = np.load(f'{CACHE}/panel.npz')

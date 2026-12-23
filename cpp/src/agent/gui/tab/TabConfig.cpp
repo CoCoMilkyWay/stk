@@ -3,7 +3,7 @@
 #include "agent/app/Prompt.hpp"
 #include "agent/gui/tab/Workspace.hpp"
 #include "agent/gui/widget/Controls.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <string>

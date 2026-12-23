@@ -1,6 +1,6 @@
 #include "market/gui/widget/Notice.hpp"
 
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <array>

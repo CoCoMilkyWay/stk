@@ -1,16 +1,16 @@
 #include "features/gui/tab/TabTransform.hpp"
-#include "data/asset/Asset.hpp"
+#include "data/engine/asset/Asset.hpp"
+#include "features/engine/schema/Feature.hpp"
+#include "features/engine/schema/Integrity.hpp"
 #include "features/gui/widget/Analysis.hpp"
-#include "features/schema/Feature.hpp"
-#include "features/schema/Integrity.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/text/Format.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include "imgui.h"
 #include "implot.h"
-#include "lib/kit/chart/Palette.hpp" // kRefLine
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/chart/Palette.hpp" // kRefLine
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <array>
@@ -182,7 +182,7 @@ bool render_pipeline(app::Transform::Params &p, size_t level) {
   changed |= enum_combo("##tstf", p.ts_tf, ts::kTfNames, kit::em(4.5f));
   if (ImGui::IsItemHovered())
     kit::tip("TS: 元素预变换 Tf\n"
-             "• 与字段表 TS(node, port, Tf) 同一份代码 (features/method/Ts.hpp)\n"
+             "• 与字段表 TS(node, port, Tf) 同一份代码 (features/engine/method/Ts.hpp)\n"
              "• 逐值, 单调, 无状态");
 
   // 5. 截面 (生产同一套 cs::{Tf, Method})
@@ -195,7 +195,7 @@ bool render_pipeline(app::Transform::Params &p, size_t level) {
   if (ImGui::IsItemHovered())
     kit::tip("截面: 每 (天, 分钟) 一个截面\n"
              "• 流程: Tf 元素预变换 → Method\n"
-             "• 与回测 / 实盘 features/method/Cs.hpp 同一份代码\n"
+             "• 与回测 / 实盘 features/engine/method/Cs.hpp 同一份代码\n"
              "• NeutralRank 需 mcap + ind_l1 上下文列 (行业 + log 市值中性化)");
 
   // 6. 构建天数预设: 只算区间头 N 天 (快速迭代), 不往后算

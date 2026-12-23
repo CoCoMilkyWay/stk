@@ -1,9 +1,11 @@
-// 设备侧共用件 (与 Contract.hpp 宿主契约对仗; TS / CS / Stat 三族的 GPU 核同一份): 断言 FACTOR_CUDA_OK / 一格 DVal / 块宽 kCB /
+// 设备侧共用件 (与 Scalar.hpp 宿主契约对仗; TS / CS / Stat 三族的 GPU 核同一份): 断言 FACTOR_CUDA_OK / 一格 DVal / 块宽 kCB /
 //   契约公式的 __device__ 版 / 片上排序核 (保序键 ord · ukey + 块内基数排序 sort_keys + 二分 lower_bound · upper_bound)
 //   【禁用】--use_fast_math: 公式与宿主逐位一致.
 #pragma once
 
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Call.hpp"
+#include "lib/factor/contract/Domain.hpp"
+#include "lib/factor/contract/Scalar.hpp"
 
 #include <cassert>
 #include <cstdint>
@@ -30,7 +32,7 @@ inline constexpr int kCB = 512; // 一行一 block 的线程数 (CS 行核 / Sta
 
 namespace dev {
 
-// ---- 与 Contract.hpp 逐字一致的 __device__ 版 (公式一个字都不能改) ----
+// ---- 与 Scalar.hpp 逐字一致的 __device__ 版 (公式一个字都不能改) ----
 
 // 有限性判据 (branchless): 有限 → v*0 == 0; inf/NaN → NaN != 0. 依赖 -fno-fast-math
 __device__ __forceinline__ bool fin(float v) { return v * 0.f == 0.f; }

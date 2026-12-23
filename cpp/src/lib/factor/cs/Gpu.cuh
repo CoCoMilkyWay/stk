@@ -1,5 +1,5 @@
 // CS 轴挖掘后端 (CUDA, sm_75 / RTX 2060 6GB / 336 GB·s⁻¹; clang -x cuda)
-//   语义契约见 lib/factor/contract/Contract.hpp, 算子真相表见 lib/factor/contract/OpTable.hpp.
+//   语义契约见 lib/factor/contract/Domain.hpp, 算子真相表见 lib/factor/contract/OpTable.hpp.
 //   本文件与 cs/Cpu.hpp / cs/Stream.hpp **完全独立**, 只依赖 Contract (含 Stat 的持有期几何) + CUDA/CUB.
 //
 //   【布局】SoA 行主序 [T][A]: 同一时刻的 A 个资产在内存里连续 → 截面归约天然合并访存.
@@ -22,10 +22,12 @@
 //   全程 branchless, 出口 dev::store 保证 ov/om 永不含 NaN/inf.
 #pragma once
 
+#include "lib/factor/contract/Call.hpp"
 #include "lib/factor/contract/Contract.cuh"
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
-#include "lib/factor/stat/Contract.hpp"
+#include "lib/factor/contract/Scalar.hpp"
+#include "lib/factor/stat/rank/Rank.hpp"
 
 #include <cassert>
 #include <cfloat>
@@ -396,7 +398,7 @@ struct CsRank {
 };
 // Φ⁻¹(clamp(pct, 1/(N+1), N/(N+1))); 空池 → pct 0.5 夹到 [1/2, 1/2] → Φ⁻¹(0.5) = 0
 //   注: host 侧用 Contract::probit (Wichura AS241), 这里用 CUDA 自带 normcdfinvf, 两者差 ~1e-7
-//   → **本算子对拍容差要单独放宽** (Contract.hpp 的注释里也已写明)
+//   → **本算子对拍容差要单独放宽** (Domain.hpp 的注释里也已写明)
 struct CsNormRank {
   FACTOR_CS_EMIT {
     (void)p;

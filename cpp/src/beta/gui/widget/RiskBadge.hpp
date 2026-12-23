@@ -1,17 +1,17 @@
 // 风控标志: 一枚小牌 (Risk 条件表 · Board 持仓表 · NAV 等行情页右表 · ASSET 资产表 同一份), 一律 = 字 + 描边, 三层各管一样:
-//   字 = 风控类别 (条件所在组, beta/risk/Cond.hpp kGroupGlyphs: 退 警 罚 监 治 审 绩 股 组 经 量 财)
+//   字 = 风控类别 (条件所在组, beta/engine/risk/Cond.hpp kGroupGlyphs: 退 警 罚 监 治 审 绩 股 组 经 量 财)
 //   边与字的色 = 强度: 强 = 品红 / 中 = 琥珀 / 弱 = 灰 (品红不撞涨跌的红绿与状态色)
 //   红底 = 次日危险 (次日可卖率 < 60%, 多半卖不掉): 底涂红, 字转深色, 边仍是强度色
 // 标的前 (risk_mark): 名前恒留一枚的位 (无也留, 名对齐); 有在挂的 (beta/app/hub/RiskHub.hpp) → 最强一件的牌, 角标 = 另有的件数; 越近解除越淡; 悬停 = 在挂各件
 #pragma once
 
-#include "beta/risk/Cond.hpp" // glyph_of / kConds
-#include "beta/risk/Marks.hpp"
+#include "beta/engine/risk/Cond.hpp" // glyph_of / kConds
+#include "beta/engine/risk/Marks.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Tip.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Tip.hpp"
 
 #include <algorithm>
 #include <cassert>

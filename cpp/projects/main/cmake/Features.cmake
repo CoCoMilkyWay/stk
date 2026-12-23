@@ -1,5 +1,5 @@
 # ============================================================================
-# 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 features/schema/Schema.hpp TIER_LEVELS):
+# 特征档 (tier) = 数据源, 一档一套节点表 / 字段表 / 特征库 (C++ 侧档注册见 features/engine/schema/Wiring.hpp TIER_LEVELS):
 #   Lob  lob/node/{ts,cs}/<分类>/   Level-2 逐笔 → 订单簿还原 (池轴; features/<pool>/)
 #   Bar  bar/node/{ts,cs}/<分类>/   分钟 K (bar1m, 非订单簿还原) + 基本面 (全轴; features/all/)
 #   两档共用的节点类放 node/<分类>/ (只许 class, 不许 NODE_ / FIELDS_), 各档节点文件 include 它再各写各的 NODE_ / FIELDS_.
@@ -7,15 +7,15 @@
 # 每档生成物 (build 目录 generated/features/<tier>/), 切开"字段表消费者"与"节点代码消费者"的编译依赖:
 #   FieldsGenerated.inc  宏片段 (只有 #define, 文本包含, 无 #pragma once), 不 #include 任何节点头 —— NODE_/FIELDS_/helper 宏
 #                        原样抽自节点文件 (逐 token 一致) + <Tier>_NODES(N) + <Tier>_L*_FIELDS(X).
-#                        消费者 = features/schema/Tier.hpp (写端布局/指纹, 经 ALL_TIERS / TIER_LEVELS 拼名展开).
+#                        消费者 = features/engine/schema/Tier.hpp (写端布局/指纹, 经 ALL_TIERS / TIER_LEVELS 拼名展开).
 #                        只改节点实现体 → 本文件内容不变 (configure_file 不重写) → 消费者不重编.
-#   MetaGenerated.hpp    C++ 常量表: 分类表 kFeatureCategoryL1s / L2s + 节点上游依赖 <tier>::node_deps —— 消费者 = features/schema/Meta.cpp (GUI 元数据) / 本档 NodesGenerated.inc (TIER_DAG 节点名表).
+#   MetaGenerated.hpp    C++ 常量表: 分类表 kFeatureCategoryL1s / L2s + 节点上游依赖 <tier>::node_deps —— 消费者 = features/engine/schema/Meta.cpp (GUI 元数据) / 本档 NodesGenerated.inc (TIER_DAG 节点名表).
 #   NodesGenerated.inc   宏片段: 本档全部节点 #include + <Tier>_NODE_PREV_* 声明链 —— 只给本档构图端用 (经本档 Graph.hpp).
 #                        一个 TU 只许 include 一档的 NodesGenerated (两档节点文件的 NODE_ 宏同名).
-#   两档 FieldsGenerated 同处一个 TU (features/schema/Tier.hpp), 而节点 / 字段 owner 可同名
+#   两档 FieldsGenerated 同处一个 TU (features/engine/schema/Tier.hpp), 而节点 / 字段 owner 可同名
 #   (Fund / Kline / Meta) 且内容不同 —— 所以内联的 NODE_ / FIELDS_ 宏改名加档前缀 (<Tier>_NODE_x / <Tier>_FIELDS_L_1min_x);
 #   helper 宏原名内联, 两档同名必须逐字一致 (否则 FATAL_ERROR).
-#   节点实例和落盘列直接写在节点文件里 (ts/ 时序节点, cs/ 截面列; 方法在 features/method/):
+#   节点实例和落盘列直接写在节点文件里 (ts/ 时序节点, cs/ 截面列; 方法在 features/engine/method/):
 #     #define NODE_<Name>(N)         N(<Name>, (NodeType), (ctor inputs), compute_trigger, flush_trigger)
 #     #define FIELDS_<LVL>_<Owner>(X, CAT1) X(code, CAT1, ...)   LVL ∈ DAG_LEVELS; Owner = 节点名, 或非节点列 (CS/LB/META) 的任意名字
 #   依赖 = ctor inputs 里出现的 "<Up>." (Up.out() / Depth.bid_qty ...), 不需要任何 include.
@@ -24,9 +24,9 @@
 #     <Tier>_<LVL>_FIELDS(X) 和 #include 清单.
 #   CMAKE_CONFIGURE_DEPENDS 盯住每个文件内容: 改动后下次 build 自动重新 configure.
 # ============================================================================
-set(DAG_SCAN_ROOT ${SRC_ROOT}/features)
+set(DAG_SCAN_ROOT ${SRC_ROOT}/features/engine)
 set(DAG_TEMPLATE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/templates)
-# 落盘层名 (与 features/schema/Schema.hpp FeatureLevel / TIER_LEVELS 一致)
+# 落盘层名 (与 Levels.hpp 的 FeatureLevel 和 Wiring.hpp 的 TIER_LEVELS 一致)
 set(DAG_LEVELS L_sec L_1min L_5min L_15min L_30min L_60min L_1day)
 string(REPLACE ";" "|" DAG_LEVEL_RE "${DAG_LEVELS}")
 
@@ -273,8 +273,8 @@ macro(dag_emit)
             list(APPEND dag_field_order ${owner})
         endif()
     endforeach()
-    # 层名与 features/schema/Schema.hpp TIER_LEVELS 一致; 每层一张表 (档没有的层为空表, C++ 侧断言):
-    #   <Tier>_<LVL>_FIELDS(X)  CAT1 = ("一级分类", "节点文件") 二元组 (消费者拆 CAT_CAT / CAT_FILE, 见 features/schema/Schema.hpp)
+    # 层名与 features/engine/schema/Wiring.hpp TIER_LEVELS 一致; 每层一张表 (档没有的层为空表, C++ 侧断言):
+    #   <Tier>_<LVL>_FIELDS(X)  CAT1 = ("一级分类", "节点文件") 二元组 (消费者拆 CAT_CAT / CAT_FILE, 见 Wiring.hpp)
     set(DAG_GEN_FIELDS "")
     foreach(lvl ${DAG_LEVELS})
         string(APPEND DAG_GEN_FIELDS "#define ${DAG_TIER}_${lvl}_FIELDS(X)")
@@ -300,7 +300,7 @@ macro(dag_emit)
 endmacro()
 
 function(dag_generate DAG_TIER DAG_NS)
-    set(DAG_TIER_ROOT ${DAG_SCAN_ROOT}/${DAG_NS}/node)
+    set(DAG_TIER_ROOT ${DAG_SCAN_ROOT}/tier/${DAG_NS}/node)
     set(DAG_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated/features/${DAG_NS})
     dag_scan()
     dag_sort()

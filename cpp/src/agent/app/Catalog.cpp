@@ -1,12 +1,12 @@
 #include "agent/app/Catalog.hpp"
-#include "agent/base/Text.hpp"
+#include "agent/engine/base/Text.hpp"
 
-#include "alpha/factors/model/Scope.hpp"
-#include "alpha/factors/model/Table.hpp"
-#include "features/store/file/Lib.hpp"
+#include "alpha/engine/factors/model/Scope.hpp"
+#include "alpha/engine/factors/model/Table.hpp"
+#include "features/engine/store/file/Lib.hpp"
 #include "lib/factor/eval/GpuRun.hpp"
-#include "lib/state/PoolOrder.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/PoolOrder.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include <algorithm>
 #include <vector>
@@ -28,7 +28,7 @@ std::vector<size_t> pool_factors(int level) {
   std::vector<size_t> out;
   for (const features::store::PoolDef &d : features::store::feature_pools()) {
     const alpha::factors::FactorDir fd = alpha::factors::factor_dir_of(d.name, alpha::factors::factor_level_id(level));
-    out.push_back(disk::list(fd.weight, fd.key).size());
+    out.push_back(fd.weight_count());
   }
   return out;
 }

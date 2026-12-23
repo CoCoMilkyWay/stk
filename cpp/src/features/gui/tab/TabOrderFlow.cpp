@@ -3,10 +3,11 @@
 //   2. 期望态: 三路 Want (MinKey / SecKey / PickKey) 键变 → gen++ → request
 //   3. 渲染: Min 画已发布前缀 (gen 配对), Sec 画现件 (新代在途时旧件照画)
 #include "features/gui/tab/TabOrderFlow.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include "features/gui/tab/order_flow/Common.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace features::gui {
 

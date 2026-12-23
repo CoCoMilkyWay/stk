@@ -1,15 +1,15 @@
-// PortfolioService — include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
+// PortfolioService — include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/reduce/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/app/service/PortfolioService.hpp"
 
-#include "alpha/cost/Model.hpp" // current_gen (因子账的内存留存键)
-#include "alpha/factors/engine/Engine.hpp"
-#include "alpha/portfolios/Basket.hpp"
-#include "features/pool/Basket.hpp"
-#include "features/store/file/Lib.hpp"
+#include "alpha/engine/cost/Model.hpp" // current_gen (因子账的内存留存键)
+#include "alpha/engine/factors/evaluate/Engine.hpp"
+#include "alpha/engine/portfolios/ledger/Basket.hpp"
+#include "features/engine/pool/Basket.hpp"
+#include "features/engine/store/file/Lib.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/disk/Snap.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

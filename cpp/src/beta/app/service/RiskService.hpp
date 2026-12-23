@@ -1,4 +1,4 @@
-// RiskService — Beta→Risk 页的单 worker: 公告风控的事件研究 (引擎 beta/risk) + 风控模型的训练 (beta/risk/Fit.hpp)
+// RiskService — Beta→Risk 页的单 worker: 公告风控的事件研究 (引擎 beta/engine/risk) + 风控模型的训练 (beta/engine/risk/Fit.hpp)
 //   原料 = 原料带 + 选股表 (pool::picks, 与 Style 共用; 无子池只取原料带) + 收盘带 (原料带换了重读; 暴跌段只在训练时求) + 公告事件 (标题条件 ⊕ 数据条件; 源指纹不变即沿用)
 //     + 事件窗 (原料带或事件换了才重读)
 //   请求 = 过滤 (池 / 费率) + 个股历史事件的快照 (数据条件的源) + 训练次数; 只改过滤 = 原料全在, 只重算统计 (基准 = 各基准行分波动档的成员收益中位, 按池留存, 随事件窗换代清空)
@@ -8,7 +8,7 @@
 // 线程模型 (lib/base/thread/Service.hpp, 随对象): 整件发布 Latest<RiskResult> (UI 经 latest)
 #pragma once
 
-#include "beta/risk/Crash.hpp"
+#include "beta/engine/risk/Crash.hpp"
 #include "lib/base/thread/Progress.hpp"
 #include "lib/base/thread/Service.hpp"
 

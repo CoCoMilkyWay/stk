@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "data/asset/Asset.hpp"
-#include "data/asset/Info.hpp"
+#include "data/engine/asset/Asset.hpp"
+#include "data/engine/asset/Info.hpp"
 #include <map>
 #include <string>
 #include <vector>

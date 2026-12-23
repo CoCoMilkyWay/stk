@@ -1,15 +1,15 @@
 #include "features/app/service/ComputeService.hpp"
-#include "data/fund/Axis.hpp"
-#include "features/fund/Panel.hpp"
-#include "features/pool/Panel.hpp"
-#include "features/store/file/Lib.hpp"
-#include "features/store/read/Catalog.hpp"
-#include "features/store/read/Reader.hpp"
+#include "data/engine/fund/Axis.hpp"
+#include "features/engine/fund/Panel.hpp"
+#include "features/engine/pool/Panel.hpp"
+#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/read/Catalog.hpp"
+#include "features/engine/store/read/Reader.hpp"
 #include "lib/base/file/Parquet.hpp"
 #include "lib/base/log/Log.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/disk/Tidy.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -173,7 +173,7 @@ bool ComputeService::run(ComputeRequest &cfg) {
       fund_->build(r.lib.dates);
     }
     const features::fund::Panel &fund = *fund_;
-    // 池面板 (本库 A 轴 × 管线日期轴逐日成员 + 轴外, 见 features/pool/Panel.hpp)
+    // 池面板 (本库 A 轴 × 管线日期轴逐日成员 + 轴外, 见 features/engine/pool/Panel.hpp)
     round_.enter(features::compute::Step::Pool);
     const features::pool::Panel members = features::pool::Panel::build(r.lib.id, fund, r.dates, r.old);
     round_.enter(features::compute::Step::Prep);

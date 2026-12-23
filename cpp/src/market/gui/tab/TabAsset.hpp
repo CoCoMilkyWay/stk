@@ -1,19 +1,19 @@
 // TabAsset — 资产表 (列定义一张表: 格 / 排序 / 名次底色 / 截面分析同源) + 右栏 行情 / 公告 / 统计
 //   近况列 (涨幅 / Δ5日线) = Lines 右表同一核 market::quote::recent_of: 新浪当日接上价格库的日脊末段; 快照 / 价格库发布只重填这两列 (行与其余列不动)
 //   走势列 (板块与涨幅之间) = Lines 右表走势列同一件 SparkCol (涨跌幅, A 股横轴, 日轴 = 右栏日内档), 逐行按源留, 画到才算
-//   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (lib/kit/table/Sheet.hpp, kit::rank_by / sheet_order); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
-//   公告页 = 选中标的的公告 (data/asset/Notice.hpp 月件): 按月分段, 类按钮筛 (默认藏程序类) + 标题搜索, 双击一行 = 浏览器开附件
+//   列 / 格 / 名次底色 / 表头排序 = 各表同一套 (shared/gui/table/Sheet.hpp, kit::rank_by / sheet_order); 估值列 (PE / PB / PS / PCF) 显示倍数, 键 = 倒数的收益率 (同股息高为好)
+//   公告页 = 选中标的的公告 (data/engine/asset/Notice.hpp 月件): 按月分段, 类按钮筛 (默认藏程序类) + 标题搜索, 双击一行 = 浏览器开附件
 //   简称前 = 风控标志 (beta/gui/widget/RiskBadge.hpp risk_mark; 全市场标定, 同 Board / 行情页右表)
 
 #pragma once
 
-#include "data/asset/Asset.hpp"
-#include "data/asset/Info.hpp"
+#include "data/engine/asset/Asset.hpp"
+#include "data/engine/asset/Info.hpp"
 #include "lib/base/thread/Stage.hpp"
-#include "lib/kit/table/Sheet.hpp"
 #include "lib/rule/Sec.hpp"
 #include "market/gui/widget/Chart.hpp"
 #include "market/gui/widget/Notice.hpp"
+#include "shared/gui/table/Sheet.hpp"
 
 #include <array>
 #include <cstdint>

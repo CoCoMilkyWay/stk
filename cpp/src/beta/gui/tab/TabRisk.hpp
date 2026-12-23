@@ -1,4 +1,4 @@
-// Beta→Risk: 公告风控的事件研究 (RiskService; 引擎 beta/risk): 条件表 (beta/risk/Cond.hpp) 的各条件 × 日层持有期 → 收益 / 卖出期限结构 / CAR / 首个可卖日
+// Beta→Risk: 公告风控的事件研究 (RiskService; 引擎 beta/engine/risk): 条件表 (beta/engine/risk/Cond.hpp) 的各条件 × 日层持有期 → 收益 / 卖出期限结构 / CAR / 首个可卖日
 //   持有视角 (事件前已持有), 收益一律超额; 顶两条 = 训练 (⇄ 停止; 风控模型 output/beta/risk.json + 实验报告 output/run/beta/risk/report.md) + 盘上模型的摘要 (同 Alpha → Cost 页)
 //     ⇄ 池 (与费率 Config::fee 进请求) + 状态; 迷你图的图例 = 列名后括号里的单字 (收益: 毛 净 损 · 卖出: 可 封 停)
 //   两表同因子表的紧凑版式: 一行一字高, 格里只写档 / 名, 读数一律在悬停
@@ -16,7 +16,7 @@
 #include "features/gui/widget/PoolTip.hpp" // PoolMarks
 #include "lib/base/thread/Service.hpp"     // Sent
 #include "lib/base/thread/Stage.hpp"
-#include "lib/kit/table/Sheet.hpp" // SheetSort
+#include "shared/gui/table/Sheet.hpp" // SheetSort
 
 #include <cstdint>
 #include <memory>

@@ -12,26 +12,27 @@
 //   交易日历一份 (asset::Info 的交易日), 新浪与价格库共用
 #pragma once
 
-#include "market/quote/price/PriceLib.hpp"
-#include "market/quote/route/ForeignRoute.hpp"
-#include "market/quote/route/StockRoute.hpp"
+#include "lib/base/thread/Progress.hpp"
+#include "market/engine/quote/base/Quote.hpp"
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace state {
 struct SharedData;
 }
+namespace market::quote {
+struct AccountFeed;
+}
 
 namespace market::app {
 
 struct MarketHub {
-  explicit MarketHub(std::shared_ptr<quote::AccountFeed> account) : account_(std::move(account)) {}
+  explicit MarketHub(std::shared_ptr<quote::AccountFeed> account);
+  ~MarketHub();
 
   // 任务级 Update 每帧调 (Market / Live 各调, 同一帧号只首次生效): asset::Info 未建过 (task_state.data.asset_info_ready) 即不起; 首次起全部服务 (全市场 = 在市股), 起了之后每帧照推进;
   //   上帧登记的要求 + 基本面段末日 + 行情日 + 两类输入 → 价格库请求 (读 all.bar: 流程就绪才发, 写库段新浪 / 外盘照走); 基本面段末日 → 新浪; 换上本帧
@@ -44,29 +45,25 @@ struct MarketHub {
   std::string wait(std::span<const quote::Ref> refs, quote::Depth depth) const;
 
   // 服务 (任意时刻; 以下除 started 须已起)
-  bool started() const { return stock_ != nullptr; }
-  const base::Progress &progress() const { return *price_; }                    // 价格库的进度
-  const quote::Calendar &calendar() const { return *cal_; }                     // 交易日历
-  bool listed(uint32_t id) const { return stock_->listed(id); }                 // 在新浪全市场
-  void select(uint32_t id) { stock_->select(id); }                              // 选中标的 (~0u = 无): 新浪先补它的分钟 K
-  void watch(std::vector<std::string> syms) { stock_->watch(std::move(syms)); } // 订阅码 (新浪码): 快照进 StockLive::watch
-  void prefer(std::vector<uint32_t> ids) { stock_->prefer(std::move(ids)); }    // 补分钟 K 插队的全局 id (实盘因子的池成分)
-  void kick() { stock_->kick(), foreign_->kick(); }                             // 两路快照即刻再取 (状态行的刷新)
+  bool started() const { return feeds_ != nullptr; }
+  const base::Progress &progress() const;
+  const quote::Calendar &calendar() const { return *cal_; }
+  bool listed(uint32_t id) const;
+  void select(uint32_t id);                  // 选中标的 (~0u = 无): 新浪先补它的分钟 K
+  void watch(std::vector<std::string> syms); // 订阅码 (新浪码): 快照进 StockLive::watch
+  void prefer(std::vector<uint32_t> ids);    // 补分钟 K 插队的全局 id
+  void kick();
 
 private:
   quote::LibStatus lib() const; // 价格库此刻在做 (进 Frame::lib)
 
   const std::shared_ptr<quote::AccountFeed> account_;
   quote::Frame now_;
-  quote::Wall minute_; // 外盘各轴已过完的交易日按墙钟分钟更新
   std::shared_ptr<const quote::Calendar> cal_;
-  std::unique_ptr<quote::StockRoute> stock_;
-  std::unique_ptr<quote::ForeignRoute> foreign_;
-  std::unique_ptr<quote::PriceLib> price_;
+  struct Feeds;
+  std::unique_ptr<Feeds> feeds_;
+  std::vector<quote::Ref> wants_;
   int frame_ = -1;
-  quote::PriceRequest want_;
-  std::optional<quote::PriceRequest> sent_;
-  base::Ymd mark_ = 0; // 交给新浪的基本面段末日
 };
 
 } // namespace market::app

@@ -3,7 +3,7 @@
 //   Operators: OpTable 全部算子对拍 + 计时. 不依赖特征库 / 数据库扫描 (合成张量), 故任何时候可进.
 //     快照 operators.json 归服务 (构造即载入, 没有有效的才起算一轮; 每轮结束落盘覆盖).
 //   Cost / Factors / Inspect 读特征库: 流程就绪 (TaskState::ready) 才可进.
-//   Cost: 成本模型 (alpha/cost/Model.hpp) 的手动训练 (本地逐笔日抽样 → 拟合, 落盘 output/alpha/cost.json) + 模型输出随各输入的变化.
+//   Cost: 成本模型 (alpha/engine/cost/Model.hpp) 的手动训练 (本地逐笔日抽样 → 拟合, 落盘 output/alpha/cost.json) + 模型输出随各输入的变化.
 //     进页即载入盘上模型; 与池 / 层无关.
 //   Factors: 因子基 output/alpha/factors/<层>/ × 本池权重 output/alpha/weights/<池>/<层>/ 的整体面板 (池 + 层 = 页顶条, Factors / Inspect 共用; 换层 = 服务整体重建,
 //     字段表按层建一次全页共享). 进页只扫描解析; Run 才读特征库评估 (要资产轴就绪), 结果回写各因子文件.
@@ -20,21 +20,22 @@
 #include "alpha/app/service/InspectService.hpp"
 #include "alpha/app/service/KlineService.hpp"
 #include "alpha/app/service/OperatorsService.hpp"
-#include "alpha/cost/Model.hpp"
+#include "alpha/engine/cost/Model.hpp"
+#include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/TabCost.hpp"
 #include "alpha/gui/tab/TabFactors.hpp"
 #include "alpha/gui/tab/TabInspect.hpp"
 #include "alpha/gui/tab/TabOperators.hpp"
 #include "alpha/gui/widget/ScopeBar.hpp"
+#include "features/engine/store/file/Lib.hpp" // pool_def (已生效的池名)
 #include "features/gui/tab/TabCompute.hpp"
-#include "features/store/file/Lib.hpp" // pool_def (已生效的池名)
-#include "lib/disk/Json.hpp"           // AlphaUiFile (页顶评估年数)
-#include "lib/kit/task/Task.hpp"
-#include "lib/state/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
+#include "lib/disk/Json.hpp"         // AlphaUiFile (页顶评估年数)
+#include "shared/app/SharedData.hpp" // 池 / 日期区间, feature.metadata, asset.items
+#include "shared/gui/task/Task.hpp"
 
 #include "imgui.h"
-#include "lib/kit/theme/Theme.hpp"
 #include "nlohmann/json.hpp"
+#include "shared/gui/theme/Theme.hpp"
 
 #include <algorithm>
 #include <cassert>

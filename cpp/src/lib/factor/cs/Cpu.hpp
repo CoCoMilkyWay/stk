@@ -1,6 +1,6 @@
-// CS 算子的挖掘 CPU 后端 (factor::cs::cpu, OP_CS* 全 16 个; 语义契约见 lib/factor/contract/Contract.hpp)
+// CS 算子的挖掘 CPU 后端 (factor::cs::cpu, OP_CS* 全 16 个; 语义契约见 lib/factor/contract/Domain.hpp)
 //   定位: 因子挖掘无 GPU 时的 fallback —— 整张量批量直算, 吞吐必须 ≥ stream.
-//   独立第二实现: 除 Contract.hpp (共享数学件: mk/spread/den_ok/pct_of/probit/q_rank/bucket_of) 外
+//   独立第二实现: 除 Scalar.hpp (共享数学件: mk/spread/den_ok/pct_of/probit/q_rank/bucket_of) 外
 //   不依赖任何后端 (否则 cpu↔stream 对拍空转).
 //
 //   CS = 每个时刻 t 一个截面 (行主序 [T][A] 的一行, 内存连续), 各 t 之间完全独立.
@@ -31,8 +31,10 @@
 #include <limits>
 #include <tuple>
 
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Call.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
+#include "lib/factor/contract/Scalar.hpp"
 #include "lib/math/order/Ord.hpp"
 #include "lib/math/order/Rank.hpp"
 #include "lib/rule/Label.hpp" // 持有期几何 Hold (CsLinRankRoll)

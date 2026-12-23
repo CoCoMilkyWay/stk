@@ -1,10 +1,11 @@
 // Alpha → Inspect 页: 左上头部 = 头信息行 / 控件行 / 作用域行 + 状态行
+#include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/inspect/Common.hpp"
 #include "alpha/gui/widget/ExprCard.hpp"
 
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Tip.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Tip.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace alpha::gui::detail {
 

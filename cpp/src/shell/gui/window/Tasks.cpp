@@ -9,12 +9,12 @@
 #include "features/gui/task/TaskFeatures.hpp"
 #include "lib/base/os/Sys.hpp"
 #include "lib/base/thread/Epoch.hpp"
-#include "lib/state/SharedData.hpp"
 #include "live/app/hub/AccountHub.hpp"
 #include "live/gui/task/TaskLive.hpp"
 #include "market/app/hub/MarketHub.hpp"
 #include "market/gui/task/TaskMarket.hpp"
 #include "settings/gui/task/TaskSettings.hpp"
+#include "shared/app/SharedData.hpp"
 #include "tools/gui/task/TaskTools.hpp"
 
 #include <cassert>

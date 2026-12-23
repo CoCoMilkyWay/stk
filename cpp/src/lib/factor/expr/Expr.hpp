@@ -44,9 +44,9 @@
 //   出错策略: 表达式来自人 / agent / 落盘文件, 不合法是**正常输入** → parse 返回 false + err, 不 assert; 内部不变量照旧 assert.
 #pragma once
 
-#include "lib/factor/contract/Contract.hpp"
+#include "lib/factor/contract/Domain.hpp"
 #include "lib/factor/contract/OpTable.hpp"
-#include "lib/factor/stat/Contract.hpp" // Frame / ts_norm_d (root_frame)
+#include "lib/factor/stat/model/Mode.hpp" // Frame / ts_norm_d (root_frame)
 
 #include <algorithm>
 #include <cassert>
@@ -119,7 +119,7 @@ constexpr bool declares(const char *params, std::string_view key) {
   return false;
 }
 
-// ---- 参数值域 (d 上限 kMaxD 见 Contract.hpp) ----
+// ---- 参数值域 (d 上限 kMaxD 见 Param.hpp) ----
 
 // 表的静态一致性: TOD 只许 0 元 POINT (t_D 是隐含输入); GROUP 域的组 id 元 (末元) 必须要求 INT;
 // N 元特征元不是组 id / 广播; 定权 POINT × NONE (权 w; SELF 或 ALL), 回归 ROLL × GT0 (窗 d / 岭强度 k / 持有期 h; 只 ALL)
@@ -302,7 +302,7 @@ bool free_hold(const Expr &e);
 // 自由 h 落为 hold 后的规范串 (再 parse 即得带目标叶的树; 其余自由参数与方向照留)
 std::string bind_hold(const Expr &e, rule::HoldId hold);
 
-// ---- alpha 因子的口径 (stat/Contract.hpp【口径 Frame】): 由根算子严格判定, 且根必须是归一算子 ----
+// ---- alpha 因子的口径 (stat/model/Mode.hpp【口径 Frame】): 由根算子严格判定, 且根必须是归一算子 ----
 //   CS: 根 ∈ {CsRank, CsNormRank, CsZ} (截面居中 → 因子值 = 仓位, β 隔离)
 //   TS: 根 = TsRankRoll(d = ts_norm_d(seg)) (自身滚动分位, 窗 = ≤ kMaxD 行的最大整交易日数; 整数天窗: 参照集各日内时刻等份)
 //   其他根 (含 TS 包 CS: 截面不再居中, β 漏) → false + err.

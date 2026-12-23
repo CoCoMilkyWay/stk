@@ -1,20 +1,21 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 lines/Common.hpp
+#include "beta/app/hub/RiskHub.hpp"
 #include "market/gui/tab/lines/Common.hpp"
 
-#include "beta/gui/widget/RiskBadge.hpp" // 个股名前的风控标志
-#include "features/pool/Basket.hpp"      // basket_table
+#include "beta/gui/widget/RiskBadge.hpp"        // 个股名前的风控标志
+#include "features/engine/pool/BasketTable.hpp" // basket_table
 #include "imgui.h"
 #include "imgui_internal.h" // TableFindByID (右表内容宽)
 #include "lib/base/text/Format.hpp"
 #include "lib/base/text/Str.hpp"
-#include "lib/kit/chart/HoverSync.hpp"
-#include "lib/kit/chart/Palette.hpp" // tint
-#include "lib/kit/table/Sheet.hpp"   // SheetCol / draw_cell
-#include "lib/kit/widget/Reorder.hpp"
-#include "lib/kit/widget/Widget.hpp" // 面板 / 表格样式 / toggle_button / btn_bar
-#include "lib/rule/Sec.hpp"          // board_of / kBoardDefs
-#include "lib/state/PoolOrder.hpp"
-#include "market/quote/base/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
+#include "lib/rule/Sec.hpp"                     // board_of / kBoardDefs
+#include "market/engine/quote/base/Foreign.hpp" // kForeignDefs (外盘两级标签 / 外盘自选)
+#include "shared/app/PoolOrder.hpp"
+#include "shared/gui/chart/HoverSync.hpp"
+#include "shared/gui/chart/Palette.hpp" // tint
+#include "shared/gui/table/Sheet.hpp"   // SheetCol / draw_cell
+#include "shared/gui/widget/Reorder.hpp"
+#include "shared/gui/widget/Widget.hpp" // 面板 / 表格样式 / toggle_button / btn_bar
 
 #include <algorithm>
 #include <array>

@@ -11,8 +11,8 @@
 #include "features/gui/tab/TabOrderFlow.hpp"
 #include "features/gui/tab/TabTable.hpp"
 #include "features/gui/tab/TabTransform.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/task/Task.hpp"
 
 #include "imgui.h"
 #include "implot.h"

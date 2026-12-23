@@ -1,13 +1,13 @@
 #include "alpha/gui/widget/Layers.hpp"
-#include "lib/kit/chart/DayAxis.hpp" // kit::DayAxis (日轴刻度); 经 Chart.hpp: kit::ThinPlot
+#include "shared/gui/chart/DayAxis.hpp" // kit::DayAxis (日轴刻度); 经 Chart.hpp: kit::ThinPlot
 
 #include "implot_internal.h" // GImPlot (按 ID 查上帧 item 的显隐)
-#include "lib/factor/stat/Contract.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/kit/theme/Theme.hpp"
-#include "lib/kit/widget/Widget.hpp" // text_right
+#include "lib/factor/stat/model/Mode.hpp"
 #include "lib/math/stat/Stat.hpp"
 #include "lib/rule/Annual.hpp"
+#include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/theme/Theme.hpp"
+#include "shared/gui/widget/Widget.hpp" // text_right
 
 #include <algorithm>
 #include <cassert>

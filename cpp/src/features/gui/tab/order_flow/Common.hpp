@@ -3,12 +3,12 @@
 #pragma once
 
 #include "features/app/service/OrderFlowService.hpp"
+#include "features/engine/schema/Feature.hpp"
+#include "features/engine/store/file/Lib.hpp" // lib_name (legend 库名)
 #include "features/gui/tab/TabOrderFlow.hpp"
 #include "features/gui/widget/FeatureFilter.hpp" // effective_cat2 (legend 标注)
-#include "features/store/file/Lib.hpp"           // lib_name (legend 库名)
-#include "lib/kit/chart/Chart.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/gui/chart/Chart.hpp"
+#include "shared/gui/chart/Palette.hpp"
 
 #include "imgui.h"
 #include "implot.h"

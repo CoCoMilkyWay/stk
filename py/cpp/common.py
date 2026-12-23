@@ -9,7 +9,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CPP_DIR = PROJECT_ROOT / "cpp"
 
-FORMAT_EXTENSIONS = {".hpp", ".cpp", ".h", ".cc", ".hh", ".ipp", ".cxx", ".cu", ".cuh"}
+FORMAT_EXTENSIONS = {".hpp", ".cpp", ".h",
+                     ".cc", ".hh", ".ipp", ".cxx", ".cu", ".cuh"}
 LINT_EXTENSIONS = FORMAT_EXTENSIONS - {".cu", ".cuh"}
 
 # 构建产物与第三方代码 (package/: arrow, boost, glfw, imgui, implot, microtex, nlohmann, tinyxml2,

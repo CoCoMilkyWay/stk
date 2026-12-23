@@ -1,7 +1,8 @@
 // Alpha → Factors 页: 弹窗 (表格 / 编辑器里置 ui.popup, 表后开): 保存确认 / 删除确认 / 不能加 / 换收益口径确认; 成功 → 重扫
+#include "alpha/engine/factors/model/Table.hpp"
 #include "alpha/gui/tab/factors/Common.hpp"
 
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 namespace alpha::gui::detail {
 

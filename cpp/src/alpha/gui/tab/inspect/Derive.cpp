@@ -1,5 +1,9 @@
 // Alpha → Inspect 页: 派生四级 (结果 → 持有期 → 光标日 → 资产)
 #include "alpha/gui/tab/inspect/Common.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
 
 namespace alpha::gui::detail {
 

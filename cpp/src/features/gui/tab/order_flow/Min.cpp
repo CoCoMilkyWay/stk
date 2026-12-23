@@ -1,15 +1,16 @@
 // Features → OrderFlow 页: 图2 —— 分钟 K + 事件道
 #include "features/gui/tab/order_flow/Common.hpp"
+#include "shared/app/SharedData.hpp"
 
-#include "lib/kit/chart/Chart.hpp"
-#include "lib/kit/chart/DayAxis.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/kit/chart/TodAxis.hpp"
+#include "shared/gui/chart/Chart.hpp"
+#include "shared/gui/chart/DayAxis.hpp"
+#include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/chart/TodAxis.hpp"
 
 namespace features::gui::detail {
 
 // ============================================================================
-// Event Lanes (图2 时间轴事件标注, 数据见 data/asset/Event.hpp / OrderFlow::EventMarks)
+// Event Lanes (图2 时间轴事件标注, 数据见 data/engine/asset/Event.hpp / OrderFlow::EventMarks)
 //   一组一行, 自底向上贴 X 轴 (隐藏组不占行); 单点 / 区间同一画法: 衬底圆 + 彩色单字落在首日中点,
 //   区间另在本行画细色带至末日. 同行重叠按重要程度叠画 (kEventRank 大者在上); hover 列出本行鼠标处 (字形 / 色带) 的全部事件
 // ============================================================================

@@ -17,11 +17,14 @@ class Impact:
     removed: int = 0
 
 # ---- 工作树 ⇄ HEAD: 只取有变化的旧内容, 新增 / 删除 / 改名按两侧路径集算 ----
+
+
 def head_sources(current: dict[str, str]) -> dict[str, str]:
     roots = [d.relative_to(ROOT).as_posix() for d in (SRC, TEMPLATES)]
 
     def paths(*args):
-        raw = subprocess.check_output(["git", *args, "-z", "HEAD", "--", *roots], cwd=ROOT)
+        raw = subprocess.check_output(
+            ["git", *args, "-z", "HEAD", "--", *roots], cwd=ROOT)
         return {p for p in raw.decode().split("\0") if p}
 
     names = {
@@ -56,19 +59,23 @@ def changes(texts: dict[str, str], templates: dict[str, str], graph: Includes) -
     old = head_sources(current)
     if old == current:
         return Impact()
-    before = {p.removeprefix(src): t for p, t in old.items() if p.startswith(src)}
-    prev = Includes(before, {name: old[tpl + name + ".in"] for name in templates})
+    before = {p.removeprefix(src): t for p,
+              t in old.items() if p.startswith(src)}
+    prev = Includes(
+        before, {name: old[tpl + name + ".in"] for name in templates})
     left, right = before | prev.generated, texts | graph.generated
-    touched = {r for r in left.keys() | right.keys() if left.get(r) != right.get(r)}
+    touched = {r for r in left.keys() | right.keys()
+               if left.get(r) != right.get(r)}
     affected = {
-        r: (prev.users.get(r, set()) | graph.users.get(r, set())) & graph.deps.keys()
+        r: (prev.users.get(r, set()) | graph.users.get(
+            r, set())) & graph.deps.keys()
         for r in touched
     }
     # 节点体只影响构图端。宏变化还可能改写字段表和元数据表, 另列上界。
     possible = set()
     for r in touched:
         node = NODE_FILE.fullmatch(r)
-        if not (node or r.startswith("features/node/") or r == "features/fund/Row.hpp"):
+        if not (node or r.startswith("features/engine/node/") or r == "features/engine/fund/Row.hpp"):
             continue
         if macros(left.get(r, "")) != macros(right.get(r, "")):
             for tier in (node[1],) if node else TIERS:

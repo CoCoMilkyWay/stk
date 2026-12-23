@@ -1,7 +1,7 @@
 #include "features/app/hub/FeaturesHub.hpp"
-#include "features/store/file/Lib.hpp"
-#include "features/store/read/Reader.hpp"
-#include "lib/state/SharedData.hpp"
+#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/read/Reader.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

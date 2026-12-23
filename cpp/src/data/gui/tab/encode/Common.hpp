@@ -1,8 +1,8 @@
 #pragma once
 
-#include "data/asset/Asset.hpp"
+#include "data/engine/asset/Asset.hpp"
 #include "data/gui/tab/TabEncode.hpp"
-#include "lib/kit/table/Sheet.hpp"
+#include "shared/gui/table/Sheet.hpp"
 
 #include <vector>
 

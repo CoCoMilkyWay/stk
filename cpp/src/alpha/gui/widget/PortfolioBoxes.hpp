@@ -8,7 +8,7 @@
 #pragma once
 
 #include "alpha/app/hub/PortfolioState.hpp"
-#include "alpha/factors/library/File.hpp" // FactorRow
+#include "alpha/engine/factors/library/File.hpp" // FactorRow
 
 #include <string>
 

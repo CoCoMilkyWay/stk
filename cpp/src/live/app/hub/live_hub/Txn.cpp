@@ -4,10 +4,10 @@
 #include "lib/base/thread/Detach.hpp"
 #include "lib/disk/Disk.hpp"
 #include "live/app/service/QuoteFeed.hpp"
-#include "live/broker/Base.hpp"
-#include "live/broker/Trace.hpp"
-#include "live/pull/Ledger.hpp"
-#include "market/quote/route/IpPool.hpp"
+#include "live/engine/broker/Base.hpp"
+#include "live/engine/broker/Trace.hpp"
+#include "live/engine/pull/Ledger.hpp"
+#include "market/engine/quote/route/IpPool.hpp"
 
 #include <span>
 
@@ -204,7 +204,7 @@ Done plan_now(Core &c, const live::Snapshot &snap) {
   return {in, std::move(*q), std::move(t), std::move(*p)};
 }
 
-// 按成交回写 (live/trade/Attrib.hpp): 动的各只 bal0 → bal1 的变动分给范围内的因子 (按键找; 其间资金改了结构, 找不到的不计), 各池随后跟上本池理论
+// 按成交回写 (live/engine/trade/Attrib.hpp): 动的各只 bal0 → bal1 的变动分给范围内的因子 (按键找; 其间资金改了结构, 找不到的不计), 各池随后跟上本池理论
 //   (成交价见 trade_px; 取不到 → Fail, 由调用方收进结局); 买单没成的余量按序记给仍有缺口 (目标 − 理论) 的范围内因子 (due 整份换, 记于今日);
 //   不限代码即记上次调仓; 随即落盘
 void write_back(Core &c, const Done &d, const live::Snapshot &s0, const live::Snapshot &s1) {

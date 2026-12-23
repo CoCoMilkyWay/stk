@@ -6,18 +6,18 @@
 //   CTA 单标的回测 = CtaService (读 app::MarketHub 的价格库; 行情起了, 首次画行情页建).
 //   个股名前的风控标志 (ASSET 资产表 / 行情页右表) 读 beta::app::RiskHub (Beta 推进, 与 Live 共用).
 //   自选首行 = 账户 (价格库回放 + live/app 合成的当日; 持仓 / 成交点 / 悬停见 Frame::live.account).
-//   样式 (各页同一套, lib/kit/widget/Widget.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
+//   样式 (各页同一套, shared/gui/widget/Widget.hpp): 左右两栏 = 面板 (中), 栏里的小块 = 面板 (浅); 表格 kSheetFlags (淡横线, 表头次要色, 名次底色只铺两头);
 //     选中行 = 选中底 + 左缘竖条; 开关 / 档位 = toggle_btn; 筛选 = 胶囊 (AssetFilter.hpp); 标签页 = 分段按钮的样子 (主题)
 #include "market/gui/task/TaskMarket.hpp"
 #include "alpha/app/hub/AlphaHub.hpp"
 #include "beta/app/hub/RiskHub.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/state/PoolOrder.hpp"
-#include "lib/state/SharedData.hpp" // config, asset, asset_info, task_state.data
 #include "market/app/hub/MarketHub.hpp"
 #include "market/app/service/CtaService.hpp"
 #include "market/gui/tab/TabAsset.hpp"
 #include "market/gui/tab/TabLines.hpp"
+#include "shared/app/PoolOrder.hpp"
+#include "shared/app/SharedData.hpp" // config, asset, asset_info, task_state.data
+#include "shared/gui/task/Task.hpp"
 
 #include "imgui.h"
 

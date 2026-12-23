@@ -3,12 +3,12 @@
 // 池列表公共件 (Beta Style / Risk / Compute, Alpha Factors / Inspect, Features, Agent, Market, 各页池下拉同一份):
 //   悬停: 子池 = 首行 head, 其下逐维一行 维 | 取值 | 说明 (pool::detail; 不起作用的维灰)
 //     列位与窗尺寸都按本帧内容现算 (不用表格 / 不等自适应): 切换悬停的池时窗当帧就是终尺寸, 不跳
-//   调序: 各池列表按待生效序 (lib/state/PoolOrder.hpp pool_order) 画, 拖动 (lib/kit/widget/Reorder.hpp) 落定 → move_pool 改池表序
+//   调序: 各池列表按待生效序 (shared/app/PoolOrder.hpp pool_order) 画, 拖动 (shared/gui/widget/Reorder.hpp) 落定 → move_pool 改池表序
 //   池下拉 (pool_items, 各页唯一一份): 有因子的池在前 (两组内各按待生效序); 行 = [两档库状态] + 池名 (Bar 库已建 = 绿, 可评估) + 对齐的因子数 (有 = 绿 / 无 = 灰) + [规范池名];
 //     拖动的下标 = 待生效序的位置 (显示序分组不影响移动的语义); 行标 PoolMarks 在下拉打开时现数 (因子数的口径页面可换)
 
-#include "features/schema/Levels.hpp"
-#include "features/schema/Pool.hpp"
+#include "features/engine/schema/Identity.hpp"
+#include "features/engine/schema/Pool.hpp"
 
 #include <cstdint>
 #include <optional>

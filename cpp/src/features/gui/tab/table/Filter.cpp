@@ -1,5 +1,5 @@
+#include "features/engine/schema/Integrity.hpp"
 #include "features/gui/tab/table/Common.hpp"
-#include "features/schema/Integrity.hpp"
 
 #include <algorithm>
 #include <cstdio>

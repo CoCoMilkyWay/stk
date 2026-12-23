@@ -3,9 +3,10 @@
 #include "agent/gui/widget/Controls.hpp"
 #include "agent/gui/widget/tool_result/Common.hpp"
 #include "alpha/gui/widget/Layers.hpp"
-#include "lib/kit/chart/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
-#include "lib/kit/chart/HoverSync.hpp" // near_line / hot_row / kHotCol
-#include "lib/kit/table/Sheet.hpp"     // sheet_sort / sheet_order: 参数点表的表头排序
+#include "lib/factor/stat/model/Roll.hpp"
+#include "shared/gui/chart/DayAxis.hpp"   // DayAxis; 经 Palette.hpp: band_col
+#include "shared/gui/chart/HoverSync.hpp" // near_line / hot_row / kHotCol
+#include "shared/gui/table/Sheet.hpp"     // sheet_sort / sheet_order: 参数点表的表头排序
 
 #include "implot.h"
 
@@ -26,7 +27,7 @@ constexpr float kCumH = 150.0f;              // 累计 rIC 图的高
 constexpr float kLayersH = 300.0f;           // 分层图的高
 constexpr float kLineA = 0.55f;              // 非悬停线的不透明度
 constexpr float kBestW = 2.0f;               // score 最高的点 (= 写进的权重) 线宽
-constexpr const char *kLineName = "窗 mono"; // 窗 mono 线 (stat/Roll.hpp summarize 的 wins)
+constexpr const char *kLineName = "窗 mono"; // 窗 mono 线 (stat/model/Roll.hpp summarize 的 wins)
 
 // 线的首个有值日 (首个计入的窗之前 NaN)
 size_t first_of(const std::vector<float> &line) {

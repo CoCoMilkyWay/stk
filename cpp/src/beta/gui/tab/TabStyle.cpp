@@ -1,7 +1,7 @@
 #include "beta/gui/tab/style/Common.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <cstdio>
 #include <memory>

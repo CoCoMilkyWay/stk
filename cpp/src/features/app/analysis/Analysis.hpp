@@ -1,7 +1,7 @@
 #pragma once
 
-#include "features/schema/TimeIndex.hpp"
-#include "features/store/read/Request.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
+#include "features/engine/schema/TimeIndex.hpp"
+#include "features/engine/store/read/Request.hpp" // ReadScope / Request / plan_segs (段序) / seg_days
 #include "lib/math/distribution/PdfSnap.hpp"
 
 #include <cstdint>
@@ -24,9 +24,9 @@ struct SharedData;
 //     void clear();                                                 回收: 快照 / spec / Runtime 全释放, idle()
 //   };
 //   ReadScope 随请求交 worker，不进发布面; UI 要的身份 (主库 / 网格层 / 列) 都在 Spec
-// 同一条流水线, 只是配置不同:  段序 (SegPlan) + 读计划 (ReadPlan) → IO + 门控 + as-of 投影 (平面, features/store/read/Plane.hpp)
+// 同一条流水线, 只是配置不同:  段序 (SegPlan) + 读计划 (ReadPlan) → IO + 门控 + as-of 投影 (平面, features/engine/store/read/Plane.hpp)
 //   → 相 (phase: 一次 dispatch, 返回即栅栏; 资产相 run_assets = 资产独占写) → 可合并累加器
-//   (Integrity (features/schema/Integrity.hpp) / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
+//   (Integrity (features/engine/schema/Integrity.hpp) / Sketches / MeanAcc / shard, 同一组动词 add / merge_from / clear; 按写者分区: 资产独占 / 行独占 / shard + reduce_tree)
 //   → 导出 staging Snap → publish_swap 短锁换新
 //   - A 轴 = ReadScope::axis (主库轴; 槽位 = 主库轴下标, 查 items 经 global_ids)
 //   - 网格 = 分析的行轴层 (Spec 里的 level, 盘中): 列是任意 (库, 层) 的 ColRef, 一律按 level_asof 投影到网格

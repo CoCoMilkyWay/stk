@@ -2,10 +2,10 @@
 // 文件核查 ⇄ 修复 / 覆盖检查 / 编码 (worker 数可调)
 #pragma once
 
-#include "data/archive/Check.hpp"
+#include "data/engine/archive/Check.hpp"
 #include "lib/base/thread/Stage.hpp"
-#include "lib/kit/table/Sheet.hpp" // SheetSort
-#include "lib/state/TaskState.hpp"
+#include "shared/app/TaskState.hpp"
+#include "shared/gui/table/Sheet.hpp" // SheetSort
 
 #include <cstdint>
 #include <vector>

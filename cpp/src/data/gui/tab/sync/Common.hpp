@@ -4,8 +4,8 @@
 #include "data/gui/tab/TabSync.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <cstdint>
 #include <string>

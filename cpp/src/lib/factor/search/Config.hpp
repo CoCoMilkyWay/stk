@@ -1,4 +1,4 @@
-// Search 的全部配置 (编译期常量; 目标见 stat/Roll.hpp, 参数空间见 Space.hpp)
+// Search 的全部配置 (编译期常量; 目标见 stat/model/Roll.hpp, 参数空间见 Space.hpp)
 //   可搜持有期 = 本层落了标签的全部 (lib/rule/Label.hpp hold_ok), 不另设名单
 #pragma once
 

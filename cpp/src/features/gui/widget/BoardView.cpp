@@ -1,15 +1,15 @@
 #include "features/gui/widget/BoardView.hpp"
-#include "features/compute/Dashboard.hpp" // kIdleBusy
-#include "features/store/file/Lib.hpp"    // lib_name / lib_cn
+#include "features/engine/compute/batch/Dashboard.hpp" // kIdleBusy
+#include "features/engine/store/file/Lib.hpp"          // lib_name / lib_cn
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/task/Task.hpp" // status_color
+#include "shared/gui/task/Task.hpp" // status_color
 
 #include "imgui.h"
-#include "imgui_internal.h"          // ImLerp
-#include "lib/kit/table/Columns.hpp" // head_row
-#include "lib/kit/widget/Tip.hpp"
-#include "lib/kit/widget/Widget.hpp" // em
+#include "imgui_internal.h"             // ImLerp
+#include "shared/gui/table/Columns.hpp" // head_row
+#include "shared/gui/widget/Tip.hpp"
+#include "shared/gui/widget/Widget.hpp" // em
 
 #include <algorithm>
 #include <cmath>

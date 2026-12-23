@@ -7,7 +7,7 @@ namespace market::gui::detail {
 
 namespace {
 
-// ---- 公告页 (选中标的; 月件 data/asset/Notice.hpp): 类按钮 (左键开关 / 右键只看该类) + 标题搜索 → 按月分段的列表; 双击一行 = 浏览器开附件 ----
+// ---- 公告页 (选中标的; 月件 data/engine/asset/Notice.hpp): 类按钮 (左键开关 / 右键只看该类) + 标题搜索 → 按月分段的列表; 双击一行 = 浏览器开附件 ----
 using data::asset::NoticeCat;
 
 void notice_bar(TabAssetState &ui, const std::vector<data::asset::Notice> &all) {

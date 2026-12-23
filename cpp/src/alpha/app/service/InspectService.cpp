@@ -1,10 +1,12 @@
-// InspectService — include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
+// InspectService — include 因子 CPU 后端头 (eval/Cpu.hpp → TS/CS Cpu.hpp, stat/reduce/Cpu.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/app/service/InspectService.hpp"
-#include "lib/state/SharedData.hpp"
+#include "alpha/engine/cost/Model.hpp"
+#include "features/engine/store/read/Request.hpp"
+#include "shared/app/SharedData.hpp"
 
-#include "alpha/factors/engine/Engine.hpp"
+#include "alpha/engine/factors/evaluate/Engine.hpp"
 #include "lib/base/log/Profiler.hpp"
-#include "lib/factor/stat/Cpu.hpp"
+#include "lib/factor/stat/reduce/Cpu.hpp"
 #include "lib/rule/Annual.hpp"
 
 #include <algorithm>
@@ -13,6 +15,15 @@
 #include <vector>
 
 namespace alpha::app {
+
+std::string inspect_key(factors::FactorLevelId lv, const std::string &pool, int years, base::Ymd oos, const std::string &row, const factors::FactorRef &f) {
+  std::string k = std::string(factors::factor_level(lv).name) + "|" + row + "|" + f.expr + "|" + factor::stat::ret_token(f.ret) + "|" + pool + "|" +
+                  (oos ? "oos" + std::to_string(oos) : std::to_string(years) + "y") + "|c" + std::to_string(cost::cur_gen());
+  for (int h = 0; h < rule::kHoldCount; ++h)
+    if (f.at.r[h] >= 0)
+      k += "|" + std::string(hold_token(static_cast<rule::HoldId>(h))) + "@" + std::to_string(f.at.r[h]);
+  return k;
+}
 
 namespace {
 

@@ -2,8 +2,8 @@
 #include "agent/gui/tab/mine/Common.hpp"
 #include "agent/gui/widget/ToolResult.hpp"
 
-#include "agent/tools/eval_factor/EvalFactor.hpp"
-#include "agent/tools/registry/Registry.hpp"
+#include "agent/engine/tools/eval_factor/EvalFactor.hpp"
+#include "agent/engine/tools/registry/Registry.hpp"
 
 namespace agent::gui::detail {
 

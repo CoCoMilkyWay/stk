@@ -1,15 +1,15 @@
 #pragma once
 
+#include "beta/engine/risk/Text.hpp"
 #include "beta/gui/tab/TabRisk.hpp"
 #include "beta/gui/widget/RiskBadge.hpp"
-#include "beta/risk/Text.hpp"
-#include "data/asset/Info.hpp"
+#include "data/engine/asset/Info.hpp"
 #include "imgui.h"
 #include "lib/base/text/Format.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/chart/Palette.hpp"
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/chart/Palette.hpp"
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <cassert>
 #include <string>

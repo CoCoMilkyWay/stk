@@ -1,10 +1,10 @@
 // FactorsService — 文件作业与只读的样本外缓冲图共用一条 worker。
 #include "alpha/app/service/FactorsService.hpp"
 
-#include "alpha/cost/Model.hpp"
-#include "alpha/factors/engine/Engine.hpp"
+#include "alpha/engine/cost/Model.hpp"
+#include "alpha/engine/factors/evaluate/Engine.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/state/SharedData.hpp"
+#include "shared/app/SharedData.hpp"
 
 #include <algorithm>
 #include <cassert>

@@ -5,10 +5,11 @@
 //   逐点链融合节点 (Dag fuse) 的解释核在 run_fused.
 // ============================================================================
 
+#include "lib/factor/contract/Fuse.hpp"
 #include "lib/factor/contract/OpTable.hpp"
 #include "lib/factor/cs/Gpu.cuh"
 #include "lib/factor/eval/GpuRun.hpp"
-#include "lib/factor/stat/Gpu.cuh"
+#include "lib/factor/stat/reduce/Gpu.cuh"
 #include "lib/factor/ts/Gpu.cuh"
 
 #include <cassert>

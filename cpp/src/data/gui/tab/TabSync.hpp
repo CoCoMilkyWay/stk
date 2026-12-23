@@ -1,8 +1,8 @@
 // TabSync — 数据源 (BigQuant / Tushare / 新浪) 状态、同步与远端核对面板
 #pragma once
 
-#include "lib/state/TaskState.hpp"
-#include "market/quote/base/Quote.hpp"
+#include "market/engine/quote/base/Quote.hpp"
+#include "shared/app/TaskState.hpp"
 
 #include <cstdint>
 

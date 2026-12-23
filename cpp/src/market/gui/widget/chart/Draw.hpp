@@ -3,12 +3,12 @@
 #pragma once
 
 #include "lib/base/time/Date.hpp"
-#include "lib/kit/chart/HoverSync.hpp"   // line_at (成交点落线)
-#include "market/quote/base/Account.hpp" // Trades / TradeMark / EquityPt
-#include "market/quote/base/Bars.hpp"
-#include "market/quote/base/Foreign.hpp" // Clock24
-#include "market/quote/base/Quote.hpp"   // Ref
-#include "market/quote/base/Session.hpp"
+#include "market/engine/quote/base/Account.hpp" // Trades / TradeMark / EquityPt
+#include "market/engine/quote/base/Bars.hpp"
+#include "market/engine/quote/base/Foreign.hpp" // Clock24
+#include "market/engine/quote/base/Quote.hpp"   // Ref
+#include "market/engine/quote/base/Session.hpp"
+#include "shared/gui/chart/HoverSync.hpp" // line_at (成交点落线)
 
 #include <algorithm>
 #include <array>

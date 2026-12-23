@@ -1,17 +1,17 @@
-// 因子算子真相表 (X-macro; 语义契约见 lib/factor/contract/Contract.hpp)
+// 因子算子真相表 (X-macro; 语义契约见 lib/factor/contract/Domain.hpp)
 //   命名 = 域_核_窗 (代码里 PascalCase, 文档里 snake_case, 一一对应):
 //     域   Ts (A 域 = SELF) / Cs (A 域 = ALL | GROUP) —— 前缀只是 A 域的缩写, 不是独立分类
 //     核   统计量本身 (Mean / Std / Rank / Corr …), 与窗正交
 //     窗   Cum 段内 expanding / Roll 最近 d 期 / Ema 指数递推; 无窗后缀 = 逐点 (N 元逐点写 Fix 定权, 与 Roll 回归对举)
 //
 //   【行序 = 全局 idx】全库唯一算子序, code 与 UI 统一按它 (operators.json 的 idx /
-//   op_check 输出序 / GUI Operators 表默认序), 序键 (枚举序见 Contract.hpp):
+//   op_check 输出序 / GUI Operators 表默认序), 序键 (枚举序见 Domain.hpp):
 //     元数 (N 元在末) → A 域 (Ts 前 Cs 后) → TS 按 T 窗 / CS 按 ALL → GROUP → 核类 → 名字字母序
 //   表按 (元数 × 域) 切成 OP_TS0..3 / OP_CS1..3 / OP_TSN / OP_CSN 九块, 块内按上述序键排;
 //   OP_ALL 交错拼出 idx 序 (各后端的下标分派表都由它展开).
 //   加算子按序键插行, idx 顺延, 不另设编号.
 //
-//   行格式统一, 三个分类列 = 三个正交维度 (语义与类型约束见 Contract.hpp【分类】):
+//   行格式统一, 三个分类列 = 三个正交维度 (语义与类型约束见 Domain.hpp【分类】):
 //
 //   X(e_name, "c_name", 元数, T, A, 核类, k域, in, out, R"tex(operator)tex", "备注")
 //   (列名 = OperatorRow 字段名 = operators.json 键名 = GUI 表头, 全库统一叫法)
@@ -27,14 +27,14 @@
 //     核类   MAP 逐元素 / SHIFT 下标平移 / MOMENT 可和分解 (矩族) / EXTREME 极值及 arg 族 /
 //            ORDER 序统计 / RECUR 递推; 复合算子标主导 (最重) 一级
 //
-//   参数 (Contract.hpp struct Param) 不单列, 由 (T, k域, 元数) 推出 (params_str): d ⇔ T = ROLL (窗长 / 滞后, 期 = 本层的行; 下限 Contract roll_d_min);
+//   参数 (Param.hpp struct Param) 不单列, 由 (T, k域, 元数) 推出 (params_str): d ⇔ T = ROLL (窗长 / 滞后, 期 = 本层的行; 下限 Contract roll_d_min);
 //     k ⇔ k域 ≠ NONE (阈值 / 桶数 / EMA 系数 / 分位 / 岭强度, 含义见各行 operator); k2 ⇔ k域 = TOD (TodMask 上界);
 //     h ⇔ 元数 N × ROLL (回归目标的持有期, 写标签列名 token: 5m / close / t1o / t1 …);
 //     w ⇔ 元数 N × POINT (各特征元的权, 写 w=[w_1, …, w_N], 个数 = 特征元数)
 //   k域 列 = k 的值域 (enum KDom): NONE / ANY ℝ / GE0 ≥0 / GT0 >0 / OPEN01 (0,1) / OPEN0_CLOSED1 (0,1] / OPEN0_HALF (0,1/2) /
 //     POSINT_GROUP 正整数 ≤ kMaxGroup / TOD 0 ≤ k < k2 ≤ S 整数 (S = 本层段长);  parse 按它校验参数值
 //
-//   in / out 列 = 自变量 / 因变量值域 (同一 enum Dom, Contract.hpp; 全机器可读, 表里不手写值域 LaTeX):
+//   in / out 列 = 自变量 / 因变量值域 (同一 enum Dom, Domain.hpp; 全机器可读, 表里不手写值域 LaTeX):
 //     REAL ℝ / NONNEG ℝ≥0 / POS ℝ>0 / UNIT [0,1] / SIGNED [−1,1] / BIN {0,1} / SIGN3 {−1,0,1} / INT [0,kMaxGroup) / BCAST 截面广播 /
 //     RET ℝ>−1 收益率
 //     in  按元数写 OP_IN0..3(逐元 Dom) / OP_INN (N 元: 各特征元同一 Dom), GROUP 域的组 id 元写 INT; 只写能写成集合的约束 (y ≠ 0 写不成 → REAL)
@@ -45,13 +45,13 @@
 //       x, y, z ∈ dom 在前, 参数 名{=}⟨名⟩ ∈ 值域 在后, ⟨d⟩ ⟨k⟩ ⟨k2⟩ ⟨h⟩ ⟨w⟩ 占位符 GUI 渲染前换成本轮实际值
 //
 //   备注列 = 用途与选型 (给 agent 检索的一句话, 统一 "量什么; 怎么用 / 配什么"):
-//     不写实现 / 退化数值细节 (那些在 Contract.hpp)
+//     不写实现 / 退化数值细节 (那些在 Domain.hpp)
 //
 //   【operator 写法】一律单行 (operand 列同; GUI 表格内联渲染, 行高须齐): 不用 \frac (除法写 X / Y 加括号)、不用大号
 //   \sum \prod \sqrt \lfloor (求和写 \Sigma_下标, 乘积 \Pi_下标, 开方写 ^{1/2}, 取整写 \mathrm{floor}),
 //   归约算子一律 \mathrm{名}_下标 (\mathrm 不是 mathop, 下标必落右下, 不会顶到符号正下方把行撑高).
 //
-//   【operator 符号】继承 features/schema/Schema.hpp 的规范 (t = 分钟, D = 交易日, 1[·] 指示),
+//   【operator 符号】继承 features/engine/schema/Wiring.hpp 的规范 (t = 分钟, D = 交易日, 1[·] 指示),
 //   算子库专用补充 (GUI Alpha→Operators 页按 LaTeX 渲染):
 //     x, y, z     输入序列, 按元数取前 1..3 个; 每格 Val{v, m}, 所有 ∑ / 计数 / 极值只计有效 (m = 1) 样本; N 元写 x_1..x_N
 //     r^h         h 持有期的做多标签 (N 元回归的目标); L_t = 行 t 收盘时已实现标签的最近 d 行 (Contract【N 元回归】)
@@ -93,6 +93,8 @@
 //   加算子 = 本表一行 + TS(或 CS) 的 Stream / Cpu / Gpu 各一个同名 struct; 缺任一侧 → op_check 编译错;
 //   流式 TS struct::kT 与本表 T 窗列不符 → op_check static_assert 错 (A 域/核类是纯语义列, 无实现侧载荷).
 #pragma once
+
+#include "lib/factor/contract/Domain.hpp"
 
 #include <tuple>
 #include <type_traits>

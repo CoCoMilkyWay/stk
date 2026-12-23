@@ -1,25 +1,25 @@
 #include "features/gui/tab/TabCompute.hpp"
-#include "data/fund/Spec.hpp"
+#include "data/engine/fund/Spec.hpp"
 #include "features/app/service/ComputeService.hpp"
-#include "features/compute/Layout.hpp" // compute::Layout
+#include "features/engine/compute/batch/Layout.hpp" // compute::Layout
+#include "features/engine/store/file/Lib.hpp"
+#include "features/engine/store/read/Reader.hpp"
 #include "features/gui/widget/BoardView.hpp"
 #include "features/gui/widget/IntradayLine.hpp"
 #include "features/gui/widget/PoolTip.hpp"
-#include "features/store/file/Lib.hpp"
-#include "features/store/read/Reader.hpp"
 #include "lib/base/os/Affinity.hpp"
 #include "lib/base/text/Format.hpp"
-#include "lib/disk/Disk.hpp"       // 因子列: output/alpha/weights/<池>/ 下的权重文件
-#include "lib/kit/chart/Chart.hpp" // kThinFont
-#include "lib/kit/table/Columns.hpp"
-#include "lib/kit/task/Task.hpp"
-#include "lib/kit/widget/Reorder.hpp"
-#include "lib/state/PoolOrder.hpp"
-#include "lib/state/SharedData.hpp"
+#include "lib/disk/Disk.hpp" // 因子列: output/alpha/weights/<池>/ 下的权重文件
+#include "shared/app/PoolOrder.hpp"
+#include "shared/app/SharedData.hpp"
+#include "shared/gui/chart/Chart.hpp" // kThinFont
+#include "shared/gui/table/Columns.hpp"
+#include "shared/gui/task/Task.hpp"
+#include "shared/gui/widget/Reorder.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // TableGetHoveredRow
-#include "lib/kit/widget/Widget.hpp"
+#include "shared/gui/widget/Widget.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -463,212 +463,62 @@ void render_stages(features::app::LibSide side) {
   }
   ImGui::TextDisabled("PF / CS / IO = 预取 / 截面 / 落盘核数: 按日轮转, 每核独占一个物理核, 从时序让出; 看计算弹窗的四段核表哪段忙满就给哪段加核");
 }
-
-} // namespace
-
-void render_tab_compute(app::FeaturesHub &hub, state::SharedData &data, app::LibSide side) {
-  assert(hub.service && "输入就绪才可进 Compute 页");
-  features::app::ComputeService *const service = hub.service.get();
-  features::app::ComputeState &state = hub.state;
-  const bool is_running = service->busy();
-  const features::compute::Layout::Topology &topo = base::Affinity::physical_cores();
-
-  render_status(*service, state, data, is_running);
-  ImGui::Spacing();
-  // 本会话已收尾的各轮 (跨进程内重启): 哪一步慢一眼可见
-  if (const std::vector<features::app::ComputeRound> rounds = features::app::compute_rounds(); !rounds.empty())
-    if (kit::fold(("各轮 (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-      render_compute_rounds(rounds);
-
-  // 先配核布局 (按机器定) 再算库
-  if (kit::fold("核布局###Stages", ImGuiTreeNodeFlags_DefaultOpen))
-    render_stages(side);
-  if (kit::fold("库表###Libraries", ImGuiTreeNodeFlags_DefaultOpen))
-    render_libraries(state, data, is_running, side);
-
-  // ==========================================================================
-  // 张量布局 (说明, 默认折叠)
-  // ==========================================================================
-  if (kit::fold("张量布局###Architecture")) {
-    ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kSub);                    // 灰字
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kit::kThinFont); // 小一号
-
-    ImGui::TextWrapped("按照日期, 切分多频率Tensor: {[T, F, A]_L_sec(tick), [T, F, A]_L_1min(minute)}_dayN");
-    ImGui::Text("T (时间): 上限 100,000  (每日 100K 个时间索引, 毫秒 / 秒)");
-    ImGui::Text("A (资产): 上限 1,000    (每池 1K 个资产)");
-    ImGui::Text("F (特征): 上限 1,000    (各类特征合计)");
-    ImGui::Text("特征子类型示例: F_TS: (600 时序特征) F_CS (250 截面特征) F_LB (50 标签) F_SH (50 共享中间值) F_META (50 元数据)");
-    ImGui::Text("访问模式分析 (优化目标: 最小化总内存访问时间)");
-
-    // 访问模式表
-    if (ImGui::BeginTable("AccessPattern", 7,
-                          ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit |
-                              ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
-      ImGui::TableSetupColumn("操作");
-      ImGui::TableSetupColumn("循环结构");
-      ImGui::TableSetupColumn("单次vector访问");
-      ImGui::TableSetupColumn("总内存访问量");
-      ImGui::TableSetupColumn("权重");
-      ImGui::TableSetupColumn("并行度");
-      ImGui::TableSetupColumn("描述", ImGuiTableColumnFlags_WidthStretch);
-      kit::head_row();
-
-      ImGui::TableNextRow();
+template <size_t Rows, size_t Cols>
+void layout_table(const char *id, const char *const (&cells)[Rows][Cols], bool wrap_last) {
+  constexpr auto flags = ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit |
+                         ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings;
+  if (!ImGui::BeginTable(id, static_cast<int>(Cols), flags))
+    return;
+  for (size_t c = 0; c < Cols; ++c)
+    ImGui::TableSetupColumn(cells[0][c], wrap_last && c + 1 == Cols ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_None);
+  kit::head_row();
+  for (size_t r = 1; r < Rows; ++r) {
+    ImGui::TableNextRow();
+    for (size_t c = 0; c < Cols; ++c) {
       ImGui::TableNextColumn();
-      ImGui::Text("TS_write_TS");
-      ImGui::TableNextColumn();
-      ImGui::Text("for a: for t: write[F_TS]");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续写600个");
-      ImGui::TableNextColumn();
-      ImGui::Text("TxAxF_TS = 240GB");
-      ImGui::TableNextColumn();
-      ImGui::Text("39%%");
-      ImGui::TableNextColumn();
-      ImGui::Text("10 cores");
-      ImGui::TableNextColumn();
-      ImGui::TextWrapped("每个core处理~100个assets, 对每个asset遍历时间, 在(a,t)处连续写F_TS个features");
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("CS_read_TS");
-      ImGui::TableNextColumn();
-      ImGui::Text("for t: for f: read[A]");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续读1000个");
-      ImGui::TableNextColumn();
-      ImGui::Text("Tx(F_TS+F_OT)xA = 280GB");
-      ImGui::TableNextColumn();
-      ImGui::Text("45%%");
-      ImGui::TableNextColumn();
-      ImGui::Text("1 core");
-      ImGui::TableNextColumn();
-      ImGui::TextWrapped("在每个时刻t, 对每个feature f, 连续读取所有A个assets的值(截面计算)");
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("CS_write_CS");
-      ImGui::TableNextColumn();
-      ImGui::Text("for t: for f: write[A]");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续写1000个");
-      ImGui::TableNextColumn();
-      ImGui::Text("TxF_CSxA = 100GB");
-      ImGui::TableNextColumn();
-      ImGui::Text("16%%");
-      ImGui::TableNextColumn();
-      ImGui::Text("1 core");
-      ImGui::TableNextColumn();
-      ImGui::TextWrapped("在每个时刻t, 对每个feature f, 连续写入所有A个assets的值(截面结果)");
-
-      ImGui::EndTable();
+      if (wrap_last && c + 1 == Cols)
+        ImGui::TextWrapped("%s", cells[r][c]);
+      else
+        ImGui::Text("%s", cells[r][c]);
     }
-
-    // 内存布局表
-    if (ImGui::BeginTable("MemoryLayout", 6,
-                          ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingFixedFit |
-                              ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings)) {
-      ImGui::TableSetupColumn("布局");
-      ImGui::TableSetupColumn("地址公式");
-      ImGui::TableSetupColumn("TS_write(39%%)");
-      ImGui::TableSetupColumn("CS_read(45%%)");
-      ImGui::TableSetupColumn("CS_write(16%%)");
-      ImGui::TableSetupColumn("推荐度");
-      kit::head_row();
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("[T][A][F]");
-      ImGui::TableNextColumn();
-      ImGui::Text("(t*A+a)*F+f");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳4KB");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳4KB");
-      ImGui::TableNextColumn();
-      ImGui::Text("良好");
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("[T][F][A]");
-      ImGui::TableNextColumn();
-      ImGui::Text("(t*F+f)*A+a");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳4KB");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续");
-      ImGui::TableNextColumn();
-      ImGui::Text("最优 √√√");
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("[A][T][F]");
-      ImGui::TableNextColumn();
-      ImGui::Text("(a*T+t)*F+f");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400MB");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400MB");
-      ImGui::TableNextColumn();
-      ImGui::Text("较差");
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("[A][F][T]");
-      ImGui::TableNextColumn();
-      ImGui::Text("(a*F+f)*T+t");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400KB");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400MB");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400MB");
-      ImGui::TableNextColumn();
-      ImGui::Text("极差");
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("[F][T][A]");
-      ImGui::TableNextColumn();
-      ImGui::Text("(f*T+t)*A+a");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400MB");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续");
-      ImGui::TableNextColumn();
-      ImGui::Text("连续");
-      ImGui::TableNextColumn();
-      ImGui::Text("不推荐");
-
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::Text("[F][A][T]");
-      ImGui::TableNextColumn();
-      ImGui::Text("(f*A+a)*T+t");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400MB");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400KB");
-      ImGui::TableNextColumn();
-      ImGui::Text("跳400KB");
-      ImGui::TableNextColumn();
-      ImGui::Text("极差");
-
-      ImGui::EndTable();
-    }
-
-    ImGui::PopFont();
-    ImGui::PopStyleColor();
   }
+  ImGui::EndTable();
+}
 
-  // 全量确认: 弹窗期间库表可能重扫 / 编码开跑, 确认时按当前行重判
-  const char *const busy = busy_reason(data);
+void tensor_layout() {
+  static constexpr const char *access[][7] = {
+      {"操作", "循环结构", "单次vector访问", "总内存访问量", "权重", "并行度", "描述"},
+      {"TS_write_TS", "for a: for t: write[F_TS]", "连续写600个", "TxAxF_TS = 240GB", "39%", "10 cores", "每个core处理~100个assets, 对每个asset遍历时间, 在(a,t)处连续写F_TS个features"},
+      {"CS_read_TS", "for t: for f: read[A]", "连续读1000个", "Tx(F_TS+F_OT)xA = 280GB", "45%", "1 core", "在每个时刻t, 对每个feature f, 连续读取所有A个assets的值(截面计算)"},
+      {"CS_write_CS", "for t: for f: write[A]", "连续写1000个", "TxF_CSxA = 100GB", "16%", "1 core", "在每个时刻t, 对每个feature f, 连续写入所有A个assets的值(截面结果)"},
+  };
+  static constexpr const char *memory[][6] = {
+      {"布局", "地址公式", "TS_write(39%%)", "CS_read(45%%)", "CS_write(16%%)", "推荐度"},
+      {"[T][A][F]", "(t*A+a)*F+f", "连续", "跳4KB", "跳4KB", "良好"},
+      {"[T][F][A]", "(t*F+f)*A+a", "跳4KB", "连续", "连续", "最优 √√√"},
+      {"[A][T][F]", "(a*T+t)*F+f", "连续", "跳400MB", "跳400MB", "较差"},
+      {"[A][F][T]", "(a*F+f)*T+t", "跳400KB", "跳400MB", "跳400MB", "极差"},
+      {"[F][T][A]", "(f*T+t)*A+a", "跳400MB", "连续", "连续", "不推荐"},
+      {"[F][A][T]", "(f*A+a)*T+t", "跳400MB", "跳400KB", "跳400KB", "极差"},
+  };
+  ImGui::PushStyleColor(ImGuiCol_Text, kit::theme::kSub);                    // 灰字
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kit::kThinFont); // 小一号
+
+  ImGui::TextWrapped("按照日期, 切分多频率Tensor: {[T, F, A]_L_sec(tick), [T, F, A]_L_1min(minute)}_dayN");
+  ImGui::Text("T (时间): 上限 100,000  (每日 100K 个时间索引, 毫秒 / 秒)");
+  ImGui::Text("A (资产): 上限 1,000    (每池 1K 个资产)");
+  ImGui::Text("F (特征): 上限 1,000    (各类特征合计)");
+  ImGui::Text("特征子类型示例: F_TS: (600 时序特征) F_CS (250 截面特征) F_LB (50 标签) F_SH (50 共享中间值) F_META (50 元数据)");
+  ImGui::Text("访问模式分析 (优化目标: 最小化总内存访问时间)");
+
+  layout_table("AccessPattern", access, true);
+  layout_table("MemoryLayout", memory, false);
+  ImGui::PopFont();
+  ImGui::PopStyleColor();
+}
+
+// 弹窗期间库表可能重扫, 确认时按当前行重判。
+void confirm_rebuild(app::ComputeState &state, state::SharedData &data, const char *busy) {
   if (state.confirm)
     ImGui::OpenPopup("确认全量重建##Compute");
   if (ImGui::BeginPopupModal("确认全量重建##Compute", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -703,8 +553,9 @@ void render_tab_compute(app::FeaturesHub &hub, state::SharedData &data, app::Lib
     }
     ImGui::EndPopup();
   }
+}
 
-  // 删库确认: 同上, 确认时按当前行重判
+void confirm_remove(app::ComputeState &state, state::SharedData &data, const char *busy) {
   if (state.confirm_remove)
     ImGui::OpenPopup("确认删库##Compute");
   if (ImGui::BeginPopupModal("确认删库##Compute", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -744,10 +595,9 @@ void render_tab_compute(app::FeaturesHub &hub, state::SharedData &data, app::Lib
     }
     ImGui::EndPopup();
   }
+}
 
-  // ==========================================================================
-  // Popup Display (based on state machine)
-  // ==========================================================================
+void compute_popup(app::ComputeService &service, app::ComputeState &state, const compute::Layout::Topology &topo) {
   const bool should_show_popup = (state.ui_state == features::app::ComputeUIState::ShowingPopup ||
                                   state.ui_state == features::app::ComputeUIState::WaitingStart ||
                                   state.ui_state == features::app::ComputeUIState::Computing);
@@ -768,9 +618,39 @@ void render_tab_compute(app::FeaturesHub &hub, state::SharedData &data, app::Lib
     }
     const features::TierId run_tier = features::lib_tier(state.cfg.lib);
     const features::app::Cores &run = state.cfg.cores;
-    render_compute_live(*service, state, features::compute::Layout::make(topo, run.pf[run_tier], run.cs[run_tier], run.io[run_tier]));
+    render_compute_live(service, state, features::compute::Layout::make(topo, run.pf[run_tier], run.cs[run_tier], run.io[run_tier]));
     ImGui::EndPopup();
   }
+}
+
+} // namespace
+
+void render_tab_compute(app::FeaturesHub &hub, state::SharedData &data, app::LibSide side) {
+  assert(hub.service && "输入就绪才可进 Compute 页");
+  features::app::ComputeService *const service = hub.service.get();
+  features::app::ComputeState &state = hub.state;
+  const bool is_running = service->busy();
+  const features::compute::Layout::Topology &topo = base::Affinity::physical_cores();
+
+  render_status(*service, state, data, is_running);
+  ImGui::Spacing();
+  // 本会话已收尾的各轮 (跨进程内重启): 哪一步慢一眼可见
+  if (const std::vector<features::app::ComputeRound> rounds = features::app::compute_rounds(); !rounds.empty())
+    if (kit::fold(("各轮 (" + std::to_string(rounds.size()) + ")###Rounds").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+      render_compute_rounds(rounds);
+
+  // 先配核布局 (按机器定) 再算库
+  if (kit::fold("核布局###Stages", ImGuiTreeNodeFlags_DefaultOpen))
+    render_stages(side);
+  if (kit::fold("库表###Libraries", ImGuiTreeNodeFlags_DefaultOpen))
+    render_libraries(state, data, is_running, side);
+  if (kit::fold("张量布局###Architecture"))
+    tensor_layout();
+
+  const char *busy = busy_reason(data);
+  confirm_rebuild(state, data, busy);
+  confirm_remove(state, data, busy);
+  compute_popup(*service, state, topo);
 }
 
 } // namespace features::gui

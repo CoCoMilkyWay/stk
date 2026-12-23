@@ -14,7 +14,7 @@ def expand(s: str) -> list[str]:
     return [
         y
         for x in m.group(1).split(",")
-        for y in expand(s[: m.start()] + x + s[m.end() :])
+        for y in expand(s[: m.start()] + x + s[m.end():])
     ]
 
 
@@ -35,17 +35,12 @@ def rel(p: Path) -> str:
 
 
 def module(r: str) -> str | None:
-    parts = r.split("/")
-    key = (
-        "/".join(parts[:2])
-        if parts[0] == "lib" or (len(parts) > 2 and parts[1] in ("app", "gui"))
-        else parts[0]
-    )
+    key = "/".join(r.split("/", 2)[:2])
     return key if key in RANK else None
 
 
 def ui(m: str) -> bool:
-    return m == "lib/kit" or m.endswith("/gui")
+    return m.endswith("/gui")
 
 
 def camel(snake: str) -> str:
