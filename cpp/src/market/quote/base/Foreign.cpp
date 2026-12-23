@@ -899,7 +899,7 @@ Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const doub
   return o;
 }
 
-Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now) {
+Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now, double w1) {
   assert(src.ref.is(kForeign));
   const ForeignClock *h = src.past.foreign.get();
   const Strip *s = src.now.foreign.get();
@@ -920,14 +920,15 @@ Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now) {
   };
   if (h) {
     const auto first = std::ranges::lower_bound(h->parts, from, {}, [](const auto &p) { return p.t.back(); });
-    for (auto p = first; p != h->parts.end() && p->t.front() <= cut; ++p) {
+    const double end = std::min(cut, w1);
+    for (auto p = first; p != h->parts.end() && p->t.front() <= end; ++p) {
       const auto it = std::ranges::lower_bound(p->t, from);
-      for (size_t i = static_cast<size_t>(it - p->t.begin()); i < p->t.size() && p->t[i] <= cut; ++i)
+      for (size_t i = static_cast<size_t>(it - p->t.begin()); i < p->t.size() && p->t[i] <= end; ++i)
         add(p->t[i], p->c[i], p->idle[i]);
     }
   }
-  if (s)
-    for (int i = 0; i < kMinutes; ++i)
+  if (s && cut < w1)
+    for (int i = 0; i < kMinutes && cut + i + 1 <= w1; ++i)
       if (const double t = cut + i + 1; s->has[static_cast<size_t>(i)] && t >= from)
         add(t, s->bar[static_cast<size_t>(i)].close, s->idle[static_cast<size_t>(i)]);
   return hold24(ck, x, y, g, {}, now);

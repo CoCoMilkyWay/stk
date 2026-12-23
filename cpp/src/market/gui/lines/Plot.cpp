@@ -10,14 +10,12 @@
 #include "lib/kit/chart/HoverSync.hpp"
 #include "lib/kit/chart/Legend.hpp" // 主图例矩阵 (NAV / VAL / MARGIN)
 #include "lib/kit/widget/Tip.hpp"
-#include "lib/kit/widget/Widget.hpp"
 #include "market/quote/base/Foreign.hpp" // 24h 显示: Clock24 / 外盘原始根
 
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cfloat>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -28,7 +26,6 @@
 #include <ranges>
 #include <span>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace market::gui::detail {
@@ -171,6 +168,7 @@ struct PlotFrame {
   const quote::Clock24 *ck = nullptr; // 24h 横轴变换 (nullptr = A 股钟)
   const quote::Frame &f;              // 本帧 (24h 下外盘行画其源的原始根)
   double now = quote::kNaN;           // 24h 且区间含末日: 此刻的墙钟 (各线末点持平到此刻, 右端锚在此); NaN = 不延
+  double until = HUGE_VAL;            // 历史视窗的右端墙钟
   // 图例项 label 显示 → 该项 (Color = 实际线色), 否则 nullptr
   const ImPlotItem *item(const char *label) const {
     const ImPlotItem *it = ImPlot::GetItem(label);
@@ -182,8 +180,8 @@ struct PlotFrame {
 } // namespace
 
 // ---- 切片画线: 按像素列抽稀 (每列留 首 / 低 / 高 / 末, 与逐点画逐像素一致; 分钟线全史数十万点), 一列至多 4 点的段即原样;
-//      x 段 = 切片全段 (视野恒含整段; 抽好的点即 y 轴贴合所收的点); 一列 ≥ 一日 → 只扫各日 首 / 低 / 高 / 末 (Line::lod; 各列极值不变, 区间变时不再扫全部分钟点).
-//      抽好的点按 label 留到下帧, 键 (视图, 切片, 图宽, 此刻) 同 → 复用; 隐着的线不抽;
+//      x 段 = 切片全段 (视野恒含整段; 抽好的点即 y 轴贴合所收的点); 一列 ≥ 一日 → 只扫各日 首 / 低 / 高 / 末 (MinutePath::lod).
+//      抽好的点按 label 留到下帧, 键 (视图, 行情源, 切片, 图宽) 同 → 复用; 隐着的线不抽;
 //      24h (PlotFrame::ck): 像素列按墙钟分 (横轴变换后列宽才匀); 线 = Line24 的两个来处 (同日内栏): 外盘行 raw24 (切片起点起, 同切片口径: 价 / base) 再抽稀 ⇄
 //      其余 抽稀后 hold24 (只在源里相邻处补持平); 该标的不交易的段 (gray24) 只淡灰画, 彩线让开 (live24); 区间含末日 = 各线末点持平到此刻 (PlotFrame::now) ----
 struct ThinKey {
@@ -191,11 +189,12 @@ struct ThinKey {
   uint64_t live = 0;
   const LinesSlice *s = nullptr;
   float w = 0;
-  double now = 0; // 末点持平到的此刻 (按秒取整; 变了重抽)
   bool operator==(const ThinKey &) const = default;
 };
 struct Thinned : base::Stage<ThinKey, Path24> {
   int frame = 0; // 末次画到的帧
+  ImPlotPoint end;
+  size_t gray = 0;
 };
 struct PlotMemo {
   std::map<std::string, Thinned> thin;       // [item label] 抽稀后画出的两种段 (本帧没画到的丢)
@@ -239,16 +238,16 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
   const double x0 = s.size() ? s.x(0) : 0.0, x1 = s.size() ? s.x(s.size() - 1) : 0.0;
   const float pw = std::max(1.0f, pf.w);
   Thinned &th = pf.memo.thin[label];
-  const double now = std::isfinite(pf.now) ? std::floor(pf.now * 60.0) / 60.0 : 0.0;
-  th.update({pf.view, s.live, &s, pw, now}, [&](Path24 &t) {
+  const bool fresh = th.update({pf.view, s.live, &s, pw}, [&](Path24 &t) {
     t = {};
+    th.end = {x1, s.size() ? s.y(s.size() - 1) : quote::kNaN};
     std::vector<double> x, y; // 抽稀点
     std::vector<size_t> src;
-    const double live = now > 0 ? now : quote::kNaN;
     if (pf.ck && ref.is(quote::kForeign) && s.size() > 0) { // 灰段取原始根 (不抽稀), 彩段取抽稀点
-      quote::Line24 r = quote::raw24(*pf.ck, pf.f.of(ref), pf.ck->wall(s.x(0)), live);
+      quote::Line24 r = quote::raw24(*pf.ck, pf.f.of(ref), pf.ck->wall(s.x(0)), quote::kNaN, pf.until);
       for (double &v : r.y)
         v /= s.base;
+      th.end = r.size() ? ImPlotPoint(r.x.back(), r.y.back()) : ImPlotPoint(0, quote::kNaN);
       const double e = r.size() ? std::max(x1, r.x.back()) : x1;
       thin(r.size(), [&](size_t k) { return r.x[k]; }, [&](size_t k) { return r.y[k]; }, x0, e, pw, pf.ck, x, y, src);
       std::vector<uint8_t> g; // [抽稀点] 该点前一段不交易
@@ -278,9 +277,19 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
         t = split24(x, y, g);
       return;
     }
-    const quote::Line24 h = quote::hold24(*pf.ck, x, y, g, src, live);
+    const quote::Line24 h = quote::hold24(*pf.ck, x, y, g, src);
     t = split24(h.x, h.y, h.gray);
   });
+  // 时钟走动只改最后一段持平线, 不重扫历史。
+  Path24 &t = th.val;
+  if (fresh)
+    th.gray = t.gx.size();
+  t.gx.resize(th.gray), t.gy.resize(th.gray);
+  if (std::isfinite(pf.now) && std::isfinite(th.end.y) && pf.now > pf.ck->wall(th.end.x)) {
+    const double x = pf.ck->axis(pf.now);
+    t.gx.insert(t.gx.end(), {th.end.x, x, x});
+    t.gy.insert(t.gy.end(), {th.end.y, th.end.y, quote::kNaN});
+  }
   th.frame = ImGui::GetFrameCount();
   return th.val;
 }
@@ -837,6 +846,8 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
     PlotFrame pf{.memo = *ui.plot, .w = ui.plot->w > 0.0f ? ui.plot->w : size.x, .view = ui.view.gen, .ck = ck, .f = fr};
     if (ck && rg.d1 == static_cast<int>(dates.size()))
       pf.now = quote::wall_live();
+    else if (ck)
+      pf.until = ck->wall(slot_x(static_cast<size_t>(rg.d1), 0));
     const std::vector<NavRow> rows = nav ? nav_rows(d, v, pick, fr) : std::vector<NavRow>{};
     // 轴范围 (setup 锁定前定, 本帧画线即按它):
     //   x = 区间, 右端再扩一段: 区间末点 (24h 且含末日 = 此刻) 右侧留出线尾小字 / 刻度 + 十字标签的宽度 (上帧量的 memo.room), 按显示轴 (墙钟折叠后) 算像素;

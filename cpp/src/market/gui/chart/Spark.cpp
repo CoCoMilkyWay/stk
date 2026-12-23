@@ -71,13 +71,18 @@ const Spark &spark_of(SparkCol &c, const Source &src, Spark *scratch = nullptr) 
 
 } // namespace
 
-double spark_last(SparkCol &c, const Source &src) {
-  Spark tmp;
-  const Spark &s = spark_of(c, src, &tmp);
-  for (size_t j = s.y.size(); j-- > 0;)
-    if (std::isfinite(s.y[j]))
-      return s.y[j];
-  return kNaN;
+double spark_last(SparkCol &c, const Source &src, SparkLast &last) {
+  last.update(c.gen, [&](double &v) {
+    Spark tmp;
+    const Spark &s = spark_of(c, src, &tmp);
+    v = kNaN;
+    for (size_t j = s.y.size(); j-- > 0;)
+      if (std::isfinite(s.y[j])) {
+        v = s.y[j];
+        break;
+      }
+  });
+  return last.val;
 }
 
 void spark_draw(SparkCol &c, const Source &src) {

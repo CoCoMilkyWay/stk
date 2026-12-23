@@ -38,6 +38,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::
   const rule::Fee &fee = c.fee;
   TabLinesState &ui = c.ui;
   int action = 0;
+  size_t n_bad = 0;
   if (pd.folio()) {
     ImGui::TextColored(kit::theme::kAcc, "组合");
     ImGui::SameLine();
@@ -46,7 +47,6 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::
       if (ImGui::IsItemHovered())
         kit::tip("在 Alpha → Factors 页新建 / 选组合");
     } else {
-      size_t n_bad = 0;
       for (const alpha::portfolios::PortfolioItem &it : pf.items)
         n_bad += !it.missing.empty();
       ImGui::Text("%s  %zu 因子 (算成 %d", pf.name.c_str(), pf.entries.size(), c.d.n_ready);
@@ -112,7 +112,7 @@ int head(const LinesCtx &c, alpha::app::PortfolioService &service, const alpha::
   ImGui::TextDisabled("(?)");
   if (ImGui::IsItemHovered())
     kit::tip("%s", pd.tip);
-  if (!pd.folio())
+  if (!pd.folio() || (!c.d.n_err && !n_bad))
     return action;
   for (const alpha::portfolios::PortfolioItem &it : pf.items) {
     const auto f = res.factors.find(it.e.key());
@@ -192,19 +192,17 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
                      app::MarketHub &mk, const data::asset::StockInfos &infos, const beta::app::RiskHub &risk) {
   assert(page >= 0 && page < kPages);
   const PageDef &pd = kPageDefs[page];
-  alpha::app::PortfolioResult res;
-  uint64_t gen = 0;
   std::string msg;
   {
     std::lock_guard<std::mutex> lock(service.mutex);
-    res = service.res; // shared_ptr 拷贝, 不拷序列
-    gen = service.res_gen;
+    ui.books.update(service.res_gen, [&](auto &res) { res = service.res; });
     msg = service.msg;
   }
+  const auto &res = ui.books.val;
   const LinesDerived &d = ui.der.val;
 
   // ---- 各级缓存, 各级的键 = 它读的东西 = 入口的参数: 派生 (键含成分组: 展开行 / 选中的个股; 价格库发布 + 接得上的当日) → 当日尾 (派生 gen + 各行行情源的身份)
-  //      / 滚动分位 (日轴 + 两侧账的身份 + 标的估值腿) / 末点分位 (同上 + 估值行的身份) → 视图 (派生 gen + 当日尾 gen + 二级两份 gen + 标的): 上级重算 → 下级自动重算 ----
+  //      / 滚动分位 (日轴 + 两侧账的身份 + 标的估值腿) / 末点分位 (同上 + 估值行的身份) → 视图 (区间与标的变重切, 行情变只接变动行) ----
   if (!std::exchange(ui.loaded, true))
     load(ui);
   if (ui.pick.of != pf.name) { // 换组合 → 选中清掉
@@ -220,18 +218,24 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
         if (ref.ok())
           mk.want(ref, true);
   const quote::Frame &f = mk.now();
-  const quote::AccountView *account = f.live->extra.account.get();
+  const quote::AccountView *account = f.live ? f.live->extra.account.get() : nullptr;
   const std::shared_ptr<const quote::Holdings> hold = account ? account->hold : nullptr;
-  const LinesDerKey dk{gen, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v, ui.pick.open == "account" ? hold : nullptr};
+  const LinesDerKey dk{ui.books.key, pf.items_gen, pf.name, f.view, f.today(), fee, infos.size(), ui.pick.open, stocks, ui.watch.v,
+                       ui.pick.open == row_id({quote::kAccount, 0}) ? hold : nullptr};
   ui.der.update(dk, [&](LinesDerived &dv) {
     const std::shared_ptr<const LinesAxis> was = dv.axis;
     make_lines_derived(dk, pf.items, res, infos, dv);
+    if (was != dv.axis) { // 未打开的页也不持有上一批映射。保留 gen, 供 CTA 判换代。
+      ui.roll.key = {};
+      ui.pct.key = {};
+    }
     if (!was || (was != dv.axis && was->dates != dv.dates())) // 日轴变 → 各页区间回默认
       for (int p = 0; p < kPages; ++p)
         ui.range[p] = default_lines_range(p, dv.dates());
   });
   const LinesLiveKey lk{ui.der.gen, f.view, f.live};
-  const bool live = ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, f, d, t); });
+  const auto prior = ui.live.key.live;
+  const bool live = ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, f, prior.get(), d, t); });
   if (const int a = d.account(); live && a >= 0)
     ui.der.val.rows[static_cast<size_t>(a)].hover = account ? account->note : std::string{};
   const std::map<std::string, quote::Ref> &one = ui.pick.rows[kPickOne];
@@ -250,7 +254,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
     const LinesPctKey pk{d.axis, d.vals, d.rows.size(), ui.band_years, rg.bar.d1, ui.flip, set.lo, set.hi};
     ui.pct.update(pk, [&](LinesPcts &p) { make_lines_pct(pk, d, p); });
   }
-  LinesViewKey vk{ui.der.gen, vals ? ui.roll.gen : 0, vals ? ui.pct.gen : 0, vals ? pin : -1, rg.bar.d0, rg.bar.d1, vals ? ui.flip : WeighFlip{}, set.lo, set.hi};
+  LinesViewKey vk{ui.der.gen, vals ? ui.roll.gen : 0, vals ? ui.pct.gen : 0, vals ? pin : -1, rg.bar.d0, rg.bar.d1, vals ? ui.flip : WeighFlip{}, set.lo, set.hi, pd.nums()};
   if (pd.layout == kLayoutPlot)
     for (const auto &[id, ref] : ui.pick.rows[pd.pick])
       if (const int i = d.at(id); ref.ok() && i >= 0)

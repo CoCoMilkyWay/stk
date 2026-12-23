@@ -683,6 +683,7 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
     if (expanded)
       ps.at.insert(ps.at.end(), d.group[kGroupKid].begin(), d.group[kGroupKid].begin() + static_cast<std::ptrdiff_t>(d.n_cons));
     const size_t n = ps.at.size();
+    ps.last.resize(n);
     ps.flow.assign(n, {});
     ps.cells.assign(n * ps.nc(), {});
     for (size_t t = 0; t < n; ++t) {
@@ -697,8 +698,10 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
       if (!fresh && ui.view.gen == stage.part.view)
         continue;
       const RowSrc x = src_of(c, ps.at[t]);
-      if (fresh)
+      if (fresh) {
+        ps.last[t] = {};
         ps.today[t] = today_of(bt, live.hold.get(), f.live.get(), x);
+      }
       fill_row(c, x, t, !fresh, ps);
     }
     return changed == stage.part.live;
@@ -790,7 +793,7 @@ void table(const LinesCtx &c) {
     return ps.cols[static_cast<size_t>(x - c0)].head();
   });
   const kit::SheetSort so = kit::sheet_sort();
-  const auto spark = [&](size_t t) { return spark_last(sp, src_at(t)); }; // 走势列的排序键 (排序时全表的线都算)
+  const auto spark = [&](size_t t) { return spark_last(sp, src_at(t), ps.last[t]); };
   TabLinesState::OrderKey ok{ui.sheet[page].gen, so.col == c0 ? sp.gen : 0, so, pin, std::move(order)};
   if (g == features::pool::kGroupPool)
     ok.pools = state::pool_order();

@@ -41,13 +41,9 @@ void fill_cells(AssetCells &o, const data::asset::Asset &asset, const data::asse
     if (shown(asset.items[id], find_info(asset.items[id], stock_info), filter))
       o.ids.push_back(id);
   o.cells.assign(o.ids.size() * o.nc(), {});
+  o.last.resize(o.ids.size());
   for (size_t i = 0; i < o.ids.size(); ++i)
     fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), false);
-}
-// 只重填行情列 (行 / 其余列不动)
-void fill_part(AssetCells &o, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const Frame &quotes) {
-  for (size_t i = 0; i < o.ids.size(); ++i)
-    fill_row(o, i, make_row(asset, stock_info, quotes, o.ids[i]), true);
 }
 
 // 显示序 (按表头排序 s, sheet_order 同 Lines 右表): 走势列 → 按 spark(i) (线末值), 其余 → 格的排序键 (cell_key: 键, 无键按格文本); 原序 = 资产序
@@ -64,15 +60,26 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, const kit::SheetSo
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
 void sync_view(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const app::MarketHub &mk, const std::vector<base::Ymd> &days) {
   const Frame &q = mk.now();
-  const AssetQuoteKey qk{q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr, days};
+  const AssetQuoteKey qk{q.view ? q.view->tape[kStock] : nullptr, q.view ? q.view->tails[kStock] : nullptr, q.live ? q.live->days[kStock] : nullptr};
+  const auto some = [&](AssetCells &o) {
+    for (size_t i = 0; i < o.ids.size(); ++i) {
+      if (qk.same(ui.cells.part, static_cast<uint32_t>(o.ids[i])))
+        continue;
+      o.last[i] = {};
+      fill_row(o, i, make_row(asset, stock_info, q, o.ids[i]), true);
+    }
+    return true;
+  };
   const AssetCells &c = ui.cells.update(
       AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), ui.filter, kit::SheetStyle::now()}, qk,
-      [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, ui.filter); }, [&](AssetCells &o) { fill_part(o, asset, stock_info, q); return true; },
+      [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, ui.filter); }, some,
       [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
   spark_begin(ui.spark, mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
-  ui.order.update(AssetOrderKey{ui.cells.gen, ui.sort}, [&](std::vector<size_t> &o) {
-    fill_order(o, c, ui.sort, [&](size_t i) { // 走势列: 同走势格的线 (排序时全表都算)
-      return spark_last(ui.spark, q.of({kStock, static_cast<uint32_t>(c.ids[i])}));
+  const int col = ui.sort.col;
+  const bool part = col >= 0 && kColumns[col].part, spark = col >= 0 && kColumns[col].kind == Kind::Spark;
+  ui.order.update(AssetOrderKey{part ? ui.cells.gen : ui.cells.full.gen, ui.sort, spark ? ui.spark.gen : 0}, [&](std::vector<size_t> &o) {
+    fill_order(o, c, ui.sort, [&](size_t i) {
+      return spark_last(ui.spark, q.of({kStock, static_cast<uint32_t>(c.ids[i])}), c.last[i]);
     });
   });
 }

@@ -132,7 +132,7 @@ template <class Ar>
 void ledger_io(Ar &ar, factors::LedgerLines &x, bool mapped) {
   ar(x.n);
   ar(x.P);
-  const size_t size = static_cast<size_t>(x.n) * static_cast<size_t>(x.P);
+  [[maybe_unused]] const size_t size = static_cast<size_t>(x.n) * static_cast<size_t>(x.P);
   if constexpr (Ar::kLoad) {
     if (mapped) {
       uint64_t n = 0;

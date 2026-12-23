@@ -25,6 +25,7 @@
 #include <array>
 #include <bit>
 #include <bitset>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -512,8 +513,8 @@ struct Line24 {
 //   now (墙钟绝对分, 非 NaN) 晚于末点 → 末点再持平到此刻 (kGrayHold: 该标的此刻未交易, 灰线随此刻伸长)
 Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g = {}, std::span<const size_t> at = {}, double now = kNaN);
 // 外盘源 src (Source::past.foreign 历史 + Source::now.foreign 今天; 均可空) 墙钟 w0 起的原始根: 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
-//   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 无点 → 空
-Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now = kNaN);
+//   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 历史视窗只读到墙钟 w1。无点 → 空
+Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now = kNaN, double w1 = HUGE_VAL);
 // 两者出的点列 x 恒不降 (断开处 = 前一点的 x, y = NaN): 横向二分 / 选线 (near_path) 照用
 // 点列 (x 升序) 的灰段里 x 落在 [x0, x1] 的 → (gx, gy) 追加: 连着的 kGrayIdle 并成一段只留两端, kGrayHold 各自一段; 段间断开
 void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy);

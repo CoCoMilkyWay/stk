@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -82,7 +83,7 @@ NetBars net_bars(const Source &src, std::string name, std::span<const base::Ymd>
 //   hint = 图正中的灰字 (nullptr = 无). 返回图上悬停的条 (pick; −1 = 无)
 //   ck = 24h 横轴变换 (nullptr = A 股钟): 竖网格改每 6 小时一条, x 右端接到各线末点 (收盘后的外盘), 读数 / 吸附按墙钟分;
 //     竖条底色标出开着的时段 (shade) 的竞价 / 休 / 常规段 (plot_sessions24); 图下方另留各时段的时段横条 (session_lanes)
-int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &days, const Clock24 *ck, bool slots, const SessionSet &shade, const SessionSet &lane,
+int plot_overlay(const std::vector<std::reference_wrapper<const Overlay>> &ls, const std::vector<base::Ymd> &days, const Clock24 *ck, bool slots, const SessionSet &shade, const SessionSet &lane,
                  const ImVec2 &size, const char *unit, int hot, const char *hint, const NetBars *net) {
   int near = -1;
   const float rows = static_cast<float>(std::ranges::count(lane, true));
@@ -168,9 +169,11 @@ int plot_overlay(const std::vector<Overlay> &ls, const std::vector<base::Ymd> &d
       plot_path24("##l", l.path, l.col, kLineW);
       ImGui::PopID();
     }
-    const int k = kit::near_path(ls.size(), [&](size_t i) { return ls[i].x.size(); }, [&](size_t i, size_t j) { return ImPlotPoint(ls[i].x[j], ls[i].y[j]); }); // 像素距离: 吸附灵敏度不随缩放变
+    const int k = kit::near_path(ls.size(), [&](size_t i) { return ls[i].get().x.size(); }, [&](size_t i, size_t j) {
+      const Overlay &l = ls[i];
+      return ImPlotPoint(l.x[j], l.y[j]); });
     if (k >= 0)
-      near = static_cast<int>(ls[static_cast<size_t>(k)].pick);
+      near = static_cast<int>(ls[static_cast<size_t>(k)].get().pick);
     // 十字光标: 竖线吸附到分钟; 各条的读数点 = 该处及之前的末点 (24h 须在同一分内), 无 → l.x.size()
     const bool hover = ImPlot::IsPlotHovered();
     const double cx = hover ? cross_x(ImPlot::GetPlotMousePos().x, nd, ck) : 0.0;
@@ -505,18 +508,19 @@ bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Sour
   return true;
 }
 
-// 叠加图的线: 键 = 口径 + 各条的源 (末项 = 0 轴净流入柱的源; 持着所读的存储) + 选中
+// 同一日轴下各条与净流入柱独立更新。线上的成交点由对应键的 pick 保活。
 struct OverlayKey {
-  OverlayAxis ax;
-  std::vector<Source> src;
-  std::vector<OverlayPick> picks;
+  Source src;
+  OverlayPick pick;
+  bool one = false;
+  double minute = 0, equity = 0;
   bool operator==(const OverlayKey &) const = default;
 };
 struct OverlayData {
-  std::vector<Overlay> ls;
-  NetBars net;
+  std::vector<base::Stage<OverlayKey, Overlay>> lines;
+  base::Stage<std::pair<Source, std::string>, NetBars> net;
 };
-struct OverlayCache : base::Stage<OverlayKey, OverlayData> {
+struct OverlayCache : base::Stage<OverlayAxis, OverlayData> {
   ClockCache clock; // 墙钟横轴 (涨跌幅图; 按横轴所铺时段折叠; 随口径的日轴, 线随之重建)
 };
 
@@ -554,30 +558,37 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   if (!basket_ready(mk))
     return -1;
   const Frame &f = mk.now();
-  OverlayKey key{.ax = ax, .picks = picks};
-  for (const Ref &r : refs)
-    key.src.push_back(f.of(r));
-  const std::vector<Source> &srcs = key.src;
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
   OverlayCache &cache = *st.cache[kind];
   const Clock24 *ck = ax.wall() ? cache.clock.of(ax.days, ax.fold()) : nullptr;
-  cache.update(key, [&](OverlayData &c) {
-    const OverlayCtx cx{f, ax, one};
-    c.ls.clear();
-    for (size_t i = 0; i < picks.size(); ++i) {
-      const OverlayPick &p = picks[i];
-      Overlay l{.pick = i, .name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
-      if (overlay_path(cx, p, srcs[i], ck, l)) {
-        if (p.trades)
-          l.dots = trade_dots(*p.trades, ax.days, l.x.size(), [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
-        segs(l);
-        c.ls.push_back(std::move(l));
+  cache.update(ax, [](OverlayData &c) { c = {}; });
+  OverlayData &c = cache.val;
+  c.lines.resize(picks.size());
+  const double minute = ck ? std::floor(wall_live()) : 0;
+  std::vector<std::reference_wrapper<const Overlay>> ls;
+  ls.reserve(picks.size());
+  for (size_t i = 0; i < picks.size(); ++i) {
+    const OverlayPick &p = picks[i];
+    const Source src = f.of(p.ref);
+    const double equity = src.past.account ? src.past.account->now(p.hold.get(), src.joined ? f.live.get() : nullptr) : 0;
+    c.lines[i].update({src, p, one, minute, equity}, [&](Overlay &l) {
+      l = {.pick = i, .name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
+      if (!overlay_path({f, ax, one}, p, src, ck, l)) {
+        l = {};
+        return;
       }
-    }
-    c.net = net ? net_bars(srcs.back(), one ? picks.front().name : features::pool::basket_table().name(all_eq.key), ax.days) : NetBars{};
-  });
-  const OverlayData &c = cache.val;
+      if (p.trades)
+        l.dots = trade_dots(*p.trades, ax.days, l.x.size(), [&](size_t j) { return ImPlotPoint(l.x[j], l.y[j]); });
+      segs(l);
+    });
+    if (!c.lines[i].val.x.empty())
+      ls.emplace_back(c.lines[i].val);
+  }
+  if (net) {
+    const auto &name = one ? picks.front().name : features::pool::basket_table().name(all_eq.key);
+    c.net.update({f.of(refs.back()), name}, [&](NetBars &b) { b = net_bars(c.net.key.first, name, ax.days); });
+  }
   char note[256];
   const bool gap = coverage(*f.view, f.live.get(), note, sizeof(note));
   const std::string wait = mk.wait(refs);
@@ -592,8 +603,8 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
                      : !wait.empty() ? wait.c_str()
                      : gap           ? note
                                      : nullptr;
-  const int near = plot_overlay(c.ls, ax.days, ck, ax.clock == kClockA, overlay_shade(st), overlay_lanes(st), ImGui::GetContentRegionAvail(), ax.suffix(), hot, hint,
-                                net ? &c.net : nullptr);
+  const int near = plot_overlay(ls, ax.days, ck, ax.clock == kClockA, overlay_shade(st), overlay_lanes(st), ImGui::GetContentRegionAvail(), ax.suffix(), hot, hint,
+                                net ? &c.net.val : nullptr);
   ImGui::PopID();
   return near;
 }

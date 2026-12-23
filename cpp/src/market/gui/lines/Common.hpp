@@ -71,8 +71,14 @@ struct PageDef {
   constexpr PageWork work() const { return layout == kLayoutPlot ? kWorkPrice : layout == kLayoutCta ? kWorkCta
                                                                                                      : kWorkPortfolio; }
   constexpr PageWork rest() const { return layout == kLayoutCta ? kWorkCta : kWorkPortfolio; }
-  // 选中方式 m 的有行情键的行要连分钟: 主图页 = 两种选中 (NAV 多选 ∪ VAL / MARGIN 标的, 各页同一份), CTA 页 = 本页的标的
-  constexpr bool minutes(int m) const { return layout == kLayoutPlot || (layout == kLayoutCta && m == pick); }
+  // 主图和 CTA 只登记本页的分钟。叠加图由 render_overlay 登记。
+  constexpr bool minutes(int m) const { return layout != kLayoutOverlay && m == pick; }
+  constexpr bool nums() const {
+    for (const SegDef &s : segs)
+      if (s.kind == kSegNum)
+        return true;
+    return false;
+  }
   // 估值口集 = 右表估值分位段的口集: kLayoutPlot 页有 = 主图画标的 + 该集 band, 无 = NAV 资金曲线 (nav)
   constexpr ValSetId vals() const {
     for (const SegDef &s : segs)

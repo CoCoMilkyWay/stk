@@ -163,8 +163,9 @@ struct SparkCol : base::Stage<OverlayAxis, SparkData> {
 };
 // 每帧画列前: 口径 ax 变 → 横轴重建、各行清空
 void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax);
-// 行的走势排序键 (src = 该行本帧的源, Frame::of; 无行情键 = 空源) = 线末个可算点的值 (涨跌幅 = 日轴内累计涨跌; 资金流 = 累计净流入); 无线 = NaN (排序恒末)
-double spark_last(SparkCol &c, const Source &src);
+// 排序只留末个可算点的值。随表行行情失效, 同一行再按走势轴判。
+using SparkLast = base::Stage<uint64_t, double>;
+double spark_last(SparkCol &c, const Source &src, SparkLast &last);
 // 行的线画进当前格 (src 同上; 无行情键 / 无线 = 留白)
 void spark_draw(SparkCol &c, const Source &src);
 } // namespace market::gui

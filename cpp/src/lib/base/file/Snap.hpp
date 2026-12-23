@@ -142,6 +142,8 @@ public:
   }
   void raw(void *dst, size_t n) {
     want(n, 1);
+    if (!n)
+      return;
     if (map_)
       std::memcpy(dst, map_.get() + (size_ - left_), n);
     else if (std::fread(dst, 1, n, f_) != n)

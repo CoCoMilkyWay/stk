@@ -273,24 +273,23 @@ void push_book(LinesDerived &d, int g, LinesRow r, std::vector<LinesLeg> legs) {
   push(d, g, std::move(r));
 }
 
-// 有行情键的行: 篮子三组 = 篮子表三段 (段内序); 成分 = 展开行的成分 (篮子 = Census::cons, 权降序; 账户 = 持仓 d.hold 里资产轴上的, 市值降序)
+// 有行情键的行: 篮子三组 = 篮子表三段 (段内序); 成分 = 展开行的成分 (篮子 = Census::cons, 权降序; 账户 = 持仓里资产轴上的, 市值降序)
 // + 其余个股 kids (升序)
-void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, const data::asset::StockInfos &infos, LinesDerived &d) {
+void derive_quotes(const LinesDerKey &key, const std::vector<uint32_t> &kids, const data::asset::StockInfos &infos, LinesDerived &d) {
   for (int g = 0; g < features::pool::kBasketGroups; ++g)
     for (const size_t b : features::pool::basket_table().of(static_cast<features::pool::BasketGroup>(g)))
       push_quote(d, g, basket_row(b));
   std::vector<std::pair<uint32_t, double>> ks; // (全局 id, 权占比)
-  const bool account = row_ref(open).is(quote::kAccount);
-  if (const int o = d.at(open); o >= 0 && d.census()) {
+  if (const int o = d.at(key.open); o >= 0 && d.census()) {
     assert(d.row(o).g < features::pool::kBasketGroups);
     const quote::Census &bt = *d.census();
     const uint32_t line = d.row(o).ref.key;
     for (const quote::Constituent &c : bt.cons[line])
       ks.emplace_back(c.id, c.w / bt.weight[line]);
-  } else if (account && d.hold) {
-    for (const quote::Holding &h : d.hold->list)
+  } else if (key.hold) {
+    for (const quote::Holding &h : key.hold->list)
       if (h.id != quote::Ref::kNone)
-        ks.emplace_back(h.id, d.hold->weight(h));
+        ks.emplace_back(h.id, key.hold->weight(h));
   }
   d.n_cons = ks.size();
   std::vector<uint32_t> cons(ks.size());
@@ -300,7 +299,7 @@ void derive_quotes(const std::string &open, const std::vector<uint32_t> &kids, c
     if (!std::ranges::binary_search(cons, id))
       ks.emplace_back(id, kNaN);
   for (const auto &[id, share] : ks)
-    push_quote(d, kGroupKid, stock_row(infos, id, share, account ? "仓位" : "权占比"));
+    push_quote(d, kGroupKid, stock_row(infos, id, share, key.open == kAccountId ? "仓位" : "权占比"));
 }
 // 无行情键的行: 因子 = [算成的条目序] 各自账的线 (键 0); 策略 = 全部因子的线
 void derive_books(const std::vector<const alpha::portfolios::PortfolioItem *> &its, const std::string &name, LinesDerived &d) {
@@ -448,12 +447,11 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
   const std::vector<const alpha::portfolios::PortfolioItem *> its = ready_of(items, res, ax, d);
   bind_quotes(res, key.view, key.live, ax, d);
   d.axis = o.axis && o.axis->dates == ax.dates && o.axis->quotes == ax.quotes ? o.axis : std::make_shared<const LinesAxis>(std::move(ax));
-  d.hold = key.hold;
   std::vector<uint32_t> kids = watch_stocks(key.watch);
   kids.insert(kids.end(), key.stocks.begin(), key.stocks.end());
   std::ranges::sort(kids);
   kids.erase(std::unique(kids.begin(), kids.end()), kids.end());
-  derive_quotes(key.open, kids, infos, d);
+  derive_quotes(key, kids, infos, d);
   derive_books(its, key.name, d);
   for (size_t k = 0; k < quote::kForeigns; ++k) // 外盘组 = 品种表序
     push_quote(d, kGroupForeign, foreign_row(k));
@@ -466,7 +464,7 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
   d.vals = o.vals && *o.vals == vals ? o.vals : std::make_shared<const LinesVals>(std::move(vals));
 }
 
-void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
+void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const quote::Today *prior, const LinesDerived &d, LinesLive &t) {
   assert(key.view == f.view && key.live == f.live && f.today() == d.live && f.view == d.view);
   const bool full = t.der != key.der;
   t.der = key.der;
@@ -474,15 +472,26 @@ void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const Lines
   t.src.resize(d.rows.size());
   t.tail.resize(d.rows.size());
   t.changed.resize(d.rows.size());
-  const auto &account = f.live->extra.account;
+  const auto *account = f.live ? f.live->extra.account.get() : nullptr;
   t.hold = account ? account->hold : nullptr;
   const quote::Equity *eq = d.view ? d.view->extra.account.get() : nullptr;
   const size_t di = d.live ? base::index(d.dates(), d.live) : 0;
   assert(!d.live || di < d.dates().size());
+  quote::PerKind<bool> same{};
+  const bool same_prev = prior && f.live && prior->prev == f.live->prev;
+  if (!full && prior && f.live) {
+    for (int k = 0; k < quote::kKinds; ++k)
+      same[k] = prior->days[k] == f.live->days[k];
+    same[quote::kStock] &= same_prev;
+    same[quote::kAccount] &= prior->extra.account == f.live->extra.account;
+    same[quote::kForeign] &= prior->extra.foreign == f.live->extra.foreign;
+  }
   for (size_t i = 0; i < d.rows.size(); ++i) {
     const LinesRow &w = d.rows[i];
+    if (!full && (!w.ref.ok() || same[w.ref.kind]))
+      continue;
     quote::Source s = w.ref.ok() ? f.of(w.ref) : quote::Source{};
-    if (!full && s == t.src[i])
+    if (!full && s == t.src[i] && (same_prev || !w.ref.is(quote::kStock)))
       continue;
     t.changed[i] = t.group[w.g] = t.gen;
     t.tail[i] = {};
@@ -507,7 +516,9 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   const bool vals = key.lo < key.hi, margin = vals && margin_val(key.lo);
   assert((!vals || p.size() == n) && t.tail.size() == n);
   if (full) {
-    v.slice.resize(n);
+    v.slice.clear();
+    if (key.nums || key.pin >= 0)
+      v.slice.resize(n);
     v.pct.assign(vals ? n : 0, nans<kPoolVals>());
     v.margin.assign(margin ? n : 0, nans<kMarginNums>());
   }
@@ -516,14 +527,16 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
     if (!dirty(static_cast<int>(i)))
       continue;
     const LinesRow &r = d.rows[i];
-    auto &pair = v.slice[i];
-    if (full)
-      pair[kTrade] = slice_of({r.line[kTrade].get(), nullptr}, key.d0, key.d1);
-    LinesSlice sl = slice_of({r.line[kIdeal].get(), &t.tail[i]}, key.d0, key.d1);
-    sl.live = t.changed[i];
-    if (!full)
-      sl.path = std::move(pair[kIdeal].path);
-    pair[kIdeal] = std::move(sl);
+    if (key.nums || static_cast<int>(i) == key.pin) {
+      auto &pair = v.slice[i];
+      if (full && key.nums)
+        pair[kTrade] = slice_of({r.line[kTrade].get(), nullptr}, key.d0, key.d1);
+      LinesSlice sl = slice_of({r.line[kIdeal].get(), &t.tail[i]}, key.d0, key.d1);
+      sl.live = t.changed[i];
+      if (!full)
+        sl.path = std::move(pair[kIdeal].path);
+      pair[kIdeal] = std::move(sl);
+    }
     if (!full)
       continue;
     for (int b = key.lo; b < key.hi; ++b)
@@ -547,7 +560,7 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   const int a = d.account();
   if (dirty(a))
     v.account.clear();
-  if (a >= 0 && dirty(a) && std::ranges::find(key.plot, a) != key.plot.end()) {
+  if (!vals && a >= 0 && dirty(a) && std::ranges::find(key.plot, a) != key.plot.end()) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
     std::optional<quote::EquityWalk> w = quote::equity_walk(d.view->extra.account.get(), t.hold.get(), t.account_now, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
     for (size_t j = 0; w && j < sl.size(); ++j) {
@@ -556,6 +569,8 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
       const int k = first ? sl.c.c->f : sl.day(j);
       v.account.push_back(w->step(d.dates()[static_cast<size_t>(k)], idx, first ? idx : sl.c.c->end(k)));
     }
+  } else if (full) {
+    v.account = std::vector<quote::EquityPt>{};
   }
 
   // ---- VAL / MARGIN 标的各口 band (BandSrc::band): 标的理想线切片的日末点 (起点 + 各日末点);
@@ -571,9 +586,20 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   const LinesLeg lg = val_leg(d.row(key.pin), key.flip);
   const LinesSlice &sl = v.slice[static_cast<size_t>(key.pin)][kIdeal];
   std::vector<int> day; // [日末点] 所属日 (日并集轴; −1 = 轴外)
-  for (size_t i = 0; i < sl.size(); ++i)
-    if (const int k = sl.day(i); i + 1 == sl.size() || sl.day(i + 1) != k)
-      v.band_x.push_back(sl.x(i)), v.band_p.push_back(sl.y(i)), day.push_back(k);
+  const auto put = [&](size_t i) {
+    v.band_x.push_back(sl.x(i)), v.band_p.push_back(sl.y(i)), day.push_back(sl.day(i));
+  };
+  if (sl.path) {
+    put(0);
+    for (const uint32_t i : sl.path->ends)
+      put(i);
+    if (sl.j1 > sl.history())
+      put(sl.size() - 1);
+  } else {
+    for (size_t i = 0; i < sl.size(); ++i)
+      if (i + 1 == sl.size() || sl.day(i + 1) != sl.day(i))
+        put(i);
+  }
   const size_t nb = day.size(); // 日末点数
   for (int b = key.lo; b < key.hi; ++b) {
     const BandSrc src = band_src(*d.axis, lg, b, roll);

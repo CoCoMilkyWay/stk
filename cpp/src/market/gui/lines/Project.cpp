@@ -206,9 +206,17 @@ Line project(const std::vector<base::Ymd> &axis, const Levels &s) {
   c.f = day.front();
   c.l = c.x.size() > 1 ? day.back() : c.f - 1;
   const size_t n = static_cast<size_t>(c.l - c.f + 2);
-  c.e.assign(n, kNaN);
-  for (size_t j = 0; j < c.x.size(); ++j)
-    c.e[j == 0 ? 0 : static_cast<size_t>(day[j] - c.f + 1)] = c.y[j];
+  bool daily = c.x.size() == n && c.x.front() == day_edge(static_cast<size_t>(c.f));
+  for (size_t j = 1; daily && j < n; ++j)
+    daily = c.x[j] == slot_x(static_cast<size_t>(c.f) + j - 1, kLastSlot);
+  if (daily) {
+    c.e = std::move(c.y);
+    c.x = std::vector<double>{};
+  } else {
+    c.e.assign(n, kNaN);
+    for (size_t j = 0; j < c.x.size(); ++j)
+      c.e[j == 0 ? 0 : static_cast<size_t>(day[j] - c.f + 1)] = c.y[j];
+  }
   finish(c);
   return c;
 }
@@ -253,6 +261,7 @@ void intraday(const std::vector<base::Ymd> &axis, const quote::Series &m, LinesS
     if (p->points.size() == first)
       p->points.push_back({static_cast<uint32_t>(s.c.x(j)), 1.f});
     p->anchor[static_cast<size_t>(k - p->first)] = p->points.back().close;
+    p->ends.push_back(static_cast<uint32_t>(p->points.size()));
     std::array<size_t, 4> q{first, lo, hi, p->points.size() - 1};
     std::ranges::sort(q);
     for (size_t a = 0; a < q.size(); ++a)

@@ -55,7 +55,7 @@ struct Line {
   size_t size() const { return x.empty() ? e.size() : x.size(); }
   double x_at(size_t j) const { return !x.empty() ? x[j] : j ? slot_x(static_cast<size_t>(f) + j - 1, kLastSlot)
                                                              : day_edge(static_cast<size_t>(f)); }
-  double y_at(size_t j) const { return y.empty() ? e[j] : y[j]; }
+  double y_at(size_t j) const { return x.empty() ? e[j] : y[j]; }
   double ret(size_t i) const { return e[i - 1] > 0 ? e[i] / e[i - 1] - 1.0 : 0.0; }
   rule::Daily daily(size_t i) const {
     rule::Daily w = prefix[i / kBlock];
@@ -213,7 +213,7 @@ enum NavNum : int { kNumTrade,  // 可成交列区间年化
 inline constexpr int kNavNums = 4;
 static_assert(int{kNumTrade} == int{kTrade} && int{kNumIdeal} == int{kIdeal});
 
-// 配色的来源: 配色组各行的 (id, 理想线) + 成员重合 (篮子普查) + 可否定色; 与上一份同 → 色相照搬
+// 配色的来源: 配色组各行的 (id, 近期日末点位) + 成员重合 (篮子普查) + 可否定色; 与上一份同 → 色相照搬
 struct LinesPaintKey {
   std::vector<std::string> rows;
   std::vector<double> ends;
@@ -272,7 +272,6 @@ struct LinesDerived {
   std::vector<std::string> watch_lost;                                   // 找不到行的自选 id (自选序)
   std::vector<std::shared_ptr<const alpha::app::PortfolioLedger>> books; // [因子行] 因子账 (因子 / 策略行的腿)
   std::shared_ptr<const quote::PriceView> view;                          // 理想线的价格历史 / 日内形 / 成分表的源 (价格库在用的发布; 空 = 未发布)
-  std::shared_ptr<const quote::Holdings> hold;                           // 账户的持仓 (账户行的成分 / 当日四列; 空 = 无)
   base::Ymd live = 0;                                                    // 当日 (接得上日脊才有; 已并进日轴)
   LinesPaintKey paint;                                                   // 配色的来源
   const std::vector<base::Ymd> &dates() const { return axis->dates; }
@@ -328,8 +327,9 @@ struct MinutePath {
     float close;
   };
   std::vector<Point> points;
-  std::vector<float> anchor; // [日 - first]
-  std::vector<uint32_t> lod; // [切片下标] 各日首 / 低 / 高 / 末
+  std::vector<float> anchor;  // [日 - first]
+  std::vector<uint32_t> ends; // 各有点日的末点 (切片下标)
+  std::vector<uint32_t> lod;  // [切片下标] 各日首 / 低 / 高 / 末
   int first = 0;
 };
 
@@ -508,6 +508,7 @@ struct LinesViewKey {
   int d0 = 0, d1 = 0; // 区间 (日并集轴下标)
   WeighFlip flip;     // 估值换权重的行 (MARGIN 区间末占比 / 标的 band)
   int lo = 0, hi = 0;
+  bool nums = false;     // 右表读区间统计, 逐行切片
   std::vector<int> plot; // 画分钟形状的行
   bool operator==(const LinesViewKey &) const = default;
 };
@@ -519,7 +520,7 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
 std::string row_id(quote::Ref r);
 quote::Ref row_ref(const std::string &id);
 // 旁支: 各行的行情源 (逐行 Frame::of 一次) + 理想线的当日尾; f = 键所取的帧
-void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const LinesDerived &d, LinesLive &t);
+void make_lines_live(const LinesLiveKey &key, const quote::Frame &f, const quote::Today *prior, const LinesDerived &d, LinesLive &t);
 // 二级: 标的估值腿各口 [PoolVal] 的滚动分位 (只读键)
 void make_lines_roll(const LinesRollKey &key, LinesRolls &r);
 // 二级: 区间末之前各估值行各口的末个可算日; d = 行 (估值换权重按行 id)

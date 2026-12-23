@@ -50,20 +50,26 @@ struct AssetCellsKey {
 };
 // 行情列 (近况 / 走势) 的输入 (各源的身份) = 格的部分键: 变 → 只重填近况列 (行与其余列不动; 走势列逐行按源留), 走势排序重排
 struct AssetQuoteKey {
+  std::shared_ptr<const quote::Tape> tape;  // 全史到达或逐出
   std::shared_ptr<const Tails> tails;       // 个股的日脊末段 (价格库变才换)
   std::shared_ptr<const quote::Days> today; // 个股的当日 (Today::days[kStock]; 新浪每份一换: 快照 / 补分钟根)
-  std::vector<base::Ymd> days;              // 走势列的日轴 (右栏日内档)
   bool operator==(const AssetQuoteKey &) const = default;
+  bool same(const AssetQuoteKey &o, uint32_t id) const {
+    const auto day = [id](const auto &d) { return d && id < d->size() ? (*d)[id].get() : nullptr; };
+    return tails == o.tails && day(today) == day(o.today) && (tape == o.tape || (tape && o.tape && tape->line(id) == o.tape->line(id)));
+  }
 };
 // 过滤后的行与全部格 (SheetGrid; 表格与截面分析共用; 每帧只画可见行): 名次 = 过滤后 pool 内, 只能跟行一起重填.
 //   行统计 (交易日 / 逐笔) 要遍历帧目录整列, 取自扫描一次算好的 Asset::asset_stats. 只缓存格的文本 / 键, 不缓存 StockInfo 指针 (基本面可能整体重载)
 struct AssetCells : kit::SheetGrid {
   std::vector<size_t> ids; // [行] asset_id (过滤后, 资产序)
+  mutable std::vector<SparkLast> last;
 };
 // 显示序的输入: 格 (SheetStage::gen) + 表头排序
 struct AssetOrderKey {
   uint64_t cells = 0;
   kit::SheetSort sort;
+  uint64_t spark = 0;
   bool operator==(const AssetOrderKey &) const = default;
 };
 

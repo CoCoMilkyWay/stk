@@ -132,6 +132,7 @@ struct LinesSheet : kit::SheetGrid {
   size_t R = 0;                        // 组内行数
   std::vector<int> at;                 // [表行] 行号: 组内行 [0, R) + 展开行在本组时其下的成分行 (成分组前 n_cons 行)
   std::vector<SheetToday> today;       // [表行] 当日 (过滤条 / 悬停)
+  mutable std::vector<SparkLast> last; // [表行] 走势排序键
   std::vector<std::vector<Flow>> flow; // 资金流段: [表行][日轴各日 + 合计] (悬停)
 };
 
@@ -187,6 +188,7 @@ struct PlotMemo; // 主图跨帧件: 各线的抽稀点 / 上帧图例矩阵 / �
 } // namespace detail
 // 行情页 (五页共用) 的 UI 态: 各级缓存 + 选中 / 区间 / 显隐 + 自选 + 叠加图档位 + CTA 设定
 struct TabLinesState {
+  base::Stage<uint64_t, alpha::app::PortfolioResult> books; // 组合发布, 只在换代时取一份
   base::Stage<LinesDerKey, LinesDerived> der;
   base::Stage<LinesLiveKey, LinesLive> live;  // 理想线的当日尾
   base::Stage<LinesRollKey, LinesRolls> roll; // VAL / MARGIN 标的的滚动分位
