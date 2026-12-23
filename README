@@ -68,7 +68,10 @@ stk/
 │   │   ├── push.py                                     # 🐍 output/ → Cloudflare R2 选择性镜像 (本地为准; 按组选, 只依赖 rclone; 先列改动与月费, 有删除逐条确认, 先传后删)
 │   │   ├── pull.py                                     # 🐍 R2 → output/ 增量拉取 (push.py 的对端, 纯标准库): 缺 / 大小或 mtime 不同即下 (云端为准), 只增不删
 │   │   └── common.py                                   # 🐍 两端共用 (纯标准库): 凭据 / 同步口径 / 列本地 / SigV4 / 分阶段列云端 / ETag / 清单归组 / 单行状态
-│   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (架构检查, 改完代码即跑; 依赖表 / 子目录序 / 归类目录与各项规矩都在文件里: 依赖 · 子目录序 · 目录纯一 · 界面 · 命名空间 · 私有头 · README 目录树 · 重复) + common
+│   └── cpp/                                            # 🐍 cpp/ 的工具: format (clang-format) · lint (clangd) · layers (架构检查与编译统计) + common
+│                                                       #    改完即跑 python py/cpp/layers.py: 依赖 · 子目录序 · 目录纯一 · 服务 · 界面 · 命名空间 · 私有头 · 实现引用 · 重复引用 · 头文件环 · 生成物隔离 · 读写隔离 · README 目录树 · 重复, 违例即非零退出
+│                                                       #    编译统计只提示: 工作树 ⇄ HEAD 的重编并集 / TU-头关系增减; 全仓 .cpp / .cu 各算一个 TU (含互斥后端, 不含 win32), 按源码 include 取各分支并集, 生成表按模板与节点补边, 不计三方头 / 编译参数
+│                                                       #    全仓统计, 只列热点: 改动 · 重编范围 · 实现扩散 (候选函数行数 × TU) · 依赖放大 (单独移除一条边少的 TU-头关系) · 传递重量 · 文件规模 · 最长函数; 总计最多 1000 行, 优先保留违例与改动, 末尾汇总
 ├── cpp/
 │   ├── src/                                            # 源码: X.hpp 与 X.cpp 同目录 (include 根 = src/), 一体系一目录 (= 左栏任务 = output/ 节点); 体系 = 引擎子目录 → 服务 app/ → 界面 gui/ (体系根不放文件); 目录纯一: 一个目录要么只放子目录, 要么只放文件 (件组不算; src/ 根只放入口 Main.cpp); 模块间的 include 恰为依赖表, 目录内各子目录按子目录序分层 (件组并入其头); 本段规矩由 py/cpp/layers.py 核
 │   │   │                                               #    分层 (下 → 上): 底座 lib/{base,math,rule,factor,disk} → 引擎 data features beta live market alpha agent → 服务 lib/state + <体系>/app → 界面 lib/kit + <体系>/gui (shell/gui 在顶)
@@ -80,6 +83,7 @@ stk/
 │   │   │                                               #    命名: 类型 PascalCase / 函数 · 方法 · 变量 · 数据成员 snake_case / 编译期常量 · 非限定枚举值 kCamel (enum class 值 PascalCase) / 宏 UPPER_CASE;
 │   │   │                                               #      界面对仗: 页 Tab<页>.hpp ⇄ 页态 Tab<页>State &ui ⇄ 入口 render_tab_<页>, 任务 Task<名>.cpp ⇄ 任务态 Task<名>State ⇄ create_<名>_task, 子行下标 enum TabIdx { kTab<页>…, kTabCount }
 │   │   │                                               #      一件多文件 (件大即拆): X.cpp = 骨架与各件的序 + 件组 x/ (x = 件名 snake_case, 页去 Tab 前缀; Common.hpp 内部件 + 各件 .cpp; 私有件在 <所在命名空间>::detail): 页 market/gui/lines · 件 market/gui/chart · 服务 live/app/hub/live_hub · 引擎 market/quote/price/price_lib
+│   │   │                                               #      增量编译: 公共头放稳定契约, 易变实现和只供实现的 include 收进 .cpp; 模板 / 编译期计算 / 短小热路径按需留头。特征读端稳定头不引入节点实现和生成表 (含间接引用)
 │   │   │                                               #      目录名对仗: 子树之底一律 base/ (lib/base · agent/base · market/quote/base), core/ 只给单资产核 (features/core 骨架 ⇄ features/{lob,bar}/core 各档 Core); 引擎目录与 output/ 同名 (alpha/{factors,portfolios} ⇄ output/alpha/{factors,portfolios} · live/pull/{Terms,Ledger} ⇄ output/live/{terms.csv,ledger/})
 │   │   ├── Main.cpp                                    # 💾 程序入口: 接上落盘段的值域 (各模块真相表 → disk::bind_known) → 开机整理 → 主循环
 │   │   ├── lib/                                        # 📚 共用件 (归类目录, 不进命名空间): 底座 base · math · rule · factor · disk ⇄ 服务层共用 state ⇄ 界面层共用 kit; 各体系只往下 include 它们
@@ -459,7 +463,8 @@ stk/
 │   │   │   │   ├── Model.hpp                           # 🧮 风控模型 output/beta/risk.json: 各池的标定 (条件 → 档 / 次日危险 / 最大跌幅 / 解除日; 全市场不足 50 件或强度弱的不挂) + 训练样本; 读者经 cur / cur_gen (件变即重读, 同 alpha/cost/Model.hpp)
 │   │   │   │   ├── Marks.hpp                           # 🧮 日用: 各条件按跨池最长解除日取近期事件 (各池共用 output/run/beta/risk/marks.json) → 按池标定 (事件日后交易日数 ≤ 解除日) 得当日在挂牌; 同股同条件只取最近一件, 最强在前, 未标定的池按全市场
 │   │   │   │   ├── Text.hpp                            # 🧮 事件研究的读法 (Risk 页 ⇄ 实验报告同一份): 期限 term_name / 风险解除 release_name / 卖出方案 plan_name ⇄ 实际卖出时点 exit_name + 超额 pct · pct0 / 占比 share
-│   │   │   │   └── Fit.hpp                             # 🧮 训练: 全期标定 + 分期事件数与谷底 (只差权重的池共用) → 模型 + 实验报告 output/run/beta/risk/report.md; fit/Report 条件表 / 暴跌覆盖 / 组合回避 / 全文缓存候选, fit/Discover 暴跌窗的高提升标题模板与最深的未覆盖暴跌; 用时分基准 / 路径 / 统计 / 暴跌与组合 / 找新条件
+│   │   │   │   ├── Fit.hpp                             # 🧮 训练: 全期标定 + 分期事件数与谷底 (只差权重的池共用) → 模型 + 实验报告 output/run/beta/risk/report.md; 用时分基准 / 路径 / 统计 / 暴跌与组合 / 找新条件
+│   │   │   │   └── fit/                                # 🧮 Fit 的件组: 内部声明 Common.hpp + Report 条件表 / 暴跌覆盖 / 组合回避 / 全文缓存候选 + Discover 暴跌窗的高提升标题模板与最深的未覆盖暴跌
 │   │   │   ├── app/                                    # 🧩 风格择优 / 公告风控的服务: StyleService · RiskService · MarksService + 风控中枢 RiskHub
 │   │   │   │   ├── service/                            # 🧩 后台服务: 请求 → 计算 → 发布
 │   │   │   │   │   ├── StyleService.hpp                # 🧩 一个风格的参数网格 (pool::Grid) 逐组选池 (PoolSelect) → 篮子账线恒净 (毛 − 税佣 × Config::fee, 与行情篮子的可成交线同口径) → 滚动一年绩效 (平均 / 中位) + 累计中位夏普 (全A = 池表首两池, 行情侧同名线)

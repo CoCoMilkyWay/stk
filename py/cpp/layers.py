@@ -1,4 +1,5 @@
-"""cpp/ 架构检查: 改完代码即跑 python py/cpp/layers.py; 违例逐条打印 (行首 [项名]), 有违例即非零退出
+"""cpp/ 架构检查: python py/cpp/layers.py; 有违例即非零退出
+  全仓统计, 只列热点; 报告最多 1000 行, 优先保留违例与改动。统计不判违例
   [依赖]     模块之间的 include 恰为依赖表 DEPS 所列: 表外的边 = 违例, 表里没人用的边 = 陈旧; 表序即分层序 (下 → 上), 只许依赖排在前面的
   [子目录序] 目录内各子目录按子目录序 SUBDIRS 分层 (下 → 上, 同层互不 include); 有两个以上子目录的目录都须声明, 声明与实际子目录一一对上
   [目录纯一] 一个目录要么只放子目录, 要么只放文件 (件组不算子目录; src/ 根只放入口 Main.cpp)
@@ -8,23 +9,33 @@
   [命名空间] 每个文件在路径定下的命名空间里定义东西: 按路径逐段进, 归类目录 FLAT 与件组不进, ALIAS 改道;
              文件可再分一级 <ns>::<同目录某头的名> (设备侧 .cuh / .cu 另可 <ns>::gpu); EXTRA 另许
   [私有头]   Common.hpp 只给所在目录 (件组的另给其头); PRIVATE 所列只给所列目录
+  [实现引用] 不 include 编译单元; [重复引用] 同一文件无条件 include 同一头只写一次
+  [头文件环] 头文件之间不得直接或间接互引
+  [生成物隔离] 各档的节点表 / 字段表 / 元数据表各有唯一源码入口
+  [读写隔离] 特征读端稳定头不得经任何路径引入节点实现或生成表
   [README]   README 目录树与 cpp/src · py 一一对上: 写了的都在; 每个目录与头 (.hpp / .cuh) · .py 都写了 (列成叶的目录 = 整个写了; <…> = 任一段)
   [重复]     两个文件不许有连续 DUP_LINES 行相同 (去注释 / 去空白后比; 空行 · 只有括号的行 · 预处理行不计): 共用的抽成一份
 
 模块 = src/ 下的首段目录 (lib/ 下取两段: lib/<共用件>), 其下 app / gui 另成模块 (<体系>/app / <体系>/gui)
 目录内的边 = 两文件的最近公共目录下各自所在的子目录; src/ 与 lib/ 两层及体系根下的 app / gui 归 DEPS 管
-  件组 x/ (一件多文件: 头 X.hpp 或页 TabX.hpp 在上一级, 件在 x/) 与其头同属一件, 并进 "."; 生成物 (*Generated.*) 不在树里, 不计
+  件组 x/ (一件多文件: 头 X.hpp 或页 TabX.hpp 在上一级, 件在 x/) 与其头同属一件, 并进 "."; 生成物只进编译依赖图
 """
 
+import posixpath
 import re
 import subprocess
 import sys
+from collections import deque
 from fnmatch import fnmatchcase
+from io import BytesIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "cpp" / "src"
-CODE = (".hpp", ".cpp", ".cuh", ".cu")
+TEMPLATES = ROOT / "cpp" / "projects" / "main" / "templates"
+HEADERS = (".hpp", ".cuh")
+UNITS = (".cpp", ".cu")
+CODE = HEADERS + UNITS
 
 # 依赖表: 模块 → 它直接 include 的模块; 表序 = 分层序 (下 → 上): 底座 → 引擎 → 服务 (进程态在底) → 界面 (外壳在顶)
 DEPS = {
@@ -117,7 +128,27 @@ PRIVATE = {
 # [重复] 的窗口: 两文件连续这么多行 (计数行) 相同即违例
 DUP_LINES = 8
 
-INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
+TIERS = ("bar", "lob")
+GENERATED = {
+    "FieldsGenerated.inc": "features/schema/Tier.hpp",
+    "MetaGenerated.hpp": "features/schema/Meta.cpp",
+    "NodesGenerated.inc": "features/{tier}/core/Graph.hpp",
+}
+READ_HEADERS = {
+    f"features/{d}/{name}.hpp"
+    for d, names in (
+        ("schema", "Levels Feature Meta MetaCol"),
+        ("store", "Lib Day Reader Plane Request"),
+    )
+    for name in names.split()
+}
+
+DIRECTIVE = re.compile(
+    r'^[ \t]*#[ \t]*(?:(if|ifdef|ifndef|endif)\b|include[ \t]*([<"])([^>"\n]+)[>"])',
+    re.M,
+)
+NODE_DEF = re.compile(r"^[ \t]*#define (?:NODE|FIELDS)_\w+\(", re.M)
+NODE_FILE = re.compile(rf"features/({'|'.join(TIERS)})/node/(?:ts|cs)/.+\.hpp")
 IMGUI = re.compile(r'^\s*#\s*include\s+[<"](imgui|implot)', re.M)
 NS_OPEN = re.compile(r"^namespace ([\w:]*) ?\{")
 NS_CLOSE = re.compile(r"^\} // (?:anonymous namespace|namespace ?([\w:]*))$")
@@ -211,6 +242,135 @@ def code_files() -> list[Path]:
     return sorted(
         p for p in SRC.rglob("*") if p.suffix in CODE and "win32" not in p.parts
     )
+
+
+# ---- 编译依赖图: 源码边给架构检查, 补齐生成物后给传递检查与统计 ----
+# 保留行号与 include 路径, 隐去注释和字面量里的伪指令 / 括号。
+LEXEME = re.compile(
+    r'(?P<inc>^[ \t]*#[ \t]*include[ \t]*"[^"\n]+")'
+    r'|(?P<comment>//[^\n]*|/\*.*?\*/)'
+    r'|R"(?P<delim>[^ ()\\\n]{0,16})\(.*?\)(?P=delim)"'
+    r'|"(?:\\.|[^"\\\n])*"'
+    r"|(?<!\w)'(?:\\.|[^'\\\n])+'",
+    re.M | re.S,
+)
+
+
+def clean(text: str) -> str:
+    def mask(m):
+        if m["inc"]:
+            return m[0]
+        return (" " if m["comment"] else "0") + "\n" * m[0].count("\n")
+
+    return LEXEME.sub(mask, text)
+
+
+def generated(texts: dict[str, str], templates: dict[str, str]) -> dict[str, str]:
+    # 字段表只复制宏, 不 include 节点; 节点表才引入本档各节点的实现。
+    out = {}
+    for tier in TIERS:
+        prefix = f"features/{tier}/"
+        includes = "".join(
+            f'#include "{r}"\n'
+            for r, t in sorted(texts.items())
+            if r.startswith(prefix) and NODE_FILE.fullmatch(r) and NODE_DEF.search(t)
+        )
+        for name, template in templates.items():
+            out[prefix + name] = template.replace("@DAG_NS@", tier).replace(
+                "@DAG_GEN_INCLUDES@", includes
+            )
+    return out
+
+
+class Includes:
+    def __init__(self, texts: dict[str, str], templates: dict[str, str]):
+        self.code = {r: clean(t) for r, t in texts.items()}
+        self.generated = generated(self.code, templates)
+        self.direct = {r: set() for r in self.code.keys() | self.generated.keys()}
+        self.edges = []
+        self.bad = []
+        for r, t in self.code.items():
+            self.scan(r, t)
+        for r, t in self.generated.items():
+            self.scan(r, clean(t))
+        self.units = sorted(r for r in texts if r.endswith(UNITS))
+        self.deps = {u: self.reach(u) for u in self.units}
+        self.users = {r: set() for r in self.direct}
+        for u, deps in self.deps.items():
+            for r in deps:
+                self.users[r].add(u)
+
+    def scan(self, r: str, code: str) -> None:
+        depth, seen = 0, set()
+        for cond, quote, path in DIRECTIVE.findall(code):
+            if cond:
+                depth += -1 if cond == "endif" else 1
+                continue
+            b = posixpath.normpath(path)
+            if quote == '"':
+                local = posixpath.normpath(posixpath.join(posixpath.dirname(r), b))
+                if local in self.direct:
+                    b = local
+            if b in self.direct:
+                self.direct[r].add(b)
+            if r in self.generated:
+                continue
+            if not depth:
+                if b in seen:
+                    self.bad.append(f"[重复引用] {r} → {b}")
+                seen.add(b)
+            if b.endswith(UNITS):
+                self.bad.append(f"[实现引用] {r} → {b}")
+            if b in self.generated:
+                _, tier, name = b.split("/")
+                owner = GENERATED[name].format(tier=tier)
+                if r != owner:
+                    self.bad.append(f"[生成物隔离] {r} → {b}: 只给 {owner}")
+            elif b in self.code or quote == '"':
+                self.edges.append((r, b))
+
+    def reach(self, start: str, omit=None) -> set[str]:
+        seen, todo = set(), [start]
+        while todo:
+            r = todo.pop()
+            if r in seen:
+                continue
+            seen.add(r)
+            children = self.direct[r]
+            if omit and r == omit[0]:
+                children = children - {omit[1]}
+            todo.extend(children - seen)
+        return seen
+
+    def path(self, start: str, targets: set[str]) -> str:
+        # 至少走一条边, targets = {start} 时找最短环。
+        todo, seen = deque([[start]]), {start}
+        while todo:
+            path = todo.popleft()
+            for b in sorted(self.direct[path[-1]]):
+                if b in targets:
+                    return " → ".join(path + [b])
+                if b not in seen:
+                    seen.add(b)
+                    todo.append(path + [b])
+        return ""
+
+    def check(self) -> list[str]:
+        bad = self.bad.copy()
+        headers = sorted(self.direct.keys() - set(self.units))
+        reported = set()
+        for r in headers:
+            if r not in reported and (cycle := self.path(r, {r})):
+                bad.append(f"[头文件环] {cycle}")
+                # 同一强连通分量只报一个实际环。
+                reported.update(b for b in self.reach(r) if r in self.reach(b))
+        write = self.generated.keys() | {
+            r for r in headers if r.startswith("features/node/") or NODE_FILE.fullmatch(r)
+        }
+        for r in sorted(READ_HEADERS & self.direct.keys()):
+            if path := self.path(r, write):
+                bad.append(f"[读写隔离] {path}")
+        return bad
 
 
 # ---- [目录纯一] ----
@@ -570,10 +730,237 @@ def check_dups(texts: dict[str, str]) -> list[str]:
     ]
 
 
+# ---- 工作树 ⇄ HEAD: 只取有变化的旧内容, 新增 / 删除 / 改名按两侧路径集算 ----
+def head_sources(current: dict[str, str]) -> dict[str, str]:
+    roots = [d.relative_to(ROOT).as_posix() for d in (SRC, TEMPLATES)]
+
+    def paths(*args):
+        raw = subprocess.check_output(["git", *args, "-z", "HEAD", "--", *roots], cwd=ROOT)
+        return {p for p in raw.decode().split("\0") if p}
+
+    names = {
+        p
+        for p in paths("ls-tree", "-r", "--name-only")
+        if p.endswith(CODE) and "win32" not in p.split("/") or p in current
+    }
+    edited = paths("diff", "--name-only", "--no-renames")
+    old = {p: current[p] for p in (names & current.keys()) - edited}
+    fetch = sorted(names - old.keys())
+    if fetch:
+        blobs = BytesIO(
+            subprocess.check_output(
+                ["git", "cat-file", "--batch"],
+                input="".join(f"HEAD:{p}\n" for p in fetch).encode(),
+                cwd=ROOT,
+            )
+        )
+        for p in fetch:
+            _, kind, size = blobs.readline().split()
+            assert kind == b"blob"
+            old[p] = blobs.read(int(size)).decode()
+            blobs.readline()
+    return old
+
+
+def changes(texts, templates, graph):
+    src, tpl = (d.relative_to(ROOT).as_posix() + "/" for d in (SRC, TEMPLATES))
+    current = {src + r: t for r, t in texts.items()} | {
+        tpl + name + ".in": t for name, t in templates.items()
+    }
+    old = head_sources(current)
+    if old == current:
+        return {}, 0, 0, 0
+    before = {p.removeprefix(src): t for p, t in old.items() if p.startswith(src)}
+    prev = Includes(before, {name: old[tpl + name + ".in"] for name in templates})
+    left, right = before | prev.generated, texts | graph.generated
+    touched = {r for r in left.keys() | right.keys() if left.get(r) != right.get(r)}
+    affected = {
+        r: (prev.users.get(r, set()) | graph.users.get(r, set())) & graph.deps.keys()
+        for r in touched
+    }
+    # 节点体只影响构图端。宏变化还可能改写字段表和元数据表, 另列上界。
+    possible = set()
+    for r in touched:
+        node = NODE_FILE.fullmatch(r)
+        if not (node or r.startswith("features/node/") or r == "features/fund/Row.hpp"):
+            continue
+        if macros(left.get(r, "")) != macros(right.get(r, "")):
+            for tier in (node[1],) if node else TIERS:
+                for name in GENERATED:
+                    possible.update(graph.users[f"features/{tier}/{name}"])
+
+    def delta(a, b):
+        return sum(len(ds - b.deps.get(u, set()) - {u}) for u, ds in a.deps.items())
+
+    extra = len(possible - set().union(*affected.values()))
+    return affected, extra, delta(graph, prev), delta(prev, graph)
+
+
+def macros(text: str) -> list[str]:
+    return re.findall(r"^[ \t]*#[ \t]*(?:define|undef)\b.*", text.replace("\\\n", " "), re.M)
+
+
+def summary(texts, graph, affected, extra, added, removed):
+    sizes = sorted(len(ds) - 1 for ds in graph.deps.values())
+    n = len(sizes)
+    assert n
+    headers = sum(r.endswith(HEADERS) for r in texts)
+    scale = (
+        f"[编译] 全源码 {n} TU · {headers} 头 · 递归依赖 (含生成表) "
+        f"平均 {sum(sizes) / n:.1f} 头 · P90 {sizes[(9 * n - 1) // 10]} 头"
+    )
+    count = len(set().union(*affected.values()))
+    changed = affected.keys() - graph.generated.keys()
+    n_units = sum(r.endswith(UNITS) for r in changed)
+    maybe = f" · 生成表另可能影响 {extra} TU" if extra else ""
+    impact = (
+        f"[改动] 相对 HEAD {n_units} TU · {len(changed) - n_units} 头"
+        f" · 预计重编 {count}/{n} TU ({count / n:.1%}){maybe}"
+        f" · TU-头关系 +{added} -{removed} (净 {added - removed:+d})"
+    )
+    return [scale, impact]
+
+
+# ---- 全仓专项排名: 函数按格式化后的源码近似识别, 不判违例 ----
+MAX_LINES = 1000
+MIN_BODY = 5
+PREPROCESSOR = re.compile(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", re.M)
+FUNCTION = re.compile(r"(?P<name>[\w:~]+)\s*\(")
+NOT_FUNCTION = re.compile(r"[A-Z_][A-Z_0-9]*|if|for|while|switch|catch|alignas|decltype|static_assert")
+FIXED = re.compile(r"\b(?:template|constexpr|consteval|__device__|__global__|HOST_DEV)\b")
+
+
+def functions(code: str):
+    # 按括号层级跳过函数内部的控制块与 lambda, 模板类的成员继承模板标志。
+    code = PREPROCESSOR.sub(lambda m: "\n" * m[0].count("\n"), code)
+    stack, start, line = [], 0, 1
+    for token in re.finditer(r"[{};]", code):
+        part = code[start : token.start()]
+        start = token.end()
+        line += part.count("\n")
+        if token[0] == ";":
+            continue
+        if token[0] == "}":
+            if stack:
+                _, _, fn = stack.pop()
+                if fn:
+                    name, first, movable = fn
+                    yield line - first + 1, first, name, movable
+            continue
+        nested, fixed, _ = stack[-1] if stack else (False, False, None)
+        fn = None
+        if not nested:
+            head = re.sub(r"^\s*(?:public|private|protected):", "", part).strip()
+            fixed = fixed or bool(FIXED.search(head))
+            m = FUNCTION.search(head)
+            if (
+                m and ")" in head
+                and not NOT_FUNCTION.fullmatch(m["name"])
+                and not re.search(r"[=\[]", head[: m.start()])
+            ):
+                fn = (m["name"], line - head.count("\n"), not fixed)
+        stack.append((nested or fn is not None, fixed, fn))
+
+
+def stats(graph, affected):
+    sections = []
+
+    def ranking(title, minimum, rows):
+        rows = sorted(rows, key=lambda row: (-row[0], row[1]))
+        hot = [row for row in rows if row[0] >= minimum]
+        sections.append((title, minimum, len(rows), hot))
+
+    loc = {
+        r: sum(bool(s.strip()) for s in t.splitlines())
+        for r, t in graph.code.items()
+    }
+    ranking("改动 · 影响 TU", 0, ((len(us), r, "") for r, us in affected.items()))
+    ranking(
+        "重编范围 · TU",
+        (len(graph.units) + 9) // 10,
+        (
+            (len(us), r, f"{len(us) / len(graph.units):.1%}")
+            for r, us in graph.users.items()
+            if r not in graph.deps
+        ),
+    )
+    spread, longest = [], []
+    for r, code in graph.code.items():
+        defs = sorted(functions(code), reverse=True)
+        if defs:
+            size, line, name, _ = defs[0]
+            longest.append((size, f"{r}:{line}", name))
+        if not r.endswith(".hpp"):
+            continue
+        candidates = [
+            (size, line, name)
+            for size, line, name, movable in defs
+            if movable and size >= MIN_BODY
+        ]
+        lines, count = sum(size for size, _, _ in candidates), len(graph.users[r])
+        if lines and count:
+            size, line, name = candidates[0]
+            info = f"{lines} 行 × {count} TU · {len(candidates)} 个候选, 最长 :{line} {name} ({size} 行)"
+            spread.append((lines * count, r, info))
+    ranking(f"实现扩散 · 候选函数 (≥{MIN_BODY} 行) × TU, 估算", 1000, spread)
+
+    # 删一条边后从每个受影响的 TU 重新求可达集, 其余路径仍能到达的不计收益。
+    def savings():
+        for a in graph.code:
+            for b in graph.direct[a]:
+                lost = sum(
+                    len(graph.deps[u]) - len(graph.reach(u, (a, b)))
+                    for u in graph.users[a]
+                )
+                if lost:
+                    yield lost, f"{a} → {b}", ""
+
+    ranking("依赖放大 · 单独移除该边可减少的 TU-头关系", 100, savings())
+    ranking(
+        "传递重量 · TU 与递归头的有效行, 生成表只计头数",
+        10000,
+        (
+            (sum(loc.get(r, 0) for r in graph.deps[u]), u, f"{len(graph.deps[u]) - 1} 头")
+            for u in graph.units
+        ),
+    )
+    ranking("文件规模 · 有效行", 400, ((size, r, "") for r, size in loc.items()))
+    ranking("最长函数 · 每文件最长跨度, 估算", 100, longest)
+    return sections
+
+
+def report(sections, totals, bad):
+    # 留出标题、空行和汇总。先排违例与改动, 其余各榜均分, 短榜余量让给长榜。
+    lines = ["[专项] 全仓 · 条件分支与后端取并集, 不计三方头"]
+    room = MAX_LINES - len(lines) - 2 * len(sections) - len(totals) - 2
+    violations = bad[:room]
+    room -= len(violations)
+    counts = [len(rows) for _, _, _, rows in sections]
+    counts[0] = min(counts[0], room)
+    room -= counts[0]
+    order = sorted(range(1, len(counts)), key=counts.__getitem__)
+    for used, i in enumerate(order):
+        counts[i] = min(counts[i], room // (len(order) - used))
+        room -= counts[i]
+
+    for (title, minimum, total, rows), count in zip(sections, counts):
+        threshold = f" · ≥{minimum}" if minimum else ""
+        lines.extend(["", f"[{title}{threshold}] 展示 {count} · 命中 {len(rows)} · 共 {total}"])
+        for value, path, info in rows[:count]:
+            lines.append(f"  {value:>8}  {path}  {info}".rstrip())
+    lines.extend(["", *totals, *violations])
+    omitted = len(bad) - len(violations)
+    lines.append(f"{len(bad)} 处违例" + (f" (另有 {omitted} 处未展示)" if omitted else ""))
+    assert len(lines) <= MAX_LINES
+    print("\n".join(lines))
+
+
 def main() -> int:
     files = code_files()
     texts = {rel(p): p.read_text(encoding="utf-8", errors="replace") for p in files}
-    edges = [(r, inc) for r, t in texts.items() for inc in INCLUDE.findall(t)]
+    templates = {name: (TEMPLATES / f"{name}.in").read_text() for name in GENERATED}
+    graph = Includes(texts, templates)
+    edges = graph.edges
     bad = (
         check_deps(edges)
         + check_subdirs(edges)
@@ -582,11 +969,13 @@ def main() -> int:
         + check_ui(texts)
         + check_namespaces(texts)
         + check_private(edges)
+        + graph.check()
         + check_readme()
         + check_dups(texts)
     )
-    print("\n".join(bad))
-    print(f"{len(bad)} 处违例")
+    affected, extra, added, removed = changes(texts, templates, graph)
+    totals = summary(texts, graph, affected, extra, added, removed)
+    report(stats(graph, affected), totals, bad)
     return 1 if bad else 0
 
 
