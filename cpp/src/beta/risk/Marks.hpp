@@ -2,7 +2,7 @@
 //   标定 (一池一份, 取自实验报告里该池的全期统计): 条件 → 档 / 次日危险 / 最大跌幅 / 解除日; 全市场计入不足 kMinEvents 或强度弱的条件不挂 (tier = −1)
 //     解除日 = 事件日后第几个交易日风险解除 (CondStat::release 的期限; 期限末仍未解除 = kMaxDays)
 //   近期事件 = 事件日不早于库末前 kMaxDays 个交易日的全部事件 (含库末之后、还没有窗的)
-//   落盘 output/run/beta/risk/marks.json: Risk 页算完报告即写; 开程序读回 (条件表变了 = 作废, 等下次 Risk 页重算)
+//   落盘 output/run/beta/risk/marks.json: Risk 页算完报告即写; 开程序读回 (坏件 / 条件表变了 = 删件同无件, 等下次 Risk 页重算)
 #pragma once
 
 #include "beta/risk/Study.hpp"

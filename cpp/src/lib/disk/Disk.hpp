@@ -237,7 +237,7 @@ enum class Seg : std::uint8_t {
   X(RunBeta,           Run,               Dir,    Lit,       "beta",              "",         false, Nil,   false) \
   X(RunRisk,           RunBeta,           Dir,    Lit,       "risk",              "",         false, Nil,   false) \
   X(RunRiskReport,     RunRisk,           File,   Lit,       "report.md",         "",         false, Nil,   false) \
-  X(RunRiskMarks,      RunRisk,           File,   Lit,       "marks.json",        "",         false, Nil,   false) \
+  X(RunRiskMarks,      RunRisk,           File,   Lit,       "marks.json",        "",         false, Cache, false) \
   X(RunAlpha,          Run,               Dir,    Lit,       "alpha",             "",         false, Nil,   false) \
   X(RunOperators,      RunAlpha,          File,   Lit,       "operators.json",    "",         false, Cache, false) \
   X(RunCost,           RunAlpha,          Dir,    Lit,       "cost",              "",         false, Nil,   false) \
