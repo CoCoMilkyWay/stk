@@ -18,12 +18,13 @@ namespace beta::risk {
 
 uint64_t source_fp(uint64_t facts) { return base::hash::fnv_u64(base::hash::fnv_u64(base::hash::kFnv, data::asset::notices_fp()), facts); }
 
-std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, const features::pool::Cancel *cancel,
+std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, base::Ymd since, const features::pool::Cancel *cancel,
                                    const features::pool::Tick &tick) {
   const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
   auto out = std::make_shared<Events>();
   out->fp = fp;
-  const std::vector<base::Ymd> months = data::asset::notice_months();
+  std::vector<base::Ymd> months = data::asset::notice_months();
+  std::erase_if(months, [&](base::Ymd m) { return m / 100 < since / 100; });
   const data::fund::AssetAxis &axis = data::fund::asset_axis();
   const base::keys::Rules &rules = cond_rules();
   std::vector<std::vector<Doc>> part(months.size());

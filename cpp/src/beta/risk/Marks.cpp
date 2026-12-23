@@ -1,16 +1,20 @@
 #include "beta/risk/Marks.hpp"
 
+#include "lib/base/hash/Hash.hpp"
 #include "lib/disk/Json.hpp"
 
 #include <cassert>
+#include <cmath>
+#include <string_view>
 #include <utility>
 
 namespace beta::risk {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MarkCond, tier, danger, drop, release)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MarkPool, pool, conds)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MarkModel, conds, pools)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MarkEvent, id, cond, d)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MarkBook, conds, pools, events)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(MarkList, end, fp, events)
 
 namespace {
 
@@ -19,6 +23,16 @@ std::vector<std::string> cond_names() {
   for (const CondDef &d : kConds)
     o.emplace_back(d.name);
   return o;
+}
+// 条件表的指纹: 各条件的名 / 关键词 / 标记日数 (变了 = 事件变)
+uint64_t cond_fp() {
+  uint64_t h = base::hash::kFnv;
+  for (const CondDef &d : kConds) {
+    for (const std::string_view s : {std::string_view(d.name), d.any, d.none})
+      h = base::hash::fnv(base::hash::fnv(h, s), std::string_view("\0", 1));
+    h = base::hash::fnv_u64(h, static_cast<uint64_t>(d.hold));
+  }
+  return h;
 }
 
 } // namespace
@@ -35,18 +49,25 @@ MarkPool mark_pool(std::string pool, const Study &st) {
   return o;
 }
 
-MarkBook mark_book(std::vector<MarkPool> pools, const Events &ev, base::Ymd since) {
-  MarkBook o{.conds = cond_names(), .pools = std::move(pools)};
+MarkModel mark_model(std::vector<MarkPool> pools) { return {.conds = cond_names(), .pools = std::move(pools)}; }
+
+uint64_t list_fp(base::Ymd end, uint64_t source) { return base::hash::fnv_u64(base::hash::fnv_u64(base::hash::fnv_u64(base::hash::kFnv, static_cast<uint64_t>(end)), source), cond_fp()); }
+
+MarkList mark_list(base::Ymd end, uint64_t fp, const Events &ev, base::Ymd since) {
+  MarkList o{.end = end, .fp = fp};
   for (const Event &e : ev.events)
     if (e.d >= since)
       o.events.push_back({.id = e.id, .cond = e.cond, .d = e.d});
   return o;
 }
 
-void save_marks(const MarkBook &b) { disk::write_json(disk::RunRiskMarks, {}, b); }
-
-bool load_marks(MarkBook &b) {
-  return disk::load_json(disk::RunRiskMarks, b, [](const MarkBook &x) { return x.conds == cond_names() && !x.pools.empty(); });
+void save_model(const MarkModel &m) { disk::write_json(disk::RunRiskModel, {}, m); }
+bool load_model(MarkModel &m) {
+  return disk::load_json(disk::RunRiskModel, m, [](const MarkModel &x) { return x.conds == cond_names() && !x.pools.empty(); });
+}
+void save_list(const MarkList &l) { disk::write_json(disk::RunRiskMarks, {}, l); }
+bool load_list(MarkList &l) {
+  return disk::load_json(disk::RunRiskMarks, l, [](const MarkList &x) { return std::ranges::all_of(x.events, [](const MarkEvent &e) { return e.cond < kCondCount; }); });
 }
 
 } // namespace beta::risk

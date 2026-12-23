@@ -334,6 +334,7 @@ void stats(const Windows &w, Study &out) {
     }
     cs.sell1 = cs.sell_n ? static_cast<float>(cs.sell[0]) / static_cast<float>(cs.sell_n) : kNaN;
     cs.open1 = cs.d[kGross][0].med;
+    std::fill_n(&cs.curve[0][0], 2 * kH, kNaN);
     if (cs.market < kMinEvents)
       return;
     // 分类: 毛的中位曲线 (平滑) 的谷底 → 强度; 次日可卖率 → 危险
@@ -369,6 +370,14 @@ void stats(const Windows &w, Study &out) {
     for (int q = 0; q < kPlans; ++q)
       if (cs.strength >= kMidStrength && std::isfinite(cs.plan[q]) && (cs.best < 0 || cs.plan[q] > cs.plan[cs.best]))
         cs.best = q;
+    // 收益图的显示曲线: 毛 = 分类用的那条 ⇄ 净 = 最优方案的卖法
+    std::copy_n(gs, kH, cs.curve[0]);
+    if (cs.best >= 0) {
+      float nm[kH];
+      for (int h = 0; h < kH; ++h)
+        nm[h] = cs.d[plan_line(cs.best)][h].med;
+      smooth(nm, cs.curve[1]);
+    }
     // 最优方案名义点的毛 + 预期卖出: 照最优方案执行的实际卖出时点 → 中位 + 到它累计已卖出的占比
     if (cs.best >= 0) {
       v.clear();

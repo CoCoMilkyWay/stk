@@ -492,18 +492,16 @@ void cond_sheet(TabRiskState &s, const app::RiskResult &r) {
         kit::tip("到 %s 累计已卖出 %.0f%%", exit_name(cs.expect).c_str(), 100.0 * cs.expect_rate);
     } else
       ImGui::TextDisabled("%s", base::kNa);
-    // 毛 + 净 (最优卖法; 无 = 只画毛): 中位曲线, 图上平滑, 悬停原值
+    // 毛 + 净 (最优卖法; 无 = 只画毛): 中位曲线, 图上平滑 (统计时算好的 CondStat::curve), 悬停原值
     const int nl = net_line(cs);
-    float y[2][kH], ys[2][kH];
-    for (int k = 0; k < kH; ++k)
-      y[0][k] = cs.d[risk::kGross][k].med, y[1][k] = nl < 0 ? risk::kNaN : cs.d[nl][k].med;
-    risk::smooth(y[0], ys[0]), risk::smooth(y[1], ys[1]);
-    const auto ret_at = [&](ImVec2 p, ImVec2 sz) { ret_draw(p, sz, ys[0], nl < 0 ? nullptr : ys[1]); };
+    const auto med = [&](int k, int hh) { return k == 0 ? cs.d[risk::kGross][hh].med : nl < 0 ? risk::kNaN
+                                                                                              : cs.d[nl][hh].med; };
+    const auto ret_at = [&](ImVec2 p, ImVec2 sz) { ret_draw(p, sz, cs.curve[0], nl < 0 ? nullptr : cs.curve[1]); };
     ImGui::TableSetColumnIndex(kCRet);
     if (spark_cell(ret_at))
       term_tip(std::string(kConds[c].name) + "  ·  超额收益的中位", ret_at, {kGrossName, kNetName, "事件"}, [&](int k, int hh) {
         if (k < 2)
-          ret_text(y[k][hh]);
+          ret_text(med(k, hh));
         else
           ImGui::Text("%u", cs.d[risk::kGross][hh].n);
       });
@@ -902,13 +900,8 @@ void status(const app::RiskService &service, const app::RiskResult *r, bool fres
 void render_tab_risk(app::RiskService &service, TabRiskState &s, state::SharedData &data) {
   const data::asset::Info &info = data.asset_info;
   s.filter.fee = data.cfg.fee;
-  if (info.events.seq && (!s.facts || s.facts->events.seq != info.events.seq)) {
-    auto f = std::make_shared<risk::Facts>();
-    f->events = info.events;
-    for (const data::asset::StockInfo &x : info.stocks)
-      f->names.push_back(x.name);
-    s.facts = std::move(f);
-  }
+  if (info.events.seq && (!s.facts || s.facts->events.seq != info.events.seq))
+    s.facts = risk::facts_of(info);
   s.sent.send(service, {.filter = s.filter, .facts = s.facts});
   const std::shared_ptr<const app::RiskResult> r = base::latest(service);
   const app::RiskResult *show = r && r->lack.empty() && r->win ? r.get() : nullptr;

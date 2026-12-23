@@ -36,7 +36,7 @@ bool RiskService::run(RiskRequest &req) {
 
   if (!tape_ || tape_->strip != t) {
     stage.store(RiskStage::Tape, std::memory_order_relaxed);
-    std::shared_ptr<const risk::Tape> tp = risk::tape(ab.lib, t, &cancel_, tick);
+    std::shared_ptr<const risk::Tape> tp = risk::tape(ab.lib, t, 0, &cancel_, tick);
     if (!tp)
       return false;
     tape_ = std::move(tp);
@@ -48,7 +48,7 @@ bool RiskService::run(RiskRequest &req) {
     return reply(req, "本地无巨潮公告 (announcement 分片 / 按股月件): 先在 Data → Sync 同步巨潮资讯.");
   if (const uint64_t fp = risk::source_fp(risk::facts_fp(*req.facts, *t)); !events_ || events_->fp != fp) {
     stage.store(RiskStage::Scan, std::memory_order_relaxed);
-    std::shared_ptr<const risk::Events> ev = risk::scan(cat, risk::fact_docs(*req.facts, *tape_), fp, &cancel_, tick);
+    std::shared_ptr<const risk::Events> ev = risk::scan(cat, risk::fact_docs(*req.facts, *tape_), fp, 0, &cancel_, tick);
     if (!ev)
       return false;
     events_ = std::move(ev), win_ = nullptr;
@@ -85,10 +85,9 @@ bool RiskService::run(RiskRequest &req) {
     if (!risk::report({.w = *win_, .cr = *crashes_, .pk = pk.get(), .facts = *req.facts, .fee = req.filter.fee, .bench = bench, .have = &shown->study, .have_pool = req.filter.pool}, cal, &cancel_, rt))
       return false;
     report_win_ = win_, report_fee_ = req.filter.fee;
-    // 风控标志簿: 近期 = 库末前 kMaxDays 个交易日起
-    auto book = std::make_shared<risk::MarkBook>(risk::mark_book(std::move(cal), *events_, t->dates[t->days() > static_cast<size_t>(risk::kMaxDays) ? t->days() - 1 - risk::kMaxDays : 0]));
-    risk::save_marks(*book);
-    marks.post(std::move(book));
+    auto m = std::make_shared<risk::MarkModel>(risk::mark_model(std::move(cal)));
+    risk::save_model(*m);
+    model.post(std::move(m));
   }
   reported.store(req.gen, std::memory_order_relaxed);
   return true;

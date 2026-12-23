@@ -15,12 +15,18 @@
 #include <string>
 #include <vector>
 
+namespace data::asset {
+struct Info;
+}
+
 namespace beta::risk {
 
 struct Facts {
   data::asset::Events events;     // [全局 id] → 个股历史事件 (seq = 构建代)
   std::vector<std::string> names; // [全局 id] 简称 (报告用)
 };
+// asset::Info 的快照 (GUI 线程; Risk 页 / 日结同一写法, 随 events.seq 换代)
+std::shared_ptr<const Facts> facts_of(const data::asset::Info &info);
 
 // 交易码位
 inline constexpr uint8_t kTraded = 1, // 当日有成交
@@ -37,8 +43,8 @@ struct Tape {
   std::vector<uint8_t> code; // [行 · A] 交易码
   uint8_t at(size_t r, size_t a) const { return code[r * strip->A() + a]; }
 };
-// 原料带 t 的收盘带 (进度: 行数); 取消 / 库判废 → nullptr
-std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, const features::pool::Cancel *cancel,
+// 原料带 t 的收盘带 (进度: 行数; 只读行 [r0, 末), 之前的行空 = 无成交; 近期的警示表用); 取消 / 库判废 → nullptr
+std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const features::pool::Cancel *cancel,
                                  const features::pool::Tick &tick);
 
 inline constexpr int kFresh = 60;                                // 首次: 此前这么多个交易日内未曾触及

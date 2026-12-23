@@ -1,5 +1,6 @@
 #include "beta/risk/Fact.hpp"
 
+#include "data/asset/Info.hpp"
 #include "features/schema/MetaCol.hpp" // entry_code / data_valid
 #include "features/store/Reader.hpp"
 #include "lib/base/hash/Hash.hpp"
@@ -65,7 +66,7 @@ std::string yi(float x) { return base::strf("%.2f 亿", x / 1e8); }
 
 } // namespace
 
-std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, const features::pool::Cancel *cancel,
+std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_ptr<const features::pool::Strip> t, size_t r0, const features::pool::Cancel *cancel,
                                  const features::pool::Tick &tick) {
   const auto cancelled = [&] { return cancel && cancel->load(std::memory_order_relaxed); };
   const size_t R = t->days(), A = t->A();
@@ -74,17 +75,18 @@ std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_pt
   out->close.assign(R * A, 0.0f), out->amount.assign(R * A, 0.0f), out->code.assign(R * A, 0);
   const features::store::Reader rd(lib);
   const std::vector<size_t> cols = tape_cols();
-  base::exec::ForkJoin ex(base::exec::fit(R));
+  base::exec::ForkJoin ex(base::exec::fit(R - r0));
   std::vector<features::store::Reader::DayColumns> dc(static_cast<size_t>(ex.threads()));
   for (features::store::Reader::DayColumns &c : dc)
     c.bind(A, features::L_1day, cols);
+  assert(r0 < R);
   if (tick.begin)
-    tick.begin(R);
-  ex.tasks(static_cast<int>(R), [&](int i, int tid) {
+    tick.begin(R - r0);
+  ex.tasks(static_cast<int>(R - r0), [&](int i, int tid) {
     if (cancelled())
       return;
     features::store::Reader::DayColumns &c = dc[static_cast<size_t>(tid)];
-    const size_t r = static_cast<size_t>(i);
+    const size_t r = r0 + static_cast<size_t>(i);
     rd.read(t->dates[r], c);
     for (size_t a = 0; a < A; ++a) {
       const float cl = c.at(0, kTClose, a);
@@ -105,6 +107,14 @@ std::shared_ptr<const Tape> tape(const features::store::Lib &lib, std::shared_pt
   if (cancelled() || rd.stale())
     return nullptr;
   return out;
+}
+
+std::shared_ptr<const Facts> facts_of(const data::asset::Info &info) {
+  auto f = std::make_shared<Facts>();
+  f->events = info.events;
+  for (const data::asset::StockInfo &x : info.stocks)
+    f->names.push_back(x.name);
+  return f;
 }
 
 uint64_t facts_fp(const Facts &f, const features::pool::Strip &t) {

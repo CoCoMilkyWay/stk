@@ -56,8 +56,8 @@ struct Events {
 };
 
 uint64_t source_fp(uint64_t facts);
-// 全部月件并行扫 (进度: 月数) + 合成篇 facts 一并; fp = source_fp; 取消 → nullptr
-std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, const features::pool::Cancel *cancel,
+// 月件并行扫 (进度: 月数; since ≠ 0 = 只扫含 since 起的月, 近期的警示表用) + 合成篇 facts 一并; fp = source_fp; 取消 → nullptr
+std::shared_ptr<const Events> scan(const data::fund::Catalog &cat, std::vector<Doc> facts, uint64_t fp, base::Ymd since, const features::pool::Cancel *cancel,
                                    const features::pool::Tick &tick);
 
 } // namespace beta::risk

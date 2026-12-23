@@ -176,6 +176,7 @@ struct CondStat {
   uint32_t outside = 0; // 不在库内的 (不受池筛)
   uint32_t market = 0;  // 全市场全期计入的 (不受池 / 期筛; 分类门槛 kMinEvents 按它)
   Dist d[kLines][kH];
+  float curve[2][kH];  // 收益图的显示曲线 (smooth 平滑后的中位; 统计时算一次, 界面每帧只画): [0] = 毛 / [1] = 净 (最优方案的卖法; 无方案 = NaN)
   float ok[kH];        // 名义价点可卖率 (无事件 = NaN)
   float halt[kH];      // 名义价点停牌率
   uint32_t sell_n = 0; // 首个可卖日可判的事件数 (窗未被库末截断)

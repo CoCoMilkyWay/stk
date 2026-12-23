@@ -8,9 +8,9 @@
 //     拖动的下标 = 待生效序的位置 (显示序分组不影响移动的语义); 行标 PoolMarks 在下拉打开时现数 (因子数的口径页面可换)
 
 #include "features/schema/Pool.hpp"
-#include "features/store/Lib.hpp" // pool_def / kAllPoolTip / load_lib
+#include "features/store/Lib.hpp" // pool_def / kAllPoolTip / lib_key
 #include "imgui.h"
-#include "lib/disk/Disk.hpp" // WeightFile (各池的正式因子权重)
+#include "lib/disk/Disk.hpp" // WeightFile (各池的正式因子权重) / LibManifest (库清单)
 #include "lib/kit/task/Task.hpp"
 #include "lib/kit/widget/Reorder.hpp"
 #include "lib/kit/widget/Tip.hpp"
@@ -74,6 +74,7 @@ inline void pool_tip(PoolId p) {
 }
 
 // 池下拉的行标: 因子数 (缺省 = 该池正式权重文件数, 各因子层之和; 页面可换成自己的口径, 如 Agent 的本层因子数) · 两档库已建 (Bar = 标签库在, 可评估)
+//   现数只列目录 / 查清单在不在 (不解析清单): 下拉打开当帧现数也不卡
 struct PoolMarks {
   std::vector<size_t> factors; // [PoolId]
   std::vector<uint8_t> bar;    // [PoolId]
@@ -84,8 +85,8 @@ inline PoolMarks pool_marks() {
   for (const store::PoolDef &d : store::feature_pools()) {
     const PoolId p = store::pool_id(d.name);
     m.factors.push_back(disk::list(disk::WeightFile, {.pool = d.name}).size()); // 层段未定 → 逐层展开
-    m.bar.push_back(store::load_lib(lib_id(p, TierId::Bar)).ready());
-    m.lob.push_back(store::load_lib(lib_id(p, TierId::Lob)).ready());
+    m.bar.push_back(disk::exists(disk::LibManifest, store::lib_key(lib_id(p, TierId::Bar))));
+    m.lob.push_back(disk::exists(disk::LibManifest, store::lib_key(lib_id(p, TierId::Lob))));
   }
   return m;
 }

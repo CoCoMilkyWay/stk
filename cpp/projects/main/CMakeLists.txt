@@ -449,6 +449,7 @@ set(MATH_PRECISE
     alpha/app/OperatorsService.cpp
     alpha/app/PortfolioService.cpp
     alpha/app/PortfolioState.cpp
+    beta/app/MarksService.cpp
     beta/app/RiskHub.cpp
     beta/app/RiskService.cpp
     beta/app/StyleService.cpp
