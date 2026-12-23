@@ -12,8 +12,8 @@
 //            择时口径 (Result.hpp timed) 同一作业第二趟: 各档取 stat 那一趟同根的调仓时刻 (ForestPass::peak) → peak
 #pragma once
 
-#include "alpha/factors/library/File.hpp"
 #include "alpha/factors/engine/Flow.hpp"
+#include "alpha/factors/library/File.hpp"
 #include "lib/base/time/Date.hpp"
 #include "lib/factor/stat/Fold.hpp"
 

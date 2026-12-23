@@ -655,30 +655,30 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
 
 namespace {
 
-// 需求 n 在评估域 dm 上排块 (整期一块 = 无带): 每格字节 = 装载 (两侧规格现算) + 工作区 ⇄ 显存, 加与格无关的常驻; host / vram = 计算面的可用预算
+// 块级按整日折算: 宿主装载 + 工作区 ⇄ 显存。趟级常驻只扣一次。
 Plan plan_chunks(const Domain &dm, int seg, const Need &n, double host, double vram) {
   const int days = static_cast<int>(dm.days.size()), A = static_cast<int>(dm.rs.axis.size()), warm = static_cast<int>(dm.warm);
   const Bands &bd = n.bands;
   assert(days > warm && A > 0 && bd.front >= 0 && bd.back >= 0);
-  const double per_day = static_cast<double>(seg) * A;
+  const Span day{seg, A, factor::geo_of(seg)};
   Plan P;
-  P.per_day = per_day;
-  P.load = cell_bytes(n);
+  P.load = day.n() * cell_bytes(n);
+  P.work = n.work.at(day);
   P.fixed = n.fixed.at(dom_shape(dm, seg));
   P.host = host - P.fixed;
-  P.vram = n.dev > 0.0 ? vram : 0.0;
+  P.vram = vram;
   if (bd.whole) {
     P.chunks = {Chunk{0, static_cast<size_t>(warm), static_cast<size_t>(days), static_cast<size_t>(days)}};
     P.D = days - warm;
-    P.cache = days * per_day * P.load;
+    P.cache = days * P.load;
     return P;
   }
   const int band = std::max(bd.front, warm) + bd.back, stat = days - warm, least = std::min(days, 1 + band);
-  const double day_host = per_day * (P.load + n.work), day_dev = per_day * n.dev;
+  const double day_host = P.load + P.work, day_dev = n.dev.at(day);
   assert(P.host >= least * day_host && "内存预算装不下最小的块 (1 统计日 + 前后带)");
-  assert((n.dev <= 0.0 || P.vram >= least * day_dev) && "显存预算装不下最小的块 (1 统计日 + 前后带)");
+  assert(P.vram >= least * day_dev && "显存预算装不下最小的块 (1 统计日 + 前后带)");
   int D = std::clamp(static_cast<int>(P.host / day_host) - band, 1, stat);
-  if (n.dev > 0.0)
+  if (day_dev > 0.0)
     D = std::min(D, std::clamp(static_cast<int>(P.vram / day_dev) - band, 1, stat));
   P.D = D;
   for (int s0 = warm; s0 < days; s0 += D) {
@@ -686,7 +686,7 @@ Plan plan_chunks(const Domain &dm, int seg, const Need &n, double host, double v
     const Chunk k{static_cast<size_t>(s0 == warm ? 0 : std::max(0, s0 - bd.front)), static_cast<size_t>(s0), static_cast<size_t>(s1),
                   static_cast<size_t>(std::min(days, s1 + bd.back))};
     P.chunks.push_back(k);
-    P.cache += k.days() * per_day * P.load;
+    P.cache += k.days() * P.load;
   }
   return P;
 }
@@ -697,11 +697,10 @@ bool fit_years(Lease &F, Job &j) {
   const FactorScope &sc = *j.sc;
   const Need &n = j.n;
   const double host = F.S.budget();
-  const double vram = n.dev > 0.0 ? F.S.vram() : 0.0;
+  const double vram = n.dev.empty() ? 0.0 : F.S.vram();
   const auto fits = [&] {
     const Span sh = dom_shape(j.dm, j.seg());
-    const double c = static_cast<double>(sh.n());
-    return c * (cell_bytes(n) + n.work) + n.fixed.at(sh) <= host && (n.dev <= 0.0 || c * n.dev <= vram);
+    return sh.n() * cell_bytes(n) + n.work.at(sh) + n.fixed.at(sh) <= host && n.dev.at(sh) <= vram;
   };
   if (fits())
     return true;
@@ -758,7 +757,7 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
 Rc plan_job(Lease &F, Job &j) {
   if (j.n.bands.whole && !fit_years(F, j))
     return Rc::Empty;
-  j.P = plan_chunks(j.dm, j.seg(), j.n, F.S.budget(), j.n.dev > 0.0 ? F.S.vram() : 0.0);
+  j.P = plan_chunks(j.dm, j.seg(), j.n, F.S.budget(), j.n.dev.empty() ? 0.0 : F.S.vram());
   return Rc::Ok;
 }
 

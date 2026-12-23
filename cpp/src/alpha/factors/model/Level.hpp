@@ -27,9 +27,9 @@ inline features::LibId label_lib(features::PoolId pool) { return features::lib_i
 using FactorLevelId = uint8_t;
 struct FactorLevel {
   FactorLevelId id = 0;
-  size_t level = 0;                                                 // 网格层 (FeatureLevel)
-  const char *name = "";                                            // 子目录名 / UI 名
-  int seg = 0;                                                      // 每日行数 (= level_valid_rows(level) = Geo::S)
+  size_t level = 0;                                             // 网格层 (FeatureLevel)
+  const char *name = "";                                        // 子目录名 / UI 名
+  int seg = 0;                                                  // 每日行数 (= level_valid_rows(level) = Geo::S)
   constexpr rule::Geo geo() const { return rule::geo_of(seg); } // 层几何 (lib/rule/Geo.hpp)
 };
 #define FACTOR_LEVELS(X)        \

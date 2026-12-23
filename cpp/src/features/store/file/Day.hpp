@@ -68,11 +68,11 @@ struct DayFile {
   // 一层一天: layer [T][F][A] 按相邻列组抽列 → 逐列编码 → 追加, 收工回填头 + 目录, rename 发布. 返回文件字节数.
   // 载荷与逐列抽取逐字节相同, 分组只改 layer 的读序.
   static size_t write(const std::string &path, const LevelInfo &L, const FeatureFloat *layer, size_t A,
-                    std::uint64_t axis_hash, Scratch &s);
+                      std::uint64_t axis_hash, Scratch &s);
 
   // 一层一天: 读 cols[0..n) 到 dst [n][T][A] (第 i 槽 = 列 cols[i]). 头不符时 dst 不动; 载荷截断 (Short) 时 dst 可能已写一半, 调用方作废.
   static Status read(const std::string &path, const LevelInfo &L, const size_t *cols, size_t n, FeatureFloat *dst, size_t A,
-                   std::uint64_t axis_hash, Scratch &s);
+                     std::uint64_t axis_hash, Scratch &s);
 
   // 一层一天: cols[0..n) 的载荷交内核预读进页缓存 (头 + 目录同步读, 载荷异步; 之后的 read 撞上在途页即等). 非 Ok 时不发, 留给 read 判
   static void prefetch(const std::string &path, const LevelInfo &L, const size_t *cols, size_t n, size_t A, std::uint64_t axis_hash, Scratch &s);
@@ -85,7 +85,7 @@ struct DayFile {
 
   // 一层一天整层读回 layer [T][F][A] (write 的逆): 按 write 的同一列组, 一组 read 进 s.column 再散回 layer. 非 Ok 时 layer 可能已写一半, 调用方作废.
   static Status read_layer(const std::string &path, const LevelInfo &L, FeatureFloat *layer, size_t A,
-                         std::uint64_t axis_hash, Scratch &s);
+                           std::uint64_t axis_hash, Scratch &s);
 
 private:
   // 打开日文件, 核对头, 目录读进 s.dir; Ok → fd 开着 (调用方关), 否则已关
@@ -104,11 +104,11 @@ private:
   // 抽相邻 nf 列 [f0, f0 + nf) → cols 第 j 段 [T][A] = 列 f0 + j, 同一遍数原值 / T 轴差分的非零字:
   // delta[j] = 差分零字更多才差分 (SparseCodec 载荷 ∝ 非零字数)
   static void gather_(const FeatureFloat *layer, size_t T, size_t F, size_t A, size_t f0, size_t nf,
-                    FeatureFloat *cols, bool *delta);
+                      FeatureFloat *cols, bool *delta);
 
   // gather_ 的逆: cols 第 j 段 [T][A] → layer 列 f0 + j
   static void scatter_(const FeatureFloat *cols, size_t T, size_t F, size_t A, size_t f0, size_t nf,
-                     FeatureFloat *layer);
+                       FeatureFloat *layer);
 };
 
 } // namespace features::store

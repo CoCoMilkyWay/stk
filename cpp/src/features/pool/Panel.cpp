@@ -1,8 +1,8 @@
-#include "features/store/read/Catalog.hpp"
 #include "features/pool/Panel.hpp"
 #include "features/fund/Panel.hpp"
 #include "features/pool/Select.hpp" // 子池成员: all 库选股表
 #include "features/store/file/Lib.hpp"
+#include "features/store/read/Catalog.hpp"
 #include "features/store/read/Load.hpp" // 上游读: Source / load_src / src_row (与读端同一份)
 
 #include <algorithm>

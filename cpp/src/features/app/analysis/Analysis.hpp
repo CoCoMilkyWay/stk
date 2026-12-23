@@ -36,8 +36,8 @@ struct SharedData;
 // ============================================================================
 namespace features::app::analysis {
 
-inline constexpr size_t kMinAssetSamples = 100;                           // 资产 PDF 成线的最少样本
-inline constexpr size_t kAssetKllResolution = 128;                        // 资产 PDF 网格 (细线 128 点足够)
+inline constexpr size_t kMinAssetSamples = 100;    // 资产 PDF 成线的最少样本
+inline constexpr size_t kAssetKllResolution = 128; // 资产 PDF 网格 (细线 128 点足够)
 
 using AssetPdf = math::distribution::PdfSnap<kAssetKllResolution>;
 

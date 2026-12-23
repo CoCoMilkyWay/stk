@@ -4,7 +4,7 @@
 #include "features/schema/MetaCol.hpp" // metacol::ColumnSet
 #include "features/store/file/Lib.hpp"
 #include "features/store/read/Catalog.hpp"
-#include "features/store/read/Plan.hpp"    // SegPlan / ReadPlan / Readers
+#include "features/store/read/Plan.hpp" // SegPlan / ReadPlan / Readers
 #include "lib/base/time/Date.hpp"
 
 #include <cstdint>

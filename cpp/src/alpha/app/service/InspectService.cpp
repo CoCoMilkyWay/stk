@@ -30,7 +30,7 @@ struct RxAllP : factors::LandCellsP<uint16_t> {
     const factor::stat::Span &s = c.b.s;
     const size_t o = static_cast<size_t>(s.t_lo) * s.A;
     const factor::stat::Plane x{v.x.v + o, v.x.m + o};
-    factor::stat::cpu::rank_x(c.ex, x, x.m, c.m, factor::stat::Span{s.t_hi() - s.t_lo, s.A, s.g}, at(c), *c.w);
+    factor::stat::cpu::rank_x(c.ex, x, x.m, c.m, factor::stat::Span{s.rows(), s.A, s.g}, at(c), c.w);
   }
 };
 
@@ -52,7 +52,7 @@ struct PoolP : factors::ProbeBase {
 };
 
 using InspectProbes = factors::EvalProbes<RxP, RxAllP, factors::NavP, PoolP>; // 各图那一趟
-using TodProbes = factors::Probes<factors::IcPdfP>;                           // 择时每行一批那一趟: 只要日内 rIC
+using TodProbes = factors::Probes<factors::TodP>;                             // 择时每行一批那一趟: 只要日内 rIC
 
 base::Ymd oos_of(const factors::FactorScope &sc) { return sc.clip_fit ? sc.clip1 : 0; }
 
@@ -101,8 +101,8 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
     factors::ForestPass<TodProbes> p(sc, hd, factors::Roots(ft, std::span(&f0, 1)));
     rc = factors::run_job(F, j, p);
     if (rc == factors::Rc::Ok) {
-      fa.at = p.peak(0, f.at);
-      stat_tod = std::move(p.probes(0).at<factors::IcPdfP>().tod);
+      stat_tod = std::move(p.probes(0).at<factors::TodP>().tod);
+      fa.at = factors::peak_rows(stat_tod, hd, f.at);
     } else {
       why = p.why(0, rc, j);
     }

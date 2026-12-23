@@ -10,6 +10,7 @@
 #include <cassert>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <span>
 #include <string>
 #include <utility>
@@ -97,7 +98,8 @@ bool FactorsService::run_oos(factors::FactorScope &sc, OosBatch &batch) {
     factors::Lease F = lease();
     if (!F || cost::cur_gen() != batch.cost_gen)
       return false;
-    using Probes = factors::Probes<factors::HoldP, factors::RankP>;
+    // 只需 rIC 有效行数和缓冲本, 不算分组、滚动窗或覆盖率。
+    using Probes = factors::Probes<factors::TodP, factors::BufGridP>;
     factors::ForestPass<Probes> p(sc, rule::Holds::of({batch.hold}), factors::Roots(*sc.ft, std::span(&f, 1)));
     factors::Job j;
     const factors::Rc rc = factors::eval_job(F, sc, p, j);
@@ -105,9 +107,11 @@ bool FactorsService::run_oos(factors::FactorScope &sc, OosBatch &batch) {
       return false;
     if (rc == factors::Rc::Ok) {
       const Probes &q = p.probes(0);
-      const factors::HoldP &h = q.at<factors::HoldP>();
-      if (h.summary[0].hold.n >= 3) {
-        const factors::HoldEval out{h.summary[0].hold, {}, q.at<factors::RankP>().stat(0, h.hd(0))};
+      const auto &counts = q.at<factors::TodP>().tod.n;
+      const int n = std::accumulate(counts.begin(), counts.end(), 0);
+      if (n >= 3) {
+        const auto hd = f.at.on(batch.hold, rule::geo_of(j.seg()));
+        const factors::HoldEval out{factor::stat::HoldStat::sample(hd, n, j.rows()), {}, q.at<factors::BufGridP>().stat(0, hd)};
         entry.grid = std::make_unique<factors::BufGrid>(out.grid(batch.cost.amount, batch.fee));
       }
     }

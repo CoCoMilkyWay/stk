@@ -269,23 +269,15 @@ void run_search(RoundCtx &R, OperatorRow &row) {
     const sc::Tol tol = sc::tol_of(sc::Profile::Plain);
     sc::Result ref[sc::kCands];
     for (int c = 0; c < sc::kCands; ++c)
-      sc::reference(d, c, threads, ref[c]);
-    const auto judge = [&](factor::check::Diff &into, const sc::Block &full, const sc::Block &c1, const sc::Block &c2) {
-      merge_diff(into, sc::compare_block(d, ref, full, tol, true));
-      merge_diff(into, sc::compare_merge(d, full, c1, c2, tol));
-      merge_diff(into, sc::compare_block(d, ref, c1, tol, false));
-      merge_diff(into, sc::compare_block(d, ref, c2, tol, false));
+      sc::run_cpu(d, ref[c], threads, c);
+    const auto judge = [&](factor::check::Diff &into, double &ms, const sc::BatchCheck &r) {
+      ms += r.ms;
+      merge_diff(into, r.single);
+      merge_diff(into, r.chunk);
+      merge_diff(into, r.days);
     };
-    sc::Block full, c1, c2;
-    sc::split_of(d, full, c1, c2);
-    {
-      double ms = 0;
-      sc::run_batch_cpu(d, threads, full, &ms);
-      row.cpu_ms += ms;
-      sc::run_batch_cpu(d, threads, c1);
-      sc::run_batch_cpu(d, threads, c2);
-      judge(row.cpu_chk, full, c1, c2);
-    }
+    const auto full = sc::batch_cpu(d, ref, tol, threads);
+    judge(row.cpu_chk, row.cpu_ms, full);
     detail_line(scores, "%s", factor::stat::frame_name(fr));
     for (int c = 0; c < sc::kCands; ++c)
       for (int hi = 0; hi < H; ++hi) {
@@ -295,14 +287,8 @@ void run_search(RoundCtx &R, OperatorRow &row) {
         detail_line(scores, "  c%d  h=%-5s rIC %+.4f  mono %+.3f  中位 %s %+.4f (%d 日窗 × %d)", c, hold_name(d.hd.k[hi]).c_str(), h.ric.mean, h.mono,
                     factor::stat::kTargetName, rl.med, rl.win, rl.n);
       }
-    if (!has_gpu)
-      continue;
-    double ms = 0;
-    sc::run_batch_gpu(d, full, &ms);
-    row.gpu_ms += ms;
-    sc::run_batch_gpu(d, c1);
-    sc::run_batch_gpu(d, c2);
-    judge(row.gpu_chk, full, c1, c2);
+    if (has_gpu)
+      judge(row.gpu_chk, row.gpu_ms, sc::batch_gpu(d, ref, tol));
   }
   row.detail += '\n' + scores;
 }

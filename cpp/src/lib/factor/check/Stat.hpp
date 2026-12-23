@@ -1,4 +1,4 @@
-// Stat 评估算子对拍的公共件: 造数 / 容差 / 比较 / 两后端驱动 (单候选 run_cpu / run_gpu, 批 run_batch_cpu / run_batch_gpu)
+// Stat 评估算子对拍的公共件: 造数 / 容差 / 比较 / 两后端驱动 (单候选 run_cpu / run_gpu, 批 batch_cpu / batch_gpu)
 //   两个消费者共用 (口径必须一致): lib/factor/check/Main.cpp 与 GUI OperatorsService (都链 GpuRun 的实现或桩).
 //   无 golden: cpu ↔ gpu 两方 match 即过. 一级 Row 逐 (h, t) 比 (ok / ok_rac / 计数逐位相等, 有效字段容差内),
 //   二级逐日 Sum 逐 (h, 日) 比, 三级 HoldStat 逐字段比 (n / n_rac 逐位相等; 两后端都由各自的逐日 Sum 按日序 stat_of).
@@ -46,8 +46,7 @@ inline uint16_t f2h(float f) {
 inline constexpr int kCands = 3;
 
 struct Data {
-  Mode m; // 评估口径
-  HostPlane x;
+  Mode m;                       // 评估口径
   HostPlane cand[kCands];       // 批的候选平面 (cand[0] = x)
   HostPlane g;                  // 截面池掩码 (只用 m; factor::check::fill_gate)
   std::vector<uint8_t> eo;      // 建仓可成交码 (各持有期共用)
@@ -55,6 +54,13 @@ struct Data {
   rule::Holds hd;               // 本层合法的全部持有期 (holds_on)
   int T = 0, A = 0, seg = 0;    // seg = 段长; T = 整段数
   Span span() const { return {T, A, geo_of(seg)}; }
+  Batch batch(size_t off, int first, int count) const {
+    Batch b;
+    b.C = count;
+    for (int c = 0; c < count; ++c)
+      b.x[c] = {cand[first + c].v.data() + off, cand[first + c].m.data() + off};
+    return b;
+  }
 };
 // 第 i 组标签自第 t0 行起 (ry 为空 = 未预处理)
 inline Label label_at(const Data &d, int i, const uint16_t *ry, size_t t0 = 0) { return label_of(d.lab[static_cast<size_t>(i)], ry, t0); }
@@ -80,15 +86,16 @@ inline void make(Data &d, const Mode &mode, Profile pr, int T, int A, int seg, s
   factor::check::fill(z, Gen::Norm, pr, T, A, seg, rng);
   factor::check::fill_gate(d.g, pr, T, A, seg, rng);
   const size_t n = static_cast<size_t>(T) * A;
-  d.x = z;
+  HostPlane &first = d.cand[0];
+  first = z;
   if (f == Frame::Ts) // 标准正态 → 分位 Φ(z) ∈ (0,1); 无效格值本就是 0
     for (size_t i = 0; i < n; ++i)
-      d.x.v[i] = d.x.m[i] ? static_cast<float>(0.5 * (1.0 + std::erf(static_cast<double>(z.v[i]) / std::sqrt(2.0)))) : 0.f;
-  for (int c = 0; c < kCands; ++c)
-    d.cand[c] = d.x;
+      first.v[i] = first.m[i] ? static_cast<float>(0.5 * (1.0 + std::erf(static_cast<double>(z.v[i]) / std::sqrt(2.0)))) : 0.f;
+  for (int c = 1; c < kCands; ++c)
+    d.cand[c] = first;
   for (size_t i = 0; i < n; ++i) {
-    const float x = d.x.v[i];
-    const bool m = d.x.m[i] != 0;
+    const float x = first.v[i];
+    const bool m = first.m[i] != 0;
     d.cand[1].v[i] = m ? (f == Frame::Cs ? -x : 1.f - x) : 0.f;
     d.cand[2].v[i] = m ? x * x : 0.f;
   }
@@ -252,6 +259,12 @@ struct Result {
   std::vector<Sum> day;                // [H][D]
   std::vector<HoldStat> stat;          // [H]
   double prep_ms = 0.0, eval_ms = 0.0; // 预处理 (标签 rank, 常驻期一次) / 评估 (每因子一次)
+  StatOut reset(const Data &d, bool ranks) {
+    rows.resize(static_cast<size_t>(d.hd.n) * d.T);
+    day.resize(static_cast<size_t>(d.hd.n) * d.span().days());
+    rx.resize(ranks ? d.span().n() : 0);
+    return {.day = day.data(), .rows = rows.data(), .rx = ranks ? rx.data() : nullptr};
+  }
 };
 
 // 逐日 day[H][D] → 各持有期的三级 (Fold stat_of, 两后端同一份)
@@ -271,7 +284,7 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   for (int i = 0; i < d.hd.n; ++i) {
     const Label lb = label_at(d, i, nullptr);
     const BookBlock q{s, d.m.at.on(d.hd.k[i], s.g), lb, d.eo.data()};
-    book_rows(ex, q, FactorBooks{r.rx.data(), d.A, lb.cap}, [&](int t, int b, const BookRow &x) {
+    target_rows(ex, q, FactorBooks{r.rx.data()}, [&](int, int t, int b, const BookRow &x) {
       const int at = i * d.T + t;
       const Row &w = r.rows[static_cast<size_t>(at)];
       const int e = b / kLevels, l = b % kLevels;
@@ -319,7 +332,7 @@ inline void check_timed(Diff &out) {
     for (int t = row; t < s.T; t += S)
       if (!std::ranges::equal(order.at(t), sorted.at(t)))
         detail::bad(out, first + t);
-    buf_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
+    buffer_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
       ++rows;
       const int d = u / S;
       if (u % S != row || x.count != 2)
@@ -365,7 +378,7 @@ inline Diff compare_buffer() {
     RankOrder order;
     cpu::order_ranks(ex, s, rx.data() + first * A, order);
     int rows = 0;
-    buf_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
+    buffer_rows(ex, q, order, books, [&](int, int u, BufAt b, const BufRow &x) {
       if (b != only)
         return;
       if (u != lo + rows || x.count != (u >= start))
@@ -393,7 +406,7 @@ inline Diff compare_buffer() {
   // 两只等权的端组: 0 换出且卖不出。收益按顺延 25%, 交接漂移按名义 12.5%。
   rx[(start + 1) * A] = kRankNone;
   const BookBlock q{{T, A, hd.g}, hd, label_of(p), eo.data()};
-  book_rows(ex, q, FactorBooks{rx.data(), A, p.cap.data()}, [&](int t, int b, const BookRow &x) {
+  target_rows(ex, q, FactorBooks{rx.data()}, [&](int, int t, int b, const BookRow &x) {
     if (b != kTop * kLevels)
       return;
     if (t == start)
@@ -407,7 +420,7 @@ inline Diff compare_buffer() {
 }
 
 // CPU 驱动 (ForkJoin(threads) 切日): 预处理 + 评估 (含三级) 各计时 (wall)
-inline void run_cpu(const Data &d, Result &r, int threads) {
+inline void run_cpu(const Data &d, Result &r, int threads, int candidate = 0) {
   using Clock = std::chrono::steady_clock;
   const Span s = d.span();
   const int H = d.hd.n;
@@ -415,116 +428,96 @@ inline void run_cpu(const Data &d, Result &r, int threads) {
   factor::stat::cpu::Workspace w;
   w.ensure(d.A, ex.threads());
   std::vector<std::vector<uint16_t>> ry(static_cast<size_t>(H), std::vector<uint16_t>(s.n()));
-  r.rx.assign(s.n(), 0);
+  const StatOut out = r.reset(d, true);
   Clock::time_point t0 = Clock::now();
   for (int i = 0; i < H; ++i)
     factor::stat::cpu::prep_label(ex, label_at(d, i, nullptr), s, ry[static_cast<size_t>(i)].data(), w);
   r.prep_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-  r.rows.assign(static_cast<size_t>(H) * d.T, Row{});
-  r.day.assign(static_cast<size_t>(H) * s.days(), Sum{});
   t0 = Clock::now();
-  factor::stat::cpu::run(ex, factor::stat::Plane{d.x.v.data(), d.x.m.data()}, d.g.m.data(), d.m, s, labels_of(d, ry), r.rx.data(), w, r.day.data(),
-                         factor::stat::cpu::LandRows{r.rows.data(), d.T});
+  cpu::run_batch(ex, d.batch(0, candidate, 1), d.g.m.data(), d.m, s, labels_of(d, ry), out, w);
   r.stat = stats_of(d, r.day.data(), s.days());
   r.eval_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
 }
 
 // GPU 驱动 (一次性会话; 须 gpu::available()): rows / day 拷回对拍, 宿主 stat_of; 计时为纯 kernel (cudaEvent)
 inline void run_gpu(const Data &d, Result &r) {
-  const int H = d.hd.n;
-  r.rows.assign(static_cast<size_t>(H) * d.T, Row{});
-  r.day.assign(static_cast<size_t>(H) * d.span().days(), Sum{});
-  const float *xv = d.x.v.data();
-  const uint8_t *xm = d.x.m.data();
-  factor::eval::gpu::run_stat(1, &xv, &xm, d.g.m.data(), d.m, d.span(), labels_of(d, {}), r.day.data(), r.rows.data(), &r.prep_ms, &r.eval_ms);
+  const StatOut out = r.reset(d, false);
+  factor::eval::gpu::run_stat(d.batch(0, 0, 1), d.g.m.data(), d.m, d.span(), labels_of(d, {}), out, &r.prep_ms, &r.eval_ms);
   r.stat = stats_of(d, r.day.data(), d.span().days());
 }
 
-// ---- 批: 一块 = 行 [row0, row0 + rows), 统计 [t_lo, rows − t_back) (全按整日) ----
-struct Block {
-  int row0 = 0, rows = 0, t_lo = 0, t_back = 0;
-  std::vector<Sum> day; // [kCands][H][D]
-  Span span(const Data &d) const { return {rows, d.A, geo_of(d.seg), t_lo, t_back}; }
+// 批 ≡ 单候选, 两块直落同一日轴 ≡ 整块。只计整块评估耗时。
+struct BatchCheck {
+  std::vector<Sum> day;
+  double ms = 0;
+  Diff single, chunk, days;
 };
-// 分块切法 (造数无因子回看): 块 1 = 前一半日 + 后带 (hold_reach 取整日), 块 2 = 后一半日 + 前带 (hold_reach + kChainDays 日)
-inline void split_of(const Data &d, Block &full, Block &c1, Block &c2) {
-  const int S = d.seg, days = d.T / S, d1 = days / 2;
-  const int reach = (hold_reach(d.hd, S) + S - 1) / S, back = std::min(reach, days - d1), front = std::min(reach + rule::kChainDays, d1);
-  full = {0, d.T, 0, 0, {}};
-  c1 = {0, (d1 + back) * S, 0, back * S, {}};
-  c2 = {(d1 - front) * S, (days - d1 + front) * S, front * S, 0, {}};
+
+template <class Run>
+inline BatchCheck check_batches(const Data &d, const Result *ref, Tol tol, Run &&run) {
+  const int H = d.hd.n, S = d.seg, D = d.T / S, cut = D / 2;
+  const int reach = (hold_reach(d.hd, S) + S - 1) / S;
+  const int back = std::min(reach, D - cut), front = std::min(reach + rule::kChainDays, cut);
+  const size_t n = static_cast<size_t>(H) * D;
+  BatchCheck r;
+  r.day.resize(kCands * n);
+  std::vector<Sum> split(kCands * n);
+  const auto block = [&](int lo, int hi, int pre, int post, Sum *day, double *ms) {
+    const int t = (lo - pre) * S;
+    const size_t off = static_cast<size_t>(t) * d.A;
+    const Span s{(hi - lo + pre + post) * S, d.A, geo_of(S), pre * S, post * S};
+    run(d.batch(off, 0, kCands), d.g.m.data() + off, s, t, StatOut{.day = day + lo, .pitch = D}, ms);
+  };
+  block(0, D, 0, 0, r.day.data(), &r.ms);
+  block(0, cut, 0, back, split.data(), nullptr);
+  block(cut, D, front, 0, split.data(), nullptr);
+  // 只出 rIC: 带前带的单日, 与完整行核逐格核有效位和值。
+  const int t0 = (cut - 1) * S;
+  const size_t off = static_cast<size_t>(t0) * d.A;
+  std::vector<float> ric(static_cast<size_t>(H) * S);
+  run(d.batch(off, 0, 1), d.g.m.data() + off, Span{2 * S, d.A, geo_of(S), S}, t0, StatOut{.ric = ric.data()}, nullptr);
+  for (int hi = 0; hi < H; ++hi)
+    for (int t = 0; t < S; ++t) {
+      const int i = hi * S + t;
+      const Row &x = ref[0].rows[static_cast<size_t>(hi) * d.T + cut * S + t];
+      if (std::isnan(ric[i]) != !x.ok)
+        detail::bad(r.single, i);
+      else if (x.ok)
+        detail::cmp1(r.single, x.ric, ric[i], {}, i);
+    }
+  for (int c = 0; c < kCands; ++c) {
+    const Sum *a = r.day.data() + c * n, *b = split.data() + c * n;
+    const auto stats = stats_of(d, a, D);
+    merge_into(r.single, compare_days(ref[c].day.data(), a, n, tol));
+    merge_into(r.single, compare_stat(ref[c].stat.data(), stats.data(), H, tol));
+    merge_into(r.chunk, compare_stat(stats.data(), stats_of(d, b, D).data(), H, tol));
+    merge_into(r.days, compare_days(ref[c].day.data(), b, n, tol));
+  }
+  return r;
 }
 
-// eval_ms 非空 → 回填评估耗时 (wall; 不含标签 prep 与工作区分配, 与 run_cpu 的 eval_ms 同口径)
-inline void run_batch_cpu(const Data &d, int threads, Block &b, double *eval_ms = nullptr) {
+inline BatchCheck batch_cpu(const Data &d, const Result *ref, Tol tol, int threads) {
   const int H = d.hd.n;
-  const Span all = d.span(), s = b.span(d);
+  const Span all = d.span();
   base::exec::ForkJoin ex(threads);
   factor::stat::cpu::Workspace w;
   w.ensure(d.A, ex.threads());
   std::vector<std::vector<uint16_t>> ry(static_cast<size_t>(H), std::vector<uint16_t>(all.n()));
   for (int i = 0; i < H; ++i)
     factor::stat::cpu::prep_label(ex, label_at(d, i, nullptr), all, ry[static_cast<size_t>(i)].data(), w);
-  const size_t off = static_cast<size_t>(b.row0) * d.A;
-  Batch B;
-  B.C = kCands;
-  for (int c = 0; c < kCands; ++c)
-    B.x[c] = {d.cand[c].v.data() + off, d.cand[c].m.data() + off};
-  std::vector<uint16_t> rx(s.n());
-  b.day.assign(static_cast<size_t>(kCands) * H * s.days(), Sum{});
-  const auto t0 = std::chrono::steady_clock::now();
-  factor::stat::cpu::run_batch(ex, B, d.g.m.data() + off, d.m, s, labels_of(d, ry, static_cast<size_t>(b.row0)), rx.data(), w, b.day.data());
-  if (eval_ms)
-    *eval_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  std::vector<uint16_t> rx(all.n());
+  return check_batches(d, ref, tol, [&](const Batch &x, const uint8_t *g, const Span &s, int t, StatOut out, double *ms) {
+    const auto t0 = std::chrono::steady_clock::now();
+    cpu::run_batch(ex, x, g, d.m, s, labels_of(d, ry, t), out, w, rx.data());
+    if (ms)
+      *ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  });
 }
 
-// eval_ms 非空 → 回填纯 kernel 耗时 (cudaEvent; 不含会话开关 / 上传 / 标签 prep, 与 run_gpu 同口径)
-inline void run_batch_gpu(const Data &d, Block &b, double *eval_ms = nullptr) {
-  const int H = d.hd.n;
-  const Span s = b.span(d);
-  const size_t off = static_cast<size_t>(b.row0) * d.A;
-  const float *xv[kCands];
-  const uint8_t *xm[kCands];
-  for (int c = 0; c < kCands; ++c)
-    xv[c] = d.cand[c].v.data() + off, xm[c] = d.cand[c].m.data() + off;
-  b.day.assign(static_cast<size_t>(kCands) * H * s.days(), Sum{});
-  factor::eval::gpu::run_stat(kCands, xv, xm, d.g.m.data() + off, d.m, s, labels_of(d, {}, static_cast<size_t>(b.row0)), b.day.data(), nullptr, nullptr, eval_ms);
-}
-
-// 批的参考: 候选 c 走单候选 CPU (整张量)
-inline void reference(const Data &d, int c, int threads, Result &r) {
-  Data b = d;
-  b.x = d.cand[c];
-  run_cpu(b, r, threads);
-}
-
-// 批一块 vs 参考: 三级 (块即整张量时) + 二级按绝对日对回参考
-inline Diff compare_block(const Data &d, const Result *ref, const Block &b, Tol tol, bool whole) {
-  const int H = d.hd.n, S = d.seg, D = b.span(d).days(), D_all = d.T / S, d0 = (b.row0 + b.t_lo) / S;
-  Diff out;
-  for (int c = 0; c < kCands; ++c) {
-    if (whole)
-      merge_into(out, compare_stat(ref[c].stat.data(), stats_of(d, b.day.data() + static_cast<size_t>(c) * H * D, D).data(), H, tol));
-    for (int i = 0; i < H; ++i)
-      merge_into(out, compare_days(ref[c].day.data() + static_cast<size_t>(i) * D_all + d0, b.day.data() + (static_cast<size_t>(c) * H + i) * D, static_cast<size_t>(D), tol));
-  }
-  return out;
-}
-// 两块逐日拼回 vs 整块 (三级)
-inline Diff compare_merge(const Data &d, const Block &full, const Block &c1, const Block &c2, Tol tol) {
-  const int H = d.hd.n, D = full.span(d).days(), D1 = c1.span(d).days(), D2 = c2.span(d).days();
-  assert(D1 + D2 == D);
-  Diff out;
-  for (int c = 0; c < kCands; ++c) {
-    std::vector<Sum> cat(static_cast<size_t>(H) * D);
-    for (int i = 0; i < H; ++i) {
-      const auto at = [&](const Block &b, int Db) { return b.day.begin() + static_cast<std::ptrdiff_t>((static_cast<size_t>(c) * H + i) * Db); };
-      std::copy(at(c1, D1), at(c1, D1) + D1, cat.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(i) * D));
-      std::copy(at(c2, D2), at(c2, D2) + D2, cat.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(i) * D + D1));
-    }
-    merge_into(out, compare_stat(stats_of(d, full.day.data() + static_cast<size_t>(c) * H * D, D).data(), stats_of(d, cat.data(), D).data(), H, tol));
-  }
-  return out;
+inline BatchCheck batch_gpu(const Data &d, const Result *ref, Tol tol) {
+  return check_batches(d, ref, tol, [&](const Batch &x, const uint8_t *g, const Span &s, int t, StatOut out, double *ms) {
+    factor::eval::gpu::run_stat(x, g, d.m, s, labels_of(d, {}, t), out, nullptr, ms);
+  });
 }
 
 } // namespace factor::stat::check

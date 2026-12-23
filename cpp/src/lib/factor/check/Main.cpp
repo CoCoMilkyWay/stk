@@ -414,33 +414,26 @@ void check_batch(int A, unsigned seed, Report &rep) {
         const Tol tol = sc::tol_of(pr);
         sc::Result ref[sc::kCands];
         for (int c = 0; c < sc::kCands; ++c)
-          sc::reference(d, c, threads, ref[c]);
-        const auto judge = [&](const char *side, const sc::Block &full, const sc::Block &c1, const sc::Block &c2) {
+          sc::run_cpu(d, ref[c], threads, c);
+        const auto judge = [&](const char *side, const sc::BatchCheck &r) {
           bool bad = false;
           const auto put = [&](const char *what, const Diff &df) {
             std::snprintf(tag, sizeof(tag), "Batch.%s%s", fname, what);
             emit(rep, tag, S, p, kProfName[pi], side, df, op_bad);
             bad = bad || !df.ok();
           };
-          put("", sc::compare_block(d, ref, full, tol, true));
-          put(".chunk", sc::compare_merge(d, full, c1, c2, tol));
-          put(".chunk.day", sc::compare_block(d, ref, c1, tol, false));
-          put(".chunk.day", sc::compare_block(d, ref, c2, tol, false));
+          put("", r.single);
+          put(".chunk", r.chunk);
+          put(".chunk.day", r.days);
           return bad;
         };
-        sc::Block full, c1, c2;
-        sc::split_of(d, full, c1, c2);
-        for (sc::Block *b : {&full, &c1, &c2})
-          sc::run_batch_cpu(d, threads, *b);
         ++rep.cases;
-        if (judge("cpu", full, c1, c2))
+        if (judge("cpu", sc::batch_cpu(d, ref, tol, threads)))
           ++rep.stream_bad; // cpu 侧失败计在 stream 列 (本节无流式后端)
         if (!factor::eval::gpu::available())
           continue;
-        for (sc::Block *b : {&full, &c1, &c2})
-          sc::run_batch_gpu(d, *b);
         ++rep.cases;
-        if (judge("gpu", full, c1, c2))
+        if (judge("gpu", sc::batch_gpu(d, ref, tol)))
           ++rep.gpu_bad;
       }
     }

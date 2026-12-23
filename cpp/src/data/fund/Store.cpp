@@ -142,7 +142,8 @@ std::vector<Slot> slots(const Spec &s, const Round &r) {
       if (d < kSyncStart)
         continue;
       const Shard *sh = match(d);
-      const State st = !sh ? State::Missing : base::ym_of(d) >= open ? State::Open : State::Frozen;
+      const State st = !sh ? State::Missing : base::ym_of(d) >= open ? State::Open
+                                                                     : State::Frozen;
       out.push_back({d, {d, d}, sh, st});
     }
     return out;

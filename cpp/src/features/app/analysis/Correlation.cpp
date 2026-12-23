@@ -1,7 +1,7 @@
 #include "features/app/analysis/Correlation.hpp"
-#include "features/schema/Input.hpp"          // kNaN (全库缺失值口径)
-#include "features/schema/TimeIndex.hpp"
 #include "features/app/analysis/Runtime.hpp"
+#include "features/schema/Input.hpp" // kNaN (全库缺失值口径)
+#include "features/schema/TimeIndex.hpp"
 #include "features/store/read/Reader.hpp"
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/log/Profiler.hpp"

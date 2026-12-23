@@ -2,8 +2,8 @@
 #include "features/gui/widget/PoolTip.hpp"
 #include "features/schema/Feature.hpp"
 #include "features/schema/Integrity.hpp"
-#include "features/store/file/Lib.hpp"   // lib_name / pool_def
-#include "lib/base/text/Format.hpp" // kNa
+#include "features/store/file/Lib.hpp" // lib_name / pool_def
+#include "lib/base/text/Format.hpp"    // kNa
 #include "lib/kit/task/Task.hpp"
 #include "lib/state/SharedData.hpp"
 

@@ -89,6 +89,9 @@ struct HoldStat {
   float ann = 0.f, sharpe = 0.f;                                    // 日净值 LS 的复利年化 / Sharpe (Daily)
   float group[kGroups] = {};                                        // 组每行持仓收益的均值 (Σ / n_all)
   rule::Hold hd() const { return hold_on(hold, geo_of(seg), row); } // 持有期落在因子层上的几何
+  static HoldStat sample(const rule::Hold &hd, int n, int rows) {
+    return {.seg = hd.g.S, .hold = hd.id, .row = hd.row, .n = n, .n_all = rows};
+  }
 };
 
 // 组号 0..K−1 与 g[k] 的 Spearman (g 并列均秩 rank::mid); g 全并列 → 0
@@ -221,13 +224,8 @@ struct Sum {
   HoldStat finish(const rule::Hold &hd, const rule::Daily &dl) const {
     const int hr = hd.lap();
     assert(hr >= 1);
-    HoldStat s;
-    s.seg = hd.g.S;
-    s.hold = hd.id;
-    s.row = hd.row;
-    s.n = h.ric.n;
+    HoldStat s = HoldStat::sample(hd, h.ric.n, h.rows);
     s.n_rac = h.rac.n;
-    s.n_all = h.rows;
     s.n_trig = h.n_trig;
     s.ric = h.ric.finish(hr);
     s.rac = h.rac.finish(hr);
@@ -252,6 +250,28 @@ struct Sum {
     return s;
   }
 };
+// 一块的写视图。逐日可直接落到全期日段; 逐行只含统计行, 秩含前后带。
+struct StatOut {
+  Sum *day = nullptr;     // [C][H][D]
+  int pitch = 0;          // 相邻持有期的日距, 0 = 本块 D
+  Row *rows = nullptr;    // [H][统计行]
+  float *ric = nullptr;   // [H][统计行], 无效 = NaN
+  uint16_t *rx = nullptr; // [T][A]
+
+  bool stats() const { return day || rows || ric; }
+  void check([[maybe_unused]] int C, [[maybe_unused]] const Span &s) const {
+    assert(C >= 1 && C <= kMaxBatch && stride(s) >= s.days());
+    assert(C == 1 ? stats() || rx : day && !rows && !ric && !rx);
+  }
+  int stride(const Span &s) const { return pitch ? pitch : s.days(); }
+  void land(size_t i, const Row &r) const {
+    if (rows)
+      rows[i] = r;
+    if (ric)
+      ric[i] = r.ok ? r.ric : std::numeric_limits<float>::quiet_NaN();
+  }
+};
+
 // ---- 净值记日 (协议表 2【净值】【记日】唯一实现) ----
 // 评估期行 u 的收益在平仓行实现, 越过末行的不计; 流水恒在 u 即付。
 struct Realize {

@@ -20,8 +20,8 @@
 //     其后 Row / Sum / 尾部 / 换手全部只按"高端做多"读. rIC 精确变号; 组边界上 group_of(kRankMax − r) 与 K−1−group_of(r) 至多差一个 r16 取值.
 //     Search 只正向评一遍 (模板不带方向), 由 summarize 按中位窗定向 (号为负即规范串加前导 '-' 写进 weights, Run 在源头按它精确评).
 //   输出  三级:
-//     一级 Row[H][T]  每 (持有期, 时刻) 一行沿 A 轴归约的统计 (两后端各算, 对拍在此级); 只在要逐行时落
-//     二级 Sum[H][D]  每 (持有期, 统计日) 一份 Row 的可合并和 (唯一累加单元); 恒出
+//     一级 Row[H][统计行]  每 (持有期, 时刻) 一行沿 A 轴归约的统计; 可只取 rIC
+//     二级 Sum[H][D]  每 (持有期, 统计日) 一份 Row 的可合并和 (唯一累加单元); 按需出
 //     三级 HoldStat   任一日段的 Sum 之和 finish (全期 / 分年 / 滚动窗 / 观察分段同一份; Fold.hpp, 主机 double)
 //
 //   【口径 Frame】因子分两种坐标系, 由因子表达式的根算子决定 (Expr.hpp root_frame):
@@ -58,8 +58,8 @@
 //   【分块流式】超大张量沿 T 切块 (Span; 块首恒在段首, Hold 只看段内行): 统计行 [t_lo, T − t_back), 前带只给因子回看 /
 //     rAC lag / 交接链 (≥ 回看 + hold_reach + kChainDays 日), 后带只给续持 / 平仓行冲击 (≥ hold_reach); 两者按整日对齐. 分块 ≡ 整张量 (逐日 Sum 按绝对日拼回).
 //   【视图】Plane (因子平面) · Batch (C 个同形候选; 交互 C = 1) · Mode (评估口径, 逐根) ⇄ Labels (持有期 hd 与其标签 l[] + 共用的 eo 同处; 同块各根共用) · Span.
-//     流程 (rank_x / accum / run / stat_eval) 收 Mode: 秩收口径与方向, 行核的持有期几何收调仓时刻, 折进二级收收益口径, 行核不收口径.
-//   【数值】整数和精确 (r16 ≤ 65534, A ≤ kMaxA); 浮点和两后端求和序不同, 走对拍容差. 全程 branchless 无 NaN.
+//     流程 (rank_x / accum / run_batch / stat_eval) 收 Mode: 秩收口径与方向, 行核的持有期几何收调仓时刻, 折进二级收收益口径, 行核不收口径.
+//   【数值】整数和精确 (r16 ≤ 65534, A ≤ kMaxA); 浮点和两后端求和序不同, 走对拍容差. Row 以 ok 标有效, 独立 rIC 线无效记 NaN.
 //   【一份公式】契约公式标 HOST_DEV (lib/base/os/HostDev.hpp): CPU / GPU 两后端直接调用这一份, 后端只剩访存与并行.
 //   【precise-math】依赖受控浮点, 编进 -fno-fast-math TU.
 #pragma once
@@ -95,6 +95,8 @@ enum Dir : int { kFwd = 0,
                  kRev = 1 };
 // 端 e 的组号 (G20 / G1)
 HOST_DEV inline constexpr int end_group(int e) { return e == kTop ? kGroups - 1 : 0; }
+HOST_DEV inline constexpr int group_end(int g) { return g == end_group(kTop) ? kTop : g == end_group(kBot) ? kBot
+                                                                                                           : -1; }
 // 建仓可成交码 (features lb_entry_ok): 价点可买 | 可卖. 做多建仓要可买, 名义平仓要可卖
 inline constexpr uint8_t kEoBuy = 1, kEoSell = 2;
 // 【涨跌停都不交易】因子评估口径: 价点封涨停 (不可买) 或封跌停 (不可卖) → 两侧都不成交 (封涨停不卖, 封跌停不买); 装载时一次改码 (Load eo_cell),
@@ -198,15 +200,16 @@ struct Span { // 块形 + 层几何 + 分块流式; 整张量 t_lo = t_back = 0
   Geo g;
   int t_lo = 0, t_back = 0;
   HOST_DEV size_t n() const { return static_cast<size_t>(T) * A; }
-  HOST_DEV int t_hi() const { return T - t_back; }            // 统计行 [t_lo, t_hi)
-  HOST_DEV int days() const { return (t_hi() - t_lo) / g.S; } // 统计日数 (二级逐日 Sum 的条数)
+  HOST_DEV int t_hi() const { return T - t_back; } // 统计行 [t_lo, t_hi)
+  HOST_DEV int rows() const { return t_hi() - t_lo; }
+  HOST_DEV int days() const { return rows() / g.S; } // 统计日数 (二级逐日 Sum 的条数)
 };
 
 inline void assert_span(const Span &s) {
   assert(s.T >= 1 && s.A >= 1 && s.A <= kMaxA && static_cast<long long>(s.T) * s.A < (1LL << 31));
   assert(is_seg(s.g.S) && geo_of(s.g.S).N == s.g.N && geo_of(s.g.S).M0 == s.g.M0 && "Span::g 须是 kGeos 之一");
   assert(s.t_lo >= 0 && s.t_back >= 0 && s.t_lo < s.t_hi());
-  assert(s.T % s.g.S == 0 && s.t_lo % s.g.S == 0 && (s.t_hi() - s.t_lo) % s.g.S == 0 && "块与统计行按整日对齐");
+  assert(s.T % s.g.S == 0 && s.t_lo % s.g.S == 0 && s.rows() % s.g.S == 0 && "块与统计行按整日对齐");
 }
 // prepped = ry 已由 prep_label 填 (评估入口); 假 = 只要标签 + 掩码 (宿主输入). seg = 因子所在层
 inline void assert_labels(const Labels &L, int seg, bool prepped) {
@@ -232,7 +235,7 @@ HOST_DEV inline constexpr int tail_thr(int e, int j) {
 }
 HOST_DEV inline constexpr bool in_tail(int e, unsigned r, int j) { return e == kTop ? r >= static_cast<unsigned>(tail_thr(kTop, j)) : r < static_cast<unsigned>(tail_thr(kBot, j)); }
 
-// ---- 一级输出: 每 (持有期, 时刻) 一行; 布局 rows[h_idx * T + t] ----
+// ---- 一级输出: 每 (持有期, 统计行) 一行; 布局见 Fold.hpp StatOut ----
 struct Row {
   float ric = 0.f, rac = 0.f;
   float market = 0.f;                  // 池基准 (超额基准; 本行 ok 才填)

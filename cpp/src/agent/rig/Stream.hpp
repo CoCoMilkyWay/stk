@@ -70,11 +70,12 @@ struct LookP : alpha::factors::ProbeBase {
   size_t capacity = 0;
   std::vector<std::span<const HeldCell>> cells;
   const uint16_t *rx = nullptr; // [blk.T][A] 已定向 (高 = 做多端)
-  static constexpr alpha::factors::Bytes scratch(int) { return {.row = sizeof(st::Row)}; }
-  void open(const alpha::factors::Ctx &c) {
+  void open(const alpha::factors::Ctx &c, st::StatOut &out) {
+    assert(c.L.hd.n == 1 && !out.rows);
     const st::Span &s = c.b.s;
     t_lo = s.t_lo, A = s.A;
-    rows.resize(static_cast<size_t>(s.t_hi() - s.t_lo));
+    rows.resize(static_cast<size_t>(s.rows()));
+    out.rows = rows.data();
     if (want) {
       if (const size_t n = rows.size() * A; n > capacity) {
         storage.reset();
@@ -85,10 +86,8 @@ struct LookP : alpha::factors::ProbeBase {
     }
   }
   void row(int, int t, const st::Row &r) {
-    const size_t i = static_cast<size_t>(t - t_lo);
-    rows[i] = r;
     if (want && !r.ok)
-      cells[i] = {};
+      cells[static_cast<size_t>(t - t_lo)] = {};
   }
   void cell(int, int t, int a, int g, float ret) {
     if (!want)
@@ -137,7 +136,9 @@ struct Stream {
       if (const auto id = sc.ft->b.at[b].leaf; (cfg.bars & (1u << b)) && id != alpha::factors::kNoCol && !std::ranges::contains(n.x, id))
         n.x.push_back(id);
     n.bands = {std::max(n.bands.front, cfg.front), std::max(n.bands.back, cfg.back)};
-    n.work += cfg.work + (cfg.cells ? sizeof(HeldCell) : 0);
+    n.work.cell += cfg.work + (cfg.cells ? sizeof(HeldCell) : 0);
+    if (cfg.factor)
+      n.work.row += sizeof(st::Row) + (cfg.cells ? sizeof(std::span<const HeldCell>) : 0);
     if (alpha::factors::open_job(flow, sc, std::move(n), job) != Rc::Ok)
       err = "没算成: " + job.why;
   }
@@ -164,7 +165,7 @@ struct Stream {
         }
       }
       const int t = blk.s.t_lo, u = blk.u_lo();
-      const int lo = std::max(0, w0 - u), hi = std::min(blk.s.t_hi() - t, w1 - u);
+      const int lo = std::max(0, w0 - u), hi = std::min(blk.s.rows(), w1 - u);
       assert(lo < hi && "只装与日窗相交的块");
       ChunkView cv{job, blk, job.ft().b, dates(), u + lo, t + lo, t + hi};
       cv.feature_pl = planes;

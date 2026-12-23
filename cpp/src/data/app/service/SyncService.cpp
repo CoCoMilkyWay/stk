@@ -414,7 +414,8 @@ bool SyncService::audit(const Batch<Unit> &units) {
       edit([&](SyncState &s) {
         assert(index < s.tables.size());
         s.tables[index].audit = std::move(stat);
-      }, 1);
+      },
+           1);
     });
   });
 }

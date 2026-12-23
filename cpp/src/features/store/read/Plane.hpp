@@ -88,7 +88,7 @@ struct CsPlane {
 
   // 一批 [s0, s0 + bs): (段 × 源列块) 一任务 —— 块内逐日读 (只读有切片落点的日, 列块 + 该源门控), 抽行即折叠 (暂存按 io tid)
   void load_batch(base::exec::ForkJoin &io, std::vector<IoSlot> &slots, const Readers &rd, const ReadPlan &plan,
-                const SegPlan &sp, size_t s0, size_t bs, const std::atomic<bool> &cancel);
+                  const SegPlan &sp, size_t s0, size_t bs, const std::atomic<bool> &cancel);
 
   void clear();
 };

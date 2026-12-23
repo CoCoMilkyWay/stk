@@ -91,7 +91,7 @@ void CsPlane::prepare(size_t A_, size_t level_, size_t segs_, size_t S_, size_t 
 }
 
 void CsPlane::load_batch(base::exec::ForkJoin &io, std::vector<IoSlot> &slots, const Readers &rd, const ReadPlan &plan,
-                const SegPlan &sp, size_t s0, size_t bs, const std::atomic<bool> &cancel) {
+                         const SegPlan &sp, size_t s0, size_t bs, const std::atomic<bool> &cancel) {
   TRACE_N("CsPlaneLoad");
   assert(bs <= segs && s0 + bs <= sp.size() && plan.n() == n_cols && plan.level == level && sp.days == seg_days(level));
   assert(slots.size() >= static_cast<size_t>(io.threads()));

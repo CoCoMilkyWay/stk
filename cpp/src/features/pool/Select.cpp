@@ -1,8 +1,8 @@
-#include "features/store/read/Catalog.hpp"
 #include "features/pool/Select.hpp"
+#include "features/store/read/Catalog.hpp"
 
 #include "data/fund/Derive.hpp"
-#include "lib/factor/stat/Book.hpp" // 篮子账: 账集 book_rows (Stat 同一核)
+#include "lib/factor/stat/Book.hpp"
 #include "lib/math/order/Ord.hpp"
 #include "lib/math/order/Rank.hpp"
 
@@ -488,8 +488,9 @@ struct PickBooks {
   const size_t *src;
   int stride;
   size_t size() const { return kWeights; }
-  double cap(int, size_t) const { return 0.0; }
-  void each(int r, const factor::stat::Targets &row) const {
+  double cap(const factor::stat::Chain &, size_t) const { return 0.0; }
+  void each(const factor::stat::Targets &row) const {
+    const int r = row.c.t;
     const uint64_t *bits = mem + static_cast<size_t>(r) * stride;
     for (int i = 0; i < stride; ++i)
       for (uint64_t m = bits[i]; m; m &= m - 1) {
@@ -538,7 +539,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   const PickBooks bk{t, mem.data(), src.data(), static_cast<int>(stride)};
   base::exec::Serial ex;
   b.reset(kWeights, sp.T, false);
-  st::book_rows(ex, q, bk, [&](int u, int i, const st::BookRow &x) { b.add(z, i, u, x); });
+  st::target_rows(ex, q, bk, [&](int, int u, int i, const st::BookRow &x) { b.add(z, i, u, x); });
 }
 
 size_t Picks::src(PoolId p, base::Ymd d) const {

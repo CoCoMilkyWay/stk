@@ -1,16 +1,13 @@
 // Stat 评估算子的 CPU 后端 (factor::stat::cpu; 语义契约见 lib/factor/stat/Contract.hpp, 行核见 stat/Row.hpp)
 //   定位: 无 GPU 时的评估路径, 与 GPU 后端对拍 (无 golden, 两边必须 match). 不 include Gpu.cuh.
 //   【分层】算子 = 行核 (Row.hpp) + 流程 (本文件), 无线程 / 无分配 / 无所有权; 谁出线程由 Exec 定 (lib/base/thread/Exec.hpp).
-//   与 stat/Gpu.cuh 同名同参序 (契约【视图】Plane / Batch / Mode / Labels / Span; 出口逐日 Sum[H][D]):
+//   与 stat/Gpu.cuh 共用视图 (Plane / Batch / Mode / Labels / Span → StatOut):
 //     rank_y_rows   标签行区间核 [t0,t1) (单线程, 绝对 t)
 //     prep_label    ry[T][A]                                     ← exec.rows(rank_y_rows)
 //     rank_x        rx[T][A] (按 Mode 口径 / 方向, 已定向) + 可选的 RankOrder
-//     accum         rx × 标签集 → 统计日 [0, D) 的 Row (绝对) 按 Mode 收益口径折进 Sum[H][D]  ← exec.rows(按日切: 每日由一个线程独占, 日内行序累加)
-//                   sink.row(i, t, r) 每行一次 (线程内, 按日切: 同日的行同一线程, 行序): DropRows 丢弃 / LandRows 落地 rows[i·T + t] / 调用方自定 (引擎直接给探针组);
-//                   sink 带 kCells = true 时另收真持有格 sink.cell(i, t, a, g, ret) (行核同出, 不另走链)
-//     run           = rank_x + accum (一个候选的完整评估); HoldStat 由 Fold stat_of
+//     accum         rx × 标签集 → 按日切, 直写 StatOut; 探针另可逐行 / 逐格收。只取 rIC 时只算相关。
 //     run_batch     一批候选: 候选串行, 候选内全核切日 (C 小也能跑满核, 只留一张 [T][A] 的 r16)
-//   换手 (账集) 走 stat/Book.hpp book_rows. 标签秩 ry / r16(x) 平面 rx 由调用方持有; Workspace (Scratch [tid]) 由调用方持有, ensure 幂等.
+//   换手 (账集) 走 stat/Book.hpp. 标签秩 ry / r16(x) 平面 rx 由调用方持有; Workspace (Scratch [tid]) 由调用方持有, ensure 幂等.
 //   出错策略: 只 assert. 【precise-math】编进 -fno-fast-math TU.
 #pragma once
 
@@ -21,7 +18,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <type_traits>
+#include <limits>
 #include <vector>
 
 namespace factor::stat::cpu {
@@ -73,16 +70,9 @@ struct SinkCells {
   void cell(int t, int a, int g, float ret) const { s.cell(i, t, a, g, ret); }
 };
 
-// sink 的两个常用件: 丢弃 / 落地 rows[i·T + t] (rows = Row[H][T])
+// 只写平面, 不逐行 / 逐格消费。
 struct DropRows {
-  static constexpr bool kCells = false;
-  void row(int, int, const Row &) const {}
-};
-struct LandRows {
-  static constexpr bool kCells = false;
-  Row *rows = nullptr;
-  int T = 0;
-  void row(int i, int t, const Row &r) const { rows[static_cast<size_t>(i) * T + t] = r; }
+  static constexpr bool kRows = false, kCells = false;
 };
 
 // 标签预处理: 一组标签的做多侧 (lb.lv / lb.m) → ry [T][A]. 常驻期算一次 (用 w.sc)
@@ -129,48 +119,58 @@ inline void order_ranks(Exec &ex, const Span &s, const uint16_t *rx, RankOrder &
   order_rows(ex, s, rx, order, row, [&](int t, uint16_t *ids, int) { return order_row(rx + static_cast<size_t>(t) * s.A, s.A, ids); });
 }
 
-// 阶段 2: rx × L 组标签 → 统计行 [t_lo, t_hi) 的 Row (绝对), 每行先 sink.row 再按收益口径 m.r 折进 day[i·D + 日] (覆盖; D = s.days(); 一日一线程, 行序累加)
+// 阶段 2: rx × L 组标签 → StatOut。行核按块行 t 读, 按统计行 t − t_lo 写。
 template <class Exec, class Sink>
-inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, const Mode &m, Sum *day, Sink &&sink) {
+inline void accum(Exec &ex, const Span &s, const uint16_t *rx, const Labels &L, const Mode &m, StatOut out, Sink &sink) {
   factor::stat::assert_span(s);
   factor::stat::assert_labels(L, s.g.S, true);
-  const int H = L.hd.n, A = s.A, S = s.g.S, D = s.days();
-  assert(rx && day);
+  const int H = L.hd.n, S = s.g.S, D = s.days(), pitch = out.stride(s);
+  assert(rx && pitch >= D && (out.day || out.rows || out.ric || Sink::kRows));
   rule::Hold holds[rule::kHoldCount];
   for (int i = 0; i < H; ++i)
     holds[i] = m.at.on(L.hd.k[i], s.g);
   ex.rows(D, [&](int d0, int d1, int) {
     for (int dd = d0; dd < d1; ++dd) {
-      for (int i = 0; i < H; ++i)
-        day[static_cast<size_t>(i) * D + dd] = Sum{};
+      if (out.day)
+        for (int i = 0; i < H; ++i)
+          out.day[static_cast<size_t>(i) * pitch + dd] = {};
       for (int t = s.t_lo + dd * S; t < s.t_lo + (dd + 1) * S; ++t) {
-        const size_t base = static_cast<size_t>(t) * A;
+        const size_t base = static_cast<size_t>(t) * s.A;
         for (int i = 0; i < H; ++i) {
           const rule::Hold &hd = holds[i];
-          const Row r = row_stat(rx + base, t >= hd.h ? rx + base - static_cast<size_t>(hd.h) * A : nullptr, L.l[i].at(base), L.eo + base,
-                                 factor::stat::chain_of(t, s, hd), hd.opens(t), SinkCells<std::remove_reference_t<Sink>>{sink, i});
-          sink.row(i, t, r);
-          day[static_cast<size_t>(i) * D + dd].add(r, m.r);
+          const size_t j = static_cast<size_t>(i) * s.rows() + (t - s.t_lo);
+          if (!Sink::kRows && !out.day && !out.rows) {
+            bool ok = false;
+            const float v = hd.opens(t) ? corr_row(rx + base, L.l[i].ry + base, s.A, ok) : 0.f;
+            out.ric[j] = ok ? v : std::numeric_limits<float>::quiet_NaN();
+            continue;
+          }
+          const Row r = row_stat(rx + base, Chain{s, hd, L.l[i], L.eo, t}, SinkCells<Sink>{sink, i});
+          out.land(j, r);
+          if constexpr (Sink::kRows)
+            sink.row(i, t, r);
+          if (out.day)
+            out.day[static_cast<size_t>(i) * pitch + dd].add(r, m.r);
         }
       }
     }
   });
 }
 
-// 一个候选的完整评估 = rank_x (→ rx) + accum → day[hd.n][D]
-template <class Exec, class Sink>
-inline void run(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, uint16_t *rx, Workspace &w, Sum *day, Sink &&sink) {
-  rank_x(ex, x, g, m, s, rx, w);
-  accum(ex, s, rx, L, m, day, sink);
-}
-
-// 一批候选 (同口径 m): B.x[c] 各一张 [T][A] (块形) → day[(c·H + i)·D + 日]; rx = r16 工作平面 (候选间复用, 跑完是最后一个候选的秩)
+// 一批候选共用一张工作平面。单候选可直接把秩写入出口。
 template <class Exec>
-inline void run_batch(Exec &ex, const Batch &B, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, uint16_t *rx, Workspace &w, Sum *day) {
-  assert(B.C >= 1 && g && rx && day);
-  const size_t H = static_cast<size_t>(L.hd.n), D = static_cast<size_t>(s.days());
-  for (int c = 0; c < B.C; ++c)
-    run(ex, B.x[c], g, m, s, L, rx, w, day + c * H * D, DropRows{});
+inline void run_batch(Exec &ex, const Batch &B, const uint8_t *g, const Mode &m, const Span &s, const Labels &L, StatOut out, Workspace &w, uint16_t *scratch = nullptr) {
+  out.check(B.C, s);
+  uint16_t *rx = out.rx ? out.rx : scratch;
+  assert(rx && g);
+  DropRows sink;
+  for (int c = 0; c < B.C; ++c) {
+    rank_x(ex, B.x[c], g, m, s, rx, w);
+    if (out.stats())
+      accum(ex, s, rx, L, m, out, sink);
+    if (c + 1 < B.C)
+      out.day += static_cast<size_t>(L.hd.n) * out.stride(s);
+  }
 }
 
 } // namespace factor::stat::cpu

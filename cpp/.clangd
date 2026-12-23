@@ -12,10 +12,11 @@ CompileFlags:
   Add: [-xc++-header, -std=c++23, -Wno-nan-infinity-disabled]
 
 ---
-# CUDA 与 CMake 同用 C++20: CUDA 构建去掉 nvcc 专用参数, Stub 构建不依赖 clangd 借来的语言标准
+# .cu 与 .cuh 统一按 CUDA C++20 解析, 不继承 nvcc 的 -x cu 或借来的 -x c++-header。
+# clangd 21 的内置 CUDA 头引用 texture_fetch_functions.h; CUDA 13 的纹理接口在 texture_indirect_functions.h。
 If:
   PathMatch: .*\.cuh?
 CompileFlags:
   Compiler: clang++
-  Remove: [-std=*, -forward-unknown-to-host-compiler, --generate-code=*, -Xcompiler=*, -arch=*]
-  Add: [-xcuda, -std=c++20, --cuda-gpu-arch=sm_75, --cuda-host-only, -isystem/usr/local/cuda/include/cccl]
+  Remove: [-x, -std=*, -forward-unknown-to-host-compiler, --generate-code=*, -Xcompiler=*, -arch=*]
+  Add: [-xcuda, -std=c++20, --cuda-path=/usr/local/cuda, --cuda-gpu-arch=sm_75, --cuda-host-only, -isystem/usr/local/cuda/include/cccl, -idirafter, ../clangd]

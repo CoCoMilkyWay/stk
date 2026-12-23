@@ -38,7 +38,7 @@ struct StatScope {
   int days = 0, T = 0, A = 0;
   double cost_top = 0.0; // 冲击封顶 (Config::cost.top, 账集逐格生效)
 };
-// 一个持有期的换手 = stat/Book.hpp 因子账集的流水 (Probe.hpp TurnP 逐日之和): 层级 l (0 = 整组, 1 + j = 尾部 j) 的多空本 = 两端两本的均 (Run / Inspect 同一份 book_rows):
+// 一个持有期的换手 = TurnP 逐日流水之和: 层级 l (0 = 整组, 1 + j = 尾部 j) 的多空本 = 两端两本的均:
 // 两端按 Δw 记两侧成交量; 两侧量 + 不可成交量, 各金额段另各一份模型冲击 (Config::cost.top 封顶, 输入不可用 / 卖不出 = 封顶); 已实现 (÷ h̄, 记建仓日, 与 Realize 同约);
 // 账目 / 年换手由 Pnl.hpp 的派生量按口径段与 Fee 现算 (整组 lv[0] 落 stat.turn; Inspect 期限结构净线从它算)
 struct TurnStat {
@@ -48,7 +48,7 @@ struct TurnStat {
       lv[l].merge(o.lv[l]);
   }
 };
-// 一个持有期的调仓缓冲 (stat/Book.hpp buf_rows, Probe RankP): 持仓率行 kBufRatios × 缓冲率档 buf_n 各一本做多账 (留仓守偏离带 kRebalBand),
+// 一个持有期的调仓缓冲 (BufGridP): 持仓率行 kBufRatios × 缓冲率档 buf_n 各一本做多账 (留仓守偏离带 kRebalBand),
 //   收益和 (按收益口径) + 两侧流水 都已实现 (÷ h̄, 与 TurnStat 同约) + 日均持仓只数; 账目由 pnl 按口径段与 Fee 现算.
 //   锚点型持有期从不交接: 各缓冲率档同一份
 using factor::stat::BufAt;
@@ -158,7 +158,7 @@ struct HoldEval : factor::stat::HoldStat {
 struct EvalStat {
   StatScope scope;                       // stat 的作用域 (Load stat_scope)
   double eval_ms = 0;                    // 子树算子节点 wall 之和 (与 hold 无关: 因子平面只算一遍, Stat 按持有期复用它)
-  float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (Probe RankP)
+  float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (CoverP)
   std::vector<HoldEval> by_hold;
   MiniPdf alpha_pdf; // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
   int n_hold() const { return static_cast<int>(by_hold.size()); }

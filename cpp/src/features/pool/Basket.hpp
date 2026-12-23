@@ -6,10 +6,10 @@
 //   下标 b = 篮子号: 两边一切按篮子的量 (点位 / 收益 / 估值 / 换手 / 成员权) 都以 b 为键, 序 / 名同此; 一日的持仓 = 成员表 (lib/rule/Members.hpp, 键 = b)
 //   逐篮子的属性建表时定 (热循环只查数组); 成员规则一条两读 (枚举 each ⇄ 验证 judge); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数, 逐只枚举 (篮子, 权);
 //   成员两步对仗 members ⇄ drift 同出于此
-#include "data/asset/Concept.hpp"   // concepts
-#include "data/fund/Derive.hpp"     // kSw2021L1Count / NAMES
-#include "features/pool/Select.hpp" // pool::Picks / Strip
-#include "features/store/file/Lib.hpp"   // n_pools / pool_def / kAllAPool / PoolMask
+#include "data/asset/Concept.hpp"      // concepts
+#include "data/fund/Derive.hpp"        // kSw2021L1Count / NAMES
+#include "features/pool/Select.hpp"    // pool::Picks / Strip
+#include "features/store/file/Lib.hpp" // n_pools / pool_def / kAllAPool / PoolMask
 #include "lib/base/hash/Hash.hpp"
 #include "lib/base/thread/Epoch.hpp"
 #include "lib/base/time/Date.hpp"

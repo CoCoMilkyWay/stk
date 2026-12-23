@@ -11,7 +11,7 @@
 //     同一个核给因子批 (SrcX: 池内 g ∧ m) 与标签 (SrcY: fp16 平面, C = 1) 用, 只换行源; 行源 row(c, 行首) 给出取键器
 //     KeyX / KeyY (行视图, 与 Row.hpp 同名同形).
 //   【quant_rows】TS: 分位直接量化 (r16_quant), 逐格无关, grid (·, C). 两核出口按方向 d 定向 (契约【方向 Dir】).
-//   【row_stat】= 换手侧 lag_row + 标签侧 label_row (与 Row.hpp 同构; 尾部和在寄存器里攒, 下标编译期定). 一 warp 算一 (t, hold) 行 → Row, **全 lane 同值**
+//   【row_stat】= 换手侧 corr_row + 标签侧 label_row (与 Row.hpp 同构; 尾部和在寄存器里攒, 下标编译期定). 一 warp 算一 (t, hold) 行 → Row, **全 lane 同值**
 //     (收尾 finish_row 在 32 lane 冗余算: SIMT 下与 lane 0 独算同耗时,
 //     省掉 lane 间搬运; 消费端 lane 0 落 Row 或 lane k 取 group[k] 都直接从寄存器拿). 一行只有 A ≤ kMaxA 格, 块级归约是纯栅栏延迟瓶颈,
 //     所以一遍 A 轴 lane 跨步 32, 累加器全在寄存器 + 每 lane **独占**的 smem 分组槽 (Slots, [warp][组][lane] 布局, 32 lane 落 32 连续字,
@@ -27,7 +27,6 @@
 
 #include <cassert>
 #include <cstdint>
-#include <cub/cub.cuh>
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
@@ -76,24 +75,20 @@ __device__ __forceinline__ void warp_sum(T (&v)[D]) {
   }
 }
 
-// 换手侧 (t−h → t): rx = 本行 r16, rlag = t−h 行 r16 → r.rac / r.ok_rac (全 lane 同值). 整数五和, 64 位 warp 蝶形 → 精确
-__device__ __forceinline__ void lag_row(const uint16_t *rx, const uint16_t *rlag, int A, Row &r, int lane) {
+// rAC (本行 × 前行) ⇄ 只取 rIC (本行 × 标签)。
+__device__ __forceinline__ float corr_row(const uint16_t *x, const uint16_t *y, int A, bool &ok, int lane) {
   unsigned long long s[kSums] = {};
-  for (int a = lane; a < A; a += 32) {
-    const unsigned x = rx[a], y = rlag[a];
-    factor::stat::pair_add(s, x, y, x != kRankNone && y != kRankNone);
-  }
+  for (int a = lane; a < A; a += 32)
+    pair_add(s, x[a], y[a], x[a] != kRankNone && y[a] != kRankNone);
   warp_sum(s);
-  bool ok = false;
-  r.rac = factor::stat::pearson_int(s, ok);
-  r.ok_rac = ok ? 1 : 0;
+  return pearson_int(s, ok);
 }
 
-// 标签侧 (t → t+h): rx = 本行 r16, lb / eo 已偏到行首 (交接链回看 / 前看同块其他行; 本行池基准 mk / 满仓 cap 按 c.t 取), c = 本行交接链
+// 标签侧 (t → t+h): rx = 本行 r16, c = 本行交接链
 // → r 的 ric / market / cap / group / n_held / ok (全 lane 同值, 绝对口径; 组与尾部按 Pos.hpp 一次回走出层级, 与 Row.hpp 同式). gs / gc = 本 warp 的分组槽,
 // 连续调用间的槽复用由函数内首个 __syncwarp 保护. 调用方已排除段末尾部
-__device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, Row &r, float (*gs)[32],
-                                          uint16_t (*gc)[32], int lane) {
+__device__ __forceinline__ void label_row(const uint16_t *rx, const Chain &c, Row &r, float (*gs)[32], uint16_t (*gc)[32], int lane) {
+  const Label &lb = c.lb;
   __syncwarp(); // 上一行的广播读 (gs[q][0]) 全部结束, 才能清槽
 #pragma unroll
   for (int q = 0; q < kGroups; ++q) {
@@ -110,7 +105,7 @@ __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, c
     if (!ok)
       continue;
     const int g = factor::stat::group_of(x);
-    const auto p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{});
+    const auto p = c.cell(a, InRank{rx + a, g}, H2F{});
     if (p.held < 0)
       continue;
     gs[g][lane] += p.ret(0); // 自己的槽, 无竞争
@@ -159,15 +154,16 @@ __device__ __forceinline__ void label_row(const uint16_t *rx, const Label &lb, c
   factor::stat::finish_row(s, lb.mk[c.t], gsd, gci, tsd, tci, lb.cap[c.t], r);
 }
 
-// 一 (t, hold) 完整行 (全 lane 同值): rlag = t−h 行 r16 (没有 → nullptr, 无 rAC); lb / eo 已偏到行首; c = 本行交接链;
-// opens = 开仓行 (Hold::opens)
-__device__ __forceinline__ Row row_stat(const uint16_t *rx, const uint16_t *rlag, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, bool opens,
-                                        float (*gs)[32], uint16_t (*gc)[32], int lane) {
+// rAC 逐行算, 标签侧只算开仓行。
+__device__ __forceinline__ Row row_stat(const uint16_t *rx, const Chain &c, float (*gs)[32], uint16_t (*gc)[32], int lane) {
   Row r;
-  if (rlag)
-    lag_row(rx, rlag, c.A, r, lane);
-  if (opens)
-    label_row(rx, lb, eo, c, r, gs, gc, lane);
+  if (c.t >= c.hd.h) {
+    bool ok;
+    r.rac = corr_row(rx, rx - c.step, c.A, ok, lane);
+    r.ok_rac = ok;
+  }
+  if (c.hd.opens(c.t))
+    label_row(rx, c, r, gs, gc, lane);
   return r;
 }
 

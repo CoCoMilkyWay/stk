@@ -304,8 +304,6 @@ void mem_info(size_t *free_bytes, size_t *total_bytes) {
   CU(cudaMemGetInfo(free_bytes, total_bytes));
 }
 
-int stat_max_batch() { return stat::kMaxBatch; }
-
 // 会话版: 写会话输出平面后拷回宿主 (宿主 pin 过则走 DMA)
 void run(Session *s, int op, const DevPlane *const *in, int n_in, const DevPlane *g, float *ov, uint8_t *om, int T, int A, int seg,
          const Param &p, double *kernel_ms) {
@@ -355,9 +353,11 @@ struct DevBuf {
     n = n_;
     CU(cudaMalloc(&p, bytes()));
   }
-  void zalloc(size_t n_) {
-    alloc(n_);
-    CU(cudaMemset(p, 0, bytes()));
+  E *ensure(size_t count) {
+    if (!p)
+      alloc(count);
+    assert(n >= count);
+    return p;
   }
   void up(const E *h, size_t n_) {
     alloc(n_);
@@ -456,7 +456,6 @@ struct StatSession {
   DevBuf<factor::stat::Row> rows;
   DevBuf<float> ric;
   DevBuf<factor::stat::Sum> day;
-  stat::Workspace w;
   bool loaded = false;
   Timer tm;
 };
@@ -467,15 +466,9 @@ StatSession *stat_open(const factor::stat::Span &sh, int Cmax, const rule::Holds
   s->s = {sh.T, sh.A, sh.g};
   s->Cmax = Cmax;
   const size_t n = s->s.n();
-  const int H = hd.n, D = s->s.days();
   s->rx.alloc(static_cast<size_t>(Cmax) * n);
-  if (!H)
-    return s;
-  s->lab.alloc(hd, sh.g.S, sh.T, n);
-  s->rows.zalloc(static_cast<size_t>(H) * sh.T);
-  s->ric.zalloc(static_cast<size_t>(H) * sh.T);
-  s->day.zalloc(static_cast<size_t>(Cmax) * H * D);
-  s->w = {s->rows.p, s->ric.p, s->day.p, H, Cmax, D};
+  if (hd.n)
+    s->lab.alloc(hd, sh.g.S, sh.T, n);
   return s;
 }
 
@@ -487,35 +480,42 @@ void stat_load(StatSession *s, const factor::stat::Labels &lab, double *prep_ms)
   s->loaded = true;
 }
 
-void stat_eval(StatSession *ss, const DevPlane *const *x, int C, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::Sum *day,
-               factor::stat::Row *rows, float *ric, uint16_t *rx, double *eval_ms) {
-  assert(ss && x && C >= 1 && C <= ss->Cmax && g && g->m);
-  assert(day ? ss->loaded : (rx && !rows && !ric));
-  assert((C == 1 || (!rows && !ric && !rx)) && "一级 / rIC / r16 只单候选可拷回");
+static void eval_batch(StatSession *ss, const stat::Batch &B, const uint8_t *g, const factor::stat::Mode &m, const factor::stat::Span &s,
+                       factor::stat::StatOut out, double *eval_ms) {
+  out.check(B.C, s);
+  assert(ss && B.C <= ss->Cmax && g && (!out.stats() || ss->loaded));
   assert(s.T == ss->s.T && s.A == ss->s.A && s.g.S == ss->s.g.S && "块形与会话不符"); // 统计日数随 t_lo / t_back 只减 (open 按两者 = 0 的上界分配)
   factor::stat::assert_span(s);
-  stat::Batch B;
-  B.C = C;
-  for (int c = 0; c < C; ++c) {
-    assert(x[c] && x[c]->v && x[c]->m);
-    B.x[c] = {x[c]->v, x[c]->m};
-  }
+  const size_t H = ss->lab.H, lines = B.C * H;
+  factor::stat::StatOut dev;
+  if (out.day)
+    dev.day = ss->day.ensure(ss->Cmax * H * ss->s.days());
+  if (out.rows)
+    dev.rows = ss->rows.ensure(H * s.T);
+  if (out.ric)
+    dev.ric = ss->ric.ensure(H * s.T);
   if (eval_ms)
     ss->tm.begin();
-  stat::rank_x(B, g->m, m, s, ss->rx.p, nullptr);
-  if (day)
-    stat::accum(s, ss->rx.p, C, ss->lab.L, m, ss->w, rows != nullptr, ric != nullptr, nullptr);
+  stat::rank_x(B, g, m, s, ss->rx.p, nullptr);
+  if (out.stats())
+    stat::accum(s, ss->rx.p, B.C, ss->lab.L, m, dev, nullptr);
   if (eval_ms)
     *eval_ms = ss->tm.end();
-  const size_t H = static_cast<size_t>(ss->lab.L.hd.n), D = static_cast<size_t>(s.days());
-  if (day)
-    ss->day.down(day, static_cast<size_t>(C) * H * D); // D2H 自带同步; Sum / Row 是 POD, 设备格式 = 宿主格式; [C][H][D] 按本次统计日数密排
-  if (rows)
-    ss->rows.down(rows, H * static_cast<size_t>(s.T));
-  if (ric)
-    ss->ric.down(ric, H * static_cast<size_t>(s.T));
-  if (rx)
-    ss->rx.down(rx, s.n());
+  if (out.day) {
+    const size_t width = s.days() * sizeof(stat::Sum);
+    CU(cudaMemcpy2D(out.day, out.stride(s) * sizeof(stat::Sum), dev.day, width, width, lines, cudaMemcpyDeviceToHost));
+  }
+  if (out.rows)
+    ss->rows.down(out.rows, H * s.rows());
+  if (out.ric)
+    ss->ric.down(out.ric, H * s.rows());
+  if (out.rx)
+    ss->rx.down(out.rx, s.n());
+}
+
+void stat_eval(StatSession *ss, const DevPlane *x, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::StatOut out) {
+  assert(x && x->v && x->m && g);
+  eval_batch(ss, {1, {{x->v, x->m}}}, g->m, m, s, out, nullptr);
 }
 
 void stat_close(StatSession *s) {
@@ -528,29 +528,29 @@ size_t stat_bytes(const StatSession *s) {
   return s ? s->lab.bytes() + s->rx.bytes() + s->rows.bytes() + s->ric.bytes() + s->day.bytes() : 0;
 }
 
-void run_stat(int C, const float *const *xv, const uint8_t *const *xm, const uint8_t *gm, const factor::stat::Mode &m, const factor::stat::Span &s,
-              const factor::stat::Labels &lab, factor::stat::Sum *day, factor::stat::Row *rows, double *prep_ms, double *eval_ms) {
-  assert(C >= 1 && C <= stat::kMaxBatch && xv && xm && gm);
+void run_stat(const factor::stat::Batch &x, const uint8_t *g, const factor::stat::Mode &m, const factor::stat::Span &s,
+              const factor::stat::Labels &lab, factor::stat::StatOut out, double *prep_ms, double *eval_ms) {
+  const int C = x.C;
+  out.check(C, s);
   const size_t n = s.n();
   std::vector<DevBuf<float>> dv(static_cast<size_t>(C));
   std::vector<DevBuf<uint8_t>> dm(static_cast<size_t>(C));
-  std::vector<DevPlane> xp(static_cast<size_t>(C));
-  std::vector<const DevPlane *> xpp(static_cast<size_t>(C));
+  stat::Batch B;
+  B.C = C;
   for (int c = 0; c < C; ++c) {
-    dv[static_cast<size_t>(c)].up(xv[c], n), dm[static_cast<size_t>(c)].up(xm[c], n);
-    xp[static_cast<size_t>(c)] = {dv[static_cast<size_t>(c)].p, dm[static_cast<size_t>(c)].p};
-    xpp[static_cast<size_t>(c)] = &xp[static_cast<size_t>(c)];
+    dv[c].up(x.x[c].v, n), dm[c].up(x.x[c].m, n);
+    B.x[c] = {dv[c].p, dm[c].p};
   }
-  DevBuf<uint8_t> g;
-  g.up(gm, n);
-  const DevPlane gp{nullptr, g.p};
-  StatSession *ss = stat_open(s, C, lab.hd);
-  stat_load(ss, lab, prep_ms);
-  stat_eval(ss, xpp.data(), C, &gp, m, s, day, rows, nullptr, nullptr, eval_ms);
+  DevBuf<uint8_t> gate;
+  gate.up(g, n);
+  StatSession *ss = stat_open(s, C, out.stats() ? lab.hd : rule::Holds{});
+  if (out.stats())
+    stat_load(ss, lab, prep_ms);
+  eval_batch(ss, B, gate.p, m, s, out, eval_ms);
   stat_close(ss);
   for (int c = 0; c < C; ++c)
     dv[static_cast<size_t>(c)].free_(), dm[static_cast<size_t>(c)].free_();
-  g.free_();
+  gate.free_();
 }
 
 } // namespace factor::eval::gpu

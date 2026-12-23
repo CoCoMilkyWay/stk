@@ -1,6 +1,6 @@
 #include "market/gui/tab/lines/View.hpp"
 
-#include "alpha/factors/model/Level.hpp"       // hold_desc
+#include "alpha/factors/model/Level.hpp" // hold_desc
 #include "data/fund/Axis.hpp"            // asset_axis (成分行代码)
 #include "features/pool/Basket.hpp"      // basket_table
 #include "lib/base/thread/Epoch.hpp"     // Epochal (行 id 反查表)

@@ -86,8 +86,43 @@ std::string PortfolioRequest::sig() const {
 
 namespace {
 
-// 因子组合账 = 条目的缓冲本那一本 (Probe.hpp BufBookP: 与 Run 调仓缓冲同一核 buf_rows 的逐行形; 因子表 / 实盘调仓名单同一本): 绝对收益 (平仓行) + 流水 (建仓行; 各金额段冲击齐备)
-using PortfolioProbes = factors::Probes<factors::BufBookP>;
+// 一组一个持有期。同根同本共用一份账线, 发布后只读。
+struct BufBookP : factors::BufferP {
+  factor::stat::BufBooks books;
+  std::shared_ptr<PortfolioLedger> out[factor::stat::kBufRowN][factor::stat::kBufs];
+  int count = 0, rows = 0;
+
+  void add(factors::BufAt b) {
+    assert(b.valid());
+    if (auto &p = out[b.r][b.n]; !p) {
+      books.add(b);
+      p = std::make_shared<PortfolioLedger>();
+      ++count;
+    }
+  }
+  factors::Bytes bytes(int) const { return {.row = static_cast<double>(count) * sizeof(float) * (1 + rule::kFlowFields)}; }
+  void init(const factors::Job &j) {
+    assert(j.hd().n == 1 && count);
+    rows = j.rows();
+    books.held.clear();
+    for (auto &band : out)
+      for (auto &p : band)
+        if (p) {
+          p->reset(1, rows, j.imp());
+          p->lv = j.sc->lv;
+          p->amount = j.sc->cost.amount;
+          p->keys = {0};
+          p->dates = j.dm.stat_dates();
+        }
+  }
+  void close(const factors::Ctx &c, const factors::RootView &v) {
+    namespace st = factor::stat;
+    const st::BookBlock q = c.book(0);
+    const st::Realize z(q.hd, rows);
+    st::buffer_rows(c.ex, q, *v.order, books, [&](int, int u, factors::BufAt b, const st::BookRow &x) { out[b.r][b.n]->add(z, 0, u, x); });
+  }
+};
+using PortfolioProbes = factors::Probes<BufBookP>;
 
 constexpr double kKeepBytes = static_cast<double>(size_t{1} << 30);
 
@@ -237,28 +272,24 @@ factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors:
     refs.push_back(t->f);
   }
   factors::ForestPass<PortfolioProbes> p(sc, rule::Holds::of({ts.front()->hold}), factors::Roots(*sc.ft, refs));
-  std::vector<size_t> slot;
-  for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
-    factors::BufBookP &q = p.probes(e).at<factors::BufBookP>();
-    const FactorTask &t = *ts[static_cast<size_t>(e)];
-    slot.push_back(q.add(t.book));
-  }
+  for (int e = 0; e < static_cast<int>(ts.size()); ++e)
+    p.probes(e).at<BufBookP>().add(ts[e]->book);
   factors::Job j;
   const factors::Rc result = factors::eval_job(F, sc, p, j);
   if (factors::aborted(result))
     return result;
-  const std::vector<base::Ymd> dates = result == factors::Rc::Ok ? j.dm.stat_dates() : std::vector<base::Ymd>{};
   for (int e = 0; e < static_cast<int>(ts.size()); ++e) {
-    auto b = std::make_shared<PortfolioLedger>();
-    b->lv = sc.lv;
-    if (b->error = p.why(e, result, j); b->error.empty()) {
-      b->dates = dates;
-      b->amount = sc.cost.amount;
-      b->keys = {0};
-      static_cast<factors::BookLines &>(*b) = std::move(p.probes(e).at<factors::BufBookP>().out[slot[e]]);
+    if (!on_book)
+      continue;
+    if (auto why = p.why(e, result, j); !why.empty()) {
+      auto b = std::make_shared<PortfolioLedger>();
+      b->lv = sc.lv;
+      b->error = std::move(why);
+      on_book(e, std::move(b));
+    } else {
+      const auto at = ts[e]->book;
+      on_book(e, p.probes(e).at<BufBookP>().out[at.r][at.n]);
     }
-    if (on_book)
-      on_book(static_cast<size_t>(e), std::move(b));
   }
   return result;
 }

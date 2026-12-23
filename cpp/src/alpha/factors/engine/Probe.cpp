@@ -1,7 +1,6 @@
-// Probe — include Stat 账集头 (book_rows, 经 Probe.hpp), 依赖受控浮点: CMake MATH_PRECISE 源.
+// Probe — 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/factors/engine/Probe.hpp"
 
-#include "lib/factor/stat/Book.hpp" // book_rows / FactorBooks
 #include "lib/math/order/Rank.hpp"
 #include "lib/math/stat/Stat.hpp"
 
@@ -16,7 +15,7 @@ namespace alpha::factors {
 void cover_rows(base::exec::ForkJoin &ex, const factor::stat::RankOrder &order, const uint8_t *m, const uint8_t *gate, const Span &s, Cover &o) {
   assert(order.stride == 1);
   std::vector<Cover> part(static_cast<size_t>(ex.threads()));
-  ex.rows(s.t_hi() - s.t_lo, [&](int r0, int r1, int tid) {
+  ex.rows(s.rows(), [&](int r0, int r1, int tid) {
     Cover &c = part[static_cast<size_t>(tid)];
     for (int t = s.t_lo + r0; t < s.t_lo + r1; ++t) {
       const size_t row = static_cast<size_t>(t) * s.A;
@@ -83,12 +82,12 @@ MiniTod mini_tod_of(const Tod &t, int hi) {
 }
 
 std::vector<YearStat> years_of(const std::vector<base::Ymd> &dates, const HoldP &h, const TurnP &c, int hi) {
-  const std::vector<factor::stat::Sum> &ds = h.day[hi];
+  const auto ds = h.day(hi);
   const std::vector<double> &wins = h.wins[hi];
   assert(ds.size() == dates.size() && c.day[hi].size() == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
   std::vector<YearStat> out;
   by_year(dates, [&](int y, size_t a, size_t b) {
-    const factor::stat::HoldStat s = factor::stat::stat_of(std::span(ds).subspan(a, b - a), h.hd(hi));
+    const factor::stat::HoldStat s = factor::stat::stat_of(ds.subspan(a, b - a), h.hd(hi));
     if (s.n < 3)
       return;
     const TurnStat tt = c.turn(hi, a, b);

@@ -48,9 +48,9 @@ alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const F
   ev.dates = job.dm.stat_dates();
   ev.H = &ev.est.by_hold[static_cast<size_t>(hi)];
   const auto &hp = q.at<alpha::factors::HoldP>();
-  assert(hp.day[hi].size() == ev.dates.size());
+  assert(hp.day(hi).size() == ev.dates.size());
   ev.ls.reserve(ev.dates.size());
-  st::ls_days(hp.day[hi], hp.hd(hi), 1, [&](double x) { ev.ls.push_back(static_cast<float>(x)); });
+  st::ls_days(hp.day(hi), hp.hd(hi), 1, [&](double x) { ev.ls.push_back(static_cast<float>(x)); });
   const rule::Fee &fee = ctx.fee;
   const rule::AmountId amount = ctx.cost.amount;
   for (const alpha::factors::HoldEval &x : ev.est.by_hold) {

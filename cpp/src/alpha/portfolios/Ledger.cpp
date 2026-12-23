@@ -1,9 +1,9 @@
-// Ledger — include 因子 Stat 账集头 (book_rows), 依赖受控浮点: CMake MATH_PRECISE 源.
+// Ledger — 依赖受控浮点: CMake MATH_PRECISE 源.
 #include "alpha/portfolios/Basket.hpp"
 
-#include "features/pool/Basket.hpp" // basket_table / Weigh / members
-#include "features/store/file/Lib.hpp"   // pool_id
-#include "lib/factor/stat/Book.hpp" // book_rows
+#include "features/pool/Basket.hpp"    // basket_table / Weigh / members
+#include "features/store/file/Lib.hpp" // pool_id
+#include "lib/factor/stat/Book.hpp"
 #include "lib/rule/Members.hpp"
 
 #include <algorithm>
@@ -105,18 +105,19 @@ struct BasketBooks {
   const std::vector<features::pool::Weigh> &weight;
   int t_w = 0, A = 0;
   size_t size() const { return bt.size() + static_cast<size_t>(A); }
-  double cap(int, size_t) const { return 0.0; }
-  void each(int t, const st::Targets &row) const {
+  double cap(const st::Chain &, size_t) const { return 0.0; }
+  void each(const st::Targets &row) const {
+    const int t = row.c.t;
     const auto &day = weight[static_cast<size_t>(t - t_w)];
     for (int a = 0; a < A; ++a) {
-      if (!row.lb.m[a])
+      if (!row.c.lb.m[a])
         continue;
       const size_t i = static_cast<size_t>(t) * A + a;
       if (in[i]) {
         const auto judge = bt.judge(in + i, ind + i, [&](const auto &j) { return row.pos(a, j); });
         day.each(a, in[i], [&](size_t b, float w) { row.add(a, b, w, judge(b)); });
       }
-      row.add(a, bt.size() + a, 1.f, row.pos(a, st::InMask{row.lb.m + a}));
+      row.add(a, bt.size() + a, 1.f, row.pos(a, st::InMask{row.c.lb.m + a}));
     }
   }
 };
@@ -142,7 +143,7 @@ Need BasketPass::need() const {
   const FeatureTable &ft = *sc_.ft;
   const std::array<LeafId, kPoolVals> val = pool_val_leaves(ft);
   // Y 只装门控 (标签取原料带 Strip, 与 Beta 选池账同一份); 前后带按 T+1 的交接链
-  return {.x = {val.begin(), val.end()}, .bands = bands_of(0, rule::Holds::of({rule::kHoldT1}), ft.seg), .work = static_cast<double>(sizeof(features::PoolMask)), .fixed = bytes()};
+  return {.x = {val.begin(), val.end()}, .bands = bands_of(0, rule::Holds::of({rule::kHoldT1}), ft.seg), .work = {.cell = sizeof(features::PoolMask)}, .fixed = bytes()};
 }
 
 Bytes BasketPass::bytes() {
@@ -190,7 +191,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   const size_t o = rc * A; // 块首在原料带上的格
   const st::Label lb = s.t1.at(o);
   const uint8_t *eo = s.eo.data() + o;
-  const int t_lo = sp.t_lo, t_hi = sp.t_hi(), n_stat = t_hi - t_lo;
+  const int t_lo = sp.t_lo, t_hi = sp.t_hi(), n_stat = sp.rows();
 
   // 1. 块内各建仓行 t 对应次一交易日持仓的子池位集 in [T][A] + 持仓权 Weigh (统计行与其前一行: 交接的前一批)
   std::vector<features::PoolMask> in(T * A, 0);
@@ -214,7 +215,7 @@ Rc BasketPass::block(Lease &F, const Block &c) {
   const st::BookBlock q{sp, hd, lb, eo, {}, c.u0};
   const st::Realize z(hd, static_cast<int>(ds_));
   const BasketBooks bb{bt, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A)};
-  st::book_rows(ex, q, bb, [&](int u, int i, const st::BookRow &x) {
+  st::target_rows(ex, q, bb, [&](int, int u, int i, const st::BookRow &x) {
     if (i < bk.ret.n)
       bk.add(z, i, u, x);
     else

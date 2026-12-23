@@ -46,7 +46,7 @@ const char *DayFile::why(Status s) {
 }
 
 size_t DayFile::write(const std::string &path, const LevelInfo &L, const FeatureFloat *layer, size_t A,
-                    std::uint64_t axis_hash, Scratch &s) {
+                      std::uint64_t axis_hash, Scratch &s) {
   TRACE_N("FeatureDayWrite");
   const size_t T = L.rows, F = L.n_fields;
 
@@ -92,7 +92,7 @@ size_t DayFile::write(const std::string &path, const LevelInfo &L, const Feature
 }
 
 DayFile::Status DayFile::read(const std::string &path, const LevelInfo &L, const size_t *cols, size_t n, FeatureFloat *dst, size_t A,
-                   std::uint64_t axis_hash, Scratch &s) {
+                              std::uint64_t axis_hash, Scratch &s) {
   TRACE_N("FeatureDayRead");
   const size_t T = L.rows;
   int fd = -1;
@@ -174,7 +174,7 @@ DayFile::Status DayFile::probe(const std::string &path, const LevelInfo &L) {
 }
 
 DayFile::Status DayFile::read_layer(const std::string &path, const LevelInfo &L, FeatureFloat *layer, size_t A,
-                         std::uint64_t axis_hash, Scratch &s) {
+                                    std::uint64_t axis_hash, Scratch &s) {
   TRACE_N("FeatureDayReadLayer");
   const size_t T = L.rows, F = L.n_fields, words = T * A;
   const size_t group = gather_group_(words);
@@ -223,7 +223,7 @@ size_t DayFile::gather_group_(size_t words) {
 }
 
 void DayFile::gather_(const FeatureFloat *layer, size_t T, size_t F, size_t A, size_t f0, size_t nf,
-                    FeatureFloat *cols, bool *delta) {
+                      FeatureFloat *cols, bool *delta) {
   assert(nf >= 1 && nf <= kGatherMaxCols && f0 + nf <= F);
   const uint16_t *src = reinterpret_cast<const uint16_t *>(layer) + f0 * A;
   uint16_t *dst = reinterpret_cast<uint16_t *>(cols);
@@ -260,7 +260,7 @@ void DayFile::gather_(const FeatureFloat *layer, size_t T, size_t F, size_t A, s
 }
 
 void DayFile::scatter_(const FeatureFloat *cols, size_t T, size_t F, size_t A, size_t f0, size_t nf,
-                     FeatureFloat *layer) {
+                       FeatureFloat *layer) {
   for (size_t t = 0; t < T; ++t)
     for (size_t j = 0; j < nf; ++j)
       std::copy_n(cols + (j * T + t) * A, A, layer + (t * F + f0 + j) * A);

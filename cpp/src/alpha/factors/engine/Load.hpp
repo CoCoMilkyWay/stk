@@ -1,12 +1,12 @@
 // Load — 评估域 / 分块计划 / 两侧特征库装载 / 进程唯一计算面 Store / 作业层 (全部因子服务、篮子账与观察工具共用):
-//   结局 Rc; 评估域 Domain (domain_of: 所用库 + 评估期 + 预热 + A 轴) × 需求 Need (前后带 Bands + 每格字节) → 分块 Plan;
+//   结局 Rc; 评估域 Domain (domain_of: 所用库 + 评估期 + 预热 + A 轴) × 需求 Need (前后带 Bands + 格 / 行 / 日字节) → 分块 Plan;
 //   两侧严格对仗 (共享逐天并行骨架 read_days, 统一经 Store::pin 钉成 Block):
 //     X (特征输入叶: LeafId → Leaf → XPlanes, load_x; 含池篮子复用的 bar.1d 估值七叶)
 //     Y (截面门控 + 建仓可成交码 YCore + 标签平面 [hold] (含逐行池基准 / 满仓: 钉时 pool_mean) + 冲击平面 [金额段] (成本模型) → YPlanes, load_y)
 //     一日的装载核 (叶 leaf_day / 门控 gate_day (因果), 收视图函数 PlanAt::of) 与实盘因子 (LiveFactor.hpp) 同一份: 盘上一日 disk_day (回测块 / 实盘尾窗) ⇄ 内存 intraday::Bar 张量 (临时整日 / 今日)
 //   Store = 进程唯一的计算面 (线程池 ex + 库 lr + 宿主平面 LRU + 常驻算子/评估工作区 ExecSpace + 计算权优先级队列):
 //     计算请求 FactorFlow (取消 / 进度 / 优先级) → 计算句柄 Lease (独占租约, 排到计算权才成; 计算核一律收它 = 持句柄即持计算权; 跨文件 / 跨趟零重分配复用).
-//   作业层 = 需求 Need (X 叶 ⇄ Y 规格 + 前后带 + 每格字节) × 块消费者 Pass: open_job (唯一的作业入口: 定域 → plan_job 排预算与分块; Job = Need + 评估域 + 分块) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
+//   作业层 = 需求 Need × 块消费者 Pass: open_job (定域 → plan_job 排预算与分块) ⇄ run_job (唯一的块循环 = 一趟: init → 日窗内的块逐个钉住 → block → tap → finish);
 //     eval_job = 两拍 (需求取自消费者 need()); 改需求或一个作业跑多趟的直调两拍 (Inspect 整期一块 / 择时两趟 / Agent 观察另加 K 线叶与前后带并核日段); 定域后按其形状改需求的重排 plan_job (Search 按评估域定每趟候选数).
 //     块自述 (块号 k / 末块 last / 统计首行 u_lo); 块消费者两种对仗 (构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j), 与探针的 init ⇄ finish 同构): 森林 ForestPass (Engine.hpp) ⇄ 篮子 BasketPass (Ledger.hpp);
 //     块后另有动作的 (Search 阈值槽分位表与装载用时 / Agent 观察段内归约) 交 run_job 的块后钩子 tap(块).
@@ -16,7 +16,7 @@
 #include "alpha/factors/model/Result.hpp"
 #include "alpha/factors/model/Scope.hpp"
 #include "alpha/factors/model/Table.hpp"
-#include "features/store/read/Load.hpp"   // Day / LibReaders
+#include "features/store/read/Load.hpp"    // Day / LibReaders
 #include "features/store/read/Request.hpp" // ReadScope
 #include "lib/base/container/Lru.hpp"
 #include "lib/base/thread/Epoch.hpp"
@@ -35,7 +35,6 @@
 #include <mutex>
 #include <span>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -70,17 +69,16 @@ struct Bands {
   int front = 0, back = 0;
   bool whole = false;
 };
-// 分块计划 (作业的需求在评估域上排出): load = 每格宿主块字节 (X + Y, 由两侧规格现算) / fixed = 与格无关的宿主常驻 (需求的 Bytes 按评估域形状现乘)
+// 分块计划: 每日装载 / 工作区按块计, 常驻按全期计。
 struct Plan {
   std::vector<Chunk> chunks;
-  int D = 0;            // 每块统计日上限
-  double per_day = 0.0; // 每日格数 (seg × A)
-  double load = 0.0, fixed = 0.0;
+  int D = 0; // 每块统计日上限
+  double load = 0.0, work = 0.0, fixed = 0.0;
   double host = 0.0;  // 宿主可用预算 (字节, 已扣 fixed)
   double vram = 0.0;  // 显存可用预算 (字节; 无显存需求 → 0)
   double cache = 0.0; // 全部块的装载量 (字节)
   int max_days() const;
-  double max_cells() const { return max_days() * per_day; }
+  double max_work() const { return max_days() * work; }
 };
 
 // ---- 两侧规格与平面: X ↔ Y 同形 (形状 = 契约 Span, 整块 t_lo = t_back = 0) ----
@@ -92,6 +90,7 @@ struct Bytes {
   double cell = 0.0, row = 0.0, day = 0.0;
   constexpr Bytes operator+(const Bytes &o) const { return {cell + o.cell, row + o.row, day + o.day}; }
   constexpr Bytes operator*(double k) const { return {cell * k, row * k, day * k}; }
+  constexpr bool empty() const { return !cell && !row && !day; }
   double at(const Span &sh) const { return cell * static_cast<double>(sh.n()) + row * sh.T + day * sh.days(); }
 };
 // Y 规格 (门控恒装; X 一侧 = 叶表 Need::x)
@@ -269,11 +268,11 @@ inline Bands bands_of(int look, const rule::Holds &hd, int seg) {
 
 // 一个作业对装载与预算的全部要求 (块消费者 need() 给: ForestPass ⇄ BasketPass; 交给 open_job 前可改: Inspect 整期一块 / Agent 观察另加 K 线叶 / 前后带 / 工作量; 定域后改了交 plan_job 重排)
 struct Need {
-  std::vector<LeafId> x;        // X 叶
-  YSpec y;                      // Y 规格
-  Bands bands;                  // 前后带 (whole = 整期一块: 装不下即封顶年数)
-  double work = 0.0, dev = 0.0; // 每格的宿主工作量 / 显存 (装载量由两侧规格现算)
-  Bytes fixed;                  // 与格无关的宿主常驻 (按评估域形状现乘; 年数封顶时随之重算)
+  std::vector<LeafId> x; // X 叶
+  YSpec y;               // Y 规格
+  Bands bands;           // 前后带 (whole = 整期一块: 装不下即封顶年数)
+  Bytes work, dev;       // 块级宿主工作区 / 显存
+  Bytes fixed;           // 趟级宿主常驻
 };
 
 // 一个作业 = 需求 n + 评估域 dm + 分块 P (open_job 定后只读; 块消费者 / 探针的 init ⇄ finish 读它; 可跑多趟); 作用域 sc 须活过作业
@@ -284,7 +283,7 @@ struct Job {
   Plan P;
   std::string why;
   const FeatureTable &ft() const { return *sc->ft; }
-  double reserve() const { return P.max_cells() * n.work + P.fixed; }
+  double reserve() const { return P.max_work() + P.fixed; }
   // 作业形: 层每日行数 / A 轴 / 评估期日数 · 行数 / 标签持有期 / 冲击平面
   int seg() const { return ft().seg; }
   int A() const { return static_cast<int>(dm.rs.axis.size()); }

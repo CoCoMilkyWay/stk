@@ -119,7 +119,7 @@ struct GatePass {
     size_t n = 0;
     for (size_t i = static_cast<size_t>(s.t_lo) * s.A; i < static_cast<size_t>(s.t_hi()) * s.A; ++i)
       n += c.y.gate[i];
-    a_eff = static_cast<double>(n) / (s.t_hi() - s.t_lo);
+    a_eff = static_cast<double>(n) / s.rows();
     return Rc::Ok;
   }
   void finish(const Job &) {}
@@ -230,7 +230,7 @@ struct Searcher {
     const Bytes cand = SearchProbes{}.bytes(hd.n);
     const double per = cand.at(dom_shape(job.dm, seg));
     batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
-    job.n.fixed = cand * batch + SearchProbes::scratch(hd.n);
+    job.n.fixed = cand * batch;
     if (const Rc rc = plan_job(F, job); rc != Rc::Ok)
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());
@@ -242,9 +242,9 @@ struct Searcher {
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", base::dash(job.dm.first()).c_str(),
        base::dash(job.dm.dates.back()).c_str(), days, sc.years, job.dm.warm, st::roll_win(days), st::kRollParts);
     lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.n.bands.front, look, st::hold_reach(hd, seg), rule::kChainDays, job.n.bands.back);
-    lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列; 每格 %.0f + %.0f 字节 (装载 + 工作区)", A, days, static_cast<int>(job.n.x.size()), hd.n, P.load, job.n.work);
+    lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列; 每日 %.2f + %.2f MB (装载 + 工作区)", A, days, static_cast<int>(job.n.x.size()), hd.n, P.load / kMiB, P.work / kMiB);
     lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 定域 + 开库 + 分块 %.1fs", P.host / kMiB,
-       sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_cells() * job.n.work <= P.host ? "是" : "否 (逐块重读)",
+       sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_work() <= P.host ? "是" : "否 (逐块重读)",
        batch, per / kMiB, batch_of(sc.gpu), secs(t0));
     return Rc::Ok;
   }
@@ -468,8 +468,9 @@ RunHold day_of(const DayProbes &p, const EvalStat &st, rule::HoldId hold, rule::
   const HoldP &hp = p.at<HoldP>();
   // 多档可指向同一根, 探针的日线不能从首档移走。
   RunHold o{.hold = hold, .ric = {}, .nav = p.at<NavP>().out};
-  for (size_t i = 0; i < hp.day[hi].size(); ++i)
-    o.ric.push_back(hp.day_ric(hi, i));
+  o.ric.reserve(hp.day(hi).size());
+  for (const auto &d : hp.day(hi))
+    o.ric.push_back(static_cast<float>(d.ric_mean()));
   for (int l = 0; l < kNavLs; ++l)
     o.turn[l] = static_cast<float>(factor::stat::turn_ann(h, h.turn.lv[l]));
   return o;

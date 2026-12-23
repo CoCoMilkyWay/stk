@@ -3,7 +3,7 @@
 //     KeyX / KeyY 取键器 (行视图, 与 Row.cuh 同名同形): 因子一行 (只看池内 g ∧ m 的格) / 做多收益一行 (fp16 位) → 保序键 / kNoKey
 //     rank_row    精确并列均秩: key(a) → 稳定基数排序 + 等值段 (lib/math/order/Rank.hpp, 宿主截面秩同一份) → r16_of → out
 //     rank_x_row  因子一行: CS rank_row(KeyX) / TS 直接量化 —— 口径分叉只在这里; 方向在此一次定 (契约【方向 Dir】)
-//     row_stat    一 (t, hold) 完整行 = 换手侧 lag_row (t−h → t) + 标签侧 label_row (t → t+h, 开仓行才算):
+//     row_stat    一 (t, hold) 完整行 = 换手侧 corr_row (t−h → t) + 标签侧 label_row (t → t+h, 开仓行才算):
 //                 整数五和 / 分组和 / 尾部和一遍 A 轴 (仓位感知 Pos.hpp cell: 每格一次链回走同出组与各级尾部), 收尾 finish_row (绝对口径)
 //   换手 (账集) 与池基准 pool_mean 在 stat/Book.hpp (只有宿主版).
 //   【标签】fp16 位 → float 用 _Float16 (clang, F16C), 精确转换, 与 GPU __half2float 逐位一致.
@@ -28,13 +28,19 @@ namespace factor::stat {
 struct RankOrder {
   const uint16_t *rx = nullptr;
   int stride = 1, A = 0;
+  size_t capacity = 0;
   std::unique_ptr<uint16_t[]> ids;
   std::vector<int> count;
   void reset(const Span &s, const uint16_t *x, int row) {
     rx = x, A = s.A, stride = row < 0 ? 1 : s.g.S;
     count.resize(s.T / stride);
-    ids = std::make_unique_for_overwrite<uint16_t[]>(count.size() * A);
+    if (const size_t n = count.size() * A; n > capacity) {
+      ids.reset();
+      ids = std::make_unique_for_overwrite<uint16_t[]>(n);
+      capacity = n;
+    }
   }
+  size_t bytes() const { return capacity * sizeof(uint16_t) + count.capacity() * sizeof(int); }
   uint16_t *dest(int t) { return ids.get() + static_cast<size_t>(t / stride) * A; }
   std::span<const uint16_t> at(int t) const {
     const size_t i = static_cast<size_t>(t / stride);
@@ -146,14 +152,12 @@ inline int rank_x_row(const KeyX &key, Frame f, int d, int A, uint16_t *out, Scr
   return ids ? order_row(out, A, ids) : 0;
 }
 
-// 换手侧 (t−h → t): rx = 本行 r16, rlag = t−h 行 r16 → r.rac / r.ok_rac. 也是两候选同行截面相关的核 (rlag 换成另一候选)
-inline void lag_row(const uint16_t *rx, const uint16_t *rlag, int A, Row &r) {
+// rAC (本行 × 前行) ⇄ 只取 rIC (本行 × 标签)。
+inline float corr_row(const uint16_t *x, const uint16_t *y, int A, bool &ok) {
   unsigned long long s[kSums] = {};
   for (int a = 0; a < A; ++a)
-    factor::stat::pair_add(s, rx[a], rlag[a], rx[a] != kRankNone && rlag[a] != kRankNone);
-  bool ok = false;
-  r.rac = factor::stat::pearson_int(s, ok);
-  r.ok_rac = ok ? 1u : 0u;
+    pair_add(s, x[a], y[a], x[a] != kRankNone && y[a] != kRankNone);
+  return pearson_int(s, ok);
 }
 
 // 观察工具只收真持有格的组号与实际收益。
@@ -161,10 +165,11 @@ struct NoCells {
   static constexpr bool on = false;
 };
 
-// 标签侧 (t → t+h): rx = 本行 r16 (已定向), lb / eo 已偏到行首 (交接链回看 / 前看同块其他行; 本行池基准 mk / 满仓 cap 按 c.t 取), c = 本行交接链
+// 标签侧 (t → t+h): rx = 本行 r16 (已定向), c = 本行交接链
 //   → r 的 ric / market / cap / group / n_held / tail / ok. ric 在 J 上 (与可成交无关); 组与尾部只收真持有的格 (一格一次 cell 出层级), 收益按续持取名义值
 template <class Cells = NoCells>
-inline void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, Row &r, const Cells &cs = {}) {
+inline void label_row(const uint16_t *rx, const Chain &c, Row &r, const Cells &cs = {}) {
+  const Label &lb = c.lb;
   unsigned long long s[kSums] = {};
   double gs[kGroups] = {}, ts[kEnds][kTails] = {};
   int gc[kGroups] = {}, tc[kEnds][kTails] = {};
@@ -174,15 +179,14 @@ inline void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, co
     if (!ok)
       continue;
     const int g = factor::stat::group_of(rx[a]);
-    const auto p = factor::stat::cell(c, lb, eo, a, factor::stat::InRank{rx + a, g}, H2F{});
+    const auto p = c.cell(a, InRank{rx + a, g}, H2F{});
     if (p.held < 0)
       continue;
     if constexpr (Cells::on)
       cs.cell(c.t, a, g, p.ret(0));
     gs[g] += p.ret(0);
     ++gc[g];
-    const int e = g == factor::stat::end_group(factor::stat::kTop) ? factor::stat::kTop : g == factor::stat::end_group(factor::stat::kBot) ? factor::stat::kBot
-                                                                                                                                           : -1;
+    const int e = group_end(g);
     if (e < 0)
       continue;
     for (int j = 0; j < kTails && j < p.held; ++j) {
@@ -193,14 +197,17 @@ inline void label_row(const uint16_t *rx, const Label &lb, const uint8_t *eo, co
   factor::stat::finish_row(s, lb.mk[c.t], gs, gc, ts, tc, lb.cap[c.t], r);
 }
 
-// 一 (t, hold) 完整行: rlag = t−h 行 r16 (没有 → nullptr, 无 rAC); lb / eo 已偏到行首; c = 本行交接链; opens = 开仓行 (Hold::opens)
+// rAC 逐行算, 标签侧只算开仓行。
 template <class Cells = NoCells>
-inline Row row_stat(const uint16_t *rx, const uint16_t *rlag, const Label &lb, const uint8_t *eo, const factor::stat::Chain &c, bool opens, const Cells &cs = {}) {
+inline Row row_stat(const uint16_t *rx, const Chain &c, const Cells &cs = {}) {
   Row r;
-  if (rlag)
-    lag_row(rx, rlag, c.A, r);
-  if (opens)
-    label_row(rx, lb, eo, c, r, cs);
+  if (c.t >= c.hd.h) {
+    bool ok;
+    r.rac = corr_row(rx, rx - c.step, c.A, ok);
+    r.ok_rac = ok;
+  }
+  if (c.hd.opens(c.t))
+    label_row(rx, c, r, cs);
   return r;
 }
 

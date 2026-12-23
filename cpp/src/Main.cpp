@@ -1,10 +1,10 @@
-#include "agent/rig/Notes.hpp"        // kNoteKinds
-#include "alpha/factors/library/File.hpp"     // valid_factor_name
-#include "alpha/factors/model/Table.hpp"    // kFactorLevels
-#include "data/fund/Axis.hpp"         // asset_axis
-#include "data/fund/Spec.hpp"         // kSpecs
-#include "features/schema/Levels.hpp" // kTierIds / has_level
-#include "features/store/file/Lib.hpp"     // feature_pools
+#include "agent/rig/Notes.hpp"            // kNoteKinds
+#include "alpha/factors/library/File.hpp" // valid_factor_name
+#include "alpha/factors/model/Table.hpp"  // kFactorLevels
+#include "data/fund/Axis.hpp"             // asset_axis
+#include "data/fund/Spec.hpp"             // kSpecs
+#include "features/schema/Levels.hpp"     // kTierIds / has_level
+#include "features/store/file/Lib.hpp"    // feature_pools
 #include "features/store/read/Reader.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/disk/Tidy.hpp"

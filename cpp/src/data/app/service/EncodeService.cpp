@@ -1,6 +1,6 @@
-#include "data/orders/Day.hpp"
 #include "data/app/service/EncodeService.hpp"
 #include "data/encode/Pipeline.hpp"
+#include "data/orders/Day.hpp"
 #include "lib/base/log/Log.hpp"
 #include "lib/base/os/Sys.hpp"
 #include "lib/disk/Disk.hpp"

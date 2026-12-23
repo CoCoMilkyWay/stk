@@ -11,7 +11,6 @@ namespace factor::eval::gpu {
 bool available() { return false; }
 const char *device_name() { return nullptr; }
 void mem_info(size_t *, size_t *) { assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)"); }
-int stat_max_batch() { return 0; }
 
 Session *session_open(size_t) {
   assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
@@ -59,14 +58,13 @@ StatSession *stat_open(const factor::stat::Span &, int, const rule::Holds &) {
   return nullptr;
 }
 void stat_load(StatSession *, const factor::stat::Labels &, double *) { assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)"); }
-void stat_eval(StatSession *, const DevPlane *const *, int, const DevPlane *, const factor::stat::Mode &, const factor::stat::Span &, factor::stat::Sum *,
-               factor::stat::Row *, float *, uint16_t *, double *) {
+void stat_eval(StatSession *, const DevPlane *, const DevPlane *, const factor::stat::Mode &, const factor::stat::Span &, factor::stat::StatOut) {
   assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
 }
 void stat_close(StatSession *) { assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)"); }
 size_t stat_bytes(const StatSession *) { return 0; }
-void run_stat(int, const float *const *, const uint8_t *const *, const uint8_t *, const factor::stat::Mode &, const factor::stat::Span &,
-              const factor::stat::Labels &, factor::stat::Sum *, factor::stat::Row *, double *, double *) {
+void run_stat(const factor::stat::Batch &, const uint8_t *, const factor::stat::Mode &, const factor::stat::Span &,
+              const factor::stat::Labels &, factor::stat::StatOut, double *, double *) {
   assert(false && "GPU 后端未编译 (cmake -DGPU_BACKEND=CUDA)");
 }
 
