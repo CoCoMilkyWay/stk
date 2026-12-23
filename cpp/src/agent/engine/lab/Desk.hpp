@@ -76,13 +76,13 @@ struct Staged {
 };
 Result unstaged(const Cand &c, std::string why); // 没落文件的候选 (查验不过 / 落盘失败 / 作废)
 // 提交的结局: 不是可见的候选 / 正式库已有同名文件 (前次会话入的) / 与正式库的因子同式 (前两项自检会话 / dry 不查) / 未达门槛 / 达门槛只查不拷 (自检会话 / dry) /
-// 达门槛并拷进正式库
+// 达门槛待补全正式评估
 enum class Adopt : uint8_t { Absent,
                              Shelved,
                              Twin,
                              Missed,
                              Passed,
-                             Kept };
+                             Ready };
 struct Adopted {
   Adopt is = Adopt::Absent;
   std::string why;           // Absent / Twin / Missed 的原因
@@ -116,7 +116,8 @@ public:
   std::string vet_root(const std::string &x) const; // 观察工具的 factor 写成具体根式时的查验 (同 vet 的式子部分, 另须无自由参数; 空 = 可用)
   Staged stage(Cand c);
   const Result &absorb(const std::string &file, bool ok, const std::string &err, Sweep sweep, std::vector<DayTrace> days);
-  Adopted adopt(const std::string &name, const Gate &g, bool dry); // dry = 只查门槛不拷进正式库 (工作台; 自检会话恒不拷)
+  Adopted check_adopt(const std::string &name, const Gate &g, bool dry) const;
+  LabTask publish(const Result &r, const Gate &gate, ResPtr success) const;
   void discard(const std::string &file);
 
   ViewEnv env(std::string_view factor = {}, bool gpu = false) const;

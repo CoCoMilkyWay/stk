@@ -83,7 +83,7 @@ Commit absorb(bool ok, std::string err, Sweep sweep, std::vector<DayTrace> days)
   };
 }
 
-// 与 Factors 页的一个文件作业同一份 (run_jobs): Search 本层全部档落盘 → 有权重即 Run (顺带会话档的逐日序列) 落盘; 结局按会话的一档读
+// 会话档全期搜参, 优胜权重按逐行口径记流水与日线。
 Commit run_eval(const std::string &file, Bay &bay) {
   const auto &factor_scope = bay.env.factor_scope;
   const rule::HoldId hold = bay.env.ctx->hold;
@@ -91,7 +91,7 @@ Commit run_eval(const std::string &file, Bay &bay) {
   assert(f.searchable() && "候选已过 stage 查验");
   alpha::factors::SearchTrace st; // 没回调 (中断 / 没做) = 空
   alpha::factors::RunTrace rt;    // 同上
-  const alpha::factors::FileJob job{.file = file, .pts = factor::search::kInit, .detail = hold};
+  const alpha::factors::FileJob job{.file = file, .pts = factor::search::kInit, .focus = hold};
   const alpha::factors::Rc rc = alpha::factors::run_jobs(
       factor_scope, bay.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/true,
       {.at = [&](alpha::factors::Core c, const std::string &, size_t, size_t) { bay.step(c == alpha::factors::Core::Search ? LabStep::Search : LabStep::Run); },

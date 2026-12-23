@@ -455,6 +455,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   const Span sh = shape_of(j, k);
   const double n = static_cast<double>(sh.n());
   c = Block{};
+  const Measure elapsed{c.ms.load};
   c.ck = k;
   c.k = ki;
   c.last = ki + 1 == j.P.chunks.size();
@@ -497,7 +498,6 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   room(need, j.reserve());
   if (need <= 0.0)
     return Rc::Ok;
-  const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
   const bool want_y = !core || mh.n > 0 || mi;
   const size_t n_reads = static_cast<size_t>(want_y) + static_cast<size_t>(!mx.empty()); // 本块要读盘几趟 (标签侧 / 叶侧): 进度外层计数
   size_t i_read = 0;
@@ -527,6 +527,7 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
       land(c, key('x', mx[i]), std::move(xs[i]), n, set_leaf(mx[i]));
   }
   if (!mr.empty()) {
+    const Measure elapsed_rank{c.ms.eval.rank, &c.ms.load};
     factor::stat::cpu::Workspace w;
     w.ensure(sh.A, ex.threads());
     for (const int i : mr) {
@@ -536,7 +537,6 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
     }
   }
   F.progress.at(base::ProgressLevel::Read, 0, 0);
-  c.load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return Rc::Ok;
 }
 
@@ -564,20 +564,24 @@ Plan plan_chunks(const Domain &dm, int seg, const Need &n, double host, double v
     P.cache = days * P.load;
     return P;
   }
-  const int band = std::max(bd.front, warm) + bd.back, stat = days - warm, least = std::min(days, 1 + band);
+  [[maybe_unused]] const int least = bd.min_days(days, warm);
   const double day_host = P.load + P.work, day_dev = n.dev.at(day);
   assert(P.host >= least * day_host && "内存预算装不下最小的块 (1 统计日 + 前后带)");
   assert(P.vram >= least * day_dev && "显存预算装不下最小的块 (1 统计日 + 前后带)");
-  int D = std::clamp(static_cast<int>(P.host / day_host) - band, 1, stat);
+  int capacity = static_cast<int>(std::min<double>(days, P.host / day_host));
   if (day_dev > 0.0)
-    D = std::min(D, std::clamp(static_cast<int>(P.vram / day_dev) - band, 1, stat));
-  P.D = D;
-  for (int s0 = warm; s0 < days; s0 += D) {
-    const int s1 = std::min(days, s0 + D);
-    const Chunk k{static_cast<size_t>(s0 == warm ? 0 : std::max(0, s0 - bd.front)), static_cast<size_t>(s0), static_cast<size_t>(s1),
-                  static_cast<size_t>(std::min(days, s1 + bd.back))};
+    capacity = static_cast<int>(std::min<double>(capacity, P.vram / day_dev));
+  // 首块装整段预热, 后续块只回看前带; 能到域末的块无需预留后带。
+  for (int s0 = warm; s0 < days;) {
+    const int d0 = s0 == warm ? 0 : std::max(0, s0 - bd.front);
+    const int d1 = std::min(days, d0 + capacity);
+    const int s1 = d1 == days ? days : d1 - bd.back;
+    assert(s0 < s1);
+    const Chunk k{static_cast<size_t>(d0), static_cast<size_t>(s0), static_cast<size_t>(s1), static_cast<size_t>(d1)};
     P.chunks.push_back(k);
+    P.D = std::max(P.D, s1 - s0);
     P.cache += k.days() * P.load;
+    s0 = s1;
   }
   return P;
 }
@@ -632,7 +636,7 @@ bool fit_years(Lease &F, Job &j) {
 
 } // namespace
 
-Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
+Rc bind_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
   assert(sc.ft && sc.lv == sc.ft->lv && "作用域层与字段表层不符");
   j = Job{.sc = &sc, .n = std::move(n)};
   if (!domain_of(*sc.ft, sc, j.n.x, j.dm, j.why))
@@ -642,7 +646,12 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
     return Rc::Empty;
   }
   F.S.lr.open(sc.libs, nullptr);
-  return plan_job(F, j);
+  return Rc::Ok;
+}
+
+Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
+  const Rc rc = bind_job(F, sc, std::move(n), j);
+  return rc == Rc::Ok ? plan_job(F, j) : rc;
 }
 
 Rc plan_job(Lease &F, Job &j) {

@@ -1,12 +1,15 @@
 // Desk — 评估路径调 run_jobs (alpha/engine/factors/jobs/Jobs.hpp), CMake 列入 MATH_PRECISE 源.
 #include "agent/engine/lab/Desk.hpp"
 #include "agent/engine/lab/Lab.hpp"
+#include "agent/engine/rig/Action.hpp"
 #include "features/engine/store/file/Pools.hpp"
 #include "lib/base/text/Str.hpp"
 
 #include "alpha/engine/factors/jobs/Jobs.hpp"
 #include "alpha/engine/factors/library/File.hpp"
 #include "alpha/engine/factors/load/Domain.hpp"
+#include "alpha/engine/factors/model/Result.hpp"
+#include "alpha/engine/factors/model/Table.hpp"
 #include "data/engine/asset/Asset.hpp"
 #include "features/engine/schema/Integrity.hpp" // cat2_manual
 #include "features/engine/schema/Levels.hpp"
@@ -14,6 +17,7 @@
 #include "lib/base/time/Date.hpp"
 #include "lib/disk/Disk.hpp"
 #include "lib/factor/expr/Expr.hpp"
+#include "lib/factor/search/Config.hpp"
 #include "lib/factor/stat/model/Roll.hpp"
 
 #include <algorithm>
@@ -122,7 +126,14 @@ using Recalced = std::map<std::string, alpha::factors::Factor>; // 正式库在�
 
 // 重算的与盘上读出的是同一组权重 (研究员没在别处换过)
 bool same_weights(const alpha::factors::Factor &a, const alpha::factors::Factor &b) {
-  return std::ranges::equal(a.holds, b.holds, [](const alpha::factors::FactorHold &x, const alpha::factors::FactorHold &y) { return x.expr == y.expr && x.error == y.error; });
+  return std::ranges::equal(a.holds, b.holds, [](const alpha::factors::FactorHold &x, const alpha::factors::FactorHold &y) {
+    return x.mark.hold == y.mark.hold && x.expr == y.expr && x.error == y.error;
+  });
+}
+
+Weight weight_of(const alpha::factors::FactorHold &w, const alpha::factors::HoldEval *h, const rule::Fee &fee, const rule::CostSpec &cost) {
+  const bool ok = h && h->roll.ok();
+  return {ok ? Perf::of(st::score_of(h->roll), *h, h->ls_pnl(cost.amount, fee)) : Perf{}, w.expr, ok};
 }
 
 // fee / cost = Config 费率与成本口径 (净多空扣口径那一段的冲击 + 税佣); mem = 盘上权重对得上就替掉盘上统计的重算
@@ -143,29 +154,22 @@ Result res_of(const alpha::factors::FeatureTable &ft, const SpanCache &spans, co
     now = spans.for_expr(ft, te);
     opened = open.all_open(ft, te);
   }
-  bool fresh = true; // 各权重的统计都读得出且在当前评估期上 (挑参数的 Search 那段不论: 参数是候选的一部分, 统计按它在当前评估期上重算)
-  const bool searched = std::ranges::any_of(f.holds, [&](const alpha::factors::FactorHold &h) { return h.mark.hold == hold; });
+  bool fresh = true; // 只比会话档的权重; 参数是候选的一部分, 统计按它在当前评估期上重算
+  const alpha::factors::FactorHold *weight = f.find(hold);
   if (const auto it = fails.find(r.file); it != fails.end())
     r.error = "Search 放弃: " + it->second;
   if (r.error.empty())
     r.error = f.error;
-  bool run = true;
-  for (const alpha::factors::FactorHold &w : f.holds) {
-    if (const std::string &e = w.error.empty() ? w.fail : w.error; !e.empty()) {
-      if (r.error.empty())
-        r.error = e;
-      continue;
-    }
-    if (w.expr.empty())
-      continue;
-    const alpha::factors::EvalStat *st = w.evaluation(false);
-    run = run && st;
-    fresh = fresh && st && now.same(st->scope.pool, st->scope.start_date, st->scope.end_date, st->scope.days);
-    const alpha::factors::HoldEval *h = st ? st->find_hold(hold) : nullptr;
-    const bool ok = h && h->roll.ok();
-    Weight x{ok ? Perf::of(st::score_of(h->roll), *h, h->ls_pnl(cost.amount, fee)) : Perf{}, w.expr, ok};
+  if (weight && r.error.empty())
+    r.error = weight->error.empty() ? weight->fail : weight->error;
+  if (weight && weight->weighted() && r.error.empty()) {
+    const auto &w = *weight;
+    const alpha::factors::EvalStat *eval = w.evaluation(false);
+    const alpha::factors::HoldEval *h = eval ? eval->find_hold(hold) : nullptr;
+    fresh = h && now.same(eval->scope.pool, eval->scope.start_date, eval->scope.end_date, eval->scope.days);
+    Weight x = weight_of(w, h, fee, cost);
     x.bind(te, ft.reparse(w.expr), w.mark.hold);
-    if (ok) {
+    if (x.has) {
       assert(h->n_all > 0);
       x.inpool = static_cast<double>(h->cap) * st::kGroups;
       for (const alpha::factors::YearStat &y : h->years)
@@ -173,11 +177,10 @@ Result res_of(const alpha::factors::FeatureTable &ft, const SpanCache &spans, co
     }
     r.ws.push_back(std::move(x));
   }
-  std::stable_sort(r.ws.begin(), r.ws.end(), [](const Weight &a, const Weight &b) { return a.has != b.has ? a.has : a.score > b.score; });
   const bool seen = opened && r.ret == st::Ret::Excess; // agent 全程超额口径: 正式库里人切成绝对的因子不进它的视野
   r.visible = fresh && seen;
   r.stale = !fresh && seen && r.error.empty();
-  const bool null = r.ws.empty() ? searched : run;
+  const bool null = weight && (weight->expr.empty() || weight->stat);
   r.verdict = !r.error.empty() ? Verdict::Broken : r.best() ? Verdict::Weights
                                                : null       ? Verdict::Null
                                                             : Verdict::Pending;
@@ -287,8 +290,12 @@ struct Desk::Impl {
 
   void rescan_results() {
     results = scan(*ft, *spans, ctx->opened, dir, sc.hold, ctx->fee, ctx->cost, fails);
-    for (Result &r : results)
-      attach_extras(r);
+    for (Result &r : results) {
+      if (r.stale)
+        sweeps.erase(r.file), days.erase(r.file);
+      else
+        attach_extras(r);
+    }
   }
   void rescan_library() { library = scan(*ft, *spans, ctx->opened, formal(), sc.hold, ctx->fee, ctx->cost, {}, &lib_mem); }
 
@@ -456,7 +463,7 @@ LabTask Desk::recalc(std::set<std::string> &seen) const {
       std::vector<alpha::factors::FileJob> jobs;
       for (const std::string &f : files) {
         fs.push_back(alpha::factors::load_factor(dir, f, *factor_scope.ft));
-        jobs.push_back({.file = f});
+        jobs.push_back({.file = f, .focus = b.env.ctx->hold});
       }
       return alpha::factors::run_jobs(factor_scope, b.flow, fs, jobs, save,
                                       {.at = {},
@@ -546,7 +553,7 @@ const Result &Desk::absorb(const std::string &file, bool ok, const std::string &
   return res(file);
 }
 
-Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
+Adopted Desk::check_adopt(const std::string &name, const Gate &g, bool dry) const {
   assert(impl_->ft);
   const Result *r = tried(name);
   if (!r) {
@@ -563,17 +570,52 @@ Adopted Desk::adopt(const std::string &name, const Gate &g, bool dry) {
         return {.is = Adopt::Twin, .why = "与正式库因子 `" + l.name + "` 同式" + (l.visible ? "" : " (不在本作用域的可见范围, 列表里不列)"), .r = r};
   if (std::string why = gate_miss(g, *r); !why.empty())
     return {.is = Adopt::Missed, .why = std::move(why), .r = r};
-  if (!copy)
-    return {.is = Adopt::Passed, .r = r};
-  const std::optional<std::string> text = disk::hand(impl_->dir.file, impl_->dir.of(r->file));
-  if (!text)
-    return {.why = "候选 `" + name + "` 的文件已不在"};
-  disk::write(formal.file, formal.of(r->file), *text); // 基进全局, 权重进本作用域的池
-  if (const disk::Key k = impl_->dir.of(r->file); disk::exists(impl_->dir.weight, k))
-    disk::write(formal.weight, formal.of(r->file), disk::read(impl_->dir.weight, k));
-  ++alpha::factors::files_gen;
-  impl_->rescan_library();
-  return {.is = Adopt::Kept, .r = r};
+  return {.is = copy ? Adopt::Ready : Adopt::Passed, .r = r};
+}
+
+LabTask Desk::publish(const Result &r, const Gate &gate, ResPtr success) const {
+  assert(!impl_->is_test && r.best());
+  return [formal = impl_->formal(), file = r.file, expr = r.best()->expr, gate, success = std::move(success)](Bay &b) mutable -> Commit {
+    namespace af = alpha::factors;
+    af::FactorScope sc = b.env.factor_scope;
+    af::Factor f = af::load_factor(sc.dir, file, *sc.ft);
+    const auto text = disk::hand(sc.dir.file, sc.dir.of(file));
+    const auto *winner = f.find(b.env.ctx->hold);
+    if (!text || !winner || winner->expr != expr || !winner->weighted())
+      return [](ResPtr, Desk &) { return fail("候选已变动, 请重新核对后提交"); };
+    sc.dir = formal;
+    const af::FileJob job{.file = file, .pts = factor::search::kInit, .publish = true};
+    bool done = false;
+    std::string log;
+    const af::Rc rc = af::run_jobs(sc, b.flow, std::span(&f, 1), std::span(&job, 1), /*save=*/false,
+                                   {.at = [&](af::Core c, const std::string &, size_t, size_t) { b.step(c == af::Core::Search ? LabStep::Search : LabStep::Run); },
+                                    .ran = [&](const af::Factor &, const af::RunTrace &tr) { done = tr.rc == af::Rc::Ok; },
+                                    .log = &log});
+    if (b.cancelled())
+      return {};
+    if (rc != af::Rc::Ok || !done || f.holds.size() != static_cast<size_t>(sc.ft->y.holds.n) ||
+        std::ranges::any_of(f.holds, [&](const af::FactorHold &h) { return h.weighted() && (!h.stat || h.stat->trial || !f.display(h, sc.ft->seg)); }))
+      return [](ResPtr, Desk &) { return fail("正式评估未完成, 未入库"); };
+    const Context &ctx = *b.env.ctx;
+    const af::FactorHold &verified = *f.find(ctx.hold);
+    assert(verified.expr == expr && verified.stat);
+    if (!gate.pass(weight_of(verified, verified.stat->find_hold(ctx.hold), ctx.fee, ctx.cost)))
+      return [](ResPtr, Desk &) { return fail("正式逐行复评未过门槛, 未入库"); };
+    return [formal, text = *text, f = std::move(f), log = std::move(log), success = std::move(success)](ResPtr, Desk &d) {
+      Impl &x = *d.impl_;
+      x.rescan_library();
+      const std::string twin = twin_of_expr(x.ft->reparse(f.tmpl));
+      if (disk::hand(x.dir.file, x.dir.of(f.file)) != text || std::filesystem::exists(formal.path(f.file)) ||
+          std::ranges::any_of(x.library, [&](const Result &l) { return l.twin == twin; }))
+        return fail("候选或正式库已变动, 请重新核对后提交");
+      disk::write(formal.file, formal.of(f.file), text);
+      alpha::factors::save_factor(formal, f);
+      disk::write(formal.log, formal.of(f.file), log);
+      ++alpha::factors::files_gen;
+      x.rescan_library();
+      return success;
+    };
+  };
 }
 
 void Desk::discard(const std::string &file) {

@@ -63,7 +63,7 @@ struct FactorHold {
   SearchMark mark;              // 档 = mark.hold
   std::string expr;             // 该档权重的具体规范串 (含方向); 空 = 搜过无权重
   std::string error;            // 非空 = expr 不合 (解析不过 / 不是模板的实例): 不是权重
-  std::optional<EvalStat> stat; // Run 的统计 (每行一批; 作用域版本不符的略去)
+  std::optional<EvalStat> stat; // 逐行统计: 正式权重读 stat, 会话权重只读 trial
   std::optional<EvalStat> peak; // Run 的择时版 (只择时口径; 各持有期在 stat 的日内 rIC 最高的时刻调仓; tod 同 stat)
   std::string fail;             // 非空 = 本轮 Run 算不出 (stat / peak 空; 不落盘)
   bool weighted() const { return !expr.empty() && error.empty(); }

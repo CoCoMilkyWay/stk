@@ -375,13 +375,15 @@ struct DevBuf {
 };
 
 struct Timer {
-  cudaEvent_t e0, e1;
+  cudaEvent_t e0, split, e1;
   Timer() {
     CU(cudaEventCreate(&e0));
+    CU(cudaEventCreate(&split));
     CU(cudaEventCreate(&e1));
   }
   ~Timer() {
     CU(cudaEventDestroy(e0));
+    CU(cudaEventDestroy(split));
     CU(cudaEventDestroy(e1));
   }
   void begin() { CU(cudaEventRecord(e0)); }
@@ -498,13 +500,17 @@ static void eval_batch(StatSession *ss, const stat::Batch &B, const uint8_t *g, 
     dev.rows = ss->rows.ensure(H * s.T);
   if (out.ric)
     dev.ric = ss->ric.ensure(H * s.T);
-  if (eval_ms)
+  if (eval_ms || out.time)
     ss->tm.begin();
   stat::rank_x(B, g, m, s, out.grid, ss->rx.p, nullptr);
+  if (out.time)
+    CU(cudaEventRecord(ss->tm.split));
   if (out.stats())
     stat::accum(s, ss->rx.p, B.C, ss->lab.L, m, dev, nullptr);
   if (eval_ms)
     *eval_ms = ss->tm.end();
+  else if (out.time)
+    CU(cudaEventRecord(ss->tm.e1));
   if (out.day) {
     const size_t width = s.days() * sizeof(stat::Sum);
     CU(cudaMemcpy2D(out.day, out.stride(s) * sizeof(stat::Sum), dev.day, width, width, lines, cudaMemcpyDeviceToHost));
@@ -515,6 +521,14 @@ static void eval_batch(StatSession *ss, const stat::Batch &B, const uint8_t *g, 
     ss->ric.down(out.ric, H * s.rows());
   if (out.rx)
     ss->rx.down(out.rx, ranks);
+  // 同步回传已等到末事件, 不为分段计时再插入同步点。
+  if (out.time) {
+    float rank = 0.f, stat_ms = 0.f;
+    CU(cudaEventElapsedTime(&rank, ss->tm.e0, ss->tm.split));
+    CU(cudaEventElapsedTime(&stat_ms, ss->tm.split, ss->tm.e1));
+    out.time->rank += rank;
+    out.time->stat += stat_ms;
+  }
 }
 
 void stat_eval(StatSession *ss, const DevPlane *x, const DevPlane *g, const factor::stat::Mode &m, const factor::stat::Span &s, factor::stat::StatOut out) {

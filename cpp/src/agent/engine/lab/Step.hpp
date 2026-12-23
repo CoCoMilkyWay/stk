@@ -5,7 +5,7 @@
 
 namespace agent {
 
-enum class LabStep : uint8_t { Search, // eval_factor 的两段 (其余后台工具只有 End)
+enum class LabStep : uint8_t { Search, // 因子作业的两段 (其余后台工具只有 End)
                                Run,
                                End };
 struct LabStepDef {

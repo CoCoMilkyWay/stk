@@ -3,6 +3,8 @@
 
 #include "alpha/engine/factors/library/StatJson.hpp"
 #include "alpha/engine/factors/model/Table.hpp"
+#include "lib/disk/Disk.hpp"
+#include "lib/disk/Json.hpp"
 #include "lib/factor/expr/Dag.hpp" // build (n_features / n_slots 列)
 
 #include "nlohmann/json.hpp"
@@ -175,8 +177,11 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
         disk::need(ft.parse_template(it->get<std::string>(), wt, frame, err) && wt.canon == t.canon && r == f.ret, "权重: 与基的模板 / 收益口径对不上 (孤儿)");
         const auto run = wj.find("run");
         const auto hs = wj.find("holds");
+        const bool trial = dir.weight == disk::AgentWeightFile;
         for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
           SearchMark mk{.hold = ft.y.holds.k[i]};
+          if (trial && hold_token(mk.hold) != dir.key.hold)
+            continue;
           const auto x = hs->find(std::string(hold_token(mk.hold)));
           if (x == hs->end())
             continue;
@@ -197,10 +202,15 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
             continue;
           }
           h.expr = w.canon;
-          // stat / peak 是派生数据: 作用域版本不符 → 忽略 (不算 BROKEN, 下次 Run 覆盖)
-          for (const auto &[key, dst] : {std::pair{"stat", &h.stat}, std::pair{"peak", &h.peak}})
-            if (EvalStat st; run != wj.end() && x->contains(key) && load_eval(*run, x->at(key), ft.seg, st))
-              *dst = std::move(st);
+          const auto read_stat = [&](const char *key, std::optional<EvalStat> &dst) {
+            if (EvalStat st{.trial = trial}; run != wj.end() && x->contains(key) && load_eval(*run, x->at(key), ft.seg, st)) {
+              assert(!trial || (st.n_hold() == 1 && st.find_hold(mk.hold)));
+              dst = std::move(st);
+            }
+          };
+          read_stat(trial ? "trial" : "stat", h.stat);
+          if (!trial)
+            read_stat("peak", h.peak);
         }
         return true;
       }))
@@ -212,6 +222,7 @@ void save_factor(const FactorDir &dir, const Factor &f) {
   assert(!f.tmpl.empty() && "只有模板解析过的因子有权重");
   ojson hs = ojson::object(), run;
   for (const FactorHold &h : f.holds) {
+    assert(dir.weight != disk::AgentWeightFile || (f.holds.size() == 1 && hold_token(h.mark.hold) == dir.key.hold && !h.peak));
     ojson o = disk::json_of(h.mark);
     if (!h.expr.empty())
       o["expr"] = h.expr;
@@ -220,7 +231,10 @@ void save_factor(const FactorDir &dir, const Factor &f) {
         const ojson r = disk::json_of((*st)->scope);
         assert((run.is_null() || run == r) && "各档 stat / peak 同一作用域");
         run = r;
-        o[key] = disk::json_of(**st);
+        assert((*st)->trial == (dir.weight == disk::AgentWeightFile));
+        assert(!(*st)->trial || (st == &h.stat && (*st)->n_hold() == 1 && (*st)->find_hold(h.mark.hold)));
+        // 会话从盘上读回后判门槛, 不在比较前舍入 mono 和换手。
+        o[(*st)->trial ? "trial" : key] = disk::json_of(**st, (*st)->trial ? disk::Digits::Full : disk::Digits::Sig4);
       }
     hs[std::string(hold_token(h.mark.hold))] = std::move(o);
   }

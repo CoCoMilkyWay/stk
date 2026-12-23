@@ -101,7 +101,8 @@ private:
   uint64_t epoch_ = 0;
 };
 
-// 第一拍 (唯一的作业入口) = 定域 (评估域 + 开库) → plan_job
+// 第一拍 open_job = bind_job (定域 + 开库) → plan_job。Search 定域后按候选森林逐趟排块。
+Rc bind_job(Lease &F, const FactorScope &sc, Need n, Job &j);
 Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j);
 // 排块 = 按作业的需求 j.n 在评估域上排预算 (整期一块装不下即封顶年数, Empty) → 分块计划 j.P; 定域后改了需求即重排
 Rc plan_job(Lease &F, Job &j);

@@ -177,7 +177,7 @@ void Rig::bind(const Ground &g, const Scope &sc, bool test) {
     notes.load(test);
 }
 
-bool Rig::refresh() {
+bool Rig::refresh(bool gpu) {
   if (refreshing_)
     return true;
   LabTask task = desk.recalc(refreshed_);
@@ -185,7 +185,7 @@ bool Rig::refresh() {
     return false;
   assert(!lab.busy());
   refreshing_ = true;
-  lab.send({.batch = true, .env = desk.env(), .task = std::move(task)});
+  lab.send({.batch = true, .env = desk.env({}, gpu), .task = std::move(task)});
   return true;
 }
 

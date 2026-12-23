@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -104,6 +105,8 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
   if (order)
     order->reset(s, out.rx, out.grid);
   const int start = out.rx ? 0 : s.t_lo;
+  using Clock = std::chrono::steady_clock;
+  const auto t0 = Clock::now();
   ex.rows(out.rx ? out.grid.rows(s) : s.rows() / out.grid.step, [&](int i0, int i1, int tid) {
     uint16_t tmp[kMaxA];
     for (int i = i0; i < i1; ++i) {
@@ -121,6 +124,9 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
         }
     }
   });
+  const auto t1 = Clock::now();
+  if (out.time)
+    out.time->rank += std::chrono::duration<double, std::milli>(t1 - t0).count();
   if (!full)
     return;
   ex.rows(D, [&](int d0, int d1, int) {
@@ -143,6 +149,8 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
       }
     }
   });
+  if (out.time)
+    out.time->stat += std::chrono::duration<double, std::milli>(Clock::now() - t1).count();
 }
 
 // 一批候选共用一张工作平面。单候选可直接把秩写入出口。

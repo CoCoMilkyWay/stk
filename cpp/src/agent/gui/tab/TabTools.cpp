@@ -178,7 +178,7 @@ void render_tab_tools(const state::SharedData &data, agent::Tool tool, const age
   if (!held && b.desk.scope() != sc) {
     b.bind(app::ground_of(data), sc, false);
     b.timeline.clear();
-    b.refresh();
+    b.refresh(gpu);
   }
   if (b.desk.scope() != sc) {
     warn(where + "与工作台在跑的调用所用的不同, 等它做完或停止");

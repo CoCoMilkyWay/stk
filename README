@@ -45,7 +45,7 @@ GUI布局:
           all.bar 是根库: 日行 → 选股表 → 子池 Bar 与篮子; 每池 Bar 定同池 Lob 的成员。Beta → Style 试参数, 写池表才建相应的库表项
   标定    Beta → Risk: 公告与个股事件 × all.bar → 各池风控模型; 后台日结按近期事件与交易日历挂牌, 不用进页
           Alpha → Cost: 盘口作目标、Bar 列作输入 → 吃单成本模型; 评估时估冲击, 记入换手流水而非收益标签。两模型都手动训练
-  ③ 因子  全局因子基 (模板) ─(Search)─► 各池各档权重 (带方向的具体式) ─(Run)─► 各评估持有期的统计与调仓缓冲本; Agent 候选同路, 提交达标才入库
+  ③ 因子  全局因子基 (模板) ─(Search)─► 各池各档权重 (带方向的具体式) ─(Run)─► 各评估持有期的统计与调仓缓冲本; Agent 候选只评会话档, 达标提交才补全入库
   ④ 组合  权重 × 评估持有期 × 缓冲本 → 组合条目 → 可成交账 (含成本); 个股与篮子另有 PriceLib 价格线 (不问成交), Market 按日并集轴投影
           个股历史 = all.bar → 基本面补段 → 新浪归档, 当日接 StockRoute; 外盘只靠 ForeignRoute 积累历史, 不随 A 股日脊截断
   ⑤ 实盘  正式 Bar 续算点 + 临时整日 + 新浪今日分钟 → 日内特征库 (不落盘) → 池根秩 → 组合评分 / 各因子缓冲本 → Board 试算与调仓
@@ -678,7 +678,7 @@ stk/
 │   │   │   │   │   ├── library/                        # 🎯 因子基 (全局, 手写) × 权重 (逐池, 程序写); 基坏标 BROKEN 不删, 权重对不上模板或 type 即删
 │   │   │   │   │   │   ├── File.hpp                    # 🎯 load_factor ⇄ save_factor: Factor.holds 每档一份 FactorHold; 无档 = 未搜, 有评估期无 expr = 搜过无权重, 有式才有 Run 结局
 │   │   │   │   │   │   │                               # · rows_of 按权重出行, 身份 file#档 (无权重 file#-); unsearched_levels 逐层数未搜全的基
-│   │   │   │   │   │   └── StatJson.hpp                # 🎯 EvalStat 双向 io(Ar &, T &), 4 位有效; stat_ver 不符即弃统计
+│   │   │   │   │   │   └── StatJson.hpp                # 🎯 EvalStat 双向 io(Ar &, T &), 正式统计 4 位有效、trial 判门槛留全精度; stat_ver 不符即弃统计
 │   │   │   │   │   ├── load/                           # 🎯 一份计算面、多种块消费者: open_job 定域分块, run_job 跑一趟, eval_job 合两拍; 整期、分块、多趟只改需求与日窗
 │   │   │   │   │   │   ├── Flow.hpp                    # 🎯 FactorFlow 携优先级 / 进度 / 取消排队 ⇄ Lease 独占计算面, 结局 Rc
 │   │   │   │   │   │   ├── Domain.hpp                  # 🎯 叶集与作用域定评估期、预热和资产轴
@@ -687,25 +687,25 @@ stk/
 │   │   │   │   │   │   └── Load.hpp                    # 🎯 进程唯一 Store 持线程池、读端、宿主平面 LRU 与常驻 ExecSpace; Store::pin 钉 X / Y 成 Block, 在用平面不逐
 │   │   │   │   │   │                                   # · Domain = 所用库落盘日交集最近 N 年 + 预热 × 因子池 A 轴; 预热取 10% 与 kMaxD 行之大
 │   │   │   │   │   │                                   # · Need = X 叶 + YSpec + 前后带 + Bytes (格 / 行 / 日); plan_job 按内存与显存预算切整日块, Job 定后只读
-│   │   │   │   │   │                                   # · 块 = 前带 (回看 / lag / 交接链) | 统计日 [s0,s1) | 后带 (续持 / 平仓); 只拼中段, 分块 ≡ 整期
+│   │   │   │   │   │                                   # · 块 = 前带 (首块预热, 后续回看 / lag / 交接链) | 统计日 [s0,s1) | 后带 (续持 / 平仓); 只拼中段, 分块 ≡ 整期
 │   │   │   │   │   │                                   # · X 从各叶所在库取值 ⇄ Y 从因子池 Bar 取门控、成交码 eo、各档标签与逐行 mk / cap; 要冲击即现算全部 [金额段][侧]
 │   │   │   │   │   │                                   # · read_days 逐日共装两侧; leaf_day / gate_day 只认 PlanAt::of 和行段, 整日装盘上块 ⇄ 逐拍装内存新行
 │   │   │   │   │   │                                   # · Pass::need → init → 每块 block → finish; ForestPass 算根 ⇄ BasketPass 算账, 块后另取平面或做归约用 tap
 │   │   │   │   │   ├── evaluate/                       # 🎯 探针与森林执行
 │   │   │   │   │   │   ├── Probe.hpp                   # 🎯 探针按根组合, need 取并集。趟级 init ⇄ finish, 块级 open 给 StatOut 写视图 ⇄ close 收 RootView 读视图, 其间可旁收行 / 格
 │   │   │   │   │   │   │                               # · HoldP 直收逐日 Sum (Search 只要它), TurnP 记两端流水, AlphaP / IcPdfP 记分布与日内 rIC, NavP 收分层 / 尾部 / 多空日线
-│   │   │   │   │   │   │                               # · CoverP 看覆盖, BufGridP 扫缓冲全格, 同根共用 RankOrder; 只要秩不跑统计行核。EvalProbes::fill 按持有期汇入 EvalStat
+│   │   │   │   │   │   │                               # · TrialProbes 收逐日统计与两端流水; EvalProbes 另收分布、CoverP 覆盖与 BufGridP 缓冲全格, 同根共用 RankOrder
 │   │   │   │   │   │   ├── Forest.hpp                  # 🎯 因子根与纯表达式建立共享子树, 按求值批次组森林
 │   │   │   │   │   │   └── Engine.hpp                  # 🎯 ForestPass<Ps>: Roots::add 返回条目号 → 根号 → 森林批; 因子根按规范串 × Mode 去重, 纯表达式根排末尾, 子树与 LeafId 表跨根共享
 │   │   │   │   │   │                                   # · 每块 bind → eval_block 核值域、走 DAG; CsRank 根只取池内秩时由 Stat 直接排根输入, 需根值则完整求值; 纯表达式根保槽给 tap 取 plane
 │   │   │   │   │   │                                   # · with_backend 只在块内分派 CPU / GPU; 要真持有格或纯表达式根必走 CPU, 其余随作用域
-│   │   │   │   │   │                                   # · 多趟复用同一 Job: Search 首块定参后分趟换候选, Run / Inspect 首趟定时后换 Mode::at
+│   │   │   │   │   │                                   # · Search 首块定参后按各趟实际森林槽数排块, 文件作业最小块超显存预算则用 CPU; Run / Inspect 首趟定时后换 Mode::at
 │   │   │   │   │   └── jobs/                           # 🎯 搜参与评估作业
 │   │   │   │   │       └── Jobs.hpp                    # 🎯 文件作业 run_jobs (Factors / Agent): FileJob 按序, 一核一 Lease, 核间让权; 核只改 Factor, 作业按改动落盘、按档交 Trace
 │   │   │   │   │                                       # · Search 按代入 h 后的模板分组; 首块定有效只数与阈值分位, 现权重和低差异点同评, 不装冲击、不记流水
 │   │   │   │   │                                       # · 每档按中位窗 mono 定方向、取最高分 (同分留现权重); 固定式也经 Search 定向。换档即清该档统计, 随后 Run
 │   │   │   │   │                                       # · Run 共享全部有效权重的森林: stat 每行一批 ⇄ peak 仅 CS 日内层, 各评估持有期在日内均值 rIC 峰调仓再评一趟
-│   │   │   │   │                                       # · Search / Agent 判优用逐行口径; 因子表 / Inspect / 组合账在择时口径取 peak
+│   │   │   │   │                                       # · 会话 focus 只搜、只评目标档, 全期逐行判优, 不算缓冲与 peak; 正式入库保留该权重, 补搜缺档后完整 Run
 │   │   │   │   └── portfolios/                         # 🎯 组合: 同一条目, 回测按腿分账 ⇄ 实盘同池合算根秩、各腿各取缓冲本
 │   │   │   │       ├── model/                          # 🎯 条目与组合解析
 │   │   │   │       │   ├── Entry.hpp                   # 🎯 PortfolioEntry::key = 池 | 层 | 文件 | 定向式 | 评估持有期; BufAt 随条目存, 不入身份键
@@ -759,7 +759,7 @@ stk/
 │   │   │   │   │   ├── Step.hpp                        # 🧩 后台阶段、评估结局与显示名
 │   │   │   │   │   ├── Task.hpp                        # 🧩 LabTask 后台计算 → Commit 回 GUI 收尾
 │   │   │   │   │   ├── Lab.hpp                         # 🧩 ViewEnv = 共享只读 Context + 本次口径与点名候选; Bay 持环境与计算流, 分段交 LabStep, 收尾交 Commit
-│   │   │   │   │   ├── Desk.hpp                        # 🧩 候选台 results ⇄ 正式库 library: stage 备选 → absorb 收评估 → adopt 查重 / 核门槛 / 入库; discard 等 Lab 空闲
+│   │   │   │   │   ├── Desk.hpp                        # 🧩 候选台 results ⇄ 正式库 library: stage 备选 → absorb 收评估 → check_adopt 查重 / 核门槛 → publish 入库; discard 等 Lab 空闲
 │   │   │   │   │   ├── Scope.hpp                       # 🧩 Scope = 池 × 层 × 持有期 × 年数 × 开放集; Opened 映射到叶 / 算子位表, Ground 从进程态摘资产 / 元数据 / 费率与成本口径
 │   │   │   │   │   └── Result.hpp                      # 🧩 权重 Weight ⇄ 参数点 Point 共用定向统计 Perf; Result::gate 取各权重之最, gate_cmp ⇄ gate_miss 同判同述
 │   │   │   │   ├── mind/                               # 🧩 左翼 · 大脑: send / poll / busy / cancel 同形, 只换消息去处
@@ -789,12 +789,12 @@ stk/
 │   │   │   │       ├── doc/                            # 🧩 查研报: Corpus 索引篇与因子, doc.read 按篇懒读全文
 │   │   │   │       ├── note/                           # 🧩 记研究结论与问题
 │   │   │   │       ├── ask_human/                      # 🧩 问研究员: Human 形, 待答再交回
-│   │   │   │       └── finish/                         # 🧩 提交候选, 结束会话
+│   │   │   │       └── finish/                         # 🧩 达标提交交 Lab 补全正式评估, Commit 核对后入库; 自检 / 工作台只查门槛
 │   │   │   ├── app/                                    # 🧩 会话层: Catalog 从进程态取研究条件, Mine 推进时间线; Prompt 给大脑, Journal 给人和存档, Remote 接外部大脑
 │   │   │   │   ├── Catalog.hpp                         # 🧩 catalog 列可用作用域与就绪条件 ⇄ ground_of 摘 Ground; Mine / Remote / GUI 共用
 │   │   │   │   ├── Mine.hpp                            # 🧩 Mine : Rig, advance 按末步决定发信 / 等待 / 执行 / 交回; mind() 选 Chat 或 Inbox, Budget::left 管本段余量
 │   │   │   │   │                                       # · 连续只交本条, 接入 / 回退重建上下文; 失约记一步再要求重交, 停止可续
-│   │   │   │   │                                       # · 库末日推移 → 发信 / 调用前 Rig::refresh → Desk::recalc 按原权重 Run 到当前评估期; 候选回写, 正式库只更新台面
+│   │   │   │   │                                       # · 库末日推移 → 发信 / 调用前 Rig::refresh → Desk::recalc 按原权重重评会话档; 候选回写, 正式库只更新台面
 │   │   │   │   ├── Journal.hpp                         # 🧩 GUI 摘时间线与 Res::save, 后台只写最新快照; 会话可恢复靠 session.json, 日志从事实 LogMark 成文, 读档前 flush
 │   │   │   │   ├── Prompt.hpp                          # 🧩 msg_of 按时间线选模板, turns_of 组对话; 远处结果按 kFoldSteps 成批折成结论, 保留可复用前缀
 │   │   │   │   ├── prompt/                             # 🧩 运行时现读: 消息模板 system / first / result / test / retry, 行与价点 rows, 特征族 families
@@ -884,7 +884,7 @@ stk/
     │   └── portfolios/<name>.json                      #    ④ 组合 {"factors": [{pool, level, file, expr, hold, m, n}]}; expr 含方向, hold 选评估持有期, m / n 选缓冲本
     ├── agent/<main|test>/                              # ③ 旁路: 与 alpha/ 同形的候选 (test = 自检会话, 不入库)
     │   ├── sessions/<pool>/<层>/<持有期>/              #    会话作用域
-    │   │   ├── {factors,weights}/*.json                #    候选基 · 本作用域权重; 提交且达门槛 → alpha/factors/<层>/ · alpha/weights/<pool>/<层>/
+    │   │   ├── {factors,weights}/*.json                #    候选基 · 会话档权重与 trial 统计; 正式库只收完整 stat / peak
     │   │   └── chats/<stamp>/                          #    候选基与本作用域权重; 正式提交过门槛后分入 alpha/ 同名两树
     │   └── notes/{feature,tool,insight,issue}.jsonl    #    session.json 可恢复时间线 · brief.json 菜单摘要 · {system,log,report}.md 给人读
     ├── live/                                           # ⑤ 账户
@@ -904,7 +904,7 @@ stk/
         ├── alpha/                                      # ③
         │   ├── operators.json                          #    算子表快照 (对拍 + 耗时), 与当前 OpTable 不符则重算
         │   ├── cost/YYYYMMDD.bin                       #    盘口样本按日取, 头验 orders 指纹
-        │   └── weights/<pool>/<层>/                    #    search/<因子>.log Search 日志 (每次覆盖)
+        │   └── weights/<pool>/<层>/                    #    search/<因子>.log 搜参与随后 Run 各趟耗时 (每次搜索覆盖; 单独 Run 输出到终端)
         ├── agent/                                      # ③ 旁路
         │   ├── {remote.json,tools/}                    #    本机 MCP 地址 (随监听存活) · 研究工具分模式输出样例
         │   └── <main|test>/sessions/…/search/          #    Search 日志 (同 alpha/weights/…/search/, 作用域多一级 <持有期>)

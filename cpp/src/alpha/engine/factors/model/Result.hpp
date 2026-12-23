@@ -162,6 +162,7 @@ struct EvalStat {
   float valid_pct = 0.f, rank_pct = 0.f; // 池内有效率 / 可秩率 (CoverP)
   std::vector<HoldEval> by_hold;
   MiniPdf alpha_pdf; // alpha 分布 (截尾; Probe AlphaP; 与持有期无关)
+  bool trial = false; // 会话单档判优: 只含逐行统计、流水、分年与滚动窗
   int n_hold() const { return static_cast<int>(by_hold.size()); }
   int index_of(rule::HoldId id) const {
     for (int i = 0; i < n_hold(); ++i)

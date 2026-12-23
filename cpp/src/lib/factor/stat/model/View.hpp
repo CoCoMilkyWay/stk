@@ -7,6 +7,11 @@
 
 namespace factor::stat {
 
+// 宿主累计: CPU 记两轮并行的 wall, GPU 记对应的设备事件。
+struct StatTime {
+  double rank = 0.0, stat = 0.0; // ms
+};
+
 // ---- 视图 ----
 inline constexpr int kMaxBatch = 128; // 一批候选上限 (GPU 走 kernel 参数区: 128 × 16 B = 2 KB)
 struct Plane {                        // 因子平面 [T][A]: 值 + 有效位

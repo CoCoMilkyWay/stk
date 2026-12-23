@@ -52,7 +52,7 @@ struct CatDef {
   bool scope;        // 读本作用域的观察口径 (后台带 ViewEnv; 评估期未就绪不能跑)
   bool batch;        // 后台占批量计算权 (回测); 否则交互
 };
-inline constexpr CatDef kCats[] = {{"观察", "研究", true, false}, {"调参", "研究", true, true}, {"个例", "辅助", true, false}, {"查阅", "辅助", false, false}, {"沟通", "辅助", false, false}, {"收尾", "流程", false, false}};
+inline constexpr CatDef kCats[] = {{"观察", "研究", true, false}, {"调参", "研究", true, true}, {"个例", "辅助", true, false}, {"查阅", "辅助", false, false}, {"沟通", "辅助", false, false}, {"收尾", "流程", true, true}};
 AGENT_ROWS(Cat, kCats, Close);
 
 // 工具: X(枚举, id, 中文名, 类别); 成不成组由它的调度单元的 id 定 (grouped)
@@ -101,7 +101,7 @@ AGENT_ROWS(Box, kBoxes, Finish);
   X(NoteIssue,   "note.issue",   "问题",       Sync,  Note,       run_note,         kIssueArgs,   Res)       \
   X(NoteHelp,    "note.help",    "本组说明",   Sync,  Note,       run_help,         kNoArgs,      Res)       \
   X(AskHuman,    "ask_human",    "问研究员",   Human, AskHuman,   run_ask_human,    kAskArgs,     AskRes)    \
-  X(Finish,      "finish",       "收尾",       Sync,  Finish,     run_finish,       kFinishArgs,  Res)
+  X(Finish,      "finish",       "收尾",       Lab,   Finish,     run_finish,       kFinishArgs,  Res)
 // clang-format on
 
 #define AGENT_TOOL_ID(T, id, cn, F, B, Fn, A, R) T,

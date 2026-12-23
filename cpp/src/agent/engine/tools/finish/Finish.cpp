@@ -1,10 +1,12 @@
 // finish — 收尾: name → 入库 / 未入库 / 不提交 (会话结束) ⇄ 没收尾 (name 不是本作用域的候选 / 已在正式库 / 与正式库的因子同式, 会话照常)
 #include "agent/engine/tools/finish/Finish.hpp"
 #include "agent/engine/lab/Desk.hpp"
+#include "agent/engine/rig/Action.hpp"
 #include "agent/engine/rig/Feed.hpp"
 
 #include <cassert>
 #include <cmath>
+#include <utility>
 
 namespace agent {
 
@@ -14,7 +16,7 @@ namespace {
 constexpr const char *kEnd = "会话结束";
 } // namespace
 
-ResPtr run_finish(const Call &c, Seat &s) {
+Prep run_finish(const Call &c, Seat &s) {
   const std::string name = c.str("name");
   // 模式的中文名即结局与折叠后那句; 结束会话的 (入库 / 未入库 / 不提交) 记提交与入库, 没收尾的不记 (ok=false)
   const auto out = [&](Mode m, std::string line, bool dry = false) {
@@ -25,11 +27,11 @@ ResPtr run_finish(const Call &c, Seat &s) {
     if (r->ok)
       r->fx = {.submitted = name, .adopted = m == Mode::FinishSubmit, .finish = true};
     r->pg.line(std::move(line));
-    return r;
+    return Prep{.res = std::move(r)};
   };
   if (name.empty())
     return out(Mode::FinishNone, std::string("不提交; ") + kEnd);
-  const Adopted a = s.desk.adopt(name, s.gate, s.dry());
+  const Adopted a = s.desk.check_adopt(name, s.gate, s.dry());
   switch (a.is) {
   case Adopt::Absent:
     return out(Mode::FinishFail, "name: " + a.why + " (find.tried 查名字); 会话照常, 改 name 重交");
@@ -40,8 +42,13 @@ ResPtr run_finish(const Call &c, Seat &s) {
   case Adopt::Missed:
     return out(Mode::FinishMiss, "`" + name + "` 未入库 (" + a.why + "); 留在会话记录里, " + kEnd);
   case Adopt::Passed:
-  case Adopt::Kept:
-    return out(Mode::FinishSubmit, "`" + name + "` 达门槛 (" + gate_cmp(s.gate, *a.r) + "), " + (a.is == Adopt::Kept ? "已入正式库; " : "本会话只查门槛, 不拷进正式库; ") + kEnd, a.is == Adopt::Passed);
+  case Adopt::Ready: {
+    const bool dry = a.is == Adopt::Passed;
+    Prep p = out(Mode::FinishSubmit, "`" + name + "` 达门槛 (" + gate_cmp(s.gate, *a.r) + "), " + (dry ? "本会话只查门槛, 不拷进正式库; " : "已入正式库; ") + kEnd, dry);
+    if (!dry)
+      p.task = s.desk.publish(*a.r, s.gate, std::move(p.res));
+    return p;
+  }
   }
   assert(false && "未知提交结局");
   return {};

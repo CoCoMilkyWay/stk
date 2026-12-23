@@ -1,4 +1,4 @@
-// 评估结果 (EvalStat) 的 JSON 清单: io(Ar &, T &) 两向一份 (载体与入口见 lib/disk/Json.hpp: JsonOut ⇄ JsonIn, json_of ⇄ json_to; 浮点 4 位有效).
+// 评估结果 (EvalStat) 的 JSON 清单: io(Ar &, T &) 两向一份 (lib/disk/Json.hpp); 正式统计 4 位有效, 会话 trial 全精度。
 //   文件只落读文件行的地方 (因子表列 / 悬停表 / Inspect 期限结构 / agent 结果) 用得到的字段, 不多不少; 没落的字段载入后为 0, 文件行上不可读.
 //   布局 = 清单: 权重文件顶层 run = 作用域 (StatScope, 首键 stat_ver) ⇄ holds[档].stat = 一个根的评估 (EvalStat):
 //     标量 valid_pct / rank_pct / eval_ms + 逐持有期 [n_hold] 各段: holds (HoldStat 定序数组: 档 + 调仓时刻 + 4 计数 + detail::fields 序浮点 + group) / turn (整组多空本 TurnFlow 字段) /
@@ -106,8 +106,10 @@ void io(Ar &ar, StatScope &s) {
 // 一个根的评估 (holds[档].stat; 作用域另在 run)
 template <class Ar>
 void io(Ar &ar, EvalStat &s) {
-  ar("valid_pct", s.valid_pct);
-  ar("rank_pct", s.rank_pct);
+  if (!s.trial) {
+    ar("valid_pct", s.valid_pct);
+    ar("rank_pct", s.rank_pct);
+  }
   ar("eval_ms", s.eval_ms);
   if constexpr (Ar::kLoad)
     s.by_hold.clear();
@@ -121,10 +123,12 @@ void io(Ar &ar, EvalStat &s) {
   });
   const auto each = [&](const char *key, auto &&fn) { disk::fixed(ar, key, count, [&](size_t k) { fn(s.by_hold[k]); }); };
   each("turn", [&](HoldEval &h) { ar.row(nullptr, [&] { io(ar, h.turn); }); });
-  each("buf", [&](HoldEval &h) { ar.row(nullptr, [&] { io(ar, h.buf); }); });
-  each("ic_pdf", [&](HoldEval &h) { ar.obj(nullptr, [&] { io(ar, h.ic_pdf); }); });
-  each("tod", [&](HoldEval &h) { io(ar, h.tod); });
-  ar.obj("alpha_pdf", [&] { io(ar, s.alpha_pdf); });
+  if (!s.trial) {
+    each("buf", [&](HoldEval &h) { ar.row(nullptr, [&] { io(ar, h.buf); }); });
+    each("ic_pdf", [&](HoldEval &h) { ar.obj(nullptr, [&] { io(ar, h.ic_pdf); }); });
+    each("tod", [&](HoldEval &h) { io(ar, h.tod); });
+    ar.obj("alpha_pdf", [&] { io(ar, s.alpha_pdf); });
+  }
   each("years", [&](HoldEval &h) {
     std::vector<YearStat> &ys = h.years;
     size_t n = ys.size();

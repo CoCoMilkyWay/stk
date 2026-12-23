@@ -31,7 +31,7 @@ struct Rig {
   Seat seat(const Gate &gate, std::string_view session, bool gpu); // 本调用 = 末步的
   void bind(const Ground &g, const Scope &sc, bool test);          // 绑作用域 (须 Lab 闲着): 候选台重绑 + 全局记录按目录载入; 时间线不动
   void flush();
-  bool refresh(); // 统计不在当前评估期上的已试候选 / 正式库按原权重在当前评估期上重算 (Desk::recalc 交 Lab, 每个每次绑定至多一回); true = 在算
+  bool refresh(bool gpu); // 已试候选 / 正式库按原权重在当前评估期重算会话档 (每次绑定至多一回); true = 在算
 
   bool open_act(Seat &s); // 开拍; true = 当场做完 (Sync, 或备料即收尾的 Lab)
   bool pump_act();        // 收 Lab 的 tick (分段 / 收尾; 重算收尾即重扫候选); true = 末步调用刚做完

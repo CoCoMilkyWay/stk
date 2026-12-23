@@ -4,6 +4,7 @@
 #include "features/engine/store/file/Pools.hpp"
 
 #include "alpha/engine/factors/evaluate/Engine.hpp"
+#include "alpha/engine/factors/load/Job.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/base/text/Format.hpp"
 #include "lib/factor/search/Config.hpp"
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -49,15 +51,54 @@ double secs(Clock::time_point t0) { return std::chrono::duration<double>(Clock::
 struct RunLog {
   std::ofstream f;
   Clock::time_point t0;
+  std::string *buffer = nullptr;
+  bool active() const { return buffer || f.is_open(); }
   __attribute__((format(printf, 2, 3))) void operator()(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     const std::string s = vstrf(fmt, ap);
     va_end(ap);
-    f << strf("[%8.1fs] ", secs(t0)) << s << '\n';
-    f.flush();
+    const std::string line = strf("[%8.1fs] ", secs(t0)) + s + '\n';
+    if (buffer)
+      *buffer += line;
+    else
+      f << line << std::flush;
   }
 };
+
+struct PassTime : StageMs {
+  Clock::time_point start = Clock::now();
+  int blocks = 0, days = 0, loaded = 0;
+  void operator()(const Block &c) {
+    ++blocks;
+    days += c.s.days(), loaded += c.ck.days();
+    load += c.ms.load, transfer += c.ms.transfer, dag += c.ms.dag;
+    eval.rank += c.ms.eval.rank, eval.stat += c.ms.eval.stat;
+    turn += c.ms.turn, buf += c.ms.buf;
+  }
+  void report(RunLog &lg, const std::string &file, const char *phase, const char *backend) const {
+    const std::string line = strf("%s (%s): %d 块, 统计 %d / 含带 %d 天; ms: 总计 %.1f, 装载 %.1f, GPU 传输及出口准备 %.1f, DAG %.1f, Rank %.1f, Stat %.1f, Turn %.1f, BufGrid %.1f",
+                                  phase, backend, blocks, days, loaded, 1e3 * secs(start), load, transfer, dag, eval.rank, eval.stat, turn, buf);
+    if (lg.active())
+      lg("%s", line.c_str());
+    else
+      std::printf("[factor] %s %s\n", file.c_str(), line.c_str());
+  }
+};
+
+// 先按实际森林的槽数定工作区。最小块也装不进显存时排给宿主, 不截短评估期或前带。
+template <class Ps>
+Rc plan_pass(Lease &F, Job &j, const ForestPass<Ps> &p) {
+  Need n = p.need();
+  if (!n.dev.empty()) {
+    const int days = j.n.bands.min_days(static_cast<int>(j.dm.days.size()), static_cast<int>(j.dm.warm));
+    const st::Span day{j.seg(), j.A(), factor::geo_of(j.seg())};
+    if (days * n.dev.at(day) > F.S.vram())
+      n = p.need(false);
+  }
+  j.n.work = n.work, j.n.dev = n.dev, j.n.y.ry = n.y.ry;
+  return plan_job(F, j);
+}
 
 std::string slot_text(const space::Slot &s, double v) { return s.integer ? strf("%d", static_cast<int>(v)) : strf("%.4g", v); }
 std::string slot_val(const space::Slot &s, double u) { return slot_text(s, space::to_v(s, u)); }
@@ -179,7 +220,7 @@ struct Searcher {
   std::string why;            // 放弃原因 (Empty / Broken)
 
   Searcher(const FactorScope &s, Lease &l, Factor &x, factor::expr::Expr e, rule::Holds h, const FileJob &spec, SearchTrace &out, RunLog &log)
-      : F(l), sc(s), ft(*s.ft), f(x), e0(std::move(e)), hd(h), seg(ft.seg), pts(spec.pts), tr(out), lg(log), trace(spec.detail ? h.at(*spec.detail) : -1) {
+      : F(l), sc(s), ft(*s.ft), f(x), e0(std::move(e)), hd(h), seg(ft.seg), pts(spec.pts), tr(out), lg(log), trace(spec.focus ? h.at(*spec.focus) : -1) {
     for (int i = 0; i < hd.n; ++i)
       assert(ft.y.has(hd.k[i]) && "Search 的持有期须是字段表标签组之一");
     st::assert_holds(hd, seg);
@@ -223,17 +264,18 @@ struct Searcher {
     r0.add(e0.placeholder(), {f.frame, st::kFwd, f.ret});
     // 作业按模板的森林开 (候选与它同叶同结构; 前带按模板的回看, 自由参数取上界) = 一个候选定域,
     //   按评估域形状算一个候选的常驻统计 → 一趟的候选数, 常驻按它改了重排
-    Need n = ForestPass<SearchProbes>(sc, hd, std::move(r0)).need();
+    const ForestPass<SearchProbes> p(sc, hd, std::move(r0));
+    Need n = p.need();
     n.bands = bands_of(look, hd, seg);
     slots = space::slots_of(e0);
     n_pts = slots.empty() ? 1 : search::n_init(static_cast<int>(slots.size()), pts);
-    if (const Rc rc = open_job(F, sc, std::move(n), job); rc != Rc::Ok)
+    if (const Rc rc = bind_job(F, sc, std::move(n), job); rc != Rc::Ok)
       return rc;
     const Bytes cand = SearchProbes{}.bytes(hd.n);
     const double per = cand.at(dom_shape(job.dm, seg));
     batch = std::clamp(static_cast<int>(kCandFrac * F.S.budget() / per), 1, n_pts + hd.n); // 候选至多 = 采样点 + 各档现权重
     job.n.fixed = cand * batch;
-    if (const Rc rc = plan_job(F, job); rc != Rc::Ok)
+    if (const Rc rc = plan_pass(F, job, p); rc != Rc::Ok)
       return rc;
     const int days = static_cast<int>(job.dm.stat_days());
     const Plan &P = job.P;
@@ -243,19 +285,23 @@ struct Searcher {
       tr.dates = job.dm.stat_dates();
     lg("评估期 %s ~ %s (%d 天, 所用库落盘日交集的最近 %d 年) + 预热 %zu 天; 滚动窗 %d 天 (评估期 / %d)", base::dash(job.dm.first()).c_str(),
        base::dash(job.dm.dates.back()).c_str(), days, sc.years, job.dm.warm, st::roll_win(days), st::kRollParts);
-    lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.n.bands.front, look, st::hold_reach(hd, seg), rule::kChainDays, job.n.bands.back);
+    const int reach = st::hold_reach(hd, seg);
+    lg("前带 %d 天 (模板回看 %d 行 + 持有期 %d 行 + 交接链 %d 天), 后带 %d 天", job.n.bands.front, look, reach, job.n.bands.front - (look + reach + seg - 1) / seg, job.n.bands.back);
     lg("数据: %d 只 × %d 天, 特征 %d 列, 标签 %d 列; 每日 %.2f + %.2f MB (装载 + 工作区)", A, days, static_cast<int>(job.n.x.size()), hd.n, P.load / kMiB, P.work / kMiB);
-    lg("预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 定域 + 开库 + 分块 %.1fs", P.host / kMiB,
-       sc.gpu ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_work() <= P.host ? "是" : "否 (逐块重读)",
+    lg("模板预算: 内存 %.0f MB%s; %zu 块 (每块 ≤ %d 天), 全部常驻 %s; 每趟 ≤ %d 候选 (每个常驻 %.1f MB), 每张森林 ≤ %d 候选; 定域 + 开库 + 分块 %.1fs", P.host / kMiB,
+       P.vram > 0 ? strf(", 显存 %.0f MB", P.vram / kMiB).c_str() : "", P.chunks.size(), P.D, P.cache + P.max_work() <= P.host ? "是" : "否 (逐块重读)",
        batch, per / kMiB, batch_of(sc.gpu), secs(t0));
     return Rc::Ok;
   }
 
   // 首块上定自由参数区间 (各趟日窗 kHead): 池内平均有效资产数 (GatePass) → 槽 → 阈值槽分位表 (槽间依次相依: 一槽一趟)
   Rc qtabs() {
+    if (slots.empty())
+      return Rc::Ok;
+    PassTime time;
     GatePass gp;
     F.progress.at(base::ProgressLevel::Prep, 1, 1); // 定参各步: 首块有效数 (1) + 各阈值槽分位表 (槽数要等这一步才知)
-    if (const Rc rc = run_job(F, job, gp, NoTap{}, kHead); rc != Rc::Ok)
+    if (const Rc rc = run_job(F, job, gp, time, kHead); rc != Rc::Ok)
       return rc;
     const double a_eff = gp.a_eff;
     space::set_ranges(slots, e0, seg, a_eff);
@@ -271,15 +317,16 @@ struct Searcher {
     for (size_t jj = slots.size(); jj-- > 0;)
       if (space::needs_qtab(slots[jj])) {
         F.progress.at(base::ProgressLevel::Prep, ++i_q, 1 + n_q);
-        if (const Rc rc = qtab(slots[jj]); rc != Rc::Ok)
+        if (const Rc rc = qtab(slots[jj], time); rc != Rc::Ok)
           return rc;
       }
     F.progress.at(base::ProgressLevel::Prep, 0, 0);
+    time.report(lg, f.file, "Search 定参", "cpu");
     return Rc::Ok;
   }
 
   // 阈值槽 sl 的分位表: 中性式里该槽算子的输入子式 = 纯表达式根, 一趟取它在块 0 抽样行上的池内值
-  Rc qtab(space::Slot &sl) {
+  Rc qtab(space::Slot &sl, PassTime &time) {
     const factor::expr::Expr ec = space::neutral(e0, slots, seg);
     const factor::expr::Node &nd = ec.nodes[static_cast<size_t>(sl.node)];
     assert(factor::expr::kOps[nd.op].arity >= 1);
@@ -293,6 +340,7 @@ struct Searcher {
             F, job, q,
             [&](const Block &c) {
               assert(c.k == 0 && "分位表只取首块");
+              time(c);
               const factor::HostPlane *p = q.plane(F, k);
               if (!p)
                 return;
@@ -364,11 +412,11 @@ struct Searcher {
     return cands.empty() ? give_up(Rc::Empty, "采样点无一参数合法 (值域互斥?), 文件不动") : Rc::Ok;
   }
 
-  // 候选按趟 (全期, 每趟 ≤ batch 个): 候选 = 因子条目 (规范串各不同, 条目号 = 趟内候选序), 作业已按 batch 排好, 直接跑; 每趟森林走一遍, Stat 本组各档各一份.
+  // 候选按趟 (全期, 每趟 ≤ batch 个): 候选 = 因子条目 (规范串各不同, 条目号 = 趟内候选序), 按这一趟的森林排块, Stat 本组各档各一份.
   //   正向评 (模板不带方向; 收益口径 = 因子文件 type), 逐根逐档自动定向 (HoldP::orient): 该档号为负即该档的规范串加前导 '-'. 全部趟的根都坏 = Broken
   Rc evaluate() {
-    const Clock::time_point t0 = Clock::now();
-    double load_s = 0.0;
+    PassTime time;
+    double units = 0;
     bool any = false;
     std::string broken;
     const size_t B = static_cast<size_t>(batch);
@@ -382,7 +430,12 @@ struct Searcher {
         HoldP &hp = q.at<HoldP>();
         hp.orient = true, hp.trace = trace;
       });
-      if (const Rc rc = run_job(F, job, p, [&](const Block &c) { load_s += c.load_s; }); rc != Rc::Ok) {
+      if (const Rc rc = plan_pass(F, job, p); rc != Rc::Ok)
+        return rc;
+      units += static_cast<double>((b1 - b0) * job.P.chunks.size());
+      lg("候选 %zu ~ %zu: %s, %zu 块, 首块统计 %zu 天, 每块至多 %d 天", b0 + 1, b1, backend_name(!job.n.dev.empty()), job.P.chunks.size(),
+         job.P.chunks.front().s1 - job.P.chunks.front().s0, job.P.D);
+      if (const Rc rc = run_job(F, job, p, time); rc != Rc::Ok) {
         if (rc != Rc::Broken)
           return rc;
         broken = p.why(0, rc, job);
@@ -403,9 +456,8 @@ struct Searcher {
     if (trace >= 0)
       std::ranges::stable_sort(ranks[trace].top, Ranking::better);
     const size_t passes = (cands.size() + B - 1) / B;
-    const double n = static_cast<double>(cands.size() * job.P.chunks.size()), pass_s = secs(t0);
-    lg("评完: %zu 候选 (%zu 趟) × %zu 块 × %d 档, %.1fs (装载 %.1fs, 评估 %.1f ms/候选·块)", cands.size(), passes, job.P.chunks.size(), hd.n, pass_s, load_s,
-       1e3 * (pass_s - load_s) / n);
+    lg("评完: %zu 候选 (%zu 趟) × %d 档, 评估 %.1f ms/候选·块", cands.size(), passes, hd.n, (1e3 * secs(time.start) - time.load) / units);
+    time.report(lg, f.file, "Search 候选", passes == 1 ? backend_name(!job.n.dev.empty()) : "逐趟");
     return Rc::Ok;
   }
 
@@ -444,18 +496,20 @@ struct Searcher {
 };
 
 // 日志 (每因子一份, 每次 Search 覆盖): 头 = 因子 / 模板 / 作用域 / 所搜各档
-RunLog open_log(const FactorScope &sc, const Factor &f, const rule::Holds &hd, size_t n_jobs) {
-  const std::filesystem::path path = sc.dir.log_path(f.file);
-  std::filesystem::create_directories(path.parent_path());
-  RunLog lg{std::ofstream(path, std::ios::trunc), Clock::now()};
-  assert(lg.f.is_open() && "Search log 打不开");
+void open_log(RunLog &lg, const FactorScope &sc, const Factor &f, const rule::Holds &hd, size_t n_jobs) {
+  if (!lg.buffer) {
+    const std::filesystem::path path = sc.dir.log_path(f.file);
+    std::filesystem::create_directories(path.parent_path());
+    lg.f.open(path, std::ios::trunc);
+    assert(lg.f.is_open() && "Search log 打不开");
+  }
+  lg.t0 = Clock::now();
   const std::time_t now = std::time(nullptr);
   char ts[32];
   std::strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
   lg("Search %s  @ %s", f.file.c_str(), ts);
   lg("模板: %s", f.tmpl.c_str());
   lg("后端 %s, 池 %s, 收益口径 %s; 持有期 %s → %zu 个作业 (落 h 后模板相同的档同一个)", backend_name(sc.gpu), sc.pool.c_str(), st::ret_name(f.ret), holds_name(hd).c_str(), n_jobs);
-  return lg;
 }
 
 // ============================================================================
@@ -495,41 +549,8 @@ void land(const ForestPass<Ps> &p, Rc rc, const Job &j, std::span<FactorHold *co
   }
 }
 
-// 一个因子的有效权重档 = 森林的条目 (条目 e ↔ 档 ws[e] ↔ 因子 refs[e]), 同一作业两趟同形, 只差各条目的调仓时刻 refs[e].at, 结局同一个 land:
-//   stat = 每行一批 (作业按这一趟开) ⇄ peak = 择时口径 (timed) 只评 stat 算得出的档, 各取 stat 那一趟同根的调仓时刻 (ForestPass::peak)
-//   (同根的档调仓时刻相同, 去重即并: 根数不增, 叶 / 持有期同; 日内 rIC 小图沿用 stat 的: 全部开仓行)
-template <class Ps>
-Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::HoldId> day, RunTrace &tr) {
-  constexpr bool kDay = std::is_same_v<Ps, DayProbes>;
-  const FeatureTable &ft = *sc.ft;
-  const rule::Holds &hd = ft.y.holds;
-  std::vector<FactorHold *> ws;
-  std::vector<FactorRef> refs;
-  for (FactorHold &o : f.holds)
-    if (o.weighted())
-      ws.push_back(&o), refs.push_back({.expr = o.expr, .frame = f.frame, .ret = f.ret});
-  assert(!ws.empty() && "Run 只接有有效权重的因子");
-
-  ForestPass<Ps> p(sc, hd, Roots(ft, refs), [&]([[maybe_unused]] Ps &q) {
-    if constexpr (kDay)
-      q.template at<NavP>().only = *day;
-  });
-  Job j;
-  tr = RunTrace{.rc = eval_job(F, sc, p, j)};
-  if (aborted(tr.rc))
-    return tr.rc;
-  land(p, tr.rc, j, ws);
-  if (tr.rc != Rc::Ok)
-    return tr.rc;
-  if constexpr (kDay) {
-    tr.dates = j.dm.stat_dates();
-    for (size_t k = 0; k < ws.size(); ++k)
-      if (const FactorHold &o = *ws[k]; o.stat)
-        tr.holds.push_back(day_of(p.probes(static_cast<int>(k)), *o.stat, o.mark.hold, *day));
-  }
-  if (!timed(f.frame, ft.seg))
-    return tr.rc;
-
+// 择时只评逐行统计成功的权重, 调仓时刻与日内 rIC 均取自第一趟。
+Rc run_peak(Lease &F, const Job &j, ForestPass<RunProbes> &p, std::span<FactorHold *const> ws, std::span<const FactorRef> refs, PassTime &time) {
   std::vector<FactorHold *> ok;
   std::vector<FactorRef> at;
   std::vector<const Tod *> all_rows;
@@ -540,12 +561,54 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::Hold
       at.back().at = p.peak(static_cast<int>(k));
     }
   if (ok.empty())
-    return tr.rc;
-  ForestPass<RunProbes> q(sc, hd, Roots(ft, at));
-  tr.rc = run_job(F, j, q);
+    return Rc::Ok;
+  ForestPass<RunProbes> q(*j.sc, j.hd(), Roots(j.ft(), at));
+  const Rc rc = run_job(F, j, q, time);
+  if (!aborted(rc))
+    land(q, rc, j, ok, all_rows);
+  return rc;
+}
+
+// 森林条目 e ↔ 权重 ws[e]。会话只评目标档, 正式作业评全部档并按需择时。
+template <class Ps>
+Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::HoldId> focus, RunTrace &tr, RunLog &lg) {
+  PassTime time;
+  const FeatureTable &ft = *sc.ft;
+  const rule::Holds hd = focus ? rule::Holds::of({*focus}) : ft.y.holds;
+  std::vector<FactorHold *> ws;
+  std::vector<FactorRef> refs;
+  for (FactorHold &o : f.holds)
+    if (o.weighted() && hd.has(o.mark.hold))
+      ws.push_back(&o), refs.push_back({.expr = o.expr, .frame = f.frame, .ret = f.ret});
+  assert(!ws.empty() && "Run 只接有有效权重的因子");
+  ForestPass<Ps> p(sc, hd, Roots(ft, refs), [&]([[maybe_unused]] Ps &q) {
+    if constexpr (std::is_same_v<Ps, DayProbes>)
+      q.template at<NavP>().only = *focus;
+  });
+  Job j;
+  tr = RunTrace{.rc = bind_job(F, sc, p.need(), j)};
+  if (tr.rc == Rc::Ok)
+    tr.rc = plan_pass(F, j, p);
+  if (tr.rc == Rc::Ok)
+    tr.rc = run_job(F, j, p, time);
   if (aborted(tr.rc))
     return tr.rc;
-  land(q, tr.rc, j, ok, all_rows);
+  land(p, tr.rc, j, ws);
+  time.report(lg, f.file, focus ? "Run 会话" : "Run 逐行", backend_name(!j.n.dev.empty()));
+  if (tr.rc != Rc::Ok)
+    return tr.rc;
+  if constexpr (std::is_same_v<Ps, DayProbes>) {
+    tr.dates = j.dm.stat_dates();
+    for (size_t k = 0; k < ws.size(); ++k)
+      if (const FactorHold &o = *ws[k]; o.stat)
+        tr.holds.push_back(day_of(p.probes(static_cast<int>(k)), *o.stat, o.mark.hold, *focus));
+  } else if constexpr (std::is_same_v<Ps, RunProbes>) {
+    if (timed(f.frame, ft.seg)) {
+      PassTime peak;
+      tr.rc = run_peak(F, j, p, ws, refs, peak);
+      peak.report(lg, f.file, "Run peak", backend_name(!j.n.dev.empty()));
+    }
+  }
   return tr.rc;
 }
 
@@ -553,12 +616,16 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::Hold
 // 两核: Search ⇄ Run (只给 run_jobs; 结局直写 f, 细节进 tr; 返回 中断 (Cancel / Stale) 否则 tr.rc)
 // ============================================================================
 
-// 恒搜本层全部标签档 (sc.ft->y.holds = hold_ok 矩阵的本层行); pts = 力度; 逐档见 tr.holds, 中断时已搜完的作业已写进 f (tr.rc 随之 Ok)
-Rc search_factor(const FactorScope &sc, Lease &F, Factor &f, const FileJob &spec, SearchTrace &tr) {
+// 会话单搜一档, 入库保留过门槛的权重并补搜其余档。
+Rc search_factor(const FactorScope &sc, Lease &F, Factor &f, const FileJob &spec, SearchTrace &tr, RunLog &lg) {
   TRACE_N("Search");
   assert(f.searchable() && "Search 只接模板解析过的因子");
-  const rule::Holds hd = sc.ft->y.holds;
-  assert(hd.n > 0 && "本层无标签档, 不能搜");
+  const rule::Holds &all = sc.ft->y.holds;
+  rule::Holds hd;
+  for (int i = 0; i < all.n; ++i)
+    if ((!spec.focus || all.k[i] == *spec.focus) && (!spec.publish || !f.find(all.k[i])))
+      hd = hd.with(all.k[i]);
+  assert(hd.n > 0 && "无待搜标签档");
   tr = SearchTrace{};
   std::vector<std::pair<factor::expr::Expr, rule::Holds>> js; // 作业 = (落 h 后的模板, 其档); 档序
   for (int i = 0; i < hd.n; ++i)
@@ -569,7 +636,7 @@ Rc search_factor(const FactorScope &sc, Lease &F, Factor &f, const FileJob &spec
       js.emplace_back(sc.ft->reparse(factor::expr::bind_hold(tmpl, hd.k[i])), rule::Holds::of({hd.k[i]}));
   } else
     js.emplace_back(std::move(tmpl), hd);
-  RunLog lg = open_log(sc, f, hd, js.size());
+  open_log(lg, sc, f, hd, js.size());
   for (size_t g = 0; g < js.size(); ++g) {
     F.progress.at(base::ProgressLevel::Group, g + 1, js.size());
     F.progress.at(base::ProgressLevel::Prep, 0, 0), F.progress.at(base::ProgressLevel::Pass, 0, 0); // 定参 / 采样时还没有趟
@@ -583,10 +650,12 @@ Rc search_factor(const FactorScope &sc, Lease &F, Factor &f, const FileJob &spec
   return tr.rc;
 }
 
-// 全部有效权重档; day = 另出该持有期的逐日序列 (tr.rc Ok / Empty / Broken = 有效权重档的 stat / peak / fail 整份换)
-Rc run_factor(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::HoldId> day, RunTrace &tr) {
+Rc run_factor(const FactorScope &sc, Lease &F, Factor &f, const FileJob &spec, RunTrace &tr, RunLog &lg) {
   TRACE_N("Run");
-  return day ? run_with<DayProbes>(sc, F, f, day, tr) : run_with<RunProbes>(sc, F, f, day, tr);
+  if (!spec.focus)
+    return run_with<RunProbes>(sc, F, f, {}, tr, lg);
+  assert(sc.ft->y.has(*spec.focus));
+  return spec.pts ? run_with<DayProbes>(sc, F, f, spec.focus, tr, lg) : run_with<TrialProbes<>>(sc, F, f, spec.focus, tr, lg);
 }
 
 } // namespace
@@ -627,17 +696,20 @@ Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, s
     if (it == fs.end() || !lack_of(sc, *it).empty() || (job.pts > 0 && !it->searchable())) // 扫描后外部删了 / 缺库 / 要搜而外部改坏了: 不做
       continue;
     Factor &f = *it;
-    if (job.pts > 0) { // Search: 要搜
+    assert(!job.focus || sc.ft->y.has(*job.focus));
+    assert(!job.publish || (!save && !job.focus && job.pts > 0 && h.log && f.holds.size() == 1 && f.holds.front().weighted()));
+    RunLog lg{.t0 = Clock::now(), .buffer = h.log};
+    if (job.pts > 0 && (!job.publish || sc.ft->y.holds.n > 1)) {
       SearchTrace tr;
-      const Rc rc = core(Core::Search, ji + 1, f, tr, [&](Lease &F) { return search_factor(sc, F, f, job, tr); }, h.searched);
+      const Rc rc = core(Core::Search, ji + 1, f, tr, [&](Lease &F) { return search_factor(sc, F, f, job, tr, lg); }, h.searched);
       if (aborted(rc))
         return rc;
       if (rc != Rc::Ok) // 没动过: 不 Run
         continue;
     }
-    if (std::ranges::any_of(f.holds, &FactorHold::weighted)) { // Run: 有有效权重
+    if (std::ranges::any_of(f.holds, [&](const FactorHold &o) { return o.weighted() && (!job.focus || o.mark.hold == *job.focus); })) {
       RunTrace tr;
-      if (const Rc rc = core(Core::Run, ji + 1, f, tr, [&](Lease &F) { return run_factor(sc, F, f, job.detail, tr); }, h.ran); aborted(rc))
+      if (const Rc rc = core(Core::Run, ji + 1, f, tr, [&](Lease &F) { return run_factor(sc, F, f, job, tr, lg); }, h.ran); aborted(rc))
         return rc;
     }
   }

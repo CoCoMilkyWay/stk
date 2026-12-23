@@ -115,7 +115,7 @@ struct ToolOut : Outcome {
 };
 
 // ---- 动作与时间线 ----
-// 后台调用的一段 (eval_factor = Search / Run; 其余后台工具没有分段)
+// 后台调用的一段 (候选判优与正式入库均分 Search / Run)
 struct Lap {
   LabStep step = LabStep::End;
   Span span;
@@ -205,7 +205,7 @@ struct Seat {
   const Gate &gate;
   int me;                                      // 本调用的编号 (= 步)
   std::string session;                         // 会话目录 (工作台 / 输出样例 = 空); 作用域取 desk.scope()
-  bool gpu = false;                            // eval_factor 的回测上 GPU
+  bool gpu = false;                            // 因子作业使用 GPU
   bool dry() const { return session.empty(); } // 不落记录: 全局记录只给编号不写, finish 的提交只查门槛不入库
 };
 

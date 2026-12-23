@@ -4,6 +4,8 @@
 #include "alpha/engine/factors/load/Input.hpp"
 #include "lib/factor/stat/model/View.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -22,6 +24,7 @@ struct Chunk {
 struct Bands {
   int front = 0, back = 0;
   bool whole = false;
+  int min_days(int days, int warm) const { return whole ? days : std::min(days, std::max(front, warm) + 1 + back); }
 };
 // 分块计划: 每日装载 / 工作区按块计, 常驻按全期计。
 struct Plan {
@@ -78,8 +81,25 @@ struct YPlanes {
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);
 
+// 块内串行调度处计时, 并行核不写。DAG 按实际走过的节点计, 不按根重复计共享子树。
+struct StageMs {
+  double load = 0, transfer = 0, dag = 0, turn = 0, buf = 0;
+  factor::stat::StatTime eval;
+};
+struct Measure {
+  double &ms;
+  double *parent = nullptr;
+  std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+  ~Measure() {
+    const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    ms += elapsed;
+    if (parent)
+      *parent -= elapsed;
+  }
+};
+
 // 块视图 (自述): 评估域日段 ck 的钉住平面, 块号 k / 末块 last (止于评估期末) (x_gen = 层|域|日段|代, gen = x_gen + YSpec); s = 块形 + 统计行 [t_lo, t_hi) (X ↔ Y 同形);
-//   u0 = 块行 0 的评估期行 (块行 t ↔ 评估期行 u0 + t; 首块含预热, 为负), u_lo() = 统计首行的评估期行; load_s = 本块装载用时 (秒; 全部命中缓存 = 0)
+//   u0 = 块行 0 的评估期行 (块行 t ↔ 评估期行 u0 + t; 首块含预热, 为负), u_lo() = 统计首行的评估期行
 struct Block {
   Chunk ck;
   size_t k = 0;
@@ -87,7 +107,7 @@ struct Block {
   Span s;
   int u0 = 0;
   uint64_t x_gen = 0, gen = 0;
-  double load_s = 0.0;
+  mutable StageMs ms;
   XPlanes x;
   YPlanes y;
   std::vector<std::shared_ptr<const void>> pins;

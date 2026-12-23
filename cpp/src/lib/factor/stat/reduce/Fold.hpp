@@ -4,6 +4,7 @@
 #pragma once
 
 #include "lib/factor/stat/model/Result.hpp"
+#include "lib/factor/stat/model/View.hpp"
 #include "lib/factor/stat/rank/Rank.hpp"
 #include <cassert>
 #include <cmath>
@@ -147,6 +148,7 @@ struct StatOut {
   uint16_t *rx = nullptr; // [grid.rows(s)][A]
   RankGrid grid;
   HeldCell *held = nullptr; // 宿主行核随 rows 写 [H][统计行][A] 的各行前缀
+  StatTime *time = nullptr; // 宿主计时出口, 不传入设备核
 
   bool stats() const { return day || rows || ric; }
   void check([[maybe_unused]] int C, [[maybe_unused]] const Span &s) const {

@@ -305,7 +305,7 @@ void Mine::advance() {
   for (;;) {
     Step &sp = timeline.back();
     if (!sp.span.began()) {
-      if (refresh())
+      if (refresh(leg.gpu))
         return save();
       if (sp.user.empty())
         sp.user = opening();
@@ -316,7 +316,7 @@ void Mine::advance() {
     if (sp.act && !sp.act->span.ended()) {
       if (sp.act->span.running())
         return;
-      if (refresh())
+      if (refresh(leg.gpu))
         return save();
       Seat s = seat_of();
       if (!open_act(s))

@@ -15,6 +15,7 @@
 
 #include "alpha/engine/factors/evaluate/Forest.hpp"
 #include "alpha/engine/factors/evaluate/Probe.hpp"
+#include "alpha/engine/factors/load/Job.hpp"
 #include "alpha/engine/factors/load/Load.hpp"
 #include "lib/base/thread/Exec.hpp"
 #include "lib/factor/eval/Cpu.hpp"
@@ -94,6 +95,7 @@ private:
       Ps &p = ps[static_cast<size_t>(k)];
       const Ctx cx{ex_, block(), L, w_, F.r[static_cast<size_t>(k)].m};
       auto out = p.open(cx);
+      out.time = &block().ms.eval;
       if (Ps::kOrderOnly && L.hd.n == 1 && cx.hd(0).row >= 0)
         out.grid = factor::stat::RankGrid::daily(block().s, cx.hd(0).row);
       if ((need & (kNeedRx | kNeedOrder)) || (D::kRanks && (Ps::kRows || out.day || out.rows))) {
@@ -204,6 +206,7 @@ public:
       x_cache_.clear();
       if (!gate_)
         gate_ = factor::eval::gpu::mask_new(session_);
+      const Measure elapsed{c.ms.transfer};
       factor::eval::gpu::upload_to(session_, gate_, nullptr, c.y.gate);
       x_gen_ = c.x_gen;
     }
@@ -316,6 +319,7 @@ private:
       free_x_.pop_back();
       const Leaf *lf = c_->x.find(id);
       assert(lf && "叶不在块上 (Job::x)");
+      const Measure elapsed{c_->ms.transfer};
       factor::eval::gpu::upload_to(session_, p, lf->v.data(), lf->m.data());
       x_cache_.emplace(id, LeafEntry{p, ++x_tick_, true});
       dev_.push_back(p);
@@ -355,7 +359,11 @@ private:
       st_T_ = sh.T, st_A_ = sh.A, st_seg_ = sh.g.S, st_hd_ = hd, st_gen_ = 0;
     }
     if (stat && st_gen_ != c_->gen) {
-      factor::eval::gpu::stat_load(stat_, labels);
+      double prep = 0;
+      const Measure elapsed{c_->ms.transfer};
+      factor::eval::gpu::stat_load(stat_, labels, &prep);
+      c_->ms.transfer -= prep;
+      c_->ms.eval.rank += prep;
       st_gen_ = c_->gen;
     }
   }
@@ -375,9 +383,17 @@ private:
       rows_.resize(static_cast<size_t>(H) * s.rows());
       dst.rows = rows_.data(), dst.ric = nullptr;
     }
-    factor::eval::gpu::stat_eval(stat_, at(i), gate_, cx.m, s, dst);
-    if (need & kNeedOrder)
+    {
+      // 设备出口分配及同步回传的 wall 扣掉同一趟的核时间。
+      const auto before = *dst.time;
+      const Measure elapsed{c_->ms.transfer};
+      factor::eval::gpu::stat_eval(stat_, at(i), gate_, cx.m, s, dst);
+      c_->ms.transfer -= (dst.time->rank - before.rank) + (dst.time->stat - before.stat);
+    }
+    if (need & kNeedOrder) {
+      const Measure elapsed{c_->ms.eval.rank};
       factor::stat::cpu::order_ranks(ex_, s, out.rx, out.grid, order_);
+    }
     if constexpr (Ps::kRows)
       ex_.rows(s.days(), [&](int d0, int d1, int) {
         for (int t = s.t_lo + d0 * s.g.S; t < s.t_lo + d1 * s.g.S; ++t)
@@ -399,6 +415,7 @@ private:
         mask.resize(n);
       float *x = want_v ? values.data() : nullptr;
       uint8_t *m = want_m ? mask.data() : nullptr;
+      const Measure elapsed{c_->ms.transfer};
       factor::eval::gpu::download(session_, at(node), x, m);
       return {x, m};
     };
@@ -494,6 +511,7 @@ Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std:
         if (nd[static_cast<size_t>(i)].op < 0)
           return;
         wall[static_cast<size_t>(i)] += t;
+        c.ms.dag += t;
         F.progress.publish(1);
       },
       [&](int) { F.progress.publish(1); });
@@ -529,12 +547,14 @@ public:
 
   // 森林批的需求: X 叶 = 各张之并, 每格工作量 / 显存 = 各张之最; 探针常驻按因子根数 R (0 = 只有纯表达式根: 不装标签秩, 前带只够回看), 前带按本森林的回看.
   //   调用方按需改了再交 open_job (Search 每趟候选数与模板回看 / Inspect 整期一块 / Agent 观察另加)
-  Need need() const {
+  Need need() const { return need(gpu_); }
+  Need need(bool gpu) const {
+    assert(!gpu || gpu_);
     const int R = static_cast<int>(ps_.size()), look = roots_.look(sc_.ft->seg);
     const FeatureTable &ft = *sc_.ft;
     const int H = R && Ps::kStat ? hd_.n : 0;
     const uint8_t bits = R ? Ps::need(true) : 0;
-    Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = H && !gpu_},
+    Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = H && !gpu},
            .bands = R ? bands_of(look, hd_, ft.seg) : Bands{.front = (look + ft.seg - 1) / ft.seg}};
     for (const Ps &p : ps_)
       n.fixed = n.fixed + p.bytes(hd_.n);
@@ -542,7 +562,7 @@ public:
       for (const LeafId id : f.leaves)
         if (std::ranges::find(n.x, id) == n.x.end())
           n.x.push_back(id);
-      if (gpu_)
+      if (gpu)
         n.dev.cell = std::max(n.dev.cell, kPlaneBytes * (f.d.features.size() + f.d.n_slots));
       else
         n.work.cell = std::max(n.work.cell, kPlaneBytes * f.d.n_slots);
@@ -551,13 +571,13 @@ public:
     const bool daily = Ps::kOrderOnly && hd_.n == 1 && std::ranges::all_of(roots_.r, [&](const Root &r) { return r.m.at.r[hd_.k[0]] >= 0; });
     const double frac = daily ? 1.0 / ft.seg : 1.0;
     const double ranks = frac * sizeof(uint16_t);
-    if ((bits & (kNeedRx | kNeedOrder)) || (!gpu_ && (bits & (kNeedRows | kNeedDay))))
+    if ((bits & (kNeedRx | kNeedOrder)) || (!gpu && (bits & (kNeedRows | kNeedDay))))
       n.work.cell += ranks;
     if (bits & kNeedOrder)
       n.work = n.work + Bytes{.cell = ranks, .row = frac * sizeof(int)};
     if (bits & kNeedRic)
       n.work.row += static_cast<double>(R) * H * sizeof(float);
-    if (gpu_) {
+    if (gpu) {
       n.work.cell += ((bits & kNeedX) ? sizeof(float) : 0) + ((bits & kNeedMask) ? sizeof(uint8_t) : 0) + ((bits & kNeedAlpha) ? kPlaneBytes : 0);
       n.dev.cell += ranks + 3.0 + 7.0 * H; // 门控、成交码、暂存与各档标签
       n.dev.row = 2.0 * H * sizeof(float); // mk / cap
@@ -573,6 +593,7 @@ public:
     return n;
   }
   Rc init(Lease &, const Job &j) {
+    gpu_ = gpu_ && !j.n.dev.empty();
     size_t n = 0;
     for (const Forest &Fr : fs_)
       n += Fr.d.roots.size();
@@ -620,7 +641,7 @@ public:
   // 择时只改变调仓行，日内 rIC 始终取第一趟的全部开仓行。
   void fill(int e, const Job &j, EvalStat &st, const Tod *all_rows = nullptr) const {
     const size_t k = factor_root(e);
-    ps_[k].fill(j, st, all_rows ? *all_rows : tod(e));
+    ps_[k].fill(j, st, all_rows);
     st.scope = scope_;
     st.eval_ms = ms_[k];
   }

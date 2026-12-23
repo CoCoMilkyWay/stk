@@ -233,6 +233,7 @@ struct TurnP : ProbeBase {
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
+    const Measure elapsed{c.b.ms.turn};
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
       const st::BookBlock q = c.book(hi);
       const double scale = 1.0 / (q.hd.span() * st::kEnds);
@@ -274,6 +275,7 @@ struct BufGridP : BufferP {
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
+    const Measure elapsed{c.b.ms.buf};
     const int H = c.L.hd.n, parts = c.ex.threads();
     std::vector<st::BufBatch> batch;
     batch.reserve(H);
@@ -420,29 +422,42 @@ std::vector<YearStat> years_of(const std::vector<base::Ymd> &dates, const HoldP 
 // 持有期 hi 的日内 rIC 小图 (逐 tod_bin 行并一点, 点内样本加权)
 MiniTod mini_tod_of(const Tod &t, int hi);
 
-// 评估探针组 (Run / Inspect / Agent 观察): 共用探针 + 调用方另加的 X...
+// 判优只需逐日统计与两端流水。正式评估在同一份口径上补缓冲账与分布。
 template <class... X>
-struct EvalProbes : Probes<HoldP, TurnP, BufGridP, CoverP, AlphaP, IcPdfP, X...> {
-  void fill(const Job &j, EvalStat &st, const Tod &all_rows) const {
+struct TrialProbes : Probes<HoldP, TurnP, X...> {
+  void fill(const Job &j, EvalStat &st, const Tod *) const {
     const HoldP &h = this->template at<HoldP>();
     const TurnP &c = this->template at<TurnP>();
+    const std::vector<base::Ymd> dates = j.dm.stat_dates();
+    st = EvalStat{};
+    st.trial = true;
+    st.by_hold.reserve(static_cast<size_t>(h.hs.n));
+    for (int hi = 0; hi < h.hs.n; ++hi)
+      st.by_hold.push_back({h.summary[hi].hold, c.turn(hi, 0, dates.size()), {}, {}, {}, years_of(dates, h, c, hi), h.summary[hi].roll});
+  }
+};
+template <class... X>
+struct EvalProbes : TrialProbes<BufGridP, CoverP, AlphaP, IcPdfP, X...> {
+  void fill(const Job &j, EvalStat &st, const Tod *all_rows) const {
+    TrialProbes<BufGridP, CoverP, AlphaP, IcPdfP, X...>::fill(j, st, nullptr);
+    st.trial = false;
+    const HoldP &h = this->template at<HoldP>();
     const BufGridP &grid = this->template at<BufGridP>();
     const IcPdfP &ic = this->template at<IcPdfP>();
     const Cover &cv = this->template at<CoverP>().cover;
-    const std::vector<base::Ymd> dates = j.dm.stat_dates();
-    st = EvalStat{};
     assert(cv.all > 0 && "截面池全空: 区间内无在池格");
     st.valid_pct = static_cast<float>(100.0 * static_cast<double>(cv.on) / static_cast<double>(cv.all));
     st.rank_pct = cv.rows > 0 ? static_cast<float>(100.0 * cv.sum / static_cast<double>(cv.rows)) : 0.f;
-    st.by_hold.reserve(static_cast<size_t>(h.hs.n));
-    for (int hi = 0; hi < h.hs.n; ++hi)
-      st.by_hold.push_back({h.summary[hi].hold, c.turn(hi, 0, dates.size()), grid.stat(hi, h.hd(hi)), mini_pdf_of(ic.pdf[hi]), mini_tod_of(all_rows, hi),
-                            years_of(dates, h, c, hi), h.summary[hi].roll});
+    for (int hi = 0; hi < h.hs.n; ++hi) {
+      HoldEval &x = st.by_hold[static_cast<size_t>(hi)];
+      x.buf = grid.stat(hi, h.hd(hi));
+      x.ic_pdf = mini_pdf_of(ic.pdf[hi]);
+      x.tod = mini_tod_of(all_rows ? *all_rows : ic.tod, hi);
+    }
     st.alpha_pdf = mini_pdf_of(this->template at<AlphaP>().d.pdf);
   }
 };
-// 评估探针组的两种口径: 只出 EvalStat (Run / Agent view) ⇄ 另出一个持有期的逐日分层 (Agent eval_factor)
 using RunProbes = EvalProbes<>;
-using DayProbes = EvalProbes<NavP>;
+using DayProbes = TrialProbes<NavP>;
 
 } // namespace alpha::factors
