@@ -497,23 +497,30 @@ bool LinesLive::update(uint64_t generation, const quote::Frame &f, const LinesDe
       append(i);
     }
   } else {
+    const bool wall = live.clocks != f.live.clocks || live.raw != f.live.raw;
+    const bool account = live.account != f.live.account || live.net != f.live.net;
     // 自选只引用原行。其余各组只含一类源, 按整表身份跳过未变的组。
     for (int g = 0; g < kRowGroups; ++g) {
       if (g == kGroupWatch || d.group[g].empty())
         continue;
       const auto r = src[static_cast<size_t>(d.group[g].front())].ref;
-      if (!r.ok() || live.same(r.kind, f.live))
+      if (!r.ok())
+        continue;
+      const bool fx = wall && r.is(quote::kForeign), ac = account && r.is(quote::kAccount);
+      if (live.days[r.kind] == f.live.days[r.kind] && !fx && !ac)
         continue;
       for (int row : d.group[g]) {
         const size_t i = static_cast<size_t>(row);
         auto &s = src[i];
         assert(s.ref.ok() && s.ref.kind == r.kind);
-        const auto *was = s.today.get();
-        if (!f.live.refresh(s))
+        const auto &day = f.live.at(s.ref);
+        if (s.today == day && !ac) {
+          if (fx && live.wall(s.ref) != f.live.wall(s.ref))
+            changed[i] = group[g] = gen;
           continue;
+        }
+        s.today = day;
         changed[i] = group[g] = gen;
-        if (r.is(quote::kForeign) && was == s.today.get())
-          continue;
         dirty.push_back(i);
         append(i);
       }
@@ -576,9 +583,7 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
     v.account.clear();
   if (!vals && a >= 0 && dirty(a) && std::ranges::find(key.plot, a) != key.plot.end()) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
-    const auto &src = t.src[static_cast<size_t>(a)];
-    const double net = t.tail[static_cast<size_t>(a)].k >= 0 ? src.equity : src.ledger ? src.ledger->nav : 0;
-    auto w = quote::equity_walk(src.ledger.get(), src.account ? src.account->hold.get() : nullptr, net, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
+    auto w = quote::equity_of(d.view.get(), t.live).walk(t.tail[static_cast<size_t>(a)].k >= 0, sl.c.size() ? sl.c.y(sl.c.size() - 1) : 0.0);
     for (size_t j = 0; w && j < sl.size(); ++j) {
       const double idx = sl.level(j);
       const bool first = !j && !sl.j0;

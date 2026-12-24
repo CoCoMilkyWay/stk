@@ -20,7 +20,6 @@ struct MarketHub::Feeds {
   quote::ForeignRoute foreign;
   // 价格库回调引用两路行情, 须先于它们析构。
   quote::PriceLib price;
-  quote::Wall minute;
   quote::PriceRequest request;
   std::optional<quote::PriceRequest> sent;
   base::Ymd mark;
@@ -70,35 +69,35 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   }
   quote::Frame &f = now_;
   f.lib = lib();
-  f.route = {feeds.stock.status(), feeds.foreign.status()};
+  f.stock = feeds.stock.read(f.route[quote::kRouteStock]);
+  const auto fx = feeds.foreign.read(f.route[quote::kRouteForeign]);
   f.ip = quote::ip_pool().status();
   if (wants_.size() > 1) {
     std::ranges::sort(wants_);
     wants_.erase(std::ranges::unique(wants_).begin(), wants_.end());
   }
-  f.stock = feeds.stock.latest();
-  const std::shared_ptr<const quote::ForeignLive> fx = feeds.foreign.latest();
   quote::PriceRequest &request = feeds.request;
   request.wants.swap(wants_);
   request.water = {mark, f.route[quote::kRouteStock].date};
-  request.in.account = account_->in(data);
-  request.in.foreign.raw = fx->raw;
-  if (const quote::Wall w = quote::wall_now(); w != feeds.minute) {
-    feeds.minute = w;
-    request.in.foreign.done = quote::foreign_done(w);
-  }
+  request.account = account_->in(data);
+  request.foreign.raw = fx->raw;
   if (data.task_state.ready() && (!feeds.sent || *feeds.sent != request)) {
     feeds.sent = request;
     feeds.price.request(request);
   }
   wants_.swap(request.wants);
   wants_.clear();
-  const std::shared_ptr<const quote::PriceView> v = base::latest(feeds.price);
-  f.view = v && v->lack.empty() ? v : nullptr;
+  const auto v = base::latest(feeds.price);
+  f.view = v ? v->view : nullptr;
   f.lack = v ? v->lack : std::string{};
-  const quote::AccountLive ac = account_->today(request.in.account, f.view.get(), f.stock.get());
+  const quote::AccountLive ac = account_->today(request.account, f.view.get(), f.stock.get());
   const quote::StockLive *sl = f.stock.get();
-  f.live = {{sl ? sl->days[quote::kStock] : nullptr, sl ? sl->days[quote::kBasket] : nullptr, ac.days, fx->days}, ac.view, ac.net, fx->raw->days.back()};
+  const bool basket = sl && v && sl->basket == v->basket;
+  f.live = {{sl ? sl->days[quote::kStock] : nullptr, basket ? sl->days[quote::kBasket] : nullptr, ac.days, fx->days},
+            ac.view,
+            ac.net,
+            v ? v->clocks : nullptr,
+            fx->raw->days.back()};
 }
 
 bool MarketHub::want(quote::Ref r) {

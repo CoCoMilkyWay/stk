@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace data::asset {
@@ -100,13 +101,13 @@ struct OverlayState {
   std::shared_ptr<OverlayCache> cache[kOverlays];
 };
 
-// 叠加的一条: 标的 + 线色 (ImU32) + 线名 + 线上叠的成交点 (日内栏一档) / 持仓 (只日内栏的账户线有, 其余空)
+// 叠加的一条: 标的 + 线色 (ImU32) + 线名; 日内栏的账户线另带成交点与净值读数源
 struct OverlayPick {
   Ref ref;
   uint32_t col;
   std::string name;
   std::shared_ptr<const Trades> trades;
-  std::shared_ptr<const Holdings> hold;
+  EquitySource equity;
   bool operator==(const OverlayPick &) const = default;
 };
 
@@ -193,24 +194,30 @@ struct Spark {
   std::vector<uint8_t> gray; // [x] 墙钟: 该点前一段 = 本标的未开市 (休市持平, 灰色画); A 股钟空
   std::vector<double> open;  // [日轴] 各日红绿的基准 (当日开盘处的值; NaN = 该日无根)
 };
+// 按显示轴只取一条序列。外盘不读本所日根, 其余标的不读按需分钟全史。
+using PathSource = std::variant<Source, Source24>;
+inline PathSource path_source(const Frame &f, Ref r) {
+  if (r.is(kForeign))
+    return f.live.wall(r);
+  return f.of(r, Depth::Tail);
+}
 struct SparkKey {
-  Source src;
+  PathSource src;
   double minute = 0;
   bool operator==(const SparkKey &) const = default;
 };
 // 列的横轴 (各行同一条, 只随口径) + 各行的线
 struct SparkCol : LineCol<SparkKey, Spark> {
-  bool ready = false;       // 价格库已发布 (spark_begin 定; 未发布 = 各行空线)
   double x0 = 0, x1 = 0;    // 横轴域
   std::vector<double> seps; // 日界
 };
 // 每帧画列前: 口径 ax 变 → 横轴重建、各行清空
-void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax);
+void spark_begin(SparkCol &c, const OverlayAxis &ax);
 // 排序只留末个可算点的值。随表行行情失效, 同一行再按走势轴判。
 using SparkLast = base::Stage<uint64_t, double>;
-double spark_last(SparkCol &c, const Source &src, SparkLast &last);
-// 行的线画进当前格 (src 同上; 无行情键 / 无线 = 留白)
-void spark_draw(SparkCol &c, const Source &src);
+double spark_last(const SparkCol &c, const Frame &f, Ref r, SparkLast &last);
+// 行的线画进当前格 (无行情键 / 无线 = 留白)
+void spark_draw(SparkCol &c, const Frame &f, Ref r);
 
 // NAV 量能列: A 股单日累计成交额, 历史线由行情源保活。排序只算实时末点相对 5 日同期均值的倍数。
 struct AmountSpark {

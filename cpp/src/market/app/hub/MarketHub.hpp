@@ -5,7 +5,7 @@
 //     登记 = want (要的全史) / select (选中) / watch (订阅码)
 //   状态三路同形进帧: 历史 Frame::lib (价格库在做 + 进度) + 当日两路 Frame::route [A 股 ⇄ 外盘] (RouteStatus); 各图状态行 / Sync 页 / 任务状态同读帧
 //   当日三处各自发布: A 股 StockRoute ⇄ 外盘 ForeignRoute (本对象持有, 同起同拆) / 账户 AccountFeed (外面给); 进帧摊成 [类][键] 的当日表 Frame::live (A 股一路另整份进 Frame::stock).
-//     派生两类的输入 (账户 = AccountFeed::in ⇄ 外盘 = 原始根 + 各轴末日) 进价格库请求 PriceRequest::in.
+//     派生两类的输入 (账户 = AccountFeed::in ⇄ 外盘 = 原始根 + 各轴末日) 进价格库请求 PriceRequest.
 //   每帧都推进 (Market 任务的 Update, 不论哪页在画); 要的全史各处每帧登记 (want, 当场答本帧是否已有结论), 下帧首并成一个价格库请求
 //     (连同基本面段末日 / 行情日 / 两类输入), 变了才发; 无页登记时只维护常驻历史和派生两类;
 //     价格库发布的是它留着的全部 (不只本帧要的), 切页不闪

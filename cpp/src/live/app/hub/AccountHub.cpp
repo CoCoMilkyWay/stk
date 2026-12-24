@@ -124,7 +124,7 @@ bool AccountHub::DayKey::operator==(const DayKey &o) const {
 market::quote::AccountLive AccountHub::today(const market::quote::AccountIn &in, const market::quote::PriceView *view, const market::quote::StockLive *sina) {
   const std::shared_ptr<const market::quote::Tape> t = view ? view->tape[market::quote::kAccount] : nullptr;
   const market::quote::Series *se = market::quote::row_at(t, 0).get();
-  const market::quote::Equity *eq = t ? view->extra.account.get() : nullptr;
+  const market::quote::Equity *eq = view ? view->ledger.get() : nullptr;
   assert(!se == !eq && "账户全史与回放摘要同有同无");
   const ViewKey cur{t, spot_.key, fin_.val, base::today_ymd()};
   const ViewKey &prev = held_.key;

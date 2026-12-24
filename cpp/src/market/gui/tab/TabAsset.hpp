@@ -53,7 +53,8 @@ struct AssetQuoteKey {
   std::shared_ptr<const quote::Days> today;
   bool operator==(const AssetQuoteKey &) const = default;
   bool same(const AssetQuoteKey &o, uint32_t id) const {
-    return quote::row_at(tape, id) == quote::row_at(o.tape, id) && quote::row_at(today, id) == quote::row_at(o.today, id);
+    return (tape == o.tape || (tape && o.tape && quote::row_at(tape, id) == quote::row_at(o.tape, id))) &&
+           (today == o.today || quote::row_at(today, id) == quote::row_at(o.today, id));
   }
 };
 // 过滤后的行与全部格 (SheetGrid; 表格与截面分析共用; 每帧只画可见行): 名次 = 过滤后 pool 内, 只能跟行一起重填.
@@ -112,7 +113,6 @@ struct TabAssetState {
   base::Stage<size_t, std::vector<std::pair<std::string, std::string>>> industries; // 行业下拉 (ind_code, 名): stock_info.size() → 扫出 (基本面晚到 → 重扫)
 
   int selected_asset = -1; // 点中的行 (asset_id), Quotes 页看它
-  kit::SheetSort sort;     // 表头排序 (表内读到的; 表前的显示序沿用上帧的)
 
   // 右栏: 行情 (选中标的) / 公告 (选中标的) / 统计 (选中列的截面分析); 点格子在统计页才切列
   bool quotes_page = true;

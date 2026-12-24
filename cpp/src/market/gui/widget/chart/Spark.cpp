@@ -1,5 +1,4 @@
 // 行情图的走势列 (Lines 右表 / ASSET 表同一件): 一行一格迷你图 = 该行在叠加图里的线 (同一核 overlay_path) — 见 Chart.hpp
-#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/widget/chart/Common.hpp"
 #include "shared/gui/chart/Palette.hpp"   // tint
 #include "shared/gui/chart/Sparkline.hpp" // 走势格 (sparkzero)
@@ -15,8 +14,7 @@ namespace market::gui {
 
 using namespace detail;
 
-void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
-  c.ready = mk.now().view != nullptr;
+void spark_begin(SparkCol &c, const OverlayAxis &ax) {
   if (!c.begin(ax))
     return;
   c.x0 = c.x1 = 0, c.seps.clear();
@@ -32,15 +30,16 @@ void spark_begin(SparkCol &c, const app::MarketHub &mk, const OverlayAxis &ax) {
 namespace {
 
 // 行的线 (src = 该行本帧的源): 键变 → 算; 价格库未发布 / 日轴空 / 无行情键 → 空线 (不留)
-const Spark &spark_of(SparkCol &c, const Source &src) {
+const Spark &spark_of(SparkCol &c, const Frame &f, Ref r) {
   static const Spark kNone{};
-  if (!c.ready || !src.ref.ok() || c.key.days.empty())
+  if (!f.view || !r.ok() || c.key.days.empty())
     return kNone;
   const Clock24 *ck = c.ck();
-  return c.row(src.ref, {src, c.minute}, [&](Spark &s) {
+  const auto src = path_source(f, r);
+  return c.row(r, {src, c.minute}, [&](Spark &s) {
     s = {};
     Overlay l;
-    if (!overlay_path({c.key, false}, {.ref = src.ref}, src, ck, l))
+    if (!overlay_path({c.key, false, c.minute}, {.ref = r}, src, ck, l))
       return;
     s.y = std::move(l.y);
     s.x = std::move(l.x);
@@ -60,13 +59,13 @@ const Spark &spark_of(SparkCol &c, const Source &src) {
 
 } // namespace
 
-double spark_last(SparkCol &c, const Source &src, SparkLast &last) {
-  last.update(c.gen, [&](double &v) { v = c.ready && src.ref.ok() && !c.key.days.empty() ? overlay_last(c.key, src, c.ck()) : kNaN; });
+double spark_last(const SparkCol &c, const Frame &f, Ref r, SparkLast &last) {
+  last.update(c.gen, [&](double &v) { v = f.view && r.ok() && !c.key.days.empty() ? overlay_last(c.key, path_source(f, r), c.ck()) : kNaN; });
   return last.val;
 }
 
-void spark_draw(SparkCol &c, const Source &src) {
-  const Spark &s = spark_of(c, src);
+void spark_draw(SparkCol &c, const Frame &f, Ref r) {
+  const Spark &s = spark_of(c, f, r);
   const Clock24 *ck = c.ck();
   const OverlayAxis &ax = c.key;
   const std::vector<base::Ymd> &days = ax.days;
@@ -117,7 +116,7 @@ void spark_draw(SparkCol &c, const Source &src) {
     ImPlot::EndPlot();
     if (ck) { // 图下方本行所属时段的横条 (同日内栏; 横轴同上: 墙钟显示轴)
       SessionSet lane{};
-      lane[static_cast<size_t>(session_of(src.ref))] = true;
+      lane[static_cast<size_t>(session_of(r))] = true;
       session_lanes(*ck, day_edge(0), day_edge(days.size()), ImVec2(pp.x, ImGui::GetCursorScreenPos().y), ps.x, lane);
       ImGui::Dummy(ImVec2(ps.x, static_cast<float>(std::ranges::count(lane, true)) * lane_h()));
     }

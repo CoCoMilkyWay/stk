@@ -35,8 +35,7 @@ struct HandHead {
   size_t slots = kSlots;
   bool operator==(const HandHead &) const = default;
 };
-constexpr size_t kB = PriceLib::kBlock;
-static_assert(kB == kMaxDays, "封块 = 段的日位图满");
+constexpr size_t kB = kMaxDays;
 constexpr disk::Node kKindDir[kMarkets] = {disk::RunLibPriceStock, disk::RunLibPriceBasket}; // [类]
 constexpr Files kFiles[kMarkets] = {{disk::RunLibPriceStockBlock, disk::RunLibPriceStockDay}, {disk::RunLibPriceBasketBlock, disk::RunLibPriceBasketDay}};
 
@@ -108,11 +107,6 @@ constexpr double origin() { return S == kStock ? 1.0 : PriceLib::kBase; }
 // 一行一日的 收 / 前收: 成员过日的漂移比
 inline float rel_of(const DayRec &r) { return r.ref > 0 ? r.close / r.ref : 1.f; }
 
-inline Candle candle_of(const DayRec &r, base::Ymd d, double a) {
-  const auto at = [a](float v) { return static_cast<float>(v * a); };
-  return {{at(r.open), at(r.high), at(r.low), at(r.close), r.amount}, d, at(r.ref), r.flow};
-}
-
 // 个股存价即原价, 内存件与映射段给同一份视图
 inline Leg leg_of(const DayRec &d, const Slot *m, Cell &c) {
   c = cell(d.open, d.high, d.low, d.close, d.amount);
@@ -168,23 +162,14 @@ struct DayBuild {
   template <Kind S>
   void add(uint32_t key, const Cell &c, float ref, const DayFlow &flow, const Bars &b, std::span<const double> net) {
     assert(keys.empty() || keys.back() < key);
-    DayRec r{0, c.open, c.high, c.low, c.close, ref, static_cast<float>(c.amount), flow, {}};
     const bool m = b.has.any();
-    if (m)
-      r.k = pack(b, net, S == kStock, mins.emplace_back());
-    keys.push_back(key), recs.push_back(r), at.push_back(m ? static_cast<int32_t>(mins.size()) - 1 : -1);
+    const Scale scale = m ? pack(b, net, S == kStock, mins.emplace_back()) : Scale{};
+    keys.push_back(key), recs.push_back(DayRec::of(c, ref, flow, scale, 0)), at.push_back(m ? static_cast<int32_t>(mins.size()) - 1 : -1);
   }
-  // 个股各行 ← 源的一日 (无成交不收; 净流入 = 本只分钟涨跌法)
-  template <class Src>
-  void put_stocks(const Src &src) {
-    Cell c;
-    Bars b;
+  void stock(uint32_t key, const Candle &c, const Bars &bars) {
     std::array<double, kSlots> net;
-    for (size_t j = 0; j < src.size(); ++j)
-      if (const auto g = src.row(j, c, b); g.day) {
-        const DayFlow flow = TickFlow{}.update(g.bars, g.base, net);
-        add<kStock>(src.id(j), *g.day, g.base, flow, g.bars, net);
-      }
+    const DayFlow flow = TickFlow{}.update(bars, c.ref, net);
+    add<kStock>(key, c, c.ref, flow, bars, net);
   }
   // 篮子各行 ← Lane 的一日 (前日 = 1)
   void put_baskets(std::span<const Day> ys, std::span<const uint32_t> keys_of = {}) {

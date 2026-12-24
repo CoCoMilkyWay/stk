@@ -111,13 +111,6 @@ void chunk(std::span<const LevelBar> k, std::vector<std::shared_ptr<const KLine:
 
 } // namespace
 
-KLine KLine::of(std::span<const LevelBar> bs) {
-  assert(std::ranges::adjacent_find(bs, std::greater_equal<>{}, &LevelBar::t) == bs.end() && "外盘 K: 切块的根须 t 升序不重");
-  KLine o;
-  chunk(bs, o.blocks, 0);
-  return o;
-}
-
 const LevelBar *KLine::find(uint32_t t) const {
   const LevelBar *o = nullptr;
   each(t, t, [&](const LevelBar &b) { o = &b; });
@@ -239,6 +232,8 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
     if (!add.empty()) {
       if (pts.empty())
         pts.swap(add);
+      else if (pts.back().t < add.front().t)
+        pts.insert(pts.end(), add.begin(), add.end());
       else {
         out.clear();
         out.reserve(pts.size() + add.size());
@@ -497,7 +492,7 @@ void make_day(Made &a, base::Ymd D, const RawOf &raw, std::array<float, kForeign
     a.has[k] = 1, a.at[k] = a.slots.size();
     a.slots.resize(a.at[k] + y.bars.cell.size());
     const Scale sk = pack(y.bars, y.bars.net, false, std::span(a.slots).subspan(a.at[k]));
-    a.rec[k] = {1.0, x.open, x.high, x.low, x.close, x.ref, static_cast<float>(x.amount), x.flow, sk};
+    a.rec[k] = segment::DayRec::of(x, x.ref, x.flow, sk, 1);
     c[k] = x.close;
   }
 }
@@ -516,7 +511,6 @@ void make_night(Made &a, base::Ymd d, const RawOf &raw, std::span<const size_t> 
         }
       }
 }
-Candle candle_of(const segment::DayRec &r, base::Ymd D) { return {{r.open, r.high, r.low, r.close, r.amount}, D, r.ref, r.flow}; }
 
 // 一段 n 日的 24h 收盘序列 night(j) (日 j 的各品种) → 附件: 点数 [品种][日] (u32) + 各品种按日序接连的 时刻 (u32) | 收 (f32) | 休市段 (u8)
 template <class Get>
@@ -559,8 +553,8 @@ void night_each(const std::shared_ptr<const segment::Seg> &part, F &&f) {
   for (size_t k = 0; k < kForeigns; ++k)
     offsets[k + 1] = std::accumulate(ticks + k * n, ticks + (k + 1) * n, offsets[k]);
   const size_t N = offsets.back();
+  assert(x.size() - bytes == N * (sizeof(uint32_t) + sizeof(float) + sizeof(uint8_t)) && "外盘全史: 段的附件损坏");
   const std::byte *t = x.data() + bytes, *c = t + N * sizeof(uint32_t), *g = c + N * sizeof(float);
-  assert(g + N * sizeof(uint8_t) == x.data() + x.size() && "外盘全史: 段的附件损坏");
   assert(reinterpret_cast<uintptr_t>(t) % alignof(uint32_t) == 0 && reinterpret_cast<uintptr_t>(c) % alignof(float) == 0);
   for (size_t k = 0; k < kForeigns; ++k) {
     const size_t first = offsets[k];
@@ -607,7 +601,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   Store &s = store.impl();
   const ForeignView &fv = *in.raw;
   const base::Ymd fixed = fv.days.front()->date, today = fv.days.back()->date; // 近日窗首日 / 今天
-  uint32_t t0 = UINT32_MAX;                                                  // 首根 K
+  uint32_t t0 = UINT32_MAX;                                                    // 首根 K
   for (const auto &ls : fv.k)
     for (const auto &q : ls)
       if (q && !q->empty())
@@ -615,7 +609,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   const base::Ymd head = t0 == UINT32_MAX ? 0 : base::from_days(std::chrono::sys_days(std::chrono::days(t0 / kMinutes)));
   const base::Ymd origin = head ? base::add_days(head, -1) : 0; // 段日 0 (首根 K 所在日的前一日: 合本轴的日自此起)
   check(s, fv, origin);
-  const base::Ymd last = head ? base::add_days(fixed, -3) : 0, end = head ? *std::ranges::max_element(in.done) : 0;
+  const base::Ymd last = head ? base::add_days(fixed, -3) : 0, end = head ? *std::ranges::max_element(fv.done) : 0;
   const size_t keep = n_days(origin, last);
   if (s.b.days > keep)
     wipe(s, origin);
@@ -625,7 +619,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
   std::vector<size_t> keys;
   keys.reserve(kForeigns);
   for (size_t k = 0; k < kForeigns; ++k)
-    if (full || in.done[k] != was.in.done[k] || fv.past[k] != prev->past[k])
+    if (full || fv.done[k] != prev->done[k] || fv.past[k] != prev->past[k])
       keys.push_back(k);
   std::map<base::Ymd, RawDay> made; // 本趟现合的日 (只留近用的 kMade 份; 刚合的那份恒留: 调用方正拿着它)
   constexpr size_t kMade = 2 * kStaleDays;
@@ -703,17 +697,8 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
     for (const segment::RowAt &r : p.seg->rows()) {
       if (!se[r.key])
         continue;
-      Series &x = *se[r.key];
-      const size_t n = x.daily.size();
-      p.seg->each(r, r.day, [&](size_t j, const segment::DayRec &d, const Slot *m) {
-        const base::Ymd D = day_at(s, p.day + j);
-        if (D > in.done[r.key])
-          return;
-        x.daily.push_back(candle_of(d, D));
-        x.mins.push_back({m, d.k, 1.0, kForeignDefs[r.key].venue.axis});
-      });
-      if (x.daily.size() > n)
-        x.hold.push_back(p.seg);
+      assert(last <= fv.done[r.key]);
+      p.append(*se[r.key], kForeign, r, r.day, 0, [&](size_t j) { return day_at(s, j); }, kForeignDefs[r.key].venue.axis);
     }
     night_each(p.seg, [&](size_t k, ForeignClock::Part part) {
       if (se[k])
@@ -725,11 +710,10 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
     if (D <= end) {
       make_day(*a, D, raw, c, keys);
       for (const size_t k : keys) {
-        if (!a->has[k] || D > in.done[k])
+        if (!a->has[k] || D > fv.done[k])
           continue;
         Series &x = *se[k];
-        x.daily.push_back(candle_of(a->rec[k], D));
-        x.mins.push_back({a->min(k), a->rec[k].k, 1.0, kForeignDefs[k].venue.axis});
+        a->rec[k].append(x, kForeign, D, a->min(k), true, kForeignDefs[k].venue.axis);
         x.hold.push_back(a);
       }
     }
@@ -749,7 +733,7 @@ Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Der
       continue;
     }
     if (!se[k]->daily.empty()) {
-      se[k]->through = in.done[k];
+      se[k]->through = fv.done[k];
       const auto &o = row_at(was.tape, k);
       (*t)[k] = o && same_series(*o, *se[k], prefix[k]) ? o : std::move(se[k]);
     }

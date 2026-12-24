@@ -44,6 +44,10 @@ using AssetRec = TrackRec;
 struct SlotRec {
   Cell bar;
   uint8_t has, exact, hole;
+
+  void apply(Bars &b, size_t j) const {
+    b.cell[j] = bar, b.has[j] = has, b.hole[j] = hole;
+  }
 };
 using Layout = base::Grid<FileRec, AssetRec, SlotRec>;
 Layout layout(size_t n) { return {n, n * kSlots}; }
@@ -126,7 +130,7 @@ StockRoute::StockRoute(const std::vector<uint32_t> &ids, base::Ymd fund_end, std
 }
 
 StockRoute::~StockRoute() {
-  halt(cv_);
+  halt();
   for (std::thread &t : snaps_)
     t.join();
   for (std::thread &t : fillers_)
@@ -231,9 +235,10 @@ void StockRoute::state(RouteStatus &s) const {
 }
 
 void StockRoute::recount() {
-  holes_ = 0;
+  holes_ = gaps_ = 0;
   for (size_t i = 0; i < tracks_.size(); ++i) {
     holes_ += tracks_[i].bars.hole.any();
+    gaps_ += tracks_[i].gap();
     changes_[i].limit = limit(tracks_[i]);
   }
 }
@@ -253,41 +258,46 @@ void StockRoute::publish() {
     TrackRec rec;
     size_t at;
   };
-  const auto was = latest();
+  const auto &was = previous();
   auto y = std::make_shared<StockLive>();
   const size_t n = tracks_.size();
   std::vector<Pending> redo;
   std::vector<SlotRec> patch;
-  std::shared_ptr<const BasketHandoff> b;
   int slots = 0, freeze = 0;
-  std::vector<Change> changes(n);
+  bool rebased = false;
+  std::vector<Change> changes;
+  changes.reserve(n);
   redo.reserve(n);
   patch.reserve(n);
   {
     std::lock_guard<std::mutex> lock(mu_);
-    auto previous = tails();
-    if (!date_ || (!dirty_ && previous == tails_))
+    if (!stale())
       return;
     dirty_ = false;
-    tails_.swap(previous);
+    const auto prior = tails_;
+    const base::Local now = base::local_now();
+    const int end = now.date == date_ ? sec_slot(now.sec) : -1;
+    for (size_t k = 0; k < tails_.size(); ++k)
+      tails_[k] = tail(k, end);
     changes = changes_;
     y->date = date_, y->prev = prev_, y->sec = sec_, y->low = *std::ranges::min_element(bsec_), y->watch = seen_;
     y->quotes = was && !quoted_ ? was->quotes : std::make_shared<const Quotes>(last_);
+    rebased = std::exchange(rebased_, false);
     quoted_ = false;
     const bool same = was && was->date == date_;
     if (same)
       y->days[kStock] = was->days[kStock];
-    b = hand_;
-    if (b) {
+    y->basket = hand_;
+    if (y->basket) {
       slots = std::max(live_slot(), sec_slot(sec_)) + 1;
       freeze = std::min(settled() + 1, slots);
     }
     size_t cells = 0;
     for (uint32_t i = 0; i < n; ++i) {
       const size_t k = batch_[i];
-      const bool tail = tails_[k] != previous[k];
+      const bool moved = tails_[k] != prior[k];
       Change &c = changes[i];
-      if (same && c.touched > kSlots && !tail)
+      if (same && c.touched > kSlots && !moved)
         continue;
       changes_[i] = {.limit = c.limit};
       const Track &t = tracks_[i];
@@ -303,8 +313,8 @@ void StockRoute::publish() {
       // 尾只在发布面存在。撤旧尾时从 Track 还原, 再在锁外铺新尾。
       if (!old || old->call)
         c = {.touched = 0, .last = t.last, .limit = c.limit};
-      else if (tail) {
-        c.include(previous[k].first, previous[k].second);
+      else if (moved) {
+        c.include(prior[k].first, prior[k].second);
         c.include(tails_[k].first, tails_[k].second);
       } else if (c.touched >= kSlots && old->candle.ref == t.ref && static_cast<const Cell &>(old->candle) == candle_of(t) && old->auction == t.auction)
         continue;
@@ -350,8 +360,7 @@ void StockRoute::publish() {
       size_t pos = at;
       for (int s = c.touched; s <= c.last; ++s) {
         const SlotRec &r = patch[pos++];
-        const size_t k = static_cast<size_t>(s);
-        d->bars.cell[k] = r.bar, d->bars.has[k] = r.has, d->bars.hole[k] = r.hole;
+        r.apply(d->bars, static_cast<size_t>(s));
       }
       const auto [lo, hi] = tails_[batch_[i]]; // 尾: 没盯住的根成缺口
       for (int s = lo; s <= hi; ++s)
@@ -366,12 +375,17 @@ void StockRoute::publish() {
     });
     y->days[kStock] = retain(y->days[kStock], std::move(stocks));
   }
-  if (b)
-    fold(*y, was.get(), b, slots, freeze, changes);
+  if (y->basket) {
+    if (was && was->basket == y->basket && was->days[kStock] == y->days[kStock] && !rebased)
+      y->days[kBasket] = was->days[kBasket];
+    else
+      fold(*y, was.get(), slots, freeze, changes);
+  }
   put(std::move(y));
 }
 
-void StockRoute::fold(StockLive &y, const StockLive *was, const std::shared_ptr<const BasketHandoff> &h, int slots, int freeze, std::span<const Change> changes) {
+void StockRoute::fold(StockLive &y, const StockLive *was, int slots, int freeze, std::span<const Change> changes) {
+  const auto &h = y.basket;
   const rule::Members &M = h->mem;
   Folding &g = folding_;
   const auto base = [](const StockLive &v, uint32_t i, const Day *s) {
@@ -379,15 +393,11 @@ void StockRoute::fold(StockLive &y, const StockLive *was, const std::shared_ptr<
     return q ? q->last_close : s ? s->candle.ref
                                  : 0.f;
   };
-  const bool fresh = g.hand != h || g.date != y.date;
-  if (fresh) {
-    g = {h, y.date, std::make_unique<Fold>(h->level.size()), std::vector<Fold::Update>(M.size())};
-  } else {
-    assert(was);
+  const bool fresh = !was || was->basket != h || was->date != y.date;
+  if (fresh)
+    g = {std::make_unique<Fold>(h->level.size()), std::vector<Fold::Update>(M.size())};
+  else
     y.days[kBasket] = was->days[kBasket];
-    if (y.days[kStock] == was->days[kStock] && y.quotes == was->quotes)
-      return;
-  }
   g.dirty.assign(h->level.size(), 0);
   bool changed = fresh;
   for (size_t k = 0; k < M.size(); ++k) {
@@ -469,7 +479,7 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
     prev_ = cal_->prev(d);
     ++gen_;
     for (Track &t : tracks_)
-      t = Track{};
+      t.clear();
     failed_ = 0;
     todo_.clear();
     sec_ = 0;
@@ -489,7 +499,10 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
     std::shared_ptr<const data::api::sina::Quote> &o = last_[i];
     if (o && o->date == q.date && o->sec == q.sec) // 快照时刻没动 = 本只没变
       continue;
-    if (call_price(o.get()) != call_price(&q))
+    const bool rebase = !o || o->last_close != q.last_close;
+    rebased_ |= rebase;
+    const float call = call_price(&q);
+    if (call_price(o.get()) != call || (call > 0 && rebase))
       mark(i, 0, 0);
     o = std::make_shared<const data::api::sina::Quote>(q);
     quoted_ = dirty_ = true; // 盘口随快照时刻
@@ -584,15 +597,20 @@ int StockRoute::live_slot() const {
   return c.date != date_ ? kSlots - 1 : sec_slot(c.sec);
 }
 
-std::vector<std::pair<int, int>> StockRoute::tails() const {
-  std::vector<std::pair<int, int>> o(bsec_.size(), {1, 0});
+std::pair<int, int> StockRoute::tail(size_t k, int end) const {
+  const int lo = sec_slot(bsec_[k]) + 1;
+  return bsec_[k] > 0 && lo <= end && stalled(k) ? std::pair(lo, end) : std::pair(1, 0);
+}
+
+bool StockRoute::stale() const {
+  if (!date_ || dirty_)
+    return date_ != 0;
   const base::Local c = base::local_now();
-  if (c.date != date_)
-    return o;
+  const int end = c.date == date_ ? sec_slot(c.sec) : -1;
   for (size_t k = 0; k < bsec_.size(); ++k)
-    if (const int lo = sec_slot(bsec_[k]) + 1, hi = sec_slot(c.sec); bsec_[k] > 0 && lo <= hi && stalled(k))
-      o[k] = {lo, hi};
-  return o;
+    if (tails_[k] != tail(k, end))
+      return true;
+  return false;
 }
 
 void StockRoute::schedule() {
@@ -607,6 +625,8 @@ void StockRoute::schedule() {
     if (s <= st)
       touch(sel_, [&](Track &u) { return u.mark(s, st), std::pair(1, 0); });
   }
+  if (!gaps_)
+    return;
   for (const uint32_t i : order_) { // 有缺口的排在补精确的之前
     if (changes_[i].limit == kSlots)
       continue;
@@ -643,17 +663,7 @@ void StockRoute::fill() {
     uint64_t gen;
     {
       std::unique_lock<std::mutex> lock(mu_);
-      while (true) {
-        if (Clock::now() >= scan_) { // 到扫的时刻: 谁先过谁扫 (⇄ 外盘 K 线程; 不靠快照取到, 快照不通时失败 / 缺口照排)
-          scan_ = Clock::now() + std::chrono::seconds(timing::kStockPoll);
-          schedule();
-          post();
-        }
-        if (stop_ || !todo_.empty())
-          break;
-        cv_.wait_until(lock, scan_);
-      }
-      if (stop_)
+      if (!wait_fill(lock, timing::kStockPoll, [&] { schedule(); }, [&] { return !todo_.empty(); }))
         return;
       i = todo_.front();
       todo_.pop_front();
@@ -750,7 +760,8 @@ void StockRoute::load() {
           const SlotRec r = c.slot(k, s);
           const size_t j = static_cast<size_t>(s);
           Track &t = tracks_[k];
-          t.bars.cell[j] = r.bar, t.bars.has[j] = r.has, t.bars.hole[j] = r.hole, t.exact[j] = r.exact;
+          r.apply(t.bars, j);
+          t.exact[j] = r.exact;
           if (r.has || r.hole)
             t.last = s;
         }
@@ -780,24 +791,33 @@ void StockRoute::load() {
   disk_.files = 1, disk_.bytes = map_.size();
 }
 
-void archived_day(base::Ymd d, size_t N, std::vector<Candle> &price, std::vector<Bars> &bars) {
-  price.assign(N, Candle{});
-  bars.resize(N);
-  for (Bars &b : bars)
-    b.clear();
+void archived_day(base::Ymd d, size_t n, const std::function<void(uint32_t, const Candle &, const Bars &)> &put) {
   disk::load(disk::QuoteDay, {.date = d}, [&](const std::string &blob) { // 读不回 (格式 / 头与文件名不符 / 与资产轴对不上) → 已删, 同全无
     const Cache c(blob);
     disk::need(c.date() == d, "新浪归档: 格式不认识 / 头与文件名不符");
     disk::need(c.on_axis(), "新浪归档: 条目与资产轴对不上");
-    for (uint32_t k = 0; k < std::min<size_t>(c.size(), N); ++k) {
-      const AssetRec r = c.asset(k);
-      if (r.volume < 0)
-        continue;
-      price[k] = {candle_of(r), d, r.ref};
-      Bars &b = bars[k];
+    // 槽主序转资产主序。每次只展开一小组, 直接交给价格库打包。
+    constexpr uint32_t width = 32;
+    std::array<Bars, width> bars;
+    std::array<uint32_t, width> ids;
+    std::array<Candle, width> price;
+    const auto end = static_cast<uint32_t>(std::min<size_t>(c.size(), n));
+    for (uint32_t i = 0; i < end;) {
+      size_t count = 0;
+      for (; i < end && count < width; ++i) {
+        const AssetRec r = c.asset(i);
+        if (r.volume < 0 || !traded(candle_of(r)))
+          continue;
+        ids[count] = i;
+        price[count] = {candle_of(r), d, r.ref};
+        bars[count++].has.reset();
+      }
       for (int s = 0; s < kSlots; ++s)
-        if (const SlotRec x = c.slot(k, s); x.has)
-          b.has.set(static_cast<size_t>(s)), b.cell[static_cast<size_t>(s)] = x.bar;
+        for (size_t j = 0; j < count; ++j)
+          if (const SlotRec x = c.slot(ids[j], s); x.has)
+            x.apply(bars[j], static_cast<size_t>(s));
+      for (size_t j = 0; j < count; ++j)
+        put(ids[j], price[j], bars[j]);
     }
     return true;
   });

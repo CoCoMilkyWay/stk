@@ -1,13 +1,10 @@
 // 价格库的合成件 (PriceLib): 个股源 → 个股的根; 成员 (features/engine/pool/Basket.hpp members ⇄ drift) × 个股的根 → Lane (Fold 一日一份) → 各篮子一日; 普查 census 出发布的成员统计.
-//   个股源 (每只一日的 StockRow): LibDay  = all.bar L_1day 日行 (基准 = D−1 行 pre_close) + L_1min 分钟根
-//                                     FundDay = 基本面 bar1d 行 (基准 = 当行 pre_close) + bar1m 分钟根
-//                                     SinaDay = 新浪归档的末快照 (基准 = 昨收) + 分钟根
+//   个股源: all.bar / 基本面 / 新浪归档按全局 id 升序给出有成交的日根与分钟根, 交 DayBuild 打包.
 //   篮子的源 = 价格库个股类的一日 (落盘的段 / 库段同趟时内存里的件; 同一个形: date / size / id / leg), 均按槽解紧凑根.
 //   当日 (新浪快照) 的增量合成在 StockRoute (Fold 增量).
 //   资产一律全局 id (成员表 / 源 / 漂移比同一下标): 库源逐库轴行给其全局 id, 补段源稠密在资产轴上.
 #pragma once
 
-#include "data/engine/fund/PoolAxis.hpp"
 #include "features/engine/store/read/Reader.hpp"
 #include "market/engine/quote/base/Fold.hpp"
 #include "market/engine/quote/base/Quote.hpp"
@@ -22,7 +19,6 @@
 
 namespace features::bar {
 struct Bar1m;
-struct Bar1mDay;
 } // namespace features::bar
 namespace data::fund {
 class Ids;
@@ -37,7 +33,7 @@ struct Row {
   std::vector<float> price[4], amount, pre; // 开 高 低 收 / 成交额 [元] / 前收 (该行 = 次日除权后前收)
   std::vector<uint8_t> trade;               // ts_valid
 };
-// 库轴行 a 当日有日根 (LibDay 收它; 库段整块的行表同此预定)
+// 库轴行 a 当日有日根 (库段整块的行表同此预定)
 inline bool traded_row(const Row &r, size_t a) { return r.trade[a] && r.price[3][a] > 0; }
 
 // 日根行 / 分钟的直读缓冲 (A 轴; 列集 = 日行前 kQuoteCols 列 ⇄ L_1min K 线列); 读 = rd.read(d, ·) / 预读 = rd.prefetch(d, ·, s)
@@ -64,43 +60,6 @@ void each_daily(data::fund::Scratch &xs, const data::fund::Shard &sh, const data
                 const std::function<void(uint32_t, const Candle &)> &f);
 // bar1m 一只一日 (Bar1mDay::asset; nullptr = 无 bar) → 分钟根: 无成交的行不收
 void bars_of(const features::bar::Bar1m *m, Bars &b);
-
-// 源 (同形): date = 交易日; size() 行, 行 j 的全局 id = id(j) (升序);
-//   row(j, c, b) = 待打包的一行 (c / b = 调用方给的格)
-struct StockRow {
-  float base;
-  const Cell *day;
-  const Bars &bars;
-};
-// all.bar 库源 (行 = 库轴): 基准 = 前一行 prev 的 pre_close, 日根 = 当日行 cur, 分钟根 = mc 的 L_1min (经 mb 按组读)
-struct LibDay {
-  base::Ymd date;
-  const data::fund::PoolAxis &axis;
-  const Row &prev, &cur;
-  const features::store::Reader::DayColumns &mc;
-  MinuteBlock &mb;
-  size_t size() const { return cur.trade.size(); }
-  uint32_t id(size_t j) const { return axis.global(j); }
-  StockRow row(size_t j, Cell &c, Bars &b) const;
-};
-// 基本面源 (行 = 全局 id): 基准 / 日根 = bar1d 行 price (ref = pre_close; 无行 → 收 0), 分钟根 = bar1m (bd 已载 date, 资产同序)
-struct FundDay {
-  base::Ymd date;
-  std::span<const Candle> price;
-  const features::bar::Bar1mDay &bd;
-  size_t size() const { return price.size(); }
-  uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
-  StockRow row(size_t j, Cell &c, Bars &b) const;
-};
-// 新浪归档源 (archived_day 的读; 行 = 全局 id): 基准 / 日根 = 末快照 price (ref = 昨收; 归档无该只 → 收 0), 分钟根 = bars
-struct SinaDay {
-  base::Ymd date;
-  std::span<const Candle> price;
-  std::span<const Bars> bars;
-  size_t size() const { return price.size(); }
-  uint32_t id(size_t j) const { return static_cast<uint32_t>(j); }
-  StockRow row(size_t j, Cell &c, Bars &b) const;
-};
 
 // 一日合成件 (逐日复用): 成员表 × 源 → Fold → day [篮子]
 struct Lane {

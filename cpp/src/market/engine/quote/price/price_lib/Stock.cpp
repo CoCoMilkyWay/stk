@@ -2,6 +2,7 @@
 #include "market/engine/quote/price/price_lib/Common.hpp"
 
 #include "data/engine/fund/Axis.hpp"
+#include "data/engine/fund/PoolAxis.hpp"
 #include "data/engine/fund/Scan.hpp"
 #include "data/engine/fund/Store.hpp"
 #include "features/engine/pool/Basket.hpp"
@@ -60,12 +61,11 @@ struct LibBlock {
   size_t pieces() const { return (SegDirect::span(bytes()) - head() + SegDirect::kChunk - 1) / SegDirect::kChunk; } // 分钟根的片数
 };
 
-// 个股补段一日的件 (逐批复用): 源的读 (基本面段 = bar1m, 新浪段 = 归档的日根 / 分钟根 [全局 id]) + 一日的件
+// 个股补段一日的件 (逐批复用)
 struct TailWork {
   features::bar::Bar1mDay bd;
+  Bars bars;
   data::fund::Scratch xs;
-  std::vector<Candle> spx;
-  std::vector<Bars> sbars;
   DayBuild b;
 };
 
@@ -101,7 +101,12 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     const base::Ymd d = dates[x.i0 + k];
     rd.read(d, w.mc);
     b.clear();
-    b.put_stocks(LibDay{d, ax, x.rws[k], x.rws[k + 1], w.mc, w.mb});
+    const Row &prev = x.rws[k], &cur = x.rws[k + 1];
+    for (size_t a = 0; a < A; ++a)
+      if (traded_row(cur, a)) {
+        const Cell c = cell(cur.price[0][a], cur.price[1][a], cur.price[2][a], cur.price[3][a], cur.amount[a]);
+        b.stock(ax.global(a), {c, d, prev.pre[a]}, w.mb.of(w.mc, a));
+      }
     if (pk) {
       members(*pk, d, w.mem);
       w.lane.run(w.mem, BuildDay{d, b});
@@ -111,7 +116,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     publish(pk ? 2 : 1);
   };
   const auto block_path = [&](Kind s, const LibBlock &x) { return disk::path(kFiles[s].block, at_day(lib_, dates[x.i0])); };
-  // 整块 x 备件: 行表 = 库轴行 (全局 id 升序) 在块内有日根的日 (判据同 LibDay) ⇒ 各行的格先定, 映像定长;
+  // 整块 x 备件: 行表 = 库轴行 (全局 id 升序) 在块内有日根的日 ⇒ 各行的格先定, 映像定长;
   //   映像的各格恰由其日填一次 (合成时断言行表与当日的根相符), 尾补零到 4K
   const auto prepare = [&](LibBlock &x) {
     x.rs.clear();
@@ -356,10 +361,14 @@ bool PriceLib::fill(const std::vector<base::Ymd> &tail, size_t F, size_t keep) {
         TailWork &w = *works[static_cast<size_t>(j)];
         if (k < F) {
           w.bd.load(*cat, ids, w.xs, tail[k]);
-          w.b.put_stocks(FundDay{tail[k], std::span<const Candle>(price.data() + (k - keep) * N, N), w.bd});
+          const Candle *day = price.data() + (k - keep) * N;
+          for (uint32_t id = 0; id < N; ++id)
+            if (traded(day[id])) {
+              bars_of(w.bd.asset(id), w.bars);
+              w.b.stock(id, day[id], w.bars);
+            }
         } else {
-          archived_day(tail[k], N, w.spx, w.sbars);
-          w.b.put_stocks(SinaDay{tail[k], w.spx, w.sbars});
+          archived_day(tail[k], N, [&](uint32_t id, const Candle &c, const Bars &b) { w.b.stock(id, c, b); });
         }
       });
       for (size_t j = 0; j < n; ++j) {

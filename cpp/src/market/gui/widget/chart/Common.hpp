@@ -44,10 +44,11 @@ struct Overlay {
   std::vector<uint8_t> gray; // [x] 该点前一段灰画 (Line24::gray): 墙钟上本标的不交易 / 挨着估值点 (kGrayHold); 都没有 = 空
   Path24 path;               // 画法的段 (建线时一次定, 每帧只画): 彩 ⇄ 灰 (split24)
 };
-// 一条叠加线的公共输入: 口径 / 只一条
+// 一条叠加线的公共输入: 口径 / 只一条 / 墙钟分钟
 struct OverlayCtx {
   const OverlayAxis &ax;
   bool one;
+  double now;
 };
 
 // 各日挂到同一日轴, 价与前收前复权到末个有根日. K 线取整根, 涨跌幅线取收, 排序只取首日前收与末价.
@@ -86,8 +87,8 @@ void status_line(app::MarketHub &mk, bool after);
 
 // ---- 叠加图 (chart/Overlay.cpp) ----
 // 一条的线 (叠加图 / 走势格同一核); false = 不画
-bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l);
-double overlay_last(const OverlayAxis &ax, const Source &src, const Clock24 *ck);
+bool overlay_path(const OverlayCtx &cx, const OverlayPick &p, const PathSource &source, const Clock24 *ck, Overlay &l);
+double overlay_last(const OverlayAxis &ax, const PathSource &source, const Clock24 *ck);
 
 // ---- 时段横条 (chart/Draw.cpp) ----
 // 时段横条一条的高

@@ -104,7 +104,7 @@ struct AccountView {
   std::string note;                                 // 账户行的悬停 (口径 + 持仓 + 累计盈亏)
 };
 
-// ---- 回放摘要 (类专属件, PriceView::extra.account; ⇄ ForeignClocks) ----
+// ---- 回放摘要 (PriceView::ledger) ----
 // 一日的资金基数 (回放各日 / 当日同一式): 前日末净值 nav0 + max(当日外部进出 flow, 0), ≤ 0 为 0
 inline double fund_base(double nav0, double flow) { return std::max(nav0 + std::max(flow, 0.0), 0.0); }
 // 回放的一日 (与账户 Series::daily 同序): 当日资金基数 (fund_base; 首日 0) / 收后累计真实盈亏 (首日末 = 0)
@@ -143,11 +143,24 @@ struct EquityWalk {
     return {adj, p, ahi > 0.0 ? adj / ahi - 1.0 : 0.0, adj - ahi, p - phi};
   }
 };
-// 账户线的推法 (NAV 主图 / 日内栏同一份): 锚 = 此刻净资产 now ↔ 线末 (此刻) 的指数 idx; 无回放摘要 / 锚不可算 → 空
-inline std::optional<EquityWalk> equity_walk(const Equity *eq, const Holdings *h, double now, double idx) {
-  if (!eq || !(now > 0.0) || !(idx > 0.0))
-    return std::nullopt;
-  return EquityWalk{eq, now / idx, h && h->broker};
+// NAV 主图与日内栏只依赖回放、估值和持仓口径, 不随成交标记和悬停文本变化。
+struct EquitySource {
+  std::shared_ptr<const Equity> ledger;
+  double net = 0;
+  bool broker = false;
+  bool operator==(const EquitySource &) const = default;
+
+  std::optional<EquityWalk> walk(bool joined, double idx) const {
+    if (!ledger || !(idx > 0))
+      return std::nullopt;
+    const double now = joined ? net : ledger->nav;
+    if (!(now > 0))
+      return std::nullopt;
+    return EquityWalk{ledger.get(), now / idx, broker};
+  }
+};
+inline EquitySource equity_of(const PriceView *v, const Live &live) {
+  return {v ? v->ledger : nullptr, live.net, live.account && live.account->hold && live.account->hold->broker};
 }
 
 // ---- 全史 (价格库 worker; ⇄ foreign_history) ----

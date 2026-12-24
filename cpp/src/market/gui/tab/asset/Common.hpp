@@ -19,7 +19,7 @@ struct Row {
   Recent rc;
 };
 
-// 文本 (只排序, 左对齐) / 分类 (饼图, 左对齐) / 数值 (分布 + 排名, 右对齐) / 走势 (格内迷你图, 画到才算; 不排序, 无截面分析)
+// 文本 (只排序, 左对齐) / 分类 (饼图, 左对齐) / 数值 (分布 + 排名, 右对齐) / 走势 (可见才建线, 按末值排序)
 enum class Kind { Text,
                   Cat,
                   Number,
@@ -43,10 +43,10 @@ const data::asset::StockInfo *find_info(const data::asset::Item &asset, const da
 Row make_row(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, const Frame &quotes, size_t id);
 kit::SheetCell cell_of(const Column &column, const Row &row);
 
-void sync_view(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::StockInfos &stocks, const app::MarketHub &market, const std::vector<base::Ymd> &days);
-void filter_bar(TabAssetState &ui, const std::vector<data::asset::Item> &assets, const data::asset::StockInfos &stocks);
-void data_table(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, TabAssetState &ui, const app::MarketHub &market, const std::vector<base::Ymd> &days,
-                const beta::app::RiskHub &risk);
+void sync_cells(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::StockInfos &stocks, const Frame &frame);
+void sync_order(TabAssetState &ui, const Frame &frame, kit::SheetSort sort);
+void filter_bar(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::StockInfos &stocks, const Frame &frame);
+void data_table(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, TabAssetState &ui, const app::MarketHub &market, const beta::app::RiskHub &risk);
 void notice_page(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::Info &info);
 void cross_section(const data::asset::Asset &asset, const data::asset::StockInfos &stocks, TabAssetState &ui);
 

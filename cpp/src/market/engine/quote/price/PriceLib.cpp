@@ -292,7 +292,7 @@ bool PriceLib::run(PriceRequest &req) {
     if (!ab.lack.empty()) {
       to(Step::Idle);
       if (!res || res->lack != ab.lack)
-        post(std::make_shared<PriceView>(PriceView{.lack = ab.lack}));
+        post(std::make_shared<Prices>(Prices{.lack = ab.lack}));
       return true;
     }
     const PriceStamp before = at_;
@@ -304,31 +304,29 @@ bool PriceLib::run(PriceRequest &req) {
       rebuild();
     }
   }
-  // 派生类有更新即先发常驻历史, 个股和篮子不等账户回放与外盘合成.
-  const auto stale = [](const auto &d, const auto &in) { return !d.tape || !(d.in == in); };
-  if (stale(derived_.account, req.in.account) || stale(derived_.foreign, req.in.foreign))
+  // 日脊就绪即发常驻历史, 个股和篮子不等账户回放与外盘合成.
+  if (!res || !res->view || res->view->dates != spine_)
     offer();
-  const auto derive = [&](auto &d, const auto &in, Step s, const auto &history) {
-    if (stale(d, in))
-      to(s), d = history(in);
-  };
-  derive(derived_.account, req.in.account, Step::Replay, [&](const AccountIn &in) {
-    return account_history(in, dates_, [&](uint32_t id, size_t from) { return series({kStock, id}, Depth::Minute, from); });
-  });
-  derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) {
-    Derived<ForeignIn, ForeignClocks> o = foreign_history(in, derived_.foreign, fstore_, pool_, board());
-    ForeignHandoff h{.done = in.done};
+  if (!account_.tape || account_.in != req.account) {
+    to(Step::Replay);
+    account_ = account_history(req.account, dates_, [&](uint32_t id, size_t from) { return series({kStock, id}, Depth::Minute, from); });
+  }
+  if (!foreign_.tape || foreign_.in != req.foreign) {
+    to(Step::Project);
+    foreign_ = foreign_history(req.foreign, foreign_, fstore_, pool_, board());
+    ForeignHandoff h{.done = req.foreign.raw->done};
     for (size_t k = 0; k < kForeigns; ++k)
-      if (const auto &s = (*o.tape)[k])
+      if (const auto &s = (*foreign_.tape)[k])
         h.close[k] = s->daily.back().close;
     binds_.foreign(h);
-    return o;
-  });
+  }
   to(Step::Read);
   begin(base::Phase::Running, req.wants.size());
   for (Ref r : req.wants) {
-    if (cancel_.load(std::memory_order_relaxed))
+    if (cancel_.load(std::memory_order_relaxed)) {
+      offer(); // 新请求只打断按需读, 已完成的派生和全史仍可用
       return false;
+    }
     if (row_at(resident_[r.kind], r.key))
       kept_.get(r, [&] { return series(r, Depth::Minute); }, kMinuteHistories);
     publish(1);
@@ -339,23 +337,21 @@ bool PriceLib::run(PriceRequest &req) {
 }
 
 void PriceLib::offer() {
-  const PriceView *o = res && res->lack.empty() && res->stamp == at_ ? res.get() : nullptr;
-  auto v = std::make_shared<PriceView>();
-  v->stamp = at_;
-  v->dates = spine_;
-  v->census = census_, v->extra = {derived_.account.extra, derived_.foreign.extra};
-  v->tape = {resident_[kStock], resident_[kBasket], derived_.account.tape, derived_.foreign.tape};
-  v->full.reserve(kMinuteHistories);
-  kept_.each([&](Ref r, const auto &s) { v->full.emplace_back(r, s); });
-  std::ranges::sort(v->full, {}, &PriceView::Full::first);
-  if (o && o->tape == v->tape && o->full == v->full && o->extra == v->extra)
+  auto view = res ? res->view : nullptr;
+  PriceView v{.stamp = at_, .dates = spine_, .tape = {resident_[kStock], resident_[kBasket], account_.tape, foreign_.tape}, .census = census_, .ledger = account_.extra};
+  v.full.reserve(kMinuteHistories);
+  kept_.each([&](Ref r, const auto &s) { v.full.emplace_back(r, s); });
+  std::ranges::sort(v.full, {}, &PriceView::Full::first);
+  if (!view || view->dates != spine_ || view->tape != v.tape || view->full != v.full || view->ledger != v.ledger)
+    view = std::make_shared<const PriceView>(std::move(v));
+  else if (res->basket == basket_ && res->clocks == foreign_.extra)
     return;
-  post(std::move(v));
+  post(std::make_shared<Prices>(Prices{std::move(view), basket_, foreign_.extra}));
 }
 
 void PriceLib::rebuild() {
   kept_.clear();
-  derived_.account = {};
+  account_ = {};
   spine_ = std::make_shared<const std::vector<base::Ymd>>(dates_);
   const bool build = !store_->amount[kStock];
   for (Kind kind : {kStock, kBasket}) {
@@ -430,20 +426,8 @@ std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from
   out->daily.reserve(count), out->mins.reserve(minutes), out->hold.reserve(std::min(minutes, runs.size()));
   if (ref.kind == kStock)
     out->adj.reserve(count);
-  for (auto i = runs.rbegin(); i != runs.rend(); ++i) {
-    const auto &[p, r, mask] = *i;
-    if (out->daily.size() + static_cast<size_t>(std::popcount(mask)) > count - minutes && (r.min & mask))
-      out->hold.push_back(p.seg);
-    p.seg->each(r, mask, [&](size_t j, const DayRec &x, const Slot *m) {
-      const base::Ymd d = dates_[p.day + j];
-      const double a = ref.kind == kStock ? 1.0 : x.f;
-      out->daily.push_back(candle_of(x, d, a));
-      if (ref.kind == kStock)
-        out->adj.push_back(x.f);
-      if (out->daily.size() > count - minutes)
-        out->mins.push_back({m, x.k, a});
-    });
-  }
+  for (auto i = runs.rbegin(); i != runs.rend(); ++i)
+    i->part.append(*out, ref.kind, i->row, i->mask, count - minutes, [&](size_t j) { return dates_[j]; });
   return out;
 }
 

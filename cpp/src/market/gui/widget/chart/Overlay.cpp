@@ -318,7 +318,7 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
   l.open.assign(cx.ax.days.size(), kNaN);
   l.x.reserve(win.n * kSlots), l.y.reserve(win.n * kSlots), l.est.reserve(win.n * kSlots);
   const auto pct = [&](double v) { return (v / base - 1.0) * 100.0; };
-  auto w = equity_walk(src.ledger.get(), p.hold.get(), src.equity, src.last() ? src.last()->close : 0.0);
+  auto w = p.equity.walk(src.joined(), src.last() ? src.last()->close : 0.0);
   if (w)
     w->step(cx.ax.days[win.days().front().k], base, base);
   double cut = -1; // 首个待断开的槽, x 从 0 起
@@ -383,8 +383,8 @@ bool flow_line(const OverlayCtx &cx, const OverlayPick &, const Source &src, Ove
 }
 // ---- 墙钟横轴 (涨跌幅图, OverlayAxis::wall): 横轴按墙钟变换 (Clock24; 按日内横轴折叠), 线照在 A 股钟上 ----
 // 本图的线 → 24h: 休市 / 隔夜 / 午休处持平到下一点前一分 (Foreign.hpp hold24; est / account 随源点下标逐点同步)
-void hold_line(const Clock24 &ck, Overlay &l) {
-  Line24 h = hold24(ck, l.x, l.y, {}, {}, wall_live());
+void hold_line(const Clock24 &ck, double now, Overlay &l) {
+  Line24 h = hold24(ck, l.x, l.y, {}, {}, now);
   std::vector<bool> est;
   std::vector<EquityPt> account;
   for (const size_t j : h.src) {
@@ -396,7 +396,7 @@ void hold_line(const Clock24 &ck, Overlay &l) {
 }
 // 外盘一条 → 24h: 源的原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
 bool raw_line(const OverlayCtx &cx, const Source24 &src, const Clock24 &ck, Overlay &l) {
-  Line24 r = raw24(ck, src, ck.wall(day_edge(0)), wall_live(), HUGE_VAL);
+  Line24 r = raw24(ck, src, ck.wall(day_edge(0)), cx.now, HUGE_VAL);
   if (!r.size() || !(r.y.front() > 0))
     return false;
   const double base = r.y.front();
@@ -502,9 +502,10 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
 } // namespace
 
 // 排序只要末值: 休市持平不改末值, 涨跌幅只读末根, 资金流只累计不建线.
-double detail::overlay_last(const OverlayAxis &ax, const Source &src, const Clock24 *ck) {
-  if (!src.ref.a_clock())
-    return ck ? raw_change(src.wall, ck->wall(day_edge(0))) : kNaN;
+double detail::overlay_last(const OverlayAxis &ax, const PathSource &source, const Clock24 *ck) {
+  if (const auto *fx = std::get_if<Source24>(&source))
+    return ck ? raw_change(*fx, ck->wall(day_edge(0))) : kNaN;
+  const auto &src = std::get<Source>(source);
   if (ax.kind == kOverlayFlow)
     return flow_path(ax, src, nullptr);
   const IntraWindow win(src, ax.days);
@@ -520,20 +521,20 @@ double detail::overlay_last(const OverlayAxis &ax, const Source &src, const Cloc
 
 // 一条的线 (叠加图 / 走势格同一核): A 股钟 = 本图的线; 墙钟 (ck 非空) = Line24 的两个来处: 外盘 raw_line (源的原始根) ⇄ 其余 本图的线 + hold_line; false = 不画
 //   (外盘只画合成分钟: 其日挂本所的轴, 日轴的日可以全无其根, 如只看明天 / 周末)
-bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
-  if (!src.ref.a_clock()) // 外盘挂本轴本历: 只在墙钟上画原始根 (资金流无外盘)
-    return ck && raw_line(cx, src.wall, *ck, l);
-  if (!kOverlayDefs[cx.ax.kind].line(cx, p, src, l))
+bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const PathSource &source, const Clock24 *ck, Overlay &l) {
+  if (const auto *fx = std::get_if<Source24>(&source))
+    return ck && raw_line(cx, *fx, *ck, l);
+  if (!kOverlayDefs[cx.ax.kind].line(cx, p, std::get<Source>(source), l))
     return false;
   if (ck)
-    hold_line(*ck, l);
+    hold_line(*ck, cx.now, l);
   gray_est(l.x.size(), [&](size_t j) { return !l.est.empty() && l.est[j]; }, l.gray);
   return true;
 }
 
 // 各条 (LineCol 的行, 同走势列) 与净流入柱各自按键更新; 线上的成交点由键里的 pick 保活
 struct OverlayKey {
-  Source src;
+  PathSource src;
   OverlayPick pick;
   bool one = false;
   double minute = 0;
@@ -582,10 +583,10 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   for (size_t i = 0; i < picks.size(); ++i) {
     const OverlayPick &p = picks[i];
     c.refs.push_back(p.ref);
-    const Source src = f.of(p.ref, Depth::Tail);
+    const PathSource src = path_source(f, p.ref);
     Overlay &l = c.row(p.ref, {src, p, one, c.minute}, [&](Overlay &o) {
       o = {.name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
-      if (!overlay_path({ax, one}, p, src, ck, o)) {
+      if (!overlay_path({ax, one, c.minute}, p, src, ck, o)) {
         o = {};
         return;
       }

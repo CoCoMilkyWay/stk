@@ -21,16 +21,14 @@ void render_tab_asset(data::asset::Asset &asset, const data::asset::Info &info, 
     return;
   }
   assert(mk.started());
-  const std::vector<base::Ymd> days = intra_days(mk, ui.stock.chart.intraday); // 走势列的日轴 = 右栏日内档
-  sync_view(ui, asset, stock_info, mk, days);                                  // 过滤条的列出数也读它
 
   // 左 = 过滤条 + 资产表, 右 = 行情 / 统计
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float left = ui.show_right_panel ? avail.x * kSplit : avail.x;
   begin_panel("LeftTable", kit::Tone::Mid, ImVec2(left, avail.y), ImGuiWindowFlags_HorizontalScrollbar);
-  filter_bar(ui, assets, stock_info);
+  filter_bar(ui, asset, stock_info, mk.now());
   ImGui::Spacing();
-  data_table(asset, stock_info, ui, mk, days, risk);
+  data_table(asset, stock_info, ui, mk, risk);
   kit::end_panel();
 
   if (ui.show_right_panel) {

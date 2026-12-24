@@ -13,7 +13,7 @@
 //   bool stale() const;                         有变待发布 (持 mu_)
 //   void state(RouteStatus &s) const;           填状态的本路段 (持 mu_)
 //   void publish();                             不持 mu_ 调: 有变 → 一份 Pub (put)
-//   ~Derived() { halt(派生的条件变量…); 再收派生的线程 }   先停发布线程再拆成员 (它正用着)
+//   ~Derived() { halt(); 再收派生的线程 }   先停发布线程再拆成员 (它正用着)
 #pragma once
 
 #include "lib/base/log/Profiler.hpp"
@@ -42,9 +42,10 @@ public:
   Route(const Route &) = delete;
   Route &operator=(const Route &) = delete;
 
-  RouteStatus status() const {
+  std::shared_ptr<const Pub> read(RouteStatus &status) const {
     std::lock_guard<std::mutex> lock(pub_mu_);
-    return status_;
+    status = status_;
+    return pub_;
   }
   // 立即再取 (界面的刷新 / 池换了出口; 任意线程): 各批快照即刻再取一拍
   void kick() {
@@ -53,11 +54,6 @@ public:
       ++kicks_;
     }
     rest_.notify_all();
-  }
-  // 末份; 空 = 尚未发布
-  std::shared_ptr<const Pub> latest() const {
-    std::lock_guard<std::mutex> lock(pub_mu_);
-    return pub_;
   }
 
 protected:
@@ -76,16 +72,29 @@ protected:
     ear_ = ip_pool().listen([this] { kick(); });
     thread_ = std::thread(&Route::publisher, this);
   }
-  // 停: 撤代理池的登记, 置 stop_, 唤醒发布 / 节拍间歇 / 派生的各条件变量 cv, 收发布线程 (派生的线程由派生随后收)
-  template <class... Cv>
-  void halt(Cv &...cv) {
+  void halt() {
     ip_pool().unlisten(ear_);
     {
       std::lock_guard<std::mutex> lock(mu_);
       stop_ = true;
     }
-    wake_.notify_all(), rest_.notify_all(), (cv.notify_all(), ...);
+    wake_.notify_all(), rest_.notify_all(), cv_.notify_all();
     thread_.join();
+  }
+  // 补根线程共用一个扫描时刻。持锁取任务, 出锁才联网。
+  template <class Scan, class Ready>
+  bool wait_fill(std::unique_lock<std::mutex> &lock, int poll, Scan scan, Ready ready) {
+    while (!stop_) {
+      if (const auto now = Clock::now(); now >= scan_) {
+        scan_ = now + std::chrono::seconds(poll);
+        scan();
+        post();
+      }
+      if (ready())
+        return true;
+      cv_.wait_until(lock, scan_);
+    }
+    return false;
   }
   // 改: 持 mu_ 调 f (并入 / 记脏 / 催发), 再 post 状态、唤醒发布线程; 返回 = 未停 (停了不调 f). 不持 mu_ 调
   template <class F>
@@ -138,14 +147,16 @@ protected:
     std::lock_guard<std::mutex> lock(pub_mu_);
     status_ = std::move(s);
   }
-  // 换上末份
+  // 只有发布线程写 pub_, 读上一份不必再锁。
+  const std::shared_ptr<const Pub> &previous() const { return pub_; }
   void put(std::shared_ptr<const Pub> p) {
     std::lock_guard<std::mutex> lock(pub_mu_);
-    pub_ = std::move(p);
+    pub_.swap(p);
   }
 
   mutable std::mutex mu_;
   std::condition_variable rest_; // 各线程的节拍间歇: 停 / 提前醒
+  std::condition_variable cv_;   // 补根线程: 到点 / 可取 / 停
   bool stop_ = false;
   bool dirty_ = false; // 上次发布后有变
   bool rush_ = false;  // 催发: 有变即发, 不等 kPubGap
@@ -171,7 +182,8 @@ private:
     }
   }
 
-  std::condition_variable wake_;        // 发布线程: 有变待发布 / 催发 / 停 (mu_)
+  std::condition_variable wake_; // 发布线程: 有变待发布 / 催发 / 停 (mu_)
+  Clock::time_point scan_{};
   std::vector<Clock::time_point> seen_; // [快照批] 末次取到的本机时刻 (mu_)
   uint64_t kicks_ = 0;                  // 累计 kick 次数 (mu_; 各批快照线程比对自己应过的)
   int ear_ = -1;                        // 在代理池的登记

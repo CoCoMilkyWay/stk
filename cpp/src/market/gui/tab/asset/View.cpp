@@ -1,5 +1,4 @@
 #include "lib/base/text/Pinyin.hpp" // 首字母搜索
-#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/asset/Common.hpp"
 
 #include <array>
@@ -59,8 +58,7 @@ void fill_order(std::vector<size_t> &o, const AssetCells &cs, const kit::SheetSo
 } // namespace
 
 // 格 → 显示序 (三级: 快照只重填行情列, 排序只重排, 都不重填其余格; 表格与截面分析共用)
-void sync_view(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const app::MarketHub &mk, const std::vector<base::Ymd> &days) {
-  const Frame &q = mk.now();
+void sync_cells(TabAssetState &ui, const data::asset::Asset &asset, const data::asset::StockInfos &stock_info, const Frame &q) {
   const AssetQuoteKey qk{q.view ? q.view->tape[kStock] : nullptr, q.live.days[kStock]};
   const auto some = [&](AssetCells &o) {
     for (size_t i = 0; i < o.ids.size(); ++i) {
@@ -71,16 +69,19 @@ void sync_view(TabAssetState &ui, const data::asset::Asset &asset, const data::a
     }
     return true;
   };
-  const AssetCells &c = ui.cells.update(
+  ui.cells.update(
       AssetCellsKey{asset.generation, asset.items.size(), stock_info.size(), ui.filter, kit::SheetStyle::now()}, qk,
       [&](AssetCells &o) { fill_cells(o, asset, stock_info, q, ui.filter); }, some,
       [](const AssetCells &o) { return std::array<size_t, 2>{0, o.ids.size()}; });
-  spark_begin(ui.spark, mk, OverlayAxis{.kind = kOverlayIntra, .days = days});
-  const int col = ui.sort.col;
+}
+
+void sync_order(TabAssetState &ui, const Frame &q, kit::SheetSort sort) {
+  const AssetCells &c = ui.cells.val();
+  const int col = sort.col;
   const bool part = col >= 0 && kColumns[col].part, spark = col >= 0 && kColumns[col].kind == Kind::Spark;
-  ui.order.update(AssetOrderKey{part ? ui.cells.gen : ui.cells.full.gen, ui.sort, spark ? ui.spark.gen : 0}, [&](std::vector<size_t> &o) {
-    fill_order(o, c, ui.sort, [&](size_t i) {
-      return spark_last(ui.spark, q.of({kStock, static_cast<uint32_t>(c.ids[i])}, quote::Depth::Tail), c.last[i]);
+  ui.order.update(AssetOrderKey{part ? ui.cells.gen : ui.cells.full.gen, sort, spark ? ui.spark.gen : 0}, [&](std::vector<size_t> &o) {
+    fill_order(o, c, sort, [&](size_t i) {
+      return spark_last(ui.spark, q, {kStock, static_cast<uint32_t>(c.ids[i])}, c.last[i]);
     });
   });
 }

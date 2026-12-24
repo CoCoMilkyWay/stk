@@ -1,8 +1,8 @@
 // PriceLib — 行情的历史价格库 (MarketHub 持有, 自带 worker): 两类 (个股 = 资产轴全部, 行 = 全局 id / 篮子 = 篮子表全部, 行 = 篮子下标)
 //   × 两种根 (日根 / 分钟根), 一趟合成落盘, 之后只补新日; 派生两类 (账户 = 账本回放, 不落盘 ⇄ 外盘 = 原始根合本轴的日, 固定段落盘).
 // 日脊 = 历史日 [D] (各类同一条; 首日只定成员, 无根). 个股类的源:
-//   库段 [0, L) = all.bar 落盘日, 源 = LibDay (基准 = D−1 行前收, 日根 + L_1min 分钟根); 一趟 lib_pass, 按批:
-//     批首先并行读本批各日 (及前一日) 的日根行; 整块 (库段新日起于块界且够 kBlock 日) = 日根行先定行表与各行的格, 全块的文件映像在内存里建,
+//   库段 [0, L) = all.bar 落盘日 (基准 = D−1 行前收, 日根 + L_1min 分钟根); 一趟 lib_pass, 按批:
+//     批首先并行读本批各日 (及前一日) 的日根行; 整块 (库段新日起于块界且够 kMaxDays 日) = 日根行先定行表与各行的格, 全块的文件映像在内存里建,
 //     各日并行合成、日根 / 分钟根当场进格, 块末逐行过链, 映像分片并发直写 (绕过页缓存) 成块 (不经单日段, 无封块重写);
 //     其余 (块界前 / 不足一块) 走单日段.
 //     篮子类跟得上时同趟: 各日在同一件里用内存中的个股件合成篮子 (BuildDay), 不回读个股段; 整块的篮子件块末按日序过链直写成块.
@@ -10,8 +10,8 @@
 //     上一批的收尾件 (各块按序过链 + 头片 / 篮子块 / 分钟根各片) 同趟并发 (两批件轮用), 批间不空等, 落完换上、落头;
 //     另一件排头把下一批各日要读的列交内核预读 (读盘与合成重叠); 分钟根各片匀插在各日之间 (核少 / 盘慢时等盘的件不扎堆)
 //   补段 [L, D) = 库末日之后的交易日; 源分两截, 一日只取其一:
-//     基本面段 [L, L + F) = 至 asset::Info::quote_end, 源 = FundDay (bar1d 行 + bar1m 分钟根);
-//     新浪段 [L + F, D) = 其后接连有新浪归档 (StockRoute.hpp) 的日, 源 = SinaDay (末快照 + 分钟根); 基本面盖住的归档随即删
+//     基本面段 [L, L + F) = 至 asset::Info::quote_end (bar1d 行 + bar1m 分钟根);
+//     新浪段 [L + F, D) = 其后接连有新浪归档 (StockRoute.hpp) 的日, 源 = archived_day (末快照 + 分钟根); 基本面盖住的归档随即删
 //     补段逐日认 (日, 截): 库段没长时, 打头 (日, 截) 都不变的日盘上留着 (只重放链), 其后重算
 //   补段的源稠密在资产轴上 ⇒ 库轴外的个股 (新股等) 也有补段的根.
 // 篮子类 = 个股类的根 (落盘的 SegDay / 同趟的 BuildDay) × 成员 → Lane (一日一件), 跟着个股类的日脊补到末日:
@@ -21,7 +21,7 @@
 //     趟后换上上一批的段, 本批按日序过链
 //   篮子类只依个股类 + 篮子表, 一个篮子的全史只依其身份 (BasketTable::key) ⇒ 篮子表一变只重合身份变了的篮子 (refold, 见落盘)
 //   末了留交接 (BasketHandoff): 末个历史日之后那个交易日的成员表 + 各篮子末日点位, A 股一路的篮子当日合成接着它
-// 交接两份对仗 (构造时给的 Binds; 一变即交给当日一路, 在发布之前 ⇒ 读端拿到新库时当日已换上新交接):
+// 交接两份对仗 (构造时给的 Binds; 发布前交给当日一路, 合成异步, 读端按覆盖末日判接续):
 //   篮子 BasketHandoff → A 股一路 (StockRoute::bind) ⇄ 外盘 ForeignHandoff (各品种全史覆盖到的末日 + 末日收) → 外盘一路 (ForeignRoute::bind)
 // 有效价 = 存价 × 因子; 只存有日根的行日 (无根的日不过链: 前收与参考价逐日相消, 跳过不改因子):
 //   个股: 存价 = 原价, 因子 = 后复权 (自首个有根日 1 起, 逢前收 ≠ 参考价乘 参考价 / 前收)
@@ -32,7 +32,7 @@
 //   head.bin = Head + 资产轴前缀指纹 + 篮子表指纹 + 篮子类各行的身份 + 日脊 + L + F + 篮子类日数 + 两类封块数
 //     + 两类的链 (末日因子 / 参考价; 行数 = 链长). 链: 个股 = 库段末的; 篮子 = 篮子类库段末的 (篮子类未及库末 = 其末日的)
 //   hand.bin = 戳 + 交接日 + 篮子交接 (成员表 + 末日点位) + 库末日的周频源行价格链 + 两类同期量能列 (映射)。纯追加补段直接接, 库续日只从周频源行取选股表
-//   <类>/b<首日>.bin = 封好的块 (库段 kBlock 日), <类>/d<日>.bin = 其后的单日段 (库段尾 + 补段); 库段的单日段每满 kBlock 日即并成一块
+//   <类>/b<首日>.bin = 封好的块 (库段 kMaxDays 日), <类>/d<日>.bin = 其后的单日段 (库段尾 + 补段); 库段的单日段满块即并
 //   段 = 段头 (篮子类记所依的篮子表指纹) + 行表 (键升序; 日 / 分钟位图) + 日根 + 分钟根 (与日根同位, 缺分钟根的占一格空根);
 //     写一律 tmp + rename, 头后于段落盘 ⇒ 头外的段开库即删
 //   头对得上、资产轴以其为前缀、个股段齐且库段是库日轴的前缀 (pool::extends) → 补段截到留着的日, 只合成库段新日再续算补段;
@@ -45,8 +45,8 @@
 //   不再变的日落盘 ForeignStore (output/run/market/foreign/, 段与个股 / 篮子两类同一套), 重开即读映射, 只合近日; 逐品种同值即沿用上一份) → 外盘交接
 // 服务 (lib/base/thread/Service.hpp, 随对象): 请求 = 要分钟全史的标的 + 基本面段末日 + 行情日 + 派生两类的输入 AccountIn ⇄ ForeignIn (MarketHub 每帧并成; 变了即补);
 //   每趟: 补库 (请求只在流程就绪后发, 与写库不同代; 只析构中断, 新请求不打断; 篮子交接) → 库变了重建日脊 / 两类常驻历史 / 普查
-//   → 派生两类有要重算的即先发一份 (篮子 / 个股不等它们; 本戳未算的那类 = 空带) → 账户 → 外盘 (+ 外盘交接) → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
-//   → 发布 PriceView (与上份同则不发). 进度: Loading = 合成天 (库段 + 补段 + 篮子类重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
+//   → 日脊变即先发常驻历史 → 账户 → 外盘 (+ 外盘交接) → 读要的 (按 (标的, 戳) 沿用; 新请求打断)
+//   → 发布 Prices (交易日视图与墙钟各自复用). 进度: Loading = 合成天 (库段 + 补段 + 篮子类重排 / 合成, 一趟一次 begin), Running = 读要的全史 (只);
 //   此刻在做哪一步 = doing (GUI 状态行)
 // 线程: 库只 worker 读写, 外面只经 PriceView 读; 合成线程池随对象 (全部核, 按可用内存封顶; 两类按日并行合成, 篮子全表按篮子并行读)
 #pragma once
@@ -88,7 +88,8 @@ struct Watermark {
 struct PriceRequest {
   std::vector<Ref> wants; // 分钟全史, 升序不重
   Watermark water;
-  Derives<AccountIn, ForeignIn> in; // 派生两类的输入 (Feed::in)
+  AccountIn account;
+  ForeignIn foreign;
   bool operator==(const PriceRequest &) const = default;
 };
 
@@ -96,19 +97,18 @@ struct PriceRequest {
 // 交接的去处 (worker 线程调)
 struct Binds {
   std::function<void(std::shared_ptr<const BasketHandoff>)> basket; // → StockRoute::bind
-  std::function<void(const ForeignHandoff &)> foreign; // → ForeignRoute::bind
+  std::function<void(const ForeignHandoff &)> foreign;              // → ForeignRoute::bind
 };
 
 struct PriceStore; // 两类的段 (映射)
 struct DayBuild;   // 一类一日的件 (内存)
 struct BasketSeg;  // 篮子类一趟要落的一段
 
-class PriceLib : public base::Service<PriceLib, PriceRequest>, public base::Latest<PriceView> {
+class PriceLib : public base::Service<PriceLib, PriceRequest>, public base::Latest<Prices> {
   friend base::Service<PriceLib, PriceRequest>;
 
 public:
   static constexpr const char *kName = "PriceLib";
-  static constexpr size_t kBlock = 64;
   static constexpr size_t kThreadBytes = size_t{128} << 20; // 每个合成线程的工作区 (分钟读 + 一日的件 + 篮子合成件)
   static constexpr double kBase = 1000;
   // 一行的因子链: 末日因子 (0 = 尚无根) / 参考价 (末个收盘, 按前收滚动; 0 = 尚无)
@@ -188,7 +188,7 @@ private:
   template <Kind S>
   void commit(base::Ymd d, DayBuild &b, std::vector<Link> &z);
   template <Kind S>
-  void seal();        // 该类库段满 kBlock 日的单日段并成块
+  void seal();        // 该类库段满 kMaxDays 日的单日段并成块
   void cut(size_t D); // 日脊截到 D 日 (删两类其后的单日段)
   std::shared_ptr<const Series> series(Ref r, Depth depth, size_t from = 0) const;
   void rebuild(); // 库变了: 日脊 / 两类常驻历史 / 普查
@@ -205,22 +205,23 @@ private:
   size_t lib_days_ = 0;               // 库段日数 L
   size_t fund_days_ = 0;              // 基本面段日数 F
   size_t bdays_ = 0;                  // 篮子类的日数 (≤ 日脊)
-  PerMarket<size_t> sealed_{};        // [类] 封好的块数 (库段 [0, sealed × kBlock))
+  PerMarket<size_t> sealed_{};        // [类] 封好的块数 (库段 [0, sealed × kMaxDays))
   PerMarket<std::vector<Link>> link_; // [类][行] 链 (见文件头 head.bin)
   std::unique_ptr<PriceStore> store_;
-  PriceStamp at_;             // 交接所对的戳 (空 = 未定 / 补到一半)
+  PriceStamp at_;                         // 交接所对的戳 (空 = 未定 / 补到一半)
   std::shared_ptr<BasketHandoff> basket_; // 落盘 / 普查 / 当日合成共用, 交出后不再改
-  std::vector<float> grow_;   // 库末日所在周之前的末行 grow [库轴], 无上周取首行
-  static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
+  std::vector<float> grow_;               // 库末日所在周之前的末行 grow [库轴], 无上周取首行
+  static int threads();                   // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   base::exec::ForkJoin pool_{threads()};
   // worker 私有: 本戳的日脊 / 两类常驻历史 / 普查 / 派生两类 + 沿用的读
   Watermark synced_;
   std::shared_ptr<const std::vector<base::Ymd>> spine_;
   PerMarket<std::shared_ptr<const Tape>> resident_;
   std::shared_ptr<const Census> census_;
-  Derives<Derived<AccountIn, Equity>, Derived<ForeignIn, ForeignClocks>> derived_; // 账本的回放 (tape 空 = 本戳未算) ⇄ 原始根合的本轴的日 (tape 空 = 未算; 跨戳沿用)
-  ForeignStore fstore_;                                                            // 外盘不再变的日 (盘上件; 跨戳沿用)
-  base::Lru<Ref, Series> kept_;                                                    // 本戳读出的分钟全史, 留 kMinuteHistories 个
+  Derived<AccountIn, Equity> account_;
+  Derived<ForeignIn, ForeignClocks> foreign_;
+  ForeignStore fstore_;         // 外盘不再变的日 (盘上件; 跨戳沿用)
+  base::Lru<Ref, Series> kept_; // 本戳读出的分钟全史, 留 kMinuteHistories 个
 };
 
 } // namespace market::quote

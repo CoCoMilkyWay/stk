@@ -193,6 +193,7 @@ struct PastKey {
   float w = 0;
   int clock = -1;
   base::Ymd cut = 0;
+  std::shared_ptr<const quote::ForeignClock> history;
   bool operator==(const PastKey &) const = default;
 };
 struct ThinKey {
@@ -270,7 +271,7 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
   Thinned &th = pf.memo.thin[label];
   const auto strip = fx ? fx->today : nullptr;
   const auto today = strip && quote::wall_abs(strip->date, 0) < pf.until ? strip : nullptr;
-  const PastKey key{pf.view, &s, s.size() ? s.past_size() : 0, x0, pw, pf.clock, strip ? strip->date : 0};
+  const PastKey key{pf.view, &s, s.size() ? s.past_size() : 0, x0, pw, pf.clock, strip ? strip->date : 0, fx ? fx->history : nullptr};
   th.past.update(key, [&](auto &p) { p = past_path(pf, key, fx); });
   const bool fresh = th.update({th.past.gen, s.live, today}, [&](Path24 &t) {
     th.end = {x1, s.size() ? s.y(s.size() - 1) : quote::kNaN};
@@ -356,7 +357,8 @@ bool now_cross(const PlotFrame &pf, const std::vector<base::Ymd> &dates, kit::No
 //      悬停一行 = 联动 (ui.hover), 名格另出行的悬停提示; 返回矩阵框 ----
 struct NavRow {
   const LinesRow *row;
-  const quote::Source24 *fx;
+  std::optional<quote::Source24> wall;
+  const quote::Source24 *fx() const { return wall ? &*wall : nullptr; }
   const LinesSlice *s[kPairLines];
   ImVec4 col[kPairLines];
   std::string lb[kPairLines]; // 各线 item label (须有可显示的名, 同 val_item; ###线 ID 定 ID)
@@ -483,7 +485,9 @@ std::vector<NavRow> nav_rows(const LinesCtx &c, const std::vector<int> &pick) {
   std::vector<NavRow> rows;
   for (const int i : pick)
     if (const LinesRow &row = d.row(i); minute_ready(c.mk.now(), row)) {
-      NavRow x{&row, row.ref.is(quote::kForeign) ? &c.src[static_cast<size_t>(i)].wall : nullptr, {}, {}, {}};
+      NavRow x{.row = &row};
+      if (row.ref.is(quote::kForeign))
+        x.wall = c.mk.now().live.wall(row.ref);
       for (int l = 0; l < kPairLines; ++l) {
         x.s[l] = &c.v.slice[static_cast<size_t>(i)][l];
         x.col[l] = row_color(d, i, l);
@@ -514,7 +518,7 @@ void plot_nav(TabLinesState &ui, const LinesDerived &d, const LinesView &v, cons
       static const Path24 kNone; // 隐着的线不抽稀, 只登记 item (图例开关)
       const Path24 *th = &kNone;
       if (shown)
-        th = plot_slice(pf, lb, *x.s[l], x.col[l], row_width(*x.row), 0, x.fx);
+        th = plot_slice(pf, lb, *x.s[l], x.col[l], row_width(*x.row), 0, x.fx());
       else
         plot_path24(lb, kNone, x.col[l], row_width(*x.row));
       if (pf.item(lb)) {
@@ -887,7 +891,7 @@ void render_lines_plot(const LinesCtx &c, const ImVec2 &size) {
     for (const NavRow &x : rows)
       for (int l = 0; l < kPairLines; ++l)
         if (nav_shown(ui, x, l))
-          fy[0].add(thin_path(pf, x.lb[l].c_str(), *x.s[l], x.fx).cy);
+          fy[0].add(thin_path(pf, x.lb[l].c_str(), *x.s[l], x.fx()).cy);
     if (!nav && pin >= 0 && !wait)
       band_fit(pf, v, pin, kValSets[vals], fy);
     fy[0].setup(ImAxis_Y1);

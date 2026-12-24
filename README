@@ -590,14 +590,14 @@ stk/
 │   │   │   │   │   │   ├── Axis.hpp                    # 📈 Tz 本地钟 × 交易段 → 交易日槽轴, axis_wall 还原墙钟; 槽标终点, 夜盘归次一工作日, 段前竞价并首槽
 │   │   │   │   │   │   ├── Session.hpp                 # 📈 同时段品种共一行; 连续段须在所挂轴内, 时段条、Clock24 折叠与休市灰共查此表
 │   │   │   │   │   │   ├── Timing.hpp                  # 📈 路由节拍、重试间隔、代理余量和停滞阈值
-│   │   │   │   │   │   ├── Quote.hpp                   # 📈 一帧 Frame = 状态 + 历史 PriceView + 当日 Live; Frame::of(Ref) → 单键 Source, 持有所读存储, 身份不变即可复用派生结果
+│   │   │   │   │   │   ├── Quote.hpp                   # 📈 一帧 Frame = 状态 + 历史 PriceView + 当日 Live; Frame::of(Ref, Depth) → 单键 Source, 持有所读存储, 身份不变即可复用派生结果
 │   │   │   │   │   │   │                               # · 历史 Tape[键] → Series (日根 + 右对齐的紧凑分钟) ⇄ 当日 Days[键] → Day; MinuteView 屏蔽两种布局
 │   │   │   │   │   │   │                               # · Source::joined: 无历史可只看当日, 否则 Day::prev 必须等于 Series::through; each_day 统一日序、复权与分钟取法
 │   │   │   │   │   │   │                               # · 只看历史用 PriceView::at, 只看个股当日用 StockLive::at; 近况 recent_of 供 ASSET / Lines 复用
-│   │   │   │   │   │   │                               # · 派生类 Derived = 输入 + 全史 Tape + 专属件; Live::refresh 只接本键当日, 账户附回放与持仓, 外盘 Source24 只持本品种墙钟线
+│   │   │   │   │   │   │                               # · 派生类 Derived = 输入 + 全史 Tape + 专属件; Live::at 取本键当日, Live::wall 取外盘单品种墙钟线, EquitySource 取账户净值读数
 │   │   │   │   │   │   ├── Account.hpp                 # 📈 账户 AccountIn → 全史 Equity ⇄ 当日 AccountView; day_of 按成交回推持仓 × 分钟收, 逐槽合时间加权指数
 │   │   │   │   │   │   │                               # · EquityWalk 以此刻净资产锚定线末指数, 区分前复权净资产、真实盈亏与回撤; NAV 主图与日内栏同读
-│   │   │   │   │   │   ├── Foreign.hpp                 # 📈 外盘 ForeignDef 挂 Venue (接口族 / 本地钟 / 轴 / 时段 / 收盘); ForeignIn 按品种记已过完的末日 foreign_done
+│   │   │   │   │   │   ├── Foreign.hpp                 # 📈 外盘 ForeignDef 挂 Venue (接口族 / 本地钟 / 轴 / 时段 / 收盘); ForeignView 按品种记已过完的末日 foreign_done
 │   │   │   │   │   │   │                               # · 各级 K → 北京自然日 1440 槽 (优先分钟原根, 缺则锚点间插值, 现货日收钉收盘) → foreign_day 按本所轴取槽
 │   │   │   │   │   │   │                               # · 全史 ForeignClocks 留 24h 收盘序列 ⇄ 当日 ForeignView 留原始根; Clock24 映射 A 股钟、墙钟与折叠显示轴
 │   │   │   │   │   │   │                               # · Line24 = 点 + 前段灰否; hold24 休市持平 ⇄ raw24 取外盘原根, gray24 统一判灰
@@ -621,7 +621,7 @@ stk/
 │   │   │   │   │       │                               # · PriceView 先发日脊、两类常驻历史与 Census; 账户随账本 / 日脊换代重放不落盘, 外盘独立于日脊, ForeignStore 只固化近日窗前的日
 │   │   │   │   │       │                               # · Depth: 个股常驻 Tail (末 5 个有根日), 篮子常驻 Daily (日线全史 + 尾段分钟), 两类按需取 Minute 全史; 账户 / 外盘恒带 Minute
 │   │   │   │   │       ├── price_lib/                  # 📈 Stock 建个股段 ⇄ Basket 合成 / 重排篮子段, Common 持共用链与段
-│   │   │   │   │       └── Synth.hpp                   # 📈 个股一日只取一源: LibDay (all.bar 日 + 分钟) → FundDay (bar1d + bar1m) → SinaDay (连续归档); 基本面覆盖即撤归档
+│   │   │   │   │       └── Synth.hpp                   # 📈 个股一日只取一源: all.bar → bar1d + bar1m → 新浪连续归档; 按全局 id 交 DayBuild 打包, 基本面覆盖即撤归档
 │   │   │   │   │                                       # · 篮子 Lane 同读紧凑根; 库段按 members 换成分 ⇄ 补段冻结成员、逐日 drift; census 统计权与重合
 │   │   │   │   └── cta/                                # 📈 单资产分层择时 (纯计算): Band 定间距, Reduce 定减仓线, Follow 管触发后的买卖线; 策略与买入持有共走成交链
 │   │   │   │                                           # · Ladder 一份一条线: 首次止损锁定减仓线链, 触发份在跟随买入 / 卖出之间切换, 收复并赶上预期才归队

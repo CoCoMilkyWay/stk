@@ -41,6 +41,21 @@ struct DayRec {
   float open, high, low, close, ref, amount;
   DayFlow flow;
   Scale k;
+
+  static DayRec of(const Cell &c, float ref, DayFlow flow, Scale scale, double factor) {
+    return {factor, c.open, c.high, c.low, c.close, ref, static_cast<float>(c.amount), flow, scale};
+  }
+  // 个股的因子作用于复权列, 篮子的因子作用于报价, 外盘恒为 1。
+  void append(Series &s, Kind kind, base::Ymd date, const Slot *bars, bool minutes, AxisId axis = AxisId::A) const {
+    assert(kind != kAccount && (kind == kForeign || axis == AxisId::A));
+    const double a = kind == kBasket ? f : 1.0;
+    const Cell c{open, high, low, close, amount};
+    s.daily.push_back({a == 1 ? c : scaled(c, a), date, static_cast<float>(ref * a), flow});
+    if (kind == kStock)
+      s.adj.push_back(f);
+    if (minutes)
+      s.mins.push_back({bars, k, a, axis});
+  }
 };
 // 一行一日, 两列同位. 写段期间由调用方持有.
 struct Entry {
@@ -119,11 +134,20 @@ class Seg {
     recs_ = reinterpret_cast<const DayRec *>(rows_.data() + rows_.size());
     mins_ = reinterpret_cast<const Slot *>(recs_ + h_->recs);
     // 定宽行的分钟偏移就是日根偏移乘行宽, 只有混轴段需要前缀表.
-    if (!sh.fixed) {
+    if (!sh.fixed)
       mo_.resize(rows_.size() + 1);
-      for (size_t r = 0; r < rows_.size(); ++r)
-        mo_[r + 1] = mo_[r] + static_cast<size_t>(std::popcount(rows_[r].day)) * width(rows_[r]);
+    [[maybe_unused]] const uint64_t mask = h_->days == kMaxDays ? UINT64_MAX : below(h_->days);
+    [[maybe_unused]] size_t records = 0;
+    for (size_t i = 0; i < rows_.size(); ++i) {
+      const RowAt &r = rows_[i];
+      assert((!i || rows_[i - 1].key < r.key) && r.at == records);
+      assert(r.day && !(r.day & ~mask) && !(r.min & ~r.day));
+      const size_t n = static_cast<size_t>(std::popcount(r.day));
+      records += n;
+      if (!sh.fixed)
+        mo_[i + 1] = mo_[i] + n * width(r);
     }
+    assert(records == h_->recs);
     const size_t core = core_bytes(*h_, sh.fixed ? h_->recs * static_cast<size_t>(sh.fixed) : mo_.back());
     if (!sh.extra)
       return n_ == core;
@@ -305,6 +329,19 @@ void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span
 struct Part {
   size_t day; // 段首在本库日轴的下标
   std::shared_ptr<const Seg> seg;
+
+  // 一行命中的日根顺推, 分钟只接从 first 起的后缀。每个有分钟的段只持一次。
+  template <class Date>
+  void append(Series &s, Kind kind, const RowAt &r, uint64_t mask, size_t first, Date date, AxisId axis = AxisId::A) const {
+    bool used = false;
+    seg->each(r, mask, [&](size_t j, const DayRec &x, const Slot *m) {
+      const bool minutes = s.daily.size() >= first;
+      x.append(s, kind, date(day + j), m, minutes, axis);
+      used |= minutes && m;
+    });
+    if (used)
+      s.hold.push_back(seg);
+  }
 };
 
 // 各库只给日轴、段形和落头动作. 头是唯一提交点: 先写块, 再落头, 最后撤单日段.
@@ -354,15 +391,14 @@ struct Files {
     const auto ds = std::span(parts).subspan(at, kMaxDays);
     const uint64_t tag = ds.front().seg->tag();
     // 各日的行表只扫一次, 按键转置为块内的日序, 写日根 / 分钟根共用.
+    std::array<std::span<const RowAt>, kMaxDays> rows;
     size_t count = 0;
     for (size_t j = 0; j < kMaxDays; ++j) {
       assert(ds[j].day == first + j && ds[j].seg->days() == 1 && ds[j].seg->tag() == tag);
-      if (const auto rows = ds[j].seg->rows(); !rows.empty())
-        count = std::max(count, static_cast<size_t>(rows.back().key) + 1);
-    }
-    std::array<std::span<const RowAt>, kMaxDays> rows;
-    for (size_t j = 0; j < kMaxDays; ++j)
       rows[j] = ds[j].seg->rows();
+      if (!rows[j].empty())
+        count = std::max(count, static_cast<size_t>(rows[j].back().key) + 1);
+    }
     std::vector<uint32_t> keys(count);
     std::iota(keys.begin(), keys.end(), 0u);
     key.date = date(first);
@@ -373,8 +409,7 @@ struct Files {
         return Entry{};
       const Entry e = ds[j].seg->entry(r.data(), 0);
       r = r.subspan(1);
-      return e;
-    }, extra);
+      return e; }, extra);
     save();
     parts[at].seg = std::make_shared<const Seg>(path, shape);
     parts.erase(parts.begin() + static_cast<ptrdiff_t>(at + 1), parts.begin() + static_cast<ptrdiff_t>(at + kMaxDays));

@@ -118,7 +118,8 @@ struct PlotBars {
     b.close = c.close, b.amount += c.amount;
   }
   bool called(size_t i) const { return call >= 0 && day_at(x[i]) == call; }
-  double from(size_t i) const { return i ? bars[i - 1].close : bars[0].ref > 0 ? bars[0].ref : bars[0].open; }
+  double from(size_t i) const { return i ? bars[i - 1].close : bars[0].ref > 0 ? bars[0].ref
+                                                                               : bars[0].open; }
 };
 
 int nearest(const PlotBars &s, double at) {

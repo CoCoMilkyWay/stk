@@ -11,7 +11,7 @@
 //   品种挂的轴 (Venue::axis) 的交易日 D = 其窗 [首槽起点, 末槽标号] 内的合成分钟: 槽 s = 标号处那一分的合成根 (无值 = 无根),
 //     段首之前那一分不在轴上 (竞价) 的原根并入段首槽;
 //     日根: 开 = 首个有根槽的开, 收 = 末个的收, 高 / 低 = 各根之极, 前收 = 上一个有根交易日的收; 额 0 (外盘不进资金流).
-//   全史 = 窗已过完的日 (至 ForeignIn::done); 当日 = 交接的末日 (ForeignHandoff::done, 未交接 = 此刻已过完的末日) 之后已开窗的那日, 合成到此刻.
+//   全史 = 窗已过完的日 (至 ForeignView::done); 当日 = 交接的末日 (ForeignHandoff::done, 未交接 = 此刻已过完的末日) 之后已开窗的那日, 合成到此刻.
 #pragma once
 
 #include "data/engine/api/SinaFut.hpp"
@@ -363,7 +363,7 @@ struct RawBar {
 // 一品种一自然日 date 的合成分钟 (稠密)
 struct Strip {
   base::Ymd date = 0;
-  int begin = 0, end = 0; // 首末锚点之间连续有值 [begin, end)
+  int begin = 0, end = 0;            // 首末锚点之间连续有值 [begin, end)
   std::bitset<kMinutes> exact, idle; // 原根 / 插值处休市
   std::array<RawBar, kMinutes> bar;
   bool has(int i) const { return begin <= i && i < end; }
@@ -404,7 +404,6 @@ struct KLine {
   static constexpr size_t kBlock = 1024;
   using Block = std::vector<LevelBar>;
   std::vector<std::shared_ptr<const Block>> blocks;
-  static KLine of(std::span<const LevelBar> bs); // t 升序不重的一段根 → 切块
   bool empty() const { return blocks.empty(); }
   uint32_t first() const { return blocks.front()->front().t; } // 首根的 t (须非空)
   uint32_t last() const { return blocks.back()->back().t; }    // 末根的 t (须非空)
@@ -425,14 +424,15 @@ std::vector<LevelBar> kline_merge(KLine &into, std::span<const LevelBar> got);
 
 // 外盘的原始根 (ForeignLive::raw): 各级 K / 各日各品种的合成分钟未变的与上一份共享
 struct ForeignView {
-  Wall asof;                                                                           // 同份合成共用的墙钟分钟
-  std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k;            // [品种][级] (nullptr = 无)
-  std::array<LevelBar, kForeigns> tick{};                                              // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
-  Rows<RawDay> days;                                                                  // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
-  std::array<uint64_t, kForeigns> past{};                                              // 各品种的往日或已收盘时段变动次数
-  uint64_t old = 0;                                                                    // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
-  std::array<float, kForeigns> ref{};                                                  // [品种] 末快照的昨收 (0 = 未到): 当日的前收无值时的退路
-  const std::shared_ptr<const RawDay> &day(base::Ymd d) const;                          // 不在窗内 → nullptr
+  Wall asof;                                                                // 同份合成共用的墙钟分钟
+  std::array<base::Ymd, kForeigns> done{};                                  // 各轴截至 asof 已过完的末日
+  std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k; // [品种][级] (nullptr = 无)
+  std::array<LevelBar, kForeigns> tick{};                                   // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
+  Rows<RawDay> days;                                                        // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
+  std::array<uint64_t, kForeigns> past{};                                   // 各品种的往日或已收盘时段变动次数
+  uint64_t old = 0;                                                         // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
+  std::array<float, kForeigns> ref{};                                       // [品种] 末快照的昨收 (0 = 未到): 当日的前收无值时的退路
+  const std::shared_ptr<const RawDay> &day(base::Ymd d) const;              // 不在窗内 → nullptr
 };
 // 品种 k 自然日 d 的合成分钟 (见文件头; 无值 = nullptr)
 std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, base::Ymd d);
@@ -442,9 +442,8 @@ std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, bas
 //   历史变动次数 past / 今天 / done 都相同即同一输入 (done 变: 全史收进刚过完的日; 换日: 24h 收盘序列收进昨天)
 struct ForeignIn {
   std::shared_ptr<const ForeignView> raw;
-  std::array<base::Ymd, kForeigns> done{};
   bool operator==(const ForeignIn &o) const {
-    return done == o.done && (raw == o.raw || (raw && o.raw && raw->asof.date == o.raw->asof.date && raw->old == o.raw->old && raw->past == o.raw->past));
+    return raw == o.raw || (raw && o.raw && raw->asof.date == o.raw->asof.date && raw->old == o.raw->old && raw->done == o.raw->done && raw->past == o.raw->past);
   }
 };
 // 各品种在墙钟 now 已过完的末个交易日, 同轴只算一次 (假日也算一日, 其窗内无根)
@@ -456,7 +455,7 @@ using RawOf = std::function<const RawDay *(base::Ymd)>;
 // 品种 k 本轴交易日 D 的日 → out (挂本轴; candle.date 0 = 窗内无根); 槽止于标号不晚于 to (墙钟绝对分; 历史 = 不限); ref = 前收 (0 = 未知)
 void foreign_day(size_t k, base::Ymd D, const RawOf &raw, double to, float ref, Day &out);
 
-// ---- 24h 收盘序列 (类专属件, PriceView::extra.foreign; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏 / 走势列同一开关, 线一个形 Line24): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
+// ---- 24h 收盘序列 (Prices::clocks) + 24h 显示 (NAV 主图 / 日内栏 / 走势列同一开关, 线一个形 Line24): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 inline double wall_abs(base::Ymd d, double m) { return static_cast<double>(base::to_days(d).time_since_epoch().count()) * kMinutes + m; }
 // 一品种的 24h 收盘序列 (价格库随全史一并出, 只含今天之前的自然日; 今天取 Source24::today): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
@@ -552,8 +551,8 @@ public:
 private:
   std::unique_ptr<Impl> p_;
 };
-// 合成分钟 (in.raw: 近日窗现成, 更早现合) → 外盘全史 (各品种自首根 K 起至 in.done 逐交易日合本轴的日; 无根的日不收;
-//   恒带分钟, 复权 1, 覆盖到 in.done; 键 = 品种表下标, 无根的品种无全史) + 24h 收盘序列 (至今天之前; 原根全收, 插值的每 kLerpStep 分一点);
+// 合成分钟 (in.raw: 近日窗现成, 更早现合) → 外盘全史 (各品种自首根 K 起至原始根发布的 done 逐交易日合本轴的日; 无根的日不收;
+//   恒带分钟, 复权 1; 键 = 品种表下标, 无根的品种无全史) + 24h 收盘序列 (至今天之前; 原根全收, 插值的每 kLerpStep 分一点);
 //   不再变的日读盘上件 store (分钟根 = 段映射的视图), 新过完的接上落盘, 其余现合; 逐品种与上一份 was 同值即沿用其指针 (全史 / 24h 收盘序列各自)
 Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, base::exec::ForkJoin &pool, base::Progress &pg);
 
@@ -565,7 +564,7 @@ void foreign_today(size_t k, base::Ymd done, float close, const ForeignView &v, 
 // 当日合成的交接 (外盘一侧; ⇄ 篮子 BasketHandoff, Fold.hpp): 各品种全史覆盖到的末日 (当日 = 其后那个交易日) + 末日收 (当日的前收)
 //   PriceLib 定下即交 ForeignRoute::bind, foreign_today 接着合
 struct ForeignHandoff {
-  std::array<base::Ymd, kForeigns> done{}; // [品种] = ForeignIn::done
+  std::array<base::Ymd, kForeigns> done{}; // [品种] = ForeignView::done
   std::array<float, kForeigns> close{};    // [品种] 0 = 无全史
   bool operator==(const ForeignHandoff &) const = default;
 };

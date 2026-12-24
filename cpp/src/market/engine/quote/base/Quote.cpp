@@ -1,5 +1,4 @@
 #include "market/engine/quote/base/Quote.hpp"
-#include "market/engine/quote/base/Account.hpp"
 
 #include "features/engine/pool/Select.hpp"      // pool::next_day
 #include "market/engine/quote/base/Foreign.hpp" // ForeignClocks / RawDay
@@ -64,38 +63,9 @@ bool Frame::covers(Ref r, Depth depth) const {
   return view->tape[r.kind] && (!s || s->depth >= depth);
 }
 
-bool Live::refresh(Source &o) const {
-  const Ref r = o.ref;
-  assert(r.ok());
-  const auto &d = row_at(days[r.kind], r.key);
-  bool changed = o.today != d;
-  if (changed)
-    o.today = d;
-  if (r.is(kAccount)) {
-    assert(r.key == 0);
-    const double value = o.ledger ? (o.joined() ? net : o.ledger->nav) : 0;
-    changed |= o.account != account || o.equity != value;
-    o.account = account, o.equity = value;
-  } else if (r.is(kForeign)) {
-    assert(r.key < kForeigns);
-    const Strip *strip = raw ? raw->s[r.key].get() : nullptr;
-    if (strip != o.wall.today.get())
-      o.wall.today = raw ? raw->s[r.key] : nullptr, changed = true;
-  }
-  return changed;
-}
-
-Source Frame::of(Ref r, Depth depth) const {
-  assert(r.ok());
-  Source o{.ref = r, .history = view ? view->at(r, depth) : nullptr};
-  if (view && r.is(kAccount))
-    o.ledger = view->extra.account;
-  if (view && r.is(kForeign) && view->extra.foreign) {
-    assert(r.key < kForeigns);
-    o.wall.history = view->extra.foreign->s[r.key];
-  }
-  live.refresh(o);
-  return o;
+Source24 Live::wall(Ref r) const {
+  assert(r.is(kForeign) && r.key < kForeigns);
+  return {clocks ? clocks->s[r.key] : nullptr, raw ? raw->s[r.key] : nullptr};
 }
 
 Recent recent_of(std::span<const Mark> m) {

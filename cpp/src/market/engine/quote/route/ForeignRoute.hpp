@@ -35,7 +35,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <ctime>
 #include <deque>
@@ -56,7 +55,7 @@ public:
   static constexpr int kFillers = 8;   // K 线程数
   static constexpr Lvl kCoarse = kL5m; // 粗级 [kCoarse, kLvls): 同时在取至多 kFillers / 2
 
-  ForeignRoute(); // 当场读回盘上件并发布首份 (latest 恒非空), 再起线程
+  ForeignRoute(); // 当场读回盘上件并发布首份, 再起线程
   ~ForeignRoute();
 
   void bind(const ForeignHandoff &h); // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ StockRoute::bind)
@@ -68,7 +67,7 @@ private:
   void fill();    // K 线程
   void publish(); // 发布线程 (或起线程之前) 调
   // 以下须持 mu_
-  bool stale(Wall now = wall_now()) const { return dirty_ || now.date != asof_.date || (pending_ && now.i != asof_.i); }
+  bool stale(Wall now = wall_now()) const { return dirty_ || now != asof_; }
   void state(RouteStatus &s) const;
   std::chrono::seconds tick() const { return std::chrono::seconds(timing::kForeignTick); }               // 此刻的快照节拍
   void scan(std::time_t now);                                                                            // 到点的 (品种, 级) 入队 (不在队 / 在取的), 唤醒 K 线程
@@ -90,16 +89,13 @@ private:
   std::array<float, kForeigns> ref_{};                              // ForeignView::ref (末快照的昨收; 快照时刻陈旧也记)
   std::array<uint32_t, kForeigns> since_{};                         // [品种] 上次发布后变了的根 / 暂根的最早 t (0 = 没变): 近日窗受波及的日重合
   Wall asof_;                                                       // 上次发布的墙钟分钟
-  bool pending_ = false;                                            // 仍有在途根钉在该分钟
   uint32_t low_ = UINT32_MAX;                                       // 上次发布后变了的根的最早 t
   std::shared_ptr<const ForeignHandoff> hand_;                      // 交接; 空 = 未 bind
   std::array<std::array<std::time_t, kLvls>, kForeigns> fetched_{}; // [品种][级] 末次取到 (请求发出的本机时刻; 0 = 从未 / 盘上无根)
   std::array<std::array<uint32_t, kLvls>, kForeigns> gap_{};        // [品种][级] 断链待补起点 (墙钟绝对分: 细级覆盖止于此; 0 = 无; 只粗分钟级有)
   std::array<std::array<std::time_t, kLvls>, kForeigns> retry_{};   // [品种][级] 没取到: 此前不再试
-  std::condition_variable cv_;                                      // K 线程: 有可取 / 到扫的时刻 / 停
   std::deque<std::pair<size_t, Lvl>> todo_;                         // 待取的 (品种, 级): 级由细到粗
   size_t coarse_ = 0;                                               // 粗级在取数
-  Clock::time_point scan_{};                                        // 下次扫到点的时刻
   base::Mapped map_;                                                // seen.bin 的映射
   // 状态 (RouteStatus 的本路段; mu_)
   base::Ymd date_ = 0;                                    // 快照末次取到的本机日 (0 = 尚未取到)

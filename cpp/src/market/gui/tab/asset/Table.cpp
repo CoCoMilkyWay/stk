@@ -20,7 +20,8 @@ constexpr ImVec4 kHoverCol = kit::theme::fade(kit::theme::kSel, 0.6f); // 悬停
 constexpr int kColName = 1; // 简称列 (名前挂风控标志)
 
 // 过滤条: 搜索 / ST / 在市 / 板块 / 行业 + 列出数 + 截面色图例 + 右栏开关
-void filter_bar(TabAssetState &ui, const std::vector<data::asset::Item> &assets, const data::asset::StockInfos &stock_info) {
+void filter_bar(TabAssetState &ui, const data::asset::Asset &data, const data::asset::StockInfos &stock_info, const Frame &frame) {
+  const auto &assets = data.items;
   ImGui::SetNextItemWidth(kit::em(15.5f));
   if (ImGui::InputTextWithHint("##Search", "搜代码 / 名称 / 拼音首字母…", ui.search_buf.data(), ui.search_buf.size()))
     ui.filter.search = ui.search_buf.data();
@@ -44,6 +45,7 @@ void filter_bar(TabAssetState &ui, const std::vector<data::asset::Item> &assets,
   ImGui::SameLine();
   kit::assetfilter::multi_select_combo("行业##IndFilter", ui.industries.val, ui.filter.industry);
 
+  sync_cells(ui, data, stock_info, frame);
   ImGui::SameLine();
   ImGui::TextDisabled("%zu / %zu", ui.cells.val().ids.size(), assets.size());
   if (ImGui::IsItemHovered())
@@ -67,9 +69,8 @@ void filter_bar(TabAssetState &ui, const std::vector<data::asset::Item> &assets,
     ui.show_right_panel = !ui.show_right_panel;
 }
 
-// 资产表: 只画可见的行 (clipper; 走势格可见才算, 日轴 days); 点行 = 选中 (Quotes 看它), Statistics 页再切截面分析的列
-void data_table(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, TabAssetState &ui, const app::MarketHub &mk, const std::vector<base::Ymd> &days,
-                const beta::app::RiskHub &risk) {
+// 走势格只算可见行, 日轴与右栏日内档一致。
+void data_table(const data::asset::Asset &asset_data, const data::asset::StockInfos &stock_info, TabAssetState &ui, const app::MarketHub &mk, const beta::app::RiskHub &risk) {
   const Frame &quotes = mk.now();
   const int n_cols = static_cast<int>(kColumns.size());
   const ImGuiTableFlags flags = kit::kSheetFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Reorderable |
@@ -87,8 +88,8 @@ void data_table(const data::asset::Asset &asset_data, const data::asset::StockIn
   ImGui::TableSetupScrollFreeze(0, 1);
   kit::head_row(n_cols, [](int c) { return kColumns[c].col.head(); });
 
-  ui.sort = kit::sheet_sort(); // 重排在 fill_order 里, 只在键变时做一次
-  sync_view(ui, asset_data, stock_info, mk, days);
+  spark_begin(ui.spark, OverlayAxis{.kind = kOverlayIntra, .days = intra_days(mk, ui.stock.chart.intraday)});
+  sync_order(ui, quotes, kit::sheet_sort());
   const AssetCells &cs = ui.cells.val();
   const std::vector<size_t> &order = ui.order.val;
   const int hovered_col = ImGui::TableGetHoveredColumn();
@@ -112,7 +113,7 @@ void data_table(const data::asset::Asset &asset_data, const data::asset::StockIn
         if (c.kind != Kind::Spark)
           draw_cell(x, c.kind == Kind::Number ? cs.cw[static_cast<size_t>(ci)] : x.text.w);
         else if (vis)
-          spark_draw(ui.spark, quotes.of({kStock, static_cast<uint32_t>(id)}, quote::Depth::Tail));
+          spark_draw(ui.spark, quotes, {kStock, static_cast<uint32_t>(id)});
         if (!ui.quotes_page && hovered_col == ci) // 点格切截面分析的列: 盖过名次底色
           ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(kHoverCol));
         if (c.hover && !on_mark && ImGui::IsItemHovered()) // StockInfo 现查 (基本面可能整体重载, 不缓存指针)

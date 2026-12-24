@@ -292,7 +292,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
       if (const LinesRow &h = d.row(i); h.ref.ok()) {
         const bool a = kind == kOverlayIntra && h.ref.is(quote::kAccount);
         lines.push_back({h.ref, ImGui::ColorConvertFloat4ToU32(row_color(d, i, kTrade)), h.tag, a && ui.trades && account ? account->trades[quote::kBinIntra] : nullptr,
-                         a ? hold : nullptr});
+                         a ? quote::equity_of(f.view.get(), f.live) : quote::EquitySource{}});
         ids.push_back(&h.id);
       }
     const std::optional<std::string> &hot = ui.hover.hot();

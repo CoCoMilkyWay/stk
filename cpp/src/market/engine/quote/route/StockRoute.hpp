@@ -67,9 +67,9 @@
 #include <algorithm>
 #include <bitset>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <memory>
 #include <span>
@@ -125,12 +125,18 @@ private:
   struct Track : TrackRec {
     Bars bars;                            // 当日的根 (含缺口)
     std::bitset<kSlots> exact;            // 来自分钟 K 的根 (含确认无成交的); 快照不写
-    int last = -1;                       // 有根 / 缺口的末槽上界, 首次发布不取其后的空格
+    int last = -1;                        // 有根 / 缺口的末槽上界, 首次发布不取其后的空格
     Fill fill = Fill::Idle;               // 以下运行态, 不落盘
     std::list<uint32_t>::iterator queued; // 仅 Queued 时有效
     bool failed = false;                  // 分钟 K 末次没取到
 
     bool gap() const { return lo <= hi; }
+    void clear() {
+      static_cast<TrackRec &>(*this) = {};
+      bars.clear();
+      exact.reset();
+      last = -1, fill = Fill::Idle, failed = false;
+    }
     void mark(int l, int h) { lo = std::min(lo, l), hi = std::max(hi, h); }
     void hole(int l, int h);                               // [l, h] 成缺口 (精确根不动) 并入待补; l > h = 无
     bool holed(int done) const;                            // 槽 ≤ done (已走完, 取得到) 里有缺口
@@ -141,8 +147,6 @@ private:
 
   // 篮子当日的增量合成 (发布线程独占): 同一 (交接, 行情日) 内跨轮持有; 各只冻结段的累加在 fold 里
   struct Folding {
-    std::shared_ptr<const BasketHandoff> hand;
-    base::Ymd date = 0;
     std::unique_ptr<Fold> fold;
     std::vector<Fold::Update> legs; // [成员表行] 本轮合成的输入
     std::vector<uint8_t> dirty;     // [篮子] 成员输入变动
@@ -156,22 +160,20 @@ private:
   struct Change {
     int touched = kSlots + 1; // 最早改写槽, kSlots = 只动日根, 更大 = 未动
     int last = -1;
-    int limit = kSlots;       // 待补区间给冻结线的上界
+    int limit = kSlots; // 待补区间给冻结线的上界
     void include(int lo, int hi) {
       if (lo <= hi)
         touched = std::min(touched, lo), last = std::max(last, hi);
     }
   };
-  void fold(StockLive &y, const StockLive *was, const std::shared_ptr<const BasketHandoff> &h, int slots, int freeze, std::span<const Change> changes);
+  void fold(StockLive &y, const StockLive *was, int slots, int freeze, std::span<const Change> changes);
   // 以下须持 mu_
-  bool stale() const { return date_ != 0 && (dirty_ || tails() != tails_); }
-  std::vector<std::pair<int, int>> tails() const; // [批] 此刻的尾 [lo, hi] (lo > hi = 无; 行情日不是今天 / 本批未停滞 / 未取到过 → 无)
+  bool stale() const;
+  std::pair<int, int> tail(size_t k, int end) const;
   void state(RouteStatus &s) const;
   std::chrono::seconds tick() const; // 此刻的快照节拍: 盘中 timing::kStockTick / 盘外未收完 timing::kStockIdle / 收完 = 到下一段开
   // 有待补 (取分钟 K 的日: 在取 / 待取 / 有待补区间)
-  bool pending() const {
-    return date_ > fund_end_ && (inflight_ || !todo_.empty() || std::ranges::any_of(changes_, [](const Change &c) { return c.limit < kSlots; }));
-  }
+  bool pending() const { return date_ > fund_end_ && (inflight_ || !todo_.empty() || gaps_); }
   void schedule(); // 有待补的只入队, 排了即唤醒分钟 K 线程
   int settled() const;
   int live_slot() const;
@@ -185,11 +187,12 @@ private:
   void touch(uint32_t i, F &&f) {
     Track &t = tracks_[i];
     const TrackRec before = t;
-    holes_ -= t.bars.hole.any();
+    const bool hole = t.bars.hole.any(), gap = t.gap();
     const auto [lo, hi] = f(t);
-    holes_ += t.bars.hole.any();
     if (lo > hi && before == t)
       return;
+    holes_ = holes_ - hole + t.bars.hole.any();
+    gaps_ = gaps_ - gap + t.gap();
     store(i, lo, hi);
     changes_[i].limit = limit(t);
     if (lo <= hi) {
@@ -197,8 +200,8 @@ private:
       mark(i, lo, hi);
     } else if (before.traded() != t.traded())
       mark(i, 0, std::max(0, t.last));
-    else
-      changes_[i].touched = std::min(changes_[i].touched, kSlots);
+    else if (before.open != t.open || before.close != t.close || before.high != t.high || before.low != t.low || before.ref != t.ref || before.amount != t.amount || before.auction != t.auction)
+      changes_[i].touched = std::min(changes_[i].touched, kSlots), dirty_ = true;
   }
   int limit(const Track &t) const { return t.gap() && (date_ > fund_end_ || t.bars.hole.any()) ? t.lo : kSlots; }
   void mark(uint32_t i, int lo, int hi) {
@@ -221,7 +224,6 @@ private:
   base::DirLock own_;                               // 盘上目录 (构造即独占)
 
   // 以下 mu_ (骨架的; dirty_ = 上次发布后当日有变: 快照 / 补根 / 换日 / bind)
-  std::condition_variable cv_; // 分钟 K 线程: 待取 / 到扫的时刻 / 停
   base::Ymd fund_end_;
   base::Ymd date_ = 0, prev_ = 0;                                   // 行情日 / 其前一交易日
   bool sure_ = false;                                               // 行情日经快照确认 (启动认的盘上缓存日未确认: 不排补取)
@@ -229,6 +231,7 @@ private:
   std::vector<Track> tracks_;                                       // [全局 id]
   Quotes last_;                                                     // [全局 id] 各批只换变了的只
   bool quoted_ = false;                                             // 发布后盘口有变
+  bool rebased_ = false;                                            // 盘口昨收有变, 即使无成交也要合篮子
   std::vector<Change> changes_;                                     // [全局 id]
   std::vector<std::string> watch_;                                  // 订阅码 (升序)
   std::vector<uint32_t> watch_ids_;                                 // 其中全市场内的 (全局 id): 补分钟 K 插队
@@ -236,10 +239,10 @@ private:
   bool rewatch_ = false;                                            // 订阅码换了, 订阅批未取
   std::shared_ptr<const std::vector<data::api::sina::Quote>> seen_; // 订阅码的末快照 (StockLive::watch)
   std::list<uint32_t> todo_;                                        // 各优先级插队只摘挂节点
-  Clock::time_point scan_{};                                        // 分钟 K 线程下次扫待补的时刻
   uint32_t sel_ = ~0u;
   size_t inflight_ = 0, fetched_ = 0;         // 在取 / 累计已取 (RouteStatus 的格: n = 已取 + 待取 + 在取, got = 已取)
   size_t holes_ = 0;                          // 有缺口的只 (RouteStatus 的格的缺)
+  size_t gaps_ = 0;                           // 有待补区间的只 (含补精确)
   size_t failed_ = 0;                         // 分钟 K 末次没取到的只 (RouteStatus 的格的失败)
   int sec_ = 0;                               // 行情日最新快照时刻 (各批之极)
   std::vector<int> bsec_;                     // [批] 本批上次取到的快照时刻 (断档 / 尾的判据; 0 = 本行情日未取到, 换日按盘上缓存的末轮时刻起)
@@ -248,14 +251,14 @@ private:
   std::shared_ptr<const BasketHandoff> hand_; // 交接; 空 = 未 bind
 
   Folding folding_;                                          // 发布线程独占
-  std::vector<TickFlow> flows_; // 发布线程独占: [全局 id] 资金流前缀
+  std::vector<TickFlow> flows_;                              // 发布线程独占: [全局 id] 资金流前缀
   base::exec::ForkJoin pool_{base::exec::fit(kFoldThreads)}; // 发布线程独占
 
   std::vector<std::thread> snaps_, fillers_; // snaps_ 末一个 = 订阅批
 };
 
-// 归档日 d 在资产轴前 N 条上: price [全局 id] 日根 (末快照, ref = 昨收; 归档无该只 → 收 0) / bars [全局 id] 分钟根; 不在 / 读不回 (已删) → 全无
-void archived_day(base::Ymd d, size_t N, std::vector<Candle> &price, std::vector<Bars> &bars);
+// 归档按全局 id 升序给有成交的行, 分钟缓冲只在回调期间有效。
+void archived_day(base::Ymd d, size_t n, const std::function<void(uint32_t, const Candle &, const Bars &)> &put);
 // 删 ≤ upto 的归档
 void drop_archived(base::Ymd upto);
 

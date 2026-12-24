@@ -1,6 +1,7 @@
 #include "market/engine/quote/route/ForeignRoute.hpp"
 
 #include "lib/base/file/Mapped.hpp"
+#include "lib/base/file/TmpFile.hpp"
 #include "lib/base/log/Profiler.hpp"
 #include "lib/disk/Disk.hpp"
 
@@ -95,6 +96,24 @@ base::Ymd touched_from(const KLine &q, uint32_t t) {
   return base::from_days(std::chrono::sys_days(std::chrono::days(static_cast<int>((at - 1) / kMinutes))));
 }
 
+// 同分钟只换末锚的值, 且前槽也是锚点: 没有插值区间、粗根取舍或收盘钉价要重算。
+std::shared_ptr<const Strip> retick(const ForeignView &v, const ForeignView &old, size_t k, uint32_t cap) {
+  const auto &s = old.days.back()->s[k];
+  const auto &d = v.k[k][kL1d];
+  if (v.asof != old.asof || v.tick[k].t != cap || old.tick[k].t != cap || v.k[k] != old.k[k] ||
+      !s || s->end < 2 || !s->exact[static_cast<size_t>(s->end - 2)] || (foreign_fin(k) && d && d->find(cap)))
+    return {};
+  const size_t i = static_cast<size_t>(s->end - 1);
+  assert(s->end == v.asof.i + 1 && s->exact[i]);
+  const LevelBar b = foreign_conv(k, v.tick[k]);
+  const RawBar bar{b.open, std::max(b.high, b.close), std::min(b.low, b.close), b.close};
+  if (bar == s->bar[i])
+    return s;
+  auto next = std::make_shared<Strip>(*s);
+  next->bar[i] = bar;
+  return next;
+}
+
 // seen.bin = base::Grid<SeenHead, SeenRec, 无格>: 一行一品种 (码 + 各级末次取到 [time_t; 0 = 从未] + 各级断链待补起点 [墙钟绝对分; 0 = 无]);
 //   一格 8 字节对齐, 原位原子写
 constexpr uint32_t kSeenMagic = 0x47465651; // "QVFG"
@@ -122,17 +141,18 @@ disk::Key key_of(size_t k, Lvl l) { return {.level = kLevelName[l], .name = kFor
 
 // 一截根 → 追加段
 std::string_view bytes_of(std::span<const LevelBar> bs) { return {reinterpret_cast<const char *>(bs.data()), bs.size_bytes()}; }
-// 整份 (只基段)
-std::string blob_of(const KLine &q) {
+// 整份按块顺写, 与读回同一布局。
+size_t write_base(const disk::Key &key, const KLine &q) {
   size_t n = 0;
-  for (const std::shared_ptr<const KLine::Block> &b : q.blocks)
+  for (const auto &b : q.blocks)
     n += b->size();
-  const FileRec h{kMagic, static_cast<uint32_t>(n)};
-  std::string s(reinterpret_cast<const char *>(&h), sizeof(h));
-  s.reserve(sizeof(FileRec) + n * sizeof(LevelBar));
-  for (const std::shared_ptr<const KLine::Block> &b : q.blocks)
-    s += bytes_of(*b);
-  return s;
+  assert(n <= UINT32_MAX);
+  base::TmpFile out(disk::path(disk::ForeignK, key));
+  out.put(FileRec{kMagic, static_cast<uint32_t>(n)});
+  for (const auto &b : q.blocks)
+    out.put(b->data(), b->size() * sizeof(LevelBar));
+  out.done();
+  return sizeof(FileRec) + n * sizeof(LevelBar);
 }
 // 读回: 基段 + 追加段并好 (只在内存); compact = 须整份重写: 追加段长过 max(基段 / 8, 一块) / 末根写到一半 (再追加会错位); 别的格式 / 短于基段 → 抛 (读不回)
 KLine kline_of(const std::string &blob, bool &compact) {
@@ -142,11 +162,19 @@ KLine kline_of(const std::string &blob, bool &compact) {
   const size_t body = blob.size() - sizeof(FileRec), n = body / sizeof(LevelBar);
   disk::need(h.magic == kMagic, "外盘 K: 别的格式 (magic 不符)");
   disk::need(n >= h.n, "外盘 K: 短于基段");
-  std::vector<LevelBar> all(n);
-  std::memcpy(all.data(), blob.data() + sizeof(FileRec), n * sizeof(LevelBar));
-  std::span<LevelBar> tail = std::span(all).subspan(h.n);
+  const char *data = blob.data() + sizeof(FileRec);
+  KLine o;
+  o.blocks.reserve((h.n + KLine::kBlock - 1) / KLine::kBlock);
+  for (size_t i = 0; i < h.n; i += KLine::kBlock) {
+    auto b = std::make_shared<KLine::Block>(std::min(KLine::kBlock, h.n - i));
+    std::memcpy(b->data(), data + i * sizeof(LevelBar), b->size() * sizeof(LevelBar));
+    assert((o.empty() || o.last() < b->front().t) && std::ranges::adjacent_find(*b, std::greater_equal<>{}, &LevelBar::t) == b->end());
+    o.blocks.push_back(std::move(b));
+  }
+  std::vector<LevelBar> tail(n - h.n);
+  if (!tail.empty())
+    std::memcpy(tail.data(), data + h.n * sizeof(LevelBar), tail.size() * sizeof(LevelBar));
   std::ranges::stable_sort(tail, {}, &LevelBar::t);
-  KLine o = KLine::of(std::span(all).first(h.n)); // 基段 t 升序不重: 直接切块
   kline_merge(o, tail);
   compact = body % sizeof(LevelBar) != 0 || tail.size() > std::max<size_t>(h.n / 8, KLine::kBlock);
   return o;
@@ -208,7 +236,7 @@ ForeignRoute::ForeignRoute() : own_(disk::path(disk::ForeignSeen).parent_path())
 }
 
 ForeignRoute::~ForeignRoute() {
-  halt(cv_);
+  halt();
   snap_.join();
   for (std::thread &t : fillers_)
     t.join();
@@ -317,44 +345,57 @@ void ForeignRoute::bind(const ForeignHandoff &h) {
 
 void ForeignRoute::publish() {
   auto v = std::make_shared<ForeignView>();
-  const auto was = latest();
+  const auto &was = previous();
   const ForeignView *o = was ? was->raw.get() : nullptr;
   const Wall now = wall_now();
   v->asof = now;
   const base::Ymd today = now.date, first = base::add_days(today, 1 - kWindow);
   const double to = wall_abs(today, now.i + 1);
   std::shared_ptr<const ForeignHandoff> h;
-  std::array<base::Ymd, kForeigns> from; // [品种] 近日窗的合成分钟自此日起重合 (见头文件; INT32_MAX = 不重合, 0 = 全窗)
-  from.fill(INT32_MAX);
+  std::array<uint32_t, kForeigns> since;
   {
     std::lock_guard<std::mutex> lock(mu_);
     if (!stale(now))
       return;
-    dirty_ = pending_ = false;
+    dirty_ = false;
     asof_ = now;
     h = hand_;
     v->tick = tick_, v->ref = ref_;
-    const uint32_t cap = static_cast<uint32_t>(to);
-    const uint32_t prev = o ? static_cast<uint32_t>(wall_abs(o->asof.date, o->asof.i + 1)) : cap;
-    for (size_t k = 0; k < kForeigns; ++k) {
-      uint32_t last = tick_[k].t;
+    since = std::exchange(since_, {});
+    for (size_t k = 0; k < kForeigns; ++k)
       for (size_t l = 0; l < static_cast<size_t>(kLvls); ++l) {
         const bool c = std::exchange(changed_[k][l], false);
         v->k[k][l] = o && !c ? o->k[k][l] : k_[k][l].empty() ? nullptr
                                                              : std::make_shared<const KLine>(k_[k][l]);
-        if (v->k[k][l])
-          last = std::max(last, v->k[k][l]->last());
       }
-      pending_ |= last > cap;
-      // 在途根随墙钟移动, 撤掉暂根也要从它上次实际落下的位置算起.
-      const uint32_t t = std::exchange(since_[k], 0), edge = std::min(prev, cap);
-      if (t || (prev != cap && last > edge))
-        from[k] = touched_from(k_[k][kL1m], t ? std::min(t, edge) : edge);
-    }
     v->old = (o ? o->old : 0) + (low_ <= wall_abs(first, 0));
     if (o)
       v->past = o->past;
     low_ = UINT32_MAX;
+  }
+  // 只查发布副本。在途根随墙钟移动, 撤掉暂根也要从上次实际落下的位置算起。
+  const uint32_t cap = static_cast<uint32_t>(to);
+  const uint32_t prev = o ? static_cast<uint32_t>(wall_abs(o->asof.date, o->asof.i + 1)) : cap;
+  const uint32_t edge = std::min(prev, cap);
+  std::array<base::Ymd, kForeigns> from; // INT32_MAX = 不重合, 0 = 全窗
+  std::array<std::shared_ptr<const Strip>, kForeigns> last;
+  from.fill(INT32_MAX);
+  for (size_t k = 0; k < kForeigns; ++k) {
+    if (!o)
+      break;
+    const auto &levels = v->k[k];
+    if (!since[k]) {
+      if (prev == cap)
+        continue;
+      const bool pending = v->tick[k].t > edge || std::ranges::any_of(levels, [edge](const auto &q) { return q && q->last() > edge; });
+      if (!pending)
+        continue;
+    } else if (prev == cap && (last[k] = retick(*v, *o, k, cap))) {
+      from[k] = today;
+      continue;
+    }
+    const uint32_t start = since[k] ? std::min(since[k], edge) : edge;
+    from[k] = levels[kL1m] ? touched_from(*levels[kL1m], start) : 0;
   }
   std::array<bool, kForeigns> changed{}, past{};
   v->days.resize(static_cast<size_t>(kWindow));
@@ -365,8 +406,8 @@ void ForeignRoute::publish() {
     for (size_t k = 0; k < kForeigns; ++k) {
       if (od && date < from[k])
         continue;
-      auto s = foreign_compose(*v, k, date);
-      if (od && (od->s[k] == s || (od->s[k] && s && *od->s[k] == *s)))
+      auto s = last[k] ? last[k] : foreign_compose(*v, k, date);
+      if (od && (od->s[k] == s || (!last[k] && od->s[k] && s && *od->s[k] == *s)))
         continue;
       if (!next) {
         next = od ? std::make_shared<RawDay>(*od) : std::make_shared<RawDay>();
@@ -379,16 +420,16 @@ void ForeignRoute::publish() {
     v->days[j] = next ? std::move(next) : od;
   }
   // 当日 [品种]: 交接的末日之后已开窗的那日 (未交接 = 此刻已过完的末日之后) 合到此刻所在分钟的标号; 同值沿用上一份
-  const auto closed = foreign_done(now);
-  const auto &done = h ? h->done : closed;
+  v->done = o && o->asof == now ? o->done : foreign_done(now);
+  const auto &done = h ? h->done : v->done;
   const bool same = o && o->asof.date == today && published_ == h;
   auto days = std::make_shared<Days>(kForeigns);
   Day y;
   for (size_t k = 0; k < kForeigns; ++k) {
-    const auto old = was ? (*was->days)[k] : nullptr;
+    const auto &old = row_at(was ? was->days : nullptr, k);
     // 日 K 终值可能晚于收盘到达. 只比较已经归入历史的分钟, 不让夜盘暂根触发全史合成.
-    if (!past[k] && changed[k] && o && o->asof.date == today) {
-      const int end = static_cast<int>(axis_close(kForeignDefs[k].venue.axis, closed[k]) - wall_abs(today, 0));
+    if (!past[k] && changed[k] && !last[k] && o && o->asof.date == today) {
+      const int end = static_cast<int>(axis_close(kForeignDefs[k].venue.axis, v->done[k]) - wall_abs(today, 0));
       const auto &a = o->days.back()->s[k], &b = v->days.back()->s[k];
       assert(end <= kMinutes);
       for (int i = 0; i < end && !past[k]; ++i) {
@@ -447,8 +488,8 @@ void ForeignRoute::scan(std::time_t now) {
       due_[j][k] = true;
       todo_.insert(std::ranges::upper_bound(todo_, L, {}, &std::pair<size_t, Lvl>::second), {k, L});
     }
-  post();
-  cv_.notify_all();
+  if (!todo_.empty())
+    cv_.notify_all();
 }
 
 void ForeignRoute::fill() {
@@ -462,16 +503,7 @@ void ForeignRoute::fill() {
       std::unique_lock<std::mutex> lock(mu_);
       // 可取 = 队首是细级, 或粗级在取未满一半 (队按级排: 队首是粗级 ⇒ 全是粗级)
       const auto ready = [&] { return !todo_.empty() && (todo_.front().second < kCoarse || coarse_ < kFillers / 2); };
-      while (true) {
-        if (Clock::now() >= scan_) { // 到扫的时刻: 谁先过谁扫
-          scan_ = Clock::now() + std::chrono::seconds(timing::kForeignPoll);
-          scan(std::time(nullptr));
-        }
-        if (stop_ || ready())
-          break;
-        cv_.wait_until(lock, scan_);
-      }
-      if (stop_)
+      if (!wait_fill(lock, timing::kForeignPoll, [&] { scan(std::time(nullptr)); }, ready))
         return;
       std::tie(k, l) = todo_.front();
       todo_.pop_front();
@@ -522,11 +554,8 @@ void ForeignRoute::load() {
           q.empty())
         continue;
       changed_[k][static_cast<size_t>(l)] = dirty_ = true, low_ = std::min(low_, q.first());
-      if (compact) {
-        const auto blob = blob_of(q);
-        disk::write(disk::ForeignK, key, blob);
-        bytes = blob.size();
-      }
+      if (compact)
+        bytes = write_base(key, q);
       ++disk_.files, disk_.bytes += bytes;
     }
   // 末次取到 / 断链待补: seen.bin 按码认 (盘上无根的级当作从未); 逐行同本次品种表 = 同布局: 就地续用
@@ -573,9 +602,8 @@ void ForeignRoute::load() {
 void ForeignRoute::store(size_t k, Lvl l, std::span<const LevelBar> changed, bool fresh) {
   const disk::Key key = key_of(k, l);
   if (fresh) {
-    const auto blob = blob_of(k_[k][static_cast<size_t>(l)]);
-    disk::write(disk::ForeignK, key, blob);
-    ++disk_.files, disk_.bytes += blob.size();
+    disk_.bytes += write_base(key, k_[k][static_cast<size_t>(l)]);
+    ++disk_.files;
   } else {
     disk::extend(disk::ForeignK, key, bytes_of(changed));
     disk_.bytes += changed.size_bytes();

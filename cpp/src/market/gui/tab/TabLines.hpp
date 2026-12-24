@@ -194,7 +194,7 @@ struct PlotMemo; // 主图跨帧件: 各线的抽稀点 / 上帧图例矩阵 / �
 struct TabLinesState {
   base::Stage<uint64_t, alpha::app::PortfolioResult> books; // 组合发布, 只在换代时取一份
   base::Stage<LinesDerKey, LinesDerived> der;
-  LinesLive live; // 理想线的当日尾
+  LinesLive live;                             // 理想线的当日尾
   base::Stage<LinesRollKey, LinesRolls> roll; // VAL / MARGIN 标的的滚动分位
   base::Stage<LinesPctKey, LinesPcts> pct;    // VAL / MARGIN 表格各格的末点
   base::Stage<LinesViewKey, LinesView> view;

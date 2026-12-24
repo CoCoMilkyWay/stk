@@ -1,5 +1,5 @@
 // Market 行情页 (NAV / VAL / MARGIN / FLOW / CTA) 的派生层 (GUI 线程, 只算不画): PortfolioService 的账 + 价格库的历史 + 当日 → 三级缓存, TabLines 只读末级画
-//   派生 LinesDerived (结果 / 内容 / 费率 / 成分组 / 价格库发布变; 只读历史 PriceView::at) → 旁支当日尾 LinesLive (Frame::of 取源, Live::refresh 接当日)
+//   派生 LinesDerived (结果 / 内容 / 费率 / 成分组 / 交易日历史变; 只读 PriceView::at) → 旁支当日尾 LinesLive (Frame::of 取源, Live::at 接当日)
 //   + 二级两份: 滚动分位 LinesRolls (VAL / MARGIN 标的 / 窗长变)
 //   + 末点分位 LinesPcts (窗长 / 区间末 / 估值行变; 不随区间起点) → 区间视图 LinesView (区间 / 当日尾变)
 //   各级只随所读的键变化而重算; 上级整份以其 gen 代表 (lib/base/thread/Stage.hpp),

@@ -1,6 +1,7 @@
 // Market 行情页右图例 (NAV / VAL / FLOW / CTA 同一骨架的右表) — 见 lines/Common.hpp
 #include "beta/app/hub/RiskHub.hpp"
 #include "features/engine/store/file/Pools.hpp"
+#include "market/app/hub/MarketHub.hpp"
 #include "market/gui/tab/lines/Common.hpp"
 #include "shared/gui/theme/Theme.hpp"
 
@@ -284,15 +285,18 @@ SheetToday stock_today(const RowSrc &x) {
   return sheet_today(kNaN, cap, day_amount(x), day_net(x));
 }
 // 账户行: 当日未接用持仓计价日净资产, 未连券商无成交额.
-SheetToday today_of(const quote::Census *bt, const RowSrc &x) {
+SheetToday today_of(const LinesCtx &c, const RowSrc &x) {
   const quote::Ref q = x.row->ref;
-  if (q.is(quote::kBasket))
+  if (q.is(quote::kBasket)) {
+    const auto *bt = c.d.census();
     return bt ? basket_today(*bt, x) : SheetToday{};
+  }
   if (q.is(quote::kStock))
     return stock_today(x);
-  if (const auto &a = x.src->account; a && a->hold) {
-    const auto &h = *a->hold;
-    return sheet_today(static_cast<double>(h.list.size()), (x.src->joined() ? x.src->equity : h.net) / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
+  if (q.is(quote::kAccount) && c.account && c.account->hold) {
+    const auto &h = *c.account->hold;
+    const double net = x.src->joined() ? c.mk.now().live.net : h.net;
+    return sheet_today(static_cast<double>(h.list.size()), net / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
   }
   return {};
 }
@@ -677,7 +681,6 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
   const uint64_t changed = expanded ? std::max(live.group[g], live.group[kGroupKid]) : live.group[g];
   const LinesSheetKey k{g, ui.der.gen, c.infos.size(), c.ax.days, c.ax.ends, kit::SheetStyle::now()};
   auto &stage = ui.sheet[c.page];
-  const quote::Census *bt = d.census();
   const auto whole = [&](LinesSheet &ps) {
     for_segs(c.page, [&](const SegDef &s, int) {
       const size_t n0 = ps.nc();
@@ -695,7 +698,7 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
     ps.cells.assign(n * ps.nc(), {});
     for (size_t t = 0; t < n; ++t) {
       const RowSrc x = src_of(c, ps.at[t]);
-      ps.today.push_back(today_of(bt, x));
+      ps.today.push_back(today_of(c, x));
       fill_row(c, x, t, false, ps);
     }
   };
@@ -707,7 +710,7 @@ const LinesSheet &sheet_of(const LinesCtx &c, int g) {
       const RowSrc x = src_of(c, ps.at[t]);
       if (fresh) {
         ps.last[t] = {};
-        ps.today[t] = today_of(bt, x);
+        ps.today[t] = today_of(c, x);
       }
       fill_row(c, x, t, !fresh, ps);
     }
@@ -753,7 +756,7 @@ void table(const LinesCtx &c) {
   const int page = c.page, g = ui.cat[page];
   const LinesSheet &ps = sheet_of(c, g);
   SparkCol &sp = ui.spark[c.ax.kind];
-  spark_begin(sp, c.mk, c.ax);
+  spark_begin(sp, c.ax);
   if (c.pd.nav())
     amount_begin(ui.amount, c.mk);
   const size_t sparks = static_cast<size_t>(ps.seg_n.front());
@@ -804,7 +807,8 @@ void table(const LinesCtx &c) {
     return ps.cols[static_cast<size_t>(x - c0)].head();
   });
   const kit::SheetSort so = kit::sheet_sort();
-  const auto spark = [&](size_t t) { return so.col == c0 ? spark_last(sp, src_at(t), ps.last[t]) : amount_last(ui.amount, src_at(t)); };
+  const auto &frame = c.mk.now();
+  const auto spark = [&](size_t t) { return so.col == c0 ? spark_last(sp, frame, row_of(t).ref, ps.last[t]) : amount_last(ui.amount, src_at(t)); };
   const uint64_t gen = so.col == c0 ? sp.gen : c.pd.nav() && so.col == c0 + 1 ? ui.amount.gen
                                                                               : 0;
   TabLinesState::OrderKey ok{ui.sheet[page].gen, gen, so, pin, std::move(order)};
@@ -917,7 +921,7 @@ void table(const LinesCtx &c) {
       if (k >= sparks)
         draw_cell(ps.row(t)[k], ps.cw[k]);
       else if (vis && k == 0)
-        spark_draw(sp, src_at(t));
+        spark_draw(sp, frame, row_of(t).ref);
       else if (vis)
         amount_draw(ui.amount, src_at(t));
     }
