@@ -220,8 +220,7 @@ void BookBlock::targets(Exec &ex, const Books &books, Sink &&sink) const {
       for (int t = begin; t < end; t += hd.stride())
         if (hd.opens(t))
           emit(t, prior[t % prior.size()]);
-    }
-  });
+    } });
 }
 
 // ---- 常用账集 ----
