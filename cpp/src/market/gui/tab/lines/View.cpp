@@ -383,7 +383,7 @@ constexpr std::array<double, N> nans() {
 // 估值腿 lg 在日段 [d0, d1) 内 (含起点前收日) 末个有总市值的日的 MARGIN 右表数 (MarginNum); 无 → 全不可算
 std::array<double, kMarginNums> margin_at(const LinesDerived &d, const LinesLeg &lg, int d0, int d1) {
   std::array<double, kMarginNums> o = nans<kMarginNums>();
-  const float *cap = lg.b->cap_of(lg.line);
+  const auto cap = lg.b->cap_of(lg.line);
   for (int k = d1; k-- > std::max(d0 - 1, 0);)
     if (const int32_t t = d.axis->val_at[static_cast<size_t>(k)]; t >= 0 && cap[t] > 0.f) {
       o[kMarCap] = cap[t];

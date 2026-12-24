@@ -260,6 +260,7 @@ set(MATH_PRECISE
     alpha/app/service/LevelsService.cpp
     alpha/app/service/OperatorsService.cpp
     alpha/app/service/PortfolioService.cpp
+    alpha/app/service/QuoteBooks.cpp
     beta/app/hub/RiskHub.cpp
     beta/app/service/MarksService.cpp
     beta/app/service/RiskService.cpp

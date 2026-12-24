@@ -212,6 +212,7 @@ stk/
 │   │   │   │   │   │   ├── Mode.hpp                    # 🧬 Mode = Frame × 方向 × 收益口径 × 各档调仓行; CS 沿资产排, TS 量化自身历史分位, 均出定向 r16 (高端做多)。Row 恒绝对, ret_as 按持仓比例扣池基准才得超额
 │   │   │   │   │   │   ├── Label.hpp / View.hpp        # 🧬 标签与冲击平面 ⇄ 块形、采样网格与逐行输出
 │   │   │   │   │   │   ├── Result.hpp / Lines.hpp      # 🧬 全期 HoldStat 与派生量 ⇄ 按平仓记收益、建仓记流水的 BookLines
+│   │   │   │   │   │   │                               # · LedgerColumn 读连续列或分段映射; LedgerPages 持映射、日 → 段内偏移与各本行首, 查点不拼全史
 │   │   │   │   │   │   ├── Buffer.hpp                  # 🧬 缓冲本 BufAt = 持仓率 M × 缓冲率 N: 入场线 1−M, 留仓线 (1−M)(1−N/2); N 只降换手、不扩容量, 留仓调权另守 kRebalBand
 │   │   │   │   │   │   └── Pnl.hpp / Roll.hpp          # 🧬 按费率派生损益与换手 ⇄ 滚动窗结果和评分口径
 │   │   │   │   │   ├── rank/                           # 🧬 宿主与设备共用秩与持仓公式
@@ -251,6 +252,8 @@ stk/
 │   │   │       │                                       # · Cache 可补则删, 有 Unit 祖先删整个单元; State 是别件的解释依据, 坏即停; Hand 人写只报不动; Nil 不需解读
 │   │   │       │                                       # · Unit 与 run/ 只准 Cache / Nil。程序小件用 load, 人写用 hand, 原文用 read, 自管大件由 path 取址、自校验后交 bad
 │   │   │       ├── Snap.hpp                            # 💽 二进制 load_snap ⇄ save_snap: 头不符视作过期, 体不合清单视作坏件
+│   │   │       ├── Stripes.hpp                         # 💽 价格与行情账共用 64 交易日块 + 单日尾。Rekey 按身份对行, Layers 逐段解表号 → 原段 / 覆盖包与行号
+│   │   │       │                                       # · 同次换表的新增身份合写一个 Patch, 各时间段顺排、整包共持一次映射。已有 16 包再补时只归并有效覆盖行, 先换头再清无引用件
 │   │   │       ├── Mirror.hpp                          # 💽 单件 Mirror<T> 以有无与写时刻换快照和代号 (风控 ⇄ 成本)
 │   │   │       ├── Json.hpp                            # 💽 JSON 一份清单双向展开: 结构体用 NLOHMANN + load_json / save_json, 定制布局用 io(Ar &, T &) + JsonIn / JsonOut
 │   │   │       │                                       # · 定序数组、日期串、NaN ⇄ null、sig4 ⇄ 全精度见因子统计与成本模型; 设置与因子基逐键读, 不套清单
@@ -401,7 +404,7 @@ stk/
 │   │   │   │   ├── pool/                               # 🧮 池: all.bar 日行 → Strip → 逐风格 Order → 逐池成员; 同一条行扫, Style 留次序试参数, 建库与篮子留选股表 Picks
 │   │   │   │   │   ├── Select.hpp                      # 🧮 Strip[已落日][全轴] 存类号 / 行业 / 市值 / 漂移链与 T+1 标签; 同代按前缀增补, 风控 strip_tail 只取末段
 │   │   │   │   │   │                                   # · 划分维混合进制编码, 过滤位集作一维; Order 按 (风格键, 下标) 升序并索引类段, Selector 从指定端取 N, 覆盖不足不建仓
-│   │   │   │   │   │                                   # · Picks 存每行选出的 all.bar 轴下标; src_of 映回前日 / 上周末行。picks_at 只算单池源行, price_picks 携价格链起算尾窗
+│   │   │   │   │   │                                   # · Picks 存每行选出的 all.bar 轴下标; src_of 映回前日 / 上周末行。picks_at 只算单池源行, price_picks 携价格链、book_picks 携价格与续持收益双链起算尾窗
 │   │   │   │   │   │                                   # · Strip::omega 从源行目标权漂移: grow 走价格链给指数 / 画像 ⇄ gain 走续持链给账, 不换源不交易
 │   │   │   │   │   │                                   # · perf 以成员位图与标签走 target_rows, 等权 / 加权共判持仓, 出 Perf 账线; Style 与行情篮子同口径
 │   │   │   │   │   ├── Panel.hpp                       # 🧮 pool::Panel = 本库轴 + 逐日成员位 → cs_valid + 轴外清单。成员只定截面, 轴上资产全程算 TS, 中途入池也有回看史
@@ -614,13 +617,14 @@ stk/
 │   │   │   │   │   │   │                               # · 各级 K 为不可变块链, 只换碰到的块; 近日窗只重合受影响的日, foreign_today 接 ForeignHandoff
 │   │   │   │   │   │   └── IpPool.hpp                  # 📈 A 股 / 外盘快照与实盘取价共用 ip_pool(), K 线直连; 出口状态随 IpStatus 发布, 未到期缓存先核时长与余量
 │   │   │   │   │   └── price/                          # 📈 价格库: 个股 / 篮子存稀疏段, 账户 / 外盘另派生。只有 worker 碰库, 外部只读 PriceView; 补库不被新请求打断, 按需读可中断
-│   │   │   │   │       ├── PriceLib.hpp                # 📈 日脊首日只定成员; 库轴与已落日仍是前缀才续, 补段按 (日, 来源) 留相同前缀; 篮子换表按身份搬旧行、只重合差异行
+│   │   │   │   │       ├── PriceLib.hpp                # 📈 日脊首日只定成员; 库轴与已落日仍是前缀才续, 补段按 (日, 来源) 留相同前缀; 篮子换表只覆盖新身份的库段与补段
+│   │   │   │   │       │                               # · 同身份保留原段与点位链, 删行 / 换序只换行表。日脊未变沿用同期量能。封块按现表收各日有效行, 新块不再查覆盖
 │   │   │   │   │       │                               # · 有效价 = 存价 × 因子: 个股原价 × 后复权因子 ⇄ 篮子 Lane 比 × 前日点位; 无根日不过链
 │   │   │   │   │       │                               # · 交接先于发布: 下一交易日成员 + 末日点位 → StockRoute::bind ⇄ 各品种历史末日 + 末收 → ForeignRoute::bind
 │   │   │   │   │       │                               # · 补段纯追加直接接交接; 库续日从库末日的周频源行接价格链, 不等全史选股。换表分批预读下一批成员的个股段
 │   │   │   │   │       │                               # · PriceView 先发日脊、两类常驻历史与 Census; 账户随账本 / 日脊换代重放不落盘, 外盘独立于日脊, ForeignStore 只固化近日窗前的日
 │   │   │   │   │       │                               # · Depth: 个股常驻 Tail (末 5 个有根日), 篮子常驻 Daily (日线全史 + 尾段分钟), 两类按需取 Minute 全史; 账户 / 外盘恒带 Minute
-│   │   │   │   │       ├── price_lib/                  # 📈 Stock 建个股段 ⇄ Basket 合成 / 重排篮子段, Common 持共用链与段
+│   │   │   │   │       ├── price_lib/                  # 📈 Stock 建个股段 ⇄ Basket 合成 / 覆盖篮子段, Common 持共用链与段
 │   │   │   │   │       └── Synth.hpp                   # 📈 个股一日只取一源: all.bar → bar1d + bar1m → 新浪连续归档; 按全局 id 交 DayBuild 打包, 基本面覆盖即撤归档
 │   │   │   │   │                                       # · 篮子 Lane 同读紧凑根; 库段按 members 换成分 ⇄ 补段冻结成员、逐日 drift; census 统计权与重合
 │   │   │   │   └── cta/                                # 📈 单资产分层择时 (纯计算): Band 定间距, Reduce 定减仓线, Follow 管触发后的买卖线; 策略与买入持有共走成交链
@@ -713,7 +717,7 @@ stk/
 │   │   │   │       │   └── Portfolio.hpp               # 🎯 Resolver 按池 / 层 / 文件共读 → PortfolioItem; ref() 给回测调仓时刻, pnl() 给指定缓冲本账目
 │   │   │   │       ├── ledger/                         # 🎯 回测流水与篮子
 │   │   │   │       │   ├── Ledger.hpp                  # 🎯 Ledger = BookLines + 可选画像; 篮子 / 个股另带估值与两融七口 (篮子 val 本权重 ⇄ alt 另一权重)
-│   │   │   │       │   └── Basket.hpp                  # 🎯 BasketPass 取估值七叶、T+1 交接带与 Picks; BasketBooks 按 Weigh::each 枚举、basket_judge 验格, 合个股自身走 target_rows; 标签取 Strip
+│   │   │   │       │   └── Basket.hpp                  # 🎯 BasketPass 同窗合算, 单补个股不选池, 单补篮子按身份切片、借个股画像。BasketBooks 按 Weigh::each 枚举、basket_judge 验格, 走 target_rows; 标签取 Strip
 │   │   │   │       └── live/                           # 🎯 盘中打分与调仓
 │   │   │   │           └── LiveFactor.hpp              # 🎯 LivePool 一池一份, 按层与定向式去重, 每层一张 CPU 森林; 跨池组合不可实时, Lob 叶 / 以标签为目标的 N 元回归不参与
 │   │   │   │                                           # · 尾窗 W 日 + 今日已收行 → [W·seg + 已收][A]; W 至少 1, 各根在本层末收行用 rank_x_row, 今日未收取昨日末行
@@ -728,8 +732,10 @@ stk/
 │   │   │   │   │   ├── KlineService.hpp                # 🧩 同趟拼个股后复权 OHLC 与池等权指数 (超额分母)
 │   │   │   │   │   ├── LevelsService.hpp               # 🧩 全层汇总未搜全的基数
 │   │   │   │   │   ├── PortfolioResult.hpp             # 🧩 组合账与行情账的发布快照, 只读端按键取线
-│   │   │   │   │   └── PortfolioService.hpp            # 🧩 因子账同池同层共 FactorScope, 按库集与持有期分组, BufBookP 经 buffer_rows 同根同本共一条账线 ⇄ 篮子与个股同取 all.bar
-│   │   │   │   │                                       # · 内存 → 盘缓存 → 缺的才评; 戳含规格、依赖库清单、后端及因子账所用成本模型写时刻
+│   │   │   │   │   ├── PortfolioService.hpp            # 🧩 因子账同池同层共 FactorScope, 按库集与持有期分组, BufBookP 经 buffer_rows 同根同本共一条账线
+│   │   │   │   │   │                                   # · 内存 → 盘缓存 → 缺的才评; 因子账戳含规格、依赖库清单、后端及成本模型写时刻
+│   │   │   │   │   └── QuoteBooks.cpp                  # 🧩 all.bar 个股账 / 篮子账独立核轴与落盘日前缀、独立提交, 同日轴配对发布。换表只补新增身份的历史, 不影响个股账
+│   │   │   │   │                                       # · 末 kPendDays (26 日) 标签可回填, 暂不封块。续算从待写首日的前一批取 T+1 收益, 再回看交接链与周频源行, 只写新增 / 内容变化的日与满块
 │   │   │   │   └── hub/                                # 🧩 Alpha ⇄ Market
 │   │   │   │       ├── AlphaHub.hpp                    # 🧩 共用后端选择、组合编辑态与 PortfolioService
 │   │   │   │       └── PortfolioState.hpp              # 🧩 组合目录 ⇄ 当前文件与解析结果, 两框就地编辑后回盘
@@ -899,8 +905,10 @@ stk/
         ├── features/<pool>/<tier>/                     # ②  log/*.log · node_time.json 用时 (时序逐节点 / 截面逐列, 每轮覆盖)
         │   └── cache/                                  #    随库派生, 库全量重算 / 删库即清
         │       ├── features.json                       #    特征表预览
-        │       ├── price/                              #    PriceLib 单元: head 日脊与链 · hand 篮子交接、周频源行价格链与同期量能列 · {stock,basket}/{b,d}<日>.bin 块 / 单日段
-        │       └── ledger/<指纹|basket>.bin            #    PortfolioService: 因子组合账随因子池 Bar 库, 篮子与个股账随 all.bar
+        │       ├── price/                              #    PriceLib: head 日脊与链 · hand 篮子交接、周频源行价格链与同期量能列 · {stock,basket}/{b,d}<日>.bin 块 / 单日段
+        │       │                                       #    basket/ 另有 m<表指纹>.bin 行表与 p<包号>.bin 覆盖包; 篮子单元可单独重建
+        │       └── ledger/                             #    <指纹>.bin 因子组合账随因子池 Bar 库 · {stock,basket}/ 行情账随 all.bar
+        │                                               #    各有 head.bin 与 b<日>.bin 块、{d,t}<日>.bin 单日段 (改写换槽, 提交后只留一件); basket/ 另有 p<包号>.bin
         ├── beta/risk/{report.md,marks.json}            # 🧮 训练报告 Fit ⇄ 日结近期事件 Marks
         ├── alpha/                                      # ③
         │   ├── operators.json                          #    算子表快照 (对拍 + 耗时), 与当前 OpTable 不符则重算

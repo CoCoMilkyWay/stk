@@ -85,7 +85,8 @@ enum class Cls : std::uint8_t { Nil,
   X(Note,       Word,    "",                  &Key::name)    /* Agent 记录类 kNoteKinds              */  \
   X(Log,        Word,    "",                  &Key::name)    /* -                                   */  \
   X(List,       Word,    "",                  &Key::name)    /* -                                   */  \
-  X(Ledger,     Word,    "",                  &Key::name)    /* 账线缓存: basket / 条目指纹 (十六进制) */  \
+  X(Ledger,     Word,    "",                  &Key::name)    /* 因子账条目指纹                       */  \
+  X(Patch,      Word,    "",                  &Key::name)    /* 覆盖包号 / 行表指纹                   */  \
   X(FgnLvl,     Word,    "",                  &Key::level)   /* 外盘 K 的级 kLevelName                 */  \
   X(FgnCode,    Word,    "",                  &Key::name)    /* 外盘品种码 kForeignDefs              */
 // clang-format on
@@ -223,11 +224,24 @@ enum class Seg : std::uint8_t {
   X(RunLibPriceStock,  RunLibPrice,       Dir,    Lit,       "stock",             "",         false, Nil,   false) \
   X(RunLibPriceStockBlock, RunLibPriceStock, File,   Ymd,       "b",                 ".bin",     false, Cache, false) \
   X(RunLibPriceStockDay, RunLibPriceStock, File,   Ymd,       "d",                 ".bin",     false, Cache, false) \
-  X(RunLibPriceBasket, RunLibPrice,       Dir,    Lit,       "basket",            "",         false, Nil,   false) \
+  X(RunLibPriceBasket, RunLibPrice,       Unit,   Lit,       "basket",            "",         false, Nil,   false) \
   X(RunLibPriceBasketBlock, RunLibPriceBasket, File,   Ymd,       "b",                 ".bin",     false, Cache, false) \
   X(RunLibPriceBasketDay, RunLibPriceBasket, File,   Ymd,       "d",                 ".bin",     false, Cache, false) \
+  X(PriceMap,          RunLibPriceBasket, File,   Patch,     "m",                 ".bin",     false, Cache, false) \
+  X(PricePatch,        RunLibPriceBasket, File,   Patch,     "p",                 ".bin",     false, Cache, false) \
   X(RunLibLedger,      RunLibCache,       Dir,    Lit,       "ledger",            "",         false, Nil,   false) \
   X(RunLibLedgerFile,  RunLibLedger,      File,   Ledger,    "",                  ".bin",     false, Cache, false) \
+  X(StockBook,         RunLibLedger,      Unit,   Lit,       "stock",             "",         false, Nil,   false) \
+  X(StockBookHead,     StockBook,         File,   Lit,       "head.bin",          "",         false, Cache, false) \
+  X(StockBookBlock,    StockBook,         File,   Ymd,       "b",                 ".bin",     false, Cache, false) \
+  X(StockBookDay,      StockBook,         File,   Ymd,       "d",                 ".bin",     false, Cache, false) \
+  X(StockBookTail,     StockBook,         File,   Ymd,       "t",                 ".bin",     false, Cache, false) \
+  X(BasketBook,        RunLibLedger,      Unit,   Lit,       "basket",            "",         false, Nil,   false) \
+  X(BasketBookHead,    BasketBook,        File,   Lit,       "head.bin",          "",         false, Cache, false) \
+  X(BasketBookBlock,   BasketBook,        File,   Ymd,       "b",                 ".bin",     false, Cache, false) \
+  X(BasketBookDay,     BasketBook,        File,   Ymd,       "d",                 ".bin",     false, Cache, false) \
+  X(BasketBookTail,    BasketBook,        File,   Ymd,       "t",                 ".bin",     false, Cache, false) \
+  X(BookPatch,         BasketBook,        File,   Patch,     "p",                 ".bin",     false, Cache, false) \
   X(RunBeta,           Run,               Dir,    Lit,       "beta",              "",         false, Nil,   false) \
   X(RunRisk,           RunBeta,           Dir,    Lit,       "risk",              "",         false, Nil,   false) \
   X(RunRiskReport,     RunRisk,           File,   Lit,       "report.md",         "",         false, Nil,   false) \

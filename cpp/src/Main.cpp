@@ -71,6 +71,10 @@ bool known(Node n, const Key &k) {
     return alpha::factors::valid_factor_name(k.name);
   case Seg::Note:
     return std::any_of(std::begin(agent::kNoteKinds), std::end(agent::kNoteKinds), [&](const auto &d) { return k.name == d.id; });
+  case Seg::Ledger:
+    return k.name.size() == 16 && k.name.find_first_not_of("0123456789abcdef") == std::string::npos;
+  case Seg::Patch:
+    return k.name.size() <= 20 && k.name.find_first_not_of("0123456789") == std::string::npos;
   case Seg::FgnLvl:
     return std::any_of(std::begin(market::quote::kLevelName), std::end(market::quote::kLevelName), [&](const char *l) { return k.level == l; });
   case Seg::FgnCode:

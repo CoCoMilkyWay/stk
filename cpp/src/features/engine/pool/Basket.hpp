@@ -77,6 +77,6 @@ struct BasketSlice {
 //   members: 选股表 → 交易日 d 的成员表 m (权与 cap 落在 D−1 收盘; 无源 → 空; 资产记全局 id)
 //   drift:   成员表 m 冻结过交易日 prev → d (补段无选股表行): 权与 cap × rel [资产], 逢篮子周期换源回目标权
 void members(const Picks &pk, base::Ymd d, rule::Members &m, const BasketSlice *slice = nullptr);
-void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel);
+void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel, std::span<const uint32_t> global = {});
 
 } // namespace features::pool

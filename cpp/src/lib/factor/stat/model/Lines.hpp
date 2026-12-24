@@ -27,17 +27,48 @@ struct Realize {
   }
 };
 // ---- 期线 (钱的唯一载体: 因子组合账 / 篮子账 / 个股账 / Beta 选池账 / 净值探针 / 因子账集流水同一份) ----
+// 分段账: 一行 [字段][段内日]。开库时把日与逻辑行解到段内, 读点不查文件。
+struct LedgerPages {
+  struct Day {
+    const float *const *rows;
+    size_t width, offset;
+  };
+  std::vector<std::shared_ptr<const void>> hold;
+  std::vector<std::vector<const float *>> rows;
+  std::vector<Day> days;
+};
+struct LedgerColumn {
+  const float *flat = nullptr;
+  const LedgerPages *pages = nullptr;
+  size_t row = 0, field = 0;
+  explicit operator bool() const { return flat || pages; }
+  float operator[](size_t i) const {
+    if (!pages)
+      return flat[i];
+    const auto &d = pages->days[i];
+    return d.rows[row][field * d.width + d.offset];
+  }
+};
+
 // 期收益 / 序列矩阵 [n][P], 线 i 点 p
 struct LedgerLines {
   int n = 0, P = 0;
   std::vector<float> v;
-  std::shared_ptr<const float> mapped; // 只读发布可借盘上连续列; 写向只用 v
+  std::shared_ptr<const LedgerPages> mapped;
+  size_t field = 0;
   void reset(int n_, int P_, float fill = 0.f);
   float *at(int i) {
     assert(!mapped);
     return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P);
   }
-  const float *at(int i) const { return (mapped ? mapped.get() : v.data()) + static_cast<size_t>(i) * static_cast<size_t>(P); }
+  const float *at(int i) const {
+    assert(!mapped);
+    return v.data() + static_cast<size_t>(i) * static_cast<size_t>(P);
+  }
+  LedgerColumn column(size_t i) const {
+    assert(i < static_cast<size_t>(n));
+    return {mapped ? nullptr : at(static_cast<int>(i)), mapped.get(), i, field};
+  }
 };
 
 // 一本一批, 未按资金口径折算
@@ -56,10 +87,10 @@ struct BookLines {
   rule::TurnFlow flow_at(int i, int p) const {
     rule::TurnFlow o;
     for (int f = 0; f < rule::kFlowFields; ++f)
-      o[f] = flow[f].n ? flow[f].at(i)[p] : 0.0;
+      o[f] = flow[f].n ? flow[f].column(i)[p] : 0.0;
     return o;
   }
-  double net(int i, int p, const rule::Fee &fee, rule::AmountId a) const { return ret.at(i)[p] - fee.cost(flow_at(i, p), a); }
+  double net(int i, int p, const rule::Fee &fee, rule::AmountId a) const { return ret.column(i)[p] - fee.cost(flow_at(i, p), a); }
   size_t bytes() const;
 };
 

@@ -325,7 +325,7 @@ float Strip::omega(size_t r, size_t q, size_t a, Weight w, Drift d) const {
 namespace {
 
 std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const base::Ymd> rows, const std::shared_ptr<const Strip> &cur,
-                                         const std::atomic<bool> &cancel, base::Progress &prog, std::span<const float> grow = {}) {
+                                         const std::atomic<bool> &cancel, base::Progress &prog, std::span<const float> grow = {}, std::span<const float> gain = {}) {
   assert(lib.id == kAllBar && lib.ready() && "原料带的源 = 已建的 all.bar 库");
   static std::atomic<uint64_t> lines{0};
   if (rows.empty()) // 库已判废删除 (调用方持的是删前的清单): 同 stale 收工, 调用方下趟按新库再来
@@ -378,7 +378,12 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const 
   for (size_t r = lo; r < R; ++r) {
     float *g = t->gain.data() + r * A;
     if (r == 0) {
-      std::fill(g, g + A, 1.0f);
+      if (gain.empty())
+        std::fill(g, g + A, 1.0f);
+      else {
+        assert(gain.size() == A);
+        std::ranges::copy(gain, g);
+      }
       continue;
     }
     const float *g0 = g - A;
@@ -619,6 +624,18 @@ std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::
 std::shared_ptr<const Picks> price_picks(const store::Lib &lib, std::span<const base::Ymd> dates, std::span<const float> grow, const std::atomic<bool> &cancel, base::Progress &prog) {
   assert(!grow.empty());
   return build_picks(lib, build_strip(lib, dates, nullptr, cancel, prog, grow), nullptr, cancel, prog);
+}
+
+std::shared_ptr<const Picks> book_picks(const store::Lib &lib, std::span<const base::Ymd> dates, bool baskets, const BookSeed &seed,
+                                        const std::atomic<bool> &cancel, base::Progress &prog) {
+  if (baskets && seed.grow.empty())
+    return picks(lib, dates, cancel, prog);
+  auto t = build_strip(lib, dates, nullptr, cancel, prog, seed.grow, seed.gain);
+  if (!t)
+    return nullptr;
+  if (baskets)
+    return build_picks(lib, t, nullptr, cancel, prog);
+  return std::make_shared<Picks>(Picks{std::move(t), {}});
 }
 
 std::vector<Aid> picks_at(const store::Lib &lib, std::span<const base::Ymd> rows, PoolId p, base::Ymd d, const Tmp &tmp) {

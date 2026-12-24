@@ -204,6 +204,8 @@ bool known(Node n, const Key &k) {
   case Seg::Factor:
   case Seg::Portfolio:
   case Seg::Note:
+  case Seg::Ledger:
+  case Seg::Patch:
   case Seg::FgnLvl:
   case Seg::FgnCode:
     assert(false && "段值域未接上 (入口 disk::bind_known)");

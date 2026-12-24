@@ -9,6 +9,7 @@
 
 #include "lib/base/file/TmpFile.hpp"
 #include "lib/disk/Disk.hpp"
+#include "lib/disk/Stripes.hpp"
 #include "market/engine/quote/base/Quote.hpp" // Slot / Scale / DayFlow / find_key
 
 #include <fcntl.h>
@@ -33,7 +34,8 @@
 namespace market::quote::segment {
 
 inline constexpr uint64_t kSegMagic = 0x5452415052504B53ULL; // "SKPRPART"
-inline constexpr size_t kMaxDays = 64;                       // 一段至多几日 (行的日位图); 封块 = 满此数
+inline constexpr size_t kMaxDays = disk::kStripe;
+static_assert(kMaxDays == 64);
 
 // 一行一日的日根 (只存有日根的): 存价口径 (个股 = 原价, 篮子 = 比, 外盘 = 报价), ref = 前收 (篮子 = 1); k = 当日分钟紧凑根的价基 / 步长
 struct DayRec {
@@ -127,6 +129,9 @@ class Seg {
     assert(m != MAP_FAILED && "price/: 段映射失败");
     ::madvise(m, n_, MADV_RANDOM);
     base_ = static_cast<const std::byte *>(m);
+    return bind(sh);
+  }
+  bool bind(Shape sh) {
     h_ = reinterpret_cast<const SegHead *>(base_);
     if (h_->magic != kSegMagic || !h_->days || h_->days > kMaxDays || h_->recs > uint64_t{h_->rows} * h_->days || core_bytes(*h_, 0) > n_)
       return false;
@@ -170,10 +175,15 @@ public:
     [[maybe_unused]] const bool ok = map(p, sh);
     assert(ok && "新写的行情段损坏");
   }
+  Seg(std::shared_ptr<const std::byte> data, size_t bytes) : owner_(std::move(data)), base_(owner_.get()), n_(bytes), shape_(kShapeA) {
+    assert(n_ >= sizeof(SegHead));
+    [[maybe_unused]] const bool ok = bind(shape_);
+    assert(ok);
+  }
   Seg(const Seg &) = delete;
   Seg &operator=(const Seg &) = delete;
   ~Seg() {
-    if (base_)
+    if (base_ && !owner_)
       ::munmap(const_cast<std::byte *>(base_), n_);
   }
 
@@ -278,6 +288,7 @@ private:
     for (uintptr_t at = a; at < end; at += chunk)
       ::madvise(reinterpret_cast<void *>(at), std::min(chunk, end - at), MADV_WILLNEED);
   }
+  std::shared_ptr<const std::byte> owner_;
   const std::byte *base_ = nullptr;
   size_t n_ = 0;
   const SegHead *h_ = nullptr;
@@ -290,7 +301,7 @@ private:
 };
 
 template <class Get>
-void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span<const uint32_t> keys, const Shape &sh, Get &&get, std::span<const std::byte> extra = {}) {
+void put_seg(base::TmpFile &o, uint64_t tag, size_t n, std::span<const uint32_t> keys, const Shape &sh, Get &&get, std::span<const std::byte> extra = {}) {
   assert(n >= 1 && n <= kMaxDays && (sh.extra || extra.empty()));
   std::vector<RowAt> rows;
   std::vector<Entry> entries;
@@ -308,7 +319,6 @@ void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span
     if (x.day)
       rows.push_back(x);
   }
-  base::TmpFile o(p);
   o.put(SegHead{kSegMagic, tag, static_cast<uint32_t>(n), static_cast<uint32_t>(rows.size()), entries.size()});
   if (!rows.empty())
     o.put(rows.data(), rows.size() * sizeof(RowAt));
@@ -323,6 +333,12 @@ void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span
     o.put(extra.data(), extra.size());
     o.put(static_cast<uint64_t>(extra.size()));
   }
+}
+
+template <class Get>
+void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span<const uint32_t> keys, const Shape &sh, Get &&get, std::span<const std::byte> extra = {}) {
+  base::TmpFile o(p);
+  put_seg(o, tag, n, keys, sh, std::forward<Get>(get), extra);
   o.done();
 }
 
@@ -351,22 +367,17 @@ struct Files {
 
   template <class Date>
   bool open(std::vector<Part> &parts, disk::Key key, size_t days, size_t sealed, Date date) const {
-    const size_t end = sealed * kMaxDays;
-    assert(end <= days);
     parts.clear();
-    parts.reserve(sealed + days - end);
+    std::array<std::vector<base::Ymd>, 2> grouped;
+    disk::stripes(days, sealed, [&](size_t i, size_t n) { grouped[n == 1].push_back(date(i)); });
+    size_t i = 0;
     for (const bool full : {true, false}) {
       const auto file = full ? block : day;
       const size_t n = full ? kMaxDays : 1;
-      const size_t begin = full ? 0 : end, stop = full ? end : days;
-      std::vector<base::Ymd> dates;
-      dates.reserve((stop - begin) / n);
-      for (size_t i = begin; i < stop; i += n)
-        dates.push_back(date(i));
+      const auto &dates = grouped[!full];
       for (const auto &k : disk::list(file, key))
         if (!std::ranges::binary_search(dates, k.date))
           disk::remove(file, k);
-      size_t i = begin;
       for (const auto d : dates) {
         key.date = d;
         const auto path = disk::path(file, key);

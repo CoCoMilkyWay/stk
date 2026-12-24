@@ -13,6 +13,8 @@
 
 namespace alpha::app {
 
+using factor::stat::LedgerColumn;
+
 // ---- 账与结果 (账列与核 Ledger 见 alpha/engine/portfolios/ledger/Ledger.hpp) ----
 struct PortfolioLedger : portfolios::Ledger {
   std::vector<base::Ymd> dates;
@@ -26,26 +28,22 @@ struct PortfolioLedger : portfolios::Ledger {
     const auto it = std::lower_bound(keys.begin(), keys.end(), key);
     return it != keys.end() && *it == key ? static_cast<size_t>(it - keys.begin()) : lines();
   }
-  const float *ret_of(size_t line) const {
-    assert(line < lines() && ret.n);
-    return ret.at(static_cast<int>(line));
-  }
-  const float *flow_of(int f, size_t line) const { // 流水字段 f (没装 → nullptr)
+  LedgerColumn flow_of(int f, size_t line) const {
     assert(line < lines());
-    return flow[f].n ? flow[f].at(static_cast<int>(line)) : nullptr;
+    return flow[f].n ? flow[f].column(line) : LedgerColumn{};
   }
-  const float *val_of(size_t line, int m, bool other = false) const { // other = 另一种权重 (Profile::alt; 只篮子账有)
+  LedgerColumn val_of(size_t line, int m, bool other = false) const { // other = 另一种权重 (Profile::alt; 只篮子账有)
     const factor::stat::LedgerLines &x = other ? pf.alt[m] : pf.val[m];
     assert(line < lines() && x.n);
-    return x.at(static_cast<int>(line));
+    return x.column(line);
   }
-  const float *cap_of(size_t line) const {
+  LedgerColumn cap_of(size_t line) const {
     assert(line < lines() && pf.cap.n);
-    return pf.cap.at(static_cast<int>(line));
+    return pf.cap.column(line);
   }
-  const float *bal_of(size_t line, int j) const { // j = 两融口 − kValRz
+  LedgerColumn bal_of(size_t line, int j) const { // j = 两融口 − kValRz
     assert(line < lines() && pf.bal[j].n);
-    return pf.bal[j].at(static_cast<int>(line));
+    return pf.bal[j].column(line);
   }
 };
 

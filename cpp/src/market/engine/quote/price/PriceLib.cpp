@@ -10,6 +10,7 @@
 #include "market/engine/quote/route/StockRoute.hpp"
 
 #include <bit>
+#include <map>
 
 namespace market::quote {
 
@@ -31,17 +32,20 @@ std::shared_ptr<const Seg> first_day(Kind s, const disk::Key &lib, base::Ymd d, 
 }
 
 // 从近到远只解额。前 n 个有成交日的逐槽和在 n = 5 / 20 时各取一次; 行情日已入库则移出末日、补进第 n+1 日。
-void amount_profile(const std::vector<Part> &parts, uint32_t key, size_t last, AmountProfile &out) {
+void amount_profile(const PriceStore &store, Kind kind, uint32_t key, size_t last, AmountProfile &out) {
+  const auto &parts = store.kind[kind];
   std::array<double, kSlots> sum{}, newest{};
   size_t n = 0, shift = 0;
   bool complete = true;
   for (auto p = parts.rbegin(); p != parts.rend(); ++p) {
-    const RowAt *r = p->seg->row(key);
+    uint32_t row = key;
+    const Part &src = store.resolve(kind, *p, row);
+    const RowAt *r = src.seg->row(row);
     if (!r)
       continue;
     for (uint64_t mask = r->day; mask; mask ^= std::bit_floor(mask)) {
       const size_t j = std::bit_width(mask) - 1;
-      const Slot *m = p->seg->min(*r, j);
+      const Slot *m = src.seg->min(*r, j);
       ++n;
       if (p->day + j == last)
         shift = 1;
@@ -136,7 +140,43 @@ PriceStamp PriceLib::stamp() const {
 }
 
 bool PriceLib::open_kind(Kind s) {
-  return kFiles[s].open(store_->kind[s], lib_, days(s), sealed_[s], [&](size_t i) { return dates_[i]; });
+  if (!kFiles[s].open(store_->kind[s], lib_, days(s), sealed_[s], [&](size_t i) { return dates_[i]; }))
+    return false;
+  if (s == kStock)
+    return true;
+  const auto key = disk::numbered(lib_, table_);
+  if (disk::exists(disk::PriceMap, key) && !disk::load_snap(disk::PriceMap, key, table_, [&](auto &ar) { store_->layers.snap(ar); }))
+    return false;
+  return bind_baskets();
+}
+
+bool PriceLib::bind_baskets() {
+  auto &pages = store_->layers.pages;
+  auto &routes = store_->routes;
+  routes.clear();
+  routes.resize(bdays_);
+  // 截掉的补段与后来封的块不再引用换表时的行表。
+  std::map<size_t, std::map<uint32_t, Part>> parts;
+  for (const Part &p : store_->kind[kBasket])
+    if (p.seg->tag() != table_) {
+      if (!pages.contains(p.day))
+        return false;
+      parts[p.day].emplace(0, p);
+    }
+  std::erase_if(pages, [&](const auto &x) { return !parts.contains(x.first); });
+  if (!store_->layers.open(disk::PricePatch, lib_, rows(kBasket), [&](size_t day, uint32_t file, auto data, size_t bytes) {
+        auto seg = std::make_shared<const Seg>(std::move(data), bytes);
+        assert(seg->days() == parts.at(day).at(0).seg->days());
+        parts.at(day).emplace(file, Part{day, std::move(seg)});
+      }))
+    return false;
+  for (const auto &[day, page] : pages) {
+    const auto &sources = parts.at(day);
+    routes[day].reserve(page.rows.size());
+    for (const auto &x : page.rows)
+      routes[day].push_back({sources.at(x.file), x.row});
+  }
+  return true;
 }
 
 void PriceLib::wipe(const std::vector<base::Ymd> &dates) {
@@ -154,6 +194,7 @@ void PriceLib::wipe_baskets() {
   table_ = bt.hash(), bkeys_ = bt.keys(), bdays_ = 1, sealed_[kBasket] = 0;
   link_[kBasket].assign(bt.size(), Link{});
   disk::remove(kKindDir[kBasket], lib_);
+  store_->layers = {}, store_->routes.clear();
   store_->kind[kBasket].clear();
   store_->kind[kBasket].push_back({0, first_day(kBasket, lib_, dates_[0], table_)});
   save_head();
@@ -176,17 +217,13 @@ void PriceLib::reopen(const features::store::Lib &lib, const std::vector<base::Y
     if (!(fits() && rows(kStock) <= ax.size() && ax.hash_at(rows(kStock)) == prefix_ && open_kind(kStock))) {
       head_ = want;
       wipe(dates);
-    } else if (!open_kind(kBasket)) {
-      if (disk::exists(disk::RunLibPriceHead, lib_)) // 篮子段只是缺: 只重建篮子类
-        wipe_baskets();
-      else // 篮子段坏, 整个单元已删
-        wipe(dates);
-    }
+    } else if (!open_kind(kBasket))
+      wipe_baskets();
   }
-  // 篮子表变了: 留给 refold 按身份重排; 段里混着第三张表的 (换到一半表又变) → 篮子类从头. 个股类不动
-  if (const uint64_t h = features::pool::basket_table().hash();
-      table_ != h && !std::ranges::all_of(store_->kind[kBasket], [&](const Part &p) { return p.seg->tag() == table_ || p.seg->tag() == h; }))
-    wipe_baskets();
+  store_->layers.prune(disk::PricePatch, lib_);
+  for (const auto &k : disk::list(disk::PriceMap, lib_))
+    if (k.name != std::to_string(table_))
+      disk::remove(disk::PriceMap, k);
   if (rows(kStock) < ax.size()) { // 资产轴长了: 新行的链自无起
     link_[kStock].resize(ax.size());
     prefix_ = ax.hash_at(rows(kStock));
@@ -198,6 +235,9 @@ void PriceLib::cut(size_t D) {
   assert(D >= lib_days_ && D <= dates_.size());
   const std::vector<base::Ymd> gone(dates_.begin() + static_cast<ptrdiff_t>(D), dates_.end());
   dates_.resize(D), fund_days_ = std::min(fund_days_, D - lib_days_), bdays_ = std::min(bdays_, D);
+  store_->routes.resize(std::min(store_->routes.size(), D));
+  auto &pages = store_->layers.pages;
+  pages.erase(pages.lower_bound(D), pages.end());
   save_head();
   for (auto &ps : store_->kind)
     while (ps.back().day >= D)
@@ -205,18 +245,6 @@ void PriceLib::cut(size_t D) {
   for (const base::Ymd d : gone)
     for (const Files &files : kFiles)
       disk::remove(files.day, at_day(lib_, d));
-}
-
-void PriceLib::cut_baskets(size_t B) {
-  assert(B >= std::max<size_t>(1, sealed_[kBasket] * kB) && B <= bdays_);
-  const size_t was = bdays_;
-  bdays_ = B;
-  save_head();
-  auto &ps = store_->kind[kBasket];
-  while (ps.back().day >= B)
-    ps.pop_back();
-  for (size_t i = B; i < was; ++i)
-    disk::remove(kFiles[kBasket].day, at_day(lib_, dates_[i]));
 }
 
 bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, base::Ymd mark) {
@@ -238,8 +266,8 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
       ++keep;
   const HandHead hand_head{.at = stamp(), .next = cal_->next(dates_.back()), .rows = {rows(kStock), rows(kBasket)}};
   const bool loaded = at_ == hand_head.at;
-  const bool ready = !rekey && bdays_ == dates_.size() && (loaded || disk::load_snap(disk::RunLibPriceHand, lib_, hand_head, [&](auto &ar) { hand(ar); }));
-  const bool append = ready && !grow && dates_.size() == lib_days_ + keep;
+  const bool ready = bdays_ == dates_.size() && (loaded || disk::load_snap(disk::RunLibPriceHand, lib_, hand_head, [&](auto &ar) { hand(ar); }));
+  const bool append = !rekey && ready && !grow && dates_.size() == lib_days_ + keep;
   if (append && keep == tail.size()) {
     at_ = hand_head.at;
     if (!loaded)
@@ -247,10 +275,19 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
     return true;
   }
   at_ = {};
-  store_->amount = {};
+  store_->amount_from.clear();
+  bool history = !ready;
+  if (rekey) {
+    const disk::Rekey keys(bkeys_, features::pool::basket_table().keys());
+    history |= !keys.fresh.empty();
+    if (ready && !grow && dates_.size() == lib_days_ + keep && keep == tail.size())
+      store_->amount_from = keys.from;
+  }
+  if (store_->amount_from.empty())
+    store_->amount = {};
   std::shared_ptr<const features::pool::Picks> pk;
   if (!append) {
-    if (ready) {
+    if (!history) {
       const size_t first = seed_row(std::span(dates).first(lib_days_));
       pk = features::pool::price_picks(lib, std::span(dates).subspan(first), grow_, quit_, *this);
     } else
@@ -265,8 +302,6 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   }
   if (dates_.size() > lib_days_ + keep)
     cut(lib_days_ + keep);
-  if (rekey && bdays_ > lib_days_) // 篮子类的补段日 (冻结成员) 随后由 fold 重合
-    cut_baskets(lib_days_);
   // 进度一次定总量: 个股库段新日 + 补段要算的日 + 篮子类要重排的日 + 要合成的日 (日脊终长 = 库日轴 + 补段)
   doing.store(Step::Sync, std::memory_order_relaxed);
   begin(base::Phase::Loading, (grow ? dates.size() - lib_days_ : 0) + (tail.size() - keep) + (rekey ? bdays_ : 0) + (dates.size() + tail.size() - bdays_));
@@ -353,13 +388,14 @@ void PriceLib::rebuild() {
   kept_.clear();
   account_ = {};
   spine_ = std::make_shared<const std::vector<base::Ymd>>(dates_);
-  const bool build = !store_->amount[kStock];
+  const bool build = !store_->amount[kStock], remap = !store_->amount_from.empty();
   for (Kind kind : {kStock, kBasket}) {
     auto t = std::make_shared<Tape>(rows(kind));
     const Depth depth = resident_depth(kind);
     const auto &parts = store_->kind[kind];
+    const auto old = store_->amount[kind];
     std::shared_ptr<AmountProfile[]> profiles;
-    if (build) {
+    if (build || (remap && kind == kBasket)) {
       profiles = std::make_shared<AmountProfile[]>(t->size());
       store_->amount[kind] = {profiles, profiles.get()};
     }
@@ -375,14 +411,19 @@ void PriceLib::rebuild() {
     pool_.tasks(static_cast<int>(t->size()), [&](int j, int) {
       const auto key = static_cast<uint32_t>(j);
       (*t)[key] = series({kind, key}, depth);
-      if (build && (*t)[key])
-        amount_profile(parts, key, dates_.size() - 1, profiles[key]);
+      if (profiles && (*t)[key]) {
+        if (remap && store_->amount_from[key] != UINT32_MAX)
+          profiles[key] = old.get()[store_->amount_from[key]];
+        else
+          amount_profile(*store_, kind, key, dates_.size() - 1, profiles[key]);
+      }
     });
     resident_[kind] = std::move(t);
   }
-  if (build) {
+  if (build || remap) {
     const HandHead h{.at = at_, .next = cal_->next(dates_.back()), .rows = {rows(kStock), rows(kBasket)}};
     disk::save_snap(disk::RunLibPriceHand, lib_, h, [&](auto &ar) { hand(ar); });
+    store_->amount_from.clear();
   }
   census_ = std::make_shared<const Census>(census(basket_->mem, rows(kBasket)));
 }
@@ -399,7 +440,9 @@ std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from
   runs.reserve(depth == Depth::Tail ? kTailDays : parts.size());
   size_t count = 0;
   for (auto p = parts.rbegin(); p != parts.rend() && p->day + p->seg->days() > from; ++p) {
-    const RowAt *r = p->seg->row(ref.key);
+    uint32_t key = ref.key;
+    const Part &src = store_->resolve(ref.kind, *p, key);
+    const RowAt *r = src.seg->row(key);
     if (!r)
       continue;
     uint64_t mask = from > p->day ? r->day & ~below(from - p->day) : r->day;
@@ -410,8 +453,8 @@ std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from
       while (count > kTailDays)
         mask &= mask - 1, --count;
     } else if (depth == Depth::Minute)
-      p->seg->will(*r);
-    runs.push_back({*p, *r, mask});
+      src.seg->will(*r);
+    runs.push_back({src, *r, mask});
     if (depth == Depth::Tail && count == kTailDays)
       break;
   }

@@ -29,9 +29,9 @@ public:
   BasketTable();
 
   size_t size() const { return lo_[kBasketGroups]; }
-  uint64_t hash() const { return hash_; } // 池表 + 概念表的指纹: 按篮子下标存的缓存以此判废
+  uint64_t hash() const { return hash_; } // 池表 + 概念表的指纹, 标识整张表及其顺序
   // 篮子的身份: 子池 = 池名 (规范串, 成员 / 权重 / 周期皆在其中); 行业 / 概念 = 母集池名 + 代码 (概念另 + 成分) 的指纹.
-  //   身份同 ⇒ 全史同 (与下标 / 别的篮子无关; 价格库篮子侧换表时按它搬留)
+  //   身份同 ⇒ 全史同 (与下标 / 别的篮子无关; 价格与账换表时按它复用)
   uint64_t key(size_t b) const { return key_[b]; }
   const std::vector<uint64_t> &keys() const { return key_; }
 

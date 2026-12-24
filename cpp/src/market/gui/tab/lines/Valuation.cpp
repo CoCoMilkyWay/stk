@@ -17,7 +17,7 @@ float pct_of(double le, double w) { return static_cast<float>(100.0 * le / w); }
 // 一腿一口的估值 v [D] 在估值账日轴上的滚动窗 (可算 = 有限, ≤ 0 照排, 在最贵端);
 // 当日分位: 估值口 = 贵度 ≤ 当日的权重 (高 = 贵), 两融口 (up) = 贵度 ≥ 当日 = 占比 ≤ 当日的权重 (高 = 占比高)
 struct ValSeries {
-  const float *v;
+  alpha::app::LedgerColumn v;
   bool up;
   std::vector<float> dear;
   rule::valroll::Roll r;
@@ -36,7 +36,7 @@ struct ValSeries {
 };
 
 // 收益率序列 v[0, n) 中 v > 0 的点的倍数 1 / v, 取 [kContourTrim, 1 − kContourTrim] 分位为区间, 首尾含在内 kContours 等分 (升序); 不足两个不同倍数 → 空
-std::vector<double> levels_of(const float *v, size_t n) {
+std::vector<double> levels_of(alpha::app::LedgerColumn v, size_t n) {
   std::vector<double> m;
   for (size_t i = 0; i < n; ++i)
     if (v[i] > 0.f)
@@ -73,7 +73,7 @@ void roll_of(ValSeries &s, const std::vector<int32_t> &at, LinesRoll &o) {
 
 // 末点只查一个窗。估值按贵度升序, 两融按余额占比升序, 两者都含并列。
 LinesLastPct last_pct(const rule::valroll::Axis &axis, const LinesLeg &leg, int m, const std::vector<int32_t> &at, int end) {
-  const float *v = leg_val(leg, m);
+  const auto v = leg_val(leg, m);
   const bool up = margin_val(m);
   assert(leg.b->dates.size() == axis.dates.size());
   for (int k = end; k-- > 0;) {

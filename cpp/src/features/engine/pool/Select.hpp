@@ -187,6 +187,12 @@ struct Picks {
 std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog);
 // 行情续段: dates 从最早调仓源行起, grow 为该行全轴的价格链 (浮点逐日接续, 不从 1 重新起算)。不占全期缓存。
 std::shared_ptr<const Picks> price_picks(const store::Lib &lib, std::span<const base::Ymd> dates, std::span<const float> grow, const std::atomic<bool> &cancel, base::Progress &prog);
+// 账的尾窗从交接前带的周频源行起读。个股只取原料带, 不选池。
+struct BookSeed {
+  std::vector<float> grow, gain;
+};
+std::shared_ptr<const Picks> book_picks(const store::Lib &lib, std::span<const base::Ymd> dates, bool baskets, const BookSeed &seed,
+                                        const std::atomic<bool> &cancel, base::Progress &prog);
 // 子池 p (≥ 1) 在交易日 d 的成员 (= picks(lib)->of(p, d)): 只读源行那一日 (原料带行 / 键 / 选股都是逐行的, 同一份核), 不建全史; 无源 = 空; 库判废 → assert
 //   tmp = 实盘的临时日 (行接在已落盘日之后, 源行落在其上即读内存行)
 std::vector<Aid> picks_at(const store::Lib &lib, std::span<const base::Ymd> rows, PoolId p, base::Ymd d, const Tmp &tmp);

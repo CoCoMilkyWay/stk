@@ -127,7 +127,7 @@ struct LinesLeg {
   auto operator<=>(const LinesLeg &) const = default;
 };
 // 估值腿 lg 第 m 口 [账日]
-inline const float *leg_val(const LinesLeg &lg, int m) { return lg.b->val_of(lg.line, m, lg.alt); }
+inline alpha::app::LedgerColumn leg_val(const LinesLeg &lg, int m) { return lg.b->val_of(lg.line, m, lg.alt); }
 // 线源 (线的身份): 腿集合成 legs (恒净: 毛 − Fee::cost(该期流水, 账的口径段), 费率 = LinesDerived::fee) / 价格 price; 都空 = 空线.
 //   price = 该标的的全史 (前收链接续): legs 空 = 全由它 (篮子 = 价格指数, 个股 = 后复权), 否则接在腿集之后 (账末之后各日)
 // 源对象由 LinesDerived 持有 (价格库发布), 地址活过下一次派生 ⇒ 按地址比即按对象比
@@ -402,7 +402,7 @@ struct BandLines {
 struct BandSrc {
   const std::vector<base::Ymd> &dates;
   const std::vector<int32_t> &at;
-  const float *v; // nullptr = 无估值腿
+  alpha::app::LedgerColumn v;
   const LinesRoll &roll;
   bool margin; // 两融口
   // 日 day 的轴下标 (不在轴上 → −1)
@@ -445,7 +445,7 @@ struct BandSrc {
 };
 // 日轴 ax 上估值腿 lg (空 = 无) 第 b 口的 band 源; r = 该腿的滚动分位 (make_lines_roll)
 inline BandSrc band_src(const LinesAxis &ax, const LinesLeg &lg, int b, const LinesRolls &r) {
-  return {ax.dates, ax.val_at, lg.b ? leg_val(lg, b) : nullptr, r[static_cast<size_t>(b)], margin_val(b)};
+  return {ax.dates, ax.val_at, lg.b ? leg_val(lg, b) : alpha::app::LedgerColumn{}, r[static_cast<size_t>(b)], margin_val(b)};
 }
 
 // VAL / MARGIN 标的的一口 band (PoolVal): 标的理想线切片的日末点上, x = LinesView::band_x

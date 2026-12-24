@@ -1,5 +1,5 @@
 // PortfolioService — 因子组合回测与行情两侧 (篮子 + 个股) 账本:
-//   纯计算核: eval_portfolio_group (同域因子共享森林, 各出条目缓冲本的多头账) ↔ eval_basket_ledgers (all 日层一趟出篮子账 + 个股账)
+//   eval_portfolio_group (同域因子共享森林, 各出条目缓冲本的多头账) ↔ quote_books (all 日层, 个股与篮子各自续算)
 //   薄线程壳: PortfolioService (FactorWorker<PortfolioService, PortfolioRequest>): 内存留存 (Lru) → 盘上缓存 (run/features/<池>/<档>/cache/ledger/, 戳对得上即读, 见 .cpp) → 余下的才算, 算成即落盘;
 //     重开程序 / 进程内重启后 NAV 的账线读盘即得 (库没续算、成本模型没重训时不重算); Recompute (reload) 不读盘
 #pragma once
@@ -51,10 +51,12 @@ struct PortfolioRequest {
 };
 void make_portfolio_req(const state::SharedData &data, std::vector<portfolios::PortfolioItem> &items, bool reload, bool gpu, PortfolioRequest &req);
 
-// 纯计算核: 同评估域因子共享一张森林 ↔ 行情两侧账一趟算出
+// 同评估域因子共享一张森林
 factors::Rc eval_portfolio_group(std::span<const FactorTask *const> ts, factors::Lease &F,
                                  const std::function<void(size_t, std::shared_ptr<const PortfolioLedger>)> &on_book);
-factors::Rc eval_basket_ledgers(const BasketTask &t, factors::Lease &F, market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>> &out);
+using QuoteBooks = market::quote::PerMarket<std::shared_ptr<const PortfolioLedger>>;
+// 无租约只读完整命中, 需要计算返回 Empty。
+factors::Rc quote_books(const BasketTask &t, factors::Lease *lease, bool reload, QuoteBooks &out);
 
 class PortfolioService : public FactorWorker<PortfolioService, PortfolioRequest> {
   friend base::Service<PortfolioService, PortfolioRequest>;

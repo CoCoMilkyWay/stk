@@ -113,7 +113,7 @@ void members(const Picks &pk, base::Ymd d, rule::Members &m, const BasketSlice *
   }
 }
 
-void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel) {
+void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel, std::span<const uint32_t> global) {
   assert(m.id.empty() || m.id.back() < rel.size());
   const BasketTable &bt = basket_table();
   bool reb[kRebals];
@@ -121,9 +121,11 @@ void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float>
     reb[k] = rebal_at(static_cast<Rebal>(k), prev, d);
   m.scale([&](uint32_t a) { return rel[a]; });
   for (size_t k = 0; k < m.size(); ++k)
-    for (rule::Members::Weight &w : m.of(k))
-      if (reb[bt.rebal(w.key)])
-        w.w = static_cast<float>(omega(bt.weight(w.key), m.cap[k], 1.0));
+    for (rule::Members::Weight &w : m.of(k)) {
+      const uint32_t b = global.empty() ? w.key : global[w.key];
+      if (reb[bt.rebal(b)])
+        w.w = static_cast<float>(omega(bt.weight(b), m.cap[k], 1.0));
+    }
 }
 
 } // namespace features::pool

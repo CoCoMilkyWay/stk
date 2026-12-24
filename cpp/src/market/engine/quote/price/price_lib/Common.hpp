@@ -134,6 +134,24 @@ using namespace detail;
 struct PriceStore {
   PerMarket<std::vector<Part>> kind;
   PerMarket<std::shared_ptr<const AmountProfile>> amount; // [类] 同期累计额列首, 与交接同戳
+  std::vector<uint32_t> amount_from;                      // 日脊不变的换表: 新表号 → 交接中的旧表号
+  disk::Layers layers;
+  struct Route {
+    Part part;
+    uint32_t row;
+  };
+  std::vector<std::vector<Route>> routes; // [段首日][表号], 开库 / 换表时解一次
+  const Part &resolve(Kind s, const Part &p, uint32_t &key) const {
+    if (s != kBasket || p.day >= routes.size() || routes[p.day].empty())
+      return p;
+    const Route &r = routes[p.day][key];
+    key = r.row;
+    return r.part;
+  }
+  Entry basket_entry(const Part &p, uint32_t key, size_t j) const {
+    const Part &src = resolve(kBasket, p, key);
+    return src.seg->entry(src.seg->row(key), j);
+  }
   // 一类日 i 所在的段 + 段内日
   std::pair<const Seg *, size_t> at(Kind s, size_t i) const {
     const std::vector<Part> &ps = kind[s];
@@ -184,11 +202,10 @@ struct DayBuild {
   }
 };
 
-// 篮子类一趟要落的一段: 首日 + 日数; old = 换掉的旧段 (refold; 空 = 新段, fold); keep = 已是新表的段 (只重放链); block = 落成块 (否则单日段)
+// 篮子类一趟要落的一段: 首日 + 日数
 struct BasketSeg {
   size_t day = 0, n = 0;
-  std::shared_ptr<const Seg> old;
-  bool keep = false, block = false;
+  bool block = false;
 };
 
 namespace detail {
@@ -205,6 +222,14 @@ void chain(DayBuild &b, std::vector<PriceLib::Link> &z) {
 // 一类盘上第 i 日的根照样过链 z (留着的日: 只重放链, 不动段)
 template <Kind S>
 void rechain(const PriceStore &st, size_t i, std::vector<PriceLib::Link> &z) {
+  if constexpr (S == kBasket) {
+    const auto &ps = st.kind[S];
+    const Part &p = std::ranges::upper_bound(ps, i, {}, &Part::day)[-1];
+    for (uint32_t b = 0; b < z.size(); ++b)
+      if (const auto e = st.basket_entry(p, b, i - p.day); e.day)
+        step(z[b], e.day->ref, e.day->close, origin<S>());
+    return;
+  }
   const auto [sg, j] = st.at(S, i);
   for (const RowAt &r : sg->rows())
     if (r.day >> j & 1) {
@@ -234,8 +259,28 @@ void PriceLib::commit(base::Ymd d, DayBuild &b, std::vector<Link> &z) {
 template <Kind S>
 void PriceLib::seal() {
   size_t &n = sealed_[S];
-  while ((n + 1) * kB <= std::min(days(S), lib_days_))
-    kFiles[S].seal(store_->kind[S], lib_, n, [&](size_t i) { return dates_[i]; }, [&] { ++n; save_head(); });
+  while ((n + 1) * kB <= std::min(days(S), lib_days_)) {
+    if constexpr (S == kStock)
+      kFiles[S].seal(store_->kind[S], lib_, n, [&](size_t i) { return dates_[i]; }, [&] { ++n; save_head(); });
+    else {
+      auto &ps = store_->kind[S];
+      const size_t first = n * kB;
+      const auto path = disk::path(kFiles[S].block, at_day(lib_, dates_[first]));
+      std::vector<uint32_t> keys(rows(S));
+      std::iota(keys.begin(), keys.end(), 0u);
+      write_seg(path, table_, kB, keys, kShapeA, [&](size_t q, size_t j) { return store_->basket_entry(ps[n + j], keys[q], 0); });
+      ps[n].seg = std::make_shared<const Seg>(path);
+      ps.erase(ps.begin() + static_cast<ptrdiff_t>(n + 1), ps.begin() + static_cast<ptrdiff_t>(n + kB));
+      ++n;
+      save_head();
+      for (size_t j = first; j < first + kB; ++j) {
+        store_->layers.pages.erase(j);
+        if (j < store_->routes.size())
+          store_->routes[j].clear();
+        disk::remove(kFiles[S].day, at_day(lib_, dates_[j]));
+      }
+    }
+  }
 }
 
 } // namespace market::quote
