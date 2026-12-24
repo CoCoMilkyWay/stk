@@ -134,12 +134,15 @@ Recent line_recent(const Line &c) {
 }
 
 // 右表表头排序 (各页同一份; 三态: 升 → 降 → 原序): order (表行) 按排序 s 重排; 表列 0 = 星 / [2 = 权重钮] 不排序, 1 = 名 → 键 name(t),
-//   c0 起 = 格列 k (k = s.col − c0): 走势 (格列 0) → spark(t) 线末值, 其余 → 格的排序键 (sheet_order, 同 ASSET 资产表 fill_order)
+//   c0 起 = 格列 k (k = s.col − c0): 迷你图段 → 走势末值 / 量比, 其余 → 格的排序键
 template <class Name, class Spark>
 void sort_rows(std::vector<size_t> &order, const kit::SheetSort &s, int c0, const LinesSheet &ps, const Name &name, const Spark &spark) {
   assert(s.col < 0 || s.col == 1 || s.col >= c0);
-  sheet_order(order, s, [&](size_t t) { return s.col == 1 ? name(t) : s.col == c0 ? kit::SheetKey(spark(t))
-                                                                                  : cell_key(ps.row(t)[s.col - c0]); });
+  sheet_order(order, s, [&](size_t t) {
+    const int k = s.col - c0;
+    return s.col == 1 ? name(t) : k < ps.seg_n.front() ? kit::SheetKey(spark(t))
+                                                       : cell_key(ps.row(t)[k]);
+  });
 }
 // ---- 权重钮 (VAL / MARGIN 右表名列后一列; PageDef::weigh): 篮子行 = 小钮 等 / 加 = 本行估值 / 两融此刻按的权重 (默认 = 篮子自己的; 切过的按下色),
 //      点 = 切换 (ui.flip, 各页同一份, 自选行即原行): 各口分位 / 占比 / 主图 Band 随之, 线 / 只数 / 市值 / 余额不变; 其余行空.
@@ -453,8 +456,14 @@ const kit::SheetCol kSparkCols[kOverlays] = {
     {"走势", "走势 = FLOW 图那条线的迷你图\n"
              "• 各日净流入红 / 净流出绿"},
 };
-// 段: 走势 (格列 0; 格只占位, 画 / 排序走对应口径的 ui.spark)
-void spark_cols(int, const LinesCtx &c, LinesSheet &p) { p.col(kSparkCols[c.ax.kind]); }
+// 迷你图段: 走势 + NAV 量能, 格只占位
+void spark_cols(int, const LinesCtx &c, LinesSheet &p) {
+  p.col(kSparkCols[c.ax.kind]);
+  if (c.pd.nav())
+    p.col({"量能", "量能 = 日内逐分钟累计成交额 (含开收盘竞价)\n"
+                   "• 由深到浅: 当日 / 前 5 日均 / 前 20 日均\n"
+                   "• 按当日末点 / 5 日同期均值排序"});
+}
 void spark_cell(int, const LinesCtx &, const RowSrc &, size_t, LinesSheet &, kit::SheetCell *) {}
 // 段: 当日四列的前 n 列 (NAV / FLOW = 四列, VAL = 只数 / 总市值; 不排名次)
 void today_cols(int n, const LinesCtx &, LinesSheet &p) {
@@ -732,7 +741,7 @@ std::string pick_tip(int page) {
 }
 
 // 页 page 的右表 (各页同一骨架; 组 g = 类别条选中的): 列与格 (sheet_of) → 列出 (listing) → 表头排序 (组内, sort_rows) → 画.
-//   表列 = 星 + 名 + [权重钮 (PageDef::weigh)] + 格的各列 (c0 起; 格列 0 = 走势: 可见才画, 按它排时全表的线都算); t = 表行 (见 LinesSheet::at).
+//   表列 = 星 + 名 + [权重钮 (PageDef::weigh)] + 格的各列 (c0 起; 迷你图可见才画); t = 表行 (见 LinesSheet::at).
 //   宽由外面定: 名列伸满余宽, 内容更宽 → 横滚 (星 / 名 / 权重钮列钉住). 篮子 / 账户行名前 ▸ 展开 / 收起 (ui.pick.open, 至多一行): 展开行钉在表头下,
 //   其下先列成分行 (缩进; 同列排序), 再列其余组内行; 字色 = 线色; 可自选的行 (watchable): 星格点 / 名格右键 = 加入 / 移出自选; 只画可见的行;
 //   点表行 = 按页的选中方式选 / 取消 (pick); 悬停格 → 所在段的 tip;
@@ -745,6 +754,9 @@ void table(const LinesCtx &c) {
   const LinesSheet &ps = sheet_of(c, g);
   SparkCol &sp = ui.spark[c.ax.kind];
   spark_begin(sp, c.mk, c.ax);
+  if (c.pd.nav())
+    amount_begin(ui.amount, c.mk);
+  const size_t sparks = static_cast<size_t>(ps.seg_n.front());
   const size_t nc = ps.nc(), R = ps.R; // 格列 / 组内行
   const bool weigh = c.pd.weigh();
   const int c0 = 2 + (weigh ? 1 : 0); // 格列 0 (走势) 的表列
@@ -778,8 +790,9 @@ void table(const LinesCtx &c) {
   if (weigh)
     ImGui::TableSetupColumn(kWeighHead.name.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
                             ImGui::CalcTextSize("加").x + 2.0f * ImGui::GetStyle().FramePadding.x);
-  spark_column(ps.cols[0].name.c_str());
-  for (size_t k = 1; k < nc; ++k)
+  for (size_t k = 0; k < sparks; ++k)
+    spark_column(ps.cols[k].name.c_str());
+  for (size_t k = sparks; k < nc; ++k)
     ImGui::TableSetupColumn(ps.cols[k].name.c_str());
   kit::head_row(n_cols, [&](int x) {
     if (x == 0)
@@ -791,8 +804,10 @@ void table(const LinesCtx &c) {
     return ps.cols[static_cast<size_t>(x - c0)].head();
   });
   const kit::SheetSort so = kit::sheet_sort();
-  const auto spark = [&](size_t t) { return spark_last(sp, src_at(t), ps.last[t]); };
-  TabLinesState::OrderKey ok{ui.sheet[page].gen, so.col == c0 ? sp.gen : 0, so, pin, std::move(order)};
+  const auto spark = [&](size_t t) { return so.col == c0 ? spark_last(sp, src_at(t), ps.last[t]) : amount_last(ui.amount, src_at(t)); };
+  const uint64_t gen = so.col == c0 ? sp.gen : c.pd.nav() && so.col == c0 + 1 ? ui.amount.gen
+                                                                              : 0;
+  TabLinesState::OrderKey ok{ui.sheet[page].gen, gen, so, pin, std::move(order)};
   if (g == features::pool::kGroupPool)
     ok.pools = state::pool_order();
   ui.order[page].update(ok, [&](TabLinesState::Order &o) {
@@ -899,10 +914,12 @@ void table(const LinesCtx &c) {
     draw_marks(c, sm, p0, name_x);
     for (size_t k = 0; k < nc; ++k) {
       const bool vis = ImGui::TableSetColumnIndex(c0 + static_cast<int>(k));
-      if (k > 0)
+      if (k >= sparks)
         draw_cell(ps.row(t)[k], ps.cw[k]);
-      else if (vis)
+      else if (vis && k == 0)
         spark_draw(sp, src_at(t));
+      else if (vis)
+        amount_draw(ui.amount, src_at(t));
     }
     if (hover >= 0) // 悬停格 → 所在段的 tip
       for_segs(page, [&, k = hover](const SegDef &s, int j) mutable {

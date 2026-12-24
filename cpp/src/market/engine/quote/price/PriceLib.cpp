@@ -9,6 +9,8 @@
 #include "market/engine/quote/price/Synth.hpp"
 #include "market/engine/quote/route/StockRoute.hpp"
 
+#include <bit>
+
 namespace market::quote {
 
 using base::snap::items;
@@ -21,6 +23,52 @@ std::shared_ptr<const Seg> first_day(Kind s, const disk::Key &lib, base::Ymd d, 
   const std::filesystem::path p = disk::path(kFiles[s].day, at_day(lib, d));
   DayBuild{}.write(p, tag);
   return std::make_shared<const Seg>(p);
+}
+
+// 从近到远只解额。前 n 个有成交日的逐槽和在 n = 5 / 20 时各取一次; 行情日已入库则移出末日、补进第 n+1 日。
+std::shared_ptr<const AmountProfile> amount_profile(const std::vector<Part> &parts, uint32_t key, size_t last) {
+  std::array<double, kSlots> sum{}, newest{};
+  auto out = std::make_shared<AmountProfile>();
+  size_t n = 0, shift = 0;
+  bool complete = true;
+  for (auto p = parts.rbegin(); p != parts.rend(); ++p) {
+    const RowAt *r = p->seg->row(key);
+    if (!r)
+      continue;
+    for (uint64_t mask = r->day; mask; mask ^= std::bit_floor(mask)) {
+      const size_t j = std::bit_width(mask) - 1;
+      const Slot *m = p->seg->min(*r, j);
+      ++n;
+      if (p->day + j == last)
+        shift = 1;
+      // 缺分钟的成交日不能当成零额或跳过。只有末日本身不在 last 窗内。
+      if (!m && n > shift)
+        return out;
+      if (m) {
+        double a = 0;
+        for (size_t s = 0; s < kSlots; ++s) {
+          if (m[s].c != kNoBar)
+            a += unpack_amount(m[s]);
+          sum[s] += a;
+        }
+        if (n == 1 && shift)
+          newest = sum;
+      } else
+        complete = false;
+      for (size_t k = 0; k < kAmountDays.size(); ++k) {
+        const size_t days = kAmountDays[k];
+        if (n == days && complete)
+          for (size_t s = 0; s < kSlots; ++s)
+            out->next[k][s] = static_cast<float>(sum[s] / days);
+        if (n == days + shift)
+          for (size_t s = 0; s < kSlots; ++s)
+            out->last[k][s] = static_cast<float>((sum[s] - newest[s]) / days);
+      }
+      if (n == kAmountDays.back() + shift)
+        return out;
+    }
+  }
+  return out;
 }
 
 } // namespace
@@ -324,6 +372,12 @@ std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from
     return nullptr;
   auto out = std::make_shared<Series>();
   out->through = dates_.back(), out->depth = depth;
+  if (depth == Depth::Minute) {
+    const auto &resident = row_at(resident_[ref.kind], ref.key);
+    assert(resident && resident->through == out->through);
+    out->amount = resident->amount;
+  } else
+    out->amount = amount_profile(parts, ref.key, dates_.size() - 1);
   const size_t minutes = depth == Depth::Minute ? count : std::min(count, kTailDays);
   out->daily.reserve(count), out->mins.reserve(minutes), out->hold.reserve(std::min(minutes, runs.size()));
   if (ref.kind == kStock)

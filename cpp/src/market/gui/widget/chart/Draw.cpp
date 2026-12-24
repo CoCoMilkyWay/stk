@@ -27,6 +27,8 @@ namespace market::gui {
 
 using namespace detail;
 
+int detail::amount_tick(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%s", base::money(std::max(v, 0.0)).c_str()); }
+
 namespace {
 
 // ---- 区间档位 (span_d0 / span_bar) ----

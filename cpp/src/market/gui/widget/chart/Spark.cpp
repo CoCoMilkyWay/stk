@@ -70,7 +70,7 @@ void spark_draw(SparkCol &c, const Source &src) {
   const Clock24 *ck = c.ck();
   const OverlayAxis &ax = c.key;
   const std::vector<base::Ymd> &days = ax.days;
-  const ImVec2 size(kSparkCellW, ImGui::GetTextLineHeight());
+  const ImVec2 size = spark_size();
   if (s.x.empty()) {
     ImGui::Dummy(size);
     return;

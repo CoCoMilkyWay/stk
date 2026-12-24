@@ -21,6 +21,8 @@ struct ChartSpan {
   int days;
 };
 inline constexpr ChartSpan kIntraSpans[] = {{"1日", 1}, {"2日", 2}, {"3日", 3}, {"4日", 4}, {"5日", 5}};
+inline constexpr const char *kHours[] = {"09:30", "10:30", "11:30/13:00", "14:00", "15:00"};
+int amount_tick(double v, char *buf, int size, void *);
 
 // 一张图的根: x = 第 k 日 · kSlots + 槽 (日内 = 日轴各日, K 线 = 全史各日; 无成交的槽留空; 并根 = 组中点, 每根 g 槽, g ≥ kSlots = 几日一根)
 struct PlotBars {

@@ -45,9 +45,8 @@ struct MaDef {
 };
 constexpr MaDef kMaDefs[] = {{5, "MA5", ImVec4(0.843f, 0.729f, 0.490f, 1.f)}, {10, "MA10", ImVec4(0.306f, 0.788f, 0.690f, 1.f)}, {20, "MA20", ImVec4(0.773f, 0.525f, 0.753f, 1.f)}};
 constexpr double kTradePerCal = 244.0 / 365.0; // 每自然日约合的交易日 (K 线历史不足一档时, 家窗口左端按它外推留空)
-constexpr const char *kHours[] = {"09:30", "10:30", "11:30/13:00", "14:00", "15:00"};
-constexpr float kMinPx = 3.f;  // 蜡烛每根最窄 [px] (窄了并根)
-constexpr double kMinSpan = 5; // 视野至少几槽 (框选 / 滚轮)
+constexpr float kMinPx = 3.f;                  // 蜡烛每根最窄 [px] (窄了并根)
+constexpr double kMinSpan = 5;                 // 视野至少几槽 (框选 / 滚轮)
 constexpr ImVec4 kRefTag(0.55f, 0.55f, 0.55f, 1.f);
 constexpr float kBookPad = 3.f; // 五档表的格内边距 (横) [px]
 
@@ -58,8 +57,6 @@ int fmt_lots(char *buf, int size, double volume) {
          : h >= 1e4 ? std::snprintf(buf, size, "%.1f万手", h / 1e4)
                     : std::snprintf(buf, size, "%.0f手", h);
 }
-// 额轴: 金额 [元]
-int amount_tick(double v, char *buf, int size, void *) { return std::snprintf(buf, static_cast<size_t>(size), "%s", base::money(std::max(v, 0.0)).c_str()); }
 // 右轴: 涨跌幅; 无基准 → 空刻度 (轴照留, 图框不变)
 int pct_tick(double v, char *buf, int size, void *ud) {
   return *static_cast<const double *>(ud) > 0 ? std::snprintf(buf, size, "%.1f%%", v) : std::snprintf(buf, size, " ");

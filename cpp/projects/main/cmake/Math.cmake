@@ -383,6 +383,7 @@ set(MATH_PRECISE
     market/gui/tab/lines/View.cpp
     market/gui/task/TaskMarket.cpp
     market/gui/widget/Notice.cpp
+    market/gui/widget/chart/Amount.cpp
     market/gui/widget/chart/Draw.cpp
     market/gui/widget/chart/Overlay.cpp
     market/gui/widget/chart/Spark.cpp

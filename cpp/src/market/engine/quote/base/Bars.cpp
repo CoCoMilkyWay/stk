@@ -59,15 +59,16 @@ Scale pack(const Bars &b, std::span<const double> net, bool half, std::span<Slot
   return {lo, step};
 }
 
-Cell unpack(const Slot &x, Scale k, double a) {
+double unpack_amount(const Slot &x) {
   assert(x.c != kNoBar);
-  return {k.price(x.o, a), k.price(x.h, a), k.price(x.l, a), k.price(x.c, a), amount_of(x.a)};
+  return amount_of(x.a);
 }
 
-double unpack_net(const Slot &x) {
-  assert(x.c != kNoBar);
-  return x.n / kNet * amount_of(x.a);
+Cell unpack(const Slot &x, Scale k, double a) {
+  return {k.price(x.o, a), k.price(x.h, a), k.price(x.l, a), k.price(x.c, a), unpack_amount(x)};
 }
+
+double unpack_net(const Slot &x) { return x.n / kNet * unpack_amount(x); }
 
 void guess_holes(Bars &b, float open, float ref) {
   b.guess.reset();

@@ -129,7 +129,7 @@ struct LinesSheetKey {
   kit::SheetStyle style;
   bool operator==(const LinesSheetKey &) const = default;
 };
-// 格 (SheetGrid) 的列 = 各段依次的列 (星 / 名 / 权重钮不进格); 首段 = 走势 (同 ASSET 走势列: 格只占位, 线在 TabLinesState::spark 逐行按源留, 画到 / 排序到才算);
+// 格 (SheetGrid) 的列 = 各段依次的列 (星 / 名 / 权重钮不进格); 首段 = 走势 + NAV 量能 (格只占位, 画到 / 排序到才算);
 //   部分键 = 视图 gen (读区间视图的段的列重填); 名次 = 同列在表内两块 (组内行 / 成分行) 各自的截面名次
 struct LinesSheet : kit::SheetGrid {
   std::vector<int> seg_n;              // [段] 该段的列数 (悬停按段分派)
@@ -204,6 +204,7 @@ struct TabLinesState {
   };
   kit::SheetStage<LinesSheetKey, SheetPart, LinesSheet> sheet[kPages];
   SparkCol spark[kOverlays];
+  AmountCol amount;
   struct OrderKey {
     uint64_t sheet = 0, spark = 0;
     kit::SheetSort so;

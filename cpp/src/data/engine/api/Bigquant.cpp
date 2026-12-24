@@ -150,8 +150,22 @@ Quota Client::quota() {
 
   const json j = json::parse(std::string_view(reinterpret_cast<const char *>(res->body->data()), static_cast<std::size_t>(res->body->size())), nullptr, false);
   assert(!j.is_discarded() && "DAI quota: 响应 JSON 解析失败");
-  assert(j.contains("weekly_quota") && j.contains("used_quota") && j["weekly_quota"].is_number_integer() && j["used_quota"].is_number_integer() &&
-         "DAI quota: 响应缺 weekly_quota / used_quota");
+  if (!j.contains("weekly_quota") || !j.contains("used_quota") || !j["weekly_quota"].is_number_integer() || !j["used_quota"].is_number_integer()) {
+    json detail = j.type_name();
+    if (j.is_object()) {
+      detail = json::object();
+      for (const auto &[key, value] : j.items()) {
+        if ((key == "weekly_quota" || key == "used_quota" || key == "code") && value.is_number())
+          detail[key] = value;
+        else if ((key == "msg" || key == "message" || key == "error") && value.is_string())
+          detail[key] = value;
+        else
+          detail[key] = value.type_name();
+      }
+    }
+    base::netlog::fail("bigquant", "quota", base::netlog::clip(detail.dump()));
+    assert(false && "DAI quota: weekly_quota / used_quota 缺失或不是整数");
+  }
   const Quota q{j["weekly_quota"].get<std::int64_t>(), j["used_quota"].get<std::int64_t>()};
 
   assert(q.weekly > 0 && "DAI quota: weekly_quota 非正");

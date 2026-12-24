@@ -108,6 +108,13 @@ enum class Depth : uint8_t { Tail,
                              Minute };
 constexpr Depth resident_depth(Kind k) { return k == kStock ? Depth::Tail : k == kBasket ? Depth::Daily
                                                                                          : Depth::Minute; }
+// 个股 / 篮子逐分钟同期累计成交额均值 [元], 不含所看日。行情日可为日脊末日或其下一日。
+inline constexpr std::array<size_t, 2> kAmountDays{5, 20};
+using AmountCurve = std::array<float, kSlots>;
+using AmountMeans = std::array<AmountCurve, kAmountDays.size()>; // [档][槽], 末值 0 = 该档不足
+struct AmountProfile {
+  AmountMeans last{}, next{};
+};
 // 价 = 个股原价 / 篮子点位 / 账户指数 / 外盘报价; 价 × factor = 复权价 (跨日连续)
 //   分钟 = 各日紧凑根 (Packed) 的视图, 读时解码: 个股 / 篮子指进价格库段的映射, 账户 / 外盘指进自持的块; 所指的存储由 hold 保活
 struct Series {
@@ -117,6 +124,7 @@ struct Series {
   Depth depth = Depth::Minute;
   std::vector<Mins> mins;                        // 对应 daily 的末 mins.size() 日
   std::vector<std::shared_ptr<const void>> hold; // mins 所指的存储
+  std::shared_ptr<const AmountProfile> amount;   // 常驻与按需全史共用
   size_t find(base::Ymd d) const;                // d 在 daily 的下标; 无 → daily.size()
   double factor(size_t i) const { return adj.empty() ? 1.0 : adj[i]; }
   MinuteView minutes(size_t i) const {

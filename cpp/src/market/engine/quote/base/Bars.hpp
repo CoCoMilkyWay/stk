@@ -172,6 +172,7 @@ inline Scale pack(const Bars &b, std::span<const double> net, bool half, Packed 
 }
 // 一槽 (须有根) → 一根, 价 × a / 净流入 [元]
 Cell unpack(const Slot &x, Scale k, double a);
+double unpack_amount(const Slot &x);
 double unpack_net(const Slot &x);
 
 // 一日紧凑根的视图: p 指向本轴槽数个根, a 为存价到报价的倍数 (篮子 = 前日点位).
