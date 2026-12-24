@@ -42,27 +42,17 @@ int plan_forest(base::exec::ForkJoin &ex, const Block &c, const Forest &F, std::
   assert(!d.roots.empty() && d.features.size() == F.leaves.size());
   assert(why.size() == d.roots.size() && "why = 各根的已知坏因 (空 = 未坏)");
   const size_t N = d.nodes.size();
-  std::vector<std::string> err(N);
-  for (size_t i = 0; i < N; ++i) {
-    const factor::expr::DagNode &nd = d.nodes[i];
-    if (nd.op < 0 || nd.fu.n > 0)
+  std::vector<std::string> err(F.guards.empty() ? 0 : N);
+  for (const auto &[i, arg, f, dom] : F.guards) {
+    if (!err[i].empty())
       continue;
-    const factor::expr::OpInfo &o = factor::expr::kOps[nd.op];
-    assert(nd.n_in == o.arity || factor::expr::nary(o));
-    for (int s = 0; s < nd.n_in && err[i].empty(); ++s) {
-      const factor::expr::DagNode &g = d.nodes[static_cast<size_t>(nd.in[s])];
-      const factor::Dom in = factor::expr::in_of(o, s);
-      if (g.op >= 0 || !factor::dom_strict(in))
-        continue;
-      const size_t f = static_cast<size_t>(g.feature);
-      const Leaf *lf = c.x.find(F.leaves[f]);
-      assert(lf && "叶不在块上 (Job::x)");
-      const auto [it, fresh] = lf->dom.try_emplace(in);
-      if (fresh)
-        it->second = out_of_dom(ex, *lf, in);
-      if (!it->second.empty())
-        err[i] = std::string(o.name) + " 第 " + std::to_string(s + 1) + " 元要求 " + factor::dom_name(in) + ", 特征 " + d.features[f] + " 含越界值 " + it->second;
-    }
+    const Leaf *lf = c.x.find(F.leaves[f]);
+    assert(lf && "叶不在块上 (Job::x)");
+    const auto [it, fresh] = lf->dom.try_emplace(dom);
+    if (fresh)
+      it->second = out_of_dom(ex, *lf, dom);
+    if (!it->second.empty())
+      err[i] = std::string(factor::expr::kOps[d.nodes[i].op].name) + " 第 " + std::to_string(arg + 1) + " 元要求 " + factor::dom_name(dom) + ", 特征 " + d.features[f] + " 含越界值 " + it->second;
   }
   need.assign(N, 0);
   int good = 0;
@@ -70,11 +60,12 @@ int plan_forest(base::exec::ForkJoin &ex, const Block &c, const Forest &F, std::
     if (!why[k].empty())
       continue;
     const std::vector<int> &sub = F.sub[k];
-    for (const int i : sub)
-      if (!err[static_cast<size_t>(i)].empty()) {
-        why[k] = err[static_cast<size_t>(i)];
-        break;
-      }
+    if (!err.empty())
+      for (const int i : sub)
+        if (!err[i].empty()) {
+          why[k] = err[i];
+          break;
+        }
     if (!why[k].empty())
       continue;
     ++good;

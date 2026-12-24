@@ -101,11 +101,11 @@ struct Measure {
   }
 };
 
-// 块视图 (自述): 评估域日段 ck 的钉住平面, 块号 k / 末块 last (止于评估期末) (x_gen = 层|域|日段|代, gen = x_gen + YSpec); s = 块形 + 统计行 [t_lo, t_hi) (X ↔ Y 同形);
+// 块视图: 评估域首日 d0 / 块号 k / 末块 last (止于评估期末) (x_gen = 层|域|日段|代, gen = x_gen + YSpec); s = 块形 + 统计行 [t_lo, t_hi) (X ↔ Y 同形);
 //   u0 = 块行 0 的评估期行 (块行 t ↔ 评估期行 u0 + t; 首块含预热, 为负), u_lo() = 统计首行的评估期行
 struct Block {
-  Chunk ck;
-  size_t k = 0;
+  size_t d0 = 0, k = 0;
+  std::vector<uint32_t> remap; // 前块列 → 本块列, 等轴时为空
   bool last = false;
   Span s;
   int u0 = 0;
@@ -140,6 +140,7 @@ struct Need {
   Bands bands;           // 前后带 (whole = 整期一块: 装不下即封顶年数)
   Bytes work, dev;       // 块级宿主工作区 / 显存
   Bytes fixed;           // 趟级宿主常驻
+  bool compact = false;  // 只读池内结果, 可沿块内成员并集压缩 A 轴
 };
 
 // 一个作业 = 需求 n + 评估域 dm + 分块 P (open_job 定后只读; 块消费者 / 探针的 init ⇄ finish 读它; 可跑多趟); 作用域 sc 须活过作业

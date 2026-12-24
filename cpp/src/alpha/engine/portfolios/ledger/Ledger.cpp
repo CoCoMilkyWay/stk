@@ -248,7 +248,7 @@ factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
   assert(sp.g.S == 1 && y.hd.n == 0 && y.gate);
   const rule::Hold hd = hold_on(rule::kHoldT1, sp.g);
   const size_t T = static_cast<size_t>(sp.T), A = static_cast<size_t>(sp.A), nl = nl_;
-  const size_t rc = c.ck.d0, r_stat = warm_;
+  const size_t rc = c.d0, r_stat = warm_;
   const Selection sel{bt, slice_, s, global_, assets_};
   const size_t o = rc * A; // 块首在原料带上的格
   const st::Label lb = s.t1.at(o);
@@ -317,14 +317,14 @@ factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
   weight.reserve(static_cast<size_t>(t_hi - t_w));
   for (int t = t_w; nl && t < t_hi; ++t)
     weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
-  const st::BookBlock q{sp, hd, lb, eo, {}, c.u0};
   const st::Realize z(hd, static_cast<int>(ds_));
-  const BasketBooks bb{sel, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A), nl, !stock_};
-  st::target_rows(ex, q, bb, [&](int u, std::span<const st::BookRow> batch) {
+  const BasketBooks targets{sel, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A), nl, !stock_};
+  const st::TargetBatch<BasketBooks> batch[] = {{{sp, hd, lb, eo, {}, c.u0}, targets}};
+  st::book_rows(ex, batch, [&](st::BookAt at, std::span<const st::BookRow> rows) {
     if (nl)
-      bk.add(z, u, batch.first(nl));
+      bk.add(z, at.u, rows.first(nl));
     if (!stock_)
-      sk.add(z, u, batch.subspan(nl));
+      sk.add(z, at.u, rows.subspan(nl));
   });
   F.progress.publish(1);
   return factors::Rc::Ok;

@@ -26,6 +26,8 @@
 #include <limits>
 #include <span>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace alpha::factors {
@@ -83,6 +85,32 @@ struct RootView {
   factor::stat::Plane alpha;
   const uint16_t *rx = nullptr;
   const factor::stat::RankOrder *order = nullptr;
+  const float *ric = nullptr; // [hd][统计行]
+  std::span<const float> line(int hi, const Span &s) const {
+    assert(ric);
+    const size_t n = s.rows();
+    return {ric + hi * n, n};
+  }
+};
+
+// 森林与回放逐根借用, close 后即可覆盖。只留跨块归约和显式要求的产出。
+struct RootWork {
+  factor::stat::cpu::Workspace rank;
+  factor::stat::RankOrder order;
+  std::vector<uint16_t> rx;
+  std::vector<float> ric;
+
+  uint16_t *ranks(size_t n) {
+    if (rx.size() < n)
+      rx.resize(n);
+    return rx.data();
+  }
+  float *lines(int H, const Span &s) {
+    if (const size_t n = static_cast<size_t>(H) * s.rows(); ric.size() < n)
+      ric.resize(n);
+    return ric.data();
+  }
+  double bytes() const { return static_cast<double>(order.bytes() + rx.capacity() * sizeof(uint16_t) + ric.capacity() * sizeof(float)); }
 };
 
 // 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 冲击平面 b.y.imp) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
@@ -90,7 +118,7 @@ struct Ctx {
   base::exec::ForkJoin &ex;
   const Block &b;
   const factor::stat::Labels &L;
-  factor::stat::cpu::Workspace &w;
+  RootWork &work;
   factor::stat::Mode m;
   rule::Hold hd(int hi) const { return m.at.on(L.hd.k[hi], b.s.g); }
   factor::stat::BookBlock book(int hi) const { return {b.s, hd(hi), L.l[hi], L.eo, b.y.imp, b.u0}; }
@@ -100,6 +128,8 @@ struct Ctx {
 template <class... P>
 struct Probes {
   std::tuple<P...> p;
+  template <class Q>
+  static constexpr bool has = (std::is_same_v<Q, P> || ...);
   static constexpr uint8_t need(bool last) { return (uint8_t{0} | ... | P::need(last)); }
   static constexpr bool imp = (false || ... || P::imp);       // 有探针要冲击平面
   static constexpr bool kCells = (false || ... || P::kCells); // 观察根可取真持有格 (仅宿主)
@@ -119,6 +149,9 @@ struct Probes {
   factor::stat::StatOut open(const Ctx &c) {
     factor::stat::StatOut out;
     std::apply([&](P &...q) { (q.open(c, out), ...); }, p);
+    if constexpr ((need(true) & kNeedRic) != 0)
+      if (!out.ric)
+        out.ric = c.work.lines(c.L.hd.n, c.b.s);
     assert(bool(out.day) == bool(need(true) & kNeedDay));
     assert(kCells ? (out.rows && out.held) || out.ric : bool(out.ric) == bool(need(true) & kNeedRic));
     return out;
@@ -234,16 +267,19 @@ struct TurnP : ProbeBase {
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const Measure elapsed{c.b.ms.turn};
+    std::vector<st::TargetBatch<st::FactorBooks>> batch;
+    batch.reserve(c.L.hd.n);
+    double scale[rule::kHoldCount];
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const st::BookBlock q = c.book(hi);
-      const double scale = 1.0 / (q.hd.span() * st::kEnds);
-      st::target_rows(c.ex, q, st::FactorBooks{v.rx}, [&](int u, std::span<const st::BookRow> batch) {
-        TurnStat &d = day[hi][q.hd.stat_day(u)];
-        for (int b = 0; b < st::kFactorBooks; ++b)
-          for (int f = 0; f < rule::kFlowFields; ++f)
-            d.lv[b % st::kLevels][f] += batch[b].flow[f] * scale;
-      });
+      batch.push_back({c.book(hi), {v.rx}});
+      scale[hi] = 1.0 / (batch.back().q.hd.span() * st::kEnds);
     }
+    st::book_rows(c.ex, batch, [&](st::BookAt at, std::span<const st::BookRow> rows) {
+      TurnStat &d = day[at.hi][batch[at.hi].q.hd.stat_day(at.u)];
+      for (int b = 0; b < st::kFactorBooks; ++b)
+        for (int f = 0; f < rule::kFlowFields; ++f)
+          d.lv[b % st::kLevels][f] += rows[b].flow[f] * scale[at.hi];
+    });
   }
   TurnStat turn(int hi, size_t d0, size_t d1) const {
     TurnStat o;
@@ -257,6 +293,28 @@ struct TurnP : ProbeBase {
 struct BufferP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedOrder; }
   static constexpr bool imp = true;
+  std::vector<factor::stat::BufBooks> books;
+  void init(const Job &j) {
+    books.clear();
+    books.resize(j.hd().n);
+  }
+  template <class Sink>
+  void run(const Ctx &c, const RootView &v, Sink &&sink) {
+    namespace st = factor::stat;
+    assert(books.size() == static_cast<size_t>(c.L.hd.n) && v.order);
+    std::vector<st::BufferBatch> batch;
+    batch.reserve(books.size());
+    for (int hi = 0; hi < c.L.hd.n; ++hi) {
+      auto &b = books[hi];
+      if (!c.b.remap.empty())
+        b.remap(c.b.remap, c.b.s.A);
+      batch.emplace_back(c.book(hi), *v.order, b);
+    }
+    st::book_rows(c.ex, batch, sink);
+    if (c.b.last)
+      for (auto &b : books)
+        b.held.clear();
+  }
 };
 struct BufGridP : BufferP {
   struct Sum {
@@ -267,46 +325,24 @@ struct BufGridP : BufferP {
     Sum c[factor::stat::kBufRowN][factor::stat::kBufs];
     int rows = 0;
   };
-  factor::stat::BufBooks books[rule::kHoldCount];
-  Grid sum[rule::kHoldCount];
-  std::vector<uint32_t> axis;
+  std::vector<Grid> sum;
   void init(const Job &j) {
-    axis.clear();
-    for (int hi = 0; hi < j.hd().n; ++hi)
-      books[hi] = {}, sum[hi] = {};
+    BufferP::init(j);
+    sum.assign(books.size(), {});
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const Measure elapsed{c.b.ms.buf};
     const int H = c.L.hd.n, parts = c.ex.threads();
-    const auto &next = c.b.ck.axis;
-    if (!axis.empty() && axis != next) {
-      std::vector<uint32_t> to(axis.size(), UINT32_MAX);
-      size_t i = 0;
-      for (uint32_t a = 0; a < next.size(); ++a) {
-        while (i < axis.size() && axis[i] < next[a])
-          ++i;
-        if (i < axis.size() && axis[i] == next[a])
-          to[i] = a;
-      }
-      for (int hi = 0; hi < H; ++hi)
-        books[hi].remap(to, next.size());
-    }
-    axis = next;
-    std::vector<st::BufBatch> batch;
-    batch.reserve(H);
-    for (int hi = 0; hi < H; ++hi) {
-      const st::BookBlock q = c.book(hi);
+    for (int hi = 0; hi < H; ++hi)
       if (!books[hi].size)
-        books[hi] = st::BufBooks::grid(q.linked() ? st::kBufs : 1);
-      batch.push_back({q, books[hi]});
-    }
+        books[hi] = st::BufBooks::grid(c.book(hi).linked() ? st::kBufs : 1);
     std::vector<Grid> part(static_cast<size_t>(H) * parts);
-    st::buffer_rows(c.ex, *v.order, batch, [&](int hi, int i, int u, BufAt b, const st::BufRow &x) {
-      Grid &g = part[hi * parts + i];
+    run(c, v, [&](st::BookAt at, BufAt b, const st::BufRow &x) {
+      Grid &g = part[at.hi * parts + at.part];
       Sum &p = g.c[b.r][b.n];
       g.rows += b.r == 0 && b.n == 0;
-      p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * c.L.l[hi].mk[u - c.b.u0];
+      p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * c.L.l[at.hi].mk[at.u - c.b.u0];
       p.held += x.count;
       p.flow.merge(x.flow);
     });
@@ -343,36 +379,29 @@ struct BufGridP : BufferP {
 // 逐行 rIC → 日内逐时刻。统计段按整日切, 首行即段首。
 struct TodP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedRic; }
-  LedgerLines line; // [hd][本块统计行] (无 ok = NaN)
   Tod tod;
   void init(const Job &j) { tod.reset(j.hd().n, j.seg()); }
-  void open(const Ctx &c, factor::stat::StatOut &out) {
-    assert(!out.ric);
-    line.n = c.L.hd.n, line.P = c.b.s.rows();
-    line.v.resize(static_cast<size_t>(line.n) * line.P);
-    out.ric = line.v.data();
-  }
-  void collect(std::span<math::distribution::Kll> pdf) {
+  void collect(const Ctx &c, const RootView &v, std::span<math::distribution::Kll> pdf) {
+    const Span &s = c.b.s;
     std::vector<float> ok;
     if (!pdf.empty())
-      ok.reserve(line.P);
-    for (int hi = 0; hi < line.n; ++hi) {
-      const float *g = line.at(hi);
+      ok.reserve(s.rows());
+    for (int hi = 0; hi < c.L.hd.n; ++hi) {
+      const auto line = v.line(hi, s);
       ok.clear();
-      for (int t = 0; t < line.P; ++t) {
-        tod.add(hi, t, g[t]);
-        if (!pdf.empty() && !std::isnan(g[t]))
-          ok.push_back(g[t]);
+      for (int t = 0; t < s.rows(); ++t) {
+        tod.add(hi, t, line[t]);
+        if (!pdf.empty() && !std::isnan(line[t]))
+          ok.push_back(line[t]);
       }
       if (!pdf.empty())
         pdf[hi].add(ok);
     }
   }
-  void close(const Ctx &, const RootView &) { collect({}); }
-  void finish(const Job &) { line = {}; }
+  void close(const Ctx &c, const RootView &v) { collect(c, v, {}); }
 };
 
-// Run 另收分布。原线仍可由 Inspect 整块取走 / Agent 逐块归约。
+// Run 另收分布。
 struct IcPdfP : TodP {
   std::vector<math::distribution::Kll> kll;
   math::distribution::AggPdf pdf[rule::kHoldCount];
@@ -383,9 +412,8 @@ struct IcPdfP : TodP {
     for (int i = 0; i < j.hd().n; ++i)
       kll.emplace_back(math::distribution::kAggKllCap, math::distribution::kAggKllResolution);
   }
-  void close(const Ctx &, const RootView &) { collect(kll); }
+  void close(const Ctx &c, const RootView &v) { collect(c, v, kll); }
   void finish(const Job &j) {
-    TodP::finish(j);
     for (int i = 0; i < j.hd().n; ++i)
       pdf[i].fill(kll[static_cast<size_t>(i)], 3);
     std::vector<math::distribution::Kll>().swap(kll);
@@ -442,42 +470,44 @@ std::vector<YearStat> years_of(const std::vector<base::Ymd> &dates, const HoldP 
 // 持有期 hi 的日内 rIC 小图 (逐 tod_bin 行并一点, 点内样本加权)
 MiniTod mini_tod_of(const Tod &t, int hi);
 
-// 判优只需逐日统计与两端流水。正式评估在同一份口径上补缓冲账与分布。
+// 每档只装配一次。判优取统计与流水, 观察加覆盖和缓冲, 正式评估再加分布。
 template <class... X>
-struct TrialProbes : Probes<HoldP, TurnP, X...> {
-  void fill(const Job &j, EvalStat &st, const Tod *) const {
+struct EvalProbes : Probes<HoldP, TurnP, X...> {
+  using Set = Probes<HoldP, TurnP, X...>;
+  void fill(const Job &j, EvalStat &st, const Tod *all_rows) const {
     const HoldP &h = this->template at<HoldP>();
     const TurnP &c = this->template at<TurnP>();
-    const std::vector<base::Ymd> dates = j.dm.stat_dates();
+    const auto dates = j.dm.stat_dates();
     st = EvalStat{};
-    st.trial = true;
-    st.by_hold.reserve(static_cast<size_t>(h.hs.n));
-    for (int hi = 0; hi < h.hs.n; ++hi)
-      st.by_hold.push_back({h.summary[hi].hold, c.turn(hi, 0, dates.size()), {}, {}, {}, years_of(dates, h, c, hi), h.summary[hi].roll});
-  }
-};
-template <class... X>
-struct EvalProbes : TrialProbes<BufGridP, CoverP, AlphaP, IcPdfP, X...> {
-  void fill(const Job &j, EvalStat &st, const Tod *all_rows) const {
-    TrialProbes<BufGridP, CoverP, AlphaP, IcPdfP, X...>::fill(j, st, nullptr);
-    st.trial = false;
-    const HoldP &h = this->template at<HoldP>();
-    const BufGridP &grid = this->template at<BufGridP>();
-    const IcPdfP &ic = this->template at<IcPdfP>();
-    const Cover &cv = this->template at<CoverP>().cover;
-    assert(cv.all > 0 && "截面池全空: 区间内无在池格");
-    st.valid_pct = static_cast<float>(100.0 * static_cast<double>(cv.on) / static_cast<double>(cv.all));
-    st.rank_pct = cv.rows > 0 ? static_cast<float>(100.0 * cv.sum / static_cast<double>(cv.rows)) : 0.f;
-    for (int hi = 0; hi < h.hs.n; ++hi) {
-      HoldEval &x = st.by_hold[static_cast<size_t>(hi)];
-      x.buf = grid.stat(hi, h.hd(hi));
-      x.ic_pdf = mini_pdf_of(ic.pdf[hi]);
-      x.tod = mini_tod_of(all_rows ? *all_rows : ic.tod, hi);
+    st.trial = !Set::template has<BufGridP>;
+    if constexpr (Set::template has<CoverP>) {
+      const Cover &cv = this->template at<CoverP>().cover;
+      assert(cv.all > 0 && "截面池全空: 区间内无在池格");
+      st.valid_pct = static_cast<float>(100.0 * static_cast<double>(cv.on) / static_cast<double>(cv.all));
+      st.rank_pct = cv.rows > 0 ? static_cast<float>(100.0 * cv.sum / static_cast<double>(cv.rows)) : 0.f;
     }
-    st.alpha_pdf = mini_pdf_of(this->template at<AlphaP>().d.pdf);
+    if constexpr (Set::template has<AlphaP>)
+      st.alpha_pdf = mini_pdf_of(this->template at<AlphaP>().d.pdf);
+    st.by_hold.reserve(h.hs.n);
+    for (int hi = 0; hi < h.hs.n; ++hi) {
+      const auto &s = h.summary[hi];
+      HoldEval x{s.hold, c.turn(hi, 0, dates.size()), {}, {}, {}, years_of(dates, h, c, hi), s.roll};
+      if constexpr (Set::template has<BufGridP>)
+        x.buf = this->template at<BufGridP>().stat(hi, h.hd(hi));
+      if constexpr (Set::template has<IcPdfP>) {
+        const auto &ic = this->template at<IcPdfP>();
+        x.ic_pdf = mini_pdf_of(ic.pdf[hi]);
+        x.tod = mini_tod_of(all_rows ? *all_rows : ic.tod, hi);
+      }
+      st.by_hold.push_back(std::move(x));
+    }
   }
 };
-using RunProbes = EvalProbes<>;
-using DayProbes = TrialProbes<NavP>;
+using TrialProbes = EvalProbes<>;
+using DayProbes = EvalProbes<NavP>;
+template <class... X>
+using BookProbes = EvalProbes<BufGridP, CoverP, X...>;
+template <class... X>
+using RunProbes = BookProbes<AlphaP, IcPdfP, X...>;
 
 } // namespace alpha::factors

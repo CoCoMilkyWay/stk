@@ -76,15 +76,7 @@ protected:
   base::exec::ForkJoin &ex_;
   const Block *c_ = nullptr;
   const factor::expr::Dag *d_ = nullptr;
-  factor::stat::cpu::Workspace w_;
-  factor::stat::RankOrder order_;
-  std::vector<uint16_t> rx_;
-  void drop_ranks() {
-    w_ = {};
-    order_ = {};
-    std::vector<uint16_t>().swap(rx_);
-  }
-  double rank_bytes() const { return static_cast<double>(order_.bytes() + rx_.capacity() * sizeof(uint16_t)); }
+  RootWork work_;
 
 private:
   // 同一节点到根的因子根 ks: 逐根 open → view (Stat 出 RootView) → close
@@ -93,22 +85,20 @@ private:
     const factor::stat::Labels L = labels();
     const uint8_t need = Ps::need(block().last);
     if (D::kRanks || (need & kNeedX))
-      w_.ensure(block().s.A, ex_.threads());
+      work_.rank.ensure(block().s.A, ex_.threads());
     for (const int k : ks) {
       Ps &p = ps[static_cast<size_t>(k)];
-      const Ctx cx{ex_, block(), L, w_, F.r[static_cast<size_t>(k)].m};
+      const Ctx cx{ex_, block(), L, work_, F.r[static_cast<size_t>(k)].m};
       auto out = p.open(cx);
       out.time = &block().ms.eval;
       if (Ps::kOrderOnly && L.hd.n == 1 && cx.hd(0).row >= 0)
         out.grid = factor::stat::RankGrid::daily(block().s, cx.hd(0).row);
-      if ((need & (kNeedRx | kNeedOrder)) || (D::kRanks && (Ps::kRows || out.day || out.rows))) {
-        if (const size_t n = out.grid.cells(block().s); rx_.size() < n)
-          rx_.resize(n);
-        out.rx = rx_.data();
-      }
+      if (!out.rx && ((need & (kNeedRx | kNeedOrder)) || (D::kRanks && (Ps::kRows || out.day || out.rows))))
+        out.rx = work_.ranks(out.grid.cells(block().s));
       RootView v = self().view(F, k, cx, need, p, out);
       v.rx = need & kNeedRx ? out.rx : nullptr;
-      v.order = need & kNeedOrder ? &order_ : nullptr;
+      v.order = need & kNeedOrder ? &work_.order : nullptr;
+      v.ric = out.ric;
       p.close(cx, v);
       on_step(k);
     }
@@ -129,7 +119,7 @@ public:
   void bind(const Block &c) { c_ = &c; }
   void drop() {
     hp_ = factor::eval::cpu::HostPool{};
-    drop_ranks();
+    work_ = {};
     std::vector<factor::Arena>().swap(sc_);
     std::vector<const factor::HostPlane *>().swap(in_);
   }
@@ -138,7 +128,7 @@ public:
     c_ = nullptr, d_ = nullptr;
   }
   double host_bytes() const {
-    double b = static_cast<double>(hp_.bytes()) + rank_bytes();
+    double b = static_cast<double>(hp_.bytes()) + work_.bytes();
     for (const factor::Arena &a : sc_)
       b += static_cast<double>(a.buf.capacity());
     return b;
@@ -163,11 +153,11 @@ private:
     const factor::HostPlane *rp = plane(i);
     RootView v;
     const factor::stat::Plane x{rp->v.data(), rp->m.data()};
-    auto *order = need & kNeedOrder ? &order_ : nullptr;
+    auto *order = need & kNeedOrder ? &work_.order : nullptr;
     if constexpr (Ps::kRows)
-      factor::stat::cpu::evaluate(ex_, x, c_->y.gate, cx.m, s, cx.L, out, w_, order, &p);
+      factor::stat::cpu::evaluate(ex_, x, c_->y.gate, cx.m, s, cx.L, out, work_.rank, order, &p);
     else
-      factor::stat::cpu::evaluate(ex_, x, c_->y.gate, cx.m, s, cx.L, out, w_, order);
+      factor::stat::cpu::evaluate(ex_, x, c_->y.gate, cx.m, s, cx.L, out, work_.rank, order);
     v.x = {(need & kNeedX) != 0 ? rp->v.data() : nullptr, (need & kNeedMask) != 0 ? rp->m.data() : nullptr};
     if ((need & kNeedAlpha) != 0) {
       const factor::HostPlane *ap = plane(F.r[k].alpha);
@@ -215,7 +205,7 @@ public:
     }
   }
   void drop() {
-    drop_ranks();
+    work_ = {};
     std::vector<factor::stat::Row>().swap(rows_);
     std::vector<float>().swap(xv_);
     std::vector<uint8_t>().swap(mask_);
@@ -228,7 +218,7 @@ public:
     c_ = nullptr, d_ = nullptr;
   }
   double host_bytes() const {
-    return rank_bytes() + static_cast<double>(rows_.capacity()) * sizeof(factor::stat::Row) +
+    return work_.bytes() + static_cast<double>(rows_.capacity()) * sizeof(factor::stat::Row) +
            static_cast<double>(xv_.capacity() + av_.capacity()) * sizeof(float) + static_cast<double>(mask_.capacity() + am_.capacity());
   }
   double vram_bytes() const {
@@ -289,7 +279,7 @@ public:
     for (size_t i = 0; i < ps.size(); ++i) {
       if (!dead[i].empty())
         continue;
-      const Ctx cx{ex_, *c_, lab, w_, f.r[i].m};
+      const Ctx cx{ex_, *c_, lab, work_, f.r[i].m};
       const auto out = ps[i].open(cx);
       for (size_t h = 0; h < H; ++h, src += D)
         std::copy_n(src, D, out.day + h * out.pitch);
@@ -447,7 +437,7 @@ private:
     }
     if (need & kNeedOrder) {
       const Measure elapsed{c_->ms.eval.rank};
-      factor::stat::cpu::order_ranks(ex_, s, out.rx, out.grid, order_);
+      factor::stat::cpu::order_ranks(ex_, s, out.rx, out.grid, work_.order);
     }
     if constexpr (Ps::kRows)
       ex_.rows(s.days(), [&](int d0, int d1, int) {
@@ -620,19 +610,6 @@ public:
     batch_stat(1);
     return true;
   }
-  // 严格域叶必须按全库轴检查, 不能因为越界值在本块池外而跳过 Broken。
-  bool checks_full_axis() const {
-    for (const Forest &f : fs_)
-      for (const auto &n : f.d.nodes) {
-        if (n.op < 0 || n.fu.n)
-          continue;
-        for (int i = 0; i < n.n_in; ++i)
-          if (f.d.nodes[n.in[i]].op < 0 && factor::dom_strict(factor::expr::in_of(factor::expr::kOps[n.op], i)))
-            return true;
-      }
-    return false;
-  }
-
   // 森林批的需求: X 叶 = 各张之并, 每格工作量 / 显存 = 各张之最; 探针常驻按因子根数 R (0 = 只有纯表达式根: 不装标签秩, 前带只够回看), 前带按本森林的回看.
   //   调用方按需改了再交 open_job (Search 每趟候选数与模板回看 / Inspect 整期一块 / Agent 观察另加)
   Need need() const { return need(gpu_); }
@@ -643,10 +620,12 @@ public:
     const int H = R && Ps::kStat ? hd_.n : 0;
     const uint8_t bits = R ? Ps::need(true) : 0;
     Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = H && !gpu},
-           .bands = R ? bands_of(look, hd_, ft.seg) : Bands{.front = (look + ft.seg - 1) / ft.seg}};
+           .bands = R ? bands_of(look, hd_, ft.seg) : Bands{.front = (look + ft.seg - 1) / ft.seg},
+           .compact = roots_.plain.empty() && !Ps::kCells && !(bits & kNeedX)};
     for (const Ps &p : ps_)
       n.fixed = n.fixed + p.bytes(hd_.n);
     for (const Forest &f : fs_) {
+      n.compact &= f.guards.empty();
       for (const LeafId id : f.leaves)
         if (std::ranges::find(n.x, id) == n.x.end())
           n.x.push_back(id);
@@ -664,7 +643,7 @@ public:
     if (bits & kNeedOrder)
       n.work = n.work + Bytes{.cell = ranks, .row = frac * sizeof(int)};
     if (bits & kNeedRic)
-      n.work.row += static_cast<double>(R) * H * sizeof(float);
+      n.work.row += H * sizeof(float);
     if (gpu) {
       const int candidates = fs_.front().candidates;
       n.work.cell += ((bits & kNeedX) ? sizeof(float) : 0) + ((bits & kNeedMask) ? sizeof(uint8_t) : 0) + ((bits & kNeedAlpha) ? kPlaneBytes : 0);

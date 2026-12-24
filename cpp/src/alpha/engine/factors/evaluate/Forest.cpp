@@ -20,9 +20,22 @@ Forest plant_forest(const FeatureTable &ft, std::span<const Root> rs, bool need_
   }
   for (const factor::expr::Expr *e : plain)
     es.push_back({*e});
-  Forest o{factor::expr::build_forest(es, !plain.empty()), {}, {rs.begin(), rs.end()}, {}, {}};
+  Forest o{.d = factor::expr::build_forest(es, !plain.empty()), .r = {rs.begin(), rs.end()}};
   o.leaves = ft.x.ids(o.d.features);
   o.at.resize(o.d.nodes.size());
+  for (int i = 0; i < static_cast<int>(o.d.nodes.size()); ++i) {
+    const auto &node = o.d.nodes[i];
+    if (node.op < 0 || node.fu.n)
+      continue;
+    const auto &op = factor::expr::kOps[node.op];
+    assert(node.n_in == op.arity || factor::expr::nary(op));
+    for (int j = 0; j < node.n_in; ++j) {
+      const auto &in = o.d.nodes[node.in[j]];
+      const auto dom = factor::expr::in_of(op, j);
+      if (in.op < 0 && factor::dom_strict(dom))
+        o.guards.push_back({i, j, in.feature, dom});
+    }
+  }
   for (size_t k = 0; k < o.r.size(); ++k) {
     const int i = o.d.roots[k];
     o.r[k].alpha = es[k].node ? i : o.d.nodes[i].in[0];

@@ -282,19 +282,26 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   const Span s = d.span();
   base::exec::Serial ex;
   Diff out;
-  for (int i = 0; i < d.hd.n; ++i) {
-    const Label lb = label_at(d, i, nullptr);
-    const BookBlock q{s, d.m.at.on(d.hd.k[i], s.g), lb, d.eo.data()};
-    target_rows(ex, q, FactorBooks{r.rx.data()}, [&](int t, std::span<const BookRow> batch) {
-      const int at = i * d.T + t;
-      const Row &w = r.rows[static_cast<size_t>(at)];
-      if (w.ok)
-        for (int b = 0; b < kFactorBooks; ++b) {
-          const int e = b / kLevels, l = b % kLevels;
-          detail::cmp1(out, batch[b].ret, l ? w.tail[e][l - 1] : w.group[end_group(e)], tol, at);
-        }
-    });
-  }
+  std::vector<TargetBatch<FactorBooks>> batch;
+  std::vector<uint8_t> seen(r.rows.size());
+  for (int hi = 0; hi < d.hd.n; ++hi)
+    batch.push_back({{s, d.m.at.on(d.hd.k[hi], s.g), label_at(d, hi, nullptr), d.eo.data()}, {r.rx.data()}});
+  book_rows(ex, batch, [&](BookAt at, std::span<const BookRow> rows) {
+    const int i = at.hi * d.T + at.u;
+    assert(at.hi >= 0 && at.hi < d.hd.n && at.u >= 0 && at.u < d.T && rows.size() == kFactorBooks);
+    if (seen[i]++)
+      detail::bad(out, i);
+    const Row &w = r.rows[static_cast<size_t>(i)];
+    if (w.ok)
+      for (int b = 0; b < kFactorBooks; ++b) {
+        const int e = b / kLevels, l = b % kLevels;
+        detail::cmp1(out, rows[b].ret, l ? w.tail[e][l - 1] : w.group[end_group(e)], tol, i);
+      }
+  });
+  for (int hi = 0; hi < d.hd.n; ++hi)
+    for (int t = 0; t < d.T; ++t)
+      if (bool(seen[hi * d.T + t]) != batch[hi].q.hd.opens(t))
+        detail::bad(out, hi * d.T + t);
   return out;
 }
 
@@ -336,8 +343,9 @@ inline void check_timed(Diff &out) {
     for (int t = row; t < s.T; t += S)
       if (!std::ranges::equal(order.at(t).ids, sorted.at(t).ids))
         detail::bad(out, first + t);
-    const BufBatch batch[] = {{q, books}};
-    buffer_rows(ex, order, batch, [&](int, int, int u, BufAt b, const BufRow &x) {
+    const BufferBatch batch[] = {{q, order, books}};
+    book_rows(ex, batch, [&](BookAt at, BufAt b, const BufRow &x) {
+      const int u = at.u;
       ++rows;
       const int d = u / S;
       if (u % S != row || x.count != 2)
@@ -424,8 +432,9 @@ inline Diff compare_buffer() {
     RankOrder order;
     cpu::order_ranks(ex, s, rx.data() + first * A, {}, order);
     int rows = 0;
-    const BufBatch batch[] = {{q, books}};
-    buffer_rows(ex, order, batch, [&](int, int, int u, BufAt b, const BufRow &x) {
+    const BufferBatch batch[] = {{q, order, books}};
+    book_rows(ex, batch, [&](BookAt at, BufAt b, const BufRow &x) {
+      const int u = at.u;
       if (b != only)
         return;
       if (u != lo + rows || x.count != (u >= start))
@@ -454,13 +463,14 @@ inline Diff compare_buffer() {
   // 两只等权的端组: 0 换出且卖不出。收益按顺延 25%, 交接漂移按名义 12.5%。
   rx[(start + 1) * A] = kRankNone;
   const BookBlock q{{T, A, hd.g}, hd, label_of(p), eo.data()};
-  target_rows(ex, q, FactorBooks{rx.data()}, [&](int t, std::span<const BookRow> batch) {
-    const BookRow &x = batch[kTop * kLevels];
-    if (t == start)
-      detail::cmp1(out, x.ret, 0.125, {}, t);
-    if (t == start + 1) {
-      detail::cmp1(out, x.flow[rule::kFlowStuck], 9.0 / 17, {1e-14, 0}, t);
-      detail::cmp1(out, x.flow[rule::kFlowBuy], 9.0 / 17, {1e-14, 0}, t);
+  const TargetBatch<FactorBooks> batch[] = {{q, {rx.data()}}};
+  book_rows(ex, batch, [&](BookAt at, std::span<const BookRow> rows) {
+    const BookRow &x = rows[kTop * kLevels];
+    if (at.u == start)
+      detail::cmp1(out, x.ret, 0.125, {}, at.u);
+    if (at.u == start + 1) {
+      detail::cmp1(out, x.flow[rule::kFlowStuck], 9.0 / 17, {1e-14, 0}, at.u);
+      detail::cmp1(out, x.flow[rule::kFlowBuy], 9.0 / 17, {1e-14, 0}, at.u);
     }
   });
   return out;

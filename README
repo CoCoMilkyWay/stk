@@ -222,9 +222,9 @@ stk/
 │   │   │   │   │   │   ├── Fold.hpp                    # 🧬 StatOut 按需写: rx[采样行][A] 含前后带, Row / rIC [H][统计行] 不含带, Sum[C][H][D] 可用 pitch 直落全期; 多候选只出 Sum, 任意日段合并 → HoldStat
 │   │   │   │   │   │   └── Cpu.hpp / Gpu.cuh           # 🧬 标签秩跨根共用; 单时刻组合与样本外按日排一行, 完整统计逐行算 rAC 再按日归约; CPU 可随行写持仓格
 │   │   │   │   │   ├── book/                           # 🧬 目标权与缓冲持仓共用流水
-│   │   │   │   │   │   └── Book.hpp                    # 🧬 每块每档 BookBlock → 每本每批 BookRow (绝对收益 + TurnFlow); Trades 按目标与前批漂移权净差成交, 整批平仓按漂移权卖
-│   │   │   │   │   │                                   # · 目标权 target_rows 按日并行, 每批交一段 BookRow; 账集写 size / each, 按 (资产, 本号) 枚举, row.limit 可指定满仓权
-│   │   │   │   │   │                                   # · 实持权 buffer_rows 各持有期合派交接链, 同持仓率共读 RankOrder; buf_row 查旧仓封板 → 留仓 → 补仓, 跨块只带链末成员与漂移权
+│   │   │   │   │   │   └── Book.hpp                    # 🧬 每块每档 BookBlock → book_rows 合派各档 → BookAt (档, 分片, 建仓行) × BookRow (绝对收益 + TurnFlow); Trades 按漂移后净差成交
+│   │   │   │   │   │                                   # · TargetBatch 按日切目标权, 每批交一段 BookRow; 账集写 size / each, 按 (资产, 本号) 枚举, row.limit 可指定满仓权
+│   │   │   │   │   │                                   # · BufferBatch 按链切实持权, 每本交 BufAt × BufRow; buf_row 按 RankOrder 查封板 → 留仓 → 补仓, 跨块只带链末成员与漂移权
 │   │   │   │   │   └── score/                          # 🧬 搜索与评估同一份目标函数
 │   │   │   │   │       └── Summary.hpp                 # 🧬 summarize 从逐日 Sum 取滚动窗分层单调性 mono, 中位定方向与 Search 分; 全期与各窗共用定向日线
 │   │   │   │   ├── {ts,cs}/                            # 🧬 算子按域分目录: Stream.hpp 逐点因果 ⇄ Cpu.hpp 整张量批算 ⇄ Gpu.cuh CUDA; 新算子与 OpTable 同名补齐三端
@@ -406,7 +406,7 @@ stk/
 │   │   │   │   │   │                                   # · 划分维混合进制编码, 过滤位集作一维; Order 按 (风格键, 下标) 升序并索引类段, Selector 从指定端取 N, 覆盖不足不建仓
 │   │   │   │   │   │                                   # · Picks 存每行选出的 all.bar 轴下标; src_of 映回前日 / 上周末行。picks_at 只算单池源行, price_picks 携价格链、book_picks 携价格与续持收益双链起算尾窗
 │   │   │   │   │   │                                   # · Strip::omega 从源行目标权漂移: grow 走价格链给指数 / 画像 ⇄ gain 走续持链给账, 不换源不交易
-│   │   │   │   │   │                                   # · perf 以成员位图与标签走 target_rows, 等权 / 加权共判持仓, 出 Perf 账线; Style 与行情篮子同口径
+│   │   │   │   │   │                                   # · perf 以成员位图与标签走 TargetBatch, 等权 / 加权共判持仓, 出 Perf 账线; Style 与行情篮子同口径
 │   │   │   │   │   ├── Panel.hpp                       # 🧮 pool::Panel = 本库轴 + 逐日成员位 → cs_valid + 轴外清单。成员只定截面, 轴上资产全程算 TS, 中途入池也有回看史
 │   │   │   │   │   │                                   # · all.bar 用全局轴, 成员取盘前活跃 (在市且行业已知); 子池 Bar 用 Picks, Lob 读同池 Bar 当日 cs_valid
 │   │   │   │   │   │                                   # · 其余库自然轴 = 库期内进过池的全局 id 升序, Lob 轴 ⊆ 同池 Bar 轴; 续算沿用清单轴, 新进记轴外, 全量才并入
@@ -692,6 +692,7 @@ stk/
 │   │   │   │   │   │   └── Load.hpp                    # 🎯 进程唯一 Store 持线程池、读端、宿主平面 LRU 与常驻 ExecSpace; Store::pin 钉 X / Y 成 Block, 在用平面不逐
 │   │   │   │   │   │                                   # · Domain = 所用库落盘日交集最近 N 年 + 预热 × 因子池 A 轴; 预热取 10% 与 kMaxD 行之大
 │   │   │   │   │   │                                   # · Need = X 叶 + YSpec + 前后带 + Bytes (格 / 行 / 日); plan_job 按内存与显存预算切整日块, Job 定后只读
+│   │   │   │   │   │                                   # · 池内统计与账按含带成员并集压缩块轴, Block::remap 供各根交接旧仓; 定参、严格域核验、整期深看与逐股观察保留全轴
 │   │   │   │   │   │                                   # · 块 = 前带 (首块预热, 后续回看 / lag / 交接链) | 统计日 [s0,s1) | 后带 (续持 / 平仓); 只拼中段, 分块 ≡ 整期
 │   │   │   │   │   │                                   # · X 从各叶所在库取值 ⇄ Y 从因子池 Bar 取门控、成交码 eo、各档标签与逐行 mk / cap; 要冲击即现算全部 [金额段][侧]
 │   │   │   │   │   │                                   # · read_days 逐日共装两侧; leaf_day / gate_day 只认 PlanAt::of 和行段, 整日装盘上块 ⇄ 逐拍装内存新行
@@ -699,8 +700,9 @@ stk/
 │   │   │   │   │   ├── evaluate/                       # 🎯 探针与森林执行
 │   │   │   │   │   │   ├── Probe.hpp                   # 🎯 探针按根组合, need 取并集。趟级 init ⇄ finish, 块级 open 给 StatOut 写视图 ⇄ close 收 RootView 读视图, 其间可旁收行 / 格
 │   │   │   │   │   │   │                               # · HoldP 直收逐日 Sum (Search 只要它), TurnP 记两端流水, AlphaP / IcPdfP 记分布与日内 rIC, NavP 收分层 / 尾部 / 多空日线
-│   │   │   │   │   │   │                               # · TrialProbes 收逐日统计与两端流水; EvalProbes 另收分布、CoverP 覆盖与 BufGridP 缓冲全格, 同根共用 RankOrder
-│   │   │   │   │   │   ├── Forest.hpp                  # 🎯 因子根与纯表达式建立共享子树, 按求值批次组森林
+│   │   │   │   │   │   │                               # · TrialProbes 收统计与流水, BookProbes 加覆盖与缓冲全格, RunProbes 再加分布。RootWork 跨根复用秩、秩序与逐行 rIC
+│   │   │   │   │   │   ├── Forest.hpp                  # 🎯 因子根与纯表达式建立共享子树, 按求值批次组森林, Guard 列出须核严格域的叶
+│   │   │   │   │   │   ├── Replay.hpp                  # 🎯 预算内按原块直存定向秩, 固定式定向 / 择时只重算所需行与账, 不重装特征叶
 │   │   │   │   │   │   └── Engine.hpp                  # 🎯 ForestPass<Ps>: Roots::add 返回条目号 → 根号 → 森林批; 因子根按规范串 × Mode 去重, 纯表达式根排末尾, 子树与 LeafId 表跨根共享
 │   │   │   │   │   │                                   # · 每块 bind → eval_block 核值域、走 DAG; CsRank 根只取池内秩时由 Stat 直接排根输入, 需根值则完整求值; 纯表达式根保槽给 tap 取 plane
 │   │   │   │   │   │                                   # · with_backend 只在块内分派 CPU / GPU; 要真持有格或纯表达式根必走 CPU, 其余随作用域
@@ -717,7 +719,7 @@ stk/
 │   │   │   │       │   └── Portfolio.hpp               # 🎯 Resolver 按池 / 层 / 文件共读 → PortfolioItem; ref() 给回测调仓时刻, pnl() 给指定缓冲本账目
 │   │   │   │       ├── ledger/                         # 🎯 回测流水与篮子
 │   │   │   │       │   ├── Ledger.hpp                  # 🎯 Ledger = BookLines + 可选画像; 篮子 / 个股另带估值与两融七口 (篮子 val 本权重 ⇄ alt 另一权重)
-│   │   │   │       │   └── Basket.hpp                  # 🎯 BasketPass 同窗合算, 单补个股不选池, 单补篮子按身份切片、借个股画像。BasketBooks 按 Weigh::each 枚举、basket_judge 验格, 走 target_rows; 标签取 Strip
+│   │   │   │       │   └── Basket.hpp                  # 🎯 BasketPass 同窗合算, 单补个股不选池, 单补篮子按身份切片、借个股画像。BasketBooks 按 Weigh::each 枚举、basket_judge 验格, 走 TargetBatch; 标签取 Strip
 │   │   │   │       └── live/                           # 🎯 盘中打分与调仓
 │   │   │   │           └── LiveFactor.hpp              # 🎯 LivePool 一池一份, 按层与定向式去重, 每层一张 CPU 森林; 跨池组合不可实时, Lob 叶 / 以标签为目标的 N 元回归不参与
 │   │   │   │                                           # · 尾窗 W 日 + 今日已收行 → [W·seg + 已收][A]; W 至少 1, 各根在本层末收行用 rank_x_row, 今日未收取昨日末行
@@ -732,7 +734,7 @@ stk/
 │   │   │   │   │   ├── KlineService.hpp                # 🧩 同趟拼个股后复权 OHLC 与池等权指数 (超额分母)
 │   │   │   │   │   ├── LevelsService.hpp               # 🧩 全层汇总未搜全的基数
 │   │   │   │   │   ├── PortfolioResult.hpp             # 🧩 组合账与行情账的发布快照, 只读端按键取线
-│   │   │   │   │   ├── PortfolioService.hpp            # 🧩 因子账同池同层共 FactorScope, 按库集与持有期分组, BufBookP 经 buffer_rows 同根同本共一条账线
+│   │   │   │   │   ├── PortfolioService.hpp            # 🧩 因子账同池同层共 FactorScope, 按库集与持有期分组, BufBookP 经 BufferBatch 同根同本共一条账线
 │   │   │   │   │   │                                   # · 内存 → 盘缓存 → 缺的才评; 因子账戳含规格、依赖库清单、后端及成本模型写时刻
 │   │   │   │   │   └── QuoteBooks.cpp                  # 🧩 all.bar 个股账 / 篮子账独立核轴与落盘日前缀、独立提交, 同日轴配对发布。换表只补新增身份的历史, 不影响个股账
 │   │   │   │   │                                       # · 末 kPendDays (26 日) 标签可回填, 暂不封块。续算从待写首日的前一批取 T+1 收益, 再回看交接链与周频源行, 只写新增 / 内容变化的日与满块
@@ -788,7 +790,7 @@ stk/
 │   │   │   │       ├── registry/                       # 🧩 底座只声明 open_tool / restore_tool, 在能见全部结果类型的这一层绑定
 │   │   │   │       │   └── Registry.hpp / Registry.cpp # 🧩 AGENT_TOOLS → ResOf<T> / as<T> 给展示 ⇄ kSpecs 统一开拍、按结果类型探 R::load
 │   │   │   │       ├── help/                           # 🧩 组说明: find / doc / note 共用 Help.cpp
-│   │   │   │       ├── view/                           # 🧩 看表达式: View 直接观察 ⇄ Factor 先用 RunProbes 选缓冲本; Scan 归约叶 / 子式 / 根, Chart 抽窗配价线, Report 成文
+│   │   │   │       ├── view/                           # 🧩 看表达式: View 直接观察 ⇄ Factor 用 BookProbes 选缓冲本并收会话档 rIC; Scan 归约叶 / 子式 / 根, Chart 抽窗配价线, Report 成文
 │   │   │   │       ├── eval_factor/                    # 🧩 评候选: 模板 → run_jobs 搜参 / 回测 → 回台面收结局
 │   │   │   │       ├── view_stock/                     # 🧩 看个股: 定票与日窗, 对照盘面与信号; 纯行情不种森林
 │   │   │   │       ├── view_book/                      # 🧩 看盘口: lob::Replay 重放一股一日一段

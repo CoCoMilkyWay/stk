@@ -7,6 +7,7 @@
 
 #include <cassert>
 #include <span>
+#include <utility>
 
 namespace agent::view {
 
@@ -18,6 +19,20 @@ using detail::FactorScan;
 using detail::Horizon;
 using text::bp2;
 
+struct RicP : alpha::factors::ProbeBase {
+  static constexpr uint8_t need(bool) { return alpha::factors::kNeedRic; }
+  int hi = -1;
+  Acc out;
+  void close(const alpha::factors::Ctx &c, const alpha::factors::RootView &v) {
+    assert(hi >= 0 && hi < c.L.hd.n);
+    for (float x : v.line(hi, c.b.s)) {
+      ++out.n_total;
+      if (out.add(x))
+        out.smp.push_back(x);
+    }
+  }
+};
+
 // 没成 = 坏因写进 why
 alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const FactorSpec &factor, Eval &ev, std::string &why) {
   const auto &scope = env.factor_scope;
@@ -28,25 +43,17 @@ alpha::factors::Rc eval_of(alpha::factors::Lease &F, const ViewEnv &env, const F
     return alpha::factors::Rc::Ok;
   alpha::factors::Roots roots;
   roots.add(factor.e, {factor.frame, fx::dir_of(factor.e), st::Ret::Excess});
-  alpha::factors::ForestPass<alpha::factors::RunProbes> fp(scope, hd, std::move(roots));
-  const alpha::factors::RunProbes &q = fp.probes(0);
+  alpha::factors::ForestPass<alpha::factors::BookProbes<RicP>> fp(scope, hd, std::move(roots));
+  auto &q = fp.probes(0);
+  q.at<RicP>().hi = hi;
   alpha::factors::Job job;
-  alpha::factors::Rc rc = alpha::factors::open_job(F, scope, fp.need(), job);
-  if (rc == alpha::factors::Rc::Ok)
-    rc = alpha::factors::run_job(F, job, fp, [&](const alpha::factors::Block &) {
-      const auto &line = q.at<alpha::factors::IcPdfP>().line;
-      const float *rr = line.at(hi);
-      for (int t = 0; t < line.P; ++t) {
-        ++ev.ric.n_total;
-        if (ev.ric.add(rr[t]))
-          ev.ric.smp.push_back(rr[t]);
-      }
-    });
+  const auto rc = alpha::factors::eval_job(F, scope, fp, job);
   if (rc != alpha::factors::Rc::Ok) {
     why = fp.why(0, rc, job);
     return rc;
   }
   fp.fill(0, job, ev.est);
+  ev.ric = std::move(q.at<RicP>().out);
   ev.dates = job.dm.stat_dates();
   ev.H = &ev.est.by_hold[static_cast<size_t>(hi)];
   const auto &hp = q.at<alpha::factors::HoldP>();

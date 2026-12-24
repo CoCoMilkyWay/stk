@@ -507,7 +507,20 @@ Rc Store::pin(Lease &F, const Job &j, size_t ki, Block &c) {
   const double n = static_cast<double>(sh.n());
   c = Block{};
   const Measure elapsed{c.ms.load};
-  c.ck = k;
+  c.d0 = k.d0;
+  if (ki && !k.axis.empty()) {
+    const auto &prev = j.P.chunks[ki - 1].axis;
+    if (prev != k.axis) {
+      c.remap.assign(prev.size(), UINT32_MAX);
+      size_t i = 0;
+      for (uint32_t a = 0; a < k.axis.size() && i < prev.size(); ++a) {
+        while (i < prev.size() && prev[i] < k.axis[a])
+          ++i;
+        if (i < prev.size() && prev[i] == k.axis[a])
+          c.remap[i++] = a;
+      }
+    }
+  }
   c.k = ki;
   c.last = ki + 1 == j.P.chunks.size();
   c.s = sh;
@@ -752,6 +765,10 @@ Rc open_job(Lease &F, const FactorScope &sc, Need n, Job &j) {
 }
 
 Rc plan_job(Lease &F, Job &j) {
+  if (!j.n.compact || j.n.bands.whole)
+    j.members.reset();
+  else if (const Rc rc = F.S.prepare_members(F, j); rc != Rc::Ok)
+    return rc;
   if (j.n.bands.whole && !fit_years(F, j))
     return Rc::Empty;
   j.P = plan_chunks(j, F.S.budget(), j.n.dev.empty() ? 0.0 : F.S.vram());

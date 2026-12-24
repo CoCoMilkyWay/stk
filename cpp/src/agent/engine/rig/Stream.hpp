@@ -69,7 +69,7 @@ struct LookP : alpha::factors::ProbeBase {
   static constexpr bool kCells = true;
   bool want = false; // 要真持有的格
   std::vector<st::Row> rows;
-  std::vector<float> ric;
+  std::span<const float> ric;
   std::unique_ptr<HeldCell[]> storage; // 每行独占 A 格, 只写持有前缀
   size_t capacity = 0;
   const uint16_t *rx = nullptr; // [blk.T][A] 已定向 (高 = 做多端)
@@ -77,8 +77,7 @@ struct LookP : alpha::factors::ProbeBase {
     assert(c.L.hd.n == 1 && !out.rows);
     const st::Span &s = c.b.s;
     if (!want) {
-      ric.resize(s.rows());
-      out.ric = ric.data();
+      out.ric = c.work.lines(1, s);
       return;
     }
     rows.resize(static_cast<size_t>(s.rows()));
@@ -90,7 +89,11 @@ struct LookP : alpha::factors::ProbeBase {
     }
     out.held = storage.get();
   }
-  void close(const alpha::factors::Ctx &, const alpha::factors::RootView &v) { rx = v.rx; }
+  void close(const alpha::factors::Ctx &c, const alpha::factors::RootView &v) {
+    rx = v.rx;
+    if (!want)
+      ric = v.line(0, c.b.s);
+  }
 };
 using LookProbes = alpha::factors::Probes<LookP>;
 
@@ -168,7 +171,7 @@ struct Stream {
           cv.rows = std::span(fp->rows).subspan(lo, hi - lo);
           cv.held = fp->storage.get() + static_cast<size_t>(lo) * blk.s.A;
         } else
-          cv.ric = std::span(fp->ric).subspan(lo, hi - lo);
+          cv.ric = fp->ric.subspan(lo, hi - lo);
       }
       consume(cv);
     };

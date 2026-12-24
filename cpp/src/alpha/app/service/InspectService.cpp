@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cassert>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace alpha::app {
@@ -40,7 +42,19 @@ struct RxAllP : factors::LandCellsP<uint16_t> {
     const factor::stat::Span &s = c.b.s;
     const size_t o = static_cast<size_t>(s.t_lo) * s.A;
     const factor::stat::Plane x{v.x.v + o, v.x.m + o};
-    factor::stat::cpu::evaluate(c.ex, x, x.m, c.m, {s.rows(), s.A, s.g}, {}, {.rx = at(c)}, c.w);
+    factor::stat::cpu::evaluate(c.ex, x, x.m, c.m, {s.rows(), s.A, s.g}, {}, {.rx = at(c)}, c.work.rank);
+  }
+};
+
+// 整期一块, 逐行 rIC 直写图线。
+struct RicP : factors::ProbeBase {
+  static constexpr uint8_t need(bool) { return factors::kNeedRic; }
+  std::vector<float> out;
+  void open(const factors::Ctx &c, factor::stat::StatOut &dst) {
+    assert(!dst.ric && c.b.k == 0 && c.b.last);
+    out = std::move(c.work.ric);
+    out.resize(static_cast<size_t>(c.L.hd.n) * c.b.s.rows());
+    dst.ric = out.data();
   }
 };
 
@@ -61,8 +75,8 @@ struct PoolP : factors::ProbeBase {
   }
 };
 
-using InspectProbes = factors::EvalProbes<RxP, RxAllP, factors::NavP, PoolP>; // 各图那一趟
-using TodProbes = factors::Probes<factors::TodP>;                             // 择时每行一批那一趟: 只要日内 rIC
+using InspectProbes = factors::RunProbes<RxP, RxAllP, RicP, factors::NavP, PoolP>;
+using TodProbes = factors::Probes<factors::TodP>;
 
 base::Ymd oos_of(const factors::FactorScope &sc) { return sc.clip_fit ? sc.clip1 : 0; }
 
@@ -119,11 +133,7 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
   }
   factors::ForestPass<InspectProbes> p(sc, hd, factors::Roots(ft, std::span(&fa, 1)));
   if (rc == factors::Rc::Ok)
-    rc = factors::run_job(F, j, p, [&](const factors::Block &) {
-      factors::LedgerLines &line = p.probes(0).at<factors::IcPdfP>().line;
-      assert(line.P == j.rows());
-      res.ric = std::move(line.v);
-    });
+    rc = factors::run_job(F, j, p);
   if (factors::aborted(rc))
     return rc;
 
@@ -144,6 +154,7 @@ factors::Rc inspect_factor(const InspectRequest &req, factors::Lease &F, Inspect
   p.fill(0, j, res, &tod);
   res.rx = std::move(q.at<RxP>().out);
   res.rx_all = std::move(q.at<RxAllP>().out);
+  res.ric = std::move(q.at<RicP>().out);
   res.nav = std::move(q.at<factors::NavP>().out);
   std::copy_n(q.at<factors::IcPdfP>().pdf, res.n_hold(), res.ic_agg);
   res.tod_ic.resize(static_cast<size_t>(res.n_hold()) * static_cast<size_t>(tod.S));

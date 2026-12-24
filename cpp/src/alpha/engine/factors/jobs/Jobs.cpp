@@ -76,7 +76,7 @@ struct PassTime : StageMs {
   size_t cells = 0;
   void operator()(const Block &c) {
     ++blocks;
-    days += c.s.days(), loaded += c.ck.days();
+    days += c.s.days(), loaded += c.s.T / c.s.g.S;
     width = std::max(width, c.s.A);
     cells += c.s.n();
     load += c.ms.load, transfer += c.ms.transfer, dag += c.ms.dag;
@@ -96,13 +96,9 @@ struct PassTime : StageMs {
 // 先按实际森林的槽数定工作区。最小块也装不进显存时排给宿主, 不截短评估期或前带。
 template <class Ps>
 Rc plan_pass(Lease &F, Job &j, ForestPass<Ps> &p, bool calibrate = false) {
-  // 定参样本由模板的库轴预算决定, 与候选批宽和成员压缩无关。
-  if (calibrate || p.checks_full_axis())
-    j.members.reset();
-  else if (const Rc rc = F.S.prepare_members(F, j); rc != Rc::Ok)
-    return rc;
   const auto plan = [&](const Need &n) {
     j.n.work = n.work, j.n.dev = n.dev, j.n.y.ry = n.y.ry;
+    j.n.compact = n.compact && !calibrate; // 定参样本只由模板的全轴预算决定
     return plan_job(F, j);
   };
   const Rc rc = plan(p.need());
@@ -692,7 +688,7 @@ Rc run_peak(Lease &F, Job &j, ForestPass<RecordedProbes> &p, std::span<FactorHol
     return Rc::Ok;
   if (!pass.roots.empty())
     return replay(F, j, pass, ok, time);
-  ForestPass<RunProbes> q(*j.sc, j.hd(), Roots(j.ft(), at));
+  ForestPass<RunProbes<>> q(*j.sc, j.hd(), Roots(j.ft(), at));
   const Rc rc = run_job(F, j, q, time);
   if (!aborted(rc))
     land(q, rc, j, ok, all_rows);
@@ -792,7 +788,7 @@ Rc run_factor(const FactorScope &sc, Lease &F, Factor &f, const FileJob &spec, R
   if (!spec.focus)
     return run_with<RecordedProbes>(sc, F, f, {}, tr, work.log);
   assert(sc.ft->y.has(*spec.focus));
-  return spec.pts ? run_with<DayProbes>(sc, F, f, spec.focus, tr, work.log) : run_with<TrialProbes<>>(sc, F, f, spec.focus, tr, work.log);
+  return spec.pts ? run_with<DayProbes>(sc, F, f, spec.focus, tr, work.log) : run_with<TrialProbes>(sc, F, f, spec.focus, tr, work.log);
 }
 
 } // namespace
