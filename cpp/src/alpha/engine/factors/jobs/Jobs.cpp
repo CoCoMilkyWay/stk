@@ -55,6 +55,7 @@ struct RunLog {
   std::ofstream f;
   Clock::time_point t0;
   std::string *buffer = nullptr;
+  JobMs ms;
   bool active() const { return buffer || f.is_open(); }
   __attribute__((format(printf, 2, 3))) void operator()(const char *fmt, ...) {
     va_list ap;
@@ -79,11 +80,10 @@ struct PassTime : StageMs {
     days += c.s.days(), loaded += c.s.T / c.s.g.S;
     width = std::max(width, c.s.A);
     cells += c.s.n();
-    load += c.ms.load, transfer += c.ms.transfer, dag += c.ms.dag;
-    eval.rank += c.ms.eval.rank, eval.stat += c.ms.eval.stat;
-    turn += c.ms.turn, buf += c.ms.buf;
+    merge(c.ms);
   }
   void report(RunLog &lg, const std::string &file, const char *phase, const char *backend) const {
+    lg.ms.merge(*this);
     const std::string line = strf("%s (%s): %d 块, 统计 %d / 含带 %d 天, 块轴最多 %d 只, %.2f M格; ms: 总计 %.1f, 装载 %.1f, GPU 传输及出口准备 %.1f, DAG %.1f, Rank %.1f, Stat %.1f, Turn %.1f, BufGrid %.1f",
                                   phase, backend, blocks, days, loaded, width, cells / 1e6, 1e3 * secs(start), load, transfer, dag, eval.rank, eval.stat, turn, buf);
     if (lg.active())
@@ -810,13 +810,17 @@ std::string lack_of(const FactorScope &sc, const Factor &f) {
 
 Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, std::span<const FileJob> jobs, bool save, const WorkHooks &h) {
   // 一核 c (第 i 个文件作业的 f): 开做 → 持计算句柄跑 kernel(F) (结局直写 f, 细节进 tr) → 动过 (tr.rc Ok) 即落 → 中断即返回 ⇄ 交钩子 done
-  const auto core = [&](Core c, size_t i, Factor &f, auto &tr, auto &&kernel, const auto &done) {
+  const auto core = [&](Core c, size_t i, Factor &f, FileWork &work, auto &tr, auto &&kernel, const auto &done) {
     fl.progress.clear_at(); // 外层计数逐核重来 (Search 报 组 / 趟, 块循环报 块; Run 只有块)
     if (h.at)
       h.at(c, f.file, i, jobs.size());
     Rc rc = Rc::Cancel;
-    if (Lease F(fl); F)
+    if (Lease F(fl); F) {
+      const Measure elapsed{c == Core::Search ? work.log.ms.search : work.log.ms.run};
       rc = kernel(F);
+    }
+    if (tr.rc == Rc::Ok)
+      f.timing = c == Core::Run ? work.log.ms : JobMs{};
     if (save && tr.rc == Rc::Ok)
       save_factor(sc.dir, f);
     if (!aborted(rc) && done)
@@ -834,7 +838,7 @@ Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, s
     FileWork work{.log = {.t0 = Clock::now(), .buffer = h.log}};
     if (job.pts > 0 && (!job.publish || sc.ft->y.holds.n > 1)) {
       SearchTrace tr;
-      const Rc rc = core(Core::Search, ji + 1, f, tr, [&](Lease &F) { return search_factor(sc, F, f, job, tr, work); }, h.searched);
+      const Rc rc = core(Core::Search, ji + 1, f, work, tr, [&](Lease &F) { return search_factor(sc, F, f, job, tr, work); }, h.searched);
       if (aborted(rc))
         return rc;
       if (rc != Rc::Ok) // 没动过: 不 Run
@@ -842,7 +846,7 @@ Rc run_jobs(const FactorScope &sc, const FactorFlow &fl, std::span<Factor> fs, s
     }
     if (std::ranges::any_of(f.holds, [&](const FactorHold &o) { return o.weighted() && (!job.focus || o.mark.hold == *job.focus); })) {
       RunTrace tr;
-      if (const Rc rc = core(Core::Run, ji + 1, f, tr, [&](Lease &F) { return run_factor(sc, F, f, job, tr, work); }, h.ran); aborted(rc))
+      if (const Rc rc = core(Core::Run, ji + 1, f, work, tr, [&](Lease &F) { return run_factor(sc, F, f, job, tr, work); }, h.ran); aborted(rc))
         return rc;
     }
   }

@@ -66,11 +66,12 @@ struct PoolP : factors::ProbeBase {
   void close(const factors::Ctx &c, const factors::RootView &) {
     const factor::stat::Span &s = c.b.s;
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const factor::stat::Realize z(c.hd(hi), rows);
+      const rule::Hold hd = c.hd(hi);
+      const double span = hd.span();
       const float *mk = c.L.l[hi].mk;
       for (int t = s.t_lo; t < s.t_hi(); ++t)
-        if (z.hd.opens(t) && z.exit(c.b.u0 + t) >= 0)
-          sum[hi] += mk[t] / z.span;
+        if (hd.opens(t) && hd.exit(c.b.u0 + t) < rows)
+          sum[hi] += mk[t] / span;
     }
   }
 };

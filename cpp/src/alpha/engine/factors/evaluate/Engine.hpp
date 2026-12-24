@@ -94,11 +94,11 @@ private:
       if (Ps::kOrderOnly && L.hd.n == 1 && cx.hd(0).row >= 0)
         out.grid = factor::stat::RankGrid::daily(block().s, cx.hd(0).row);
       if (!out.rx && ((need & (kNeedRx | kNeedOrder)) || (D::kRanks && (Ps::kRows || out.day || out.rows))))
-        out.rx = work_.ranks(out.grid.cells(block().s));
+        out.rx = work_.rx.write(out.grid.cells(block().s));
       RootView v = self().view(F, k, cx, need, p, out);
       v.rx = need & kNeedRx ? out.rx : nullptr;
       v.order = need & kNeedOrder ? &work_.order : nullptr;
-      v.ric = out.ric;
+      v.ric = {out.ric, static_cast<size_t>(block().s.rows())};
       p.close(cx, v);
       on_step(k);
     }

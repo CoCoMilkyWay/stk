@@ -5,6 +5,7 @@
 #include "lib/factor/stat/model/Lines.hpp"
 #include "lib/factor/stat/model/Pnl.hpp"
 #include "lib/factor/stat/model/Roll.hpp"
+#include "lib/factor/stat/model/View.hpp"
 #include "lib/math/distribution/PdfSnap.hpp"
 #include <cassert>
 #include <cstdint>
@@ -30,6 +31,23 @@ inline bool timed(factor::stat::Frame f, int seg) { return f == factor::stat::Fr
 
 // 本地时间 "YYYY-MM-DD HH:MM" (StatScope::time: Inspect 结果的评估时刻)
 std::string now_str();
+
+// 块内串行调度处计时, 并行核不写。DAG 按实际走过的节点计, 不按根重复计共享子树。
+struct StageMs {
+  double load = 0, transfer = 0, dag = 0, turn = 0, buf = 0;
+  factor::stat::StatTime eval;
+  void merge(const StageMs &m) {
+    load += m.load, transfer += m.transfer, dag += m.dag;
+    eval.rank += m.eval.rank, eval.stat += m.eval.stat;
+    turn += m.turn, buf += m.buf;
+  }
+};
+
+// 一件因子共用的计算耗时, 不含排队和权重落盘。Run 含择时趟。
+struct JobMs : StageMs {
+  double search = 0, run = 0;
+  double total() const { return search + run; }
+};
 
 // ---- 评估结果 (Run 行 / Inspect 结果同一份) ----
 struct StatScope {

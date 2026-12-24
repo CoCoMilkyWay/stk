@@ -543,11 +543,10 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   //   日层每行一批 (h̄ = 1), 收益记平仓日 ⇄ 流水记建仓日
   const st::Span sp{static_cast<int>(D), static_cast<int>(A), rule::geo_of(1)};
   const st::BookBlock q{sp, hold_on(rule::kHoldT1, sp.g), t.t1.at(0), t.eo.data()};
-  const st::Realize z(q.hd, sp.T);
   const PickBooks books{t, mem.data(), src.data(), static_cast<int>(stride)};
   base::exec::Serial ex;
   b.reset(kWeights, sp.T, false);
-  st::target_rows(ex, {&q, 1}, books, [&](st::BookAt at, std::span<const st::BookRow> rows) { b.add(z, at.u, rows); });
+  st::target_rows(ex, q, books, [&](const st::BookAt &at, size_t w, const st::BookRow &x) { b.add(at, static_cast<int>(w), x); });
 }
 
 size_t Picks::src(PoolId p, base::Ymd d) const {

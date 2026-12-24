@@ -282,25 +282,22 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   const Span s = d.span();
   base::exec::Serial ex;
   Diff out;
-  BookBlock blocks[rule::kHoldCount];
+  const BookBlock block{s, labels_of(d, {}), d.m.at};
   std::vector<uint8_t> seen(r.rows.size());
-  for (int hi = 0; hi < d.hd.n; ++hi)
-    blocks[hi] = {s, d.m.at.on(d.hd.k[hi], s.g), label_at(d, hi, nullptr), d.eo.data()};
-  target_rows(ex, std::span(blocks).first(d.hd.n), FactorBooks{r.rx.data()}, [&](BookAt at, std::span<const BookRow> rows) {
+  target_rows(ex, block, FactorBooks{r.rx.data()}, [&](const BookAt &at, int b, const BookRow &x) {
     const int i = at.hi * d.T + at.u;
-    assert(at.hi >= 0 && at.hi < d.hd.n && at.u >= 0 && at.u < d.T && rows.size() == kFactorBooks);
-    if (seen[i]++)
+    assert(at.hi >= 0 && at.hi < d.hd.n && at.u >= 0 && at.u < d.T);
+    if (seen[i]++ != b)
       detail::bad(out, i);
     const Row &w = r.rows[static_cast<size_t>(i)];
-    if (w.ok)
-      for (int b = 0; b < kFactorBooks; ++b) {
-        const int e = b / kLevels, l = b % kLevels;
-        detail::cmp1(out, rows[b].ret, l ? w.tail[e][l - 1] : w.group[end_group(e)], tol, i);
-      }
+    if (w.ok) {
+      const int e = b / kLevels, l = b % kLevels;
+      detail::cmp1(out, x.ret, l ? w.tail[e][l - 1] : w.group[end_group(e)], tol, i);
+    }
   });
   for (int hi = 0; hi < d.hd.n; ++hi)
     for (int t = 0; t < d.T; ++t)
-      if (bool(seen[hi * d.T + t]) != blocks[hi].hd.opens(t))
+      if (seen[hi * d.T + t] != (block.holds[hi].hd.opens(t) ? kFactorBooks : 0))
         detail::bad(out, hi * d.T + t);
   return out;
 }
@@ -313,6 +310,8 @@ inline void check_timed(Diff &out) {
   assert(loose.in() * A == 2);
   BufBooks books;
   books.add(loose), books.add(tight);
+  BookLines lines;
+  lines.reset(2, T, false);
   LabelPlanes p;
   p.assign(T, A, true);
   std::ranges::fill(p.m, 1);
@@ -329,10 +328,10 @@ inline void check_timed(Diff &out) {
   cpu::Workspace w;
   w.ensure(A, 1);
   int rows = 0;
-  const auto block = [&](int first, int lo, int hi, int end) {
+  const auto block = [&](int first, int lo, int hi, int end, std::span<const uint32_t> remap) {
     const Span s{end - first, A, hd.g, lo - first, end - hi};
     const int off = first * A;
-    const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + off, {}, first};
+    const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + off, first, remap};
     const RankGrid grid = RankGrid::daily(s, row);
     std::vector<uint16_t> rx(grid.cells(s));
     RankOrder order;
@@ -352,11 +351,12 @@ inline void check_timed(Diff &out) {
       if (!std::ranges::equal(order.at(t).ids, sorted.at(t).ids) || !std::ranges::equal(order.at(t).ids, replay.at(t).ids) ||
           !std::ranges::equal(order.at(t).x, replay.at(t).x))
         detail::bad(out, first + t);
-    buffer_rows(ex, {&q, 1}, order, {&books, 1}, [&](BookAt at, BufAt b, const BufRow &x) {
+    buffer_rows(ex, q, order, {&books, 1}, [&](const BookAt &at, BufAt b, const BufRow &x) {
       const int u = at.u;
+      lines.add(at, b == loose ? 0 : 1, x);
       ++rows;
       const int d = u / S;
-      if (u % S != row || x.count != 2)
+      if (u % S != row || at.t != u - first || at.v != u + 2 * S || at.span != 2 || x.count != 2)
         detail::bad(out, u);
       const double turn = d == 4 ? (b == loose ? 0.1 : 0.6) : 0.0;
       detail::cmp1(out, x.ret, d == 2 ? 0.25 : 0.0, {}, u);
@@ -364,12 +364,11 @@ inline void check_timed(Diff &out) {
       detail::cmp1(out, x.flow[rule::kFlowSell], turn, {1e-14, 0}, u);
     });
   };
-  block(0, 0, 3 * S, 5 * S);
+  block(0, 0, 3 * S, 5 * S, {});
   // 第二块多了一个低编号资产, 末列退出; 旧仓和漂移权应一起移到右一列。
   uint32_t to[A];
   for (int a = 0; a < A; ++a)
     to[a] = a + 1 < A ? static_cast<uint32_t>(a + 1) : UINT32_MAX;
-  books.remap(to, A);
   for (int t = 0; t < T; ++t) {
     const int i = t * A;
     std::rotate(v.begin() + i, v.begin() + i + A - 1, v.begin() + i + A);
@@ -377,9 +376,18 @@ inline void check_timed(Diff &out) {
   }
   for (float &x : v)
     x = -x;
-  block(S, 3 * S, T, T);
+  block(S, 3 * S, T, T, to);
   if (rows != 2 * T / S)
     detail::bad(out, T);
+  // 第 2 日建仓的收益跨块落在第 4 日; 第 4 日调仓的流水不因平仓越界而丢失。
+  for (int b = 0; b < 2; ++b)
+    for (int u = 0; u < T; ++u) {
+      const float turn = u == 4 * S + row ? (b ? 0.30f : 0.05f) : 0.f;
+      const auto flow = lines.flow_at(b, u);
+      detail::cmp1(out, lines.ret.at(b)[u], u == 4 * S + row ? 0.125 : 0.0, {}, u);
+      detail::cmp1(out, flow[rule::kFlowBuy], u == row || u == S + row ? 0.5f : turn, {}, u);
+      detail::cmp1(out, flow[rule::kFlowSell], turn, {}, u);
+    }
 }
 
 // 不交接: 现金缩放、漂移平仓、卖不出与冲击均须和逐档调仓核一致。
@@ -433,14 +441,14 @@ inline Diff compare_buffer() {
   }
   Diff out;
   base::exec::Serial ex;
-  BufBooks books = BufBooks::grid();
+  BufBooks books = BufBooks::grid({hd, label_of(p)});
   const auto check = [&](int first, int lo, int hi, int end) {
     const Span s{end - first, A, hd.g, lo - first, end - hi};
-    const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + first * A, {}, first};
+    const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + first * A, first};
     RankOrder order;
     cpu::order_ranks(ex, s, rx.data() + first * A, {}, order);
     int rows = 0;
-    buffer_rows(ex, {&q, 1}, order, {&books, 1}, [&](BookAt at, BufAt b, const BufRow &x) {
+    buffer_rows(ex, q, order, {&books, 1}, [&](const BookAt &at, BufAt b, const BufRow &x) {
       const int u = at.u;
       if (b != only)
         return;
@@ -491,8 +499,9 @@ inline Diff compare_buffer() {
   rx[(start + 1) * A] = kRankNone;
   check_cells(0.25f);
   const BookBlock q{{T, A, hd.g}, hd, label_of(p), eo.data()};
-  target_rows(ex, {&q, 1}, FactorBooks{rx.data()}, [&](BookAt at, std::span<const BookRow> rows) {
-    const BookRow &x = rows[kTop * kLevels];
+  target_rows(ex, q, FactorBooks{rx.data()}, [&](const BookAt &at, int b, const BookRow &x) {
+    if (b != kTop * kLevels)
+      return;
     if (at.u == start)
       detail::cmp1(out, x.ret, 0.125, {}, at.u);
     if (at.u == start + 1) {

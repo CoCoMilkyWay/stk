@@ -2,6 +2,7 @@
 
 #include "alpha/engine/factors/load/Domain.hpp"
 #include "alpha/engine/factors/load/Input.hpp"
+#include "alpha/engine/factors/model/Result.hpp"
 #include "lib/factor/stat/model/View.hpp"
 
 #include <algorithm>
@@ -84,11 +85,6 @@ struct YPlanes {
 // 块上的标签 (契约 Labels: 各持有期标签 + 共用的 eo)
 factor::stat::Labels labels_of(const YPlanes &y);
 
-// 块内串行调度处计时, 并行核不写。DAG 按实际走过的节点计, 不按根重复计共享子树。
-struct StageMs {
-  double load = 0, transfer = 0, dag = 0, turn = 0, buf = 0;
-  factor::stat::StatTime eval;
-};
 struct Measure {
   double &ms;
   double *parent = nullptr;

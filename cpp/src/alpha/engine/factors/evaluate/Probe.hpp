@@ -2,7 +2,7 @@
 //   趟级: init(Job)  ⇄ finish(Job)           (收作业上下文; 一趟首块前一次定形/置初值, 末块后好根一次收尾; 常驻 bytes)
 //   块级: open(Ctx, StatOut) ⇄ close(Ctx, RootView): 先给写视图, 再收读视图。逐行 / 逐格归约在两者之间。
 //   产出一律自持: 调用方评前设参数字段, 评完 move 走产出 (无外部落点).
-//   逐格 LandCellsP / 逐日 HoldP ⇄ TurnP / 逐批 BufGridP ⇄ BufBookP; 期线经 Realize 直落。
+//   逐格 LandCellsP / 逐日 HoldP ⇄ TurnP / 逐批 BufGridP ⇄ BufBookP。
 //   逐根 CoverP / AlphaP, 逐持有期 HoldP / TurnP / BufGridP / IcPdfP
 //     → 评估探针组 EvalProbes<X...>::fill → EvalStat (作用域与子树 wall 由 Engine.hpp ForestPass::fill 补);
 //   全期 summarize / 分年 stat_of 同用 Sum::finish 与 turn_ann (分年一律 by_year, 只在 years_of 汇成 YearStat).
@@ -24,7 +24,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -86,36 +85,29 @@ struct RootView {
   factor::stat::Plane alpha;
   const uint16_t *rx = nullptr;
   const factor::stat::RankOrder *order = nullptr;
-  const float *ric = nullptr; // [hd][统计行]
-  std::span<const float> line(int hi, const Span &s) const {
-    assert(ric);
-    const size_t n = s.rows();
-    return {ric + hi * n, n};
-  }
+  struct Lines {
+    const float *data = nullptr;
+    size_t rows = 0;
+    std::span<const float> operator[](int hi) const {
+      assert(data && hi >= 0);
+      return {data + hi * rows, rows};
+    }
+  } ric;
 };
 
 // 森林与回放逐根借用, close 后即可覆盖。只留跨块归约和显式要求的产出。
 struct RootWork {
   factor::stat::cpu::Workspace rank;
   factor::stat::RankOrder order;
-  std::unique_ptr<uint16_t[]> rx;
-  size_t capacity = 0;
+  factor::stat::BlockBuffer<uint16_t> rx;
   std::vector<float> ric;
 
-  uint16_t *ranks(size_t n) {
-    if (capacity < n) {
-      rx.reset();
-      rx = std::make_unique_for_overwrite<uint16_t[]>(n);
-      capacity = n;
-    }
-    return rx.get();
-  }
   float *lines(int H, const Span &s) {
     if (const size_t n = static_cast<size_t>(H) * s.rows(); ric.size() < n)
       ric.resize(n);
     return ric.data();
   }
-  double bytes() const { return static_cast<double>(order.bytes() + capacity * sizeof(uint16_t) + ric.capacity() * sizeof(float)); }
+  double bytes() const { return static_cast<double>(order.bytes() + rx.bytes() + ric.capacity() * sizeof(float)); }
 };
 
 // 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 冲击平面 b.y.imp) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
@@ -126,7 +118,7 @@ struct Ctx {
   RootWork &work;
   factor::stat::Mode m;
   rule::Hold hd(int hi) const { return m.at.on(L.hd.k[hi], b.s.g); }
-  factor::stat::BookBlock book(int hi) const { return {b.s, hd(hi), L.l[hi], L.eo, b.y.imp, b.u0}; }
+  factor::stat::BookBlock books() const { return {b.s, L, m.at, b.y.imp, b.u0, b.remap}; }
 };
 
 // 探针组同时是 Stat 行核的 sink。写平面与逐行消费独立。
@@ -272,17 +264,13 @@ struct TurnP : ProbeBase {
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const Measure elapsed{c.b.ms.turn};
-    st::BookBlock blocks[rule::kHoldCount];
-    double scale[rule::kHoldCount];
-    for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      blocks[hi] = c.book(hi);
-      scale[hi] = 1.0 / (blocks[hi].hd.span() * st::kEnds);
-    }
-    st::target_rows(c.ex, std::span(blocks).first(c.L.hd.n), st::FactorBooks{v.rx}, [&](st::BookAt at, std::span<const st::BookRow> rows) {
-      TurnStat &d = day[at.hi][blocks[at.hi].hd.stat_day(at.u)];
-      for (int b = 0; b < st::kFactorBooks; ++b)
-        for (int f = 0; f < rule::flow_fields(c.b.y.imp.p != nullptr); ++f)
-          d.lv[b % st::kLevels][f] += rows[b].flow[f] * scale[at.hi];
+    const auto block = c.books();
+    const int fields = rule::flow_fields(block.imp.p != nullptr);
+    st::target_rows(c.ex, block, st::FactorBooks{v.rx}, [&](const st::BookAt &at, size_t b, const st::BookRow &x) {
+      auto &flow = day[at.hi][at.u / block.s.g.S].lv[b % st::kLevels];
+      const double scale = 1.0 / (at.span * st::kEnds);
+      for (int f = 0; f < fields; ++f)
+        flow[f] += x.flow[f] * scale;
     });
   }
   TurnStat turn(int hi, size_t d0, size_t d1) const {
@@ -297,31 +285,33 @@ struct TurnP : ProbeBase {
 struct BufferP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedOrder; }
   static constexpr bool imp = true;
-  template <class Sink>
-  static void run(const Ctx &c, const RootView &v, std::span<factor::stat::BufBooks> books, Sink &&sink) {
-    namespace st = factor::stat;
-    const Measure elapsed{c.b.ms.buf};
-    assert(books.size() == static_cast<size_t>(c.L.hd.n) && v.order);
-    st::BookBlock blocks[rule::kHoldCount];
-    for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      blocks[hi] = c.book(hi);
-      if (!c.b.remap.empty())
-        books[hi].remap(c.b.remap, c.b.s.A);
-    }
-    st::buffer_rows(c.ex, std::span(blocks).first(books.size()), *v.order, books, sink);
-    if (c.b.last)
-      for (auto &b : books)
-        b.held.clear();
-  }
 };
 struct BufGridP : BufferP {
   struct Sum {
-    double ret = 0, held = 0;
+    double ret = 0;
+    int64_t held = 0;
+    int rows = 0;
     rule::TurnFlow flow;
+    void merge(const Sum &x) {
+      ret += x.ret, held += x.held, rows += x.rows;
+      flow.merge(x.flow);
+    }
   };
   struct Grid {
-    Sum c[factor::stat::kBufRowN][factor::stat::kBufs];
-    int rows = 0;
+    int bands = 0;
+    std::vector<Sum> cells;
+    void reset(int n, int parts = 1) {
+      bands = n;
+      cells.resize(static_cast<size_t>(parts) * factor::stat::kBufRowN * n);
+    }
+    Sum &at(int p, BufAt b) { return cells[(p * factor::stat::kBufRowN + b.r) * bands + b.n]; }
+    const Sum &at(int r, int n) const { return cells[r * bands + (bands == 1 ? 0 : n)]; }
+    void merge(const Grid &part) {
+      assert(bands && bands == part.bands);
+      for (size_t i = 0; i < part.cells.size(); i += cells.size())
+        for (size_t j = 0; j < cells.size(); ++j)
+          cells[j].merge(part.cells[i + j]);
+    }
   };
   std::vector<factor::stat::BufBooks> books;
   std::vector<Grid> sum;
@@ -331,31 +321,27 @@ struct BufGridP : BufferP {
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
-    const int H = c.L.hd.n, parts = c.ex.threads();
-    for (int hi = 0; hi < H; ++hi)
-      if (!books[hi].size)
-        books[hi] = st::BufBooks::grid(c.book(hi).linked() ? st::kBufs : 1);
-    std::vector<Grid> part(static_cast<size_t>(H) * parts);
-    run(c, v, books, [&](st::BookAt at, BufAt b, const st::BufRow &x) {
-      Grid &g = part[at.hi * parts + at.part];
-      Sum &p = g.c[b.r][b.n];
-      g.rows += b.r == 0 && b.n == 0;
-      p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * c.L.l[at.hi].mk[at.u - c.b.u0];
+    const Measure elapsed{c.b.ms.buf};
+    const auto block = c.books();
+    Grid part[rule::kHoldCount];
+    for (int hi = 0; hi < block.size; ++hi) {
+      const auto &q = block.holds[hi];
+      if (!books[hi].size) {
+        books[hi] = st::BufBooks::grid(q);
+        sum[hi].reset(books[hi].rows[0].size);
+      }
+      const int parts = std::min(c.ex.threads(), st::kBufRowN * q.chains(block.s));
+      part[hi].reset(sum[hi].bands, parts);
+    }
+    st::buffer_rows(c.ex, block, *v.order, books, [&](const st::BookAt &at, BufAt b, const st::BufRow &x) {
+      Sum &p = part[at.hi].at(at.part, b);
+      p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * c.L.l[at.hi].mk[at.t];
       p.held += x.count;
+      ++p.rows;
       p.flow.merge(x.flow);
     });
-    for (int hi = 0; hi < H; ++hi) {
-      Grid &g = sum[hi];
-      for (const Grid &p : std::span(part).subspan(hi * parts, parts)) {
-        g.rows += p.rows;
-        for (int r = 0; r < st::kBufRowN; ++r)
-          for (int n = 0; n < books[hi].rows[r].size; ++n) {
-            const Sum &a = p.c[r][n];
-            Sum &o = g.c[r][n];
-            o.ret += a.ret, o.held += a.held, o.flow.merge(a.flow);
-          }
-      }
-    }
+    for (int hi = 0; hi < block.size; ++hi)
+      sum[hi].merge(part[hi]);
   }
   BufStat stat(int hi, const rule::Hold &hd) const {
     const Grid &g = sum[hi];
@@ -363,10 +349,10 @@ struct BufGridP : BufferP {
     BufStat out;
     for (int r = 0; r < factor::stat::kBufRowN; ++r)
       for (int n = 0; n < factor::stat::kBufs; ++n) {
-        const Sum &x = g.c[r][books[hi].rows[r].size == 1 ? 0 : n];
+        const Sum &x = g.at(r, n);
         BufTotal &o = out.c[r][n];
         o.ret = x.ret / span;
-        o.hold = g.rows ? static_cast<float>(x.held / g.rows) : 0.f;
+        o.hold = x.rows ? static_cast<float>(static_cast<double>(x.held) / x.rows) : 0.f;
         for (int f = 0; f < rule::kFlowFields; ++f)
           o.flow[f] = x.flow[f] / span;
       }
@@ -385,7 +371,7 @@ struct TodP : ProbeBase {
     if (!pdf.empty())
       ok.reserve(s.rows());
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      const auto line = v.line(hi, s);
+      const auto line = v.ric[hi];
       ok.clear();
       const int row = c.hd(hi).row;
       for (int t = std::max(0, row); t < s.rows(); t += row < 0 ? 1 : s.g.S) {
@@ -423,7 +409,7 @@ struct IcPdfP : TodP {
 struct NavP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedRows; }
   int only = -1, sel = -1, u0 = 0;
-  factor::stat::Realize z[rule::kHoldCount];
+  rule::Hold hd[rule::kHoldCount];
   LedgerLines out;
   int lines(int H) const { return only < 0 ? H * kNavLines : kNavSet; }
   Bytes bytes(int H) const { return {.day = static_cast<double>(sizeof(float)) * lines(H)}; }
@@ -434,20 +420,19 @@ struct NavP : ProbeBase {
   }
   void open(const Ctx &c, factor::stat::StatOut &) {
     u0 = c.b.u0;
-    const int S = c.b.s.g.S;
     for (int hi = 0; hi < c.L.hd.n; ++hi)
-      z[hi] = factor::stat::Realize(c.hd(hi), out.P * S);
+      hd[hi] = c.hd(hi);
   }
   void row(int hi, int t, const factor::stat::Row &r) {
     namespace st = factor::stat;
     if (!r.ok || (sel >= 0 && hi != sel))
       return;
-    const int exit = z[hi].exit(u0 + t);
-    if (exit < 0)
+    const st::Realize at(hd[hi], u0 + t);
+    const int p = at.v / hd[hi].g.S;
+    if (p >= out.P)
       return;
-    const int p = exit / z[hi].hd.g.S;
     const auto put = [&](int base, st::Ret to) {
-      const auto add = [&](int i, double v) { out.at(base + i)[p] += static_cast<float>(v / z[hi].span); };
+      const auto add = [&](int i, double v) { out.at(base + i)[p] += static_cast<float>(v / at.span); };
       for (int k = 0; k < st::kGroups; ++k)
         add(k, st::group_as(r, k, to));
       add(kNavLayers, st::ls_row(r, to));

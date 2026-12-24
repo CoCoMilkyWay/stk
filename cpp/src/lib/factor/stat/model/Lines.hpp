@@ -1,4 +1,4 @@
-//   【净值 Realize】统计协议表 2【净值】【记日】: 每批资金 1/h̄, 逐行账线 ⇄ 逐日净值;
+//   【净值】统计协议表 2【净值】【记日】: 每批资金 1/h̄, 逐行账线 ⇄ 逐日净值;
 //     实现行 = 平仓行 Hold::exit (收益, 钱按平仓日) | 建仓行 (成本, 即付). 日净值 LS / 账线 / 选池账 / 净值探针同一份.
 //     一期只收一个交易日开的批 (开仓行恒有 平仓日 = 建仓日 + hold_days) ⇒ 按日切线程直落期线无竞争; 按日的线直接平移 (ls_days)
 //   【期线】LedgerLines [线][期]; 一组账线 BookLines 逐批收 BookRow = 收益 + 流水, 净 = 毛 − Fee::cost
@@ -8,23 +8,15 @@
 #include "lib/rule/Label.hpp"
 #include <cassert>
 #include <memory>
-#include <span>
 #include <vector>
 
 namespace factor::stat {
 
-// ---- 净值记日 (统计协议表 2【净值】【记日】唯一实现) ----
-// 评估期行 u 的收益在平仓行实现, 越过末行的不计; 流水恒在 u 即付。
+// 每批资金 1/span, 流水记建仓行 u, 收益记平仓行 v。越过末行只记流水。
 struct Realize {
-  rule::Hold hd;
-  double span = 1.0; // h̄
-  int T = 0;
-  Realize() = default;
-  Realize(const rule::Hold &h, int rows) : hd(h), span(hd.span()), T(rows) { assert(T % hd.g.S == 0); }
-  int exit(int u) const {
-    const int v = hd.exit(u);
-    return v < T ? v : -1;
-  }
+  int u, v;
+  double span;
+  Realize(const rule::Hold &hd, int entry) : u(entry), v(hd.exit(entry)), span(hd.span()) {}
 };
 // ---- 期线 (钱的唯一载体: 因子组合账 / 篮子账 / 个股账 / Beta 选池账 / 净值探针 / 因子账集流水同一份) ----
 // 分段账: 一行 [字段][段内日]。开库时把日与逻辑行解到段内, 读点不查文件。
@@ -83,7 +75,15 @@ struct BookLines {
   LedgerLines ret;
   LedgerLines flow[rule::kFlowFields];
   void reset(int n, int periods, bool imp);
-  void add(const Realize &z, int u, std::span<const BookRow> batch);
+  void add(const Realize &at, int i, const BookRow &x) {
+    assert(i >= 0 && i < ret.n && at.u >= 0 && at.u < ret.P);
+    if (at.v < ret.P && x.ret != 0.0)
+      ret.at(i)[at.v] += static_cast<float>(x.ret / at.span);
+    const int nf = rule::flow_fields(flow[rule::kFlowImp].n != 0);
+    for (int f = 0; f < nf; ++f)
+      if (x.flow[f] != 0.0)
+        flow[f].at(i)[at.u] += static_cast<float>(x.flow[f] / at.span);
+  }
   rule::TurnFlow flow_at(int i, int p) const {
     rule::TurnFlow o;
     for (int f = 0; f < rule::kFlowFields; ++f)

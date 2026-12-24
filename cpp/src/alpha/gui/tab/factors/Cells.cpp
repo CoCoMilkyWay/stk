@@ -13,6 +13,9 @@
 
 #include "implot.h"
 
+#include <array>
+#include <numeric>
+
 namespace alpha::gui::detail {
 
 // ============================================================================
@@ -557,6 +560,53 @@ NumText num_text(Col c, const FactorRow &r, const HS *h) {
     std::snprintf(t.s, sizeof(t.s), "%s", base::kNa);
   return t;
 }
+
+void time_tip(const FactorRow &r) {
+  const JobMs &m = r.timing;
+  if (m.run == 0)
+    return kit::tip("本权重 DAG %.3f ms\n• 尚无分段计时，Run 后可查看", r.eval_ms);
+
+  constexpr std::array labels{"DAG", "Rank", "Stat", "Turn", "BufGrid", "装载", "GPU 传输及准备", "其他"};
+  std::array<double, labels.size()> ms{m.dag, m.eval.rank, m.eval.stat, m.turn, m.buf, m.load, std::max(0.0, m.transfer)};
+  // 设备事件与宿主时钟精度不同，未分段的准备、归约等计入其他。
+  const double measured = std::accumulate(ms.begin(), ms.end(), 0.0);
+  ms.back() = std::max(0.0, m.total() - measured);
+  const double total = measured + ms.back();
+
+  ImGui::BeginTooltip();
+  ImGui::Text("%s  ·  本权重 DAG %.3f ms", r.name_en.c_str(), r.eval_ms);
+  if (m.search > 0)
+    ImGui::TextDisabled("整因子 %.1f ms  ·  Search %.1f + Run %.1f ms", m.total(), m.search, m.run);
+  else
+    ImGui::TextDisabled("整因子 Run %.1f ms", m.run);
+  ImGui::Separator();
+  const float side = labels.size() * ImGui::GetTextLineHeightWithSpacing();
+  ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(2, 2));
+  if (ImPlot::BeginPlot("##job_time", ImVec2(side, side), ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs | ImPlotFlags_NoFrame)) {
+    ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations, ImPlotAxisFlags_NoDecorations);
+    ImPlot::SetupAxesLimits(0, 1, 0, 1, ImPlotCond_Always);
+    ImPlot::PlotPieChart(labels.data(), ms.data(), static_cast<int>(ms.size()), 0.5, 0.5, 0.48, static_cast<ImPlotFormatter>(nullptr), nullptr, 90, ImPlotPieChartFlags_Normalize);
+    ImPlot::EndPlot();
+  }
+  ImPlot::PopStyleVar();
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  const auto right = [](float end, const std::string &s) {
+    ImGui::SameLine(end * ImGui::GetFontSize() - ImGui::CalcTextSize(s.c_str()).x);
+    ImGui::TextUnformatted(s.c_str());
+  };
+  for (size_t i = 0; i < ms.size(); ++i) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImPlot::GetColormapColor(static_cast<int>(i)));
+    ImGui::Bullet();
+    ImGui::PopStyleColor();
+    ImGui::TextUnformatted(labels[i]);
+    right(16, base::strf("%.1f ms", ms[i]));
+    right(20, base::strf("%.1f%%", 100 * ms[i] / total));
+  }
+  ImGui::EndGroup();
+  ImGui::EndTooltip();
+}
+
 // 数值格: 右对齐到 w (该列本帧最宽); color 空 = 原色
 void num_cell(const NumText &t, float w, std::optional<ImVec4> color) {
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, w - ImGui::CalcTextSize(t.s).x));

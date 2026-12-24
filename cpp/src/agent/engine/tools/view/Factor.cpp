@@ -25,7 +25,7 @@ struct RicP : alpha::factors::ProbeBase {
   Acc out;
   void close(const alpha::factors::Ctx &c, const alpha::factors::RootView &v) {
     assert(hi >= 0 && hi < c.L.hd.n);
-    for (float x : v.line(hi, c.b.s)) {
+    for (float x : v.ric[hi]) {
       ++out.n_total;
       if (out.add(x))
         out.smp.push_back(x);

@@ -122,7 +122,7 @@ struct ReplayPass {
           if (std::find(times, times + n, row) == times + n)
             times[n++] = row;
         }
-        st::cpu::order_ranks(c.ex, s, src, {}, work.order, std::span(times).first(n), r.flip ? work.ranks(s.n()) : nullptr);
+        st::cpu::order_ranks(c.ex, s, src, {}, work.order, std::span(times).first(n), r.flip ? work.rx.write(s.n()) : nullptr);
       }
       const uint16_t *rx = work.order.rx;
       RootView v{.rx = rx, .order = &work.order};
@@ -131,7 +131,7 @@ struct ReplayPass {
         const auto out = r.out.open(c);
         const size_t d = static_cast<size_t>(b.u_lo() / s.g.S);
         st::cpu::replay(c.ex, s, lab, c.m, rx, r.base.days.data() + d, out, work.rank);
-        v.ric = out.ric;
+        v.ric = {out.ric, static_cast<size_t>(s.rows())};
         r.out.at<IcPdfP>().close(c, v);
       }
       r.out.at<TurnP>().close(c, v);

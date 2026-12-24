@@ -11,6 +11,7 @@
 //   { "tmpl":  "CsRank(TsMeanRoll(TsLog(amt), d))",          // 所对的基模板 (规范串)
 //     "type":  "excess",                                      // 所对的基收益口径
 //     "run":   { "stat_ver", "pool", "start_date", "end_date", "years", "days", "cost_top" }, // 全部档 stat 共用的作用域 (StatJson io(StatScope))
+//     "timing_ms": { … },                                     // 整件作业耗时 (有计时的正式 Run)
 //     "holds": {                                              // 一档 (本层标签档) 一项, 一项一块, 档序
 //       "30m": { "start_date", "end_date", "days",            //   Search 定: 搜时的评估期 (所用库落盘日交集的最近 N 年)
 //                "expr": "-CsRank(TsMeanRoll(TsLog(amt), d=35))", // Search 定: 中位窗目标最高的参数点 = 模板的实例; 前导 '-' = 取反才是好因子 (Stat 契约【方向 Dir】); 缺 = 搜过无权重
@@ -84,6 +85,7 @@ struct Factor {
   std::string note;
   std::string error;                            // 非空 = 基 BROKEN (文件格式 / 表达式), 文件原样留着
   std::vector<FactorHold> holds;                // 有 Search 结局的档 (本层标签档, 档序)
+  JobMs timing;
   const FactorHold *find(rule::HoldId h) const; // 无 → nullptr
   FactorHold *find(rule::HoldId h) { return const_cast<FactorHold *>(std::as_const(*this).find(h)); }
   bool searchable() const { return error.empty() && !tmpl.empty(); }
@@ -100,6 +102,7 @@ inline std::string row_key(std::string_view file, int hold) { return std::string
 // 表的一行 = 一个因子的一档权重 (holds[hold_src]); 文件级问题 (BROKEN / 未搜索 / 无权重) 的因子只出一行 hold_src = −1, 无可评估表达式.
 // 文件级字段 (file / name_* / expr_raw / tmpl / note / ret / searched) 同文件各行相同
 struct FactorRow : EvalStat {
+  JobMs timing;                                        // 整件作业, 与本行子树的 eval_ms 分开
   std::string file;                                    // = Factor::file
   int hold_src = -1;                                   // 本行权重的档 (HoldId, 搜它时的持有期); −1 = 文件级行
   std::string key;                                     // row_key(file, hold_src)

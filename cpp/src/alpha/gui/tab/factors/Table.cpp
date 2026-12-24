@@ -225,6 +225,8 @@ void table(FactorView &v, TabFactorsState &ui, const app::PortfolioState &pui, c
             color = spread[c].color(m, h, r);
           }
           num_cell(num_text(ci.id, r, h), cw[c], color);
+          if (ci.id == kColTime && r.has_stat && ImGui::IsItemHovered())
+            time_tip(r);
           continue;
         }
         if (c == kColNameEn && kind == RowKind::Parent) { // 展开 / 折叠箭头 (多权重文件)

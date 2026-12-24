@@ -24,6 +24,27 @@
 
 namespace factor::stat {
 
+// 每块完整覆写的宿主平面。扩容先还旧块, 不复制、不同时占两份预算。
+template <class T>
+class BlockBuffer {
+public:
+  T *write(size_t n) {
+    if (n > capacity_ || !data_) {
+      data_.reset();
+      data_ = std::make_unique_for_overwrite<T[]>(n);
+      capacity_ = n;
+    }
+    return data_.get();
+  }
+  T *data() { return data_.get(); }
+  const T *data() const { return data_.get(); }
+  size_t bytes() const { return capacity_ * sizeof(T); }
+
+private:
+  std::unique_ptr<T[]> data_;
+  size_t capacity_ = 0;
+};
+
 // 已定向秩降序, 并列按资产升序。按秩行查下标, 择时回放只存各档调仓行的并集。
 struct Ranked {
   std::span<const uint16_t> x;
@@ -36,23 +57,18 @@ struct RankOrder {
   const uint16_t *rx = nullptr;
   RankGrid grid;
   int A = 0;
-  size_t capacity = 0;
-  std::unique_ptr<uint16_t[]> ids;
+  BlockBuffer<uint16_t> ids;
   std::vector<Range> rows;
   void reset(const Span &s, const uint16_t *x, RankGrid g, int slots) {
     rx = x, A = s.A, grid = g;
     rows.resize(grid.rows(s));
-    if (const size_t n = static_cast<size_t>(slots) * A; n > capacity) {
-      ids.reset();
-      ids = std::make_unique_for_overwrite<uint16_t[]>(n);
-      capacity = n;
-    }
+    ids.write(static_cast<size_t>(slots) * A);
   }
-  size_t bytes() const { return capacity * sizeof(uint16_t) + rows.capacity() * sizeof(Range); }
-  uint16_t *dest(int i) { return ids.get() + static_cast<size_t>(i) * A; }
+  size_t bytes() const { return ids.bytes() + rows.capacity() * sizeof(Range); }
+  uint16_t *dest(int i) { return ids.data() + static_cast<size_t>(i) * A; }
   Ranked at(int t) const {
     const size_t i = static_cast<size_t>(grid.index(t));
-    return {{rx + i * A, static_cast<size_t>(A)}, {ids.get() + rows[i].begin, static_cast<size_t>(rows[i].size)}};
+    return {{rx + i * A, static_cast<size_t>(A)}, {ids.data() + rows[i].begin, static_cast<size_t>(rows[i].size)}};
   }
 };
 

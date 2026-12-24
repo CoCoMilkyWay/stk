@@ -26,6 +26,19 @@ void io(Ar &ar, SearchMark &m) {
   ar("days", m.days);
 }
 
+template <class Ar>
+void io(Ar &ar, JobMs &m) {
+  ar("search", m.search);
+  ar("run", m.run);
+  ar("load", m.load);
+  ar("transfer", m.transfer);
+  ar("dag", m.dag);
+  ar("rank", m.eval.rank);
+  ar("stat", m.eval.stat);
+  ar("turn", m.turn);
+  ar("buf_grid", m.buf);
+}
+
 namespace {
 
 using json = nlohmann::json;
@@ -178,6 +191,8 @@ Factor load_factor(const FactorDir &dir, std::string_view file, const FeatureTab
         const auto run = wj.find("run");
         const auto hs = wj.find("holds");
         const bool trial = dir.weight == disk::AgentWeightFile;
+        if (const auto ms = wj.find("timing_ms"); ms != wj.end())
+          disk::json_to(*ms, f.timing);
         for (int i = 0; hs != wj.end() && i < ft.y.holds.n; ++i) {
           SearchMark mk{.hold = ft.y.holds.k[i]};
           if (trial && hold_token(mk.hold) != dir.key.hold)
@@ -241,14 +256,18 @@ void save_factor(const FactorDir &dir, const Factor &f) {
   ojson o;
   o["tmpl"] = f.tmpl;
   o["type"] = factor::stat::ret_token(f.ret);
-  if (!run.is_null())
+  if (!run.is_null()) {
     o["run"] = std::move(run);
+    if (f.timing.run > 0 && dir.weight != disk::AgentWeightFile)
+      o["timing_ms"] = disk::json_of(f.timing);
+  }
   o["holds"] = std::move(hs);
   disk::write(dir.weight, dir.of(f.file), dump(o) + "\n");
 }
 
 void rows_of(const Factor &f, const FeatureTable &ft, std::vector<FactorRow> &out) {
   FactorRow r;
+  r.timing = f.timing;
   r.file = f.file, r.name_en = f.name_en, r.name_cn = f.name_cn;
   r.ret = f.ret, r.frame = f.frame;
   r.expr_raw = f.expr_raw, r.tmpl = f.tmpl, r.note = f.note, r.error = f.error;

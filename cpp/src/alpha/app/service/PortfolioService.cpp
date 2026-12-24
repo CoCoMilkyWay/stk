@@ -89,7 +89,7 @@ namespace {
 struct BufBookP : factors::BufferP {
   std::shared_ptr<PortfolioLedger> out[factor::stat::kBufRowN][factor::stat::kBufs];
   factor::stat::BufBooks books;
-  int count = 0, rows = 0;
+  int count = 0;
 
   void add(factors::BufAt b) {
     assert(b.valid());
@@ -102,12 +102,11 @@ struct BufBookP : factors::BufferP {
   factors::Bytes bytes(int) const { return {.row = static_cast<double>(count) * sizeof(float) * (1 + rule::kFlowFields)}; }
   void init(const factors::Job &j) {
     assert(j.hd().n == 1 && count);
-    rows = j.rows();
     books.held.clear();
     for (auto &row : out)
       for (auto &p : row)
         if (p) {
-          p->reset(1, rows, j.imp());
+          p->reset(1, j.rows(), j.imp());
           p->lv = j.sc->lv;
           p->amount = j.sc->cost.amount;
           p->keys = {0};
@@ -116,8 +115,10 @@ struct BufBookP : factors::BufferP {
   }
   void close(const factors::Ctx &c, const factors::RootView &v) {
     namespace st = factor::stat;
-    const st::Realize z(c.hd(0), rows);
-    run(c, v, {&books, 1}, [&](st::BookAt at, factors::BufAt b, const st::BookRow &x) { out[b.r][b.n]->add(z, at.u, {&x, 1}); });
+    const factors::Measure elapsed{c.b.ms.buf};
+    st::buffer_rows(c.ex, c.books(), *v.order, {&books, 1}, [&](const st::BookAt &at, factors::BufAt b, const st::BufRow &x) {
+      out[b.r][b.n]->add(at, 0, x);
+    });
   }
 };
 using PortfolioProbes = factors::Probes<BufBookP>;

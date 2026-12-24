@@ -222,9 +222,9 @@ stk/
 │   │   │   │   │   │   ├── Fold.hpp                    # 🧬 StatOut 按需写: rx[采样行][A] 含前后带, Row / rIC [H][统计行] 不含带, Sum[C][H][D] 可用 pitch 直落全期; 多候选只出 Sum, 任意日段合并 → HoldStat
 │   │   │   │   │   │   └── Cpu.hpp / Gpu.cuh           # 🧬 标签秩跨根共用; 单时刻组合与样本外按日排一行, 完整统计逐行算 rAC 再按日归约; CPU 同 lag 共算, 可随行写一字节持仓格
 │   │   │   │   │   ├── book/                           # 🧬 目标权与缓冲持仓共用流水
-│   │   │   │   │   │   └── Book.hpp                    # 🧬 BookBlock 按持有期排, book_parts 合派各档 → BookAt (档, 分片, 建仓行) × BookRow (绝对收益 + TurnFlow); Trades 按漂移后净差成交
-│   │   │   │   │   │                                   # · target_rows 按日切目标权, 每批交一段 BookRow; 账集写 size / each, 按 (资产, 本号) 枚举, row.limit 可指定满仓权
-│   │   │   │   │   │                                   # · buffer_rows 按链切实持权, 每本交 BufAt × BufRow; buf_row 按 RankOrder 查封板 → 留仓 → 补仓, 跨块只带链末成员与按成员密排的漂移权
+│   │   │   │   │   │   └── Book.hpp                    # 🧬 BookBlock 共用块轴与价点, 每档 BookHold 定几何与标签 → sink(批次, 本号, 账目); BookAt 给块行与全期建平仓行, Trades 按漂移后净差成交
+│   │   │   │   │   │                                   # · target_rows 按日切目标权 → BookAt × 本号 × BookRow; 两端 / 篮子 / 个股 / 选池用 size / each 按 (资产, 本号) 枚举目标
+│   │   │   │   │   │                                   # · buffer_rows 按链切实持权 → BookAt × BufAt × BufRow; 网格 / 组合用 buf_row 按秩序查封板 → 留仓 → 补仓, 跨块只换成员轴, 密排漂移权不动
 │   │   │   │   │   └── score/                          # 🧬 搜索与评估同一份目标函数
 │   │   │   │   │       └── Summary.hpp                 # 🧬 summarize 从逐日 Sum 取滚动窗分层单调性 mono, 中位定方向与 Search 分; 全期与各窗共用定向日线
 │   │   │   │   ├── {ts,cs}/                            # 🧬 算子按域分目录: Stream.hpp 逐点因果 ⇄ Cpu.hpp 整张量批算 ⇄ Gpu.cuh CUDA; 新算子与 OpTable 同名补齐三端

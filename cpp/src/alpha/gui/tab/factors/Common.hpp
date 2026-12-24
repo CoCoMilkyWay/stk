@@ -95,7 +95,7 @@ constexpr ColInfo kCols[kColN] = {
      "• dup: 与另一文件同一模板 (不看参数 / 方向 / 持有期)\n"
      "• k/n 未搜: 本层能评的 n 个持有期里该基在本池还有 k 个没搜过 (悬停列出)",
      false},
-    {kColTime, "time", "评估耗时 (ms)", true, M::Count, "%.0f"},
+    {kColTime, "time", "本权重 DAG 耗时 (ms)；悬停看整因子作业耗时占比", true, M::Count, "%.0f"},
     {kColCover, "cover%",
      "覆盖 % {val, rank, trig, util} (当前 Hold; 红 = 差 → 绿 = 好)\n"
      "• val: 有效率, 池内格中因子有值的占比\n"
@@ -236,6 +236,7 @@ void build_order(FactorView &v, const TabFactorsState &ui, const FactorViewConte
 void clipped_text(const std::string &s, float max_w, const ImVec4 &c);
 NumText num_text(Col c, const FactorRow &r, const HS *h);
 void num_cell(const NumText &t, float w, std::optional<ImVec4> color);
+void time_tip(const FactorRow &r);
 void oos_cell(const app::OosBatch::Entry *entry, const app::OosBatch &batch);
 void fixed_cell(Col c, const FactorRow &r, const FactorViewContext &ctx, bool editing, bool folio, RowKind kind, rule::HoldId hold);
 

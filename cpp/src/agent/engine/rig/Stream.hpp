@@ -10,7 +10,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -61,8 +60,7 @@ struct LookP : alpha::factors::ProbeBase {
   bool want = false; // 要真持有的格
   std::vector<st::Row> rows;
   std::span<const float> ric;
-  std::unique_ptr<HeldCell[]> storage;
-  size_t capacity = 0;
+  st::BlockBuffer<HeldCell> held;
   const uint16_t *rx = nullptr; // [blk.T][A] 已定向 (高 = 做多端)
   void open(const alpha::factors::Ctx &c, st::StatOut &out) {
     assert(c.L.hd.n == 1 && !out.rows);
@@ -73,17 +71,12 @@ struct LookP : alpha::factors::ProbeBase {
     }
     rows.resize(static_cast<size_t>(s.rows()));
     out.rows = rows.data();
-    if (const size_t n = rows.size() * s.A; n > capacity) {
-      storage.reset();
-      storage = std::make_unique_for_overwrite<HeldCell[]>(n);
-      capacity = n;
-    }
-    out.held = storage.get();
+    out.held = held.write(rows.size() * s.A);
   }
-  void close(const alpha::factors::Ctx &c, const alpha::factors::RootView &v) {
+  void close(const alpha::factors::Ctx &, const alpha::factors::RootView &v) {
     rx = v.rx;
     if (!want)
-      ric = v.line(0, c.b.s);
+      ric = v.ric[0];
   }
 };
 using LookProbes = alpha::factors::Probes<LookP>;
@@ -160,7 +153,7 @@ struct Stream {
         cv.rx = fp->rx;
         if (fp->want) {
           cv.rows = std::span(fp->rows).subspan(lo, hi - lo);
-          cv.held = fp->storage.get() + static_cast<size_t>(lo) * blk.s.A;
+          cv.held = fp->held.data() + static_cast<size_t>(lo) * blk.s.A;
         } else
           cv.ric = fp->ric.subspan(lo, hi - lo);
       }

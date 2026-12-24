@@ -336,14 +336,13 @@ factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
   weight.reserve(static_cast<size_t>(t_hi - t_w));
   for (int t = t_w; nl && t < t_hi; ++t)
     weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
-  const st::Realize z(hd, static_cast<int>(ds_));
   const BasketBooks targets{sel, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A), nl, !stock_};
-  const st::BookBlock blocks[] = {{sp, hd, lb, eo, {}, c.u0}};
-  st::target_rows(ex, blocks, targets, [&](st::BookAt at, std::span<const st::BookRow> rows) {
-    if (nl)
-      bk.add(z, at.u, rows.first(nl));
-    if (!stock_)
-      sk.add(z, at.u, rows.subspan(nl));
+  const st::BookBlock block{sp, hd, lb, eo, c.u0};
+  st::target_rows(ex, block, targets, [&](const st::BookAt &at, size_t b, const st::BookRow &x) {
+    if (b < nl)
+      bk.add(at, static_cast<int>(b), x);
+    else
+      sk.add(at, static_cast<int>(b - nl), x);
   });
   F.progress.publish(1);
   return factors::Rc::Ok;
