@@ -544,10 +544,10 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   const st::Span sp{static_cast<int>(D), static_cast<int>(A), rule::geo_of(1)};
   const st::BookBlock q{sp, hold_on(rule::kHoldT1, sp.g), t.t1.at(0), t.eo.data()};
   const st::Realize z(q.hd, sp.T);
-  const st::TargetBatch<PickBooks> batch[] = {{q, {t, mem.data(), src.data(), static_cast<int>(stride)}}};
+  const PickBooks books{t, mem.data(), src.data(), static_cast<int>(stride)};
   base::exec::Serial ex;
   b.reset(kWeights, sp.T, false);
-  st::book_rows(ex, batch, [&](st::BookAt at, std::span<const st::BookRow> rows) { b.add(z, at.u, rows); });
+  st::target_rows(ex, {&q, 1}, books, [&](st::BookAt at, std::span<const st::BookRow> rows) { b.add(z, at.u, rows); });
 }
 
 size_t Picks::src(PoolId p, base::Ymd d) const {

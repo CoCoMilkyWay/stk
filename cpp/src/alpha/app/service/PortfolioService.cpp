@@ -88,24 +88,25 @@ namespace {
 // 一组一个持有期。同根同本共用一份账线, 发布后只读。
 struct BufBookP : factors::BufferP {
   std::shared_ptr<PortfolioLedger> out[factor::stat::kBufRowN][factor::stat::kBufs];
+  factor::stat::BufBooks books;
   int count = 0, rows = 0;
 
   void add(factors::BufAt b) {
     assert(b.valid());
     if (auto &p = out[b.r][b.n]; !p) {
       p = std::make_shared<PortfolioLedger>();
+      books.add(b);
       ++count;
     }
   }
   factors::Bytes bytes(int) const { return {.row = static_cast<double>(count) * sizeof(float) * (1 + rule::kFlowFields)}; }
   void init(const factors::Job &j) {
     assert(j.hd().n == 1 && count);
-    BufferP::init(j);
     rows = j.rows();
-    for (int r = 0; r < factor::stat::kBufRowN; ++r)
-      for (int n = 0; n < factor::stat::kBufs; ++n)
-        if (auto &p = out[r][n]) {
-          books[0].add({r, n});
+    books.held.clear();
+    for (auto &row : out)
+      for (auto &p : row)
+        if (p) {
           p->reset(1, rows, j.imp());
           p->lv = j.sc->lv;
           p->amount = j.sc->cost.amount;
@@ -115,9 +116,8 @@ struct BufBookP : factors::BufferP {
   }
   void close(const factors::Ctx &c, const factors::RootView &v) {
     namespace st = factor::stat;
-    const factors::Measure elapsed{c.b.ms.buf};
     const st::Realize z(c.hd(0), rows);
-    run(c, v, [&](st::BookAt at, factors::BufAt b, const st::BookRow &x) { out[b.r][b.n]->add(z, at.u, {&x, 1}); });
+    run(c, v, {&books, 1}, [&](st::BookAt at, factors::BufAt b, const st::BookRow &x) { out[b.r][b.n]->add(z, at.u, {&x, 1}); });
   }
 };
 using PortfolioProbes = factors::Probes<BufBookP>;

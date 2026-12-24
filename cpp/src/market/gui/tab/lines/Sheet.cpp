@@ -794,7 +794,7 @@ void table(const LinesCtx &c) {
     ImGui::TableSetupColumn(kWeighHead.name.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoSort,
                             ImGui::CalcTextSize("加").x + 2.0f * ImGui::GetStyle().FramePadding.x);
   for (size_t k = 0; k < sparks; ++k)
-    spark_column(ps.cols[k].name.c_str());
+    spark_column(ps.cols[k].name.c_str(), k == 0 ? kSparkCellW : kAmountCellW);
   for (size_t k = sparks; k < nc; ++k)
     ImGui::TableSetupColumn(ps.cols[k].name.c_str());
   kit::head_row(n_cols, [&](int x) {

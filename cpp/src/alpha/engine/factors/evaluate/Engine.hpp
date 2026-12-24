@@ -641,7 +641,7 @@ public:
     if ((bits & (kNeedRx | kNeedOrder)) || (!gpu && (bits & (kNeedRows | kNeedDay))))
       n.work.cell += ranks;
     if (bits & kNeedOrder)
-      n.work = n.work + Bytes{.cell = ranks, .row = frac * sizeof(int)};
+      n.work = n.work + Bytes{.cell = ranks, .row = frac * sizeof(factor::stat::RankOrder::Range)};
     if (bits & kNeedRic)
       n.work.row += H * sizeof(float);
     if (gpu) {

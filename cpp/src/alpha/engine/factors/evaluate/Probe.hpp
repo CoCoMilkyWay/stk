@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -97,20 +98,24 @@ struct RootView {
 struct RootWork {
   factor::stat::cpu::Workspace rank;
   factor::stat::RankOrder order;
-  std::vector<uint16_t> rx;
+  std::unique_ptr<uint16_t[]> rx;
+  size_t capacity = 0;
   std::vector<float> ric;
 
   uint16_t *ranks(size_t n) {
-    if (rx.size() < n)
-      rx.resize(n);
-    return rx.data();
+    if (capacity < n) {
+      rx.reset();
+      rx = std::make_unique_for_overwrite<uint16_t[]>(n);
+      capacity = n;
+    }
+    return rx.get();
   }
   float *lines(int H, const Span &s) {
     if (const size_t n = static_cast<size_t>(H) * s.rows(); ric.size() < n)
       ric.resize(n);
     return ric.data();
   }
-  double bytes() const { return static_cast<double>(order.bytes() + rx.capacity() * sizeof(uint16_t) + ric.capacity() * sizeof(float)); }
+  double bytes() const { return static_cast<double>(order.bytes() + capacity * sizeof(uint16_t) + ric.capacity() * sizeof(float)); }
 };
 
 // 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 冲击平面 b.y.imp) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
@@ -267,17 +272,16 @@ struct TurnP : ProbeBase {
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const Measure elapsed{c.b.ms.turn};
-    std::vector<st::TargetBatch<st::FactorBooks>> batch;
-    batch.reserve(c.L.hd.n);
+    st::BookBlock blocks[rule::kHoldCount];
     double scale[rule::kHoldCount];
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      batch.push_back({c.book(hi), {v.rx}});
-      scale[hi] = 1.0 / (batch.back().q.hd.span() * st::kEnds);
+      blocks[hi] = c.book(hi);
+      scale[hi] = 1.0 / (blocks[hi].hd.span() * st::kEnds);
     }
-    st::book_rows(c.ex, batch, [&](st::BookAt at, std::span<const st::BookRow> rows) {
-      TurnStat &d = day[at.hi][batch[at.hi].q.hd.stat_day(at.u)];
+    st::target_rows(c.ex, std::span(blocks).first(c.L.hd.n), st::FactorBooks{v.rx}, [&](st::BookAt at, std::span<const st::BookRow> rows) {
+      TurnStat &d = day[at.hi][blocks[at.hi].hd.stat_day(at.u)];
       for (int b = 0; b < st::kFactorBooks; ++b)
-        for (int f = 0; f < rule::kFlowFields; ++f)
+        for (int f = 0; f < rule::flow_fields(c.b.y.imp.p != nullptr); ++f)
           d.lv[b % st::kLevels][f] += rows[b].flow[f] * scale[at.hi];
     });
   }
@@ -293,24 +297,18 @@ struct TurnP : ProbeBase {
 struct BufferP : ProbeBase {
   static constexpr uint8_t need(bool) { return kNeedOrder; }
   static constexpr bool imp = true;
-  std::vector<factor::stat::BufBooks> books;
-  void init(const Job &j) {
-    books.clear();
-    books.resize(j.hd().n);
-  }
   template <class Sink>
-  void run(const Ctx &c, const RootView &v, Sink &&sink) {
+  static void run(const Ctx &c, const RootView &v, std::span<factor::stat::BufBooks> books, Sink &&sink) {
     namespace st = factor::stat;
+    const Measure elapsed{c.b.ms.buf};
     assert(books.size() == static_cast<size_t>(c.L.hd.n) && v.order);
-    std::vector<st::BufferBatch> batch;
-    batch.reserve(books.size());
+    st::BookBlock blocks[rule::kHoldCount];
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
-      auto &b = books[hi];
+      blocks[hi] = c.book(hi);
       if (!c.b.remap.empty())
-        b.remap(c.b.remap, c.b.s.A);
-      batch.emplace_back(c.book(hi), *v.order, b);
+        books[hi].remap(c.b.remap, c.b.s.A);
     }
-    st::book_rows(c.ex, batch, sink);
+    st::buffer_rows(c.ex, std::span(blocks).first(books.size()), *v.order, books, sink);
     if (c.b.last)
       for (auto &b : books)
         b.held.clear();
@@ -325,20 +323,20 @@ struct BufGridP : BufferP {
     Sum c[factor::stat::kBufRowN][factor::stat::kBufs];
     int rows = 0;
   };
+  std::vector<factor::stat::BufBooks> books;
   std::vector<Grid> sum;
   void init(const Job &j) {
-    BufferP::init(j);
+    books.assign(j.hd().n, {});
     sum.assign(books.size(), {});
   }
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
-    const Measure elapsed{c.b.ms.buf};
     const int H = c.L.hd.n, parts = c.ex.threads();
     for (int hi = 0; hi < H; ++hi)
       if (!books[hi].size)
         books[hi] = st::BufBooks::grid(c.book(hi).linked() ? st::kBufs : 1);
     std::vector<Grid> part(static_cast<size_t>(H) * parts);
-    run(c, v, [&](st::BookAt at, BufAt b, const st::BufRow &x) {
+    run(c, v, books, [&](st::BookAt at, BufAt b, const st::BufRow &x) {
       Grid &g = part[at.hi * parts + at.part];
       Sum &p = g.c[b.r][b.n];
       g.rows += b.r == 0 && b.n == 0;
@@ -389,7 +387,8 @@ struct TodP : ProbeBase {
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
       const auto line = v.line(hi, s);
       ok.clear();
-      for (int t = 0; t < s.rows(); ++t) {
+      const int row = c.hd(hi).row;
+      for (int t = std::max(0, row); t < s.rows(); t += row < 0 ? 1 : s.g.S) {
         tod.add(hi, t, line[t]);
         if (!pdf.empty() && !std::isnan(line[t]))
           ok.push_back(line[t]);

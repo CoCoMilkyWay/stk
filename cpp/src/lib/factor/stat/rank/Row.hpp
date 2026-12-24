@@ -3,7 +3,7 @@
 //     KeyX / KeyY 取键器 (行视图, 与 Row.cuh 同名同形): 因子一行 (只看池内 g ∧ m 的格) / 做多收益一行 (fp16 位) → 保序键 / kNoKey
 //     rank_row    精确并列均秩: key(a) → 稳定基数排序 + 等值段 (lib/math/order/Rank.hpp, 宿主截面秩同一份) → r16_of → out
 //     rank_x_row  因子一行: CS rank_row(KeyX) / TS 直接量化 —— 口径分叉只在这里; 方向在此一次定 (契约【方向 Dir】)
-//     row_stat    一 (t, hold) 完整行 = 换手侧 corr_row (t−h → t) + 标签侧 label_row (t → t+h, 开仓行才算):
+//     完整行 = 换手侧 corr_row (t−h → t, 同 lag 共用) + 标签侧 label_row (t → t+h, 开仓行才算):
 //                 整数五和 / 分组和 / 尾部和一遍 A 轴 (仓位感知 Pos.hpp cell: 每格一次链回走同出组与各级尾部), 收尾 finish_row (绝对口径)
 //   换手 (账集) 与池基准 pool_mean 在 stat/book/Book.hpp (只有宿主版).
 //   【标签】fp16 位 → float 用 _Float16 (clang, F16C), 精确转换, 与 GPU __half2float 逐位一致.
@@ -24,32 +24,35 @@
 
 namespace factor::stat {
 
-// 已定向秩降序, 并列按资产升序。秩与下标共用采样轴。
+// 已定向秩降序, 并列按资产升序。按秩行查下标, 择时回放只存各档调仓行的并集。
 struct Ranked {
   std::span<const uint16_t> x;
   std::span<const uint16_t> ids;
 };
 struct RankOrder {
+  struct Range {
+    int begin, size;
+  };
   const uint16_t *rx = nullptr;
   RankGrid grid;
   int A = 0;
   size_t capacity = 0;
   std::unique_ptr<uint16_t[]> ids;
-  std::vector<int> count;
-  void reset(const Span &s, const uint16_t *x, RankGrid g) {
+  std::vector<Range> rows;
+  void reset(const Span &s, const uint16_t *x, RankGrid g, int slots) {
     rx = x, A = s.A, grid = g;
-    count.resize(grid.rows(s));
-    if (const size_t n = count.size() * A; n > capacity) {
+    rows.resize(grid.rows(s));
+    if (const size_t n = static_cast<size_t>(slots) * A; n > capacity) {
       ids.reset();
       ids = std::make_unique_for_overwrite<uint16_t[]>(n);
       capacity = n;
     }
   }
-  size_t bytes() const { return capacity * sizeof(uint16_t) + count.capacity() * sizeof(int); }
+  size_t bytes() const { return capacity * sizeof(uint16_t) + rows.capacity() * sizeof(Range); }
   uint16_t *dest(int i) { return ids.get() + static_cast<size_t>(i) * A; }
   Ranked at(int t) const {
     const size_t i = static_cast<size_t>(grid.index(t));
-    return {{rx + i * A, static_cast<size_t>(A)}, {ids.get() + i * A, static_cast<size_t>(count[i])}};
+    return {{rx + i * A, static_cast<size_t>(A)}, {ids.get() + rows[i].begin, static_cast<size_t>(rows[i].size)}};
   }
 };
 
@@ -164,6 +167,8 @@ inline void label_row(const uint16_t *rx, const Chain &c, Row &r, HeldCell *dst)
   unsigned long long s[kSums] = {};
   double gs[kGroups] = {}, ts[kEnds][kTails] = {};
   int gc[kGroups] = {}, tc[kEnds][kTails] = {};
+  if constexpr (Cells)
+    std::fill_n(dst, c.A, HeldCell{});
   for (int a = 0; a < c.A; ++a) {
     const bool ok = rx[a] != kRankNone && lb.ry[a] != kRankNone;
     factor::stat::pair_add(s, rx[a], lb.ry[a], ok);
@@ -174,7 +179,7 @@ inline void label_row(const uint16_t *rx, const Chain &c, Row &r, HeldCell *dst)
     if (p.held < 0)
       continue;
     if constexpr (Cells)
-      *dst++ = {static_cast<uint16_t>(a), static_cast<uint16_t>(g), p.ret(0)};
+      dst[a].code = static_cast<int8_t>(p.nominal >= 0 ? -(g + 1) : g + 1);
     gs[g] += p.ret(0);
     ++gc[g];
     const int e = group_end(g);
@@ -188,21 +193,15 @@ inline void label_row(const uint16_t *rx, const Chain &c, Row &r, HeldCell *dst)
   factor::stat::finish_row(s, lb.mk[c.t], gs, gc, ts, tc, lb.cap[c.t], r);
 }
 
-// rAC 逐行算, 标签侧只算开仓行。
-inline Row row_stat(const uint16_t *rx, const Chain &c, HeldCell *dst) {
-  Row r;
-  if (c.t >= c.hd.h) {
-    bool ok;
-    r.rac = corr_row(rx, rx - c.step, c.A, ok);
-    r.ok_rac = ok;
-  }
+inline void label_row(const uint16_t *rx, const Chain &c, Row &r, HeldCell *dst = nullptr) {
   if (c.hd.opens(c.t)) {
     if (dst)
       label_row<true>(rx, c, r, dst);
     else
       label_row<false>(rx, c, r, nullptr);
   }
-  return r;
+  if (dst && !r.ok)
+    std::fill_n(dst, c.A, HeldCell{});
 }
 
 } // namespace factor::stat::cpu

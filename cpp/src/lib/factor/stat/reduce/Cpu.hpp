@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -70,13 +71,26 @@ inline void prep_label(Exec &ex, const Label &lb, const Span &s, uint16_t *ry, W
   ex.rows(s.T, [&](int t0, int t1, int tid) { rank_y_rows(lb, t0, t1, s.A, ry, w.sc[static_cast<size_t>(tid)]); });
 }
 
-// 已有定向秩的路径 (设备回传 / 对拍)。
+// 设备回传 / 对拍按秩平面直排。回放可指定日内行子集, 反向只翻转这些行。
 template <class Exec>
-inline void order_ranks(Exec &ex, const Span &s, const uint16_t *rx, RankGrid grid, RankOrder &order) {
-  order.reset(s, rx, grid);
-  ex.rows(grid.rows(s), [&](int i0, int i1, int) {
-    for (int i = i0; i < i1; ++i)
-      order.count[i] = order_row(rx + static_cast<size_t>(i) * s.A, s.A, order.dest(i));
+inline void order_ranks(Exec &ex, const Span &s, const uint16_t *src, RankGrid grid, RankOrder &order, std::span<const int> times = {}, uint16_t *flip = nullptr) {
+  assert(times.empty() || grid.step == 1);
+  const int n = static_cast<int>(times.size());
+  for (int i = 0; i < n; ++i) {
+    assert(times[i] >= 0 && times[i] < s.g.S);
+    assert(std::find(times.begin(), times.begin() + i, times[i]) == times.begin() + i);
+  }
+  const int slots = n ? s.T / s.g.S * n : grid.rows(s);
+  order.reset(s, flip ? flip : src, grid, slots);
+  ex.rows(slots, [&](int i0, int i1, int) {
+    for (int i = i0; i < i1; ++i) {
+      const int t = n ? i / n * s.g.S + times[i % n] : i;
+      const size_t off = static_cast<size_t>(t) * s.A;
+      if (flip)
+        for (int a = 0; a < s.A; ++a)
+          flip[off + a] = oriented(src[off + a], kRev);
+      order.rows[t] = {i * s.A, order_row(order.rx + off, s.A, order.dest(i))};
+    }
   });
 }
 
@@ -142,7 +156,7 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
     std::fill_n(out.ric, s.rows(), std::numeric_limits<float>::quiet_NaN());
   }
   if (order)
-    order->reset(s, out.rx, out.grid);
+    order->reset(s, out.rx, out.grid, out.grid.rows(s));
   const int start = out.rx ? 0 : s.t_lo;
   using Clock = std::chrono::steady_clock;
   const auto t0 = Clock::now();
@@ -154,7 +168,7 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
       uint16_t *r = out.rx ? out.rx + static_cast<size_t>(i) * s.A : tmp;
       const int n = rank_x_row({x.v + base, x.m + base, g + base}, m.f, m.d, s.A, r, w.sc[tid], order ? order->dest(i) : nullptr);
       if (order)
-        order->count[i] = n;
+        order->rows[i] = {i * s.A, n};
       if (ric && t >= s.t_lo && t < s.t_hi())
         for (int h = 0; h < H; ++h) {
           bool ok = false;
@@ -174,11 +188,21 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
         for (int i = 0; i < H; ++i)
           out.day[static_cast<size_t>(i) * pitch + dd] = {};
       for (int t = s.t_lo + dd * S; t < s.t_lo + (dd + 1) * S; ++t) {
-        const size_t base = static_cast<size_t>(t) * s.A;
+        const uint16_t *rx = out.rx + static_cast<size_t>(t) * s.A;
+        float rac = 0.f;
+        bool ok = false;
         for (int i = 0; i < H; ++i) {
           const rule::Hold &hd = holds[i];
           const size_t j = static_cast<size_t>(i) * s.rows() + (t - s.t_lo);
-          const Row r = row_stat(out.rx + base, Chain{s, hd, L.l[i], L.eo, t}, out.held ? out.held + j * s.A : nullptr);
+          const Chain c{s, hd, L.l[i], L.eo, t};
+          // 收盘、次日开盘和次日同刻的 lag 都是 S, 调仓时刻不参与 rAC。
+          Row r;
+          if (t >= hd.h) {
+            if (!i || holds[i - 1].h != hd.h)
+              rac = corr_row(rx, rx - c.step, s.A, ok);
+            r.rac = rac, r.ok_rac = ok;
+          }
+          label_row(rx, c, r, out.held ? out.held + j * s.A : nullptr);
           out.land(j, r);
           if constexpr (consume)
             sink->row(i, t, r);

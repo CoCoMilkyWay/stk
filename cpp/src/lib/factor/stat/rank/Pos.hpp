@@ -7,9 +7,7 @@
 //       不续持 → lv (含顺延). 非交接持有期 (收盘型 / 开盘型) 无链, 自然退化为"建仓须可买, 平仓顺延".
 //   【成员层级】判据给层级而非真假: In::level(o) = 偏 o 格 (o = 行偏移 · A) 的层级, −1 = 非成员, 0..L 嵌套 (层级 j 的成员 ⊂ j − 1 的).
 //     层级 j 真持有 ⟺ 链上 (本批起至首个可买价点) 各批层级 ≥ j ⟺ held_level ≥ j. 嵌套集合一次回走同出各级.
-//   一格的出口 cell: 真持有层级 + 逐层收益; 判据族: InRank 因子组 (端组再按尾深分层) / InMask 成员位平面 /
-//     InBit 位集含某位 / InInd 母集内某行业
-//   池基准 pool_mean (与因子无关, 装载 / 造数同一份): 池内全部有标签的格各自做多 (InMask), 逐行等权 = 池均线的批收益 mk + 满仓 cap
+//   判据只管成员, 标签有效性由链统一判。无附加限制时, 池基准、个股和缓冲本共用同一条可买链。
 #pragma once
 
 #include "lib/base/os/HostDev.hpp"
@@ -54,30 +52,42 @@ struct Chain {
   }
   HOST_DEV uint8_t next(ptrdiff_t a) const { return ahead ? eo[a + step] : kEoSell; }
 
-  template <class In>
-  HOST_DEV int held_level(ptrdiff_t a, const In &in) const {
+  // 最近可买格距本格的距离。只有封板才向前走, 同一资产的各本共用。
+  HOST_DEV ptrdiff_t back(ptrdiff_t a) const {
     if (!lb.m[a])
       return -1;
-    int lv = in.level(0);
-    ptrdiff_t o = 0;
-    for (int u = t; lv >= 0 && !(eo[a + o] & kEoBuy); u -= hd.h) {
-      o -= step;
-      if (!nets(u) || !lb.m[a + o])
+    ptrdiff_t d = 0;
+    for (int u = t; !(eo[a - d] & kEoBuy); u -= hd.h) {
+      d += step;
+      if (!nets(u) || !lb.m[a - d])
         return -1;
+    }
+    return d;
+  }
+  template <class In>
+  HOST_DEV int held_level(ptrdiff_t a, const In &in) const {
+    const ptrdiff_t d = back(a);
+    if (d < 0)
+      return -1;
+    int lv = in.level(0);
+    for (ptrdiff_t o = -step; lv >= 0 && o >= -d; o -= step) {
       const int l = in.level(o);
       lv = l < lv ? l : lv;
     }
     return lv;
   }
+  template <class H2F>
+  HOST_DEV Pos position(ptrdiff_t a, int held, const H2F &h2f) const {
+    if (held < 0)
+      return {};
+    const uint8_t e = next(a);
+    const bool carry = !(e & kEoSell) && lb.m[a + step];
+    return {held, carry ? held : -1, payoff(lb, a, e, h2f)};
+  }
   template <class In, class H2F>
   HOST_DEV Pos cell(ptrdiff_t a, const In &in, const H2F &h2f) const {
-    Pos p;
-    p.held = held_level(a, in);
-    if (p.held < 0)
-      return p;
-    const uint8_t e = next(a);
-    p.y = payoff(lb, a, e, h2f);
-    if (!(e & kEoSell) && lb.m[a + step])
+    Pos p = position(a, held_level(a, in), h2f);
+    if (p.nominal >= 0)
       p.nominal = in.level(step);
     return p;
   }
@@ -99,27 +109,6 @@ struct InRank {
         l += in_tail(e, x, j);
     return l;
   }
-};
-// 成员位平面: 非 0 = 成员 (层级 0)
-struct InMask {
-  const uint8_t *p;
-  HOST_DEV int level(ptrdiff_t o) const { return p[o] ? 0 : -1; }
-};
-// 位集平面含 bit
-template <class M>
-struct InBit {
-  const M *in;
-  M bit;
-  int level(ptrdiff_t o) const { return (in[o] & bit) ? 0 : -1; }
-};
-// 位集含母集 base 且行业平面 = k
-template <class M>
-struct InInd {
-  const M *in;
-  M base;
-  const uint8_t *ind;
-  uint8_t k;
-  int level(ptrdiff_t o) const { return (in[o] & base) && ind[o] == k ? 0 : -1; }
 };
 
 } // namespace factor::stat

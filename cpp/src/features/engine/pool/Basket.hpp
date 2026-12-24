@@ -1,4 +1,4 @@
-// 逐篮子的属性建表时定 (热循环只查数组); 成员规则一条两读 (枚举 each ⇄ 验证 basket_judge); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数, 逐只枚举 (篮子, 权);
+// 逐篮子的属性建表时定 (热循环只查数组); 持仓权 Weigh 按 (周期, 权重) 降维为每资产 2×2 四数, 逐只枚举 (篮子, 权);
 //   成员两步对仗 members ⇄ drift 同出于此
 #pragma once
 
@@ -6,7 +6,6 @@
 #include "features/engine/pool/BasketTable.hpp"
 #include "features/engine/pool/Select.hpp"
 #include "lib/base/time/Date.hpp"
-#include "lib/factor/stat/rank/Pos.hpp"
 #include "lib/rule/Members.hpp"
 #include <array>
 #include <cassert>
@@ -16,21 +15,6 @@
 #include <vector>
 
 namespace features::pool {
-
-// basket_judge 验证: 一只的各篮子共用当格位集 / 行业和母集仓位。概念成分恒定, 不必逐概念走交接链。
-template <class Fn>
-auto basket_judge(const BasketTable &table, const PoolMask *in, const uint8_t *ind, Fn pos) {
-  namespace st = factor::stat;
-  constexpr PoolMask base = pool_bit(kBasketBase);
-  const auto mother = pos(st::InBit<PoolMask>{in, base});
-  return [&table, in, ind, pos, mother](size_t b) {
-    if (b == table.at_pool(kBasketBase) || b >= table.first(kGroupConcept))
-      return mother;
-    if (b < table.first(kGroupInd))
-      return pos(st::InBit<PoolMask>{in, pool_bit(table.pool_of(b))});
-    return pos(st::InInd<PoolMask>{in, pool_bit(kBasketBase), ind, static_cast<uint8_t>(b - table.first(kGroupInd) + 1)});
-  };
-}
 
 // 交易日 d 的持仓权 (权落在 d 之前的末行 q = D−1 收盘; 行情价格指数 / 回测池篮子同一式; 漂移 dr: 价 = 价格指数 / 画像 ⇄ 账 = 篮子账集):
 //   源行只按调仓周期分两档 src_[Rebal] (无 → SIZE_MAX); 一只资产至多 2×2 四个权, 按篮子 (周期, 权重) O(1) 查表

@@ -136,18 +136,37 @@ struct BasketBooks {
   bool stocks;
   size_t size() const { return nl + (stocks ? static_cast<size_t>(A) : 0); }
   void each(const st::Targets &row) const {
-    const int t = row.c.t;
+    const auto &c = row.c;
+    const int t = c.t;
     for (uint32_t j = 0; j < sel.count(); ++j) {
       const uint32_t a = sel.asset(j);
-      if (!row.c.lb.m[a])
-        continue;
       const size_t i = static_cast<size_t>(t) * A + a;
+      if (!stocks && !in[i])
+        continue;
+      const ptrdiff_t back = c.back(a);
+      if (back < 0)
+        continue;
+      const st::Pos stock = c.position(a, 0, st::cpu::H2F{});
       if (nl && in[i]) {
-        const auto judge = features::pool::basket_judge(sel.bt, in + i, ind + i, [&](const auto &j) { return row.pos(a, j); });
-        sel.each(weight[static_cast<size_t>(t - t_w)], a, in[i], [&](size_t k, size_t b, float w) { row.add(a, k, w, judge(b)); });
+        // 封板链上各日的交集就是真持有池。行业还须从买入起未变。
+        auto pools = in[i];
+        bool same = true;
+        for (ptrdiff_t d = c.step; d <= back; d += c.step) {
+          pools &= in[i - d];
+          same &= ind[i] == ind[i - d];
+        }
+        if (pools)
+          sel.each(weight[static_cast<size_t>(t - t_w)], a, pools, [&](size_t k, size_t b, float w) {
+            if (!same && sel.bt.group(b) == features::pool::kGroupInd)
+              return;
+            st::Pos pos = stock;
+            if (pos.nominal >= 0 && !sel.bt.stays(b, in[i + c.step], ind[i + c.step]))
+              pos.nominal = -1;
+            row.add(a, k, w, pos);
+          });
       }
       if (stocks)
-        row.add(a, nl + a, 1.f, row.pos(a, st::InMask{row.c.lb.m + a}));
+        row.add(a, nl + a, 1.f, stock);
     }
   }
 };
@@ -319,8 +338,8 @@ factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
     weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
   const st::Realize z(hd, static_cast<int>(ds_));
   const BasketBooks targets{sel, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A), nl, !stock_};
-  const st::TargetBatch<BasketBooks> batch[] = {{{sp, hd, lb, eo, {}, c.u0}, targets}};
-  st::book_rows(ex, batch, [&](st::BookAt at, std::span<const st::BookRow> rows) {
+  const st::BookBlock blocks[] = {{sp, hd, lb, eo, {}, c.u0}};
+  st::target_rows(ex, blocks, targets, [&](st::BookAt at, std::span<const st::BookRow> rows) {
     if (nl)
       bk.add(z, at.u, rows.first(nl));
     if (!stock_)

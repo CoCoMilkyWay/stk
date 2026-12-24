@@ -147,7 +147,7 @@ struct StatOut {
   float *ric = nullptr;   // [H][统计行], 无效 = NaN
   uint16_t *rx = nullptr; // [grid.rows(s)][A]
   RankGrid grid;
-  HeldCell *held = nullptr; // 宿主行核随 rows 写 [H][统计行][A] 的各行前缀
+  HeldCell *held = nullptr; // 宿主行核随 rows 写 [H][统计行][A]
   StatTime *time = nullptr; // 宿主计时出口, 不传入设备核
 
   bool stats() const { return day || rows || ric; }

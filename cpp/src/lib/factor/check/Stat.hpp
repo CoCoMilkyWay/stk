@@ -282,11 +282,11 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   const Span s = d.span();
   base::exec::Serial ex;
   Diff out;
-  std::vector<TargetBatch<FactorBooks>> batch;
+  BookBlock blocks[rule::kHoldCount];
   std::vector<uint8_t> seen(r.rows.size());
   for (int hi = 0; hi < d.hd.n; ++hi)
-    batch.push_back({{s, d.m.at.on(d.hd.k[hi], s.g), label_at(d, hi, nullptr), d.eo.data()}, {r.rx.data()}});
-  book_rows(ex, batch, [&](BookAt at, std::span<const BookRow> rows) {
+    blocks[hi] = {s, d.m.at.on(d.hd.k[hi], s.g), label_at(d, hi, nullptr), d.eo.data()};
+  target_rows(ex, std::span(blocks).first(d.hd.n), FactorBooks{r.rx.data()}, [&](BookAt at, std::span<const BookRow> rows) {
     const int i = at.hi * d.T + at.u;
     assert(at.hi >= 0 && at.hi < d.hd.n && at.u >= 0 && at.u < d.T && rows.size() == kFactorBooks);
     if (seen[i]++)
@@ -300,7 +300,7 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   });
   for (int hi = 0; hi < d.hd.n; ++hi)
     for (int t = 0; t < d.T; ++t)
-      if (bool(seen[hi * d.T + t]) != batch[hi].q.hd.opens(t))
+      if (bool(seen[hi * d.T + t]) != blocks[hi].hd.opens(t))
         detail::bad(out, hi * d.T + t);
   return out;
 }
@@ -340,11 +340,19 @@ inline void check_timed(Diff &out) {
     cpu::evaluate(ex, {v.data() + off, p.m.data() + off}, p.m.data() + off, mode, s, {}, {.rx = rx.data(), .grid = grid}, w, &order);
     RankOrder sorted;
     cpu::order_ranks(ex, s, rx.data(), grid, sorted);
+    // 同一份定向秩: 每日一行直接排 ⇄ 含带整面反向回放, 只排调仓行。
+    std::vector<uint16_t> src(s.n(), kRankNone), flip(s.n());
+    for (int i = 0; i < grid.rows(s); ++i)
+      for (int a = 0; a < A; ++a)
+        src[grid.time(i) * A + a] = oriented(rx[i * A + a], kRev);
+    RankOrder replay;
+    const int times[] = {row};
+    cpu::order_ranks(ex, s, src.data(), {}, replay, times, flip.data());
     for (int t = row; t < s.T; t += S)
-      if (!std::ranges::equal(order.at(t).ids, sorted.at(t).ids))
+      if (!std::ranges::equal(order.at(t).ids, sorted.at(t).ids) || !std::ranges::equal(order.at(t).ids, replay.at(t).ids) ||
+          !std::ranges::equal(order.at(t).x, replay.at(t).x))
         detail::bad(out, first + t);
-    const BufferBatch batch[] = {{q, order, books}};
-    book_rows(ex, batch, [&](BookAt at, BufAt b, const BufRow &x) {
+    buffer_rows(ex, {&q, 1}, order, {&books, 1}, [&](BookAt at, BufAt b, const BufRow &x) {
       const int u = at.u;
       ++rows;
       const int d = u / S;
@@ -385,11 +393,11 @@ inline void check_fresh(Diff &out) {
   const Impact cost{imp.data(), A, 0.05f};
   const Trades tr{{buy, cost}, {sell, cost}, true};
   BufWork w;
-  BufHeld st;
-  st.members.reset(A);
+  std::vector<double> weights;
+  w.cur.reset(A);
   for (int i = 0; i <= A; ++i) {
     for (const double cap : {1.0, 5.5}) {
-      const auto x = w.fresh(tr, cap), ref = w.book(tr, st, 0, cap, false);
+      const auto x = w.fresh(tr, cap), ref = w.book(tr, weights, 0, cap, false);
       if (x.count != ref.count)
         detail::bad(out, i);
       detail::cmp1(out, x.ret, ref.ret, {}, i);
@@ -398,9 +406,9 @@ inline void check_fresh(Diff &out) {
         detail::cmp1(out, x.flow[f], ref.flow[f], {}, i);
     }
     if (i < A) {
-      st.members.mark(i, 1);
-      ++st.members.count[0];
-      w.mem.push_back({static_cast<uint32_t>(i), {(i - 3) * 0.01f, 0.f}});
+      w.cur.mark(i, 1);
+      ++w.cur.count[0];
+      w.mem.push_back({static_cast<uint32_t>(i), {(i - 3) * 0.01f, 0.f}, 0, 1, 0});
     }
   }
 }
@@ -432,8 +440,7 @@ inline Diff compare_buffer() {
     RankOrder order;
     cpu::order_ranks(ex, s, rx.data() + first * A, {}, order);
     int rows = 0;
-    const BufferBatch batch[] = {{q, order, books}};
-    book_rows(ex, batch, [&](BookAt at, BufAt b, const BufRow &x) {
+    buffer_rows(ex, {&q, 1}, order, {&books, 1}, [&](BookAt at, BufAt b, const BufRow &x) {
       const int u = at.u;
       if (b != only)
         return;
@@ -460,11 +467,31 @@ inline Diff compare_buffer() {
   check_timed(out);
   check_fresh(out);
 
+  // 同一只票, 续持取名义值, 换出取平仓值。无有效相关的行不能残留持仓。
+  const auto check_cells = [&](float expect) {
+    std::vector<uint16_t> ry(T * A, kRankNone);
+    const int i = start * A;
+    ry[i] = kRankMax, ry[i + 1] = 0;
+    rx[i + 1] = 0;
+    const Chain chain{{T, A, hd.g}, hd, label_of(p, ry.data()), eo.data(), start};
+    HeldCell held[A];
+    Row r;
+    cpu::label_row(rx.data() + i, chain, r, held);
+    if (!r.ok || held[0].group() != end_group(kTop) || held[1].group() != end_group(kBot))
+      detail::bad(out, i);
+    detail::cmp1(out, held[0].ret(p, i), expect, {}, i);
+    rx[i + 1] = kRankMax;
+    r = {};
+    cpu::label_row(rx.data() + i, chain, r, held);
+    if (r.ok || std::ranges::any_of(held, [](HeldCell c) { return c.group() >= 0; }))
+      detail::bad(out, i);
+  };
+  check_cells(0.125f);
   // 两只等权的端组: 0 换出且卖不出。收益按顺延 25%, 交接漂移按名义 12.5%。
   rx[(start + 1) * A] = kRankNone;
+  check_cells(0.25f);
   const BookBlock q{{T, A, hd.g}, hd, label_of(p), eo.data()};
-  const TargetBatch<FactorBooks> batch[] = {{q, {rx.data()}}};
-  book_rows(ex, batch, [&](BookAt at, std::span<const BookRow> rows) {
+  target_rows(ex, {&q, 1}, FactorBooks{rx.data()}, [&](BookAt at, std::span<const BookRow> rows) {
     const BookRow &x = rows[kTop * kLevels];
     if (at.u == start)
       detail::cmp1(out, x.ret, 0.125, {}, at.u);

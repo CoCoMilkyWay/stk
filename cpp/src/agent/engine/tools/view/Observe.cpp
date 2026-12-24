@@ -227,7 +227,7 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
       const int td = t - t % seg;
       const size_t base = static_cast<size_t>(t) * static_cast<size_t>(A);
       fxv.clear(), ey.clear(), hy.clear(), buy.clear(), hg.clear();
-      std::span<const HeldCell> held = cv.cells(r);
+      const auto held = cv.cells(r);
       for (std::vector<double> &v : bv)
         v.clear();
       for (int a = 0; a < A; ++a) {
@@ -249,8 +249,8 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
         if (!std::all_of(one.begin(), one.end(), [](double x) { return std::isfinite(x); }))
           continue;
         fxv.push_back(rank_of_r16(cv.rx[k])), ey.push_back(static_cast<double>(h2f(lb.lv[k])) - market);
-        const HeldCell *hc = seek(held, a);
-        hy.push_back(hc ? static_cast<double>(hc->ret) : 0.0), buy.push_back(hc ? 1 : 0), hg.push_back(hc ? hc->g : -1);
+        const HeldCell hc = held[a];
+        hy.push_back(hc.ret(lb, k)), buy.push_back(hc.code != 0), hg.push_back(hc.group());
         for (size_t j = 0; j < M; ++j)
           bv[j].push_back(one[j]);
       }
@@ -306,20 +306,23 @@ void FactorScan::chunk(const ChunkView &cv, alpha::factors::Lease &F) {
     std::span<const HeldCell> prev;
     if (r && u % seg)
       prev = cv.cells(r - 1);
-    for (const HeldCell &hc : cv.cells(r)) {
-      const int end = hc.g == kG20 ? 0 : hc.g == kG1 ? 1
-                                                     : -1;
+    const auto held = cv.cells(r);
+    for (int a = 0; a < A; ++a) {
+      const int g = held[a].group();
+      const int end = g == kG20 ? 0 : g == kG1 ? 1
+                                               : -1;
       if (end < 0)
         continue;
-      cells[static_cast<size_t>(end)].push_back({hc.a, u, hc.ret - mk, mark_of(price, t, hc.a).m});
-      if (const HeldCell *last = seek(prev, hc.a); last && last->g == hc.g)
+      const size_t k = static_cast<size_t>(t) * A + a;
+      cells[static_cast<size_t>(end)].push_back({a, u, held[a].ret(lb, k) - mk, mark_of(price, t, a).m});
+      if (!prev.empty() && prev[a].group() == g)
         continue;
       EvRec rec{.d0 = u / seg};
       rec.v.fill(NAN);
       for (size_t j = 0; j < pts.size(); ++j) {
         const int to = t + pts[j].second, uto = u + pts[j].second;
         if (to >= 0 && to < T && uto >= 0 && uto < total_T)
-          rec.v[j] = static_cast<float>(ret(hc.a, std::max(t, to), std::min(t, to)));
+          rec.v[j] = static_cast<float>(ret(a, std::max(t, to), std::min(t, to)));
       }
       evs[static_cast<size_t>(end)].push_back(rec);
     }

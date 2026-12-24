@@ -94,7 +94,7 @@ void mini(const Curves &lines, ImVec2 p, ImVec2 size, float peak) {
   const auto point = [&](size_t s, float y) {
     return ImVec2(p.x + (static_cast<float>(s) + 0.5f) * size.x / kSlots, p.y + size.y - 1.f - (size.y - 2.f) * y / peak);
   };
-  constexpr size_t width = static_cast<size_t>(kSparkCellW);
+  constexpr size_t width = static_cast<size_t>(kAmountCellW);
   ImDrawList *dl = ImGui::GetWindowDrawList();
   band(*dl, lines, width, point);
   const Curve &l = lines.front();
@@ -185,7 +185,7 @@ double amount_last(const AmountCol &c, const Source &src) {
 }
 
 void amount_draw(AmountCol &c, const Source &src) {
-  const ImVec2 size = spark_size();
+  const ImVec2 size = spark_size(kAmountCellW);
   const AmountView v = amount_of(c, src);
   Curves lines{{
       {"当日", {1.f, 213.f / 255.f, 79.f / 255.f, 1.f}, {}},

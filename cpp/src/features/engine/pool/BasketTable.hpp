@@ -61,6 +61,12 @@ public:
   std::string name(size_t b) const { return stem_[b] + weight_suffix(weight_[b]); }
 
   // 成员规则 (一条两读): 子池 p = in 含 p; 行业 k = in 含母集 ∧ ind = k; 概念 k = in 含母集 ∧ k ∈ cs (概念成分恒定)
+  // 已属本篮子, 换行只须复核子池和行业。
+  bool stays(size_t b, PoolMask in, uint8_t ind) const {
+    if (b < first(kGroupInd))
+      return in & pool_bit(pool_of(b));
+    return (in & pool_bit(kBasketBase)) && (b >= first(kGroupConcept) || static_cast<size_t>(ind) == b - first(kGroupInd) + 1);
+  }
   //   each  枚举: 一只一日所属的篮子 fn(b) (b 升序; in = 当日所在的子池位集, ind = 源行行业, cs = 所属概念 (概念表下标升序))
   template <class Fn>
   void each(PoolMask in, uint8_t ind, std::span<const uint16_t> cs, Fn &&fn) const {

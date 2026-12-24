@@ -80,11 +80,12 @@ struct Row {
   uint16_t tail_n[kEnds][kTails] = {}; // 两端尾部真持有只数
   uint8_t ok = 0, ok_rac = 0;
 };
-// 行内按资产升序, 有效前缀长度 = 各组真持有数之和。
+// 观察平面与标签同轴。0 = 空仓, 正负分别取平仓 / 名义标签, 绝对值 = 组号 + 1。
 struct HeldCell {
-  uint16_t a, g;
-  float ret;
+  int8_t code;
+  int group() const { return (code < 0 ? -code : code) - 1; }
+  float ret(const LabelPlanes &lb, size_t i) const { return code ? cpu::h2f((code < 0 ? lb.nv : lb.lv)[i]) : 0.f; }
 };
-static_assert(kMaxA <= UINT16_MAX && kGroups <= UINT16_MAX);
+static_assert(kMaxA <= UINT16_MAX && kGroups <= INT8_MAX && sizeof(HeldCell) == 1);
 
 } // namespace factor::stat

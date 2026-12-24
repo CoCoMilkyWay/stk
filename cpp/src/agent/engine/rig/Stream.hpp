@@ -11,7 +11,6 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -21,13 +20,6 @@ namespace agent::stream {
 
 // ---- 分块流式观察核: 装载前核日期 → 跳过无关块 → 块内全核 DAG + Stat → 原地归约 ----
 using st::HeldCell;
-
-// 行核和消费方都按资产升序，游标只前进。
-inline const HeldCell *seek(std::span<const HeldCell> &row, int a) {
-  while (!row.empty() && row.front().a < a)
-    row = row.subspan(1);
-  return !row.empty() && row.front().a == a ? &row.front() : nullptr;
-}
 
 struct ChunkView {
   const alpha::factors::Job &job;
@@ -43,8 +35,7 @@ struct ChunkView {
   int size() const { return t_hi - t_lo; }
   std::span<const HeldCell> cells(size_t r) const {
     assert(held && r < rows.size());
-    const auto &n = rows[r].n;
-    return {held + r * blk.s.A, std::accumulate(n, n + st::kGroups, size_t{0})};
+    return {held + r * blk.s.A, static_cast<size_t>(blk.s.A)};
   }
   double value(size_t i, size_t k) const {
     const auto *p = feature_pl[i];
@@ -70,7 +61,7 @@ struct LookP : alpha::factors::ProbeBase {
   bool want = false; // 要真持有的格
   std::vector<st::Row> rows;
   std::span<const float> ric;
-  std::unique_ptr<HeldCell[]> storage; // 每行独占 A 格, 只写持有前缀
+  std::unique_ptr<HeldCell[]> storage;
   size_t capacity = 0;
   const uint16_t *rx = nullptr; // [blk.T][A] 已定向 (高 = 做多端)
   void open(const alpha::factors::Ctx &c, st::StatOut &out) {

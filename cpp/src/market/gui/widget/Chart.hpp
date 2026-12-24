@@ -183,9 +183,10 @@ SessionSet overlay_shade(const OverlayState &st);
 //      0 轴居中, 各日按当天开盘处分红绿 (高于开盘红 / 低于绿), 日界淡竖线; 悬停 = 竖线 + 提示 (该处时刻 + 读数, 同叠加图口径).
 //      一列一份 SparkCol (LineCol, 同叠加图): 口径变 → 列的横轴 (墙钟变换 / 域 / 日界) 重建、各行的线清空; 各行的线按键留 (源 + 墙钟分钟), 画到 / 排序到才算 ----
 inline constexpr float kSparkCellW = 64.0f; // 列宽 [px] (高 = 行高)
-inline ImVec2 spark_size() { return {kSparkCellW, ImGui::GetTextLineHeight()}; }
-// 当前表 (表头之前) 设走势列: 定宽 kSparkCellW (格可见才画, 列宽不随画没画变; 表格格里只占位) — Lines 右表 / ASSET 表同一设法
-inline void spark_column(const char *name) { ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed, kSparkCellW); }
+inline constexpr float kAmountCellW = kSparkCellW * 0.5f;
+inline ImVec2 spark_size(float width = kSparkCellW) { return {width, ImGui::GetTextLineHeight()}; }
+// 迷你图列定宽, 格可见才画, 列宽不随画没画变。
+inline void spark_column(const char *name, float width = kSparkCellW) { ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed, width); }
 // 一行的线
 struct Spark {
   kit::SparkBins bins;

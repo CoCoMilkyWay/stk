@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,7 @@ inline bool reserve_tape(Job &j, size_t roots, bool fixed = false) {
   const double daily = (HoldP::bytes(H) + TurnP::bytes(H)).at(dom_shape(j.dm, j.seg())) * directed * (fixed ? 2 : 1);
   const double labels = 2 + 7 * H + sizeof(uint16_t) * rule::kAmtCount * rule::kSideCount;
   const Bytes scratch{.cell = static_cast<double>(sizeof(uint16_t) * (fixed ? 2 : 1)),
-                      .row = static_cast<double>(sizeof(int) + H * sizeof(float))};
+                      .row = static_cast<double>(sizeof(factor::stat::RankOrder::Range) + H * sizeof(float))};
   double work = 0.0, block = 0.0;
   for (const Chunk &k : j.P.chunks) {
     const Span s{k.days() * j.seg(), k.width(j.A()), factor::geo_of(j.seg())};
@@ -109,33 +110,21 @@ struct ReplayPass {
         return Rc::Cancel;
       const Ctx c{F.S.ex, b, lab, work, r.mode};
       const uint16_t *src = r.tape.blocks[b.k].get();
-      const uint16_t *rx = src;
       {
         const Measure elapsed{b.ms.eval.rank};
-        if (r.flip)
-          rx = work.ranks(s.n());
-        work.order.reset(s, rx, {});
-        bool selected[factor::kSegMax] = {};
+        int times[rule::kHoldCount], n = 0;
         for (int hi = 0; hi < lab.hd.n; ++hi) {
           const int row = c.hd(hi).row;
           if (row < 0) {
-            std::fill_n(selected, s.g.S, true);
+            n = 0;
             break;
           }
-          selected[row] = 1;
+          if (std::find(times, times + n, row) == times + n)
+            times[n++] = row;
         }
-        c.ex.rows(s.T, [&](int lo, int hi, int) {
-          for (int t = lo; t < hi; ++t) {
-            if (!selected[t % s.g.S])
-              continue;
-            const size_t start = static_cast<size_t>(t) * s.A;
-            if (r.flip)
-              for (int a = 0; a < s.A; ++a)
-                work.rx[start + a] = st::oriented(src[start + a], st::kRev);
-            work.order.count[t] = st::cpu::order_row(rx + start, s.A, work.order.dest(t));
-          }
-        });
+        st::cpu::order_ranks(c.ex, s, src, {}, work.order, std::span(times).first(n), r.flip ? work.ranks(s.n()) : nullptr);
       }
+      const uint16_t *rx = work.order.rx;
       RootView v{.rx = rx, .order = &work.order};
       if (peak || r.flip) {
         const Measure elapsed{b.ms.eval.stat};
