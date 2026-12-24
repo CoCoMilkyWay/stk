@@ -135,8 +135,7 @@ struct BasketBooks {
   size_t nl;
   bool stocks;
   size_t size() const { return nl + (stocks ? static_cast<size_t>(A) : 0); }
-  void each(const st::Targets &row) const {
-    const auto &c = row.c;
+  void select(const st::Chain &c, st::Targets &row) const {
     const int t = c.t;
     for (uint32_t j = 0; j < sel.count(); ++j) {
       const uint32_t a = sel.asset(j);
@@ -338,7 +337,7 @@ factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
     weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
   const BasketBooks targets{sel, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A), nl, !stock_};
   const st::BookBlock block{sp, hd, lb, eo, c.u0};
-  st::target_rows(ex, block, targets, [&](const st::BookAt &at, size_t b, const st::BookRow &x) {
+  block.targets(ex, targets, [&](const st::BookAt &at, size_t b, const st::BookRow &x) {
     if (b < nl)
       bk.add(at, static_cast<int>(b), x);
     else

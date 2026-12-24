@@ -1,16 +1,4 @@
-// Engine — 因子评估引擎 (Run / Search / Inspect / Portfolio / Agent 观察共用; 作业层 open_job ⇄ run_job 在 Load, 篮子消费者在 Ledger):
-//   森林 Forest: 去重算子 DAG + 一次性解析的 LeafId 表 + 因子根 (逐根评估口径 Mode, 经 Stat) + 可选纯表达式根 (直取平面, 不经 Stat);
-//     根集 Roots 按条目登记 (一次 add 一个条目; 因子根按 规范串 × 口径 去重, 纯表达式根随后) 后种成森林批 (每张 ≤ kBatch 个因子根, 纯表达式根在末张之末).
-//   双后端同构 Backend<Cpu | Gpu> (挂在进程唯一 Store::exec 上跨文件 / 跨趟常驻复用, 内存与显存纳入 Store 统一预算):
-//     kBatch / kRanks (森林批大小 / 宿主定秩)
-//     bind(blk) / release() / drop()
-//     walk_dag(cancel, d, leaves, need, visit) / eval<Ps>(cancel, F, need, ps, on_node, on_step)
-//     with_backend<Ps>: 运行时分派, 只在块内 (要真持有格的探针组恒 CPU); 调用方不见后端类型
-//   森林消费者 ForestPass<Ps> (与篮子消费者 Ledger.hpp BasketPass 逐件对仗, 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j); run_job 驱动):
-//     构造 (作用域 + 持有期 + 非空根集 + 探针设参) 即种森林批 + 定后端; need() = 森林批对装载与预算的要求 (调用方按需改了再交 open_job: Search 每趟候选数 / Inspect 整期一块 / Agent 观察另加);
-//     块 = bind → 森林批逐张 eval_block (唯一的块内评估: 值域核 → 走 DAG + 各因子根 Stat 进探针; 调仓时刻逐根随 Mode::at); 末块后好根 finish;
-//     结局一律按条目: why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取)
-//   择时 (Result.hpp timed) = 同一作业两趟: 每行一批那一趟的 peak (日内 rIC 峰, 钉住的照钉) → 按调仓时刻再一趟 (Run / Inspect 同一形)
+// ForestPass 逐块执行森林批。后端共用装配与收尾, 只分 DAG 求值、定秩与统计。
 #pragma once
 
 #include "alpha/engine/factors/evaluate/Forest.hpp"
@@ -44,79 +32,41 @@ struct Gpu {};
 template <class B>
 class Backend;
 
-template <class D>
 class BackendBase {
 public:
   base::exec::ForkJoin &ex() const { return ex_; }
-  const Block &block() const {
-    assert(c_ && "先 bind");
-    return *c_;
-  }
-  template <class Ps, class Node, class Step>
-  bool eval(const std::atomic<bool> &cancel, const Forest &F, const uint8_t *need, std::span<Ps> ps, Node &&on_node, Step &&on_step) {
-    assert(ps.size() == F.size());
-    return self().walk_dag(cancel, F.d, F.leaves, need, [&](int i, double ms) {
-      on_node(i, ms);
-      if (const std::vector<int> &ks = F.at[static_cast<size_t>(i)]; !ks.empty())
-        roots(F, ks, ps, on_step);
-      return !cancel.load(std::memory_order_relaxed);
-    });
-  }
+  Ctx context(const factor::stat::Mode &m) { return {ex_, *c_, labels_, work_, m}; }
 
 protected:
   explicit BackendBase(base::exec::ForkJoin &ex) : ex_(ex) {}
-  D &self() { return static_cast<D &>(*this); }
-  // 块上的标签 (同块各根共用; 评估口径逐根在 Ctx::m)
-  factor::stat::Labels labels() const {
-    const factor::stat::Labels L = labels_of(block().y);
-    factor::stat::assert_labels(L, block().s.g.S, false);
-    return L;
+  void bind_block(const Block &c) {
+    c_ = &c;
+    labels_ = c.y.hd.n ? labels_of(c.y) : factor::stat::Labels{};
+    if (labels_.hd.n)
+      factor::stat::assert_labels(labels_, c.s.g.S, false);
   }
 
   base::exec::ForkJoin &ex_;
   const Block *c_ = nullptr;
+  factor::stat::Labels labels_;
   const factor::expr::Dag *d_ = nullptr;
   RootWork work_;
-
-private:
-  // 同一节点到根的因子根 ks: 逐根 open → view (Stat 出 RootView) → close
-  template <class Ps, class Step>
-  void roots(const Forest &F, const std::vector<int> &ks, std::span<Ps> ps, Step &on_step) {
-    const factor::stat::Labels L = labels();
-    const uint8_t need = Ps::need(block().last);
-    if (D::kRanks || (need & kNeedX))
-      work_.rank.ensure(block().s.A, ex_.threads());
-    for (const int k : ks) {
-      Ps &p = ps[static_cast<size_t>(k)];
-      const Ctx cx{ex_, block(), L, work_, F.r[static_cast<size_t>(k)].m};
-      auto out = p.open(cx);
-      out.time = &block().ms.eval;
-      if (Ps::kOrderOnly && L.hd.n == 1 && cx.hd(0).row >= 0)
-        out.grid = factor::stat::RankGrid::daily(block().s, cx.hd(0).row);
-      if (!out.rx && ((need & (kNeedRx | kNeedOrder)) || (D::kRanks && (Ps::kRows || out.day || out.rows))))
-        out.rx = work_.rx.write(out.grid.cells(block().s));
-      RootView v = self().view(F, k, cx, need, p, out);
-      v.rx = need & kNeedRx ? out.rx : nullptr;
-      v.order = need & kNeedOrder ? &work_.order : nullptr;
-      v.ric = {out.ric, static_cast<size_t>(block().s.rows())};
-      p.close(cx, v);
-      on_step(k);
-    }
-  }
 };
 
 template <>
-class Backend<Cpu> : public BackendBase<Backend<Cpu>> {
-  friend class BackendBase<Backend<Cpu>>;
-
+class Backend<Cpu> : public BackendBase {
 public:
   static constexpr const char *kName = "cpu";
   static constexpr int kBatch = 64; // Search 一张森林的候选数上限 (宿主槽池)
-  static constexpr bool kRanks = true;
+  static constexpr bool kGpu = false;
 
   explicit Backend(base::exec::ForkJoin &ex) : BackendBase(ex) {}
 
-  void bind(const Block &c) { c_ = &c; }
+  void bind(const Block &c, std::span<const Forest> fs, bool) {
+    bind_block(c);
+    if (fs.front().size())
+      work_.rank.ensure(c.s.A, ex_.threads());
+  }
   void drop() {
     hp_ = factor::eval::cpu::HostPool{};
     work_ = {};
@@ -135,23 +85,20 @@ public:
   }
 
   template <class Visit>
-  bool walk_dag(const std::atomic<bool> &cancel, const factor::expr::Dag &d, std::span<const LeafId> leaves, const uint8_t *need, Visit &&visit) {
-    in_ = leaves_of(block(), leaves);
-    d_ = &d;
+  bool walk_dag(const Forest &f, const uint8_t *need, Visit &&visit) {
+    in_ = leaves_of(*c_, f.leaves);
+    d_ = &f.d;
     const Span &sh = c_->s;
-    return factor::eval::cpu::walk(ex_, d, in_, hp_, sc_, sh.T, sh.A, sh.g.S, c_->y.gate, need, [&](int i, const auto &, double ms) {
-      return visit(i, ms) && !cancel.load(std::memory_order_relaxed);
-    });
+    return factor::eval::cpu::walk(ex_, f.d, in_, hp_, sc_, sh.T, sh.A, sh.g.S, c_->y.gate, need, visit);
   }
   const factor::HostPlane *plane(int i) const { return factor::eval::cpu::plane_at(*d_, in_, hp_, i); }
 
-private:
   template <class Ps>
-  RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p, factor::stat::StatOut out) {
+  void evaluate(const Forest &F, int k, const Ctx &cx, Ps &p, factor::stat::StatOut out, RootView &v) {
+    constexpr unsigned need = Ps::kNeed;
     const int i = F.d.roots[static_cast<size_t>(k)];
     const factor::stat::Span &s = c_->s;
     const factor::HostPlane *rp = plane(i);
-    RootView v;
     const factor::stat::Plane x{rp->v.data(), rp->m.data()};
     auto *order = need & kNeedOrder ? &work_.order : nullptr;
     if constexpr (Ps::kRows)
@@ -159,34 +106,32 @@ private:
     else
       factor::stat::cpu::evaluate(ex_, x, c_->y.gate, cx.m, s, cx.L, out, work_.rank, order);
     v.x = {(need & kNeedX) != 0 ? rp->v.data() : nullptr, (need & kNeedMask) != 0 ? rp->m.data() : nullptr};
-    if ((need & kNeedAlpha) != 0) {
+    if ((need & kNeedAlpha) && c_->last) {
       const factor::HostPlane *ap = plane(F.r[k].alpha);
       v.alpha = {ap->v.data(), ap->m.data()};
     }
-    return v;
   }
 
+private:
   std::vector<const factor::HostPlane *> in_;
   factor::eval::cpu::HostPool hp_;
   std::vector<factor::Arena> sc_;
 };
 
 template <>
-class Backend<Gpu> : public BackendBase<Backend<Gpu>> {
-  friend class BackendBase<Backend<Gpu>>;
-
+class Backend<Gpu> : public BackendBase {
 public:
   static constexpr const char *kName = "gpu";
   static constexpr int kBatch = 8; // Search 一张森林的候选数上限 (设备槽池)
-  static constexpr bool kRanks = false;
+  static constexpr bool kGpu = true;
 
   explicit Backend(base::exec::ForkJoin &ex) : BackendBase(ex) { assert(factor::eval::gpu::available() && "GPU 后端不可用"); }
   ~Backend() { release_vram(); }
   Backend(const Backend &) = delete;
   Backend &operator=(const Backend &) = delete;
 
-  void bind(const Block &c) {
-    c_ = &c;
+  void bind(const Block &c, std::span<const Forest> fs, bool stat) {
+    bind_block(c);
     const size_t n = c.s.n();
     if (n != n_) {
       release_vram();
@@ -203,6 +148,7 @@ public:
       factor::eval::gpu::upload_to(session_, gate_, nullptr, c.y.gate);
       x_gen_ = c.x_gen;
     }
+    prepare(fs, stat);
   }
   void drop() {
     work_ = {};
@@ -245,21 +191,20 @@ public:
   }
 
   template <class Visit>
-  bool walk_dag(const std::atomic<bool> &cancel, const factor::expr::Dag &d, std::span<const LeafId> leaves, const uint8_t *need, Visit &&visit) {
-    inputs(leaves);
+  bool walk_dag(const Forest &f, const uint8_t *need, Visit &&visit) {
+    const auto &d = f.d;
+    inputs(f.leaves);
     if (d.n_slots > static_cast<int>(dp_.slots.size()))
       evict_unused_x((static_cast<size_t>(d.n_slots) - dp_.slots.size()) * (sizeof(float) + 1) * n_);
     d_ = &d;
     const Span &sh = c_->s;
-    return factor::eval::gpu::walk(session_, d, dev_, dp_, sh.T, sh.A, sh.g.S, gate_, need, [&](int i, const auto &, double ms) {
-      return visit(i, ms) && !cancel.load(std::memory_order_relaxed);
-    });
+    return factor::eval::gpu::walk(session_, d, dev_, dp_, sh.T, sh.A, sh.g.S, gate_, need, visit);
   }
 
   // 同口径候选的根槽同时存活, 一个批核产出 [候选][档][块统计日]。
   void candidates(const Forest &f, std::span<Probes<HoldP>> ps, std::span<const std::string> dead) {
     namespace st = factor::stat;
-    const st::Labels lab = labels();
+    const st::Labels &lab = labels_;
     const Span &s = c_->s;
     const factor::eval::gpu::DevPlane *x[kBatch];
     int count = 0;
@@ -279,11 +224,9 @@ public:
     for (size_t i = 0; i < ps.size(); ++i) {
       if (!dead[i].empty())
         continue;
-      const Ctx cx{ex_, *c_, lab, work_, f.r[i].m};
-      const auto out = ps[i].open(cx);
+      const auto out = ps[i].open(context(f.r[i].m));
       for (size_t h = 0; h < H; ++h, src += D)
         std::copy_n(src, D, out.day + h * out.pitch);
-      ps[i].close(cx, {});
     }
   }
 
@@ -413,11 +356,14 @@ private:
     }
   }
 
+public:
   template <class Ps>
-  RootView view(const Forest &F, int k, const Ctx &cx, uint8_t need, Ps &p, factor::stat::StatOut out) {
+  void evaluate(const Forest &F, int k, const Ctx &cx, Ps &p, factor::stat::StatOut out, RootView &v) {
+    constexpr unsigned need = Ps::kNeed;
     static_assert(!Ps::kCells, "真持有格只在宿主行核里交");
+    if constexpr (need & kNeedX)
+      work_.rank.ensure(c_->s.A, ex_.threads());
     session(cx.L, Ps::kStat);
-    RootView v;
     const factor::stat::Span &s = c_->s;
     const int H = cx.L.hd.n;
     const size_t n = s.n();
@@ -443,7 +389,7 @@ private:
       ex_.rows(s.days(), [&](int d0, int d1, int) {
         for (int t = s.t_lo + d0 * s.g.S; t < s.t_lo + d1 * s.g.S; ++t)
           for (int hi = 0; hi < H; ++hi) {
-            const size_t at = static_cast<size_t>(hi) * s.rows() + (t - s.t_lo);
+            const size_t at = factor::stat::StatOut::row_index(s, hi, t);
             out.land(at, rows_[at]);
             p.row(hi, t, rows_[at]);
           }
@@ -464,13 +410,13 @@ private:
       factor::eval::gpu::download(session_, at(node), x, m);
       return {x, m};
     };
-    if (need & kNeedAlpha)
+    if ((need & kNeedAlpha) && c_->last)
       v.alpha = read(F.r[k].alpha, av_, am_, true, true);
     if (need & (kNeedX | kNeedMask))
       v.x = v.alpha.m && F.r[k].alpha == i ? v.alpha : read(i, xv_, mask_, need & kNeedX, need & kNeedMask);
-    return v;
   }
 
+private:
   size_t n_ = 0;
   uint64_t x_gen_ = 0, x_tick_ = 0;
   factor::eval::gpu::Session *session_ = nullptr;
@@ -534,8 +480,21 @@ inline int batch_of(bool gpu) { return gpu ? Backend<Gpu>::kBatch : Backend<Cpu>
 // 值域核: dead [d.roots] 进出 (已坏的根不再核, 新坏的填因); need [节点] = 好根子树; → 好根数
 int plan_forest(base::exec::ForkJoin &ex, const Block &c, const Forest &F, std::span<std::string> dead, std::vector<uint8_t> &need);
 
-// 唯一的块内评估 (先 bind): 值域核 → 走 DAG + 各好因子根 Stat 进探针 ps [F.size()]; ms[k] += 因子根 k 子树算子 wall.
-//   进度: 本森林 = 要算的算子节点 + 好因子根
+// 节点出槽前消费根, 只有合批候选保留全部根槽到图末。
+template <class E, class Ps>
+void eval_root(E &eng, const Forest &f, int k, Ps &p) {
+  const Ctx c = eng.context(f.r[k].m);
+  auto out = p.open(c);
+  out.time = &c.b.ms.eval;
+  if (Ps::daily(c.L.hd, c.m))
+    out.grid = factor::stat::RankGrid::daily(c.b.s, c.hd(0).row);
+  if (!out.rx && Ps::ranks(E::kGpu))
+    out.rx = c.work.rx.write(out.grid.cells(c.b.s));
+  RootView v = c.view(Ps::kNeed & kNeedRx ? out.rx : nullptr, Ps::kNeed & kNeedOrder ? &c.work.order : nullptr, out.ric);
+  eng.evaluate(f, k, c, p, out, v);
+  p.close(c, v);
+}
+
 template <class E, class Ps>
 Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std::string> dead, std::span<Ps> ps, std::span<double> ms) {
   assert(ps.size() == Fr.size() && ms.size() == Fr.size() && dead.size() == Fr.d.roots.size());
@@ -550,59 +509,47 @@ Rc eval_block(E &eng, Lease &F, const Block &c, const Forest &Fr, std::span<std:
     n += dead[k].empty();
   F.progress.begin(base::Phase::Running, n);
   std::vector<double> wall(nd.size(), 0.0);
-  const auto node = [&](int i, double t) {
-    if (nd[static_cast<size_t>(i)].op < 0)
-      return;
-    wall[static_cast<size_t>(i)] += t;
-    c.ms.dag += t;
-    F.progress.publish(1);
-  };
-  const bool ok = [&] {
-    if constexpr (std::is_same_v<E, Backend<Gpu>> && std::is_same_v<Ps, Probes<HoldP>>) {
-      if (Fr.candidates > 1) {
-        if (!eng.walk_dag(F.cancel, Fr.d, Fr.leaves, need.data(), [&](int i, double t) {
-              node(i, t);
-              return true;
-            }))
-          return false;
-        eng.candidates(Fr, ps, dead);
-        F.progress.publish(std::ranges::count_if(dead, [](const auto &why) { return why.empty(); }));
-        return true;
-      }
+  constexpr bool candidates = E::kGpu && std::is_same_v<Ps, Probes<HoldP>>;
+  const bool batch = candidates && Fr.candidates > 1;
+  const bool ok = eng.walk_dag(Fr, need.data(), [&](int i, const auto &, double t) {
+    if (nd[i].op >= 0) {
+      wall[i] = t;
+      c.ms.dag += t;
+      F.progress.publish(1);
     }
-    return eng.eval(F.cancel, Fr, need.data(), ps, node, [&](int) { F.progress.publish(1); });
-  }();
+    if (!batch)
+      for (const int k : Fr.at[i])
+        if (dead[k].empty()) {
+          eval_root(eng, Fr, k, ps[k]);
+          F.progress.publish(1);
+        }
+    return !F.cancel.load(std::memory_order_relaxed);
+  });
+  if (!ok)
+    return Rc::Cancel;
+  if constexpr (candidates)
+    if (batch) {
+      eng.candidates(Fr, ps, dead);
+      F.progress.publish(std::ranges::count_if(dead, [](const auto &why) { return why.empty(); }));
+    }
   for (size_t k = 0; k < Fr.size(); ++k)
     if (dead[k].empty())
       for (const int i : Fr.sub[k])
         ms[k] += wall[static_cast<size_t>(i)];
-  return ok ? Rc::Ok : Rc::Cancel;
+  return Rc::Ok;
 }
 
-// 探针设参缺省: 无
-struct NoSet {
-  template <class P>
-  void operator()(P &) const {}
-};
-
-// 森林的块消费者 + 森林作业的全部状态 (⇄ BasketPass; 构造即定, 契约 need() / init(F, j) / block(F, 块) / finish(j), run_job 驱动):
-//   构造: 作用域 sc + 持有期 hd + 非空根集 rs (条目: 因子根 ⇄ 纯表达式根) + 探针设参 set (每个因子根的探针组一份, 评前设参数字段) → 种森林批 + 定后端
-//     (要格的探针组 / 有纯表达式根 → CPU, 否则按作用域). 作业可按别的需求先开, 本消费者直接跑: Search 的候选 (模板的 need) / 择时第二趟 (第一趟的).
-//   结局一律按条目 e (Roots::add 的返回): why (坏因) / probes (探针组) / fill (EvalStat) / peak (择时调仓时刻) ⇄ plane (纯表达式根的块上平面, 块后钩子里取).
-//   森林批 = 根号相接的若干张森林, 因子根依次对上探针组; 纯表达式根只在末张之末. 块 = 按后端 bind → 森林批逐张 eval_block; 因子根全坏 = Broken
+// 按条目取结果, 按去重后的根配探针。纯表达式根只在末张之末, 留槽给 tap。
 template <class Ps>
 class ForestPass {
 public:
-  template <class Set = NoSet>
-  ForestPass(const FactorScope &sc, const rule::Holds &hd, Roots rs, Set &&set = {})
+  ForestPass(const FactorScope &sc, const rule::Holds &hd, Roots rs)
       : sc_(sc), hd_(hd), roots_(std::move(rs)), gpu_(sc.gpu && !Ps::kCells && roots_.plain.empty()),
-        fs_(roots_.plant(*sc.ft, batch_of(gpu_), Ps::need(true) & kNeedX)), ps_(roots_.r.size()) {
+        fs_(roots_.plant(*sc.ft, batch_of(gpu_), Ps::kNeed & kNeedX)), ps_(roots_.r.size()) {
     assert(hd_.n > 0 && !fs_.empty() && "森林须有根");
     if constexpr (std::is_same_v<Ps, Probes<HoldP>>)
       if (gpu_ && ps_.size() > 1 && std::ranges::all_of(roots_.r, [&](const Root &r) { return r.m == roots_.r.front().m; }))
         batch_stat(static_cast<int>(fs_.front().size()));
-    for (Ps &p : ps_)
-      set(p);
   }
   bool single_stat() {
     if (fs_.front().candidates == 1)
@@ -618,8 +565,8 @@ public:
     const int R = static_cast<int>(ps_.size()), look = roots_.look(sc_.ft->seg);
     const FeatureTable &ft = *sc_.ft;
     const int H = R && Ps::kStat ? hd_.n : 0;
-    const uint8_t bits = R ? Ps::need(true) : 0;
-    Need n{.y = {.hd = hd_, .imp = Ps::imp, .ry = H && !gpu},
+    const unsigned bits = R ? Ps::kNeed : 0;
+    Need n{.y = {.hd = hd_, .imp = bool(bits & kNeedImpact), .ry = H && !gpu},
            .bands = R ? bands_of(look, hd_, ft.seg) : Bands{.front = (look + ft.seg - 1) / ft.seg},
            .compact = roots_.plain.empty() && !Ps::kCells && !(bits & kNeedX)};
     for (const Ps &p : ps_)
@@ -635,10 +582,10 @@ public:
         n.work.cell = std::max(n.work.cell, kPlaneBytes * f.d.n_slots);
     }
     // 同一张工作平面跨根复用。只有各根均固定调仓时, 才按每日一行排预算。
-    const bool daily = Ps::kOrderOnly && hd_.n == 1 && std::ranges::all_of(roots_.r, [&](const Root &r) { return r.m.at.r[hd_.k[0]] >= 0; });
+    const bool daily = R && std::ranges::all_of(roots_.r, [&](const Root &r) { return Ps::daily(hd_, r.m); });
     const double frac = daily ? 1.0 / ft.seg : 1.0;
     const double ranks = frac * sizeof(uint16_t);
-    if ((bits & (kNeedRx | kNeedOrder)) || (!gpu && (bits & (kNeedRows | kNeedDay))))
+    if (R && Ps::ranks(gpu))
       n.work.cell += ranks;
     if (bits & kNeedOrder)
       n.work = n.work + Bytes{.cell = ranks, .row = frac * sizeof(factor::stat::RankOrder::Range)};
@@ -677,9 +624,7 @@ public:
   }
   Rc block(Lease &F, const Block &c) {
     return with_backend<Ps>(F, gpu_, [&](auto &eng) {
-      eng.bind(c);
-      if constexpr (std::is_same_v<std::remove_cvref_t<decltype(eng)>, Backend<Gpu>>)
-        eng.prepare(fs_, Ps::kStat);
+      eng.bind(c, fs_, Ps::kStat);
       for (size_t b0 = 0, i = 0; const Forest &Fr : fs_) {
         F.progress.at(base::ProgressLevel::Forest, ++i, fs_.size());
         const size_t m = Fr.size();
@@ -709,7 +654,6 @@ public:
   Ps &probes(int e) { return ps_[factor_root(e)]; }
   const Ps &probes(int e) const { return ps_[factor_root(e)]; }
   double eval_ms(int e) const { return ms_[factor_root(e)]; }
-  size_t root_count() const { return ps_.size(); }
   std::span<Ps> all_probes() { return ps_; }
   // 好的因子条目 e 的 EvalStat (Ps = EvalProbes<...>, 作业跑完之后): 探针组填, 作用域与子树 wall 由本消费者补
   const Tod &tod(int e) const { return probes(e).template at<IcPdfP>().tod; }

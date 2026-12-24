@@ -497,13 +497,13 @@ struct PickBooks {
   const size_t *src;
   int stride;
   size_t size() const { return kWeights; }
-  void each(const factor::stat::Targets &row) const {
-    const int r = row.c.t;
+  void select(const factor::stat::Chain &c, factor::stat::Targets &row) const {
+    const int r = c.t;
     const uint64_t *bits = mem + static_cast<size_t>(r) * stride;
     for (int i = 0; i < stride; ++i)
       for (uint64_t m = bits[i]; m; m &= m - 1) {
         const uint32_t a = 64 * i + std::countr_zero(m);
-        const auto p = row.pos(a, InPick{bits + i, m & -m, row.c.A, stride});
+        const auto p = c.cell(a, InPick{bits + i, m & -m, c.A, stride}, factor::stat::cpu::H2F{});
         if (p.held < 0)
           continue;
         for (int w = 0; w < kWeights; ++w)
@@ -546,7 +546,7 @@ void perf(const Strip &t, Rebal rb, const Pick &pick, Perf &b) {
   const PickBooks books{t, mem.data(), src.data(), static_cast<int>(stride)};
   base::exec::Serial ex;
   b.reset(kWeights, sp.T, false);
-  st::target_rows(ex, q, books, [&](const st::BookAt &at, size_t w, const st::BookRow &x) { b.add(at, static_cast<int>(w), x); });
+  q.targets(ex, books, [&](const st::BookAt &at, size_t w, const st::BookRow &x) { b.add(at, static_cast<int>(w), x); });
 }
 
 size_t Picks::src(PoolId p, base::Ymd d) const {

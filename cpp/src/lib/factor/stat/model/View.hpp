@@ -51,7 +51,8 @@ struct RankGrid {
     assert(t % step == first);
     return t / step;
   }
-  int rows(const Span &s) const { return s.T / step; }
+  HOST_DEV int rows(const Span &s) const { return s.T / step; }
+  HOST_DEV int stat_rows(const Span &s) const { return s.rows() / step; }
   size_t cells(const Span &s) const { return s.n() / step; }
 };
 

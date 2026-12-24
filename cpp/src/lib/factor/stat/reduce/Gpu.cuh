@@ -32,15 +32,20 @@ namespace k {
 
 __global__ void stat_ric(const uint16_t *rx, Span s, Labels L, Mode m, RankGrid grid, float *ric) {
   const int lane = threadIdx.x & 31, i = blockIdx.x * kWarps + (threadIdx.x >> 5), hi = blockIdx.y;
-  if (i >= s.rows())
+  if (i >= grid.stat_rows(s))
     return;
-  const int t = s.t_lo + i;
+  const int t = s.t_lo + grid.time(i);
+  // 每个 warp 只算一个采样点; rIC 按原行轴落, 同段其余行无效。
+  if (grid.step > 1)
+    for (int r = lane; r < grid.step; r += 32)
+      if (r != grid.first)
+        ric[i * grid.step + r] = StatOut::kMissing;
   bool ok = false;
   float v = 0.f;
   if (m.at.on(L.hd.k[hi], s.g).opens(t))
     v = dev::corr_row(rx + static_cast<size_t>(grid.index(t)) * s.A, L.l[hi].ry + static_cast<size_t>(t) * s.A, s.A, ok, lane);
   if (lane == 0)
-    ric[static_cast<size_t>(hi) * s.rows() + i] = ok ? v : __int_as_float(0x7fc00000);
+    ric[StatOut::row_index(s, hi, t)] = ok ? v : StatOut::kMissing;
 }
 
 __global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, Span s, Labels L, Mode m, int R, int NB, StatOut out) {
@@ -62,13 +67,8 @@ __global__ void __launch_bounds__(kWB, 2) stat_days(const uint16_t *rx, int C, S
   for (int t = t_begin; t < t_end; ++t) {
     const size_t base = static_cast<size_t>(t) * A;
     const Row r = dev::row_stat(rxc + base, Chain{s, hd, lb, L.eo, t}, sh.gs[warp], sh.gc[warp], lane);
-    if (lane == 0) {
-      const size_t i = static_cast<size_t>(hi) * s.rows() + (t - s.t_lo);
-      if (out.rows)
-        out.rows[i] = r;
-      if (out.ric)
-        out.ric[i] = r.ok ? r.ric : __int_as_float(0x7fc00000);
-    }
+    if (lane == 0)
+      out.land(StatOut::row_index(s, hi, t), r);
     if (!out.day)
       continue;
     if (lane == 0)
@@ -100,7 +100,7 @@ inline void accum(const Span &s, const uint16_t *rx, int C, const Labels &L, con
   factor::stat::assert_span(s);
   factor::stat::assert_labels(L, s.g.S, true);
   const bool only = !out.day && !out.rows;
-  const int n = only ? s.rows() : n_parts(s, C);
+  const int n = only ? out.grid.stat_rows(s) : n_parts(s, C);
   const dim3 grid(static_cast<unsigned>((C * n + kWarps - 1) / kWarps), static_cast<unsigned>(L.hd.n));
   if (only) {
     assert(out.grid.step == 1 || (L.hd.n == 1 && m.at.on(L.hd.k[0], s.g).row == out.grid.first));

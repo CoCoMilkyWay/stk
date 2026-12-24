@@ -1,6 +1,6 @@
 // BookBlock → sink(批次, 本号, 账目)。宿主专用, precise-math。
-//   target_rows 按日切目标权 (两端 / 篮子 / 个股 / 选池) → BookAt × 本号 × BookRow
-//   buffer_rows 按链切实持权 (缓冲 / 组合)              → BookAt × BufAt × BufRow
+//   targets 按日切目标权 (两端 / 篮子 / 个股 / 选池) → BookAt × 本号 × BookRow
+//   buffers 按链切实持权 (缓冲 / 组合)              → BookAt × BufAt × BufRow
 //   两侧共用交接链、净差成交、漂移平仓。收益记平仓行, 流水记建仓行, 费率在 Fee::parts 现乘。
 #pragma once
 
@@ -59,13 +59,11 @@ struct BookAt : Realize {
 struct BookHold {
   rule::Hold hd;
   Label lb;
-  bool cross() const { return hold_kind(hd.id) == rule::HoldKind::Same; }
-  int stride() const { return hd.row < 0 ? 1 : hd.g.S; }
-  bool linked() const { return hold_offset(hd.id) && hd.h >= stride(); }
-  int lanes() const { return linked() ? hd.lap() : 1; }
-  int first(int day) const { return day + std::max(0, hd.row); }
-  int chains(const Span &s) const { return lanes() * (cross() ? 1 : s.days()); }
+  int lanes() const { return hd.linked() ? hd.lap() : 1; }
+  int chains(const Span &s) const { return lanes() * (hd.cross() ? 1 : s.days()); }
 };
+
+struct BufBooks;
 
 struct BookBlock {
   Span s;
@@ -83,18 +81,30 @@ struct BookBlock {
     for (int i = 0; i < size; ++i)
       holds[i] = {rows.on(L.hd.k[i], s.g), L.l[i]};
   }
-  Chain chain(int hi, int t) const { return {s, holds[hi].hd, holds[hi].lb, eo, t}; }
-  BookAt at(int hi, int part, int t) const { return {{holds[hi].hd, u0 + t}, hi, part, t}; }
+  template <class Exec, class Books, class Sink>
+  void targets(Exec &ex, const Books &books, Sink &&sink) const;
+  template <class Exec, class Sink>
+  void buffers(Exec &ex, const RankOrder &order, std::span<BufBooks> books, Sink &&sink) const;
+
+private:
   Price price(int t) const {
     assert(t >= 0 && t < s.T && "价点须在块内");
     const size_t i = static_cast<size_t>(t) * s.A;
     return {eo + i, imp.at(i)};
   }
-  Trades trades(int hi, int t) const {
-    const rule::Hold &hd = holds[hi].hd;
-    const bool settle = !hd.nets(t + hd.h);
-    return {price(t), settle && hd.exit_e(t) ? price(hd.exit(t)) : Price{}, settle};
-  }
+  struct Part {
+    const BookBlock &block;
+    const BookHold &q;
+    int hi, part;
+    Chain chain(int t) const { return {block.s, q.hd, q.lb, block.eo, t}; }
+    BookAt at(int t) const { return {{q.hd, block.u0 + t}, hi, part, t}; }
+    Trades trades(int t) const {
+      const rule::Hold &hd = q.hd;
+      // 是否整批平仓只由几何决定, 不能把块尾当成链尾。
+      const bool settle = !hd.nets(t + hd.h);
+      return {block.price(t), settle && hd.exit_e(t) ? block.price(hd.exit(t)) : Price{}, settle};
+    }
+  };
   // 分片号只由几何决定, 不随线程抢单顺序变化。
   template <class Exec, class Jobs, class Run>
   void parts(Exec &ex, Jobs jobs, Run run) const {
@@ -103,54 +113,50 @@ struct BookBlock {
       const int hi = i % size, part = i / size;
       const int total = jobs(hi), width = (total + n - 1) / n, first = part * width;
       if (first < total)
-        run(hi, part, first, std::min(first + width, total));
+        run(Part{*this, holds[hi], hi, part}, first, std::min(first + width, total));
     });
   }
 };
 
 // 一批目标按 (资产, 本号) 排列, 同一份格位既能记本批收益, 又能交给下一批漂移。
-struct Slot {
+struct Target {
   uint32_t a, b;
   float w, ret, mark;
   uint64_t key() const { return static_cast<uint64_t>(a) << 32 | b; }
 };
-struct Slots {
+struct Targets {
   struct Total {
     double raw = 0, den = 0, value = 1;
   };
-  std::vector<Slot> cells;
+  std::vector<Target> cells;
   std::vector<Total> sum;
-  double weight(const Slot &x) const { return x.w / sum[x.b].den; }
+  double weight(const Target &x) const { return x.w / sum[x.b].den; }
+  void reset(size_t n) {
+    cells.clear();
+    sum.assign(n, {});
+  }
+  void limit(size_t b, double cap) { sum[b].den = cap; }
+  void add(uint32_t a, size_t b, float w, const Pos &p) {
+    for (int l = 0; l <= p.held; ++l, ++b) {
+      assert(b < sum.size() && w > 0.f);
+      const Target x{a, static_cast<uint32_t>(b), w, p.ret(l), p.y.mark};
+      assert(cells.empty() || cells.back().key() < x.key());
+      cells.push_back(x);
+      sum[b].raw += w;
+    }
+  }
   void drift_values() {
-    for (const Slot &x : cells)
+    for (const Target &x : cells)
       sum[x.b].value += weight(x) * x.mark;
   }
 };
 
-struct Targets {
-  const Chain &c;
-  Slots &out;
-
-  template <class In>
-  Pos pos(uint32_t a, const In &in) const { return c.cell(a, in, cpu::H2F{}); }
-  void limit(size_t b, double cap) const { out.sum[b].den = cap; }
-  void add(uint32_t a, size_t b, float w, const Pos &p) const {
-    for (int l = 0; l <= p.held; ++l, ++b) {
-      assert(b < out.sum.size() && w > 0.f);
-      const Slot x{a, static_cast<uint32_t>(b), w, p.ret(l), p.y.mark};
-      assert(out.cells.empty() || out.cells.back().key() < x.key());
-      out.cells.push_back(x);
-      out.sum[b].raw += w;
-    }
-  }
-};
-
-inline void turn_row(const Trades &tr, const Slots &cur, const Slots &pre, BookRow *out) {
+inline void turn_row(const Trades &tr, const Targets &cur, const Targets &pre, BookRow *out) {
   auto i = cur.cells.begin(), j = pre.cells.begin();
   while (i != cur.cells.end() || j != pre.cells.end()) {
     const uint64_t k = i == cur.cells.end() ? UINT64_MAX : i->key();
     const uint64_t p = j == pre.cells.end() ? UINT64_MAX : j->key();
-    const Slot &s = k <= p ? *i : *j;
+    const Target &s = k <= p ? *i : *j;
     const double x = k <= p ? cur.weight(*i) : 0.0;
     const double y = p <= k ? drift(pre.weight(*j), j->mark, pre.sum[s.b].value) : 0.0;
     tr.rebalance(out[s.b].flow, s.a, x - y);
@@ -164,33 +170,30 @@ inline void turn_row(const Trades &tr, const Slots &cur, const Slots &pre, BookR
   }
 }
 
-// 账集 size() 给本数, each(row) 按 (资产, 本号) 升序给目标。交接两侧共用当行满仓线。
+// 账集 size() 给本数, select(chain, targets) 按 (资产, 本号) 升序给目标。交接两侧共用当行满仓线。
 // 同刻型逐链走, 只补链首前批。分钟型保留各链末批, 按建仓行序出账。
 template <class Exec, class Books, class Sink>
-inline void target_rows(Exec &ex, const BookBlock &block, const Books &books, Sink &&sink) {
+void BookBlock::targets(Exec &ex, const Books &books, Sink &&sink) const {
   const size_t B = books.size();
   assert(B > 0 && B <= INT32_MAX);
-  const Span &s = block.s;
-  const auto select = [&](const Chain &c, Slots &out) {
-    out.cells.clear();
-    out.sum.assign(B, {});
-    books.each(Targets{c, out});
-  };
-  block.parts(ex, [&](int) { return s.days(); }, [&](int hi, int part, int d0, int d1) {
-    const BookHold &q = block.holds[hi];
-    Slots cur;
-    std::vector<Slots> prior(q.cross() ? 1 : q.lanes());
+  parts(ex, [&](int) { return s.days(); }, [&](const Part &p, int d0, int d1) {
+    const rule::Hold &hd = p.q.hd;
+    Targets cur;
+    std::vector<Targets> prior(hd.cross() ? 1 : p.q.lanes());
     std::vector<BookRow> out(B);
-    const int begin = q.first(s.t_lo + d0 * s.g.S), end = s.t_lo + d1 * s.g.S;
-    const auto emit = [&](int t, Slots &pre) {
-      const Chain c = block.chain(hi, t);
-      const Trades tr = block.trades(hi, t);
+    const int begin = hd.first(s.t_lo + d0 * s.g.S), end = s.t_lo + d1 * s.g.S;
+    const auto emit = [&](int t, Targets &pre) {
+      const Chain c = p.chain(t);
+      const Trades tr = p.trades(t);
       const bool net = c.nets(t);
       if (!net)
         pre.cells.clear();
-      else if (t - q.hd.h < begin)
-        select(block.chain(hi, t - q.hd.h), pre);
-      select(c, cur);
+      else if (t - hd.h < begin) {
+        pre.reset(B);
+        books.select(p.chain(t - hd.h), pre);
+      }
+      cur.reset(B);
+      books.select(c, cur);
       for (size_t b = 0; b < B; ++b) {
         const double cap = cur.sum[b].den;
         cur.sum[b].den = book_den(cur.sum[b].raw, cap);
@@ -202,43 +205,68 @@ inline void target_rows(Exec &ex, const BookBlock &block, const Books &books, Si
       if (tr.settle)
         cur.drift_values();
       turn_row(tr, cur, pre, out.data());
-      const BookAt at = block.at(hi, part, t);
+      const BookAt at = p.at(t);
       for (size_t b = 0; b < B; ++b) {
         sink(at, b, out[b]);
         out[b] = {};
       }
       std::swap(cur, pre);
     };
-    if (q.cross()) {
-      for (int first = begin; first < std::min(end, begin + q.hd.h); first += q.stride())
-        for (int t = first; t < end; t += q.hd.h)
+    if (hd.cross()) {
+      for (int first = begin; first < std::min(end, begin + hd.h); first += hd.stride())
+        for (int t = first; t < end; t += hd.h)
           emit(t, prior.front());
     } else {
-      for (int t = begin; t < end; t += q.stride())
-        if (q.hd.opens(t))
+      for (int t = begin; t < end; t += hd.stride())
+        if (hd.opens(t))
           emit(t, prior[t % prior.size()]);
     }
   });
 }
 
 // ---- 常用账集 ----
+// 稀疏候选与缓冲成员都按资产升序出账, 不按信号序累加浮点数。
+template <class Fn>
+inline void each_asset(std::span<const uint64_t> active, Fn &&fn, std::span<const uint64_t> other = {}) {
+  assert(other.empty() || other.size() == active.size());
+  for (size_t i = 0; i < active.size(); ++i)
+    for (uint64_t bits = active[i] | (other.empty() ? 0 : other[i]); bits; bits &= bits - 1)
+      fn(static_cast<uint32_t>(64 * i + std::countr_zero(bits)));
+}
+
 // 因子两端 × 层级 (本号 b = e · kLevels + l): rx = 块首的已定向 r16, 层级满仓 = cap · level_frac(l)
 inline constexpr int kFactorBooks = kEnds * kLevels;
 struct FactorBooks {
-  const uint16_t *rx = nullptr;
+  const uint16_t *rx;
+  const RankOrder *order = nullptr;
   size_t size() const { return static_cast<size_t>(kFactorBooks); }
-  void each(const Targets &row) const {
-    const double cap = row.c.lb.cap[row.c.t];
+  void select(const Chain &c, Targets &row) const {
+    const double cap = c.lb.cap[c.t];
     for (int b = 0; b < kFactorBooks; ++b)
       row.limit(b, cap * level_frac(b % kLevels));
-    const uint16_t *x = rx + static_cast<size_t>(row.c.t) * row.c.A;
-    for (int a = 0; a < row.c.A; ++a) {
-      if (x[a] == kRankNone)
-        continue;
-      const int g = group_of(x[a]), e = group_end(g);
-      if (e >= 0)
-        row.add(a, e * kLevels, 1.f, row.pos(a, InRank{x + a, g}));
+    const uint16_t *x = rx + static_cast<size_t>(c.t) * c.A;
+    const auto add = [&](uint32_t a) {
+      const int g = group_of(x[a]);
+      row.add(a, group_end(g) * kLevels, 1.f, c.cell(a, InRank{x + a, g}, cpu::H2F{}));
+    };
+    // 判优只要秩; 已为缓冲排过序时只取首尾两段。
+    if (!order) {
+      for (int a = 0; a < c.A; ++a)
+        if (x[a] != kRankNone && group_end(group_of(x[a])) >= 0)
+          add(a);
+      return;
     }
+    const auto [r, ids] = order->at(c.t);
+    assert(r.data() == x && c.A <= kMaxA);
+    uint64_t mask[(kMaxA + 63) / 64];
+    const size_t n = (c.A + 63) / 64;
+    std::fill_n(mask, n, 0);
+    const auto mark = [&](uint16_t a) { mask[a / 64] |= uint64_t{1} << (a % 64); };
+    for (size_t i = 0; i < ids.size() && group_of(x[ids[i]]) == end_group(kTop); ++i)
+      mark(ids[i]);
+    for (size_t i = ids.size(); i && group_of(x[ids[i - 1]]) == end_group(kBot); --i)
+      mark(ids[i - 1]);
+    each_asset({mask, n}, add);
   }
 };
 
@@ -270,9 +298,7 @@ struct BufMembers {
   template <class Fn>
   void each(Fn &&fn, const BufMembers *other = nullptr) const {
     assert(!other || other->in.size() == in.size());
-    for (size_t i = 0; i < active.size(); ++i)
-      for (uint64_t bits = active[i] | (other ? other->active[i] : 0); bits; bits &= bits - 1)
-        fn(static_cast<uint32_t>(64 * i + std::countr_zero(bits)));
+    each_asset(active, fn, other ? std::span(other->active) : std::span<const uint64_t>{});
   }
 };
 
@@ -363,13 +389,13 @@ struct BufBooks {
         return;
     v.n[v.size++] = b.n;
   }
-  static BufBooks grid(const BookHold &q) {
+  static BufBooks grid(const rule::Hold &hd) {
     BufBooks b;
     b.size = kBufRowN;
     for (int r = 0; r < b.size; ++r) {
       BufBands &row = b.rows[r];
       row.r = r;
-      row.size = q.linked() ? kBufs : 1;
+      row.size = hd.linked() ? kBufs : 1;
       for (int n = 0; n < row.size; ++n)
         row.n[n] = n;
     }
@@ -505,56 +531,53 @@ struct BufWork {
 
 // 同刻型按评估期行 mod h 切链; 分钟型在日界断链; 不交接的各档共用一本。
 template <class Exec, class Sink>
-inline void buffer_rows(Exec &ex, const BookBlock &block, const RankOrder &order, std::span<BufBooks> state, Sink &&sink) {
-  assert(state.size() == static_cast<size_t>(block.size));
-  const Span &s = block.s;
+void BookBlock::buffers(Exec &ex, const RankOrder &order, std::span<BufBooks> state, Sink &&sink) const {
+  assert(state.size() == static_cast<size_t>(size));
   int starts[rule::kHoldCount];
-  const auto jobs = [&](int hi) { return state[hi].size * block.holds[hi].chains(s); };
-  for (int hi = 0; hi < block.size; ++hi) {
-    const BookHold &q = block.holds[hi];
+  const auto jobs = [&](int hi) { return state[hi].size * holds[hi].chains(s); };
+  for (int hi = 0; hi < size; ++hi) {
+    const rule::Hold &hd = holds[hi].hd;
     BufBooks &books = state[hi];
     assert(jobs(hi) > 0);
-    starts[hi] = q.cross() && books.held.empty() ? 0 : s.t_lo;
-    if (q.cross() && s.t_back)
+    starts[hi] = hd.cross() && books.held.empty() ? 0 : s.t_lo;
+    if (hd.cross() && s.t_back)
       books.held.resize(jobs(hi));
     assert(books.held.empty() || static_cast<int>(books.held.size()) == jobs(hi));
   }
-  block.parts(ex, jobs, [&](int hi, int part, int j0, int j1) {
-    const BookHold &q = block.holds[hi];
-    BufBooks &books = state[hi];
-    const rule::Hold &hd = q.hd;
-    const int stride = q.stride(), lanes = q.lanes(), start = starts[hi];
-    const bool cross = q.cross(), linked = q.linked();
+  parts(ex, jobs, [&](const Part &p, int j0, int j1) {
+    BufBooks &books = state[p.hi];
+    const rule::Hold &hd = p.q.hd;
+    const int stride = hd.stride(), lanes = p.q.lanes(), start = starts[p.hi];
     BufWork w;
     BufHeld local;
     for (int j = j0; j < j1; ++j) {
       const BufBands &bands = books.rows[j % books.size];
       const int k = j / books.size;
       const int day = start + k / lanes * s.g.S;
-      const int lane = cross ? ((k - (block.u0 + start) / stride) % lanes + lanes) % lanes : k % lanes;
-      const int first = q.first(day + lane * stride);
-      const int end = cross ? s.t_hi() : day + s.g.S;
+      const int lane = hd.cross() ? ((k - (u0 + start) / stride) % lanes + lanes) % lanes : k % lanes;
+      const int first = hd.first(day + lane * stride);
+      const int end = hd.cross() ? s.t_hi() : day + s.g.S;
       BufHeld &st = books.held.empty() ? local : books.held[j];
       // 首块前带只预热名单; 后续块的链末同时带有资金。
       const bool carried = !books.held.empty() && !st.members.in.empty();
-      if (carried && !block.remap.empty())
-        w.remap(st.members, block.remap, s.A);
+      if (carried && !remap.empty())
+        w.remap(st.members, remap, s.A);
       bool funded = carried && std::ranges::any_of(st.w, [](const auto &weights) { return !weights.empty(); });
       bool ready = false;
-      for (int t = first; t < end; t += linked ? hd.h : stride) {
+      for (int t = first; t < end; t += hd.linked() ? hd.h : stride) {
         if (!hd.opens(t))
           continue;
-        const Chain c = block.chain(hi, t);
+        const Chain c = p.chain(t);
         if (!ready)
           w.select(c, order, bands, carried && c.nets(t) ? &st.members : nullptr, w.cur);
         if (c.ahead)
-          w.select(block.chain(hi, t + hd.h), order, bands, &w.cur, w.next);
+          w.select(p.chain(t + hd.h), order, bands, &w.cur, w.next);
         if (t >= s.t_lo) {
-          const Trades tr = block.trades(hi, t);
-          const double cap = bands.at(0).cap(q.lb.cap[t]);
-          const BookAt at = block.at(hi, part, t);
+          const Trades tr = p.trades(t);
+          const double cap = bands.at(0).cap(c.lb.cap[t]);
+          const BookAt at = p.at(t);
           w.members(c, funded ? &st.members : nullptr);
-          if (linked) {
+          if (hd.linked()) {
             for (int i = 0; i < bands.size; ++i)
               sink(at, bands.at(i), w.book(tr, st.w[i], i, cap, c.ahead));
             funded = c.ahead;

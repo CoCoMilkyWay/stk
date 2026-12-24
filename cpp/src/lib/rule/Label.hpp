@@ -239,13 +239,18 @@ struct Hold {
   int h = 1;    // 独立样本口径的行数 (lag / 交接间距): 分钟型 = n / N; close / T+1开 = 一段 S 行; T+N 同刻 = N 段
   int row = -1; // 调仓时刻 (段内行): 只此行开仓 (每日一批); −1 = 每行一批
 
+  // 从段首枚举候选行, 是否开仓仍由 opens 定。
+  HOST_DEV constexpr int first(int day) const { return day + (row < 0 ? 0 : row); }
+  HOST_DEV constexpr int stride() const { return row < 0 ? 1 : g.S; }
+  HOST_DEV constexpr bool linked() const { return hold_offset(id) && h >= stride(); }
+  HOST_DEV constexpr bool cross() const { return hold_kind(id) == HoldKind::Same; }
   // 行 t 开仓: 在调仓时刻上 (缺省每行), 且非段末尾部 (分钟型 exit 锚点越过最后可成交锚点 (持有期缩短) / 收盘型 entry 越过 (即建即平) → 不开仓; 日级型恒开)
   HOST_DEV constexpr bool opens(int t) const {
     const HoldKind k = hold_kind(id);
     return (row < 0 || seg_row(t, g) == row) && !((k == HoldKind::Min || k == HoldKind::Close) && g.minute(seg_row(t, g)) + (k == HoldKind::Min ? hold_n(id) : 0) > kLastAnchorRow);
   }
   // t 值的重叠折算行数 (样本 = 开仓行): 每行一批 = h; 每日一批 = 一批跨过的交易日数 ⌈h / S⌉
-  HOST_DEV constexpr int lap() const { return row < 0 ? h : (h + g.S - 1) / g.S; }
+  HOST_DEV constexpr int lap() const { return (h + stride() - 1) / stride(); }
   // 交接: 行 t 建仓与行 t − h 平仓是同一价点 (偏移型恒是, 锚点型从不); 行 t − h 在不在块内由调用方 (Stat Chain) 判
   HOST_DEV constexpr bool nets(int t) const { return hold_offset(id) && opens(t) && opens(t - h); }
   // 平仓行: 行 t (≥ 0) 这一批的平仓价点所在行 (收益在此实现). 偏移型 = t + h; 收盘型 = 当日末行; T+N 开盘型 = D+N 日 open_row. 顺延不改实现行

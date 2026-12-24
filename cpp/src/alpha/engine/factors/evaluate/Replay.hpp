@@ -22,7 +22,7 @@ namespace alpha::factors {
 
 // 按原块保留含带 r16, 不拼接重叠区。一次文件作业内复用, 不持有 X / Y 或设备槽。
 struct RankTapeP : ProbeBase {
-  static constexpr uint8_t need(bool) { return kNeedRx; }
+  static constexpr unsigned kNeed = kNeedRx;
   bool record = false;
   std::vector<std::unique_ptr<uint16_t[]>> blocks;
   void open(const Ctx &c, factor::stat::StatOut &out) {
@@ -125,12 +125,11 @@ struct ReplayPass {
         st::cpu::order_ranks(c.ex, s, src, {}, work.order, std::span(times).first(n), r.flip ? work.rx.write(s.n()) : nullptr);
       }
       const uint16_t *rx = work.order.rx;
-      RootView v{.rx = rx, .order = &work.order};
+      RootView v = c.view(rx, &work.order, nullptr);
       if (peak || r.flip) {
         const Measure elapsed{b.ms.eval.stat};
         const auto out = r.out.open(c);
-        const size_t d = static_cast<size_t>(b.u_lo() / s.g.S);
-        st::cpu::replay(c.ex, s, lab, c.m, rx, r.base.days.data() + d, out, work.rank);
+        st::cpu::replay(c.ex, s, lab, c.m, rx, r.base.block(b), out, work.rank);
         v.ric = {out.ric, static_cast<size_t>(s.rows())};
         r.out.at<IcPdfP>().close(c, v);
       }

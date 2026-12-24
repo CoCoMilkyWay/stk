@@ -20,7 +20,7 @@ using detail::Horizon;
 using text::bp2;
 
 struct RicP : alpha::factors::ProbeBase {
-  static constexpr uint8_t need(bool) { return alpha::factors::kNeedRic; }
+  static constexpr unsigned kNeed = alpha::factors::kNeedRic;
   int hi = -1;
   Acc out;
   void close(const alpha::factors::Ctx &c, const alpha::factors::RootView &v) {

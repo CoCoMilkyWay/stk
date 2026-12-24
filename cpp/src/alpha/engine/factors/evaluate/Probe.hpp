@@ -1,11 +1,4 @@
-// Probe — 探针层 (一个根的一种输出; 双层严格对仗生命周期): Load 之上, Engine 之下 (与篮子作业 Ledger 互不依赖).
-//   趟级: init(Job)  ⇄ finish(Job)           (收作业上下文; 一趟首块前一次定形/置初值, 末块后好根一次收尾; 常驻 bytes)
-//   块级: open(Ctx, StatOut) ⇄ close(Ctx, RootView): 先给写视图, 再收读视图。逐行 / 逐格归约在两者之间。
-//   产出一律自持: 调用方评前设参数字段, 评完 move 走产出 (无外部落点).
-//   逐格 LandCellsP / 逐日 HoldP ⇄ TurnP / 逐批 BufGridP ⇄ BufBookP。
-//   逐根 CoverP / AlphaP, 逐持有期 HoldP / TurnP / BufGridP / IcPdfP
-//     → 评估探针组 EvalProbes<X...>::fill → EvalStat (作用域与子树 wall 由 Engine.hpp ForestPass::fill 补);
-//   全期 summarize / 分年 stat_of 同用 Sum::finish 与 turn_ann (分年一律 by_year, 只在 years_of 汇成 YearStat).
+// 每根一组探针。趟级 init ⇄ finish 自持结果, 块级 open ⇄ close 借写 / 读视图。
 #pragma once
 
 #include "alpha/engine/factors/load/Job.hpp" // Block / Job / LedgerLines
@@ -43,17 +36,18 @@ void cover_rows(base::exec::ForkJoin &ex, const factor::stat::RankOrder &order, 
 void alpha_dist(base::exec::ForkJoin &ex, const float *v, const uint8_t *m, const uint16_t *rx, int T, int A, int d, AlphaDist &o);
 MiniPdf mini_pdf_of(const math::distribution::AggPdf &p);
 
-// ---- 探针契约与折叠容器 Probes<P...> ----
-// 根要交给探针的东西: 一级整行 (含 rIC) / 只逐行 rIC / 已定向秩 / 因子掩码 / alpha 平面 / 因子值
-enum NeedBit : uint8_t {
-  kNeedRows = 1,
-  kNeedRx = 2,
-  kNeedMask = 4,
-  kNeedAlpha = 8,
-  kNeedX = 16,
-  kNeedRic = 32,
-  kNeedOrder = 64,
-  kNeedDay = 128
+// 同一份需求决定装载、预算与执行。整行交给 row, 逐格观察由宿主直写。
+enum Output : unsigned {
+  kNeedDay = 1 << 0,
+  kNeedRows = 1 << 1,
+  kNeedRic = 1 << 2,
+  kNeedCells = 1 << 3,
+  kNeedRx = 1 << 4,
+  kNeedOrder = 1 << 5,
+  kNeedMask = 1 << 6,
+  kNeedX = 1 << 7,
+  kNeedAlpha = 1 << 8,
+  kNeedImpact = 1 << 9
 };
 
 // 日内逐时刻 rIC: [hd][段内行] 的 ok 行 rIC 之和 / 行数 (择时据每行一批那一趟的它定调仓时刻; 因子表小图 / Inspect 日内 rIC 读它)
@@ -100,14 +94,9 @@ struct RootWork {
   factor::stat::cpu::Workspace rank;
   factor::stat::RankOrder order;
   factor::stat::BlockBuffer<uint16_t> rx;
-  std::vector<float> ric;
-
-  float *lines(int H, const Span &s) {
-    if (const size_t n = static_cast<size_t>(H) * s.rows(); ric.size() < n)
-      ric.resize(n);
-    return ric.data();
-  }
-  double bytes() const { return static_cast<double>(order.bytes() + rx.bytes() + ric.capacity() * sizeof(float)); }
+  factor::stat::BlockBuffer<float> ric;
+  float *lines(int H, const Span &s) { return ric.write(static_cast<size_t>(H) * s.rows()); }
+  double bytes() const { return static_cast<double>(order.bytes() + rx.bytes() + ric.bytes()); }
 };
 
 // 块级上下文 (open / close 共用; 趟级 = Job): 块 b (形 b.s / 评估期行 b.u0 · b.u_lo() / 末块 b.last / 门控 b.y.gate / 冲击平面 b.y.imp) + 块上的标签 L (同块各根共用) + 评估口径 m (逐根)
@@ -119,6 +108,9 @@ struct Ctx {
   factor::stat::Mode m;
   rule::Hold hd(int hi) const { return m.at.on(L.hd.k[hi], b.s.g); }
   factor::stat::BookBlock books() const { return {b.s, L, m.at, b.y.imp, b.u0, b.remap}; }
+  RootView view(const uint16_t *rx, const factor::stat::RankOrder *order, const float *ric) const {
+    return {.rx = rx, .order = order, .ric = {ric, static_cast<size_t>(b.s.rows())}};
+  }
 };
 
 // 探针组同时是 Stat 行核的 sink。写平面与逐行消费独立。
@@ -127,12 +119,13 @@ struct Probes {
   std::tuple<P...> p;
   template <class Q>
   static constexpr bool has = (std::is_same_v<Q, P> || ...);
-  static constexpr uint8_t need(bool last) { return (uint8_t{0} | ... | P::need(last)); }
-  static constexpr bool imp = (false || ... || P::imp);       // 有探针要冲击平面
-  static constexpr bool kCells = (false || ... || P::kCells); // 观察根可取真持有格 (仅宿主)
-  static constexpr bool kRows = (need(true) & kNeedRows) != 0;
-  static constexpr bool kStat = kCells || (need(true) & (kNeedDay | kNeedRows | kNeedRic)) != 0;
-  static constexpr bool kOrderOnly = (need(true) & ~kNeedRic) == kNeedOrder;
+  static constexpr unsigned kNeed = (0u | ... | P::kNeed);
+  static constexpr bool kCells = kNeed & kNeedCells;
+  static constexpr bool kRows = kNeed & kNeedRows;
+  static constexpr bool kStat = kNeed & (kNeedDay | kNeedRows | kNeedRic | kNeedCells);
+  static constexpr bool kOrderOnly = (kNeed & ~(kNeedRic | kNeedImpact)) == kNeedOrder;
+  static constexpr bool ranks(bool gpu) { return (kNeed & (kNeedRx | kNeedOrder)) || (!gpu && (kNeed & (kNeedRows | kNeedDay))); }
+  static bool daily(const rule::Holds &hd, const factor::stat::Mode &m) { return kOrderOnly && hd.n == 1 && m.at.r[hd.k[0]] >= 0; }
   template <class Q>
   Q &at() { return std::get<Q>(p); }
   template <class Q>
@@ -146,11 +139,11 @@ struct Probes {
   factor::stat::StatOut open(const Ctx &c) {
     factor::stat::StatOut out;
     std::apply([&](P &...q) { (q.open(c, out), ...); }, p);
-    if constexpr ((need(true) & kNeedRic) != 0)
+    if constexpr (kNeed & kNeedRic)
       if (!out.ric)
         out.ric = c.work.lines(c.L.hd.n, c.b.s);
-    assert(bool(out.day) == bool(need(true) & kNeedDay));
-    assert(kCells ? (out.rows && out.held) || out.ric : bool(out.ric) == bool(need(true) & kNeedRic));
+    assert(bool(out.day) == bool(kNeed & kNeedDay));
+    assert(kCells ? (out.rows && out.held) || out.ric : bool(out.ric) == bool(kNeed & kNeedRic));
     return out;
   }
   void row(int hi, int t, const factor::stat::Row &r) {
@@ -164,11 +157,9 @@ struct Probes {
   }
 };
 
-// need(last) = 块级出口 (末块另取分布); bytes = 趟级常驻。
+// kNeed = 块级出口; bytes = 趟级常驻。
 struct ProbeBase {
-  static constexpr uint8_t need(bool) { return 0; }
-  static constexpr bool imp = false;
-  static constexpr bool kCells = false;
+  static constexpr unsigned kNeed = 0;
   static constexpr Bytes bytes(int) { return {}; }
   void init(const Job &) {}
   void open(const Ctx &, factor::stat::StatOut &) {}
@@ -190,29 +181,45 @@ void by_year(const std::vector<base::Ymd> &dates, Fn &&fn) {
   }
 }
 
-// 逐日 Sum[H][评估期日] → 全期与窗统计。Run 各档留窗线供分年, Search 只留指定档。
-struct HoldP : ProbeBase {
-  static constexpr uint8_t need(bool) { return kNeedDay; }
+// 统计与流水同排 [持有期][建仓日]。块只写自己的日段, 全期与分年切同一条线。
+template <class T>
+struct DailyP : ProbeBase {
+  int D = 0;
+  std::vector<T> days;
+  static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(T)) * H}; }
+  void init(const Job &j) {
+    D = j.days();
+    days.assign(static_cast<size_t>(j.hd().n) * D, {});
+  }
+  std::span<const T> day(int hi) const { return std::span(days).subspan(static_cast<size_t>(hi) * D, D); }
+  int offset(const Block &b) const {
+    const int d = b.u_lo() / b.s.g.S;
+    assert(d >= 0 && d + b.s.days() <= D);
+    return d;
+  }
+  T *block(const Block &b) { return days.data() + offset(b); }
+  const T *block(const Block &b) const { return days.data() + offset(b); }
+};
+
+// Run 各档留窗线供分年, Search 只留指定档。
+struct HoldP : DailyP<factor::stat::Sum> {
+  static constexpr unsigned kNeed = kNeedDay;
   bool orient = false; // 调用方给: 自动定向
   int trace = -1;
-  int seg = 0, D = 0;
-  rule::Holds hs;                      // 作业的持有期
-  rule::HoldRows at;                   // 根的调仓时刻 (块上 Ctx::m.at)
-  std::vector<factor::stat::Sum> days; // [hd][评估期日]
+  int seg = 0;
+  rule::Holds hs;
+  rule::HoldRows at;
   factor::stat::Summary summary[rule::kHoldCount];
   std::vector<double> wins[rule::kHoldCount]; // [hd][评估期日] 收尾日的窗 mono (不计入 = NaN)
-  static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(factor::stat::Sum)) * H}; }
   void init(const Job &j) {
-    seg = j.seg(), hs = j.hd(), D = j.days();
-    days.resize(static_cast<size_t>(hs.n) * D);
+    DailyP::init(j);
+    seg = j.seg(), hs = j.hd();
   }
   void open(const Ctx &c, factor::stat::StatOut &out) {
+    assert(!out.day && c.L.hd == hs);
     at = c.m.at;
-    const int d0 = c.b.u_lo() / seg;
-    assert(!out.day && d0 >= 0 && d0 + c.b.s.days() <= D && c.L.hd == hs);
-    out.day = days.data() + d0, out.pitch = D;
+    out.day = block(c.b), out.pitch = D;
   }
-  std::span<const factor::stat::Sum> day(int hi) const { return std::span(days).subspan(static_cast<size_t>(hi) * D, D); }
   // 持有期 hi 落在因子层上的几何 (含调仓时刻)
   rule::Hold hd(int hi) const { return at.on(hs.k[hi], rule::geo_of(seg)); }
   void finish(const Job &) {
@@ -223,7 +230,7 @@ struct HoldP : ProbeBase {
 
 // alpha 分布 (只末块取统计行)
 struct AlphaP : ProbeBase {
-  static constexpr uint8_t need(bool last) { return last ? kNeedAlpha | kNeedRx : 0; }
+  static constexpr unsigned kNeed = kNeedAlpha | kNeedRx;
   AlphaDist d;
   void close(const Ctx &c, const RootView &v) {
     if (!c.b.last)
@@ -246,28 +253,21 @@ struct LandCellsP : ProbeBase {
 
 // 覆盖率与缓冲共用秩序。样本外只看缓冲, 不读因子掩码。
 struct CoverP : ProbeBase {
-  static constexpr uint8_t need(bool) { return kNeedOrder | kNeedMask; }
+  static constexpr unsigned kNeed = kNeedOrder | kNeedMask;
   Cover cover;
   void init(const Job &) { cover = {}; }
   void close(const Ctx &c, const RootView &v) { cover_rows(c.ex, *v.order, v.x.m, c.b.y.gate, c.b.s, cover); }
 };
 
-struct TurnP : ProbeBase {
-  static constexpr uint8_t need(bool) { return kNeedRx; }
-  static constexpr bool imp = true;
-  std::vector<TurnStat> day[rule::kHoldCount];
-  static constexpr Bytes bytes(int H) { return {.day = static_cast<double>(sizeof(TurnStat)) * H}; }
-  void init(const Job &j) {
-    for (int hi = 0; hi < j.hd().n; ++hi)
-      day[hi].assign(static_cast<size_t>(j.days()), {});
-  }
+struct TurnP : DailyP<TurnStat> {
+  static constexpr unsigned kNeed = kNeedRx | kNeedImpact;
   void close(const Ctx &c, const RootView &v) {
     namespace st = factor::stat;
     const Measure elapsed{c.b.ms.turn};
-    const auto block = c.books();
-    const int fields = rule::flow_fields(block.imp.p != nullptr);
-    st::target_rows(c.ex, block, st::FactorBooks{v.rx}, [&](const st::BookAt &at, size_t b, const st::BookRow &x) {
-      auto &flow = day[at.hi][at.u / block.s.g.S].lv[b % st::kLevels];
+    const int fields = rule::flow_fields(c.b.y.imp.p != nullptr);
+    TurnStat *dst = block(c.b);
+    c.books().targets(c.ex, st::FactorBooks{v.rx, v.order}, [&](const st::BookAt &at, size_t b, const st::BookRow &x) {
+      auto &flow = dst[static_cast<size_t>(at.hi) * D + (at.t - c.b.s.t_lo) / c.b.s.g.S].lv[b % st::kLevels];
       const double scale = 1.0 / (at.span * st::kEnds);
       for (int f = 0; f < fields; ++f)
         flow[f] += x.flow[f] * scale;
@@ -275,16 +275,15 @@ struct TurnP : ProbeBase {
   }
   TurnStat turn(int hi, size_t d0, size_t d1) const {
     TurnStat o;
-    for (size_t d = d0; d < d1; ++d)
-      o.merge(day[hi][d]);
+    for (const auto &x : day(hi).subspan(d0, d1 - d0))
+      o.merge(x);
     return o;
   }
 };
 
 // 调仓缓冲: 因子按持有期收全格汇总 ⇄ 组合按条目收单本账线。
 struct BufferP : ProbeBase {
-  static constexpr uint8_t need(bool) { return kNeedOrder; }
-  static constexpr bool imp = true;
+  static constexpr unsigned kNeed = kNeedOrder | kNeedImpact;
 };
 struct BufGridP : BufferP {
   struct Sum {
@@ -327,13 +326,13 @@ struct BufGridP : BufferP {
     for (int hi = 0; hi < block.size; ++hi) {
       const auto &q = block.holds[hi];
       if (!books[hi].size) {
-        books[hi] = st::BufBooks::grid(q);
+        books[hi] = st::BufBooks::grid(q.hd);
         sum[hi].reset(books[hi].rows[0].size);
       }
       const int parts = std::min(c.ex.threads(), st::kBufRowN * q.chains(block.s));
       part[hi].reset(sum[hi].bands, parts);
     }
-    st::buffer_rows(c.ex, block, *v.order, books, [&](const st::BookAt &at, BufAt b, const st::BufRow &x) {
+    block.buffers(c.ex, *v.order, books, [&](const st::BookAt &at, BufAt b, const st::BufRow &x) {
       Sum &p = part[at.hi].at(at.part, b);
       p.ret += c.m.r == st::Ret::Abs ? x.ret : x.ret - x.inv * c.L.l[at.hi].mk[at.t];
       p.held += x.count;
@@ -362,7 +361,7 @@ struct BufGridP : BufferP {
 
 // 逐行 rIC → 日内逐时刻。统计段按整日切, 首行即段首。
 struct TodP : ProbeBase {
-  static constexpr uint8_t need(bool) { return kNeedRic; }
+  static constexpr unsigned kNeed = kNeedRic;
   Tod tod;
   void init(const Job &j) { tod.reset(j.hd().n, j.seg()); }
   void collect(const Ctx &c, const RootView &v, std::span<math::distribution::Kll> pdf) {
@@ -373,8 +372,8 @@ struct TodP : ProbeBase {
     for (int hi = 0; hi < c.L.hd.n; ++hi) {
       const auto line = v.ric[hi];
       ok.clear();
-      const int row = c.hd(hi).row;
-      for (int t = std::max(0, row); t < s.rows(); t += row < 0 ? 1 : s.g.S) {
+      const rule::Hold hd = c.hd(hi);
+      for (int t = hd.first(0); t < s.rows(); t += hd.stride()) {
         tod.add(hi, t, line[t]);
         if (!pdf.empty() && !std::isnan(line[t]))
           ok.push_back(line[t]);
@@ -407,7 +406,7 @@ struct IcPdfP : TodP {
 
 // 一份口径 = 分层 | 尾部 | LS。Inspect 收各持有期绝对与超额两份, Run 明细只收一档超额。
 struct NavP : ProbeBase {
-  static constexpr uint8_t need(bool) { return kNeedRows; }
+  static constexpr unsigned kNeed = kNeedRows;
   int only = -1, sel = -1, u0 = 0;
   rule::Hold hd[rule::kHoldCount];
   LedgerLines out;

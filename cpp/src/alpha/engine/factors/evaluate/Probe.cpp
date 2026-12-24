@@ -84,7 +84,7 @@ MiniTod mini_tod_of(const Tod &t, int hi) {
 std::vector<YearStat> years_of(const std::vector<base::Ymd> &dates, const HoldP &h, const TurnP &c, int hi) {
   const auto ds = h.day(hi);
   const std::vector<double> &wins = h.wins[hi];
-  assert(ds.size() == dates.size() && c.day[hi].size() == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
+  assert(ds.size() == dates.size() && c.day(hi).size() == dates.size() && wins.size() == dates.size() && "逐日原料与评估期日期不齐");
   std::vector<YearStat> out;
   by_year(dates, [&](int y, size_t a, size_t b) {
     const factor::stat::HoldStat s = factor::stat::stat_of(ds.subspan(a, b - a), h.hd(hi));

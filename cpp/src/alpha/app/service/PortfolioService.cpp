@@ -116,7 +116,7 @@ struct BufBookP : factors::BufferP {
   void close(const factors::Ctx &c, const factors::RootView &v) {
     namespace st = factor::stat;
     const factors::Measure elapsed{c.b.ms.buf};
-    st::buffer_rows(c.ex, c.books(), *v.order, {&books, 1}, [&](const st::BookAt &at, factors::BufAt b, const st::BufRow &x) {
+    c.books().buffers(c.ex, *v.order, {&books, 1}, [&](const st::BookAt &at, factors::BufAt b, const st::BufRow &x) {
       out[b.r][b.n]->add(at, 0, x);
     });
   }

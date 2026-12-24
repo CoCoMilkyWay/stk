@@ -30,14 +30,14 @@ namespace {
 
 // 池内秩 ⇄ 不看池的秩, 各落 [评估期行][A]
 struct RxP : factors::LandCellsP<uint16_t> {
-  static constexpr uint8_t need(bool) { return factors::kNeedRx; }
+  static constexpr unsigned kNeed = factors::kNeedRx;
   void close(const factors::Ctx &c, const factors::RootView &v) {
     const factor::stat::Span &s = c.b.s;
     std::copy(v.rx + static_cast<size_t>(s.t_lo) * s.A, v.rx + static_cast<size_t>(s.t_hi()) * s.A, at(c)); // rx 已定向
   }
 };
 struct RxAllP : factors::LandCellsP<uint16_t> {
-  static constexpr uint8_t need(bool) { return factors::kNeedMask | factors::kNeedX; }
+  static constexpr unsigned kNeed = factors::kNeedMask | factors::kNeedX;
   void close(const factors::Ctx &c, const factors::RootView &v) {
     const factor::stat::Span &s = c.b.s;
     const size_t o = static_cast<size_t>(s.t_lo) * s.A;
@@ -48,11 +48,10 @@ struct RxAllP : factors::LandCellsP<uint16_t> {
 
 // 整期一块, 逐行 rIC 直写图线。
 struct RicP : factors::ProbeBase {
-  static constexpr uint8_t need(bool) { return factors::kNeedRic; }
+  static constexpr unsigned kNeed = factors::kNeedRic;
   std::vector<float> out;
   void open(const factors::Ctx &c, factor::stat::StatOut &dst) {
     assert(!dst.ric && c.b.k == 0 && c.b.last);
-    out = std::move(c.work.ric);
     out.resize(static_cast<size_t>(c.L.hd.n) * c.b.s.rows());
     dst.ric = out.data();
   }
@@ -69,7 +68,7 @@ struct PoolP : factors::ProbeBase {
       const rule::Hold hd = c.hd(hi);
       const double span = hd.span();
       const float *mk = c.L.l[hi].mk;
-      for (int t = s.t_lo; t < s.t_hi(); ++t)
+      for (int t = hd.first(s.t_lo); t < s.t_hi(); t += hd.stride())
         if (hd.opens(t) && hd.exit(c.b.u0 + t) < rows)
           sum[hi] += mk[t] / span;
     }

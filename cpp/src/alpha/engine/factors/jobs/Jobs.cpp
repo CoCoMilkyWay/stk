@@ -450,10 +450,9 @@ struct Searcher {
       assert(cands.size() == 1);
       Roots roots;
       roots.add(ft.reparse(cands.front().expr), {f.frame, st::kFwd, f.ret});
-      ForestPass<SignalProbes> signal(sc, hd, std::move(roots), [](SignalProbes &p) {
-        p.at<HoldP>().orient = true;
-        p.at<RankTapeP>().record = true;
-      });
+      ForestPass<SignalProbes> signal(sc, hd, std::move(roots));
+      signal.probes(0).at<HoldP>().orient = true;
+      signal.probes(0).at<RankTapeP>().record = true;
       const Rc plan = plan_pass(F, job, signal);
       if (aborted(plan))
         return plan;
@@ -480,10 +479,11 @@ struct Searcher {
       std::vector<FactorRef> refs;
       for (size_t k = b0; k < b1; ++k)
         refs.push_back({cands[k].expr, f.frame, f.ret});
-      ForestPass<SearchProbes> p(sc, hd, Roots(ft, refs), [&](SearchProbes &q) {
+      ForestPass<SearchProbes> p(sc, hd, Roots(ft, refs));
+      for (auto &q : p.all_probes()) {
         HoldP &hp = q.at<HoldP>();
         hp.orient = true, hp.trace = trace;
-      });
+      }
       if (const Rc rc = plan_pass(F, job, p); rc != Rc::Ok)
         return rc;
       units += static_cast<double>((b1 - b0) * job.P.chunks.size());
@@ -707,16 +707,16 @@ Rc run_with(const FactorScope &sc, Lease &F, Factor &f, std::optional<rule::Hold
     if (o.weighted() && hd.has(o.mark.hold))
       ws.push_back(&o), refs.push_back({.expr = o.expr, .frame = f.frame, .ret = f.ret});
   assert(!ws.empty() && "Run 只接有有效权重的因子");
-  ForestPass<Ps> p(sc, hd, Roots(ft, refs), [&]([[maybe_unused]] Ps &q) {
-    if constexpr (std::is_same_v<Ps, DayProbes>)
+  ForestPass<Ps> p(sc, hd, Roots(ft, refs));
+  if constexpr (std::is_same_v<Ps, DayProbes>)
+    for (auto &q : p.all_probes())
       q.template at<NavP>().only = *focus;
-  });
   Job j;
   tr = RunTrace{.rc = bind_job(F, sc, p.need(), j)};
   if (tr.rc == Rc::Ok)
     tr.rc = plan_pass(F, j, p);
   if constexpr (std::is_same_v<Ps, RecordedProbes>)
-    if (tr.rc == Rc::Ok && timed(f.frame, ft.seg) && reserve_tape(j, p.root_count()))
+    if (tr.rc == Rc::Ok && timed(f.frame, ft.seg) && reserve_tape(j, p.all_probes().size()))
       for (auto &q : p.all_probes())
         q.template at<RankTapeP>().record = true;
   if (tr.rc == Rc::Ok)

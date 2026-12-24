@@ -55,8 +55,7 @@ inline float market_of(const ChunkView &cv, int t) {
 
 // 个股只收秩和 rIC; 因子观察随整行直收真持有格。
 struct LookP : alpha::factors::ProbeBase {
-  static constexpr uint8_t need(bool) { return alpha::factors::kNeedRx; }
-  static constexpr bool kCells = true;
+  static constexpr unsigned kNeed = alpha::factors::kNeedRx | alpha::factors::kNeedCells;
   bool want = false; // 要真持有的格
   std::vector<st::Row> rows;
   std::span<const float> ric;
@@ -110,7 +109,9 @@ struct Stream {
         f.entry = roots.add_plain(f.e);
     const rule::Holds hd = rule::Holds::of({env.ctx->hold});
     if (cfg.factor || !roots.plain.empty())
-      forest.emplace(sc, hd, std::move(roots), [&](LookProbes &q) { q.at<LookP>().want = cfg.cells; });
+      forest.emplace(sc, hd, std::move(roots));
+    if (cfg.factor)
+      forest->probes(0).at<LookP>().want = cfg.cells;
     auto n = forest ? forest->need() : alpha::factors::Need{.y = {.hd = hd}};
     for (int b = 0; b < alpha::factors::kBars; ++b)
       if (const auto id = sc.ft->b.at[b].leaf; (cfg.bars & (1u << b)) && id != alpha::factors::kNoCol && !std::ranges::contains(n.x, id))

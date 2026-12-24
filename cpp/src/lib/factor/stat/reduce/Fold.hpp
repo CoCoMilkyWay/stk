@@ -158,11 +158,13 @@ struct StatOut {
     assert(grid.first >= 0 && grid.first < grid.step && (grid.step == 1 || (!day && !rows && grid.step == s.g.S)));
   }
   int stride(const Span &s) const { return pitch ? pitch : s.days(); }
-  void land(size_t i, const Row &r) const {
+  static constexpr float kMissing = std::numeric_limits<float>::quiet_NaN();
+  HOST_DEV static size_t row_index(const Span &s, int hi, int t) { return static_cast<size_t>(hi) * s.rows() + t - s.t_lo; }
+  HOST_DEV void land(size_t i, const Row &r) const {
     if (rows)
       rows[i] = r;
     if (ric)
-      ric[i] = r.ok ? r.ric : std::numeric_limits<float>::quiet_NaN();
+      ric[i] = r.ok ? r.ric : kMissing;
   }
 };
 

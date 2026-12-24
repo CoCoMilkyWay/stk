@@ -283,8 +283,10 @@ inline Diff compare_book(const Data &d, const Result &r, Tol tol) {
   base::exec::Serial ex;
   Diff out;
   const BookBlock block{s, labels_of(d, {}), d.m.at};
+  RankOrder order;
+  cpu::order_ranks(ex, s, r.rx.data(), {}, order);
   std::vector<uint8_t> seen(r.rows.size());
-  target_rows(ex, block, FactorBooks{r.rx.data()}, [&](const BookAt &at, int b, const BookRow &x) {
+  block.targets(ex, FactorBooks{r.rx.data(), &order}, [&](const BookAt &at, int b, const BookRow &x) {
     const int i = at.hi * d.T + at.u;
     assert(at.hi >= 0 && at.hi < d.hd.n && at.u >= 0 && at.u < d.T);
     if (seen[i]++ != b)
@@ -351,7 +353,7 @@ inline void check_timed(Diff &out) {
       if (!std::ranges::equal(order.at(t).ids, sorted.at(t).ids) || !std::ranges::equal(order.at(t).ids, replay.at(t).ids) ||
           !std::ranges::equal(order.at(t).x, replay.at(t).x))
         detail::bad(out, first + t);
-    buffer_rows(ex, q, order, {&books, 1}, [&](const BookAt &at, BufAt b, const BufRow &x) {
+    q.buffers(ex, order, {&books, 1}, [&](const BookAt &at, BufAt b, const BufRow &x) {
       const int u = at.u;
       lines.add(at, b == loose ? 0 : 1, x);
       ++rows;
@@ -441,14 +443,14 @@ inline Diff compare_buffer() {
   }
   Diff out;
   base::exec::Serial ex;
-  BufBooks books = BufBooks::grid({hd, label_of(p)});
+  BufBooks books = BufBooks::grid(hd);
   const auto check = [&](int first, int lo, int hi, int end) {
     const Span s{end - first, A, hd.g, lo - first, end - hi};
     const BookBlock q{s, hd, label_of(p, nullptr, first), eo.data() + first * A, first};
     RankOrder order;
     cpu::order_ranks(ex, s, rx.data() + first * A, {}, order);
     int rows = 0;
-    buffer_rows(ex, q, order, {&books, 1}, [&](const BookAt &at, BufAt b, const BufRow &x) {
+    q.buffers(ex, order, {&books, 1}, [&](const BookAt &at, BufAt b, const BufRow &x) {
       const int u = at.u;
       if (b != only)
         return;
@@ -499,7 +501,9 @@ inline Diff compare_buffer() {
   rx[(start + 1) * A] = kRankNone;
   check_cells(0.25f);
   const BookBlock q{{T, A, hd.g}, hd, label_of(p), eo.data()};
-  target_rows(ex, q, FactorBooks{rx.data()}, [&](const BookAt &at, int b, const BookRow &x) {
+  std::vector<BookRow> dense(T * kFactorBooks);
+  q.targets(ex, FactorBooks{rx.data()}, [&](const BookAt &at, int b, const BookRow &x) {
+    dense[at.u * kFactorBooks + b] = x;
     if (b != kTop * kLevels)
       return;
     if (at.u == start)
@@ -508,6 +512,14 @@ inline Diff compare_buffer() {
       detail::cmp1(out, x.flow[rule::kFlowStuck], 9.0 / 17, {1e-14, 0}, at.u);
       detail::cmp1(out, x.flow[rule::kFlowBuy], 9.0 / 17, {1e-14, 0}, at.u);
     }
+  });
+  // 全轴扫描与秩序两端枚举应保留相同的资产累加序, 包括封板换出的流水。
+  RankOrder order;
+  cpu::order_ranks(ex, q.s, rx.data(), {}, order);
+  q.targets(ex, FactorBooks{rx.data(), &order}, [&](const BookAt &at, int b, const BookRow &x) {
+    const BookRow &y = dense[at.u * kFactorBooks + b];
+    if (x.ret != y.ret || !std::ranges::equal(x.flow.v, y.flow.v))
+      detail::bad(out, at.u);
   });
   return out;
 }

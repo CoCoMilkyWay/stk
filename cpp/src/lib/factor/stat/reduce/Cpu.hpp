@@ -17,7 +17,6 @@
 #include <cassert>
 #include <chrono>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -94,10 +93,18 @@ inline void order_ranks(Exec &ex, const Span &s, const uint16_t *src, RankGrid g
   });
 }
 
+// 已定向秩 → 标签侧 → 行与日。回放缺整面标签秩时, 只排本行。
+inline void fold_row(const uint16_t *rx, const Chain &c, Row &r, Ret ret, StatOut out, size_t i, Sum *day) {
+  label_row(rx, c, r, out.held ? out.held + i * c.A : nullptr);
+  out.land(i, r);
+  if (day)
+    day->add(r, ret);
+}
+
 // 择时和反向都不改变逐行 rAC。只重算开仓行的标签侧, 仍按整日行数折算。
 template <class Exec>
 inline void replay(Exec &ex, const Span &s, const Labels &L, const Mode &m, const uint16_t *rx, const Sum *base, StatOut out, Workspace &w) {
-  assert(rx && base && out.day && out.ric && out.pitch >= s.days());
+  assert(rx && base && out.day && out.ric && !out.rows && !out.held && out.pitch >= s.days());
   const int S = s.g.S;
   w.ensure(s.A, ex.threads());
   ex.rows(s.days(), [&](int lo, int hi, int tid) {
@@ -108,23 +115,17 @@ inline void replay(Exec &ex, const Span &s, const Labels &L, const Mode &m, cons
         const size_t j = static_cast<size_t>(i) * out.pitch + d;
         Sum &day = out.day[j];
         day = {};
-        float *ric = out.ric + static_cast<size_t>(i) * s.rows() + d * S;
-        std::fill_n(ric, S, std::numeric_limits<float>::quiet_NaN());
         const int start = s.t_lo + d * S;
-        for (int r = std::max(0, hd.row); r < S; r += hd.row < 0 ? 1 : S) {
-          const int t = start + r;
-          if (!hd.opens(t))
-            continue;
+        if (hd.row >= 0)
+          std::fill_n(out.ric + StatOut::row_index(s, i, start), S, StatOut::kMissing);
+        for (int t = hd.first(start); t < start + S; t += hd.stride()) {
           Chain c{s, hd, L.l[i], L.eo, t};
-          if (!c.lb.ry) {
+          if (!c.lb.ry && hd.opens(t)) {
             rank_row(KeyY{c.lb.lv, c.lb.m}, s.A, ry, w.sc[tid]);
             c.lb.ry = ry;
           }
           Row row;
-          label_row<false>(rx + static_cast<size_t>(t) * s.A, c, row, nullptr);
-          day.add(row, m.r);
-          if (row.ok)
-            ric[r] = row.ric;
+          fold_row(rx + static_cast<size_t>(t) * s.A, c, row, m.r, out, StatOut::row_index(s, i, t), &day);
         }
         day.h.rows = base[j].h.rows;
         day.h.rac = base[j].h.rac;
@@ -153,14 +154,14 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
     holds[i] = m.at.on(L.hd.k[i], s.g);
   if (ric && out.grid.step > 1) {
     assert(H == 1 && holds[0].row == out.grid.first);
-    std::fill_n(out.ric, s.rows(), std::numeric_limits<float>::quiet_NaN());
+    std::fill_n(out.ric, s.rows(), StatOut::kMissing);
   }
   if (order)
     order->reset(s, out.rx, out.grid, out.grid.rows(s));
   const int start = out.rx ? 0 : s.t_lo;
   using Clock = std::chrono::steady_clock;
   const auto t0 = Clock::now();
-  ex.rows(out.rx ? out.grid.rows(s) : s.rows() / out.grid.step, [&](int i0, int i1, int tid) {
+  ex.rows(out.rx ? out.grid.rows(s) : out.grid.stat_rows(s), [&](int i0, int i1, int tid) {
     uint16_t tmp[kMaxA];
     for (int i = i0; i < i1; ++i) {
       const int t = start + out.grid.time(i);
@@ -173,7 +174,7 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
         for (int h = 0; h < H; ++h) {
           bool ok = false;
           const float v = holds[h].opens(t) ? corr_row(r, L.l[h].ry + base, s.A, ok) : 0.f;
-          out.ric[static_cast<size_t>(h) * s.rows() + t - s.t_lo] = ok ? v : std::numeric_limits<float>::quiet_NaN();
+          out.ric[StatOut::row_index(s, h, t)] = ok ? v : StatOut::kMissing;
         }
     }
   });
@@ -193,7 +194,6 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
         bool ok = false;
         for (int i = 0; i < H; ++i) {
           const rule::Hold &hd = holds[i];
-          const size_t j = static_cast<size_t>(i) * s.rows() + (t - s.t_lo);
           const Chain c{s, hd, L.l[i], L.eo, t};
           // 收盘、次日开盘和次日同刻的 lag 都是 S, 调仓时刻不参与 rAC。
           Row r;
@@ -202,12 +202,10 @@ inline void evaluate(Exec &ex, Plane x, const uint8_t *g, const Mode &m, const S
               rac = corr_row(rx, rx - c.step, s.A, ok);
             r.rac = rac, r.ok_rac = ok;
           }
-          label_row(rx, c, r, out.held ? out.held + j * s.A : nullptr);
-          out.land(j, r);
+          Sum *day = out.day ? out.day + static_cast<size_t>(i) * pitch + dd : nullptr;
+          fold_row(rx, c, r, m.r, out, StatOut::row_index(s, i, t), day);
           if constexpr (consume)
             sink->row(i, t, r);
-          if (out.day)
-            out.day[static_cast<size_t>(i) * pitch + dd].add(r, m.r);
         }
       }
     }
