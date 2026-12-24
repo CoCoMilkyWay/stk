@@ -92,7 +92,17 @@
     "净资产为负",
     "负债率>90%",
     "亏损且营收<1亿",
-    "应收>营收"
+    "应收>营收",
+    "两回复后提示",
+    "交易风险换手突增",
+    "高位交易警示",
+    "普通异动高位低开",
+    "异动前多板",
+    "普通异动峰值",
+    "异动高换手月涨",
+    "异动复函前涨停",
+    "减持计划换手新高",
+    "大股东预披露新高"
   ],
   "pools": [
     {
@@ -655,6 +665,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.24971243739128113,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.23534074425697327,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.26085054874420166,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.24035705626010895,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.18284206092357635,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.1569635272026062,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.12998580932617188,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.11011411249637604,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.10376089811325073,
+          "release": 10
         }
       ]
     },
@@ -1218,6 +1288,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.24971243739128113,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.23538963496685028,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.26092401146888733,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.2411843240261078,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.18266990780830383,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.15718556940555573,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.12990602850914001,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.11035004258155823,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.10384561121463776,
+          "release": 10
         }
       ]
     },
@@ -1781,6 +1911,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.24971243739128113,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.23538963496685028,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.26092401146888733,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.2411843240261078,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.18266990780830383,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.15718556940555573,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.12990602850914001,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.11035004258155823,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.10384561121463776,
+          "release": 10
         }
       ]
     },
@@ -2338,6 +2528,66 @@
           "danger": false,
           "drop": -0.06682867556810379,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.2271047979593277,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.22378653287887573,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.26063644886016846,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.16629183292388916,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.1560705304145813,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.12753963470458984,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -2907,6 +3157,66 @@
           "danger": false,
           "drop": -0.07527858018875122,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.23257197439670563,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.17105095088481903,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.15156635642051697,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -3458,6 +3768,66 @@
           "danger": false,
           "drop": -0.08633191138505936,
           "release": 38
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -4033,6 +4403,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.19914224743843079,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.13819915056228638,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.08712990581989288,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.10011723637580872,
+          "release": 10
         }
       ]
     },
@@ -4590,6 +5020,66 @@
           "danger": false,
           "drop": -0.10501241683959961,
           "release": 202
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -5159,6 +5649,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -5716,6 +6266,66 @@
           "danger": false,
           "drop": -0.050849027931690216,
           "release": 39
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -6285,6 +6895,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.19257986545562744,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.19901463389396667,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.1879694163799286,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.16354531049728394,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -6848,6 +7518,66 @@
           "danger": false,
           "drop": -0.16571497917175293,
           "release": 158
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -7411,6 +8141,66 @@
           "danger": false,
           "drop": -0.0813925638794899,
           "release": 164
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -7956,6 +8746,66 @@
           "danger": false,
           "drop": -0.1891452521085739,
           "release": 244
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.16415631771087646,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.1280360221862793,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -8537,6 +9387,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -9076,6 +9986,66 @@
           "danger": true,
           "drop": -0.07604528963565826,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.1903475522994995,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.17431595921516418,
+          "release": 10
         },
         {
           "tier": -1,
@@ -9663,6 +10633,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -10226,6 +11256,66 @@
           "danger": false,
           "drop": -0.07947529852390289,
           "release": 169
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -10783,6 +11873,66 @@
           "danger": false,
           "drop": -0.06403844058513641,
           "release": 236
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.21153593063354492,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.1628853678703308,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.12143640220165253,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.15369652211666107,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -11352,6 +12502,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -11909,6 +13119,66 @@
           "danger": false,
           "drop": -0.0806594118475914,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.2071416974067688,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.1750083565711975,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -12478,6 +13748,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -13029,6 +14359,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.1949160099029541,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.13947811722755432,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.10782754421234131,
+          "release": 10
         },
         {
           "tier": -1,
@@ -13604,6 +14994,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -14161,6 +15611,66 @@
           "danger": false,
           "drop": -0.10197111964225769,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -14730,6 +16240,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.1819615662097931,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.19035403430461884,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.2009296864271164,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.14656074345111847,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.11452735960483551,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.0874919593334198,
+          "release": 10
         }
       ]
     },
@@ -15275,6 +16845,66 @@
           "danger": false,
           "drop": -0.13574108481407166,
           "release": 248
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -15856,6 +17486,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.26132893562316895,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.16347555816173553,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.14820176362991333,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -16419,6 +18109,66 @@
           "danger": false,
           "drop": -0.05524705350399017,
           "release": 118
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -16970,6 +18720,66 @@
           "danger": false,
           "drop": -0.09574288129806519,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.12752242386341095,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.137086421251297,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -17545,6 +19355,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -18102,6 +19972,66 @@
           "danger": false,
           "drop": -0.05270932987332344,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.13197925686836243,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -18671,6 +20601,66 @@
           "danger": false,
           "drop": -0.12500542402267456,
           "release": 224
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -19234,6 +21224,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.16855086386203766,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -19785,6 +21835,66 @@
           "danger": false,
           "drop": -0.07088914513587952,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.1949884295463562,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.18225827813148499,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.21532423794269562,
+          "release": 10
+        },
+        {
+          "tier": 2,
+          "danger": false,
+          "drop": -0.13260333240032196,
+          "release": 10
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.10146336257457733,
+          "release": 10
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": 1,
+          "danger": false,
+          "drop": -0.11264237016439438,
+          "release": 10
         },
         {
           "tier": -1,
@@ -20360,6 +22470,66 @@
           "danger": false,
           "drop": 0.0,
           "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     },
@@ -20917,6 +23087,66 @@
           "danger": false,
           "drop": -0.06693439930677414,
           "release": 250
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         },
         {
           "tier": -1,
@@ -21486,6 +23716,66 @@
           "danger": false,
           "drop": -0.11422732472419739,
           "release": 153
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
+        },
+        {
+          "tier": -1,
+          "danger": false,
+          "drop": 0.0,
+          "release": 0
         }
       ]
     }
@@ -21493,7 +23783,7 @@
   "sample": {
     "first": 20150105,
     "last": 20261222,
-    "docs": 703286,
-    "events": 388818
+    "docs": 713440,
+    "events": 396553
   }
 }
