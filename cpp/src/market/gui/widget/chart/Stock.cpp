@@ -15,6 +15,7 @@
 #include "implot_internal.h" // BeginItem (额柱自绘)
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -80,6 +81,46 @@ void pin_axes(bool x) {
     kit::pin_axis(ImAxis_X1, {"00-00 00:00", "0000-00-00"});
 }
 
+// 两图都按槽序直接并到目标粒度, 碰到缺口撤整组。均线只随 K 线重算。
+struct PlotBars {
+  std::vector<Candle> bars;
+  std::vector<double> x;
+  std::array<std::vector<double>, std::size(kMaDefs)> ma;
+  std::vector<base::Ymd> days;
+  bool intraday = false;
+  double ref = 0;
+  int call = -1, g = 1;
+  long last = -1, cut = -1;
+
+  void clear(int span) {
+    bars.clear(), x.clear();
+    ref = 0, call = -1, g = span, last = cut = -1;
+  }
+  void hole(long at) {
+    cut = at / g;
+    if (cut == last) {
+      bars.pop_back(), x.pop_back();
+      last = -1;
+    }
+  }
+  void push(const Candle &c, long at) {
+    const long k = at / g;
+    if (k == cut)
+      return;
+    if (k != last) {
+      last = k;
+      bars.push_back(c);
+      x.push_back(static_cast<double>(k * g) + (g - 1) * 0.5);
+      return;
+    }
+    Candle &b = bars.back();
+    b.high = std::max(b.high, c.high), b.low = std::min(b.low, c.low);
+    b.close = c.close, b.amount += c.amount;
+  }
+  bool called(size_t i) const { return call >= 0 && day_at(x[i]) == call; }
+  double from(size_t i) const { return i ? bars[i - 1].close : bars[0].ref > 0 ? bars[0].ref : bars[0].open; }
+};
+
 int nearest(const PlotBars &s, double at) {
   const int n = static_cast<int>(s.x.size());
   int i = static_cast<int>(std::lower_bound(s.x.begin(), s.x.end(), at) - s.x.begin());
@@ -115,38 +156,6 @@ int lod(double span, float px, bool days) {
   while (days && px * g < kMinPx * span)
     g += kSlots;
   return g;
-}
-
-// 每 g 槽并一根 (开取先, 高 / 低取极, 收取后, 额相加; 日 / 前收取组首根), x = 组中点; 含缺口的组整组不画
-void merge(PlotBars &s, int g) {
-  s.g = g;
-  if (g == 1)
-    return;
-  std::vector<long> holed; // 含缺口的组 (升序)
-  for (const double c : s.cut)
-    holed.push_back(static_cast<long>(c) / g);
-  size_t n = 0;
-  long key = -1;
-  for (size_t i = 0; i < s.bars.size(); ++i) {
-    const long k = static_cast<long>(s.x[i]) / g;
-    if (std::ranges::binary_search(holed, k))
-      continue;
-    if (n && k == key) {
-      Candle &b = s.bars[n - 1];
-      const Candle &c = s.bars[i];
-      b.high = std::max(b.high, c.high);
-      b.low = std::min(b.low, c.low);
-      b.close = c.close;
-      b.amount += c.amount;
-      continue;
-    }
-    key = k;
-    s.bars[n] = s.bars[i];
-    s.x[n] = static_cast<double>(k * g) + (g - 1) * 0.5;
-    ++n;
-  }
-  s.bars.resize(n);
-  s.x.resize(n);
 }
 
 // ---- 公告标记 (只标开着的类, StockState::notice_sel): 衬底圆 + 类色单字 (同 OrderFlow 图2 事件道的画法, 小一号), 圆心 = 公告前最后一笔 (价 / 时刻) ⇒ 其右下一根即公告的冲击 ----
@@ -380,18 +389,11 @@ void plot_chart(const char *id, const PlotBars &s, QuotesView &v, const ImVec2 &
       ImPlot::PlotInfLines("##ref", &s.ref, 1, ImPlotInfLinesFlags_Horizontal);
       tags(s.ref, kRefTag);
     }
-    std::vector<double> ma(static_cast<size_t>(n));
-    for (const MaDef &a : s.intraday ? std::span<const MaDef>{} : std::span<const MaDef>(kMaDefs)) {
-      double sum = 0;
-      for (int i = 0; i < n; ++i) {
-        sum += s.bars[static_cast<size_t>(i)].close;
-        if (i >= a.n)
-          sum -= s.bars[static_cast<size_t>(i - a.n)].close;
-        ma[static_cast<size_t>(i)] = sum / a.n;
-      }
-      const int m = std::max(0, n - a.n + 1);
+    for (size_t j = 0; !s.intraday && j < s.ma.size(); ++j) {
+      const MaDef &a = kMaDefs[j];
+      const int m = static_cast<int>(s.ma[j].size());
       ImPlot::SetNextLineStyle(a.col, 1.f);
-      ImPlot::PlotLine(a.name, s.x.data() + (n - m), ma.data() + (n - m), m, ImPlotItemFlags_NoFit);
+      ImPlot::PlotLine(a.name, s.x.data() + (n - m), s.ma[j].data(), m, ImPlotItemFlags_NoFit);
     }
     kit::plot_candles("##k", s.x, kBody * s.g, [&](size_t i) { // 实体自上一根收起, 竞价根空心
       const Candle &k = s.bars[i];
@@ -554,16 +556,9 @@ void render_book(const data::api::sina::Quote *p, base::Ymd date) {
   ImGui::PopStyleVar();
 }
 
-// K 线视野 [lo, hi] 的根 (px = 图宽): g = lod (可几日一根); 涨跌基准 = 末根前收.
-//   g < kSlots → 各日的分钟根 (该日无分钟 → 空), 否则日根; 视野左侧多取最长均线的根数 (均线起得来), 再按 g 并根
-void k_bars(const Source &src, double lo, double hi, float px, PlotBars &s) {
-  s.clear();
-  const int g = lod(hi - lo, px, true);
-  const long nd = static_cast<long>(src.size());
-  long k0 = std::clamp(day_at(lo - static_cast<double>(std::end(kMaDefs)[-1].n) * g), 0L, nd);
-  const long k1 = std::clamp(day_at(hi) + 1, k0, nd);
-  if (g > kSlots)
-    k0 -= k0 % (g / kSlots);
+// K 线 [k0, k1) 按 g 槽并根: 不足一日读分钟, 否则读日根。左侧已留最长均线的预热段。
+void k_bars(const Source &src, long k0, long k1, int g, PlotBars &s) {
+  s.clear(g);
   if (const Candle *last = src.last())
     s.ref = last->ref;
   if (g <= kSlots && src.joined() && src.today->call)
@@ -572,19 +567,36 @@ void k_bars(const Source &src, double lo, double hi, float px, PlotBars &s) {
     const size_t kk = static_cast<size_t>(k);
     const Candle &d = src.candle(kk);
     if (g >= kSlots) {
-      s.push(d, slot_x(kk, kLastSlot * 0.5));
+      s.push(d, k * kSlots);
       continue;
     }
     const MinuteView b = src.minutes(kk);
     if (!b)
       continue;
-    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j)
+    for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
+      const long at = k * kSlots + static_cast<long>(j);
       if (b.has(j))
-        s.push({b.cell(j), d.date, d.ref}, slot_x(kk, static_cast<double>(j)));
+        s.push({b.cell(j), d.date, d.ref}, at);
       else if (b.hole(j))
-        s.cut.push_back(slot_x(kk, static_cast<double>(j)));
+        s.hole(at);
+    }
   }
-  merge(s, g);
+  for (size_t j = 0; j < s.ma.size(); ++j) {
+    const size_t n = static_cast<size_t>(kMaDefs[j].n);
+    auto &ma = s.ma[j];
+    ma.clear();
+    if (s.bars.size() < n)
+      continue;
+    ma.reserve(s.bars.size() - n + 1);
+    double sum = 0;
+    for (size_t i = 0; i < s.bars.size(); ++i) {
+      sum += s.bars[i].close;
+      if (i >= n)
+        sum -= s.bars[i - n].close;
+      if (i + 1 >= n)
+        ma.push_back(sum / static_cast<double>(n));
+    }
+  }
 }
 
 // 标题行 (标题 · 最新价 / 涨跌) + 注行: 恒两行, 图区起点不随内容动 (注行末可再 SameLine 一个 SmallButton, 同高)
@@ -605,17 +617,18 @@ void intra_bars(const Source &src, std::span<const base::Ymd> days, PlotBars &s)
   s.intraday = true;
   s.days.assign(days.begin(), days.end());
   const IntraWindow win(src, days);
-  s.bars.reserve(win.n * kSlots), s.x.reserve(win.n * kSlots);
+  const size_t count = win.n * static_cast<size_t>(kSlots / s.g);
+  s.bars.reserve(count), s.x.reserve(count);
   for (const auto &[k, b, a, ref] : win.days()) {
     if (b.live && src.today->call)
       s.call = static_cast<int>(k);
     s.ref = ref;
     for (size_t j = 0; j < static_cast<size_t>(kSlots); ++j) {
-      const double x = slot_x(k, static_cast<double>(j));
+      const long x = static_cast<long>(k * kSlots + j);
       if (b.has(j))
         s.push({scaled(b.cell(j), a), days[k], ref}, x);
       else if (b.hole(j))
-        s.cut.push_back(x);
+        s.hole(x);
     }
   }
 }
@@ -639,7 +652,7 @@ bool detail::coverage(const PriceView &v, const StockLive *y, char *buf, size_t 
   return true;
 }
 
-// 两张图的根各按键: 日内 = 源 + 日轴 + 并根 ⇄ K 线 = 日序列 (横轴各日: 只随全史 / 日脊末段 / 日数变) + 视野含当日时的当日 + 视野 + 图宽
+// 日内 = 源 + 日轴 + 并根 ⇄ K 线 = 日序列 + 视野含当日时的当日 + 日区间 + 并根
 struct SeqKey {
   Ref ref;
   std::shared_ptr<const Series> history;
@@ -656,8 +669,8 @@ struct IntraKey {
 struct KlineKey {
   SeqKey seq;
   std::shared_ptr<const Day> today; // 视野含当日才进键 (视野外的当日跳动不重建)
-  double lo = 0, hi = 0;
-  float px = 0;
+  long first = 0, end = 0;
+  int g = 1;
   bool operator==(const KlineKey &) const = default;
 };
 struct StockSeries {
@@ -688,9 +701,8 @@ void plot_intraday(const char *name, StockSeries &c, uint32_t id, ChartState &st
   st.iv.x.settle({lo, hi, lo, hi, kMinSpan}); // 上帧记下的视野交互先落定: 本帧的根 / 图即按新视野
   const int g = lod(st.iv.x.hi - st.iv.x.lo, size.x, false);
   c.intra.update({c.src, c.days, g}, [&](PlotBars &b) {
-    b.clear();
+    b.clear(g);
     intra_bars(c.src, c.days, b);
-    merge(b, g);
   });
   const PlotBars &s = c.intra.val;
   plot_chart(name, s, st.iv, size, [&] { kit::btn_bar(kIntraSpans, st.intraday); }, notice_marks(notices, s, sel.cats), sel);
@@ -713,10 +725,17 @@ void plot_k(const char *name, StockSeries &c, uint32_t id, ChartState &st, const
   st.kv.x.reset({id, st.kline, nd}, lo, hi);
   const kit::DayAxis ax{dates, static_cast<double>(kSlots), kEdge};
   st.kv.x.settle({lo, hi, std::min(lo, day_edge(0)), hi, kMinSpan, 0, 0, &ax});
-  const bool today = c.src.joined() && st.kv.x.hi >= day_edge(c.src.daily().size()); // 视野含当日
-  c.k.update({c.seq.key, today ? c.src.today : nullptr, st.kv.x.lo, st.kv.x.hi, size.x}, [&](PlotBars &b) {
-    k_bars(c.src, st.kv.x.lo, st.kv.x.hi, size.x, b);
-    b.days = dates;
+  const int g = lod(st.kv.x.hi - st.kv.x.lo, size.x, true);
+  long first = std::clamp(day_at(st.kv.x.lo - static_cast<double>(std::end(kMaDefs)[-1].n) * g), 0L, static_cast<long>(nd));
+  const long end = std::clamp(day_at(st.kv.x.hi) + 1, first, static_cast<long>(nd));
+  if (g > kSlots)
+    first -= first % (g / kSlots);
+  const bool today = c.src.joined() && end == static_cast<long>(nd);
+  const bool axis = !c.k.gen || c.k.key.seq != c.seq.key;
+  c.k.update({c.seq.key, today ? c.src.today : nullptr, first, end, g}, [&](PlotBars &b) {
+    k_bars(c.src, first, end, g, b);
+    if (axis)
+      b.days = dates;
   });
   const auto day_of = [&](double x) { return static_cast<int>(std::clamp(std::lround((x - kEdge) / kSlots), 0L, static_cast<long>(nd))); }; // 视野端 → 日界下标
   plot_chart(name, c.k.val, st.kv, size, [&] {

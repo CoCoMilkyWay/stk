@@ -125,7 +125,6 @@ struct Series {
   std::vector<Mins> mins;                        // 对应 daily 的末 mins.size() 日
   std::vector<std::shared_ptr<const void>> hold; // mins 所指的存储
   std::shared_ptr<const AmountProfile> amount;   // 常驻与按需全史共用
-  size_t find(base::Ymd d) const;                // d 在 daily 的下标; 无 → daily.size()
   double factor(size_t i) const { return adj.empty() ? 1.0 : adj[i]; }
   MinuteView minutes(size_t i) const {
     const size_t first = daily.size() - mins.size();
@@ -150,8 +149,9 @@ struct ForeignClock;  // 外盘一品种的 24h 收盘序列 (Foreign.hpp)
 struct ForeignClocks; // 外盘各品种的 24h 收盘序列 (Foreign.hpp)
 struct AccountView;   // 账户的持仓 / 成交点 / 悬停 (Account.hpp)
 struct ForeignView;   // 外盘的原始根 (Foreign.hpp)
+struct RawDay;
 struct Strip;         // 外盘一品种一自然日的合成分钟 (Foreign.hpp)
-// 派生两类各一份, 逐件对仗 (账户在前): 各级同一个形 (请求的输入 / 价格库的全史 / 全史专属件 / 当日专属件 / 本键的两件)
+// 派生两类各一份, 逐件对仗 (账户在前): 请求的输入 / 价格库的全史 / 全史专属件
 template <class A, class F>
 struct Derives {
   A account;
@@ -166,9 +166,9 @@ struct Derived {
   std::shared_ptr<const Tape> tape; // 空 = 未算 (本戳)
   std::shared_ptr<const X> extra;   // 空 = 无 (无账本 / 无原始根)
 };
-// 价格库的戳 = 日脊的摘要: 库轴指纹 + 篮子表指纹 + 末日 / 日数 / 库段日数 / 基本面段日数 (对得上 = 读出的序列可沿用, 换戳即清)
+// 价格库的戳: 库轴 / 篮子表 / 资产轴与日脊指纹 + 末日 / 日数 / 库段日数 / 基本面段日数
 struct PriceStamp {
-  uint64_t axis = 0, table = 0;
+  uint64_t axis = 0, table = 0, spine = 0;
   base::Ymd last = 0;
   size_t days = 0, lib = 0, fund = 0;
   bool operator==(const PriceStamp &) const = default;
@@ -219,13 +219,26 @@ struct AccountLive {
   std::shared_ptr<const AccountView> view; // 持仓 / 成交点
   double net = 0;                          // 当日接上的净资产 (未接为 0)
 };
+struct Source;
 // 当日三路摊平 (Frame::live): [类][键] 的当日表 + 派生两类本键专属件的来处 = Source 的全部当日输入 (都不可变, 只拷指针; == 比身份)
 struct Live {
   PerKind<std::shared_ptr<const Days>> days;  // [类] = StockLive::days ⇄ AccountLive::days ⇄ ForeignLive::days
-  std::shared_ptr<const AccountView> account; // 账户: 持仓 / 成交点 (Source::now.account)
+  std::shared_ptr<const AccountView> account; // 账户: 持仓 / 成交点
   double net = 0;                             // 账户: 当日接上的净资产 (Source::equity)
-  std::shared_ptr<const ForeignView> raw;     // 外盘: 原始根 (Source::now.foreign = 本品种今天的合成分钟)
+  std::shared_ptr<const RawDay> raw;          // 外盘: 今天的合成分钟, 不持各级 K 与近日窗
   bool operator==(const Live &) const = default;
+  bool same(Kind k, const Live &o) const {
+    return days[k] == o.days[k] && (k != kAccount || (account == o.account && net == o.net)) && (k != kForeign || raw == o.raw);
+  }
+  // 历史不变时只接本键的当日, 返回源是否有变。
+  bool refresh(Source &src) const;
+};
+
+// 外盘墙钟线只读这两列, 与交易日序列、交接前收无关。
+struct Source24 {
+  std::shared_ptr<const ForeignClock> history;
+  std::shared_ptr<const Strip> today;
+  bool operator==(const Source24 &) const = default;
 };
 
 // 一个标的的源 (Frame::of 给): 日序列 = 日线 + 接得上的当日 (末项); 各处只经它读 (下标 / 分钟根 / 复权 / 外盘原始根同一口径), 接续不再自判.
@@ -234,9 +247,9 @@ struct Source {
   Ref ref;
   std::shared_ptr<const Series> history;
   std::shared_ptr<const Day> today; // 当日 (有成交才有; 当日列不看接续)
-  // 派生两类本键的专属件 (其余类空): 全史 = 账户回放摘要 ⇄ 本品种 24h 收盘序列 (今天之前) / 当日 = 账户持仓 / 成交点 ⇄ 本品种今天的合成分钟 (24h 横轴的线)
-  Derives<std::shared_ptr<const Equity>, std::shared_ptr<const ForeignClock>> past;
-  Derives<std::shared_ptr<const AccountView>, std::shared_ptr<const Strip>> now;
+  Source24 wall;
+  std::shared_ptr<const Equity> ledger;
+  std::shared_ptr<const AccountView> account;
   double equity = 0; // 账户线末点对应的净资产 (接上当日 = 实时估值, 否则回放末日)
   bool operator==(const Source &) const = default;
   bool joined() const { return today && (!history || today->prev == history->through); }

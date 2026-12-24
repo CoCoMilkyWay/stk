@@ -39,6 +39,9 @@
 namespace base {
 struct Progress;
 }
+namespace base::exec {
+class ForkJoin;
+}
 
 namespace market::quote {
 
@@ -360,8 +363,10 @@ struct RawBar {
 // 一品种一自然日 date 的合成分钟 (稠密)
 struct Strip {
   base::Ymd date = 0;
-  std::bitset<kMinutes> has, exact, idle; // 有值 (原根或插值) / 原根 / 插值处休市 (不在时段表的开市段, 或两锚点隔得超过 kIdleGap: 此时不交易, 灰画)
+  int begin = 0, end = 0; // 首末锚点之间连续有值 [begin, end)
+  std::bitset<kMinutes> exact, idle; // 原根 / 插值处休市
   std::array<RawBar, kMinutes> bar;
+  bool has(int i) const { return begin <= i && i < end; }
   bool operator==(const Strip &) const = default;
 };
 // 一自然日 [品种] (不可变; 未变的品种与前后几份共享); nullptr = 该日该品种无值
@@ -423,12 +428,11 @@ struct ForeignView {
   Wall asof;                                                                           // 同份合成共用的墙钟分钟
   std::array<std::array<std::shared_ptr<const KLine>, kLvls>, kForeigns> k;            // [品种][级] (nullptr = 无)
   std::array<LevelBar, kForeigns> tick{};                                              // [品种] 快照的暂根 (此刻所在分钟; t 0 = 无): 合成时盖同刻的 1 分钟根
-  std::vector<RawDay> days;                                                            // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
+  Rows<RawDay> days;                                                                  // 近日窗的合成分钟 (日升序, kWindow 个自然日, 末日 = 今天)
   std::array<uint64_t, kForeigns> past{};                                              // 各品种的往日或已收盘时段变动次数
   uint64_t old = 0;                                                                    // 近日窗之前的值变的次数 (价格库的跨趟缓存随它清)
   std::array<float, kForeigns> ref{};                                                  // [品种] 末快照的昨收 (0 = 未到): 当日的前收无值时的退路
-  const RawDay *day(base::Ymd d) const;                                                // 不在窗内 → nullptr
-  const std::shared_ptr<const Strip> &now(size_t k) const { return days.back().s[k]; } // 品种 k 今天的合成分钟 (Source::now.foreign)
+  const std::shared_ptr<const RawDay> &day(base::Ymd d) const;                          // 不在窗内 → nullptr
 };
 // 品种 k 自然日 d 的合成分钟 (见文件头; 无值 = nullptr)
 std::shared_ptr<const Strip> foreign_compose(const ForeignView &v, size_t k, base::Ymd d);
@@ -455,7 +459,7 @@ void foreign_day(size_t k, base::Ymd D, const RawOf &raw, double to, float ref, 
 // ---- 24h 收盘序列 (类专属件, PriceView::extra.foreign; ⇄ Equity) + 24h 显示 (NAV 主图 / 日内栏 / 走势列同一开关, 线一个形 Line24): 数据仍在 A 股钟上, ImPlot 横轴按墙钟变换 ----
 // 墙钟的绝对分 (自 1970-01-01 00:00 本地): d 日 m 分
 inline double wall_abs(base::Ymd d, double m) { return static_cast<double>(base::to_days(d).time_since_epoch().count()) * kMinutes + m; }
-// 一品种的 24h 收盘序列 (价格库随全史一并出, 只含今天之前的自然日; 今天的取当日的合成分钟 ForeignView::now): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
+// 一品种的 24h 收盘序列 (价格库随全史一并出, 只含今天之前的自然日; 今天取 Source24::today): 各有根槽的 (墙钟绝对分 = bar 结束时刻, 收), 升序
 struct ForeignClock {
   struct Part {
     std::shared_ptr<const void> hold; // 段映射或现合日
@@ -517,10 +521,10 @@ struct Line24 {
 //   (y 的 NaN 断点不补) → 前一点持平到后一点前一分 (kGrayHold); 抽稀过的点列只在源里相邻处补 (列宽本就跨小时 / 日)
 //   now (墙钟绝对分, 非 NaN) 晚于末点 → 末点再持平到此刻 (kGrayHold: 该标的此刻未交易, 灰线随此刻伸长)
 Line24 hold24(const Clock24 &ck, std::span<const double> x, std::span<const double> y, std::span<const uint8_t> g = {}, std::span<const size_t> at = {}, double now = kNaN);
-// 外盘源 src (Source::past.foreign 历史 + Source::now.foreign 今天; 均可空) 墙钟 w0 起的原始根: 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
+// 外盘源 src (历史 + 今天; 均可空) 墙钟 w0 起的原始根: 首点 = w0 处 (其前末点的价, 至多往前 kStaleDays 日; 无则自首个晚于 w0 的点起),
 //   y = 价, 插值跨休市 = kGrayIdle; 再补持平 (同 hold24). 历史视窗只读到墙钟 w1. prefix 非空 = 已画到历史末点, 只接今天.
-Line24 raw24(const Clock24 &ck, const Source &src, double w0, double now, double w1, Line24 prefix = {});
-double raw_change(const Source &src, double w0); // 与 raw24 同一首末点的涨跌幅 [%], 无点 → NaN
+Line24 raw24(const Clock24 &ck, const Source24 &src, double w0, double now, double w1, Line24 prefix = {});
+double raw_change(const Source24 &src, double w0); // 与 raw24 同一首末点的涨跌幅 [%], 无点 → NaN
 // 两者出的点列 x 恒不降 (断开处 = 前一点的 x, y = NaN): 横向二分 / 选线 (near_path) 照用
 // 点列 (x 升序) 的灰段里 x 落在 [x0, x1] 的 → (gx, gy) 追加: 连着的 kGrayIdle 并成一段只留两端, kGrayHold 各自一段; 段间断开
 void gray24(std::span<const double> x, std::span<const double> y, std::span<const uint8_t> gray, double x0, double x1, std::vector<double> &gx, std::vector<double> &gy);
@@ -551,7 +555,7 @@ private:
 // 合成分钟 (in.raw: 近日窗现成, 更早现合) → 外盘全史 (各品种自首根 K 起至 in.done 逐交易日合本轴的日; 无根的日不收;
 //   恒带分钟, 复权 1, 覆盖到 in.done; 键 = 品种表下标, 无根的品种无全史) + 24h 收盘序列 (至今天之前; 原根全收, 插值的每 kLerpStep 分一点);
 //   不再变的日读盘上件 store (分钟根 = 段映射的视图), 新过完的接上落盘, 其余现合; 逐品种与上一份 was 同值即沿用其指针 (全史 / 24h 收盘序列各自)
-Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, base::Progress &pg); // pg = 价格库的进度面 (逐日推进)
+Derived<ForeignIn, ForeignClocks> foreign_history(const ForeignIn &in, const Derived<ForeignIn, ForeignClocks> &was, ForeignStore &store, base::exec::ForkJoin &pool, base::Progress &pg);
 
 // ---- 当日 (外盘一路的发布线程; ⇄ account_today) ----
 // 品种 k 的当日: 末日 done (本轴已过完的末个交易日) 之后那个交易日, 已开窗才有, 合到此刻 to (墙钟绝对分) → out (prev = done; 未开窗 / 窗内无根 = candle.date 0);

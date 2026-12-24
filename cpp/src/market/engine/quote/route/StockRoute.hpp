@@ -3,7 +3,7 @@
 //   增量合成 (逐成员冻结线, Fold.hpp): 一只的冻结线 = min(定稿线 + 1, 本只待补区间起点), 其前的槽不会再变, 只合一次
 //     (Folding 跨轮持有冻结累加与各只接续); 每轮各只只合日根与本只冻结线之后的几槽, 别只待补不拖累它.
 //     有一只的冻结段被改写 (断档的缺口 / 选中补精确落在其冻结线前) 或冻结线回退 → 从头合一次.
-//   持 mu_ 只取变动个股的根和本轮交接; 估值 / 资金流 / 篮子合成都在锁外. 各只不可变 Day 同值沿用, 整表不变也沿用.
+//   持 mu_ 只取变动区间与本轮交接; 锁外从上一份续日、估值、算资金流、合篮子. 各只不可变 Day 同值沿用, 整表不变也沿用.
 //   缺口只数增量维护 (状态的计数 O(1)): 改 Track 只经 touch (⇄ 外盘的 touch: 改到的根落盘 + 记脏).
 //
 // 当日 1 分钟 K, 两路取数 (见 data/engine/api/Sina.hpp):
@@ -51,7 +51,7 @@
 //   出网: 快照 (含订阅批) 的各连接经代理池 (IpPool.hpp ip_pool(), 与外盘快照 / 实盘取价共用一个出口; 直连优先, 不通才提 IP;
 //     没取到的再取间隔 / 换了出口即 kick 见 Route.hpp); 分钟 K 直连.
 //   线程: 快照 (每批一个, 含订阅批) + 发布 1 + 分钟 K kFillers, 随对象; 与界面是否在画无关.
-// 当日的 Day: 有成交才有 (个股 = 本只当日有成交, 篮子 = 成员有成交); 基准 = 新浪昨收; 个股的净流入 = 本只分钟涨跌法 (net_flow).
+// 当日的 Day: 有成交才有 (个股 = 本只当日有成交, 篮子 = 成员有成交); 基准 = 新浪昨收; 个股的净流入 = 本只分钟涨跌法 (TickFlow).
 //   开盘集合竞价撮合段 (9:15–9:25, 尚无成交) 另有竞价的 Day (Day::call): 日根 / 首根 = 虚拟匹配价 (新浪此段现价恒 0, 买一 = 卖一 = 匹配价), 无额;
 //     只进发布, 不进 Track / 盘上缓存 / 分钟 K; 篮子照合 (成员的竞价根照计). 9:25 撮合出首笔成交即由真实的根取代.
 #pragma once
@@ -115,7 +115,7 @@ public:
   void set_fund_end(base::Ymd e);                                                    // GUI: 基本面段末日推进
   void watch(std::vector<std::string> syms);                                         // 任意线程: 订阅码 (新浪码) 整份换上
   void prefer(std::vector<uint32_t> ids);                                            // 任意线程: 插队码 (全局 id) 整份换上
-  void bind(const BasketHandoff &h);                                                 // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ ForeignRoute::bind)
+  void bind(std::shared_ptr<const BasketHandoff> h);                                 // 交接换上, 催发 (PriceLib 定下交接即调; ⇄ ForeignRoute::bind)
 
 private:
   enum class Fill : uint8_t { Idle,
@@ -125,6 +125,7 @@ private:
   struct Track : TrackRec {
     Bars bars;                            // 当日的根 (含缺口)
     std::bitset<kSlots> exact;            // 来自分钟 K 的根 (含确认无成交的); 快照不写
+    int last = -1;                       // 有根 / 缺口的末槽上界, 首次发布不取其后的空格
     Fill fill = Fill::Idle;               // 以下运行态, 不落盘
     std::list<uint32_t>::iterator queued; // 仅 Queued 时有效
     bool failed = false;                  // 分钟 K 末次没取到
@@ -144,6 +145,7 @@ private:
     base::Ymd date = 0;
     std::unique_ptr<Fold> fold;
     std::vector<Fold::Update> legs; // [成员表行] 本轮合成的输入
+    std::vector<uint8_t> dirty;     // [篮子] 成员输入变动
   };
 
   void snap(size_t k); // 快照线程: 第 k 批
@@ -153,7 +155,12 @@ private:
   // 发布只扫这张紧凑表, 不遍历带整日分钟的 Track.
   struct Change {
     int touched = kSlots + 1; // 最早改写槽, kSlots = 只动日根, 更大 = 未动
+    int last = -1;
     int limit = kSlots;       // 待补区间给冻结线的上界
+    void include(int lo, int hi) {
+      if (lo <= hi)
+        touched = std::min(touched, lo), last = std::max(last, hi);
+    }
   };
   void fold(StockLive &y, const StockLive *was, const std::shared_ptr<const BasketHandoff> &h, int slots, int freeze, std::span<const Change> changes);
   // 以下须持 mu_
@@ -185,16 +192,17 @@ private:
       return;
     store(i, lo, hi);
     changes_[i].limit = limit(t);
-    if (lo <= hi)
-      mark(i, lo);
-    else if (before.traded() != t.traded())
-      mark(i, 0);
+    if (lo <= hi) {
+      t.last = std::max(t.last, hi);
+      mark(i, lo, hi);
+    } else if (before.traded() != t.traded())
+      mark(i, 0, std::max(0, t.last));
     else
       changes_[i].touched = std::min(changes_[i].touched, kSlots);
   }
   int limit(const Track &t) const { return t.gap() && (date_ > fund_end_ || t.bars.hole.any()) ? t.lo : kSlots; }
-  void mark(uint32_t i, int slot) {
-    changes_[i].touched = std::min(changes_[i].touched, slot);
+  void mark(uint32_t i, int lo, int hi) {
+    changes_[i].include(lo, hi);
     dirty_ = true;
   }
   void take(size_t k, const std::vector<data::api::sina::Quote> &qs);                     // 第 k 批取到的快照并入 (换日 / 断档 / 合成分钟 K / 排补取)
@@ -240,6 +248,7 @@ private:
   std::shared_ptr<const BasketHandoff> hand_; // 交接; 空 = 未 bind
 
   Folding folding_;                                          // 发布线程独占
+  std::vector<TickFlow> flows_; // 发布线程独占: [全局 id] 资金流前缀
   base::exec::ForkJoin pool_{base::exec::fit(kFoldThreads)}; // 发布线程独占
 
   std::vector<std::thread> snaps_, fillers_; // snaps_ 末一个 = 订阅批

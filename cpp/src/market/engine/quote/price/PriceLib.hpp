@@ -31,7 +31,7 @@
 // 落盘 run/features/<池>/<档>/cache/price/ (单元: 头与段互相才读得懂, 坏一件整个重建; 稀疏段, 段内行主序 ⇒ 一行全史 = 每段一段连续读; 库全量重算连目录一起删; 段 = 只读映射, 与读出的全史共持):
 //   head.bin = Head + 资产轴前缀指纹 + 篮子表指纹 + 篮子类各行的身份 + 日脊 + L + F + 篮子类日数 + 两类封块数
 //     + 两类的链 (末日因子 / 参考价; 行数 = 链长). 链: 个股 = 库段末的; 篮子 = 篮子类库段末的 (篮子类未及库末 = 其末日的)
-//   hand.bin = 戳 + 交接日 + 篮子交接 (成员表 + 末日点位) + 库末日的周频源行价格链。纯追加补段直接接, 库续日只从周频源行取选股表
+//   hand.bin = 戳 + 交接日 + 篮子交接 (成员表 + 末日点位) + 库末日的周频源行价格链 + 两类同期量能列 (映射)。纯追加补段直接接, 库续日只从周频源行取选股表
 //   <类>/b<首日>.bin = 封好的块 (库段 kBlock 日), <类>/d<日>.bin = 其后的单日段 (库段尾 + 补段); 库段的单日段每满 kBlock 日即并成一块
 //   段 = 段头 (篮子类记所依的篮子表指纹) + 行表 (键升序; 日 / 分钟位图) + 日根 + 分钟根 (与日根同位, 缺分钟根的占一格空根);
 //     写一律 tmp + rename, 头后于段落盘 ⇒ 头外的段开库即删
@@ -95,7 +95,7 @@ struct PriceRequest {
 // 当日合成的交接两份对仗 (历史末日 → 当日一路接着合所需): 篮子 BasketHandoff (Fold.hpp) ⇄ 外盘 ForeignHandoff (Foreign.hpp)
 // 交接的去处 (worker 线程调)
 struct Binds {
-  std::function<void(const BasketHandoff &)> basket;   // → StockRoute::bind
+  std::function<void(std::shared_ptr<const BasketHandoff>)> basket; // → StockRoute::bind
   std::function<void(const ForeignHandoff &)> foreign; // → ForeignRoute::bind
 };
 
@@ -209,8 +209,7 @@ private:
   PerMarket<std::vector<Link>> link_; // [类][行] 链 (见文件头 head.bin)
   std::unique_ptr<PriceStore> store_;
   PriceStamp at_;             // 交接所对的戳 (空 = 未定 / 补到一半)
-  rule::Members mem_;         // 篮子交接: 成员表
-  std::vector<double> level_; // 篮子交接: [篮子] 末日点位
+  std::shared_ptr<BasketHandoff> basket_; // 落盘 / 普查 / 当日合成共用, 交出后不再改
   std::vector<float> grow_;   // 库末日所在周之前的末行 grow [库轴], 无上周取首行
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   base::exec::ForkJoin pool_{threads()};

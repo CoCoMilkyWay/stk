@@ -106,7 +106,7 @@ struct Bars {
   AxisId axis = AxisId::A;
   SlotBits has, hole, guess;
   std::vector<Cell> cell = std::vector<Cell>(kSlots);
-  std::vector<double> net = std::vector<double>(kSlots); // 各根净流入 [元]: 篮子 = 成员之和 (Fold), 个股 = 本只 (net_flow)
+  std::vector<double> net = std::vector<double>(kSlots); // 各根净流入 [元]: 篮子 = 成员之和 (Fold), 个股 = 本只 (TickFlow)
 
   int slots() const { return static_cast<int>(cell.size()); }
   // 换挂轴 x (格按其槽数重开, 标记清空)
@@ -204,8 +204,14 @@ constexpr int tick_dir(double close, double price, int dir) {
 // 个股当日缺口的估值 (按最可能的路径): 各段缺口 [l, h] 自段前末收 (首根前 = 今开 open, 无 → 前收 ref) 起,
 //   段后有根 → 按槽线性走到段后首根收, 段后无根 → 持平; 起点价 ≤ 0 → 不估
 void guess_holes(Bars &b, float open, float ref);
-// 个股一日的净流入: 逐个有成交的根 net[s] = 方向 × 该根额 (首根对基准 base = 当日前收; 无根 = 0); base ≤ 0 → 全 0
-DayFlow net_flow(const Bars &b, float base, std::span<double> net);
+// 个股净流入: [0, at) 的接续。活动槽反复覆盖时不做浮点减法, 补改落在前缀里才重走。
+struct TickFlow {
+  int at = 0, dir = 0;
+  int end = kSlots; // 已算的尾界 (补根可能超前于快照); 首次覆盖整列
+  double price = 0, net = 0, amount = 0;
+  // 生成逐槽净流入与日摘要, 留下 [0, split) 的接续。历史一次算完, 当日推进到活动槽前。
+  DayFlow update(const Bars &b, float base, std::span<double> out, int split = kSlots, int changed_end = kSlots);
+};
 // 篮子已逐根合好净流入, 只取摘要
 DayFlow day_flow(const Bars &b);
 

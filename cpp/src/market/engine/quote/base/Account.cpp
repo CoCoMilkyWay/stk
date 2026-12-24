@@ -19,21 +19,20 @@ namespace market::quote {
 namespace {
 
 // 一条逐槽点位 v (前收 ref) 成一日 (见文件头); guess 的槽成估值 (缺口带估价)
-Day path_day(base::Ymd d, float ref, std::span<const double> v, const SlotBits &guess = {}) {
+void path_day(Day &y, base::Ymd d, float ref, std::span<const double> v, const SlotBits &guess = {}) {
   assert(v.size() <= static_cast<size_t>(kSlots));
-  Day y;
+  y.bars.has.reset(), y.bars.hole.reset(), y.bars.guess.reset();
   float prev = ref, hi = ref, lo = ref;
   for (size_t s = 0; s < v.size(); ++s) {
     const float x = static_cast<float>(v[s]);
-    const Cell c = cell(prev, std::max(prev, x), std::min(prev, x), x, 0);
+    y.bars.cell[s] = cell(prev, std::max(prev, x), std::min(prev, x), x, 0);
     if (guess[s])
-      y.bars.cell[s] = c, y.bars.hole.set(s), y.bars.guess.set(s);
+      y.bars.hole.set(s), y.bars.guess.set(s);
     else
-      y.bars.add(static_cast<int>(s), c);
+      y.bars.has.set(s);
     hi = std::max(hi, x), lo = std::min(lo, x), prev = x;
   }
   y.candle = {cell(ref, hi, lo, prev, 0), d, ref, {}};
-  return y;
 }
 
 } // namespace
@@ -108,7 +107,7 @@ struct LegPrice {
 
 // 历史与当日都只取分钟收: 无根沿用上一根, 首根前 = 前收.
 template <class Of>
-Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const live::nav::Trade> trades, size_t n, const Of &of) {
+void day_of(Day &out, const live::nav::Day &d, double nav0, double idx0, std::span<const live::nav::Trade> trades, size_t n, const Of &of) {
   assert(n >= 1 && n <= static_cast<size_t>(kSlots));
   std::array<float, kSlots> p;
   std::array<double, kSlots> idx;
@@ -128,7 +127,7 @@ Day day_of(const live::nav::Day &d, double nav0, double idx0, std::span<const li
   };
   const std::span<double> is = std::span(idx).first(n);
   live::nav::intraday(d, nav0, idx0, trades, path, is);
-  return path_day(d.date, static_cast<float>(idx0), is, guess);
+  path_day(out, d.date, static_cast<float>(idx0), is, guess);
 }
 
 } // namespace
@@ -144,14 +143,19 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
     return o;
   // 各证券自 i0 起的连分钟全史 (库里无根的不收 → 回放按成交价 / 券商现价插值)
   const data::fund::AssetAxis &ax = data::fund::asset_axis();
-  std::unordered_map<std::string, std::shared_ptr<const Series>> held;
+  struct Position {
+    std::shared_ptr<const Series> history;
+    size_t at = 0;
+  };
+  std::unordered_map<std::string, Position> held;
   live::nav::Closes price;
   for (const std::string &s : live::nav::securities(l.flows))
     if (const size_t id = ax.find(code_ex(s, rule::exch_of(s))); id < ax.size())
       if (auto se = minutes(static_cast<uint32_t>(id), i0)) {
+        auto &closes = price[s];
         for (const Candle &c : se->daily)
-          price[s][c.date] = c.close;
-        held.emplace(s, std::move(se));
+          closes.emplace_hint(closes.end(), c.date, c.close);
+        held.emplace(s, Position{std::move(se)});
       }
   const std::vector<live::nav::Day> ds = live::nav::replay(l.flows, cache.rate, std::vector<base::Ymd>(dates.begin() + static_cast<ptrdiff_t>(i0), dates.end()), price, in.spot);
   assert(ds.size() == D - i0 && "账户回放: 日数与日脊不符");
@@ -167,19 +171,32 @@ Derived<AccountIn, Equity> account_history(const AccountIn &in, const std::vecto
   se->daily.reserve(ds.size()), se->mins.reserve(ds.size());
   std::array<double, kSlots> flat; // 首日: 平于首日指数
   flat.fill(ds.front().index);
+  Day y;
+  path_day(y, ds.front().date, 1.f, flat);
   for (size_t k = 0; k < ds.size(); ++k) {
     const live::nav::Day &d = ds[k];
     const auto of = [&](const std::string &code) -> LegPrice {
       const auto it = held.find(code);
       if (it == held.end())
         return {};
-      const Series &h = *it->second;
-      const size_t j = h.find(d.date);
-      return j < h.daily.size() ? LegPrice{h.minutes(j), h.daily[j].ref} : LegPrice{};
+      // 回放与各证券日根同序, 同日多笔成交共用一个位置。
+      auto &[history, j] = it->second;
+      const Series &h = *history;
+      if (j < h.daily.size() && h.daily[j].date < d.date) {
+        ++j;
+        if (j < h.daily.size() && h.daily[j].date < d.date) {
+          const auto rest = std::span(h.daily).subspan(j);
+          j += static_cast<size_t>(std::ranges::lower_bound(rest, d.date, {}, &Candle::date) - rest.begin());
+        }
+      }
+      if (j == h.daily.size() || h.daily[j].date != d.date)
+        return {};
+      return {h.minutes(j), h.daily[j].ref};
     };
     const auto t = trades.find(d.date);
     const std::span<const live::nav::Trade> ts = t != trades.end() ? std::span<const live::nav::Trade>(t->second) : std::span<const live::nav::Trade>{};
-    const Day y = k > 0 ? day_of(d, ds[k - 1].nav, ds[k - 1].index, ts, static_cast<size_t>(kSlots), of) : path_day(d.date, 1.f, flat);
+    if (k)
+      day_of(y, d, ds[k - 1].nav, ds[k - 1].index, ts, static_cast<size_t>(kSlots), of);
     Packed &m = (*block)[k];
     se->daily.push_back(y.candle);
     se->mins.push_back(y.bars.has.any() ? Mins{m.s, pack(y.bars, y.bars.net, false, m)} : Mins{});
@@ -221,7 +238,8 @@ void account_today(AccountLive &out, const Equity &e, float idx0, std::span<cons
     const Day *s = it != id.end() ? y.at(it->second) : nullptr;
     return s ? LegPrice{{.live = &s->bars}, s->candle.ref} : LegPrice{};
   };
-  Day day = day_of(d, e.nav, idx0, trades, n, of);
+  Day day;
+  day_of(day, d, e.nav, idx0, trades, n, of);
   day.prev = y.prev;
   const std::shared_ptr<const Day> &was = row_at(out.days, 0);
   if (std::shared_ptr<const Day> k = keep_day(was, day); k != was)

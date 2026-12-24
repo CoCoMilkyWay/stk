@@ -1,8 +1,8 @@
 // Market 行情页 (NAV / VAL / MARGIN / FLOW / CTA) 的派生层 (GUI 线程, 只算不画): PortfolioService 的账 + 价格库的历史 + 当日 → 三级缓存, TabLines 只读末级画
-//   派生 LinesDerived (结果 / 内容 / 费率 / 成分组 / 价格库发布变; 只读历史 PriceView::at) → 旁支当日尾 LinesLive (各行的行情源变; 只经 Frame::of)
+//   派生 LinesDerived (结果 / 内容 / 费率 / 成分组 / 价格库发布变; 只读历史 PriceView::at) → 旁支当日尾 LinesLive (Frame::of 取源, Live::refresh 接当日)
 //   + 二级两份: 滚动分位 LinesRolls (VAL / MARGIN 标的 / 窗长变)
 //   + 末点分位 LinesPcts (窗长 / 区间末 / 估值行变; 不随区间起点) → 区间视图 LinesView (区间 / 当日尾变)
-//   各级一个入口 MakeLines{Derived, Live, Roll, Pct, View} (键, [上级,] 本级): 键 = 它读的东西, 键变 → 本级重算; 上级整份以其 gen 代表 (lib/base/thread/Stage.hpp),
+//   各级只随所读的键变化而重算; 上级整份以其 gen 代表 (lib/base/thread/Stage.hpp),
 //     上级的部分以其身份代表 (日轴 + 两类账 LinesAxis / 估值行 LinesVals / 线: 派生时内容不变即沿用上一份的指针, 键持着它 ⇒ 所指活着)
 //   行只一种 LinesRow (篮子 / 因子 / 策略 / 成分股 / 账户), 一张扁平表; 组 = 行号表 (自选组只引别组的行号); 下游各级一律按行号 [行] 存
 //     行 = 两条线 + 可选的行情键 (近况 / 当日 / 资金流 / 日内叠加) + 可选的估值腿 (估值分位 / band);
@@ -299,10 +299,12 @@ struct LinesDerived {
 struct LinesLive {
   std::vector<quote::Source> src; // [行] 有行情键的行: 其行情源 (当日尾 / 右表 / 走势列同读它, 见 LinesCtx::src); 其余行 = 空
   std::vector<LineTail> tail;     // [行]
-  uint64_t gen = 0;
+  uint64_t gen = 0, der = 0;
+  quote::Live live;
   std::vector<uint64_t> changed; // [行] 行情源末次变动
+  std::vector<size_t> dirty;     // 本轮要重新接尾的行 (墙钟单独变化只换走势)
   std::array<uint64_t, kRowGroups> group{};
-  std::shared_ptr<const quote::Holdings> hold;
+  bool update(uint64_t generation, const quote::Frame &f, const LinesDerived &d);
 };
 
 // 二级: VAL / MARGIN 标的的滚动分位 (只随标的 / 窗长; 滚动窗 = lib/rule/ValRoll.hpp). 每口 v (估值五口 = 收益率 EP / BP / SP / CP / DY, 两融两口 = 余额占比 RZ / RQ)
@@ -486,12 +488,6 @@ struct LinesDerKey {
   std::shared_ptr<const quote::Holdings> hold;  // 展开账户时的成分
   bool operator==(const LinesDerKey &) const = default;
 };
-// 历史随派生 gen, 当日随帧的当日三路摊平 (盘口和订阅码不进线的键)
-struct LinesLiveKey {
-  uint64_t der = 0;
-  quote::Live live;
-  bool operator==(const LinesLiveKey &) const = default;
-};
 struct LinesRollKey {
   std::shared_ptr<const LinesAxis> axis; // 日轴 + 两类账 (LinesDerived::axis; 持着 ⇒ 腿所指的账活着)
   LinesLeg leg;                          // VAL / MARGIN 标的在用的估值腿 (val_leg; 空腿 → 空)
@@ -526,8 +522,6 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
 //   / 外盘 = fx_ + 新浪码 (品种表增删不错位) / 账户 = account; 因子 / 策略 / 找不到的 id (含盘上读回的不合写法 / 轴外下标) → 无
 std::string row_id(quote::Ref r);
 quote::Ref row_ref(const std::string &id);
-// 旁支: 各行的行情源 (逐行 Frame::of 一次; 源没换的行不动) + 理想线的当日尾; f = 键所取的帧, full = 派生换了 (各行重算)
-void make_lines_live(const LinesLiveKey &key, bool full, const quote::Frame &f, const LinesDerived &d, LinesLive &t);
 // 二级: 标的估值腿各口 [PoolVal] 的滚动分位 (只读键)
 void make_lines_roll(const LinesRollKey &key, LinesRolls &r);
 // 二级: 区间末之前各估值行各口的末个可算日; d = 行 (估值换权重按行 id)

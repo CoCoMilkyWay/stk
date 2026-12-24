@@ -27,7 +27,7 @@ struct MarketHub::Feeds {
 
   Feeds(const std::vector<uint32_t> &ids, base::Ymd end, const std::shared_ptr<const quote::Calendar> &cal)
       : stock(ids, end, cal),
-        price(cal, quote::Binds{[this](const quote::BasketHandoff &h) { stock.bind(h); },
+        price(cal, quote::Binds{[this](std::shared_ptr<const quote::BasketHandoff> h) { stock.bind(std::move(h)); },
                                 [this](const quote::ForeignHandoff &h) { foreign.bind(h); }}),
         mark(end) {}
 };
@@ -98,7 +98,7 @@ void MarketHub::frame(const state::SharedData &data, int frame_no) {
   f.lack = v ? v->lack : std::string{};
   const quote::AccountLive ac = account_->today(request.in.account, f.view.get(), f.stock.get());
   const quote::StockLive *sl = f.stock.get();
-  f.live = {{sl ? sl->days[quote::kStock] : nullptr, sl ? sl->days[quote::kBasket] : nullptr, ac.days, fx->days}, ac.view, ac.net, fx->raw};
+  f.live = {{sl ? sl->days[quote::kStock] : nullptr, sl ? sl->days[quote::kBasket] : nullptr, ac.days, fx->days}, ac.view, ac.net, fx->raw->days.back()};
 }
 
 bool MarketHub::want(quote::Ref r) {

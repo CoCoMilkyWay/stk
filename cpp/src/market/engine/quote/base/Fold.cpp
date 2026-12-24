@@ -22,13 +22,13 @@ Cell weighed(const double *a, double f) {
 
 } // namespace
 
-Fold::Fold(size_t baskets) : sw_(baskets), froze_(baskets * kCells * kQ), live_(baskets * kCells * kQ) {}
+Fold::Fold(size_t baskets) : sw_(baskets), froze_(baskets * kCells * kQ) {}
 
 void Fold::open(int slots) {
   assert(0 <= slots && slots <= kSlots);
   const size_t lo = (1 + static_cast<size_t>(std::min(touch_, slots_))) * kQ, hi = (1 + static_cast<size_t>(slots_)) * kQ;
-  for (size_t b = 0; b < sw_.size(); ++b) {
-    double *l = live_.data() + b * kCells * kQ;
+  for (size_t b = 0; b < live_.size(); b += kCells * kQ) {
+    double *l = live_.data() + b;
     std::fill_n(l, kQ, 0.0);
     std::fill(l + lo, l + hi, 0.0);
   }
@@ -43,6 +43,7 @@ void Fold::reset() {
 }
 
 void Fold::split(const rule::Members &m, size_t threads) {
+  live_.resize(froze_.size());
   const size_t n = sw_.size();
   std::vector<size_t> cum(n + 1, 0);
   for (const auto &w : m.ws)
@@ -68,7 +69,9 @@ void Fold::split(const rule::Members &m, size_t threads) {
   next_.resize(m.size());
 }
 
-void Fold::update(base::exec::ForkJoin &ex, const rule::Members &m, std::span<const Update> legs, int slots) {
+bool Fold::update(base::exec::ForkJoin &ex, const rule::Members &m, std::span<const Update> legs, int slots) {
+  const int last = end_;
+  bool all = shards_.empty();
   if (shards_.empty())
     split(m, static_cast<size_t>(ex.threads()));
   assert(legs.size() == m.size() && carry_.size() == legs.size());
@@ -76,6 +79,7 @@ void Fold::update(base::exec::ForkJoin &ex, const rule::Members &m, std::span<co
     const auto &[g, freeze, touched] = legs[k];
     const Carry &c = carry_[k];
     if (c.at && (touched < c.at || freeze < c.at || g.base != c.base)) {
+      all = true;
       reset();
       std::ranges::fill(carry_, Carry{});
       break;
@@ -101,10 +105,11 @@ void Fold::update(base::exec::ForkJoin &ex, const rule::Members &m, std::span<co
   carry_.swap(next_);
   for (const Shard &s : shards_)
     end_ = std::max(end_, s.end), fend_ = std::max(fend_, s.fend), touch_ = std::min(touch_, s.touch);
+  return all || last != end_;
 }
 
 void Fold::day(const rule::Members &m, std::span<const Leg> legs, base::Ymd d, std::span<Day> out) {
-  assert(legs.size() == m.size());
+  assert(legs.size() == m.size() && shards_.empty());
   const int w = static_cast<int>(std::clamp<size_t>(kCache / (std::max<size_t>(sw_.size(), 1) * kQ * sizeof(double)), 1, kSlots));
   reset();
   open(kSlots);
@@ -174,15 +179,16 @@ void Fold::scatter(const Leg &g, std::span<const rule::Members::Weight> ws, bool
     };
     if (daily) {
       sw_[w.key] += w.w;
-      at(live_, 0, kQ);
+      at(live_.empty() ? froze_ : live_, 0, kQ);
     }
     at(froze_, a, z);
-    at(live_, z, e);
+    if (z < e)
+      at(live_, z, e);
   }
 }
 
 void Fold::finish(size_t b, base::Ymd d, double level, Day &o) const {
-  const double *f = froze_.data() + b * kCells * kQ, *l = live_.data() + b * kCells * kQ;
+  const double *f = froze_.data() + b * kCells * kQ, *l = live_.empty() ? f : live_.data() + b * kCells * kQ;
   if (!(sw_[b] > 0 && l[6] > 0)) {
     o.candle.date = 0;
     return;
@@ -198,9 +204,13 @@ void Fold::finish(size_t b, base::Ymd d, double level, Day &o) const {
   o.bars.clear();
   for (int s = 0; s <= end_; ++s) {
     const size_t i = static_cast<size_t>(s), j = (1 + i) * kQ;
-    double q[kQ];
-    for (size_t a = 0; a < kQ; ++a)
-      q[a] = f[j + a] + l[j + a];
+    double sum[kQ];
+    const double *q = f + j;
+    if (s >= touch_) {
+      for (size_t a = 0; a < kQ; ++a)
+        sum[a] = q[a] + l[j + a];
+      q = sum;
+    }
     if (q[6] > 0) {
       o.bars.hole.set(i);
       continue;

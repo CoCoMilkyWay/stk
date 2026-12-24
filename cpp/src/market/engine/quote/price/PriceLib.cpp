@@ -4,6 +4,7 @@
 #include "data/engine/fund/Axis.hpp"
 #include "features/engine/pool/Select.hpp"
 #include "features/engine/store/file/Lib.hpp"
+#include "lib/base/hash/Hash.hpp"
 #include "lib/disk/Snap.hpp"
 #include "market/engine/quote/price/Synth.hpp"
 #include "market/engine/quote/route/StockRoute.hpp"
@@ -30,9 +31,8 @@ std::shared_ptr<const Seg> first_day(Kind s, const disk::Key &lib, base::Ymd d, 
 }
 
 // 从近到远只解额。前 n 个有成交日的逐槽和在 n = 5 / 20 时各取一次; 行情日已入库则移出末日、补进第 n+1 日。
-std::shared_ptr<const AmountProfile> amount_profile(const std::vector<Part> &parts, uint32_t key, size_t last) {
+void amount_profile(const std::vector<Part> &parts, uint32_t key, size_t last, AmountProfile &out) {
   std::array<double, kSlots> sum{}, newest{};
-  auto out = std::make_shared<AmountProfile>();
   size_t n = 0, shift = 0;
   bool complete = true;
   for (auto p = parts.rbegin(); p != parts.rend(); ++p) {
@@ -47,7 +47,7 @@ std::shared_ptr<const AmountProfile> amount_profile(const std::vector<Part> &par
         shift = 1;
       // 缺分钟的成交日不能当成零额或跳过。只有末日本身不在 last 窗内。
       if (!m && n > shift)
-        return out;
+        return;
       if (m) {
         double a = 0;
         for (size_t s = 0; s < kSlots; ++s) {
@@ -63,16 +63,15 @@ std::shared_ptr<const AmountProfile> amount_profile(const std::vector<Part> &par
         const size_t days = kAmountDays[k];
         if (n == days && complete)
           for (size_t s = 0; s < kSlots; ++s)
-            out->next[k][s] = static_cast<float>(sum[s] / days);
+            out.next[k][s] = static_cast<float>(sum[s] / days);
         if (n == days + shift)
           for (size_t s = 0; s < kSlots; ++s)
-            out->last[k][s] = static_cast<float>((sum[s] - newest[s]) / days);
+            out.last[k][s] = static_cast<float>((sum[s] - newest[s]) / days);
       }
       if (n == kAmountDays.back() + shift)
-        return out;
+        return;
     }
   }
-  return out;
 }
 
 } // namespace
@@ -113,15 +112,28 @@ void PriceLib::save_head() {
 
 template <class Ar>
 void PriceLib::hand(Ar &ar) {
-  items(ar, mem_.id);
-  items(ar, mem_.at);
-  items(ar, mem_.ws);
-  items(ar, mem_.cap);
-  items(ar, level_);
+  if constexpr (Ar::kLoad)
+    basket_ = std::make_shared<BasketHandoff>();
+  auto &[mem, level] = *basket_;
+  items(ar, mem.id);
+  items(ar, mem.at);
+  items(ar, mem.ws);
+  items(ar, mem.cap);
+  items(ar, level);
   items(ar, grow_);
+  for (Kind k : {kStock, kBasket}) {
+    auto &p = store_->amount[k];
+    if constexpr (Ar::kLoad)
+      p = ar.template view<AmountProfile>(rows(k));
+    else
+      ar.raw(p.get(), rows(k) * sizeof(AmountProfile));
+  }
 }
 
-PriceStamp PriceLib::stamp() const { return {head_.lib, table_, dates_.back(), dates_.size(), lib_days_, fund_days_}; }
+PriceStamp PriceLib::stamp() const {
+  const uint64_t spine = base::hash::fnv_bytes(prefix_, dates_.data(), dates_.size() * sizeof(base::Ymd));
+  return {head_.lib, table_, spine, dates_.back(), dates_.size(), lib_days_, fund_days_};
+}
 
 bool PriceLib::open_kind(Kind s) {
   return kFiles[s].open(store_->kind[s], lib_, days(s), sealed_[s], [&](size_t i) { return dates_[i]; });
@@ -224,17 +236,18 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   if (!grow)
     while (keep < std::min(dates_.size() - lib_days_, tail.size()) && dates_[lib_days_ + keep] == tail[keep] && (keep < fund_days_) == (keep < F))
       ++keep;
-  const auto hand_head = [&] { return HandHead{.at = stamp(), .next = cal_->next(dates_.back())}; };
-  const bool loaded = at_ == stamp();
-  const bool ready = !rekey && bdays_ == dates_.size() && (loaded || disk::load_snap(disk::RunLibPriceHand, lib_, hand_head(), [&](auto &ar) { hand(ar); }));
+  const HandHead hand_head{.at = stamp(), .next = cal_->next(dates_.back()), .rows = {rows(kStock), rows(kBasket)}};
+  const bool loaded = at_ == hand_head.at;
+  const bool ready = !rekey && bdays_ == dates_.size() && (loaded || disk::load_snap(disk::RunLibPriceHand, lib_, hand_head, [&](auto &ar) { hand(ar); }));
   const bool append = ready && !grow && dates_.size() == lib_days_ + keep;
   if (append && keep == tail.size()) {
-    at_ = stamp();
+    at_ = hand_head.at;
     if (!loaded)
-      binds_.basket(BasketHandoff{mem_, level_});
+      binds_.basket(basket_);
     return true;
   }
   at_ = {};
+  store_->amount = {};
   std::shared_ptr<const features::pool::Picks> pk;
   if (!append) {
     if (ready) {
@@ -265,8 +278,7 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
     return false;
   drop_archived(dates_[lib_days_ + fund_days_ - 1]);
   at_ = stamp();
-  disk::save_snap(disk::RunLibPriceHand, lib_, hand_head(), [&](auto &ar) { hand(ar); });
-  binds_.basket(BasketHandoff{mem_, level_});
+  binds_.basket(basket_);
   return true;
 }
 
@@ -287,7 +299,7 @@ bool PriceLib::run(PriceRequest &req) {
     if (!sync(ab.lib, ab.dates, req.water.fund))
       return false;
     synced_ = req.water;
-    if (!spine_ || before != at_) {
+    if (!spine_ || before != at_ || !store_->amount[kStock]) {
       to(Step::Rebuild);
       rebuild();
     }
@@ -304,7 +316,7 @@ bool PriceLib::run(PriceRequest &req) {
     return account_history(in, dates_, [&](uint32_t id, size_t from) { return series({kStock, id}, Depth::Minute, from); });
   });
   derive(derived_.foreign, req.in.foreign, Step::Project, [&](const ForeignIn &in) {
-    Derived<ForeignIn, ForeignClocks> o = foreign_history(in, derived_.foreign, fstore_, board());
+    Derived<ForeignIn, ForeignClocks> o = foreign_history(in, derived_.foreign, fstore_, pool_, board());
     ForeignHandoff h{.done = in.done};
     for (size_t k = 0; k < kForeigns; ++k)
       if (const auto &s = (*o.tape)[k])
@@ -345,24 +357,38 @@ void PriceLib::rebuild() {
   kept_.clear();
   derived_.account = {};
   spine_ = std::make_shared<const std::vector<base::Ymd>>(dates_);
+  const bool build = !store_->amount[kStock];
   for (Kind kind : {kStock, kBasket}) {
     auto t = std::make_shared<Tape>(rows(kind));
     const Depth depth = resident_depth(kind);
     const auto &parts = store_->kind[kind];
-    constexpr size_t window = std::max(kTailDays, kAmountDays.back() + 1);
+    std::shared_ptr<AmountProfile[]> profiles;
+    if (build) {
+      profiles = std::make_shared<AmountProfile[]>(t->size());
+      store_->amount[kind] = {profiles, profiles.get()};
+    }
+    const size_t window = build ? kAmountDays.back() + 1 : kTailDays;
     const size_t first = dates_.size() - std::min(dates_.size(), window);
     pool_.tasks(static_cast<int>(parts.size()), [&](int j, int) {
       const Part &p = parts[parts.size() - 1 - static_cast<size_t>(j)];
       const size_t end = p.day + p.seg->days();
+      // 有量能列时常驻表只建分钟视图, 不触碰全市场的分钟页。
       if (end > first || depth == Depth::Daily)
-        p.seg->will_resident(end > first ? end - std::max(first, p.day) : 0);
+        p.seg->will_resident(build && end > first ? end - std::max(first, p.day) : 0);
     });
     pool_.tasks(static_cast<int>(t->size()), [&](int j, int) {
-      (*t)[static_cast<size_t>(j)] = series({kind, static_cast<uint32_t>(j)}, depth);
+      const auto key = static_cast<uint32_t>(j);
+      (*t)[key] = series({kind, key}, depth);
+      if (build && (*t)[key])
+        amount_profile(parts, key, dates_.size() - 1, profiles[key]);
     });
     resident_[kind] = std::move(t);
   }
-  census_ = std::make_shared<const Census>(census(mem_, rows(kBasket)));
+  if (build) {
+    const HandHead h{.at = at_, .next = cal_->next(dates_.back()), .rows = {rows(kStock), rows(kBasket)}};
+    disk::save_snap(disk::RunLibPriceHand, lib_, h, [&](auto &ar) { hand(ar); });
+  }
+  census_ = std::make_shared<const Census>(census(basket_->mem, rows(kBasket)));
 }
 
 std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from) const {
@@ -397,12 +423,9 @@ std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from
     return nullptr;
   auto out = std::make_shared<Series>();
   out->through = dates_.back(), out->depth = depth;
-  if (depth == Depth::Minute) {
-    const auto &resident = row_at(resident_[ref.kind], ref.key);
-    assert(resident && resident->through == out->through);
-    out->amount = resident->amount;
-  } else
-    out->amount = amount_profile(parts, ref.key, dates_.size() - 1);
+  const auto &profiles = store_->amount[ref.kind];
+  assert(profiles);
+  out->amount = {profiles, profiles.get() + ref.key};
   const size_t minutes = depth == Depth::Minute ? count : std::min(count, kTailDays);
   out->daily.reserve(count), out->mins.reserve(minutes), out->hold.reserve(std::min(minutes, runs.size()));
   if (ref.kind == kStock)
@@ -411,15 +434,14 @@ std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from
     const auto &[p, r, mask] = *i;
     if (out->daily.size() + static_cast<size_t>(std::popcount(mask)) > count - minutes && (r.min & mask))
       out->hold.push_back(p.seg);
-    bits(mask, [&](size_t j) {
-      const DayRec &x = p.seg->day(r, j);
+    p.seg->each(r, mask, [&](size_t j, const DayRec &x, const Slot *m) {
       const base::Ymd d = dates_[p.day + j];
       const double a = ref.kind == kStock ? 1.0 : x.f;
       out->daily.push_back(candle_of(x, d, a));
       if (ref.kind == kStock)
         out->adj.push_back(x.f);
       if (out->daily.size() > count - minutes)
-        out->mins.push_back({p.seg->min(r, j), x.k, a});
+        out->mins.push_back({m, x.k, a});
     });
   }
   return out;

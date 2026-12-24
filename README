@@ -594,7 +594,7 @@ stk/
 │   │   │   │   │   │   │                               # · 历史 Tape[键] → Series (日根 + 右对齐的紧凑分钟) ⇄ 当日 Days[键] → Day; MinuteView 屏蔽两种布局
 │   │   │   │   │   │   │                               # · Source::joined: 无历史可只看当日, 否则 Day::prev 必须等于 Series::through; each_day 统一日序、复权与分钟取法
 │   │   │   │   │   │   │                               # · 只看历史用 PriceView::at, 只看个股当日用 StockLive::at; 近况 recent_of 供 ASSET / Lines 复用
-│   │   │   │   │   │   │                               # · 派生类 Derived = 输入 + 全史 Tape + 专属件; 各类 history ⇄ today 共用日核, Source 只留本键的 past / now
+│   │   │   │   │   │   │                               # · 派生类 Derived = 输入 + 全史 Tape + 专属件; Live::refresh 只接本键当日, 账户附回放与持仓, 外盘 Source24 只持本品种墙钟线
 │   │   │   │   │   │   ├── Account.hpp                 # 📈 账户 AccountIn → 全史 Equity ⇄ 当日 AccountView; day_of 按成交回推持仓 × 分钟收, 逐槽合时间加权指数
 │   │   │   │   │   │   │                               # · EquityWalk 以此刻净资产锚定线末指数, 区分前复权净资产、真实盈亏与回撤; NAV 主图与日内栏同读
 │   │   │   │   │   │   ├── Foreign.hpp                 # 📈 外盘 ForeignDef 挂 Venue (接口族 / 本地钟 / 轴 / 时段 / 收盘); ForeignIn 按品种记已过完的末日 foreign_done
@@ -643,7 +643,7 @@ stk/
 │   │   │       │   ├── Notice.hpp                      # 🖥️ Notices 按轴码与 Info 构建代取月件; notice_strip 分类开关同控列表与图上标记
 │   │   │       │   ├── Chart.hpp                       # 🖥️ 个股图 StockSeries 按视野并根 ⇄ 叠加图 render_overlay 按行情键取线; 缓存只认本键所读的 Source
 │   │   │       │   │                                   # · OverlayAxis 定种类、日轴与口径: 涨跌幅走 Clock24 (A 股 / 美股 / 24h) ⇄ 累计净流入走 A 股槽
-│   │   │       │   │                                   # · LineCol 逐键留线; SparkCol 在绘制 / 排序时才用同一 overlay_path, ASSET 与 Lines 共用
+│   │   │       │   │                                   # · LineCol 逐键留线; ASSET 与 Lines 共用 SparkCol, 可见行取 overlay_path, 排序只取 overlay_last
 │   │   │       │   └── chart/                          # 🖥️ Stock 个股图 / Overlay 叠加图 / Spark 走势格共用 Draw
 │   │   │       │       ├── Common.hpp                  # 🖥️ 图间内部契约
 │   │   │       │       └── Draw.hpp                    # 🖥️ 横轴变换与时段条、Path24 分段、trade_dots 成交点与 equity_tip 读数, Lines / CTA 同用
@@ -899,7 +899,7 @@ stk/
         ├── features/<pool>/<tier>/                     # ②  log/*.log · node_time.json 用时 (时序逐节点 / 截面逐列, 每轮覆盖)
         │   └── cache/                                  #    随库派生, 库全量重算 / 删库即清
         │       ├── features.json                       #    特征表预览
-        │       ├── price/                              #    PriceLib 单元: head 日脊与链 · hand 篮子交接与周频源行价格链 · {stock,basket}/{b,d}<日>.bin 块 / 单日段
+        │       ├── price/                              #    PriceLib 单元: head 日脊与链 · hand 篮子交接、周频源行价格链与同期量能列 · {stock,basket}/{b,d}<日>.bin 块 / 单日段
         │       └── ledger/<指纹|basket>.bin            #    PortfolioService: 因子组合账随因子池 Bar 库, 篮子与个股账随 all.bar
         ├── beta/risk/{report.md,marks.json}            # 🧮 训练报告 Fit ⇄ 日结近期事件 Marks
         ├── alpha/                                      # ③

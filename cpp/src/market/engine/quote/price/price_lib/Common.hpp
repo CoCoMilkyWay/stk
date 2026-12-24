@@ -24,12 +24,15 @@ using namespace segment;
 namespace detail {
 
 constexpr uint64_t kMagic = 0x4441454852504B53ULL;     // "SKPRHEAD" 小端
-constexpr uint64_t kHandMagic = 0x4445455352504B53ULL; // "SKPRSEED"
+constexpr uint64_t kHandMagic = 0x444E414852504B53ULL; // "SKPRHAND"
 // hand.bin 的头: 交接所对的戳 (与本戳同 = 盘上的交接可直接交)
 struct HandHead {
   uint64_t magic = kHandMagic;
   PriceStamp at;
   base::Ymd next = 0;
+  PerMarket<size_t> rows{};
+  std::array<size_t, kAmountDays.size()> windows = kAmountDays;
+  size_t slots = kSlots;
   bool operator==(const HandHead &) const = default;
 };
 constexpr size_t kB = PriceLib::kBlock;
@@ -136,6 +139,7 @@ using namespace detail;
 // 两类的段 (各自日序): 一段 = 首日下标 + 映射 (与读出的全史共持)
 struct PriceStore {
   PerMarket<std::vector<Part>> kind;
+  PerMarket<std::shared_ptr<const AmountProfile>> amount; // [类] 同期累计额列首, 与交接同戳
   // 一类日 i 所在的段 + 段内日
   std::pair<const Seg *, size_t> at(Kind s, size_t i) const {
     const std::vector<Part> &ps = kind[s];
@@ -178,7 +182,7 @@ struct DayBuild {
     std::array<double, kSlots> net;
     for (size_t j = 0; j < src.size(); ++j)
       if (const auto g = src.row(j, c, b); g.day) {
-        const DayFlow flow = net_flow(g.bars, g.base, net);
+        const DayFlow flow = TickFlow{}.update(g.bars, g.base, net);
         add<kStock>(src.id(j), *g.day, g.base, flow, g.bars, net);
       }
   }

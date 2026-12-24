@@ -359,23 +359,24 @@ void ForeignRoute::publish() {
   std::array<bool, kForeigns> changed{}, past{};
   v->days.resize(static_cast<size_t>(kWindow));
   for (size_t j = 0; j < static_cast<size_t>(kWindow); ++j) {
-    RawDay &r = v->days[j];
-    r.date = base::add_days(first, static_cast<int>(j));
-    const RawDay *od = o ? o->day(r.date) : nullptr;
+    const base::Ymd date = base::add_days(first, static_cast<int>(j));
+    const auto od = o ? o->day(date) : nullptr;
+    std::shared_ptr<RawDay> next;
     for (size_t k = 0; k < kForeigns; ++k) {
-      if (od && r.date < from[k]) {
-        r.s[k] = od->s[k];
+      if (od && date < from[k])
         continue;
+      auto s = foreign_compose(*v, k, date);
+      if (od && (od->s[k] == s || (od->s[k] && s && *od->s[k] == *s)))
+        continue;
+      if (!next) {
+        next = od ? std::make_shared<RawDay>(*od) : std::make_shared<RawDay>();
+        next->date = date;
       }
-      auto s = foreign_compose(*v, k, r.date);
-      if (od && od->s[k] && s && *od->s[k] == *s)
-        s = od->s[k];
-      r.s[k] = std::move(s);
-      if (!od || r.s[k] != od->s[k]) {
-        changed[k] = true;
-        past[k] |= r.date < today;
-      }
+      next->s[k] = std::move(s);
+      changed[k] = true;
+      past[k] |= date < today;
     }
+    v->days[j] = next ? std::move(next) : od;
   }
   // 当日 [品种]: 交接的末日之后已开窗的那日 (未交接 = 此刻已过完的末日之后) 合到此刻所在分钟的标号; 同值沿用上一份
   const auto closed = foreign_done(now);
@@ -388,11 +389,11 @@ void ForeignRoute::publish() {
     // 日 K 终值可能晚于收盘到达. 只比较已经归入历史的分钟, 不让夜盘暂根触发全史合成.
     if (!past[k] && changed[k] && o && o->asof.date == today) {
       const int end = static_cast<int>(axis_close(kForeignDefs[k].venue.axis, closed[k]) - wall_abs(today, 0));
-      const auto &a = o->now(k), &b = v->now(k);
+      const auto &a = o->days.back()->s[k], &b = v->days.back()->s[k];
       assert(end <= kMinutes);
       for (int i = 0; i < end && !past[k]; ++i) {
         const size_t j = static_cast<size_t>(i);
-        const bool x = a && a->has[j], z = b && b->has[j];
+        const bool x = a && a->has(i), z = b && b->has(i);
         past[k] = x != z || (x && (a->bar[j] != b->bar[j] || a->exact[j] != b->exact[j]));
       }
     }

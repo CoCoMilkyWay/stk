@@ -43,7 +43,8 @@ public:
   explicit Fold(size_t baskets);
   // 输入与成员表同行. 历史逐块合成; 当日同一份交接内增量推进, 再按篮子取点位.
   void day(const rule::Members &m, std::span<const Leg> legs, base::Ymd d, std::span<Day> out);
-  void update(base::exec::ForkJoin &ex, const rule::Members &m, std::span<const Update> legs, int slots);
+  // 回退重合或全市场末槽变动时, 未换成员根的篮子也须重新出日。
+  bool update(base::exec::ForkJoin &ex, const rule::Members &m, std::span<const Update> legs, int slots);
   void finish(size_t b, base::Ymd d, double level, Day &out) const;
 
 private:
@@ -69,7 +70,7 @@ private:
   int end_ = -1, fend_ = -1;        // 有根的末槽: 全部 / 冻结累加
   std::vector<double> sw_;          // [篮子] Σ w (本轮)
   std::vector<double> froze_;       // [篮子][kCells][kQ] 冻结累加
-  std::vector<double> live_;        // [篮子][kCells][kQ] 活跃累加
+  std::vector<double> live_;        // 仅当日: [篮子][kCells][kQ] 活跃累加
   std::vector<Carry> carry_, next_; // [成员表行] 逐块 / 逐轮的接续
   struct Slice {
     uint32_t row, lo, hi; // 成员表行, 所属权 [lo, hi)

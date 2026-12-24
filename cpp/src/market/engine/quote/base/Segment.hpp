@@ -3,7 +3,7 @@
 //     行 = 键 (个股 = 全局 id / 篮子 = 篮子下标 / 外盘 = 品种表下标) 升序; 一行的日根 / 分钟根同自 at 起按日序连续, 分钟根与日根同位 (有日根缺分钟根的占一格空根)
 //     段形 Shape = 各行一日的槽数 (个股 / 篮子 = A股轴 kSlots ⇄ 外盘 = 品种所挂轴的槽数) + 有无附件 (外盘 = 各品种各自然日的 24h 收盘序列)
 //   写: lib/base/file/TmpFile.hpp 上顺序写, 原子换上 (没 done 即弃; 进程被杀 / 掉电只见旧件或新件)
-//   完整: 头 + 行表 + 附件字节数与件长对得上 (whole; 在而不完整 = 坏件, 持有方按布局表处置: 段所在单元整个重建)
+//   完整: 映射时核头 + 行表 + 附件字节数与件长 (在而不完整 = 坏件, 持有方按布局表处置: 段所在单元整个重建)
 //   读: 只读映射 (各份全史的分钟视图随 shared_ptr 共持; 文件被删 / 换掉后映射照旧可读)
 #pragma once
 
@@ -22,13 +22,12 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
 #include <numeric>
 #include <span>
-#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace market::quote::segment {
@@ -92,56 +91,30 @@ inline size_t core_bytes(const SegHead &h, uint64_t slots) { return sizeof(SegHe
 // A股段形的段长 (个股 / 篮子: 每格 kSlots 槽, 无附件)
 inline size_t seg_bytes(const SegHead &h) { return core_bytes(h, h.recs * kSlots); }
 static_assert(sizeof(Packed) == kSlots * sizeof(Slot), "A股轴一日的紧凑根 = kSlots 槽 (段里逐槽连续)");
-// 行表 rows 在段形 sh 下的分钟根槽总数
-inline uint64_t n_slots(std::span<const RowAt> rows, const Shape &sh) {
-  uint64_t n = 0;
-  for (const RowAt &r : rows)
-    n += static_cast<uint64_t>(std::popcount(r.day)) * static_cast<uint64_t>(sh.width(r.key));
-  return n;
-}
-
 // 一段的只读映射
 class Seg {
-public:
-  // p 是段形 sh 下 days 日的完整段 (头 + 行表 + 附件字节数与件长对得上)
-  static bool whole(const std::filesystem::path &p, size_t days, const Shape &sh = kShapeA) {
-    std::error_code ec;
-    const uintmax_t n = std::filesystem::file_size(p, ec);
-    if (ec || n < sizeof(SegHead))
-      return false;
-    std::FILE *f = std::fopen(p.c_str(), "rb");
-    if (!f)
-      return false;
-    SegHead h{};
-    bool ok = std::fread(&h, sizeof(h), 1, f) == 1 && h.magic == kSegMagic && h.days == days && core_bytes(h, 0) <= n;
-    uint64_t slots = 0, extra = 0;
-    if (ok && sh.fixed == 0) {
-      std::vector<RowAt> rows(h.rows);
-      ok = h.rows == 0 || std::fread(rows.data(), sizeof(RowAt), h.rows, f) == h.rows;
-      slots = ok ? n_slots(rows, sh) : 0;
-    } else if (ok) {
-      slots = h.recs * static_cast<uint64_t>(sh.fixed);
-    }
-    const uint64_t core = ok ? core_bytes(h, slots) : 0;
-    if (ok && sh.extra)
-      ok = n >= core + sizeof(uint64_t) && std::fseek(f, static_cast<long>(n - sizeof(uint64_t)), SEEK_SET) == 0 && std::fread(&extra, sizeof(extra), 1, f) == 1;
-    std::fclose(f);
-    return ok && n == core + (sh.extra ? extra + sizeof(uint64_t) : 0);
-  }
-  explicit Seg(const std::filesystem::path &p, Shape sh = kShapeA) : shape_(sh) {
+  Seg() = default;
+  bool map(const std::filesystem::path &p, Shape sh) {
+    shape_ = sh;
     const int fd = ::open(p.c_str(), O_RDONLY);
-    assert(fd >= 0 && "price/: 段打不开");
+    if (fd < 0)
+      return false;
     struct stat sb{};
     [[maybe_unused]] const int st = ::fstat(fd, &sb);
     assert(st == 0);
     n_ = static_cast<size_t>(sb.st_size);
+    if (n_ < sizeof(SegHead)) {
+      ::close(fd);
+      return false;
+    }
     void *m = ::mmap(nullptr, n_, PROT_READ, MAP_SHARED, fd, 0);
     ::close(fd);
     assert(m != MAP_FAILED && "price/: 段映射失败");
     ::madvise(m, n_, MADV_RANDOM);
     base_ = static_cast<const std::byte *>(m);
     h_ = reinterpret_cast<const SegHead *>(base_);
-    assert(n_ >= sizeof(SegHead) && h_->magic == kSegMagic && core_bytes(*h_, 0) <= n_ && "price/: 段损坏");
+    if (h_->magic != kSegMagic || !h_->days || h_->days > kMaxDays || h_->recs > uint64_t{h_->rows} * h_->days || core_bytes(*h_, 0) > n_)
+      return false;
     rows_ = {reinterpret_cast<const RowAt *>(h_ + 1), h_->rows};
     recs_ = reinterpret_cast<const DayRec *>(rows_.data() + rows_.size());
     mins_ = reinterpret_cast<const Slot *>(recs_ + h_->recs);
@@ -152,22 +125,40 @@ public:
         mo_[r + 1] = mo_[r] + static_cast<size_t>(std::popcount(rows_[r].day)) * width(rows_[r]);
     }
     const size_t core = core_bytes(*h_, sh.fixed ? h_->recs * static_cast<size_t>(sh.fixed) : mo_.back());
-    uint64_t extra = 0;
-    if (sh.extra) {
-      assert(n_ >= core + sizeof(uint64_t) && "price/: 段损坏");
-      std::memcpy(&extra, base_ + n_ - sizeof(uint64_t), sizeof(extra));
-      extra_ = {base_ + core, static_cast<size_t>(extra)};
-    }
-    assert(n_ == core + (sh.extra ? extra + sizeof(uint64_t) : 0) && "price/: 段损坏");
+    if (!sh.extra)
+      return n_ == core;
+    if (n_ < core + sizeof(uint64_t))
+      return false;
+    uint64_t extra;
+    std::memcpy(&extra, base_ + n_ - sizeof(extra), sizeof(extra));
+    if (extra != n_ - core - sizeof(extra))
+      return false;
+    extra_ = {base_ + core, static_cast<size_t>(extra)};
+    return true;
+  }
+
+public:
+  static std::shared_ptr<const Seg> open(const std::filesystem::path &p, size_t days, Shape sh) {
+    auto s = std::shared_ptr<Seg>(new Seg);
+    return s->map(p, sh) && s->days() == days ? s : nullptr;
+  }
+  explicit Seg(const std::filesystem::path &p, Shape sh = kShapeA) {
+    [[maybe_unused]] const bool ok = map(p, sh);
+    assert(ok && "新写的行情段损坏");
   }
   Seg(const Seg &) = delete;
   Seg &operator=(const Seg &) = delete;
-  ~Seg() { ::munmap(const_cast<std::byte *>(base_), n_); }
+  ~Seg() {
+    if (base_)
+      ::munmap(const_cast<std::byte *>(base_), n_);
+  }
 
   size_t days() const { return h_->days; }
   uint64_t tag() const { return h_->tag; }
   std::span<const RowAt> rows() const { return rows_; }
   const RowAt *row(uint32_t key) const {
+    if (key < rows_.size() && rows_[key].key == key)
+      return &rows_[key];
     const size_t r = find_key(rows_, key, &RowAt::key);
     return r < rows_.size() ? &rows_[r] : nullptr;
   }
@@ -183,6 +174,18 @@ public:
   }
   Entry entry(const RowAt *r, size_t j) const {
     return r && (r->day >> j & 1) ? Entry{&day(*r, j), min(*r, j)} : Entry{};
+  }
+  // 一行从首个命中日读到段尾: 日位图只定位一次, 两列顺推。
+  template <class F>
+  void each(const RowAt &r, uint64_t mask, F &&f) const {
+    assert(mask && mask == (r.day & ~below(static_cast<size_t>(std::countr_zero(mask)))));
+    const size_t skip = static_cast<size_t>(std::popcount(r.day ^ mask)), w = width(r);
+    const DayRec *d = recs_ + r.at + skip;
+    const Slot *m = mins_ + offset(r) + skip * w;
+    bits(mask, [&](size_t j) {
+      f(j, *d++, r.min >> j & 1 ? m : nullptr);
+      m += w;
+    });
   }
   std::span<const std::byte> extra() const { return extra_; } // 附件 (段形无附件 = 空)
   // 按需读一行全史
@@ -262,7 +265,6 @@ private:
   std::span<const std::byte> extra_;
 };
 
-// 各键升序, 每个行日只定位一次. 同一份稀疏索引依次写行表、日根、分钟根.
 template <class Get>
 void write_seg(const std::filesystem::path &p, uint64_t tag, size_t n, std::span<const uint32_t> keys, const Shape &sh, Get &&get, std::span<const std::byte> extra = {}) {
   assert(n >= 1 && n <= kMaxDays && (sh.extra || extra.empty()));
@@ -331,12 +333,13 @@ struct Files {
       for (const auto d : dates) {
         key.date = d;
         const auto path = disk::path(file, key);
-        if (!Seg::whole(path, n, shape)) {
+        auto seg = Seg::open(path, n, shape);
+        if (!seg) {
           if (std::filesystem::exists(path))
             disk::bad(file, key, "段不完整");
           return false;
         }
-        parts.push_back({i, std::make_shared<const Seg>(path, shape)});
+        parts.push_back({i, std::move(seg)});
         i += n;
       }
       key.date = 0;
@@ -357,15 +360,21 @@ struct Files {
       if (const auto rows = ds[j].seg->rows(); !rows.empty())
         count = std::max(count, static_cast<size_t>(rows.back().key) + 1);
     }
-    std::vector<std::array<const RowAt *, kMaxDays>> rows(count);
+    std::array<std::span<const RowAt>, kMaxDays> rows;
     for (size_t j = 0; j < kMaxDays; ++j)
-      for (const RowAt &r : ds[j].seg->rows())
-        rows[r.key][j] = &r;
+      rows[j] = ds[j].seg->rows();
     std::vector<uint32_t> keys(count);
     std::iota(keys.begin(), keys.end(), 0u);
     key.date = date(first);
     const auto path = disk::path(block, key);
-    write_seg(path, tag, kMaxDays, keys, shape, [&](size_t q, size_t j) { return ds[j].seg->entry(rows[q][j], 0); }, extra);
+    write_seg(path, tag, kMaxDays, keys, shape, [&](size_t q, size_t j) {
+      auto &r = rows[j];
+      if (r.empty() || r.front().key != q)
+        return Entry{};
+      const Entry e = ds[j].seg->entry(r.data(), 0);
+      r = r.subspan(1);
+      return e;
+    }, extra);
     save();
     parts[at].seg = std::make_shared<const Seg>(path, shape);
     parts.erase(parts.begin() + static_cast<ptrdiff_t>(at + 1), parts.begin() + static_cast<ptrdiff_t>(at + kMaxDays));

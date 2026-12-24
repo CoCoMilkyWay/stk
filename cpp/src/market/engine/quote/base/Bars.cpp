@@ -116,14 +116,8 @@ std::shared_ptr<const Day> keep_day(const std::shared_ptr<const Day> &was, const
 }
 
 namespace {
-template <class Net>
-DayFlow summarize(const Bars &b, Net net) {
-  double n = 0, a = 0;
-  DayFlow o;
-  for (size_t s = 0; s < b.cell.size(); ++s)
-    if (b.has[s])
-      n += net(s), a += b.cell[s].amount;
-  o.net = static_cast<float>(n), o.amount = static_cast<float>(a);
+DayFlow summary(const Bars &b, std::span<const double> net, double n, double a) {
+  DayFlow o{static_cast<float>(n), static_cast<float>(a), static_cast<float>(net.front()) + static_cast<float>(net.back())};
   for (const size_t s : {size_t{0}, b.cell.size() - 1})
     if (b.has[s])
       o.edge_amount += static_cast<float>(b.cell[s].amount);
@@ -131,25 +125,40 @@ DayFlow summarize(const Bars &b, Net net) {
 }
 } // namespace
 
-DayFlow net_flow(const Bars &b, float base, std::span<double> net) {
-  assert(net.size() == b.cell.size());
-  std::ranges::fill(net, 0.0);
-  double price = base;
-  int dir = 0;
-  DayFlow o = summarize(b, [&](size_t s) {
-    const Cell &c = b.cell[s];
-    if (base > 0)
-      dir = tick_dir(c.close, price, dir), price = c.close;
-    return net[s] = dir * c.amount;
-  });
-  o.edge_net = static_cast<float>(net.front()) + static_cast<float>(net.back());
-  return o;
+DayFlow TickFlow::update(const Bars &b, float base, std::span<double> out, int split, int changed_end) {
+  const int stop = std::max({split, end, changed_end});
+  assert(out.size() == kSlots && b.slots() == kSlots && at <= split && stop <= kSlots);
+  if (!at)
+    price = base;
+  const auto advance = [&](TickFlow &f, int to) {
+    for (; f.at < to; ++f.at) {
+      const size_t s = static_cast<size_t>(f.at);
+      if (!b.has[s]) {
+        out[s] = 0;
+        continue;
+      }
+      const Cell &c = b.cell[s];
+      f.end = f.at + 1;
+      if (base > 0)
+        f.dir = tick_dir(c.close, f.price, f.dir), f.price = c.close;
+      out[s] = f.dir * c.amount;
+      f.net += out[s], f.amount += c.amount;
+    }
+  };
+  advance(*this, split);
+  TickFlow total = *this;
+  total.end = split;
+  advance(total, stop);
+  end = total.end;
+  return summary(b, out, total.net, total.amount);
 }
 
 DayFlow day_flow(const Bars &b) {
-  DayFlow o = summarize(b, [&](size_t s) { return b.net[s]; });
-  o.edge_net = static_cast<float>(b.net.front()) + static_cast<float>(b.net.back());
-  return o;
+  double n = 0, a = 0;
+  for (size_t s = 0; s < b.cell.size(); ++s)
+    if (b.has[s])
+      n += b.net[s], a += b.cell[s].amount;
+  return summary(b, b.net, n, a);
 }
 
 } // namespace market::quote

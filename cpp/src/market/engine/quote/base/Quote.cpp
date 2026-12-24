@@ -2,7 +2,7 @@
 #include "market/engine/quote/base/Account.hpp"
 
 #include "features/engine/pool/Select.hpp"      // pool::next_day
-#include "market/engine/quote/base/Foreign.hpp" // ForeignClocks / ForeignView: 外盘本键的两件
+#include "market/engine/quote/base/Foreign.hpp" // ForeignClocks / RawDay
 
 #include <algorithm>
 #include <cassert>
@@ -16,8 +16,6 @@ base::Ymd Calendar::prev(base::Ymd d) const {
   assert(k > 0 && "交易日历缺前一交易日");
   return days[k - 1];
 }
-
-size_t Series::find(base::Ymd d) const { return find_key(daily, d, &Candle::date); }
 
 MinuteView Source::minutes(size_t i) const {
   if (i < daily().size())
@@ -66,21 +64,37 @@ bool Frame::covers(Ref r, Depth depth) const {
   return view->tape[r.kind] && (!s || s->depth >= depth);
 }
 
-Source Frame::of(Ref r, Depth depth) const {
+bool Live::refresh(Source &o) const {
+  const Ref r = o.ref;
   assert(r.ok());
-  Source o{.ref = r, .history = view ? view->at(r, depth) : nullptr, .today = row_at(live.days[r.kind], r.key)};
+  const auto &d = row_at(days[r.kind], r.key);
+  bool changed = o.today != d;
+  if (changed)
+    o.today = d;
   if (r.is(kAccount)) {
     assert(r.key == 0);
-    o.past.account = view ? view->extra.account : nullptr, o.now.account = live.account;
-    if (const Equity *past = o.past.account.get())
-      o.equity = o.joined() ? live.net : past->nav;
+    const double value = o.ledger ? (o.joined() ? net : o.ledger->nav) : 0;
+    changed |= o.account != account || o.equity != value;
+    o.account = account, o.equity = value;
   } else if (r.is(kForeign)) {
     assert(r.key < kForeigns);
-    if (view && view->extra.foreign)
-      o.past.foreign = view->extra.foreign->s[r.key];
-    if (live.raw)
-      o.now.foreign = live.raw->now(r.key);
+    const Strip *strip = raw ? raw->s[r.key].get() : nullptr;
+    if (strip != o.wall.today.get())
+      o.wall.today = raw ? raw->s[r.key] : nullptr, changed = true;
   }
+  return changed;
+}
+
+Source Frame::of(Ref r, Depth depth) const {
+  assert(r.ok());
+  Source o{.ref = r, .history = view ? view->at(r, depth) : nullptr};
+  if (view && r.is(kAccount))
+    o.ledger = view->extra.account;
+  if (view && r.is(kForeign) && view->extra.foreign) {
+    assert(r.key < kForeigns);
+    o.wall.history = view->extra.foreign->s[r.key];
+  }
+  live.refresh(o);
   return o;
 }
 

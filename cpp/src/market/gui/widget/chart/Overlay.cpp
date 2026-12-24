@@ -318,7 +318,7 @@ bool pct_line(const OverlayCtx &cx, const OverlayPick &p, const Source &src, Ove
   l.open.assign(cx.ax.days.size(), kNaN);
   l.x.reserve(win.n * kSlots), l.y.reserve(win.n * kSlots), l.est.reserve(win.n * kSlots);
   const auto pct = [&](double v) { return (v / base - 1.0) * 100.0; };
-  auto w = equity_walk(src.past.account.get(), p.hold.get(), src.equity, src.last() ? src.last()->close : 0.0);
+  auto w = equity_walk(src.ledger.get(), p.hold.get(), src.equity, src.last() ? src.last()->close : 0.0);
   if (w)
     w->step(cx.ax.days[win.days().front().k], base, base);
   double cut = -1; // 首个待断开的槽, x 从 0 起
@@ -395,7 +395,7 @@ void hold_line(const Clock24 &ck, Overlay &l) {
   l.x = std::move(h.x), l.y = std::move(h.y), l.gray = std::move(h.gray), l.est = std::move(est), l.account = std::move(account);
 }
 // 外盘一条 → 24h: 源的原始根 (Foreign.hpp raw24; 墙钟自日轴起点 = 首日前一日 15:00 起到末根): y 口径同 pct_line (对日轴起点的价)
-bool raw_line(const OverlayCtx &cx, const Source &src, const Clock24 &ck, Overlay &l) {
+bool raw_line(const OverlayCtx &cx, const Source24 &src, const Clock24 &ck, Overlay &l) {
   Line24 r = raw24(ck, src, ck.wall(day_edge(0)), wall_live(), HUGE_VAL);
   if (!r.size() || !(r.y.front() > 0))
     return false;
@@ -504,7 +504,7 @@ constexpr OverlayDef kOverlayDefs[kOverlays] = {
 // 排序只要末值: 休市持平不改末值, 涨跌幅只读末根, 资金流只累计不建线.
 double detail::overlay_last(const OverlayAxis &ax, const Source &src, const Clock24 *ck) {
   if (!src.ref.a_clock())
-    return ck ? raw_change(src, ck->wall(day_edge(0))) : kNaN;
+    return ck ? raw_change(src.wall, ck->wall(day_edge(0))) : kNaN;
   if (ax.kind == kOverlayFlow)
     return flow_path(ax, src, nullptr);
   const IntraWindow win(src, ax.days);
@@ -522,7 +522,7 @@ double detail::overlay_last(const OverlayAxis &ax, const Source &src, const Cloc
 //   (外盘只画合成分钟: 其日挂本所的轴, 日轴的日可以全无其根, 如只看明天 / 周末)
 bool detail::overlay_path(const OverlayCtx &cx, const OverlayPick &p, const Source &src, const Clock24 *ck, Overlay &l) {
   if (!src.ref.a_clock()) // 外盘挂本轴本历: 只在墙钟上画原始根 (资金流无外盘)
-    return ck && raw_line(cx, src, *ck, l);
+    return ck && raw_line(cx, src.wall, *ck, l);
   if (!kOverlayDefs[cx.ax.kind].line(cx, p, src, l))
     return false;
   if (ck)
@@ -540,6 +540,8 @@ struct OverlayKey {
   bool operator==(const OverlayKey &) const = default;
 };
 struct OverlayCache : LineCol<OverlayKey, Overlay> {
+  std::vector<Ref> refs;
+  std::vector<std::reference_wrapper<const Overlay>> lines;
   base::Stage<std::tuple<uint64_t, Source, std::string>, NetBars> net; // (口径 gen, 源, 名) → 0 轴净流入柱
 };
 
@@ -567,23 +569,19 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
   const Ref all_eq{kBasket, static_cast<uint32_t>(features::pool::basket_table().at_pool(features::pool::kBasketBase))};
   const bool one = picks.size() == 1;
   const bool net = def.net && ax.clock == kClockA && (!one || picks.front().ref.kind < kMarkets);
-  std::vector<Ref> refs; // 各条 + 0 轴净流入柱的标的 (只一条 = 它, 否则全A.等) ⇒ 末项即净流入柱的
-  for (const OverlayPick &p : picks)
-    refs.push_back(p.ref);
-  if (net && !one)
-    refs.push_back(all_eq);
   if (!basket_ready(mk))
     return -1;
   const Frame &f = mk.now();
   if (!st.cache[kind])
     st.cache[kind] = std::make_shared<OverlayCache>();
   OverlayCache &c = *st.cache[kind];
+  auto &ls = c.lines;
+  ls.clear(), c.refs.clear();
   c.begin(ax);
   const Clock24 *ck = c.ck();
-  std::vector<std::reference_wrapper<const Overlay>> ls;
-  ls.reserve(picks.size());
   for (size_t i = 0; i < picks.size(); ++i) {
     const OverlayPick &p = picks[i];
+    c.refs.push_back(p.ref);
     const Source src = f.of(p.ref, Depth::Tail);
     Overlay &l = c.row(p.ref, {src, p, one, c.minute}, [&](Overlay &o) {
       o = {.name = p.name, .col = ImGui::ColorConvertU32ToFloat4(p.col)};
@@ -602,12 +600,14 @@ int render_overlay(OverlayKind kind, app::MarketHub &mk, OverlayState &st, const
       ls.emplace_back(l);
   }
   if (net) {
+    if (!one)
+      c.refs.push_back(all_eq);
     const auto &name = one ? picks.front().name : features::pool::basket_table().name(all_eq.key);
-    c.net.update({c.gen, f.of(refs.back(), Depth::Tail), name}, [&](NetBars &b) { b = net_bars(std::get<1>(c.net.key), name, ax.days); });
+    c.net.update({c.gen, f.of(c.refs.back(), Depth::Tail), name}, [&](NetBars &b) { b = net_bars(std::get<1>(c.net.key), name, ax.days); });
   }
   char note[256];
   const bool gap = coverage(*f.view, f.stock.get(), note, sizeof(note));
-  const std::string wait = mk.wait(refs, Depth::Tail);
+  const std::string wait = mk.wait(c.refs, Depth::Tail);
   ImGui::PushID(def.id);
   overlay_head(mk, [&] {
     ImGui::PushID("##span");

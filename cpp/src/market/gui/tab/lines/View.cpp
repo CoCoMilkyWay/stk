@@ -466,35 +466,63 @@ void make_lines_derived(const LinesDerKey &key, const std::vector<alpha::portfol
   d.vals = o.vals && *o.vals == vals ? o.vals : std::make_shared<const LinesVals>(std::move(vals));
 }
 
-void make_lines_live(const LinesLiveKey &key, bool full, const quote::Frame &f, const LinesDerived &d, LinesLive &t) {
-  assert(f.today() == d.live && f.view == d.view && f.live == key.live);
-  ++t.gen;
-  t.src.resize(d.rows.size());
-  t.tail.resize(d.rows.size());
-  t.changed.resize(d.rows.size());
-  const quote::AccountView *account = key.live.account.get();
-  t.hold = account ? account->hold : nullptr;
+bool LinesLive::update(uint64_t generation, const quote::Frame &f, const LinesDerived &d) {
+  assert(f.today() == d.live && f.view == d.view);
+  const bool full = der != generation;
+  if (!full && live == f.live)
+    return false;
+  ++gen;
+  dirty.clear();
   const size_t di = d.live ? base::index(d.dates(), d.live) : 0;
   assert(!d.live || di < d.dates().size());
-  for (size_t i = 0; i < d.rows.size(); ++i) {
+  const auto append = [&](size_t i) {
     const LinesRow &w = d.rows[i];
-    if (!full && (!w.ref.ok() || (w.ref.kind < quote::kMarkets && t.src[i].today == quote::row_at(f.live.days[w.ref.kind], w.ref.key))))
-      continue;
-    quote::Source s = w.ref.ok() ? f.of(w.ref, quote::Depth::Minute) : quote::Source{};
-    if (!full && s == t.src[i])
-      continue;
-    t.changed[i] = t.group[w.g] = t.gen;
-    LineTail &tail = t.tail[i];
-    tail.k = -1, tail.r = 0;
-    tail.x.clear(), tail.y.clear(), tail.est.clear();
+    const quote::Source &s = src[i];
+    LineTail &end = tail[i];
+    end.k = -1, end.r = 0;
+    end.x.clear(), end.y.clear(), end.est.clear();
     if (d.live && w.src[kIdeal].price && s.joined()) {
       assert(s.history.get() == w.src[kIdeal].price && (!w.ref.a_clock() || s.today->candle.date == d.live));
-      detail::append_tail(tail, *w.line[kIdeal], di, *s.today, s.history->depth == quote::Depth::Minute && w.ref.a_clock());
+      detail::append_tail(end, *w.line[kIdeal], di, *s.today, s.history->depth == quote::Depth::Minute && w.ref.a_clock());
     }
-    t.src[i] = std::move(s);
+  };
+  if (full) {
+    der = generation;
+    src.resize(d.rows.size()), tail.resize(d.rows.size());
+    changed.assign(d.rows.size(), gen);
+    group.fill(gen);
+    for (size_t i = 0; i < d.rows.size(); ++i) {
+      const auto r = d.rows[i].ref;
+      src[i] = r.ok() ? f.of(r, quote::Depth::Minute) : quote::Source{};
+      append(i);
+    }
+  } else {
+    // 自选只引用原行。其余各组只含一类源, 按整表身份跳过未变的组。
+    for (int g = 0; g < kRowGroups; ++g) {
+      if (g == kGroupWatch || d.group[g].empty())
+        continue;
+      const auto r = src[static_cast<size_t>(d.group[g].front())].ref;
+      if (!r.ok() || live.same(r.kind, f.live))
+        continue;
+      for (int row : d.group[g]) {
+        const size_t i = static_cast<size_t>(row);
+        auto &s = src[i];
+        assert(s.ref.ok() && s.ref.kind == r.kind);
+        const auto *was = s.today.get();
+        if (!f.live.refresh(s))
+          continue;
+        changed[i] = group[g] = gen;
+        if (r.is(quote::kForeign) && was == s.today.get())
+          continue;
+        dirty.push_back(i);
+        append(i);
+      }
+    }
+    for (int i : d.group[kGroupWatch])
+      group[kGroupWatch] = std::max(group[kGroupWatch], changed[static_cast<size_t>(i)]);
   }
-  for (const int i : d.group[kGroupWatch])
-    t.group[kGroupWatch] = std::max(t.group[kGroupWatch], t.changed[static_cast<size_t>(i)]);
+  live = f.live;
+  return true;
 }
 
 void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const LinesLive &t, const LinesRolls &roll, const LinesPcts &p, LinesView &v, bool full) {
@@ -509,9 +537,8 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
     v.margin.assign(margin ? n : 0, nans<kMarginNums>());
   }
   const auto dirty = [&](int i) { return full || (i >= 0 && t.changed[static_cast<size_t>(i)] == t.gen); };
-  for (size_t i = 0; i < n; ++i) {
-    if (!dirty(static_cast<int>(i)))
-      continue;
+  for (size_t j = 0; j < (full ? n : t.dirty.size()); ++j) {
+    const size_t i = full ? j : t.dirty[j];
     const LinesRow &r = d.rows[i];
     if (key.nums || static_cast<int>(i) == key.pin) {
       auto &pair = v.slice[i];
@@ -550,9 +577,8 @@ void make_lines_view(const LinesViewKey &key, const LinesDerived &d, const Lines
   if (!vals && a >= 0 && dirty(a) && std::ranges::find(key.plot, a) != key.plot.end()) {
     const LinesSlice &sl = v.slice[static_cast<size_t>(a)][kIdeal];
     const auto &src = t.src[static_cast<size_t>(a)];
-    const double net = t.tail[static_cast<size_t>(a)].k >= 0 ? src.equity : src.past.account ? src.past.account->nav
-                                                                                             : 0;
-    auto w = quote::equity_walk(src.past.account.get(), t.hold.get(), net, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
+    const double net = t.tail[static_cast<size_t>(a)].k >= 0 ? src.equity : src.ledger ? src.ledger->nav : 0;
+    auto w = quote::equity_walk(src.ledger.get(), src.account ? src.account->hold.get() : nullptr, net, sl.c.size() > 0 ? sl.c.y(sl.c.size() - 1) : 0.0);
     for (size_t j = 0; w && j < sl.size(); ++j) {
       const double idx = sl.level(j);
       const bool first = !j && !sl.j0;

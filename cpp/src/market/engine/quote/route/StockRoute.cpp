@@ -238,10 +238,10 @@ void StockRoute::recount() {
   }
 }
 
-void StockRoute::bind(const BasketHandoff &h) {
-  assert(!h.level.empty() && (h.mem.id.empty() || h.mem.id.back() < tracks_.size()));
+void StockRoute::bind(std::shared_ptr<const BasketHandoff> h) {
+  assert(h && !h->level.empty() && (h->mem.id.empty() || h->mem.id.back() < tracks_.size()));
   edit([&] {
-    hand_ = std::make_shared<const BasketHandoff>(h);
+    hand_ = std::move(h);
     dirty_ = rush_ = true;
   });
 }
@@ -249,18 +249,20 @@ void StockRoute::bind(const BasketHandoff &h) {
 void StockRoute::publish() {
   struct Pending {
     uint32_t id;
-    float open;
-    std::shared_ptr<Day> day;
-    bool traded;
+    float call;
+    TrackRec rec;
+    size_t at;
   };
   const auto was = latest();
   auto y = std::make_shared<StockLive>();
   const size_t n = tracks_.size();
   std::vector<Pending> redo;
+  std::vector<SlotRec> patch;
   std::shared_ptr<const BasketHandoff> b;
   int slots = 0, freeze = 0;
   std::vector<Change> changes(n);
   redo.reserve(n);
+  patch.reserve(n);
   {
     std::lock_guard<std::mutex> lock(mu_);
     auto previous = tails();
@@ -280,59 +282,87 @@ void StockRoute::publish() {
       slots = std::max(live_slot(), sec_slot(sec_)) + 1;
       freeze = std::min(settled() + 1, slots);
     }
+    size_t cells = 0;
     for (uint32_t i = 0; i < n; ++i) {
       const size_t k = batch_[i];
       const bool tail = tails_[k] != previous[k];
-      if (same && changes[i].touched > kSlots && !tail)
+      Change &c = changes[i];
+      if (same && c.touched > kSlots && !tail)
         continue;
-      changes_[i].touched = kSlots + 1;
+      changes_[i] = {.limit = c.limit};
       const Track &t = tracks_[i];
       const Day *old = same ? was->at(i) : nullptr;
       if (!t.traded()) {
         const auto *q = y->quote(i);
-        if (const float p = call_price(q); p > 0) {
-          if (old && old->call && old->candle.close == p && old->candle.ref == q->last_close)
-            continue;
-          auto d = std::make_shared<Day>();
-          d->prev = prev_, d->call = true;
-          d->candle = {cell(p, p, p, p, 0), date_, q->last_close};
-          d->bars.add(0, d->candle);
-          redo.push_back({i, 0, std::move(d), false});
-        } else if (old)
-          redo.push_back({i, 0, nullptr, false});
-        continue;
-      }
-      // 无新增成交时盘口中间价仍可改变日根, 不因此撤销分钟冻结段.
-      if (old && !old->call && changes[i].touched >= kSlots && !tail && old->candle.ref == t.ref &&
-          static_cast<const Cell &>(old->candle) == candle_of(t) && old->auction == t.auction)
-        continue;
-      redo.push_back({i, t.open, nullptr, true});
-    }
-    pool_.rows(static_cast<int>(redo.size()), [&](int lo, int hi, int) {
-      for (int j = lo; j < hi; ++j) {
-        Pending &p = redo[static_cast<size_t>(j)];
-        if (!p.traded)
+        const float p = call_price(q);
+        if (p > 0 ? old && old->call && old->candle.close == p && old->candle.ref == q->last_close : !old)
           continue;
-        const Track &t = tracks_[p.id];
-        p.day = std::make_shared<Day>(Day{{candle_of(t), date_, t.ref}, t.bars, prev_, false, t.auction});
+        redo.push_back({i, p, t, 0});
+        continue;
       }
-    });
+      // 尾只在发布面存在。撤旧尾时从 Track 还原, 再在锁外铺新尾。
+      if (!old || old->call)
+        c = {.touched = 0, .last = t.last, .limit = c.limit};
+      else if (tail) {
+        c.include(previous[k].first, previous[k].second);
+        c.include(tails_[k].first, tails_[k].second);
+      } else if (c.touched >= kSlots && old->candle.ref == t.ref && static_cast<const Cell &>(old->candle) == candle_of(t) && old->auction == t.auction)
+        continue;
+      redo.push_back({i, 0, t, cells});
+      cells += static_cast<size_t>(std::max(0, c.last + 1 - c.touched));
+    }
+    patch.reserve(cells);
+    for (const Pending &p : redo) {
+      if (!p.rec.traded())
+        continue;
+      const Track &t = tracks_[p.id];
+      const Change &c = changes[p.id];
+      for (int s = c.touched; s <= c.last; ++s) {
+        const size_t j = static_cast<size_t>(s);
+        patch.push_back({t.bars.cell[j], t.bars.has[j], t.exact[j], t.bars.hole[j]});
+      }
+    }
   }
   if (!redo.empty() || !y->days[kStock]) {
+    if (!y->days[kStock])
+      flows_.assign(n, {});
+    const int active = sec_slot(y->sec);
     auto stocks = y->days[kStock] ? std::make_shared<Days>(*y->days[kStock]) : std::make_shared<Days>(n);
     pool_.tasks(static_cast<int>(redo.size()), [&](int j, int) {
-      auto &[i, open, d, traded] = redo[static_cast<size_t>(j)];
-      if (!traded) {
-        (*stocks)[i] = std::move(d);
+      const auto &[i, price, rec, at] = redo[static_cast<size_t>(j)];
+      auto &old = (*stocks)[i];
+      if (!rec.traded()) {
+        if (!(price > 0)) {
+          old.reset();
+          return;
+        }
+        auto d = std::make_shared<Day>();
+        d->prev = y->prev, d->call = true;
+        d->candle = {cell(price, price, price, price, 0), y->date, y->quote(i)->last_close};
+        d->bars.add(0, d->candle);
+        old = std::move(d);
         return;
+      }
+      auto d = old && !old->call ? std::make_shared<Day>(*old) : std::make_shared<Day>();
+      d->prev = y->prev, d->auction = rec.auction;
+      d->candle = {candle_of(rec), y->date, rec.ref};
+      const Change &c = changes[i];
+      size_t pos = at;
+      for (int s = c.touched; s <= c.last; ++s) {
+        const SlotRec &r = patch[pos++];
+        const size_t k = static_cast<size_t>(s);
+        d->bars.cell[k] = r.bar, d->bars.has[k] = r.has, d->bars.hole[k] = r.hole;
       }
       const auto [lo, hi] = tails_[batch_[i]]; // 尾: 没盯住的根成缺口
       for (int s = lo; s <= hi; ++s)
         if (!d->bars.has[static_cast<size_t>(s)])
           d->bars.hole.set(static_cast<size_t>(s));
-      guess_holes(d->bars, open, d->candle.ref);
-      d->candle.flow = net_flow(d->bars, d->candle.ref, d->bars.net);
-      (*stocks)[i] = retain((*stocks)[i], std::move(d));
+      guess_holes(d->bars, rec.open, rec.ref);
+      TickFlow &flow = flows_[i];
+      if (!old || old->call || old->candle.ref != rec.ref || c.touched < flow.at)
+        flow = {};
+      d->candle.flow = flow.update(d->bars, rec.ref, d->bars.net, active, c.last + 1);
+      old = retain(old, std::move(d));
     });
     y->days[kStock] = retain(y->days[kStock], std::move(stocks));
   }
@@ -349,37 +379,48 @@ void StockRoute::fold(StockLive &y, const StockLive *was, const std::shared_ptr<
     return q ? q->last_close : s ? s->candle.ref
                                  : 0.f;
   };
-  if (g.hand != h || g.date != y.date) {
+  const bool fresh = g.hand != h || g.date != y.date;
+  if (fresh) {
     g = {h, y.date, std::make_unique<Fold>(h->level.size()), std::vector<Fold::Update>(M.size())};
   } else {
     assert(was);
     y.days[kBasket] = was->days[kBasket];
     if (y.days[kStock] == was->days[kStock] && y.quotes == was->quotes)
       return;
-    // 盘口 / 订阅码单独跳动不合篮子. 无成交的成员也依赖快照昨收.
-    if (std::ranges::all_of(M.id, [&](uint32_t i) {
-          const Day *s = y.at(i);
-          return s == was->at(i) && base(y, i, s) == base(*was, i, s);
-        }))
-      return;
   }
+  g.dirty.assign(h->level.size(), 0);
+  bool changed = fresh;
   for (size_t k = 0; k < M.size(); ++k) {
     const uint32_t i = M.id[k];
     const Day *s = y.at(i);
+    const float ref = base(y, i, s);
+    // 盘口单独跳动不合篮子。无成交的成员仍依赖快照昨收。
+    if (!fresh && (s != was->at(i) || ref != g.legs[k].leg.base)) {
+      changed = true;
+      for (const auto &w : M.of(k))
+        g.dirty[w.key] = 1;
+    }
     int fz = std::min(freeze, changes[i].limit);
     if (const auto [lo, hi] = tails_[batch_[i]]; lo <= hi && s && !s->call)
       fz = std::min(fz, lo);
-    g.legs[k] = {{base(y, i, s), s ? &s->candle : nullptr, {.live = s ? &s->bars : nullptr}}, fz, changes[i].touched};
+    g.legs[k] = {{ref, s ? &s->candle : nullptr, {.live = s ? &s->bars : nullptr}}, fz, changes[i].touched};
   }
-  g.fold->update(pool_, M, g.legs, slots);
+  if (!changed)
+    return;
+  const bool all = g.fold->update(pool_, M, g.legs, slots);
   auto out = std::make_shared<Days>(h->level.size());
   pool_.rows(static_cast<int>(out->size()), [&](int lo, int hi, int) {
     Day d;
     d.prev = y.prev;
     for (size_t k = static_cast<size_t>(lo); k < static_cast<size_t>(hi); ++k) {
+      const auto &old = row_at(y.days[kBasket], k);
+      if (!all && !g.dirty[k]) {
+        (*out)[k] = old;
+        continue;
+      }
       g.fold->finish(k, y.date, h->level[k], d);
       if (d.candle.date)
-        (*out)[k] = keep_day(row_at(y.days[kBasket], k), d);
+        (*out)[k] = keep_day(old, d);
     }
   });
   y.days[kBasket] = retain(y.days[kBasket], std::move(out));
@@ -449,7 +490,7 @@ void StockRoute::take(size_t k, const std::vector<data::api::sina::Quote> &qs) {
     if (o && o->date == q.date && o->sec == q.sec) // 快照时刻没动 = 本只没变
       continue;
     if (call_price(o.get()) != call_price(&q))
-      mark(i, 0);
+      mark(i, 0, 0);
     o = std::make_shared<const data::api::sina::Quote>(q);
     quoted_ = dirty_ = true; // 盘口随快照时刻
     if (q.date != date_)     // 停牌等: 只留快照
@@ -710,6 +751,8 @@ void StockRoute::load() {
           const size_t j = static_cast<size_t>(s);
           Track &t = tracks_[k];
           t.bars.cell[j] = r.bar, t.bars.has[j] = r.has, t.bars.hole[j] = r.hole, t.exact[j] = r.exact;
+          if (r.has || r.hole)
+            t.last = s;
         }
       sec_ = c.sec();
       if (c.size() == n) // 同布局: 就地续用

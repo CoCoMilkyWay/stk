@@ -24,31 +24,6 @@ inline constexpr ChartSpan kIntraSpans[] = {{"1日", 1}, {"2日", 2}, {"3日", 3
 inline constexpr const char *kHours[] = {"09:30", "10:30", "11:30/13:00", "14:00", "15:00"};
 int amount_tick(double v, char *buf, int size, void *);
 
-// 一张图的根: x = 第 k 日 · kSlots + 槽 (日内 = 日轴各日, K 线 = 全史各日; 无成交的槽留空; 并根 = 组中点, 每根 g 槽, g ≥ kSlots = 几日一根)
-struct PlotBars {
-  bool intraday = false;
-  std::vector<Candle> bars;
-  std::vector<double> x;
-  std::vector<double> cut;     // 缺口槽的 x (升序; Bars::hole): 不画根, 线在此断开, 并根时含缺口的组整组不画
-  std::vector<base::Ymd> days; // [k]
-  double ref = 0;              // 涨跌幅轴基准 (末日前收); 0 = 无
-  int g = 1;
-  int call = -1; // 竞价的日 (Day::call) 的 k: 该日只一根竞价根 (空心, 无额); −1 = 无
-  void clear() {
-    bars.clear(), x.clear(), cut.clear();
-    ref = 0, call = -1;
-  }
-  void push(const Candle &b, double at) {
-    bars.push_back(b);
-    x.push_back(at);
-  }
-  // 第 i 根是竞价根 (并根不跨日 ⇒ 并后照判)
-  bool called(size_t i) const { return call >= 0 && day_at(x[i]) == call; }
-  // 第 i 根实体起点 = 上一根收 (根根首尾相接); 首根 = 前收 (无 → 开)
-  double from(size_t i) const { return i ? bars[i - 1].close : bars[0].ref > 0 ? bars[0].ref
-                                                                               : bars[0].open; }
-};
-
 // 叠加的一条 (线): x = 日轴第 k 日 · kSlots + 槽, y = 本图口径的值 (涨跌幅 = 收对本条在日轴内首日前收的 [%], 各条同一零点, 跨日接续; 资金流 = 累计净流入);
 //   缺口处一点 y = NaN, 线断开; est = 估值点 (缺口的估价, 与 x 逐点; 空 = 无), 挨着估值点的段灰画 (并进 gray). cross = 带现价十字 (只一条时): chg = 当日涨跌幅 [%] (定色), now = 末个有根的槽 x;
 //   dots = 线上的成交点 (m 指进 OverlayPick::trades, 缓存键里的 picks 保活);

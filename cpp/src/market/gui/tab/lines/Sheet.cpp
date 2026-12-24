@@ -182,7 +182,7 @@ StockMarks stock_marks(const LinesCtx &c, const LinesRow &r) {
   StockMarks m;
   if (!r.ref.is(quote::kStock))
     return m;
-  if (const quote::Holdings *hs = c.ui.live.val.hold.get())
+  if (const quote::Holdings *hs = c.account ? c.account->hold.get() : nullptr)
     if (const auto it = std::ranges::find(hs->list, r.ref.key, &quote::Holding::id); it != hs->list.end())
       m.weight = hs->weight(*it);
   m.fin = c.account && c.account->fin && std::ranges::binary_search(*c.account->fin, r.ref.key);
@@ -192,7 +192,7 @@ StockMarks stock_marks(const LinesCtx &c, const LinesRow &r) {
 void draw_marks(const LinesCtx &c, const StockMarks &m, ImVec2 p0, float name_x) {
   ImDrawList *dl = ImGui::GetWindowDrawList();
   if (!std::isnan(m.weight)) {
-    const quote::Holdings &hs = *c.ui.live.val.hold;
+    const quote::Holdings &hs = *c.account->hold;
     const double top = hs.weight(hs.list.front()); // 市值降序
     assert(top > 0 && "持仓: 最重一只市值 > 0");
     const float x = p0.x - ImGui::GetStyle().CellPadding.x;
@@ -290,7 +290,7 @@ SheetToday today_of(const quote::Census *bt, const RowSrc &x) {
     return bt ? basket_today(*bt, x) : SheetToday{};
   if (q.is(quote::kStock))
     return stock_today(x);
-  if (const auto &a = x.src->now.account; a && a->hold) {
+  if (const auto &a = x.src->account; a && a->hold) {
     const auto &h = *a->hold;
     return sheet_today(static_cast<double>(h.list.size()), (x.src->joined() ? x.src->equity : h.net) / 1e8, h.broker ? h.amount : kNaN, 2.0 * h.buy - h.amount);
   }
@@ -671,7 +671,7 @@ void fill_row(const LinesCtx &c, const RowSrc &x, size_t t, bool part, LinesShee
 const LinesSheet &sheet_of(const LinesCtx &c, int g) {
   TabLinesState &ui = c.ui;
   const LinesDerived &d = c.d;
-  const auto &live = ui.live.val;
+  const auto &live = ui.live;
   const int open = d.at(ui.pick.open);
   const bool expanded = open >= 0 && std::ranges::find(d.group[g], open) != d.group[g].end();
   const uint64_t changed = expanded ? std::max(live.group[g], live.group[kGroupKid]) : live.group[g];

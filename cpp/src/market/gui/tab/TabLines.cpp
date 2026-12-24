@@ -233,9 +233,7 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
       for (int p = 0; p < kPages; ++p)
         ui.range[p] = default_lines_range(p, dv.dates());
   });
-  const LinesLiveKey lk{ui.der.gen, f.live};
-  const bool full = ui.live.key.der != lk.der;
-  const bool live = ui.live.update(lk, [&](LinesLive &t) { make_lines_live(lk, full, f, d, t); });
+  const bool live = ui.live.update(ui.der.gen, f, d);
   if (const int a = d.account(); live && a >= 0)
     ui.der.val.rows[static_cast<size_t>(a)].hover = account ? account->note : std::string{};
   const std::map<std::string, quote::Ref> &one = ui.pick.rows[kPickOne];
@@ -259,13 +257,13 @@ int render_tab_lines(int page, alpha::app::PortfolioService &service, app::CtaSe
     for (const auto &[id, ref] : ui.pick.rows[pd.pick])
       if (const int i = d.at(id); ref.ok() && i >= 0)
         vk.plot.push_back(i);
-  const auto refresh = [&](LinesView &v, bool full) { make_lines_view(vk, d, ui.live.val, ui.roll.val, ui.pct.val, v, full); };
+  const auto refresh = [&](LinesView &v, bool full) { make_lines_view(vk, d, ui.live, ui.roll.val, ui.pct.val, v, full); };
   if (!ui.view.update(vk, [&](LinesView &v) { refresh(v, true); }) && live)
     refresh(ui.view.val, false);
 
   const BandSrc pb = band_src(*d.axis, pb_only ? rk.leg : LinesLeg{}, kValBp, ui.roll.val);
   const OverlayAxis ax = overlay_axis_of(pd.spark(), mk, ui.overlay);
-  const LinesCtx c{ui, page, pd, d, ui.view.val, ui.live.val.src, pin, pb, ax, mk, cta, infos, fee, account, risk};
+  const LinesCtx c{ui, page, pd, d, ui.view.val, ui.live.src, pin, pb, ax, mk, cta, infos, fee, account, risk};
   int action = 0;
   {
     kit::BarFont font; // 与日内栏首行同一号

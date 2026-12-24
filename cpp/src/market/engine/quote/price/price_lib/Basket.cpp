@@ -63,11 +63,11 @@ bool PriceLib::fold(const features::pool::Picks *pk) {
       drift_day(*store_, i, dates_[i], cal_->next(dates_[i]), tm, rel);
     }
   } else {
-    assert(bdays_ >= L && level_.size() == NB);
-    tm = std::move(mem_);
+    assert(bdays_ >= L && basket_ && basket_->level.size() == NB);
+    tm = basket_->mem;
     // 篮子存前日比, 下一根的因子就是交接点位。
     for (size_t b = 0; b < NB; ++b)
-      z[b] = {level_[b], 1.f};
+      z[b] = {basket_->level[b], 1.f};
   }
   // 段 (同 lib_pass): 库段整块 (起于块界且块在库段内) 直写成块, 其余单日段
   std::vector<BasketSeg> outs;
@@ -83,10 +83,11 @@ bool PriceLib::fold(const features::pool::Picks *pk) {
       }))
     return false;
   const std::vector<Link> &e = D > L ? z : link_[kBasket];
-  level_.resize(NB);
+  basket_ = std::make_shared<BasketHandoff>();
+  basket_->mem = std::move(tm);
+  basket_->level.resize(NB);
   for (size_t b = 0; b < NB; ++b)
-    level_[b] = e[b].f > 0 ? e[b].f * e[b].ref : kBase;
-  mem_ = std::move(tm);
+    basket_->level[b] = e[b].f > 0 ? e[b].f * e[b].ref : kBase;
   return true;
 }
 

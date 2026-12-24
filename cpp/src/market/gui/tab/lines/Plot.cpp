@@ -243,14 +243,12 @@ void thin(size_t n, const PX &px, const PY &py, float w, const quote::Clock24 *c
   }
 }
 // 历史与当日分开取点. 外盘留原价和休市边界, 其余留切片下标 (跨过省略的点不补持平).
-quote::Line24 past_path(const PlotFrame &pf, const PastKey &key, const quote::Source *fx) {
+quote::Line24 past_path(const PlotFrame &pf, const PastKey &key, const quote::Source24 *fx) {
   const LinesSlice &s = *key.s;
   quote::Line24 out;
   if (pf.ck && fx && s.size()) {
-    quote::Source src = *fx;
-    src.now.foreign.reset();
     const double to = key.cut ? std::min(pf.until, quote::wall_abs(key.cut, 0)) : pf.until;
-    auto r = quote::raw24(*pf.ck, src, pf.ck->wall(key.x0), quote::kNaN, to);
+    auto r = quote::raw24(*pf.ck, {.history = fx->history}, pf.ck->wall(key.x0), quote::kNaN, to);
     if (r.size() <= static_cast<size_t>(key.w) * 4)
       return r;
     thin(r.size(), [&](size_t i) { return r.x[i]; }, [&](size_t i) { return r.y[i]; }, key.w, pf.ck, [&](size_t i) { out.x.push_back(r.x[i]), out.y.push_back(r.y[i]), out.gray.push_back(r.gray[i]), out.src.push_back(r.src[i]); }, r.gray);
@@ -266,11 +264,11 @@ quote::Line24 past_path(const PlotFrame &pf, const PastKey &key, const quote::So
 }
 
 // 切片 s 抽稀成 item label 的两种段 (setup 锁定前后都可调); 外盘两条线同读该行的原始根.
-const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice &s, const quote::Source *fx) {
+const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice &s, const quote::Source24 *fx) {
   const double x0 = s.size() ? s.x(0) : 0.0, x1 = s.size() ? s.x(s.size() - 1) : 0.0;
   const float pw = std::max(1.0f, pf.w);
   Thinned &th = pf.memo.thin[label];
-  const auto strip = fx ? fx->now.foreign : nullptr;
+  const auto strip = fx ? fx->today : nullptr;
   const auto today = strip && quote::wall_abs(strip->date, 0) < pf.until ? strip : nullptr;
   const PastKey key{pf.view, &s, s.size() ? s.past_size() : 0, x0, pw, pf.clock, strip ? strip->date : 0};
   th.past.update(key, [&](auto &p) { p = past_path(pf, key, fx); });
@@ -313,7 +311,7 @@ const Path24 &thin_path(const PlotFrame &pf, const char *label, const LinesSlice
   return th.val;
 }
 // 切片 s 画成 item label (col, 宽 w, flags; thin_path → plot_path24)
-const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, const ImVec4 &col, float w, ImPlotItemFlags flags = 0, const quote::Source *fx = nullptr) {
+const Path24 *plot_slice(const PlotFrame &pf, const char *label, const LinesSlice &s, const ImVec4 &col, float w, ImPlotItemFlags flags = 0, const quote::Source24 *fx = nullptr) {
   const Path24 &p = thin_path(pf, label, s, fx);
   plot_path24(label, p, col, w, flags);
   return &p;
@@ -358,7 +356,7 @@ bool now_cross(const PlotFrame &pf, const std::vector<base::Ymd> &dates, kit::No
 //      悬停一行 = 联动 (ui.hover), 名格另出行的悬停提示; 返回矩阵框 ----
 struct NavRow {
   const LinesRow *row;
-  const quote::Source *fx;
+  const quote::Source24 *fx;
   const LinesSlice *s[kPairLines];
   ImVec4 col[kPairLines];
   std::string lb[kPairLines]; // 各线 item label (须有可显示的名, 同 val_item; ###线 ID 定 ID)
@@ -485,7 +483,7 @@ std::vector<NavRow> nav_rows(const LinesCtx &c, const std::vector<int> &pick) {
   std::vector<NavRow> rows;
   for (const int i : pick)
     if (const LinesRow &row = d.row(i); minute_ready(c.mk.now(), row)) {
-      NavRow x{&row, row.ref.is(quote::kForeign) ? &c.src[static_cast<size_t>(i)] : nullptr, {}, {}, {}};
+      NavRow x{&row, row.ref.is(quote::kForeign) ? &c.src[static_cast<size_t>(i)].wall : nullptr, {}, {}, {}};
       for (int l = 0; l < kPairLines; ++l) {
         x.s[l] = &c.v.slice[static_cast<size_t>(i)][l];
         x.col[l] = row_color(d, i, l);
