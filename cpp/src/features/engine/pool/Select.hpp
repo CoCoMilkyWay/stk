@@ -185,6 +185,8 @@ struct Picks {
 };
 // all.bar 库 lib 的选股表: 每进程代一份, 随原料带增量补行 (原料带重建 → 重建; 进度 Loading = 原料带行数 / 新行数); 取消 / 库判废 → nullptr
 std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog);
+// 行情续段: dates 从最早调仓源行起, grow 为该行全轴的价格链 (浮点逐日接续, 不从 1 重新起算)。不占全期缓存。
+std::shared_ptr<const Picks> price_picks(const store::Lib &lib, std::span<const base::Ymd> dates, std::span<const float> grow, const std::atomic<bool> &cancel, base::Progress &prog);
 // 子池 p (≥ 1) 在交易日 d 的成员 (= picks(lib)->of(p, d)): 只读源行那一日 (原料带行 / 键 / 选股都是逐行的, 同一份核), 不建全史; 无源 = 空; 库判废 → assert
 //   tmp = 实盘的临时日 (行接在已落盘日之后, 源行落在其上即读内存行)
 std::vector<Aid> picks_at(const store::Lib &lib, std::span<const base::Ymd> rows, PoolId p, base::Ymd d, const Tmp &tmp);

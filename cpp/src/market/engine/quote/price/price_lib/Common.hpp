@@ -24,11 +24,12 @@ using namespace segment;
 namespace detail {
 
 constexpr uint64_t kMagic = 0x4441454852504B53ULL;     // "SKPRHEAD" 小端
-constexpr uint64_t kHandMagic = 0x444E414852504B53ULL; // "SKPRHAND"
+constexpr uint64_t kHandMagic = 0x4445455352504B53ULL; // "SKPRSEED"
 // hand.bin 的头: 交接所对的戳 (与本戳同 = 盘上的交接可直接交)
 struct HandHead {
   uint64_t magic = kHandMagic;
   PriceStamp at;
+  base::Ymd next = 0;
   bool operator==(const HandHead &) const = default;
 };
 constexpr size_t kB = PriceLib::kBlock;
@@ -182,10 +183,11 @@ struct DayBuild {
       }
   }
   // 篮子各行 ← Lane 的一日 (前日 = 1)
-  void put_baskets(std::span<const Day> ys) {
+  void put_baskets(std::span<const Day> ys, std::span<const uint32_t> keys_of = {}) {
+    assert(keys_of.empty() || keys_of.size() == ys.size());
     for (size_t b = 0; b < ys.size(); ++b)
       if (const Day &y = ys[b]; y.candle.date)
-        add<kBasket>(static_cast<uint32_t>(b), y.candle, 1.f, y.candle.flow, y.bars, y.bars.net);
+        add<kBasket>(keys_of.empty() ? static_cast<uint32_t>(b) : keys_of[b], y.candle, 1.f, y.candle.flow, y.bars, y.bars.net);
   }
   // 落成单日段 (tag 见 SegHead)
   void write(const std::filesystem::path &p, uint64_t tag) const {

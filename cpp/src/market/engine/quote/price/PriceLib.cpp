@@ -2,7 +2,6 @@
 #include "market/engine/quote/price/price_lib/Common.hpp"
 
 #include "data/engine/fund/Axis.hpp"
-#include "data/engine/fund/Store.hpp"
 #include "features/engine/pool/Select.hpp"
 #include "features/engine/store/file/Lib.hpp"
 #include "lib/disk/Snap.hpp"
@@ -16,6 +15,11 @@ namespace market::quote {
 using base::snap::items;
 
 namespace {
+
+size_t seed_row(std::span<const base::Ymd> dates) {
+  const size_t r = features::pool::src_of(features::pool::kRebalWeek, dates, dates.back());
+  return r == SIZE_MAX ? 0 : r;
+}
 
 // 一类的首日 (只定成员, 无根): 空段
 std::shared_ptr<const Seg> first_day(Kind s, const disk::Key &lib, base::Ymd d, uint64_t tag) {
@@ -114,6 +118,7 @@ void PriceLib::hand(Ar &ar) {
   items(ar, mem_.ws);
   items(ar, mem_.cap);
   items(ar, level_);
+  items(ar, grow_);
 }
 
 PriceStamp PriceLib::stamp() const { return {head_.lib, table_, dates_.back(), dates_.size(), lib_days_, fund_days_}; }
@@ -219,19 +224,31 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   if (!grow)
     while (keep < std::min(dates_.size() - lib_days_, tail.size()) && dates_[lib_days_ + keep] == tail[keep] && (keep < fund_days_) == (keep < F))
       ++keep;
-  const bool fresh = !grow && !rekey && keep == tail.size() && dates_.size() == lib_days_ + keep && bdays_ == dates_.size();
-  if (fresh && at_ == stamp())
-    return true;
-  if (fresh && disk::load_snap(disk::RunLibPriceHand, lib_, HandHead{.at = stamp()}, [&](auto &ar) { hand(ar); })) { // 重开: 盘上的交接对得上本戳, 不读选股表 (读不成: 下面 fold 整份重算)
+  const auto hand_head = [&] { return HandHead{.at = stamp(), .next = cal_->next(dates_.back())}; };
+  const bool loaded = at_ == stamp();
+  const bool ready = !rekey && bdays_ == dates_.size() && (loaded || disk::load_snap(disk::RunLibPriceHand, lib_, hand_head(), [&](auto &ar) { hand(ar); }));
+  const bool append = ready && !grow && dates_.size() == lib_days_ + keep;
+  if (append && keep == tail.size()) {
     at_ = stamp();
-    binds_.basket(BasketHandoff{mem_, level_});
+    if (!loaded)
+      binds_.basket(BasketHandoff{mem_, level_});
     return true;
   }
   at_ = {};
-  const std::shared_ptr<const features::pool::Picks> pk = features::pool::picks(lib, dates, quit_, *this);
-  if (!pk) {
-    doing.store(Step::Wait, std::memory_order_relaxed);
-    return false;
+  std::shared_ptr<const features::pool::Picks> pk;
+  if (!append) {
+    if (ready) {
+      const size_t first = seed_row(std::span(dates).first(lib_days_));
+      pk = features::pool::price_picks(lib, std::span(dates).subspan(first), grow_, quit_, *this);
+    } else
+      pk = features::pool::picks(lib, dates, quit_, *this);
+    if (!pk) {
+      doing.store(Step::Wait, std::memory_order_relaxed);
+      return false;
+    }
+    const auto &s = *pk->strip;
+    const auto seed = std::span(s.grow).subspan(seed_row(s.dates) * s.A(), s.A());
+    grow_.assign(seed.begin(), seed.end());
   }
   if (dates_.size() > lib_days_ + keep)
     cut(lib_days_ + keep);
@@ -244,11 +261,11 @@ bool PriceLib::sync(const features::store::Lib &lib, const std::vector<base::Ymd
   // 篮子类跟得上 (表没换, 日数同个股类) → 库段新日的篮子同趟合成, 不回读个股段
   if (grow && !lib_pass(lib, dates, !rekey && bdays_ == lib_days_ ? pk.get() : nullptr))
     return false;
-  if (!fill(data::fund::Catalog{}, tail, F, keep) || (rekey && !refold(*pk)) || !fold(*pk))
+  if (!fill(tail, F, keep) || (rekey && !refold(*pk)) || !fold(pk.get()))
     return false;
   drop_archived(dates_[lib_days_ + fund_days_ - 1]);
   at_ = stamp();
-  disk::save_snap(disk::RunLibPriceHand, lib_, HandHead{.at = at_}, [&](auto &ar) { hand(ar); });
+  disk::save_snap(disk::RunLibPriceHand, lib_, hand_head(), [&](auto &ar) { hand(ar); });
   binds_.basket(BasketHandoff{mem_, level_});
   return true;
 }
@@ -331,6 +348,15 @@ void PriceLib::rebuild() {
   for (Kind kind : {kStock, kBasket}) {
     auto t = std::make_shared<Tape>(rows(kind));
     const Depth depth = resident_depth(kind);
+    const auto &parts = store_->kind[kind];
+    constexpr size_t window = std::max(kTailDays, kAmountDays.back() + 1);
+    const size_t first = dates_.size() - std::min(dates_.size(), window);
+    pool_.tasks(static_cast<int>(parts.size()), [&](int j, int) {
+      const Part &p = parts[parts.size() - 1 - static_cast<size_t>(j)];
+      const size_t end = p.day + p.seg->days();
+      if (end > first || depth == Depth::Daily)
+        p.seg->will_resident(end > first ? end - std::max(first, p.day) : 0);
+    });
     pool_.tasks(static_cast<int>(t->size()), [&](int j, int) {
       (*t)[static_cast<size_t>(j)] = series({kind, static_cast<uint32_t>(j)}, depth);
     });
@@ -361,9 +387,8 @@ std::shared_ptr<const Series> PriceLib::series(Ref ref, Depth depth, size_t from
     if (depth == Depth::Tail) {
       while (count > kTailDays)
         mask &= mask - 1, --count;
-    } else {
-      p->seg->will(*r, depth == Depth::Minute);
-    }
+    } else if (depth == Depth::Minute)
+      p->seg->will(*r);
     runs.push_back({*p, *r, mask});
     if (depth == Depth::Tail && count == kTailDays)
       break;

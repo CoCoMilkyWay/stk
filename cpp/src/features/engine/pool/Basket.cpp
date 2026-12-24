@@ -58,22 +58,58 @@ Weigh::Weigh(const Picks &pk, base::Ymd d, Drift dr) : s_(pk.strip.get()), bt_(&
   q_ = src_[kRebalDay];
 }
 
-void members(const Picks &pk, base::Ymd d, rule::Members &m, bool global, std::span<const uint8_t> only) {
+BasketSlice::BasketSlice(std::span<const uint32_t> keys) {
+  if (keys.empty())
+    return;
+  const BasketTable &bt = basket_table();
+  slot.assign(bt.size(), UINT32_MAX);
+  for (size_t k = 0; k < keys.size(); ++k) {
+    assert(keys[k] < bt.size() && (!k || keys[k - 1] < keys[k]));
+    slot[keys[k]] = static_cast<uint32_t>(k);
+  }
+  if (bt.group(keys.front()) != kGroupConcept)
+    return;
+  const auto &of = data::asset::concepts().of;
+  for (size_t g = 0; g < of.size(); ++g) {
+    for (const uint16_t c : of[g])
+      if (const uint32_t k = slot[bt.first(kGroupConcept) + c]; k != UINT32_MAX)
+        concepts.v.push_back(k);
+    concepts.off.push_back(static_cast<uint32_t>(concepts.v.size()));
+  }
+}
+
+void members(const Picks &pk, base::Ymd d, rule::Members &m, const BasketSlice *slice) {
   m.clear();
   const Weigh w(pk, d, Drift::Price);
   if (w.empty())
     return;
   const Strip &s = *pk.strip;
   const size_t A = s.A(), q = w.row();
+  if (slice && slice->concepts.size()) {
+    for (const Aid a : pk.of(kBasketBase, d)) {
+      const uint32_t g = s.axis.global(a);
+      if (g >= slice->concepts.size() || slice->concepts[g].empty())
+        continue;
+      if (const float x = s.omega(q, q, a, kWeightCap, Drift::Price); x > 0) {
+        for (const uint32_t k : slice->concepts[g])
+          m.add(k, x);
+        m.next(g, s.mcap[q * A + a]);
+      }
+    }
+    return;
+  }
   thread_local std::vector<PoolMask> in;
   in.assign(A, 0);
   pk.pools(d, in);
   for (size_t a = 0; a < A; ++a) {
+    if (!in[a])
+      continue;
     w.each(a, in[a], [&](size_t b, float x) {
-      if (only.empty() || only[b])
-        m.add(static_cast<uint32_t>(b), x);
+      const uint32_t k = slice && !slice->slot.empty() ? slice->slot[b] : static_cast<uint32_t>(b);
+      if (k != UINT32_MAX)
+        m.add(k, x);
     });
-    m.next(global ? s.axis.global(a) : static_cast<uint32_t>(a), s.mcap[q * A + a]);
+    m.next(s.axis.global(a), s.mcap[q * A + a]);
   }
 }
 

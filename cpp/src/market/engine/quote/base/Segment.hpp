@@ -185,12 +185,27 @@ public:
     return r && (r->day >> j & 1) ? Entry{&day(*r, j), min(*r, j)} : Entry{};
   }
   std::span<const std::byte> extra() const { return extra_; } // 附件 (段形无附件 = 空)
-  // 行 r 的记录先一并发出读
-  void will(const RowAt &r, bool minute) const {
+  // 按需读一行全史
+  void will(const RowAt &r) const {
     const size_t n = static_cast<size_t>(std::popcount(r.day));
     advise(recs_ + r.at, n * sizeof(DayRec));
-    if (minute && r.min)
+    if (r.min)
       advise(mins_ + offset(r), n * width(r) * sizeof(Slot));
+  }
+  // 常驻表横扫全行: 日根连续预读, 分钟只取段尾 n 日 (停牌跨出窗口的按需读)。
+  void will_resident(size_t n) const {
+    if (n >= days())
+      return will();
+    advise(recs_, h_->recs * sizeof(DayRec));
+    if (!n)
+      return;
+    const uint64_t skip = below(days() - n);
+    for (const RowAt &r : rows_)
+      if (r.min & ~skip) {
+        const size_t start = static_cast<size_t>(std::popcount(r.day & skip));
+        const size_t count = static_cast<size_t>(std::popcount(r.day & ~skip));
+        advise(mins_ + offset(r) + start * width(r), count * width(r) * sizeof(Slot));
+      }
   }
   // 键 keys (升序) 的行 (连分钟根) 先一并发出读: 段内相邻的行并成一次
   void will(std::span<const uint32_t> keys) const {
@@ -226,10 +241,15 @@ private:
     advise(mins_ + m0, (m1 - m0) * sizeof(Slot));
   }
   static void advise(const void *p, size_t n) {
+    if (!n)
+      return;
     static const uintptr_t pg = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
     const uintptr_t a = reinterpret_cast<uintptr_t>(p) / pg * pg;
-    if (n > 0)
-      ::madvise(reinterpret_cast<void *>(a), reinterpret_cast<uintptr_t>(p) + n - a, MADV_WILLNEED);
+    // WILLNEED 单次预读有窗口上限, 大段按页对齐分片 (同 base::file_readahead)。
+    constexpr uintptr_t chunk = 128u << 10;
+    const uintptr_t end = reinterpret_cast<uintptr_t>(p) + n;
+    for (uintptr_t at = a; at < end; at += chunk)
+      ::madvise(reinterpret_cast<void *>(at), std::min(chunk, end - at), MADV_WILLNEED);
   }
   const std::byte *base_ = nullptr;
   size_t n_ = 0;

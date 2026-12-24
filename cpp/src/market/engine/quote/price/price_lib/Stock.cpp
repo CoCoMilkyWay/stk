@@ -76,9 +76,13 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
   const data::fund::PoolAxis &ax = lib.axis;
   const size_t A = ax.size(), N = dates.size(), T = static_cast<size_t>(pool_.threads()), NB = pk ? rows(kBasket) : 0;
   assert(lib_days_ >= 1 && dates_.size() == lib_days_ && (!pk || bdays_ == lib_days_));
-  std::vector<std::unique_ptr<LibWork>> works;
-  for (size_t t = 0; t < T; ++t)
-    works.push_back(std::make_unique<LibWork>(A, NB));
+  std::vector<std::unique_ptr<LibWork>> works(T);
+  const auto work = [&](int t) -> LibWork & {
+    auto &w = works[static_cast<size_t>(t)];
+    if (!w)
+      w = std::make_unique<LibWork>(A, NB);
+    return *w;
+  };
   std::vector<DayBuild> sb(T); // [批内日] 个股件 (单日段)
   // 一批的整块数 G: 核多于一块的日数时多块同批 (各日任务够分给全部线程); 两批的块件至多占此刻可用内存的一半 (映像按行表满估, 连篮子件)
   const size_t G = [&] {
@@ -93,13 +97,13 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
   std::iota(bkeys.begin(), bkeys.end(), 0u);
   // 块 x 内第 k 日 (线程 t): 读分钟 → 个股件 b; 同趟 → 篮子件 x.bb[k]
   const auto day = [&](LibBlock &x, size_t k, int t, DayBuild &b) {
-    LibWork &w = *works[static_cast<size_t>(t)];
+    LibWork &w = work(t);
     const base::Ymd d = dates[x.i0 + k];
     rd.read(d, w.mc);
     b.clear();
     b.put_stocks(LibDay{d, ax, x.rws[k], x.rws[k + 1], w.mc, w.mb});
     if (pk) {
-      members(*pk, d, w.mem, true);
+      members(*pk, d, w.mem);
       w.lane.run(w.mem, BuildDay{d, b});
       x.bb[k].clear();
       x.bb[k].put_baskets(w.lane.day);
@@ -194,7 +198,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     switch (jb.kind) {
     case Job::kAhead:
       for (size_t i = ahead0; i < ahead1; ++i)
-        for (const features::store::Reader::DayColumns *c : {&works[static_cast<size_t>(t)]->dc, &works[static_cast<size_t>(t)]->mc})
+        for (const features::store::Reader::DayColumns *c : {&work(t).dc, &work(t).mc})
           rd.prefetch(dates[i], *c, pre);
       return;
     case Job::kHeads:
@@ -209,7 +213,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
     // 个股件的行 = 行表里该日有根的行 (同序) → 日根 / 分钟根进格
     LibBlock &x = cur[jb.b];
     const size_t k = jb.k;
-    DayBuild &b = works[static_cast<size_t>(t)]->b;
+    DayBuild &b = work(t).b;
     day(x, k, t, b);
     DayRec *rec = x.recs();
     Packed *mn = x.mins();
@@ -257,7 +261,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
       LibBlock &x = blk[0];
       x.i0 = i0;
       pool_.tasks(static_cast<int>(n + 1), [&](int k, int t) {
-        read_row(rd, dates[i0 - 1 + static_cast<size_t>(k)], works[static_cast<size_t>(t)]->dc, x.rws[static_cast<size_t>(k)]);
+        read_row(rd, dates[i0 - 1 + static_cast<size_t>(k)], work(t).dc, x.rws[static_cast<size_t>(k)]);
       });
       if (stale())
         return false;
@@ -283,7 +287,7 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
       cur[b].i0 = i0 + b * kB;
     pool_.tasks(static_cast<int>(g * (kB + 1)), [&](int kk, int t) {
       const size_t b = static_cast<size_t>(kk) / (kB + 1), k = static_cast<size_t>(kk) % (kB + 1);
-      read_row(rd, dates[cur[b].i0 - 1 + k], works[static_cast<size_t>(t)]->dc, cur[b].rws[k]);
+      read_row(rd, dates[cur[b].i0 - 1 + k], work(t).dc, cur[b].rws[k]);
     });
     if (stale())
       return false;
@@ -312,22 +316,24 @@ bool PriceLib::lib_pass(const features::store::Lib &lib, const std::vector<base:
   return true;
 }
 
-bool PriceLib::fill(const data::fund::Catalog &cat, const std::vector<base::Ymd> &tail, size_t F, size_t keep) {
+bool PriceLib::fill(const std::vector<base::Ymd> &tail, size_t F, size_t keep) {
   const size_t N = rows(kStock), T = tail.size(), L = lib_days_;
   assert(F <= T && keep <= T && dates_.size() == L + keep);
-  std::vector<Link> z = link_[kStock];
-  for (size_t i = L; i < L + keep; ++i) // 留着的日: 链照盘上的根重放
-    rechain<kStock>(*store_, i, z);
   if (keep < T) {
+    std::vector<Link> z = link_[kStock];
+    for (size_t i = L; i < L + keep; ++i) // 留着的日: 链照盘上的根重放
+      rechain<kStock>(*store_, i, z);
+    std::optional<data::fund::Catalog> cat;
     data::fund::Ids ids(data::fund::Ids::Cover::Part); // 资产轴前 N 条, 下标 = 全局 id
-    for (size_t a = 0; a < N; ++a)
-      ids.add(data::fund::asset_axis().code(a));
     // 基本面段要算的日的日根: bar1d 行 [日 − keep][全局 id] (无行 → 收 0)
     std::vector<Candle> price(F > keep ? (F - keep) * N : 0);
     if (F > keep) {
+      cat.emplace();
+      for (size_t a = 0; a < N; ++a)
+        ids.add(data::fund::asset_axis().code(a));
       data::fund::Scratch xs;
       const std::span<const base::Ymd> fs = std::span(tail).subspan(keep, F - keep);
-      for (const data::fund::Shard &sh : cat.shards(kBar1d)) {
+      for (const data::fund::Shard &sh : cat->shards(kBar1d)) {
         if (sh.ym() < base::ym_of(fs.front()) || sh.ym() > base::ym_of(fs.back()))
           continue;
         each_daily(xs, sh, ids, [&](uint32_t a, const Candle &c) {
@@ -349,7 +355,7 @@ bool PriceLib::fill(const data::fund::Catalog &cat, const std::vector<base::Ymd>
         const size_t k = k0 + static_cast<size_t>(j);
         TailWork &w = *works[static_cast<size_t>(j)];
         if (k < F) {
-          w.bd.load(cat, ids, w.xs, tail[k]);
+          w.bd.load(*cat, ids, w.xs, tail[k]);
           w.b.put_stocks(FundDay{tail[k], std::span<const Candle>(price.data() + (k - keep) * N, N), w.bd});
         } else {
           archived_day(tail[k], N, w.spx, w.sbars);

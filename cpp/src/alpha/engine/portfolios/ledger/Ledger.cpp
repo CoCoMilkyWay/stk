@@ -3,9 +3,8 @@
 #include "alpha/engine/portfolios/ledger/Basket.hpp"
 #include "features/engine/store/file/Pools.hpp"
 
-#include "features/engine/pool/Basket.hpp" // basket_table / Weigh / members
+#include "features/engine/pool/Basket.hpp"
 #include "lib/factor/stat/book/Book.hpp"
-#include "lib/rule/Members.hpp"
 
 #include <algorithm>
 #include <array>
@@ -194,34 +193,16 @@ factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
   const uint8_t *eo = s.eo.data() + o;
   const int t_lo = sp.t_lo, t_hi = sp.t_hi(), n_stat = sp.rows();
 
-  // 1. 块内各建仓行 t 对应次一交易日持仓的子池位集 in [T][A] + 持仓权 Weigh (统计行与其前一行: 交接的前一批)
+  // 每行收盘选出的次日成员: 画像用前一行原位集, 账集再叠建仓门控。
   std::vector<features::PoolMask> in(T * A, 0);
   ex.tasks(sp.T, [&](int t, int) {
     const size_t k = static_cast<size_t>(t);
     std::span<features::PoolMask> row(in.data() + k * A, A);
     pk_->pools(s.holding_after(rc + k), row);
-    const uint8_t *g = y.gate + k * A;
-    for (size_t a = 0; a < A; ++a)
-      if (!g[a])
-        row[a] = 0;
   });
-  const int t_w = std::max(0, t_lo - hd.h);
-  std::vector<features::pool::Weigh> weight;
-  weight.reserve(static_cast<size_t>(t_hi - t_w));
-  for (int t = t_w; t < t_hi; ++t)
-    weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
-
-  // 2. 篮子账 + 个股账 (同一账集): 收益 (平仓行) / 流水 (建仓行); 不付冲击. 逐行直落期线 (按日切线程)
   Ledger &bk = books.basket, &sk = books.stock;
-  const st::BookBlock q{sp, hd, lb, eo, {}, c.u0};
-  const st::Realize z(hd, static_cast<int>(ds_));
-  const BasketBooks bb{bt, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A)};
-  st::target_rows(ex, q, bb, [&](int u, std::span<const st::BookRow> batch) {
-    bk.add(z, u, batch.first(nl));
-    sk.add(z, u, batch.subspan(nl));
-  });
 
-  // 3. 画像: 个股七口 / 市值 / 余额 + 篮子按持仓权 (成员表 members ⇄ 随价漂移到当日收盘) 平均的七口
+  // 画像: 持仓权随价漂移到当日收盘, 逐股直接散进所属篮子。
   ValLeaves lf{};
   for (int m = 0; m < kPoolVals; ++m) {
     lf[m] = c.x.find(val_[m]);
@@ -229,35 +210,49 @@ factors::Rc BasketPass::block(factors::Lease &F, const factors::Block &c) {
   }
   const auto mcap = [&](size_t r, size_t a) { return static_cast<double>(s.mcap[r * A + a]); };
   ex.rows(n_stat, [&](int u0, int u1, int) {
-    rule::Members hold;
     std::vector<BasketProfile> sums(nl);
     for (int t = t_lo + u0; t < t_lo + u1; ++t) {
       const size_t u = static_cast<size_t>(c.u0 + t), r = r_stat + u, row = static_cast<size_t>(t) * A;
+      const bool held = u > 0 && r > 0;
+      assert(!held || (t > 0 && rc + static_cast<size_t>(t) == r));
+      const features::pool::Weigh w(*pk_, s.dates[r], features::pool::Drift::Price);
+      std::ranges::fill(sums, BasketProfile{});
       for (size_t a = 0; a < A; ++a) {
         const double mc = mcap(r, a);
         if (!(mc > 0.0))
           continue;
         const double prev = r > 0 ? mcap(r - 1, a) : 0.0;
         stock_profile(sk.pf, a * ds_ + u, lf, row + a, mc, prev > 0 ? prev : kNaN);
-      }
-      if (u == 0 || r == 0)
-        continue;
-      members(*pk_, s.dates[r], hold);
-      hold.scale([&](uint32_t a) { return s.rel(r - 1, r, a); });
-      std::ranges::fill(sums, BasketProfile{});
-      for (size_t k = 0; k < hold.size(); ++k) {
-        const uint32_t a = hold.id[k];
-        const double mc = mcap(r, a);
-        if (!(mc > 0.0))
+        if (!held || !in[row - A + a])
           continue;
-        for (const rule::Members::Weight &e : hold.of(k)) {
-          const double wx = bt.weight(e.key) == features::pool::kWeightCap ? 1.0 : mc;
-          sums[e.key].add(sk.pf, a * ds_ + u, mc, e.w, wx);
-        }
+        const float rel = s.rel(r - 1, r, a);
+        w.each(a, in[row - A + a], [&](size_t b, float x) {
+          const double wx = bt.weight(b) == features::pool::kWeightCap ? 1.0 : mc;
+          sums[b].add(sk.pf, a * ds_ + u, mc, x * rel, wx);
+        });
       }
       for (size_t l = 0; l < nl; ++l)
         sums[l].write(bk.pf, l * ds_ + u);
     }
+  });
+
+  // 账集按标签续持链漂移, 前后带也须过门控。
+  ex.rows(sp.T, [&](int lo, int hi, int) {
+    for (size_t i = static_cast<size_t>(lo) * A; i < static_cast<size_t>(hi) * A; ++i)
+      if (!y.gate[i])
+        in[i] = 0;
+  });
+  const int t_w = std::max(0, t_lo - hd.h);
+  std::vector<features::pool::Weigh> weight;
+  weight.reserve(static_cast<size_t>(t_hi - t_w));
+  for (int t = t_w; t < t_hi; ++t)
+    weight.emplace_back(*pk_, s.holding_after(rc + static_cast<size_t>(t)), features::pool::Drift::Book);
+  const st::BookBlock q{sp, hd, lb, eo, {}, c.u0};
+  const st::Realize z(hd, static_cast<int>(ds_));
+  const BasketBooks bb{bt, in.data(), s.ind.data() + o, weight, t_w, static_cast<int>(A)};
+  st::target_rows(ex, q, bb, [&](int u, std::span<const st::BookRow> batch) {
+    bk.add(z, u, batch.first(nl));
+    sk.add(z, u, batch.subspan(nl));
   });
   F.progress.publish(1);
   return factors::Rc::Ok;

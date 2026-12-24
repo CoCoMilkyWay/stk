@@ -401,7 +401,7 @@ stk/
 │   │   │   │   ├── pool/                               # 🧮 池: all.bar 日行 → Strip → 逐风格 Order → 逐池成员; 同一条行扫, Style 留次序试参数, 建库与篮子留选股表 Picks
 │   │   │   │   │   ├── Select.hpp                      # 🧮 Strip[已落日][全轴] 存类号 / 行业 / 市值 / 漂移链与 T+1 标签; 同代按前缀增补, 风控 strip_tail 只取末段
 │   │   │   │   │   │                                   # · 划分维混合进制编码, 过滤位集作一维; Order 按 (风格键, 下标) 升序并索引类段, Selector 从指定端取 N, 覆盖不足不建仓
-│   │   │   │   │   │                                   # · Picks 存每行选出的 all.bar 轴下标; src_of 将交易日映回前日 / 上周末行, 不读当天收盘的次日状态。picks_at 只算源行
+│   │   │   │   │   │                                   # · Picks 存每行选出的 all.bar 轴下标; src_of 映回前日 / 上周末行。picks_at 只算单池源行, price_picks 携价格链起算尾窗
 │   │   │   │   │   │                                   # · Strip::omega 从源行目标权漂移: grow 走价格链给指数 / 画像 ⇄ gain 走续持链给账, 不换源不交易
 │   │   │   │   │   │                                   # · perf 以成员位图与标签走 target_rows, 等权 / 加权共判持仓, 出 Perf 账线; Style 与行情篮子同口径
 │   │   │   │   │   ├── Panel.hpp                       # 🧮 pool::Panel = 本库轴 + 逐日成员位 → cs_valid + 轴外清单。成员只定截面, 轴上资产全程算 TS, 中途入池也有回看史
@@ -410,7 +410,7 @@ stk/
 │   │   │   │   │   ├── BasketTable.hpp                 # 🧮 BasketTable 按子池 | 申万一级 | 概念编号; 行业 / 概念在全A 内切、市值加权。表序即行情键序
 │   │   │   │   │   └── Basket.hpp                      # 🧮 成员判据、持仓权与跨日漂移
 │   │   │   │   │                                       # · 规则两读: each 枚举 ⇄ basket_judge 验格; Weigh 按周期与权重降为每股 2×2, 逐股出 (篮子, 权)
-│   │   │   │   │                                       # · members 从 Picks 建交易日成员表 ⇄ drift 给补段冻结成分、随价漂移、换源回目标权
+│   │   │   │   │                                       # · members 从 Picks 建交易日成员表, BasketSlice 压紧换表差异、预筛概念所属 ⇄ drift 给补段冻结成分、随价漂移、换源回目标权
 │   │   │   │   ├── graph/                              # 🧮 共用骨架: 各档只把源推进到分钟, 细 → 粗收行与写回由 Ts / Cs 管; 每股一份 DAG, 每拍一份截面
 │   │   │   │   │   ├── Ts.hpp                          # 🧮 Ts (CRTP) 按股日 begin_day → feed → end_day, for_each_close 级联收行; resume 恢复核并接尾窗句柄
 │   │   │   │   │   ├── Cs.hpp                          # 🧮 Cs 按最细拍扫各收行层, 按成员聚合, 源行走 level_asof, 旁读走 Source
@@ -617,6 +617,7 @@ stk/
 │   │   │   │   │       ├── PriceLib.hpp                # 📈 日脊首日只定成员; 库轴与已落日仍是前缀才续, 补段按 (日, 来源) 留相同前缀; 篮子换表按身份搬旧行、只重合差异行
 │   │   │   │   │       │                               # · 有效价 = 存价 × 因子: 个股原价 × 后复权因子 ⇄ 篮子 Lane 比 × 前日点位; 无根日不过链
 │   │   │   │   │       │                               # · 交接先于发布: 下一交易日成员 + 末日点位 → StockRoute::bind ⇄ 各品种历史末日 + 末收 → ForeignRoute::bind
+│   │   │   │   │       │                               # · 补段纯追加直接接交接; 库续日从库末日的周频源行接价格链, 不等全史选股。换表分批预读下一批成员的个股段
 │   │   │   │   │       │                               # · PriceView 先发日脊、两类常驻历史与 Census; 账户随账本 / 日脊换代重放不落盘, 外盘独立于日脊, ForeignStore 只固化近日窗前的日
 │   │   │   │   │       │                               # · Depth: 个股常驻 Tail (末 5 个有根日), 篮子常驻 Daily (日线全史 + 尾段分钟), 两类按需取 Minute 全史; 账户 / 外盘恒带 Minute
 │   │   │   │   │       ├── price_lib/                  # 📈 Stock 建个股段 ⇄ Basket 合成 / 重排篮子段, Common 持共用链与段
@@ -898,7 +899,7 @@ stk/
         ├── features/<pool>/<tier>/                     # ②  log/*.log · node_time.json 用时 (时序逐节点 / 截面逐列, 每轮覆盖)
         │   └── cache/                                  #    随库派生, 库全量重算 / 删库即清
         │       ├── features.json                       #    特征表预览
-        │       ├── price/                              #    PriceLib 单元: head 日脊与链 · hand 篮子交接 · {stock,basket}/{b,d}<日>.bin 块 / 单日段
+        │       ├── price/                              #    PriceLib 单元: head 日脊与链 · hand 篮子交接与周频源行价格链 · {stock,basket}/{b,d}<日>.bin 块 / 单日段
         │       └── ledger/<指纹|basket>.bin            #    PortfolioService: 因子组合账随因子池 Bar 库, 篮子与个股账随 all.bar
         ├── beta/risk/{report.md,marks.json}            # 🧮 训练报告 Fit ⇄ 日结近期事件 Marks
         ├── alpha/                                      # ③

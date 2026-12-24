@@ -17,7 +17,7 @@
 // 篮子类 = 个股类的根 (落盘的 SegDay / 同趟的 BuildDay) × 成员 → Lane (一日一件), 跟着个股类的日脊补到末日:
 //   成员: 库段 = 交易日 D 的选股表 (members), 补段 = 库末日之后冻结, 逐日过 drift (漂移比 = 个股类的 收 / 前收)
 //   一趟 basket_pass (补到末日 fold / 换表重排 refold 同一条; 件序同 lib_pass): 按批 (接连数段, 日数够分给全部线程), 一批的件同趟并发 =
-//     本批各日成员的个股行交内核预读 + 下一批各日的成员 (补段的按日序接续出) + 上一批各段的落盘 + 本批各日的合成 (一日见 Fold::day);
+//     本批各日的合成 (一日见 Fold::day) 与旧篮子段预读 + 下一批成员的个股行预读 + 下下批的成员 (补段按日序接续出) + 上一批各段的落盘;
 //     趟后换上上一批的段, 本批按日序过链
 //   篮子类只依个股类 + 篮子表, 一个篮子的全史只依其身份 (BasketTable::key) ⇒ 篮子表一变只重合身份变了的篮子 (refold, 见落盘)
 //   末了留交接 (BasketHandoff): 末个历史日之后那个交易日的成员表 + 各篮子末日点位, A 股一路的篮子当日合成接着它
@@ -31,7 +31,7 @@
 // 落盘 run/features/<池>/<档>/cache/price/ (单元: 头与段互相才读得懂, 坏一件整个重建; 稀疏段, 段内行主序 ⇒ 一行全史 = 每段一段连续读; 库全量重算连目录一起删; 段 = 只读映射, 与读出的全史共持):
 //   head.bin = Head + 资产轴前缀指纹 + 篮子表指纹 + 篮子类各行的身份 + 日脊 + L + F + 篮子类日数 + 两类封块数
 //     + 两类的链 (末日因子 / 参考价; 行数 = 链长). 链: 个股 = 库段末的; 篮子 = 篮子类库段末的 (篮子类未及库末 = 其末日的)
-//   hand.bin = 篮子交接 (成员表 + 各篮子末日点位) + 所对的戳: 库与补段都没变 (重开程序) 且戳对得上 → 直接交, 不读选股表 (all.bar 日层全史)
+//   hand.bin = 戳 + 交接日 + 篮子交接 (成员表 + 末日点位) + 库末日的周频源行价格链。纯追加补段直接接, 库续日只从周频源行取选股表
 //   <类>/b<首日>.bin = 封好的块 (库段 kBlock 日), <类>/d<日>.bin = 其后的单日段 (库段尾 + 补段); 库段的单日段每满 kBlock 日即并成一块
 //   段 = 段头 (篮子类记所依的篮子表指纹) + 行表 (键升序; 日 / 分钟位图) + 日根 + 分钟根 (与日根同位, 缺分钟根的占一格空根);
 //     写一律 tmp + rename, 头后于段落盘 ⇒ 头外的段开库即删
@@ -72,9 +72,6 @@
 
 namespace features::store {
 struct Lib;
-}
-namespace data::fund {
-class Catalog;
 }
 namespace features::pool {
 struct Picks;
@@ -163,7 +160,7 @@ private:
   void snap(Ar &ar);
   void save_head();
   template <class Ar>
-  void hand(Ar &ar); // hand.bin 的体: 交接 (成员表 + 末日点位)
+  void hand(Ar &ar);
   PriceStamp stamp() const;
   size_t rows(Kind s) const { return link_[s].size(); }                      // 个股 = 资产轴前缀长, 篮子 = 篮子表长
   size_t days(Kind s) const { return s == kStock ? dates_.size() : bdays_; } // 一类落盘的日 (日脊前缀)
@@ -178,14 +175,14 @@ private:
   // 个股库段补到 dates (见文件头); pk 非空 = 篮子类同趟合成 (须与个股类同日数); false = 中断 / 判废
   bool lib_pass(const features::store::Lib &lib, const std::vector<base::Ymd> &dates, const features::pool::Picks *pk);
   // 个股补段 tail (前 F 日基本面段, 其余新浪段): 前 keep 日盘上留着, 其后合成落盘; false = 中断
-  bool fill(const data::fund::Catalog &cat, const std::vector<base::Ymd> &tail, size_t F, size_t keep);
+  bool fill(const std::vector<base::Ymd> &tail, size_t F, size_t keep);
   // 篮子表换了 (篮子类已截到库段之内): 逐段按新表重排 (见文件头); false = 中断
   bool refold(const features::pool::Picks &pk);
-  // 篮子类补到日脊末日 (源 = 个股类的段, 成员见文件头) → 交接; false = 中断
-  bool fold(const features::pool::Picks &pk);
-  // 篮子类一趟 (fold / refold 同一条, 见文件头): 段 outs (日序接连) 各日合成落段; only = 要合成的篮子 (空 = 全部), 其余搬旧段的 from 行;
+  // 篮子类补到日脊末日 → 交接; pk 空 = 补段纯追加, 从已有交接起步
+  bool fold(const features::pool::Picks *pk);
+  // 篮子类一趟 (fold / refold 同一条, 见文件头): 段 outs (日序接连) 各日合成落段; from = 新号 → 旧号 (kNone 重合, 空表全部合成);
   //   tm = 补段日的冻结成员 (逐日过 drift; 无补段日 → nullptr); chain(i, b) = 日 i 按日序过链 (b = 合成的件, nullptr = 留着的段); false = 中断
-  bool basket_pass(const features::pool::Picks &pk, std::span<const uint8_t> only, std::span<const uint32_t> from, rule::Members *tm, const std::vector<BasketSeg> &outs,
+  bool basket_pass(const features::pool::Picks *pk, std::span<const uint32_t> from, rule::Members *tm, const std::vector<BasketSeg> &outs,
                    const std::function<void(size_t, DayBuild *)> &chain);
   // 一类日 d 的件 b 过链 z (就地推进, 填因子) → 落成单日段, 该类 + d
   template <Kind S>
@@ -214,6 +211,7 @@ private:
   PriceStamp at_;             // 交接所对的戳 (空 = 未定 / 补到一半)
   rule::Members mem_;         // 篮子交接: 成员表
   std::vector<double> level_; // 篮子交接: [篮子] 末日点位
+  std::vector<float> grow_;   // 库末日所在周之前的末行 grow [库轴], 无上周取首行
   static int threads();       // 合成线程数: 全部核, 至多此刻可用内存的一半 / kThreadBytes
   base::exec::ForkJoin pool_{threads()};
   // worker 私有: 本戳的日脊 / 两类常驻历史 / 普查 / 派生两类 + 沿用的读

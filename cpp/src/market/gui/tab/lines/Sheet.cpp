@@ -461,7 +461,7 @@ void spark_cols(int, const LinesCtx &c, LinesSheet &p) {
   p.col(kSparkCols[c.ax.kind]);
   if (c.pd.nav())
     p.col({"量能", "量能 = 日内逐分钟累计成交额 (含开收盘竞价)\n"
-                   "• 由深到浅: 当日 / 前 5 日均 / 前 20 日均\n"
+                   "• 黄线 = 当日, 青蓝带由前 20 日均 (透明) 渐浓至前 5 日均\n"
                    "• 按当日末点 / 5 日同期均值排序"});
 }
 void spark_cell(int, const LinesCtx &, const RowSrc &, size_t, LinesSheet &, kit::SheetCell *) {}

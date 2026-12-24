@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace features::pool {
 
@@ -65,10 +66,17 @@ void Weigh::each(size_t a, PoolMask in, Fn &&fn) const {
   });
 }
 
-// 成员两步对仗 (行情价格指数 / 回测池篮子同一套):
-//   members: 选股表 → 交易日 d 的成员表 m (权与 cap 落在 D−1 收盘; 无源 → 空; global = 资产记全局 id, 否则 all.bar 轴下标; only 非空 = 只收 only[篮子])
+// 换表要重合的篮子 (表号升序, 空 = 全表)。只换概念时, 所属关系不随日变, 按全局 id 只筛一次。
+struct BasketSlice {
+  explicit BasketSlice(std::span<const uint32_t> keys);
+  std::vector<uint32_t> slot; // 表号 → 本趟稠密下标, UINT32_MAX 不收
+  base::Csr<uint32_t> concepts;
+};
+
+// 行情成员:
+//   members: 选股表 → 交易日 d 的成员表 m (权与 cap 落在 D−1 收盘; 无源 → 空; 资产记全局 id)
 //   drift:   成员表 m 冻结过交易日 prev → d (补段无选股表行): 权与 cap × rel [资产], 逢篮子周期换源回目标权
-void members(const Picks &pk, base::Ymd d, rule::Members &m, bool global = false, std::span<const uint8_t> only = {});
+void members(const Picks &pk, base::Ymd d, rule::Members &m, const BasketSlice *slice = nullptr);
 void drift(rule::Members &m, base::Ymd prev, base::Ymd d, std::span<const float> rel);
 
 } // namespace features::pool

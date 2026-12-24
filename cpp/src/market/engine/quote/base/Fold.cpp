@@ -158,21 +158,19 @@ void Fold::scatter(const Leg &g, std::span<const rule::Members::Weight> ws, bool
   }
   if (freeze == slots_)
     k = {base, freeze, dir, c, price};
-  // 格内前 4 量 (开 高 低 收) 乘权, 其余直加; 一段连续格一趟 (可向量化)
-  static constexpr std::array<bool, kCells * kQ> kPriced = [] {
-    std::array<bool, kCells * kQ> p{};
-    for (size_t i = 0; i < p.size(); ++i)
-      p[i] = i % kQ < 4;
-    return p;
-  }();
+  // 一格两组连续四量: 价格乘权, 额 / 流 / 缺口 / 估值直加。
   const size_t a = (1 + static_cast<size_t>(from)) * kQ, z = (1 + static_cast<size_t>(freeze)) * kQ, e = (1 + static_cast<size_t>(slots_)) * kQ;
   for (const rule::Members::Weight &w : ws) {
     const double ww = w.w;
     const size_t o = static_cast<size_t>(w.key) * kCells * kQ;
     const auto at = [&](std::vector<double> &acc, size_t i0, size_t i1) {
       double *x = acc.data() + o;
-      for (size_t i = i0; i < i1; ++i)
-        x[i] += r[i] * (kPriced[i] ? ww : 1.0);
+      for (size_t i = i0; i < i1; i += kQ) {
+        for (size_t j = 0; j < 4; ++j)
+          x[i + j] += r[i + j] * ww;
+        for (size_t j = 4; j < kQ; ++j)
+          x[i + j] += r[i + j];
+      }
     };
     if (daily) {
       sw_[w.key] += w.w;

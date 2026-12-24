@@ -325,7 +325,7 @@ float Strip::omega(size_t r, size_t q, size_t a, Weight w, Drift d) const {
 namespace {
 
 std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const base::Ymd> rows, const std::shared_ptr<const Strip> &cur,
-                                         const std::atomic<bool> &cancel, base::Progress &prog) {
+                                         const std::atomic<bool> &cancel, base::Progress &prog, std::span<const float> grow = {}) {
   assert(lib.id == kAllBar && lib.ready() && "原料带的源 = 已建的 all.bar 库");
   static std::atomic<uint64_t> lines{0};
   if (rows.empty()) // 库已判废删除 (调用方持的是删前的清单): 同 stale 收工, 调用方下趟按新库再来
@@ -334,7 +334,7 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const 
   if (keep && cur->days() == rows.size())
     return cur;
   const size_t A = lib.axis.size(), lo = keep ? cur->days() : 0, R = rows.size();
-  assert(A > 0 && A <= UINT16_MAX && R > lo);
+  assert(A > 0 && A <= UINT16_MAX && R > lo && (grow.empty() || (!cur && grow.size() == A)));
   auto t = keep ? std::make_shared<Strip>(*cur) : std::make_shared<Strip>();
   t->axis = lib.axis, t->dates.assign(rows.begin(), rows.end());
   if (!keep)
@@ -364,7 +364,10 @@ std::shared_ptr<const Strip> build_strip(const store::Lib &lib, std::span<const 
   for (size_t r = lo; r < R; ++r) {
     float *g = t->grow.data() + r * A;
     if (r == 0) {
-      std::fill(g, g + A, 1.0f);
+      if (grow.empty())
+        std::fill(g, g + A, 1.0f);
+      else
+        std::ranges::copy(grow, g);
       continue;
     }
     const float *p = r == lo ? t->pre.data() : pre.data() + (r - 1 - lo) * A, *c = close.data() + (r - lo) * A, *g0 = g - A;
@@ -561,11 +564,10 @@ void Picks::pools(base::Ymd d, std::span<PoolMask> in) const {
       in[a] |= pool_bit(p);
 }
 
-std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog) {
-  static base::Epochal<Shelf<Picks>> shelf;
-  auto &[mu, cur] = shelf.get();
-  const std::lock_guard<std::mutex> lock(mu);
-  std::shared_ptr<const Strip> t = strip(lib, dates, cancel, prog);
+namespace {
+
+std::shared_ptr<const Picks> build_picks(const store::Lib &lib, const std::shared_ptr<const Strip> &t, const std::shared_ptr<const Picks> &cur,
+                                         const std::atomic<bool> &cancel, base::Progress &prog) {
   if (!t)
     return nullptr;
   if (cur && cur->strip == t)
@@ -599,8 +601,24 @@ std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::
       c.off.push_back(static_cast<uint32_t>(c.v.size()));
     }
   }
-  cur = std::move(pk);
-  return cur;
+  return pk;
+}
+
+} // namespace
+
+std::shared_ptr<const Picks> picks(const store::Lib &lib, std::span<const base::Ymd> dates, const std::atomic<bool> &cancel, base::Progress &prog) {
+  static base::Epochal<Shelf<Picks>> shelf;
+  auto &[mu, cur] = shelf.get();
+  const std::lock_guard<std::mutex> lock(mu);
+  auto next = build_picks(lib, strip(lib, dates, cancel, prog), cur, cancel, prog);
+  if (next)
+    cur = next;
+  return next;
+}
+
+std::shared_ptr<const Picks> price_picks(const store::Lib &lib, std::span<const base::Ymd> dates, std::span<const float> grow, const std::atomic<bool> &cancel, base::Progress &prog) {
+  assert(!grow.empty());
+  return build_picks(lib, build_strip(lib, dates, nullptr, cancel, prog, grow), nullptr, cancel, prog);
 }
 
 std::vector<Aid> picks_at(const store::Lib &lib, std::span<const base::Ymd> rows, PoolId p, base::Ymd d, const Tmp &tmp) {
